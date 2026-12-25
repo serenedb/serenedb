@@ -53,24 +53,29 @@ namespace duckdb {
 //
 class DateTruncSimplificationRule : public Rule {
 public:
-	explicit DateTruncSimplificationRule(ExpressionRewriter &rewriter);
+	DateTruncSimplificationRule();
 
-	std::unique_ptr<Expression> Apply(LogicalOperator &op, std::vector<std::reference_wrapper<Expression>> &bindings, bool &changes_made,
-	                             bool is_root) override;
+	std::unique_ptr<Expression> Apply(ExpressionRewriter &rewriter, LogicalOperator &op,
+	                                  std::vector<std::reference_wrapper<Expression>> &bindings, bool &changes_made,
+	                                  bool is_root) const override;
 
 	static std::string DatePartToFunc(const DatePartSpecifier &date_part);
 
-	std::unique_ptr<Expression> CreateTrunc(const BoundConstantExpression &date_part, const BoundConstantExpression &rhs,
-	                                   const LogicalType &return_type);
-	std::unique_ptr<Expression> CreateTruncAdd(const BoundConstantExpression &date_part, const BoundConstantExpression &rhs,
-	                                      const LogicalType &return_type);
+	static std::unique_ptr<Expression> CreateTrunc(ClientContext &context, const BoundConstantExpression &date_part,
+	                                               const BoundConstantExpression &rhs, const LogicalType &return_type);
+	static std::unique_ptr<Expression> CreateTruncAdd(ClientContext &context, const BoundConstantExpression &date_part,
+	                                                  const BoundConstantExpression &rhs,
+	                                                  const LogicalType &return_type);
 
-	bool DateIsTruncated(const BoundConstantExpression &date_part, const BoundConstantExpression &rhs);
-	bool IsInfinity(const Value &value);
-	void ReplaceDateTruncWithColumn(std::unique_ptr<Expression> &column_side, std::unique_ptr<Expression> &constant_side,
-	                                const BoundColumnRefExpression &column_part);
+	static bool DateIsTruncated(ClientContext &context, const BoundConstantExpression &date_part,
+	                            const BoundConstantExpression &rhs);
+	static bool IsInfinity(const Value &value);
+	static void ReplaceDateTruncWithColumn(ClientContext &context, std::unique_ptr<Expression> &column_side,
+	                                       std::unique_ptr<Expression> &constant_side,
+	                                       const BoundColumnRefExpression &column_part);
 
-	std::unique_ptr<Expression> CastAndEvaluate(std::unique_ptr<Expression> rhs, const LogicalType &return_type);
+	static std::unique_ptr<Expression> CastAndEvaluate(ClientContext &context, std::unique_ptr<Expression> rhs,
+	                                                   const LogicalType &return_type);
 };
 
 } // namespace duckdb

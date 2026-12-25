@@ -2,12 +2,13 @@
 #include "iresearch/optimizer/rule/conjunction_simplification.hpp"
 
 #include "iresearch/execution/expression_executor.hpp"
+#include "iresearch/optimizer/expression_rewriter.hpp"
 #include "iresearch/planner/expression/bound_conjunction_expression.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 
 namespace duckdb {
 
-ConjunctionSimplificationRule::ConjunctionSimplificationRule(ExpressionRewriter &rewriter) : Rule(rewriter) {
+ConjunctionSimplificationRule::ConjunctionSimplificationRule() {
 	// match on a ComparisonExpression that has a ConstantExpression as a check
 	auto op = std::make_unique<ConjunctionExpressionMatcher>();
 	op->matchers.push_back(std::make_unique<FoldableConstantMatcher>());
@@ -31,9 +32,10 @@ std::unique_ptr<Expression> ConjunctionSimplificationRule::RemoveExpression(Boun
 	return nullptr;
 }
 
-std::unique_ptr<Expression> ConjunctionSimplificationRule::Apply(LogicalOperator &op,
-                                                            std::vector<std::reference_wrapper<Expression>> &bindings, bool &changes_made,
-                                                            bool is_root) {
+std::unique_ptr<Expression>
+ConjunctionSimplificationRule::Apply(ExpressionRewriter &rewriter, LogicalOperator &op,
+                                     std::vector<std::reference_wrapper<Expression>> &bindings, bool &changes_made,
+                                     bool is_root) const {
 	auto &conjunction = bindings[0].get().Cast<BoundConjunctionExpression>();
 	auto &constant_expr = bindings[1].get();
 	if (conjunction.GetRewriteGuard() == RewriteGuard::FIXED_CHILDREN) {
@@ -43,7 +45,7 @@ std::unique_ptr<Expression> ConjunctionSimplificationRule::Apply(LogicalOperator
 	// use an ExpressionExecutor to execute the expression
 	D_ASSERT(constant_expr.IsFoldable());
 	Value constant_value;
-	if (!ExpressionExecutor::TryEvaluateFoldable(GetContext(), constant_expr, constant_value)) {
+	if (!ExpressionExecutor::TryEvaluateFoldable(rewriter.context, constant_expr, constant_value)) {
 		return nullptr;
 	}
 	constant_value = constant_value.DefaultCastAs(LogicalType::BOOLEAN);

@@ -8,6 +8,7 @@
 #include "iresearch/common/optional_ptr.hpp"
 #include "iresearch/common/types.hpp"
 #include "iresearch/function/lambda_functions.hpp"
+#include "iresearch/optimizer/expression_rewriter.hpp"
 #include "iresearch/planner/expression.hpp"
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
@@ -294,18 +295,19 @@ std::unique_ptr<Expression> BuildListComprehensionRewrite(ClientContext &context
 
 } // namespace
 
-ListComprehensionRewriteRule::ListComprehensionRewriteRule(ExpressionRewriter &rewriter) : Rule(rewriter) {
+ListComprehensionRewriteRule::ListComprehensionRewriteRule() {
 	root = std::make_unique<ExpressionMatcher>(ExpressionClass::BOUND_FUNCTION);
 }
 
-std::unique_ptr<Expression> ListComprehensionRewriteRule::Apply(LogicalOperator &, std::vector<std::reference_wrapper<Expression>> &bindings,
-                                                           bool &, bool) {
+std::unique_ptr<Expression>
+ListComprehensionRewriteRule::Apply(ExpressionRewriter &rewriter, LogicalOperator &,
+                                    std::vector<std::reference_wrapper<Expression>> &bindings, bool &, bool) const {
 	auto &root = bindings[0].get().Cast<BoundFunctionExpression>();
-	auto match = MatchListComprehensionRewrite(GetContext(), root);
+	auto match = MatchListComprehensionRewrite(rewriter.context, root);
 	if (!match) {
 		return nullptr;
 	}
-	return BuildListComprehensionRewrite(GetContext(), *match);
+	return BuildListComprehensionRewrite(rewriter.context, *match);
 }
 
 } // namespace duckdb

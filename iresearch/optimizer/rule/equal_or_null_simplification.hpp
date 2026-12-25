@@ -16,10 +16,11 @@ namespace duckdb {
 // a=b OR (a IS NULL AND b IS NULL) to a IS NOT DISTINCT FROM b
 class EqualOrNullSimplification : public Rule {
 public:
-	explicit EqualOrNullSimplification(ExpressionRewriter &rewriter);
+	EqualOrNullSimplification();
 
-	std::unique_ptr<Expression> Apply(LogicalOperator &op, std::vector<std::reference_wrapper<Expression>> &bindings, bool &changes_made,
-	                             bool is_root) override;
+	std::unique_ptr<Expression> Apply(ExpressionRewriter &rewriter, LogicalOperator &op,
+	                                  std::vector<std::reference_wrapper<Expression>> &bindings, bool &changes_made,
+	                                  bool is_root) const override;
 };
 
 } // namespace duckdb

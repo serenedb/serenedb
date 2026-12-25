@@ -28,10 +28,11 @@ class MonotonePredicateRule : public Rule {
 public:
 	using zone_transitions_t = bool (*)(ClientContext &context, int64_t from, int64_t to, std::vector<int64_t> &transitions);
 
-	explicit MonotonePredicateRule(ExpressionRewriter &rewriter);
+	MonotonePredicateRule();
 
-	std::unique_ptr<Expression> Apply(LogicalOperator &op, std::vector<std::reference_wrapper<Expression>> &bindings, bool &changes_made,
-	                             bool is_root) override;
+	std::unique_ptr<Expression> Apply(ExpressionRewriter &rewriter, LogicalOperator &op,
+	                                  std::vector<std::reference_wrapper<Expression>> &bindings, bool &changes_made,
+	                                  bool is_root) const override;
 
 	static zone_transitions_t zone_transitions;
 };

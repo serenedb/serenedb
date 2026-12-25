@@ -11,7 +11,15 @@
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/planner/expression/bound_lambda_expression.hpp"
-#include "iresearch/optimizer/rule/invoke_inlining.hpp"
+#include "iresearch/optimizer/rule/contains_to_in_clause.hpp"
+#include "iresearch/optimizer/rule/distinct_aggregate_optimizer.hpp"
+#include "iresearch/optimizer/rule/empty_needle_removal.hpp"
+#include "iresearch/optimizer/rule/equal_or_null_simplification.hpp"
+#include "iresearch/optimizer/rule/in_clause_simplification.hpp"
+#include "iresearch/optimizer/rule/join_dependent_filter.hpp"
+#include "iresearch/optimizer/rule/list.hpp"
+#include "iresearch/optimizer/rule/monotone_preimage.hpp"
+#include "iresearch/optimizer/rule/predicate_factoring.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
@@ -30,10 +38,35 @@ struct RewriteFrame {
 	bool child_not_foldable = false;
 };
 
-static bool ApplyRule(LogicalOperator &op, const std::vector<std::reference_wrapper<Rule>> &rules, std::unique_ptr<Expression> &expr,
-                      bool is_root) {
+template <class... RULES>
+static std::vector<std::unique_ptr<const Rule>> MakeRules() {
+	std::vector<std::unique_ptr<const Rule>> rules;
+	rules.reserve(sizeof...(RULES));
+	(rules.push_back(std::make_unique<RULES>()), ...);
+	D_ASSERT(absl::c_all_of(rules, [](const auto &rule) { return rule->root != nullptr; }));
+	return rules;
+}
+
+static const std::vector<std::unique_ptr<const Rule>> &ExpressionRules() {
+	static const auto rules =
+	    MakeRules<ConstantFoldingRule, ConcatFlatteningRule, StructExtractStructPackFoldingRule,
+	              ListExtractListValueFoldingRule, InvokeInliningRule, ListTransformUnrollingRule, DistributivityRule,
+	              ArithmeticSimplificationRule, LeastGreatestSimplificationRule, CaseSimplificationRule,
+	              ConjunctionSimplificationRule, DatePartSimplificationRule, MonotonePredicateRule,
+	              DateTruncSimplificationRule, ComparisonSimplificationRule, RowComparisonSimplificationRule,
+	              InClauseSimplificationRule, InEnumSimplificationRule, EnumCompareSimplificationRule,
+	              EqualOrNullSimplification, MoveConstantsRule, MoveUnaryMinusRule, MonotonePreimageRule,
+	              LikeOptimizationRule, StringPrefixRule, InstrPrefixRule, OrderedAggregateOptimizer,
+	              DistinctAggregateOptimizer, DistinctWindowedOptimizer, RegexOptimizationRule,
+	              RegexpReplaceExtractRule, EmptyNeedleRemovalRule, NoopReplaceRemovalRule, EnumComparisonRule,
+	              JoinDependentFilterRule, TimeStampComparison, PredicateFactoringRule, ListComprehensionRewriteRule,
+	              ContainsToInClauseRule, NotComparisonSimplificationRule, NotConjunctionSimplificationRule>();
+	return rules;
+}
+
+bool ExpressionRewriter::ApplyRule(LogicalOperator &op, std::unique_ptr<Expression> &expr, bool is_root) {
 	std::vector<std::reference_wrapper<Expression>> bindings;
-	for (auto &rule : rules) {
+	for (auto &rule : RulesFor(*expr)) {
 		bindings.clear();
 		if (rule.get().root->Match(*expr, bindings)) {
 			// the rule matches! try to apply it
@@ -41,7 +74,7 @@ static bool ApplyRule(LogicalOperator &op, const std::vector<std::reference_wrap
 #ifdef D_ASSERT_IS_ENABLED
 			auto return_type = expr->GetReturnType();
 #endif
-			auto result = rule.get().Apply(op, bindings, rule_made_change, is_root);
+			auto result = rule.get().Apply(*this, op, bindings, rule_made_change, is_root);
 			if (result) {
 				D_ASSERT(result->GetReturnType() != return_type ||
 				         result->GetReturnType().EqualsIncludingCollation(return_type));
@@ -71,11 +104,11 @@ static void CollectChildren(Expression &expr, std::vector<std::reference_wrapper
 	ExpressionIterator::EnumerateChildren(expr, [&](std::unique_ptr<Expression> &child) { children.push_back(child); });
 }
 
-std::vector<std::reference_wrapper<Rule>> ExpressionRewriter::SelectRules(ExpressionClass expression_class,
-                                                        ExpressionType expression_type,
-                                                        optional_ptr<const Identifier> function_name) const {
-	std::vector<std::reference_wrapper<Rule>> result;
-	for (auto &rule : rules) {
+static std::vector<std::reference_wrapper<const Rule>> SelectRules(ExpressionClass expression_class,
+                                                                   ExpressionType expression_type,
+                                                                   optional_ptr<const Identifier> function_name) {
+	std::vector<std::reference_wrapper<const Rule>> result;
+	for (auto &rule : ExpressionRules()) {
 		if (rule->root->CanMatch(expression_class, expression_type, function_name)) {
 			result.push_back(*rule);
 		}
@@ -83,7 +116,7 @@ std::vector<std::reference_wrapper<Rule>> ExpressionRewriter::SelectRules(Expres
 	return result;
 }
 
-const std::vector<std::reference_wrapper<Rule>> &ExpressionRewriter::RulesFor(const Expression &expr) {
+const ExpressionRewriter::Rules &ExpressionRewriter::RulesFor(const Expression &expr) {
 	const auto expression_class = expr.GetExpressionClass();
 	const auto expression_type = expr.GetExpressionType();
 	auto [rule_set, inserted] = rule_sets.try_emplace(
@@ -140,7 +173,7 @@ std::unique_ptr<Expression> ExpressionRewriter::ApplyRules(LogicalOperator &op, 
 		child_not_foldable = frame.child_not_foldable;
 		throws = false;
 		not_foldable = false;
-		if (ApplyRule(op, RulesFor(*current_expr), current_expr, frame.is_root)) {
+		if (ApplyRule(op, current_expr, frame.is_root)) {
 			changes_made = true;
 			frame.children_visited = false;
 			continue;
@@ -197,11 +230,6 @@ void ExpressionRewriter::VisitOperator(LogicalOperator &op) {
 	VisitOperatorChildren(op);
 	this->op = &op;
 
-	if (rule_sets_rule_count != rules.size()) {
-		rule_sets.clear();
-		rule_sets_rule_count = rules.size();
-	}
-
 	if (op.type == LogicalOperatorType::LOGICAL_FILTER) {
 		// For FILTER we want to ensure we always visit the split predicates
 		// Rewrites can add more predicates, so we need to loop
@@ -233,10 +261,6 @@ void ExpressionRewriter::VisitExpression(std::unique_ptr<Expression> *expression
 	bool changes_made = false;
 	*expression = ApplyRules(*op, std::move(*expression), changes_made, true);
 	current_parent = nullptr;
-}
-
-ClientContext &Rule::GetContext() const {
-	return rewriter.context;
 }
 
 } // namespace duckdb

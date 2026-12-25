@@ -23,7 +23,7 @@ static std::unique_ptr<BoundConstantExpression> RewriteAsNull(const BoundFunctio
 	return std::make_unique<BoundConstantExpression>(Value(comparison.GetReturnType()));
 }
 
-StringPrefixRule::StringPrefixRule(ExpressionRewriter &rewriter) : Rule(rewriter) {
+StringPrefixRule::StringPrefixRule() {
 	auto op = std::make_unique<ComparisonExpressionMatcher>();
 	op->expr_type = std::make_unique<SpecificExpressionTypeMatcher>(ExpressionType::COMPARE_EQUAL);
 	op->policy = SetMatcher::Policy::UNORDERED;
@@ -47,7 +47,7 @@ StringPrefixRule::StringPrefixRule(ExpressionRewriter &rewriter) : Rule(rewriter
 	root = std::move(op);
 }
 
-InstrPrefixRule::InstrPrefixRule(ExpressionRewriter &rewriter) : Rule(rewriter) {
+InstrPrefixRule::InstrPrefixRule() {
 	auto op = std::make_unique<ComparisonExpressionMatcher>();
 	op->expr_type = std::make_unique<SpecificExpressionTypeMatcher>(ExpressionType::COMPARE_EQUAL);
 	op->policy = SetMatcher::Policy::UNORDERED;
@@ -67,8 +67,9 @@ InstrPrefixRule::InstrPrefixRule(ExpressionRewriter &rewriter) : Rule(rewriter) 
 	root = std::move(op);
 }
 
-std::unique_ptr<Expression> StringPrefixRule::Apply(LogicalOperator &op, std::vector<std::reference_wrapper<Expression>> &bindings,
-                                               bool &changes_made, bool is_root) {
+std::unique_ptr<Expression> StringPrefixRule::Apply(ExpressionRewriter &rewriter, LogicalOperator &op,
+                                                    std::vector<std::reference_wrapper<Expression>> &bindings,
+                                                    bool &changes_made, bool is_root) const {
 	const auto &comparison = bindings[0].get().Cast<BoundFunctionExpression>();
 	auto &func = bindings[1].get().Cast<BoundFunctionExpression>();
 	const auto &constant = bindings[4].get().Cast<BoundConstantExpression>();
@@ -154,7 +155,7 @@ std::unique_ptr<Expression> StringPrefixRule::Apply(LogicalOperator &op, std::ve
 
 	// The constant is longer than the extracted prefix, so the comparison can only be FALSE
 	if (constant_length > num_characters) {
-		return ExpressionRewriter::ConstantOrNull(GetContext(), std::move(children[0]), Value::BOOLEAN(false));
+		return ExpressionRewriter::ConstantOrNull(rewriter.context, std::move(children[0]), Value::BOOLEAN(false));
 	}
 
 	// A prefix extraction can only return fewer than n characters if it returns the entire string.
@@ -166,11 +167,12 @@ std::unique_ptr<Expression> StringPrefixRule::Apply(LogicalOperator &op, std::ve
 	std::vector<std::unique_ptr<Expression>> prefix_children;
 	prefix_children.emplace_back(std::move(children[0]));
 	prefix_children.emplace_back(std::make_unique<BoundConstantExpression>(constant.GetValue()));
-	return BindBuiltinScalarFunction(GetContext(), PrefixFun::Name, std::move(prefix_children));
+	return BindBuiltinScalarFunction(rewriter.context, PrefixFun::Name, std::move(prefix_children));
 }
 
-std::unique_ptr<Expression> InstrPrefixRule::Apply(LogicalOperator &op, std::vector<std::reference_wrapper<Expression>> &bindings,
-                                              bool &changes_made, bool is_root) {
+std::unique_ptr<Expression> InstrPrefixRule::Apply(ExpressionRewriter &rewriter, LogicalOperator &op,
+                                                   std::vector<std::reference_wrapper<Expression>> &bindings,
+                                                   bool &changes_made, bool is_root) const {
 	auto &func = bindings[1].get().Cast<BoundFunctionExpression>();
 	auto &needle = bindings[3].get().Cast<BoundConstantExpression>();
 	auto &position = bindings[4].get().Cast<BoundConstantExpression>();
@@ -185,7 +187,7 @@ std::unique_ptr<Expression> InstrPrefixRule::Apply(LogicalOperator &op, std::vec
 	std::vector<std::unique_ptr<Expression>> prefix_children;
 	prefix_children.emplace_back(std::move(children[0]));
 	prefix_children.emplace_back(std::make_unique<BoundConstantExpression>(needle.GetValue()));
-	return BindBuiltinScalarFunction(GetContext(), PrefixFun::Name, std::move(prefix_children));
+	return BindBuiltinScalarFunction(rewriter.context, PrefixFun::Name, std::move(prefix_children));
 }
 
 } // namespace duckdb

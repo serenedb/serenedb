@@ -1,13 +1,14 @@
 #include "iresearch/optimizer/rule/list_extract_list_value_folding.hpp"
 
 #include "iresearch/execution/expression_executor.hpp"
+#include "iresearch/optimizer/expression_rewriter.hpp"
 #include "iresearch/optimizer/matcher/expression_matcher.hpp"
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 
 namespace duckdb {
 
-ListExtractListValueFoldingRule::ListExtractListValueFoldingRule(ExpressionRewriter &rewriter) : Rule(rewriter) {
+ListExtractListValueFoldingRule::ListExtractListValueFoldingRule() {
 	auto func = std::make_unique<FunctionExpressionMatcher>(
 	    FunctionMatcher {{"list_extract", "array_extract"}, {LogicalTypeId::LIST, LogicalTypeId::BIGINT}});
 	func->policy = SetMatcher::Policy::ORDERED;
@@ -18,9 +19,10 @@ ListExtractListValueFoldingRule::ListExtractListValueFoldingRule(ExpressionRewri
 	root = std::move(func);
 }
 
-std::unique_ptr<Expression> ListExtractListValueFoldingRule::Apply(LogicalOperator &op,
-                                                              std::vector<std::reference_wrapper<Expression>> &bindings,
-                                                              bool &changes_made, bool is_root) {
+std::unique_ptr<Expression>
+ListExtractListValueFoldingRule::Apply(ExpressionRewriter &rewriter, LogicalOperator &op,
+                                       std::vector<std::reference_wrapper<Expression>> &bindings, bool &changes_made,
+                                       bool is_root) const {
 	auto &extract = bindings[0].get().Cast<BoundFunctionExpression>();
 	auto &list = bindings[1].get().Cast<BoundFunctionExpression>();
 	auto &index_expr = bindings[2].get();
@@ -28,7 +30,7 @@ std::unique_ptr<Expression> ListExtractListValueFoldingRule::Apply(LogicalOperat
 		return nullptr;
 	}
 	Value index;
-	if (!ExpressionExecutor::TryEvaluateFoldable(GetContext(), index_expr, index) || index.IsNull()) {
+	if (!ExpressionExecutor::TryEvaluateFoldable(rewriter.context, index_expr, index) || index.IsNull()) {
 		return nullptr;
 	}
 	const auto offset = BigIntValue::Get(index);
@@ -47,7 +49,7 @@ std::unique_ptr<Expression> ListExtractListValueFoldingRule::Apply(LogicalOperat
 			return nullptr;
 		}
 	}
-	return BoundCastExpression::AddCastToType(GetContext(), std::move(elements[position]), extract.GetReturnType());
+	return BoundCastExpression::AddCastToType(rewriter.context, std::move(elements[position]), extract.GetReturnType());
 }
 
 } // namespace duckdb

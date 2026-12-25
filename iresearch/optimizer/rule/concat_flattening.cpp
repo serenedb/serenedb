@@ -16,29 +16,22 @@ bool ConcatFlatteningRule::IsConcatOperator(const BoundFunctionExpression &funct
 
 namespace {
 
-bool IsConcatOperator(const Expression &expr, const LogicalType &type) {
+bool IsConcatOfType(const Expression &expr, const LogicalType &type) {
 	if (expr.GetExpressionClass() != ExpressionClass::BOUND_FUNCTION || expr.GetReturnType() != type) {
 		return false;
 	}
 	return ConcatFlatteningRule::IsConcatOperator(expr.Cast<BoundFunctionExpression>());
 }
 
-class ConcatChainRootMatcher : public ExpressionMatcher {
+class ConcatChainMatcher : public ExpressionMatcher {
 public:
-	explicit ConcatChainRootMatcher(ExpressionRewriter &rewriter) : rewriter(rewriter) {
-	}
-
-	bool Match(Expression &expr, std::vector<std::reference_wrapper<Expression>> &bindings) override {
+	bool Match(Expression &expr, std::vector<std::reference_wrapper<Expression>> &bindings) const override {
 		auto &type = expr.GetReturnType();
-		if (!IsConcatOperator(expr, type)) {
-			return false;
-		}
-		auto parent = rewriter.CurrentParent();
-		if (parent && IsConcatOperator(*parent, type)) {
+		if (!IsConcatOfType(expr, type)) {
 			return false;
 		}
 		for (auto &child : expr.Cast<BoundFunctionExpression>().GetChildren()) {
-			if (IsConcatOperator(*child, type)) {
+			if (IsConcatOfType(*child, type)) {
 				bindings.push_back(expr);
 				return true;
 			}
@@ -50,9 +43,6 @@ public:
 		return expression_class == ExpressionClass::BOUND_FUNCTION && function_name &&
 		       *function_name == ConcatOperatorFun::Name;
 	}
-
-private:
-	ExpressionRewriter &rewriter;
 };
 
 void CollectConcatOperands(std::unique_ptr<Expression> &expr, const LogicalType &type,
@@ -62,7 +52,7 @@ void CollectConcatOperands(std::unique_ptr<Expression> &expr, const LogicalType 
 	while (!stack.empty()) {
 		auto &current = stack.back().get();
 		stack.pop_back();
-		if (!IsConcatOperator(*current, type)) {
+		if (!IsConcatOfType(*current, type)) {
 			operands.push_back(std::move(current));
 			continue;
 		}
@@ -75,14 +65,19 @@ void CollectConcatOperands(std::unique_ptr<Expression> &expr, const LogicalType 
 
 } // namespace
 
-ConcatFlatteningRule::ConcatFlatteningRule(ExpressionRewriter &rewriter) : Rule(rewriter) {
-	root = std::make_unique<ConcatChainRootMatcher>(rewriter);
+ConcatFlatteningRule::ConcatFlatteningRule() {
+	root = std::make_unique<ConcatChainMatcher>();
 }
 
-std::unique_ptr<Expression> ConcatFlatteningRule::Apply(LogicalOperator &op, std::vector<std::reference_wrapper<Expression>> &bindings,
-                                                   bool &changes_made, bool is_root) {
+std::unique_ptr<Expression> ConcatFlatteningRule::Apply(ExpressionRewriter &rewriter, LogicalOperator &op,
+                                                        std::vector<std::reference_wrapper<Expression>> &bindings,
+                                                        bool &changes_made, bool is_root) const {
 	auto &concat = bindings[0].get().Cast<BoundFunctionExpression>();
 	auto type = concat.GetReturnType();
+	auto parent = rewriter.CurrentParent();
+	if (parent && IsConcatOfType(*parent, type)) {
+		return nullptr;
+	}
 	std::vector<std::unique_ptr<Expression>> operands;
 	for (auto &child : concat.GetChildrenMutable()) {
 		CollectConcatOperands(child, type, operands);

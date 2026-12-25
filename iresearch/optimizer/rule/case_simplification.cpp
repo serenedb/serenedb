@@ -1,18 +1,20 @@
 #include "iresearch/optimizer/rule/case_simplification.hpp"
 
 #include "iresearch/execution/expression_executor.hpp"
+#include "iresearch/optimizer/expression_rewriter.hpp"
 #include "iresearch/planner/expression/bound_case_expression.hpp"
 
 namespace duckdb {
 
-CaseSimplificationRule::CaseSimplificationRule(ExpressionRewriter &rewriter) : Rule(rewriter) {
+CaseSimplificationRule::CaseSimplificationRule() {
 	// match on a CaseExpression that has a ConstantExpression as a check
 	auto op = std::make_unique<CaseExpressionMatcher>();
 	root = std::move(op);
 }
 
-std::unique_ptr<Expression> CaseSimplificationRule::Apply(LogicalOperator &op, std::vector<std::reference_wrapper<Expression>> &bindings,
-                                                     bool &changes_made, bool is_root) {
+std::unique_ptr<Expression> CaseSimplificationRule::Apply(ExpressionRewriter &rewriter, LogicalOperator &op,
+                                                          std::vector<std::reference_wrapper<Expression>> &bindings,
+                                                          bool &changes_made, bool is_root) const {
 	auto &root = bindings[0].get().Cast<BoundCaseExpression>();
 	for (idx_t i = 0; i < root.CaseChecksMutable().size(); i++) {
 		auto &case_check = root.CaseChecksMutable()[i];
@@ -20,7 +22,7 @@ std::unique_ptr<Expression> CaseSimplificationRule::Apply(LogicalOperator &op, s
 			// the WHEN check is a foldable expression
 			// use an ExpressionExecutor to execute the expression
 			Value constant_value;
-			if (!ExpressionExecutor::TryEvaluateFoldable(GetContext(), *case_check.when_expr, constant_value)) {
+			if (!ExpressionExecutor::TryEvaluateFoldable(rewriter.context, *case_check.when_expr, constant_value)) {
 				continue;
 			}
 

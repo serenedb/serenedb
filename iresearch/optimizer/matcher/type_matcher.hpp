@@ -17,7 +17,7 @@ class TypeMatcher {
 public:
 	virtual ~TypeMatcher() = default;
 
-	virtual bool Match(const LogicalType &type) = 0;
+	virtual bool Match(const LogicalType &type) const = 0;
 };
 
 //! The SpecificTypeMatcher class matches only a single specified type
@@ -26,7 +26,7 @@ public:
 	explicit SpecificTypeMatcher(LogicalType type) : type(std::move(type)) {
 	}
 
-	bool Match(const LogicalType &type_p) override {
+	bool Match(const LogicalType &type_p) const override {
 		return type_p == this->type;
 	}
 
@@ -39,7 +39,7 @@ public:
 	explicit SetTypesMatcher(std::vector<LogicalType> types_p) : types(std::move(types_p)) {
 	}
 
-	bool Match(const LogicalType &type_p) override {
+	bool Match(const LogicalType &type_p) const override {
 		for (auto &type : types) {
 			if (type == type_p) {
 				return true;
@@ -55,7 +55,7 @@ private:
 //! The NumericTypeMatcher class matches any numeric type (DECIMAL, INTEGER, etc...)
 class NumericTypeMatcher : public TypeMatcher {
 public:
-	bool Match(const LogicalType &type) override {
+	bool Match(const LogicalType &type) const override {
 		return type.IsNumeric();
 	}
 };
@@ -63,7 +63,7 @@ public:
 //! The IntegerTypeMatcher class matches only integer types (INTEGER, SMALLINT, TINYINT, BIGINT)
 class IntegerTypeMatcher : public TypeMatcher {
 public:
-	bool Match(const LogicalType &type) override {
+	bool Match(const LogicalType &type) const override {
 		return type.IsIntegral();
 	}
 };

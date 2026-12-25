@@ -16,7 +16,7 @@
 
 namespace duckdb {
 
-TimeStampComparison::TimeStampComparison(ExpressionRewriter &rewriter) : Rule(rewriter), context(rewriter.context) {
+TimeStampComparison::TimeStampComparison() {
 	// match on an equality comparison between a timestamp column cast to DATE and a foldable DATE constant
 	auto op = std::make_unique<ComparisonExpressionMatcher>();
 	op->policy = SetMatcher::Policy::UNORDERED;
@@ -62,8 +62,9 @@ static Value DateToTimestampValue(date_t date, dtime_t time) {
 	return Value::TIMESTAMP(date, time);
 }
 
-std::unique_ptr<Expression> TimeStampComparison::Apply(LogicalOperator &op, std::vector<std::reference_wrapper<Expression>> &bindings,
-                                                  bool &changes_made, bool is_root) {
+std::unique_ptr<Expression> TimeStampComparison::Apply(ExpressionRewriter &rewriter, LogicalOperator &op,
+                                                       std::vector<std::reference_wrapper<Expression>> &bindings,
+                                                       bool &changes_made, bool is_root) const {
 	auto &comparison = bindings[0].get().Cast<BoundFunctionExpression>();
 	D_ASSERT(comparison.GetChildren().size() == 2);
 
@@ -85,7 +86,7 @@ std::unique_ptr<Expression> TimeStampComparison::Apply(LogicalOperator &op, std:
 	auto new_expr = std::make_unique<BoundConjunctionExpression>(ExpressionType::CONJUNCTION_AND);
 
 	Value result;
-	if (ExpressionExecutor::TryEvaluateFoldable(context, *cast_constant, result)) {
+	if (ExpressionExecutor::TryEvaluateFoldable(rewriter.context, *cast_constant, result)) {
 		D_ASSERT(result.type() == LogicalType::DATE);
 		auto original_val = result.GetValue<duckdb::date_t>();
 		auto no_seconds = dtime_t(0);

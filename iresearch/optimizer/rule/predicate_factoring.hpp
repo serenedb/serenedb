@@ -15,10 +15,11 @@ namespace duckdb {
 //! The Predicate Factoring rule extracts predicates on a common column from disjunctive or conjunctive clauses
 class PredicateFactoringRule : public Rule {
 public:
-	explicit PredicateFactoringRule(ExpressionRewriter &rewriter);
+	PredicateFactoringRule();
 
-	std::unique_ptr<Expression> Apply(LogicalOperator &op, std::vector<std::reference_wrapper<Expression>> &bindings, bool &changes_made,
-	                             bool is_root) override;
+	std::unique_ptr<Expression> Apply(ExpressionRewriter &rewriter, LogicalOperator &op,
+	                                  std::vector<std::reference_wrapper<Expression>> &bindings, bool &changes_made,
+	                                  bool is_root) const override;
 };
 
 } // namespace duckdb

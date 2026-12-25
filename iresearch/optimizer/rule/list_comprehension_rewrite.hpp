@@ -14,10 +14,11 @@ namespace duckdb {
 //! Rewrites list comprehensions that use struct_pack for filter/result into list_filter + list_apply
 class ListComprehensionRewriteRule : public Rule {
 public:
-	explicit ListComprehensionRewriteRule(ExpressionRewriter &rewriter);
+	ListComprehensionRewriteRule();
 
-	std::unique_ptr<Expression> Apply(LogicalOperator &op, std::vector<std::reference_wrapper<Expression>> &bindings, bool &fixed_point,
-	                             bool is_root) override;
+	std::unique_ptr<Expression> Apply(ExpressionRewriter &rewriter, LogicalOperator &op,
+	                                  std::vector<std::reference_wrapper<Expression>> &bindings, bool &fixed_point,
+	                                  bool is_root) const override;
 };
 
 } // namespace duckdb

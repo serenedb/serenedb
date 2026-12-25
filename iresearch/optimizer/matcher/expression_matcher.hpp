@@ -28,7 +28,7 @@ public:
 
 	//! Checks if the given expression matches this ExpressionMatcher. If it does, the expression is appended to the
 	//! bindings list and true is returned. Otherwise, false is returned.
-	virtual bool Match(Expression &expr, std::vector<std::reference_wrapper<Expression>> &bindings);
+	virtual bool Match(Expression &expr, std::vector<std::reference_wrapper<Expression>> &bindings) const;
 	virtual bool CanMatch(ExpressionClass expression_class, ExpressionType expression_type,
 	                      optional_ptr<const Identifier> function_name) const;
 
@@ -51,7 +51,7 @@ public:
 	    : ExpressionMatcher(ExpressionClass::BOUND_CONSTANT), _null(null) {
 	}
 
-	bool Match(Expression &expr, std::vector<std::reference_wrapper<Expression>> &bindings) override;
+	bool Match(Expression &expr, std::vector<std::reference_wrapper<Expression>> &bindings) const override;
 
 private:
 	NullConstant _null;
@@ -62,7 +62,7 @@ public:
 	CaseExpressionMatcher() : ExpressionMatcher(ExpressionClass::BOUND_CASE) {
 	}
 
-	bool Match(Expression &expr, std::vector<std::reference_wrapper<Expression>> &bindings) override;
+	bool Match(Expression &expr, std::vector<std::reference_wrapper<Expression>> &bindings) const override;
 };
 
 class ComparisonExpressionMatcher : public ExpressionMatcher {
@@ -75,7 +75,7 @@ public:
 	//! The set matcher matching policy to use
 	SetMatcher::Policy policy;
 
-	bool Match(Expression &expr, std::vector<std::reference_wrapper<Expression>> &bindings) override;
+	bool Match(Expression &expr, std::vector<std::reference_wrapper<Expression>> &bindings) const override;
 	bool CanMatch(ExpressionClass expression_class, ExpressionType expression_type,
 	              optional_ptr<const Identifier> function_name) const override;
 };
@@ -87,7 +87,7 @@ public:
 	//! The matcher for the child expressions
 	std::unique_ptr<ExpressionMatcher> matcher;
 
-	bool Match(Expression &expr, std::vector<std::reference_wrapper<Expression>> &bindings) override;
+	bool Match(Expression &expr, std::vector<std::reference_wrapper<Expression>> &bindings) const override;
 };
 
 class InClauseExpressionMatcher : public ExpressionMatcher {
@@ -99,7 +99,7 @@ public:
 	//! The set matcher matching policy to use
 	SetMatcher::Policy policy;
 
-	bool Match(Expression &expr, std::vector<std::reference_wrapper<Expression>> &bindings) override;
+	bool Match(Expression &expr, std::vector<std::reference_wrapper<Expression>> &bindings) const override;
 	bool CanMatch(ExpressionClass expression_class, ExpressionType expression_type,
 	              optional_ptr<const Identifier> function_name) const override;
 };
@@ -112,7 +112,7 @@ public:
 	std::unique_ptr<ExpressionMatcher> probe_matcher;
 	std::unique_ptr<ExpressionMatcher> child_matcher;
 
-	bool Match(Expression &expr, std::vector<std::reference_wrapper<Expression>> &bindings) override;
+	bool Match(Expression &expr, std::vector<std::reference_wrapper<Expression>> &bindings) const override;
 };
 
 class ConjunctionExpressionMatcher : public ExpressionMatcher {
@@ -125,7 +125,7 @@ public:
 	//! The set matcher matching policy to use
 	SetMatcher::Policy policy;
 
-	bool Match(Expression &expr, std::vector<std::reference_wrapper<Expression>> &bindings) override;
+	bool Match(Expression &expr, std::vector<std::reference_wrapper<Expression>> &bindings) const override;
 };
 
 class FunctionExpressionMatcher : public ExpressionMatcher {
@@ -140,7 +140,7 @@ public:
 	//! The functions to match (std::nullopt for ANY)
 	std::optional<FunctionMatcher> function;
 
-	bool Match(Expression &expr, std::vector<std::reference_wrapper<Expression>> &bindings) override;
+	bool Match(Expression &expr, std::vector<std::reference_wrapper<Expression>> &bindings) const override;
 	bool CanMatch(ExpressionClass expression_class, ExpressionType expression_type,
 	              optional_ptr<const Identifier> function_name) const override;
 };
@@ -157,7 +157,7 @@ public:
 	//! The aggregates to match
 	FunctionMatcher function;
 
-	bool Match(Expression &expr, std::vector<std::reference_wrapper<Expression>> &bindings) override;
+	bool Match(Expression &expr, std::vector<std::reference_wrapper<Expression>> &bindings) const override;
 };
 
 //! The FoldableConstant matcher matches any expression that is foldable into a constant by the ExpressionExecutor (i.e.
@@ -167,7 +167,7 @@ public:
 	FoldableConstantMatcher() : ExpressionMatcher(ExpressionClass::INVALID) {
 	}
 
-	bool Match(Expression &expr, std::vector<std::reference_wrapper<Expression>> &bindings) override;
+	bool Match(Expression &expr, std::vector<std::reference_wrapper<Expression>> &bindings) const override;
 	bool CanMatch(ExpressionClass expression_class, ExpressionType expression_type,
 	              optional_ptr<const Identifier> function_name) const override;
 };
@@ -178,7 +178,7 @@ public:
 	StableExpressionMatcher() : ExpressionMatcher(ExpressionClass::INVALID) {
 	}
 
-	bool Match(Expression &expr, std::vector<std::reference_wrapper<Expression>> &bindings) override;
+	bool Match(Expression &expr, std::vector<std::reference_wrapper<Expression>> &bindings) const override;
 };
 
 } // namespace duckdb

@@ -11,7 +11,7 @@
 
 namespace duckdb {
 
-EnumComparisonRule::EnumComparisonRule(ExpressionRewriter &rewriter) : Rule(rewriter) {
+EnumComparisonRule::EnumComparisonRule() {
 	// match on a ComparisonExpression that is an Equality and has a VARCHAR and ENUM as its children
 	auto op = std::make_unique<ComparisonExpressionMatcher>();
 	// Enum requires expression to be root
@@ -45,8 +45,9 @@ static bool AreMatchesPossible(const LogicalType &left, const LogicalType &right
 	}
 	return false;
 }
-std::unique_ptr<Expression> EnumComparisonRule::Apply(LogicalOperator &op, std::vector<std::reference_wrapper<Expression>> &bindings,
-                                                 bool &changes_made, bool is_root) {
+std::unique_ptr<Expression> EnumComparisonRule::Apply(ExpressionRewriter &rewriter, LogicalOperator &op,
+                                                      std::vector<std::reference_wrapper<Expression>> &bindings,
+                                                      bool &changes_made, bool is_root) const {
 	auto &root = bindings[0].get().Cast<BoundFunctionExpression>();
 	auto &left_child = bindings[1].get().Cast<BoundFunctionExpression>();
 	auto &right_child = bindings[3].get().Cast<BoundFunctionExpression>();
@@ -56,7 +57,7 @@ std::unique_ptr<Expression> EnumComparisonRule::Apply(LogicalOperator &op, std::
 		std::vector<std::unique_ptr<Expression>> children;
 		children.push_back(std::move(BoundComparisonExpression::LeftMutable(root)));
 		children.push_back(std::move(BoundComparisonExpression::RightMutable(root)));
-		return ExpressionRewriter::ConstantOrNull(GetContext(), std::move(children), Value::BOOLEAN(false));
+		return ExpressionRewriter::ConstantOrNull(rewriter.context, std::move(children), Value::BOOLEAN(false));
 	}
 
 	if (!is_root || op.type != LogicalOperatorType::LOGICAL_FILTER) {

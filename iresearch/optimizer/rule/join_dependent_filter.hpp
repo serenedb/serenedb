@@ -28,10 +28,11 @@ namespace duckdb {
 //! By adding this filter, we can reduce both sides of the join before performing the join on the original condition.
 class JoinDependentFilterRule : public Rule {
 public:
-	explicit JoinDependentFilterRule(ExpressionRewriter &rewriter);
+	JoinDependentFilterRule();
 
-	std::unique_ptr<Expression> Apply(LogicalOperator &op, std::vector<std::reference_wrapper<Expression>> &bindings, bool &changes_made,
-	                             bool is_root) override;
+	std::unique_ptr<Expression> Apply(ExpressionRewriter &rewriter, LogicalOperator &op,
+	                                  std::vector<std::reference_wrapper<Expression>> &bindings, bool &changes_made,
+	                                  bool is_root) const override;
 };
 
 } // namespace duckdb

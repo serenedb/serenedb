@@ -32,7 +32,8 @@ public:
 	};
 
 	template <class T, class MATCHER>
-	static bool MatchRecursive(std::vector<std::unique_ptr<MATCHER>> &matchers, std::vector<std::unique_ptr<T>> &entries,
+	static bool MatchRecursive(const std::vector<std::unique_ptr<MATCHER>> &matchers,
+	                           std::vector<std::unique_ptr<T>> &entries,
 	                           std::vector<std::reference_wrapper<T>> &bindings, idx_t m_idx) {
 		if (m_idx == matchers.size()) {
 			return true;
@@ -73,7 +74,8 @@ public:
 	}
 
 	template <class T, class MATCHER>
-	static bool MatchTwo(std::vector<std::unique_ptr<MATCHER>> &matchers, const std::vector<std::unique_ptr<T>> &entries,
+	static bool MatchTwo(const std::vector<std::unique_ptr<MATCHER>> &matchers,
+	                     const std::vector<std::unique_ptr<T>> &entries,
 	                     std::vector<std::reference_wrapper<T>> &bindings) {
 		auto previous_binding_count = NumericCast<int64_t>(bindings.size());
 		auto first = MatchFirst(*matchers[0], entries, bindings, 0);
@@ -93,7 +95,7 @@ public:
 	}
 
 	template <class T, class MATCHER>
-	static bool Match(std::vector<std::unique_ptr<MATCHER>> &matchers, std::vector<std::unique_ptr<T>> &entries,
+	static bool Match(const std::vector<std::unique_ptr<MATCHER>> &matchers, std::vector<std::unique_ptr<T>> &entries,
 	                  std::vector<std::reference_wrapper<T>> &bindings, Policy policy) {
 		if (policy == Policy::ORDERED) {
 			// ordered policy, count has to match

@@ -53,7 +53,7 @@ static std::unique_ptr<Expression> TryRemoveEmptyStringConcat(ClientContext &con
 	return result;
 }
 
-EmptyNeedleRemovalRule::EmptyNeedleRemovalRule(ExpressionRewriter &rewriter) : Rule(rewriter) {
+EmptyNeedleRemovalRule::EmptyNeedleRemovalRule() {
 	// match on a FunctionExpression that has a foldable ConstantExpression
 	auto func = std::make_unique<FunctionExpressionMatcher>(
 	    FunctionMatcher {{"prefix", "contains", "suffix"}, {LogicalTypeId::VARCHAR, LogicalTypeId::VARCHAR}}.Or(
@@ -64,14 +64,15 @@ EmptyNeedleRemovalRule::EmptyNeedleRemovalRule(ExpressionRewriter &rewriter) : R
 	root = std::move(func);
 }
 
-std::unique_ptr<Expression> EmptyNeedleRemovalRule::Apply(LogicalOperator &op, std::vector<std::reference_wrapper<Expression>> &bindings,
-                                                     bool &changes_made, bool is_root) {
+std::unique_ptr<Expression> EmptyNeedleRemovalRule::Apply(ExpressionRewriter &rewriter, LogicalOperator &op,
+                                                          std::vector<std::reference_wrapper<Expression>> &bindings,
+                                                          bool &changes_made, bool is_root) const {
 	auto &root = bindings[0].get().Cast<BoundFunctionExpression>();
 	if (root.Function().GetName() == "||") {
 		if (!ConcatFlatteningRule::IsConcatOperator(root)) {
 			return nullptr;
 		}
-		return TryRemoveEmptyStringConcat(GetContext(), root);
+		return TryRemoveEmptyStringConcat(rewriter.context, root);
 	}
 	D_ASSERT(root.GetChildren().size() == 2);
 	auto &prefix_expr = bindings[2].get();
@@ -83,7 +84,7 @@ std::unique_ptr<Expression> EmptyNeedleRemovalRule::Apply(LogicalOperator &op, s
 	D_ASSERT(root.GetReturnType().id() == LogicalTypeId::BOOLEAN);
 
 	Value prefix_value;
-	if (!ExpressionExecutor::TryEvaluateFoldable(GetContext(), prefix_expr, prefix_value)) {
+	if (!ExpressionExecutor::TryEvaluateFoldable(rewriter.context, prefix_expr, prefix_value)) {
 		return nullptr;
 	}
 
@@ -98,13 +99,13 @@ std::unique_ptr<Expression> EmptyNeedleRemovalRule::Apply(LogicalOperator &op, s
 	// PREFIX(NULL, '') is NULL
 	// so rewrite PREFIX(x, '') to TRUE_OR_NULL(x)
 	if (needle_string.empty()) {
-		return ExpressionRewriter::ConstantOrNull(GetContext(), std::move(root.GetChildrenMutable()[0]),
+		return ExpressionRewriter::ConstantOrNull(rewriter.context, std::move(root.GetChildrenMutable()[0]),
 		                                          Value::BOOLEAN(true));
 	}
 	return nullptr;
 }
 
-NoopReplaceRemovalRule::NoopReplaceRemovalRule(ExpressionRewriter &rewriter) : Rule(rewriter) {
+NoopReplaceRemovalRule::NoopReplaceRemovalRule() {
 	auto func = std::make_unique<FunctionExpressionMatcher>(
 	    FunctionMatcher {{"replace"}, {LogicalTypeId::VARCHAR, LogicalTypeId::VARCHAR, LogicalTypeId::VARCHAR}});
 	func->matchers.push_back(std::make_unique<ExpressionMatcher>());
@@ -114,8 +115,9 @@ NoopReplaceRemovalRule::NoopReplaceRemovalRule(ExpressionRewriter &rewriter) : R
 	root = std::move(func);
 }
 
-std::unique_ptr<Expression> NoopReplaceRemovalRule::Apply(LogicalOperator &op, std::vector<std::reference_wrapper<Expression>> &bindings,
-                                                     bool &changes_made, bool is_root) {
+std::unique_ptr<Expression> NoopReplaceRemovalRule::Apply(ExpressionRewriter &rewriter, LogicalOperator &op,
+                                                          std::vector<std::reference_wrapper<Expression>> &bindings,
+                                                          bool &changes_made, bool is_root) const {
 	auto &root = bindings[0].get().Cast<BoundFunctionExpression>();
 	D_ASSERT(root.GetChildren().size() == 3);
 	auto &needle_expr = bindings[2].get();
@@ -126,8 +128,8 @@ std::unique_ptr<Expression> NoopReplaceRemovalRule::Apply(LogicalOperator &op, s
 
 	Value needle;
 	Value replacement;
-	if (!ExpressionExecutor::TryEvaluateFoldable(GetContext(), needle_expr, needle) ||
-	    !ExpressionExecutor::TryEvaluateFoldable(GetContext(), replacement_expr, replacement)) {
+	if (!ExpressionExecutor::TryEvaluateFoldable(rewriter.context, needle_expr, needle) ||
+	    !ExpressionExecutor::TryEvaluateFoldable(rewriter.context, replacement_expr, replacement)) {
 		return nullptr;
 	}
 	if (needle.IsNull() || replacement.IsNull() || StringValue::Get(needle) != StringValue::Get(replacement)) {

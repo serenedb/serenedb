@@ -29,7 +29,7 @@ bool IsConstantExtract(optional_ptr<Expression> parent) {
 
 } // namespace
 
-ListTransformUnrollingRule::ListTransformUnrollingRule(ExpressionRewriter &rewriter) : Rule(rewriter) {
+ListTransformUnrollingRule::ListTransformUnrollingRule() {
 	auto func = std::make_unique<FunctionExpressionMatcher>(
 	    FunctionMatcher {{"list_transform", "array_transform", "list_apply", "array_apply", "apply"},
 	                     {LogicalTypeId::LIST, LogicalTypeId::ANY}});
@@ -37,8 +37,9 @@ ListTransformUnrollingRule::ListTransformUnrollingRule(ExpressionRewriter &rewri
 	root = std::move(func);
 }
 
-std::unique_ptr<Expression> ListTransformUnrollingRule::Apply(LogicalOperator &op, std::vector<std::reference_wrapper<Expression>> &bindings,
-                                                         bool &changes_made, bool is_root) {
+std::unique_ptr<Expression> ListTransformUnrollingRule::Apply(ExpressionRewriter &rewriter, LogicalOperator &op,
+                                                              std::vector<std::reference_wrapper<Expression>> &bindings,
+                                                              bool &changes_made, bool is_root) const {
 	auto &transform = bindings[0].get().Cast<BoundFunctionExpression>();
 	auto &children = transform.GetChildrenMutable();
 	if (children[0]->GetExpressionClass() != ExpressionClass::BOUND_FUNCTION) {
@@ -69,13 +70,13 @@ std::unique_ptr<Expression> ListTransformUnrollingRule::Apply(LogicalOperator &o
 			arguments.push_back(
 			    std::make_unique<BoundConstantExpression>(Value::BIGINT(NumericCast<int64_t>(i + bind_data.index_offset))));
 		}
-		auto invoke = BindBuiltinScalarFunction(GetContext(), InvokeFun::Name, std::move(arguments));
+		auto invoke = BindBuiltinScalarFunction(rewriter.context, InvokeFun::Name, std::move(arguments));
 		for (idx_t extra = 2; extra < children.size(); extra++) {
 			invoke->GetChildrenMutable().push_back(children[extra]->Copy());
 		}
 		results.push_back(std::move(invoke));
 	}
-	auto result = BindBuiltinScalarFunction(GetContext(), "list_value", std::move(results));
+	auto result = BindBuiltinScalarFunction(rewriter.context, "list_value", std::move(results));
 	D_ASSERT(result->GetReturnType() == transform.GetReturnType());
 	return std::move(result);
 }

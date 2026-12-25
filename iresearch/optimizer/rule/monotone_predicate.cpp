@@ -975,7 +975,7 @@ std::unique_ptr<Expression> RewriteConjunction(Rewriter &rewriter, BoundConjunct
 
 class MonotonePredicateMatcher : public ExpressionMatcher {
 public:
-	bool Match(Expression &expr, std::vector<std::reference_wrapper<Expression>> &bindings) override {
+	bool Match(Expression &expr, std::vector<std::reference_wrapper<Expression>> &bindings) const override {
 		if (!CanMatch(expr.GetExpressionClass(), expr.GetExpressionType(), nullptr)) {
 			return false;
 		}
@@ -1000,19 +1000,20 @@ public:
 
 } // namespace
 
-MonotonePredicateRule::MonotonePredicateRule(ExpressionRewriter &rewriter) : Rule(rewriter) {
+MonotonePredicateRule::MonotonePredicateRule() {
 	root = std::make_unique<MonotonePredicateMatcher>();
 }
 
-std::unique_ptr<Expression> MonotonePredicateRule::Apply(LogicalOperator &op, std::vector<std::reference_wrapper<Expression>> &bindings,
-                                                    bool &changes_made, bool is_root) {
+std::unique_ptr<Expression> MonotonePredicateRule::Apply(ExpressionRewriter &rewriter, LogicalOperator &op,
+                                                         std::vector<std::reference_wrapper<Expression>> &bindings,
+                                                         bool &changes_made, bool is_root) const {
 	auto &expr = bindings[0].get();
 	const bool filter_context = is_root && op.type == LogicalOperatorType::LOGICAL_FILTER;
-	Rewriter rewriter(GetContext(), filter_context);
+	Rewriter predicate_rewriter(rewriter.context, filter_context);
 	if (filter_context && expr.GetExpressionClass() == ExpressionClass::BOUND_CONJUNCTION) {
-		return RewriteConjunction(rewriter, expr.Cast<BoundConjunctionExpression>());
+		return RewriteConjunction(predicate_rewriter, expr.Cast<BoundConjunctionExpression>());
 	}
-	return rewriter.Rewrite(expr);
+	return predicate_rewriter.Rewrite(expr);
 }
 
 } // namespace duckdb

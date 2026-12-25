@@ -15,19 +15,21 @@ namespace duckdb {
 // The Comparison Simplification rule rewrites comparisons with a constant NULL (i.e. [x = NULL] => [NULL])
 class ComparisonSimplificationRule : public Rule {
 public:
-	explicit ComparisonSimplificationRule(ExpressionRewriter &rewriter);
+	ComparisonSimplificationRule();
 
-	std::unique_ptr<Expression> Apply(LogicalOperator &op, std::vector<std::reference_wrapper<Expression>> &bindings, bool &changes_made,
-	                             bool is_root) override;
+	std::unique_ptr<Expression> Apply(ExpressionRewriter &rewriter, LogicalOperator &op,
+	                                  std::vector<std::reference_wrapper<Expression>> &bindings, bool &changes_made,
+	                                  bool is_root) const override;
 };
 
 //! Rewrites top-level filter equality between row constructors into scalar equalities.
 class RowComparisonSimplificationRule : public Rule {
 public:
-	explicit RowComparisonSimplificationRule(ExpressionRewriter &rewriter);
+	RowComparisonSimplificationRule();
 
-	std::unique_ptr<Expression> Apply(LogicalOperator &op, std::vector<std::reference_wrapper<Expression>> &bindings, bool &changes_made,
-	                             bool is_root) override;
+	std::unique_ptr<Expression> Apply(ExpressionRewriter &rewriter, LogicalOperator &op,
+	                                  std::vector<std::reference_wrapper<Expression>> &bindings, bool &changes_made,
+	                                  bool is_root) const override;
 };
 
 } // namespace duckdb

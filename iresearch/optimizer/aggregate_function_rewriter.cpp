@@ -39,21 +39,20 @@ static void RewriteAggregateCallbacks(Optimizer &optimizer, std::unique_ptr<Logi
 
 class AggregateRewriteRule {
 public:
-	explicit AggregateRewriteRule(Optimizer &optimizer_p) : optimizer(optimizer_p) {
-	}
 	virtual ~AggregateRewriteRule() = default;
 
 public:
 	virtual bool ShouldSkip(const LogicalAggregate &aggr) const = 0;
-	virtual std::unique_ptr<Expression> Rewrite(std::unique_ptr<Expression> &expr, std::vector<std::reference_wrapper<Expression>> &bindings,
-	                                       std::vector<std::unique_ptr<Expression>> &additional_expressions) = 0;
 	virtual std::unique_ptr<Expression>
-	CreateProjectionExpression(const LogicalType &aggr_type, std::unique_ptr<Expression> aggr_ref,
-	                           std::vector<std::unique_ptr<Expression>> additional_expressions) = 0;
+	Rewrite(Optimizer &optimizer, std::unique_ptr<Expression> &expr,
+	        std::vector<std::reference_wrapper<Expression>> &bindings,
+	        std::vector<std::unique_ptr<Expression>> &additional_expressions) const = 0;
+	virtual std::unique_ptr<Expression>
+	CreateProjectionExpression(Optimizer &optimizer, const LogicalType &aggr_type, std::unique_ptr<Expression> aggr_ref,
+	                           std::vector<std::unique_ptr<Expression>> additional_expressions) const = 0;
 
 public:
-	Optimizer &optimizer;
-	std::unique_ptr<ExpressionMatcher> matcher;
+	std::unique_ptr<const ExpressionMatcher> matcher;
 };
 
 static std::unique_ptr<SetTypesMatcher> GetSmallIntegerTypesMatcher() {
@@ -66,7 +65,7 @@ static std::unique_ptr<SetTypesMatcher> GetSmallIntegerTypesMatcher() {
 //! AVG(x) -> SUM(x) / COUNT(x)
 class AvgRewriteRule : public AggregateRewriteRule {
 public:
-	explicit AvgRewriteRule(Optimizer &optimizer) : AggregateRewriteRule(optimizer) {
+	AvgRewriteRule() {
 		auto op = std::make_unique<AggregateExpressionMatcher>(FunctionMatcher {{"avg"}, {LogicalTypeId::ANY}});
 		op->type = std::make_unique<NumericTypeMatcher>();
 		op->policy = SetMatcher::Policy::ORDERED;
@@ -88,8 +87,10 @@ public:
 		return !aggr.grouping_functions.empty();
 	}
 
-	std::unique_ptr<Expression> Rewrite(std::unique_ptr<Expression> &expr, std::vector<std::reference_wrapper<Expression>> &bindings,
-	                               std::vector<std::unique_ptr<Expression>> &additional_expressions) override {
+	std::unique_ptr<Expression>
+	Rewrite(Optimizer &optimizer, std::unique_ptr<Expression> &expr,
+	        std::vector<std::reference_wrapper<Expression>> &bindings,
+	        std::vector<std::unique_ptr<Expression>> &additional_expressions) const override {
 		FunctionBinder function_binder(optimizer.context);
 
 		// Move the child out of AVG(x)
@@ -105,8 +106,10 @@ public:
 		return count_arg;
 	}
 
-	std::unique_ptr<Expression> CreateProjectionExpression(const LogicalType &return_type, std::unique_ptr<Expression> aggr_ref,
-	                                                  std::vector<std::unique_ptr<Expression>> additional_expressions) override {
+	std::unique_ptr<Expression>
+	CreateProjectionExpression(Optimizer &optimizer, const LogicalType &return_type,
+	                           std::unique_ptr<Expression> aggr_ref,
+	                           std::vector<std::unique_ptr<Expression>> additional_expressions) const override {
 		return optimizer.BindScalarFunction("/", std::move(aggr_ref), std::move(additional_expressions[0]));
 	}
 };
@@ -114,7 +117,7 @@ public:
 //! SUM(x + C) -> SUM(x) + C * COUNT(x)
 class SumRewriteRule : public AggregateRewriteRule {
 public:
-	explicit SumRewriteRule(Optimizer &optimizer) : AggregateRewriteRule(optimizer) {
+	SumRewriteRule() {
 		// Match SUM(x + C) or SUM(C + x) on integer types
 		auto op = std::make_unique<AggregateExpressionMatcher>(FunctionMatcher {{"sum"}, {LogicalTypeId::ANY}});
 		op->policy = SetMatcher::Policy::UNORDERED;
@@ -141,8 +144,9 @@ public:
 		return !aggr.groups.empty();
 	}
 
-	std::unique_ptr<Expression> Rewrite(std::unique_ptr<Expression> &, std::vector<std::reference_wrapper<Expression>> &bindings,
-	                               std::vector<std::unique_ptr<Expression>> &additional_expressions) override {
+	std::unique_ptr<Expression>
+	Rewrite(Optimizer &, std::unique_ptr<Expression> &, std::vector<std::reference_wrapper<Expression>> &bindings,
+	        std::vector<std::unique_ptr<Expression>> &additional_expressions) const override {
 		auto &sum = bindings[0].get().Cast<BoundAggregateExpression>();
 		auto &addition = bindings[1].get().Cast<BoundFunctionExpression>();
 		idx_t const_idx = addition.GetChildren()[0]->GetExpressionType() == ExpressionType::VALUE_CONSTANT ? 0 : 1;
@@ -156,8 +160,9 @@ public:
 		return main_expr;
 	}
 
-	std::unique_ptr<Expression> CreateProjectionExpression(const LogicalType &aggr_type, std::unique_ptr<Expression> aggr_ref,
-	                                                  std::vector<std::unique_ptr<Expression>> additional_expressions) override {
+	std::unique_ptr<Expression>
+	CreateProjectionExpression(Optimizer &optimizer, const LogicalType &aggr_type, std::unique_ptr<Expression> aggr_ref,
+	                           std::vector<std::unique_ptr<Expression>> additional_expressions) const override {
 		// SUM(x) + C * COUNT(x): additional_expressions[0] is the const, additional_expressions[1] is COUNT(x) ref
 		auto cast_const =
 		    BoundCastExpression::AddCastToType(optimizer.context, std::move(additional_expressions[0]), aggr_type);
@@ -174,7 +179,7 @@ public:
 	explicit BindingMatcher(idx_t binding_idx) : ExpressionMatcher(ExpressionClass::INVALID), binding_idx(binding_idx) {
 	}
 
-	bool Match(Expression &expr, std::vector<std::reference_wrapper<Expression>> &bindings) override {
+	bool Match(Expression &expr, std::vector<std::reference_wrapper<Expression>> &bindings) const override {
 		if (!expr.Equals(bindings[binding_idx])) {
 			return false;
 		}
@@ -191,7 +196,7 @@ public:
 	    : ExpressionMatcher(ExpressionClass::BOUND_AGGREGATE), function(std::move(function)) {
 	}
 
-	bool Match(Expression &expr_p, std::vector<std::reference_wrapper<Expression>> &bindings) override {
+	bool Match(Expression &expr_p, std::vector<std::reference_wrapper<Expression>> &bindings) const override {
 		if (!ExpressionMatcher::Match(expr_p, bindings)) {
 			return false;
 		}
@@ -233,7 +238,7 @@ public:
 
 class ListRewriteRule : public AggregateRewriteRule {
 public:
-	explicit ListRewriteRule(Optimizer &optimizer) : AggregateRewriteRule(optimizer) {
+	ListRewriteRule() {
 		auto op = std::make_unique<OrderedAggregateMatcher>(FunctionMatcher {{"list"}, {LogicalTypeId::ANY}});
 		op->policy = SetMatcher::Policy::ORDERED;
 		op->matchers.push_back(std::make_unique<StableExpressionMatcher>());
@@ -246,17 +251,22 @@ public:
 		return false;
 	}
 
-	std::unique_ptr<Expression> Rewrite(std::unique_ptr<Expression> &expr, std::vector<std::reference_wrapper<Expression>> &bindings,
-	                               std::vector<std::unique_ptr<Expression>> &additional_expressions) override;
+	std::unique_ptr<Expression>
+	Rewrite(Optimizer &optimizer, std::unique_ptr<Expression> &expr,
+	        std::vector<std::reference_wrapper<Expression>> &bindings,
+	        std::vector<std::unique_ptr<Expression>> &additional_expressions) const override;
 
-	std::unique_ptr<Expression> CreateProjectionExpression(const LogicalType &, std::unique_ptr<Expression> aggr_ref,
-	                                                  std::vector<std::unique_ptr<Expression>> addnl) override {
+	std::unique_ptr<Expression>
+	CreateProjectionExpression(Optimizer &optimizer, const LogicalType &, std::unique_ptr<Expression> aggr_ref,
+	                           std::vector<std::unique_ptr<Expression>> addnl) const override {
 		return optimizer.BindScalarFunction("list_sort", std::move(aggr_ref), std::move(addnl[0]), std::move(addnl[1]));
 	}
 };
 
-std::unique_ptr<Expression> ListRewriteRule::Rewrite(std::unique_ptr<Expression> &expr, std::vector<std::reference_wrapper<Expression>> &bindings,
-                                                std::vector<std::unique_ptr<Expression>> &additional_expressions) {
+std::unique_ptr<Expression>
+ListRewriteRule::Rewrite(Optimizer &optimizer, std::unique_ptr<Expression> &expr,
+                         std::vector<std::reference_wrapper<Expression>> &bindings,
+                         std::vector<std::unique_ptr<Expression>> &additional_expressions) const {
 	auto &aggr = bindings[0].get().Cast<BoundAggregateExpression>();
 
 	auto &order_bys = aggr.GetOrderBysMutable();
@@ -276,7 +286,7 @@ std::unique_ptr<Expression> ListRewriteRule::Rewrite(std::unique_ptr<Expression>
 //! Internal LogicalOperatorVisitor that does the actual rewriting
 class AggregateFunctionRewriterInternal : public LogicalOperatorVisitor {
 public:
-	AggregateFunctionRewriterInternal(Optimizer &optimizer, AggregateRewriteRule &rule)
+	AggregateFunctionRewriterInternal(Optimizer &optimizer, const AggregateRewriteRule &rule)
 	    : optimizer(optimizer), rule(rule) {
 	}
 
@@ -347,7 +357,7 @@ private:
 
 			RewriteInfo rewrite_info;
 			rewrite_info.return_type = expr->GetReturnType();
-			auto count_arg = rule.Rewrite(expr, bindings, rewrite_info.additional_expressions);
+			auto count_arg = rule.Rewrite(optimizer, expr, bindings, rewrite_info.additional_expressions);
 
 			// Add COUNT([x]) to the aggregate list - the count set holds both the unary count and count_star
 			FunctionBinder function_binder(optimizer.context);
@@ -390,8 +400,9 @@ private:
 			    aggr.expressions[rewrite_info.count_idx]->GetReturnType(), count_binding);
 
 			rewrite_info.additional_expressions.push_back(std::move(count_ref));
-			projection_expressions.push_back(rule.CreateProjectionExpression(
-			    rewrite_info.return_type, std::move(aggr_ref), std::move(rewrite_info.additional_expressions)));
+			projection_expressions.push_back(
+			    rule.CreateProjectionExpression(optimizer, rewrite_info.return_type, std::move(aggr_ref),
+			                                    std::move(rewrite_info.additional_expressions)));
 		}
 		if (LogicalProjection::TryInline(parent, std::span(projection_expressions).subspan(group_count),
 		                                 aggr.aggregate_index)) {
@@ -439,22 +450,17 @@ private:
 
 private:
 	Optimizer &optimizer;
-	AggregateRewriteRule &rule;
+	const AggregateRewriteRule &rule;
 	column_binding_map_t<ColumnBinding> aggregate_map;
 };
 
-AggregateFunctionRewriter::AggregateFunctionRewriter(Optimizer &optimizer) : optimizer(optimizer) {
-	rules.push_back(std::make_unique<AvgRewriteRule>(optimizer));
-	rules.push_back(std::make_unique<SumRewriteRule>(optimizer));
-	rules.push_back(std::make_unique<ListRewriteRule>(optimizer));
-}
-
-AggregateFunctionRewriter::~AggregateFunctionRewriter() = default;
-
 void AggregateFunctionRewriter::Optimize(std::unique_ptr<LogicalOperator> &op) {
+	static const AvgRewriteRule avg;
+	static const SumRewriteRule sum;
+	static const ListRewriteRule list;
 	RewriteAggregateCallbacks(optimizer, op);
 	// Run each rule as an independent pass so that transformations by an earlier rule affect later rules
-	for (auto &rule : rules) {
+	for (const AggregateRewriteRule *rule : std::initializer_list<const AggregateRewriteRule *> {&avg, &sum, &list}) {
 		AggregateFunctionRewriterInternal rewriter(optimizer, *rule);
 		rewriter.Optimize(op);
 	}

@@ -16,10 +16,11 @@ namespace duckdb {
 // 0 => 0)
 class ArithmeticSimplificationRule : public Rule {
 public:
-	explicit ArithmeticSimplificationRule(ExpressionRewriter &rewriter);
+	ArithmeticSimplificationRule();
 
-	std::unique_ptr<Expression> Apply(LogicalOperator &op, std::vector<std::reference_wrapper<Expression>> &bindings, bool &changes_made,
-	                             bool is_root) override;
+	std::unique_ptr<Expression> Apply(ExpressionRewriter &rewriter, LogicalOperator &op,
+	                                  std::vector<std::reference_wrapper<Expression>> &bindings, bool &changes_made,
+	                                  bool is_root) const override;
 };
 
 } // namespace duckdb

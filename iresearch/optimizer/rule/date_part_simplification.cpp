@@ -12,7 +12,7 @@
 
 namespace duckdb {
 
-DatePartSimplificationRule::DatePartSimplificationRule(ExpressionRewriter &rewriter) : Rule(rewriter) {
+DatePartSimplificationRule::DatePartSimplificationRule() {
 	// only the single-part overload is simplified - the struct overload takes a constant LIST of part names
 	auto func = std::make_unique<FunctionExpressionMatcher>(
 	    FunctionMatcher {{"date_part"}, {LogicalTypeId::VARCHAR, LogicalTypeId::ANY}});
@@ -22,8 +22,9 @@ DatePartSimplificationRule::DatePartSimplificationRule(ExpressionRewriter &rewri
 	root = std::move(func);
 }
 
-std::unique_ptr<Expression> DatePartSimplificationRule::Apply(LogicalOperator &op, std::vector<std::reference_wrapper<Expression>> &bindings,
-                                                         bool &changes_made, bool is_root) {
+std::unique_ptr<Expression> DatePartSimplificationRule::Apply(ExpressionRewriter &rewriter, LogicalOperator &op,
+                                                              std::vector<std::reference_wrapper<Expression>> &bindings,
+                                                              bool &changes_made, bool is_root) const {
 	auto &date_part = bindings[0].get().Cast<BoundFunctionExpression>();
 	auto &constant_expr = bindings[1].get().Cast<BoundConstantExpression>();
 	const auto &constant = constant_expr.GetValue();

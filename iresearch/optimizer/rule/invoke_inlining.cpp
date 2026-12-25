@@ -2,6 +2,7 @@
 
 #include "iresearch/function/builtin_function_lookup.hpp"
 #include "iresearch/function/scalar/generic_functions.hpp"
+#include "iresearch/optimizer/expression_rewriter.hpp"
 #include "iresearch/optimizer/matcher/expression_matcher.hpp"
 #include "iresearch/planner/expression/bound_conjunction_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
@@ -137,14 +138,15 @@ std::unique_ptr<Expression> Inline(const BoundFunctionExpression &invoke) {
 
 } // namespace
 
-InvokeInliningRule::InvokeInliningRule(ExpressionRewriter &rewriter) : Rule(rewriter) {
+InvokeInliningRule::InvokeInliningRule() {
 	auto func = std::make_unique<FunctionExpressionMatcher>(FunctionMatcher {{InvokeFun::Name}, {LogicalTypeId::ANY}});
 	func->policy = SetMatcher::Policy::SOME;
 	root = std::move(func);
 }
 
-std::unique_ptr<Expression> InvokeInliningRule::Apply(LogicalOperator &op, std::vector<std::reference_wrapper<Expression>> &bindings,
-                                                 bool &changes_made, bool is_root) {
+std::unique_ptr<Expression> InvokeInliningRule::Apply(ExpressionRewriter &rewriter, LogicalOperator &op,
+                                                      std::vector<std::reference_wrapper<Expression>> &bindings,
+                                                      bool &changes_made, bool is_root) const {
 	auto &invoke = bindings[0].get().Cast<BoundFunctionExpression>();
 	auto &children = invoke.GetChildrenMutable();
 	auto &lambda = children[0]->Cast<BoundLambdaExpression>();
@@ -268,7 +270,7 @@ std::unique_ptr<Expression> InvokeInliningRule::Apply(LogicalOperator &op, std::
 			for (auto &capture : captures) {
 				inner_extra.push_back(std::move(capture));
 			}
-			return BindInvoke(GetContext(), std::move(floated), inner_lambda.ParameterNames(),
+			return BindInvoke(rewriter.context, std::move(floated), inner_lambda.ParameterNames(),
 			                  std::move(inner_parameters), std::move(inner_extra));
 		}
 		return nullptr;
@@ -351,7 +353,7 @@ std::unique_ptr<Expression> InvokeInliningRule::Apply(LogicalOperator &op, std::
 			extra.push_back(std::move(children[parameter_count + 1 + i]));
 		}
 	}
-	return BindInvoke(GetContext(), std::move(new_body), std::move(names), std::move(parameters), std::move(extra));
+	return BindInvoke(rewriter.context, std::move(new_body), std::move(names), std::move(parameters), std::move(extra));
 }
 
 void InvokeInliningRule::InlinePredicate(std::unique_ptr<Expression> &predicate) {

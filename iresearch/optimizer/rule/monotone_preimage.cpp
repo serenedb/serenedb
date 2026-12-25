@@ -15,7 +15,7 @@
 
 namespace duckdb {
 
-MonotonePreimageRule::MonotonePreimageRule(ExpressionRewriter &rewriter) : Rule(rewriter) {
+MonotonePreimageRule::MonotonePreimageRule() {
 	// match a comparison between a foldable constant and a unary function of some expression
 	auto op = std::make_unique<ComparisonExpressionMatcher>();
 	op->policy = SetMatcher::Policy::UNORDERED;
@@ -151,8 +151,9 @@ static std::unique_ptr<Expression> MakeColComparison(ExpressionType type, const 
 	                                         std::make_unique<BoundConstantExpression>(Value::Numeric(col_type, bound)));
 }
 
-std::unique_ptr<Expression> MonotonePreimageRule::Apply(LogicalOperator &op, std::vector<std::reference_wrapper<Expression>> &bindings,
-                                                   bool &changes_made, bool is_root) {
+std::unique_ptr<Expression> MonotonePreimageRule::Apply(ExpressionRewriter &rewriter, LogicalOperator &op,
+                                                        std::vector<std::reference_wrapper<Expression>> &bindings,
+                                                        bool &changes_made, bool is_root) const {
 	auto &comparison = bindings[0].get().Cast<BoundFunctionExpression>();
 	auto &constant_expr = bindings[1].get();
 	auto &func = bindings[2].get().Cast<BoundFunctionExpression>();
@@ -188,7 +189,7 @@ std::unique_ptr<Expression> MonotonePreimageRule::Apply(LogicalOperator &op, std
 
 	// evaluate the constant and cast it to the function's return type for the corner comparisons
 	Value c;
-	if (!ExpressionExecutor::TryEvaluateFoldable(GetContext(), constant_expr, c) || c.IsNull()) {
+	if (!ExpressionExecutor::TryEvaluateFoldable(rewriter.context, constant_expr, c) || c.IsNull()) {
 		return nullptr;
 	}
 	if (c.type() != func.GetReturnType()) {
@@ -219,7 +220,7 @@ std::unique_ptr<Expression> MonotonePreimageRule::Apply(LogicalOperator &op, std
 		return nullptr;
 	}
 
-	auto &context = GetContext();
+	auto &context = rewriter.context;
 	bool ok = true;
 	auto ge = [&](int64_t i, bool &v, bool &okref) {
 		Value fv;
@@ -317,7 +318,7 @@ std::unique_ptr<Expression> MonotonePreimageRule::Apply(LogicalOperator &op, std
 		if (has_infinity) {
 			return nullptr;
 		}
-		return ExpressionRewriter::ConstantOrNull(GetContext(), col.Copy(), Value::BOOLEAN(false));
+		return ExpressionRewriter::ConstantOrNull(rewriter.context, col.Copy(), Value::BOOLEAN(false));
 	}
 
 	// emit finite-domain bounds. On infinity types both bounds are always kept so ±infinity (whose f is

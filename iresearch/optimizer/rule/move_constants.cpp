@@ -13,7 +13,7 @@
 
 namespace duckdb {
 
-MoveConstantsRule::MoveConstantsRule(ExpressionRewriter &rewriter) : Rule(rewriter) {
+MoveConstantsRule::MoveConstantsRule() {
 	auto op = std::make_unique<ComparisonExpressionMatcher>();
 	op->matchers.push_back(std::make_unique<ConstantExpressionMatcher>(NullConstant::Match));
 	op->policy = SetMatcher::Policy::UNORDERED;
@@ -50,8 +50,9 @@ static bool TryOutOfRangeComparisonResult(ExpressionType comparison_type, bool &
 	}
 }
 
-std::unique_ptr<Expression> MoveConstantsRule::Apply(LogicalOperator &op, std::vector<std::reference_wrapper<Expression>> &bindings,
-                                                bool &changes_made, bool is_root) {
+std::unique_ptr<Expression> MoveConstantsRule::Apply(ExpressionRewriter &rewriter, LogicalOperator &op,
+                                                     std::vector<std::reference_wrapper<Expression>> &bindings,
+                                                     bool &changes_made, bool is_root) const {
 	auto &comparison = bindings[0].get().Cast<BoundFunctionExpression>();
 	auto &outer_constant = bindings[1].get().Cast<BoundConstantExpression>();
 	auto &arithmetic = bindings[2].get().Cast<BoundFunctionExpression>();
@@ -87,7 +88,7 @@ std::unique_ptr<Expression> MoveConstantsRule::Apply(LogicalOperator &op, std::v
 			// for example, if we have x + 5 = 3, where x is an unsigned number, we will get x = -2
 			// since this is not possible we can remove the entire branch here
 			return ExpressionRewriter::ConstantOrNull(
-			    GetContext(), std::move(arithmetic.GetChildrenMutable()[arithmetic_child_index]),
+			    rewriter.context, std::move(arithmetic.GetChildrenMutable()[arithmetic_child_index]),
 			    Value::BOOLEAN(false));
 		}
 		outer_constant.SetValue(std::move(*result_value));
@@ -107,7 +108,7 @@ std::unique_ptr<Expression> MoveConstantsRule::Apply(LogicalOperator &op, std::v
 					return nullptr;
 				}
 				return ExpressionRewriter::ConstantOrNull(
-				    GetContext(), std::move(arithmetic.GetChildrenMutable()[arithmetic_child_index]),
+				    rewriter.context, std::move(arithmetic.GetChildrenMutable()[arithmetic_child_index]),
 				    Value::BOOLEAN(false));
 			}
 			outer_constant.SetValue(std::move(*result_value));
@@ -124,7 +125,7 @@ std::unique_ptr<Expression> MoveConstantsRule::Apply(LogicalOperator &op, std::v
 					return nullptr;
 				}
 				return ExpressionRewriter::ConstantOrNull(
-				    GetContext(), std::move(arithmetic.GetChildrenMutable()[arithmetic_child_index]),
+				    rewriter.context, std::move(arithmetic.GetChildrenMutable()[arithmetic_child_index]),
 				    Value::BOOLEAN(false));
 			}
 			outer_constant.SetValue(std::move(*result_value));
@@ -154,7 +155,7 @@ std::unique_ptr<Expression> MoveConstantsRule::Apply(LogicalOperator &op, std::v
 				// the result will be either FALSE or NULL (if COMPARE_EQUAL)
 				// or TRUE or NULL (if COMPARE_NOTEQUAL)
 				return ExpressionRewriter::ConstantOrNull(
-				    GetContext(), std::move(arithmetic.GetChildrenMutable()[arithmetic_child_index]),
+				    rewriter.context, std::move(arithmetic.GetChildrenMutable()[arithmetic_child_index]),
 				    Value::BOOLEAN(is_inequality));
 			} else {
 				// not cleanly divisible and we are doing > >= < <=, skip the simplification for now
@@ -172,7 +173,7 @@ std::unique_ptr<Expression> MoveConstantsRule::Apply(LogicalOperator &op, std::v
 				return nullptr;
 			}
 			return ExpressionRewriter::ConstantOrNull(
-			    GetContext(), std::move(arithmetic.GetChildrenMutable()[arithmetic_child_index]),
+			    rewriter.context, std::move(arithmetic.GetChildrenMutable()[arithmetic_child_index]),
 			    Value::BOOLEAN(comparison_result));
 		}
 		if (inner_value < 0) {
@@ -234,7 +235,7 @@ static bool NaNGuardIsDisjunctive(ExpressionType comparison_type) {
 	       comparison_type == ExpressionType::COMPARE_GREATERTHANOREQUALTO;
 }
 
-MoveUnaryMinusRule::MoveUnaryMinusRule(ExpressionRewriter &rewriter) : Rule(rewriter) {
+MoveUnaryMinusRule::MoveUnaryMinusRule() {
 	auto op = std::make_unique<ComparisonExpressionMatcher>();
 	op->matchers.push_back(std::make_unique<ConstantExpressionMatcher>(NullConstant::Match));
 	op->policy = SetMatcher::Policy::UNORDERED;
@@ -248,8 +249,9 @@ MoveUnaryMinusRule::MoveUnaryMinusRule(ExpressionRewriter &rewriter) : Rule(rewr
 	root = std::move(op);
 }
 
-std::unique_ptr<Expression> MoveUnaryMinusRule::Apply(LogicalOperator &op, std::vector<std::reference_wrapper<Expression>> &bindings,
-                                                 bool &changes_made, bool is_root) {
+std::unique_ptr<Expression> MoveUnaryMinusRule::Apply(ExpressionRewriter &rewriter, LogicalOperator &op,
+                                                      std::vector<std::reference_wrapper<Expression>> &bindings,
+                                                      bool &changes_made, bool is_root) const {
 	auto &comparison = bindings[0].get().Cast<BoundFunctionExpression>();
 	auto &outer_constant = bindings[1].get().Cast<BoundConstantExpression>();
 	auto &negation = bindings[2].get().Cast<BoundFunctionExpression>();
@@ -293,8 +295,8 @@ std::unique_ptr<Expression> MoveUnaryMinusRule::Apply(LogicalOperator &op, std::
 				negation_type = FlipComparisonExpression(negation_type);
 			}
 			nan_guard_disjunctive = NaNGuardIsDisjunctive(negation_type);
-			nan_guard =
-			    nan_guard_disjunctive ? CreateIsNanCall(GetContext(), input) : CreateNotIsNanGuard(GetContext(), input);
+			nan_guard = nan_guard_disjunctive ? CreateIsNanCall(rewriter.context, input)
+			                                  : CreateNotIsNanGuard(rewriter.context, input);
 		}
 		auto result_value = Value::DOUBLE(-val).DefaultTryCastAs(constant_type);
 		if (!result_value) {
@@ -337,7 +339,7 @@ std::unique_ptr<Expression> MoveUnaryMinusRule::Apply(LogicalOperator &op, std::
 			if (!TryOutOfRangeComparisonResult(comparison.GetExpressionType(), comparison_result)) {
 				return nullptr;
 			}
-			return ExpressionRewriter::ConstantOrNull(GetContext(), std::move(negation.GetChildrenMutable()[0]),
+			return ExpressionRewriter::ConstantOrNull(rewriter.context, std::move(negation.GetChildrenMutable()[0]),
 			                                          Value::BOOLEAN(comparison_result));
 		}
 		outer_constant.SetValue(std::move(*result_value));

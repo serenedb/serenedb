@@ -1,13 +1,14 @@
 #include "iresearch/optimizer/rule/struct_extract_struct_pack_folding.hpp"
 
 #include "iresearch/function/scalar/struct_utils.hpp"
+#include "iresearch/optimizer/expression_rewriter.hpp"
 #include "iresearch/optimizer/matcher/expression_matcher.hpp"
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 
 namespace duckdb {
 
-StructExtractStructPackFoldingRule::StructExtractStructPackFoldingRule(ExpressionRewriter &rewriter) : Rule(rewriter) {
+StructExtractStructPackFoldingRule::StructExtractStructPackFoldingRule() {
 	// a bracket subscript on a struct binds to the "array_extract" overload - fold both the same way
 	auto func = std::make_unique<FunctionExpressionMatcher>(
 	    FunctionMatcher {{"struct_extract", "array_extract"}, {LogicalTypeId::STRUCT, LogicalTypeId::ANY}});
@@ -19,9 +20,10 @@ StructExtractStructPackFoldingRule::StructExtractStructPackFoldingRule(Expressio
 	root = std::move(func);
 }
 
-std::unique_ptr<Expression> StructExtractStructPackFoldingRule::Apply(LogicalOperator &op,
-                                                                 std::vector<std::reference_wrapper<Expression>> &bindings,
-                                                                 bool &changes_made, bool is_root) {
+std::unique_ptr<Expression>
+StructExtractStructPackFoldingRule::Apply(ExpressionRewriter &rewriter, LogicalOperator &op,
+                                          std::vector<std::reference_wrapper<Expression>> &bindings, bool &changes_made,
+                                          bool is_root) const {
 	auto &extract = bindings[0].get().Cast<BoundFunctionExpression>();
 	auto &packed = bindings[1].get().Cast<BoundFunctionExpression>();
 	auto &bind_info = extract.BindInfo();
@@ -35,7 +37,7 @@ std::unique_ptr<Expression> StructExtractStructPackFoldingRule::Apply(LogicalOpe
 	}
 	// struct_extract(struct_pack(e0, .., en), ki) is equivalent to ei
 	auto result = std::move(packed_children[extract_data.index]);
-	return BoundCastExpression::AddCastToType(GetContext(), std::move(result), extract.Function().GetReturnType());
+	return BoundCastExpression::AddCastToType(rewriter.context, std::move(result), extract.Function().GetReturnType());
 }
 
 } // namespace duckdb

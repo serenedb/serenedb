@@ -13,21 +13,19 @@
 namespace duckdb {
 
 class Optimizer;
-class AggregateRewriteRule;
 
 //! Rewrites aggregate functions. Currently registered rules:
 //! AVG(x) -> SUM(x) / COUNT(x)
 //! SUM(x + C) -> SUM(x) + C * COUNT(x)
 class AggregateFunctionRewriter {
 public:
-	explicit AggregateFunctionRewriter(Optimizer &optimizer);
-	~AggregateFunctionRewriter();
+	explicit AggregateFunctionRewriter(Optimizer &optimizer) : optimizer(optimizer) {
+	}
 
 	void Optimize(std::unique_ptr<LogicalOperator> &op);
 
 private:
 	Optimizer &optimizer;
-	std::vector<std::unique_ptr<AggregateRewriteRule>> rules;
 };
 
 } // namespace duckdb

@@ -15,19 +15,21 @@ namespace duckdb {
 // Simplifies string functions with a foldable empty-string argument.
 class EmptyNeedleRemovalRule : public Rule {
 public:
-	explicit EmptyNeedleRemovalRule(ExpressionRewriter &rewriter);
+	EmptyNeedleRemovalRule();
 
-	std::unique_ptr<Expression> Apply(LogicalOperator &op, std::vector<std::reference_wrapper<Expression>> &bindings, bool &changes_made,
-	                             bool is_root) override;
+	std::unique_ptr<Expression> Apply(ExpressionRewriter &rewriter, LogicalOperator &op,
+	                                  std::vector<std::reference_wrapper<Expression>> &bindings, bool &changes_made,
+	                                  bool is_root) const override;
 };
 
 // Simplifies replace(input, needle, needle) to input.
 class NoopReplaceRemovalRule : public Rule {
 public:
-	explicit NoopReplaceRemovalRule(ExpressionRewriter &rewriter);
+	NoopReplaceRemovalRule();
 
-	std::unique_ptr<Expression> Apply(LogicalOperator &op, std::vector<std::reference_wrapper<Expression>> &bindings, bool &changes_made,
-	                             bool is_root) override;
+	std::unique_ptr<Expression> Apply(ExpressionRewriter &rewriter, LogicalOperator &op,
+	                                  std::vector<std::reference_wrapper<Expression>> &bindings, bool &changes_made,
+	                                  bool is_root) const override;
 };
 
 } // namespace duckdb

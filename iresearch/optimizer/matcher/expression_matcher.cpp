@@ -5,7 +5,7 @@
 
 namespace duckdb {
 
-bool ExpressionMatcher::Match(Expression &expr, std::vector<std::reference_wrapper<Expression>> &bindings) {
+bool ExpressionMatcher::Match(Expression &expr, std::vector<std::reference_wrapper<Expression>> &bindings) const {
 	if (type && !type->Match(expr.GetReturnType())) {
 		return false;
 	}
@@ -52,7 +52,8 @@ bool FoldableConstantMatcher::CanMatch(ExpressionClass expression_class, Express
 	return expression_class != ExpressionClass::BOUND_LAMBDA && !Expression::IsNeverFoldable(expression_class);
 }
 
-bool ConstantExpressionMatcher::Match(Expression &expr, std::vector<std::reference_wrapper<Expression>> &bindings) {
+bool ConstantExpressionMatcher::Match(Expression &expr,
+                                      std::vector<std::reference_wrapper<Expression>> &bindings) const {
 	if (_null == NullConstant::Skip && expr.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT &&
 	    expr.Cast<BoundConstantExpression>().GetValue().IsNull()) {
 		return false;
@@ -60,14 +61,15 @@ bool ConstantExpressionMatcher::Match(Expression &expr, std::vector<std::referen
 	return ExpressionMatcher::Match(expr, bindings);
 }
 
-bool CaseExpressionMatcher::Match(Expression &expr_p, std::vector<std::reference_wrapper<Expression>> &bindings) {
+bool CaseExpressionMatcher::Match(Expression &expr_p, std::vector<std::reference_wrapper<Expression>> &bindings) const {
 	if (!ExpressionMatcher::Match(expr_p, bindings)) {
 		return false;
 	}
 	return true;
 }
 
-bool ComparisonExpressionMatcher::Match(Expression &expr_p, std::vector<std::reference_wrapper<Expression>> &bindings) {
+bool ComparisonExpressionMatcher::Match(Expression &expr_p,
+                                        std::vector<std::reference_wrapper<Expression>> &bindings) const {
 	if (!ExpressionMatcher::Match(expr_p, bindings)) {
 		return false;
 	}
@@ -78,7 +80,7 @@ bool ComparisonExpressionMatcher::Match(Expression &expr_p, std::vector<std::ref
 	return SetMatcher::Match(matchers, expr.GetChildrenMutable(), bindings, policy);
 }
 
-bool CastExpressionMatcher::Match(Expression &expr_p, std::vector<std::reference_wrapper<Expression>> &bindings) {
+bool CastExpressionMatcher::Match(Expression &expr_p, std::vector<std::reference_wrapper<Expression>> &bindings) const {
 	if (!ExpressionMatcher::Match(expr_p, bindings)) {
 		return false;
 	}
@@ -92,7 +94,8 @@ bool CastExpressionMatcher::Match(Expression &expr_p, std::vector<std::reference
 	return matcher->Match(*BoundCastExpression::ChildMutable(expr), bindings);
 }
 
-bool InClauseExpressionMatcher::Match(Expression &expr_p, std::vector<std::reference_wrapper<Expression>> &bindings) {
+bool InClauseExpressionMatcher::Match(Expression &expr_p,
+                                      std::vector<std::reference_wrapper<Expression>> &bindings) const {
 	if (!ExpressionMatcher::Match(expr_p, bindings)) {
 		return false;
 	}
@@ -111,7 +114,8 @@ InUniformExpressionMatcher::InUniformExpressionMatcher() : ExpressionMatcher(Exp
 	expr_type = std::make_unique<ManyExpressionTypeMatcher>(types);
 }
 
-bool InUniformExpressionMatcher::Match(Expression &expr_p, std::vector<std::reference_wrapper<Expression>> &bindings) {
+bool InUniformExpressionMatcher::Match(Expression &expr_p,
+                                       std::vector<std::reference_wrapper<Expression>> &bindings) const {
 	if (!ExpressionMatcher::Match(expr_p, bindings)) {
 		return false;
 	}
@@ -135,7 +139,8 @@ bool InUniformExpressionMatcher::Match(Expression &expr_p, std::vector<std::refe
 	return true;
 }
 
-bool ConjunctionExpressionMatcher::Match(Expression &expr_p, std::vector<std::reference_wrapper<Expression>> &bindings) {
+bool ConjunctionExpressionMatcher::Match(Expression &expr_p,
+                                         std::vector<std::reference_wrapper<Expression>> &bindings) const {
 	if (!ExpressionMatcher::Match(expr_p, bindings)) {
 		return false;
 	}
@@ -146,7 +151,8 @@ bool ConjunctionExpressionMatcher::Match(Expression &expr_p, std::vector<std::re
 	return true;
 }
 
-bool FunctionExpressionMatcher::Match(Expression &expr_p, std::vector<std::reference_wrapper<Expression>> &bindings) {
+bool FunctionExpressionMatcher::Match(Expression &expr_p,
+                                      std::vector<std::reference_wrapper<Expression>> &bindings) const {
 	if (!ExpressionMatcher::Match(expr_p, bindings)) {
 		return false;
 	}
@@ -160,7 +166,8 @@ bool FunctionExpressionMatcher::Match(Expression &expr_p, std::vector<std::refer
 	return true;
 }
 
-bool AggregateExpressionMatcher::Match(Expression &expr_p, std::vector<std::reference_wrapper<Expression>> &bindings) {
+bool AggregateExpressionMatcher::Match(Expression &expr_p,
+                                       std::vector<std::reference_wrapper<Expression>> &bindings) const {
 	if (!ExpressionMatcher::Match(expr_p, bindings)) {
 		return false;
 	}
@@ -181,7 +188,7 @@ bool AggregateExpressionMatcher::Match(Expression &expr_p, std::vector<std::refe
 	return true;
 }
 
-bool FoldableConstantMatcher::Match(Expression &expr, std::vector<std::reference_wrapper<Expression>> &bindings) {
+bool FoldableConstantMatcher::Match(Expression &expr, std::vector<std::reference_wrapper<Expression>> &bindings) const {
 	// we match on ANY expression that is a scalar expression
 	if (!expr.IsFoldable()) {
 		return false;
@@ -195,7 +202,7 @@ bool FoldableConstantMatcher::Match(Expression &expr, std::vector<std::reference
 	return true;
 }
 
-bool StableExpressionMatcher::Match(Expression &expr, std::vector<std::reference_wrapper<Expression>> &bindings) {
+bool StableExpressionMatcher::Match(Expression &expr, std::vector<std::reference_wrapper<Expression>> &bindings) const {
 	// we match on ANY expression that is a stable expression
 	if (expr.IsVolatile()) {
 		return false;

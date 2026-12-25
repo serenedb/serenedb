@@ -4,6 +4,7 @@
 #include "iresearch/function/builtin_function_lookup.hpp"
 #include "iresearch/function/scalar/string_functions.hpp"
 #include "iresearch/function/scalar/string_common.hpp"
+#include "iresearch/optimizer/expression_rewriter.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_operator_expression.hpp"
@@ -11,7 +12,7 @@
 
 namespace duckdb {
 
-LikeOptimizationRule::LikeOptimizationRule(ExpressionRewriter &rewriter) : Rule(rewriter) {
+LikeOptimizationRule::LikeOptimizationRule() {
 	// match on a FunctionExpression that has a foldable ConstantExpression
 	// we match on LIKE ("~~"), NOT LIKE ("!~~"), GLOB ("~~~"), NOT GLOB ("!~~~"), ILIKE ("~~*"), and NOT ILIKE ("!~~*")
 	auto func = std::make_unique<FunctionExpressionMatcher>(FunctionMatcher {
@@ -128,8 +129,9 @@ static bool PatternIsContains(const std::string &pattern, PatternMatchType match
 	return true;
 }
 
-std::unique_ptr<Expression> LikeOptimizationRule::Apply(LogicalOperator &op, std::vector<std::reference_wrapper<Expression>> &bindings,
-                                                   bool &changes_made, bool is_root) {
+std::unique_ptr<Expression> LikeOptimizationRule::Apply(ExpressionRewriter &rewriter, LogicalOperator &op,
+                                                        std::vector<std::reference_wrapper<Expression>> &bindings,
+                                                        bool &changes_made, bool is_root) const {
 	auto &root = bindings[0].get().Cast<BoundFunctionExpression>();
 	auto &constant_expr = bindings[2].get().Cast<BoundConstantExpression>();
 	D_ASSERT(root.GetChildren().size() == 2);
@@ -149,7 +151,7 @@ std::unique_ptr<Expression> LikeOptimizationRule::Apply(LogicalOperator &op, std
 	}
 
 	Value constant_value;
-	if (!ExpressionExecutor::TryEvaluateFoldable(GetContext(), constant_expr, constant_value)) {
+	if (!ExpressionExecutor::TryEvaluateFoldable(rewriter.context, constant_expr, constant_value)) {
 		return nullptr;
 	}
 	D_ASSERT(constant_value.type() == constant_expr.GetReturnType());
@@ -168,22 +170,22 @@ std::unique_ptr<Expression> LikeOptimizationRule::Apply(LogicalOperator &op, std
 		return nullptr;
 	} else if (PatternIsPrefix(patt_str, match_type)) {
 		// Prefix LIKE pattern : [^%_]*[%]+, ignoring underscore
-		return ApplyRule(root, "prefix", patt_str, is_not_like, match_type);
+		return ApplyRule(rewriter.context, root, "prefix", patt_str, is_not_like, match_type);
 	} else if (PatternIsSuffix(patt_str, match_type)) {
 		// Suffix LIKE pattern: [%]+[^%_]*, ignoring underscore
-		return ApplyRule(root, "suffix", patt_str, is_not_like, match_type);
+		return ApplyRule(rewriter.context, root, "suffix", patt_str, is_not_like, match_type);
 	} else if (PatternIsContains(patt_str, match_type)) {
 		// Contains LIKE pattern: [%]+[^%_]*[%]+, ignoring underscore
-		return ApplyRule(root, "contains", patt_str, is_not_like, match_type);
+		return ApplyRule(rewriter.context, root, "contains", patt_str, is_not_like, match_type);
 	}
 	return nullptr;
 }
 
-std::unique_ptr<Expression> LikeOptimizationRule::ApplyRule(BoundFunctionExpression &expr, const Identifier &function_name,
-                                                       std::string pattern, bool is_not_like,
-                                                       PatternMatchType match_type) const {
+std::unique_ptr<Expression> LikeOptimizationRule::ApplyRule(ClientContext &context, BoundFunctionExpression &expr,
+                                                            const Identifier &function_name, std::string pattern,
+                                                            bool is_not_like, PatternMatchType match_type) {
 	// replace LIKE by an optimized function
-	auto result = BindBuiltinScalarFunction(GetContext(), function_name, std::move(expr.GetChildrenMutable()));
+	auto result = BindBuiltinScalarFunction(context, function_name, std::move(expr.GetChildrenMutable()));
 
 	// removing wildcard from the pattern
 	char wildcard_any = match_type == PatternMatchType::GLOB ? '*' : '%';

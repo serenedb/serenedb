@@ -18,7 +18,7 @@
 
 namespace duckdb {
 
-RegexOptimizationRule::RegexOptimizationRule(ExpressionRewriter &rewriter) : Rule(rewriter) {
+RegexOptimizationRule::RegexOptimizationRule() {
 	auto func = std::make_unique<FunctionExpressionMatcher>(
 	    FunctionMatcher {{"regexp_matches"}, {LogicalTypeId::VARCHAR, LogicalTypeId::VARCHAR}});
 	func->policy = SetMatcher::Policy::SOME_ORDERED;
@@ -145,8 +145,9 @@ static LikeString LikeMatchFromRegex(duckdb_re2::RE2 &pattern) {
 	return ret;
 }
 
-std::unique_ptr<Expression> RegexOptimizationRule::Apply(LogicalOperator &op, std::vector<std::reference_wrapper<Expression>> &bindings,
-                                                    bool &changes_made, bool is_root) {
+std::unique_ptr<Expression> RegexOptimizationRule::Apply(ExpressionRewriter &rewriter, LogicalOperator &op,
+                                                         std::vector<std::reference_wrapper<Expression>> &bindings,
+                                                         bool &changes_made, bool is_root) const {
 	auto &root = bindings[0].get().Cast<BoundFunctionExpression>();
 	auto &constant_expr = bindings[2].get().Cast<BoundConstantExpression>();
 	D_ASSERT(root.GetChildrenMutable().size() == 2 || root.GetChildrenMutable().size() == 3);
@@ -158,7 +159,7 @@ std::unique_ptr<Expression> RegexOptimizationRule::Apply(LogicalOperator &op, st
 	}
 	auto regexp_bind_data = root.BindInfo().get()->Cast<RegexpMatchesBindData>();
 
-	auto constant_value = ExpressionExecutor::EvaluateScalar(GetContext(), constant_expr);
+	auto constant_value = ExpressionExecutor::EvaluateScalar(rewriter.context, constant_expr);
 	D_ASSERT(constant_value.type() == constant_expr.GetReturnType());
 
 	duckdb_re2::RE2::Options parsed_options = regexp_bind_data.options;
@@ -196,7 +197,7 @@ std::unique_ptr<Expression> RegexOptimizationRule::Apply(LogicalOperator &op, st
 		}
 
 		auto parameter = std::make_unique<BoundConstantExpression>(Value(std::move(escaped_like_string.like_string)));
-		auto contains = BindBuiltinScalarFunction(GetContext(), "contains", std::move(root.GetChildrenMutable()));
+		auto contains = BindBuiltinScalarFunction(rewriter.context, "contains", std::move(root.GetChildrenMutable()));
 
 		contains->GetChildrenMutable()[1] = std::move(parameter);
 
@@ -217,7 +218,8 @@ std::unique_ptr<Expression> RegexOptimizationRule::Apply(LogicalOperator &op, st
 		D_ASSERT(root.GetChildrenMutable().size() == 2);
 	}
 
-	auto like_expression = BindBuiltinScalarFunction(GetContext(), LikeFun::Name, std::move(root.GetChildrenMutable()));
+	auto like_expression =
+	    BindBuiltinScalarFunction(rewriter.context, LikeFun::Name, std::move(root.GetChildrenMutable()));
 
 	// Clear the bind info, as the LikeFun bind info is not valid for this new expression.
 	like_expression->BindInfoMutable().reset();
@@ -227,7 +229,7 @@ std::unique_ptr<Expression> RegexOptimizationRule::Apply(LogicalOperator &op, st
 	return std::move(like_expression);
 }
 
-RegexpReplaceExtractRule::RegexpReplaceExtractRule(ExpressionRewriter &rewriter) : Rule(rewriter) {
+RegexpReplaceExtractRule::RegexpReplaceExtractRule() {
 	auto func = std::make_unique<FunctionExpressionMatcher>(FunctionMatcher {
 	    {"regexp_replace"}, {LogicalTypeId::VARCHAR, LogicalTypeId::VARCHAR, LogicalTypeId::VARCHAR}});
 	func->policy = SetMatcher::Policy::SOME_ORDERED;
@@ -249,8 +251,9 @@ static bool RegexpHasWholeTextAnchors(duckdb_re2::Regexp *regexp) {
 // Rewrites `regexp_replace(s, P, '\N')` into `regexp_extract(s, P, N, 'k')` when parsed RE2 anchors
 // prove that any match spans the whole input. The original pattern is preserved; any regexp_extract
 // pattern simplification belongs in a separate optimization.
-std::unique_ptr<Expression> RegexpReplaceExtractRule::Apply(LogicalOperator &op, std::vector<std::reference_wrapper<Expression>> &bindings,
-                                                       bool &changes_made, bool is_root) {
+std::unique_ptr<Expression> RegexpReplaceExtractRule::Apply(ExpressionRewriter &rewriter, LogicalOperator &op,
+                                                            std::vector<std::reference_wrapper<Expression>> &bindings,
+                                                            bool &changes_made, bool is_root) const {
 	auto &root = bindings[0].get().Cast<BoundFunctionExpression>();
 	if (!root.BindInfo()) {
 		return nullptr;

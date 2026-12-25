@@ -35,9 +35,9 @@ namespace {
 using SynonymsEntries = std::initializer_list<
   std::pair<std::string_view, const SolrSynonymsTokenizer::SynonymsList*>>;
 
-duckdb::shared_ptr<const SolrSynonymsTokenizer::State> StateFromMap(
+std::shared_ptr<const SolrSynonymsTokenizer::State> StateFromMap(
   SynonymsEntries entries) {
-  auto state = duckdb::make_shared_ptr<SolrSynonymsTokenizer::State>();
+  auto state = std::make_shared<SolrSynonymsTokenizer::State>();
   for (const auto& [word, terms] : entries) {
     state->synonyms[word] = terms;
   }

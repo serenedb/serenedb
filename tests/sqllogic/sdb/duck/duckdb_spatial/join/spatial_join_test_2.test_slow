@@ -42,7 +42,7 @@ FROM generate_series(0, 1000, 100) r1(x), generate_series(0, 1000, 100) r2(y);
 
 # Now disable the spatial join
 statement ok
-set disabled_optimizers='extension';
+set disabled_optimizers='spatial_join';
 
 statement ok
 SET explain_output_format = 'CLI'

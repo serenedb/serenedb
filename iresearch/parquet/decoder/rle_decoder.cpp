@@ -8,7 +8,7 @@
 #include "iresearch/parquet/reader/templated_column_reader.hpp"
 #include "iresearch/common/assert.hpp"
 #include "iresearch/common/helper.hpp"
-#include "iresearch/common/shared_ptr_ipp.hpp"
+#include <memory>
 #include "iresearch/common/types.hpp"
 #include "iresearch/parquet/resizable_buffer.hpp"
 
@@ -24,7 +24,7 @@ void RLEDecoder::InitializePage() {
 	}
 	auto &block = reader.block;
 	block->inc(sizeof(uint32_t));
-	rle_decoder = make_uniq<RleBpDecoder>(block->ptr, block->len, 1);
+	rle_decoder = std::make_unique<RleBpDecoder>(block->ptr, block->len, 1);
 }
 
 void RLEDecoder::Read(uint8_t *defines, idx_t read_count, Vector &result, idx_t result_offset) {

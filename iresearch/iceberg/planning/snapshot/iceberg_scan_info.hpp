@@ -1,6 +1,6 @@
 #pragma once
 
-#include "iresearch/common/string.hpp"
+#include <string>
 #include "iresearch/common/optional_ptr.hpp"
 
 #include "iresearch/iceberg/core/metadata/iceberg_table_metadata.hpp"
@@ -22,19 +22,19 @@ struct IcebergScanTemporaryData {
 
 struct IcebergScanInfo : public TableFunctionInfo {
 public:
-	IcebergScanInfo(const string &metadata_path, const IcebergTableMetadata &metadata,
+	IcebergScanInfo(const std::string &metadata_path, const IcebergTableMetadata &metadata,
 	                IcebergSnapshotScanInfo snapshot_info, const IcebergTableSchema &schema)
 	    : metadata_path(metadata_path), metadata(metadata), snapshot_info(snapshot_info), schema(schema) {
 	}
-	IcebergScanInfo(const string &metadata_path, unique_ptr<IcebergScanTemporaryData> owned_temp_data_p,
+	IcebergScanInfo(const std::string &metadata_path, std::unique_ptr<IcebergScanTemporaryData> owned_temp_data_p,
 	                IcebergSnapshotScanInfo snapshot_info, const IcebergTableSchema &schema)
 	    : metadata_path(metadata_path), owned_temp_data(std::move(owned_temp_data_p)),
 	      metadata(owned_temp_data->metadata), snapshot_info(snapshot_info), schema(schema) {
 	}
 
 public:
-	string metadata_path;
-	unique_ptr<IcebergScanTemporaryData> owned_temp_data;
+	std::string metadata_path;
+	std::unique_ptr<IcebergScanTemporaryData> owned_temp_data;
 	const IcebergTableMetadata &metadata;
 	optional_ptr<IcebergTransactionData> transaction_data;
 

@@ -20,7 +20,28 @@
 
 #pragma once
 
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "docs/docs_search.h"
+
 namespace sdb::docs {
+
+struct Choice {
+  std::string title;
+  std::string breadcrumb;
+  std::string body;
+  std::string path;
+  std::optional<Object> object;
+  bool directory = false;
+  std::string url;
+};
+
+std::vector<Choice> DirectoryChoices(std::string_view directory,
+                                     std::span<const Entry> entries);
 
 void RegisterShellDocsBackend();
 

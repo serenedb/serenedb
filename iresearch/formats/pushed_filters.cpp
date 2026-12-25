@@ -25,7 +25,7 @@ AdaptiveFilter &PushedFilters::Order() {
 		return *order;
 	}
 	if (!own_order) {
-		own_order = make_uniq<AdaptiveFilter>(*filter_set);
+		own_order = std::make_unique<AdaptiveFilter>(*filter_set);
 	}
 	return *own_order;
 }

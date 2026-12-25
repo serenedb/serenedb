@@ -20,20 +20,6 @@
         "type": "CatalogType"
       },
       {
-        "id": 101,
-        "name": "catalog",
-        "serialize_property": "qualified_name.Catalog()",
-        "type": "Identifier",
-        "serialize_until": "v2.0.0"
-      },
-      {
-        "id": 102,
-        "name": "schema",
-        "serialize_property": "qualified_name.Schema()",
-        "type": "Identifier",
-        "serialize_until": "v2.0.0"
-      },
-      {
         "id": 103,
         "name": "temporary",
         "type": "bool"
@@ -51,7 +37,7 @@
       {
         "id": 106,
         "name": "sql",
-        "type": "string"
+        "type": "std::string"
       },
       {
         "id": 107,
@@ -62,19 +48,13 @@
       {
         "id": 108,
         "name": "tags",
-        "type": "InsertionOrderPreservingMap<string>"
+        "type": "InsertionOrderPreservingMap<std::string>"
       },
       {
         "id": 109,
         "name": "dependencies",
         "type": "LogicalDependencyList",
-        "default": "LogicalDependencyList()",
-        "version": "v0.10.3"
-      },
-      {
-        "id": 110,
-        "name": "extension_name",
-        "type": "Identifier"
+        "default": "LogicalDependencyList()"
       },
       {
         "id": 111,
@@ -82,8 +62,6 @@
         "serialize_property": "qualified_name",
         "deserialize_property": "qualified_name",
         "type": "QualifiedName",
-        "version": "v2.0.0",
-        "serialize_condition": "qualified_name.Path().size() > 3",
         "deserialize_default": "QualifiedName()",
         "deserialize_skip_assign": true
       },
@@ -112,13 +90,7 @@
         "default": 0,
         "version": "sdb_v1"
       }
-    ],
-    "methods": {
-      "SetQualification": [
-        "catalog",
-        "schema"
-      ]
-    }
+    ]
   },
   {
     "class": "CreateIndexInfo",
@@ -140,12 +112,6 @@
         "type": "Identifier"
       },
       {
-        "id": 202,
-        "name": "index_type",
-        "type": "DeprecatedIndexType",
-        "status": "deleted"
-      },
-      {
         "id": 203,
         "name": "constraint_type",
         "type": "IndexConstraintType"
@@ -153,22 +119,22 @@
       {
         "id": 204,
         "name": "parsed_expressions",
-        "type": "vector<ParsedExpression*>"
+        "type": "std::vector<ParsedExpression*>"
       },
       {
         "id": 205,
         "name": "scan_types",
-        "type": "vector<LogicalType>"
+        "type": "std::vector<LogicalType>"
       },
       {
         "id": 206,
         "name": "names",
-        "type": "vector<Identifier>"
+        "type": "std::vector<Identifier>"
       },
       {
         "id": 207,
         "name": "column_ids",
-        "type": "vector<column_t>"
+        "type": "std::vector<column_t>"
       },
       {
         "id": 208,
@@ -178,7 +144,7 @@
       {
         "id": 209,
         "name": "index_type_name",
-        "type": "string",
+        "type": "std::string",
         "property": "index_type"
       },
       {
@@ -189,13 +155,13 @@
       {
         "id": 16585,
         "name": "column_opclasses",
-        "type": "vector<string>",
+        "type": "std::vector<std::string>",
         "serialize_property": "GetOpclassesForSerialization()"
       },
       {
         "id": 16586,
         "name": "column_opclass_options",
-        "type": "vector<optional<case_insensitive_map_t<Value>>>",
+        "type": "std::vector<std::optional<case_insensitive_map_t<Value>>>",
         "serialize_property": "GetOpclassOptionsForSerialization()"
       },
       {
@@ -236,7 +202,7 @@
       {
         "id": 202,
         "name": "constraints",
-        "type": "vector<Constraint*>"
+        "type": "std::vector<Constraint*>"
       },
       {
         "id": 203,
@@ -246,12 +212,13 @@
       {
         "id": 204,
         "name": "partition_keys",
-        "type": "vector<ParsedExpression*>"
+        "type": "std::vector<ParsedExpression*>"
       },
       {
         "id": 205,
-        "name": "sort_keys",
-        "type": "vector<ParsedExpression*>"
+        "name": "sort_key_expressions",
+        "type": "std::vector<ParsedExpression*>",
+        "status": "deleted"
       },
       {
         "id": 206,
@@ -264,6 +231,11 @@
         "type": "idx_t",
         "default": 0,
         "version": "sdb_v1"
+      },
+      {
+        "id": 16585,
+        "name": "sort_keys",
+        "type": "std::vector<OrderByNode>"
       }
     ],
     "methods": {
@@ -304,12 +276,12 @@
       {
         "id": 201,
         "name": "aliases",
-        "type": "vector<Identifier>"
+        "type": "std::vector<Identifier>"
       },
       {
         "id": 202,
         "name": "types",
-        "type": "vector<LogicalType>"
+        "type": "std::vector<LogicalType>"
       },
       {
         "id": 203,
@@ -319,29 +291,19 @@
       {
         "id": 204,
         "name": "names",
-        "type": "vector<Identifier>"
-      },
-      {
-        "id": 205,
-        "name": "column_comments",
-        "type": "vector<Value>",
-        "status": "read_only",
-        "serialize_property": "GetColumnCommentsList()",
-        "version": "v1.5.0"
+        "type": "std::vector<Identifier>"
       },
       {
         "id": 206,
         "name": "column_comments_map",
         "type": "identifier_map_t<Value>",
-        "default": "identifier_map_t<Value>()",
-        "version": "v1.5.0"
+        "default": "identifier_map_t<Value>()"
       },
       {
         "id": 207,
         "name": "security_type",
         "type": "ViewSecurityType",
-        "default": "ViewSecurityType::REGULAR_VIEW",
-        "version": "v2.0.0"
+        "default": "ViewSecurityType::REGULAR_VIEW"
       },
       {
         "id": 16584,
@@ -365,8 +327,8 @@
       {
         "id": 16587,
         "name": "column_acls",
-        "type": "vector<ColumnAcl>",
-        "default": "vector<ColumnAcl>()"
+        "type": "std::vector<ColumnAcl>",
+        "default": "std::vector<ColumnAcl>()"
       },
       {
         "id": 16589,
@@ -376,16 +338,36 @@
         "version": "sdb_v1"
       }
     ],
-    "constructor": [
-      "names",
-      "column_comments",
-      "column_comments_map"
-    ],
     "methods": {
       "SetName": [
         "view_name"
       ]
     }
+  },
+  {
+    "class": "DomainInfo",
+    "includes": [
+      "iresearch/parser/parsed_data/domain_info.hpp"
+    ],
+    "members": [
+      {
+        "id": 100,
+        "name": "default_value",
+        "type": "std::unique_ptr<ParsedExpression>",
+        "default": "nullptr"
+      },
+      {
+        "id": 101,
+        "name": "constraints",
+        "type": "std::vector<std::unique_ptr<Constraint>>"
+      },
+      {
+        "id": 102,
+        "name": "base_domain_oid",
+        "type": "idx_t",
+        "default": "0"
+      }
+    ]
   },
   {
     "class": "CreateTypeInfo",
@@ -406,6 +388,13 @@
         "name": "logical_type",
         "property": "type",
         "type": "LogicalType"
+      },
+      {
+        "id": 16586,
+        "name": "domain_info",
+        "type": "std::unique_ptr<DomainInfo>",
+        "default": "nullptr",
+        "version": "sdb_v1"
       }
     ],
     "methods": {
@@ -432,16 +421,9 @@
         "type": "Identifier"
       },
       {
-        "id": 201,
-        "name": "function",
-        "serialize_property": "macros[0]",
-        "type": "MacroFunction*"
-      },
-      {
-        "id": 202,
-        "name": "extra_functions",
-        "type": "vector<MacroFunction*>",
-        "serialize_property": "GetAllButFirstFunction()"
+        "id": 203,
+        "name": "macros",
+        "type": "std::vector<MacroFunction*>"
       },
       {
         "id": 16584,
@@ -451,9 +433,7 @@
       }
     ],
     "constructor": [
-      "$CatalogType",
-      "function",
-      "extra_functions"
+      "$CatalogType"
     ],
     "methods": {
       "SetName": [
@@ -508,8 +488,7 @@
       {
         "id": 207,
         "name": "last_value",
-        "type": "optional<int64_t>",
-        "version": "v2.0.0"
+        "type": "std::optional<int64_t>"
       },
       {
         "id": 16584,
@@ -521,13 +500,13 @@
       {
         "id": 16585,
         "name": "recorded_start",
-        "type": "optional<int64_t>",
+        "type": "std::optional<int64_t>",
         "version": "sdb_v1"
       },
       {
         "id": 16586,
         "name": "owned_by",
-        "type": "vector<Identifier>",
+        "type": "std::vector<Identifier>",
         "version": "sdb_v1"
       },
       {
@@ -577,7 +556,7 @@
       {
         "id": 206,
         "name": "columns",
-        "type": "vector<Identifier>"
+        "type": "std::vector<Identifier>"
       },
       {
         "id": 207,
@@ -645,17 +624,17 @@
       {
         "id": 204,
         "name": "password",
-        "type": "string"
+        "type": "std::string"
       },
       {
         "id": 205,
         "name": "member_of",
-        "type": "vector<Membership>"
+        "type": "std::vector<Membership>"
       },
       {
         "id": 206,
         "name": "config",
-        "type": "vector<string>"
+        "type": "std::vector<std::string>"
       }
     ],
     "methods": {
@@ -686,7 +665,7 @@
       {
         "id": 202,
         "name": "settings",
-        "type": "vector<DatabaseSetting>"
+        "type": "std::vector<DatabaseSetting>"
       },
       {
         "id": 203,
@@ -724,22 +703,22 @@
       {
         "id": 201,
         "name": "server_type",
-        "type": "string"
+        "type": "std::string"
       },
       {
         "id": 202,
         "name": "version",
-        "type": "string"
+        "type": "std::string"
       },
       {
         "id": 203,
         "name": "fdw_name",
-        "type": "string"
+        "type": "std::string"
       },
       {
         "id": 204,
         "name": "options",
-        "type": "case_insensitive_map_t<string>"
+        "type": "case_insensitive_map_t<std::string>"
       }
     ],
     "methods": {
@@ -765,7 +744,7 @@
       {
         "id": 201,
         "name": "location",
-        "type": "string"
+        "type": "std::string"
       }
     ],
     "methods": {
@@ -812,17 +791,17 @@
       {
         "id": 201,
         "name": "conninfo",
-        "type": "string"
+        "type": "std::string"
       },
       {
         "id": 202,
         "name": "publications",
-        "type": "vector<string>"
+        "type": "std::vector<std::string>"
       },
       {
         "id": 203,
         "name": "slot_name",
-        "type": "string"
+        "type": "std::string"
       },
       {
         "id": 204,
@@ -871,13 +850,13 @@
       {
         "id": 212,
         "name": "origin",
-        "type": "string",
+        "type": "std::string",
         "default": "\"any\""
       },
       {
         "id": 213,
         "name": "synchronous_commit",
-        "type": "string",
+        "type": "std::string",
         "default": "\"off\""
       },
       {
@@ -893,13 +872,13 @@
       {
         "id": 216,
         "name": "streaming",
-        "type": "string",
+        "type": "std::string",
         "default": "\"off\""
       },
       {
         "id": 217,
         "name": "relations",
-        "type": "vector<SubscriptionRelation>"
+        "type": "std::vector<SubscriptionRelation>"
       },
       {
         "id": 218,
@@ -961,12 +940,12 @@
       {
         "id": 202,
         "name": "config",
-        "type": "string"
+        "type": "std::string"
       },
       {
         "id": 203,
         "name": "definition",
-        "type": "string"
+        "type": "std::string"
       }
     ],
     "methods": {
@@ -984,12 +963,12 @@
       {
         "id": 100,
         "name": "schema",
-        "type": "string"
+        "type": "std::string"
       },
       {
         "id": 101,
         "name": "table",
-        "type": "string"
+        "type": "std::string"
       },
       {
         "id": 102,
@@ -1037,7 +1016,7 @@
       {
         "id": 203,
         "name": "body",
-        "type": "string",
+        "type": "std::string",
         "serialize_property": "BodyToString(body)"
       }
     ],

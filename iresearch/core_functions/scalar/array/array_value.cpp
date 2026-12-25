@@ -30,20 +30,20 @@ void ArrayValueFunction(DataChunk &args, ExpressionState &state, Vector &result)
 	auto &child = ArrayVector::GetChildMutable(result);
 
 	const auto total = num_rows * num_columns;
-	Vector staged(child_type, MaxValue<idx_t>(total, 1));
+	Vector staged(child_type, std::max<idx_t>(total, 1));
 	for (auto &column : args.data) {
 		if (column.GetType() == child_type) {
 			staged.Append(column, num_rows, VectorAppendMode::ALLOW_RESIZE);
 		} else {
 			Vector cast(child_type, num_rows);
-			string error;
+			std::string error;
 			if (!VectorOperations::DefaultTryCast(column, cast, num_rows, &error)) {
 				throw InvalidInputException("Failed to cast value: %s", error);
 			}
 			staged.Append(cast, num_rows, VectorAppendMode::ALLOW_RESIZE);
 		}
 	}
-	SelectionVector interleave(MaxValue<idx_t>(total, 1));
+	SelectionVector interleave(std::max<idx_t>(total, 1));
 	for (idx_t i = 0; i < num_rows; i++) {
 		for (idx_t j = 0; j < num_columns; j++) {
 			interleave.set_index(i * num_columns + j, j * num_rows + i);
@@ -54,7 +54,7 @@ void ArrayValueFunction(DataChunk &args, ExpressionState &state, Vector &result)
 	result.Verify();
 }
 
-unique_ptr<FunctionData> ArrayValueBind(BindScalarFunctionInput &input) {
+std::unique_ptr<FunctionData> ArrayValueBind(BindScalarFunctionInput &input) {
 	auto &context = input.GetClientContext();
 	auto &bound_function = input.GetBoundFunction();
 	auto &arguments = input.GetArguments();
@@ -81,10 +81,10 @@ unique_ptr<FunctionData> ArrayValueBind(BindScalarFunctionInput &input) {
 	}
 
 	bound_function.SetReturnType(LogicalType::ARRAY(child_type, arguments.size()));
-	return make_uniq<VariableReturnBindData>(bound_function.GetReturnType());
+	return std::make_unique<VariableReturnBindData>(bound_function.GetReturnType());
 }
 
-unique_ptr<BaseStatistics> ArrayValueStats(ClientContext &context, FunctionStatisticsInput &input) {
+std::unique_ptr<BaseStatistics> ArrayValueStats(ClientContext &context, FunctionStatisticsInput &input) {
 	auto &child_stats = input.child_stats;
 	auto &expr = input.expr;
 	auto list_stats = ArrayStats::CreateEmpty(expr.GetReturnType());

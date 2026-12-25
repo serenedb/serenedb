@@ -1,33 +1,44 @@
 #include "iresearch/storage/buffer/buffer_pool_reservation.hpp"
 
 #include "iresearch/storage/buffer/buffer_pool.hpp"
+#include "iresearch/utils/assert.hpp"
 
 namespace duckdb {
 
-BufferPoolReservation::BufferPoolReservation(MemoryTag tag, BufferPool &pool) : tag(tag), pool(pool) {
-}
-
-BufferPoolReservation::BufferPoolReservation(BufferPoolReservation &&src) noexcept : tag(src.tag), pool(src.pool) {
-	size = src.size;
-	src.size = 0;
-}
-
-BufferPoolReservation &BufferPoolReservation::operator=(BufferPoolReservation &&src) noexcept {
-	pool.UpdateUsedMemory(tag, -UnsafeNumericCast<int64_t>(size));
-	tag = src.tag;
-	size = src.size;
-	src.size = 0;
+BufferPoolReservation &BufferPoolReservation::operator=(BufferPoolReservation &&other) noexcept {
+	if (this != &other) {
+		Resize(0);
+		_budget = std::exchange(other._budget, nullptr);
+		_size = std::exchange(other._size, 0);
+		_tag = other._tag;
+	}
 	return *this;
 }
 
-BufferPoolReservation::~BufferPoolReservation() {
-	D_ASSERT(size == 0);
+SharedBudget::Failure BufferPoolReservation::TryResize(idx_t size) noexcept {
+	if (size == _size) {
+		return {};
+	}
+	SDB_ASSERT(_budget);
+	auto &pool = BufferPool::Get();
+	if (size > _size) {
+		if (const auto failure = pool.TryCharge(*_budget, _tag, size - _size)) {
+			return failure;
+		}
+	} else {
+		pool.Free(*_budget, _tag, _size - size);
+	}
+	_size = size;
+	return {};
 }
 
-void BufferPoolReservation::Resize(idx_t new_size) {
-	auto delta = UnsafeNumericCast<int64_t>(new_size) - UnsafeNumericCast<int64_t>(size);
-	pool.UpdateUsedMemory(tag, delta);
-	size = new_size;
+void BufferPoolReservation::Resize(idx_t size) {
+	const auto charge = [&] {
+		return TryResize(size);
+	};
+	if (const auto failure = charge()) {
+		BufferPool::Get().ReclaimOrThrow(failure, size - _size, charge);
+	}
 }
 
 } // namespace duckdb

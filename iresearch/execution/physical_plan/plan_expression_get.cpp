@@ -23,7 +23,7 @@ PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalExpressionGet &op) {
 	// we can evaluate all the expressions right now and turn this into a chunk collection scan
 	auto &chunk_scan = Make<PhysicalColumnDataScan>(op.types, PhysicalOperatorType::COLUMN_DATA_SCAN,
 	                                                cast_expr_scan.expressions.size(),
-	                                                make_uniq<ColumnDataCollection>(context, op.types));
+	                                                std::make_unique<ColumnDataCollection>(context, op.types));
 	auto &cast_chunk_scan = chunk_scan.Cast<PhysicalColumnDataScan>();
 
 	DataChunk chunk;

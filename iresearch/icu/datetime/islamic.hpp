@@ -17,14 +17,14 @@ namespace datetime {
 //! last month gaining a day in eleven years of every thirty year cycle.
 class IslamicCivilCalendar : public FieldCalendar {
 public:
-	explicit IslamicCivilCalendar(unique_ptr<TimeZone> zone) : FieldCalendar(std::move(zone)) {
+	explicit IslamicCivilCalendar(std::unique_ptr<TimeZone> zone) : FieldCalendar(std::move(zone)) {
 	}
 
 	const char *GetType() const override {
 		return "islamic-civil";
 	}
-	unique_ptr<Calendar> Copy() const override {
-		return unique_ptr<Calendar>(new IslamicCivilCalendar(*this));
+	std::unique_ptr<Calendar> Copy() const override {
+		return std::unique_ptr<Calendar>(new IslamicCivilCalendar(*this));
 	}
 
 protected:
@@ -50,14 +50,14 @@ protected:
 //! The tabular Islamic calendar reckoned from the Thursday rather than the Friday
 class IslamicTBLACalendar : public IslamicCivilCalendar {
 public:
-	explicit IslamicTBLACalendar(unique_ptr<TimeZone> zone) : IslamicCivilCalendar(std::move(zone)) {
+	explicit IslamicTBLACalendar(std::unique_ptr<TimeZone> zone) : IslamicCivilCalendar(std::move(zone)) {
 	}
 
 	const char *GetType() const override {
 		return "islamic-tbla";
 	}
-	unique_ptr<Calendar> Copy() const override {
-		return unique_ptr<Calendar>(new IslamicTBLACalendar(*this));
+	std::unique_ptr<Calendar> Copy() const override {
+		return std::unique_ptr<Calendar>(new IslamicTBLACalendar(*this));
 	}
 
 protected:
@@ -72,14 +72,14 @@ protected:
 //! is what the religious calendar follows
 class IslamicCalendar : public IslamicCivilCalendar {
 public:
-	explicit IslamicCalendar(unique_ptr<TimeZone> zone) : IslamicCivilCalendar(std::move(zone)) {
+	explicit IslamicCalendar(std::unique_ptr<TimeZone> zone) : IslamicCivilCalendar(std::move(zone)) {
 	}
 
 	const char *GetType() const override {
 		return "islamic";
 	}
-	unique_ptr<Calendar> Copy() const override {
-		return unique_ptr<Calendar>(new IslamicCalendar(*this));
+	std::unique_ptr<Calendar> Copy() const override {
+		return std::unique_ptr<Calendar>(new IslamicCalendar(*this));
 	}
 
 protected:
@@ -96,14 +96,14 @@ protected:
 //! the same sighting rule
 class IslamicRGSACalendar : public IslamicCalendar {
 public:
-	explicit IslamicRGSACalendar(unique_ptr<TimeZone> zone) : IslamicCalendar(std::move(zone)) {
+	explicit IslamicRGSACalendar(std::unique_ptr<TimeZone> zone) : IslamicCalendar(std::move(zone)) {
 	}
 
 	const char *GetType() const override {
 		return "islamic-rgsa";
 	}
-	unique_ptr<Calendar> Copy() const override {
-		return unique_ptr<Calendar>(new IslamicRGSACalendar(*this));
+	std::unique_ptr<Calendar> Copy() const override {
+		return std::unique_ptr<Calendar>(new IslamicRGSACalendar(*this));
 	}
 
 protected:
@@ -118,14 +118,14 @@ public:
 	static constexpr int32_t TABLE_START = 1300;
 	static constexpr int32_t TABLE_END = 1600;
 
-	explicit IslamicUmalquraCalendar(unique_ptr<TimeZone> zone) : IslamicCivilCalendar(std::move(zone)) {
+	explicit IslamicUmalquraCalendar(std::unique_ptr<TimeZone> zone) : IslamicCivilCalendar(std::move(zone)) {
 	}
 
 	const char *GetType() const override {
 		return "islamic-umalqura";
 	}
-	unique_ptr<Calendar> Copy() const override {
-		return unique_ptr<Calendar>(new IslamicUmalquraCalendar(*this));
+	std::unique_ptr<Calendar> Copy() const override {
+		return std::unique_ptr<Calendar>(new IslamicUmalquraCalendar(*this));
 	}
 
 protected:

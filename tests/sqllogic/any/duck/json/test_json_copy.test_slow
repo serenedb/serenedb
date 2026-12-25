@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3077
 show-column-names false
 
 control substitution on
@@ -234,11 +233,3 @@ copy my_range from '${__TEST_DIR__}/my.json.gz' (COMPRESSION GZIP)
 # we can auto-detect even though we have compressed
 statement ok
 select * from '${__TEST_DIR__}/my.json.gz'
-
-statement ok
-COPY (SELECT NULL AS a) TO '${__TEST_DIR__}/json_null.csv'
-
-query
-FROM '${__TEST_DIR__}/json_null.csv'
-----
-NULL

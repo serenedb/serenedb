@@ -4,7 +4,7 @@
 #include "iresearch/common/identifier.hpp"
 namespace duckdb {
 struct AnalyzeTarget {
-	unique_ptr<TableRef> ref;
-	vector<Identifier> columns;
+	std::unique_ptr<TableRef> ref;
+	std::vector<Identifier> columns;
 };
 } // namespace duckdb

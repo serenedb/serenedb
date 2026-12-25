@@ -19,7 +19,7 @@ namespace ext_arrow {
 //! Exposes an IPC reader as an Arrow C stream
 class IpcArrayStream {
 public:
-	explicit IpcArrayStream(unique_ptr<IPCStreamReader> reader);
+	explicit IpcArrayStream(std::unique_ptr<IPCStreamReader> reader);
 	//! Streams from a reader that the caller keeps alive for longer than the stream; next, if given, makes the
 	//! batches instead of the reader
 	explicit IpcArrayStream(IPCStreamReader &borrowed_reader, std::function<void(ArrowArray *)> next = nullptr);
@@ -38,10 +38,10 @@ private:
 		}
 	}
 
-	unique_ptr<IPCStreamReader> owned_reader;
+	std::unique_ptr<IPCStreamReader> owned_reader;
 	IPCStreamReader *reader;
 	std::function<void(ArrowArray *)> next;
-	string last_msg;
+	std::string last_msg;
 };
 
 } // namespace ext_arrow

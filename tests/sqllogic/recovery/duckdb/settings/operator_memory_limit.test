@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3090
 show-column-names false
 control comparemode duckdb
 
@@ -49,13 +48,13 @@ operator_memory_limit	NULL	VARCHAR
 # test that operator_memory_limit causes OOM for operators that check GetOperatorMemoryLimit()
 # while memory_limit (hard cap) is set high enough to not interfere
 statement ok
-PRAGMA memory_limit='100MB'
+SET memory_limit='100MB'
 
 statement ok
-PRAGMA temp_directory=''
+SET temp_directory=''
 
 statement ok
-PRAGMA max_temp_directory_size='0B'
+SET max_temp_directory_size='0B'
 
 statement ok
 SET operator_memory_limit='1MB'
@@ -95,6 +94,10 @@ query
 SELECT SUM(i) FROM range(1000000) t(i)
 ----
 499999500000
+
+# with many threads, serened's GROUP BY below needs more than the 100MB memory_limit, where DuckDB's fits: https://github.com/serenedb/serenedb/issues/3648
+statement ok
+SET threads = 4
 
 # small GROUP BY - hash table fits in budget
 query

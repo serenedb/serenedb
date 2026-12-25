@@ -1,15 +1,15 @@
 #include "iresearch/postgres/postgres_parameters.hpp"
 
+#include <absl/base/internal/endian.h>
+
 #include "iresearch/duckdb.hpp"
 
 #include "iresearch/common/vector/struct_vector.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
 
-#include <libpq-fe.h>
+#include <absl/strings/strip.h>
+#include <fast_float/fast_float.h>
 
-#include <cstdio>
-
-#include "iresearch/postgres/postgres_conversion.hpp"
 #include "iresearch/postgres/postgres_type_oids.hpp"
 
 namespace duckdb {
@@ -30,12 +30,12 @@ struct Param {
 };
 
 static Param CreateVarcharParam(Value &value) {
-	const string &str = StringValue::Get(value);
+	const std::string &str = StringValue::Get(value);
 	return Param(str.c_str(), static_cast<int>(str.length()), FORMAT_TEXT);
 }
 
 template <typename INT_TYPE>
-static Param CreateIntParam(INT_TYPE num, vector<char> &copy_holder) {
+static Param CreateIntParam(INT_TYPE num, std::vector<char> &copy_holder) {
 	copy_holder.resize(sizeof(INT_TYPE));
 	memcpy(copy_holder.data(), &num, sizeof(INT_TYPE));
 	return Param(copy_holder.data(), sizeof(INT_TYPE), FORMAT_BINARY);
@@ -45,14 +45,14 @@ static uint32_t FloatHtonl(float num) {
 	std::array<char, sizeof(float)> arr;
 	memcpy(arr.data(), &num, sizeof(float));
 	uint32_t int_num = *reinterpret_cast<uint32_t *>(arr.data());
-	return htonl(int_num);
+	return absl::ghtonl(int_num);
 }
 
 static uint64_t DoubleHtonll(double num) {
 	std::array<char, sizeof(double)> arr;
 	memcpy(arr.data(), &num, sizeof(double));
 	uint64_t int_num = *reinterpret_cast<uint64_t *>(arr.data());
-	return htonll(int_num);
+	return absl::ghtonll(int_num);
 }
 
 // The element type of a supported array parameter, from the DESCRIBEd
@@ -86,26 +86,38 @@ static Oid ArrayElemOid(Oid array_oid) {
 	}
 }
 
-static void PutBe16(vector<char> &buf, uint16_t v) {
-	v = htons(v);
+static void PutBe16(std::vector<char> &buf, uint16_t v) {
+	v = absl::ghtons(v);
 	const char *p = reinterpret_cast<const char *>(&v);
 	buf.insert(buf.end(), p, p + sizeof(v));
 }
-static void PutBe32(vector<char> &buf, uint32_t v) {
-	v = htonl(v);
+static void PutBe32(std::vector<char> &buf, uint32_t v) {
+	v = absl::ghtonl(v);
 	const char *p = reinterpret_cast<const char *>(&v);
 	buf.insert(buf.end(), p, p + sizeof(v));
 }
-static void PutBe64(vector<char> &buf, uint64_t v) {
-	v = htonll(v);
+static void PutBe64(std::vector<char> &buf, uint64_t v) {
+	v = absl::ghtonll(v);
 	const char *p = reinterpret_cast<const char *>(&v);
 	buf.insert(buf.end(), p, p + sizeof(v));
+}
+
+static bool ParseTidText(std::string_view text, int64_t &block, int64_t &offset) {
+	constexpr fast_float::parse_options syntax {fast_float::chars_format::allow_leading_plus |
+	                                            fast_float::chars_format::skip_white_space};
+	if (!absl::ConsumePrefix(&text, "(")) {
+		return false;
+	}
+	const auto *end = text.data() + text.size();
+	const auto block_end = fast_float::from_chars_advanced(text.data(), end, block, syntax);
+	return block_end.ec == std::errc {} && block_end.ptr != end && *block_end.ptr == ',' &&
+	       fast_float::from_chars_advanced(block_end.ptr + 1, end, offset, syntax).ec == std::errc {};
 }
 
 // One element in the array's binary payload: int32 byte length, then the
 // element's binary wire encoding. The child value is cast to the element
 // type first, so any duckdb list child type postgres can hold round-trips.
-static void EncodeArrayElem(vector<char> &buf, Oid elem_oid, const Value &v) {
+static void EncodeArrayElem(std::vector<char> &buf, Oid elem_oid, const Value &v) {
 	switch (elem_oid) {
 	case BOOLOID:
 		PutBe32(buf, 1);
@@ -142,13 +154,15 @@ static void EncodeArrayElem(vector<char> &buf, Oid elem_oid, const Value &v) {
 	case TEXTOID:
 	case VARCHAROID:
 	case BPCHAROID: {
-		const string s = StringValue::Get(v.DefaultCastAs(LogicalType::VARCHAR));
+		const auto text = v.DefaultCastAs(LogicalType::VARCHAR);
+		const auto &s = StringValue::Get(text);
 		PutBe32(buf, static_cast<uint32_t>(s.size()));
 		buf.insert(buf.end(), s.begin(), s.end());
 		return;
 	}
 	case BYTEAOID: {
-		const string s = StringValue::Get(v.DefaultCastAs(LogicalType::BLOB));
+		const auto blob = v.DefaultCastAs(LogicalType::BLOB);
+		const auto &s = StringValue::Get(blob);
 		PutBe32(buf, static_cast<uint32_t>(s.size()));
 		buf.insert(buf.end(), s.begin(), s.end());
 		return;
@@ -166,10 +180,11 @@ static void EncodeArrayElem(vector<char> &buf, Oid elem_oid, const Value &v) {
 			block = static_cast<uint32_t>(BigIntValue::Get(children[0].DefaultCastAs(LogicalType::BIGINT)));
 			offset = static_cast<uint16_t>(BigIntValue::Get(children[1].DefaultCastAs(LogicalType::BIGINT)));
 		} else {
-			const string s = StringValue::Get(v.DefaultCastAs(LogicalType::VARCHAR));
-			unsigned long parsed_block = 0;
-			unsigned int parsed_offset = 0;
-			if (sscanf(s.c_str(), "(%lu,%u)", &parsed_block, &parsed_offset) != 2) {
+			const auto text = v.DefaultCastAs(LogicalType::VARCHAR);
+			const auto &s = StringValue::Get(text);
+			int64_t parsed_block = 0;
+			int64_t parsed_offset = 0;
+			if (!ParseTidText(s, parsed_block, parsed_offset)) {
 				throw BinderException("Invalid tid array element: %s", s.c_str());
 			}
 			block = static_cast<uint32_t>(parsed_block);
@@ -185,7 +200,7 @@ static void EncodeArrayElem(vector<char> &buf, Oid elem_oid, const Value &v) {
 	}
 }
 
-static Param CreateTextParam(const string &text, vector<char> &buf) {
+static Param CreateTextParam(const std::string &text, std::vector<char> &buf) {
 	buf.assign(text.begin(), text.end());
 	buf.push_back('\0');
 	return Param(buf.data(), static_cast<int>(text.size()), FORMAT_TEXT);
@@ -193,8 +208,8 @@ static Param CreateTextParam(const string &text, vector<char> &buf) {
 
 // A LIST parameter whose element type has no binary writer here: the pg
 // array-literal text form, which postgres parses into ANY array type.
-static Param CreateTextArrayParam(Value &value, vector<char> &buf) {
-	string text = "{";
+static Param CreateTextArrayParam(Value &value, std::vector<char> &buf) {
+	std::string text = "{";
 	const auto &children = ListValue::GetChildren(value);
 	for (idx_t i = 0; i < children.size(); i++) {
 		if (i > 0) {
@@ -218,7 +233,7 @@ static Param CreateTextArrayParam(Value &value, vector<char> &buf) {
 }
 
 // A LIST parameter as a postgres binary one-dimensional array.
-static Param CreateArrayParam(Oid array_oid, Value &value, vector<char> &buf) {
+static Param CreateArrayParam(Oid array_oid, Value &value, std::vector<char> &buf) {
 	const Oid elem_oid = ArrayElemOid(array_oid);
 	if (elem_oid == 0) {
 		return CreateTextArrayParam(value, buf);
@@ -279,7 +294,7 @@ static bool ReadIntElem(const UnifiedVectorFormat &fmt, PhysicalType physical, i
 
 // Binary elements straight from the vector data. Returns false when this
 // vector/oid pairing has no direct writer -- the caller falls back to text.
-static bool EncodeVectorArrayElems(vector<char> &buf, Oid elem_oid, Vector &vec, idx_t count, bool &has_null) {
+static bool EncodeVectorArrayElems(std::vector<char> &buf, Oid elem_oid, Vector &vec, idx_t count, bool &has_null) {
 	const auto physical = vec.GetType().InternalType();
 	if (elem_oid == TIDOID && physical == PhysicalType::INT64) {
 		for (auto entry : vec.Values<int64_t>()) {
@@ -306,9 +321,9 @@ static bool EncodeVectorArrayElems(vector<char> &buf, Oid elem_oid, Vector &vec,
 		UnifiedVectorFormat fmt;
 		UnifiedVectorFormat block_fmt;
 		UnifiedVectorFormat offset_fmt;
-		vec.ToUnifiedFormat(count, fmt);
-		children[0].ToUnifiedFormat(count, block_fmt);
-		children[1].ToUnifiedFormat(count, offset_fmt);
+		vec.ToUnifiedFormat(fmt);
+		children[0].ToUnifiedFormat(block_fmt);
+		children[1].ToUnifiedFormat(offset_fmt);
 		const auto block_physical = children[0].GetType().InternalType();
 		const auto offset_physical = children[1].GetType().InternalType();
 		for (idx_t i = 0; i < count; i++) {
@@ -331,7 +346,7 @@ static bool EncodeVectorArrayElems(vector<char> &buf, Oid elem_oid, Vector &vec,
 		return true;
 	}
 	UnifiedVectorFormat fmt;
-	vec.ToUnifiedFormat(count, fmt);
+	vec.ToUnifiedFormat(fmt);
 	for (idx_t i = 0; i < count; i++) {
 		const auto idx = fmt.sel->get_index(i);
 		if (!fmt.validity.RowIsValid(idx)) {
@@ -416,13 +431,13 @@ static bool EncodeVectorArrayElems(vector<char> &buf, Oid elem_oid, Vector &vec,
 	return true;
 }
 
-static PostgresParamSlot CreateVectorTextArrayParam(Vector &vec, idx_t count, vector<char> &buf) {
+static PostgresParamSlot CreateVectorTextArrayParam(Vector &vec, idx_t count, std::vector<char> &buf) {
 	Vector text_vec(LogicalType::VARCHAR, count);
 	VectorOperations::DefaultCast(vec, text_vec, count);
 	UnifiedVectorFormat fmt;
-	text_vec.ToUnifiedFormat(count, fmt);
+	text_vec.ToUnifiedFormat(fmt);
 	const auto strings = UnifiedVectorFormat::GetData<string_t>(fmt);
-	string text = "{";
+	std::string text = "{";
 	for (idx_t i = 0; i < count; i++) {
 		if (i > 0) {
 			text += ",";
@@ -452,7 +467,7 @@ static PostgresParamSlot CreateVectorTextArrayParam(Vector &vec, idx_t count, ve
 	return slot;
 }
 
-PostgresParamSlot CreateVectorArrayParam(Oid array_oid, Vector &vec, idx_t count, vector<char> &buf) {
+PostgresParamSlot CreateVectorArrayParam(Oid array_oid, Vector &vec, idx_t count, std::vector<char> &buf) {
 	buf.clear();
 	const Oid elem_oid = ArrayElemOid(array_oid);
 	if (elem_oid != 0) {
@@ -472,7 +487,7 @@ PostgresParamSlot CreateVectorArrayParam(Oid array_oid, Vector &vec, idx_t count
 				return CreateVectorTextArrayParam(vec, count, buf);
 			}
 			if (has_null) {
-				const uint32_t one = htonl(1);
+				const uint32_t one = absl::ghtonl(1);
 				memcpy(buf.data() + 4, &one, sizeof(one));
 			}
 		}
@@ -489,7 +504,7 @@ PostgresParamSlot CreateVectorArrayParam(Oid array_oid, Vector &vec, idx_t count
 // parameter's type at prepare time and interprets binary bytes as exactly
 // that, so the duckdb value is cast to it first. Types without a binary
 // writer here go as text, which postgres parses into anything.
-static Param CreateParam(Oid type_oid, Value &value, vector<char> &copy_holder) {
+static Param CreateParam(Oid type_oid, Value &value, std::vector<char> &copy_holder) {
 	if (value.IsNull()) {
 		return Param(nullptr, 0, FORMAT_BINARY);
 	}
@@ -504,15 +519,15 @@ static Param CreateParam(Oid type_oid, Value &value, vector<char> &copy_holder) 
 	}
 	case INT2OID: {
 		uint16_t num = static_cast<uint16_t>(SmallIntValue::Get(value.DefaultCastAs(LogicalType::SMALLINT)));
-		return CreateIntParam(htons(num), copy_holder);
+		return CreateIntParam(absl::ghtons(num), copy_holder);
 	}
 	case INT4OID: {
 		uint32_t num = static_cast<uint32_t>(IntegerValue::Get(value.DefaultCastAs(LogicalType::INTEGER)));
-		return CreateIntParam(htonl(num), copy_holder);
+		return CreateIntParam(absl::ghtonl(num), copy_holder);
 	}
 	case INT8OID: {
 		uint64_t num = static_cast<uint64_t>(BigIntValue::Get(value.DefaultCastAs(LogicalType::BIGINT)));
-		return CreateIntParam(htonll(num), copy_holder);
+		return CreateIntParam(absl::ghtonll(num), copy_holder);
 	}
 	case FLOAT4OID: {
 		float num = FloatValue::Get(value.DefaultCastAs(LogicalType::FLOAT));
@@ -530,7 +545,7 @@ static Param CreateParam(Oid type_oid, Value &value, vector<char> &copy_holder) 
 	}
 }
 
-PostgresParameters::PostgresParameters(vector<Oid> types_p, vector<Value> values_p)
+PostgresParameters::PostgresParameters(std::vector<Oid> types_p, std::vector<Value> values_p)
     : types(std::move(types_p)), values(std::move(values_p)) {
 	idx_t count = types.size();
 	if (values.size() != count) {
@@ -538,19 +553,17 @@ PostgresParameters::PostgresParameters(vector<Oid> types_p, vector<Value> values
 	}
 
 	copied_values.resize(count);
-	value_ptrs.resize(count);
-	lengths.resize(count);
+	views.resize(count);
 	formats.resize(count);
 
 	for (idx_t i = 0; i < types.size(); i++) {
 		Value &val = values[i];
-		vector<char> &copy_holder = copied_values[i];
+		std::vector<char> &copy_holder = copied_values[i];
 
 		Param param = CreateParam(types[i], val, copy_holder);
 
-		value_ptrs[i] = param.ptr;
-		lengths[i] = param.length;
-		formats[i] = param.format;
+		views[i] = param.ptr ? std::string_view(param.ptr, static_cast<size_t>(param.length)) : std::string_view();
+		formats[i] = static_cast<int16_t>(param.format);
 	}
 }
 

@@ -1,4 +1,10 @@
 #include "iresearch/markdown/markdown_copy.hpp"
+
+#include <absl/algorithm/container.h>
+#include <absl/strings/ascii.h>
+#include <absl/strings/str_cat.h>
+
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/markdown/markdown_utils.hpp"
 #include "iresearch/markdown/md_block_vocabulary.hpp"
 #include "iresearch/markdown/md_block_functions.hpp"
@@ -22,7 +28,7 @@ using Vocab = MdBlockVocabulary;
 // Registration
 //===--------------------------------------------------------------------===//
 
-void MarkdownCopyFunction::Register(ExtensionLoader &loader) {
+void MarkdownCopyFunction::Register(BuiltinFunctions &loader) {
 	CopyFunction func("markdown");
 	func.extension = "md";
 
@@ -31,9 +37,9 @@ void MarkdownCopyFunction::Register(ExtensionLoader &loader) {
 	SetCopyRowsCallbacks(func);
 	func.execution_mode = ExecutionMode;
 
-	loader.RegisterFunction(func);
+	loader.AddFunction(func);
 	func.SetName("md");
-	loader.RegisterFunction(func);
+	loader.AddFunction(func);
 }
 
 //===--------------------------------------------------------------------===//
@@ -70,10 +76,10 @@ void MarkdownCopyFunction::CopyOptions(ClientContext &context, CopyOptionsInput 
 // Bind
 //===--------------------------------------------------------------------===//
 
-unique_ptr<FunctionData> MarkdownCopyFunction::Bind(ClientContext &context, CopyFunctionBindInput &input,
-                                                    const vector<Identifier> &names,
-                                                    const vector<LogicalType> &sql_types) {
-	auto result = make_uniq<WriteMarkdownBindData>();
+std::unique_ptr<FunctionData> MarkdownCopyFunction::Bind(ClientContext &context, CopyFunctionBindInput &input,
+                                                    const std::vector<Identifier> &names,
+                                                    const std::vector<LogicalType> &sql_types) {
+	auto result = std::make_unique<WriteMarkdownBindData>();
 	auto &options = input.info.options;
 
 	// Store schema info. Converted element-wise rather than assigned: on DuckDB
@@ -91,11 +97,11 @@ unique_ptr<FunctionData> MarkdownCopyFunction::Bind(ClientContext &context, Copy
 
 	// Parse options
 	for (auto &option : options) {
-		auto loption = StringUtil::Lower(option.first.GetIdentifierName());
+		auto loption = absl::AsciiStrToLower(option.first.GetIdentifierName());
 		auto &value = option.second;
 
 		if (loption == "markdown_mode") {
-			auto mode_str = StringUtil::Lower(StringValue::Get(value[0]));
+			auto mode_str = absl::AsciiStrToLower(StringValue::Get(value[0]));
 			if (mode_str == "table") {
 				result->markdown_mode = WriteMarkdownBindData::MarkdownMode::TABLE;
 			} else if (mode_str == "document") {
@@ -139,12 +145,13 @@ unique_ptr<FunctionData> MarkdownCopyFunction::Bind(ClientContext &context, Copy
 
 	// For table mode, detect alignments
 	if (result->markdown_mode == WriteMarkdownBindData::MarkdownMode::TABLE) {
+		irs::containers::ReserveMore(result->alignments, sql_types.size());
 		for (const auto &type : sql_types) {
 			result->alignments.push_back(DetectAlignment(type));
 		}
 	}
 
-	const auto find_column = [&](const string &column) {
+	const auto find_column = [&](const std::string &column) {
 		const auto found = FindCopyColumn(names, column);
 		return found.IsValid() ? found.GetIndex() : DConstants::INVALID_INDEX;
 	};
@@ -192,7 +199,7 @@ unique_ptr<FunctionData> MarkdownCopyFunction::Bind(ClientContext &context, Copy
 //===--------------------------------------------------------------------===//
 
 void WriteMarkdownBindData::WriteHeader(ClientContext &, message::Buffer &out) const {
-	string head;
+	std::string head;
 	if (markdown_mode == MarkdownMode::TABLE) {
 		if (header) {
 			head = MarkdownCopyFunction::RenderTableHeader(*this);
@@ -283,8 +290,8 @@ private:
 
 } // namespace
 
-unique_ptr<CopyRowsEncoder> WriteMarkdownBindData::MakeEncoder(ClientContext &context) const {
-	return make_uniq<MarkdownCopyEncoder>(context, *this);
+std::unique_ptr<CopyRowsEncoder> WriteMarkdownBindData::MakeEncoder(ClientContext &context) const {
+	return std::make_unique<MarkdownCopyEncoder>(context, *this);
 }
 
 void MarkdownCopyFunction::RenderChunk(const WriteMarkdownBindData &bind_data, WriteMarkdownLocalState &lstate,
@@ -293,7 +300,7 @@ void MarkdownCopyFunction::RenderChunk(const WriteMarkdownBindData &bind_data, W
 		// Table mode: render rows
 		const auto count = input.size();
 		lstate.cell_arena.Reset();
-		vector<Vector> texts;
+		std::vector<Vector> texts;
 		texts.reserve(input.ColumnCount());
 		ValueTextFraming framing;
 		framing.null_text = lstate.escaped_null;
@@ -303,17 +310,17 @@ void MarkdownCopyFunction::RenderChunk(const WriteMarkdownBindData &bind_data, W
 			const auto source = lstate.cell_sources[col_idx];
 			auto &vector = input.data[col_idx];
 			if (source == ValueTextSource::VALUE) {
-				vector.ToUnifiedFormat(count, data);
+				vector.ToUnifiedFormat(data);
 				lstate.cell_columns[col_idx] =
 				    lstate.cell_values[col_idx].Bind<TextForm::DuckDB>(vector.GetType(), data, framing);
 				continue;
 			}
 			if (source == ValueTextSource::STRING) {
-				vector.ToUnifiedFormat(count, data);
+				vector.ToUnifiedFormat(data);
 			} else {
 				texts.emplace_back(LogicalType::VARCHAR);
 				VectorOperations::DefaultCast(vector, texts.back(), count);
-				texts.back().ToUnifiedFormat(count, data);
+				texts.back().ToUnifiedFormat(data);
 			}
 			auto &cell = lstate.cell_texts[col_idx];
 			cell.data = &data;
@@ -427,7 +434,8 @@ void MarkdownCopyFunction::RenderChunk(const WriteMarkdownBindData &bind_data, W
 			}
 			return std::string_view(absent);
 		};
-		vector<std::pair<std::string_view, std::string_view>> row_attributes;
+		std::vector<std::pair<std::string_view, std::string_view>> row_attributes;
+		irs::containers::ReserveMore(lstate.blocks, count);
 		for (idx_t row_idx = 0; row_idx < count; row_idx++) {
 			MdBlockView block;
 			block.valid = true;
@@ -450,7 +458,7 @@ void MarkdownCopyFunction::RenderChunk(const WriteMarkdownBindData &bind_data, W
 				if (!row_attributes.empty()) {
 					auto entries = reinterpret_cast<std::pair<std::string_view, std::string_view> *>(
 					    arena.AllocateAligned(row_attributes.size() * sizeof(row_attributes[0])));
-					std::copy(row_attributes.begin(), row_attributes.end(), entries);
+					absl::c_copy(row_attributes, entries);
 					block.attributes.entries = entries;
 					block.attributes.count = row_attributes.size();
 				}
@@ -494,7 +502,7 @@ void MarkdownCopyFunction::RenderBlocks(WriteMarkdownLocalState &lstate, message
 // Table Mode Helpers
 //===--------------------------------------------------------------------===//
 
-string MarkdownCopyFunction::DetectAlignment(const LogicalType &type) {
+std::string MarkdownCopyFunction::DetectAlignment(const LogicalType &type) {
 	switch (type.id()) {
 	case LogicalTypeId::TINYINT:
 	case LogicalTypeId::SMALLINT:
@@ -517,8 +525,8 @@ string MarkdownCopyFunction::DetectAlignment(const LogicalType &type) {
 	}
 }
 
-string MarkdownCopyFunction::RenderTableHeader(const WriteMarkdownBindData &bind_data) {
-	string result;
+std::string MarkdownCopyFunction::RenderTableHeader(const WriteMarkdownBindData &bind_data) {
+	std::string result;
 	markdown_utils::AppendTableRow(result, bind_data.column_names, CellSpecials(bind_data));
 	markdown_utils::AppendTableSeparator(result, bind_data.alignments.size(), bind_data.alignments);
 	return result;
@@ -545,11 +553,11 @@ void MarkdownCopyFunction::AppendTableRows(WriteMarkdownLocalState &lstate, idx_
 // Document Mode Helpers
 //===--------------------------------------------------------------------===//
 
-string MarkdownCopyFunction::RenderFrontmatter(const WriteMarkdownBindData &bind_data) {
+std::string MarkdownCopyFunction::RenderFrontmatter(const WriteMarkdownBindData &bind_data) {
 	if (bind_data.frontmatter.empty()) {
 		return "";
 	}
-	return "---\n" + bind_data.frontmatter + "\n---\n\n";
+	return absl::StrCat("---\n", bind_data.frontmatter, "\n---\n\n");
 }
 
 void MarkdownCopyFunction::WriteSection(message::Writer &writer, int32_t level, std::string_view title,
@@ -565,7 +573,7 @@ void MarkdownCopyFunction::WriteSection(message::Writer &writer, int32_t level, 
 	}
 
 	if (!title.empty()) {
-		writer.Write(std::string_view("######", NumericCast<size_t>(MinValue(MaxValue(level, 1), 6))));
+		writer.Write(std::string_view("######", NumericCast<size_t>(std::min(std::max(level, 1), 6))));
 		writer.Write(" ");
 		writer.Write(title);
 		writer.Write("\n");

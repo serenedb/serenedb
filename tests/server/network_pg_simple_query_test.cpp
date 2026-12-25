@@ -21,7 +21,7 @@
 #include <gtest/gtest.h>
 
 #include <iresearch/main/connection.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
+#include <iresearch/runtime/runtime.hpp>
 
 #include "network/pg/protocol_state.h"
 #include "network/pg/simple_query.h"
@@ -33,7 +33,7 @@ namespace {
 
 struct Script {
   duckdb::Connection connection{
-    sdb::CreateClientContext(irs::DuckDBEngine::Instance().instance())};
+    sdb::CreateClientContext(irs::Runtime::Get().Db())};
   ImplicitTxnState txn{connection.context->transaction};
   SimpleQuery query{*connection.context,
                     sdb::ConnectionContext::Get(*connection.context), txn};

@@ -39,6 +39,7 @@
 #include <iresearch/common/vector/vector_writer.hpp>
 #include <iresearch/common/vector_operations/variadic_executor.hpp>
 #include <iresearch/function/table_function.hpp>
+#include <iresearch/pg/types/logical.hpp>
 #include <iresearch/planner/expression/bound_function_expression.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -65,7 +66,11 @@
 #include "pg/catalog/oids.h"
 #include "pg/catalog/utils/columns.h"
 #include "pg/catalog/utils/lookup.h"
-#include "pg/types/logical.h"
+
+using irs::pg::ACLITEM;
+using irs::pg::FindSystemObject;
+using irs::pg::OID;
+using irs::pg::RegKind;
 
 namespace sdb::pg {
 namespace {
@@ -95,7 +100,7 @@ const DefaultAcl* FindDefaultAcl(std::string_view type) {
   return it == std::end(kDefaultAcls) ? nullptr : &*it;
 }
 
-duckdb::unique_ptr<duckdb::FunctionData> AclDefaultBind(
+std::unique_ptr<duckdb::FunctionData> AclDefaultBind(
   duckdb::BindScalarFunctionInput& input) {
   const auto objtype = input.TryGetConstant(0);
   if (!objtype || (!objtype->IsNull() &&
@@ -180,10 +185,9 @@ void ExplodeAcl(const duckdb::SecuritySnapshot& roles, std::string_view text,
   }
 }
 
-duckdb::unique_ptr<duckdb::FunctionData> AclExplodeBind(
+std::unique_ptr<duckdb::FunctionData> AclExplodeBind(
   duckdb::ClientContext&, duckdb::TableFunctionBindInput&,
-  duckdb::vector<duckdb::LogicalType>& types,
-  duckdb::vector<Identifier>& names) {
+  std::vector<duckdb::LogicalType>& types, std::vector<Identifier>& names) {
   names.emplace_back("grantor");
   types.emplace_back(OID());
   names.emplace_back("grantee");
@@ -192,7 +196,7 @@ duckdb::unique_ptr<duckdb::FunctionData> AclExplodeBind(
   types.emplace_back(duckdb::LogicalType::VARCHAR);
   names.emplace_back("is_grantable");
   types.emplace_back(duckdb::LogicalType::BOOLEAN);
-  return duckdb::make_uniq<duckdb::TableFunctionData>();
+  return std::make_unique<duckdb::TableFunctionData>();
 }
 
 void LoadAcls(duckdb::ClientContext& context, duckdb::DataChunk& input,
@@ -480,7 +484,7 @@ uint64_t ResolveSchema(const Session& session, std::string_view name) {
 std::optional<ObjectTarget> SchemaTarget(
   const Session& session, uint64_t oid,
   duckdb::optional_ptr<duckdb::CatalogEntry> entry) {
-  if (FindSystemObject(kSystemNamespaces, oid)) {
+  if (FindSystemObject(irs::pg::kSystemNamespaces, oid)) {
     return ObjectTarget{.permissions = &SchemaPermissions()};
   }
   if (entry) {
@@ -506,7 +510,7 @@ std::optional<ObjectTarget> FunctionTarget(
   duckdb::optional_ptr<duckdb::CatalogEntry> entry) {
   MacroOverload found;
   if (!entry) {
-    if (oid >= kMaxSystem) {
+    if (oid >= irs::pg::kMaxSystem) {
       found = FindMacro(session, oid);
     }
   } else if (duckdb::ObjectKindOf(entry->type).pg_class == kPgProcTable) {
@@ -546,9 +550,9 @@ std::optional<ObjectTarget> TypeTarget(
   if (RowTypeOwner(session, oid)) {
     return ObjectTarget{.permissions = &kBuiltinPermissions};
   }
-  if (oid >= kMaxSystem) {
+  if (oid >= irs::pg::kMaxSystem) {
     const auto element = ArrayElementOid(session, oid);
-    if (element == kInvalidOid) {
+    if (element == irs::pg::kInvalidOid) {
       return std::nullopt;
     }
     if (!element_of_array) {
@@ -895,13 +899,13 @@ class ObjectAcls final : public duckdb::FunctionLocalState {
   }
 
   Session _session;
-  duckdb::shared_ptr<const duckdb::SecuritySnapshot> _roles;
+  std::shared_ptr<const duckdb::SecuritySnapshot> _roles;
 };
 
-duckdb::unique_ptr<duckdb::FunctionLocalState> InitObjectAcls(
+std::unique_ptr<duckdb::FunctionLocalState> InitObjectAcls(
   duckdb::ExpressionState& state, const duckdb::BoundFunctionExpression& expr,
   duckdb::FunctionData*) {
-  return duckdb::make_uniq<ObjectAcls>(state.GetContext(), expr);
+  return std::make_unique<ObjectAcls>(state.GetContext(), expr);
 }
 
 void PgGetAclFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
@@ -1083,8 +1087,8 @@ class PrivilegeCheck final : public duckdb::FunctionLocalState {
     bool nullable;
   };
 
-  IRS_FORCE_INLINE duckdb::optional<bool> Row(const Arguments& arguments,
-                                              duckdb::idx_t row) {
+  IRS_FORCE_INLINE std::optional<bool> Row(const Arguments& arguments,
+                                           duckdb::idx_t row) {
     const auto object = arguments.object.sel->get_index(row);
     const auto privileges = arguments.privileges.sel->get_index(row);
     const auto role = arguments.role ? arguments.role->sel->get_index(row) : 0;
@@ -1096,7 +1100,7 @@ class PrivilegeCheck final : public duckdb::FunctionLocalState {
          (arguments.role && !arguments.role->validity.RowIsValid(role)) ||
          (arguments.column &&
           !arguments.column->validity.RowIsValid(column)))) {
-      return duckdb::nullopt;
+      return std::nullopt;
     }
     const auto member =
       arguments.role ? Role(*arguments.role, role) : _session.role.role;
@@ -1178,8 +1182,8 @@ class PrivilegeCheck final : public duckdb::FunctionLocalState {
     return _kind.relation(_session, *relation, column);
   }
 
-  duckdb::optional<bool> Decide(duckdb::idx_t role, duckdb::string_t text,
-                                const std::optional<ObjectTarget>& target) {
+  std::optional<bool> Decide(duckdb::idx_t role, duckdb::string_t text,
+                             const std::optional<ObjectTarget>& target) {
     if (!_modes || text != _modes->text) {
       _modes = ParsedModes{
         .text = text, .modes = ParsePrivileges(text.AsView(), _kind.modes)};
@@ -1192,7 +1196,7 @@ class PrivilegeCheck final : public duckdb::FunctionLocalState {
         duckdb::Role(*_session.context, role).is_superuser) {
       return true;
     }
-    return duckdb::nullopt;
+    return std::nullopt;
   }
 
   bool DecideRole(duckdb::idx_t member, duckdb::string_t text,
@@ -1216,7 +1220,7 @@ class PrivilegeCheck final : public duckdb::FunctionLocalState {
   }
 
   Session _session;
-  duckdb::shared_ptr<const duckdb::SecuritySnapshot> _roles;
+  std::shared_ptr<const duckdb::SecuritySnapshot> _roles;
   const PrivilegeKind& _kind;
   std::optional<Named> _named;
   std::optional<ParsedModes> _modes;
@@ -1231,17 +1235,17 @@ void ExecutePrivilegeCheck(duckdb::DataChunk& args,
     .Execute(args, result);
 }
 
-duckdb::unique_ptr<duckdb::FunctionLocalState> InitPrivilegeCheck(
+std::unique_ptr<duckdb::FunctionLocalState> InitPrivilegeCheck(
   duckdb::ExpressionState& state, const duckdb::BoundFunctionExpression& expr,
   duckdb::FunctionData*) {
-  return duckdb::make_uniq<PrivilegeCheck>(state.GetContext(), expr);
+  return std::make_unique<PrivilegeCheck>(state.GetContext(), expr);
 }
 
 void RegisterPrivilegeFunctions(
-  duckdb::ExtensionLoader& loader, const PrivilegeKind& kind,
-  std::span<const duckdb::vector<duckdb::LogicalType>> shapes) {
-  const auto info = duckdb::make_shared_ptr<PrivilegeKindInfo>(kind);
-  const std::array<duckdb::vector<duckdb::LogicalType>, 3> roles{
+  duckdb::BuiltinFunctions& loader, const PrivilegeKind& kind,
+  std::span<const std::vector<duckdb::LogicalType>> shapes) {
+  const auto info = std::make_shared<PrivilegeKindInfo>(kind);
+  const std::array<std::vector<duckdb::LogicalType>, 3> roles{
     {{duckdb::LogicalType::VARCHAR}, {OID()}, {}}};
   duckdb::ScalarFunctionSet set{Identifier{kind.name}};
   for (const auto& objects : shapes) {
@@ -1266,11 +1270,11 @@ void RegisterPrivilegeFunctions(
 
 }  // namespace
 
-void RegisterAclFunctions(duckdb::ExtensionLoader& loader) {
+void RegisterAclFunctions(duckdb::BuiltinFunctions& loader) {
   const std::string_view pg_catalog = irs::StaticStrings::kPgCatalogSchema;
   RegisterScalar(loader, pg_catalog, "acldefault",
                  duckdb::FunctionStability::CONSISTENT_WITHIN_QUERY, nullptr,
-                 {duckdb::ScalarFunction{{CHAR(), OID()},
+                 {duckdb::ScalarFunction{{irs::pg::CHAR(), OID()},
                                          duckdb::LogicalType::LIST(ACLITEM()),
                                          AclDefaultFunction,
                                          AclDefaultBind}});
@@ -1283,7 +1287,7 @@ void RegisterAclFunctions(duckdb::ExtensionLoader& loader) {
 
   const auto name = duckdb::LogicalType::VARCHAR;
   const auto attnum = duckdb::LogicalType::SMALLINT;
-  const std::array<duckdb::vector<duckdb::LogicalType>, 2> objects{
+  const std::array<std::vector<duckdb::LogicalType>, 2> objects{
     {{name}, {OID()}}};
   for (const auto* kind :
        {&kTablePrivileges, &kAnyColumnPrivileges, &kSequencePrivileges,
@@ -1294,7 +1298,7 @@ void RegisterAclFunctions(duckdb::ExtensionLoader& loader) {
   }
   RegisterPrivilegeFunctions(
     loader, kColumnPrivileges,
-    std::array<duckdb::vector<duckdb::LogicalType>, 4>{
+    std::array<std::vector<duckdb::LogicalType>, 4>{
       {{name, name}, {name, attnum}, {OID(), name}, {OID(), attnum}}});
   RegisterPrivilegeFunctions(loader, kParameterPrivileges,
                              std::span{objects}.first(1));

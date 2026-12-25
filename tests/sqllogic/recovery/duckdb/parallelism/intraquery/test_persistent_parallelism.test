@@ -9,10 +9,7 @@ statement ok
 PRAGMA enable_profiling
 
 statement ok
-PRAGMA profiling_output='${__TEST_DIR__}/test.txt'
-
-statement ok
-PRAGMA profiling_mode = detailed
+SET profiling_output='${__TEST_DIR__}/test.txt'
 
 statement ok
 BEGIN TRANSACTION
@@ -43,7 +40,7 @@ statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
 statement ok
-PRAGMA threads=4
+SET threads=4
 
 statement ok
 CREATE TABLE large_integers AS SELECT * FROM range(1000000) tbl(i)

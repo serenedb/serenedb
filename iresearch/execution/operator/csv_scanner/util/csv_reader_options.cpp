@@ -2,17 +2,21 @@
 #include "iresearch/common/bind_helpers.hpp"
 #include "iresearch/common/vector_size.hpp"
 #include "iresearch/common/string_util.hpp"
-#include "iresearch/common/enum_util.hpp"
+#include <magic_enum/magic_enum.hpp>
 #include "iresearch/common/operator/multiply.hpp"
 #include "iresearch/common/multi_file/multi_file_reader.hpp"
-#include "iresearch/common/set.hpp"
+#include <set>
 #include "iresearch/formats/copy_options.hpp"
+
+#include <absl/strings/ascii.h>
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
 
 namespace duckdb {
 
 namespace {
 
-void VerifyTypeListsMatch(const vector<LogicalType> &columns_types, const vector<LogicalType> &override_types) {
+void VerifyTypeListsMatch(const std::vector<LogicalType> &columns_types, const std::vector<LogicalType> &override_types) {
 	if (columns_types.size() != override_types.size()) {
 		throw BinderException(
 		    "read_csv: the 'columns' option specifies %d column(s), but 'types'/'dtypes'/'column_types' "
@@ -34,10 +38,10 @@ void VerifyTypeListsMatch(const vector<LogicalType> &columns_types, const vector
 } // namespace
 
 CSVReaderOptions::CSVReaderOptions(const CSVOption<char> single_byte_delimiter,
-                                   const CSVOption<string> &multi_byte_delimiter) {
+                                   const CSVOption<std::string> &multi_byte_delimiter) {
 	if (multi_byte_delimiter.GetValue().empty()) {
 		const char single_byte_value = single_byte_delimiter.GetValue();
-		const string value(1, single_byte_value);
+		const std::string value(1, single_byte_value);
 		dialect_options.state_machine_options.delimiter = value;
 	} else {
 		dialect_options.state_machine_options.delimiter = multi_byte_delimiter;
@@ -52,7 +56,7 @@ idx_t CSVReaderOptions::GetSkipRows() const {
 	return NumericCast<idx_t>(this->dialect_options.skip_rows.GetValue());
 }
 
-void CSVReaderOptions::SetDelimiter(const string &input) {
+void CSVReaderOptions::SetDelimiter(const std::string &input) {
 	if (this->dialect_options.state_machine_options.delimiter.IsSetByUser()) {
 		throw BinderException("CSV Reader function option delim and sep are aliases, only one can be supplied");
 	}
@@ -83,12 +87,12 @@ CSVOption<char> CSVReaderOptions::GetSingleByteDelimiter() const {
 	return CSVOption<char>(delim.GetValue()[0], delim.IsSetByUser());
 }
 
-CSVOption<string> CSVReaderOptions::GetMultiByteDelimiter() const {
+CSVOption<std::string> CSVReaderOptions::GetMultiByteDelimiter() const {
 	return dialect_options.state_machine_options.delimiter;
 }
 
-void CSVReaderOptions::SetDateFormat(LogicalTypeId type, const string &format, bool read_format) {
-	string error;
+void CSVReaderOptions::SetDateFormat(LogicalTypeId type, const std::string &format, bool read_format) {
+	std::string error;
 	if (!format.empty()) {
 		if (read_format) {
 			StrpTimeFormat strpformat;
@@ -104,12 +108,12 @@ void CSVReaderOptions::SetDateFormat(LogicalTypeId type, const string &format, b
 }
 
 void CSVReaderOptions::SetReadOption(const Identifier &loption, const Value &value,
-                                     const vector<Identifier> &expected_names) {
+                                     const std::vector<Identifier> &expected_names) {
 	ApplyOption(ParseCopyOption(CopyDialect::ForDuckDB(true), loption, {value}), loption, expected_names, false);
 }
 
 void CSVReaderOptions::ApplyOption(const CsvOptionValue &option, const Identifier &key,
-                                   const vector<Identifier> &expected_names, bool write) {
+                                   const std::vector<Identifier> &expected_names, bool write) {
 	auto &state = dialect_options.state_machine_options;
 	switch (option.id) {
 	case CopyOptionId::DELIMITER:
@@ -262,11 +266,6 @@ void CSVReaderOptions::SetWriteOption(const Identifier &loption, const Value &va
 	ApplyOption(ParseCopyOption(CopyDialect::ForDuckDB(false), loption, {value}), loption, name_list, true);
 }
 
-template <class T>
-string FormatOptionLine(const string &name, const CSVOption<T> &option) {
-	return name + " = " + option.FormatValue() + " " + option.FormatSet() + "\n  ";
-}
-
 bool CSVReaderOptions::WasTypeManuallySet(idx_t i) const {
 	if (i >= was_type_manually_set.size()) {
 		return false;
@@ -274,7 +273,7 @@ bool CSVReaderOptions::WasTypeManuallySet(idx_t i) const {
 	return was_type_manually_set[i];
 }
 
-string CSVReaderOptions::ToString(const String &current_file_path) const {
+std::string CSVReaderOptions::ToString(std::string_view current_file_path) const {
 	auto &delimiter = dialect_options.state_machine_options.delimiter;
 	auto &quote = dialect_options.state_machine_options.quote;
 	auto &escape = dialect_options.state_machine_options.escape;
@@ -284,47 +283,28 @@ string CSVReaderOptions::ToString(const String &current_file_path) const {
 	auto &skip_rows = dialect_options.skip_rows;
 
 	auto &header = dialect_options.header;
-	string error = "  file = " + current_file_path.ToStdString() + "\n  ";
-	// Let's first print options that can either be set by the user or by the sniffer
-	// delimiter
-	error += FormatOptionLine("delimiter", delimiter);
-	// quote
-	error += FormatOptionLine("quote", quote);
-	// escape
-	error += FormatOptionLine("escape", escape);
-	// newline
-	error += FormatOptionLine("new_line", new_line);
-	// has_header
-	error += FormatOptionLine("header", header);
-	// skip_rows
-	error += FormatOptionLine("skip_rows", skip_rows);
-	// comment
-	error += FormatOptionLine("comment", comment);
-	// strict_mode
-	error += FormatOptionLine("strict_mode", strict_mode);
-	// date format
-	error += FormatOptionLine("date_format", dialect_options.date_format.at(LogicalType::DATE));
-	// timestamp format
-	error += FormatOptionLine("timestamp_format", dialect_options.date_format.at(LogicalType::TIMESTAMP));
-
-	// Now we do options that can only be set by the user, that might hold some general significance
-	// null padding
-	error += "null_padding = " + std::to_string(null_padding) + "\n  ";
-	// sample_size
-	error += "sample_size = " + std::to_string(sample_size_chunks * STANDARD_VECTOR_SIZE) + "\n  ";
-	// ignore_errors
-	error += "ignore_errors = " + ignore_errors.FormatValue() + "\n  ";
-	// all_varchar
-	error += "all_varchar = " + std::to_string(all_varchar) + "\n";
-
-	// Add information regarding sniffer mismatches (if any)
-	error += sniffer_user_mismatch_error;
-	return error;
+	auto &date_format = dialect_options.date_format.at(LogicalType::DATE);
+	auto &timestamp_format = dialect_options.date_format.at(LogicalType::TIMESTAMP);
+	return absl::StrCat("  file = ", current_file_path,
+	                    "\n  delimiter = ", delimiter.FormatValue(), " ", delimiter.FormatSet(),
+	                    "\n  quote = ", quote.FormatValue(), " ", quote.FormatSet(),
+	                    "\n  escape = ", escape.FormatValue(), " ", escape.FormatSet(),
+	                    "\n  new_line = ", new_line.FormatValue(), " ", new_line.FormatSet(),
+	                    "\n  header = ", header.FormatValue(), " ", header.FormatSet(),
+	                    "\n  skip_rows = ", skip_rows.FormatValue(), " ", skip_rows.FormatSet(),
+	                    "\n  comment = ", comment.FormatValue(), " ", comment.FormatSet(),
+	                    "\n  strict_mode = ", strict_mode.FormatValue(), " ", strict_mode.FormatSet(),
+	                    "\n  date_format = ", date_format.FormatValue(), " ", date_format.FormatSet(),
+	                    "\n  timestamp_format = ", timestamp_format.FormatValue(), " ", timestamp_format.FormatSet(),
+	                    "\n  null_padding = ", null_padding,
+	                    "\n  sample_size = ", sample_size_chunks * STANDARD_VECTOR_SIZE,
+	                    "\n  ignore_errors = ", ignore_errors.FormatValue(), "\n  all_varchar = ", all_varchar, "\n",
+	                    sniffer_user_mismatch_error);
 }
 
 static uint8_t GetCandidateSpecificity(const LogicalType &candidate_type) {
 	//! Const ht with accepted auto_types and their weights in specificity
-	const duckdb::unordered_map<uint8_t, uint8_t> auto_type_candidates_specificity {
+	const irs::containers::NodeHashMap<uint8_t, uint8_t> auto_type_candidates_specificity {
 	    {static_cast<uint8_t>(LogicalTypeId::VARCHAR), 0},       {static_cast<uint8_t>(LogicalTypeId::DOUBLE), 1},
 	    {static_cast<uint8_t>(LogicalTypeId::FLOAT), 2},         {static_cast<uint8_t>(LogicalTypeId::DECIMAL), 3},
 	    {static_cast<uint8_t>(LogicalTypeId::BIGNUM), 4},        {static_cast<uint8_t>(LogicalTypeId::HUGEINT), 5},
@@ -338,7 +318,7 @@ static uint8_t GetCandidateSpecificity(const LogicalType &candidate_type) {
 	auto it = auto_type_candidates_specificity.find(id);
 	if (it == auto_type_candidates_specificity.end()) {
 		throw BinderException("Auto Type Candidate of type %s is not accepted as a valid input",
-		                      EnumUtil::ToString(candidate_type.id()));
+		                      magic_enum::enum_name(candidate_type.id()));
 	}
 	return it->second;
 }
@@ -354,7 +334,7 @@ bool StoreUserDefinedParameter(const Identifier &option) {
 
 void CSVReaderOptions::Verify(MultiFileOptions &file_options) {
 	const auto &dialect = dialect_options.state_machine_options;
-	if (dialect.delimiter.GetValue().find_first_of("\r\n") != string::npos) {
+	if (dialect.delimiter.GetValue().find_first_of("\r\n") != std::string::npos) {
 		throw InvalidInputException("The delimiter option cannot contain a newline character.");
 	}
 	const auto newline = [](char value) {
@@ -411,15 +391,10 @@ void CSVReaderOptions::Verify(MultiFileOptions &file_options) {
 	}
 }
 
-string CSVReaderOptions::GetUserDefinedParameters() const {
-	string result;
-	for (auto &udf_parameter : user_defined_parameters) {
-		if (!result.empty()) {
-			result += ", ";
-		}
-		result += udf_parameter.first + "=" + udf_parameter.second;
-	}
-	return result;
+std::string CSVReaderOptions::GetUserDefinedParameters() const {
+	return absl::StrJoin(user_defined_parameters, ", ", [](std::string *out, const auto &udf_parameter) {
+		absl::StrAppend(out, udf_parameter.first.GetIdentifierName(), "=", udf_parameter.second);
+	});
 }
 
 void CSVReaderOptions::FromNamedParameters(const named_argument_map_t &in, ClientContext &context,
@@ -437,15 +412,15 @@ void CSVReaderOptions::ParseOption(ClientContext &context, const Identifier &key
 	if (StoreUserDefinedParameter(key)) {
 		// the parameter list is rendered back into a SQL prompt by GetUserDefinedParameters, so it is stored
 		// normalized to lowercase rather than echoing back whatever casing the user wrote
-		user_defined_parameters[Identifier(StringUtil::Lower(key.GetIdentifierName()))] = val.ToSQLString();
+		user_defined_parameters[Identifier(absl::AsciiStrToLower(key.GetIdentifierName()))] = val.ToSQLString();
 	}
 	if (key == "columns") {
 		if (!name_list.empty()) {
 			throw BinderException("read_csv column_names/names can only be supplied once");
 		}
 		columns_set = true;
-		vector<Identifier> parsed_names;
-		vector<LogicalType> parsed_types;
+		std::vector<Identifier> parsed_names;
+		std::vector<LogicalType> parsed_types;
 		ParseColumnsParameter(context, val, "read_csv", parsed_names, parsed_types);
 		identifier_map_t<idx_t> parsed_types_per_column;
 		for (idx_t i = 0; i < parsed_names.size(); i++) {
@@ -460,7 +435,7 @@ void CSVReaderOptions::ParseOption(ClientContext &context, const Identifier &key
 		sql_types_per_column = std::move(parsed_types_per_column);
 	} else if (key == "auto_type_candidates") {
 		auto_type_candidates.clear();
-		map<uint8_t, LogicalType> candidate_types;
+		std::map<uint8_t, LogicalType> candidate_types;
 		// We always have the extremes of Null and Varchar, so we can default to varchar if the
 		// sniffer is not able to confidently detect that column type
 		candidate_types[GetCandidateSpecificity(LogicalType::VARCHAR)] = LogicalType::VARCHAR;
@@ -502,7 +477,7 @@ void CSVReaderOptions::ParseOption(ClientContext &context, const Identifier &key
 		for (auto &name : name_list) {
 			bool empty = true;
 			for (auto &c : name.GetIdentifierName()) {
-				if (!StringUtil::CharacterIsSpace(c)) {
+				if (!absl::ascii_isspace(c)) {
 					empty = false;
 					break;
 				}
@@ -525,7 +500,7 @@ void CSVReaderOptions::ParseOption(ClientContext &context, const Identifier &key
 		}
 
 		// Parse into temporary lists first
-		vector<string> sql_type_names;
+		std::vector<std::string> sql_type_names;
 		identifier_map_t<idx_t> parsed_types_per_column;
 		if (child_type.id() == LogicalTypeId::STRUCT) {
 			auto &struct_children = StructValue::GetChildren(val);
@@ -549,7 +524,7 @@ void CSVReaderOptions::ParseOption(ClientContext &context, const Identifier &key
 				sql_type_names.push_back(StringValue::Get(child));
 			}
 		}
-		vector<LogicalType> parsed_types;
+		std::vector<LogicalType> parsed_types;
 		parsed_types.reserve(sql_type_names.size());
 		for (auto &sql_type : sql_type_names) {
 			auto def_type = TransformStringToLogicalType(sql_type, context);

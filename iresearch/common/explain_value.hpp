@@ -9,9 +9,9 @@
 #pragma once
 
 #include "iresearch/common/insertion_order_preserving_map.hpp"
-#include "iresearch/common/shared_ptr.hpp"
-#include "iresearch/common/string.hpp"
-#include "iresearch/common/vector.hpp"
+#include <memory>
+#include <string>
+#include <vector>
 
 namespace duckdb {
 
@@ -23,7 +23,7 @@ struct ExplainNode;
 class ExplainValue {
 public:
 	ExplainValue() = default;
-	ExplainValue(string scalar_p) : scalar(std::move(scalar_p)) { // NOLINT: allow implicit conversion
+	ExplainValue(std::string scalar_p) : scalar(std::move(scalar_p)) { // NOLINT: allow implicit conversion
 	}
 	ExplainValue(const char *scalar_p) : scalar(scalar_p) { // NOLINT: allow implicit conversion
 	}
@@ -42,7 +42,7 @@ public:
 	bool IsTiming() const {
 		return timing;
 	}
-	const string &Scalar() const {
+	const std::string &Scalar() const {
 		return scalar;
 	}
 	const ExplainNode &Structured() const {
@@ -52,11 +52,11 @@ public:
 		return !structured && scalar.empty();
 	}
 	//! Flatten to an indented multi-line string (for renderers without nested-value support)
-	string ToString() const;
+	std::string ToString() const;
 
 private:
-	string scalar;
-	shared_ptr<ExplainNode> structured;
+	std::string scalar;
+	std::shared_ptr<ExplainNode> structured;
 	bool section = false;
 	bool timing = false;
 };
@@ -67,11 +67,11 @@ private:
 //! objects in JSON) or falls back to the indented flat form from ExplainValue::ToString.
 struct ExplainNode {
 	ExplainNode() = default;
-	explicit ExplainNode(string label_p);
+	explicit ExplainNode(std::string label_p);
 
-	string label;
+	std::string label;
 	InsertionOrderPreservingMap<ExplainValue> attributes;
-	vector<ExplainNode> children;
+	std::vector<ExplainNode> children;
 };
 
 } // namespace duckdb

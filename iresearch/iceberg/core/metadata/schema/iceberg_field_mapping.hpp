@@ -8,7 +8,7 @@ namespace duckdb {
 
 struct IcebergFieldMapping {
 public:
-	static void ParseFieldMappings(JSONValue obj, vector<IcebergFieldMapping> &mappings, idx_t &mapping_index,
+	static void ParseFieldMappings(JSONValue obj, std::vector<IcebergFieldMapping> &mappings, idx_t &mapping_index,
 	                               idx_t parent_mapping_index);
 
 public:

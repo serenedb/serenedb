@@ -19,13 +19,13 @@ public:
 	static constexpr const PhysicalOperatorType TYPE = PhysicalOperatorType::PRAGMA;
 
 public:
-	PhysicalPragma(PhysicalPlan &physical_plan, unique_ptr<BoundPragmaInfo> info_p, idx_t estimated_cardinality)
+	PhysicalPragma(PhysicalPlan &physical_plan, std::unique_ptr<BoundPragmaInfo> info_p, idx_t estimated_cardinality)
 	    : PhysicalOperator(physical_plan, PhysicalOperatorType::PRAGMA, {LogicalType::BOOLEAN}, estimated_cardinality),
 	      info(std::move(info_p)) {
 	}
 
 	//! The context of the call
-	unique_ptr<BoundPragmaInfo> info;
+	std::unique_ptr<BoundPragmaInfo> info;
 
 public:
 	// Source interface

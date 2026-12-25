@@ -1,11 +1,10 @@
-mode skip https://github.com/serenedb/serenedb/issues/3026
 show-column-names false
 control comparemode duckdb
 
 # description: MATCH_RECOGNIZE PATTERN PERMUTE
 
 statement ok
-pragma threads=1;
+SET threads=1;
 
 # PERMUTE(A, B) stands for every order its parts can be matched in, tried in the order the list is
 # written: PERMUTE(A, B) is (A B | B A), so A B is preferred where both fit.
@@ -36,38 +35,41 @@ SELECT count(*), max(len) FROM perm MATCH_RECOGNIZE(
 2	2
 
 # three parts reach every arrangement, so b a c matches as B A C
+# serened folds an unquoted name to lower case, as PostgreSQL does
 query
 SELECT i, cl FROM perm MATCH_RECOGNIZE(
     ORDER BY i MEASURES i AS x, CLASSIFIER() AS cl ALL ROWS PER MATCH AFTER MATCH SKIP PAST LAST ROW
     PATTERN (PERMUTE(A, B, C)) DEFINE A AS c='a', B AS c='b', C AS c='c'
 ) ORDER BY i
 ----
-1	B
-2	A
-3	C
+1	b
+2	a
+3	c
 
 # where more than one arrangement fits, the one listed first wins
+# serened folds an unquoted name to lower case, as PostgreSQL does
 query
 SELECT i, cl FROM perm MATCH_RECOGNIZE(
     ORDER BY i MEASURES i AS x, CLASSIFIER() AS cl ALL ROWS PER MATCH AFTER MATCH SKIP PAST LAST ROW
     PATTERN (PERMUTE(A, B)) DEFINE A AS true, B AS true
 ) ORDER BY i
 ----
-1	A
-2	B
-3	A
-4	B
+1	a
+2	b
+3	a
+4	b
 
+# serened folds an unquoted name to lower case, as PostgreSQL does
 query
 SELECT i, cl FROM perm MATCH_RECOGNIZE(
     ORDER BY i MEASURES i AS x, CLASSIFIER() AS cl ALL ROWS PER MATCH AFTER MATCH SKIP PAST LAST ROW
     PATTERN (PERMUTE(B, A)) DEFINE A AS true, B AS true
 ) ORDER BY i
 ----
-1	B
-2	A
-3	B
-4	A
+1	b
+2	a
+3	b
+4	a
 
 # a part may be a pattern rather than a bare variable, and the whole may be quantified
 query
@@ -113,6 +115,7 @@ create table perm3(i integer, v integer);
 statement ok
 insert into perm3 values (1,0),(2,1),(3,2),(4,1);
 
+# serened folds an unquoted name to lower case, as PostgreSQL does
 query
 SELECT i, cls FROM perm3 MATCH_RECOGNIZE(
     ORDER BY i MEASURES CLASSIFIER() AS cls
@@ -121,11 +124,12 @@ SELECT i, cls FROM perm3 MATCH_RECOGNIZE(
     DEFINE A AS A.v > 0, B AS B.v < 2, C AS 1 = 1
 ) ORDER BY i
 ----
-1	B
-2	C
-3	A
-4	B
+1	b
+2	c
+3	a
+4	b
 
+# serened folds an unquoted name to lower case, as PostgreSQL does
 query
 SELECT i, cls FROM perm3 MATCH_RECOGNIZE(
     ORDER BY i MEASURES CLASSIFIER() AS cls
@@ -139,13 +143,14 @@ SELECT i, cls FROM perm3 MATCH_RECOGNIZE(
     DEFINE A AS A.v > 0, B AS B.v < 2, C AS 1 = 1
 ) ORDER BY i
 ----
-1	B
-2	C
-3	A
-4	B
+1	b
+2	c
+3	a
+4	b
 
 # the same pattern with a greedy quantifier, where nothing has to be given up. Oracle agrees here,
 # which is what says the reluctance is the part it does not carry through an arrangement.
+# serened folds an unquoted name to lower case, as PostgreSQL does
 query
 SELECT i, cls FROM perm3 MATCH_RECOGNIZE(
     ORDER BY i MEASURES CLASSIFIER() AS cls
@@ -154,7 +159,7 @@ SELECT i, cls FROM perm3 MATCH_RECOGNIZE(
     DEFINE A AS A.v > 0, B AS B.v < 2, C AS 1 = 1
 ) ORDER BY i
 ----
-1	B
-2	C
-3	A
-4	B
+1	b
+2	c
+3	a
+4	b

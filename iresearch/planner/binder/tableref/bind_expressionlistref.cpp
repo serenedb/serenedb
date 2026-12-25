@@ -1,17 +1,18 @@
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/parser/tableref/expressionlistref.hpp"
 #include "iresearch/planner/expression_binder/insert_binder.hpp"
-#include "iresearch/common/to_string.hpp"
 #include "iresearch/logging/logger.hpp"
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
 #include "iresearch/planner/operator/logical_expression_get.hpp"
 #include "iresearch/planner/operator/logical_dummy_scan.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 static void WarnIfDecimalScaleIsReduced(ClientContext &context, const LogicalType &source_type,
                                         const LogicalType &target_type, idx_t column_idx,
-                                        vector<idx_t> &warned_about_scale_reduction) {
+                                        std::vector<idx_t> &warned_about_scale_reduction) {
 	if (warned_about_scale_reduction[column_idx]) {
 		return;
 	}
@@ -23,11 +24,11 @@ static void WarnIfDecimalScaleIsReduced(ClientContext &context, const LogicalTyp
 	if (source_scale <= target_scale) {
 		return;
 	}
-	context.WarnUser(
-	    StringUtil::Format("Potential loss of decimal precision while resolving a VALUES column: type %s is being cast "
-	                       "to %s, reducing the scale from %d to %d. This may cause values to be rounded. Explicitly "
-	                       "cast all values to a compatible DECIMAL type to avoid this warning.",
-	                       source_type.ToString(), target_type.ToString(), source_scale, target_scale));
+	context.WarnUser(absl::StrCat(
+	    "Potential loss of decimal precision while resolving a VALUES column: type ", source_type.ToString(),
+	    " is being cast to ", target_type.ToString(), ", reducing the scale from ", source_scale, " to ", target_scale,
+	    ". This may cause values to be rounded. Explicitly cast all values to a compatible DECIMAL type to avoid this "
+	    "warning."));
 	warned_about_scale_reduction[column_idx] = true;
 }
 
@@ -36,8 +37,7 @@ BoundStatement Binder::Bind(ExpressionListRef &expr) {
 	result.types = expr.expected_types;
 	result.names = expr.expected_names;
 
-	vector<vector<unique_ptr<Expression>>> values;
-	auto prev_can_contain_nulls = CanContainNulls();
+	std::vector<std::vector<std::unique_ptr<Expression>>> values;
 	// bind value list
 	InsertBinder binder(*this, context);
 	binder.target_type = LogicalType(LogicalTypeId::INVALID);
@@ -46,12 +46,11 @@ BoundStatement Binder::Bind(ExpressionListRef &expr) {
 		if (result.names.empty()) {
 			// no names provided, generate them
 			for (idx_t val_idx = 0; val_idx < expression_list.size(); val_idx++) {
-				result.names.emplace_back("column" + to_string(val_idx + 1));
+				result.names.emplace_back(absl::StrCat("column", val_idx + 1));
 			}
 		}
 
-		SetCanContainNulls(true);
-		vector<unique_ptr<Expression>> list;
+		std::vector<std::unique_ptr<Expression>> list;
 		for (idx_t val_idx = 0; val_idx < expression_list.size(); val_idx++) {
 			if (!result.types.empty()) {
 				D_ASSERT(result.types.size() == expression_list.size());
@@ -63,7 +62,6 @@ BoundStatement Binder::Bind(ExpressionListRef &expr) {
 			list.push_back(std::move(bound_expr));
 		}
 		values.push_back(std::move(list));
-		this->SetCanContainNulls(prev_can_contain_nulls);
 	}
 	bool infer_types = result.types.empty();
 	if (!infer_types) {
@@ -79,7 +77,7 @@ BoundStatement Binder::Bind(ExpressionListRef &expr) {
 		// we have to figure out the result types for those columns
 		// for each column, we iterate over all of the expressions and select the max logical type
 		// we initialize all types to SQLNULL
-		vector<uint8_t> should_infer(expr.values[0].size(), true);
+		std::vector<uint8_t> should_infer(expr.values[0].size(), true);
 		if (result.types.empty()) {
 			result.types.resize(expr.values[0].size(), LogicalType::SQLNULL);
 		} else {
@@ -108,7 +106,7 @@ BoundStatement Binder::Bind(ExpressionListRef &expr) {
 			type = LogicalType::NormalizeType(type);
 		}
 		// finally do another loop over the expressions and add casts where required
-		vector<idx_t> warned_about_scale_reduction(result.types.size(), false);
+		std::vector<idx_t> warned_about_scale_reduction(result.types.size(), false);
 		for (idx_t list_idx = 0; list_idx < values.size(); list_idx++) {
 			auto &list = values[list_idx];
 			for (idx_t val_idx = 0; val_idx < list.size(); val_idx++) {
@@ -126,14 +124,14 @@ BoundStatement Binder::Bind(ExpressionListRef &expr) {
 	bind_context.AddGenericBinding(bind_index, expr.alias, result.names, result.types, expr.case_sensitive_names);
 
 	// values list, first plan any subqueries in the list
-	auto root = make_uniq_base<LogicalOperator, LogicalDummyScan>(GenerateTableIndex());
+	std::unique_ptr<LogicalOperator> root = std::make_unique<LogicalDummyScan>(GenerateTableIndex());
 	for (auto &expr_list : values) {
 		for (auto &expr : expr_list) {
 			PlanSubqueries(expr, root);
 		}
 	}
 
-	auto expr_get = make_uniq<LogicalExpressionGet>(bind_index, result.types, std::move(values));
+	auto expr_get = std::make_unique<LogicalExpressionGet>(bind_index, result.types, std::move(values));
 	expr_get->AddChild(std::move(root));
 	result.plan = std::move(expr_get);
 	return result;

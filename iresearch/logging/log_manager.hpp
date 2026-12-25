@@ -32,43 +32,42 @@ public:
 	void Initialize();
 
 	DUCKDB_API static LogManager &Get(ClientContext &context);
-	shared_ptr<Logger> CreateLogger(LoggingContext context, bool thread_safe = true, bool mutable_settings = false);
-	shared_ptr<Logger> CreateLogger(LoggingContext context, CachedLogConfig &cache);
-	shared_ptr<Logger> CreateLogger(LoggingContext context, shared_ptr<const LogConfig> snapshot);
+	std::shared_ptr<Logger> CreateLogger(LoggingContext context, bool thread_safe = true, bool mutable_settings = false);
+	std::shared_ptr<Logger> CreateLogger(LoggingContext context, CachedLogConfig &cache);
+	std::shared_ptr<Logger> CreateLogger(LoggingContext context, std::shared_ptr<const LogConfig> snapshot);
 
 	RegisteredLoggingContext RegisterLoggingContext(LoggingContext &context);
 
-	DUCKDB_API bool RegisterLogStorage(const string &name, shared_ptr<LogStorage> &storage);
-
 	//! The global logger can be used when
 	DUCKDB_API Logger &GlobalLogger();
-	DUCKDB_API shared_ptr<Logger> GlobalLoggerReference();
+	DUCKDB_API std::shared_ptr<Logger> GlobalLoggerReference();
 
 	//! Flush everything
 	DUCKDB_API void Flush();
 
 	//! Get a shared_ptr to the log storage (For example, to scan it)
-	DUCKDB_API shared_ptr<LogStorage> GetLogStorage();
+	DUCKDB_API std::shared_ptr<LogStorage> GetLogStorage();
 	DUCKDB_API bool CanScan(LoggingTargetTable table);
 
 	DUCKDB_API void SetConfig(DatabaseInstance &db, const LogConfig &config);
 	DUCKDB_API void SetEnableLogging(bool enable);
 	DUCKDB_API void SetLogMode(LogMode mode);
 	DUCKDB_API void SetLogLevel(LogLevel level);
-	DUCKDB_API void SetEnabledLogTypes(optional_ptr<unordered_set<string>> enabled_log_types);
-	DUCKDB_API void SetDisabledLogTypes(optional_ptr<unordered_set<string>> disabled_log_types);
-	DUCKDB_API void SetLogStorage(DatabaseInstance &db, const string &storage_name);
+	DUCKDB_API void SetEnabledLogTypes(optional_ptr<irs::containers::NodeHashSet<std::string>> enabled_log_types);
+	DUCKDB_API void SetDisabledLogTypes(optional_ptr<irs::containers::NodeHashSet<std::string>> disabled_log_types);
+	DUCKDB_API void SetLogStorage(DatabaseInstance &db, const std::string &storage_name);
+	DUCKDB_API void SetLogStorage(DatabaseInstance &db, const std::string &storage_name, std::shared_ptr<LogStorage> storage);
 
 	DUCKDB_API void UpdateLogStorageConfig(DatabaseInstance &db, case_insensitive_map_t<Value> &config_value);
 
-	DUCKDB_API void SetEnableStructuredLoggers(vector<string> &enabled_logger_types);
+	DUCKDB_API void SetEnableStructuredLoggers(std::vector<std::string> &enabled_logger_types);
 
 	DUCKDB_API void TruncateLogStorage();
 
 	DUCKDB_API LogConfig GetConfig();
 
-	DUCKDB_API void RegisterLogType(unique_ptr<LogType> type);
-	DUCKDB_API optional_ptr<const LogType> LookupLogType(const string &type);
+	DUCKDB_API void RegisterLogType(std::unique_ptr<LogType> type);
+	DUCKDB_API optional_ptr<const LogType> LookupLogType(const std::string &type);
 	DUCKDB_API void RegisterDefaultLogTypes();
 
 protected:
@@ -78,34 +77,34 @@ protected:
 	void WriteLogEntry(timestamp_t, std::string_view log_type, LogLevel log_level, std::string_view log_message,
 	                   const RegisteredLoggingContext &context);
 
-	void SetLogStorageInternal(DatabaseInstance &db, const string &storage_name);
+	void SetLogStorageInternal(DatabaseInstance &db, const std::string &storage_name);
 
-	optional_ptr<const LogType> LookupLogTypeInternal(const string &type);
+	optional_ptr<const LogType> LookupLogTypeInternal(const std::string &type);
 
 	void SetConfigInternal(LogConfig config);
 
 	void PublishConfigInternal();
-	shared_ptr<Logger> SharedNopLogger();
+	std::shared_ptr<Logger> SharedNopLogger();
 
 protected:
-	mutex lock;
+	absl::Mutex lock;
 	LogConfig config;
-	atomic<idx_t> config_version {0};
-	atomic<bool> any_logging_enabled = false;
+	std::atomic<idx_t> config_version {0};
+	std::atomic<bool> any_logging_enabled = false;
 	// Set when an entry is buffered, cleared by Flush -- lets the per-query Flush skip the
 	// lock + storage flush when nothing was logged since the last flush.
-	atomic<bool> has_buffered_entries = false;
+	std::atomic<bool> has_buffered_entries = false;
 
-	shared_ptr<Logger> global_logger;
+	std::shared_ptr<Logger> global_logger;
 	NopLogger nop_logger;
-	shared_ptr<LogStorage> log_storage;
+	std::shared_ptr<LogStorage> log_storage;
 	DatabaseInstance &db_instance;
 
-	atomic<idx_t> next_registered_logging_context_index = 0;
+	std::atomic<idx_t> next_registered_logging_context_index = 0;
 
-	// Any additional LogStorages registered (by extensions for example)
-	case_insensitive_map_t<shared_ptr<LogStorage>> registered_log_storages;
-	case_insensitive_map_t<unique_ptr<LogType>> registered_log_types;
+	std::string custom_storage_name;
+	std::shared_ptr<LogStorage> custom_storage;
+	case_insensitive_map_t<std::unique_ptr<LogType>> registered_log_types;
 };
 
 } // namespace duckdb

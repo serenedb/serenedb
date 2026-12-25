@@ -19,18 +19,18 @@ public:
 	static constexpr const PhysicalOperatorType TYPE = PhysicalOperatorType::EXPRESSION_SCAN;
 
 public:
-	PhysicalExpressionScan(PhysicalPlan &physical_plan, vector<LogicalType> types,
-	                       vector<vector<unique_ptr<Expression>>> expressions, idx_t estimated_cardinality)
+	PhysicalExpressionScan(PhysicalPlan &physical_plan, std::vector<LogicalType> types,
+	                       std::vector<std::vector<std::unique_ptr<Expression>>> expressions, idx_t estimated_cardinality)
 	    : PhysicalOperator(physical_plan, PhysicalOperatorType::EXPRESSION_SCAN, std::move(types),
 	                       estimated_cardinality),
 	      expressions(std::move(expressions)) {
 	}
 
 	//! The set of expressions to scan
-	vector<vector<unique_ptr<Expression>>> expressions;
+	std::vector<std::vector<std::unique_ptr<Expression>>> expressions;
 
 public:
-	unique_ptr<OperatorState> GetOperatorState(ExecutionContext &context) const override;
+	std::unique_ptr<OperatorState> GetOperatorState(ExecutionContext &context) const override;
 	OperatorResultType Execute(ExecutionContext &context, DataChunk &input, DataChunk &chunk,
 	                           GlobalOperatorState &gstate, OperatorState &state) const override;
 

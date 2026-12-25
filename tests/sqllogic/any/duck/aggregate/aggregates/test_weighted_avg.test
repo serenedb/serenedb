@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3010
 show-column-names false
 
 # description: Test weighted_avg operator
@@ -8,6 +7,10 @@ query
 SELECT weighted_avg(3, 3), weighted_avg(3, NULL), weighted_avg(NULL, 3), weighted_avg(NULL, NULL)
 ----
 3	NULL	NULL	NULL
+
+# serened fails a division by zero, as PostgreSQL does: ieee_floating_point_ops = true gives the NaN below on both engines
+statement ok
+SET ieee_floating_point_ops = true;
 
 # scalar weighted with zero weight will result in nan
 query

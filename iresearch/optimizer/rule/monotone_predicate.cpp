@@ -112,16 +112,16 @@ struct Domain {
 	}
 
 	Value ToValue(int64_t key) const {
-		return floating ? Value::DOUBLE(KeyDouble(key)) : Value::Numeric(type, key);
+		return (floating ? Value::DOUBLE(KeyDouble(key)) : Value::Numeric(type, key)).WithType(type);
 	}
 };
 
 enum class InfinityRule : uint8_t { PRESERVED, NULLED };
 
 struct Chain {
-	reference<Expression> root;
-	reference<Expression> input;
-	vector<idx_t> path;
+	std::reference_wrapper<Expression> root;
+	std::reference_wrapper<Expression> input;
+	std::vector<idx_t> path;
 	InfinityRule infinity = InfinityRule::PRESERVED;
 	bool folds = false;
 
@@ -179,7 +179,7 @@ bool MonotoneDatePart(const Expression &part) {
 	}
 }
 
-optional_idx ArithmeticInput(const vector<unique_ptr<Expression>> &children, bool allow_constant_left, bool positive,
+optional_idx ArithmeticInput(const std::vector<std::unique_ptr<Expression>> &children, bool allow_constant_left, bool positive,
                              bool integral_handled_elsewhere) {
 	if (children.size() != 2) {
 		return optional_idx();
@@ -232,7 +232,7 @@ bool CastAllowed(const LogicalType &from, const LogicalType &to) {
 	}
 }
 
-bool OthersFoldable(const vector<unique_ptr<Expression>> &children, idx_t input_index) {
+bool OthersFoldable(const std::vector<std::unique_ptr<Expression>> &children, idx_t input_index) {
 	for (idx_t i = 0; i < children.size(); i++) {
 		if (i != input_index && !children[i]->IsFoldable()) {
 			return false;
@@ -304,14 +304,14 @@ optional_idx StepInput(const Expression &expr, InfinityRule &infinity, bool &fol
 }
 
 bool Analyse(Expression &expr, Chain &chain) {
-	reference<Expression> current(expr);
+	std::reference_wrapper<Expression> current(expr);
 	while (true) {
 		InfinityRule infinity = InfinityRule::PRESERVED;
 		auto index = StepInput(current.get(), infinity, chain.folds);
 		if (!index.IsValid()) {
 			break;
 		}
-		chain.infinity = MaxValue(chain.infinity, infinity);
+		chain.infinity = std::max(chain.infinity, infinity);
 		chain.path.push_back(index.GetIndex());
 		current = *BucketRewriteInput(current.get(), index.GetIndex());
 	}
@@ -326,29 +326,29 @@ class Evaluator {
 public:
 	Evaluator(ClientContext &context, const Chain &chain, const Domain &domain)
 	    : domain(domain), expression(chain.root.get().Copy()), result(expression->GetReturnType()) {
-		reference<unique_ptr<Expression>> slot(expression);
+		std::reference_wrapper<std::unique_ptr<Expression>> slot(expression);
 		for (auto index : chain.path) {
 			slot = BucketRewriteInput(*slot.get(), index);
 		}
-		slot.get() = make_uniq<BoundReferenceExpression>(domain.type, 0);
-		executor = make_uniq<ExpressionExecutor>(context, *expression);
-		input.Initialize(Allocator::Get(context), vector<LogicalType> {domain.type});
+		slot.get() = std::make_unique<BoundReferenceExpression>(domain.type, 0);
+		executor = std::make_unique<ExpressionExecutor>(context, *expression);
+		input.Initialize(Allocator::Get(context), std::vector<LogicalType> {domain.type});
 	}
 
 	const LogicalType &ResultType() const {
 		return expression->GetReturnType();
 	}
 
-	bool Evaluate(const vector<int64_t> &keys, vector<Value> &out) {
+	bool Evaluate(const std::vector<int64_t> &keys, std::vector<Value> &out) {
 		out.clear();
 		try {
 			idx_t offset = 0;
 			while (offset < keys.size()) {
-				const idx_t count = MinValue<idx_t>(keys.size() - offset, STANDARD_VECTOR_SIZE);
+				const idx_t count = std::min<idx_t>(keys.size() - offset, STANDARD_VECTOR_SIZE);
 				input.Reset();
-				input.SetCardinality(count);
+				input.SetCardinalityUnsafe(count);
 				for (idx_t i = 0; i < count; i++) {
-					input.SetValue(0, i, domain.ToValue(keys[offset + i]));
+					input.data[0].SetValue(i, domain.ToValue(keys[offset + i]));
 				}
 				result.ResetFromCache(result_cache);
 				executor->ExecuteExpression(input, result);
@@ -378,13 +378,13 @@ public:
 
 private:
 	const Domain &domain;
-	unique_ptr<Expression> expression;
-	unique_ptr<ExpressionExecutor> executor;
+	std::unique_ptr<Expression> expression;
+	std::unique_ptr<ExpressionExecutor> executor;
 	DataChunk input;
 	Vector result;
 	VectorCache result_cache {Allocator::DefaultAllocator(), result.GetType()};
-	vector<int64_t> single_key;
-	vector<Value> single_value;
+	std::vector<int64_t> single_key;
+	std::vector<Value> single_value;
 };
 
 struct Boundary {
@@ -439,11 +439,11 @@ Bracket BracketBoundary(Evaluator &evaluator, const Domain &domain, PRED &pred, 
 
 template <class PRED>
 bool RefineBoundary(Evaluator &evaluator, PRED &pred, int64_t lo, int64_t hi, Boundary &boundary) {
-	vector<int64_t> keys;
-	vector<Value> values;
+	std::vector<int64_t> keys;
+	std::vector<Value> values;
 	while (uint64_t(hi) - uint64_t(lo) > 1) {
 		const uint64_t span = uint64_t(hi) - uint64_t(lo);
-		const uint64_t points = MinValue<uint64_t>(span - 1, SEARCH_WIDTH);
+		const uint64_t points = std::min<uint64_t>(span - 1, SEARCH_WIDTH);
 		keys.clear();
 		for (uint64_t i = 1; i <= points; i++) {
 			keys.push_back(int64_t(uint64_t(lo) + (span / (points + 1)) * i));
@@ -499,23 +499,23 @@ bool ZoneMonotone(ClientContext &context, Evaluator &evaluator, const Domain &do
 		if (!boundary.found) {
 			continue;
 		}
-		from = MinValue(from, boundary.key);
-		to = MaxValue(to, boundary.key);
+		from = std::min(from, boundary.key);
+		to = std::max(to, boundary.key);
 	}
 	if (from > to) {
 		return true;
 	}
-	vector<int64_t> transitions;
+	std::vector<int64_t> transitions;
 	if (!MonotonePredicateRule::zone_transitions(context, from - TRANSITION_MARGIN, to + TRANSITION_MARGIN,
 	                                             transitions)) {
 		return false;
 	}
-	vector<int64_t> keys;
+	std::vector<int64_t> keys;
 	for (auto transition : transitions) {
 		keys.push_back(transition - 1);
 		keys.push_back(transition);
 	}
-	vector<Value> values;
+	std::vector<Value> values;
 	if (!evaluator.Evaluate(keys, values)) {
 		return false;
 	}
@@ -527,25 +527,25 @@ bool ZoneMonotone(ClientContext &context, Evaluator &evaluator, const Domain &do
 	return true;
 }
 
-unique_ptr<Expression> Compare(ExpressionType type, const Expression &input, Value value) {
-	return BoundComparisonExpression::Create(type, input.Copy(), make_uniq<BoundConstantExpression>(std::move(value)));
+std::unique_ptr<Expression> Compare(ExpressionType type, const Expression &input, Value value) {
+	return BoundComparisonExpression::Create(type, input.Copy(), std::make_unique<BoundConstantExpression>(std::move(value)));
 }
 
-unique_ptr<Expression> Combine(ExpressionType type, unique_ptr<Expression> left, unique_ptr<Expression> right) {
+std::unique_ptr<Expression> Combine(ExpressionType type, std::unique_ptr<Expression> left, std::unique_ptr<Expression> right) {
 	if (!left) {
 		return right;
 	}
 	if (!right) {
 		return left;
 	}
-	return make_uniq<BoundConjunctionExpression>(type, std::move(left), std::move(right));
+	return std::make_unique<BoundConjunctionExpression>(type, std::move(left), std::move(right));
 }
 
-unique_ptr<Expression> Conjoin(unique_ptr<Expression> left, unique_ptr<Expression> right) {
+std::unique_ptr<Expression> Conjoin(std::unique_ptr<Expression> left, std::unique_ptr<Expression> right) {
 	return Combine(ExpressionType::CONJUNCTION_AND, std::move(left), std::move(right));
 }
 
-unique_ptr<Expression> Disjoin(unique_ptr<Expression> left, unique_ptr<Expression> right) {
+std::unique_ptr<Expression> Disjoin(std::unique_ptr<Expression> left, std::unique_ptr<Expression> right) {
 	return Combine(ExpressionType::CONJUNCTION_OR, std::move(left), std::move(right));
 }
 
@@ -555,10 +555,10 @@ struct RangeBuilder {
 	InfinityRule infinity;
 	bool folds;
 
-	unique_ptr<Expression> Key(ExpressionType type, int64_t key) const {
+	std::unique_ptr<Expression> Key(ExpressionType type, int64_t key) const {
 		return Compare(type, input, domain.ToValue(key));
 	}
-	unique_ptr<Expression> Infinite(ExpressionType type) const {
+	std::unique_ptr<Expression> Infinite(ExpressionType type) const {
 		return Compare(type, input, Value::Infinity(domain.type));
 	}
 	bool InhabitedInfinity() const {
@@ -568,31 +568,31 @@ struct RangeBuilder {
 		return infinity == InfinityRule::NULLED && domain.has_infinity;
 	}
 
-	unique_ptr<Expression> Empty() const {
+	std::unique_ptr<Expression> Empty() const {
 		return Conjoin(Key(ExpressionType::COMPARE_GREATERTHANOREQUALTO, domain.max_key),
 		               Key(ExpressionType::COMPARE_LESSTHAN, domain.max_key));
 	}
-	unique_ptr<Expression> FiniteLower() const {
+	std::unique_ptr<Expression> FiniteLower() const {
 		return ExcludedInfinity() ? Key(ExpressionType::COMPARE_GREATERTHANOREQUALTO, domain.min_key) : nullptr;
 	}
-	unique_ptr<Expression> FiniteUpper() const {
+	std::unique_ptr<Expression> FiniteUpper() const {
 		return ExcludedInfinity() ? Key(ExpressionType::COMPARE_LESSTHANOREQUALTO, domain.max_key) : nullptr;
 	}
-	unique_ptr<Expression> Top() const {
+	std::unique_ptr<Expression> Top() const {
 		return InhabitedInfinity() ? Infinite(ExpressionType::COMPARE_GREATERTHANOREQUALTO) : nullptr;
 	}
-	unique_ptr<Expression> Ceiling() const {
+	std::unique_ptr<Expression> Ceiling() const {
 		return InhabitedInfinity() ? Infinite(ExpressionType::COMPARE_LESSTHAN)
 		                           : Key(ExpressionType::COMPARE_LESSTHANOREQUALTO, domain.max_key);
 	}
-	unique_ptr<Expression> Nothing() const {
+	std::unique_ptr<Expression> Nothing() const {
 		if (infinity == InfinityRule::NULLED || domain.has_infinity) {
 			return Empty();
 		}
 		return Key(ExpressionType::COMPARE_GREATERTHAN, domain.max_key);
 	}
 
-	unique_ptr<Expression> AtLeast(const Boundary &boundary) const {
+	std::unique_ptr<Expression> AtLeast(const Boundary &boundary) const {
 		if (boundary.none) {
 			auto top = Top();
 			return top ? std::move(top) : Nothing();
@@ -600,7 +600,7 @@ struct RangeBuilder {
 		return Conjoin(Key(ExpressionType::COMPARE_GREATERTHANOREQUALTO, boundary.key), FiniteUpper());
 	}
 
-	unique_ptr<Expression> Below(const Boundary &boundary) const {
+	std::unique_ptr<Expression> Below(const Boundary &boundary) const {
 		if (boundary.none) {
 			auto finite = FiniteLower();
 			if (!InhabitedInfinity() && !finite) {
@@ -611,7 +611,7 @@ struct RangeBuilder {
 		return Conjoin(Key(ExpressionType::COMPARE_LESSTHAN, boundary.key), FiniteLower());
 	}
 
-	unique_ptr<Expression> Outside(const Boundary &lower, const Boundary &upper) const {
+	std::unique_ptr<Expression> Outside(const Boundary &lower, const Boundary &upper) const {
 		if (lower.none) {
 			return Below(lower);
 		}
@@ -624,7 +624,7 @@ struct RangeBuilder {
 		return Disjoin(Below(lower), AtLeast(upper));
 	}
 
-	unique_ptr<Expression> Between(const Boundary &lower, const Boundary &upper) const {
+	std::unique_ptr<Expression> Between(const Boundary &lower, const Boundary &upper) const {
 		if (lower.none) {
 			return folds ? Empty() : nullptr;
 		}
@@ -697,7 +697,7 @@ public:
 	Rewriter(ClientContext &context, bool filter_context) : context(context), filter_context(filter_context) {
 	}
 
-	unique_ptr<Expression> Rewrite(Expression &expr) {
+	std::unique_ptr<Expression> Rewrite(Expression &expr) {
 		if (BoundComparisonExpression::IsComparison(expr)) {
 			return Comparison(expr.Cast<BoundFunctionExpression>());
 		}
@@ -713,7 +713,7 @@ public:
 	}
 
 private:
-	unique_ptr<Search> Prepare(Expression &expr) {
+	std::unique_ptr<Search> Prepare(Expression &expr) {
 		Chain chain(expr);
 		if (!Analyse(expr, chain) || (chain.infinity == InfinityRule::NULLED && !filter_context)) {
 			return nullptr;
@@ -726,7 +726,7 @@ private:
 		if (!domain.valid) {
 			return nullptr;
 		}
-		return make_uniq<Search>(context, std::move(chain), std::move(domain));
+		return std::make_unique<Search>(context, std::move(chain), std::move(domain));
 	}
 
 	static bool IsInfinite(const Value &value) {
@@ -761,7 +761,7 @@ private:
 		return Constant(expr, type, value, infinite) && !infinite;
 	}
 
-	unique_ptr<Expression> InfiniteConstant(const Search &search, ExpressionType type, const Value &constant) {
+	std::unique_ptr<Expression> InfiniteConstant(const Search &search, ExpressionType type, const Value &constant) {
 		const auto &domain = search.domain;
 		if (search.chain.infinity != InfinityRule::PRESERVED || !domain.has_infinity || domain.floating) {
 			return nullptr;
@@ -790,12 +790,12 @@ private:
 		}
 	}
 
-	unique_ptr<Expression> Comparison(BoundFunctionExpression &comparison) {
+	std::unique_ptr<Expression> Comparison(BoundFunctionExpression &comparison) {
 		auto type = comparison.GetExpressionType();
 		auto &left = BoundComparisonExpression::LeftMutable(comparison);
 		auto &right = BoundComparisonExpression::RightMutable(comparison);
-		reference<Expression> function(*left);
-		reference<Expression> constant_expr(*right);
+		std::reference_wrapper<Expression> function(*left);
+		std::reference_wrapper<Expression> constant_expr(*right);
 		if (left->IsFoldable() && !right->IsFoldable()) {
 			function = *right;
 			constant_expr = *left;
@@ -853,7 +853,7 @@ private:
 		}
 	}
 
-	unique_ptr<Expression> Between(BoundFunctionExpression &between) {
+	std::unique_ptr<Expression> Between(BoundFunctionExpression &between) {
 		auto &function = *BoundBetweenExpression::InputMutable(between);
 		auto search = Prepare(function);
 		if (!search) {
@@ -880,7 +880,7 @@ private:
 		return search->Builder().Between(bounds.lower, bounds.upper);
 	}
 
-	unique_ptr<Expression> InList(BoundOperatorExpression &in) {
+	std::unique_ptr<Expression> InList(BoundOperatorExpression &in) {
 		auto &children = in.GetChildrenMutable();
 		if (children.size() < 2 || children.size() > 33) {
 			return nullptr;
@@ -890,7 +890,7 @@ private:
 			return nullptr;
 		}
 		const auto &result_type = search->ResultType();
-		vector<Value> constants;
+		std::vector<Value> constants;
 		for (idx_t i = 1; i < children.size(); i++) {
 			Value value;
 			if (!Constant(*children[i], result_type, value)) {
@@ -904,7 +904,7 @@ private:
 		if (constants.empty()) {
 			return nullptr;
 		}
-		auto result = make_uniq<BoundConjunctionExpression>(ExpressionType::CONJUNCTION_OR);
+		auto result = std::make_unique<BoundConjunctionExpression>(ExpressionType::CONJUNCTION_OR);
 		for (auto &constant : constants) {
 			Bounds bounds;
 			const auto guess = search->Guess(constant);
@@ -928,7 +928,7 @@ private:
 	bool filter_context;
 };
 
-void CollectLeafSlots(BoundConjunctionExpression &conjunction, vector<reference<unique_ptr<Expression>>> &slots) {
+void CollectLeafSlots(BoundConjunctionExpression &conjunction, std::vector<std::reference_wrapper<std::unique_ptr<Expression>>> &slots) {
 	for (auto &child : conjunction.GetChildrenMutable()) {
 		if (child->GetExpressionClass() == ExpressionClass::BOUND_CONJUNCTION) {
 			CollectLeafSlots(child->Cast<BoundConjunctionExpression>(), slots);
@@ -938,10 +938,10 @@ void CollectLeafSlots(BoundConjunctionExpression &conjunction, vector<reference<
 	}
 }
 
-unique_ptr<Expression> RewriteConjunction(Rewriter &rewriter, BoundConjunctionExpression &conjunction) {
-	vector<reference<unique_ptr<Expression>>> leaves;
+std::unique_ptr<Expression> RewriteConjunction(Rewriter &rewriter, BoundConjunctionExpression &conjunction) {
+	std::vector<std::reference_wrapper<std::unique_ptr<Expression>>> leaves;
 	CollectLeafSlots(conjunction, leaves);
-	vector<unique_ptr<Expression>> replacements;
+	std::vector<std::unique_ptr<Expression>> replacements;
 	bool changed = false;
 	for (auto &leaf : leaves) {
 		replacements.push_back(rewriter.Rewrite(*leaf.get()));
@@ -951,7 +951,7 @@ unique_ptr<Expression> RewriteConjunction(Rewriter &rewriter, BoundConjunctionEx
 		return nullptr;
 	}
 	auto copy = conjunction.Copy();
-	vector<reference<unique_ptr<Expression>>> slots;
+	std::vector<std::reference_wrapper<std::unique_ptr<Expression>>> slots;
 	CollectLeafSlots(copy->Cast<BoundConjunctionExpression>(), slots);
 	for (idx_t i = 0; i < slots.size(); i++) {
 		if (replacements[i]) {
@@ -963,7 +963,7 @@ unique_ptr<Expression> RewriteConjunction(Rewriter &rewriter, BoundConjunctionEx
 
 class MonotonePredicateMatcher : public ExpressionMatcher {
 public:
-	bool Match(Expression &expr, vector<reference<Expression>> &bindings) override {
+	bool Match(Expression &expr, std::vector<std::reference_wrapper<Expression>> &bindings) override {
 		if (!CanMatch(expr.GetExpressionClass(), expr.GetExpressionType(), nullptr)) {
 			return false;
 		}
@@ -989,10 +989,10 @@ public:
 } // namespace
 
 MonotonePredicateRule::MonotonePredicateRule(ExpressionRewriter &rewriter) : Rule(rewriter) {
-	root = make_uniq<MonotonePredicateMatcher>();
+	root = std::make_unique<MonotonePredicateMatcher>();
 }
 
-unique_ptr<Expression> MonotonePredicateRule::Apply(LogicalOperator &op, vector<reference<Expression>> &bindings,
+std::unique_ptr<Expression> MonotonePredicateRule::Apply(LogicalOperator &op, std::vector<std::reference_wrapper<Expression>> &bindings,
                                                     bool &changes_made, bool is_root) {
 	auto &expr = bindings[0].get();
 	const bool filter_context = is_root && op.type == LogicalOperatorType::LOGICAL_FILTER;

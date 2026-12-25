@@ -3,7 +3,7 @@
 namespace duckdb {
 namespace ext_arrow {
 
-IPCBufferStreamReader::IPCBufferStreamReader(vector<ArrowIPCBuffer> buffers, Allocator &allocator)
+IPCBufferStreamReader::IPCBufferStreamReader(std::vector<ArrowIPCBuffer> buffers, Allocator &allocator)
     : IPCStreamReader(allocator), buffers(std::move(buffers)) {
 }
 

@@ -17,19 +17,19 @@ class TableCatalogEntry;
 //! The AlterBinder binds expressions in ALTER statements.
 class AlterBinder : public ExpressionBinder {
 public:
-	AlterBinder(Binder &binder, ClientContext &context, TableCatalogEntry &table, vector<LogicalIndex> &bound_columns,
+	AlterBinder(Binder &binder, ClientContext &context, TableCatalogEntry &table, std::vector<LogicalIndex> &bound_columns,
 	            LogicalType target_type);
 
 protected:
 	BindResult BindColumnReference(ColumnRefExpression &expr);
-	BindResult BindExpression(unique_ptr<ParsedExpression> &expr_ptr, idx_t depth,
+	BindResult BindExpression(std::unique_ptr<ParsedExpression> &expr_ptr, idx_t depth,
 	                          bool root_expression = false) override;
 
-	string UnsupportedAggregateMessage() override;
+	std::string UnsupportedAggregateMessage() override;
 
 private:
 	TableCatalogEntry &table;
-	vector<LogicalIndex> &bound_columns;
+	std::vector<LogicalIndex> &bound_columns;
 };
 
 } // namespace duckdb

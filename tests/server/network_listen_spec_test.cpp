@@ -21,6 +21,7 @@
 #include <gtest/gtest.h>
 #include <unistd.h>
 
+#include <iresearch/network/asio_ns.hpp>
 #include <iresearch/utils/down_cast.hpp>
 #include <memory>
 #include <span>
@@ -33,7 +34,6 @@
 #include "network/listen_spec.h"
 #include "network/pg/hba.h"
 #include "network/pg/listen.h"
-#include "server/utils/asio_ns.h"
 
 using namespace sdb;
 using namespace sdb::network;
@@ -45,11 +45,11 @@ std::vector<ListenSpec> Parse(std::vector<std::string> urls) {
 }
 
 const ListenProtocol* Protocol(std::string_view scheme) {
-  return Registry<ListenProtocol>::Find(scheme);
+  return irs::Registry<ListenProtocol>::Find(scheme);
 }
 
 const http::Api* Api(std::string_view name) {
-  return Registry<http::Api>::Find(name);
+  return irs::Registry<http::Api>::Find(name);
 }
 
 struct FlavorOptions final : ListenOptions {
@@ -252,7 +252,7 @@ constexpr Refused kRefused[] = {
   {"http://127.0.0.1:1?api=es&cert=/c.pem",
    "TLS material is not valid on a plaintext http endpoint"},
   {"https://127.0.0.1:1?api=es&proxy_protocol=require",
-   "proxy_protocol is not supported on an https listener"},
+   "proxy_protocol in endpoint '[^']*' needs proxy_from"},
   {"postgres://127.0.0.1:1?proxy_protocol=require",
    "proxy_protocol in endpoint '[^']*' needs proxy_from"},
   {"http://127.0.0.1:1?api=es&proxy_protocol=optional",
@@ -459,6 +459,17 @@ TEST(ListenSpec, UnixProxyNeedsNoProxyFrom) {
   ASSERT_EQ(specs.size(), 1u);
   EXPECT_EQ(specs[0].proxy, ProxyMode::Require);
   EXPECT_TRUE(specs[0].proxy_from.empty());
+}
+
+TEST(ListenSpec, HttpsTakesProxyProtocol) {
+  const auto specs =
+    Parse({"https://127.0.0.1:2?api=es&proxy_protocol=optional"
+           "&proxy_from=10.1.0.0/16"});
+  ASSERT_EQ(specs.size(), 1u);
+  EXPECT_TRUE(HttpOptions(specs[0]).https);
+  EXPECT_EQ(specs[0].proxy, ProxyMode::Optional);
+  EXPECT_TRUE(network::pg::hba::Contains(
+    specs[0].proxy_from, asio_ns::ip::make_address("10.1.200.3")));
 }
 
 }  // namespace

@@ -15,9 +15,9 @@
 
 namespace duckdb {
 
-unique_ptr<TableFilterSet> MoveTableFilters(TableFilterSet &table_filters) {
+std::unique_ptr<TableFilterSet> MoveTableFilters(TableFilterSet &table_filters) {
 	// create the table filter map
-	auto table_filter_set = make_uniq<TableFilterSet>();
+	auto table_filter_set = std::make_unique<TableFilterSet>();
 	for (auto &entry : table_filters) {
 		auto filter = entry.TakeFilter();
 		LowerEqualityToILike::Rewrite(ExpressionFilter::GetExpressionFilter(*filter, "MoveTableFilters").expr);
@@ -35,7 +35,7 @@ unique_ptr<TableFilterSet> MoveTableFilters(TableFilterSet &table_filters) {
 PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalGet &op) {
 	auto column_ids = op.GetColumnIds();
 	if (!op.children.empty()) {
-		reference<PhysicalOperator> child = ResolveAndPlan(std::move(op.children[0]));
+		std::reference_wrapper<PhysicalOperator> child = ResolveAndPlan(std::move(op.children[0]));
 		auto &child_types = child.get().types;
 
 		// this is for table producing functions that consume subquery results
@@ -46,11 +46,11 @@ PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalGet &op) {
 			    op.input_table_types.size(), child_types.size());
 		}
 
-		vector<LogicalType> return_types;
-		vector<unique_ptr<Expression>> expressions;
+		std::vector<LogicalType> return_types;
+		std::vector<std::unique_ptr<Expression>> expressions;
 		bool any_cast_required = false;
 		for (idx_t proj_idx = 0; proj_idx < child_types.size(); proj_idx++) {
-			auto ref = make_uniq<BoundReferenceExpression>(child_types[proj_idx], proj_idx);
+			auto ref = std::make_unique<BoundReferenceExpression>(child_types[proj_idx], proj_idx);
 			auto &target_type =
 			    proj_idx < op.input_table_types.size() ? op.input_table_types[proj_idx] : child_types[proj_idx];
 			if (child_types[proj_idx] != target_type) {
@@ -71,11 +71,11 @@ PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalGet &op) {
 			child = proj;
 		}
 
-		unique_ptr<TableFilterSet> table_filters;
+		std::unique_ptr<TableFilterSet> table_filters;
 		if (op.table_filters.HasFilters() || op.table_filters.HasMultiColumnFilters()) {
 			table_filters = MoveTableFilters(op.table_filters);
 		}
-		vector<idx_t> projection_indices;
+		std::vector<idx_t> projection_indices;
 		for (auto &projection_id : op.projection_ids) {
 			projection_indices.push_back(projection_id);
 		}
@@ -104,7 +104,7 @@ PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalGet &op) {
 		throw InternalException("LogicalGet::project_input can only be set for table-in-out functions");
 	}
 
-	unique_ptr<TableFilterSet> table_filters;
+	std::unique_ptr<TableFilterSet> table_filters;
 	if (op.table_filters.HasFilters() || op.table_filters.HasMultiColumnFilters()) {
 		table_filters = MoveTableFilters(op.table_filters);
 	}
@@ -118,9 +118,9 @@ PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalGet &op) {
 	auto &projection_ids = op.projection_ids;
 
 	if (table_filters && (op.function.supports_pushdown_filter || op.function.supports_pushdown_type)) {
-		vector<unique_ptr<Expression>> select_list;
-		unique_ptr<Expression> unsupported_filter;
-		unordered_set<ProjectionIndex> to_remove;
+		std::vector<std::unique_ptr<Expression>> select_list;
+		std::unique_ptr<Expression> unsupported_filter;
+		irs::containers::NodeHashSet<ProjectionIndex> to_remove;
 
 		virtual_column_map_t virtual_columns;
 		if (op.function.get_virtual_columns) {
@@ -178,7 +178,7 @@ PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalGet &op) {
 					column_id_filter = projection_ids.size() - 1;
 				}
 				auto column =
-				    make_uniq<BoundReferenceExpression>(column_name, column_type, column_id_filter.GetIndex());
+				    std::make_unique<BoundReferenceExpression>(column_name, column_type, column_id_filter.GetIndex());
 				select_list.push_back(filter_expr.ToExpression(*column));
 				to_remove.insert(filter_idx);
 			}
@@ -188,7 +188,7 @@ PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalGet &op) {
 		}
 
 		if (!select_list.empty()) {
-			vector<LogicalType> filter_types;
+			std::vector<LogicalType> filter_types;
 			for (auto &c : projection_ids) {
 				auto column_id = column_ids[c].GetPrimaryIndex();
 				if (IsVirtualColumn(column_id)) {
@@ -200,10 +200,10 @@ PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalGet &op) {
 			}
 			filter = Make<PhysicalFilter>(filter_types, std::move(select_list), op.estimated_cardinality);
 			if (filter_types.size() > op.types.size()) {
-				vector<unique_ptr<Expression>> planned_columns;
+				std::vector<std::unique_ptr<Expression>> planned_columns;
 				planned_columns.reserve(op.types.size());
 				for (idx_t i = 0; i < op.types.size(); i++) {
-					planned_columns.push_back(make_uniq<BoundReferenceExpression>(op.types[i], i));
+					planned_columns.push_back(std::make_unique<BoundReferenceExpression>(op.types[i], i));
 				}
 				filter_projection =
 				    Make<PhysicalProjection>(op.types, std::move(planned_columns), op.estimated_cardinality);
@@ -216,7 +216,7 @@ PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalGet &op) {
 	if (!op.function.projection_pushdown) {
 		// function does not support projection pushdown
 		auto &table_scan = Make<PhysicalTableScan>(
-		    op.returned_types, op.function, std::move(op.bind_data), op.returned_types, column_ids, vector<column_t>(),
+		    op.returned_types, op.function, std::move(op.bind_data), op.returned_types, column_ids, std::vector<column_t>(),
 		    IdentifiersToStrings(op.names), std::move(table_filters), op.estimated_cardinality,
 		    std::move(op.extra_info), std::move(op.parameters), std::move(op.virtual_columns));
 		table_scan.Cast<PhysicalTableScan>().bound_role = op.bound_role;
@@ -240,8 +240,8 @@ PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalGet &op) {
 			}
 		}
 		// push a projection on top that does the projection
-		vector<LogicalType> types;
-		vector<unique_ptr<Expression>> expressions;
+		std::vector<LogicalType> types;
+		std::vector<std::unique_ptr<Expression>> expressions;
 		for (auto &column_id : column_ids) {
 			if (column_id.IsVirtualColumn()) {
 				throw NotImplementedException("Virtual columns require projection pushdown");
@@ -249,7 +249,7 @@ PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalGet &op) {
 				auto col_id = column_id.GetPrimaryIndex();
 				auto type = op.returned_types[col_id];
 				types.push_back(type);
-				expressions.push_back(make_uniq<BoundReferenceExpression>(type, col_id));
+				expressions.push_back(std::make_unique<BoundReferenceExpression>(type, col_id));
 			}
 		}
 		auto &proj = Make<PhysicalProjection>(std::move(types), std::move(expressions), op.estimated_cardinality);
@@ -261,7 +261,7 @@ PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalGet &op) {
 		proj.children.push_back(table_scan);
 		return proj;
 	}
-	vector<idx_t> projection_indices;
+	std::vector<idx_t> projection_indices;
 	for (auto &proj_id : op.projection_ids) {
 		projection_indices.push_back(proj_id);
 	}

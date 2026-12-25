@@ -13,8 +13,9 @@
 #include "iresearch/common/hive_partitioning.hpp"
 #include "iresearch/common/multi_file/multi_file_data.hpp"
 
+#include <absl/container/btree_map.h>
+
 namespace duckdb {
-struct BindInfo;
 class MultiFileList;
 
 enum class MultiFileColumnMappingMode : uint8_t { BY_NAME, BY_FIELD_ID };
@@ -36,7 +37,7 @@ struct MultiFileOptions {
 	MultiFileColumnMappingMode mapping = MultiFileColumnMappingMode::BY_NAME;
 	//! (Optional) The schema of the scan, given by the "schema" option. Every file is mapped onto it - by field id
 	//! when its columns are identified by INTEGER, by name otherwise - instead of the schema being read from the files
-	vector<MultiFileColumnDefinition> schema;
+	std::vector<MultiFileColumnDefinition> schema;
 	//! Whether to add a "file_row_number" column with the row number of each row within its file - it is read from the
 	//! row number virtual column of the reader
 	bool file_row_number = false;
@@ -45,19 +46,18 @@ struct MultiFileOptions {
 
 	// Default/configurable name of the column containing the file names
 	static constexpr const char *DEFAULT_FILENAME_COLUMN = "filename";
-	string filename_column = DEFAULT_FILENAME_COLUMN;
+	std::string filename_column = DEFAULT_FILENAME_COLUMN;
 	// These are used to pass options through custom multifilereaders
 	case_insensitive_map_t<Value> custom_options;
 
 	DUCKDB_API void Serialize(Serializer &serializer) const;
 	DUCKDB_API static MultiFileOptions Deserialize(Deserializer &source);
-	DUCKDB_API void AddBatchInfo(BindInfo &bind_info) const;
 	DUCKDB_API void AutoDetectHivePartitioning(MultiFileList &files, ClientContext &context);
 	DUCKDB_API static bool AutoDetectHivePartitioningInternal(MultiFileList &files, ClientContext &context);
 	DUCKDB_API void AutoDetectHiveTypesInternal(MultiFileList &files, ClientContext &context);
-	DUCKDB_API void VerifyHiveTypesArePartitions(const std::map<string, string> &partitions) const;
-	DUCKDB_API LogicalType GetHiveLogicalType(const string &hive_partition_column) const;
-	DUCKDB_API Value GetHivePartitionValue(const string &base, const string &entry, ClientContext &context) const;
+	DUCKDB_API void VerifyHiveTypesArePartitions(const absl::btree_map<std::string, std::string> &partitions) const;
+	DUCKDB_API LogicalType GetHiveLogicalType(std::string_view hive_partition_column) const;
+	DUCKDB_API Value GetHivePartitionValue(std::string_view base, std::string_view entry, ClientContext &context) const;
 	DUCKDB_API bool AnySet() const;
 	//! Set "maximum_sample_files" from an option value - a positive count, or -1 for all files
 	DUCKDB_API void SetMaximumSampleFiles(const Identifier &key, const Value &val);

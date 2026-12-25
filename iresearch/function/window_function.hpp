@@ -8,6 +8,8 @@
 
 #pragma once
 
+#include <bit>
+
 #include "iresearch/execution/physical_operator_states.hpp"
 #include "iresearch/function/function.hpp"
 #include "iresearch/parser/result_modifier.hpp"
@@ -39,14 +41,21 @@ enum WindowBounds : uint8_t {
 	FRAME_END
 };
 
-// C++ 11 won't do this automatically...
-struct WindowBoundsHash {
-	inline uint64_t operator()(const WindowBounds &value) const {
-		return value;
+class WindowBoundsSet {
+public:
+	void insert(WindowBounds bound) {
+		members |= uint32_t(1) << bound;
 	}
-};
+	idx_t count(WindowBounds bound) const {
+		return (members >> bound) & 1;
+	}
+	idx_t size() const {
+		return idx_t(std::popcount(members));
+	}
 
-using WindowBoundsSet = unordered_set<WindowBounds, WindowBoundsHash>;
+private:
+	uint32_t members = 0;
+};
 
 struct WindowFunctionInfo {
 	DUCKDB_API virtual ~WindowFunctionInfo();
@@ -65,16 +74,16 @@ struct WindowFunctionInfo {
 
 class BindWindowFunctionInput : public BindFunctionInput {
 public:
-	using OptionalOrderTypes = optional_ptr<vector<LogicalType>>;
+	using OptionalOrderTypes = optional_ptr<std::vector<LogicalType>>;
 
 	// Defined out-of-line: converting to the BindFunctionInput base requires the complete BoundWindowFunction.
 	BindWindowFunctionInput(ClientContext &context_p, BoundWindowFunction &bound_function_p,
-	                        vector<unique_ptr<Expression>> &arguments_p, const vector<Identifier> &argument_names_p,
+	                        std::vector<std::unique_ptr<Expression>> &arguments_p, const std::vector<Identifier> &argument_names_p,
 	                        OptionalOrderTypes order_types_p = nullptr, OptionalOrderTypes arg_order_types_p = nullptr);
 
 	//! Construct without argument names - looking arguments up by name is not available in this case.
 	BindWindowFunctionInput(ClientContext &context_p, BoundWindowFunction &bound_function_p,
-	                        vector<unique_ptr<Expression>> &arguments_p, OptionalOrderTypes order_types_p = nullptr,
+	                        std::vector<std::unique_ptr<Expression>> &arguments_p, OptionalOrderTypes order_types_p = nullptr,
 	                        OptionalOrderTypes arg_order_types_p = nullptr);
 
 	BoundWindowFunction &GetBoundFunction() const {
@@ -83,13 +92,13 @@ public:
 	bool HasOrders() const {
 		return order_types.get();
 	}
-	const vector<LogicalType> &GetOrderTypes() const {
+	const std::vector<LogicalType> &GetOrderTypes() const {
 		return *order_types;
 	}
 	bool HasArgumentOrders() const {
 		return arg_order_types.get();
 	}
-	const vector<LogicalType> &GetArgumentOrderTypes() const {
+	const std::vector<LogicalType> &GetArgumentOrderTypes() const {
 		return *arg_order_types;
 	}
 
@@ -102,7 +111,7 @@ private:
 };
 
 //! Binds the window function and creates the function data
-typedef unique_ptr<FunctionData> (*window_bind_function_t)(BindWindowFunctionInput &input);
+typedef std::unique_ptr<FunctionData> (*window_bind_function_t)(BindWindowFunctionInput &input);
 
 //! Requests framing bounds that the function uses
 typedef void (*window_bounds_function_t)(WindowBoundsSet &bounds, const BoundWindowExpression &wexpr);
@@ -112,14 +121,14 @@ typedef void (*window_sharing_function_t)(WindowExecutor &executor, WindowShared
 
 //! Constructs a global state for the hash group.
 //! If not provided, a default WindowExecutorGlobalState will be generated, with references to the parameters
-typedef unique_ptr<GlobalSinkState> (*window_global_function_t)(ClientContext &client, const WindowExecutor &executor,
+typedef std::unique_ptr<GlobalSinkState> (*window_global_function_t)(ClientContext &client, const WindowExecutor &executor,
                                                                 const idx_t payload_count,
                                                                 const ValidityMask &partition_mask,
                                                                 const ValidityMask &order_mask);
 
 //! Constructs a thread local state for the hash group.
 //! If not provided, a default WindowExecutorLocalState will be generated, with references to the parameters
-typedef unique_ptr<LocalSinkState> (*window_local_function_t)(ExecutionContext &context, const GlobalSinkState &gstate);
+typedef std::unique_ptr<LocalSinkState> (*window_local_function_t)(ExecutionContext &context, const GlobalSinkState &gstate);
 
 //! Sinks data into the thread-local state
 typedef void (*window_sink_function_t)(ExecutionContext &context, DataChunk &sink_chunk, DataChunk &coll_chunk,
@@ -137,7 +146,7 @@ typedef void (*window_evaluate_function_t)(ExecutionContext &context, DataChunk 
 typedef bool (*window_canstream_function_t)(ClientContext &client, const BoundWindowExpression &wexpr, idx_t max_delta);
 
 //! Constructs a thread local state for the streaming function
-typedef unique_ptr<WindowExecutorStreamingState> (*window_streaming_state_function_t)(
+typedef std::unique_ptr<WindowExecutorStreamingState> (*window_streaming_state_function_t)(
     ClientContext &client, DataChunk &input, const BoundWindowExpression &wexpr);
 
 //! Evaluates the next chunk of the streaming function
@@ -147,7 +156,7 @@ typedef void (*window_stream_function_t)(ExecutionContext &context, DataChunk &i
 //! Serialization of the binding data (if any)
 typedef void (*window_serialize_t)(Serializer &serializer, const optional_ptr<FunctionData> bind_data,
                                    const BoundWindowFunction &function);
-typedef unique_ptr<FunctionData> (*window_deserialize_t)(Deserializer &deserializer, BoundWindowFunction &function);
+typedef std::unique_ptr<FunctionData> (*window_deserialize_t)(Deserializer &deserializer, BoundWindowFunction &function);
 
 class WindowFunctionCallbacks {
 public:
@@ -298,26 +307,26 @@ public:
 		D_ASSERT(function_info.get());
 		return *function_info;
 	}
-	auto SetExtraFunctionInfo(shared_ptr<WindowFunctionInfo> info) -> void {
+	auto SetExtraFunctionInfo(std::shared_ptr<WindowFunctionInfo> info) -> void {
 		function_info = std::move(info);
 	}
 	template <class T, class... ARGS>
 	auto SetExtraFunctionInfo(ARGS &&... args) -> void {
-		function_info = make_shared_ptr<T>(std::forward<ARGS>(args)...);
+		function_info = std::make_shared<T>(std::forward<ARGS>(args)...);
 	}
-	auto GetFunctionInfo() const -> shared_ptr<WindowFunctionInfo> {
+	auto GetFunctionInfo() const -> std::shared_ptr<WindowFunctionInfo> {
 		return function_info;
 	}
 
 protected:
 	WindowFunctionProperties properties;
 	WindowFunctionCallbacks callbacks;
-	shared_ptr<WindowFunctionInfo> function_info;
+	std::shared_ptr<WindowFunctionInfo> function_info;
 };
 
 class WindowFunction : public BaseWindowFunction, public SimpleFunction { // NOLINT: work-around bug in clang-tidy
 public:
-	WindowFunction(const Identifier &name, const vector<LogicalType> &arguments, const LogicalType &return_type,
+	WindowFunction(const Identifier &name, const std::vector<LogicalType> &arguments, const LogicalType &return_type,
 	               ExpressionType window_enum, window_bind_function_t bind = nullptr,
 	               window_bounds_function_t bounds = nullptr, window_sharing_function_t sharing = nullptr,
 	               window_global_function_t global = nullptr, window_local_function_t local = nullptr,
@@ -334,7 +343,7 @@ public:
 		callbacks.evaluate = evaluate;
 	}
 
-	WindowFunction(const vector<LogicalType> &arguments, const LogicalType &return_type, ExpressionType window_enum,
+	WindowFunction(const std::vector<LogicalType> &arguments, const LogicalType &return_type, ExpressionType window_enum,
 	               window_bind_function_t bind = nullptr, window_bounds_function_t bounds = nullptr,
 	               window_sharing_function_t sharing = nullptr, window_global_function_t global = nullptr,
 	               window_local_function_t local = nullptr, window_sink_function_t sink = nullptr,
@@ -344,8 +353,8 @@ public:
 	}
 
 public:
-	unique_ptr<BoundWindowExpression> Bind(ClientContext &context) const;
-	unique_ptr<BoundWindowExpression> Bind(ClientContext &context, vector<unique_ptr<Expression>> arguments) const;
+	std::unique_ptr<BoundWindowExpression> Bind(ClientContext &context) const;
+	std::unique_ptr<BoundWindowExpression> Bind(ClientContext &context, std::vector<std::unique_ptr<Expression>> arguments) const;
 
 public:
 	//! The expression enum for the window function
@@ -362,7 +371,7 @@ public:
 class BoundWindowFunction : public BaseWindowFunction, public BoundSimpleFunction {
 public:
 	explicit BoundWindowFunction(const WindowFunction &base);
-	explicit BoundWindowFunction(shared_ptr<const WindowFunction> base);
+	explicit BoundWindowFunction(std::shared_ptr<const WindowFunction> base);
 
 public:
 	const ExpressionType window_enum;
@@ -375,10 +384,10 @@ public:
 	//! from a WindowFunctionSet this is the set's own overload, so it compares equal by pointer across binds.
 	//! Functions bound outside of a set are copied into a definition of their own.
 	//! Only null in a moved-from bound function.
-	const shared_ptr<const WindowFunction> &GetDefinition() const {
+	const std::shared_ptr<const WindowFunction> &GetDefinition() const {
 		return definition;
 	}
-	const vector<LogicalType> &GetLogicalArguments() const {
+	const std::vector<LogicalType> &GetLogicalArguments() const {
 		return logical_arguments;
 	}
 	const LogicalType &GetLogicalReturnType() const {
@@ -386,7 +395,7 @@ public:
 	}
 	//! Restore the definition after the bound function has been replaced wholesale, together with the
 	//! qualification it carries - the replacement is a specialized implementation, not a different function
-	void SetDefinition(shared_ptr<const WindowFunction> definition_p) {
+	void SetDefinition(std::shared_ptr<const WindowFunction> definition_p) {
 		definition = std::move(definition_p);
 		if (definition) {
 			qualified_name = definition->GetQualifiedName().WithName(GetName());
@@ -404,14 +413,14 @@ public:
 		GetSharingCallback()(executor, sharing);
 	}
 
-	unique_ptr<GlobalSinkState> GetGlobalState(ClientContext &client, const WindowExecutor &executor,
+	std::unique_ptr<GlobalSinkState> GetGlobalState(ClientContext &client, const WindowExecutor &executor,
 	                                           const idx_t payload_count, const ValidityMask &partition_mask,
 	                                           const ValidityMask &order_mask) const {
 		D_ASSERT(HasGlobalCallback());
 		return GetGlobalCallback()(client, executor, payload_count, partition_mask, order_mask);
 	}
 
-	unique_ptr<LocalSinkState> GetLocalState(ExecutionContext &context, const GlobalSinkState &gstate) const {
+	std::unique_ptr<LocalSinkState> GetLocalState(ExecutionContext &context, const GlobalSinkState &gstate) const {
 		D_ASSERT(HasLocalCallback());
 		return GetLocalCallback()(context, gstate);
 	}
@@ -438,7 +447,7 @@ public:
 		return GetCanStreamCallback()(client, wexpr, max_delta);
 	}
 
-	unique_ptr<WindowExecutorStreamingState> GetStreamingState(ClientContext &client, DataChunk &input,
+	std::unique_ptr<WindowExecutorStreamingState> GetStreamingState(ClientContext &client, DataChunk &input,
 	                                                           const BoundWindowExpression &wexpr) const {
 		D_ASSERT(HasStreamingStateCallback());
 		return GetStreamingStateCallback()(client, input, wexpr);
@@ -451,14 +460,14 @@ public:
 	}
 
 private:
-	void SetLogicalArguments(vector<LogicalType> arguments_p) {
+	void SetLogicalArguments(std::vector<LogicalType> arguments_p) {
 		logical_arguments = std::move(arguments_p);
 	}
 	void SetLogicalReturnType(LogicalType return_type_p) {
 		logical_return_type = std::move(return_type_p);
 	}
-	shared_ptr<const WindowFunction> definition;
-	vector<LogicalType> logical_arguments;
+	std::shared_ptr<const WindowFunction> definition;
+	std::vector<LogicalType> logical_arguments;
 	LogicalType logical_return_type;
 
 	friend class FunctionBinder;

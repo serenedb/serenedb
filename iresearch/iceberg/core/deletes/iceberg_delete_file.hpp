@@ -22,16 +22,16 @@ struct IcebergDeleteFile {
 		       content_offset == other.content_offset && content_size_in_bytes == other.content_size_in_bytes;
 	}
 
-	string file_path;
-	string file_format;
+	std::string file_path;
+	std::string file_format;
 	IcebergManifestEntryContentType content = IcebergManifestEntryContentType::POSITION_DELETES;
 	int64_t file_size_in_bytes = 0;
 	int64_t record_count = 0;
-	vector<int32_t> equality_ids;
-	optional<string> referenced_data_file;
-	optional<int64_t> content_offset;
-	optional<int64_t> content_size_in_bytes;
-	optional<sequence_number_t> sequence_number;
+	std::vector<int32_t> equality_ids;
+	std::optional<std::string> referenced_data_file;
+	std::optional<int64_t> content_offset;
+	std::optional<int64_t> content_size_in_bytes;
+	std::optional<sequence_number_t> sequence_number;
 };
 
 } // namespace duckdb

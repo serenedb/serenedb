@@ -13,7 +13,7 @@
 #include "iresearch/duckdb.hpp"
 #include "iresearch/parquet/parquet_dbp_decoder.hpp"
 #include "iresearch/parquet/resizable_buffer.hpp"
-#include "iresearch/common/shared_ptr_ipp.hpp"
+#include <memory>
 #include "iresearch/common/typedefs.hpp"
 
 namespace duckdb {
@@ -39,7 +39,7 @@ private:
 	ColumnReader &reader;
 
 	//! Decoded data in plain Parquet page format
-	shared_ptr<ResizeableBuffer> plain_data;
+	std::shared_ptr<ResizeableBuffer> plain_data;
 };
 
 } // namespace duckdb

@@ -8,8 +8,7 @@
 #pragma once
 
 #include "iresearch/common/operator/comparison_operators.hpp"
-#include "iresearch/common/optional.hpp"
-#include "iresearch/common/smaller_binary.hpp"
+#include <optional>
 #include "iresearch/common/vector_operations/scalar_executor.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
 
@@ -46,7 +45,8 @@ struct DefaultNullCheckOperator {
 
 struct BinaryStandardOperatorWrapper {
 	template <class FUNC, class OP, class LEFT_TYPE, class RIGHT_TYPE, class RESULT_TYPE>
-	static inline RESULT_TYPE Operation(FUNC &fun, LEFT_TYPE left, RIGHT_TYPE right, ValidityMask &mask, idx_t idx) {
+	static inline RESULT_TYPE Operation(FUNC &fun, const LEFT_TYPE &left, const RIGHT_TYPE &right, ValidityMask &mask,
+	                                    idx_t idx) {
 		return OP::template Operation<LEFT_TYPE, RIGHT_TYPE, RESULT_TYPE>(left, right);
 	}
 
@@ -57,7 +57,8 @@ struct BinaryStandardOperatorWrapper {
 
 struct BinarySingleArgumentOperatorWrapper {
 	template <class FUNC, class OP, class LEFT_TYPE, class RIGHT_TYPE, class RESULT_TYPE>
-	static inline RESULT_TYPE Operation(FUNC &fun, LEFT_TYPE left, RIGHT_TYPE right, ValidityMask &mask, idx_t idx) {
+	static inline RESULT_TYPE Operation(FUNC &fun, const LEFT_TYPE &left, const RIGHT_TYPE &right, ValidityMask &mask,
+	                                    idx_t idx) {
 		return OP::template Operation<LEFT_TYPE>(left, right);
 	}
 
@@ -69,7 +70,8 @@ struct BinarySingleArgumentOperatorWrapper {
 template <bool ADDS_NULLS>
 struct BinaryLambdaWrapper {
 	template <class FUNC, class OP, class LEFT_TYPE, class RIGHT_TYPE, class RESULT_TYPE>
-	static inline RESULT_TYPE Operation(FUNC &fun, LEFT_TYPE left, RIGHT_TYPE right, ValidityMask &mask, idx_t idx) {
+	static inline RESULT_TYPE Operation(FUNC &fun, const LEFT_TYPE &left, const RIGHT_TYPE &right, ValidityMask &mask,
+	                                    idx_t idx) {
 		if constexpr (ADDS_NULLS) {
 			auto result = fun(left, right);
 			if (!result.has_value()) {
@@ -95,7 +97,7 @@ struct BinaryScalarAdapter {
 	explicit BinaryScalarAdapter(FUNC &fun_p) : fun(fun_p) {
 	}
 
-	inline RESULT_TYPE Operation(ValidityMask &mask, idx_t idx, LEFT_TYPE left, RIGHT_TYPE right) {
+	inline RESULT_TYPE Operation(ValidityMask &mask, idx_t idx, const LEFT_TYPE &left, const RIGHT_TYPE &right) {
 		return OPWRAPPER::template Operation<FUNC, OP, LEFT_TYPE, RIGHT_TYPE, RESULT_TYPE>(fun, left, right, mask, idx);
 	}
 
@@ -104,11 +106,11 @@ struct BinaryScalarAdapter {
 
 template <class LEFT_TYPE, class RIGHT_TYPE, class OP>
 struct BinarySelectAdapter {
-	inline bool Operation(LEFT_TYPE left, RIGHT_TYPE right) {
+	inline bool Operation(const LEFT_TYPE &left, const RIGHT_TYPE &right) {
 		return OP::Operation(left, right);
 	}
 
-	inline bool OperationNoNull(LEFT_TYPE left, RIGHT_TYPE right) {
+	inline bool OperationNoNull(const LEFT_TYPE &left, const RIGHT_TYPE &right) {
 		if constexpr (ComparisonSelectComplement<OP>::FOLD) {
 			using FOLDED = ComparisonSelectComplement<OP>;
 			using COMPLEMENT = typename FOLDED::COMPLEMENT;
@@ -124,33 +126,16 @@ struct BinarySelectAdapter {
 struct BinaryExecutor {
 private:
 	struct ExecutePolicy {
-#if !DUCKDB_SMALLER_BINARY(binary_executor_flat)
 		static constexpr bool SPECIALIZE_FLAT = true;
-#else
-		static constexpr bool SPECIALIZE_FLAT = false;
-#endif
-#if !DUCKDB_SMALLER_BINARY(binary_executor_generic_nullable)
 		static constexpr bool SPECIALIZE_NULLABLE_GENERIC_SELECTIONS = true;
-#else
-		static constexpr bool SPECIALIZE_NULLABLE_GENERIC_SELECTIONS = false;
-#endif
 		static constexpr bool SPECIALIZE_NON_NULL_GENERIC_SELECTIONS = true;
 		static constexpr bool PRESERVE_RESULT_VALIDITY = false;
 	};
 
 	struct SelectPolicy {
-#if !DUCKDB_SMALLER_BINARY(binary_executor_select_flat)
 		static constexpr uint64_t SPECIALIZED_MASKS = 0x7;
 		static constexpr uint64_t DIRECT_TRUE_FLAT_MASKS = 0x7;
-#else
-		static constexpr uint64_t SPECIALIZED_MASKS = 0;
-		static constexpr uint64_t DIRECT_TRUE_FLAT_MASKS = 0;
-#endif
-#if !DUCKDB_SMALLER_BINARY(binary_executor_select_flags)
 		static constexpr bool SPECIALIZE_OUTPUTS = true;
-#else
-		static constexpr bool SPECIALIZE_OUTPUTS = false;
-#endif
 	};
 
 	template <bool ADDS_NULLS, class LEFT_TYPE, class RIGHT_TYPE, class RESULT_TYPE, class OPWRAPPER, class OP,
@@ -195,7 +180,7 @@ public:
 	          class FUNC = std::function<RESULT_TYPE(LEFT_TYPE, RIGHT_TYPE)>>
 	static void Execute(const Vector &left, const Vector &right, Vector &result, idx_t count, FUNC fun) {
 		constexpr bool adds_nulls =
-		    std::is_same<std::invoke_result_t<FUNC &, LEFT_TYPE, RIGHT_TYPE>, optional<RESULT_TYPE>>::value;
+		    std::is_same<std::invoke_result_t<FUNC &, LEFT_TYPE, RIGHT_TYPE>, std::optional<RESULT_TYPE>>::value;
 		ExecuteSwitch<LEFT_TYPE, RIGHT_TYPE, RESULT_TYPE, BinaryLambdaWrapper<adds_nulls>, bool>(left, right, result,
 		                                                                                         count, fun);
 	}

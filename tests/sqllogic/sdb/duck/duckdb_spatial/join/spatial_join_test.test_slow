@@ -41,7 +41,7 @@ SELECT * FROM t1 JOIN t2 ON st_intersects(t1.g, t2.g);
 
 # Now disable the optimization
 statement ok
-set disabled_optimizers='extension'
+set disabled_optimizers='spatial_join'
 
 query
 EXPLAIN SELECT * FROM t1 JOIN t2 ON st_intersects(t1.g, t2.g);

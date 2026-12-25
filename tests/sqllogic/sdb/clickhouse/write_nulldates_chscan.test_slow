@@ -45,10 +45,12 @@ SELECT id, d FROM chnd.default.nd_pudge WHERE id = 2;
 id	d
 2	2021-06-19
 
-# Out-of-range dates are rejected loudly: the native protocol stores raw days
-# verbatim, so ClickHouse would otherwise render garbage for them server-side.
+# Out-of-range dates are rejected loudly instead of being stored as other dates.
 statement error
 INSERT INTO chnd.default.nd_pudge VALUES (99, DATE '1099-01-01', TIMESTAMP '2021-06-19 12:00:00');
+----
+db error: ERROR: DATE value 1099-01-01 is outside the range of the ClickHouse Date32 type
+
 
 statement ok
 DROP TABLE chnd.default.nd_pudge;

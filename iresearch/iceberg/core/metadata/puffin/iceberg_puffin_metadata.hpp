@@ -1,9 +1,9 @@
 #pragma once
 
 #include "iresearch/common/file_system.hpp"
-#include "iresearch/common/optional.hpp"
-#include "iresearch/common/string.hpp"
-#include "iresearch/common/vector.hpp"
+#include <optional>
+#include <string>
+#include <vector>
 #include "iresearch/common/case_insensitive_map.hpp"
 
 #include <variant>
@@ -12,20 +12,20 @@ namespace duckdb {
 
 struct IcebergPuffinBlobMetadata {
 public:
-	string type;
-	vector<int32_t> fields;
+	std::string type;
+	std::vector<int32_t> fields;
 	int64_t snapshot_id = 0;
 	int64_t sequence_number = 0;
 	int64_t offset = 0;
 	int64_t length = 0;
-	optional<string> compression_codec;
-	optional<case_insensitive_map_t<string>> properties;
+	std::optional<std::string> compression_codec;
+	std::optional<case_insensitive_map_t<std::string>> properties;
 };
 
 struct IcebergPuffinFileMetadata {
 public:
-	vector<IcebergPuffinBlobMetadata> blobs;
-	optional<case_insensitive_map_t<string>> properties;
+	std::vector<IcebergPuffinBlobMetadata> blobs;
+	std::optional<case_insensitive_map_t<std::string>> properties;
 };
 
 struct IcebergPuffinFileFooter {
@@ -35,13 +35,13 @@ public:
 	idx_t footer_size = 0;
 };
 
-using IcebergPuffinFileFooterResult = std::variant<IcebergPuffinFileFooter, string>;
+using IcebergPuffinFileFooterResult = std::variant<IcebergPuffinFileFooter, std::string>;
 
 class IcebergPuffinReader {
 public:
-	static IcebergPuffinFileFooterResult ReadFooter(FileSystem &fs, FileHandle &handle, const string &path,
-	                                                optional<int64_t> expected_file_size = optional<int64_t>(),
-	                                                optional<int64_t> expected_footer_size = optional<int64_t>());
+	static IcebergPuffinFileFooterResult ReadFooter(FileSystem &fs, FileHandle &handle, const std::string &path,
+	                                                std::optional<int64_t> expected_file_size = std::optional<int64_t>(),
+	                                                std::optional<int64_t> expected_footer_size = std::optional<int64_t>());
 };
 
 } // namespace duckdb

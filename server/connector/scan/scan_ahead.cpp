@@ -125,7 +125,7 @@ void DeclareUnits(ScanGlobalState& g, const AheadScratch& scratch,
         }
         if (!classified) {
           ClassifySegmentColFilters(sub, g, g.col_filters, scratch.states,
-                                    scratch.cls, false);
+                                    scratch.cls);
           if (scratch.cls.segment_dead) {
             dead = true;
             break;

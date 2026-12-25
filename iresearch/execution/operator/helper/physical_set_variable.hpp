@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include "iresearch/common/types/string_type.hpp"
 #include "iresearch/execution/physical_operator.hpp"
 
 namespace duckdb {
@@ -30,7 +31,7 @@ public:
 	}
 
 public:
-	unique_ptr<GlobalSinkState> GetGlobalSinkState(ClientContext &context) const override;
+	std::unique_ptr<GlobalSinkState> GetGlobalSinkState(ClientContext &context) const override;
 	SinkResultType Sink(ExecutionContext &context, DataChunk &chunk, OperatorSinkInput &input) const override;
 
 	bool IsSink() const override {
@@ -38,7 +39,7 @@ public:
 	}
 
 public:
-	String name;
+	string_t name;
 };
 
 } // namespace duckdb

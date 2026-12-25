@@ -13,6 +13,8 @@
 #include "iresearch/common/vector/vector_iterator.hpp"
 #include "iresearch/common/vector/vector_writer.hpp"
 
+#include <absl/strings/match.h>
+
 namespace duckdb {
 
 namespace {
@@ -23,8 +25,8 @@ struct CurrentSettingBindData : public FunctionData {
 	Value value;
 
 public:
-	unique_ptr<FunctionData> Copy() const override {
-		return make_uniq<CurrentSettingBindData>(value);
+	std::unique_ptr<FunctionData> Copy() const override {
+		return std::make_unique<CurrentSettingBindData>(value);
 	}
 
 	bool Equals(const FunctionData &other_p) const override {
@@ -34,15 +36,15 @@ public:
 };
 
 struct FunctionSettingsBindData : public FunctionData {
-	explicit FunctionSettingsBindData(shared_ptr<CatalogSearchPath> search_path_p)
+	explicit FunctionSettingsBindData(std::shared_ptr<CatalogSearchPath> search_path_p)
 	    : search_path(std::move(search_path_p)) {
 	}
 
-	shared_ptr<CatalogSearchPath> search_path;
+	std::shared_ptr<CatalogSearchPath> search_path;
 
 public:
-	unique_ptr<FunctionData> Copy() const override {
-		return make_uniq<FunctionSettingsBindData>(search_path);
+	std::unique_ptr<FunctionData> Copy() const override {
+		return std::make_unique<FunctionSettingsBindData>(search_path);
 	}
 
 	bool Equals(const FunctionData &other_p) const override {
@@ -51,8 +53,8 @@ public:
 	}
 };
 
-bool FunctionSetting(const shared_ptr<CatalogSearchPath> &search_path, const Identifier &key, Value &value) {
-	if (!search_path || !StringUtil::CIEquals(key.GetIdentifierName(), "search_path")) {
+bool FunctionSetting(const std::shared_ptr<CatalogSearchPath> &search_path, const Identifier &key, Value &value) {
+	if (!search_path || !absl::EqualsIgnoreCase(key.GetIdentifierName(), "search_path")) {
 		return false;
 	}
 	value = Value(search_path->SettingValue());
@@ -78,7 +80,7 @@ void CurrentSettingDynamic(DataChunk &args, ExpressionState &state, Vector &resu
 			writer.WriteNull();
 			continue;
 		}
-		Identifier key(entry.GetValue().GetString());
+		Identifier key(entry.GetValue().AsView());
 		Value val;
 		if (!FunctionSetting(function_path, key, val) && !context.TryGetCurrentSetting(role, key, val)) {
 			throw Catalog::UnrecognizedConfigurationError(context, key);
@@ -93,7 +95,7 @@ void CurrentSettingDynamic(DataChunk &args, ExpressionState &state, Vector &resu
 	}
 }
 
-unique_ptr<FunctionData> CurrentSettingBind(BindScalarFunctionInput &input) {
+std::unique_ptr<FunctionData> CurrentSettingBind(BindScalarFunctionInput &input) {
 	auto &context = input.GetClientContext();
 	auto &bound_function = input.GetBoundFunction();
 	auto &key_child = input.GetArguments()[0];
@@ -101,10 +103,14 @@ unique_ptr<FunctionData> CurrentSettingBind(BindScalarFunctionInput &input) {
 	if (!key_child->HasParameter() && !key_child->IsFoldable()) {
 		bound_function.SetFunctionCallback(CurrentSettingDynamic);
 		bound_function.SetReturnType(LogicalType::VARCHAR);
-		return make_uniq<FunctionSettingsBindData>(std::move(function_path));
+		return std::make_unique<FunctionSettingsBindData>(std::move(function_path));
 	}
 
-	auto key_val = input.GetNonNullConstant(0);
+	auto key_val = input.GetConstant(0);
+	if (key_val.IsNull()) {
+		bound_function.SetReturnType(LogicalType::VARCHAR);
+		return std::make_unique<CurrentSettingBindData>(Value(LogicalType::VARCHAR));
+	}
 	auto key = key_val.GetValue<Identifier>();
 	if (key.empty()) {
 		throw ParserException("Key name for current_setting must not be empty");
@@ -116,7 +122,7 @@ unique_ptr<FunctionData> CurrentSettingBind(BindScalarFunctionInput &input) {
 
 	val = Settings::FormatDisplayValue(context, val);
 	bound_function.SetReturnType(val.type());
-	return make_uniq<CurrentSettingBindData>(val);
+	return std::make_unique<CurrentSettingBindData>(val);
 }
 
 } // namespace

@@ -1,12 +1,12 @@
 #include "iresearch/function/window/window_naive_aggregator.hpp"
-#include "iresearch/common/sorting/sort.hpp"
 #include "iresearch/function/window/window_collection.hpp"
 #include "iresearch/function/window/window_shared_expressions.hpp"
-#include "iresearch/planner/expression/bound_reference_expression.hpp"
+#include "iresearch/function/window/window_token_tree.hpp"
 #include "iresearch/planner/expression/bound_window_expression.hpp"
 #include "iresearch/function/window/window_aggregate_function.hpp"
 #include "iresearch/common/enums/window_aggregation_mode.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/container/flat_hash_set.h>
 
 namespace duckdb {
@@ -17,12 +17,25 @@ namespace duckdb {
 WindowNaiveAggregator::WindowNaiveAggregator(const WindowAggregateExecutor &executor, WindowSharedExpressions &shared)
     : WindowAggregator(executor.wexpr, shared), executor(executor) {
 	for (const auto &order : wexpr.ArgOrders()) {
-		arg_order_idx.emplace_back(shared.RegisterCollection(order.expression, false));
+		arg_order_idx.emplace_back(shared.RegisterSink(order.expression));
 	}
 }
 
 WindowNaiveAggregator::~WindowNaiveAggregator() {
 }
+
+class WindowNaiveGlobalState : public WindowAggregatorGlobalState {
+public:
+	WindowNaiveGlobalState(ClientContext &client, const WindowNaiveAggregator &aggregator, const idx_t group_count)
+	    : WindowAggregatorGlobalState(client, aggregator, group_count) {
+		if (!aggregator.arg_order_idx.empty()) {
+			arg_order = std::make_unique<WindowTokenTree>(client, aggregator.wexpr.ArgOrders(), aggregator.arg_order_idx,
+			                                              group_count);
+		}
+	}
+
+	std::unique_ptr<WindowTokenTree> arg_order;
+};
 
 class WindowNaiveLocalState : public WindowAggregatorLocalState {
 public:
@@ -50,14 +63,20 @@ public:
 
 	using RowSet = absl::flat_hash_set<HashedRow, HashRow, EqualRow>;
 
-	WindowNaiveLocalState(ExecutionContext &context, const WindowNaiveAggregator &aggregator);
+	using OrderedRow = std::pair<idx_t, idx_t>;
+
+	WindowNaiveLocalState(ExecutionContext &context, const WindowNaiveAggregator &aggregator,
+	                      const WindowNaiveGlobalState &gstate);
 
 	void Finalize(ExecutionContext &context, WindowAggregatorGlobalState &gastate, CollectionPtr collection) override;
 
-	void Evaluate(ExecutionContext &context, const WindowAggregatorGlobalState &gsink, const DataChunk &bounds,
-	              Vector &result, idx_t count, idx_t row_idx, InterruptState &interrupt);
+	void Evaluate(ExecutionContext &context, const WindowNaiveGlobalState &gsink, const DataChunk &bounds,
+	              Vector &result, idx_t count, idx_t row_idx);
+
+	std::unique_ptr<LocalSinkState> arg_order;
 
 protected:
+	void OrderRows(const WindowNaiveGlobalState &gsink);
 	//! Flush the accumulated intermediate states into the result states
 	void FlushStates(const WindowAggregatorGlobalState &gsink);
 
@@ -69,7 +88,7 @@ protected:
 	//! The global state
 	const WindowNaiveAggregator &aggregator;
 	//! Data pointer that contains a vector of states, used for row aggregation
-	vector<data_t> state;
+	std::vector<data_t> state;
 	//! Reused result state container for the aggregate
 	Vector statef;
 	//! A vector of pointers to "state", used for buffering intermediate aggregates
@@ -85,22 +104,17 @@ protected:
 	//! The optional hash table used for DISTINCT
 	Vector hashes;
 	//! The state used for comparing the collection across chunk boundaries
-	unique_ptr<WindowCursor> comparer;
+	std::unique_ptr<WindowCursor> comparer;
 
-	//! The state used for scanning ORDER BY values from the collection
-	unique_ptr<Sort> sort;
-	//! The order by collection
-	unique_ptr<WindowCursor> arg_orderer;
-	//! Reusable sort key chunk
-	DataChunk orderby_sink;
-	//! Reusable sort payload chunk
-	DataChunk orderby_scan;
-	//! Reusable sort key slicer
-	SelectionVector orderby_sel;
+	std::vector<OrderedRow> ordered_rows;
+	FrameBounds ordered_frame;
 };
 
-WindowNaiveLocalState::WindowNaiveLocalState(ExecutionContext &context, const WindowNaiveAggregator &aggregator)
-    : WindowAggregatorLocalState(context), aggregator(aggregator), state(aggregator.state_size * STANDARD_VECTOR_SIZE),
+WindowNaiveLocalState::WindowNaiveLocalState(ExecutionContext &context, const WindowNaiveAggregator &aggregator,
+                                             const WindowNaiveGlobalState &gstate)
+    : WindowAggregatorLocalState(context),
+      arg_order(gstate.arg_order ? gstate.arg_order->GetLocalState(context) : nullptr), aggregator(aggregator),
+      state(aggregator.state_size * STANDARD_VECTOR_SIZE),
       statef(LogicalType::POINTER), statep((LogicalType::POINTER)), flush_count(0), hashes(LogicalType::HASH) {
 	InitSubFrames(frames, aggregator.exclude_mode);
 
@@ -124,31 +138,7 @@ void WindowNaiveLocalState::Finalize(ExecutionContext &context, WindowAggregator
 
 	//	Set up the comparison scanner just in case
 	if (!comparer) {
-		comparer = make_uniq<WindowCursor>(*collection, aggregator.child_idx);
-	}
-
-	//	Set up the argument ORDER BY scanner if needed
-	if (!aggregator.arg_order_idx.empty() && !arg_orderer) {
-		arg_orderer = make_uniq<WindowCursor>(*collection, aggregator.arg_order_idx);
-		auto input_types = arg_orderer->chunk.GetTypes();
-		input_types.emplace_back(LogicalType::UBIGINT);
-		orderby_sink.Initialize(BufferAllocator::Get(gastate.client), input_types);
-
-		//	The sort expressions have already been computed, so we just need to reference them
-		vector<BoundOrderByNode> orders;
-		for (const auto &order_by : aggregator.wexpr.ArgOrders()) {
-			auto order = order_by.Copy();
-			const auto &type = order.expression->GetReturnType();
-			order.expression = make_uniq<BoundReferenceExpression>(type, orders.size());
-			orders.emplace_back(std::move(order));
-		}
-
-		//	We only want the row numbers
-		vector<idx_t> projection_map(1, input_types.size() - 1);
-		orderby_scan.Initialize(BufferAllocator::Get(gastate.client), {input_types.back()});
-		sort = make_uniq<Sort>(context.client, orders, input_types, projection_map);
-
-		orderby_sel.Initialize();
+		comparer = std::make_unique<WindowCursor>(*collection, aggregator.child_idx);
 	}
 
 	// Initialise the chunks
@@ -222,9 +212,37 @@ bool WindowNaiveLocalState::KeyEqual(const idx_t &lidx, const idx_t &ridx) {
 	return true;
 }
 
-void WindowNaiveLocalState::Evaluate(ExecutionContext &context, const WindowAggregatorGlobalState &gsink,
-                                     const DataChunk &bounds, Vector &result, idx_t count, idx_t row_idx,
-                                     InterruptState &interrupt) {
+void WindowNaiveLocalState::OrderRows(const WindowNaiveGlobalState &gsink) {
+	const auto &arg_order = *gsink.arg_order;
+	const auto &filter_mask = gsink.filter_mask;
+
+	static constexpr idx_t MAX_INSERTS = 16;
+	const auto frame = frames.size() == 1 ? frames[0] : FrameBounds();
+	if (ordered_frame.start <= frame.start && frame.start < ordered_frame.end && ordered_frame.end <= frame.end &&
+	    frame.end - ordered_frame.end <= MAX_INSERTS) {
+		std::erase_if(ordered_rows, [&](const OrderedRow &row) { return row.second < frame.start; });
+		for (auto f = ordered_frame.end; f < frame.end; ++f) {
+			if (filter_mask.RowIsValid(f)) {
+				const OrderedRow row(arg_order.Token(f), f);
+				ordered_rows.insert(absl::c_upper_bound(ordered_rows, row), row);
+			}
+		}
+	} else {
+		ordered_rows.clear();
+		for (const auto &part : frames) {
+			for (auto f = part.start; f < part.end; ++f) {
+				if (filter_mask.RowIsValid(f)) {
+					ordered_rows.emplace_back(arg_order.Token(f), f);
+				}
+			}
+		}
+		absl::c_sort(ordered_rows);
+	}
+	ordered_frame = frame;
+}
+
+void WindowNaiveLocalState::Evaluate(ExecutionContext &context, const WindowNaiveGlobalState &gsink,
+                                     const DataChunk &bounds, Vector &result, idx_t count, idx_t row_idx) {
 	const auto &aggr = gsink.aggr;
 	auto &filter_mask = gsink.filter_mask;
 	const auto types = cursor->chunk.GetTypes();
@@ -234,6 +252,26 @@ void WindowNaiveLocalState::Evaluate(ExecutionContext &context, const WindowAggr
 
 	RowSet row_set(STANDARD_VECTOR_SIZE, HashRow(), EqualRow(*this));
 
+	const auto update = [&](data_ptr_t agg_state, const idx_t f) {
+		//	Seek to the current position
+		if (!cursor->RowIsVisible(f)) {
+			//	We need to flush when we cross a chunk boundary
+			FlushStates(gsink);
+			cursor->Seek(f);
+		}
+
+		//	Filter out duplicates
+		if (aggr.IsDistinct() && !row_set.insert(HashedRow {f, Hash(f)}).second) {
+			return;
+		}
+
+		pdata[flush_count] = agg_state;
+		update_sel[flush_count++] = cursor->RowOffset(f);
+		if (flush_count >= STANDARD_VECTOR_SIZE) {
+			FlushStates(gsink);
+		}
+	};
+
 	AggregateStateInput state_input(aggr.function, aggr.GetFunctionData());
 	WindowAggregator::EvaluateSubFrames(bounds, aggregator.exclude_mode, count, row_idx, frames, [&](idx_t rid) {
 		data_ptr_t agg_state = fdata[rid];
@@ -242,81 +280,10 @@ void WindowNaiveLocalState::Evaluate(ExecutionContext &context, const WindowAggr
 		//	Reset the DISTINCT hash table
 		row_set.clear();
 
-		// 	Sort the input rows by the argument
-		if (arg_orderer) {
-			auto global_sink = sort->GetGlobalSinkState(context.client);
-			auto local_sink = sort->GetLocalSinkState(context);
-			OperatorSinkInput sink {*global_sink, *local_sink, interrupt};
-
-			idx_t orderby_count = 0;
-			auto orderby_row = FlatVector::GetDataMutable<idx_t>(orderby_sink.data.back());
-			for (const auto &frame : frames) {
-				for (auto f = frame.start; f < frame.end; ++f) {
-					//	FILTER before the ORDER BY
-					if (!filter_mask.RowIsValid(f)) {
-						continue;
-					}
-
-					if (!arg_orderer->RowIsVisible(f) || orderby_count >= STANDARD_VECTOR_SIZE) {
-						if (orderby_count) {
-							for (column_t c = 0; c < arg_orderer->chunk.ColumnCount(); ++c) {
-								orderby_sink.data[c].Reference(arg_orderer->chunk.data[c]);
-							}
-							orderby_sink.Slice(orderby_sel, orderby_count);
-							sort->Sink(context, orderby_sink, sink);
-							orderby_sink.Reset();
-						}
-						orderby_count = 0;
-						arg_orderer->Seek(f);
-						//	Fill in the row numbers
-						for (idx_t i = 0; i < arg_orderer->chunk.size(); ++i) {
-							orderby_row[i] = arg_orderer->state.current_row_index + i;
-						}
-					}
-					orderby_sel.set_index(orderby_count++, arg_orderer->RowOffset(f));
-				}
-			}
-			if (orderby_count) {
-				for (column_t c = 0; c < arg_orderer->chunk.ColumnCount(); ++c) {
-					orderby_sink.data[c].Reference(arg_orderer->chunk.data[c]);
-				}
-				orderby_sink.Slice(orderby_sel, orderby_count);
-				sort->Sink(context, orderby_sink, sink);
-				orderby_sink.Reset();
-			}
-
-			OperatorSinkCombineInput combine {*global_sink, *local_sink, interrupt};
-			sort->Combine(context, combine);
-
-			OperatorSinkFinalizeInput finalize {*global_sink, interrupt};
-			sort->Finalize(context.client, finalize);
-
-			auto global_source = sort->GetGlobalSourceState(context.client, *global_sink);
-			auto local_source = sort->GetLocalSourceState(context, *global_source);
-			OperatorSourceInput source {*global_source, *local_source, interrupt};
-			orderby_scan.Reset();
-			for (; SourceResultType::FINISHED != sort->GetData(context, orderby_scan, source); orderby_scan.Reset()) {
-				orderby_row = FlatVector::GetDataMutable<idx_t>(orderby_scan.data[0]);
-				for (idx_t i = 0; i < orderby_scan.size(); ++i) {
-					const auto f = orderby_row[i];
-					//	Seek to the current position
-					if (!cursor->RowIsVisible(f)) {
-						//	We need to flush when we cross a chunk boundary
-						FlushStates(gsink);
-						cursor->Seek(f);
-					}
-
-					//	Filter out duplicates
-					if (aggr.IsDistinct() && !row_set.insert(HashedRow {f, Hash(f)}).second) {
-						continue;
-					}
-
-					pdata[flush_count] = agg_state;
-					update_sel[flush_count++] = cursor->RowOffset(f);
-					if (flush_count >= STANDARD_VECTOR_SIZE) {
-						FlushStates(gsink);
-					}
-				}
+		if (gsink.arg_order) {
+			OrderRows(gsink);
+			for (const auto &row : ordered_rows) {
+				update(agg_state, row.second);
 			}
 			return;
 		}
@@ -324,26 +291,8 @@ void WindowNaiveLocalState::Evaluate(ExecutionContext &context, const WindowAggr
 		//	Just update the aggregate with the unfiltered input rows
 		for (const auto &frame : frames) {
 			for (auto f = frame.start; f < frame.end; ++f) {
-				if (!filter_mask.RowIsValid(f)) {
-					continue;
-				}
-
-				//	Seek to the current position
-				if (!cursor->RowIsVisible(f)) {
-					//	We need to flush when we cross a chunk boundary
-					FlushStates(gsink);
-					cursor->Seek(f);
-				}
-
-				//	Filter out duplicates
-				if (aggr.IsDistinct() && !row_set.insert(HashedRow {f, Hash(f)}).second) {
-					continue;
-				}
-
-				pdata[flush_count] = agg_state;
-				update_sel[flush_count++] = cursor->RowOffset(f);
-				if (flush_count >= STANDARD_VECTOR_SIZE) {
-					FlushStates(gsink);
+				if (filter_mask.RowIsValid(f)) {
+					update(agg_state, f);
 				}
 			}
 		}
@@ -359,20 +308,47 @@ void WindowNaiveLocalState::Evaluate(ExecutionContext &context, const WindowAggr
 	//	Destruct the result aggregates
 	if (aggr.function.HasStateDestructorCallback()) {
 		aggr.function.GetStateDestructorCallback()(statef, aggr_input_data, count);
-		allocator.FreeAll();
+		allocator.Destroy();
 	}
 }
 
-unique_ptr<LocalSinkState> WindowNaiveAggregator::GetLocalState(ExecutionContext &context,
+std::unique_ptr<LocalSinkState> WindowNaiveAggregator::GetLocalState(ExecutionContext &context,
                                                                 const GlobalSinkState &gstate) const {
-	return make_uniq<WindowNaiveLocalState>(context, *this);
+	return std::make_unique<WindowNaiveLocalState>(context, *this, gstate.Cast<WindowNaiveGlobalState>());
+}
+
+std::unique_ptr<GlobalSinkState> WindowNaiveAggregator::GetGlobalState(ClientContext &client, const idx_t group_count,
+                                                                       const ValidityMask &) const {
+	return std::make_unique<WindowNaiveGlobalState>(client, *this, group_count);
+}
+
+void WindowNaiveAggregator::Sink(ExecutionContext &context, DataChunk &sink_chunk, DataChunk &coll_chunk,
+                                 idx_t input_idx, optional_ptr<SelectionVector> filter_sel, idx_t filtered,
+                                 OperatorSinkInput &sink) {
+	WindowAggregator::Sink(context, sink_chunk, coll_chunk, input_idx, filter_sel, filtered, sink);
+
+	auto &arg_order = sink.local_state.Cast<WindowNaiveLocalState>().arg_order;
+	if (arg_order) {
+		auto &order_state = arg_order->Cast<WindowMergeSortTreeLocalState>();
+		order_state.Sink(context, sink_chunk, input_idx, nullptr, 0, sink.interrupt_state);
+	}
+}
+
+void WindowNaiveAggregator::Finalize(ExecutionContext &context, CollectionPtr collection, const FrameStats &stats,
+                                     OperatorSinkInput &sink) {
+	WindowAggregator::Finalize(context, collection, stats, sink);
+
+	auto &arg_order = sink.local_state.Cast<WindowNaiveLocalState>().arg_order;
+	if (arg_order) {
+		arg_order->Cast<WindowMergeSortTreeLocalState>().Finalize(context, sink.interrupt_state);
+	}
 }
 
 void WindowNaiveAggregator::Evaluate(ExecutionContext &context, const DataChunk &bounds, Vector &result, idx_t count,
                                      idx_t row_idx, OperatorSinkInput &sink) const {
-	const auto &gnstate = sink.global_state.Cast<WindowAggregatorGlobalState>();
+	const auto &gnstate = sink.global_state.Cast<WindowNaiveGlobalState>();
 	auto &lnstate = sink.local_state.Cast<WindowNaiveLocalState>();
-	lnstate.Evaluate(context, gnstate, bounds, result, count, row_idx, sink.interrupt_state);
+	lnstate.Evaluate(context, gnstate, bounds, result, count, row_idx);
 }
 
 bool WindowNaiveAggregator::CanAggregate(const BoundWindowExpression &wexpr) {

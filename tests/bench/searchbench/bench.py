@@ -8,6 +8,7 @@ class SearchBench(api.SqlBenchmark):
     name = "searchbench"
     scales = {"smoke": 10_000_000, "ci": 100_000_000, "1b": None}
     large_scale = "1b"
+    published_rows = True
     cost = {"smoke": 600.0, "ci": 1800.0, "1b": 7200.0}
     disk_gb = {"smoke": (0.5, 3.0), "ci": (4.5, 15.0), "1b": (42.0, 125.0)}
 
@@ -37,3 +38,15 @@ class SearchBench(api.SqlBenchmark):
 
     def substitutions(self, env):
         return {"files": api.sql_string(self.parquet)}
+
+    def published(self, run):
+        checkout = run.clone("searchbench", "lib", "serenedb")
+        run.takes(checkout / "serenedb", "SERENED_BIN")
+        python = run.venv(run.work / "venv", "-r", str(checkout / "lib" / "requirements.txt"))
+        measured = run.work / "results.json"
+        measured.unlink(missing_ok=True)
+        run.sh(["./benchmark.sh", "--index"], checkout / "serenedb",
+               {"SERENED_BIN": run.binary(), "SEARCHBENCH_DATASET": f"otel_logs_{run.scale}",
+                "SEARCHBENCH_DATA_DIR": str(run.work / "data"), "SEARCHBENCH_RESULTS": str(measured),
+                "SEARCHBENCH_PYTHON": str(python)})
+        return run.load(measured)

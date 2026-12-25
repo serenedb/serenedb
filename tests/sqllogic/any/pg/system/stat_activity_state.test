@@ -82,3 +82,16 @@ idle	t	t
 
 statement ok
 DROP TABLE stat_activity_holder;
+
+
+statement ok
+SET application_name = '';
+
+
+query
+SELECT application_name IS NULL AS app_null, application_name = '' AS app_empty
+FROM pg_stat_activity
+WHERE pid = pg_backend_pid();
+----
+app_null	app_empty
+f	t

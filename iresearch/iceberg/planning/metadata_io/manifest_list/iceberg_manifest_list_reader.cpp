@@ -1,10 +1,11 @@
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/iceberg/planning/metadata_io/manifest/iceberg_manifest_reader.hpp"
 #include "iresearch/iceberg/planning/metadata_io/manifest_list/iceberg_manifest_list_reader.hpp"
 #include "iresearch/iceberg/core/metadata/manifest/iceberg_manifest_list.hpp"
 
 #include "iresearch/common/vector/vector_iterator.hpp"
 #include "iresearch/common/vector/struct_vector.hpp"
-#include "iresearch/common/optional.hpp"
+#include <optional>
 
 namespace duckdb {
 
@@ -32,7 +33,7 @@ static T ReadRequiredField(const char *name, const typename VectorIterator<T>::V
 }
 
 template <class T>
-static optional<T> ReadOptionalField(const typename VectorIterator<T>::ValueEntry &entry) {
+static std::optional<T> ReadOptionalField(const typename VectorIterator<T>::ValueEntry &entry) {
 	if (entry.IsValid()) {
 		return entry.GetValueUnsafe();
 	}
@@ -40,9 +41,9 @@ static optional<T> ReadOptionalField(const typename VectorIterator<T>::ValueEntr
 }
 
 template <class T>
-static optional<idx_t> ReadOptionalCount(const char *name, const typename VectorIterator<T>::ValueEntry &entry) {
+static std::optional<idx_t> ReadOptionalCount(const char *name, const typename VectorIterator<T>::ValueEntry &entry) {
 	if (!entry.IsValid()) {
-		return nullopt;
+		return std::nullopt;
 	}
 	auto value = entry.GetValueUnsafe();
 	if (value < 0) {
@@ -52,7 +53,7 @@ static optional<idx_t> ReadOptionalCount(const char *name, const typename Vector
 }
 
 void ManifestListReader::ReadChunk(DataChunk &chunk, idx_t table_format_version,
-                                   vector<IcebergManifestListEntry> &result) {
+                                   std::vector<IcebergManifestListEntry> &result) {
 	auto count = chunk.size();
 
 	//! Setup logic
@@ -98,13 +99,13 @@ void ManifestListReader::ReadChunk(DataChunk &chunk, idx_t table_format_version,
 	auto partitions_entries = partitions.Values<VectorListType<VectorStructType<bool, bool, string_t, string_t>>>();
 
 	optional_ptr<Vector> content;
-	optional<VectorIterator<int32_t>> content_entries;
+	std::optional<VectorIterator<int32_t>> content_entries;
 
 	optional_ptr<Vector> sequence_number;
-	optional<VectorIterator<int64_t>> sequence_number_entries;
+	std::optional<VectorIterator<int64_t>> sequence_number_entries;
 
 	optional_ptr<Vector> min_sequence_number;
-	optional<VectorIterator<int64_t>> min_sequence_number_entries;
+	std::optional<VectorIterator<int64_t>> min_sequence_number_entries;
 	if (table_format_version >= 2) {
 		content = chunk.data[vector_index++];
 		sequence_number = chunk.data[vector_index++];
@@ -115,16 +116,17 @@ void ManifestListReader::ReadChunk(DataChunk &chunk, idx_t table_format_version,
 	}
 
 	optional_ptr<Vector> first_row_id;
-	optional<VectorIterator<int64_t>> first_row_id_entries;
+	std::optional<VectorIterator<int64_t>> first_row_id_entries;
 	if (table_format_version >= 3) {
 		first_row_id = chunk.data[vector_index++];
 		first_row_id_entries.emplace(first_row_id->Values<int64_t>());
 	}
 
 	//! Conversion logic
+	irs::containers::ReserveMore(result, count);
 	for (idx_t i = 0; i < count; i++) {
-		auto manifest_path = ReadRequiredField<string_t>("manifest_path", manifest_path_entries[i]).GetString();
-		IcebergManifestFile manifest(manifest_path);
+		IcebergManifestFile manifest(
+		    ReadRequiredField<string_t>("manifest_path", manifest_path_entries[i]).GetString());
 		manifest.manifest_length = ReadRequiredField<int64_t>("manifest_length", manifest_length_entries[i]);
 		manifest.added_snapshot_id = ReadRequiredField<int64_t>("added_snapshot_id", added_snapshot_id_entries[i]);
 		manifest.partition_spec_id = ReadRequiredField<int32_t>("partition_spec_id", partition_spec_id_entries[i]);
@@ -168,6 +170,7 @@ void ManifestListReader::ReadChunk(DataChunk &chunk, idx_t table_format_version,
 		if (partition_entry.IsValid()) {
 			manifest.partitions.has_partitions = true;
 			auto &summaries = manifest.partitions.field_summary;
+			summaries.reserve(partition_entry.GetListLength());
 			for (const auto summary_entry : partition_entry.GetChildValues()) {
 				FieldSummary summary;
 				auto contains_null_entry = summary_entry.template GetChildValue<0>();

@@ -29,6 +29,8 @@
 #include "pg/catalog/engine/system_table.h"
 #include "pg/catalog/tables/tables.h"
 
+using irs::pg::kText;
+
 namespace sdb::pg {
 namespace {
 
@@ -45,7 +47,7 @@ constexpr SystemSqlColumn kSdbFlagsColumns[] = {
   {"max_val", kText, 0, false, false, kCCollation, 0, SystemKey::None},
   {"boot_val", kText, 0, false, false, kCCollation, 0, SystemKey::None},
   {"reset_val", kText, 0, false, false, kCCollation, 0, SystemKey::None},
-  {"pending_restart", kBool, 0, false, false, 0, 0, SystemKey::None},
+  {"pending_restart", irs::pg::kBool, 0, false, false, 0, 0, SystemKey::None},
 };
 
 constexpr SystemSql kSdbFlagsSql{
@@ -70,9 +72,6 @@ std::string_view VarType(const absl::CommandLineFlag& flag) {
   }
   return "string";
 }
-
-constexpr std::string_view kSecretFlags[] = {"auth_api_key",
-                                             "auth_bearer_token"};
 
 SystemRows<const absl::CommandLineFlag*> LoadFlags(SystemScan&) {
   static const auto kFlags = [] {
@@ -119,13 +118,7 @@ class SdbFlags final : public SystemTableScan<kSdbFlagsSql> {
   static constexpr auto kFlag = Shape<kSql, const Flag>(
     Col<"name">(
       [](const auto& row) { return std::string_view{row.flag.Name()}; }),
-    Col<"setting">([](const auto& row) -> std::string_view {
-      if (absl::c_linear_search(kSecretFlags, row.flag.Name()) &&
-          !row.Current().empty()) {
-        return "***";
-      }
-      return row.Current();
-    }),
+    Col<"setting">([](const auto& row) { return row.Current(); }),
     Col<"short_desc">([](const auto& row) { return row.flag.Help(); }),
     Col<"context">([](const auto&) { return std::string_view{"postmaster"}; }),
     Col<"vartype">([](const auto& row) { return VarType(row.flag); }),

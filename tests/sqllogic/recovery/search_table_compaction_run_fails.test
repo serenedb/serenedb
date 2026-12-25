@@ -1,0 +1,78 @@
+statement ok
+CREATE TABLE cf (id INT PRIMARY KEY, body TEXT) WITH (compaction_interval = 0, segment_memory_max = 1)
+
+
+statement ok
+INSERT INTO cf SELECT i, 'fox dog' FROM generate_series(1, 100) s(i)
+
+
+statement ok
+VACUUM (FLUSH_TABLE) cf
+
+
+statement ok
+INSERT INTO cf SELECT i, 'fox dog' FROM generate_series(101, 200) s(i)
+
+
+statement ok
+VACUUM (FLUSH_TABLE) cf
+
+
+statement ok
+INSERT INTO cf SELECT i, 'fox dog' FROM generate_series(201, 300) s(i)
+
+
+statement ok
+VACUUM (FLUSH_TABLE) cf
+
+
+statement ok
+INSERT INTO cf SELECT i, 'fox dog' FROM generate_series(301, 400) s(i)
+
+
+statement ok
+VACUUM (FLUSH_TABLE) cf
+
+
+query
+SELECT count(DISTINCT row_group_id) AS segments FROM pragma_storage_info('cf') WHERE column_name = 'id';
+----
+segments
+4
+
+
+statement ok
+SET sdb_faults = 'SearchCompactionTask::compactUnsafe'
+
+
+statement ok
+ALTER TABLE cf SET (compaction_interval = 100)
+
+
+statement ok
+SELECT pg_sleep(2)
+
+
+query
+SELECT count(DISTINCT row_group_id) AS segments FROM pragma_storage_info('cf') WHERE column_name = 'id';
+----
+segments
+4
+
+
+statement ok
+SET sdb_faults = '-SearchCompactionTask::compactUnsafe'
+
+
+query ok retry 480 backoff 250ms
+SELECT count(DISTINCT row_group_id) AS segments FROM pragma_storage_info('cf') WHERE column_name = 'id';
+----
+segments
+1
+
+
+query
+SELECT count(*) AS n FROM cf;
+----
+n
+400

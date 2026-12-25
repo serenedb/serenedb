@@ -11,11 +11,13 @@
 #include "iresearch/common/constants.hpp"
 #include "iresearch/common/optional_ptr.hpp"
 #include "iresearch/common/identifier.hpp"
-#include "iresearch/common/vector.hpp"
+#include <vector>
 #include "iresearch/common/helper.hpp"
 #include "iresearch/common/atomic.hpp"
 
+#include <absl/base/attributes.h>
 #include <limits>
+#include <magic_enum/magic_enum.hpp>
 
 namespace duckdb {
 
@@ -31,9 +33,9 @@ class CoordinateReferenceSystem;
 struct string_t; // NOLINT: mimic std casing
 
 template <class T>
-using child_list_t = vector<std::pair<Identifier, T>>;
+using child_list_t = std::vector<std::pair<Identifier, T>>;
 template <class T>
-using buffer_ptr = shared_ptr<T>;
+using buffer_ptr = std::shared_ptr<T>;
 
 template <class... Args>
 struct VectorStructType;
@@ -46,7 +48,7 @@ struct VectorVariantType;
 
 template <class T, typename... ARGS>
 buffer_ptr<T> make_buffer(ARGS &&...args) { // NOLINT: mimic std casing
-	return make_shared_ptr<T>(std::forward<ARGS>(args)...);
+	return std::make_shared<T>(std::forward<ARGS>(args)...);
 }
 
 struct list_entry_t { // NOLINT: mimic std casing
@@ -252,7 +254,6 @@ enum class LogicalTypeId : uint8_t {
 	MAP = 102,
 	TABLE = 103,
 	ENUM = 104,
-	LEGACY_AGGREGATE_STATE = 105,
 	LAMBDA = 106,
 	UNION = 107,
 	ARRAY = 108,
@@ -272,7 +273,6 @@ enum class LogicalTypeInfoType : uint8_t {
 	STRUCT_TYPE_INFO = 5,
 	ENUM_TYPE_INFO = 6,
 	UNBOUND_TYPE_INFO = 7,
-	LEGACY_AGGREGATE_STATE_TYPE_INFO = 8,
 	ARRAY_TYPE_INFO = 9,
 	ANY_TYPE_INFO = 10,
 	INTEGER_LITERAL_TYPE_INFO = 11,
@@ -284,7 +284,7 @@ enum class LogicalTypeInfoType : uint8_t {
 //! Once adopted by a LogicalType the info is shared and only ever accessed as const.
 struct LogicalTypeInfo {
 	explicit LogicalTypeInfo(LogicalTypeInfoType type) noexcept;
-	explicit LogicalTypeInfo(LogicalTypeInfoType type, string alias);
+	explicit LogicalTypeInfo(LogicalTypeInfoType type, std::string alias);
 	virtual ~LogicalTypeInfo();
 
 	// the 1-byte fields and the ref count are declared first so they pack into one word after the vtable pointer
@@ -298,11 +298,11 @@ private:
 	//! Immortal infos (e.g. the one behind LogicalType::INTEGER) are shared without ref-counting and never freed.
 	bool immortal = false;
 	//! Atomic intrusive ref-count. This comes after the other members to avoid extra padding.
-	mutable atomic<uint32_t> ref_count {0};
+	mutable std::atomic<uint32_t> ref_count {0};
 
 public:
-	string alias;
-	unique_ptr<ExtensionTypeInfo> extension_info;
+	std::string alias;
+	std::unique_ptr<ExtensionTypeInfo> extension_info;
 
 protected:
 	// copy	constructor (protected)
@@ -333,9 +333,9 @@ public:
 	bool Equals(const LogicalTypeInfo &other) const;
 
 	virtual void Serialize(Serializer &serializer) const;
-	static unique_ptr<LogicalTypeInfo> Deserialize(Deserializer &source);
+	static std::unique_ptr<LogicalTypeInfo> Deserialize(Deserializer &source);
 	//! Creates an unshared copy of the info - nested types are shared with the original
-	virtual unique_ptr<LogicalTypeInfo> Copy() const;
+	virtual std::unique_ptr<LogicalTypeInfo> Copy() const;
 	//! Copy the base fields (alias, extension info) into "target" - used by Copy implementations that
 	//! reconstruct the type info instead of copy-constructing it
 	void CopyBaseInfo(LogicalTypeInfo &target) const;
@@ -358,7 +358,7 @@ protected:
 struct LogicalType {
 	DUCKDB_API LogicalType();
 	DUCKDB_API LogicalType(LogicalTypeId id); // NOLINT: Allow implicit conversion from `LogicalTypeId`
-	DUCKDB_API LogicalType(LogicalTypeId id, unique_ptr<LogicalTypeInfo> type_info);
+	DUCKDB_API LogicalType(LogicalTypeId id, std::unique_ptr<LogicalTypeInfo> type_info);
 	inline LogicalType(const LogicalType &other) : type_info_(other.type_info_) {
 		type_info_.get().AddRef();
 	}
@@ -437,7 +437,7 @@ struct LogicalType {
 	static bool TypeIsTimestamp(const LogicalType &type) {
 		return TypeIsTimestamp(type.id());
 	}
-	DUCKDB_API string ToString() const;
+	DUCKDB_API std::string ToString() const;
 	DUCKDB_API bool IsIntegral() const;
 	DUCKDB_API bool IsFloating() const;
 	DUCKDB_API bool IsNumeric() const;
@@ -445,14 +445,14 @@ struct LogicalType {
 	DUCKDB_API bool IsTemporal() const;
 	DUCKDB_API hash_t Hash() const;
 	//! Returns a copy of this type with "alias" as its alias - never modifies types that share our type info
-	DUCKDB_API LogicalType WithAlias(string alias) const;
+	DUCKDB_API LogicalType WithAlias(std::string alias) const;
 	DUCKDB_API bool HasAlias() const;
-	DUCKDB_API string GetAlias() const;
+	DUCKDB_API std::string GetAlias() const;
 
 	DUCKDB_API bool HasExtensionInfo() const;
 	DUCKDB_API optional_ptr<const ExtensionTypeInfo> GetExtensionInfo() const;
 	//! Returns a copy of this type with "info" as its extension info - never modifies types that share our type info
-	DUCKDB_API LogicalType WithExtensionInfo(unique_ptr<ExtensionTypeInfo> info) const;
+	DUCKDB_API LogicalType WithExtensionInfo(std::unique_ptr<ExtensionTypeInfo> info) const;
 
 	//! Returns the maximum logical type when combining the two types - or throws an exception if combining is not
 	//! possible
@@ -460,12 +460,8 @@ struct LogicalType {
 	                                             const LogicalType &right);
 	DUCKDB_API static bool TryGetMaxLogicalType(ClientContext &context, const LogicalType &left,
 	                                            const LogicalType &right, LogicalType &result);
-	DUCKDB_API static bool TryGetMaxLogicalTypeUnchecked(ClientContext &context, const LogicalType &left,
-	                                                     const LogicalType &right, LogicalType &result);
-	//! Variant of TryGetMaxLogicalTypeUnchecked for call-sites that have no ClientContext available; uses only the
-	//! built-in CastRules (no extension-registered casts).
-	DUCKDB_API static bool DefaultTryGetMaxLogicalTypeUnchecked(const LogicalType &left, const LogicalType &right,
-	                                                            LogicalType &result);
+	DUCKDB_API static bool DefaultTryGetMaxLogicalType(const LogicalType &left, const LogicalType &right,
+	                                                   LogicalType &result);
 	//! Forcibly returns a maximum logical type - similar to MaxLogicalType but never throws. As a fallback either left
 	//! or right are returned.
 	DUCKDB_API static LogicalType ForceMaxLogicalType(ClientContext &context, const LogicalType &left,
@@ -500,7 +496,7 @@ private:
 	explicit LogicalType(const LogicalTypeInfo &type_info) : type_info_(type_info) {
 	}
 
-	const_reference<LogicalTypeInfo> type_info_; // NOLINT: allow this naming for legacy reasons
+	std::reference_wrapper<const LogicalTypeInfo> type_info_; // NOLINT: allow this naming for legacy reasons
 
 private:
 	//! The immortal type info of a type without parameters - created once per id
@@ -508,9 +504,9 @@ private:
 	//! The builtin info for an id, or nullptr for an invalid id - creating the builtins never allocates, so cannot fail
 	static const LogicalTypeInfo *TryGetBuiltinTypeInfo(LogicalTypeId id) noexcept;
 	//! Takes ownership of a new info for a type with the given id - or returns the builtin info if there is none
-	static const LogicalTypeInfo &AdoptNewTypeInfo(LogicalTypeId id, unique_ptr<LogicalTypeInfo> type_info);
+	static const LogicalTypeInfo &AdoptNewTypeInfo(LogicalTypeId id, std::unique_ptr<LogicalTypeInfo> type_info);
 	//! Creates a type whose info is never ref-counted or freed - for types that are built once and shared
-	static LogicalType CreateImmortal(LogicalTypeId id, unique_ptr<LogicalTypeInfo> type_info);
+	static LogicalType CreateImmortal(LogicalTypeId id, std::unique_ptr<LogicalTypeInfo> type_info);
 
 public:
 	static constexpr const LogicalTypeId SQLNULL = LogicalTypeId::SQLNULL;
@@ -555,39 +551,37 @@ public:
 
 	// explicitly allowing these functions to be capitalized to be in-line with the remaining functions
 	DUCKDB_API static LogicalType DECIMAL(uint8_t width, uint8_t scale);      // NOLINT
-	DUCKDB_API static LogicalType VARCHAR_COLLATION(string collation);        // NOLINT
+	DUCKDB_API static LogicalType VARCHAR_COLLATION(std::string collation);        // NOLINT
 	DUCKDB_API static LogicalType VARCHAR_COLLATION(const LogicalType &base, std::string_view collation); // NOLINT
 	DUCKDB_API static LogicalType LIST(const LogicalType &child);             // NOLINT
 	DUCKDB_API static LogicalType STRUCT(child_list_t<LogicalType> children); // NOLINT
 	//! Unnamed struct - shares the physical representation of STRUCT but is a distinct logical type
 	DUCKDB_API static LogicalType TUPLE(child_list_t<LogicalType> children);           // NOLINT
-	DUCKDB_API static LogicalType TUPLE(vector<LogicalType> children);                 // NOLINT
+	DUCKDB_API static LogicalType TUPLE(std::vector<LogicalType> children);                 // NOLINT
 	DUCKDB_API static LogicalType MAP(const LogicalType &child);                       // NOLINT
 	DUCKDB_API static LogicalType MAP(LogicalType key, LogicalType value);             // NOLINT
 	DUCKDB_API static LogicalType UNION(child_list_t<LogicalType> members);            // NOLINT
 	DUCKDB_API static LogicalType ARRAY(const LogicalType &child, optional_idx index); // NOLINT
 	DUCKDB_API static LogicalType ENUM(const Vector &ordered_data, idx_t size);        // NOLINT
 	DUCKDB_API static LogicalType GEOMETRY();                                          // NOLINT
-	DUCKDB_API static LogicalType GEOMETRY(const string &crs);
+	DUCKDB_API static LogicalType GEOMETRY(std::string_view crs);
 	DUCKDB_API static LogicalType GEOMETRY(const CoordinateReferenceSystem &crs);
 	// ANY but with special rules (default is LogicalType::ANY, 5)
 	DUCKDB_API static LogicalType ANY_PARAMS(LogicalType target, idx_t cast_score = 5); // NOLINT
-	DUCKDB_API static LogicalType TEMPLATE(const string &name);                         // NOLINT
+	DUCKDB_API static LogicalType TEMPLATE(const std::string &name);                         // NOLINT
 	DUCKDB_API static LogicalType VARIANT();                                            // NOLINT
 	//! Integer literal of the specified value
 	DUCKDB_API static LogicalType INTEGER_LITERAL(const Value &constant); // NOLINT
-	// DEPRECATED - provided for backwards compatibility
-	DUCKDB_API static LogicalType ENUM(const string &enum_name, const Vector &ordered_data, idx_t size); // NOLINT
-	DUCKDB_API static LogicalType UNBOUND(unique_ptr<ParsedExpression> expr);                            // NOLINT
+	DUCKDB_API static LogicalType UNBOUND(std::unique_ptr<ParsedExpression> expr);                            // NOLINT
 	DUCKDB_API static LogicalType TYPE();                                                                // NOLINT
 	//! A list of all NUMERIC types (integral and floating point types)
-	DUCKDB_API static const vector<LogicalType> Numeric();
+	DUCKDB_API static const std::vector<LogicalType> Numeric();
 	//! A list of all INTEGRAL types
-	DUCKDB_API static const vector<LogicalType> Integral();
+	DUCKDB_API static const std::vector<LogicalType> Integral();
 	//! A list of all REAL types
-	DUCKDB_API static const vector<LogicalType> Real();
+	DUCKDB_API static const std::vector<LogicalType> Real();
 	//! A list of ALL SQL types
-	DUCKDB_API static const vector<LogicalType> AllTypes();
+	DUCKDB_API static const std::vector<LogicalType> AllTypes();
 
 public:
 	//! The JSON type lives in the JSON extension, but we need to define this here for special handling
@@ -604,7 +598,7 @@ struct DecimalType {
 };
 
 struct StringType {
-	DUCKDB_API static string GetCollation(const LogicalType &type);
+	DUCKDB_API static std::string_view GetCollation(const LogicalType &type ABSL_ATTRIBUTE_LIFETIME_BOUND);
 };
 
 struct ListType {
@@ -613,17 +607,17 @@ struct ListType {
 
 struct UnboundType {
 	// Try to bind the unbound type into a concrete type, using just the built in types
-	DUCKDB_API static LogicalType TryParseAndDefaultBind(const string &type_str);
+	DUCKDB_API static LogicalType TryParseAndDefaultBind(const std::string &type_str);
 	DUCKDB_API static LogicalType TryDefaultBind(const LogicalType &unbound_type);
 	DUCKDB_API static LogicalType TryDefaultBind(const ParsedExpression &type_expr);
-	DUCKDB_API static const unique_ptr<ParsedExpression> &GetTypeExpression(const LogicalType &type);
+	DUCKDB_API static const std::unique_ptr<ParsedExpression> &GetTypeExpression(const LogicalType &type);
 };
 
 struct EnumType {
 	DUCKDB_API static int64_t GetPos(const LogicalType &type, const string_t &key);
 	DUCKDB_API static const Vector &GetValuesInsertOrder(const LogicalType &type);
 	DUCKDB_API static idx_t GetSize(const LogicalType &type);
-	DUCKDB_API static const string GetValue(const Value &val);
+	DUCKDB_API static const std::string GetValue(const Value &val);
 	DUCKDB_API static PhysicalType GetPhysicalType(const LogicalType &type);
 	DUCKDB_API static string_t GetString(const LogicalType &type, idx_t pos);
 };
@@ -632,7 +626,7 @@ struct StructType {
 	DUCKDB_API static const child_list_t<LogicalType> &GetChildTypes(const LogicalType &type);
 	DUCKDB_API static const LogicalType &GetChildType(const LogicalType &type, idx_t index);
 	DUCKDB_API static const Identifier &GetChildName(const LogicalType &type, idx_t index);
-	DUCKDB_API static idx_t GetChildIndexUnsafe(const LogicalType &type, const string &name);
+	DUCKDB_API static idx_t GetChildIndexUnsafe(const LogicalType &type, const std::string &name);
 	DUCKDB_API static idx_t GetChildCount(const LogicalType &type);
 	//! Whether the type is an unnamed struct, i.e. a TUPLE
 	DUCKDB_API static bool IsUnnamed(const LogicalType &type);
@@ -648,7 +642,7 @@ struct StructType {
 //! matching the names produced by UNNEST of a struct.
 struct TupleType {
 	//! The synthesized positional name for the i-th (0-based) member: "element1", "element2", ...
-	DUCKDB_API static string GetChildName(idx_t index);
+	DUCKDB_API static std::string GetChildName(idx_t index);
 	//! Returns the child types of a struct-like type, with synthesized names for any unnamed (empty-named) members.
 	//! Members that already have a name keep it.
 	DUCKDB_API static child_list_t<LogicalType> NamedChildren(const LogicalType &type);
@@ -690,7 +684,7 @@ struct IntegerLiteral {
 
 struct TemplateType {
 	// Get the name of the template type
-	DUCKDB_API static const string &GetName(const LogicalType &type);
+	DUCKDB_API static const std::string &GetName(const LogicalType &type);
 };
 
 struct GeoType {
@@ -698,24 +692,40 @@ struct GeoType {
 	DUCKDB_API static const CoordinateReferenceSystem &GetCRS(const LogicalType &type);
 };
 
-// **DEPRECATED**: Use EnumUtil directly instead.
-DUCKDB_API string LogicalTypeIdToString(LogicalTypeId type);
-
 DUCKDB_API LogicalTypeId TransformStringToLogicalTypeId(std::string_view str);
 
-DUCKDB_API LogicalType TransformStringToLogicalType(const string &str, ClientContext &context);
+DUCKDB_API LogicalType TransformStringToLogicalType(std::string_view str, ClientContext &context);
 
 //! The PhysicalType used by the row identifiers column
 extern const PhysicalType ROW_TYPE;
-
-DUCKDB_API string TypeIdToString(PhysicalType type);
 DUCKDB_API idx_t GetTypeIdSize(PhysicalType type);
 DUCKDB_API bool TypeIsConstantSize(PhysicalType type);
 DUCKDB_API bool TypeIsIntegral(PhysicalType type);
 DUCKDB_API bool TypeIsNumeric(PhysicalType type);
-DUCKDB_API bool TypeIsInteger(PhysicalType type);
 
 bool ApproxEqual(float l, float r);
 bool ApproxEqual(double l, double r);
 
 } // namespace duckdb
+
+namespace magic_enum {
+
+template <>
+constexpr customize::customize_t customize::enum_name<duckdb::LogicalTypeId>(duckdb::LogicalTypeId value) noexcept {
+	switch (value) {
+	case duckdb::LogicalTypeId::SQLNULL:
+		return "NULL";
+	case duckdb::LogicalTypeId::TIMESTAMP_SEC:
+		return "TIMESTAMP_S";
+	case duckdb::LogicalTypeId::TIMESTAMP_TZ:
+		return "TIMESTAMP WITH TIME ZONE";
+	case duckdb::LogicalTypeId::TIMESTAMP_TZ_NS:
+		return "TIMESTAMPTZ_NS";
+	case duckdb::LogicalTypeId::TIME_TZ:
+		return "TIME WITH TIME ZONE";
+	default:
+		return default_tag;
+	}
+}
+
+} // namespace magic_enum

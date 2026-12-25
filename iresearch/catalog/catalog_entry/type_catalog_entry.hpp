@@ -9,9 +9,12 @@
 #pragma once
 
 #include "iresearch/catalog/standard_entry.hpp"
-#include "iresearch/common/mutex.hpp"
+#include <absl/synchronization/mutex.h>
 #include "iresearch/parser/parsed_data/create_type_info.hpp"
 #include "iresearch/catalog/dependency_list.hpp"
+#include "iresearch/parser/parsed_data/domain_info.hpp"
+
+#include <functional>
 
 namespace duckdb {
 
@@ -31,10 +34,26 @@ public:
 	//! no modifiers has a single constructor that resolves to user_type.
 	TypeConstructorSet constructors;
 
-public:
-	unique_ptr<CreateInfo> GetInfo() const override;
-	unique_ptr<CatalogEntry> Copy(ClientContext &context) const override;
+	std::unique_ptr<DomainInfo> domain_info;
 
-	string ToSQL() const override;
+public:
+	static optional_ptr<TypeCatalogEntry> TryGetDomain(ClientContext &context, const LogicalType &type);
+	static bool IsDomain(const LogicalType &type);
+	static LogicalType WithoutDomain(const LogicalType &type);
+	static LogicalType StripDomains(const LogicalType &type);
+	static bool ContainsDomain(const LogicalType &type);
+	static void ForEachUserType(const LogicalType &type, const std::function<void(idx_t oid)> &callback);
+
+	using CatalogEntry::AlterEntry;
+	std::unique_ptr<CatalogEntry> AlterEntry(ClientContext &context, AlterInfo &info) override;
+	std::unique_ptr<CreateInfo> GetInfo() const override;
+	std::unique_ptr<CreateInfo> GetInfo(CatalogTransaction transaction) const override;
+	std::unique_ptr<CatalogEntry> Copy(ClientContext &context) const override;
+	std::string ToSQL() const override;
+
+	bool IsDomain() const {
+		return domain_info != nullptr;
+	}
+	std::vector<idx_t> GetSubObjectOids() const override;
 };
 } // namespace duckdb

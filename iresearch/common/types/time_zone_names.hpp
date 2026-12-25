@@ -38,8 +38,8 @@ struct TimeZoneNames {
 	using known_t = bool (*)(std::string_view name);
 	using abbreviation_t = const TimeZoneAbbreviation *(*)(std::string_view name);
 
-	DUCKDB_API static atomic<known_t> known;
-	DUCKDB_API static atomic<abbreviation_t> abbreviations;
+	DUCKDB_API static std::atomic<known_t> known;
+	DUCKDB_API static std::atomic<abbreviation_t> abbreviations;
 
 	static known_t Check() {
 		return known.load(std::memory_order_relaxed);

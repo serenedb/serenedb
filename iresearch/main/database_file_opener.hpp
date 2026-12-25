@@ -14,7 +14,6 @@
 #include "iresearch/main/config.hpp"
 #include "iresearch/main/database.hpp"
 #include "iresearch/logging/log_manager.hpp"
-#include "iresearch/main/http/http_util.hpp"
 
 namespace duckdb {
 class DatabaseInstance;
@@ -42,9 +41,6 @@ public:
 
 	optional_ptr<DatabaseInstance> TryGetDatabase() override {
 		return &db;
-	}
-	HTTPUtil &GetHTTPUtil() override {
-		return HTTPUtil::Get(*TryGetDatabase());
 	}
 
 private:
@@ -80,28 +76,29 @@ public:
 	static bool IsRemote(std::string_view path);
 
 	//! A remote file opens in the external file cache, without asking the store for its metadata when the cache knows
-	//! a fresh version of it
-	shared_ptr<InputFile> OpenBlockFile(const string &path) override;
+	//! a fresh version of it or [written] names its version
+	std::shared_ptr<InputFile> OpenBlockFile(const std::string &path,
+	                                    optional_ptr<const WrittenFile> written = nullptr) override;
 	//! With the external file cache enabled, a remote file is uploaded through a writer that keeps the blocks it fills
 	//! in the cache for the file's readers
-	unique_ptr<FileWriter> OpenFileWriter(const string &path, optional_ptr<FileOpener> opener = nullptr) override;
+	std::unique_ptr<FileWriter> OpenFileWriter(const std::string &path, optional_ptr<FileOpener> opener = nullptr) override;
 	//! The remote files written through such writers whose upload has not completed
 	static PendingUploads GetPendingUploads();
 	//! Writing, moving or removing a remote file, or removing a directory it is in, drops its blocks from the cache
-	void MoveFile(const string &source, const string &target, optional_ptr<FileOpener> opener) override;
-	void CopyFile(const string &source, const string &target, optional_ptr<FileOpener> opener) override;
-	void RemoveFile(const string &filename, optional_ptr<FileOpener> opener) override;
-	bool TryRemoveFile(const string &filename, optional_ptr<FileOpener> opener) override;
-	void RemoveFiles(const vector<string> &filenames, optional_ptr<FileOpener> opener) override;
-	bool RemoveDirectoryExtended(const string &directory, const RemoveDirectoryOptions &options,
+	void MoveFile(const std::string &source, const std::string &target, optional_ptr<FileOpener> opener) override;
+	void CopyFile(const std::string &source, const std::string &target, optional_ptr<FileOpener> opener) override;
+	void RemoveFile(const std::string &filename, optional_ptr<FileOpener> opener) override;
+	bool TryRemoveFile(const std::string &filename, optional_ptr<FileOpener> opener) override;
+	void RemoveFiles(const std::vector<std::string> &filenames, optional_ptr<FileOpener> opener) override;
+	bool RemoveDirectoryExtended(const std::string &directory, const RemoveDirectoryOptions &options,
 	                             optional_ptr<FileOpener> opener) override;
 
 protected:
-	unique_ptr<FileHandle> OpenFileExtended(const OpenFileInfo &file, FileOpenFlags flags,
+	std::unique_ptr<FileHandle> OpenFileExtended(const OpenFileInfo &file, FileOpenFlags flags,
 	                                        optional_ptr<FileOpener> opener = nullptr) override;
 
 private:
-	void ForgetRemoteFile(const string &path);
+	void ForgetRemoteFile(const std::string &path);
 
 	DatabaseInstance &db;
 	mutable DatabaseFileOpener database_opener;
@@ -119,7 +116,7 @@ public:
 
 private:
 	DatabaseInstance &db;
-	unique_ptr<FileSystem> owned_file_system;
+	std::unique_ptr<FileSystem> owned_file_system;
 	FileSystem &local_fs;
 	mutable DatabaseFileOpener database_opener;
 };

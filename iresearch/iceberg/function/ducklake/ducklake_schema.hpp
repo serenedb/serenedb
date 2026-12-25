@@ -12,16 +12,16 @@ namespace ducklake {
 
 struct DuckLakeSchema {
 public:
-	DuckLakeSchema(const string &schema_name);
+	DuckLakeSchema(const std::string &schema_name);
 
 public:
-	string FinalizeEntry(const map<timestamp_t, DuckLakeSnapshot> &snapshots);
-	void AssignEarliestSnapshot(unordered_map<string, DuckLakeTable> &all_tables,
-	                            map<timestamp_t, DuckLakeSnapshot> &snapshots);
+	std::string FinalizeEntry(const std::map<timestamp_t, DuckLakeSnapshot> &snapshots);
+	void AssignEarliestSnapshot(irs::containers::NodeHashMap<std::string, DuckLakeTable> &all_tables,
+	                            std::map<timestamp_t, DuckLakeSnapshot> &snapshots);
 
 public:
-	string schema_name;
-	string schema_uuid;
+	std::string schema_name;
+	std::string schema_uuid;
 
 	//! The schema id is assigned after we've processed all tables
 	optional_idx schema_id;
@@ -29,7 +29,7 @@ public:
 
 	timestamp_t start_snapshot;
 	//! List of table uuids that belong to this schema
-	vector<string> tables;
+	std::vector<std::string> tables;
 };
 
 } // namespace ducklake

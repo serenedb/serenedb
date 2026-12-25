@@ -11,8 +11,8 @@ struct StatsBindData : public FunctionData {
 	Value stats;
 
 public:
-	unique_ptr<FunctionData> Copy() const override {
-		return make_uniq<StatsBindData>(stats);
+	std::unique_ptr<FunctionData> Copy() const override {
+		return std::make_unique<StatsBindData>(stats);
 	}
 
 	bool Equals(const FunctionData &other_p) const override {
@@ -27,11 +27,11 @@ void StatsFunction(DataChunk &args, ExpressionState &state, Vector &result) {
 	result.Reference(info.stats, count_t(args.size()));
 }
 
-unique_ptr<FunctionData> StatsBind(BindScalarFunctionInput &input) {
-	return make_uniq<StatsBindData>();
+std::unique_ptr<FunctionData> StatsBind(BindScalarFunctionInput &input) {
+	return std::make_unique<StatsBindData>();
 }
 
-unique_ptr<BaseStatistics> StatsPropagateStats(ClientContext &context, FunctionStatisticsInput &input) {
+std::unique_ptr<BaseStatistics> StatsPropagateStats(ClientContext &context, FunctionStatisticsInput &input) {
 	auto &child_stats = input.child_stats;
 	auto &bind_data = input.bind_data;
 	auto &info = bind_data->Cast<StatsBindData>();

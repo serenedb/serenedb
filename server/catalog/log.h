@@ -134,6 +134,8 @@ class Log {
 
   using Apply =
     absl::FunctionRef<void(std::span<uint8_t>, duckdb::StorageVersion)>;
+  using Closes =
+    absl::FunctionRef<bool(std::span<uint8_t>, duckdb::StorageVersion)>;
   using CatalogPart = absl::FunctionRef<std::span<uint8_t>(std::span<uint8_t>)>;
   using Inert = absl::FunctionRef<bool(std::span<uint8_t>)>;
   using Compact = absl::FunctionRef<std::vector<std::vector<uint8_t>>(
@@ -152,6 +154,7 @@ class Log {
   struct Replayed {
     bool snapshot = false;
     bool clean = false;
+    bool closed = false;
     Identity identity;
   };
 
@@ -182,7 +185,7 @@ class Log {
 
   Log(duckdb::FileSystem& fs, std::string dir, std::string snapshot);
 
-  Replayed Replay(Apply apply, CatalogPart part);
+  Replayed Replay(Closes apply, CatalogPart part);
   void SetIdentity(const Identity& identity) noexcept { _identity = identity; }
 
   Range Reserve(size_t payload_size);
@@ -251,7 +254,7 @@ class Log {
   struct Chunk {
     uint64_t number = 0;
     Lsn begin = 0;
-    duckdb::unique_ptr<duckdb::FileHandle> file;
+    std::unique_ptr<duckdb::FileHandle> file;
   };
 
   struct Written {
@@ -269,7 +272,7 @@ class Log {
   static constexpr uint64_t kWrittenRing = uint64_t{1} << 16;
 
   std::string ChunkPath(uint64_t number) const;
-  duckdb::unique_ptr<duckdb::FileHandle> OpenChunk(uint64_t number) const;
+  std::unique_ptr<duckdb::FileHandle> OpenChunk(uint64_t number) const;
   void StartChunk() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
   bool NotPreparing() const ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex) {
     return !_preparing;
@@ -299,7 +302,7 @@ class Log {
   irs::GroupCommit<Lsn> _syncs;
   uint64_t _directory_changes ABSL_GUARDED_BY(_mutex) = 0;
   uint64_t _directory_synced ABSL_GUARDED_BY(_mutex) = 0;
-  duckdb::unique_ptr<duckdb::FileHandle> _next ABSL_GUARDED_BY(_mutex);
+  std::unique_ptr<duckdb::FileHandle> _next ABSL_GUARDED_BY(_mutex);
   bool _preparing ABSL_GUARDED_BY(_mutex) = false;
   std::atomic<bool> _has_next{false};
   std::atomic<Lsn> _oldest{0};

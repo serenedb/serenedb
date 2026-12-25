@@ -4,7 +4,7 @@
 
 namespace duckdb {
 
-FilterInfo::FilterInfo(unique_ptr<Expression> filter, JoinRelationSet &set, idx_t filter_index, JoinType join_type)
+FilterInfo::FilterInfo(std::unique_ptr<Expression> filter, JoinRelationSet &set, idx_t filter_index, JoinType join_type)
     : filter(std::move(filter)), set(set), filter_index(filter_index), join_type(join_type) {
 }
 

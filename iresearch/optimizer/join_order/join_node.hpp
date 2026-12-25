@@ -18,7 +18,7 @@ class DPJoinNode {
 public:
 	//! Create an intermediate node in the join tree. base_cardinality = estimated_props.cardinality
 	DPJoinNode(JoinRelationSet &set, optional_ptr<JoinOrderOperator> join_operator,
-	           vector<reference<JoinPredicate>> predicates, bool generated_cross_product, JoinRelationSet &left,
+	           std::vector<std::reference_wrapper<JoinPredicate>> predicates, bool generated_cross_product, JoinRelationSet &left,
 	           JoinRelationSet &right, double cost);
 	//! Create a leaf node in the join tree
 	//! set cost to 0 for leaf nodes
@@ -31,7 +31,7 @@ public:
 	//! The original operator occurrence selected for this node, if any.
 	optional_ptr<JoinOrderOperator> join_operator;
 	//! Independently movable predicates selected for this node.
-	vector<reference<JoinPredicate>> predicates;
+	std::vector<std::reference_wrapper<JoinPredicate>> predicates;
 	bool generated_cross_product;
 	bool is_leaf;
 	//! left and right plans

@@ -28,7 +28,7 @@ struct SimilarCatalogEntry {
 		return !name.empty();
 	}
 
-	DUCKDB_API string GetQualifiedName(bool qualify_catalog, bool qualify_schema) const;
+	DUCKDB_API std::string GetQualifiedName(bool qualify_catalog, bool qualify_schema) const;
 };
 
 } // namespace duckdb

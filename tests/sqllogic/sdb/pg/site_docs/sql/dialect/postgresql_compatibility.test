@@ -7,7 +7,7 @@ control substitution on
 statement error
 SELECT 1.0 / 0.0 AS x;
 ----
-db error: ERROR: Division by zero in expression (1 // 0). Use TRY(...) to return NULL for this expression, or SET error_on_division_by_zero=false to return NULL for all divisions by zero.
+db error: ERROR: Division by zero in expression (1 // 0). Use TRY(...) to return NULL for this expression.
 
 
 query
@@ -104,7 +104,7 @@ x
 # DOCS_TEST: example_005
 
 statement ok
-SET preserve_identifier_case = false;
+SET preserve_identifier_case = 'lowercase';
 
 # DOCS_TEST_BODY
 
@@ -141,7 +141,7 @@ statement ok
 DROP TABLE IF EXISTS mytable;
 
 # DOCS_TEST_RAW
-#| SET preserve_identifier_case = false;
+#| SET preserve_identifier_case = 'lowercase';
 #|
 #| CREATE TABLE MyTaBLe (x INTEGER);
 #|
@@ -150,7 +150,7 @@ DROP TABLE IF EXISTS mytable;
 # DOCS_TEST_BODY
 
 statement ok
-SET preserve_identifier_case = false;
+SET preserve_identifier_case = 'lowercase';
 
 statement ok
 CREATE TABLE MyTaBLe (x INTEGER);

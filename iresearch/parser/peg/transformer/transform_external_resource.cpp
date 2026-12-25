@@ -6,17 +6,17 @@
 namespace duckdb {
 
 //! Fold `(k v, ...)` create params onto the statement; they are resolved at bind time.
-static void ApplyOptions(const optional<vector<GenericCopyOption>> &options, ExternalResourceStatement &stmt) {
+static void ApplyOptions(const std::optional<std::vector<GenericCopyOption>> &options, ExternalResourceStatement &stmt) {
 	if (!options) {
 		return;
 	}
 	PEGTransformerFactory::CollectGenericOptions(*options, stmt.options, "EXTERNAL RESOURCE");
 }
 
-unique_ptr<SQLStatement> PEGTransformerFactory::TransformCreateExternalResourceStmt(
-    PEGTransformer &transformer, const string &string_literal, const optional<Identifier> &attach_alias,
-    const optional<vector<GenericCopyOption>> &external_resource_creation_options) {
-	auto result = make_uniq<ExternalResourceStatement>(ExternalResourceOperation::CREATE);
+std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformCreateExternalResourceStmt(
+    PEGTransformer &transformer, const std::string &string_literal, const std::optional<Identifier> &attach_alias,
+    const std::optional<std::vector<GenericCopyOption>> &external_resource_creation_options) {
+	auto result = std::make_unique<ExternalResourceStatement>(ExternalResourceOperation::CREATE);
 	result->type = string_literal;
 	if (attach_alias) {
 		result->name = Identifier(*attach_alias);
@@ -25,11 +25,11 @@ unique_ptr<SQLStatement> PEGTransformerFactory::TransformCreateExternalResourceS
 	return std::move(result);
 }
 
-unique_ptr<SQLStatement>
-PEGTransformerFactory::TransformRegisterExternalResourceStmt(PEGTransformer &transformer, const string &string_literal,
-                                                             const optional<Identifier> &attach_alias,
-                                                             unique_ptr<ParsedExpression> expression) {
-	auto result = make_uniq<ExternalResourceStatement>(ExternalResourceOperation::REGISTER);
+std::unique_ptr<SQLStatement>
+PEGTransformerFactory::TransformRegisterExternalResourceStmt(PEGTransformer &transformer, const std::string &string_literal,
+                                                             const std::optional<Identifier> &attach_alias,
+                                                             std::unique_ptr<ParsedExpression> expression) {
+	auto result = std::make_unique<ExternalResourceStatement>(ExternalResourceOperation::REGISTER);
 	result->type = string_literal;
 	if (attach_alias) {
 		result->name = Identifier(*attach_alias);
@@ -38,17 +38,17 @@ PEGTransformerFactory::TransformRegisterExternalResourceStmt(PEGTransformer &tra
 	return std::move(result);
 }
 
-unique_ptr<SQLStatement> PEGTransformerFactory::TransformDestroyExternalResourceStmt(PEGTransformer &transformer,
+std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformDestroyExternalResourceStmt(PEGTransformer &transformer,
                                                                                      const Identifier &col_id) {
-	auto result = make_uniq<ExternalResourceStatement>(ExternalResourceOperation::DESTROY);
+	auto result = std::make_unique<ExternalResourceStatement>(ExternalResourceOperation::DESTROY);
 	result->name = col_id;
 	return std::move(result);
 }
 
-unique_ptr<SQLStatement>
+std::unique_ptr<SQLStatement>
 PEGTransformerFactory::TransformShowExternalResourcesStmt(PEGTransformer &transformer,
-                                                          const optional<bool> &show_all_modifier) {
-	auto result = make_uniq<ExternalResourceStatement>(ExternalResourceOperation::SHOW);
+                                                          const std::optional<bool> &show_all_modifier) {
+	auto result = std::make_unique<ExternalResourceStatement>(ExternalResourceOperation::SHOW);
 	result->all = show_all_modifier.has_value();
 	return std::move(result);
 }

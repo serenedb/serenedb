@@ -1,6 +1,6 @@
 #include "iresearch/catalog/catalog_entry/view_catalog_entry.hpp"
-#include "iresearch/common/http_util.hpp"
-#include "iresearch/common/string.hpp"
+#include "iresearch/http/client.hpp"
+#include <string>
 #include "iresearch/common/vector_operations/vector_operations.hpp"
 
 #include "iresearch/iceberg/function/iceberg_functions.hpp"
@@ -25,9 +25,9 @@ namespace duckdb {
 struct IcebergViewMetadataBindData : public TableFunctionData {
 	IcebergCatalog &ic_catalog;
 	IcebergSchemaEntry &ic_schema;
-	string view_name;
+	std::string view_name;
 
-	IcebergViewMetadataBindData(IcebergCatalog &ic_catalog, IcebergSchemaEntry &ic_schema, string view_name)
+	IcebergViewMetadataBindData(IcebergCatalog &ic_catalog, IcebergSchemaEntry &ic_schema, std::string view_name)
 	    : ic_catalog(ic_catalog), ic_schema(ic_schema), view_name(std::move(view_name)) {
 	}
 };
@@ -35,12 +35,12 @@ struct IcebergViewMetadataBindData : public TableFunctionData {
 struct IcebergViewMetadataGlobalState : public GlobalTableFunctionState {
 	bool done = false;
 
-	static unique_ptr<GlobalTableFunctionState> Init(ClientContext &context, TableFunctionInitInput &input) {
-		return make_uniq<IcebergViewMetadataGlobalState>();
+	static std::unique_ptr<GlobalTableFunctionState> Init(ClientContext &context, TableFunctionInitInput &input) {
+		return std::make_unique<IcebergViewMetadataGlobalState>();
 	}
 };
 
-static unique_ptr<HTTPResponse> MakeRequest(ClientContext &context, const IcebergViewMetadataBindData &bind_data) {
+static irs::http::Response MakeRequest(ClientContext &context, const IcebergViewMetadataBindData &bind_data) {
 	auto &ic_catalog = bind_data.ic_catalog;
 	auto &ic_schema = bind_data.ic_schema;
 
@@ -52,27 +52,25 @@ static unique_ptr<HTTPResponse> MakeRequest(ClientContext &context, const Iceber
 	url_builder.AddPathComponent(IRCPathComponent::RegularComponent("views"));
 	url_builder.AddPathComponent(IRCPathComponent::RegularComponent(bind_data.view_name));
 
-	HTTPHeaders headers(*context.db);
-	unique_ptr<HTTPResponse> response =
-	    ic_catalog.auth_handler->Request(RequestType::GET_REQUEST, context, url_builder, headers);
-	if (!response->Success()) {
+	irs::http::HeaderMap headers;
+	irs::http::Response response =
+	    ic_catalog.auth_handler->Request(irs::http::Method::Get, context, url_builder, headers);
+	if (!response.Success()) {
 		throw IOException("GET request to '%s' failed with status %s: %s", url_builder.GetURLEncoded(),
-		                  EnumUtil::ToString(response->status), response->body);
+		                  magic_enum::enum_name(ToHTTPStatusCode(response.status)), response.body);
 	}
 	return response;
 }
 
-static unique_ptr<FunctionData> IcebergViewMetadataBind(ClientContext &context, TableFunctionBindInput &input,
-                                                        vector<LogicalType> &return_types, vector<Identifier> &names) {
+static std::unique_ptr<FunctionData> IcebergViewMetadataBind(ClientContext &context, TableFunctionBindInput &input,
+                                                        std::vector<LogicalType> &return_types, std::vector<Identifier> &names) {
 	auto input_string = input.inputs[0].ToString();
-	auto qualified_name = QualifiedName::ParseComponents(input_string);
-
-	if (qualified_name.size() != 3) {
+	const auto view_name = IcebergUtils::ParseFullName(input_string);
+	if (!view_name) {
 		throw InvalidInputException("Expected fully qualified view name (catalog.schema.view), got: %s", input_string);
 	}
 
-	EntryLookupInfo view_lookup(CatalogType::VIEW_ENTRY,
-	                            QualifiedName(qualified_name[0], qualified_name[1], qualified_name[2]));
+	EntryLookupInfo view_lookup(CatalogType::VIEW_ENTRY, *view_name);
 	CatalogEntryRetriever own_retriever(context);
 	auto &retriever = input.binder ? input.binder->EntryRetriever() : own_retriever;
 	auto catalog_entry = retriever.GetEntry(AclMode::NoRights, view_lookup, OnEntryNotFound::THROW_EXCEPTION);
@@ -89,7 +87,7 @@ static unique_ptr<FunctionData> IcebergViewMetadataBind(ClientContext &context, 
 	auto &ic_catalog = view_catalog.Cast<IcebergCatalog>();
 	auto &ic_schema = view_entry.ParentSchema(context).Cast<IcebergSchemaEntry>();
 
-	auto ret = make_uniq<IcebergViewMetadataBindData>(ic_catalog, ic_schema, qualified_name[2].GetIdentifierName());
+	auto ret = std::make_unique<IcebergViewMetadataBindData>(ic_catalog, ic_schema, view_name->Name().GetIdentifierName());
 
 	// metadata_location
 	names.push_back("metadata_location");
@@ -110,7 +108,7 @@ static unique_ptr<FunctionData> IcebergViewMetadataBind(ClientContext &context, 
 	return std::move(ret);
 }
 
-static void OutputMap(const case_insensitive_map_t<string> &config, Vector &config_vec) {
+static void OutputMap(const case_insensitive_map_t<std::string> &config, Vector &config_vec) {
 	auto config_count = config.size();
 	ListVector::Reserve(config_vec, config_count);
 	auto &config_key_vec = MapVector::GetKeys(config_vec);
@@ -141,7 +139,7 @@ static void IcebergViewMetadataFunction(ClientContext &context, TableFunctionInp
 	auto response = MakeRequest(context, bind_data);
 
 	// Parse the response as JSON
-	auto doc = ICUtils::APIResultToDoc(response->body);
+	auto doc = ICUtils::APIResultToDoc(response.body);
 	auto root = doc->GetRoot();
 
 	auto load_result = rest_api_objects::LoadViewResult::FromJSON(root);
@@ -176,7 +174,7 @@ static void IcebergViewMetadataFunction(ClientContext &context, TableFunctionInp
 	// request_url
 	auto &request_endpoint_vector = output.data[3];
 	FlatVector::GetDataMutable<string_t>(request_endpoint_vector)[0] =
-	    StringVector::AddString(request_endpoint_vector, response->url);
+	    StringVector::AddString(request_endpoint_vector, response.url);
 }
 
 TableFunctionSet IcebergFunctions::GetIcebergViewMetadataFunction() {

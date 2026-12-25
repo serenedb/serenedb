@@ -10,7 +10,7 @@
 #include "iresearch/function/function.hpp"
 #include "iresearch/function/table_function.hpp"
 #include "iresearch/main/client_context.hpp"
-#include "iresearch/main/extension/extension_loader.hpp"
+#include "iresearch/function/built_in_functions.hpp"
 
 namespace duckdb {
 
@@ -21,43 +21,43 @@ struct ToArrowIpcFunctionData : public TableFunctionData {
 	ClientProperties options;
 	ArrowIpcCompressionOptions compression;
 	ArrowSchemaWrapper schema;
-	vector<LogicalType> logical_types;
+	std::vector<LogicalType> logical_types;
 	const idx_t chunk_size = ToArrowIPCFunction::DEFAULT_CHUNK_SIZE * STANDARD_VECTOR_SIZE;
 };
 
 struct ToArrowIpcGlobalState : public GlobalTableFunctionState {
 	ToArrowIpcGlobalState() : sent_schema(false) {
 	}
-	atomic<bool> sent_schema;
-	mutex lock;
+	std::atomic<bool> sent_schema;
+	absl::Mutex lock;
 };
 
 struct ToArrowIpcLocalState : public LocalTableFunctionState {
-	unique_ptr<ArrowAppender> appender;
-	unique_ptr<ColumnDataCollectionSerializer> serializer;
+	std::unique_ptr<ArrowAppender> appender;
+	std::unique_ptr<ColumnDataCollectionSerializer> serializer;
 	idx_t current_count = 0;
 	bool checked_schema = false;
 };
 
-unique_ptr<LocalTableFunctionState> ToArrowIPCFunction::InitLocal(ExecutionContext &context,
+std::unique_ptr<LocalTableFunctionState> ToArrowIPCFunction::InitLocal(ExecutionContext &context,
                                                                   TableFunctionInitInput &input,
                                                                   GlobalTableFunctionState *global_state) {
-	auto local_state = make_uniq<ToArrowIpcLocalState>();
+	auto local_state = std::make_unique<ToArrowIpcLocalState>();
 	auto &data = input.bind_data->Cast<ToArrowIpcFunctionData>();
 	local_state->serializer =
-	    make_uniq<ColumnDataCollectionSerializer>(data.options, BufferAllocator::Get(context.client), data.compression);
+	    std::make_unique<ColumnDataCollectionSerializer>(data.options, BufferAllocator::Get(context.client), data.compression);
 	local_state->serializer->Init(data.schema.get(), data.logical_types);
 	return std::move(local_state);
 }
 
-unique_ptr<GlobalTableFunctionState> ToArrowIPCFunction::InitGlobal(ClientContext &context,
+std::unique_ptr<GlobalTableFunctionState> ToArrowIPCFunction::InitGlobal(ClientContext &context,
                                                                     TableFunctionInitInput &input) {
-	return make_uniq<ToArrowIpcGlobalState>();
+	return std::make_unique<ToArrowIpcGlobalState>();
 }
 
-unique_ptr<FunctionData> ToArrowIPCFunction::Bind(ClientContext &context, TableFunctionBindInput &input,
-                                                  vector<LogicalType> &return_types, vector<Identifier> &names) {
-	auto result = make_uniq<ToArrowIpcFunctionData>();
+std::unique_ptr<FunctionData> ToArrowIPCFunction::Bind(ClientContext &context, TableFunctionBindInput &input,
+                                                  std::vector<LogicalType> &return_types, std::vector<Identifier> &names) {
+	auto result = std::make_unique<ToArrowIpcFunctionData>();
 	optional_ptr<const Value> compression;
 	optional_ptr<const Value> level;
 	for (auto &kv : input.named_parameters) {
@@ -93,7 +93,7 @@ void InsertMessageToChunk(ArrowIpcBytes &arrow_serialized_ipc_buffer, DataChunk 
 	const auto len = arrow_serialized_ipc_buffer.size;
 	auto &vector = output.data[0];
 	auto writer = FlatVector::Writer<string_t>(vector, 1);
-	StringVector::AddAuxiliaryData(vector, make_uniq<ArrowStringVectorBuffer>(std::move(arrow_serialized_ipc_buffer)));
+	StringVector::AddAuxiliaryData(vector, std::make_unique<ArrowStringVectorBuffer>(std::move(arrow_serialized_ipc_buffer)));
 	writer.WriteStringRef(string_t(ptr, len));
 }
 
@@ -110,7 +110,7 @@ OperatorResultType ToArrowIPCFunction::Function(ExecutionContext &context, Table
 
 	if (!local_state.checked_schema) {
 		if (!global_state.sent_schema) {
-			lock_guard<mutex> init_lock(global_state.lock);
+			absl::MutexLock init_lock(global_state.lock);
 			if (!global_state.sent_schema) {
 				global_state.sent_schema = true;
 				sending_schema = true;
@@ -126,7 +126,7 @@ OperatorResultType ToArrowIPCFunction::Function(ExecutionContext &context, Table
 	} else {
 		if (!local_state.appender) {
 			local_state.appender =
-			    make_uniq<ArrowAppender>(input.GetTypes(), data.chunk_size, data.options,
+			    std::make_unique<ArrowAppender>(input.GetTypes(), data.chunk_size, data.options,
 			                             ArrowTypeExtensionData::GetExtensionTypes(context.client, input.GetTypes()));
 		}
 
@@ -176,9 +176,9 @@ TableFunction ToArrowIPCFunction::GetFunction() {
 	return fun;
 }
 
-void ToArrowIPCFunction::RegisterToIPCFunction(ExtensionLoader &loader) {
+void ToArrowIPCFunction::RegisterToIPCFunction(BuiltinFunctions &loader) {
 	const auto function = GetFunction();
-	loader.RegisterFunction(function);
+	loader.AddFunction(function);
 }
 } // namespace ext_arrow
 } // namespace duckdb

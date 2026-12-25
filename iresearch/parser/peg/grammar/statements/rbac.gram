@@ -45,7 +45,7 @@ OwnerRoutineTarget <- GrantRoutineKind RoutineSignature
 OwnerUnqualifiedTarget <- OwnerUnqualifiedObjType ColId
 OwnerUnqualifiedObjType <- 'SERVER' / 'DATABASE' / 'TABLESPACE'
 OwnerNamedTarget <- OwnerObjectType IfExists? QualifiedName
-OwnerObjectType <- TextSearchDictionaryObjType / 'TABLE' / 'VIEW' / 'SEQUENCE' / 'SCHEMA' / 'TYPE' / 'JOB'
+OwnerObjectType <- TextSearchDictionaryObjType / 'TABLE' / 'VIEW' / 'SEQUENCE' / 'SCHEMA' / 'TYPE' / 'DOMAIN' / 'JOB'
 TextSearchDictionaryObjType <- 'TEXT' 'SEARCH' 'DICTIONARY'
 OwnerRoleSpec <- 'CURRENT_USER' / 'SESSION_USER' / 'CURRENT_ROLE' / ColId
 ReassignOwnedStatement <- 'REASSIGN' 'OWNED' 'BY' List(OwnerRoleSpec) 'TO' OwnerRoleSpec
@@ -90,7 +90,9 @@ GrantFunctionTarget <- GrantRoutineKind List(RoutineSignature)
 RoutineSignature <- QualifiedName FuncArgSignature?
 GrantRoutineKind <- 'FUNCTION' / 'ROUTINE' / 'PROCEDURE'
 FuncArgSignature <- Parens(List(FuncArg)?)
-FuncArg <- (FuncArgMode? FunctionName Type) / (FuncArgMode? Type)
+FuncArg <- (FuncArgMode? FunctionName FuncArgType) / (FuncArgMode? FuncArgType)
+FuncArgType <- UntypedFuncArg / Type
+UntypedFuncArg <- 'ANY'
 FuncArgMode <- InArgMode / OutArgMode / InoutArgMode / VariadicArgMode
 InArgMode <- 'IN'
 OutArgMode <- 'OUT'

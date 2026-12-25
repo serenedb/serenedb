@@ -4,9 +4,8 @@
 
 #include "iresearch/common/printer.hpp"
 #include "iresearch/common/render_tree.hpp"
-#include "iresearch/common/string_util.hpp"
 #include "iresearch/common/tree_renderer.hpp"
-#include "iresearch/main/settings.hpp"
+#include "iresearch/common/fault_points.hpp"
 #include "iresearch/execution/execution_context.hpp"
 #include "iresearch/execution/operator/set/physical_recursive_cte.hpp"
 #include "iresearch/execution/physical_plan_generator.hpp"
@@ -17,23 +16,25 @@
 #include "iresearch/storage/buffer/buffer_pool.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
-PhysicalOperator::PhysicalOperator(PhysicalPlan &physical_plan, PhysicalOperatorType type, vector<LogicalType> types,
+PhysicalOperator::PhysicalOperator(PhysicalPlan &physical_plan, PhysicalOperatorType type, std::vector<LogicalType> types,
                                    idx_t estimated_cardinality)
     : children(physical_plan.ArenaRef()), type(type), types(std::move(types)),
       estimated_cardinality(estimated_cardinality) {
 }
 
-string PhysicalOperator::GetName() const {
-	return PhysicalOperatorToString(type);
+std::string PhysicalOperator::GetName() const {
+	return std::string(PhysicalOperatorToString(type));
 }
 
-string PhysicalOperator::ToString(optional_ptr<ClientContext> context, const ProfilerPrintFormat &format) const {
+std::string PhysicalOperator::ToString(optional_ptr<ClientContext> context, const ProfilerPrintFormat &format) const {
 	auto renderer = context ? TreeRenderer::CreateRenderer(*context, format) : TreeRenderer::CreateRenderer(format);
 	if (!renderer) {
 		// formats without output (e.g. "no_output") render nothing
-		return string();
+		return std::string();
 	}
 	StringTreeRenderer ss;
 	auto tree = RenderTree::CreateRenderTree(*this);
@@ -47,22 +48,22 @@ void PhysicalOperator::Print() const {
 }
 // LCOV_EXCL_STOP
 
-vector<const_reference<PhysicalOperator>> PhysicalOperator::GetChildren() const {
-	vector<const_reference<PhysicalOperator>> result;
+std::vector<std::reference_wrapper<const PhysicalOperator>> PhysicalOperator::GetChildren() const {
+	std::vector<std::reference_wrapper<const PhysicalOperator>> result;
 	for (auto &child : children) {
 		result.push_back(child.get());
 	}
 	return result;
 }
 
-void PhysicalOperator::SetEstimatedCardinality(InsertionOrderPreservingMap<string> &result,
+void PhysicalOperator::SetEstimatedCardinality(InsertionOrderPreservingMap<std::string> &result,
                                                idx_t estimated_cardinality) {
-	result[RenderTreeNode::ESTIMATED_CARDINALITY] = StringUtil::Format("%llu", estimated_cardinality);
+	result[RenderTreeNode::ESTIMATED_CARDINALITY] = absl::StrCat(estimated_cardinality);
 }
 
 void PhysicalOperator::SetEstimatedCardinality(InsertionOrderPreservingMap<ExplainValue> &result,
                                                idx_t estimated_cardinality) {
-	result[RenderTreeNode::ESTIMATED_CARDINALITY] = StringUtil::Format("%llu", estimated_cardinality);
+	result[RenderTreeNode::ESTIMATED_CARDINALITY] = absl::StrCat(estimated_cardinality);
 }
 
 InsertionOrderPreservingMap<ExplainValue> PhysicalOperator::ParamsToValue() const {
@@ -80,7 +81,7 @@ idx_t PhysicalOperator::EstimatedThreadCount() const {
 	idx_t result = 0;
 	if (children.empty()) {
 		// Terminal operator, e.g., base table, these decide the degree of parallelism of pipelines
-		result = MaxValue<idx_t>(estimated_cardinality / (DEFAULT_ROW_GROUP_SIZE * 2), 1);
+		result = std::max<idx_t>(estimated_cardinality / (DEFAULT_ROW_GROUP_SIZE * 2), 1);
 	} else if (type == PhysicalOperatorType::UNION) {
 		// We can run union pipelines in parallel, so we sum up the thread count of the children
 		for (auto &child : children) {
@@ -89,7 +90,7 @@ idx_t PhysicalOperator::EstimatedThreadCount() const {
 	} else {
 		// For other operators we take the maximum of the children
 		for (auto &child : children) {
-			result = MaxValue(child.get().EstimatedThreadCount(), result);
+			result = std::max(child.get().EstimatedThreadCount(), result);
 		}
 	}
 	estimated_thread_count = result;
@@ -110,12 +111,12 @@ bool PhysicalOperator::CanSaturateThreads(ClientContext &context) const {
 // Operator
 //===--------------------------------------------------------------------===//
 // LCOV_EXCL_START
-unique_ptr<OperatorState> PhysicalOperator::GetOperatorState(ExecutionContext &context) const {
-	return make_uniq<OperatorState>();
+std::unique_ptr<OperatorState> PhysicalOperator::GetOperatorState(ExecutionContext &context) const {
+	return std::make_unique<OperatorState>();
 }
 
-unique_ptr<GlobalOperatorState> PhysicalOperator::GetGlobalOperatorState(ClientContext &context) const {
-	return make_uniq<GlobalOperatorState>();
+std::unique_ptr<GlobalOperatorState> PhysicalOperator::GetGlobalOperatorState(ClientContext &context) const {
+	return std::make_unique<GlobalOperatorState>();
 }
 
 bool PhysicalOperator::ResetGlobalOperatorState(ClientContext &context, GlobalOperatorState &state) const {
@@ -141,16 +142,16 @@ OperatorFinalResultType PhysicalOperator::OperatorFinalize(Pipeline &pipeline, E
 //===--------------------------------------------------------------------===//
 // Source
 //===--------------------------------------------------------------------===//
-unique_ptr<LocalSourceState> PhysicalOperator::GetLocalSourceState(ExecutionContext &context,
+std::unique_ptr<LocalSourceState> PhysicalOperator::GetLocalSourceState(ExecutionContext &context,
                                                                    GlobalSourceState &gstate) const {
-	return make_uniq<LocalSourceState>();
+	return std::make_unique<LocalSourceState>();
 }
 
-unique_ptr<GlobalSourceState> PhysicalOperator::GetGlobalSourceState(ClientContext &context) const {
-	return make_uniq<GlobalSourceState>();
+std::unique_ptr<GlobalSourceState> PhysicalOperator::GetGlobalSourceState(ClientContext &context) const {
+	return std::make_unique<GlobalSourceState>();
 }
 
-unique_ptr<GlobalSourceState>
+std::unique_ptr<GlobalSourceState>
 PhysicalOperator::GetGlobalSourceState(ClientContext &context, const OperatorPartitionInfo &partition_info) const {
 	(void)partition_info;
 	return GetGlobalSourceState(context);
@@ -223,12 +224,12 @@ SinkNextBatchType PhysicalOperator::UpdateMinBatchIndex(ExecutionContext &contex
 	return SinkNextBatchType::READY;
 }
 
-unique_ptr<LocalSinkState> PhysicalOperator::GetLocalSinkState(ExecutionContext &context) const {
-	return make_uniq<LocalSinkState>();
+std::unique_ptr<LocalSinkState> PhysicalOperator::GetLocalSinkState(ExecutionContext &context) const {
+	return std::make_unique<LocalSinkState>();
 }
 
-unique_ptr<GlobalSinkState> PhysicalOperator::GetGlobalSinkState(ClientContext &context) const {
-	return make_uniq<GlobalSinkState>();
+std::unique_ptr<GlobalSinkState> PhysicalOperator::GetGlobalSinkState(ClientContext &context) const {
+	return std::make_unique<GlobalSinkState>();
 }
 
 idx_t PhysicalOperator::GetMaxThreadMemory(ClientContext &context) {
@@ -240,7 +241,7 @@ idx_t PhysicalOperator::GetMaxThreadMemory(ClientContext &context) {
 }
 
 OperatorCachingMode PhysicalOperator::SelectOperatorCachingMode(ExecutionContext &context) {
-	if (!Settings::Get<EnableCachingOperatorsSetting>(context.client)) {
+	if (SDB_FAILURE_ARMED("disable_caching_operators")) {
 		return OperatorCachingMode::NONE;
 	} else if (!context.pipeline) {
 		return OperatorCachingMode::NONE;
@@ -296,8 +297,8 @@ void PhysicalOperator::BuildPipelines(Pipeline &current, MetaPipeline &meta_pipe
 	children[0].get().BuildPipelines(current, meta_pipeline);
 }
 
-vector<const_reference<PhysicalOperator>> PhysicalOperator::GetSources() const {
-	vector<const_reference<PhysicalOperator>> result;
+std::vector<std::reference_wrapper<const PhysicalOperator>> PhysicalOperator::GetSources() const {
+	std::vector<std::reference_wrapper<const PhysicalOperator>> result;
 	if (!IsSink() && children.empty()) {
 		// Operator is a source.
 		result.push_back(*this);
@@ -317,10 +318,10 @@ vector<const_reference<PhysicalOperator>> PhysicalOperator::GetSources() const {
 	return children[0].get().GetSources();
 }
 
-bool PhysicalOperator::AllSourcesSupportBatchIndex() const {
+bool PhysicalOperator::AllSourcesSupport(const OperatorPartitionInfo &partition_info) const {
 	auto sources = GetSources();
 	for (auto &source : sources) {
-		if (!source.get().SupportsPartitioning(OperatorPartitionInfo::BatchIndex())) {
+		if (!source.get().SupportsPartitioning(partition_info)) {
 			return false;
 		}
 	}
@@ -361,7 +362,7 @@ bool CachingPhysicalOperator::CanCacheType(const LogicalType &type) {
 }
 
 CachingPhysicalOperator::CachingPhysicalOperator(PhysicalPlan &physical_plan, PhysicalOperatorType type,
-                                                 vector<LogicalType> types_p, idx_t estimated_cardinality)
+                                                 std::vector<LogicalType> types_p, idx_t estimated_cardinality)
     : PhysicalOperator(physical_plan, type, std::move(types_p), estimated_cardinality) {
 	caching_supported = true;
 	for (auto &col_type : types) {
@@ -509,7 +510,7 @@ static void FlattenDictColumn(CachingOperatorState &state, DataChunk &cache, idx
 //! accumulable dictionary columns; those concatenate their selection indices instead of flattening.
 static void AppendToCache(CachingOperatorState &state, DataChunk &source, ClientContext &client_context) {
 	if (!state.cached_chunk) {
-		state.cached_chunk = make_uniq<DataChunk>();
+		state.cached_chunk = std::make_unique<DataChunk>();
 		state.cached_chunk->Initialize(Allocator::Get(client_context), source.GetTypes());
 	}
 	auto &cache = *state.cached_chunk;
@@ -630,7 +631,7 @@ OperatorResultType CachingPhysicalOperator::Execute(ExecutionContext &context, D
 	// full replacement, not an append -- so raw dict columns pass through verbatim.)
 	switch (execution_mode) {
 	case CachingPhysicalOperatorExecuteMode::RETURN_CACHED_APPEND_CHUNK: {
-		auto tmp = make_uniq<DataChunk>();
+		auto tmp = std::make_unique<DataChunk>();
 		tmp->Move(chunk);
 		FlushCacheToChunk(state, chunk, context.client);
 		AppendToCache(state, *tmp, context.client);
@@ -646,7 +647,7 @@ OperatorResultType CachingPhysicalOperator::Execute(ExecutionContext &context, D
 		break;
 	case CachingPhysicalOperatorExecuteMode::RETURN_CACHED_THEN_CHUNK_VIA_CONTINUATION: {
 		// Swap chunk and *state.cached_chunk
-		auto tmp = make_uniq<DataChunk>();
+		auto tmp = std::make_unique<DataChunk>();
 		tmp->Move(chunk);
 		FlushCacheToChunk(state, chunk, context.client);
 		state.cached_chunk->Move(*tmp);

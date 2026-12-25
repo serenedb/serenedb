@@ -71,14 +71,23 @@ INSERT INTO test VALUES (13, 22)
 statement error More than one row returned by a subquery
 SELECT (WITH cte AS (SELECT a * 42 FROM test) SELECT * FROM cte)
 
+onlyif duckdb
 statement ok
 SET scalar_subquery_error_on_multiple_rows=false
 
 # the result is non-deterministic, so any of the values can be returned
+onlyif duckdb
 query
 SELECT (WITH cte AS (SELECT a * 42 FROM test) SELECT * FROM cte) IN (462, 504, 546)
 ----
 t
+
+skipif duckdb
+query error
+SELECT (WITH cte AS (SELECT a * 42 FROM test) SELECT * FROM cte) IN (462, 504, 546)
+----
+db error: ERROR: More than one row returned by a subquery used as an expression - scalar subqueries can only return a single row.
+
 
 # operations on subquery
 query rowsort

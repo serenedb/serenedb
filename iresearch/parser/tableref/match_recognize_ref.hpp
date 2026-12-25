@@ -11,7 +11,7 @@
 #include "iresearch/parser/tableref.hpp"
 #include "iresearch/parser/parsed_expression.hpp"
 #include "iresearch/common/types.hpp"
-#include "iresearch/common/vector.hpp"
+#include <vector>
 #include "iresearch/parser/query_node.hpp"
 
 namespace duckdb {
@@ -50,13 +50,13 @@ struct MatchRecognizeQuantifier {
 //! An AFTER MATCH SKIP clause, with the target variable for the TO FIRST/LAST forms
 struct MatchRecognizeAfterMatchClause {
 	MatchRecognizeAfterMatch after_match = MatchRecognizeAfterMatch::MATCH_RECOGNIZE_AFTER_MATCH_DEFAULT;
-	string variable;
+	std::string variable;
 };
 
 //! A SUBSET names a union of pattern variables
 struct MatchRecognizeSubset {
-	string name;
-	vector<string> members;
+	std::string name;
+	std::vector<std::string> members;
 
 	void Serialize(Serializer &serializer) const;
 	static MatchRecognizeSubset Deserialize(Deserializer &deserializer);
@@ -68,36 +68,36 @@ enum class MatchRecognizeClauseKind : uint8_t { PARTITION, ORDER_BY, MEASURES, R
 
 struct MatchRecognizeClause {
 	MatchRecognizeClauseKind kind = MatchRecognizeClauseKind::PATTERN;
-	//! PARTITION, MEASURES and DEFINE
-	vector<unique_ptr<ParsedExpression>> expressions;
-	vector<OrderByNode> order_by;
-	vector<MatchRecognizeSubset> subsets;
 	MatchRecognizeRows rows = MatchRecognizeRows::MATCH_RECOGNIZE_ROWS_DEFAULT;
-	MatchRecognizeAfterMatchClause skip;
-	unique_ptr<ParsedExpression> pattern;
 	//! DEFINE AUTO: take each variable's condition from the column of the same name
 	bool define_auto = false;
+	//! PARTITION, MEASURES and DEFINE
+	std::vector<std::unique_ptr<ParsedExpression>> expressions;
+	std::vector<OrderByNode> order_by;
+	std::vector<MatchRecognizeSubset> subsets;
+	MatchRecognizeAfterMatchClause skip;
+	std::unique_ptr<ParsedExpression> pattern;
 };
 
 struct MatchRecognizeConfig {
-	vector<unique_ptr<ParsedExpression>> partition_expressions;
-	vector<OrderByNode> order_by_expressions;
-	vector<unique_ptr<ParsedExpression>> measures_expression_list;
-	vector<unique_ptr<ParsedExpression>> defines_expression_list;
+	std::vector<std::unique_ptr<ParsedExpression>> partition_expressions;
+	std::vector<OrderByNode> order_by_expressions;
+	std::vector<std::unique_ptr<ParsedExpression>> measures_expression_list;
+	std::vector<std::unique_ptr<ParsedExpression>> defines_expression_list;
 	MatchRecognizeRows rows_per_match = MatchRecognizeRows::MATCH_RECOGNIZE_ROWS_DEFAULT;
 	MatchRecognizeAfterMatch after_match = MatchRecognizeAfterMatch::MATCH_RECOGNIZE_AFTER_MATCH_DEFAULT;
-	//! The target pattern variable for the SKIP TO FIRST/LAST forms, empty for the other forms
-	string after_match_variable;
-	unique_ptr<ParsedExpression> pattern;
-	vector<MatchRecognizeSubset> subsets;
 	//! DEFINE AUTO: take each variable's condition from the column of the same name
 	bool define_auto = false;
+	//! The target pattern variable for the SKIP TO FIRST/LAST forms, empty for the other forms
+	std::string after_match_variable;
+	std::unique_ptr<ParsedExpression> pattern;
+	std::vector<MatchRecognizeSubset> subsets;
 
-	unique_ptr<MatchRecognizeConfig> Copy() const;
+	std::unique_ptr<MatchRecognizeConfig> Copy() const;
 	bool Equals(const MatchRecognizeConfig &other) const;
 
 	void Serialize(Serializer &serializer) const;
-	static unique_ptr<MatchRecognizeConfig> Deserialize(Deserializer &deserializer);
+	static std::unique_ptr<MatchRecognizeConfig> Deserialize(Deserializer &deserializer);
 };
 
 //! A MATCH_RECOGNIZE clause applied to a table reference
@@ -105,26 +105,26 @@ class MatchRecognizeRef : public TableRef {
 public:
 	static constexpr const TableReferenceType TYPE = TableReferenceType::MATCH_RECOGNIZE;
 
-	unique_ptr<TableRef> input;
-	unique_ptr<MatchRecognizeConfig> config;
+	std::unique_ptr<TableRef> input;
+	std::unique_ptr<MatchRecognizeConfig> config;
 
 private:
 	MatchRecognizeRef();
 
 public:
-	MatchRecognizeRef(unique_ptr<TableRef> input_p, unique_ptr<MatchRecognizeConfig> config_p)
+	MatchRecognizeRef(std::unique_ptr<TableRef> input_p, std::unique_ptr<MatchRecognizeConfig> config_p)
 	    : TableRef(TableReferenceType::MATCH_RECOGNIZE), input(std::move(input_p)), config(std::move(config_p)) {
 	}
 
 public:
-	string ToString() const override;
+	std::string ToString() const override;
 	bool Equals(const TableRef &other_p) const override;
 
-	unique_ptr<TableRef> Copy() override;
+	std::unique_ptr<TableRef> Copy() override;
 
 	//! Deserializes a blob back into a MatchRecognizeRef
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<TableRef> Deserialize(Deserializer &source);
+	static std::unique_ptr<TableRef> Deserialize(Deserializer &source);
 };
 
 } // namespace duckdb

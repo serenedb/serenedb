@@ -108,6 +108,13 @@ class SereneDBCatalog final : public BaseCatalog {
     duckdb::CreateSubscriptionInfo& info) final;
   void DropSubscription(duckdb::CatalogTransaction transaction,
                         duckdb::DropInfo& info) final;
+  void Vacuum(duckdb::ClientContext& context,
+              const duckdb::VacuumOptions& options,
+              duckdb::optional_ptr<duckdb::CatalogEntry> target) final;
+  void Reindex(duckdb::ClientContext& context,
+               const duckdb::QualifiedName& index) final;
+  void ExecuteJob(duckdb::ClientContext& context,
+                  duckdb::CatalogEntry& job) final;
 
   EntrySet* FindSet(duckdb::CatalogType type) final;
 
@@ -118,7 +125,7 @@ class SereneDBCatalog final : public BaseCatalog {
                          duckdb::DropInfo& info) final;
 
   void ReplayCreate(duckdb::ClientContext& context,
-                    duckdb::unique_ptr<duckdb::CreateInfo> info) final;
+                    std::unique_ptr<duckdb::CreateInfo> info) final;
   void ReplayDrop(duckdb::ClientContext& context,
                   duckdb::CatalogEntry& entry) final;
   void DropSchemaEntry(duckdb::CatalogTransaction transaction,
@@ -147,7 +154,7 @@ class SereneDBCatalog final : public BaseCatalog {
   void Alter(duckdb::CatalogTransaction transaction,
              duckdb::AlterInfo& info) final;
 
-  duckdb::optional<duckdb::Identifier> GetDefaultSchema() const final {
+  std::optional<duckdb::Identifier> GetDefaultSchema() const final {
     return duckdb::Identifier{GetAttached().IsTemporary()
                                 ? irs::StaticStrings::kPgTempSchema
                                 : irs::StaticStrings::kPublic};
@@ -157,11 +164,11 @@ class SereneDBCatalog final : public BaseCatalog {
     duckdb::CatalogTransaction transaction,
     duckdb::CreateSchemaInfo& info) final;
 
-  duckdb::unique_ptr<duckdb::CatalogEntry> MakeTable(
+  std::unique_ptr<duckdb::CatalogEntry> MakeTable(
     duckdb::CatalogTransaction transaction, Schema& schema,
     duckdb::BoundCreateTableInfo& info) final;
 
-  duckdb::unique_ptr<duckdb::CatalogEntry> MakeIndex(
+  std::unique_ptr<duckdb::CatalogEntry> MakeIndex(
     duckdb::CatalogTransaction transaction, Schema& schema,
     duckdb::CreateIndexInfo& info, duckdb::CatalogEntry& relation) final;
 
@@ -169,8 +176,8 @@ class SereneDBCatalog final : public BaseCatalog {
 
   duckdb::ConflictReplace GetConflictReplace(
     duckdb::ClientContext& context, duckdb::TableCatalogEntry& table,
-    const duckdb::unordered_set<duckdb::column_t>& key,
-    const duckdb::vector<duckdb::PhysicalIndex>& columns) final;
+    const irs::containers::NodeHashSet<duckdb::column_t>& key,
+    const std::vector<duckdb::PhysicalIndex>& columns) final;
 
   duckdb::PhysicalOperator& PlanInsert(
     duckdb::ClientContext& context, duckdb::PhysicalPlanGenerator& planner,
@@ -195,15 +202,15 @@ class SereneDBCatalog final : public BaseCatalog {
     duckdb::ClientContext& context, duckdb::PhysicalPlanGenerator& planner,
     duckdb::LogicalMergeInto& op, duckdb::PhysicalOperator& plan) final;
 
-  duckdb::unique_ptr<duckdb::LogicalOperator> BindCreateIndex(
+  std::unique_ptr<duckdb::LogicalOperator> BindCreateIndex(
     duckdb::Binder& binder, duckdb::CreateStatement& stmt,
     duckdb::TableCatalogEntry& table,
-    duckdb::unique_ptr<duckdb::LogicalOperator> plan) final;
+    std::unique_ptr<duckdb::LogicalOperator> plan) final;
 
-  duckdb::unique_ptr<duckdb::LogicalOperator> BindCreateViewIndex(
+  std::unique_ptr<duckdb::LogicalOperator> BindCreateViewIndex(
     duckdb::Binder& binder, duckdb::CreateStatement& stmt,
     duckdb::ViewCatalogEntry& view,
-    duckdb::unique_ptr<duckdb::LogicalOperator> plan) final;
+    std::unique_ptr<duckdb::LogicalOperator> plan) final;
 
   void BindIndexDefinition(duckdb::Binder& binder,
                            duckdb::CreateStatement& stmt,
@@ -212,11 +219,11 @@ class SereneDBCatalog final : public BaseCatalog {
   void RefuseUnsupportedAlter(duckdb::ClientContext& context,
                               duckdb::AlterInfo& info);
 
-  duckdb::unique_ptr<duckdb::LogicalOperator> BindAlterAddIndex(
+  std::unique_ptr<duckdb::LogicalOperator> BindAlterAddIndex(
     duckdb::Binder& binder, duckdb::TableCatalogEntry& table_entry,
-    duckdb::unique_ptr<duckdb::LogicalOperator> plan,
-    duckdb::unique_ptr<duckdb::CreateIndexInfo> create_info,
-    duckdb::unique_ptr<duckdb::AlterTableInfo> alter_info) final;
+    std::unique_ptr<duckdb::LogicalOperator> plan,
+    std::unique_ptr<duckdb::CreateIndexInfo> create_info,
+    std::unique_ptr<duckdb::AlterTableInfo> alter_info) final;
 
   duckdb::ErrorData SupportsCreateTable(
     duckdb::BoundCreateTableInfo& info) final;
@@ -251,7 +258,7 @@ class SereneDBCatalog final : public BaseCatalog {
   std::atomic_bool _detached{false};
 };
 
-duckdb::vector<duckdb::shared_ptr<duckdb::AttachedDatabase>> SereneDBDatabases(
+std::vector<std::shared_ptr<duckdb::AttachedDatabase>> SereneDBDatabases(
   duckdb::DatabaseManager& manager);
 
 void SyncSubscriptionsOwnedBy(duckdb::ClientContext& context,

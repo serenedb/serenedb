@@ -8,9 +8,9 @@ namespace optimizer {
 
 using namespace duckdb;
 
-bool OptimizerUtil::FindExtensionGet(const std::string &table_scan_name, LogicalOperator &start, LogicalGet *&get_out,
+bool OptimizerUtil::FindExtensionGet(std::string_view table_scan_name, LogicalOperator &start, LogicalGet *&get_out,
                                      dbconnector::BindData *&bind_out) {
-	reference<LogicalOperator> current = start;
+	std::reference_wrapper<LogicalOperator> current = start;
 	while (current.get().type == LogicalOperatorType::LOGICAL_PROJECTION) {
 		if (current.get().children.empty()) {
 			return false;
@@ -32,7 +32,7 @@ bool OptimizerUtil::FindExtensionGet(const std::string &table_scan_name, Logical
 TracedBindingColumn OptimizerUtil::TraceBindingToColumn(ColumnBinding binding, LogicalOperator &child,
                                                         LogicalGet &get) {
 	TracedBindingColumn res;
-	reference<LogicalOperator> current = child;
+	std::reference_wrapper<LogicalOperator> current = child;
 	while (current.get().type == LogicalOperatorType::LOGICAL_PROJECTION) {
 		auto &proj = current.get().Cast<LogicalProjection>();
 		if (binding.table_index != proj.table_index) {

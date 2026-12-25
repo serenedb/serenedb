@@ -1,5 +1,6 @@
-mode skip https://github.com/serenedb/serenedb/issues/3064
 show-column-names false
+
+control substitution on
 
 # description: Test qualified column references to tables in nested schemas
 
@@ -22,8 +23,9 @@ SELECT s1.s2.tbl.i FROM s1.s2.tbl;
 1
 
 # catalog.schema1.schema2.table.column
+# DuckDB's memory catalog is the test's database
 query
-SELECT memory.s1.s2.tbl.i FROM s1.s2.tbl;
+SELECT ${__DATABASE__}.s1.s2.tbl.i FROM s1.s2.tbl;
 ----
 1
 
@@ -52,8 +54,9 @@ SELECT tbl.s.b FROM s1.s2.tbl;
 20
 
 # catalog.schema1.schema2.table.column.field
+# as above
 query
-SELECT memory.s1.s2.tbl.s.a FROM s1.s2.tbl;
+SELECT ${__DATABASE__}.s1.s2.tbl.s.a FROM s1.s2.tbl;
 ----
 10
 

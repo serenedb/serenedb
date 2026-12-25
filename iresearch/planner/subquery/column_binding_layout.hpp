@@ -8,34 +8,40 @@
 #pragma once
 
 #include "iresearch/common/exception.hpp"
-#include "iresearch/common/string.hpp"
-#include "iresearch/common/vector.hpp"
+#include "iresearch/common/optional_idx.hpp"
+#include <string>
+#include <vector>
 #include "iresearch/planner/column_binding_map.hpp"
 
 namespace duckdb {
 
 struct ColumnBindingLayout {
-	explicit ColumnBindingLayout(vector<ColumnBinding> bindings_p, string error_context_p = "output layout")
+	explicit ColumnBindingLayout(std::vector<ColumnBinding> bindings_p, std::string error_context_p = "output layout")
 	    : bindings(std::move(bindings_p)), error_context(std::move(error_context_p)) {
 		for (idx_t i = 0; i < bindings.size(); i++) {
 			positions[bindings[i]] = i;
 		}
 	}
 
+	optional_idx TryGetPosition(const ColumnBinding &binding) const {
+		const auto entry = positions.find(binding);
+		return entry == positions.end() ? optional_idx() : optional_idx(entry->second);
+	}
+
 	idx_t GetPosition(const ColumnBinding &binding) const {
-		auto entry = positions.find(binding);
-		if (entry == positions.end()) {
+		const auto position = TryGetPosition(binding);
+		if (!position.IsValid()) {
 			throw InternalException("Could not find binding %s in %s", binding.ToString(), error_context);
 		}
-		return entry->second;
+		return position.GetIndex();
 	}
 
 	ProjectionIndex GetProjectionIndex(const ColumnBinding &binding) const {
 		return ProjectionIndex(GetPosition(binding));
 	}
 
-	vector<ProjectionIndex> CreateProjectionMap(const vector<ColumnBinding> &projected_bindings) const {
-		vector<ProjectionIndex> result;
+	std::vector<ProjectionIndex> CreateProjectionMap(const std::vector<ColumnBinding> &projected_bindings) const {
+		std::vector<ProjectionIndex> result;
 		result.reserve(projected_bindings.size());
 		for (auto &binding : projected_bindings) {
 			result.push_back(GetProjectionIndex(binding));
@@ -43,11 +49,11 @@ struct ColumnBindingLayout {
 		return result;
 	}
 
-	bool HasSameLayout(const vector<ColumnBinding> &other) const {
+	bool HasSameLayout(const std::vector<ColumnBinding> &other) const {
 		return bindings == other;
 	}
 
-	bool HasSameBindings(const vector<ColumnBinding> &other) const {
+	bool HasSameBindings(const std::vector<ColumnBinding> &other) const {
 		if (bindings.size() != other.size()) {
 			return false;
 		}
@@ -60,11 +66,11 @@ struct ColumnBindingLayout {
 		return true;
 	}
 
-	vector<ColumnBinding> ProjectBindings(const vector<ProjectionIndex> &projection_map) const {
+	std::vector<ColumnBinding> ProjectBindings(const std::vector<ProjectionIndex> &projection_map) const {
 		if (projection_map.empty()) {
 			return bindings;
 		}
-		vector<ColumnBinding> result;
+		std::vector<ColumnBinding> result;
 		result.reserve(projection_map.size());
 		for (auto &projection_index : projection_map) {
 			if (!projection_index.IsValid() || projection_index.GetIndex() >= bindings.size()) {
@@ -75,9 +81,9 @@ struct ColumnBindingLayout {
 		return result;
 	}
 
-	vector<ColumnBinding> bindings;
+	std::vector<ColumnBinding> bindings;
 	column_binding_map_t<idx_t> positions;
-	string error_context;
+	std::string error_context;
 };
 
 } // namespace duckdb

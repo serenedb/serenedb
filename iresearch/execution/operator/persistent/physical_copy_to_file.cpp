@@ -3,7 +3,7 @@
 #include "iresearch/common/file_opener.hpp"
 #include "iresearch/common/file_system.hpp"
 #include "iresearch/common/path.hpp"
-#include "iresearch/common/optional.hpp"
+#include <optional>
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/sorting/sort_strategy.hpp"
 #include "iresearch/common/types/column/column_data_collection_segment.hpp"
@@ -25,9 +25,17 @@
 #include "iresearch/execution/operator/persistent/copy_output_lifecycle.hpp"
 #include "fmt/format.h"
 
+#include <absl/algorithm/container.h>
+#include <absl/strings/ascii.h>
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+#include <absl/strings/str_split.h>
+#include <absl/synchronization/mutex.h>
+#include <mutex>
 #include <algorithm>
 #include <exception>
 #include <functional>
+#include <ranges>
 #include <type_traits>
 #include "iresearch/common/types/hyperloglog.hpp"
 #include "iresearch/main/client_context.hpp"
@@ -45,7 +53,7 @@ namespace duckdb {
 // Utility Declarations
 //===--------------------------------------------------------------------===//
 struct VectorOfValuesHashFunction {
-	uint64_t operator()(const vector<Value> &values) const {
+	uint64_t operator()(const std::vector<Value> &values) const {
 		hash_t result = 0;
 		for (auto &val : values) {
 			result ^= val.Hash();
@@ -55,7 +63,7 @@ struct VectorOfValuesHashFunction {
 };
 
 struct VectorOfValuesEquality {
-	bool operator()(const vector<Value> &a, const vector<Value> &b) const {
+	bool operator()(const std::vector<Value> &a, const std::vector<Value> &b) const {
 		if (a.size() != b.size()) {
 			return false;
 		}
@@ -69,8 +77,8 @@ struct VectorOfValuesEquality {
 };
 
 struct VectorOfValuesLess {
-	bool operator()(const vector<Value> &a, const vector<Value> &b) const {
-		const auto count = MinValue(a.size(), b.size());
+	bool operator()(const std::vector<Value> &a, const std::vector<Value> &b) const {
+		const auto count = std::min(a.size(), b.size());
 		for (idx_t i = 0; i < count; i++) {
 			if (ValueOperations::DistinctLessThan(a[i], b[i])) {
 				return true;
@@ -84,57 +92,56 @@ struct VectorOfValuesLess {
 };
 
 template <class T>
-using vector_of_value_map_t = unordered_map<vector<Value>, T, VectorOfValuesHashFunction, VectorOfValuesEquality>;
+using vector_of_value_map_t = irs::containers::NodeHashMap<std::vector<Value>, T, VectorOfValuesHashFunction, VectorOfValuesEquality>;
 
 //===--------------------------------------------------------------------===//
 // Copy File State Types
 //===--------------------------------------------------------------------===//
 struct GlobalFileState {
 public:
-	explicit GlobalFileState(unique_ptr<GlobalFunctionData> data_p, const string &path_p)
+	explicit GlobalFileState(std::unique_ptr<GlobalFunctionData> data_p, const std::string &path_p)
 	    : data(std::move(data_p)), path(path_p), num_batches(0) {
 	}
 
 public:
-	annotated_mutex lock;
-	unique_ptr<GlobalFunctionData> data;
-	const string path;
-	idx_t num_batches DUCKDB_GUARDED_BY(lock);
-	unique_ptr<LocalFunctionData> legacy_local DUCKDB_GUARDED_BY(lock);
+	absl::Mutex lock;
+	std::unique_ptr<GlobalFunctionData> data;
+	const std::string path;
+	idx_t num_batches ABSL_GUARDED_BY(lock);
+	std::unique_ptr<LocalFunctionData> legacy_local ABSL_GUARDED_BY(lock);
 };
 
 //===--------------------------------------------------------------------===//
 // Copy File State Declarations
 //===--------------------------------------------------------------------===//
 struct PendingFileState {
-	string output_path;
+	std::string output_path;
 	optional_ptr<CopyToFileInfo> written_file_info;
 };
 
 struct PartitionDirectory {
-	string path;
-	vector<string> directories;
+	std::string path;
+	std::vector<std::string> directories;
 	//! The directory relative to the COPY target, with "/" separators
-	string relative_path;
+	std::string relative_path;
 };
 
 enum class CopyDirectoryState : uint8_t { PENDING, COMPLETE, FAILED };
 
 class CopyDirectoryManager {
 public:
-	bool EnsureDirectory(FileSystem &fs, const string &dir_path);
+	bool EnsureDirectory(FileSystem &fs, const std::string &dir_path);
 
 private:
 	struct DirectoryEntry {
 		CopyDirectoryState state = CopyDirectoryState::PENDING;
-		std::exception_ptr error;
 		bool created = false;
+		std::exception_ptr error;
 	};
 
 private:
-	mutex lock;
-	absl::CondVar condition;
-	unordered_map<string, DirectoryEntry> directories;
+	absl::Mutex lock;
+	irs::containers::NodeHashMap<std::string, DirectoryEntry> directories;
 };
 
 class CopyOutputFileRegistry {
@@ -144,8 +151,8 @@ public:
 
 public:
 	//! The registry is guarded by CopyToFileGlobalState::lock.
-	PendingFileState ReserveFile(string output_path, optional_ptr<const vector<Value>> partition_values);
-	void PublishCreatedPath(PendingFileState &pending_file_state, string output_path);
+	PendingFileState ReserveFile(std::string output_path, optional_ptr<const std::vector<Value>> partition_values);
+	void PublishCreatedPath(PendingFileState &pending_file_state, std::string output_path);
 
 	idx_t WrittenFileCount() const {
 		return written_files.size();
@@ -155,16 +162,16 @@ public:
 		return *written_files[file_idx];
 	}
 
-	const vector<unique_ptr<CopyToFileInfo>> &GetWrittenFiles() const {
+	const std::vector<std::unique_ptr<CopyToFileInfo>> &GetWrittenFiles() const {
 		return written_files;
 	}
 
 private:
-	optional_ptr<CopyToFileInfo> AddFile(const string &file_name);
+	optional_ptr<CopyToFileInfo> AddFile(const std::string &file_name);
 
 private:
 	const PhysicalCopyToFile &op;
-	vector<unique_ptr<CopyToFileInfo>> written_files;
+	std::vector<std::unique_ptr<CopyToFileInfo>> written_files;
 };
 
 //===--------------------------------------------------------------------===//
@@ -194,13 +201,13 @@ public:
 	}
 
 private:
-	atomic<bool> finished {false};
+	std::atomic<bool> finished {false};
 	std::exception_ptr error;
 };
 
 class FileStateOpenJob : public CopyFileLifecycleJob {
 public:
-	void Complete(unique_ptr<GlobalFileState> file_state_p) {
+	void Complete(std::unique_ptr<GlobalFileState> file_state_p) {
 		file_state = std::move(file_state_p);
 		CopyFileLifecycleJob::Complete();
 	}
@@ -212,19 +219,19 @@ public:
 		return *file_state;
 	}
 
-	unique_ptr<GlobalFileState> TakeFileState() {
+	std::unique_ptr<GlobalFileState> TakeFileState() {
 		D_ASSERT(IsFinished());
 		Rethrow();
 		return std::move(file_state);
 	}
 
 private:
-	unique_ptr<GlobalFileState> file_state;
+	std::unique_ptr<GlobalFileState> file_state;
 };
 
 struct PendingFileStateOpen {
 	PendingFileState pending_file_state;
-	shared_ptr<FileStateOpenJob> open_job;
+	std::shared_ptr<FileStateOpenJob> open_job;
 
 	explicit operator bool() const {
 		return open_job.get();
@@ -243,7 +250,7 @@ struct PartitionFileOpenRequest {
 	void Run(CopyToFileGlobalState &copy_gstate);
 
 	PendingFileState pending_file_state;
-	shared_ptr<FileStateOpenJob> open_job;
+	std::shared_ptr<FileStateOpenJob> open_job;
 	PartitionDirectory directory;
 	idx_t offset;
 };
@@ -277,7 +284,7 @@ public:
 		return open_job->GetFileState();
 	}
 
-	unique_ptr<GlobalFileState> TakeFileState() {
+	std::unique_ptr<GlobalFileState> TakeFileState() {
 		if (!open_job) {
 			return nullptr;
 		}
@@ -291,20 +298,20 @@ public:
 	}
 
 public:
-	shared_ptr<FileStateOpenJob> open_job;
+	std::shared_ptr<FileStateOpenJob> open_job;
 };
 
 struct PartitionFileRequest {
-	PartitionFileRequest(PartitionFileOpenRequest open_request_p, vector<FileStateHandle> files_to_finalize_p)
+	PartitionFileRequest(PartitionFileOpenRequest open_request_p, std::vector<FileStateHandle> files_to_finalize_p)
 	    : open_request(std::move(open_request_p)), files_to_finalize(std::move(files_to_finalize_p)) {
 	}
 
-	shared_ptr<FileStateOpenJob> OpenJob() const {
+	std::shared_ptr<FileStateOpenJob> OpenJob() const {
 		return open_request.open_job;
 	}
 
 	PartitionFileOpenRequest open_request;
-	vector<FileStateHandle> files_to_finalize;
+	std::vector<FileStateHandle> files_to_finalize;
 };
 
 template <class FUNC>
@@ -318,7 +325,7 @@ public:
 	    : context(context_p), executor(context_p, TaskSchedulerType::ASYNC) {
 		async_threads = TaskScheduler::QueryAsyncThreads(context);
 		auto regular_threads = TaskScheduler::QueryThreads(context);
-		max_pending_tasks = MaxValue<idx_t>(MIN_PENDING_TASKS, (async_threads + regular_threads) * 4);
+		max_pending_tasks = std::max<idx_t>(MIN_PENDING_TASKS, (async_threads + regular_threads) * 4);
 	}
 
 	~CopyFileLifecycleExecutor() {
@@ -330,7 +337,7 @@ public:
 
 public:
 	template <class FUNC>
-	void Schedule(shared_ptr<CopyFileLifecycleJob> job, CopyFileLifecycleWaitMode mode, FUNC &&task);
+	void Schedule(std::shared_ptr<CopyFileLifecycleJob> job, CopyFileLifecycleWaitMode mode, FUNC &&task);
 	void WaitForJob(CopyFileLifecycleJob &job, CopyFileLifecycleWaitMode mode);
 	void WaitAll(CopyFileLifecycleWaitMode mode);
 	void WorkOnTaskOrYield();
@@ -349,8 +356,8 @@ private:
 	TaskExecutor executor;
 	idx_t async_threads;
 	idx_t max_pending_tasks;
-	atomic<idx_t> pending_tasks {0};
-	mutex error_lock;
+	std::atomic<idx_t> pending_tasks {0};
+	absl::Mutex error_lock;
 	std::exception_ptr error;
 };
 
@@ -379,7 +386,7 @@ template <class FUNC>
 class CopyFileLifecycleTask : public BaseExecutorTask {
 public:
 	CopyFileLifecycleTask(TaskExecutor &executor_p, CopyFileLifecycleExecutor &lifecycle_p,
-	                      shared_ptr<CopyFileLifecycleJob> job_p, FUNC task_p)
+	                      std::shared_ptr<CopyFileLifecycleJob> job_p, FUNC task_p)
 	    : BaseExecutorTask(executor_p), lifecycle(lifecycle_p), job(std::move(job_p)), task(std::move(task_p)) {
 	}
 
@@ -425,25 +432,25 @@ public:
 		job->CompleteException(error);
 	}
 
-	string TaskType() const override {
+	std::string TaskType() const override {
 		return "CopyFileLifecycleTask";
 	}
 
 private:
 	CopyFileLifecycleExecutor &lifecycle;
-	shared_ptr<CopyFileLifecycleJob> job;
+	std::shared_ptr<CopyFileLifecycleJob> job;
 	FUNC task;
 	//! Whether ExecuteTask or Cancel ran, so the destructor knows the job and the count are settled
 	bool settled = false;
 };
 
 template <class FUNC>
-void CopyFileLifecycleExecutor::Schedule(shared_ptr<CopyFileLifecycleJob> job, CopyFileLifecycleWaitMode mode,
+void CopyFileLifecycleExecutor::Schedule(std::shared_ptr<CopyFileLifecycleJob> job, CopyFileLifecycleWaitMode mode,
                                          FUNC &&task) {
 	WaitForTaskSlot(mode);
 	auto job_ref = job;
 	using TaskType = CopyFileLifecycleTask<typename std::decay<FUNC>::type>;
-	auto lifecycle_task = make_uniq<TaskType>(executor, *this, std::move(job), std::forward<FUNC>(task));
+	auto lifecycle_task = std::make_unique<TaskType>(executor, *this, std::move(job), std::forward<FUNC>(task));
 	// past this point the task settles pending_tasks itself, on the execute path and on the cancel path
 	++pending_tasks;
 	executor.ScheduleTask(std::move(lifecycle_task));
@@ -463,86 +470,86 @@ public:
 	~CopyToFileGlobalState() override;
 
 public:
-	void Initialize() DUCKDB_EXCLUDES(lock);
+	void Initialize() ABSL_LOCKS_EXCLUDED(lock);
 
-	PendingFileState PrepareFileStateLocked(string output_path = string(),
-	                                        optional_ptr<const vector<Value>> partition_values = nullptr)
-	    DUCKDB_REQUIRES(lock);
-	PendingFileStateOpen CreateFileStateOpenLocked(FileStateHandle &file_state, string output_path = string(),
-	                                               optional_ptr<const vector<Value>> partition_values = nullptr)
-	    DUCKDB_REQUIRES(lock);
-	PendingFileStateOpen CreatePartitionFileStateOpenLocked(FileStateHandle &file_state, string output_path,
-	                                                        optional_ptr<const vector<Value>> partition_values)
-	    DUCKDB_REQUIRES(lock);
-	unique_ptr<GlobalFileState> InitializeFileState(PendingFileState pending_file_state) DUCKDB_EXCLUDES(lock);
-	void RegisterPrepareGlobalStateLocked(GlobalFileState &file_state) DUCKDB_REQUIRES(lock);
-	void ScheduleOutputDirectorySetup() DUCKDB_EXCLUDES(lock);
-	void EnsureOutputDirectoryReady() DUCKDB_EXCLUDES(lock);
-	void ScheduleFileStateOpen(PendingFileStateOpen pending_file_state_open) DUCKDB_EXCLUDES(lock);
-	void SchedulePartitionFileStateOpen(PartitionFileOpenRequest request) DUCKDB_EXCLUDES(lock);
-	void RequestFileState(FileStateHandle &file_state, string output_path = string(),
-	                      optional_ptr<const vector<Value>> partition_values = nullptr) DUCKDB_EXCLUDES(lock);
+	PendingFileState PrepareFileStateLocked(std::string output_path = std::string(),
+	                                        optional_ptr<const std::vector<Value>> partition_values = nullptr)
+	    ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
+	PendingFileStateOpen CreateFileStateOpenLocked(FileStateHandle &file_state, std::string output_path = std::string(),
+	                                               optional_ptr<const std::vector<Value>> partition_values = nullptr)
+	    ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
+	PendingFileStateOpen CreatePartitionFileStateOpenLocked(FileStateHandle &file_state, std::string output_path,
+	                                                        optional_ptr<const std::vector<Value>> partition_values)
+	    ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
+	std::unique_ptr<GlobalFileState> InitializeFileState(PendingFileState pending_file_state) ABSL_LOCKS_EXCLUDED(lock);
+	void RegisterPrepareGlobalStateLocked(GlobalFileState &file_state) ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
+	void ScheduleOutputDirectorySetup() ABSL_LOCKS_EXCLUDED(lock);
+	void EnsureOutputDirectoryReady() ABSL_LOCKS_EXCLUDED(lock);
+	void ScheduleFileStateOpen(PendingFileStateOpen pending_file_state_open) ABSL_LOCKS_EXCLUDED(lock);
+	void SchedulePartitionFileStateOpen(PartitionFileOpenRequest request) ABSL_LOCKS_EXCLUDED(lock);
+	void RequestFileState(FileStateHandle &file_state, std::string output_path = std::string(),
+	                      optional_ptr<const std::vector<Value>> partition_values = nullptr) ABSL_LOCKS_EXCLUDED(lock);
 	GlobalFileState &EnsureFileStateReady(FileStateHandle &file_state,
 	                                      const std::function<void(FileStateHandle &)> &create_file_state_fun)
-	    DUCKDB_EXCLUDES(lock);
-	FileStateHandle FinalizeFileStateLocked(FileStateHandle file_state) DUCKDB_REQUIRES(lock);
-	void FinalizeFileState(FileStateHandle file_state) DUCKDB_EXCLUDES(lock);
-	void AbandonFileState(FileStateHandle file_state) noexcept DUCKDB_EXCLUDES(lock);
+	    ABSL_LOCKS_EXCLUDED(lock);
+	FileStateHandle FinalizeFileStateLocked(FileStateHandle file_state) ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
+	void FinalizeFileState(FileStateHandle file_state) ABSL_LOCKS_EXCLUDED(lock);
+	void AbandonFileState(FileStateHandle file_state) noexcept ABSL_LOCKS_EXCLUDED(lock);
 
-	FileStateHandle TryFinalizeOwnedFileStateLocked() DUCKDB_REQUIRES(lock);
-	void TryFinalizeOwnedFileState() DUCKDB_EXCLUDES(lock);
-	void WaitForLifecycleTasks() DUCKDB_EXCLUDES(lock);
+	FileStateHandle TryFinalizeOwnedFileStateLocked() ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
+	void TryFinalizeOwnedFileState() ABSL_LOCKS_EXCLUDED(lock);
+	void WaitForLifecycleTasks() ABSL_LOCKS_EXCLUDED(lock);
 	void MarkSuccessful() noexcept;
 
 private:
-	void PrepareOutputDirectory() DUCKDB_EXCLUDES(lock);
-	void EnsureDirectory(const string &dir_path) DUCKDB_EXCLUDES(lock);
-	void RegisterPendingFileStatePathLocked(PendingFileState &pending_file_state, string output_path)
-	    DUCKDB_REQUIRES(lock);
+	void PrepareOutputDirectory() ABSL_LOCKS_EXCLUDED(lock);
+	void EnsureDirectory(const std::string &dir_path) ABSL_LOCKS_EXCLUDED(lock);
+	void RegisterPendingFileStatePathLocked(PendingFileState &pending_file_state, std::string output_path)
+	    ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
 
 	friend struct PartitionFileOpenRequest;
 
 public:
+	//! Whether the copy was initialized
+	std::atomic<bool> initialized;
 	const PhysicalCopyToFile &op;
 	ClientContext &context;
 	//! Destroy after file states so their handles close before cleanup.
 	CopyOutputLifecycle output_lifecycle;
 
 	//! Lock guarding the global state
-	mutable annotated_mutex lock;
-	//! Whether the copy was initialized
-	atomic<bool> initialized;
+	mutable absl::Mutex lock;
 
 	//! We write to files using the Prepare/Flush batch API:
 	//! - Prepare gets the data ready and can take a lot of time
 	//! - Flush appends to the file, which increments FILE_SIZE_BYTES/BATCHES_PER_FILE
 	//! Therefore, we must delay deciding which file to flush; otherwise, parallel writes overshoot
 	//! All Prepare are done against this state
-	atomic<optional_ptr<GlobalFileState>> prepare_global_state;
-	FileStateHandle prepare_global_state_owned DUCKDB_GUARDED_BY(lock);
+	std::atomic<optional_ptr<GlobalFileState>> prepare_global_state;
+	FileStateHandle prepare_global_state_owned ABSL_GUARDED_BY(lock);
 
 	//! The (current) global state
 	FileStateHandle global_state;
 	//! Lambda to create a new global file state
 	const std::function<void(FileStateHandle &)> create_file_state_fun;
 	//! Asynchronously prepares the root output directory for directory-style COPY outputs.
-	shared_ptr<CopyFileLifecycleJob> output_directory_job;
+	std::shared_ptr<CopyFileLifecycleJob> output_directory_job;
 	CopyFileLifecycleExecutor lifecycle_executor;
 	CopyDirectoryManager directory_manager;
 	CopyOutputFileRegistry output_files;
 
 	//! The final batch
-	mutable annotated_mutex last_batch_lock;
-	unique_ptr<ColumnDataCollection> last_batch DUCKDB_GUARDED_BY(last_batch_lock);
+	mutable absl::Mutex last_batch_lock;
+	std::unique_ptr<ColumnDataCollection> last_batch ABSL_GUARDED_BY(last_batch_lock);
 
 	optional_ptr<CopyOutputGate> output_gate;
 
 	//! Partitioning state
-	unique_ptr<PartitionedCopy> partitioned_copy;
+	std::unique_ptr<PartitionedCopy> partitioned_copy;
 
 	//! Counters
-	atomic<idx_t> rows_copied;
-	atomic<idx_t> last_file_offset;
+	std::atomic<idx_t> rows_copied;
+	std::atomic<idx_t> last_file_offset;
 
 	BatchMemoryManager memory_manager;
 
@@ -569,16 +576,16 @@ public:
 
 	//! Global/local file state (unpartitioned write)
 	FileStateHandle global_file_state;
-	unique_ptr<LocalFunctionData> local_file_state;
+	std::unique_ptr<LocalFunctionData> local_file_state;
 
 	//! Current append batch (unpartitioned write)
-	unique_ptr<ColumnDataCollection> batch;
+	std::unique_ptr<ColumnDataCollection> batch;
 	ColumnDataAppendState batch_append_state;
 	//! Cuts chunks so BATCH_SIZE_BYTES is reachable
-	unique_ptr<CopyBatchSlicer> batch_slicer;
+	std::unique_ptr<CopyBatchSlicer> batch_slicer;
 
 	//! Local state (partitioned write)
-	unique_ptr<PartitionedCopyLocalState> partitioned_copy_local_state;
+	std::unique_ptr<PartitionedCopyLocalState> partitioned_copy_local_state;
 
 	//! Total number of rows copied by this thread
 	idx_t total_rows_copied = 0;
@@ -603,22 +610,22 @@ struct PartitionedCopyTask {
 
 struct PartitionedCopyBatch {
 	PartitionedCopyBatch(const CopyFunctionBatchAnalyzer batch_analyzer_p,
-	                     unique_ptr<PreparedBatchData> prepared_batch_p)
+	                     std::unique_ptr<PreparedBatchData> prepared_batch_p)
 	    : batch_analyzer(batch_analyzer_p), prepared_batch(std::move(prepared_batch_p)) {
 	}
 	const CopyFunctionBatchAnalyzer batch_analyzer;
-	unique_ptr<PreparedBatchData> prepared_batch;
+	std::unique_ptr<PreparedBatchData> prepared_batch;
 };
 
 struct PartitionWriteInfo {
 	//! Serializes operations that need a complete partition writer run boundary.
-	annotated_mutex lock;
+	absl::Mutex lock;
 	FileStateHandle file_state;
 	idx_t active_writes = 0;
 };
 
 struct PartitionFileStateReservation {
-	vector<FileStateHandle> files_to_finalize;
+	std::vector<FileStateHandle> files_to_finalize;
 	idx_t offset = 0;
 };
 
@@ -663,7 +670,7 @@ private:
 };
 
 class PartitionWriteManager {
-	using ActiveWrites = vector_of_value_map_t<unique_ptr<PartitionWriteInfo>>;
+	using ActiveWrites = vector_of_value_map_t<std::unique_ptr<PartitionWriteInfo>>;
 	using ActiveWriteIterator = ActiveWrites::iterator;
 
 public:
@@ -675,11 +682,11 @@ public:
 		ReservationLock &operator=(const ReservationLock &) = delete;
 
 	private:
-		explicit ReservationLock(annotated_mutex &lock_p) : guard(lock_p) {
+		explicit ReservationLock(absl::Mutex &lock_p) : guard(lock_p) {
 		}
 
 	private:
-		annotated_unique_lock<annotated_mutex> guard;
+		std::unique_lock<absl::Mutex> guard;
 		friend class PartitionWriteManager;
 	};
 
@@ -688,30 +695,30 @@ public:
 	}
 
 public:
-	PartitionWriteLease Acquire(const vector<Value> &values) DUCKDB_EXCLUDES(lock);
-	ReservationLock LockForReservation() DUCKDB_EXCLUDES(lock);
-	PartitionFileStateReservation ReserveFileState(ReservationLock &reservation_lock, const vector<Value> &values,
-	                                               FileCreationReason reason) DUCKDB_NO_THREAD_SAFETY_ANALYSIS;
+	PartitionWriteLease Acquire(const std::vector<Value> &values) ABSL_LOCKS_EXCLUDED(lock);
+	ReservationLock LockForReservation() ABSL_LOCKS_EXCLUDED(lock);
+	PartitionFileStateReservation ReserveFileState(ReservationLock &reservation_lock, const std::vector<Value> &values,
+	                                               FileCreationReason reason) ABSL_NO_THREAD_SAFETY_ANALYSIS;
 	//! Claims the directory of a partition, throws if another partition already owns it
-	void ClaimDirectory(ReservationLock &reservation_lock, const vector<Value> &values,
-	                    const string &directory) DUCKDB_NO_THREAD_SAFETY_ANALYSIS;
-	FileStateHandle TryTakeInactiveFileState(const vector<Value> &values) DUCKDB_EXCLUDES(lock);
-	vector<FileStateHandle> TakeOpenFileStates() DUCKDB_EXCLUDES(lock);
+	void ClaimDirectory(ReservationLock &reservation_lock, const std::vector<Value> &values,
+	                    const std::string &directory) ABSL_NO_THREAD_SAFETY_ANALYSIS;
+	FileStateHandle TryTakeInactiveFileState(const std::vector<Value> &values) ABSL_LOCKS_EXCLUDED(lock);
+	std::vector<FileStateHandle> TakeOpenFileStates() ABSL_LOCKS_EXCLUDED(lock);
 
 private:
-	FileStateHandle TakeInactiveFileStateLocked(ActiveWriteIterator entry) DUCKDB_REQUIRES(lock);
-	void Release(PartitionWriteInfo &write_info) DUCKDB_EXCLUDES(lock);
+	FileStateHandle TakeInactiveFileStateLocked(ActiveWriteIterator entry) ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
+	void Release(PartitionWriteInfo &write_info) ABSL_LOCKS_EXCLUDED(lock);
 
 private:
 	const PhysicalCopyToFile &op;
 	ClientContext &context;
-	mutable annotated_mutex lock;
-	ActiveWrites active_writes DUCKDB_GUARDED_BY(lock);
-	vector_of_value_map_t<idx_t> previous_partitions DUCKDB_GUARDED_BY(lock);
-	idx_t global_offset DUCKDB_GUARDED_BY(lock) = 0;
+	mutable absl::Mutex lock;
+	ActiveWrites active_writes ABSL_GUARDED_BY(lock);
+	vector_of_value_map_t<idx_t> previous_partitions ABSL_GUARDED_BY(lock);
+	idx_t global_offset ABSL_GUARDED_BY(lock) = 0;
 	//! The claimed directory of each partition, and the partition owning each directory
-	vector_of_value_map_t<string> partition_directories DUCKDB_GUARDED_BY(lock);
-	unordered_map<string, vector<Value>> directory_partitions DUCKDB_GUARDED_BY(lock);
+	vector_of_value_map_t<std::string> partition_directories ABSL_GUARDED_BY(lock);
+	irs::containers::NodeHashMap<std::string, std::vector<Value>> directory_partitions ABSL_GUARDED_BY(lock);
 
 	friend class PartitionWriteLease;
 };
@@ -736,7 +743,7 @@ struct PartitionedCopyCollection {
 	PartitionedCopyCollection() = default;
 	explicit PartitionedCopyCollection(PartitionedCopyCollectionSchema schema_p) : schema(schema_p) {
 	}
-	PartitionedCopyCollection(PartitionedCopyCollectionSchema schema_p, unique_ptr<ColumnDataCollection> collection_p)
+	PartitionedCopyCollection(PartitionedCopyCollectionSchema schema_p, std::unique_ptr<ColumnDataCollection> collection_p)
 	    : schema(schema_p), collection(std::move(collection_p)) {
 	}
 
@@ -745,12 +752,12 @@ struct PartitionedCopyCollection {
 	}
 
 	PartitionedCopyCollectionSchema schema = PartitionedCopyCollectionSchema::WRITE_SCHEMA;
-	unique_ptr<ColumnDataCollection> collection;
+	std::unique_ptr<ColumnDataCollection> collection;
 };
 
 struct PartitionedCopyBatchAction {
 	PartitionedCopyBatchActionType type = PartitionedCopyBatchActionType::STORE_COLLECTION;
-	vector<Value> values;
+	std::vector<Value> values;
 	optional_ptr<PartitionWriteInfo> write_info;
 };
 
@@ -761,22 +768,22 @@ struct PartitionedCopyPrepareTaskAction {
 
 struct PartitionedCopyPrepareAction {
 	PartitionedCopyPrepareActionType type = PartitionedCopyPrepareActionType::ACQUIRE_WRITE_INFO;
-	vector<Value> values;
+	std::vector<Value> values;
 	optional_ptr<PartitionWriteInfo> write_info;
 	PartitionedCopyCollection data;
 };
 
 struct PartitionedCopyFlushAction {
 	PartitionedCopyFlushActionType type = PartitionedCopyFlushActionType::DELAYED_COLLECTIONS;
-	vector<Value> values;
-	vector<PartitionedCopyCollection> collections;
-	vector<unique_ptr<PartitionedCopyBatch>> batches;
+	std::vector<Value> values;
+	std::vector<PartitionedCopyCollection> collections;
+	std::vector<std::unique_ptr<PartitionedCopyBatch>> batches;
 	PartitionWriteLease write_lease;
 };
 
 struct PartitionedCopyBatchState {
 private:
-	void SetValues(vector<Value> values_p) {
+	void SetValues(std::vector<Value> values_p) {
 		D_ASSERT(!values || *values == values_p);
 		if (!values) {
 			values = std::move(values_p);
@@ -848,7 +855,7 @@ public:
 		return collections.size();
 	}
 
-	const vector<Value> &Values() const {
+	const std::vector<Value> &Values() const {
 		if (!values) {
 			throw InternalException("Partitioned copy batch has no partition values");
 		}
@@ -865,7 +872,7 @@ public:
 		return collections.size() - 1;
 	}
 
-	PartitionedCopyBatchAction RegisterBatch(vector<Value> values_p, idx_t flush_threshold,
+	PartitionedCopyBatchAction RegisterBatch(std::vector<Value> values_p, idx_t flush_threshold,
 	                                         bool has_delayed_partition) {
 		SetValues(std::move(values_p));
 		auto result = PartitionedCopyBatchAction {PartitionedCopyBatchActionType::STORE_COLLECTION, Values(), nullptr};
@@ -889,7 +896,7 @@ public:
 		return SetWriteInfo(std::move(write_lease_p));
 	}
 
-	void StoreCollection(idx_t batch_idx, unique_ptr<ColumnDataCollection> collection) {
+	void StoreCollection(idx_t batch_idx, std::unique_ptr<ColumnDataCollection> collection) {
 		D_ASSERT(mode == PartitionedCopyBatchMode::BUFFERING || mode == PartitionedCopyBatchMode::PREPARING);
 		D_ASSERT(batch_idx < collections.size());
 		collections[batch_idx].collection = std::move(collection);
@@ -958,7 +965,7 @@ private:
 	}
 
 public:
-	void StorePreparedBatch(idx_t batch_idx, unique_ptr<PartitionedCopyBatch> batch) {
+	void StorePreparedBatch(idx_t batch_idx, std::unique_ptr<PartitionedCopyBatch> batch) {
 		D_ASSERT(mode == PartitionedCopyBatchMode::PREPARING || mode == PartitionedCopyBatchMode::PREPARED);
 		D_ASSERT(batch_idx < batches.size());
 		batches[batch_idx] = std::move(batch);
@@ -1004,21 +1011,21 @@ public:
 	}
 
 private:
-	vector<PartitionedCopyCollection> TakeDelayedCollections() {
+	std::vector<PartitionedCopyCollection> TakeDelayedCollections() {
 		D_ASSERT(mode == PartitionedCopyBatchMode::DELAYED);
 		return std::move(collections);
 	}
 
-	vector<unique_ptr<PartitionedCopyBatch>> TakePreparedBatches() {
+	std::vector<std::unique_ptr<PartitionedCopyBatch>> TakePreparedBatches() {
 		D_ASSERT(mode == PartitionedCopyBatchMode::PREPARED);
 		return std::move(batches);
 	}
 
 private:
-	optional<vector<Value>> values;
+	std::optional<std::vector<Value>> values;
 	PartitionWriteLease write_lease;
-	vector<PartitionedCopyCollection> collections;
-	vector<unique_ptr<PartitionedCopyBatch>> batches;
+	std::vector<PartitionedCopyCollection> collections;
+	std::vector<std::unique_ptr<PartitionedCopyBatch>> batches;
 	idx_t count = 0;
 	bool write_info_requested = false;
 	PartitionedCopyBatchMode mode = PartitionedCopyBatchMode::BUFFERING;
@@ -1028,7 +1035,7 @@ private:
 // Delayed Partition Buffering Declarations
 //===--------------------------------------------------------------------===//
 struct DelayedPartitionFlush {
-	vector<Value> values;
+	std::vector<Value> values;
 	PartitionedCopyCollection data;
 };
 
@@ -1054,7 +1061,7 @@ struct DelayedPartitionState {
 		return HasBufferedData() && !InFlight() && (force || buffer.Count() >= flush_threshold);
 	}
 
-	DelayedPartitionFlush Take(const vector<Value> &values) {
+	DelayedPartitionFlush Take(const std::vector<Value> &values) {
 		D_ASSERT(HasBufferedData());
 		D_ASSERT(!InFlight());
 		DelayedPartitionFlush result;
@@ -1079,27 +1086,27 @@ struct DelayedPartitionState {
 
 class DelayedPartitionBuffers {
 public:
-	bool Has(const vector<Value> &values) DUCKDB_EXCLUDES(lock) {
-		annotated_lock_guard<annotated_mutex> guard(lock);
+	bool Has(const std::vector<Value> &values) ABSL_LOCKS_EXCLUDED(lock) {
+		absl::MutexLock guard(lock);
 		return partitions.find(values) != partitions.end();
 	}
 
-	bool Empty() const DUCKDB_EXCLUDES(lock) {
-		annotated_lock_guard<annotated_mutex> guard(lock);
+	bool Empty() const ABSL_LOCKS_EXCLUDED(lock) {
+		absl::MutexLock guard(lock);
 		return partitions.empty();
 	}
 
-	optional<DelayedPartitionFlush> BufferOrTakeReady(const vector<Value> &values, PartitionedCopyCollection data,
+	std::optional<DelayedPartitionFlush> BufferOrTakeReady(const std::vector<Value> &values, PartitionedCopyCollection data,
 	                                                  const idx_t flush_threshold, const bool force = false)
-	    DUCKDB_EXCLUDES(lock) {
+	    ABSL_LOCKS_EXCLUDED(lock) {
 		if (!data.collection || data.collection->Count() == 0) {
-			return nullopt;
+			return std::nullopt;
 		}
 
 		DelayedPartitionFlush result;
 		bool has_result = false;
 		{
-			annotated_lock_guard<annotated_mutex> guard(lock);
+			absl::MutexLock guard(lock);
 			auto &state = partitions[values];
 			state.Buffer(std::move(data));
 			if (state.Ready(flush_threshold, force)) {
@@ -1110,15 +1117,15 @@ public:
 		}
 
 		if (!has_result) {
-			return nullopt;
+			return std::nullopt;
 		}
 		return std::move(result);
 	}
 
-	optional<DelayedPartitionFlush> TakeNext() DUCKDB_EXCLUDES(lock) {
+	std::optional<DelayedPartitionFlush> TakeNext() ABSL_LOCKS_EXCLUDED(lock) {
 		DelayedPartitionFlush result;
 		{
-			annotated_lock_guard<annotated_mutex> guard(lock);
+			absl::MutexLock guard(lock);
 			auto next = partitions.end();
 			for (auto entry = partitions.begin(); entry != partitions.end(); entry++) {
 				auto &state = entry->second;
@@ -1134,18 +1141,18 @@ public:
 				return std::move(result);
 			}
 		}
-		return nullopt;
+		return std::nullopt;
 	}
 
-	optional<DelayedPartitionFlush> Complete(const vector<Value> &values, const idx_t flush_threshold,
-	                                         const bool take_ready) DUCKDB_EXCLUDES(lock) {
+	std::optional<DelayedPartitionFlush> Complete(const std::vector<Value> &values, const idx_t flush_threshold,
+	                                         const bool take_ready) ABSL_LOCKS_EXCLUDED(lock) {
 		DelayedPartitionFlush result;
 		bool has_result = false;
-		annotated_lock_guard<annotated_mutex> guard(lock);
+		absl::MutexLock guard(lock);
 		auto entry = partitions.find(values);
 		D_ASSERT(entry != partitions.end());
 		if (entry == partitions.end()) {
-			return nullopt;
+			return std::nullopt;
 		}
 		entry->second.Complete();
 		if (take_ready && entry->second.Ready(flush_threshold, false)) {
@@ -1157,20 +1164,20 @@ public:
 			partitions.erase(entry);
 		}
 		if (!has_result) {
-			return nullopt;
+			return std::nullopt;
 		}
 		return std::move(result);
 	}
 
 private:
-	void EraseIfInactive(const vector<Value> &values, const DelayedPartitionState &state) DUCKDB_REQUIRES(lock) {
+	void EraseIfInactive(const std::vector<Value> &values, const DelayedPartitionState &state) ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock) {
 		if (!state.Active()) {
 			partitions.erase(values);
 		}
 	}
 
-	mutable annotated_mutex lock;
-	vector_of_value_map_t<DelayedPartitionState> partitions DUCKDB_GUARDED_BY(lock);
+	mutable absl::Mutex lock;
+	vector_of_value_map_t<DelayedPartitionState> partitions ABSL_GUARDED_BY(lock);
 };
 
 //===--------------------------------------------------------------------===//
@@ -1197,12 +1204,12 @@ public:
 		return (n + (val - 1)) / val;
 	}
 
-	bool TryPrepareNextStage() DUCKDB_REQUIRES(lock);
-	optional<PartitionedCopyTask> TryNextTask() DUCKDB_REQUIRES(lock);
-	optional<PartitionedCopyTask> TryNextBatchTask() DUCKDB_REQUIRES(lock);
-	optional<PartitionedCopyTask> TryNextPrepareTask() DUCKDB_REQUIRES(lock);
-	optional<PartitionedCopyTask> TryNextFlushTask() DUCKDB_REQUIRES(lock);
-	bool PreparedBatchesReady() const DUCKDB_REQUIRES(lock);
+	bool TryPrepareNextStage() ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
+	std::optional<PartitionedCopyTask> TryNextTask() ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
+	std::optional<PartitionedCopyTask> TryNextBatchTask() ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
+	std::optional<PartitionedCopyTask> TryNextPrepareTask() ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
+	std::optional<PartitionedCopyTask> TryNextFlushTask() ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
+	bool PreparedBatchesReady() const ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
 
 	void Sort(ExecutionContext &context, GlobalSinkState &sink, InterruptState &interrupt,
 	          const PartitionedCopyTask &task);
@@ -1212,8 +1219,8 @@ public:
 	void Batch(const PartitionedCopyTask &task);
 	void Prepare(ExecutionContext &execution_context, InterruptState &interrupt_state, const PartitionedCopyTask &task);
 	void Flush(ExecutionContext &execution_context, InterruptState &interrupt_state, const PartitionedCopyTask &task);
-	void PrepareBatchStates() DUCKDB_REQUIRES(lock);
-	void CompletePreparedBatchStates() DUCKDB_REQUIRES(lock);
+	void PrepareBatchStates() ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
+	void CompletePreparedBatchStates() ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
 
 public:
 	//! The PartitionedCopy that this hash group belongs to
@@ -1227,16 +1234,16 @@ public:
 	const idx_t group_idx;
 
 	//! The materialized partition data (set after MATERIALIZE stage)
-	unique_ptr<ColumnDataCollection> collection;
+	std::unique_ptr<ColumnDataCollection> collection;
 	//! The partition boundary mask (marks where partition key changes within the bin)
 	ValidityMask partition_mask;
 	//! Row sizes computed during MASK for byte-limited batches.
-	vector<idx_t> row_sizes;
+	std::vector<idx_t> row_sizes;
 
 	//! Lock for stage transitions and task assignment
-	mutable annotated_mutex lock;
+	mutable absl::Mutex lock;
 	//! The processing stage for this group
-	atomic<PartitionedCopyStage> stage;
+	std::atomic<PartitionedCopyStage> stage;
 
 	//! The next task to assign (monotonic, maps task index → stage)
 	idx_t next_task = 0;
@@ -1248,31 +1255,31 @@ public:
 	idx_t group_threads = 0;
 
 	//! Count of sorted blocks
-	atomic<idx_t> sorted;
+	std::atomic<idx_t> sorted;
 	//! Count of materialized blocks
-	atomic<idx_t> materialized;
+	std::atomic<idx_t> materialized;
 	//! Count of masked blocks
-	atomic<idx_t> masked;
+	std::atomic<idx_t> masked;
 
 	//! The current row index (during BATCH stage)
-	idx_t batch_row_idx DUCKDB_GUARDED_BY(lock) = 0;
+	idx_t batch_row_idx ABSL_GUARDED_BY(lock) = 0;
 	//! Used to iterate over chunks (during BATCH stage)
-	ColumnDataScanState batch_scan_state DUCKDB_GUARDED_BY(lock);
+	ColumnDataScanState batch_scan_state ABSL_GUARDED_BY(lock);
 	//! The batched data (set during BATCH stage), mapping from partition idx to batches (in order)
-	vector<unique_ptr<PartitionedCopyBatchState>> batch_states DUCKDB_GUARDED_BY(lock);
+	std::vector<std::unique_ptr<PartitionedCopyBatchState>> batch_states ABSL_GUARDED_BY(lock);
 	//! Count of batched rows
-	atomic<idx_t> batched;
+	std::atomic<idx_t> batched;
 	//! Count of rows that either have a prepared batch or do not need one
-	atomic<idx_t> prepared;
+	std::atomic<idx_t> prepared;
 
 	//! The current partition/batch index for preparing
-	idx_t prepare_partition_idx DUCKDB_GUARDED_BY(lock) = 0;
-	idx_t prepare_batch_idx DUCKDB_GUARDED_BY(lock) = 0;
+	idx_t prepare_partition_idx ABSL_GUARDED_BY(lock) = 0;
+	idx_t prepare_batch_idx ABSL_GUARDED_BY(lock) = 0;
 
 	//! The current partition index for flushing
-	idx_t flush_partition_idx DUCKDB_GUARDED_BY(lock) = 0;
+	idx_t flush_partition_idx ABSL_GUARDED_BY(lock) = 0;
 	//! Count of flushed partitions
-	atomic<idx_t> flushed;
+	std::atomic<idx_t> flushed;
 };
 
 enum class PartitionedCopyInputState : uint8_t { OPEN, CLOSED };
@@ -1283,7 +1290,7 @@ public:
 	using PartitionBlock = std::pair<idx_t, idx_t>;
 
 public:
-	PartitionedCopyState(PartitionedCopy &partitioned_copy, unique_ptr<GlobalSinkState> global_sink_state);
+	PartitionedCopyState(PartitionedCopy &partitioned_copy, std::unique_ptr<GlobalSinkState> global_sink_state);
 
 public:
 	bool CanSink() const {
@@ -1295,45 +1302,45 @@ public:
 	}
 
 	bool ShouldInitiateFlush(const idx_t &local_append_count);
-	bool IsCombineComplete() const DUCKDB_REQUIRES(lock);
-	void CreateTaskList() DUCKDB_REQUIRES(lock);
+	bool IsCombineComplete() const ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
+	void CreateTaskList() ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
 	bool HasCompleted() const;
-	optional<PartitionedCopyTask> TryAssignTask();
+	std::optional<PartitionedCopyTask> TryAssignTask();
 	void ExecuteTask(ExecutionContext &execution_context, const PartitionedCopyTask &task, InterruptState &interrupt);
-	vector<vector<Value>> FinishTask(const PartitionedCopyTask &task);
+	std::vector<std::vector<Value>> FinishTask(const PartitionedCopyTask &task);
 
 public:
 	//! The PartitionedCopy that this state belongs to
 	PartitionedCopy &partitioned_copy;
 
 	//! Lock for managing this state
-	mutable annotated_mutex lock;
+	mutable absl::Mutex lock;
 
 	//! To estimate number of partitions
 	ParallelHyperLogLogGlobalState hll;
 	//! Check if we should flush once a thread's append count exceeds this value
-	atomic<idx_t> next_flush_check;
+	std::atomic<idx_t> next_flush_check;
 	//! Closed states accept no more input, including while waiting for the previous flush
-	atomic<PartitionedCopyInputState> input_state {PartitionedCopyInputState::OPEN};
+	std::atomic<PartitionedCopyInputState> input_state {PartitionedCopyInputState::OPEN};
 
 	//! Sink management
-	unique_ptr<GlobalSinkState> global_sink_state;
+	std::unique_ptr<GlobalSinkState> global_sink_state;
 	//! Sort management
-	unique_ptr<GlobalSourceState> global_source_state;
+	std::unique_ptr<GlobalSourceState> global_source_state;
 	//! Per-hash-bin processing groups (populated by InitHashGroups)
-	vector<unique_ptr<PartitionedCopyHashGroup>> hash_groups;
+	std::vector<std::unique_ptr<PartitionedCopyHashGroup>> hash_groups;
 	//! The total number of blocks to process;
 	idx_t total_blocks;
 	//! The sorted list of (blocks, group_idx) pairs
-	vector<PartitionBlock> partition_blocks;
+	std::vector<PartitionBlock> partition_blocks;
 	//! The ordered set of active groups
-	vector<idx_t> active_groups DUCKDB_GUARDED_BY(lock);
+	std::vector<idx_t> active_groups ABSL_GUARDED_BY(lock);
 	//! The number of started tasks
-	idx_t next_group DUCKDB_GUARDED_BY(lock);
+	idx_t next_group ABSL_GUARDED_BY(lock);
 	//! The number of local states
-	idx_t locals DUCKDB_GUARDED_BY(lock);
+	idx_t locals ABSL_GUARDED_BY(lock);
 	//! The number of combined local states
-	idx_t combined DUCKDB_GUARDED_BY(lock);
+	idx_t combined ABSL_GUARDED_BY(lock);
 };
 
 enum class PartitionedCopyCombineType : uint8_t { DURING_SINK, DURING_PIPELINE_COMBINE };
@@ -1357,63 +1364,63 @@ public:
 
 public:
 	//! Partitioning-specific functions
-	void InitializeFlush() DUCKDB_REQUIRES(lock);
-	void FinalizeState(PartitionedCopyState &state, InterruptState &interrupt_state) DUCKDB_REQUIRES(state.lock);
+	void InitializeFlush() ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
+	void FinalizeState(PartitionedCopyState &state, InterruptState &interrupt_state) ABSL_EXCLUSIVE_LOCKS_REQUIRED(state.lock);
 
-	bool HasDelayedPartition(const vector<Value> &values);
+	bool HasDelayedPartition(const std::vector<Value> &values);
 	bool HasDelayedPartitions() const;
-	optional<DelayedPartitionFlush> BufferOrTakeReadyPartition(const vector<Value> &values,
+	std::optional<DelayedPartitionFlush> BufferOrTakeReadyPartition(const std::vector<Value> &values,
 	                                                           PartitionedCopyCollection data, bool force = false);
-	optional<DelayedPartitionFlush> TakeNextDelayedPartition();
-	optional<DelayedPartitionFlush> CompleteDelayedPartition(const vector<Value> &values, bool take_ready);
+	std::optional<DelayedPartitionFlush> TakeNextDelayedPartition();
+	std::optional<DelayedPartitionFlush> CompleteDelayedPartition(const std::vector<Value> &values, bool take_ready);
 	bool DrainDelayedPartitions(ExecutionContext &execution_context, InterruptState &interrupt_state);
-	unique_ptr<ColumnDataCollection> SortPartitionCollection(ExecutionContext &execution_context,
+	std::unique_ptr<ColumnDataCollection> SortPartitionCollection(ExecutionContext &execution_context,
 	                                                         InterruptState &interrupt_state,
-	                                                         unique_ptr<ColumnDataCollection> collection);
+	                                                         std::unique_ptr<ColumnDataCollection> collection);
 	PartitionedCopyCollectionSchema GetPartitionCollectionSchema() const;
-	const vector<LogicalType> &GetPartitionCollectionTypes(PartitionedCopyCollectionSchema schema) const;
-	unique_ptr<ColumnDataCollection> PrepareCollectionForWrite(PartitionedCopyCollection data);
-	unique_ptr<ColumnDataCollection> ProjectToWriteColumns(unique_ptr<ColumnDataCollection> collection);
-	unique_ptr<PartitionedCopyBatch> PreparePartitionBatch(const vector<Value> &values, PartitionWriteInfo &write_info,
+	const std::vector<LogicalType> &GetPartitionCollectionTypes(PartitionedCopyCollectionSchema schema) const;
+	std::unique_ptr<ColumnDataCollection> PrepareCollectionForWrite(PartitionedCopyCollection data);
+	std::unique_ptr<ColumnDataCollection> ProjectToWriteColumns(std::unique_ptr<ColumnDataCollection> collection);
+	std::unique_ptr<PartitionedCopyBatch> PreparePartitionBatch(const std::vector<Value> &values, PartitionWriteInfo &write_info,
 	                                                       PartitionedCopyCollection data);
-	void FlushPreparedPartitionRun(const vector<Value> &values, PartitionWriteInfo &write_info,
-	                               vector<unique_ptr<PartitionedCopyBatch>> batches);
-	void FlushPreparedPartitionBatch(const vector<Value> &values, PartitionWriteInfo &write_info,
-	                                 unique_ptr<PartitionedCopyBatch> batch);
+	void FlushPreparedPartitionRun(const std::vector<Value> &values, PartitionWriteInfo &write_info,
+	                               std::vector<std::unique_ptr<PartitionedCopyBatch>> batches);
+	void FlushPreparedPartitionBatch(const std::vector<Value> &values, PartitionWriteInfo &write_info,
+	                                 std::unique_ptr<PartitionedCopyBatch> batch);
 	void FlushPartitionCollection(ExecutionContext &execution_context, InterruptState &interrupt_state,
 	                              DelayedPartitionFlush flush);
-	void RequestPartitionFileState(FileStateHandle &file_state, const vector<Value> &values,
+	void RequestPartitionFileState(FileStateHandle &file_state, const std::vector<Value> &values,
 	                               FileCreationReason reason = FileCreationReason::NORMAL)
-	    DUCKDB_EXCLUDES(copy_gstate.lock);
-	void TryFinalizePartitionWrite(const vector<Value> &values) DUCKDB_EXCLUDES(copy_gstate.lock);
-	void FinalizeActiveWrites() DUCKDB_EXCLUDES(copy_gstate.lock);
-	void FinalizeFileStates(vector<FileStateHandle> files_to_finalize) DUCKDB_EXCLUDES(copy_gstate.lock);
+	    ABSL_LOCKS_EXCLUDED(copy_gstate.lock);
+	void TryFinalizePartitionWrite(const std::vector<Value> &values) ABSL_LOCKS_EXCLUDED(copy_gstate.lock);
+	void FinalizeActiveWrites() ABSL_LOCKS_EXCLUDED(copy_gstate.lock);
+	void FinalizeFileStates(std::vector<FileStateHandle> files_to_finalize) ABSL_LOCKS_EXCLUDED(copy_gstate.lock);
 
 private:
-	unique_ptr<const SortStrategy> ConstructSortStrategy() const;
+	std::unique_ptr<const SortStrategy> ConstructSortStrategy() const;
 	template <class FUNC>
 	bool TryBlockOnFlush(ExecutionContext &execution_context, InterruptState &interrupt_state, idx_t observed_progress,
-	                     FUNC &&can_continue) DUCKDB_EXCLUDES(lock);
+	                     FUNC &&can_continue) ABSL_LOCKS_EXCLUDED(lock);
 	bool TryPrepareSink(ExecutionContext &execution_context, PartitionedCopyLocalState &lstate,
 	                    InterruptState &interrupt_state);
 	bool RequiresSerializedPartitionWrites() const;
-	void EnsureFreshPartitionFileForSortedRun(PartitionWriteInfo &write_info, const vector<Value> &values)
-	    DUCKDB_EXCLUDES(copy_gstate.lock);
-	void EnsureFreshPartitionFileForRotation(PartitionWriteInfo &write_info, const vector<Value> &values)
-	    DUCKDB_EXCLUDES(copy_gstate.lock);
+	void EnsureFreshPartitionFileForSortedRun(PartitionWriteInfo &write_info, const std::vector<Value> &values)
+	    ABSL_LOCKS_EXCLUDED(copy_gstate.lock);
+	void EnsureFreshPartitionFileForRotation(PartitionWriteInfo &write_info, const std::vector<Value> &values)
+	    ABSL_LOCKS_EXCLUDED(copy_gstate.lock);
 	//! Swaps write_info.file_state after temporarily dropping copy_gstate.lock to request the replacement file.
 	//! Callers that can reach the swap path must serialize the full partition writer run for this write_info.
-	void EnsureFreshPartitionFile(PartitionWriteInfo &write_info, const vector<Value> &values,
-	                              FileCreationReason reason) DUCKDB_EXCLUDES(copy_gstate.lock);
+	void EnsureFreshPartitionFile(PartitionWriteInfo &write_info, const std::vector<Value> &values,
+	                              FileCreationReason reason) ABSL_LOCKS_EXCLUDED(copy_gstate.lock);
 	template <class FUNC>
 	void WithSerializedPartitionWriteRun(PartitionWriteInfo &write_info, FUNC &&func) {
-		annotated_unique_lock<annotated_mutex> run_guard(write_info.lock, std::defer_lock);
+		std::unique_lock<absl::Mutex> run_guard(write_info.lock, std::defer_lock);
 		if (RequiresSerializedPartitionWrites()) {
 			run_guard.lock();
 		}
 		func();
 	}
-	void FlushDelayedPartitionRun(const vector<Value> &values, PartitionWriteInfo &write_info,
+	void FlushDelayedPartitionRun(const std::vector<Value> &values, PartitionWriteInfo &write_info,
 	                              ColumnDataCollection &collection);
 
 public:
@@ -1423,30 +1430,30 @@ public:
 	PartitionWriteManager partition_writes;
 
 	//! Which columns/types to write to the file
-	vector<column_t> write_columns;
-	vector<LogicalType> write_types;
-	vector<column_t> raw_columns;
+	std::vector<column_t> write_columns;
+	std::vector<LogicalType> write_types;
+	std::vector<column_t> raw_columns;
 
 	//! Expression describing the directories of a partition's files relative to the COPY target:
 	//! PARTITION_PATH, or the hive layout by default. useful if partitions are registered in
 	//! locations that do not follow hive partition naming structures
-	unique_ptr<Expression> partition_path;
+	std::unique_ptr<Expression> partition_path;
 
 	//! Partition/sort strategy with PhysicalOperator-like interface
-	const unique_ptr<const SortStrategy> sort_strategy;
+	const std::unique_ptr<const SortStrategy> sort_strategy;
 
 	//! Whether a flushing state currently exists
-	atomic<bool> flushing;
-	//! Progress used to register blocked producers without missing a wakeup
-	idx_t flush_progress DUCKDB_GUARDED_BY(lock) = 0;
-	//! How many threads are active
-	atomic<idx_t> locals;
+	std::atomic<bool> flushing;
 	//! Whether Finalize has been called
-	atomic<bool> finalized;
+	std::atomic<bool> finalized;
+	//! Progress used to register blocked producers without missing a wakeup
+	idx_t flush_progress ABSL_GUARDED_BY(lock) = 0;
+	//! How many threads are active
+	std::atomic<idx_t> locals;
 
 	//! Current sink and combine states
-	shared_ptr<PartitionedCopyState> sinking_state DUCKDB_GUARDED_BY(lock);
-	shared_ptr<PartitionedCopyState> flushing_state DUCKDB_GUARDED_BY(lock);
+	std::shared_ptr<PartitionedCopyState> sinking_state ABSL_GUARDED_BY(lock);
+	std::shared_ptr<PartitionedCopyState> flushing_state ABSL_GUARDED_BY(lock);
 
 	//! Delayed below-threshold partitions
 	DelayedPartitionBuffers delayed_partition_buffers;
@@ -1458,21 +1465,21 @@ public:
 class PartitionFileRequestBuilder {
 public:
 	PartitionFileRequestBuilder(PartitionedCopy &partitioned_copy_p, FileStateHandle &file_state_p,
-	                            const vector<Value> &values_p, FileCreationReason reason_p)
+	                            const std::vector<Value> &values_p, FileCreationReason reason_p)
 	    : partitioned_copy(partitioned_copy_p), file_state(file_state_p), values(values_p), reason(reason_p) {
 	}
 
 public:
-	optional<PartitionFileRequest> Build();
-	vector<FileStateHandle> TakeFilesToFinalize();
+	std::optional<PartitionFileRequest> Build();
+	std::vector<FileStateHandle> TakeFilesToFinalize();
 
 private:
-	PartitionDirectory BuildDirectory(string path) const;
+	PartitionDirectory BuildDirectory(std::string path) const;
 
 private:
 	PartitionedCopy &partitioned_copy;
 	FileStateHandle &file_state;
-	const vector<Value> &values;
+	const std::vector<Value> &values;
 	FileCreationReason reason;
 	PartitionFileStateReservation reservation;
 };
@@ -1482,8 +1489,8 @@ private:
 //===--------------------------------------------------------------------===//
 class PartitionedCopyLocalState : public LocalSinkState {
 public:
-	shared_ptr<PartitionedCopyState> current_state;
-	unique_ptr<LocalSinkState> sort_strategy_local_state;
+	std::shared_ptr<PartitionedCopyState> current_state;
+	std::unique_ptr<LocalSinkState> sort_strategy_local_state;
 	idx_t append_count = 0;
 };
 
@@ -1492,16 +1499,16 @@ public:
 //===--------------------------------------------------------------------===//
 class DelayedPartitionFlushGuard {
 public:
-	DelayedPartitionFlushGuard(PartitionedCopy &partitioned_copy_p, const vector<Value> &values_p)
+	DelayedPartitionFlushGuard(PartitionedCopy &partitioned_copy_p, const std::vector<Value> &values_p)
 	    : partitioned_copy(partitioned_copy_p), values(values_p) {
 	}
 
 	~DelayedPartitionFlushGuard();
-	optional<DelayedPartitionFlush> Complete();
+	std::optional<DelayedPartitionFlush> Complete();
 
 private:
 	PartitionedCopy &partitioned_copy;
-	const vector<Value> &values;
+	const std::vector<Value> &values;
 	bool active = true;
 };
 
@@ -1518,38 +1525,35 @@ static bool UsePerPartitionFileOffsets(const PhysicalCopyToFile &op) {
 }
 
 //! The hive layout, e.g. year=2024/month=1, as an expression over the partition values
-static unique_ptr<Expression> CreateHivePartitionPath(ClientContext &context, const PhysicalCopyToFile &op) {
+static std::unique_ptr<Expression> CreateHivePartitionPath(ClientContext &context, const PhysicalCopyToFile &op) {
 	if (op.partition_columns.empty()) {
 		return nullptr;
 	}
 	auto component_function = HivePartitionComponentFun::GetFunction();
 
 	FunctionBinder function_binder(context);
-	vector<unique_ptr<Expression>> components;
+	std::vector<std::unique_ptr<Expression>> components;
 	for (idx_t i = 0; i < op.partition_columns.size(); i++) {
 		auto col_idx = op.partition_columns[i];
-		vector<unique_ptr<Expression>> children;
-		children.push_back(make_uniq<BoundConstantExpression>(Value(op.names[col_idx].GetIdentifierName())));
-		children.push_back(make_uniq<BoundReferenceExpression>(op.expected_types[col_idx], i));
+		std::vector<std::unique_ptr<Expression>> children;
+		children.push_back(std::make_unique<BoundConstantExpression>(Value(op.names[col_idx].GetIdentifierName())));
+		children.push_back(std::make_unique<BoundReferenceExpression>(op.expected_types[col_idx], i));
 		components.push_back(function_binder.BindScalarFunction(component_function, std::move(children)));
 	}
 	return function_binder.BindScalarFunction(PathJoinFun::GetFunction(), std::move(components));
 }
 
 //! e.g. "year=2024, month=NULL"
-static string PartitionValuesToString(const PhysicalCopyToFile &op, const vector<Value> &values) {
-	string result;
-	for (idx_t i = 0; i < values.size(); i++) {
-		result += i > 0 ? ", " : "";
-		result += op.names[op.partition_columns[i]].GetIdentifierName() + "=" + values[i].ToString();
-	}
-	return result;
+static std::string PartitionValuesToString(const PhysicalCopyToFile &op, const std::vector<Value> &values) {
+	return absl::StrJoin(std::views::iota(size_t {0}, values.size()), ", ", [&](std::string *out, size_t i) {
+		absl::StrAppend(out, op.names[op.partition_columns[i]].GetIdentifierName(), "=", values[i].ToString());
+	});
 }
 
-static string EvaluatePartitionPath(ClientContext &context, const PhysicalCopyToFile &op,
-                                    const Expression &partition_path, const vector<Value> &values) {
+static std::string EvaluatePartitionPath(ClientContext &context, const PhysicalCopyToFile &op,
+                                    const Expression &partition_path, const std::vector<Value> &values) {
 	D_ASSERT(values.size() == op.partition_columns.size());
-	vector<LogicalType> types;
+	std::vector<LogicalType> types;
 	for (auto &col_idx : op.partition_columns) {
 		types.push_back(op.expected_types[col_idx]);
 	}
@@ -1571,13 +1575,13 @@ static string EvaluatePartitionPath(ClientContext &context, const PhysicalCopyTo
 	return StringValue::Get(path);
 }
 
-void CheckDirectory(FileSystem &fs, const string &file_path, CopyOverwriteMode overwrite_mode) {
+void CheckDirectory(FileSystem &fs, const std::string &file_path, CopyOverwriteMode overwrite_mode) {
 	if (overwrite_mode == CopyOverwriteMode::COPY_OVERWRITE_OR_IGNORE ||
 	    overwrite_mode == CopyOverwriteMode::COPY_APPEND) {
 		// with overwrite or ignore we fully ignore the presence of any files instead of erasing them
 		return;
 	}
-	vector<string> file_list;
+	std::vector<std::string> file_list;
 	ListFilesOptions recursive;
 	recursive.recursive = true;
 	fs.ListFiles(
@@ -1594,8 +1598,8 @@ void CheckDirectory(FileSystem &fs, const string &file_path, CopyOverwriteMode o
 }
 
 struct PhysicalCopyToFileColumnStatsMapData {
-	vector<Value> keys;
-	vector<Value> values;
+	std::vector<Value> keys;
+	std::vector<Value> values;
 };
 
 static PhysicalCopyToFileColumnStatsMapData
@@ -1603,14 +1607,14 @@ CreateColumnStatistics(const case_insensitive_map_t<case_insensitive_map_t<Value
 	PhysicalCopyToFileColumnStatsMapData result;
 
 	//! Use a map to make sure the result has a consistent ordering
-	map<string, Value> stats;
+	std::map<std::string, Value> stats;
 	for (auto &entry : column_statistics) {
-		map<string, Value> per_column_stats;
+		std::map<std::string, Value> per_column_stats;
 		for (auto &stats_entry : entry.second) {
 			per_column_stats.emplace(stats_entry.first, stats_entry.second);
 		}
-		vector<Value> stats_keys;
-		vector<Value> stats_values;
+		std::vector<Value> stats_keys;
+		std::vector<Value> stats_values;
 		for (auto &stats_entry : per_column_stats) {
 			stats_keys.emplace_back(stats_entry.first);
 			stats_values.emplace_back(std::move(stats_entry.second));
@@ -1630,16 +1634,16 @@ CreateColumnStatistics(const case_insensitive_map_t<case_insensitive_map_t<Value
 // Copy File Lifecycle
 //===--------------------------------------------------------------------===//
 static void FinalizeLifecycleFileState(ClientContext &context, const CopyFunction &function, FunctionData &bind_data,
-                                       unique_ptr<GlobalFileState> state) {
+                                       std::unique_ptr<GlobalFileState> state) {
 	if (!function.copy_to_finalize) {
 		throw InternalException("COPY file lifecycle finalize requires a finalize callback");
 	}
 	if (!state || !state->data) {
 		throw InternalException("COPY file lifecycle finalize reached an empty file state");
 	}
-	unique_ptr<LocalFunctionData> legacy_local;
+	std::unique_ptr<LocalFunctionData> legacy_local;
 	{
-		annotated_lock_guard<annotated_mutex> guard(state->lock);
+		absl::MutexLock guard(state->lock);
 		legacy_local = std::move(state->legacy_local);
 	}
 	if (legacy_local) {
@@ -1677,19 +1681,19 @@ void CopyFileLifecycleExecutor::FinishTask() {
 }
 
 void CopyFileLifecycleExecutor::PushError(const std::exception_ptr &error_p) {
-	lock_guard<mutex> guard(error_lock);
+	absl::MutexLock guard(error_lock);
 	if (!error) {
 		error = error_p;
 	}
 }
 
 std::exception_ptr CopyFileLifecycleExecutor::GetError() {
-	lock_guard<mutex> guard(error_lock);
+	absl::MutexLock guard(error_lock);
 	return error;
 }
 
 bool CopyFileLifecycleExecutor::WorkOnTask(bool throw_error) {
-	shared_ptr<Task> task;
+	std::shared_ptr<Task> task;
 	if (!executor.GetTask(task)) {
 		return false;
 	}
@@ -1726,7 +1730,7 @@ void CopyFileLifecycleExecutor::WaitForTaskSlot(CopyFileLifecycleWaitMode mode) 
 }
 
 void CopyFileLifecycleExecutor::ThrowError() {
-	lock_guard<mutex> guard(error_lock);
+	absl::MutexLock guard(error_lock);
 	if (error) {
 		std::rethrow_exception(error);
 	}
@@ -1735,29 +1739,21 @@ void CopyFileLifecycleExecutor::ThrowError() {
 //===--------------------------------------------------------------------===//
 // Copy File State Helpers
 //===--------------------------------------------------------------------===//
-bool CopyDirectoryManager::EnsureDirectory(FileSystem &fs, const string &dir_path) {
-#ifdef D_ASSERT_IS_ENABLED
-	bool created_entry = false;
-#endif
+bool CopyDirectoryManager::EnsureDirectory(FileSystem &fs, const std::string &dir_path) {
+	DirectoryEntry *entry = nullptr;
 	{
-		std::unique_lock<mutex> guard(lock);
-		while (true) {
-			auto entry = directories.find(dir_path);
-			if (entry == directories.end()) {
-				directories.emplace(dir_path, DirectoryEntry());
-#ifdef D_ASSERT_IS_ENABLED
-				created_entry = true;
-#endif
-				break;
+		absl::MutexLock guard(lock);
+		auto [slot, inserted] = directories.try_emplace(dir_path);
+		entry = &slot->second;
+		if (!inserted) {
+			const auto settled = [entry] {
+				return entry->state != CopyDirectoryState::PENDING;
+			};
+			lock.Await(absl::Condition(&settled));
+			if (entry->state == CopyDirectoryState::FAILED) {
+				std::rethrow_exception(entry->error);
 			}
-
-			if (entry->second.state == CopyDirectoryState::COMPLETE) {
-				return entry->second.created;
-			}
-			if (entry->second.state == CopyDirectoryState::FAILED) {
-				std::rethrow_exception(entry->second.error);
-			}
-			condition.Wait(guard.mutex());
+			return entry->created;
 		}
 	}
 
@@ -1770,17 +1766,11 @@ bool CopyDirectoryManager::EnsureDirectory(FileSystem &fs, const string &dir_pat
 	}
 
 	{
-		lock_guard<mutex> guard(lock);
-		auto entry = directories.find(dir_path);
-		D_ASSERT(entry != directories.end());
-#ifdef D_ASSERT_IS_ENABLED
-		D_ASSERT(created_entry);
-#endif
-		entry->second.state = error ? CopyDirectoryState::FAILED : CopyDirectoryState::COMPLETE;
-		entry->second.error = error;
-		entry->second.created = created;
+		absl::MutexLock guard(lock);
+		entry->state = error ? CopyDirectoryState::FAILED : CopyDirectoryState::COMPLETE;
+		entry->error = error;
+		entry->created = created;
 	}
-	condition.SignalAll();
 
 	if (error) {
 		std::rethrow_exception(error);
@@ -1788,8 +1778,8 @@ bool CopyDirectoryManager::EnsureDirectory(FileSystem &fs, const string &dir_pat
 	return created;
 }
 
-PendingFileState CopyOutputFileRegistry::ReserveFile(string output_path,
-                                                     optional_ptr<const vector<Value>> partition_values) {
+PendingFileState CopyOutputFileRegistry::ReserveFile(std::string output_path,
+                                                     optional_ptr<const std::vector<Value>> partition_values) {
 	PendingFileState result;
 	result.output_path = std::move(output_path);
 
@@ -1799,8 +1789,8 @@ PendingFileState CopyOutputFileRegistry::ReserveFile(string output_path,
 
 	if (result.written_file_info && !op.partition_columns.empty()) {
 		D_ASSERT(partition_values);
-		vector<Value> partition_keys;
-		vector<Value> partition_values_as_varchar;
+		std::vector<Value> partition_keys;
+		std::vector<Value> partition_values_as_varchar;
 		for (idx_t i = 0; i < op.partition_columns.size(); i++) {
 			const auto &partition_col_name = op.names[op.partition_columns[i]];
 			const auto &partition_value = (*partition_values)[i];
@@ -1814,17 +1804,17 @@ PendingFileState CopyOutputFileRegistry::ReserveFile(string output_path,
 	return result;
 }
 
-void CopyOutputFileRegistry::PublishCreatedPath(PendingFileState &pending_file_state, string output_path) {
+void CopyOutputFileRegistry::PublishCreatedPath(PendingFileState &pending_file_state, std::string output_path) {
 	pending_file_state.output_path = std::move(output_path);
 	if (pending_file_state.written_file_info) {
 		pending_file_state.written_file_info->file_path = pending_file_state.output_path;
 	}
 }
 
-optional_ptr<CopyToFileInfo> CopyOutputFileRegistry::AddFile(const string &file_name) {
-	auto file_info = make_uniq<CopyToFileInfo>(file_name);
+optional_ptr<CopyToFileInfo> CopyOutputFileRegistry::AddFile(const std::string &file_name) {
+	auto file_info = std::make_unique<CopyToFileInfo>(file_name);
 	if (op.return_type == CopyFunctionReturnType::WRITTEN_FILE_STATISTICS) {
-		file_info->file_stats = make_uniq<CopyFunctionFileStatistics>();
+		file_info->file_stats = std::make_unique<CopyFunctionFileStatistics>();
 	}
 	auto result = file_info.get();
 	written_files.push_back(std::move(file_info));
@@ -1832,7 +1822,7 @@ optional_ptr<CopyToFileInfo> CopyOutputFileRegistry::AddFile(const string &file_
 }
 
 static bool PhysicalCopyRotateNow(const PhysicalCopyToFile &op, GlobalFileState &global_state)
-    DUCKDB_REQUIRES(global_state.lock);
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(global_state.lock);
 
 //===--------------------------------------------------------------------===//
 // Partitioned Copy Scoped Guards
@@ -1843,9 +1833,9 @@ DelayedPartitionFlushGuard::~DelayedPartitionFlushGuard() {
 	}
 }
 
-optional<DelayedPartitionFlush> DelayedPartitionFlushGuard::Complete() {
+std::optional<DelayedPartitionFlush> DelayedPartitionFlushGuard::Complete() {
 	if (!active) {
-		return nullopt;
+		return std::nullopt;
 	}
 	active = false;
 	return partitioned_copy.CompleteDelayedPartition(values, true);
@@ -1887,19 +1877,19 @@ void PartitionWriteLease::Reset() {
 	write_info = nullptr;
 }
 
-PartitionWriteLease PartitionWriteManager::Acquire(const vector<Value> &values) {
+PartitionWriteLease PartitionWriteManager::Acquire(const std::vector<Value> &values) {
 	PartitionWriteInfo *result;
 	{
-		annotated_lock_guard<annotated_mutex> guard(lock);
+		absl::MutexLock guard(lock);
 		auto active_write_entry = active_writes.find(values);
 		if (active_write_entry != active_writes.end()) {
 			active_write_entry->second->active_writes++;
 			result = active_write_entry->second.get();
 		} else {
-			auto info = make_uniq<PartitionWriteInfo>();
+			auto info = std::make_unique<PartitionWriteInfo>();
 			result = info.get();
 			info->active_writes = 1;
-			active_writes.insert(make_pair(values, std::move(info)));
+			active_writes.insert(std::make_pair(values, std::move(info)));
 		}
 	}
 	return PartitionWriteLease(*this, *result);
@@ -1909,8 +1899,8 @@ PartitionWriteManager::ReservationLock PartitionWriteManager::LockForReservation
 	return ReservationLock(lock);
 }
 
-void PartitionWriteManager::ClaimDirectory(ReservationLock &reservation_lock, const vector<Value> &values,
-                                           const string &directory) DUCKDB_NO_THREAD_SAFETY_ANALYSIS {
+void PartitionWriteManager::ClaimDirectory(ReservationLock &reservation_lock, const std::vector<Value> &values,
+                                           const std::string &directory) ABSL_NO_THREAD_SAFETY_ANALYSIS {
 	D_ASSERT(reservation_lock.guard.owns_lock());
 	D_ASSERT(!directory.empty());
 	auto claimed = partition_directories.find(values);
@@ -1928,8 +1918,8 @@ void PartitionWriteManager::ClaimDirectory(ReservationLock &reservation_lock, co
 }
 
 PartitionFileStateReservation
-PartitionWriteManager::ReserveFileState(ReservationLock &reservation_lock, const vector<Value> &values,
-                                        FileCreationReason reason) DUCKDB_NO_THREAD_SAFETY_ANALYSIS {
+PartitionWriteManager::ReserveFileState(ReservationLock &reservation_lock, const std::vector<Value> &values,
+                                        FileCreationReason reason) ABSL_NO_THREAD_SAFETY_ANALYSIS {
 	D_ASSERT(reservation_lock.guard.owns_lock());
 	PartitionFileStateReservation reservation;
 	if (active_writes.size() >= Settings::Get<PartitionedWriteMaxOpenFilesSetting>(context)) {
@@ -1956,10 +1946,10 @@ PartitionWriteManager::ReserveFileState(ReservationLock &reservation_lock, const
 	return reservation;
 }
 
-vector<FileStateHandle> PartitionWriteManager::TakeOpenFileStates() {
-	vector<FileStateHandle> files_to_finalize;
+std::vector<FileStateHandle> PartitionWriteManager::TakeOpenFileStates() {
+	std::vector<FileStateHandle> files_to_finalize;
 	{
-		annotated_lock_guard<annotated_mutex> guard(lock);
+		absl::MutexLock guard(lock);
 		for (auto &entry : active_writes) {
 			D_ASSERT(entry.second->active_writes == 0);
 			files_to_finalize.push_back(std::move(entry.second->file_state));
@@ -1981,8 +1971,8 @@ FileStateHandle PartitionWriteManager::TakeInactiveFileStateLocked(ActiveWriteIt
 	return file_state;
 }
 
-FileStateHandle PartitionWriteManager::TryTakeInactiveFileState(const vector<Value> &values) {
-	annotated_lock_guard<annotated_mutex> guard(lock);
+FileStateHandle PartitionWriteManager::TryTakeInactiveFileState(const std::vector<Value> &values) {
+	absl::MutexLock guard(lock);
 	auto entry = active_writes.find(values);
 	if (entry == active_writes.end() || entry->second->active_writes > 0) {
 		return FileStateHandle();
@@ -1991,7 +1981,7 @@ FileStateHandle PartitionWriteManager::TryTakeInactiveFileState(const vector<Val
 }
 
 void PartitionWriteManager::Release(PartitionWriteInfo &write_info) {
-	annotated_lock_guard<annotated_mutex> guard(lock);
+	absl::MutexLock guard(lock);
 	D_ASSERT(write_info.active_writes > 0);
 	write_info.active_writes--;
 }
@@ -2069,7 +2059,7 @@ bool PartitionedCopyHashGroup::TryPrepareNextStage() {
 	}
 }
 
-optional<PartitionedCopyTask> PartitionedCopyHashGroup::TryNextTask() {
+std::optional<PartitionedCopyTask> PartitionedCopyHashGroup::TryNextTask() {
 	const auto group_stage = GetStage();
 	if (next_task >= GetTaskCount()) {
 		// We diverge from the PhysicalWindow parallelism model for these two stages
@@ -2081,29 +2071,29 @@ optional<PartitionedCopyTask> PartitionedCopyHashGroup::TryNextTask() {
 		case PartitionedCopyStage::FLUSH:
 			return TryNextFlushTask();
 		default:
-			return nullopt;
+			return std::nullopt;
 		}
 	}
 	const auto task_stage = static_cast<PartitionedCopyStage>(next_task / group_threads);
 	if (task_stage != group_stage) {
-		return nullopt;
+		return std::nullopt;
 	}
 	PartitionedCopyTask task;
 	task.stage = task_stage;
 	task.thread_idx = next_task % group_threads;
 	task.group_idx = group_idx;
 	task.begin_idx = task.thread_idx * per_thread;
-	task.end_idx = MinValue<idx_t>(task.begin_idx + per_thread, blocks);
+	task.end_idx = std::min<idx_t>(task.begin_idx + per_thread, blocks);
 	++next_task;
 	return task;
 }
 
-optional<PartitionedCopyTask> PartitionedCopyHashGroup::TryNextBatchTask() {
+std::optional<PartitionedCopyTask> PartitionedCopyHashGroup::TryNextBatchTask() {
 	if (batch_row_idx == count) {
-		return nullopt;
+		return std::nullopt;
 	}
 	if (partition_mask.RowIsValidUnsafe(batch_row_idx)) {
-		batch_states.push_back(make_uniq<PartitionedCopyBatchState>());
+		batch_states.push_back(std::make_unique<PartitionedCopyBatchState>());
 	}
 	auto &batch_state = *batch_states.back();
 
@@ -2136,8 +2126,8 @@ optional<PartitionedCopyTask> PartitionedCopyHashGroup::TryNextBatchTask() {
 					continue; // no partition boundaries in this 64-row block
 				}
 				const idx_t entry_start = entry_idx * ValidityMask::BITS_PER_VALUE;
-				const idx_t row_start = MaxValue(search_start, entry_start);
-				const idx_t row_end = MinValue(chunk_end, entry_start + ValidityMask::BITS_PER_VALUE);
+				const idx_t row_start = std::max(search_start, entry_start);
+				const idx_t row_end = std::min(chunk_end, entry_start + ValidityMask::BITS_PER_VALUE);
 				for (idx_t row = row_start; row < row_end; row++) {
 					if (ValidityMask::RowIsValid(validity_entry, row - entry_start)) {
 						batch_row_idx = row;
@@ -2199,7 +2189,7 @@ optional<PartitionedCopyTask> PartitionedCopyHashGroup::TryNextBatchTask() {
 	return task;
 }
 
-optional<PartitionedCopyTask> PartitionedCopyHashGroup::TryNextPrepareTask() {
+std::optional<PartitionedCopyTask> PartitionedCopyHashGroup::TryNextPrepareTask() {
 	while (prepare_partition_idx < batch_states.size()) {
 		auto &batch_state = *batch_states[prepare_partition_idx];
 		auto action = batch_state.SelectPrepareTask(prepare_batch_idx);
@@ -2209,7 +2199,7 @@ optional<PartitionedCopyTask> PartitionedCopyHashGroup::TryNextPrepareTask() {
 			continue;
 		}
 		if (action.type == PartitionedCopyPrepareTaskActionType::WAIT_FOR_WRITE_INFO) {
-			return nullopt;
+			return std::nullopt;
 		}
 
 		PartitionedCopyTask task;
@@ -2223,12 +2213,12 @@ optional<PartitionedCopyTask> PartitionedCopyHashGroup::TryNextPrepareTask() {
 		return task;
 	}
 
-	return nullopt;
+	return std::nullopt;
 }
 
-optional<PartitionedCopyTask> PartitionedCopyHashGroup::TryNextFlushTask() {
+std::optional<PartitionedCopyTask> PartitionedCopyHashGroup::TryNextFlushTask() {
 	if (flush_partition_idx == batch_states.size()) {
-		return nullopt;
+		return std::nullopt;
 	}
 
 	PartitionedCopyTask task;
@@ -2263,7 +2253,7 @@ void PartitionedCopyHashGroup::Sort(ExecutionContext &execution_context, GlobalS
 void PartitionedCopyHashGroup::Materialize(ExecutionContext &execution_context, GlobalSourceState &source,
                                            InterruptState &interrupt, const PartitionedCopyTask &task) {
 	D_ASSERT(task.stage == PartitionedCopyStage::MATERIALIZE);
-	auto unused = make_uniq<LocalSourceState>();
+	auto unused = std::make_unique<LocalSourceState>();
 	OperatorSourceInput source_input {source, *unused, interrupt};
 	partitioned_copy.sort_strategy->MaterializeColumnData(execution_context, group_idx, source_input);
 	// Read `blocks` before incrementing `materialized`: once materialized == blocks another thread can advance
@@ -2272,7 +2262,7 @@ void PartitionedCopyHashGroup::Materialize(ExecutionContext &execution_context, 
 	const auto new_materialized = (materialized += (task.end_idx - task.begin_idx));
 
 	if (new_materialized >= local_blocks) {
-		annotated_lock_guard<annotated_mutex> guard(lock);
+		absl::MutexLock guard(lock);
 		if (!collection) {
 			collection = partitioned_copy.sort_strategy->GetColumnData(group_idx, source_input);
 			collection->InitializeScan(batch_scan_state);
@@ -2292,7 +2282,7 @@ void PartitionedCopyHashGroup::Mask(const PartitionedCopyTask &task) {
 	D_ASSERT(partition_mask.IsMaskSet());
 
 	const auto begin_entry = partition_mask.EntryCount(task.begin_idx * STANDARD_VECTOR_SIZE);
-	const auto end_entry = partition_mask.EntryCount(MinValue<idx_t>(task.end_idx * STANDARD_VECTOR_SIZE, count));
+	const auto end_entry = partition_mask.EntryCount(std::min<idx_t>(task.end_idx * STANDARD_VECTOR_SIZE, count));
 
 	if (begin_entry >= end_entry) {
 		masked += (task.end_idx - task.begin_idx);
@@ -2356,15 +2346,15 @@ void PartitionedCopyHashGroup::Batch(const PartitionedCopyTask &task) {
 	batch_chunk.Initialize(partitioned_copy.context, batch_types);
 
 	// Initialize the append
-	auto batch = make_uniq<ColumnDataCollection>(partitioned_copy.context, batch_types);
+	auto batch = std::make_unique<ColumnDataCollection>(partitioned_copy.context, batch_types);
 	ColumnDataAppendState append_state;
 	batch->InitializeAppend(append_state);
 
-	vector<Value> values;
+	std::vector<Value> values;
 	while (scan_state.current_row_index < task.end_idx) {
 		// Slice the chunk accordingly
-		const auto begin = MaxValue(task.begin_idx, scan_state.current_row_index);
-		const auto end = MinValue(scan_state.current_row_index + scan_chunk.size(), task.end_idx);
+		const auto begin = std::max(task.begin_idx, scan_state.current_row_index);
+		const auto end = std::min(scan_state.current_row_index + scan_chunk.size(), task.end_idx);
 		scan_chunk.Slice(begin - scan_state.current_row_index, end - begin);
 
 		if (values.empty()) {
@@ -2383,7 +2373,7 @@ void PartitionedCopyHashGroup::Batch(const PartitionedCopyTask &task) {
 	const auto has_delayed_partition = partitioned_copy.HasDelayedPartition(values);
 	PartitionedCopyBatchAction batch_action;
 	{
-		annotated_lock_guard<annotated_mutex> guard(lock);
+		absl::MutexLock guard(lock);
 		auto &batch_state = *batch_states[task.thread_idx];
 		batch_action = batch_state.RegisterBatch(std::move(values), flush_threshold, has_delayed_partition);
 	}
@@ -2391,7 +2381,7 @@ void PartitionedCopyHashGroup::Batch(const PartitionedCopyTask &task) {
 	const auto row_count = task.end_idx - task.begin_idx;
 	if (batch_action.type == PartitionedCopyBatchActionType::STORE_COLLECTION) {
 		{
-			annotated_lock_guard<annotated_mutex> guard(lock);
+			absl::MutexLock guard(lock);
 			auto &current_batch_state = *batch_states[task.thread_idx];
 			current_batch_state.StoreCollection(task.batch_idx, std::move(batch));
 		}
@@ -2402,7 +2392,7 @@ void PartitionedCopyHashGroup::Batch(const PartitionedCopyTask &task) {
 	if (batch_action.type == PartitionedCopyBatchActionType::ACQUIRE_AND_PREPARE) {
 		auto write_lease = partitioned_copy.partition_writes.Acquire(batch_action.values);
 		{
-			annotated_lock_guard<annotated_mutex> guard(lock);
+			absl::MutexLock guard(lock);
 			auto &current_batch_state = *batch_states[task.thread_idx];
 			write_info = current_batch_state.CompleteWriteInfoAcquisition(std::move(write_lease));
 		}
@@ -2415,7 +2405,7 @@ void PartitionedCopyHashGroup::Batch(const PartitionedCopyTask &task) {
 	    batch_action.values, *write_info, PartitionedCopyCollection(collection_schema, std::move(batch)));
 
 	{
-		annotated_lock_guard<annotated_mutex> guard(lock);
+		absl::MutexLock guard(lock);
 		auto &current_batch_state = *batch_states[task.thread_idx];
 		current_batch_state.StorePreparedBatch(task.batch_idx, std::move(prepared_batch));
 	}
@@ -2446,14 +2436,14 @@ void PartitionedCopyHashGroup::Prepare(ExecutionContext &execution_context, Inte
 
 	PartitionedCopyPrepareAction prepare_action;
 	{
-		annotated_lock_guard<annotated_mutex> guard(lock);
+		absl::MutexLock guard(lock);
 		auto &batch_state = *batch_states[task.thread_idx];
 		prepare_action = batch_state.BeginPrepareTask(task.batch_idx);
 	}
 
 	if (prepare_action.type == PartitionedCopyPrepareActionType::ACQUIRE_WRITE_INFO) {
 		auto write_lease = partitioned_copy.partition_writes.Acquire(prepare_action.values);
-		annotated_lock_guard<annotated_mutex> guard(lock);
+		absl::MutexLock guard(lock);
 		auto &batch_state = *batch_states[task.thread_idx];
 		batch_state.CompleteWriteInfoAcquisition(std::move(write_lease));
 		return;
@@ -2466,7 +2456,7 @@ void PartitionedCopyHashGroup::Prepare(ExecutionContext &execution_context, Inte
 	                                                             std::move(prepare_action.data));
 
 	{
-		annotated_lock_guard<annotated_mutex> guard(lock);
+		absl::MutexLock guard(lock);
 		auto &batch_state = *batch_states[task.thread_idx];
 		batch_state.StorePreparedBatch(task.batch_idx, std::move(prepared_batch));
 	}
@@ -2480,7 +2470,7 @@ void PartitionedCopyHashGroup::Flush(ExecutionContext &execution_context, Interr
 
 	PartitionedCopyFlushAction flush_action;
 	{
-		annotated_lock_guard<annotated_mutex> guard(lock);
+		absl::MutexLock guard(lock);
 		auto &batch_state = *batch_states[task.thread_idx];
 		flush_action = batch_state.TakeFlushAction();
 	}
@@ -2489,7 +2479,7 @@ void PartitionedCopyHashGroup::Flush(ExecutionContext &execution_context, Interr
 	if (flush_action.type == PartitionedCopyFlushActionType::DELAYED_COLLECTIONS) {
 		const auto collection_schema = partitioned_copy.GetPartitionCollectionSchema();
 		const auto &collection_types = partitioned_copy.GetPartitionCollectionTypes(collection_schema);
-		auto collection = make_uniq<ColumnDataCollection>(partitioned_copy.context, collection_types);
+		auto collection = std::make_unique<ColumnDataCollection>(partitioned_copy.context, collection_types);
 		for (auto &batch : flush_action.collections) {
 			D_ASSERT(batch.schema == collection_schema);
 			if (batch.collection) {
@@ -2520,7 +2510,7 @@ void PartitionedCopyHashGroup::Flush(ExecutionContext &execution_context, Interr
 // Partitioned Copy State
 //===--------------------------------------------------------------------===//
 PartitionedCopyState::PartitionedCopyState(PartitionedCopy &partitioned_copy_p,
-                                           unique_ptr<GlobalSinkState> global_sink_state_p)
+                                           std::unique_ptr<GlobalSinkState> global_sink_state_p)
     : partitioned_copy(partitioned_copy_p),
       next_flush_check(Settings::Get<PartitionedWriteFlushThresholdSetting>(partitioned_copy.context)),
       global_sink_state(std::move(global_sink_state_p)), total_blocks(0), next_group(0), locals(0), combined(0) {
@@ -2547,7 +2537,7 @@ bool PartitionedCopyState::ShouldInitiateFlush(const idx_t &local_append_count) 
 	// Get counts from the HLL states
 	const auto merged_state = hll.GetMergedState();
 	auto [unique_count, total_count] = merged_state->GetCounts();
-	unique_count = MaxValue<idx_t>(unique_count, 1);
+	unique_count = std::max<idx_t>(unique_count, 1);
 
 	// If we have enough rows per partition on average, we can start flushing
 	return total_count / unique_count >= 2 * flush_threshold;
@@ -2569,7 +2559,7 @@ void PartitionedCopyState::CreateTaskList() {
 			continue;
 		}
 
-		auto hash_group = make_uniq<PartitionedCopyHashGroup>(partitioned_copy, chunk_rows[group_idx], group_idx);
+		auto hash_group = std::make_unique<PartitionedCopyHashGroup>(partitioned_copy, chunk_rows[group_idx], group_idx);
 		hash_group->batch_base = total_blocks;
 		total_blocks += block_count;
 
@@ -2587,12 +2577,12 @@ void PartitionedCopyState::CreateTaskList() {
 		}
 		partition_blocks.emplace_back(hash_group->blocks, group_idx);
 	}
-	std::sort(partition_blocks.begin(), partition_blocks.end(), std::greater<PartitionBlock>());
+	absl::c_sort(partition_blocks, std::greater<PartitionBlock>());
 
 	const auto &max_block = partition_blocks.front();
 
-	const auto threads = MinValue<idx_t>(locals, TaskScheduler::QueryThreads(partitioned_copy.context));
-	const auto aligned_scale = MaxValue<idx_t>(ValidityMask::BITS_PER_VALUE / STANDARD_VECTOR_SIZE, 1);
+	const auto threads = std::min<idx_t>(locals, TaskScheduler::QueryThreads(partitioned_copy.context));
+	const auto aligned_scale = std::max<idx_t>(ValidityMask::BITS_PER_VALUE / STANDARD_VECTOR_SIZE, 1);
 	const auto aligned_count = PartitionedCopyHashGroup::BinValue(max_block.first, aligned_scale);
 	const auto per_thread = aligned_scale * PartitionedCopyHashGroup::BinValue(aligned_count, threads);
 	if (!per_thread) {
@@ -2606,15 +2596,15 @@ void PartitionedCopyState::CreateTaskList() {
 }
 
 bool PartitionedCopyState::HasCompleted() const {
-	annotated_lock_guard<annotated_mutex> global_guard(lock);
+	absl::MutexLock global_guard(lock);
 	return active_groups.empty() && next_group == partition_blocks.size();
 }
 
-optional<PartitionedCopyTask> PartitionedCopyState::TryAssignTask() {
-	annotated_lock_guard<annotated_mutex> global_guard(lock);
+std::optional<PartitionedCopyTask> PartitionedCopyState::TryAssignTask() {
+	absl::MutexLock global_guard(lock);
 	for (const auto &group_idx : active_groups) {
 		auto &hash_group = hash_groups[group_idx];
-		annotated_lock_guard<annotated_mutex> group_guard(hash_group->lock);
+		absl::MutexLock group_guard(hash_group->lock);
 		hash_group->TryPrepareNextStage();
 		auto task = hash_group->TryNextTask();
 		if (!task) {
@@ -2627,7 +2617,7 @@ optional<PartitionedCopyTask> PartitionedCopyState::TryAssignTask() {
 		const auto group_idx = partition_blocks[next_group++].second;
 		active_groups.emplace_back(group_idx);
 		auto &hash_group = hash_groups[group_idx];
-		annotated_lock_guard<annotated_mutex> guard(hash_group->lock);
+		absl::MutexLock guard(hash_group->lock);
 		hash_group->TryPrepareNextStage();
 		auto task = hash_group->TryNextTask();
 		if (!task) {
@@ -2637,7 +2627,7 @@ optional<PartitionedCopyTask> PartitionedCopyState::TryAssignTask() {
 		return task;
 	}
 
-	return nullopt;
+	return std::nullopt;
 }
 
 void PartitionedCopyState::ExecuteTask(ExecutionContext &execution_context, const PartitionedCopyTask &task,
@@ -2672,14 +2662,14 @@ void PartitionedCopyState::ExecuteTask(ExecutionContext &execution_context, cons
 	}
 }
 
-vector<vector<Value>> PartitionedCopyState::FinishTask(const PartitionedCopyTask &task) {
+std::vector<std::vector<Value>> PartitionedCopyState::FinishTask(const PartitionedCopyTask &task) {
 	const auto group_idx = task.group_idx;
 	auto &finished_hash_group = hash_groups[group_idx];
-	vector<vector<Value>> partitions_to_finalize;
+	std::vector<std::vector<Value>> partitions_to_finalize;
 
 	bool hash_group_completed = false;
 	if (task.stage == PartitionedCopyStage::FLUSH) {
-		annotated_lock_guard<annotated_mutex> group_guard(finished_hash_group->lock);
+		absl::MutexLock group_guard(finished_hash_group->lock);
 		hash_group_completed = ++finished_hash_group->flushed == finished_hash_group->batch_states.size();
 		if (hash_group_completed) {
 			partitions_to_finalize.reserve(finished_hash_group->batch_states.size());
@@ -2691,10 +2681,10 @@ vector<vector<Value>> PartitionedCopyState::FinishTask(const PartitionedCopyTask
 	}
 
 	if (hash_group_completed) {
-		annotated_lock_guard<annotated_mutex> global_guard(lock);
-		auto &v = active_groups;
-		v.erase(std::remove(v.begin(), v.end(), group_idx), v.end());
-		finished_hash_group.reset();
+		std::unique_ptr<PartitionedCopyHashGroup> completed_hash_group;
+		absl::MutexLock global_guard(lock);
+		std::erase(active_groups, group_idx);
+		completed_hash_group = std::move(finished_hash_group);
 	}
 	return partitions_to_finalize;
 }
@@ -2705,8 +2695,8 @@ vector<vector<Value>> PartitionedCopyState::FinishTask(const PartitionedCopyTask
 PartitionedCopy::PartitionedCopy(const PhysicalCopyToFile &op_p, ClientContext &context_p,
                                  CopyToFileGlobalState &copy_gstate_p)
     : op(op_p), context(context_p), copy_gstate(copy_gstate_p), partition_writes(op_p, context_p),
-      sort_strategy(ConstructSortStrategy()), flushing(false), locals(0), finalized(false) {
-	unordered_set<idx_t> part_col_set(op.partition_columns.begin(), op.partition_columns.end());
+      sort_strategy(ConstructSortStrategy()), flushing(false), finalized(false), locals(0) {
+	irs::containers::NodeHashSet<idx_t> part_col_set(op.partition_columns.begin(), op.partition_columns.end());
 	for (idx_t col_idx = 0; col_idx < op.expected_types.size(); col_idx++) {
 		raw_columns.push_back(col_idx);
 		if (op.write_partition_columns || part_col_set.find(col_idx) == part_col_set.end()) {
@@ -2721,12 +2711,12 @@ PartitionedCopy::PartitionedCopy(const PhysicalCopyToFile &op_p, ClientContext &
 	}
 }
 
-unique_ptr<const SortStrategy> PartitionedCopy::ConstructSortStrategy() const {
-	vector<unique_ptr<Expression>> partition_bys;
+std::unique_ptr<const SortStrategy> PartitionedCopy::ConstructSortStrategy() const {
+	std::vector<std::unique_ptr<Expression>> partition_bys;
 	for (auto &col : op.partition_columns) {
-		partition_bys.push_back(make_uniq<BoundReferenceExpression>(op.expected_types[col], col));
+		partition_bys.push_back(std::make_unique<BoundReferenceExpression>(op.expected_types[col], col));
 	}
-	vector<unique_ptr<BaseStatistics>> partition_stats;
+	std::vector<std::unique_ptr<BaseStatistics>> partition_stats;
 	OperatorPartitionInfo unpartitioned_info;
 
 	return SortStrategy::Factory(context, partition_bys, op.order_columns, op.expected_types, partition_stats,
@@ -2769,9 +2759,9 @@ void PartitionedCopy::FinalizeState(PartitionedCopyState &state, InterruptState 
 }
 
 void PartitionedCopy::NotifyFlushProgress() {
-	vector<InterruptState> to_wake;
+	std::vector<InterruptState> to_wake;
 	{
-		annotated_lock_guard<annotated_mutex> guard(lock);
+		absl::MutexLock guard(lock);
 		++flush_progress;
 		to_wake = TakeBlockedTasks();
 	}
@@ -2790,7 +2780,7 @@ bool PartitionedCopy::TryBlockOnFlush(ExecutionContext &execution_context, Inter
 		copy_gstate.lifecycle_executor.WorkOnTaskOrYield();
 		return false;
 	}
-	annotated_lock_guard<annotated_mutex> guard(lock);
+	absl::MutexLock guard(lock);
 	if (observed_progress != flush_progress || can_continue()) {
 		return false;
 	}
@@ -2809,14 +2799,14 @@ bool PartitionedCopy::TryPrepareSink(ExecutionContext &execution_context, Partit
 		idx_t observed_progress;
 		bool joined_state = false;
 		{
-			annotated_lock_guard<annotated_mutex> guard(lock);
+			absl::MutexLock guard(lock);
 			if (!lstate.current_state && (!sinking_state || sinking_state->CanSink())) {
 				if (!sinking_state) {
 					auto global_sink_state = sort_strategy->GetGlobalSinkState(context);
-					sinking_state = make_shared_ptr<PartitionedCopyState>(*this, std::move(global_sink_state));
+					sinking_state = std::make_shared<PartitionedCopyState>(*this, std::move(global_sink_state));
 				}
 				lstate.current_state = sinking_state;
-				annotated_lock_guard<annotated_mutex> state_guard(lstate.current_state->lock);
+				absl::MutexLock state_guard(lstate.current_state->lock);
 				lstate.current_state->locals++;
 				joined_state = true;
 			}
@@ -2830,7 +2820,7 @@ bool PartitionedCopy::TryPrepareSink(ExecutionContext &execution_context, Partit
 			return true;
 		}
 
-		auto can_continue = [&]() DUCKDB_REQUIRES(lock) {
+		auto can_continue = [&]() ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock) {
 			return !sinking_state || sinking_state->CanSink() ||
 			       (lstate.current_state && flushing_state &&
 			        RefersToSameObject(*lstate.current_state, *flushing_state));
@@ -2854,7 +2844,7 @@ SinkResultType PartitionedCopy::Sink(ExecutionContext &execution_context, DataCh
 	lstate.append_count += chunk.size();
 
 	if (lstate.current_state->CanSink() && lstate.current_state->ShouldInitiateFlush(lstate.append_count)) {
-		annotated_lock_guard<annotated_mutex> guard(lock);
+		absl::MutexLock guard(lock);
 		lstate.current_state->CloseInput();
 		InitializeFlush();
 	}
@@ -2875,7 +2865,7 @@ void PartitionedCopy::Combine(ExecutionContext &execution_context, PartitionedCo
 	}
 
 	if (combine_type == PartitionedCopyCombineType::DURING_SINK) {
-		annotated_lock_guard<annotated_mutex> guard(lock);
+		absl::MutexLock guard(lock);
 		if (!flushing_state || !RefersToSameObject(*lstate.current_state, *flushing_state)) {
 			return; // Not flushing anymore, or can't combine this state into the flushing state
 		}
@@ -2886,7 +2876,7 @@ void PartitionedCopy::Combine(ExecutionContext &execution_context, PartitionedCo
 	sort_strategy->Combine(execution_context, sort_strategy_combine_input);
 
 	{
-		annotated_lock_guard<annotated_mutex> guard(lstate.current_state->lock);
+		absl::MutexLock guard(lstate.current_state->lock);
 		++lstate.current_state->combined;
 	}
 
@@ -2903,13 +2893,13 @@ SinkCombineResultType PartitionedCopy::FinishSink(ExecutionContext &execution_co
 	while (true) {
 		idx_t observed_progress;
 		{
-			annotated_lock_guard<annotated_mutex> guard(lock);
+			absl::MutexLock guard(lock);
 			if (!flushing) {
 				return SinkCombineResultType::FINISHED;
 			}
 			observed_progress = flush_progress;
 		}
-		auto can_finish = [&]() DUCKDB_REQUIRES(lock) {
+		auto can_finish = [&]() ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock) {
 			return !flushing;
 		};
 		if (TryBlockOnFlush(execution_context, interrupt_state, observed_progress, can_finish)) {
@@ -2920,7 +2910,7 @@ SinkCombineResultType PartitionedCopy::FinishSink(ExecutionContext &execution_co
 
 class PartitionedCopyFinalizeTask : public ExecutorTask {
 public:
-	PartitionedCopyFinalizeTask(ClientContext &context, shared_ptr<Event> event_p, PartitionedCopy &partitioned_copy_p)
+	PartitionedCopyFinalizeTask(ClientContext &context, std::shared_ptr<Event> event_p, PartitionedCopy &partitioned_copy_p)
 	    : ExecutorTask(context, std::move(event_p), partitioned_copy_p.op), partitioned_copy(partitioned_copy_p) {
 	}
 
@@ -2942,7 +2932,7 @@ public:
 		return TaskExecutionResult::TASK_FINISHED;
 	}
 
-	string TaskType() const override {
+	std::string TaskType() const override {
 		return "PartitionedCopyFinalizeTask";
 	}
 
@@ -2958,24 +2948,24 @@ public:
 
 public:
 	void Schedule() override {
-		annotated_lock_guard<annotated_mutex> global_guard(partitioned_copy.lock);
+		absl::MutexLock global_guard(partitioned_copy.lock);
 		if (!partitioned_copy.flushing_state) {
 			partitioned_copy.InitializeFlush();
 		}
 		idx_t task_count;
 		if (partitioned_copy.flushing_state) {
 			auto &flushing_state = *partitioned_copy.flushing_state;
-			annotated_lock_guard<annotated_mutex> state_guard(flushing_state.lock);
+			absl::MutexLock state_guard(flushing_state.lock);
 			D_ASSERT(flushing_state.combined == flushing_state.locals);
 			task_count = flushing_state.locals;
 		} else {
-			task_count = MaxValue<idx_t>(partitioned_copy.locals.load(std::memory_order_relaxed), 1);
+			task_count = std::max<idx_t>(partitioned_copy.locals.load(std::memory_order_relaxed), 1);
 		}
 
-		vector<shared_ptr<Task>> tasks;
+		std::vector<std::shared_ptr<Task>> tasks;
 		for (idx_t i = 0; i < task_count; i++) {
 			tasks.push_back(
-			    make_shared_ptr<PartitionedCopyFinalizeTask>(GetClientContext(), shared_from_this(), partitioned_copy));
+			    std::make_shared<PartitionedCopyFinalizeTask>(GetClientContext(), shared_from_this(), partitioned_copy));
 		}
 		SetTasks(std::move(tasks));
 	}
@@ -2983,11 +2973,11 @@ public:
 	void FinishEvent() override {
 		bool done;
 		{
-			annotated_lock_guard<annotated_mutex> global_guard(partitioned_copy.lock);
+			absl::MutexLock global_guard(partitioned_copy.lock);
 			done = !partitioned_copy.sinking_state;
 			if (!done) {
 				auto partitioned_copy_finalize_event =
-				    make_shared_ptr<PartitionedCopyFinalizeEvent>(*pipeline, partitioned_copy);
+				    std::make_shared<PartitionedCopyFinalizeEvent>(*pipeline, partitioned_copy);
 				InsertEvent(std::move(partitioned_copy_finalize_event));
 			}
 		}
@@ -3007,7 +2997,7 @@ private:
 void PartitionedCopy::Finalize(Pipeline &pipeline, Event &event, InterruptState &interrupt_state) {
 	bool should_finalize_writes;
 	{
-		annotated_lock_guard<annotated_mutex> global_guard(lock);
+		absl::MutexLock global_guard(lock);
 		finalized = true;
 		if (!sinking_state && !flushing_state && !HasDelayedPartitions()) {
 			should_finalize_writes = true;
@@ -3017,7 +3007,7 @@ void PartitionedCopy::Finalize(Pipeline &pipeline, Event &event, InterruptState 
 				sinking_state->CloseInput();
 			}
 
-			auto partitioned_copy_finalize_event = make_shared_ptr<PartitionedCopyFinalizeEvent>(pipeline, *this);
+			auto partitioned_copy_finalize_event = std::make_shared<PartitionedCopyFinalizeEvent>(pipeline, *this);
 			event.InsertEvent(std::move(partitioned_copy_finalize_event));
 		}
 	}
@@ -3031,9 +3021,9 @@ void PartitionedCopy::Finalize(Pipeline &pipeline, Event &event, InterruptState 
 }
 
 void PartitionedCopy::Flush(ExecutionContext &execution_context, InterruptState &interrupt_state) {
-	shared_ptr<PartitionedCopyState> flushing_state_copy;
+	std::shared_ptr<PartitionedCopyState> flushing_state_copy;
 	{
-		annotated_lock_guard<annotated_mutex> guard(lock);
+		absl::MutexLock guard(lock);
 		flushing_state_copy = flushing_state;
 	}
 
@@ -3042,7 +3032,7 @@ void PartitionedCopy::Flush(ExecutionContext &execution_context, InterruptState 
 	}
 
 	{
-		annotated_lock_guard<annotated_mutex> guard(flushing_state_copy->lock);
+		absl::MutexLock guard(flushing_state_copy->lock);
 		D_ASSERT(flushing_state_copy->combined <= flushing_state_copy->locals);
 		if (!flushing_state_copy->global_source_state) {
 			if (!flushing_state_copy->IsCombineComplete()) {
@@ -3067,7 +3057,7 @@ void PartitionedCopy::Flush(ExecutionContext &execution_context, InterruptState 
 
 	bool should_finalize_writes;
 	{
-		annotated_lock_guard<annotated_mutex> guard(lock);
+		absl::MutexLock guard(lock);
 		if (!flushing || !RefersToSameObject(*flushing_state, *flushing_state_copy)) {
 			return;
 		}
@@ -3087,7 +3077,7 @@ void PartitionedCopy::Flush(ExecutionContext &execution_context, InterruptState 
 //===--------------------------------------------------------------------===//
 // Delayed Partition Buffering
 //===--------------------------------------------------------------------===//
-bool PartitionedCopy::HasDelayedPartition(const vector<Value> &values) {
+bool PartitionedCopy::HasDelayedPartition(const std::vector<Value> &values) {
 	return delayed_partition_buffers.Has(values);
 }
 
@@ -3095,17 +3085,17 @@ bool PartitionedCopy::HasDelayedPartitions() const {
 	return !delayed_partition_buffers.Empty();
 }
 
-optional<DelayedPartitionFlush>
-PartitionedCopy::BufferOrTakeReadyPartition(const vector<Value> &values, PartitionedCopyCollection data, bool force) {
+std::optional<DelayedPartitionFlush>
+PartitionedCopy::BufferOrTakeReadyPartition(const std::vector<Value> &values, PartitionedCopyCollection data, bool force) {
 	const auto flush_threshold = Settings::Get<PartitionedWriteFlushThresholdSetting>(context);
 	return delayed_partition_buffers.BufferOrTakeReady(values, std::move(data), flush_threshold, force);
 }
 
-optional<DelayedPartitionFlush> PartitionedCopy::TakeNextDelayedPartition() {
+std::optional<DelayedPartitionFlush> PartitionedCopy::TakeNextDelayedPartition() {
 	return delayed_partition_buffers.TakeNext();
 }
 
-optional<DelayedPartitionFlush> PartitionedCopy::CompleteDelayedPartition(const vector<Value> &values,
+std::optional<DelayedPartitionFlush> PartitionedCopy::CompleteDelayedPartition(const std::vector<Value> &values,
                                                                           const bool take_ready) {
 	const auto flush_threshold = Settings::Get<PartitionedWriteFlushThresholdSetting>(context);
 	return delayed_partition_buffers.Complete(values, flush_threshold, take_ready);
@@ -3123,9 +3113,9 @@ bool PartitionedCopy::DrainDelayedPartitions(ExecutionContext &execution_context
 //===--------------------------------------------------------------------===//
 // Partitioned Collection Helpers
 //===--------------------------------------------------------------------===//
-unique_ptr<ColumnDataCollection> PartitionedCopy::SortPartitionCollection(ExecutionContext &execution_context,
+std::unique_ptr<ColumnDataCollection> PartitionedCopy::SortPartitionCollection(ExecutionContext &execution_context,
                                                                           InterruptState &interrupt_state,
-                                                                          unique_ptr<ColumnDataCollection> collection) {
+                                                                          std::unique_ptr<ColumnDataCollection> collection) {
 	D_ASSERT(collection);
 	D_ASSERT(collection->Count() > 0);
 
@@ -3178,11 +3168,11 @@ PartitionedCopyCollectionSchema PartitionedCopy::GetPartitionCollectionSchema() 
 	                                : PartitionedCopyCollectionSchema::RAW_SCHEMA;
 }
 
-const vector<LogicalType> &PartitionedCopy::GetPartitionCollectionTypes(PartitionedCopyCollectionSchema schema) const {
+const std::vector<LogicalType> &PartitionedCopy::GetPartitionCollectionTypes(PartitionedCopyCollectionSchema schema) const {
 	return schema == PartitionedCopyCollectionSchema::RAW_SCHEMA ? op.expected_types : write_types;
 }
 
-unique_ptr<ColumnDataCollection> PartitionedCopy::PrepareCollectionForWrite(PartitionedCopyCollection data) {
+std::unique_ptr<ColumnDataCollection> PartitionedCopy::PrepareCollectionForWrite(PartitionedCopyCollection data) {
 	D_ASSERT(data.collection);
 	if (data.schema == PartitionedCopyCollectionSchema::WRITE_SCHEMA) {
 		return std::move(data.collection);
@@ -3190,10 +3180,10 @@ unique_ptr<ColumnDataCollection> PartitionedCopy::PrepareCollectionForWrite(Part
 	return ProjectToWriteColumns(std::move(data.collection));
 }
 
-unique_ptr<ColumnDataCollection> PartitionedCopy::ProjectToWriteColumns(unique_ptr<ColumnDataCollection> collection) {
+std::unique_ptr<ColumnDataCollection> PartitionedCopy::ProjectToWriteColumns(std::unique_ptr<ColumnDataCollection> collection) {
 	D_ASSERT(collection);
 
-	auto result = make_uniq<ColumnDataCollection>(context, write_types);
+	auto result = std::make_unique<ColumnDataCollection>(context, write_types);
 	ColumnDataAppendState append_state;
 	result->InitializeAppend(append_state);
 
@@ -3216,16 +3206,16 @@ unique_ptr<ColumnDataCollection> PartitionedCopy::ProjectToWriteColumns(unique_p
 //===--------------------------------------------------------------------===//
 // Partition File Request Builder
 //===--------------------------------------------------------------------===//
-optional<PartitionFileRequest> PartitionFileRequestBuilder::Build() {
+std::optional<PartitionFileRequest> PartitionFileRequestBuilder::Build() {
 	auto &op = partitioned_copy.op;
 	auto &context = partitioned_copy.context;
 	// built before locking and reserving, as evaluating the partition path can throw
 	auto directory = BuildDirectory(op.GetTrimmedPath(context, op.file_path));
 
 	auto reservation_lock = partitioned_copy.partition_writes.LockForReservation();
-	annotated_lock_guard<annotated_mutex> global_guard(partitioned_copy.copy_gstate.lock);
+	absl::MutexLock global_guard(partitioned_copy.copy_gstate.lock);
 	if (file_state) {
-		return nullopt;
+		return std::nullopt;
 	}
 	if (op.partition_path_expression) {
 		// claimed before reserving, which can take evicted file states that must not get lost when this throws
@@ -3244,11 +3234,11 @@ optional<PartitionFileRequest> PartitionFileRequestBuilder::Build() {
 	return PartitionFileRequest(std::move(open_request), std::move(reservation.files_to_finalize));
 }
 
-vector<FileStateHandle> PartitionFileRequestBuilder::TakeFilesToFinalize() {
+std::vector<FileStateHandle> PartitionFileRequestBuilder::TakeFilesToFinalize() {
 	return std::move(reservation.files_to_finalize);
 }
 
-PartitionDirectory PartitionFileRequestBuilder::BuildDirectory(string path) const {
+PartitionDirectory PartitionFileRequestBuilder::BuildDirectory(std::string path) const {
 	PartitionDirectory result;
 	result.path = std::move(path);
 	if (!partitioned_copy.partition_path) {
@@ -3256,7 +3246,7 @@ PartitionDirectory PartitionFileRequestBuilder::BuildDirectory(string path) cons
 	}
 	auto &context = partitioned_copy.context;
 	auto &fs = FileSystem::GetFileSystem(context);
-	auto partition_path = EvaluatePartitionPath(context, partitioned_copy.op, *partitioned_copy.partition_path, values);
+	const auto partition_path = EvaluatePartitionPath(context, partitioned_copy.op, *partitioned_copy.partition_path, values);
 	// This is a relative path fragment, not a file to resolve through the VFS. Resolving it
 	// would require the local filesystem even when the COPY target is remote.
 	auto parsed_path = Path::FromString(partition_path);
@@ -3264,13 +3254,9 @@ PartitionDirectory PartitionFileRequestBuilder::BuildDirectory(string path) cons
 		throw InvalidInputException("PARTITION_PATH must be relative to the COPY target, but got \"%s\"",
 		                            partition_path);
 	}
-	auto separator = fs.PathSeparator(result.path);
-	if (!FileSystem::IsRemoteFile(result.path)) {
-		partition_path = fs.ConvertSeparators(partition_path);
-	}
-	vector<string> components;
-	for (auto &component : StringUtil::Split(partition_path, separator)) {
-		if (component.empty() || component == ".") {
+	std::vector<std::string_view> components;
+	for (const std::string_view component : absl::StrSplit(partition_path, absl::ByAnyChar("/\\"), absl::SkipEmpty())) {
+		if (component == ".") {
 			continue;
 		}
 		if (component == "..") {
@@ -3285,14 +3271,14 @@ PartitionDirectory PartitionFileRequestBuilder::BuildDirectory(string path) cons
 		throw InvalidInputException("PARTITION_PATH evaluated to an empty path for partition %s",
 		                            PartitionValuesToString(partitioned_copy.op, values));
 	}
-	result.relative_path = StringUtil::Join(components, "/");
+	result.relative_path = absl::StrJoin(components, "/");
 	return result;
 }
 
 //===--------------------------------------------------------------------===//
 // Partitioned Write Helpers
 //===--------------------------------------------------------------------===//
-unique_ptr<PartitionedCopyBatch> PartitionedCopy::PreparePartitionBatch(const vector<Value> &values,
+std::unique_ptr<PartitionedCopyBatch> PartitionedCopy::PreparePartitionBatch(const std::vector<Value> &values,
                                                                         PartitionWriteInfo &write_info,
                                                                         PartitionedCopyCollection data) {
 	const auto create_file_state_fun = [&](FileStateHandle &file_state) {
@@ -3302,11 +3288,11 @@ unique_ptr<PartitionedCopyBatch> PartitionedCopy::PreparePartitionBatch(const ve
 	auto collection = PrepareCollectionForWrite(std::move(data));
 	auto [batch_analyzer, prepared_batch] =
 	    op.PrepareBatch(context, copy_gstate, write_info.file_state, create_file_state_fun, std::move(collection));
-	return make_uniq<PartitionedCopyBatch>(batch_analyzer, std::move(prepared_batch));
+	return std::make_unique<PartitionedCopyBatch>(batch_analyzer, std::move(prepared_batch));
 }
 
-void PartitionedCopy::FlushPreparedPartitionRun(const vector<Value> &values, PartitionWriteInfo &write_info,
-                                                vector<unique_ptr<PartitionedCopyBatch>> batches) {
+void PartitionedCopy::FlushPreparedPartitionRun(const std::vector<Value> &values, PartitionWriteInfo &write_info,
+                                                std::vector<std::unique_ptr<PartitionedCopyBatch>> batches) {
 	WithSerializedPartitionWriteRun(write_info, [&]() {
 		EnsureFreshPartitionFileForSortedRun(write_info, values);
 		for (auto &batch : batches) {
@@ -3319,8 +3305,8 @@ void PartitionedCopy::FlushPreparedPartitionRun(const vector<Value> &values, Par
 	});
 }
 
-void PartitionedCopy::FlushPreparedPartitionBatch(const vector<Value> &values, PartitionWriteInfo &write_info,
-                                                  unique_ptr<PartitionedCopyBatch> batch) {
+void PartitionedCopy::FlushPreparedPartitionBatch(const std::vector<Value> &values, PartitionWriteInfo &write_info,
+                                                  std::unique_ptr<PartitionedCopyBatch> batch) {
 	D_ASSERT(batch);
 	const auto create_file_state_fun = [&](FileStateHandle &file_state) {
 		RequestPartitionFileState(file_state, values);
@@ -3329,7 +3315,7 @@ void PartitionedCopy::FlushPreparedPartitionBatch(const vector<Value> &values, P
 	              std::move(batch->prepared_batch));
 }
 
-void PartitionedCopy::FlushDelayedPartitionRun(const vector<Value> &values, PartitionWriteInfo &write_info,
+void PartitionedCopy::FlushDelayedPartitionRun(const std::vector<Value> &values, PartitionWriteInfo &write_info,
                                                ColumnDataCollection &collection) {
 	WithSerializedPartitionWriteRun(write_info, [&]() {
 		EnsureFreshPartitionFileForSortedRun(write_info, values);
@@ -3339,7 +3325,7 @@ void PartitionedCopy::FlushDelayedPartitionRun(const vector<Value> &values, Part
 		collection.InitializeScan(scan_state);
 		collection.InitializeScanChunk(scan_state, scan_chunk);
 
-		auto batch = make_uniq<ColumnDataCollection>(context, write_types);
+		auto batch = std::make_unique<ColumnDataCollection>(context, write_types);
 		ColumnDataAppendState append_state;
 		batch->InitializeAppend(append_state);
 		CopyBatchSlicer batch_slicer(write_types, op.batch_size_bytes);
@@ -3354,7 +3340,7 @@ void PartitionedCopy::FlushDelayedPartitionRun(const vector<Value> &values, Part
 			    PartitionedCopyCollection(PartitionedCopyCollectionSchema::WRITE_SCHEMA, std::move(batch)));
 			FlushPreparedPartitionBatch(values, write_info, std::move(prepared_batch));
 
-			batch = make_uniq<ColumnDataCollection>(context, write_types);
+			batch = std::make_unique<ColumnDataCollection>(context, write_types);
 			batch->InitializeAppend(append_state);
 		};
 
@@ -3400,10 +3386,10 @@ void PartitionedCopy::FlushPartitionCollection(ExecutionContext &execution_conte
 	}
 }
 
-void PartitionedCopy::RequestPartitionFileState(FileStateHandle &file_state, const vector<Value> &values,
+void PartitionedCopy::RequestPartitionFileState(FileStateHandle &file_state, const std::vector<Value> &values,
                                                 FileCreationReason reason) {
 	PartitionFileRequestBuilder builder(*this, file_state, values, reason);
-	optional<PartitionFileRequest> request;
+	std::optional<PartitionFileRequest> request;
 	try {
 		request = builder.Build();
 	} catch (...) {
@@ -3431,21 +3417,21 @@ void PartitionedCopy::RequestPartitionFileState(FileStateHandle &file_state, con
 }
 
 void PartitionedCopy::EnsureFreshPartitionFileForSortedRun(PartitionWriteInfo &write_info,
-                                                           const vector<Value> &values) {
+                                                           const std::vector<Value> &values) {
 	if (op.order_columns.empty()) {
 		return;
 	}
 	EnsureFreshPartitionFile(write_info, values, FileCreationReason::SORTED_RUN_BOUNDARY);
 }
 
-void PartitionedCopy::EnsureFreshPartitionFileForRotation(PartitionWriteInfo &write_info, const vector<Value> &values) {
+void PartitionedCopy::EnsureFreshPartitionFileForRotation(PartitionWriteInfo &write_info, const std::vector<Value> &values) {
 	if (!op.Rotate()) {
 		return;
 	}
 	EnsureFreshPartitionFile(write_info, values, FileCreationReason::ROTATION);
 }
 
-void PartitionedCopy::EnsureFreshPartitionFile(PartitionWriteInfo &write_info, const vector<Value> &values,
+void PartitionedCopy::EnsureFreshPartitionFile(PartitionWriteInfo &write_info, const std::vector<Value> &values,
                                                FileCreationReason reason) {
 	D_ASSERT(reason == FileCreationReason::SORTED_RUN_BOUNDARY || reason == FileCreationReason::ROTATION);
 	D_ASSERT(RequiresSerializedPartitionWrites());
@@ -3457,12 +3443,12 @@ void PartitionedCopy::EnsureFreshPartitionFile(PartitionWriteInfo &write_info, c
 	    write_info.file_state, [&](FileStateHandle &file_state) { RequestPartitionFileState(file_state, values); });
 	optional_ptr<GlobalFileState> old_file_state_ptr = old_file_state_ref;
 	{
-		annotated_lock_guard<annotated_mutex> global_guard(copy_gstate.lock);
+		absl::MutexLock global_guard(copy_gstate.lock);
 		if (!write_info.file_state) {
 			return;
 		}
 		D_ASSERT(RefersToSameObject(*old_file_state_ptr.get(), write_info.file_state.GetFileState()));
-		annotated_lock_guard<annotated_mutex> file_guard(old_file_state_ptr->lock);
+		absl::MutexLock file_guard(old_file_state_ptr->lock);
 		if (reason == FileCreationReason::SORTED_RUN_BOUNDARY && old_file_state_ptr->num_batches == 0) {
 			return;
 		}
@@ -3476,11 +3462,11 @@ void PartitionedCopy::EnsureFreshPartitionFile(PartitionWriteInfo &write_info, c
 
 	FileStateHandle old_file_state;
 	{
-		annotated_lock_guard<annotated_mutex> global_guard(copy_gstate.lock);
+		absl::MutexLock global_guard(copy_gstate.lock);
 		D_ASSERT(write_info.file_state);
 		auto &current_file_state = write_info.file_state.GetFileState();
 		D_ASSERT(RefersToSameObject(*old_file_state_ptr.get(), current_file_state));
-		annotated_lock_guard<annotated_mutex> file_guard(current_file_state.lock);
+		absl::MutexLock file_guard(current_file_state.lock);
 		if (reason == FileCreationReason::SORTED_RUN_BOUNDARY) {
 			D_ASSERT(current_file_state.num_batches > 0);
 		} else {
@@ -3494,12 +3480,12 @@ void PartitionedCopy::EnsureFreshPartitionFile(PartitionWriteInfo &write_info, c
 	copy_gstate.FinalizeFileState(std::move(old_file_state));
 }
 
-void PartitionedCopy::TryFinalizePartitionWrite(const vector<Value> &values) {
+void PartitionedCopy::TryFinalizePartitionWrite(const std::vector<Value> &values) {
 	if (!finalized.load(std::memory_order_relaxed)) {
 		return;
 	}
 	{
-		annotated_lock_guard<annotated_mutex> guard(lock);
+		absl::MutexLock guard(lock);
 		if (sinking_state) {
 			return;
 		}
@@ -3518,7 +3504,7 @@ void PartitionedCopy::FinalizeActiveWrites() {
 	FinalizeFileStates(partition_writes.TakeOpenFileStates());
 }
 
-void PartitionedCopy::FinalizeFileStates(vector<FileStateHandle> files_to_finalize) {
+void PartitionedCopy::FinalizeFileStates(std::vector<FileStateHandle> files_to_finalize) {
 	for (auto &file_state : files_to_finalize) {
 		if (file_state) {
 			copy_gstate.FinalizeFileState(std::move(file_state));
@@ -3530,8 +3516,8 @@ void PartitionedCopy::FinalizeFileStates(vector<FileStateHandle> files_to_finali
 // Copy Global State
 //===--------------------------------------------------------------------===//
 CopyToFileGlobalState::CopyToFileGlobalState(const PhysicalCopyToFile &op_p, ClientContext &context_p)
-    : op(op_p), context(context_p), output_lifecycle(context_p), initialized(false), prepare_global_state(nullptr),
-      create_file_state_fun([&](FileStateHandle &file_state) DUCKDB_EXCLUDES(lock) { RequestFileState(file_state); }),
+    : initialized(false), op(op_p), context(context_p), output_lifecycle(context_p), prepare_global_state(nullptr),
+      create_file_state_fun([&](FileStateHandle &file_state) ABSL_LOCKS_EXCLUDED(lock) { RequestFileState(file_state); }),
       lifecycle_executor(context_p), output_files(op_p), rows_copied(0), last_file_offset(0),
       memory_manager(context_p, 0) {
 }
@@ -3580,7 +3566,7 @@ void CopyToFileGlobalState::PrepareOutputDirectory() {
 
 void CopyToFileGlobalState::ScheduleOutputDirectorySetup() {
 	D_ASSERT(!output_directory_job);
-	output_directory_job = make_shared_ptr<CopyFileLifecycleJob>();
+	output_directory_job = std::make_shared<CopyFileLifecycleJob>();
 	try {
 		lifecycle_executor.Schedule(output_directory_job, CopyFileLifecycleWaitMode::INTERRUPTIBLE,
 		                            [this]() { PrepareOutputDirectory(); });
@@ -3599,7 +3585,7 @@ void CopyToFileGlobalState::EnsureOutputDirectoryReady() {
 	lifecycle_executor.WaitForJob(*output_directory_job, CopyFileLifecycleWaitMode::INTERRUPTIBLE);
 }
 
-void CopyToFileGlobalState::EnsureDirectory(const string &dir_path) {
+void CopyToFileGlobalState::EnsureDirectory(const std::string &dir_path) {
 	auto &fs = FileSystem::GetFileSystem(context);
 	if (fs.IsRemoteFile(dir_path)) {
 		return;
@@ -3609,8 +3595,8 @@ void CopyToFileGlobalState::EnsureDirectory(const string &dir_path) {
 	}
 }
 
-PendingFileState CopyToFileGlobalState::PrepareFileStateLocked(string output_path,
-                                                               optional_ptr<const vector<Value>> partition_values) {
+PendingFileState CopyToFileGlobalState::PrepareFileStateLocked(std::string output_path,
+                                                               optional_ptr<const std::vector<Value>> partition_values) {
 	auto &fs = FileSystem::GetFileSystem(context);
 	if (output_path.empty()) {
 		output_path = op.filename_pattern.CreateFilename(fs, op.file_path, op.file_extension, last_file_offset++);
@@ -3621,11 +3607,11 @@ PendingFileState CopyToFileGlobalState::PrepareFileStateLocked(string output_pat
 }
 
 void CopyToFileGlobalState::RegisterPendingFileStatePathLocked(PendingFileState &pending_file_state,
-                                                               string output_path) {
+                                                               std::string output_path) {
 	output_files.PublishCreatedPath(pending_file_state, std::move(output_path));
 }
 
-unique_ptr<GlobalFileState> CopyToFileGlobalState::InitializeFileState(PendingFileState pending_file_state) {
+std::unique_ptr<GlobalFileState> CopyToFileGlobalState::InitializeFileState(PendingFileState pending_file_state) {
 	output_lifecycle.RegisterFile(pending_file_state.output_path);
 	auto data = op.function.copy_to_initialize_global(context, *op.bind_data, pending_file_state.output_path);
 	if (pending_file_state.written_file_info && pending_file_state.written_file_info->file_stats) {
@@ -3636,7 +3622,7 @@ unique_ptr<GlobalFileState> CopyToFileGlobalState::InitializeFileState(PendingFi
 		op.function.initialize_operator(*data, op);
 	}
 
-	return make_uniq<GlobalFileState>(std::move(data), pending_file_state.output_path);
+	return std::make_unique<GlobalFileState>(std::move(data), pending_file_state.output_path);
 }
 
 void CopyToFileGlobalState::RegisterPrepareGlobalStateLocked(GlobalFileState &file_state) {
@@ -3646,27 +3632,27 @@ void CopyToFileGlobalState::RegisterPrepareGlobalStateLocked(GlobalFileState &fi
 }
 
 PendingFileStateOpen
-CopyToFileGlobalState::CreateFileStateOpenLocked(FileStateHandle &file_state, string output_path,
-                                                 optional_ptr<const vector<Value>> partition_values) {
+CopyToFileGlobalState::CreateFileStateOpenLocked(FileStateHandle &file_state, std::string output_path,
+                                                 optional_ptr<const std::vector<Value>> partition_values) {
 	if (file_state.HasFileState()) {
 		return PendingFileStateOpen();
 	}
 	PendingFileStateOpen result;
 	result.pending_file_state = PrepareFileStateLocked(std::move(output_path), partition_values);
-	result.open_job = make_shared_ptr<FileStateOpenJob>();
+	result.open_job = std::make_shared<FileStateOpenJob>();
 	file_state.open_job = result.open_job;
 	return result;
 }
 
 PendingFileStateOpen
-CopyToFileGlobalState::CreatePartitionFileStateOpenLocked(FileStateHandle &file_state, string output_path,
-                                                          optional_ptr<const vector<Value>> partition_values) {
+CopyToFileGlobalState::CreatePartitionFileStateOpenLocked(FileStateHandle &file_state, std::string output_path,
+                                                          optional_ptr<const std::vector<Value>> partition_values) {
 	if (file_state.HasFileState()) {
 		return PendingFileStateOpen();
 	}
 	PendingFileStateOpen result;
 	result.pending_file_state = output_files.ReserveFile(std::move(output_path), partition_values);
-	result.open_job = make_shared_ptr<FileStateOpenJob>();
+	result.open_job = std::make_shared<FileStateOpenJob>();
 	file_state.open_job = result.open_job;
 	return result;
 }
@@ -3721,17 +3707,17 @@ void PartitionFileOpenRequest::Run(CopyToFileGlobalState &copy_gstate) {
 		}
 	}
 	{
-		annotated_lock_guard<annotated_mutex> guard(copy_gstate.lock);
+		absl::MutexLock guard(copy_gstate.lock);
 		copy_gstate.RegisterPendingFileStatePathLocked(pending_file_state, std::move(output_path));
 	}
 	open_job->Complete(copy_gstate.InitializeFileState(std::move(pending_file_state)));
 }
 
-void CopyToFileGlobalState::RequestFileState(FileStateHandle &file_state, string output_path,
-                                             optional_ptr<const vector<Value>> partition_values) {
+void CopyToFileGlobalState::RequestFileState(FileStateHandle &file_state, std::string output_path,
+                                             optional_ptr<const std::vector<Value>> partition_values) {
 	PendingFileStateOpen pending_file_state_open;
 	{
-		annotated_lock_guard<annotated_mutex> guard(lock);
+		absl::MutexLock guard(lock);
 		pending_file_state_open = CreateFileStateOpenLocked(file_state, std::move(output_path), partition_values);
 	}
 	if (pending_file_state_open) {
@@ -3743,9 +3729,9 @@ GlobalFileState &
 CopyToFileGlobalState::EnsureFileStateReady(FileStateHandle &file_state,
                                             const std::function<void(FileStateHandle &)> &create_file_state_fun) {
 	while (true) {
-		shared_ptr<FileStateOpenJob> open_job;
+		std::shared_ptr<FileStateOpenJob> open_job;
 		{
-			annotated_lock_guard<annotated_mutex> guard(lock);
+			absl::MutexLock guard(lock);
 			if (file_state.HasFileState()) {
 				open_job = file_state.open_job;
 			}
@@ -3756,7 +3742,7 @@ CopyToFileGlobalState::EnsureFileStateReady(FileStateHandle &file_state,
 		}
 		lifecycle_executor.WaitForJob(*open_job, CopyFileLifecycleWaitMode::INTERRUPTIBLE);
 		{
-			annotated_lock_guard<annotated_mutex> guard(lock);
+			absl::MutexLock guard(lock);
 			if (file_state.open_job == open_job) {
 				auto &result = open_job->GetFileState();
 				RegisterPrepareGlobalStateLocked(result);
@@ -3781,13 +3767,13 @@ void CopyToFileGlobalState::FinalizeFileState(FileStateHandle file_state) {
 	}
 	lifecycle_executor.WaitForJob(*file_state.open_job, CopyFileLifecycleWaitMode::DRAIN);
 	{
-		annotated_lock_guard<annotated_mutex> guard(lock);
+		absl::MutexLock guard(lock);
 		file_state = FinalizeFileStateLocked(std::move(file_state));
 	}
 	if (file_state) {
-		auto finalize_job = make_shared_ptr<CopyFileLifecycleJob>();
+		auto finalize_job = std::make_shared<CopyFileLifecycleJob>();
 		auto state = file_state.TakeFileState();
-		auto state_holder = make_shared_ptr<unique_ptr<GlobalFileState>>(std::move(state));
+		auto state_holder = std::make_shared<std::unique_ptr<GlobalFileState>>(std::move(state));
 		auto &function = op.function;
 		auto &context_ref = context;
 		auto &bind_data = *op.bind_data;
@@ -3811,7 +3797,7 @@ void CopyToFileGlobalState::FinalizeFileState(FileStateHandle file_state) {
 
 void CopyToFileGlobalState::AbandonFileState(FileStateHandle file_state) noexcept {
 	try {
-		annotated_lock_guard<annotated_mutex> guard(lock);
+		absl::MutexLock guard(lock);
 		auto state = file_state.GetFileStatePtr();
 		auto prepare_state = prepare_global_state.load(std::memory_order_acquire);
 		if (state && prepare_state && RefersToSameObject(*prepare_state.get(), *state.get())) {
@@ -3833,7 +3819,7 @@ FileStateHandle CopyToFileGlobalState::TryFinalizeOwnedFileStateLocked() {
 void CopyToFileGlobalState::TryFinalizeOwnedFileState() {
 	FileStateHandle file_state;
 	{
-		annotated_lock_guard<annotated_mutex> guard(lock);
+		absl::MutexLock guard(lock);
 		file_state = TryFinalizeOwnedFileStateLocked();
 	}
 	if (file_state) {
@@ -3863,17 +3849,17 @@ CopyToFileLocalState::CopyToFileLocalState(const PhysicalCopyToFile &op_p, Execu
     : op(op_p), context(context_p), gstate(gstate_p) {
 	if (op.partition_output) {
 		++gstate.partitioned_copy->locals;
-		partitioned_copy_local_state = make_uniq<PartitionedCopyLocalState>();
+		partitioned_copy_local_state = std::make_unique<PartitionedCopyLocalState>();
 		return;
 	}
-	batch_slicer = make_uniq<CopyBatchSlicer>(op.expected_types, op.batch_size_bytes);
+	batch_slicer = std::make_unique<CopyBatchSlicer>(op.expected_types, op.batch_size_bytes);
 }
 
 //===--------------------------------------------------------------------===//
 // PhysicalCopyToFile
 //===--------------------------------------------------------------------===//
-PhysicalCopyToFile::PhysicalCopyToFile(PhysicalPlan &physical_plan, vector<LogicalType> types, CopyFunction function_p,
-                                       unique_ptr<FunctionData> bind_data, idx_t estimated_cardinality)
+PhysicalCopyToFile::PhysicalCopyToFile(PhysicalPlan &physical_plan, std::vector<LogicalType> types, CopyFunction function_p,
+                                       std::unique_ptr<FunctionData> bind_data, idx_t estimated_cardinality)
     : PhysicalOperator(physical_plan, PhysicalOperatorType::COPY_TO_FILE, std::move(types), estimated_cardinality),
       function(std::move(function_p)), bind_data(std::move(bind_data)), parallel(false) {
 }
@@ -3882,26 +3868,26 @@ PhysicalCopyToFile::~PhysicalCopyToFile() {
 	sink_state.reset();
 }
 
-InsertionOrderPreservingMap<string> PhysicalCopyToFile::ParamsToString() const {
-	InsertionOrderPreservingMap<string> result;
-	result["FORMAT"] = StringUtil::Upper(function.name.GetIdentifierName());
+InsertionOrderPreservingMap<std::string> PhysicalCopyToFile::ParamsToString() const {
+	InsertionOrderPreservingMap<std::string> result;
+	result["FORMAT"] = absl::AsciiStrToUpper(function.name.GetIdentifierName());
 	return result;
 }
 
-string PhysicalCopyToFile::GetTrimmedPath(ClientContext &context, const string &file_path) {
+std::string PhysicalCopyToFile::GetTrimmedPath(ClientContext &context, const std::string &file_path) {
 	auto &fs = FileSystem::GetFileSystem(context);
-	string trimmed_path = file_path;
+	std::string trimmed_path = file_path;
 	StringUtil::RTrim(trimmed_path, fs.PathSeparator(trimmed_path));
 	return trimmed_path;
 }
 
-void PhysicalCopyToFile::MoveTmpFile(ClientContext &context, const string &tmp_file_path) {
+void PhysicalCopyToFile::MoveTmpFile(ClientContext &context, const std::string &tmp_file_path) {
 	auto &fs = FileSystem::GetFileSystem(context);
 	auto file_path = GetNonTmpFile(context, tmp_file_path);
 	fs.MoveFile(tmp_file_path, file_path);
 }
 
-string PhysicalCopyToFile::GetNonTmpFile(ClientContext &context, const string &tmp_file_path) {
+std::string PhysicalCopyToFile::GetNonTmpFile(ClientContext &context, const std::string &tmp_file_path) {
 	auto &fs = FileSystem::GetFileSystem(context);
 
 	auto path = StringUtil::GetFilePath(tmp_file_path);
@@ -3936,8 +3922,8 @@ void PhysicalCopyToFile::ReturnStatistics(DataChunk &chunk, CopyToFileInfo &info
 	chunk.data[5].Append(info.partition_keys);
 
 	// extra info map(varchar, variant)
-	vector<Value> extra_keys;
-	vector<Value> extra_values;
+	std::vector<Value> extra_keys;
+	std::vector<Value> extra_values;
 	for (auto &entry : file_stats.extra_info) {
 		extra_keys.emplace_back(entry.first);
 		extra_values.push_back(entry.second.DefaultCastAs(LogicalType::VARIANT()));
@@ -3966,7 +3952,7 @@ static GlobalFunctionData &SinkFileData(CopyToFileGlobalState &gstate, FileState
 }
 
 static bool PhysicalCopyRotateNow(const PhysicalCopyToFile &op, GlobalFileState &global_state)
-    DUCKDB_REQUIRES(global_state.lock) {
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(global_state.lock) {
 	if (global_state.num_batches == 0) {
 		return false;
 	}
@@ -3982,22 +3968,22 @@ static bool PhysicalCopyRotateNow(const PhysicalCopyToFile &op, GlobalFileState 
 //===--------------------------------------------------------------------===//
 // Sink Interface
 //===--------------------------------------------------------------------===//
-unique_ptr<GlobalSinkState> PhysicalCopyToFile::GetGlobalSinkState(ClientContext &context) const {
+std::unique_ptr<GlobalSinkState> PhysicalCopyToFile::GetGlobalSinkState(ClientContext &context) const {
 	if (partition_output || per_thread_output || Rotate()) {
-		auto state = make_uniq<CopyToFileGlobalState>(*this, context);
+		auto state = std::make_unique<CopyToFileGlobalState>(*this, context);
 		state->ScheduleOutputDirectorySetup();
 		if (!partition_output && !per_thread_output && Rotate() && write_empty_file) {
 			state->RequestFileState(state->global_state);
 		}
 
 		if (partition_output) {
-			state->partitioned_copy = make_uniq<PartitionedCopy>(*this, context, *state);
+			state->partitioned_copy = std::make_unique<PartitionedCopy>(*this, context, *state);
 		}
 
 		return std::move(state);
 	}
 
-	auto state = make_uniq<CopyToFileGlobalState>(*this, context);
+	auto state = std::make_unique<CopyToFileGlobalState>(*this, context);
 	state->output_gate = context.GetCopyOutputGate(file_path);
 	if (write_empty_file) {
 		// if we are writing the file also if it is empty - initialize now
@@ -4006,9 +3992,9 @@ unique_ptr<GlobalSinkState> PhysicalCopyToFile::GetGlobalSinkState(ClientContext
 	return std::move(state);
 }
 
-unique_ptr<LocalSinkState> PhysicalCopyToFile::GetLocalSinkState(ExecutionContext &context) const {
+std::unique_ptr<LocalSinkState> PhysicalCopyToFile::GetLocalSinkState(ExecutionContext &context) const {
 	auto &gstate = sink_state->Cast<CopyToFileGlobalState>();
-	return make_uniq<CopyToFileLocalState>(*this, context, gstate);
+	return std::make_unique<CopyToFileLocalState>(*this, context, gstate);
 }
 
 SinkResultType PhysicalCopyToFile::Sink(ExecutionContext &context, DataChunk &chunk, OperatorSinkInput &input) const {
@@ -4061,7 +4047,7 @@ SinkResultType PhysicalCopyToFile::Sink(ExecutionContext &context, DataChunk &ch
 	idx_t offset = 0;
 	while (offset < chunk.size()) {
 		if (!lstate.batch) {
-			lstate.batch = make_uniq<ColumnDataCollection>(context.client, expected_types);
+			lstate.batch = std::make_unique<ColumnDataCollection>(context.client, expected_types);
 			lstate.batch->InitializeAppend(lstate.batch_append_state);
 		}
 		auto &slice = lstate.batch_slicer->Slice(chunk, offset, *lstate.batch);
@@ -4077,12 +4063,12 @@ SinkResultType PhysicalCopyToFile::Sink(ExecutionContext &context, DataChunk &ch
 	return SinkResultType::NEED_MORE_INPUT;
 }
 
-static unique_ptr<ColumnDataCollection> TopUpBatch(ClientContext &context, const PhysicalCopyToFile &op,
+static std::unique_ptr<ColumnDataCollection> TopUpBatch(ClientContext &context, const PhysicalCopyToFile &op,
                                                    CopyBatchSlicer &slicer, ColumnDataCollection &batch,
                                                    ColumnDataCollection &source) {
 	ColumnDataAppendState batch_append;
 	batch.InitializeAppend(batch_append);
-	unique_ptr<ColumnDataCollection> rest;
+	std::unique_ptr<ColumnDataCollection> rest;
 	ColumnDataAppendState rest_append;
 	DataChunk chunk;
 	ColumnDataScanState scan_state;
@@ -4096,7 +4082,7 @@ static unique_ptr<ColumnDataCollection> TopUpBatch(ClientContext &context, const
 				continue;
 			}
 			if (!rest) {
-				rest = make_uniq<ColumnDataCollection>(context, op.expected_types);
+				rest = std::make_unique<ColumnDataCollection>(context, op.expected_types);
 				rest->InitializeAppend(rest_append);
 			}
 			rest->Append(rest_append, slicer.Slice(chunk, offset, *rest));
@@ -4143,9 +4129,9 @@ SinkCombineResultType PhysicalCopyToFile::Combine(ExecutionContext &context, Ope
 		return SinkCombineResultType::FINISHED;
 	}
 
-	unique_ptr<ColumnDataCollection> batch;
+	std::unique_ptr<ColumnDataCollection> batch;
 	{
-		annotated_lock_guard<annotated_mutex> guard(gstate.last_batch_lock);
+		absl::MutexLock guard(gstate.last_batch_lock);
 		if (gstate.last_batch) {
 			const auto count = gstate.last_batch->Count() + lstate.batch->Count();
 			const auto size_in_bytes = gstate.last_batch->SizeInBytes() + lstate.batch->SizeInBytes();
@@ -4184,9 +4170,9 @@ SinkFinalizeType PhysicalCopyToFile::Finalize(Pipeline &pipeline, Event &event, 
 	}
 
 	{
-		annotated_lock_guard<annotated_mutex> guard(gstate.last_batch_lock);
+		absl::MutexLock guard(gstate.last_batch_lock);
 		if (gstate.last_batch) {
-			unique_ptr<LocalFunctionData> lstate;
+			std::unique_ptr<LocalFunctionData> lstate;
 			PrepareAndFlushBatch(context, gstate, gstate.global_state, gstate.create_file_state_fun,
 			                     std::move(gstate.last_batch));
 		}
@@ -4222,7 +4208,7 @@ SinkFinalizeType PhysicalCopyToFile::Finalize(Pipeline &pipeline, Event &event, 
 void PhysicalCopyToFile::PrepareAndFlushBatch(ClientContext &context, GlobalSinkState &gstate_p,
                                               FileStateHandle &file_state,
                                               const std::function<void(FileStateHandle &)> &create_file_state_fun,
-                                              unique_ptr<ColumnDataCollection> batch) const {
+                                              std::unique_ptr<ColumnDataCollection> batch) const {
 	auto [batch_analyzer, prepared_batch] =
 	    PrepareBatch(context, gstate_p, file_state, create_file_state_fun, std::move(batch));
 	FlushBatch(context, gstate_p, file_state, create_file_state_fun, batch_analyzer, std::move(prepared_batch));
@@ -4232,11 +4218,11 @@ void PhysicalCopyToFile::PrepareAndFlushBatch(ClientContext &context, GlobalSink
 // Legacy Batch API
 //===--------------------------------------------------------------------===//
 struct LegacyCopyPreparedBatch : public PreparedBatchData {
-	explicit LegacyCopyPreparedBatch(unique_ptr<ColumnDataCollection> collection_p)
+	explicit LegacyCopyPreparedBatch(std::unique_ptr<ColumnDataCollection> collection_p)
 	    : collection(std::move(collection_p)) {
 	}
 
-	unique_ptr<ColumnDataCollection> collection;
+	std::unique_ptr<ColumnDataCollection> collection;
 };
 
 static bool UsesLegacyCopyBatchAPI(const CopyFunction &function) {
@@ -4249,13 +4235,13 @@ static bool UsesLegacyCopyBatchAPI(const CopyFunction &function) {
 	return false;
 }
 
-static unique_ptr<PreparedBatchData> PrepareLegacyCopyBatch(unique_ptr<ColumnDataCollection> batch) {
-	return make_uniq<LegacyCopyPreparedBatch>(std::move(batch));
+static std::unique_ptr<PreparedBatchData> PrepareLegacyCopyBatch(std::unique_ptr<ColumnDataCollection> batch) {
+	return std::make_unique<LegacyCopyPreparedBatch>(std::move(batch));
 }
 
 static void FlushLegacyCopyBatch(ClientContext &context, const CopyFunction &function, FunctionData &bind_data,
                                  GlobalFileState &file_state, PreparedBatchData &prepared_batch)
-    DUCKDB_REQUIRES(file_state.lock) {
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(file_state.lock) {
 	if (!function.copy_to_initialize_local || !function.copy_to_sink || !function.copy_to_combine) {
 		throw InternalException("Legacy copy function is missing required sink/combine callbacks");
 	}
@@ -4274,10 +4260,10 @@ static void FlushLegacyCopyBatch(ClientContext &context, const CopyFunction &fun
 //===--------------------------------------------------------------------===//
 // Batch Interface
 //===--------------------------------------------------------------------===//
-pair<const CopyFunctionBatchAnalyzer, unique_ptr<PreparedBatchData>>
+std::pair<const CopyFunctionBatchAnalyzer, std::unique_ptr<PreparedBatchData>>
 PhysicalCopyToFile::PrepareBatch(ClientContext &context, GlobalSinkState &gstate_p, FileStateHandle &file_state,
                                  const std::function<void(FileStateHandle &)> &create_file_state_fun,
-                                 unique_ptr<ColumnDataCollection> batch) const {
+                                 std::unique_ptr<ColumnDataCollection> batch) const {
 	auto &gstate = gstate_p.Cast<CopyToFileGlobalState>();
 	const CopyFunctionBatchAnalyzer batch_analyzer(*batch, batch_size, batch_size_bytes);
 
@@ -4292,36 +4278,36 @@ PhysicalCopyToFile::PrepareBatch(ClientContext &context, GlobalSinkState &gstate
 void PhysicalCopyToFile::FlushBatch(ClientContext &context, GlobalSinkState &gstate_p, FileStateHandle &file_state,
                                     const std::function<void(FileStateHandle &)> &create_file_state_fun,
                                     const CopyFunctionBatchAnalyzer &batch_analyzer,
-                                    unique_ptr<PreparedBatchData> prepared_batch) const {
+                                    std::unique_ptr<PreparedBatchData> prepared_batch) const {
 	auto &gstate = gstate_p.Cast<CopyToFileGlobalState>();
 
 	while (true) {
 		gstate.EnsureFileStateReady(file_state, create_file_state_fun);
 
 		// Decide which file to flush to
-		annotated_unique_lock<annotated_mutex> global_guard(gstate.lock);
+		absl::ReleasableMutexLock global_guard(gstate.lock);
 		// Another thread may have rotated the file state since EnsureFileStateReady, so re-check readiness
 		if (!file_state.IsReady()) {
-			global_guard.unlock();
+			global_guard.Release();
 			gstate.lifecycle_executor.WorkOnTaskOrYield();
 			continue;
 		}
 
 		auto ready_file_state = file_state.GetFileStatePtr();
 		if (!ready_file_state) {
-			global_guard.unlock();
+			global_guard.Release();
 			gstate.lifecycle_executor.WorkOnTaskOrYield();
 			continue;
 		}
-		annotated_unique_lock<annotated_mutex> file_guard(ready_file_state->lock);
+		absl::ReleasableMutexLock file_guard(ready_file_state->lock);
 		if (PhysicalCopyRotateNow(*this, *ready_file_state)) {
 			// Global state must be rotated. Move to local scope, create an new one, and immediately release global lock
 			// If this is the file state all prepares run against, hand it over to the global state while we still hold
 			// the lock: creating the replacement below can throw (e.g. when another thread's error interrupts the
 			// query), and a handle that goes out of scope would free a file state other threads still prepare into
 			auto owned_file_state = gstate.FinalizeFileStateLocked(std::move(file_state));
-			file_guard.unlock();
-			global_guard.unlock();
+			file_guard.Release();
+			global_guard.Release();
 
 			gstate.EnsureFileStateReady(file_state, create_file_state_fun);
 
@@ -4330,14 +4316,14 @@ void PhysicalCopyToFile::FlushBatch(ClientContext &context, GlobalSinkState &gst
 				gstate.FinalizeFileState(std::move(owned_file_state));
 			}
 		} else {
-			global_guard.unlock();
+			global_guard.Release();
 			ready_file_state->num_batches++;
 
 			DUCKDB_LOG(context, PhysicalOperatorLogType, *this, "PhysicalCopyToFile", "FlushBatch",
 			           {{"file", ready_file_state->path},
-			            {"rows", to_string(batch_analyzer.current_batch_size)},
-			            {"size", to_string(batch_analyzer.current_batch_size_bytes)},
-			            {"reason", EnumUtil::ToString(batch_analyzer.ToReason())}});
+			            {"rows", absl::StrCat(batch_analyzer.current_batch_size)},
+			            {"size", absl::StrCat(batch_analyzer.current_batch_size_bytes)},
+			            {"reason", magic_enum::enum_name(batch_analyzer.ToReason())}});
 			if (UsesLegacyCopyBatchAPI(function)) {
 				FlushLegacyCopyBatch(context, function, *bind_data, *ready_file_state, *prepared_batch);
 			} else {
@@ -4363,19 +4349,19 @@ public:
 	}
 };
 
-unique_ptr<GlobalSourceState> PhysicalCopyToFile::GetGlobalSourceState(ClientContext &context) const {
-	return make_uniq<CopyToFileGlobalSourceState>();
+std::unique_ptr<GlobalSourceState> PhysicalCopyToFile::GetGlobalSourceState(ClientContext &context) const {
+	return std::make_unique<CopyToFileGlobalSourceState>();
 }
 
 SourceResultType PhysicalCopyToFile::GetDataInternal(ExecutionContext &context, DataChunk &chunk,
                                                      OperatorSourceInput &input) const {
 	auto &gstate = sink_state->Cast<CopyToFileGlobalState>();
 	gstate.WaitForLifecycleTasks();
-	annotated_lock_guard<annotated_mutex> global_guard(gstate.lock);
+	absl::MutexLock global_guard(gstate.lock);
 	if (return_type == CopyFunctionReturnType::WRITTEN_FILE_STATISTICS) {
 		auto &source_state = input.global_state.Cast<CopyToFileGlobalSourceState>();
 		idx_t next_end =
-		    MinValue<idx_t>(source_state.offset + STANDARD_VECTOR_SIZE, gstate.output_files.WrittenFileCount());
+		    std::min<idx_t>(source_state.offset + STANDARD_VECTOR_SIZE, gstate.output_files.WrittenFileCount());
 		idx_t count = next_end - source_state.offset;
 		for (idx_t i = 0; i < count; i++) {
 			auto &file_entry = gstate.output_files.GetWrittenFile(source_state.offset + i);
@@ -4395,7 +4381,7 @@ SourceResultType PhysicalCopyToFile::GetDataInternal(ExecutionContext &context, 
 		break;
 	case CopyFunctionReturnType::CHANGED_ROWS_AND_FILE_LIST: {
 		chunk.data[0].Append(Value::BIGINT(NumericCast<int64_t>(gstate.rows_copied.load())));
-		vector<Value> file_name_list;
+		std::vector<Value> file_name_list;
 		for (auto &file_info : gstate.output_files.GetWrittenFiles()) {
 			if (use_tmp_file) {
 				file_name_list.emplace_back(GetNonTmpFile(context.client, file_info->file_path));

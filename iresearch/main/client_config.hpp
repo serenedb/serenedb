@@ -24,9 +24,8 @@ namespace duckdb {
 class ClientContext;
 class PhysicalResultCollector;
 class PreparedStatementData;
-struct ReplacementScan;
 
-typedef std::function<unique_ptr<PhysicalOperator>(ClientContext &context, PreparedStatementData &data)>
+typedef std::function<std::unique_ptr<PhysicalOperator>(ClientContext &context, PreparedStatementData &data)>
     get_result_collector_t;
 
 struct ClientConfig {
@@ -34,16 +33,16 @@ struct ClientConfig {
 	bool enable_profiler = false;
 	//! The format to print query profiling information in (default: query_tree), if enabled.
 	//! This is the profiler format name passed to QueryProfiler::CreateProfiler.
-	string profiler_print_format = "query_tree";
+	std::string profiler_print_format = "query_tree";
 	//! The file to save query profiling information to, instead of printing it to the console
 	//! (empty = print to console)
-	string profiler_save_location;
+	std::string profiler_save_location;
 	//! Glob patterns for tracked_metrics (controls which metrics are gathered and displayed).
 	//! Default "*" means all metrics are tracked.
-	vector<string> tracked_metrics = {"*"};
+	std::vector<std::string> tracked_metrics = {"*"};
 	//! Settings that are passed to the renderer of the profiler output (e.g. 'maximum_render_width' for the text
 	//! renderer). Settings that are not recognized by the active renderer are ignored.
-	unordered_map<string, Value> profiling_renderer_settings;
+	irs::containers::NodeHashMap<std::string, Value> profiling_renderer_settings;
 
 	//! system-wide progress bar disable.
 	const char *system_progress_bar_disable_reason = nullptr;
@@ -59,7 +58,7 @@ struct ClientConfig {
 	//! Session-scoped override of the disabled_optimizers setting; when unset
 	//! the database-wide DBConfig set applies.
 	bool has_disabled_optimizers = false;
-	set<OptimizerType> disabled_optimizers;
+	std::set<OptimizerType> disabled_optimizers;
 
 	optional_idx threads;
 
@@ -68,9 +67,6 @@ struct ClientConfig {
 	//! If this context should also try to use the available replacement scans
 	//! True by default
 	bool use_replacement_scans = true;
-	//! Replacement scans visible only to this connection, consulted before the database-wide ones in DBConfig.
-	//! Held by pointer so that copying a ClientConfig stays possible; a ReplacementScan owns its data uniquely.
-	vector<shared_ptr<ReplacementScan>> replacement_scans;
 
 	//! The maximum amount of memory to keep buffered in a streaming query result. Default: 10mb.
 	idx_t max_streaming_buffer_size = idx_t(10) * 1024 * 1024;
@@ -102,10 +98,14 @@ public:
 	static ClientConfig &GetConfig(ClientContext &context);
 	static const ClientConfig &GetConfig(const ClientContext &context);
 
-	void SetUserVariable(const String &name, Value value);
-	bool GetUserVariable(const Identifier &name, Value &result);
-	bool GetUserVariable(const string &name, Value &result);
-	void ResetUserVariable(const String &name);
+	bool GetUserVariable(const auto &name, Value &result) const {
+		const auto entry = user_variables.find(name);
+		if (entry == user_variables.end()) {
+			return false;
+		}
+		result = entry->second;
+		return true;
+	}
 
 public:
 	void SetDefaultStreamingBufferSize();

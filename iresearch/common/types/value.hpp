@@ -17,8 +17,8 @@
 #include "iresearch/common/types/date.hpp"
 #include "iresearch/common/types/datetime.hpp"
 #include "iresearch/common/types/interval.hpp"
-#include "iresearch/common/shared_ptr.hpp"
-#include "iresearch/common/optional.hpp"
+#include <memory>
+#include <optional>
 #include "iresearch/common/insertion_order_preserving_map.hpp"
 
 #include <cmath>
@@ -26,7 +26,6 @@
 
 namespace duckdb {
 
-class String;
 class CastFunctionSet;
 struct GetCastFunctionInput;
 struct ExtraValueInfo;
@@ -63,7 +62,7 @@ public:
 	//! Create a VARCHAR value
 	DUCKDB_API Value(string_t val); // NOLINT: Allow implicit conversion from `string_t`
 	//! Create a VARCHAR value
-	DUCKDB_API Value(string val); // NOLINT: Allow implicit conversion from `string`
+	DUCKDB_API Value(std::string val); // NOLINT: Allow implicit conversion from `string`
 	//! Create a VARCHAR value
 	DUCKDB_API Value(std::string_view val); // NOLINT: Allow implicit conversion from `std::string_view`
 	//! Copy constructor
@@ -121,7 +120,7 @@ public:
 	//! Create a uhugeint Value from a specified value
 	DUCKDB_API static Value UHUGEINT(uhugeint_t value);
 	//! Create a uuid Value from a specified value
-	DUCKDB_API static Value UUID(const string &value);
+	DUCKDB_API static Value UUID(const std::string &value);
 	//! Create a uuid Value from a specified value
 	DUCKDB_API static Value UUID(hugeint_t value);
 	//! Create a pointer Value from a specified value
@@ -163,26 +162,26 @@ public:
 	DUCKDB_API static Value DOUBLE(double value);
 	//! Create a struct value with given list of entries
 	DUCKDB_API static Value STRUCT(child_list_t<Value> values);
-	DUCKDB_API static Value STRUCT(const LogicalType &type, vector<Value> struct_values);
+	DUCKDB_API static Value STRUCT(const LogicalType &type, std::vector<Value> struct_values);
 	//! Create an unnamed TUPLE value of the given child values
-	DUCKDB_API static Value TUPLE(vector<Value> values);
-	DUCKDB_API static Value AGGREGATE_STATE(const LogicalType &type, vector<Value> underlying_struct_values);
+	DUCKDB_API static Value TUPLE(std::vector<Value> values);
+	DUCKDB_API static Value AGGREGATE_STATE(const LogicalType &type, std::vector<Value> underlying_struct_values);
 	//! Create a variant value with given list of internal variant data (keys/children/values/data)
-	DUCKDB_API static Value VARIANT(vector<Value> children);
+	DUCKDB_API static Value VARIANT(std::vector<Value> children);
 	//! Create a list value with the given entries
-	DUCKDB_API static Value LIST(const LogicalType &child_type, vector<Value> values);
+	DUCKDB_API static Value LIST(const LogicalType &child_type, std::vector<Value> values);
 	//! Create a list value with the given entries
 	//! The type of the first value determines the list type. The list cannot be empty.
-	DUCKDB_API static Value LIST(vector<Value> values);
+	DUCKDB_API static Value LIST(std::vector<Value> values);
 	// Create an array value with the given entries
-	DUCKDB_API static Value ARRAY(const LogicalType &type, vector<Value> values);
+	DUCKDB_API static Value ARRAY(const LogicalType &type, std::vector<Value> values);
 	//! Create a map value with the given entries
-	DUCKDB_API static Value MAP(const LogicalType &child_type, vector<Value> values);
+	DUCKDB_API static Value MAP(const LogicalType &child_type, std::vector<Value> values);
 	//! Create a map value with the given entries
-	DUCKDB_API static Value MAP(const LogicalType &key_type, const LogicalType &value_type, vector<Value> keys,
-	                            vector<Value> values);
+	DUCKDB_API static Value MAP(const LogicalType &key_type, const LogicalType &value_type, std::vector<Value> keys,
+	                            std::vector<Value> values);
 	//! Create a map value from a set of key-value pairs
-	DUCKDB_API static Value MAP(const InsertionOrderPreservingMap<string> &kv_pairs);
+	DUCKDB_API static Value MAP(const InsertionOrderPreservingMap<std::string> &kv_pairs);
 
 	//! Create a union value from a selected value and a tag from a set of alternatives.
 	DUCKDB_API static Value UNION(child_list_t<LogicalType> members, uint8_t tag, Value value);
@@ -190,19 +189,19 @@ public:
 	//! Create a blob Value from a data pointer and a length: no bytes are interpreted
 	DUCKDB_API static Value BLOB(const_data_ptr_t data, idx_t len);
 	//! Create a blob Value that takes over the bytes of `data`: no bytes are interpreted
-	DUCKDB_API static Value BLOB_RAW(string data); // NOLINT
+	DUCKDB_API static Value BLOB_RAW(std::string data); // NOLINT
 	static Value BLOB_RAW(std::string_view data) {
 		return Value::BLOB(
 		    const_data_ptr_cast(data.data()), // NOLINT(bugprone-suspicious-stringview-data-usage): length is passed
 		    data.size());
 	}
 	//! Creates a blob by casting a specified string to a blob (i.e. interpreting \x characters)
-	DUCKDB_API static Value BLOB(const string &data);
+	DUCKDB_API static Value BLOB(const std::string &data);
 	//! Creates a bitstring by casting a specified string to a bitstring
 	DUCKDB_API static Value BIT(const_data_ptr_t data, idx_t len);
-	DUCKDB_API static Value BIT(const string &data);
+	DUCKDB_API static Value BIT(const std::string &data);
 	DUCKDB_API static Value BIGNUM(const_data_ptr_t data, idx_t len);
-	DUCKDB_API static Value BIGNUM(string data);
+	DUCKDB_API static Value BIGNUM(std::string data);
 
 	DUCKDB_API static Value GEOMETRY(const_data_ptr_t data, idx_t len);
 	DUCKDB_API static Value GEOMETRY(const_data_ptr_t data, idx_t len, const CoordinateReferenceSystem &crs);
@@ -211,13 +210,12 @@ public:
 	DUCKDB_API static Value TYPE(const string_t &serialized_type);
 
 	//! Creates an aggregate state
-	DUCKDB_API static Value LEGACY_AGGREGATE_STATE(const LogicalType &type, const_data_ptr_t data, idx_t len); // NOLINT
 
 	template <class T>
 	T GetValue() const;
 	template <class T>
 	static Value CreateValue(T value) {
-		static_assert(AlwaysFalse<T>::VALUE, "No specialization exists for this type");
+		static_assert(false, "No specialization exists for this type");
 		return Value(nullptr);
 	}
 	// Returns the internal value. Unlike GetValue(), this method does not perform casting, and assumes T matches the
@@ -233,12 +231,12 @@ public:
 	//! Hashes the Value
 	DUCKDB_API hash_t Hash() const;
 	//! Convert this value to a string
-	DUCKDB_API string ToString() const;
+	DUCKDB_API std::string ToString() const;
 	//! Convert this value to a SQL-parseable string
-	DUCKDB_API string ToSQLString() const;
+	DUCKDB_API std::string ToSQLString() const;
 	//! Render a nested value as SQL via child_to_sql
-	DUCKDB_API static string NestedToSQLString(const Value &value,
-	                                           const std::function<string(const Value &)> &child_to_sql);
+	DUCKDB_API static std::string NestedToSQLString(const Value &value,
+	                                           const std::function<std::string(const Value &)> &child_to_sql);
 
 	DUCKDB_API uintptr_t GetPointer() const;
 
@@ -249,12 +247,12 @@ public:
 	DUCKDB_API Value DefaultCastAs(const LogicalType &target_type, bool strict = false) const;
 	//! Tries to cast this value to another type - returns the result, or nullopt if the cast is not possible.
 	//! Never throws on a failed cast; pass "error_message" to obtain the reason for the failure
-	DUCKDB_API optional<Value> TryCastAs(CastFunctionSet &set, GetCastFunctionInput &get_input,
-	                                     const LogicalType &target_type, string *error_message = nullptr,
+	DUCKDB_API std::optional<Value> TryCastAs(CastFunctionSet &set, GetCastFunctionInput &get_input,
+	                                     const LogicalType &target_type, std::string *error_message = nullptr,
 	                                     bool strict = false) const;
-	DUCKDB_API optional<Value> TryCastAs(ClientContext &context, const LogicalType &target_type,
-	                                     string *error_message = nullptr, bool strict = false) const;
-	DUCKDB_API optional<Value> DefaultTryCastAs(const LogicalType &target_type, string *error_message = nullptr,
+	DUCKDB_API std::optional<Value> TryCastAs(ClientContext &context, const LogicalType &target_type,
+	                                     std::string *error_message = nullptr, bool strict = false) const;
+	DUCKDB_API std::optional<Value> DefaultTryCastAs(const LogicalType &target_type, std::string *error_message = nullptr,
 	                                            bool strict = false) const;
 
 	//! Returns a copy of this value with its type replaced - the underlying value is reinterpreted, not cast
@@ -313,7 +311,7 @@ public:
 
 private:
 	void SerializeInternal(Serializer &serializer, bool serialize_type) const;
-	static void SerializeChildren(Serializer &serializer, const vector<Value> &children,
+	static void SerializeChildren(Serializer &serializer, const std::vector<Value> &children,
 	                              const LogicalType &parent_type);
 
 private:
@@ -353,7 +351,7 @@ private:
 		interval_t interval;
 	} value_; // NOLINT
 
-	shared_ptr<ExtraValueInfo> value_info_; // NOLINT
+	std::shared_ptr<ExtraValueInfo> value_info_; // NOLINT
 
 private:
 	template <class T>
@@ -424,7 +422,7 @@ struct DoubleValue {
 };
 
 struct StringValue {
-	DUCKDB_API static const string &Get(const Value &value);
+	DUCKDB_API static const std::string &Get(const Value &value);
 };
 
 struct DateValue {};
@@ -450,19 +448,19 @@ struct IntervalValue {
 };
 
 struct StructValue {
-	DUCKDB_API static const vector<Value> &GetChildren(const Value &value);
+	DUCKDB_API static const std::vector<Value> &GetChildren(const Value &value);
 };
 
 struct MapValue {
-	DUCKDB_API static const vector<Value> &GetChildren(const Value &value);
+	DUCKDB_API static const std::vector<Value> &GetChildren(const Value &value);
 };
 
 struct ListValue {
-	DUCKDB_API static const vector<Value> &GetChildren(const Value &value);
+	DUCKDB_API static const std::vector<Value> &GetChildren(const Value &value);
 };
 
 struct ArrayValue {
-	DUCKDB_API static const vector<Value> &GetChildren(const Value &value);
+	DUCKDB_API static const std::vector<Value> &GetChildren(const Value &value);
 };
 
 struct UnionValue {
@@ -563,7 +561,7 @@ DUCKDB_API hugeint_t Value::GetValue() const;
 template <>
 DUCKDB_API uhugeint_t Value::GetValue() const;
 template <>
-DUCKDB_API string Value::GetValue() const;
+DUCKDB_API std::string Value::GetValue() const;
 template <>
 DUCKDB_API float Value::GetValue() const;
 template <>
@@ -616,7 +614,7 @@ DUCKDB_API uint32_t Value::GetValueUnsafe() const;
 template <>
 DUCKDB_API uint64_t Value::GetValueUnsafe() const;
 template <>
-DUCKDB_API string Value::GetValueUnsafe() const;
+DUCKDB_API std::string Value::GetValueUnsafe() const;
 template <>
 DUCKDB_API string_t Value::GetValueUnsafe() const;
 template <>

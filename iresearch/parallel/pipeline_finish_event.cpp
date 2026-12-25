@@ -9,7 +9,7 @@ namespace duckdb {
 //! in a task to allow the Finalize call to block (e.g. for async I/O)
 class PipelineFinishTask : public ExecutorTask {
 public:
-	explicit PipelineFinishTask(Pipeline &pipeline_p, shared_ptr<Event> event_p)
+	explicit PipelineFinishTask(Pipeline &pipeline_p, std::shared_ptr<Event> event_p)
 	    : ExecutorTask(pipeline_p.executor, std::move(event_p)), pipeline(pipeline_p) {
 	}
 
@@ -60,7 +60,7 @@ public:
 		return TaskExecutionResult::TASK_FINISHED;
 	}
 
-	string TaskType() const override {
+	std::string TaskType() const override {
 		return "PipelineFinishTask";
 	}
 
@@ -74,12 +74,12 @@ private:
 #endif
 };
 
-PipelineFinishEvent::PipelineFinishEvent(shared_ptr<Pipeline> pipeline_p) : BasePipelineEvent(std::move(pipeline_p)) {
+PipelineFinishEvent::PipelineFinishEvent(std::shared_ptr<Pipeline> pipeline_p) : BasePipelineEvent(std::move(pipeline_p)) {
 }
 
 void PipelineFinishEvent::Schedule() {
-	vector<shared_ptr<Task>> tasks;
-	tasks.push_back(make_uniq<PipelineFinishTask>(*pipeline, shared_from_this()));
+	std::vector<std::shared_ptr<Task>> tasks;
+	tasks.push_back(std::make_unique<PipelineFinishTask>(*pipeline, shared_from_this()));
 	SetTasks(std::move(tasks));
 }
 

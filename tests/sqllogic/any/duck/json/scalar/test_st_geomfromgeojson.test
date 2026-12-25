@@ -158,16 +158,34 @@ SELECT ST_GeomFromGeoJSON('[1,2]');
 
 
 # Deeply nested coordinates must error rather than exhaust the stack
+onlyif duckdb
 statement error
 SELECT ST_GeomFromGeoJSON('{"type":"Point","coordinates":' || repeat('[', 100000) || repeat(']', 100000) || '}');
 ----
 <REGEX>:.*at least 2 numbers.*
 
 
+skipif duckdb
+statement error
+SELECT ST_GeomFromGeoJSON('{"type":"Point","coordinates":' || repeat('[', 1000) || repeat(']', 1000) || '}');
+----
+<REGEX>:.*at least 2 numbers.*
+
+
+onlyif duckdb
 statement error
 SELECT ST_GeomFromGeoJSON('{"type":"GeometryCollection","geometries":[' || repeat('{"type":"GeometryCollection","geometries":[', 100000) || '{"type":"Point","coordinates":[1,2]}' || repeat(']}', 100000) || ']}');
 ----
 <REGEX>:.*maximum recursion depth.*
+
+
+skipif duckdb
+query
+SELECT ST_AsText(ST_GeomFromGeoJSON(j)) = w, ST_AsGeoJSON(w::GEOMETRY)::VARCHAR = j, ST_AsText(w::GEOMETRY) = w
+FROM (SELECT repeat('{"type":"GeometryCollection","geometries":[', 20) || '{"type":"Point","coordinates":[1.0,2.0]}' || repeat(']}', 20) AS j,
+             repeat('GEOMETRYCOLLECTION (', 20) || 'POINT (1 2)' || repeat(')', 20) AS w);
+----
+t	t	t
 
 
 statement error

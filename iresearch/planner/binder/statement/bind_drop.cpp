@@ -6,14 +6,17 @@
 #include "iresearch/catalog/standard_entry.hpp"
 #include "iresearch/catalog/catalog_entry/macro_catalog_entry.hpp"
 #include "iresearch/catalog/catalog_entry/schema_catalog_entry.hpp"
+#include "iresearch/catalog/catalog_entry/type_catalog_entry.hpp"
 #include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
 #include "iresearch/common/exception/catalog_exception.hpp"
-#include "iresearch/common/string_util.hpp"
 #include "iresearch/parser/parsed_data/drop_info.hpp"
 #include "iresearch/parser/parsed_data/extra_drop_info.hpp"
 #include "iresearch/parser/tableref/basetableref.hpp"
 #include "iresearch/main/config.hpp"
 #include "iresearch/storage/storage_extension.hpp"
+
+#include <absl/strings/ascii.h>
+#include <absl/strings/str_cat.h>
 
 namespace duckdb {
 
@@ -37,7 +40,7 @@ void Binder::BindDropTrigger(DropInfo &info, StatementProperties &properties) {
 	properties.RegisterDBModify(table_entry.ParentCatalog(), context, DatabaseModificationType::DROP_CATALOG_ENTRY);
 }
 
-static string RelationKind(CatalogType type) {
+static std::string_view RelationKind(CatalogType type) {
 	switch (type) {
 	case CatalogType::VIEW_ENTRY:
 		return "view";
@@ -50,8 +53,8 @@ static string RelationKind(CatalogType type) {
 	}
 }
 
-static string WithArticle(const string &kind) {
-	return (kind == "index" ? "an " : "a ") + kind;
+static std::string_view Article(std::string_view kind) {
+	return kind == "index" ? "an " : "a ";
 }
 
 static void RequireRelationKind(CatalogEntryRetriever &retriever, CatalogType type, const QualifiedName &name,
@@ -67,11 +70,12 @@ static void RequireRelationKind(CatalogEntryRetriever &retriever, CatalogType ty
 		return;
 	}
 	auto extra_info = Exception::InitializeExtraInfo("WRONG_OBJECT_TYPE", optional_idx());
-	auto actual_kind = RelationKind(holder->type);
-	extra_info["hint"] =
-	    StringUtil::Format("Use DROP %s to remove %s.", StringUtil::Upper(actual_kind), WithArticle(actual_kind));
-	throw CatalogException(extra_info, StringUtil::Format("\"%s\" is not %s", name.Name().GetIdentifierName(),
-	                                                      WithArticle(RelationKind(type))));
+	const auto actual_kind = RelationKind(holder->type);
+	extra_info["hint"] = absl::StrCat("Use DROP ", absl::AsciiStrToUpper(actual_kind), " to remove ",
+	                                  Article(actual_kind), actual_kind, ".");
+	const auto kind = RelationKind(type);
+	throw CatalogException(extra_info,
+	                       absl::StrCat("\"", name.Name().GetIdentifierName(), "\" is not ", Article(kind), kind));
 }
 
 bool Binder::BindDropCatalogLevel(const DropInfo &info, const ObjectReference &object) {
@@ -101,7 +105,7 @@ bool Binder::BindDrop(const DropInfo &info, ObjectReference &object, StatementPr
 		auto &path = object.name.Path();
 		auto &catalog = Catalog::GetCatalog(context, path.front());
 		properties.RegisterDBModify(catalog, context, DatabaseModificationType::DROP_CATALOG_ENTRY);
-		const vector<Identifier> schema_path(path.begin() + 1, path.end());
+		const std::vector<Identifier> schema_path(path.begin() + 1, path.end());
 		auto found = entry_retriever.FindSchema(AclMode::Drop, path.front(), schema_path, OnEntryNotFound::RETURN_NULL);
 		if (found.schema || !found.hidden) {
 			return true;
@@ -109,7 +113,7 @@ bool Binder::BindDrop(const DropInfo &info, ObjectReference &object, StatementPr
 		if (info.if_not_found == OnEntryNotFound::RETURN_NULL) {
 			return false;
 		}
-		throw CatalogException::MissingEntry(EntryLookupInfo(info.type, object.name), string());
+		throw CatalogException::MissingEntry(EntryLookupInfo(info.type, object.name), "");
 	}
 	case CatalogType::VIEW_ENTRY:
 	case CatalogType::SEQUENCE_ENTRY:
@@ -156,6 +160,12 @@ bool Binder::BindDrop(const DropInfo &info, ObjectReference &object, StatementPr
 		}
 		if (entry->internal) {
 			throw CatalogException("Cannot drop internal catalog entry %s!", entry->name);
+		}
+		if (entry->type == CatalogType::TYPE_ENTRY) {
+			auto &type = entry->Cast<TypeCatalogEntry>();
+			if (!type.IsDomain() && info.is_domain) {
+				throw BinderException("\"%s\" is not a domain", entry->name.GetIdentifierName());
+			}
 		}
 		// keep the entry's full (possibly nested) schema path so execution navigates the same schema
 		object.name = QualifiedName::FromCatalogSchema(
@@ -206,7 +216,7 @@ BoundStatement Binder::Bind(DropStatement &stmt) {
 		BindDropTrigger(info, properties);
 		break;
 	default: {
-		vector<ObjectReference> visible;
+		std::vector<ObjectReference> visible;
 		for (auto &object : info.objects) {
 			if (BindDrop(info, object, properties)) {
 				visible.push_back(std::move(object));
@@ -216,7 +226,7 @@ BoundStatement Binder::Bind(DropStatement &stmt) {
 		break;
 	}
 	}
-	result.plan = make_uniq<LogicalDrop>(std::move(stmt.info));
+	result.plan = std::make_unique<LogicalDrop>(std::move(stmt.info));
 	result.names = {"Success"};
 	result.types = {LogicalType::BOOLEAN};
 

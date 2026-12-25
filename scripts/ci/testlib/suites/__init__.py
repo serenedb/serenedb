@@ -36,7 +36,9 @@ def skipped(skips, unit_id):
 
 def plan(ctx, unit_id, default_s):
     expected = ctx.timing.expect(unit_id)
-    if expected is None:
-        expected = default_s * ctx.config.slowdown
-    mult = TIMEOUT_MULT if ctx.timing.measured(unit_id) else UNKNOWN_MULT
-    return expected, max(ctx.timeout_floor, mult * expected)
+    if expected is not None:
+        mult = TIMEOUT_MULT if ctx.timing.measured(unit_id) else UNKNOWN_MULT
+        return expected, max(ctx.timeout_floor, mult * expected)
+    guess = default_s * ctx.config.slowdown
+    typical = ctx.timing.typical(unit_id)
+    return guess if typical is None else typical, max(ctx.timeout_floor, UNKNOWN_MULT * guess)

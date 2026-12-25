@@ -46,8 +46,8 @@ bool LeafAllValid(const ShreddedGroupView &view, idx_t count) {
 //! as a bare (referenced) column instead of a wrapper.
 struct ShredPlan {
 	bool flat = false;
-	vector<ShredPlan> fields; //! OBJECT
-	unique_ptr<ShredPlan> element;
+	std::vector<ShredPlan> fields; //! OBJECT
+	std::unique_ptr<ShredPlan> element;
 };
 
 ShredPlan AnalyzeShred(const ShreddedGroupView &view, idx_t count, bool is_object_field) {
@@ -74,7 +74,7 @@ ShredPlan AnalyzeShred(const ShreddedGroupView &view, idx_t count, bool is_objec
 	default: {
 		D_ASSERT(view.kind == ParquetGroupKind::ARRAY);
 		auto child_count = ListVector::GetListSize(*view.typed_value_vec);
-		plan.element = make_uniq<ShredPlan>(AnalyzeShred(*view.element, child_count, false));
+		plan.element = std::make_unique<ShredPlan>(AnalyzeShred(*view.element, child_count, false));
 		break;
 	}
 	}
@@ -132,8 +132,8 @@ void FillLeafTypedValue(const ShreddedGroupView &view, Vector &out, idx_t count)
 struct ShredNodeWriter {
 	uint32_t *untyped_index_data = nullptr;
 	ValidityMask *untyped_index_validity = nullptr;
-	vector<unique_ptr<ShredNodeWriter>> fields; //! OBJECT
-	unique_ptr<ShredNodeWriter> element;        //! ARRAY
+	std::vector<std::unique_ptr<ShredNodeWriter>> fields; //! OBJECT
+	std::unique_ptr<ShredNodeWriter> element;        //! ARRAY
 	//! Whether this node OR any descendant carries a binary 'value' leftover anywhere in the chunk. When
 	//! false the whole subtree is fully shredded and the per-row leftover pass can skip it entirely.
 	bool subtree_has_leftover = false;
@@ -219,7 +219,7 @@ void FillShredNode(const ShreddedGroupView &view, const ShredPlan &plan, Vector 
 		auto &field_entries = StructVector::GetEntries(typed_value);
 		writer.fields.resize(view.fields.size());
 		for (idx_t i = 0; i < view.fields.size(); i++) {
-			writer.fields[i] = make_uniq<ShredNodeWriter>();
+			writer.fields[i] = std::make_unique<ShredNodeWriter>();
 			FillShredNode(*view.fields[i], plan.fields[i], field_entries[i], count, *writer.fields[i], true);
 			has_leftover |= writer.fields[i]->subtree_has_leftover;
 		}
@@ -254,7 +254,7 @@ void FillShredNode(const ShreddedGroupView &view, const ShredPlan &plan, Vector 
 		auto child_count = ListVector::GetListSize(*view.typed_value_vec);
 		ListVector::Reserve(typed_value, child_count);
 		ListVector::SetListSize(typed_value, child_count);
-		writer.element = make_uniq<ShredNodeWriter>();
+		writer.element = std::make_unique<ShredNodeWriter>();
 		FillShredNode(*view.element, *plan.element, ListVector::GetChildMutable(typed_value), child_count,
 		              *writer.element, false);
 		has_leftover |= writer.element->subtree_has_leftover;

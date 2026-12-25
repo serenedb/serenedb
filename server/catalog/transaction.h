@@ -34,6 +34,7 @@
 #include <iresearch/common/error_data.hpp>
 #include <iresearch/common/optional_ptr.hpp>
 #include <iresearch/main/attached_database.hpp>
+#include <iresearch/transaction/meta_transaction.hpp>
 #include <iresearch/transaction/transaction.hpp>
 #include <iresearch/transaction/transaction_manager.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
@@ -96,7 +97,8 @@ struct alignas(64) SessionSlot {
 
 class SessionTransaction final {
  public:
-  SessionTransaction(duckdb::transaction_t id, SessionSlot& slot);
+  SessionTransaction(duckdb::transaction_t id, SessionSlot& slot,
+                     duckdb::MetaTransaction& meta);
 
   duckdb::transaction_t Id() const noexcept { return _id; }
 
@@ -162,10 +164,12 @@ class SessionTransaction final {
   void Rollback(duckdb::optional_ptr<duckdb::ClientContext> context) noexcept;
 
  private:
+  void FinishAttachments(duckdb::optional_ptr<duckdb::ClientContext> context);
   void Release() noexcept;
 
   duckdb::transaction_t _id;
   SessionSlot* _slot;
+  duckdb::MetaTransaction& _meta;
   std::atomic<duckdb::transaction_t> _snapshot;
   std::atomic<duckdb::idx_t> _catalog_epoch;
   std::optional<duckdb::transaction_t> _held;
@@ -174,7 +178,7 @@ class SessionTransaction final {
   std::atomic<duckdb::idx_t> _change_epoch{0};
   std::vector<LsnUpdate> _lsn_updates;
   absl::Mutex _mutex;
-  std::vector<duckdb::reference<duckdb::AttachedDatabase>> _attached
+  std::vector<std::reference_wrapper<duckdb::AttachedDatabase>> _attached
     ABSL_GUARDED_BY(_mutex);
   search::Writes _search;
   std::vector<absl::AnyInvocable<void()>> _on_commit;
@@ -193,6 +197,14 @@ class Transactions final {
 
   duckdb::idx_t CatalogVersion() const noexcept {
     return _catalog_version.load(std::memory_order_acquire);
+  }
+
+  uint64_t AuthEpoch() const noexcept {
+    return _auth_epoch.load(std::memory_order_acquire);
+  }
+
+  void AdvanceAuthEpoch() noexcept {
+    _auth_epoch.fetch_add(1, std::memory_order_release);
   }
 
   duckdb::idx_t CatalogEpoch(duckdb::transaction_t snapshot) const noexcept {
@@ -290,7 +302,7 @@ class Transactions final {
     duckdb::transaction_t commit;
     EntrySet* set;
     duckdb::CatalogEntry* version;
-    duckdb::weak_ptr<duckdb::AttachedDatabase> database;
+    std::weak_ptr<duckdb::AttachedDatabase> database;
   };
   enum class CollectState : uint8_t {
     Idle,
@@ -353,6 +365,7 @@ class Transactions final {
   std::atomic<duckdb::transaction_t> _next_id{duckdb::TRANSACTION_ID_START};
   std::atomic<duckdb::idx_t> _catalog_version{
     duckdb::SYSTEM_TRANSACTION_TIMESTAMP};
+  std::atomic<uint64_t> _auth_epoch{0};
   std::unique_ptr<Log> _log;
   bool _replaying = false;
   std::atomic<uint64_t> _max_log_bytes{kDefaultMaxLogBytes};

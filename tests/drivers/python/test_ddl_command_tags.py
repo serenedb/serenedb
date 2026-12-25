@@ -121,12 +121,41 @@ def test_checkpoint_export_and_import_command_tags(tmp_path):
                     dcur.execute("SELECT x FROM cmdtag_v")
                     assert dcur.fetchone() == (1,)
                     dcur.execute("CREATE MACRO checkpoint() AS TABLE SELECT 42 AS x")
-                    dcur.execute("CALL checkpoint()", prepare=prepare)
-                    assert (dcur.statusmessage, dcur.fetchone()) == ("CALL", None), prepare
+                    dcur.execute("SELECT * FROM checkpoint()", prepare=prepare)
+                    assert (dcur.statusmessage, dcur.fetchone()) == ("SELECT 1", (42,)), prepare
                     dcur.execute("CHECKPOINT", prepare=prepare)
-                    assert dcur.statusmessage == "CHECKPOINT", prepare
+                    assert (dcur.statusmessage, dcur.description) == ("CHECKPOINT", None), prepare
                 cur.execute(f"DROP DATABASE {database}")
     finally:
+        c.close()
+
+
+def test_vacuum_and_reindex_command_tags(tmp_path):
+    name = f"cmdtag_mnt_{os.getpid()}"
+    c = psycopg.connect(**conn_kwargs(), autocommit=True)
+    try:
+        with c.cursor() as cur:
+            cur.execute(f"CREATE TABLE {name}_t (id INT)")
+            cur.execute(f"COPY (SELECT 1 AS id, 'one' AS body) TO '{tmp_path}/{name}.parquet'")
+            cur.execute(
+                f"CREATE VIEW {name}_v AS SELECT id, any_value(body) AS body "
+                f"FROM read_parquet('{tmp_path}/{name}.parquet') GROUP BY id OFFSET 0")
+            cur.execute(
+                f"CREATE INDEX {name}_idx ON {name}_v USING inverted (id, body) "
+                "WITH (reindex_interval = 0, compaction_interval = 0)")
+            for prepare in (False, True):
+                for statement, tag in (
+                    (f"VACUUM (FLUSH_TABLE) {name}_t", "VACUUM"),
+                    (f"VACUUM (COMPACT_TABLE) {name}_t", "VACUUM"),
+                    (f"REINDEX INDEX {name}_idx", "REINDEX"),
+                ):
+                    cur.execute(statement, prepare=prepare)
+                    assert (cur.statusmessage, cur.description) == (tag, None), (prepare, statement)
+    finally:
+        with c.cursor() as cur:
+            cur.execute(f"DROP INDEX IF EXISTS {name}_idx")
+            cur.execute(f"DROP VIEW IF EXISTS {name}_v")
+            cur.execute(f"DROP TABLE IF EXISTS {name}_t")
         c.close()
 
 
@@ -196,5 +225,59 @@ def test_permission_command_tags():
             ):
                 cur.execute(statement)
                 assert cur.statusmessage == tag, (statement, cur.statusmessage)
+    finally:
+        c.close()
+
+
+def test_import_database_returns_no_rows(tmp_path):
+    c = psycopg.connect(**conn_kwargs(), autocommit=True)
+    try:
+        with c.cursor() as cur:
+            for prepare in (False, True):
+                database = f"cmdtag_seq_{os.getpid()}_{int(prepare)}"
+                export = tmp_path / f"sequence_{int(prepare)}"
+                cur.execute(f"CREATE DATABASE {database}")
+                with psycopg.connect(**{**conn_kwargs(), "dbname": database}, autocommit=True) as d, d.cursor() as dcur:
+                    dcur.execute("CREATE SEQUENCE cmdtag_s START 10")
+                    dcur.execute("SELECT nextval('cmdtag_s')")
+                    dcur.execute(f"EXPORT DATABASE '{export}'")
+                    dcur.execute("DROP SEQUENCE cmdtag_s")
+                    dcur.execute(f"IMPORT DATABASE '{export}'", prepare=prepare)
+                    assert (dcur.statusmessage, dcur.description, dcur.nextset()) == (
+                        "IMPORT DATABASE",
+                        None,
+                        None,
+                    ), prepare
+                    dcur.execute("SELECT nextval('cmdtag_s')")
+                    assert dcur.fetchone() == (11,), prepare
+                cur.execute(f"DROP DATABASE {database}")
+    finally:
+        c.close()
+
+
+def test_execute_reports_the_prepared_statement_tag(tmp_path):
+    prefix = f"cmdtag_exec_{os.getpid()}"
+    c = psycopg.connect(**conn_kwargs(), autocommit=True)
+    try:
+        with c.cursor() as cur:
+            cur.execute(f"CREATE TABLE {prefix}_t (id INT PRIMARY KEY, v TEXT)")
+            cur.execute(f"CREATE TABLE {prefix}_s (id INT, v TEXT)")
+            cur.execute(f"INSERT INTO {prefix}_s VALUES (1, 'x'), (3, 'y')")
+            cur.execute(
+                f"PREPARE {prefix}_merge AS MERGE INTO {prefix}_t t USING {prefix}_s s ON t.id = s.id "
+                "WHEN MATCHED THEN UPDATE SET v = s.v WHEN NOT MATCHED THEN INSERT VALUES (s.id, s.v)"
+            )
+            cur.execute(f"PREPARE {prefix}_copy AS COPY {prefix}_t TO '{tmp_path / 'rows.csv'}'")
+            cur.execute(f"PREPARE {prefix}_truncate AS TRUNCATE {prefix}_t")
+            for prepare in (False, True):
+                for name, tag, rowcount in (
+                    ("merge", "MERGE 2", 2),
+                    ("copy", "COPY 2", 2),
+                    ("truncate", "TRUNCATE TABLE", -1),
+                ):
+                    cur.execute(f"EXECUTE {prefix}_{name}", prepare=prepare)
+                    assert (cur.statusmessage, cur.rowcount) == (tag, rowcount), (prepare, name, cur.statusmessage)
+            cur.execute(f"DROP TABLE {prefix}_t")
+            cur.execute(f"DROP TABLE {prefix}_s")
     finally:
         c.close()

@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3064
 show-column-names false
 control comparemode duckdb
 
@@ -25,8 +24,9 @@ statement ok
 CREATE SECURE VIEW v4 AS SELECT * FROM v3 WHERE i > 1;
 
 # CREATE OR REPLACE / IF NOT EXISTS / TEMP
+# the new query keeps the columns i and j: serened, as PostgreSQL, can't drop a column of a view it replaces
 statement ok
-CREATE OR REPLACE SECURE VIEW v1 AS SELECT i FROM integers;
+CREATE OR REPLACE SECURE VIEW v1 AS SELECT i, j FROM integers WHERE i < 3;
 
 statement ok
 CREATE SECURE VIEW IF NOT EXISTS v1 AS SELECT 42
@@ -46,7 +46,8 @@ statement ok
 INSERT INTO other VALUES (1, 100), (3, 300);
 
 # secure views are visible as such in the catalog
+# serened prints a view's definition with its schemas
 query
 SELECT sql FROM sdb_views() WHERE view_name = 'v2'
 ----
-CREATE SECURE VIEW v2 (a, b) AS SELECT i, j FROM integers;
+CREATE SECURE VIEW public.v2 (a, b) AS SELECT i, j FROM public.integers;

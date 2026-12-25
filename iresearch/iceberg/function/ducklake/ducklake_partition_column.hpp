@@ -14,11 +14,11 @@ public:
 	DuckLakePartitionColumn(const IcebergPartitionSpecField &field);
 
 public:
-	string FinalizeEntry(int64_t table_id, int64_t partition_id, int64_t partition_key_index);
+	std::string FinalizeEntry(int64_t table_id, int64_t partition_id, int64_t partition_key_index);
 
 public:
 	int64_t column_id;
-	string transform;
+	std::string transform;
 
 	//! The iceberg partition field id that this column is mirroring
 	uint64_t partition_field_id;

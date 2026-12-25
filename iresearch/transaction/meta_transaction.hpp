@@ -16,6 +16,7 @@
 #include "iresearch/common/error_data.hpp"
 #include "iresearch/common/case_insensitive_map.hpp"
 #include "iresearch/main/attached_database.hpp"
+#include "iresearch/main/external_resources_manager.hpp"
 
 namespace duckdb {
 class AttachedDatabase;
@@ -51,7 +52,7 @@ public:
 	//! The validity checker of the transaction
 	ValidChecker transaction_validity;
 	//! The active query number
-	atomic<transaction_t> active_query;
+	std::atomic<transaction_t> active_query;
 
 public:
 	DUCKDB_API static MetaTransaction &Get(ClientContext &context);
@@ -76,42 +77,45 @@ public:
 	optional_ptr<AttachedDatabase> ModifiedDatabase() {
 		return modified_database;
 	}
-	const vector<reference<AttachedDatabase>> &OpenedTransactions() const {
+	const std::vector<std::reference_wrapper<AttachedDatabase>> &OpenedTransactions() const {
 		return all_transactions;
 	}
 	//! Refresh read visibility of all opened (writeless) transactions to the
 	//! present - statement-level snapshots for READ COMMITTED semantics.
 	void RefreshStartTime();
 	optional_ptr<AttachedDatabase> GetReferencedDatabase(const Identifier &name);
-	AttachedDatabase &UseDatabase(shared_ptr<AttachedDatabase> &database);
+	AttachedDatabase &UseDatabase(std::shared_ptr<AttachedDatabase> &database);
 	void DetachDatabase(AttachedDatabase &database);
-	vector<shared_ptr<AttachedDatabase>> &GetStatementDatabases(ClientContext &context);
+	bool HoldsDatabase(AttachedDatabase &database);
+	void DestroyAtEnd(std::unique_ptr<ResourceDeleter> deleter);
+	std::vector<std::shared_ptr<AttachedDatabase>> &GetStatementDatabases(ClientContext &context);
 
 private:
 	friend class SecretManager;
 
 	//! Lock to prevent all_transactions and transactions from getting out of sync.
-	mutex lock;
+	absl::Mutex lock;
 	//! The set of active transactions for each database.
 	reference_map_t<AttachedDatabase, TransactionReference> transactions;
 	//! The set of referenced databases in invocation order.
-	vector<reference<AttachedDatabase>> all_transactions;
+	std::vector<std::reference_wrapper<AttachedDatabase>> all_transactions;
 	//! The database we are modifying. We can only modify one database per meta transaction.
 	optional_ptr<AttachedDatabase> modified_database;
 	//! Whether the meta transaction is marked as read only.
 	bool is_read_only;
 	//! Lock for referenced_databases.
-	mutex referenced_database_lock;
+	absl::Mutex referenced_database_lock;
 	//! The set of used (referenced) databases.
-	reference_map_t<AttachedDatabase, shared_ptr<AttachedDatabase>> referenced_databases;
+	reference_map_t<AttachedDatabase, std::shared_ptr<AttachedDatabase>> referenced_databases;
 	//! Map of name -> database for databases that are in-use by this transaction.
-	identifier_map_t<reference<AttachedDatabase>> used_databases;
+	identifier_map_t<std::reference_wrapper<AttachedDatabase>> used_databases;
 	//! Secrets that only live for the duration of this transaction.
-	unique_ptr<SecretStorage> transaction_secret_storage;
+	std::unique_ptr<SecretStorage> transaction_secret_storage;
 	//! Attached-database set frozen for the current statement, so repeated catalog
 	//! enumerations see one stable, pinned set even under concurrent ATTACH/DETACH.
 	//! Reset at each statement boundary in SetActiveQuery, lazy initialization.
-	vector<shared_ptr<AttachedDatabase>> statement_databases;
+	std::vector<std::shared_ptr<AttachedDatabase>> statement_databases;
+	std::vector<std::unique_ptr<ResourceDeleter>> deleters;
 };
 
 } // namespace duckdb

@@ -9,7 +9,7 @@
 #pragma once
 
 #include "iresearch/optimizer/optimizer.hpp"
-#include "iresearch/common/unordered_map.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
 
 namespace duckdb {
 class TableFilterSet;
@@ -21,20 +21,20 @@ public:
 	}
 
 	Optimizer &optimizer;
-	unique_ptr<LogicalOperator> root;
+	std::unique_ptr<LogicalOperator> root;
 
 public:
 	//! Search for filters to be reordered
-	unique_ptr<LogicalOperator> Rewrite(unique_ptr<LogicalOperator> op);
+	std::unique_ptr<LogicalOperator> Rewrite(std::unique_ptr<LogicalOperator> op);
 	//! Reorder the expressions of a filter
-	void ReorderExpressions(vector<unique_ptr<Expression>> &expressions);
+	void ReorderExpressions(std::vector<std::unique_ptr<Expression>> &expressions);
 	//! Return the cost of an expression
 	static idx_t Cost(const Expression &expr);
 	static idx_t Cost(const TableFilter &filter);
 
-	static vector<idx_t> GetInitialOrder(const TableFilterSet &table_filters);
+	static std::vector<idx_t> GetInitialOrder(const TableFilterSet &table_filters);
 
-	unique_ptr<Expression> VisitReplace(BoundConjunctionExpression &expr, unique_ptr<Expression> *expr_ptr) override;
+	std::unique_ptr<Expression> VisitReplace(BoundConjunctionExpression &expr, std::unique_ptr<Expression> *expr_ptr) override;
 	//! Override this function to search for filter operators
 	void VisitOperator(LogicalOperator &op) override;
 

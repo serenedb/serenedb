@@ -2,9 +2,10 @@
 
 #include "iresearch/iceberg/catalog/rest/api/catalog_utils.hpp"
 #include "iresearch/common/allocator.hpp"
-#include "iresearch/common/string_util.hpp"
 
 #include "iresearch/common/json_document.hpp"
+
+#include <absl/strings/str_cat.h>
 
 namespace duckdb {
 
@@ -14,13 +15,13 @@ constexpr data_t PUFFIN_MAGIC[4] = {0x50, 0x46, 0x41, 0x31};
 constexpr idx_t FOOTER_TRAILER_SIZE = sizeof(int32_t) + sizeof(uint32_t) + sizeof(PUFFIN_MAGIC);
 constexpr idx_t FOOTER_FIXED_SIZE = sizeof(PUFFIN_MAGIC) + FOOTER_TRAILER_SIZE;
 
-string ParseProperties(optional<case_insensitive_map_t<string>> &target, JSONValue properties_val) {
+std::string ParseProperties(std::optional<case_insensitive_map_t<std::string>> &target, JSONValue properties_val) {
 	if (!properties_val.IsObject()) {
 		return "properties is not an object";
 	}
-	case_insensitive_map_t<string> properties;
-	string error;
-	properties_val.IterateObject([&](const string &key, JSONValue val) {
+	case_insensitive_map_t<std::string> properties;
+	std::string error;
+	properties_val.IterateObject([&](std::string_view key, JSONValue val) {
 		if (!val.IsString()) {
 			error = "property value is not a string";
 			return;
@@ -34,7 +35,7 @@ string ParseProperties(optional<case_insensitive_map_t<string>> &target, JSONVal
 	return "";
 }
 
-string ParseBlobMetadata(IcebergPuffinBlobMetadata &result, JSONValue obj) {
+std::string ParseBlobMetadata(IcebergPuffinBlobMetadata &result, JSONValue obj) {
 	auto type_val = obj.GetMember("type");
 	if (!type_val.IsString()) {
 		return "Puffin blob metadata property 'type' is missing or not a string";
@@ -45,7 +46,7 @@ string ParseBlobMetadata(IcebergPuffinBlobMetadata &result, JSONValue obj) {
 	if (!fields_val.IsArray()) {
 		return "Puffin blob metadata property 'fields' is missing or not an array";
 	}
-	string fields_error;
+	std::string fields_error;
 	fields_val.IterateArray([&](JSONValue val) {
 		if (!val.IsInteger()) {
 			fields_error = "Puffin blob metadata field-id is not an integer";
@@ -58,17 +59,17 @@ string ParseBlobMetadata(IcebergPuffinBlobMetadata &result, JSONValue obj) {
 		return fields_error;
 	}
 
-	auto parse_required_int = [&](const char *key, int64_t &target) -> string {
+	auto parse_required_int = [&](const char *key, int64_t &target) -> std::string {
 		auto int_val = obj.GetMember(key);
 		if (!int_val.IsValid()) {
-			return StringUtil::Format("Puffin blob metadata property '%s' is missing", key);
+			return absl::StrCat("Puffin blob metadata property '", key, "' is missing");
 		}
 		if (int_val.GetType() == JSONValueType::SIGNED_INTEGER) {
 			target = int_val.GetSignedInteger();
 		} else if (int_val.GetType() == JSONValueType::UNSIGNED_INTEGER) {
 			target = static_cast<int64_t>(int_val.GetUnsignedInteger());
 		} else {
-			return StringUtil::Format("Puffin blob metadata property '%s' is not an integer", key);
+			return absl::StrCat("Puffin blob metadata property '", key, "' is not an integer");
 		}
 		return "";
 	};
@@ -102,13 +103,13 @@ string ParseBlobMetadata(IcebergPuffinBlobMetadata &result, JSONValue obj) {
 	if (properties_val.IsValid()) {
 		error = ParseProperties(result.properties, properties_val);
 		if (!error.empty()) {
-			return "Puffin blob metadata " + error;
+			return absl::StrCat("Puffin blob metadata ", error);
 		}
 	}
 	return "";
 }
 
-using IcebergPuffinFileMetadataResult = std::variant<IcebergPuffinFileMetadata, string>;
+using IcebergPuffinFileMetadataResult = std::variant<IcebergPuffinFileMetadata, std::string>;
 
 IcebergPuffinFileMetadataResult ParseFileMetadata(JSONValue root) {
 	IcebergPuffinFileMetadata result;
@@ -116,7 +117,7 @@ IcebergPuffinFileMetadataResult ParseFileMetadata(JSONValue root) {
 	if (!blobs_val.IsArray()) {
 		return "Puffin file metadata property 'blobs' is missing or not an array";
 	}
-	string blobs_error;
+	std::string blobs_error;
 	blobs_val.IterateArray([&](JSONValue val) {
 		if (!blobs_error.empty()) {
 			return;
@@ -136,7 +137,7 @@ IcebergPuffinFileMetadataResult ParseFileMetadata(JSONValue root) {
 	if (properties_val.IsValid()) {
 		auto error = ParseProperties(result.properties, properties_val);
 		if (!error.empty()) {
-			return "Puffin file metadata " + error;
+			return absl::StrCat("Puffin file metadata ", error);
 		}
 	}
 	return result;
@@ -144,50 +145,50 @@ IcebergPuffinFileMetadataResult ParseFileMetadata(JSONValue root) {
 
 } // namespace
 
-IcebergPuffinFileFooterResult IcebergPuffinReader::ReadFooter(FileSystem &fs, FileHandle &handle, const string &path,
-                                                              optional<int64_t> expected_file_size,
-                                                              optional<int64_t> expected_footer_size) {
+IcebergPuffinFileFooterResult IcebergPuffinReader::ReadFooter(FileSystem &fs, FileHandle &handle, const std::string &path,
+                                                              std::optional<int64_t> expected_file_size,
+                                                              std::optional<int64_t> expected_footer_size) {
 	IcebergPuffinFileFooter result;
 
 	auto file_size = handle.GetFileSize();
 	if (expected_file_size && file_size != *expected_file_size) {
-		return StringUtil::Format("Puffin file '%s' size mismatch: expected %lld bytes, found %lld bytes", path,
-		                          *expected_file_size, file_size);
+		return absl::StrCat("Puffin file '", path, "' size mismatch: expected ", *expected_file_size,
+		                    " bytes, found ", file_size, " bytes");
 	}
 	if (file_size < static_cast<int64_t>(sizeof(PUFFIN_MAGIC) + FOOTER_FIXED_SIZE)) {
-		return StringUtil::Format("Puffin file '%s' is too small to be valid", path);
+		return absl::StrCat("Puffin file '", path, "' is too small to be valid");
 	}
 
 	auto trailer_buffer = Allocator::DefaultAllocator().Allocate(FOOTER_TRAILER_SIZE);
 	auto trailer = trailer_buffer.get();
 	fs.Read(handle, trailer, FOOTER_TRAILER_SIZE, file_size - FOOTER_TRAILER_SIZE);
 	if (memcmp(trailer + sizeof(int32_t) + sizeof(uint32_t), PUFFIN_MAGIC, sizeof(PUFFIN_MAGIC)) != 0) {
-		return StringUtil::Format("Puffin file '%s' has invalid trailing magic", path);
+		return absl::StrCat("Puffin file '", path, "' has invalid trailing magic");
 	}
 
 	auto flags = Load<uint32_t>(trailer + sizeof(int32_t));
 	if (flags & 0x1) {
-		return StringUtil::Format("Puffin file '%s' uses a compressed footer payload, which is not supported", path);
+		return absl::StrCat("Puffin file '", path, "' uses a compressed footer payload, which is not supported");
 	}
 
 	auto footer_payload_size = Load<int32_t>(trailer);
 	if (footer_payload_size < 0) {
-		return StringUtil::Format("Puffin file '%s' has a negative footer payload size", path);
+		return absl::StrCat("Puffin file '", path, "' has a negative footer payload size");
 	}
 	result.footer_payload_size = static_cast<idx_t>(footer_payload_size);
 	result.footer_size = result.footer_payload_size + FOOTER_FIXED_SIZE;
 
 	if (expected_footer_size && result.footer_size != static_cast<idx_t>(*expected_footer_size)) {
-		return StringUtil::Format("Puffin file '%s' footer size mismatch: expected %lld bytes, found %llu bytes", path,
-		                          *expected_footer_size, result.footer_size);
+		return absl::StrCat("Puffin file '", path, "' footer size mismatch: expected ", *expected_footer_size,
+		                    " bytes, found ", result.footer_size, " bytes");
 	}
 	if (result.footer_size > static_cast<idx_t>(file_size)) {
-		return StringUtil::Format("Puffin file '%s' footer extends past the end of the file", path);
+		return absl::StrCat("Puffin file '", path, "' footer extends past the end of the file");
 	}
 
 	auto footer_payload_start = file_size - FOOTER_TRAILER_SIZE - result.footer_payload_size;
 	if (footer_payload_start < static_cast<int64_t>(sizeof(PUFFIN_MAGIC))) {
-		return StringUtil::Format("Puffin file '%s' has an invalid footer payload offset", path);
+		return absl::StrCat("Puffin file '", path, "' has an invalid footer payload offset");
 	}
 
 	auto footer_buffer = Allocator::DefaultAllocator().Allocate(sizeof(PUFFIN_MAGIC) + result.footer_payload_size);
@@ -195,19 +196,19 @@ IcebergPuffinFileFooterResult IcebergPuffinReader::ReadFooter(FileSystem &fs, Fi
 	fs.Read(handle, footer, sizeof(PUFFIN_MAGIC) + result.footer_payload_size,
 	        footer_payload_start - static_cast<int64_t>(sizeof(PUFFIN_MAGIC)));
 	if (memcmp(footer, PUFFIN_MAGIC, sizeof(PUFFIN_MAGIC)) != 0) {
-		return StringUtil::Format("Puffin file '%s' has invalid footer leading magic", path);
+		return absl::StrCat("Puffin file '", path, "' has invalid footer leading magic");
 	}
 
 	JSONParseError parse_error;
 	auto doc = JSONDocument::TryParse(reinterpret_cast<const char *>(footer + sizeof(PUFFIN_MAGIC)),
 	                                  result.footer_payload_size, parse_error);
 	if (!doc) {
-		return StringUtil::Format("Puffin file '%s' has invalid footer JSON at byte %llu: %s", path,
-		                          parse_error.position, parse_error.message);
+		return absl::StrCat("Puffin file '", path, "' has invalid footer JSON at byte ", parse_error.position, ": ",
+		                    parse_error.message);
 	}
 	auto metadata_result = ParseFileMetadata(doc->GetRoot());
-	if (auto error = std::get_if<string>(&metadata_result)) {
-		return StringUtil::Format("Puffin file '%s' has invalid metadata: %s", path, *error);
+	if (auto error = std::get_if<std::string>(&metadata_result)) {
+		return absl::StrCat("Puffin file '", path, "' has invalid metadata: ", *error);
 	}
 	result.file_metadata = std::get<IcebergPuffinFileMetadata>(std::move(metadata_result));
 	return result;

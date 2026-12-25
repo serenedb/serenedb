@@ -20,6 +20,8 @@
 
 #include <absl/algorithm/container.h>
 
+#include <memory>
+
 #include "iresearch/analysis/token_attributes.hpp"
 #include "iresearch/formats/index/term_dict_block_filter.hpp"
 #include "iresearch/formats/index/term_dict_cursor.hpp"
@@ -337,15 +339,7 @@ class AcceptorIterator : public SeekTermIterator {
 
   const PostingMeta& cookie() const final { return _cursor.Meta(); }
 
-  TermPostings::ptr postings(IndexFeatures features) const final {
-    return ReusePostings(features, {});
-  }
-
-  TermPostings::ptr ReusePostings(IndexFeatures features,
-                                  TermPostings::ptr reuse) const final {
-    return _cursor.Field().PostingsOf(features, _cursor.Meta(),
-                                      std::move(reuse));
-  }
+  PostingPositions positions() const final { return _cursor.Positions(); }
 
  private:
   struct Region {
@@ -550,7 +544,7 @@ class AcceptorIterator : public SeekTermIterator {
       return false;
     }
     auto& entries = _cursor.Entries();
-    const size_t lcp = _filter.Active() ? entries.Skip() : entries.Next();
+    const size_t lcp = _filter.Defers() ? entries.Skip() : entries.Next();
     _check = lcp <= _valid;
     _valid = std::min(_valid, lcp);
     _filter.Share(lcp);
@@ -1270,7 +1264,7 @@ class AcceptorIterator : public SeekTermIterator {
 
 template<typename A>
 SeekTermIterator::ptr Walk(const TermReaderImpl& field, const A& a) {
-  return memory::make_managed<AcceptorIterator<A>>(field, a);
+  return std::make_unique<AcceptorIterator<A>>(field, a);
 }
 
 }  // namespace

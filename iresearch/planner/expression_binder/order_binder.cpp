@@ -13,20 +13,20 @@
 #include "iresearch/planner/expression_binder.hpp"
 #include "iresearch/planner/expression_binder/select_bind_state.hpp"
 #include "iresearch/main/client_config.hpp"
-#include "iresearch/common/pair.hpp"
+#include <utility>
 #include "iresearch/main/settings.hpp"
 
 namespace duckdb {
 
-OrderBinder::OrderBinder(vector<reference<Binder>> binders, SelectBindState &bind_state)
+OrderBinder::OrderBinder(std::vector<std::reference_wrapper<Binder>> binders, SelectBindState &bind_state)
     : binders(std::move(binders)), extra_list(nullptr), bind_state(bind_state) {
 }
-OrderBinder::OrderBinder(vector<reference<Binder>> binders, SelectNode &node, SelectBindState &bind_state)
+OrderBinder::OrderBinder(std::vector<std::reference_wrapper<Binder>> binders, SelectNode &node, SelectBindState &bind_state)
     : binders(std::move(binders)), bind_state(bind_state) {
 	this->extra_list = &node.select_list;
 }
 
-unique_ptr<Expression> OrderBinder::CreateProjectionReference(ParsedExpression &expr, const idx_t index) {
+std::unique_ptr<Expression> OrderBinder::CreateProjectionReference(ParsedExpression &expr, const idx_t index) {
 	Identifier alias;
 	if (extra_list && index < extra_list->size()) {
 		alias = extra_list->at(index)->GetAlias();
@@ -35,13 +35,13 @@ unique_ptr<Expression> OrderBinder::CreateProjectionReference(ParsedExpression &
 			alias = expr.GetAlias();
 		}
 	}
-	auto result = make_uniq<BoundConstantExpression>(Value::UBIGINT(index));
+	auto result = std::make_unique<BoundConstantExpression>(Value::UBIGINT(index));
 	result->SetAlias(std::move(alias));
 	result->SetQueryLocation(expr.GetQueryLocation());
 	return std::move(result);
 }
 
-unique_ptr<Expression> OrderBinder::CreateExtraReference(unique_ptr<ParsedExpression> expr) {
+std::unique_ptr<Expression> OrderBinder::CreateExtraReference(std::unique_ptr<ParsedExpression> expr) {
 	if (!extra_list) {
 		throw InternalException("CreateExtraReference called without extra_list");
 	}
@@ -88,7 +88,7 @@ optional_idx OrderBinder::TryGetProjectionReference(ParsedExpression &expr) cons
 			return entry->second;
 		}
 		// check the expression list
-		vector<idx_t> matching_columns;
+		std::vector<idx_t> matching_columns;
 		for (idx_t i = 0; i < bind_state.original_expressions.size(); i++) {
 			if (bind_state.original_expressions[i]->GetExpressionType() != ExpressionType::COLUMN_REF) {
 				continue;
@@ -116,7 +116,7 @@ optional_idx OrderBinder::TryGetProjectionReference(ParsedExpression &expr) cons
 	return optional_idx();
 }
 
-void OrderBinder::SetQueryComponent(string component) {
+void OrderBinder::SetQueryComponent(std::string component) {
 	if (component.empty()) {
 		query_component = "ORDER BY";
 	} else {
@@ -124,20 +124,20 @@ void OrderBinder::SetQueryComponent(string component) {
 	}
 }
 
-unique_ptr<Expression> OrderBinder::BindConstant(ParsedExpression &expr) {
+std::unique_ptr<Expression> OrderBinder::BindConstant(ParsedExpression &expr) {
 	auto index = TryGetProjectionReference(expr);
 	if (!index.IsValid()) {
 		return nullptr;
 	}
 	child_list_t<Value> values;
-	values.emplace_back(make_pair("index", Value::UBIGINT(index.GetIndex())));
-	auto result = make_uniq<BoundConstantExpression>(Value::STRUCT(std::move(values)));
+	values.emplace_back(std::make_pair("index", Value::UBIGINT(index.GetIndex())));
+	auto result = std::make_unique<BoundConstantExpression>(Value::STRUCT(std::move(values)));
 	result->SetAlias(expr.GetAlias());
 	result->SetQueryLocation(expr.GetQueryLocation());
 	return std::move(result);
 }
 
-unique_ptr<Expression> OrderBinder::Bind(unique_ptr<ParsedExpression> expr) {
+std::unique_ptr<Expression> OrderBinder::Bind(std::unique_ptr<ParsedExpression> expr) {
 	// in the ORDER BY clause we do not bind children
 	// we bind ONLY to the select list
 	// if there is no matching entry in the SELECT list already, we add the expression to the SELECT list and refer the
@@ -167,9 +167,9 @@ unique_ptr<Expression> OrderBinder::Bind(unique_ptr<ParsedExpression> expr) {
 		auto collation_index = TryGetProjectionReference(*collation.ChildMutable());
 		if (collation_index.IsValid()) {
 			child_list_t<Value> values;
-			values.emplace_back(make_pair("index", Value::UBIGINT(collation_index.GetIndex())));
-			values.emplace_back(make_pair("collation", Value(collation.Collation())));
-			return make_uniq<BoundConstantExpression>(Value::STRUCT(std::move(values)));
+			values.emplace_back(std::make_pair("index", Value::UBIGINT(collation_index.GetIndex())));
+			values.emplace_back(std::make_pair("collation", Value(collation.Collation())));
+			return std::make_unique<BoundConstantExpression>(Value::STRUCT(std::move(values)));
 		}
 		break;
 	}

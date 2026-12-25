@@ -21,7 +21,7 @@ bool IsStringColumnRef(const Expression &expr) {
 	       !expr.GetReturnType().HasAlias();
 }
 
-const string *StringConstant(const Expression &expr) {
+const std::string *StringConstant(const Expression &expr) {
 	if (expr.GetExpressionClass() != ExpressionClass::BOUND_CONSTANT) {
 		return nullptr;
 	}
@@ -32,7 +32,7 @@ const string *StringConstant(const Expression &expr) {
 	return &StringValue::Get(value);
 }
 
-bool RawCompare(ExpressionType type, std::string_view field, const string &constant) {
+bool RawCompare(ExpressionType type, std::string_view field, const std::string &constant) {
 	const string_t left(field.data(), UnsafeNumericCast<uint32_t>(field.size()));
 	const string_t right(constant.data(), UnsafeNumericCast<uint32_t>(constant.size()));
 	switch (type) {
@@ -53,7 +53,7 @@ bool RawCompare(ExpressionType type, std::string_view field, const string &const
 
 } // namespace
 
-bool CollectRawPattern(const Expression &expr, bool negated, vector<RawPredicate> &out) {
+bool CollectRawPattern(const Expression &expr, bool negated, std::vector<RawPredicate> &out) {
 	if (expr.GetExpressionClass() != ExpressionClass::BOUND_FUNCTION) {
 		return false;
 	}
@@ -77,7 +77,7 @@ bool CollectRawPattern(const Expression &expr, bool negated, vector<RawPredicate
 	} else if (name == "contains") {
 		predicate.values.push_back(*pattern);
 	} else if (name == "~~" || name == "!~~") {
-		shared_ptr<const LikeMatcher> like = LikeMatcher::CreateLiteralMatcher(*pattern, true, '\\');
+		std::shared_ptr<const LikeMatcher> like = LikeMatcher::CreateLiteralMatcher(*pattern, true, '\\');
 		if (!like) {
 			return false;
 		}
@@ -100,7 +100,7 @@ bool CollectRawPattern(const Expression &expr, bool negated, vector<RawPredicate
 	return true;
 }
 
-bool CollectRawPredicates(const Expression &expr, bool string_column, vector<RawPredicate> &out) {
+bool CollectRawPredicates(const Expression &expr, bool string_column, std::vector<RawPredicate> &out) {
 	switch (expr.GetExpressionClass()) {
 	case ExpressionClass::BOUND_CONJUNCTION: {
 		if (expr.GetExpressionType() != ExpressionType::CONJUNCTION_AND) {
@@ -159,7 +159,7 @@ bool CollectRawPredicates(const Expression &expr, bool string_column, vector<Raw
 	}
 }
 
-bool RawPasses(const vector<RawPredicate> &predicates, const char *value, idx_t size, bool null) {
+bool RawPasses(const std::vector<RawPredicate> &predicates, const char *value, idx_t size, bool null) {
 	for (auto &predicate : predicates) {
 		if (predicate.kind == RawPredicateKind::IS_NULL) {
 			if (!null) {
@@ -190,13 +190,13 @@ bool RawPasses(const vector<RawPredicate> &predicates, const char *value, idx_t 
 	return true;
 }
 
-RawContains::RawContains(shared_ptr<const LikeMatcher> like_p) : like(std::move(like_p)) {
+RawContains::RawContains(std::shared_ptr<const LikeMatcher> like_p) : like(std::move(like_p)) {
 }
 
 RawContains::~RawContains() {
 }
 
-shared_ptr<RawContains> RawContains::TryCreate(const vector<RawPredicate> &predicates) {
+std::shared_ptr<RawContains> RawContains::TryCreate(const std::vector<RawPredicate> &predicates) {
 	if (predicates.size() != 1) {
 		return nullptr;
 	}
@@ -205,7 +205,7 @@ shared_ptr<RawContains> RawContains::TryCreate(const vector<RawPredicate> &predi
 	    !predicate.like || predicate.like->Segments().size() != 1) {
 		return nullptr;
 	}
-	return make_shared_ptr<RawContains>(predicate.like);
+	return std::make_shared<RawContains>(predicate.like);
 }
 
 idx_t RawContains::Find(const char *base, const uint32_t *starts, const uint32_t *ends, idx_t count,

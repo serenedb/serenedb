@@ -25,13 +25,13 @@ public:
 	static constexpr const PhysicalOperatorType TYPE = PhysicalOperatorType::INVALID;
 
 public:
-	PhysicalCTEConsumerSource(PhysicalPlan &physical_plan, vector<LogicalType> types, idx_t estimated_cardinality,
-	                          TableIndex cte_index, shared_ptr<PipelineBroadcastExchange> exchange, idx_t consumer_idx);
+	PhysicalCTEConsumerSource(PhysicalPlan &physical_plan, std::vector<LogicalType> types, idx_t estimated_cardinality,
+	                          TableIndex cte_index, std::shared_ptr<PipelineBroadcastExchange> exchange, idx_t consumer_idx);
 
-	unique_ptr<GlobalSourceState> GetGlobalSourceState(ClientContext &context) const override;
-	unique_ptr<GlobalSourceState> GetGlobalSourceState(ClientContext &context,
+	std::unique_ptr<GlobalSourceState> GetGlobalSourceState(ClientContext &context) const override;
+	std::unique_ptr<GlobalSourceState> GetGlobalSourceState(ClientContext &context,
 	                                                   const OperatorPartitionInfo &partition_info) const override;
-	unique_ptr<LocalSourceState> GetLocalSourceState(ExecutionContext &context,
+	std::unique_ptr<LocalSourceState> GetLocalSourceState(ExecutionContext &context,
 	                                                 GlobalSourceState &gstate) const override;
 	SourceResultType GetDataInternal(ExecutionContext &context, DataChunk &chunk,
 	                                 OperatorSourceInput &input) const override;
@@ -51,11 +51,11 @@ public:
 
 	bool ParallelSource() const override;
 
-	InsertionOrderPreservingMap<string> ParamsToString() const override;
+	InsertionOrderPreservingMap<std::string> ParamsToString() const override;
 
 public:
 	TableIndex cte_index;
-	shared_ptr<PipelineBroadcastExchange> exchange;
+	std::shared_ptr<PipelineBroadcastExchange> exchange;
 	idx_t consumer_idx;
 };
 
@@ -64,14 +64,14 @@ public:
 	static constexpr const PhysicalOperatorType TYPE = PhysicalOperatorType::CTE;
 
 public:
-	PhysicalCTE(PhysicalPlan &physical_plan, Identifier ctename, TableIndex table_index, vector<LogicalType> types,
+	PhysicalCTE(PhysicalPlan &physical_plan, Identifier ctename, TableIndex table_index, std::vector<LogicalType> types,
 	            PhysicalOperator &top, PhysicalOperator &bottom, idx_t estimated_cardinality);
 	~PhysicalCTE() override;
 
-	vector<const_reference<PhysicalOperator>> cte_scans;
+	std::vector<std::reference_wrapper<const PhysicalOperator>> cte_scans;
 
-	shared_ptr<ColumnDataCollection> working_table;
-	shared_ptr<PipelineBroadcastExchange> exchange;
+	std::shared_ptr<ColumnDataCollection> working_table;
+	std::shared_ptr<PipelineBroadcastExchange> exchange;
 
 	TableIndex table_index;
 	Identifier ctename;
@@ -80,15 +80,15 @@ public:
 	bool preserve_order = false;
 	bool use_batch_index = false;
 	bool parallel = true;
-	optional_idx preferred_batch_size;
 	bool conflicting_batch_sizes = false;
+	optional_idx preferred_batch_size;
 
 public:
 	// Sink interface
 	SinkResultType Sink(ExecutionContext &context, DataChunk &chunk, OperatorSinkInput &input) const override;
 
-	unique_ptr<GlobalSinkState> GetGlobalSinkState(ClientContext &context) const override;
-	unique_ptr<LocalSinkState> GetLocalSinkState(ExecutionContext &context) const override;
+	std::unique_ptr<GlobalSinkState> GetGlobalSinkState(ClientContext &context) const override;
+	std::unique_ptr<LocalSinkState> GetLocalSinkState(ExecutionContext &context) const override;
 
 	SinkCombineResultType Combine(ExecutionContext &context, OperatorSinkCombineInput &input) const override;
 	SinkNextBatchType NextBatch(ExecutionContext &context, OperatorSinkNextBatchInput &input) const override;
@@ -113,7 +113,7 @@ public:
 		return preserve_order;
 	}
 
-	InsertionOrderPreservingMap<string> ParamsToString() const override;
+	InsertionOrderPreservingMap<std::string> ParamsToString() const override;
 
 	ProgressData GetSinkProgress(ClientContext &context, GlobalSinkState &gstate,
 	                             const ProgressData source_progress) const override;
@@ -123,15 +123,16 @@ public:
 	bool CanRegisterDirectConsumer(Pipeline &pipeline) const;
 	void RegisterDirectConsumer(Pipeline &pipeline, idx_t consumer_idx);
 	bool TryRegisterDirectConsumer(Pipeline &pipeline, idx_t consumer_idx);
-	vector<reference<Pipeline>> GetProducerPipelines() const;
+	std::vector<std::reference_wrapper<Pipeline>> GetProducerPipelines() const;
 	void SetPipelineSelectionResolved();
 	bool ShouldUseBufferedConsumer(Pipeline &pipeline) const;
 	void RegisterBufferedConsumer(Pipeline &pipeline, idx_t consumer_idx);
 	void RegisterMaterializedConsumer(idx_t consumer_idx);
+	void DemoteBufferedConsumer(idx_t consumer_idx);
 	CTEExecutionMode GetExecutionMode() const;
 	bool UseStreamingExchange() const;
 
-	vector<const_reference<PhysicalOperator>> GetSources() const override;
+	std::vector<std::reference_wrapper<const PhysicalOperator>> GetSources() const override;
 
 private:
 	void RegisterBatchPreference(Pipeline &pipeline);

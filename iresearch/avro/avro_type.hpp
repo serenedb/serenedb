@@ -1,5 +1,6 @@
 #pragma once
 
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/optional_idx.hpp"
 #include "iresearch/common/limits.hpp"
@@ -31,7 +32,7 @@ public:
 	AvroType() : duckdb_type(LogicalType::INVALID) {
 	}
 	AvroType(AvroKind kind_p, LogicalType duckdb_type_p, child_list_t<AvroType> children_p = {},
-	         unordered_map<idx_t, optional_idx> union_child_map_p = {})
+	         irs::containers::NodeHashMap<idx_t, optional_idx> union_child_map_p = {})
 	    : duckdb_type(std::move(duckdb_type_p)), kind(kind_p), children(std::move(children_p)),
 	      union_child_map(std::move(union_child_map_p)) {
 	}
@@ -50,14 +51,16 @@ public:
 	// 1) the null does not become a union entry and
 	// 2) if there is only one entry the union disappears and is replaced by its
 	// child
-	static MultiFileColumnDefinition TransformAvroType(const string &name, const AvroType &avro_type) {
-		vector<MultiFileColumnDefinition> children;
+	static MultiFileColumnDefinition TransformAvroType(const std::string &name, const AvroType &avro_type) {
+		std::vector<MultiFileColumnDefinition> children;
 
 		LogicalType duckdb_type;
 		auto id = avro_type.duckdb_type.id();
 		switch (id) {
 		case LogicalTypeId::STRUCT: {
 			child_list_t<LogicalType> type_children;
+			children.reserve(avro_type.children.size());
+			type_children.reserve(avro_type.children.size());
 			for (auto &child : avro_type.children) {
 				auto child_col = TransformAvroType(child.first.GetIdentifierName(), child.second);
 				type_children.emplace_back(child_col.name, child_col.type);
@@ -127,6 +130,7 @@ public:
 			}
 
 			child_list_t<LogicalType> type_children;
+			irs::containers::ReserveMore(type_children, children.size());
 			for (auto &child : children) {
 				type_children.emplace_back(child.name, child.type);
 			}
@@ -150,7 +154,7 @@ public:
 	LogicalType duckdb_type;
 	AvroKind kind = AvroKind::NULL_TYPE;
 	child_list_t<AvroType> children;
-	unordered_map<idx_t, optional_idx> union_child_map;
+	irs::containers::NodeHashMap<idx_t, optional_idx> union_child_map;
 	int32_t field_id = NumericLimits<int32_t>::Maximum();
 	AvroTimeUnit unit = AvroTimeUnit::NONE;
 	idx_t fixed_size = 0;
@@ -158,9 +162,9 @@ public:
 
 struct AvroSchema {
 	AvroType type;
-	string root_name;
+	std::string root_name;
 };
 
-AvroSchema ParseAvroSchema(const string &json);
+AvroSchema ParseAvroSchema(const std::string &json);
 
 } // namespace duckdb

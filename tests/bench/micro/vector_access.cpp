@@ -24,7 +24,7 @@
 // invocation and then read every row, which is the shape of the loops that
 // remain on the unified form.
 //
-//   perf stat -e instructions ./serenedb-bench-micro vector_access \
+//   perf stat -e instructions ./serenedb bench-micro vector_access \
 //     --benchmark_filter='^BM_Strings/' --benchmark_min_time=2000x
 
 #include <benchmark/benchmark.h>
@@ -87,7 +87,7 @@ uint64_t Read<duckdb::string_t, false>(duckdb::Vector& vec,
                                        duckdb::idx_t count) {
   uint64_t acc = 0;
   duckdb::UnifiedVectorFormat fmt;
-  vec.ToUnifiedFormat(count, fmt);
+  vec.ToUnifiedFormat(fmt);
   const auto* data =
     duckdb::UnifiedVectorFormat::GetData<duckdb::string_t>(fmt);
   for (duckdb::idx_t i = 0; i < count; ++i) {
@@ -118,7 +118,7 @@ template<>
 uint64_t Read<int64_t, false>(duckdb::Vector& vec, duckdb::idx_t count) {
   uint64_t acc = 0;
   duckdb::UnifiedVectorFormat fmt;
-  vec.ToUnifiedFormat(count, fmt);
+  vec.ToUnifiedFormat(fmt);
   const auto* data = duckdb::UnifiedVectorFormat::GetData<int64_t>(fmt);
   for (duckdb::idx_t i = 0; i < count; ++i) {
     const auto idx = fmt.sel->get_index(i);

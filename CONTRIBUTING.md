@@ -13,10 +13,15 @@ Thanks for your interest in contributing! SereneDB is an early-stage project, an
 ### Clone the repository
 
 ```bash
-git clone https://github.com/serenedb/serenedb.git
+git clone --filter=blob:none https://github.com/serenedb/serenedb.git
 cd serenedb
 git submodule update --init --depth 1 --jobs=$(nproc)
 ```
+
+- `--filter=blob:none` brings the whole history without the contents of old versions, a fifth of the download. Git fetches those when a command needs them, such as `git blame` or `git log -p`; leave the option out to have everything offline.
+- After a pull that moves a submodule, run the last command again. Without `--depth 1`, git downloads a submodule's whole history when it moved to a newer upstream.
+- `scripts/shrink_checkout.py` gives an older checkout the submodules of a new one, which saves most where there are worktrees, since each has its own copy of every submodule. It prints what would go, and `--yes` does it: the history of the submodules, and the submodules that `.gitmodules` no longer has. A submodule with something that exists only on your machine, such as a commit you never pushed, a stash or a change that would go with it, stays as it is and is listed with the reason. The files of the submodules that stay are not touched, so nothing rebuilds, and neither is anything of the main repository. It also takes other checkouts: `scripts/shrink_checkout.py ~/serenedb ~/serenedb2`.
+- The data that only tests read is in `tests/resources`, which the last command leaves out. `scripts/ci/test.py` checks out the directories of it that the tests it runs read; before running such a test by hand, run `git submodule update --init --checkout --depth 1 tests/resources`.
 
 > **Using SSH?** Submodule URLs are HTTPS for easy cloning. If you prefer SSH, add this to your global git config:
 > ```bash
@@ -47,7 +52,7 @@ Additional build presets are defined in `CMakePresets.json`:
 - `bench` -- Release build (`build_bench/`), static linking, configured like the release packages: ThinLTO, no frame pointers and remapped machine code, so profile with the `perf` preset
 - `perf` -- RelWithDebInfo build (`build_perf/`), static linking, `-O3` with frame pointers, for profiling
 
-`lldb`, `clangd` and the sanitizer presets build with dev asserts, fault injection and the gtest binaries; `bench` and `perf` build none of them, so recovery tests and anything that sets `sdb_faults` can't run there.
+`lldb`, `clangd` and the sanitizer presets build with dev asserts, fault injection and the gtest suites (`SDB_GTEST`); `bench` and `perf` build none of them, so recovery tests and anything that sets `sdb_faults` can't run there.
 
 The build type sets the defaults of the codegen options; each can be set on its own:
 
@@ -76,11 +81,17 @@ Every binary links most of the server statically, so debug info dominates its si
 - **ccache**: one build of a preset takes about 2 GB of cache (measured: `clangd` 2.2 GB, `perf` 1.7 GB), so ccache's default `max_size` of 5 GB keeps about two builds. Give it about 10 GB per preset you build, `ccache --max-size=30G` for three, so switching branches still hits.
 - **Thin archives**: static libraries (except on macOS) only reference their objects instead of holding copies, so they cannot be moved or installed without the build directory -- nothing in the build does that.
 
-Tools and benchmarks share binaries instead of each linking their own: `serenedb-bench-micro <bench> [args...]` runs one micro benchmark (see [Performance](.claude/rules/cpp.md#performance)), and `iresearch-examples <example>` runs one of the iresearch examples. Both print what they offer when run without arguments.
+The build makes one binary, `serenedb`, and everything else is one of its commands, `serenedb <command> [args...]`; `serenedb --help` lists them. A link named after a command runs it, as `serened` runs `serenedb server`.
+
+- With `SDB_GTEST` (the `lldb`, `clangd` and sanitizer presets), `serenedb test`, `serenedb iresearch-test`, `serenedb iresearch-load-test` and `serenedb re2-test` run the gtest suites of `tests/server/`, `tests/iresearch/`, its load test and the re2 fork, and `serenedb iresearch-examples <example>` runs one of the iresearch examples. CRoaring's own test programs stay separate binaries under `bin/croaring-tests/`.
+- With `SDB_BENCH_MICRO`, off by default (`cmake --preset perf -DSDB_BENCH_MICRO=ON`), `serenedb bench-micro <bench> [args...]` runs one micro benchmark (see [Performance](.claude/rules/cpp.md#performance)), and `search-benchmark-game-build` and `search-benchmark-game-query`, links to `serenedb`, are the search benchmark game's tools.
+- The `bench` and `perf` presets link none of them: their `serenedb` holds no test or benchmark code, and its credits list only what it links.
+
+`serenedb bench-micro` and the search benchmark game's tools copy their machine code into huge pages at startup (optimized x86-64 and arm64 Linux builds without sanitizers or coverage), so a benchmark doesn't measure where the linker placed the hot code. `IRS_PERF_MAP=1` writes the `/tmp/perf-<pid>.map` that `perf report` needs to name the copied code, and `IRS_REMAP_EXECUTABLE=0` keeps the code in place for `perf annotate`; both work for serened too. `IRS_SIMD_LEVEL=baseline` turns off the instruction set extensions iresearch picks at runtime (AVX-512; dotprod, i8mm and SVE on arm64), to measure the baseline code on a machine that has them. `IRS_SEEDING` sets how `search-benchmark-game-query` starts a top-k query: `on`, its default, first finds a score threshold to start from; `off` starts without one, as SQL always does; `write` also appends each TOP_k query's k-th score to `IRS_SEEDING_FILE`; `read` starts each query from the score recorded there.
 
 ### The search-benchmark-game build
 
-`-DIRESEARCH_BENCH=ON` configures a tree for `search-benchmark-game` alone: its two executables link an `iresearch` that leaves out vector search, geo, fastText, every tokenizer but `split_text`, every scorer but BM25, and match offsets, over DuckDB with only its `icu` extension. Such a tree compiles about a sixth of what the full one does for that target, and it has no server, tests or micro benchmarks; `SDB_GTEST` is refused there.
+`-DIRESEARCH_BENCH=ON` configures a tree for `search-benchmark-game` alone: its two tools are then standalone executables, linking an `iresearch` that leaves out vector search, geo, fastText, every tokenizer but `split_text`, every scorer but BM25, and match offsets, over DuckDB with only its `icu` extension, and no `serenedb` is built. Such a tree compiles about a sixth of what the full one does, and it has no server, tests or micro benchmarks; `SDB_GTEST` and `SDB_BENCH_MICRO` are refused there.
 
 ```bash
 cmake --preset perf -B build_sbg -DIRESEARCH_BENCH=ON
@@ -89,10 +100,10 @@ cmake --build build_sbg -t search-benchmark-game
 
 ### The embedded documentation index
 
-`docs/` and a search index of it are built into `serenedb` and `serenedb-tests`, where the `sdb_docs` functions and the shell's `.docs` read them; a `docs/` change needs only a rebuild.
+`docs/` and a search index of it are built into `serenedb`, where the `sdb_docs` functions and the shell's `.docs` read them; a `docs/` change needs only a rebuild.
 
 - To skip it, configure with `-DSDB_EMBEDDED_DOCS=OFF`; that build has no documentation to read.
-- The build indexes the docs in memory with the freshly linked `serenedb`, `serenedb docs-index <corpus> <image>`, and `scripts/embed_docs_index.py` embeds the image into `serenedb` and `serenedb-tests`; no index files or data directory are written.
+- The build indexes the docs in memory with the freshly linked `serenedb`, `serenedb docs-index <corpus> <image>`, and `scripts/embed_docs_index.py` embeds the image into `serenedb`; no index files or data directory are written.
 - On macOS the index gets a fixed 4 MiB region. When the build fails because the index outgrew it, raise `kCapacity` in `server/docs/docs_index_image.cpp`.
 
 ### The TPC data generators
@@ -124,7 +135,7 @@ Connect via psql: `psql -h localhost -p 7890 -U postgres`
 Everything else has a page of its own under `.claude/rules/`. Claude Code loads a page when it opens a file the page covers, and "Branching, commits, PRs" in every session.
 
 - [Branching, commits, PRs](.claude/rules/pull-requests.md), forks included.
-- [C++](.claude/rules/cpp.md): what all our C++ shares, performance included, and the pages for [our code](.claude/rules/cpp-serenedb.md), [the code from DuckDB](.claude/rules/cpp-duckdb.md) and [the submodules](.claude/rules/cpp-third-party.md).
+- [C++](.claude/rules/cpp.md): what all our C++ shares, performance and SIMD included, and the pages for [our code](.claude/rules/cpp-serenedb.md) and [the submodules](.claude/rules/cpp-third-party.md).
 - [Tests](.claude/rules/testing.md) and [writing sqllogic tests](.claude/rules/sqllogic.md).
 - [CI](.claude/rules/ci.md).
 - [Documentation](.claude/rules/docs.md).

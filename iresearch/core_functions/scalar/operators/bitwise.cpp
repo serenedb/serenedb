@@ -6,82 +6,58 @@
 namespace duckdb {
 template <class OP>
 static scalar_function_t GetScalarIntegerUnaryFunction(const LogicalType &type) {
-	scalar_function_t function;
 	switch (type.id()) {
 	case LogicalTypeId::TINYINT:
-		function = &ScalarFunction::UnaryFunction<int8_t, int8_t, OP>;
-		break;
+		return &ScalarFunction::UnaryFunction<int8_t, int8_t, OP>;
 	case LogicalTypeId::SMALLINT:
-		function = &ScalarFunction::UnaryFunction<int16_t, int16_t, OP>;
-		break;
+		return &ScalarFunction::UnaryFunction<int16_t, int16_t, OP>;
 	case LogicalTypeId::INTEGER:
-		function = &ScalarFunction::UnaryFunction<int32_t, int32_t, OP>;
-		break;
+		return &ScalarFunction::UnaryFunction<int32_t, int32_t, OP>;
 	case LogicalTypeId::BIGINT:
-		function = &ScalarFunction::UnaryFunction<int64_t, int64_t, OP>;
-		break;
+		return &ScalarFunction::UnaryFunction<int64_t, int64_t, OP>;
 	case LogicalTypeId::UTINYINT:
-		function = &ScalarFunction::UnaryFunction<uint8_t, uint8_t, OP>;
-		break;
+		return &ScalarFunction::UnaryFunction<uint8_t, uint8_t, OP>;
 	case LogicalTypeId::USMALLINT:
-		function = &ScalarFunction::UnaryFunction<uint16_t, uint16_t, OP>;
-		break;
+		return &ScalarFunction::UnaryFunction<uint16_t, uint16_t, OP>;
 	case LogicalTypeId::UINTEGER:
-		function = &ScalarFunction::UnaryFunction<uint32_t, uint32_t, OP>;
-		break;
+		return &ScalarFunction::UnaryFunction<uint32_t, uint32_t, OP>;
 	case LogicalTypeId::UBIGINT:
-		function = &ScalarFunction::UnaryFunction<uint64_t, uint64_t, OP>;
-		break;
+		return &ScalarFunction::UnaryFunction<uint64_t, uint64_t, OP>;
 	case LogicalTypeId::HUGEINT:
-		function = &ScalarFunction::UnaryFunction<hugeint_t, hugeint_t, OP>;
-		break;
+		return &ScalarFunction::UnaryFunction<hugeint_t, hugeint_t, OP>;
 	case LogicalTypeId::UHUGEINT:
-		function = &ScalarFunction::UnaryFunction<uhugeint_t, uhugeint_t, OP>;
-		break;
+		return &ScalarFunction::UnaryFunction<uhugeint_t, uhugeint_t, OP>;
 	default:
 		throw NotImplementedException("Unimplemented type for GetScalarIntegerUnaryFunction");
 	}
-	return function;
 }
 
 template <class OP>
 static scalar_function_t GetScalarIntegerBinaryFunction(const LogicalType &type) {
-	scalar_function_t function;
 	switch (type.id()) {
 	case LogicalTypeId::TINYINT:
-		function = &ScalarFunction::BinaryFunction<int8_t, int8_t, int8_t, OP>;
-		break;
+		return &ScalarFunction::BinaryFunction<int8_t, int8_t, int8_t, OP>;
 	case LogicalTypeId::SMALLINT:
-		function = &ScalarFunction::BinaryFunction<int16_t, int16_t, int16_t, OP>;
-		break;
+		return &ScalarFunction::BinaryFunction<int16_t, int16_t, int16_t, OP>;
 	case LogicalTypeId::INTEGER:
-		function = &ScalarFunction::BinaryFunction<int32_t, int32_t, int32_t, OP>;
-		break;
+		return &ScalarFunction::BinaryFunction<int32_t, int32_t, int32_t, OP>;
 	case LogicalTypeId::BIGINT:
-		function = &ScalarFunction::BinaryFunction<int64_t, int64_t, int64_t, OP>;
-		break;
+		return &ScalarFunction::BinaryFunction<int64_t, int64_t, int64_t, OP>;
 	case LogicalTypeId::UTINYINT:
-		function = &ScalarFunction::BinaryFunction<uint8_t, uint8_t, uint8_t, OP>;
-		break;
+		return &ScalarFunction::BinaryFunction<uint8_t, uint8_t, uint8_t, OP>;
 	case LogicalTypeId::USMALLINT:
-		function = &ScalarFunction::BinaryFunction<uint16_t, uint16_t, uint16_t, OP>;
-		break;
+		return &ScalarFunction::BinaryFunction<uint16_t, uint16_t, uint16_t, OP>;
 	case LogicalTypeId::UINTEGER:
-		function = &ScalarFunction::BinaryFunction<uint32_t, uint32_t, uint32_t, OP>;
-		break;
+		return &ScalarFunction::BinaryFunction<uint32_t, uint32_t, uint32_t, OP>;
 	case LogicalTypeId::UBIGINT:
-		function = &ScalarFunction::BinaryFunction<uint64_t, uint64_t, uint64_t, OP>;
-		break;
+		return &ScalarFunction::BinaryFunction<uint64_t, uint64_t, uint64_t, OP>;
 	case LogicalTypeId::HUGEINT:
-		function = &ScalarFunction::BinaryFunction<hugeint_t, hugeint_t, hugeint_t, OP>;
-		break;
+		return &ScalarFunction::BinaryFunction<hugeint_t, hugeint_t, hugeint_t, OP>;
 	case LogicalTypeId::UHUGEINT:
-		function = &ScalarFunction::BinaryFunction<uhugeint_t, uhugeint_t, uhugeint_t, OP>;
-		break;
+		return &ScalarFunction::BinaryFunction<uhugeint_t, uhugeint_t, uhugeint_t, OP>;
 	default:
 		throw NotImplementedException("Unimplemented type for GetScalarIntegerBinaryFunction");
 	}
-	return function;
 }
 
 //===--------------------------------------------------------------------===//
@@ -247,18 +223,15 @@ namespace {
 struct BitwiseShiftLeftOperator {
 	template <class TA, class TB, class TR>
 	static inline TR Operation(TA input, TB shift) {
-		TA max_shift = TA(sizeof(TA) * 8) + (NumericLimits<TA>::IsSigned() ? 0 : 1);
-		if (input < 0) {
-			throw OutOfRangeException("Cannot left-shift negative number %s", NumericHelper::ToString(input));
-		}
-		if (shift < 0) {
-			throw OutOfRangeException("Cannot left-shift by negative number %s", NumericHelper::ToString(shift));
+		TA max_shift = MaxShift<TA>();
+		if (input < 0 || shift < 0) {
+			ThrowOutOfRange(input, shift);
 		}
 		if (shift >= max_shift) {
 			if (input == 0) {
 				return 0;
 			}
-			throw OutOfRangeException("Left-shift value %s is out of range", NumericHelper::ToString(shift));
+			ThrowOutOfRange(input, shift);
 		}
 		if (shift == 0) {
 			return input;
@@ -268,10 +241,29 @@ struct BitwiseShiftLeftOperator {
 		}
 		TA max_value = UnsafeNumericCast<TA>((TA(1) << (max_shift - shift - 1)));
 		if (input >= max_value) {
-			throw OutOfRangeException("Overflow in left shift (%s << %s)", NumericHelper::ToString(input),
-			                          NumericHelper::ToString(shift));
+			ThrowOutOfRange(input, shift);
 		}
 		return UnsafeNumericCast<TR>(input << shift);
+	}
+
+	template <class TA>
+	static TA MaxShift() {
+		return TA(sizeof(TA) * 8) + (NumericLimits<TA>::IsSigned() ? 0 : 1);
+	}
+
+	template <class TA, class TB>
+	[[noreturn, gnu::noinline]] static void ThrowOutOfRange(TA input, TB shift) {
+		if (input < 0) {
+			throw OutOfRangeException("Cannot left-shift negative number %s", NumericHelper::ToString(input));
+		}
+		if (shift < 0) {
+			throw OutOfRangeException("Cannot left-shift by negative number %s", NumericHelper::ToString(shift));
+		}
+		if (shift >= MaxShift<TA>()) {
+			throw OutOfRangeException("Left-shift value %s is out of range", NumericHelper::ToString(shift));
+		}
+		throw OutOfRangeException("Overflow in left shift (%s << %s)", NumericHelper::ToString(input),
+		                          NumericHelper::ToString(shift));
 	}
 };
 

@@ -41,12 +41,13 @@
 #include <iresearch/common/vector_operations/binary_executor.hpp>
 #include <iresearch/common/vector_operations/unary_executor.hpp>
 #include <iresearch/execution/expression_executor_state.hpp>
+#include <iresearch/function/built_in_functions.hpp>
 #include <iresearch/function/function_binder.hpp>
 #include <iresearch/function/scalar_function.hpp>
 #include <iresearch/icu/icu-datefunc.hpp>
 #include <iresearch/icu/icu-zone-lut.hpp>
-#include <iresearch/main/extension/extension_loader.hpp>
 #include <iresearch/planner/expression/bound_cast_expression.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/utf8_utils.hpp>
@@ -57,10 +58,10 @@
 #include <string_view>
 #include <system_error>
 #include <type_traits>
-#include <utf8proc_wrapper.hpp>
 #include <vector>
 
 #include "connector/common.h"
+#include "iresearch/utils/utf8_utils.hpp"
 
 namespace sdb::connector {
 namespace {
@@ -1121,6 +1122,7 @@ void DchToChar(std::span<const DchNode> nodes, bool is_interval,
         break;
       case DchKey::kTzLower:
         RejectInterval(is_interval);
+        irs::containers::ReserveMore(out, tm.tzn.size());
         for (const char c : tm.tzn) {
           out.push_back(absl::ascii_tolower(c));
         }
@@ -3082,8 +3084,8 @@ class SessionZone {
   }
 
  private:
-  duckdb::unique_ptr<duckdb::Calendar> _calendar;
-  duckdb::shared_ptr<const duckdb::ZoneLUT> _lut;
+  std::unique_ptr<duckdb::Calendar> _calendar;
+  std::shared_ptr<const duckdb::ZoneLUT> _lut;
   ZoneAbbreviation _abbreviation;
 };
 
@@ -3102,16 +3104,16 @@ FormattingState& GetFormattingState(duckdb::ExpressionState& state) {
     ->Cast<FormattingState>();
 }
 
-duckdb::unique_ptr<duckdb::FunctionLocalState> InitFormattingState(
+std::unique_ptr<duckdb::FunctionLocalState> InitFormattingState(
   duckdb::ExpressionState&, const duckdb::BoundFunctionExpression&,
   duckdb::FunctionData*) {
-  return duckdb::make_uniq<FormattingState>();
+  return std::make_unique<FormattingState>();
 }
 
-duckdb::unique_ptr<duckdb::FunctionLocalState> InitZonedFormattingState(
+std::unique_ptr<duckdb::FunctionLocalState> InitZonedFormattingState(
   duckdb::ExpressionState&, const duckdb::BoundFunctionExpression&,
   duckdb::FunctionData* bind_data) {
-  auto state = duckdb::make_uniq<FormattingState>();
+  auto state = std::make_unique<FormattingState>();
   state->zone.emplace(bind_data->Cast<duckdb::ICUDateFunc::BindData>());
   return state;
 }
@@ -3167,9 +3169,9 @@ void TimestampToCharFunction(duckdb::DataChunk& args,
                                   duckdb::string_t>(
     args.data[0], args.data[1], result, args.size(),
     [&](duckdb::timestamp_t value,
-        duckdb::string_t format) -> duckdb::optional<duckdb::string_t> {
+        duckdb::string_t format) -> std::optional<duckdb::string_t> {
       if (format.GetSize() == 0 || !value.IsFinite()) {
-        return duckdb::nullopt;
+        return std::nullopt;
       }
       return FormatDateTime(local, result, format, false,
                             TimestampToTm(value.value));
@@ -3189,9 +3191,9 @@ void TimestampTzToCharFunction(duckdb::DataChunk& args,
                                   duckdb::string_t>(
     args.data[0], args.data[1], result, args.size(),
     [&](duckdb::timestamp_tz_t value,
-        duckdb::string_t format) -> duckdb::optional<duckdb::string_t> {
+        duckdb::string_t format) -> std::optional<duckdb::string_t> {
       if (format.GetSize() == 0 || !value.IsFinite()) {
-        return duckdb::nullopt;
+        return std::nullopt;
       }
       const auto offset = local.zone->OffsetSeconds(value.value);
       int64_t wall = 0;
@@ -3217,9 +3219,9 @@ void IntervalToCharFunction(duckdb::DataChunk& args,
                                   duckdb::string_t>(
     args.data[0], args.data[1], result, args.size(),
     [&](duckdb::interval_t value,
-        duckdb::string_t format) -> duckdb::optional<duckdb::string_t> {
+        duckdb::string_t format) -> std::optional<duckdb::string_t> {
       if (format.GetSize() == 0) {
-        return duckdb::nullopt;
+        return std::nullopt;
       }
       return FormatDateTime(local, result, format, true, IntervalToTm(value));
     });
@@ -3232,9 +3234,9 @@ void TimeToCharFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
                                   duckdb::string_t>(
     args.data[0], args.data[1], result, args.size(),
     [&](duckdb::dtime_t value,
-        duckdb::string_t format) -> duckdb::optional<duckdb::string_t> {
+        duckdb::string_t format) -> std::optional<duckdb::string_t> {
       if (format.GetSize() == 0) {
-        return duckdb::nullopt;
+        return std::nullopt;
       }
       return FormatDateTime(
         local, result, format, true,
@@ -3284,7 +3286,7 @@ void DecimalToCharFunction(duckdb::DataChunk& args,
   });
 }
 
-duckdb::unique_ptr<duckdb::FunctionData> BindDecimalToChar(
+std::unique_ptr<duckdb::FunctionData> BindDecimalToChar(
   duckdb::BindScalarFunctionInput& input) {
   uint8_t width = 0;
   uint8_t scale = 0;
@@ -3335,9 +3337,9 @@ void ToNumberFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
                                   duckdb::hugeint_t>(
     args.data[0], args.data[1], result, args.size(),
     [&](duckdb::string_t value,
-        duckdb::string_t format) -> duckdb::optional<duckdb::hugeint_t> {
+        duckdb::string_t format) -> std::optional<duckdb::hugeint_t> {
       if (format.GetSize() == 0) {
-        return duckdb::nullopt;
+        return std::nullopt;
       }
       const auto& parsed = local.number_formats.Get(format.AsView());
       auto num = parsed.num;
@@ -3347,11 +3349,11 @@ void ToNumberFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
     });
 }
 
-duckdb::optional<duckdb::Value> BindTimeConstant(
+std::optional<duckdb::Value> BindTimeConstant(
   duckdb::BindScalarFunctionInput& input, duckdb::idx_t index) {
   const auto& argument = *input.GetArguments()[index];
   if (!argument.IsFoldable() && !argument.HasParameter()) {
-    return duckdb::nullopt;
+    return std::nullopt;
   }
   return input.GetConstant(index);
 }
@@ -3378,7 +3380,7 @@ uint8_t ToNumberScale(duckdb::BindScalarFunctionInput& input) {
   return static_cast<uint8_t>(std::clamp<int32_t>(scale, 0, kNumericWidth));
 }
 
-duckdb::unique_ptr<duckdb::FunctionData> BindToNumber(
+std::unique_ptr<duckdb::FunctionData> BindToNumber(
   duckdb::BindScalarFunctionInput& input) {
   input.GetBoundFunction().SetReturnType(
     duckdb::LogicalType::DECIMAL(kNumericWidth, ToNumberScale(input)));
@@ -3420,10 +3422,18 @@ int64_t AdjustTimestampPrecision(int64_t instant, int32_t precision) {
   }
   const auto scale = kTimestampScales[precision];
   const auto offset = kTimestampOffsets[precision];
-  const auto relative = instant - kPostgresEpochUsecs;
-  const auto rounded = relative >= 0 ? (relative + offset) / scale * scale
-                                     : -((-relative + offset) / scale * scale);
-  return rounded + kPostgresEpochUsecs;
+  static_assert(kPostgresEpochUsecs % kUsecsPerSec == 0);
+  auto rest = instant % scale;
+  if (rest < 0) {
+    rest += scale;
+  }
+  const bool up =
+    instant >= kPostgresEpochUsecs ? rest >= offset : rest > offset;
+  int64_t rounded = 0;
+  if (__builtin_add_overflow(instant - rest, up ? scale : 0, &rounded)) {
+    ThrowTimestampOutOfRange();
+  }
+  return rounded;
 }
 
 void ToTimestampFunction(duckdb::DataChunk& args,
@@ -3492,14 +3502,14 @@ void TimestampPrecisionFunction(duckdb::DataChunk& args,
     });
 }
 
-duckdb::unique_ptr<duckdb::Expression> BindCastToResult(
+std::unique_ptr<duckdb::Expression> BindCastToResult(
   duckdb::FunctionBindExpressionInput& input) {
   return duckdb::BoundCastExpression::AddCastToType(
     input.context, std::move(input.children[0]),
     input.bound_function.GetReturnType());
 }
 
-duckdb::unique_ptr<duckdb::Expression> BindSumToResult(
+std::unique_ptr<duckdb::Expression> BindSumToResult(
   duckdb::FunctionBindExpressionInput& input) {
   return duckdb::BoundCastExpression::AddCastToType(
     input.context,
@@ -3649,7 +3659,7 @@ std::string UnitName(std::string_view text) {
   auto name = absl::AsciiStrToLower(text);
   if (name.size() > kUnitNameMaxBytes) {
     auto size = kUnitNameMaxBytes;
-    while (size > 0 && duckdb::Utf8Proc::IsContinuation(name[size])) {
+    while (size > 0 && irs::utf8_utils::IsContinuation(name[size])) {
       --size;
     }
     name.resize(size);
@@ -3840,18 +3850,17 @@ std::optional<Extracted> ExtractFromTime(FormattingState&,
 std::optional<Extracted> ExtractFromTimeTz(FormattingState&,
                                            std::string_view text, DateUnit unit,
                                            duckdb::dtime_tz_t value) {
-  const auto micros = value.time().value;
-  const auto offset = value.offset();
   if (unit == DateUnit::kEpoch) {
-    return SubSecond(micros - int64_t{offset} * kUsecsPerSec, kSecondScale);
+    return SubSecond(value.utc_micros(), kSecondScale);
   }
   if (unit == DateUnit::kReserved || unit == DateUnit::kUnrecognized) {
     ThrowUnitNotRecognized(text, ExtractSource::kTimeTz);
   }
-  if (auto field = ZoneField(unit, offset)) {
+  if (auto field = ZoneField(unit, value.offset())) {
     return field;
   }
-  const auto tm = IntervalToTm({.months = 0, .days = 0, .micros = micros});
+  const auto tm =
+    IntervalToTm({.months = 0, .days = 0, .micros = value.time().value});
   if (auto field =
         ClockField(unit, tm.tm_hour, tm.tm_min, tm.tm_sec, tm.fsec)) {
     return field;
@@ -4026,7 +4035,7 @@ uint8_t ExtractScale(ExtractSource source, DateUnit unit) {
 template<ExtractSource kSource, typename T,
          std::optional<Extracted> (*kExtract)(FormattingState&,
                                               std::string_view, DateUnit, T)>
-duckdb::unique_ptr<duckdb::FunctionData> BindExtract(
+std::unique_ptr<duckdb::FunctionData> BindExtract(
   duckdb::BindScalarFunctionInput& input) {
   auto scale = kSecondScale;
   if (const auto unit = BindTimeConstant(input, 0)) {
@@ -4077,10 +4086,10 @@ void ExtractFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
   auto& local = GetFormattingState(state);
   const auto scale = duckdb::DecimalType::GetScale(result.GetType());
   const auto extract = [&](std::string_view text, DateUnit unit,
-                           T value) -> duckdb::optional<duckdb::hugeint_t> {
+                           T value) -> std::optional<duckdb::hugeint_t> {
     const auto extracted = kExtract(local, text, unit, value);
     if (!extracted) {
-      return duckdb::nullopt;
+      return std::nullopt;
     }
     return ToScale(*extracted, scale);
   };
@@ -4113,7 +4122,7 @@ void RegisterPgFormattingFunctions(duckdb::DatabaseInstance& db) {
     duckdb::bind_scalar_function_t bind;
     duckdb::init_local_state_t init;
   };
-  duckdb::ExtensionLoader loader{db, "serenedb"};
+  duckdb::BuiltinFunctions loader{db};
   const auto add = [&](std::string_view name,
                        std::span<const Overload> overloads) {
     const duckdb::Identifier identifier{name};
@@ -4128,7 +4137,7 @@ void RegisterPgFormattingFunctions(duckdb::DatabaseInstance& db) {
       set.AddFunction(std::move(function));
     }
     set.SetFallible();
-    loader.RegisterFunction(std::move(set));
+    loader.AddFunction(std::move(set));
   };
   add("to_char",
       {
@@ -4222,11 +4231,11 @@ void RegisterPgFormattingFunctions(duckdb::DatabaseInstance& db) {
       function.SetStability(overload.stability);
       set.AddFunction(std::move(function));
     }
-    loader.RegisterFunction(std::move(set));
+    loader.AddFunction(std::move(set));
   }
 
   struct DatetimeForm {
-    duckdb::vector<LogicalType> arguments;
+    std::vector<LogicalType> arguments;
     duckdb::scalar_function_t function;
     duckdb::function_bind_expression_t bind_expression;
     duckdb::FunctionStability stability;
@@ -4246,7 +4255,7 @@ void RegisterPgFormattingFunctions(duckdb::DatabaseInstance& db) {
       function.SetStability(form.stability);
       set.AddFunction(std::move(function));
     }
-    loader.RegisterFunction(std::move(set));
+    loader.AddFunction(std::move(set));
   };
   add_forms("timestamp", LogicalType::TIMESTAMP,
             {

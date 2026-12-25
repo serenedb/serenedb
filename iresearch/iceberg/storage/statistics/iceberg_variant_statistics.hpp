@@ -9,9 +9,9 @@
 
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/types/value.hpp"
-#include "iresearch/common/vector.hpp"
-#include "iresearch/common/optional.hpp"
-#include "iresearch/common/set.hpp"
+#include <vector>
+#include <optional>
+#include <set>
 
 namespace duckdb {
 class ClientContext;
@@ -26,29 +26,29 @@ public:
 	//! full_path is the parsed (unquoted) column path, e.g. {"v","typed_value","age","typed_value"}.
 	//! variant_field_start is the index of the first path element inside the variant (the name_offset
 	//! returned by IcebergTableSchema::GetFromPath). col_stats is the list of (name, value) stat structs.
-	void AddStatsEntry(const vector<string> &full_path, idx_t variant_field_start, const vector<Value> &col_stats);
+	void AddStatsEntry(const std::vector<std::string> &full_path, idx_t variant_field_start, const std::vector<Value> &col_stats);
 
 	//! True if a shredding type and at least one shredded field bound were collected.
 	bool HasBounds() const;
 
 	//! Build the serialized parquet-variant bounds blobs (metadata + value concatenated) for the
 	//! lower and upper bounds.
-	bool Finalize(ClientContext &context, optional<string> &lower_blob, optional<string> &upper_blob);
+	bool Finalize(ClientContext &context, std::optional<std::string> &lower_blob, std::optional<std::string> &upper_blob);
 
 private:
 	struct FieldBound {
-		vector<string> field_names; // empty == variant root ("$")
-		optional<string> min_value;
-		optional<string> max_value;
+		std::vector<std::string> field_names; // empty == variant root ("$")
+		std::optional<std::string> min_value;
+		std::optional<std::string> max_value;
 	};
 
-	optional<string> variant_type_str;
-	vector<FieldBound> fields;
+	std::optional<std::string> variant_type_str;
+	std::vector<FieldBound> fields;
 	//! Typed containers with no nulls cover every present parent, even when an object has excess fields in value.
-	set<vector<string>> non_null_containers;
+	std::set<std::vector<std::string>> non_null_containers;
 	// path of partially shredded variant values.
 	// we do not record stats for partially shredded values since the types may be different
-	vector<vector<string>> partial_paths;
+	std::vector<std::vector<std::string>> partial_paths;
 };
 
 //! Decodes the parquet-variant bounds blobs produced by IcebergVariantBounds back into a VARIANT Value,

@@ -16,8 +16,8 @@ public:
 private:
 	void Resize(idx_t capacity);
 
-	vector<data_ptr_t> entries;
-	vector<idx_t> occupied_slots;
+	std::vector<data_ptr_t> entries;
+	std::vector<idx_t> occupied_slots;
 };
 
 struct RecursiveCTEKeyDeltaState {
@@ -50,7 +50,7 @@ struct RecursiveCTEKeyDeltaState {
 	AggregateHTLookupState lookup_state;
 	ArenaAllocator arena;
 	RowOperationsState row_state;
-	unsafe_vector<data_ptr_t> new_group_addresses;
+	std::vector<data_ptr_t> new_group_addresses;
 	RecursiveCTEGroupAddressSet touched_addresses;
 	RecursiveCTEGroupAddressSet new_group_address_set;
 	bool new_group_address_set_built = false;

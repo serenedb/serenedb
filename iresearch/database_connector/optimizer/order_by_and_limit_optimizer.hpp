@@ -1,9 +1,10 @@
 #pragma once
 
 #include <string>
+#include <string_view>
 
 #include "iresearch/main/client_context.hpp"
-#include "iresearch/optimizer/optimizer_extension.hpp"
+#include "iresearch/optimizer/optimizer_pass.hpp"
 
 #include "iresearch/database_connector/query/query_writer.hpp"
 
@@ -24,12 +25,12 @@ public:
 		query::Dialect dialect = query::Dialect::Postgres;
 	};
 
-	static Config CreateConfig(duckdb::ClientContext &ctx, const std::string &enabled_option, char identifier_quote,
+	static Config CreateConfig(duckdb::ClientContext &ctx, std::string_view enabled_option, char identifier_quote,
 	                           query::QuoteEscapeStyle escape_style, std::string table_scan_name,
 	                           query::Dialect dialect);
 
-	static void Optimize(const Config &config, duckdb::OptimizerExtensionInput &input,
-	                     duckdb::unique_ptr<duckdb::LogicalOperator> &op);
+	static void Optimize(const Config &config, duckdb::OptimizerPassInput &input,
+	                     std::unique_ptr<duckdb::LogicalOperator> &op);
 };
 
 } // namespace optimizer

@@ -22,6 +22,7 @@
 
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <magic_enum/magic_enum.hpp>
 #include <tuple>
 #include <type_traits>
@@ -29,6 +30,7 @@
 
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/shared.hpp"
+#include "iresearch/utils/system_compiler.hpp"
 
 namespace irs {
 
@@ -55,6 +57,31 @@ struct ArrayAxis<Values, std::index_sequence<I...>> : Axis<Values[I]...> {
   using Key = typename Axis<Values[I]...>::Key;
 
   static constexpr Key Of(Key value) noexcept { return value; }
+};
+
+inline constexpr size_t kAnyArity = 0;
+
+template<size_t Max, size_t Min>
+consteval auto ArityKeys() {
+  static_assert(Min != kAnyArity && Min <= Max);
+  std::array<size_t, Max - Min + 2> keys{};
+  for (size_t i = 0; i + 1 < keys.size(); ++i) {
+    keys[i] = Max - i;
+  }
+  keys.back() = kAnyArity;
+  return keys;
+}
+
+template<size_t Max, size_t Min>
+struct ArityAxis : ArrayAxis<ArityKeys<Max, Min>()> {
+  static constexpr size_t Of(size_t count) noexcept {
+    SDB_ASSERT(count != kAnyArity);
+    return count;
+  }
+
+  static constexpr bool Matches(size_t count, size_t key) noexcept {
+    return key != kAnyArity ? count == key : count < Min || Max < count;
+  }
 };
 
 template<typename Enum>
@@ -228,5 +255,59 @@ IRS_FORCE_INLINE decltype(auto) ResolvePins(
   const std::tuple<Selectors...>& selectors, F&& f) {
   return ResolvePinsFrom<NoPins, As...>(selectors, std::forward<F>(f));
 }
+
+#define IRS_DISPATCH_CASE(V)                                      \
+  case (V):                                                       \
+    if constexpr ((V) < N) {                                      \
+      return std::forward<Func>(func).template operator()<(V)>(); \
+    }                                                             \
+    break;
+#define IRS_DISPATCH_CASES4(V) \
+  IRS_DISPATCH_CASE(V)         \
+  IRS_DISPATCH_CASE(V + 1)     \
+  IRS_DISPATCH_CASE(V + 2)     \
+  IRS_DISPATCH_CASE(V + 3)
+#define IRS_DISPATCH_CASES16(V) \
+  IRS_DISPATCH_CASES4(V)        \
+  IRS_DISPATCH_CASES4(V + 4)    \
+  IRS_DISPATCH_CASES4(V + 8)    \
+  IRS_DISPATCH_CASES4(V + 12)
+#define IRS_DISPATCH_CASES64(V) \
+  IRS_DISPATCH_CASES16(V)       \
+  IRS_DISPATCH_CASES16(V + 16)  \
+  IRS_DISPATCH_CASES16(V + 32)  \
+  IRS_DISPATCH_CASES16(V + 48)
+
+template<uint32_t N, typename = std::make_integer_sequence<uint32_t, N>>
+struct ByteKeys;
+
+template<uint32_t N, uint32_t... V>
+struct ByteKeys<N, std::integer_sequence<uint32_t, V...>> : Axis<V...> {};
+
+template<uint32_t N>
+struct ByteAxis : ByteKeys<N> {
+  static_assert(N <= 256);
+
+  static constexpr uint32_t Of(uint32_t value) noexcept {
+    SDB_ASSERT(value < N);
+    return value;
+  }
+
+  template<typename Func>
+  IRS_FORCE_INLINE static decltype(auto) Dispatch(uint32_t value, Func&& func) {
+    switch (value) {
+      IRS_DISPATCH_CASES64(0)
+      IRS_DISPATCH_CASES64(64)
+      IRS_DISPATCH_CASES64(128)
+      IRS_DISPATCH_CASES64(192)
+    }
+    SDB_UNREACHABLE();
+  }
+};
+
+#undef IRS_DISPATCH_CASES64
+#undef IRS_DISPATCH_CASES16
+#undef IRS_DISPATCH_CASES4
+#undef IRS_DISPATCH_CASE
 
 }  // namespace irs

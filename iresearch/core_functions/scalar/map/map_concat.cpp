@@ -21,17 +21,17 @@ struct MapConcatInput {
 	const VectorIterator<string_t> &SortKeys() {
 		if (!sort_keys) {
 			auto &keys = MapVector::GetKeys(map);
-			sort_key_data = make_uniq<Vector>(LogicalType::BLOB, keys.size());
+			sort_key_data = std::make_unique<Vector>(LogicalType::BLOB, keys.size());
 			MapVector::CreateKeySortKeys(keys, *sort_key_data);
-			sort_keys = make_uniq<VectorIterator<string_t>>(*sort_key_data);
+			sort_keys = std::make_unique<VectorIterator<string_t>>(*sort_key_data);
 		}
 		return *sort_keys;
 	}
 
 	const Vector &map;
 	VectorIterator<list_entry_t> entries;
-	unique_ptr<Vector> sort_key_data;
-	unique_ptr<VectorIterator<string_t>> sort_keys;
+	std::unique_ptr<Vector> sort_key_data;
+	std::unique_ptr<VectorIterator<string_t>> sort_keys;
 };
 
 struct MapConcatSource {
@@ -40,10 +40,10 @@ struct MapConcatSource {
 };
 
 template <class GET_COMPONENT>
-void GatherMapComponent(Vector &target, const vector<MapConcatInput> &inputs, const vector<MapConcatSource> &sources,
+void GatherMapComponent(Vector &target, const std::vector<MapConcatInput> &inputs, const std::vector<MapConcatSource> &sources,
                         GET_COMPONENT get_component) {
 	const auto total = sources.size();
-	vector<idx_t> starts(inputs.size() + 1, 0);
+	std::vector<idx_t> starts(inputs.size() + 1, 0);
 	for (auto &source : sources) {
 		starts[source.input + 1]++;
 	}
@@ -61,7 +61,7 @@ void GatherMapComponent(Vector &target, const vector<MapConcatInput> &inputs, co
 		target.Flatten();
 		return;
 	}
-	vector<idx_t> next(starts.begin(), starts.end() - 1);
+	std::vector<idx_t> next(starts.begin(), starts.end() - 1);
 	SelectionVector input_sel(total);
 	for (idx_t i = 0; i < total; i++) {
 		auto position = next[sources[i].input]++;
@@ -92,15 +92,15 @@ void MapConcatFunction(DataChunk &args, ExpressionState &state, Vector &result) 
 	D_ASSERT(result.GetType().id() == LogicalTypeId::MAP);
 	auto count = args.size();
 
-	vector<MapConcatInput> inputs;
+	std::vector<MapConcatInput> inputs;
 	inputs.reserve(args.ColumnCount());
 	for (auto &map : args.data) {
 		if (map.GetType().id() != LogicalTypeId::SQLNULL) {
 			inputs.emplace_back(map);
 		}
 	}
-	vector<MapConcatSource> key_sources;
-	vector<MapConcatSource> value_sources;
+	std::vector<MapConcatSource> key_sources;
+	std::vector<MapConcatSource> value_sources;
 	absl::flat_hash_map<string_t, idx_t, StringHash, StringEquality> positions;
 	auto result_data = FlatVector::Writer<list_entry_t>(result, count);
 	for (idx_t row = 0; row < count; row++) {
@@ -173,7 +173,7 @@ bool IsEmptyMap(const LogicalType &map) {
 	return key_type.id() == LogicalType::SQLNULL && value_type.id() == LogicalType::SQLNULL;
 }
 
-unique_ptr<FunctionData> MapConcatBind(BindScalarFunctionInput &input) {
+std::unique_ptr<FunctionData> MapConcatBind(BindScalarFunctionInput &input) {
 	auto &bound_function = input.GetBoundFunction();
 	auto &arguments = input.GetArguments();
 	auto arg_count = arguments.size();
@@ -227,7 +227,7 @@ unique_ptr<FunctionData> MapConcatBind(BindScalarFunctionInput &input) {
 		expected = LogicalType::MAP(LogicalType::SQLNULL, LogicalType::SQLNULL);
 	}
 	bound_function.SetReturnType(expected);
-	return make_uniq<VariableReturnBindData>(bound_function.GetReturnType());
+	return std::make_unique<VariableReturnBindData>(bound_function.GetReturnType());
 }
 
 } // namespace

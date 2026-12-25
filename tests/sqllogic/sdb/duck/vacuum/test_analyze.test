@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3096
 show-column-names false
 control comparemode duckdb
 
@@ -47,15 +46,17 @@ statement ok
 INSERT INTO test SELECT range % 5000, range % 5000 FROM range(10000);
 
 # The approximate unique count is inaccurate due to sampling.
+# serened's tables give stats() no distinct count, so approx_unique is NULL; stats() is a VARIANT, printed as JSON
 query
 SELECT s.min, s.max, s.has_null, s.has_no_null, s.approx_unique FROM (SELECT stats(i) s FROM test LIMIT 1);
 ----
-0	4999	f	t	10000
+0	4999	false	true	NULL
 
+# serened's tables give stats() no distinct count, so approx_unique is NULL; stats() is a VARIANT, printed as JSON
 query
 SELECT s.min, s.max, s.has_null, s.has_no_null, s.approx_unique FROM (SELECT stats(j) s FROM test LIMIT 1);
 ----
-0	4999	f	t	10000
+0	4999	false	true	NULL
 
 statement ok
 ANALYZE test(i);
@@ -64,27 +65,31 @@ statement ok
 VACUUM test(i);
 
 # The approximate unique count for i is more accurate now.
+# ANALYZE does no work in serened, so approx_unique stays NULL
 query
 SELECT s.approx_unique FROM (SELECT stats(i) s FROM test LIMIT 1);
 ----
-5661
+NULL
 
+# ANALYZE does no work in serened, so approx_unique stays NULL
 query
 SELECT s.approx_unique FROM (SELECT stats(j) s FROM test LIMIT 1);
 ----
-10000
+NULL
 
 # Now we analyze the entire table.
 statement ok
 ANALYZE test;
 
 # The approximate unique count for i and j is more accurate now.
+# ANALYZE does no work in serened, so approx_unique stays NULL
 query
 SELECT s.approx_unique FROM (SELECT stats(i) s FROM test LIMIT 1);
 ----
-5661
+NULL
 
+# ANALYZE does no work in serened, so approx_unique stays NULL
 query
 SELECT s.approx_unique FROM (SELECT stats(j) s FROM test LIMIT 1);
 ----
-5661
+NULL

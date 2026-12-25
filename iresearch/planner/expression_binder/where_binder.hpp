@@ -20,16 +20,16 @@ public:
 	WhereBinder(Binder &binder, ClientContext &context, optional_ptr<ColumnAliasBinder> column_alias_binder = nullptr);
 
 protected:
-	BindResult BindExpression(unique_ptr<ParsedExpression> &expr_ptr, idx_t depth,
+	BindResult BindExpression(std::unique_ptr<ParsedExpression> &expr_ptr, idx_t depth,
 	                          bool root_expression = false) override;
 
-	string UnsupportedAggregateMessage() override;
+	std::string UnsupportedAggregateMessage() override;
 
 	bool TryResolveAliasReference(ColumnRefExpression &colref, idx_t depth, bool root_expression, BindResult &result,
-	                              unique_ptr<ParsedExpression> &expr_ptr) override;
+	                              std::unique_ptr<ParsedExpression> &expr_ptr) override;
 
 private:
-	BindResult BindColumnRef(unique_ptr<ParsedExpression> &expr_ptr, idx_t depth, bool root_expression);
+	BindResult BindColumnRef(std::unique_ptr<ParsedExpression> &expr_ptr, idx_t depth, bool root_expression);
 
 	optional_ptr<ColumnAliasBinder> column_alias_binder;
 

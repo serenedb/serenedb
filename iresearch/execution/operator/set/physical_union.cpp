@@ -7,8 +7,8 @@
 
 namespace duckdb {
 
-PhysicalUnion::PhysicalUnion(PhysicalPlan &physical_plan, vector<LogicalType> types_p,
-                             const ArenaLinkedList<reference<PhysicalOperator>> &children_p,
+PhysicalUnion::PhysicalUnion(PhysicalPlan &physical_plan, std::vector<LogicalType> types_p,
+                             const ArenaLinkedList<std::reference_wrapper<PhysicalOperator>> &children_p,
                              idx_t estimated_cardinality, bool allow_out_of_order)
     : PhysicalOperator(physical_plan, PhysicalOperatorType::UNION, std::move(types_p), estimated_cardinality),
       allow_out_of_order(allow_out_of_order) {
@@ -61,7 +61,7 @@ void PhysicalUnion::BuildPipelines(Pipeline &current, MetaPipeline &meta_pipelin
 
 	// create union pipelines that has identical dependencies to 'current'
 	const auto union_begin = meta_pipeline.PipelineCount();
-	vector<reference<Pipeline>> union_pipelines;
+	std::vector<std::reference_wrapper<Pipeline>> union_pipelines;
 	for (idx_t i = 0; i + 1 < children.size(); i++) {
 		auto &union_pipeline = meta_pipeline.CreateUnionPipeline(current, order_matters);
 		union_pipelines.push_back(union_pipeline);
@@ -77,7 +77,7 @@ void PhysicalUnion::BuildPipelines(Pipeline &current, MetaPipeline &meta_pipelin
 		++child;
 		const auto union_idx = children.size() - i - 1;
 		auto &union_pipeline = union_pipelines[union_idx].get();
-		vector<shared_ptr<Pipeline>> dependencies;
+		std::vector<std::shared_ptr<Pipeline>> dependencies;
 		optional_ptr<MetaPipeline> last_child_ptr;
 		if (ContainsSink(previous) && previous.CanSaturateThreads(current.GetClientContext())) {
 			can_saturate_threads = true;
@@ -113,8 +113,8 @@ void PhysicalUnion::BuildPipelines(Pipeline &current, MetaPipeline &meta_pipelin
 	}
 }
 
-vector<const_reference<PhysicalOperator>> PhysicalUnion::GetSources() const {
-	vector<const_reference<PhysicalOperator>> result;
+std::vector<std::reference_wrapper<const PhysicalOperator>> PhysicalUnion::GetSources() const {
+	std::vector<std::reference_wrapper<const PhysicalOperator>> result;
 	for (auto &child : children) {
 		auto child_sources = child.get().GetSources();
 		result.insert(result.end(), child_sources.begin(), child_sources.end());

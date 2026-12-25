@@ -4,7 +4,7 @@
 #include "iresearch/execution/operator/helper/physical_streaming_sample.hpp"
 #include "iresearch/execution/physical_plan_generator.hpp"
 #include "iresearch/planner/operator/logical_sample.hpp"
-#include "iresearch/common/enum_util.hpp"
+#include <magic_enum/magic_enum.hpp>
 #include "iresearch/common/random_engine.hpp"
 #include "iresearch/common/exception/parser_exception.hpp"
 
@@ -40,7 +40,7 @@ PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalSample &op) {
 		if (!op.sample_options->is_percentage) {
 			throw ParserException("Sample method %s cannot be used with a discrete sample count, either switch to "
 			                      "reservoir sampling or use a sample_size",
-			                      EnumUtil::ToString(op.sample_options->method));
+			                      magic_enum::enum_name(op.sample_options->method));
 		}
 		auto &sample = Make<PhysicalStreamingSample>(op.types, std::move(op.sample_options), op.estimated_cardinality);
 		sample.children.push_back(plan);

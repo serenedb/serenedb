@@ -1,6 +1,5 @@
 #include "iresearch/main/user_settings.hpp"
 #include "iresearch/main/settings.hpp"
-#include "iresearch/common/types/string.hpp"
 #include "iresearch/common/types/uuid.hpp"
 #ifdef __MVS__
 #include <zos-tls.h>
@@ -55,31 +54,30 @@ GlobalUserSettings::GlobalUserSettings() : settings_version(0), uuid(UUID::Gener
 }
 
 GlobalUserSettings::GlobalUserSettings(const GlobalUserSettings &other)
-    : settings_map(other.settings_map), extension_parameters(other.extension_parameters),
-      settings_version(other.settings_version.load()), uuid(UUID::GenerateRandomUUID()) {
+    : settings_map(other.settings_map), settings_version(other.settings_version.load()),
+      uuid(UUID::GenerateRandomUUID()) {
 }
 
 GlobalUserSettings &GlobalUserSettings::operator=(const GlobalUserSettings &other) {
 	settings_map = other.settings_map;
-	extension_parameters = other.extension_parameters;
 	settings_version = other.settings_version.load();
 	return *this;
 }
 
 void GlobalUserSettings::SetUserSetting(idx_t setting_index, Value target_value) {
-	lock_guard<mutex> guard(lock);
+	absl::MutexLock guard(lock);
 	settings_map.SetUserSetting(setting_index, std::move(target_value));
 	++settings_version;
 }
 
 void GlobalUserSettings::ClearSetting(idx_t setting_index) {
-	lock_guard<mutex> guard(lock);
+	absl::MutexLock guard(lock);
 	settings_map.ClearSetting(setting_index);
 	++settings_version;
 }
 
 bool GlobalUserSettings::IsSet(idx_t setting_index) const {
-	lock_guard<mutex> guard(lock);
+	absl::MutexLock guard(lock);
 	return settings_map.IsSet(setting_index);
 }
 
@@ -91,44 +89,13 @@ SettingLookupResult GlobalUserSettings::TryGetSetting(idx_t setting_index, Value
 		return SettingLookupResult(SettingScope::GLOBAL);
 	}
 #else
-	lock_guard<mutex> guard(lock);
+	absl::MutexLock guard(lock);
 	if (settings_map.TryGetSetting(setting_index, result_value)) {
 		return SettingLookupResult(SettingScope::GLOBAL);
 	}
 #endif
 
 	return SettingLookupResult();
-}
-
-idx_t GlobalUserSettings::AddExtensionOption(const Identifier &name, ExtensionOption extension_option) {
-	lock_guard<mutex> l(lock);
-	const auto new_option = extension_parameters.emplace(make_pair(name, std::move(extension_option)));
-	const auto did_insert = new_option.second;
-	auto &option = new_option.first->second;
-
-	if (!did_insert) {
-		return option.setting_index.GetIndex();
-	}
-
-	auto setting_index = GeneratedSettingInfo::MaxSettingIndex + extension_parameters.size() - 1;
-	option.setting_index = setting_index;
-	++settings_version;
-	return setting_index;
-}
-
-identifier_map_t<ExtensionOption> GlobalUserSettings::GetExtensionSettings() const {
-	lock_guard<mutex> l(lock);
-	return extension_parameters;
-}
-
-bool GlobalUserSettings::TryGetExtensionOption(const Identifier &name, ExtensionOption &result) const {
-	lock_guard<mutex> l(lock);
-	auto entry = extension_parameters.find(name);
-	if (entry == extension_parameters.end()) {
-		return false;
-	}
-	result = entry->second;
-	return true;
 }
 
 #ifndef __MINGW32__
@@ -145,12 +112,8 @@ CachedGlobalSettings &GlobalUserSettings::GetSettings() const {
 	if (!current_cache.global_user_settings || this != current_cache.global_user_settings.get() ||
 	    current_cache.uuid != uuid || current_cache.version != current_version) {
 		// out-of-date, refresh the cache
-		lock_guard<mutex> guard(lock);
-		identifier_map_t<idx_t> extension_indexes;
-		for (auto &entry : extension_parameters) {
-			extension_indexes.emplace(entry.first, entry.second.setting_index.GetIndex());
-		}
-		current_cache = CachedGlobalSettings(*this, settings_version, settings_map, std::move(extension_indexes));
+		absl::MutexLock guard(lock);
+		current_cache = CachedGlobalSettings(*this, settings_version, settings_map);
 	}
 	return current_cache;
 #ifdef __MVS__
@@ -166,29 +129,11 @@ CachedGlobalSettings::CachedGlobalSettings() : version(0), uuid(0) {
 }
 
 CachedGlobalSettings::CachedGlobalSettings(const GlobalUserSettings &global_user_settings_p, idx_t version,
-                                           UserSettingsMap settings_p, identifier_map_t<idx_t> extension_indexes_p)
+                                           UserSettingsMap settings_p)
     : global_user_settings(global_user_settings_p), version(version), settings(std::move(settings_p)),
-      extension_indexes(std::move(extension_indexes_p)), uuid(global_user_settings_p.GetUUID()) {
+      uuid(global_user_settings_p.GetUUID()) {
 }
 #endif
-
-optional_idx GlobalUserSettings::TryGetExtensionSettingIndex(const Identifier &name) const {
-#ifndef __MINGW32__
-	const auto &indexes = GetSettings().extension_indexes;
-	auto entry = indexes.find(name);
-	if (entry == indexes.end()) {
-		return optional_idx();
-	}
-	return entry->second;
-#else
-	lock_guard<mutex> l(lock);
-	auto entry = extension_parameters.find(name);
-	if (entry == extension_parameters.end()) {
-		return optional_idx();
-	}
-	return entry->second.setting_index;
-#endif
-}
 
 //===--------------------------------------------------------------------===//
 // LocalUserSettings

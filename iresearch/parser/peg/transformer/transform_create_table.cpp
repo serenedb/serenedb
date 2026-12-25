@@ -1,3 +1,6 @@
+#include <absl/strings/ascii.h>
+#include <absl/strings/str_join.h>
+
 #include "iresearch/parser/peg/ast/column_constraint_entry.hpp"
 #include "iresearch/parser/expression/star_expression.hpp"
 #include "iresearch/parser/expression/columnref_expression.hpp"
@@ -19,13 +22,14 @@
 #include "iresearch/parser/constraints/not_null_constraint.hpp"
 #include "iresearch/parser/expression/comparison_expression.hpp"
 #include "iresearch/parser/expression/cast_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
-unique_ptr<SQLStatement>
-PEGTransformerFactory::TransformCreateStatement(PEGTransformer &transformer, const optional<bool> &or_replace,
-                                                const optional<SecretPersistType> &temporary,
-                                                unique_ptr<CreateStatement> create_statement_variation) {
+std::unique_ptr<SQLStatement>
+PEGTransformerFactory::TransformCreateStatement(PEGTransformer &transformer, const std::optional<bool> &or_replace,
+                                                const std::optional<SecretPersistType> &create_persistence,
+                                                std::unique_ptr<CreateStatement> create_statement_variation) {
 	auto result = std::move(create_statement_variation);
 	auto &conflict_policy = result->info->on_conflict;
 	if (or_replace) {
@@ -34,11 +38,14 @@ PEGTransformerFactory::TransformCreateStatement(PEGTransformer &transformer, con
 		}
 		conflict_policy = OnCreateConflict::REPLACE_ON_CONFLICT;
 	}
+	if (create_persistence == SecretPersistType::PERSISTENT && result->info->type != CatalogType::SECRET_ENTRY) {
+		throw ParserException("PERSISTENT is only supported for CREATE SECRET");
+	}
 	if (result->info->type == CatalogType::SECRET_ENTRY) {
 		auto &secret_info = result->info->Cast<CreateSecretInfo>();
-		secret_info.persist_type = temporary ? *temporary : SecretPersistType::DEFAULT;
+		secret_info.persist_type = create_persistence.value_or(SecretPersistType::DEFAULT);
 	}
-	result->info->temporary = temporary && *temporary == SecretPersistType::TEMPORARY;
+	result->info->temporary = create_persistence == SecretPersistType::TEMPORARY;
 	if (result->info->temporary) {
 		// the grammar allows TEMPORARY in front of every create variation - reject it where the entry does not
 		// carry a user-supplied flag, but derives one from the table it belongs to
@@ -66,15 +73,15 @@ SecretPersistType PEGTransformerFactory::TransformTemporaryPersistent(PEGTransfo
 	return SecretPersistType::TEMPORARY;
 }
 
-unique_ptr<CreateStatement> PEGTransformerFactory::TransformCreateTableStmt(
-    PEGTransformer &transformer, const optional<bool> &if_not_exists, const QualifiedName &qualified_name,
-    CreateTableDefinition create_table_definition, const optional<bool> &commit_action,
-    const optional<Identifier> &tablespace_clause) {
-	auto result = make_uniq<CreateStatement>();
+std::unique_ptr<CreateStatement> PEGTransformerFactory::TransformCreateTableStmt(
+    PEGTransformer &transformer, const std::optional<bool> &if_not_exists, const QualifiedName &qualified_name,
+    CreateTableDefinition create_table_definition, const std::optional<bool> &commit_action,
+    const std::optional<Identifier> &tablespace_clause) {
+	auto result = std::make_unique<CreateStatement>();
 	if (qualified_name.Name().empty()) {
 		throw ParserException("Empty table name not supported");
 	}
-	auto info = make_uniq<CreateTableInfo>(qualified_name);
+	auto info = std::make_unique<CreateTableInfo>(qualified_name);
 	if (tablespace_clause) {
 		info->tablespace = *tablespace_clause;
 	} else if (create_table_definition.tablespace) {
@@ -103,11 +110,11 @@ unique_ptr<CreateStatement> PEGTransformerFactory::TransformCreateTableStmt(
 }
 
 CreateTableDefinition
-PEGTransformerFactory::TransformCreateTableAs(PEGTransformer &transformer, optional<ColumnList> identifier_list,
-                                              optional<PartitionSortedOptions> partition_sorted_options,
-                                              optional<case_insensitive_map_t<unique_ptr<ParsedExpression>>> with_list,
-                                              const optional<Identifier> &tablespace_clause,
-                                              unique_ptr<SQLStatement> statement, const optional<bool> &with_data) {
+PEGTransformerFactory::TransformCreateTableAs(PEGTransformer &transformer, std::optional<ColumnList> identifier_list,
+                                              std::optional<PartitionSortedOptions> partition_sorted_options,
+                                              std::optional<case_insensitive_map_t<std::unique_ptr<ParsedExpression>>> with_list,
+                                              const std::optional<Identifier> &tablespace_clause,
+                                              std::unique_ptr<SQLStatement> statement, const std::optional<bool> &with_data) {
 	CreateTableDefinition result;
 	result.tablespace = tablespace_clause;
 	if (identifier_list) {
@@ -123,9 +130,9 @@ PEGTransformerFactory::TransformCreateTableAs(PEGTransformer &transformer, optio
 	if (statement->type != StatementType::SELECT_STATEMENT) {
 		throw ParserException("CREATE TABLE AS requires a SELECT clause");
 	}
-	result.select_statement = unique_ptr_cast<SQLStatement, SelectStatement>(std::move(statement));
+	result.select_statement = irs::utils::downCast<SelectStatement>(std::move(statement));
 	if (with_data && *with_data) {
-		auto limit_modifier = make_uniq<LimitModifier>();
+		auto limit_modifier = std::make_unique<LimitModifier>();
 		limit_modifier->limit = ConstantExpression::Integer(0);
 		result.select_statement->node->modifiers.push_back(std::move(limit_modifier));
 	}
@@ -133,8 +140,9 @@ PEGTransformerFactory::TransformCreateTableAs(PEGTransformer &transformer, optio
 }
 
 ColumnList PEGTransformerFactory::TransformIdentifierList(PEGTransformer &transformer,
-                                                          const vector<Identifier> &identifier) {
+                                                          const std::vector<Identifier> &identifier) {
 	ColumnList result(false, true);
+	result.Reserve(identifier.size());
 	for (auto &name : identifier) {
 		result.AddColumn(ColumnDefinition(name, LogicalType::UNKNOWN));
 	}
@@ -142,9 +150,9 @@ ColumnList PEGTransformerFactory::TransformIdentifierList(PEGTransformer &transf
 }
 
 CreateTableDefinition PEGTransformerFactory::TransformCreateColumnList(
-    PEGTransformer &transformer, optional<ColumnElements> create_table_column_list,
-    optional<PartitionSortedOptions> partition_sorted_options,
-    optional<case_insensitive_map_t<unique_ptr<ParsedExpression>>> with_list) {
+    PEGTransformer &transformer, std::optional<ColumnElements> create_table_column_list,
+    std::optional<PartitionSortedOptions> partition_sorted_options,
+    std::optional<case_insensitive_map_t<std::unique_ptr<ParsedExpression>>> with_list) {
 	// PG-compat: allow `CREATE TABLE t()` with no columns. Indexes /
 	// constraints can attach later; the binder's "at least one physical
 	// column" check is also relaxed.
@@ -176,8 +184,9 @@ bool PEGTransformerFactory::TransformIfNotExists(PEGTransformer &transformer) {
 
 ColumnElements
 PEGTransformerFactory::TransformCreateTableColumnList(PEGTransformer &transformer,
-                                                      vector<CreateTableColumnElement> create_table_column_element) {
+                                                      std::vector<CreateTableColumnElement> create_table_column_element) {
 	ColumnElements result;
+	result.columns.Reserve(create_table_column_element.size());
 	for (auto &column_element : create_table_column_element) {
 		if (column_element.column_definition) {
 			auto &column_result = *column_element.column_definition;
@@ -193,11 +202,11 @@ PEGTransformerFactory::TransformCreateTableColumnList(PEGTransformer &transforme
 				result.constraints.push_back(std::move(constraint));
 			}
 			for (auto &constraint_type : column_result.constraint_types) {
-				unique_ptr<Constraint> made;
+				std::unique_ptr<Constraint> made;
 				if (constraint_type.type == ConstraintType::NOT_NULL) {
-					made = make_uniq<NotNullConstraint>(column_index);
+					made = std::make_unique<NotNullConstraint>(column_index);
 				} else if (constraint_type.type == ConstraintType::UNIQUE) {
-					made = make_uniq<UniqueConstraint>(column_index, column_result.column_definition.GetName(),
+					made = std::make_unique<UniqueConstraint>(column_index, column_result.column_definition.GetName(),
 					                                   constraint_type.is_primary_key, constraint_type.check_mode);
 				}
 				if (!made) {
@@ -221,43 +230,43 @@ CreateTableColumnElement
 PEGTransformerFactory::TransformCreateTableColumnDefinition(PEGTransformer &transformer,
                                                             ConstraintColumnDefinition column_definition) {
 	CreateTableColumnElement result;
-	result.column_definition = make_uniq<ConstraintColumnDefinition>(std::move(column_definition));
+	result.column_definition = std::make_unique<ConstraintColumnDefinition>(std::move(column_definition));
 	return result;
 }
 
 CreateTableColumnElement
 PEGTransformerFactory::TransformCreateTableConstraint(PEGTransformer &transformer,
-                                                      unique_ptr<Constraint> top_level_constraint) {
+                                                      std::unique_ptr<Constraint> top_level_constraint) {
 	CreateTableColumnElement result;
 	result.constraint = std::move(top_level_constraint);
 	return result;
 }
 
 QualifiedName PEGTransformerFactory::TransformIdentifierOrStringLiteral(PEGTransformer &transformer,
-                                                                        const string &child) {
+                                                                        const std::string &child) {
 	return QualifiedName(Identifier(child));
 }
 
-Identifier PEGTransformerFactory::TransformColLabelIdentifier(PEGTransformer &transformer, const string &col_label) {
+Identifier PEGTransformerFactory::TransformColLabelIdentifier(PEGTransformer &transformer, const std::string &col_label) {
 	return Identifier(col_label);
 }
 
 Identifier PEGTransformerFactory::TransformStringLiteralIdentifier(PEGTransformer &transformer,
-                                                                   const string &string_literal) {
+                                                                   const std::string &string_literal) {
 	return Identifier(string_literal);
 }
 
-vector<string> PEGTransformerFactory::TransformDottedIdentifier(PEGTransformer &transformer,
+std::vector<std::string> PEGTransformerFactory::TransformDottedIdentifier(PEGTransformer &transformer,
                                                                 const Identifier &identifier,
-                                                                const optional<vector<string>> &dot_col_label) {
-	vector<string> parts {identifier.GetIdentifierName()};
+                                                                const std::optional<std::vector<std::string>> &dot_col_label) {
+	std::vector<std::string> parts {identifier.GetIdentifierName()};
 	if (dot_col_label) {
 		parts.insert(parts.end(), dot_col_label->begin(), dot_col_label->end());
 	}
 	return parts;
 }
 
-string PEGTransformerFactory::TransformDotColLabel(PEGTransformer &transformer, const string &col_label) {
+std::string PEGTransformerFactory::TransformDotColLabel(PEGTransformer &transformer, const std::string &col_label) {
 	return col_label;
 }
 
@@ -273,7 +282,7 @@ bool PEGTransformerFactory::TransformSerialType(LogicalType &type) {
 	if (!type_expr.GetQualifiedName().Schema().empty()) {
 		return false;
 	}
-	auto type_name = type_expr.GetTypeName().GetIdentifierName();
+	const auto &type_name = type_expr.GetTypeName().GetIdentifierName();
 	if (type_name == "serial" || type_name == "serial4") {
 		type = LogicalType::INTEGER;
 	} else if (type_name == "bigserial" || type_name == "serial8") {
@@ -287,8 +296,8 @@ bool PEGTransformerFactory::TransformSerialType(LogicalType &type) {
 }
 
 ConstraintColumnDefinition PEGTransformerFactory::TransformColumnDefinition(
-    PEGTransformer &transformer, const Identifier &identifier, const optional<LogicalType> &type,
-    optional<GeneratedColumnDefinition> generated_column, optional<vector<ColumnConstraintEntry>> column_constraint) {
+    PEGTransformer &transformer, const Identifier &identifier, const std::optional<LogicalType> &type,
+    std::optional<GeneratedColumnDefinition> generated_column, std::optional<std::vector<ColumnConstraintEntry>> column_constraint) {
 	auto qualified_name = QualifiedName(identifier);
 	bool has_type = type.has_value();
 	bool has_generated = generated_column && generated_column->expr != nullptr;
@@ -327,7 +336,7 @@ ConstraintColumnDefinition PEGTransformerFactory::TransformColumnDefinition(
 				compression_level = cc_entry.compression_level;
 				if (compression_type == CompressionType::COMPRESSION_AUTO) {
 					throw ParserException("Unrecognized option for column compression, expected none, uncompressed, "
-					                      "rle, dictionary, pfor, bitpacking, fsst, chimp, patas, zstd, alp, alprd or "
+					                      "rle, dictionary, pfor, bitpacking, fsst, zstd, alp, alprd or "
 					                      "roaring");
 				}
 			} else if (cc_entry.constraint_name == "ForeignKeyConstraint") {
@@ -359,7 +368,7 @@ ConstraintColumnDefinition PEGTransformerFactory::TransformColumnDefinition(
 			                      qualified_name.Name());
 		}
 		if (column_type != LogicalType::ANY) {
-			generated.expr = make_uniq<CastExpression>(column_type, std::move(generated.expr));
+			generated.expr = std::make_unique<CastExpression>(column_type, std::move(generated.expr));
 		}
 		if (generated.expr->HasSubquery()) {
 			throw ParserException("Expression of generated column %s contains a subquery, which isn't allowed",
@@ -407,9 +416,9 @@ ConstraintColumnDefinition PEGTransformerFactory::TransformColumnDefinition(
 }
 
 GeneratedColumnDefinition PEGTransformerFactory::TransformGeneratedColumn(PEGTransformer &transformer,
-                                                                          const optional<bool> &generated_always,
-                                                                          unique_ptr<ParsedExpression> expression,
-                                                                          const optional<bool> &generated_column_type) {
+                                                                          const std::optional<bool> &generated_always,
+                                                                          std::unique_ptr<ParsedExpression> expression,
+                                                                          const std::optional<bool> &generated_column_type) {
 	if (generated_always && !*generated_always) {
 		throw ParserException("for a generated column, GENERATED ALWAYS must be specified");
 	}
@@ -423,7 +432,7 @@ GeneratedColumnDefinition PEGTransformerFactory::TransformGeneratedColumn(PEGTra
 }
 
 ColumnConstraintEntry PEGTransformerFactory::TransformDefaultValue(PEGTransformer &transformer,
-                                                                   unique_ptr<ParsedExpression> column_default_expr) {
+                                                                   std::unique_ptr<ParsedExpression> column_default_expr) {
 	ColumnConstraintEntry entry;
 	entry.constraint_name = "DefaultValue";
 	entry.expression = std::move(column_default_expr);
@@ -435,41 +444,41 @@ Identifier PEGTransformerFactory::TransformConstraintNameClause(PEGTransformer &
 	return identifier;
 }
 
-unique_ptr<Constraint>
+std::unique_ptr<Constraint>
 PEGTransformerFactory::TransformTopLevelConstraint(PEGTransformer &transformer,
-                                                   const optional<Identifier> &constraint_name_clause,
-                                                   unique_ptr<Constraint> top_level_constraint_list) {
+                                                   const std::optional<Identifier> &constraint_name_clause,
+                                                   std::unique_ptr<Constraint> top_level_constraint_list) {
 	if (constraint_name_clause) {
 		top_level_constraint_list->constraint_name = constraint_name_clause->GetIdentifierName();
 	}
 	return top_level_constraint_list;
 }
 
-unique_ptr<Constraint> PEGTransformerFactory::TransformTopCheckConstraint(PEGTransformer &transformer,
+std::unique_ptr<Constraint> PEGTransformerFactory::TransformTopCheckConstraint(PEGTransformer &transformer,
                                                                           ColumnConstraintEntry check_constraint) {
 	return std::move(check_constraint.constraint);
 }
 
-unique_ptr<Constraint>
+std::unique_ptr<Constraint>
 PEGTransformerFactory::TransformTopPrimaryKeyConstraint(PEGTransformer &transformer,
-                                                        const vector<string> &column_id_list,
-                                                        const optional<ConstraintCheckMode> &constraint_timing) {
+                                                        const std::vector<std::string> &column_id_list,
+                                                        const std::optional<ConstraintCheckMode> &constraint_timing) {
 	auto check_mode = constraint_timing.value_or(ConstraintCheckMode::DEFAULT);
-	return make_uniq<UniqueConstraint>(StringsToIdentifiers(column_id_list), true, check_mode);
+	return std::make_unique<UniqueConstraint>(StringsToIdentifiers(column_id_list), true, check_mode);
 }
 
-unique_ptr<Constraint>
-PEGTransformerFactory::TransformTopUniqueConstraint(PEGTransformer &transformer, const vector<string> &column_id_list,
-                                                    const optional<ConstraintCheckMode> &constraint_timing) {
+std::unique_ptr<Constraint>
+PEGTransformerFactory::TransformTopUniqueConstraint(PEGTransformer &transformer, const std::vector<std::string> &column_id_list,
+                                                    const std::optional<ConstraintCheckMode> &constraint_timing) {
 	auto check_mode = constraint_timing.value_or(ConstraintCheckMode::DEFAULT);
-	return make_uniq<UniqueConstraint>(StringsToIdentifiers(column_id_list), false, check_mode);
+	return std::make_unique<UniqueConstraint>(StringsToIdentifiers(column_id_list), false, check_mode);
 }
 
 ColumnConstraintEntry
 PEGTransformerFactory::TransformNamedColumnConstraint(PEGTransformer &transformer,
                                                       const Identifier &constraint_name_clause,
                                                       ColumnConstraintEntry column_constraint_element) {
-	string name(constraint_name_clause.GetIdentifierName());
+	std::string name(constraint_name_clause.GetIdentifierName());
 	if (column_constraint_element.constraint) {
 		column_constraint_element.constraint->constraint_name = std::move(name);
 	} else if (column_constraint_element.constraint_type_info.type != ConstraintType::INVALID) {
@@ -479,18 +488,18 @@ PEGTransformerFactory::TransformNamedColumnConstraint(PEGTransformer &transforme
 }
 
 ColumnConstraintEntry PEGTransformerFactory::TransformCheckConstraint(PEGTransformer &transformer,
-                                                                      unique_ptr<ParsedExpression> expression) {
+                                                                      std::unique_ptr<ParsedExpression> expression) {
 	if (expression->HasSubquery()) {
 		throw ParserException("subqueries prohibited in CHECK constraints");
 	}
 	ColumnConstraintEntry entry;
 	entry.constraint_name = "CheckConstraint";
-	entry.constraint = make_uniq<CheckConstraint>(std::move(expression));
+	entry.constraint = std::make_unique<CheckConstraint>(std::move(expression));
 	return entry;
 }
 
-unique_ptr<Constraint> PEGTransformerFactory::TransformTopForeignKeyConstraint(
-    PEGTransformer &transformer, const vector<string> &column_id_list, ColumnConstraintEntry foreign_key_constraint) {
+std::unique_ptr<Constraint> PEGTransformerFactory::TransformTopForeignKeyConstraint(
+    PEGTransformer &transformer, const std::vector<std::string> &column_id_list, ColumnConstraintEntry foreign_key_constraint) {
 	auto &fk_constraint = foreign_key_constraint.constraint->Cast<ForeignKeyConstraint>();
 	fk_constraint.fk_columns = StringsToIdentifiers(column_id_list);
 	if (!fk_constraint.pk_columns.empty() && fk_constraint.fk_columns.size() != fk_constraint.pk_columns.size()) {
@@ -499,12 +508,12 @@ unique_ptr<Constraint> PEGTransformerFactory::TransformTopForeignKeyConstraint(
 	return std::move(foreign_key_constraint.constraint);
 }
 
-vector<string> PEGTransformerFactory::TransformColumnIdList(PEGTransformer &transformer,
-                                                            const vector<Identifier> &col_id) {
+std::vector<std::string> PEGTransformerFactory::TransformColumnIdList(PEGTransformer &transformer,
+                                                            const std::vector<Identifier> &col_id) {
 	return IdentifiersToStrings(col_id);
 }
 
-static uint8_t TransformCompressionLevel(optional<vector<unique_ptr<ParsedExpression>>> &expression) {
+static uint8_t TransformCompressionLevel(std::optional<std::vector<std::unique_ptr<ParsedExpression>>> &expression) {
 	uint8_t compression_level = 0;
 	if (!expression) {
 		return compression_level;
@@ -521,7 +530,7 @@ static uint8_t TransformCompressionLevel(optional<vector<unique_ptr<ParsedExpres
 			throw ParserException("Compression option must be written as name = value, got '%s'", option->ToString());
 		}
 		auto name =
-		    StringUtil::Lower(comparison.Left().Cast<ColumnRefExpression>().GetColumnName().GetIdentifierName());
+		    absl::AsciiStrToLower(comparison.Left().Cast<ColumnRefExpression>().GetColumnName().GetIdentifierName());
 		auto value = comparison.Right().Cast<ConstantExpression>().GetLiteral().ToValue();
 		if (name != "compression_level") {
 			throw ParserException("Unknown compression option '%s', expected compression_level", name);
@@ -542,12 +551,12 @@ static uint8_t TransformCompressionLevel(optional<vector<unique_ptr<ParsedExpres
 }
 
 static CompressionType TransformCompressionName(const Identifier &col_id_or_string) {
-	return EnumUtil::FromString<CompressionType>(StringUtil::Lower(col_id_or_string.GetIdentifierName()));
+	return EnumFromString<CompressionType>(absl::AsciiStrToLower(col_id_or_string.GetIdentifierName()));
 }
 
 ColumnConstraintEntry
 PEGTransformerFactory::TransformColumnCompression(PEGTransformer &transformer, const Identifier &col_id_or_string,
-                                                  optional<vector<unique_ptr<ParsedExpression>>> expression) {
+                                                  std::optional<std::vector<std::unique_ptr<ParsedExpression>>> expression) {
 	ColumnConstraintEntry entry;
 	entry.constraint_name = "ColumnCompression";
 	entry.compression_type = TransformCompressionName(col_id_or_string);
@@ -555,22 +564,22 @@ PEGTransformerFactory::TransformColumnCompression(PEGTransformer &transformer, c
 	return entry;
 }
 
-unique_ptr<AlterTableInfo>
+std::unique_ptr<AlterTableInfo>
 PEGTransformerFactory::TransformSetCompressionCodec(PEGTransformer &transformer, const Identifier &col_id_or_string,
-                                                    optional<vector<unique_ptr<ParsedExpression>>> expression) {
+                                                    std::optional<std::vector<std::unique_ptr<ParsedExpression>>> expression) {
 	auto compression_type = TransformCompressionName(col_id_or_string);
 	auto compression_level = TransformCompressionLevel(expression);
-	return make_uniq<SetColumnCompressionInfo>(AlterEntryData(), Identifier(), compression_type, compression_level);
+	return std::make_unique<SetColumnCompressionInfo>(AlterEntryData(), Identifier(), compression_type, compression_level);
 }
 
-unique_ptr<AlterTableInfo> PEGTransformerFactory::TransformSetCompressionDefault(PEGTransformer &transformer) {
-	return make_uniq<SetColumnCompressionInfo>(AlterEntryData(), Identifier(), CompressionType::COMPRESSION_AUTO, 0);
+std::unique_ptr<AlterTableInfo> PEGTransformerFactory::TransformSetCompressionDefault(PEGTransformer &transformer) {
+	return std::make_unique<SetColumnCompressionInfo>(AlterEntryData(), Identifier(), CompressionType::COMPRESSION_AUTO, 0);
 }
 
 ColumnConstraintEntry PEGTransformerFactory::TransformForeignKeyConstraint(PEGTransformer &transformer,
-                                                                           unique_ptr<BaseTableRef> base_table_name,
-                                                                           const optional<vector<string>> &column_list,
-                                                                           const optional<KeyActions> &key_actions) {
+                                                                           std::unique_ptr<BaseTableRef> base_table_name,
+                                                                           const std::optional<std::vector<std::string>> &column_list,
+                                                                           const std::optional<KeyActions> &key_actions) {
 	ForeignKeyInfo fk_info;
 	fk_info.schema = base_table_name->GetQualifiedName().Schema();
 	fk_info.table = base_table_name->Table();
@@ -578,17 +587,17 @@ ColumnConstraintEntry PEGTransformerFactory::TransformForeignKeyConstraint(PEGTr
 
 	ColumnConstraintEntry entry;
 	entry.constraint_name = "ForeignKeyConstraint";
-	vector<Identifier> columns;
+	std::vector<Identifier> columns;
 	if (column_list) {
 		columns = StringsToIdentifiers(*column_list);
 	}
-	entry.constraint = make_uniq<ForeignKeyConstraint>(columns, vector<Identifier>(), fk_info);
+	entry.constraint = std::make_unique<ForeignKeyConstraint>(columns, std::vector<Identifier>(), fk_info);
 	return entry;
 }
 
 KeyActions PEGTransformerFactory::TransformUpdateFirstKeyActions(PEGTransformer &transformer,
-                                                                 const string &update_action,
-                                                                 const optional<string> &delete_action) {
+                                                                 const std::string &update_action,
+                                                                 const std::optional<std::string> &delete_action) {
 	KeyActions result;
 	result.update_action = update_action;
 	if (delete_action) {
@@ -598,8 +607,8 @@ KeyActions PEGTransformerFactory::TransformUpdateFirstKeyActions(PEGTransformer 
 }
 
 KeyActions PEGTransformerFactory::TransformDeleteFirstKeyActions(PEGTransformer &transformer,
-                                                                 const string &delete_action,
-                                                                 const optional<string> &update_action) {
+                                                                 const std::string &delete_action,
+                                                                 const std::optional<std::string> &update_action) {
 	KeyActions result;
 	result.delete_action = delete_action;
 	if (update_action) {
@@ -608,37 +617,37 @@ KeyActions PEGTransformerFactory::TransformDeleteFirstKeyActions(PEGTransformer 
 	return result;
 }
 
-string PEGTransformerFactory::TransformUpdateAction(PEGTransformer &transformer, const string &key_action) {
+std::string PEGTransformerFactory::TransformUpdateAction(PEGTransformer &transformer, const std::string &key_action) {
 	return key_action;
 }
 
-string PEGTransformerFactory::TransformDeleteAction(PEGTransformer &transformer, const string &key_action) {
+std::string PEGTransformerFactory::TransformDeleteAction(PEGTransformer &transformer, const std::string &key_action) {
 	return key_action;
 }
 
-string PEGTransformerFactory::TransformNoKeyAction(PEGTransformer &transformer) {
+std::string PEGTransformerFactory::TransformNoKeyAction(PEGTransformer &transformer) {
 	return "NoKeyAction";
 }
 
-string PEGTransformerFactory::TransformRestrictKeyAction(PEGTransformer &transformer) {
+std::string PEGTransformerFactory::TransformRestrictKeyAction(PEGTransformer &transformer) {
 	return "Restrict";
 }
 
-string PEGTransformerFactory::TransformCascadeKeyAction(PEGTransformer &transformer) {
+std::string PEGTransformerFactory::TransformCascadeKeyAction(PEGTransformer &transformer) {
 	throw ParserException("FOREIGN KEY constraints cannot use CASCADE, SET NULL or SET DEFAULT");
 }
 
-string PEGTransformerFactory::TransformSetNullKeyAction(PEGTransformer &transformer) {
+std::string PEGTransformerFactory::TransformSetNullKeyAction(PEGTransformer &transformer) {
 	throw ParserException("FOREIGN KEY constraints cannot use CASCADE, SET NULL or SET DEFAULT");
 }
 
-string PEGTransformerFactory::TransformSetDefaultKeyAction(PEGTransformer &transformer) {
+std::string PEGTransformerFactory::TransformSetDefaultKeyAction(PEGTransformer &transformer) {
 	throw ParserException("FOREIGN KEY constraints cannot use CASCADE, SET NULL or SET DEFAULT");
 }
 
 ColumnConstraintEntry
 PEGTransformerFactory::TransformPrimaryKeyConstraint(PEGTransformer &transformer,
-                                                     const optional<ConstraintCheckMode> &constraint_timing) {
+                                                     const std::optional<ConstraintCheckMode> &constraint_timing) {
 	ColumnConstraintEntry entry;
 	entry.constraint_name = "PrimaryKeyConstraint";
 	entry.constraint_type_info = {true, ConstraintType::UNIQUE,
@@ -648,7 +657,7 @@ PEGTransformerFactory::TransformPrimaryKeyConstraint(PEGTransformer &transformer
 
 ColumnConstraintEntry
 PEGTransformerFactory::TransformUniqueConstraint(PEGTransformer &transformer,
-                                                 const optional<ConstraintCheckMode> &constraint_timing) {
+                                                 const std::optional<ConstraintCheckMode> &constraint_timing) {
 	ColumnConstraintEntry entry;
 	entry.constraint_name = "UniqueConstraint";
 	entry.constraint_type_info = {false, ConstraintType::UNIQUE,
@@ -682,9 +691,10 @@ ColumnConstraintEntry PEGTransformerFactory::TransformNotNullConstraint(PEGTrans
 }
 
 ColumnConstraintEntry PEGTransformerFactory::TransformColumnCollation(PEGTransformer &transformer,
-                                                                      const vector<string> &dotted_identifier) {
-	string collation = StringUtil::Join(dotted_identifier, ".");
-	auto expr = ConstantExpression::String(collation);
+                                                                      const std::vector<std::string> &dotted_identifier) {
+	const bool in_pg_catalog = dotted_identifier.size() == 2 && dotted_identifier[0] == "pg_catalog";
+	auto expr = ConstantExpression::String(in_pg_catalog ? dotted_identifier[1]
+	                                                     : absl::StrJoin(dotted_identifier, "."));
 	expr->SetAlias("collation");
 	ColumnConstraintEntry entry;
 	entry.constraint_name = "ColumnCollation";
@@ -737,21 +747,21 @@ void PEGTransformerFactory::VerifyColumnRefs(const ParsedExpression &expr) {
 	});
 }
 
-vector<unique_ptr<ParsedExpression>>
+std::vector<std::unique_ptr<ParsedExpression>>
 PEGTransformerFactory::TransformPartitionOptions(PEGTransformer &transformer,
-                                                 vector<unique_ptr<ParsedExpression>> expression) {
+                                                 std::vector<std::unique_ptr<ParsedExpression>> expression) {
 	return expression;
 }
 
-vector<unique_ptr<ParsedExpression>>
-PEGTransformerFactory::TransformSortedOptions(PEGTransformer &transformer,
-                                              vector<unique_ptr<ParsedExpression>> expression) {
-	return expression;
+std::vector<OrderByNode> PEGTransformerFactory::TransformSortedOptions(PEGTransformer &transformer,
+                                                                  std::vector<OrderByNode> order_by_expression) {
+	return order_by_expression;
 }
 
-PartitionSortedOptions PEGTransformerFactory::TransformPartitionOptSortedOptions(
-    PEGTransformer &transformer, vector<unique_ptr<ParsedExpression>> partition_options,
-    optional<vector<unique_ptr<ParsedExpression>>> sorted_options) {
+PartitionSortedOptions
+PEGTransformerFactory::TransformPartitionOptSortedOptions(PEGTransformer &transformer,
+                                                          std::vector<std::unique_ptr<ParsedExpression>> partition_options,
+                                                          std::optional<std::vector<OrderByNode>> sorted_options) {
 	PartitionSortedOptions result;
 	result.partition_keys = std::move(partition_options);
 	if (sorted_options) {
@@ -761,8 +771,8 @@ PartitionSortedOptions PEGTransformerFactory::TransformPartitionOptSortedOptions
 }
 
 PartitionSortedOptions PEGTransformerFactory::TransformSortedOptPartitionOptions(
-    PEGTransformer &transformer, vector<unique_ptr<ParsedExpression>> sorted_options,
-    optional<vector<unique_ptr<ParsedExpression>>> partition_options) {
+    PEGTransformer &transformer, std::vector<OrderByNode> sorted_options,
+    std::optional<std::vector<std::unique_ptr<ParsedExpression>>> partition_options) {
 	PartitionSortedOptions result;
 	result.sort_keys = std::move(sorted_options);
 	if (partition_options) {

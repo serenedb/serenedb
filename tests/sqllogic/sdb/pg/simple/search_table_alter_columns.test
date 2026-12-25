@@ -195,7 +195,7 @@ id	n	d	nt	dt
 statement error
 ALTER TABLE sac ALTER COLUMN c TYPE INT USING 10 / (c - 400);
 ----
-db error: ERROR: Division by zero in expression (10 // (c - 400)). Use TRY(...) to return NULL for this expression, or SET error_on_division_by_zero=false to return NULL for all divisions by zero.
+db error: ERROR: Division by zero in expression (10 // (c - 400)). Use TRY(...) to return NULL for this expression.
 
 
 query

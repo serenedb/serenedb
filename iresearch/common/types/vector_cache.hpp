@@ -11,7 +11,7 @@
 #include "iresearch/common/optional_idx.hpp"
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/types/vector_buffer.hpp"
-#include "iresearch/common/vector.hpp"
+#include <vector>
 
 namespace duckdb {
 class Allocator;
@@ -31,7 +31,7 @@ public:
 	DUCKDB_API VectorCache &operator=(VectorCache &&other) noexcept;
 
 private:
-	unique_ptr<VectorCacheEntry> cache_entry;
+	std::unique_ptr<VectorCacheEntry> cache_entry;
 
 public:
 	void ResetFromCache(Vector &result) const;

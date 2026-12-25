@@ -1,0 +1,72 @@
+statement ok
+CREATE TABLE wrpk (a bigint, b bigint);
+
+
+statement ok
+INSERT INTO wrpk VALUES (1, 1), (1, 2), (2, 2), (2, 2), (3, NULL), (3, NULL), (NULL, 4);
+
+
+query
+SELECT a, b,
+       sum(a) OVER (PARTITION BY a, b ORDER BY b RANGE BETWEEN 1 PRECEDING AND 1 FOLLOWING) AS around,
+       sum(a) OVER (PARTITION BY a, b ORDER BY b RANGE BETWEEN 1 FOLLOWING AND 2 FOLLOWING) AS after,
+       sum(a) OVER (PARTITION BY a, b ORDER BY b RANGE BETWEEN 2 PRECEDING AND 1 PRECEDING) AS before,
+       count(*) OVER (PARTITION BY a, b ORDER BY b RANGE BETWEEN UNBOUNDED PRECEDING AND 1 FOLLOWING) AS up_to,
+       count(*) OVER (PARTITION BY a, b ORDER BY b DESC RANGE BETWEEN 1 PRECEDING AND UNBOUNDED FOLLOWING) AS down
+FROM wrpk
+ORDER BY a, b;
+----
+a	b	around	after	before	up_to	down
+1	1	1	NULL	NULL	1	1
+1	2	1	NULL	NULL	1	1
+2	2	4	NULL	NULL	2	2
+2	2	4	NULL	NULL	2	2
+3	NULL	6	6	6	2	2
+3	NULL	6	6	6	2	2
+NULL	4	NULL	NULL	NULL	1	1
+
+
+query
+SELECT a, sum(a) OVER (PARTITION BY a, b ORDER BY b RANGE BETWEEN 1 FOLLOWING AND 2 FOLLOWING) AS after
+FROM wrpk
+WHERE a = b
+ORDER BY a;
+----
+a	after
+1	NULL
+2	NULL
+2	NULL
+
+
+query
+SELECT a, count(*) OVER (PARTITION BY a ORDER BY a + 1 RANGE BETWEEN 0 PRECEDING AND 0 FOLLOWING) AS same
+FROM wrpk
+ORDER BY a;
+----
+a	same
+1	2
+1	2
+2	2
+2	2
+3	2
+3	2
+NULL	1
+
+
+query
+SELECT a, b,
+       sum(a) OVER (PARTITION BY a, b ORDER BY b GROUPS BETWEEN 1 PRECEDING AND 1 FOLLOWING) AS groups,
+       sum(a) OVER (PARTITION BY a, b ORDER BY b GROUPS BETWEEN 1 FOLLOWING AND 2 FOLLOWING) AS groups_after,
+       sum(a) OVER (PARTITION BY a, b ORDER BY b RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS peers,
+       rank() OVER (PARTITION BY a, b ORDER BY b) AS rank
+FROM wrpk
+ORDER BY a, b;
+----
+a	b	groups	groups_after	peers	rank
+1	1	1	NULL	1	1
+1	2	1	NULL	1	1
+2	2	4	NULL	4	1
+2	2	4	NULL	4	1
+3	NULL	6	NULL	6	1
+3	NULL	6	NULL	6	1
+NULL	4	NULL	NULL	NULL	1

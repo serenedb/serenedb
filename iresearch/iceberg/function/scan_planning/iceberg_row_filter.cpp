@@ -27,15 +27,17 @@ static void ValidateRowFilter(const ParsedExpression &expression) {
 	                                            [](const ParsedExpression &child) { ValidateRowFilter(child); });
 }
 
-unique_ptr<Expression> IcebergRowFilter::Bind(ClientContext &context, const string &sql, const LogicalType &schema) {
+std::unique_ptr<Expression> IcebergRowFilter::Bind(ClientContext &context, const std::string &sql, const LogicalType &schema) {
 	auto expressions = Parser::GetBuiltinParser().ParseExpressionList(sql);
 	if (expressions.size() != 1) {
 		throw BinderException("Iceberg row_filter requires exactly one Boolean expression");
 	}
 	ValidateRowFilter(*expressions[0]);
 	auto binder = Binder::CreateBinder(context);
-	vector<Identifier> names;
-	vector<LogicalType> types;
+	std::vector<Identifier> names;
+	std::vector<LogicalType> types;
+	names.reserve(StructType::GetChildTypes(schema).size());
+	types.reserve(StructType::GetChildTypes(schema).size());
 	for (auto &field : StructType::GetChildTypes(schema)) {
 		names.push_back(field.first);
 		types.push_back(field.second);
@@ -50,10 +52,10 @@ unique_ptr<Expression> IcebergRowFilter::Bind(ClientContext &context, const stri
 }
 
 TableFilterSet IcebergRowFilter::TableFilters(ClientContext &context, const Expression &expression,
-                                              const vector<ColumnIndex> &columns, bool &always_false) {
+                                              const std::vector<ColumnIndex> &columns, bool &always_false) {
 	FilterCombiner combiner(context);
 	always_false = false;
-	vector<unique_ptr<Expression>> predicates;
+	std::vector<std::unique_ptr<Expression>> predicates;
 	predicates.push_back(expression.Copy());
 	LogicalFilter::SplitPredicates(predicates);
 	for (auto &predicate : predicates) {
@@ -62,7 +64,7 @@ TableFilterSet IcebergRowFilter::TableFilters(ClientContext &context, const Expr
 			return TableFilterSet();
 		}
 	}
-	vector<FilterPushdownResult> results;
+	std::vector<FilterPushdownResult> results;
 	return combiner.GenerateTableScanFilters(columns, results);
 }
 

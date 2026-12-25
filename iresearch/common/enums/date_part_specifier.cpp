@@ -1,11 +1,14 @@
 #include "iresearch/common/enums/date_part_specifier.hpp"
 #include "iresearch/common/string_util.hpp"
+#include "iresearch/common/exception.hpp"
 #include "iresearch/common/exception/conversion_exception.hpp"
+
+#include <absl/strings/ascii.h>
 
 namespace duckdb {
 
 bool TryGetDatePartSpecifier(std::string_view specifier_p, DatePartSpecifier &result) {
-	auto specifier = StringUtil::Lower(specifier_p);
+	auto specifier = absl::AsciiStrToLower(specifier_p);
 	if (specifier == "year" || specifier == "yr" || specifier == "y" || specifier == "years" || specifier == "yrs") {
 		result = DatePartSpecifier::YEAR;
 	} else if (specifier == "month" || specifier == "mon" || specifier == "months" || specifier == "mons") {
@@ -80,6 +83,62 @@ DatePartSpecifier GetDatePartSpecifier(std::string_view specifier) {
 		throw ConversionException("extract specifier \"%s\" not recognized", specifier);
 	}
 	return result;
+}
+
+std::string_view DatePartUnaryFunctionName(DatePartSpecifier part) {
+	switch (part) {
+	case DatePartSpecifier::YEAR:
+		return "year";
+	case DatePartSpecifier::MONTH:
+		return "month";
+	case DatePartSpecifier::DAY:
+		return "day";
+	case DatePartSpecifier::DECADE:
+		return "decade";
+	case DatePartSpecifier::CENTURY:
+		return "century";
+	case DatePartSpecifier::MILLENNIUM:
+		return "millennium";
+	case DatePartSpecifier::MICROSECONDS:
+		return "microsecond";
+	case DatePartSpecifier::MILLISECONDS:
+		return "millisecond";
+	case DatePartSpecifier::SECOND:
+		return "second";
+	case DatePartSpecifier::MINUTE:
+		return "minute";
+	case DatePartSpecifier::HOUR:
+		return "hour";
+	case DatePartSpecifier::DOW:
+		return "dayofweek";
+	case DatePartSpecifier::ISODOW:
+		return "isodow";
+	case DatePartSpecifier::WEEK:
+		return "week";
+	case DatePartSpecifier::ISOYEAR:
+		return "isoyear";
+	case DatePartSpecifier::QUARTER:
+		return "quarter";
+	case DatePartSpecifier::DOY:
+		return "dayofyear";
+	case DatePartSpecifier::YEARWEEK:
+		return "yearweek";
+	case DatePartSpecifier::ERA:
+		return "era";
+	case DatePartSpecifier::TIMEZONE:
+		return "timezone";
+	case DatePartSpecifier::TIMEZONE_HOUR:
+		return "timezone_hour";
+	case DatePartSpecifier::TIMEZONE_MINUTE:
+		return "timezone_minute";
+	case DatePartSpecifier::EPOCH:
+		return "epoch";
+	case DatePartSpecifier::JULIAN_DAY:
+		return "julian";
+	case DatePartSpecifier::INVALID:
+		break;
+	}
+	throw InternalException("Unrecognized DatePartSpecifier in DatePartUnaryFunctionName");
 }
 
 } // namespace duckdb

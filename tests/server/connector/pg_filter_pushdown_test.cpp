@@ -43,7 +43,7 @@ FilterPushdown::Config PostgresConfig() {
     dbconnector::query::Dialect::Postgres, "'\\x", "'::BYTEA", "C");
 }
 
-std::string Rendered(duckdb::unique_ptr<duckdb::Expression> expr) {
+std::string Rendered(std::unique_ptr<duckdb::Expression> expr) {
   const duckdb::ExpressionFilter filter{std::move(expr)};
   return FilterPushdown::TransformFilter(PostgresConfig(), "name", filter, 0);
 }
@@ -51,15 +51,15 @@ std::string Rendered(duckdb::unique_ptr<duckdb::Expression> expr) {
 std::string Compared(duckdb::ExpressionType type, duckdb::Value constant) {
   const auto column_type = constant.type();
   return Rendered(duckdb::BoundComparisonExpression::Create(
-    type, duckdb::make_uniq<duckdb::BoundReferenceExpression>(column_type, 0),
-    duckdb::make_uniq<duckdb::BoundConstantExpression>(std::move(constant))));
+    type, std::make_unique<duckdb::BoundReferenceExpression>(column_type, 0),
+    std::make_unique<duckdb::BoundConstantExpression>(std::move(constant))));
 }
 
 std::string In(std::vector<duckdb::Value> constants) {
   const auto column_type = constants.front().type();
   return Rendered(duckdb::ExpressionFilter::CreateInExpression(
-    duckdb::make_uniq<duckdb::BoundReferenceExpression>(column_type, 0),
-    duckdb::vector<duckdb::Value>{constants.begin(), constants.end()}));
+    std::make_unique<duckdb::BoundReferenceExpression>(column_type, 0),
+    std::vector<duckdb::Value>{constants.begin(), constants.end()}));
 }
 
 TEST(PgFilterPushdownTest,

@@ -1,4 +1,9 @@
 #include "iresearch/postgres/storage/postgres_index_set.hpp"
+
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+#include <absl/strings/str_replace.h>
+
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/catalog/catalog.hpp"
 #include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
@@ -14,26 +19,25 @@
 
 namespace duckdb {
 
-PostgresIndexSet::PostgresIndexSet(PostgresSchemaEntry &schema, unique_ptr<PostgresResultSlice> index_result_p)
+PostgresIndexSet::PostgresIndexSet(PostgresSchemaEntry &schema, std::unique_ptr<PostgresResultSlice> index_result_p)
     : PostgresInSchemaSet(schema, !index_result_p), index_result(std::move(index_result_p)) {
 }
 
-string PostgresIndexSet::GetInitializeQuery(const vector<string> &schemas, const string &index_name) {
-	string base_query = R"(
+std::string PostgresIndexSet::GetInitializeQuery(const std::vector<std::string> &schemas, std::string_view index_name) {
+	constexpr std::string_view base_query = R"(
 SELECT pg_namespace.oid, tablename, indexname
 FROM pg_indexes
 JOIN pg_namespace ON (schemaname=nspname)
 ${CONDITION}
 ORDER BY pg_namespace.oid;
 )";
-	string condition;
-	if (schemas.size() > 0) {
-		condition += "WHERE pg_namespace.nspname IN (" + PostgresUtils::WriteLiteralsCommaSeparated(schemas) + ")";
-		if (!index_name.empty()) {
-			condition += " AND indexname=" + PostgresUtils::WriteLiteral(index_name);
-		}
-	}
-	return StringUtil::Replace(base_query, "${CONDITION}", condition);
+	const bool has_schemas = !schemas.empty();
+	const bool has_index = has_schemas && !index_name.empty();
+	const auto condition =
+	    absl::StrCat(has_schemas ? "WHERE pg_namespace.nspname IN (" : "",
+	                 has_schemas ? PostgresUtils::WriteLiteralsCommaSeparated(schemas) : "", has_schemas ? ")" : "",
+	                 has_index ? " AND indexname=" : "", has_index ? PostgresUtils::WriteLiteral(index_name) : "");
+	return absl::StrReplaceAll(base_query, {{"${CONDITION}", condition}});
 }
 
 optional_ptr<CatalogEntry> PostgresIndexSet::CreateIndexEntry(PostgresTransaction &transaction, PostgresResult &result,
@@ -46,7 +50,7 @@ optional_ptr<CatalogEntry> PostgresIndexSet::CreateIndexEntry(PostgresTransactio
 	    QualifiedName(info.GetQualifiedName().Catalog(), schema.name, info.GetQualifiedName().Name()));
 	info.table = Identifier(table_name);
 	info.SetIndexName(Identifier(index_name));
-	auto index_entry = make_shared_ptr<PostgresIndexEntry>(catalog, schema, info, table_name);
+	auto index_entry = std::make_shared<PostgresIndexEntry>(catalog, schema, info, table_name);
 	return CreateEntry(transaction, std::move(index_entry));
 }
 
@@ -72,7 +76,7 @@ void PostgresIndexSet::LoadEntries(ClientContext &context, PostgresTransaction &
 	}
 }
 
-optional_ptr<CatalogEntry> PostgresIndexSet::ReloadEntry(PostgresTransaction &transaction, const string &index_name) {
+optional_ptr<CatalogEntry> PostgresIndexSet::ReloadEntry(PostgresTransaction &transaction, const std::string &index_name) {
 	if (PostgresUtils::UseInformationSchemaIntrospection(*transaction.GetContext())) {
 		return nullptr;
 	}
@@ -93,34 +97,23 @@ void PGUnqualifyColumnReferences(ParsedExpression &expr) {
 	ParsedExpressionIterator::EnumerateChildren(expr, PGUnqualifyColumnReferences);
 }
 
-string PGGetCreateIndexSQL(CreateIndexInfo &info, TableCatalogEntry &tbl) {
-	string sql;
-	sql = "CREATE";
-	if (info.constraint_type == IndexConstraintType::UNIQUE) {
-		sql += " UNIQUE";
+std::string PGGetCreateIndexSQL(CreateIndexInfo &info, TableCatalogEntry &tbl) {
+	for (auto &expression : info.parsed_expressions) {
+		PGUnqualifyColumnReferences(*expression);
 	}
-	sql += " INDEX ";
-	sql += PostgresUtils::QuotePostgresIdentifier(info.GetIndexName().GetIdentifierName());
-	sql += " ON ";
-	sql += PostgresUtils::QuotePostgresIdentifier(tbl.ParentSchemaName().GetIdentifierName()) + ".";
-	sql += PostgresUtils::QuotePostgresIdentifier(tbl.name.GetIdentifierName());
-	sql += "(";
-	for (idx_t i = 0; i < info.parsed_expressions.size(); i++) {
-		if (i > 0) {
-			sql += ", ";
-		}
-		PGUnqualifyColumnReferences(*info.parsed_expressions[i]);
-		sql += info.parsed_expressions[i]->ToString();
-	}
-	sql += ")";
-	return sql;
+	return absl::StrCat("CREATE", info.constraint_type == IndexConstraintType::UNIQUE ? " UNIQUE" : "", " INDEX ",
+	                    PostgresUtils::QuotePostgresIdentifier(info.GetIndexName().GetIdentifierName()), " ON ",
+	                    PostgresUtils::QuotePostgresIdentifier(tbl.ParentSchemaName().GetIdentifierName()), ".",
+	                    PostgresUtils::QuotePostgresIdentifier(tbl.name.GetIdentifierName()), "(",
+	                    absl::StrJoin(info.parsed_expressions, ", ", ToStringFormatter()), ")");
 }
 
 optional_ptr<CatalogEntry> PostgresIndexSet::CreateIndex(PostgresTransaction &transaction, CreateIndexInfo &info,
                                                          TableCatalogEntry &table) {
 	transaction.Query(PGGetCreateIndexSQL(info, table));
 	auto index_entry =
-	    make_shared_ptr<PostgresIndexEntry>(schema.ParentCatalog(), schema, info, table.name.GetIdentifierName());
+	    std::make_shared<PostgresIndexEntry>(schema.ParentCatalog(), schema, info, table.name.GetIdentifierName());
+	transaction.StageCatalogChange(*this);
 	return CreateEntry(transaction, std::move(index_entry));
 }
 

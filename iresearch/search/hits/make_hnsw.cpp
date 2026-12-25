@@ -19,6 +19,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <algorithm>
+#include <memory>
 #include <span>
 #include <utility>
 #include <vector>
@@ -90,8 +91,8 @@ Root::ptr Family::Make(const HnswQuery& query, const Context& ctx) {
                                     .stats = record.stats,
                                     .fetcher = &ctx.fetcher,
                                     .boost = query.Boost()};
-  return memory::make_managed<HnswHits>(query.RunSearch(), query.Segment(),
-                                        ctx.fetcher, args);
+  return std::make_unique<HnswHits>(query.RunSearch(), query.Segment(),
+                                    ctx.fetcher, args);
 }
 
 }  // namespace irs::hits

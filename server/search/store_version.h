@@ -22,6 +22,7 @@
 
 #include <iresearch/index/doc_removal.hpp>
 #include <iresearch/index/document_mask.hpp>
+#include <iresearch/index/merge/key_merge.hpp>
 #include <iresearch/index/segment.hpp>
 #include <iresearch/index/segment_view.hpp>
 #include <iresearch/storage/statistics/base_statistics.hpp>
@@ -58,7 +59,7 @@ struct StoreEntry {
     return {*segment, deleted.get(), patches.get(), first};
   }
   uint64_t Id() const noexcept { return segment->Id(); }
-  irs::doc_id_t Docs() const noexcept { return segment->Docs(); }
+  uint32_t Docs() const noexcept { return segment->Docs(); }
   bool Piece() const noexcept { return piece; }
 
   std::shared_ptr<const irs::Segment> segment;
@@ -68,6 +69,7 @@ struct StoreEntry {
   uint64_t first = 0;
   uint64_t deleted_bytes = 0;
   bool piece = false;
+  irs::SortFootprint sort_footprint;
 };
 
 struct MovedSegment {
@@ -116,9 +118,9 @@ class StoreVersion {
 
  private:
   struct ColumnStatsEntry {
-    duckdb::unique_ptr<duckdb::BaseStatistics> merged;
-    duckdb::unique_ptr<duckdb::DistinctStatistics> distinct;
-    duckdb::unique_ptr<duckdb::BaseStatistics> published;
+    std::unique_ptr<duckdb::BaseStatistics> merged;
+    std::unique_ptr<duckdb::DistinctStatistics> distinct;
+    std::unique_ptr<duckdb::BaseStatistics> published;
     uint64_t docs = 0;
   };
   struct SegmentTerms {

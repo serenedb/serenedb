@@ -25,6 +25,7 @@
 #include <iresearch/catalog/catalog_entry/schema_catalog_entry.hpp>
 #include <iresearch/catalog/catalog_entry_retriever.hpp>
 #include <iresearch/function/replacement_scan.hpp>
+#include <iresearch/main/builtins.hpp>
 #include <iresearch/main/config.hpp>
 #include <iresearch/parser/expression/constant_expression.hpp>
 #include <iresearch/parser/expression/function_expression.hpp>
@@ -40,9 +41,8 @@
 namespace sdb::connector {
 namespace {
 
-duckdb::unique_ptr<duckdb::TableRef> IResearchReplacementScan(
-  duckdb::ClientContext& context, duckdb::ReplacementScanInput& input,
-  duckdb::optional_ptr<duckdb::ReplacementScanData> /*data*/) {
+std::unique_ptr<duckdb::TableRef> IResearchReplacementScan(
+  duckdb::ClientContext& context, duckdb::ReplacementScanInput& input) {
   const auto found = input.retriever.GetEntry(
     duckdb::AclMode::NoRights,
     duckdb::EntryLookupInfo{
@@ -54,25 +54,27 @@ duckdb::unique_ptr<duckdb::TableRef> IResearchReplacementScan(
     return nullptr;
   }
   auto& index = found->Cast<duckdb::IndexCatalogEntry>();
-  duckdb::vector<duckdb::unique_ptr<duckdb::ParsedExpression>> arguments;
+  const auto path =
+    index.ParentSchemaPath(index.catalog.GetCatalogTransaction(context));
+  std::vector<std::unique_ptr<duckdb::ParsedExpression>> arguments;
+  arguments.reserve(path.size() + 2);
   arguments.emplace_back(duckdb::ConstantExpression::String(
     index.ParentCatalog().GetName().GetIdentifierName()));
-  for (const auto& schema :
-       index.ParentSchemaPath(index.catalog.GetCatalogTransaction(context))) {
+  for (const auto& schema : path) {
     arguments.emplace_back(
       duckdb::ConstantExpression::String(schema.GetIdentifierName()));
   }
   arguments.emplace_back(
     duckdb::ConstantExpression::String(index.name.GetIdentifierName()));
 
-  auto ref = duckdb::make_uniq<duckdb::TableFunctionRef>();
-  ref->function = duckdb::make_uniq<duckdb::FunctionExpression>(
+  auto ref = std::make_unique<duckdb::TableFunctionRef>();
+  ref->function = std::make_unique<duckdb::FunctionExpression>(
     "iresearch_scan", std::move(arguments));
   return std::move(ref);
 }
 
 void FilterPartialIndexScan(duckdb::ClientContext& context,
-                            duckdb::unique_ptr<duckdb::LogicalOperator>& op) {
+                            std::unique_ptr<duckdb::LogicalOperator>& op) {
   auto& get = op->Cast<duckdb::LogicalGet>();
   if (get.function.GetName() != "iresearch_scan") {
     return;
@@ -90,16 +92,12 @@ void FilterPartialIndexScan(duckdb::ClientContext& context,
   duckdb::WhereBinder where_binder(*binder, context);
   auto predicate = index.where_clause->Copy();
   auto filter =
-    duckdb::make_uniq<duckdb::LogicalFilter>(where_binder.Bind(predicate));
+    std::make_unique<duckdb::LogicalFilter>(where_binder.Bind(predicate));
   filter->AddChild(std::move(op));
   op = std::move(filter);
 }
 
 }  // namespace
-
-void RegisterIResearchReplacementScan(duckdb::DBConfig& config) {
-  config.replacement_scans.emplace_back(IResearchReplacementScan);
-}
 
 void FilterPartialIndexScans(duckdb::ClientContext& context,
                              duckdb::LogicalOperator& plan) {
@@ -112,3 +110,8 @@ void FilterPartialIndexScans(duckdb::ClientContext& context,
 }
 
 }  // namespace sdb::connector
+
+std::unique_ptr<duckdb::TableRef> duckdb::ScanSearchIndex(
+  duckdb::ClientContext& context, duckdb::ReplacementScanInput& input) {
+  return sdb::connector::IResearchReplacementScan(context, input);
+}

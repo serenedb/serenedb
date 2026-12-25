@@ -1,6 +1,8 @@
 #include "iresearch/duckdb.hpp"
 #include "iresearch/main/client_context.hpp"
 
+#include <absl/strings/str_cat.h>
+
 #include "iresearch/parser/parsed_data/create_table_function_info.hpp"
 
 #include "iresearch/postgres/postgres_filter_pushdown.hpp"
@@ -12,19 +14,19 @@ namespace duckdb {
 
 struct AttachFunctionData : public TableFunctionData {
 	bool finished = false;
-	string source_schema = "public";
-	string sink_schema = "main";
-	string suffix = "";
+	std::string source_schema = "public";
+	std::string sink_schema = "main";
+	std::string suffix = "";
 	bool overwrite = false;
 	bool filter_pushdown = false;
 
-	string dsn = "";
+	std::string dsn = "";
 };
 
-static unique_ptr<FunctionData> AttachBind(ClientContext &context, TableFunctionBindInput &input,
-                                           vector<LogicalType> &return_types, vector<Identifier> &names) {
-	auto result = make_uniq<AttachFunctionData>();
-	result->dsn = input.inputs[0].GetValue<string>();
+static std::unique_ptr<FunctionData> AttachBind(ClientContext &context, TableFunctionBindInput &input,
+                                           std::vector<LogicalType> &return_types, std::vector<Identifier> &names) {
+	auto result = std::make_unique<AttachFunctionData>();
+	result->dsn = input.inputs[0].GetValue<std::string>();
 
 	for (auto &kv : input.named_parameters) {
 		if (kv.first == "source_schema") {
@@ -51,43 +53,28 @@ static void AttachFunction(ClientContext &context, TableFunctionInput &data_p, D
 
 	auto conn = PostgresConnection::Open(data.dsn, data.dsn);
 	auto dconn = Connection(context.db->GetDatabase(context));
-	auto fetch_table_query = StringUtil::Format(
-	    R"(
+	const auto source_schema_literal = PostgresUtils::WriteLiteral(data.source_schema);
+	auto fetch_table_query = absl::StrCat(R"(
 SELECT relname
 FROM pg_class JOIN pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 JOIN pg_attribute ON pg_class.oid = pg_attribute.attrelid
-WHERE relkind = 'r' AND attnum > 0 AND nspname = %s
+WHERE relkind = 'r' AND attnum > 0 AND nspname = )",
+	                                      source_schema_literal, R"(
 GROUP BY relname
 ORDER BY relname;
-)",
-	    PostgresUtils::WriteLiteral(data.source_schema));
+)");
 	auto res = conn.Query(context, fetch_table_query);
-	for (idx_t row = 0; row < PQntuples(res->res); row++) {
-		auto table_name = res->GetString(row, 0);
-		string query;
-		if (data.overwrite) {
-			query = "CREATE OR REPLACE VIEW ";
-		} else {
-			query = "CREATE VIEW IF NOT EXISTS ";
-		}
-		if (!data.sink_schema.empty()) {
-			query += PostgresUtils::WriteIdentifier(data.sink_schema) + ".";
-		}
-		query += PostgresUtils::WriteIdentifier(table_name);
-		query += " AS SELECT * FROM ";
-		if (data.filter_pushdown) {
-			query += "postgres_scan_pushdown";
-		} else {
-			query += "postgres_scan";
-		}
-		query += "(";
-		query += PostgresUtils::WriteLiteral(data.dsn);
-		query += ", ";
-		query += PostgresUtils::WriteLiteral(data.source_schema);
-		query += ", ";
-		query += PostgresUtils::WriteLiteral(table_name);
-		query += ");";
-		dconn.Query(query);
+	const auto dsn_literal = PostgresUtils::WriteLiteral(data.dsn);
+	const auto view_prefix =
+	    absl::StrCat(data.overwrite ? "CREATE OR REPLACE VIEW " : "CREATE VIEW IF NOT EXISTS ",
+	                 data.sink_schema.empty() ? std::string() : PostgresUtils::WriteIdentifier(data.sink_schema),
+	                 data.sink_schema.empty() ? "" : ".");
+	const std::string_view scan_function = data.filter_pushdown ? "postgres_scan_pushdown" : "postgres_scan";
+	for (idx_t row = 0; row < res->Count(); row++) {
+		const auto table_name = res->GetString(row, 0);
+		dconn.Query(absl::StrCat(view_prefix, PostgresUtils::WriteIdentifier(table_name), " AS SELECT * FROM ",
+		                         scan_function, "(", dsn_literal, ", ", source_schema_literal, ", ",
+		                         PostgresUtils::WriteLiteral(table_name), ");"));
 	}
 	res.reset();
 

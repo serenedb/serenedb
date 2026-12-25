@@ -47,6 +47,7 @@ struct AggregateInputData {
 	optional_ptr<FunctionData> bind_data;
 	ArenaAllocator &allocator;
 	AggregateCombineType combine_type;
+	bool borrow_strings = false;
 	optional_ptr<const ClusteredAggr> clustered;
 	optional_ptr<const Vector> combine_multiplicities;
 };
@@ -95,7 +96,7 @@ private:
 
 private:
 	//! The local state owned by this input data - used when the caller does not pass in an external local state
-	unique_ptr<FunctionLocalState> owned_state;
+	std::unique_ptr<FunctionLocalState> owned_state;
 };
 
 struct AggregateUnaryInput {
@@ -148,18 +149,18 @@ struct AggregateFinalizeData {
 	}
 
 	inline string_t ReturnString(string_t value) {
-		return StringVector::AddStringOrBlob(result, value);
+		return StringVector::CopyBlob(result, value);
 	}
 };
 
 struct AggregateStatisticsInput {
-	AggregateStatisticsInput(optional_ptr<FunctionData> bind_data_p, vector<BaseStatistics> &child_stats_p,
+	AggregateStatisticsInput(optional_ptr<FunctionData> bind_data_p, std::vector<BaseStatistics> &child_stats_p,
 	                         optional_ptr<NodeStatistics> node_stats_p)
 	    : bind_data(bind_data_p), child_stats(child_stats_p), node_stats(node_stats_p) {
 	}
 
 	optional_ptr<FunctionData> bind_data;
-	vector<BaseStatistics> &child_stats;
+	std::vector<BaseStatistics> &child_stats;
 	optional_ptr<NodeStatistics> node_stats;
 };
 

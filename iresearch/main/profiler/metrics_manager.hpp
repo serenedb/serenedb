@@ -9,8 +9,8 @@
 #pragma once
 
 #include "iresearch/common/common.hpp"
-#include "iresearch/common/mutex.hpp"
-#include "iresearch/common/vector.hpp"
+#include <absl/synchronization/mutex.h>
+#include <vector>
 #include "iresearch/main/profiler/metric_info.hpp"
 
 namespace duckdb {
@@ -30,14 +30,14 @@ public:
 	DUCKDB_API static MetricsManager &Get(DatabaseInstance &db);
 
 	//! Returns a snapshot of all known metrics.
-	DUCKDB_API vector<MetricInfo> GetAllMetrics() const;
+	DUCKDB_API std::vector<MetricInfo> GetAllMetrics() const;
 
 	//! Register an extension-defined metric. Silently ignores duplicates (same name).
 	DUCKDB_API void RegisterMetric(MetricInfo info);
 
 private:
-	mutable mutex registered_metrics_lock;
-	vector<MetricInfo> registered_metrics;
+	mutable absl::Mutex registered_metrics_lock;
+	std::vector<MetricInfo> registered_metrics;
 };
 
 } // namespace duckdb

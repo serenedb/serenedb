@@ -18,10 +18,10 @@ public:
 	EmptyResultPullup() {
 	}
 
-	unique_ptr<LogicalOperator> Optimize(unique_ptr<LogicalOperator> op);
+	std::unique_ptr<LogicalOperator> Optimize(std::unique_ptr<LogicalOperator> op);
 
 private:
-	unique_ptr<LogicalOperator> PullUpEmptyJoinChildren(unique_ptr<LogicalOperator> op);
+	std::unique_ptr<LogicalOperator> PullUpEmptyJoinChildren(std::unique_ptr<LogicalOperator> op);
 };
 
 } // namespace duckdb

@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3090
 show-column-names false
 control comparemode duckdb
 
@@ -11,13 +10,18 @@ SET Calendar='gregorian';
 statement ok
 SET TimeZone='pacific/honolulu';
 
+# serened's TimeZone is the server's setting, described as in PostgreSQL: serenedb/serenedb#3427 removed ICU's
 query
 SELECT name, value, description, input_type, scope FROM sdb_settings() WHERE name = 'TimeZone';
 ----
-TimeZone	Pacific/Honolulu	The current time zone	VARCHAR	LOCAL
+TimeZone	Pacific/Honolulu	Sets the time zone for displaying and interpreting time stamps.	VARCHAR	LOCAL
 
-statement error Pacific/Honolulu
+# serened words this error as PostgreSQL does
+statement error
 SET TimeZone='Pacific/Honolooloo';
+----
+db error: ERROR: invalid value for parameter "TimeZone": "Pacific/Honolooloo"
+
 
 # Calendars are lowercase
 statement ok
@@ -31,8 +35,12 @@ Calendar	coptic	The current calendar	VARCHAR	LOCAL
 statement error islamic
 SET Calendar='muslim';
 
-statement error TimeZone setting cannot be NULL
+# the server's TimeZone setting names itself in lower case in this error
+statement error
 SET TimeZone = NULL;
+----
+db error: ERROR: timezone setting cannot be NULL
+
 
 statement error Calendar setting cannot be NULL
 SET Calendar = NULL;

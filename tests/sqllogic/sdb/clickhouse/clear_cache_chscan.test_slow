@@ -47,7 +47,7 @@ n
 # NOTE: no "binding val fails against the stale cache" assertion here -- it
 # would be racy: tests run in parallel against one serened, and any concurrent
 # SET ch_binary_as_blob clears ALL ClickHouse catalog caches process-wide
-# (ClearCacheOnSetting, the pg_array_as_varchar pattern), refreshing this
+# (ClearCacheOnSetting), refreshing this
 # catalog's "stale" entry underneath us.
 
 # Clear the cache; the next query re-reads the (now 2-column) schema.

@@ -9,10 +9,10 @@ namespace duckdb {
 namespace {
 
 struct OwnedSchemaData {
-	string format;
-	string name;
-	string metadata;
-	vector<ArrowSchema *> children;
+	std::string format;
+	std::string name;
+	std::string metadata;
+	std::vector<ArrowSchema *> children;
 };
 
 void ReleaseOwnedSchema(ArrowSchema *schema) {
@@ -46,8 +46,8 @@ void PointAtData(ArrowSchema &schema, OwnedSchemaData &data) {
 
 } // namespace
 
-void ArrowSchemaInitOwned(ArrowSchema &out, string format, string name, idx_t n_children, int64_t flags,
-                          string metadata) {
+void ArrowSchemaInitOwned(ArrowSchema &out, std::string format, std::string name, idx_t n_children, int64_t flags,
+                          std::string metadata) {
 	auto data = new OwnedSchemaData();
 	data->format = std::move(format);
 	data->name = std::move(name);
@@ -72,22 +72,29 @@ ArrowSchema &ArrowSchemaAddDictionary(ArrowSchema &owned) {
 	return *owned.dictionary;
 }
 
-void ArrowSchemaSetMetadata(ArrowSchema &owned, string metadata) {
+void ArrowSchemaSetMetadata(ArrowSchema &owned, std::string metadata) {
 	D_ASSERT(owned.release == ReleaseOwnedSchema);
 	auto &data = *static_cast<OwnedSchemaData *>(owned.private_data);
 	data.metadata = std::move(metadata);
 	PointAtData(owned, data);
 }
 
-void ArrowSchemaSetName(ArrowSchema &owned, string name) {
+void ArrowSchemaSetName(ArrowSchema &owned, std::string name) {
 	D_ASSERT(owned.release == ReleaseOwnedSchema);
 	auto &data = *static_cast<OwnedSchemaData *>(owned.private_data);
 	data.name = std::move(name);
 	PointAtData(owned, data);
 }
 
+void ArrowSchemaSetFormat(ArrowSchema &owned, std::string format) {
+	D_ASSERT(owned.release == ReleaseOwnedSchema);
+	auto &data = *static_cast<OwnedSchemaData *>(owned.private_data);
+	data.format = std::move(format);
+	PointAtData(owned, data);
+}
+
 void ArrowSchemaCopy(const ArrowSchema &source, ArrowSchema &out) {
-	string metadata;
+	std::string metadata;
 	if (source.metadata) {
 		const auto end = ArrowMetadataWalk(
 		    source.metadata, [](idx_t) {}, [](std::string_view, std::string_view) {});

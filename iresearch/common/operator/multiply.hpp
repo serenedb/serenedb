@@ -10,8 +10,11 @@
 
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/exception.hpp"
+#include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/common/type_util.hpp"
 #include "iresearch/common/types/cast_helpers.hpp"
+#include "iresearch/common/types/hugeint.hpp"
+#include "iresearch/common/types/uhugeint.hpp"
 
 namespace duckdb {
 
@@ -40,44 +43,39 @@ interval_t MultiplyOperator::Operation(double left, interval_t right);
 struct TryMultiplyOperator {
 	template <class TA, class TB, class TR>
 	static inline bool Operation(TA left, TB right, TR &result) {
-		throw InternalException("Unimplemented type for TryMultiplyOperator");
+		static_assert(SAME_INTEGER_TYPE<TA, TB, TR>, "Unimplemented type for TryMultiplyOperator");
+		return !__builtin_mul_overflow(left, right, &result);
 	}
 };
 
 template <>
-bool TryMultiplyOperator::Operation(uint8_t left, uint8_t right, uint8_t &result);
-template <>
-bool TryMultiplyOperator::Operation(uint16_t left, uint16_t right, uint16_t &result);
-template <>
-bool TryMultiplyOperator::Operation(uint32_t left, uint32_t right, uint32_t &result);
-template <>
-bool TryMultiplyOperator::Operation(uint64_t left, uint64_t right, uint64_t &result);
+inline bool TryMultiplyOperator::Operation(hugeint_t left, hugeint_t right, hugeint_t &result) {
+	return Hugeint::TryMultiply(left, right, result);
+}
 
 template <>
-bool TryMultiplyOperator::Operation(int8_t left, int8_t right, int8_t &result);
-template <>
-bool TryMultiplyOperator::Operation(int16_t left, int16_t right, int16_t &result);
-template <>
-bool TryMultiplyOperator::Operation(int32_t left, int32_t right, int32_t &result);
-template <>
-DUCKDB_API bool TryMultiplyOperator::Operation(int64_t left, int64_t right, int64_t &result);
-template <>
-DUCKDB_API bool TryMultiplyOperator::Operation(hugeint_t left, hugeint_t right, hugeint_t &result);
-template <>
-DUCKDB_API bool TryMultiplyOperator::Operation(uhugeint_t left, uhugeint_t right, uhugeint_t &result);
+inline bool TryMultiplyOperator::Operation(uhugeint_t left, uhugeint_t right, uhugeint_t &result) {
+	return Uhugeint::TryMultiply(left, right, result);
+}
 
 template <>
 bool TryMultiplyOperator::Operation(interval_t left, double right, interval_t &result);
+bool TryDivideInterval(interval_t left, double right, interval_t &result);
 
 struct MultiplyOperatorOverflowCheck {
 	template <class TA, class TB, class TR>
 	static inline TR Operation(TA left, TB right) {
 		TR result;
 		if (!TryMultiplyOperator::Operation(left, right, result)) {
-			throw OutOfRangeException("Overflow in multiplication of %s (%s * %s)!", TypeIdToString(GetTypeId<TA>()),
-			                          NumericHelper::ToString(left), NumericHelper::ToString(right));
+			ThrowOverflow(left, right);
 		}
 		return result;
+	}
+
+	template <class TA, class TB>
+	[[noreturn, gnu::noinline]] static void ThrowOverflow(TA left, TB right) {
+		throw OutOfRangeException("Overflow in multiplication of %s (%s * %s)!", magic_enum::enum_name(GetTypeId<TA>()),
+		                          NumericHelper::ToString(left), NumericHelper::ToString(right));
 	}
 };
 

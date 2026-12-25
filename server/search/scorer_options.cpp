@@ -72,6 +72,15 @@ std::optional<irs::ScorerOptions> ExtractScorer(
       }
       p.k1 = static_cast<float>(k1v->GetValue<double>());
       p.b = static_cast<float>(bv->GetValue<double>());
+      if (p.k1 < 0.0f || !std::isfinite(p.k1)) {
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+          ERR_MSG("bm25 k1 must be a non-negative finite value, got ", p.k1));
+      }
+      if (!(p.b >= 0.0f && p.b <= 1.0f)) {
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                        ERR_MSG("bm25 b must be in [0, 1], got ", p.b));
+      }
     }
     scorer.params = p;
   } else if (name == S::Tfidf::Owner::type_name()) {
@@ -198,8 +207,10 @@ std::unique_ptr<irs::Scorer> MakeScorer(const irs::ScorerOptions& spec) {
 
 std::optional<irs::ScorerOptions> ExtractScorerFromBound(
   const duckdb::BoundFunctionExpression& func, std::string_view name) {
+  const auto children = func.GetChildren() | std::views::drop(1);
   std::vector<const duckdb::Value*> args;
-  for (const auto& child : func.GetChildren() | std::views::drop(1)) {
+  args.reserve(children.size());
+  for (const auto& child : children) {
     args.push_back(TryGetConstantValue(*child));
   }
   return ExtractScorer(name, args);
@@ -216,7 +227,7 @@ irs::ScorerOptions ParseScorerExpression(duckdb::ClientContext* context,
       ERR_MSG("'", what, "' must be a single scorer expression, got ",
               exprs.size(), " in '", input, "'"));
   }
-  unique_ptr<ParsedExpression> fn_expr = std::move(exprs[0]);
+  std::unique_ptr<ParsedExpression> fn_expr = std::move(exprs[0]);
   if (fn_expr->GetExpressionType() != ExpressionType::FUNCTION) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
@@ -269,7 +280,7 @@ irs::ScorerOptions ParseScorerExpression(duckdb::ClientContext* context,
     if (child->GetExpressionClass() != ExpressionClass::BOUND_CONSTANT &&
         child->IsFoldable()) {
       auto val = ExpressionExecutor::EvaluateScalar(*context, *child);
-      child = make_uniq<BoundConstantExpression>(std::move(val));
+      child = std::make_unique<BoundConstantExpression>(std::move(val));
     }
   }
 

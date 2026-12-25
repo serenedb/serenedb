@@ -29,15 +29,15 @@ public:
 		return false;
 	}
 
-	string ToString() const override {
+	std::string ToString() const override {
 		return "DEFAULT";
 	}
 
-	unique_ptr<Expression> Copy() const override {
-		return make_uniq<BoundDefaultExpression>(return_type);
+	std::unique_ptr<Expression> Copy() const override {
+		return std::make_unique<BoundDefaultExpression>(return_type);
 	}
 
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<Expression> Deserialize(Deserializer &deserializer);
+	static std::unique_ptr<Expression> Deserialize(Deserializer &deserializer);
 };
 } // namespace duckdb

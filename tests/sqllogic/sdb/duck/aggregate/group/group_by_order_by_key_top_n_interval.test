@@ -1,0 +1,67 @@
+show-column-names false
+control comparemode duckdb
+
+# description: interval keys spelled differently are one group when a GROUP BY returns its top groups
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+SET threads = 1
+
+statement ok
+CREATE TABLE iv AS SELECT CASE WHEN i % 2 = 0 THEN INTERVAL 30 DAY ELSE INTERVAL 1 MONTH END d FROM range(4096) t(i)
+
+query
+SELECT count(*) FROM iv GROUP BY d ORDER BY d LIMIT 1
+----
+4096
+
+query
+SELECT count(*) FROM iv GROUP BY d LIMIT 1
+----
+4096
+
+query
+SELECT c FROM (SELECT {'d': d} AS s, count(*) AS c FROM iv GROUP BY s ORDER BY s LIMIT 1)
+----
+4096
+
+query
+SELECT c FROM (SELECT [d] AS l, count(*) AS c FROM iv GROUP BY l ORDER BY l LIMIT 1)
+----
+4096
+
+query
+SELECT c FROM (SELECT {'d': d} AS s, count(*) AS c FROM iv GROUP BY s LIMIT 1)
+----
+4096
+
+query
+SELECT c FROM (SELECT [d] AS l, count(*) AS c FROM iv GROUP BY l LIMIT 1)
+----
+4096
+
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN SELECT count(*) FROM iv GROUP BY d ORDER BY d LIMIT 1
+----
+physical_plan	<REGEX>:.*TOP_N.*
+
+query
+EXPLAIN SELECT count(*) FROM iv GROUP BY d LIMIT 1
+----
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*Top: 1.*
+
+query
+EXPLAIN SELECT c FROM (SELECT {'d': d} AS s, count(*) AS c FROM iv GROUP BY s LIMIT 1)
+----
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*Top: 1.*
+
+query
+EXPLAIN SELECT c FROM (SELECT [d] AS l, count(*) AS c FROM iv GROUP BY l LIMIT 1)
+----
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*Top: 1.*

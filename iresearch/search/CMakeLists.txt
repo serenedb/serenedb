@@ -124,6 +124,7 @@ sdb_instantiation_axis(
     "plain MATCH=Plain"
     "intervals MATCH=Intervals"
     "slop MATCH=Slop"
+    "open_gap MATCH=OpenGap"
 )
 sdb_instantiation_axis(IRS_NGRAM_MATCHES "all MATCH=All" "threshold MATCH=Threshold")
 sdb_instantiation_axis(

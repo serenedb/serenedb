@@ -9,8 +9,8 @@
 #pragma once
 
 #include "iresearch/common/types/hash.hpp"
-#include "iresearch/common/unordered_map.hpp"
-#include "iresearch/common/unordered_set.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/containers/node_hash_set.hpp"
 #include "iresearch/planner/column_binding.hpp"
 
 namespace duckdb {
@@ -28,8 +28,8 @@ struct ColumnBindingEquality {
 };
 
 template <typename T>
-using column_binding_map_t = unordered_map<ColumnBinding, T, ColumnBindingHashFunction, ColumnBindingEquality>;
+using column_binding_map_t = irs::containers::NodeHashMap<ColumnBinding, T, ColumnBindingHashFunction, ColumnBindingEquality>;
 
-using column_binding_set_t = unordered_set<ColumnBinding, ColumnBindingHashFunction, ColumnBindingEquality>;
+using column_binding_set_t = irs::containers::NodeHashSet<ColumnBinding, ColumnBindingHashFunction, ColumnBindingEquality>;
 
 } // namespace duckdb

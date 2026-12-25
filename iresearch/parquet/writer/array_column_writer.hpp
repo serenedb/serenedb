@@ -14,8 +14,8 @@ namespace duckdb {
 
 class ArrayColumnWriter : public ListColumnWriter {
 public:
-	ArrayColumnWriter(ParquetWriter &writer, ParquetColumnSchema &&column_schema, vector<Identifier> schema_path_p,
-	                  unique_ptr<ColumnWriter> child_writer_p)
+	ArrayColumnWriter(ParquetWriter &writer, ParquetColumnSchema &&column_schema, std::vector<Identifier> schema_path_p,
+	                  std::unique_ptr<ColumnWriter> child_writer_p)
 	    : ListColumnWriter(writer, std::move(column_schema), std::move(schema_path_p), std::move(child_writer_p)) {
 	}
 	~ArrayColumnWriter() override = default;

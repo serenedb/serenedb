@@ -55,9 +55,9 @@ struct CatalogPushdownResult {
 
 	CatalogReferenceType reference_type = CatalogReferenceType::UNKNOWN_CATALOG_REFERENCE;
 	optional_ptr<Catalog> catalog;
-	vector<const_reference<ParsedExpression>> used_expressions;
-	vector<const_reference<TableRef>> used_table_constructs;
-	vector<const_reference<QueryNode>> used_nodes;
+	std::vector<std::reference_wrapper<const ParsedExpression>> used_expressions;
+	std::vector<std::reference_wrapper<const TableRef>> used_table_constructs;
+	std::vector<std::reference_wrapper<const QueryNode>> used_nodes;
 };
 
 //! Whether an expression (tree) can be constant-folded
@@ -82,10 +82,10 @@ struct ExpressionPushdownResult {
 
 struct RemotePushdownState {
 	bool search_path_initialized = false;
-	vector<reference<Catalog>> remote_catalogs_in_search_path;
-	vector<CatalogSearchEntry> local_catalogs_in_search_path;
+	std::vector<std::reference_wrapper<Catalog>> remote_catalogs_in_search_path;
+	std::vector<CatalogSearchEntry> local_catalogs_in_search_path;
 	//! Undo log of applied constant folds: the mutated slot to the expression it replaced
-	absl::flat_hash_map<unique_ptr<ParsedExpression> *, unique_ptr<ParsedExpression>> fold_undos;
+	absl::flat_hash_map<std::unique_ptr<ParsedExpression> *, std::unique_ptr<ParsedExpression>> fold_undos;
 };
 
 class CatalogQualifier {
@@ -110,7 +110,7 @@ public:
 	explicit RemotePushdownOptimizer(Binder &binder);
 	explicit RemotePushdownOptimizer(optional_ptr<RemotePushdownOptimizer> parent);
 
-	void Rewrite(unique_ptr<SQLStatement> &statement);
+	void Rewrite(std::unique_ptr<SQLStatement> &statement);
 	//! Undo every constant fold that did not end up inside a fragment shipped to a
 	//! remote catalog. Binder stages pattern-match on parse-tree shapes (SELECT-list
 	//! SRFs, explicit casts, MAP constructors, star patterns, ...), so a statement
@@ -162,13 +162,13 @@ private:
 	//! Resolve a (possibly nested) qualified name into the catalog it lives in and its schema path. This runs the
 	//! same catalog/schema ambiguity resolution the binder does, and - unlike Catalog()/Schema() - keeps every
 	//! level of a nested schema path. The catalog is empty when the name is not catalog-qualified
-	void ResolveQualification(const QualifiedName &name, Identifier &catalog_name, vector<Identifier> &schema_path);
+	void ResolveQualification(const QualifiedName &name, Identifier &catalog_name, std::vector<Identifier> &schema_path);
 	//! Look an entry up in a catalog, defaulting to the main schema when the name carries no schema
 	optional_ptr<CatalogEntry> LookupEntry(const Identifier &catalog_name, const EntryLookupInfo &lookup,
-	                                       const vector<Identifier> &schema_path);
+	                                       const std::vector<Identifier> &schema_path);
 	//! Whether any non-remote catalog in the search path holds this entry
-	bool EntryExistsInLocalCatalog(const EntryLookupInfo &lookup, const vector<Identifier> &schema_path);
-	CatalogPushdownResult Rewrite(unique_ptr<TableRef> &ref);
+	bool EntryExistsInLocalCatalog(const EntryLookupInfo &lookup, const std::vector<Identifier> &schema_path);
+	CatalogPushdownResult Rewrite(std::unique_ptr<TableRef> &ref);
 	CatalogPushdownResult Rewrite(ExpressionListRef &ref);
 	CatalogPushdownResult RewriteNode(RecursiveCTENode &node);
 	CatalogPushdownResult Rewrite(JoinRef &ref);
@@ -186,12 +186,12 @@ private:
 		FOLD_ERROR
 	};
 	//! Rewrite an expression, constant-folding maximal foldable subtrees
-	CatalogPushdownResult Rewrite(unique_ptr<ParsedExpression> &expr,
+	CatalogPushdownResult Rewrite(std::unique_ptr<ParsedExpression> &expr,
 	                              ExpressionFoldingMode mode = ExpressionFoldingMode::FOLD_EXPRESSION);
 	//! Rewrite an expression, deferring the folding of foldable subtrees to the parent (or the root)
-	ExpressionPushdownResult RewriteExpression(unique_ptr<ParsedExpression> &expr, ExpressionFoldingMode mode);
+	ExpressionPushdownResult RewriteExpression(std::unique_ptr<ParsedExpression> &expr, ExpressionFoldingMode mode);
 	//! Fold a maximal foldable subtree and record the resulting constant
-	CatalogPushdownResult FoldExpression(unique_ptr<ParsedExpression> &expr);
+	CatalogPushdownResult FoldExpression(std::unique_ptr<ParsedExpression> &expr);
 	//! Per-expression-class catalog analysis (catalog qualification, subqueries, local tables),
 	//! which also determines whether the expression can be constant-folded
 	ExpressionPushdownResult AnalyzeExpression(const ParsedExpression &expr);
@@ -201,14 +201,14 @@ private:
 	ExpressionPushdownResult AnalyzeExpression(const TypeExpression &expr);
 	ExpressionPushdownResult AnalyzeExpression(const ColumnRefExpression &expr);
 	//! Bind and evaluate an expression locally, replacing it with the resulting constant
-	ConstantFoldResult TryConstantFold(unique_ptr<ParsedExpression> &expr);
+	ConstantFoldResult TryConstantFold(std::unique_ptr<ParsedExpression> &expr);
 	//! Rewrite a table function argument, keeping it positional if it was not written as name => value
-	CatalogPushdownResult RewriteTableFunctionArgument(unique_ptr<ParsedExpression> &arg);
+	CatalogPushdownResult RewriteTableFunctionArgument(std::unique_ptr<ParsedExpression> &arg);
 
 	//! Retire the undo records of every fold inside the shipped node, so the
 	//! folded form is what gets sent to the remote
 	void KeepFoldsIn(QueryNode &node);
-	void KeepFoldsInExpression(unique_ptr<ParsedExpression> &expr_slot);
+	void KeepFoldsInExpression(std::unique_ptr<ParsedExpression> &expr_slot);
 
 	CatalogPushdownResult CheckCatalogQualification(const ParsedExpression &expr, const QualifiedName &name);
 	CatalogPushdownResult RewriteTableFunctionOnly(TableFunctionRef &ref);
@@ -219,13 +219,13 @@ private:
 	void TrackLocalTable(const TableFunctionRef &ref);
 	void TrackLocalTable(const SubqueryRef &ref);
 
-	void FinishPushdown(unique_ptr<SQLStatement> &statement, CatalogPushdownResult result);
-	void FinishPushdown(unique_ptr<QueryNode> &node, CatalogPushdownResult result);
+	void FinishPushdown(std::unique_ptr<SQLStatement> &statement, CatalogPushdownResult result);
+	void FinishPushdown(std::unique_ptr<QueryNode> &node, CatalogPushdownResult result);
 	//! Wrap a table ref that produces a remote statement's result into "SELECT * FROM <ref>"
-	static unique_ptr<SelectStatement> WrapRemoteRef(unique_ptr<TableRef> ref);
+	static std::unique_ptr<SelectStatement> WrapRemoteRef(std::unique_ptr<TableRef> ref);
 
 	static CatalogPushdownResult Merge(CatalogPushdownResult a, CatalogPushdownResult b);
-	unique_ptr<TableRef> CreateRemoteFunctionRef(CatalogPushdownResult &result, unique_ptr<QueryNode> node);
+	std::unique_ptr<TableRef> CreateRemoteFunctionRef(CatalogPushdownResult &result, std::unique_ptr<QueryNode> node);
 	bool RefersToLocalTable(const ColumnRefExpression &col_ref) const;
 
 	bool RefersToCTE(const Identifier &cte_name, CatalogPushdownResult &result) const;
@@ -233,7 +233,7 @@ private:
 private:
 	Binder &binder;
 	optional_ptr<RemotePushdownOptimizer> parent;
-	unique_ptr<RemotePushdownState> owned_pushdown_state;
+	std::unique_ptr<RemotePushdownState> owned_pushdown_state;
 	RemotePushdownState &pushdown_state;
 	//! Names/aliases of non-remote tables seen in the current FROM scope, used to detect correlated subqueries
 	identifier_set_t local_table_names;

@@ -1,17 +1,17 @@
 #include "iresearch/function/table/system_functions.hpp"
 
 #include "iresearch/main/client_context.hpp"
-#include "iresearch/main/config.hpp"
 #include "iresearch/parser/parser.hpp"
 #include "iresearch/parser/parser_options.hpp"
 #include "iresearch/logging/log_manager.hpp"
 #include "iresearch/logging/log_storage.hpp"
 #include "iresearch/parser/tableref/subqueryref.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
 struct DuckDBLogData : public GlobalTableFunctionState {
-	explicit DuckDBLogData(shared_ptr<LogStorage> log_storage_p) : log_storage(std::move(log_storage_p)) {
+	explicit DuckDBLogData(std::shared_ptr<LogStorage> log_storage_p) : log_storage(std::move(log_storage_p)) {
 		scan_state = log_storage->CreateScanState(LoggingTargetTable::LOG_ENTRIES);
 		log_storage->InitializeScan(*scan_state);
 		total_rows = log_storage->GetScanRowCount(LoggingTargetTable::LOG_ENTRIES);
@@ -20,15 +20,15 @@ struct DuckDBLogData : public GlobalTableFunctionState {
 	}
 
 	//! The log storage we are scanning
-	shared_ptr<LogStorage> log_storage;
-	unique_ptr<LogStorageScanState> scan_state;
+	std::shared_ptr<LogStorage> log_storage;
+	std::unique_ptr<LogStorageScanState> scan_state;
 	//! The number of log entries when the scan started, if known (for progress)
 	optional_idx total_rows;
-	atomic<idx_t> scanned_rows {0};
+	std::atomic<idx_t> scanned_rows {0};
 };
 
-static unique_ptr<FunctionData> DuckDBLogBind(ClientContext &context, TableFunctionBindInput &input,
-                                              vector<LogicalType> &return_types, vector<Identifier> &names) {
+static std::unique_ptr<FunctionData> DuckDBLogBind(ClientContext &context, TableFunctionBindInput &input,
+                                              std::vector<LogicalType> &return_types, std::vector<Identifier> &names) {
 	names.emplace_back("context_id");
 	return_types.emplace_back(LogicalType::UBIGINT);
 
@@ -47,11 +47,11 @@ static unique_ptr<FunctionData> DuckDBLogBind(ClientContext &context, TableFunct
 	return nullptr;
 }
 
-unique_ptr<GlobalTableFunctionState> DuckDBLogInit(ClientContext &context, TableFunctionInitInput &input) {
+std::unique_ptr<GlobalTableFunctionState> DuckDBLogInit(ClientContext &context, TableFunctionInitInput &input) {
 	if (LogManager::Get(context).CanScan(LoggingTargetTable::LOG_ENTRIES)) {
-		return make_uniq<DuckDBLogData>(LogManager::Get(context).GetLogStorage());
+		return std::make_unique<DuckDBLogData>(LogManager::Get(context).GetLogStorage());
 	}
-	return make_uniq<DuckDBLogData>();
+	return std::make_unique<DuckDBLogData>();
 }
 
 void DuckDBLogFunction(ClientContext &context, TableFunctionInput &data_p, DataChunk &output) {
@@ -76,10 +76,10 @@ static double DuckDBLogProgress(ClientContext &context, const FunctionData *bind
 		return 100.0;
 	}
 	// log entries that are added while scanning are not part of the total
-	return MinValue<double>(100.0 * static_cast<double>(data.scanned_rows) / static_cast<double>(total_rows), 100.0);
+	return std::min<double>(100.0, 100.0 * static_cast<double>(data.scanned_rows) / static_cast<double>(total_rows));
 }
 
-unique_ptr<TableRef> DuckDBLogBindReplace(ClientContext &context, TableFunctionBindInput &input) {
+std::unique_ptr<TableRef> DuckDBLogBindReplace(ClientContext &context, TableFunctionBindInput &input) {
 	auto log_storage = LogManager::Get(context).GetLogStorage();
 
 	bool denormalized_table = false;
@@ -105,22 +105,19 @@ unique_ptr<TableRef> DuckDBLogBindReplace(ClientContext &context, TableFunctionB
 
 	// We cannot scan ALL_LOGS but denormalized_table was requested: we need to inject the join between LOG_ENTRIES and
 	// LOG_CONTEXTS
-	auto &config = DBConfig::GetConfig(context);
-	auto sub_query_string =
-	    StringUtil::Format("SELECT l.context_id, scope, connection_id, transaction_id, query_id, thread_id, "
-	                       "timestamp, type, log_level, message"
-	                       " FROM (SELECT row_number() OVER () AS rowid, * FROM %s()) as l JOIN "
-	                       "%s() as c ON l.context_id=c.context_id order by timestamp, l.rowid;",
-	                       config.SystemObjectName("logs"), config.SystemObjectName("log_contexts"));
+	std::string sub_query_string = "SELECT l.context_id, scope, connection_id, transaction_id, query_id, thread_id, "
+	                          "timestamp, type, log_level, message"
+	                          " FROM (SELECT row_number() OVER () AS rowid, * FROM sdb_logs()) as l JOIN "
+	                          "sdb_log_contexts() as c ON l.context_id=c.context_id order by timestamp, l.rowid;";
 	Parser parser(context);
 	parser.ParseQuery(sub_query_string);
-	auto select_stmt = unique_ptr_cast<SQLStatement, SelectStatement>(std::move(parser.statements[0]));
+	auto select_stmt = irs::utils::downCast<SelectStatement>(std::move(parser.statements[0]));
 
-	return duckdb::make_uniq<SubqueryRef>(std::move(select_stmt));
+	return std::make_unique<SubqueryRef>(std::move(select_stmt));
 }
 
 void DuckDBLogFun::RegisterFunction(BuiltinFunctions &set) {
-	TableFunction logs_fun(set.SystemObjectName("logs"), {}, DuckDBLogFunction, DuckDBLogBind, DuckDBLogInit);
+	TableFunction logs_fun(Identifier("sdb_logs"), {}, DuckDBLogFunction, DuckDBLogBind, DuckDBLogInit);
 	logs_fun.bind_replace = DuckDBLogBindReplace;
 	logs_fun.table_scan_progress = DuckDBLogProgress;
 	logs_fun.GetSignature().WithTypedKwargs(

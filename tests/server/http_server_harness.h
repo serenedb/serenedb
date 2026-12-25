@@ -21,6 +21,8 @@
 #pragma once
 
 #include <cstdint>
+#include <iresearch/network/asio_ns.hpp>
+#include <iresearch/network/io_thread_pool.hpp>
 #include <memory>
 #include <yaclib/algo/wait_group.hpp>
 
@@ -28,13 +30,10 @@
 #include "network/cancel_registry.h"
 #include "network/http/router.h"
 #include "network/http/session.h"
-#include "network/io_context.h"
-#include "server/utils/asio_ns.h"
 
 namespace sdb::test {
 
-using HttpAcceptor =
-  network::Acceptor<network::HttpSession<network::SocketKind::Tcp>>;
+using HttpAcceptor = network::Acceptor<network::HttpSession>;
 
 inline asio_ns::ip::tcp::endpoint Loopback(std::uint16_t port) {
   return {asio_ns::ip::make_address("127.0.0.1"), port};
@@ -48,6 +47,7 @@ class HttpServerHarness {
  public:
   explicit HttpServerHarness(network::HttpRouter& router)
     : _context{.router = router} {
+    router.Build();
     _context.cancel = &_cancel;
     _context.sessions = &_sessions;
     _pool.Start();
@@ -67,7 +67,7 @@ class HttpServerHarness {
   asio_ns::ip::tcp::endpoint server;
 
  private:
-  network::IoThreadPool _pool{1};
+  irs::network::IoThreadPool _pool{1};
   network::CancelRegistry _cancel;
   yaclib::WaitGroup<> _sessions{1};
   network::HttpServerContext _context;

@@ -65,14 +65,24 @@ SELECT INTERVAL '1 year 2 days 2 seconds' / 0;
 <REGEX>:.*Division by zero.*
 
 
+onlyif duckdb
 statement ok
 SET error_on_division_by_zero=false;
 
+onlyif duckdb
 query
 SELECT INTERVAL '1 year 2 days 2 seconds' / 0;
 ----
 NULL
 
+skipif duckdb
+query error
+SELECT INTERVAL '1 year 2 days 2 seconds' / 0;
+----
+db error: ERROR: Division by zero in expression ('1 year 2 days 00:00:02'::INTERVAL // 0). Use TRY(...) to return NULL for this expression.
+
+
+onlyif duckdb
 statement ok
 SET error_on_division_by_zero=true;
 

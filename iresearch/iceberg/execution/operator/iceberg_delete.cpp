@@ -1,3 +1,4 @@
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/execution/operator/persistent/physical_merge_into.hpp"
 #include "iresearch/iceberg/execution/operator/iceberg_delete.hpp"
 
@@ -26,6 +27,8 @@
 #include "iresearch/iceberg/core/deletes/iceberg_deletion_vector.hpp"
 #include "iresearch/iceberg/catalog/rest/transaction/iceberg_transaction_update.hpp"
 #include "iresearch/iceberg/iceberg_logging.hpp"
+
+#include <absl/strings/str_cat.h>
 
 namespace duckdb {
 class IcebergDeleteLocalState;
@@ -88,18 +91,18 @@ optional_ptr<PhysicalTableScan> IcebergDelete::FindIcebergScan(PhysicalOperator 
 
 IcebergDelete::IcebergDelete(PhysicalPlan &physical_plan, IcebergTableSchemaVersion &table,
                              optional_ptr<IcebergMultiFileList> multi_file_list, PhysicalOperator &child,
-                             vector<idx_t> row_id_indexes)
+                             std::vector<idx_t> row_id_indexes)
     : PhysicalOperator(physical_plan, PhysicalOperatorType::EXTENSION, {LogicalType::BIGINT}, 1), table(table),
       multi_file_list(multi_file_list), row_id_indexes(std::move(row_id_indexes)) {
 	children.push_back(child);
 }
 
-unique_ptr<GlobalSinkState> IcebergDelete::GetGlobalSinkState(ClientContext &context) const {
-	return make_uniq<IcebergDeleteGlobalState>();
+std::unique_ptr<GlobalSinkState> IcebergDelete::GetGlobalSinkState(ClientContext &context) const {
+	return std::make_unique<IcebergDeleteGlobalState>();
 }
 
-unique_ptr<LocalSinkState> IcebergDelete::GetLocalSinkState(ExecutionContext &context) const {
-	return make_uniq<IcebergDeleteLocalState>();
+std::unique_ptr<LocalSinkState> IcebergDelete::GetLocalSinkState(ExecutionContext &context) const {
+	return std::make_unique<IcebergDeleteLocalState>();
 }
 
 //===--------------------------------------------------------------------===//
@@ -113,7 +116,7 @@ SinkResultType IcebergDelete::Sink(ExecutionContext &context, DataChunk &chunk, 
 		//! not from the streamed rows - write it exactly once and stop consuming input.
 		bool should_write = false;
 		{
-			lock_guard<mutex> guard(global_state.lock);
+			absl::MutexLock guard(global_state.lock);
 			if (!global_state.equality_delete_written) {
 				global_state.equality_delete_written = true;
 				should_write = true;
@@ -136,6 +139,7 @@ SinkResultType IcebergDelete::Sink(ExecutionContext &context, DataChunk &chunk, 
 
 	UnifiedVectorFormat file_name_vdata;
 	file_name_vector.ToUnifiedFormat(file_name_vdata);
+	irs::containers::ReserveMore(local_state.file_row_numbers, chunk.size());
 	for (idx_t i = 0; i < chunk.size(); i++) {
 		auto row_idx = row_data.sel->get_index(i);
 		auto file_name_idx = file_name_vdata.sel->get_index(i);
@@ -143,7 +147,7 @@ SinkResultType IcebergDelete::Sink(ExecutionContext &context, DataChunk &chunk, 
 			throw InternalException("Filename cannot be NULL!");
 		}
 		auto file_name_data = UnifiedVectorFormat::GetData<string_t>(file_name_vdata);
-		auto file_name = file_name_data[file_name_idx].GetString();
+		const auto file_name = file_name_data[file_name_idx].AsView();
 
 		if (local_state.current_file_name.empty() || local_state.current_file_name != file_name) {
 			// local_state points to new file, flush to global state
@@ -171,12 +175,12 @@ SinkCombineResultType IcebergDelete::Combine(ExecutionContext &context, Operator
 //===--------------------------------------------------------------------===//
 
 void IcebergDelete::WriteDeletionVectorFile(ClientContext &context, IcebergDeleteGlobalState &global_state,
-                                            const string &filename, IcebergDeleteFileInfo delete_file,
-                                            const set<idx_t> &sorted_deletes) const {
+                                            const std::string &filename, IcebergDeleteFileInfo delete_file,
+                                            const std::set<idx_t> &sorted_deletes) const {
 	auto delete_file_path = delete_file.file_name;
 
 	// Build deletion vector data
-	unordered_map<int32_t, roaring::Roaring> bitmaps;
+	irs::containers::NodeHashMap<int32_t, roaring::Roaring> bitmaps;
 
 	// Group row indices by high 32 bits
 	for (auto row_idx : sorted_deletes) {
@@ -216,10 +220,10 @@ void IcebergDelete::WriteDeletionVectorFile(ClientContext &context, IcebergDelet
 }
 
 void IcebergDelete::WritePositionalDeleteFile(ClientContext &context, IcebergDeleteGlobalState &global_state,
-                                              const string &filename, IcebergDeleteFileInfo delete_file,
-                                              set<idx_t> sorted_deletes) const {
+                                              const std::string &filename, IcebergDeleteFileInfo delete_file,
+                                              std::set<idx_t> sorted_deletes) const {
 	auto delete_file_path = delete_file.file_name;
-	auto info = make_uniq<CopyInfo>();
+	auto info = std::make_unique<CopyInfo>();
 	info->file_path = delete_file_path;
 	info->format = "parquet";
 	info->is_from = false;
@@ -230,12 +234,12 @@ void IcebergDelete::WritePositionalDeleteFile(ClientContext &context, IcebergDel
 	values.emplace_back("file_path", Value::INTEGER(MultiFileReader::DELETE_FILE_PATH_FIELD_ID));
 	values.emplace_back("pos", Value::INTEGER(MultiFileReader::DELETE_POS_FIELD_ID));
 	auto field_ids = Value::STRUCT(std::move(values));
-	vector<Value> field_input;
+	std::vector<Value> field_input;
 	field_input.push_back(std::move(field_ids));
 	info->options["field_ids"] = std::move(field_input);
 
-	vector<string> names_to_write {"file_path", "pos"};
-	vector<LogicalType> types_to_write {LogicalType::VARCHAR, LogicalType::BIGINT};
+	std::vector<std::string> names_to_write {"file_path", "pos"};
+	std::vector<LogicalType> types_to_write {LogicalType::VARCHAR, LogicalType::BIGINT};
 
 	auto &copy_fun = IcebergUtils::GetCopyFunction(context, "parquet");
 	CopyFunctionBindInput bind_input(*info);
@@ -256,7 +260,7 @@ void IcebergDelete::WritePositionalDeleteFile(ClientContext &context, IcebergDel
 	copy_fun.function.copy_to_get_written_statistics(context, *function_data, *copy_global_state, stats);
 
 	// run the copy to file
-	vector<LogicalType> write_types;
+	std::vector<LogicalType> write_types;
 	write_types.push_back(LogicalType::VARCHAR);
 	write_types.push_back(LogicalType::BIGINT);
 
@@ -322,13 +326,13 @@ void IcebergDelete::FlushDeletes(IcebergTransaction &transaction, ClientContext 
 		throw InternalException("IcebergDelete multi_file_list is NULL");
 	}
 
-	lock_guard<mutex> guard(global_state.lock);
+	absl::MutexLock guard(global_state.lock);
 	for (auto &entry : global_state.deleted_rows) {
 		auto &filename = entry.first;
 		auto &deleted_rows = entry.second;
 
 		// sort and duplicate eliminate the deletes
-		set<idx_t> sorted_deletes;
+		std::set<idx_t> sorted_deletes;
 		for (auto &row_idx : deleted_rows) {
 			sorted_deletes.insert(row_idx);
 		}
@@ -352,25 +356,17 @@ void IcebergDelete::FlushDeletes(IcebergTransaction &transaction, ClientContext 
 
 		auto &fs = FileSystem::GetFileSystem(context);
 
-		string file_format;
-		if (write_deletion_vector) {
-			file_format = "puffin";
-		} else {
-			file_format = "parquet";
-		}
+		const std::string_view file_format = write_deletion_vector ? "puffin" : "parquet";
 
-		string delete_filename = UUID::ToString(UUID::GenerateRandomUUID()) + "-deletes." + file_format;
+		auto delete_filename = absl::StrCat(UUID::ToString(UUID::GenerateRandomUUID()), "-deletes.", file_format);
 		// Place the delete file in the same directory as the data file it references,
 		// so that for partitioned tables it lands in the correct partition folder.
 		auto sep = fs.PathSeparator(filename);
 		auto last_sep = filename.rfind(sep);
-		if (last_sep == string::npos) {
+		if (last_sep == std::string::npos) {
 			throw InvalidConfigurationException("Cannot create valid file path for delete file");
 		}
-		string data_file_dir = filename.substr(0, last_sep);
-		string delete_file_path = fs.JoinPath(data_file_dir, delete_filename);
-
-		delete_file.file_name = delete_file_path;
+		delete_file.file_name = fs.JoinPath(std::string_view {filename}.substr(0, last_sep), delete_filename);
 
 		if (!write_deletion_vector) {
 			WritePositionalDeleteFile(context, global_state, filename, delete_file, sorted_deletes);
@@ -381,7 +377,7 @@ void IcebergDelete::FlushDeletes(IcebergTransaction &transaction, ClientContext 
 }
 
 partitioned_manifest_entry_map_t IcebergDelete::GenerateDeleteManifestEntries(IcebergDeleteGlobalState &global_state) {
-	lock_guard<mutex> guard(global_state.lock);
+	absl::MutexLock guard(global_state.lock);
 	auto &delete_files = global_state.written_files;
 	partitioned_manifest_entry_map_t iceberg_delete_files;
 	for (auto &delete_entry : delete_files) {
@@ -447,7 +443,7 @@ SinkFinalizeType IcebergDelete::Finalize(Pipeline &pipeline, Event &event, Clien
 		//! Ensure the equality-delete file is written even if Sink never ran (e.g. zero matching rows).
 		bool should_write = false;
 		{
-			lock_guard<mutex> guard(global_state.lock);
+			absl::MutexLock guard(global_state.lock);
 			if (!global_state.equality_delete_written) {
 				global_state.equality_delete_written = true;
 				should_write = true;
@@ -498,19 +494,19 @@ SourceResultType IcebergDelete::GetDataInternal(ExecutionContext &context, DataC
 //===--------------------------------------------------------------------===//
 // Helpers
 //===--------------------------------------------------------------------===//
-string IcebergDelete::GetName() const {
+std::string IcebergDelete::GetName() const {
 	return "ICEBERG_DELETE";
 }
 
-InsertionOrderPreservingMap<string> IcebergDelete::ParamsToString() const {
-	InsertionOrderPreservingMap<string> result;
+InsertionOrderPreservingMap<std::string> IcebergDelete::ParamsToString() const {
+	InsertionOrderPreservingMap<std::string> result;
 	result["Table Name"] = table.name.GetIdentifierName();
 	return result;
 }
 
 PhysicalOperator &IcebergDelete::PlanDelete(ClientContext &context, PhysicalPlanGenerator &planner,
                                             IcebergTableSchemaVersion &table, PhysicalOperator &child_plan,
-                                            vector<idx_t> &&row_id_indexes) {
+                                            std::vector<idx_t> &&row_id_indexes) {
 	auto scan = FindIcebergScan(child_plan);
 
 	optional_ptr<IcebergMultiFileList> multi_file_list;
@@ -522,7 +518,7 @@ PhysicalOperator &IcebergDelete::PlanDelete(ClientContext &context, PhysicalPlan
 	}
 
 #ifdef ICEBERG_ENABLE_EQUALITY_DELETE_WRITES
-	vector<IcebergEqualityDeletePredicate> equality_predicates;
+	std::vector<IcebergEqualityDeletePredicate> equality_predicates;
 	bool is_equality_delete = TryGetEqualityDeletePredicates(context, table, child_plan, equality_predicates);
 	return planner.Make<IcebergDelete>(table, multi_file_list, child_plan, std::move(row_id_indexes),
 	                                   is_equality_delete, std::move(equality_predicates));
@@ -557,13 +553,14 @@ PhysicalOperator &IcebergCatalog::PlanDeleteOperation(ClientContext &context, Ph
 		throw NotImplementedException("Delete from Iceberg V%d tables", metadata.iceberg_version);
 	}
 
-	vector<idx_t> row_id_indexes;
+	std::vector<idx_t> row_id_indexes;
 	// we only push 2 columns for positional deletes
 	idx_t column_offset = 0;
 	if (iceberg_version >= 3) {
 		//! The row ids of the table contain the _row_id column, which we're not interested in
 		column_offset = 1;
 	}
+	row_id_indexes.reserve(2);
 	for (idx_t i = 0; i < 2; i++) {
 		auto &bound_ref = op.expressions[column_offset + i]->Cast<BoundReferenceExpression>();
 		row_id_indexes.push_back(bound_ref.Index());

@@ -38,8 +38,8 @@ struct AddTableFunctionOverloadInfo : public AlterTableFunctionInfo {
 	TableFunctionSet new_overloads;
 
 public:
-	unique_ptr<AlterInfo> Copy() const override;
-	string ToString() const override;
+	std::unique_ptr<AlterInfo> Copy() const override;
+	std::string ToString() const override;
 };
 
 } // namespace duckdb

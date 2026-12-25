@@ -1,11 +1,15 @@
 #include "iresearch/icu/datetime/timezone.hpp"
 
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/common/algorithm.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/icu/datetime/grego.hpp"
 
+#include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
+#include <absl/strings/str_cat.h>
+
 #include <climits>
-#include <cstdio>
 #include <cstdlib>
 
 #ifdef _WIN32
@@ -20,11 +24,11 @@ namespace datetime {
 //===--------------------------------------------------------------------===//
 // SimpleTimeZone
 //===--------------------------------------------------------------------===//
-SimpleTimeZone::SimpleTimeZone(string id_p, int32_t raw_offset_p)
+SimpleTimeZone::SimpleTimeZone(std::string id_p, int32_t raw_offset_p)
     : TimeZone(std::move(id_p)), raw_offset(raw_offset_p), use_daylight(false), dst_savings(0), start(), end() {
 }
 
-SimpleTimeZone::SimpleTimeZone(string id_p, int32_t raw_offset_p, const TZRule &rule)
+SimpleTimeZone::SimpleTimeZone(std::string id_p, int32_t raw_offset_p, const TZRule &rule)
     : TimeZone(std::move(id_p)), raw_offset(raw_offset_p), use_daylight(true),
       dst_savings(rule.dst_savings * int32_t(MILLIS_PER_SECOND)),
       start(DecodeRule(rule.start_month, rule.start_day, rule.start_day_of_week,
@@ -210,7 +214,7 @@ void SimpleTimeZone::GetOffsetFromLocal(int64_t millis, LocalOption non_existing
 int64_t SimpleTimeZone::GetRuleStart(const Boundary &rule, int32_t year, int32_t prev_raw_offset,
                                      int32_t prev_dst_offset) {
 	const auto month_len = Grego::MonthLength(year, rule.month);
-	const auto rule_day = MinValue<int32_t>(rule.day, month_len);
+	const auto rule_day = std::min<int32_t>(rule.day, month_len);
 	int64_t day = 0;
 	bool after = true;
 	switch (rule.day_mode) {
@@ -264,8 +268,8 @@ bool SimpleTimeZone::GetNextRuleStart(const Boundary &rule, int64_t millis, bool
 		}
 		year = 0;
 	}
-	const auto first = MaxValue<int32_t>(year - 1, 0);
-	const auto last = MaxValue<int32_t>(year + 1, first);
+	const auto first = std::max<int32_t>(year - 1, 0);
+	const auto last = std::max<int32_t>(year + 1, first);
 	for (auto candidate = first; candidate <= last; candidate++) {
 		const auto start_time = GetRuleStart(rule, candidate, prev_raw_offset, prev_dst_offset);
 		if (start_time > millis || (inclusive && start_time == millis)) {
@@ -295,19 +299,19 @@ bool SimpleTimeZone::GetNextTransition(int64_t millis, bool inclusive, TimeZoneT
 	return false;
 }
 
-unique_ptr<TimeZone> SimpleTimeZone::Copy() const {
-	return unique_ptr<TimeZone>(new SimpleTimeZone(*this));
+std::unique_ptr<TimeZone> SimpleTimeZone::Copy() const {
+	return std::unique_ptr<TimeZone>(new SimpleTimeZone(*this));
 }
 
 //===--------------------------------------------------------------------===//
 // OlsonTimeZone
 //===--------------------------------------------------------------------===//
-OlsonTimeZone::OlsonTimeZone(string id_p, const TZZoneData &data_p)
+OlsonTimeZone::OlsonTimeZone(std::string id_p, const TZZoneData &data_p)
     : TimeZone(std::move(id_p)), data(data_p), final_start_millis(0) {
 	if (data.final_rule < 0) {
 		return;
 	}
-	final_zone = make_uniq<SimpleTimeZone>(string(), data.final_raw * int32_t(MILLIS_PER_SECOND),
+	final_zone = std::make_unique<SimpleTimeZone>(std::string(), data.final_raw * int32_t(MILLIS_PER_SECOND),
 	                                       GetTZData().rules[data.final_rule]);
 	// the final rule applies from the start of its first year onwards
 	final_start_millis = Grego::FieldsToDay(data.final_year, 0, 1) * MILLIS_PER_DAY;
@@ -410,12 +414,12 @@ bool OlsonTimeZone::GetNextTransition(int64_t millis, bool inclusive, TimeZoneTr
 			return true;
 		}
 	}
-	return final_zone->GetNextTransition(MaxValue(millis, final_start_millis), inclusive && millis > final_start_millis,
+	return final_zone->GetNextTransition(std::max(millis, final_start_millis), inclusive && millis > final_start_millis,
 	                                     transition);
 }
 
-unique_ptr<TimeZone> OlsonTimeZone::Copy() const {
-	return make_uniq<OlsonTimeZone>(id, data);
+std::unique_ptr<TimeZone> OlsonTimeZone::Copy() const {
+	return std::make_unique<OlsonTimeZone>(id, data);
 }
 
 //===--------------------------------------------------------------------===//
@@ -448,7 +452,7 @@ static bool TryParseCustomOffset(std::string_view id, int32_t &offset) {
 	static constexpr int32_t MAX_MINUTE = 59;
 	static constexpr int32_t MAX_SECOND = 59;
 
-	if (id.size() < GMT_LENGTH + 2 || !StringUtil::CIEquals(id.substr(0, GMT_LENGTH), "GMT")) {
+	if (id.size() < GMT_LENGTH + 2 || !absl::EqualsIgnoreCase(id.substr(0, GMT_LENGTH), "GMT")) {
 		return false;
 	}
 	int32_t sign;
@@ -464,7 +468,7 @@ static bool TryParseCustomOffset(std::string_view id, int32_t &offset) {
 	auto read_number = [&](idx_t &pos, int32_t &result) {
 		const auto start = pos;
 		result = 0;
-		while (pos < id.size() && StringUtil::CharacterIsDigit(id[pos])) {
+		while (pos < id.size() && absl::ascii_isdigit(id[pos])) {
 			result = result * 10 + (id[pos] - '0');
 			++pos;
 			if (pos - start > 6) {
@@ -525,21 +529,21 @@ static bool TryParseCustomOffset(std::string_view id, int32_t &offset) {
 	return true;
 }
 
-unique_ptr<TimeZone> TimeZone::TryCreate(std::string_view id) {
+std::unique_ptr<TimeZone> TimeZone::TryCreate(std::string_view id) {
 	const auto zone = FindZone(id);
 	if (zone) {
-		return make_uniq<OlsonTimeZone>(string(id), GetTZData().zone_data[zone->data_index]);
+		return std::make_unique<OlsonTimeZone>(std::string(id), GetTZData().zone_data[zone->data_index]);
 	}
 	int32_t offset;
 	if (TryParseCustomOffset(id, offset)) {
-		return make_uniq<SimpleTimeZone>(string(id), offset);
+		return std::make_unique<SimpleTimeZone>(std::string(id), offset);
 	}
 	return nullptr;
 }
 
-const vector<string> &TimeZone::GetAvailableIds() {
+const std::vector<std::string> &TimeZone::GetAvailableIds() {
 	static const auto IDS = []() {
-		vector<string> result;
+		std::vector<std::string> result;
 		const auto &tz = GetTZData();
 		for (idx_t i = 0; i < tz.zone_count; i++) {
 			// Etc/Unknown is the placeholder for an unidentified zone, so it is not listed
@@ -554,14 +558,15 @@ const vector<string> &TimeZone::GetAvailableIds() {
 	return IDS;
 }
 
-vector<string> TimeZone::GetEquivalentIds(const string &id) {
-	vector<string> result;
+std::vector<std::string> TimeZone::GetEquivalentIds(const std::string &id) {
+	std::vector<std::string> result;
 	const auto zone = FindZone(id);
 	if (!zone) {
 		return result;
 	}
 	const auto &tz = GetTZData();
 	const auto &data = tz.zone_data[zone->data_index];
+	irs::containers::ReserveMore(result, data.link_count);
 	for (idx_t i = 0; i < data.link_count; i++) {
 		result.emplace_back(tz.zones[data.links[i]].name);
 	}
@@ -570,7 +575,7 @@ vector<string> TimeZone::GetEquivalentIds(const string &id) {
 
 #ifdef _WIN32
 //! The zone that a Windows time zone name maps to, preferring the region of the host
-static unique_ptr<TimeZone> TryCreateFromWindowsName(const string &name, const string &region) {
+static std::unique_ptr<TimeZone> TryCreateFromWindowsName(const std::string &name, const std::string &region) {
 	const TZWindowsZone *fallback = nullptr;
 	const auto &tz = GetTZData();
 	for (idx_t i = 0; i < tz.windows_zone_count; i++) {
@@ -589,7 +594,7 @@ static unique_ptr<TimeZone> TryCreateFromWindowsName(const string &name, const s
 }
 
 //! The time zone of the host on Windows, which names its zones differently
-static unique_ptr<TimeZone> TryCreateWindowsDefault() {
+static std::unique_ptr<TimeZone> TryCreateWindowsDefault() {
 	DYNAMIC_TIME_ZONE_INFORMATION info;
 	memset(&info, 0, sizeof(info));
 	SYSTEMTIME zeroed;
@@ -610,9 +615,8 @@ static unique_ptr<TimeZone> TryCreateWindowsDefault() {
 		}
 		// the bias already follows the sign convention of the Etc zones, so it is not negated
 		if (offset_minutes % 60 == 0) {
-			char zone[16];
-			snprintf(zone, sizeof(zone), "Etc/GMT%+ld", long(offset_minutes / 60));
-			auto result = TimeZone::TryCreate(zone);
+			auto result =
+			    TimeZone::TryCreate(absl::StrCat("Etc/GMT", offset_minutes > 0 ? "+" : "", offset_minutes / 60));
 			if (result) {
 				return result;
 			}
@@ -623,13 +627,13 @@ static unique_ptr<TimeZone> TryCreateWindowsDefault() {
 		return nullptr;
 	}
 	// the key name holds invariant characters only, so it converts directly
-	string name;
+	std::string name;
 	for (idx_t i = 0; i < sizeof(info.TimeZoneKeyName) / sizeof(WCHAR) && info.TimeZoneKeyName[i]; i++) {
 		name += char(info.TimeZoneKeyName[i]);
 	}
 
 	// a Windows zone can cover several regions, which each have their own zone
-	string region;
+	std::string region;
 	wchar_t region_code[3] = {};
 	const auto length =
 	    GetGeoInfoW(GetUserGeoID(GEOCLASS_NATION), GEO_ISO2, region_code, sizeof(region_code) / sizeof(wchar_t), 0);
@@ -642,11 +646,11 @@ static unique_ptr<TimeZone> TryCreateWindowsDefault() {
 }
 #endif
 
-unique_ptr<TimeZone> TimeZone::TryCreateDefault() {
+std::unique_ptr<TimeZone> TimeZone::TryCreateDefault() {
 	// an explicitly configured zone takes priority over the host configuration
 	const auto tz_env = std::getenv("TZ");
 	if (tz_env) {
-		string tz_id(tz_env);
+		std::string tz_id(tz_env);
 		// the zone can be prefixed with a colon to force it to be interpreted as a name
 		if (!tz_id.empty() && tz_id[0] == ':') {
 			tz_id = tz_id.substr(1);
@@ -666,9 +670,9 @@ unique_ptr<TimeZone> TimeZone::TryCreateDefault() {
 	char buffer[PATH_MAX];
 	const auto length = readlink("/etc/localtime", buffer, sizeof(buffer) - 1);
 	if (length > 0) {
-		string path(buffer, idx_t(length));
+		std::string path(buffer, idx_t(length));
 		const auto pos = path.find("zoneinfo/");
-		if (pos != string::npos) {
+		if (pos != std::string::npos) {
 			auto result = TryCreate(path.substr(pos + 9));
 			if (result) {
 				return result;

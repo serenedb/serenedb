@@ -5,7 +5,7 @@
 #include "iresearch/parquet/column_reader.hpp"
 #include "iresearch/parquet/parquet_reader.hpp"
 #include "iresearch/common/helper.hpp"
-#include "iresearch/common/shared_ptr_ipp.hpp"
+#include <memory>
 #include "iresearch/parquet/parquet_column_schema.hpp"
 #include "parquet_types.h"
 #include "iresearch/parquet/resizable_buffer.hpp"
@@ -19,7 +19,7 @@ ByteStreamSplitDecoder::ByteStreamSplitDecoder(ColumnReader &reader)
 
 void ByteStreamSplitDecoder::InitializePage() {
 	auto &block = reader.block;
-	bss_decoder = make_uniq<BssDecoder>(block->ptr, block->len);
+	bss_decoder = std::make_unique<BssDecoder>(block->ptr, block->len);
 	block->inc(block->len);
 }
 

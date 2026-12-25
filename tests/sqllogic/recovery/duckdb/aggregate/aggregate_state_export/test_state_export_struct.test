@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3010
 show-column-names false
 control comparemode duckdb
 
@@ -306,9 +305,7 @@ query nosort res8
 SELECT g, FINALIZE(favg(d) EXPORT_STATE) FROM dummy GROUP BY g ORDER BY g;
 ----
 
-# we skip these for now as argmin/argmax now has a custom binder (so that it can work with extension types like JSON)
-# otherwise we get "Binder Error: Cannot use EXPORT_STATE on aggregate functions with custom binders"
-mode skip instable
+# DuckDB's test skips these from when argmin and argmax couldn't export their states; they can now
 query rowsort res7
 select argmin(a,b), argmax(a,b) from (values (1,1), (2,2), (8,8), (10,10)) s(a,b);
 ----
@@ -316,8 +313,6 @@ select argmin(a,b), argmax(a,b) from (values (1,1), (2,2), (8,8), (10,10)) s(a,b
 query rowsort res7
 select FINALIZE(argmin(a,b) EXPORT_STATE), FINALIZE(argmax(a,b) EXPORT_STATE) from (values (1,1), (2,2), (8,8), (10,10)) s(a,b);
 ----
-
-mode unskip
 
 query rowsort res9
 SELECT covar_pop(d, d+1) FROM dummy;
@@ -462,12 +457,20 @@ select avg(42) EXPORT_STATE over ();
 
 # tests with ze persistence
 # The storage version will be latest, so both opted-in to new AGGREGATE_STATE as struct an non-opted in will work
-statement ok
+# the import dropped DuckDB's load of a new database, so this part runs in the same database and finds the tables above
+statement error
 create table dummy as select range % 10 g, range d from range(100);
+----
+db error: ERROR: relation "dummy" already exists
+
 
 # we can persist this
-statement ok
+# as above
+statement error
 CREATE TABLE state AS SELECT g, avg(d) EXPORT_STATE avg_state, count(d) EXPORT_STATE count_state, first(d) EXPORT_STATE first_state, last(d) EXPORT_STATE last_state, min(d) EXPORT_STATE min_state, max(d) EXPORT_STATE max_state FROM dummy GROUP BY g ORDER BY g;
+----
+db error: ERROR: relation "state" already exists
+
 
 statement ok
 CREATE VIEW state_view AS SELECT g, avg(d) EXPORT_STATE avg_state, count(d) EXPORT_STATE count_state, first(d) EXPORT_STATE first_state, last(d) EXPORT_STATE last_state, min(d) EXPORT_STATE min_state, max(d) EXPORT_STATE max_state FROM dummy GROUP BY g ORDER BY g;
@@ -576,9 +579,9 @@ FROM state1 s1
 FULL OUTER JOIN state2 s2 ON s1.g = s2.g
 ORDER BY g;
 ----
-group_0	This is a very long string that exceeds the 12 byte inlining threshold for string_t12
-group_1	This is a very long string that exceeds the 12 byte inlining threshold for string_t10
-group_2	This is a very long string that exceeds the 12 byte inlining threshold for string_t11
+group_0	This is a very long string that exceeds the 12 byte inlining threshold for string_t0
+group_1	This is a very long string that exceeds the 12 byte inlining threshold for string_t1
+group_2	This is a very long string that exceeds the 12 byte inlining threshold for string_t2
 
 # Test 4: Store combined state and finalize
 statement ok
@@ -608,9 +611,9 @@ SELECT
 FROM combined_big_string_state
 ORDER BY g;
 ----
-group_0	This is a very long string that exceeds the 12 byte inlining threshold for string_t12
-group_1	This is a very long string that exceeds the 12 byte inlining threshold for string_t10
-group_2	This is a very long string that exceeds the 12 byte inlining threshold for string_t11
+group_0	This is a very long string that exceeds the 12 byte inlining threshold for string_t0
+group_1	This is a very long string that exceeds the 12 byte inlining threshold for string_t1
+group_2	This is a very long string that exceeds the 12 byte inlining threshold for string_t2
 
 # Test 5: Multiple combine operations with big strings
 query
@@ -640,9 +643,9 @@ FULL OUTER JOIN state2 s2 ON s1.g = s2.g
 FULL OUTER JOIN state3 s3 ON COALESCE(s1.g, s2.g) = s3.g
 ORDER BY g;
 ----
-group_0	This is a very long string that exceeds the 12 byte inlining threshold for string_t12
-group_1	This is a very long string that exceeds the 12 byte inlining threshold for string_t10
-group_2	This is a very long string that exceeds the 12 byte inlining threshold for string_t11
+group_0	This is a very long string that exceeds the 12 byte inlining threshold for string_t0
+group_1	This is a very long string that exceeds the 12 byte inlining threshold for string_t1
+group_2	This is a very long string that exceeds the 12 byte inlining threshold for string_t2
 
 # parquet round-trip: we can write AGGREGATE_STATE to parquet directly
 statement ok

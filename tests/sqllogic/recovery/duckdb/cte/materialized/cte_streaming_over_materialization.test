@@ -1,0 +1,36 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: A starved exchange gated only through an optional ordering must keep streaming (no materialization)
+
+statement ok
+SET max_execution_time = 60000 * ${SDB_SLOWDOWN};
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+# The exchange sizes below assume standard vectors.
+# No temporary directory: a fallback to full materialization cannot spill and fails the memory limit, so a
+# regression shows up as an out-of-memory error instead of a silently slower plan.
+statement ok
+SET temp_directory='';
+
+statement ok
+SET threads=4;
+
+statement ok
+SET memory_limit='32MB';
+
+# Two early-stopping consumers of one CTE, ordered only by the cross product's optional sibling ordering.
+# Dropping that ordering keeps both consumers streaming a one-row prefix.
+query
+WITH c AS MATERIALIZED (
+    SELECT i FROM range(10000000) r(i)
+)
+SELECT (SELECT count(*) FROM (SELECT * FROM c LIMIT 1)) AS x,
+       (SELECT count(*) FROM (SELECT * FROM c LIMIT 1)) AS y;
+----
+1	1

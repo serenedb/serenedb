@@ -22,8 +22,8 @@
 
 #include <cstring>
 #include <iresearch/main/database.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/storage/external_file_cache/external_file_cache.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
 #include <vector>
 
 namespace {
@@ -31,11 +31,10 @@ namespace {
 constexpr duckdb::idx_t kBlocks = 64;
 constexpr duckdb::idx_t kRangeBlocks = 4;
 
-duckdb::shared_ptr<duckdb::InputFile> gFile;
+std::shared_ptr<duckdb::InputFile> gFile;
 
 duckdb::ExternalFileCache& Cache() {
-  return duckdb::ExternalFileCache::Get(
-    irs::DuckDBEngine::Instance().instance());
+  return duckdb::ExternalFileCache::Get(irs::Runtime::Get().Db());
 }
 
 void Fill() {

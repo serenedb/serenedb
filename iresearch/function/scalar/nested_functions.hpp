@@ -11,8 +11,8 @@
 #include "iresearch/common/vector/list_vector.hpp"
 #include "iresearch/function/function_set.hpp"
 #include "iresearch/function/scalar_function.hpp"
-#include "iresearch/common/map.hpp"
-#include "iresearch/common/unordered_map.hpp"
+#include <map>
+#include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/function/built_in_functions.hpp"
 #include "iresearch/common/serializer/serializer.hpp"
 #include "iresearch/common/serializer/deserializer.hpp"
@@ -61,8 +61,8 @@ struct VariableReturnBindData : public FunctionData {
 	explicit VariableReturnBindData(LogicalType stype_p) : stype(std::move(stype_p)) {
 	}
 
-	unique_ptr<FunctionData> Copy() const override {
-		return make_uniq<VariableReturnBindData>(stype);
+	std::unique_ptr<FunctionData> Copy() const override {
+		return std::make_unique<VariableReturnBindData>(stype);
 	}
 	bool Equals(const FunctionData &other_p) const override {
 		auto &other = other_p.Cast<VariableReturnBindData>();
@@ -74,13 +74,13 @@ struct VariableReturnBindData : public FunctionData {
 		serializer.WriteProperty(100, "variable_return_type", info.stype);
 	}
 
-	static unique_ptr<FunctionData> Deserialize(Deserializer &deserializer, BoundScalarFunction &bound_function) {
+	static std::unique_ptr<FunctionData> Deserialize(Deserializer &deserializer, BoundScalarFunction &bound_function) {
 		auto stype = deserializer.ReadProperty<LogicalType>(100, "variable_return_type");
-		return make_uniq<VariableReturnBindData>(std::move(stype));
+		return std::make_unique<VariableReturnBindData>(std::move(stype));
 	}
 };
 
-template <class T, class MAP_TYPE = map<T, idx_t>>
+template <class T, class MAP_TYPE = std::map<T, idx_t>>
 struct HistogramAggState {
 	MAP_TYPE *hist;
 };

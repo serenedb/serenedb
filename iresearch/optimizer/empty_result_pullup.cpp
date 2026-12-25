@@ -2,11 +2,12 @@
 #include "iresearch/common/enums/logical_operator_type.hpp"
 #include "iresearch/planner/operator/logical_comparison_join.hpp"
 #include "iresearch/planner/operator/logical_empty_result.hpp"
+#include "iresearch/planner/operator/logical_filter.hpp"
 #include "iresearch/planner/operator/logical_any_join.hpp"
 
 namespace duckdb {
 
-unique_ptr<LogicalOperator> EmptyResultPullup::PullUpEmptyJoinChildren(unique_ptr<LogicalOperator> op) {
+std::unique_ptr<LogicalOperator> EmptyResultPullup::PullUpEmptyJoinChildren(std::unique_ptr<LogicalOperator> op) {
 	JoinType join_type = JoinType::INVALID;
 	D_ASSERT(op->type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN ||
 	         op->type == LogicalOperatorType::LOGICAL_ANY_JOIN || op->type == LogicalOperatorType::LOGICAL_DELIM_JOIN ||
@@ -35,7 +36,7 @@ unique_ptr<LogicalOperator> EmptyResultPullup::PullUpEmptyJoinChildren(unique_pt
 	case JoinType::INNER: {
 		for (auto &child : op->children) {
 			if (child->type == LogicalOperatorType::LOGICAL_EMPTY_RESULT) {
-				op = make_uniq<LogicalEmptyResult>(std::move(op));
+				op = std::make_unique<LogicalEmptyResult>(std::move(op));
 				break;
 			}
 		}
@@ -45,11 +46,12 @@ unique_ptr<LogicalOperator> EmptyResultPullup::PullUpEmptyJoinChildren(unique_pt
 	case JoinType::ANTI: {
 		if (op->children[1]->type == LogicalOperatorType::LOGICAL_EMPTY_RESULT &&
 		    op->type != LogicalOperatorType::LOGICAL_EXCEPT) {
-			op = std::move(op->children[0]);
+			const auto columns = op->GetColumnBindings();
+			op = LogicalFilter::SelectColumns(std::move(op->children[0]), columns);
 			break;
 		}
 		if (op->children[0]->type == LogicalOperatorType::LOGICAL_EMPTY_RESULT) {
-			op = make_uniq<LogicalEmptyResult>(std::move(op));
+			op = std::make_unique<LogicalEmptyResult>(std::move(op));
 		}
 		break;
 	}
@@ -57,7 +59,7 @@ unique_ptr<LogicalOperator> EmptyResultPullup::PullUpEmptyJoinChildren(unique_pt
 	case JoinType::SINGLE:
 	case JoinType::LEFT: {
 		if (op->children[0]->type == LogicalOperatorType::LOGICAL_EMPTY_RESULT) {
-			op = make_uniq<LogicalEmptyResult>(std::move(op));
+			op = std::make_unique<LogicalEmptyResult>(std::move(op));
 		}
 		break;
 	}
@@ -67,7 +69,7 @@ unique_ptr<LogicalOperator> EmptyResultPullup::PullUpEmptyJoinChildren(unique_pt
 	return op;
 }
 
-unique_ptr<LogicalOperator> EmptyResultPullup::Optimize(unique_ptr<LogicalOperator> op) {
+std::unique_ptr<LogicalOperator> EmptyResultPullup::Optimize(std::unique_ptr<LogicalOperator> op) {
 	for (idx_t i = 0; i < op->children.size(); i++) {
 		op->children[i] = Optimize(std::move(op->children[i]));
 	}
@@ -82,7 +84,7 @@ unique_ptr<LogicalOperator> EmptyResultPullup::Optimize(unique_ptr<LogicalOperat
 	case LogicalOperatorType::LOGICAL_CROSS_PRODUCT: {
 		for (auto &child : op->children) {
 			if (child->type == LogicalOperatorType::LOGICAL_EMPTY_RESULT) {
-				op = make_uniq<LogicalEmptyResult>(std::move(op));
+				op = std::make_unique<LogicalEmptyResult>(std::move(op));
 				break;
 			}
 		}
@@ -94,7 +96,7 @@ unique_ptr<LogicalOperator> EmptyResultPullup::Optimize(unique_ptr<LogicalOperat
 			if (op->children[0]->HasSideEffects()) {
 				return op;
 			}
-			op = make_uniq<LogicalEmptyResult>(std::move(op));
+			op = std::make_unique<LogicalEmptyResult>(std::move(op));
 			break;
 		}
 		return op;

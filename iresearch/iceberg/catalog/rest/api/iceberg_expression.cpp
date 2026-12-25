@@ -10,19 +10,19 @@
 
 namespace duckdb {
 
-rest_api_objects::Term IcebergExpression::ReferenceExpression(const string &column_name) {
+rest_api_objects::Term IcebergExpression::ReferenceExpression(const std::string &column_name) {
 	rest_api_objects::Term result;
 	result.reference.emplace();
 	result.reference->value = column_name;
 	return result;
 }
 
-unique_ptr<rest_api_objects::Expression>
-IcebergExpression::LiteralExpression(const string &type, const string &column_name, const Value &value) {
+std::unique_ptr<rest_api_objects::Expression>
+IcebergExpression::LiteralExpression(const std::string &type, const std::string &column_name, const Value &value) {
 	if (value.IsNull()) {
 		return nullptr;
 	}
-	auto result = make_uniq<rest_api_objects::Expression>();
+	auto result = std::make_unique<rest_api_objects::Expression>();
 	result->literal_expression.emplace();
 	result->literal_expression->type.value = type;
 	result->literal_expression->term = ReferenceExpression(column_name);
@@ -34,19 +34,19 @@ IcebergExpression::LiteralExpression(const string &type, const string &column_na
 	return result;
 }
 
-unique_ptr<rest_api_objects::Expression> IcebergExpression::UnaryExpression(const string &type,
-                                                                            const string &column_name) {
-	auto result = make_uniq<rest_api_objects::Expression>();
+std::unique_ptr<rest_api_objects::Expression> IcebergExpression::UnaryExpression(const std::string &type,
+                                                                            const std::string &column_name) {
+	auto result = std::make_unique<rest_api_objects::Expression>();
 	result->unary_expression.emplace();
 	result->unary_expression->type.value = type;
 	result->unary_expression->term = ReferenceExpression(column_name);
 	return result;
 }
 
-unique_ptr<rest_api_objects::Expression>
-IcebergExpression::SetExpression(const string &type, const string &column_name,
-                                 const vector<reference<const Value>> &values) {
-	auto result = make_uniq<rest_api_objects::Expression>();
+std::unique_ptr<rest_api_objects::Expression>
+IcebergExpression::SetExpression(const std::string &type, const std::string &column_name,
+                                 const std::vector<std::reference_wrapper<const Value>> &values) {
+	auto result = std::make_unique<rest_api_objects::Expression>();
 	result->set_expression.emplace();
 	result->set_expression->type.value = type;
 	result->set_expression->term = ReferenceExpression(column_name);
@@ -61,16 +61,16 @@ IcebergExpression::SetExpression(const string &type, const string &column_name,
 	return result;
 }
 
-unique_ptr<rest_api_objects::Expression>
-IcebergExpression::AndExpression(unique_ptr<rest_api_objects::Expression> left,
-                                 unique_ptr<rest_api_objects::Expression> right) {
+std::unique_ptr<rest_api_objects::Expression>
+IcebergExpression::AndExpression(std::unique_ptr<rest_api_objects::Expression> left,
+                                 std::unique_ptr<rest_api_objects::Expression> right) {
 	if (!left) {
 		return right;
 	}
 	if (!right) {
 		return left;
 	}
-	auto result = make_uniq<rest_api_objects::Expression>();
+	auto result = std::make_unique<rest_api_objects::Expression>();
 	result->and_or_expression.emplace();
 	result->and_or_expression->type.value = "and";
 	result->and_or_expression->left = std::move(left);
@@ -78,7 +78,7 @@ IcebergExpression::AndExpression(unique_ptr<rest_api_objects::Expression> left,
 	return result;
 }
 
-optional<string> IcebergExpression::GetComparisonType(ExpressionType type, bool flip) {
+std::optional<std::string> IcebergExpression::GetComparisonType(ExpressionType type, bool flip) {
 	switch (type) {
 	case ExpressionType::COMPARE_EQUAL:
 		return "eq";
@@ -93,12 +93,12 @@ optional<string> IcebergExpression::GetComparisonType(ExpressionType type, bool 
 	case ExpressionType::COMPARE_GREATERTHANOREQUALTO:
 		return flip ? "lt-eq" : "gt-eq";
 	default:
-		return nullopt;
+		return std::nullopt;
 	}
 }
 
-unique_ptr<rest_api_objects::Expression> IcebergExpression::TryConvertFilter(const Expression &expr,
-                                                                             const string &column_name) {
+std::unique_ptr<rest_api_objects::Expression> IcebergExpression::TryConvertFilter(const Expression &expr,
+                                                                             const std::string &column_name) {
 	if (expr.GetExpressionClass() == ExpressionClass::BOUND_FUNCTION) {
 		//! An optional filter wraps a predicate the scan may skip for performance but that the query
 		//! still implies, so the wrapped predicate is safe to send. IN lists arrive in this shape.
@@ -116,7 +116,7 @@ unique_ptr<rest_api_objects::Expression> IcebergExpression::TryConvertFilter(con
 	if (expr.GetExpressionClass() == ExpressionClass::BOUND_CONJUNCTION) {
 		auto &conjunction = expr.Cast<BoundConjunctionExpression>();
 		const bool is_and = expr.GetExpressionType() == ExpressionType::CONJUNCTION_AND;
-		unique_ptr<rest_api_objects::Expression> result;
+		std::unique_ptr<rest_api_objects::Expression> result;
 		for (auto &child : conjunction.GetChildren()) {
 			auto converted = TryConvertFilter(*child, column_name);
 			if (!converted) {
@@ -130,7 +130,7 @@ unique_ptr<rest_api_objects::Expression> IcebergExpression::TryConvertFilter(con
 				result = std::move(converted);
 				continue;
 			}
-			auto combined = make_uniq<rest_api_objects::Expression>();
+			auto combined = std::make_unique<rest_api_objects::Expression>();
 			combined->and_or_expression.emplace();
 			combined->and_or_expression->type.value = is_and ? "and" : "or";
 			combined->and_or_expression->left = std::move(result);
@@ -167,7 +167,7 @@ unique_ptr<rest_api_objects::Expression> IcebergExpression::TryConvertFilter(con
 			if (children.size() < 2 || children[0]->GetExpressionClass() != ExpressionClass::BOUND_REF) {
 				return nullptr;
 			}
-			vector<reference<const Value>> values;
+			std::vector<std::reference_wrapper<const Value>> values;
 			values.reserve(children.size() - 1);
 			for (idx_t i = 1; i < children.size(); i++) {
 				if (children[i]->GetExpressionClass() != ExpressionClass::BOUND_CONSTANT) {

@@ -20,7 +20,6 @@
 namespace duckdb {
 
 class TableRef;
-struct ReplacementScanData;
 
 /**
  * @brief Markdown Reader class for handling Markdown files in DuckDB
@@ -72,7 +71,7 @@ public:
 	 *
 	 * @param loader The extension loader to register the functions with
 	 */
-	static void RegisterFunction(ExtensionLoader &loader);
+	static void RegisterFunction(BuiltinFunctions &loader);
 
 	/**
 	 * @brief Replace a markdown file string with 'read_markdown'
@@ -84,8 +83,7 @@ public:
 	 * @param input Input expression for replacement
 	 * @param data Additional data for the replacement scan
 	 */
-	static unique_ptr<TableRef> ReadMarkdownReplacement(ClientContext &context, ReplacementScanInput &input,
-	                                                    optional_ptr<ReplacementScanData> data);
+	static std::unique_ptr<TableRef> ReadMarkdownReplacement(ClientContext &context, ReplacementScanInput &input);
 
 	/**
 	 * @brief Get file paths from various input types (single file, list, glob, directory)
@@ -95,7 +93,7 @@ public:
 	 * @param ignore_errors Whether to ignore missing files
 	 * @return vector<OpenFileInfo> The resolved files, with what a listing knew of each
 	 */
-	static vector<OpenFileInfo> GetFiles(ClientContext &context, const Value &path_value, bool ignore_errors);
+	static std::vector<OpenFileInfo> GetFiles(ClientContext &context, const Value &path_value, bool ignore_errors);
 
 	/**
 	 * @brief Get files from glob pattern with cross-filesystem support
@@ -104,10 +102,10 @@ public:
 	 * @param pattern Glob pattern to match
 	 * @return vector<OpenFileInfo> The files matching the pattern
 	 */
-	static vector<OpenFileInfo> GetGlobFiles(ClientContext &context, const string &pattern);
+	static std::vector<OpenFileInfo> GetGlobFiles(ClientContext &context, const std::string &pattern);
 
 	struct MarkdownText {
-		shared_ptr<RowBuffer> owner;
+		std::shared_ptr<RowBuffer> owner;
 		std::string_view text;
 	};
 
@@ -115,11 +113,11 @@ public:
 	 * @brief Read a Markdown file and parse it
 	 *
 	 * @param context Client context for file operations
-	 * @param file_path Path to the Markdown file
+	 * @param file The Markdown file
 	 * @param options Markdown read options
 	 * @return MarkdownText The file content and the buffer that holds it
 	 */
-	static MarkdownText ReadMarkdownFile(ClientContext &context, const string &file_path,
+	static MarkdownText ReadMarkdownFile(ClientContext &context, const OpenFileInfo &file,
 	                                     const MarkdownReadOptions &options);
 
 	/**
@@ -130,7 +128,7 @@ public:
 	 * @param include_content Whether to render the content of each section
 	 * @return vector<markdown_utils::MarkdownSection> Parsed sections
 	 */
-	static vector<markdown_utils::MarkdownSection>
+	static std::vector<markdown_utils::MarkdownSection>
 	ProcessSections(std::string_view content, const MarkdownReadOptions &options, bool include_content);
 };
 

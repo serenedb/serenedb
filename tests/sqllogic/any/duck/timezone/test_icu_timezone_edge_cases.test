@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3045
 show-column-names false
 
 # description: Edge cases of the built-in time zones and Gregorian calendar
@@ -113,8 +112,10 @@ SELECT ts, ts::TIMESTAMPTZ FROM (VALUES
 statement ok
 SET TimeZone='America/Los_Angeles'
 
+# read as text: over the extended protocol the runner prints a value before 1 AD itself, in PostgreSQL's style
+# strftime prints the offset's seconds, which serened's ::VARCHAR drops (https://github.com/serenedb/serenedb/issues/1965)
 query rowsort
-SELECT ts, ts::TIMESTAMPTZ FROM (VALUES
+SELECT ts::VARCHAR, strftime(ts::TIMESTAMPTZ, '%Y-%m-%d %H:%M:%S%z') FROM (VALUES
   ('4000-01-01 (BC) 00:00:00'::TIMESTAMP), ('0001-01-01 00:00:00'),
   ('1582-10-04 00:00:00'), ('1582-10-15 00:00:00'),
   ('9999-12-31 23:59:59'), ('99999-01-01 00:00:00')) t(ts)
@@ -122,7 +123,7 @@ SELECT ts, ts::TIMESTAMPTZ FROM (VALUES
 0001-01-01 00:00:00	0001-01-01 00:00:00-07:52:58
 1582-10-04 00:00:00	1582-10-04 00:00:00-07:52:58
 1582-10-15 00:00:00	1582-10-15 00:00:00-07:52:58
-4000-01-01 (BC) 00:00:00	4000-01-01 (BC) 00:00:00-07:52:58
+4000-01-01 (BC) 00:00:00	-3999-01-01 00:00:00-07:52:58
 9999-12-31 23:59:59	9999-12-31 23:59:59-08
 99999-01-01 00:00:00	99999-01-01 00:00:00-08
 
@@ -280,20 +281,23 @@ SELECT make_timestamptz(2024, 1, 1, 25, 70, 90.5, 'UTC')
 ----
 2024-01-01 21:11:30.5-05
 
+# read as text with strftime: over the extended protocol the runner prints a value before 1 AD itself, and serened's ::VARCHAR drops the offset's seconds (https://github.com/serenedb/serenedb/issues/1965)
 query
-SELECT make_timestamptz(0, 1, 1, 0, 0, 0.0, 'UTC')
+SELECT strftime(make_timestamptz(0, 1, 1, 0, 0, 0.0, 'UTC'), '%Y-%m-%d %H:%M:%S%z')
 ----
-0002-12-31 (BC) 19:03:58-04:56:02
+-1-12-31 19:03:58-04:56:02
 
+# as above
 query
-SELECT make_timestamptz(-1, 1, 1, 0, 0, 0.0, 'UTC')
+SELECT strftime(make_timestamptz(-1, 1, 1, 0, 0, 0.0, 'UTC'), '%Y-%m-%d %H:%M:%S%z')
 ----
-0002-12-31 (BC) 19:03:58-04:56:02
+-1-12-31 19:03:58-04:56:02
 
+# as above
 query
-SELECT make_timestamptz(-4713, 11, 24, 12, 0, 0.0, 'UTC')
+SELECT strftime(make_timestamptz(-4713, 11, 24, 12, 0, 0.0, 'UTC'), '%Y-%m-%d %H:%M:%S%z')
 ----
-4713-11-24 (BC) 07:03:58-04:56:02
+-4712-11-24 07:03:58-04:56:02
 
 # time bucket across transitions
 query rowsort

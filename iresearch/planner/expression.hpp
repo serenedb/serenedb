@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include "iresearch/common/tree_delete.hpp"
 #include "iresearch/parser/base_expression.hpp"
 #include "iresearch/common/types.hpp"
 
@@ -35,7 +36,7 @@ protected:
 
 protected:
 	//! Expression statistics (if any) - ONLY USED FOR VERIFICATION
-	unique_ptr<BaseStatistics> verification_stats;
+	std::unique_ptr<BaseStatistics> verification_stats;
 
 public:
 	const LogicalType &GetReturnType() const {
@@ -54,12 +55,12 @@ public:
 	bool IsScored() const;
 
 	//! Preserve the SQL result type when replacing an expression with an equivalent value.
-	static unique_ptr<Expression> PreserveReturnType(const LogicalType &type, unique_ptr<Expression> replacement);
+	static std::unique_ptr<Expression> PreserveReturnType(const LogicalType &type, std::unique_ptr<Expression> replacement);
 
-	const unique_ptr<BaseStatistics> &GetVerificationStats() const {
+	const std::unique_ptr<BaseStatistics> &GetVerificationStats() const {
 		return verification_stats;
 	}
-	void SetVerificationStats(unique_ptr<BaseStatistics> stats);
+	void SetVerificationStats(std::unique_ptr<BaseStatistics> stats);
 
 	bool IsAggregate() const override;
 	bool IsWindow() const override;
@@ -76,6 +77,7 @@ public:
 	static bool IsNeverFoldable(ExpressionClass expression_class);
 	virtual bool CanThrow() const;
 	virtual bool RequiresOrderedExecution() const;
+	virtual bool IsParallelUnsafe() const;
 
 	hash_t Hash() const;
 	template <class F>
@@ -90,13 +92,13 @@ public:
 	static bool Equals(const Expression &left, const Expression &right) {
 		return left.Equals(right);
 	}
-	static bool Equals(const unique_ptr<Expression> &left, const unique_ptr<Expression> &right);
-	static bool ListEquals(const vector<unique_ptr<Expression>> &left, const vector<unique_ptr<Expression>> &right);
+	static bool Equals(const std::unique_ptr<Expression> &left, const std::unique_ptr<Expression> &right);
+	static bool ListEquals(const std::vector<std::unique_ptr<Expression>> &left, const std::vector<std::unique_ptr<Expression>> &right);
 	//! Create a copy of this expression
-	virtual unique_ptr<Expression> Copy() const = 0;
+	virtual std::unique_ptr<Expression> Copy() const = 0;
 
 	virtual void Serialize(Serializer &serializer) const;
-	static unique_ptr<Expression> Deserialize(Deserializer &deserializer);
+	static std::unique_ptr<Expression> Deserialize(Deserializer &deserializer);
 
 protected:
 	virtual bool IsNodeVolatile() const {

@@ -11,6 +11,8 @@
 #include "iresearch/logging/logger.hpp"
 #include "iresearch/iceberg/iceberg_logging.hpp"
 
+#include <absl/strings/match.h>
+
 namespace duckdb {
 
 namespace {
@@ -28,10 +30,10 @@ static ScanPlanningMode GetScanPlanningMode(optional_ptr<IcebergTableSchemaVersi
 		return ScanPlanningMode::UNSPECIFIED;
 	}
 	auto &mode = it->second;
-	if (StringUtil::CIEquals(mode, "client")) {
+	if (absl::EqualsIgnoreCase(mode, "client")) {
 		return ScanPlanningMode::CLIENT_SIDE_ONLY;
 	}
-	if (StringUtil::CIEquals(mode, "server")) {
+	if (absl::EqualsIgnoreCase(mode, "server")) {
 		return ScanPlanningMode::SERVER_SIDE_ONLY;
 	}
 	throw InvalidConfigurationException("Table's config 'scan-planning-mode' has unrecognized option: %s", mode);
@@ -39,14 +41,14 @@ static ScanPlanningMode GetScanPlanningMode(optional_ptr<IcebergTableSchemaVersi
 
 } // namespace
 
-unique_ptr<IcebergScanPlanProvider> IcebergScanPlanProvider::Create(IcebergScanPlanState &shared_state,
+std::unique_ptr<IcebergScanPlanProvider> IcebergScanPlanProvider::Create(IcebergScanPlanState &shared_state,
                                                                     IcebergScanPlanContext context,
                                                                     optional_ptr<IcebergTableSchemaVersion> table_entry,
                                                                     const IcebergTableFilters &table_filters,
                                                                     const IcebergScanOrder &scan_order,
                                                                     bool server_side_planning_enabled) {
 	if (!context.snapshot.snapshot) {
-		return make_uniq<ClientSideScanPlanProvider>(shared_state, context);
+		return std::make_unique<ClientSideScanPlanProvider>(shared_state, context);
 	}
 
 	auto scan_planning_mode = GetScanPlanningMode(table_entry);
@@ -62,7 +64,7 @@ unique_ptr<IcebergScanPlanProvider> IcebergScanPlanProvider::Create(IcebergScanP
 		server_side_planning_enabled = false;
 	}
 
-	unique_ptr<IcebergScanPlanProvider> provider;
+	std::unique_ptr<IcebergScanPlanProvider> provider;
 	if (server_side_planning_enabled) {
 		auto &table_info = table_entry->table_info;
 		if (table_info.catalog.supported_urls.count(IcebergServerSideScanPlanning::PLAN_ENDPOINT)) {
@@ -71,7 +73,7 @@ unique_ptr<IcebergScanPlanProvider> IcebergScanPlanProvider::Create(IcebergScanP
 			request.case_sensitive = true;
 			request.use_snapshot_schema =
 			    context.snapshot.snapshot->snapshot_id != context.metadata.current_snapshot_id;
-			unique_ptr<rest_api_objects::Expression> server_side_filter;
+			std::unique_ptr<rest_api_objects::Expression> server_side_filter;
 			for (auto &filter : table_filters) {
 				auto primary_index = filter.first.GetPrimaryIndex();
 				if (primary_index >= context.schema.columns.size()) {
@@ -119,7 +121,7 @@ unique_ptr<IcebergScanPlanProvider> IcebergScanPlanProvider::Create(IcebergScanP
 						table_info.LoadCredentials(context.context, table_info.GetVendedCredentials(
 						                                                context.context, plan.storage_credentials));
 					}
-					provider = make_uniq<ServerSideScanPlanProvider>(std::move(plan));
+					provider = std::make_unique<ServerSideScanPlanProvider>(std::move(plan));
 				}
 			} catch (std::exception &ex) {
 				ErrorData error(ex);
@@ -137,7 +139,7 @@ unique_ptr<IcebergScanPlanProvider> IcebergScanPlanProvider::Create(IcebergScanP
 		    table_entry->table_info.name);
 	}
 	if (!provider) {
-		provider = make_uniq<ClientSideScanPlanProvider>(shared_state, context);
+		provider = std::make_unique<ClientSideScanPlanProvider>(shared_state, context);
 	}
 	return provider;
 }

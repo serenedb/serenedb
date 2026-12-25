@@ -9,7 +9,7 @@
 #pragma once
 
 #include "iresearch/common/identifier.hpp"
-#include "iresearch/common/optional.hpp"
+#include <optional>
 #include "iresearch/parser/parsed_expression.hpp"
 #include "iresearch/parser/query_node.hpp"
 #include "iresearch/parser/tableref.hpp"
@@ -28,18 +28,19 @@ struct LogicalPlanSQLExportField {
 	//! Type represented by the exported SQL expression.
 	LogicalType type;
 	//! Optimizer-selected type accepted from the bound plan, when different.
-	optional<LogicalType> optimizer_type;
+	std::optional<LogicalType> optimizer_type;
 };
 
 struct LogicalPlanSQLExportRelation {
-	unique_ptr<QueryNode> query;
-	vector<LogicalPlanSQLExportField> fields;
+	std::unique_ptr<QueryNode> query;
+	//! A zero-column relation has a SQL placeholder column that is absent from fields.
+	std::vector<LogicalPlanSQLExportField> fields;
 };
 
 using LogicalPlanSQLExportResult = LogicalPlanVerificationResult<LogicalPlanSQLExportRelation>;
 
 struct LogicalPlanSQLExportOptions {
-	optional<vector<Identifier>> output_names;
+	std::optional<std::vector<Identifier>> output_names;
 };
 
 class LogicalPlanSQLExporter {

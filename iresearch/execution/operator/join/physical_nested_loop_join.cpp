@@ -13,9 +13,9 @@ namespace duckdb {
 
 PhysicalNestedLoopJoin::PhysicalNestedLoopJoin(PhysicalPlan &physical_plan, LogicalComparisonJoin &op,
                                                PhysicalOperator &left, PhysicalOperator &right,
-                                               vector<JoinCondition> conds, JoinType join_type,
+                                               std::vector<JoinCondition> conds, JoinType join_type,
                                                idx_t estimated_cardinality,
-                                               unique_ptr<JoinFilterPushdownInfo> pushdown_info_p)
+                                               std::unique_ptr<JoinFilterPushdownInfo> pushdown_info_p)
     : PhysicalComparisonJoin(physical_plan, op, PhysicalOperatorType::NESTED_LOOP_JOIN, std::move(conds), join_type,
                              estimated_cardinality) {
 	filter_pushdown = std::move(pushdown_info_p);
@@ -32,7 +32,7 @@ PhysicalNestedLoopJoin::PhysicalNestedLoopJoin(PhysicalPlan &physical_plan, Logi
 
 PhysicalNestedLoopJoin::PhysicalNestedLoopJoin(PhysicalPlan &physical_plan, LogicalComparisonJoin &op,
                                                PhysicalOperator &left, PhysicalOperator &right,
-                                               vector<JoinCondition> cond, JoinType join_type,
+                                               std::vector<JoinCondition> cond, JoinType join_type,
                                                idx_t estimated_cardinality)
     : PhysicalNestedLoopJoin(physical_plan, op, left, right, std::move(cond), join_type, estimated_cardinality,
                              nullptr) {
@@ -130,14 +130,16 @@ void PhysicalJoin::ConstructMarkJoinResult(DataChunk &join_keys, DataChunk &left
 	FlatVector::SetSize(mark_vector, result.size());
 }
 
-bool PhysicalNestedLoopJoin::IsSupported(const vector<JoinCondition> &conditions, JoinType join_type) {
+bool PhysicalNestedLoopJoin::IsSupported(const std::vector<JoinCondition> &conditions, JoinType join_type) {
 	if (join_type == JoinType::MARK) {
 		return true;
 	}
+	idx_t comparison_count = 0;
 	for (auto &cond : conditions) {
 		if (!cond.IsComparison()) {
 			continue;
 		}
+		comparison_count++;
 		if (cond.GetLHS().GetReturnType().InternalType() == PhysicalType::STRUCT ||
 		    cond.GetLHS().GetReturnType().InternalType() == PhysicalType::LIST ||
 		    cond.GetLHS().GetReturnType().InternalType() == PhysicalType::ARRAY) {
@@ -149,15 +151,9 @@ bool PhysicalNestedLoopJoin::IsSupported(const vector<JoinCondition> &conditions
 	// If there is an equality in the conditions, a hash join is planned
 	// with one condition, we can use mark join logic, otherwise we should use physical blockwise nl join
 	if (join_type == JoinType::SEMI || join_type == JoinType::ANTI) {
-		idx_t comparison_count = 0;
-		for (auto &cond : conditions) {
-			if (cond.IsComparison()) {
-				comparison_count++;
-			}
-		}
 		return comparison_count == 1;
 	}
-	return true;
+	return comparison_count > 0;
 }
 
 //===--------------------------------------------------------------------===//
@@ -173,19 +169,19 @@ public:
 	}
 
 	const PhysicalNestedLoopJoin &op;
-	mutex nj_lock;
+	absl::Mutex nj_lock;
 	//! Materialized data of the RHS
 	ColumnDataCollection right_payload_data;
 	//! Materialized join condition of the RHS
 	ColumnDataCollection right_condition_data;
 	//! Whether or not the RHS of the nested loop join has NULL values
-	atomic<bool> has_null;
-	//! A bool indicating for each tuple in the RHS if they found a match (only used in FULL OUTER JOIN)
-	OuterJoinMarker right_outer;
+	std::atomic<bool> has_null;
 	//! Should we not bother pushing down filters?
 	bool skip_filter_pushdown = false;
+	//! A bool indicating for each tuple in the RHS if they found a match (only used in FULL OUTER JOIN)
+	OuterJoinMarker right_outer;
 	//! The global filter states to push down (if any)
-	unique_ptr<JoinFilterGlobalState> global_filter_state;
+	std::unique_ptr<JoinFilterGlobalState> global_filter_state;
 
 private:
 	void ResetState(ClientContext &context) {
@@ -218,7 +214,7 @@ public:
 	explicit NestedLoopJoinLocalState(ExecutionContext &context, const PhysicalNestedLoopJoin &op,
 	                                  NestedLoopJoinGlobalState &gstate)
 	    : op(op), rhs_executor(context.client) {
-		vector<LogicalType> condition_types;
+		std::vector<LogicalType> condition_types;
 		for (auto &cond : op.conditions) {
 			rhs_executor.AddExpression(cond.GetRHS());
 			condition_types.push_back(cond.GetRHS().GetReturnType());
@@ -233,7 +229,7 @@ public:
 	//! The executor of the RHS condition
 	ExpressionExecutor rhs_executor;
 	//! Local state for accumulating filter statistics
-	unique_ptr<JoinFilterLocalState> local_filter_state;
+	std::unique_ptr<JoinFilterLocalState> local_filter_state;
 
 private:
 	void ResetState(NestedLoopJoinGlobalState &gstate) {
@@ -256,8 +252,8 @@ public:
 	}
 };
 
-vector<LogicalType> PhysicalNestedLoopJoin::GetJoinTypes() const {
-	vector<LogicalType> result;
+std::vector<LogicalType> PhysicalNestedLoopJoin::GetJoinTypes() const {
+	std::vector<LogicalType> result;
 	for (auto &cond : conditions) {
 		result.push_back(cond.GetRHS().GetReturnType());
 	}
@@ -286,7 +282,7 @@ SinkResultType PhysicalNestedLoopJoin::Sink(ExecutionContext &context, DataChunk
 	}
 
 	// append the payload data and the conditions
-	lock_guard<mutex> nj_guard(gstate.nj_lock);
+	absl::MutexLock nj_guard(gstate.nj_lock);
 	gstate.right_payload_data.Append(chunk);
 	gstate.right_condition_data.Append(lstate.right_condition);
 	return SinkResultType::NEED_MORE_INPUT;
@@ -310,7 +306,7 @@ SinkFinalizeType PhysicalNestedLoopJoin::Finalize(Pipeline &pipeline, Event &eve
                                                   OperatorSinkFinalizeInput &input) const {
 	auto &gsink = input.global_state.Cast<NestedLoopJoinGlobalState>();
 	if (filter_pushdown && !gsink.skip_filter_pushdown) {
-		(void)filter_pushdown->Finalize(context, *gsink.global_filter_state, *this);
+		filter_pushdown->Finalize(context, *gsink.global_filter_state, *this);
 	}
 
 	gsink.right_outer.Initialize(gsink.right_payload_data.Count());
@@ -320,13 +316,13 @@ SinkFinalizeType PhysicalNestedLoopJoin::Finalize(Pipeline &pipeline, Event &eve
 	return SinkFinalizeType::READY;
 }
 
-unique_ptr<GlobalSinkState> PhysicalNestedLoopJoin::GetGlobalSinkState(ClientContext &context) const {
-	return make_uniq<NestedLoopJoinGlobalState>(context, *this);
+std::unique_ptr<GlobalSinkState> PhysicalNestedLoopJoin::GetGlobalSinkState(ClientContext &context) const {
+	return std::make_unique<NestedLoopJoinGlobalState>(context, *this);
 }
 
-unique_ptr<LocalSinkState> PhysicalNestedLoopJoin::GetLocalSinkState(ExecutionContext &context) const {
+std::unique_ptr<LocalSinkState> PhysicalNestedLoopJoin::GetLocalSinkState(ExecutionContext &context) const {
 	auto &gstate = sink_state->Cast<NestedLoopJoinGlobalState>();
-	return make_uniq<NestedLoopJoinLocalState>(context, *this, gstate);
+	return std::make_unique<NestedLoopJoinLocalState>(context, *this, gstate);
 }
 
 //===--------------------------------------------------------------------===//
@@ -335,9 +331,9 @@ unique_ptr<LocalSinkState> PhysicalNestedLoopJoin::GetLocalSinkState(ExecutionCo
 class PhysicalNestedLoopJoinState : public CachingOperatorState {
 public:
 	PhysicalNestedLoopJoinState(ClientContext &context, const PhysicalNestedLoopJoin &op,
-	                            const vector<JoinCondition> &conditions)
+	                            const std::vector<JoinCondition> &conditions)
 	    : lhs_executor(context), left_outer(IsLeftOuterJoin(op.join_type)), pred_executor(context) {
-		vector<LogicalType> condition_types;
+		std::vector<LogicalType> condition_types;
 		for (auto &cond : conditions) {
 			lhs_executor.AddExpression(cond.GetLHS());
 			condition_types.push_back(cond.GetLHS().GetReturnType());
@@ -418,8 +414,8 @@ public:
 	}
 };
 
-unique_ptr<OperatorState> PhysicalNestedLoopJoin::GetOperatorState(ExecutionContext &context) const {
-	return make_uniq<PhysicalNestedLoopJoinState>(context.client, *this, conditions);
+std::unique_ptr<OperatorState> PhysicalNestedLoopJoin::GetOperatorState(ExecutionContext &context) const {
+	return std::make_unique<PhysicalNestedLoopJoinState>(context.client, *this, conditions);
 }
 
 OperatorResultType PhysicalNestedLoopJoin::ExecuteInternal(ExecutionContext &context, DataChunk &input,
@@ -455,11 +451,11 @@ OperatorResultType PhysicalNestedLoopJoin::ExecuteInternal(ExecutionContext &con
 	case JoinType::RIGHT:
 		return ResolveComplexJoin(context, input, chunk, state_p);
 	default:
-		throw NotImplementedException("Unimplemented type " + JoinTypeToString(join_type) + " for nested loop join!");
+		throw NotImplementedException("Unimplemented type %s for nested loop join!", magic_enum::enum_name(join_type));
 	}
 }
 
-static void ResolveSimpleJoinPredicate(const vector<JoinCondition> &conditions, DataChunk &input,
+static void ResolveSimpleJoinPredicate(const std::vector<JoinCondition> &conditions, DataChunk &input,
                                        PhysicalNestedLoopJoinState &state, NestedLoopJoinGlobalState &gstate,
                                        bool found_match[]) {
 	D_ASSERT(conditions.size() == 1);
@@ -704,13 +700,13 @@ ProgressData PhysicalNestedLoopJoin::GetProgress(ClientContext &context, GlobalS
 	return gstate.Cast<NestedLoopJoinGlobalScanState>().scan_state.GetProgress();
 }
 
-unique_ptr<GlobalSourceState> PhysicalNestedLoopJoin::GetGlobalSourceState(ClientContext &context) const {
-	return make_uniq<NestedLoopJoinGlobalScanState>(*this, context);
+std::unique_ptr<GlobalSourceState> PhysicalNestedLoopJoin::GetGlobalSourceState(ClientContext &context) const {
+	return std::make_unique<NestedLoopJoinGlobalScanState>(*this, context);
 }
 
-unique_ptr<LocalSourceState> PhysicalNestedLoopJoin::GetLocalSourceState(ExecutionContext &context,
+std::unique_ptr<LocalSourceState> PhysicalNestedLoopJoin::GetLocalSourceState(ExecutionContext &context,
                                                                          GlobalSourceState &gstate) const {
-	return make_uniq<NestedLoopJoinLocalScanState>(*this, gstate.Cast<NestedLoopJoinGlobalScanState>());
+	return std::make_unique<NestedLoopJoinLocalScanState>(*this, gstate.Cast<NestedLoopJoinGlobalScanState>());
 }
 
 SourceResultType PhysicalNestedLoopJoin::GetDataInternal(ExecutionContext &context, DataChunk &chunk,

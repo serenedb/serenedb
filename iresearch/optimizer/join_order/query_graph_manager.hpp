@@ -11,7 +11,7 @@
 #include "iresearch/common/common.hpp"
 #include "iresearch/common/optional_ptr.hpp"
 #include "iresearch/common/reference_map.hpp"
-#include "iresearch/common/vector.hpp"
+#include <vector>
 #include "iresearch/optimizer/join_order/join_node.hpp"
 #include "iresearch/optimizer/join_order/join_predicate.hpp"
 #include "iresearch/optimizer/join_order/join_relation_set.hpp"
@@ -25,11 +25,11 @@ class QueryGraphEdges;
 
 struct GenerateJoinRelation {
 public:
-	GenerateJoinRelation(optional_ptr<JoinRelationSet> set, unique_ptr<LogicalOperator> op_p);
+	GenerateJoinRelation(optional_ptr<JoinRelationSet> set, std::unique_ptr<LogicalOperator> op_p);
 
 public:
 	optional_ptr<JoinRelationSet> set;
-	unique_ptr<LogicalOperator> op;
+	std::unique_ptr<LogicalOperator> op;
 };
 
 //! The QueryGraphManager manages the process of extracting the reorderable and nonreorderable operations
@@ -43,7 +43,7 @@ public:
 	//! Extract the join relations, optimizing non-reoderable relations when encountered
 	bool Build(JoinOrderOptimizer &optimizer, LogicalOperator &op);
 	//! Reconstruct the logical plan using the plan found by the plan enumerator
-	unique_ptr<LogicalOperator> Reconstruct(unique_ptr<LogicalOperator> plan);
+	std::unique_ptr<LogicalOperator> Reconstruct(std::unique_ptr<LogicalOperator> plan);
 	//! Plan enumerator may not find a full plan and therefore will need to create cross  products to create edges.
 	void CreateQueryGraphCrossProduct(JoinRelationSet &left, JoinRelationSet &right);
 	//! Add the explicit cross-product edges required to connect the predicate graph.
@@ -75,7 +75,7 @@ private:
 	idx_t GetGraphComponent(RelationIndex relation) const;
 	void ConnectGraphComponents(const JoinRelationSet &left, const JoinRelationSet &right);
 
-	GenerateJoinRelation GenerateJoins(vector<unique_ptr<LogicalOperator>> &extracted_relations, JoinRelationSet &set);
+	GenerateJoinRelation GenerateJoins(std::vector<std::unique_ptr<LogicalOperator>> &extracted_relations, JoinRelationSet &set);
 
 public:
 	ClientContext &context;
@@ -84,19 +84,19 @@ public:
 	//! A structure holding all the created JoinRelationSet objects
 	JoinRelationSetManager set_manager;
 	//! A map to store the optimal join plan found for a specific JoinRelationSet
-	optional_ptr<const reference_map_t<JoinRelationSet, unique_ptr<DPJoinNode>>> plans;
+	optional_ptr<const reference_map_t<JoinRelationSet, std::unique_ptr<DPJoinNode>>> plans;
 
 private:
-	vector<reference<LogicalOperator>> filter_operators;
+	std::vector<std::reference_wrapper<LogicalOperator>> filter_operators;
 
 	//! Filter information including the column_bindings that join filters
 	//! used by the cardinality estimator to estimate distinct counts
-	vector<unique_ptr<FilterInfo>> filters_and_bindings;
-	vector<unique_ptr<JoinOrderOperator>> join_operators;
-	unordered_set<idx_t> operator_costing_predicates;
-	unordered_set<idx_t> reconstructed_operators;
-	vector<idx_t> inner_companion_roots;
-	vector<idx_t> graph_component_roots;
+	std::vector<std::unique_ptr<FilterInfo>> filters_and_bindings;
+	std::vector<std::unique_ptr<JoinOrderOperator>> join_operators;
+	irs::containers::NodeHashSet<idx_t> operator_costing_predicates;
+	irs::containers::NodeHashSet<idx_t> reconstructed_operators;
+	std::vector<idx_t> inner_companion_roots;
+	std::vector<idx_t> graph_component_roots;
 	bool required_cross_products_activated = false;
 
 	QueryGraphEdges query_graph;

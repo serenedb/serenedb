@@ -19,13 +19,13 @@ public:
 	static constexpr const PhysicalOperatorType TYPE = PhysicalOperatorType::DISCONNECT;
 
 public:
-	PhysicalDisconnect(PhysicalPlan &physical_plan, unique_ptr<DisconnectInfo> info, idx_t estimated_cardinality)
+	PhysicalDisconnect(PhysicalPlan &physical_plan, std::unique_ptr<DisconnectInfo> info, idx_t estimated_cardinality)
 	    : PhysicalOperator(physical_plan, PhysicalOperatorType::DISCONNECT, {LogicalType::BOOLEAN},
 	                       estimated_cardinality),
 	      info(std::move(info)) {
 	}
 
-	unique_ptr<DisconnectInfo> info;
+	std::unique_ptr<DisconnectInfo> info;
 
 public:
 	SourceResultType GetDataInternal(ExecutionContext &context, DataChunk &chunk,

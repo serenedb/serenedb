@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3050
 show-column-names false
 
 # description: Test index UPSERTs.
@@ -41,13 +40,29 @@ CREATE INDEX my_index ON tbl(j);
 statement ok
 INSERT INTO tbl VALUES (42, 20) ON CONFLICT DO UPDATE SET j = 30;
 
+onlyif duckdb
 query
 SELECT i, j, rowid FROM tbl WHERE j = 30;
 ----
 42	30	2
 
+onlyif duckdb
 query
 SELECT i, j, rowid FROM tbl ORDER BY ALL;
 ----
 21	42	1
 42	30	2
+
+# rowid is the row's position in serened's storage, which an update moves
+skipif duckdb
+query
+SELECT i, j FROM tbl WHERE j = 30;
+----
+42	30
+
+skipif duckdb
+query
+SELECT i, j FROM tbl ORDER BY ALL;
+----
+21	42
+42	30

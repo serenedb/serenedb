@@ -12,6 +12,6 @@
 
 namespace duckdb {
 
-void RegisterShellExtension(DatabaseInstance &db);
+void RegisterShell(DatabaseInstance &db);
 
 } // namespace duckdb

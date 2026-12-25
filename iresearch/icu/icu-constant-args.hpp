@@ -42,7 +42,7 @@ struct ICUConstantArgs {
 		return true;
 	}
 
-	static bool TryGetString(const Vector &arg, string &value) {
+	static bool TryGetString(const Vector &arg, std::string &value) {
 		std::string_view view;
 		if (!TryGetView(arg, view)) {
 			return false;
@@ -61,7 +61,7 @@ struct ICUConstantArgs {
 	}
 
 	static bool TryGetPart(const Vector &arg, DatePartSpecifier &part) {
-		string name;
+		std::string name;
 		return TryGetString(arg, name) && TryGetDatePartSpecifier(name, part);
 	}
 };

@@ -10,7 +10,7 @@
 
 #include "iresearch/common/common.hpp"
 #include "iresearch/common/types.hpp"
-#include "iresearch/common/pair.hpp"
+#include <utility>
 #include <limits>
 #include <cmath>
 
@@ -38,7 +38,7 @@ class CoordinateReferenceSystem {
 public:
 	CoordinateReferenceSystem() = default;
 
-	explicit CoordinateReferenceSystem(const string &definition) {
+	explicit CoordinateReferenceSystem(std::string_view definition) {
 		ParseDefinition(definition, *this);
 	}
 
@@ -48,13 +48,13 @@ public:
 	}
 
 	//! Get the full provided definition of the coordinate reference system
-	const string &GetDefinition() const {
+	const std::string &GetDefinition() const {
 		return definition;
 	}
 
 	//! Get the "identifier" of the coordinate reference system (e.g. "EPSG:4326")
 	//! This is the same as the definition for AUTH:CODE and SRID types
-	const string &GetIdentifier() const {
+	const std::string &GetIdentifier() const {
 		return identifier.empty() ? definition : identifier;
 	}
 
@@ -95,17 +95,17 @@ public:
 	//! - IS NOT a complete CRS definition, returns nullptr
 	//! - IS a complete CRS definition (e.g. PROJJSON or WKT2), returns the CRS as is.
 	//! Otherwise, returns the identified CRS in the most compact form possible (AUTH:CODE > SRID > PROJJSON > WKT2)
-	static unique_ptr<CoordinateReferenceSystem> TryIdentify(ClientContext &context, const string &source_crs);
+	static std::unique_ptr<CoordinateReferenceSystem> TryIdentify(ClientContext &context, std::string_view source_crs);
 
 	//! Try to convert the CRS to another format
 	//! Returns nullptr if no conversion could be performed
-	static unique_ptr<CoordinateReferenceSystem> TryConvert(ClientContext &context,
+	static std::unique_ptr<CoordinateReferenceSystem> TryConvert(ClientContext &context,
 	                                                        const CoordinateReferenceSystem &source_crs,
 	                                                        CoordinateReferenceSystemType target_type);
 
 	//! Try to convert the CRS to another format
 	//! Returns nullptr if no conversion could be performed
-	static unique_ptr<CoordinateReferenceSystem> TryConvert(ClientContext &context, const string &source_crs,
+	static std::unique_ptr<CoordinateReferenceSystem> TryConvert(ClientContext &context, std::string_view source_crs,
 	                                                        CoordinateReferenceSystemType target_type);
 
 	//! Serialize this CRS to a binary format
@@ -115,10 +115,10 @@ public:
 	static CoordinateReferenceSystem Deserialize(Deserializer &deserializer);
 
 private:
-	static void ParseDefinition(const string &text, CoordinateReferenceSystem &result);
-	static bool TryParseAuthCode(const string &text, CoordinateReferenceSystem &result);
-	static bool TryParseWKT2(const string &text, CoordinateReferenceSystem &result);
-	static bool TryParsePROJJSON(const string &text, CoordinateReferenceSystem &result);
+	static void ParseDefinition(std::string_view text, CoordinateReferenceSystem &result);
+	static bool TryParseAuthCode(std::string_view text, CoordinateReferenceSystem &result);
+	static bool TryParseWKT2(std::string_view text, CoordinateReferenceSystem &result);
+	static bool TryParsePROJJSON(std::string_view text, CoordinateReferenceSystem &result);
 
 private:
 	//! The type of the coordinate reference system
@@ -126,11 +126,11 @@ private:
 
 	//! The text definition of the coordinate reference system
 	//! E.g. "AUTH:CODE", or a PROJJSON or WKT2 string
-	string definition;
+	std::string definition;
 
 	//! The identifier code of the coordinate reference system
 	//! This can usually be derived from the text definition, but is cached here for convenience
-	string identifier;
+	std::string identifier;
 };
 
 } // namespace duckdb

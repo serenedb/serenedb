@@ -22,19 +22,17 @@
 
 #include <utility>
 
-#include "iresearch/analysis/token_attributes.hpp"
 #include "iresearch/formats/posting/block_index.hpp"
 #include "iresearch/index/iterators.hpp"
 #include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/column_collector.hpp"
+#include "iresearch/search/detail/two_phase.hpp"
 #include "iresearch/search/scorers/score_args.hpp"
-#include "iresearch/search/scorers/score_provider.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
 #include "iresearch/search/top/admit.hpp"
 #include "iresearch/search/top/phrase_bound.hpp"
 #include "iresearch/search/top/pruned_leaf.hpp"
 #include "iresearch/search/top/root.hpp"
-#include "iresearch/utils/attribute_provider.hpp"
 #include "iresearch/utils/dispatch.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
@@ -44,9 +42,8 @@ template<typename Slots, typename Table>
 class PrunedPhrase : public Root {
   static_assert(Slots::kHasFreqBound,
                 "a phrase with no bound cannot be pruned");
-  static_assert(
-    !requires(const Slots& slots) { slots.Scale(); },
-    "a bound on the frequency does not bound a scaled score");
+
+  using Inputs = irs::detail::SlotsScore<Slots>;
 
   static constexpr uint32_t kWindow = 64;
   static constexpr uint32_t kMaxInterval = 64;
@@ -57,13 +54,13 @@ class PrunedPhrase : public Root {
   template<typename... Args>
   PrunedPhrase(Table table, const SegmentView& segment, const TermReader& field,
                const irs::detail::ScoreArgs& args, bool stored, Args&&... slots)
-    : _slots{std::forward<Args>(slots)...},
+    : _inputs{segment, field, args},
+      _slots{std::forward<Args>(slots)...},
+      _score{_inputs.Prepare()},
       _bound{segment, field, args, stored},
       _fetcher{*args.fetcher},
       _admit{table},
       _normed{field_limits::valid(field.meta().norm)} {
-    _provider.freq.value = _freqs;
-    _score = irs::detail::PrepareScore(args, segment, field.meta(), _provider);
     _slots.Gate();
   }
 
@@ -109,12 +106,12 @@ class PrunedPhrase : public Root {
 
   doc_id_t SkipBlocks(doc_id_t doc, score_t threshold) {
     if constexpr (!Slots::kBounds) {
-      _block_last = doc_limits::eof();
+      _block_last = doc_limits::kEOF;
       return doc;
     } else {
       const auto* const index = _bound.Index(_slots);
       if (!index) {
-        _block_last = doc_limits::eof();
+        _block_last = doc_limits::kEOF;
         return doc;
       }
       const auto first = _slots.BoundLeaf()->LeafBlock();
@@ -127,7 +124,7 @@ class PrunedPhrase : public Root {
         return doc;
       }
       if (b == index->Size()) {
-        return doc_limits::eof();
+        return doc_limits::kEOF;
       }
       if (b >= _hint_at &&
           (_hint_at != 0 || !_slots.BoundLeaf()->InMemory(b))) {
@@ -167,7 +164,7 @@ class PrunedPhrase : public Root {
         continue;
       }
       batch.docs[batch.size] = doc;
-      _freqs[batch.size] = _slots.Freq();
+      _inputs.Fetch(_slots, batch.size);
       if (++batch.size == kScoreBlock) {
         FetchAndScoreBlock(_fetcher, _score, batch.docs, batch.scores);
         _admit.AddDocs(collector, batch.docs, kScoreBlock, batch.scores);
@@ -198,7 +195,7 @@ class PrunedPhrase : public Root {
 
   template<bool Gated>
   doc_id_t Bound(doc_id_t doc, doc_id_t end, LoserScoreCollector& collector) {
-    auto fetched = doc_limits::invalid();
+    auto fetched = doc_limits::kInvalid;
     const auto admit = [&](doc_id_t candidate, uint32_t bound) {
       if (bound < LeastFreq(collector.ScoreThreshold())) {
         ++_seen;
@@ -208,8 +205,7 @@ class PrunedPhrase : public Root {
         fetched = candidate;
         _fetcher.Fetch(candidate);
       }
-      _freqs[0] = bound;
-      if (_score.Score() > collector.ScoreThreshold()) {
+      if (ScoreBound(bound) > collector.ScoreThreshold()) {
         return true;
       }
       ++_seen;
@@ -230,11 +226,10 @@ class PrunedPhrase : public Root {
       if (bound < least) {
         continue;
       }
-      _freqs[0] = bound;
       if (!Gated || fetched != doc) {
         _fetcher.Fetch(doc);
       }
-      auto score = _score.Score();
+      auto score = ScoreBound(bound);
       if (score <= threshold) {
         continue;
       }
@@ -242,9 +237,9 @@ class PrunedPhrase : public Root {
       if (!_slots.MatchOrdered(doc)) {
         continue;
       }
-      if (const auto freq = _slots.Freq(); freq != bound) {
-        SDB_ASSERT(freq < bound);
-        _freqs[0] = freq;
+      SDB_ASSERT(_slots.Freq() <= bound);
+      if (Inputs::kHasScale || _slots.Freq() != bound) {
+        _inputs.Fetch(_slots, 0);
         score = _score.Score();
       }
       _admit.Add(collector, score, doc);
@@ -278,6 +273,11 @@ class PrunedPhrase : public Root {
     _least_score = std::numeric_limits<score_t>::max();
   }
 
+  score_t ScoreBound(uint32_t freq) {
+    _inputs.FetchBound(freq, 0);
+    return _score.Score();
+  }
+
   void FlushBatch(LoserScoreCollector& collector, Batch& batch) {
     if (batch.size != 0) {
       FetchAndScore(_fetcher, _score, batch.docs, batch.scores, batch.size);
@@ -286,13 +286,12 @@ class PrunedPhrase : public Root {
     }
   }
 
-  ABSL_CACHELINE_ALIGNED uint32_t _freqs[kScoreBlock];
+  ABSL_CACHELINE_ALIGNED Inputs _inputs;
   Slots _slots;
-  irs::detail::LeafProvider _provider;
   ScoreFunction _score;
   PhraseBound _bound;
   ColumnArgsFetcher& _fetcher;
-  doc_id_t _block_last = doc_limits::invalid();
+  doc_id_t _block_last = doc_limits::kInvalid;
   uint32_t _run = std::numeric_limits<uint32_t>::max();
   uint32_t _hint_at = 0;
   score_t _run_score = 0;

@@ -1,25 +1,28 @@
 #include "iresearch/iceberg/catalog/rest/api/url_utils.hpp"
 #include "iresearch/common/string_util.hpp"
 
+#include <absl/strings/match.h>
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+#include <absl/strings/str_split.h>
+
 namespace duckdb {
 
 IRCEndpointBuilder::IRCEndpointBuilder() {
 }
 
-string AddHttpHostIfMissing(const string &url) {
-	auto lower_url = StringUtil::Lower(url);
-	if (StringUtil::StartsWith(lower_url, "http://") || StringUtil::StartsWith(lower_url, "https://")) {
+std::string AddHttpHostIfMissing(std::string url) {
+	if (absl::StartsWithIgnoreCase(url, "http://") || absl::StartsWithIgnoreCase(url, "https://")) {
 		return url;
 	}
-	return "http://" + url;
+	return absl::StrCat("http://", url);
 }
 
-string StripScheme(const string &url) {
-	auto lower = StringUtil::Lower(url);
-	if (StringUtil::StartsWith(lower, "https://")) {
+std::string_view StripScheme(std::string_view url) {
+	if (absl::StartsWithIgnoreCase(url, "https://")) {
 		return url.substr(8);
 	}
-	if (StringUtil::StartsWith(lower, "http://")) {
+	if (absl::StartsWithIgnoreCase(url, "http://")) {
 		return url.substr(7);
 	}
 	return url;
@@ -32,57 +35,47 @@ void IRCEndpointBuilder::AddPathComponent(IRCPathComponent &&component) {
 	path_components.push_back(std::move(component));
 }
 
-void IRCEndpointBuilder::AddPrefixComponents(const vector<string> &components) {
+void IRCEndpointBuilder::AddPrefixComponents(const std::vector<std::string> &components) {
 	for (const auto &component : components) {
 		AddPathComponent(IRCPathComponent::RegularComponent(component));
 	}
 }
 
-string IRCEndpointBuilder::GetHost() const {
+const std::string &IRCEndpointBuilder::GetHost() const {
 	return host;
 }
 
-void IRCEndpointBuilder::SetHost(const string &host_) {
+void IRCEndpointBuilder::SetHost(const std::string &host_) {
 	host = host_;
 }
 
-void IRCEndpointBuilder::SetParam(const string &key, IRCPathComponent &&param) {
+void IRCEndpointBuilder::SetParam(const std::string &key, IRCPathComponent &&param) {
 	params.emplace(key, std::move(param));
 }
 
-const unordered_map<string, IRCPathComponent> &IRCEndpointBuilder::GetParams() const {
+const irs::containers::NodeHashMap<std::string, IRCPathComponent> &IRCEndpointBuilder::GetParams() const {
 	return params;
 }
 
-string IRCEndpointBuilder::GetURLEncoded() const {
+std::string IRCEndpointBuilder::GetURLEncoded() const {
 	//! {host}[/{version}][/{prefix}]/{path_component[0]}/{path_component[1]}
-	string ret = host;
-	for (auto &component : path_components) {
-		ret += "/" + component.encoded;
-	}
-
+	const auto path = absl::StrJoin(path_components, "", [](std::string *out, const IRCPathComponent &component) {
+		absl::StrAppend(out, "/", component.encoded);
+	});
 	// encode params
-	auto sep = "?";
-	if (params.size() > 0) {
-		for (auto &it : params) {
-			auto key = StringUtil::URLEncode(it.first);
-			auto &value = it.second.encoded;
-			ret += sep + key + "=" + value;
-			sep = "&";
-		}
-	}
-	return ret;
+	const auto query = absl::StrJoin(params, "&", [](std::string *out, const auto &param) {
+		absl::StrAppend(out, StringUtil::URLEncode(param.first), "=", param.second.encoded);
+	});
+	return absl::StrCat(host, path, params.empty() ? "" : "?", query);
 }
 
-IRCEndpointBuilder IRCEndpointBuilder::FromURL(const string &url) {
+IRCEndpointBuilder IRCEndpointBuilder::FromURL(const std::string &url) {
 	auto url_with_http = AddHttpHostIfMissing(url);
 	auto ret = IRCEndpointBuilder();
 	size_t schemeEnd = url_with_http.find("://");
-	if (schemeEnd == string::npos) {
+	if (schemeEnd == std::string::npos) {
 		throw InvalidInputException("Invalid URL: missing scheme");
 	}
-	string scheme = url_with_http.substr(0, schemeEnd);
-
 	// Start of host
 	size_t hostStart = schemeEnd + 3;
 
@@ -91,18 +84,9 @@ IRCEndpointBuilder IRCEndpointBuilder::FromURL(const string &url) {
 	ret.SetHost(url_with_http.substr(0, pathStart));
 
 	// Extract path and split into components
-	string path = url_with_http.substr(pathStart + 1);
-	size_t pos = 0;
-	string component = "";
-	while ((pos = path.find('/')) != string::npos) {
-		component = path.substr(0, pos);
-		if (!component.empty()) {
-			ret.AddPathComponent(IRCPathComponent::RegularComponent(component));
-		}
-		path.erase(0, pos + 1);
-	}
-	if (!path.empty()) {
-		ret.AddPathComponent(IRCPathComponent::RegularComponent(path));
+	for (const auto component :
+	     absl::StrSplit(std::string_view {url_with_http}.substr(pathStart + 1), '/', absl::SkipEmpty())) {
+		ret.AddPathComponent(IRCPathComponent::RegularComponent(component));
 	}
 	return ret;
 }

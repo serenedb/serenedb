@@ -4,6 +4,8 @@
 #include "iresearch/common/json_document.hpp"
 #include "iresearch/function/scalar_function.hpp"
 
+#include <absl/base/attributes.h>
+
 #include <span>
 #include <string_view>
 
@@ -59,8 +61,8 @@ public:
 	}
 
 private:
-	vector<MdBlockView> views;
-	vector<std::pair<std::string_view, std::string_view>> attributes;
+	std::vector<MdBlockView> views;
+	std::vector<std::pair<std::string_view, std::string_view>> attributes;
 };
 
 class MdBlockLists {
@@ -99,7 +101,7 @@ public:
 	/**
 	 * @brief Register all md_block functions with DuckDB
 	 */
-	static void Register(ExtensionLoader &loader);
+	static void Register(BuiltinFunctions &loader);
 
 	/**
 	 * @brief Render a single md_block to Markdown string
@@ -112,7 +114,7 @@ public:
 	 * @param attributes The element attributes
 	 * @return The rendered Markdown string
 	 */
-	static string RenderMdBlockToMarkdown(JSONTreeParser &parser, std::string_view kind, std::string_view element_type,
+	static std::string RenderMdBlockToMarkdown(JSONTreeParser &parser, std::string_view kind, std::string_view element_type,
 	                                      std::string_view content, int32_t level, std::string_view encoding,
 	                                      const MdBlockAttributes &attributes);
 
@@ -122,39 +124,40 @@ public:
 	 * @param blocks The md_blocks of one document
 	 * @return The concatenated Markdown string
 	 */
-	static string RenderMdBlocksToMarkdown(JSONTreeParser &parser, MdBlockSpan blocks);
+	static std::string RenderMdBlocksToMarkdown(JSONTreeParser &parser, MdBlockSpan blocks);
 	static void RenderMdBlockLists(const Vector &lists, Vector &result, idx_t count);
 
 	/**
 	 * @brief Look up a key in a md_block's attributes, or "" when absent
 	 */
-	static string GetAttribute(const MdBlockAttributes &attributes, std::string_view key);
+	static std::string_view GetAttribute(const MdBlockAttributes &attributes ABSL_ATTRIBUTE_LIFETIME_BOUND,
+	                                     std::string_view key);
 
 private:
-	static void RegisterMdBlockToMdFunction(ExtensionLoader &loader);
-	static void RegisterMdBlocksToMdFunction(ExtensionLoader &loader);
-	static void RegisterMdBlocksToSectionsFunction(ExtensionLoader &loader);
+	static void RegisterMdBlockToMdFunction(BuiltinFunctions &loader);
+	static void RegisterMdBlocksToMdFunction(BuiltinFunctions &loader);
+	static void RegisterMdBlocksToSectionsFunction(BuiltinFunctions &loader);
 
 	// Render block-level element to markdown
-	static string RenderBlockElementToMarkdown(JSONTreeParser &parser, std::string_view element_type,
+	static std::string RenderBlockElementToMarkdown(JSONTreeParser &parser, std::string_view element_type,
 	                                           std::string_view content, int32_t level, std::string_view encoding,
 	                                           const MdBlockAttributes &attributes);
 
 	// Render inline element to markdown
-	static string RenderInlineElementToMarkdown(std::string_view element_type, std::string_view content,
+	static std::string RenderInlineElementToMarkdown(std::string_view element_type, std::string_view content,
 	                                            const MdBlockAttributes &attributes);
 
 	// Helper to parse JSON list items
-	static vector<string> ParseJsonListItems(const JSONNode *root);
+	static std::vector<std::string> ParseJsonListItems(const JSONNode *root);
 
 	// Helper to parse JSON table
-	static void ParseJsonTable(const JSONNode *root, vector<string> &headers, vector<vector<string>> &rows);
+	static void ParseJsonTable(const JSONNode *root, std::vector<std::string> &headers, std::vector<std::vector<std::string>> &rows);
 
 	// Check if content looks like Pandoc table format
 	static bool IsPandocTableFormat(const JSONNode *root);
 
 	// Parse Pandoc table format into headers and rows
-	static void ParsePandocTable(const JSONNode *root, vector<string> &headers, vector<vector<string>> &rows);
+	static void ParsePandocTable(const JSONNode *root, std::vector<std::string> &headers, std::vector<std::vector<std::string>> &rows);
 };
 
 } // namespace duckdb

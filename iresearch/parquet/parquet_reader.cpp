@@ -1897,11 +1897,6 @@ struct ParquetPartitionRowGroup : public PartitionRowGroup {
 		}
 		return false;
 	}
-
-	bool HasPendingWrites() override {
-		// Parquet row groups are read directly from a file, so there is no notion of pending/uncheckpointed writes.
-		return false;
-	}
 };
 
 void ParquetReader::GetPartitionStats(const duckdb_parquet::FileMetaData &metadata, std::vector<PartitionStatistics> &result,

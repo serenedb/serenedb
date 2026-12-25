@@ -114,7 +114,7 @@ class ScatteredField : util::Noncopyable {
   void RankLiveTerms(std::span<const duckdb::string_t> entries);
   uint64_t PrefixSums();
   template<typename T>
-  T** AssignBlocks(std::vector<T*>& col, size_t nblocks, size_t& next);
+  T** AssignBlocks(std::vector<T*>& col, uint64_t values, size_t& next);
   template<TokenLayout kLayout>
   void RemapLogDocs(const DocOrder& order);
 

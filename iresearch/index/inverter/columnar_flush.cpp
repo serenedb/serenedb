@@ -289,17 +289,24 @@ uint64_t ScatteredField::PrefixSums() {
 }
 
 template<typename T>
-T** ScatteredField::AssignBlocks(std::vector<T*>& col, size_t nblocks,
+T** ScatteredField::AssignBlocks(std::vector<T*>& col, uint64_t values,
                                  size_t& next) {
   static_assert(sizeof(T) == sizeof(uint32_t));
   auto& pool = _s->blocks;
-  col.resize(nblocks);
+  col.resize((values + ScatterScratch::kBlockMask) >>
+             ScatterScratch::kBlockShift);
+  const auto bytes =
+    std::bit_ceil(std::min<uint64_t>(values, ScatterScratch::kBlockValues)) *
+    sizeof(uint32_t);
   for (auto& block : col) {
     if (next == pool.size()) {
-      pool.push_back(
-        _allocator->Allocate(ScatterScratch::kBlockValues * sizeof(uint32_t)));
+      pool.emplace_back();
     }
-    block = reinterpret_cast<T*>(pool[next++].get());
+    auto& data = pool[next++];
+    if (data.GetSize() < bytes) {
+      data = _allocator->Allocate(bytes);
+    }
+    block = reinterpret_cast<T*>(data.get());
   }
   return col.data();
 }
@@ -367,19 +374,17 @@ void ScatteredField::Scatter(const Log& log, uint64_t nocc) {
     return;
   }
 
-  const size_t nblocks =
-    (nocc + ScatterScratch::kBlockMask) >> ScatterScratch::kBlockShift;
   size_t next = 0;
-  doc_id_t** docs = AssignBlocks(_s->docs, nblocks, next);
+  doc_id_t** docs = AssignBlocks(_s->docs, nocc, next);
   uint32_t** positions = nullptr;
   uint32_t** offs_start = nullptr;
   uint32_t** offs_end = nullptr;
   if constexpr (kPos) {
-    positions = AssignBlocks(_s->pos, nblocks, next);
+    positions = AssignBlocks(_s->pos, nocc, next);
   }
   if constexpr (kOffs) {
-    offs_start = AssignBlocks(_s->offs_start, nblocks, next);
-    offs_end = AssignBlocks(_s->offs_end, nblocks, next);
+    offs_start = AssignBlocks(_s->offs_start, nocc, next);
+    offs_end = AssignBlocks(_s->offs_end, nocc, next);
   }
 
   auto* const cursors = _s->cursors.data();

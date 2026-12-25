@@ -907,6 +907,7 @@ TEST_CONFIGS = re.compile(
 FORCE_EXTERNAL = re.compile(
     r"^(\s*)(?:RESET|SET|PRAGMA)\s+(?:(?:GLOBAL|SESSION|LOCAL)\s+)?debug_force_external\b"
     r"(?:\s*(?:=|\bTO\b)\s*'?(?:(true|on|1)|false|off|0)\b'?)?(?=\s*;?\s*$)", re.I)
+PRAGMA_ASSIGNMENT = re.compile(r"^(\s*)PRAGMA(?=\s+[\w.\"]+\s*=)", re.I | re.M)
 SERENED_DUCKDB = ROOT / "iresearch"
 DUCKDB_CORE = None
 CORE_DATA = ROOT / "tests" / "resources" / "duckdb"
@@ -2172,7 +2173,9 @@ class Converter:
             self.out.isolated = True
             self.change(line, "`debug_force_external` is serened's fault point `force_external`, which is server-wide: "
                               "the file runs on a server of its own")
-        text = forced
+        text = PRAGMA_ASSIGNMENT.sub(r"\1SET", forced)
+        if text != forced:
+            self.change(line, "`PRAGMA name = value` is `SET name = value`: serened has only SET")
         renamed = SYSTEM_FUNCTIONS.sub(r"\1sdb_\2", text)
         if renamed != text:
             self.change(line, "DuckDB's duckdb_* system functions are serened's sdb_*")

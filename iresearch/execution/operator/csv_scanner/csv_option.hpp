@@ -68,17 +68,10 @@ public:
 		return value == other.value;
 	}
 
-	bool operator!=(const CSVOption &other) const {
-		return value != other.value;
-	}
-
 	bool operator==(const T &other) const {
 		return value == other;
 	}
 
-	bool operator!=(const T &other) const {
-		return value != other;
-	}
 	//! Returns CSV Option value
 	inline const T &GetValue() const {
 		return value;

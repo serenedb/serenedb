@@ -14,8 +14,7 @@ ExecuteFunctionState::ExecuteFunctionState(const Expression &expr, ExpressionExe
     : ExpressionState(expr, root) {
 }
 
-ExecuteFunctionState::~ExecuteFunctionState() {
-}
+ExecuteFunctionState::~ExecuteFunctionState() = default;
 
 void ExecuteFunctionState::ResolveDictionaryInput() {
 	dictionary_input_resolved = true;

@@ -149,7 +149,6 @@ struct QualifiedName {
 
 	hash_t Hash() const;
 	bool operator==(const QualifiedName &rhs) const;
-	bool operator!=(const QualifiedName &rhs) const;
 
 	void Serialize(Serializer &serializer) const;
 	static QualifiedName Deserialize(Deserializer &deserializer);
@@ -181,7 +180,7 @@ struct QualifiedColumnName {
 
 	bool IsQualified() const;
 
-	bool operator==(const QualifiedColumnName &rhs) const;
+	bool operator==(const QualifiedColumnName &rhs) const = default;
 };
 
 } // namespace duckdb

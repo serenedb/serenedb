@@ -14,6 +14,7 @@
 
 #include <algorithm>
 #include "iresearch/utils/down_cast.hpp"
+#include <bit>
 #include <mutex>
 
 namespace duckdb {
@@ -173,7 +174,7 @@ static SequenceData LogAhead(SequenceData data, idx_t steps) {
 		int64_t span;
 		int64_t last;
 		int64_t next;
-		if (steps > 0 && steps <= idx_t(NumericLimits<int64_t>::Maximum()) && data.counter >= data.min_value &&
+		if (steps > 0 && steps <= idx_t(std::numeric_limits<int64_t>::max()) && data.counter >= data.min_value &&
 		    data.counter <= data.max_value &&
 		    TryMultiplyOperator::Operation(data.increment, int64_t(steps - 1), span) &&
 		    TryAddOperator::Operation(data.counter, span, last) && last >= data.min_value && last <= data.max_value &&
@@ -215,7 +216,7 @@ static SequenceData LogAhead(SequenceData data, idx_t steps) {
 idx_t SequenceCatalogEntry::Block() const {
 	static constexpr idx_t LOG_AHEAD_VALUES = 32;
 	static constexpr idx_t MAX_LOG_AHEAD_VALUES = 4096;
-	const auto grown = NextPowerOfTwo(state->data.usage_count / 16);
+	const auto grown = std::bit_ceil(state->data.usage_count / 16);
 	const auto block = std::min<idx_t>(std::max<idx_t>(LOG_AHEAD_VALUES, grown), MAX_LOG_AHEAD_VALUES);
 	return std::max<idx_t>(block, state->data.cache);
 }

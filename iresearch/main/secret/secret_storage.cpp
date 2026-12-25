@@ -105,7 +105,7 @@ SecretMatch SecretStorage::SelectBestMatch(SecretEntry &secret_entry, const std:
 	auto match_score = secret_entry.secret->MatchScore(path);
 
 	// On no match
-	if (match_score == NumericLimits<int64_t>::Minimum()) {
+	if (match_score == std::numeric_limits<int64_t>::min()) {
 		return current_best;
 	}
 

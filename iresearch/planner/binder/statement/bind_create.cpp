@@ -3,7 +3,7 @@
 #include "iresearch/catalog/catalog_entry/macro_catalog_entry.hpp"
 #include "iresearch/catalog/catalog_entry/role_entry.hpp"
 #include "iresearch/catalog/catalog_entry/schema_catalog_entry.hpp"
-#include "iresearch/common/algorithm.hpp"
+#include <algorithm>
 #include "iresearch/common/fault_points.hpp"
 #include "iresearch/catalog/catalog_entry/type_catalog_entry.hpp"
 #include "iresearch/catalog/catalog_entry/view_catalog_entry.hpp"
@@ -652,22 +652,7 @@ SchemaCatalogEntry &Binder::BindCreateFunctionInfo(CreateInfo &info) {
 		}
 	};
 
-	struct VectorOfLogicalTypeEquality {
-		bool operator()(const std::vector<LogicalType> &a, const std::vector<LogicalType> &b) const {
-			if (a.size() != b.size()) {
-				return false;
-			}
-			for (idx_t i = 0; i < a.size(); i++) {
-				if (a[i] != b[i]) {
-					return false;
-				}
-			}
-			return true;
-		}
-	};
-
-	using vector_of_logical_type_set_t =
-	    irs::containers::NodeHashSet<std::vector<LogicalType>, VectorOfLogicalTypeHash, VectorOfLogicalTypeEquality>;
+	using vector_of_logical_type_set_t = irs::containers::NodeHashSet<std::vector<LogicalType>, VectorOfLogicalTypeHash>;
 
 	// Bind the catalog/schema
 	SearchSchema(info);

@@ -23,8 +23,7 @@ class GRAPHVIZTreeRenderer : public TreeRenderer {
 public:
 	explicit GRAPHVIZTreeRenderer() {
 	}
-	~GRAPHVIZTreeRenderer() override {
-	}
+	~GRAPHVIZTreeRenderer() override = default;
 
 public:
 	void Render(const ProfilingNode &op, BaseTreeRenderer &ss) override;

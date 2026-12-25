@@ -687,7 +687,7 @@ int64_t LocalFileSystem::Write(FileHandle &handle, void *buffer, int64_t nr_byte
 	auto bytes_to_write = nr_bytes;
 	while (bytes_to_write > 0) {
 		auto bytes_to_write_this_call =
-		    std::min<idx_t>(idx_t(NumericLimits<int32_t>::Maximum()), idx_t(bytes_to_write));
+		    std::min<idx_t>(idx_t(std::numeric_limits<int32_t>::max()), idx_t(bytes_to_write));
 		int64_t current_bytes_written = write(fd, buffer, bytes_to_write_this_call);
 		if (current_bytes_written <= 0 || idx_t(current_bytes_written) > bytes_to_write_this_call) {
 			throw IOException({{"errno", absl::StrCat(errno)}}, "Could not write file \"%s\": %s", handle.path,
@@ -1764,7 +1764,7 @@ static DWORD FSInternalWrite(FileHandle &handle, HANDLE hFile, void *buffer, int
 static int64_t FSWrite(FileHandle &handle, HANDLE hFile, void *buffer, int64_t nr_bytes, idx_t location) {
 	int64_t bytes_written = 0;
 	while (nr_bytes > 0) {
-		auto bytes_to_write = std::min<idx_t>(idx_t(NumericLimits<int32_t>::Maximum()), idx_t(nr_bytes));
+		auto bytes_to_write = std::min<idx_t>(idx_t(std::numeric_limits<int32_t>::max()), idx_t(nr_bytes));
 		DWORD current_bytes_written = FSInternalWrite(handle, hFile, buffer, bytes_to_write, location);
 		if (current_bytes_written <= 0 || current_bytes_written > bytes_to_write) {
 			throw IOException({{"errno", absl::StrCat(errno)}}, "Could not write file \"%s\": %s", handle.path,

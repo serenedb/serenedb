@@ -29,8 +29,7 @@ VirtualFileSystem::VirtualFileSystem(std::unique_ptr<FileSystem> &&inner) {
 	VirtualFileSystem::RegisterCompressionFilesystem(std::make_unique<GZipFileSystem>());
 }
 
-VirtualFileSystem::~VirtualFileSystem() {
-}
+VirtualFileSystem::~VirtualFileSystem() = default;
 
 std::unique_ptr<MemoryMappedFile> VirtualFileSystem::MemoryMapFile(const OpenFileInfo &path, FileOpenFlags flags,
                                                               const MMapOptions &options,

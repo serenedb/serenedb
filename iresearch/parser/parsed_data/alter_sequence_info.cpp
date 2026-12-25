@@ -11,8 +11,7 @@ AlterSequenceInfo::AlterSequenceInfo(AlterSequenceType type, const AlterEntryDat
     : AlterInfo(AlterType::ALTER_SEQUENCE, data.GetQualifiedName(), data.if_not_found), alter_sequence_type(type) {
 }
 
-AlterSequenceInfo::~AlterSequenceInfo() {
-}
+AlterSequenceInfo::~AlterSequenceInfo() = default;
 
 CatalogType AlterSequenceInfo::GetCatalogType() const {
 	return CatalogType::SEQUENCE_ENTRY;

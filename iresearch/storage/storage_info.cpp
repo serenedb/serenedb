@@ -4,6 +4,8 @@
 #include "iresearch/common/optional_idx.hpp"
 #include "iresearch/storage/versions/storage_version_names.hpp"
 
+#include <bit>
+
 namespace duckdb {
 constexpr idx_t Storage::MAX_ROW_GROUP_SIZE;
 constexpr idx_t Storage::MAX_BLOCK_ALLOC_SIZE;
@@ -55,7 +57,7 @@ std::vector<std::string_view> GetStorageCandidates() {
 }
 
 void Storage::VerifyBlockAllocSize(const idx_t block_alloc_size) {
-	if (!IsPowerOfTwo(block_alloc_size)) {
+	if (!std::has_single_bit(block_alloc_size)) {
 		throw InvalidInputException("the block size must be a power of two, got %llu", block_alloc_size);
 	}
 	if (block_alloc_size < MIN_BLOCK_ALLOC_SIZE) {
@@ -68,7 +70,7 @@ void Storage::VerifyBlockAllocSize(const idx_t block_alloc_size) {
 		    "the block size must be lesser or equal than the maximum block size of %llu, got %llu",
 		    MAX_BLOCK_ALLOC_SIZE, block_alloc_size);
 	}
-	auto max_value = NumericCast<idx_t>(NumericLimits<int32_t>().Maximum());
+	auto max_value = NumericCast<idx_t>(std::numeric_limits<int32_t>::max());
 	if (block_alloc_size > max_value) {
 		throw InvalidInputException(
 		    "the block size must not be greater than the maximum 32-bit signed integer value of %llu, got %llu",

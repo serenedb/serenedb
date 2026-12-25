@@ -11,12 +11,13 @@
 
 #include "iresearch/main/settings.hpp"
 
-#include "iresearch/common/algorithm.hpp"
+#include <algorithm>
+#include <bit>
+#include <limits>
 #include "iresearch/common/constants.hpp"
 #include "iresearch/common/enums/access_mode.hpp"
 #include "iresearch/common/enum_util.hpp"
 #include "iresearch/common/heap.hpp"
-#include "iresearch/common/limits.hpp"
 #include "iresearch/catalog/catalog_search_path.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/file_system.hpp"
@@ -82,8 +83,8 @@ static idx_t ParseMemoryLimitOrPercentage(const std::string &input, BASE &&get_b
 		throw InvalidInputException("Unable to parse valid percentage (input: %s)", input);
 	}
 	auto result = percentage * static_cast<double>(get_base()) / 100.0;
-	if (result >= static_cast<double>(NumericLimits<idx_t>::Maximum())) {
-		return NumericLimits<idx_t>::Maximum();
+	if (result >= static_cast<double>(std::numeric_limits<idx_t>::max())) {
+		return std::numeric_limits<idx_t>::max();
 	}
 	return LossyNumericCast<idx_t>(result);
 }
@@ -579,7 +580,7 @@ static void ValidateExternalFileCacheBlockSize(const char *name, const Value &in
 	if (bytes == 0) {
 		throw InvalidInputException("Invalid option for %s: value must be positive", name);
 	}
-	if (!IsPowerOfTwo(bytes)) {
+	if (!std::has_single_bit(bytes)) {
 		throw InvalidInputException("Invalid option for %s: block size must be a power of two, got %llu", name, bytes);
 	}
 }

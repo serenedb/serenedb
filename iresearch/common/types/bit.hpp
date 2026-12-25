@@ -25,6 +25,8 @@ public:
 	DUCKDB_API static idx_t BitLength(bitstring_t bits);
 	//! Returns the number of set bits in the bit string
 	DUCKDB_API static idx_t BitCount(bitstring_t bits);
+	static idx_t CountDifferent(bitstring_t left, bitstring_t right);
+	static idx_t CountCommon(bitstring_t left, bitstring_t right);
 	//! Returns the number of bytes in the bit string
 	DUCKDB_API static idx_t OctetLength(bitstring_t bits);
 	//! Extracts the nth bit from bit string; the first (leftmost) bit is indexed 0

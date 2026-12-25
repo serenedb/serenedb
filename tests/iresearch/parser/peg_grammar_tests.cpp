@@ -22,8 +22,11 @@
 
 #include <initializer_list>
 #include <iresearch/common/error_data.hpp>
+#include <iresearch/parser/parser.hpp>
 #include <iresearch/parser/peg/compiled_grammar.hpp>
 #include <iresearch/parser/peg/tokenizer/parser_tokenizer.hpp>
+#include <iresearch/parser/peg/transformer/peg_transformer.hpp>
+#include <iresearch/parser/sql_statement.hpp>
 #include <iresearch/parser/token_iterator.hpp>
 #include <string>
 #include <string_view>
@@ -391,6 +394,41 @@ TEST(PegGrammarTest, CollapsibleRuleHasAnyShape) {
    │  └─ KEYWORD: "a"
    └─ END_OF_INPUT
 )");
+}
+
+TEST(PegGrammarTest, SkippedLevelsReturnTheirOnlyChild) {
+  auto grammar = ParsedGrammar::CreateDefault();
+  for (const auto& rule :
+       duckdb::PEGTransformerFactory::GeneratedTransforms()) {
+    if (rule.collapsible && rule.transform) {
+      grammar.SetTransform(rule.rule_name, rule.transform);
+    }
+  }
+  const auto every_level = CompiledGrammar::Compile(grammar);
+  const auto parse = [](const CompiledGrammar& grammar, std::string_view sql) {
+    auto options = duckdb::ParserOptions::Builtin();
+    options.grammar = &grammar;
+    duckdb::Parser parser{options};
+    parser.ParseQuery(sql);
+    return parser.statements[0]->ToString();
+  };
+  for (const std::string_view sql :
+       {"SELECT 1, a, t.b, f(c), 'd', (SELECT 2), [3], {'k': 4} FROM t",
+        "SELECT a OR b AND NOT c IS NULL, a IS DISTINCT FROM b, a <> b",
+        "SELECT a BETWEEN 1 AND 2, a IN (1, 2), a LIKE 'b' ESCAPE 'c', a || b",
+        "SELECT a & b << 1, ~a, a + b - c, a * b / c % d, a ^ b, -a, @a",
+        "SELECT a::INT[], b[1:2], c.d.e, x -> 'y' ->> 'z', a COLLATE \"C\"",
+        "SELECT a AT TIME ZONE 'UTC', INTERVAL '1' DAY, INTERVAL 2 HOURS",
+        "SELECT * FROM a JOIN b USING (i), c NATURAL JOIN d WHERE x GROUP BY y",
+        "SELECT * FROM (VALUES (1), (2)) v(i) PIVOT (sum(i) FOR i IN (1, 2))",
+        "SELECT 1 UNION SELECT 2 INTERSECT SELECT 3 ORDER BY 1 LIMIT 4 OFFSET "
+        "5",
+        "INSERT INTO t VALUES (1, DEFAULT) RETURNING a + 1",
+        "UPDATE t SET a = b + 1, (c, d) = (1, 2) WHERE e",
+        "CREATE TABLE t (a INT DEFAULT 1 + 2 CHECK (a > 0), b TEXT NOT NULL)",
+        "SET search_path = a, b"}) {
+    EXPECT_EQ(parse(every_level, sql), parse(CompiledGrammar::Base(), sql));
+  }
 }
 
 TEST(PegGrammarTest, TreePrintsASharedResultOnce) {

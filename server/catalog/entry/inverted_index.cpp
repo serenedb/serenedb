@@ -28,6 +28,7 @@
 #include <algorithm>
 #include <array>
 #include <iresearch/analysis/keyword_tokenizer.hpp>
+#include <iresearch/analysis/typed_tokenizer_impl.hpp>
 #include <iresearch/catalog/catalog.hpp>
 #include <iresearch/catalog/catalog_entry/schema_catalog_entry.hpp>
 #include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
@@ -59,6 +60,7 @@
 #include "catalog/persistence/blob.h"
 #include "catalog/transaction.h"
 #include "connector/column_id.h"
+#include "connector/curve_index.h"
 #include "connector/primary_key.h"
 #include "connector/term_dict.h"
 #include "pg/connection_context.h"
@@ -258,6 +260,9 @@ persistence::InvertedIndexData UnpackInvertedIndex(std::string_view index,
   auto data = persistence::Unpack<persistence::InvertedIndexData>(
     "inverted index", index, bytes);
   for (const auto& [_, field] : data.fields) {
+    if (field.curve) {
+      curve::Validate(*field.curve);
+    }
     const auto codec = field.column_options.compression;
     if (!irs::codecs::IsCodec(codec)) [[unlikely]] {
       THROW_SQL_ERROR(
@@ -399,6 +404,16 @@ IndexTokenizers::IndexTokenizers(
 ColumnTokenizer IndexTokenizers::Acquire(irs::field_id field_id) const {
   SDB_ASSERT(_config);
   const auto& field = _config->TokenizerOf(field_id);
+  if (field.curve_code_size) {
+    return {
+      .analyzer =
+        Tokenizer::TokenizerWrapper{
+          std::make_unique<connector::CurveTokenizer>(field.curve_code_size)
+            .release(),
+          Tokenizer::Deleter{}},
+      .features = field.features,
+    };
+  }
   if (!field.tokenizer) {
     return {.analyzer = Tokenizer::TokenizerWrapper{
               std::make_unique<irs::KeywordTokenizer>().release(),
@@ -468,7 +483,13 @@ InvertedIndexConfig::InvertedIndexConfig(
       _owners.try_emplace(field.synthetic_column, owner);
     }
     FieldTokenizer resolved;
-    if (field.HasTextDictionary()) {
+    if (field.curve) {
+      resolved.curve_code_size =
+        curve::CodeSize(field.curve->dimensions, field.curve->max_level);
+      if (curve::TermSize(resolved.curve_code_size) <= 2 * sizeof(uint64_t)) {
+        resolved.features = irs::IndexFeatures::Ranges;
+      }
+    } else if (field.HasTextDictionary()) {
       SDB_ASSERT(field.tokenizer);
       resolved.tokenizer = PoolOf(irs::Runtime::Get().Db(), *field.tokenizer);
       resolved.features = field.features.GetIndexFeatures();

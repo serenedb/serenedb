@@ -792,7 +792,10 @@ void SearchSinkInsertBaseImpl::SwitchFieldImpl(irs::field_id field_id,
     return;
   }
   _id = field_id;
-  _layout = term_dict::LayoutOf(type, entry && entry->HasJsonLeafFields());
+  const bool is_curve = entry && entry->curve;
+  _layout = is_curve
+              ? irs::DictLayout::Numeric
+              : term_dict::LayoutOf(type, entry && entry->HasJsonLeafFields());
   const auto append_stored = [&] {
     if (is_stored) {
       AppendToColumn(field_id, type, vec, count);
@@ -857,7 +860,9 @@ void SearchSinkInsertBaseImpl::SwitchFieldImpl(irs::field_id field_id,
     case duckdb::LogicalTypeId::BLOB:
     case duckdb::LogicalTypeId::GEOMETRY: {
       auto& tokenizer = ResolveTokenizer(field_id);
-      _field.PrepareForStringValue(tokenizer, irs::StringLayout::kStrings);
+      const auto dict =
+        is_curve ? irs::NumericLayout::kNumbers : irs::StringLayout::kStrings;
+      _field.PrepareForStringValue(tokenizer, dict);
       append_stored();
       if (_field.keyword) {
         WriteKeywordColumn(_field, vec, count);

@@ -21,6 +21,11 @@
 
 namespace duckdb {
 
+static bool EntryIsCaseSensitive(optional_ptr<StandardEntry> entry) {
+	return entry && entry->type == CatalogType::TABLE_ENTRY &&
+	       entry->Cast<TableCatalogEntry>().GetColumns().IsCaseSensitive();
+}
+
 Binding::Binding(BindingType binding_type, BindingAlias alias_p, std::vector<LogicalType> coltypes,
                  std::vector<Identifier> colnames, TableIndex index, bool case_sensitive)
     : binding_type(binding_type), alias(std::move(alias_p)), index(index), types(std::move(coltypes)),
@@ -34,12 +39,10 @@ Binding::Binding(BindingType binding_type, BindingAlias alias_p, std::vector<Log
 
 void Binding::Initialize() {
 	D_ASSERT(types.size() == names.size());
-	const IdentifierEquality same_name(true);
 	std::vector<idx_t> repeated;
 	for (idx_t i = 0; i < names.size(); i++) {
 		D_ASSERT(!names[i].empty());
-		const auto [entry, inserted] = name_map.emplace(names[i], i);
-		if (!inserted && (same_name(entry->first, names[i]) || !exact_name_map.emplace(names[i], i).second)) {
+		if (!name_map.emplace(names[i], i).second) {
 			repeated.push_back(i);
 		}
 	}
@@ -102,20 +105,9 @@ const Identifier &Binding::GetAlias() const {
 	return alias.GetAlias();
 }
 
-optional_ptr<const std::pair<const Identifier, column_t>> Binding::FindColumn(const Identifier &column_name) const {
-	if (!exact_name_map.empty()) {
-		auto exact = exact_name_map.find(column_name);
-		if (exact != exact_name_map.end()) {
-			return &*exact;
-		}
-	}
-	auto entry = name_map.find(column_name);
-	return entry == name_map.end() ? nullptr : &*entry;
-}
-
 bool Binding::TryGetBindingIndex(const Identifier &column_name, column_t &result) {
-	auto entry = FindColumn(column_name);
-	if (!entry) {
+	auto entry = name_map.find(column_name);
+	if (entry == name_map.end()) {
 		return false;
 	}
 	result = entry->second;
@@ -145,8 +137,8 @@ void Binding::AddColumnAlias(const Identifier &column_alias, column_t column_ind
 }
 
 const Identifier &Binding::GetRegisteredColumnName(const Identifier &column_name) {
-	auto entry = FindColumn(column_name);
-	return entry ? entry->first : column_name;
+	auto entry = name_map.find(column_name);
+	return entry == name_map.end() ? column_name : entry->first;
 }
 
 void Binding::SetBoundColumnAlias(ColumnRefExpression &colref) {
@@ -193,9 +185,8 @@ BindingAlias Binding::GetAlias(const Identifier &explicit_alias, optional_ptr<St
 }
 
 EntryBinding::EntryBinding(BindingAlias alias, std::vector<LogicalType> types_p, std::vector<Identifier> names_p,
-                           TableIndex index, StandardEntry &entry, bool case_sensitive)
-    : Binding(BindingType::CATALOG_ENTRY, std::move(alias), std::move(types_p), std::move(names_p), index,
-              case_sensitive),
+                           TableIndex index, StandardEntry &entry)
+    : Binding(BindingType::CATALOG_ENTRY, std::move(alias), std::move(types_p), std::move(names_p), index),
       entry(entry) {
 }
 
@@ -205,9 +196,9 @@ optional_ptr<StandardEntry> EntryBinding::GetStandardEntry() {
 
 TableBinding::TableBinding(BindingAlias alias, std::vector<LogicalType> types_p, std::vector<Identifier> names_p,
                            std::vector<ColumnIndex> &bound_column_ids, optional_ptr<StandardEntry> entry, TableIndex index,
-                           virtual_column_map_t virtual_columns_p, std::vector<column_t> row_id_columns_p,
-                           bool case_sensitive)
-    : Binding(BindingType::TABLE, std::move(alias), std::move(types_p), std::move(names_p), index, case_sensitive),
+                           virtual_column_map_t virtual_columns_p, std::vector<column_t> row_id_columns_p)
+    : Binding(BindingType::TABLE, std::move(alias), std::move(types_p), std::move(names_p), index,
+              EntryIsCaseSensitive(entry)),
       bound_column_ids(bound_column_ids), entry(entry), virtual_columns(std::move(virtual_columns_p)),
       row_id_columns(std::move(row_id_columns_p)) {
 	for (auto &ventry : virtual_columns) {
@@ -444,15 +435,13 @@ std::unique_ptr<ParsedExpression> DummyBinding::ParamToArg(ColumnRefExpression &
 }
 
 CTEBinding::CTEBinding(BindingAlias alias, std::vector<LogicalType> types, std::vector<Identifier> names, TableIndex index,
-                       CTEType cte_type, bool case_sensitive)
-    : Binding(BindingType::CTE, std::move(alias), std::move(types), std::move(names), index, case_sensitive),
-      cte_type(cte_type), reference_count(0) {
+                       CTEType cte_type)
+    : Binding(BindingType::CTE, std::move(alias), std::move(types), std::move(names), index), cte_type(cte_type),
+      reference_count(0) {
 }
 
-CTEBinding::CTEBinding(BindingAlias alias_p, std::shared_ptr<CTEBindState> bind_state_p, TableIndex index,
-                       bool case_sensitive)
-    : Binding(BindingType::CTE, std::move(alias_p), std::vector<LogicalType>(), std::vector<Identifier>(), index,
-              case_sensitive),
+CTEBinding::CTEBinding(BindingAlias alias_p, std::shared_ptr<CTEBindState> bind_state_p, TableIndex index)
+    : Binding(BindingType::CTE, std::move(alias_p), std::vector<LogicalType>(), std::vector<Identifier>(), index),
       cte_type(CTEType::CAN_BE_REFERENCED), reference_count(0), bind_state(std::move(bind_state_p)) {
 }
 

@@ -71,42 +71,42 @@ static std::unique_ptr<FunctionData> CSVSniffBind(ClientContext &context, TableF
 	// We want to return the whole CSV Configuration
 	// 1. Delimiter
 	return_types.emplace_back(LogicalType::VARCHAR);
-	names.emplace_back("delimiter");
+	names.emplace_back("Delimiter");
 	// 2. Quote
 	return_types.emplace_back(LogicalType::VARCHAR);
-	names.emplace_back("quote");
+	names.emplace_back("Quote");
 	// 3. Escape
 	return_types.emplace_back(LogicalType::VARCHAR);
-	names.emplace_back("escape");
+	names.emplace_back("Escape");
 	// 4. NewLine Delimiter
 	return_types.emplace_back(LogicalType::VARCHAR);
-	names.emplace_back("newlinedelimiter");
+	names.emplace_back("NewLineDelimiter");
 	// 5. Comment
 	return_types.emplace_back(LogicalType::VARCHAR);
-	names.emplace_back("comment");
+	names.emplace_back("Comment");
 	// 6. Skip Rows
 	return_types.emplace_back(LogicalType::UINTEGER);
-	names.emplace_back("skiprows");
+	names.emplace_back("SkipRows");
 	// 7. Has Header
 	return_types.emplace_back(LogicalType::BOOLEAN);
-	names.emplace_back("hasheader");
+	names.emplace_back("HasHeader");
 	// 8. List<Struct<Column-Name:Types>>
 	child_list_t<LogicalType> struct_children {{"name", LogicalType::VARCHAR}, {"type", LogicalType::VARCHAR}};
 	auto list_child = LogicalType::STRUCT(struct_children);
 	return_types.emplace_back(LogicalType::LIST(list_child));
-	names.emplace_back("columns");
+	names.emplace_back("Columns");
 	// 9. Date Format
 	return_types.emplace_back(LogicalType::VARCHAR);
-	names.emplace_back("dateformat");
+	names.emplace_back("DateFormat");
 	// 10. Timestamp Format
 	return_types.emplace_back(LogicalType::VARCHAR);
-	names.emplace_back("timestampformat");
+	names.emplace_back("TimestampFormat");
 	// 11. CSV read function with all the options used
 	return_types.emplace_back(LogicalType::VARCHAR);
-	names.emplace_back("userarguments");
+	names.emplace_back("UserArguments");
 	// 12. CSV read function with all the options used
 	return_types.emplace_back(LogicalType::VARCHAR);
-	names.emplace_back("prompt");
+	names.emplace_back("Prompt");
 	return std::move(result);
 }
 

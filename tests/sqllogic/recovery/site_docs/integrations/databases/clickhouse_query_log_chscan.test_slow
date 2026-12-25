@@ -23,7 +23,7 @@ CREATE SERVER analytics FOREIGN DATA WRAPPER clickhouse_fdw
 query
 CALL enable_logging('ClickHouseQueryLog', storage = 'memory');
 ----
-success
+Success
 
 query
 SELECT count(*) AS gadgets
@@ -48,7 +48,7 @@ t
 query
 CALL enable_logging(storage = 'stdout');
 ----
-success
+Success
 
 # DOCS_TEST_END
 

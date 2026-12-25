@@ -181,7 +181,7 @@ std::unique_ptr<IcebergPropertiesBindData<Target>> BindChange(ClientContext &con
 		input.binder->GetStatementProperties().RegisterDBModify(result->entry.ParentCatalog(), context, modification);
 	}
 	return_types.push_back(LogicalType::BIGINT);
-	names.emplace_back("success");
+	names.emplace_back("Success");
 	return result;
 }
 

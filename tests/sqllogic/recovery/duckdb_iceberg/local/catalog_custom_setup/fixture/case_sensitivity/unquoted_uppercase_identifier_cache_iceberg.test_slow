@@ -69,19 +69,19 @@ ATTACH '' AS unquoted_cache (
 # Fresh attachment: no setup cache or listing has run.
 
 query
-SELECT "id" FROM unquoted_cache.unquoted_case.orders;
+SELECT id FROM unquoted_cache.unquoted_case.orders;
 ----
 id
 1
 
 query
-SELECT "id" FROM unquoted_cache.unquoted_case.ORDERS;
+SELECT id FROM unquoted_cache.unquoted_case.ORDERS;
 ----
 id
 1
 
 query
-SELECT "id" FROM unquoted_cache.unquoted_case.OrDeRs;
+SELECT id FROM unquoted_cache.unquoted_case.OrDeRs;
 ----
 id
 1
@@ -99,7 +99,7 @@ statement ok
 USE unquoted_cache.unquoted_case;
 
 query
-SELECT "id" FROM orders;
+SELECT id FROM orders;
 ----
 id
 1
@@ -113,19 +113,19 @@ count
 4
 
 query
-SELECT "id" FROM unquoted_cache.unquoted_case.orders;
+SELECT id FROM unquoted_cache.unquoted_case.orders;
 ----
 id
 1
 
 query
-SELECT "id" FROM unquoted_cache.unquoted_case.ORDERS;
+SELECT id FROM unquoted_cache.unquoted_case.ORDERS;
 ----
 id
 1
 
 query
-SELECT "id" FROM unquoted_cache.unquoted_case.OrDeRs;
+SELECT id FROM unquoted_cache.unquoted_case.OrDeRs;
 ----
 id
 1
@@ -140,7 +140,7 @@ statement error does not exist
 SELECT id FROM unquoted_cache.unquoted_case.lower_t;
 
 query
-SELECT "id" FROM orders;
+SELECT id FROM orders;
 ----
 id
 1
@@ -151,7 +151,7 @@ statement ok
 BEGIN;
 
 query
-SELECT "id" FROM orders;
+SELECT id FROM orders;
 ----
 id
 1
@@ -187,7 +187,7 @@ statement ok
 SET preserve_identifier_case = 'uppercase';
 
 query
-SELECT "id" FROM orders;
+SELECT id FROM orders;
 ----
 id
 1

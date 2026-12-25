@@ -95,7 +95,7 @@ static std::unique_ptr<FunctionData> DbgenBind(ClientContext &context, TableFunc
 		properties.RegisterDBModify(catalog, context, modification);
 	}
 	return_types.emplace_back(LogicalType::BOOLEAN);
-	names.emplace_back("success");
+	names.emplace_back("Success");
 	return std::move(result);
 }
 

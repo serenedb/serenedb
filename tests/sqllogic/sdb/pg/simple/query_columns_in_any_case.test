@@ -1,0 +1,56 @@
+control substitution on
+
+
+statement ok
+COPY (SELECT 1 AS "TraceId", 20000 AS "EventDate", 'x' AS "Body") TO '${__TEST_DIR__}/columns.parquet' (FORMAT parquet);
+
+
+query
+SELECT traceid AS TraceId, body AS Body FROM read_parquet('${__TEST_DIR__}/columns.parquet') WHERE TraceId = 1;
+----
+traceid	body
+1	x
+
+
+query
+SELECT * REPLACE (make_date(EventDate) AS EventDate) FROM read_parquet('${__TEST_DIR__}/columns.parquet');
+----
+TraceId	EventDate	Body
+1	2024-10-04	x
+
+
+statement ok
+CREATE VIEW qcac_view AS SELECT * FROM read_parquet('${__TEST_DIR__}/columns.parquet');
+
+
+query
+SELECT count(TraceId) AS n FROM qcac_view WHERE "TRACEID" = 1 GROUP BY Body;
+----
+n
+1
+
+
+query
+WITH c AS (SELECT 1 AS "TraceId") SELECT c.TraceId AS id FROM c;
+----
+id
+1
+
+
+statement ok
+CREATE TABLE qcac_table ("K" INT);
+
+
+statement error
+SELECT k FROM qcac_table;
+----
+db error: ERROR: Referenced column "k" not found in FROM clause!
+Candidate bindings: "K"
+
+
+statement ok
+DROP TABLE qcac_table;
+
+
+statement ok
+DROP VIEW qcac_view;

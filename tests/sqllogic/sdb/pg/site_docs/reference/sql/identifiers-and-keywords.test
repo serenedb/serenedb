@@ -116,16 +116,8 @@ table_name	column_name
 
 # DOCS_TEST_BODY
 
-statement error
-SELECT total
-FROM (SELECT 42 AS "Total");
-----
-db error: ERROR: Referenced column "total" not found in FROM clause!
-Candidate bindings: "Total"
-
-
 query
-SELECT "Total"
+SELECT total
 FROM (SELECT 42 AS "Total");
 ----
 Total

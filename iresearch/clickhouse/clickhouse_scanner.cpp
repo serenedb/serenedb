@@ -572,7 +572,7 @@ std::unique_ptr<FunctionData> BindExecute(ClientContext&,
   bind->sql =
     dbconnector::query::TrimStatement(input.inputs[1].GetValue<std::string>());
   types.push_back(LogicalType::BOOLEAN);
-  names.emplace_back("success");
+  names.emplace_back("Success");
   return bind;
 }
 
@@ -580,7 +580,7 @@ std::unique_ptr<FunctionData> BindDone(ClientContext&, TableFunctionBindInput&,
                                        std::vector<LogicalType>& types,
                                        std::vector<Identifier>& names) {
   types.push_back(LogicalType::BOOLEAN);
-  names.emplace_back("success");
+  names.emplace_back("Success");
   return std::make_unique<TableFunctionData>();
 }
 

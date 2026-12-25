@@ -18,7 +18,7 @@ static std::unique_ptr<FunctionData> ClearCacheBind(ClientContext &context, Tabl
                                                std::vector<LogicalType> &return_types, std::vector<Identifier> &names) {
 	auto result = std::make_unique<ClearCacheFunctionData>();
 	return_types.push_back(LogicalType::BOOLEAN);
-	names.emplace_back("success");
+	names.emplace_back("Success");
 	return std::move(result);
 }
 

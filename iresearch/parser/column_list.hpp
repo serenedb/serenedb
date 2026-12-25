@@ -19,8 +19,9 @@ public:
 	class ColumnListIterator;
 
 public:
-	DUCKDB_API explicit ColumnList(bool allow_duplicate_names = false);
-	DUCKDB_API explicit ColumnList(std::vector<ColumnDefinition> columns, bool allow_duplicate_names = false);
+	DUCKDB_API explicit ColumnList(bool allow_duplicate_names = false, bool case_sensitive = false);
+	DUCKDB_API explicit ColumnList(std::vector<ColumnDefinition> columns, bool allow_duplicate_names = false,
+	                               bool case_sensitive = false);
 
 	DUCKDB_API void AddColumn(ColumnDefinition column);
 	DUCKDB_API void Reserve(idx_t capacity);
@@ -64,6 +65,10 @@ public:
 		allow_duplicate_names = allow_duplicates;
 	}
 
+	bool IsCaseSensitive() const {
+		return case_sensitive;
+	}
+	DUCKDB_API void SetCaseSensitive(bool case_sensitive);
 
 private:
 	std::vector<ColumnDefinition> columns;
@@ -73,6 +78,7 @@ private:
 	std::vector<idx_t> physical_columns;
 	//! Allow duplicate names or not
 	bool allow_duplicate_names;
+	bool case_sensitive;
 
 private:
 	void AddToNameMap(ColumnDefinition &column);

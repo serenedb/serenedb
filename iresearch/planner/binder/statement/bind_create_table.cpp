@@ -657,7 +657,8 @@ void Binder::BindGeneratedColumns(BoundCreateTableInfo &info, bool creates) {
 			callback(entry);
 		}
 	});
-	binder->bind_context.AddGenericBinding(table_index, base.GetTableName(), names, types, true);
+	binder->bind_context.AddGenericBinding(table_index, base.GetTableName(), names, types,
+	                                       base.columns.IsCaseSensitive());
 	auto expr_binder = ExpressionBinder(*binder, context);
 	ErrorData ignore;
 	auto table_binding = binder->bind_context.GetBinding(base.GetTableName(), ignore);
@@ -1132,7 +1133,7 @@ static void BindSerialSequences(ClientContext &context, SchemaCatalogEntry &sche
 }
 
 static bool NamesPendingSerialSequence(BoundCreateTableInfo &info, const Identifier &column) {
-	IdentifierEquality equals(true);
+	IdentifierEquality equals(info.Base().columns.IsCaseSensitive());
 	for (auto &serial : info.serial_sequences) {
 		for (auto &dependent : serial.dependents) {
 			if (equals(dependent, column)) {
@@ -1152,6 +1153,7 @@ std::unique_ptr<BoundCreateTableInfo> Binder::BindCreateTableInfo(std::unique_pt
 	auto &dependencies = base.dependencies;
 	dependencies.AddDependency(schema);
 	auto &catalog = schema.ParentCatalog();
+	base.columns.SetCaseSensitive(catalog.IsSereneDBCatalog());
 	auto depend_on = [&dependencies, &subdependency = result->subdependency, &schema](CatalogEntry &entry) {
 		if (!CanDepend(schema.ParentCatalog(), entry.ParentCatalog())) {
 			return;
@@ -1208,15 +1210,17 @@ std::unique_ptr<BoundCreateTableInfo> Binder::BindCreateTableInfo(std::unique_pt
 					target_col_names.emplace_back(names[i]);
 				}
 			}
-			ColumnList new_columns(false);
+			ColumnList new_columns(false, base.columns.IsCaseSensitive());
 			new_columns.Reserve(target_col_names.size());
 			for (idx_t i = 0; i < target_col_names.size(); i++) {
 				new_columns.AddColumn(ColumnDefinition(Identifier(target_col_names[i]), sql_types[i]));
 			}
 			base.columns = std::move(new_columns);
 		} else {
-			identifier_set_t taken(names.begin(), names.end(), 0, IdentifierHashFunction(true), IdentifierEquality(true));
-			identifier_set_t used(0, IdentifierHashFunction(true), IdentifierEquality(true));
+			const auto case_sensitive = base.columns.IsCaseSensitive();
+			identifier_set_t taken(names.begin(), names.end(), 0, IdentifierHashFunction(case_sensitive),
+			                       IdentifierEquality(case_sensitive));
+			identifier_set_t used(0, IdentifierHashFunction(case_sensitive), IdentifierEquality(case_sensitive));
 			used.reserve(names.size());
 			base.columns.Reserve(names.size());
 			for (idx_t i = 0; i < names.size(); i++) {

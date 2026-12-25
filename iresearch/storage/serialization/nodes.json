@@ -892,12 +892,14 @@
         "id": 16485,
         "name": "case_sensitive",
         "type": "bool",
-        "status": "deleted"
+        "deserialize_default": "true",
+        "version": "sdb_v1"
       }
     ],
     "constructor": [
       "columns",
-      "allow_duplicate_names"
+      "allow_duplicate_names",
+      "case_sensitive"
     ],
     "pointer_type": "none"
   },

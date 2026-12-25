@@ -170,8 +170,7 @@ BoundCTEData Binder::PrepareCTE(const Identifier &ctename, CommonTableExpression
 	// Add bindings of left side to temporary CTE bindings context
 	// as we are binding a CTE currently, we take precedence over the existing binding.
 	// This implements the CTE shadowing behavior.
-	auto cte_binding = std::make_unique<CTEBinding>(BindingAlias(ctename), result.cte_bind_state, result.setop_index,
-	                                                result.child_binder->bind_context.CaseSensitiveColumns());
+	auto cte_binding = std::make_unique<CTEBinding>(BindingAlias(ctename), result.cte_bind_state, result.setop_index);
 	cte_binding->trigger_generated = statement.is_trigger_generated;
 	auto &binding = *cte_binding;
 	auto &child = *result.child_binder;

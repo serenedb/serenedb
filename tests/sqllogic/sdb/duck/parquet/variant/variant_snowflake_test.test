@@ -5,7 +5,7 @@ control substitution on
 
 # serened sends a VARIANT to the client as JSON and writes a DECIMAL in it as to_json does, as DuckDB's variant_json_scalars test expects
 query rowsort
-select "PAYLOAD", id from '${TEST_RESOURCES}/duckdb/data/parquet-testing/snowflake_variant.parquet'
+select payload, id from '${TEST_RESOURCES}/duckdb/data/parquet-testing/snowflake_variant.parquet'
 ----
 "hello"	3
 42.0	4

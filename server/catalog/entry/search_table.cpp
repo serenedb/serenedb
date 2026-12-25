@@ -1133,7 +1133,7 @@ void RequireRetypable(duckdb::ClientContext& context,
 duckdb::ColumnList ColumnsWithout(
   const duckdb::ColumnList& columns,
   std::span<const duckdb::LogicalIndex> dropped) {
-  duckdb::ColumnList result{false};
+  duckdb::ColumnList result{false, columns.IsCaseSensitive()};
   for (const auto& column : columns.Logical()) {
     if (!absl::c_linear_search(dropped, column.Logical())) {
       result.AddColumn(column.Copy());

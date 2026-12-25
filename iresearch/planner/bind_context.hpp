@@ -50,7 +50,7 @@ enum class ColumnBindType { EXPAND_GENERATED_COLUMNS, DO_NOT_EXPAND_GENERATED_CO
 //! encountered during the binding process.
 class BindContext {
 public:
-	BindContext(Binder &binder, optional_ptr<const Binder> parent);
+	explicit BindContext(Binder &binder);
 
 public:
 	//! Given a column name, find the matching table it belongs to. Throws an
@@ -114,7 +114,7 @@ public:
 	                              const std::vector<LogicalType> &types, StandardEntry &entry);
 	//! Adds a base table with the given alias to the BindContext.
 	void AddGenericBinding(TableIndex index, const Identifier &alias, const std::vector<Identifier> &names,
-	                       const std::vector<LogicalType> &types, bool table_columns = false);
+	                       const std::vector<LogicalType> &types, bool case_sensitive = false);
 
 	//! Registers an alternative name for a column of the binding with the given index
 	//! The alias can be bound like a regular column, but is not emitted by *
@@ -178,13 +178,9 @@ public:
 	void BeginFromItem() {
 		from_item_counter++;
 	}
-	bool CaseSensitiveColumns() const {
-		return case_sensitive_columns;
-	}
 
 private:
 	Binder &binder;
-	bool case_sensitive_columns;
 	//! The list of bindings in insertion order
 	std::vector<std::unique_ptr<Binding>> bindings_list;
 	//! The FROM item each entry of bindings_list belongs to

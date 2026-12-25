@@ -102,7 +102,7 @@ static std::unique_ptr<FunctionData> BindEnableProfiling(ClientContext &context,
 	bind_data->metrics = input.inputs[0];
 
 	return_types.emplace_back(LogicalType::BOOLEAN);
-	names.emplace_back("success");
+	names.emplace_back("Success");
 
 	return std::move(bind_data);
 }
@@ -115,7 +115,7 @@ static void DisableProfiling(ClientContext &context, TableFunctionInput &data, D
 static std::unique_ptr<FunctionData> BindDisableProfiling(ClientContext &context, TableFunctionBindInput &input,
                                                      std::vector<LogicalType> &return_types, std::vector<Identifier> &names) {
 	return_types.emplace_back(LogicalType::BOOLEAN);
-	names.emplace_back("success");
+	names.emplace_back("Success");
 
 	return nullptr;
 }

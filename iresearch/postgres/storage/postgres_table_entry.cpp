@@ -17,7 +17,7 @@
 namespace duckdb {
 
 PostgresTableEntry::PostgresTableEntry(Catalog &catalog, SchemaCatalogEntry &schema, CreateTableInfo &info)
-    : TableCatalogEntry(catalog, schema, info) {
+    : TableCatalogEntry(catalog, schema, info), columns(false, info.columns.IsCaseSensitive()) {
 	irs::containers::ReserveMore(postgres_names, info.columns.LogicalColumnCount());
 	irs::containers::ReserveMore(postgres_types, info.columns.LogicalColumnCount());
 	for (auto &created : info.columns.Logical()) {

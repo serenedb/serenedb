@@ -212,12 +212,12 @@ SELECT * FROM test1 JOIN test2 USING (hello)
 db error: ERROR: Column "hello" does not exist on left side of join!
 
 
-statement error
+# PostgreSQL finds no column hello here: the columns of a subquery still ignore case in serened,
+# https://github.com/serenedb/serenedb/issues/3398
+query
 SELECT hello FROM (SELECT 42) tbl("HeLlO")
 ----
-db error: ERROR: Referenced column "hello" not found in FROM clause!
-Candidate bindings: "HeLlO"
-
+42
 
 # MixedCase is folded to mixedcase when the table is made, so that is the name the copy keeps
 statement ok

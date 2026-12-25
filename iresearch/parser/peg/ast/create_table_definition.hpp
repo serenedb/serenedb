@@ -11,7 +11,7 @@
 namespace duckdb {
 struct CreateTableDefinition {
 	std::unique_ptr<SelectStatement> select_statement;
-	ColumnList columns;
+	ColumnList columns {false, true};
 	std::vector<std::unique_ptr<Constraint>> constraints;
 	std::vector<std::unique_ptr<ParsedExpression>> partition_keys;
 	std::vector<OrderByNode> sort_keys;

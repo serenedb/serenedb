@@ -35,7 +35,7 @@ SELECT COLUMNS(*)::VARCHAR
 FROM '${__TEST_DIR__}/all_types.parquet'
 ----
 
-foreach type tinyint smallint int bigint utinyint usmallint uint ubigint hugeint uhugeint float double
+foreach type TINYINT SMALLINT INT BIGINT UTINYINT USMALLINT UINT UBIGINT HUGEINT UHUGEINT FLOAT DOUBLE
 
 statement ok
 SET explain_output_format = 'CLI'
@@ -49,8 +49,8 @@ physical_plan	<REGEX>:.*PARQUET_SCAN.*Column Filter.*
 endloop
 
 query
-explain select "varchar" from '${__TEST_DIR__}/all_types.parquet'
-WHERE "varchar" IN ('🦆🦆🦆🦆🦆🦆');
+explain select "VARCHAR" from '${__TEST_DIR__}/all_types.parquet'
+WHERE "VARCHAR" IN ('🦆🦆🦆🦆🦆🦆');
 ----
 physical_plan	<REGEX>:.*PARQUET_SCAN.*Column Filter.*
 

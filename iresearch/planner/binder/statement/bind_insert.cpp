@@ -118,6 +118,7 @@ void Binder::ExpandDefaultInValuesList(InsertQueryNode &node, TableCatalogEntry 
 	auto &expr_list = values_list->Cast<ExpressionListRef>();
 	expr_list.expected_types.resize(expected_columns);
 	expr_list.expected_names.resize(expected_columns);
+	expr_list.case_sensitive_names = table.GetColumns().IsCaseSensitive();
 
 	D_ASSERT(!expr_list.values.empty());
 	CheckInsertColumnCountMismatch(expected_columns, expr_list.values[0].size(), !node.columns.empty(), table.name);
@@ -175,7 +176,7 @@ void Binder::ComputeStoredGeneratedColumns(TableCatalogEntry &table, std::vector
 	auto column_index = GenerateTableIndex();
 	auto generated_binder = Binder::CreateBinder(context, this);
 	generated_binder->BindStoredDefinition();
-	generated_binder->bind_context.AddGenericBinding(column_index, table.name, names, types, true);
+	generated_binder->bind_context.AddGenericBinding(column_index, table.name, names, types, columns.IsCaseSensitive());
 	ExpressionBinder generated_expr_binder(*generated_binder, context);
 	idx_t pos = 0;
 	for (auto &col : columns.Physical()) {
@@ -352,7 +353,9 @@ void Binder::BindInsertColumnList(TableCatalogEntry &table, std::vector<Identifi
 		// insertion statement specifies column list
 
 		// create a mapping of (list index) -> (column index)
-		identifier_map_t<idx_t> column_name_map(0, IdentifierHashFunction(true), IdentifierEquality(true));
+		const auto case_sensitive = table.GetColumns().IsCaseSensitive();
+		identifier_map_t<idx_t> column_name_map(0, IdentifierHashFunction(case_sensitive),
+		                                        IdentifierEquality(case_sensitive));
 		for (idx_t i = 0; i < columns.size(); i++) {
 			auto entry = column_name_map.insert(std::make_pair(columns[i], i));
 			if (!entry.second) {
@@ -400,7 +403,9 @@ static identifier_set_t GetConflictColumnNames(const TableStorageInfo &storage_i
 			conflict_column_ids.insert(col_id);
 		}
 	}
-	identifier_set_t conflict_column_names(0, IdentifierHashFunction(true), IdentifierEquality(true));
+	const auto case_sensitive = table.GetColumns().IsCaseSensitive();
+	identifier_set_t conflict_column_names(0, IdentifierHashFunction(case_sensitive),
+	                                       IdentifierEquality(case_sensitive));
 	for (auto &col : table.GetColumns().Physical()) {
 		if (conflict_column_ids.count(col.Physical().index)) {
 			conflict_column_names.insert(col.Name());
@@ -658,7 +663,8 @@ std::unique_ptr<MergeIntoStatement> Binder::GenerateMergeInto(InsertQueryNode &n
 			// now push another subquery that adds the default columns
 			auto select_stmt = std::make_unique<SelectStatement>();
 			auto select_node = std::make_unique<SelectNode>();
-			identifier_set_t set_columns(0, IdentifierHashFunction(true), IdentifierEquality(true));
+			const auto case_sensitive = columns.IsCaseSensitive();
+			identifier_set_t set_columns(0, IdentifierHashFunction(case_sensitive), IdentifierEquality(case_sensitive));
 			for (auto &set_col : node.columns) {
 				set_columns.insert(set_col);
 			}

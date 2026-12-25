@@ -484,7 +484,10 @@ void Store::Pack() {
   }
   if (!laid_out.empty()) {
     SDB_PARK_ONCE_ON_FAILURE("pause_pack_before_reopen");
-    CommitUnlogged([&](Tick tick) { Reopen(tick, laid_out); });
+    CommitUnlogged([&](Tick tick) {
+      Reopen(tick, laid_out);
+      _storage_tick.store(tick, std::memory_order_release);
+    });
   }
 }
 
@@ -713,10 +716,7 @@ std::shared_ptr<const StoreVersion> Store::CommitReplace(
 void Store::CommitUnlogged(absl::FunctionRef<void(Tick)> apply) {
   catalog::Transactions::Get().CommitStorage(
     CommitMutex(), [] { return std::optional<catalog::RecordBuffer>{}; },
-    [&](Tick tick) {
-      apply(tick);
-      _storage_tick.store(tick, std::memory_order_release);
-    });
+    apply);
 }
 
 void Store::WriteOut() {

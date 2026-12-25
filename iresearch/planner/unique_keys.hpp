@@ -45,4 +45,6 @@ bool KeysAreUnique(LogicalOperator &op, std::vector<ColumnBinding> keys);
 
 bool EndsInWindow(const LogicalOperator &op);
 
+bool PlanReturnsExactlyOneRow(const LogicalOperator &op);
+
 } // namespace duckdb

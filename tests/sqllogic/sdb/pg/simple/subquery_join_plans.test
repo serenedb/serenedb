@@ -780,6 +780,43 @@ CTE (est=0) CTE Name: recent; Table Index: 0; Execution Mode: PIPELINE_DEPENDENT
             CTE_SCAN (est=58) CTE Index: 0
 
 
+# The value of an uncorrelated subquery beside a correlated aggregate doesn't bring back the list of keys, as long as the
+# result is NULL without the aggregate.
+
+query
+EXPLAIN (FORMAT compact) SELECT f.id, (SELECT sum(p.v) * (SELECT max(id) FROM sj_wide) + (SELECT min(grp) FROM sj_wide) FROM sj_plain p WHERE p.grp = f.grp) AS s FROM sj_few f;
+----
+QUERY PLAN
+HASH_JOIN (est=2000) Join Type: SINGLE; Conditions: grp IS NOT DISTINCT FROM grp
+  IRESEARCH_SCAN (est=2000) Table: sj_few; Projections: id, grp
+  PROJECTION (est=100000) Projections: ((sum(v) * CAST(SUBQUERY AS HUGEINT)) + CAST(SUBQUERY AS HUGEINT)), grp
+    CROSS_PRODUCT
+      PERFECT_HASH_GROUP_BY (est=100000) Groups: #0; Aggregates: sum_no_overflow(#1)
+        IRESEARCH_SCAN (est=200000) Table: sj_plain; Projections: grp, v
+      CROSS_PRODUCT
+        COLUMN_DATA_SCAN (est=1)
+        COLUMN_DATA_SCAN (est=1)
+
+
+query
+EXPLAIN (FORMAT compact) SELECT f.id, (SELECT coalesce(sum(p.v), (SELECT max(id) FROM sj_wide)) FROM sj_plain p WHERE p.grp = f.grp) AS s FROM sj_few f;
+----
+QUERY PLAN
+CTE (est=2000) CTE Name: __correlated_rows_25; Table Index: 25; Execution Mode: PIPELINE_DEPENDENT
+  IRESEARCH_SCAN (est=2000) Table: sj_few; Projections: id, grp
+  HASH_JOIN (est=2000) Join Type: SINGLE; Conditions: grp IS NOT DISTINCT FROM grp
+    CTE_SCAN (est=2000) CTE Index: 25
+    PROJECTION (est=10000000) Projections: COALESCE(sum(v), CAST(SUBQUERY AS HUGEINT)), grp
+      HASH_JOIN (est=10000000) Join Type: RIGHT; Conditions: #0 IS NOT DISTINCT FROM grp
+        PERFECT_HASH_GROUP_BY (est=100000) Groups: #0; Aggregates: sum_no_overflow(#1)
+          IRESEARCH_SCAN (est=200000) Table: sj_plain; Projections: grp, v
+        CROSS_PRODUCT
+          PERFECT_HASH_GROUP_BY (est=1000) Groups: #0
+            PROJECTION (est=2000) Projections: #[0.1]
+              CTE_SCAN (est=2000) CTE Index: 25
+          COLUMN_DATA_SCAN (est=1)
+
+
 
 statement ok
 DROP TABLE sj_few, sj_keyed, sj_plain, sj_struct, sj_wide;

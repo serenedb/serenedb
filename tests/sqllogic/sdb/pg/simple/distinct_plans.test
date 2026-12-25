@@ -249,6 +249,43 @@ UNGROUPED_AGGREGATE (est=1) Aggregates: max(#0)
           IRESEARCH_SCAN (est=500000) Table: ev; Projections: kind, day
 
 
+# A filter that can fail is applied before the rows are grouped, below a UNION as well, so a LIMIT stops an endless input.
+
+query
+EXPLAIN (FORMAT compact) SELECT * FROM (SELECT DISTINCT kind, day FROM ev) q WHERE kind + day = 5;
+----
+QUERY PLAN
+PERFECT_HASH_GROUP_BY (est=3324) Groups: #0, #1
+  FILTER (est=100000) Expression: ((kind + day) = 5)
+    IRESEARCH_SCAN (est=500000) Table: ev; Projections: kind, day
+
+
+query
+EXPLAIN (FORMAT compact) SELECT * FROM (SELECT kind, day FROM ev UNION SELECT day, kind FROM ev) q WHERE kind + day = 5;
+----
+QUERY PLAN
+PERFECT_HASH_GROUP_BY (est=3325) Groups: #0, #1
+  UNION
+    FILTER (est=100000) Expression: ((kind + day) = 5)
+      IRESEARCH_SCAN (est=500000) Table: ev; Projections: kind, day
+    FILTER (est=100000) Expression: ((kind + day) = 5)
+      IRESEARCH_SCAN (est=500000) Table: ev; Projections: day, kind
+
+
+query
+SELECT count(*) AS n FROM (SELECT * FROM (SELECT DISTINCT i FROM range(100000000000) r(i)) q WHERE i + i > 10 LIMIT 3) z;
+----
+n
+3
+
+
+query
+SELECT count(*) AS n FROM (SELECT * FROM (SELECT i FROM range(100000000000) r(i) UNION SELECT 1) q WHERE i + i > 10 LIMIT 3) z;
+----
+n
+3
+
+
 # A grouping set that is written twice is computed from the rows of the first one, not from the larger set again.
 
 query

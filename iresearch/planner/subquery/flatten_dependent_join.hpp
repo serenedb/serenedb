@@ -70,6 +70,7 @@ private:
 	bool IsCorrelated(const Expression &expr) const;
 	void InvalidateAccessCache();
 	//! Checks whether a subtree must be evaluated in this flattener's active domain.
+	optional_idx FindSideOfOneRow(const LogicalOperator &op) const;
 	bool RequiresDomain(LogicalOperator &op) const;
 	//! Checks whether a join's condition operands owned by the given side pin that child to the domain.
 	bool JoinOperandRequiresDomain(LogicalOperator &op, idx_t side) const;
@@ -97,6 +98,7 @@ private:
 
 	bool deduplicate;
 	bool any_join;
+	std::vector<std::reference_wrapper<LogicalOperator>> one_row_products;
 	optional_ptr<FlattenDependentJoins> parent;
 	mutable reference_map_t<LogicalOperator, SubtreeAccess> access_cache;
 	void AppendCorrelatedColumns(std::vector<std::unique_ptr<Expression>> &expressions, const std::vector<ColumnBinding> &state,

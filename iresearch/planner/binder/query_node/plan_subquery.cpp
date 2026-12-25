@@ -7,6 +7,7 @@
 #include "iresearch/optimizer/expression_heuristics.hpp"
 #include "iresearch/optimizer/optimizer.hpp"
 #include "iresearch/planner/binder.hpp"
+#include "iresearch/planner/unique_keys.hpp"
 #include "iresearch/planner/expression/bound_aggregate_expression.hpp"
 #include "iresearch/planner/expression/bound_case_expression.hpp"
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
@@ -41,32 +42,6 @@
 #include <algorithm>
 
 namespace duckdb {
-
-static bool PlanReturnsExactlyOneRow(const LogicalOperator &op) {
-	switch (op.type) {
-	case LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY: {
-		auto &aggr = op.Cast<LogicalAggregate>();
-		return aggr.groups.empty() && aggr.grouping_sets.empty() && aggr.grouping_functions.empty();
-	}
-	case LogicalOperatorType::LOGICAL_DUMMY_SCAN:
-		return true;
-	case LogicalOperatorType::LOGICAL_LIMIT: {
-		auto &limit = op.Cast<LogicalLimit>();
-		if (limit.limit_val.Type() != LimitNodeType::CONSTANT_VALUE || limit.limit_val.GetConstantValue() != 1) {
-			return false;
-		}
-		if (limit.offset_val.Type() != LimitNodeType::UNSET &&
-		    (limit.offset_val.Type() != LimitNodeType::CONSTANT_VALUE || limit.offset_val.GetConstantValue() != 0)) {
-			return false;
-		}
-		return op.children.size() == 1 && PlanReturnsExactlyOneRow(*op.children[0]);
-	}
-	case LogicalOperatorType::LOGICAL_PROJECTION:
-		return op.children.size() == 1 && PlanReturnsExactlyOneRow(*op.children[0]);
-	default:
-		return false;
-	}
-}
 
 static bool IsExtremumRewriteValid(const BoundSubqueryExpression &expr) {
 	// TODO/FIXME: Generalize this rewrite to multi-column subqueries

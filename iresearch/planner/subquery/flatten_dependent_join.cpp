@@ -1,3 +1,4 @@
+#include "iresearch/planner/unique_keys.hpp"
 #include "iresearch/planner/subquery/flatten_dependent_join.hpp"
 #include "iresearch/common/stack_depth.hpp"
 #include "iresearch/function/builtin_function_lookup.hpp"
@@ -1080,25 +1081,42 @@ ExpressionCanThrowOnNullInput(ClientContext &context, const Expression &expr,
 
 //! Whether every expression of the operator is NULL for an input row whose columns are all NULL, without side effects.
 //! Such an expression is not volatile, NULL when the columns of the child are, and unable to throw on that input
-static bool ExpressionsBecomeNull(ClientContext &context, LogicalOperator &op) {
-	auto child_output = op.children[0]->GetColumnBindings();
-	column_binding_set_t child_bindings(child_output.begin(), child_output.end());
-	auto column_becomes_null = [&](const BoundColumnRefExpression &column) {
-		return column.Depth() == 0 && child_bindings.find(column.Binding()) != child_bindings.end();
+static bool ExpressionsBecomeNull(ClientContext &context, LogicalOperator &op, LogicalOperator &null_input) {
+	const auto reads = [](LogicalOperator &input) {
+		const auto output = input.GetColumnBindings();
+		return [columns = column_binding_set_t(output.begin(), output.end())](const BoundColumnRefExpression &column) {
+			return column.Depth() == 0 && columns.contains(column.Binding());
+		};
 	};
-	for (auto &expr : op.expressions) {
-		if (expr->IsVolatile() || !ExpressionBecomesNull(*expr, column_becomes_null) ||
-		    ExpressionCanThrowOnNullInput(context, *expr, column_becomes_null)) {
-			return false;
+	const auto becomes_null = reads(null_input);
+	const auto is_input = reads(*op.children[0]);
+	return absl::c_all_of(op.expressions, [&](const std::unique_ptr<Expression> &expr) {
+		return !expr->IsVolatile() && ExpressionBecomesNull(*expr, becomes_null) &&
+		       !ExpressionCanThrowOnNullInput(context, *expr, is_input);
+	});
+}
+
+optional_idx FlattenDependentJoins::FindSideOfOneRow(const LogicalOperator &op) const {
+	if (op.type != LogicalOperatorType::LOGICAL_CROSS_PRODUCT) {
+		return {};
+	}
+	for (idx_t side = 0; side < 2; side++) {
+		if (!RequiresDomain(*op.children[side]) && PlanReturnsExactlyOneRow(*op.children[side])) {
+			return side;
 		}
 	}
-	return true;
+	return {};
 }
 
 FlattenDependentJoins::UnnestingState FlattenDependentJoins::PushDownProjection(std::unique_ptr<LogicalOperator> &plan,
                                                                                 bool propagate_null_values,
                                                                                 std::vector<ColumnBinding> state) {
-	propagate_null_values = propagate_null_values && ExpressionsBecomeNull(binder.context, *plan);
+	std::reference_wrapper<LogicalOperator> null_input = *plan->children[0];
+	for (auto side = FindSideOfOneRow(null_input); side.IsValid(); side = FindSideOfOneRow(null_input)) {
+		one_row_products.push_back(null_input);
+		null_input = *null_input.get().children[1 - side.GetIndex()];
+	}
+	propagate_null_values = propagate_null_values && ExpressionsBecomeNull(binder.context, *plan, null_input);
 	propagate_null_values &= plan->children[0]->type != LogicalOperatorType::LOGICAL_DEPENDENT_JOIN;
 	auto result = PushDownChild(plan, propagate_null_values, std::move(state));
 	AppendCorrelatedColumns(plan->expressions, result.bindings, true);
@@ -1125,7 +1143,8 @@ FlattenDependentJoins::UnnestingState FlattenDependentJoins::PushDownAggregate(s
 		                         return group->GetExpressionType() == ExpressionType::BOUND_COLUMN_REF;
 	                         });
 	const bool skips_null_rows = (aggr.groups.empty() || is_distinct) && aggr.grouping_sets.size() <= 1 &&
-	                             aggr.grouping_functions.empty() && ExpressionsBecomeNull(binder.context, *plan);
+	                             aggr.grouping_functions.empty() &&
+	                             ExpressionsBecomeNull(binder.context, *plan, *plan->children[0]);
 	auto result = PushDownChild(plan, skips_null_rows, std::move(state));
 
 	TableIndex domain_table_index;
@@ -1940,7 +1959,8 @@ FlattenDependentJoins::PushDownCorrelatedNodeInternal(std::unique_ptr<LogicalOpe
 	case LogicalOperatorType::LOGICAL_UNNEST: {
 		// a NULL list unnests to no row, but any other list emits rows for an all-NULL input row, and a row that
 		// is not all-NULL (e.g. [coalesce(sum(x), 0)]) or more than one row is not "no row" to the operators above
-		propagate_null_values = propagate_null_values && ExpressionsBecomeNull(binder.context, *plan);
+		propagate_null_values =
+		    propagate_null_values && ExpressionsBecomeNull(binder.context, *plan, *plan->children[0]);
 		return PushDownChild(plan, propagate_null_values, std::move(state));
 	}
 	case LogicalOperatorType::LOGICAL_PROJECTION: {
@@ -1950,8 +1970,14 @@ FlattenDependentJoins::PushDownCorrelatedNodeInternal(std::unique_ptr<LogicalOpe
 		return PushDownAggregate(plan, propagate_null_values, std::move(state));
 	}
 	case LogicalOperatorType::LOGICAL_CROSS_PRODUCT: {
-		// a dropped all-NULL row multiplies with the other side's rows, which are not all-NULL
-		return PushDownCrossProduct(plan, false, std::move(state));
+		// a dropped all-NULL row multiplies with the other side's rows, which are not all-NULL. The projection above
+		// allows for that if the other side is a single row.
+		propagate_null_values =
+		    propagate_null_values &&
+		    absl::c_any_of(one_row_products, [&](const std::reference_wrapper<LogicalOperator> &op) {
+			    return RefersToSameObject(op.get(), *plan);
+		    });
+		return PushDownCrossProduct(plan, propagate_null_values, std::move(state));
 	}
 	case LogicalOperatorType::LOGICAL_DEPENDENT_JOIN: {
 		D_ASSERT(plan->children.size() == 2 && !plan->Cast<LogicalDependentJoin>().IsFlattened());

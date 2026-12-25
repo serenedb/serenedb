@@ -122,6 +122,19 @@ std::unique_ptr<LogicalOperator> FilterPushdown::SplitProjection(std::unique_ptr
 	return op;
 }
 
+static bool ReadsOnlyDistinctColumns(const LogicalProjection &proj, const Expression &filter) {
+	if (proj.children[0]->type != LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY ||
+	    !proj.children[0]->expressions.empty()) {
+		return false;
+	}
+	bool reads_columns = true;
+	ExpressionIterator::VisitExpression<BoundColumnRefExpression>(filter, [&](const BoundColumnRefExpression &column) {
+		reads_columns = reads_columns && proj.expressions[column.Binding().column_index]->GetExpressionClass() ==
+		                                     ExpressionClass::BOUND_COLUMN_REF;
+	});
+	return reads_columns;
+}
+
 std::unique_ptr<LogicalOperator> FilterPushdown::PushdownProjection(std::unique_ptr<LogicalOperator> op) {
 	D_ASSERT(op->type == LogicalOperatorType::LOGICAL_PROJECTION);
 	auto &proj = op->Cast<LogicalProjection>();
@@ -134,7 +147,8 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownProjection(std::unique_
 	std::vector<std::unique_ptr<Expression>> remain_expressions;
 	std::vector<std::unique_ptr<Expression>> split_expressions;
 	auto stays_on_top = [&](const Filter &f) {
-		return ReferencesVolatileExpression(proj, *f.filter) || (f.filter->CanThrow() && !f.has_barrier);
+		return ReferencesVolatileExpression(proj, *f.filter) ||
+		       (f.filter->CanThrow() && !f.has_barrier && !ReadsOnlyDistinctColumns(proj, *f.filter));
 	};
 	auto splits_off = [&](const Filter &f) {
 		const bool splits_throwing = !f.has_barrier || ExpressionIterator::CapturesErrors(*f.filter);

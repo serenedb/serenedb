@@ -30,10 +30,10 @@
 #include <atomic>
 #include <cstdint>
 #include <deque>
-#include <iresearch/common/enums/checkpoint_abort.hpp>
 #include <iresearch/common/error_data.hpp>
 #include <iresearch/common/optional_ptr.hpp>
 #include <iresearch/main/attached_database.hpp>
+#include <iresearch/transaction/meta_transaction.hpp>
 #include <iresearch/transaction/transaction.hpp>
 #include <iresearch/transaction/transaction_manager.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
@@ -95,7 +95,8 @@ struct alignas(64) SessionSlot {
 
 class SessionTransaction final {
  public:
-  SessionTransaction(duckdb::transaction_t id, SessionSlot& slot);
+  SessionTransaction(duckdb::transaction_t id, SessionSlot& slot,
+                     duckdb::MetaTransaction& meta);
 
   duckdb::transaction_t Id() const noexcept { return _id; }
 
@@ -161,10 +162,12 @@ class SessionTransaction final {
   void Rollback(duckdb::optional_ptr<duckdb::ClientContext> context) noexcept;
 
  private:
+  void FinishAttachments(duckdb::optional_ptr<duckdb::ClientContext> context);
   void Release() noexcept;
 
   duckdb::transaction_t _id;
   SessionSlot* _slot;
+  duckdb::MetaTransaction& _meta;
   std::atomic<duckdb::transaction_t> _snapshot;
   std::atomic<duckdb::idx_t> _catalog_epoch;
   std::optional<duckdb::transaction_t> _held;
@@ -234,9 +237,7 @@ class Transactions final {
 
   using Pinned = absl::FunctionRef<void(std::span<const uint64_t> segments)>;
 
-  absl::Status TruncateLog(
-    duckdb::CheckpointAbort abort = duckdb::CheckpointAbort::NO_ABORT,
-    duckdb::ClientContext* context = nullptr);
+  absl::Status TruncateLog(duckdb::ClientContext* context = nullptr);
   absl::Status TruncateLog(const utils::DrainGate::Closed& checkpoints,
                            Pinned pinned);
   void SettleLog();
@@ -314,8 +315,7 @@ class Transactions final {
                                     bool changed_only,
                                     duckdb::ClientContext* context)
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(_truncate_mutex);
-  absl::Status Truncate(duckdb::CheckpointAbort abort,
-                        duckdb::ClientContext* context, const Pinned* pinned);
+  absl::Status Truncate(duckdb::ClientContext* context, const Pinned* pinned);
   void Publish(duckdb::transaction_t commit, bool catalog, bool wait);
   void MaintainLog(Lsn end);
   void MaintainInBackground(bool snapshot_due);

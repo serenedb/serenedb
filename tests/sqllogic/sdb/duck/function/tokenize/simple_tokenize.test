@@ -94,11 +94,10 @@ select start, token_type, word from sql_tokenize($$select * fro$$);
 7	OPERATOR	*
 9	IDENTIFIER	fro
 
-# serened's tokenizer calls crea a COLUMN_NAME, as DuckDB's test expects; DuckDB 2.0.1 calls it IDENTIFIER
 query rowsort
 select start, token_type, word from sql_tokenize($$crea tab$$);
 ----
-0	COLUMN_NAME	crea
+0	IDENTIFIER	crea
 5	IDENTIFIER	tab
 
 query rowsort
@@ -160,11 +159,36 @@ select start, token_type, word from sql_tokenize('from ''hello world');
 0	KEYWORD	from
 5	STRING_LITERAL	'hello world
 
-# serened's tokenizer calls the dot a NUMBER_LITERAL, as DuckDB's test expects; DuckDB 2.0.1 calls it OPERATOR
 query rowsort
 select start, token_type, word from sql_tokenize($$select r.e100$$);
 ----
 0	KEYWORD	select
 7	TABLE_NAME	r
-8	NUMBER_LITERAL	.
+8	OPERATOR	.
 9	COLUMN_NAME	e100
+
+# Unicode spaces separate words
+query rowsort
+select start, token_type, word from sql_tokenize($$select a from　t$$);
+----
+0	KEYWORD	select
+12	KEYWORD	from
+19	TABLE_NAME	t
+8	COLUMN_NAME	a
+
+# A comment may stand between two parts of an escape string, whose last part knows the escaped quote too
+query rowsort
+select start, token_type, replace(word, chr(10), '<LF>') from sql_tokenize($$select E'a' -- it's one
+'b\'c' || 'd\'$$);
+----
+0	KEYWORD	select
+12	COMMENT	-- it's one<LF>
+24	STRING_LITERAL	'b\\'c'
+31	OPERATOR	||
+34	STRING_LITERAL	'd\\'
+7	STRING_LITERAL	E'a'
+
+statement error
+select * from sql_tokenize(NULL);
+----
+db error: ERROR: sql_tokenize first parameter cannot be NULL

@@ -126,7 +126,7 @@ BoundStatement Binder::BindNode(DeleteQueryNode &node) {
 		VerifyTruncateGroup(node, table);
 	}
 
-	auto columns_as_expressions = table.ParentCatalog().Compatibility() == SqlCompatibility::POSTGRES;
+	auto columns_as_expressions = table.ParentCatalog().IsSereneDBCatalog();
 	if (columns_as_expressions) {
 		// Bind the row id before the table columns so it remains the first delete expression.
 		BindRowIdColumns(table, get, del->expressions);

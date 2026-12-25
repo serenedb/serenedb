@@ -219,6 +219,30 @@ ALTER TABLE sc_off SET (bogus = 1)
 db error: ERROR: unrecognized parameter "bogus"
 
 
+statement error
+ALTER TABLE sc_off SET (compaction_interval = often)
+----
+db error: ERROR: option "compaction_interval" expects a constant value
+
+
+statement error
+CREATE TABLE sc_word (id INT) WITH (compaction_interval = often)
+----
+db error: ERROR: option "compaction_interval" expects a constant value
+
+
+statement error
+CREATE TABLE sc_word WITH (block_size = large) AS SELECT 1 AS id
+----
+db error: ERROR: option "block_size" expects a constant value
+
+
+statement error
+CREATE TABLE sc_word (id INT) WITH (optimize_top_k = bm25)
+----
+db error: ERROR: option "optimize_top_k" expects a constant value
+
+
 query
 SELECT count(*), sum(id) FROM sc_on;
 ----

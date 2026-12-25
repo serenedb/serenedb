@@ -628,11 +628,7 @@ static std::vector<ObjectReference> TransformGrantTarget(PEGTransformer &transfo
 		PEGTransformerFactory::TransformRoutineKind(target.GetChild(0), info.include_functions,
 		                                            info.include_procedures);
 		for (auto &routine : PEGTransformerFactory::ExtractParseResultsFromList(target.GetChild(1))) {
-			auto &signature = routine.get().Cast<ListParseResult>();
-			ObjectReference name {transformer.Transform<QualifiedName>(signature.GetChild(0))};
-			name.has_func_args = PEGTransformerFactory::TransformFunctionArgumentTypes(
-			    transformer, signature.Child<OptionalParseResult>(1), name.func_parameters);
-			names.push_back(std::move(name));
+			names.push_back(PEGTransformerFactory::TransformRoutineReference(transformer, routine));
 		}
 		return names;
 	}

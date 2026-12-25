@@ -166,12 +166,6 @@ static PEGExpression BuildExpression(const std::vector<PEGToken> &tokens) {
 
 } // namespace
 
-void PEGParser::AddRule(string_t rule_name, PEGRule &&rule) {
-	if (!rules.try_emplace(rule_name.AsView(), std::move(rule)).second) {
-		throw InternalException("Failed to parse grammar - duplicate rule name %s", rule_name.AsView());
-	}
-}
-
 void PEGParser::ParseRules(const char *grammar) {
 	string_t rule_name;
 	PEGParseState parse_state = PEGParseState::RULE_NAME;
@@ -196,8 +190,7 @@ void PEGParser::ParseRules(const char *grammar) {
 		if (parse_state == PEGParseState::RULE_DEFINITION && StringUtil::CharacterIsNewline(grammar[c]) &&
 		    bracket_count == 0 && !in_or_clause && !tokens.empty()) {
 			// if we see a newline while we are parsing a rule definition we can complete the rule
-			auto new_rule = PEGRule(std::move(parameters), BuildExpression(tokens));
-			AddRule(rule_name, std::move(new_rule));
+			rules.emplace_back(rule_name, PEGRule(std::move(parameters), BuildExpression(tokens)));
 			parameters = string_map_t<idx_t>();
 			rule_name = string_t();
 			// look for the subsequent rule
@@ -361,8 +354,7 @@ void PEGParser::ParseRules(const char *grammar) {
 		if (tokens.empty()) {
 			throw InternalException("Failed to parse grammar - rule %s is empty", rule_name.AsView());
 		}
-		auto new_rule = PEGRule(std::move(parameters), BuildExpression(tokens));
-		AddRule(rule_name, std::move(new_rule));
+		rules.emplace_back(rule_name, PEGRule(std::move(parameters), BuildExpression(tokens)));
 	}
 }
 

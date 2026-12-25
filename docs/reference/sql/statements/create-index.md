@@ -69,6 +69,7 @@ An `include_spec` is a stored-only column with an optional compression codec:
 
 | Name         | Description |
 | :----------- | :---------- |
+| `CONCURRENTLY` | Accepted for compatibility with PostgreSQL and changes nothing: a build never blocks writes to the table, see [Concurrent changes](#concurrent-changes). Optional. |
 | `UNIQUE`     | Rejects repeated values: the build fails with `could not create unique index "<name>"` when the table already holds a repeated key, and an `INSERT` or `UPDATE` that would repeat a key fails with `duplicate key value violates unique constraint "<name>"`. |
 | `name`       | The name of the new index. |
 | `table`      | The table the index is built on. |

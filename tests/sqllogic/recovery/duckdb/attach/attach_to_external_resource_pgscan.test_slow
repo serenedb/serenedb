@@ -1,0 +1,317 @@
+control substitution on
+
+include external_resource_pgscan.inc
+
+statement ok
+ATTACH TO NEW TEMPORARY EXTERNAL RESOURCE 'postgres@local' AS managed_db;
+
+query
+SELECT count(*) FROM sdb_databases() WHERE database_name = 'managed_db';
+----
+count
+1
+
+statement ok
+DETACH managed_db;
+
+query
+SELECT count(*) FROM sdb_databases() WHERE database_name = 'managed_db';
+----
+count
+0
+
+statement ok
+ATTACH TO NEW TEMPORARY EXTERNAL RESOURCE 'postgres@local'
+    (INSTANCE 'r7i.16xlarge', REGION 'eu-west-1', SPOT, ANYTHING 'else') AS custom;
+
+query
+SELECT count(*) FROM sdb_databases() WHERE database_name = 'custom';
+----
+count
+1
+
+statement ok
+DETACH custom;
+
+statement ok
+CREATE EXTERNAL RESOURCE 'postgres@local' AS shared_res;
+
+statement ok
+ATTACH TO EXTERNAL RESOURCE shared_res AS borrowed;
+
+statement ok
+DETACH borrowed;
+
+query
+SELECT count(*) FROM sdb_external_resources() WHERE name = 'shared_res';
+----
+count
+1
+
+statement ok
+DESTROY EXTERNAL RESOURCE shared_res;
+
+statement error
+ATTACH TO NEW TEMPORARY EXTERNAL RESOURCE 'postgres@local' (REGION NULL) AS null_param;
+----
+db error: ERROR: NULL is not supported as a valid option for EXTERNAL RESOURCE option "region"
+
+
+statement error
+ATTACH TO NEW TEMPORARY EXTERNAL RESOURCE 'postgres@local';
+----
+db error: ERROR: syntax error at or near ";"
+
+
+statement error
+ATTACH TO NEW TEMPORARY EXTERNAL RESOURCE 'postgres@local' (READ_ONLY);
+----
+db error: ERROR: syntax error at or near ";"
+
+
+statement error
+ATTACH TO EXTERNAL RESOURCE shared_res;
+----
+db error: ERROR: syntax error at or near ";"
+
+
+statement error
+ATTACH TO NEW TEMPORARY EXTERNAL RESOURCE 'does-not-exist' AS bad;
+----
+db error: ERROR: EXTERNAL RESOURCE: provisioning 'does-not-exist' failed: Invalid Input Error: create_external_resource: unknown resource type "does-not-exist"
+
+
+statement error
+CONNECT TO NEW TEMPORARY EXTERNAL RESOURCE 'postgres@local' AS y;
+----
+db error: ERROR: syntax error at or near "AS"
+
+
+statement ok
+CREATE MACRO null_uri(h) AS TABLE
+    SELECT 'ready' AS state, MAP {'uri': NULL, 'attached_db_type': 'postgres'} AS result;
+
+statement ok
+CALL register_external_resource_type('null@local', kind := 'catalog',
+    create_function := '${__DATABASE__}.public.provision', status_function := '${__DATABASE__}.public.null_uri',
+    destroy_function := '${__DATABASE__}.public.destroy');
+
+statement error
+ATTACH TO NEW TEMPORARY EXTERNAL RESOURCE 'null@local' AS no_uri;
+----
+db error: ERROR: EXTERNAL RESOURCE: provisioning 'null@local' failed: Invalid Input Error: create_external_resource: catalog resource "null@local" is missing 'uri' in its status result
+
+
+statement ok
+CONNECT TO NEW TEMPORARY EXTERNAL RESOURCE 'postgres@local';
+
+query
+SELECT current_database() AS db;
+----
+db
+postgres
+
+statement ok
+DISCONNECT;
+
+statement ok
+CREATE MACRO fail_destroy(h) AS TABLE SELECT CAST('boom' AS INTEGER) AS x;
+
+statement ok
+CALL register_external_resource_type('fail@local', kind := 'catalog',
+    create_function := '${__DATABASE__}.public.provision', status_function := '${__DATABASE__}.public.ready',
+    destroy_function := '${__DATABASE__}.public.fail_destroy');
+
+statement ok
+ATTACH TO NEW TEMPORARY EXTERNAL RESOURCE 'fail@local' AS doomed;
+
+statement error
+DETACH doomed;
+----
+db error: ERROR: external resource teardown failed: Conversion Error: Could not convert string 'boom' to INT32<slt:ignore>to retry the teardown
+
+
+query
+SELECT count(*) FROM sdb_databases() WHERE database_name = 'doomed';
+----
+count
+0
+
+# A callback name containing SQL must be treated as one identifier.
+statement ok
+CREATE TABLE victim(x INTEGER);
+
+statement ok
+CALL register_external_resource_type('quoted@local', kind := 'catalog',
+    create_function := '${__DATABASE__}.public.provision', status_function := '${__DATABASE__}.public.ready',
+    destroy_function := 'destroy(1); DROP TABLE victim; --');
+
+statement ok
+ATTACH TO NEW TEMPORARY EXTERNAL RESOURCE 'quoted@local' AS quoted;
+
+statement error
+DETACH quoted;
+----
+db error: ERROR: external resource teardown failed: Catalog Error: Table Function with name destroy(1); drop table victim; -- does not exist!. The resource was NOT torn down; run `SELECT * FROM "destroy(1); DROP TABLE victim; --"(MAP {'id': 'r1'}::MAP(VARCHAR, VARCHAR));` to retry the teardown
+
+
+query
+SELECT count(*) FROM sdb_tables() WHERE table_name = 'victim';
+----
+count
+1
+
+# Teardown runs in another session, so read the shared sequence value instead of session-local currval.
+statement ok
+CREATE SEQUENCE destroy_seq;
+
+statement ok
+CREATE MACRO counted_destroy(h) AS TABLE SELECT nextval('${__DATABASE__}.public.destroy_seq') AS status;
+
+statement ok
+CALL register_external_resource_type('count@local', kind := 'catalog',
+    create_function := '${__DATABASE__}.public.provision', status_function := '${__DATABASE__}.public.ready',
+    destroy_function := '${__DATABASE__}.public.counted_destroy');
+
+# Use a second PostgreSQL database for conflicts and replacements. Equal endpoints can reuse an attachment.
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pg_admin (TYPE postgres);
+
+statement ok
+CALL postgres_execute('pg_admin', 'CREATE DATABASE ${__DATABASE__}', use_transaction = false);
+
+statement ok
+DETACH pg_admin;
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS taken (TYPE postgres);
+
+statement error
+ATTACH TO NEW TEMPORARY EXTERNAL RESOURCE 'count@local' AS taken;
+----
+db error: ERROR: Failed to attach database: database with name "taken" already exists
+
+
+query
+SELECT last_value FROM sdb_sequences() WHERE sequence_name = 'destroy_seq';
+----
+last_value
+1
+
+statement ok
+DETACH taken;
+
+statement ok
+ATTACH TO NEW TEMPORARY EXTERNAL RESOURCE 'count@local' AS replaced;
+
+statement ok
+ATTACH OR REPLACE 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS replaced (TYPE postgres);
+
+query
+SELECT last_value FROM sdb_sequences() WHERE sequence_name = 'destroy_seq';
+----
+last_value
+2
+
+statement ok
+DETACH replaced;
+
+# A failed implicit teardown is logged without undoing a committed replacement.
+statement ok
+CALL enable_logging('ExternalResource', storage := 'memory');
+
+statement ok
+ATTACH TO NEW TEMPORARY EXTERNAL RESOURCE 'fail@local' AS failed_replace;
+
+statement ok
+ATTACH TO NEW TEMPORARY EXTERNAL RESOURCE 'postgres@local' AS also_replaced;
+
+statement ok
+BEGIN;
+
+statement ok
+ATTACH OR REPLACE 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS failed_replace (TYPE postgres);
+
+statement ok
+ATTACH OR REPLACE 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS also_replaced (TYPE postgres);
+
+connection observer
+query
+SELECT count(*) FROM sdb_logs_parsed('ExternalResource') WHERE operation = 'destroy';
+----
+count
+0
+
+statement ok
+COMMIT;
+
+query
+SELECT resource_name, outcome, error IS NOT NULL AS has_error
+FROM sdb_logs_parsed('ExternalResource') WHERE operation = 'destroy' ORDER BY resource_name;
+----
+resource_name	outcome	has_error
+also_replaced	ok	f
+failed_replace	error	t
+
+query
+SELECT * FROM postgres_query('failed_replace', 'SELECT current_database() = ''${__DATABASE__}'' AS replaced');
+----
+replaced
+t
+
+statement ok
+DETACH failed_replace;
+
+statement ok
+DETACH also_replaced;
+
+statement ok
+BEGIN;
+
+statement ok
+ATTACH TO NEW TEMPORARY EXTERNAL RESOURCE 'count@local' AS rolled_back;
+
+query
+SELECT count(*) FROM sdb_databases() WHERE database_name = 'rolled_back';
+----
+count
+1
+
+statement ok
+ROLLBACK;
+
+query
+SELECT count(*) FROM sdb_databases() WHERE database_name = 'rolled_back';
+----
+count
+0
+
+query
+SELECT last_value FROM sdb_sequences() WHERE sequence_name = 'destroy_seq';
+----
+last_value
+3
+
+statement ok
+BEGIN;
+
+statement ok
+ATTACH TO NEW TEMPORARY EXTERNAL RESOURCE 'count@local' AS kept;
+
+statement ok
+COMMIT;
+
+query
+SELECT count(*) FROM sdb_databases() WHERE database_name = 'kept';
+----
+count
+1
+
+statement ok
+DETACH kept;
+
+query
+SELECT last_value FROM sdb_sequences() WHERE sequence_name = 'destroy_seq';
+----
+last_value
+4

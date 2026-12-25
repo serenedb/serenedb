@@ -14,6 +14,7 @@
 #include "iresearch/main/config.hpp"
 #include "iresearch/parser/parsed_data/attach_info.hpp"
 #include "iresearch/common/enums/on_entry_not_found.hpp"
+#include "iresearch/transaction/meta_transaction.hpp"
 
 namespace duckdb {
 class AttachedDatabase;
@@ -21,7 +22,6 @@ class Catalog;
 class CatalogEntryRetriever;
 class ClientContext;
 class DatabaseInstance;
-class ResourceDeleter;
 class TaskScheduler;
 struct AttachOptions;
 struct AlterInfo;
@@ -50,9 +50,6 @@ public:
 	}
 	//! Initializes the system catalog of the attached SYSTEM_DATABASE.
 	void InitializeSystemCatalog();
-	bool CaseSensitiveNames() const {
-		return case_sensitive_names;
-	}
 	//! Get an attached database by its name
 	optional_ptr<AttachedDatabase> GetDatabase(ClientContext &context, const Identifier &name);
 	std::shared_ptr<AttachedDatabase> GetDatabase(const Identifier &name);
@@ -64,9 +61,6 @@ public:
 	//! without one; a host closing a database it opened passes `allow_default_database` to detach it regardless.
 	void DetachDatabase(ClientContext &context, const Identifier &name, OnEntryNotFound if_not_found,
 	                    bool allow_default_database = false);
-	//! Queue the teardown of an external resource from a context that cannot run SQL (e.g. transaction
-	//! rollback, under the transaction lock).
-	void AddPendingTeardown(std::unique_ptr<ResourceDeleter> deleter);
 	//! Detach every attachment borrowing the named resource, once it has been destroyed. Best-effort:
 	//! DETACH may refuse (the default database) and DESTROY goes through regardless. Scans rather than
 	//! keeping a refcount -- the attachment list cannot drift, and this follows a network round-trip.
@@ -75,8 +69,8 @@ public:
 	void Alter(ClientContext &context, AlterInfo &info);
 	//! Rollback the attach of a database
 	std::shared_ptr<AttachedDatabase> DetachInternal(const Identifier &name);
-	void CommitAttach(optional_ptr<ClientContext> context, AttachedDatabase &db);
-	void RollbackAttach(optional_ptr<ClientContext> context, AttachedDatabase &db);
+	void CommitAttach(optional_ptr<ClientContext> context, MetaTransaction &transaction, AttachedDatabase &db);
+	void RollbackAttach(optional_ptr<ClientContext> context, MetaTransaction &transaction, AttachedDatabase &db);
 	//! Returns a reference to the system catalog
 	Catalog &GetSystemCatalog();
 
@@ -151,7 +145,6 @@ private:
 	DatabaseInstance &db;
 	//! The system database is a special database that holds system entries (e.g. functions)
 	std::shared_ptr<AttachedDatabase> system;
-	bool case_sensitive_names;
 	//! Lock for databases
 	absl::Mutex databases_lock;
 	//! The set of attached databases
@@ -167,11 +160,6 @@ private:
 	std::atomic<transaction_t> current_transaction_id;
 	//! Count of remote catalogs currently attached; used to skip the remote pushdown optimizer when zero
 	std::atomic<idx_t> remote_catalog_count;
-	//! Lock for pending_teardowns
-	absl::Mutex pending_teardowns_lock;
-	//! External-resource teardowns queued from contexts that cannot run SQL (see AddPendingTeardown);
-	//! drained best-effort once no transaction locks are held.
-	std::vector<std::unique_ptr<ResourceDeleter>> pending_teardowns;
 
 private:
 	void RemoveRemoteCatalog() {
@@ -180,6 +168,7 @@ private:
 		}
 	}
 	[[noreturn, gnu::noinline]] static void ThrowRemoteCatalogUnderflow();
+	void ReplaceDefaultDatabase(const absl::MutexLock &, const Identifier &detached);
 	//! Rename an existing database
 	void RenameDatabase(ClientContext &context, const Identifier &old_name, const Identifier &new_name,
 	                    OnEntryNotFound if_not_found);

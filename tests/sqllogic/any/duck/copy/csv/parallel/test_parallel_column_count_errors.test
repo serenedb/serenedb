@@ -9,7 +9,7 @@ statement ok
 SET SESSION preserve_insertion_order = true;
 
 statement ok
-PRAGMA threads=4
+SET threads=4
 
 statement ok
 COPY (SELECT CASE WHEN i % 997 = 3 THEN i || ',' || i WHEN i % 991 = 5 THEN i || ',' || i || ',t' || i || ',extra' || i || ',more' WHEN i % 983 = 7 THEN i || ',' || i || ',t' || i || ',' ELSE i || ',' || i || ',t' || i END AS line FROM range(300000) t(i) ORDER BY i) TO '${__TEST_DIR__}/arity.csv' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '', DELIMITER '|');
@@ -56,7 +56,7 @@ statement ok
 DROP TABLE reject_scans;
 
 statement ok
-PRAGMA threads=1
+SET threads=1
 
 statement error CSV Error on Line: 4
 FROM read_csv('${__TEST_DIR__}/arity.csv', columns = arity_columns(), header = false, auto_detect = false);

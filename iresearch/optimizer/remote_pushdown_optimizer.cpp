@@ -1378,8 +1378,7 @@ bool CatalogQualifier::IsCatalogAlone(const Identifier &qualifier) const {
 	if (!IsCatalog(qualifier)) {
 		return false;
 	}
-	return !catalog || catalog->Compatibility() != SqlCompatibility::POSTGRES ||
-	       !catalog.get_mutable()->CheckAmbiguousCatalogOrSchema(*context.get_mutable(), qualifier);
+	return !catalog || !catalog.get_mutable()->CheckAmbiguousCatalogOrSchema(*context.get_mutable(), qualifier);
 }
 
 //! Drop the catalog qualifier from a name. A two-part name (e.g. "rpc.t") parses as schema.name, so the

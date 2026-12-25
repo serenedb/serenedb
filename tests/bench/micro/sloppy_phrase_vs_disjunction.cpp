@@ -308,7 +308,7 @@ namespace {
 namespace spm = irs::detail::slop;
 
 constexpr std::string_view kEuroparlFallbackPath =
-  "resources/tests/iresearch/europarl.subset.big.txt";
+  "tests/resources/iresearch/europarl.subset.big.txt";
 
 using bench_sloppy::kFieldId;
 

@@ -46,7 +46,8 @@ static void SetGenericCopyOptionExpression(GenericCopyOption &copy_option, std::
 				                        magic_enum::enum_name(child->GetExpressionClass()));
 			}
 		}
-	} else if (expression->GetExpressionType() == ExpressionType::FUNCTION) {
+	} else if (expression->GetExpressionType() == ExpressionType::FUNCTION ||
+	           expression->GetExpressionType() == ExpressionType::VALUE_PARAMETER) {
 		copy_option.expression = std::move(expression);
 	} else if (expression->GetExpressionType() == ExpressionType::STAR) {
 		copy_option.children.push_back(Value("*"));
@@ -183,24 +184,11 @@ PEGTransformerFactory::TransformGenericCopyOptionExpression(PEGTransformer &tran
 	return result;
 }
 
-GenericCopyOptionValue PEGTransformerFactory::TransformCopyFormatKeyword(PEGTransformer &transformer) {
+GenericCopyOptionValue PEGTransformerFactory::TransformGenericCopyOptionKeyword(PEGTransformer &transformer,
+                                                                                const std::string &col_label) {
 	GenericCopyOptionValue result;
 	result.has_value = true;
-	result.expression = ConstantExpression::String("binary");
-	return result;
-}
-
-GenericCopyOptionValue PEGTransformerFactory::TransformCopyBooleanKeyword(PEGTransformer &transformer) {
-	GenericCopyOptionValue result;
-	result.has_value = true;
-	result.expression = ConstantExpression::String("on");
-	return result;
-}
-
-GenericCopyOptionValue PEGTransformerFactory::TransformCopyVerboseKeyword(PEGTransformer &transformer) {
-	GenericCopyOptionValue result;
-	result.has_value = true;
-	result.expression = ConstantExpression::String("verbose");
+	result.expression = std::make_unique<ColumnRefExpression>(Identifier(col_label));
 	return result;
 }
 

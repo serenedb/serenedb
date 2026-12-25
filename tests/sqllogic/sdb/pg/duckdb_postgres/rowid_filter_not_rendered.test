@@ -1,0 +1,69 @@
+control substitution on
+
+statement ok
+CREATE TABLE pgrnr_docs (id INT);
+
+
+statement ok
+INSERT INTO pgrnr_docs VALUES (1), (2), (3);
+
+
+statement ok
+ATTACH 'host=' || host(inet_server_addr()) || ' port=' || inet_server_port() || ' user=postgres password=postgres dbname=' || current_database() AS pgrnr_${__DATABASE__} (TYPE postgres);
+
+
+statement ok
+CREATE TABLE pgrnr_first AS SELECT min(rowid) AS r FROM pgrnr_${__DATABASE__}.public.pgrnr_docs;
+
+
+statement ok
+SET VARIABLE pgrnr_r = (SELECT r FROM pgrnr_first);
+
+
+query
+SELECT id FROM pgrnr_${__DATABASE__}.public.pgrnr_docs WHERE rowid >= 0 ORDER BY rowid LIMIT 2;
+----
+id
+1
+2
+
+
+query
+SELECT id FROM pgrnr_${__DATABASE__}.public.pgrnr_docs WHERE rowid IS DISTINCT FROM getvariable('pgrnr_r') ORDER BY id;
+----
+id
+2
+3
+
+
+query
+SELECT id FROM pgrnr_${__DATABASE__}.public.pgrnr_docs WHERE rowid IS NOT DISTINCT FROM getvariable('pgrnr_r');
+----
+id
+1
+
+
+query
+SELECT count(*) AS n FROM pgrnr_${__DATABASE__}.public.pgrnr_docs WHERE rowid IS NOT NULL;
+----
+n
+3
+
+
+query
+SELECT count(*) AS n FROM pgrnr_${__DATABASE__}.public.pgrnr_docs WHERE rowid IS NULL;
+----
+n
+0
+
+
+statement ok
+DETACH pgrnr_${__DATABASE__};
+
+
+statement ok
+DROP TABLE pgrnr_docs;
+
+
+statement ok
+DROP TABLE pgrnr_first;

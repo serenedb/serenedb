@@ -134,9 +134,7 @@ class SereneDBCatalog final : public BaseCatalog {
   std::string GetCatalogType() final { return kStorageType; }
   duckdb::DatabaseSize GetDatabaseSize(duckdb::ClientContext& context) final;
 
-  duckdb::SqlCompatibility Compatibility() const final {
-    return duckdb::SqlCompatibility::POSTGRES;
-  }
+  bool IsSereneDBCatalog() const final { return true; }
 
   bool SupportsMultipleDMLCTEs() const final { return true; }
   bool LogsSequences() const final { return _durable; }

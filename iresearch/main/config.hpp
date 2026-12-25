@@ -94,10 +94,9 @@ struct RuntimeConfig {
   static idx_t ParseMemoryLimit(const std::string& text);
   static optional_idx ParseMemoryLimitSlurm(std::string_view text);
 
-  static idx_t GetSystemMaxThreads(FileSystem& files);
-  static idx_t GetSystemMaxAsyncThreads(FileSystem& files);
-  static idx_t GetSystemAvailableMemory(FileSystem& files);
-  static idx_t DefaultMaxMemory(FileSystem& files);
+  static idx_t GetSystemMaxAsyncThreads();
+  static idx_t GetSystemAvailableMemory();
+  static idx_t DefaultMaxMemory();
   idx_t GetHTTPPoolCapacity(int64_t async_threads) const;
 
   static OrderType ResolveOrder(const ClientContext& context, OrderType order);

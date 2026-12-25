@@ -1637,9 +1637,9 @@ std::string PEGTransformerFactory::TransformQualifiedOperatorContents(PEGTransfo
 }
 
 std::pair<std::string, bool> PEGTransformerFactory::TransformAnyAllOperator(PEGTransformer &transformer,
-                                                                  const std::string &any_operator_literal,
+                                                                  const std::string &any_all_operator_name,
                                                                   const bool &any_or_all) {
-	return std::make_pair(any_operator_literal, any_or_all);
+	return std::make_pair(any_all_operator_name, any_or_all);
 }
 
 bool PEGTransformerFactory::TransformSubqueryAny(PEGTransformer &transformer) {
@@ -2161,15 +2161,6 @@ PEGTransformerFactory::TransformEndSliceBound(PEGTransformer &transformer,
                                               std::optional<std::unique_ptr<ParsedExpression>> expression) {
 	// If either the lower or upper bound is not specified, we use an empty constant LIST,
 	// which we handle in the execution.
-	if (expression) {
-		return std::move(*expression);
-	}
-	return OperatorExpression::EmptySliceBound();
-}
-
-std::unique_ptr<ParsedExpression>
-PEGTransformerFactory::TransformStepSliceBound(PEGTransformer &transformer,
-                                               std::optional<std::unique_ptr<ParsedExpression>> expression) {
 	if (expression) {
 		return std::move(*expression);
 	}

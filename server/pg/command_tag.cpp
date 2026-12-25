@@ -30,6 +30,7 @@
 #include <iresearch/parser/parsed_data/create_function_info.hpp>
 #include <iresearch/parser/parsed_data/create_info.hpp>
 #include <iresearch/parser/parsed_data/create_table_info.hpp>
+#include <iresearch/parser/parsed_data/create_type_info.hpp>
 #include <iresearch/parser/parsed_data/grant_info.hpp>
 #include <iresearch/parser/parsed_data/object_name.hpp>
 #include <iresearch/parser/statement/alter_statement.hpp>
@@ -115,7 +116,8 @@ duckdb::ObjectType TypeOf(const duckdb::CreateInfo& info) {
     case Kind::Index:
       return ObjectType::Index;
     case Kind::Type:
-      return ObjectType::Type;
+      return info.Cast<duckdb::CreateTypeInfo>().domain ? ObjectType::Domain
+                                                        : ObjectType::Type;
     case Kind::Function:
       return info.Cast<duckdb::CreateFunctionInfo>().type ==
                  catalog::FunctionDefinition::Type::Procedure

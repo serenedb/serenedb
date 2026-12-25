@@ -1860,6 +1860,16 @@ LogicalType ArrayType::ConvertToList(const LogicalType &type) {
 	});
 }
 
+LogicalType ArrayType::ConvertDimensionsToList(const LogicalType &type) {
+	const bool fixed = type.id() == LogicalTypeId::ARRAY;
+	if (!fixed && type.id() != LogicalTypeId::LIST) {
+		return type;
+	}
+	const auto &child = fixed ? GetChildType(type) : ListType::GetChildType(type);
+	auto converted = child.IsNamed() ? child : ConvertDimensionsToList(child);
+	return fixed || converted != child ? LogicalType::LIST(std::move(converted)) : type;
+}
+
 LogicalType LogicalType::ARRAY(const LogicalType &child, optional_idx size) {
 	if (!size.IsValid()) {
 		// Create an incomplete ARRAY type, used for binding

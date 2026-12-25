@@ -118,10 +118,9 @@ PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalGet &op) {
 		std::unique_ptr<Expression> unsupported_filter;
 		irs::containers::NodeHashSet<ProjectionIndex> to_remove;
 
-		virtual_column_map_t virtual_columns;
-		if (op.function.get_virtual_columns) {
-			virtual_columns = op.function.get_virtual_columns(context, op.bind_data.get());
-		}
+		const auto virtual_columns = op.function.get_virtual_columns
+		                                 ? op.function.get_virtual_columns(context, op.bind_data.get())
+		                                 : op.virtual_columns;
 		for (auto &entry : *table_filters) {
 			auto filter_idx = entry.GetIndex();
 			auto &filter_expr = entry.Filter();

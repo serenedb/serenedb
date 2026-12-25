@@ -29,7 +29,6 @@
 #include <array>
 #include <atomic>
 #include <cstdint>
-#include <iresearch/common/enums/checkpoint_abort.hpp>
 #include <iresearch/main/client_context.hpp>
 #include <limits>
 #include <memory>
@@ -171,9 +170,7 @@ class Transactions final {
 
   using Pinned = absl::FunctionRef<void(std::span<const uint64_t> segments)>;
 
-  absl::Status TruncateLog(
-    duckdb::CheckpointAbort abort = duckdb::CheckpointAbort::NO_ABORT,
-    duckdb::ClientContext* context = nullptr);
+  absl::Status TruncateLog(duckdb::ClientContext* context = nullptr);
   absl::Status TruncateLog(const utils::DrainGate::Closed& checkpoints,
                            Pinned pinned);
   void SettleLog();
@@ -269,8 +266,7 @@ class Transactions final {
   ~Transactions();
 
   SessionSlot& Link(std::unique_ptr<SessionSlot> slot) noexcept;
-  absl::Status Truncate(duckdb::CheckpointAbort abort,
-                        duckdb::ClientContext* context, const Pinned* pinned);
+  absl::Status Truncate(duckdb::ClientContext* context, const Pinned* pinned);
   void MaintainLog(Lsn end);
   void TruncateInBackground();
   void RunCollector() noexcept;

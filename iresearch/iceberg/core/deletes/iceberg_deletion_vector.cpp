@@ -6,151 +6,59 @@
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/json_document.hpp"
 #include "iresearch/common/vector_operations/unary_executor.hpp"
-#include "iresearch/utils/containers/reserve.hpp"
 
 #include <absl/strings/str_cat.h>
 #include <zlib.h>
 
 namespace duckdb {
 
+static constexpr std::string_view VECTOR_MAGIC = "\xD1\xD3\x39\x64";
+
 static uint32_t Checksum(const_data_ptr_t data, idx_t length) {
 	return static_cast<uint32_t>(crc32_z(0, data, length));
 }
 
-std::shared_ptr<IcebergDeletionVectorData>
-IcebergDeletionVectorData::FromBlob(const IcebergFileIdentity &file, const_data_ptr_t blob_start, idx_t blob_length) {
+std::shared_ptr<IcebergDeleteData> IcebergDeletionVector::FromBlob(const IcebergFileIdentity &file,
+                                                                   const_data_ptr_t blob, idx_t blob_length) {
 	//! https://iceberg.apache.org/puffin-spec/#deletion-vector-v1-blob-type
 
-	auto blob_end = blob_start + blob_length;
-	auto vector_size = Load<uint32_t>(blob_start);
-	vector_size = BSwap(vector_size);
-	blob_start += sizeof(uint32_t);
-	D_ASSERT(blob_start < blob_end);
+	using namespace roaring::api;
+	constexpr idx_t MINIMUM_LENGTH = sizeof(uint32_t) + VECTOR_MAGIC.size() + sizeof(uint32_t);
+	const auto checksummed_data = blob + sizeof(uint32_t);
+	const auto checksummed_data_length = blob_length - 2 * sizeof(uint32_t);
+	const auto bitmaps = reinterpret_cast<const char *>(checksummed_data + VECTOR_MAGIC.size());
+	const auto bitmaps_length = blob_length - MINIMUM_LENGTH;
 
-	if (blob_length < 12) {
-		throw InvalidConfigurationException("Blob is too small (length of %d bytes) to be a deletion-vector-v1",
-		                                    blob_length);
-	}
-	constexpr char DELETION_VECTOR_MAGIC[] = {'\xD1', '\xD3', '\x39', '\x64'};
-	char magic_bytes[4];
-
-	auto checksummed_data_start = blob_start;
-	memcpy(magic_bytes, blob_start, 4);
-	blob_start += 4;
-	vector_size -= 4;
-	D_ASSERT(blob_start < blob_end);
-
-	auto memcmp_res = memcmp(DELETION_VECTOR_MAGIC, magic_bytes, 4);
-	if (memcmp_res != 0) {
-		throw InvalidInputException("Magic bytes mismatch, deletion vector is corrupt!");
-	}
-
-	int64_t amount_of_bitmaps = Load<int64_t>(blob_start);
-	blob_start += sizeof(int64_t);
-	vector_size -= sizeof(int64_t);
-	D_ASSERT(blob_start < blob_end);
-
-	auto result_p = std::make_shared<IcebergDeletionVectorData>(file);
-	auto &result = *result_p;
-	result.bitmaps.reserve(amount_of_bitmaps);
-	for (int64_t i = 0; i < amount_of_bitmaps; i++) {
-		auto key = Load<int32_t>(blob_start);
-		blob_start += sizeof(int32_t);
-		vector_size -= sizeof(int32_t);
-		D_ASSERT(blob_start < blob_end);
-
-		size_t bitmap_size =
-		    roaring::api::roaring_bitmap_portable_deserialize_size((const char *)blob_start, vector_size);
-		auto bitmap = roaring::Roaring::readSafe((const char *)blob_start, bitmap_size);
-		blob_start += bitmap_size;
-		vector_size -= bitmap_size;
-		D_ASSERT(blob_start < blob_end);
-		result.bitmaps.emplace(key, std::move(bitmap));
-	}
-	//! Compute and compare the checksum
-	auto checksummed_data_length = blob_start - checksummed_data_start;
-	auto stored_checksum = BSwap(Load<uint32_t>(blob_start));
-	blob_start += sizeof(uint32_t);
-	D_ASSERT(blob_start == blob_end);
-
-	uint32_t checksum = Checksum(checksummed_data_start, checksummed_data_length);
-	if (checksum != stored_checksum) {
-		throw InvalidInputException(
-		    "Stored checksum (%d) does not match computed checksum (%d), the DeletionVector is corrupted",
-		    stored_checksum, checksum);
-	}
-	return result_p;
-}
-
-idx_t IcebergDeletionVector::Filter(row_t start_row_index, idx_t count, SelectionVector &result_sel) {
-	if (count == 0) {
-		return 0;
-	}
-	result_sel.Initialize(STANDARD_VECTOR_SIZE);
-	idx_t selection_idx = 0;
-
-	auto &bitmaps = data->bitmaps;
-	idx_t offset = 0;
-	while (offset < count) {
-		const row_t current_row = start_row_index + offset;
-		const int32_t high = static_cast<int32_t>(current_row >> 32);
-
-		const row_t next_high_boundary = ((static_cast<row_t>(high) + 1) << 32);
-		//! FIXME: How do we test this? These offsets are **huge**
-		const idx_t next_offset = std::min<idx_t>(start_row_index + count, next_high_boundary) - start_row_index;
-
-		absl::MutexLock guard(lock);
-		//! Update the state
-		if (!current_high || *current_high != high) {
-			auto it = bitmaps.find(high);
-			if (it == bitmaps.end()) {
-				current_bitmap = nullptr;
-			} else {
-				current_bitmap = it->second;
-				bulk_context = roaring::BulkContext();
-			}
-			current_high = high;
+	auto result = std::make_shared<IcebergDeleteData>(IcebergDeleteType::DELETION_VECTOR, file);
+	auto &rows = result->invalid_rows;
+	std::string_view error;
+	if (blob_length < MINIMUM_LENGTH || BSwap(Load<uint32_t>(blob)) != checksummed_data_length) {
+		error = "its length field does not match its length";
+	} else if (BSwap(Load<uint32_t>(checksummed_data + checksummed_data_length)) !=
+	           Checksum(checksummed_data, checksummed_data_length)) {
+		error = "its checksum does not match its content";
+	} else if (memcmp(checksummed_data, VECTOR_MAGIC.data(), VECTOR_MAGIC.size()) != 0) {
+		error = "its magic bytes are wrong";
+	} else if (roaring64_bitmap_portable_deserialize_size(bitmaps, bitmaps_length) != bitmaps_length) {
+		error = "its bitmaps do not match its length";
+	} else {
+		rows.reset(roaring64_bitmap_portable_deserialize_safe(bitmaps, bitmaps_length));
+		if (!rows || !roaring64_bitmap_internal_validate(rows.get(), nullptr) ||
+		    roaring64_bitmap_maximum(rows.get()) > NumericLimits<int64_t>::Maximum()) {
+			error = "its rows are out of order or out of range";
 		}
-
-		if (!current_bitmap) {
-			for (idx_t i = offset; i < next_offset; ++i) {
-				result_sel.set_index(selection_idx++, i);
-			}
-		} else {
-			const roaring::Roaring &bitmap = *current_bitmap;
-			for (idx_t i = offset; i < next_offset; ++i) {
-				uint32_t low_bits = static_cast<uint32_t>((start_row_index + i) & 0xFFFFFFFF);
-				const bool is_deleted = bitmap.containsBulk(bulk_context, low_bits);
-				result_sel.set_index(selection_idx, i);
-				selection_idx += !is_deleted;
-			}
-		}
-
-		offset = next_offset;
 	}
-	return selection_idx;
-}
-
-std::unique_ptr<DeleteFilter> IcebergDeletionVectorData::ToFilter() const {
-	return std::make_unique<IcebergDeletionVector>(shared_from_this());
-}
-
-void IcebergDeletionVectorData::AddTo(roaring::api::roaring64_bitmap_t &rows) const {
-	std::vector<uint64_t> positions;
-	for (const auto &[high, bitmap] : bitmaps) {
-		positions.clear();
-		irs::containers::ReserveMore(positions, bitmap.cardinality());
-		for (const auto low : bitmap) {
-			positions.push_back(static_cast<uint64_t>(high) << 32 | low);
-		}
-		roaring::api::roaring64_bitmap_add_many(&rows, positions.size(), positions.data());
+	if (!error.empty()) [[unlikely]] {
+		throw InvalidConfigurationException("Deletion vector at offset %d of file '%s' is corrupt: %s",
+		                                    *file.content_offset, file.file_path, error);
 	}
+	return result;
 }
 
-IcebergPuffinFile IcebergDeletionVectorData::ToPuffinFile(const roaring::api::roaring64_bitmap_t &rows,
-                                                          std::string_view referenced_data_file) {
+IcebergPuffinFile IcebergDeletionVector::ToPuffinFile(roaring::api::roaring64_bitmap_t &rows,
+                                                      std::string_view referenced_data_file) {
 	constexpr std::string_view PUFFIN_MAGIC = "PFA1";
-	constexpr std::string_view VECTOR_MAGIC = "\xD1\xD3\x39\x64";
+	roaring::api::roaring64_bitmap_run_optimize(&rows);
 	const auto vector_size = VECTOR_MAGIC.size() + roaring::api::roaring64_bitmap_portable_size_in_bytes(&rows);
 	IcebergPuffinFile file {
 	    .blob_offset = PUFFIN_MAGIC.size(),

@@ -398,12 +398,9 @@ std::unique_ptr<FunctionData> CheckStatement(ClientContext& context,
                                              TableFunctionBindInput& input) {
   const auto& sql = SqlArgument(input);
   std::vector<MatcherToken> tokens;
-  std::vector<char> clean_sql;
-  ParserTokenizerBehavior behavior{Parser::StripUnicodeSpaces(sql, clean_sql),
-                                   tokens};
+  ParserTokenizerBehavior behavior{sql, tokens};
   CompiledGrammar::Base().GetTokenizer().TokenizeInput(behavior);
-  const auto position =
-    Recognize(context, tokens, /*annotate_tokens=*/false);
+  const auto position = Recognize(context, tokens, /*annotate_tokens=*/false);
   if (position.Position() + 1 >= tokens.size()) {
     return nullptr;
   }

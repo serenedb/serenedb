@@ -241,3 +241,9 @@ SELECT x IN (SELECT 1)  , 2	12	10
 SELECT x IN (SELECT 1)::int + 1  , 2	28	0
 SELECT x IS NULL  , 2	9	7
 SELECT x NOT IN (SELECT 1)  , 2	7	19
+
+# a join runs as written, whatever else its JSON says
+query
+SELECT count(*) FROM json_execute_serialized_sql(replace(json_serialize_sql('SELECT a.i FROM range(3) a(i) JOIN range(1, 5) b(i) ON a.i < b.i OR a.i = 2')::VARCHAR, '"using_columns":[]', '"using_columns":[],"duplicate_eliminated_columns":[{"class":"COLUMN_REF","type":"COLUMN_REF","column_names":["a","i"]}]'));
+----
+11

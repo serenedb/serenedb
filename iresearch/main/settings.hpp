@@ -33,7 +33,6 @@
 #include "iresearch/common/enum_util.hpp"
 #include "iresearch/common/enums/arrow_format_version.hpp"
 #include "iresearch/common/enums/cache_validation_mode.hpp"
-#include "iresearch/common/enums/checkpoint_abort.hpp"
 #include "iresearch/common/enums/compression_type.hpp"
 #include "iresearch/common/enums/file_sync_mode.hpp"
 #include "iresearch/common/enums/filter_reorder.hpp"

@@ -178,7 +178,6 @@ class Walk {
         Relation(join.left);
         Relation(join.right);
         Expression(join.condition);
-        Expressions(join.duplicate_eliminated_columns);
         Expression(join.ranking_expression);
         return;
       }

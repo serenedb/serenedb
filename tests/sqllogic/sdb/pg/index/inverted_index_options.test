@@ -104,6 +104,13 @@ db error: ERROR: syntax error at or near "+"
 
 
 statement error
+ALTER INDEX opt_default SET (segment_memory_max = lower('BIG'));
+----
+db error: ERROR: invalid value for parameter "segment_memory_max": "lower('BIG')"
+DETAIL: The value has to be a constant.
+
+
+statement error
 ALTER INDEX opt_default SET (segment_memory_max = big);
 ----
 db error: ERROR: segment_memory_max is a table option

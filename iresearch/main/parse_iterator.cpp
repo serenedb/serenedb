@@ -30,6 +30,7 @@ namespace {
 
 TokenIterator Tokenize(std::string_view sql,
                        std::vector<MatcherToken>& tokens) {
+  Parser::VerifyUTF8(sql);
   ParserTokenizerBehavior behavior{sql, tokens};
   const auto& tokenizer = CompiledGrammar::Base().GetTokenizer();
   tokenizer.TokenizeInput(behavior);
@@ -40,7 +41,7 @@ TokenIterator Tokenize(std::string_view sql,
 
 ParseIterator::ParseIterator(ClientContext& context, std::string_view sql)
   : _context{context},
-    _sql{Parser::NormalizeSQLString(sql, _stripped)},
+    _sql{sql},
     _parser{context},
     _next{Tokenize(_sql, _tokens)} {}
 

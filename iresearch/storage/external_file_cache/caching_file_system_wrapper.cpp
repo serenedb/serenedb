@@ -419,16 +419,4 @@ CachingFileSystemWrapper::GetCompressedFileSystem(const FileCompressionType &com
 	return underlying_file_system.GetCompressedFileSystem(compression, path);
 }
 
-void CachingFileSystemWrapper::SetDisabledFileSystems(const std::vector<std::string> &names) {
-	underlying_file_system.SetDisabledFileSystems(names);
-}
-
-bool CachingFileSystemWrapper::SubSystemIsDisabled(const std::string &name) {
-	return underlying_file_system.SubSystemIsDisabled(name);
-}
-
-bool CachingFileSystemWrapper::IsDisabledForPath(const std::string &path) {
-	return underlying_file_system.IsDisabledForPath(path);
-}
-
 } // namespace duckdb

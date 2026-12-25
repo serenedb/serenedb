@@ -24,7 +24,7 @@
 #include <iresearch/main/settings.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/runtime/runtime.hpp>
-#include <thread>
+#include <iresearch/utils/number_of_cores.hpp>
 
 namespace sdb::replication {
 namespace {
@@ -53,7 +53,7 @@ uint32_t MaxSyncWorkersPerSubscription() {
 }
 
 uint32_t DefaultMaxLogicalReplicationWorkers() {
-  const uint64_t threads = std::max(std::thread::hardware_concurrency(), 1U);
+  const uint64_t threads = irs::CountLogicalCores();
   const uint64_t spare = duckdb::TaskScheduler::MAX_WORKERS > threads
                            ? duckdb::TaskScheduler::MAX_WORKERS - threads
                            : 0;

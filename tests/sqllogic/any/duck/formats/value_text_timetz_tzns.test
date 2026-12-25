@@ -46,12 +46,10 @@ SET ${setting};
 statement ok
 COPY tt TO '${__TEST_DIR__}/tt.csv' (HEADER false);
 
-# serened's cast to VARCHAR drops the seconds of a historical zone offset, such as Kolkata's +05:53:28 in 1850,
-# which its CSV keeps, as PostgreSQL does: https://github.com/serenedb/serenedb/issues/1965
 query
 SELECT content = (SELECT string_agg(coalesce(a::VARCHAR, '') || ',' || b::VARCHAR, chr(10)) || chr(10) FROM tt) FROM read_text('${__TEST_DIR__}/tt.csv');
 ----
-f
+t
 
 statement ok
 COPY tt TO '${__TEST_DIR__}/tt.json';

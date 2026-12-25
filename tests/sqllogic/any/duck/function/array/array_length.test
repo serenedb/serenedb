@@ -46,13 +46,22 @@ SELECT array_length(array_value(array_value(1, 2, 2), array_value(3, 4, 3)), 2);
 ----
 3
 
+onlyif duckdb
 statement error
 SELECT array_length(array_value(array_value(1, 2, 2), array_value(3, 4, 3)), 3);
 ----
 <slt:ignore>array_length dimension '3' out of range (min: '1', max: '2')<slt:ignore>
 
 
+onlyif duckdb
 statement error
 SELECT array_length(array_value(array_value(1, 2, 2), array_value(3, 4, 3)), 0);
 ----
 <slt:ignore>array_length dimension '0' out of range (min: '1', max: '2')<slt:ignore>
+
+
+skipif duckdb
+query
+SELECT array_length(array_value(array_value(1, 2, 2), array_value(3, 4, 3)), 3), array_length(array_value(array_value(1, 2, 2), array_value(3, 4, 3)), 0);
+----
+NULL	NULL

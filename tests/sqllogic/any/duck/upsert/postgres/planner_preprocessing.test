@@ -158,12 +158,10 @@ insert into excluded AS target values(1, '2') on conflict (key) do update set da
 statement ok
 insert into excluded AS target values(1, '2') on conflict (key) do update set data = target.data RETURNING *;
 
-## -- We don't support excluded in RETURNING
 onlyif duckdb
 statement error not supported in the RETURNING
 insert into excluded values(1, '2') on conflict (key) do update set data = 3 RETURNING excluded.*;
 
-# The proposed row has no name in RETURNING, so excluded is the table there.
 skipif duckdb
 query
 insert into excluded values(1, '2') on conflict (key) do update set data = 3 RETURNING excluded.*;

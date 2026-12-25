@@ -132,10 +132,6 @@ public:
 	DUCKDB_API optional_ptr<CompressedFileSystem> GetCompressedFileSystem(const FileCompressionType &compression,
 	                                                                      const std::string &path) override;
 
-	DUCKDB_API void SetDisabledFileSystems(const std::vector<std::string> &names) override;
-	DUCKDB_API bool SubSystemIsDisabled(const std::string &name) override;
-	DUCKDB_API bool IsDisabledForPath(const std::string &path) override;
-
 protected:
 	DUCKDB_API std::unique_ptr<FileHandle> OpenFileExtended(const OpenFileInfo &path, FileOpenFlags flags,
 	                                                   optional_ptr<FileOpener> opener) override;

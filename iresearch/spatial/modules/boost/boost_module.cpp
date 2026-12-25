@@ -79,7 +79,7 @@ std::unique_ptr<FunctionData> BindPredicate(BindScalarFunctionInput &input) {
 	return BindGeometryPredicateOperands<IsSymmetricPredicate<PRED>()>(input);
 }
 
-template <BoostPredicate PRED, GeometryPredicateBBox PRUNE>
+template <BoostPredicate PRED, GeometryPredicateBBox... PRUNE>
 void RegisterPredicate(BuiltinFunctions &loader, const char *name, const char *description) {
 	FunctionBuilder::RegisterScalar(loader, name, [&](ScalarFunctionBuilder &func) {
 		func.AddVariant([&](ScalarFunctionVariantBuilder &variant) {
@@ -89,7 +89,7 @@ void RegisterPredicate(BuiltinFunctions &loader, const char *name, const char *d
 
 			variant.SetBind(BindPredicate<PRED>);
 			variant.SetFunction(ExecutePredicate<PRED>);
-			variant.SetFilterPrune(GeometryPredicatePruneCallback<PRUNE>);
+			(variant.SetFilterPrune(GeometryPredicatePruneCallback<PRUNE>), ...);
 			variant.CanThrowErrors();
 		});
 
@@ -340,8 +340,8 @@ void RegisterBoostModule(BuiltinFunctions &loader) {
 
 	RegisterPredicate<PR::INTERSECTS, BB::INTERSECTS>(loader, "ST_Intersects",
 	                                                  "Returns true if the geometries share any portion of space");
-	RegisterPredicate<PR::DISJOINT, BB::INTERSECTS>(loader, "ST_Disjoint",
-	                                                "Returns true if the geometries share no portion of space");
+	RegisterPredicate<PR::DISJOINT>(loader, "ST_Disjoint",
+	                                "Returns true if the geometries share no portion of space");
 	RegisterPredicate<PR::CONTAINS, BB::ARG0_COVERS_ARG1>(
 	    loader, "ST_Contains", "Returns true if the first geometry contains the second geometry");
 	RegisterPredicate<PR::WITHIN, BB::ARG1_COVERS_ARG0>(

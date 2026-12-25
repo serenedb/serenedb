@@ -380,8 +380,8 @@ BoundStatement Binder::Bind(CheckpointStatement& statement) {
                  .object->header.oid;
   }
   return BindRun(*this, "CHECKPOINT", [database](ClientContext& context) {
-    const auto status = sdb::catalog::Transactions::Get().TruncateLog(
-      Settings::Get<DebugCheckpointAbortSetting>(context), &context);
+    const auto status =
+      sdb::catalog::Transactions::Get().TruncateLog(&context);
     if (!status.ok()) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                       ERR_MSG("Checkpoint failed for database \"",

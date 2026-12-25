@@ -61,15 +61,21 @@ std::vector<TestType> TestTypes(bool use_large_enum, bool use_large_bignum) {
 	}
 
 	// Time-types.
+	const auto add_timestamp = [&](const LogicalType &type, std::string name, int64_t first_day, int64_t units_per_day) {
+		result.emplace_back(type, std::move(name), Value::Numeric(type, first_day * units_per_day),
+		                    Value::MaximumValue(type));
+	};
+	const auto first_day = Date::FromDate(Timestamp::MIN_YEAR, Timestamp::MIN_MONTH, Timestamp::MIN_DAY).days;
+	const auto first_day_ns = NumericLimits<int64_t>::Minimum() / Interval::NANOS_PER_DAY;
 	result.emplace_back(LogicalType::DATE, "date");
 	result.emplace_back(LogicalType::TIME, "time");
-	result.emplace_back(LogicalType::TIMESTAMP, "timestamp");
-	result.emplace_back(LogicalType::TIMESTAMP_S, "timestamp_s");
-	result.emplace_back(LogicalType::TIMESTAMP_MS, "timestamp_ms");
-	result.emplace_back(LogicalType::TIMESTAMP_NS, "timestamp_ns");
+	add_timestamp(LogicalType::TIMESTAMP, "timestamp", first_day, Interval::MICROS_PER_DAY);
+	add_timestamp(LogicalType::TIMESTAMP_S, "timestamp_s", first_day, Interval::SECS_PER_DAY);
+	add_timestamp(LogicalType::TIMESTAMP_MS, "timestamp_ms", first_day, Interval::MSECS_PER_SEC * Interval::SECS_PER_DAY);
+	add_timestamp(LogicalType::TIMESTAMP_NS, "timestamp_ns", first_day_ns, Interval::NANOS_PER_DAY);
 	result.emplace_back(LogicalType::TIME_TZ, "time_tz");
-	result.emplace_back(LogicalType::TIMESTAMP_TZ, "timestamp_tz");
-	result.emplace_back(LogicalType::TIMESTAMP_TZ_NS, "timestamp_tz_ns");
+	add_timestamp(LogicalType::TIMESTAMP_TZ, "timestamp_tz", first_day, Interval::MICROS_PER_DAY);
+	add_timestamp(LogicalType::TIMESTAMP_TZ_NS, "timestamp_tz_ns", first_day_ns, Interval::NANOS_PER_DAY);
 
 	// More complex numeric types.
 	result.emplace_back(LogicalType::FLOAT, "float", Value::FLOAT(std::numeric_limits<float>::lowest()),

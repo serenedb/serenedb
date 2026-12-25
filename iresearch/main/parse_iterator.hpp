@@ -50,7 +50,6 @@ class ParseIterator final {
 
  private:
   ClientContext& _context;
-  std::vector<char> _stripped;
   std::string_view _sql;
   std::optional<Parser> _parser;
   std::vector<MatcherToken> _tokens;

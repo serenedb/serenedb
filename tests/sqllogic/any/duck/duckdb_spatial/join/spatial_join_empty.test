@@ -21,18 +21,18 @@ CREATE TABLE rhs(geom geometry, id integer);
 
 onlyif duckdb
 statement ok
-pragma disabled_optimizers='extension'
+SET disabled_optimizers='extension'
 
 skipif duckdb
 statement ok
-pragma disabled_optimizers='spatial_join'
+SET disabled_optimizers='spatial_join'
 
 query rowsort left_join_result
 SELECT * FROM lhs LEFT JOIN rhs ON ST_Intersects(lhs.geom, rhs.geom);
 ----
 
 statement ok
-pragma disabled_optimizers=''
+SET disabled_optimizers=''
 
 query rowsort left_join_result
 SELECT * FROM lhs LEFT JOIN rhs ON ST_Intersects(lhs.geom, rhs.geom);

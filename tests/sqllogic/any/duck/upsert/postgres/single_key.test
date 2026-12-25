@@ -51,11 +51,18 @@ ON CONFLICT (key) DO UPDATE SET fruit = excluded.fruit, key = excluded.key;
 # Give good diagnostic message when EXCLUDED.* spuriously referenced from
 # RETURNING:
 
-## -- We don't support 'excluded' qualified columns in the RETURNING clause yet -- ##
+onlyif duckdb
 statement error
 insert into insertconflicttest values (1, 'Apple') on conflict (key) do update set fruit = excluded.fruit RETURNING excluded.fruit;
 ----
 <REGEX>:.*not supported in the RETURNING clause yet.*
+
+
+skipif duckdb
+statement error
+insert into insertconflicttest values (1, 'Apple') on conflict (key) do update set fruit = excluded.fruit RETURNING excluded.fruit;
+----
+<REGEX>:.*Referenced table "excluded" not found!.*
 
 
 # Only suggest <table>.* column when inference element misspelled:

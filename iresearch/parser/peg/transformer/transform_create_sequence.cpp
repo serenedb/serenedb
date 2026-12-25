@@ -280,8 +280,8 @@ QualifiedName PEGTransformerFactory::TransformSeqOwnerNone(PEGTransformer &trans
 	return QualifiedName();
 }
 
-QualifiedName PEGTransformerFactory::TransformSeqOwnerTable(PEGTransformer &transformer, const Identifier &identifier) {
-	return QualifiedName(identifier);
+QualifiedName PEGTransformerFactory::TransformSeqOwnerTable(PEGTransformer &transformer, Identifier identifier) {
+	return QualifiedName(std::move(identifier));
 }
 
 std::string PEGTransformerFactory::TransformMinValue(PEGTransformer &transformer) {

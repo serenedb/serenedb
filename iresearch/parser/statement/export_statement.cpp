@@ -2,6 +2,7 @@
 
 #include <absl/strings/str_cat.h>
 
+#include "iresearch/common/sql_identifier.hpp"
 #include "iresearch/parser/parsed_data/copy_info.hpp"
 
 namespace duckdb {
@@ -21,8 +22,10 @@ std::unique_ptr<SQLStatement> ExportStatement::Copy() const {
 std::string ExportStatement::ToString() const {
 	D_ASSERT(info->is_from == false);
 	const bool has_database = !database.empty();
-	return absl::StrCat("EXPORT DATABASE", has_database ? " " : "", database, has_database ? " TO" : "", " '",
-	                    info->file_path, "'", info->CopyOptionsToString(), ";");
+	return absl::StrCat("EXPORT DATABASE", has_database ? " " : "",
+	                    has_database ? SQLIdentifier::ToString(database, false) : std::string(),
+	                    has_database ? " TO " : " ", SQLString::ToString(info->file_path), info->CopyOptionsToString(),
+	                    ";");
 }
 
 } // namespace duckdb

@@ -149,9 +149,9 @@ static bool ApplyReturnsClause(PEGTransformer &transformer, ParseResult &returns
 	auto &columns =
 	    PEGTransformerFactory::ExtractResultFromParens(returned.Cast<ListParseResult>().Child<ListParseResult>(1));
 	for (auto &column : PEGTransformerFactory::ExtractParseResultsFromList(columns)) {
-		auto entry = transformer.Transform<std::pair<Identifier, LogicalType>>(column);
-		macro_function.return_names.push_back(entry.first.GetIdentifierName());
-		macro_function.return_types.push_back(std::move(entry.second));
+		auto [name, type] = transformer.Transform<std::pair<Identifier, std::unique_ptr<ParsedExpression>>>(column);
+		macro_function.return_names.push_back(name.GetIdentifierName());
+		macro_function.return_types.push_back(PEGTransformerFactory::TransformType(transformer, std::move(type)));
 	}
 	return true;
 }
@@ -610,6 +610,18 @@ void PEGTransformerFactory::TransformRoutineKind(ParseResult &kind, bool &includ
 	include_procedures = keyword != "FUNCTION";
 }
 
+LogicalType PEGTransformerFactory::TransformUntypedFuncArg(PEGTransformer &transformer) {
+	return LogicalType::UNKNOWN;
+}
+
+static bool NamesUnknownType(const LogicalType &type) {
+	if (!type.IsUnbound()) {
+		return false;
+	}
+	auto &name = UnboundType::GetTypeExpression(type)->Cast<TypeExpression>();
+	return name.GetChildren().empty() && name.GetQualifiedName().Path().size() == 1 && name.GetTypeName() == "unknown";
+}
+
 bool PEGTransformerFactory::TransformFunctionArgumentTypes(PEGTransformer &transformer, OptionalParseResult &signature,
                                                            std::vector<LogicalType> &types) {
 	if (!signature.HasResult()) {
@@ -625,10 +637,19 @@ bool PEGTransformerFactory::TransformFunctionArgumentTypes(PEGTransformer &trans
 			if (mode.HasResult() && transformer.Transform<char>(mode.GetResult()) == 'o') {
 				continue;
 			}
-			types.push_back(transformer.Transform<LogicalType>(parts.GetChild(parts.GetChildren().size() - 1)));
+			auto type = transformer.Transform<LogicalType>(parts.GetChild(parts.GetChildren().size() - 1));
+			types.push_back(NamesUnknownType(type) ? LogicalType::UNKNOWN : std::move(type));
 		}
 	}
 	return true;
+}
+
+ObjectReference PEGTransformerFactory::TransformRoutineReference(PEGTransformer &transformer, ParseResult &routine) {
+	auto &parts = routine.Cast<ListParseResult>();
+	ObjectReference result {transformer.Transform<QualifiedName>(parts.GetChild(0))};
+	result.has_func_args =
+	    TransformFunctionArgumentTypes(transformer, parts.Child<OptionalParseResult>(1), result.func_parameters);
+	return result;
 }
 
 std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformAlterFunctionAttributesStmt(PEGTransformer &transformer,

@@ -17,7 +17,7 @@ INSERT INTO t VALUES (1), (2), (3);
 # Use a mix of insert/update/delete so all undo entry types must be reverted.
 
 statement ok
-SET debug_force_commit_failure=true;
+SET sdb_faults = 'force_commit_failure';
 
 statement ok
 BEGIN
@@ -35,7 +35,7 @@ statement error Forced commit failure
 COMMIT
 
 statement ok
-SET debug_force_commit_failure=false;
+SET sdb_faults = '-force_commit_failure';
 
 # the entire transaction was reverted - the original rows are unchanged
 query
@@ -68,7 +68,7 @@ statement ok
 CREATE INDEX indexed_t_b ON indexed_t(b)
 
 statement ok
-SET debug_force_commit_failure=true;
+SET sdb_faults = 'force_commit_failure';
 
 statement ok
 BEGIN
@@ -80,7 +80,7 @@ statement error Forced commit failure
 COMMIT
 
 statement ok
-SET debug_force_commit_failure=false;
+SET sdb_faults = '-force_commit_failure';
 
 query
 SELECT a, b FROM indexed_t ORDER BY a
@@ -97,7 +97,7 @@ SELECT a FROM indexed_t WHERE b = 20
 # --- commit fails AND RevertCommit also fails: the database is invalidated instead of crashing ---
 
 statement ok
-SET debug_force_commit_failure=true;
+SET sdb_faults = 'force_commit_failure';
 
 onlyif duckdb
 statement ok

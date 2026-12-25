@@ -60,7 +60,7 @@ static std::unique_ptr<FunctionData> RegisterExternalResourceTypeBind(ClientCont
 	// enforces the same invariants for extensions registering types directly.
 
 	return_types.emplace_back(LogicalType::BOOLEAN);
-	names.emplace_back("Success");
+	names.emplace_back("success");
 	return std::move(result);
 }
 

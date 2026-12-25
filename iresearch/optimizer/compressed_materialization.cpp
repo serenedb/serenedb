@@ -876,6 +876,9 @@ std::unique_ptr<BaseStatistics> CMHelper::CreateStringCompressStats(const BaseSt
 
 	auto min_string = StringStats::Min(stats);
 	auto max_string = StringStats::Max(stats);
+	if (max_string.empty() && StringStats::GetMaxType(stats) != StringStatsType::EXACT_STATS) {
+		return compress_stats.ToUnique();
+	}
 
 	uint8_t min_numeric = 0;
 	if (max_string_length != 0 && !min_string.empty()) {

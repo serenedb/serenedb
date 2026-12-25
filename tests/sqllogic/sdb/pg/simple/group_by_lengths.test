@@ -137,3 +137,36 @@ groups	mismatches
 
 statement ok
 DROP TABLE gbl;
+
+
+# statistics keep the first 12 bytes of a string: nothing is known about a slice behind them
+statement ok
+CREATE TABLE gbl_urls (c TEXT) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO gbl_urls SELECT 'https://www.' || chr((97 + i % 26)::INT) || 'site.org/' || i FROM range(20000) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) gbl_urls;
+
+
+query
+SELECT count(*) AS groups, sum(n) AS rows, min(s) AS lo, max(s) AS hi
+FROM (SELECT substring(c, 13, 1) AS s, count(*) AS n FROM gbl_urls GROUP BY 1);
+----
+groups	rows	lo	hi
+26	20000	a	z
+
+
+query
+SELECT count(*) AS groups, sum(n) AS rows, min(s) AS lo, max(s) AS hi
+FROM (SELECT substring(c, 12, 1) AS s, count(*) AS n FROM gbl_urls GROUP BY 1);
+----
+groups	rows	lo	hi
+1	20000	.	.
+
+
+statement ok
+DROP TABLE gbl_urls;

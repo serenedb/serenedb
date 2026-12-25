@@ -19,21 +19,21 @@ public:
 	static constexpr const LogicalOperatorType TYPE = LogicalOperatorType::LOGICAL_DISCONNECT;
 
 public:
-	explicit LogicalDisconnect(unique_ptr<DisconnectInfo> info);
+	explicit LogicalDisconnect(std::unique_ptr<DisconnectInfo> info);
 	~LogicalDisconnect() override;
 
-	unique_ptr<DisconnectInfo> info;
+	std::unique_ptr<DisconnectInfo> info;
 
 public:
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<LogicalOperator> Deserialize(Deserializer &deserializer);
+	static std::unique_ptr<LogicalOperator> Deserialize(Deserializer &deserializer);
 	idx_t EstimateCardinality(ClientContext &context) override;
 
 protected:
 	void ResolveTypes() override;
 
 private:
-	explicit LogicalDisconnect(unique_ptr<ParseInfo> info);
+	explicit LogicalDisconnect(std::unique_ptr<ParseInfo> info);
 };
 
 } // namespace duckdb

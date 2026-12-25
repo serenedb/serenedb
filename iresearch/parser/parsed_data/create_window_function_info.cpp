@@ -12,8 +12,8 @@ CreateWindowFunctionInfo::CreateWindowFunctionInfo(WindowFunctionSet set)
 	internal = true;
 }
 
-unique_ptr<CreateInfo> CreateWindowFunctionInfo::Copy() const {
-	auto result = make_uniq<CreateWindowFunctionInfo>(functions);
+std::unique_ptr<CreateInfo> CreateWindowFunctionInfo::Copy() const {
+	auto result = std::make_unique<CreateWindowFunctionInfo>(functions);
 	CopyFunctionProperties(*result);
 	return std::move(result);
 }

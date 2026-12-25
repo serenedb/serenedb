@@ -23,20 +23,20 @@
 #include <absl/synchronization/mutex.h>
 
 #include <cstdint>
-#include <deque>
 #include <iresearch/catalog/catalog_search_path.hpp>
 #include <iresearch/catalog/job_schedule.hpp>
 #include <iresearch/catalog/schema_info.hpp>
 #include <iresearch/common/error_data.hpp>
 #include <iresearch/common/identifier.hpp>
 #include <iresearch/common/optional_ptr.hpp>
-#include <iresearch/common/shared_ptr.hpp>
 #include <iresearch/common/types/timestamp.hpp>
 #include <iresearch/main/attached_database.hpp>
 #include <memory>
 #include <string>
 #include <vector>
 #include <yaclib/algo/wait_group.hpp>
+
+#include "utils/run_history.h"
 
 namespace duckdb {
 
@@ -49,9 +49,12 @@ namespace sdb::catalog {
 class JobCatalogEntry;
 
 }  // namespace sdb::catalog
-namespace sdb {
+namespace irs {
 
 class Runtime;
+
+}  // namespace irs
+namespace sdb {
 
 void VerifySchedule(const duckdb::JobSchedule& schedule);
 
@@ -81,34 +84,31 @@ struct JobStatus {
 struct JobDefinition {
   duckdb::idx_t database_oid = 0;
   duckdb::Identifier catalog;
-  duckdb::shared_ptr<duckdb::SchemaInfo> schema;
+  std::shared_ptr<duckdb::SchemaInfo> schema;
   duckdb::Identifier name;
   duckdb::idx_t oid = 0;
   duckdb::idx_t owner = 0;
-  std::shared_ptr<
-    const duckdb::vector<duckdb::unique_ptr<duckdb::SQLStatement>>>
+  std::shared_ptr<const std::vector<std::unique_ptr<duckdb::SQLStatement>>>
     body;
 };
 
 struct JobState {
   absl::Mutex mutex;
-  duckdb::shared_ptr<duckdb::AttachedDatabase> temporary ABSL_GUARDED_BY(mutex);
+  std::shared_ptr<duckdb::AttachedDatabase> temporary ABSL_GUARDED_BY(mutex);
   duckdb::idx_t session_database = 0;
-  duckdb::vector<duckdb::CatalogSearchEntry> session_path;
+  std::vector<duckdb::CatalogSearchEntry> session_path;
   JobDefinition definition;
   JobStatus status;
   uint64_t timer = 0;
   bool dropped = false;
-  std::vector<duckdb::shared_ptr<duckdb::ClientContext>> contexts;
+  std::vector<std::shared_ptr<duckdb::ClientContext>> contexts;
 };
 
 class JobScheduler final {
  public:
-  static constexpr size_t kDefaultHistorySize = 1024;
-
   static JobScheduler* Instance() noexcept { return gInstance; }
 
-  explicit JobScheduler(Runtime& runtime);
+  explicit JobScheduler(irs::Runtime& runtime);
   ~JobScheduler();
 
   void Schedule(catalog::JobCatalogEntry& job);
@@ -123,14 +123,12 @@ class JobScheduler final {
   duckdb::ErrorData RunBody(std::shared_ptr<JobState> state, JobDefinition job,
                             duckdb::optional_ptr<duckdb::ClientContext> caller,
                             uint64_t timer);
-  void TrimHistory(size_t size) ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
 
   inline static JobScheduler* gInstance = nullptr;
 
-  Runtime& _runtime;
+  irs::Runtime& _runtime;
   yaclib::WaitGroup<> _runs{1};
-  absl::Mutex _mutex;
-  std::deque<JobRunRecord> _history ABSL_GUARDED_BY(_mutex);
+  utils::RunHistory<JobRunRecord> _history;
 };
 
 }  // namespace sdb

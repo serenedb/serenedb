@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include "iresearch/common/unordered_set.hpp"
+#include "iresearch/utils/containers/node_hash_set.hpp"
 #include "iresearch/planner/bound_constraint.hpp"
 #include "iresearch/common/index_map.hpp"
 
@@ -19,7 +19,7 @@ public:
 	static constexpr const ConstraintType TYPE = ConstraintType::UNIQUE;
 
 public:
-	BoundUniqueConstraint(vector<PhysicalIndex> keys_p, physical_index_set_t key_set_p, const bool is_primary_key)
+	BoundUniqueConstraint(std::vector<PhysicalIndex> keys_p, physical_index_set_t key_set_p, const bool is_primary_key)
 	    : BoundConstraint(ConstraintType::UNIQUE), keys(std::move(keys_p)), key_set(std::move(key_set_p)),
 	      is_primary_key(is_primary_key) {
 #ifdef DEBUG
@@ -31,15 +31,15 @@ public:
 	}
 
 	//! The keys that define the unique constraint.
-	vector<PhysicalIndex> keys;
+	std::vector<PhysicalIndex> keys;
 	//! The same keys but stored as an unordered set.
 	physical_index_set_t key_set;
 	//! Whether this is a PRIMARY KEY constraint, or a UNIQUE constraint.
 	bool is_primary_key;
 
 public:
-	unique_ptr<BoundConstraint> Copy() const override {
-		return make_uniq<BoundUniqueConstraint>(keys, key_set, is_primary_key);
+	std::unique_ptr<BoundConstraint> Copy() const override {
+		return std::make_unique<BoundUniqueConstraint>(keys, key_set, is_primary_key);
 	}
 };
 

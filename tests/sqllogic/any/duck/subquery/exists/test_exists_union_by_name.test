@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3043
 show-column-names false
 
 # description: Test exists subquery with union by name
@@ -10,18 +9,19 @@ SET SESSION preserve_insertion_order = true;
 statement ok
 create table all_types as select * exclude(small_enum, medium_enum, large_enum) from test_all_types() limit 0;
 
+# the quoted names are test_all_types()'s in lower case: serened matches a quoted name exactly, as PostgreSQL does
 statement ok
 SELECT (
       EXISTS(
           (
               SELECT
-                  DISTINCT outer_alltypes."BIGINT", outer_alltypes."INT"
+                  DISTINCT outer_alltypes."bigint", outer_alltypes."int"
               FROM all_types inner_alltypes_1
-              WHERE inner_alltypes_1."BIGINT" GROUP BY NULL
+              WHERE inner_alltypes_1."bigint" GROUP BY NULL
           )
           UNION BY NAME
           (
-              SELECT inner2."FLOAT" from all_types inner2
+              SELECT inner2."float" from all_types inner2
           )
       ) IS DISTINCT FROM outer_alltypes."struct"
   )

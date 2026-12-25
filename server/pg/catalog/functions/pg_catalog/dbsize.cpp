@@ -20,6 +20,7 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/functional/function_ref.h>
+#include <absl/numeric/int128.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
@@ -28,10 +29,12 @@
 #include <iresearch/catalog/catalog_entry/database_entry.hpp>
 #include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
 #include <iresearch/common/types/cast_helpers.hpp>
+#include <iresearch/common/types/decimal.hpp>
 #include <iresearch/common/vector_operations/unary_executor.hpp>
 #include <iresearch/main/attached_database.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/parser/constraints/unique_constraint.hpp>
+#include <iresearch/pg/types/logical.hpp>
 #include <iresearch/storage/database_size.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -56,8 +59,9 @@
 #include "pg/catalog/oids.h"
 #include "pg/catalog/utils/lookup.h"
 #include "pg/connection_context.h"
-#include "pg/types/logical.h"
 #include "search/store.h"
+
+using irs::pg::OID;
 
 namespace sdb::pg {
 namespace {
@@ -72,7 +76,7 @@ int64_t SearchTableBytes(const catalog::SearchTableEntry& table) {
 void VisitEntries(duckdb::ClientContext& context, duckdb::Catalog& catalog,
                   duckdb::CatalogType type, std::string_view only_schema,
                   absl::FunctionRef<void(duckdb::CatalogEntry&)> callback) {
-  std::vector<duckdb::reference<duckdb::CatalogEntry>> entries;
+  std::vector<std::reference_wrapper<duckdb::CatalogEntry>> entries;
   for (auto& schema : catalog.GetSchemas(context)) {
     if (!only_schema.empty() && schema.get().name != only_schema) {
       continue;
@@ -351,12 +355,12 @@ void TablespaceLocationFunction(duckdb::DataChunk& args,
   const auto transaction = cluster.GetCatalogTransaction(*session.context);
   duckdb::UnaryExecutor::Execute<int64_t, duckdb::string_t>(
     args.data[0], result, args.size(),
-    [&](int64_t oid) -> duckdb::optional<duckdb::string_t> {
+    [&](int64_t oid) -> std::optional<duckdb::string_t> {
       const auto tablespace = cluster.FindIn<catalog::TablespaceCatalogEntry>(
         transaction, oid == 0 ? SessionTablespace(session)
                               : static_cast<duckdb::idx_t>(oid));
       if (!tablespace) {
-        return duckdb::nullopt;
+        return std::nullopt;
       }
       return duckdb::StringVector::AddString(result, tablespace->Location());
     });
@@ -365,11 +369,14 @@ void TablespaceLocationFunction(duckdb::DataChunk& args,
 struct SizeUnit {
   std::string_view name;
   int32_t bits;
+  uint32_t limit;
+  bool round;
 };
 
 constexpr SizeUnit kSizeUnits[] = {
-  {"bytes", 0}, {"kB", 10}, {"MB", 20}, {"GB", 30},
-  {"TB", 40},   {"PB", 50}, {"B", 0},
+  {"bytes", 0, 10 * 1024, false},  {"kB", 10, 20 * 1024 - 1, true},
+  {"MB", 20, 20 * 1024 - 1, true}, {"GB", 30, 20 * 1024 - 1, true},
+  {"TB", 40, 20 * 1024 - 1, true}, {"PB", 50, 20 * 1024 - 1, true},
 };
 
 constexpr int64_t kMaxSizeExponent = std::numeric_limits<int32_t>::max() / 2;
@@ -518,7 +525,9 @@ int64_t SizeBytes(std::string_view text) {
     const auto* found = absl::c_find_if(kSizeUnits, [&](const SizeUnit& size) {
       return absl::EqualsIgnoreCase(size.name, unit);
     });
-    if (found == std::end(kSizeUnits)) {
+    if (found != std::end(kSizeUnits)) {
+      bits = found->bits;
+    } else if (!absl::EqualsIgnoreCase(unit, "B")) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
         ERR_MSG("invalid size: \"", text, "\""),
@@ -526,7 +535,6 @@ int64_t SizeBytes(std::string_view text) {
         ERR_HINT("Valid units are \"bytes\", \"B\", \"kB\", \"MB\", \"GB\", "
                  "\"TB\", and \"PB\"."));
     }
-    bits = found->bits;
   }
   const auto magnitude = RoundedMagnitude(number, bits);
   const auto limit =
@@ -547,10 +555,93 @@ void SizeBytesFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
     [](duckdb::string_t text) { return SizeBytes(text.AsView()); });
 }
 
+absl::int128 Magnitude(absl::int128 value) {
+  return value < 0 ? -value : value;
+}
+
+std::string SizePretty(absl::int128 size) {
+  for (size_t i = 0;; ++i) {
+    const auto& unit = kSizeUnits[i];
+    if (i + 1 == std::size(kSizeUnits) || Magnitude(size) < unit.limit) {
+      if (unit.round) {
+        size = (size + (size < 0 ? -1 : 1)) / 2;
+      }
+      return absl::StrCat(duckdb::hugeint_t::FromInt128(size).ToString(), " ",
+                          unit.name);
+    }
+    const auto& next = kSizeUnits[i + 1];
+    size /= absl::int128{1}
+            << (next.bits - unit.bits - next.round + unit.round);
+  }
+}
+
+void SizePrettyFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
+                        duckdb::Vector& result) {
+  duckdb::UnaryExecutor::Execute<int64_t, duckdb::string_t>(
+    args.data[0], result, args.size(), [&](int64_t size) {
+      return duckdb::StringVector::AddString(result, SizePretty(size));
+    });
+}
+
+template<typename T>
+void DecimalSizePrettyFunction(duckdb::DataChunk& args,
+                               duckdb::ExpressionState&,
+                               duckdb::Vector& result) {
+  uint8_t width;
+  uint8_t scale;
+  args.data[0].GetType().GetDecimalProperties(width, scale);
+  absl::int128 factor = 1;
+  for (uint8_t i = 0; i < scale; ++i) {
+    factor *= 10;
+  }
+  duckdb::UnaryExecutor::Execute<T, duckdb::string_t>(
+    args.data[0], result, args.size(), [&](T value) {
+      absl::int128 raw;
+      if constexpr (std::is_same_v<T, duckdb::hugeint_t>) {
+        raw = value.ToInt128();
+      } else {
+        raw = value;
+      }
+      const auto integral = raw / factor;
+      if (Magnitude(integral) < kSizeUnits[0].limit) {
+        return duckdb::StringVector::AddString(
+          result, absl::StrCat(duckdb::Decimal::ToString(value, width, scale),
+                               " ", kSizeUnits[0].name));
+      }
+      return duckdb::StringVector::AddString(result, SizePretty(integral));
+    });
+}
+
+std::unique_ptr<duckdb::FunctionData> BindDecimalSizePretty(
+  duckdb::BindScalarFunctionInput& input) {
+  auto& function = input.GetBoundFunction();
+  uint8_t width;
+  uint8_t scale;
+  input.GetArguments()[0]->GetReturnType().GetDecimalProperties(width, scale);
+  const auto type = duckdb::LogicalType::DECIMAL(width, scale);
+  function.GetArguments()[0] = type;
+  switch (type.InternalType()) {
+    case duckdb::PhysicalType::INT16:
+      function.SetFunctionCallback(DecimalSizePrettyFunction<int16_t>);
+      break;
+    case duckdb::PhysicalType::INT32:
+      function.SetFunctionCallback(DecimalSizePrettyFunction<int32_t>);
+      break;
+    case duckdb::PhysicalType::INT64:
+      function.SetFunctionCallback(DecimalSizePrettyFunction<int64_t>);
+      break;
+    default:
+      function.SetFunctionCallback(
+        DecimalSizePrettyFunction<duckdb::hugeint_t>);
+      break;
+  }
+  return nullptr;
+}
+
 }  // namespace
 
-void RegisterDbsizeFunctions(duckdb::ExtensionLoader& loader) {
-  const auto regclass = REGCLASS();
+void RegisterDbsizeFunctions(duckdb::BuiltinFunctions& loader) {
+  const auto regclass = irs::pg::REGCLASS();
   const auto text = duckdb::LogicalType::VARCHAR;
   const auto int8 = duckdb::LogicalType::BIGINT;
   const std::string_view pg_catalog = irs::StaticStrings::kPgCatalogSchema;
@@ -594,6 +685,14 @@ void RegisterDbsizeFunctions(duckdb::ExtensionLoader& loader) {
   size_bytes.SetFallible();
   RegisterScalar(loader, pg_catalog, "pg_size_bytes",
                  duckdb::FunctionStability::CONSISTENT, nullptr, {size_bytes});
+  RegisterScalar(loader, pg_catalog, "pg_size_pretty",
+                 duckdb::FunctionStability::CONSISTENT, nullptr,
+                 {duckdb::ScalarFunction{{int8}, text, SizePrettyFunction},
+                  duckdb::ScalarFunction{
+                    {duckdb::LogicalType{duckdb::LogicalTypeId::DECIMAL}},
+                    text,
+                    nullptr,
+                    BindDecimalSizePretty}});
   duckdb::ScalarFunction tablespace_by_oid{
     {OID()}, int8, TablespaceSizeFunction<int64_t>};
   tablespace_by_oid.SetFallible();

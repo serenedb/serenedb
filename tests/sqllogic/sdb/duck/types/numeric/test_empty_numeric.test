@@ -1,0 +1,22 @@
+show-column-names false
+
+# description: Test empty numeric
+
+statement ok
+CREATE TABLE numerics(i NUMERIC(), j NUMERIC)
+
+statement ok
+INSERT INTO numerics VALUES (0176030871715840, 2.2)
+
+# serened's DECIMAL without a width is DECIMAL(38,10), as its docs say; DuckDB's is DECIMAL(18,3)
+query
+SELECT * FROM numerics
+----
+176030871715840.0000000000	2.2000000000
+
+# Test cast
+# as above
+query
+SELECT 1.25::FLOAT::NUMERIC, 1.25::FLOAT::NUMERIC()
+----
+1.2500000000	1.2500000000

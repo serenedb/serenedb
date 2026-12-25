@@ -22,8 +22,12 @@ statement ok
 COPY (SELECT i AS id, 'doc ' || i AS body FROM range(10, 20) t(i)) TO '${__TEST_DIR__}/ivbc_2.parquet' (FORMAT parquet);
 
 
+statement ok
+REINDEX INDEX ivbc_idx;
+
+
 query
-SELECT action FROM sdb_reindex('ivbc_idx');
+SELECT action FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'ivbc_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action
 delta
@@ -33,8 +37,12 @@ statement ok
 COPY (SELECT i AS id, 'doc ' || i AS body FROM range(20, 30) t(i)) TO '${__TEST_DIR__}/ivbc_3.parquet' (FORMAT parquet);
 
 
+statement ok
+REINDEX INDEX ivbc_idx;
+
+
 query
-SELECT action FROM sdb_reindex('ivbc_idx');
+SELECT action FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'ivbc_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action
 delta
@@ -44,8 +52,12 @@ statement ok
 COPY (SELECT i AS id, 'doc ' || i AS body FROM range(30, 40) t(i)) TO '${__TEST_DIR__}/ivbc_4.parquet' (FORMAT parquet);
 
 
+statement ok
+REINDEX INDEX ivbc_idx;
+
+
 query
-SELECT action FROM sdb_reindex('ivbc_idx');
+SELECT action FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'ivbc_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action
 delta

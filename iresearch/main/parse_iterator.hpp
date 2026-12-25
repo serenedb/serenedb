@@ -8,9 +8,9 @@
 
 #pragma once
 
-#include "iresearch/common/string.hpp"
-#include "iresearch/common/unique_ptr.hpp"
-#include "iresearch/common/vector.hpp"
+#include <string>
+#include <memory>
+#include <vector>
 #include "iresearch/parser/peg/matcher_token.hpp"
 
 namespace duckdb {
@@ -47,7 +47,7 @@ public:
 
 	//! Returns the next buffered statement and clears the buffer. Returns nullptr if no
 	//! statement is buffered — the caller should call Peek() first.
-	DUCKDB_API unique_ptr<SQLStatement> GetStatement();
+	DUCKDB_API std::unique_ptr<SQLStatement> GetStatement();
 
 	//! Grammar-free predicate: does another statement remain in the input? Unlike Peek() this never
 	//! invokes the parser (only tokenizes / walks the token cursor, skipping separators), so it never
@@ -59,22 +59,23 @@ public:
 	DUCKDB_API ClientContext &GetClientContext();
 
 private:
-	//! Tokenize the full input once (grammar-free); no-op if already tokenized.
+	//! Tokenize the full input once; no-op if already tokenized.
 	void EnsureTokenized();
 
 private:
 	ClientContext &context;
 	std::string_view sql;
-	vector<char> stripped;
+	std::vector<char> stripped;
 	//! Parser instance kept alive across Peek calls so its PEG matcher / transformer caches
 	//! stay warm. Constructed lazily on the first Peek.
-	unique_ptr<Parser> parser;
-	vector<MatcherToken> tokens;
+	std::unique_ptr<Parser> parser;
+	std::vector<MatcherToken> tokens;
 	//! Tokenized view of `sql` and its current position. Populated once on the first Peek.
-	unique_ptr<TokenIterator> token_iterator;
+	std::unique_ptr<TokenIterator> token_iterator;
+	idx_t next_statement_offset = 0;
 	//! Single-statement buffer holding the result of the most recent Peek. Cleared by
 	//! GetStatement.
-	unique_ptr<SQLStatement> current_statement;
+	std::unique_ptr<SQLStatement> current_statement;
 	//! Once Peek determines there are no more statements (cursor past end of tokens), we stay
 	//! exhausted; subsequent Peek calls return false without re-invoking the parser.
 	bool exhausted = false;

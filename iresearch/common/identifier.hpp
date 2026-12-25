@@ -9,22 +9,22 @@
 #pragma once
 
 #include "iresearch/common/constants.hpp"
-#include "iresearch/common/unordered_map.hpp"
-#include "iresearch/common/unordered_set.hpp"
-#include "iresearch/common/string.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/containers/node_hash_set.hpp"
+#include <string>
 #include "iresearch/common/string_util.hpp"
-#include "iresearch/common/map.hpp"
-#include "iresearch/common/vector.hpp"
+#include <map>
+#include <vector>
 
 #include <absl/hash/hash.h>
+#include <absl/strings/match.h>
+#include <absl/strings/str_cat.h>
 #include <concepts>
-#include <iosfwd>
 #include <string_view>
 
 namespace duckdb {
 
 //! An Identifier represents a SQL identifier (e.g. a column name, table name, alias, ...).
-//! Unlike a regular string, identifiers compare case-insensitively (using StringUtil::CIEquals).
 //! Internally the identifier is stored as-is (preserving the original casing), but all comparisons,
 //! hashing and ordering are case-insensitive.
 class Identifier {
@@ -35,9 +35,9 @@ public:
 	}
 	//! Construction from a runtime string is explicit: an Identifier carries case-insensitive semantics, so
 	//! promoting a runtime string must be a deliberate choice at the call site.
-	explicit Identifier(const string &str) : value(str) {
+	explicit Identifier(const std::string &str) : value(str) {
 	}
-	explicit Identifier(string &&str) : value(std::move(str)) {
+	explicit Identifier(std::string &&str) : value(std::move(str)) {
 	}
 	//! Construction from a string view is also explicit to be safe
 	explicit Identifier(const std::string_view str) : value(str) {
@@ -62,12 +62,12 @@ public:
 
 	//! Conversion back to a string is explicit: it discards the case-insensitive semantics, so callers must opt in
 	//! (use GetIdentifierName() for the raw value). Keeping this explicit is what makes the Identifier type safe.
-	explicit operator const string &() const {
+	explicit operator const std::string &() const {
 		return value;
 	}
 
 	//! The raw underlying string (preserving original casing)
-	const string &GetIdentifierName() const {
+	const std::string &GetIdentifierName() const {
 		return value;
 	}
 
@@ -86,12 +86,12 @@ public:
 
 	//! Whether the identifier starts with the given prefix (case-insensitive)
 	bool StartsWith(std::string_view prefix) const {
-		return StringUtil::CIStartsWith(value, prefix);
+		return absl::StartsWithIgnoreCase(value, prefix);
 	}
 
 	//! Whether the identifier ends with the given suffix (case-insensitive)
 	bool EndsWith(std::string_view suffix) const {
-		return StringUtil::CIEndsWith(value, suffix);
+		return absl::EndsWithIgnoreCase(value, suffix);
 	}
 
 	//! Case-insensitive hash of the identifier
@@ -101,10 +101,10 @@ public:
 
 	//! Equality (case-insensitive)
 	friend bool operator==(const Identifier &a, const Identifier &b) {
-		return StringUtil::CIEquals(a.value, b.value);
+		return absl::EqualsIgnoreCase(a.value, b.value);
 	}
 	friend bool operator==(const Identifier &a, const std::convertible_to<std::string_view> auto &b) {
-		return StringUtil::CIEquals(a.value, b);
+		return absl::EqualsIgnoreCase(a.value, b);
 	}
 
 	//! Ordering (case-insensitive)
@@ -113,7 +113,13 @@ public:
 	}
 
 private:
-	string value;
+	std::string value;
+};
+
+struct IdentifierNameFormatter {
+	void operator()(std::string *out, const Identifier &identifier) const {
+		out->append(identifier.GetIdentifierName());
+	}
 };
 
 class IdentifierRef {
@@ -126,8 +132,8 @@ public:
 		return *this;
 	}
 
-	operator string() const { // NOLINT: allow implicit conversion to string
-		return string(value);
+	operator std::string() const { // NOLINT: allow implicit conversion to string
+		return std::string(value);
 	}
 
 	operator Identifier() const { // NOLINT: allow implicit conversion to Identifier
@@ -138,10 +144,6 @@ public:
 		return value;
 	}
 
-	friend std::ostream &operator<<(std::ostream &os, const IdentifierRef &id) {
-		return os << id.value;
-	}
-
 private:
 	std::string_view value;
 };
@@ -149,34 +151,31 @@ private:
 //! Generate an internal name: the given prefix followed by a random UUID
 Identifier GenerateInternalName(const char *prefix);
 
-//! Streaming an identifier writes its raw name (without quotes) - this mirrors writing the underlying string
-DUCKDB_API std::ostream &operator<<(std::ostream &os, const Identifier &id);
-
 //! String concatenation (std::operator+ is a template and cannot use the implicit conversion, so we provide our own)
-inline string operator+(const Identifier &a, const string &b) {
-	return a.GetIdentifierName() + b;
+inline std::string operator+(const Identifier &a, const std::string &b) {
+	return absl::StrCat(a.GetIdentifierName(), b);
 }
-inline string operator+(const string &a, const Identifier &b) {
-	return a + b.GetIdentifierName();
+inline std::string operator+(const std::string &a, const Identifier &b) {
+	return absl::StrCat(a, b.GetIdentifierName());
 }
-inline string operator+(const Identifier &a, const char *b) {
-	return a.GetIdentifierName() + b;
+inline std::string operator+(const Identifier &a, const char *b) {
+	return absl::StrCat(a.GetIdentifierName(), b);
 }
-inline string operator+(const char *a, const Identifier &b) {
-	return a + b.GetIdentifierName();
+inline std::string operator+(const char *a, const Identifier &b) {
+	return absl::StrCat(a, b.GetIdentifierName());
 }
-inline string operator+(const Identifier &a, const Identifier &b) {
-	return a.GetIdentifierName() + b.GetIdentifierName();
+inline std::string operator+(const Identifier &a, const Identifier &b) {
+	return absl::StrCat(a.GetIdentifierName(), b.GetIdentifierName());
 }
-inline string operator+(const Identifier &a, char b) {
-	return a.GetIdentifierName() + b;
+inline std::string operator+(const Identifier &a, char b) {
+	return absl::StrCat(a.GetIdentifierName(), std::string_view(&b, 1));
 }
-inline string operator+(char a, const Identifier &b) {
-	return a + b.GetIdentifierName();
+inline std::string operator+(char a, const Identifier &b) {
+	return absl::StrCat(std::string_view(&a, 1), b.GetIdentifierName());
 }
 
 //! Appending an identifier to a string appends the raw name
-inline string &operator+=(string &a, const Identifier &b) {
+inline std::string &operator+=(std::string &a, const Identifier &b) {
 	a += b.GetIdentifierName();
 	return a;
 }
@@ -212,7 +211,7 @@ struct IdentifierEquality {
 
 	bool operator()(const auto &a, const auto &b) const {
 		return case_sensitive ? IdentifierView(a) == IdentifierView(b)
-		                      : StringUtil::CIEquals(IdentifierView(a), IdentifierView(b));
+		                      : absl::EqualsIgnoreCase(IdentifierView(a), IdentifierView(b));
 	}
 
 	bool case_sensitive = false;
@@ -234,16 +233,16 @@ struct IdentifierCompare {
 };
 
 template <typename T>
-using identifier_map_t = unordered_map<Identifier, T, IdentifierHashFunction, IdentifierEquality>;
+using identifier_map_t = irs::containers::NodeHashMap<Identifier, T, IdentifierHashFunction, IdentifierEquality>;
 
-using identifier_set_t = unordered_set<Identifier, IdentifierHashFunction, IdentifierEquality>;
+using identifier_set_t = irs::containers::NodeHashSet<Identifier, IdentifierHashFunction, IdentifierEquality>;
 
 template <typename T>
-using identifier_tree_t = map<Identifier, T, IdentifierCompare>;
+using identifier_tree_t = std::map<Identifier, T, IdentifierCompare>;
 
 //! Helper to convert a vector of identifiers to a vector of (raw) strings (for interop with string-based APIs)
-inline vector<string> IdentifiersToStrings(const vector<Identifier> &identifiers) {
-	vector<string> result;
+inline std::vector<std::string> IdentifiersToStrings(const std::vector<Identifier> &identifiers) {
+	std::vector<std::string> result;
 	result.reserve(identifiers.size());
 	for (auto &identifier : identifiers) {
 		result.push_back(identifier.GetIdentifierName());
@@ -252,8 +251,8 @@ inline vector<string> IdentifiersToStrings(const vector<Identifier> &identifiers
 }
 
 //! Helper to convert a vector of (raw) strings to a vector of identifiers (to be removed at the end of the rework)
-inline vector<Identifier> StringsToIdentifiers(const vector<string> &strings) {
-	vector<Identifier> result;
+inline std::vector<Identifier> StringsToIdentifiers(const std::vector<std::string> &strings) {
+	std::vector<Identifier> result;
 	result.reserve(strings.size());
 	for (auto &str : strings) {
 		result.emplace_back(str);

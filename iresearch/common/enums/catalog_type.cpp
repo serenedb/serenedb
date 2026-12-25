@@ -5,7 +5,7 @@
 namespace duckdb {
 
 // LCOV_EXCL_START
-string CatalogTypeToString(CatalogType type) {
+std::string_view CatalogTypeToString(CatalogType type) {
 	switch (type) {
 	case CatalogType::COLLATION_ENTRY:
 		return "Collation";
@@ -76,7 +76,7 @@ string CatalogTypeToString(CatalogType type) {
 	return "INVALID";
 }
 
-string CatalogTypeToNoun(CatalogType type) {
+std::string_view CatalogTypeToNoun(CatalogType type) {
 	switch (type) {
 	case CatalogType::TABLE_ENTRY:
 	case CatalogType::VIEW_ENTRY:

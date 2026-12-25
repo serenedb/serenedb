@@ -39,8 +39,8 @@ optional_ptr<LogicalOperator> ProjectionPullup::FindParent(LogicalOperator &targ
 	return nullptr;
 }
 
-void ProjectionPullup::OptimizeBelow(unique_ptr<LogicalOperator> &projection,
-                                     optional_ptr<const vector<ColumnBinding>> child_bindings) {
+void ProjectionPullup::OptimizeBelow(std::unique_ptr<LogicalOperator> &projection,
+                                     optional_ptr<const std::vector<ColumnBinding>> child_bindings) {
 	path.push_back(projection);
 	ProjectionPullup next(optimizer, root, path);
 	next.known_output_of = projection->children[0].get();
@@ -60,7 +60,7 @@ static bool IsChildOf(const LogicalOperator &child, const LogicalOperator &paren
 
 void ProjectionPullup::ReplaceAbove(ColumnBindingReplacer &replacer, LogicalOperator &replaced) {
 	AncestorBindingReplacer ancestors(replacer);
-	reference<LogicalOperator> below(replaced);
+	std::reference_wrapper<LogicalOperator> below(replaced);
 	for (idx_t path_idx = path.size(); path_idx > 0; path_idx--) {
 		auto &above = *path[path_idx - 1].get();
 		if (above.type == LogicalOperatorType::LOGICAL_SECURE_VIEW || !IsChildOf(below, above)) {
@@ -75,7 +75,7 @@ void ProjectionPullup::ReplaceAbove(ColumnBindingReplacer &replacer, LogicalOper
 	ancestors.Verify(*root, replaced);
 }
 
-void ProjectionPullup::InsertProjectionBelowOp(unique_ptr<LogicalOperator> &op, unique_ptr<LogicalOperator> &child,
+void ProjectionPullup::InsertProjectionBelowOp(std::unique_ptr<LogicalOperator> &op, std::unique_ptr<LogicalOperator> &child,
                                                bool reads_by_position) {
 	if (child->type != LogicalOperatorType::LOGICAL_PROJECTION) {
 #ifdef D_ASSERT_IS_ENABLED
@@ -86,7 +86,7 @@ void ProjectionPullup::InsertProjectionBelowOp(unique_ptr<LogicalOperator> &op, 
 		}
 #endif
 		auto proj_index = optimizer.binder.GenerateTableIndex();
-		vector<ColumnBinding> child_bindings;
+		std::vector<ColumnBinding> child_bindings;
 		if (known_output && known_output_of == op.get() && op->type == LogicalOperatorType::LOGICAL_MATERIALIZED_CTE &&
 		    child.get() == op->children[1].get()) {
 			child_bindings = *known_output;
@@ -94,12 +94,12 @@ void ProjectionPullup::InsertProjectionBelowOp(unique_ptr<LogicalOperator> &op, 
 		} else {
 			child_bindings = child->GetColumnBindings();
 		}
-		vector<unique_ptr<Expression>> expressions;
+		std::vector<std::unique_ptr<Expression>> expressions;
 		expressions.reserve(child_bindings.size());
 		for (idx_t col_idx = 0; col_idx < child_bindings.size(); col_idx++) {
-			expressions.push_back(make_uniq<BoundColumnRefExpression>(child->types[col_idx], child_bindings[col_idx]));
+			expressions.push_back(std::make_unique<BoundColumnRefExpression>(child->types[col_idx], child_bindings[col_idx]));
 		}
-		auto new_projection = make_uniq<LogicalProjection>(proj_index, std::move(expressions));
+		auto new_projection = std::make_unique<LogicalProjection>(proj_index, std::move(expressions));
 		if (child->has_estimated_cardinality) {
 			new_projection->SetEstimatedCardinality(child->estimated_cardinality);
 		}
@@ -123,8 +123,8 @@ void ProjectionPullup::InsertProjectionBelowOp(unique_ptr<LogicalOperator> &op, 
 	OptimizeBelow(child, nullptr);
 }
 
-void ProjectionPullup::PullUpColrefProjection(unique_ptr<LogicalOperator> &op, LogicalProjection &proj,
-                                              vector<ColumnBinding> &proj_bindings) {
+void ProjectionPullup::PullUpColrefProjection(std::unique_ptr<LogicalOperator> &op, LogicalProjection &proj,
+                                              std::vector<ColumnBinding> &proj_bindings) {
 	// LOGICAL_DISTINCT sets `everything_referenced = true` in RemoveUnusedColumns
 	// for its subtree. The projection above it acts as a binding barrier; removing
 	// it lets upstream references point past DISTINCT and breaks column pruning
@@ -160,8 +160,8 @@ void ProjectionPullup::PullUpColrefProjection(unique_ptr<LogicalOperator> &op, L
 
 	return;
 }
-void ProjectionPullup::PullUpNonColrefProjection(unique_ptr<LogicalOperator> &op, LogicalProjection &proj,
-                                                 vector<ColumnBinding> &proj_bindings, idx_t pull_up_to_here) {
+void ProjectionPullup::PullUpNonColrefProjection(std::unique_ptr<LogicalOperator> &op, LogicalProjection &proj,
+                                                 std::vector<ColumnBinding> &proj_bindings, idx_t pull_up_to_here) {
 	// Not all expressions are colrefs. We can pull up instead of removing
 	for (idx_t i = 0; i < parents.size(); i++) {
 		LogicalOperator &parent_op = parents[i].get();
@@ -215,7 +215,7 @@ void ProjectionPullup::PullUpNonColrefProjection(unique_ptr<LogicalOperator> &op
 	idx_t next_col = proj.expressions.size();
 	for (idx_t i = 0; i < insert_bindings.size(); i++) {
 		if (existing_bindings.find(insert_bindings[i]) == existing_bindings.end()) {
-			proj.expressions.push_back(make_uniq<BoundColumnRefExpression>(insert_types[i], insert_bindings[i]));
+			proj.expressions.push_back(std::make_unique<BoundColumnRefExpression>(insert_types[i], insert_bindings[i]));
 			replacer.replacement_bindings.emplace_back(insert_bindings[i],
 			                                           ColumnBinding(proj.table_index, ProjectionIndex(next_col)));
 			next_col++;
@@ -239,7 +239,7 @@ void ProjectionPullup::PullUpNonColrefProjection(unique_ptr<LogicalOperator> &op
 	}
 }
 
-void ProjectionPullup::CanPullThrough(column_binding_map_t<unique_ptr<Expression>> &projection_map,
+void ProjectionPullup::CanPullThrough(column_binding_map_t<std::unique_ptr<Expression>> &projection_map,
                                       bool &can_pull_through) {
 	// if expressions in the projections are colrefs, we can always pull it up
 	// if it's not a colref, we can pull it up only if it does not appear in the operator enumerate expressions
@@ -248,8 +248,8 @@ void ProjectionPullup::CanPullThrough(column_binding_map_t<unique_ptr<Expression
 		LogicalOperator &parent_op = parents[parent_idx].get();
 		can_pull_through = true;
 
-		LogicalOperatorVisitor::EnumerateExpressions(parent_op, [&](unique_ptr<Expression> *expr) {
-			ExpressionIterator::EnumerateExpression(*expr, [&](unique_ptr<Expression> &child_expr) {
+		LogicalOperatorVisitor::EnumerateExpressions(parent_op, [&](std::unique_ptr<Expression> *expr) {
+			ExpressionIterator::EnumerateExpression(*expr, [&](std::unique_ptr<Expression> &child_expr) {
 				if (child_expr->GetExpressionClass() != ExpressionClass::BOUND_COLUMN_REF) {
 					return;
 				}
@@ -275,11 +275,11 @@ void ProjectionPullup::CanPullThrough(column_binding_map_t<unique_ptr<Expression
 	}
 }
 
-void ProjectionPullup::Optimize(unique_ptr<LogicalOperator> &op) {
+void ProjectionPullup::Optimize(std::unique_ptr<LogicalOperator> &op) {
 	VisitOperator(op);
 }
 
-void ProjectionPullup::VisitOperator(unique_ptr<LogicalOperator> &op) {
+void ProjectionPullup::VisitOperator(std::unique_ptr<LogicalOperator> &op) {
 	if (!path.empty() && &path.back().get() == &op) {
 		VisitPathOperator(op);
 		return;
@@ -289,7 +289,7 @@ void ProjectionPullup::VisitOperator(unique_ptr<LogicalOperator> &op) {
 	path.pop_back();
 }
 
-void ProjectionPullup::VisitPathOperator(unique_ptr<LogicalOperator> &op) {
+void ProjectionPullup::VisitPathOperator(std::unique_ptr<LogicalOperator> &op) {
 	StackDepth::Check();
 	switch (op->type) {
 	// These operators depend on column order.
@@ -325,14 +325,14 @@ void ProjectionPullup::VisitPathOperator(unique_ptr<LogicalOperator> &op) {
 		parents.push_back(*op);
 		if (comp_join.join_type == JoinType::SEMI || comp_join.join_type == JoinType::ANTI) {
 			// LHS: can pull through
-			VisitChildOfOperatorWithProjectionMap(comp_join.children[0], comp_join.left_projection_map);
+			VisitChild(comp_join, 0);
 
 			// RHS: Cannot pull through. Add a projection "barrier"
 			InsertProjectionBelowOp(op, comp_join.children[1], false);
 		} else {
 			// All other joins: recurse normally on both sides
-			VisitChildOfOperatorWithProjectionMap(comp_join.children[0], comp_join.left_projection_map);
-			VisitChildOfOperatorWithProjectionMap(comp_join.children[1], comp_join.right_projection_map);
+			VisitChild(comp_join, 0);
+			VisitChild(comp_join, 1);
 		}
 
 		PopParents(*op);
@@ -343,8 +343,7 @@ void ProjectionPullup::VisitPathOperator(unique_ptr<LogicalOperator> &op) {
 		parents.push_back(*op);
 
 		// Recurse
-		auto &filter = op->Cast<LogicalFilter>();
-		VisitChildOfOperatorWithProjectionMap(op->children[0], filter.projection_map);
+		VisitChild(*op, 0);
 
 		PopParents(*op);
 		return;
@@ -355,7 +354,7 @@ void ProjectionPullup::VisitPathOperator(unique_ptr<LogicalOperator> &op) {
 		// Check if all expressions are simple column refs
 		// Cannot pull this projection up safely if any expression is not a column ref
 		bool all_column_refs = true;
-		column_binding_map_t<unique_ptr<Expression>> projection_map;
+		column_binding_map_t<std::unique_ptr<Expression>> projection_map;
 		for (idx_t i = 0; i < proj.expressions.size(); i++) {
 			projection_map[proj_bindings[i]] = proj.expressions[i]->Copy();
 			if (proj.expressions[i]->GetExpressionType() != ExpressionType::BOUND_COLUMN_REF) {

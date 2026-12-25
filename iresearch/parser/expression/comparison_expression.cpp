@@ -6,7 +6,7 @@
 namespace duckdb {
 
 bool ComparisonExpression::IsRowConstructor(const ParsedExpression &expression) {
-	reference<const ParsedExpression> current = expression;
+	std::reference_wrapper<const ParsedExpression> current = expression;
 	while (current.get().GetExpressionClass() == ExpressionClass::CAST) {
 		current = current.get().Cast<CastExpression>().Child();
 	}
@@ -30,12 +30,12 @@ ComparisonExpression::ComparisonExpression() : ParsedExpression(ExpressionType::
 ComparisonExpression::ComparisonExpression(ExpressionType type) : ParsedExpression(type, ExpressionClass::COMPARISON) {
 }
 
-ComparisonExpression::ComparisonExpression(ExpressionType type, unique_ptr<ParsedExpression> left,
-                                           unique_ptr<ParsedExpression> right)
+ComparisonExpression::ComparisonExpression(ExpressionType type, std::unique_ptr<ParsedExpression> left,
+                                           std::unique_ptr<ParsedExpression> right)
     : ParsedExpression(type, ExpressionClass::COMPARISON), left(std::move(left)), right(std::move(right)) {
 }
 
-string ComparisonExpression::ToString() const {
+std::string ComparisonExpression::ToString() const {
 	return ToString<ParsedExpression>(type, Left(), Right());
 }
 

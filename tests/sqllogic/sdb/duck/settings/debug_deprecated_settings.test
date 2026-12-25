@@ -21,12 +21,17 @@ SELECT list_count(
     )
 );
 ----
-0
+NULL
 
 query
-SELECT name FROM sdb_settings(debug := true) WHERE name = 'debug_enable_caching_operators';
+SELECT name FROM sdb_settings(debug := true) WHERE name = 'debug_verification_mode';
 ----
-debug_enable_caching_operators
+debug_verification_mode
+
+query
+SELECT name FROM sdb_settings(debug := true) WHERE name = 'debug_iceberg_enable_equality_deletes';
+----
+debug_iceberg_enable_equality_deletes
 
 query
 SELECT count(*) != 0 FROM sdb_settings(debug := true);
@@ -36,4 +41,4 @@ t
 query
 SELECT count(*) != 0 FROM sdb_settings(deprecated := true);
 ----
-t
+f

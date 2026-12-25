@@ -30,7 +30,7 @@
 #include <iresearch/analysis/tokenizer.hpp>
 #include <iresearch/analysis/typed_tokenizer_impl.hpp>
 #include <iresearch/index/segment_session.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <string>
 #include <vector>
 
@@ -118,7 +118,7 @@ TEST(InverterOracleTest, WriteDeterministicIndex) {
   std::filesystem::remove_all(out_dir);
   std::filesystem::create_directories(out_dir);
 
-  ::tests::IndexDir dir{DuckDBEngine::Instance().instance(), out_dir};
+  ::tests::IndexDir dir{irs::Runtime::Get().Db(), out_dir};
   auto writer = dir.Session();
   constexpr field_id kText = 1;
   constexpr field_id kKeyword = 2;

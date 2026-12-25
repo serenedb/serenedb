@@ -18,10 +18,13 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/cleanup/cleanup.h>
+
 #include <atomic>
 #include <iresearch/analysis/tokenizer_pool.hpp>
 #include <iresearch/duckdb.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
+#include <iresearch/runtime/runtime.hpp>
+#include <iresearch/storage/buffer/buffer_pool.hpp>
 #include <span>
 #include <string>
 #include <thread>
@@ -39,10 +42,9 @@ namespace {
 using namespace tests::fuzz;
 using irs::analysis::TokenizerPool;
 
-duckdb::shared_ptr<TokenizerPool> GetPool(duckdb::DatabaseInstance& db,
-                                          std::string_view key,
-                                          const Spec& spec,
-                                          duckdb::ClientContext& ctx) {
+std::shared_ptr<TokenizerPool> GetPool(duckdb::DatabaseInstance& db,
+                                       std::string_view key, const Spec& spec,
+                                       duckdb::ClientContext& ctx) {
   return TokenizerPool::Get(db, key, [&] {
     return ::tests::Bound(spec.config(), duckdb::LogicalType{spec.input}, ctx);
   });
@@ -96,13 +98,20 @@ TEST(TokenizerLifecycle, PooledInstancesStayEquivalent) {
     const auto baseline = Drive(*first, values, layout);
 
     auto* raw = first.get();
+    const auto idle_memory = [] {
+      return duckdb::BufferPool::Get().GetTagMemory(
+        duckdb::MemoryTag::OBJECT_CACHE);
+    };
+    const auto before = idle_memory();
     first.reset();
     ASSERT_EQ(1u, pool->IdleCount());
+    EXPECT_EQ(before + raw->MemoryUsage(), idle_memory());
 
     for (size_t round = 0; round < 3; ++round) {
       const auto borrowed = TokenizerPool::Acquire(pool, *conn.context);
       ASSERT_EQ(raw, borrowed.get())
         << "the pool handed back a different instance";
+      EXPECT_EQ(before, idle_memory());
       const auto after = Drive(*borrowed, values, layout);
       ASSERT_NO_FATAL_FAILURE(
         ExpectSame(baseline, after, "recycled through the pool"));
@@ -115,7 +124,7 @@ TEST(TokenizerLifecycle, PoolCapDropsExcessInstances) {
   duckdb::DuckDB db = ::tests::NewInstance();
   const auto* spec = SelectedSpecs().front();
   auto conn = Connect();
-  const auto pool = duckdb::make_shared_ptr<TokenizerPool>(
+  const auto pool = std::make_shared<TokenizerPool>(
     *db.instance,
     ::tests::Bound(spec->config(), duckdb::LogicalType{spec->input},
                    *conn.context),
@@ -126,6 +135,30 @@ TEST(TokenizerLifecycle, PoolCapDropsExcessInstances) {
   }
   leases.clear();
   EXPECT_EQ(2u, pool->IdleCount());
+}
+
+TEST(TokenizerLifecycle, AnInstanceThePoolCannotChargeIsDropped) {
+  duckdb::DuckDB db = ::tests::NewInstance();
+  auto conn = Connect();
+  auto& root = duckdb::BufferPool::Get().Root();
+  for (const auto* spec : SelectedSpecs()) {
+    const auto pool = std::make_shared<TokenizerPool>(
+      *db.instance,
+      ::tests::Bound(spec->config(), duckdb::LogicalType{spec->input},
+                     *conn.context),
+      1);
+    auto lease = TokenizerPool::Acquire(pool, *conn.context);
+    if (!lease->MemoryUsage()) {
+      continue;
+    }
+    const auto excess = root.Limit() - root.Used() + 1;
+    root.Overdraw(excess);
+    const absl::Cleanup restore = [&] { root.Free(excess); };
+    lease.reset();
+    EXPECT_EQ(0u, pool->IdleCount());
+    return;
+  }
+  FAIL() << "no tokenizer reports its memory";
 }
 
 TEST(TokenizerLifecycle, OnePoolPerDictionaryAcrossThreads) {

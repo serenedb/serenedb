@@ -33,7 +33,7 @@
 namespace sdb::pg {
 namespace {
 
-using Config = duckdb::vector<std::string>;
+using Config = std::vector<std::string>;
 
 struct RoleSettingRow {
   const duckdb::RoleEntry& role;

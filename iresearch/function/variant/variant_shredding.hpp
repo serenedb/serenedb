@@ -5,7 +5,7 @@
 #include "iresearch/common/types/selection_vector.hpp"
 #include "iresearch/common/types/decimal.hpp"
 #include "iresearch/common/types/uuid.hpp"
-#include "iresearch/common/unordered_set.hpp"
+#include "iresearch/utils/containers/node_hash_set.hpp"
 #include "iresearch/function/scalar/variant_utils.hpp"
 
 namespace duckdb {
@@ -29,7 +29,7 @@ public:
 
 	idx_t total_count = 0;
 	//! indices into the top-level 'columns' vector where the stats for the field/element live
-	unordered_map<string, idx_t> field_stats;
+	irs::containers::NodeHashMap<std::string, idx_t> field_stats;
 	idx_t element_stats = DConstants::INVALID_INDEX;
 };
 
@@ -41,7 +41,7 @@ public:
 
 public:
 	VariantColumnStatsData &GetOrCreateElement(idx_t parent_index);
-	VariantColumnStatsData &GetOrCreateField(idx_t parent_index, const string &name);
+	VariantColumnStatsData &GetOrCreateField(idx_t parent_index, const std::string &name);
 
 	VariantColumnStatsData &GetColumnStats(idx_t index);
 	const VariantColumnStatsData &GetColumnStats(idx_t index) const;
@@ -58,7 +58,7 @@ private:
 
 private:
 	//! Nested type analysis
-	vector<VariantColumnStatsData> columns;
+	std::vector<VariantColumnStatsData> columns;
 };
 
 struct VariantShredding {
@@ -71,6 +71,7 @@ public:
 	static LogicalType GetUnshreddedType() {
 		return LogicalType::STRUCT(StructType::GetChildTypes(LogicalType::VARIANT()));
 	}
+	static LogicalType ForcedShreddingType(const std::string &type_name);
 	static void ShredVariantData(const Vector &input, Vector &output, idx_t count);
 	//! Debug/verification helper: shred a (top-level) VARIANT vector in place, deriving the shredding
 	//! schema from the first value (so inconsistent values become partially shredded). No-op if the
@@ -111,8 +112,8 @@ public:
 public:
 	bool ValueIsShredded(UnifiedVariantVectorData &variant, idx_t row, uint32_t values_index);
 	void SetShredded(uint32_t row, uint32_t values_index, uint32_t result_idx);
-	unordered_set<string> ObjectFields() const;
-	virtual const unordered_set<VariantLogicalType> &GetVariantTypes() = 0;
+	irs::containers::NodeHashSet<std::string> ObjectFields() const;
+	virtual const irs::containers::NodeHashSet<VariantLogicalType> &GetVariantTypes() = 0;
 
 public:
 	//! The type the field is shredded on

@@ -20,6 +20,8 @@
 
 #include "iresearch/index/column_extract.hpp"
 
+#include <absl/strings/match.h>
+
 #include <iresearch/common/types/vector.hpp>
 #include <iresearch/common/vector/flat_vector.hpp>
 #include <iresearch/common/vector_operations/vector_operations.hpp>
@@ -40,8 +42,7 @@ size_t FindStructFieldIndex(const duckdb::LogicalType& struct_type,
                             std::string_view field) {
   const auto& fields = duckdb::StructType::GetChildTypes(struct_type);
   for (size_t i = 0; i < fields.size(); ++i) {
-    if (duckdb::StringUtil::CIEquals(field,
-                                     fields[i].first.GetIdentifierName())) {
+    if (absl::EqualsIgnoreCase(field, fields[i].first.GetIdentifierName())) {
       return i;
     }
   }
@@ -134,7 +135,7 @@ void ExtractBinding::Resolve() {
   }
 }
 
-const duckdb::vector<duckdb::VariantPathComponent>& ExtractBinding::Components()
+const std::vector<duckdb::VariantPathComponent>& ExtractBinding::Components()
   const {
   if (!_components_built) {
     _components.reserve(_extract_path.size());
@@ -146,14 +147,14 @@ const duckdb::vector<duckdb::VariantPathComponent>& ExtractBinding::Components()
   return _components;
 }
 
-const duckdb::vector<duckdb::VariantPathComponent>&
+const std::vector<duckdb::VariantPathComponent>&
 ExtractBinding::ComponentsSuffix(size_t skip) const {
   const auto& all = Components();
   if (skip == 0) {
     return all;
   }
   if (skip >= all.size()) {
-    static const duckdb::vector<duckdb::VariantPathComponent> kEmpty;
+    static const std::vector<duckdb::VariantPathComponent> kEmpty;
     return kEmpty;
   }
   if (!_components_suffix_built || _components_suffix_skip != skip) {

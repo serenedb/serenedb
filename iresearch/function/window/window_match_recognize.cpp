@@ -23,6 +23,9 @@
 #include "iresearch/storage/arena_allocator.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
 
+#include <absl/algorithm/container.h>
+#include <absl/strings/match.h>
+
 namespace duckdb {
 
 //! The result's list child, in the order ResultType() declares its fields
@@ -103,30 +106,30 @@ struct WindowMatchRecognizeGlobalState : WindowExecutorGlobalState {
 
 	//! An arena for a thread to fill, owned here so that what it holds survives a cut-short walk
 	ArenaAllocator &SpanArena(ClientContext &client) {
-		lock_guard<mutex> guard(state_lock);
-		span_arenas.push_back(make_uniq<ArenaAllocator>(BufferManager::GetBufferManager(client).GetBufferAllocator()));
+		absl::MutexLock guard(state_lock);
+		span_arenas.push_back(std::make_unique<ArenaAllocator>(BufferManager::GetBufferManager(client).GetBufferAllocator()));
 		return *span_arenas.back();
 	}
 
-	mutex state_lock;
+	absl::Mutex state_lock;
 	//! Set up once; the threads then take partitions from the cursor below
 	bool prepared = false;
 	//! Partitions are independent, so the threads that reach Finalize share them out
-	vector<pair<idx_t, idx_t>> partitions;
-	atomic<idx_t> next_partition {0};
+	std::vector<std::pair<idx_t, idx_t>> partitions;
+	std::atomic<idx_t> next_partition {0};
 	//! The variable that classified each row, written only by the thread that owns the partition
-	vector<idx_t> classifiers;
+	std::vector<idx_t> classifiers;
 	//! Whether the pattern matched each row inside a {- -}, written alongside the classifier above
-	vector<uint8_t> excluded_rows;
+	std::vector<uint8_t> excluded_rows;
 	//! One boolean per symbol per row, filled by Sink over disjoint ranges
-	vector<vector<uint8_t>> condition_values;
+	std::vector<std::vector<uint8_t>> condition_values;
 
 	//! What each symbol reports as its classifier
-	vector<string> classifier_names;
+	std::vector<std::string> classifier_names;
 	//! Where each row's memberships start, and how many there are
-	vector<MatchRecognizeRowSpans> row_spans;
+	std::vector<MatchRecognizeRowSpans> row_spans;
 	//! The arenas the memberships above live in, one per thread that wrote any
-	vector<unique_ptr<ArenaAllocator>> span_arenas;
+	std::vector<std::unique_ptr<ArenaAllocator>> span_arenas;
 };
 
 LogicalType WindowMatchRecognizeExecutor::ResultType() {
@@ -148,7 +151,7 @@ LogicalType WindowMatchRecognizeExecutor::ResultType() {
 //===--------------------------------------------------------------------===//
 // Binding
 //===--------------------------------------------------------------------===//
-unique_ptr<FunctionData> WindowMatchRecognizeExecutor::Bind(BindWindowFunctionInput &input) {
+std::unique_ptr<FunctionData> WindowMatchRecognizeExecutor::Bind(BindWindowFunctionInput &input) {
 	// the MATCH_RECOGNIZE binder hands its configuration over as bind data, so nothing reaching here
 	// came from a MATCH_RECOGNIZE clause
 	throw BinderException("%s is how the MATCH_RECOGNIZE clause is planned rather than a function to call, so it "
@@ -172,8 +175,8 @@ void MatchRecognizePattern::Serialize(Serializer &serializer) const {
 	});
 }
 
-unique_ptr<MatchRecognizePattern> MatchRecognizePattern::Deserialize(Deserializer &deserializer) {
-	auto result = make_uniq<MatchRecognizePattern>(deserializer.ReadProperty<MatchRecognizePatternType>(100, "type"));
+std::unique_ptr<MatchRecognizePattern> MatchRecognizePattern::Deserialize(Deserializer &deserializer) {
+	auto result = std::make_unique<MatchRecognizePattern>(deserializer.ReadProperty<MatchRecognizePatternType>(100, "type"));
 	result->symbol = deserializer.ReadPropertyWithDefault<idx_t>(101, "symbol");
 	result->at_end = deserializer.ReadPropertyWithDefault<bool>(102, "at_end");
 	result->min_count = deserializer.ReadPropertyWithDefault<optional_idx>(103, "min_count");
@@ -226,9 +229,9 @@ void WindowMatchRecognizeExecutor::Serialize(Serializer &serializer, const optio
 	});
 }
 
-unique_ptr<FunctionData> WindowMatchRecognizeExecutor::Deserialize(Deserializer &deserializer,
+std::unique_ptr<FunctionData> WindowMatchRecognizeExecutor::Deserialize(Deserializer &deserializer,
                                                                    BoundWindowFunction &function) {
-	auto result = make_uniq<MatchRecognizeFunctionData>();
+	auto result = std::make_unique<MatchRecognizeFunctionData>();
 	deserializer.ReadObject(100, "pattern",
 	                        [&](Deserializer &child) { result->pattern = MatchRecognizePattern::Deserialize(child); });
 	deserializer.ReadProperty(101, "conditions", result->conditions);
@@ -242,7 +245,7 @@ unique_ptr<FunctionData> WindowMatchRecognizeExecutor::Deserialize(Deserializer 
 		list.ReadObject([&](Deserializer &child) {
 			MatchRecognizeFunctionData::Navigation navigation;
 			navigation.last = child.ReadProperty<bool>(100, "last");
-			navigation.symbol = child.ReadProperty<string>(101, "symbol");
+			navigation.symbol = child.ReadProperty<std::string>(101, "symbol");
 			navigation.field = child.ReadProperty<idx_t>(102, "field");
 			navigation.offset = child.ReadProperty<idx_t>(103, "offset");
 			navigation.classifier = child.ReadPropertyWithDefault<bool>(104, "classifier");
@@ -253,18 +256,18 @@ unique_ptr<FunctionData> WindowMatchRecognizeExecutor::Deserialize(Deserializer 
 	deserializer.ReadList(109, "subsets", [&](Deserializer::List &list, idx_t i) {
 		list.ReadObject([&](Deserializer &child) {
 			MatchRecognizeFunctionData::Subset subset;
-			subset.name = child.ReadProperty<string>(100, "name");
-			subset.members = child.ReadProperty<vector<string>>(101, "members");
+			subset.name = child.ReadProperty<std::string>(100, "name");
+			subset.members = child.ReadProperty<std::vector<std::string>>(101, "members");
 			result->subsets.push_back(std::move(subset));
 		});
 	});
 	deserializer.ReadList(110, "aggregates", [&](Deserializer::List &list, idx_t i) {
 		list.ReadObject([&](Deserializer &child) {
 			MatchRecognizeFunctionData::Aggregate aggregate;
-			aggregate.symbol = child.ReadProperty<string>(100, "symbol");
+			aggregate.symbol = child.ReadProperty<std::string>(100, "symbol");
 			aggregate.operand = child.ReadPropertyWithDefault<optional_idx>(101, "operand");
 			aggregate.field = child.ReadProperty<idx_t>(102, "field");
-			aggregate.expression = child.ReadProperty<unique_ptr<Expression>>(103, "expression");
+			aggregate.expression = child.ReadProperty<std::unique_ptr<Expression>>(103, "expression");
 			result->aggregates.push_back(std::move(aggregate));
 		});
 	});
@@ -297,12 +300,12 @@ void WindowMatchRecognizeExecutor::GetSharing(WindowExecutor &executor, WindowSh
 	}
 }
 
-unique_ptr<GlobalSinkState> WindowMatchRecognizeExecutor::GetGlobal(ClientContext &client,
+std::unique_ptr<GlobalSinkState> WindowMatchRecognizeExecutor::GetGlobal(ClientContext &client,
                                                                     const WindowExecutor &executor,
                                                                     const idx_t payload_count,
                                                                     const ValidityMask &partition_mask,
                                                                     const ValidityMask &order_mask) {
-	return make_uniq<WindowMatchRecognizeGlobalState>(client, executor, payload_count, partition_mask, order_mask);
+	return std::make_unique<WindowMatchRecognizeGlobalState>(client, executor, payload_count, partition_mask, order_mask);
 }
 
 //! Holds the per thread machinery Sink needs to evaluate the conditions
@@ -322,16 +325,16 @@ public:
 			condition_index.push_back(i);
 		}
 		if (!conditions.empty()) {
-			executor = make_uniq<ExpressionExecutor>(context.client, conditions);
+			executor = std::make_unique<ExpressionExecutor>(context.client, conditions);
 			result.Initialize(context.client, types);
 		}
 	}
 
 	//! The columns the conditions read, in the order the window was handed them. They are referenced
 	//! rather than copied, so this is the same chunk pointed at a new sink chunk each time.
-	DataChunk &ConditionColumns(DataChunk &sink_chunk, const vector<column_t> &child_idx) {
+	DataChunk &ConditionColumns(DataChunk &sink_chunk, const std::vector<column_t> &child_idx) {
 		if (columns.ColumnCount() != child_idx.size()) {
-			vector<LogicalType> column_types;
+			std::vector<LogicalType> column_types;
 			for (auto column_idx : child_idx) {
 				column_types.push_back(sink_chunk.data[column_idx].GetType());
 			}
@@ -344,18 +347,18 @@ public:
 		return columns;
 	}
 
-	vector<unique_ptr<Expression>> conditions;
+	std::vector<std::unique_ptr<Expression>> conditions;
 	//! The condition each of the above decides, since the ones settled per row are left out
-	vector<idx_t> condition_index;
-	vector<LogicalType> types;
-	unique_ptr<ExpressionExecutor> executor;
+	std::vector<idx_t> condition_index;
+	std::vector<LogicalType> types;
+	std::unique_ptr<ExpressionExecutor> executor;
 	DataChunk result;
 	DataChunk columns;
 };
 
-unique_ptr<LocalSinkState> WindowMatchRecognizeExecutor::GetLocal(ExecutionContext &context,
+std::unique_ptr<LocalSinkState> WindowMatchRecognizeExecutor::GetLocal(ExecutionContext &context,
                                                                   const GlobalSinkState &gstate) {
-	return make_uniq<MatchRecognizeLocalState>(context, gstate.Cast<WindowMatchRecognizeGlobalState>());
+	return std::make_unique<MatchRecognizeLocalState>(context, gstate.Cast<WindowMatchRecognizeGlobalState>());
 }
 
 void WindowMatchRecognizeExecutor::Sink(ExecutionContext &context, DataChunk &sink_chunk, DataChunk &coll_chunk,
@@ -376,14 +379,14 @@ void WindowMatchRecognizeExecutor::Sink(ExecutionContext &context, DataChunk &si
 	}
 }
 
-static bool Contains(const vector<idx_t> &symbols, idx_t symbol) {
-	return std::find(symbols.begin(), symbols.end(), symbol) != symbols.end();
+static bool Contains(const std::vector<idx_t> &symbols, idx_t symbol) {
+	return absl::c_linear_search(symbols, symbol);
 }
 
 //! Where to resume scanning after a match spanning [match_start, match_end]. A union variable's
 //! rows are those of any of its members, so the target is a set of symbols.
-static idx_t SkipTo(const MatchRecognizeFunctionData &config, const vector<idx_t> &skip_symbols, idx_t match_start,
-                    idx_t match_end, const vector<idx_t> &classifiers) {
+static idx_t SkipTo(const MatchRecognizeFunctionData &config, const std::vector<idx_t> &skip_symbols, idx_t match_start,
+                    idx_t match_end, const std::vector<idx_t> &classifiers) {
 	auto resume = match_end + 1;
 	switch (config.after_match) {
 	case MatchRecognizeAfterMatch::MATCH_RECOGNIZE_AFTER_MATCH_NEXT_ROW:
@@ -420,12 +423,12 @@ static idx_t SkipTo(const MatchRecognizeFunctionData &config, const vector<idx_t
 		break;
 	}
 	// never resume at or before the row the match started on, that would not terminate
-	return MaxValue(resume, match_start + 1);
+	return std::max(resume, match_start + 1);
 }
 
 //! Work out where the partitions are, once, for every thread that reaches Finalize
 static void PrepareHashGroup(WindowMatchRecognizeGlobalState &gstate) {
-	lock_guard<mutex> lock(gstate.state_lock);
+	absl::MutexLock lock(gstate.state_lock);
 	if (gstate.prepared) {
 		return;
 	}
@@ -463,26 +466,26 @@ public:
 		for (auto &condition : config.conditions) {
 			ExpressionIterator::VisitExpression<BoundReferenceExpression>(
 			    *condition, [&](const BoundReferenceExpression &bound_ref) {
-				    field_plan.resize(MaxValue<idx_t>(field_plan.size(), bound_ref.Index() + 1));
+				    field_plan.resize(std::max<idx_t>(field_plan.size(), bound_ref.Index() + 1));
 			    });
 		}
 		for (idx_t i = 0; i < config.navigations.size(); i++) {
-			field_plan.resize(MaxValue<idx_t>(field_plan.size(), config.navigations[i].field + 1));
+			field_plan.resize(std::max<idx_t>(field_plan.size(), config.navigations[i].field + 1));
 			field_plan[config.navigations[i].field] = FieldPlan {FieldSource::NAVIGATION, i};
 		}
 		// the collected column holds the constant the matcher rewrites per match, not the number
 		idx_t fields = config.match_number_field + 1;
 		for (auto &aggregate : config.aggregates) {
-			fields = MaxValue<idx_t>(fields, aggregate.field + 1);
+			fields = std::max<idx_t>(fields, aggregate.field + 1);
 		}
-		field_plan.resize(MaxValue<idx_t>(field_plan.size(), fields));
+		field_plan.resize(std::max<idx_t>(field_plan.size(), fields));
 		field_plan[config.match_number_field] = FieldPlan {FieldSource::MATCH_NUMBER, DConstants::INVALID_INDEX};
 		for (idx_t i = 0; i < config.aggregates.size(); i++) {
 			field_plan[config.aggregates[i].field] = FieldPlan {FieldSource::AGGREGATE, i};
 		}
 		for (auto &condition : config.conditions) {
-			unordered_set<idx_t> seen;
-			vector<idx_t> fields;
+			irs::containers::NodeHashSet<idx_t> seen;
+			std::vector<idx_t> fields;
 			ExpressionIterator::VisitExpression<BoundReferenceExpression>(
 			    *condition, [&](const BoundReferenceExpression &bound_ref) {
 				    if (seen.insert(bound_ref.Index()).second) {
@@ -496,15 +499,15 @@ public:
 			symbol_index[config.symbols[i]] = i;
 		}
 		// a name is a primary variable, which is one symbol, or a union of them, which is its members'
-		auto lookup = [&](const string &name) {
-			vector<idx_t> found;
+		auto lookup = [&](const std::string &name) {
+			std::vector<idx_t> found;
 			auto entry = symbol_index.find(name);
 			if (entry != symbol_index.end()) {
 				found.push_back(entry->second);
 				return found;
 			}
 			for (auto &subset : config.subsets) {
-				if (!StringUtil::CIEquals(subset.name, name)) {
+				if (!absl::EqualsIgnoreCase(subset.name, name)) {
 					continue;
 				}
 				for (auto &member : subset.members) {
@@ -536,19 +539,19 @@ public:
 			// only one over a named variable needs its rows recorded
 			const auto rows =
 			    aggregate.symbol.empty() ? DConstants::INVALID_INDEX : runs.Track(lookup(aggregate.symbol));
-			auto run = make_uniq<AggregateRun>(context.client, object, rows);
+			auto run = std::make_unique<AggregateRun>(context.client, object, rows);
 			// the operand is read as the aggregate's own argument type, which binding may have widened
 			if (aggregate.operand.IsValid()) {
 				auto &column = collection.GetTypes()[columns_idx[aggregate.operand.GetIndex()]];
 				auto &argument = bound.GetChildren()[0]->GetReturnType();
-				run->row = make_uniq<CursorRow>(column);
+				run->row = std::make_unique<CursorRow>(column);
 				if (column != argument) {
-					run->operand = make_uniq<DataChunk>();
+					run->operand = std::make_unique<DataChunk>();
 					run->operand->Initialize(context.client, {argument}, 1U);
 				}
 			}
 			if (!columns_idx.empty()) {
-				run->cursor = make_uniq<WindowCursor>(collection, columns_idx);
+				run->cursor = std::make_unique<WindowCursor>(collection, columns_idx);
 			}
 			aggregate_runs.push_back(std::move(run));
 		}
@@ -562,7 +565,7 @@ public:
 			run->begin = DConstants::INVALID_INDEX;
 		}
 	}
-	const vector<idx_t> &SkipSymbols() const {
+	const std::vector<idx_t> &SkipSymbols() const {
 		return skip_symbols;
 	}
 
@@ -633,7 +636,7 @@ public:
 
 		row_result.Reset();
 		if (!executors[index]) {
-			executors[index] = make_uniq<ExpressionExecutor>(context.client, *conditions[index]);
+			executors[index] = std::make_unique<ExpressionExecutor>(context.client, *conditions[index]);
 		}
 		executors[index]->Execute(row_chunk, row_result);
 		// the entry borrows from the iterator, so the iterator has to outlive it
@@ -652,7 +655,7 @@ private:
 	};
 
 	void Initialize() {
-		vector<LogicalType> types;
+		std::vector<LogicalType> types;
 		for (auto column_idx : columns_idx) {
 			types.push_back(collection.GetTypes()[column_idx]);
 		}
@@ -660,14 +663,14 @@ private:
 		// the matcher supplies the match number and one field per aggregate, past the plan's columns
 		idx_t supplied = config.match_number_field + 1;
 		for (auto &aggregate : config.aggregates) {
-			supplied = MaxValue<idx_t>(supplied, aggregate.field + 1);
+			supplied = std::max<idx_t>(supplied, aggregate.field + 1);
 		}
 		for (auto &navigation : config.navigations) {
 			if (navigation.classifier) {
-				supplied = MaxValue<idx_t>(supplied, navigation.field + 1);
+				supplied = std::max<idx_t>(supplied, navigation.field + 1);
 			}
 		}
-		types.resize(MaxValue<idx_t>(types.size(), supplied), LogicalType::UBIGINT);
+		types.resize(std::max<idx_t>(types.size(), supplied), LogicalType::UBIGINT);
 		for (auto &aggregate : config.aggregates) {
 			types[aggregate.field] = aggregate.expression->GetReturnType();
 		}
@@ -678,18 +681,18 @@ private:
 		}
 		// what a navigation reading a classifier points its field at: one constant per symbol
 		for (auto &name : gstate.classifier_names) {
-			symbol_names.push_back(make_uniq<Vector>(Value(name), count_t(1)));
+			symbol_names.push_back(std::make_unique<Vector>(Value(name), count_t(1)));
 		}
 		row_chunk.Initialize(context.client, types, 1);
 		// one expression is evaluated at a time here, so the result holds a single column
-		row_result.Initialize(context.client, vector<LogicalType> {LogicalType::BOOLEAN}, 1);
+		row_result.Initialize(context.client, std::vector<LogicalType> {LogicalType::BOOLEAN}, 1);
 		// a field read off the collection is pointed at rather than copied, so the only field that can
 		// grow is one an aggregate writes into
 		for (auto &aggregate : config.aggregates) {
 			row_grows = row_grows || !TypeIsConstantSize(types[aggregate.field].InternalType());
 		}
 		ResetRow();
-		field_plan.resize(MaxValue<idx_t>(field_plan.size(), types.size()));
+		field_plan.resize(std::max<idx_t>(field_plan.size(), types.size()));
 
 		// a field that reads a collected row does so in place; a navigation that lands outside the
 		// match reads a row that is not there, which is the one value it needs of its own
@@ -703,19 +706,19 @@ private:
 			// a classifier is supplied by the matcher rather than read off a collected column
 			const bool collected = field < columns_idx.size();
 			if (collected) {
-				field_rows[field] = make_uniq<CursorRow>(types[field]);
+				field_rows[field] = std::make_unique<CursorRow>(types[field]);
 			}
 			if (plan.source == FieldSource::NAVIGATION) {
-				field_nulls[field] = make_uniq<Vector>(types[field], 1U);
+				field_nulls[field] = std::make_unique<Vector>(types[field], 1U);
 				field_nulls[field]->SetVectorType(VectorType::CONSTANT_VECTOR);
 				ConstantVector::SetNull(*field_nulls[field], true);
 			}
 		}
 
 		if (!columns_idx.empty()) {
-			row_cursor = make_uniq<WindowCursor>(collection, columns_idx);
+			row_cursor = std::make_unique<WindowCursor>(collection, columns_idx);
 			for (idx_t i = 0; i < config.navigations.size(); i++) {
-				navigation_cursors.push_back(make_uniq<WindowCursor>(collection, columns_idx));
+				navigation_cursors.push_back(std::make_unique<WindowCursor>(collection, columns_idx));
 			}
 			D_ASSERT(row_cursor->chunk.ColumnCount() == columns_idx.size());
 		}
@@ -743,7 +746,7 @@ private:
 		auto &aggregate = config.aggregates[index];
 		auto &run = *aggregate_runs[index];
 		// a variable folds the rows it matched; the match as a whole folds every row up to this one
-		optional_ptr<const vector<idx_t>> positions;
+		optional_ptr<const std::vector<idx_t>> positions;
 		if (run.rows != DConstants::INVALID_INDEX) {
 			positions = runs.Rows(run.rows);
 		}
@@ -807,7 +810,7 @@ private:
 	public:
 		//! Read the rows of these symbols from here on, and report where they are kept. A union
 		//! variable is a set of them; a primary variable a set of one.
-		idx_t Track(vector<idx_t> symbols_p) {
+		idx_t Track(std::vector<idx_t> symbols_p) {
 			for (idx_t i = 0; i < symbols.size(); i++) {
 				if (symbols[i] == symbols_p) {
 					return i;
@@ -830,7 +833,7 @@ private:
 			const auto at = row - start;
 			return row >= start && at < classified.size() ? classified[at] : DConstants::INVALID_INDEX;
 		}
-		const vector<idx_t> &Rows(idx_t tracked) const {
+		const std::vector<idx_t> &Rows(idx_t tracked) const {
 			return runs[tracked];
 		}
 		//! Changes whenever rows are given back, which is the one thing that makes a run's rows
@@ -879,14 +882,14 @@ private:
 
 	private:
 		//! The symbols each run reads, and the rows of the match classified as any of them
-		vector<vector<idx_t>> symbols;
-		vector<vector<idx_t>> runs;
+		std::vector<std::vector<idx_t>> symbols;
+		std::vector<std::vector<idx_t>> runs;
 		//! Bumped for a run whenever it gives rows back
-		vector<idx_t> versions;
+		std::vector<idx_t> versions;
 		//! What each row from the match's start on was classified as, kept only when something reads it
 		bool classifying = false;
 		idx_t start = 0;
-		vector<idx_t> classified;
+		std::vector<idx_t> classified;
 		//! One past the last row a classification was recorded for
 		idx_t next_row = 0;
 	};
@@ -956,15 +959,15 @@ private:
 	const MatchRecognizeFunctionData &config;
 	const WindowCollection &collection;
 	//! The collected columns the matcher reads, in the order the conditions address them
-	const vector<column_t> &columns_idx;
-	vector<unique_ptr<ExpressionExecutor>> executors;
-	vector<unique_ptr<Expression>> conditions;
+	const std::vector<column_t> &columns_idx;
+	std::vector<std::unique_ptr<ExpressionExecutor>> executors;
+	std::vector<std::unique_ptr<Expression>> conditions;
 	//! The rows of each symbol read by a navigation or an aggregate, in match order
 	SymbolRuns runs;
 	//! Where each navigation's variable keeps its rows, invalid for one over the match as a whole
-	vector<idx_t> navigation_runs;
+	std::vector<idx_t> navigation_runs;
 	//! What AFTER MATCH SKIP TO resumes at, which for a union variable is any of its members
-	vector<idx_t> skip_symbols;
+	std::vector<idx_t> skip_symbols;
 	idx_t match_start = 0;
 	idx_t match_number = 1;
 	DataChunk row_chunk;
@@ -972,18 +975,18 @@ private:
 	//! Whether any field of the row holds its values outside the vector's own data
 	bool row_grows = false;
 	//! Where each field of row_chunk takes its value from
-	vector<FieldPlan> field_plan;
+	std::vector<FieldPlan> field_plan;
 	//! One view per field that reads a collected row, and the NULL a navigation off the match reads
-	vector<unique_ptr<CursorRow>> field_rows;
-	vector<unique_ptr<Vector>> field_nulls;
+	std::vector<std::unique_ptr<CursorRow>> field_rows;
+	std::vector<std::unique_ptr<Vector>> field_nulls;
 	//! The name of each symbol as a constant, for a navigation that reads a row's classifier
-	vector<unique_ptr<Vector>> symbol_names;
+	std::vector<std::unique_ptr<Vector>> symbol_names;
 	//! The fields each condition reads, so that deciding one copies no more than it needs
-	vector<vector<idx_t>> condition_fields;
+	std::vector<std::vector<idx_t>> condition_fields;
 	//! Reads the row being tested. Owned by this thread, like the ones below.
-	unique_ptr<WindowCursor> row_cursor;
+	std::unique_ptr<WindowCursor> row_cursor;
 	//! One per navigation, because two of them can be reading two different rows at once
-	vector<unique_ptr<WindowCursor>> navigation_cursors;
+	std::vector<std::unique_ptr<WindowCursor>> navigation_cursors;
 
 	//! One aggregate's running state, and how much of its variable's run is already in it. Folding a
 	//! row in costs one update, and the value a condition needs per candidate row is read by finalizing
@@ -1013,13 +1016,13 @@ private:
 		//! the match the state belongs to, so that a new one is noticed
 		idx_t begin = DConstants::INVALID_INDEX;
 		//! Its own cursor, because two aggregates can be reading two different rows at once
-		unique_ptr<WindowCursor> cursor;
+		std::unique_ptr<WindowCursor> cursor;
 		//! The operand where it lies in the collection
-		unique_ptr<CursorRow> row;
+		std::unique_ptr<CursorRow> row;
 		//! Where it is cast when the aggregate's argument type is not the column's own
-		unique_ptr<DataChunk> operand;
+		std::unique_ptr<DataChunk> operand;
 	};
-	vector<unique_ptr<AggregateRun>> aggregate_runs;
+	std::vector<std::unique_ptr<AggregateRun>> aggregate_runs;
 	bool ready = false;
 };
 
@@ -1093,7 +1096,7 @@ static void ScanPartitions(ExecutionContext &context, WindowMatchRecognizeGlobal
 				continue;
 			}
 			// a match can never reach beyond its own partition
-			const auto match_end = MinValue(matcher.match_end - 1, partition_end);
+			const auto match_end = std::min(matcher.match_end - 1, partition_end);
 			match_number++;
 
 			for (idx_t match_row = row; match_row <= match_end; match_row++) {
@@ -1163,7 +1166,7 @@ WindowFunction MatchRecognizeFun::GetFunction() {
 	                   WindowMatchRecognizeExecutor::Sink, WindowMatchRecognizeExecutor::Finalize,
 	                   WindowMatchRecognizeExecutor::GetData);
 	auto &signature = fun.GetSignature();
-	signature = FunctionSignature(vector<FunctionParameter>(), WindowMatchRecognizeExecutor::ResultType());
+	signature = FunctionSignature(std::vector<FunctionParameter>(), WindowMatchRecognizeExecutor::ResultType());
 	signature.AddParameter(Identifier("columns"), LogicalType::ANY);
 	signature.AddArgs("args", LogicalType::ANY);
 

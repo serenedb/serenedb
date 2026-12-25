@@ -3,7 +3,7 @@
 
 namespace duckdb {
 
-column_t WindowSharedExpressions::RegisterExpr(const unique_ptr<Expression> &expr, Shared &shared) {
+column_t WindowSharedExpressions::RegisterExpr(const std::unique_ptr<Expression> &expr, Shared &shared) {
 	auto pexpr = expr.get();
 	if (!pexpr) {
 		return DConstants::INVALID_INDEX;
@@ -23,8 +23,8 @@ column_t WindowSharedExpressions::RegisterExpr(const unique_ptr<Expression> &exp
 	return result;
 }
 
-vector<optional_ptr<const Expression>> WindowSharedExpressions::GetSortedExpressions(Shared &shared) {
-	vector<optional_ptr<const Expression>> sorted(shared.size);
+std::vector<optional_ptr<const Expression>> WindowSharedExpressions::GetSortedExpressions(Shared &shared) {
+	std::vector<optional_ptr<const Expression>> sorted(shared.size);
 	for (auto &col : shared.columns) {
 		auto &expr = col.first.get();
 		for (auto col_idx : col.second) {
@@ -36,7 +36,7 @@ vector<optional_ptr<const Expression>> WindowSharedExpressions::GetSortedExpress
 }
 void WindowSharedExpressions::PrepareExecutors(Shared &shared, ExpressionExecutor &exec, DataChunk &chunk) {
 	const auto sorted = GetSortedExpressions(shared);
-	vector<LogicalType> types;
+	std::vector<LogicalType> types;
 	for (auto expr : sorted) {
 		exec.AddExpression(*expr);
 		types.emplace_back(expr->GetReturnType());

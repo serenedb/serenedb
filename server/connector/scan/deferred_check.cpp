@@ -36,16 +36,16 @@ namespace sdb::connector {
 DeferredCheck Split(const irs::Filter& source, irs::field_id column,
                     const duckdb::LogicalType& type, std::string_view name,
                     duckdb::scalar_function_t function,
-                    duckdb::unique_ptr<duckdb::FunctionData> bind,
+                    std::unique_ptr<duckdb::FunctionData> bind,
                     duckdb::init_local_state_t init) {
   duckdb::ScalarFunction fn(duckdb::Identifier{name}, {type},
                             duckdb::LogicalType::BOOLEAN, std::move(function));
   fn.SetInitStateCallback(init);
   fn.SetNullHandling(duckdb::FunctionNullHandling::SPECIAL_HANDLING);
-  duckdb::vector<duckdb::unique_ptr<duckdb::Expression>> children;
+  std::vector<std::unique_ptr<duckdb::Expression>> children;
   children.emplace_back(
-    duckdb::make_uniq<duckdb::BoundReferenceExpression>(type, 0ULL));
-  auto expr = duckdb::make_uniq<duckdb::BoundFunctionExpression>(
+    std::make_unique<duckdb::BoundReferenceExpression>(type, 0ULL));
+  auto expr = std::make_unique<duckdb::BoundFunctionExpression>(
     duckdb::BoundScalarFunction(fn), std::move(children), std::move(bind));
   return {
     .source = &source,

@@ -21,7 +21,7 @@ public:
 	explicit CommonSubplanOptimizer(Optimizer &optimizer);
 
 public:
-	unique_ptr<LogicalOperator> Optimize(unique_ptr<LogicalOperator> op);
+	std::unique_ptr<LogicalOperator> Optimize(std::unique_ptr<LogicalOperator> op);
 
 private:
 	//! The optimizer

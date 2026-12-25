@@ -36,11 +36,14 @@
 #include <iresearch/parser/parser.hpp>
 #include <iresearch/parser/statement/create_statement.hpp>
 #include <iresearch/parser/statement/select_statement.hpp>
+#include <iresearch/pg/types/logical.hpp>
+#include <iresearch/pg/types/mapping.hpp>
 #include <iresearch/planner/expression/bound_constant_expression.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/containers/node_hash_map.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/static_strings.hpp>
 #include <ranges>
 
@@ -49,8 +52,6 @@
 #include "pg/catalog/functions/functions.h"
 #include "pg/catalog/tables/tables.h"
 #include "pg/catalog/views/system_views.h"
-#include "pg/types/logical.h"
-#include "pg/types/mapping.h"
 
 namespace sdb::pg {
 
@@ -80,7 +81,7 @@ using FunctionKey =
 irs::containers::FlatHashMap<Key, const SystemTable*> gTablesByName;
 irs::containers::FlatHashMap<duckdb::idx_t, const SystemTable*> gTablesByOid;
 irs::containers::NodeHashMap<FunctionKey,
-                             duckdb::unique_ptr<duckdb::CreateMacroInfo>>
+                             std::unique_ptr<duckdb::CreateMacroInfo>>
   gFunctions;
 std::vector<StaticView> gViews;
 irs::containers::FlatHashMap<Key, const StaticView*> gViewsByName;
@@ -102,7 +103,7 @@ std::string_view ViewSql(const SystemView& view) {
 }
 
 void AddSystemView(duckdb::Parser& parser, const SystemView& view) {
-  auto info = duckdb::make_uniq<duckdb::CreateViewInfo>();
+  auto info = std::make_unique<duckdb::CreateViewInfo>();
   info->SetSchema(duckdb::Identifier{view.schema});
   info->SetViewName(duckdb::Identifier{view.name});
   info->sql = ViewSql(view);
@@ -120,8 +121,8 @@ void AddSystemView(duckdb::Parser& parser, const SystemView& view) {
   AddRule(view.rule, view.oid);
 }
 
-duckdb::unique_ptr<duckdb::CreateMacroInfo> ParseMacro(
-  duckdb::Parser& parser, const SystemMacro& macro) {
+std::unique_ptr<duckdb::CreateMacroInfo> ParseMacro(duckdb::Parser& parser,
+                                                    const SystemMacro& macro) {
   auto sql =
     absl::StrCat("CREATE FUNCTION ", macro.name, macro.macro_definition);
   parser.statements.clear();
@@ -133,8 +134,7 @@ duckdb::unique_ptr<duckdb::CreateMacroInfo> ParseMacro(
   SDB_ASSERT(create.info->type == duckdb::CatalogType::MACRO_ENTRY ||
              create.info->type == duckdb::CatalogType::TABLE_MACRO_ENTRY);
   auto info =
-    duckdb::unique_ptr_cast<duckdb::CreateInfo, duckdb::CreateMacroInfo>(
-      std::move(create.info));
+    irs::utils::downCast<duckdb::CreateMacroInfo>(std::move(create.info));
   info->SetSchema(duckdb::Identifier{macro.schema});
   info->temporary = true;
   info->internal = true;
@@ -162,6 +162,7 @@ constexpr ScalarStub kScalarStubs[] = {
 };
 
 constexpr SystemMacro kTableStubs[] = {
+#include "iresearch/utils/down_cast.hpp"
 #include "pg/catalog/generated/function_stubs.gen.inc"
 };
 
@@ -170,12 +171,12 @@ static_assert(absl::c_is_sorted(kScalarStubs,
                                   return lhs.name < rhs.name;
                                 }));
 
-duckdb::unique_ptr<duckdb::Expression> BindZero(
+std::unique_ptr<duckdb::Expression> BindZero(
   duckdb::FunctionBindExpressionInput& input) {
   auto zero = duckdb::Value::INTEGER(0).DefaultCastAs(
     input.bound_function.GetReturnType());
   if (input.children.empty()) {
-    return duckdb::make_uniq<duckdb::BoundConstantExpression>(std::move(zero));
+    return std::make_unique<duckdb::BoundConstantExpression>(std::move(zero));
   }
   return duckdb::ExpressionRewriter::ConstantOrNull(
     input.context, std::move(input.children), std::move(zero));
@@ -186,7 +187,7 @@ duckdb::unique_ptr<duckdb::Expression> BindZero(
 std::span<const duckdb::DefaultType> ExternalTypes() {
   static const std::vector<duckdb::DefaultType> kTypes = [] {
     std::vector<duckdb::DefaultType> result;
-    for (const auto& mapping : PgTypeMappings()) {
+    for (const auto& mapping : irs::pg::PgTypeMappings()) {
       if (mapping.ddl) {
         result.emplace_back(FindBuiltinType(mapping.oid)->name.data(),
                             mapping.logical(), nullptr);
@@ -195,7 +196,7 @@ std::span<const duckdb::DefaultType> ExternalTypes() {
     result.emplace_back(
       "pg_statistic", SystemRowType(kPgStatisticSql).WithAlias("pg_statistic"),
       nullptr);
-    result.emplace_back("void", VOID(), nullptr);
+    result.emplace_back("void", irs::pg::VOID(), nullptr);
     return result;
   }();
   return kTypes;
@@ -247,6 +248,7 @@ void InitSystemFunctions(duckdb::DatabaseInstance& db, duckdb::Parser& parser) {
         inserted) {
       it->second->oid = oids.NextSystemOid();
     } else {
+      irs::containers::ReserveMore(it->second->macros, info->macros.size());
       for (auto& m : info->macros) {
         it->second->macros.emplace_back(std::move(m));
       }
@@ -282,7 +284,7 @@ void InitSystemFunctions(duckdb::DatabaseInstance& db, duckdb::Parser& parser) {
       add(stub);
     }
   }
-  duckdb::ExtensionLoader loader{db, "serenedb"};
+  duckdb::BuiltinFunctions loader{db};
   for (const auto stubs :
        kScalarStubs |
          std::views::chunk_by([](const auto& lhs, const auto& rhs) {
@@ -293,7 +295,7 @@ void InitSystemFunctions(duckdb::DatabaseInstance& db, duckdb::Parser& parser) {
     }
     duckdb::ScalarFunctionSet set{duckdb::Identifier{stubs.front().name}};
     for (const auto& stub : stubs) {
-      duckdb::vector<duckdb::LogicalType> arguments;
+      std::vector<duckdb::LogicalType> arguments;
       for (const auto argument : stub.arguments) {
         if (argument == 0) {
           break;
@@ -340,7 +342,7 @@ const StaticView* FindSystemView(duckdb::idx_t oid) {
 
 duckdb::idx_t SystemRuleRelation(duckdb::idx_t rule) {
   const auto it = gRuleRelations.find(rule);
-  return it == gRuleRelations.end() ? kInvalidOid : it->second;
+  return it == gRuleRelations.end() ? irs::pg::kInvalidOid : it->second;
 }
 
 duckdb::idx_t SystemRelationOid(std::string_view schema,
@@ -351,7 +353,7 @@ duckdb::idx_t SystemRelationOid(std::string_view schema,
   if (const auto* view = GetSystemView(schema, name)) {
     return view->oid;
   }
-  return kInvalidOid;
+  return irs::pg::kInvalidOid;
 }
 
 const duckdb::CreateMacroInfo* GetSystemFunction(std::string_view schema,

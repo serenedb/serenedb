@@ -1,19 +1,20 @@
-mode skip https://github.com/serenedb/serenedb/issues/3044
 show-column-names false
 control comparemode duckdb
 
-# description: Test deprecated implicit identifier-to-string conversion setting in table functions
-
-# Explicitly enabling the deprecated behavior should not warn.
-statement ok
-SET table_function_identifier_conversion='ENABLE_IMPLICIT_STRING';
-
-# Disabling the deprecated behavior rejects implicit conversion.
-statement ok
-SET table_function_identifier_conversion='DISABLE_IMPLICIT_STRING';
-
-statement error Deprecated implicit conversion of unbound identifiers to strings in table function arguments detected
+query
 SELECT count(*) FROM glob('no_such_file.csv');
+----
+0
 
-statement ok
-RESET table_function_identifier_conversion;
+statement error
+SELECT count(*) FROM glob(no_such_file);
+----
+db error: ERROR: Referenced column "no_such_file" not found in FROM clause!
+
+
+statement error
+SET table_function_identifier_conversion='ENABLE_IMPLICIT_STRING';
+----
+db error: ERROR: unrecognized configuration parameter "table_function_identifier_conversion"
+
+Did you mean: "enable_geoparquet_conversion"

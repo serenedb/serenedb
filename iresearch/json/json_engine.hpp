@@ -9,7 +9,7 @@
 #pragma once
 
 #include "iresearch/common/json_document.hpp"
-#include "iresearch/common/mutex.hpp"
+#include <absl/synchronization/mutex.h>
 #include "iresearch/formats/json_ranges.hpp"
 #include "iresearch/formats/pushed_filters.hpp"
 #include "iresearch/formats/range_lines.hpp"
@@ -30,24 +30,24 @@ enum class JsonPathCheck : uint8_t { COMPARE, IN_LIST, IS_NULL, IS_NOT_NULL };
 
 struct JsonPathPredicate {
 	idx_t column;
-	vector<string> path;
+	std::vector<std::string> path;
 	bool text;
 	JsonPathCheck check;
 	ExpressionType compare = ExpressionType::INVALID;
-	vector<Value> constants;
+	std::vector<Value> constants;
 	LogicalTypeId leaf = LogicalTypeId::INVALID;
 	int64_t lower = 0;
 	int64_t upper = 0;
 	bool never = false;
-	vector<int64_t> integers;
-	vector<double> reals;
-	vector<uint8_t> booleans;
-	vector<string> texts;
+	std::vector<int64_t> integers;
+	std::vector<double> reals;
+	std::vector<uint8_t> booleans;
+	std::vector<std::string> texts;
 };
 
 struct JsonWalkTree {
 	JSONPathTree tree;
-	vector<idx_t> predicates;
+	std::vector<idx_t> predicates;
 };
 
 enum class JsonRecordResult : uint8_t { DECODED, REJECTED, SYNTAX, CONVERSION, RETRY };
@@ -55,24 +55,24 @@ enum class JsonRecordResult : uint8_t { DECODED, REJECTED, SYNTAX, CONVERSION, R
 struct JsonScanFilter {
 	idx_t output_column;
 	optional_idx name;
-	reference<const TableFilter> filter;
+	std::reference_wrapper<const TableFilter> filter;
 };
 
 struct JsonScanColumns {
-	vector<string> names;
-	vector<LogicalType> types;
-	vector<column_t> column_ids;
-	vector<ColumnIndex> column_indices;
-	vector<JSONFeatureColumn> feature_columns;
+	std::vector<std::string> names;
+	std::vector<LogicalType> types;
+	std::vector<column_t> column_ids;
+	std::vector<ColumnIndex> column_indices;
+	std::vector<JSONFeatureColumn> feature_columns;
 	idx_t file_row_number = DConstants::INVALID_INDEX;
-	vector<JsonScanFilter> filters;
+	std::vector<JsonScanFilter> filters;
 	optional_ptr<const TableFilterSet> filter_set;
 	JSONTransformOptions transform_options;
 };
 
 class JsonScanGlobal {
 public:
-	JsonScanGlobal(ClientContext &context, const JSONScanData &bind, shared_ptr<JsonSource> source,
+	JsonScanGlobal(ClientContext &context, const JSONScanData &bind, std::shared_ptr<JsonSource> source,
 	               JsonScanColumns columns, bool parallel);
 
 	idx_t MaxThreads() const;
@@ -81,7 +81,7 @@ public:
 	}
 	bool Claim(idx_t &unit, idx_t &begin);
 	void Finish(idx_t unit, idx_t records);
-	void AddError(idx_t unit, idx_t record, string message);
+	void AddError(idx_t unit, idx_t record, std::string message);
 	[[noreturn]] void ThrowObjectSizeError(idx_t object_size) const;
 	idx_t BufferCapacity() const;
 	void Publish(idx_t range, JsonRangeOrigin origin, const JsonRangeEntry &entry);
@@ -94,37 +94,37 @@ public:
 	ClientContext &context;
 	const JSONScanData &bind;
 	const JSONReaderOptions &options;
-	shared_ptr<JsonSource> source;
+	std::shared_ptr<JsonSource> source;
 	JsonScanColumns columns;
 	JSONFormat format = JSONFormat::AUTO_DETECT;
 	bool features_prefix = false;
 	bool parallel_values = false;
 	idx_t stream_bytes = 0;
-	unique_ptr<RowRanges> ranges;
+	std::unique_ptr<RowRanges> ranges;
 	alignas(ABSL_CACHELINE_SIZE) RowChain<JsonRangeStart, JsonRangeEntry, JSON_RANGE_ORIGINS> chain;
 	alignas(ABSL_CACHELINE_SIZE) JSONReadFlags read_flags;
 	bool validate_only = false;
 	bool direct = false;
 	bool features = false;
 	bool has_properties = false;
-	vector<bool> filtered;
-	vector<uint8_t> pass_skips;
-	vector<JsonPathPredicate> walk;
-	vector<bool> walked;
-	vector<vector<idx_t>> column_walk;
-	vector<vector<JSONPathStep>> walk_steps;
+	std::vector<bool> filtered;
+	std::vector<uint8_t> pass_skips;
+	std::vector<JsonPathPredicate> walk;
+	std::vector<bool> walked;
+	std::vector<std::vector<idx_t>> column_walk;
+	std::vector<std::vector<JSONPathStep>> walk_steps;
 	JsonKeyMap keys;
 	JsonKeyMap property_keys;
-	vector<string> key_names;
-	vector<JsonDirectNode> nodes;
-	vector<idx_t> column_nodes;
+	std::vector<std::string> key_names;
+	std::vector<JsonDirectNode> nodes;
+	std::vector<idx_t> column_nodes;
 
 private:
 	void Detect();
 	void PlanDirect();
 
 private:
-	RangeErrors<string> errors;
+	RangeErrors<std::string> errors;
 };
 
 class JsonScan {
@@ -141,13 +141,13 @@ public:
 		return claimed;
 	}
 	void Release();
-	idx_t Scan(DataChunk &output);
+	idx_t Scan(DataChunk &output, optional_ptr<TableFunctionInput> input = nullptr);
 	idx_t Sample(const JSONNode **&values, idx_t &bytes);
 	idx_t Lookup(std::span<const int64_t> offsets, std::span<idx_t> survivors, DataChunk &output);
 
 private:
-	idx_t ScanUnit(DataChunk &output);
-	void Load();
+	idx_t ScanUnit(DataChunk &output, optional_ptr<TableFunctionInput> input);
+	void Load(optional_ptr<TableFunctionInput> input = nullptr);
 	void LoadValueRange();
 	idx_t CutRecords(idx_t &searched_to);
 	void Begin();
@@ -159,9 +159,9 @@ private:
 	void Fill(idx_t bytes);
 	void SkipBlank();
 	void HoldWindow(Vector &vector);
-	void HoldBytes(const shared_ptr<RowBytes> &bytes);
+	void HoldBytes(const std::shared_ptr<RowBytes> &bytes);
 	void CollectStringTargets(idx_t id);
-	void BindDirect(const vector<Vector *> &vectors);
+	void BindDirect(const std::vector<Vector *> &vectors);
 	bool NextRecords();
 	void SkipSpace(bool may_idle = false);
 	bool FrameRecord(idx_t &record_end, bool may_idle);
@@ -173,37 +173,37 @@ private:
 	bool DecodeDirect(DataChunk &output, idx_t &rows);
 	[[gnu::always_inline]] void RecordSpan(idx_t record, const char *&json, idx_t &len, idx_t &readable) const;
 	JsonRecordResult DirectRecord(const char *json, idx_t len, idx_t readable, idx_t row, JsonDirectPass pass,
-	                              const vector<Vector *> &vectors);
+	                              const std::vector<Vector *> &vectors);
 	JsonRecordResult ContainerValue(const char *json, idx_t len, idx_t readable, idx_t row, JsonDirectPass pass,
-	                                const vector<Vector *> &vectors);
+	                                const std::vector<Vector *> &vectors);
 	[[gnu::noinline]] JsonRecordResult CheckedFields(simdjson::ondemand::document &document,
 	                                                 simdjson::ondemand::object &object, const char *json, idx_t len,
 	                                                 idx_t readable, idx_t row, JsonDirectPass pass,
-	                                                 const vector<Vector *> &vectors);
+	                                                 const std::vector<Vector *> &vectors);
 	template <bool CHECKS>
 	[[gnu::always_inline]] JsonRecordResult
 	DirectFields(simdjson::ondemand::document &document, simdjson::ondemand::object &object, const char *json,
-	             idx_t len, idx_t readable, idx_t row, JsonDirectPass pass, const vector<Vector *> &vectors);
+	             idx_t len, idx_t readable, idx_t row, JsonDirectPass pass, const std::vector<Vector *> &vectors);
 	JsonRecordResult DirectProperties(simdjson::ondemand::value &value, idx_t row, JsonDirectPass pass,
-	                                  const vector<Vector *> &vectors, uint8_t *found);
+	                                  const std::vector<Vector *> &vectors, uint8_t *found);
 	JsonRecordResult NonObjectRecord(const char *json, idx_t len, idx_t readable, idx_t row, JsonDirectPass pass,
-	                                 const vector<Vector *> &vectors);
+	                                 const std::vector<Vector *> &vectors);
 	JsonRecordResult DecodeStatus(JsonDecodeStatus status);
-	JsonRecordResult Redecode(std::string_view text, idx_t row, JsonDirectPass pass, const vector<Vector *> &vectors);
+	JsonRecordResult Redecode(std::string_view text, idx_t row, JsonDirectPass pass, const std::vector<Vector *> &vectors);
 	JsonRecordResult Rewrite(const char *json, idx_t len, idx_t row, JsonDirectPass pass,
-	                         const vector<Vector *> &vectors, JSONParseError &error, bool &parsed);
-	JsonRecordResult DecodeOwned(shared_ptr<RowBytes> bytes, idx_t content, idx_t row, JsonDirectPass pass,
-	                             const vector<Vector *> &vectors);
+	                         const std::vector<Vector *> &vectors, JSONParseError &error, bool &parsed);
+	JsonRecordResult DecodeOwned(std::shared_ptr<RowBytes> bytes, idx_t content, idx_t row, JsonDirectPass pass,
+	                             const std::vector<Vector *> &vectors);
 	[[gnu::always_inline]] JsonRecordResult DecodeRecord(idx_t record, idx_t row, JsonDirectPass pass,
-	                                                     const vector<Vector *> &vectors);
+	                                                     const std::vector<Vector *> &vectors);
 	[[gnu::noinline]] JsonRecordResult FailedRecord(idx_t record, idx_t row, JsonDirectPass pass,
-	                                                const vector<Vector *> &vectors, JsonRecordResult result);
+	                                                const std::vector<Vector *> &vectors, JsonRecordResult result);
 	[[gnu::always_inline]] bool OpenRecord(const char *json, idx_t len, idx_t readable,
 	                                       simdjson::ondemand::document &document, simdjson::ondemand::object &object,
 	                                       JsonRecordResult &result);
 	bool WalkRejects(idx_t column, simdjson::ondemand::document &document);
-	void NullRow(idx_t row, JsonDirectPass pass, const vector<Vector *> &vectors);
-	bool FinishDirect(idx_t rows, JsonDirectPass pass, const vector<Vector *> &vectors, bool remap);
+	void NullRow(idx_t row, JsonDirectPass pass, const std::vector<Vector *> &vectors);
+	bool FinishDirect(idx_t rows, JsonDirectPass pass, const std::vector<Vector *> &vectors, bool remap);
 	bool IgnoreParseError(idx_t record, const JSONParseError &error);
 	void ConversionError(idx_t record);
 	idx_t Decode(DataChunk &output, idx_t count);
@@ -211,8 +211,8 @@ private:
 	idx_t ApplyFilters(DataChunk &output, idx_t count, bool filtered_columns_only,
 	                   optional_idx candidate_count = optional_idx());
 	void FillRowNumbers(DataChunk &output, idx_t count);
-	void ParseError(idx_t record, const JSONParseError &error, const string &extra);
-	void TransformError(idx_t record, const string &message);
+	void ParseError(idx_t record, const JSONParseError &error, const std::string &extra);
+	void TransformError(idx_t record, const std::string &message);
 	void ResetBatch();
 
 private:
@@ -224,8 +224,8 @@ private:
 	const char *direct_base = nullptr;
 	idx_t direct_offset = 0;
 	idx_t direct_size = 0;
-	shared_ptr<RowBytes> direct_clean;
-	vector<idx_t> direct_commas;
+	std::shared_ptr<RowBytes> direct_clean;
+	std::vector<idx_t> direct_commas;
 	idx_t cursor = 0;
 	idx_t line_start = 0;
 	idx_t limit = 0;
@@ -235,6 +235,7 @@ private:
 	idx_t unit_records = 0;
 	bool claimed = false;
 	bool loaded = false;
+	std::optional<RowIntake> intake;
 	bool sampling = false;
 	bool first = false;
 	bool done = false;
@@ -250,8 +251,8 @@ private:
 	idx_t starts[STANDARD_VECTOR_SIZE];
 	idx_t wrapped_starts[STANDARD_VECTOR_SIZE];
 	const char *lookup_records[STANDARD_VECTOR_SIZE];
-	unique_ptr<RowLookup> row_lookup;
-	vector<shared_ptr<RowBytes>> lookup_segments;
+	std::unique_ptr<RowLookup> row_lookup;
+	std::vector<std::shared_ptr<RowBytes>> lookup_segments;
 	idx_t sizes[STANDARD_VECTOR_SIZE];
 	idx_t lengths[STANDARD_VECTOR_SIZE];
 	idx_t roots[STANDARD_VECTOR_SIZE];
@@ -259,14 +260,14 @@ private:
 	JSONParserBuffers direct_memory;
 	simdjson::ondemand::parser direct_parser;
 	simdjson::ondemand::parser walk_parser;
-	vector<vector<JsonWalkTree>> walk_trees;
+	std::vector<std::vector<JsonWalkTree>> walk_trees;
 	JSONPathMatches<JSONPathLeaf> walk_matches;
-	vector<JSONPathLeaf> walk_leaves;
+	std::vector<JSONPathLeaf> walk_leaves;
 	SelectionVector candidates;
 	JsonFlags direct_found;
-	vector<JsonKeyHint> key_hints;
-	vector<JsonKeyHint> property_hints;
-	vector<Vector *> string_targets;
+	std::vector<JsonKeyHint> key_hints;
+	std::vector<JsonKeyHint> property_hints;
+	std::vector<Vector *> string_targets;
 	JsonDirectDecoder decoder;
 	bool direct_unknown_error = false;
 	bool direct_duplicate_error = false;

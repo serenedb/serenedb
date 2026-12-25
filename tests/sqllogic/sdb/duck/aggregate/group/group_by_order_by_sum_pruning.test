@@ -1,0 +1,224 @@
+show-column-names false
+control comparemode duckdb
+
+# description: a GROUP BY under ORDER BY sum(x) DESC with a LIMIT returns the same groups with and without skipping the rows that cannot reach the limit: for integer, decimal and hugeint sums, for sums above the range of int64 that differ only there, with values that can be negative, with NULL sums ranked first and last, under a FILTER, over DISTINCT values, with the key as a second order, and when no group stands out, at one, two and four threads
+
+statement ok
+SET threads = 1
+
+statement ok
+CREATE TABLE amounts AS
+SELECT k, v, (v * 1.25)::DECIMAL(12, 2) AS d, CASE WHEN k % 3 != 0 THEN v END AS n, v - 2 AS signed,
+	v::HUGEINT * 4000000000000000000 AS huge
+FROM (
+	SELECT j AS k, (1 + x % 3)::INTEGER AS v FROM range(40) h(j), range(24000) r(x) WHERE x < 20000 + j * 100
+	UNION ALL
+	SELECT 1000 + i AS k, (1 + i % 3)::INTEGER AS v FROM range(300000) r(i)
+)
+
+statement ok
+SET disabled_optimizers TO 'top_n'
+
+query nosort sum_integer
+SELECT k, sum(v) AS s FROM amounts GROUP BY k ORDER BY s DESC LIMIT 10
+----
+
+query nosort sum_decimal
+SELECT k, sum(d) AS s, count(*) FROM amounts GROUP BY k ORDER BY s DESC LIMIT 10
+----
+
+query nosort sum_null_first
+SELECT s, count(*) FROM (SELECT k, sum(n) AS s FROM amounts GROUP BY k ORDER BY s DESC NULLS FIRST LIMIT 10) GROUP BY s ORDER BY s
+----
+
+query nosort sum_null_last
+SELECT k, sum(n) AS s FROM amounts GROUP BY k ORDER BY s DESC NULLS LAST LIMIT 10
+----
+
+query nosort sum_signed
+SELECT k, sum(signed) AS s, count(*) AS c FROM amounts GROUP BY k ORDER BY s DESC, c DESC, k LIMIT 12
+----
+
+query nosort sum_huge
+SELECT k, sum(huge) AS s FROM amounts GROUP BY k ORDER BY s DESC LIMIT 10
+----
+
+query nosort sum_filter
+SELECT k, sum(v) FILTER (WHERE v > 1) AS s FROM amounts GROUP BY k ORDER BY s DESC NULLS LAST LIMIT 10
+----
+
+query nosort sum_distinct
+SELECT k, sum(DISTINCT v) AS s FROM amounts GROUP BY k ORDER BY s DESC, k LIMIT 45
+----
+
+query nosort sum_key
+SELECT k, sum(v) AS s FROM amounts GROUP BY k ORDER BY s DESC, k LIMIT 45
+----
+
+statement ok
+SET disabled_optimizers TO ''
+
+query nosort sum_integer
+SELECT k, sum(v) AS s FROM amounts GROUP BY k ORDER BY s DESC LIMIT 10
+----
+
+query nosort sum_decimal
+SELECT k, sum(d) AS s, count(*) FROM amounts GROUP BY k ORDER BY s DESC LIMIT 10
+----
+
+query nosort sum_null_first
+SELECT s, count(*) FROM (SELECT k, sum(n) AS s FROM amounts GROUP BY k ORDER BY s DESC NULLS FIRST LIMIT 10) GROUP BY s ORDER BY s
+----
+
+query nosort sum_null_last
+SELECT k, sum(n) AS s FROM amounts GROUP BY k ORDER BY s DESC NULLS LAST LIMIT 10
+----
+
+query nosort sum_signed
+SELECT k, sum(signed) AS s, count(*) AS c FROM amounts GROUP BY k ORDER BY s DESC, c DESC, k LIMIT 12
+----
+
+query nosort sum_huge
+SELECT k, sum(huge) AS s FROM amounts GROUP BY k ORDER BY s DESC LIMIT 10
+----
+
+query nosort sum_filter
+SELECT k, sum(v) FILTER (WHERE v > 1) AS s FROM amounts GROUP BY k ORDER BY s DESC NULLS LAST LIMIT 10
+----
+
+query nosort sum_distinct
+SELECT k, sum(DISTINCT v) AS s FROM amounts GROUP BY k ORDER BY s DESC, k LIMIT 45
+----
+
+query nosort sum_key
+SELECT k, sum(v) AS s FROM amounts GROUP BY k ORDER BY s DESC, k LIMIT 45
+----
+
+control substitution on
+
+foreach threads 2 4
+
+statement ok
+SET threads = ${threads}
+
+query nosort sum_integer
+SELECT k, sum(v) AS s FROM amounts GROUP BY k ORDER BY s DESC LIMIT 10
+----
+
+query nosort sum_decimal
+SELECT k, sum(d) AS s, count(*) FROM amounts GROUP BY k ORDER BY s DESC LIMIT 10
+----
+
+query nosort sum_null_first
+SELECT s, count(*) FROM (SELECT k, sum(n) AS s FROM amounts GROUP BY k ORDER BY s DESC NULLS FIRST LIMIT 10) GROUP BY s ORDER BY s
+----
+
+query nosort sum_null_last
+SELECT k, sum(n) AS s FROM amounts GROUP BY k ORDER BY s DESC NULLS LAST LIMIT 10
+----
+
+query nosort sum_signed
+SELECT k, sum(signed) AS s, count(*) AS c FROM amounts GROUP BY k ORDER BY s DESC, c DESC, k LIMIT 12
+----
+
+query nosort sum_huge
+SELECT k, sum(huge) AS s FROM amounts GROUP BY k ORDER BY s DESC LIMIT 10
+----
+
+query nosort sum_filter
+SELECT k, sum(v) FILTER (WHERE v > 1) AS s FROM amounts GROUP BY k ORDER BY s DESC NULLS LAST LIMIT 10
+----
+
+query nosort sum_distinct
+SELECT k, sum(DISTINCT v) AS s FROM amounts GROUP BY k ORDER BY s DESC, k LIMIT 45
+----
+
+query nosort sum_key
+SELECT k, sum(v) AS s FROM amounts GROUP BY k ORDER BY s DESC, k LIMIT 45
+----
+
+endloop
+
+control substitution off
+
+statement ok
+CREATE TABLE above_int64 AS
+SELECT k, 5000000000000000000::HUGEINT * (1 + k % 2) AS huge FROM range(400000) r(k)
+UNION ALL
+SELECT k, 5000000000000000000::HUGEINT * 3 AS huge FROM range(3) r(k), range(4) x(i)
+
+query
+SELECT k, sum(huge) AS s FROM above_int64 GROUP BY k ORDER BY s DESC LIMIT 1
+----
+1	70000000000000000000
+
+query
+SELECT count(*), min(s), max(s) FROM (SELECT k, sum(huge) AS s FROM above_int64 GROUP BY k ORDER BY s DESC LIMIT 3)
+----
+3	65000000000000000000	70000000000000000000
+
+query
+SELECT count(*), min(s), max(s) FROM (SELECT k, sum(huge) AS s FROM above_int64 GROUP BY k ORDER BY s DESC LIMIT 4)
+----
+4	10000000000000000000	70000000000000000000
+
+statement ok
+CREATE TABLE flat_amounts AS SELECT range % 500000 AS k, 10 AS v FROM range(1000000)
+
+query
+SELECT count(*), sum(s), min(s), max(s) FROM (SELECT k, sum(v) AS s FROM flat_amounts GROUP BY k ORDER BY s DESC LIMIT 100)
+----
+100	2000	20	20
+
+statement ok
+CREATE TABLE changing AS
+SELECT j AS k, 1 AS v FROM range(40) h(j), range(24000) r(x) WHERE x < 20000 + j * 100
+UNION ALL
+SELECT 1000 + i AS k, 1 AS v FROM range(300000) r(i)
+
+statement ok
+PREPARE top_sum AS SELECT k, sum(v) AS s FROM changing GROUP BY k ORDER BY s DESC LIMIT 1
+
+query
+EXECUTE top_sum
+----
+39	23900
+
+statement ok
+INSERT INTO changing SELECT 39 - j, -23000 FROM range(20) r(j)
+
+query
+EXECUTE top_sum
+----
+19	21900
+
+query
+SELECT k, sum(v) AS s FROM changing GROUP BY k ORDER BY s DESC LIMIT 1
+----
+19	21900
+
+statement ok
+DEALLOCATE top_sum
+
+statement ok
+CREATE TABLE late_amounts AS SELECT (i % 750000) * 100000000000 + 7 AS k, (i * 7919 + 13) % 1001 AS x, i % 13 AS s FROM range(1500000) r(i)
+
+query
+SELECT count(*), max(a) FROM (SELECT k, sum(x) FILTER (WHERE s > 3) AS a FROM late_amounts GROUP BY k)
+----
+750000	1683
+
+query
+SELECT count(*), max(a) FROM (SELECT k, sum(x) FILTER (WHERE s > 3) AS a FROM late_amounts GROUP BY k ORDER BY a DESC NULLS FIRST LIMIT 1)
+----
+1	1683
+
+query
+SELECT count(*), max(a) FROM (SELECT k, max(x) FILTER (WHERE s > 3) AS a FROM late_amounts GROUP BY k ORDER BY a DESC NULLS FIRST LIMIT 1)
+----
+1	1000
+
+query
+SELECT count(*), max(a) FROM (SELECT k, min(x) FILTER (WHERE s > 3) AS a FROM late_amounts GROUP BY k ORDER BY a NULLS FIRST LIMIT 1)
+----
+1	1

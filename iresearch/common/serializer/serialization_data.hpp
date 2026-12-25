@@ -9,7 +9,7 @@
 #pragma once
 
 #include "iresearch/common/common.hpp"
-#include "iresearch/common/stack.hpp"
+#include <stack>
 #include "iresearch/planner/bound_parameter_map.hpp"
 #include "iresearch/common/enums/catalog_type.hpp"
 #include "iresearch/common/enums/compression_type.hpp"
@@ -21,7 +21,7 @@ class ClientContext;
 class Catalog;
 class DatabaseInstance;
 class Expression;
-using const_expression_list_t = vector<reference<const Expression>>;
+using const_expression_list_t = std::vector<std::reference_wrapper<const Expression>>;
 enum class ExpressionType : uint8_t;
 
 struct SerializationData {
@@ -29,14 +29,14 @@ struct SerializationData {
 		virtual ~CustomData() = default;
 	};
 
-	stack<reference<ClientContext>> contexts;
-	stack<reference<DatabaseInstance>> databases;
-	stack<reference<Catalog>> catalogs;
-	stack<idx_t> enums;
-	stack<reference<bound_parameter_map_t>> parameter_data;
-	stack<const_reference<LogicalType>> types;
-	stack<const_reference<const_expression_list_t>> function_children;
-	duckdb::unordered_map<std::string, duckdb::stack<duckdb::reference<CustomData>>> customs;
+	std::stack<std::reference_wrapper<ClientContext>> contexts;
+	std::stack<std::reference_wrapper<DatabaseInstance>> databases;
+	std::stack<std::reference_wrapper<Catalog>> catalogs;
+	std::stack<idx_t> enums;
+	std::stack<std::reference_wrapper<bound_parameter_map_t>> parameter_data;
+	std::stack<std::reference_wrapper<const LogicalType>> types;
+	std::stack<std::reference_wrapper<const const_expression_list_t>> function_children;
+	irs::containers::NodeHashMap<std::string, std::stack<std::reference_wrapper<CustomData>>> customs;
 
 	template <class T>
 	void Set(T entry) = delete;
@@ -51,7 +51,7 @@ struct SerializationData {
 	void Unset() = delete;
 
 	template <class T>
-	inline void AssertNotEmpty(const stack<T> &e) {
+	inline void AssertNotEmpty(const std::stack<T> &e) {
 		if (e.empty()) {
 			throw InternalException("SerializationData - unexpected empty stack");
 		}
@@ -77,7 +77,7 @@ struct SerializationData {
 		std::string type = T::GetType();
 		auto iter = customs.find(type);
 		if (iter == customs.end()) {
-			iter = customs.emplace(type, duckdb::stack<duckdb::reference<CustomData>> {}).first;
+			iter = customs.emplace(type, std::stack<std::reference_wrapper<CustomData>> {}).first;
 		}
 		auto &stack = iter->second;
 		stack.push(data);

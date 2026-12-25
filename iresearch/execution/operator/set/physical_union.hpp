@@ -17,15 +17,15 @@ public:
 	static constexpr const PhysicalOperatorType TYPE = PhysicalOperatorType::UNION;
 
 public:
-	PhysicalUnion(PhysicalPlan &physical_plan, vector<LogicalType> types,
-	              const ArenaLinkedList<reference<PhysicalOperator>> &children_p, idx_t estimated_cardinality,
+	PhysicalUnion(PhysicalPlan &physical_plan, std::vector<LogicalType> types,
+	              const ArenaLinkedList<std::reference_wrapper<PhysicalOperator>> &children_p, idx_t estimated_cardinality,
 	              bool allow_out_of_order);
 
 	bool allow_out_of_order;
 
 public:
 	void BuildPipelines(Pipeline &current, MetaPipeline &meta_pipeline) override;
-	vector<const_reference<PhysicalOperator>> GetSources() const override;
+	std::vector<std::reference_wrapper<const PhysicalOperator>> GetSources() const override;
 };
 
 } // namespace duckdb

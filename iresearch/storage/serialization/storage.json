@@ -18,7 +18,7 @@
       {
         "id": 102,
         "name": "log",
-        "type": "unique_ptr<HyperLogLog>"
+        "type": "std::unique_ptr<HyperLogLog>"
       }
     ],
     "pointer_type": "unique_ptr",

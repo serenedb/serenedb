@@ -9,9 +9,9 @@
 #pragma once
 
 #include "iresearch/common/atomic.hpp"
-#include "iresearch/common/mutex.hpp"
+#include <absl/synchronization/mutex.h>
 #include "iresearch/common/reference_map.hpp"
-#include "iresearch/common/thread_annotation.hpp"
+#include <absl/base/thread_annotations.h>
 #include "iresearch/storage/storage_info.hpp"
 
 namespace duckdb {
@@ -57,13 +57,13 @@ private:
 	TemporaryMemoryManager &temporary_memory_manager;
 
 	//! The remaining size needed if it could fit fully in memory
-	atomic<idx_t> remaining_size;
+	std::atomic<idx_t> remaining_size;
 	//! The minimum reservation for this state
-	atomic<idx_t> minimum_reservation;
+	std::atomic<idx_t> minimum_reservation;
 	//! How much memory this operator has reserved
-	atomic<idx_t> reservation;
+	std::atomic<idx_t> reservation;
 	//! The weight used for determining the reservation for this state
-	atomic<idx_t> materialization_penalty;
+	std::atomic<idx_t> materialization_penalty;
 };
 
 //! TemporaryMemoryManager is a one-of class owned by the buffer pool that tries to dynamically assign memory
@@ -98,53 +98,47 @@ public:
 	//! Get the TemporaryMemoryManager
 	static TemporaryMemoryManager &Get(ClientContext &context);
 	//! Register a TemporaryMemoryState
-	unique_ptr<TemporaryMemoryState> Register(ClientContext &context);
+	std::unique_ptr<TemporaryMemoryState> Register(ClientContext &context);
 
 private:
 	//! Get the default minimum reservation
-	idx_t DefaultMinimumReservation() const DUCKDB_REQUIRES(lock);
-	//! Cap a reservation by the current memory limit managed by TMM
-	idx_t CapReservation(idx_t reservation) const DUCKDB_REQUIRES(lock);
-	//! Get the effective minimum reservation for a state after applying TMM limits
-	idx_t MinimumReservation(const TemporaryMemoryState &temporary_memory_state) const DUCKDB_REQUIRES(lock);
+	idx_t DefaultMinimumReservation() const ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
 	//! Unregister a TemporaryMemoryState (called by the destructor of TemporaryMemoryState)
 	void Unregister(TemporaryMemoryState &temporary_memory_state);
 	//! Update memory_limit, has_temporary_directory, and num_threads (must hold the lock)
-	void UpdateConfiguration(ClientContext &context) DUCKDB_REQUIRES(lock);
+	void UpdateConfiguration(ClientContext &context) ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
 	//! Update the TemporaryMemoryState to the new remaining size, and updates the reservation (must hold the lock)
-	void UpdateState(ClientContext &context, TemporaryMemoryState &temporary_memory_state) DUCKDB_REQUIRES(lock);
+	void UpdateState(ClientContext &context, TemporaryMemoryState &temporary_memory_state) ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
 	//! Set the remaining size of a TemporaryMemoryState (must hold the lock)
-	void SetRemainingSize(TemporaryMemoryState &temporary_memory_state, idx_t new_remaining_size) DUCKDB_REQUIRES(lock);
+	void SetRemainingSize(TemporaryMemoryState &temporary_memory_state, idx_t new_remaining_size) ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
 	//! Set the reservation of a TemporaryMemoryState (must hold the lock)
-	void SetReservation(TemporaryMemoryState &temporary_memory_state, idx_t new_reservation) DUCKDB_REQUIRES(lock);
+	void SetReservation(TemporaryMemoryState &temporary_memory_state, idx_t new_reservation) ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
 	//! Computes optimal reservation of a TemporaryMemoryState based on a cost function
-	idx_t ComputeReservation(const TemporaryMemoryState &temporary_memory_state) const DUCKDB_REQUIRES(lock);
-	//! Compute initial reservation for use in ComputeReservation
-	idx_t ComputeInitialReservation(const TemporaryMemoryState &temporary_memory_state) const DUCKDB_REQUIRES(lock);
+	idx_t ComputeReservation(const TemporaryMemoryState &temporary_memory_state) const ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
 	//! Verify internal counts (must hold the lock)
-	void Verify() const DUCKDB_REQUIRES(lock);
+	void Verify() const ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
 
 private:
 	//! Lock because TemporaryMemoryManager is used concurrently
-	annotated_mutex lock;
+	absl::Mutex lock;
 
 	//! Memory limit of the buffer pool
-	idx_t memory_limit DUCKDB_GUARDED_BY(lock) = DConstants::INVALID_INDEX;
+	idx_t memory_limit ABSL_GUARDED_BY(lock) = DConstants::INVALID_INDEX;
 	//! Whether there is a temporary directory that we can offload blocks to
-	bool has_temporary_directory DUCKDB_GUARDED_BY(lock) = false;
+	bool has_temporary_directory ABSL_GUARDED_BY(lock) = false;
 	//! Number of threads
-	idx_t num_threads DUCKDB_GUARDED_BY(lock) = DConstants::INVALID_INDEX;
+	idx_t num_threads ABSL_GUARDED_BY(lock) = DConstants::INVALID_INDEX;
 	//! Number of active connections
-	idx_t num_connections DUCKDB_GUARDED_BY(lock) = DConstants::INVALID_INDEX;
+	idx_t num_connections ABSL_GUARDED_BY(lock) = DConstants::INVALID_INDEX;
 	//! Max memory per query
-	idx_t query_max_memory DUCKDB_GUARDED_BY(lock) = DConstants::INVALID_INDEX;
+	idx_t query_max_memory ABSL_GUARDED_BY(lock) = DConstants::INVALID_INDEX;
 
 	//! Currently active states
-	reference_set_t<TemporaryMemoryState> active_states DUCKDB_GUARDED_BY(lock);
+	reference_set_t<TemporaryMemoryState> active_states ABSL_GUARDED_BY(lock);
 	//! The sum of reservations of all active states
-	idx_t reservation DUCKDB_GUARDED_BY(lock);
+	idx_t reservation ABSL_GUARDED_BY(lock);
 	//! The sum of the remaining size of all active states
-	idx_t remaining_size DUCKDB_GUARDED_BY(lock);
+	idx_t remaining_size ABSL_GUARDED_BY(lock);
 };
 
 } // namespace duckdb

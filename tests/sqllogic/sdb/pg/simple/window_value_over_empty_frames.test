@@ -1,0 +1,34 @@
+statement ok
+CREATE TABLE wef (i INTEGER, x INTEGER, y INTEGER);
+
+
+statement ok
+INSERT INTO wef SELECT i, CASE WHEN i < 40000 THEN i END, (i * 7919) % 100003 FROM generate_series(0, 40099) AS g (i);
+
+
+query
+SELECT count(v) AS found, min(i) FILTER (WHERE v IS NOT NULL) AS first, max(i) FILTER (WHERE v IS NOT NULL) AS last
+FROM (SELECT i, first_value(x ORDER BY y IGNORE NULLS) OVER (ORDER BY i ROWS BETWEEN 10 PRECEDING AND 10 FOLLOWING) AS v FROM wef) AS t;
+----
+found	first	last
+40010	0	40009
+
+
+query
+SELECT count(v) AS found, min(i) FILTER (WHERE v IS NOT NULL) AS first, max(i) FILTER (WHERE v IS NOT NULL) AS last
+FROM (SELECT i, last_value(x ORDER BY y IGNORE NULLS) OVER (ORDER BY i ROWS BETWEEN 10 PRECEDING AND 10 FOLLOWING) AS v FROM wef) AS t;
+----
+found	first	last
+40010	0	40009
+
+
+query
+SELECT count(v) AS found, min(i) FILTER (WHERE v IS NOT NULL) AS first, max(i) FILTER (WHERE v IS NOT NULL) AS last
+FROM (SELECT i, nth_value(x, 21 ORDER BY y IGNORE NULLS) OVER (ORDER BY i ROWS BETWEEN 10 PRECEDING AND 10 FOLLOWING) AS v FROM wef) AS t;
+----
+found	first	last
+39980	10	39989
+
+
+statement ok
+DROP TABLE wef;

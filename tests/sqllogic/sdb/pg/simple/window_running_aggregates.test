@@ -1,0 +1,125 @@
+statement ok
+CREATE VIEW input AS
+SELECT
+  i,
+  CASE WHEN i > 2100 AND i % 7 <> 0 THEN (i * 7919) % 100003 - 50000 END AS v,
+  CASE WHEN i > 2100 AND i % 7 <> 0 THEN ((i * 7919) % 100003 - 50000)::DOUBLE END AS d,
+  CASE WHEN i % 5 <> 0 THEN 'a string that is not inlined ' || lpad(((i * 104729) % 1000003)::VARCHAR, 7, '0') END AS s,
+  'a string that is not inlined ' || lpad(i::VARCHAR, 7, '0') AS ascending,
+  lpad(((i * 104729) % 9973)::VARCHAR, 4, '0') AS short,
+  i % 3 = 0 AS f,
+  (i * 31) % 1009 AS m
+FROM range(20000) t(i);
+
+
+query
+SELECT count(*) AS mismatches FROM (
+  SELECT
+    i, count(*) OVER w, count(v) OVER w, sum(v) OVER w, avg(v) OVER w, min(v) OVER w, max(v) OVER w, sum(d) OVER w,
+    min(d) OVER w, bool_or(f) OVER w, bit_xor(m) OVER w
+  FROM input
+  WINDOW w AS (ROWS UNBOUNDED PRECEDING)
+  EXCEPT
+  SELECT
+    i, count(*) OVER w, count(v) OVER w, sum(v) OVER w, avg(v) OVER w, min(v) OVER w, max(v) OVER w, sum(d) OVER w,
+    min(d) OVER w, bool_or(f) OVER w, bit_xor(m) OVER w
+  FROM input
+  WINDOW w AS (ORDER BY i ROWS UNBOUNDED PRECEDING)
+);
+----
+mismatches
+0
+
+
+query
+SELECT count(*) AS rows, count(c) AS counted, count(sv) AS summed, count(xs) AS strings
+FROM (
+  SELECT count(*) OVER w AS c, sum(v) OVER w AS sv, max(s) OVER w AS xs
+  FROM input
+  WINDOW w AS (ROWS UNBOUNDED PRECEDING)
+);
+----
+rows	counted	summed	strings
+20000	20000	17899	19999
+
+
+query
+SELECT count(*) AS mismatches FROM (
+  SELECT
+    i, min(s) OVER w, max(s) OVER w, max(ascending) OVER w, min(short) OVER w, max(short) OVER w,
+    arg_max(s, v) OVER w, arg_min(v, s) OVER w, arg_max(s, short) OVER w, arg_min_nulls_last(i, v) OVER w,
+    arg_max_nulls_last(ascending, v) OVER w
+  FROM input
+  WINDOW w AS (ROWS UNBOUNDED PRECEDING)
+  EXCEPT
+  SELECT
+    i, min(s) OVER w, max(s) OVER w, max(ascending) OVER w, min(short) OVER w, max(short) OVER w,
+    arg_max(s, v) OVER w, arg_min(v, s) OVER w, arg_max(s, short) OVER w, arg_min_nulls_last(i, v) OVER w,
+    arg_max_nulls_last(ascending, v) OVER w
+  FROM input
+  WINDOW w AS (ORDER BY i ROWS UNBOUNDED PRECEDING)
+);
+----
+mismatches
+0
+
+
+query
+SELECT count(*) AS mismatches FROM (
+  SELECT
+    i, count(*) FILTER (WHERE f) OVER w, count(v) FILTER (WHERE f) OVER w, sum(v) FILTER (WHERE f) OVER w,
+    max(s) FILTER (WHERE f) OVER w, max(v) FILTER (WHERE i < 0) OVER w, count(*) FILTER (WHERE i < 0) OVER w
+  FROM input
+  WINDOW w AS (ROWS UNBOUNDED PRECEDING)
+  EXCEPT
+  SELECT
+    i, count(*) FILTER (WHERE f) OVER w, count(v) FILTER (WHERE f) OVER w, sum(v) FILTER (WHERE f) OVER w,
+    max(s) FILTER (WHERE f) OVER w, NULL, 0
+  FROM input
+  WINDOW w AS (ORDER BY i ROWS UNBOUNDED PRECEDING)
+);
+----
+mismatches
+0
+
+
+query
+SELECT count(*) AS mismatches FROM (
+  SELECT
+    i, count(DISTINCT m) OVER w, sum(DISTINCT m) OVER w, count(DISTINCT m) FILTER (WHERE f) OVER w,
+    sum(DISTINCT m) FILTER (WHERE f) OVER w, count(DISTINCT CASE WHEN m > 500 THEN m END) OVER w
+  FROM input
+  WHERE i < 3000
+  WINDOW w AS (ROWS UNBOUNDED PRECEDING)
+  EXCEPT
+  SELECT
+    a.i, count(DISTINCT b.m), sum(DISTINCT b.m), count(DISTINCT b.m) FILTER (WHERE b.f),
+    sum(DISTINCT b.m) FILTER (WHERE b.f), count(DISTINCT CASE WHEN b.m > 500 THEN b.m END)
+  FROM input a JOIN input b ON b.i <= a.i
+  WHERE a.i < 3000
+  GROUP BY a.i
+);
+----
+mismatches
+0
+
+
+query
+SELECT i, string_agg(s, ',') OVER w AS strings, max({'v': i % 3}) OVER w AS structs, list(i) FILTER (WHERE i % 2 = 1) OVER w AS lists
+FROM (SELECT i, substr(s, 30) AS s FROM input WHERE i < 6)
+WINDOW w AS (ROWS UNBOUNDED PRECEDING);
+----
+i	strings	structs	lists
+0	NULL	(0)	NULL
+1	0104729	(1)	{1}
+2	0104729,0209458	(2)	{1}
+3	0104729,0209458,0314187	(2)	{1,3}
+4	0104729,0209458,0314187,0418916	(2)	{1,3}
+5	0104729,0209458,0314187,0418916	(2)	{1,3,5}
+
+
+query
+SELECT min(n) AS first, max(n) AS last, count(DISTINCT n) AS numbers FROM (SELECT row_number() OVER () AS n FROM input);
+----
+first	last	numbers
+1	20000	20000

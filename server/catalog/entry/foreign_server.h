@@ -51,9 +51,9 @@ class ForeignServerCatalogEntry final : public duckdb::InCatalogEntry {
                    duckdb::idx_t previous_owner) const;
   void OnDrop() final;
 
-  duckdb::unique_ptr<duckdb::CatalogEntry> Copy(
+  std::unique_ptr<duckdb::CatalogEntry> Copy(
     duckdb::ClientContext& context) const final;
-  duckdb::unique_ptr<duckdb::CreateInfo> GetInfo() const final;
+  std::unique_ptr<duckdb::CreateInfo> GetInfo() const final;
   std::string ToSQL() const final { return GetInfo()->ToString(); }
 
  private:

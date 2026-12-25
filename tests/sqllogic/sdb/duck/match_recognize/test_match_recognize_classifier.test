@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3026
 show-column-names false
 control comparemode duckdb
 
@@ -9,7 +8,7 @@ control comparemode duckdb
 # down.
 
 statement ok
-pragma threads=1;
+SET threads=1;
 
 statement ok
 create table t(rn integer, x integer, p varchar);
@@ -19,101 +18,109 @@ insert into t values (1,10,'a'),(2,20,'b'),(3,30,'a'),(4,40,'c'),(5,50,'a'),(6,6
 
 # CLASSIFIER(X) is the classifier of the last row mapped to X up to the current row, which for a
 # primary variable is its own name once it has matched anything
+# serened folds an unquoted name to lower case, as PostgreSQL does
 query
 SELECT rn, c FROM t MATCH_RECOGNIZE(
     ORDER BY rn MEASURES CLASSIFIER(A) AS c ALL ROWS PER MATCH PATTERN (A B) DEFINE A AS p = 'a'
 ) ORDER BY rn
 ----
-1	A
-2	A
-3	A
-4	A
-5	A
-6	A
+1	a
+2	a
+3	a
+4	a
+5	a
+6	a
 
 # over a union it says which member the last of their rows was mapped to
+# serened folds an unquoted name to lower case, as PostgreSQL does
 query
 SELECT rn, c FROM t MATCH_RECOGNIZE(
     ORDER BY rn MEASURES CLASSIFIER(U) AS c ALL ROWS PER MATCH
     PATTERN (A B C) SUBSET U = (A, B) DEFINE A AS p = 'a', C AS true
 ) ORDER BY rn
 ----
-1	A
-2	B
-3	B
+1	a
+2	b
+3	b
 
+# serened folds an unquoted name to lower case, as PostgreSQL does
 query
 SELECT c FROM t MATCH_RECOGNIZE(
     ORDER BY rn MEASURES CLASSIFIER(U) AS c ONE ROW PER MATCH
     PATTERN (A B C) SUBSET U = (A, B) DEFINE A AS p = 'a', C AS true
 )
 ----
-B
+b
 
 # the same in a condition, where the rows of the union are the ones mapped so far
+# serened folds an unquoted name to lower case, as PostgreSQL does, so CLASSIFIER() is compared with lower case
 query
 SELECT rn, c FROM t MATCH_RECOGNIZE(
     ORDER BY rn MEASURES CLASSIFIER() AS c ALL ROWS PER MATCH
-    PATTERN (A B C) SUBSET U = (A, B) DEFINE A AS p = 'a', C AS CLASSIFIER(U) = 'B'
+    PATTERN (A B C) SUBSET U = (A, B) DEFINE A AS p = 'a', C AS CLASSIFIER(U) = 'b'
 ) ORDER BY rn
 ----
-1	A
-2	B
-3	C
+1	a
+2	b
+3	c
 
 # the standard's example: an array of the classifiers of a union's rows, under ONE ROW PER MATCH
+# serened folds an unquoted name to lower case, as PostgreSQL does
 query
 SELECT c FROM t MATCH_RECOGNIZE(
     ORDER BY rn MEASURES array_agg(CLASSIFIER(U)) AS c ONE ROW PER MATCH
     PATTERN (A B C) SUBSET U = (A, B) DEFINE A AS p = 'a', C AS true
 )
 ----
-{A,B}
+{a,b}
 
 # ---------------------------------------------------------------- stepped
 
 # PREV(CLASSIFIER()) is the classifier of the previous row; a row before the match is not
 # classified by it, so there it is NULL
+# serened folds an unquoted name to lower case, as PostgreSQL does
 query
 SELECT rn, c FROM t MATCH_RECOGNIZE(
     ORDER BY rn MEASURES PREV(CLASSIFIER()) AS c ALL ROWS PER MATCH PATTERN (A B) DEFINE A AS p = 'a'
 ) ORDER BY rn
 ----
 1	NULL
-2	A
+2	a
 3	NULL
-4	A
+4	a
 5	NULL
-6	A
+6	a
 
 # in MEASURES the whole match is known, so NEXT() sees the row after the current one
+# serened folds an unquoted name to lower case, as PostgreSQL does
 query
 SELECT rn, c FROM t MATCH_RECOGNIZE(
     ORDER BY rn MEASURES NEXT(CLASSIFIER()) AS c ALL ROWS PER MATCH PATTERN (A B) DEFINE A AS p = 'a'
 ) ORDER BY rn
 ----
-1	B
+1	b
 2	NULL
-3	B
+3	b
 4	NULL
-5	B
+5	b
 6	NULL
 
 # the standard's DEFINE example: which of two alternatives the first row took decides the second
+# serened folds an unquoted name to lower case, as PostgreSQL does, so CLASSIFIER() is compared with lower case
 query
 SELECT rn, c FROM t MATCH_RECOGNIZE(
     ORDER BY rn MEASURES CLASSIFIER() AS c ALL ROWS PER MATCH
     PATTERN ((A | B) C) DEFINE A AS x < 15, B AS x >= 15,
-    C AS CASE WHEN PREV(CLASSIFIER()) = 'A' AND x > 15 THEN 1
-              WHEN PREV(CLASSIFIER()) = 'B' AND x < 100 THEN 1 ELSE 0 END = 1
+    C AS CASE WHEN PREV(CLASSIFIER()) = 'a' AND x > 15 THEN 1
+              WHEN PREV(CLASSIFIER()) = 'b' AND x < 100 THEN 1 ELSE 0 END = 1
 ) ORDER BY rn
 ----
-1	A
-2	C
-3	B
-4	C
-5	B
-6	C
+1	a
+2	c
+3	b
+4	c
+5	b
+6	c
 
 # in DEFINE the next row is not mapped yet when the current one is decided, so NEXT() is NULL
 query
@@ -127,39 +134,43 @@ SELECT n FROM t MATCH_RECOGNIZE(
 2
 
 # FIRST and LAST of a classifier, with a logical offset, in both clauses
+# serened folds an unquoted name to lower case, as PostgreSQL does, so CLASSIFIER() is compared with lower case
 query
 SELECT rn, c FROM t MATCH_RECOGNIZE(
     ORDER BY rn MEASURES LAST(CLASSIFIER(U), 1) AS c ALL ROWS PER MATCH
-    PATTERN (A B C) SUBSET U = (A, B) DEFINE A AS p = 'a', C AS LAST(CLASSIFIER(U), 1) = 'A'
+    PATTERN (A B C) SUBSET U = (A, B) DEFINE A AS p = 'a', C AS LAST(CLASSIFIER(U), 1) = 'a'
 ) ORDER BY rn
 ----
 1	NULL
-2	A
-3	A
+2	a
+3	a
 
 # a step from the row a navigation reaches (5.6.4), in both clauses
+# serened folds an unquoted name to lower case, as PostgreSQL does, so CLASSIFIER() is compared with lower case
 query
 SELECT rn, c FROM t MATCH_RECOGNIZE(
     ORDER BY rn MEASURES CLASSIFIER() AS c ALL ROWS PER MATCH
-    PATTERN (A B C) SUBSET U = (A, B) DEFINE A AS p = 'a', C AS NEXT(FIRST(CLASSIFIER(U)), 2) = 'C'
+    PATTERN (A B C) SUBSET U = (A, B) DEFINE A AS p = 'a', C AS NEXT(FIRST(CLASSIFIER(U)), 2) = 'c'
 ) ORDER BY rn
 ----
-1	A
-2	B
-3	C
+1	a
+2	b
+3	c
 
+# serened folds an unquoted name to lower case, as PostgreSQL does, so CLASSIFIER() is compared with lower case
 query
 SELECT rn, c FROM t MATCH_RECOGNIZE(
     ORDER BY rn MEASURES CLASSIFIER() AS c ALL ROWS PER MATCH
-    PATTERN (A B C D) SUBSET U = (A, B) DEFINE A AS p = 'a', D AS PREV(FIRST(CLASSIFIER(U), 1), 1) = 'A'
+    PATTERN (A B C D) SUBSET U = (A, B) DEFINE A AS p = 'a', D AS PREV(FIRST(CLASSIFIER(U), 1), 1) = 'a'
 ) ORDER BY rn
 ----
-1	A
-2	B
-3	C
-4	D
+1	a
+2	b
+3	c
+4	d
 
 # the standard's own compound example: the third row mapped to U, three rows on
+# serened folds an unquoted name to lower case, as PostgreSQL does
 query
 SELECT rn, c FROM t MATCH_RECOGNIZE(
     ORDER BY rn MEASURES NEXT(RUNNING LAST(CLASSIFIER(U), 2), 3) AS c ALL ROWS PER MATCH
@@ -168,50 +179,54 @@ SELECT rn, c FROM t MATCH_RECOGNIZE(
 ----
 1	NULL
 2	NULL
-3	D
-4	D
-5	D
-6	D
+3	d
+4	d
+5	d
+6	d
 
 # What a row was classified as differs between two ways of reaching the same state, so a walk that
 # reads it cannot reuse a dead end found the other way: here A takes the first row and C fails on
 # it, and the match is only found once B takes the first row instead. (One other engine keeps the
 # dead end and finds nothing; it retries when the same condition reads a column of B instead.)
+# serened folds an unquoted name to lower case, as PostgreSQL does, so CLASSIFIER() is compared with lower case
 query
 SELECT rn, c FROM (VALUES (1, 1), (2, 2)) v(rn, x) MATCH_RECOGNIZE(
     ORDER BY rn MEASURES CLASSIFIER() AS c ALL ROWS PER MATCH
-    PATTERN ((A | B) C) DEFINE A AS true, B AS true, C AS PREV(CLASSIFIER()) = 'B'
+    PATTERN ((A | B) C) DEFINE A AS true, B AS true, C AS PREV(CLASSIFIER()) = 'b'
 ) ORDER BY rn
 ----
-1	B
-2	C
+1	b
+2	c
 
 # ---------------------------------------------------------------- what is refused
 
 # the variable in front of CLASSIFIER is used the way a column's qualifier is, so it cannot be
 # combined with a reference to a different set of rows (5.9)
+# serened folds an unquoted name to lower case, as PostgreSQL does
 statement error
 SELECT 1 FROM t MATCH_RECOGNIZE(
     ORDER BY rn MEASURES NEXT(CLASSIFIER(A) || p) AS c ALL ROWS PER MATCH PATTERN (A B) DEFINE A AS p = 'a'
 )
 ----
-<REGEX>:.*NEXT\(\) reads the rows of "A", so "p" cannot also read the whole match.*
+db error: ERROR: NEXT() reads the rows of "a", so "p" cannot also read the whole match
 
 
+# serened folds an unquoted name to lower case, as PostgreSQL does
 statement error
 SELECT 1 FROM t MATCH_RECOGNIZE(
     ORDER BY rn MEASURES NEXT(CLASSIFIER() || A.p) AS c ALL ROWS PER MATCH PATTERN (A B) DEFINE A AS p = 'a'
 )
 ----
-<REGEX>:.*NEXT\(\) reads the rows of "A", so CLASSIFIER\(\) cannot also read the whole match.*
+db error: ERROR: NEXT() reads the rows of "a", so CLASSIFIER() cannot also read the whole match
 
 
+# serened folds an unquoted name to lower case, as PostgreSQL does
 statement error
 SELECT 1 FROM t MATCH_RECOGNIZE(
     ORDER BY rn MEASURES array_agg(CLASSIFIER() || A.p) AS c ONE ROW PER MATCH PATTERN (A B) DEFINE A AS p = 'a'
 )
 ----
-<REGEX>:.*array_agg\(\) reads the rows of "A", so CLASSIFIER\(\) cannot also read the whole match.*
+db error: ERROR: array_agg() reads the rows of "a", so CLASSIFIER() cannot also read the whole match
 
 
 # what a step over CLASSIFIER() reads is the classifier of the row it lands on, and nothing else

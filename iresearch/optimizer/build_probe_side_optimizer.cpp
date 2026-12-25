@@ -20,6 +20,8 @@
 #include "iresearch/planner/operator/logical_projection.hpp"
 #include "iresearch/main/settings.hpp"
 
+#include <absl/algorithm/container.h>
+
 namespace duckdb {
 
 struct JoinFilterBuildSideHeuristics {
@@ -28,7 +30,7 @@ struct JoinFilterBuildSideHeuristics {
 	static constexpr idx_t SEMI_JOIN_FILTER_TARGET_RATIO = 3;
 };
 
-static void GetRowidBindings(LogicalOperator &op, vector<ColumnBinding> &bindings) {
+static void GetRowidBindings(LogicalOperator &op, std::vector<ColumnBinding> &bindings) {
 	if (op.type == LogicalOperatorType::LOGICAL_GET) {
 		auto &get = op.Cast<LogicalGet>();
 		auto get_bindings = get.GetColumnBindings();
@@ -52,9 +54,9 @@ static void GetRowidBindings(LogicalOperator &op, vector<ColumnBinding> &binding
 }
 
 BuildProbeSideOptimizer::BuildProbeSideOptimizer(ClientContext &context, LogicalOperator &op) : context(context) {
-	vector<ColumnBinding> updating_columns, current_op_bindings;
+	std::vector<ColumnBinding> updating_columns, current_op_bindings;
 	auto bindings = op.GetColumnBindings();
-	vector<ColumnBinding> row_id_bindings;
+	std::vector<ColumnBinding> row_id_bindings;
 	// If any column bindings are a row_id, there is a good chance the statement is an insert/delete/update statement.
 	// As an initialization step, we travers the plan and find which bindings are row_id bindings.
 	// When we eventually do our build side probe side optimizations, if we get to a join where the left and right
@@ -98,33 +100,39 @@ static void FlipChildren(LogicalOperator &op) {
 	}
 }
 
-static inline idx_t ComputeOverlappingBindings(const vector<ColumnBinding> &haystack,
-                                               const vector<ColumnBinding> &needles) {
+static inline idx_t ComputeOverlappingBindings(const std::vector<ColumnBinding> &haystack,
+                                               const std::vector<ColumnBinding> &needles) {
 	idx_t result = 0;
 	for (auto &needle : needles) {
-		if (std::find(haystack.begin(), haystack.end(), needle) != haystack.end()) {
+		if (absl::c_linear_search(haystack, needle)) {
 			result++;
 		}
 	}
 	return result;
 }
 
-static idx_t MaxDynamicFilterTargetCardinality(LogicalOperator &op, const Expression &expr) {
-	JoinFilterPushdownColumn column;
-	if (!JoinFilterPushdownUtil::PushdownJoinFilterExpression(expr, column)) {
-		return 0;
+static idx_t MaxDynamicFilterTargetCardinality(LogicalComparisonJoin &join, const idx_t probe_idx) {
+	std::vector<JoinFilterPushdownColumn> columns;
+	columns.reserve(join.conditions.size());
+	for (auto &cond : join.conditions) {
+		if (!cond.IsComparison() || cond.GetComparisonType() != ExpressionType::COMPARE_EQUAL) {
+			continue;
+		}
+		JoinFilterPushdownColumn column;
+		if (JoinFilterPushdownUtil::PushdownJoinFilterExpression(probe_idx == 0 ? cond.GetLHS() : cond.GetRHS(),
+		                                                         column)) {
+			columns.push_back(std::move(column));
+		}
 	}
-
-	vector<JoinFilterPushdownColumn> columns {std::move(column)};
-	vector<PushdownFilterTarget> targets;
-	JoinFilterPushdownOptimizer::GetPushdownFilterTargets(op, std::move(columns), targets);
+	const auto targets = JoinFilterPushdownOptimizer::GetPushdownFilterTargets(*join.children[probe_idx], columns,
+	                                                                           EqualityPropagation::ENABLED);
 
 	// Dynamic filters are applied at the scan target found here. Estimate the work that the
 	// filter can avoid at that point, even if later filters reduce the cardinality at the join.
 	idx_t result = 0;
 	for (auto &target : targets) {
 		auto &get = target.get;
-		result = MaxValue(result, get.has_estimated_cardinality ? get.estimated_cardinality : idx_t(0));
+		result = std::max(result, get.has_estimated_cardinality ? get.estimated_cardinality : idx_t(0));
 	}
 	return result;
 }
@@ -136,15 +144,7 @@ static double DynamicFilterBuildBonus(LogicalComparisonJoin &join, const idx_t p
 		return 1;
 	}
 
-	idx_t max_target_cardinality = 0;
-	for (auto &cond : join.conditions) {
-		if (!cond.IsComparison() || cond.GetComparisonType() != ExpressionType::COMPARE_EQUAL) {
-			continue;
-		}
-		auto &probe_expr = probe_idx == 0 ? cond.GetLHS() : cond.GetRHS();
-		max_target_cardinality =
-		    MaxValue(max_target_cardinality, MaxDynamicFilterTargetCardinality(*join.children[probe_idx], probe_expr));
-	}
+	const auto max_target_cardinality = MaxDynamicFilterTargetCardinality(join, probe_idx);
 	if (max_target_cardinality < JoinFilterBuildSideHeuristics::MIN_FILTER_TARGET_CARDINALITY) {
 		return 1;
 	}
@@ -152,20 +152,7 @@ static double DynamicFilterBuildBonus(LogicalComparisonJoin &join, const idx_t p
 	    build_cardinality > max_target_cardinality / JoinFilterBuildSideHeuristics::MAX_BUILD_TO_TARGET_RATIO) {
 		return 1;
 	}
-	return static_cast<double>(max_target_cardinality) / static_cast<double>(MaxValue<idx_t>(build_cardinality, 1));
-}
-
-static idx_t MaxDynamicFilterTargetCardinality(LogicalComparisonJoin &join, const idx_t probe_idx) {
-	idx_t max_target_cardinality = 0;
-	for (auto &cond : join.conditions) {
-		if (!cond.IsComparison() || cond.GetComparisonType() != ExpressionType::COMPARE_EQUAL) {
-			continue;
-		}
-		auto &probe_expr = probe_idx == 0 ? cond.GetLHS() : cond.GetRHS();
-		max_target_cardinality =
-		    MaxValue(max_target_cardinality, MaxDynamicFilterTargetCardinality(*join.children[probe_idx], probe_expr));
-	}
-	return max_target_cardinality;
+	return static_cast<double>(max_target_cardinality) / static_cast<double>(std::max<idx_t>(build_cardinality, 1));
 }
 
 BuildSize BuildProbeSideOptimizer::GetBuildSizes(const LogicalOperator &op, const idx_t lhs_cardinality,
@@ -186,7 +173,7 @@ BuildSize BuildProbeSideOptimizer::GetBuildSizes(const LogicalOperator &op, cons
 	return ret;
 }
 
-double BuildProbeSideOptimizer::GetBuildSize(vector<LogicalType> types, const idx_t cardinality) {
+double BuildProbeSideOptimizer::GetBuildSize(std::vector<LogicalType> types, const idx_t cardinality) {
 	// Row width in the hash table
 	types.push_back(LogicalType::HASH);
 	auto tuple_layout = TupleDataLayout();
@@ -219,11 +206,11 @@ double BuildProbeSideOptimizer::GetBuildSize(vector<LogicalType> types, const id
 	// This is a not a smooth cost function, so instead we do the average, which is ~3 * sizeof(ht_entry_t)
 	row_width += 3 * sizeof(ht_entry_t);
 
-	return static_cast<double>(row_width * cardinality);
+	return std::max<double>(sizeof(ht_entry_t), static_cast<double>(row_width) * static_cast<double>(cardinality));
 }
 
 bool BuildProbeSideOptimizer::ChildHasJoins(LogicalOperator &op) {
-	reference<LogicalOperator> current = op;
+	std::reference_wrapper<LogicalOperator> current = op;
 	while (!current.get().children.empty()) {
 		switch (current.get().type) {
 		case LogicalOperatorType::LOGICAL_COMPARISON_JOIN:
@@ -409,8 +396,8 @@ static optional_ptr<LogicalOperator> FindCorrelatedDomainAttachment(LogicalCTE &
 		return nullptr;
 	}
 
-	vector<ColumnBinding> correlated_bindings(
-	    anchor_bindings.end() - NumericCast<vector<ColumnBinding>::difference_type>(correlated_column_count),
+	std::vector<ColumnBinding> correlated_bindings(
+	    anchor_bindings.end() - NumericCast<std::vector<ColumnBinding>::difference_type>(correlated_column_count),
 	    anchor_bindings.end());
 	auto current = cte.children[0].get();
 	while (current->type == LogicalOperatorType::LOGICAL_PROJECTION) {
@@ -504,6 +491,9 @@ void BuildProbeSideOptimizer::VisitOperator(LogicalOperator &op) {
 		case JoinType::ANTI:
 			break; // RIGHT_SEMI/RIGHT_ANTI not supported yet for ANY/ASOF
 		default:
+			if (!HasInverseJoinType(join.join_type)) {
+				break;
+			}
 			// We cannot flip projection maps are set (YET), but not flipping is worse than just clearing them
 			// They will be set in the 2nd round of ColumnLifetimeAnalyzer
 			join.left_projection_map.clear();

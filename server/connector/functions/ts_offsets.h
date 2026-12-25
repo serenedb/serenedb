@@ -39,7 +39,7 @@ namespace sdb::connector {
 std::shared_ptr<irs::Filter> BuildFilterFromTSQuery(
   duckdb::ClientContext& context, const duckdb::Expression& tsquery_expr,
   ColumnId column_id,
-  const duckdb::shared_ptr<irs::analysis::TokenizerPool>& dict_tokenizer,
+  const std::shared_ptr<irs::analysis::TokenizerPool>& dict_tokenizer,
   duckdb::optional_ptr<duckdb::Binder> binder);
 
 struct OffsetsBindData final : duckdb::FunctionData {
@@ -47,7 +47,7 @@ struct OffsetsBindData final : duckdb::FunctionData {
   catalog::IndexTokenizers tokenizers;
   ColumnId column_id{};
 
-  duckdb::shared_ptr<irs::analysis::TokenizerPool> dict_tokenizer;
+  std::shared_ptr<irs::analysis::TokenizerPool> dict_tokenizer;
 
   size_t limit = 0;
   std::shared_ptr<const irs::Filter> filter;
@@ -56,8 +56,8 @@ struct OffsetsBindData final : duckdb::FunctionData {
     return static_cast<bool>(dict_tokenizer);
   }
 
-  duckdb::unique_ptr<duckdb::FunctionData> Copy() const final {
-    return duckdb::make_uniq<OffsetsBindData>(*this);
+  std::unique_ptr<duckdb::FunctionData> Copy() const final {
+    return std::make_unique<OffsetsBindData>(*this);
   }
   bool Equals(const duckdb::FunctionData& other) const final;
 };
@@ -65,11 +65,11 @@ struct OffsetsBindData final : duckdb::FunctionData {
 void OffsetsScalarFn(duckdb::DataChunk& args, duckdb::ExpressionState& state,
                      duckdb::Vector& result);
 
-duckdb::unique_ptr<duckdb::FunctionLocalState> InitOffsetsLocalState(
+std::unique_ptr<duckdb::FunctionLocalState> InitOffsetsLocalState(
   duckdb::ExpressionState& state, const duckdb::BoundFunctionExpression& expr,
   duckdb::FunctionData* bind_data);
 
-duckdb::unique_ptr<duckdb::FunctionData> OffsetsStandaloneBind(
+std::unique_ptr<duckdb::FunctionData> OffsetsStandaloneBind(
   duckdb::BindScalarFunctionInput& input);
 
 }  // namespace sdb::connector

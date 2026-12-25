@@ -18,31 +18,31 @@ public:
 	TableIndex mark_index {};
 
 	//! The spatial predicate of the join
-	unique_ptr<Expression> spatial_predicate;
+	std::unique_ptr<Expression> spatial_predicate;
 
 	//! Extra conditions to be applied after the join, e.g. for filtering
-	vector<unique_ptr<Expression>> extra_conditions;
+	std::vector<std::unique_ptr<Expression>> extra_conditions;
 
 	//! The columns of the LHS that are output by the join
-	vector<ProjectionIndex> left_projection_map;
+	std::vector<ProjectionIndex> left_projection_map;
 	//! The columns of the RHS that are output by the join
-	vector<ProjectionIndex> right_projection_map;
+	std::vector<ProjectionIndex> right_projection_map;
 	//! Join Keys statistics (optional)
-	vector<unique_ptr<BaseStatistics>> join_stats;
+	std::vector<std::unique_ptr<BaseStatistics>> join_stats;
 
 	bool has_const_distance = false;
 	double const_distance = 0.0;
 
 	//! Probe-side targets into which we push a bounding-box filter derived from the build-side R-tree.
 	//! Populated by the optimizer; not serialized (holds runtime shared_ptrs).
-	vector<SpatialJoinPushdownTarget> filter_pushdown_targets;
+	std::vector<SpatialJoinPushdownTarget> filter_pushdown_targets;
 
 public:
 	explicit LogicalSpatialJoin(JoinType join_type_p);
 
-	vector<ColumnBinding> GetColumnBindings() override;
+	std::vector<ColumnBinding> GetColumnBindings() override;
 
-	void ResolveColumnBindings(ColumnBindingResolver &res, vector<ColumnBinding> &bindings) override;
+	void ResolveColumnBindings(ColumnBindingResolver &res, std::vector<ColumnBinding> &bindings) override;
 
 	bool HasProjectionMap() const override {
 		return !left_projection_map.empty() || !right_projection_map.empty();
@@ -52,13 +52,13 @@ public:
 
 public:
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<LogicalExtensionOperator> Deserialize(Deserializer &reader);
+	static std::unique_ptr<LogicalExtensionOperator> Deserialize(Deserializer &reader);
 
 public:
-	string GetName() const override {
+	std::string GetName() const override {
 		return "SPATIAL_JOIN";
 	}
-	string GetExtensionName() const override {
+	std::string GetExtensionName() const override {
 		return "duckdb_spatial";
 	}
 

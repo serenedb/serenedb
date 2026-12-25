@@ -8,10 +8,10 @@ ServerSideScanPlanProvider::ServerSideScanPlanProvider(IcebergServerSideScanPlan
 void ServerSideScanPlanProvider::LoadManifestList() {
 }
 
-void ServerSideScanPlanProvider::ReadDeleteManifests(const vector<idx_t> &manifest_indexes, idx_t filter_count) {
+void ServerSideScanPlanProvider::ReadDeleteManifests(const std::vector<idx_t> &manifest_indexes, idx_t filter_count) {
 }
 
-void ServerSideScanPlanProvider::StartDataManifestScan(const vector<bool> &matching_manifests, idx_t filter_count) {
+void ServerSideScanPlanProvider::StartDataManifestScan(const std::vector<bool> &matching_manifests, idx_t filter_count) {
 	if (data_manifest_scan_started) {
 		return;
 	}
@@ -22,8 +22,8 @@ void ServerSideScanPlanProvider::StartDataManifestScan(const vector<bool> &match
 	}
 }
 
-vector<IcebergDeleteFileReference> ServerSideScanPlanProvider::GetDeleteFiles(const vector<idx_t> &manifest_indexes) {
-	vector<IcebergDeleteFileReference> result;
+std::vector<IcebergDeleteFileReference> ServerSideScanPlanProvider::GetDeleteFiles(const std::vector<idx_t> &manifest_indexes) {
+	std::vector<IcebergDeleteFileReference> result;
 	for (auto manifest_idx : manifest_indexes) {
 		if (manifest_idx >= plan.delete_manifests.size()) {
 			throw InternalException("Selected server-side delete manifest index %llu is out of bounds", manifest_idx);
@@ -47,17 +47,17 @@ bool ServerSideScanPlanProvider::TryGetNextBatch(IcebergDataViewCursor &cursor) 
 void ServerSideScanPlanProvider::FinishScanTasks() {
 }
 
-bool ServerSideScanPlanProvider::DeleteFileAppliesToDataFile(const string &data_file_path,
+bool ServerSideScanPlanProvider::DeleteFileAppliesToDataFile(const std::string &data_file_path,
                                                              const IcebergFileIdentity &delete_file) const {
 	auto refs = plan.delete_files_by_data_file.find(data_file_path);
 	return refs != plan.delete_files_by_data_file.end() && refs->second.count(delete_file);
 }
 
-const vector<IcebergManifestListEntry> &ServerSideScanPlanProvider::DataManifests() {
+const std::vector<IcebergManifestListEntry> &ServerSideScanPlanProvider::DataManifests() {
 	return plan.data_manifests;
 }
 
-const vector<IcebergManifestListEntry> &ServerSideScanPlanProvider::DeleteManifests() {
+const std::vector<IcebergManifestListEntry> &ServerSideScanPlanProvider::DeleteManifests() {
 	return plan.delete_manifests;
 }
 

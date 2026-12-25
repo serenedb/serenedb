@@ -10,7 +10,7 @@
 #include "iresearch/planner/operator/list.hpp"
 #include "iresearch/storage/statistics/base_statistics.hpp"
 
-#include <algorithm>
+#include <absl/algorithm/container.h>
 
 namespace duckdb {
 
@@ -108,7 +108,7 @@ optional_ptr<LogicalCTE> NotNullExpressionAnalyzer::FindCTE(TableIndex cte_index
 	if (!plan_root) {
 		return nullptr;
 	}
-	vector<reference<LogicalOperator>> operators;
+	std::vector<std::reference_wrapper<LogicalOperator>> operators;
 	operators.push_back(*plan_root);
 	while (!operators.empty()) {
 		auto &op = operators.back().get();
@@ -124,7 +124,7 @@ optional_ptr<LogicalCTE> NotNullExpressionAnalyzer::FindCTE(TableIndex cte_index
 	return nullptr;
 }
 
-bool NotNullExpressionAnalyzer::IsNotNull(LogicalOperator &op, const Expression &expr, vector<TableIndex> &seen_ctes) {
+bool NotNullExpressionAnalyzer::IsNotNull(LogicalOperator &op, const Expression &expr, std::vector<TableIndex> &seen_ctes) {
 	switch (op.type) {
 	case LogicalOperatorType::LOGICAL_PROJECTION: {
 		auto &projection = op.Cast<LogicalProjection>();
@@ -162,13 +162,13 @@ bool NotNullExpressionAnalyzer::IsNotNull(LogicalOperator &op, const Expression 
 			return false;
 		}
 		auto output_bindings = join.GetColumnBindings();
-		if (std::find(output_bindings.begin(), output_bindings.end(), binding) == output_bindings.end()) {
+		if (!absl::c_linear_search(output_bindings, binding)) {
 			return false;
 		}
 		optional_idx binding_child;
 		for (idx_t child_idx = 0; child_idx < join.children.size(); child_idx++) {
 			auto child_bindings = join.children[child_idx]->GetColumnBindings();
-			if (std::find(child_bindings.begin(), child_bindings.end(), binding) == child_bindings.end()) {
+			if (!absl::c_linear_search(child_bindings, binding)) {
 				continue;
 			}
 			if (binding_child.IsValid()) {
@@ -192,7 +192,7 @@ bool NotNullExpressionAnalyzer::IsNotNull(LogicalOperator &op, const Expression 
 			return false;
 		}
 		if (get.table_filters.HasFilter(binding.column_index)) {
-			auto column_expr = make_uniq<BoundColumnRefExpression>(expr.GetReturnType(), binding);
+			auto column_expr = std::make_unique<BoundColumnRefExpression>(expr.GetReturnType(), binding);
 			auto filter_expr =
 			    get.table_filters.GetFilterByColumnIndex(binding.column_index).ToExpression(*column_expr);
 			if (FilterRejectsNull(*filter_expr, expr)) {
@@ -204,7 +204,7 @@ bool NotNullExpressionAnalyzer::IsNotNull(LogicalOperator &op, const Expression 
 		    column_index.GetPrimaryIndex() == DConstants::INVALID_INDEX) {
 			return false;
 		}
-		unique_ptr<BaseStatistics> stats;
+		std::unique_ptr<BaseStatistics> stats;
 		if (auto table = get.GetTable()) {
 			stats = table->GetStatistics(context, column_index.GetPrimaryIndex());
 		} else if (get.function.statistics_extended) {
@@ -224,7 +224,7 @@ bool NotNullExpressionAnalyzer::IsNotNull(LogicalOperator &op, const Expression 
 		}
 		auto &cte_ref = op.Cast<LogicalCTERef>();
 		if (binding.table_index != cte_ref.table_index ||
-		    std::find(seen_ctes.begin(), seen_ctes.end(), cte_ref.cte_index) != seen_ctes.end()) {
+		    absl::c_linear_search(seen_ctes, cte_ref.cte_index)) {
 			return false;
 		}
 		auto cte = FindCTE(cte_ref.cte_index);
@@ -249,7 +249,7 @@ bool NotNullExpressionAnalyzer::IsNotNull(LogicalOperator &op, const Expression 
 }
 
 bool NotNullExpressionAnalyzer::IsNotNull(LogicalOperator &op, const Expression &expr) {
-	vector<TableIndex> seen_ctes;
+	std::vector<TableIndex> seen_ctes;
 	return IsNotNull(op, expr, seen_ctes);
 }
 

@@ -23,25 +23,25 @@ public:
 	static constexpr const LogicalOperatorType TYPE = LogicalOperatorType::LOGICAL_DISTINCT;
 
 public:
-	explicit LogicalDistinct(vector<unique_ptr<Expression>> targets, DistinctType distinct_type);
+	explicit LogicalDistinct(std::vector<std::unique_ptr<Expression>> targets, DistinctType distinct_type);
 
 	//! Whether or not this is a DISTINCT or DISTINCT ON
 	DistinctType distinct_type;
 	//! The set of distinct targets
-	vector<unique_ptr<Expression>> distinct_targets;
+	std::vector<std::unique_ptr<Expression>> distinct_targets;
 	//! The order by modifier (optional, only for distinct on)
-	unique_ptr<BoundOrderModifier> order_by;
+	std::unique_ptr<BoundOrderModifier> order_by;
 	GroupLimit group_limit;
 
 public:
-	InsertionOrderPreservingMap<string> ParamsToString() const override;
+	InsertionOrderPreservingMap<std::string> ParamsToString() const override;
 
-	vector<ColumnBinding> GetColumnBindings() override {
+	std::vector<ColumnBinding> GetColumnBindings() override {
 		return GetDerivedColumnBindings();
 	}
 
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<LogicalOperator> Deserialize(Deserializer &deserializer);
+	static std::unique_ptr<LogicalOperator> Deserialize(Deserializer &deserializer);
 
 protected:
 	void ResolveTypes() override;

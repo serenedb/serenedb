@@ -4,13 +4,13 @@
 #include "iresearch/parser/statement/vacuum_statement.hpp"
 
 namespace duckdb {
-unique_ptr<SQLStatement> PEGTransformerFactory::TransformAnalyzeStatement(PEGTransformer &transformer,
+std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformAnalyzeStatement(PEGTransformer &transformer,
                                                                           const Identifier &analyze_keyword,
-                                                                          const optional<bool> &analyze_verbose,
-                                                                          optional<AnalyzeTarget> analyze_target) {
+                                                                          const std::optional<bool> &analyze_verbose,
+                                                                          std::optional<AnalyzeTarget> analyze_target) {
 	VacuumOptions vacuum_options;
 	vacuum_options.analyze = true;
-	auto result = make_uniq<VacuumStatement>(vacuum_options);
+	auto result = std::make_unique<VacuumStatement>(vacuum_options);
 	if (analyze_verbose) {
 		throw NotImplementedException("ANALYZE VERBOSE is not implemented yet");
 	}
@@ -23,8 +23,8 @@ unique_ptr<SQLStatement> PEGTransformerFactory::TransformAnalyzeStatement(PEGTra
 }
 
 AnalyzeTarget PEGTransformerFactory::TransformAnalyzeTarget(PEGTransformer &transformer,
-                                                            unique_ptr<BaseTableRef> base_table_name,
-                                                            const optional<vector<string>> &name_list) {
+                                                            std::unique_ptr<BaseTableRef> base_table_name,
+                                                            const std::optional<std::vector<std::string>> &name_list) {
 	AnalyzeTarget result;
 	result.ref = std::move(base_table_name);
 	if (name_list) {

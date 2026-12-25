@@ -18,21 +18,21 @@ PhysicalResultCollector::PhysicalResultCollector(PhysicalPlan &physical_plan, Pr
 	types = data.types;
 }
 
-unique_ptr<PhysicalOperator> PhysicalResultCollector::GetResultCollector(ClientContext &context,
+std::unique_ptr<PhysicalOperator> PhysicalResultCollector::GetResultCollector(ClientContext &context,
                                                                          PreparedStatementData &data) {
 	auto &physical_plan = *data.physical_plan;
 	auto &root = physical_plan.Root();
 
 	if (!PhysicalPlanGenerator::PreserveInsertionOrder(context, root)) {
-		return make_uniq<PhysicalResultSink>(physical_plan, data, ResultOrdering::UNORDERED);
+		return std::make_unique<PhysicalResultSink>(physical_plan, data, ResultOrdering::UNORDERED);
 	}
 	if (!PhysicalPlanGenerator::UseBatchIndex(context, root)) {
-		return make_uniq<PhysicalResultSink>(physical_plan, data, ResultOrdering::SOURCE_ORDERED);
+		return std::make_unique<PhysicalResultSink>(physical_plan, data, ResultOrdering::SOURCE_ORDERED);
 	}
-	return make_uniq<PhysicalResultSink>(physical_plan, data, ResultOrdering::BATCH_INDEX_ORDERED);
+	return std::make_unique<PhysicalResultSink>(physical_plan, data, ResultOrdering::BATCH_INDEX_ORDERED);
 }
 
-vector<const_reference<PhysicalOperator>> PhysicalResultCollector::GetChildren() const {
+std::vector<std::reference_wrapper<const PhysicalOperator>> PhysicalResultCollector::GetChildren() const {
 	return {plan};
 }
 

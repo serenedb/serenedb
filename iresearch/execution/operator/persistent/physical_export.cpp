@@ -4,6 +4,7 @@
 #include "iresearch/catalog/catalog_entry/schema_catalog_entry.hpp"
 #include "iresearch/catalog/catalog_entry/sequence_catalog_entry.hpp"
 #include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
+#include "iresearch/catalog/catalog_entry/type_catalog_entry.hpp"
 #include "iresearch/common/extension_type_info.hpp"
 #include "iresearch/common/file_system.hpp"
 #include "iresearch/common/string_util.hpp"
@@ -21,21 +22,27 @@
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/transaction/transaction.hpp"
 
-#include <algorithm>
-#include <sstream>
+#include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+#include <absl/strings/str_replace.h>
 
 namespace duckdb {
 
-using duckdb::stringstream;
-
-PhysicalExport::PhysicalExport(PhysicalPlan &physical_plan, vector<LogicalType> types, CopyFunction function,
-                               unique_ptr<CopyInfo> info, idx_t estimated_cardinality,
-                               unique_ptr<BoundExportData> exported_tables)
+PhysicalExport::PhysicalExport(PhysicalPlan &physical_plan, std::vector<LogicalType> types, CopyFunction function,
+                               std::unique_ptr<CopyInfo> info, idx_t estimated_cardinality,
+                               std::unique_ptr<BoundExportData> exported_tables)
     : PhysicalOperator(physical_plan, PhysicalOperatorType::EXPORT, std::move(types), estimated_cardinality),
       function(std::move(function)), info(std::move(info)), exported_tables(std::move(exported_tables)) {
 }
 
-static string CommentTarget(CatalogEntry &entry) {
+static QualifiedName NameInDatabase(const CatalogEntry &entry, const Identifier &name) {
+	auto result = entry.Cast<StandardEntry>().GetQualifiedName(name);
+	result.StripCatalog();
+	return result;
+}
+
+static std::string_view CommentTarget(CatalogEntry &entry) {
 	switch (entry.type) {
 	case CatalogType::TABLE_ENTRY:
 		return "TABLE";
@@ -52,31 +59,31 @@ static string CommentTarget(CatalogEntry &entry) {
 	case CatalogType::TABLE_MACRO_ENTRY:
 		return "MACRO TABLE";
 	default:
-		return string();
+		return {};
 	}
 }
 
-static void WriteComments(stringstream &ss, CatalogEntry &entry) {
-	auto target = CommentTarget(entry);
+static void WriteComments(std::string &out, CatalogEntry &entry) {
+	const auto target = CommentTarget(entry);
 	if (target.empty()) {
 		return;
 	}
 	auto name = QualifiedName(entry.ParentSchemaPath(), entry.name).ToString();
 	if (!entry.comment.IsNull()) {
-		ss << "COMMENT ON " << target << " " << name << " IS " << entry.comment.ToSQLString() << ";\n";
+		absl::StrAppend(&out, "COMMENT ON ", target, " ", name, " IS ", entry.comment.ToSQLString(), ";\n");
 	}
 	if (entry.type != CatalogType::TABLE_ENTRY) {
 		return;
 	}
 	for (auto &column : entry.Cast<TableCatalogEntry>().GetColumns().Logical()) {
 		if (!column.Comment().IsNull()) {
-			ss << "COMMENT ON COLUMN " << name << "." << SQLIdentifier(column.Name()) << " IS "
-			   << column.Comment().ToSQLString() << ";\n";
+			absl::StrAppend(&out, "COMMENT ON COLUMN ", name, ".", SQLIdentifier::ToString(column.Name()), " IS ",
+			                column.Comment().ToSQLString(), ";\n");
 		}
 	}
 }
 
-bool PhysicalExport::QualifyUserTypes(LogicalType &type, const unordered_map<idx_t, QualifiedName> &user_types,
+bool PhysicalExport::QualifyUserTypes(LogicalType &type, const irs::containers::NodeHashMap<idx_t, QualifiedName> &user_types,
                                       bool nested_only) {
 	if (!nested_only && type.HasExtensionInfo()) {
 		auto &properties = type.GetExtensionInfo()->properties;
@@ -85,7 +92,7 @@ bool PhysicalExport::QualifyUserTypes(LogicalType &type, const unordered_map<idx
 			auto user_type = user_types.find(oid->second.GetValue<idx_t>());
 			if (user_type != user_types.end()) {
 				type = LogicalType::UNBOUND(
-				    make_uniq<TypeExpression>(user_type->second, vector<unique_ptr<ParsedExpression>>()));
+				    std::make_unique<TypeExpression>(user_type->second, std::vector<std::unique_ptr<ParsedExpression>>()));
 				return true;
 			}
 		}
@@ -133,14 +140,26 @@ bool PhysicalExport::QualifyUserTypes(LogicalType &type, const unordered_map<idx
 		type = LogicalType::STRUCT(std::move(children));
 		return true;
 	}
+	case LogicalTypeId::UNION: {
+		auto members = UnionType::CopyMemberTypes(type);
+		bool changed = false;
+		for (auto &member : members) {
+			changed = QualifyUserTypes(member.second, user_types) || changed;
+		}
+		if (!changed) {
+			return false;
+		}
+		type = LogicalType::UNION(std::move(members));
+		return true;
+	}
 	default:
 		return false;
 	}
 }
 
-static string SequenceSetval(const CreateSequenceInfo &info, const QualifiedName &name) {
+static std::string SequenceSetval(const CreateSequenceInfo &info, const QualifiedName &name) {
 	if (info.usage_count == 0) {
-		return string();
+		return std::string();
 	}
 	const SequenceData data(info);
 	int64_t value;
@@ -153,8 +172,8 @@ static string SequenceSetval(const CreateSequenceInfo &info, const QualifiedName
 	} else {
 		value = data.increment > 0 ? data.max_value : data.min_value;
 	}
-	return "SELECT setval(" + KeywordHelper::WriteQuoted(name.ToString()) + ", " + to_string(value) + ", " +
-	       (is_called ? "true" : "false") + ");\n";
+	return absl::StrCat("SELECT setval(", SQLString::ToString(name.ToString()), ", ", value, ", ",
+	                    is_called ? "true" : "false", ");\n");
 }
 
 static bool CreatedByOwner(const CatalogEntry &owned) {
@@ -162,24 +181,23 @@ static bool CreatedByOwner(const CatalogEntry &owned) {
 }
 
 static AlterJobInfo AlterJob(AlterJobType type, const CatalogEntry &job, const Identifier &name) {
-	return AlterJobInfo(type,
-	                    AlterEntryData(QualifiedName(job.ParentSchemaPath(), name), OnEntryNotFound::THROW_EXCEPTION));
+	return AlterJobInfo(type, AlterEntryData(NameInDatabase(job, name), OnEntryNotFound::THROW_EXCEPTION));
 }
 
-static void WriteJobState(stringstream &ss, const CatalogEntry &owner, const CatalogEntry &job) {
+static void WriteJobState(std::string &out, const CatalogEntry &owner, const CatalogEntry &job) {
 	const IdentifierEquality same_name(owner.ParentCatalog().IsCaseSensitive());
 	if (!same_name(job.name, owner.name)) {
 		auto rename = AlterJob(AlterJobType::RENAME, job, owner.name);
 		rename.new_name = job.name;
-		ss << rename.ToString() << '\n';
+		absl::StrAppend(&out, rename.ToString(), "\n");
 	}
 	auto info = job.GetInfo();
 	auto &job_info = info->Cast<CreateJobInfo>();
 	auto reschedule = AlterJob(AlterJobType::SET_SCHEDULE, job, job.name);
 	reschedule.schedule = job_info.schedule;
-	ss << reschedule.ToString() << '\n';
+	absl::StrAppend(&out, reschedule.ToString(), "\n");
 	if (job_info.suspended) {
-		ss << AlterJob(AlterJobType::SUSPEND, job, job.name).ToString() << '\n';
+		absl::StrAppend(&out, AlterJob(AlterJobType::SUSPEND, job, job.name).ToString(), "\n");
 	}
 }
 
@@ -201,7 +219,34 @@ optional_ptr<const ColumnDefinition> PhysicalExport::OwningColumn(CatalogTransac
 	return nullptr;
 }
 
-static void WriteOwnedBy(stringstream &ss, CatalogTransaction transaction, const TableCatalogEntry &table,
+void PhysicalExport::RemoveNotValidatedConstraints(CreateTypeInfo &info) {
+	if (info.domain_info) {
+		std::erase_if(info.domain_info->constraints,
+		              [](const std::unique_ptr<Constraint> &constraint) { return !constraint->validated; });
+	}
+}
+
+std::vector<std::unique_ptr<AlterDomainInfo>>
+PhysicalExport::CollectNotValidatedConstraints(const TypeCatalogEntry &type, const Identifier &target_catalog) {
+	std::vector<std::unique_ptr<AlterDomainInfo>> result;
+	if (!type.domain_info) {
+		return result;
+	}
+	for (auto &constraint : type.domain_info->constraints) {
+		if (constraint->validated) {
+			continue;
+		}
+		auto alter = std::make_unique<AlterDomainInfo>(
+		    AlterDomainType::ADD_CONSTRAINT,
+		    AlterEntryData(QualifiedName::FromCatalogSchema(target_catalog, type.ParentSchemaPath(), type.name),
+		                   OnEntryNotFound::THROW_EXCEPTION));
+		alter->constraint = constraint->Copy();
+		result.push_back(std::move(alter));
+	}
+	return result;
+}
+
+static void WriteOwnedBy(std::string &out, CatalogTransaction transaction, const TableCatalogEntry &table,
                          const CatalogEntry &owned) {
 	if (table.ParentCatalog().Compatibility() != SqlCompatibility::POSTGRES || owned.internal) {
 		return;
@@ -210,27 +255,26 @@ static void WriteOwnedBy(stringstream &ss, CatalogTransaction transaction, const
 	if (!column) {
 		return;
 	}
-	ChangeOwnershipInfo ownership(
-	    owned.type,
-	    AlterEntryData(QualifiedName(owned.ParentSchemaPath(), owned.name), OnEntryNotFound::THROW_EXCEPTION),
-	    Identifier(), Identifier());
+	ChangeOwnershipInfo ownership(owned.type,
+	                              AlterEntryData(NameInDatabase(owned, owned.name), OnEntryNotFound::THROW_EXCEPTION),
+	                              Identifier(), Identifier());
 	ownership.owner_path = {table.name, column->Name()};
-	ss << ownership.ToString() << '\n';
+	absl::StrAppend(&out, ownership.ToString(), "\n");
 }
 
-static void WriteOwnedEntries(stringstream &ss, Catalog &catalog, CatalogTransaction transaction, CatalogEntry &owner) {
+static void WriteOwnedEntries(std::string &out, Catalog &catalog, CatalogTransaction transaction, CatalogEntry &owner) {
 	for (auto &owned : catalog.OwnedEntries(transaction, owner)) {
 		if (owned.get().type == CatalogType::JOB_ENTRY) {
-			WriteJobState(ss, owner, owned);
+			WriteJobState(out, owner, owned);
 		} else if (owner.type == CatalogType::TABLE_ENTRY) {
-			WriteOwnedBy(ss, transaction, owner.Cast<TableCatalogEntry>(), owned);
+			WriteOwnedBy(out, transaction, owner.Cast<TableCatalogEntry>(), owned);
 		}
 	}
 }
 
-static void WriteCatalogEntries(stringstream &ss, Catalog &catalog, CatalogTransaction transaction,
+static void WriteCatalogEntries(std::string &out, Catalog &catalog, CatalogTransaction transaction,
                                 catalog_entry_vector_t &entries) {
-	unordered_map<idx_t, QualifiedName> user_types;
+	irs::containers::NodeHashMap<idx_t, QualifiedName> user_types;
 	for (auto &entry : entries) {
 		if (entry.get().type == CatalogType::TYPE_ENTRY && !entry.get().internal) {
 			user_types.emplace(entry.get().oid, QualifiedName(entry.get().ParentSchemaPath(), entry.get().name));
@@ -255,7 +299,9 @@ static void WriteCatalogEntries(stringstream &ss, Catalog &catalog, CatalogTrans
 				}
 			}
 		} else if (create_info->type == CatalogType::TYPE_ENTRY) {
-			PhysicalExport::QualifyUserTypes(create_info->Cast<CreateTypeInfo>().type, user_types, true);
+			auto &type_info = create_info->Cast<CreateTypeInfo>();
+			PhysicalExport::QualifyUserTypes(type_info.type, user_types, !type_info.domain_info);
+			PhysicalExport::RemoveNotValidatedConstraints(type_info);
 		} else if (create_info->type == CatalogType::MACRO_ENTRY ||
 		           create_info->type == CatalogType::TABLE_MACRO_ENTRY) {
 			for (auto &macro : create_info->Cast<CreateMacroInfo>().macros) {
@@ -267,7 +313,7 @@ static void WriteCatalogEntries(stringstream &ss, Catalog &catalog, CatalogTrans
 				}
 			}
 		}
-		string setval;
+		std::string setval;
 		if (create_info->type == CatalogType::SEQUENCE_ENTRY) {
 			auto &sequence = create_info->Cast<CreateSequenceInfo>();
 			setval = SequenceSetval(sequence, QualifiedName(entry.get().ParentSchemaPath(), entry.get().name));
@@ -278,17 +324,15 @@ static void WriteCatalogEntries(stringstream &ss, Catalog &catalog, CatalogTrans
 		try {
 			// the catalog is implied by the database the export is imported into - keep only the schema path
 			create_info->StripCatalogQualification();
-			auto to_string = create_info->ToString();
-			ss << to_string;
+			out += create_info->ToString();
 		} catch (const NotImplementedException &) {
-			ss << entry.get().ToSQL();
+			out += entry.get().ToSQL();
 		}
-		ss << '\n';
-		ss << setval;
-		WriteComments(ss, entry.get());
-		WriteOwnedEntries(ss, catalog, transaction, entry);
+		absl::StrAppend(&out, "\n", setval);
+		WriteComments(out, entry.get());
+		WriteOwnedEntries(out, catalog, transaction, entry);
 	}
-	ss << '\n';
+	out += "\n";
 }
 
 static void OrderEntry(Catalog &catalog, CatalogTransaction transaction, const catalog_entry_set_t &exported,
@@ -317,38 +361,34 @@ void PhysicalExport::OrderEntries(Catalog &catalog, CatalogTransaction transacti
 	entries = std::move(order);
 }
 
-static void WriteStringStreamToFile(FileSystem &fs, stringstream &ss, const string &path) {
-	auto ss_string = ss.str();
+static void WriteStringToFile(FileSystem &fs, const std::string &content, const std::string &path) {
 	auto handle = fs.OpenFile(path, FileFlags::FILE_FLAGS_WRITE | FileFlags::FILE_FLAGS_FILE_CREATE_NEW |
 	                                    FileLockType::WRITE_LOCK);
-	fs.Write(*handle, (void *)ss_string.c_str(), NumericCast<int64_t>(ss_string.size()));
+	fs.Write(*handle, (void *)content.c_str(), NumericCast<int64_t>(content.size()));
 	handle.reset();
 }
 
-static void WriteCopyStatement(FileSystem &fs, stringstream &ss, CopyInfo &info, ExportedTableData &exported_table,
+static void WriteCopyStatement(FileSystem &fs, std::string &out, CopyInfo &info, ExportedTableData &exported_table,
                                TableCatalogEntry &table) {
-	ss << "COPY ";
-
 	//! NOTE: The catalog is explicitly not set here
 	auto table_name = exported_table.qualified_name;
 	table_name.StripCatalog();
-	ss << table_name.ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA);
-	vector<string> columns;
+	absl::StrAppend(&out, "COPY ", table_name.ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA));
+	std::vector<std::string> columns;
 	bool has_generated = false;
 	for (auto &column : table.GetColumns().Physical()) {
 		if (column.Generated()) {
 			has_generated = true;
 		} else {
-			columns.push_back(KeywordHelper::WriteOptionallyQuoted(column.Name().GetIdentifierName()));
+			columns.push_back(SQLIdentifier::ToString(column.Name()));
 		}
 	}
 	if (has_generated) {
-		ss << " (" << StringUtil::Join(columns, ", ") << ")";
+		absl::StrAppend(&out, " (", absl::StrJoin(columns, ", "), ")");
 	}
-	auto file_path = StringUtil::Replace(exported_table.file_path, "\\", "/");
-	ss << StringUtil::Format(" FROM %s (", SQLString(file_path));
 	// write the copy options
-	ss << "FORMAT '" << info.format << "'";
+	absl::StrAppend(&out, " FROM ", SQLString::ToString(absl::StrReplaceAll(exported_table.file_path, {{"\\", "/"}})),
+	                " (FORMAT '", info.format, "'");
 	if (info.format == "csv") {
 		info.options.erase("force_not_null");
 		for (auto &not_null_column : exported_table.not_null_columns) {
@@ -360,22 +400,18 @@ static void WriteCopyStatement(FileSystem &fs, stringstream &ss, CopyInfo &info,
 			// empty options are interpreted as TRUE
 			copy_option.second.push_back(true);
 		}
-		ss << ", " << copy_option.first << " ";
+		auto &name = copy_option.first.GetIdentifierName();
 		if (copy_option.second.size() == 1) {
-			ss << copy_option.second[0].ToSQLString();
+			absl::StrAppend(&out, ", ", name, " ", copy_option.second[0].ToSQLString());
 		} else {
 			// For Lists
-			ss << "(";
-			for (idx_t i = 0; i < copy_option.second.size(); i++) {
-				ss << copy_option.second[i].ToSQLString();
-				if (i != copy_option.second.size() - 1) {
-					ss << ", ";
-				}
-			}
-			ss << ")";
+			absl::StrAppend(&out, ", ", name, " (",
+			                absl::StrJoin(copy_option.second, ", ",
+			                              [](std::string *list, const Value &value) { *list += value.ToSQLString(); }),
+			                ")");
 		}
 	}
-	ss << ");" << '\n';
+	out += ");\n";
 }
 
 //===--------------------------------------------------------------------===//
@@ -389,11 +425,11 @@ public:
 	bool finished;
 };
 
-unique_ptr<GlobalSourceState> PhysicalExport::GetGlobalSourceState(ClientContext &context) const {
-	return make_uniq<ExportSourceState>();
+std::unique_ptr<GlobalSourceState> PhysicalExport::GetGlobalSourceState(ClientContext &context) const {
+	return std::make_unique<ExportSourceState>();
 }
 
-void PhysicalExport::ExtractEntries(ClientContext &context, vector<reference<SchemaCatalogEntry>> &schema_list,
+void PhysicalExport::ExtractEntries(ClientContext &context, std::vector<std::reference_wrapper<SchemaCatalogEntry>> &schema_list,
                                     ExportEntries &result) {
 	for (auto &schema_p : schema_list) {
 		auto &schema = schema_p.get();
@@ -472,10 +508,9 @@ catalog_entry_vector_t PhysicalExport::GetNaiveExportOrder(ClientContext &contex
 	ReorderTableEntries(entries.tables);
 
 	// order macro's by timestamp so nested macro's are imported nicely
-	sort(entries.macros.begin(), entries.macros.end(),
-	     [](const reference<CatalogEntry> &lhs, const reference<CatalogEntry> &rhs) {
-		     return lhs.get().oid < rhs.get().oid;
-	     });
+	absl::c_sort(entries.macros, [](const std::reference_wrapper<CatalogEntry> &lhs, const std::reference_wrapper<CatalogEntry> &rhs) {
+		return lhs.get().oid < rhs.get().oid;
+	});
 
 	catalog_entry_vector_t catalog_entries;
 	idx_t size = 0;
@@ -519,18 +554,27 @@ SourceResultType PhysicalExport::GetDataInternal(ExecutionContext &context, Data
 	OrderEntries(catalog, transaction, catalog_entries);
 
 	// write the schema.sql file
-	stringstream ss;
-	WriteCatalogEntries(ss, catalog, transaction, catalog_entries);
-	WriteStringStreamToFile(fs, ss, fs.JoinPath(info->file_path, "schema.sql"));
+	std::string schema_sql;
+	WriteCatalogEntries(schema_sql, catalog, transaction, catalog_entries);
+	WriteStringToFile(fs, schema_sql, fs.JoinPath(info->file_path, "schema.sql"));
 
 	// write the load.sql file
 	// for every table, we write COPY INTO statement with the specified options
-	stringstream load_ss;
+	std::string load_sql;
 	for (idx_t i = 0; i < exported_tables->data.size(); i++) {
 		auto exported_table_info = exported_tables->data[i].table_data;
-		WriteCopyStatement(fs, load_ss, *info, exported_table_info, exported_tables->data[i].entry);
+		WriteCopyStatement(fs, load_sql, *info, exported_table_info, exported_tables->data[i].entry);
 	}
-	WriteStringStreamToFile(fs, load_ss, fs.JoinPath(info->file_path, "load.sql"));
+	// NOT VALID domain constraints go after the data
+	for (auto &entry : catalog_entries) {
+		if (entry.get().type != CatalogType::TYPE_ENTRY) {
+			continue;
+		}
+		for (auto &alter : CollectNotValidatedConstraints(entry.get().Cast<TypeCatalogEntry>(), Identifier())) {
+			absl::StrAppend(&load_sql, alter->ToString(), "\n");
+		}
+	}
+	WriteStringToFile(fs, load_sql, fs.JoinPath(info->file_path, "load.sql"));
 	state.finished = true;
 
 	return SourceResultType::FINISHED;
@@ -558,7 +602,7 @@ void PhysicalExport::BuildPipelines(Pipeline &current, MetaPipeline &meta_pipeli
 	PhysicalOperator::BuildPipelines(current, meta_pipeline);
 }
 
-vector<const_reference<PhysicalOperator>> PhysicalExport::GetSources() const {
+std::vector<std::reference_wrapper<const PhysicalOperator>> PhysicalExport::GetSources() const {
 	return {*this};
 }
 

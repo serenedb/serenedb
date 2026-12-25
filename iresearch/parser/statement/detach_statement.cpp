@@ -8,11 +8,11 @@ DetachStatement::DetachStatement() : SQLStatement(StatementType::DETACH_STATEMEN
 DetachStatement::DetachStatement(const DetachStatement &other) : SQLStatement(other), info(other.info->Copy()) {
 }
 
-unique_ptr<SQLStatement> DetachStatement::Copy() const {
-	return unique_ptr<DetachStatement>(new DetachStatement(*this));
+std::unique_ptr<SQLStatement> DetachStatement::Copy() const {
+	return std::unique_ptr<DetachStatement>(new DetachStatement(*this));
 }
 
-string DetachStatement::ToString() const {
+std::string DetachStatement::ToString() const {
 	return info->ToString();
 }
 

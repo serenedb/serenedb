@@ -1,0 +1,63 @@
+control substitution on
+
+statement ok
+DROP ROLE IF EXISTS err_clickclack;
+
+
+statement ok
+CREATE ROLE err_clickclack LOGIN PASSWORD 'err_pw';
+
+
+statement ok
+COPY (SELECT i AS id, 'doc ' || i AS body FROM range(0, 10) t(i)) TO '${__TEST_DIR__}/err_1.parquet' (FORMAT parquet)
+
+
+statement ok
+CREATE VIEW err_v AS SELECT * FROM read_parquet('${__TEST_DIR__}/err_*.parquet')
+
+
+statement ok
+CREATE INDEX err_idx ON err_v USING inverted(id, body) WITH (reindex_interval = 0, compaction_interval = 0)
+
+
+statement ok
+REINDEX INDEX err_idx;
+
+
+query
+SELECT count(*) AS runs FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'err_idx';
+----
+runs
+1
+
+
+connection c_click user=err_clickclack password=err_pw
+query
+SELECT count(*) AS runs FROM sdb_reindex_runs() WHERE index_name = 'err_idx';
+----
+runs
+0
+
+
+statement ok
+GRANT SELECT ON err_v TO err_clickclack;
+
+
+connection c_click user=err_clickclack password=err_pw
+query
+SELECT count(*) AS runs FROM sdb_reindex_runs() WHERE index_name = 'err_idx';
+----
+runs
+1
+
+
+statement ok
+DROP INDEX err_idx;
+
+
+statement ok
+DROP VIEW err_v;
+
+
+statement ok
+DROP ROLE err_clickclack;

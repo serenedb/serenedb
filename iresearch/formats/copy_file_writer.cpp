@@ -5,6 +5,7 @@
 #include "iresearch/main/client_context.hpp"
 
 #include <cstring>
+#include <mutex>
 
 namespace duckdb {
 
@@ -13,7 +14,7 @@ namespace {
 class OwnedBytes final : public AsyncWritePayload {
 public:
 	OwnedBytes(const_data_ptr_t data_p, idx_t size_p)
-	    : data(make_unsafe_uniq_array_uninitialized<data_t>(size_p)), size(size_p) {
+	    : data(std::make_unique_for_overwrite<data_t[]>(size_p)), size(size_p) {
 		memcpy(data.get(), data_p, size);
 	}
 
@@ -25,17 +26,17 @@ public:
 	}
 
 private:
-	unsafe_unique_array<data_t> data;
+	std::unique_ptr<data_t[]> data;
 	idx_t size;
 };
 
-unique_ptr<AsyncFileWriter> OpenCopyFile(ClientContext &context, FileSystem &fs, const string &path,
+std::unique_ptr<AsyncFileWriter> OpenCopyFile(ClientContext &context, FileSystem &fs, const std::string &path,
                                          const FileCompressionType &compression, bool async_local_writes) {
 	auto flags = FileFlags::FILE_FLAGS_WRITE | FileFlags::FILE_FLAGS_FILE_CREATE_NEW | compression;
 	if (!FileSystem::IsRemoteFile(path) && !fs.FileExists(path) && !fs.IsPipe(path)) {
 		flags |= FileFlags::FILE_FLAGS_EXCLUSIVE_CREATE;
 	}
-	auto file = make_uniq<AsyncFileWriter>(QueryContext(context), fs, path, flags, !async_local_writes);
+	auto file = std::make_unique<AsyncFileWriter>(QueryContext(context), fs, path, flags, !async_local_writes);
 	SDB_PARK_ONCE_ON_FAILURE("copy_file_opened");
 	return file;
 }
@@ -59,7 +60,7 @@ void SetCopyFileCallbacks(CopyFunction &function) {
 CopyFileWriter::Batch::Batch(CopyFileWriter &writer_p) : writer(writer_p), guard(writer_p.lock) {
 	writer.AwaitIdle();
 	if (!writer.pieced) {
-		file_batch = make_uniq<AsyncFileWriter::BatchGuard>(writer.file->StartBatch());
+		file_batch = std::make_unique<AsyncFileWriter::BatchGuard>(writer.file->StartBatch());
 	}
 }
 
@@ -89,7 +90,7 @@ void CopyFileWriter::Batch::Overflow(const_data_ptr_t buffer, idx_t write_size) 
 	writer.written += write_size;
 }
 
-void CopyFileWriter::Batch::WriteData(unique_ptr<AsyncWritePayload> payload) {
+void CopyFileWriter::Batch::WriteData(std::unique_ptr<AsyncWritePayload> payload) {
 	if (writer.pieced) {
 		writer.EnqueueBytes(payload->Ptr(), payload->Size());
 		return;
@@ -116,14 +117,14 @@ void CopyFileWriter::Batch::Finish() {
 	file_batch.reset();
 }
 
-CopyFileWriter::CopyFileWriter(ClientContext &context, const string &path, const FileCompressionType &compression,
-                               string separator_p, optional<int64_t> level, bool async_local_writes)
+CopyFileWriter::CopyFileWriter(ClientContext &context, const std::string &path, const FileCompressionType &compression,
+                               std::string separator_p, std::optional<int64_t> level, bool async_local_writes)
     : CopyFileWriter(context, FileSystem::GetFileSystem(context), path, compression, std::move(separator_p), level,
                      async_local_writes) {
 }
 
-CopyFileWriter::CopyFileWriter(ClientContext &context, FileSystem &fs, const string &path,
-                               const FileCompressionType &compression, string separator_p, optional<int64_t> level,
+CopyFileWriter::CopyFileWriter(ClientContext &context, FileSystem &fs, const std::string &path,
+                               const FileCompressionType &compression, std::string separator_p, std::optional<int64_t> level,
                                bool async_local_writes)
     : pieced(CreatePiecedFile(fs, compression, path, level)),
       stream_compressed(!pieced && compression != FileCompressionType::UNCOMPRESSED),
@@ -144,23 +145,23 @@ CopyFileWriter::CopyFileWriter(ClientContext &context, FileSystem &fs, const str
 CopyFileWriter::~CopyFileWriter() = default;
 
 void CopyFileWriter::WriteFrame(const_data_ptr_t data, idx_t size) {
-	unique_lock<mutex> guard(lock);
+	std::unique_lock<absl::Mutex> guard(lock);
 	EnqueueBytes(data, size);
 	Drain(guard);
 }
 
-unique_ptr<CompressedPiece> CopyFileWriter::Compress(std::span<const std::span<const data_t>> rows,
-                                                     unique_ptr<PieceCompressor> &rows_compressor) const {
+std::unique_ptr<CompressedPiece> CopyFileWriter::Compress(std::span<const std::span<const data_t>> rows,
+                                                     std::unique_ptr<PieceCompressor> &rows_compressor) const {
 	if (!rows_compressor) {
 		rows_compressor = pieced->CreateCompressor();
 	}
-	auto piece = make_uniq<CompressedPiece>();
+	auto piece = std::make_unique<CompressedPiece>();
 	rows_compressor->Compress(rows, false, *piece);
 	return piece;
 }
 
-void CopyFileWriter::WriteRows(unique_ptr<CompressedPiece> rows) {
-	unique_lock<mutex> guard(lock);
+void CopyFileWriter::WriteRows(std::unique_ptr<CompressedPiece> rows) {
+	std::unique_lock<absl::Mutex> guard(lock);
 	Separate();
 	if (rows->input_size != 0) {
 		EnqueuePiece(std::move(rows));
@@ -168,8 +169,8 @@ void CopyFileWriter::WriteRows(unique_ptr<CompressedPiece> rows) {
 	Drain(guard);
 }
 
-void CopyFileWriter::WriteRows(vector<unique_ptr<AsyncWritePayload>> rows) {
-	unique_lock<mutex> guard(lock);
+void CopyFileWriter::WriteRows(std::vector<std::unique_ptr<AsyncWritePayload>> rows) {
+	std::unique_lock<absl::Mutex> guard(lock);
 	Separate();
 	for (auto &row : rows) {
 		Enqueue(std::move(row));
@@ -181,7 +182,7 @@ idx_t CopyFileWriter::FileSize() {
 	if (!stream_compressed) {
 		return written.load(std::memory_order_relaxed);
 	}
-	unique_lock<mutex> guard(lock);
+	std::unique_lock<absl::Mutex> guard(lock);
 	const auto idle = [&]() {
 		return !writing;
 	};
@@ -191,12 +192,12 @@ idx_t CopyFileWriter::FileSize() {
 }
 
 bool CopyFileWriter::OverwritesInPlace() {
-	lock_guard<mutex> guard(lock);
+	absl::MutexLock guard(lock);
 	return !pieced && !stream_compressed && file->OverwritesInPlace();
 }
 
 void CopyFileWriter::Overwrite(const_data_ptr_t data, idx_t size, idx_t offset) {
-	lock_guard<mutex> guard(lock);
+	absl::MutexLock guard(lock);
 	AwaitIdle();
 	try {
 		file->Overwrite(data, size, offset);
@@ -217,14 +218,14 @@ void CopyFileWriter::AwaitIdle() {
 }
 
 idx_t CopyFileWriter::Close() {
-	unique_lock<mutex> guard(lock);
+	std::unique_lock<absl::Mutex> guard(lock);
 	const auto idle = [&]() {
 		return !writing;
 	};
 	lock.Await(absl::Condition(&idle));
 	if (pieced) {
 		const auto tail = pieced->Tail();
-		Enqueue(make_uniq<OwnedBytes>(const_data_ptr_cast(tail.data()), tail.size()));
+		Enqueue(std::make_unique<OwnedBytes>(const_data_ptr_cast(tail.data()), tail.size()));
 	}
 	Drain(guard);
 	file->Close();
@@ -240,18 +241,18 @@ void CopyFileWriter::Separate() {
 		return;
 	}
 	if (!pieced) {
-		Enqueue(make_uniq<OwnedBytes>(const_data_ptr_cast(separator.data()), separator.size()));
+		Enqueue(std::make_unique<OwnedBytes>(const_data_ptr_cast(separator.data()), separator.size()));
 		return;
 	}
 	if (!separator_piece) {
-		separator_piece = make_uniq<CompressedPiece>();
+		separator_piece = std::make_unique<CompressedPiece>();
 		compressor->Compress(const_data_ptr_cast(separator.data()), separator.size(), *separator_piece);
 	}
 	pieced->Append(*separator_piece);
-	Enqueue(make_uniq<OwnedBytes>(separator_piece->data.get(), separator_piece->size));
+	Enqueue(std::make_unique<OwnedBytes>(separator_piece->data.get(), separator_piece->size));
 }
 
-void CopyFileWriter::Enqueue(unique_ptr<AsyncWritePayload> payload) {
+void CopyFileWriter::Enqueue(std::unique_ptr<AsyncWritePayload> payload) {
 	const auto size = payload->Size();
 	if (size == 0) {
 		return;
@@ -266,20 +267,20 @@ void CopyFileWriter::EnqueueBytes(const_data_ptr_t data, idx_t size) {
 		return;
 	}
 	if (!pieced) {
-		Enqueue(make_uniq<OwnedBytes>(data, size));
+		Enqueue(std::make_unique<OwnedBytes>(data, size));
 		return;
 	}
-	auto piece = make_uniq<CompressedPiece>();
+	auto piece = std::make_unique<CompressedPiece>();
 	compressor->Compress(data, size, *piece);
 	EnqueuePiece(std::move(piece));
 }
 
-void CopyFileWriter::EnqueuePiece(unique_ptr<CompressedPiece> piece) {
+void CopyFileWriter::EnqueuePiece(std::unique_ptr<CompressedPiece> piece) {
 	pieced->Append(*piece);
-	Enqueue(unique_ptr<AsyncWritePayload>(std::move(piece)));
+	Enqueue(std::unique_ptr<AsyncWritePayload>(std::move(piece)));
 }
 
-void CopyFileWriter::Drain(unique_lock<mutex> &guard) {
+void CopyFileWriter::Drain(std::unique_lock<absl::Mutex> &guard) {
 	if (error) {
 		std::rethrow_exception(error);
 	}
@@ -296,7 +297,7 @@ void CopyFileWriter::Drain(unique_lock<mutex> &guard) {
 	Write(guard, nullptr, 0);
 }
 
-void CopyFileWriter::Write(unique_lock<mutex> &guard, const_data_ptr_t data, idx_t size) {
+void CopyFileWriter::Write(std::unique_lock<absl::Mutex> &guard, const_data_ptr_t data, idx_t size) {
 	writing = true;
 	while (!queued.empty() || size != 0) {
 		auto batch = std::move(queued);

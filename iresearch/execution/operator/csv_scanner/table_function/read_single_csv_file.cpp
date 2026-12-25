@@ -13,14 +13,18 @@
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+#include <ranges>
+
 namespace duckdb {
 
 //! Bind data of read_single_csv_file - the regular CSV read data plus the single file that is read
 struct ReadSingleCSVFileData : public ReadCSVData {
 	OpenFileInfo file;
 	//! The names/types this file is read with
-	vector<Identifier> csv_names;
-	vector<LogicalType> csv_types;
+	std::vector<Identifier> csv_names;
+	std::vector<LogicalType> csv_types;
 };
 
 struct ReadSingleCSVFileGlobalState : public GlobalTableFunctionState {
@@ -28,7 +32,7 @@ public:
 	ReadSingleCSVFileGlobalState(ClientContext &context_p, const ReadSingleCSVFileData &csv_data_p,
 	                             const TableFunctionInitInput &input)
 	    : context(context_p), csv_data(csv_data_p), scan_op(input.op),
-	      file_count(TableFunctionFileInitInput::Get(input).file_count) {
+	      files(TableFunctionFileInitInput::Get(input).files) {
 	}
 
 public:
@@ -40,10 +44,10 @@ public:
 	ClientContext &context;
 	const ReadSingleCSVFileData &csv_data;
 	optional_ptr<const PhysicalOperator> scan_op;
-	idx_t file_count;
-	shared_ptr<CSVFileScan> file_scan;
-	unique_ptr<CsvScanGlobal> scan;
-	mutable mutex lock;
+	optional_ptr<const MultiFileList> files;
+	std::shared_ptr<CSVFileScan> file_scan;
+	std::unique_ptr<CsvScanGlobal> scan;
+	mutable absl::Mutex lock;
 	bool finished = false;
 	idx_t max_threads = 1;
 };
@@ -52,23 +56,23 @@ struct ReadSingleCSVFileLocalState : public LocalTableFunctionState {
 	bool claimed_externally = false;
 	bool scanning = false;
 	idx_t range = 0;
-	unique_ptr<CsvScan> scan;
+	std::unique_ptr<CsvScan> scan;
 };
 
-static void VerifyColumnOptions(const CSVReaderOptions &options, const vector<Identifier> &schema) {
+static void VerifyColumnOptions(const CSVReaderOptions &options, const std::vector<Identifier> &schema) {
 	CopyColumnMask(options.force_not_null_columns, schema, "force_not_null", CopyDialectKind::DUCKDB_CSV);
 	CopyColumnMask(options.force_null_columns, schema, "force_null", CopyDialectKind::DUCKDB_CSV);
 }
 
-static void ApplyColumnOption(const CopyColumns &columns, const Identifier &option, const vector<Identifier> &names,
-                              vector<bool> &flags) {
+static void ApplyColumnOption(const CopyColumns &columns, const Identifier &option, const std::vector<Identifier> &names,
+                              std::vector<bool> &flags) {
 	auto mask = CopyColumnMask(columns, names, option, CopyDialectKind::DUCKDB_CSV, false);
 	if (!mask.empty()) {
 		flags = std::move(mask);
 	}
 }
 
-static void ReplaceNullTypes(vector<LogicalType> &types) {
+static void ReplaceNullTypes(std::vector<LogicalType> &types) {
 	for (auto &type : types) {
 		if (type.id() == LogicalTypeId::SQLNULL) {
 			type = LogicalType::VARCHAR;
@@ -76,7 +80,7 @@ static void ReplaceNullTypes(vector<LogicalType> &types) {
 	}
 }
 
-static void ApplyColumnOptions(CSVReaderOptions &options, const vector<Identifier> &names) {
+static void ApplyColumnOptions(CSVReaderOptions &options, const std::vector<Identifier> &names) {
 	ApplyColumnOption(options.force_not_null_columns, "force_not_null", names, options.force_not_null);
 	ApplyColumnOption(options.force_null_columns, "force_null", names, options.force_null);
 }
@@ -84,10 +88,10 @@ static void ApplyColumnOptions(CSVReaderOptions &options, const vector<Identifie
 //! Sniff this file - the dialect that is detected is stored in the options of the bind data. When a schema is given
 //! the sniffed schema is reconciled with it, and files whose schema does not match it are reported
 static void SniffCSVFile(ClientContext &context, ReadSingleCSVFileData &result, const CSVSchema &file_schema,
-                         const MultiFileOptions &file_options, vector<LogicalType> &return_types,
-                         vector<Identifier> &names) {
+                         const MultiFileOptions &file_options, std::vector<LogicalType> &return_types,
+                         std::vector<Identifier> &names) {
 	auto &options = result.options;
-	result.buffer_manager = CSVBufferManager::Open(context, options, options.file_path, false);
+	result.buffer_manager = CSVBufferManager::Open(context, options, result.file, false);
 	if (file_schema.Empty()) {
 		// the columns of this file are fixed - only its dialect is sniffed
 		CSVSniffer sniffer(options, file_options, result.buffer_manager);
@@ -104,11 +108,11 @@ static void SniffCSVFile(ClientContext &context, ReadSingleCSVFileData &result, 
 	return_types = std::move(sniff_result.return_types);
 }
 
-static void ApplyCopyRules(CSVReaderOptions &options, shared_ptr<const CopyFromRules> rules) {
+static void ApplyCopyRules(CSVReaderOptions &options, std::shared_ptr<const CopyFromRules> rules) {
 	auto &copy = rules->options;
 	const bool csv = copy.format == CopyFormat::CSV;
 	options.auto_detect = false;
-	options.SetDelimiter(string(1, copy.delimiter));
+	options.SetDelimiter(std::string(1, copy.delimiter));
 	auto &dialect = options.dialect_options.state_machine_options;
 	dialect.quote.Set(csv ? copy.quote : '\0');
 	dialect.escape.Set(csv ? copy.escape : '\0');
@@ -125,10 +129,10 @@ static void ApplyCopyRules(CSVReaderOptions &options, shared_ptr<const CopyFromR
 	options.copy_rules = std::move(rules);
 }
 
-static unique_ptr<FunctionData> ReadSingleCSVFileBind(ClientContext &context, TableFunctionBindInput &input,
-                                                      vector<LogicalType> &return_types, vector<Identifier> &names) {
+static std::unique_ptr<FunctionData> ReadSingleCSVFileBind(ClientContext &context, TableFunctionBindInput &input,
+                                                      std::vector<LogicalType> &return_types, std::vector<Identifier> &names) {
 	auto &file_input = TableFunctionFileBindInput::Get(input);
-	auto result = make_uniq<ReadSingleCSVFileData>();
+	auto result = std::make_unique<ReadSingleCSVFileData>();
 	auto &options = result->options;
 	optional_ptr<const ReadSingleCSVFileData> schema_source;
 	if (file_input.HasExpectedSchema() && file_input.expected_bind_data) {
@@ -145,9 +149,6 @@ static unique_ptr<FunctionData> ReadSingleCSVFileBind(ClientContext &context, Ta
 			ApplyCopyRules(options, file_input.copy_rules);
 		}
 	}
-	if (input.inputs[0].IsNull()) {
-		throw BinderException("read_single_csv_file requires a non-NULL file name");
-	}
 	result->file = TableFunctionFileBindInput::GetFile(context, input);
 
 	// the options of the scan this file is part of steer the sniffer - the file list is this single file
@@ -155,7 +156,7 @@ static unique_ptr<FunctionData> ReadSingleCSVFileBind(ClientContext &context, Ta
 	if (file_input.multi_file_options) {
 		file_options = *file_input.multi_file_options;
 	}
-	SimpleMultiFileList file_list(vector<OpenFileInfo> {result->file});
+	SimpleMultiFileList file_list(std::vector<OpenFileInfo> {result->file});
 
 	//! Whether the options that name columns are verified against the columns of this file, which is the schema of
 	//! the scan only when this file is the whole scan
@@ -244,10 +245,10 @@ static unique_ptr<FunctionData> ReadSingleCSVFileBind(ClientContext &context, Ta
 
 //! Combine the schemas of several CSV files the way the multi-file sniffer does - the resulting CSV schema is
 //! handed to the bind of every file, whose dialect is then sniffed and reconciled with it
-static unique_ptr<FunctionData> ReadSingleCSVFileCombineSchema(ClientContext &context,
+static std::unique_ptr<FunctionData> ReadSingleCSVFileCombineSchema(ClientContext &context,
                                                                TableFunctionCombineSchemaInput &input,
-                                                               vector<LogicalType> &return_types,
-                                                               vector<Identifier> &names) {
+                                                               std::vector<LogicalType> &return_types,
+                                                               std::vector<Identifier> &names) {
 	if (input.union_by_name) {
 		// the columns of the files were unified by name - the options that name columns apply to the result of that
 		auto &options = input.bind_data[0].get().Cast<ReadSingleCSVFileData>().options;
@@ -271,7 +272,7 @@ static unique_ptr<FunctionData> ReadSingleCSVFileCombineSchema(ClientContext &co
 	auto &first = input.bind_data[0].get().Cast<ReadSingleCSVFileData>();
 	if (!first.options.auto_detect) {
 		VerifyColumnOptions(first.options, names);
-		auto result = make_uniq<ReadSingleCSVFileData>();
+		auto result = std::make_unique<ReadSingleCSVFileData>();
 		result->options = first.options;
 		result->buffer_manager = first.buffer_manager;
 		result->csv_names = names;
@@ -314,7 +315,7 @@ static unique_ptr<FunctionData> ReadSingleCSVFileCombineSchema(ClientContext &co
 	return_types = best_schema.GetTypes();
 	VerifyColumnOptions(first_file->options, names);
 
-	auto result = make_uniq<ReadSingleCSVFileData>();
+	auto result = std::make_unique<ReadSingleCSVFileData>();
 	// the options that were sniffed on the first file are the starting point for every file of the scan. The
 	// columns are not set on them - they are carried by the CSV schema, which each file is reconciled with
 	result->options = first_file->options;
@@ -329,7 +330,7 @@ static unique_ptr<FunctionData> ReadSingleCSVFileCombineSchema(ClientContext &co
 	return std::move(result);
 }
 
-static unique_ptr<GlobalTableFunctionState> ReadSingleCSVFileInitGlobal(ClientContext &context,
+static std::unique_ptr<GlobalTableFunctionState> ReadSingleCSVFileInitGlobal(ClientContext &context,
                                                                         TableFunctionInitInput &input) {
 	auto &file_input = TableFunctionFileInitInput::Get(input);
 	auto &csv_data = input.bind_data->CastNoConst<ReadSingleCSVFileData>();
@@ -341,15 +342,16 @@ static unique_ptr<GlobalTableFunctionState> ReadSingleCSVFileInitGlobal(ClientCo
 		    ->InitializeTable(context, csv_data);
 	}
 
-	auto result = make_uniq<ReadSingleCSVFileGlobalState>(context, csv_data, input);
+	auto result = std::make_unique<ReadSingleCSVFileGlobalState>(context, csv_data, input);
 
 	// this file was sniffed during binding, so its dialect and columns are known
 	auto options = csv_data.options;
 	options.auto_detect = false;
 	MultiFileOptions file_options;
 	CSVSchema no_schema;
-	const bool many_files = result->file_count > 1 && result->file_count > TaskScheduler::QueryThreads(context) * 2;
-	result->file_scan = make_shared_ptr<CSVFileScan>(
+	const auto many = std::max<idx_t>(TaskScheduler::QueryThreads(context) * 2, 1);
+	const bool many_files = result->files && result->files->GetFileCount(many + 1).count > many;
+	result->file_scan = std::make_shared<CSVFileScan>(
 	    context, csv_data.file, std::move(options), file_options, csv_data.csv_names, csv_data.csv_types, no_schema,
 	    many_files || !csv_data.options.parallel, csv_data.buffer_manager, false);
 
@@ -378,18 +380,18 @@ static unique_ptr<GlobalTableFunctionState> ReadSingleCSVFileInitGlobal(ClientCo
 		}
 	}
 	file_scan.InitializeFileNamesTypes();
-	result->scan = make_uniq<CsvScanGlobal>(context, file_scan, input.filters);
+	result->scan = std::make_unique<CsvScanGlobal>(context, file_scan, input.filters);
 	result->max_threads = result->scan->MaxThreads();
 	return std::move(result);
 }
 
-static unique_ptr<LocalTableFunctionState> ReadSingleCSVFileInitLocal(ExecutionContext &context,
+static std::unique_ptr<LocalTableFunctionState> ReadSingleCSVFileInitLocal(ExecutionContext &context,
                                                                       TableFunctionInitInput &input,
                                                                       GlobalTableFunctionState *global_state) {
-	auto result = make_uniq<ReadSingleCSVFileLocalState>();
+	auto result = std::make_unique<ReadSingleCSVFileLocalState>();
 	auto &gstate = global_state->Cast<ReadSingleCSVFileGlobalState>();
 	if (gstate.scan) {
-		result->scan = make_uniq<CsvScan>(*gstate.scan);
+		result->scan = std::make_unique<CsvScan>(*gstate.scan);
 	}
 	return std::move(result);
 }
@@ -409,14 +411,13 @@ static void FillScanErrorTable(InternalAppender &appender, idx_t scan_idx, idx_t
 	appender.Append(Value::BOOLEAN(dialect.header.GetValue()));
 	auto &types = file.GetTypes();
 	auto &names = file.GetNames();
-	string columns = "{";
-	for (idx_t i = 0; i < types.size(); i++) {
-		columns += "'" + names[i] + "': '" + types[i].ToString() + "'";
-		if (i + 1 != types.size()) {
-			columns += ",";
-		}
-	}
-	columns += "}";
+	const auto columns = absl::StrCat("{",
+	                                  absl::StrJoin(std::views::iota(size_t {0}, types.size()), ",",
+	                                                [&](std::string *out, size_t i) {
+		                                                absl::StrAppend(out, "'", names[i], "': '",
+		                                                                types[i].ToString(), "'");
+	                                                }),
+	                                  "}");
 	appender.Append(string_t(columns));
 	for (auto type : {LogicalTypeId::DATE, LogicalTypeId::TIMESTAMP}) {
 		auto format = dialect.date_format[type].GetValue();
@@ -438,14 +439,14 @@ static void FillRejectsTable(ReadSingleCSVFileGlobalState &gstate, CSVFileScan &
 	auto &context = gstate.context;
 	auto rejects = CSVRejectsTable::GetOrCreate(context, options.rejects_scan_name.GetValue(),
 	                                            options.rejects_table_name.GetValue());
-	const lock_guard<mutex> lock(rejects->write_lock);
+	const absl::MutexLock lock(rejects->write_lock);
 	auto &errors_table = rejects->GetErrorsTable(context);
 	auto &scans_table = rejects->GetScansTable(context);
 	InternalAppender errors_appender(context, errors_table);
 	InternalAppender scans_appender(context, scans_table);
 	const idx_t scan_idx = context.transaction.GetActiveQuery();
-	const idx_t file_idx =
-	    rejects->GetFileIndexBase(scan_idx, gstate.scan_op.get(), gstate.file_count) + file.GetFileIndex();
+	const idx_t file_count = gstate.files ? gstate.files->GetTotalFileCount() : 1;
+	const idx_t file_idx = rejects->GetFileIndexBase(scan_idx, gstate.scan_op.get(), file_count) + file.GetFileIndex();
 	file.error_handler->FillRejectsTable(errors_appender, file_idx, scan_idx, file, *rejects, gstate.csv_data.csv_names,
 	                                     options.rejects_limit);
 	if (rejects->count != 0) {
@@ -473,13 +474,13 @@ static void NoticeSkippedRows(ClientContext &context, const CSVReaderOptions &op
 		}
 	}
 	if (!rows.empty() && verbosity != CopyLogVerbosity::SILENT) {
-		notices->Notice(std::to_string(rows.size()) + (rows.size() == 1 ? " row was" : " rows were") +
-		                " skipped due to data type incompatibility");
+		notices->Notice(absl::StrCat(rows.size(), rows.size() == 1 ? " row was" : " rows were",
+		                             " skipped due to data type incompatibility"));
 	}
 }
 
 static void FinishFile(ReadSingleCSVFileGlobalState &gstate) {
-	lock_guard<mutex> guard(gstate.lock);
+	absl::MutexLock guard(gstate.lock);
 	if (gstate.finished) {
 		return;
 	}
@@ -493,7 +494,7 @@ static void FinishFile(ReadSingleCSVFileGlobalState &gstate) {
 
 static bool ClaimNextPart(ReadSingleCSVFileGlobalState &gstate, ReadSingleCSVFileLocalState &lstate) {
 	if (!lstate.scan && gstate.scan->ranges->Intake()) {
-		lstate.scan = make_uniq<CsvScan>(*gstate.scan);
+		lstate.scan = std::make_unique<CsvScan>(*gstate.scan);
 	}
 	if (!gstate.scan->Claim(lstate.range)) {
 		if (gstate.scan->AllFinished()) {
@@ -502,7 +503,7 @@ static bool ClaimNextPart(ReadSingleCSVFileGlobalState &gstate, ReadSingleCSVFil
 		return false;
 	}
 	if (!lstate.scan) {
-		lstate.scan = make_uniq<CsvScan>(*gstate.scan);
+		lstate.scan = std::make_unique<CsvScan>(*gstate.scan);
 	}
 	lstate.scan->Start(lstate.range);
 	lstate.scanning = true;
@@ -546,8 +547,8 @@ static void ReadSingleCSVFileFunction(ClientContext &context, TableFunctionInput
 			return;
 		}
 		lstate.scan->UseFilterOrder(input.filter_order);
-		const bool file_done = lstate.scan->Scan(output);
-		if (output.size() != 0) {
+		const bool file_done = lstate.scan->Scan(output, STANDARD_VECTOR_SIZE, input);
+		if (output.size() != 0 || input.async_result.GetResultType() == AsyncResultType::BLOCKED) {
 			return;
 		}
 		lstate.scanning = false;
@@ -565,27 +566,27 @@ static double ReadSingleCSVFileProgress(ClientContext &context, const FunctionDa
 	auto &gstate = global_state->Cast<ReadSingleCSVFileGlobalState>();
 	// the buffers of the file are released when the last part of it is handed out - hold the lock so we do not read
 	// them while that happens
-	lock_guard<mutex> guard(gstate.lock);
+	absl::MutexLock guard(gstate.lock);
 	if (!gstate.file_scan) {
 		return 0;
 	}
 	return gstate.file_scan->GetProgressInFile(context);
 }
 
-static unique_ptr<NodeStatistics> ReadSingleCSVFileCardinality(ClientContext &context, const FunctionData *bind_data) {
+static std::unique_ptr<NodeStatistics> ReadSingleCSVFileCardinality(ClientContext &context, const FunctionData *bind_data) {
 	auto &csv_data = bind_data->Cast<ReadSingleCSVFileData>();
 	// determined through the scientific method as the average amount of rows in a CSV file
 	if (csv_data.buffer_manager && csv_data.buffer_manager->file_handle) {
 		return EstimateRows(csv_data.buffer_manager->file_handle->FileSize(), csv_data.csv_types.size() * 5);
 	}
-	return make_uniq<NodeStatistics>(42);
+	return std::make_unique<NodeStatistics>(42);
 }
 
 static void ReadSingleCSVFileLookup(ClientContext &context, TableFunctionInput &input, DataChunk &output) {
 	auto &gstate = input.global_state->Cast<ReadSingleCSVFileGlobalState>();
 	auto &lstate = input.local_state->Cast<ReadSingleCSVFileLocalState>();
 	if (!lstate.scan) {
-		lstate.scan = make_uniq<CsvScan>(*gstate.scan);
+		lstate.scan = std::make_unique<CsvScan>(*gstate.scan);
 	}
 	lstate.scan->UseFilterOrder(input.filter_order);
 	lstate.scan->Lookup(input.pk_lookups, input.pk_survivors, output);

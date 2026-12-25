@@ -21,10 +21,10 @@ SELECT * FROM iceberg_rollback_to_snapshot('a.b.c.d', 1);
 <slt:ignore>table identifier must be 'catalog.schema.table'<slt:ignore>
 
 
-statement error has an empty component
+statement error table identifier must be 'catalog.schema.table'
 SELECT * FROM iceberg_rollback_to_snapshot('.b.c', 1);
 
-statement error has an empty component
+statement error table identifier must be 'catalog.schema.table'
 SELECT * FROM iceberg_rollback_to_snapshot('a..c', 1);
 
 statement error Catalog "cat" does not exist

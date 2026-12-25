@@ -31,17 +31,15 @@
 #include "iresearch/common/types/string_type.hpp"
 #include "iresearch/common/types/vector.hpp"
 #include "iresearch/common/types/vector_cache.hpp"
-#include "iresearch/common/encryption_functions.hpp"
 #include "iresearch/common/assert.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/optional_ptr.hpp"
-#include "iresearch/common/shared_ptr_ipp.hpp"
+#include <memory>
 #include "iresearch/common/typedefs.hpp"
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/types/selection_vector.hpp"
 #include "iresearch/common/types/validity_mask.hpp"
-#include "iresearch/common/unique_ptr.hpp"
-#include "iresearch/common/vector.hpp"
+#include <vector>
 #include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/planner/table_filter.hpp"
 #include "iresearch/storage/statistics/base_statistics.hpp"
@@ -97,7 +95,7 @@ public:
 	virtual ~ColumnReader();
 
 public:
-	static unique_ptr<ColumnReader> CreateReader(const ParquetReader &reader, const ParquetColumnSchema &schema);
+	static std::unique_ptr<ColumnReader> CreateReader(const ParquetReader &reader, const ParquetColumnSchema &schema);
 	virtual void InitializeRead(idx_t row_group_index, idx_t row_group_num_rows, const ArenaSpan<ColumnChunk> &columns,
 	                            ThriftFileTransport &transport_p);
 	virtual idx_t Read(ColumnReaderInput &input, Vector &result);
@@ -154,7 +152,7 @@ public:
 	// register the range this reader will touch for prefetching
 	virtual void RegisterPrefetch(ThriftFileTransport &transport, bool allow_merge);
 
-	virtual unique_ptr<BaseStatistics> Stats(idx_t row_group_idx_p, const ArenaSpan<ColumnChunk> &columns);
+	virtual std::unique_ptr<BaseStatistics> Stats(idx_t row_group_idx_p, const ArenaSpan<ColumnChunk> &columns);
 	void ValidateColumnMetadata(idx_t row_group_num_rows, const ColumnChunk &column);
 
 	template <class VALUE_TYPE, class CONVERSION, bool HAS_DEFINES>
@@ -229,7 +227,7 @@ protected:
 	virtual bool PlainFilters(const TableFilter &filter) {
 		return false;
 	}
-	virtual void PlainFilter(shared_ptr<ResizeableBuffer> &plain_data, uint8_t *defines, idx_t num_values,
+	virtual void PlainFilter(std::shared_ptr<ResizeableBuffer> &plain_data, uint8_t *defines, idx_t num_values,
 	                         Vector &result, SelectionVector &sel, idx_t &approved_tuple_count) {
 		throw InternalException("PlainFilter called on a column reader that does not filter plain pages");
 	}
@@ -342,9 +340,9 @@ protected:
 	// readers that use the default Read() need to implement those
 	virtual void PlainSkip(ByteBuffer &plain_data, uint8_t *defines, idx_t num_values);
 	virtual void Plain(ByteBuffer &plain_data, uint8_t *defines, idx_t num_values, idx_t result_offset, Vector &result);
-	virtual void Plain(shared_ptr<ResizeableBuffer> &plain_data, uint8_t *defines, idx_t num_values,
+	virtual void Plain(std::shared_ptr<ResizeableBuffer> &plain_data, uint8_t *defines, idx_t num_values,
 	                   idx_t result_offset, Vector &result);
-	virtual void PlainSelect(shared_ptr<ResizeableBuffer> &plain_data, uint8_t *defines, idx_t num_values,
+	virtual void PlainSelect(std::shared_ptr<ResizeableBuffer> &plain_data, uint8_t *defines, idx_t num_values,
 	                         Vector &result, const SelectionVector &sel, idx_t count, idx_t result_offset);
 
 	// applies any skips that were registered using Skip()
@@ -388,11 +386,11 @@ private:
 	idx_t group_rows_available;
 	idx_t chunk_read_offset;
 
-	shared_ptr<ResizeableBuffer> block;
+	std::shared_ptr<ResizeableBuffer> block;
 
 	ColumnEncoding encoding = ColumnEncoding::INVALID;
-	unique_ptr<RleBpDecoder> defined_decoder;
-	unique_ptr<RleBpDecoder> repeated_decoder;
+	std::unique_ptr<RleBpDecoder> defined_decoder;
+	std::unique_ptr<RleBpDecoder> repeated_decoder;
 	DictionaryDecoder dictionary_decoder;
 	DeltaBinaryPackedDecoder delta_binary_packed_decoder;
 	RLEDecoder rle_decoder;

@@ -84,7 +84,7 @@ struct FilterContext {
   irs::analysis::Tokenizer& tokenizer;
   duckdb::ClientContext& client_context;
   const duckdb::RoleAccess* role = nullptr;
-  duckdb::optional_ptr<const duckdb::vector<duckdb::CatalogSearchEntry>>
+  duckdb::optional_ptr<const std::vector<duckdb::CatalogSearchEntry>>
     search_path;
   uint32_t levenshtein_max_terms = 50;
   FilterScorers* scorer_sink = nullptr;
@@ -203,7 +203,7 @@ inline const duckdb::Expression* NamedArgument(
     .get();
 }
 
-inline const duckdb::vector<duckdb::Value>& ListOrArrayChildren(
+inline const std::vector<duckdb::Value>& ListOrArrayChildren(
   const duckdb::Value& value) {
   return value.type().id() == duckdb::LogicalTypeId::ARRAY
            ? duckdb::ArrayValue::GetChildren(value)
@@ -313,7 +313,7 @@ void CheckLikePattern(std::string_view pattern);
 void ExtractAnyAllOfArgs(
   const duckdb::BoundFunctionExpression& func, bool is_any,
   std::vector<const duckdb::Expression*>& args,
-  std::vector<duckdb::unique_ptr<duckdb::Expression>>& synthesised,
+  std::vector<std::unique_ptr<duckdb::Expression>>& synthesised,
   uint32_t& min_match);
 
 // Phrase-sequence representation, shared between FromTSQueryPhraseSeq

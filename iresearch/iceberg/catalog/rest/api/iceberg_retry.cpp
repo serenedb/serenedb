@@ -2,6 +2,8 @@
 
 #include "iresearch/iceberg/core/metadata/iceberg_table_metadata.hpp"
 
+#include <fast_float/fast_float.h>
+
 #include <string>
 
 namespace duckdb {
@@ -19,19 +21,21 @@ constexpr int64_t MAX_WAIT_MS_DEFAULT = 60 * 1000;
 constexpr int64_t TOTAL_WAIT_MS_DEFAULT = 30 * 60 * 1000;
 
 template <class T>
-T ParseInt(const string &value, T fallback, bool allow_zero) {
+T ParseInt(const std::string &value, T fallback, bool allow_zero) {
 	if (value.empty()) {
 		return fallback;
 	}
-	try {
-		auto parsed = std::stoll(value);
-		if (parsed < 0 || (parsed == 0 && !allow_zero)) {
-			return fallback;
-		}
-		return static_cast<T>(parsed);
-	} catch (...) {
+	int64_t parsed = 0;
+	if (fast_float::from_chars_advanced(value.data(), value.data() + value.size(), parsed,
+	                                    fast_float::parse_options {fast_float::chars_format::allow_leading_plus |
+	                                                               fast_float::chars_format::skip_white_space})
+	        .ec != std::errc {}) {
 		return fallback;
 	}
+	if (parsed < 0 || (parsed == 0 && !allow_zero)) {
+		return fallback;
+	}
+	return static_cast<T>(parsed);
 }
 
 } // namespace
@@ -55,10 +59,10 @@ IcebergRetryConfig IcebergRetryConfig::MostLenient(const IcebergRetryConfig &oth
 	//! retry-tolerant policy so no table's (more permissive) configuration is silently dropped: the
 	//! larger num-retries / max-wait / total-timeout, and the smaller min-wait.
 	IcebergRetryConfig merged;
-	merged.num_retries = MaxValue<idx_t>(num_retries, other.num_retries);
-	merged.min_wait_ms = MinValue<int64_t>(min_wait_ms, other.min_wait_ms);
-	merged.max_wait_ms = MaxValue<int64_t>(max_wait_ms, other.max_wait_ms);
-	merged.total_wait_ms = MaxValue<int64_t>(total_wait_ms, other.total_wait_ms);
+	merged.num_retries = std::max<idx_t>(num_retries, other.num_retries);
+	merged.min_wait_ms = std::min<int64_t>(min_wait_ms, other.min_wait_ms);
+	merged.max_wait_ms = std::max<int64_t>(max_wait_ms, other.max_wait_ms);
+	merged.total_wait_ms = std::max<int64_t>(total_wait_ms, other.total_wait_ms);
 	//! Preserve the min<=max invariant FromTableMetadata guarantees (both inputs satisfy it, but the
 	//! cross-table min/max combination must too).
 	if (merged.min_wait_ms > merged.max_wait_ms) {

@@ -20,7 +20,7 @@ BaseSelectBinder::BaseSelectBinder(Binder &binder, ClientContext &context, Bound
     : ExpressionBinder(binder, context), node(node) {
 }
 
-unique_ptr<Expression> BaseSelectBinder::BindAggregateInput(const ParsedExpression &input, idx_t depth,
+std::unique_ptr<Expression> BaseSelectBinder::BindAggregateInput(const ParsedExpression &input, idx_t depth,
                                                             ErrorData &error) {
 	const bool aggregate = inside_aggregate;
 	const auto bound_columns = GetBoundColumns().size();
@@ -32,7 +32,7 @@ unique_ptr<Expression> BaseSelectBinder::BindAggregateInput(const ParsedExpressi
 	return ExpressionBinder::BindAggregateInput(input, depth, error);
 }
 
-BindResult BaseSelectBinder::BindExpression(unique_ptr<ParsedExpression> &expr_ptr, idx_t depth, bool root_expression) {
+BindResult BaseSelectBinder::BindExpression(std::unique_ptr<ParsedExpression> &expr_ptr, idx_t depth, bool root_expression) {
 	auto &expr = *expr_ptr;
 	// check if the expression binds to one of the groups
 	auto group_index = TryBindGroup(expr);
@@ -106,7 +106,7 @@ ProjectionIndex BaseSelectBinder::TryBindGroup(ParsedExpression &expr) {
 	return ProjectionIndex();
 }
 
-BindResult BaseSelectBinder::BindColumnRef(unique_ptr<ParsedExpression> &expr_ptr, idx_t depth, bool root_expression) {
+BindResult BaseSelectBinder::BindColumnRef(std::unique_ptr<ParsedExpression> &expr_ptr, idx_t depth, bool root_expression) {
 	return ExpressionBinder::BindExpression(expr_ptr, depth);
 }
 
@@ -114,7 +114,7 @@ BindResult BaseSelectBinder::BindGroupingFunction(OperatorExpression &op, idx_t 
 	if (node.groups.group_expressions.empty()) {
 		return BindResult(BinderException(op, "GROUPING statement cannot be used without groups"));
 	}
-	vector<ProjectionIndex> group_indexes;
+	std::vector<ProjectionIndex> group_indexes;
 	if (op.GetChildren().empty()) {
 		// No arguments provided - use all group columns
 		for (idx_t i = 0; i < node.groups.group_expressions.size(); i++) {
@@ -135,7 +135,7 @@ BindResult BaseSelectBinder::BindGroupingFunction(OperatorExpression &op, idx_t 
 	}
 	ProjectionIndex col_idx(node.grouping_functions.size());
 	node.grouping_functions.push_back(std::move(group_indexes));
-	return BindResult(make_uniq<BoundColumnRefExpression>(Identifier(op.GetName()), LogicalType::BIGINT,
+	return BindResult(std::make_unique<BoundColumnRefExpression>(Identifier(op.GetName()), LogicalType::BIGINT,
 	                                                      ColumnBinding(node.groupings_index, col_idx), depth));
 }
 
@@ -146,7 +146,7 @@ BindResult BaseSelectBinder::BindGroup(ParsedExpression &expr, idx_t depth, Proj
 		// This is an implicitly collated group, so we need to refer to the first() aggregate
 		const auto &aggr_index = it->second;
 		const auto return_type = node.aggregates[aggr_index]->GetReturnType();
-		auto uncollated_first_expression = make_uniq<BoundColumnRefExpression>(
+		auto uncollated_first_expression = std::make_unique<BoundColumnRefExpression>(
 		    Identifier(expr.GetName()), return_type, ColumnBinding(node.aggregate_index, aggr_index), depth);
 
 		if (node.groups.grouping_sets.size() <= 1) {
@@ -158,20 +158,20 @@ BindResult BaseSelectBinder::BindGroup(ParsedExpression &expr, idx_t depth, Proj
 		// otherwise we insert a case statement to return NULL when the collated group expression is NULL
 		// otherwise you can return the "first" of the uncollated expression.
 		auto &group = node.groups.group_expressions[group_index];
-		auto collated_group_expression = make_uniq<BoundColumnRefExpression>(
+		auto collated_group_expression = std::make_unique<BoundColumnRefExpression>(
 		    Identifier(expr.GetName()), group->GetReturnType(), ColumnBinding(node.group_index, group_index), depth);
 
-		auto sql_null = make_uniq<BoundConstantExpression>(Value(return_type));
-		auto when_expr = make_uniq<BoundOperatorExpression>(ExpressionType::OPERATOR_IS_NULL, LogicalType::BOOLEAN);
+		auto sql_null = std::make_unique<BoundConstantExpression>(Value(return_type));
+		auto when_expr = std::make_unique<BoundOperatorExpression>(ExpressionType::OPERATOR_IS_NULL, LogicalType::BOOLEAN);
 		when_expr->GetChildrenMutable().push_back(std::move(collated_group_expression));
-		auto then_expr = make_uniq<BoundConstantExpression>(Value(return_type));
+		auto then_expr = std::make_unique<BoundConstantExpression>(Value(return_type));
 		auto else_expr = std::move(uncollated_first_expression);
 		auto case_expr =
-		    make_uniq<BoundCaseExpression>(std::move(when_expr), std::move(then_expr), std::move(else_expr));
+		    std::make_unique<BoundCaseExpression>(std::move(when_expr), std::move(then_expr), std::move(else_expr));
 		return BindResult(std::move(case_expr));
 	} else {
 		auto &group = node.groups.group_expressions[group_index];
-		return BindResult(make_uniq<BoundColumnRefExpression>(Identifier(expr.GetName()), group->GetReturnType(),
+		return BindResult(std::make_unique<BoundColumnRefExpression>(Identifier(expr.GetName()), group->GetReturnType(),
 		                                                      ColumnBinding(node.group_index, group_index), depth));
 	}
 }

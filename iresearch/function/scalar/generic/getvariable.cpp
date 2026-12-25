@@ -19,12 +19,12 @@ struct GetVariableBindData : FunctionData {
 		return Value::NotDistinctFrom(value, other.value);
 	}
 
-	unique_ptr<FunctionData> Copy() const override {
-		return make_uniq<GetVariableBindData>(value);
+	std::unique_ptr<FunctionData> Copy() const override {
+		return std::make_unique<GetVariableBindData>(value);
 	}
 };
 
-unique_ptr<FunctionData> GetVariableBind(BindScalarFunctionInput &input) {
+std::unique_ptr<FunctionData> GetVariableBind(BindScalarFunctionInput &input) {
 	auto &context = input.GetClientContext();
 	auto &arguments = input.GetArguments();
 	auto &function = input.GetBoundFunction();
@@ -35,20 +35,20 @@ unique_ptr<FunctionData> GetVariableBind(BindScalarFunctionInput &input) {
 	auto variable_name = input.GetConstant(0);
 	Value value;
 	if (!variable_name.IsNull()) {
-		ClientConfig::GetConfig(context).GetUserVariable(variable_name.ToString(), value);
+		ClientConfig::GetConfig(context).GetUserVariable(StringValue::Get(variable_name), value);
 	}
 	function.SetReturnType(value.type());
-	return make_uniq<GetVariableBindData>(std::move(value));
+	return std::make_unique<GetVariableBindData>(std::move(value));
 }
 
-unique_ptr<Expression> BindGetVariableExpression(FunctionBindExpressionInput &input) {
+std::unique_ptr<Expression> BindGetVariableExpression(FunctionBindExpressionInput &input) {
 	if (!input.bind_data) {
 		// unknown type
 		throw InternalException("input.bind_data should be set");
 	}
 	auto &bind_data = input.bind_data->Cast<GetVariableBindData>();
 	// emit a constant expression
-	return make_uniq<BoundConstantExpression>(bind_data.value);
+	return std::make_unique<BoundConstantExpression>(bind_data.value);
 }
 
 } // namespace

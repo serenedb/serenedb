@@ -1,4 +1,5 @@
 #include "iresearch/execution/reservoir_sample.hpp"
+#include <absl/algorithm/container.h>
 #include <limits>
 #include <math.h>
 
@@ -15,8 +16,8 @@ BaseReservoirSampling::BaseReservoirSampling(int64_t seed) : random(seed) {
 BaseReservoirSampling::BaseReservoirSampling() : BaseReservoirSampling(1) {
 }
 
-unique_ptr<BaseReservoirSampling> BaseReservoirSampling::Copy() {
-	auto ret = make_uniq<BaseReservoirSampling>(1);
+std::unique_ptr<BaseReservoirSampling> BaseReservoirSampling::Copy() {
+	auto ret = std::make_unique<BaseReservoirSampling>(1);
 	ret->reservoir_weights = reservoir_weights;
 	ret->next_index_to_sample = next_index_to_sample;
 	ret->min_weight_threshold = min_weight_threshold;
@@ -110,8 +111,8 @@ void BaseReservoirSampling::UpdateMinWeightThreshold() {
 // 2. U(n-i) / U(n-i+1) ~ Beta(n-i, 1)
 // So we can use a recursive approach to generate the top k order statistics
 // (See: https://www.math.ntu.edu.tw/~hchen/teaching/LargeSample/notes/noteorder.pdf)
-static vector<double> GenerateTopKFromUniform(ReservoirRNG &random, idx_t n, idx_t k) {
-	vector<double> top_k_values(k);
+static std::vector<double> GenerateTopKFromUniform(ReservoirRNG &random, idx_t n, idx_t k) {
+	std::vector<double> top_k_values(k);
 	double current_bound = 1.0;
 	for (idx_t i = 0; i < k; i++) {
 		// generate a sample from Beta(n - i, 1)
@@ -128,11 +129,11 @@ void BaseReservoirSampling::FillWeights(SelectionVector &sel, idx_t &sel_size) {
 	}
 	D_ASSERT(reservoir_weights.empty());
 	auto weights = GenerateTopKFromUniform(random, num_entries_seen_total, sel_size);
-	std::shuffle(weights.begin(), weights.end(), random);
+	absl::c_shuffle(weights, random);
 	for (idx_t i = 0; i < sel_size; i++) {
 		// clamp to smallest positive normal to avoid degenerate 0-weight entries
 		// (floating-point underflow in GenerateTopKFromUniform for large k)
-		auto weight = MaxValue(weights[i], std::numeric_limits<double>::min());
+		auto weight = std::max(std::numeric_limits<double>::min(), weights[i]);
 		reservoir_weights.emplace(-weight, i);
 	}
 	D_ASSERT(reservoir_weights.size() <= sel_size);

@@ -25,7 +25,7 @@ public:
 	//! truncated, whose bytes land at offsets only the handle knows, so no writeback is hinted, and the file is not
 	//! the writer's to drop: one destroyed before it closes leaves the bytes it wrote. [context] gets the written
 	//! bytes in its I/O metrics
-	DUCKDB_API explicit HandleFileWriter(unique_ptr<FileHandle> handle, QueryContext context = QueryContext(),
+	DUCKDB_API explicit HandleFileWriter(std::unique_ptr<FileHandle> handle, QueryContext context = QueryContext(),
 	                                     bool sequential = false);
 	DUCKDB_API ~HandleFileWriter() override;
 
@@ -36,7 +36,7 @@ public:
 	DUCKDB_API FileWriteWindow Window() override;
 	DUCKDB_API void Commit(idx_t nr_bytes, uint32_t crc32c) override;
 	DUCKDB_API bool Append(const_data_ptr_t data, idx_t nr_bytes) override;
-	DUCKDB_API void Close() override;
+	DUCKDB_API std::string Close() override;
 	DUCKDB_API void Abort() noexcept override;
 
 private:
@@ -44,10 +44,10 @@ private:
 	void Write(const_data_ptr_t data, idx_t nr_bytes);
 
 private:
-	unique_ptr<FileHandle> handle;
+	std::unique_ptr<FileHandle> handle;
 	QueryContext context;
 	const bool sequential;
-	const unsafe_unique_array<data_t> buffer;
+	const std::unique_ptr<data_t[]> buffer;
 	idx_t written = 0;
 	idx_t unhinted = 0;
 };

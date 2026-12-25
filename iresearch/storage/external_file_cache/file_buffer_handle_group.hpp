@@ -9,7 +9,7 @@
 #pragma once
 
 #include "iresearch/common/typedefs.hpp"
-#include "iresearch/common/vector.hpp"
+#include <vector>
 #include "iresearch/storage/external_file_cache/external_file_cache.hpp"
 
 namespace duckdb {
@@ -20,10 +20,10 @@ namespace duckdb {
 class FileBufferHandleGroup {
 public:
 	FileBufferHandleGroup() = default;
-	explicit FileBufferHandleGroup(vector<FilePin> handles_p);
+	explicit FileBufferHandleGroup(std::vector<FilePin> handles_p);
 
 	// Read-only access to the underlying handles.
-	const vector<FilePin> &GetHandles() const;
+	const std::vector<FilePin> &GetHandles() const;
 
 	//! Another pin of the [size] bytes at [offset] of pin [index]; empty where that pin does not own its bytes
 	FilePin Share(idx_t index, idx_t offset, idx_t size);
@@ -32,7 +32,7 @@ public:
 	void CopyTo(data_ptr_t dest, idx_t nr_bytes) const;
 
 private:
-	vector<FilePin> handles;
+	std::vector<FilePin> handles;
 };
 
 } // namespace duckdb

@@ -33,11 +33,11 @@
 #include <iresearch/common/query_context.hpp>
 #include <iresearch/main/database.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/store/storage.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -45,7 +45,6 @@
 #include <vector>
 
 #include "backup/pg_control.h"
-#include "runtime/runtime.h"
 #include "server/utils/lifecycle.h"
 #include "server/utils/unique_id.h"
 
@@ -65,10 +64,18 @@ StorageWork& Work() {
 }
 
 struct Ownership {
+  using Released = irs::containers::FlatHashMap<std::string, duckdb::idx_t>;
+
   absl::Mutex mutex;
-  irs::containers::FlatHashSet<std::string> released ABSL_GUARDED_BY(mutex);
+  Released released ABSL_GUARDED_BY(mutex);
+  irs::containers::FlatHashSet<duckdb::idx_t> releasing ABSL_GUARDED_BY(mutex);
   irs::containers::FlatHashMap<std::string, FileLock> locked
     ABSL_GUARDED_BY(mutex);
+
+  void Forget(Released::iterator it) ABSL_EXCLUSIVE_LOCKS_REQUIRED(mutex) {
+    releasing.erase(it->second);
+    released.erase(it);
+  }
 };
 
 Ownership& Owners() {
@@ -101,34 +108,38 @@ std::string_view LocationOf(std::string_view store) {
   return store;
 }
 
-void ReleaseIfEmpty(std::string_view location) noexcept {
-  auto& owners = Owners();
-  absl::MutexLock lock{&owners.mutex};
-  const auto it = owners.released.find(location);
-  if (it == owners.released.end()) {
-    return;
-  }
+bool ReleaseIfEmpty(Ownership& owners, const std::string& location) noexcept
+  ABSL_EXCLUSIVE_LOCKS_REQUIRED(owners.mutex) {
   try {
     auto& fs = StorageFileSystem();
     if (HoldsFiles(fs, StoreDirOf(location))) {
-      return;
+      return false;
     }
-    const auto owner = fs.JoinPath(*it, kOwnerFile);
-    owners.locked.erase(*it);
-    if (fs.FileExists(owner) &&
-        irs::ReadWhole<std::string>(duckdb::QueryContext{}, fs, owner) ==
-          Owner()) {
+    const auto owner = fs.JoinPath(location, kOwnerFile);
+    owners.locked.erase(location);
+    if (irs::TryReadWhole<std::string>(duckdb::QueryContext{}, fs, owner) ==
+        Owner()) {
       fs.RemoveFile(owner);
     }
-    owners.released.erase(it);
+    return true;
   } catch (const std::exception& e) {
     SDB_WARN(GENERAL, "could not release tablespace location '", location,
              "': ", duckdb::ErrorData{e}.RawMessage());
+    return false;
+  }
+}
+
+void ReleaseIfEmpty(std::string_view location) noexcept {
+  auto& owners = Owners();
+  absl::MutexLock lock{&owners.mutex};
+  if (const auto it = owners.released.find(location);
+      it != owners.released.end() && ReleaseIfEmpty(owners, it->first)) {
+    owners.Forget(it);
   }
 }
 
 void RunRemoval(Removal&& removal) {
-  auto& runtime = Runtime::Get();
+  auto& runtime = irs::Runtime::Get();
   if (lifecycle::IsStopping() || runtime.IsStopping()) {
     EndStorageWork(removal());
     return;
@@ -194,7 +205,7 @@ bool RemoveTree(const std::string& path) noexcept {
 }
 
 duckdb::FileSystem& StorageFileSystem() {
-  return irs::DuckDBEngine::Instance().instance().GetInternalFileSystem();
+  return irs::Runtime::Get().Db().GetInternalFileSystem();
 }
 
 uint64_t StorageBytes(const std::string& directory) {
@@ -202,10 +213,8 @@ uint64_t StorageBytes(const std::string& directory) {
   StorageFileSystem().ListFiles(
     directory,
     [&](duckdb::OpenFileInfo& info) {
-      duckdb::idx_t bytes = 0;
-      if (info.extended_info &&
-          info.extended_info->TryGetOption("file_size", bytes)) {
-        size += bytes;
+      if (info.extended_info && info.extended_info->file_size.IsValid()) {
+        size += info.extended_info->file_size.GetIndex();
       }
     },
     nullptr, {.recursive = true, .strict = true});
@@ -261,20 +270,23 @@ void RemoveStorage(std::string store, absl::AnyInvocable<bool()> remove_files) {
 void ClaimLocation(const std::string& location) {
   auto& owners = Owners();
   absl::MutexLock lock{&owners.mutex};
-  owners.released.erase(location);
+  if (const auto it = owners.released.find(location);
+      it != owners.released.end()) {
+    owners.Forget(it);
+  }
   auto& fs = StorageFileSystem();
   const auto owner = fs.JoinPath(location, kOwnerFile);
   const auto self = Owner();
-  if (!fs.FileExists(owner)) {
+  const auto named =
+    irs::TryReadWhole<std::string>(duckdb::QueryContext{}, fs, owner);
+  if (!named) {
     irs::WriteWhole(fs, owner, self, true);
-  } else if (const auto named =
-               irs::ReadWhole<std::string>(duckdb::QueryContext{}, fs, owner);
-             named != self) {
+  } else if (*named != self) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_OBJECT_IN_USE),
       ERR_MSG("tablespace location \"", location,
               "\" belongs to another server"),
-      ERR_DETAIL("Its ", kOwnerFile, " file names ", OwnerName(named), "."),
+      ERR_DETAIL("Its ", kOwnerFile, " file names ", OwnerName(*named), "."),
       ERR_HINT(
         "Use another location, or remove this one once no server uses it."));
   }
@@ -313,11 +325,64 @@ void WriteOwner(LockedOwner& owner, std::string content) {
   owner.content = std::move(content);
 }
 
-void ReleaseLocation(std::string location) {
+bool Releasing(duckdb::idx_t tablespace) {
+  auto& owners = Owners();
+  absl::MutexLock lock{&owners.mutex};
+  return owners.releasing.contains(tablespace);
+}
+
+bool AddDroppedStores(const irs::containers::FlatHashSet<std::string>& live,
+                      std::vector<std::string>& stores) {
+  auto& owners = Owners();
+  absl::MutexLock lock{&owners.mutex};
+  auto& fs = StorageFileSystem();
+  const auto self = Owner();
+  const auto listed = stores.size();
+  for (auto it = owners.released.begin(); it != owners.released.end();) {
+    const auto& location = it->first;
+    try {
+      const auto owner = fs.JoinPath(location, kOwnerFile);
+      if (live.contains(location) ||
+          irs::TryReadWhole<std::string>(duckdb::QueryContext{}, fs, owner) !=
+            self) {
+        owners.Forget(it++);
+        continue;
+      }
+      if (auto store = StoreDirOf(location);
+          duckdb::Path::IsRemote(location) || fs.DirectoryExists(store)) {
+        stores.push_back(std::move(store));
+      }
+    } catch (const std::exception& e) {
+      SDB_WARN(
+        STARTUP, "could not read the owner of the location '", location,
+        "' of a dropped tablespace: ", duckdb::ErrorData{e}.RawMessage());
+    }
+    ++it;
+  }
+  return stores.size() != listed;
+}
+
+void ReleaseDroppedLocations() {
+  auto& owners = Owners();
+  absl::MutexLock lock{&owners.mutex};
+  for (auto it = owners.released.begin(); it != owners.released.end();) {
+    if (ReleaseIfEmpty(owners, it->first)) {
+      owners.Forget(it++);
+    } else {
+      ++it;
+    }
+  }
+}
+
+void ReleaseLocation(std::string location, duckdb::idx_t tablespace) {
   {
     auto& owners = Owners();
     absl::MutexLock lock{&owners.mutex};
-    owners.released.insert(location);
+    const auto [it, added] = owners.released.try_emplace(location, tablespace);
+    if (!added) {
+      owners.releasing.erase(std::exchange(it->second, tablespace));
+    }
+    owners.releasing.insert(tablespace);
   }
   BeginStorageWork();
   RunRemoval([location = std::move(location)] {

@@ -12,7 +12,7 @@
 #include "iresearch/common/helper.hpp"
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/common/typedefs.hpp"
-#include "iresearch/common/vector.hpp"
+#include <vector>
 
 #include <cstring>
 #include <string_view>
@@ -185,12 +185,12 @@ public:
 	//! A vector of scalars or structs of element_size bytes each
 	Ref CreateVector(const void *elements, idx_t count, idx_t element_size, idx_t alignment) {
 		const idx_t bytes = count * element_size;
-		PreAlign(bytes, MaxValue<idx_t>(alignment, sizeof(uint32_t)));
+		PreAlign(bytes, std::max<idx_t>(alignment, sizeof(uint32_t)));
 		Prepend(elements, bytes);
 		return PrependScalar<uint32_t>(UnsafeNumericCast<uint32_t>(count));
 	}
 
-	Ref CreateOffsetVector(const vector<Ref> &refs) {
+	Ref CreateOffsetVector(const std::vector<Ref> &refs) {
 		PreAlign(refs.size() * sizeof(uint32_t), sizeof(uint32_t));
 		for (idx_t i = refs.size(); i-- > 0;) {
 			PrependOffset(refs[i]);
@@ -228,9 +228,9 @@ public:
 		const Ref table = Size();
 		idx_t slots = 0;
 		for (auto &entry : fields) {
-			slots = MaxValue(slots, entry.field + 1);
+			slots = std::max(slots, entry.field + 1);
 		}
-		vector<uint16_t> vtable(2 + slots, 0);
+		std::vector<uint16_t> vtable(2 + slots, 0);
 		vtable[0] = UnsafeNumericCast<uint16_t>(vtable.size() * sizeof(uint16_t));
 		vtable[1] = UnsafeNumericCast<uint16_t>(table - table_start);
 		for (auto &entry : fields) {
@@ -265,8 +265,8 @@ private:
 		if (used + bytes <= buffer.size()) {
 			return;
 		}
-		const idx_t capacity = MaxValue<idx_t>(MaxValue<idx_t>(buffer.size() * 2, 256), used + bytes);
-		vector<data_t> grown(capacity);
+		const idx_t capacity = std::max<idx_t>(std::max<idx_t>(buffer.size() * 2, 256), used + bytes);
+		std::vector<data_t> grown(capacity);
 		if (used != 0) {
 			memcpy(grown.data() + capacity - used, buffer.data() + buffer.size() - used, used);
 		}
@@ -305,9 +305,9 @@ private:
 		Prepend(nullptr, padding);
 	}
 
-	vector<data_t> buffer;
+	std::vector<data_t> buffer;
 	idx_t used = 0;
-	vector<Field> fields;
+	std::vector<Field> fields;
 	Ref table_start = 0;
 };
 

@@ -5,12 +5,12 @@
 
 namespace duckdb {
 
-unique_ptr<LogicalOperator> FilterPullup::PullupFilter(unique_ptr<LogicalOperator> op) {
+std::unique_ptr<LogicalOperator> FilterPullup::PullupFilter(std::unique_ptr<LogicalOperator> op) {
 	D_ASSERT(op->type == LogicalOperatorType::LOGICAL_FILTER);
 
 	auto &filter = op->Cast<LogicalFilter>();
 	if (can_pullup && !filter.HasProjectionMap()) {
-		unique_ptr<LogicalOperator> child = std::move(op->children[0]);
+		std::unique_ptr<LogicalOperator> child = std::move(op->children[0]);
 		child = Rewrite(std::move(child));
 		// moving filter's expressions
 		for (idx_t i = 0; i < op->expressions.size(); ++i) {
@@ -18,7 +18,7 @@ unique_ptr<LogicalOperator> FilterPullup::PullupFilter(unique_ptr<LogicalOperato
 		}
 		return child;
 	}
-	op->children[0] = Rewrite(std::move(op->children[0]));
+	RewriteChild(*op, 0);
 	return op;
 }
 

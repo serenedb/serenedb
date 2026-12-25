@@ -1,10 +1,8 @@
 #include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
 #include "iresearch/common/exception.hpp"
-#include "iresearch/common/file_system.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/function/table_function.hpp"
 #include "iresearch/main/client_context.hpp"
-#include "iresearch/parser/qualified_name.hpp"
 
 #include "iresearch/iceberg/catalog/rest/catalog_entry/table/iceberg_table.hpp"
 #include "iresearch/iceberg/catalog/rest/catalog_entry/table/iceberg_table_schema_version.hpp"
@@ -24,65 +22,32 @@ struct IcebergRollbackToSnapshotBindData : public TableFunctionData {
 };
 
 struct IcebergRollbackToSnapshotGlobalState : public GlobalTableFunctionState {
-	static unique_ptr<GlobalTableFunctionState> Init(ClientContext &, TableFunctionInitInput &) {
-		return make_uniq<IcebergRollbackToSnapshotGlobalState>();
+	static std::unique_ptr<GlobalTableFunctionState> Init(ClientContext &, TableFunctionInitInput &) {
+		return std::make_unique<IcebergRollbackToSnapshotGlobalState>();
 	}
 
 	bool finished = false;
 };
 
-static bool CheckTableIsIcebergTable(optional_ptr<CatalogEntry> entry) {
-	auto &catalog_entry = entry->Cast<InCatalogEntry>();
-	auto &catalog = catalog_entry.catalog;
-	if (catalog.GetCatalogType() != "iceberg") {
-		return false;
-	}
-	if (entry->type != CatalogType::TABLE_ENTRY) {
-		return false;
-	}
-	return true;
-}
-
-static void VerifyInputIsNotAFile(ClientContext &context, string &input_string) {
-	auto qualified_name = QualifiedName::ParseComponents(input_string);
-	if (qualified_name.size() == 1) {
-		auto &fs = FileSystem::GetFileSystem(context);
-		if (fs.DirectoryExists(input_string) || fs.FileExists(input_string)) {
-			throw InvalidInputException("Cannot call iceberg_rollback_to_snapshot() on a file/directory");
-		}
-	}
-}
-
-static unique_ptr<FunctionData> IcebergRollbackToSnapshotBind(ClientContext &context, TableFunctionBindInput &input,
-                                                              vector<LogicalType> &return_types,
-                                                              vector<Identifier> &names) {
-	auto ret = make_uniq<IcebergRollbackToSnapshotBindData>();
+static std::unique_ptr<FunctionData> IcebergRollbackToSnapshotBind(ClientContext &context, TableFunctionBindInput &input,
+                                                              std::vector<LogicalType> &return_types,
+                                                              std::vector<Identifier> &names) {
+	auto ret = std::make_unique<IcebergRollbackToSnapshotBindData>();
 
 	if (input.inputs[1].IsNull()) {
 		throw InvalidInputException("iceberg_rollback_to_snapshot: snapshot_id cannot be NULL");
 	}
 
 	auto input_string = input.inputs[0].ToString();
-	VerifyInputIsNotAFile(context, input_string);
-	auto parts = QualifiedName::ParseComponents(input_string);
-	if (parts.size() != 3) {
+	if (!IcebergUtils::ParseFullName(input_string)) {
 		throw InvalidInputException(
 		    "iceberg_rollback_to_snapshot: table identifier must be 'catalog.schema.table', got '%s'", input_string);
-	}
-	for (auto &part : parts) {
-		if (part.empty()) {
-			throw InvalidInputException("iceberg_rollback_to_snapshot: table identifier '%s' has an empty component",
-			                            input_string);
-		}
 	}
 
 	CatalogEntryRetriever own_retriever(context);
 	auto &retriever = input.binder ? input.binder->EntryRetriever() : own_retriever;
 	auto iceberg_table = IcebergUtils::GetTableEntry(retriever, input_string, AclMode::Own);
-	if (!CheckTableIsIcebergTable(iceberg_table)) {
-		throw InvalidInputException("Cannot call iceberg_rollback_to_snapshot on non-iceberg table");
-	}
-	ret->iceberg_table = iceberg_table->Cast<IcebergTableSchemaVersion>();
+	ret->iceberg_table = IcebergUtils::RequireIcebergTable(*iceberg_table, input);
 	// Accept BIGINT / UBIGINT from iceberg_snapshots without overflowing signed range unexpectedly.
 	auto snapshot_value = input.inputs[1].DefaultCastAs(LogicalType::BIGINT);
 	ret->snapshot_id = snapshot_value.GetValue<int64_t>();

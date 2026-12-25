@@ -1,19 +1,16 @@
 #include "iresearch/parser/tableref/basetableref.hpp"
 
+#include <absl/strings/str_cat.h>
+
 #include "iresearch/parser/keyword_helper.hpp"
 #include "iresearch/common/serializer/serializer.hpp"
 #include "iresearch/common/serializer/deserializer.hpp"
 
 namespace duckdb {
 
-string BaseTableRef::ToString() const {
-	string result = GetQualifiedName().ToString();
-	result += AliasToString(column_name_alias);
-	if (at_clause) {
-		result += " " + at_clause->ToString();
-	}
-	result += SampleToString();
-	return result;
+std::string BaseTableRef::ToString() const {
+	return absl::StrCat(GetQualifiedName().ToString(), AliasToString(column_name_alias), at_clause ? " " : "",
+	                    at_clause ? at_clause->ToString() : "", SampleToString());
 }
 
 bool BaseTableRef::Equals(const TableRef &other_p) const {
@@ -25,8 +22,8 @@ bool BaseTableRef::Equals(const TableRef &other_p) const {
 	       AtClause::Equals(at_clause.get(), other.at_clause.get());
 }
 
-unique_ptr<TableRef> BaseTableRef::Copy() {
-	auto copy = make_uniq<BaseTableRef>();
+std::unique_ptr<TableRef> BaseTableRef::Copy() {
+	auto copy = std::make_unique<BaseTableRef>();
 
 	copy->SetQualifiedName(GetQualifiedName());
 	copy->column_name_alias = column_name_alias;

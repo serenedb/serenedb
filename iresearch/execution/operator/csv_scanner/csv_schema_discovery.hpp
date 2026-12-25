@@ -18,9 +18,9 @@ namespace duckdb {
 struct CSVSchemaDiscovery {
 	//! "replace_null_with_varchar" is false when the caller combines this schema with the schemas of other files -
 	//! columns without any value must stay SQLNULL until every file has been seen, or they widen the other schemas
-	static CSVSchema SchemaDiscovery(ClientContext &context, shared_ptr<CSVBufferManager> &buffer_manager,
+	static CSVSchema SchemaDiscovery(ClientContext &context, std::shared_ptr<CSVBufferManager> &buffer_manager,
 	                                 CSVReaderOptions &options, const MultiFileOptions &file_options,
-	                                 vector<LogicalType> &return_types, vector<Identifier> &names,
+	                                 std::vector<LogicalType> &return_types, std::vector<Identifier> &names,
 	                                 MultiFileList &multi_file_list, bool replace_null_with_varchar = true);
 };
 

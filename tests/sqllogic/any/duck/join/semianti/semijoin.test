@@ -153,9 +153,11 @@ SELECT a as outer_a, (SELECT ANY_VALUE(b) FROM right_table where right_table.a !
 42	42
 42	42
 
+onlyif duckdb
 statement ok
 SET scalar_subquery_error_on_multiple_rows=false
 
+onlyif duckdb
 query
 SELECT a as outer_a, (SELECT b FROM right_table where right_table.a != outer_a) right_table_b FROM left_table SEMI JOIN right_table ON (left_table.a = right_table.a) Order by outer_a, right_table_b;
 ----
@@ -163,3 +165,9 @@ SELECT a as outer_a, (SELECT b FROM right_table where right_table.a != outer_a) 
 42	42
 42	42
 42	42
+
+skipif duckdb
+query error
+SELECT a as outer_a, (SELECT b FROM right_table where right_table.a != outer_a) right_table_b FROM left_table SEMI JOIN right_table ON (left_table.a = right_table.a) Order by outer_a, right_table_b;
+----
+db error: ERROR: More than one row returned by a subquery used as an expression - scalar subqueries can only return a single row.

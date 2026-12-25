@@ -26,6 +26,10 @@
 #include "iresearch/common/type_visitor.hpp"
 #include "iresearch/parser/expression/type_expression.hpp"
 
+#include <absl/cleanup/cleanup.h>
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
 namespace duckdb {
 
 namespace {
@@ -33,16 +37,16 @@ namespace {
 // aggregate state export
 struct ExportAggregateBindData : public FunctionData {
 	BoundAggregateFunction aggr;
-	unique_ptr<FunctionData> bind_data;
+	std::unique_ptr<FunctionData> bind_data;
 	idx_t state_size;
 
-	explicit ExportAggregateBindData(BoundAggregateFunction aggr_p, unique_ptr<FunctionData> bind_data_p,
+	explicit ExportAggregateBindData(BoundAggregateFunction aggr_p, std::unique_ptr<FunctionData> bind_data_p,
 	                                 idx_t state_size_p)
 	    : aggr(std::move(aggr_p)), bind_data(std::move(bind_data_p)), state_size(state_size_p) {
 	}
 
-	unique_ptr<FunctionData> Copy() const override {
-		return make_uniq<ExportAggregateBindData>(aggr, bind_data ? bind_data->Copy() : nullptr, state_size);
+	std::unique_ptr<FunctionData> Copy() const override {
+		return std::make_unique<ExportAggregateBindData>(aggr, bind_data ? bind_data->Copy() : nullptr, state_size);
 	}
 
 	bool Equals(const FunctionData &other_p) const override {
@@ -80,49 +84,61 @@ static void DestroyExportStates(const BoundAggregateFunction &aggr, optional_ptr
 	aggr.GetStateDestructorCallback()(states, aggr_input_data, count);
 }
 
+void InitializeExportStates(const BoundAggregateFunction &aggr, optional_ptr<FunctionData> bind_data, data_ptr_t states,
+                            const idx_t state_size, Vector &addresses, const idx_t count) {
+	{
+		auto writer = FlatVector::Writer<data_ptr_t>(addresses, count);
+		for (idx_t i = 0; i < count; i++) {
+			writer.WriteValue(states + i * state_size);
+		}
+	}
+	AggregateStateInput state_input(aggr, bind_data.get());
+	aggr.GetStateInitCallback()(state_input, FlatVector::GetDataMutable<data_ptr_t>(addresses), count);
+}
+
 struct CombineState : public FunctionLocalState {
 	//! The state layout, including the segment functions when the state is a linked list
 	AggregateStateLayout layout;
 
-	unsafe_unique_array<data_t> state_buffer0, state_buffer1;
+	std::unique_ptr<data_t[]> state_buffer0, state_buffer1;
 	Vector addresses0, addresses1;
 
 	ArenaAllocator allocator;
 
 	explicit CombineState(const ExportAggregateBindData &bind_data)
 	    : layout(GetLayout(bind_data.aggr, bind_data.bind_data.get())),
-	      state_buffer0(make_unsafe_uniq_array<data_t>(STANDARD_VECTOR_SIZE * layout.total_state_size)),
-	      state_buffer1(make_unsafe_uniq_array<data_t>(STANDARD_VECTOR_SIZE * layout.total_state_size)),
+	      state_buffer0(std::make_unique<data_t[]>(STANDARD_VECTOR_SIZE * layout.total_state_size)),
+	      state_buffer1(std::make_unique<data_t[]>(STANDARD_VECTOR_SIZE * layout.total_state_size)),
 	      addresses0(LogicalType::POINTER), addresses1(LogicalType::POINTER), allocator(Allocator::DefaultAllocator()) {
 	}
 };
 
-unique_ptr<FunctionLocalState> InitCombineState(ExpressionState &state, const BoundFunctionExpression &expr,
+std::unique_ptr<FunctionLocalState> InitCombineState(ExpressionState &state, const BoundFunctionExpression &expr,
                                                 FunctionData *bind_data_p) {
 	auto &bind_data = bind_data_p->Cast<ExportAggregateBindData>();
-	return make_uniq<CombineState>(bind_data);
+	return std::make_unique<CombineState>(bind_data);
 }
 
 struct FinalizeState : public FunctionLocalState {
 	//! The state layout, including the segment functions when the state is a linked list
 	AggregateStateLayout layout;
 
-	unsafe_unique_array<data_t> state_buffer;
+	std::unique_ptr<data_t[]> state_buffer;
 	Vector addresses;
 
 	ArenaAllocator allocator;
 
 	explicit FinalizeState(const ExportAggregateBindData &bind_data)
 	    : layout(GetLayout(bind_data.aggr, bind_data.bind_data.get())),
-	      state_buffer(make_unsafe_uniq_array<data_t>(STANDARD_VECTOR_SIZE * layout.total_state_size)),
+	      state_buffer(std::make_unique<data_t[]>(STANDARD_VECTOR_SIZE * layout.total_state_size)),
 	      addresses(LogicalType::POINTER), allocator(Allocator::DefaultAllocator()) {
 	}
 };
 
-unique_ptr<FunctionLocalState> InitFinalizeState(ExpressionState &state, const BoundFunctionExpression &expr,
+std::unique_ptr<FunctionLocalState> InitFinalizeState(ExpressionState &state, const BoundFunctionExpression &expr,
                                                  FunctionData *bind_data_p) {
 	auto &bind_data = bind_data_p->Cast<ExportAggregateBindData>();
-	return make_uniq<FinalizeState>(bind_data);
+	return std::make_unique<FinalizeState>(bind_data);
 }
 
 void AggregateStateFinalize(DataChunk &input, ExpressionState &state_p, Vector &result) {
@@ -136,10 +152,8 @@ void AggregateStateFinalize(DataChunk &input, ExpressionState &state_p, Vector &
 	auto &layout = local_state.layout;
 
 	auto count = input.size();
-	auto state_vec_writer = FlatVector::Writer<data_ptr_t>(local_state.addresses, count);
-	for (idx_t i = 0; i < count; i++) {
-		state_vec_writer.WriteValue(local_state.state_buffer.get() + i * layout.total_state_size);
-	}
+	InitializeExportStates(bind_data.aggr, bind_data.bind_data.get(), local_state.state_buffer.get(),
+	                       layout.total_state_size, local_state.addresses, count);
 
 	AggregateStateSerialization::DeserializeStates(bind_data.aggr, layout, input.data[0], count,
 	                                               local_state.state_buffer.get(), local_state.allocator,
@@ -180,17 +194,10 @@ void AggregateStateCombine(DataChunk &input, ExpressionState &state_p, Vector &r
 	auto validity1 = input.data[1].Validity();
 
 	// Initialize both state buffers and build address vectors for all rows
-	AggregateStateInput state_input(bind_data.aggr, bind_data.bind_data.get());
-	auto state0_writer = FlatVector::Writer<data_ptr_t>(local_state.addresses0, count);
-	auto state1_writer = FlatVector::Writer<data_ptr_t>(local_state.addresses1, count);
-	for (idx_t i = 0; i < count; i++) {
-		data_ptr_t ptr0 = local_state.state_buffer0.get() + i * layout.total_state_size;
-		data_ptr_t ptr1 = local_state.state_buffer1.get() + i * layout.total_state_size;
-		bind_data.aggr.GetStateInitCallback()(state_input, &ptr0, 1);
-		bind_data.aggr.GetStateInitCallback()(state_input, &ptr1, 1);
-		state0_writer.WriteValue(ptr0);
-		state1_writer.WriteValue(ptr1);
-	}
+	InitializeExportStates(bind_data.aggr, bind_data.bind_data.get(), local_state.state_buffer0.get(),
+	                       layout.total_state_size, local_state.addresses0, count);
+	InitializeExportStates(bind_data.aggr, bind_data.bind_data.get(), local_state.state_buffer1.get(),
+	                       layout.total_state_size, local_state.addresses1, count);
 
 	// Deserialize both inputs — null rows are skipped by LoadOp, keeping the initialized empty state
 	AggregateStateSerialization::DeserializeStates(bind_data.aggr, layout, input.data[0], count,
@@ -204,22 +211,15 @@ void AggregateStateCombine(DataChunk &input, ExpressionState &state_p, Vector &r
 	                                   AggregateCombineType::ALLOW_DESTRUCTIVE);
 	// the combine/serialize may throw (e.g. combining approx_top_k states with different k) - always destroy the
 	// scratch states so their owned heap is not leaked
-	auto destroy_states = [&]() {
+	const absl::Cleanup destroy_states = [&] {
 		DestroyExportStates(bind_data.aggr, bind_data.bind_data.get(), local_state.addresses0, count,
 		                    local_state.allocator);
 		DestroyExportStates(bind_data.aggr, bind_data.bind_data.get(), local_state.addresses1, count,
 		                    local_state.allocator);
 	};
-	try {
-		bind_data.aggr.GetStateCombineCallback()(local_state.addresses0, local_state.addresses1, aggr_input_data,
-		                                         count);
-		AggregateStateSerialization::SerializeStates(bind_data.aggr, bind_data.bind_data.get(), layout,
-		                                             local_state.addresses1, count, result, local_state.allocator, 0);
-	} catch (...) {
-		destroy_states();
-		throw;
-	}
-	destroy_states();
+	bind_data.aggr.GetStateCombineCallback()(local_state.addresses1, local_state.addresses0, aggr_input_data, count);
+	AggregateStateSerialization::SerializeStates(bind_data.aggr, bind_data.bind_data.get(), layout,
+	                                             local_state.addresses0, count, result, local_state.allocator, 0);
 
 	// Rows where both inputs were NULL produce no meaningful combined state — mark result as NULL
 	for (idx_t i = 0; i < count; i++) {
@@ -232,9 +232,9 @@ void AggregateStateCombine(DataChunk &input, ExpressionState &state_p, Vector &r
 // looks up the aggregate function with the given name in the catalog and binds it with the given argument types
 // constant_parameters holds the values of arguments that must be re-bound with a specific constant
 // (e.g. string_agg's separator), keyed by argument index - all other arguments are bound with a NULL value
-unique_ptr<ExportAggregateBindData> BindExportedAggregate(ClientContext &context, const string &function_name,
-                                                          const vector<LogicalType> &argument_types,
-                                                          const map<idx_t, Value> &constant_parameters) {
+std::unique_ptr<ExportAggregateBindData> BindExportedAggregate(ClientContext &context, const std::string &function_name,
+                                                          const std::vector<LogicalType> &argument_types,
+                                                          const std::map<idx_t, Value> &constant_parameters) {
 	auto &func = Catalog::GetBuiltinEntry<AggregateFunctionCatalogEntry>(context, Identifier(function_name));
 	if (func.type != CatalogType::AGGREGATE_FUNCTION_ENTRY) {
 		throw InternalException("Could not find aggregate %s", function_name);
@@ -251,14 +251,14 @@ unique_ptr<ExportAggregateBindData> BindExportedAggregate(ClientContext &context
 
 	// FIXME: this is really hacky
 	// but the aggregate state export needs a rework around how it handles more complex aggregates anyway
-	vector<unique_ptr<Expression>> args;
+	std::vector<std::unique_ptr<Expression>> args;
 	args.reserve(argument_types.size());
 	for (idx_t arg_idx = 0; arg_idx < argument_types.size(); arg_idx++) {
 		auto constant_entry = constant_parameters.find(arg_idx);
 		if (constant_entry != constant_parameters.end()) {
-			args.push_back(make_uniq<BoundConstantExpression>(constant_entry->second));
+			args.push_back(std::make_unique<BoundConstantExpression>(constant_entry->second));
 		} else {
-			args.push_back(make_uniq<BoundConstantExpression>(Value(argument_types[arg_idx])));
+			args.push_back(std::make_unique<BoundConstantExpression>(Value(argument_types[arg_idx])));
 		}
 	}
 
@@ -274,18 +274,19 @@ unique_ptr<ExportAggregateBindData> BindExportedAggregate(ClientContext &context
 	}
 	if (!signature_matches) {
 		throw InternalException("Type mismatch for exported aggregate %s: bound=[%s] requested=[%s]", function_name,
-		                        StringUtil::ToString(bound_args, ", "), StringUtil::ToString(argument_types, ", "));
+		                        absl::StrJoin(bound_args, ", ", ToStringFormatter()),
+		                        absl::StrJoin(argument_types, ", ", ToStringFormatter()));
 	}
 
 	const auto state_size = bound_aggr.GetStateSize(bind_info.get());
-	return make_uniq<ExportAggregateBindData>(bound_aggr, std::move(bind_info), state_size);
+	return std::make_unique<ExportAggregateBindData>(bound_aggr, std::move(bind_info), state_size);
 }
 
 // parses the "parameters" property of an AGGREGATE_STATE type
 // each parameter is either a plain type, or a (type, value) pair for parameters that were bound to a constant
 // (e.g. string_agg's separator) - the latter are returned in constant_parameters, keyed by argument index
-void ParseStateParameters(const Value &parameters, vector<LogicalType> &argument_types,
-                          map<idx_t, Value> &constant_parameters) {
+void ParseStateParameters(const Value &parameters, std::vector<LogicalType> &argument_types,
+                          std::map<idx_t, Value> &constant_parameters) {
 	for (auto &val : ListValue::GetChildren(parameters)) {
 		const idx_t arg_idx = argument_types.size();
 		if (!val.IsNull() && val.type().id() == LogicalTypeId::TYPE) {
@@ -315,10 +316,10 @@ void ParseStateParameters(const Value &parameters, vector<LogicalType> &argument
 }
 
 // parses an ORDER BY spec (a list of {column, order} structs) - shared by the re-bind path and to_aggregate_state
-void ParseOrderBys(const Value &order_value, idx_t column_count, vector<SortedAggregateStateOrder> &orders);
+void ParseOrderBys(const Value &order_value, idx_t column_count, std::vector<SortedAggregateStateOrder> &orders);
 
-unique_ptr<ExportAggregateBindData> BindAggregateStateInternal(ClientContext &context, BoundSimpleFunction &function,
-                                                               vector<unique_ptr<Expression>> &arguments) {
+std::unique_ptr<ExportAggregateBindData> BindAggregateStateInternal(ClientContext &context, BoundSimpleFunction &function,
+                                                               std::vector<std::unique_ptr<Expression>> &arguments) {
 	auto &arg_return_type = arguments[0]->GetReturnType();
 	if (!arg_return_type.IsAggregateState()) {
 		throw BinderException("Can only %s %s, not AGGREGATE_STATE", function.GetName(), arg_return_type.ToString());
@@ -339,8 +340,8 @@ unique_ptr<ExportAggregateBindData> BindAggregateStateInternal(ClientContext &co
 		throw InternalException(
 		    "Aggregate state object should have a property called parameters that is a list of types");
 	}
-	vector<LogicalType> argument_types;
-	map<idx_t, Value> constant_parameters;
+	std::vector<LogicalType> argument_types;
+	std::map<idx_t, Value> constant_parameters;
 	ParseStateParameters(entry->second, argument_types, constant_parameters);
 
 	auto inner = BindExportedAggregate(context, function_name, argument_types, constant_parameters);
@@ -354,7 +355,7 @@ unique_ptr<ExportAggregateBindData> BindAggregateStateInternal(ClientContext &co
 	// around the inner aggregate so finalize sorts the buffer and combine concatenates buffers
 	const auto buffer_struct = ListType::GetChildType(arg_return_type);
 	const idx_t column_count = StructType::GetChildTypes(buffer_struct).size();
-	vector<SortedAggregateStateOrder> orders;
+	std::vector<SortedAggregateStateOrder> orders;
 	ParseOrderBys(order_entry->second, column_count, orders);
 	// the leading buffered columns are the inner aggregate's bound arguments (post constant-erasure)
 	const idx_t argument_count = inner->aggr.GetArguments().size();
@@ -367,10 +368,10 @@ unique_ptr<ExportAggregateBindData> BindAggregateStateInternal(ClientContext &co
 	                                                              buffer_struct, orders, argument_count);
 	BoundAggregateFunction wrapper(reconstructed.first);
 	const auto state_size = wrapper.GetStateSize(reconstructed.second.get());
-	return make_uniq<ExportAggregateBindData>(std::move(wrapper), std::move(reconstructed.second), state_size);
+	return std::make_unique<ExportAggregateBindData>(std::move(wrapper), std::move(reconstructed.second), state_size);
 }
 
-unique_ptr<FunctionData> BindAggregateState(BindScalarFunctionInput &input) {
+std::unique_ptr<FunctionData> BindAggregateState(BindScalarFunctionInput &input) {
 	auto &bound_function = input.GetBoundFunction();
 	auto &arguments = input.GetArguments();
 	auto bind_data =
@@ -454,7 +455,7 @@ void CombineAggrStateDestroy(Vector &state, AggregateInputData &aggr_input_data,
 	bind_data.aggr.GetStateDestructorCallback()(state, destroy_input, count);
 }
 
-unique_ptr<FunctionData> CombineAggrBind(BindAggregateFunctionInput &input) {
+std::unique_ptr<FunctionData> CombineAggrBind(BindAggregateFunctionInput &input) {
 	auto &function = input.GetBoundFunction();
 	auto &arguments = input.GetArguments();
 
@@ -484,7 +485,7 @@ void CombineAggrUpdate(Vector inputs[], AggregateInputData &aggr_input_data, idx
 	auto layout = GetLayout(underlying_aggr, bind_data.bind_data.get());
 
 	auto aligned_size = layout.total_state_size;
-	unsafe_unique_array<data_t> temp_state_buf = make_unsafe_uniq_array<data_t>(count * aligned_size);
+	std::unique_ptr<data_t[]> temp_state_buf = std::make_unique<data_t[]>(count * aligned_size);
 
 	auto state_values = states.Values<data_ptr_t>();
 
@@ -543,7 +544,7 @@ void EncodeStateParameters(ExtensionTypeInfo &ext_info, const BoundAggregateFunc
                            const AggregateStateLayout &layout) {
 	ext_info.properties.emplace("function_name", bound_function.GetName());
 	auto &call_arguments = bound_function.GetArguments();
-	vector<Value> arguments;
+	std::vector<Value> arguments;
 	if (layout.constant_parameters.empty()) {
 		// all parameters are plain types - store the parameters as a list of types
 		for (auto &arg : call_arguments) {
@@ -576,8 +577,8 @@ LogicalType OrderByEntryType() {
 }
 
 // renders an order modifier (e.g. ASC NULLS LAST) into the string form parsed by OrderModifiers::Parse
-string OrderModifierToString(OrderType order_type, OrderByNullType null_order) {
-	return StringUtil::Format("%s %s", EnumUtil::ToChars(order_type), EnumUtil::ToChars(null_order));
+std::string OrderModifierToString(OrderType order_type, OrderByNullType null_order) {
+	return absl::StrCat(magic_enum::enum_name(order_type), " ", magic_enum::enum_name(null_order));
 }
 
 // constructs the AGGREGATE_STATE type for the given bound aggregate function
@@ -586,7 +587,7 @@ string OrderModifierToString(OrderType order_type, OrderByNullType null_order) {
 LogicalType CreateAggregateStateType(const BoundAggregateFunction &bound_function,
                                      optional_ptr<FunctionData> bind_data) {
 	auto layout = bound_function.GetStateType(bind_data);
-	auto ext_info = make_uniq<ExtensionTypeInfo>();
+	auto ext_info = std::make_unique<ExtensionTypeInfo>();
 	EncodeStateParameters(*ext_info, bound_function, layout);
 	return layout.type.WithAlias("AGGREGATE_STATE").WithExtensionInfo(std::move(ext_info));
 }
@@ -595,12 +596,12 @@ LogicalType CreateAggregateStateType(const BoundAggregateFunction &bound_functio
 // (LIST<buffered_struct>), with the inner signature and the ORDER BY spec stored in the extension info
 LogicalType CreateSortedAggregateStateType(const BoundAggregateFunction &inner_function,
                                            optional_ptr<FunctionData> inner_bind_data, const LogicalType &buffer_struct,
-                                           const vector<SortedAggregateStateOrder> &orders) {
+                                           const std::vector<SortedAggregateStateOrder> &orders) {
 	LogicalType state_layout = LogicalType::LIST(buffer_struct);
-	auto ext_info = make_uniq<ExtensionTypeInfo>();
+	auto ext_info = std::make_unique<ExtensionTypeInfo>();
 	EncodeStateParameters(*ext_info, inner_function, inner_function.GetStateType(inner_bind_data));
 	// per key: the buffered column it sorts on and the modifier string (the argument count is re-derived on re-bind)
-	vector<Value> order_values;
+	std::vector<Value> order_values;
 	for (auto &order : orders) {
 		child_list_t<Value> children;
 		children.emplace_back("column", Value::UINTEGER(UnsafeNumericCast<uint32_t>(order.column)));
@@ -630,7 +631,7 @@ LogicalType ParseSignatureType(ClientContext &context, const Value &arg) {
 // a specific constant rather than a NULL value of the argument type (e.g. string_agg's separator). It is supplied as
 // a LIST with one entry per argument (i.e. the same length as the signature): NULL for arguments that are not bound to
 // a constant, and the constant value for arguments that are, e.g. [NULL, '|'] to bind argument 1 to the constant '|'
-void ParseConstantParameters(const Value &constants, idx_t argument_count, map<idx_t, Value> &constant_parameters) {
+void ParseConstantParameters(const Value &constants, idx_t argument_count, std::map<idx_t, Value> &constant_parameters) {
 	if (constants.IsNull()) {
 		return;
 	}
@@ -656,7 +657,7 @@ void ParseConstantParameters(const Value &constants, idx_t argument_count, map<i
 // parses the optional fifth argument of to_aggregate_state: the ORDER BY specification of an ordered aggregate, as a
 // list of {column, order} structs, e.g. [{'column': 1, 'order': 'DESC NULLS LAST'}]. 'column' is the buffered struct
 // column the key sorts on, 'order' is the modifier string (parsed with the same rules as create_sort_key).
-void ParseOrderBys(const Value &order_value, idx_t column_count, vector<SortedAggregateStateOrder> &orders) {
+void ParseOrderBys(const Value &order_value, idx_t column_count, std::vector<SortedAggregateStateOrder> &orders) {
 	if (order_value.IsNull()) {
 		return;
 	}
@@ -700,7 +701,7 @@ void ParseOrderBys(const Value &order_value, idx_t column_count, vector<SortedAg
 	}
 }
 
-unique_ptr<FunctionData> ToAggregateStateBind(BindScalarFunctionInput &input) {
+std::unique_ptr<FunctionData> ToAggregateStateBind(BindScalarFunctionInput &input) {
 	auto &bound_function = input.GetBoundFunction();
 	auto &arguments = input.GetArguments();
 	auto &context = input.GetClientContext();
@@ -718,14 +719,14 @@ unique_ptr<FunctionData> ToAggregateStateBind(BindScalarFunctionInput &input) {
 
 	auto signature_val = input.GetNonNullConstant(2);
 	// the signature lists all of the argument types in order
-	vector<LogicalType> argument_types;
+	std::vector<LogicalType> argument_types;
 	for (auto &arg : ListValue::GetChildren(signature_val)) {
 		argument_types.push_back(ParseSignatureType(context, arg));
 	}
 
 	// constant_parameters holds the values of arguments that must be re-bound with a specific constant rather than a
 	// NULL value of the argument type (e.g. string_agg's separator), keyed by the argument's index
-	map<idx_t, Value> constant_parameters;
+	std::map<idx_t, Value> constant_parameters;
 	if (arguments.size() > 3) {
 		auto constants_val = input.GetConstant(3);
 		ParseConstantParameters(constants_val, argument_types.size(), constant_parameters);
@@ -765,7 +766,7 @@ unique_ptr<FunctionData> ToAggregateStateBind(BindScalarFunctionInput &input) {
 			}
 		}
 		const auto buffer_struct = LogicalType::STRUCT(std::move(buffer_columns));
-		vector<SortedAggregateStateOrder> orders;
+		std::vector<SortedAggregateStateOrder> orders;
 		auto order_value = input.GetConstant(4);
 		ParseOrderBys(order_value, column_count, orders);
 		if (orders.empty()) {
@@ -790,8 +791,8 @@ void ToAggregateStateFunction(DataChunk &input, ExpressionState &state, Vector &
 
 } // namespace
 
-unique_ptr<ParsedExpression> ExportAggregateFunction::StateToSQL(const LogicalType &type,
-                                                                 unique_ptr<ParsedExpression> value) {
+std::unique_ptr<ParsedExpression> ExportAggregateFunction::StateToSQL(const LogicalType &type,
+                                                                 std::unique_ptr<ParsedExpression> value) {
 	auto info = type.GetExtensionInfo();
 	if (!type.IsAggregateState() || !info) {
 		return nullptr;
@@ -805,11 +806,11 @@ unique_ptr<ParsedExpression> ExportAggregateFunction::StateToSQL(const LogicalTy
 	if (!has_function_name || !has_parameters) {
 		return nullptr;
 	}
-	vector<LogicalType> types;
-	map<idx_t, Value> constants;
+	std::vector<LogicalType> types;
+	std::map<idx_t, Value> constants;
 	ParseStateParameters(parameters->second, types, constants);
-	vector<Value> signature;
-	vector<unique_ptr<ParsedExpression>> constant_arguments;
+	std::vector<Value> signature;
+	std::vector<std::unique_ptr<ParsedExpression>> constant_arguments;
 	for (idx_t i = 0; i < types.size(); i++) {
 		if (!TypeExpression::CanRepresent(types[i]) || TypeVisitor::Contains(types[i], [](const LogicalType &child) {
 			    return child.id() == LogicalTypeId::VARCHAR && !StringType::GetCollation(child).empty();
@@ -818,15 +819,15 @@ unique_ptr<ParsedExpression> ExportAggregateFunction::StateToSQL(const LogicalTy
 		}
 		signature.emplace_back(types[i].ToString());
 		auto entry = constants.find(i);
-		unique_ptr<ParsedExpression> constant;
+		std::unique_ptr<ParsedExpression> constant;
 		try {
 			constant = ConstantExpression::FromValue(entry == constants.end() ? Value() : entry->second);
 		} catch (const NotImplementedException &) {
 			return nullptr;
 		}
-		constant_arguments.push_back(make_uniq<CastExpression>(LogicalType::VARIANT(), std::move(constant)));
+		constant_arguments.push_back(std::make_unique<CastExpression>(LogicalType::VARIANT(), std::move(constant)));
 	}
-	vector<unique_ptr<ParsedExpression>> arguments;
+	std::vector<std::unique_ptr<ParsedExpression>> arguments;
 	arguments.push_back(std::move(value));
 	arguments.push_back(ConstantExpression::FromValue(name->second));
 	arguments.push_back(ConstantExpression::FromValue(Value::LIST(LogicalType::VARCHAR, std::move(signature))));
@@ -853,8 +854,8 @@ void ExportAggregateFunction::SetStateExport(BoundAggregateExpression &aggregate
 	aggregate.SetReturnType(std::move(state_layout));
 }
 
-unique_ptr<BoundAggregateExpression>
-ExportAggregateFunction::Bind(unique_ptr<BoundAggregateExpression> child_aggregate) {
+std::unique_ptr<BoundAggregateExpression>
+ExportAggregateFunction::Bind(std::unique_ptr<BoundAggregateExpression> child_aggregate) {
 	auto &bound_function = child_aggregate->Function();
 	if (!bound_function.HasStateCombineCallback()) {
 		throw BinderException("Cannot use EXPORT_STATE for non-combinable function %s", bound_function.GetName());
@@ -876,7 +877,7 @@ ExportAggregateFunction::Bind(unique_ptr<BoundAggregateExpression> child_aggrega
 		// ordered aggregate: export the buffer of values. The sorted wrapper is built later (physical planning); here
 		// we only fix the AGGREGATE_STATE type so downstream binding (finalize/combine) sees it
 		LogicalType buffer_struct;
-		vector<SortedAggregateStateOrder> orders;
+		std::vector<SortedAggregateStateOrder> orders;
 		idx_t argument_count; // re-derived from the inner aggregate on re-bind
 		FunctionBinder::GetSortedAggregateStateLayout(*child_aggregate, buffer_struct, orders, argument_count);
 		SetStateExport(*child_aggregate, CreateSortedAggregateStateType(
@@ -906,7 +907,7 @@ ScalarFunction CombineFun::GetFunction() {
 
 ScalarFunctionSet ToAggregateStateFun::GetFunctions() {
 	ScalarFunctionSet set("to_aggregate_state");
-	vector<LogicalType> arguments {LogicalTypeId::ANY, LogicalType::VARCHAR, LogicalType::LIST(LogicalType::ANY)};
+	std::vector<LogicalType> arguments {LogicalTypeId::ANY, LogicalType::VARCHAR, LogicalType::LIST(LogicalType::ANY)};
 	for (idx_t optional_args = 0; optional_args < 3; optional_args++) {
 		if (optional_args == 1) {
 			// optional fourth argument: constant parameter values as a list with one entry per argument (e.g.

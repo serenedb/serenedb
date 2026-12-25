@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3028
 show-column-names false
 control comparemode duckdb
 
@@ -20,7 +19,7 @@ statement ok
 COPY struct_pushdown_test TO '${__TEST_DIR__}/struct_pushdown_test.parquet'
 
 statement ok
-PRAGMA explain_output = 'PHYSICAL_ONLY';
+SET explain_output = 'PHYSICAL_ONLY';
 
 foreach source struct_pushdown_test read_parquet('${__TEST_DIR__}/struct_pushdown_test.parquet')
 
@@ -28,17 +27,41 @@ foreach source struct_pushdown_test read_parquet('${__TEST_DIR__}/struct_pushdow
 statement ok
 SET explain_output_format = 'CLI'
 
+# serened's table scan reads the whole STRUCT column, and a projection above it extracts the field (https://github.com/serenedb/serenedb/issues/3716)
+onlyif source=struct_pushdown_test
+query
+EXPLAIN SELECT struct_col.sub_col2 FROM ${source};
+----
+physical_plan	<REGEX>:.*IRESEARCH_SCAN.*Projections: struct_col .*
+
+skipif source=struct_pushdown_test
 query
 EXPLAIN SELECT struct_col.sub_col2 FROM ${source};
 ----
 physical_plan	<REGEX>:.*struct_col.sub_col2.*
 
 # verify we are only selecting sub_col1
+# as above
+onlyif source=struct_pushdown_test
+query
+EXPLAIN SELECT struct_col.sub_col1 FROM ${source};
+----
+physical_plan	<REGEX>:.*IRESEARCH_SCAN.*Projections: struct_col .*
+
+skipif source=struct_pushdown_test
 query
 EXPLAIN SELECT struct_col.sub_col1 FROM ${source};
 ----
 physical_plan	<REGEX>:.*struct_col.sub_col1.*
 
+# as above
+onlyif source=struct_pushdown_test
+query
+EXPLAIN SELECT struct_col.sub_col1, struct_col.sub_col2 FROM ${source};
+----
+physical_plan	<REGEX>:.*IRESEARCH_SCAN.*Projections: struct_col .*
+
+skipif source=struct_pushdown_test
 query
 EXPLAIN SELECT struct_col.sub_col1, struct_col.sub_col2 FROM ${source};
 ----
@@ -68,11 +91,27 @@ COPY nested_struct_pushdown_test TO '${__TEST_DIR__}/nested_struct_pushdown_test
 
 foreach source nested_struct_pushdown_test read_parquet('${__TEST_DIR__}/nested_struct_pushdown_test.parquet')
 
+# as above
+onlyif source=nested_struct_pushdown_test
+query
+EXPLAIN SELECT struct_col.name.id FROM ${source};
+----
+physical_plan	<REGEX>:.*IRESEARCH_SCAN.*Projections: struct_col .*
+
+skipif source=nested_struct_pushdown_test
 query
 EXPLAIN SELECT struct_col.name.id FROM ${source};
 ----
 physical_plan	<REGEX>:.*struct_col.name.id.*
 
+# as above
+onlyif source=nested_struct_pushdown_test
+query
+EXPLAIN SELECT struct_col.name.id, struct_col.name FROM ${source};
+----
+physical_plan	<REGEX>:.*IRESEARCH_SCAN.*Projections: struct_col .*
+
+skipif source=nested_struct_pushdown_test
 query
 EXPLAIN SELECT struct_col.name.id, struct_col.name FROM ${source};
 ----
@@ -101,11 +140,27 @@ COPY nested_struct_pushdown_test TO '${__TEST_DIR__}/nested_struct_pushdown_test
 
 foreach source nested_struct_pushdown_test read_parquet('${__TEST_DIR__}/nested_struct_pushdown_test.parquet')
 
+# as above
+onlyif source=nested_struct_pushdown_test
+query
+EXPLAIN SELECT struct_col.s.name.id FROM ${source};
+----
+physical_plan	<REGEX>:.*IRESEARCH_SCAN.*Projections: struct_col .*
+
+skipif source=nested_struct_pushdown_test
 query
 EXPLAIN SELECT struct_col.s.name.id FROM ${source};
 ----
 physical_plan	<REGEX>:.*struct_col.s.name.id.*
 
+# as above
+onlyif source=nested_struct_pushdown_test
+query
+EXPLAIN SELECT struct_col.s.name.id, struct_col.s.name FROM ${source};
+----
+physical_plan	<REGEX>:.*IRESEARCH_SCAN.*Projections: struct_col .*
+
+skipif source=nested_struct_pushdown_test
 query
 EXPLAIN SELECT struct_col.s.name.id, struct_col.s.name FROM ${source};
 ----

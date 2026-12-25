@@ -10,12 +10,13 @@
 
 #include "iresearch/common/assert.hpp"
 
+#include <absl/base/thread_annotations.h>
+#include <absl/synchronization/mutex.h>
 #include <atomic>
 #include <cstdint>
 #include <cstring>
 #include <functional>
 #include <limits>
-#include <mutex>
 #include <new>
 #include <span>
 #include <string>
@@ -99,8 +100,8 @@ public:
 		return _next;
 	}
 
-	std::span<const uint8_t> Data(size_t end) const {
-		return {Bytes() + _begin, end - _begin};
+	std::span<const uint8_t> Data(size_t begin, size_t end) const {
+		return {Bytes() + begin, end - begin};
 	}
 	uint8_t *WritableData() {
 		return reinterpret_cast<uint8_t *>(this + 1);
@@ -129,6 +130,16 @@ struct BufferOffset {
 		return chunk;
 	}
 };
+
+struct ReadCursor {
+	BufferOffset at;
+	size_t left = 0;
+	size_t consumed = 0;
+};
+
+inline std::string_view AsChars(std::span<const uint8_t> bytes) {
+	return {reinterpret_cast<const char *>(bytes.data()), bytes.size()};
+}
 
 class SequenceView {
 public:
@@ -168,9 +179,12 @@ public:
 		}
 		value_type operator*() const {
 			D_ASSERT(_it != _end);
-			return _it.chunk->Data(_it.chunk != _end.chunk ? _it.chunk->GetEnd() : _end.in_chunk);
+			return _it.chunk->Data(_it.in_chunk, _it.chunk != _end.chunk ? _it.chunk->GetEnd() : _end.in_chunk);
 		}
 		bool operator==(const ConstIterator &it) const = default;
+		BufferOffset Position() const {
+			return _it;
+		}
 
 	private:
 		BufferOffset _it;
@@ -182,6 +196,45 @@ public:
 	}
 	ConstIterator end() const {
 		return ConstIterator {_end, _end};
+	}
+
+	void RemovePrefix(size_t size) {
+		auto piece = begin();
+		for (; size != 0 && size >= (*piece).size(); ++piece) {
+			size -= (*piece).size();
+		}
+		_begin = piece.Position();
+		_begin.in_chunk += size;
+	}
+
+	void CopyTo(uint8_t *out) const {
+		for (const auto piece : *this) {
+			std::memcpy(out, piece.data(), piece.size());
+			out += piece.size();
+		}
+	}
+
+	size_t Size() const {
+		size_t size = 0;
+		for (const auto piece : *this) {
+			size += piece.size();
+		}
+		return size;
+	}
+
+	std::string_view Copy(std::string &scratch) const {
+		scratch.resize_and_overwrite(Size(), [&](char *out, size_t size) {
+			CopyTo(reinterpret_cast<uint8_t *>(out));
+			return size;
+		});
+		return scratch;
+	}
+
+	std::string_view Contiguous(std::string &scratch) const {
+		if (_begin.chunk != _end.chunk) {
+			return Copy(scratch);
+		}
+		return Empty() ? std::string_view {} : AsChars(*begin());
 	}
 
 private:
@@ -242,9 +295,9 @@ public:
 	void Resize(size_t limit);
 
 private:
-	std::mutex _lock;
-	std::vector<Chunk *> _chunks;
-	size_t _limit;
+	absl::Mutex _lock;
+	std::vector<Chunk *> _chunks ABSL_GUARDED_BY(_lock);
+	size_t _limit ABSL_GUARDED_BY(_lock);
 };
 
 class Buffer {
@@ -255,19 +308,24 @@ public:
 	Buffer &operator=(const Buffer &) = delete;
 
 	size_t TotalCommitted() const {
-		return _total_committed;
+		return _total_committed.load(std::memory_order_relaxed);
+	}
+
+	size_t TotalConsumed() const {
+		return _total_consumed.load(std::memory_order_relaxed);
 	}
 
 	void Flush();
 	Chain ReleaseChain();
 	void SpliceCommitted(Chain &&chain, bool need_flush);
 	void FlushDone();
+	bool FlushDone(SequenceView &next);
 	void FlushStart();
 
 	std::span<uint8_t> Reserve(size_t min_capacity, size_t chunk_bytes = 0);
 	void CommitWrite(size_t size);
 	size_t Backlog() const noexcept {
-		return _total_committed - _total_consumed.load(std::memory_order_acquire);
+		return _total_committed.load(std::memory_order_acquire) - _total_consumed.load(std::memory_order_acquire);
 	}
 	bool Readable() noexcept {
 		RefreshReadable();
@@ -282,8 +340,16 @@ public:
 		_pool = pool;
 	}
 
-	size_t ReadableSize() noexcept;
-	SequenceView ReadableView(size_t length) noexcept;
+	BufferOffset ReadableEnd() noexcept {
+		RefreshReadable();
+		return _consumed;
+	}
+	SequenceView ReadableView() noexcept;
+	SequenceView ReadableView(size_t length) noexcept {
+		ReadCursor cursor;
+		return ReadableView(length, cursor);
+	}
+	SequenceView ReadableView(size_t length, ReadCursor &cursor) noexcept;
 
 	SequenceView Written() const noexcept {
 		return SequenceView {BufferOffset {_head, _head->GetBegin()}, BufferOffset {_tail, _tail->GetEnd()}};
@@ -313,11 +379,15 @@ private:
 	void RefreshReadable() noexcept {
 		_consumed = _committed.load(std::memory_order_acquire);
 	}
+	BufferOffset FirstReadable() const noexcept;
+	void AddCommitted(size_t size) noexcept {
+		_total_committed.store(_total_committed.load(std::memory_order_relaxed) + size, std::memory_order_relaxed);
+	}
 
 	std::function<void(SequenceView)> _flush_callback;
 	const size_t _flush_size;
 	size_t _volatile_size {0};
-	size_t _total_committed {0};
+	std::atomic<size_t> _total_committed {0};
 	std::atomic<size_t> _total_consumed {0};
 
 	const size_t _max_growth;
@@ -413,7 +483,7 @@ public:
 
 	[[gnu::always_inline]] size_t Commit(bool need_flush) {
 		auto *buf = std::exchange(_buffer, nullptr);
-		buf->_total_committed += _written;
+		buf->AddCommitted(_written);
 		buf->_volatile_size += _written;
 		if (need_flush || buf->_volatile_size >= buf->_flush_size) [[unlikely]] {
 			buf->FlushStart();

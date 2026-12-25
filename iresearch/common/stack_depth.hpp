@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include "iresearch/common/likely.hpp"
 #include "iresearch/common/common.hpp"
 
 #include <absl/base/config.h>
@@ -35,6 +36,11 @@ public:
 			return true;
 		}
 #endif
+#ifdef SDB_FAULT_INJECTION
+		if (DUCKDB_UNLIKELY(SmallStack())) {
+			return StackPointer() < SmallStackLimit();
+		}
+#endif
 		return DUCKDB_UNLIKELY(StackPointer() < limit) && StackPointer() < Limit();
 	}
 
@@ -45,6 +51,10 @@ private:
 
 	DUCKDB_API static uintptr_t Limit();
 	[[noreturn]] DUCKDB_API static void Throw();
+#ifdef SDB_FAULT_INJECTION
+	DUCKDB_API static bool SmallStack();
+	DUCKDB_API static uintptr_t SmallStackLimit();
+#endif
 
 	static constexpr uintptr_t UNREAD = std::numeric_limits<uintptr_t>::max();
 #ifdef ABSL_HAVE_THREAD_SANITIZER

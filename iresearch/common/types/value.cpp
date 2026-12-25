@@ -8,7 +8,7 @@
 #include "iresearch/common/operator/cast_operators.hpp"
 
 #include "iresearch/common/uhugeint.hpp"
-#include "utf8proc_wrapper.hpp"
+#include "iresearch/utils/utf8_utils.hpp"
 #include "iresearch/common/printer.hpp"
 #include "iresearch/common/types/blob.hpp"
 #include "iresearch/common/types/date.hpp"
@@ -33,12 +33,18 @@
 #include "iresearch/common/serializer/binary_deserializer.hpp"
 #include "iresearch/common/serializer/memory_stream.hpp"
 #include "iresearch/common/sql_identifier.hpp"
-#include "iresearch/common/types/string.hpp"
 #include "iresearch/common/types/value_map.hpp"
 #include "iresearch/function/scalar/variant_utils.hpp"
 
-#include <utility>
+#include <absl/strings/ascii.h>
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+#include <absl/strings/str_replace.h>
+#include <absl/strings/string_view.h>
+
 #include <cmath>
+#include <ranges>
+#include <utility>
 
 namespace duckdb {
 
@@ -87,11 +93,11 @@ struct StringValueInfo : public ExtraValueInfo {
 	static constexpr const ExtraValueInfoType TYPE = ExtraValueInfoType::STRING_VALUE_INFO;
 
 public:
-	explicit StringValueInfo(string str_p)
+	explicit StringValueInfo(std::string str_p)
 	    : ExtraValueInfo(ExtraValueInfoType::STRING_VALUE_INFO), str(std::move(str_p)) {
 	}
 
-	const string &GetString() {
+	const std::string &GetString() {
 		return str;
 	}
 
@@ -100,7 +106,7 @@ protected:
 		return other_p->Get<StringValueInfo>().str == str;
 	}
 
-	string str;
+	std::string str;
 };
 
 //===--------------------------------------------------------------------===//
@@ -112,11 +118,11 @@ struct NestedValueInfo : public ExtraValueInfo {
 public:
 	NestedValueInfo() : ExtraValueInfo(ExtraValueInfoType::NESTED_VALUE_INFO) {
 	}
-	explicit NestedValueInfo(vector<Value> values_p)
+	explicit NestedValueInfo(std::vector<Value> values_p)
 	    : ExtraValueInfo(ExtraValueInfoType::NESTED_VALUE_INFO), values(std::move(values_p)) {
 	}
 
-	const vector<Value> &GetValues() {
+	const std::vector<Value> &GetValues() {
 		return values;
 	}
 
@@ -125,7 +131,7 @@ protected:
 		return other_p->Get<NestedValueInfo>().values == values;
 	}
 
-	vector<Value> values;
+	std::vector<Value> values;
 };
 //===--------------------------------------------------------------------===//
 // Value
@@ -156,27 +162,27 @@ Value::Value(double val) : type_(LogicalType::DOUBLE), is_null(false) {
 Value::Value(const Identifier &val) : Value(val.GetIdentifierName()) {
 }
 
-Value::Value(const char *val) : Value(val ? string(val) : string()) {
+Value::Value(const char *val) : Value(absl::NullSafeStringView(val)) {
 }
 
 Value::Value(std::nullptr_t val) : Value(LogicalType::VARCHAR) {
 }
 
-Value::Value(string_t val) : Value(val.GetString()) {
+Value::Value(string_t val) : Value(val.AsView()) {
 }
 
-Value::Value(string val) : type_(LogicalType::VARCHAR), is_null(false) {
+Value::Value(std::string val) : type_(LogicalType::VARCHAR), is_null(false) {
 	if (!Value::StringIsValid(val.c_str(), val.size())) {
 		throw ErrorManager::InvalidUnicodeError(val, "value construction");
 	}
-	value_info_ = make_shared_ptr<StringValueInfo>(std::move(val));
+	value_info_ = std::make_shared<StringValueInfo>(std::move(val));
 }
 
 Value::Value(std::string_view val) : type_(LogicalType::VARCHAR), is_null(false) {
 	if (!Value::StringIsValid(val.data(), val.size())) {
-		throw ErrorManager::InvalidUnicodeError(string(val), "value construction");
+		throw ErrorManager::InvalidUnicodeError(val, "value construction");
 	}
-	value_info_ = make_shared_ptr<StringValueInfo>(string(val));
+	value_info_ = std::make_shared<StringValueInfo>(std::string(val));
 }
 
 Value::~Value() {
@@ -525,7 +531,7 @@ Value Value::UUID(hugeint_t value) {
 	return result;
 }
 
-Value Value::UUID(const string &value) {
+Value Value::UUID(const std::string &value) {
 	Value result(LogicalType::UUID);
 	result.value_.hugeint = UUID::FromString(value);
 	result.is_null = false;
@@ -596,7 +602,7 @@ bool Value::IsFinite(timestamp_tz_ns_t input) {
 }
 
 bool Value::StringIsValid(const char *str, idx_t length) {
-	return Utf8Proc::IsValid(str, length);
+	return irs::utf8_utils::IsValid(str, length);
 }
 
 Value Value::DECIMAL(int16_t value, uint8_t width, uint8_t scale) {
@@ -732,7 +738,7 @@ Value Value::TIMESTAMP(date_t date, dtime_t time) {
 	return Value::TIMESTAMP(Timestamp::FromDatetime(date, time));
 }
 
-Value Value::STRUCT(const LogicalType &type, vector<Value> struct_values) {
+Value Value::STRUCT(const LogicalType &type, std::vector<Value> struct_values) {
 	Value result;
 	auto child_types = StructType::GetChildTypes(type);
 	for (size_t i = 0; i < struct_values.size(); i++) {
@@ -740,7 +746,7 @@ Value Value::STRUCT(const LogicalType &type, vector<Value> struct_values) {
 			struct_values[i] = struct_values[i].DefaultCastAs(child_types[i].second);
 		}
 	}
-	result.value_info_ = make_shared_ptr<NestedValueInfo>(std::move(struct_values));
+	result.value_info_ = std::make_shared<NestedValueInfo>(std::move(struct_values));
 	result.type_ = type;
 	result.is_null = false;
 	return result;
@@ -748,16 +754,16 @@ Value Value::STRUCT(const LogicalType &type, vector<Value> struct_values) {
 
 Value Value::STRUCT(child_list_t<Value> values) {
 	child_list_t<LogicalType> child_types;
-	vector<Value> struct_values;
+	std::vector<Value> struct_values;
 	for (auto &child : values) {
-		child_types.push_back(make_pair(std::move(child.first), child.second.type()));
+		child_types.push_back(std::make_pair(std::move(child.first), child.second.type()));
 		struct_values.push_back(std::move(child.second));
 	}
 	return Value::STRUCT(LogicalType::STRUCT(child_types), std::move(struct_values));
 }
 
-Value Value::TUPLE(vector<Value> values) {
-	vector<LogicalType> child_types;
+Value Value::TUPLE(std::vector<Value> values) {
+	std::vector<LogicalType> child_types;
 	child_types.reserve(values.size());
 	for (auto &child : values) {
 		child_types.push_back(child.type());
@@ -765,7 +771,7 @@ Value Value::TUPLE(vector<Value> values) {
 	return Value::STRUCT(LogicalType::TUPLE(std::move(child_types)), std::move(values));
 }
 
-Value Value::VARIANT(vector<Value> val) {
+Value Value::VARIANT(std::vector<Value> val) {
 	D_ASSERT(val.size() == 4);
 	D_ASSERT(val[0].type().id() == LogicalTypeId::LIST);
 	D_ASSERT(val[1].type().id() == LogicalTypeId::LIST);
@@ -787,9 +793,9 @@ void MapKeyCheck(value_set_t &unique_keys, const Value &key) {
 	unique_keys.insert(key);
 }
 
-Value Value::MAP(const LogicalType &child_type, vector<Value> values) { // NOLINT
-	vector<Value> map_keys;
-	vector<Value> map_values;
+Value Value::MAP(const LogicalType &child_type, std::vector<Value> values) { // NOLINT
+	std::vector<Value> map_keys;
+	std::vector<Value> map_values;
 	value_set_t unique_keys;
 
 	for (auto &val : values) {
@@ -809,7 +815,7 @@ Value Value::MAP(const LogicalType &child_type, vector<Value> values) { // NOLIN
 	return Value::MAP(key_type, value_type, std::move(map_keys), std::move(map_values));
 }
 
-Value Value::MAP(const LogicalType &key_type, const LogicalType &value_type, vector<Value> keys, vector<Value> values) {
+Value Value::MAP(const LogicalType &key_type, const LogicalType &value_type, std::vector<Value> keys, std::vector<Value> values) {
 	D_ASSERT(keys.size() == values.size());
 	Value result;
 
@@ -819,12 +825,12 @@ Value Value::MAP(const LogicalType &key_type, const LogicalType &value_type, vec
 
 	for (idx_t i = 0; i < keys.size(); i++) {
 		child_list_t<LogicalType> struct_types;
-		vector<Value> new_children;
+		std::vector<Value> new_children;
 		struct_types.reserve(2);
 		new_children.reserve(2);
 
-		struct_types.emplace_back(make_pair("key", key_type));
-		struct_types.emplace_back(make_pair("value", value_type));
+		struct_types.emplace_back(std::make_pair("key", key_type));
+		struct_types.emplace_back(std::make_pair("value", value_type));
 
 		auto &key = keys[i];
 		if (key.type() != key_type) {
@@ -838,19 +844,19 @@ Value Value::MAP(const LogicalType &key_type, const LogicalType &value_type, vec
 		values[i] = Value::STRUCT(struct_type, std::move(new_children));
 	}
 
-	result.value_info_ = make_shared_ptr<NestedValueInfo>(std::move(values));
+	result.value_info_ = std::make_shared<NestedValueInfo>(std::move(values));
 	return result;
 }
 
-Value Value::MAP(const InsertionOrderPreservingMap<string> &kv_pairs) {
+Value Value::MAP(const InsertionOrderPreservingMap<std::string> &kv_pairs) {
 	Value result;
 	result.type_ = LogicalType::MAP(LogicalType::VARCHAR, LogicalType::VARCHAR);
 	result.is_null = false;
-	vector<Value> pairs;
+	std::vector<Value> pairs;
 	for (auto &kv : kv_pairs) {
 		pairs.push_back(Value::STRUCT({{"key", Value(kv.first)}, {"value", Value(kv.second)}}));
 	}
-	result.value_info_ = make_shared_ptr<NestedValueInfo>(std::move(pairs));
+	result.value_info_ = std::make_shared<NestedValueInfo>(std::move(pairs));
 	return result;
 }
 
@@ -864,7 +870,7 @@ Value Value::UNION(child_list_t<LogicalType> members, uint8_t tag, Value value) 
 	Value result;
 	result.is_null = false;
 	// add the tag to the front of the struct
-	vector<Value> union_values;
+	std::vector<Value> union_values;
 	union_values.emplace_back(Value::UTINYINT(tag));
 	for (idx_t i = 0; i < members.size(); i++) {
 		if (i != tag) {
@@ -874,12 +880,12 @@ Value Value::UNION(child_list_t<LogicalType> members, uint8_t tag, Value value) 
 		}
 	}
 	union_values[tag + 1] = std::move(value);
-	result.value_info_ = make_shared_ptr<NestedValueInfo>(std::move(union_values));
+	result.value_info_ = std::make_shared<NestedValueInfo>(std::move(union_values));
 	result.type_ = LogicalType::UNION(std::move(members));
 	return result;
 }
 
-Value Value::LIST(const LogicalType &child_type, vector<Value> values) {
+Value Value::LIST(const LogicalType &child_type, std::vector<Value> values) {
 	Value result;
 	result.type_ = LogicalType::LIST(child_type);
 	result.is_null = false;
@@ -888,11 +894,11 @@ Value Value::LIST(const LogicalType &child_type, vector<Value> values) {
 			val = val.DefaultCastAs(child_type);
 		}
 	}
-	result.value_info_ = make_shared_ptr<NestedValueInfo>(std::move(values));
+	result.value_info_ = std::make_shared<NestedValueInfo>(std::move(values));
 	return result;
 }
 
-Value Value::LIST(vector<Value> values) {
+Value Value::LIST(std::vector<Value> values) {
 	if (values.empty()) {
 		throw InternalException(
 		    "Value::LIST(values) cannot be used to make an empty list - use Value::LIST(type, values) instead");
@@ -901,7 +907,7 @@ Value Value::LIST(vector<Value> values) {
 	return Value::LIST(type, std::move(values));
 }
 
-Value Value::ARRAY(const LogicalType &child_type, vector<Value> values) {
+Value Value::ARRAY(const LogicalType &child_type, std::vector<Value> values) {
 	Value result;
 	result.type_ = LogicalType::ARRAY(child_type, values.size());
 	for (auto &val : values) {
@@ -909,30 +915,30 @@ Value Value::ARRAY(const LogicalType &child_type, vector<Value> values) {
 			val = val.DefaultCastAs(child_type);
 		}
 	}
-	result.value_info_ = make_shared_ptr<NestedValueInfo>(std::move(values));
+	result.value_info_ = std::make_shared<NestedValueInfo>(std::move(values));
 	result.is_null = false;
 	return result;
 }
 
 Value Value::BLOB(const_data_ptr_t data, idx_t len) {
-	return BLOB_RAW(string(const_char_ptr_cast(data), len));
+	return BLOB_RAW(std::string(const_char_ptr_cast(data), len));
 }
 
-Value Value::BLOB_RAW(string data) { // NOLINT
+Value Value::BLOB_RAW(std::string data) { // NOLINT
 	Value result(LogicalType::BLOB);
 	result.is_null = false;
-	result.value_info_ = make_shared_ptr<StringValueInfo>(std::move(data));
+	result.value_info_ = std::make_shared<StringValueInfo>(std::move(data));
 	return result;
 }
 
 Value Value::BIGNUM(const_data_ptr_t data, idx_t len) {
-	return BIGNUM(string(const_char_ptr_cast(data), len));
+	return BIGNUM(std::string(const_char_ptr_cast(data), len));
 }
 
-Value Value::BIGNUM(string data) {
+Value Value::BIGNUM(std::string data) {
 	Value result(LogicalType::BIGNUM);
 	result.is_null = false;
-	result.value_info_ = make_shared_ptr<StringValueInfo>(std::move(data));
+	result.value_info_ = std::make_shared<StringValueInfo>(std::move(data));
 	return result;
 }
 
@@ -940,7 +946,7 @@ Value Value::GEOMETRY(const_data_ptr_t data, idx_t len, const CoordinateReferenc
 	Value result;
 	result.type_ = LogicalType::GEOMETRY(crs); // construct type explicitly so that we get the LogicalTypeInfo
 	result.is_null = false;
-	result.value_info_ = make_shared_ptr<StringValueInfo>(string(const_char_ptr_cast(data), len));
+	result.value_info_ = std::make_shared<StringValueInfo>(std::string(const_char_ptr_cast(data), len));
 	return result;
 }
 
@@ -948,7 +954,7 @@ Value Value::GEOMETRY(const_data_ptr_t data, idx_t len) {
 	Value result;
 	result.type_ = LogicalType::GEOMETRY(); // construct type explicitly so that we get the LogicalTypeInfo
 	result.is_null = false;
-	result.value_info_ = make_shared_ptr<StringValueInfo>(string(const_char_ptr_cast(data), len));
+	result.value_info_ = std::make_shared<StringValueInfo>(std::string(const_char_ptr_cast(data), len));
 	return result;
 }
 
@@ -962,42 +968,35 @@ Value Value::TYPE(const LogicalType &type) {
 
 	Value result(LogicalType::TYPE());
 	result.is_null = false;
-	result.value_info_ = make_shared_ptr<StringValueInfo>(string(data_ptr, data_len));
+	result.value_info_ = std::make_shared<StringValueInfo>(std::string(data_ptr, data_len));
 	return result;
 }
 
 Value Value::TYPE(const string_t &serialized_type) {
 	Value result(LogicalType::TYPE());
 	result.is_null = false;
-	result.value_info_ = make_shared_ptr<StringValueInfo>(serialized_type.GetString());
+	result.value_info_ = std::make_shared<StringValueInfo>(serialized_type.GetString());
 	return result;
 }
 
-Value Value::BLOB(const string &data) {
+Value Value::BLOB(const std::string &data) {
 	Value result(LogicalType::BLOB);
 	result.is_null = false;
-	result.value_info_ = make_shared_ptr<StringValueInfo>(Blob::ToBlob(string_t(data)));
-	return result;
-}
-
-Value Value::LEGACY_AGGREGATE_STATE(const LogicalType &type, const_data_ptr_t data, idx_t len) { // NOLINT
-	Value result(type);
-	result.is_null = false;
-	result.value_info_ = make_shared_ptr<StringValueInfo>(string(const_char_ptr_cast(data), len));
+	result.value_info_ = std::make_shared<StringValueInfo>(Blob::ToBlob(string_t(data)));
 	return result;
 }
 
 Value Value::BIT(const_data_ptr_t data, idx_t len) {
 	Value result(LogicalType::BIT);
 	result.is_null = false;
-	result.value_info_ = make_shared_ptr<StringValueInfo>(string(const_char_ptr_cast(data), len));
+	result.value_info_ = std::make_shared<StringValueInfo>(std::string(const_char_ptr_cast(data), len));
 	return result;
 }
 
-Value Value::BIT(const string &data) {
+Value Value::BIT(const std::string &data) {
 	Value result(LogicalType::BIT);
 	result.is_null = false;
-	result.value_info_ = make_shared_ptr<StringValueInfo>(Bit::ToBit(string_t(data)));
+	result.value_info_ = std::make_shared<StringValueInfo>(Bit::ToBit(string_t(data)));
 	return result;
 }
 
@@ -1144,11 +1143,11 @@ Value Value::CreateValue(timestamp_tz_ns_t value) {
 
 template <>
 Value Value::CreateValue(const char *value) {
-	return Value(string(value));
+	return Value(std::string_view(value));
 }
 
 template <>
-Value Value::CreateValue(string value) { // NOLINT: required for templating
+Value Value::CreateValue(std::string value) { // NOLINT: required for templating
 	return Value::BLOB(value);
 }
 
@@ -1324,7 +1323,7 @@ uhugeint_t Value::GetValue() const {
 	return GetValueInternal<uhugeint_t>();
 }
 template <>
-string Value::GetValue() const {
+std::string Value::GetValue() const {
 	return ToString();
 }
 template <>
@@ -1396,7 +1395,7 @@ DUCKDB_API Value Value::GetValue() const {
 
 template <>
 DUCKDB_API Identifier Value::GetValue() const {
-	return Identifier(GetValue<string>());
+	return Identifier(GetValue<std::string>());
 }
 
 uintptr_t Value::GetPointer() const {
@@ -1570,7 +1569,7 @@ uhugeint_t Value::GetValueUnsafe() const {
 }
 
 template <>
-string Value::GetValueUnsafe() const {
+std::string Value::GetValueUnsafe() const {
 	return StringValue::Get(*this);
 }
 
@@ -1683,7 +1682,7 @@ hash_t Value::Hash() const {
 	return FlatVector::GetData<hash_t>(result)[0];
 }
 
-string Value::ToString() const {
+std::string Value::ToString() const {
 	if (IsNull()) {
 		return "NULL";
 	}
@@ -1693,11 +1692,11 @@ string Value::ToString() const {
 	return StringValue::Get(DefaultCastAs(LogicalType::VARCHAR));
 }
 
-string Value::ToSQLString() const {
+std::string Value::ToSQLString() const {
 	if (IsNull()) {
 		auto res = ToString();
 		if (type_.id() != LogicalTypeId::SQLNULL) {
-			res += "::" + type_.ToString();
+			absl::StrAppend(&res, "::", type_.ToString());
 		}
 		return res;
 	}
@@ -1717,14 +1716,14 @@ string Value::ToSQLString() const {
 	case LogicalTypeId::BLOB:
 	case LogicalTypeId::BIT:
 	case LogicalTypeId::GEOMETRY:
-		return "'" + ToString() + "'::" + type_.ToString();
+		return absl::StrCat("'", ToString(), "'::", type_.ToString());
 	case LogicalTypeId::VARCHAR:
 	case LogicalTypeId::ENUM: {
 		auto str_val = ToString();
 		if (str_val.size() == 1 && str_val[0] == '\0') {
 			return "chr(0)";
 		}
-		return "'" + StringUtil::Replace(ToString(), "'", "''") + "'";
+		return absl::StrCat("'", absl::StrReplaceAll(str_val, {{"'", "''"}}), "'");
 	}
 	case LogicalTypeId::VARIANT: {
 		Vector tmp(*this, count_t(1));
@@ -1740,14 +1739,14 @@ string Value::ToSQLString() const {
 				                      values[i].DefaultCastAs(LogicalType::VARIANT()));
 			}
 			val = Value::STRUCT(std::move(children));
-			return "CAST(" + val.ToSQLString() + " AS VARIANT)";
+			return absl::StrCat("CAST(", val.ToSQLString(), " AS VARIANT)");
 		}
 		if (val.type().id() == LogicalTypeId::LIST) {
 			val = Value::LIST(LogicalType::VARIANT(), ListValue::GetChildren(val));
-			return "CAST(" + val.ToSQLString() + " AS VARIANT)";
+			return absl::StrCat("CAST(", val.ToSQLString(), " AS VARIANT)");
 		}
 		// Preserve the payload's type as well as its value (e.g. SMALLINT versus INTEGER).
-		return "CAST(CAST(" + val.ToSQLString() + " AS " + val.type().ToString() + ") AS VARIANT)";
+		return absl::StrCat("CAST(CAST(", val.ToSQLString(), " AS ", val.type().ToString(), ") AS VARIANT)");
 	}
 	case LogicalTypeId::TUPLE:
 	case LogicalTypeId::STRUCT:
@@ -1759,21 +1758,21 @@ string Value::ToSQLString() const {
 	case LogicalTypeId::FLOAT:
 		if (!FloatIsFinite(FloatValue::Get(*this)) ||
 		    (FloatValue::Get(*this) == 0 && std::signbit(FloatValue::Get(*this)))) {
-			return "'" + ToString() + "'::" + type_.ToString();
+			return absl::StrCat("'", ToString(), "'::", type_.ToString());
 		}
 		return ToString();
 	case LogicalTypeId::DOUBLE: {
 		double val = DoubleValue::Get(*this);
 		// A numeric -0.0 literal is parsed as DECIMAL, losing the floating-point sign.
 		if (val == 0 && std::signbit(val)) {
-			return "'" + ToString() + "'::" + type_.ToString();
+			return absl::StrCat("'", ToString(), "'::", type_.ToString());
 		}
 		if (!DoubleIsFinite(val)) {
 			if (!Value::IsNan(val)) {
 				// to infinity and beyond
 				return val < 0 ? "-1e1000" : "1e1000";
 			}
-			return "'" + ToString() + "'::" + type_.ToString();
+			return absl::StrCat("'", ToString(), "'::", type_.ToString());
 		}
 		return ToString();
 	}
@@ -1782,66 +1781,52 @@ string Value::ToSQLString() const {
 	}
 }
 
-string Value::NestedToSQLString(const Value &value, const std::function<string(const Value &)> &child_to_sql) {
+std::string Value::NestedToSQLString(const Value &value, const std::function<std::string(const Value &)> &child_to_sql) {
 	auto &type = value.type();
 	switch (type.id()) {
 	case LogicalTypeId::TUPLE:
 	case LogicalTypeId::STRUCT: {
-		bool is_unnamed = type.id() == LogicalTypeId::TUPLE;
-		string ret = is_unnamed ? "(" : "{";
+		const bool is_unnamed = type.id() == LogicalTypeId::TUPLE;
 		auto &child_types = StructType::GetChildTypes(type);
 		auto &struct_values = StructValue::GetChildren(value);
-		for (idx_t i = 0; i < struct_values.size(); i++) {
-			auto &name = child_types[i].first;
-			auto &child = struct_values[i];
-			if (is_unnamed) {
-				ret += child_to_sql(child);
-			} else {
-				ret += "'" + StringUtil::Replace(name.GetIdentifierName(), "'", "''") + "': " + child_to_sql(child);
-			}
-			if (i < struct_values.size() - 1) {
-				ret += ", ";
-			}
-		}
 		// a single-element tuple needs a trailing comma to round-trip: (1,) - otherwise (1) is just grouping
-		if (is_unnamed && struct_values.size() == 1) {
-			ret += ",";
-		}
-		ret += is_unnamed ? ")" : "}";
-		return ret;
+		return absl::StrCat(is_unnamed ? "(" : "{",
+		                    absl::StrJoin(std::views::iota(size_t {0}, struct_values.size()), ", ",
+		                                  [&](std::string *out, size_t i) {
+			                                  if (!is_unnamed) {
+				                                  SQLStringFormatter()(out, child_types[i].first);
+				                                  out->append(": ");
+			                                  }
+			                                  out->append(child_to_sql(struct_values[i]));
+		                                  }),
+		                    is_unnamed && struct_values.size() == 1 ? "," : "", is_unnamed ? ")" : "}");
 	}
 	case LogicalTypeId::LIST:
 	case LogicalTypeId::ARRAY: {
 		auto &children =
 		    type.id() == LogicalTypeId::LIST ? ListValue::GetChildren(value) : ArrayValue::GetChildren(value);
-		return "[" + StringUtil::Join(children, children.size(), ", ", child_to_sql) + "]";
+		return absl::StrCat("[",
+		                    absl::StrJoin(children, ", ",
+		                                  [&](std::string *out, const Value &child) { out->append(child_to_sql(child)); }),
+		                    "]");
 	}
 	case LogicalTypeId::MAP: {
 		// A bare `MAP {...}` literal infers its element types from the entries
 		// (and `MAP {}` infers MAP(INTEGER, INTEGER)), so it does not faithfully
 		// round-trip on its own. Append an explicit cast to the real type
-		auto &entries = MapValue::GetChildren(value);
-		string ret = "MAP {";
-		for (idx_t i = 0; i < entries.size(); i++) {
-			auto &kv = StructValue::GetChildren(entries[i]);
-			if (i > 0) {
-				ret += ", ";
-			}
-			ret += child_to_sql(kv[0]);
-			ret += ": ";
-			ret += child_to_sql(kv[1]);
-		}
-		ret += "}::" + type.ToString();
-		return ret;
+		return absl::StrCat("MAP {",
+		                    absl::StrJoin(MapValue::GetChildren(value), ", ",
+		                                  [&](std::string *out, const Value &entry) {
+			                                  auto &kv = StructValue::GetChildren(entry);
+			                                  absl::StrAppend(out, child_to_sql(kv[0]), ": ", child_to_sql(kv[1]));
+		                                  }),
+		                    "}::", type.ToString());
 	}
 	case LogicalTypeId::UNION: {
-		string ret = "union_value(";
 		auto union_tag = UnionValue::GetTag(value);
 		auto &tag_name = UnionType::GetMemberName(type, union_tag);
-		ret += SQLIdentifier(tag_name) + " := ";
-		ret += child_to_sql(UnionValue::GetValue(value));
-		ret += ")::" + type.ToString();
-		return ret;
+		return absl::StrCat("union_value(", SQLIdentifier::ToString(tag_name), " := ",
+		                    child_to_sql(UnionValue::GetValue(value)), ")::", type.ToString());
 	}
 	default:
 		throw InternalException("Value::NestedToSQLString called on non-nested type %s", type.ToString());
@@ -1903,7 +1888,7 @@ double DoubleValue::Get(const Value &value) {
 	return value.GetValueUnsafe<double>();
 }
 
-const string &StringValue::Get(const Value &value) {
+const std::string &StringValue::Get(const Value &value) {
 	if (value.is_null) {
 		throw InternalException("Calling StringValue::Get on a NULL value");
 	}
@@ -1933,7 +1918,7 @@ interval_t IntervalValue::Get(const Value &value) {
 	return value.GetValueUnsafe<interval_t>();
 }
 
-const vector<Value> &StructValue::GetChildren(const Value &value) {
+const std::vector<Value> &StructValue::GetChildren(const Value &value) {
 	if (value.is_null) {
 		throw InternalException("Calling StructValue::GetChildren on a NULL value");
 	}
@@ -1942,7 +1927,7 @@ const vector<Value> &StructValue::GetChildren(const Value &value) {
 	return value.value_info_->Get<NestedValueInfo>().GetValues();
 }
 
-const vector<Value> &MapValue::GetChildren(const Value &value) {
+const std::vector<Value> &MapValue::GetChildren(const Value &value) {
 	if (value.is_null) {
 		throw InternalException("Calling MapValue::GetChildren on a NULL value");
 	}
@@ -1952,7 +1937,7 @@ const vector<Value> &MapValue::GetChildren(const Value &value) {
 	return value.value_info_->Get<NestedValueInfo>().GetValues();
 }
 
-const vector<Value> &ListValue::GetChildren(const Value &value) {
+const std::vector<Value> &ListValue::GetChildren(const Value &value) {
 	if (value.is_null) {
 		throw InternalException("Calling ListValue::GetChildren on a NULL value");
 	}
@@ -1961,7 +1946,7 @@ const vector<Value> &ListValue::GetChildren(const Value &value) {
 	return value.value_info_->Get<NestedValueInfo>().GetValues();
 }
 
-const vector<Value> &ArrayValue::GetChildren(const Value &value) {
+const std::vector<Value> &ArrayValue::GetChildren(const Value &value) {
 	if (value.is_null) {
 		throw InternalException("Calling ArrayValue::GetChildren on a NULL value");
 	}
@@ -2061,29 +2046,29 @@ bool Value::operator>(const int64_t &rhs) const {
 	return *this > Value::Numeric(type_, rhs);
 }
 
-optional<Value> Value::TryCastAs(CastFunctionSet &set, GetCastFunctionInput &get_input, const LogicalType &target_type,
-                                 string *error_message, bool strict) const {
+std::optional<Value> Value::TryCastAs(CastFunctionSet &set, GetCastFunctionInput &get_input, const LogicalType &target_type,
+                                 std::string *error_message, bool strict) const {
 	if (type_ == target_type) {
 		return Copy();
 	}
 	Vector input(*this, count_t(1));
 	Vector result(target_type);
 	// always pass an error string - VectorOperations::TryCast throws instead of returning false without one
-	string local_error;
+	std::string local_error;
 	if (!VectorOperations::TryCast(set, get_input, input, result, 1, error_message ? error_message : &local_error,
 	                               strict)) {
-		return nullopt;
+		return std::nullopt;
 	}
 	return result.GetValue(0);
 }
 
-optional<Value> Value::TryCastAs(ClientContext &context, const LogicalType &target_type, string *error_message,
+std::optional<Value> Value::TryCastAs(ClientContext &context, const LogicalType &target_type, std::string *error_message,
                                  bool strict) const {
 	GetCastFunctionInput get_input(context);
 	return TryCastAs(CastFunctionSet::Get(context), get_input, target_type, error_message, strict);
 }
 
-optional<Value> Value::DefaultTryCastAs(const LogicalType &target_type, string *error_message, bool strict) const {
+std::optional<Value> Value::DefaultTryCastAs(const LogicalType &target_type, std::string *error_message, bool strict) const {
 	CastFunctionSet set;
 	GetCastFunctionInput get_input;
 	return TryCastAs(set, get_input, target_type, error_message, strict);
@@ -2094,7 +2079,7 @@ Value Value::CastAs(CastFunctionSet &set, GetCastFunctionInput &get_input, const
 	if (target_type.id() == LogicalTypeId::ANY) {
 		return *this;
 	}
-	string error_message;
+	std::string error_message;
 	auto new_value = TryCastAs(set, get_input, target_type, &error_message, strict);
 	if (!new_value) {
 		throw InvalidInputException("Failed to cast value: %s", error_message);
@@ -2145,7 +2130,7 @@ static bool SerializeTypeMatches(const LogicalType &expected_type, const Logical
 	return expected_type == actual_type;
 }
 
-void Value::SerializeChildren(Serializer &serializer, const vector<Value> &children, const LogicalType &parent_type) {
+void Value::SerializeChildren(Serializer &serializer, const std::vector<Value> &children, const LogicalType &parent_type) {
 	serializer.WriteObject(102, "value", [&](Serializer &child_serializer) {
 		child_serializer.WriteList(100, "children", children.size(), [&](Serializer::List &list, idx_t i) {
 			auto &value_type = GetChildType(parent_type, i);
@@ -2163,9 +2148,8 @@ void Value::SerializeChildren(Serializer &serializer, const vector<Value> &child
 }
 
 void Value::SerializeInternal(Serializer &serializer, bool serialize_type) const {
-	if (serialize_type || !serializer.ShouldSerialize(StorageVersion::V1_2_0)) {
+	if (serialize_type) {
 		// only the root value needs to serialize its type
-		// for forwards compatibility reasons, we also serialize the type always when targeting versions < v1.2.0
 		serializer.WriteProperty(100, "type", type_);
 	}
 	serializer.WriteProperty(101, "is_null", is_null);
@@ -2230,18 +2214,9 @@ void Value::SerializeInternal(Serializer &serializer, bool serialize_type) const
 			auto blob_str = Blob::ToString(StringValue::Get(*this));
 			serializer.WriteProperty(102, "value", blob_str);
 		} else if (type_.id() == LogicalTypeId::GEOMETRY) {
-			if (!serializer.ShouldSerialize(StorageVersion::V1_5_0)) {
-				// Write as old-style SPATIAL format
-				string blob;
-				Geometry::ToSpatialGeometry(StringValue::Get(*this), blob);
-				auto text = Blob::ToString(blob);
-				serializer.WriteProperty(102, "value", text);
-			} else {
-				// Otherwise, write as WKB with an explicit format property so that we recognize during deserialization.
-				auto text = Blob::ToString(StringValue::Get(*this));
-				serializer.WriteProperty(102, "value", text);
-				serializer.WriteProperty(103, "geometry_format", GeometryStorageType::WKB);
-			}
+			auto text = Blob::ToString(StringValue::Get(*this));
+			serializer.WriteProperty(102, "value", text);
+			serializer.WriteProperty(103, "geometry_format", GeometryStorageType::WKB);
 		} else {
 			serializer.WriteProperty(102, "value", StringValue::Get(*this));
 		}
@@ -2333,53 +2308,45 @@ Value Value::Deserialize(Deserializer &deserializer) {
 		break;
 	case PhysicalType::VARCHAR: {
 		if (type.id() == LogicalTypeId::BLOB) {
-			auto str = deserializer.ReadProperty<string>(102, "value");
-			new_value.value_info_ = make_shared_ptr<StringValueInfo>(Blob::ToBlob(str));
+			auto str = deserializer.ReadProperty<std::string>(102, "value");
+			new_value.value_info_ = std::make_shared<StringValueInfo>(Blob::ToBlob(str));
 		} else if (type.id() == LogicalTypeId::GEOMETRY) {
-			auto text = deserializer.ReadProperty<string>(102, "value");
-			auto type = deserializer.ReadPropertyWithExplicitDefault<GeometryStorageType>(103, "geometry_format",
-			                                                                              GeometryStorageType::SPATIAL);
-
-			auto blob = Blob::ToBlob(text);
-			if (type == GeometryStorageType::WKB) {
-				new_value.value_info_ = make_shared_ptr<StringValueInfo>(std::move(blob));
-			} else if (type == GeometryStorageType::SPATIAL) {
-				string geom;
-				Geometry::FromSpatialGeometry(blob, geom);
-				new_value.value_info_ = make_shared_ptr<StringValueInfo>(std::move(geom));
-			} else {
+			auto text = deserializer.ReadProperty<std::string>(102, "value");
+			auto type = deserializer.ReadProperty<GeometryStorageType>(103, "geometry_format");
+			if (type != GeometryStorageType::WKB) {
 				throw InternalException("Unknown geometry format in value deserialization");
 			}
+			new_value.value_info_ = std::make_shared<StringValueInfo>(Blob::ToBlob(text));
 		} else {
-			auto str = deserializer.ReadProperty<string>(102, "value");
-			new_value.value_info_ = make_shared_ptr<StringValueInfo>(std::move(str));
+			auto str = deserializer.ReadProperty<std::string>(102, "value");
+			new_value.value_info_ = std::make_shared<StringValueInfo>(std::move(str));
 		}
 	} break;
 	case PhysicalType::LIST: {
 		deserializer.Set<const LogicalType &>(ListType::GetChildType(type));
 		deserializer.ReadObject(102, "value", [&](Deserializer &obj) {
-			auto children = obj.ReadProperty<vector<Value>>(100, "children");
-			new_value.value_info_ = make_shared_ptr<NestedValueInfo>(children);
+			auto children = obj.ReadProperty<std::vector<Value>>(100, "children");
+			new_value.value_info_ = std::make_shared<NestedValueInfo>(children);
 		});
 		deserializer.Unset<LogicalType>();
 	} break;
 	case PhysicalType::STRUCT: {
 		deserializer.ReadObject(102, "value", [&](Deserializer &obj) {
-			vector<Value> children;
+			std::vector<Value> children;
 			obj.ReadList(100, "children", [&](Deserializer::List &list, idx_t i) {
 				deserializer.Set<const LogicalType &>(StructType::GetChildType(type, i));
 				auto child = list.ReadElement<Value>();
 				deserializer.Unset<LogicalType>();
 				children.push_back(std::move(child));
 			});
-			new_value.value_info_ = make_shared_ptr<NestedValueInfo>(children);
+			new_value.value_info_ = std::make_shared<NestedValueInfo>(children);
 		});
 	} break;
 	case PhysicalType::ARRAY: {
 		deserializer.Set<const LogicalType &>(ArrayType::GetChildType(type));
 		deserializer.ReadObject(102, "value", [&](Deserializer &obj) {
-			auto children = obj.ReadProperty<vector<Value>>(100, "children");
-			new_value.value_info_ = make_shared_ptr<NestedValueInfo>(children);
+			auto children = obj.ReadProperty<std::vector<Value>>(100, "children");
+			new_value.value_info_ = std::make_shared<NestedValueInfo>(children);
 		});
 		deserializer.Unset<LogicalType>();
 	} break;
@@ -2393,15 +2360,15 @@ bool Value::NotDistinctFrom(const Value &lvalue, const Value &rvalue) {
 	return ValueOperations::NotDistinctFrom(lvalue, rvalue);
 }
 
-static string SanitizeValue(string input) {
+static std::string SanitizeValue(std::string input) {
 	// some results might contain padding spaces, e.g. when rendering
 	// VARCHAR(10) and the string only has 6 characters, they will be padded
 	// with spaces to 10 in the rendering. We don't do that here yet as we
 	// are looking at internal structures. So just ignore any extra spaces
 	// on the right
-	StringUtil::RTrim(input);
+	absl::StripTrailingAsciiWhitespace(&input);
 	// for result checking code, replace null bytes with their escaped value (\0)
-	return StringUtil::Replace(input, string("\0", 1), "\\0");
+	return absl::StrReplaceAll(input, {{std::string_view("\0", 1), "\\0"}});
 }
 
 bool Value::ValuesAreEqual(CastFunctionSet &set, GetCastFunctionInput &get_input, const Value &result_value,
@@ -2428,8 +2395,8 @@ bool Value::ValuesAreEqual(CastFunctionSet &set, GetCastFunctionInput &get_input
 	}
 	case LogicalTypeId::VARCHAR: {
 		auto other = result_value.CastAs(set, get_input, LogicalType::VARCHAR);
-		string left = SanitizeValue(StringValue::Get(other));
-		string right = SanitizeValue(StringValue::Get(value));
+		std::string left = SanitizeValue(StringValue::Get(other));
+		std::string right = SanitizeValue(StringValue::Get(value));
 		return left == right;
 	}
 	default:

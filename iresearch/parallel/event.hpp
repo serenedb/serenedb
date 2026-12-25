@@ -11,13 +11,13 @@
 #include "iresearch/execution/executor.hpp"
 #include "iresearch/common/atomic.hpp"
 #include "iresearch/common/common.hpp"
-#include "iresearch/common/vector.hpp"
+#include <vector>
 
 namespace duckdb {
 class Executor;
 class Task;
 
-class Event : public enable_shared_from_this<Event> {
+class Event : public std::enable_shared_from_this<Event> {
 public:
 	explicit Event(Executor &executor);
 	virtual ~Event() = default;
@@ -45,13 +45,13 @@ public:
 	bool HasTasks() const {
 		return total_tasks != 0;
 	}
-	const vector<reference<Event>> &GetParentsVerification() const;
+	const std::vector<std::reference_wrapper<Event>> &GetParentsVerification() const;
 
 	void CompleteDependency();
 
-	void SetTasks(vector<shared_ptr<Task>> tasks);
+	void SetTasks(std::vector<std::shared_ptr<Task>> tasks);
 
-	void InsertEvent(shared_ptr<Event> replacement_event);
+	void InsertEvent(std::shared_ptr<Event> replacement_event);
 
 	bool IsFinished() const {
 		return finished;
@@ -76,23 +76,23 @@ public:
 protected:
 	Executor &executor;
 	//! The current threads working on the event
-	atomic<idx_t> finished_tasks;
+	std::atomic<idx_t> finished_tasks;
 	//! The maximum amount of threads that can work on the event
-	atomic<idx_t> total_tasks;
+	std::atomic<idx_t> total_tasks;
 
 	//! The amount of completed dependencies
 	//! The event can only be started after the dependencies have finished executing
-	atomic<idx_t> finished_dependencies;
+	std::atomic<idx_t> finished_dependencies;
 	//! The total amount of dependencies
 	idx_t total_dependencies;
 
 	//! The events that depend on this event to run
-	vector<weak_ptr<Event>> parents;
+	std::vector<std::weak_ptr<Event>> parents;
 	//! Raw pointers to the parents (used for verification only)
-	vector<reference<Event>> parents_raw;
+	std::vector<std::reference_wrapper<Event>> parents_raw;
 
 	//! Whether or not the event is finished executing
-	atomic<bool> finished;
+	std::atomic<bool> finished;
 };
 
 } // namespace duckdb

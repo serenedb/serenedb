@@ -28,8 +28,8 @@ public:
 	void Read();
 
 public:
-	static void ReadChunk(DataChunk &chunk, const map<idx_t, LogicalType> &partition_field_id_to_type,
-	                      IcebergManifestReaderInput &reader_input, vector<IcebergManifestEntry> &result);
+	static void ReadChunk(DataChunk &chunk, const std::map<idx_t, LogicalType> &partition_field_id_to_type,
+	                      IcebergManifestReaderInput &reader_input, std::vector<IcebergManifestEntry> &result);
 };
 
 } // namespace manifest_file

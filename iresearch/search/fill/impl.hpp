@@ -28,7 +28,6 @@
 #include "iresearch/search/fill/concept.hpp"
 #include "iresearch/search/fill/node.hpp"
 #include "iresearch/utils/empty.hpp"
-#include "iresearch/utils/memory.hpp"
 #include "iresearch/utils/shared.hpp"
 #include "iresearch/utils/type_limits.hpp"
 

@@ -1,5 +1,7 @@
 #include "iresearch/parser/expression/columnref_expression.hpp"
 
+#include <absl/strings/str_join.h>
+
 #include "iresearch/common/types/hash.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/planner/binding_alias.hpp"
@@ -11,8 +13,13 @@ ColumnRefExpression::ColumnRefExpression() : ParsedExpression(ExpressionType::CO
 }
 
 ColumnRefExpression::ColumnRefExpression(Identifier column_name, Identifier table_name)
-    : ColumnRefExpression(table_name.empty() ? vector<Identifier> {std::move(column_name)}
-                                             : vector<Identifier> {std::move(table_name), std::move(column_name)}) {
+    : ParsedExpression(ExpressionType::COLUMN_REF, ExpressionClass::COLUMN_REF) {
+	D_ASSERT(!column_name.empty());
+	if (!table_name.empty()) {
+		column_names.reserve(2);
+		column_names.push_back(std::move(table_name));
+	}
+	column_names.push_back(std::move(column_name));
 }
 
 ColumnRefExpression::ColumnRefExpression(Identifier column_name, const BindingAlias &alias)
@@ -30,15 +37,12 @@ ColumnRefExpression::ColumnRefExpression(Identifier column_name, const BindingAl
 }
 
 ColumnRefExpression::ColumnRefExpression(Identifier column_name)
-    : ColumnRefExpression(vector<Identifier> {std::move(column_name)}) {
+    : ColumnRefExpression(std::move(column_name), Identifier()) {
 }
 
-ColumnRefExpression::ColumnRefExpression(vector<Identifier> column_names_p)
-    : ParsedExpression(ExpressionType::COLUMN_REF, ExpressionClass::COLUMN_REF) {
-	column_names.reserve(column_names_p.size());
-	for (auto &col_name : column_names_p) {
-		column_names.emplace_back(std::move(col_name));
-	}
+ColumnRefExpression::ColumnRefExpression(std::vector<Identifier> column_names_p)
+    : ParsedExpression(ExpressionType::COLUMN_REF, ExpressionClass::COLUMN_REF),
+      column_names(std::move(column_names_p)) {
 #ifdef DEBUG
 	for (auto &col_name : column_names) {
 		D_ASSERT(!col_name.empty());
@@ -46,14 +50,14 @@ ColumnRefExpression::ColumnRefExpression(vector<Identifier> column_names_p)
 #endif
 }
 
-unique_ptr<ColumnRefExpression> ColumnRefExpression::MacroArgument(Identifier column_name) {
-	auto result = make_uniq<ColumnRefExpression>(std::move(column_name));
+std::unique_ptr<ColumnRefExpression> ColumnRefExpression::MacroArgument(Identifier column_name) {
+	auto result = std::make_unique<ColumnRefExpression>(std::move(column_name));
 	result->macro_argument = true;
 	return result;
 }
 
-unique_ptr<ColumnRefExpression> ColumnRefExpression::MacroArgument(Identifier column_name, Identifier table_name) {
-	auto result = make_uniq<ColumnRefExpression>(std::move(column_name), std::move(table_name));
+std::unique_ptr<ColumnRefExpression> ColumnRefExpression::MacroArgument(Identifier column_name, Identifier table_name) {
+	auto result = std::make_unique<ColumnRefExpression>(std::move(column_name), std::move(table_name));
 	result->macro_argument = true;
 	return result;
 }
@@ -72,15 +76,8 @@ Identifier ColumnRefExpression::GetName() const {
 	return !alias.empty() ? alias : column_names.back();
 }
 
-string ColumnRefExpression::ToString() const {
-	string result;
-	for (idx_t i = 0; i < column_names.size(); i++) {
-		if (i > 0) {
-			result += ".";
-		}
-		result += SQLIdentifier(column_names[i]);
-	}
-	return result;
+std::string ColumnRefExpression::ToString() const {
+	return absl::StrJoin(column_names, ".", SQLIdentifierFormatter());
 }
 
 } // namespace duckdb

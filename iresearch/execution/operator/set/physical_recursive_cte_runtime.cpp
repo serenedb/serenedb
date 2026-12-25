@@ -56,7 +56,7 @@ struct RecursiveCTEParallelism {
 	}
 
 	idx_t MaxWorkerCount() const {
-		return MaxValue(frontier_worker_count, source_task_worker_count);
+		return std::max(frontier_worker_count, source_task_worker_count);
 	}
 
 	bool IsInline() const {
@@ -82,8 +82,8 @@ static idx_t GetRecursiveWorkUnits(const RecursiveCTEState &state, idx_t direct_
 	}
 	// Direct probes consume their visible input without scanning the frozen recurring state. Recursive probe inputs
 	// are counted above, while independent probe inputs contribute their estimated chunks.
-	work_units = MaxValue(work_units, direct_probe_work_units);
-	return MaxValue<idx_t>(work_units, 1);
+	work_units = std::max(work_units, direct_probe_work_units);
+	return std::max<idx_t>(work_units, 1);
 }
 
 static idx_t GetRecursiveInputRows(const RecursiveCTEState &state) {
@@ -101,7 +101,7 @@ static idx_t GetRecursiveInputRows(const RecursiveCTEState &state) {
 }
 
 static idx_t GetRecursiveRowLimit(idx_t input_rows) {
-	return MaxValue<idx_t>((input_rows + RECURSIVE_ROWS_PER_THREAD - 1) / RECURSIVE_ROWS_PER_THREAD, 1);
+	return std::max<idx_t>((input_rows + RECURSIVE_ROWS_PER_THREAD - 1) / RECURSIVE_ROWS_PER_THREAD, 1);
 }
 
 static RecursiveCTEParallelism GetRecursiveParallelism(const RecursiveCTEState &state, idx_t work_units,
@@ -112,7 +112,7 @@ static RecursiveCTEParallelism GetRecursiveParallelism(const RecursiveCTEState &
 	D_ASSERT(schedule_plan.execute_pipeline_count > 0);
 	auto &op = state.GetOperator();
 	const auto configured_threads = TaskScheduler::QueryThreads(op.recursive_meta_pipeline->GetExecutor().context);
-	const auto worker_count = MinValue(MinValue(row_limit, work_units), configured_threads);
+	const auto worker_count = std::min(std::min(row_limit, work_units), configured_threads);
 	if (worker_count <= 1) {
 		return RecursiveCTEParallelism(1);
 	}
@@ -127,9 +127,9 @@ static RecursiveCTEParallelism GetRecursiveParallelism(const RecursiveCTEState &
 		D_ASSERT(schedule_plan.execute_pipeline_count >= schedule_plan.cte_scan_pipeline_count);
 		// The scan pipelines contribute the fan-out work above, so only the remaining pipelines are fixed overhead.
 		const auto fixed_pipeline_count = schedule_plan.execute_pipeline_count - schedule_plan.cte_scan_pipeline_count;
-		const auto minimum_work_units_per_worker = MaxValue<idx_t>(fixed_pipeline_count, 2);
+		const auto minimum_work_units_per_worker = std::max<idx_t>(fixed_pipeline_count, 2);
 		const auto amortized_frontier_workers =
-		    MaxValue<idx_t>(MinValue(worker_count, estimated_work_units / minimum_work_units_per_worker), 1);
+		    std::max<idx_t>(std::min(worker_count, estimated_work_units / minimum_work_units_per_worker), 1);
 		// Source tasks can expose work that is not represented by recursive frontier chunks.
 		const auto source_task_workers = schedule_plan.has_source_tasks ? worker_count : amortized_frontier_workers;
 		return RecursiveCTEParallelism(amortized_frontier_workers, source_task_workers);
@@ -145,7 +145,7 @@ static idx_t GetRecursivePipelineMaxThreads(Pipeline &pipeline, idx_t worker_lim
 	if (max_threads < 1) {
 		max_threads = 1;
 	}
-	return MinValue(max_threads, worker_limit);
+	return std::min(max_threads, worker_limit);
 }
 
 static idx_t GetRecursiveStageWorkerLimit(const RecursiveCTEScheduleStage &stage,
@@ -160,13 +160,13 @@ static void ResetRecursiveSinks(const RecursiveCTEPipelineSchedulePlan &plan,
 		for (auto stage_idx : sink.execute_stages) {
 			thread_count += GetRecursiveStageWorkerLimit(plan.stages[stage_idx], parallelism, configured_threads);
 		}
-		sink.pipeline.get().ResetSinkForReschedule(MinValue(thread_count, configured_threads));
+		sink.pipeline.get().ResetSinkForReschedule(std::min(thread_count, configured_threads));
 	}
 }
 
 static void ExecuteRecursivePipelineInline(PipelineExecutor &pipeline_executor) {
-	auto signal_state = make_shared_ptr<InterruptDoneSignalState>();
-	pipeline_executor.SetInterruptState(InterruptState(weak_ptr<InterruptDoneSignalState>(signal_state)));
+	auto signal_state = std::make_shared<InterruptDoneSignalState>();
+	pipeline_executor.SetInterruptState(InterruptState(std::weak_ptr<InterruptDoneSignalState>(signal_state)));
 	while (true) {
 		auto result = pipeline_executor.Execute(TaskExecutionMode::PROCESS_ALL);
 		switch (result) {
@@ -201,7 +201,7 @@ struct RecursiveCTETaskMetrics<true> {
 template <bool COLLECT_METRICS>
 class RecursiveCTETask : public ExecutorTask, private RecursiveCTETaskMetrics<COLLECT_METRICS> {
 public:
-	RecursiveCTETask(Pipeline &pipeline_p, shared_ptr<Event> event_p, PipelineExecutor &executor_p,
+	RecursiveCTETask(Pipeline &pipeline_p, std::shared_ptr<Event> event_p, PipelineExecutor &executor_p,
 	                 RecursiveCTEState &state_p, RecursiveCTEPipelineMetricType metric_type_p)
 	    : ExecutorTask(pipeline_p.executor, std::move(event_p)), RecursiveCTETaskMetrics<COLLECT_METRICS>(
 	                                                                 state_p, metric_type_p),
@@ -246,7 +246,7 @@ public:
 //! Recursive CTEs need the same dependency semantics while reusing cached PipelineExecutors.
 class RecursiveCTEPipelineEvent : public BasePipelineEvent {
 public:
-	RecursiveCTEPipelineEvent(shared_ptr<Pipeline> pipeline_p, RecursiveCTEState &state_p, idx_t worker_limit_p,
+	RecursiveCTEPipelineEvent(std::shared_ptr<Pipeline> pipeline_p, RecursiveCTEState &state_p, idx_t worker_limit_p,
 	                          RecursiveCTEPipelineMetricType metric_type_p)
 	    : BasePipelineEvent(std::move(pipeline_p)), state(state_p), worker_limit(worker_limit_p),
 	      metric_type(metric_type_p) {
@@ -280,14 +280,14 @@ public:
 		D_ASSERT(executors.size() >= max_threads);
 
 		// Create tasks using cached executors
-		vector<shared_ptr<Task>> tasks;
+		std::vector<std::shared_ptr<Task>> tasks;
 		for (idx_t i = 0; i < max_threads; i++) {
 			executors[i]->PrepareForExecution();
 			if (state.GetMetrics().Enabled()) {
-				tasks.push_back(make_uniq<RecursiveCTETask<true>>(*pipeline, shared_from_this(), *executors[i], state,
+				tasks.push_back(std::make_unique<RecursiveCTETask<true>>(*pipeline, shared_from_this(), *executors[i], state,
 				                                                  metric_type));
 			} else {
-				tasks.push_back(make_uniq<RecursiveCTETask<false>>(*pipeline, shared_from_this(), *executors[i], state,
+				tasks.push_back(std::make_unique<RecursiveCTETask<false>>(*pipeline, shared_from_this(), *executors[i], state,
 				                                                   metric_type));
 			}
 		}
@@ -303,7 +303,7 @@ public:
 //! keeping the finish step inline with the cached execute/prepare stages.
 class RecursiveCTEFinishEvent : public BasePipelineEvent {
 public:
-	explicit RecursiveCTEFinishEvent(shared_ptr<Pipeline> pipeline_p) : BasePipelineEvent(std::move(pipeline_p)) {
+	explicit RecursiveCTEFinishEvent(std::shared_ptr<Pipeline> pipeline_p) : BasePipelineEvent(std::move(pipeline_p)) {
 	}
 
 	void Schedule() override {
@@ -312,8 +312,8 @@ public:
 		D_ASSERT(total_tasks == 0);
 		total_tasks = 1;
 
-		auto signal_state = make_shared_ptr<InterruptDoneSignalState>();
-		InterruptState interrupt_state {weak_ptr<InterruptDoneSignalState>(signal_state)};
+		auto signal_state = std::make_shared<InterruptDoneSignalState>();
+		InterruptState interrupt_state {std::weak_ptr<InterruptDoneSignalState>(signal_state)};
 		auto sink = pipeline->GetSink();
 		auto &operators = pipeline->GetIntermediateOperators();
 		idx_t operator_idx = 0;
@@ -359,8 +359,8 @@ static bool IsDirectRecursiveKeyProbe(const PhysicalOperator &op, TableIndex cte
 	return key_join.StateScan().cte_index == cte_index;
 }
 
-static unique_ptr<RecursiveCTEPipelineSchedulePlan>
-BuildRecursivePipelineSchedulePlan(const vector<shared_ptr<MetaPipeline>> &meta_pipelines,
+static std::unique_ptr<RecursiveCTEPipelineSchedulePlan>
+BuildRecursivePipelineSchedulePlan(const std::vector<std::shared_ptr<MetaPipeline>> &meta_pipelines,
                                    const PhysicalRecursiveCTE &recursive_cte) {
 	// The generic schedule is the single source of truth for pipeline lifecycle and dependencies.
 	// Recursive execution projects out initialize/complete stages because it resets operator state before each
@@ -368,7 +368,7 @@ BuildRecursivePipelineSchedulePlan(const vector<shared_ptr<MetaPipeline>> &meta_
 	// those stages are folded onto their nearest retained predecessors. The resulting topology is cached in two forms:
 	// 1. a scheduler-free stage plan for the single-thread inline fast path
 	// 2. a per-iteration Event graph for the multi-threaded path
-	auto plan = make_uniq<RecursiveCTEPipelineSchedulePlan>();
+	auto plan = std::make_unique<RecursiveCTEPipelineSchedulePlan>();
 	reference_map_t<const Pipeline, RecursiveCTEPipelineMetricType> pipeline_metric_types;
 	reference_set_t<const Pipeline> invariant_build_pipelines;
 	for (auto &meta_pipeline : meta_pipelines) {
@@ -382,7 +382,7 @@ BuildRecursivePipelineSchedulePlan(const vector<shared_ptr<MetaPipeline>> &meta_
 			                  ? RecursiveCTEPipelineMetricType::INVARIANT_CTE_MATERIALIZATION
 			                  : RecursiveCTEPipelineMetricType::INVARIANT_BUILD;
 		}
-		vector<shared_ptr<Pipeline>> pipelines;
+		std::vector<std::shared_ptr<Pipeline>> pipelines;
 		meta_pipeline->GetPipelines(pipelines, false);
 		for (auto &pipeline : pipelines) {
 			pipeline_metric_types.emplace(*pipeline, metric_type);
@@ -395,7 +395,7 @@ BuildRecursivePipelineSchedulePlan(const vector<shared_ptr<MetaPipeline>> &meta_
 	// the active subset and ignore dependencies whose other endpoint is already materialized.
 	auto schedule = BuildPipelineSchedule(meta_pipelines, PipelineScheduleMode::ACTIVE_SUBSET);
 	plan->stages.reserve(schedule->stages.size());
-	vector<idx_t> recursive_stage_indices(schedule->stages.size(), DConstants::INVALID_INDEX);
+	std::vector<idx_t> recursive_stage_indices(schedule->stages.size(), DConstants::INVALID_INDEX);
 	for (idx_t stage_idx = 0; stage_idx < schedule->stages.size(); stage_idx++) {
 		auto &stage = schedule->stages[stage_idx];
 		if (stage.type == PipelineScheduleStageType::INITIALIZE || stage.type == PipelineScheduleStageType::COMPLETE) {
@@ -447,9 +447,9 @@ BuildRecursivePipelineSchedulePlan(const vector<shared_ptr<MetaPipeline>> &meta_
 		if (recursive_stage_idx == DConstants::INVALID_INDEX) {
 			continue;
 		}
-		unordered_set<idx_t> visited_dependencies;
-		unordered_set<idx_t> resolved_dependencies;
-		vector<idx_t> pending_dependencies = schedule->stages[stage_idx].dependencies;
+		irs::containers::NodeHashSet<idx_t> visited_dependencies;
+		irs::containers::NodeHashSet<idx_t> resolved_dependencies;
+		std::vector<idx_t> pending_dependencies = schedule->stages[stage_idx].dependencies;
 		while (!pending_dependencies.empty()) {
 			const auto dependency = pending_dependencies.back();
 			pending_dependencies.pop_back();
@@ -514,7 +514,7 @@ static void CountDirectRecursiveReferences(const PhysicalOperator &op, TableInde
 		if (!ContainsVisibleRecursiveScan(probe, cte_index)) {
 			const auto probe_work_units = probe.estimated_cardinality / STANDARD_VECTOR_SIZE +
 			                              (probe.estimated_cardinality % STANDARD_VECTOR_SIZE != 0);
-			references.direct_probe_work_units = MaxValue(references.direct_probe_work_units, probe_work_units);
+			references.direct_probe_work_units = std::max(references.direct_probe_work_units, probe_work_units);
 		}
 		return;
 	}
@@ -582,7 +582,7 @@ static bool PipelineIsRepeatable(Pipeline &pipeline,
 }
 
 static reference_set_t<const MetaPipeline>
-FindInvariantRecursiveMetaPipelines(const vector<shared_ptr<MetaPipeline>> &meta_pipelines, TableIndex cte_index,
+FindInvariantRecursiveMetaPipelines(const std::vector<std::shared_ptr<MetaPipeline>> &meta_pipelines, TableIndex cte_index,
                                     const reference_set_t<const PhysicalOperator> &non_repeatable_operators) {
 	// By default the recursive executor reruns every meta-pipeline in the recursive member each
 	// iteration because the generic scheduling infrastructure does not know which build-side subplans
@@ -590,11 +590,11 @@ FindInvariantRecursiveMetaPipelines(const vector<shared_ptr<MetaPipeline>> &meta
 	// expensive setup for static subplans. Classify only JOIN_BUILD meta-pipelines that are
 	// transitively independent from the recursive input and whose build side does not propagate rows
 	// back into the recursive result, so their materialized state can safely survive later iterations.
-	reference_map_t<const Pipeline, reference<const MetaPipeline>> pipeline_to_meta_pipeline;
+	reference_map_t<const Pipeline, std::reference_wrapper<const MetaPipeline>> pipeline_to_meta_pipeline;
 	reference_set_t<const MetaPipeline> variant_meta_pipelines;
 
 	for (auto &meta_pipeline : meta_pipelines) {
-		vector<shared_ptr<Pipeline>> pipelines;
+		std::vector<std::shared_ptr<Pipeline>> pipelines;
 		meta_pipeline->GetPipelines(pipelines, false);
 		for (auto &pipeline : pipelines) {
 			pipeline_to_meta_pipeline.emplace(*pipeline, *meta_pipeline);
@@ -614,7 +614,7 @@ FindInvariantRecursiveMetaPipelines(const vector<shared_ptr<MetaPipeline>> &meta
 			}
 
 			bool depends_on_variant = false;
-			vector<shared_ptr<Pipeline>> pipelines;
+			std::vector<std::shared_ptr<Pipeline>> pipelines;
 			meta_pipeline->GetPipelines(pipelines, false);
 			for (auto &pipeline : pipelines) {
 				for (auto &dependency : pipeline->GetAllDependencies()) {
@@ -693,16 +693,16 @@ FindInvariantRecursiveMetaPipelines(const vector<shared_ptr<MetaPipeline>> &meta
 	return result;
 }
 
-static vector<shared_ptr<MetaPipeline>> GetActiveRecursiveMetaPipelines(const PhysicalRecursiveCTE &op,
+static std::vector<std::shared_ptr<MetaPipeline>> GetActiveRecursiveMetaPipelines(const PhysicalRecursiveCTE &op,
                                                                         RecursiveCTEState &state) {
-	vector<shared_ptr<MetaPipeline>> meta_pipelines;
+	std::vector<std::shared_ptr<MetaPipeline>> meta_pipelines;
 	op.recursive_meta_pipeline->GetMetaPipelines(meta_pipelines, true, false);
 	if (!state.AllowsExecutorReuse() || !state.HasMaterializedInvariantPipelines() ||
 	    op.invariant_meta_pipelines.empty()) {
 		return meta_pipelines;
 	}
 
-	vector<shared_ptr<MetaPipeline>> active_meta_pipelines;
+	std::vector<std::shared_ptr<MetaPipeline>> active_meta_pipelines;
 	active_meta_pipelines.reserve(meta_pipelines.size());
 	for (auto &meta_pipeline : meta_pipelines) {
 		if (op.invariant_meta_pipelines.find(*meta_pipeline) == op.invariant_meta_pipelines.end()) {
@@ -755,7 +755,7 @@ static void ProcessRecursiveExecutorTasks(Executor &executor, absl::FunctionRef<
 	executor.context.InterruptCheck();
 }
 
-static void WaitForRecursiveEvents(Executor &executor, vector<shared_ptr<Event>> &events) {
+static void WaitForRecursiveEvents(Executor &executor, std::vector<std::shared_ptr<Event>> &events) {
 	const auto finished = [&events] {
 		for (auto &event : events) {
 			if (!event->IsFinished()) {
@@ -779,7 +779,7 @@ static void WaitForRecursiveEvent(Executor &executor, Event &event) {
 }
 
 static void ScheduleRecursivePlan(const RecursiveCTEPipelineSchedulePlan &plan, RecursiveCTEState &state,
-                                  vector<shared_ptr<Event>> &events, const RecursiveCTEParallelism &parallelism,
+                                  std::vector<std::shared_ptr<Event>> &events, const RecursiveCTEParallelism &parallelism,
                                   idx_t configured_threads) {
 	for (auto &pipeline : plan.initialize_on_schedule_pipelines) {
 		pipeline.get().ResetSource(true);
@@ -791,15 +791,15 @@ static void ScheduleRecursivePlan(const RecursiveCTEPipelineSchedulePlan &plan, 
 		auto pipeline = stage.pipeline.get().shared_from_this();
 		switch (stage.type) {
 		case PipelineScheduleStageType::EXECUTE:
-			events.push_back(make_shared_ptr<RecursiveCTEPipelineEvent>(
+			events.push_back(std::make_shared<RecursiveCTEPipelineEvent>(
 			    std::move(pipeline), state, GetRecursiveStageWorkerLimit(stage, parallelism, configured_threads),
 			    stage.metric_type));
 			break;
 		case PipelineScheduleStageType::PREPARE_FINISH:
-			events.push_back(make_shared_ptr<PipelinePrepareFinishEvent>(std::move(pipeline)));
+			events.push_back(std::make_shared<PipelinePrepareFinishEvent>(std::move(pipeline)));
 			break;
 		case PipelineScheduleStageType::FINISH:
-			events.push_back(make_shared_ptr<PipelineFinishEvent>(std::move(pipeline)));
+			events.push_back(std::make_shared<PipelineFinishEvent>(std::move(pipeline)));
 			break;
 		default:
 			throw InternalException("Unsupported recursive schedule stage");
@@ -825,8 +825,8 @@ static void ScheduleRecursivePlan(const RecursiveCTEPipelineSchedulePlan &plan, 
 }
 
 static void ExecuteRecursivePipelineFinishInline(Pipeline &pipeline, Executor &executor) {
-	auto finish_event = make_shared_ptr<RecursiveCTEFinishEvent>(pipeline.shared_from_this());
-	auto complete_event = make_shared_ptr<PipelineCompleteEvent>(executor, false);
+	auto finish_event = std::make_shared<RecursiveCTEFinishEvent>(pipeline.shared_from_this());
+	auto complete_event = std::make_shared<PipelineCompleteEvent>(executor, false);
 	complete_event->AddDependency(*finish_event);
 	finish_event->Schedule();
 	if (!complete_event->IsFinished()) {
@@ -856,7 +856,7 @@ static void ExecuteRecursiveInlinePlan(RecursiveCTEState &state, Executor &execu
 			const auto worker_limit = GetRecursiveStageWorkerLimit(stage, parallelism, configured_threads);
 			const auto max_threads = GetRecursivePipelineMaxThreads(pipeline, worker_limit);
 			if (max_threads > 1) {
-				auto event = make_shared_ptr<RecursiveCTEPipelineEvent>(pipeline.shared_from_this(), state,
+				auto event = std::make_shared<RecursiveCTEPipelineEvent>(pipeline.shared_from_this(), state,
 				                                                        worker_limit, stage.metric_type);
 				event->SchedulePrepared(max_threads);
 				WaitForRecursiveEvent(executor, *event);
@@ -932,7 +932,7 @@ void PhysicalRecursiveCTE::ExecuteRecursivePipelines(ExecutionContext &context) 
 	const auto configured_threads = TaskScheduler::QueryThreads(executor.context);
 	const auto scheduler_input_rows = GetRecursiveInputRows(gstate);
 	const auto direct_probe_work_units = recursive_references.direct_probe_work_units;
-	const auto row_limit = MaxValue(GetRecursiveRowLimit(scheduler_input_rows), direct_probe_work_units);
+	const auto row_limit = std::max(GetRecursiveRowLimit(scheduler_input_rows), direct_probe_work_units);
 	idx_t work_units = 1;
 	RecursiveCTEParallelism parallelism(1);
 	if (row_limit > 1) {
@@ -960,7 +960,7 @@ void PhysicalRecursiveCTE::ExecuteRecursivePipelines(ExecutionContext &context) 
 	if (prepare_cached_executor_entries) {
 		reference_set_t<Pipeline> prepared_pipelines;
 		for (auto &meta_pipeline : GetActiveRecursiveMetaPipelines(*this, gstate)) {
-			vector<shared_ptr<Pipeline>> pipelines;
+			std::vector<std::shared_ptr<Pipeline>> pipelines;
 			meta_pipeline->GetPipelines(pipelines, false);
 			for (auto &pipeline : pipelines) {
 				if (prepared_pipelines.insert(*pipeline).second) {
@@ -998,7 +998,7 @@ void PhysicalRecursiveCTE::ExecuteRecursivePipelines(ExecutionContext &context) 
 	}
 	const auto max_worker_count = parallelism.MaxWorkerCount();
 	if (max_worker_count > 1 && !using_key && !union_all) {
-		const auto partition_count = MinValue<idx_t>(NextPowerOfTwo(max_worker_count), 4);
+		const auto partition_count = std::min<idx_t>(NextPowerOfTwo(max_worker_count), 4);
 		gstate.PromoteDistinctState(context.client, partition_count);
 	}
 	const auto epoch_start = collect_metrics ? TimePoint::Tick() : TimePoint();
@@ -1011,7 +1011,7 @@ void PhysicalRecursiveCTE::ExecuteRecursivePipelines(ExecutionContext &context) 
 			ExecuteRecursiveInlinePlan<false>(gstate, executor, *schedule_plan, parallelism, configured_threads);
 		}
 	} else {
-		vector<shared_ptr<Event>> events;
+		std::vector<std::shared_ptr<Event>> events;
 		ScheduleRecursivePlan(*schedule_plan, gstate, events, parallelism, configured_threads);
 		WaitForRecursiveEvents(executor, events);
 	}
@@ -1043,7 +1043,7 @@ void PhysicalRecursiveCTE::ExecuteRecursivePipelines(ExecutionContext &context) 
 // Pipeline Construction
 //===--------------------------------------------------------------------===//
 
-static void GatherColumnDataScans(const PhysicalOperator &op, vector<const_reference<PhysicalOperator>> &delim_scans) {
+static void GatherColumnDataScans(const PhysicalOperator &op, std::vector<std::reference_wrapper<const PhysicalOperator>> &delim_scans) {
 	if (op.type == PhysicalOperatorType::DELIM_SCAN || op.type == PhysicalOperatorType::CTE_SCAN) {
 		delim_scans.push_back(op);
 	}
@@ -1053,7 +1053,7 @@ static void GatherColumnDataScans(const PhysicalOperator &op, vector<const_refer
 }
 
 static void GatherRecursiveScansInternal(PhysicalOperator &op, TableIndex cte_index,
-                                         vector<reference<PhysicalColumnDataScan>> &recursive_scans,
+                                         std::vector<std::reference_wrapper<PhysicalColumnDataScan>> &recursive_scans,
                                          reference_set_t<const PhysicalOperator> &visited) {
 	if (!visited.insert(op).second) {
 		return;
@@ -1075,7 +1075,7 @@ static void GatherRecursiveScansInternal(PhysicalOperator &op, TableIndex cte_in
 }
 
 static void GatherRecursiveScans(PhysicalOperator &op, TableIndex cte_index,
-                                 vector<reference<PhysicalColumnDataScan>> &recursive_scans) {
+                                 std::vector<std::reference_wrapper<PhysicalColumnDataScan>> &recursive_scans) {
 	reference_set_t<const PhysicalOperator> visited;
 	GatherRecursiveScansInternal(op, cte_index, recursive_scans, visited);
 }
@@ -1107,7 +1107,7 @@ void PhysicalRecursiveCTE::BuildPipelines(Pipeline &current, MetaPipeline &meta_
 	recursive_meta_pipeline.reset();
 	{
 		D_ASSERT(shared_executor_pool);
-		lock_guard<mutex> guard(shared_executor_pool->lock);
+		absl::MutexLock guard(shared_executor_pool->lock);
 		shared_executor_pool->executors.clear();
 	}
 	recursive_references = RecursiveCTEReferenceInfo();
@@ -1126,13 +1126,13 @@ void PhysicalRecursiveCTE::BuildPipelines(Pipeline &current, MetaPipeline &meta_
 	initial_state_pipeline.Build(children[0]);
 
 	// the RHS is the recursive pipeline
-	recursive_meta_pipeline = make_shared_ptr<MetaPipeline>(executor, state, this);
+	recursive_meta_pipeline = std::make_shared<MetaPipeline>(executor, state, this);
 	recursive_meta_pipeline->SetRecursiveCTE();
 	recursive_meta_pipeline->Build(children[1]);
 	recursive_references = CountRecursiveReferences(children[1], table_index);
 	GatherRecursiveScans(children[1], table_index, recursive_scans);
 
-	vector<const_reference<PhysicalOperator>> ops;
+	std::vector<std::reference_wrapper<const PhysicalOperator>> ops;
 	GatherColumnDataScans(children[1], ops);
 	bool has_delim_scan = false;
 	for (auto op : ops) {
@@ -1141,7 +1141,7 @@ void PhysicalRecursiveCTE::BuildPipelines(Pipeline &current, MetaPipeline &meta_
 			break;
 		}
 	}
-	vector<shared_ptr<MetaPipeline>> recursive_meta_pipelines;
+	std::vector<std::shared_ptr<MetaPipeline>> recursive_meta_pipelines;
 	recursive_meta_pipeline->GetMetaPipelines(recursive_meta_pipelines, true, false);
 	if (!has_delim_scan) {
 		invariant_meta_pipelines =
@@ -1150,7 +1150,7 @@ void PhysicalRecursiveCTE::BuildPipelines(Pipeline &current, MetaPipeline &meta_
 
 	recursive_schedule_plan = BuildRecursivePipelineSchedulePlan(recursive_meta_pipelines, *this);
 	if (!invariant_meta_pipelines.empty()) {
-		vector<shared_ptr<MetaPipeline>> active_meta_pipelines;
+		std::vector<std::shared_ptr<MetaPipeline>> active_meta_pipelines;
 		active_meta_pipelines.reserve(recursive_meta_pipelines.size() - invariant_meta_pipelines.size());
 		for (auto &meta_pipeline_entry : recursive_meta_pipelines) {
 			if (invariant_meta_pipelines.find(*meta_pipeline_entry) == invariant_meta_pipelines.end()) {

@@ -11,10 +11,9 @@
 #include <string>
 
 #include "iresearch/parquet/writer/primitive_column_writer.hpp"
-#include "iresearch/common/string.hpp"
 #include "iresearch/common/typedefs.hpp"
-#include "iresearch/common/unique_ptr.hpp"
-#include "iresearch/common/vector.hpp"
+#include <memory>
+#include <vector>
 #include "iresearch/parquet/writer/parquet_write_stats.hpp"
 
 namespace duckdb {
@@ -27,11 +26,11 @@ struct ParquetColumnSchema;
 class FixedDecimalColumnWriter : public PrimitiveColumnWriter {
 public:
 	FixedDecimalColumnWriter(ParquetWriter &writer, ParquetColumnSchema &&column_schema,
-	                         vector<Identifier> schema_path_p);
+	                         std::vector<Identifier> schema_path_p);
 	~FixedDecimalColumnWriter() override = default;
 
 public:
-	unique_ptr<ColumnWriterStatistics> InitializeStatsState() override;
+	std::unique_ptr<ColumnWriterStatistics> InitializeStatsState() override;
 
 	void WriteVector(WriteStream &temp_writer, ColumnWriterStatistics *stats_p, ColumnWriterPageState *page_state,
 	                 Vector &input_column, idx_t chunk_start, idx_t chunk_end) override;

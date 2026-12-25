@@ -39,13 +39,13 @@ private:
 	DbpEncoder dbp_encoder;
 	const idx_t string_buffer_size;
 	AllocatedData buffer;
-	unsafe_unique_ptr<MemoryStream> stream;
+	std::unique_ptr<MemoryStream> stream;
 };
 
 template <>
 inline void DlbaEncoder::BeginWrite(Allocator &allocator, WriteStream &writer, const string_t &first_value) {
 	buffer = allocator.Allocate(string_buffer_size + 1);
-	stream = make_unsafe_uniq<MemoryStream>(buffer.get(), buffer.GetSize());
+	stream = std::make_unique<MemoryStream>(buffer.get(), buffer.GetSize());
 	dbp_encoder.BeginWrite(writer, UnsafeNumericCast<int64_t>(first_value.GetSize()));
 	stream->WriteData(const_data_ptr_cast(first_value.GetData()), first_value.GetSize());
 }

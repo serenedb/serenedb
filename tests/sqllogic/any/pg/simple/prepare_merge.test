@@ -24,6 +24,26 @@ id	v
 2	20
 
 statement ok
+PREPARE prepare_merge_rows AS
+  MERGE INTO prepare_merge t USING (VALUES (2, 21), (3, 30)) s(id, v) ON t.id = s.id
+  WHEN MATCHED THEN UPDATE SET v = s.v
+  WHEN NOT MATCHED THEN INSERT VALUES (s.id, s.v);
+
+statement count 2
+EXECUTE prepare_merge_rows;
+
+query
+SELECT id, v FROM prepare_merge ORDER BY id;
+----
+id	v
+1	11
+2	21
+3	30
+
+statement ok
+DEALLOCATE prepare_merge_rows;
+
+statement ok
 DEALLOCATE prepare_merge_q;
 
 statement ok

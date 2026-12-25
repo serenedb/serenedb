@@ -1,13 +1,12 @@
 #include "iresearch/core_functions/scalar/string_functions.hpp"
 #include "iresearch/core_functions/scalar/ascii_translate.hpp"
 
-#include "iresearch/common/array.hpp"
+#include <array>
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
 #include "iresearch/common/vector_operations/ternary_executor.hpp"
 #include "iresearch/common/vector_operations/unary_executor.hpp"
-#include "utf8proc.hpp"
-#include "utf8proc_wrapper.hpp"
+#include "iresearch/utils/utf8_utils.hpp"
 
 #include <absl/container/flat_hash_map.h>
 
@@ -31,10 +30,10 @@ struct TranslateMap {
 
 		// Character to be replaced
 		while (i < size_needle && j < size_thread) {
-			auto codepoint_needle = Utf8Proc::UTF8ToCodepoint(input_needle, sz, size_needle - i);
+			auto codepoint_needle = irs::utf8_utils::Utf8ToCodepoint(input_needle, sz, size_needle - i);
 			input_needle += sz;
 			i += UnsafeNumericCast<idx_t>(sz);
-			auto codepoint_thread = Utf8Proc::UTF8ToCodepoint(input_thread, sz, size_thread - j);
+			auto codepoint_thread = irs::utf8_utils::Utf8ToCodepoint(input_thread, sz, size_thread - j);
 			input_thread += sz;
 			j += UnsafeNumericCast<idx_t>(sz);
 			Map(codepoint_needle, codepoint_thread);
@@ -42,7 +41,7 @@ struct TranslateMap {
 
 		// Character to be deleted
 		while (i < size_needle) {
-			auto codepoint_needle = Utf8Proc::UTF8ToCodepoint(input_needle, sz, size_needle - i);
+			auto codepoint_needle = irs::utf8_utils::Utf8ToCodepoint(input_needle, sz, size_needle - i);
 			input_needle += sz;
 			i += UnsafeNumericCast<idx_t>(sz);
 			Map(codepoint_needle, TRANSLATE_DELETE);
@@ -67,11 +66,11 @@ struct TranslateMap {
 		return entry == other.end() ? TRANSLATE_UNMAPPED : entry->second;
 	}
 
-	array<int32_t, 128> ascii;
+	std::array<int32_t, 128> ascii;
 	absl::flat_hash_map<int32_t, int32_t> other;
 };
 
-static string_t TranslateScalarFunction(const string_t &haystack, const TranslateMap &map, vector<char> &result,
+static string_t TranslateScalarFunction(const string_t &haystack, const TranslateMap &map, std::vector<char> &result,
                                         ExpressionState &state) {
 	auto input_haystack = haystack.GetData();
 	auto size_haystack = haystack.GetSize();
@@ -90,12 +89,12 @@ static string_t TranslateScalarFunction(const string_t &haystack, const Translat
 			sz = 1;
 			target = map.ascii[byte];
 		} else {
-			target = map.Find(Utf8Proc::UTF8ToCodepoint(input_haystack, sz, size_haystack - i));
+			target = map.Find(irs::utf8_utils::Utf8ToCodepoint(input_haystack, sz, size_haystack - i));
 		}
 		if (target == TRANSLATE_UNMAPPED) {
 			result.insert(result.end(), input_haystack, input_haystack + sz);
 		} else if (target != TRANSLATE_DELETE) {
-			Utf8Proc::CodepointToUtf8(target, c_sz, c);
+			irs::utf8_utils::CodepointToUtf8(target, c_sz, c);
 			result.insert(result.end(), c, c + c_sz);
 		}
 		input_haystack += sz;
@@ -122,23 +121,24 @@ static void TranslateFunction(DataChunk &args, ExpressionState &state, Vector &r
 	if (AsciiTranslate::TryExecute(args, result)) {
 		return;
 	}
-	vector<char> buffer;
+	std::vector<char> buffer;
 	auto &heap = StringVector::GetStringHeap(result);
 	if (needle_vector.GetVectorType() == VectorType::CONSTANT_VECTOR &&
 	    thread_vector.GetVectorType() == VectorType::CONSTANT_VECTOR && !ConstantVector::IsNull(needle_vector) &&
 	    !ConstantVector::IsNull(thread_vector)) {
 		const TranslateMap map(ConstantVector::GetData<string_t>(needle_vector)[0],
 		                       ConstantVector::GetData<string_t>(thread_vector)[0]);
-		UnaryExecutor::Execute<string_t, string_t>(haystack_vector, result, args.size(), [&](string_t input_string) {
-			return heap.AddString(TranslateScalarFunction(input_string, map, buffer, state));
-		});
+		UnaryExecutor::Execute<string_t, string_t>(
+		    haystack_vector, result, args.size(), [&](const string_t &input_string) {
+			    return heap.CopyString(TranslateScalarFunction(input_string, map, buffer, state));
+		    });
 		return;
 	}
 	TernaryExecutor::Execute<string_t, string_t, string_t, string_t>(
 	    haystack_vector, needle_vector, thread_vector, result,
-	    [&](string_t input_string, string_t needle_string, string_t thread_string) {
+	    [&](const string_t &input_string, const string_t &needle_string, const string_t &thread_string) {
 		    const TranslateMap map(needle_string, thread_string);
-		    return heap.AddString(TranslateScalarFunction(input_string, map, buffer, state));
+		    return heap.CopyString(TranslateScalarFunction(input_string, map, buffer, state));
 	    });
 }
 

@@ -94,8 +94,8 @@ struct AvroNode {
 	bool strings = false;
 	bool ascii = false;
 	Utf8Validation utf8_validation = Utf8Validation::STRICT_UTF8;
-	vector<AvroNode> children;
-	vector<idx_t> members;
+	std::vector<AvroNode> children;
+	std::vector<idx_t> members;
 };
 
 enum class AvroFieldRole : uint8_t { SKIP, DECODE, DEFER };
@@ -120,7 +120,7 @@ struct AvroReaderColumn {
 };
 
 struct AvroReaderColumns {
-	vector<AvroReaderColumn> reads;
+	std::vector<AvroReaderColumn> reads;
 	optional_ptr<const TableFilterSet> filters;
 	idx_t file_row_number = DConstants::INVALID_INDEX;
 	Utf8Validation utf8_validation = Utf8Validation::STRICT_UTF8;
@@ -128,7 +128,7 @@ struct AvroReaderColumns {
 
 class AvroReaderGlobal {
 public:
-	AvroReaderGlobal(ClientContext &context, shared_ptr<AvroSource> source, const AvroType &root,
+	AvroReaderGlobal(ClientContext &context, std::shared_ptr<AvroSource> source, const AvroType &root,
 	                 AvroReaderColumns columns);
 
 	idx_t MaxThreads() const;
@@ -145,22 +145,22 @@ public:
 
 public:
 	ClientContext &context;
-	shared_ptr<AvroSource> source;
+	std::shared_ptr<AvroSource> source;
 	AvroReaderColumns columns;
-	vector<AvroField> fields;
-	unique_ptr<AvroNode> root_union;
+	std::vector<AvroField> fields;
+	std::unique_ptr<AvroNode> root_union;
 	idx_t record_branch = 0;
-	unique_ptr<RowRanges> ranges;
+	std::unique_ptr<RowRanges> ranges;
 	idx_t stream_bytes = 0;
 	idx_t deferred = 0;
-	vector<bool> deferred_outputs;
+	std::vector<bool> deferred_outputs;
 	bool walk = false;
 	bool ascii_blocks = false;
 
 private:
-	mutex chain_lock;
-	vector<idx_t> chain_first;
-	vector<idx_t> chain_end;
+	absl::Mutex chain_lock;
+	std::vector<idx_t> chain_first;
+	std::vector<idx_t> chain_end;
 	idx_t chain_finished = 0;
 };
 
@@ -180,36 +180,36 @@ public:
 	void Release() {
 		claimed = false;
 	}
-	idx_t Scan(DataChunk &output);
+	idx_t Scan(DataChunk &output, optional_ptr<TableFunctionInput> input = nullptr);
 	idx_t Lookup(std::span<const int64_t> rows, std::span<idx_t> survivors, DataChunk &output);
 
 private:
-	idx_t ScanBlocks(DataChunk &output);
-	void Load();
-	void LoadIntake();
+	idx_t ScanBlocks(DataChunk &output, optional_ptr<TableFunctionInput> input);
+	void Load(optional_ptr<TableFunctionInput> input);
+	void LoadIntake(optional_ptr<TableFunctionInput> input);
 	idx_t CutBlocks(idx_t begin) const;
 	bool NextBlock();
 	bool FindSync(idx_t &position);
 	idx_t Ensure(idx_t from, idx_t to);
 	idx_t KeepFrom(idx_t start) const {
-		return searching ? MinValue(sync_from, start) : start;
+		return searching ? std::min(sync_from, start) : start;
 	}
 	const char *At(idx_t position) const {
 		return window.bytes->data + (position - window.bytes->offset);
 	}
 	bool ParseBlock(idx_t start, int64_t &count, idx_t &data_start, idx_t &size);
 	void OpenBlock(idx_t data_start, idx_t size);
-	void InstallBlock(const char *data, idx_t size, shared_ptr<RowBytes> source);
-	shared_ptr<RowBytes> PoolBuffer();
+	void InstallBlock(const char *data, idx_t size, std::shared_ptr<RowBytes> source);
+	std::shared_ptr<RowBytes> PoolBuffer();
 	bool LookupBlock(RowLookup &lookup, idx_t block, idx_t &records);
-	void Pin(const shared_ptr<RowBytes> &bytes);
+	void Pin(const std::shared_ptr<RowBytes> &bytes);
 	void Target(DataChunk &output, const AvroField &field);
 	idx_t Fill(DataChunk &output);
 	void Walk(idx_t first, idx_t count, DataChunk &output);
 	bool RootBranch(const char *&pos, const char *end);
 	idx_t Complete(DataChunk &output, idx_t rows);
 	idx_t ApplyFilters(DataChunk &output, idx_t rows, bool lookup);
-	[[noreturn]] void ThrowCorrupt(const string &detail) const;
+	[[noreturn]] void ThrowCorrupt(const std::string &detail) const;
 
 private:
 	AvroReaderGlobal &global;
@@ -223,6 +223,7 @@ private:
 	idx_t sync_from = 0;
 	bool claimed = false;
 	bool loaded = false;
+	std::optional<RowIntake> intake;
 	bool searching = false;
 	idx_t block_offset = 0;
 	idx_t first_block = DConstants::INVALID_INDEX;
@@ -232,12 +233,12 @@ private:
 	const char *cursor = nullptr;
 	const char *block_end = nullptr;
 	bool block_ascii = false;
-	shared_ptr<RowBytes> block_bytes;
-	unique_ptr<RowLookup> row_lookup;
-	vector<shared_ptr<RowBytes>> pins;
-	vector<shared_ptr<RowBytes>> pool;
-	vector<AvroTarget> targets;
-	vector<const char *> positions;
+	std::shared_ptr<RowBytes> block_bytes;
+	std::unique_ptr<RowLookup> row_lookup;
+	std::vector<std::shared_ptr<RowBytes>> pins;
+	std::vector<std::shared_ptr<RowBytes>> pool;
+	std::vector<AvroTarget> targets;
+	std::vector<const char *> positions;
 	const char *row_ends[STANDARD_VECTOR_SIZE];
 	int64_t identities[STANDARD_VECTOR_SIZE];
 };

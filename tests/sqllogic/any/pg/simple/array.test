@@ -308,6 +308,16 @@ DROP TABLE array_to_string_documents;
 
 
 query
+SELECT id, array_to_string(o::regclass[][], ',') AS classes, array_to_string(r::oid[][], ',') AS oids
+FROM (VALUES (0, '{{1259,1247},{1249,1255}}'::oid[][], '{{pg_class,pg_type},{pg_attribute,pg_proc}}'::regclass[][]),
+             (1, '{{1247,1259},{1255,1249}}'::oid[][], '{{pg_proc,pg_attribute},{pg_type,pg_class}}'::regclass[][])) t(id, o, r)
+WHERE id >= 1;
+----
+id	classes	oids
+1	pg_type,pg_class,pg_proc,pg_attribute	1255,1249,1247,1259
+
+
+query
 SELECT array_position(ARRAY[10, 20, 30, 40], 30);
 ----
 array_position

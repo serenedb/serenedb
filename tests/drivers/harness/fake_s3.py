@@ -8,7 +8,8 @@ connections and the most part uploads in flight at once, in all and in one uploa
 counting until its reply starts; `latency` delays every request, `trickle`
 sends the bodies of reads at that many bytes a second, `hold_read` holds a ranged read in the
 middle of its body, the part numbers in `failing_parts` are refused with a 500, and while
-`put_error` is set a single-request upload is refused with 403 and that error code. The next `throttle` requests are refused with 503 SlowDown, and the next
+`put_error` is set a single-request upload is refused with 403 and that error code. The next `throttle` requests are refused with 503 SlowDown, only
+completions of multipart uploads while `throttle_kind` is COMPLETE_UPLOAD, and `throttled` is set when one is; the next
 `drop[kind]` requests of a kind (PUT, COMPLETE_UPLOAD) take effect but get no response: the
 connection closes, and their keys are listed in `dropped`. `stall(kind, key)` holds the next
 request of a kind (PUT, PUT_PART, DELETE) whose key contains `key` before it takes effect, sets
@@ -26,6 +27,11 @@ An upload whose X-Amz-Content-Sha256 is a SHA-256 must match its body, or
 it is refused with XAmzContentSHA256Mismatch; UNSIGNED_PAYLOAD counts the
 uploads sent with UNSIGNED-PAYLOAD and SIGNED_PAYLOAD those with a body hash.
 
+A request whose Host is storage.googleapis.com, which a client sends when the
+fake is its HTTP proxy, is answered as Google Cloud Storage answers it: the
+completion of a multipart upload whose parts carry a checksum element is
+refused with 400 MalformedCompleteMultipartUploadRequest.
+
 Run as a script, it serves until interrupted and answers on the `__admin`
 bucket: GET /__admin/stats returns the counters as JSON, POST /__admin/reset
 clears them, PUT /__admin/latency?seconds=S sets the latency, and after
@@ -33,6 +39,9 @@ PUT /__admin/log?enabled=1 each GET of an object is logged with its key, range
 and start and end times, which GET /__admin/log returns and clears. While
 `trace` is a list, each HEAD, listing and single-request upload is appended to
 it with its method, its key (a listing's prefix) and start and end times.
+With `weak_etags` every object's ETag is a weak one, which no request can be
+conditioned on, and without `read_etags` a read gets no ETag. A request to the Google Cloud Storage host is answered with
+the object's generation as well.
 """
 
 from __future__ import annotations
@@ -55,6 +64,7 @@ from fake_store import FakeStore, Handler, byte_range, http_date, list_page
 NS = "http://s3.amazonaws.com/doc/2006-03-01/"
 CRC32C_POLY = 0x82F63B78
 CHECKSUM_LIMIT = 1 << 20
+GCS_HOST = "storage.googleapis.com"
 
 
 def _crc32c_table() -> list[int]:
@@ -131,17 +141,21 @@ class _Upload:
 
 
 class _Object:
-    def __init__(self, data: bytes, metadata: dict[str, str] | None = None) -> None:
+    def __init__(self, data: bytes, metadata: dict[str, str] | None = None,
+                 weak: bool = False) -> None:
         self.data = data
         self.metadata = metadata or {}
-        self.etag = '"' + hashlib.md5(data).hexdigest() + '"'
+        self.etag = ("W/" if weak else "") + '"' + hashlib.md5(data).hexdigest() + '"'
         self.modified = time.time()
 
 
 class FakeS3(FakeStore):
-    def __init__(self, latency: float = 0.0, port: int = 0) -> None:
+    def __init__(self, latency: float = 0.0, port: int = 0, weak_etags: bool = False,
+                 read_etags: bool = True) -> None:
         super().__init__(_Handler, port)
         self.latency = latency
+        self.weak_etags = weak_etags
+        self.read_etags = read_etags
         self.objects: dict[tuple[str, str], _Object] = {}
         self.uploads: dict[str, _Upload] = {}
         self.parts_in_flight = 0
@@ -150,6 +164,8 @@ class FakeS3(FakeStore):
         self.max_upload_parts_in_flight = 0
         self.failing_parts: set[int] = set()
         self.throttle = 0
+        self.throttle_kind: str | None = None
+        self.throttled = threading.Event()
         self.session_tokens: set[str] | None = None
         self.put_error: str | None = None
         self.stalling: tuple[str, str] | None = None
@@ -186,7 +202,7 @@ class FakeS3(FakeStore):
 
     def replace(self, bucket: str, key: str, data: bytes) -> None:
         with self.lock:
-            self.objects[(bucket, key)] = _Object(data)
+            self.objects[(bucket, key)] = _Object(data, weak=self.weak_etags)
 
     def delete(self, bucket: str, key: str) -> None:
         with self.lock:
@@ -292,15 +308,16 @@ class _Handler(Handler):
                        "</Message></Error>")
         return True
 
-    def _throttled(self) -> bool:
+    def _throttled(self, kind: str | None = None) -> bool:
         with self.fake.lock:
-            if self.fake.throttle == 0:
+            if self.fake.throttle == 0 or self.fake.throttle_kind != kind:
                 return False
             self.fake.throttle -= 1
             self.fake.requests["THROTTLED"] += 1
         self._body()
         self._xml(503, "<Error><Code>SlowDown</Code><Message>Please reduce your request rate."
                        "</Message></Error>")
+        self.fake.throttled.set()
         return True
 
     def _stalled(self, kind: str, key: str) -> bool:
@@ -362,8 +379,11 @@ class _Handler(Handler):
                     content_length=len(obj.data))
 
     def _object_headers(self, obj: _Object) -> dict[str, str]:
-        return {"ETag": obj.etag, "Accept-Ranges": "bytes",
-                "Last-Modified": http_date(obj.modified), **obj.metadata}
+        headers = {"ETag": obj.etag, "Accept-Ranges": "bytes",
+                   "Last-Modified": http_date(obj.modified), **obj.metadata}
+        if self.headers.get("Host", "").split(":")[0] == GCS_HOST:
+            headers["x-goog-generation"] = str(int(obj.modified * 1e6))
+        return headers
 
     def do_GET(self) -> None:
         bucket, key, query = self._target()
@@ -393,6 +413,8 @@ class _Handler(Handler):
             self._xml(412, "<Error><Code>PreconditionFailed</Code></Error>")
             return
         headers = self._object_headers(obj)
+        if not self.fake.read_etags:
+            del headers["ETag"]
         ranged = self.headers.get("Range")
         if not ranged:
             self._reply(200, obj.data, headers, trickle=True)
@@ -465,7 +487,8 @@ class _Handler(Handler):
             self._payload_mismatch()
             return
         obj = _Object(body, {header.lower(): value for header, value in self.headers.items()
-                             if header.lower().startswith("x-amz-meta-")})
+                             if header.lower().startswith("x-amz-meta-")},
+                      self.fake.weak_etags)
         if not self._store(bucket, key, obj):
             self._xml(412, "<Error><Code>PreconditionFailed</Code></Error>")
             return
@@ -484,7 +507,7 @@ class _Handler(Handler):
         if source is None:
             self._missing(source_key)
             return
-        obj = _Object(source.data, dict(source.metadata))
+        obj = _Object(source.data, dict(source.metadata), self.fake.weak_etags)
         if not self._store(bucket, key, obj):
             self._xml(412, "<Error><Code>PreconditionFailed</Code></Error>")
             return
@@ -534,7 +557,8 @@ class _Handler(Handler):
 
     def do_POST(self) -> None:
         bucket, key, query = self._target()
-        if self._admin(bucket, key, query) or self._expired() or self._throttled():
+        if (self._admin(bucket, key, query) or self._expired() or self._throttled() or
+                ("uploadId" in query and self._throttled("COMPLETE_UPLOAD"))):
             return
         body = self._body()
         if "uploads" in query:
@@ -569,6 +593,12 @@ class _Handler(Handler):
 
     def _complete(self, bucket: str, key: str, upload_id: str, body: bytes) -> None:
         root = ET.fromstring(body)
+        if (self.headers.get("Host", "").split(":")[0] == GCS_HOST and
+                any("Checksum" in element.tag for element in root.iter())):
+            self._xml(400, "<Error><Code>MalformedCompleteMultipartUploadRequest</Code><Message>"
+                           "The complete multipart upload request XML you provided was not well-formed "
+                           "or did not validate against our published schema.</Message></Error>")
+            return
         numbers = [int(element.text or "0") for element in root.iter() if element.tag.endswith("PartNumber")]
         with self.fake.lock:
             upload = self.fake.uploads.pop(upload_id, None)
@@ -587,7 +617,7 @@ class _Handler(Handler):
                 self._bad_digest()
                 return
             self.fake.count("CHECKSUM")
-        obj = _Object(data)
+        obj = _Object(data, weak=self.fake.weak_etags)
         if not self._store(bucket, key, obj):
             self._xml(412, "<Error><Code>PreconditionFailed</Code></Error>")
             return

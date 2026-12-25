@@ -103,10 +103,10 @@ onlyif duckdb
 statement error
 FROM read_avro('${__TEST_DIR__}/header_cut_in_count.avro')
 ----
-<slt:ignore>header: Cannot read map block count: File header<slt:ignore>
+<slt:ignore>Cannot read map block count<slt:ignore>
 
 
-# DUCKDB_ERROR: <slt:ignore>header: Cannot read map block count: File header<slt:ignore>
+# DUCKDB_ERROR: <slt:ignore>Cannot read map block count<slt:ignore>
 skipif duckdb
 statement error
 FROM read_avro('${__TEST_DIR__}/header_cut_in_count.avro')
@@ -119,10 +119,10 @@ onlyif duckdb
 statement error
 FROM read_avro('${__TEST_DIR__}/header_cut_in_byte_size.avro')
 ----
-<slt:ignore>header: Cannot read map block size: Cannot read file header: Cannot read map block count: File header<slt:ignore>
+<slt:ignore>Cannot read map block size<slt:ignore>
 
 
-# DUCKDB_ERROR: <slt:ignore>header: Cannot read map block size: Cannot read file header: Cannot read map block count: File header<slt:ignore>
+# DUCKDB_ERROR: <slt:ignore>Cannot read map block size<slt:ignore>
 skipif duckdb
 statement error
 FROM read_avro('${__TEST_DIR__}/header_cut_in_byte_size.avro')
@@ -135,10 +135,10 @@ onlyif duckdb
 statement error
 FROM read_avro('${__TEST_DIR__}/header_cut_in_key.avro')
 ----
-<slt:ignore>header: Cannot read map key: Cannot read string length: Cannot read file header: Cannot read map block size: Cannot read file header: Cannot read map block count: File header<slt:ignore>
+<slt:ignore>Cannot read map key: Cannot read string length<slt:ignore>
 
 
-# DUCKDB_ERROR: <slt:ignore>header: Cannot read map key: Cannot read string length: Cannot read file header: Cannot read map block size: Cannot read file header: Cannot read map block count: File header<slt:ignore>
+# DUCKDB_ERROR: <slt:ignore>Cannot read map key: Cannot read string length<slt:ignore>
 skipif duckdb
 statement error
 FROM read_avro('${__TEST_DIR__}/header_cut_in_key.avro')

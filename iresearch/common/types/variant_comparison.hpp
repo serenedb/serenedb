@@ -58,7 +58,7 @@ struct VariantNumberKey {
 	data_t number_class;
 	int64_t adjusted_exponent;
 	//! significant decimal digits ('0'..'9'), leading digit non-zero, trailing zeros stripped
-	string digits;
+	std::string digits;
 
 	bool operator==(const VariantNumberKey &other) const {
 		if (number_class != other.number_class) {

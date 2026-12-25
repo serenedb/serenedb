@@ -1,7 +1,9 @@
 #include "iresearch/parallel/task_executor.hpp"
-#include "iresearch/parallel/task_notifier.hpp"
+#include "iresearch/parallel/interrupt_listeners.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/main/client_context.hpp"
+
+#include <tuple>
 
 namespace duckdb {
 
@@ -10,7 +12,7 @@ namespace duckdb {
 //! depend on what the task itself does
 class TaskExecutorTask : public Task {
 public:
-	TaskExecutorTask(TaskExecutor &executor, unique_ptr<BaseExecutorTask> task_p)
+	TaskExecutorTask(TaskExecutor &executor, std::unique_ptr<BaseExecutorTask> task_p)
 	    : executor(executor), task(std::move(task_p)) {
 	}
 
@@ -23,7 +25,6 @@ public:
 		}
 		TaskExecutionResult result;
 		try {
-			TaskNotifier task_notifier {executor.context};
 			do {
 				result = task->ExecuteTaskStep();
 			} while (result == TaskExecutionResult::TASK_NOT_FINISHED && !TaskScheduler::ShouldYield(mode));
@@ -51,7 +52,7 @@ public:
 		throw InternalException("Tasks scheduled on a TaskExecutor cannot be rescheduled");
 	}
 
-	string TaskType() const override {
+	std::string TaskType() const override {
 		return task->TaskType();
 	}
 
@@ -61,7 +62,7 @@ public:
 	}
 
 	//! Hands the task back to a caller that could not start it
-	unique_ptr<BaseExecutorTask> Release() {
+	std::unique_ptr<BaseExecutorTask> Release() {
 		return std::move(task);
 	}
 
@@ -69,7 +70,7 @@ private:
 	//! Settles the executor's task counter on every exit path, so that a drain always terminates
 	class FinishGuard {
 	public:
-		FinishGuard(TaskExecutor &executor, unique_ptr<BaseExecutorTask> &task) : executor(executor), task(task) {
+		FinishGuard(TaskExecutor &executor, std::unique_ptr<BaseExecutorTask> &task) : executor(executor), task(task) {
 		}
 		~FinishGuard() {
 			if (!dismissed) {
@@ -84,7 +85,7 @@ private:
 
 	private:
 		TaskExecutor &executor;
-		unique_ptr<BaseExecutorTask> &task;
+		std::unique_ptr<BaseExecutorTask> &task;
 		bool dismissed = false;
 	};
 
@@ -104,14 +105,14 @@ private:
 
 private:
 	TaskExecutor &executor;
-	unique_ptr<BaseExecutorTask> task;
+	std::unique_ptr<BaseExecutorTask> task;
 };
 
 TaskExecutor::TaskExecutor(TaskScheduler &scheduler, TaskSchedulerType type_p)
     : scheduler(scheduler), type(type_p), token(scheduler.CreateProducer()) {
 }
 
-TaskExecutor::TaskExecutor(TaskScheduler &scheduler, shared_ptr<SchedulerAccount> account, TaskSchedulerType type_p)
+TaskExecutor::TaskExecutor(TaskScheduler &scheduler, std::shared_ptr<SchedulerAccount> account, TaskSchedulerType type_p)
     : scheduler(scheduler), type(type_p), token(scheduler.CreateProducer(std::move(account))) {
 }
 
@@ -151,11 +152,11 @@ bool TaskExecutor::IsCancelled() const {
 	return cancelled;
 }
 
-void TaskExecutor::ScheduleTask(unique_ptr<BaseExecutorTask> task) {
+void TaskExecutor::ScheduleTask(std::unique_ptr<BaseExecutorTask> task) {
 	// wrap before taking ownership of a slot, so that a failure to allocate the wrapper needs no rollback
-	shared_ptr<TaskExecutorTask> scheduled_task;
+	std::shared_ptr<TaskExecutorTask> scheduled_task;
 	try {
-		scheduled_task = make_shared_ptr<TaskExecutorTask>(*this, std::move(task));
+		scheduled_task = std::make_shared<TaskExecutorTask>(*this, std::move(task));
 	} catch (...) {
 		// the wrapper never took the task, which still has to be told that it will not run
 		if (task) {
@@ -167,7 +168,7 @@ void TaskExecutor::ScheduleTask(unique_ptr<BaseExecutorTask> task) {
 		throw;
 	}
 	{
-		const annotated_lock_guard<annotated_mutex> lock(token->producer_lock);
+		const absl::MutexLock lock(token->producer_lock);
 		++total_tasks;
 	}
 	try {
@@ -176,11 +177,11 @@ void TaskExecutor::ScheduleTask(unique_ptr<BaseExecutorTask> task) {
 		                      ? TaskSchedulerType::REGULAR
 		                      : type;
 		// hold on to our own reference, so that a task that fails to queue can still be retired
-		shared_ptr<Task> queued = scheduled_task;
+		std::shared_ptr<Task> queued = scheduled_task;
 		scheduler.Enqueue(*token, &queued, 1, pool, false);
 	} catch (...) {
 		{
-			const annotated_lock_guard<annotated_mutex> lock(token->producer_lock);
+			const absl::MutexLock lock(token->producer_lock);
 			// We failed to schedule the task, so we decrement the total number of tasks, instead of incrementing
 			// completed tasks count.
 			--total_tasks;
@@ -191,17 +192,17 @@ void TaskExecutor::ScheduleTask(unique_ptr<BaseExecutorTask> task) {
 	}
 }
 
-bool TaskExecutor::StartTask(unique_ptr<BaseExecutorTask> &task) {
-	auto started = make_shared_ptr<TaskExecutorTask>(*this, std::move(task));
+bool TaskExecutor::StartTask(std::unique_ptr<BaseExecutorTask> &task) {
+	auto started = std::make_shared<TaskExecutorTask>(*this, std::move(task));
 	{
-		const annotated_lock_guard<annotated_mutex> lock(token->producer_lock);
+		const absl::MutexLock lock(token->producer_lock);
 		++total_tasks;
 	}
 	if (scheduler.StartBlockingTask(started)) {
 		return true;
 	}
 	{
-		const annotated_lock_guard<annotated_mutex> lock(token->producer_lock);
+		const absl::MutexLock lock(token->producer_lock);
 		--total_tasks;
 		token->producer_cv.SignalAll();
 	}
@@ -209,14 +210,14 @@ bool TaskExecutor::StartTask(unique_ptr<BaseExecutorTask> &task) {
 	return false;
 }
 
-void TaskExecutor::ScheduleTask(unique_ptr<BaseExecutorTask> task, idx_t limit) {
+void TaskExecutor::ScheduleTask(std::unique_ptr<BaseExecutorTask> task, idx_t limit) {
 	D_ASSERT(limit != 0);
 	DrainTasks(limit);
 	ScheduleTask(std::move(task));
 }
 
 void TaskExecutor::FinishTask() {
-	const annotated_lock_guard<annotated_mutex> lk(token->producer_lock);
+	const absl::MutexLock lk(token->producer_lock);
 	++completed_tasks;
 	token->producer_cv.SignalAll();
 }
@@ -224,22 +225,22 @@ void TaskExecutor::FinishTask() {
 void TaskExecutor::WaitForProgress() {
 	static constexpr auto WAIT = absl::Milliseconds(1);
 	TaskScheduler::BlockingScope blocking;
-	annotated_unique_lock<annotated_mutex> lk(token->producer_lock);
-	token->producer_cv.WaitWithTimeout(lk.mutex(), WAIT);
+	absl::MutexLock lk(token->producer_lock);
+	token->producer_cv.WaitWithTimeout(&token->producer_lock, WAIT);
 }
 
 void TaskExecutor::DrainTasks(idx_t limit) {
 	// wait for all active tasks to finish, executing queued tasks on this thread where possible
-	shared_ptr<Task> task_from_producer;
+	std::shared_ptr<Task> task_from_producer;
 	while (true) {
 		{
-			annotated_unique_lock<annotated_mutex> lk(token->producer_lock);
+			absl::MutexLock lk(token->producer_lock);
 			if (total_tasks - completed_tasks < limit) {
 				break;
 			}
 			if (!scheduler.GetTaskFromProducerLocked(*token, task_from_producer)) {
 				TaskScheduler::BlockingScope blocking;
-				token->producer_cv.Wait(lk.mutex());
+				token->producer_cv.Wait(&token->producer_lock);
 				continue;
 			}
 		}
@@ -262,6 +263,37 @@ void TaskExecutor::WorkOnTasks() {
 	}
 }
 
+bool TaskExecutor::WorkOnTasks(InterruptListeners *interrupts) {
+	InterruptFlag interrupted(interrupts, token->producer_lock);
+	std::shared_ptr<Task> task;
+	while (true) {
+		{
+			absl::MutexLock lk(token->producer_lock);
+			if (total_tasks == completed_tasks) {
+				break;
+			}
+			if (interrupted.Raised()) {
+				return false;
+			}
+			if (!scheduler.GetTaskFromProducerLocked(*token, task)) {
+				const auto epoch = token->epoch;
+				const auto progressed = [&]() ABSL_EXCLUSIVE_LOCKS_REQUIRED(token->producer_lock) {
+					return total_tasks == completed_tasks || token->epoch != epoch || interrupted.Raised();
+				};
+				TaskScheduler::BlockingScope blocking;
+				token->producer_lock.Await(absl::Condition(&progressed));
+				continue;
+			}
+		}
+		std::ignore = task->Execute(TaskExecutionMode::PROCESS_ALL);
+		task.reset();
+	}
+	if (HasError()) {
+		ThrowError();
+	}
+	return true;
+}
+
 void TaskExecutor::Join() {
 	DrainTasks();
 }
@@ -272,7 +304,7 @@ void TaskExecutor::CancelAndDrain() {
 	DrainTasks();
 }
 
-bool TaskExecutor::GetTask(shared_ptr<Task> &task) {
+bool TaskExecutor::GetTask(std::shared_ptr<Task> &task) {
 	return scheduler.GetTaskFromProducer(*token, task);
 }
 

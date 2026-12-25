@@ -32,8 +32,12 @@ CREATE INDEX vidr_idx ON vidr_v USING inverted(id, body vidr_en) WITH (compactio
 statement count 1
 DELETE FROM vidr.${__DATABASE__}.t WHERE id = 2;
 
+statement ok
+REINDEX INDEX vidr_idx;
+
+
 query
-SELECT action, files_added, files_changed FROM sdb_reindex('vidr_idx');
+SELECT action, files_added, files_changed FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'vidr_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed
 delta	0	1
@@ -41,8 +45,12 @@ delta	0	1
 statement count 1
 UPDATE vidr.${__DATABASE__}.t SET body = 'pudge alpha prime' WHERE id = 1;
 
+statement ok
+REINDEX INDEX vidr_idx;
+
+
 query
-SELECT action FROM sdb_reindex('vidr_idx');
+SELECT action FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'vidr_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action
 delta
@@ -99,8 +107,13 @@ count
 0
 
 connection after_crash
+statement ok
+REINDEX INDEX vidr_idx;
+
+
+connection after_crash
 query
-SELECT * FROM sdb_reindex('vidr_idx');
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'vidr_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 up_to_date	0	0	0	0
@@ -110,8 +123,13 @@ statement count 2
 DELETE FROM vidr.${__DATABASE__}.t WHERE id IN (3, 4);
 
 connection after_crash
+statement ok
+REINDEX INDEX vidr_idx;
+
+
+connection after_crash
 query
-SELECT action FROM sdb_reindex('vidr_idx');
+SELECT action FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'vidr_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action
 delta

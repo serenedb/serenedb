@@ -1,0 +1,31 @@
+control substitution on
+
+statement ok
+CREATE SECRET minio (
+  TYPE s3,
+  KEY_ID '${MINIO_ACCESS_KEY}',
+  SECRET '${MINIO_SECRET_KEY}',
+  ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',
+  URL_STYLE 'path',
+  USE_SSL false
+);
+
+statement ok
+SET GLOBAL http_retries = 0;
+
+# The first part fails while the next one is being handed over.
+statement ok
+SET sdb_faults = 'async_write_fails_during_handover';
+
+statement error HTTP 404
+COPY (SELECT repeat('x', 1000) AS v FROM range(40000)) TO 's3://no-such-bucket/refused.csv' (FORMAT csv);
+
+# With a bucket to write to, every part waits for the one before it and none fails.
+statement count 12000
+COPY (SELECT repeat('x', 1000) AS v FROM range(12000)) TO 's3://${MINIO_BUCKET}/${__DATABASE__}_accepted.csv' (FORMAT csv);
+
+query
+SELECT count(*), sum(length(v)) FROM read_csv('s3://${MINIO_BUCKET}/${__DATABASE__}_accepted.csv', header = false) AS t(v);
+----
+count	sum
+12000	12000000

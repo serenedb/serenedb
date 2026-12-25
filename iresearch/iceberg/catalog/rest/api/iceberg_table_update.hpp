@@ -37,21 +37,21 @@ struct IcebergCommitState {
 public:
 	IcebergCommitState(const IcebergTable &table_info, ClientContext &context);
 	void RefreshFromTable();
-	void LoadExistingManifests(DatabaseInstance &db, vector<IcebergManifestListEntry> &&existing_manifests);
+	void LoadExistingManifests(DatabaseInstance &db, std::vector<IcebergManifestListEntry> &&existing_manifests);
 
 public:
 	const IcebergTable &table_info;
 	optional_ptr<const IcebergSnapshot> latest_snapshot;
 	//! Snapshot(s) created in this commit
-	vector<IcebergSnapshot> created_snapshots;
+	std::vector<IcebergSnapshot> created_snapshots;
 	int64_t next_sequence_number;
 	int64_t next_row_id = 0;
 
 	ClientContext &context;
-	vector<string> created_metadata_files;
+	std::vector<std::string> created_metadata_files;
 
 	//! All the 'manifest_file' entries we will write to the new manifest list
-	vector<IcebergManifestListEntry> manifests;
+	std::vector<IcebergManifestListEntry> manifests;
 	rest_api_objects::CommitTableRequest table_change;
 };
 

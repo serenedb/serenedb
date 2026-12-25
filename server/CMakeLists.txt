@@ -19,21 +19,24 @@ target_link_libraries(
         snappy
 )
 
-target_include_directories(sereneserver PUBLIC ${CMAKE_SOURCE_DIR}/server)
+target_include_directories(
+    sereneserver
+    PUBLIC
+        ${CMAKE_SOURCE_DIR}/server
+        ${CMAKE_SOURCE_DIR}/third_party/postgres-cmake/server
+)
 
 add_subdirectory(app)
 add_subdirectory(backup)
 add_subdirectory(catalog)
 add_subdirectory(connector)
 add_subdirectory(docs)
-add_subdirectory(formats)
 add_subdirectory(jobs)
 add_subdirectory(network)
 add_subdirectory(otel)
 add_subdirectory(pg)
 add_subdirectory(query)
 add_subdirectory(replication)
-add_subdirectory(runtime)
 add_subdirectory(storage)
 add_subdirectory(search)
 
@@ -58,14 +61,20 @@ if(SDB_EMBEDDED_DOCS)
     target_link_libraries(serenedb PRIVATE serene_docs_index)
     sdb_build_docs_index(serenedb)
 endif()
-add_custom_command(
-    TARGET serenedb
-    POST_BUILD
-    COMMAND
-        ${CMAKE_COMMAND} -E create_symlink serenedb
-        $<TARGET_FILE_DIR:serenedb>/serened
-    VERBATIM
-)
+set(aliases serened)
+if(SDB_BENCH_MICRO)
+    list(APPEND aliases search-benchmark-game-build search-benchmark-game-query)
+endif()
+foreach(alias IN LISTS aliases)
+    add_custom_command(
+        TARGET serenedb
+        POST_BUILD
+        COMMAND
+            ${CMAKE_COMMAND} -E create_symlink serenedb
+            $<TARGET_FILE_DIR:serenedb>/${alias}
+        VERBATIM
+    )
+endforeach()
 include(Licenses)
 cmake_language(DEFER DIRECTORY ${serenedb_SOURCE_DIR} CALL sdb_licenses)
 

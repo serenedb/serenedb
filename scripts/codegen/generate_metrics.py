@@ -16,7 +16,7 @@ OUTPUT_LIST = "iresearch/main/profiler/metrics_manager.gen.inc"
 CPP_TYPE_MAP = {
     "double": "double",
     "uint64": "uint64_t",
-    "string": "string",
+    "string": "std::string",
     "map": "Value",
 }
 

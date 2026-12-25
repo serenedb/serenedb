@@ -15,8 +15,8 @@ struct ConstantOrNullBindData : public FunctionData {
 	Value value;
 
 public:
-	unique_ptr<FunctionData> Copy() const override {
-		return make_uniq<ConstantOrNullBindData>(value);
+	std::unique_ptr<FunctionData> Copy() const override {
+		return std::make_unique<ConstantOrNullBindData>(value);
 	}
 
 	bool Equals(const FunctionData &other_p) const override {
@@ -70,14 +70,14 @@ static void ConstantOrNullFunction(DataChunk &args, ExpressionState &state, Vect
 	}
 }
 
-unique_ptr<FunctionData> ConstantOrNullBind(BindScalarFunctionInput &input) {
+std::unique_ptr<FunctionData> ConstantOrNullBind(BindScalarFunctionInput &input) {
 	auto &arguments = input.GetArguments();
 	auto &function = input.GetBoundFunction();
 
 	auto value = input.GetConstant(0);
 	D_ASSERT(arguments.size() >= 2);
 	function.SetReturnType(arguments[0]->GetReturnType());
-	return make_uniq<ConstantOrNullBindData>(std::move(value));
+	return std::make_unique<ConstantOrNullBindData>(std::move(value));
 }
 
 } // namespace

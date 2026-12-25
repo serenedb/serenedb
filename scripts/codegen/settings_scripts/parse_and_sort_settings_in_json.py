@@ -3,9 +3,11 @@ from . import config
 from .config import Setting, SettingsList
 
 
-def sort_json_data(path):
-    with open(path, 'r') as file:
-        data = json.load(file)
+def sort_json_data(paths):
+    data = []
+    for path in paths:
+        with open(path, 'r') as file:
+            data.extend(json.load(file))
     return sorted(data, key=lambda x: x['name'])
 
 
@@ -23,6 +25,7 @@ def add_all_settings_to_global_list():
         'aliases',
         'default_scope',
         'default_value',
+        'default_function',
         'conditional_defaults',
         'is_debug',
         'is_deprecated',
@@ -34,7 +37,7 @@ def add_all_settings_to_global_list():
     ]
 
     clear_global_settings_list()
-    json_data = sort_json_data(config.JSON_PATH)
+    json_data = sort_json_data(config.JSON_PATHS)
     # store all the settings in the SettingsList
     for entry in json_data:
         for field_entry in entry:
@@ -54,6 +57,8 @@ def add_all_settings_to_global_list():
             aliases=entry.get('aliases', []),
             default_scope=entry.get('default_scope', None),
             default_value=entry.get('default_value', None),
+            has_default='default_value' in entry,
+            default_function=entry.get('default_function', False),
             conditional_defaults=entry.get('conditional_defaults', None),
             is_debug=entry.get('is_debug', False),
             is_deprecated=entry.get('is_deprecated', False),

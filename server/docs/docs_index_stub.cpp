@@ -26,4 +26,6 @@ namespace sdb::docs {
 
 [[gnu::weak]] std::span<const IndexFile> GetObjectsIndex() { return {}; }
 
+[[gnu::weak]] std::span<const Redirect> GetRedirects() { return {}; }
+
 }  // namespace sdb::docs

@@ -10,10 +10,10 @@
 
 #include "iresearch/common/atomic.hpp"
 #include "iresearch/logging/logging.hpp"
-#include "iresearch/common/mutex.hpp"
+#include <absl/synchronization/mutex.h>
 #include "iresearch/common/optional_idx.hpp"
 #include "iresearch/common/types.hpp"
-#include "iresearch/common/unordered_set.hpp"
+#include "iresearch/utils/containers/node_hash_set.hpp"
 #include "iresearch/common/serializer/write_stream.hpp"
 #include "iresearch/common/serializer/buffered_file_writer.hpp"
 
@@ -67,10 +67,10 @@ public:
 	}
 	DUCKDB_API virtual ~LogStorage() = default;
 
-	virtual const string GetStorageName() = 0;
+	virtual const std::string GetStorageName() = 0;
 
-	static vector<LogicalType> GetSchema(LoggingTargetTable table);
-	static vector<Identifier> GetColumnNames(LoggingTargetTable table);
+	static std::vector<LogicalType> GetSchema(LoggingTargetTable table);
+	static std::vector<Identifier> GetColumnNames(LoggingTargetTable table);
 
 	//! WRITING
 	DUCKDB_API virtual void WriteLogEntry(timestamp_t timestamp, LogLevel level, std::string_view log_type,
@@ -86,14 +86,14 @@ public:
 		return false;
 	}
 	// Reading interface 1: basic single-threaded scan
-	DUCKDB_API virtual unique_ptr<LogStorageScanState> CreateScanState(LoggingTargetTable table) const;
+	DUCKDB_API virtual std::unique_ptr<LogStorageScanState> CreateScanState(LoggingTargetTable table) const;
 	DUCKDB_API virtual bool Scan(LogStorageScanState &state, DataChunk &result) const;
 	DUCKDB_API virtual void InitializeScan(LogStorageScanState &state) const;
 	//! The number of rows a scan of the table produces, if known (used for progress reporting)
 	DUCKDB_API virtual optional_idx GetScanRowCount(LoggingTargetTable table) const;
 
 	// Reading interface 2: using bind_replace
-	DUCKDB_API virtual unique_ptr<TableRef> BindReplace(ClientContext &context, TableFunctionBindInput &input,
+	DUCKDB_API virtual std::unique_ptr<TableRef> BindReplace(ClientContext &context, TableFunctionBindInput &input,
 	                                                    LoggingTargetTable table);
 
 	//! CONFIGURATION
@@ -150,7 +150,7 @@ protected:
 
 	//! lock to be used by this class and child classes to ensure thread safety TODO: maybe remove and delegate
 	//! thread-safety to LogManager?
-	mutable mutex lock;
+	mutable absl::Mutex lock;
 	//! Switches between using false = use LoggingTargetTable::ALL_LOGS, true = use LoggingTargetTable::LOG_ENTRIES +
 	//! LoggingTargetTable::CONTEXTS
 	bool normalize_contexts = true;
@@ -162,13 +162,13 @@ private:
 	void WriteLoggingContext(const RegisteredLoggingContext &context);
 
 	//! The currently registered RegisteredLoggingContext's
-	unordered_set<idx_t> registered_contexts;
+	irs::containers::NodeHashSet<idx_t> registered_contexts;
 	//! Configuration for buffering
 	idx_t buffer_limit = 0;
 	//! Debug option for testing buffering behaviour
 	bool only_flush_on_full_buffer = false;
 	//! The buffers used for each table
-	map<LoggingTargetTable, unique_ptr<DataChunk>> buffers;
+	std::map<LoggingTargetTable, std::unique_ptr<DataChunk>> buffers;
 	//! This flag is set whenever a new context_is written to the entry buffer. It means that the next flush of
 	//! LoggingTargetTable::LOG_ENTRIES also requires a flush of LoggingTargetTable::LOG_CONTEXTS
 	bool flush_contexts_on_next_entry_flush = false;
@@ -202,11 +202,11 @@ protected:
 	/// Helper functions
 
 	//! To be called by child classed to register the CSV writers used to write to.
-	void RegisterWriter(LoggingTargetTable table, unique_ptr<CSVWriter> writer);
+	void RegisterWriter(LoggingTargetTable table, std::unique_ptr<CSVWriter> writer);
 	//! Returns the writer for a table
 	CSVWriter &GetWriter(LoggingTargetTable table);
 	//! Configure a CSV writer by initializing its settings with the `writer_options` and `reader_options` settings
-	void SetWriterConfigs(CSVWriter &Writer, vector<Identifier> column_names);
+	void SetWriterConfigs(CSVWriter &Writer, std::vector<Identifier> column_names);
 	//! Allows child classes to manipulate options
 	CSVWriterOptions &GetCSVWriterOptions();
 	//! Allows child classes to manipulate options
@@ -221,14 +221,14 @@ private:
 	void InitializeCastChunk(LoggingTargetTable table);
 
 	//! The cast buffers used to cast from the original types to the VARCHAR types ready to write to CSV format
-	map<LoggingTargetTable, unique_ptr<DataChunk>> cast_buffers;
+	std::map<LoggingTargetTable, std::unique_ptr<DataChunk>> cast_buffers;
 	//! The writers to be registered by child classes
-	map<LoggingTargetTable, unique_ptr<CSVWriter>> writers;
+	std::map<LoggingTargetTable, std::unique_ptr<CSVWriter>> writers;
 
 	//! CSV Options to initialize the CSVWriters with. TODO: cleanup, this is now a little bit of a mixed bag of
 	//! settings
-	unique_ptr<CSVWriterOptions> writer_options;
-	unique_ptr<CSVReaderOptions> reader_options;
+	std::unique_ptr<CSVWriterOptions> writer_options;
+	std::unique_ptr<CSVReaderOptions> reader_options;
 };
 
 //! Implements a stdout-based log storage using log lines written in CSV format to allow for easy parsing of the log
@@ -238,7 +238,7 @@ public:
 	explicit StdOutLogStorage(DatabaseInstance &db);
 	~StdOutLogStorage() override;
 
-	const string GetStorageName() override {
+	const std::string GetStorageName() override {
 		return "StdOutLogStorage";
 	}
 
@@ -258,16 +258,18 @@ public:
 	explicit FileLogStorage(DatabaseInstance &db);
 	~FileLogStorage() override;
 
-	const string GetStorageName() override {
+	const std::string GetStorageName() override {
 		return "FileLogStorage";
 	}
+
+	static void VerifyPath(const std::string &path);
 
 	/// Implement LogStorage interface
 
 	//! Truncates the csv files
 	void Truncate() override;
 	//! Bind replace function to scan the different tables
-	unique_ptr<TableRef> BindReplace(ClientContext &context, TableFunctionBindInput &input,
+	std::unique_ptr<TableRef> BindReplace(ClientContext &context, TableFunctionBindInput &input,
 	                                 LoggingTargetTable table) override;
 
 protected:
@@ -284,12 +286,12 @@ private:
 	//! Initialize the csv file for `table`
 	void InitializeFile(DatabaseInstance &db, LoggingTargetTable table);
 	//! Initialize the filewriter to be passed to the CSVWriter
-	static unique_ptr<BufferedFileWriter> InitializeFileWriter(DatabaseInstance &db, const string &path);
+	static std::unique_ptr<BufferedFileWriter> InitializeFileWriter(DatabaseInstance &db, const std::string &path);
 	//! Ensures the table is initialized, used in lazy initialization. If already initialized this will NOP
 	void Initialize(LoggingTargetTable table);
 	//! Internal helper function to handle the BindReplace generation
-	unique_ptr<TableRef> BindReplaceInternal(ClientContext &context, TableFunctionBindInput &input, const string &path,
-	                                         const string &select_clause, const string &csv_columns);
+	std::unique_ptr<TableRef> BindReplaceInternal(ClientContext &context, TableFunctionBindInput &input, const std::string &path,
+	                                         const std::string &select_clause, const std::string &csv_columns);
 
 	//! DB reference to get the DB filesystem
 	DatabaseInstance &db;
@@ -297,21 +299,21 @@ private:
 	//! Writer for a table
 	struct TableWriter {
 		//! Passed as WriteStreams to the CSVWriter in the base class
-		unique_ptr<BufferedFileWriter> file_writer;
+		std::unique_ptr<BufferedFileWriter> file_writer;
 		//! Path to initialize the file_writer from
-		string path;
+		std::string path;
 		//! Whether the file_writer has been (lazily) initialized
 		bool initialized = false;
 	};
 
 	//! The table info per table
-	map<LoggingTargetTable, TableWriter> tables;
+	std::map<LoggingTargetTable, TableWriter> tables;
 
 	//! Base path to generate the file paths from
-	string base_path;
+	std::string base_path;
 
 private:
-	void SetPaths(const string &base_path);
+	void SetPaths(const std::string &base_path);
 };
 
 //! State for scanning the in memory buffers
@@ -330,13 +332,13 @@ public:
 	explicit InMemoryLogStorage(DatabaseInstance &db);
 	~InMemoryLogStorage() override;
 
-	const string GetStorageName() override {
+	const std::string GetStorageName() override {
 		return "InMemoryLogStorage";
 	}
 
 	//! Implement LogStorage Single-threaded scan interface
 	bool CanScan(LoggingTargetTable table) override;
-	unique_ptr<LogStorageScanState> CreateScanState(LoggingTargetTable table) const override;
+	std::unique_ptr<LogStorageScanState> CreateScanState(LoggingTargetTable table) const override;
 	bool Scan(LogStorageScanState &state, DataChunk &result) const override;
 	void InitializeScan(LogStorageScanState &state) const override;
 	optional_idx GetScanRowCount(LoggingTargetTable table) const override;
@@ -353,7 +355,7 @@ private:
 	//! Helper function to get the buffer
 	ColumnDataCollection &GetBuffer(LoggingTargetTable table) const;
 
-	map<LoggingTargetTable, unique_ptr<ColumnDataCollection>> log_storage_buffers;
+	std::map<LoggingTargetTable, std::unique_ptr<ColumnDataCollection>> log_storage_buffers;
 };
 
 } // namespace duckdb

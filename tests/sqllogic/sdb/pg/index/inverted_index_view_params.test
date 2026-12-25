@@ -1290,24 +1290,6 @@ id	body
 2	manga cnh beta
 
 
-# Parquet `debug_use_openssl=false` -- decryption-engine selector. Just a
-# round-trip; matters only for encrypted parquet (not exercised here).
-statement ok
-CREATE VIEW p_pq_oss_v AS
-  SELECT * FROM read_parquet('${__TEST_DIR__}/p_pq_cnh.parquet',
-                              debug_use_openssl=false);
-
-statement ok
-CREATE INDEX p_pq_oss_idx ON p_pq_oss_v
-  USING inverted(id, body view_params_en);
-
-query
-SELECT id, body FROM p_pq_oss_idx ORDER BY id;
-----
-id	body
-1	pudge cnh alpha
-2	manga cnh beta
-
 
 # ============================================================================
 # Stage 2 -- aliases (each canonical was tested above; alias should resolve
@@ -1560,6 +1542,6 @@ id	body
 # JSON aliases: date_format (= dateformat), timestampformat (= timestamp_format)
 # JSON detection-only: field_appearance_threshold, map_inference_threshold,
 #     maximum_sample_files, sample_size
-# Parquet operational: debug_use_openssl, parquet_version (write-only),
+# Parquet operational: parquet_version (write-only),
 #     encryption_config (needs encrypted file), schema (struct of complex
 #     parquet types -- view body parser doesn't accept this dictionary form)

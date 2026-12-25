@@ -13,7 +13,6 @@
 #include "iresearch/function/scalar/struct_utils.hpp"
 #include "iresearch/storage/statistics/base_statistics.hpp"
 #include "iresearch/planner/expression/list.hpp"
-#include "iresearch/main/settings.hpp"
 #include "iresearch/function/cast/cast_function_set.hpp"
 #include "iresearch/common/type_visitor.hpp"
 #include "iresearch/function/variant/variant_shredding.hpp"
@@ -21,7 +20,7 @@
 namespace duckdb {
 
 ExpressionExecutor::ExpressionExecutor(ClientContext &context) : context(&context) {
-	debug_vector_verification = Settings::Get<DebugVerifyVectorSetting>(context);
+	debug_vector_verification = ArmedDebugVectorVerification();
 }
 
 ExpressionExecutor::ExpressionExecutor(ClientContext &context, const Expression *expression)
@@ -35,7 +34,7 @@ ExpressionExecutor::ExpressionExecutor(ClientContext &context, const Expression 
 	AddExpression(expression);
 }
 
-ExpressionExecutor::ExpressionExecutor(ClientContext &context, const vector<unique_ptr<Expression>> &exprs)
+ExpressionExecutor::ExpressionExecutor(ClientContext &context, const std::vector<std::unique_ptr<Expression>> &exprs)
     : ExpressionExecutor(context) {
 	D_ASSERT(exprs.size() > 0);
 	for (auto &expr : exprs) {
@@ -52,7 +51,7 @@ ExpressionExecutor::ExpressionExecutor(ExpressionState &parent_p, const Expressi
 	AddExpression(expression);
 }
 
-ExpressionExecutor::ExpressionExecutor(const vector<unique_ptr<Expression>> &exprs) : context(nullptr) {
+ExpressionExecutor::ExpressionExecutor(const std::vector<std::unique_ptr<Expression>> &exprs) : context(nullptr) {
 	D_ASSERT(exprs.size() > 0);
 	for (auto &expr : exprs) {
 		AddExpression(*expr);
@@ -82,7 +81,7 @@ Allocator &ExpressionExecutor::GetAllocator() {
 
 void ExpressionExecutor::AddExpression(const Expression &expr) {
 	expressions.push_back(&expr);
-	states.push_back(make_uniq<ExpressionExecutorState>());
+	states.push_back(std::make_unique<ExpressionExecutorState>());
 	if (HasContext()) {
 		RootState(states.size() - 1);
 	}
@@ -174,7 +173,7 @@ static bool TryFoldNestedValue(ClientContext &context, const Expression &expr, V
 		return false;
 	}
 	auto &children = function.GetChildren();
-	vector<Value> values;
+	std::vector<Value> values;
 	values.reserve(children.size());
 	for (auto &child : children) {
 		if (child->GetExpressionClass() == ExpressionClass::BOUND_CONSTANT) {
@@ -399,7 +398,7 @@ void ExpressionExecutor::Verify(const Expression &expr, Vector &vector, idx_t co
 #endif
 }
 
-unique_ptr<ExpressionState> ExpressionExecutor::InitializeState(const Expression &expr,
+std::unique_ptr<ExpressionState> ExpressionExecutor::InitializeState(const Expression &expr,
                                                                 ExpressionExecutorState &state) {
 	StackDepth::Check();
 	switch (expr.GetExpressionClass()) {
@@ -564,7 +563,7 @@ idx_t ExpressionExecutor::DefaultSelect(const Expression &expr, ExpressionState 
 	}
 }
 
-vector<unique_ptr<ExpressionExecutorState>> &ExpressionExecutor::GetStates() {
+std::vector<std::unique_ptr<ExpressionExecutorState>> &ExpressionExecutor::GetStates() {
 	return states;
 }
 

@@ -129,7 +129,9 @@ class ScriptedMapping final : public duckdb::MemoryMappedFile {
       ::mmap(nullptr, Reserved(bytes), PROT_READ | PROT_WRITE,
              MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
     SDB_ENSURE(mapped != MAP_FAILED, "ScriptedMapping: mmap failed");
+#ifdef MADV_NOHUGEPAGE
     ::madvise(mapped, Reserved(bytes), MADV_NOHUGEPAGE);
+#endif
     return static_cast<duckdb::data_ptr_t>(mapped);
   }
   void Load(uint64_t first, uint64_t end) noexcept {
@@ -149,15 +151,16 @@ class ScriptedFileSystem final : public HookFileSystem {
  public:
   using HookFileSystem::HookFileSystem;
 
-  duckdb::shared_ptr<duckdb::InputFile> OpenBlockFile(
-    const std::string& /*path*/) final {
+  std::shared_ptr<duckdb::InputFile> OpenBlockFile(
+    const std::string& /*path*/,
+    duckdb::optional_ptr<const duckdb::WrittenFile> /*written*/) final {
     return nullptr;
   }
-  duckdb::unique_ptr<duckdb::MemoryMappedFile> MemoryMapFile(
+  std::unique_ptr<duckdb::MemoryMappedFile> MemoryMapFile(
     const duckdb::OpenFileInfo& path, duckdb::FileOpenFlags /*flags*/,
     const duckdb::MMapOptions& /*options*/,
     duckdb::optional_ptr<duckdb::FileOpener> /*opener*/) final {
-    auto mapping = duckdb::make_uniq<ScriptedMapping>(
+    auto mapping = std::make_unique<ScriptedMapping>(
       irs::ReadWhole<irs::bstring>(duckdb::QueryContext{}, *this, path.path));
     mapped = mapping.get();
     return mapping;

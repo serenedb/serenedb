@@ -14,9 +14,8 @@ struct SetSelectionVectorSelect {
 	using CHILD_TYPE = int64_t;
 
 	static void SetSelectionVector(SelectionVector &selection_vector, ValidityMask &validity_mask,
-	                               const ValidityMask &input_validity, const VectorIterator<int64_t> &child_data,
-	                               idx_t child_idx, idx_t &target_offset, idx_t selection_offset, idx_t input_offset,
-	                               idx_t target_length) {
+	                               const VectorIterator<int64_t> &child_data, idx_t child_idx, idx_t &target_offset,
+	                               idx_t selection_offset, idx_t input_offset, idx_t target_length) {
 		auto child_entry = child_data[selection_offset + child_idx];
 		int64_t sel_idx = -1;
 		if (child_entry.IsValid()) {
@@ -29,9 +28,6 @@ struct SetSelectionVectorSelect {
 		if (sel_idx >= 0 && sel_idx < UnsafeNumericCast<int64_t>(target_length)) {
 			auto sel_idx_unsigned = UnsafeNumericCast<idx_t>(sel_idx);
 			selection_vector.set_index(target_offset, input_offset + sel_idx_unsigned);
-			if (!input_validity.RowIsValid(input_offset + sel_idx_unsigned)) {
-				validity_mask.SetInvalid(target_offset);
-			}
 		} else {
 			selection_vector.set_index(target_offset, 0);
 			validity_mask.SetInvalid(target_offset);
@@ -49,9 +45,8 @@ struct SetSelectionVectorWhere {
 	using CHILD_TYPE = bool;
 
 	static void SetSelectionVector(SelectionVector &selection_vector, ValidityMask &validity_mask,
-	                               const ValidityMask &input_validity, const VectorIterator<bool> &child_data,
-	                               idx_t child_idx, idx_t &target_offset, idx_t selection_offset, idx_t input_offset,
-	                               idx_t target_length) {
+	                               const VectorIterator<bool> &child_data, idx_t child_idx, idx_t &target_offset,
+	                               idx_t selection_offset, idx_t input_offset, idx_t target_length) {
 		auto child_val = child_data[selection_offset + child_idx];
 		if (!child_val.GetValue()) {
 			return;
@@ -65,10 +60,6 @@ struct SetSelectionVectorWhere {
 		}
 
 		selection_vector.set_index(target_offset, input_offset + child_idx);
-		if (!input_validity.RowIsValid(input_offset + child_idx)) {
-			validity_mask.SetInvalid(target_offset);
-		}
-
 		target_offset++;
 	}
 
@@ -97,7 +88,6 @@ void ListSelectFunction(const DataChunk &args, ExpressionState &state, Vector &r
 	auto &selection_entry = ListVector::GetChild(selection_list);
 	auto input_lists_data = list.Values<list_entry_t>();
 	auto &input_entry = ListVector::GetChild(list);
-	auto &input_validity = FlatVector::Validity(input_entry);
 	auto selection_entry_data = selection_entry.Values<typename OP::CHILD_TYPE>();
 
 	idx_t result_length = 0;
@@ -148,8 +138,8 @@ void ListSelectFunction(const DataChunk &args, ExpressionState &state, Vector &r
 			if (!selection_entry_data[selection_offset + child_idx].IsValid()) {
 				throw InvalidInputException("NULLs are not allowed as list elements in the second input parameter.");
 			}
-			OP::SetSelectionVector(result_selection_vec, entry_validity_mask, input_validity, selection_entry_data,
-			                       child_idx, offset, selection_offset, input_offset, input_length);
+			OP::SetSelectionVector(result_selection_vec, entry_validity_mask, selection_entry_data, child_idx, offset,
+			                       selection_offset, input_offset, input_length);
 		}
 		result_data.WriteValue(list_entry_t(entry_offset, offset - entry_offset));
 	}
@@ -159,7 +149,7 @@ void ListSelectFunction(const DataChunk &args, ExpressionState &state, Vector &r
 		result_entry.Slice(input_entry, result_selection_vec, offset);
 		result_entry.Flatten();
 
-		FlatVector::SetValidity(result_entry, entry_validity_mask);
+		FlatVector::ValidityMutable(result_entry).Combine(entry_validity_mask, offset);
 	}
 }
 

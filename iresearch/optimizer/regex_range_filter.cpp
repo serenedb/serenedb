@@ -15,7 +15,7 @@
 
 namespace duckdb {
 
-unique_ptr<LogicalOperator> RegexRangeFilter::Rewrite(unique_ptr<LogicalOperator> op) {
+std::unique_ptr<LogicalOperator> RegexRangeFilter::Rewrite(std::unique_ptr<LogicalOperator> op) {
 	for (idx_t child_idx = 0; child_idx < op->children.size(); child_idx++) {
 		op->children[child_idx] = Rewrite(std::move(op->children[child_idx]));
 	}
@@ -24,7 +24,7 @@ unique_ptr<LogicalOperator> RegexRangeFilter::Rewrite(unique_ptr<LogicalOperator
 		return op;
 	}
 
-	auto new_filter = make_uniq<LogicalFilter>();
+	auto new_filter = std::make_unique<LogicalFilter>();
 
 	for (auto &expr : op->expressions) {
 		if (expr->GetExpressionType() == ExpressionType::BOUND_FUNCTION) {
@@ -38,11 +38,11 @@ unique_ptr<LogicalOperator> RegexRangeFilter::Rewrite(unique_ptr<LogicalOperator
 			}
 			auto filter_left = BoundComparisonExpression::Create(
 			    ExpressionType::COMPARE_GREATERTHANOREQUALTO, func.GetChildren()[0]->Copy(),
-			    make_uniq<BoundConstantExpression>(Value::BLOB_RAW(info.range_min)));
+			    std::make_unique<BoundConstantExpression>(Value::BLOB_RAW(info.range_min)));
 			auto filter_right = BoundComparisonExpression::Create(
 			    ExpressionType::COMPARE_LESSTHANOREQUALTO, func.GetChildren()[0]->Copy(),
-			    make_uniq<BoundConstantExpression>(Value::BLOB_RAW(info.range_max)));
-			auto filter_expr = make_uniq<BoundConjunctionExpression>(ExpressionType::CONJUNCTION_AND,
+			    std::make_unique<BoundConstantExpression>(Value::BLOB_RAW(info.range_max)));
+			auto filter_expr = std::make_unique<BoundConjunctionExpression>(ExpressionType::CONJUNCTION_AND,
 			                                                         std::move(filter_left), std::move(filter_right));
 
 			new_filter->expressions.push_back(std::move(filter_expr));

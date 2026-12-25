@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3048
 show-column-names false
 control comparemode duckdb
 
@@ -6,8 +5,9 @@ control comparemode duckdb
 
 # Basic compatibility tests
 
+# a BIGNUM can't be sent to a client yet (https://github.com/serenedb/serenedb/issues/2960), so the query reads it as text
 query
-select '340282366920938463463374607431768211455'::UHUGEINT::bignum
+select '340282366920938463463374607431768211455'::UHUGEINT::bignum::TEXT
 ----
 340282366920938463463374607431768211455
 
@@ -42,28 +42,33 @@ select '256'::bignum = 256::bignum;
 t
 
 # Now let's try to get some of these values back to strings
+# as above
 query
-select '256'::bignum;
+select '256'::bignum::TEXT;
 ----
 256
 
+# as above
 query
-select '2147483646'::bignum;
+select '2147483646'::bignum::TEXT;
 ----
 2147483646
 
+# as above
 query
-select '21474836460000000000958'::bignum;
+select '21474836460000000000958'::bignum::TEXT;
 ----
 21474836460000000000958
 
+# as above
 query
-select '-21474836460000000000958'::bignum;
+select '-21474836460000000000958'::bignum::TEXT;
 ----
 -21474836460000000000958
 
+# as above
 query
-select '-21474836460000000000958214748364600000000009582147483646000000000095821474836460000000000958'::bignum;
+select '-21474836460000000000958214748364600000000009582147483646000000000095821474836460000000000958'::bignum::TEXT;
 ----
 -21474836460000000000958214748364600000000009582147483646000000000095821474836460000000000958
 

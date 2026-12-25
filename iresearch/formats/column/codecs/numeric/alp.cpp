@@ -569,15 +569,10 @@ void Decompress(duckdb::const_data_ptr_t for_encoded, T* output, idx_t count,
                   factor * fraction;
     }
   } else {
-    ABSL_CACHELINE_ALIGNED uint64_t for_decoded[kVectorSize] = {};
-    if (bit_width) {
-      duckdb::BitpackingPrimitives::UnPackBuffer<uint64_t>(
-        reinterpret_cast<duckdb::data_ptr_t>(for_decoded), for_encoded, count,
-        bit_width);
-    }
-    for (idx_t i = 0; i < count; ++i) {
-      for_decoded[i] += frame_of_reference;
-    }
+    ABSL_CACHELINE_ALIGNED uint64_t for_decoded[kVectorSize];
+    duckdb::BitpackingPrimitives::UnPackBufferWithFrame<uint64_t>(
+      reinterpret_cast<duckdb::data_ptr_t>(for_decoded), for_encoded, count,
+      bit_width, frame_of_reference);
     for (idx_t i = 0; i < count; ++i) {
       const auto encoded_integer = static_cast<int64_t>(for_decoded[i]);
       output[i] = DecodeValue<T>(encoded_integer, encoding_indices);
@@ -1008,7 +1003,7 @@ struct AlpScanState final : SegmentScanState {
   alp::SegmentLayout layout;
   idx_t total_value_count = 0;
   std::unique_ptr<VectorState> vector_state;
-  duckdb::unique_ptr<duckdb::BaseStatistics> filter_group_stats;
+  std::unique_ptr<duckdb::BaseStatistics> filter_group_stats;
 };
 
 template<typename T>

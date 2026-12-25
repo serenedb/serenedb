@@ -30,7 +30,7 @@ idx_t IEJoinUnion::AppendKey(ExecutionContext &context, InterruptState &interrup
 	// Writing
 	auto &sort = *marked.sort;
 	auto local_sort_state = sort.GetLocalSinkState(context);
-	vector<LogicalType> types;
+	std::vector<LogicalType> types;
 	for (const auto &expr : executor.expressions) {
 		types.emplace_back(expr->GetReturnType());
 	}
@@ -84,7 +84,7 @@ idx_t IEJoinUnion::AppendKey(ExecutionContext &context, InterruptState &interrup
 }
 
 IEJoinUnion::IEJoinUnion(SortedTable &l2, ColumnDataCollection &li, ColumnDataCollection &p,
-                         const vector<JoinCondition> &conditions, const ChunkRange &chunks)
+                         const std::vector<JoinCondition> &conditions, const ChunkRange &chunks)
     : n(0), i(0), li(li), p(p) {
 	// 7. initialize bit-array B (|B| = n), and set all bits to 0
 	n_j = l2.count.load();
@@ -98,8 +98,8 @@ IEJoinUnion::IEJoinUnion(SortedTable &l2, ColumnDataCollection &li, ColumnDataCo
 
 	// 11. for(i←1 to n) do
 	const auto strict2 = IsStrictComparison(conditions[1].GetComparisonType());
-	op2 = make_uniq<UnionIterator>(l2, strict2);
-	off2 = make_uniq<UnionIterator>(l2, strict2);
+	op2 = std::make_unique<UnionIterator>(l2, strict2);
+	off2 = std::make_unique<UnionIterator>(l2, strict2);
 	n = l2.BlockStart(chunks.second);
 	i = l2.BlockStart(chunks.first);
 	j = i;
@@ -114,7 +114,7 @@ IEJoinUnion::IEJoinUnion(SortedTable &l2, ColumnDataCollection &li, ColumnDataCo
 		DUCKDB_FOR_EACH_SORT_KEY_TYPE(DUCKDB_SORT_KEY_CASE)
 #undef DUCKDB_SORT_KEY_CASE
 	default:
-		throw NotImplementedException("IEJoinUnion for %s", EnumUtil::ToString(sort_key_type));
+		throw NotImplementedException("IEJoinUnion for %s", magic_enum::enum_name(sort_key_type));
 	}
 
 	(this->*next_row_func)();
@@ -225,7 +225,7 @@ static idx_t NextValid(const ValidityMask &bits, idx_t j, const idx_t n) {
 	return j >= n ? n : j + CountZeros<validity_t>::Trailing(bits.GetValidityEntryUnsafe(entry_idx));
 }
 
-idx_t IEJoinUnion::JoinBlocks(unsafe_vector<idx_t> &lsel, unsafe_vector<idx_t> &rsel) {
+idx_t IEJoinUnion::JoinBlocks(std::vector<idx_t> &lsel, std::vector<idx_t> &rsel) {
 	// Release pinned blocks
 	op2->Repin();
 	off2->Repin();
@@ -245,9 +245,9 @@ idx_t IEJoinUnion::JoinBlocks(unsafe_vector<idx_t> &lsel, unsafe_vector<idx_t> &
 			//	Use the Bloom filter to find candidate blocks
 			while (j < n_j) {
 				auto bloom_begin = NextValid(bloom_filter, j / BLOOM_CHUNK_BITS, bloom_count) * BLOOM_CHUNK_BITS;
-				auto bloom_end = MinValue<idx_t>(n_j, bloom_begin + BLOOM_CHUNK_BITS);
+				auto bloom_end = std::min<idx_t>(n_j, bloom_begin + BLOOM_CHUNK_BITS);
 
-				j = MaxValue<idx_t>(j, bloom_begin);
+				j = std::max<idx_t>(j, bloom_begin);
 				j = NextValid(bit_mask, j, bloom_end);
 				if (j < bloom_end) {
 					break;
@@ -285,8 +285,8 @@ idx_t IEJoinUnion::JoinBlocks(unsafe_vector<idx_t> &lsel, unsafe_vector<idx_t> &
 }
 
 void IEJoinUnion::InitializeTables(ClientContext &client, const PhysicalComparisonJoin &op,
-                                   const vector<JoinCondition> &conditions, unique_ptr<SortedTable> &l1,
-                                   unique_ptr<SortedTable> &l2) {
+                                   const std::vector<JoinCondition> &conditions, std::unique_ptr<SortedTable> &l1,
+                                   std::unique_ptr<SortedTable> &l2) {
 	// input : query Q with 2 join predicates t1.X op1 t2.X' and t1.Y op2 t2.Y', tables T, T' of sizes m and n resp.
 	// output: a list of tuple pairs (ti , tj)
 	// Note that T/T' are already sorted on X/X' and contain the payload data
@@ -304,9 +304,9 @@ void IEJoinUnion::InitializeTables(ClientContext &client, const PhysicalComparis
 	        ? OrderType::DESCENDING
 	        : OrderType::ASCENDING;
 	BoundOrderByNode order1(first_order, OrderByNullType::NULLS_LAST,
-	                        make_uniq<BoundReferenceExpression>(conditions[0].GetLHS().GetReturnType(), 0));
+	                        std::make_unique<BoundReferenceExpression>(conditions[0].GetLHS().GetReturnType(), 0));
 	BoundOrderByNode order2(second_order, OrderByNullType::NULLS_LAST,
-	                        make_uniq<BoundReferenceExpression>(conditions[1].GetLHS().GetReturnType(), 0));
+	                        std::make_unique<BoundReferenceExpression>(conditions[1].GetLHS().GetReturnType(), 0));
 
 	// 2. if (op1 ∈ {>, ≥}) sort L1 in descending order
 	// 3. else if (op1 ∈ {<, ≤}) sort L1 in ascending order
@@ -314,13 +314,13 @@ void IEJoinUnion::InitializeTables(ClientContext &client, const PhysicalComparis
 	// For the union algorithm, we make a unified table with the keys and the rids as the payload:
 	//		X/X', Y/Y', R/R'/Li
 	// The first position is the sort key.
-	vector<LogicalType> types;
+	std::vector<LogicalType> types;
 	types.emplace_back(order2.expression->GetReturnType());
 	types.emplace_back(LogicalType::BIGINT);
 
 	// Sort on the first expression
-	auto ref = make_uniq<BoundReferenceExpression>(order1.expression->GetReturnType(), 0U);
-	vector<BoundOrderByNode> orders;
+	auto ref = std::make_unique<BoundReferenceExpression>(order1.expression->GetReturnType(), 0U);
+	std::vector<BoundOrderByNode> orders;
 	orders.emplace_back(order1.type, order1.null_order, std::move(ref));
 	// The goal is to make i (from the left table) < j (from the right table),
 	// if value[i] and value[j] match the condition 1.
@@ -337,12 +337,12 @@ void IEJoinUnion::InitializeTables(ClientContext &client, const PhysicalComparis
 	// | from_left | F(r2) | F(r1) | T(l2) | T(l1) |
 	// Using this OrderType, if i < j then value[i] (from left table) and value[j] (from right table) match
 	// the condition (t1.time <= t2.time or t1.time < t2.time), then from_left will force them into the correct order.
-	auto from_left = make_uniq<BoundConstantExpression>(Value::BOOLEAN(true));
+	auto from_left = std::make_unique<BoundConstantExpression>(Value::BOOLEAN(true));
 	const auto strict1 = IEJoinUnion::IsStrictComparison(conditions[0].GetComparisonType());
 	orders.emplace_back(!strict1 ? OrderType::DESCENDING : OrderType::ASCENDING, OrderByNullType::ORDER_DEFAULT,
 	                    std::move(from_left));
 
-	l1 = make_uniq<SortedTable>(client, orders, types, op);
+	l1 = std::make_unique<SortedTable>(client, orders, types, op);
 
 	// 4. if (op2 ∈ {>, ≥}) sort L2 in ascending order
 	// 5. else if (op2 ∈ {<, ≤}) sort L2 in descending order
@@ -354,10 +354,10 @@ void IEJoinUnion::InitializeTables(ClientContext &client, const PhysicalComparis
 
 	// Sort on the first expression
 	orders.clear();
-	ref = make_uniq<BoundReferenceExpression>(order2.expression->GetReturnType(), 0U);
+	ref = std::make_unique<BoundReferenceExpression>(order2.expression->GetReturnType(), 0U);
 	orders.emplace_back(order2.type, order2.null_order, std::move(ref));
 
-	l2 = make_uniq<SortedTable>(client, orders, types, op);
+	l2 = std::make_unique<SortedTable>(client, orders, types, op);
 }
 
 } // namespace duckdb

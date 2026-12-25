@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3023
 show-column-names false
 
 # description: SQLancer bug that detected an error in casting of the result of a sum to double
@@ -35,6 +34,10 @@ INSERT INTO t0 VALUES(NULL);
 
 statement ok
 COMMIT;
+
+# ieee_floating_point_ops = true is DuckDB's default; serened's default fails the division by zero below, as PostgreSQL does
+statement ok
+SET ieee_floating_point_ops = true;
 
 query
 SELECT t0.c0, t0.rowid FROM t0 WHERE ((((t0.c0) ::REAL))/(t0.rowid)) GROUP BY t0.c0, t0.rowid UNION SELECT t0.c0, t0.rowid FROM t0 WHERE (NOT ((((t0.c0) ::FLOAT4))/(t0.rowid))) GROUP BY t0.c0, t0.rowid UNION SELECT t0.c0, t0.rowid FROM t0 WHERE ((((((t0.c0) ::REAL))/(t0.rowid))) IS NULL) GROUP BY t0.c0, t0.rowid ORDER BY 2;

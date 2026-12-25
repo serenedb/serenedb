@@ -6,13 +6,13 @@
 #include "iresearch/execution/operator/join/outer_join_marker.hpp"
 #include "iresearch/execution/operator/join/physical_comparison_join.hpp"
 #include "iresearch/execution/operator/join/physical_cross_product.hpp"
-#include "iresearch/common/enum_util.hpp"
+#include <magic_enum/magic_enum.hpp>
 
 namespace duckdb {
 
 PhysicalBlockwiseNLJoin::PhysicalBlockwiseNLJoin(PhysicalPlan &physical_plan, LogicalOperator &op,
                                                  PhysicalOperator &left, PhysicalOperator &right,
-                                                 unique_ptr<Expression> condition, JoinType join_type,
+                                                 std::unique_ptr<Expression> condition, JoinType join_type,
                                                  idx_t estimated_cardinality)
     : PhysicalJoin(physical_plan, op, PhysicalOperatorType::BLOCKWISE_NL_JOIN, join_type, estimated_cardinality),
       condition(std::move(condition)) {
@@ -20,7 +20,10 @@ PhysicalBlockwiseNLJoin::PhysicalBlockwiseNLJoin(PhysicalPlan &physical_plan, Lo
 	children.push_back(right);
 	// MARK and SINGLE joins not handled
 	D_ASSERT(join_type != JoinType::MARK);
-	D_ASSERT(join_type != JoinType::SINGLE);
+	if (join_type == JoinType::SINGLE) {
+		throw NotImplementedException("Unimplemented type %s for blockwise nested loop join!",
+		                              magic_enum::enum_name(join_type));
+	}
 }
 
 //===--------------------------------------------------------------------===//
@@ -52,23 +55,23 @@ public:
 		GlobalSinkState::Reset(context);
 	}
 
-	mutex lock;
+	absl::Mutex lock;
 	ColumnDataCollection right_chunks;
 	OuterJoinMarker right_outer;
 };
 
-unique_ptr<GlobalSinkState> PhysicalBlockwiseNLJoin::GetGlobalSinkState(ClientContext &context) const {
-	return make_uniq<BlockwiseNLJoinGlobalState>(context, *this);
+std::unique_ptr<GlobalSinkState> PhysicalBlockwiseNLJoin::GetGlobalSinkState(ClientContext &context) const {
+	return std::make_unique<BlockwiseNLJoinGlobalState>(context, *this);
 }
 
-unique_ptr<LocalSinkState> PhysicalBlockwiseNLJoin::GetLocalSinkState(ExecutionContext &context) const {
-	return make_uniq<BlockwiseNLJoinLocalState>();
+std::unique_ptr<LocalSinkState> PhysicalBlockwiseNLJoin::GetLocalSinkState(ExecutionContext &context) const {
+	return std::make_unique<BlockwiseNLJoinLocalState>();
 }
 
 SinkResultType PhysicalBlockwiseNLJoin::Sink(ExecutionContext &context, DataChunk &chunk,
                                              OperatorSinkInput &input) const {
 	auto &gstate = input.global_state.Cast<BlockwiseNLJoinGlobalState>();
-	lock_guard<mutex> nl_lock(gstate.lock);
+	absl::MutexLock nl_lock(gstate.lock);
 	gstate.right_chunks.Append(chunk);
 	return SinkResultType::NEED_MORE_INPUT;
 }
@@ -130,11 +133,11 @@ public:
 	}
 };
 
-unique_ptr<OperatorState> PhysicalBlockwiseNLJoin::GetOperatorState(ExecutionContext &context) const {
+std::unique_ptr<OperatorState> PhysicalBlockwiseNLJoin::GetOperatorState(ExecutionContext &context) const {
 	auto &gstate = sink_state->Cast<BlockwiseNLJoinGlobalState>();
-	auto result = make_uniq<BlockwiseNLJoinState>(context, gstate.right_chunks, *this);
+	auto result = std::make_unique<BlockwiseNLJoinState>(context, gstate.right_chunks, *this);
 	if (join_type == JoinType::SEMI || join_type == JoinType::ANTI) {
-		vector<LogicalType> intermediate_types;
+		std::vector<LogicalType> intermediate_types;
 		for (auto &type : children[0].get().GetTypes()) {
 			intermediate_types.emplace_back(type);
 		}
@@ -239,9 +242,9 @@ OperatorResultType PhysicalBlockwiseNLJoin::ExecuteInternal(ExecutionContext &co
 	return OperatorResultType::HAVE_MORE_OUTPUT;
 }
 
-InsertionOrderPreservingMap<string> PhysicalBlockwiseNLJoin::ParamsToString() const {
-	InsertionOrderPreservingMap<string> result;
-	result["Join Type"] = EnumUtil::ToString(join_type);
+InsertionOrderPreservingMap<std::string> PhysicalBlockwiseNLJoin::ParamsToString() const {
+	InsertionOrderPreservingMap<std::string> result;
+	result["Join Type"] = magic_enum::enum_name(join_type);
 	result["Condition"] = condition->GetName().GetIdentifierName();
 	SetEstimatedCardinality(result, estimated_cardinality);
 	return result;
@@ -283,13 +286,13 @@ ProgressData PhysicalBlockwiseNLJoin::GetProgress(ClientContext &context, Global
 	return gstate.Cast<BlockwiseNLJoinGlobalScanState>().scan_state.GetProgress();
 }
 
-unique_ptr<GlobalSourceState> PhysicalBlockwiseNLJoin::GetGlobalSourceState(ClientContext &context) const {
-	return make_uniq<BlockwiseNLJoinGlobalScanState>(*this);
+std::unique_ptr<GlobalSourceState> PhysicalBlockwiseNLJoin::GetGlobalSourceState(ClientContext &context) const {
+	return std::make_unique<BlockwiseNLJoinGlobalScanState>(*this);
 }
 
-unique_ptr<LocalSourceState> PhysicalBlockwiseNLJoin::GetLocalSourceState(ExecutionContext &context,
+std::unique_ptr<LocalSourceState> PhysicalBlockwiseNLJoin::GetLocalSourceState(ExecutionContext &context,
                                                                           GlobalSourceState &gstate) const {
-	return make_uniq<BlockwiseNLJoinLocalScanState>(*this, gstate.Cast<BlockwiseNLJoinGlobalScanState>());
+	return std::make_unique<BlockwiseNLJoinLocalScanState>(*this, gstate.Cast<BlockwiseNLJoinGlobalScanState>());
 }
 
 SourceResultType PhysicalBlockwiseNLJoin::GetDataInternal(ExecutionContext &context, DataChunk &chunk,

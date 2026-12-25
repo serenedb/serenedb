@@ -8,8 +8,9 @@
 
 #pragma once
 
-#include "iresearch/common/insertion_order_preserving_map.hpp"
+#include "iresearch/common/common.hpp"
 #include "iresearch/planner/column_binding.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {
 
@@ -27,7 +28,7 @@ private:
 		explicit MaterializedCTEInfo(LogicalOperator &cte) : materialized_cte(cte) {
 		}
 		LogicalOperator &materialized_cte;
-		vector<reference<LogicalCTERef>> references;
+		std::vector<std::reference_wrapper<LogicalCTERef>> references;
 		idx_t position = 0;
 		idx_t body_begin = 0;
 		idx_t body_end = 0;
@@ -38,7 +39,8 @@ private:
 
 private:
 	Optimizer &optimizer;
-	InsertionOrderPreservingMap<unique_ptr<MaterializedCTEInfo>> cte_info_map;
+	std::vector<std::unique_ptr<MaterializedCTEInfo>> ctes;
+	irs::containers::FlatHashMap<TableIndex, MaterializedCTEInfo *> cte_info_map;
 	idx_t cte_count = 0;
 };
 

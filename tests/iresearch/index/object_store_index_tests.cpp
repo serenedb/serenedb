@@ -37,6 +37,7 @@
 #include <iresearch/index/merge_writer.hpp>
 #include <iresearch/index/segment_session.hpp>
 #include <iresearch/index/segment_view.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/search/detail/bitset_build.hpp>
 #include <iresearch/search/detail/enc_buf.hpp>
 #include <iresearch/search/filters/boolean_filter.hpp>
@@ -46,7 +47,6 @@
 #include <iresearch/search/queries/posting_heads.hpp>
 #include <iresearch/storage/external_file_cache/external_file_cache.hpp>
 #include <iresearch/storage/external_file_cache/input_file_reader.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/index_utils.hpp>
 #include <string>
 #include <string_view>
@@ -57,6 +57,7 @@
 #include "formats/column/test_cs_helpers.hpp"
 #include "index/doc_generator.hpp"
 #include "index/index_tests.hpp"
+#include "index/merge/support/parallel_merge.hpp"
 #include "index_dir.hpp"
 #include "store/simulated_object_store.hpp"
 #include "tests_param.hpp"
@@ -65,9 +66,7 @@
 
 namespace {
 
-duckdb::DatabaseInstance& Db() {
-  return irs::DuckDBEngine::Instance().instance();
-}
+duckdb::DatabaseInstance& Db() { return irs::Runtime::Get().Db(); }
 
 void DropCachedBlocks(duckdb::ExternalFileCache& cache) {
   cache.SetEnabled(false);
@@ -243,8 +242,7 @@ constexpr uint64_t kBlock = duckdb::ExternalFileCache::DEFAULT_BLOCK_SIZE;
 constexpr uint64_t kPieceSize = 4 * 1024 * 1024;
 constexpr uint64_t kBlocks = 16;
 
-duckdb::shared_ptr<duckdb::InputFile> WriteUncached(
-  const tests::IndexDir& dir) {
+std::shared_ptr<duckdb::InputFile> WriteUncached(const tests::IndexDir& dir) {
   const std::vector<irs::byte_type> block(kBlock, 0x5A);
   {
     auto out = dir.Create("blocks");
@@ -444,7 +442,7 @@ TEST(ObjectStoreIndexTest, collected_column_blocks_serve_gathers) {
     duckdb::Vector out{type, STANDARD_VECTOR_SIZE};
     irs::column_internal::GatherRows(column, state, Rows{rows}, out, 0);
     if (id == kPlain) {
-      out.Flatten(rows.size());
+      out.Flatten();
       const auto* data = duckdb::FlatVector::GetData<int64_t>(out);
       const auto& validity = duckdb::FlatVector::Validity(out);
       for (size_t i = 0; i != rows.size(); ++i) {
@@ -508,7 +506,7 @@ TEST(ObjectStoreIndexTest, a_column_scan_fetches_ahead_in_one_request) {
   for (uint64_t pos = 0; pos != kRows; pos += STANDARD_VECTOR_SIZE) {
     duckdb::Vector out{duckdb::LogicalType::BIGINT, STANDARD_VECTOR_SIZE};
     column->Scan(state, out, STANDARD_VECTOR_SIZE);
-    out.Flatten(STANDARD_VECTOR_SIZE);
+    out.Flatten();
     const auto* data = duckdb::FlatVector::GetData<int64_t>(out);
     for (duckdb::idx_t k = 0; k != STANDARD_VECTOR_SIZE; ++k) {
       ASSERT_EQ(Mixed(pos + k), data[k]) << pos + k;
@@ -587,7 +585,7 @@ TEST(ObjectStoreIndexTest, gathers_read_column_blocks_across_cache_blocks) {
     auto state = column->InitScan(ctx);
     duckdb::Vector out{duckdb::LogicalType::BIGINT, STANDARD_VECTOR_SIZE};
     irs::column_internal::GatherRows(*column, state, Rows{rows}, out, 0);
-    out.Flatten(rows.size());
+    out.Flatten();
     const auto* data = duckdb::FlatVector::GetData<int64_t>(out);
     for (size_t i = 0; i != rows.size(); ++i) {
       EXPECT_EQ(Mixed(rows[i]), data[i]) << rows[i];
@@ -744,8 +742,7 @@ TEST(ObjectStoreIndexTest, posting_heads_prefetch_every_clause) {
   EXPECT_FALSE(words.doc->IsResident(long_list.doc_start, 1));
   irs::PrefetchPostingHeads(*terms_query, 2);
   EXPECT_TRUE(words.doc->IsResident(long_list.doc_start, 1));
-  EXPECT_TRUE(
-    words.doc->IsResident(long_list.doc_start + long_list.doc_delta, 1));
+  EXPECT_TRUE(words.doc->IsResident(long_list.doc_start + long_list.index, 1));
   EXPECT_TRUE(words.doc->IsResident(short_list.doc_start, 1));
 
   irs::ByPhrase phrase;
@@ -756,12 +753,16 @@ TEST(ObjectStoreIndexTest, posting_heads_prefetch_every_clause) {
     irs::ViewCast<irs::byte_type>(std::string_view{"fox"});
   const auto phrase_query = phrase.PrepareSegment(segment, {});
   const auto [text, quick] = meta(kText, "quick");
+  const auto quick_pos =
+    segment.Field(kText)
+      ->LookupRecord(irs::ViewCast<irs::byte_type>(std::string_view{"quick"}))
+      .pos;
   ASSERT_NE(nullptr, text.pos);
   DropCachedBlocks(cache);
-  EXPECT_FALSE(text.pos->IsResident(quick.pos_start, 1));
+  EXPECT_FALSE(text.pos->IsResident(quick_pos.pos_start, 1));
   irs::PrefetchPostingHeads(*phrase_query, 1);
   EXPECT_TRUE(text.doc->IsResident(quick.doc_start, 1));
-  EXPECT_TRUE(text.pos->IsResident(quick.pos_start, 1));
+  EXPECT_TRUE(text.pos->IsResident(quick_pos.pos_start, 1));
 
   irs::ByPrefix prefix;
   *prefix.mutable_field_id() = kWords;
@@ -781,10 +782,10 @@ TEST(ObjectStoreIndexTest, posting_heads_prefetch_every_clause) {
     irs::ViewCast<irs::byte_type>(std::string_view{"fox"});
   const auto variadic_query = variadic.PrepareSegment(segment, {});
   DropCachedBlocks(cache);
-  EXPECT_FALSE(text.pos->IsResident(quick.pos_start, 1));
+  EXPECT_FALSE(text.pos->IsResident(quick_pos.pos_start, 1));
   irs::PrefetchPostingHeads(*variadic_query, 1);
   EXPECT_TRUE(text.doc->IsResident(quick.doc_start, 1));
-  EXPECT_TRUE(text.pos->IsResident(quick.pos_start, 1));
+  EXPECT_TRUE(text.pos->IsResident(quick_pos.pos_start, 1));
 }
 
 TEST(ObjectStoreIndexTest, random_reads_fetch_only_their_blocks) {
@@ -829,23 +830,24 @@ TEST(ObjectStoreIndexTest, a_long_one_time_read_fetches_every_block_in_runs) {
 struct LeafSink {
   static constexpr bool kOrdered = true;
 
-  void Run(uint64_t prev, uint32_t len) {
+  void Run(irs::doc_id_t prev, uint32_t len) {
     for (uint32_t i = 1; i <= len; ++i) {
-      docs.push_back(static_cast<irs::doc_id_t>(prev + i));
+      docs.push_back(prev + i);
     }
   }
 
-  void Bitset(uint64_t prev, const irs::UnalignedWord* bits, uint32_t words,
-              uint64_t) {
+  void Bitset(irs::doc_id_t prev, const irs::UnalignedWord* bits,
+              uint32_t words, irs::doc_id_t) {
     positions.push_back(in->Position());
+    const auto origin = irs::block_codec::BitsetBase(prev);
     for (uint32_t i = 0; i != words * 64; ++i) {
       if ((bits[i / 64] >> (i % 64)) & 1) {
-        docs.push_back(static_cast<irs::doc_id_t>(prev + 1 + i));
+        docs.push_back(origin + i);
       }
     }
   }
 
-  void Doc(size_t doc) { docs.push_back(static_cast<irs::doc_id_t>(doc)); }
+  void Doc(irs::doc_id_t doc) { docs.push_back(doc); }
 
   const duckdb::InputFileReader* in = nullptr;
   std::vector<irs::doc_id_t> docs;
@@ -872,7 +874,7 @@ TEST(ObjectStoreIndexTest,
   uint32_t buf[irs::block_io::kEncWords];
   duckdb::MemoryStream leaves;
   irs::block_io::WriteTailDelta(kLen, leaves, sparse.data(),
-                                irs::doc_limits::invalid(), buf);
+                                irs::doc_limits::kInvalid, buf);
   irs::block_io::WriteTail(kLen, leaves, freqs.data(), buf);
   const auto bitset_at = leaves.GetPosition();
   irs::block_io::WriteTailDelta(kLen, leaves, dense.data(), sparse.back(), buf);
@@ -904,7 +906,7 @@ TEST(ObjectStoreIndexTest,
   irs::DocsBuf docs;
   LeafSink sink{.in = &in};
   irs::detail::ReadPosting(meta, in, enc.data, holes.data, docs,
-                           /*has_score_bounds=*/false, /*has_freq=*/true, sink);
+                           /*has_freq=*/true, sink);
 
   auto expected = sparse;
   expected.insert(expected.end(), dense.begin(), dense.end());
@@ -1023,8 +1025,11 @@ TEST(ObjectStoreIndexTest, a_merge_reads_its_segments_ahead) {
   const tests::IndexDir merged{Db(), TestEnv::MemoryRoot()};
   irs::MergeWriter merger{merged.Directory(), irs::SegmentWriterOptions{}};
   merger.Reset(reader);
-  ASSERT_NE(nullptr,
-            merger.Flush(irs::NextSegmentId(merged.SegmentIds())).segment);
+  const tests::merge::MergeSession session{1};
+  const auto flushed =
+    merger.Flush(session.Context(), irs::NextSegmentId(merged.SegmentIds()));
+  ASSERT_TRUE(flushed);
+  ASSERT_NE(nullptr, flushed->segment);
   EXPECT_LT(store.Requests().get, blocks / 3);
 }
 

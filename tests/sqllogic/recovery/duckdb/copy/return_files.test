@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3067
 show-column-names false
 control comparemode duckdb
 
@@ -37,8 +36,9 @@ SET threads=2;
 
 # as mentioned in per_thread_output.test, the number of files do not necessarily match the number of threads
 # here, we check if the number of rows are correct and at least one file has been written.
+# serened writes PostgreSQL's text format to a path whose extension names no format, so the test names CSV
 query
-COPY integers TO '${__TEST_DIR__}/test_per_thread_output' (RETURN_FILES, PER_THREAD_OUTPUT);
+COPY integers TO '${__TEST_DIR__}/test_per_thread_output' (FORMAT csv, RETURN_FILES, PER_THREAD_OUTPUT);
 ----
 200000	<REGEX>:.*data_0.csv.*
 
@@ -48,7 +48,8 @@ SET threads=1;
 statement ok
 CREATE TABLE integers2 AS SELECT range i, range % 4 j FROM range(200000);
 
+# serened writes PostgreSQL's text format to a path whose extension names no format, so the test names CSV
 query
-COPY integers2 TO '${__TEST_DIR__}/test_partition_by' (RETURN_FILES TRUE, PARTITION_BY j);
+COPY integers2 TO '${__TEST_DIR__}/test_partition_by' (FORMAT csv, RETURN_FILES TRUE, PARTITION_BY j);
 ----
 200000	<REGEX>:.*test_partition_by/j=[0-9]/data_0.csv.*test_partition_by/j=[0-9]/data_0.csv.*test_partition_by/j=[0-9]/data_0.csv.*test_partition_by/j=[0-9]/data_0.csv.*

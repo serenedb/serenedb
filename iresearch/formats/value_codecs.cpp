@@ -6,6 +6,8 @@
 #include "iresearch/common/vector_operations/vector_operations.hpp"
 #include "iresearch/main/config.hpp"
 
+#include <absl/strings/match.h>
+
 namespace duckdb {
 
 namespace {
@@ -16,11 +18,11 @@ public:
 	}
 
 	bool Decode(Vector &text, Vector &out, idx_t offset, idx_t count, ErrorData &error) final {
-		string message;
+		std::string message;
 		Vector slice(text, offset, offset + count);
 		Vector result(out.GetType(), count);
 		const bool cast = VectorOperations::TryCast(context, slice, result, count, &message, false, true);
-		result.Flatten(count);
+		result.Flatten();
 		if (out.GetType().InternalType() == PhysicalType::VARCHAR) {
 			const auto values = FlatVector::GetData<string_t>(result);
 			const auto &validity = FlatVector::Validity(result);
@@ -49,20 +51,19 @@ private:
 
 } // namespace
 
-ValueRendering ValueRenderingFromString(const string &name, const string &option) {
-	const auto lowered = StringUtil::Lower(name);
-	if (lowered == "duckdb") {
+ValueRendering ValueRenderingFromString(const std::string &name, const std::string &option) {
+	if (absl::EqualsIgnoreCase(name, "duckdb")) {
 		return ValueRendering::NATIVE;
 	}
-	if (lowered == "postgres") {
+	if (absl::EqualsIgnoreCase(name, "postgres")) {
 		return ValueRendering::POSTGRES;
 	}
 	throw InvalidInputException("%s must be 'duckdb' or 'postgres', got '%s'", option, name);
 }
 
-unique_ptr<ValueDecoder> MakeValueDecoder(ClientContext &context, const LogicalType &type, ValueRendering rendering) {
+std::unique_ptr<ValueDecoder> MakeValueDecoder(ClientContext &context, const LogicalType &type, ValueRendering rendering) {
 	if (rendering == ValueRendering::NATIVE) {
-		return make_uniq<CastDecoder>(context);
+		return std::make_unique<CastDecoder>(context);
 	}
 	auto create = DBConfig::GetConfig(context).create_postgres_decoder;
 	if (!create) {

@@ -18,26 +18,26 @@
 
 namespace duckdb {
 
-unique_ptr<ParsedExpression> ExpressionBinder::GetSQLValueFunction(const Identifier &column_name) {
+std::unique_ptr<ParsedExpression> ExpressionBinder::GetSQLValueFunction(const Identifier &column_name) {
 	return binder.GetSQLValueFunction(column_name);
 }
 
-unique_ptr<ParsedExpression> ExpressionBinder::CreateStructExtract(unique_ptr<ParsedExpression> base,
+std::unique_ptr<ParsedExpression> ExpressionBinder::CreateStructExtract(std::unique_ptr<ParsedExpression> base,
                                                                    const Identifier &field_name) {
 	ColumnQualifier qualifier(binder);
 	return qualifier.CreateStructExtract(std::move(base), field_name);
 }
 
-void ExpressionBinder::QualifyColumnNames(Binder &binder, unique_ptr<ParsedExpression> &expr,
+void ExpressionBinder::QualifyColumnNames(Binder &binder, std::unique_ptr<ParsedExpression> &expr,
                                           optional_ptr<ColumnAliasBinder> alias_binder) {
 	ColumnQualifier qualifier(binder, nullptr, alias_binder);
 	qualifier.report_errors = false;
-	vector<identifier_set_t> lambda_params;
+	std::vector<identifier_set_t> lambda_params;
 	qualifier.QualifyColumnNames(expr, lambda_params);
 }
 
-unique_ptr<ColumnQualifier> ExpressionBinder::CreateColumnQualifier() {
-	return make_uniq<ColumnQualifier>(binder, lambda_bindings);
+std::unique_ptr<ColumnQualifier> ExpressionBinder::CreateColumnQualifier() {
+	return std::make_unique<ColumnQualifier>(binder, lambda_bindings);
 }
 
 bool ExpressionBinder::MatchesGroup(ParsedExpression &expr) {
@@ -53,16 +53,16 @@ BindResult ExpressionBinder::BindExpression(LambdaRefExpression &lambda_ref, idx
 	return (*lambda_bindings)[lambda_ref.LambdaIndex()].Bind(lambda_ref, depth);
 }
 
-unique_ptr<ParsedExpression> ExpressionBinder::QualifyColumnName(ColumnRefExpression &col_ref, ErrorData &error) {
+std::unique_ptr<ParsedExpression> ExpressionBinder::QualifyColumnName(ColumnRefExpression &col_ref, ErrorData &error) {
 	ColumnQualifier qualifier(binder, lambda_bindings);
 	return qualifier.QualifyColumnName(col_ref, error);
 }
 
 BindResult ExpressionBinder::BindExpression(ColumnRefExpression &col_ref_p, idx_t depth, bool root_expression,
-                                            unique_ptr<ParsedExpression> &expr_ptr) {
+                                            std::unique_ptr<ParsedExpression> &expr_ptr) {
 	if (binder.GetBindingMode() == BindingMode::EXTRACT_NAMES ||
 	    binder.GetBindingMode() == BindingMode::EXTRACT_QUALIFIED_NAMES) {
-		return BindResult(make_uniq<BoundConstantExpression>(Value(LogicalType::SQLNULL)));
+		return BindResult(std::make_unique<BoundConstantExpression>(Value(LogicalType::SQLNULL)));
 	}
 	if (col_ref_p.MacroParameter().IsValid()) {
 		return Bind(expr_ptr, depth, root_expression);

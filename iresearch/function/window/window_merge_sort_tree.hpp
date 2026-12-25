@@ -15,7 +15,7 @@
 
 namespace duckdb {
 
-enum class WindowMergeSortStage : uint8_t { INIT, COMBINE, FINALIZE, SORTED, FINISH, FINISHED };
+enum class WindowMergeSortStage : uint8_t { INIT, COMBINE, FINALIZE, MATERIALIZE, MEASURE, SORTED, FINISH, FINISHED };
 
 class WindowMergeSortTree;
 
@@ -30,6 +30,7 @@ public:
 	void Finalize(ExecutionContext &context, InterruptState &interrupt);
 	//! Process sorted leaf data
 	virtual void BuildLeaves() = 0;
+	std::pair<idx_t, idx_t> LeafBlocks() const;
 
 	//! The index tree we are building
 	WindowMergeSortTree &window_tree;
@@ -48,14 +49,14 @@ private:
 
 class WindowMergeSortTree {
 public:
-	using GlobalSortStatePtr = unique_ptr<GlobalSinkState>;
-	using LocalSortStatePtr = unique_ptr<LocalSinkState>;
+	using GlobalSortStatePtr = std::unique_ptr<GlobalSinkState>;
+	using LocalSortStatePtr = std::unique_ptr<LocalSinkState>;
 
-	WindowMergeSortTree(ClientContext &context, const vector<BoundOrderByNode> &orders,
-	                    const vector<column_t> &order_idx, const idx_t count, bool unique = false);
+	WindowMergeSortTree(ClientContext &context, const std::vector<BoundOrderByNode> &orders,
+	                    const std::vector<column_t> &order_idx, const idx_t count, bool unique = false);
 	virtual ~WindowMergeSortTree() = default;
 
-	virtual unique_ptr<LocalSinkState> GetLocalState(ExecutionContext &context) = 0;
+	virtual std::unique_ptr<LocalSinkState> GetLocalState(ExecutionContext &context) = 0;
 
 	//! Make a local sort for a thread
 	optional_ptr<LocalSinkState> InitializeLocalSort(ExecutionContext &context) const;
@@ -72,37 +73,38 @@ public:
 	void Build(ClientContext &context);
 
 	//! The column indices for sorting
-	const vector<column_t> order_idx;
+	const std::vector<column_t> order_idx;
 	//! The sorted data schema
-	vector<LogicalType> scan_types;
-	vector<idx_t> scan_cols;
+	std::vector<LogicalType> scan_types;
+	std::vector<idx_t> scan_cols;
 	//! The sort key columns
-	vector<idx_t> key_cols;
+	std::vector<idx_t> key_cols;
 	//! The sort specification
-	unique_ptr<Sort> sort;
+	std::unique_ptr<Sort> sort;
 	//! The sorted data
 	GlobalSortStatePtr global_sink;
+	std::unique_ptr<GlobalSourceState> sort_source;
 	//! The resulting sorted data
-	unique_ptr<ColumnDataCollection> sorted;
+	std::unique_ptr<ColumnDataCollection> sorted;
 	//! Finalize guard
-	mutable mutex lock;
+	mutable absl::Mutex lock;
 	//! Local sort set
-	mutable vector<LocalSortStatePtr> local_sinks;
+	mutable std::vector<LocalSortStatePtr> local_sinks;
 	//! Finalize stage
-	atomic<WindowMergeSortStage> build_stage;
+	std::atomic<WindowMergeSortStage> build_stage;
 	//! Tasks launched
 	idx_t total_tasks = 0;
 	//! Tasks launched
 	idx_t tasks_assigned = 0;
 	//! Tasks completed successfully
-	atomic<idx_t> tasks_completed;
+	std::atomic<idx_t> tasks_completed;
 
 	// Merge sort trees for various sizes
 	// Smaller is probably not worth the effort.
 	using MergeSortTree32 = MergeSortTree<uint32_t, uint32_t>;
 	using MergeSortTree64 = MergeSortTree<uint64_t, uint64_t>;
-	unique_ptr<MergeSortTree32> mst32;
-	unique_ptr<MergeSortTree64> mst64;
+	std::unique_ptr<MergeSortTree32> mst32;
+	std::unique_ptr<MergeSortTree64> mst64;
 };
 
 } // namespace duckdb

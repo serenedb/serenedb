@@ -10,7 +10,7 @@
 #include "iresearch/common/types/vector.hpp"
 #include "iresearch/function/scalar/regexp.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
-#include "utf8proc_wrapper.hpp"
+#include "iresearch/utils/utf8_utils.hpp"
 
 namespace duckdb {
 
@@ -68,8 +68,8 @@ struct RegexpSplitBindData final : public RegexpMatchesBindData {
 
 	bool ignore_degenerate;
 
-	unique_ptr<FunctionData> Copy() const final {
-		return make_uniq<RegexpSplitBindData>(*this, ignore_degenerate);
+	std::unique_ptr<FunctionData> Copy() const final {
+		return std::make_unique<RegexpSplitBindData>(*this, ignore_degenerate);
 	}
 
 	bool Equals(const FunctionData &other_p) const final {
@@ -78,16 +78,16 @@ struct RegexpSplitBindData final : public RegexpMatchesBindData {
 	}
 };
 
-unique_ptr<FunctionData> RegexpSplitBind(BindScalarFunctionInput &input) {
+std::unique_ptr<FunctionData> RegexpSplitBind(BindScalarFunctionInput &input) {
 	auto matches = RegexpMatchesBind(input);
-	return make_uniq<RegexpSplitBindData>(matches->Cast<RegexpMatchesBindData>(),
+	return std::make_unique<RegexpSplitBindData>(matches->Cast<RegexpMatchesBindData>(),
 	                                      Catalog::DefaultCompatibility(input.GetClientContext()) ==
 	                                          SqlCompatibility::POSTGRES);
 }
 
 struct StringSplitter {
 	template <class OP, class CB>
-	static idx_t Split(string_t input, string_t delim, void *data, CB &&emit) {
+	static idx_t Split(const string_t &input, const string_t &delim, void *data, CB &&emit) {
 		auto input_data = input.GetData();
 		auto input_size = input.GetSize();
 		auto delim_data = delim.GetData();
@@ -104,7 +104,7 @@ struct StringSplitter {
 				// special case: 0 length match at the start
 				// move to the next character
 				for (pos++; pos < input_size; pos++) {
-					if (!Utf8Proc::IsContinuation(input_data[pos])) {
+					if (!irs::utf8_utils::IsContinuation(input_data[pos])) {
 						break;
 					}
 				}
@@ -123,7 +123,7 @@ struct StringSplitter {
 	}
 
 	template <class OP, class CB>
-	static void SplitIgnoringDegenerate(string_t input, string_t delim, void *data, CB &&emit) {
+	static void SplitIgnoringDegenerate(const string_t &input, const string_t &delim, void *data, CB &&emit) {
 		auto input_data = input.GetData();
 		auto input_size = input.GetSize();
 		idx_t start = 0;
@@ -144,7 +144,7 @@ struct StringSplitter {
 			if (match_size == 0) {
 				do {
 					search++;
-				} while (search < input_size && Utf8Proc::IsContinuation(input_data[search]));
+				} while (search < input_size && irs::utf8_utils::IsContinuation(input_data[search]));
 			}
 		}
 		emit(input_data + start, input_size - start);
@@ -190,7 +190,7 @@ void StringSplitExecutor(DataChunk &args, ExpressionState &state, Vector &result
 			idx_t pos = 0;
 			while (pos < input_size) {
 				int char_len = 0;
-				Utf8Proc::UTF8ToCodepoint(input_data + pos, char_len, input_size - pos);
+				irs::utf8_utils::Utf8ToCodepoint(input_data + pos, char_len, input_size - pos);
 				if (char_len <= 0 || pos + static_cast<idx_t>(char_len) > input_size) {
 					char_len = 1; // fallback for invalid UTF-8
 				}
@@ -235,7 +235,7 @@ void StringSplitFunction(DataChunk &args, ExpressionState &state, Vector &result
 	    args, state, result, [](const string_t &) -> void * { return nullptr; }, false);
 }
 
-string_t SplitPart(const string_t &input, const string_t &delimiter, int64_t position, vector<idx_t> &delimiters) {
+string_t SplitPart(const string_t &input, const string_t &delimiter, int64_t position, std::vector<idx_t> &delimiters) {
 	const auto input_data = input.GetData();
 	const auto input_size = input.GetSize();
 	const auto empty = string_t(input_data, 0);
@@ -287,9 +287,10 @@ string_t SplitPart(const string_t &input, const string_t &delimiter, int64_t pos
 }
 
 void SplitPartFunction(DataChunk &args, ExpressionState &state, Vector &result) {
-	vector<idx_t> delimiters;
+	std::vector<idx_t> delimiters;
 	TernaryExecutor::Execute<string_t, string_t, int64_t, string_t>(
-	    args.data[0], args.data[1], args.data[2], result, [&](string_t input, string_t delimiter, int64_t position) {
+	    args.data[0], args.data[1], args.data[2], result,
+	    [&](const string_t &input, const string_t &delimiter, int64_t position) {
 		    return SplitPart(input, delimiter, position, delimiters);
 	    });
 	StringVector::AddHeapReference(result, args.data[0]);

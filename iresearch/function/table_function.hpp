@@ -90,11 +90,11 @@ public:
 		return 1;
 	}
 
-	virtual bool ResetForReuse(ClientContext &context) {
+	bool ResetForReuse(ClientContext &context) {
 		return false;
 	}
 
-	virtual bool ResetLocalStateForReuse(ExecutionContext &context, LocalTableFunctionState &local_state) {
+	bool ResetLocalStateForReuse(ExecutionContext &context, LocalTableFunctionState &local_state) {
 		return false;
 	}
 
@@ -126,11 +126,11 @@ struct LocalTableFunctionState {
 };
 
 struct TableFunctionBindInput {
-	TableFunctionBindInput(vector<Value> &inputs, named_argument_map_t &named_parameters,
-	                       vector<LogicalType> &input_table_types, vector<Identifier> &input_table_names,
+	TableFunctionBindInput(std::vector<Value> &inputs, named_argument_map_t &named_parameters,
+	                       std::vector<LogicalType> &input_table_types, std::vector<Identifier> &input_table_names,
 	                       optional_ptr<TableFunctionInfo> info, optional_ptr<Binder> binder,
 	                       BoundTableFunction &table_function, const TableFunctionRef &ref,
-	                       optional_ptr<unique_ptr<LogicalOperator>> input_plan = nullptr)
+	                       optional_ptr<std::unique_ptr<LogicalOperator>> input_plan = nullptr)
 	    : inputs(inputs), named_parameters(named_parameters), input_table_types(input_table_types),
 	      input_table_names(input_table_names), info(info), binder(binder), table_function(table_function), ref(ref),
 	      input_plan(input_plan) {
@@ -138,15 +138,15 @@ struct TableFunctionBindInput {
 
 	DUCKDB_API optional_idx BoundRole() const;
 
-	vector<Value> &inputs;
+	std::vector<Value> &inputs;
 	named_argument_map_t &named_parameters;
-	vector<LogicalType> &input_table_types;
-	vector<Identifier> &input_table_names;
+	std::vector<LogicalType> &input_table_types;
+	std::vector<Identifier> &input_table_names;
 	optional_ptr<TableFunctionInfo> info;
 	optional_ptr<Binder> binder;
 	BoundTableFunction &table_function;
 	const TableFunctionRef &ref;
-	optional_ptr<unique_ptr<LogicalOperator>> input_plan;
+	optional_ptr<std::unique_ptr<LogicalOperator>> input_plan;
 	//! (Optional) Set when a multi-file scan binds this function to read one of its files
 	optional_ptr<const TableFunctionFileBindInput> multi_file_input;
 	//! (Optional) Set when binding a single file of a multi-file scan. The bind can describe the file it binds in more
@@ -157,32 +157,34 @@ struct TableFunctionBindInput {
 };
 
 struct TableFunctionInitInput {
-	TableFunctionInitInput(optional_ptr<const FunctionData> bind_data_p, vector<column_t> column_ids_p,
-	                       const vector<idx_t> &projection_ids_p, optional_ptr<TableFilterSet> filters_p,
+	TableFunctionInitInput(optional_ptr<const FunctionData> bind_data_p, std::vector<column_t> column_ids_p,
+	                       const std::vector<idx_t> &projection_ids_p, optional_ptr<TableFilterSet> filters_p,
 	                       optional_ptr<SampleOptions> sample_options_p = nullptr,
 	                       optional_ptr<const PhysicalOperator> op_p = nullptr)
 	    : bind_data(bind_data_p), column_ids(std::move(column_ids_p)), projection_ids(projection_ids_p),
 	      filters(filters_p), sample_options(sample_options_p), op(op_p) {
+		column_indexes.reserve(column_ids.size());
 		for (auto &col_id : column_ids) {
 			column_indexes.emplace_back(col_id);
 		}
 	}
 
-	TableFunctionInitInput(optional_ptr<const FunctionData> bind_data_p, vector<ColumnIndex> column_indexes_p,
-	                       const vector<idx_t> &projection_ids_p, optional_ptr<TableFilterSet> filters_p,
+	TableFunctionInitInput(optional_ptr<const FunctionData> bind_data_p, std::vector<ColumnIndex> column_indexes_p,
+	                       const std::vector<idx_t> &projection_ids_p, optional_ptr<TableFilterSet> filters_p,
 	                       optional_ptr<SampleOptions> sample_options_p = nullptr,
 	                       optional_ptr<const PhysicalOperator> op_p = nullptr)
 	    : bind_data(bind_data_p), column_indexes(std::move(column_indexes_p)), projection_ids(projection_ids_p),
 	      filters(filters_p), sample_options(sample_options_p), op(op_p) {
+		column_ids.reserve(column_indexes.size());
 		for (auto &col_id : column_indexes) {
 			column_ids.emplace_back(col_id.GetPrimaryIndex());
 		}
 	}
 
 	optional_ptr<const FunctionData> bind_data;
-	vector<column_t> column_ids;
-	vector<ColumnIndex> column_indexes;
-	const vector<idx_t> projection_ids;
+	std::vector<column_t> column_ids;
+	std::vector<ColumnIndex> column_indexes;
+	const std::vector<idx_t> projection_ids;
 	optional_ptr<TableFilterSet> filters;
 	optional_ptr<SampleOptions> sample_options;
 	optional_ptr<const PhysicalOperator> op;
@@ -190,6 +192,7 @@ struct TableFunctionInitInput {
 	optional_ptr<const TableFunctionFileInitInput> multi_file_input;
 	optional_ptr<const OperatorPartitionInfo> partition_info;
 	optional_idx bound_role;
+	optional_idx row_limit;
 
 	bool CanRemoveFilterColumns() const {
 		if (projection_ids.empty()) {
@@ -231,6 +234,7 @@ public:
 	//! Interrupt state of the calling task, so the function might park and wake-up by returning a taskless Blocked res
 	optional_ptr<const InterruptState> interrupt_state;
 	optional_ptr<StateWithBlockableTasks> blockable;
+	optional_ptr<const std::atomic<bool>> enough_rows;
 	optional_ptr<AdaptiveFilter> filter_order;
 
 	//! SereneDB inverted-index row-addressed lookup. `pk_lookups` are ascending
@@ -246,12 +250,12 @@ public:
 };
 
 struct TableFunctionPartitionInput {
-	TableFunctionPartitionInput(optional_ptr<const FunctionData> bind_data_p, const vector<column_t> &partition_ids)
+	TableFunctionPartitionInput(optional_ptr<const FunctionData> bind_data_p, const std::vector<column_t> &partition_ids)
 	    : bind_data(bind_data_p), partition_ids(partition_ids) {
 	}
 
 	optional_ptr<const FunctionData> bind_data;
-	const vector<column_t> &partition_ids;
+	const std::vector<column_t> &partition_ids;
 };
 
 struct TableFunctionProjectionExpressionInput {
@@ -268,10 +272,10 @@ struct TableFunctionToStringInput {
 	const BoundTableFunction &table_function;
 	optional_ptr<const FunctionData> bind_data;
 
-	optional_ptr<const vector<ColumnIndex>> projected_column_ids;
-	optional_ptr<const vector<idx_t>> projection_ids;
-	optional_ptr<const vector<string>> projected_names;
-	optional_ptr<const vector<LogicalType>> projected_types;
+	optional_ptr<const std::vector<ColumnIndex>> projected_column_ids;
+	optional_ptr<const std::vector<idx_t>> projection_ids;
+	optional_ptr<const std::vector<std::string>> projected_names;
+	optional_ptr<const std::vector<LogicalType>> projected_types;
 	optional_ptr<const TableFilterSet> filters;
 	bool projected_filter_prune = false;
 };
@@ -338,56 +342,25 @@ public:
 	explicit BindInfo(ScanType type_p) : type(type_p) {};
 	explicit BindInfo(TableCatalogEntry &table) : type(ScanType::TABLE), table(&table) {};
 
-	unordered_map<string, Value> options;
 	ScanType type;
 	optional_ptr<TableCatalogEntry> table;
-
-	void InsertOption(const string &name, Value value) { // NOLINT: work-around bug in clang-tidy
-		if (options.find(name) != options.end()) {
-			throw InternalException("This option already exists");
-		}
-		options.emplace(name, std::move(value));
-	}
-	template <class T>
-	T GetOption(const string &name) {
-		if (options.find(name) == options.end()) {
-			throw InternalException("This option does not exist");
-		}
-		return options[name].GetValue<T>();
-	}
-	template <class T>
-	vector<T> GetOptionList(const string &name) {
-		if (options.find(name) == options.end()) {
-			throw InternalException("This option does not exist");
-		}
-		auto option = options[name];
-		if (option.type().id() != LogicalTypeId::LIST) {
-			throw InternalException("This option is not a list");
-		}
-		vector<T> result;
-		auto list_children = ListValue::GetChildren(option);
-		for (auto &child : list_children) {
-			result.emplace_back(child.GetValue<T>());
-		}
-		return result;
-	}
 };
 
-typedef unique_ptr<FunctionData> (*table_function_bind_t)(ClientContext &context, TableFunctionBindInput &input,
-                                                          vector<LogicalType> &return_types, vector<Identifier> &names);
-typedef unique_ptr<TableRef> (*table_function_bind_replace_t)(ClientContext &context, TableFunctionBindInput &input);
-typedef unique_ptr<LogicalOperator> (*table_function_bind_operator_t)(ClientContext &context,
+typedef std::unique_ptr<FunctionData> (*table_function_bind_t)(ClientContext &context, TableFunctionBindInput &input,
+                                                          std::vector<LogicalType> &return_types, std::vector<Identifier> &names);
+typedef std::unique_ptr<TableRef> (*table_function_bind_replace_t)(ClientContext &context, TableFunctionBindInput &input);
+typedef std::unique_ptr<LogicalOperator> (*table_function_bind_operator_t)(ClientContext &context,
                                                                       TableFunctionBindInput &input,
                                                                       TableIndex bind_index,
-                                                                      vector<Identifier> &return_names);
-typedef unique_ptr<GlobalTableFunctionState> (*table_function_init_global_t)(ClientContext &context,
+                                                                      std::vector<Identifier> &return_names);
+typedef std::unique_ptr<GlobalTableFunctionState> (*table_function_init_global_t)(ClientContext &context,
                                                                              TableFunctionInitInput &input);
-typedef unique_ptr<LocalTableFunctionState> (*table_function_init_local_t)(ExecutionContext &context,
+typedef std::unique_ptr<LocalTableFunctionState> (*table_function_init_local_t)(ExecutionContext &context,
                                                                            TableFunctionInitInput &input,
                                                                            GlobalTableFunctionState *global_state);
-typedef unique_ptr<BaseStatistics> (*table_statistics_t)(ClientContext &context, const FunctionData *bind_data,
+typedef std::unique_ptr<BaseStatistics> (*table_statistics_t)(ClientContext &context, const FunctionData *bind_data,
                                                          column_t column_index);
-typedef unique_ptr<BaseStatistics> (*table_statistics_extended_t)(ClientContext &context,
+typedef std::unique_ptr<BaseStatistics> (*table_statistics_extended_t)(ClientContext &context,
                                                                   TableFunctionGetStatisticsInput &input);
 typedef void (*table_function_t)(ClientContext &context, TableFunctionInput &data, DataChunk &output);
 typedef OperatorResultType (*table_in_out_function_t)(ExecutionContext &context, TableFunctionInput &data,
@@ -399,7 +372,7 @@ typedef OperatorPartitionData (*table_function_get_partition_data_t)(ClientConte
 
 typedef BindInfo (*table_function_get_bind_info_t)(const optional_ptr<FunctionData> bind_data);
 
-typedef unique_ptr<MultiFileReader> (*table_function_get_multi_file_reader_t)(const BoundTableFunction &);
+typedef std::unique_ptr<MultiFileReader> (*table_function_get_multi_file_reader_t)(const BoundTableFunction &);
 
 typedef bool (*table_function_supports_pushdown_type_t)(const FunctionData &bind_data, idx_t col_idx);
 
@@ -426,22 +399,23 @@ typedef bool (*table_function_is_repeatable_t)(optional_ptr<const FunctionData> 
 typedef double (*table_function_progress_t)(ClientContext &context, const FunctionData *bind_data,
                                             const GlobalTableFunctionState *global_state);
 typedef void (*table_function_dependency_t)(LogicalDependencyList &dependencies, const FunctionData *bind_data);
-typedef unique_ptr<NodeStatistics> (*table_function_cardinality_t)(ClientContext &context,
+typedef std::unique_ptr<NodeStatistics> (*table_function_cardinality_t)(ClientContext &context,
                                                                    const FunctionData *bind_data);
 typedef void (*table_function_get_metrics_t)(TableFunctionGetMetricsInput &input);
 typedef void (*table_function_pushdown_complex_filter_t)(ClientContext &context, LogicalGet &get,
                                                          FunctionData *bind_data,
-                                                         vector<unique_ptr<Expression>> &filters);
+                                                         std::vector<std::unique_ptr<Expression>> &filters);
 typedef bool (*table_function_pushdown_expression_t)(ClientContext &context, const LogicalGet &get, Expression &expr);
-typedef InsertionOrderPreservingMap<string> (*table_function_to_string_t)(TableFunctionToStringInput &input);
+typedef bool (*table_function_pushdown_remaining_filter_t)(LogicalGet &get, std::unique_ptr<Expression> &filter);
+typedef InsertionOrderPreservingMap<std::string> (*table_function_to_string_t)(TableFunctionToStringInput &input);
 //! Structured variant of to_string: when set, EXPLAIN/profiling use it instead of to_string,
 //! so the callback can attach ExplainNode trees (rendered as nested boxes / JSON objects)
 typedef InsertionOrderPreservingMap<ExplainValue> (*table_function_to_string_value_t)(
     TableFunctionToStringInput &input);
 
 struct TableFunctionToSQLResult {
-	unique_ptr<TableRef> source;
-	string unsupported_reason;
+	std::unique_ptr<TableRef> source;
+	std::string unsupported_reason;
 };
 
 //! Reconstruct the unprojected source; the exporter applies scan projections, predicates and ordinality.
@@ -450,7 +424,7 @@ typedef TableFunctionToSQLResult (*table_function_to_sql_t)(ClientContext &conte
 
 typedef void (*table_function_serialize_t)(Serializer &serializer, const optional_ptr<FunctionData> bind_data,
                                            const BoundTableFunction &function);
-typedef unique_ptr<FunctionData> (*table_function_deserialize_t)(Deserializer &deserializer,
+typedef std::unique_ptr<FunctionData> (*table_function_deserialize_t)(Deserializer &deserializer,
                                                                  BoundTableFunction &function);
 
 typedef bool (*table_function_projection_expression_pushdown_t)(ClientContext &context,
@@ -458,32 +432,32 @@ typedef bool (*table_function_projection_expression_pushdown_t)(ClientContext &c
 typedef TablePartitionInfo (*table_function_get_partition_info_t)(ClientContext &context,
                                                                   TableFunctionPartitionInput &input);
 
-typedef vector<PartitionStatistics> (*table_function_get_partition_stats_t)(ClientContext &context,
+typedef std::vector<PartitionStatistics> (*table_function_get_partition_stats_t)(ClientContext &context,
                                                                             GetPartitionStatsInput &input);
 
 typedef virtual_column_map_t (*table_function_get_virtual_columns_t)(ClientContext &context,
                                                                      optional_ptr<FunctionData> bind_data);
 
-typedef vector<column_t> (*table_function_get_row_id_columns)(ClientContext &context,
+typedef std::vector<column_t> (*table_function_get_row_id_columns)(ClientContext &context,
                                                               optional_ptr<FunctionData> bind_data);
 
 typedef void (*table_function_verify_dml_target_t)(ClientContext &context, optional_ptr<FunctionData> bind_data);
 
-typedef void (*table_function_set_scan_order)(ClientContext &context, unique_ptr<RowGroupOrderOptions> order_options,
+typedef void (*table_function_set_scan_order)(ClientContext &context, std::unique_ptr<RowGroupOrderOptions> order_options,
                                               optional_ptr<FunctionData> bind_data);
 
 typedef bool (*table_function_consume_top_n_t)(ClientContext &context, FunctionData &bind_data,
                                                const BoundLimitNode &limit, const BoundLimitNode &offset);
 
-typedef void (*table_function_set_partitions_to_scan_t)(vector<idx_t> partition_indices,
+typedef void (*table_function_set_partitions_to_scan_t)(std::vector<idx_t> partition_indices,
                                                         optional_ptr<FunctionData> bind_data);
 
 struct TableFunctionLookupInfo {
-	vector<bool> fetchable;
-	vector<bool> from_source;
-	vector<column_t> source_row_id_columns;
-	vector<string> row_id_names;
-	vector<string> source_row_id_names;
+	std::vector<bool> fetchable;
+	std::vector<bool> from_source;
+	std::vector<column_t> source_row_id_columns;
+	std::vector<std::string> row_id_names;
+	std::vector<std::string> source_row_id_names;
 	bool filters_rows = false;
 	bool applies_limit = false;
 	bool row_storage = false;
@@ -496,8 +470,8 @@ typedef bool (*table_function_supports_lookup_t)(ClientContext &context, const L
 
 typedef TableFunction (*table_function_get_lookup_function_t)(ClientContext &context, const LogicalGet &source);
 
-typedef unique_ptr<LogicalGet> (*table_function_get_lookup_source_t)(ClientContext &context, const LogicalGet &get,
-                                                                     const vector<ProjectionIndex> &columns,
+typedef std::unique_ptr<LogicalGet> (*table_function_get_lookup_source_t)(ClientContext &context, const LogicalGet &get,
+                                                                     const std::vector<ProjectionIndex> &columns,
                                                                      TableIndex table_index);
 
 //! When to call init_global to initialize the table function
@@ -582,6 +556,7 @@ public:
 	table_function_pushdown_complex_filter_t pushdown_complex_filter;
 	//! (Optional) whether or not this table function supports pushing down an expression into a TableFilter
 	table_function_pushdown_expression_t pushdown_expression;
+	table_function_pushdown_remaining_filter_t pushdown_remaining_filter = nullptr;
 	//! (Optional) function for rendering the operator to a string in explain/profiling output (invoked pre-execution)
 	table_function_to_string_t to_string;
 	table_function_to_string_value_t to_string_value = nullptr;
@@ -657,7 +632,7 @@ public:
 	//! By default a CALL returns a query result - functions that only have side effects can use NOTHING instead
 	StatementReturnType call_return_type = StatementReturnType::QUERY_RESULT;
 	//! Additional function info, passed to the bind
-	shared_ptr<TableFunctionInfo> function_info;
+	std::shared_ptr<TableFunctionInfo> function_info;
 	//! The order preservation type of the table function
 	OrderPreservationType order_preservation_type = OrderPreservationType::INSERTION_ORDER;
 
@@ -678,40 +653,40 @@ public:
 	DUCKDB_API TableFunction();
 	// Overloads taking table_function_t
 	DUCKDB_API
-	TableFunction(Identifier name, const vector<LogicalType> &arguments, table_function_t function,
+	TableFunction(Identifier name, const std::vector<LogicalType> &arguments, table_function_t function,
 	              table_function_bind_t bind = nullptr, table_function_init_global_t init_global = nullptr,
 	              table_function_init_local_t init_local = nullptr);
 	DUCKDB_API
-	TableFunction(const vector<LogicalType> &arguments, table_function_t function, table_function_bind_t bind = nullptr,
+	TableFunction(const std::vector<LogicalType> &arguments, table_function_t function, table_function_bind_t bind = nullptr,
 	              table_function_init_global_t init_global = nullptr, table_function_init_local_t init_local = nullptr);
 	// Overloads taking std::nullptr
 	DUCKDB_API
-	TableFunction(Identifier name, const vector<LogicalType> &arguments, std::nullptr_t function,
+	TableFunction(Identifier name, const std::vector<LogicalType> &arguments, std::nullptr_t function,
 	              table_function_bind_t bind = nullptr, table_function_init_global_t init_global = nullptr,
 	              table_function_init_local_t init_local = nullptr);
 	DUCKDB_API
-	TableFunction(const vector<LogicalType> &arguments, std::nullptr_t function, table_function_bind_t bind = nullptr,
+	TableFunction(const std::vector<LogicalType> &arguments, std::nullptr_t function, table_function_bind_t bind = nullptr,
 	              table_function_init_global_t init_global = nullptr, table_function_init_local_t init_local = nullptr);
 	// Overloads taking a braced list, so that "{}" does not also match FunctionSignature
 	TableFunction(Identifier name, std::initializer_list<LogicalType> arguments, table_function_t function,
 	              table_function_bind_t bind = nullptr, table_function_init_global_t init_global = nullptr,
 	              table_function_init_local_t init_local = nullptr)
-	    : TableFunction(std::move(name), vector<LogicalType>(arguments), function, bind, init_global, init_local) {
+	    : TableFunction(std::move(name), std::vector<LogicalType>(arguments), function, bind, init_global, init_local) {
 	}
 	TableFunction(Identifier name, std::initializer_list<LogicalType> arguments, std::nullptr_t function,
 	              table_function_bind_t bind = nullptr, table_function_init_global_t init_global = nullptr,
 	              table_function_init_local_t init_local = nullptr)
-	    : TableFunction(std::move(name), vector<LogicalType>(arguments), function, bind, init_global, init_local) {
+	    : TableFunction(std::move(name), std::vector<LogicalType>(arguments), function, bind, init_global, init_local) {
 	}
 	TableFunction(std::initializer_list<LogicalType> arguments, table_function_t function,
 	              table_function_bind_t bind = nullptr, table_function_init_global_t init_global = nullptr,
 	              table_function_init_local_t init_local = nullptr)
-	    : TableFunction(vector<LogicalType>(arguments), function, bind, init_global, init_local) {
+	    : TableFunction(std::vector<LogicalType>(arguments), function, bind, init_global, init_local) {
 	}
 	TableFunction(std::initializer_list<LogicalType> arguments, std::nullptr_t function,
 	              table_function_bind_t bind = nullptr, table_function_init_global_t init_global = nullptr,
 	              table_function_init_local_t init_local = nullptr)
-	    : TableFunction(vector<LogicalType>(arguments), function, bind, init_global, init_local) {
+	    : TableFunction(std::vector<LogicalType>(arguments), function, bind, init_global, init_local) {
 	}
 	// Overloads taking proper signatures
 	DUCKDB_API
@@ -734,12 +709,12 @@ class BoundTableFunction : public BaseTableFunction, public BoundSimpleFunction 
 public:
 	DUCKDB_API BoundTableFunction();
 	DUCKDB_API explicit BoundTableFunction(const TableFunction &function);
-	DUCKDB_API explicit BoundTableFunction(shared_ptr<const TableFunction> function);
+	DUCKDB_API explicit BoundTableFunction(std::shared_ptr<const TableFunction> function);
 
 	//! The function this was bound from. For a function bound from a TableFunctionSet this is the set's own
 	//! overload, so it compares equal by pointer across binds. Functions bound outside of a set are copied into a
 	//! definition of their own. Only null in a moved-from bound function
-	const shared_ptr<const TableFunction> &GetDefinition() const {
+	const std::shared_ptr<const TableFunction> &GetDefinition() const {
 		return definition;
 	}
 	//! The signature this call was bound against
@@ -748,10 +723,10 @@ public:
 	}
 	//! Records the arguments of the call this was bound to, laid out as [standard | *args | keyword-only | **kwargs].
 	//! Plan serialization writes them, so that deserialization selects the same overload the call did
-	DUCKDB_API void SetCallArguments(const vector<Value> &parameters, const named_argument_map_t &named_parameters);
+	DUCKDB_API void SetCallArguments(const std::vector<Value> &parameters, const named_argument_map_t &named_parameters);
 
 private:
-	shared_ptr<const TableFunction> definition;
+	std::shared_ptr<const TableFunction> definition;
 
 public:
 	DUCKDB_API bool operator==(const BoundTableFunction &rhs) const;

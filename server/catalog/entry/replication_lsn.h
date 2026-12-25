@@ -77,8 +77,8 @@ class ReplicationOriginEntry final : public ReplicationLsnEntry {
   ReplicationOriginEntry(duckdb::Catalog& catalog,
                          duckdb::CreateReplicationOriginInfo& info);
 
-  duckdb::unique_ptr<duckdb::CreateInfo> GetInfo() const final;
-  duckdb::unique_ptr<duckdb::CatalogEntry> Copy(
+  std::unique_ptr<duckdb::CreateInfo> GetInfo() const final;
+  std::unique_ptr<duckdb::CatalogEntry> Copy(
     duckdb::ClientContext& context) const final;
 };
 

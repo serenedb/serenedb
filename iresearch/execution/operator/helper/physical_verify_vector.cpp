@@ -52,11 +52,11 @@ OperatorResultType VerifyEmitDictionaryVectors(const DataChunk &input, DataChunk
 }
 
 struct ConstantOrSequenceInfo {
-	vector<Value> values;
+	std::vector<Value> values;
 	bool is_constant = true;
 };
 
-static const vector<Value> &GetNestedValueChildren(const Value &value) {
+static const std::vector<Value> &GetNestedValueChildren(const Value &value) {
 	switch (value.type().InternalType()) {
 	case PhysicalType::STRUCT:
 		return StructValue::GetChildren(value);
@@ -108,7 +108,7 @@ OperatorResultType VerifyEmitSequenceVector(const DataChunk &input_p, DataChunk 
 	input_p.Copy(input);
 
 	// find the longest length sequence or constant vector to emit
-	vector<ConstantOrSequenceInfo> infos;
+	std::vector<ConstantOrSequenceInfo> infos;
 	idx_t max_length = 0;
 	for (idx_t c = 0; c < chunk.ColumnCount(); c++) {
 		bool can_be_sequence = false;
@@ -259,8 +259,8 @@ OperatorResultType VerifyEmitNestedShuffleVector(const DataChunk &input, DataChu
 	return OperatorResultType::NEED_MORE_INPUT;
 }
 
-unique_ptr<OperatorState> PhysicalVerifyVector::GetOperatorState(ExecutionContext &context) const {
-	return make_uniq<VerifyVectorState>();
+std::unique_ptr<OperatorState> PhysicalVerifyVector::GetOperatorState(ExecutionContext &context) const {
+	return std::make_unique<VerifyVectorState>();
 }
 
 OperatorResultType PhysicalVerifyVector::Execute(ExecutionContext &context, DataChunk &input, DataChunk &chunk,

@@ -65,21 +65,21 @@ void WindowExecutorLocalState::Sink(ExecutionContext &context, DataChunk &sink_c
 void WindowExecutorLocalState::Finalize(ExecutionContext &context, CollectionPtr collection, OperatorSinkInput &sink) {
 }
 
-unique_ptr<GlobalSinkState> WindowExecutor::GetGlobalState(ClientContext &client, const idx_t payload_count,
+std::unique_ptr<GlobalSinkState> WindowExecutor::GetGlobalState(ClientContext &client, const idx_t payload_count,
                                                            const ValidityMask &partition_mask,
                                                            const ValidityMask &order_mask) const {
 	if (wexpr.WindowFunction() && wexpr.WindowFunction()->HasGlobalCallback()) {
 		return wexpr.WindowFunction()->GetGlobalState(client, *this, payload_count, partition_mask, order_mask);
 	}
-	return make_uniq<WindowExecutorGlobalState>(client, *this, payload_count, partition_mask, order_mask);
+	return std::make_unique<WindowExecutorGlobalState>(client, *this, payload_count, partition_mask, order_mask);
 }
 
-unique_ptr<LocalSinkState> WindowExecutor::GetLocalState(ExecutionContext &context,
+std::unique_ptr<LocalSinkState> WindowExecutor::GetLocalState(ExecutionContext &context,
                                                          const GlobalSinkState &gstate) const {
 	if (wexpr.WindowFunction() && wexpr.WindowFunction()->HasLocalCallback()) {
 		return wexpr.WindowFunction()->GetLocalState(context, gstate);
 	}
-	return make_uniq<WindowExecutorLocalState>(context, gstate.Cast<WindowExecutorGlobalState>());
+	return std::make_unique<WindowExecutorLocalState>(context, gstate.Cast<WindowExecutorGlobalState>());
 }
 
 void WindowExecutor::Sink(ExecutionContext &context, DataChunk &sink_chunk, DataChunk &coll_chunk,

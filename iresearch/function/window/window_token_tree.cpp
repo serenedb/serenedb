@@ -15,10 +15,11 @@ public:
 };
 
 void WindowTokenTreeLocalState::BuildLeaves() {
-	// Find our chunk range
 	auto &collection = *token_tree.sorted;
-	const auto block_begin = (build_task * collection.ChunkCount()) / token_tree.total_tasks;
-	const auto block_end = ((build_task + 1) * collection.ChunkCount()) / token_tree.total_tasks;
+	const auto [block_begin, block_end] = LeafBlocks();
+	if (block_begin == block_end) {
+		return;
+	}
 
 	auto &deltas = token_tree.deltas;
 	if (!block_begin) {
@@ -32,7 +33,7 @@ void WindowTokenTreeLocalState::BuildLeaves() {
 	                   [&](const idx_t row_idx, DataChunk &prev, DataChunk &curr, const idx_t ndistinct,
 	                       SelectionVector &distinct, const SelectionVector &matching) {
 		                   //	Same as previous - token delta is 0
-		                   const auto count = MinValue<idx_t>(prev.size(), curr.size());
+		                   const auto count = std::min<idx_t>(prev.size(), curr.size());
 		                   const auto nmatch = count - ndistinct;
 		                   for (idx_t j = 0; j < nmatch; ++j) {
 			                   auto scan_idx = matching.get_index(j);
@@ -56,13 +57,13 @@ idx_t WindowTokenTree::MeasurePayloadBlocks() {
 }
 
 template <typename T>
-static void BuildTokens(WindowTokenTree &token_tree, vector<T> &tokens) {
+static void BuildTokens(WindowTokenTree &token_tree, std::vector<T> &tokens) {
 	auto &collection = *token_tree.sorted;
 	if (!collection.Count()) {
 		return;
 	}
 	//	Scan the index column
-	vector<column_t> scan_ids(1, token_tree.scan_cols.size() - 1);
+	std::vector<column_t> scan_ids(1, token_tree.scan_cols.size() - 1);
 	WindowCollectionChunkScanner scanner(collection, scan_ids, 0);
 	auto &payload_chunk = scanner.chunk;
 
@@ -84,8 +85,8 @@ static void BuildTokens(WindowTokenTree &token_tree, vector<T> &tokens) {
 	}
 }
 
-unique_ptr<LocalSinkState> WindowTokenTree::GetLocalState(ExecutionContext &context) {
-	return make_uniq<WindowTokenTreeLocalState>(context, *this);
+std::unique_ptr<LocalSinkState> WindowTokenTree::GetLocalState(ExecutionContext &context) {
+	return std::make_unique<WindowTokenTreeLocalState>(context, *this);
 }
 
 void WindowTokenTree::Finished() {
@@ -95,13 +96,8 @@ void WindowTokenTree::Finished() {
 	} else {
 		BuildTokens(*this, mst32->LowestLevel());
 	}
-	/*
-	    for (const auto &d : deltas) {
-	        Printer::Print(StringUtil::Format("%lld", d));
-	    }
-	*/
 	// Deallocate memory
-	vector<uint8_t> empty;
+	std::vector<uint8_t> empty;
 	deltas.swap(empty);
 
 	WindowMergeSortTree::Finished();

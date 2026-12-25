@@ -2,6 +2,7 @@
 
 #include "iresearch/execution/operator/scan/physical_table_scan.hpp"
 #include "iresearch/parallel/meta_pipeline.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {
 
@@ -21,11 +22,11 @@ struct PipelineScheduleStageStack {
 
 using pipeline_schedule_stage_map_t = reference_map_t<Pipeline, PipelineScheduleStageStack>;
 
-PipelineScheduleStage::PipelineScheduleStage(PipelineScheduleStageType type_p, shared_ptr<Pipeline> pipeline_p)
+PipelineScheduleStage::PipelineScheduleStage(PipelineScheduleStageType type_p, std::shared_ptr<Pipeline> pipeline_p)
     : type(type_p), pipeline(std::move(pipeline_p)) {
 }
 
-static idx_t AddStage(PipelineSchedule &result, PipelineScheduleStageType type, const shared_ptr<Pipeline> &pipeline) {
+static idx_t AddStage(PipelineSchedule &result, PipelineScheduleStageType type, const std::shared_ptr<Pipeline> &pipeline) {
 	result.stages.emplace_back(type, pipeline);
 	return result.stages.size() - 1;
 }
@@ -53,24 +54,37 @@ static optional_ptr<Pipeline> GetExternalInputConsumer(const PipelineSchedule &s
 
 enum class CycleVisitState : uint8_t { UNVISITED, VISITING, VISITED };
 
-vector<PipelineScheduleEdge> PipelineSchedule::GetCycle() const {
-	vector<CycleVisitState> states(stages.size(), CycleVisitState::UNVISITED);
+std::vector<PipelineScheduleEdge> PipelineSchedule::GetCycle(PipelineScheduleGraph graph) const {
+	auto dependency_count = [&](const PipelineScheduleStage &stage) {
+		auto count = stage.dependencies.size();
+		if (graph == PipelineScheduleGraph::WITH_ANALYSIS) {
+			count += stage.analysis_dependencies.size();
+		}
+		return count;
+	};
+	auto get_dependency = [&](const PipelineScheduleStage &stage, idx_t dependency_idx) {
+		if (dependency_idx < stage.dependencies.size()) {
+			return stage.dependencies[dependency_idx];
+		}
+		return stage.analysis_dependencies[dependency_idx - stage.dependencies.size()];
+	};
+	std::vector<CycleVisitState> states(stages.size(), CycleVisitState::UNVISITED);
 	for (idx_t stage_idx = 0; stage_idx < stages.size(); stage_idx++) {
 		if (states[stage_idx] != CycleVisitState::UNVISITED) {
 			continue;
 		}
-		vector<pair<idx_t, idx_t>> stack;
+		std::vector<std::pair<idx_t, idx_t>> stack;
 		stack.emplace_back(stage_idx, 0);
 		states[stage_idx] = CycleVisitState::VISITING;
 		while (!stack.empty()) {
 			auto &entry = stack.back();
-			auto &dependencies = stages[entry.first].dependencies;
-			if (entry.second == dependencies.size()) {
+			auto &stage = stages[entry.first];
+			if (entry.second == dependency_count(stage)) {
 				states[entry.first] = CycleVisitState::VISITED;
 				stack.pop_back();
 				continue;
 			}
-			auto dependency = dependencies[entry.second++];
+			auto dependency = get_dependency(stage, entry.second++);
 			D_ASSERT(dependency < stages.size());
 			if (states[dependency] == CycleVisitState::UNVISITED) {
 				states[dependency] = CycleVisitState::VISITING;
@@ -80,7 +94,7 @@ vector<PipelineScheduleEdge> PipelineSchedule::GetCycle() const {
 			if (states[dependency] != CycleVisitState::VISITING) {
 				continue;
 			}
-			vector<PipelineScheduleEdge> result;
+			std::vector<PipelineScheduleEdge> result;
 			idx_t cycle_start = 0;
 			while (stack[cycle_start].first != dependency) {
 				cycle_start++;
@@ -89,7 +103,7 @@ vector<PipelineScheduleEdge> PipelineSchedule::GetCycle() const {
 			for (idx_t path_idx = cycle_start; path_idx + 1 < stack.size(); path_idx++) {
 				auto dependent = stack[path_idx].first;
 				auto dependency_idx = stack[path_idx].second - 1;
-				result.emplace_back(dependent, stages[dependent].dependencies[dependency_idx],
+				result.emplace_back(dependent, get_dependency(stages[dependent], dependency_idx),
 				                    GetExternalInputConsumer(*this, dependent, dependency_idx));
 			}
 			auto dependent = stack.back().first;
@@ -101,11 +115,11 @@ vector<PipelineScheduleEdge> PipelineSchedule::GetCycle() const {
 	return {};
 }
 
-bool PipelineSchedule::HasCycle() const {
-	return !GetCycle().empty();
+bool PipelineSchedule::HasCycle(PipelineScheduleGraph graph) const {
+	return !GetCycle(graph).empty();
 }
 
-static PipelineScheduleStageStack AddBasePipeline(PipelineSchedule &result, const shared_ptr<Pipeline> &pipeline) {
+static PipelineScheduleStageStack AddBasePipeline(PipelineSchedule &result, const std::shared_ptr<Pipeline> &pipeline) {
 	auto initialize = AddStage(result, PipelineScheduleStageType::INITIALIZE, pipeline);
 	auto execute = AddStage(result, PipelineScheduleStageType::EXECUTE, pipeline);
 	auto prepare_finish = AddStage(result, PipelineScheduleStageType::PREPARE_FINISH, pipeline);
@@ -130,7 +144,7 @@ static bool RequiresInitializeOnSchedule(Pipeline &pipeline) {
 
 static void AddMetaPipeline(PipelineSchedule &result, MetaPipeline &meta_pipeline,
                             pipeline_schedule_stage_map_t &stage_map) {
-	vector<shared_ptr<Pipeline>> pipelines;
+	std::vector<std::shared_ptr<Pipeline>> pipelines;
 	meta_pipeline.GetPipelines(pipelines, false);
 	D_ASSERT(!pipelines.empty());
 
@@ -183,9 +197,9 @@ static void AddMetaPipeline(PipelineSchedule &result, MetaPipeline &meta_pipelin
 	}
 }
 
-unique_ptr<PipelineSchedule> BuildPipelineSchedule(const vector<shared_ptr<MetaPipeline>> &meta_pipelines,
+std::unique_ptr<PipelineSchedule> BuildPipelineSchedule(const std::vector<std::shared_ptr<MetaPipeline>> &meta_pipelines,
                                                    PipelineScheduleMode mode) {
-	auto result = make_uniq<PipelineSchedule>();
+	auto result = std::make_unique<PipelineSchedule>();
 	pipeline_schedule_stage_map_t stage_map;
 	const bool allow_missing_meta_pipelines = mode == PipelineScheduleMode::ACTIVE_SUBSET;
 
@@ -238,10 +252,14 @@ unique_ptr<PipelineSchedule> BuildPipelineSchedule(const vector<shared_ptr<MetaP
 	// Operators communicate their memory usage through the TemporaryMemoryManager in PrepareFinalize. When the
 	// child pipelines Finalize, all required memory is known and the manager can make an informed decision.
 	for (auto &meta_pipeline : meta_pipelines) {
-		vector<shared_ptr<MetaPipeline>> children;
+		std::vector<std::shared_ptr<MetaPipeline>> children;
 		meta_pipeline->GetMetaPipelines(children, false, true);
 		for (auto &child1 : children) {
 			if (child1->Type() != MetaPipelineType::JOIN_BUILD) {
+				continue;
+			}
+			// Small builds can finalize without coordinating memory reservations with their siblings.
+			if (child1->GetSink()->children[1].get().estimated_cardinality < 1000000) {
 				continue;
 			}
 			auto child1_entry = stage_map.find(*child1->GetBasePipeline());
@@ -313,6 +331,33 @@ unique_ptr<PipelineSchedule> BuildPipelineSchedule(const vector<shared_ptr<MetaP
 			}
 			AddExternalInputDependency(*result, entry.second.execute, producer_entry->second.execute, consumer);
 			AddExternalInputDependency(*result, entry.second.prepare_finish, producer_entry->second.execute, consumer);
+		}
+	}
+
+	irs::containers::FlatHashMap<idx_t, std::vector<idx_t>> dataflow_finish_stages;
+	for (auto &entry : stage_map) {
+		for (auto &dependency : entry.first.get().GetDataflowDependencies()) {
+			auto dep = dependency.lock();
+			D_ASSERT(dep);
+			auto dep_entry = stage_map.find(*dep);
+			if (dep_entry != stage_map.end()) {
+				dataflow_finish_stages[entry.second.execute].push_back(dep_entry->second.finish);
+			}
+		}
+	}
+	if (!dataflow_finish_stages.empty()) {
+		for (idx_t stage_idx = 0; stage_idx < result->stages.size(); stage_idx++) {
+			for (auto dependency : result->stages[stage_idx].dependencies) {
+				auto finish_entry = dataflow_finish_stages.find(dependency);
+				if (finish_entry == dataflow_finish_stages.end()) {
+					continue;
+				}
+				for (auto finish_stage : finish_entry->second) {
+					if (finish_stage != stage_idx) {
+						result->stages[stage_idx].analysis_dependencies.push_back(finish_stage);
+					}
+				}
+			}
 		}
 	}
 

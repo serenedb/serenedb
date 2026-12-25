@@ -68,8 +68,8 @@ ReplicationOriginEntry::ReplicationOriginEntry(
   permissions = info.permissions;
 }
 
-duckdb::unique_ptr<duckdb::CreateInfo> ReplicationOriginEntry::GetInfo() const {
-  auto info = duckdb::make_uniq<duckdb::CreateReplicationOriginInfo>();
+std::unique_ptr<duckdb::CreateInfo> ReplicationOriginEntry::GetInfo() const {
+  auto info = std::make_unique<duckdb::CreateReplicationOriginInfo>();
   info->SetName(name);
   info->oid = oid;
   info->remote_lsn = RemoteLsn();
@@ -79,10 +79,10 @@ duckdb::unique_ptr<duckdb::CreateInfo> ReplicationOriginEntry::GetInfo() const {
   return info;
 }
 
-duckdb::unique_ptr<duckdb::CatalogEntry> ReplicationOriginEntry::Copy(
+std::unique_ptr<duckdb::CatalogEntry> ReplicationOriginEntry::Copy(
   duckdb::ClientContext&) const {
   auto info = GetInfo();
-  return duckdb::make_uniq<ReplicationOriginEntry>(
+  return std::make_unique<ReplicationOriginEntry>(
     catalog, info->Cast<duckdb::CreateReplicationOriginInfo>());
 }
 

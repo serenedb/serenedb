@@ -29,7 +29,7 @@
 #include <iresearch/index/segment_meta.hpp>
 #include <iresearch/index/segment_view.hpp>
 #include <iresearch/index/storage_versions.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>
 #include <iterator>
@@ -112,8 +112,7 @@ std::string CorruptionOf(const tests::IndexDir& dir,
 }  // namespace
 
 TEST(segment_test, open_segment_without_files) {
-  tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
-                      TestEnv::MemoryRoot()};
+  tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
   const auto id = irs::NextSegmentId(dir.SegmentIds());
   auto& tracker = dir.Tracker(irs::FileName(id));
   irs::WriteSegment(tracker, [](duckdb::BinarySerializer&) {});
@@ -128,13 +127,12 @@ TEST(segment_test, open_segment_without_files) {
 }
 
 TEST(segment_test, writes_only_files_with_data) {
-  tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
-                      TestEnv::MemoryRoot()};
+  tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
   constexpr auto kPositions =
     irs::IndexFeatures::Freq | irs::IndexFeatures::Pos;
   CommitNames(dir, {"A", "B"}, std::nullopt);
   CommitNames(dir, {"A", "B"}, irs::IndexFeatures::None);
-  CommitNames(dir, {"A", "A"}, irs::IndexFeatures::None);
+  CommitNames(dir, {"A", "B", "A", "B", "A"}, irs::IndexFeatures::None);
   CommitNames(dir, {"A", "B"}, kPositions);
 
   const auto reader = dir.Read();
@@ -142,7 +140,7 @@ TEST(segment_test, writes_only_files_with_data) {
   EXPECT_EQ(irs::kColFile | irs::kSegFile, reader[0].Base().Files().kinds);
   EXPECT_EQ(irs::kColFile | irs::kIdxFile | irs::kSegFile,
             reader[1].Base().Files().kinds);
-  EXPECT_EQ(irs::kColFile | irs::kDocFile | irs::kSegFile,
+  EXPECT_EQ(irs::kColFile | irs::kIdxFile | irs::kDocFile | irs::kSegFile,
             reader[2].Base().Files().kinds);
   EXPECT_EQ(irs::kColFile | irs::kIdxFile | irs::kPosFile | irs::kSegFile,
             reader[3].Base().Files().kinds);
@@ -158,9 +156,8 @@ TEST(segment_test, writes_only_files_with_data) {
 }
 
 TEST(segment_test, opens_files_on_first_use) {
-  tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
-                      TestEnv::MemoryRoot()};
-  CommitNames(dir, {"A", "B", "A"}, irs::IndexFeatures::None);
+  tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
+  CommitNames(dir, {"A", "B", "A", "B", "A"}, irs::IndexFeatures::None);
   const auto reader = dir.Read();
   ASSERT_EQ(1, reader.size());
   const auto& written = reader[0];
@@ -169,7 +166,7 @@ TEST(segment_test, opens_files_on_first_use) {
 
   tests::OpenedFiles fs{dir.Fs()};
   const auto segment = Reopen(dir, fs, written);
-  EXPECT_EQ(3, segment.Docs());
+  EXPECT_EQ(5, segment.Docs());
   EXPECT_EQ(written.Base().Files(), segment.Files());
   EXPECT_EQ(std::set<std::string>{}, fs.Take());
 
@@ -184,8 +181,7 @@ TEST(segment_test, opens_files_on_first_use) {
 }
 
 TEST(segment_test, reads_its_segment_file_on_first_use) {
-  tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
-                      TestEnv::MemoryRoot()};
+  tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
   CommitNames(dir, {"A", "B", "A"}, irs::IndexFeatures::None);
   const auto reader = dir.Read();
   ASSERT_EQ(1, reader.size());
@@ -220,9 +216,8 @@ TEST(segment_test, reads_its_segment_file_on_first_use) {
 }
 
 TEST(segment_test, releases_the_files_of_a_segment_never_read) {
-  tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
-                      TestEnv::MemoryRoot()};
-  CommitNames(dir, {"A", "B", "A"}, irs::IndexFeatures::None);
+  tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
+  CommitNames(dir, {"A", "B", "A", "B", "A"}, irs::IndexFeatures::None);
   const auto written = dir.Files();
   ASSERT_EQ(4, written.size());
   auto reopened = dir.Reopen();
@@ -234,8 +229,7 @@ TEST(segment_test, releases_the_files_of_a_segment_never_read) {
 }
 
 TEST(segment_test, reads_its_segment_file_once) {
-  tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
-                      TestEnv::MemoryRoot()};
+  tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
   CommitNames(dir, {"A", "B", "A"}, irs::IndexFeatures::None);
   const auto reader = dir.Read();
   ASSERT_EQ(1, reader.size());
@@ -250,9 +244,8 @@ TEST(segment_test, reads_its_segment_file_once) {
 }
 
 TEST(segment_test, reads_files_at_recorded_sizes) {
-  tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
-                      TestEnv::MemoryRoot()};
-  CommitNames(dir, {"A", "B", "A"}, irs::IndexFeatures::None);
+  tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
+  CommitNames(dir, {"A", "B", "A", "B", "A"}, irs::IndexFeatures::None);
   const auto reader = dir.Read();
   ASSERT_EQ(1, reader.size());
   const auto& segment = reader[0];
@@ -292,8 +285,7 @@ TEST(segment_test, reads_files_at_recorded_sizes) {
 }
 
 TEST(segment_test, segment_list_round_trip) {
-  tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
-                      TestEnv::MemoryRoot()};
+  tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
   CommitNames(dir, {"A", "B", "A"}, irs::IndexFeatures::None);
   CommitNames(dir, {"C"}, std::nullopt);
   const auto reader = dir.Read();
@@ -344,8 +336,7 @@ TEST(segment_test, segment_list_round_trip) {
 TEST(segment_test, open) {
   tests::JsonDocGenerator gen(TestBase::resource("simple_sequential.json"),
                               &tests::GenericJsonFieldFactory);
-  tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
-                      TestEnv::MemoryRoot()};
+  tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
   {
     auto session = dir.Session();
     for (size_t i = 0; i != 5; ++i) {
@@ -377,13 +368,13 @@ TEST(segment_test, open) {
     irs::tests::BlobPointReader values{segment, *column};
 
     // read documents
-    ASSERT_EQ("A", irs::tests::ReadStoredStr<std::string_view>(values, 1));
-    ASSERT_EQ("B", irs::tests::ReadStoredStr<std::string_view>(values, 2));
-    ASSERT_EQ("C", irs::tests::ReadStoredStr<std::string_view>(values, 3));
-    ASSERT_EQ("D", irs::tests::ReadStoredStr<std::string_view>(values, 4));
-    ASSERT_EQ("E", irs::tests::ReadStoredStr<std::string_view>(values, 5));
+    ASSERT_EQ("A", irs::tests::ReadStoredStr<std::string_view>(values, 0));
+    ASSERT_EQ("B", irs::tests::ReadStoredStr<std::string_view>(values, 1));
+    ASSERT_EQ("C", irs::tests::ReadStoredStr<std::string_view>(values, 2));
+    ASSERT_EQ("D", irs::tests::ReadStoredStr<std::string_view>(values, 3));
+    ASSERT_EQ("E", irs::tests::ReadStoredStr<std::string_view>(values, 4));
 
-    ASSERT_TRUE(values.IsNull(6));  // read invalid document
+    ASSERT_TRUE(values.IsNull(5));  // read invalid document
 
     // check field ids
     {
@@ -396,11 +387,11 @@ TEST(segment_test, open) {
     // check live docs
     {
       auto it = segment.DocsIterator();
+      ASSERT_EQ(0, it->Next());
       ASSERT_EQ(1, it->Next());
       ASSERT_EQ(2, it->Next());
       ASSERT_EQ(3, it->Next());
       ASSERT_EQ(4, it->Next());
-      ASSERT_EQ(5, it->Next());
       ASSERT_TRUE(irs::doc_limits::eof(it->Next()));
       ASSERT_TRUE(irs::doc_limits::eof(it->Next()));
     }
@@ -438,9 +429,10 @@ TEST(segment_test, open) {
 
           // check docs
           {
-            auto docs = tests::Docs(term->postings(irs::IndexFeatures::None));
+            auto docs =
+              tests::Docs(*terms, term->cookie(), irs::IndexFeatures::None);
             ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-            ASSERT_EQ(1, docs->Value());
+            ASSERT_EQ(0, docs->Value());
             ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
           }
         }
@@ -453,9 +445,10 @@ TEST(segment_test, open) {
 
           // check docs
           {
-            auto docs = tests::Docs(term->postings(irs::IndexFeatures::None));
+            auto docs =
+              tests::Docs(*terms, term->cookie(), irs::IndexFeatures::None);
             ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-            ASSERT_EQ(2, docs->Value());
+            ASSERT_EQ(1, docs->Value());
             ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
             ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
           }
@@ -469,9 +462,10 @@ TEST(segment_test, open) {
 
           // check docs
           {
-            auto docs = tests::Docs(term->postings(irs::IndexFeatures::None));
+            auto docs =
+              tests::Docs(*terms, term->cookie(), irs::IndexFeatures::None);
             ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-            ASSERT_EQ(3, docs->Value());
+            ASSERT_EQ(2, docs->Value());
             ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
             ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
           }
@@ -485,9 +479,10 @@ TEST(segment_test, open) {
 
           // check docs
           {
-            auto docs = tests::Docs(term->postings(irs::IndexFeatures::None));
+            auto docs =
+              tests::Docs(*terms, term->cookie(), irs::IndexFeatures::None);
             ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-            ASSERT_EQ(4, docs->Value());
+            ASSERT_EQ(3, docs->Value());
             ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
             ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
           }
@@ -501,9 +496,10 @@ TEST(segment_test, open) {
 
           // check docs
           {
-            auto docs = tests::Docs(term->postings(irs::IndexFeatures::None));
+            auto docs =
+              tests::Docs(*terms, term->cookie(), irs::IndexFeatures::None);
             ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-            ASSERT_EQ(5, docs->Value());
+            ASSERT_EQ(4, docs->Value());
             ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
             ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
           }
@@ -551,7 +547,10 @@ TEST(segment_test, open) {
 
           /* check docs */
           {
-            auto docs = tests::Docs(term->postings(irs::IndexFeatures::None));
+            auto docs =
+              tests::Docs(*terms, term->cookie(), irs::IndexFeatures::None);
+            ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
+            ASSERT_EQ(0, docs->Value());
             ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
             ASSERT_EQ(1, docs->Value());
             ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
@@ -560,8 +559,6 @@ TEST(segment_test, open) {
             ASSERT_EQ(3, docs->Value());
             ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
             ASSERT_EQ(4, docs->Value());
-            ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-            ASSERT_EQ(5, docs->Value());
             ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
             ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
           }
@@ -596,11 +593,12 @@ TEST(segment_test, open) {
 
           // check docs
           {
-            auto docs = tests::Docs(term->postings(irs::IndexFeatures::None));
+            auto docs =
+              tests::Docs(*terms, term->cookie(), irs::IndexFeatures::None);
             ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-            ASSERT_EQ(1, docs->Value());
+            ASSERT_EQ(0, docs->Value());
             ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-            ASSERT_EQ(5, docs->Value());
+            ASSERT_EQ(4, docs->Value());
             ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
             ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
           }
@@ -614,11 +612,12 @@ TEST(segment_test, open) {
 
           // check docs
           {
-            auto docs = tests::Docs(term->postings(irs::IndexFeatures::None));
+            auto docs =
+              tests::Docs(*terms, term->cookie(), irs::IndexFeatures::None);
+            ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
+            ASSERT_EQ(1, docs->Value());
             ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
             ASSERT_EQ(2, docs->Value());
-            ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-            ASSERT_EQ(3, docs->Value());
             ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
             ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
           }
@@ -653,9 +652,10 @@ TEST(segment_test, open) {
 
           // check docs
           {
-            auto docs = tests::Docs(term->postings(irs::IndexFeatures::None));
+            auto docs =
+              tests::Docs(*terms, term->cookie(), irs::IndexFeatures::None);
             ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-            ASSERT_EQ(1, docs->Value());
+            ASSERT_EQ(0, docs->Value());
             ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
             ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
           }
@@ -669,9 +669,10 @@ TEST(segment_test, open) {
 
           // check docs
           {
-            auto docs = tests::Docs(term->postings(irs::IndexFeatures::None));
+            auto docs =
+              tests::Docs(*terms, term->cookie(), irs::IndexFeatures::None);
             ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-            ASSERT_EQ(4, docs->Value());
+            ASSERT_EQ(3, docs->Value());
             ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
             ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
           }

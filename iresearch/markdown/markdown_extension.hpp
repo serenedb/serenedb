@@ -5,12 +5,12 @@
 
 namespace duckdb {
 
-const vector<string> markdown_extensions = {"md", "markdown"};
+const std::vector<std::string> markdown_extensions = {"md", "markdown"};
 
 // Markdown copy function
 CopyFunction GetMarkdownCopyFunction();
 
 // Register Markdown copy functions
-void RegisterMarkdownCopyFunctions(ExtensionLoader &loader);
+void RegisterMarkdownCopyFunctions(BuiltinFunctions &loader);
 
 } // namespace duckdb

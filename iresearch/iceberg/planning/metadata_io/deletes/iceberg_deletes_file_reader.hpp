@@ -15,28 +15,28 @@ namespace duckdb {
 // Pass the already resolved open-file information to the delete scan.
 struct IcebergDeleteScanInfo : public TableFunctionInfo {
 public:
-	IcebergDeleteScanInfo(vector<OpenFileInfo> file_infos, vector<MultiFileColumnDefinition> schema)
+	IcebergDeleteScanInfo(std::vector<OpenFileInfo> file_infos, std::vector<MultiFileColumnDefinition> schema)
 	    : file_infos(std::move(file_infos)), schema(std::move(schema)) {
 	}
 
 public:
-	vector<OpenFileInfo> file_infos;
+	std::vector<OpenFileInfo> file_infos;
 	//! Global schema shared by every Parquet file in this positional or equality delete batch.
-	vector<MultiFileColumnDefinition> schema;
+	std::vector<MultiFileColumnDefinition> schema;
 };
 
 struct IcebergDeleteFileReader : public MultiFileReader {
-	IcebergDeleteFileReader(shared_ptr<TableFunctionInfo> function_info);
+	IcebergDeleteFileReader(std::shared_ptr<TableFunctionInfo> function_info);
 
-	shared_ptr<MultiFileList> CreateFileList(ClientContext &context, const vector<string> &paths,
+	std::shared_ptr<MultiFileList> CreateFileList(ClientContext &context, const std::vector<std::string> &paths,
 	                                         const FileGlobInput &glob_input) override;
-	bool Bind(MultiFileOptions &options, MultiFileList &files, vector<LogicalType> &return_types,
-	          vector<Identifier> &names, MultiFileReaderBindData &bind_data) override;
+	bool Bind(MultiFileOptions &options, MultiFileList &files, std::vector<LogicalType> &return_types,
+	          std::vector<Identifier> &names, MultiFileReaderBindData &bind_data) override;
 
-	static unique_ptr<MultiFileReader> CreateInstance(const BoundTableFunction &table);
+	static std::unique_ptr<MultiFileReader> CreateInstance(const BoundTableFunction &table);
 
 public:
-	shared_ptr<TableFunctionInfo> function_info;
+	std::shared_ptr<TableFunctionInfo> function_info;
 };
 
 } // namespace duckdb

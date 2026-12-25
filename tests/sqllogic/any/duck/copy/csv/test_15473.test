@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3067
 show-column-names false
 
 control substitution on
@@ -41,8 +40,9 @@ CREATE TABLE t1 AS select '2024/12/12' as a, '01:02:03' as b, '2020/01/01 01:02:
 statement ok
 insert into t1  values ('1','1','1');
 
+# serened's COPY TO writes a CSV file without a header, as PostgreSQL does; HEADER asks for the one DuckDB writes
 statement ok
-COPY t1 TO '${__TEST_DIR__}/date_int.csv' (FORMAT CSV);
+COPY t1 TO '${__TEST_DIR__}/date_int.csv' (FORMAT CSV, HEADER);
 
 query
 select columns from sniff_csv('${__TEST_DIR__}/date_int.csv');

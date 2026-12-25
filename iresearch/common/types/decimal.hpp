@@ -55,10 +55,10 @@ public:
 	static bool IsValidWidthScale(uint8_t width, uint8_t scale) {
 		return width >= 1 && width <= MAX_WIDTH_DECIMAL && scale <= width;
 	}
-	static string ToString(int16_t value, uint8_t width, uint8_t scale);
-	static string ToString(int32_t value, uint8_t width, uint8_t scale);
-	static string ToString(int64_t value, uint8_t width, uint8_t scale);
-	static string ToString(hugeint_t value, uint8_t width, uint8_t scale);
+	static std::string ToString(int16_t value, uint8_t width, uint8_t scale);
+	static std::string ToString(int32_t value, uint8_t width, uint8_t scale);
+	static std::string ToString(int64_t value, uint8_t width, uint8_t scale);
+	static std::string ToString(hugeint_t value, uint8_t width, uint8_t scale);
 
 	template <class T>
 	static void EncodeBigEndian(const T &value, idx_t size, data_ptr_t out) {

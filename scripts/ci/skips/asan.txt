@@ -67,4 +67,14 @@ gtest:iresearch-tests:index_test_15/IndexTestCase.europarl_docs_batched/memory	s
 gtest:iresearch-tests:index_test_15/IndexTestCase.europarl_docs_big/memory	slow	takes 15 min under asan; dev runs it
 gtest:iresearch-tests:index_test_15/IndexTestCase.europarl_docs_big/sim	slow	takes 7 min under asan; dev runs it
 iresearch-load:LoadTest	slow	takes 12 min under asan; dev runs it
+gtest:re2-tests:CaseFolding.LikeShapes	slow	takes 8 min under asan; dev runs it
+recovery:recovery/duckdb/catalog/function/test_procedure_definition_concurrent.test	slow	takes 4 min under asan; dev runs it
+recovery:recovery/duckdb/storage/test_repeated_checkpoint.test_slow	slow	takes 4 min under asan; dev runs it
+sqllogic:*:sdb/duck/any/aoc24/aoc24.test_slow	slow	takes 4 min under asan; dev runs it
+sqllogic:*:sdb/duck/any/index/art/types/test_art_integer.test_slow	slow	takes 3 min under asan; dev runs it
+sqllogic:*:sdb/duck/duckdb_spatial/join/spatial_join_test.test_slow	slow	takes 3 min under asan; dev runs it
+sqllogic:*:sdb/pg/index/geo_deferred_matrix.1.gen.test	slow	takes 3 min under asan; dev runs it
+sqllogic:*:sdb/pg/index/geo_deferred_matrix.3.gen.test	slow	takes 4 min under asan; dev runs it
+sqllogic:*:sdb/pg/index/geo_deferred_matrix.6.gen.test	slow	takes 3 min under asan; dev runs it
+sqllogic:*:sdb/pg/simple/result_column_limit.test	slow	takes 4 min under asan; dev runs it
 recovery:recovery/range_agg_window_memory.test	memory	peak RSS grows 690 MB under asan (200 MB with its quarantine off, 100 MB in dev), over the test's 384 MiB bound; dev, tsan and msan run it

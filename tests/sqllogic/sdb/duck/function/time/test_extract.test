@@ -1,0 +1,111 @@
+# description: Extract function
+
+statement ok
+CREATE TABLE times(i TIME)
+
+statement ok
+INSERT INTO times VALUES ('00:01:20'), ('20:08:10.998'), ('20:08:10.33'), ('20:08:10.001'), (NULL)
+
+# extract various parts of the time
+# serened's EXTRACT returns the whole seconds as a bigint named date_part, where PostgreSQL returns a numeric named extract: https://github.com/serenedb/serenedb/issues/1966
+query rowsort
+SELECT EXTRACT(second FROM i) FROM times
+----
+date_part
+10
+10
+10
+20
+NULL
+
+# serened names an EXTRACT column date_part, as its docs say; PostgreSQL names it extract
+query rowsort
+SELECT EXTRACT(minute FROM i) FROM times
+----
+date_part
+1
+8
+8
+8
+NULL
+
+# as above
+query rowsort
+SELECT EXTRACT(hour FROM i) FROM times
+----
+date_part
+0
+20
+20
+20
+NULL
+
+# serened's EXTRACT returns a bigint named date_part, where PostgreSQL returns a numeric named extract: https://github.com/serenedb/serenedb/issues/1966
+query rowsort
+SELECT EXTRACT(milliseconds FROM i) FROM times
+----
+date_part
+10001
+10330
+10998
+20000
+NULL
+
+# serened names an EXTRACT column date_part, as its docs say; PostgreSQL names it extract
+query rowsort
+SELECT EXTRACT(microseconds FROM i) FROM times
+----
+date_part
+10001000
+10330000
+10998000
+20000000
+NULL
+
+# serened's EXTRACT returns a double named date_part, where PostgreSQL returns a numeric named extract: https://github.com/serenedb/serenedb/issues/1966
+query rowsort
+SELECT EXTRACT(epoch FROM i) FROM times
+----
+date_part
+72490.001
+72490.33
+72490.998
+80
+NULL
+
+# time gives errors for date-only parts
+statement error
+SELECT EXTRACT(year FROM i) FROM times
+
+statement error
+SELECT EXTRACT(month FROM i) FROM times
+
+statement error
+SELECT EXTRACT(day FROM i) FROM times
+
+statement error
+SELECT EXTRACT(decade FROM i) FROM times
+
+statement error
+SELECT EXTRACT(century FROM i) FROM times
+
+statement error
+SELECT EXTRACT(millennium FROM i) FROM times
+
+statement error
+SELECT EXTRACT(quarter FROM i) FROM times
+
+statement error
+SELECT EXTRACT(dayofweek FROM i) FROM times
+
+statement error
+SELECT EXTRACT(isodow FROM i) FROM times
+
+statement error
+SELECT EXTRACT(dayofyear FROM i) FROM times
+
+statement error
+SELECT EXTRACT(week FROM i) FROM times
+
+statement error
+SELECT EXTRACT(yearweek FROM i) FROM times

@@ -779,3 +779,15 @@ statement error
 SET GLOBAL force_compression = 'compression_col_sequence';
 ----
 db error: ERROR: Enum value: unrecognized value "compression_col_sequence" for enum "CompressionType"<slt:ignore>
+
+
+statement error
+SET GLOBAL force_compression = 'enum_size';
+----
+db error: ERROR: Enum value: unrecognized value "enum_size" for enum "CompressionType"<slt:ignore>
+
+
+statement error
+SET GLOBAL force_compression = 'compression_serenedb_count';
+----
+db error: ERROR: Enum value: unrecognized value "compression_serenedb_count" for enum "CompressionType"<slt:ignore>

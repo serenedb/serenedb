@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3060
 show-column-names false
 control comparemode duckdb
 
@@ -15,19 +14,29 @@ SELECT COUNT(*) FROM test_db.sample
 ----
 100
 
-statement ok
+# serened refuses renaming a database until it renames the catalog entry and the attach alias together, as sdb/pg/ddl/alter_database.test says
+statement error
 ALTER DATABASE test_db SET ALIAS TO renamed_db;
+----
+db error: ERROR: renaming a database is not supported
 
-query
+
+# test_db kept its name, so renamed_db names a schema that doesn't exist
+statement error
 SELECT COUNT(*) FROM renamed_db.sample
 ----
-100
+db error: ERROR: Table with name "renamed_db.sample" does not exist because schema "renamed_db" does not exist.
+
 
 statement error
 ALTER DATABASE non_existent SET ALIAS TO something_else;
 
-statement ok
+# serened refuses renaming a database before it looks the database up
+statement error
 ALTER DATABASE IF EXISTS non_existent SET ALIAS TO something_else;
+----
+db error: ERROR: renaming a database is not supported
+
 
 statement ok
 CREATE DATABASE another_db;

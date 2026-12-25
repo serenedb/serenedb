@@ -40,11 +40,11 @@ namespace sdb::pg {
 struct StaticView {
   std::string_view schema;
   std::string_view name;
-  duckdb::unique_ptr<const duckdb::CreateViewInfo> info;
+  std::unique_ptr<const duckdb::CreateViewInfo> info;
   duckdb::Permissions permissions;
   duckdb::idx_t oid = 0;
   std::string_view options;
-  mutable duckdb::shared_ptr<duckdb::ViewColumnInfo> columns;
+  mutable std::shared_ptr<duckdb::ViewColumnInfo> columns;
 };
 
 inline constexpr duckdb::AclItem kPublicSelect{

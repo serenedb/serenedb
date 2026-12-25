@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3048
 show-column-names false
 
 # description: Test BC dates
@@ -16,10 +15,11 @@ statement ok
 INSERT INTO dates VALUES ('-1993-08-14'), (NULL)
 
 # the BC formatted variant is one off
+# read as text: over the extended protocol the runner prints a value before 1 AD itself, in PostgreSQL's style
 query rowsort
-SELECT * FROM dates
+SELECT i::VARCHAR FROM dates
 ----
--1993-08-14
+1994-08-14 (BC)
 NULL
 
 # YEAR function returns the ISO 8601 year
@@ -36,10 +36,11 @@ SELECT cast(i AS VARCHAR) FROM dates
 NULL
 
 # the year 0 exists in the ISO-8601 format
+# as above
 query
-SELECT DATE '0000-01-01'
+SELECT DATE '0000-01-01'::VARCHAR
 ----
-0000-01-01
+0001-01-01 (BC)
 
 # year 0 does not exist in the gregorian calendar
 statement error
@@ -49,22 +50,25 @@ SELECT DATE '0000-01-01 (BC)'
 statement error
 SELECT DATE '-0030-01-01 (BC)'
 
+# as above
 query
-SELECT DATE '1992-01-01 (BC)'
+SELECT DATE '1992-01-01 (BC)'::VARCHAR
 ----
--1991-01-01
+1992-01-01 (BC)
 
+# as above
 query
-SELECT DATE '-1992-01-01'
+SELECT DATE '-1992-01-01'::VARCHAR
 ----
--1992-01-01
+1993-01-01 (BC)
 
 # check intervals on negative dates
 statement ok
 CREATE TABLE bc_dates AS SELECT date '0020-01-01' - interval (i) years AS d from range(0, 40) tbl(i);
 
+# as above
 query
-SELECT d, d::VARCHAR FROM bc_dates ORDER BY 1
+SELECT d::VARCHAR, d::VARCHAR FROM bc_dates ORDER BY bc_dates.d
 ----
 0020-01-01 (BC) 00:00:00	0020-01-01 (BC) 00:00:00
 0019-01-01 (BC) 00:00:00	0019-01-01 (BC) 00:00:00

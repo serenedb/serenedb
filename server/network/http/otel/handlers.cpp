@@ -182,8 +182,8 @@ InsertOutcome Failed(const duckdb::ErrorData& error) {
     return {HttpStatus::Forbidden, kCodePermissionDenied,
             std::move(sql.errmsg)};
   }
-  char state[pg::kSqlStateSize];
-  pg::UnpackSqlState(state, sql.errcode);
+  char state[irs::pg::kSqlStateSize];
+  irs::pg::UnpackSqlState(state, sql.errcode);
   const std::string_view sql_class{state, 2};
   if (sql_class == "22" || sql_class == "23") {
     return {HttpStatus::BadRequest, kCodeInvalidArgument,
@@ -256,11 +256,11 @@ struct LogsSignal {
     PreparedSlotId::OtelLogs};
 
   static void Decode(std::string_view raw, bool protobuf,
-                     simdjson::ondemand::parser& parser, Request& out) {
+                     utils::JsonParser& parser, Request& out) {
     if (protobuf) {
       DecodeLogsRequest(raw, out);
     } else {
-      ParseLogsRequest(raw, parser, out, /*padded=*/true);
+      ParseLogsRequest(raw, parser, out);
     }
   }
 };
@@ -276,11 +276,11 @@ struct TracesSignal {
     PreparedSlotId::OtelTraces};
 
   static void Decode(std::string_view raw, bool protobuf,
-                     simdjson::ondemand::parser& parser, Request& out) {
+                     utils::JsonParser& parser, Request& out) {
     if (protobuf) {
       DecodeTracesRequest(raw, out);
     } else {
-      ParseTracesRequest(raw, parser, out, /*padded=*/true);
+      ParseTracesRequest(raw, parser, out);
     }
   }
 };
@@ -301,11 +301,11 @@ struct MetricsSignal {
   };
 
   static void Decode(std::string_view raw, bool protobuf,
-                     simdjson::ondemand::parser& parser, Request& out) {
+                     utils::JsonParser& parser, Request& out) {
     if (protobuf) {
       DecodeMetricsRequest(raw, out);
     } else {
-      ParseMetricsRequest(raw, parser, out, /*padded=*/true);
+      ParseMetricsRequest(raw, parser, out);
     }
   }
 
@@ -355,15 +355,17 @@ class ExportHandler final : public HttpHandler {
     }
     // One copy of the body, padded so the JSON parser reads it in place. The
     // decoded model's text points into it (protobuf) or into the parser.
-    const std::string buffer = FlattenBody(request.body, kJsonPadding);
-    const std::string_view raw{buffer.data(), buffer.size() - kJsonPadding};
+    const std::string buffer =
+      FlattenBody(request.body, simdjson::SIMDJSON_PADDING);
+    const std::string_view raw{buffer.data(),
+                               buffer.size() - simdjson::SIMDJSON_PADDING};
     if (raw.empty()) {
       WriteStatus(writer, HttpStatus::BadRequest, kCodeInvalidArgument,
                   "empty request body", protobuf);
       co_return {};
     }
 
-    simdjson::ondemand::parser parser;
+    utils::JsonParser parser;
     typename Signal::Request decoded;
     try {
       Signal::Decode(raw, protobuf, parser, decoded);

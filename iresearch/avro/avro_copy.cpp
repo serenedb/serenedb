@@ -1,5 +1,6 @@
 #include "iresearch/avro/avro_copy.hpp"
 
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/avro/avro_binary.hpp"
 #include "iresearch/formats/field_ids.hpp"
 #include "iresearch/avro/read_avro.hpp"
@@ -17,6 +18,7 @@
 #include "iresearch/common/types/data_chunk.hpp"
 #include "iresearch/common/types/date.hpp"
 #include "iresearch/common/types/decimal.hpp"
+#include "iresearch/common/types/blob.hpp"
 #include "iresearch/common/types/timestamp.hpp"
 #include "iresearch/common/types/uuid.hpp"
 #include "iresearch/common/vector/list_vector.hpp"
@@ -24,7 +26,10 @@
 #include "iresearch/formats/copy_options.hpp"
 #include "iresearch/formats/copy_rows_writer.hpp"
 
-#include <algorithm>
+#include <absl/algorithm/container.h>
+#include <absl/strings/ascii.h>
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_format.h>
 
 namespace duckdb {
 
@@ -46,7 +51,7 @@ struct AvroTypeInfo {
 	const char *type;
 	const char *logical_type;
 	bool adjust_to_utc;
-	unique_ptr<AvroColumnEncoder> (*encoder)(const AvroWriteSchema &schema);
+	std::unique_ptr<AvroColumnEncoder> (*encoder)(const AvroWriteSchema &schema);
 
 	bool Named() const {
 		const std::string_view name(type);
@@ -63,13 +68,13 @@ uint32_t MinBytesRequiredForDecimal(int32_t precision) {
 	return (BITS_REQUIRED[precision] + 1 + 7) / 8;
 }
 
-bool IsAvroIdentifier(const string &name) {
+bool IsAvroIdentifier(const std::string &name) {
 	if (name.empty()) {
 		return false;
 	}
 	for (idx_t i = 0; i < name.size(); i++) {
 		const auto c = name[i];
-		if (!(StringUtil::CharacterIsAlpha(c) || c == '_' || (i && StringUtil::CharacterIsDigit(c)))) {
+		if (!(absl::ascii_isalpha(c) || c == '_' || (i && absl::ascii_isdigit(c)))) {
 			return false;
 		}
 	}
@@ -79,12 +84,12 @@ bool IsAvroIdentifier(const string &name) {
 struct AvroWriteSchema {
 	LogicalType type;
 	bool nullable = false;
-	string field;
-	string name;
+	std::string field;
+	std::string name;
 	bool has_field_id = false;
 	int32_t field_id = 0;
 	idx_t entry = 0;
-	vector<AvroWriteSchema> children;
+	std::vector<AvroWriteSchema> children;
 };
 
 void WriteAvroValueType(JSONStringWriter &writer, const AvroWriteSchema &schema);
@@ -113,7 +118,7 @@ void WriteAvroField(JSONStringWriter &writer, const AvroWriteSchema &field) {
 	writer.EndObject();
 }
 
-void StartAvroFixed(JSONStringWriter &writer, const string &name, idx_t size, const char *logical_type) {
+void StartAvroFixed(JSONStringWriter &writer, const std::string &name, idx_t size, const char *logical_type) {
 	writer.StartObject();
 	writer.Key("type");
 	writer.String("fixed");
@@ -203,12 +208,12 @@ private:
 	};
 
 public:
-	JSONSchemaGenerator(const vector<Identifier> &names, const vector<LogicalType> &types)
+	JSONSchemaGenerator(const std::vector<Identifier> &names, const std::vector<LogicalType> &types)
 	    : names(names), types(types) {
 	}
 
 public:
-	void ParseFieldIds(const identifier_map_t<vector<Value>> &options) {
+	void ParseFieldIds(const identifier_map_t<std::vector<Value>> &options) {
 		auto it = options.find("FIELD_IDS");
 		if (it == options.end()) {
 			return;
@@ -219,7 +224,7 @@ public:
 		field_ids = FieldID::Parse(it->second[0], names, types, "list");
 	}
 
-	void ParseRootName(const identifier_map_t<vector<Value>> &options) {
+	void ParseRootName(const identifier_map_t<std::vector<Value>> &options) {
 		auto it = options.find("ROOT_NAME");
 		if (it == options.end()) {
 			return;
@@ -232,10 +237,10 @@ public:
 			throw InvalidInputException("'ROOT_NAME' is expected to be provided as VARCHAR, this is used for the name "
 			                            "of the top level 'record'");
 		}
-		root_name = value.GetValue<string>();
+		root_name = value.GetValue<std::string>();
 	}
 
-	void ParseSanitizeFieldNames(const identifier_map_t<vector<Value>> &options) {
+	void ParseSanitizeFieldNames(const identifier_map_t<std::vector<Value>> &options) {
 		auto it = options.find("SANITIZE_FIELD_NAMES");
 		if (it == options.end()) {
 			return;
@@ -250,7 +255,8 @@ public:
 		AvroWriteSchema root;
 		root.type = LogicalType(LogicalTypeId::STRUCT);
 		root.name = root_name;
-		unordered_map<string, string> field_names;
+		irs::containers::NodeHashMap<std::string, std::string> field_names;
+		irs::containers::ReserveMore(root.children, names.size());
 		for (idx_t i = 0; i < names.size(); i++) {
 			root.children.push_back(
 			    CreateStructField(names[i].GetIdentifierName(), types[i], field_ids.Find(names[i]), field_names));
@@ -260,7 +266,7 @@ public:
 	}
 
 private:
-	void VerifyAvroName(const string &name) {
+	void VerifyAvroName(const std::string &name) {
 		if (!IsAvroIdentifier(name)) {
 			throw InvalidInputException("'%s' is not a valid Avro identifier\nThe identifier has to match the "
 			                            "regex: [A-Za-z_][A-Za-z0-9_]*",
@@ -268,7 +274,7 @@ private:
 		}
 	}
 
-	void VerifyNamedSchemaUniqueness(const string &name) {
+	void VerifyNamedSchemaUniqueness(const std::string &name) {
 		auto res = named_schemas.insert(name);
 		if (!res.second) {
 			throw BinderException("Avro schema by the name of '%s' already exists, names of 'record', 'enum' and "
@@ -277,21 +283,21 @@ private:
 		}
 	}
 
-	string GenerateSchemaName(const char *base) {
-		auto res = StringUtil::Format("%s%d", base, generated_name_id++);
+	std::string GenerateSchemaName(const char *base) {
+		auto res = absl::StrCat(base, generated_name_id++);
 		VerifyAvroName(res);
 		VerifyNamedSchemaUniqueness(res);
 		return res;
 	}
 
-	string SanitizeFieldName(const string &name, unordered_map<string, string> &field_names) {
+	std::string SanitizeFieldName(const std::string &name, irs::containers::NodeHashMap<std::string, std::string> &field_names) {
 		if (!sanitize_field_names) {
 			return name;
 		}
 		if (name.empty()) {
 			throw InvalidInputException("Cannot sanitize an empty Avro field name");
 		}
-		string result;
+		std::string result;
 		result.reserve(name.size());
 		for (idx_t i = 0; i < name.size(); i++) {
 			auto c = static_cast<unsigned char>(name[i]);
@@ -302,7 +308,7 @@ private:
 				result += '_';
 				result += c;
 			} else {
-				result += StringUtil::Format("_x%X", static_cast<unsigned int>(c));
+				absl::StrAppendFormat(&result, "_x%X", c);
 			}
 		}
 		auto entry = field_names.emplace(result, name);
@@ -325,12 +331,12 @@ private:
 		}
 	}
 
-	AvroWriteSchema CreateStructField(const string &name, const LogicalType &type, optional_ptr<const FieldID> field_id,
-	                                  unordered_map<string, string> &field_names) {
+	AvroWriteSchema CreateStructField(const std::string &name, const LogicalType &type, optional_ptr<const FieldID> field_id,
+	                                  irs::containers::NodeHashMap<std::string, std::string> &field_names) {
 		auto output_name = SanitizeFieldName(name, field_names);
 		auto schema_name = output_name;
 		if (type.id() == LogicalTypeId::STRUCT && HasId(field_id)) {
-			schema_name = StringUtil::Format("r%d", field_id->field_id);
+			schema_name = absl::StrCat("r", field_id->field_id);
 		}
 		auto result = CreateSchemaType(type, field_id, schema_name.c_str());
 		ApplyFieldId(result, field_id);
@@ -346,7 +352,7 @@ private:
 		switch (type.id()) {
 		case LogicalTypeId::STRUCT: {
 			auto &struct_children = StructType::GetChildTypes(type);
-			unordered_map<string, string> field_names;
+			irs::containers::NodeHashMap<std::string, std::string> field_names;
 			for (idx_t i = 0; i < struct_children.size(); i++) {
 				auto &child = struct_children[i];
 				if (child.first == "__duckdb_empty_struct_marker") {
@@ -363,7 +369,7 @@ private:
 			auto element_field_id = GetChildFieldIdByName(field_id, "list");
 			AvroWriteSchema items;
 			if (list_child.id() == LogicalTypeId::STRUCT && HasId(element_field_id)) {
-				auto preset = StringUtil::Format("r%d", element_field_id->field_id);
+				auto preset = absl::StrCat("r", element_field_id->field_id);
 				items = CreateSchemaType(list_child, element_field_id, preset.c_str());
 			} else {
 				items = CreateSchemaType(list_child, element_field_id);
@@ -377,7 +383,7 @@ private:
 			D_ASSERT(list_child.id() == LogicalTypeId::STRUCT);
 			MapKeyValueIds key_value_ids;
 			if (GetMapKeyValueIds(field_id, key_value_ids)) {
-				auto preset = StringUtil::Format("k%d_v%d", key_value_ids.key_id, key_value_ids.value_id);
+				auto preset = absl::StrCat("k", key_value_ids.key_id, "_v", key_value_ids.value_id);
 				result.children.push_back(CreateSchemaType(list_child, field_id, preset.c_str()));
 			} else {
 				result.children.push_back(CreateSchemaType(list_child, field_id));
@@ -418,17 +424,17 @@ private:
 	}
 
 private:
-	const vector<Identifier> &names;
-	const vector<LogicalType> &types;
+	const std::vector<Identifier> &names;
+	const std::vector<LogicalType> &types;
 
 	bool sanitize_field_names = false;
-	string root_name = "root";
+	std::string root_name = "root";
 	ChildFieldIDs field_ids;
 	idx_t generated_name_id = 0;
-	unordered_set<string> named_schemas;
+	irs::containers::NodeHashSet<std::string> named_schemas;
 };
 
-string CreateJSONSchema(const AvroWriteSchema &root) {
+std::string CreateJSONSchema(const AvroWriteSchema &root) {
 	JSONStringWriter writer(JSONWriteFlags::ALLOW_INF_AND_NAN);
 	WriteAvroValueType(writer, root);
 	return writer.ToString();
@@ -445,7 +451,7 @@ void VerifyFieldNames(const AvroWriteSchema &schema) {
 	}
 }
 
-vector<pair<string, string>> ParseMetadata(const identifier_map_t<vector<Value>> &options) {
+std::vector<std::pair<std::string, std::string>> ParseMetadata(const identifier_map_t<std::vector<Value>> &options) {
 	auto it = options.find("METADATA");
 	if (it == options.end()) {
 		return {};
@@ -458,16 +464,16 @@ vector<pair<string, string>> ParseMetadata(const identifier_map_t<vector<Value>>
 
 struct WriteAvroBindData final : public CopyRowsBindData {
 public:
-	WriteAvroBindData(vector<AvroWriteSchema> columns_p, vector<AvroMetadataEntry> metadata_p,
-	                  optional<BlockCodec> codec_p, int level_p)
+	WriteAvroBindData(std::vector<AvroWriteSchema> columns_p, std::vector<AvroMetadataEntry> metadata_p,
+	                  std::optional<BlockCodec> codec_p, int level_p)
 	    : columns(std::move(columns_p)), metadata(std::move(metadata_p)), codec(codec_p), level(level_p) {
 		RandomEngine engine;
 		engine.RandomData(data_ptr_cast(sync), AVRO_SYNC_SIZE);
 	}
 
-	unique_ptr<CopyRowsEncoder> MakeEncoder(ClientContext &context) const final;
+	std::unique_ptr<CopyRowsEncoder> MakeEncoder(ClientContext &context) const final;
 	void WriteHeader(ClientContext &, message::Buffer &out) const final {
-		string header;
+		std::string header;
 		AvroWriteHeader(metadata, sync, header);
 		message::Writer writer(out);
 		writer.Write(header);
@@ -475,9 +481,9 @@ public:
 	}
 
 public:
-	vector<AvroWriteSchema> columns;
-	vector<AvroMetadataEntry> metadata;
-	optional<BlockCodec> codec;
+	std::vector<AvroWriteSchema> columns;
+	std::vector<AvroMetadataEntry> metadata;
+	std::optional<BlockCodec> codec;
 	int level;
 	char sync[AVRO_SYNC_SIZE];
 };
@@ -606,11 +612,11 @@ public:
 	}
 
 	bool Rejects(idx_t row) const {
-		return std::binary_search(rejected.begin(), rejected.end(), row);
+		return absl::c_binary_search(rejected, row);
 	}
 
 public:
-	unsafe_vector<idx_t> rejected;
+	std::vector<idx_t> rejected;
 
 protected:
 	const LogicalType type;
@@ -618,7 +624,7 @@ protected:
 	UnifiedVectorFormat format;
 };
 
-unique_ptr<AvroColumnEncoder> CreateAvroEncoder(const AvroWriteSchema &schema);
+std::unique_ptr<AvroColumnEncoder> CreateAvroEncoder(const AvroWriteSchema &schema);
 
 template <class T, class OP>
 class AvroValueEncoder final : public AvroColumnEncoder {
@@ -704,6 +710,8 @@ public:
 class AvroStructEncoder final : public AvroColumnEncoder {
 public:
 	explicit AvroStructEncoder(const AvroWriteSchema &schema) : AvroColumnEncoder(schema) {
+		irs::containers::ReserveMore(children, schema.children.size());
+		irs::containers::ReserveMore(entries, schema.children.size());
 		for (auto &child : schema.children) {
 			entries.push_back(child.entry);
 			children.push_back(CreateAvroEncoder(child));
@@ -799,11 +807,11 @@ private:
 	}
 
 private:
-	unsafe_vector<idx_t> entries;
-	vector<unique_ptr<AvroColumnEncoder>> children;
-	unsafe_vector<idx_t> child_sizes;
-	mutable unsafe_vector<data_t> discarded;
-	mutable unsafe_vector<data_ptr_t> kept;
+	std::vector<idx_t> entries;
+	std::vector<std::unique_ptr<AvroColumnEncoder>> children;
+	std::vector<idx_t> child_sizes;
+	mutable std::vector<data_t> discarded;
+	mutable std::vector<data_ptr_t> kept;
 };
 
 class AvroListEncoder final : public AvroColumnEncoder {
@@ -871,6 +879,7 @@ public:
 					run_first = list.offset;
 				}
 				const auto base = item_offsets[list.offset];
+				irs::containers::ReserveMore(item_cursors, list.length);
 				for (idx_t item = list.offset; item < list.offset + list.length; item++) {
 					item_cursors.push_back(out + (item_offsets[item] - base));
 				}
@@ -907,7 +916,7 @@ private:
 
 	optional_idx RejectedItem(const list_entry_t &list) const {
 		auto &item_rows = items->rejected;
-		auto item = std::lower_bound(item_rows.begin(), item_rows.end(), list.offset);
+		auto item = absl::c_lower_bound(item_rows, list.offset);
 		if (item == item_rows.end() || *item >= list.offset + list.length) {
 			return optional_idx();
 		}
@@ -915,26 +924,26 @@ private:
 	}
 
 private:
-	unique_ptr<AvroColumnEncoder> items;
-	unsafe_vector<idx_t> item_offsets;
-	mutable unsafe_vector<data_ptr_t> item_cursors;
+	std::unique_ptr<AvroColumnEncoder> items;
+	std::vector<idx_t> item_offsets;
+	mutable std::vector<data_ptr_t> item_cursors;
 };
 
 template <class ENCODER>
-unique_ptr<AvroColumnEncoder> MakeAvroEncoder(const AvroWriteSchema &schema) {
-	return make_uniq<ENCODER>(schema);
+std::unique_ptr<AvroColumnEncoder> MakeAvroEncoder(const AvroWriteSchema &schema) {
+	return std::make_unique<ENCODER>(schema);
 }
 
 template <class T>
 using AvroLongEncoder = AvroValueEncoder<T, AvroLongOp<T>>;
 
 template <class T>
-unique_ptr<AvroColumnEncoder> CreateAvroDecimalEncoder(const AvroWriteSchema &schema) {
+std::unique_ptr<AvroColumnEncoder> CreateAvroDecimalEncoder(const AvroWriteSchema &schema) {
 	AvroDecimalOp<T> op {MinBytesRequiredForDecimal(DecimalType::GetWidth(schema.type))};
-	return make_uniq<AvroValueEncoder<T, AvroDecimalOp<T>>>(schema, op);
+	return std::make_unique<AvroValueEncoder<T, AvroDecimalOp<T>>>(schema, op);
 }
 
-unique_ptr<AvroColumnEncoder> CreateAvroDecimalEncoder(const AvroWriteSchema &schema) {
+std::unique_ptr<AvroColumnEncoder> CreateAvroDecimalEncoder(const AvroWriteSchema &schema) {
 	switch (schema.type.InternalType()) {
 	case PhysicalType::INT16:
 		return CreateAvroDecimalEncoder<int16_t>(schema);
@@ -1022,7 +1031,7 @@ const AvroTypeInfo &AvroTypeOf(const LogicalType &type) {
 	}
 }
 
-unique_ptr<AvroColumnEncoder> CreateAvroEncoder(const AvroWriteSchema &schema) {
+std::unique_ptr<AvroColumnEncoder> CreateAvroEncoder(const AvroWriteSchema &schema) {
 	return AvroTypeOf(schema.type).encoder(schema);
 }
 
@@ -1030,6 +1039,7 @@ class AvroCopyEncoder final : public CopyRowsEncoder {
 public:
 	AvroCopyEncoder(Allocator &allocator, const WriteAvroBindData &bind_data)
 	    : bind_data(bind_data), block(allocator), compressor(bind_data.codec, bind_data.level) {
+		irs::containers::ReserveMore(columns, bind_data.columns.size());
 		for (auto &column : bind_data.columns) {
 			columns.push_back(CreateAvroEncoder(column));
 		}
@@ -1111,27 +1121,27 @@ private:
 		}
 		if (column) {
 			throw InvalidInputException("Cannot insert NULL to non-nullable field of type %s",
-			                            LogicalTypeIdToString(column->RejectedType(row).id()));
+			                            magic_enum::enum_name(column->RejectedType(row).id()));
 		}
 	}
 
 private:
 	const WriteAvroBindData &bind_data;
-	vector<unique_ptr<AvroColumnEncoder>> columns;
-	unsafe_vector<idx_t> sizes;
-	unsafe_vector<data_ptr_t> cursors;
-	unsafe_vector<const_data_ptr_t> limits;
+	std::vector<std::unique_ptr<AvroColumnEncoder>> columns;
+	std::vector<idx_t> sizes;
+	std::vector<data_ptr_t> cursors;
+	std::vector<const_data_ptr_t> limits;
 	MemoryStream block;
 	idx_t block_rows = 0;
 	AvroCompressor compressor;
 };
 
-unique_ptr<CopyRowsEncoder> WriteAvroBindData::MakeEncoder(ClientContext &context) const {
-	return make_uniq<AvroCopyEncoder>(Allocator::Get(context), *this);
+std::unique_ptr<CopyRowsEncoder> WriteAvroBindData::MakeEncoder(ClientContext &context) const {
+	return std::make_unique<AvroCopyEncoder>(Allocator::Get(context), *this);
 }
 
-unique_ptr<FunctionData> WriteAvroBind(ClientContext &context, CopyFunctionBindInput &input,
-                                       const vector<Identifier> &names, const vector<LogicalType> &sql_types) {
+std::unique_ptr<FunctionData> WriteAvroBind(ClientContext &context, CopyFunctionBindInput &input,
+                                       const std::vector<Identifier> &names, const std::vector<LogicalType> &sql_types) {
 	auto &options = input.info.options;
 	auto user_metadata = ParseMetadata(options);
 	JSONSchemaGenerator generator(names, sql_types);
@@ -1139,24 +1149,24 @@ unique_ptr<FunctionData> WriteAvroBind(ClientContext &context, CopyFunctionBindI
 	generator.ParseRootName(options);
 	generator.ParseSanitizeFieldNames(options);
 	auto root = generator.Generate();
-	const auto compression = ParseCompressionOptions(options, AVRO_BLOCK_CODECS, nullopt, "Avro");
+	const auto compression = ParseCompressionOptions(options, AVRO_BLOCK_CODECS, std::nullopt, "Avro");
 	VerifyFieldNames(root);
 	auto json_schema = CreateJSONSchema(root);
 	const auto codec = compression.block;
 	const auto level = compression.level ? static_cast<int>(*compression.level) : BlockCompressor::DEFAULT_LEVEL;
 
-	vector<AvroMetadataEntry> metadata;
+	std::vector<AvroMetadataEntry> metadata;
 	metadata.reserve(2 + user_metadata.size());
-	metadata.push_back(AvroMetadataEntry {"avro.codec", string(AvroCodecName(codec))});
+	metadata.push_back(AvroMetadataEntry {"avro.codec", std::string(AvroCodecName(codec))});
 	metadata.push_back(AvroMetadataEntry {"avro.schema", std::move(json_schema)});
 	for (auto &entry : user_metadata) {
 		metadata.push_back(AvroMetadataEntry {std::move(entry.first), std::move(entry.second)});
 	}
-	return make_uniq<WriteAvroBindData>(std::move(root.children), std::move(metadata), codec, level);
+	return std::make_unique<WriteAvroBindData>(std::move(root.children), std::move(metadata), codec, level);
 }
 
-unique_ptr<FunctionData> ReadAvroCopyBind(ClientContext &context, CopyFromFunctionBindInput &input,
-                                          vector<Identifier> &expected_names, vector<LogicalType> &expected_types) {
+std::unique_ptr<FunctionData> ReadAvroCopyBind(ClientContext &context, CopyFromFunctionBindInput &input,
+                                          std::vector<Identifier> &expected_names, std::vector<LogicalType> &expected_types) {
 	auto info = input.info.Copy();
 	TakeBlockCompressionOptions(info->options, AVRO_BLOCK_CODECS, "Avro");
 	CopyFromFunctionBindInput read_input(*info, input.tf, input.table);

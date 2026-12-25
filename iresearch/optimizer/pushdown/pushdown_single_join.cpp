@@ -5,9 +5,9 @@ namespace duckdb {
 
 using Filter = FilterPushdown::Filter;
 
-unique_ptr<LogicalOperator> FilterPushdown::PushdownSingleJoin(unique_ptr<LogicalOperator> op,
-                                                               unordered_set<TableIndex> &left_bindings,
-                                                               unordered_set<TableIndex> &right_bindings) {
+std::unique_ptr<LogicalOperator> FilterPushdown::PushdownSingleJoin(std::unique_ptr<LogicalOperator> op,
+                                                               irs::containers::NodeHashSet<TableIndex> &left_bindings,
+                                                               irs::containers::NodeHashSet<TableIndex> &right_bindings) {
 	D_ASSERT(op->Cast<LogicalJoin>().join_type == JoinType::SINGLE);
 	FilterPushdown left_pushdown(optimizer, convert_mark_joins, projection_mode);
 	FilterPushdown right_pushdown(optimizer, convert_mark_joins, projection_mode);
@@ -18,12 +18,12 @@ unique_ptr<LogicalOperator> FilterPushdown::PushdownSingleJoin(unique_ptr<Logica
 			// bindings match left side: push into left
 			left_pushdown.filters.push_back(std::move(filters[i]));
 			// erase the filter from the list of filters
-			filters.erase_at(i);
+			filters.erase(filters.begin() + i);
 			i--;
 		}
 	}
-	op->children[0] = left_pushdown.Rewrite(std::move(op->children[0]));
-	op->children[1] = right_pushdown.Rewrite(std::move(op->children[1]));
+	left_pushdown.RewriteChild(*op, 0);
+	right_pushdown.RewriteChild(*op, 1);
 	return PushFinalFilters(std::move(op));
 }
 

@@ -10,8 +10,8 @@
 
 namespace duckdb {
 
-class ExtensionLoader;
+class BuiltinFunctions;
 
-void RegisterICUMakeDateFunctions(ExtensionLoader &loader);
+void RegisterICUMakeDateFunctions(BuiltinFunctions &loader);
 
 } // namespace duckdb

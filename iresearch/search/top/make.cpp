@@ -20,6 +20,7 @@
 
 #include "iresearch/search/top/make.hpp"
 
+#include <memory>
 #include <span>
 #include <typeinfo>
 
@@ -193,15 +194,15 @@ UnionMember::ptr MakeConstantMember(const QueryBuilder& query,
   if (irs::detail::TakeBitset<irs::detail::LeadNode::ptr>(terms, doc,
                                                           docs_count)) {
     auto buckets = irs::detail::DisjunctionBuckets(terms, field);
-    return memory::make_managed<ConstantUnionMember<lead::BitsetDocs>>(
+    return std::make_unique<ConstantUnionMember<lead::BitsetDocs>>(
       score, irs::detail::BuildBitset(buckets, doc, docs_count));
   }
   auto docs = multi.PlanLead({});
   if (!docs) {
     return {};
   }
-  return memory::make_managed<ConstantUnionMember<lead::Erased>>(
-    score, std::move(docs));
+  return std::make_unique<ConstantUnionMember<lead::Erased>>(score,
+                                                             std::move(docs));
 }
 
 }  // namespace
@@ -229,7 +230,7 @@ PrunedClause::ptr MakeConjunctionClause(const QueryBuilder& query,
              }));
 }
 
-Root::ptr MakeEmpty() { return memory::make_managed<Empty>(); }
+Root::ptr MakeEmpty() { return std::make_unique<Empty>(); }
 
 Root::ptr MakeRoot(const QueryBuilder& query, const Context& ctx) {
   if (query.Kind() == QueryKind::Empty) {
@@ -260,7 +261,7 @@ Root::ptr Family::Make(const TokenPhraseQuery& query, const Context& ctx) {
 }
 
 Root::ptr Family::Make(const TermQuery& query, const Context& ctx) {
-  if (PruneByBounds(ctx) && query.State().cookie.docs_count != 1) {
+  if (PruneByBounds(ctx) && !IsInline(query.State().cookie)) {
     const irs::detail::PostingClause posting{
       .state = query.State(),
       .boost = query.Boost(),
@@ -277,30 +278,19 @@ Root::ptr Family::Make(const MultiTermQuery& query, const Context& ctx) {
   const auto& state = query.State();
   const auto* const scorer = query.Stats(ScoredOf(ctx)).scorer;
   const std::span<const MultiTermState::Entry> terms{state.Terms()};
-  if (ctx.prune && terms.size() > 1 &&
-      query.MergeType() == ScoreMergeType::Max && IsConstantScore(scorer)) {
+  SDB_ASSERT(terms.size() > 1);
+  if (ctx.prune && query.MergeType() == ScoreMergeType::Max &&
+      IsConstantScore(scorer)) {
     return irs::detail::PlanConstant<Family>(
       query, irs::detail::AllDocsScoreOf(query, ScoredOf(ctx)), ctx);
   }
-  if (PruneByBounds(ctx)) {
+  if (PruneByBounds(ctx) && query.MergeType() == ScoreMergeType::Sum) {
     const auto* const field = state.Reader();
-    const auto boost = query.Boost();
-    if (terms.size() == 1) {
-      const auto posting =
-        irs::detail::ClauseOf(terms.front(), field, scorer, boost);
-      if (posting.state.cookie.docs_count != 1) {
-        if (auto pruned = MakePrunedPosting(posting, query.Segment(), ctx)) {
-          return pruned;
-        }
-      }
-    } else if (query.MergeType() == ScoreMergeType::Sum) {
-      if (auto pruned =
-            PrunedDisjunctionMaker<false, MultiTermState::Entry>::Make(
-              terms, {}, irs::detail::UniformityOf(*field, scorer), field,
-              scorer, boost, {}, {}, query.Segment(), ctx,
-              ScoreMergeType::Sum)) {
-        return pruned;
-      }
+    if (auto pruned =
+          PrunedDisjunctionMaker<false, MultiTermState::Entry>::Make(
+            terms, {}, irs::detail::UniformityOf(*field, scorer), field, scorer,
+            query.Boost(), {}, {}, query.Segment(), ctx, ScoreMergeType::Sum)) {
+      return pruned;
     }
   }
   return irs::detail::MakeQuery<Family>(query, ctx);

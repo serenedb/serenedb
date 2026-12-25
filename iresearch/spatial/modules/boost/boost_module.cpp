@@ -74,13 +74,13 @@ constexpr bool IsSymmetricPredicate() {
 }
 
 template <BoostPredicate PRED>
-unique_ptr<FunctionData> BindPredicate(BindScalarFunctionInput &input) {
+std::unique_ptr<FunctionData> BindPredicate(BindScalarFunctionInput &input) {
 	GeoTypes::PropagateCRS(input);
 	return BindGeometryPredicateOperands<IsSymmetricPredicate<PRED>()>(input);
 }
 
 template <BoostPredicate PRED, GeometryPredicateBBox PRUNE>
-void RegisterPredicate(ExtensionLoader &loader, const char *name, const char *description) {
+void RegisterPredicate(BuiltinFunctions &loader, const char *name, const char *description) {
 	FunctionBuilder::RegisterScalar(loader, name, [&](ScalarFunctionBuilder &func) {
 		func.AddVariant([&](ScalarFunctionVariantBuilder &variant) {
 			variant.AddParameter("geom1", LogicalType::GEOMETRY());
@@ -148,7 +148,7 @@ template <BoostGeometry (*FUNC)(const BoostGeometry &, const BoostGeometry &)>
 void ExecuteBinaryGeometryEmptyAsNull(DataChunk &args, ExpressionState &state, Vector &result) {
 	BinaryExecutor::Execute<string_t, string_t, string_t>(
 	    args.data[0], args.data[1], result, args.size(),
-	    [&](const string_t &lhs, const string_t &rhs) -> optional<string_t> {
+	    [&](const string_t &lhs, const string_t &rhs) -> std::optional<string_t> {
 		    try {
 			    return Serialize(result, FUNC(Deserialize(lhs), Deserialize(rhs)));
 		    } catch (const boost::geometry::empty_input_exception &) {
@@ -160,7 +160,7 @@ void ExecuteBinaryGeometryEmptyAsNull(DataChunk &args, ExpressionState &state, V
 template <BoostGeometry (*FUNC)(const BoostGeometry &)>
 void ExecuteUnaryGeometryCollectionAsNull(DataChunk &args, ExpressionState &state, Vector &result) {
 	UnaryExecutor::Execute<string_t, string_t>(args.data[0], result, args.size(),
-	                                           [&](const string_t &blob) -> optional<string_t> {
+	                                           [&](const string_t &blob) -> std::optional<string_t> {
 		                                           const auto geom = Deserialize(blob);
 		                                           if (geom.IsCollection()) {
 			                                           return {};
@@ -191,7 +191,7 @@ void ExecuteBuffer(DataChunk &args, ExpressionState &state, Vector &result) {
 
 void ExecuteBufferSegments(DataChunk &args, ExpressionState &state, Vector &result) {
 	TernaryExecutor::Execute<string_t, double, int32_t, string_t>(
-	    args.data[0], args.data[1], args.data[2], result, args.size(),
+	    args.data[0], args.data[1], args.data[2], result,
 	    [&](const string_t &blob, const double distance, const int32_t segments) {
 		    return Serialize(result, Buffer(Deserialize(blob), distance, segments));
 	    });
@@ -204,7 +204,7 @@ void ExecuteSimplify(DataChunk &args, ExpressionState &state, Vector &result) {
 	    });
 }
 
-void RegisterBinaryGeometry(ExtensionLoader &loader, const char *name, const scalar_function_t fn,
+void RegisterBinaryGeometry(BuiltinFunctions &loader, const char *name, const scalar_function_t fn,
                             const char *description) {
 	FunctionBuilder::RegisterScalar(loader, name, [&](ScalarFunctionBuilder &func) {
 		func.AddVariant([&](ScalarFunctionVariantBuilder &variant) {
@@ -221,7 +221,7 @@ void RegisterBinaryGeometry(ExtensionLoader &loader, const char *name, const sca
 	});
 }
 
-void RegisterUnaryGeometry(ExtensionLoader &loader, const char *name, const scalar_function_t fn,
+void RegisterUnaryGeometry(BuiltinFunctions &loader, const char *name, const scalar_function_t fn,
                            const char *description) {
 	FunctionBuilder::RegisterScalar(loader, name, [&](ScalarFunctionBuilder &func) {
 		func.AddVariant([&](ScalarFunctionVariantBuilder &variant) {
@@ -309,7 +309,7 @@ struct ST_Intersection_Agg_Impl : BoostUnaryAggFunction {
 };
 
 template <class IMPL>
-void RegisterGeometryAggregate(ExtensionLoader &loader, const char *name, const char *description) {
+void RegisterGeometryAggregate(BuiltinFunctions &loader, const char *name, const char *description) {
 	auto agg = AggregateFunction::UnaryAggregate<BoostAggState, string_t, string_t, IMPL>(LogicalType::GEOMETRY(),
 	                                                                                      LogicalType::GEOMETRY());
 	agg.SetBindCallback(GeoTypes::PropagateCRS);
@@ -323,7 +323,7 @@ void RegisterGeometryAggregate(ExtensionLoader &loader, const char *name, const 
 	});
 }
 
-void RegisterUnaryBool(ExtensionLoader &loader, const char *name, const scalar_function_t fn, const char *description) {
+void RegisterUnaryBool(BuiltinFunctions &loader, const char *name, const scalar_function_t fn, const char *description) {
 	FunctionBuilder::RegisterScalar(loader, name, [&](ScalarFunctionBuilder &func) {
 		func.AddVariant([&](ScalarFunctionVariantBuilder &variant) {
 			variant.AddParameter("geom", LogicalType::GEOMETRY());
@@ -339,7 +339,7 @@ void RegisterUnaryBool(ExtensionLoader &loader, const char *name, const scalar_f
 
 } // namespace
 
-void RegisterBoostModule(ExtensionLoader &loader) {
+void RegisterBoostModule(BuiltinFunctions &loader) {
 	using PR = BoostPredicate;
 	using BB = GeometryPredicateBBox;
 

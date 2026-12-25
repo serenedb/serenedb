@@ -5,7 +5,7 @@
 #include "iresearch/common/operator/multiply.hpp"
 #include "iresearch/common/algorithm.hpp"
 #include "iresearch/common/operator/comparison_operators.hpp"
-#include "iresearch/common/pair.hpp"
+#include <utility>
 #include "iresearch/common/types/string_type.hpp"
 #include "iresearch/common/types/vector.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
@@ -184,7 +184,7 @@ struct List {
 
 template <class K, class V, class K_COMPARATOR>
 class BinaryAggregateHeap {
-	using STORAGE_TYPE = pair<HeapEntry<K>, HeapEntry<V>>;
+	using STORAGE_TYPE = std::pair<HeapEntry<K>, HeapEntry<V>>;
 
 public:
 	BinaryAggregateHeap() = default;
@@ -299,8 +299,8 @@ struct ArgMinMaxFunctionData : FunctionData {
 	    : null_handling(null_handling_p), nulls_last(nulls_last_p) {
 	}
 
-	unique_ptr<FunctionData> Copy() const override {
-		auto copy = make_uniq<ArgMinMaxFunctionData>();
+	std::unique_ptr<FunctionData> Copy() const override {
+		auto copy = std::make_unique<ArgMinMaxFunctionData>();
 		copy->null_handling = null_handling;
 		copy->nulls_last = nulls_last;
 		return std::move(copy);
@@ -350,7 +350,7 @@ struct MinMaxStringValue {
 	}
 
 	static void Assign(Vector &vector, const idx_t idx, const TYPE &value, const bool nulls_last) {
-		FlatVector::GetDataMutable<string_t>(vector)[idx] = StringVector::AddStringOrBlob(vector, value);
+		FlatVector::GetDataMutable<string_t>(vector)[idx] = StringVector::CopyBlob(vector, value);
 	}
 
 	// Nothing to do here

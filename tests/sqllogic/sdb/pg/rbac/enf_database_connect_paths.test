@@ -130,7 +130,7 @@ db error: ERROR: Table with name "edcp_other_<slt:ignore>.public.edcp_missing" d
 
 connection c_ved user=edcp_vedernikoff password=edcp_pw
 statement error
-PRAGMA table_info('edcp_other_${__DATABASE__}.public.edcp_missing');
+DESCRIBE edcp_other_${__DATABASE__}.public.edcp_missing;
 ----
 db error: ERROR: Table with name "edcp_other_<slt:ignore>.public.edcp_missing" does not exist because schema "edcp_other_<slt:ignore>.public" does not exist.
 

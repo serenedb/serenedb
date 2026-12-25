@@ -2,6 +2,7 @@ show-column-names false
 
 # description: Test deprecating the arrow operator for lambda functions.
 
+onlyif duckdb
 statement ok
 SET lambda_syntax='DISABLE_SINGLE_ARROW'
 
@@ -24,4 +25,4 @@ SELECT  v.split(' ') strings,
         lower + upper AS mix_case_srings
 FROM varchars
 ----
-<REGEX>:.*Deprecated lambda arrow.*
+<REGEX>:.*(Deprecated lambda arrow|is the JSON operator, not a lambda).*

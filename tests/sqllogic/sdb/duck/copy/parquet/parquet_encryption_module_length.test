@@ -1,0 +1,24 @@
+control substitution on
+
+statement ok
+COPY (SELECT 42 AS i) TO '${__TEST_DIR__}/module_length_header.parquet' (ENCRYPTION_CONFIG {footer_key_value: '0123456789112345'})
+
+statement ok
+COPY (SELECT 42 AS i) TO '${__TEST_DIR__}/module_length_page.parquet' (ENCRYPTION_CONFIG {footer_key_value: '0123456789112345'})
+
+system ok
+python3 -c "import struct, sys; b = bytearray(open(sys.argv[1], 'rb').read()); struct.pack_into('<I', b, 4, 4); open(sys.argv[1], 'wb').write(b)" $__TEST_DIR__/module_length_header.parquet
+
+system ok
+python3 -c "import struct, sys; b = bytearray(open(sys.argv[1], 'rb').read()); o = 8 + struct.unpack_from('<I', b, 4)[0]; struct.pack_into('<I', b, o, struct.unpack_from('<I', b, o)[0] + 64); open(sys.argv[1], 'wb').write(b)" $__TEST_DIR__/module_length_page.parquet
+
+query error
+SELECT * FROM read_parquet('${__TEST_DIR__}/module_length_header.parquet', encryption_config = {footer_key_value: '0123456789112345'})
+----
+db error: ERROR: Encoded ciphertext length differs from actual ciphertext length
+
+
+query error
+SELECT * FROM read_parquet('${__TEST_DIR__}/module_length_page.parquet', encryption_config = {footer_key_value: '0123456789112345'})
+----
+db error: ERROR: Encoded ciphertext length differs from actual ciphertext length

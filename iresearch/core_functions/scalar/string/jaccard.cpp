@@ -1,4 +1,4 @@
-#include "iresearch/common/map.hpp"
+#include <map>
 #include "iresearch/common/vector_operations/vector_operations.hpp"
 #include "iresearch/core_functions/scalar/string_functions.hpp"
 
@@ -38,16 +38,11 @@ static double JaccardSimilarity(const string_t &str, const string_t &txt) {
 	return static_cast<double>(size_intersect) / static_cast<double>(size_union);
 }
 
-static double JaccardScalarFunction(Vector &result, const string_t str, string_t tgt) {
-	return (double)JaccardSimilarity(str, tgt);
-}
-
 static void JaccardFunction(DataChunk &args, ExpressionState &state, Vector &result) {
 	const auto &str_vec = args.data[0];
 	const auto &tgt_vec = args.data[1];
 
-	BinaryExecutor::Execute<string_t, string_t, double>(
-	    str_vec, tgt_vec, result, [&](string_t str, string_t tgt) { return JaccardScalarFunction(result, str, tgt); });
+	BinaryExecutor::Execute<string_t, string_t, double>(str_vec, tgt_vec, result, JaccardSimilarity);
 }
 
 ScalarFunction JaccardFun::GetFunction() {

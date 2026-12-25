@@ -10,6 +10,7 @@
 
 #include "iresearch/catalog/role_graph.hpp"
 #include "iresearch/common/enums/set_scope.hpp"
+#include "iresearch/common/types/string_type.hpp"
 #include "iresearch/execution/physical_operator.hpp"
 #include "iresearch/parser/parsed_data/vacuum_info.hpp"
 #include "iresearch/execution/physical_plan_generator.hpp"
@@ -18,7 +19,6 @@ namespace duckdb {
 
 struct DBConfig;
 struct ConfigurationOption;
-struct ExtensionOption;
 
 //! PhysicalSet represents a SET operation (e.g. SET a = 42)
 class PhysicalSet : public PhysicalOperator {
@@ -42,9 +42,6 @@ public:
 		return true;
 	}
 
-	static void SetExtensionVariable(ClientContext &context, ExtensionOption &extension_option, const Identifier &name,
-	                                 SetScope scope, const Value &value);
-
 	static void SetVariable(ClientContext &context, const Identifier &name, SetScope scope, const Value &value,
 	                        bool check_access = true, optional_ptr<const RoleAccess> role = nullptr);
 	static void WarnOutsideTransaction(ClientContext &context, SetScope scope, const char *statement);
@@ -53,10 +50,9 @@ public:
 	static Value SessionValue(ClientContext &context, const Identifier &name, optional_idx setting_index);
 	static void Rebind(ClientContext &context, SetScope scope);
 	static SetScope GetSettingScope(const ConfigurationOption &option, SetScope variable_scope);
-	static SetScope GetSettingScope(const ExtensionOption &option, SetScope variable_scope);
 
 public:
-	String name;
+	string_t name;
 	const Value value;
 	const SetScope scope;
 };

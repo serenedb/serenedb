@@ -59,7 +59,7 @@ class DisjunctionLead {
   }
 
   doc_id_t Seek(doc_id_t target) {
-    auto next = doc_limits::eof();
+    auto next = doc_limits::kEOF;
     for (auto& leaf : _leaves) {
       auto doc = leaf.Value();
       if (doc < target) {
@@ -114,7 +114,7 @@ class DisjunctionLead {
         }
       }
       Emit(min, mask, window, visit);
-      auto next = doc_limits::eof();
+      auto next = doc_limits::kEOF;
       for (const auto& leaf : _leaves) {
         next = std::min(next, leaf.Value());
       }
@@ -147,7 +147,7 @@ class DisjunctionLead {
   }
 
   irs::containers::Fixed<Leaf> _leaves;
-  doc_id_t _doc = doc_limits::invalid();
+  doc_id_t _doc = doc_limits::kInvalid;
 };
 
 }  // namespace irs::top

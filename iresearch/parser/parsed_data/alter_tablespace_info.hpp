@@ -27,11 +27,11 @@ public:
 	optional_ptr<const Identifier> GetNewName() const override {
 		return &new_name;
 	}
-	unique_ptr<AlterInfo> Copy() const override;
-	string ToString() const override;
+	std::unique_ptr<AlterInfo> Copy() const override;
+	std::string ToString() const override;
 
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<AlterInfo> Deserialize(Deserializer &deserializer);
+	static std::unique_ptr<AlterInfo> Deserialize(Deserializer &deserializer);
 
 private:
 	AlterTablespaceInfo() : AlterInfo(AlterType::ALTER_TABLESPACE) {

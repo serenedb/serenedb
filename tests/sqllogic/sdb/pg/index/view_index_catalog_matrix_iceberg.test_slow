@@ -38,8 +38,12 @@ id	body
 3	techies beta
 4	mines beta
 
+statement ok
+REINDEX INDEX vcm_idx;
+
+
 query
-SELECT * FROM sdb_reindex('vcm_idx');
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'vcm_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 up_to_date	0	0	0	0
@@ -47,8 +51,12 @@ up_to_date	0	0	0	0
 statement count 1
 INSERT INTO srv_${__DATABASE__}.${__DATABASE__}.vcm_t VALUES (5, 'vedernikoff gamma');
 
+statement ok
+REINDEX INDEX vcm_idx;
+
+
 query
-SELECT * FROM sdb_reindex('vcm_idx');
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'vcm_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 delta	1	0	0	0
@@ -59,8 +67,12 @@ SELECT id, body FROM vcm_idx WHERE body @@ ts_phrase('gamma');
 id	body
 5	vedernikoff gamma
 
+statement ok
+REINDEX INDEX vcm_idx;
+
+
 query
-SELECT * FROM sdb_reindex('vcm_idx');
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'vcm_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 up_to_date	0	0	0	0
@@ -78,8 +90,12 @@ count
 statement count 1
 DELETE FROM srv_${__DATABASE__}.${__DATABASE__}.vcm_t WHERE id = 2;
 
+statement ok
+REINDEX INDEX vcm_idx;
+
+
 query
-SELECT action, files_added, files_changed, files_removed FROM sdb_reindex('vcm_idx');
+SELECT action, files_added, files_changed, files_removed FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'vcm_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed
 delta	0	1	0
@@ -96,8 +112,12 @@ SELECT count(*) FROM vcm_idx WHERE id = 2;
 count
 0
 
+statement ok
+REINDEX INDEX vcm_idx;
+
+
 query
-SELECT * FROM sdb_reindex('vcm_idx');
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'vcm_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 up_to_date	0	0	0	0
@@ -105,8 +125,12 @@ up_to_date	0	0	0	0
 statement count 1
 UPDATE srv_${__DATABASE__}.${__DATABASE__}.vcm_t SET body = 'pudge alpha prime' WHERE id = 1;
 
+statement ok
+REINDEX INDEX vcm_idx;
+
+
 query
-SELECT action FROM sdb_reindex('vcm_idx');
+SELECT action FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'vcm_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action
 delta
@@ -139,8 +163,12 @@ UPDATE srv_${__DATABASE__}.${__DATABASE__}.vcm_t SET body = 'vedernikoff gamma t
 statement count 1
 UPDATE srv_${__DATABASE__}.${__DATABASE__}.vcm_t SET body = 'vedernikoff gamma three' WHERE id = 5;
 
+statement ok
+REINDEX INDEX vcm_idx;
+
+
 query
-SELECT action FROM sdb_reindex('vcm_idx');
+SELECT action FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'vcm_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action
 delta
@@ -163,8 +191,12 @@ SELECT count(*) FROM vcm_idx WHERE body @@ ts_phrase('two');
 count
 0
 
+statement ok
+REINDEX INDEX vcm_idx;
+
+
 query
-SELECT * FROM sdb_reindex('vcm_idx');
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'vcm_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 up_to_date	0	0	0	0
@@ -178,8 +210,12 @@ DELETE FROM srv_${__DATABASE__}.${__DATABASE__}.vcm_t WHERE id = 3;
 statement count 1
 UPDATE srv_${__DATABASE__}.${__DATABASE__}.vcm_t SET body = 'mines beta prime' WHERE id = 4;
 
+statement ok
+REINDEX INDEX vcm_idx;
+
+
 query
-SELECT action FROM sdb_reindex('vcm_idx');
+SELECT action FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'vcm_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action
 delta
@@ -199,8 +235,12 @@ SELECT id FROM vcm_idx WHERE body @@ ts_phrase('beta') ORDER BY id;
 id
 4
 
+statement ok
+REINDEX INDEX vcm_idx;
+
+
 query
-SELECT * FROM sdb_reindex('vcm_idx');
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'vcm_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 up_to_date	0	0	0	0
@@ -218,8 +258,12 @@ count
 statement count 1
 DELETE FROM srv_${__DATABASE__}.${__DATABASE__}.vcm_t WHERE id = 6;
 
+statement ok
+REINDEX INDEX vcm_idx;
+
+
 query
-SELECT action FROM sdb_reindex('vcm_idx');
+SELECT action FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'vcm_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action
 delta
@@ -241,8 +285,12 @@ id
 statement count 3
 DELETE FROM srv_${__DATABASE__}.${__DATABASE__}.vcm_t;
 
+statement ok
+REINDEX INDEX vcm_idx;
+
+
 query
-SELECT action FROM sdb_reindex('vcm_idx');
+SELECT action FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'vcm_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action
 delta
@@ -259,8 +307,12 @@ SELECT count(*) FROM vcm_idx WHERE body @@ ts_phrase('pudge');
 count
 0
 
+statement ok
+REINDEX INDEX vcm_idx;
+
+
 query
-SELECT * FROM sdb_reindex('vcm_idx');
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'vcm_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 up_to_date	0	0	0	0
@@ -268,8 +320,12 @@ up_to_date	0	0	0	0
 statement count 1
 INSERT INTO srv_${__DATABASE__}.${__DATABASE__}.vcm_t VALUES (7, 'pudge reborn');
 
+statement ok
+REINDEX INDEX vcm_idx;
+
+
 query
-SELECT action, files_added FROM sdb_reindex('vcm_idx');
+SELECT action, files_added FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'vcm_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added
 delta	1
@@ -286,8 +342,12 @@ SELECT body FROM vcm_idx WHERE id = 7;
 body
 pudge reborn
 
+statement ok
+REINDEX INDEX vcm_idx;
+
+
 query
-SELECT * FROM sdb_reindex('vcm_idx');
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'vcm_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 up_to_date	0	0	0	0

@@ -2,7 +2,7 @@
 
 namespace duckdb {
 
-LogicalTopN::LogicalTopN(vector<BoundOrderByNode> orders, idx_t limit, idx_t offset)
+LogicalTopN::LogicalTopN(std::vector<BoundOrderByNode> orders, idx_t limit, idx_t offset)
     : LogicalOperator(LogicalOperatorType::LOGICAL_TOP_N), orders(std::move(orders)), limit(limit), offset(offset) {
 }
 

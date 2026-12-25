@@ -1,7 +1,5 @@
 #pragma once
 
-#include "iresearch/parser/peg/tokenizer/tokenizer.hpp"
-#include "iresearch/parser/peg/keyword_helper.hpp"
 #include "iresearch/parser/peg/matcher.hpp"
 
 namespace duckdb {
@@ -17,53 +15,28 @@ public:
 	    : AtomicMatcher(TYPE), mode(mode_p) {
 	}
 
-	MatcherResult MatchAtomic(MatchState &state) const override {
-		auto token = state.token_iterator.Current();
-		if (!token) {
-			return MatcherResult::Failure();
-		}
-		auto &token_text = token->text;
-		auto start_offset = optional_idx(token->offset);
-		auto token_length = optional_idx(token->text.size());
-		if (!MatchOperator(state)) {
-			return MatcherResult::Failure();
-		}
-		return state.AllocateParseResult<OperatorParseResult>(token_text, start_offset, token_length);
+	bool CanStartWith(const GrammarSymbol &symbol) const override {
+		return symbol.token_class == TokenClass::OPERATOR && Accepts(symbol.text);
+	}
+
+	ParseResult *MatchAtomic(MatchState &state) const override {
+		const auto text = state.Consume().text;
+		D_ASSERT(Accepts(text));
+		return state.MakeResult<OperatorParseResult>(text);
 	}
 
 	SuggestionType AddSuggestionInternal(MatchState &state) const override {
 		return SuggestionType::MANDATORY;
 	}
 
-	string ToString() const override {
+	std::string ToString() const override {
 		return "OPERATOR";
 	}
 
-	uint8_t FirstTokenClasses() const override {
-		return MatcherTokenClass::OPERATOR;
-	}
-
 private:
-	bool MatchOperator(MatchState &state) const {
-		auto token = state.token_iterator.Current();
-		if (!token) {
-			return false;
-		}
-		auto &token_text = token->text;
-		if (mode == OperatorMatcherMode::GENERIC_PRECEDENCE && HasSpecialPrecedence(token_text)) {
-			return false;
-		}
-		for (auto &c : token_text) {
-			if (c != '#' && !Tokenizer::CharacterIsOperator(c)) {
-				return false;
-			}
-		}
-		state.token_iterator.Advance();
-		state.UpdateMaxTokenIndex();
-		return true;
+	bool Accepts(std::string_view operator_name) const {
+		return mode == OperatorMatcherMode::ALL_OPERATORS || !HasSpecialPrecedence(operator_name);
 	}
-
-private:
 	static bool HasSpecialPrecedence(std::string_view operator_name);
 
 	OperatorMatcherMode mode;

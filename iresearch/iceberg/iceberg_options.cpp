@@ -2,6 +2,8 @@
 #include "iresearch/iceberg/common/iceberg_utils.hpp"
 #include "iresearch/common/atomic.hpp"
 
+#include <absl/strings/ascii.h>
+
 namespace duckdb {
 
 IcebergOptions::IcebergOptions() : snapshot_lookup(IcebergSnapshotLookup::FromLatest()) {
@@ -11,7 +13,7 @@ IcebergOptions::IcebergOptions(named_argument_map_t &named_parameters) : Iceberg
 	snapshot_lookup.reset();
 
 	for (auto &kv : named_parameters) {
-		auto loption = StringUtil::Lower(kv.first.GetIdentifierName());
+		auto loption = absl::AsciiStrToLower(kv.first.GetIdentifierName());
 		auto &val = kv.second;
 		if (loption == "allow_moved_paths") {
 			allow_moved_paths = BooleanValue::Get(val);

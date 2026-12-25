@@ -1,0 +1,16 @@
+# DOCS_TEST: input_error_info
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    v AS value,
+    e.sql_error_code,
+    e.message
+FROM (VALUES ('42'), ('abc')) AS t(v),
+    LATERAL pg_input_error_info(v, 'integer') AS e
+ORDER BY v;
+----
+value	sql_error_code	message
+42	NULL	NULL
+abc	22P02	Could not convert string 'abc' to INT32

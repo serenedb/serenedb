@@ -18,13 +18,14 @@ public:
 	static constexpr const PhysicalOperatorType TYPE = PhysicalOperatorType::PROJECTION;
 
 public:
-	PhysicalProjection(PhysicalPlan &physical_plan, vector<LogicalType> types,
-	                   vector<unique_ptr<Expression>> select_list, idx_t estimated_cardinality);
+	PhysicalProjection(PhysicalPlan &physical_plan, std::vector<LogicalType> types,
+	                   std::vector<std::unique_ptr<Expression>> select_list, idx_t estimated_cardinality);
 
-	vector<unique_ptr<Expression>> select_list;
+	std::vector<std::unique_ptr<Expression>> select_list;
 
 public:
-	unique_ptr<OperatorState> GetOperatorState(ExecutionContext &context) const override;
+	void InitializeOutputChunk(Allocator &allocator, DataChunk &chunk) const override;
+	std::unique_ptr<OperatorState> GetOperatorState(ExecutionContext &context) const override;
 	OperatorResultType Execute(ExecutionContext &context, DataChunk &input, DataChunk &chunk,
 	                           GlobalOperatorState &gstate, OperatorState &state) const override;
 
@@ -33,7 +34,7 @@ public:
 		return PipelineExternalInputSupport::SUPPORTED;
 	}
 
-	InsertionOrderPreservingMap<string> ParamsToString() const override;
+	InsertionOrderPreservingMap<std::string> ParamsToString() const override;
 };
 
 } // namespace duckdb

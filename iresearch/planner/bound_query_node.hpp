@@ -20,12 +20,12 @@ public:
 	virtual ~BoundQueryNode() = default;
 
 	//! The result modifiers that should be applied to this query node
-	vector<unique_ptr<BoundResultModifier>> modifiers;
+	std::vector<std::unique_ptr<BoundResultModifier>> modifiers;
 
 	//! The names returned by this QueryNode.
-	vector<Identifier> names;
+	std::vector<Identifier> names;
 	//! The types returned by this QueryNode.
-	vector<LogicalType> types;
+	std::vector<LogicalType> types;
 
 public:
 	virtual TableIndex GetRootIndex() = 0;

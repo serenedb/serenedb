@@ -18,14 +18,14 @@ public:
 	//! The bytes of the file read at once
 	static constexpr idx_t BUFFER_SIZE = 64ULL * 1024;
 
-	BufferedFileReader(FileSystem &fs, unique_ptr<FileHandle> handle);
+	BufferedFileReader(FileSystem &fs, std::unique_ptr<FileHandle> handle);
 	//! The stream's window points into its buffer
 	BufferedFileReader(const BufferedFileReader &) = delete;
 	BufferedFileReader &operator=(const BufferedFileReader &) = delete;
 
 	FileSystem &fs;
-	unsafe_unique_array<data_t> data;
-	unique_ptr<FileHandle> handle;
+	std::unique_ptr<data_t[]> data;
+	std::unique_ptr<FileHandle> handle;
 
 public:
 	idx_t FileSize() {

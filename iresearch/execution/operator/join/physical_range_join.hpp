@@ -31,7 +31,7 @@ public:
 		//! The global table we are connected to
 		GlobalSortedTable &global_table;
 		//! The local sort state
-		unique_ptr<LocalSinkState> local_sink;
+		std::unique_ptr<LocalSinkState> local_sink;
 		//! Local copy of the sorting expression executor
 		ExpressionExecutor executor;
 		//! Holds a vector of incoming sorting columns
@@ -45,13 +45,13 @@ public:
 
 	private:
 		// Merge the NULLs of all non-DISTINCT predicates into the primary so they sort to the end.
-		idx_t MergeNulls(Vector &primary, const vector<JoinCondition> &conditions);
+		idx_t MergeNulls(Vector &primary, const std::vector<JoinCondition> &conditions);
 	};
 
 	class GlobalSortedTable {
 	public:
-		GlobalSortedTable(ClientContext &client, const vector<BoundOrderByNode> &orders,
-		                  const vector<LogicalType> &payload_layout, const PhysicalComparisonJoin &op);
+		GlobalSortedTable(ClientContext &client, const std::vector<BoundOrderByNode> &orders,
+		                  const std::vector<LogicalType> &payload_layout, const PhysicalComparisonJoin &op);
 
 		inline idx_t Count() const {
 			return count;
@@ -62,7 +62,7 @@ public:
 		}
 
 		inline idx_t BlockStart(idx_t i) const {
-			return MinValue<idx_t>(i * STANDARD_VECTOR_SIZE, count);
+			return std::min<idx_t>(i * STANDARD_VECTOR_SIZE, count);
 		}
 
 		inline idx_t BlockEnd(idx_t i) const {
@@ -70,7 +70,7 @@ public:
 		}
 
 		inline idx_t BlockSize(idx_t i) const {
-			return i < BlockCount() ? MinValue<idx_t>(STANDARD_VECTOR_SIZE, count - BlockStart(i)) : 0;
+			return i < BlockCount() ? std::min<idx_t>(STANDARD_VECTOR_SIZE, count - BlockStart(i)) : 0;
 		}
 
 		inline SortKeyType GetSortKeyType() const {
@@ -96,8 +96,8 @@ public:
 		void MaterializeEmpty(ClientContext &client);
 
 		//! Create an iteration state
-		unique_ptr<ExternalBlockIteratorState> CreateIteratorState() {
-			auto state = make_uniq<ExternalBlockIteratorState>(*sorted->key_data, sorted->payload_data.get());
+		std::unique_ptr<ExternalBlockIteratorState> CreateIteratorState() {
+			auto state = std::make_unique<ExternalBlockIteratorState>(*sorted->key_data, sorted->payload_data.get());
 
 			// Unless we do this, we will only get values from the first chunk
 			Repin(*state);
@@ -110,8 +110,8 @@ public:
 			iter.SetPinPayload(true);
 		}
 		//! Create an iteration state
-		unique_ptr<SortedRunScanState> CreateScanState(ClientContext &client) {
-			return make_uniq<SortedRunScanState>(client, *sort);
+		std::unique_ptr<SortedRunScanState> CreateScanState(ClientContext &client) {
+			return std::make_unique<SortedRunScanState>(client, *sort);
 		}
 		//! Initialize a payload scanning state
 		void InitializePayloadState(TupleDataChunkState &state) {
@@ -121,35 +121,35 @@ public:
 		//! The hosting operator
 		const PhysicalComparisonJoin &op;
 		//! The sort description
-		unique_ptr<Sort> sort;
+		std::unique_ptr<Sort> sort;
 		//! The shared sort state
-		unique_ptr<GlobalSinkState> global_sink;
+		std::unique_ptr<GlobalSinkState> global_sink;
 		//! Whether or not the RHS has NULL values
-		atomic<idx_t> has_null;
+		std::atomic<idx_t> has_null;
 		//! The total number of rows in the RHS
-		atomic<idx_t> count;
+		std::atomic<idx_t> count;
 		//! The number of materialisation tasks completed in parallel
-		atomic<idx_t> tasks_completed;
+		std::atomic<idx_t> tasks_completed;
 		//! The shared materialisation state
-		unique_ptr<GlobalSourceState> global_source;
+		std::unique_ptr<GlobalSourceState> global_source;
 		//! The materialized data
-		unique_ptr<SortedRun> sorted;
+		std::unique_ptr<SortedRun> sorted;
 		//! A bool indicating for each tuple in the RHS if they found a match (only used in FULL OUTER JOIN)
-		unsafe_unique_array<bool> found_match;
+		std::unique_ptr<bool[]> found_match;
 	};
 
 public:
 	PhysicalRangeJoin(PhysicalPlan &physical_plan, LogicalComparisonJoin &op, PhysicalOperatorType type,
-	                  PhysicalOperator &left, PhysicalOperator &right, vector<JoinCondition> cond, JoinType join_type,
-	                  idx_t estimated_cardinality, unique_ptr<JoinFilterPushdownInfo> pushdown_info);
+	                  PhysicalOperator &left, PhysicalOperator &right, std::vector<JoinCondition> cond, JoinType join_type,
+	                  idx_t estimated_cardinality, std::unique_ptr<JoinFilterPushdownInfo> pushdown_info);
 
 	// Projection mappings
-	using ProjectionMapping = vector<idx_t>;
+	using ProjectionMapping = std::vector<idx_t>;
 	ProjectionMapping left_projection_map;
 	ProjectionMapping right_projection_map;
 
 	//!	The full set of types (left + right child)
-	vector<LogicalType> unprojected_types;
+	std::vector<LogicalType> unprojected_types;
 
 public:
 	// Compare conditions for priority
@@ -158,7 +158,7 @@ public:
 	// Gather the result values and slice the payload columns to those values.
 	static void SliceSortedPayload(DataChunk &chunk, GlobalSortedTable &table, ExternalBlockIteratorState &state,
 	                               TupleDataChunkState &chunk_state, const idx_t chunk_idx,
-	                               const unsafe_vector<idx_t> &result, SortedRunScanState &scan_state);
+	                               const std::vector<idx_t> &result, SortedRunScanState &scan_state);
 	// Apply a tail condition to the current selection
 	static idx_t SelectJoinTail(const ExpressionType &condition, const Vector &left, const Vector &right,
 	                            const SelectionVector *sel, idx_t count, SelectionVector *true_sel);

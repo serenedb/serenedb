@@ -11,8 +11,7 @@
 #include "iresearch/common/optional_idx.hpp"
 #include "iresearch/common/typedefs.hpp"
 #include "iresearch/common/types/vector.hpp"
-#include "iresearch/common/unique_ptr.hpp"
-#include "iresearch/common/vector.hpp"
+#include <memory>
 #include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/parquet/parquet_column_schema.hpp"
 #include "iresearch/parquet/parquet_writer.hpp"
@@ -34,13 +33,13 @@ public:
 
 	duckdb_parquet::RowGroup &row_group;
 	idx_t col_idx;
-	vector<unique_ptr<ColumnWriterState>> child_states;
+	std::vector<std::unique_ptr<ColumnWriterState>> child_states;
 	//! Null structs before PrepareWrite adds ancestor nulls to null_count
 	idx_t own_null_count = 0;
 };
 
-unique_ptr<ColumnWriterState> StructColumnWriter::InitializeWriteState(duckdb_parquet::RowGroup &row_group) {
-	auto result = make_uniq<StructColumnWriterState>(row_group, row_group.columns.size());
+std::unique_ptr<ColumnWriterState> StructColumnWriter::InitializeWriteState(duckdb_parquet::RowGroup &row_group) {
+	auto result = std::make_unique<StructColumnWriterState>(row_group, row_group.columns.size());
 
 	result->child_states.reserve(child_writers.size());
 	for (auto &child_writer : child_writers) {
@@ -90,7 +89,7 @@ void StructColumnWriter::Prepare(ColumnWriterState &state_p, ColumnWriterState *
 		if (state.is_empty.size() < parent->is_empty.size()) {
 			state.is_empty.insert(state.is_empty.end(),
 			                      parent->is_empty.begin() +
-			                          NumericCast<duckdb::vector<bool>::difference_type>(state.is_empty.size()),
+			                          NumericCast<std::vector<bool>::difference_type>(state.is_empty.size()),
 			                      parent->is_empty.end());
 		}
 	}
@@ -137,7 +136,7 @@ void StructColumnWriter::FinalizeWrite(ColumnWriterState &state_p) {
 	}
 }
 
-idx_t StructColumnWriter::FinalizeSchema(vector<duckdb_parquet::SchemaElement> &schemas) {
+idx_t StructColumnWriter::FinalizeSchema(std::vector<duckdb_parquet::SchemaElement> &schemas) {
 	idx_t schema_idx = schemas.size();
 
 	auto &schema = column_schema;

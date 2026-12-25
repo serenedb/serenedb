@@ -2,7 +2,7 @@
 #include "iresearch/parquet/parquet_geometry.hpp"
 #include "iresearch/parquet/parquet_writer.hpp"
 
-#include <unordered_set>
+#include <absl/strings/match.h>
 #include <utility>
 #include <vector>
 
@@ -22,7 +22,6 @@
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/types/geometry.hpp"
 #include "iresearch/common/types/value.hpp"
-#include "iresearch/common/vector.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/setting_info.hpp"
 #include "iresearch/planner/expression.hpp"
@@ -34,7 +33,7 @@ namespace duckdb {
 //------------------------------------------------------------------------------
 // GeoParquetFileMetadata
 //------------------------------------------------------------------------------
-unique_ptr<GeoParquetFileMetadata> GeoParquetFileMetadata::TryRead(const duckdb_parquet::FileMetaData &file_meta_data,
+std::unique_ptr<GeoParquetFileMetadata> GeoParquetFileMetadata::TryRead(const duckdb_parquet::FileMetaData &file_meta_data,
                                                                    ClientContext &context) {
 	// Conversion not enabled, or spatial is not loaded!
 	if (!IsGeoParquetConversionEnabled(context)) {
@@ -57,7 +56,7 @@ unique_ptr<GeoParquetFileMetadata> GeoParquetFileMetadata::TryRead(const duckdb_
 			}
 
 			// We dont actually care about the version for now, as we only support V1+native
-			auto result = make_uniq<GeoParquetFileMetadata>(GeoParquetVersion::BOTH);
+			auto result = std::make_unique<GeoParquetFileMetadata>(GeoParquetVersion::BOTH);
 
 			// Check and parse the version
 			const auto version_val = root->Get("version");
@@ -66,7 +65,7 @@ unique_ptr<GeoParquetFileMetadata> GeoParquetFileMetadata::TryRead(const duckdb_
 			}
 
 			const auto version = version_val->GetString();
-			if (StringUtil::StartsWith(version, "3")) {
+			if (absl::StartsWith(version, "3")) {
 				// Guard against a breaking future 3.0 version
 				throw InvalidInputException("Geoparquet version %s is not supported", version);
 			}
@@ -81,7 +80,7 @@ unique_ptr<GeoParquetFileMetadata> GeoParquetFileMetadata::TryRead(const duckdb_
 			JSONStringWriter crs_writer;
 			for (auto &column_key : columns_val->Keys()) {
 				const auto &column_val = *(&column_key + 1);
-				const auto column_name = string(column_key.GetString());
+				const auto column_name = column_key.GetString();
 
 				auto &column = result->geometry_columns[column_name];
 
@@ -153,10 +152,10 @@ unique_ptr<GeoParquetFileMetadata> GeoParquetFileMetadata::TryRead(const duckdb_
 	return nullptr;
 }
 
-static void ConvertCRS(ClientContext &context, GeoParquetColumnMetadata &column, const string &column_name,
+static void ConvertCRS(ClientContext &context, GeoParquetColumnMetadata &column, const std::string &column_name,
                        const CoordinateReferenceSystem &crs, GeoParquetVersion version) {
 	// This is the default in GeoParquet
-	if (StringUtil::CIEquals("OGC:CRS84", crs.GetIdentifier())) {
+	if (absl::EqualsIgnoreCase("OGC:CRS84", crs.GetIdentifier())) {
 		// Dont write the default
 		return;
 	}
@@ -185,11 +184,11 @@ static void ConvertCRS(ClientContext &context, GeoParquetColumnMetadata &column,
 	column.projjson = crs.GetDefinition();
 }
 
-void GeoParquetFileMetadata::AddGeoParquetStats(ClientContext &context, const string &column_name,
+void GeoParquetFileMetadata::AddGeoParquetStats(ClientContext &context, const std::string &column_name,
                                                 const LogicalType &type, const GeometryStatsData &stats,
                                                 GeoParquetVersion version) {
 	// Lock the metadata
-	lock_guard<mutex> glock(write_lock);
+	absl::MutexLock glock(write_lock);
 
 	const auto it = geometry_columns.find(column_name);
 	if (it == geometry_columns.end()) {
@@ -212,7 +211,7 @@ void GeoParquetFileMetadata::AddGeoParquetStats(ClientContext &context, const st
 
 bool GeoParquetFileMetadata::MetadataEntry(ParquetWriter &parquet_writer, duckdb_parquet::KeyValue &kv) {
 	// GeoParquet does not support M or ZM coordinates. So remove any columns that have them.
-	unordered_set<string> invalid_columns;
+	irs::containers::NodeHashSet<std::string> invalid_columns;
 	for (auto &column : geometry_columns) {
 		if (column.second.stats.extent.HasM()) {
 			invalid_columns.insert(column.first);
@@ -339,7 +338,7 @@ bool GeoParquetFileMetadata::IsGeoParquetConversionEnabled(const ClientContext &
 	return geoparquet_enabled;
 }
 
-const unordered_map<string, GeoParquetColumnMetadata> &GeoParquetFileMetadata::GetColumnMeta() const {
+const irs::containers::NodeHashMap<std::string, GeoParquetColumnMetadata> &GeoParquetFileMetadata::GetColumnMeta() const {
 	return geometry_columns;
 }
 
@@ -351,17 +350,17 @@ optional_ptr<const GeoParquetColumnMetadata> GeoParquetFileMetadata::GetColumnMe
 	return &it->second;
 }
 
-unique_ptr<ColumnReader> GeometryColumnReader::Create(const ParquetReader &reader, const ParquetColumnSchema &schema,
+std::unique_ptr<ColumnReader> GeometryColumnReader::Create(const ParquetReader &reader, const ParquetColumnSchema &schema,
                                                       ClientContext &context) {
 	D_ASSERT(schema.type.id() == LogicalTypeId::GEOMETRY);
 	D_ASSERT(schema.children.size() == 1 && schema.children[0].type.id() == LogicalTypeId::BLOB);
 
 	// Make a string reader for the underlying WKB data
-	auto string_reader = make_uniq<StringColumnReader>(reader, schema.children[0]);
+	auto string_reader = std::make_unique<StringColumnReader>(reader, schema.children[0]);
 
 	// Wrap the string reader in a geometry reader
-	auto args = vector<unique_ptr<Expression>>();
-	auto ref = make_uniq_base<Expression, BoundReferenceExpression>(LogicalTypeId::BLOB, 0);
+	auto args = std::vector<std::unique_ptr<Expression>>();
+	std::unique_ptr<Expression> ref = std::make_unique<BoundReferenceExpression>(LogicalTypeId::BLOB, 0);
 	args.push_back(std::move(ref));
 
 	// TODO: Pass the actual target type here so we get the CRS information too
@@ -369,9 +368,9 @@ unique_ptr<ColumnReader> GeometryColumnReader::Create(const ParquetReader &reade
 	func.SetName("ST_GeomFromWKB");
 	auto read_expr = func.Bind(context, std::move(args));
 	auto type_expr = BoundCastExpression::AddDefaultCastToType(std::move(read_expr), schema.type);
-	vector<unique_ptr<ColumnReader>> expression_children;
+	std::vector<std::unique_ptr<ColumnReader>> expression_children;
 	expression_children.push_back(std::move(string_reader));
-	return make_uniq<ExpressionColumnReader>(context, std::move(expression_children), std::move(type_expr), schema);
+	return std::make_unique<ExpressionColumnReader>(context, std::move(expression_children), std::move(type_expr), schema);
 }
 
 } // namespace duckdb

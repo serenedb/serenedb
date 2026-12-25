@@ -23,14 +23,14 @@
 #include <atomic>
 #include <chrono>
 #include <iresearch/duckdb.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <string>
 #include <thread>
 
 namespace {
 
 TEST(MetaTransactionSnapshot, ShowAllTablesUnderConcurrentCreateDrop) {
-  auto& db = irs::DuckDBEngine::Instance().instance();
+  auto& db = irs::Runtime::Get().Db();
 
   const auto deadline =
     std::chrono::steady_clock::now() + std::chrono::seconds(5);

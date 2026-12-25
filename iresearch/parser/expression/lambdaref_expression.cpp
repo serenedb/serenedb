@@ -19,12 +19,12 @@ Identifier LambdaRefExpression::GetName() const {
 	return column_name;
 }
 
-string LambdaRefExpression::ToString() const {
+std::string LambdaRefExpression::ToString() const {
 	throw InternalException("lambda reference expressions are transient, ToString should never be called");
 }
 
-unique_ptr<ParsedExpression>
-LambdaRefExpression::FindMatchingBinding(optional_ptr<vector<DummyBinding>> &lambda_bindings,
+std::unique_ptr<ParsedExpression>
+LambdaRefExpression::FindMatchingBinding(optional_ptr<std::vector<DummyBinding>> &lambda_bindings,
                                          const Identifier &column_name) {
 	// if this is a lambda parameter, then we temporarily add a BoundLambdaRef,
 	// which we capture and remove later
@@ -36,7 +36,7 @@ LambdaRefExpression::FindMatchingBinding(optional_ptr<vector<DummyBinding>> &lam
 		for (idx_t i = lambda_bindings->size(); i > 0; i--) {
 			if ((*lambda_bindings)[i - 1].HasMatchingBinding(column_name)) {
 				D_ASSERT((*lambda_bindings)[i - 1].GetBindingAlias().IsSet());
-				return make_uniq<LambdaRefExpression>(i - 1, column_name);
+				return std::make_unique<LambdaRefExpression>(i - 1, column_name);
 			}
 		}
 	}

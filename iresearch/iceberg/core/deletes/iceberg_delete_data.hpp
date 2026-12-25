@@ -16,13 +16,13 @@ public:
 	}
 
 public:
-	virtual unique_ptr<DeleteFilter> ToFilter() const = 0;
-	virtual void ToSet(set<idx_t> &out) const = 0;
+	virtual std::unique_ptr<DeleteFilter> ToFilter() const = 0;
+	virtual void ToSet(std::set<idx_t> &out) const = 0;
 
 public:
 	IcebergDeleteType type;
 	//! Original file identities retained for invalidation when replacing a deletion vector.
-	vector<IcebergFileIdentity> source_files;
+	std::vector<IcebergFileIdentity> source_files;
 };
 
 } // namespace duckdb

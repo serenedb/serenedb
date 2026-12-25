@@ -1,38 +1,39 @@
-mode skip https://github.com/serenedb/serenedb/issues/3057
-
-show-column-names false
-control comparemode duckdb
-
 # description: Test inet type
 
 query
 SELECT '127.0.0.1'::INET::VARCHAR
 ----
-127.0.0.1
+text
+127.0.0.1/32
 
 query
 SELECT '127.0.0.1/17'::INET::VARCHAR
 ----
+text
 127.0.0.1/17
 
 query
 SELECT '127.0.0.1'::INET
 ----
+inet
 127.0.0.1
 
 query
 select '127.000.0000.1'::inet;
 ----
+inet
 127.0.0.1
 
 query
 SELECT INET '0.0.0.0/0', INET '255.255.255.255/31'
 ----
+inet	inet
 0.0.0.0/0	255.255.255.255/31
 
 query
 SELECT typeof('127.0.0.1/17'::INET)
 ----
+typeof
 INET
 
 statement error invalid input syntax for type inet: "127"
@@ -77,6 +78,7 @@ INSERT INTO inet VALUES ('127.0.0.1'), ('999.999.999.999/24'), ('127.0.0.1/33333
 query rowsort
 SELECT TRY_CAST(ip AS INET) FROM inet;
 ----
+ip
 127.0.0.1
 255.255.255.255/31
 NULL

@@ -296,8 +296,8 @@
 - oid: 3802
   name: jsonb
   pg_typname: jsonb
-  # TODO: enable once SereneDB exposes jsonb as a distinct type. The server
-  # returns: type "jsonb" does not exist
+  # TODO: enable once SereneDB exposes jsonb as a distinct type. As of
+  # 2026-05-05 the server returns "Type with name jsonb does not exist!"
   text: false
   binary: false
   array: false

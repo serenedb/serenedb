@@ -1,0 +1,36 @@
+statement ok
+CREATE TABLE numbers AS SELECT i, s::BIGNUM AS v, '170141183460469231731687303715884105728'::BIGNUM AS m FROM (VALUES (1, '-18446744073709551616'), (2, '-170141183460469231731687303715884105728'), (3, '-340282366920938463463374607431768211456')) t(i, s);
+
+
+query
+SELECT i, v > -m AS above, v = -m AS same FROM numbers ORDER BY i;
+----
+i	above	same
+1	t	f
+2	f	t
+3	f	f
+
+
+statement ok
+CREATE TABLE scaled AS SELECT (i::VARCHAR || '000000000000000000000000')::BIGNUM AS x, ('-' || i::VARCHAR || '000000000000000000000000')::BIGNUM AS negated FROM range(1, 100) t(i);
+
+
+query
+SELECT count(*) AS mismatches FROM scaled WHERE -x <> negated;
+----
+mismatches
+0
+
+
+query
+SELECT count(*) AS negations FROM (SELECT -x AS y FROM scaled GROUP BY y) g;
+----
+negations
+99
+
+
+query
+SELECT count(*) AS joined FROM scaled a JOIN scaled b ON -a.x = b.negated;
+----
+joined
+99

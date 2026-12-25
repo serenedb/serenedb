@@ -1,0 +1,47 @@
+statement ok
+CREATE TABLE jcn_direct (w INT);
+
+
+statement ok
+CREATE TABLE jcn_viajob (w INT);
+
+
+statement ok
+ALTER TABLE jcn_direct ADD CONSTRAINT jcn_direct_pos CHECK (w > 0);
+
+
+statement ok
+CREATE JOB jcn_alter AFTER 1 HOUR SUSPENDED AS ALTER TABLE jcn_viajob ADD CONSTRAINT "jcn Viajob" CHECK (w > 0);
+
+
+query
+SELECT body FROM sdb_jobs() WHERE job_name = 'jcn_alter';
+----
+body
+ALTER TABLE jcn_viajob ADD CONSTRAINT "jcn Viajob" CHECK((w > 0));
+
+
+statement ok
+EXECUTE JOB jcn_alter;
+
+
+query
+SELECT conrelid::regclass::text AS tbl, conname FROM pg_constraint
+WHERE conrelid IN ('jcn_direct'::regclass, 'jcn_viajob'::regclass) AND contype = 'c'
+ORDER BY tbl;
+----
+tbl	conname
+jcn_direct	jcn_direct_pos
+jcn_viajob	jcn Viajob
+
+
+statement ok
+ALTER TABLE jcn_viajob DROP CONSTRAINT "jcn Viajob";
+
+
+statement ok
+DROP JOB jcn_alter;
+
+
+statement ok
+DROP TABLE jcn_direct, jcn_viajob;

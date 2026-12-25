@@ -219,13 +219,8 @@ std::shared_ptr<BlockHandle> StandardBufferManager::RegisterUnloadedMemory(idx_t
 	return result;
 }
 
-bool StandardBufferManager::TemporaryDirectoryReachable() {
-	const auto path = GetTemporaryDirectory();
-	return !path.empty() && !FileSystem::GetFileSystem(db).IsDisabledForPath(path);
-}
-
 bool StandardBufferManager::CopiesAllowed() {
-	return Settings::Get<ExternalFileCacheSpillSetting>(db) && TemporaryDirectoryReachable();
+	return Settings::Get<ExternalFileCacheSpillSetting>(db) && HasTemporaryDirectory();
 }
 
 idx_t StandardBufferManager::CopyLimit() {
@@ -571,12 +566,9 @@ void StandardBufferManager::Discard(BlockMemory &memory) {
 	auto lock = memory.GetLock();
 	if (memory.HasTemporaryFile()) {
 		auto &name = memory.GetCopyName();
-		if (name.IsSet() && TemporaryDirectoryReachable()) {
+		if (name.IsSet()) {
 			// the bytes are no longer those of the file: no later block reads the copy
 			temporary_directory.handle->GetCopies().Remove(name);
-		} else if (name.IsSet()) {
-			// the configuration keeps the database out of the temporary directory, whose copies go least recently used
-			temporary_directory.handle->GetCopies().Release(name);
 		} else {
 			DeleteTemporaryFile(memory);
 		}
@@ -734,11 +726,6 @@ std::unique_ptr<FileBuffer> StandardBufferManager::ReadTemporaryBuffer(QueryCont
 	auto &memory = block.GetMemory();
 	if (memory.GetCopyName().IsSet()) {
 		auto &copies = temporary_directory.handle->GetCopies();
-		if (!TemporaryDirectoryReachable()) {
-			// the configuration keeps the database out of the temporary directory: the block reads its bytes again
-			copies.Release(memory.GetCopyName());
-			return nullptr;
-		}
 		auto buffer = copies.Read(context, memory.GetCopyName(), memory.GetBufferType(), memory.GetMemoryUsage(),
 		                          std::move(reusable_buffer));
 		if (buffer) {

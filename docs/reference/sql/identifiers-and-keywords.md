@@ -51,7 +51,8 @@ The names of tables, columns, schemas and other objects follow these rules:
 - An unquoted name folds to lowercase: `CREATE TABLE Customers` creates `customers`, and `FROM CUSTOMERS` finds it.
 - A quoted name keeps its case and matches only that spelling.
 - Folding changes only the ASCII letters `A` to `Z`.
-- Inside one query, the output columns of a subquery, a CTE or a view match regardless of case.
+
+The schemas and tables of an attached PostgreSQL or ClickHouse database are also found under a name in another case, quoted or not.
 
 A table created with a quoted name needs the quotes in every query:
 
@@ -65,7 +66,7 @@ Letters outside ASCII keep their case: `ÜBERSICHT` becomes `Übersicht`.
 
 <SqlLogicTest id="reference/sql/identifiers-and-keywords/ascii_folding" />
 
-The output column of a subquery matches in any case:
+The output columns of subqueries, views and files follow the same rules, so a column named `Total` needs quotes:
 
 <SqlLogicTest id="reference/sql/identifiers-and-keywords/query_columns" />
 
@@ -87,7 +88,7 @@ With `preserve_case`, a name written with capitals keeps them:
 
 <SqlLogicTest id="reference/sql/identifiers-and-keywords/preserve_case" />
 
-The system catalogs have lowercase names, so with `uppercase` they need quotes, as in `"pg_class"`.
+The system catalogs have lowercase names, so with `uppercase` they need quotes, as in `"pg_class"`. With `uppercase`, the columns of a view, a subquery, a `WITH` query, a `VALUES` list or a table function such as `sdb_tables()` match in any case, and one spelled exactly as written comes first; the columns of a table match only in the case they have.
 
 ### Keys in nested values {#case-sensitivity-of-keys-in-nested-data-structures}
 

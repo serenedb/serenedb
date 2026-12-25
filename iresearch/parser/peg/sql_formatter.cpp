@@ -16,7 +16,6 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
-#include "iresearch/parser/peg/keyword_helper/duckdb_keyword_helper.hpp"
 #include "iresearch/parser/peg/tokenizer/highlight_tokenizer.hpp"
 #include "iresearch/parser/peg/compiled_grammar.hpp"
 #include "iresearch/common/string_util.hpp"
@@ -97,11 +96,9 @@ SQLFormatter::SQLFormatter(const FormatterConfig &config) : config(config) {
 }
 
 std::string SQLFormatter::Format(const std::string &sql) {
-	auto &keyword_helper = DuckDBKeywordHelper::Instance();
 	std::vector<MatcherToken> tokens;
 	HighlightTokenizerBehavior behavior(sql, tokens);
-	Tokenizer tokenizer(keyword_helper);
-	tokenizer.TokenizeInput(behavior);
+	CompiledGrammar::Base().GetTokenizer().TokenizeInput(behavior);
 	if (!tokens.empty()) {
 		auto back_type = tokens.back().type;
 		if (back_type == TokenType::END_OF_INPUT || back_type == TokenType::END_OF_INPUT_AUTOCOMPLETE) {
@@ -623,7 +620,7 @@ std::string SQLFormatter::FormatMultiline(const std::string &sql, const std::vec
 			continue;
 		}
 
-		if (tok.text == "." && (tok.type == TokenType::OPERATOR || tok.type == TokenType::NUMBER_LITERAL)) {
+		if (tok.type == TokenType::OPERATOR && tok.text == ".") {
 			after_clause = false;
 			prev_was_keyword = false;
 			if (!result.empty() && result.back() == ' ') {
@@ -658,6 +655,24 @@ std::string SQLFormatter::FormatMultiline(const std::string &sql, const std::vec
 			result += "::";
 			at_line_start = false;
 			i++;
+			continue;
+		}
+
+		if (tok.type == TokenType::OPERATOR && tok.text == "$" && i + 1 < tokens.size() &&
+		    (tokens[i + 1].type == TokenType::IDENTIFIER || tokens[i + 1].type == TokenType::KEYWORD ||
+		     tokens[i + 1].type == TokenType::NUMBER_LITERAL)) {
+			if (after_clause) {
+				write_newline();
+				write_indent(content_indent());
+				after_clause = false;
+			} else {
+				write_space();
+			}
+			absl::StrAppend(&result, "$", tokens[i + 1].text);
+			at_line_start = false;
+			prev_was_keyword = false;
+			prev_keyword.clear();
+			i += 2;
 			continue;
 		}
 
@@ -1220,19 +1235,10 @@ bool SQLFormatter::MatchKeywordAt(const std::string &s, idx_t pos, const char *k
 			return false;
 		}
 	}
-	if (pos + klen < s.size()) {
-		const char c = s[pos + klen];
-		if (isalnum((unsigned char)c) || c == '_') {
-			return false;
-		}
+	if (pos + klen < s.size() && Tokenizer::CharacterIsIdentifierPart(s[pos + klen])) {
+		return false;
 	}
-	if (pos > 0) {
-		const char c = s[pos - 1];
-		if (isalnum((unsigned char)c) || c == '_') {
-			return false;
-		}
-	}
-	return true;
+	return pos == 0 || !Tokenizer::CharacterIsIdentifierPart(s[pos - 1]);
 }
 
 //! Find the first occurrence of keyword in s starting at from_pos,

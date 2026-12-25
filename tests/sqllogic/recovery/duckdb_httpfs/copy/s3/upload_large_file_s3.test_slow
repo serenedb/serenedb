@@ -43,7 +43,7 @@ set http_retries=6;
 
 # disable tmp dir to force OOM if we exceed our set limit
 statement ok
-PRAGMA temp_directory=''
+SET temp_directory=''
 
 statement ok
 CALL DBGEN(sf=1)
@@ -73,7 +73,7 @@ query
 SELECT
     sum(l_extendedprice * l_discount) AS revenue
 FROM
-    "s3://test-bucket/${__DATABASE__}/multipart/export_large.parquet"
+    's3://test-bucket/${__DATABASE__}/multipart/export_large.parquet'
 WHERE
     l_shipdate >= CAST('1994-01-01' AS date)
     AND l_shipdate < CAST('1995-01-01' AS date)

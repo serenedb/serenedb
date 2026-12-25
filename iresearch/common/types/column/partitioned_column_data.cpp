@@ -25,8 +25,7 @@ std::unique_ptr<PartitionedColumnData> PartitionedColumnData::CreateShared() {
 	}
 }
 
-PartitionedColumnData::~PartitionedColumnData() {
-}
+PartitionedColumnData::~PartitionedColumnData() = default;
 
 void PartitionedColumnData::InitializeAppendState(PartitionedColumnDataAppendState &state) const {
 	state.partition_sel.Initialize();
@@ -73,21 +72,6 @@ void PartitionedColumnData::BuildPartitionSel(PartitionedColumnDataAppendState &
 	} else {
 		BuildPartitionSel<false>(state, append_count);
 	}
-}
-
-template <class MAP_TYPE>
-MAP_TYPE &PartitionedColumnDataGetMap(PartitionedColumnDataAppendState &) {
-	throw InternalException("Unknown MAP_TYPE for PartitionedTupleDataGetMap");
-}
-
-template <>
-fixed_size_map_t<list_entry_t> &PartitionedColumnDataGetMap(PartitionedColumnDataAppendState &state) {
-	return state.fixed_partition_entries;
-}
-
-template <>
-perfect_map_t<list_entry_t> &PartitionedColumnDataGetMap(PartitionedColumnDataAppendState &state) {
-	return state.partition_entries;
 }
 
 template <bool fixed>

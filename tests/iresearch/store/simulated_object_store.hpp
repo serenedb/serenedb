@@ -57,7 +57,7 @@ class SimulatedObjectStore final : public duckdb::FileSystem {
     duckdb::timestamp_t written;
   };
 
-  static SimulatedObjectStore& Register(duckdb::DatabaseInstance& db);
+  static SimulatedObjectStore& Register();
 
   ObjectStoreRequests Requests() const noexcept;
   void ResetRequests() noexcept;

@@ -1,0 +1,299 @@
+statement ok
+DROP ROLE IF EXISTS sed_owner;
+
+
+statement ok
+DROP ROLE IF EXISTS sed_user;
+
+
+statement ok
+CREATE ROLE sed_owner LOGIN PASSWORD 'sed_pw';
+
+
+statement ok
+CREATE ROLE sed_user LOGIN PASSWORD 'sed_pw';
+
+
+statement ok
+GRANT CREATE ON SCHEMA public TO sed_owner, sed_user;
+
+
+connection c_owner user=sed_owner password=sed_pw
+statement ok
+CREATE FUNCTION sed_next(x int) RETURNS int LANGUAGE sql IMMUTABLE AS 'SELECT x + 1';
+
+
+connection c_owner user=sed_owner password=sed_pw
+statement ok
+CREATE FUNCTION sed_next(x text) RETURNS int LANGUAGE sql IMMUTABLE AS 'SELECT 7';
+
+
+connection c_owner user=sed_owner password=sed_pw
+statement ok
+REVOKE EXECUTE ON FUNCTION sed_next(int) FROM PUBLIC;
+
+
+connection c_owner user=sed_owner password=sed_pw
+statement ok
+CREATE FUNCTION sed_calls_next(x int) RETURNS int LANGUAGE sql IMMUTABLE AS 'SELECT sed_next(x)';
+
+
+connection c_owner user=sed_owner password=sed_pw
+statement ok
+CREATE DOMAIN sed_positive AS int CHECK (sed_next(VALUE) > 1);
+
+
+connection c_owner user=sed_owner password=sed_pw
+statement ok
+CREATE DOMAIN sed_me AS text CHECK (VALUE = current_user);
+
+
+connection c_owner user=sed_owner password=sed_pw
+statement ok
+CREATE FUNCTION sed_definer(x int, who text) RETURNS text LANGUAGE sql SECURITY DEFINER AS 'SELECT (x::sed_positive)::text || '' '' || (who::sed_me)::text';
+
+
+connection c_user user=sed_user password=sed_pw
+statement ok
+CREATE TABLE sed_t (a int);
+
+
+connection c_user user=sed_user password=sed_pw
+statement ok
+INSERT INTO sed_t VALUES (1);
+
+
+connection c_user user=sed_user password=sed_pw
+statement error
+SELECT sed_next(1);
+----
+db error: ERROR: permission denied for function sed_next
+
+
+connection c_user user=sed_user password=sed_pw
+statement error
+ALTER TABLE sed_t ALTER COLUMN a TYPE bigint USING sed_next(a);
+----
+db error: ERROR: permission denied for function sed_next
+
+
+connection c_user user=sed_user password=sed_pw
+statement error
+ALTER TABLE sed_t ALTER COLUMN a TYPE bigint USING sed_calls_next(a);
+----
+db error: ERROR: permission denied for function sed_next
+
+
+connection c_user user=sed_user password=sed_pw
+statement error
+ALTER TABLE sed_t ADD COLUMN b int DEFAULT sed_next(5);
+----
+db error: ERROR: permission denied for function sed_next
+
+
+connection c_user user=sed_user password=sed_pw
+statement error
+ALTER TABLE sed_t ADD CHECK (sed_next(a) > 0);
+----
+db error: ERROR: permission denied for function sed_next
+
+
+connection c_user user=sed_user password=sed_pw
+statement error
+ALTER TABLE sed_t ADD CHECK (sed_calls_next(a) > 0);
+----
+db error: ERROR: permission denied for function sed_next
+
+
+connection c_user user=sed_user password=sed_pw
+statement error
+ALTER TABLE sed_t ADD COLUMN b int, ADD CHECK (sed_next(a) > 0);
+----
+db error: ERROR: permission denied for function sed_next
+
+
+connection c_user user=sed_user password=sed_pw
+statement ok
+ALTER TABLE sed_t ADD CONSTRAINT sed_later CHECK (sed_next(a) > 0) NOT VALID;
+
+
+connection c_user user=sed_user password=sed_pw
+statement ok
+ALTER TABLE sed_t ALTER COLUMN a TYPE smallint;
+
+
+connection c_user user=sed_user password=sed_pw
+statement error
+ALTER TABLE sed_t VALIDATE CONSTRAINT sed_later;
+----
+db error: ERROR: permission denied for function sed_next
+
+
+connection c_user user=sed_user password=sed_pw
+statement ok
+ALTER TABLE sed_t DROP CONSTRAINT sed_later;
+
+
+connection c_user user=sed_user password=sed_pw
+statement ok
+ALTER TABLE sed_t ALTER COLUMN a SET DEFAULT sed_next(5);
+
+
+connection c_user user=sed_user password=sed_pw
+statement ok
+ALTER TABLE sed_t ALTER COLUMN a TYPE int;
+
+
+connection c_user user=sed_user password=sed_pw
+statement ok
+ALTER TABLE sed_t ALTER COLUMN a DROP DEFAULT;
+
+
+connection c_user user=sed_user password=sed_pw
+statement error
+CREATE INDEX sed_i ON sed_t (sed_next(a));
+----
+db error: ERROR: permission denied for function sed_next
+
+
+# PostgreSQL makes an index without the search_path of the session, so the
+# function doesn't find the one it calls.
+skipif postgres
+connection c_user user=sed_user password=sed_pw
+statement error
+CREATE INDEX sed_i ON sed_t (sed_calls_next(a));
+----
+db error: ERROR: permission denied for function sed_next
+
+
+connection c_user user=sed_user password=sed_pw
+statement error
+CREATE INDEX sed_i ON sed_t (a) WHERE sed_next(a) > 0;
+----
+db error: ERROR: permission denied for function sed_next
+
+
+statement error
+CREATE INDEX sed_i ON sed_t (sed_next(a));
+----
+db error: ERROR: permission denied for function sed_next
+
+
+connection c_user user=sed_user password=sed_pw
+statement ok
+CREATE TABLE sed_nested (a int CHECK (sed_calls_next(a) > 0), b int DEFAULT sed_calls_next(5));
+
+
+connection c_user user=sed_user password=sed_pw
+statement error
+INSERT INTO sed_nested VALUES (1, 1);
+----
+db error: ERROR: permission denied for function sed_next
+
+
+connection c_user user=sed_user password=sed_pw
+statement error
+INSERT INTO sed_nested (a) VALUES (NULL);
+----
+db error: ERROR: permission denied for function sed_next
+
+
+connection c_user user=sed_user password=sed_pw
+statement error
+SELECT 5::sed_positive;
+----
+db error: ERROR: permission denied for function sed_next
+
+
+connection c_user user=sed_user password=sed_pw
+statement ok
+CREATE VIEW sed_v AS SELECT x::sed_positive AS a FROM (VALUES (1), (2)) AS t(x);
+
+
+connection c_user user=sed_user password=sed_pw
+statement error
+SELECT * FROM sed_v;
+----
+db error: ERROR: permission denied for function sed_next
+
+
+connection c_user user=sed_user password=sed_pw
+query
+SELECT sed_definer(5, 'sed_owner');
+----
+sed_definer
+5 sed_owner
+
+
+connection c_user user=sed_user password=sed_pw
+statement error
+SELECT sed_definer(5, 'sed_user');
+----
+db error: ERROR: value for domain sed_me violates check constraint "sed_me_check"
+
+
+connection c_owner user=sed_owner password=sed_pw
+statement ok
+GRANT EXECUTE ON FUNCTION sed_next(int) TO sed_user;
+
+
+connection c_user user=sed_user password=sed_pw
+statement ok
+ALTER TABLE sed_t ALTER COLUMN a TYPE bigint USING sed_next(a::int);
+
+
+connection c_user user=sed_user password=sed_pw
+statement ok
+ALTER TABLE sed_t ADD COLUMN b int DEFAULT sed_next(5), ADD CHECK (sed_next(a::int) > 0);
+
+
+connection c_user user=sed_user password=sed_pw
+statement ok
+CREATE INDEX sed_i ON sed_t (sed_next(b));
+
+
+connection c_user user=sed_user password=sed_pw
+statement ok
+INSERT INTO sed_nested (a) VALUES (1);
+
+
+connection c_user user=sed_user password=sed_pw
+query
+SELECT t.a, t.b, n.b AS n, (SELECT count(a) FROM sed_v) AS v FROM sed_t t, sed_nested n;
+----
+a	b	n	v
+2	6	6	2
+
+
+connection c_user user=sed_user password=sed_pw
+statement ok
+PREPARE sed_insert(int) AS INSERT INTO sed_nested (a, b) VALUES ($1, 1);
+
+
+connection c_user user=sed_user password=sed_pw
+statement ok
+EXECUTE sed_insert(2);
+
+
+connection c_owner user=sed_owner password=sed_pw
+statement ok
+REVOKE EXECUTE ON FUNCTION sed_next(int) FROM sed_user;
+
+
+connection c_user user=sed_user password=sed_pw
+statement error
+EXECUTE sed_insert(3);
+----
+db error: ERROR: permission denied for function sed_next
+
+
+statement ok
+DROP OWNED BY sed_owner, sed_user CASCADE;
+
+
+statement ok
+DROP ROLE sed_owner;
+
+
+statement ok
+DROP ROLE sed_user;

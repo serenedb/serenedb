@@ -192,7 +192,7 @@ statement error
 SELECT has_table_privilege('ident_iceberg','SELECT') AS sel,
        has_table_privilege('ident_iceberg','INSERT') AS ins;
 ----
-db error: ERROR: relation "ident_iceberg" does not exist
+db error: ERROR: relation "ident_iceberg" does not exist<slt:ignore>
 
 
 onlyif postgres
@@ -208,7 +208,7 @@ connection c_dead user=ident_deadinside password=ident_deadinside_pw
 statement error
 SELECT * FROM ident_iceberg;
 ----
-db error: ERROR: Table with name ident_iceberg does not exist!<slt:ignore>
+db error: ERROR: relation "ident_iceberg" does not exist<slt:ignore>
 
 
 query

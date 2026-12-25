@@ -597,7 +597,7 @@ db error: ERROR: sql: function "cv_upper": only built-in functions are allowed
 statement error
 CREATE TEXT SEARCH DICTIONARY err_aggregate AS split_text() | max();
 ----
-db error: ERROR: sql: aggregate functions are not allowed in check constraints
+db error: ERROR: sql: aggregate functions are not allowed in SQL stages
 
 
 statement error

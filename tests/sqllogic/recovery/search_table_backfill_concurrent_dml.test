@@ -274,14 +274,8 @@ DROP TABLE bfd;
 
 ## Part 3 -- a tokenized build must not break concurrent writers
 #
-# CreateIndexImpl publishes the new term field into the shard's merged config
-# before the index entry commits, so that writers carry the field from the
-# first moment. A writer therefore has to emit terms for a dictionary that is
-# still invisible to its own session. Resolving dictionaries off the committed
-# index list made every INSERT fail with "Dictionary for inverted index does
-# not exists" for the whole build -- 78% of them in a 10M-row load test.
-# They resolve off the merged config instead, which is the same thing the
-# write path emits from.
+# A writer works while the build of an index that it can't see yet is running,
+# and its rows are in the index afterwards.
 statement ok
 CREATE TEXT SEARCH DICTIONARY bfe_dict AS
     split_text(case := 'lower') | normalize_tokens('en_US.UTF-8', accent := false)
@@ -319,8 +313,7 @@ tuples_done
 2
 
 
-# The build is parked with its config published and its index entry
-# uncommitted: exactly the window that used to reject every write.
+# The build is parked before its commit.
 statement ok
 INSERT INTO bfe VALUES (3, 'epsilon zeta');
 

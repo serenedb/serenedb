@@ -1,6 +1,7 @@
 import json
 import re
 import shutil
+import subprocess
 from pathlib import Path
 
 ORG = "https://github.com/serenedb"
@@ -34,6 +35,8 @@ class Run:
         self.work = Path(work)
         self.log = log
         self.repo = ""
+        self.checkout = None
+        self.commit = ""
 
     def binary(self, name="serened"):
         return str(self.build.bin(name))
@@ -46,6 +49,9 @@ class Run:
         self.sh(["git", "clone", "-q", "--depth", "1", "--filter=blob:none", "--sparse",
                  *(["--branch", self.ref] if self.ref else []), f"{ORG}/{repo}.git", checkout], self.work)
         self.sh(["git", "-C", checkout, "sparse-checkout", "set", *dirs], self.work)
+        self.checkout = checkout
+        self.commit = subprocess.run(["git", "-C", str(checkout), "rev-parse", "HEAD"], capture_output=True, text=True,
+                                     check=True).stdout.strip()
         return checkout
 
     def takes(self, entry, variable):

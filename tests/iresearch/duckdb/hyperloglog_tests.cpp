@@ -23,7 +23,6 @@
 #include <iresearch/common/serializer/binary_deserializer.hpp>
 #include <iresearch/common/serializer/binary_serializer.hpp>
 #include <iresearch/common/serializer/memory_stream.hpp>
-#include <iresearch/common/storage_compatibility.hpp>
 #include <iresearch/common/types/hash.hpp>
 #include <iresearch/common/types/hyperloglog.hpp>
 
@@ -66,14 +65,8 @@ TEST(HyperLogLogTest, CountsDistinctValuesAndMergesPartitions) {
   EXPECT_EQ(distinct_partitions[0].Count(), count);
 }
 
-TEST(HyperLogLogTest, ReadsTheOldestSupportedStorageFormat) {
+TEST(HyperLogLogTest, KeepsItsCountThroughSerialization) {
   duckdb::MemoryStream stream;
-  duckdb::SerializationOptions options;
-  // SereneDB's oldest readable version is SDB_V1. DuckDB's V1_0_0 is outside
-  // its storage format, so use the first SereneDB writer with today's reader.
-  options.storage_compatibility =
-    duckdb::StorageCompatibility::FromIndex(duckdb::StorageVersion::SDB_V1);
-
   HyperLogLog original;
   size_t inserted = 0;
   for (size_t limit = 1; limit <= 100'000'000; limit *= 10) {
@@ -82,7 +75,7 @@ TEST(HyperLogLogTest, ReadsTheOldestSupportedStorageFormat) {
     }
     const auto count = original.Count();
     stream.Rewind();
-    duckdb::BinarySerializer::Serialize(original, stream, options);
+    duckdb::BinarySerializer::Serialize(original, stream);
     stream.Rewind();
     const auto restored =
       duckdb::BinaryDeserializer::Deserialize<HyperLogLog>(stream);

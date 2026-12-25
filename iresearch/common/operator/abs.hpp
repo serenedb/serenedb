@@ -48,7 +48,7 @@ struct TryAbsOperator {
 
 template <>
 inline int8_t TryAbsOperator::Operation(int8_t input) {
-	if (input == NumericLimits<int8_t>::Minimum()) {
+	if (input == std::numeric_limits<int8_t>::min()) {
 		throw OutOfRangeException("Overflow on abs(%d)", input);
 	}
 	return AbsOperator::Operation<int8_t, int8_t>(input);
@@ -56,7 +56,7 @@ inline int8_t TryAbsOperator::Operation(int8_t input) {
 
 template <>
 inline int16_t TryAbsOperator::Operation(int16_t input) {
-	if (input == NumericLimits<int16_t>::Minimum()) {
+	if (input == std::numeric_limits<int16_t>::min()) {
 		throw OutOfRangeException("Overflow on abs(%d)", input);
 	}
 	return AbsOperator::Operation<int16_t, int16_t>(input);
@@ -64,7 +64,7 @@ inline int16_t TryAbsOperator::Operation(int16_t input) {
 
 template <>
 inline int32_t TryAbsOperator::Operation(int32_t input) {
-	if (input == NumericLimits<int32_t>::Minimum()) {
+	if (input == std::numeric_limits<int32_t>::min()) {
 		throw OutOfRangeException("Overflow on abs(%d)", input);
 	}
 	return AbsOperator::Operation<int32_t, int32_t>(input);
@@ -72,7 +72,7 @@ inline int32_t TryAbsOperator::Operation(int32_t input) {
 
 template <>
 inline int64_t TryAbsOperator::Operation(int64_t input) {
-	if (input == NumericLimits<int64_t>::Minimum()) {
+	if (input == std::numeric_limits<int64_t>::min()) {
 		throw OutOfRangeException("Overflow on abs(%d)", input);
 	}
 	return AbsOperator::Operation<int64_t, int64_t>(input);

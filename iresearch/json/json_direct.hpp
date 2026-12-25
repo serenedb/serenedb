@@ -31,7 +31,7 @@ enum class JsonDirectKind : uint8_t {
 	JSON,
 	NULL_VALUE,
 	GEOMETRY,
-	ALIAS,
+	NAMED,
 	STRUCT,
 	TUPLE,
 	LIST,
@@ -193,8 +193,8 @@ idx_t PlanJsonNode(std::vector<JsonDirectNode> &nodes, const LogicalType &type, 
 		return !value.get_int64().get(reinterpret_cast<int64_t *>(data)[row]);
 	case JsonDirectFast::INTEGER: {
 		int64_t integer;
-		if (!value.get_int64().get(integer) && integer >= NumericLimits<int32_t>::Minimum() &&
-		    integer <= NumericLimits<int32_t>::Maximum()) {
+		if (!value.get_int64().get(integer) && integer >= std::numeric_limits<int32_t>::min() &&
+		    integer <= std::numeric_limits<int32_t>::max()) {
 			reinterpret_cast<int32_t *>(data)[row] = static_cast<int32_t>(integer);
 			return true;
 		}

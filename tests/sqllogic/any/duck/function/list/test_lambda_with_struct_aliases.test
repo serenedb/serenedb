@@ -32,7 +32,7 @@ SELECT list_transform([10], lambda x: sum(1) + {'title': x}.title)
 ----
 {11}
 
-# Test AlterBinder::BindColumnReference.
+# Test a column of the table in ALTER ... USING.
 
 statement ok
 CREATE TABLE test (a VARCHAR[]);

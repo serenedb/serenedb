@@ -330,7 +330,7 @@ public:
 		}
 	}
 
-	bool Equals(const LogicalTypeInfo &other) const;
+	bool Equals(const LogicalTypeInfo &other, optional_ptr<ExtensionTypeInfo> other_extension_info) const;
 
 	virtual void Serialize(Serializer &serializer) const;
 	static std::unique_ptr<LogicalTypeInfo> Deserialize(Deserializer &source);
@@ -405,6 +405,7 @@ struct LogicalType {
 	LogicalType Copy() const;
 
 	bool EqualTypeInfo(const LogicalType &rhs) const;
+	bool EqualsWithoutExtensionInfo(const LogicalType &rhs) const;
 
 	// copy assignment
 	inline LogicalType &operator=(const LogicalType &other) {

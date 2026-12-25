@@ -263,27 +263,7 @@ const char *BuiltinTypeName(LogicalTypeId id) {
 	}
 }
 
-} // namespace
-
-std::unique_ptr<TypeExpression> TypeExpression::FromLogicalType(const LogicalType &type) {
-	StackDepth::Check();
-	if (type.IsUnbound()) {
-		auto &expr = UnboundType::GetTypeExpression(type);
-		if (expr->GetExpressionClass() != ExpressionClass::TYPE) {
-			throw InternalException("Unbound type does not wrap a type expression");
-		}
-		return irs::utils::downCast<TypeExpression>(expr->Copy());
-	}
-
-	if (type.HasExtensionInfo() && type.GetExtensionInfo()->properties.count(ExtensionTypeInfo::CATALOG_OID_PROPERTY)) {
-		auto extension_info = std::make_unique<ExtensionTypeInfo>(*type.GetExtensionInfo());
-		extension_info->properties.erase(ExtensionTypeInfo::CATALOG_OID_PROPERTY);
-		extension_info->properties.erase(ExtensionTypeInfo::BASE_OID_PROPERTY);
-		auto result = FromLogicalType(type.WithExtensionInfo(std::move(extension_info)));
-		result->bound_type = type;
-		return result;
-	}
-
+std::unique_ptr<TypeExpression> NameType(const LogicalType &type) {
 	std::vector<std::unique_ptr<ParsedExpression>> children;
 
 	// A type that carries an alias is a user-defined type: name it, and let the binder resolve it again.
@@ -360,6 +340,24 @@ std::unique_ptr<TypeExpression> TypeExpression::FromLogicalType(const LogicalTyp
 	}
 
 	return std::make_unique<TypeExpression>(Identifier(name), std::move(children));
+}
+
+} // namespace
+
+std::unique_ptr<TypeExpression> TypeExpression::FromLogicalType(const LogicalType &type) {
+	StackDepth::Check();
+	if (type.IsUnbound()) {
+		auto &expr = UnboundType::GetTypeExpression(type);
+		if (expr->GetExpressionClass() != ExpressionClass::TYPE) {
+			throw InternalException("Unbound type does not wrap a type expression");
+		}
+		return irs::utils::downCast<TypeExpression>(expr->Copy());
+	}
+	auto result = NameType(type);
+	if (type.HasExtensionInfo() && type.GetExtensionInfo()->properties.count(ExtensionTypeInfo::CATALOG_OID_PROPERTY)) {
+		result->bound_type = type;
+	}
+	return result;
 }
 
 std::unique_ptr<TypeExpression> TypeExpression::Bound(const LogicalType &type) {

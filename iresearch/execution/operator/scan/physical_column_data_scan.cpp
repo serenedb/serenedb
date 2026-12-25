@@ -19,7 +19,7 @@
 namespace duckdb {
 
 static idx_t ColumnDataScanBatchCount(idx_t count, idx_t batch_size) {
-	return MaxValue<idx_t>(count / batch_size + (count % batch_size != 0), 1);
+	return std::max<idx_t>(count / batch_size + (count % batch_size != 0), 1);
 }
 
 static idx_t GetColumnDataScanBatchSize(ClientContext &context, idx_t collection_count,
@@ -34,10 +34,10 @@ static idx_t GetColumnDataScanBatchSize(ClientContext &context, idx_t collection
 	if (partition_info.preferred_batch_size.IsValid() && partition_info.preferred_batch_size.GetIndex() > 0) {
 		preferred_batch_size = partition_info.preferred_batch_size.GetIndex();
 	}
-	auto thread_count = MaxValue<idx_t>(TaskScheduler::QueryThreads(context), 1);
+	auto thread_count = std::max<idx_t>(TaskScheduler::QueryThreads(context), 1);
 	auto rows_per_thread = collection_count / thread_count + (collection_count % thread_count != 0);
-	auto parallelism_cap = MaxValue<idx_t>(STANDARD_VECTOR_SIZE, rows_per_thread);
-	return MinValue(preferred_batch_size, parallelism_cap);
+	auto parallelism_cap = std::max<idx_t>(STANDARD_VECTOR_SIZE, rows_per_thread);
+	return std::min(preferred_batch_size, parallelism_cap);
 }
 
 static std::vector<column_t> GenerateColumnDataColumnIds(const std::vector<LogicalType> &types) {
@@ -207,9 +207,9 @@ ProgressData PhysicalColumnDataScan::GetProgress(ClientContext &context, GlobalS
 	}
 	auto &state = gstate.Cast<PhysicalColumnDataGlobalScanState>();
 	absl::MutexLock guard(state.global_scan_state.lock);
-	auto total = MaxValue<idx_t>(collection->Count(), 1);
+	auto total = std::max<idx_t>(collection->Count(), 1);
 	ProgressData progress;
-	progress.done = double(MinValue<idx_t>(state.global_scan_state.scan_state.next_row_index, total));
+	progress.done = double(std::min<idx_t>(state.global_scan_state.scan_state.next_row_index, total));
 	progress.total = double(total);
 	return progress;
 }
@@ -266,6 +266,8 @@ void PhysicalColumnDataScan::BuildPipelines(Pipeline &current, MetaPipeline &met
 			if (cte.ShouldUseBufferedConsumer(current)) {
 				cte.RegisterBufferedConsumer(current, source.consumer_idx);
 				current.AddDataflowDependency(cte_dependency);
+				D_ASSERT(collection);
+				state.AddBufferedConsumer(current, *this, cte_dependency, cte, source.consumer_idx);
 				DUCKDB_LOG(current.GetClientContext(), PhysicalOperatorLogType, cte, "PhysicalCTE", "SelectConsumer",
 				           {{"consumer", absl::StrCat(source.consumer_idx)}, {"mode", "BUFFERED"}});
 				state.SetPipelineSource(current, *cte_source);

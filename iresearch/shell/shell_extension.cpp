@@ -13,7 +13,7 @@
 #include "iresearch/parser/tableref/column_data_ref.hpp"
 #include "iresearch/shell/shell_renderer.hpp"
 #ifdef HAVE_LINENOISE
-#include "iresearch/shell/linenoise/history.hpp"
+#include "linenoise/history.hpp"
 #endif
 #include <stdio.h>
 #include <stdlib.h>
@@ -42,8 +42,7 @@ static std::unique_ptr<FunctionData> GetEnvBind(BindScalarFunctionInput &input) 
 }
 
 std::unique_ptr<TableRef> ShellScanLastResult(ClientContext &context, ReplacementScanInput &input) {
-	auto &table_name = input.table_name;
-	if (table_name != "_" || !duckdb_shell::ShellState::GetReference()) {
+	if (input.name.Name() != "_" || !duckdb_shell::ShellState::GetReference()) {
 		return nullptr;
 	}
 	auto &state = duckdb_shell::ShellState::Get();
@@ -58,13 +57,10 @@ std::unique_ptr<TableRef> ShellScanLastResult(ClientContext &context, Replacemen
 // safe — i.e. the new query doesn't statically reference `_` (the replacement scan
 // would have fired)
 void ShellPostBind(PlannerPassInput &input, BoundStatement &statement) {
-	if (!duckdb_shell::ShellState::GetReference()) {
+	if (duckdb_shell::ShellState::interrupt_context.load(std::memory_order_acquire) != &input.context) {
 		return;
 	}
 	auto &state = duckdb_shell::ShellState::Get();
-	if (!state.conn || !RefersToSameObject(*state.conn->context, input.context)) {
-		return;
-	}
 	if (state.last_result_referenced) {
 		return;
 	}
@@ -102,7 +98,7 @@ static std::unique_ptr<GlobalTableFunctionState> ShellHistoryInit(ClientContext 
 
 static void ShellHistoryFunction(ClientContext &context, TableFunctionInput &data_p, DataChunk &output) {
 	auto &data = data_p.global_state->Cast<ShellHistoryData>();
-	idx_t chunk_count = MinValue<idx_t>(STANDARD_VECTOR_SIZE, data.count - data.offset);
+	idx_t chunk_count = std::min<idx_t>(STANDARD_VECTOR_SIZE, data.count - data.offset);
 	auto &id_vec = output.data[0];
 	auto &sql_vec = output.data[1];
 	for (idx_t i = 0; i < chunk_count; i++) {

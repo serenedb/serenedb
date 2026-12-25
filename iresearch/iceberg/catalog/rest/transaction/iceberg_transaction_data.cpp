@@ -28,8 +28,7 @@ static void LoadMissingManifestCounts(ClientContext &context, const IcebergTable
 	manifest_files[0].manifest_entries.reset();
 
 	IcebergOptions options;
-	auto &fs = FileSystem::GetFileSystem(context);
-	auto scan = AvroScan::ScanManifest(snapshot_info, manifest_files, options, fs, "", metadata, context);
+	auto scan = AvroScan::ScanManifest(snapshot_info, manifest_files, options, "", metadata, context);
 	auto reader = std::make_unique<manifest_file::ManifestReader>(*scan);
 	while (!reader->Finished()) {
 		reader->Read();

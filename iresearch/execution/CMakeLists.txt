@@ -14,10 +14,14 @@ add_library_unity(
   column_binding_resolver.cpp
   expression_executor.cpp
   expression_executor_state.cpp
+  group_pruning.cpp
+  group_top_n_table.cpp
+  grouping_set_table.cpp
   ie_join_union.cpp
   join_hashtable.cpp
   mark_join_row_comparison.cpp
   perfect_aggregate_hashtable.cpp
+  perfect_hash_join_table.cpp
   physical_operator.cpp
   physical_plan_generator.cpp
   row_id_deduplicator.cpp

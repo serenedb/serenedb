@@ -30,6 +30,7 @@
 #include <iresearch/catalog/catalog_entry_retriever.hpp>
 #include <iresearch/catalog/permissions.hpp>
 #include <iresearch/common/fault_points.hpp>
+#include <iresearch/index/merge/merge_executor.hpp>
 #include <iresearch/main/attached_database.hpp>
 #include <iresearch/parser/parsed_data/vacuum_info.hpp>
 #include <iresearch/utils/assert.hpp>
@@ -51,19 +52,19 @@
 namespace sdb::connector {
 namespace {
 
-void CompactInvertedStorage(search::Store& inverted,
-                            const irs::IndexFieldOptions& field_options,
-                            duckdb::ClientContext& context,
-                            pg::ProgressMetrics& progress) {
+void CompactInvertedStorage(
+  search::Store& inverted,
+  const std::shared_ptr<const irs::IndexFieldOptions>& field_options,
+  duckdb::ClientContext& context, pg::ProgressMetrics& progress) {
   static const auto kPolicy = irs::index_utils::MakePolicy(
     irs::index_utils::CompactionCount{std::numeric_limits<size_t>::max()});
-  // Fired by the merge every ~16k docs: feeds the sub-index progress counter
-  // and aborts the merge on user cancellation.
-  const irs::MergeWriter::FlushProgress tick = [&context, &progress] {
+  const irs::MergeProgress tick = [&context, &progress] {
     pg::ProgressMetrics::Add(progress.step, 1);
     return !context.InterruptPending();
   };
-  const search::ManualCompactionSlot slot{search::GetSearchEngine()};
+  const auto merge = search::MergeWorkersOf(context);
+  const auto workers =
+    search::GetSearchEngine().BackgroundWorkers(merge.threads);
 
   for (size_t pass = 0; pass < 8; ++pass) {
     bool empty_compaction = false;
@@ -81,7 +82,7 @@ void CompactInvertedStorage(search::Store& inverted,
     // the step holds for the whole call.
     const auto res = inverted
                        .CompactUnsafe(policy, tick, empty_compaction,
-                                      &field_options, slot.BuildWorkers())
+                                      field_options, workers, merge)
                        .res;
     context.InterruptCheck();
     if (!res.ok()) {
@@ -97,7 +98,6 @@ void CompactInvertedStorage(search::Store& inverted,
       break;
     }
   }
-  inverted.AwaitStorage();
 }
 
 struct InvertedStep {
@@ -110,22 +110,24 @@ struct InvertedStep {
   std::string name;
 };
 
-// Every base table of `database`, or of one schema of it when `schema` is set.
-std::vector<std::reference_wrapper<duckdb::TableCatalogEntry>>
+// Every base table and view of `database`, or of one schema of it when `schema`
+// is set.
+std::vector<std::reference_wrapper<duckdb::CatalogEntry>>
 CollectMaintainTargets(
   duckdb::ClientContext& context, duckdb::Catalog& database,
   duckdb::optional_ptr<duckdb::SchemaCatalogEntry> schema) {
-  std::vector<std::reference_wrapper<duckdb::TableCatalogEntry>> out;
+  std::vector<std::reference_wrapper<duckdb::CatalogEntry>> out;
   const duckdb::CatalogEntryRetriever retriever{context};
   const auto collect = [&](duckdb::SchemaCatalogEntry& tables) {
     const auto view = retriever.View(tables);
     tables.Scan(context, duckdb::CatalogType::TABLE_ENTRY,
                 [&](duckdb::CatalogEntry& entry) {
-                  if (entry.type != duckdb::CatalogType::TABLE_ENTRY ||
+                  if ((entry.type != duckdb::CatalogType::TABLE_ENTRY &&
+                       entry.type != duckdb::CatalogType::VIEW_ENTRY) ||
                       entry.internal || !retriever.Shows(entry, view)) {
                     return;
                   }
-                  out.emplace_back(entry.Cast<duckdb::TableCatalogEntry>());
+                  out.emplace_back(entry);
                 });
   };
   if (schema) {
@@ -139,13 +141,13 @@ CollectMaintainTargets(
 }
 
 void CollectInvertedSteps(duckdb::ClientContext& context,
-                          const duckdb::TableCatalogEntry& table,
+                          const duckdb::CatalogEntry& relation,
                           std::vector<InvertedStep>& steps) {
-  table.ParentSchema(context).Scan(
+  relation.ParentSchema(context).Scan(
     context, duckdb::CatalogType::INDEX_ENTRY,
     [&](duckdb::CatalogEntry& entry) {
       auto& index = entry.Cast<duckdb::IndexCatalogEntry>();
-      if (!catalog::IsInvertedIndex(index) || index.table_oid != table.oid) {
+      if (!catalog::IsInvertedIndex(index) || index.table_oid != relation.oid) {
         return;
       }
       const auto& inverted = index.Cast<catalog::InvertedIndexEntry>();
@@ -155,9 +157,9 @@ void CollectInvertedSteps(duckdb::ClientContext& context,
       }
     });
   if (const auto* search =
-        dynamic_cast<const catalog::SearchTableEntry*>(&table)) {
+        dynamic_cast<const catalog::SearchTableEntry*>(&relation)) {
     steps.emplace_back(nullptr, nullptr, search->Storage(),
-                       table.name.GetIdentifierName());
+                       relation.name.GetIdentifierName());
   }
 }
 
@@ -174,20 +176,20 @@ bool MayMaintain(ConnectionContext& conn_ctx,
   return false;
 }
 
-void ForEachTable(duckdb::ClientContext& context, duckdb::Catalog& database,
-                  duckdb::VacuumScope scope,
-                  duckdb::optional_ptr<duckdb::CatalogEntry> target,
-                  absl::FunctionRef<void(duckdb::TableCatalogEntry&)> visit) {
+void ForEachRelation(duckdb::ClientContext& context, duckdb::Catalog& database,
+                     duckdb::VacuumScope scope,
+                     duckdb::optional_ptr<duckdb::CatalogEntry> target,
+                     absl::FunctionRef<void(duckdb::CatalogEntry&)> visit) {
   auto walk = [&](duckdb::optional_ptr<duckdb::SchemaCatalogEntry> schema) {
-    for (duckdb::TableCatalogEntry& table :
+    for (duckdb::CatalogEntry& relation :
          CollectMaintainTargets(context, database, schema)) {
-      visit(table);
+      visit(relation);
     }
   };
 
   switch (scope) {
     case duckdb::VacuumScope::TABLE:
-      visit(target->Cast<duckdb::TableCatalogEntry>());
+      visit(*target);
       break;
     case duckdb::VacuumScope::SCHEMA:
       walk(&target->Cast<duckdb::SchemaCatalogEntry>());
@@ -237,20 +239,23 @@ void DispatchStores(duckdb::ClientContext& context, ConnectionContext& conn_ctx,
                          index.name.GetIdentifierName());
     }
   } else {
-    ForEachTable(
+    ForEachRelation(
       context, database, options.scope, target,
-      [&](duckdb::TableCatalogEntry& table) {
+      [&](duckdb::CatalogEntry& relation) {
+        const auto& name = relation.name.GetIdentifierName();
         if (action == duckdb::VacuumMaintenance::PACK &&
-            !table.catalog.InMemory()) {
+            !relation.ParentCatalog().InMemory()) {
           THROW_SQL_ERROR(
             ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
-            ERR_MSG("\"", table.name.GetIdentifierName(),
-                    "\" is not an in-memory table"),
+            ERR_MSG("\"", name, "\" is not an in-memory table"),
             ERR_DETAIL("VACUUM (PACK_TABLE) applies to temporary tables."));
         }
-        if (MayMaintain(conn_ctx, table, table.name.GetIdentifierName(),
-                        verb)) {
-          CollectInvertedSteps(context, table, steps);
+        const auto collected = steps.size();
+        CollectInvertedSteps(context, relation, steps);
+        const bool indexed = steps.size() != collected;
+        if ((indexed || relation.type == duckdb::CatalogType::TABLE_ENTRY) &&
+            !MayMaintain(conn_ctx, relation, name, verb)) {
+          steps.resize(collected);
         }
       });
   }
@@ -263,13 +268,11 @@ void DispatchStores(duckdb::ClientContext& context, ConnectionContext& conn_ctx,
     if (action == duckdb::VacuumMaintenance::FLUSH) {
       if (step.search_data) {
         step.search_data->Settle();
-        step.search_data->AwaitStorage();
       }
     } else if (action == duckdb::VacuumMaintenance::PACK) {
       step.search_data->Pack();
-      step.search_data->AwaitStorage();
     } else if (step.storage) {
-      CompactInvertedStorage(*step.storage, *step.field_options, context,
+      CompactInvertedStorage(*step.storage, step.field_options, context,
                              progress);
     } else if (const auto& search = step.search_data) {
       const auto status = search->VacuumCompact(
@@ -282,6 +285,11 @@ void DispatchStores(duckdb::ClientContext& context, ConnectionContext& conn_ctx,
       }
     }
     pg::ProgressMetrics::Add(progress.items_processed, 1);
+    for (const auto* store : {step.storage.get(), step.search_data.get()}) {
+      if (store) {
+        store->AwaitStorage();
+      }
+    }
     SDB_WAIT_ON_FAILURE("pause_vacuum_mid_walk");
   }
 }

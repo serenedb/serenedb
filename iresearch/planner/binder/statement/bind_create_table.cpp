@@ -1215,6 +1215,7 @@ std::unique_ptr<BoundCreateTableInfo> Binder::BindCreateTableInfo(std::unique_pt
 				}
 			}
 			ColumnList new_columns(false, base.columns.IsCaseSensitive());
+			new_columns.Reserve(target_col_names.size());
 			for (idx_t i = 0; i < target_col_names.size(); i++) {
 				new_columns.AddColumn(ColumnDefinition(Identifier(target_col_names[i]), sql_types[i]));
 			}
@@ -1224,6 +1225,8 @@ std::unique_ptr<BoundCreateTableInfo> Binder::BindCreateTableInfo(std::unique_pt
 			identifier_set_t taken(names.begin(), names.end(), 0, IdentifierHashFunction(case_sensitive),
 			                       IdentifierEquality(case_sensitive));
 			identifier_set_t used(0, IdentifierHashFunction(case_sensitive), IdentifierEquality(case_sensitive));
+			used.reserve(names.size());
+			base.columns.Reserve(names.size());
 			for (idx_t i = 0; i < names.size(); i++) {
 				auto name = names[i];
 				for (idx_t n = 1; !used.insert(name).second; n++) {
@@ -1238,7 +1241,7 @@ std::unique_ptr<BoundCreateTableInfo> Binder::BindCreateTableInfo(std::unique_pt
 
 		// Bind all types
 		auto type_binder = Binder::CreateBinder(context, *this);
-		type_binder->SetSearchPath(result->schema.catalog, result->schema.name);
+		type_binder->SetSearchPath(result->schema);
 		for (idx_t i = 0; i < base.columns.PhysicalColumnCount(); i++) {
 			bind_column_type(*type_binder, base.columns.GetColumnMutable(PhysicalIndex(i)));
 		}
@@ -1248,7 +1251,7 @@ std::unique_ptr<BoundCreateTableInfo> Binder::BindCreateTableInfo(std::unique_pt
 
 		// Bind all physical column types
 		auto type_binder = Binder::CreateBinder(context, *this);
-		type_binder->SetSearchPath(result->schema.catalog, result->schema.name);
+		type_binder->SetSearchPath(result->schema);
 		for (idx_t i = 0; i < base.columns.PhysicalColumnCount(); i++) {
 			bind_column_type(*type_binder, base.columns.GetColumnMutable(PhysicalIndex(i)));
 		}

@@ -18,7 +18,7 @@
 #include "iresearch/planner/operator/logical_get.hpp"
 #include "iresearch/planner/table_filter_state.hpp"
 #include "iresearch/storage/caching_mode.hpp"
-#include "utf8proc_wrapper.hpp"
+#include "iresearch/utils/utf8_utils.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
@@ -51,14 +51,15 @@ constexpr FilterStage StageOf(FileColumn column) {
 }
 
 struct ReadFileBindData final : public TableFunctionData {
-	ReadFileBindData(OpenFileInfo file_p, LogicalType content_type_p)
+	ReadFileBindData(OpenFileInfo file_p, LogicalType content_type_p, bool listed_p)
 	    : file(std::move(file_p)), content_type(std::move(content_type_p)),
-	      remote(FileSystem::IsRemoteFile(file.path)) {
+	      remote(FileSystem::IsRemoteFile(file.path)), listed(listed_p) {
 	}
 
 	const OpenFileInfo file;
 	const LogicalType content_type;
 	const bool remote;
+	const bool listed;
 };
 
 struct OpenedFile {
@@ -88,13 +89,14 @@ private:
 };
 
 struct ReadFileGlobalState final : public GlobalTableFunctionState {
-	ReadFileGlobalState(const OpenFileInfo &file_p, const LogicalType &content_type_p)
-	    : file(file_p), content_type(content_type_p), remote(FileSystem::IsRemoteFile(file.path)) {
+	ReadFileGlobalState(const OpenFileInfo &file_p, const LogicalType &content_type_p, bool listed_p)
+	    : file(file_p), content_type(content_type_p), remote(FileSystem::IsRemoteFile(file.path)), listed(listed_p) {
 	}
 
 	const OpenFileInfo &file;
 	const LogicalType &content_type;
 	bool remote;
+	bool listed;
 	std::vector<FileColumn> columns;
 	optional_ptr<const TableFilterSet> filters;
 	bool reads_content = false;
@@ -226,7 +228,7 @@ bool OpenHandle(ClientContext &context, const ReadFileGlobalState &state, Opened
 			return true;
 		}
 	}
-	if (state.reads_content || (state.reads_metadata && state.remote)) {
+	if (state.reads_content || !state.listed || (state.reads_metadata && state.remote)) {
 		auto flags = FileFlags::FILE_FLAGS_READ;
 		if (state.remote) {
 			flags |= FileFlags::FILE_FLAGS_DIRECT_IO;
@@ -266,7 +268,7 @@ string_t ReadContent(ClientContext &context, const ReadFileGlobalState &state, O
 	if (!data) {
 		const idx_t expected = opened.handle->GetFileSize();
 		CheckContentSize(path, expected);
-		if (buffer.GetSize() / 2 > MaxValue(expected, KEPT_BUFFER_BYTES)) {
+		if (buffer.GetSize() / 2 > std::max(expected, KEPT_BUFFER_BYTES)) {
 			buffer.Reset();
 		}
 		size = ReadFileToEnd(context, *opened.handle, path, BufferAllocator::Get(context), buffer, expected, 0,
@@ -275,7 +277,7 @@ string_t ReadContent(ClientContext &context, const ReadFileGlobalState &state, O
 		data = buffer.get();
 	}
 	const string_t content(const_char_ptr_cast(data), NumericCast<uint32_t>(size));
-	if (state.content_type.id() == LogicalTypeId::VARCHAR && !Utf8Proc::IsValid(content.GetData(), content.GetSize())) {
+	if (state.content_type.id() == LogicalTypeId::VARCHAR && !irs::utf8_utils::IsValid(content.GetData(), content.GetSize())) {
 		throw InvalidInputException("read_text: could not read content of file '%s' as valid UTF-8 encoded text. You "
 		                            "may want to use read_blob instead.",
 		                            path);
@@ -326,14 +328,16 @@ std::unique_ptr<FunctionData> ReadFileBind(ClientContext &context, TableFunction
 		return_types.emplace_back(type);
 	}
 	return std::make_unique<ReadFileBindData>(TableFunctionFileBindInput::GetFile(context, input),
-	                                          LogicalType(CONTENT));
+	                                          LogicalType(CONTENT),
+	                                          static_cast<bool>(TableFunctionFileBindInput::Get(input).file));
 }
 
 std::unique_ptr<GlobalTableFunctionState> ReadFileInitGlobal(ClientContext &, TableFunctionInitInput &input) {
 	auto &bind = input.bind_data->Cast<ReadFileBindData>();
 	auto &file_input = TableFunctionFileInitInput::Get(input);
 	auto result =
-	    std::make_unique<ReadFileGlobalState>(file_input.file ? *file_input.file : bind.file, bind.content_type);
+	    std::make_unique<ReadFileGlobalState>(file_input.file ? *file_input.file : bind.file, bind.content_type,
+	                                          file_input.file || bind.listed);
 	result->columns.reserve(input.column_ids.size());
 	for (const auto column_id : input.column_ids) {
 		const auto virtual_column = file_input.VirtualColumn(column_id);
@@ -402,7 +406,7 @@ AsyncResult ReadFileScheduleIO(ClientContext &context, TableFunctionInput &input
 	std::vector<std::unique_ptr<AsyncTask>> reads;
 	reads.reserve((size + RemoteRowSource::CHUNK_BYTES - 1) / RemoteRowSource::CHUNK_BYTES);
 	for (idx_t offset = 0; offset < size; offset += RemoteRowSource::CHUNK_BYTES) {
-		const FileRead read {opened.content.get() + offset, MinValue(RemoteRowSource::CHUNK_BYTES, size - offset),
+		const FileRead read {opened.content.get() + offset, std::min(RemoteRowSource::CHUNK_BYTES, size - offset),
 		                     offset};
 		reads.push_back(std::make_unique<CallbackAsyncTask>(
 		    [&handle = *opened.handle, read, query = QueryContext(context)]() { ReadFileAt(handle, read, query); },

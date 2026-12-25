@@ -59,13 +59,15 @@
 namespace sdb::connector {
 namespace {
 
-// Count nesting depth of LIST types at bind time.
 int32_t CountListDepth(const duckdb::LogicalType& type) {
   int32_t depth = 0;
   auto* t = &type;
   while (t->id() == duckdb::LogicalTypeId::LIST) {
     ++depth;
     t = &duckdb::ListType::GetChildType(*t);
+    if (t->HasAlias()) {
+      break;
+    }
   }
   return depth;
 }
@@ -749,7 +751,7 @@ template<typename T, typename Writer, bool Nullable>
 IRS_FORCE_INLINE void JoinIntegers(const ArrayToStringInput& input,
                                    const Run& run, duckdb::Vector& result) {
   static_assert(duckdb::NumberText::SLACK <= duckdb::STRING_COPY_SLACK);
-  constexpr size_t kMaxSize =
+  constexpr uint64_t kMaxSize =
     std::numeric_limits<T>::digits10 + 1 + !Writer::NON_NEGATIVE;
   auto* texts = duckdb::FlatVector::GetDataMutable<duckdb::string_t>(result);
   auto& validity = duckdb::FlatVector::ValidityMutable(result);

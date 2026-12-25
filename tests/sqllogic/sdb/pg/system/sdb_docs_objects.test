@@ -105,13 +105,15 @@ SELECT count(*) FILTER (WHERE kind = 'function' AND name = 'date_trunc') > 1,
        count(*) FILTER (WHERE kind = 'type' AND name = 'VARCHAR' AND aliases LIKE '%TEXT%') = 1,
        count(*) FILTER (WHERE kind = 'index_type' AND name = 'inverted') = 1,
        count(*) FILTER (WHERE kind = 'tokenizer' AND name = 'keyword') = 1,
+       count(*) FILTER (WHERE kind = 'statement' AND name = 'COPY'
+                              AND signature = 'COPY') = 1,
        count(*) FILTER (WHERE kind = 'command' AND name = '.timer'
                               AND signature = '.timer on|off'
                               AND aliases = 'timer') = 1
 FROM sdb_docs.objects;
 ----
-?column?	?column?	?column?	?column?	?column?	?column?	?column?
-t	t	t	t	t	t	t
+?column?	?column?	?column?	?column?	?column?	?column?	?column?	?column?
+t	t	t	t	t	t	t	t
 
 connection docs database=postgres
 query
@@ -253,3 +255,14 @@ CREATE OR REPLACE FUNCTION sdb_docs.summary(doc_content TEXT) RETURNS TEXT LANGU
 ----
 db error: ERROR: permission denied to create "sdb_docs.summary"
 DETAIL: System catalog modifications are currently disallowed.
+
+
+# Every sdb_ function of the metadata functions page is a function object.
+connection docs database=postgres
+query
+SELECT count(*) >= 30, bool_and(kind = 'function'), bool_and(summary IS NOT NULL),
+       count(*) FILTER (WHERE name IN ('sdb_tables', 'sdb_columns', 'sdb_settings')) = 3
+FROM sdb_docs.objects WHERE page = 'reference/system-catalogs/sdb-functions.md';
+----
+?column?	bool_and	bool_and	?column?
+t	t	t	t

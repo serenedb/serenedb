@@ -33,7 +33,7 @@
 #include <iresearch/pg/handshake.hpp>
 #include <iresearch/pg/protocol.hpp>
 #include <iresearch/pg/wire.hpp>
-#include <iresearch/utils/hmac.hpp>
+#include <iresearch/utils/crypto_hash.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>
 #include <string>

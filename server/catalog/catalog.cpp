@@ -845,10 +845,8 @@ duckdb::ConflictReplace SereneDBCatalog::GetConflictReplace(
   const std::vector<duckdb::PhysicalIndex>& columns) {
   const auto& definitions = table.GetColumns();
   return {
-    .in_place =
-      !duckdb::Settings::Get<duckdb::ForceUpdateToDelAndInsertSetting>(
-        context) &&
-      SearchTable(table).PatchesColumns(columns),
+    .in_place = !SDB_FAILURE_ARMED("force_update_to_del_and_insert") &&
+                SearchTable(table).PatchesColumns(columns),
     .exact_key = absl::c_all_of(
       key,
       [&](duckdb::column_t index) {
@@ -1036,6 +1034,10 @@ std::unique_ptr<duckdb::LogicalOperator> SereneDBCatalog::BindAlterAddIndex(
 
 duckdb::ErrorData SereneDBCatalog::SupportsCreateTable(
   duckdb::BoundCreateTableInfo& info) {
+  if (!info.Base().partition_keys.empty()) {
+    return duckdb::ErrorData{
+      duckdb::NotImplementedException("PARTITIONED BY is not supported")};
+  }
   for (const auto name : connector::SortedOptionNames(info.Base().options)) {
     if (!absl::c_contains(kSearchTableOptions, name)) {
       return duckdb::ErrorData{duckdb::BinderException(

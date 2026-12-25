@@ -211,12 +211,12 @@ class ColCodecCorruptionTest : public TestBase {
     });
     Guarded(messages, [&] {
       irs::ColumnReader::PointReader reader{r, *col};
-      std::vector<uint32_t> batch;
-      for (uint32_t g = 2; g < c.rows; g += 97) {
+      std::vector<irs::doc_id_t> batch;
+      for (uint64_t g = 2; g < c.rows; g += 97) {
         batch.push_back(g);
       }
       duckdb::Vector out{c.type, STANDARD_VECTOR_SIZE};
-      reader.FetchRows(batch, 0, out, 0);
+      reader.FetchRows(batch, out, 0);
     });
     Guarded(messages, [&] {
       duckdb::Connection con{_db};
@@ -266,9 +266,9 @@ class ColCodecCorruptionTest : public TestBase {
     Guarded(messages, [&] {
       irs::ColumnReader::PointReader reader{r, *col};
       duckdb::Vector out{c.type, STANDARD_VECTOR_SIZE};
-      for (uint32_t g = 0; g + 3 < c.rows; g += 37) {
-        const std::vector<uint32_t> batch{g, g + 1, g + 3};
-        reader.FetchRows(batch, 0, out, 0);
+      for (irs::doc_id_t g = 0; std::cmp_less(g + 3, c.rows); g += 37) {
+        const std::vector<irs::doc_id_t> batch{g, g + 1, g + 3};
+        reader.FetchRows(batch, out, 0);
       }
     });
     Guarded(messages, [&] {
@@ -944,9 +944,9 @@ void RewritePacked(const std::filesystem::path& file, uint64_t offset,
   }
   values.resize(groups * irs::codecs::kGroup);
   for (uint64_t g = 0; g < groups; ++g) {
-    duckdb::BitpackingPrimitives::PackBlock<uint32_t>(
+    duckdb::BitpackingPrimitives::PackBuffer<uint32_t, true>(
       packed + g * irs::codecs::kGroup * width / 8,
-      values.data() + g * irs::codecs::kGroup, width);
+      values.data() + g * irs::codecs::kGroup, irs::codecs::kGroup, width);
   }
   io.seekp(static_cast<std::streamoff>(offset));
   io.write(bytes.data(), static_cast<std::streamsize>(size));

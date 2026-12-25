@@ -143,7 +143,7 @@ public:
 	//! Lookup an entry in the schema
 	DUCKDB_API virtual optional_ptr<CatalogEntry> LookupEntry(CatalogTransaction transaction,
 	                                                          const EntryLookupInfo &lookup_info) = 0;
-	DUCKDB_API virtual SimilarCatalogEntry GetSimilarEntry(CatalogTransaction transaction,
+	DUCKDB_API SimilarCatalogEntry GetSimilarEntry(CatalogTransaction transaction,
 	                                                       const EntryLookupInfo &lookup_info);
 
 	DUCKDB_API optional_ptr<CatalogEntry> GetEntry(CatalogTransaction transaction, CatalogType type,

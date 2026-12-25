@@ -4,9 +4,6 @@ control comparemode duckdb
 # description: Issue #3017: Querying View of a View Crashes
 
 statement ok
-set enable_view_dependencies=true
-
-statement ok
 CREATE TABLE IF NOT EXISTS test (val INTEGER);
 
 statement ok

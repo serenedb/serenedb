@@ -1,5 +1,5 @@
 #include "iresearch/function/window/window_merge_sort_tree.hpp"
-#include "iresearch/main/settings.hpp"
+#include "iresearch/common/fault_points.hpp"
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 #include "iresearch/common/types/column/column_data_collection.hpp"
 
@@ -12,7 +12,7 @@ WindowMergeSortTree::WindowMergeSortTree(ClientContext &client, const std::vecto
                                          const std::vector<column_t> &order_idx, const idx_t count, bool unique)
     : order_idx(order_idx), build_stage(WindowMergeSortStage::INIT), tasks_completed(0) {
 	// Sort the unfiltered indices by the orders
-	const auto force_external = Settings::Get<DebugForceExternalSetting>(client);
+	const auto force_external = SDB_FAILURE_ARMED("force_external");
 	LogicalType index_type;
 	if (count < std::numeric_limits<uint32_t>::max() && !force_external) {
 		index_type = LogicalType::INTEGER;
@@ -66,6 +66,11 @@ WindowMergeSortTreeLocalState::WindowMergeSortTreeLocalState(ExecutionContext &c
 	local_sink = window_tree.InitializeLocalSort(context);
 }
 
+std::pair<idx_t, idx_t> WindowMergeSortTreeLocalState::LeafBlocks() const {
+	const auto chunks = window_tree.sorted->ChunkCount();
+	return {build_task * chunks / window_tree.total_tasks, (build_task + 1) * chunks / window_tree.total_tasks};
+}
+
 void WindowMergeSortTreeLocalState::Sink(ExecutionContext &context, DataChunk &chunk, const idx_t row_idx,
                                          optional_ptr<SelectionVector> filter_sel, idx_t filtered,
                                          InterruptState &interrupt) {
@@ -101,11 +106,22 @@ void WindowMergeSortTreeLocalState::ExecuteSortTask(ExecutionContext &context, I
 		auto &sort = *window_tree.sort;
 		OperatorSinkFinalizeInput finalize {*window_tree.global_sink, interrupt};
 		sort.Finalize(context.client, finalize);
-		auto sort_global = sort.GetGlobalSourceState(context.client, *window_tree.global_sink);
-		auto sort_local = sort.GetLocalSourceState(context, *sort_global);
-		OperatorSourceInput source {*sort_global, *sort_local, interrupt};
+		window_tree.sort_source = sort.GetGlobalSourceState(context.client, *window_tree.global_sink);
+		break;
+	}
+	case WindowMergeSortStage::MATERIALIZE: {
+		auto &sort = *window_tree.sort;
+		auto sort_local = sort.GetLocalSourceState(context, *window_tree.sort_source);
+		OperatorSourceInput source {*window_tree.sort_source, *sort_local, interrupt};
 		sort.MaterializeColumnData(context, source);
+		break;
+	}
+	case WindowMergeSortStage::MEASURE: {
+		auto &sort = *window_tree.sort;
+		auto sort_local = sort.GetLocalSourceState(context, *window_tree.sort_source);
+		OperatorSourceInput source {*window_tree.sort_source, *sort_local, interrupt};
 		window_tree.sorted = sort.GetColumnData(source);
+		window_tree.sort_source.reset();
 		//	Allocate the tree from the sorted data as part of this task,
 		//	so that a failure here does not leave a half-allocated tree for another thread to retry.
 		window_tree.MeasurePayloadBlocks();
@@ -167,7 +183,6 @@ bool WindowMergeSortTree::TryPrepareSortStage(WindowMergeSortTreeLocalState &lst
 		} else if (tasks_completed < tasks_assigned) {
 			return false;
 		}
-		// All combines are done, so move on to materialising the sorted data (1 task)
 		total_tasks = 1;
 		tasks_completed = 0;
 		tasks_assigned = 0;
@@ -175,6 +190,31 @@ bool WindowMergeSortTree::TryPrepareSortStage(WindowMergeSortTreeLocalState &lst
 		lstate.build_task = tasks_assigned++;
 		return true;
 	case WindowMergeSortStage::FINALIZE:
+		if (tasks_completed < tasks_assigned) {
+			//	Wait for the single task to finish
+			return false;
+		}
+		total_tasks = local_sinks.size();
+		tasks_completed = 0;
+		tasks_assigned = 0;
+		lstate.build_stage = build_stage = WindowMergeSortStage::MATERIALIZE;
+		lstate.build_task = tasks_assigned++;
+		return true;
+	case WindowMergeSortStage::MATERIALIZE:
+		if (tasks_assigned < total_tasks) {
+			lstate.build_stage = WindowMergeSortStage::MATERIALIZE;
+			lstate.build_task = tasks_assigned++;
+			return true;
+		} else if (tasks_completed < tasks_assigned) {
+			return false;
+		}
+		total_tasks = 1;
+		tasks_completed = 0;
+		tasks_assigned = 0;
+		lstate.build_stage = build_stage = WindowMergeSortStage::MEASURE;
+		lstate.build_task = tasks_assigned++;
+		return true;
+	case WindowMergeSortStage::MEASURE:
 		if (tasks_completed < tasks_assigned) {
 			//	Wait for the single task to finish
 			return false;

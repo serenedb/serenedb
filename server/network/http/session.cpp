@@ -274,7 +274,9 @@ yaclib::Task<> HttpSession::Serve() {
         auto refused = http::HttpStatus::None;
         if (_login) {
           const auto authorization = request.Header(HttpHeader::Authorization);
-          const auto digest = Sha256(authorization);
+          irs::Sha256 hash;
+          hash.Update(authorization);
+          const auto digest = hash.Finish();
           if (!KnownLogin(digest)) {
             const auto auth_epoch = catalog::Transactions::Get().AuthEpoch();
             auto login = co_await http::Authenticate(

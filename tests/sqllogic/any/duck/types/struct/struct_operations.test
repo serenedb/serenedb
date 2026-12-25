@@ -1,5 +1,3 @@
-show-column-names false
-
 # description: Test various operations on structs
 
 statement ok
@@ -18,29 +16,34 @@ INSERT INTO b VALUES (1, 'hello');
 query
 SELECT * FROM a LEFT JOIN b ON a.id<>b.id
 ----
+id	b	id	j
 1	(1,2)	NULL	NULL
 
 query
 SELECT * FROM a RIGHT JOIN b ON a.id<>b.id
 ----
+id	b	id	j
 NULL	NULL	1	hello
 
 # range join
 query
 SELECT * FROM a LEFT JOIN b ON a.id>b.id
 ----
+id	b	id	j
 1	(1,2)	NULL	NULL
 
 query
 SELECT * FROM a RIGHT JOIN b ON a.id>b.id
 ----
+id	b	id	j
 NULL	NULL	1	hello
 
 # unsupported operations
 # TODO
-mode skip instable
+
 # subquery
 query
-SELECT (SELECT b FROM a)
+SELECT (SELECT b FROM a)::VARCHAR AS b
 ----
+b
 {'i': 1, 'j': 2}

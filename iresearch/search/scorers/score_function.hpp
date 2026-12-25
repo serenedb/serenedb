@@ -33,7 +33,7 @@
 
 namespace irs {
 
-using scores_size_t = uint16_t;  // NOLINT
+using scores_size_t = uint32_t;  // NOLINT
 inline constexpr scores_size_t kScoreBlock = 32;
 static_assert(kScoreBlock < std::numeric_limits<scores_size_t>::max());
 using ScoreMask = uint32_t;
@@ -41,6 +41,12 @@ static_assert(kScoreBlock <= std::numeric_limits<ScoreMask>::digits);
 inline constexpr scores_size_t kPostingBlock = doc_limits::kBlockSize;
 static_assert(kPostingBlock < std::numeric_limits<scores_size_t>::max());
 static_assert(kPostingBlock % kScoreBlock == 0);
+
+struct PostingBits {
+  const byte_type* words = nullptr;
+  uint32_t count = 0;
+  doc_id_t origin = 0;
+};
 
 enum class ScoreMergeType {
   Noop = 0,

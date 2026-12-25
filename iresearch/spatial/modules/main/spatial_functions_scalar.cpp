@@ -13,6 +13,8 @@
 #include "iresearch/common/constants.hpp"
 #include "iresearch/common/types/blob.hpp"
 #include "iresearch/common/vector_operations/generic_executor.hpp"
+
+#include <absl/strings/escaping.h>
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/common/vector_operations/variadic_executor.hpp"
@@ -746,16 +748,7 @@ struct ST_AsHEXWKB {
 
 			auto blob_size = size * 2; // every byte is rendered as two characters
 			auto blob_str = StringVector::EmptyString(result, blob_size);
-			auto blob_ptr = blob_str.GetDataWriteable();
-
-			idx_t str_idx = 0;
-			for (idx_t i = 0; i < size; i++) {
-				const auto byte = data[i];
-				const auto byte_a = byte >> 4;
-				const auto byte_b = byte & 0x0F;
-				blob_ptr[str_idx++] = Blob::HEX_TABLE[byte_a];
-				blob_ptr[str_idx++] = Blob::HEX_TABLE[byte_b];
-			}
+			absl::BytesToHexStringInternal<true>(data, blob_str.GetDataWriteable(), size);
 
 			blob_str.Finalize();
 			return blob_str;
@@ -1041,7 +1034,6 @@ struct ST_AsSVG {
 //======================================================================================================================
 // ST_Centroid
 //======================================================================================================================
-// The GEOMETRY version is currently implemented in the GEOS module
 
 struct ST_Centroid {
 
@@ -3900,14 +3892,14 @@ struct ST_GeomFromHEXWKB {
 			const auto blob_ptr = wkb_blob.get();
 			auto blob_idx = 0;
 			for (idx_t hex_idx = 0; hex_idx < hex_size; hex_idx += 2) {
-				const auto byte_a = Blob::HEX_MAP[hex_ptr[hex_idx]];
-				const auto byte_b = Blob::HEX_MAP[hex_ptr[hex_idx + 1]];
-				if (byte_a == -1 || byte_b == -1) {
+				const auto char_a = static_cast<char>(hex_ptr[hex_idx]);
+				const auto char_b = static_cast<char>(hex_ptr[hex_idx + 1]);
+				if (!absl::IsHexDigit(char_a) || !absl::IsHexDigit(char_b)) {
 					throw InvalidInputException("Invalid character in HEX WKB string: '%c%c'", hex_ptr[hex_idx],
 					                            hex_ptr[hex_idx + 1]);
 				}
 
-				blob_ptr[blob_idx++] = (byte_a << 4) + byte_b;
+				blob_ptr[blob_idx++] = static_cast<char>(absl::HexDigitValue(char_a) << 4 | absl::HexDigitValue(char_b));
 			}
 
 			sgl::geometry geom;
@@ -6301,8 +6293,8 @@ struct ST_MakeLine {
 			    const auto offset = entry.offset;
 			    const auto length = entry.length;
 
+			    const auto line_data = lstate.GetArena().AllocateAligned(length * 2 * sizeof(double));
 			    uint32_t line_length = 0;
-			    // First pass, filter types, count non-null entries
 
 			    for (idx_t i = offset; i < offset + length; i++) {
 				    const auto mapped_idx = format.sel->get_index(i);
@@ -6312,59 +6304,30 @@ struct ST_MakeLine {
 				    auto &blob = UnifiedVectorFormat::GetData<string_t>(format)[mapped_idx];
 
 				    // TODO: Peek without deserializing
-				    sgl::geometry geom;
-				    lstate.Deserialize(blob, geom);
+				    sgl::geometry point;
+				    lstate.Deserialize(blob, point);
 
-				    if (geom.get_type() != sgl::geometry_type::POINT) {
+				    if (point.get_type() != sgl::geometry_type::POINT) {
 					    throw InvalidInputException("ST_MakeLine only accepts POINT geometries");
 				    }
 
 				    // TODO: Support Z and M
-				    if (geom.has_z() || geom.has_m()) {
+				    if (point.has_z() || point.has_m()) {
 					    throw InvalidInputException(
 					        "ST_MakeLine from list does not accept POINT geometries with Z or M values");
 				    }
 
-				    if (geom.is_empty()) {
+				    if (point.is_empty()) {
 					    continue;
 				    }
 
+				    memcpy(line_data + line_length * 2 * sizeof(double), point.get_vertex_array(), 2 * sizeof(double));
 				    line_length++;
-			    }
-
-			    if (line_length == 0) {
-				    // Empty line
-				    sgl::geometry empty(sgl::geometry_type::LINESTRING, false, false);
-				    return lstate.Serialize(result, empty);
 			    }
 
 			    if (line_length == 1) {
 				    throw InvalidInputException("ST_MakeLine requires zero or two or more POINT geometries");
 			    }
-
-			    const auto line_data = lstate.GetArena().AllocateAligned(line_length * 2 * sizeof(double));
-
-			    // Second pass, copy over the vertex data
-			    uint32_t vertex_idx = 0;
-			    for (idx_t i = offset; i < offset + length; i++) {
-				    D_ASSERT(vertex_idx < line_length);
-
-				    const auto mapped_idx = format.sel->get_index(i);
-				    if (!format.validity.RowIsValid(mapped_idx)) {
-					    continue;
-				    }
-				    auto &blob = UnifiedVectorFormat::GetData<string_t>(format)[mapped_idx];
-
-				    sgl::geometry point;
-				    lstate.Deserialize(blob, point);
-
-				    const auto point_data = point.get_vertex_array();
-
-				    memcpy(line_data + vertex_idx * 2 * sizeof(double), point_data, 2 * sizeof(double));
-				    vertex_idx++;
-			    }
-
-			    D_ASSERT(vertex_idx == line_length);
 
 			    sgl::geometry line(sgl::geometry_type::LINESTRING, false, false);
 			    line.set_vertex_array(line_data, line_length);

@@ -69,7 +69,8 @@ TEST(SigV4Test, SignsPutObjectWithPayload) {
   const std::string payload = "Welcome to Amazon S3.";
   const std::span<const char> pieces[] = {{payload.data(), 8},
                                           {payload.data() + 8, 13}};
-  const auto hash = PayloadHash(pieces);
+  const auto digest = PayloadHash(pieces);
+  const std::string_view hash{digest};
   EXPECT_EQ(hash,
             "44ce7dd67c959e0d3524ffac1771dfbba87d2b6b4b4e99e42034a8b803f8b072");
   const http::Header headers[] = {{"x-amz-storage-class", "REDUCED_REDUNDANCY"},

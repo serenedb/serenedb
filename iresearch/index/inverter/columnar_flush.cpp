@@ -20,10 +20,10 @@
 
 #include "iresearch/index/inverter/columnar_flush.hpp"
 
+#include <absl/base/internal/endian.h>
 #include <absl/strings/str_cat.h>
 
 #include <functional>
-#include <iresearch/common/bswap.hpp>
 #include <type_traits>
 #include <utility>
 #include <variant>
@@ -34,12 +34,6 @@
 
 namespace irs {
 namespace {
-
-uint64_t FirstBytes(const duckdb::string_t& term) noexcept {
-  uint64_t key;
-  std::memcpy(&key, term.GetData(), sizeof key);
-  return duckdb::BSwapIfLE(key);
-}
 
 [[noreturn]] void ThrowDesyncedLog(field_id field, std::string_view what) {
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
@@ -246,7 +240,7 @@ void ScatteredField::RankLiveTerms(std::span<const duckdb::string_t> entries) {
     return;
   }
   for (size_t i = 0; i < n; ++i) {
-    terms[i].word = FirstBytes(entries[terms[i].row]);
+    terms[i].word = absl::big_endian::Load64(entries[terms[i].row].GetData());
   }
   _ranked = _s->terms.Sort(
     n,

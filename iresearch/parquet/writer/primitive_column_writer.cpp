@@ -1,6 +1,8 @@
 #include "iresearch/parquet/writer/primitive_column_writer.hpp"
 
+#include <bit>
 #include <functional>
+#include <limits>
 #include <utility>
 #include <vector>
 
@@ -11,7 +13,6 @@
 #include "iresearch/common/constants.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/helper.hpp"
-#include "iresearch/common/limits.hpp"
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/common/optional_ptr.hpp"
 #include "iresearch/common/primitive_dictionary.hpp"
@@ -181,7 +182,7 @@ void PrimitiveColumnWriter::BeginWrite(ColumnWriterState &state_p) {
 
 		write_info.temp_writer = std::make_unique<MemoryStream>(
 		    BufferAllocator::Get(writer.GetContext()),
-		    std::max<idx_t>(NextPowerOfTwo(page_info.estimated_page_size), MemoryStream::DEFAULT_INITIAL_CAPACITY));
+		    std::max<idx_t>(std::bit_ceil(page_info.estimated_page_size), MemoryStream::DEFAULT_INITIAL_CAPACITY));
 		write_info.write_count = page_info.empty_count;
 		write_info.max_write_count = page_info.row_count;
 		write_info.page_state = InitializePageState(state, page_idx);
@@ -271,7 +272,7 @@ void PrimitiveColumnWriter::FlushPage(PrimitiveColumnWriterState &state) {
 	FlushPageState(temp_writer, write_info.page_state.get());
 
 	// now that we have finished writing the data we know the uncompressed size
-	if (temp_writer.GetPosition() > idx_t(NumericLimits<int32_t>::Maximum())) {
+	if (temp_writer.GetPosition() > idx_t(std::numeric_limits<int32_t>::max())) {
 		throw InternalException("Parquet writer: %d uncompressed page size out of range for type integer",
 		                        temp_writer.GetPosition());
 	}

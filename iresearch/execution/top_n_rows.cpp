@@ -23,6 +23,7 @@
 #include <absl/algorithm/container.h>
 
 #include <algorithm>
+#include <bit>
 #include <string>
 #include <utility>
 
@@ -87,7 +88,7 @@ void TopNRows::Expect(size_t rows) {
   if (_rows.ColumnCount() == 0) {
     _rows.Initialize(
       _allocator, _columns.Types(),
-      duckdb::NextPowerOfTwo(std::max<size_t>(rows, STANDARD_VECTOR_SIZE)));
+      std::bit_ceil(std::max<size_t>(rows, STANDARD_VECTOR_SIZE)));
   }
 }
 
@@ -192,7 +193,7 @@ void TopNRows::DropCutRows() {
   }
   duckdb::DataChunk rows;
   rows.Initialize(_allocator, _columns.Types(),
-                  duckdb::NextPowerOfTwo(_rows.size()));
+                  std::bit_ceil(_rows.size()));
   rows.Append(_rows, kept, _best.size());
   _rows.Move(rows);
   SetKeys(_keys, _rows);

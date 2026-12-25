@@ -104,12 +104,7 @@ QuantileBindData::QuantileBindData(ClientContext &context, const std::vector<Val
 	}
 }
 
-QuantileBindData::QuantileBindData(const QuantileBindData &other)
-    : FunctionData(other), context(other.context), order(other.order), desc(other.desc) {
-	for (const auto &q : other.quantiles) {
-		quantiles.emplace_back(q);
-	}
-}
+QuantileBindData::QuantileBindData(const QuantileBindData &other) = default;
 
 std::unique_ptr<FunctionData> QuantileBindData::Copy() const {
 	return std::make_unique<QuantileBindData>(*this);

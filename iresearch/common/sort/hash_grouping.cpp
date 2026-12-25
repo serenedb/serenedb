@@ -98,7 +98,7 @@ static idx_t RowsPerUnit(const idx_t count, const idx_t thread_rows) {
 HashGrouping::HashGrouping(ClientContext &client, const HashedSort &hashed_sort, TupleDataCollection &rows,
                            std::vector<Batch> batches_p, const idx_t max_sort_rows, const bool has_single_hash)
     : client(client), hashed_sort(hashed_sort), rows(rows), batches(std::move(batches_p)),
-      max_sort_rows(std::min<idx_t>(max_sort_rows, NumericLimits<int32_t>::Maximum())),
+      max_sort_rows(std::min<idx_t>(max_sort_rows, std::numeric_limits<int32_t>::max())),
       has_single_hash(has_single_hash), count(rows.Count()), unit_rows(RowsPerUnit(count, this->max_sort_rows)),
       units(irs::math::DivCeil64(count, unit_rows)),
       hash_offset(rows.GetLayout().GetOffsets()[hashed_sort.payload_types.size()]), steps(STEP_COUNT) {

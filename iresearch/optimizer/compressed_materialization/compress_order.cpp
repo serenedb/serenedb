@@ -4,6 +4,8 @@
 #include "iresearch/planner/operator/logical_order.hpp"
 #include "iresearch/planner/operator/logical_top_n.hpp"
 
+#include <limits>
+
 namespace duckdb {
 
 void CompressedMaterialization::CompressOrder(std::unique_ptr<LogicalOperator> &op) {
@@ -27,7 +29,7 @@ void CompressedMaterialization::CompressOrder(std::unique_ptr<LogicalOperator> &
 	const auto keeps_first_key =
 	    is_top_n ? order.Cast<LogicalTopN>().dynamic_filter != nullptr
 	             : PartitionedExecution::SplitsWithin(context, order.Cast<LogicalOrder>(),
-	                                                  NumericLimits<idx_t>::Maximum());
+	                                                  std::numeric_limits<idx_t>::max());
 	if (keeps_first_key) {
 		GetReferencedBindings(*orders[0].expression, referenced_bindings);
 	}

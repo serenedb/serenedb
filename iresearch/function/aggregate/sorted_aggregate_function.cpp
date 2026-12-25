@@ -26,6 +26,7 @@
 #include <absl/strings/str_cat.h>
 
 #include <algorithm>
+#include <bit>
 #include <memory>
 #include <span>
 #include <utility>
@@ -224,7 +225,7 @@ struct SortedAggregateFinalizeState : FunctionLocalState {
 		if (rows.ColumnCount() != 0 && row_count <= capacity) {
 			rows.Reset();
 		} else {
-			capacity = std::max<idx_t>(NextPowerOfTwo(row_count), STANDARD_VECTOR_SIZE);
+			capacity = std::max<idx_t>(std::bit_ceil(row_count), STANDARD_VECTOR_SIZE);
 			rows.Destroy();
 			rows.Initialize(allocator, {order_bind.buffered_struct_type}, capacity);
 		}
@@ -336,7 +337,7 @@ struct SortedAggregateFunction {
 			entries.emplace_back(Vector::Ref(inputs[col]));
 		}
 		Vector packed(order_bind.buffered_struct_type,
-		              make_buffer<VectorStructBuffer>(std::move(entries), capacity_t(count)));
+		              std::make_shared<VectorStructBuffer>(std::move(entries), capacity_t(count)));
 		FlatVector::SetSize(packed, count_t(count));
 		ListUpdateFunction(&packed, aggr_input_data, 1, states, count);
 	}

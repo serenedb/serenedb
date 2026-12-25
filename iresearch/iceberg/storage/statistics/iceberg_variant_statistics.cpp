@@ -19,7 +19,7 @@
 namespace duckdb {
 
 //===--------------------------------------------------------------------===//
-// Path / type extraction (ported from ducklake_variant_stats.cpp)
+// Path / type extraction
 //===--------------------------------------------------------------------===//
 
 //! Extract the variant field names from a stats path. The path inside the variant alternates

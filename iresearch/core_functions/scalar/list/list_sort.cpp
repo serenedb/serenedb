@@ -124,8 +124,7 @@ std::unique_ptr<FunctionData> ListSortBindData::Deserialize(Deserializer &deseri
 	                                   std::move(sort_key), std::move(default_collation));
 }
 
-ListSortBindData::~ListSortBindData() {
-}
+ListSortBindData::~ListSortBindData() = default;
 
 namespace {
 

@@ -8,18 +8,19 @@
 #include <absl/functional/function_ref.h>
 #include <absl/synchronization/mutex.h>
 #include "iresearch/common/allocator.hpp"
-#include "iresearch/common/limits.hpp"
 #include "iresearch/execution/operator/join/physical_range_join.hpp"
 #include "iresearch/storage/buffer/buffer_handle.hpp"
 #include "iresearch/utils/containers/bit_tree.hpp"
 #include "iresearch/utils/containers/bitset.hpp"
+
+#include <limits>
 
 namespace duckdb {
 
 class IEJoinColumn {
 public:
 	static bool IsWide(const idx_t largest) {
-		return largest > idx_t(NumericLimits<int32_t>::Maximum());
+		return largest > idx_t(std::numeric_limits<int32_t>::max());
 	}
 	static idx_t BytesFor(const idx_t count, const idx_t largest) {
 		return count * (IsWide(largest) ? sizeof(int64_t) : sizeof(int32_t));

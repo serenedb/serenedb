@@ -1,6 +1,6 @@
 #include "iresearch/execution/operator/helper/physical_limit_percent.hpp"
 
-#include "iresearch/common/algorithm.hpp"
+#include <algorithm>
 #include "iresearch/common/types/column/column_data_collection.hpp"
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/execution/operator/helper/physical_limit.hpp"
@@ -86,7 +86,7 @@ SinkResultType PhysicalLimitPercent::Sink(ExecutionContext &context, DataChunk &
 		offset = PhysicalLimit::GetLimitValue(val, 0);
 	}
 
-	if (!PhysicalLimit::HandleOffset(chunk, state.current_offset, offset.GetIndex(), NumericLimits<idx_t>::Maximum())) {
+	if (!PhysicalLimit::HandleOffset(chunk, state.current_offset, offset.GetIndex(), std::numeric_limits<idx_t>::max())) {
 		return SinkResultType::NEED_MORE_INPUT;
 	}
 

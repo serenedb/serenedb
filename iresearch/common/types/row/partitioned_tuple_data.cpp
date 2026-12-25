@@ -1,7 +1,6 @@
 #include "iresearch/common/types/row/partitioned_tuple_data.hpp"
 #include "iresearch/main/client_context.hpp"
 
-#include "iresearch/common/likely.hpp"
 #include "iresearch/common/radix_partitioning.hpp"
 #include "iresearch/common/types/row/tuple_data_iterator.hpp"
 #include "iresearch/common/printer.hpp"
@@ -177,7 +176,7 @@ idx_t PartitionedTupleData::TakeHashedRows(PartitionedTupleDataAppendState &stat
 		const auto partition_index = partition_of(i);
 		auto &cursor = cursors[partition_index];
 		const auto heap_size = HEAP ? heap_sizes[i] : 0;
-		if (DUCKDB_UNLIKELY(!cursor.Fits(heap_size))) {
+		if (!cursor.Fits(heap_size)) [[unlikely]] {
 			AdvanceCursor(state, partition_index, heap_size);
 		}
 		const auto row = cursor.rows.Take(row_width);

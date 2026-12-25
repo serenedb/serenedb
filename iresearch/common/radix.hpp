@@ -8,14 +8,16 @@
 
 #pragma once
 
-#include "iresearch/common/bswap.hpp"
 #include "iresearch/common/common.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/types/value.hpp"
-#include "iresearch/common/limits.hpp"
 
+#include <absl/base/internal/endian.h>
+
+#include <bit>
 #include <cfloat>
+#include <limits>
 #include <cstring> // strlen() on Solaris
 #include <limits.h>
 
@@ -89,7 +91,7 @@ template <class T>
 void Radix::EncodeSigned(data_ptr_t dataptr, T value) {
 	using UNSIGNED = typename MakeUnsigned<T>::type;
 	constexpr auto SIGN = static_cast<UNSIGNED>(UNSIGNED(1) << (sizeof(UNSIGNED) * 8 - 1));
-	Store<UNSIGNED>(BSwapIfLE(static_cast<UNSIGNED>(static_cast<UNSIGNED>(value) ^ SIGN)), dataptr);
+	absl::big_endian::Store(dataptr, static_cast<UNSIGNED>(static_cast<UNSIGNED>(value) ^ SIGN));
 }
 
 template <>
@@ -119,17 +121,17 @@ inline void Radix::EncodeData(data_ptr_t dataptr, uint8_t value) {
 
 template <>
 inline void Radix::EncodeData(data_ptr_t dataptr, uint16_t value) {
-	Store<uint16_t>(BSwapIfLE(value), dataptr);
+	absl::big_endian::Store16(dataptr, value);
 }
 
 template <>
 inline void Radix::EncodeData(data_ptr_t dataptr, uint32_t value) {
-	Store<uint32_t>(BSwapIfLE(value), dataptr);
+	absl::big_endian::Store32(dataptr, value);
 }
 
 template <>
 inline void Radix::EncodeData(data_ptr_t dataptr, uint64_t value) {
-	Store<uint64_t>(BSwapIfLE(value), dataptr);
+	absl::big_endian::Store64(dataptr, value);
 }
 
 template <>
@@ -146,14 +148,12 @@ inline void Radix::EncodeData(data_ptr_t dataptr, uhugeint_t value) {
 
 template <>
 inline void Radix::EncodeData(data_ptr_t dataptr, float value) {
-	uint32_t converted_value = EncodeFloat(value);
-	Store<uint32_t>(BSwapIfLE(converted_value), dataptr);
+	absl::big_endian::Store32(dataptr, EncodeFloat(value));
 }
 
 template <>
 inline void Radix::EncodeData(data_ptr_t dataptr, double value) {
-	uint64_t converted_value = EncodeDouble(value);
-	Store<uint64_t>(BSwapIfLE(converted_value), dataptr);
+	absl::big_endian::Store64(dataptr, EncodeDouble(value));
 }
 
 template <>
@@ -174,7 +174,7 @@ template <class T>
 T Radix::DecodeSigned(const_data_ptr_t input) {
 	using UNSIGNED = typename MakeUnsigned<T>::type;
 	constexpr auto SIGN = static_cast<UNSIGNED>(UNSIGNED(1) << (sizeof(UNSIGNED) * 8 - 1));
-	return static_cast<T>(static_cast<UNSIGNED>(BSwapIfLE(Load<UNSIGNED>(input)) ^ SIGN));
+	return static_cast<T>(static_cast<UNSIGNED>(absl::big_endian::Load<UNSIGNED>(input) ^ SIGN));
 }
 
 template <>
@@ -204,17 +204,17 @@ inline uint8_t Radix::DecodeData(const_data_ptr_t input) {
 
 template <>
 inline uint16_t Radix::DecodeData(const_data_ptr_t input) {
-	return BSwapIfLE(Load<uint16_t>(input));
+	return absl::big_endian::Load16(input);
 }
 
 template <>
 inline uint32_t Radix::DecodeData(const_data_ptr_t input) {
-	return BSwapIfLE(Load<uint32_t>(input));
+	return absl::big_endian::Load32(input);
 }
 
 template <>
 inline uint64_t Radix::DecodeData(const_data_ptr_t input) {
-	return BSwapIfLE(Load<uint64_t>(input));
+	return absl::big_endian::Load64(input);
 }
 
 template <>
@@ -235,12 +235,12 @@ inline uhugeint_t Radix::DecodeData(const_data_ptr_t input) {
 
 template <>
 inline float Radix::DecodeData(const_data_ptr_t input) {
-	return DecodeFloat(BSwapIfLE(Load<uint32_t>(input)));
+	return DecodeFloat(absl::big_endian::Load32(input));
 }
 
 template <>
 inline double Radix::DecodeData(const_data_ptr_t input) {
-	return DecodeDouble(BSwapIfLE(Load<uint64_t>(input)));
+	return DecodeDouble(absl::big_endian::Load64(input));
 }
 
 template <>

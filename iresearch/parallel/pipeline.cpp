@@ -1,7 +1,8 @@
 #include "iresearch/parallel/pipeline.hpp"
 #include "iresearch/parallel/pipeline_broadcast_exchange.hpp"
 
-#include "iresearch/common/algorithm.hpp"
+#include <algorithm>
+#include <numeric>
 #include "iresearch/common/printer.hpp"
 #include "iresearch/common/tree_renderer/text_tree_renderer.hpp"
 #include "iresearch/execution/executor.hpp"
@@ -952,23 +953,14 @@ static void RestoreOptionalDependencies(std::vector<RemovedOptionalPipelineDepen
 	dependencies.clear();
 }
 
-static idx_t SaturatingAdd(idx_t left, idx_t right) {
-	auto maximum = NumericLimits<idx_t>::Maximum();
-	return right > maximum - left ? maximum : left + right;
-}
-
 static idx_t EstimateMaterializationSize(const PhysicalCTE &cte) {
 	D_ASSERT(!cte.children.empty());
 	auto &producer = cte.children[0].get();
 	idx_t row_width = 0;
 	for (auto &type : producer.GetTypes()) {
-		row_width = SaturatingAdd(row_width, std::max<idx_t>(GetTypeIdSize(type.InternalType()), 1));
+		row_width = std::saturating_add(row_width, std::max<idx_t>(GetTypeIdSize(type.InternalType()), 1));
 	}
-	if (row_width == 0 || producer.estimated_cardinality == 0) {
-		return 0;
-	}
-	auto maximum = NumericLimits<idx_t>::Maximum();
-	return producer.estimated_cardinality > maximum / row_width ? maximum : producer.estimated_cardinality * row_width;
+	return std::saturating_mul(producer.estimated_cardinality, row_width);
 }
 
 static void SelectExternalInputCandidates(PipelineBuildStateData &data) {

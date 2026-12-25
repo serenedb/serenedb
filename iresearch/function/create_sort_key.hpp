@@ -28,9 +28,7 @@ struct OrderModifiers {
 	OrderType order_type = OrderType::ASCENDING;
 	OrderByNullType null_type = OrderByNullType::NULLS_LAST;
 
-	bool operator==(const OrderModifiers &other) const {
-		return order_type == other.order_type && null_type == other.null_type;
-	}
+	bool operator==(const OrderModifiers &other) const = default;
 
 	static OrderModifiers Parse(const std::string &val) {
 		auto lcase = absl::StrReplaceAll(absl::AsciiStrToLower(val), {{"_", " "}});

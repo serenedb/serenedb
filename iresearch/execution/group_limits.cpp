@@ -681,7 +681,7 @@ std::vector<duckdb::data_ptr_t> FirstRows(
   bound.keys.Initialize(allocator, keyed);
   duckdb::DataChunk all;
   all.Initialize(allocator, bound.keys.Types(),
-                 duckdb::NextPowerOfTwo(
+                 std::bit_ceil(
                    std::max<size_t>(rows.size(), STANDARD_VECTOR_SIZE)));
   VisitVectors(rows, [&](size_t, size_t count, duckdb::Vector& locations) {
     context.InterruptCheck();

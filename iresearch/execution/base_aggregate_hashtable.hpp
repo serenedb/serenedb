@@ -20,8 +20,7 @@ class BaseAggregateHashTable {
 public:
 	BaseAggregateHashTable(ClientContext &context, Allocator &allocator, const std::vector<AggregateObject> &aggregates,
 	                       std::vector<LogicalType> payload_types);
-	virtual ~BaseAggregateHashTable() {
-	}
+	virtual ~BaseAggregateHashTable() = default;
 
 protected:
 	static bool AllAggregatesClustered(const std::vector<AggregateObject> &aggregates);

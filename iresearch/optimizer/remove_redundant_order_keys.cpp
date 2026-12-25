@@ -1,7 +1,7 @@
 #include "iresearch/optimizer/remove_redundant_order_keys.hpp"
 
 #include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
-#include "iresearch/common/algorithm.hpp"
+#include <algorithm>
 #include "iresearch/function/window/window_boundaries_state.hpp"
 #include "iresearch/parser/constraints/not_null_constraint.hpp"
 #include "iresearch/parser/constraints/unique_constraint.hpp"

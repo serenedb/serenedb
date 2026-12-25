@@ -401,8 +401,9 @@ partitioned_manifest_entry_map_t IcebergDelete::GenerateDeleteManifestEntries(Ic
 		}
 
 		// set lower and upper bound for the filename column
-		data_file.lower_bounds[MultiFileReader::FILENAME_FIELD_ID] = Value::BLOB(data_file_name);
-		data_file.upper_bounds[MultiFileReader::FILENAME_FIELD_ID] = Value::BLOB(data_file_name);
+		const auto path_bound = Value::BLOB_RAW(data_file_name);
+		data_file.lower_bounds[MultiFileReader::DELETE_FILE_PATH_FIELD_ID] = path_bound;
+		data_file.upper_bounds[MultiFileReader::DELETE_FILE_PATH_FIELD_ID] = path_bound;
 		// set referenced_data_file
 		data_file.referenced_data_file = data_file_name;
 		// copy partition info from the data file being deleted

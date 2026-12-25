@@ -17,6 +17,8 @@
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/filter/zonemap_checker.hpp"
 
+#include <limits>
+
 namespace duckdb {
 
 DynamicFilterData::DynamicFilterData(ExpressionType comparison_type_p, LogicalType type_p)
@@ -37,7 +39,7 @@ void DynamicFilterData::SetValue(Value val) {
 
 void DynamicFilterData::Reset() {
 	constant.Reset();
-	most_readers.store(NumericLimits<idx_t>::Maximum(), std::memory_order_relaxed);
+	most_readers.store(std::numeric_limits<idx_t>::max(), std::memory_order_relaxed);
 	used_rows.store(0, std::memory_order_relaxed);
 }
 

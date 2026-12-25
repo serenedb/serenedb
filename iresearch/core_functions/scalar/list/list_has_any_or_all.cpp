@@ -46,7 +46,7 @@ static void ListHasAnyFunction(DataChunk &args, ExpressionState &state, Vector &
 	const auto l_sortkey_ptr = FlatVector::GetData<string_t>(l_sortkey_vec);
 	const auto r_sortkey_ptr = FlatVector::GetData<string_t>(r_sortkey_vec);
 
-	absl::flat_hash_set<string_t, StringHash, StringEquality> set;
+	absl::flat_hash_set<string_t, StringHash> set;
 	idx_t unchecked = 0;
 	auto check = [&] {
 		if (++unchecked == LIST_HAS_CHECK_ELEMENTS) {
@@ -145,7 +145,7 @@ static void ListHasAllFunction(DataChunk &args, ExpressionState &state, Vector &
 	const auto build_data = FlatVector::GetData<string_t>(l_sortkey_vec);
 	const auto probe_data = FlatVector::GetData<string_t>(r_sortkey_vec);
 
-	absl::flat_hash_set<string_t, StringHash, StringEquality> set;
+	absl::flat_hash_set<string_t, StringHash> set;
 	idx_t unchecked = 0;
 	auto check = [&] {
 		if (++unchecked == LIST_HAS_CHECK_ELEMENTS) {

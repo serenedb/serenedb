@@ -6,7 +6,6 @@
 #include "iresearch/catalog/catalog_entry/window_function_catalog_entry.hpp"
 #include "iresearch/catalog/permissions.hpp"
 #include "iresearch/common/extension_type_info.hpp"
-#include "iresearch/common/limits.hpp"
 #include "iresearch/common/type_visitor.hpp"
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/function/aggregate_function.hpp"
@@ -24,12 +23,14 @@
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/string_distance.hpp"
 
 #include <absl/base/attributes.h>
 #include <absl/container/btree_map.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
+#include <limits>
 #include <span>
 
 namespace duckdb {
@@ -114,7 +115,7 @@ optional_idx FunctionOverloads::Cost(optional_ptr<ClientContext> context, const 
 	const auto args_param = sig.GetArgs();
 	const auto kwargs_param = sig.GetKwargs();
 
-	idx_t maximum_arg_count = NumericLimits<idx_t>::Maximum();
+	idx_t maximum_arg_count = std::numeric_limits<idx_t>::max();
 	if (!args_param && !kwargs_param) {
 		maximum_arg_count = sig.GetParameterCount();
 	}
@@ -331,7 +332,7 @@ std::vector<idx_t> FunctionOverloads::Candidates(optional_ptr<ClientContext> con
                                             const std::vector<std::pair<Identifier, LogicalType>> &named_arguments,
                                             ErrorData &error) {
 	optional_idx best_function;
-	idx_t lowest_cost = NumericLimits<idx_t>::Maximum();
+	idx_t lowest_cost = std::numeric_limits<idx_t>::max();
 	std::vector<idx_t> candidate_functions;
 	const bool aliased_argument = HasAliasedArgument(arguments, named_arguments);
 	for (idx_t f_idx = 0; f_idx < functions.functions.size(); f_idx++) {
@@ -416,7 +417,7 @@ static optional_idx CheapestCandidate(optional_ptr<ClientContext> context, const
                                       const std::vector<idx_t> &candidate_functions, const std::vector<LogicalType> &arguments,
                                       const std::vector<std::pair<Identifier, LogicalType>> &named_arguments) {
 	optional_idx best_function;
-	idx_t lowest_cost = NumericLimits<idx_t>::Maximum();
+	idx_t lowest_cost = std::numeric_limits<idx_t>::max();
 	bool tied = false;
 	for (auto f_idx : candidate_functions) {
 		auto cost = FunctionOverloads::Cost(context, *functions.functions[f_idx], arguments, named_arguments);
@@ -812,7 +813,9 @@ static void PlaceArguments(ClientContext &context, const T &function,
 				auto lower_name = absl::AsciiStrToLower(argument_name.GetIdentifierName());
 				std::vector<std::pair<std::string, double>> scores;
 				for (auto &option_name : option_schema->GetNames()) {
-					auto score = StringUtil::SimilarityRating(option_name.GetIdentifierName(), lower_name);
+					const double score =
+					    irs::JaroSimilarity(irs::JaroMetric::JaroWinkler, irs::TextUnit::Character,
+					                        option_name.GetIdentifierName(), lower_name, similarity_threshold);
 					if (score >= similarity_threshold) {
 						scores.emplace_back(option_name.GetIdentifierName(), score);
 					}

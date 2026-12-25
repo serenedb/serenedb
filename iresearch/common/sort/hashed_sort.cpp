@@ -14,6 +14,8 @@
 #include <absl/algorithm/container.h>
 
 #include <algorithm>
+#include <bit>
+#include <limits>
 #include <utility>
 
 namespace duckdb {
@@ -188,7 +190,7 @@ public:
 	std::atomic<idx_t> count;
 
 private:
-	static constexpr idx_t NEVER = NumericLimits<idx_t>::Maximum();
+	static constexpr idx_t NEVER = std::numeric_limits<idx_t>::max();
 
 	void SetBits(idx_t bits);
 	void Rehash(idx_t cardinality);
@@ -209,7 +211,7 @@ HashedSortGlobalSinkState::HashedSortGlobalSinkState(ClientContext &client, cons
 	}
 
 	const auto memory_per_thread = PhysicalOperator::GetMaxThreadMemory(client);
-	const auto thread_pages = PreviousPowerOfTwo(memory_per_thread / (4 * buffer_manager.GetBlockAllocSize()));
+	const auto thread_pages = std::bit_floor(memory_per_thread / (4 * buffer_manager.GetBlockAllocSize()));
 	while (max_bits < 8 && (thread_pages >> max_bits) > 1) {
 		++max_bits;
 	}

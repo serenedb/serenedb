@@ -3,7 +3,7 @@
 #include "iresearch/common/common.hpp"
 #include "iresearch/storage/arena_allocator.hpp"
 #include "iresearch/common/operator/multiply.hpp"
-#include "iresearch/common/algorithm.hpp"
+#include <algorithm>
 #include "iresearch/common/operator/comparison_operators.hpp"
 #include "iresearch/common/clustered_aggregate.hpp"
 #include <utility>

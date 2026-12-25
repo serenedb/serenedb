@@ -23,8 +23,7 @@ PhysicalTopN::PhysicalTopN(PhysicalPlan &physical_plan, std::vector<LogicalType>
       projections(std::move(projections_p)) {
 }
 
-PhysicalTopN::~PhysicalTopN() {
-}
+PhysicalTopN::~PhysicalTopN() = default;
 
 class TopNGlobalSinkState : public GlobalSinkState {
 public:

@@ -13,6 +13,7 @@
 #include "iresearch/optimizer/cte_inlining.hpp"
 #include "iresearch/optimizer/cte_filter_pusher.hpp"
 #include "iresearch/optimizer/deliminator.hpp"
+#include "iresearch/optimizer/distance_checks.hpp"
 #include "iresearch/optimizer/multi_stage_aggregate_rewriter.hpp"
 #include "iresearch/optimizer/empty_result_pullup.hpp"
 #include "iresearch/optimizer/expression_heuristics.hpp"
@@ -692,6 +693,7 @@ void Optimizer::RunBuiltInOptimizers() {
 	RunOptimizer(OptimizerType::POSTGRES_PUSHDOWN, [&]() { RunPostgresPushdown(input, plan); });
 	RunOptimizer(OptimizerType::SPATIAL_JOIN, [&]() { RunSpatialJoin(input, plan); });
 	RunOptimizer(OptimizerType::CLICKHOUSE_PUSHDOWN, [&]() { RunClickHousePushdown(input, plan); });
+	RunOptimizer(OptimizerType::EXPRESSION_REWRITER, [&]() { DistanceChecks().VisitOperator(*plan); });
 }
 
 std::unique_ptr<LogicalOperator> Optimizer::LowerMandatoryAggregateRewrites(std::unique_ptr<LogicalOperator> plan_p) {

@@ -191,8 +191,7 @@ TemporaryFileHandle::TemporaryFileHandle(TemporaryFileManager &manager, Temporar
       path(manager.CreateTemporaryFileName(identifier)), index_manager(manager) {
 }
 
-TemporaryFileHandle::~TemporaryFileHandle() {
-}
+TemporaryFileHandle::~TemporaryFileHandle() = default;
 
 TemporaryFileHandle::TemporaryFileLock::TemporaryFileLock(absl::Mutex &mutex) : lock(mutex) {
 }

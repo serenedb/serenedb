@@ -38,6 +38,7 @@
 #include "iresearch/common/numeric_utils.hpp"
 #include <optional>
 #include "iresearch/common/optional_ptr.hpp"
+#include <bit>
 #include <string>
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/types/date.hpp"
@@ -187,7 +188,7 @@ Value ParquetStatisticsUtils::ConvertValueInternal(const LogicalType &type, cons
 			}
 			val = Load<float>(stats_data);
 		}
-		if (!Value::FloatIsFinite(val)) {
+		if (!std::isfinite(val)) {
 			return Value();
 		}
 		return Value::FLOAT(val);
@@ -201,7 +202,7 @@ Value ParquetStatisticsUtils::ConvertValueInternal(const LogicalType &type, cons
 			throw InvalidInputException("Incorrect stats size for type DOUBLE");
 		}
 		auto val = Load<double>(stats_data);
-		if (!Value::DoubleIsFinite(val)) {
+		if (!std::isfinite(val)) {
 			return Value();
 		}
 		return Value::DOUBLE(val);
@@ -1185,9 +1186,9 @@ ParquetBloomFilter::ParquetBloomFilter(idx_t num_entries, double bloom_filter_fa
 	double k = 8.0;
 	double n = LossyNumericCast<double>(num_entries);
 	double m = -k * n / std::log(1 - std::pow(f, 1 / k));
-	auto b = std::max<idx_t>(NextPowerOfTwo(LossyNumericCast<idx_t>(m / k)) / 32, 1);
+	auto b = std::max<idx_t>(std::bit_ceil(LossyNumericCast<idx_t>(m / k)) / 32, 1);
 
-	D_ASSERT(b > 0 && IsPowerOfTwo(b));
+	D_ASSERT(std::has_single_bit(b));
 
 	data = std::make_unique<ResizeableBuffer>(Allocator::DefaultAllocator(), sizeof(ParquetBloomBlock) * b);
 	data->zero();

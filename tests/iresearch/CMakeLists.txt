@@ -306,7 +306,6 @@ add_library(
     utils/fsst_test.cpp
     utils/group_commit_test.cpp
     utils/huge_page_allocator_test.cpp
-    utils/jaro_winkler_test.cpp
     utils/json_leaf_test.cpp
     utils/levenshtein_utils_test.cpp
     utils/lower_bound_test.cpp
@@ -344,6 +343,7 @@ add_library(
     utils/serializer_tests.cpp
     utils/simd_test.cpp
     utils/static_init_features.cpp
+    utils/string_distance_test.cpp
     utils/string_tests.cpp
     utils/utf8_grapheme_test.cpp
     utils/utf8_utils_test.cpp

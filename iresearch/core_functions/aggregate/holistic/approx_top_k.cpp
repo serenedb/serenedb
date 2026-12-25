@@ -13,6 +13,7 @@
 #include <optional>
 
 #include <absl/algorithm/container.h>
+#include <bit>
 #include <span>
 
 namespace duckdb {
@@ -104,7 +105,7 @@ struct InternalApproxTopKState {
 		values.reserve(capacity);
 
 		// we scale the filter based on the amount of values we are monitoring
-		idx_t filter_size = NextPowerOfTwo(capacity * FILTER_RATIO);
+		idx_t filter_size = std::bit_ceil(capacity * FILTER_RATIO);
 		filter_mask = filter_size - 1;
 		filter.resize(filter_size);
 	}

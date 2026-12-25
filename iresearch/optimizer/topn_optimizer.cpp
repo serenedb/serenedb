@@ -1,6 +1,5 @@
 #include "iresearch/optimizer/topn_optimizer.hpp"
 
-#include "iresearch/common/limits.hpp"
 #include "iresearch/common/operator/add.hpp"
 #include "iresearch/execution/operator/aggregate/grouped_aggregate_data.hpp"
 #include "iresearch/optimizer/partitioned_execution.hpp"
@@ -26,6 +25,7 @@
 #include "iresearch/planner/column_binding_map.hpp"
 
 #include <absl/algorithm/container.h>
+#include <limits>
 
 namespace duckdb {
 
@@ -364,7 +364,7 @@ static bool OneReaderKeepsUp(ClientContext &context, const LogicalTopN &topn) {
 }
 
 static bool ComputesNarrowerRows(const LogicalProjection &proj) {
-	static constexpr idx_t WIDE = NumericLimits<uint32_t>::Maximum();
+	static constexpr idx_t WIDE = std::numeric_limits<uint32_t>::max();
 	column_binding_set_t carried;
 	for (auto &expr : proj.expressions) {
 		if (expr->GetExpressionType() == ExpressionType::BOUND_COLUMN_REF) {

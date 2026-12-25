@@ -1,12 +1,12 @@
 #include "iresearch/storage/table/row_group_reorderer.hpp"
 
-#include "iresearch/common/bswap.hpp"
 #include "iresearch/common/type_util.hpp"
 #include "iresearch/function/create_sort_key.hpp"
 #include "iresearch/storage/statistics/numeric_stats.hpp"
 #include "iresearch/storage/statistics/string_stats.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/base/internal/endian.h>
 
 #include <cmath>
 #include <limits>
@@ -57,7 +57,7 @@ bool Encode(const BaseStatistics &stats, bool min, OrderModifiers modifiers, dat
 
 RowGroupOrderKey InWordOrder(RowGroupOrderKey bytes) {
 	for (auto &word : bytes.words) {
-		word = BSwapIfLE(word);
+		word = absl::big_endian::ToHost(word);
 	}
 	return bytes;
 }

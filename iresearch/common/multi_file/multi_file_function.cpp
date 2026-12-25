@@ -2314,10 +2314,6 @@ public:
 		       file->MinMaxIsExact(storage_index);
 	}
 
-	bool HasPendingWrites() final {
-		return file->HasPendingWrites();
-	}
-
 private:
 	const MultiFileBindData &bind_data;
 	const std::shared_ptr<PartitionRowGroup> file;

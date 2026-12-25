@@ -24,6 +24,8 @@
 #include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
 #include <absl/strings/str_cat.h>
+#include <bit>
+#include <limits>
 
 namespace duckdb {
 
@@ -237,7 +239,7 @@ static std::unique_ptr<GroupPruning> TryCreatePruning(const RadixPartitionedHash
 	const auto &data = radix_ht.op;
 	idx_t index;
 	idx_t limit = 0;
-	auto minimum = NumericLimits<int64_t>::Minimum();
+	auto minimum = std::numeric_limits<int64_t>::min();
 	auto strict = false;
 	auto nulls_first = false;
 	if (rank) {
@@ -535,7 +537,7 @@ void RadixHTConfig::SetRadixBitsInternal(const idx_t radix_bits_p, bool external
 
 idx_t RadixHTConfig::InitialSinkRadixBits() const {
 	static constexpr idx_t ROWS_PER_LIMITED_PARTITION = 16384;
-	const auto bits = std::min(RadixPartitioning::RadixBitsOfPowerOfTwo(NextPowerOfTwo(sink.number_of_threads)),
+	const auto bits = std::min(RadixPartitioning::RadixBitsOfPowerOfTwo(std::bit_ceil(sink.number_of_threads)),
 	                           MAXIMUM_INITIAL_SINK_RADIX_BITS);
 	const auto &group_limit = sink.radix_ht.op.group_limit;
 	if (!group_limit.TakesFirstGroups() || sink.radix_ht.GetLayout().HasDestructor() || sink.spill_plan) {
@@ -813,7 +815,7 @@ void DecideAdaptation(RadixHTGlobalSinkState &gstate, RadixHTLocalSinkState &lst
 	const auto potential_increase_rate = deduplicated_percentage / hll_percentage;
 	if (potential_increase_rate > CAPACITY_INCREASE_DEDUPLICATION_RATE_THRESHOLD) {
 		// We could be deduplicating a lot better, increase HT capacity
-		D_ASSERT(IsPowerOfTwo(RadixHTLocalSinkState::ADAPTIVITY_THRESHOLD));
+		D_ASSERT(std::has_single_bit(RadixHTLocalSinkState::ADAPTIVITY_THRESHOLD));
 		const auto new_capacity = std::min(GroupedAggregateHashTable::GetCapacityForCount(hll_count),
 		                                   RadixHTLocalSinkState::ADAPTIVITY_THRESHOLD);
 		lstate.local_sink_capacity = std::max(gstate.config.sink_capacity, new_capacity);
@@ -1772,7 +1774,7 @@ static idx_t FinalizeCapacityLimit(ClientContext &context, const TupleDataCollec
 	const idx_t thread_limit = LossyNumericCast<idx_t>(0.6 * double(memory_limit) / double(n_threads));
 	const idx_t size_per_entry = data.SizeInBytes() / std::max<idx_t>(data.Count(), 1) +
 	                             idx_t(GroupedAggregateHashTable::LOAD_FACTOR * sizeof(ht_entry_t));
-	return std::max(NextPowerOfTwo(thread_limit / size_per_entry), GroupedAggregateHashTable::InitialCapacity());
+	return std::max(std::bit_ceil(thread_limit / size_per_entry), GroupedAggregateHashTable::InitialCapacity());
 }
 
 void RadixHTLocalSourceState::CombinePruned(RadixHTGlobalSinkState &sink, RadixHTGlobalSourceState &gstate,
@@ -2116,7 +2118,7 @@ void RadixHTLocalSourceState::RankRows(const GroupRank &rank, TupleDataCollectio
 void RadixHTLocalSourceState::NoteAmounts(GroupPruning &pruning, const data_ptr_t rows[], const idx_t count) {
 	const auto noted = top_amounts.size();
 	top_amounts.resize(noted + count);
-	pruning.ReadAmounts(rows, count, top_amounts.data() + noted, NumericLimits<int64_t>::Minimum());
+	pruning.ReadAmounts(rows, count, top_amounts.data() + noted, std::numeric_limits<int64_t>::min());
 	if (top_amounts.size() >= 2 * pruning.limit) {
 		PublishFloor(pruning);
 	}

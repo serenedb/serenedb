@@ -24,6 +24,7 @@
 #include "iresearch/common/types/string_type.hpp"
 #include "iresearch/storage/arena_allocator.hpp"
 
+#include <bit>
 #include <cstring>
 
 namespace duckdb {
@@ -50,7 +51,7 @@ struct ArenaValue<string_t> {
 		}
 		const auto size = val.GetSize();
 		if (capacity < size) {
-			capacity = NextPowerOfTwo(size);
+			capacity = std::bit_ceil(size);
 			data = allocator.Allocate(capacity);
 		}
 		std::memcpy(data, val.GetPointer(), size);

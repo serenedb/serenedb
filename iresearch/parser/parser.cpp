@@ -1,7 +1,6 @@
 #include "iresearch/parser/parser.hpp"
 #include "iresearch/parser/peg/compiled_grammar.hpp"
 
-#include "iresearch/common/limits.hpp"
 #include "iresearch/parser/expression_depth_check.hpp"
 #include "iresearch/parser/group_by_node.hpp"
 #include "iresearch/parser/parsed_data/create_table_info.hpp"

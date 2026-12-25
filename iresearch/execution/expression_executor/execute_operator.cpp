@@ -114,7 +114,7 @@ struct InState : public ExpressionState {
 	bool use_set = false;
 	bool list_has_null = false;
 	std::unique_ptr<Vector> keys;
-	absl::flat_hash_set<string_t, StringHash, StringEquality> set;
+	absl::flat_hash_set<string_t, StringHash> set;
 };
 
 } // namespace

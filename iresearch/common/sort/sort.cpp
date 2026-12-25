@@ -12,6 +12,7 @@
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 
+#include <limits>
 #include <utility>
 
 namespace duckdb {
@@ -201,7 +202,7 @@ idx_t Sort::MostRowsInOrder() const {
 	if (!top) {
 		return DEFAULT_ROW_GROUP_SIZE;
 	}
-	return top->keeps_few_rows ? 2 * DEFAULT_ROW_GROUP_SIZE : NumericLimits<idx_t>::Maximum();
+	return top->keeps_few_rows ? 2 * DEFAULT_ROW_GROUP_SIZE : std::numeric_limits<idx_t>::max();
 }
 
 std::unique_ptr<GlobalSourceState> Sort::GetGlobalSourceState(ClientContext &, GlobalSinkState &sink) const {

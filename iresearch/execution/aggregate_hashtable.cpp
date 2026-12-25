@@ -3,9 +3,9 @@
 #include "iresearch/storage/buffer_manager.hpp"
 
 #include "iresearch/catalog/catalog_entry/aggregate_function_catalog_entry.hpp"
-#include "iresearch/common/algorithm.hpp"
+#include <algorithm>
 #include <array>
-#include "iresearch/common/bit_utils.hpp"
+#include <bit>
 #include "iresearch/common/operator/comparison_operators.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/radix_partitioning.hpp"
@@ -291,11 +291,11 @@ idx_t GroupedAggregateHashTable::InitialCapacity() {
 
 idx_t GroupedAggregateHashTable::GetCapacityForCount(idx_t count) {
 	count = std::max<idx_t>(InitialCapacity(), count);
-	return NextPowerOfTwo(LossyNumericCast<uint64_t>(static_cast<double>(count) * LOAD_FACTOR));
+	return std::bit_ceil(LossyNumericCast<uint64_t>(static_cast<double>(count) * LOAD_FACTOR));
 }
 
 static idx_t MinimumCapacityForCount(idx_t count) {
-	return NextPowerOfTwo(
+	return std::bit_ceil(
 	    LossyNumericCast<uint64_t>(static_cast<double>(count) * GroupedAggregateHashTable::LOAD_FACTOR) + 1);
 }
 
@@ -378,7 +378,7 @@ idx_t GroupedAggregateHashTable::GetHLLUpperBound() const {
 }
 
 void GroupedAggregateHashTable::Resize(idx_t size) {
-	D_ASSERT(IsPowerOfTwo(size));
+	D_ASSERT(std::has_single_bit(size));
 	if (Count() != 0 && size < capacity) {
 		throw InternalException("Cannot downsize a non-empty hash table!");
 	}
@@ -1214,7 +1214,7 @@ static void GroupedAggregateHashTableInnerLoop(ht_entry_t *const entries, const 
 				break;
 			}
 
-			if (DUCKDB_LIKELY(entry.GetSalt() == salt)) { // Matching salt: compare groups
+			if (entry.GetSalt() == salt) [[likely]] { // Matching salt: compare groups
 				compare_vector.set_index(compare_count++, index);
 				break;
 			}
@@ -1222,7 +1222,7 @@ static void GroupedAggregateHashTableInnerLoop(ht_entry_t *const entries, const 
 			// Linear probing
 			SaltIncrementAndWrap(ht_offset, salt, bitmask);
 		}
-		if (DUCKDB_UNLIKELY(inner_iteration_count == capacity)) {
+		if (inner_iteration_count == capacity) [[unlikely]] {
 			throw InternalException("Maximum inner iteration count reached in GroupedAggregateHashTable");
 		}
 	}
@@ -1330,7 +1330,7 @@ idx_t GroupedAggregateHashTable::FindOrCreateGroupsInternal(DataChunk &groups, V
 		}
 		new_group_count += new_entry_count;
 
-		if (DUCKDB_UNLIKELY(occupied_count > new_entry_count + need_compare_count)) {
+		if (occupied_count > new_entry_count + need_compare_count) [[unlikely]] {
 			// We use the useless occupied_count we summed above here so the variable is used,
 			// and the compiler cannot optimize away the vectorized lookups above. This should never be triggered.
 			throw InternalException("Internal validation failed in GroupedAggregateHashTable");

@@ -734,7 +734,6 @@ private:
 
 public:
 	DUCKDB_API bool operator==(const BoundTableFunction &rhs) const;
-	DUCKDB_API bool operator!=(const BoundTableFunction &rhs) const;
 };
 
 } // namespace duckdb

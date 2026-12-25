@@ -9,7 +9,6 @@
 #pragma once
 
 #include "iresearch/core_functions/aggregate/quantile_sort_tree.hpp"
-#include "iresearch/common/bswap.hpp"
 #include "iresearch/common/operator/negate.hpp"
 #include "iresearch/common/types/data_chunk.hpp"
 #include "iresearch/common/sorting/rank_selection.hpp"
@@ -21,6 +20,7 @@
 #include "iresearch/utils/ranked_multiset.hpp"
 
 #include <absl/container/inlined_vector.h>
+#include <absl/base/internal/endian.h>
 #include <absl/synchronization/mutex.h>
 
 #include <array>
@@ -57,7 +57,7 @@ struct FlattenedQuantileValues : FunctionLocalState {
 		auto &values = finalize_data.input.local_state->Cast<FlattenedQuantileValues>();
 		if (values.capacity < required_capacity) {
 			// (re-)allocate the cached chunk
-			values.capacity = NextPowerOfTwo(required_capacity);
+			values.capacity = std::bit_ceil(required_capacity);
 			values.chunk.Destroy();
 			values.chunk.Initialize(Allocator::DefaultAllocator(), {type}, values.capacity);
 		} else {
@@ -451,7 +451,7 @@ private:
 	static uint64_t Key(const string_t &value) {
 		uint64_t key = 0;
 		memcpy(&key, value.GetData(), std::min<idx_t>(sizeof(key), value.GetSize()));
-		return BSwapIfLE(key);
+		return absl::big_endian::ToHost64(key);
 	}
 
 	Entry Own(const string_t &value) {

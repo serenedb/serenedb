@@ -17,6 +17,7 @@
 #include "iresearch/common/typedefs.hpp"
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/types/selection_vector.hpp"
+#include "iresearch/common/vector/dictionary_vector.hpp"
 #include <memory>
 #include "iresearch/planner/table_filter.hpp"
 #include "iresearch/planner/table_filter_state.hpp"
@@ -24,7 +25,6 @@
 namespace duckdb {
 class ColumnReader;
 struct TableFilterState;
-class DictionaryEntry;
 class ResizeableBuffer;
 class Vector;
 

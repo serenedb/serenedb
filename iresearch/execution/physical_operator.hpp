@@ -18,6 +18,7 @@
 #include "iresearch/common/enums/physical_operator_type.hpp"
 #include "iresearch/common/optional_idx.hpp"
 #include "iresearch/common/types/data_chunk.hpp"
+#include "iresearch/common/vector/dictionary_vector.hpp"
 #include "iresearch/execution/execution_context.hpp"
 #include "iresearch/execution/partition_info.hpp"
 #include "iresearch/execution/physical_operator_states.hpp"
@@ -25,7 +26,6 @@
 
 namespace duckdb {
 
-class DictionaryEntry;
 class Event;
 class Executor;
 class PhysicalOperator;

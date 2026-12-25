@@ -40,7 +40,7 @@ SELECT * FROM s.public.SAMECASENAME
 s
 hello world
 
-# A quoted name means only the table with this very name, also when no other table has a similar one.
+# A name that exists only in another case is found, with and without quotes.
 query
 SELECT * FROM s.public.OIDS ORDER BY i
 ----
@@ -48,5 +48,9 @@ i
 42
 43
 
-statement error relation "s.public.OiDs" does not exist
+query
 SELECT * FROM s.public."OiDs" ORDER BY i
+----
+i
+42
+43

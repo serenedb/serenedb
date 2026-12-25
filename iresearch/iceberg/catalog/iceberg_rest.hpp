@@ -85,7 +85,7 @@ irs::http::Options HttpOptionsOf(duckdb::ClientContext& context);
 void LogGuessedServer(duckdb::ClientContext& context,
                       const IcebergCredentials& credentials);
 IcebergToken FetchIcebergToken(const IcebergCredentials& credentials,
-                               irs::http::Options options);
+                               const irs::http::Options& options);
 std::shared_ptr<irs::cloud::TokenSource> GoogleTokens(
   const IcebergCredentials& credentials, const irs::http::Options& options);
 [[noreturn]] void ThrowNoGoogleLogin();

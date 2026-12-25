@@ -61,7 +61,8 @@ void ParseProxy(std::string_view value, Proxy& proxy) {
   proxy.port = static_cast<uint16_t>(port);
 }
 
-void MergeHeaders(const duckdb::Value& headers, Options& options) {
+void MergeHeaders(const duckdb::Value& headers,
+                  std::vector<std::pair<std::string, std::string>>& into) {
   if (headers.IsNull()) {
     return;
   }
@@ -72,8 +73,8 @@ void MergeHeaders(const duckdb::Value& headers, Options& options) {
               headers.type().ToString(), "\""));
   }
   const auto& entries = duckdb::MapValue::GetChildren(headers);
-  irs::containers::ReserveMore(options.extra_headers, entries.size());
-  const auto known = std::span{options.extra_headers};
+  irs::containers::ReserveMore(into, entries.size());
+  const auto known = std::span{into};
   for (const auto& entry : entries) {
     const auto& pair = duckdb::StructValue::GetChildren(entry);
     auto name = pair[0].GetValue<std::string>();
@@ -89,7 +90,7 @@ void MergeHeaders(const duckdb::Value& headers, Options& options) {
     if (it != known.end()) {
       it->second = std::move(value);
     } else {
-      options.extra_headers.emplace_back(std::move(name), std::move(value));
+      into.emplace_back(std::move(name), std::move(value));
     }
   }
 }
@@ -128,7 +129,7 @@ Options ReadOptions(duckdb::optional_ptr<duckdb::FileOpener> opener) {
   read("http_proxy_password", options.proxy.password);
   if (duckdb::Value headers;
       opener->TryGetCurrentSetting("extra_http_headers", headers)) {
-    MergeHeaders(headers, options);
+    MergeHeaders(headers, options.extra_headers);
   }
   if (std::string proxy; read("http_proxy", proxy) && !proxy.empty()) {
     ParseProxy(proxy, options.proxy);

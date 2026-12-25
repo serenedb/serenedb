@@ -74,7 +74,7 @@ struct IcebergCredentials {
   std::string private_key;
   std::string private_key_id;
   std::string token_uri;
-  duckdb::Value headers;
+  std::vector<std::pair<std::string, std::string>> headers;
   int64_t expires_in = 0;
   bool guessed_server_uri = false;
 };

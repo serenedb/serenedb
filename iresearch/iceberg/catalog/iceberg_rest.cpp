@@ -50,6 +50,7 @@
 #include <iresearch/main/client_context_file_opener.hpp>
 #include <iresearch/main/settings.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <span>
@@ -71,6 +72,21 @@ using irs::http::Method;
 
 constexpr std::string_view kNotIceberg = "NoSuchIcebergTableException";
 constexpr int32_t kTokenLasts = 3600;
+
+void AddConfigured(
+  std::span<const std::pair<std::string, std::string>> configured,
+  std::vector<irs::http::Header>& headers) {
+  const auto own = headers.size();
+  irs::containers::ReserveMore(headers, configured.size());
+  for (const auto& [name, value] : configured) {
+    if (absl::c_none_of(std::span{headers}.first(own),
+                        [&](const irs::http::Header& header) {
+                          return absl::EqualsIgnoreCase(header.name, name);
+                        })) {
+      headers.push_back({name, value});
+    }
+  }
+}
 
 struct Endpoint {
   std::string_view text;
@@ -290,9 +306,10 @@ void LogGuessedServer(duckdb::ClientContext& context,
 }
 
 IcebergToken FetchIcebergToken(const IcebergCredentials& credentials,
-                               irs::http::Options options) {
-  irs::http::MergeHeaders(credentials.headers, options);
-  std::vector<irs::http::Header> headers;
+                               const irs::http::Options& options) {
+  std::vector<irs::http::Header> headers{
+    {"Content-Type", "application/x-www-form-urlencoded"},
+  };
   std::string body;
   std::string basic;
   if (credentials.refresh_token.empty()) {
@@ -314,9 +331,17 @@ IcebergToken FetchIcebergToken(const IcebergCredentials& credentials,
       AppendParameter(body, "scope", credentials.scope);
     }
   }
+  AddConfigured(credentials.headers, headers);
   const auto uri = WithScheme(credentials.server_uri, "http://");
-  const auto response = irs::cloud::Post(
-    options, uri, "application/x-www-form-urlencoded", body, headers);
+  const std::span<const char> whole{body};
+  const auto response = irs::http::Fetch(
+    {
+      .method = Method::Post,
+      .url = uri,
+      .headers = headers,
+      .body = {&whole, 1},
+    },
+    options);
   const auto refuse = [&](std::string_view reason) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION),
@@ -558,6 +583,7 @@ irs::http::Response IcebergRest::Attempt(RemoteCall& call,
   if (!request.idempotency_key.empty()) {
     headers.push_back({"Idempotency-Key", request.idempotency_key});
   }
+  AddConfigured(_settings.credentials.headers, headers);
   return irs::http::Fetch(
     {
       .method = request.method,
@@ -575,8 +601,7 @@ irs::http::Response IcebergRest::Send(RemoteCall& call,
   if (request.method == Method::Post) {
     LogBody(call.session, url, request.body);
   }
-  auto options = HttpOptionsOf(call.session);
-  irs::http::MergeHeaders(_settings.credentials.headers, options);
+  const auto options = HttpOptionsOf(call.session);
   auto token = _tokens ? _tokens->Current() : nullptr;
   if (token &&
       duckdb::Settings::Get<duckdb::IcebergTestForceTokenExpirySetting>(

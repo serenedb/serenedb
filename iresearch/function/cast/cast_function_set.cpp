@@ -95,9 +95,6 @@ struct MapCastNode {
 	int64_t implicit_cast_cost;
 };
 
-template <class T>
-using cast_type_map_t = irs::containers::NodeHashMap<LogicalType, T, LogicalTypeHashFunction, LogicalTypeEquality>;
-
 static bool HasFamilyKey(LogicalTypeId id) {
 	switch (id) {
 	case LogicalTypeId::LIST:
@@ -190,7 +187,7 @@ public:
 	}
 
 	static optional_ptr<const MapCastNode>
-	GetTargetEntry(const type_id_map_t<cast_type_map_t<MapCastNode>> &target_type_id_entries,
+	GetTargetEntry(const type_id_map_t<type_map_t<MapCastNode>> &target_type_id_entries,
 	               const LogicalType &target) {
 		auto target_type_id_entry = target_type_id_entries.find(target.id());
 		if (target_type_id_entry == target_type_id_entries.end()) {
@@ -268,7 +265,7 @@ private:
 		return target.IsNested() && target.ContainsNamed();
 	}
 
-	type_id_map_t<cast_type_map_t<type_id_map_t<cast_type_map_t<MapCastNode>>>> casts;
+	type_id_map_t<type_map_t<type_id_map_t<type_map_t<MapCastNode>>>> casts;
 	std::bitset<256> source_ids;
 	std::array<std::bitset<256>, 256> target_ids;
 	std::array<std::bitset<256>, 256> unnamed_target_ids;

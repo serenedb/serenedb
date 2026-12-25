@@ -179,25 +179,8 @@ std::optional<std::string_view> SentUserAgent(std::span<const Header> headers,
   return options.user_agent;
 }
 
-template<typename Send>
-void ForEachSent(std::span<const Header> headers, const Options& options,
-                 bool foreign, Send send) {
-  const auto send_one = [&](std::string_view name, std::string_view value) {
-    if (!name.empty() && !IsUserAgent(name) &&
-        (!foreign || !Credential(name))) {
-      send(name, value);
-    }
-  };
-  for (const auto& header : headers) {
-    send_one(header.name, header.value);
-  }
-  for (const auto& [name, value] : options.extra_headers) {
-    if (absl::c_none_of(headers, [&](const Header& header) {
-          return absl::EqualsIgnoreCase(header.name, name);
-        })) {
-      send_one(name, value);
-    }
-  }
+bool IsSent(std::string_view name, bool foreign) noexcept {
+  return !name.empty() && !IsUserAgent(name) && (!foreign || !Credential(name));
 }
 
 bool Secret(std::string_view name) noexcept {
@@ -590,15 +573,26 @@ void Connection::WriteHead(const Url& url, Method method,
   bool has_host = false;
   bool has_accept = false;
   bool has_authorization = false;
-  ForEachSent(
-    headers, options, foreign,
-    [&](std::string_view name, std::string_view value) {
-      absl::StrAppend(&head, name, value.empty() ? ":" : ": ", value, "\r\n");
-      has_host = has_host || absl::EqualsIgnoreCase(name, "Host");
-      has_accept = has_accept || absl::EqualsIgnoreCase(name, "Accept");
-      has_authorization =
-        has_authorization || absl::EqualsIgnoreCase(name, "Authorization");
-    });
+  const auto add = [&](std::string_view name, std::string_view value) {
+    if (!IsSent(name, foreign)) {
+      return;
+    }
+    absl::StrAppend(&head, name, value.empty() ? ":" : ": ", value, "\r\n");
+    has_host = has_host || absl::EqualsIgnoreCase(name, "Host");
+    has_accept = has_accept || absl::EqualsIgnoreCase(name, "Accept");
+    has_authorization =
+      has_authorization || absl::EqualsIgnoreCase(name, "Authorization");
+  };
+  for (const auto& header : headers) {
+    add(header.name, header.value);
+  }
+  for (const auto& [name, value] : options.extra_headers) {
+    if (absl::c_none_of(headers, [&](const Header& header) {
+          return absl::EqualsIgnoreCase(header.name, name);
+        })) {
+      add(name, value);
+    }
+  }
   if (!has_host) {
     absl::StrAppend(&head, "Host: ", url.authority, "\r\n");
   }
@@ -1225,10 +1219,11 @@ void Exchange::Log() {
     {"type", duckdb::Value(std::string{MethodName(_method)})},
     {"url", duckdb::Value(RedactUrl(_url))},
     {"headers", map([&](auto&& add) {
-       ForEachSent(_request.headers, _options, _foreign,
-                   [&](std::string_view name, std::string_view value) {
-                     add(name, Secret(name) ? "REDACTED" : value);
-                   });
+       for (const auto& [name, value] : _request.headers) {
+         if (IsSent(name, _foreign)) {
+           add(name, Secret(name) ? "REDACTED" : value);
+         }
+       }
        if (const auto agent = SentUserAgent(_request.headers, _options)) {
          add(kUserAgent, *agent);
        }

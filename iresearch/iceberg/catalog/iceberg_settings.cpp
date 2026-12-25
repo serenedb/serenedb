@@ -30,6 +30,7 @@
 #include <absl/strings/strip.h>
 
 #include <iresearch/common/types/value.hpp>
+#include <iresearch/http/settings.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 
@@ -124,7 +125,7 @@ IcebergCredentials::IcebergCredentials(const catalog::Options& options) {
   const Reader reader{options};
   if (const auto it = options.find("extra_http_headers");
       it != options.end()) {
-    headers = it->second;
+    irs::http::MergeHeaders(it->second, headers);
   }
   token = reader.Text("token");
   client_id = reader.Text("client_id");

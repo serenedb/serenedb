@@ -85,7 +85,7 @@ http::Options HttpOptions(duckdb::optional_ptr<duckdb::FileOpener> opener,
   reader.TryGetSecretKey("http_proxy_password", options.proxy.password);
   reader.TryGetSecretKey("bearer_token", options.bearer_token);
   if (reader.TryGetSecretKey("extra_http_headers", value)) {
-    http::MergeHeaders(value, options);
+    http::MergeHeaders(value, options.extra_headers);
   }
   return options;
 }
@@ -137,8 +137,8 @@ Value ExtraHttpHeadersSetting::GetDefault() {
 }
 
 void ExtraHttpHeadersSetting::OnSet(SettingCallbackInfo&, Value& parameter) {
-  irs::http::Options options;
-  irs::http::MergeHeaders(parameter, options);
+  std::vector<std::pair<std::string, std::string>> headers;
+  irs::http::MergeHeaders(parameter, headers);
 }
 
 void CaCertFileSetting::OnSet(SettingCallbackInfo& info, Value& parameter) {

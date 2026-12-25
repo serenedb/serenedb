@@ -460,7 +460,7 @@ statement ok
 CALL postgres_execute('pg', 'CREATE TABLE ${__DATABASE__}.users(id INT GENERATED ALWAYS AS IDENTITY PRIMARY KEY, email TEXT UNIQUE)');
 
 statement ok
-CALL pg_clear_cache();
+CALL sdb_clear_server_cache();
 
 statement count 1
 INSERT INTO pg.${__DATABASE__}.users(email) VALUES ('a') ON CONFLICT (id) DO NOTHING;

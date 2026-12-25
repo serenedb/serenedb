@@ -29,7 +29,8 @@
 namespace irs::http {
 
 void ParseProxy(std::string_view value, Proxy& proxy);
-void MergeHeaders(const duckdb::Value& headers, Options& options);
+void MergeHeaders(const duckdb::Value& headers,
+                  std::vector<std::pair<std::string, std::string>>& into);
 
 Options ReadOptions(duckdb::optional_ptr<duckdb::FileOpener> opener);
 

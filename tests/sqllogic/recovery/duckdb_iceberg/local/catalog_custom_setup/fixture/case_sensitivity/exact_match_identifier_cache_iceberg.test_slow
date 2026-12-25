@@ -3,7 +3,7 @@ control comparemode duckdb
 
 control substitution on
 
-# description: schema and table lookups are exact-match regardless of whether the catalog caches are warm
+# description: schema and table lookups find the same names whether the catalog caches are warm or not
 
 # Do not ignore 'HTTP' error messages!
 statement ok
@@ -54,12 +54,16 @@ ATTACH '' AS exact_cache (
     URI '${ICEBERG_REST_URL}'
 );
 
-# Cold lookups have always been exact-match: the wrong-cased name goes to the server as-is.
-statement error does not exist
+# A name that exists only in another case is found, before anything is cached.
+query
 SELECT i FROM exact_cache.exactcaseschema."ExactCaseTable";
+----
+42
 
-statement error does not exist
+query
 SELECT i FROM exact_cache."ExactCaseSchema".exactcasetable;
+----
+42
 
 # Warm the schema cache with a listing, and the table caches with an exact-case read.
 query
@@ -72,12 +76,16 @@ SELECT i FROM exact_cache."ExactCaseSchema"."ExactCaseTable";
 ----
 42
 
-# A warm cache must not make the wrong-cased names resolve.
-statement error does not exist
+# The same with a warm cache.
+query
 SELECT i FROM exact_cache.exactcaseschema."ExactCaseTable";
+----
+42
 
-statement error does not exist
+query
 SELECT i FROM exact_cache."ExactCaseSchema".exactcasetable;
+----
+42
 
 # Same within a single transaction, where the transaction-local table state is warm.
 statement ok
@@ -88,8 +96,10 @@ SELECT i FROM exact_cache."ExactCaseSchema"."ExactCaseTable";
 ----
 42
 
-statement error does not exist
+query
 SELECT i FROM exact_cache."ExactCaseSchema"."EXACTCASETABLE";
+----
+42
 
 statement ok
 ROLLBACK;

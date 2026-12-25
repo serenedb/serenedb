@@ -44,7 +44,7 @@ Id	userName
 2	bert
 
 statement ok
-CREATE TABLE nac_${__DATABASE__}."Shop_${__DATABASE__}"."Places" (place STRUCT(city TEXT, zip INT) DEFAULT {'city': 'Rom', 'zip': 5});
+CREATE TABLE nac_${__DATABASE__}."Shop_${__DATABASE__}"."Places" (place STRUCT(city TEXT, zip INT) DEFAULT {'city': 'Rom', 'zip': 5}) WITH ('format-version' = 3);
 
 statement count 2
 INSERT INTO nac_${__DATABASE__}.shop_${__DATABASE__}.places VALUES ({'City': 'Bonn'}), ({'City': 'Wien'});
@@ -74,11 +74,17 @@ ROLLBACK;
 statement error
 SELECT * FROM nac_${__DATABASE__}.shop_${__DATABASE__}.nosuch;
 ----
-db error: ERROR: relation "nac_${__DATABASE__}.shop_${__DATABASE__}.nosuch" does not exist<slt:ignore>
+db error: ERROR: relation "nac_<slt:ignore>.shop_<slt:ignore>.nosuch" does not exist<slt:ignore>
 
 
 statement ok
-DROP SCHEMA nac_${__DATABASE__}."Shop_${__DATABASE__}" CASCADE;
+DROP TABLE nac_${__DATABASE__}."Shop_${__DATABASE__}"."Orders";
+
+statement ok
+DROP TABLE nac_${__DATABASE__}."Shop_${__DATABASE__}"."Places";
+
+statement ok
+DROP SCHEMA nac_${__DATABASE__}."Shop_${__DATABASE__}";
 
 statement ok
 DETACH nac_${__DATABASE__};

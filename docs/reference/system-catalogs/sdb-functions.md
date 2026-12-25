@@ -432,7 +432,7 @@ The `sdb_profiling_settings()` macro returns the current profiling-related setti
 
 ## `sdb_reindex_runs`
 
-The `sdb_reindex_runs()` function returns the most recent passes over [indexes on views](../../search/views.md), in the order they finished: up to [`sdb_reindex_history_size`](../../reference/settings.md#logging-metrics-and-profiling) passes for all indexes together, 1024 by default. The passes are kept in memory, so a restart empties the list.
+The `sdb_reindex_runs()` function returns the most recent passes over [indexes on views](../../search/views.md), in the order they finished: up to [`sdb_reindex_history_size`](../../reference/settings.md#logging-metrics-and-profiling) passes for all indexes together, 1024 by default. A pass is listed once its transaction has ended. The passes are kept in memory, so a restart empties the list.
 
 | Column            | Description                                                                          | Type          |
 | :---------------- | :----------------------------------------------------------------------------------- | :------------ |
@@ -447,6 +447,7 @@ The `sdb_reindex_runs()` function returns the most recent passes over [indexes o
 | `files_changed`   | The source files the pass found changed.                                             | `BIGINT`      |
 | `files_removed`   | The source files the pass found removed.                                             | `BIGINT`      |
 | `files_rescanned` | The changed files the pass read again.                                               | `BIGINT`      |
+| `error`           | Why the pass failed or did not take effect, else `NULL`.                             | `VARCHAR`     |
 
 ## `sdb_schemas`
 

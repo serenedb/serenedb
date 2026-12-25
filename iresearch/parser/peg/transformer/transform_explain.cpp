@@ -73,10 +73,6 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformExplainStatement(
 	return std::make_unique<ExplainStatement>(std::move(statement), explain_type, format);
 }
 
-Identifier PEGTransformerFactory::TransformExplainOptionName(PEGTransformer &transformer, ParseResult &choice_result) {
-	return transformer.Transform<Identifier>(choice_result);
-}
-
 std::vector<GenericCopyOption>
 PEGTransformerFactory::TransformExplainOptionList(PEGTransformer &transformer,
                                                   const std::vector<GenericCopyOption> &explain_option) {

@@ -43,7 +43,7 @@ class ParseIterator final {
   ParseIterator& operator=(const ParseIterator&) = delete;
 
   bool Peek();
-  bool HasMore() const { return _statement || _next.HasMoreStatements(); }
+  bool HasMore() const { return _statement || !_next.AtEnd(); }
   std::unique_ptr<SQLStatement> GetStatement() {
     return std::exchange(_statement, nullptr);
   }

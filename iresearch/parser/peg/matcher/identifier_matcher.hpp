@@ -1,7 +1,5 @@
 #pragma once
 
-#include "iresearch/parser/peg/tokenizer/tokenizer.hpp"
-#include "iresearch/parser/peg/keyword_helper.hpp"
 #include "iresearch/parser/peg/matcher.hpp"
 
 namespace duckdb {
@@ -11,49 +9,25 @@ public:
 	static constexpr MatcherType TYPE = MatcherType::VARIABLE;
 
 public:
-	IdentifierMatcher(SuggestionState suggestion_type, const PEGKeywordHelper &keyword_helper_p)
-	    : AtomicMatcher(TYPE), suggestion_type(suggestion_type),
-	      identifier_mask(keyword_helper_p.GetIdentifierMask(suggestion_type)),
-	      literal_table(keyword_helper_p.GetLiteralTable()) {
+	IdentifierMatcher(SuggestionState suggestion_type, keyword_categories_t identifier_mask)
+	    : AtomicMatcher(TYPE), suggestion_type(suggestion_type), token_type(GetTokenType(suggestion_type)),
+	      identifier_mask(identifier_mask) {
 	}
 
-	bool IsQuoted(std::string_view text) const {
-		if (text.front() == '"' && text.back() == '"') {
-			return true;
+	bool CanStartWith(const GrammarSymbol &symbol) const override {
+		return symbol.token_class == TokenClass::WORD &&
+		       (!symbol.literal.IsKeyword() || symbol.literal.HasAnyFlags(identifier_mask));
+	}
+
+	ParseResult *MatchAtomic(MatchState &state) const override {
+		auto &token = state.Consume(token_type);
+		if (!state.allocator) {
+			return &EMPTY_PARSE_RESULT;
 		}
-		return false;
+		return state.allocator->Make<IdentifierParseResult>(IdentifierText(state, token.text));
 	}
 
-	static std::string_view Body(std::string_view text) {
-		return text.substr(1, text.size() - 2);
-	}
-
-	bool IsIdentifier(const MatcherToken &token) const {
-		return token.token_classes & MatcherTokenClass::WORD;
-	}
-
-	MatcherResult MatchAtomic(MatchState &state) const override {
-		auto token = state.token_iterator.Current();
-		if (!token) {
-			return MatcherResult::Failure();
-		}
-		const auto &token_text = token->text;
-		auto start_offset = optional_idx(token->offset);
-		auto token_length = optional_idx(token->text.size());
-		if (!MatchIdentifier(state)) {
-			return MatcherResult::Failure();
-		}
-		state.AnnotatePreviousToken(GetTokenType());
-		if (!state.BuildParseResult()) {
-			return MatcherResult::Success();
-		}
-
-		const auto result_text = IsQuoted(token_text) ? state.context.allocator.Unquote(Body(token_text), '"')
-		                                              : state.context.allocator.Lower(token_text);
-		return state.AllocateParseResult<IdentifierParseResult>(result_text, start_offset, token_length);
-	}
-
-	TokenType GetTokenType() const {
+	static TokenType GetTokenType(SuggestionState suggestion_type) {
 		switch (suggestion_type) {
 		case SuggestionState::SUGGEST_CATALOG_NAME:
 			return TokenType::CATALOG_NAME;
@@ -78,16 +52,8 @@ public:
 		}
 	}
 
-	uint8_t FirstTokenClasses() const override {
-		return MatcherTokenClass::WORD;
-	}
-
-	keyword_categories_t FirstWordCategories() const override {
-		return identifier_mask;
-	}
-
 	SuggestionType AddSuggestionInternal(MatchState &state) const override {
-		state.AddSuggestion(MatcherSuggestion(suggestion_type));
+		state.suggestions->emplace_back(suggestion_type);
 		return SuggestionType::MANDATORY;
 	}
 
@@ -123,79 +89,14 @@ public:
 	}
 
 private:
-	bool IsAllowedKeyword(TokenIterator &tokens) const {
-		auto info = tokens.CurrentLiteralInfo(literal_table);
-		return !info.IsKeyword() || info.HasAnyFlags(identifier_mask);
+	static std::string_view IdentifierText(MatchState &state, std::string_view text) {
+		return text.starts_with('"') ? state.allocator->Unquote(text.substr(1, text.size() - 2), '"')
+		                             : state.allocator->Lower(text);
 	}
 
-	bool MatchIdentifier(MatchState &state) const {
-		auto token = state.token_iterator.Current();
-		if (!token) {
-			return false;
-		}
-		if (!IsAllowedKeyword(state.token_iterator) || !IsIdentifier(*token)) {
-			return false;
-		}
-		state.token_iterator.Advance();
-		state.UpdateMaxTokenIndex();
-		return true;
-	}
-
-	SuggestionState suggestion_type;
+	const SuggestionState suggestion_type;
+	const TokenType token_type;
 	const keyword_categories_t identifier_mask;
-	const GrammarLiteralTable &literal_table;
-};
-
-class ReservedIdentifierMatcher : public IdentifierMatcher {
-public:
-	static constexpr MatcherType TYPE = MatcherType::VARIABLE;
-
-public:
-	ReservedIdentifierMatcher(SuggestionState suggestion_type, const PEGKeywordHelper &keyword_helper)
-	    : IdentifierMatcher(suggestion_type, keyword_helper) {
-	}
-
-	MatcherResult MatchAtomic(MatchState &state) const override {
-		auto token = state.token_iterator.Current();
-		if (!token) {
-			return MatcherResult::Failure();
-		}
-		auto &token_text = token->text;
-		auto start_offset = optional_idx(token->offset);
-		auto token_length = optional_idx(token->text.size());
-		if (!MatchReservedIdentifier(state)) {
-			return MatcherResult::Failure();
-		}
-		state.AnnotatePreviousToken(GetTokenType());
-		if (!state.BuildParseResult()) {
-			return MatcherResult::Success();
-		}
-		const auto result_text = IsQuoted(token_text) ? state.context.allocator.Unquote(Body(token_text), '"')
-		                                              : state.context.allocator.Lower(token_text);
-		return state.AllocateParseResult<IdentifierParseResult>(result_text, start_offset, token_length);
-	}
-
-	uint8_t FirstTokenClasses() const override {
-		return MatcherTokenClass::WORD;
-	}
-
-	keyword_categories_t FirstWordCategories() const override {
-		return ~keyword_categories_t();
-	}
-
-private:
-	bool MatchReservedIdentifier(MatchState &state) const {
-		auto token = state.token_iterator.Current();
-		if (!token) {
-			return false;
-		}
-		if (!(token->token_classes & MatcherTokenClass::WORD)) {
-			return false;
-		}
-		state.token_iterator.Advance();
-		state.UpdateMaxTokenIndex();
-		return true;
-	}
 };
 
 } // namespace duckdb

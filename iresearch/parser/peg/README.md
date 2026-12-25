@@ -83,6 +83,8 @@ List(D) <- D (',' D)* ','?
 Parens(D) <- '(' D ')'
 ```
 
+`List` is matched natively, so the matcher only accepts a rule of this name that is written this way.
+
 Usage:
 
 ```
@@ -154,47 +156,26 @@ The build runs `scripts/codegen/parser/inline_grammar.py` whenever a `.gram` fil
 |------|-------------|
 | `inlined_grammar.gram` | Complete merged grammar (all `.gram` files + keywords), for reading |
 | `inlined_grammar.hpp` | C++ header: `const char INLINED_PEG_GRAMMAR[]` |
-| `keyword_map.cpp` | C++ keyword category lookup maps |
 
 ## Implementing Transformer Rules
 
-Each grammar rule that produces a parse result needs a corresponding transformer function to convert it into a DuckDB AST node (`SQLStatement`, `QueryNode`, `ParsedExpression`, etc.).
+A grammar rule that produces a value has a transform: a function that turns the rule's parse result into a DuckDB AST node (`SQLStatement`, `QueryNode`, `ParsedExpression`, etc.), an enum or a name. `scripts/codegen/parser/grammar_types.yml` gives such a rule its C++ return type. A rule that only holds keywords needs no type: the rule that uses it skips it.
 
-### Generating Wrappers
+### Writing a Body
 
-The transformer generator (`scripts/codegen/parser/generate_transformer_trampoline.py`) reads
-`scripts/codegen/parser/grammar_types.yml` to map grammar rules to C++ return types. The build runs it when a grammar file, its
-configuration or a `transform_*.cpp` file changes, and writes into `iresearch/parser/peg/` of the build directory:
+Implement rule `X` as `PEGTransformerFactory::TransformX` in the appropriate `transform_*.cpp` file. The build declares it, transforms its arguments and registers it. A rule needs no body when it only passes on the value of one child, as a choice between rules of the same type does.
 
-| File | Generated Content | Included by |
-|------|-------------------|-------------|
-| `transformer/peg_transformer_result_types.gen.inc` | Transform result types | `peg_transformer.hpp` |
-| `transformer/peg_transformer_trampolines.gen.inc` | Transformer process declarations | `peg_transformer.hpp` |
-| `transformer/transform_generated_trampoline.cpp` | Transformer process implementations and registration table | |
-| `matcher_factory_packrat.gen.inc` | Packrat-memoized matcher rules | `matcher_factory.cpp` |
-| `compiled_grammar_overrides.gen.inc` | Matcher rule overrides | `compiled_grammar.cpp` |
+The parameters are the values of the rule's elements, in the order of the grammar:
 
-If a generated process needs a hand-written semantic body, add that implementation to the appropriate
-`transform_*.cpp` file; the next build regenerates the wrappers. `--report` prints each rule's generation status and
-`--preview` the generated code, for all grammar files or the ones `--grammar` names.
+| Element | Parameter |
+|---------|-----------|
+| `A` | The return type of `A` |
+| `List(A)`, `A+` | A `std::vector` of them |
+| `A?`, `A*` | A `std::optional` of the above |
+| `'KEYWORD'?` | A `bool`, whether it is there |
+| `'KEYWORD'`, a rule without a value | None |
 
-### Writing a transformer
-
-The transformer of a rule is `PEGTransformerFactory::Transform<Rule>`. It takes the results of the rule's children in their order and returns the type that `grammar_types.yml` gives the rule. The generator finds it by its name and copies its declaration, so a signature names only types that `peg_transformer.hpp` includes, and no alias of an anonymous namespace.
-
-| Grammar construct | Argument |
-|---|---|
-| `X` | the type of `X`: by value when its category says `by_value`, else by reference |
-| `X?` | `std::optional<T>` |
-| `X*` | `std::optional<std::vector<T>>` |
-| `X+`, `List(X)` | `std::vector<T>` |
-| `'WORD'?`, an optional rule without a value | `bool`: whether it was there |
-| `'WORD'`, a rule without a value | none |
-
-- A rule that is a choice of rules with the same type needs no transformer.
-- A rule of one word with the type `std::string` gives the word.
-- A rule takes one list or repetition. A second one becomes a rule of its own.
-- A function that takes `ParseResult &` as its only argument gets the result as it was matched, of a choice the alternative that matched.
+A body takes a parameter by value when it moves from it, and by const reference otherwise. Example for `ShowTables <- ShowOrDescribe 'TABLES' 'FROM' QualifiedName`:
 
 ```cpp
 std::unique_ptr<QueryNode> PEGTransformerFactory::TransformShowTables(
@@ -202,17 +183,33 @@ std::unique_ptr<QueryNode> PEGTransformerFactory::TransformShowTables(
   const QualifiedName& target);
 ```
 
-is the transformer of `ShowTables <- ShowOrDescribe 'TABLES' 'FROM' QualifiedName`.
+The body of a choice takes the value of the alternative that matched, when all alternatives have the same type.
+
+A body that needs more than these values takes `(PEGTransformer &transformer, ParseResult &parse_result)` instead. It gets the parse result of the rule, for a choice the one of the alternative that matched, and transforms the children it needs with `transformer.Transform<T>(child)`.
+
+A rule with `pass_tokens: true` in `grammar_types.yml` also gives its body the tokens it matched, as the last parameter (`std::span<const MatcherToken> tokens`).
+
+### Generated Files
+
+`scripts/codegen/parser/generate_transformer.py` runs when a grammar file, its configuration or a `transform_*.cpp` file changes, and fails when they don't fit each other. It writes into `iresearch/parser/peg/` of the build directory:
+
+| File | Generated Content | Included by |
+|------|-------------------|-------------|
+| `transformer/peg_transformer_declarations.gen.inc` | Declarations of the bodies | `peg_transformer.hpp` |
+| `transformer/transform_generated.cpp` | The transforms and their registration table | |
+| `matcher_factory_packrat.gen.inc` | Packrat-memoized matcher rules | `matcher_factory.cpp` |
+| `compiled_grammar_overrides.gen.inc` | Matcher rule overrides | `compiled_grammar.cpp` |
 
 ### Parse Result Types
 
 | Grammar Construct | Parse Result Type | Access Pattern |
 |-------------------|-------------------|----------------|
 | Sequence (`A B C`) | `ListParseResult` | `list_pr.Child<T>(index)`, `list_pr.GetChild(index)` |
-| Choice (`A / B`) | `ChoiceParseResult` | `choice_pr.result` (the matched alternative) |
-| Optional (`A?`) | `OptionalParseResult` | `opt_pr.HasResult()`, `opt_pr.optional_result` |
-| Repeat (`A+` / `A*`) | `RepeatParseResult` | Iterable list of results |
-| Identifier | `IdentifierParseResult` | `.result` (string) |
+| `List(D)` | `ListParseResult` | The items without the separators: `ExtractParseResultsFromList(list_pr)` |
+| Choice (`A / B`) | `ChoiceParseResult` | `choice_pr.GetResult()` (the matched alternative) |
+| Optional (`A?`) | `OptionalParseResult` | `opt_pr.HasResult()`, `opt_pr.GetResult()` |
+| Repeat (`A+` / `A*`) | `RepeatParseResult` | `repeat_pr.GetChildren()` |
+| Identifier | `IdentifierParseResult` | `.identifier` |
 | String literal | `StringLiteralParseResult` | `.result` (string), `.ToExpression()` (ParsedExpression) |
-| Number literal | `NumberParseResult` | `.result` (string) |
+| Number literal | `NumberParseResult` | `.number` (string) |
 | Keyword | `KeywordParseResult` | `.keyword` (string) |

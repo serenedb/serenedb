@@ -31,8 +31,9 @@ namespace {
 TokenIterator Tokenize(std::string_view sql,
                        std::vector<MatcherToken>& tokens) {
   ParserTokenizerBehavior behavior{sql, tokens};
-  CompiledGrammar::Base().GetTokenizer().TokenizeInput(behavior);
-  return TokenIterator::FromTokenizer(tokens);
+  const auto& tokenizer = CompiledGrammar::Base().GetTokenizer();
+  tokenizer.TokenizeInput(behavior);
+  return {tokens, tokenizer.literal_table};
 }
 
 }  // namespace

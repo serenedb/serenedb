@@ -56,24 +56,19 @@ std::unique_ptr<CreateInfo> PEGTransformerFactory::TransformCreateTypeFromType(
 }
 
 std::unique_ptr<CreateInfo> PEGTransformerFactory::TransformCreateTypeComposite(
-  PEGTransformer& transformer, const child_list_t<LogicalType>& fields) {
+  PEGTransformer& transformer,
+  child_list_t<std::unique_ptr<ParsedExpression>> fields) {
   irs::containers::FlatHashSet<std::string_view> seen;
   seen.reserve(fields.size());
-  std::vector<std::unique_ptr<ParsedExpression>> children;
-  children.reserve(fields.size());
   for (const auto& [name, type] : fields) {
     if (!seen.insert(name).second) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_DUPLICATE_COLUMN),
         ERR_MSG("column \"", name, "\" specified more than once"));
     }
-    children.push_back(UnboundType::GetTypeExpression(type)->Copy());
-    children.back()->SetAlias(name);
   }
-  auto type = std::make_unique<TypeExpression>(Identifier{"struct"},
-                                               std::move(children));
-  type->reference.builtin = sdb::catalog::Kind::Type;
-  return TypeOf(LogicalType::UNBOUND(std::move(type)));
+  return TypeOf(
+    TransformType(transformer, NestedType("struct", std::move(fields))));
 }
 
 std::unique_ptr<CreateInfo> PEGTransformerFactory::TransformEnumSelectType(

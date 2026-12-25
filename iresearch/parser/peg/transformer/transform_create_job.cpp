@@ -56,7 +56,7 @@ std::unique_ptr<CreateInfo> PEGTransformerFactory::TransformCreateJobStmt(
 
 JobBodyClause PEGTransformerFactory::TransformJobStatement(
   PEGTransformer& transformer, std::unique_ptr<SQLStatement> statement,
-  optional_idx location) {
+  std::span<const MatcherToken> tokens) {
   if (transformer.ParamCount() > 0) {
     Refuse("cannot have parameters");
   }
@@ -66,19 +66,8 @@ JobBodyClause PEGTransformerFactory::TransformJobStatement(
   if (run.type == StatementType::TRANSACTION_STATEMENT) {
     Refuse("body cannot be a transaction statement");
   }
-  const auto& tokens = transformer.token_iterator;
-  auto last = tokens.Position() - 1;
-  while (tokens.GetToken(last).type == TokenType::TERMINATOR ||
-         tokens.GetToken(last).type == TokenType::END_OF_INPUT) {
-    --last;
-  }
-  auto first = last;
-  while (tokens.GetToken(first).offset != location.GetIndex()) {
-    --first;
-  }
-  const auto* begin = tokens.GetToken(first).text.data();
-  const auto& end = tokens.GetToken(last).text;
-  return {.script = {begin, end.data() + end.size()}};
+  const auto& last = tokens.back().text;
+  return {.script = {tokens.front().text.data(), last.data() + last.size()}};
 }
 
 JobBodyClause PEGTransformerFactory::TransformJobScript(

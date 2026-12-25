@@ -23,7 +23,7 @@
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_join.h>
 
-#include "iresearch/parser/peg/keyword_helper/duckdb_keyword_helper.hpp"
+#include "iresearch/parser/peg/compiled_grammar.hpp"
 #include "iresearch/parser/peg/matcher.hpp"
 #include "pg/sql_utils.h"
 
@@ -43,11 +43,11 @@ bool IsFreeEverywhere(std::string_view word) {
 }  // namespace
 
 KeywordCategory KeywordHelper::KeywordCategoryType(std::string_view text) {
-  return DuckDBKeywordHelper::Instance().GetKeywordCategory(text);
+  return CompiledGrammar::Base().GetKeywordHelper().GetKeywordCategory(text);
 }
 
 bool KeywordHelper::NamesColumns(std::string_view word) {
-  const auto& keywords = DuckDBKeywordHelper::Instance();
+  const auto& keywords = CompiledGrammar::Base().GetKeywordHelper();
   const auto known = keywords.LookupKeyword(word);
   return !known.IsKeyword() || known.HasAnyFlags(keywords.GetIdentifierMask(
                                  SuggestionState::SUGGEST_COLUMN_NAME));

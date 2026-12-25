@@ -5887,6 +5887,17 @@ def test_a_statement_of_a_simple_query_parses_with_the_settings_the_statements_b
         ("CREATE VIEW error_position_v AS SELECT * FROM nosuch(1)", "47"),
         ("CALL nosuch(1)", "6"),
         ("CALL pg_catalog.nosuch(1)", "6"),
+        ("SELECT a.b 1", "12"),
+        ("SELECT a.b.c 1", "14"),
+        ("SELECT a.select 1", "17"),
+        ("SELECT a.left 1", "15"),
+        ("SELECT left.x 1", "12"),
+        ("SELECT * FROM left.x 1", "19"),
+        ("SELECT a.b.c(1) 2", "17"),
+        ("SELECT a.b[1 2]", "14"),
+        ("SELECT a.b FROM t.u.v 1", "23"),
+        ("CREATE TABLE a.b c.d", "18"),
+        ("SELECT 1::float(0)", "17"),
     ],
 )
 def test_an_error_position_is_the_one_based_character_offset_of_its_token(conn, query, position):

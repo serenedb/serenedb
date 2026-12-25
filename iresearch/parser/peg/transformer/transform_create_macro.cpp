@@ -261,11 +261,13 @@ ParameterClause PEGTransformerFactory::TransformSimpleParameter(
 
 FunctionResultClause PEGTransformerFactory::TransformReturnsTable(
   PEGTransformer& transformer,
-  const std::vector<std::pair<Identifier, LogicalType>>& columns) {
+  child_list_t<std::unique_ptr<ParsedExpression>> columns) {
   FunctionResultClause result{.is_set = true, .is_table = true};
   result.columns.reserve(columns.size());
-  for (const auto& [name, type] : columns) {
-    result.columns.push_back({.name = name, .type = type});
+  for (auto& [name, type] : columns) {
+    result.columns.push_back(
+      {.name = std::move(name),
+       .type = TransformType(transformer, std::move(type))});
   }
   return result;
 }

@@ -60,7 +60,7 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformPragmaAssign(
                             "exactly one parameter"));
   }
   if (transformer.options.context) {
-    transformer.options.context->WarnUser(
+    transformer.options.context.get_mutable()->WarnUser(
       absl::StrCat("PRAGMA ", setting_name, " = ... is deprecated, use SET ",
                    setting_name, " = ... instead"),
       ERRCODE_WARNING_DEPRECATED_FEATURE);

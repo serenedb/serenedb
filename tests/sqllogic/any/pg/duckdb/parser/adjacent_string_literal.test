@@ -101,6 +101,10 @@ SELECT 'same-line' 'whitespace';
 statement error syntax error at or near "'block comment'"
 SELECT 'same-line' /* comment */ 'block comment';
 
+statement error syntax error at or near "'b'"
+SELECT 'a'
+/* comment */ 'b';
+
 # A newline inside a dollar-quoted literal is not a separator between literals
 statement error syntax error at or near "'b'"
 SELECT $tag$a

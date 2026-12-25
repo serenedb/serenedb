@@ -52,6 +52,7 @@
 #include "iresearch/main/settings.hpp"
 #include "iresearch/parser/parser.hpp"
 #include "iresearch/parser/peg/autocomplete_catalog_provider.hpp"
+#include "iresearch/parser/peg/compiled_grammar.hpp"
 #include "iresearch/parser/peg/matcher.hpp"
 #include "iresearch/parser/peg/sql_formatter.hpp"
 #include "iresearch/parser/peg/tokenizer/highlight_tokenizer.hpp"
@@ -359,31 +360,25 @@ constexpr std::tuple kSuggestionColumns{
       }},
 };
 
-struct Recognized {
-  Recognized(ClientContext& context, std::vector<MatcherToken>& tokens)
-    : allocator{BufferAllocator::Get(context)},
-      iterator{tokens},
-      match{suggestions, allocator, max_token, MatchMode::RECOGNIZE_ONLY},
-      state{iterator, match} {}
-
+TokenIterator Recognize(ClientContext& context,
+                        std::vector<MatcherToken>& tokens,
+                        bool annotate_tokens) {
+  const auto& grammar = CompiledGrammar::Base();
+  TokenIterator position{tokens, grammar.GetTokenizer().literal_table};
   std::vector<MatcherSuggestion> suggestions;
-  ParseResultAllocator allocator;
-  idx_t max_token = 0;
-  TokenIterator iterator;
-  MatchContext match;
-  MatchState state;
-};
+  RecognizeStatements(grammar.GetMatchProgram(), position,
+                      BufferAllocator::Get(context), suggestions,
+                      annotate_tokens);
+  return position;
+}
 
 ListedRows<MatcherToken> ListTokens(ClientContext& context,
                                     TableFunctionInitInput& input) {
-  const auto& grammar = CompiledGrammar::Base();
   std::vector<MatcherToken> tokens;
   HighlightTokenizerBehavior behavior{
     input.bind_data->Cast<StatementBindData>().sql, tokens};
-  grammar.GetTokenizer().TokenizeInput(behavior);
-  Recognized recognized{context, tokens};
-  recognized.match.annotate_tokens = true;
-  grammar.ProgramMatcher().MatchParseResult(recognized.state);
+  CompiledGrammar::Base().GetTokenizer().TokenizeInput(behavior);
+  Recognize(context, tokens, /*annotate_tokens=*/true);
   std::erase_if(tokens, [](const MatcherToken& token) {
     return token.type == TokenType::END_OF_INPUT ||
            token.type == TokenType::END_OF_INPUT_AUTOCOMPLETE;
@@ -402,17 +397,14 @@ constexpr std::tuple kTokenColumns{
 std::unique_ptr<FunctionData> CheckStatement(ClientContext& context,
                                              TableFunctionBindInput& input) {
   const auto& sql = SqlArgument(input);
-  const auto& grammar = CompiledGrammar::Base();
   std::vector<MatcherToken> tokens;
   std::vector<char> clean_sql;
   ParserTokenizerBehavior behavior{Parser::StripUnicodeSpaces(sql, clean_sql),
                                    tokens};
-  grammar.GetTokenizer().TokenizeInput(behavior);
-  Recognized recognized{context, tokens};
-  const auto matched =
-    grammar.ProgramMatcher().MatchParseResult(recognized.state);
-  const auto& position = recognized.state.token_iterator;
-  if (matched.IsSuccess() && position.Position() + 1 >= tokens.size()) {
+  CompiledGrammar::Base().GetTokenizer().TokenizeInput(behavior);
+  const auto position =
+    Recognize(context, tokens, /*annotate_tokens=*/false);
+  if (position.Position() + 1 >= tokens.size()) {
     return nullptr;
   }
   std::string_view error_token = "<eof>";

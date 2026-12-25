@@ -1,6 +1,6 @@
 #pragma once
 
-#include "iresearch/parser/peg/matcher.hpp"
+#include "iresearch/parser/peg/match_program.hpp"
 #include "iresearch/parser/peg/transformer/peg_transformer.hpp"
 #include "iresearch/parser/peg/parsed_grammar.hpp"
 
@@ -11,24 +11,17 @@ using compiled_rules_map_t = case_insensitive_map_t<std::unique_ptr<CompiledGram
 struct CompiledGrammar {
 public:
 	CompiledGrammar(MatcherAllocator &&allocator, std::unique_ptr<PEGKeywordHelper> &&keyword_helper,
-	                std::unique_ptr<Tokenizer> &&tokenizer, compiled_rules_map_t &&rules, const Matcher &program_matcher,
-	                const Matcher &top_level_statement_matcher);
+	                std::unique_ptr<Tokenizer> &&tokenizer, compiled_rules_map_t &&rules, MatchProgram &&match_program);
 
 public:
-	const Matcher &ProgramMatcher() const {
-		return program_matcher;
-	}
-	const Matcher &TopLevelStatementMatcher() const {
-		return top_level_statement_matcher;
+	const MatchProgram &GetMatchProgram() const {
+		return match_program;
 	}
 	const PEGKeywordHelper &GetKeywordHelper() const {
 		return *keyword_helper;
 	}
 	const Tokenizer &GetTokenizer() const {
 		return *tokenizer;
-	}
-	idx_t PackratSlotCount() const {
-		return allocator.PackratSlotCount();
 	}
 
 public:
@@ -40,9 +33,8 @@ private:
 	MatcherAllocator allocator;
 	std::unique_ptr<PEGKeywordHelper> keyword_helper;
 	std::unique_ptr<Tokenizer> tokenizer;
-	case_insensitive_map_t<std::unique_ptr<CompiledGrammarRule>> rules;
-	const Matcher &program_matcher;
-	const Matcher &top_level_statement_matcher;
+	compiled_rules_map_t rules;
+	MatchProgram match_program;
 };
 
 } // namespace duckdb

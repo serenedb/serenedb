@@ -170,6 +170,11 @@ static void InitializeFinalizeLocalStates(RowOperationsState &state, std::vector
 
 void RowOperations::FinalizeStates(RowOperationsState &state, TupleDataLayout &layout, Vector &addresses,
                                    DataChunk &result, idx_t aggr_idx) {
+	auto &aggregates = layout.GetAggregates();
+	if (aggregates.empty()) {
+		return;
+	}
+
 	// Copy the addresses
 	if (!state.addresses) {
 		state.addresses = std::make_unique<Vector>(LogicalType::POINTER);
@@ -181,7 +186,6 @@ void RowOperations::FinalizeStates(RowOperationsState &state, TupleDataLayout &l
 	//	Move to the first aggregate state
 	VectorOperations::AddInPlace(addresses_copy, UnsafeNumericCast<int64_t>(layout.GetAggrOffset()));
 
-	auto &aggregates = layout.GetAggregates();
 	InitializeFinalizeLocalStates(state, aggregates);
 	for (idx_t i = 0; i < aggregates.size(); i++) {
 		auto &target = result.data[aggr_idx + i];

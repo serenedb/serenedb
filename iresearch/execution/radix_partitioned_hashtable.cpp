@@ -1688,8 +1688,8 @@ void RadixPartitionedHashTable::ResetGlobalSourceState(ClientContext &context, G
 }
 
 RadixHTGlobalSourceState::RadixHTGlobalSourceState(ClientContext &context_p, const RadixPartitionedHashTable &radix_ht)
-    : context(context_p), finished(false), column_ids(GroupedAggregateHashTable::GroupColumns(radix_ht.GetLayout())),
-      task_idx(0), task_done(0), started_partitions(0), started_rows(0), scanned_rows(0) {
+    : context(context_p), finished(false), column_ids(radix_ht.ReadGroupColumns()), task_idx(0), task_done(0),
+      started_partitions(0), started_rows(0), scanned_rows(0) {
 }
 
 SourceResultType RadixHTGlobalSourceState::AssignTask(RadixHTGlobalSinkState &sink, RadixHTLocalSourceState &lstate,
@@ -2089,7 +2089,6 @@ void RadixHTLocalSourceState::Scan(RadixHTGlobalSinkState &sink, RadixHTGlobalSo
 		return;
 	}
 
-	const auto group_cols = layout.ColumnCount() - 1;
 	auto row_locations = &scan_state.chunk_state.row_locations;
 	while (true) {
 		if (!data_collection.Scan(scan_state, partition.combined_in_place ? location_chunk : scan_chunk)) {
@@ -2123,7 +2122,7 @@ void RadixHTLocalSourceState::Scan(RadixHTGlobalSinkState &sink, RadixHTGlobalSo
 
 	gstate.scanned_rows.fetch_add(scan_chunk.size(), std::memory_order_relaxed);
 
-	RowOperations::FinalizeStates(row_state, layout, *row_locations, scan_chunk, group_cols);
+	RowOperations::FinalizeStates(row_state, layout, *row_locations, scan_chunk, gstate.column_ids.size());
 
 	if (sink.scan_pin_properties == TupleDataPinProperties::DESTROY_AFTER_DONE && layout.HasDestructor()) {
 		RowOperations::DestroyStates(row_state, layout, *row_locations);
@@ -2276,7 +2275,7 @@ void RadixHTLocalSourceState::ScanRanked(RadixHTGlobalSinkState &sink, RadixHTGl
 	data_collection.Gather(ranked_rows, *FlatVector::IncrementalSelectionVector(), count, gstate.column_ids, scan_chunk,
 	                       *FlatVector::IncrementalSelectionVector(), alive_cast_vectors);
 	scan_chunk.SetChildCardinality(count);
-	RowOperations::FinalizeStates(row_state, layout, ranked_rows, scan_chunk, layout.ColumnCount() - 1);
+	RowOperations::FinalizeStates(row_state, layout, ranked_rows, scan_chunk, gstate.column_ids.size());
 	sink.radix_ht.PopulateOutput(scan_chunk, chunk);
 }
 

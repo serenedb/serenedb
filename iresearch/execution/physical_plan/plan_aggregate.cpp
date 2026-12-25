@@ -12,9 +12,11 @@
 #include "iresearch/execution/operator/scan/physical_table_scan.hpp"
 #include "iresearch/execution/physical_plan_generator.hpp"
 #include "iresearch/function/function_binder.hpp"
+#include "iresearch/function/scalar/compressed_materialization_utils.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/parser/expression_map.hpp"
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
+#include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/operator/logical_aggregate.hpp"
 
 namespace duckdb {
@@ -22,6 +24,42 @@ namespace duckdb {
 template <class T>
 hugeint_t GetRangeHugeint(const BaseStatistics &nstats) {
 	return Hugeint::Convert(NumericStats::GetMax<T>(nstats)) - Hugeint::Convert(NumericStats::GetMin<T>(nstats));
+}
+
+static void AddReads(std::vector<GroupRead> &reads, const Expression &expression, const GroupRead read) {
+	ExpressionIterator::VisitExpression<BoundReferenceExpression>(
+	    expression, [&](const BoundReferenceExpression &column) {
+		    reads[column.Index()] = std::max(reads[column.Index()], read);
+	    });
+}
+
+static void SetGroupReads(PhysicalOperator &input, const LogicalAggregate &op) {
+	std::vector<GroupRead> reads(input.GetTypes().size());
+	for (const auto &group : op.groups) {
+		AddReads(reads, *group, GroupRead::VALUES);
+	}
+	for (const auto &aggregate : op.expressions) {
+		AddReads(reads, *aggregate, GroupRead::VALUES);
+	}
+	std::reference_wrapper<PhysicalOperator> source = input;
+	while (source.get().type == PhysicalOperatorType::PROJECTION) {
+		const auto &select_list = source.get().Cast<PhysicalProjection>().select_list;
+		source = source.get().children[0];
+		std::vector<GroupRead> child_reads(source.get().GetTypes().size());
+		for (idx_t i = 0; i < select_list.size(); i++) {
+			const auto &expression = *select_list[i];
+			const auto compressed = CMUtils::GetWrappedInput(expression);
+			const auto passes =
+			    (compressed ? *compressed : expression).GetExpressionType() == ExpressionType::BOUND_REF;
+			AddReads(child_reads, expression, passes ? reads[i] : GroupRead::VALUES);
+		}
+		reads = std::move(child_reads);
+	}
+	if (source.get().type == PhysicalOperatorType::HASH_GROUP_BY) {
+		auto &data = source.get().Cast<PhysicalHashAggregate>().grouped_aggregate_data;
+		reads.resize(data.GroupCount());
+		data.group_reads = std::move(reads);
+	}
 }
 
 static bool CanUsePartitionedAggregate(ClientContext &context, LogicalAggregate &op, PhysicalOperator &child,
@@ -249,6 +287,7 @@ PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalAggregate &op) {
 
 	std::reference_wrapper<PhysicalOperator> plan = CreatePlan(*op.children[0]);
 	plan = ExtractAggregateExpressions(plan, op.expressions, op.groups, op.grouping_sets);
+	SetGroupReads(plan, op);
 
 	bool can_use_simple_aggregation = true;
 	for (auto &expression : op.expressions) {

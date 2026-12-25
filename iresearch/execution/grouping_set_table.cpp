@@ -60,8 +60,23 @@ const TupleDataLayout &GroupingSetTable::GetLayout() const {
 	return *layout_ptr;
 }
 
+std::vector<column_t> GroupingSetTable::ReadGroupColumns() const {
+	std::vector<column_t> columns;
+	column_t column = 0;
+	for (const auto group : grouping_set) {
+		if (op.ReadsGroup(group)) {
+			columns.push_back(column);
+		}
+		column++;
+	}
+	return columns;
+}
+
 std::vector<LogicalType> GroupingSetTable::ScanChunkTypes() const {
-	auto types = group_types;
+	std::vector<LogicalType> types;
+	for (const auto column : ReadGroupColumns()) {
+		types.push_back(group_types[column]);
+	}
 	types.insert(types.end(), op.aggregate_return_types.begin(), op.aggregate_return_types.end());
 	return types;
 }
@@ -94,14 +109,18 @@ void GroupingSetTable::PopulateGroupChunk(DataChunk &group_chunk, DataChunk &inp
 void GroupingSetTable::PopulateOutput(DataChunk &scan_chunk, DataChunk &chunk) const {
 	idx_t chunk_index = 0;
 	for (auto &entry : grouping_set) {
-		chunk.data[entry].Reference(scan_chunk.data[chunk_index++]);
+		if (op.ReadsGroup(entry)) {
+			chunk.data[entry].Reference(scan_chunk.data[chunk_index++]);
+		} else {
+			ConstantVector::SetNull(chunk.data[entry], count_t(scan_chunk.size()));
+		}
 	}
 	for (auto null_group : null_groups) {
 		ConstantVector::SetNull(chunk.data[null_group], count_t(scan_chunk.size()));
 	}
 	D_ASSERT(grouping_set.size() + null_groups.size() == op.GroupCount());
 	for (idx_t col_idx = 0; col_idx < op.aggregates.size(); col_idx++) {
-		chunk.data[op.GroupCount() + col_idx].Reference(scan_chunk.data[group_types.size() + col_idx]);
+		chunk.data[op.GroupCount() + col_idx].Reference(scan_chunk.data[chunk_index++]);
 	}
 	D_ASSERT(op.grouping_functions.size() == grouping_values.size());
 	for (idx_t i = 0; i < op.grouping_functions.size(); i++) {

@@ -26,6 +26,7 @@ public:
 	                                               const idx_t radix_bits) const;
 	std::shared_ptr<TupleDataLayout> GetLayoutPtr() const;
 	const TupleDataLayout &GetLayout() const;
+	std::vector<column_t> ReadGroupColumns() const;
 	std::vector<LogicalType> ScanChunkTypes() const;
 	void PopulateOutput(DataChunk &scan_chunk, DataChunk &chunk) const;
 

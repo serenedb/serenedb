@@ -16,6 +16,11 @@
 
 namespace duckdb {
 
+enum class GroupRead : uint8_t {
+	NONE,
+	VALUES,
+};
+
 class GroupedAggregateData {
 public:
 	// Unpartitioned hash tables become expensive to Combine at large sizes
@@ -40,6 +45,7 @@ public:
 	std::vector<BoundAggregateExpression *> bindings;
 	idx_t filter_count;
 	GroupLimit group_limit;
+	std::vector<GroupRead> group_reads;
 	optional_idx minimum_aggregate;
 	int64_t minimum = 0;
 	ExpressionType minimum_comparison = ExpressionType::INVALID;
@@ -47,6 +53,9 @@ public:
 
 public:
 	idx_t GroupCount() const;
+	bool ReadsGroup(const idx_t group) const {
+		return group_reads.empty() || group_limit.limit.IsValid() || group_reads[group] != GroupRead::NONE;
+	}
 
 	const std::vector<std::vector<ProjectionIndex>> &GetGroupingFunctions() const;
 

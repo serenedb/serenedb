@@ -90,6 +90,7 @@ project(
 )
 
 list(PREPEND CMAKE_MODULE_PATH ${CMAKE_SOURCE_DIR}/cmake)
+include(CompilerCache)
 include(SereneDBUtils)
 include(DuckDB)
 

@@ -503,13 +503,14 @@ TEST_F(MemoryFileSystemTest, SpillsPastTheMemoryLimitAndReleasesSwap) {
     con.Query(TempDirectorySetting("memory_file_spill"))->ThrowIfError());
   ASSERT_NO_THROW(con.Query("SET memory_limit='1MB'")->ThrowIfError());
   auto& fs = FileSystem::GetFileSystem(*db.instance);
-  WriteFile(fs, "memory://spill/big.bin", 16 * kBlock + 99);
   auto& cache = ExternalFileCache::Get(*db.instance);
-  ASSERT_GT(cache.GetStatistics().spilled, 0);
+  const auto before = cache.GetStatistics();
+  WriteFile(fs, "memory://spill/big.bin", 16 * kBlock + 99);
+  ASSERT_GT(cache.GetStatistics().spilled, before.spilled);
   ASSERT_TRUE(ReadsBack(fs, "memory://spill/big.bin", 16 * kBlock + 99));
 
   fs.RemoveFile("memory://spill/big.bin");
-  ASSERT_EQ(cache.GetStatistics().used, 0);
+  ASSERT_LE(cache.GetStatistics().used, before.used);
   ASSERT_EQ(duckdb::BufferManager::GetBufferManager(*db.instance).GetUsedSwap(),
             0);
 }

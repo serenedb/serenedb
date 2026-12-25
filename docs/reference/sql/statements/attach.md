@@ -39,7 +39,7 @@ The `TYPE` option says what kind of database to attach. A connection string can 
 
 `ATTACH` opens a database for reading and writing by default. With `READ_ONLY`, the database can only be read, and a write to it fails.
 
-With `IF NOT EXISTS`, `ATTACH` does nothing when the alias is already taken. With `OR REPLACE`, it detaches the database under that alias and attaches the given one in its place. Without either, a taken alias fails with `database with name "..." already exists`.
+With `IF NOT EXISTS`, `ATTACH` does nothing when the alias is already taken. With `OR REPLACE`, it detaches the database attached under that alias and attaches the given one in its place. Without either, a taken alias fails with `database with name "..." already exists`, and so does `OR REPLACE` over one of the server's own databases, such as `postgres` or one created with [`CREATE DATABASE`](./create-database.md).
 
 `AS` gives the database its alias. Without `AS`, the alias is the last part of the attached path, up to its first dot: `/mnt/snapshots/shop` attaches as `shop`. A connection string such as `host=127.0.0.1 port=5432` attaches as `host=127`, so give a connection string an alias.
 

@@ -1227,6 +1227,7 @@ ParserOptions ClientContext::GetParserOptions() {
 	options.identifier_case_mode = Settings::Get<PreserveIdentifierCaseSetting>(*this);
 	options.integer_division = Settings::Get<IntegerDivisionSetting>(*this);
 	options.grammar = CompiledGrammar::Get(*this);
+	options.context = *this;
 	return options;
 }
 

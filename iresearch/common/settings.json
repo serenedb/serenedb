@@ -178,30 +178,6 @@
         ]
     },
     {
-        "name": "debug_checkpoint_abort",
-        "description": "Trigger an abort while checkpointing.",
-        "type": "ENUM<CheckpointAbort>",
-        "default_scope": "global",
-        "default_value": "NONE",
-        "is_debug": true
-    },
-    {
-        "name": "debug_force_commit_failure",
-        "description": "Force transaction commit to fail after the undo buffer has been committed. Can be used for testing commit error recovery.",
-        "type": "BOOLEAN",
-        "default_scope": "global",
-        "default_value": "false",
-        "is_debug": true
-    },
-    {
-        "name": "debug_local_file_system_delay_ms",
-        "description": "Time to sleep before local file system open/read/write operations.",
-        "type": "UBIGINT",
-        "scope": "global",
-        "default_value": "0",
-        "is_debug": true
-    },
-    {
         "name": "debug_verification_mode",
         "description": "Toggle the verification mode.",
         "type": "VARCHAR",
@@ -282,14 +258,6 @@
         "context": "user"
     },
     {
-        "name": "dialect_compatibility_mode",
-        "description": "Enable SQL dialect compatibility for a certain engine, e.g. `SET dialect_compatibility_mode='spark'`.",
-        "type": "ENUM<DialectCompatibilityMode>",
-        "default_scope": "local",
-        "default_value": "NONE",
-        "context": "user"
-    },
-    {
         "name": "disable_timestamptz_casts",
         "description": "Disable casting from timestamp to timestamptz.",
         "type": "BOOLEAN",
@@ -300,13 +268,6 @@
     {
         "name": "disabled_compression_methods",
         "description": "Disable a specific, comma-separated set of compression methods.",
-        "type": "VARCHAR",
-        "scope": "global",
-        "custom_implementation": true
-    },
-    {
-        "name": "disabled_filesystems",
-        "description": "Disable specific file systems, thereby preventing their access, e.g. LocalFileSystem.",
         "type": "VARCHAR",
         "scope": "global",
         "custom_implementation": true

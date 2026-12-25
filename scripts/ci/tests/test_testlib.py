@@ -687,7 +687,7 @@ def test_a_skip_is_reported_only_where_its_unit_would_have_run(monkeypatch, tmp_
     ("changed", "changed", "--postgres changed --duck changed --changed origin/main"),
     ("all", "changed", "--postgres all --duck changed --changed origin/main")])
 def test_select_suites_adds_the_reference_validation(capsys, postgres, duck, expected):
-    ci.cmd_select_suites(SimpleNamespace(corpus=False, pg_regress=False, everything=True, iresearch=False,
+    ci.cmd_select_suites(SimpleNamespace(corpus=False, pg_regress=False, es_regress=False, everything=True, iresearch=False,
                                          re2=False, croaring=False, sqlsmith=False, postgres=postgres,
                                          duck=duck))
     assert capsys.readouterr().out.strip() == expected
@@ -695,7 +695,7 @@ def test_select_suites_adds_the_reference_validation(capsys, postgres, duck, exp
 
 @pytest.mark.parametrize("croaring", [False, True])
 def test_select_suites_runs_the_croaring_tests_a_diff_opens(capsys, croaring):
-    ci.cmd_select_suites(SimpleNamespace(corpus=False, pg_regress=False, everything=False, iresearch=False,
+    ci.cmd_select_suites(SimpleNamespace(corpus=False, pg_regress=False, es_regress=False, everything=False, iresearch=False,
                                          re2=False, croaring=croaring, sqlsmith=False, postgres=None,
                                          duck=None))
     assert ("--suite croaring" in capsys.readouterr().out) is croaring
@@ -703,7 +703,7 @@ def test_select_suites_runs_the_croaring_tests_a_diff_opens(capsys, croaring):
 
 @pytest.mark.parametrize("sqlsmith", [False, True])
 def test_select_suites_fuzzes_with_sqlsmith_when_the_engine_changes(capsys, sqlsmith):
-    ci.cmd_select_suites(SimpleNamespace(corpus=False, pg_regress=False, everything=False, iresearch=False,
+    ci.cmd_select_suites(SimpleNamespace(corpus=False, pg_regress=False, es_regress=False, everything=False, iresearch=False,
                                          re2=False, croaring=False, sqlsmith=sqlsmith, postgres=None, duck=None))
     base = "--suite sqllogic --suite recovery --suite cancellation --suite gtest --suite drivers --suite stress"
     assert capsys.readouterr().out.strip() == base + (" --suite sqlsmith" if sqlsmith else "")

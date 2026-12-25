@@ -387,7 +387,6 @@ default_table_access_method
 default_tablespace
 default_transaction_isolation
 default_transaction_read_only
-dialect_compatibility_mode
 disable_timestamptz_casts
 disabled_optimizers
 dynamic_or_filter_threshold

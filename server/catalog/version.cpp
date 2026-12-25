@@ -40,8 +40,6 @@
 namespace sdb::catalog {
 namespace {
 
-constinit const ObjectPtr kNoObject;
-
 struct PartOwner {
   Oid part = 0;
   Oid object = 0;
@@ -217,19 +215,9 @@ CatalogVersion::CatalogVersion()
       return kNone;
     }()} {}
 
-const ObjectPtr& CatalogVersion::Find(Oid oid) const noexcept {
-  const auto* object = _objects.Find(oid);
-  return object ? *object : kNoObject;
-}
-
 Oid CatalogVersion::Find(const NameView& name) const noexcept {
   const auto* oid = _names.Find(name);
   return oid ? *oid : 0;
-}
-
-Oid CatalogVersion::ObjectOfPart(Oid part) const noexcept {
-  const auto* object = _parts.Find(part);
-  return object ? *object : 0;
 }
 
 Oid CatalogVersion::OwnerOf(const Object& object) const noexcept {

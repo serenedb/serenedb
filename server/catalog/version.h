@@ -33,6 +33,7 @@
 #include "catalog/oid.h"
 #include "catalog/operation.h"
 #include "catalog/role_graph.h"
+#include "catalog/shared_array.h"
 #include "catalog/shared_map.h"
 
 namespace sdb::catalog {
@@ -77,9 +78,9 @@ class CatalogVersion final {
   CatalogVersion();
 
   uint64_t Number() const noexcept { return _number; }
-  const ObjectPtr& Find(Oid oid) const noexcept;
+  const ObjectPtr& Find(Oid oid) const noexcept { return _objects[oid]; }
   Oid Find(const NameView& name) const noexcept;
-  Oid ObjectOfPart(Oid part) const noexcept;
+  Oid ObjectOfPart(Oid part) const noexcept { return _parts[part]; }
   const ObjectPtr& Holding(Oid oid) const noexcept {
     const auto& object = Find(oid);
     return object ? object : Find(ObjectOfPart(oid));
@@ -94,7 +95,7 @@ class CatalogVersion final {
 
   template<typename Each>
   void ForEach(Each&& each) const {
-    _objects.ForEach([&](Oid, const ObjectPtr& object) { each(object); });
+    _objects.ForEach(each);
   }
 
   template<typename Each>
@@ -193,9 +194,9 @@ class CatalogVersion final {
     std::vector<Change> changes) const;
 
   uint64_t _number = 0;
-  SharedMap<Oid, ObjectPtr> _objects;
+  SharedArray<ObjectPtr> _objects;
   SharedMap<NameKey, Oid, NameLess> _names;
-  SharedMap<Oid, Oid> _parts;
+  SharedArray<Oid> _parts;
   SharedMap<ReferenceKey, Empty> _references;
   std::shared_ptr<const RoleGraph> _roles;
 };

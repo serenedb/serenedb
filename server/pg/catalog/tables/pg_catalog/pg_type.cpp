@@ -185,9 +185,9 @@ consteval auto OwnColumns(auto object) {
     })};
 }
 
-auto Visible(Oid oid) {
-  return [oid](const Session& session) {
-    return TypeIsVisible(session, oid).value_or(false);
+auto Visible(auto oid) {
+  return [=](const Session& session) {
+    return TypeIsVisible(session, oid()).value_or(false);
   };
 }
 
@@ -308,12 +308,13 @@ class PgType final : public SystemTableScan<kPgTypeSql> {
   };
 
   void Row(const BuiltinType& type) {
-    Emit<kBuiltinType>(type, Visible(static_cast<Oid>(type.oid)));
+    Emit<kBuiltinType>(type,
+                       Visible([&] { return static_cast<Oid>(type.oid); }));
   }
 
   void Row(const Object& object, const catalog::TypeDefinition& type) {
-    const auto visible = Visible(object.header.oid);
-    const auto array = Visible(type.array_type);
+    const auto visible = Visible([&] { return object.header.oid; });
+    const auto array = Visible([&] { return type.array_type; });
     if (HasBaseType(object)) {
       const DomainRow domain{object};
       Emit<kDomainType>(domain, visible);
@@ -337,9 +338,9 @@ class PgType final : public SystemTableScan<kPgTypeSql> {
 
  private:
   void RowType(const Object& relation) {
-    Emit<kRowType>(relation, Visible(TypeOidOf(relation)));
+    Emit<kRowType>(relation, Visible([&] { return TypeOidOf(relation); }));
     Emit<kArrayType>({relation, kComposite.align, nullptr, _arrays},
-                     Visible(ArrayTypeOf(relation)));
+                     Visible([&] { return ArrayTypeOf(relation); }));
   }
 
   ArrayTypeNames _arrays;

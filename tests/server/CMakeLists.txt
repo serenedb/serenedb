@@ -69,6 +69,7 @@ add_library(
     catalog/rights_test.cpp
     catalog/search_path_test.cpp
     catalog/sequence_test.cpp
+    catalog/shared_array_test.cpp
     catalog/shared_map_test.cpp
     catalog/source_test.cpp
     catalog/test_source.cpp

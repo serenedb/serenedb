@@ -336,7 +336,7 @@ Because each call is a request, materialize results you reuse, for example in a 
 
 ### Classify rows as they are written {#ai_system_one_on_write}
 
-A stored generated column calls `ai_system_one` when a row is inserted, and again when an `UPDATE` changes a column that its expression reads. The answer is stored with the row, so queries read it without sending requests, and an `UPDATE` of any other column sends none. The expression is bound when the table is created and by every statement that computes it, so pass `secret_name` in the expression instead of relying on `sdb_ai_system_one_default_secret`:
+A stored generated column calls `ai_system_one` when a row is inserted, and again when an `UPDATE` changes a column that its expression reads. The answer is stored with the row, so queries read it without sending requests, and an `UPDATE` of any other column sends none. The expression is bound when the table is created and by every statement that computes it, so pass `secret_name` in the expression instead of relying on `sdb_ai_system_one_default_secret`. The secret has to be [persistent](../../../data/object-storage/credentials.md#persistent-secrets), because every session that writes the table uses it:
 
 <SqlLogicTest id="reference/sql/functions/ai_kev/generated_column" />
 

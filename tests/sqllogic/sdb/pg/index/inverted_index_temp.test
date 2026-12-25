@@ -246,9 +246,6 @@ statement ok
 DROP INDEX temp_tag_idx;
 
 
-# The dictionary of a temporary table's index is looked up in the session's
-# database, so the index does not find it from another database.
-
 statement ok
 CREATE DATABASE temp_elsewhere_${__DATABASE__};
 
@@ -257,10 +254,15 @@ statement ok
 USE temp_elsewhere_${__DATABASE__};
 
 
-statement error
+query
 SELECT id FROM temp_idx WHERE body @@ ts_phrase('pudge') ORDER BY id;
 ----
-db error: ERROR: text search dictionary with OID <slt:ignore> does not exist
+id
+1
+2
+3
+6
+8
 
 
 statement ok
@@ -301,3 +303,43 @@ Did you mean "pg_index"?
 
 statement ok
 DROP TABLE plain_docs;
+
+statement ok
+CREATE DATABASE temp_use_${__DATABASE__};
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY temp_use_words AS split_text(case := 'lower');
+
+statement ok
+CREATE TEMP TABLE temp_use_notes (id INT, body TEXT);
+
+statement ok
+CREATE INDEX temp_use_notes_idx ON temp_use_notes USING inverted (body temp_use_words);
+
+statement ok
+INSERT INTO temp_use_notes VALUES (1, 'Quick FOX');
+
+statement ok
+USE temp_use_${__DATABASE__};
+
+statement ok
+INSERT INTO temp_use_notes VALUES (2, 'lazy Fox');
+
+query
+SELECT id FROM temp_use_notes WHERE body @@ 'fox' ORDER BY id;
+----
+id
+1
+2
+
+statement ok
+USE ${__DATABASE__};
+
+statement ok
+DROP TABLE temp_use_notes;
+
+statement ok
+DROP TEXT SEARCH DICTIONARY temp_use_words;
+
+statement ok
+DROP DATABASE temp_use_${__DATABASE__};

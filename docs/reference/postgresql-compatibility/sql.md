@@ -985,6 +985,10 @@ A temporary function or macro can be called by its name alone. PostgreSQL needs 
 
 **Why:** temporary tables work by their name alone too. A permanent function that fits the call goes first, so a temporary one can't take the place of a function that the code of other roles calls.
 
+### Row Types in Columns
+
+When a column of one table has the row type of another table, as in `CREATE TABLE archive (row_of orders)`, no column of `orders` can be added, dropped or renamed. PostgreSQL refuses only a change of a column's type there, and a new column with a default. **Why:** the rows of `archive` are stored with the fields of `orders`, and each of them would have to be written again.
+
 ### Conflicts Are Errors, Not Waits
 
 When two transactions change the same row or the same object, the second one fails with SQLSTATE `40001`, and the client runs it again. PostgreSQL makes it wait for the end of the first one. **Why:** a transaction never waits for the lock of another one. A long query can't hold up an `ALTER TABLE` and everything behind it, and deadlocks don't exist. [Isolation level](../sql/statements/transactions.md#isolation-level) lists what conflicts.

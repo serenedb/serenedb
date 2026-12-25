@@ -118,6 +118,7 @@ struct Item {
   bool is_target = false;
   bool is_row = false;
   bool is_changed = false;
+  bool has_row = false;
   bool passes_names = false;
   bool is_listed = false;
 };
@@ -1167,9 +1168,10 @@ void CurrentNames::Resolve(Use& use) {
         }
         return;
       }
-      is_unclear |= !is_marked &&
-                    (MayShow(*item, names) ||
-                     (names.size() == 1 && names.front() == item->known_name));
+      const bool is_row = !is_marked && names.size() == 1 &&
+                          names.front() == item->known_name;
+      item->has_row |= is_row && item->relation;
+      is_unclear |= is_row || (!is_marked && MayShow(*item, names));
     }
     if (!is_unclear &&
         ResolveToOutput(use, *scope,
@@ -1585,6 +1587,11 @@ std::unique_ptr<duckdb::TableRef> CurrentNames::ListOf(
   if (relation->type == duckdb::TableReferenceType::BASE_TABLE) {
     auto& table = relation->Cast<duckdb::BaseTableRef>();
     table.SetQualifiedName(NameOf(table, nullptr));
+    if (item.has_row) {
+      auto row = std::make_unique<duckdb::ColumnRefExpression>(table.Table());
+      row->SetAlias(Identifier{item.known_name});
+      outputs.push_back(std::move(row));
+    }
   } else {
     const auto& call = relation->Cast<duckdb::TableFunctionRef>();
     is_lateral = !call.function->IsScalar();
@@ -1755,6 +1762,9 @@ void CurrentNames::HideVirtual(duckdb::StarExpression& star,
       if (column.is_virtual) {
         star.ExcludeListMutable().emplace(table, Identifier{column.name});
       }
+    }
+    if (item->has_row) {
+      star.ExcludeListMutable().emplace(table, Identifier{item->known_name});
     }
   }
 }

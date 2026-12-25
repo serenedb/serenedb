@@ -26,12 +26,11 @@ SELECT "TABLE" FROM s.public."TaBlE"
 TABLE
 42
 
-statement error
+query
 SELECT "table" FROM s.public."TaBlE"
 ----
-db error: ERROR: Referenced column "table" not found in FROM clause!
-Candidate bindings: "TABLE"
-
+TABLE
+42
 
 statement ok
 CREATE OR REPLACE TABLE s.public."this 'name' contains ""escaped quotes"""("this 'name' contains ""escaped quotes""" INTEGER);

@@ -225,6 +225,8 @@ SELECT s2.t.z, pair.y, twice.i FROM s2.t, pair(3), twice(2)
 SELECT x, i FROM pair(3), twice(2) WHERE i < x
 SELECT t1 FROM t1
 SELECT to_json(t1)::text AS r FROM t1
+SELECT *, to_json(t2)::text AS r FROM t2
+SELECT x.k, count(x) AS n, x.* EXCLUDE (k), max(x::text) AS m FROM t2 AS x GROUP BY ALL
 SELECT COLUMNS(*) FROM t1
 SELECT COLUMNS('^[kv]$') + 1 FROM t1
 SELECT max(COLUMNS(*)) FROM t1

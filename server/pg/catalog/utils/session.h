@@ -20,16 +20,10 @@
 
 #pragma once
 
-#include <array>
 #include <cstdint>
-#include <deque>
 #include <iresearch/function/function.hpp>
 #include <iresearch/main/client_context.hpp>
-#include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <optional>
-#include <string>
-#include <string_view>
-#include <utility>
 #include <vector>
 
 #include "catalog/lookup.h"
@@ -40,13 +34,6 @@
 #include "catalog/view.h"
 
 namespace sdb::pg {
-
-struct RegOutRecent {
-  uint64_t key = 0;
-  std::string_view text;
-};
-
-inline constexpr size_t kRegOutLimit = 4096;
 
 struct OtherSession {
   uint64_t number = 0;
@@ -72,11 +59,6 @@ struct Session {
   const catalog::RunScope* scope;
   catalog::Lookup lookup;
   mutable catalog::Observer observer;
-  mutable irs::containers::FlatHashMap<std::pair<uint8_t, uint64_t>,
-                                       std::string_view>
-    reg_out;
-  mutable std::deque<std::string> reg_out_texts;
-  mutable std::array<RegOutRecent, 64> reg_out_recent;
   mutable std::optional<std::vector<OtherSession>> other_sessions;
 };
 

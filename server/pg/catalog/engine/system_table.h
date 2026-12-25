@@ -590,7 +590,7 @@ class SystemScan {
   catalog::Oid OwnerOf(const catalog::Object& object) const noexcept;
   SystemAcl AclOf(const catalog::Object& object) const;
   std::string_view SchemaName(const catalog::Object& schema) const;
-  catalog::Printer PrinterForReader() const;
+  catalog::Printer PrinterForReader();
   bool Sees(const catalog::Object& object) {
     return _area->observer.Sees(object);
   }
@@ -985,7 +985,7 @@ class SystemScan {
   std::deque<catalog::CatalogView> _views;
   std::deque<SystemArea> _areas;
   SystemArea* _area = nullptr;
-  mutable std::optional<catalog::Lookup> _reader;
+  std::optional<catalog::Lookup> _reader;
   bool _has_other_sessions = false;
   bool _all_columns = false;
   const catalog::Object* _columns_of = nullptr;

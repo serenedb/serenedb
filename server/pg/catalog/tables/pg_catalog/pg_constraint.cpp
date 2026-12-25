@@ -68,7 +68,7 @@ struct DomainNotNullRow {
   const DomainNotNull constraint;
 };
 
-std::string CheckText(const auto& check, const SystemScan& scan) {
+std::string CheckText(const auto& check, SystemScan& scan) {
   return scan.PrinterForReader().Expression(check);
 }
 

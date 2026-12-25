@@ -20,6 +20,7 @@
 
 #include "pg/types/reg.h"
 
+#include <array>
 #include <iresearch/common/vector/string_vector.hpp>
 #include <iresearch/common/vector_operations/unary_executor.hpp>
 #include <iresearch/function/cast/default_casts.hpp>
@@ -41,6 +42,11 @@ struct RegInputState final : irs::pg::InputState {
     : session{context, scope} {}
 
   Session session;
+};
+
+struct WrittenReg {
+  int64_t oid = 0;
+  duckdb::string_t text;
 };
 
 std::unique_ptr<duckdb::FunctionLocalState> InitRegInput(
@@ -77,10 +83,18 @@ template<RegKind Kind>
 bool RegToText(duckdb::Vector& source, duckdb::Vector& result,
                duckdb::idx_t count, duckdb::CastParameters& parameters) {
   const auto& session = parameters.local_state->Cast<SessionState>().session;
+  std::array<WrittenReg, 64> written{};
   duckdb::UnaryExecutor::Execute<int64_t, duckdb::string_t>(
     source, result, count, [&](int64_t oid) {
-      return duckdb::StringVector::AddString(
-        result, RegOut(session, Kind, static_cast<uint64_t>(oid)));
+      auto& same = written[static_cast<uint64_t>(oid) % written.size()];
+      if (same.oid != oid || oid == 0) {
+        const auto text = RegOut(session, Kind, static_cast<uint64_t>(oid));
+        same = {
+          .oid = oid,
+          .text = duckdb::StringVector::AddString(result, AsView(text)),
+        };
+      }
+      return same.text;
     });
   return true;
 }

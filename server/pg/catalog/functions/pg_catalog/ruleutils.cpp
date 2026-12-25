@@ -198,7 +198,7 @@ Definition Arguments(const Session& session, uint64_t oid) {
     types, ", ", [&](std::string* out, const duckdb::idx_t& type) {
       absl::StrAppend(
         out, builtin->variadic && &type == &types.back() ? "VARIADIC " : "",
-        RegOut(session, RegKind::Type, type));
+        AsView(RegOut(session, RegKind::Type, type)));
     });
 }
 
@@ -211,7 +211,7 @@ Definition Result(const Session& session, uint64_t oid) {
     return std::nullopt;
   }
   return absl::StrCat(builtin->retset ? "SETOF " : "",
-                      RegOut(session, RegKind::Type, builtin->rettype));
+                      AsView(RegOut(session, RegKind::Type, builtin->rettype)));
 }
 
 template<auto Of, typename Ignored>

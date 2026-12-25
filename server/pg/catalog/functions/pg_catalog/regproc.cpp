@@ -1362,51 +1362,6 @@ constexpr std::array kTypmodlessTypes{
   irs::pg::kBool,   irs::pg::kInt2,   irs::pg::kInt4, irs::pg::kInt8,
   irs::pg::kFloat4, irs::pg::kFloat8, irs::pg::kJson};
 
-OutText RegText(const Session& session, RegKind kind, uint64_t oid) {
-  switch (kind) {
-    case RegKind::Proc:
-      return ProcOut(session, oid, false);
-    case RegKind::Procedure:
-      return ProcOut(session, oid, true);
-    case RegKind::Oper:
-    case RegKind::Operator:
-    case RegKind::Config:
-      return absl::StrCat(oid);
-    case RegKind::Class:
-      return ClassOut(session, oid);
-    case RegKind::Type:
-      return FormatType(session, oid, false);
-    case RegKind::Collation:
-      return CollationOut(oid);
-    case RegKind::Dictionary:
-      return DictionaryOut(session, oid);
-    case RegKind::Role:
-      return RoleOut(session, oid);
-    case RegKind::Namespace:
-      return NamespaceOut(session, oid);
-  }
-}
-
-IRS_NO_INLINE std::string_view CacheRegOut(const Session& session, RegKind kind,
-                                           uint64_t oid, uint64_t key,
-                                           RegOutRecent& recent) {
-  if (session.reg_out.size() >= kRegOutLimit) {
-    session.reg_out.clear();
-    session.reg_out_texts.clear();
-    session.reg_out_recent = {};
-  }
-  const auto tag = std::to_underlying(kind);
-  const auto [it, inserted] = session.reg_out.try_emplace({tag, oid});
-  if (inserted) {
-    auto text = RegText(session, kind, oid);
-    auto* built = std::get_if<std::string>(&text);
-    it->second = built ? session.reg_out_texts.emplace_back(std::move(*built))
-                       : *std::get_if<std::string_view>(&text);
-  }
-  recent = {.key = key, .text = it->second};
-  return it->second;
-}
-
 }  // namespace
 
 std::string QualifiedOutName(const Session& session, Oid schema,
@@ -1442,7 +1397,7 @@ OutText FormatTypeOut(const Session& session, uint64_t oid,
       return std::string_view{"???"};
     }
     return has_typmod ? OwnTypeName(session, type, typmod, false)
-                      : OutText{RegOut(session, RegKind::Type, oid)};
+                      : RegOut(session, RegKind::Type, oid);
   }
   if (builtin->IsArray()) {
     return absl::StrCat(
@@ -1453,7 +1408,7 @@ OutText FormatTypeOut(const Session& session, uint64_t oid,
   if (!has_typmod) {
     return typmod && (builtin->oid == kBit || builtin->oid == kBpchar)
              ? BuiltinTypeName(session, *builtin, false)
-             : OutText{RegOut(session, RegKind::Type, oid)};
+             : RegOut(session, RegKind::Type, oid);
   }
   const auto sql = irs::pg::SqlTypeName(builtin->oid);
   switch (builtin->oid) {
@@ -1483,27 +1438,43 @@ OutText FormatTypeOut(const Session& session, uint64_t oid,
     case kInterval:
       return absl::StrCat(sql, IntervalTypmodOut(*typmod));
   }
-  const auto name = RegOut(session, RegKind::Type, oid);
+  auto name = RegOut(session, RegKind::Type, oid);
   return absl::c_linear_search(kTypmodlessTypes, builtin->oid)
-           ? OutText{name}
-           : OutText{absl::StrCat(name, "(", *typmod, ")")};
+           ? std::move(name)
+           : OutText{absl::StrCat(AsView(name), "(", *typmod, ")")};
 }
 
 OutText FormatTypeOut(const Session& session, const duckdb::LogicalType& type) {
   return FormatTypeOut(session, irs::pg::CatalogTypeOid(type), std::nullopt);
 }
 
-std::string_view RegOut(const Session& session, RegKind kind, uint64_t oid) {
+OutText RegOut(const Session& session, RegKind kind, uint64_t oid) {
   if (oid == kInvalidOid) {
-    return kind == RegKind::Oper || kind == RegKind::Operator ? "0" : "-";
+    return std::string_view{
+      kind == RegKind::Oper || kind == RegKind::Operator ? "0" : "-"};
   }
-  const auto key = oid ^ (uint64_t{std::to_underlying(kind)} << 56);
-  auto& recent =
-    session.reg_out_recent[(key * uint64_t{0x9E3779B97F4A7C15}) >> 58];
-  if (recent.key == key) {
-    return recent.text;
+  switch (kind) {
+    case RegKind::Proc:
+      return ProcOut(session, oid, false);
+    case RegKind::Procedure:
+      return ProcOut(session, oid, true);
+    case RegKind::Oper:
+    case RegKind::Operator:
+    case RegKind::Config:
+      return absl::StrCat(oid);
+    case RegKind::Class:
+      return ClassOut(session, oid);
+    case RegKind::Type:
+      return FormatType(session, oid, false);
+    case RegKind::Collation:
+      return CollationOut(oid);
+    case RegKind::Dictionary:
+      return DictionaryOut(session, oid);
+    case RegKind::Role:
+      return RoleOut(session, oid);
+    case RegKind::Namespace:
+      return NamespaceOut(session, oid);
   }
-  return CacheRegOut(session, kind, oid, key, recent);
 }
 
 std::optional<uint64_t> RegIn(const Session& session, RegKind kind,

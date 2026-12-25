@@ -158,7 +158,7 @@ std::optional<SystemText> NameOfType(const SystemScan& scan,
 }
 
 std::optional<std::string> ValueOf(const catalog::Column& column,
-                                   const SystemScan& scan) {
+                                   SystemScan& scan) {
   return DefaultText(scan.PrinterForReader(), column);
 }
 

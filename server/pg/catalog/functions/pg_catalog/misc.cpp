@@ -211,7 +211,8 @@ std::unique_ptr<duckdb::Expression> BindCollationFor(
                               pg::AsView(FormatTypeOut(session, type))));
     }
     collation = duckdb::Value{
-      RegOut(session, RegKind::Collation, static_cast<uint64_t>(oid))};
+      pg::AsView(
+        RegOut(session, RegKind::Collation, static_cast<uint64_t>(oid)))};
   }
   return std::make_unique<duckdb::BoundConstantExpression>(
     std::move(collation));

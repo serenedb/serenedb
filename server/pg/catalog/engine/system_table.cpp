@@ -166,7 +166,7 @@ std::string_view SystemScan::SchemaName(const catalog::Object& schema) const {
   return temporary ? _area->temporary_schema : header.name;
 }
 
-catalog::Printer SystemScan::PrinterForReader() const {
+catalog::Printer SystemScan::PrinterForReader() {
   if (!_reader || &_reader->View() != &View()) {
     const auto lookup = catalog::RunLookup(_context, _scope);
     _reader.emplace(_context, View(), lookup.Scope(), lookup.ActsAs());

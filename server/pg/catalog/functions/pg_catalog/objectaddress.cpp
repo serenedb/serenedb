@@ -94,7 +94,7 @@ std::string RelationText(const Session& session, const Relation& relation) {
   const auto oid =
     relation.key ? relation.key->index : relation.object->header.oid;
   return absl::StrCat(NounOf(relation), " ",
-                      RegOut(session, RegKind::Class, oid));
+                      AsView(RegOut(session, RegKind::Class, oid)));
 }
 
 ObjectIdentity IdentifyRelation(const Session& session, uint64_t oid,
@@ -142,7 +142,8 @@ ObjectIdentity IdentifyFunction(const Session& session, uint64_t oid) {
     return Missing("routine");
   }
   identity.description =
-    absl::StrCat("function ", RegOut(session, RegKind::Procedure, oid));
+    absl::StrCat("function ",
+                 AsView(RegOut(session, RegKind::Procedure, oid)));
   identity.identity = ProcIdentity(session, oid);
   return identity;
 }
@@ -153,7 +154,8 @@ ObjectIdentity IdentifyType(const Session& session, uint64_t oid) {
   }
   ObjectIdentity identity{
     .type = "type",
-    .description = absl::StrCat("type ", RegOut(session, RegKind::Type, oid)),
+    .description =
+      absl::StrCat("type ", AsView(RegOut(session, RegKind::Type, oid))),
     .identity = TypeIdentity(session, oid),
   };
   if (const auto* builtin = FindBuiltinType(static_cast<int64_t>(oid))) {

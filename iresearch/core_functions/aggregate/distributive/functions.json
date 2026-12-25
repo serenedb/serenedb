@@ -7,6 +7,20 @@
         "type": "aggregate_function"
     },
     {
+        "name": "approx_set",
+        "parameters": "x,k",
+        "description": "Collects the distinct non-NULL values into a compact set that can be stored, combined with other sets and counted. Up to `k` values (4096 by default) are kept exactly, more are counted approximately.",
+        "example": "approx_set(A)",
+        "type": "aggregate_function_set"
+    },
+    {
+        "name": "approx_set_union_agg",
+        "parameters": "set",
+        "description": "Returns the union of the sets that `approx_set` returned.",
+        "example": "approx_set_union_agg(A)",
+        "type": "aggregate_function"
+    },
+    {
         "name": "arg_min",
         "parameters": "arg,val,N",
         "description": "Finds the row with the minimum val. Calculates the non-NULL arg expression at that row.",

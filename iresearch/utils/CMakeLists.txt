@@ -30,6 +30,7 @@ target_sources(
         regexp_utils.cpp
         registry.cpp
         remap_executable.cpp
+        set_sketch.cpp
         startup.cpp
         utf8_grapheme.cpp
         utf8_utils.cpp

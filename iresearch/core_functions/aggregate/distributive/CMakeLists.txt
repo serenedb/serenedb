@@ -6,6 +6,7 @@ add_library_unity(
   sum.cpp
   arg_min_max.cpp
   approx_count.cpp
+  approx_set.cpp
   skew.cpp
   bitagg.cpp
   bitstring_agg.cpp

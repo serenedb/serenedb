@@ -1,0 +1,169 @@
+show-column-names false
+
+# description: Sets of distinct values that are stored, combined and counted
+
+# up to k values are counted exactly
+query
+SELECT approx_set_count(approx_set(i)), approx_set_count(approx_set(i % 10)), approx_set_count(approx_set('value ' || (i % 100))) FROM range(4096) r(i);
+----
+4096	10	100
+
+query
+SELECT approx_set_count(approx_set(v)) FROM (VALUES (1), (NULL), (2), (1), (NULL)) t(v);
+----
+2
+
+query
+SELECT approx_set_count(approx_set(i)) BETWEEN 92000 AND 108000, approx_set_count(approx_set(i, 100)) BETWEEN 50000 AND 150000, approx_set_count(approx_set(i, 100000)) FROM range(100000) r(i);
+----
+t	t	100000
+
+# no values make an empty set, not NULL
+query
+SELECT approx_set_count(approx_set(v)), approx_set_count(approx_set(v, 100)), approx_set_count(approx_set(v) FILTER (WHERE v > 5)) FROM (VALUES (NULL::INTEGER)) t(v);
+----
+0	0	0
+
+query
+SELECT approx_set_count(approx_set(i)) FROM range(0) r(i);
+----
+0
+
+query
+SELECT approx_set_count(NULL), approx_set_union(NULL, approx_set(i)), approx_set_jaccard(approx_set(i), NULL) FROM range(3) r(i);
+----
+NULL	NULL	NULL
+
+# unions, intersections and differences of small sets are exact
+query
+SELECT approx_set_count(approx_set_union(a, b)), approx_set_count(approx_set_intersect(a, b)), approx_set_count(approx_set_except(a, b)), approx_set_count(approx_set_except(b, a)), approx_set_jaccard(a, b)
+FROM (SELECT approx_set(i) FILTER (WHERE i < 1000) AS a, approx_set(i) FILTER (WHERE i >= 700) AS b FROM range(1500) r(i)) t;
+----
+1500	300	700	500	0.2
+
+# and of large sets close
+query
+SELECT approx_set_count(approx_set_union(a, b)) BETWEEN 138000 AND 162000,
+       approx_set_count(approx_set_intersect(a, b)) BETWEEN 43000 AND 57000,
+       approx_set_count(approx_set_except(a, b)) BETWEEN 43000 AND 57000,
+       approx_set_jaccard(a, b) BETWEEN 0.29 AND 0.38
+FROM (SELECT approx_set(i) FILTER (WHERE i < 100000) AS a, approx_set(i) FILTER (WHERE i >= 50000) AS b FROM range(150000) r(i)) t;
+----
+t	t	t	t
+
+query
+SELECT approx_set_count(approx_set_intersect(a, b)), approx_set_jaccard(a, b), approx_set_jaccard(b, b)
+FROM (SELECT approx_set(i) AS a, approx_set(i) FILTER (WHERE i < 0) AS b FROM range(10) r(i)) t;
+----
+0	0	NULL
+
+# a set does not depend on the order of its values or on how they were split
+query
+SELECT approx_set(i) = approx_set(99999 - i), approx_set(i) = approx_set(DISTINCT i) FROM range(100000) r(i);
+----
+t	t
+
+query
+SELECT (SELECT approx_set_union_agg(s) FROM (SELECT approx_set(i) AS s FROM range(100000) r(i) GROUP BY i % 97)) = (SELECT approx_set(i) FROM range(100000) r(i));
+----
+t
+
+# stored daily sets answer questions about any period
+statement ok
+CREATE TABLE visits AS SELECT DATE '2026-01-01' + (i % 7)::INTEGER AS day, approx_set(i // 14) AS visitors FROM range(14000) r(i) GROUP BY day;
+
+query
+SELECT count(*), min(approx_set_count(visitors)), max(approx_set_count(visitors)) FROM visits;
+----
+7	1000	1000
+
+query
+SELECT approx_set_count(approx_set_union_agg(visitors)), approx_set_count(approx_set_union_agg(visitors) FILTER (WHERE day < DATE '2025-01-01')) FROM visits;
+----
+1000	0
+
+query
+SELECT day, approx_set_count(approx_set_union_agg(visitors)) FROM visits WHERE day < DATE '2026-01-03' GROUP BY day ORDER BY day;
+----
+2026-01-01	1000
+2026-01-02	1000
+
+query
+SELECT approx_set_count(approx_set_intersect(a.visitors, b.visitors)) FROM visits a, visits b WHERE a.day = DATE '2026-01-01' AND b.day = DATE '2026-01-02';
+----
+1000
+
+# many groups
+query
+SELECT count(*), min(n), max(n) FROM (SELECT g, approx_set_count(approx_set(v)) AS n FROM (SELECT i % 20000 AS g, i AS v FROM range(200000) r(i)) GROUP BY g);
+----
+20000	10	10
+
+# windows
+query
+SELECT i, approx_set_count(approx_set(i % 3) OVER (ORDER BY i ROWS BETWEEN 1 PRECEDING AND CURRENT ROW)) FROM range(4) r(i) ORDER BY i;
+----
+0	1
+1	2
+2	2
+3	2
+
+# stored sets stay readable: a change of these bytes needs a new format
+query
+SELECT hex(approx_set(v)) FROM (VALUES (1), (2), (3), (2)) t(v);
+----
+10802003FFFFFFFFFFFFFFFF52C2EB5F3063991CD0E0C0E061B07941C616702376F8D970
+
+query
+SELECT hex(approx_set(v)) FROM (VALUES (NULL::INTEGER)) t(v);
+----
+100000FFFFFFFFFFFFFFFF
+
+query
+SELECT octet_length(approx_set(i)) < 26624 FROM range(1000000) r(i);
+----
+t
+
+# the state of the aggregate is the set
+query
+SELECT approx_set_count(finalize(combine_aggr(s))), finalize(combine_aggr(s)) = (SELECT approx_set(i) FROM range(10000) r(i))
+FROM (SELECT approx_set(i) EXPORT_STATE AS s FROM range(10000) r(i) GROUP BY i % 3);
+----
+9903	t
+
+statement error k value must be between 16 and 1048576
+SELECT approx_set(i, 15) FROM range(10) r(i);
+
+statement error k value must be between 16 and 1048576
+SELECT approx_set(i, 1048577) FROM range(10) r(i);
+
+statement error k value cannot be NULL
+SELECT approx_set(i, NULL) FROM range(10) r(i);
+
+statement error must be a constant expression
+SELECT approx_set(i, i) FROM range(10) r(i);
+
+# other bytes are not a set
+statement error Invalid sketch: a value runs past the end of its bytes
+SELECT approx_set_count(''::BLOB);
+
+statement error Invalid sketch: unknown format
+SELECT approx_set_count('abc'::BLOB);
+
+statement error Invalid sketch: unknown format
+SELECT approx_set_union(from_hex('100000FFFFFFFFFFFFFFFF')::BLOB, 'abc'::BLOB);
+
+statement error Invalid sketch: a set is too large
+SELECT approx_set_count(from_hex('100001FFFFFFFFFFFFFFFF')::BLOB);
+
+statement error Invalid sketch: a value is out of range
+SELECT approx_set_count(from_hex('1010000000000000000000')::BLOB);
+
+statement error Invalid sketch: unexpected size
+SELECT approx_set_union_agg(from_hex('100000FFFFFFFFFFFFFFFF00')::BLOB);
+
+statement error Invalid sketch: a value is out of order
+SELECT approx_set_union_agg(from_hex('101002FFFFFFFFFFFFFFFF02000000000000000100000000000000')::BLOB);
+
+statement error Invalid sketch: a value is too wide
+SELECT approx_set_union_agg(from_hex('102020FFFFFFFFFFFFFFFF41')::BLOB);

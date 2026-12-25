@@ -1,5 +1,45 @@
 [
     {
+        "name": "approx_set_count",
+        "parameters": "set",
+        "description": "Returns the approximate number of values in a `set` that `approx_set` returned.",
+        "example": "approx_set_count(approx_set(A))",
+        "type": "scalar_function",
+        "categories": ["blob"]
+    },
+    {
+        "name": "approx_set_except",
+        "parameters": "set1,set2",
+        "description": "Returns the values of `set1` that are not in `set2`, as a set.",
+        "example": "approx_set_except(approx_set(A), approx_set(B))",
+        "type": "scalar_function",
+        "categories": ["blob"]
+    },
+    {
+        "name": "approx_set_intersect",
+        "parameters": "set1,set2",
+        "description": "Returns the values that are in both `set1` and `set2`, as a set.",
+        "example": "approx_set_intersect(approx_set(A), approx_set(B))",
+        "type": "scalar_function",
+        "categories": ["blob"]
+    },
+    {
+        "name": "approx_set_jaccard",
+        "parameters": "set1,set2",
+        "description": "Returns the approximate share of the values of either set that are in both, from 0 to 1.",
+        "example": "approx_set_jaccard(approx_set(A), approx_set(B))",
+        "type": "scalar_function",
+        "categories": ["blob"]
+    },
+    {
+        "name": "approx_set_union",
+        "parameters": "set1,set2",
+        "description": "Returns the values that are in `set1` or `set2`, as a set.",
+        "example": "approx_set_union(approx_set(A), approx_set(B))",
+        "type": "scalar_function",
+        "categories": ["blob"]
+    },
+    {
         "name": "decode",
         "parameters": "blob,error_option",
         "description": "Converts `blob` to `VARCHAR`. Invalid UTF-8 is handled based on the error behavior argument. Can be 'strict' (default, fail), 'replace' to replace invalid characters with '?', or 'ignore' to skip invalid characters.",

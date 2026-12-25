@@ -22,10 +22,12 @@
 
 #include <compare>
 #include <cstdint>
+#include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <memory>
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "catalog/kind.h"
@@ -46,6 +48,11 @@ struct NameView {
   std::string_view name;
 
   auto operator<=>(const NameView&) const = default;
+
+  template<typename H>
+  friend H AbslHashValue(H state, const NameView& view) {
+    return H::combine(std::move(state), view.scope, view.set, view.name);
+  }
 };
 
 struct NameKey {
@@ -100,16 +107,14 @@ class CatalogVersion final {
 
   template<typename Each>
   void ForEachOidIn(Oid scope, NameSet set, Each&& each) const {
-    _names.ForEachFrom(NameView{scope, set, {}},
-                       [&](const NameKey& key, Named named) {
-                         if (key.scope != scope || key.set != set) {
-                           return false;
-                         }
-                         if (named.kind != Kind::None) {
-                           each(named.oid, named.kind);
-                         }
-                         return true;
-                       });
+    _names.ForEachWhile(
+      NameView{scope, set, {}},
+      [=](const NameKey& key) { return key.scope == scope && key.set == set; },
+      [&](const NameKey&, Named named) {
+        if (named.kind != Kind::None) {
+          each(named.oid, named.kind);
+        }
+      });
   }
 
   template<typename Each>
@@ -123,55 +128,43 @@ class CatalogVersion final {
   template<typename Each>
   void ForEachStartingWith(Oid scope, NameSet set, std::string_view prefix,
                            Each&& each) const {
-    _names.ForEachFrom(NameView{scope, set, prefix},
-                       [&](const NameKey& key, Named named) {
-                         if (key.scope != scope || key.set != set ||
-                             !key.name.starts_with(prefix)) {
-                           return false;
-                         }
-                         each(named.oid);
-                         return true;
-                       });
+    _names.ForEachWhile(
+      NameView{scope, set, prefix},
+      [=](const NameKey& key) {
+        return key.scope == scope && key.set == set &&
+               key.name.starts_with(prefix);
+      },
+      [&](const NameKey&, Named named) { each(named.oid); });
   }
 
   template<typename Each>
   void ForEachFunction(Oid schema, std::string_view name, Each&& each) const {
-    _names.ForEachFrom(NameView{schema, NameSet::Functions, name},
-                       [&](const NameKey& key, Named named) {
-                         if (key.scope != schema ||
-                             key.set != NameSet::Functions ||
-                             !key.name.starts_with(name) ||
-                             key.name[name.size()] != kEndOfFunctionName) {
-                           return false;
-                         }
-                         each(Find(named.oid));
-                         return true;
-                       });
+    _names.ForEachWhile(
+      NameView{schema, NameSet::Functions, name},
+      [=](const NameKey& key) {
+        return key.scope == schema && key.set == NameSet::Functions &&
+               key.name.starts_with(name) &&
+               key.name[name.size()] == kEndOfFunctionName;
+      },
+      [&](const NameKey&, Named named) { each(Find(named.oid)); });
   }
 
   template<typename Each>
   void ForEachReference(Oid referenced, Each&& each) const {
-    _references.ForEachFrom(ReferenceKey{.referenced = referenced},
-                            [&](const ReferenceKey& key, Empty) {
-                              if (key.referenced != referenced) {
-                                return false;
-                              }
-                              each(key);
-                              return true;
-                            });
+    _references.ForEachWhile(
+      ReferenceKey{.referenced = referenced},
+      [=](const ReferenceKey& key) { return key.referenced == referenced; },
+      [&](const ReferenceKey& key, Empty) { each(key); });
   }
 
   template<typename Each>
   void ForEachReference(Oid referenced, Kind kind, Each&& each) const {
-    _references.ForEachFrom(
+    _references.ForEachWhile(
       ReferenceKey{.referenced = referenced, .kind = kind},
-      [&](const ReferenceKey& key, Empty) {
-        if (key.referenced != referenced || key.kind != kind) {
-          return false;
-        }
-        each(key);
-        return true;
-      });
+      [=](const ReferenceKey& key) {
+        return key.referenced == referenced && key.kind == kind;
+      },
+      [&](const ReferenceKey& key, Empty) { each(key); });
   }
 
   template<typename Each>
@@ -186,6 +179,7 @@ class CatalogVersion final {
 
   std::shared_ptr<const CatalogVersion> With(
     std::span<const Operation> operations) const;
+  std::shared_ptr<const CatalogVersion> WithHashedNames() const;
   std::shared_ptr<const CatalogVersion> With(
     std::span<const Operation> operations, const CatalogVersion& base) const;
 
@@ -207,6 +201,7 @@ class CatalogVersion final {
   uint64_t _number = 0;
   SharedArray<ObjectPtr> _objects;
   SharedMap<NameKey, Named, NameLess> _names;
+  std::shared_ptr<const irs::containers::FlatHashMap<NameView, Oid>> _hashed;
   SharedArray<Oid> _parts;
   SharedMap<ReferenceKey, Empty> _references;
   std::shared_ptr<const RoleGraph> _roles;

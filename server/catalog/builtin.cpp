@@ -134,7 +134,8 @@ Oid Builtins::AddView(Header header,
 
 void Builtins::Close() {
   SDB_ASSERT(!Closed());
-  _version = CatalogVersion{}.With(std::exchange(_added, {}));
+  _version =
+    CatalogVersion{}.With(std::exchange(_added, {}))->WithHashedNames();
 }
 
 const Object* Builtins::Find(NameSet set, Kind kind, std::string_view name,

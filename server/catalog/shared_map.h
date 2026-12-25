@@ -20,6 +20,8 @@
 
 #pragma once
 
+#include <absl/algorithm/container.h>
+
 #include <algorithm>
 #include <cstddef>
 #include <functional>
@@ -46,10 +48,11 @@ class SharedMap final {
                                                               : nullptr;
   }
 
-  template<typename Each>
-  void ForEachFrom(const auto& from, Each&& each) const {
+  template<typename Belongs, typename Each>
+  void ForEachWhile(const auto& from, const Belongs& belongs,
+                    Each&& each) const {
     if (_root) {
-      VisitFrom(*_root, from, each);
+      VisitFrom(*_root, from, belongs, each);
     }
   }
 
@@ -217,40 +220,42 @@ class SharedMap final {
     node.children.erase(node.children.begin() + left + 1);
   }
 
-  static bool Visit(const Node& node, auto& each) {
-    for (const auto& entry : node.entries) {
-      if (!each(entry.key, entry.value)) {
-        return false;
-      }
+  static bool VisitEntries(auto it, const std::vector<Entry>& entries,
+                           const auto& belongs, auto& each) {
+    if (it == entries.end()) {
+      return true;
     }
-    for (const auto& child : node.children) {
-      if (!Visit(*child, each)) {
+    const bool all = belongs(entries.back().key);
+    for (; it != entries.end(); ++it) {
+      if (!all && !belongs(it->key)) {
         return false;
       }
+      each(it->key, it->value);
     }
     return true;
   }
 
-  static bool VisitFrom(const Node& node, const auto& from, auto& each) {
+  static bool Visit(const Node& node, const auto& belongs, auto& each) {
     if (node.children.empty()) {
-      for (auto it = EntryFrom(node.entries, from); it != node.entries.end();
-           ++it) {
-        if (!each(it->key, it->value)) {
-          return false;
-        }
-      }
-      return true;
+      return VisitEntries(node.entries.begin(), node.entries, belongs, each);
     }
-    auto i = ChildOf(node, from);
-    if (!VisitFrom(*node.children[i], from, each)) {
-      return false;
+    return absl::c_all_of(node.children, [&](const NodePtr& child) {
+      return Visit(*child, belongs, each);
+    });
+  }
+
+  static bool VisitFrom(const Node& node, const auto& from, const auto& belongs,
+                        auto& each) {
+    if (node.children.empty()) {
+      return VisitEntries(EntryFrom(node.entries, from), node.entries, belongs,
+                          each);
     }
-    while (++i != node.children.size()) {
-      if (!Visit(*node.children[i], each)) {
-        return false;
-      }
-    }
-    return true;
+    const auto first = node.children.begin() + ChildOf(node, from);
+    return VisitFrom(**first, from, belongs, each) &&
+           std::all_of(first + 1, node.children.end(),
+                       [&](const NodePtr& child) {
+                         return Visit(*child, belongs, each);
+                       });
   }
 
   NodePtr _root;

@@ -216,8 +216,22 @@ CatalogVersion::CatalogVersion()
     }()} {}
 
 Oid CatalogVersion::Find(const NameView& name) const noexcept {
+  if (_hashed) {
+    const auto it = _hashed->find(name);
+    return it != _hashed->end() ? it->second : 0;
+  }
   const auto* named = _names.Find(name);
   return named ? named->oid : 0;
+}
+
+std::shared_ptr<const CatalogVersion> CatalogVersion::WithHashedNames() const {
+  auto names = std::make_shared<irs::containers::FlatHashMap<NameView, Oid>>();
+  _names.ForEachWhile(
+    NameView{}, [](const NameKey&) { return true; },
+    [&](const NameKey& key, Named named) { names->emplace(key, named.oid); });
+  auto next = std::make_shared<CatalogVersion>(*this);
+  next->_hashed = std::move(names);
+  return next;
 }
 
 Oid CatalogVersion::OwnerOf(const Object& object) const noexcept {
@@ -332,6 +346,7 @@ std::shared_ptr<const CatalogVersion> CatalogVersion::Changed(
   std::erase_if(changes, [&](const Change& change) {
     return change.after == Find(change.oid);
   });
+  SDB_ASSERT(!_hashed);
   auto next = std::make_shared<CatalogVersion>(*this);
   next->_number = NextNumber();
   bool roles = false;

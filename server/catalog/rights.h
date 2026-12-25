@@ -152,9 +152,11 @@ class Observer final {
  public:
   Observer(const CatalogView& view, const RoleAccess& role) noexcept;
 
-  bool Sees(const Object& object);
+  bool Sees(const Object& object) { return _sees_all || HasRight(object); }
 
  private:
+  bool HasRight(const Object& object);
+
   const CatalogView& _view;
   RightsInVersion _stored;
   RightsInVersion _newest;

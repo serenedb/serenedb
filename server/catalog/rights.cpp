@@ -764,10 +764,7 @@ Observer::Observer(const CatalogView& view, const RoleAccess& role) noexcept
     _newest{view, view.Newest(), role},
     _sees_all{role.superuser} {}
 
-bool Observer::Sees(const Object& object) {
-  if (_sees_all) {
-    return true;
-  }
+bool Observer::HasRight(const Object& object) {
   return _stored.Sees(object) && (&_view.Stored() == &_view.Newest() ||
                                   _newest.Sees(NewestOf(_view, object)));
 }

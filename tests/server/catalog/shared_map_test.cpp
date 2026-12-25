@@ -40,37 +40,22 @@ struct Kept {
   Plain plain;
 };
 
-Plain Entries(const Shared& shared) {
+Plain EntriesIn(const Shared& shared, const std::string& from,
+                const std::string& to) {
   Plain entries;
-  std::string last;
-  bool first = true;
-  shared.ForEachFrom(std::string{},
-                     [&](const std::string& key, uint32_t value) {
-                       EXPECT_TRUE(first || last < key);
-                       first = false;
-                       last = key;
-                       entries.emplace(key, value);
-                       return true;
-                     });
+  shared.ForEachWhile(
+    from, [&](const std::string& key) { return key < to; },
+    [&](const std::string& key, uint32_t value) {
+      EXPECT_TRUE(entries.empty() || entries.rbegin()->first < key);
+      entries.emplace(key, value);
+    });
   return entries;
 }
 
-Plain EntriesFrom(const Shared& shared, const std::string& from, size_t count) {
-  Plain entries;
-  shared.ForEachFrom(from, [&](const std::string& key, uint32_t value) {
-    entries.emplace(key, value);
-    return entries.size() != count;
-  });
-  return entries;
-}
-
-Plain EntriesFrom(const Plain& plain, const std::string& from, size_t count) {
-  Plain entries;
-  for (auto it = plain.lower_bound(from);
-       it != plain.end() && entries.size() != count; ++it) {
-    entries.insert(*it);
-  }
-  return entries;
+Plain EntriesIn(const Plain& plain, const std::string& from,
+                const std::string& to) {
+  return from < to ? Plain{plain.lower_bound(from), plain.lower_bound(to)}
+                   : Plain{};
 }
 
 class SharedMapTest : public ::testing::TestWithParam<uint32_t> {};
@@ -98,7 +83,8 @@ TEST_P(SharedMapTest, BehavesLikeAPlainMapAndKeepsOldCopies) {
     }
     if (step % 499 == 0) {
       const auto from = key();
-      ASSERT_EQ(EntriesFrom(shared, from, 40), EntriesFrom(plain, from, 40));
+      const auto to = key();
+      ASSERT_EQ(EntriesIn(shared, from, to), EntriesIn(plain, from, to));
       const auto* found = shared.Find(from);
       const auto it = plain.find(from);
       ASSERT_EQ(found != nullptr, it != plain.end());
@@ -108,7 +94,7 @@ TEST_P(SharedMapTest, BehavesLikeAPlainMapAndKeepsOldCopies) {
     }
   }
   for (const auto& copy : kept) {
-    ASSERT_EQ(Entries(copy.shared), copy.plain);
+    ASSERT_EQ(EntriesIn(copy.shared, {}, "a"), copy.plain);
   }
 }
 

@@ -334,7 +334,15 @@ void SystemScan::Collect(SystemObjects& objects,
     add(names.scope, Kind::Schema);
   }
   for (const auto set : objects.sets) {
-    if (objects.prefix.empty()) {
+    if (objects.prefix.empty() && !triggers) {
+      version.ForEachOidIn(
+        names.scope, set,
+        [&, area = names.area, wanted = objects.wanted](Oid oid, Kind kind) {
+          if (wanted.test(Bit(kind))) {
+            found.emplace_back(area, version.Find(oid).get());
+          }
+        });
+    } else if (objects.prefix.empty()) {
       version.ForEachOidIn(names.scope, set, add);
     } else {
       version.ForEachStartingWith(

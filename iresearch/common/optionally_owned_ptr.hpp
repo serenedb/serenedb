@@ -85,19 +85,7 @@ public:
 		return *this;
 	}
 
-	bool operator==(const optionally_owned_ptr<T> &rhs) const {
-		if (owned != rhs.owned) {
-			return false;
-		}
-		if (owned_shared != rhs.owned_shared) {
-			return false;
-		}
-		return ptr == rhs.ptr;
-	}
-
-	bool operator!=(const optionally_owned_ptr<T> &rhs) const {
-		return !(*this == rhs);
-	}
+	bool operator==(const optionally_owned_ptr &rhs) const = default;
 
 private:
 	std::unique_ptr<T> owned;

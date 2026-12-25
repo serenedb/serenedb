@@ -33,12 +33,12 @@ void CreateInfo::StripCatalogQualification() {
 
 std::string CreateInfo::QualifiedNameToString() const {
 	if (!temporary) {
-		return qualified_name.ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA);
+		return qualified_name.ToString();
 	}
 	// for temporary entries the catalog is implied, so it is omitted from the rendered name
 	auto name = qualified_name;
 	name.StripCatalog();
-	return name.ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA);
+	return name.ToString();
 }
 
 std::string CreateInfo::GetCreatePrefix(std::string_view entry) const {

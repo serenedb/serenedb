@@ -29,8 +29,8 @@ TABLE
 query
 SELECT "table" FROM s."TaBlE"
 ----
-TABLE
-42
+table
+(42)
 
 statement ok
 CREATE OR REPLACE TABLE s."this 'name' contains ""escaped quotes"""("this 'name' contains ""escaped quotes""" INTEGER);

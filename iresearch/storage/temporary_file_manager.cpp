@@ -188,8 +188,7 @@ TemporaryFileHandle::TemporaryFileHandle(TemporaryFileManager &manager, Temporar
       path(manager.CreateTemporaryFileName(identifier)), index_manager(manager) {
 }
 
-TemporaryFileHandle::~TemporaryFileHandle() {
-}
+TemporaryFileHandle::~TemporaryFileHandle() = default;
 
 TemporaryFileHandle::TemporaryFileLock::TemporaryFileLock(absl::Mutex &mutex) : lock(mutex) {
 }
@@ -616,7 +615,7 @@ void TemporaryFileManager::ReserveSizeOnDisk(idx_t bytes) {
 		throw OutOfMemoryException(R"(failed to offload data block of size %s (%s/%s used).
 This limit was set by the 'max_temp_directory_size' setting.
 By default, this setting utilizes the available disk space on the drive where the 'temp_directory' is located.
-You can adjust this setting, by using (for example) PRAGMA max_temp_directory_size='10GiB')",
+You can adjust this setting, by using (for example) SET max_temp_directory_size='10GiB')",
 		                           data_size, used, max);
 	}
 	size_on_disk += bytes;

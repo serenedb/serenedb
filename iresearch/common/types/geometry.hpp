@@ -8,7 +8,6 @@
 
 #pragma once
 
-#include "iresearch/common/bswap.hpp"
 #include "iresearch/common/common.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/types.hpp"
@@ -16,6 +15,9 @@
 #include <algorithm>
 #include <utility>
 #include "iresearch/common/query_location.hpp"
+
+#include <absl/base/internal/endian.h>
+
 #include <limits>
 #include <cmath>
 
@@ -231,7 +233,7 @@ class WKBWriter {
 public:
 	template <class T>
 	void Write(const T &value) {
-		auto le_value = BSwapIfBE(value);
+		auto le_value = absl::little_endian::FromHost(value);
 		auto ptr = reinterpret_cast<const char *>(&le_value);
 		buffer.insert(buffer.end(), ptr, ptr + sizeof(T));
 	}
@@ -254,9 +256,7 @@ public:
 		if (reserved.offset + sizeof(T) > buffer.size()) {
 			throw InternalException("Write out of bounds in BinaryWriter");
 		}
-		auto le_value = BSwapIfBE(reserved.value);
-		auto ptr = reinterpret_cast<const char *>(&le_value);
-		memcpy(buffer.data() + reserved.offset, ptr, sizeof(T));
+		absl::little_endian::Store(buffer.data() + reserved.offset, reserved.value);
 	}
 
 	const std::vector<char> &GetBuffer() const {
@@ -290,9 +290,7 @@ public:
 		if (pos + sizeof(T) > end) {
 			throw InvalidInputException("Unexpected end of binary data at position %zu", pos - beg);
 		}
-		T value;
-		memcpy(&value, pos, sizeof(T));
-		value = LE ? BSwapIfBE(value) : BSwapIfLE(value);
+		const auto value = LE ? absl::little_endian::Load<T>(pos) : absl::big_endian::Load<T>(pos);
 		pos += sizeof(T);
 		return value;
 	}

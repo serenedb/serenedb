@@ -178,7 +178,7 @@ struct ListDictionary {
   uint64_t ends_base = 0;
   uint64_t ends_begin = 0;
   uint64_t ends_end = 0;
-  duckdb::buffer_ptr<duckdb::DictionaryEntry> lists;
+  std::shared_ptr<duckdb::DictionaryEntry> lists;
   bitset decoded;
   std::vector<uint32_t> ranks;
   std::vector<ListRun> runs;
@@ -1263,14 +1263,13 @@ class ListColumnReader final : public ColumnReader {
     }
   }
 
-  duckdb::buffer_ptr<duckdb::DictionaryEntry> NewLists(const ScanState& s,
-                                                       uint64_t count) const {
+  std::shared_ptr<duckdb::DictionaryEntry> NewLists(const ScanState& s,
+                                                    uint64_t count) const {
     const auto n = static_cast<duckdb::idx_t>(count + 1);
     auto dictionary =
       s.ctx->MergeRead()
         ? duckdb::DictionaryVector::CreateReusableDictionary(_type, n)
-        : duckdb::make_buffer<duckdb::DictionaryEntry>(
-            duckdb::Vector{_type, n});
+        : std::make_shared<duckdb::DictionaryEntry>(duckdb::Vector{_type, n});
     duckdb::FlatVector::ValidityMutable(dictionary->data).SetInvalid(0);
     duckdb::FlatVector::GetDataMutable<duckdb::list_entry_t>(
       dictionary->data)[0] = duckdb::list_entry_t{0, 0};

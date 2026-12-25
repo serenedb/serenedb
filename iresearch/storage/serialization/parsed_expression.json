@@ -375,6 +375,9 @@
     ],
     "constructor": [
       "type"
+    ],
+    "finalize_deserialization": [
+      "result->VerifyChildCount();"
     ]
   },
   {

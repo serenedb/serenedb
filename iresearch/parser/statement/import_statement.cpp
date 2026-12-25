@@ -9,8 +9,7 @@ ImportStatement::ImportStatement(std::string directory_p)
     : SQLStatement(StatementType::IMPORT_STATEMENT), directory(std::move(directory_p)) {
 }
 
-ImportStatement::ImportStatement(const ImportStatement &other) : SQLStatement(other), directory(other.directory) {
-}
+ImportStatement::ImportStatement(const ImportStatement &other) = default;
 
 std::unique_ptr<SQLStatement> ImportStatement::Copy() const {
 	return std::unique_ptr<ImportStatement>(new ImportStatement(*this));

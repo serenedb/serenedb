@@ -279,8 +279,7 @@ void SecuritySnapshot::Install(std::vector<Role> roles_p) {
 	}
 }
 
-SecuritySnapshot::~SecuritySnapshot() {
-}
+SecuritySnapshot::~SecuritySnapshot() = default;
 
 std::shared_ptr<const SecuritySnapshot> SecuritySnapshot::Build(Catalog &catalog, CatalogTransaction transaction) {
 	irs::containers::NodeHashMap<idx_t, Node> nodes;

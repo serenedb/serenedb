@@ -86,8 +86,7 @@ LogManager::LogManager(DatabaseInstance &db, LogConfig config_p)
 	log_storage = std::make_unique<InMemoryLogStorage>(db);
 }
 
-LogManager::~LogManager() {
-}
+LogManager::~LogManager() = default;
 
 void LogManager::Initialize() {
 	LoggingContext context(LogContextScope::DATABASE);
@@ -102,7 +101,7 @@ LogManager &LogManager::Get(ClientContext &context) {
 
 RegisteredLoggingContext LogManager::RegisterLoggingContextInternal(LoggingContext &context) {
 	auto id = next_registered_logging_context_index.fetch_add(1, std::memory_order_relaxed);
-	if (id == NumericLimits<idx_t>::Maximum()) {
+	if (id == std::numeric_limits<idx_t>::max()) {
 		throw InternalException("Ran out of available log context ids.");
 	}
 	return {id, context};
@@ -194,13 +193,6 @@ void LogManager::SetLogStorageInternal(DatabaseInstance &db, const std::string &
 
 	if (config.storage == storage_name_to_lower) {
 		return;
-	}
-
-	if (storage_name_to_lower == LogConfig::FILE_STORAGE_NAME) {
-		auto &fs = FileSystem::GetFileSystem(db);
-		if (fs.SubSystemIsDisabled(LocalFileSystem().GetName())) {
-			throw InvalidConfigurationException("Can not enable file logging with the LocalFileSystem disabled");
-		}
 	}
 
 	// Flush the old storage, we are going to replace it.

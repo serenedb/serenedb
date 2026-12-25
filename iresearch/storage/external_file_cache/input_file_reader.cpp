@@ -1,6 +1,7 @@
 #include "iresearch/storage/external_file_cache/input_file_reader.hpp"
 
-#include "iresearch/common/limits.hpp"
+#include <limits>
+
 
 namespace duckdb {
 
@@ -8,14 +9,14 @@ InputFileReader::Block &InputFileReader::GetBlock() {
 	if (!block) {
 		block = std::make_unique<Block>();
 		// a reader that names no end may read up to the end of the file
-		ahead.Arm(Position(), NumericLimits<idx_t>::Maximum(), 0);
+		ahead.Arm(Position(), std::numeric_limits<idx_t>::max(), 0);
 	}
 	return *block;
 }
 
 void InputFileReader::NameEnd(idx_t until, ReadAheadSteps steps) {
 	auto &pinned = GetBlock();
-	pinned.next = NumericLimits<idx_t>::Maximum();
+	pinned.next = std::numeric_limits<idx_t>::max();
 	pinned.scans = steps == ReadAheadSteps::SCANNING;
 	// the steps of a user start with what they ask of a mapped file, a reader with the blocks it asks for
 	ahead.Arm(Position(), until, steps == ReadAheadSteps::NONE ? 0 : InputFile::HINT_CHUNK);
@@ -25,10 +26,10 @@ void InputFileReader::ReadAhead(Block &pinned, idx_t number, bool exact) {
 	const auto &blocks = file->Blocks();
 	const auto block_size = blocks.BlockSize();
 	const auto behind = blocks.BlockStart(number + 1);
-	const bool named = ahead.Stop() != NumericLimits<idx_t>::Maximum();
+	const bool named = ahead.Stop() != std::numeric_limits<idx_t>::max();
 	// what is asked for with the block
 	FileRange range;
-	if (pinned.next == NumericLimits<idx_t>::Maximum()) {
+	if (pinned.next == std::numeric_limits<idx_t>::max()) {
 		// a reader that named its end reads past its first block: a second request for the next one costs more
 		// than its bytes in the first
 		if (named && behind < ahead.Stop()) {

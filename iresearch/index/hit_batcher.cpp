@@ -51,7 +51,7 @@ HitBatcher::HitBatcher(std::span<const ColumnstoreProjection> projections,
     _pk_field_id{pk_field_id},
     _track_scores{track_scores},
     _prefetch{prefetch} {
-  _sel_data = duckdb::make_buffer<duckdb::SelectionData>(STANDARD_VECTOR_SIZE);
+  _sel_data = std::make_shared<duckdb::SelectionData>(STANDARD_VECTOR_SIZE);
   _sel.Initialize(_sel_data);
 }
 

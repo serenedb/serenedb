@@ -14,6 +14,7 @@
 #include "fast_float/fast_float.h"
 #include "fmt/compile.h"
 
+#include <absl/base/internal/endian.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/escaping.h>
 #include <absl/strings/str_cat.h>
@@ -23,38 +24,6 @@
 // Internals
 //----------------------------------------------------------------------------------------------------------------------
 namespace duckdb {
-
-static inline VertexXY BSwap(const VertexXY &v) {
-	VertexXY result;
-	result.x = BSwap(v.x);
-	result.y = BSwap(v.y);
-	return result;
-}
-
-static inline VertexXYZ BSwap(const VertexXYZ &v) {
-	VertexXYZ result;
-	result.x = BSwap(v.x);
-	result.y = BSwap(v.y);
-	result.z = BSwap(v.z);
-	return result;
-}
-
-static inline VertexXYM BSwap(const VertexXYM &v) {
-	VertexXYM result;
-	result.x = BSwap(v.x);
-	result.y = BSwap(v.y);
-	result.m = BSwap(v.m);
-	return result;
-}
-
-static inline VertexXYZM BSwap(const VertexXYZM &v) {
-	VertexXYZM result;
-	result.x = BSwap(v.x);
-	result.y = BSwap(v.y);
-	result.z = BSwap(v.z);
-	result.m = BSwap(v.m);
-	return result;
-}
 
 namespace {
 
@@ -68,8 +37,7 @@ public:
 		if (pos + sizeof(T) > end) {
 			throw InvalidInputException("Writing beyond end of binary data at position %zu", pos - beg);
 		}
-		auto le_value = BSwapIfBE(value);
-		memcpy(pos, &le_value, sizeof(T));
+		absl::little_endian::Store(pos, value);
 		pos += sizeof(T);
 	}
 
@@ -1219,7 +1187,7 @@ static uint32_t ParseVerticesInternal(WKBReader &reader, GeometryExtent &extent,
 	// Issue a single .Reserve() for all vertices, to minimize bounds checking overhead
 	const auto ptr = const_data_ptr_cast(reader.Reserve(vert_count * sizeof(VERTEX_TYPE)));
 	for (uint32_t vert_idx = 0; vert_idx < vert_count; vert_idx++) {
-		const auto vertex = LoadLE<VERTEX_TYPE>(ptr + vert_idx * sizeof(VERTEX_TYPE));
+		const auto vertex = Load<VERTEX_TYPE>(ptr + vert_idx * sizeof(VERTEX_TYPE));
 		if (check_nan && vertex.AllNan()) {
 			continue;
 		}

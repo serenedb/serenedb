@@ -657,9 +657,7 @@ bool MultiColumnDead(duckdb::ClientContext& context, RowGroupChecks& checks,
       });
     }
     if (irs::ZoneDead(duckdb::ExpressionFilter::CheckExpressionStatistics(
-          context, *check.filter->expr,
-          duckdb::array_ptr<const duckdb::BaseStatistics>(
-            check.stats.data(), check.stats.size())))) {
+          context, *check.filter->expr, check.stats))) {
       return true;
     }
   }

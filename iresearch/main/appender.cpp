@@ -37,8 +37,7 @@ BaseAppender::BaseAppender(Allocator &allocator_p, std::vector<LogicalType> type
 	InitializeChunk();
 }
 
-BaseAppender::~BaseAppender() {
-}
+BaseAppender::~BaseAppender() = default;
 
 void BaseAppender::Destructor() {
 	if (Exception::UncaughtException()) {

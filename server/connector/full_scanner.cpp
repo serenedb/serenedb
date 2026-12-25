@@ -49,7 +49,7 @@ FullScanner::FullScanner(
   irs::ColFilterStateCache& states, bool share_payloads)
   : _ctx{std::make_shared<irs::ReadContext>(segment.Base().Reader())},
     _context{context} {
-  _sel_data = duckdb::make_buffer<duckdb::SelectionData>(STANDARD_VECTOR_SIZE);
+  _sel_data = std::make_shared<duckdb::SelectionData>(STANDARD_VECTOR_SIZE);
   _sel.Initialize(_sel_data);
   _multi.reserve(multi.size());
   for (const auto& check : multi) {
@@ -218,9 +218,7 @@ uint64_t FullScanner::MultiDeadUntil(uint64_t row) {
       }
     }
     if (irs::ZoneDead(duckdb::ExpressionFilter::CheckExpressionStatistics(
-          *_context, *multi.filter->expr,
-          duckdb::array_ptr<const duckdb::BaseStatistics>(
-            multi.stats.data(), multi.stats.size())))) {
+          *_context, *multi.filter->expr, multi.stats))) {
       dead_end = std::max(dead_end, end);
     } else {
       multi.live_begin = row;

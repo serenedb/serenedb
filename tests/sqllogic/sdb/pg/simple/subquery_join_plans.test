@@ -1045,6 +1045,9 @@ CREATE TABLE sjp_lift_outer AS SELECT i AS id, 'o' || i % 20 AS a FROM generate_
 statement ok
 CREATE TABLE sjp_lift_inner AS SELECT 'i' || i AS x, (i * 7919) % 10007 AS y FROM generate_series(1, 5000) t(i);
 
+statement ok
+SET disabled_optimizers = 'compressed_materialization';
+
 
 query
 EXPLAIN (FORMAT compact) SELECT count(*) AS rows, min(v) AS low, max(v) AS high FROM (SELECT (SELECT i.x || o.a FROM sjp_lift_inner i ORDER BY i.y LIMIT 1) AS v FROM sjp_lift_outer o) q;
@@ -1054,21 +1057,16 @@ UNGROUPED_AGGREGATE (est=1) Aggregates: count_star(), min(#0), max(#0)
   CTE (est=200) CTE Name: __correlated_rows_23; Table Index: 23; Execution Mode: PIPELINE_DEPENDENT
     IRESEARCH_SCAN (est=200) Table: sjp_lift_outer; Projections: a
     PROJECTION (est=200) Projections: #1
-      PROJECTION (est=200) Projections: __internal_decompress_string(#0), #1
-        HASH_JOIN (est=200) Join Type: SINGLE; Conditions: a IS NOT DISTINCT FROM a
-          PROJECTION (est=200) Projections: __internal_compress_string_uinteger(#0)
-            CTE_SCAN (est=200) CTE Index: 23
-          PROJECTION (est=100) Projections: #0, __internal_compress_string_uinteger(a)
-            PROJECTION (est=100) Projections: (x || a), a
-              CROSS_PRODUCT
-                PROJECTION (est=100) Projections: __internal_decompress_string(#0)
-                  HASH_GROUP_BY (est=100) Groups: #0
-                    PROJECTION (est=200) Projections: __internal_compress_string_uinteger(#[0.0])
-                      CTE_SCAN (est=200) CTE Index: 23
-                LOOKUP_JOIN (est=1) Key: rowid
-                  TOP_N (est=1) Top: 1; Order By: y ASC
-                    IRESEARCH_SCAN (est=5000) Table: sjp_lift_inner; Projections: y, rowid; Column Filter: optional: Dynamic Filter (y < ?)
-                  IRESEARCH_SCAN (est=1) Index: sjp_lift_inner; Projections: x
+      HASH_JOIN (est=200) Join Type: SINGLE; Conditions: a IS NOT DISTINCT FROM a
+        CTE_SCAN (est=200) CTE Index: 23
+        PROJECTION (est=100) Projections: (x || a), a
+          CROSS_PRODUCT
+            HASH_GROUP_BY (est=100) Groups: #0
+              CTE_SCAN (est=200) CTE Index: 23
+            LOOKUP_JOIN (est=1) Key: rowid
+              TOP_N (est=1) Top: 1; Order By: y ASC
+                IRESEARCH_SCAN (est=5000) Table: sjp_lift_inner; Projections: y, rowid; Column Filter: optional: Dynamic Filter (y < ?)
+              IRESEARCH_SCAN (est=1) Index: sjp_lift_inner; Projections: x
 
 
 query

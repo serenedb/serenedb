@@ -267,13 +267,10 @@ UNGROUPED_AGGREGATE (est=1) Aggregates: count_star(), sum_no_overflow(#0)
         HASH_JOIN (est=4000) Join Type: INNER; Conditions: k IS NOT DISTINCT FROM k, name IS NOT DISTINCT FROM name
           CTE_SCAN (est=20000) CTE Index: 17
           FILTER (est=2000) Expression: regexp_matches(name, '(m|n)[a-z ]+(1|7)[0-9]*$')
-            PROJECTION (est=10000) Projections: CAST(#0 AS INTEGER), #1
-              HASH_GROUP_BY (est=10000) Groups: #0, #1
-                PROJECTION (est=20000) Projections: CAST(#[0.0] AS TINYINT), #[0.1]
-                  CTE_SCAN (est=20000) CTE Index: 17
-        PROJECTION (est=100) Projections: #0, #1, CAST(#1 AS INTEGER)
-          PROJECTION (est=100) Projections: #0, CAST(#1 AS TINYINT)
-            IRESEARCH_SCAN (est=100) Table: fpp_inner; Projections: id_text, v
+            HASH_GROUP_BY (est=10000) Groups: #0, #1
+              PROJECTION (est=20000) Projections: #[0.0], #[0.1]
+                CTE_SCAN (est=20000) CTE Index: 17
+        IRESEARCH_SCAN (est=100) Table: fpp_inner; Projections: id_text, v
 
 
 query

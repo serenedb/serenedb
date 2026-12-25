@@ -152,7 +152,7 @@ SELECT currval('target_calls');
 1000
 
 # Exercise the same result contracts when individual optimizer passes are disabled.
-foreach disabled cte_filter_pusher filter_pushdown cte_inlining domain_elimination
+foreach disabled cte_filter_pusher filter_pushdown cte_inlining
 
 statement ok
 SET disabled_optimizers='${disabled}';
@@ -168,6 +168,24 @@ SELECT count(*), sum(x), max(x) FROM nested_updates WHERE selected;
 6	2	3
 
 endloop
+
+onlyif serenedb
+statement ok
+SET disabled_optimizers='domain_elimination';
+
+skipif serenedb
+statement ok
+SET disabled_optimizers='deliminator';
+
+query
+SELECT count(*), sum(x), max(x) FROM nested_walk WHERE selected;
+----
+6	74	53
+
+query
+SELECT count(*), sum(x), max(x) FROM nested_updates WHERE selected;
+----
+6	2	3
 
 statement ok
 RESET disabled_optimizers;

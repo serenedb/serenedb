@@ -191,11 +191,18 @@ statement ok
 INSERT INTO joined_keys VALUES (1);
 
 
+skipif postgres
 query
 SELECT * FROM (SELECT a.v, count(*) AS c FROM failing_texts a, joined_keys b WHERE a.k + b.k = 2 GROUP BY a.v) s WHERE v::INT > 5;
 ----
 v	c
 10	1
+
+onlyif postgres
+query error
+SELECT * FROM (SELECT a.v, count(*) AS c FROM failing_texts a, joined_keys b WHERE a.k + b.k = 2 GROUP BY a.v) s WHERE v::INT > 5;
+----
+db error: ERROR: invalid input syntax for type integer: "x"
 
 
 statement ok

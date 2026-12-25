@@ -20,39 +20,15 @@
 
 #pragma once
 
-#include <cstdint>
-#include <string>
-#include <string_view>
-#include <vector>
+#include <memory>
 
-#include "iresearch/utils/default_init_allocator.hpp"
+#include "iresearch/planner/expression/bound_function_expression.hpp"
 
-namespace irs {
+namespace duckdb {
 
-double JaroSimilarity(std::string_view s1, std::string_view s2,
-                      double score_cutoff = 0);
-
-double JaroWinklerSimilarity(std::string_view s1, std::string_view s2,
-                             double score_cutoff = 0);
-
-class JaroPattern {
- public:
-  explicit JaroPattern(std::string pattern);
-
-  double Jaro(std::string_view text, double score_cutoff) const;
-
-  double JaroWinkler(std::string_view text, double score_cutoff) const;
-
- private:
-  std::u32string_view CodePointView() const noexcept;
-
-  template<typename F>
-  double Match(std::string_view text, F&& f) const;
-
-  std::string _bytes;
-  std::vector<uint64_t> _masks;
-  ScratchVector<char32_t> _code_points;
-  bool _ascii;
+struct DistanceCheck {
+  static std::unique_ptr<Expression> TryCreate(
+    BoundFunctionExpression& comparison);
 };
 
-}  // namespace irs
+}  // namespace duckdb

@@ -19,6 +19,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/ascii.h>
 
 #include "iresearch/common/enums/date_part_specifier.hpp"
 #include "iresearch/common/error_data.hpp"
@@ -511,6 +512,28 @@ namespace {
 
 struct StrfTimeInspector : public StrfTimeFormat {
 	using StrfTimeFormat::specifiers;
+
+	void AddTo(LabelText &label) const {
+		for (idx_t i = 0; i < specifiers.size(); i++) {
+			label.AddConstant(literals[i]);
+			switch (specifiers[i]) {
+			case StrTimeSpecifier::ABBREVIATED_MONTH_NAME:
+			case StrTimeSpecifier::FULL_MONTH_NAME:
+			case StrTimeSpecifier::ABBREVIATED_WEEKDAY_NAME:
+			case StrTimeSpecifier::FULL_WEEKDAY_NAME:
+			case StrTimeSpecifier::AM_PM:
+				label.AddName();
+				break;
+			case StrTimeSpecifier::YEAR_DECIMAL:
+			case StrTimeSpecifier::YEAR_ISO:
+				label.AddNumber(false);
+				break;
+			default:
+				label.AddNumber(!absl::c_linear_search(var_length_specifiers, specifiers[i]));
+			}
+		}
+		label.AddConstant(literals.back());
+	}
 };
 
 } // namespace
@@ -539,17 +562,31 @@ constexpr TruncationLevel TRUNCATION_LEVELS[] = {
 
 } // namespace
 
+void LabelText::AddConstant(std::string_view text) {
+	_follows_free_number &= absl::c_all_of(text, absl::ascii_isdigit);
+}
+
+void LabelText::AddName() {
+	_follows_free_number = false;
+}
+
+void LabelText::AddNumber(bool has_fixed_width) {
+	_reads_one_way &= has_fixed_width || !_follows_free_number;
+	_follows_free_number |= !has_fixed_width;
+}
+
 void DateCoordinates::Raise(Level level) {
 	if (level > finest) {
 		finest = level;
 	}
 }
 
-bool DateCoordinates::AddFormat(const std::string &format_string) {
+bool DateCoordinates::AddFormat(const std::string &format_string, LabelText &label) {
 	StrfTimeInspector format;
 	if (!StrTimeFormat::ParseFormatSpecifier(format_string, format).empty()) {
 		return false;
 	}
+	format.AddTo(label);
 	for (const auto specifier : format.specifiers) {
 		switch (specifier) {
 		case StrTimeSpecifier::YEAR_DECIMAL:
@@ -747,7 +784,8 @@ bool TimeOfDayGrid(int64_t width, int64_t anchor) {
 
 bool TryGetTimeOfDayWidth(const std::string &format_string, int64_t &width) {
 	DateCoordinates coordinates;
-	if (!coordinates.AddFormat(format_string) || !coordinates.TimeOfDayOnly()) {
+	LabelText label;
+	if (!coordinates.AddFormat(format_string, label) || !label.ReadsOneWay() || !coordinates.TimeOfDayOnly()) {
 		return false;
 	}
 	switch (coordinates.finest) {
@@ -774,7 +812,8 @@ bool TryGetTimeOfDayWidth(const std::string &format_string, int64_t &width) {
 bool TryGetStrfTimeGranularity(const std::string &format_string, bool sub_day_constant, DatePartSpecifier &part,
                                bool &two_digit_year) {
 	DateCoordinates coordinates;
-	if (!coordinates.AddFormat(format_string)) {
+	LabelText label;
+	if (!coordinates.AddFormat(format_string, label) || !label.ReadsOneWay()) {
 		return false;
 	}
 	two_digit_year = coordinates.two_digit_year;

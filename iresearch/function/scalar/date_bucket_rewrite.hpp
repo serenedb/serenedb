@@ -152,6 +152,21 @@ protected:
 	int64_t max_bucket;
 };
 
+class LabelText {
+public:
+	void AddConstant(std::string_view text);
+	void AddName();
+	void AddNumber(bool has_fixed_width);
+
+	bool ReadsOneWay() const {
+		return _reads_one_way;
+	}
+
+private:
+	bool _follows_free_number = false;
+	bool _reads_one_way = true;
+};
+
 struct DateCoordinates {
 	enum class Level : uint8_t {
 		NONE,
@@ -184,7 +199,7 @@ struct DateCoordinates {
 	bool second = false;
 	bool two_digit_year = false;
 
-	bool AddFormat(const std::string &format);
+	bool AddFormat(const std::string &format, LabelText &label);
 	bool AddPart(DatePartSpecifier part);
 	bool TryResolve(bool sub_day_constant, DatePartSpecifier &part) const;
 	bool TimeOfDayOnly() const;

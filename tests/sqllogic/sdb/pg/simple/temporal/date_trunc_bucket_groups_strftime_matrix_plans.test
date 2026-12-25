@@ -58,3 +58,18 @@ QUERY PLAN
 HASH_GROUP_BY (est=750) Groups: #0; Aggregates: count_star()
   PROJECTION (est=1501) Projections: m
     IRESEARCH_SCAN (est=1501) Table: tb; Projections: ts
+
+query
+EXPLAIN (FORMAT compact) SELECT strftime(ts, '%Y%m%d') AS l, count(*) AS c FROM tb GROUP BY 1;
+----
+?
+
+query
+EXPLAIN (FORMAT compact) SELECT strftime(ts, '%Y%-m%-d') AS l, count(*) AS c FROM tb GROUP BY 1;
+----
+?
+
+query
+EXPLAIN (FORMAT compact) SELECT strftime(ts, '%-H%-M') AS l, count(*) AS c FROM tb GROUP BY 1;
+----
+?

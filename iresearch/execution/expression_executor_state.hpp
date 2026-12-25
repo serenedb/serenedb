@@ -93,6 +93,17 @@ private:
 	std::string failed_input_dictionary_id;
 };
 
+struct UndecidedRows {
+	explicit UndecidedRows(const Expression &expr);
+
+	idx_t Select(const Vector &decided, const SelectionVector *sel, idx_t count);
+
+	const bool deciding_value;
+	std::vector<bool> guarded;
+	SelectionVector input;
+	SelectionVector positions;
+};
+
 struct ExpressionExecutorState {
 	ExpressionExecutorState();
 

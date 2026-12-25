@@ -13,6 +13,8 @@
 
 #include "iresearch/common/case_insensitive_map.hpp"
 
+#include <ranges>
+
 namespace duckdb {
 
 namespace {
@@ -29,7 +31,7 @@ struct ExpressionCosts {
 	}
 };
 
-std::vector<ExpressionCosts> ReorderAlways(std::vector<std::unique_ptr<Expression>> &expressions) {
+std::vector<ExpressionCosts> ReorderAlways(std::span<std::unique_ptr<Expression>> expressions) {
 	std::vector<ExpressionCosts> expression_costs;
 	expression_costs.reserve(expressions.size());
 	for (auto &expr : expressions) {
@@ -40,7 +42,7 @@ std::vector<ExpressionCosts> ReorderAlways(std::vector<std::unique_ptr<Expressio
 	return expression_costs;
 }
 
-std::vector<ExpressionCosts> ReorderSafe(std::vector<std::unique_ptr<Expression>> &expressions) {
+std::vector<ExpressionCosts> ReorderSafe(std::span<std::unique_ptr<Expression>> expressions) {
 	std::vector<ExpressionCosts> expression_costs;
 	expression_costs.reserve(expressions.size());
 	idx_t block = 0;
@@ -58,7 +60,7 @@ std::vector<ExpressionCosts> ReorderSafe(std::vector<std::unique_ptr<Expression>
 	return expression_costs;
 }
 
-std::vector<ExpressionCosts> ReorderFast(std::vector<std::unique_ptr<Expression>> &expressions) {
+std::vector<ExpressionCosts> ReorderFast(std::span<std::unique_ptr<Expression>> expressions) {
 	std::vector<idx_t> costs(expressions.size());
 	std::vector<idx_t> non_failing;
 	std::vector<std::pair<idx_t, idx_t>> failing;
@@ -118,11 +120,16 @@ void ExpressionHeuristics::VisitOperator(LogicalOperator &op) {
 
 std::unique_ptr<Expression> ExpressionHeuristics::VisitReplace(BoundConjunctionExpression &expr,
                                                           std::unique_ptr<Expression> *expr_ptr) {
-	ReorderExpressions(expr.GetChildrenMutable());
+	const auto sortable = [](const std::unique_ptr<Expression> &left, const std::unique_ptr<Expression> &right) {
+		return !left->IsVolatile() && !right->IsVolatile();
+	};
+	for (auto operands : expr.GetChildrenMutable() | std::views::chunk_by(sortable)) {
+		ReorderExpressions(operands);
+	}
 	return nullptr;
 }
 
-void ExpressionHeuristics::ReorderExpressions(std::vector<std::unique_ptr<Expression>> &expressions) {
+void ExpressionHeuristics::ReorderExpressions(std::span<std::unique_ptr<Expression>> expressions) {
 	for (auto &expr : expressions) {
 		if (ExpressionBarrier::Contains(*expr)) {
 			return;

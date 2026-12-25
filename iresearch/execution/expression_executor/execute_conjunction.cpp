@@ -10,8 +10,26 @@
 
 namespace duckdb {
 
+bool ExpressionExecutor::ExecuteUndecided(ExpressionState &state, idx_t operand, UndecidedRows &rows,
+                                          const Vector &decided, const SelectionVector *sel, idx_t count) {
+	auto &operand_state = *state.child_states[operand];
+	auto &result = state.intermediate_chunk.data[operand];
+	const auto undecided = rows.guarded[operand] ? rows.Select(decided, sel, count) : count;
+	if (undecided == 0) {
+		return false;
+	}
+	if (undecided == count) {
+		Execute(operand_state.expr, &operand_state, sel, count, result);
+		return true;
+	}
+	Execute(operand_state.expr, &operand_state, &rows.input, undecided, result);
+	result.Slice(rows.positions, count);
+	return true;
+}
+
 struct ConjunctionState : public ExpressionState {
-	ConjunctionState(const Expression &expr, ExpressionExecutorState &root) : ExpressionState(expr, root) {
+	ConjunctionState(const Expression &expr, ExpressionExecutorState &root)
+	    : ExpressionState(expr, root), undecided(expr) {
 		if (HasContext()) {
 			adaptive_filter = std::make_unique<AdaptiveFilter>(expr, Settings::Get<FilterReorderSetting>(GetContext()));
 			adaptive_filter->SetLogger(GetContext().logger);
@@ -35,6 +53,7 @@ struct ConjunctionState : public ExpressionState {
 	}
 
 	std::unique_ptr<AdaptiveFilter> adaptive_filter;
+	UndecidedRows undecided;
 
 private:
 	SelectionVector temp_true;
@@ -58,34 +77,30 @@ std::unique_ptr<ExpressionState> ExpressionExecutor::InitializeState(const Bound
 	return std::move(result);
 }
 
-void ExpressionExecutor::Execute(const BoundConjunctionExpression &expr, ExpressionState *state,
+void ExpressionExecutor::Execute(const BoundConjunctionExpression &expr, ExpressionState *state_p,
                                  const SelectionVector *sel, idx_t count, Vector &result) {
-	// execute the children
-	state->intermediate_chunk.Reset();
+	auto &state = state_p->Cast<ConjunctionState>();
+	auto &chunk = state.intermediate_chunk;
+	chunk.Reset();
 	const auto child_count = expr.GetChildren().size();
-	for (idx_t i = 0; i < child_count; i++) {
-		auto &current_result = state->intermediate_chunk.data[i];
-		Execute(*expr.GetChildren()[i], state->child_states[i].get(), sel, count, current_result);
-		if (i == 0) {
-			// move the result
-			result.Reference(current_result);
-		} else {
-			const auto scratch = child_count + i % 2;
-			state->intermediate_chunk.ResetColumn(scratch);
-			auto &intermediate = state->intermediate_chunk.data[scratch];
-			// AND/OR together
-			switch (expr.GetExpressionType()) {
-			case ExpressionType::CONJUNCTION_AND:
-				VectorOperations::And(current_result, result, intermediate);
-				break;
-			case ExpressionType::CONJUNCTION_OR:
-				VectorOperations::Or(current_result, result, intermediate);
-				break;
-			default:
-				throw InternalException("Unknown conjunction type!");
-			}
-			result.Reference(intermediate);
+	Execute(*expr.GetChildren()[0], state.child_states[0].get(), sel, count, chunk.data[0]);
+	result.Reference(chunk.data[0]);
+	for (idx_t i = 1; i < child_count && ExecuteUndecided(state, i, state.undecided, result, sel, count); i++) {
+		const auto scratch = child_count + i % 2;
+		chunk.ResetColumn(scratch);
+		auto &intermediate = chunk.data[scratch];
+		// AND/OR together
+		switch (expr.GetExpressionType()) {
+		case ExpressionType::CONJUNCTION_AND:
+			VectorOperations::And(chunk.data[i], result, intermediate);
+			break;
+		case ExpressionType::CONJUNCTION_OR:
+			VectorOperations::Or(chunk.data[i], result, intermediate);
+			break;
+		default:
+			throw InternalException("Unknown conjunction type!");
 		}
+		result.Reference(intermediate);
 	}
 }
 

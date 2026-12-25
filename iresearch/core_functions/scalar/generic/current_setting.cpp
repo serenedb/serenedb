@@ -129,6 +129,7 @@ ScalarFunction CurrentSettingFun::GetFunction() {
 	fun.SetNullHandling(FunctionNullHandling::SPECIAL_HANDLING);
 	// the value of the setting can change between queries
 	fun.SetStability(FunctionStability::CONSISTENT_WITHIN_QUERY);
+	fun.SetFallible();
 	return fun;
 }
 

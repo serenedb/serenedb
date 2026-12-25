@@ -106,6 +106,7 @@ public:
 	}
 
 	static bool CapturesErrors(const Expression &expr, bool lazy_arguments = false);
+	static idx_t UnguardedChildren(const Expression &expr);
 
 private:
 	template <class F>

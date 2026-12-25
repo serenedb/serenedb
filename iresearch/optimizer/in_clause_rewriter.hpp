@@ -32,6 +32,12 @@ public:
 	static bool HasRewritableInClause(const Expression &expr);
 	std::unique_ptr<LogicalOperator> Rewrite(std::unique_ptr<LogicalOperator> op);
 	std::unique_ptr<Expression> VisitReplace(BoundOperatorExpression &expr, std::unique_ptr<Expression> *expr_ptr) override;
+
+protected:
+	void VisitExpressionChildren(Expression &expression) override;
+
+private:
+	bool guarded = false;
 };
 
 } // namespace duckdb

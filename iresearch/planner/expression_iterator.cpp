@@ -35,4 +35,18 @@ bool ExpressionIterator::CapturesErrors(const Expression &expr, bool lazy_argume
 	return AnyChild(expr, [&](const Expression &child) { return CapturesErrors(child, lazy_arguments); });
 }
 
+idx_t ExpressionIterator::UnguardedChildren(const Expression &expr) {
+	if (expr.GetExpressionClass() == ExpressionClass::BOUND_CONJUNCTION ||
+	    expr.GetExpressionClass() == ExpressionClass::BOUND_CASE ||
+	    expr.GetExpressionType() == ExpressionType::OPERATOR_COALESCE) {
+		return 1;
+	}
+	if (expr.GetExpressionType() == ExpressionType::OPERATOR_TRY ||
+	    (expr.GetExpressionClass() == ExpressionClass::BOUND_FUNCTION &&
+	     expr.Cast<BoundFunctionExpression>().Function().GetLazyArguments())) {
+		return 0;
+	}
+	return NumericLimits<idx_t>::Maximum();
+}
+
 } // namespace duckdb

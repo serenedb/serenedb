@@ -1778,8 +1778,9 @@ void RegisterPgJsonFunctions(duckdb::DatabaseInstance& db) {
   loader.AddFunction(MakeExtractFunction<kText, PathArgs::List>(
     "pg_json_extract_path_text", {JSON, texts}));
 
-  loader.AddFunction(
-    duckdb::ScalarFunction{"jsonin", {VARCHAR}, JSON, JsonInFunction});
+  duckdb::ScalarFunction json_in{"jsonin", {VARCHAR}, JSON, JsonInFunction};
+  json_in.SetFallible();
+  loader.AddFunction(std::move(json_in));
 
   loader.AddFunction(duckdb::ScalarFunction{"json_typeof",
                                             {JSON},

@@ -427,6 +427,22 @@ NULL	t	NULL	t	NULL
 NULL	f	f	NULL	NULL
 NULL	NULL	NULL	NULL	NULL
 
+# DOCS_TEST: guards
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    boxes,
+    boxes <> 0 AND 100 / boxes > 30 AS large_boxes
+FROM (VALUES (0), (3), (10)) AS orders(boxes)
+ORDER BY boxes;
+----
+boxes	large_boxes
+0	f
+3	t
+10	f
+
 # DOCS_TEST: logical_casts
 
 # DOCS_TEST_BODY

@@ -11,6 +11,8 @@
 #include "iresearch/optimizer/optimizer.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
 
+#include <span>
+
 namespace duckdb {
 class TableFilterSet;
 class TableFilter;
@@ -27,7 +29,7 @@ public:
 	//! Search for filters to be reordered
 	std::unique_ptr<LogicalOperator> Rewrite(std::unique_ptr<LogicalOperator> op);
 	//! Reorder the expressions of a filter
-	void ReorderExpressions(std::vector<std::unique_ptr<Expression>> &expressions);
+	void ReorderExpressions(std::span<std::unique_ptr<Expression>> expressions);
 	//! Return the cost of an expression
 	static idx_t Cost(const Expression &expr);
 	static idx_t Cost(const TableFilter &filter);

@@ -333,7 +333,7 @@ TEST_F(LookupTest, AnotherCurrentPlaceNeedsConnect) {
 TEST_F(LookupTest, OtherSets) {
   const auto names = With("public, sales");
   EXPECT_EQ(Any(names, NameSet::Types, "mood"), "shop.public.mood");
-  EXPECT_EQ(Any(names, NameSet::Types, "_mood"), "shop.public.mood");
+  EXPECT_EQ(Any(names, NameSet::Types, "_mood"), "-");
   EXPECT_EQ(Any(names, NameSet::Types, "orders"), "shop.public.orders");
   EXPECT_EQ(Any(names, NameSet::Dictionaries, "words"), "shop.sales.words");
   EXPECT_EQ(Any(With("public"), NameSet::Dictionaries, "words"),
@@ -348,6 +348,24 @@ TEST_F(LookupTest, OtherSets) {
   EXPECT_EQ(Any(names, NameSet::Roles, "alice"), "alice");
   EXPECT_EQ(Any(names, NameSet::Roles, "pg_read_all_data"), "pg_read_all_data");
   EXPECT_EQ(Any(names, NameSet::Tablespaces, "pg_default"), "pg_default");
+}
+
+TEST_F(LookupTest, ArraysAreNamedAfterTheirElements) {
+  const auto type = [&](std::string_view path, std::string_view text) {
+    const auto name = duckdb::QualifiedName::Parse(text);
+    const auto found = With(path).FindType({.name = name});
+    return absl::StrCat(NameOf(found.object), found.array ? "[]" : "");
+  };
+  EXPECT_EQ(type("public", "mood"), "shop.public.mood");
+  EXPECT_EQ(type("public", "_mood"), "shop.public.mood[]");
+  EXPECT_EQ(type("sales, public", "_mood"), "shop.public.mood[]");
+  EXPECT_EQ(type("sales", "public._orders"), "shop.public.orders[]");
+  EXPECT_EQ(type("sales", "_mood"), "-");
+  EXPECT_EQ(type("public", "_text"), "text[]");
+  EXPECT_EQ(type("public", "_string"), "shop.public.string[]");
+  EXPECT_EQ(type("sales", "_string"), "string[]");
+  EXPECT_EQ(type("public", "__mood"), "-");
+  EXPECT_EQ(type("public", "_"), "-");
 }
 
 TEST_F(LookupTest, BuiltinTypesThatPostgresLacksComeLast) {
@@ -375,7 +393,8 @@ TEST_F(LookupTest, FunctionsByNumberAndNamesOfArguments) {
   EXPECT_EQ(Functions(names, "f", {.count = 2, .names = b}), kSales);
   EXPECT_EQ(Functions(names, "f", {.count = 2, .names = d}), kPublicOne);
   EXPECT_EQ(Functions(names, "f", {.count = 9}), kPublicOne);
-  EXPECT_EQ(Functions(names, "f", {}), kPublicOne);
+  EXPECT_EQ(Functions(names, "f", {}),
+            absl::StrCat(kPublicOne, " ", kSales));
   EXPECT_EQ(Functions(names, "sales.f", {.count = 1}), kSales);
   EXPECT_EQ(Functions(names, "mine", {.count = 0}), "pg_temp.mine()");
   EXPECT_EQ(Functions(names, "g", {.count = 1}), "");

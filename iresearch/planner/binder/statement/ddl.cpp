@@ -41,6 +41,8 @@
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/main/settings.hpp"
 #include "iresearch/parser/expression/columnref_expression.hpp"
+#include "iresearch/parser/expression/type_expression.hpp"
+#include "iresearch/parser/parsed_expression_iterator.hpp"
 #include "iresearch/parser/statement/alter_statement.hpp"
 #include "iresearch/parser/statement/create_statement.hpp"
 #include "iresearch/planner/expression_binder/constant_binder.hpp"
@@ -230,6 +232,29 @@ FoundTarget FindRelationTarget(Binder& binder, const SoughtTarget& sought) {
               of_key ? Kind::Index : local.object->header.kind, of_key);
   Require(binder, *local.object, sought.use);
   return {.object = local.object, .part = local.part};
+}
+
+const TypeExpression* FindMissingType(const sdb::catalog::Lookup& lookup,
+                                      const LogicalType& type) {
+  const TypeExpression* missing = nullptr;
+  const auto visit = [&](this const auto& self,
+                         const ParsedExpression& part) -> void {
+    if (part.GetExpressionClass() == ExpressionClass::TYPE) {
+      const auto& named = part.Cast<TypeExpression>();
+      if (!missing && named.GetBoundType().id() == LogicalTypeId::INVALID &&
+          !lookup.FindType(Asked{.name = named.GetQualifiedName()})) {
+        missing = &named;
+      }
+    }
+    ParsedExpressionIterator::EnumerateChildren(part, self);
+  };
+  TypeVisitor::Contains(type, [&](const LogicalType& part) {
+    if (part.id() == LogicalTypeId::UNBOUND) {
+      visit(*UnboundType::GetTypeExpression(part));
+    }
+    return missing != nullptr;
+  });
+  return missing;
 }
 
 [[noreturn]] void ThrowIsArray(const Object& element,
@@ -543,8 +568,17 @@ sdb::catalog::Functions FindRoutines(Binder& binder, const SoughtTarget& sought,
   sdb::catalog::ArgumentNames arguments;
   if (sought.name.arguments) {
     types = *sought.name.arguments;
-    absl::c_for_each(
-      types, [&](LogicalType& type) { binder.BindLogicalType(type); });
+    for (auto& type : types) {
+      const auto* unknown =
+        sought.if_exists ? FindMissingType(lookup, type) : nullptr;
+      if (unknown) {
+        *missing = absl::StrCat(
+          "type \"", absl::StrJoin(unknown->GetQualifiedName().Parts(), "."),
+          "\" does not exist, skipping");
+        return {};
+      }
+      binder.BindLogicalType(type);
+    }
     arguments.types = &types;
   }
   auto found =
@@ -629,8 +663,15 @@ sdb::catalog::Functions FindRoutines(Binder& binder, const SoughtTarget& sought,
 FoundTarget FindTrigger(Binder& binder, const QualifiedName& table,
                         const Identifier& name, bool if_exists) {
   const ObjectName on{table};
-  auto found = FindTarget(
-    binder, {.type = ObjectType::Table, .name = on, .use = AclMode::Own});
+  auto found = FindTarget(binder, {
+                                    .type = ObjectType::Table,
+                                    .name = on,
+                                    .use = AclMode::Own,
+                                    .if_exists = if_exists,
+                                  });
+  if (!found.missing.empty()) {
+    return found;
+  }
   if (found.server) {
     sdb::catalog::ThrowRemoteCannot(*found.server, "have triggers");
   }

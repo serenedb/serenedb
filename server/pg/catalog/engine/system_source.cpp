@@ -319,33 +319,29 @@ void SystemScan::Collect(SystemObjects& objects,
   found.clear();
   const auto& version = names.area->version;
   const bool triggers = objects.wanted.test(Bit(Kind::Trigger));
-  const auto add = [&](const ObjectPtr& object) {
-    if (!object) {
-      return;
-    }
-    const auto kind = object->header.kind;
+  const auto add = [&](Oid oid, Kind kind) {
     if (objects.wanted.test(Bit(kind))) {
-      found.emplace_back(names.area, object.get());
+      found.emplace_back(names.area, version.Find(oid).get());
     }
     if (triggers && (kind == Kind::Table || kind == Kind::View)) {
-      version.ForEachIn(object->header.oid, NameSet::Triggers,
-                        [&](std::string_view, const ObjectPtr& trigger) {
-                          found.emplace_back(names.area, trigger.get());
-                        });
+      version.ForEachOidIn(oid, NameSet::Triggers, [&](Oid trigger, Kind) {
+        found.emplace_back(names.area, version.Find(trigger).get());
+      });
     }
   };
   if (const auto& schema = version.Find(names.scope);
       schema && schema->header.kind == Kind::Schema) {
-    add(schema);
+    add(names.scope, Kind::Schema);
   }
   for (const auto set : objects.sets) {
     if (objects.prefix.empty()) {
-      version.ForEachIn(
-        names.scope, set,
-        [&](std::string_view, const ObjectPtr& object) { add(object); });
+      version.ForEachOidIn(names.scope, set, add);
     } else {
-      version.ForEachStartingWith(names.scope, set, objects.prefix,
-                                  [&](Oid oid) { add(Holding(version, oid)); });
+      version.ForEachStartingWith(
+        names.scope, set, objects.prefix, [&](Oid oid) {
+          const auto& object = Holding(version, oid);
+          add(object->header.oid, object->header.kind);
+        });
     }
   }
   if (!objects.prefix.empty()) {

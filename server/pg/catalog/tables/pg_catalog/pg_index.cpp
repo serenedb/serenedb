@@ -46,34 +46,51 @@ constexpr SystemIndex kIndexes[] = {
 
 struct IndexRow {
   const Object& relation;
+  std::vector<int16_t>& attnums;
   const Constraint* key = nullptr;
   const Object* index = nullptr;
-  std::vector<int16_t> attnums;
-  size_t keys = 0;
+  mutable bool has_attnums = false;
 
   const catalog::IndexDefinition& Definition() const {
     return index->As<catalog::IndexDefinition>();
+  }
+  size_t Keys() const {
+    return key ? key->columns.size() : Definition().keys.size();
+  }
+  size_t Columns() const {
+    return key ? Keys() : Keys() + Definition().included.size();
+  }
+  std::span<const int16_t> Attnums() const {
+    if (!std::exchange(has_attnums, true)) {
+      if (key) {
+        attnums.assign_range(
+          AttnumsOf(relation.As<catalog::TableDefinition>(), key->columns));
+      } else {
+        attnums = IndexAttnums(*index, relation);
+      }
+    }
+    return attnums;
   }
 };
 
 template<typename T>
 constexpr auto kZeros = [](const auto& row) {
-  return std::views::repeat(T{}, static_cast<std::ptrdiff_t>(row.keys));
+  return std::views::repeat(T{}, static_cast<std::ptrdiff_t>(row.Keys()));
 };
 
 constexpr std::tuple kIndexColumns{
   Col<"indrelid">([](const auto& row) { return row.relation.header.oid; }),
-  Col<"indnatts">([](const auto& row) { return row.attnums.size(); }),
-  Col<"indnkeyatts">([](const auto& row) { return row.keys; }),
+  Col<"indnatts">([](const auto& row) { return row.Columns(); }),
+  Col<"indnkeyatts">([](const auto& row) { return row.Keys(); }),
   Col<"indkey">([](const auto& row) -> std::span<const int16_t> {
     if (row.relation.header.kind == Kind::View) {
       return {};
     }
-    return row.attnums;
+    return row.Attnums();
   }),
   Col<"indcollation">([](const auto& row) {
     const auto* table = row.relation.template If<catalog::TableDefinition>();
-    return row.attnums | std::views::take(row.keys) |
+    return row.Attnums() | std::views::take(row.Keys()) |
            std::views::transform([table](int16_t attnum) -> int64_t {
              return table && attnum != 0
                       ? DescribeColumnType(table->columns[attnum - 1].type)
@@ -139,30 +156,26 @@ class PgIndex final : public SystemTableScan<kPgIndexSql> {
     }
     for (const auto& constraint : table.constraints) {
       if (constraint.index != 0) {
-        Emit<kKey>({
-          .relation = object,
-          .key = &constraint,
-          .attnums = AttnumsOf(table, constraint.columns) |
-                     std::ranges::to<std::vector>(),
-          .keys = constraint.columns.size(),
-        });
+        Emit<kKey>(
+          {.relation = object, .attnums = _attnums, .key = &constraint});
       }
     }
   }
 
-  void Row(const Object& object, const catalog::IndexDefinition& index) {
+  void Row(const Object& object, const catalog::IndexDefinition&) {
     if (!Allows<"indexrelid">(object.header.oid) ||
         !Allows<"indrelid">(object.header.parent)) {
       return;
     }
-    const auto& relation = View().Get(object.header.parent);
     Emit<kIndex>({
-      .relation = relation,
+      .relation = View().Get(object.header.parent),
+      .attnums = _attnums,
       .index = &object,
-      .attnums = IndexAttnums(object, relation),
-      .keys = index.keys.size(),
     });
   }
+
+ private:
+  std::vector<int16_t> _attnums;
 };
 
 }  // namespace

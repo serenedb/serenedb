@@ -99,18 +99,25 @@ class CatalogVersion final {
   }
 
   template<typename Each>
-  void ForEachIn(Oid scope, NameSet set, Each&& each) const {
+  void ForEachOidIn(Oid scope, NameSet set, Each&& each) const {
     _names.ForEachFrom(NameView{scope, set, {}},
                        [&](const NameKey& key, Named named) {
                          if (key.scope != scope || key.set != set) {
                            return false;
                          }
-                         if (named.own) {
-                           const auto& object = Find(named.oid);
-                           each(std::string_view{object->header.name}, object);
+                         if (named.kind != Kind::None) {
+                           each(named.oid, named.kind);
                          }
                          return true;
                        });
+  }
+
+  template<typename Each>
+  void ForEachIn(Oid scope, NameSet set, Each&& each) const {
+    ForEachOidIn(scope, set, [&](Oid oid, Kind) {
+      const auto& object = Find(oid);
+      each(std::string_view{object->header.name}, object);
+    });
   }
 
   template<typename Each>
@@ -186,7 +193,7 @@ class CatalogVersion final {
   struct Empty {};
   struct Named {
     Oid oid = 0;
-    bool own = false;
+    Kind kind = Kind::None;
   };
   struct Change {
     Oid oid = 0;

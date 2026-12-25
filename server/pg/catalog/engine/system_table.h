@@ -21,6 +21,7 @@
 #pragma once
 
 #include <absl/algorithm/container.h>
+#include <absl/base/optimization.h>
 #include <absl/container/inlined_vector.h>
 
 #include <algorithm>
@@ -1103,8 +1104,13 @@ class SystemCursor<SystemObjects> final {
     while (true) {
       const std::span<const SystemFound> found{_objects.found};
       for (; _next < found.size(); ++_next) {
-        if (_next + kPrefetchAhead < found.size()) {
-          __builtin_prefetch(found[_next + kPrefetchAhead].object);
+        if (const auto far = _next + 2 * kPrefetchAhead; far < found.size()) {
+          const auto* object = reinterpret_cast<const char*>(found[far].object);
+          __builtin_prefetch(object);
+          __builtin_prefetch(object + ABSL_CACHELINE_SIZE);
+        }
+        if (const auto near = _next + kPrefetchAhead; near < found.size()) {
+          __builtin_prefetch(found[near].object->definition.get());
         }
         if (table.Step([&] { Visit(table, found[_next]); })) {
           return true;

@@ -395,8 +395,10 @@ std::shared_ptr<const CatalogVersion> CatalogVersion::Changed(
           object ? object->header.name
                  : next->Find(next->ObjectOfPart(name.oid))->header.name);
       }
-      const bool own = object && SetOf(object->header.kind) == name.key.set;
-      next->_names.Put(std::move(name.key), {name.oid, own});
+      const auto kind = object && SetOf(object->header.kind) == name.key.set
+                          ? object->header.kind
+                          : Kind::None;
+      next->_names.Put(std::move(name.key), {name.oid, kind});
     });
 
   std::vector<ReferenceKey> old_references;

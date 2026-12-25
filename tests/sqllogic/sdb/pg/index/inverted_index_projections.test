@@ -1,0 +1,138 @@
+# A query over a view or a subquery of an index answers as on the index itself.
+
+statement ok
+CREATE TABLE prj (id INTEGER PRIMARY KEY, tag VARCHAR, kind VARCHAR, n INTEGER, txt VARCHAR);
+
+statement ok
+CREATE INDEX prj_idx ON prj USING inverted (id, tag, kind, n) INCLUDE (txt);
+
+statement ok
+INSERT INTO prj VALUES
+  (1, 'a', 'x', 10, '1'), (2, 'a', 'y', 20, '2'), (3, 'b', 'x', 30, 'none'),
+  (4, 'a', NULL, 40, '4'), (5, NULL, 'x', 50, '5'), (6, 'c', 'z', 60, '6');
+
+statement ok
+CREATE VIEW prj_v AS SELECT *, BM25(prj_idx.tableoid) AS s FROM prj_idx;
+
+statement ok
+CREATE VIEW prj_nested AS SELECT kind AS k, tag AS t, id AS i, s AS r FROM prj_v;
+
+statement ok
+CREATE VIEW prj_computed AS SELECT id, tag, upper(kind) AS kind FROM prj_idx;
+
+statement ok
+CREATE VIEW prj_filtered AS SELECT * FROM prj_idx WHERE txt != 'none';
+
+statement ok
+CREATE VIEW prj_union AS SELECT * FROM prj_idx UNION ALL SELECT * FROM prj_idx;
+
+query
+SELECT id, BM25(prj_idx.tableoid)::numeric(10, 4) AS s FROM prj_idx WHERE (tag = 'a')::score('constant(3)') OR (kind = 'x')::boost(2) ORDER BY id;
+----
+id	s
+1	3.4900
+2	3.0000
+3	0.4900
+4	3.0000
+5	0.4900
+
+query
+SELECT id, s::numeric(10, 4) AS s FROM prj_v WHERE (tag = 'a')::score('constant(3)') OR (kind = 'x')::boost(2) ORDER BY id;
+----
+id	s
+1	3.4900
+2	3.0000
+3	0.4900
+4	3.0000
+5	0.4900
+
+query
+SELECT i AS id, r::numeric(10, 4) AS s FROM prj_nested WHERE (t = 'a')::score('constant(3)') OR (k = 'x')::boost(2) ORDER BY i;
+----
+id	s
+1	3.4900
+2	3.0000
+3	0.4900
+4	3.0000
+5	0.4900
+
+query
+SELECT id FROM prj_v WHERE (tag = 'a')::score(NULL) ORDER BY id;
+----
+id
+1
+2
+4
+
+query
+SELECT id FROM (SELECT * FROM prj_idx) WHERE (tag = 'a')::score(NULL) ORDER BY id;
+----
+id
+1
+2
+4
+
+query
+SELECT id FROM prj_union WHERE (tag = 'a')::score(NULL) ORDER BY id;
+----
+id
+1
+1
+2
+2
+4
+4
+
+query
+SELECT id FROM prj_v WHERE (tag = 'a' OR kind = 'x' OR n > 35)::min_match(2) ORDER BY id;
+----
+id
+1
+4
+5
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM prj_v WHERE (tag = 'a')::score(NULL);
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: prj_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Projections: id
+  Index Filter:
+    Term {Field: tag(string); Value: a; Score: unscored}
+
+# A column that the view computes is grouped from the rows.
+# A filter that can throw runs after the view's own.
+# A filter that can throw runs after the view's own.
+query
+SELECT id FROM prj_filtered WHERE txt::int > 1 AND (tag = 'a')::score(NULL) ORDER BY id;
+----
+id
+2
+4
+
+# A marked condition that decides nothing isn't evaluated.
+query
+SELECT id FROM prj_idx WHERE tag IS NOT NULL AND (length(tag) = 1 OR (kind = 'x')::boost(2)) ORDER BY id;
+----
+id
+1
+2
+3
+4
+6
+
+query
+SELECT id FROM prj_v WHERE tag IS NOT NULL AND (length(tag) = 1 OR (kind = 'x')::boost(2)) ORDER BY id;
+----
+id
+1
+2
+3
+4
+6
+
+# The index can't answer the marked condition.
+statement error
+SELECT id FROM prj_v WHERE (txt || 'x' = '1x')::score(NULL);
+----
+db error: ERROR: ::score(...) used on a predicate the inverted index could not claim: Expected indexed column reference on the left and constant on the right
+HINT: score is only meaningful inside an inverted-index match. Move it into an `@@` match or remove it.

@@ -3,6 +3,7 @@
 #include "iresearch/catalog/catalog_entry/type_catalog_entry.hpp"
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
+#include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/serializer/serializer.hpp"
 #include "iresearch/common/serializer/deserializer.hpp"
@@ -215,6 +216,28 @@ bool BoundCastExpression::IsCast(const Expression &expr) {
 	}
 	auto &cast = expr.Cast<BoundFunctionExpression>();
 	return !TypeCatalogEntry::IsDomain(cast.GetReturnType()) || !cast.BindInfo() || IsDefaultCast(cast);
+}
+
+static void StripAnnotations(std::unique_ptr<Expression> &expr) {
+	while (BoundCastExpression::IsCast(*expr)) {
+		auto &cast = expr->Cast<BoundFunctionExpression>();
+		if (!BoundCastExpression::HasValidBindData(cast) ||
+		    !BoundCastExpression::GetBoundCast(cast).annotates_predicate) {
+			break;
+		}
+		auto child = std::move(BoundCastExpression::ChildMutable(cast));
+		expr = std::move(child);
+	}
+	ExpressionIterator::EnumerateChildren(*expr, StripAnnotations);
+}
+
+bool BoundCastExpression::CanThrowBesidesAnnotations(const Expression &expr) {
+	if (!expr.CanThrow()) {
+		return false;
+	}
+	auto stripped = expr.Copy();
+	StripAnnotations(stripped);
+	return stripped->CanThrow();
 }
 
 const Expression &BoundCastExpression::Child(const BoundFunctionExpression &cast_expr) {

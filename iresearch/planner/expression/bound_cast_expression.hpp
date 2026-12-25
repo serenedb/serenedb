@@ -66,5 +66,9 @@ struct BoundCastExpression {
 
 	//! Returns true if a cast from source_type to target_type can throw a runtime error
 	static bool CastCanThrow(const LogicalType &source_type, const LogicalType &target_type, bool try_cast);
+
+	//! Whether the expression can throw apart from its annotations (BoundCastInfo::annotates_predicate), which only
+	//! throw if no index claims what they annotate
+	static bool CanThrowBesidesAnnotations(const Expression &expr);
 };
 } // namespace duckdb

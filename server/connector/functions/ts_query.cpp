@@ -878,12 +878,19 @@ void RegisterTSQueryBoolCasts(duckdb::BuiltinFunctions& loader) {
   auto boost_bool_cast_bind =
     +[](duckdb::BindCastInput&, const duckdb::LogicalType& source,
         const duckdb::LogicalType& target) -> duckdb::BoundCastInfo {
+    const auto annotation = [](duckdb::cast_function_t function,
+                               std::unique_ptr<duckdb::BoundCastData> data =
+                                 nullptr) {
+      duckdb::BoundCastInfo cast{function, std::move(data)};
+      cast.annotates_predicate = true;
+      return cast;
+    };
     if (TryGetMinMatchModifier(source) || TryGetMinMatchModifier(target)) {
-      return {ThrowingMinMatchCast,
-              std::make_unique<TSQueryCastData>(TSQueryParts{})};
+      return annotation(ThrowingMinMatchCast,
+                        std::make_unique<TSQueryCastData>(TSQueryParts{}));
     }
     if (HasScoreModifier(source) || HasScoreModifier(target)) {
-      return duckdb::BoundCastInfo(ThrowingPredicateScoreCast);
+      return annotation(ThrowingPredicateScoreCast);
     }
     if (HasTokenizerModifier(source) || HasTokenizerModifier(target)) {
       return duckdb::BoundCastInfo(ThrowingTokenizeCast);
@@ -891,9 +898,8 @@ void RegisterTSQueryBoolCasts(duckdb::BuiltinFunctions& loader) {
     if (HasSlopModifier(source) || HasSlopModifier(target)) {
       return duckdb::BoundCastInfo(ThrowingSlopCast);
     }
-    return duckdb::BoundCastInfo(+[](duckdb::Vector&, duckdb::Vector&,
-                                     duckdb::idx_t,
-                                     duckdb::CastParameters&) -> bool {
+    return annotation(+[](duckdb::Vector&, duckdb::Vector&, duckdb::idx_t,
+                          duckdb::CastParameters&) -> bool {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
         ERR_MSG("::boost(K) used on a predicate the inverted index could not "

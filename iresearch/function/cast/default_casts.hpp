@@ -146,6 +146,8 @@ struct BoundCastInfo {
 	    init_cast_local_state_t init_local_state = nullptr);
 
 	bucket_rewrite_t bucket_rewrite = nullptr;
+	//! The cast annotates a predicate for an index, and throws if none claims it
+	bool annotates_predicate = false;
 
 	bool Cast(Vector &source, Vector &result, idx_t count, CastParameters &parameters) const {
 		auto all_ok = function(source, result, count, parameters);

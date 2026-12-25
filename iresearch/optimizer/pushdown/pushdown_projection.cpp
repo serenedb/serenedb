@@ -2,6 +2,7 @@
 #include "iresearch/optimizer/optimizer.hpp"
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/planner/column_binding_map.hpp"
+#include "iresearch/planner/expression/bound_cast_expression.hpp"
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/operator/logical_empty_result.hpp"
@@ -134,7 +135,8 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownProjection(std::unique_
 	std::vector<std::unique_ptr<Expression>> remain_expressions;
 	std::vector<std::unique_ptr<Expression>> split_expressions;
 	auto stays_on_top = [&](const Filter &f) {
-		return ReferencesVolatileExpression(proj, *f.filter) || (f.filter->CanThrow() && !f.has_barrier);
+		return ReferencesVolatileExpression(proj, *f.filter) ||
+		       (!f.has_barrier && BoundCastExpression::CanThrowBesidesAnnotations(*f.filter));
 	};
 	auto splits_off = [&](const Filter &f) {
 		const bool splits_throwing = !f.has_barrier || ExpressionIterator::CapturesErrors(*f.filter);

@@ -30,6 +30,7 @@
 #include <absl/strings/str_replace.h>
 #include <absl/strings/str_split.h>
 #include <absl/strings/strip.h>
+#include <absl/strings/substitute.h>
 #include <fast_float/fast_float.h>
 #include <re2/re2.h>
 #include <simdjson.h>
@@ -53,6 +54,7 @@
 #include "connector/functions/es_ip.h"
 #include "connector/functions/es_mapping.h"
 #include "connector/functions/es_number.h"
+#include "connector/functions/es_vector.h"
 #include "network/http/common.h"
 #include "network/http/es/common.h"
 #include "network/http/es/dsl_error.h"
@@ -192,6 +194,7 @@ enum class FieldKind : uint8_t {
   Ip,
   Binary,
   Geo,
+  Vector,
 };
 
 struct Field {
@@ -232,6 +235,9 @@ FieldKind KindOf(std::string_view type) {
   }
   if (type == "geo_point") {
     return FieldKind::Geo;
+  }
+  if (type == connector::kEsVectorType) {
+    return FieldKind::Vector;
   }
   return FieldKind::Number;
 }
@@ -532,6 +538,11 @@ Operand IpOperand(std::string_view text) {
 }
 
 [[noreturn]] void RefuseExact(const Field& field) {
+  if (field.kind == FieldKind::Vector) {
+    Fail(absl::StrCat("Field [", field.name, "] of type [", field.type,
+                      "] doesn't support exact and range queries"),
+         "query_shard_exception");
+  }
   Fail(absl::StrCat("failed to create query: Geometry fields do not support "
                     "exact searching, use dedicated geometry queries instead: "
                     "[",
@@ -547,7 +558,7 @@ Operand TextOperand(std::string_view text, const Field& field) {
     Fail("failed to create query: Binary fields do not support searching",
          "query_shard_exception");
   }
-  if (field.kind == FieldKind::Geo) {
+  if (field.kind == FieldKind::Geo || field.kind == FieldKind::Vector) {
     RefuseExact(field);
   }
   if (field.kind == FieldKind::Date) {
@@ -610,7 +621,7 @@ Operand JsonNumberOperand(JsonValue value, const Field& field) {
                        field.in_format ? field : InFormat(field, kEpochMillis));
   }
   if (field.kind == FieldKind::Ip || field.kind == FieldKind::Binary ||
-      field.kind == FieldKind::Geo) {
+      field.kind == FieldKind::Geo || field.kind == FieldKind::Vector) {
     return TextOperand(token, field);
   }
   if (value.get_number().error() != simdjson::SUCCESS &&
@@ -634,7 +645,8 @@ Operand ReadOperand(JsonValue value, const Field& field) {
         Fail(absl::StrCat("malformed value for [", field.name, "]"));
       }
       if (field.kind == FieldKind::Number || field.kind == FieldKind::Ip ||
-          field.kind == FieldKind::Binary || field.kind == FieldKind::Geo) {
+          field.kind == FieldKind::Binary || field.kind == FieldKind::Geo ||
+          field.kind == FieldKind::Vector) {
         return TextOperand(v ? "true" : "false", field);
       }
       return JsonOperand(v ? "true" : "false", field);
@@ -2179,7 +2191,7 @@ Clause TranslateRange(JsonValue value, const Scope& scope) {
         "parsing_exception");
     }
     field = FindField(scope.fields, name);
-    if (field->kind == FieldKind::Geo) {
+    if (field->kind == FieldKind::Geo || field->kind == FieldKind::Vector) {
       RefuseExact(*field);
     }
     auto params = Object(Value(entry), "range");
@@ -2903,6 +2915,7 @@ class QueryStringClause {
     for (const auto& [mapped, type] : _scope.fields) {
       if (type.type != connector::kEsDisabledType && mapped != "_id" &&
           type.type != "binary" && type.type != "geo_point" &&
+          type.type != connector::kEsVectorType &&
           (name != "*" || type.target.empty()) &&
           MatchesWildcard(mapped, name)) {
         out.emplace_back(FindField(_scope.fields, mapped), boost);
@@ -3173,6 +3186,7 @@ class QueryStringClause {
       case FieldKind::Ip:
         return !Lenient() || ReadIpRange(text).has_value();
       case FieldKind::Geo:
+      case FieldKind::Vector:
         return !Lenient();
       case FieldKind::Binary:
         return _simple && !Lenient();
@@ -3348,16 +3362,25 @@ constexpr std::string_view kOtherAggregations[] = {
 };
 
 constexpr std::string_view kOtherSearchKeys[] = {
-  "collapse",      "ext",
-  "highlight",     "include_named_queries_score",
-  "indices_boost", "knn",
-  "pit",           "post_filter",
-  "profile",       "rescore",
-  "retriever",     "runtime_mappings",
-  "script_fields", "seq_no_primary_term",
-  "slice",         "stats",
-  "suggest",       "terminate_after",
-  "timeout",       "track_scores",
+  "collapse",
+  "ext",
+  "highlight",
+  "include_named_queries_score",
+  "indices_boost",
+  "pit",
+  "post_filter",
+  "profile",
+  "rescore",
+  "retriever",
+  "runtime_mappings",
+  "script_fields",
+  "seq_no_primary_term",
+  "slice",
+  "stats",
+  "suggest",
+  "terminate_after",
+  "timeout",
+  "track_scores",
   "version",
 };
 
@@ -3449,6 +3472,10 @@ Field SortedField(const FieldTypes& fields, std::string_view name) {
   }
   if (name != "_doc" && name != "_shard_doc") {
     auto field = SortableField(fields, name);
+    if (field.kind == FieldKind::Vector) {
+      Fail(absl::StrCat("Field [", name, "] of type [", field.type,
+                        "] doesn't support sort"));
+    }
     if (field.kind == FieldKind::Geo) {
       Fail(
         "can't sort on geo_point or point field without using specific "
@@ -3494,6 +3521,10 @@ std::string_view MissingValue(const Field& field, bool descending) {
 std::string ValueSql(const Field& field) {
   if (field.kind == FieldKind::Ip) {
     return absl::StrCat(connector::kEsIpKeyFunction, "(", field.sql, ")");
+  }
+  if (field.kind == FieldKind::Vector) {
+    return absl::StrCat(connector::kEsVectorTextFunction, "(", field.column,
+                        ", FALSE)");
   }
   if (field.kind == FieldKind::Geo) {
     return absl::StrCat(connector::kEsGeoTextFunction, "(", field.sql, ", ",
@@ -4058,12 +4089,14 @@ Aggregation TranslateAggregation(std::string_view name, JsonValue value,
     Fail(absl::StrCat("aggregation [", name, "] requires a field"));
   }
   if (const auto field = FindField(fields, agg.field);
-      (field.kind == FieldKind::Keyword || field.kind == FieldKind::Ip ||
-       field.kind == FieldKind::Geo) &&
-      (agg.kind != Aggregation::Kind::kTerms || field.kind == FieldKind::Geo) &&
-      agg.kind != Aggregation::Kind::kValueCount &&
-      agg.kind != Aggregation::Kind::kMissing &&
-      agg.kind != Aggregation::Kind::kCardinality) {
+      field.kind == FieldKind::Vector ||
+      ((field.kind == FieldKind::Keyword || field.kind == FieldKind::Ip ||
+        field.kind == FieldKind::Geo) &&
+       (agg.kind != Aggregation::Kind::kTerms ||
+        field.kind == FieldKind::Geo) &&
+       agg.kind != Aggregation::Kind::kValueCount &&
+       agg.kind != Aggregation::Kind::kMissing &&
+       agg.kind != Aggregation::Kind::kCardinality)) {
     Fail(absl::StrCat("Field [", agg.field, "] of type [", field.type,
                       "] is not supported for aggregation [", agg.type, "]"));
   }
@@ -4178,7 +4211,16 @@ void AddHitField(const Field& field, std::string_view format, bool doc_value,
     .type = field.type,
     .doc_value = doc_value,
   };
-  if (field.kind == FieldKind::Geo && !doc_value) {
+  if (field.kind == FieldKind::Vector) {
+    if (!format.empty()) {
+      Fail(absl::StrCat("Field [", field.name, "] of type [", field.type,
+                        "] doesn't support formats."));
+    }
+    if (!doc_value) {
+      added.sql = absl::StrCat(connector::kEsVectorTextFunction, "(",
+                               field.column, ", TRUE)");
+    }
+  } else if (field.kind == FieldKind::Geo && !doc_value) {
     if (!format.empty() && format != connector::kEsGeoJson &&
         format != connector::kEsWkt) {
       Fail(absl::StrCat("error fetching [", field.name,
@@ -4796,6 +4838,195 @@ MgetDoc ReadMgetDoc(JsonValue value, std::string_view index) {
   return doc;
 }
 
+struct Knn {
+  std::string field;
+  std::string vector;
+  std::optional<int64_t> k;
+  std::optional<int64_t> candidates;
+  std::optional<double> similarity;
+  std::optional<Clause> filter;
+  double boost = 1;
+};
+
+double ReadNumber(JsonValue value, std::string_view what) {
+  double number = 0;
+  if (!absl::SimpleAtod(Text(value, what), &number)) {
+    Fail(absl::StrCat("[knn] failed to parse field [", what, "]"),
+         "x_content_parse_exception");
+  }
+  return number;
+}
+
+Knn ReadKnnSearch(JsonValue value, const Scope& scope) {
+  constexpr std::string_view kWhat = "knn";
+  Knn knn;
+  for (auto param : Object(value, kWhat)) {
+    const auto key = std::string{Key(param)};
+    auto given = Value(param);
+    if (key == "field") {
+      knn.field = String(given, key);
+    } else if (key == "query_vector") {
+      if (Type(given, key) != simdjson::ondemand::json_type::array) {
+        Fail("a [query_vector] that isn't an array is not supported yet");
+      }
+      std::vector<std::string> values;
+      ForEachElement(given, key, [&](JsonValue item) {
+        double number = 0;
+        if (Type(item, key) == simdjson::ondemand::json_type::null ||
+            !absl::SimpleAtod(Text(item, key), &number)) {
+          Fail("[knn] failed to parse field [query_vector]",
+               "x_content_parse_exception");
+        }
+        values.push_back(NumberSql(number));
+      });
+      knn.vector = absl::StrCat("[", absl::StrJoin(values, ","), "]");
+    } else if (key == "k") {
+      knn.k = Int(given, key);
+    } else if (key == "num_candidates") {
+      knn.candidates = Int(given, key);
+    } else if (key == "similarity") {
+      knn.similarity = ReadNumber(given, key);
+    } else if (key == "boost") {
+      knn.boost = ReadBoost(given, kWhat);
+    } else if (key == "filter") {
+      const Scope unscored{.fields = scope.fields,
+                           .index = scope.index,
+                           .lookups = scope.lookups,
+                           .scoring = Scoring::None};
+      auto filters = TranslateGroup(given, unscored, key);
+      if (!filters.empty()) {
+        knn.filter = AllOf(unscored, std::move(filters));
+      }
+    } else if (key == "query_vector_builder" || key == "visit_percentage" ||
+               key == "rescore_vector" || key == "inner_hits" ||
+               key == "_name") {
+      Fail(absl::StrCat("[knn] parameter [", key, "] is not supported yet"));
+    } else {
+      Fail(absl::StrCat("[knn] unknown field [", key, "]"),
+           "x_content_parse_exception");
+    }
+  }
+  if (knn.field.empty()) {
+    Fail("Required [field]");
+  }
+  if (knn.vector.empty()) {
+    Fail("either [query_vector_builder] or [query_vector] must be provided");
+  }
+  return knn;
+}
+
+std::optional<Knn> ReadKnn(JsonValue value, const Scope& scope) {
+  if (Type(value, "knn") == simdjson::ondemand::json_type::object) {
+    return ReadKnnSearch(value, scope);
+  }
+  std::optional<Knn> knn;
+  ForEachElement(value, "knn", [&](JsonValue item) {
+    if (knn) {
+      Fail("several [knn] searches are not supported yet");
+    }
+    knn = ReadKnnSearch(item, scope);
+  });
+  return knn;
+}
+
+void FinishKnn(Knn knn, std::optional<float> min_score,
+               const FieldTypes& fields, SearchRequest& out) {
+  constexpr int64_t kMaxCandidates = 10000;
+  const auto k = knn.k.value_or(out.size);
+  const auto candidates = knn.candidates.value_or(
+    k > kMaxCandidates ? kMaxCandidates : std::min(k + k / 2, kMaxCandidates));
+  if (k < 1) {
+    Fail("[k] must be greater than 0");
+  }
+  if (candidates < k) {
+    Fail("[num_candidates] cannot be less than [k]");
+  }
+  if (candidates > kMaxCandidates) {
+    Fail("[num_candidates] cannot exceed [10000]");
+  }
+  const auto field = FindField(fields, knn.field);
+  FinishQuery(knn.filter ? *std::move(knn.filter) : Clause{"TRUE"},
+              std::nullopt, out);
+  out.nearest.emplace();
+  if (field.kind == FieldKind::Unmapped) {
+    out.where = kMatchNone;
+    return;
+  }
+  const auto fail = [](auto... reason) {
+    Fail(absl::StrCat("failed to create query: ", reason...),
+         "query_shard_exception");
+  };
+  if (field.kind != FieldKind::Vector) {
+    fail("[knn] queries are only supported on [dense_vector] fields");
+  }
+  const auto& type = fields.find(field.name)->second;
+  const auto& similarity = type.similarity;
+  const auto dims = type.dims;
+  if (similarity.empty()) {
+    fail("to perform knn search on field [", field.name,
+         "], its mapping must have [index] set to [true]");
+  }
+  const auto given =
+    knn.vector == "[]" ? 0 : absl::c_count(knn.vector, ',') + 1;
+  if (given != dims) {
+    fail("The query vector has a different number of dimensions [", given,
+         "] than the document vectors [", dims, "].");
+  }
+  std::vector<float> vector(dims);
+  auto problem = connector::ReadEsVector(knn.vector, vector);
+  if (problem.empty()) {
+    problem = connector::EsVectorProblem(similarity, vector);
+  }
+  if (!problem.empty()) {
+    fail(problem);
+  }
+  struct Measure {
+    std::string_view op;
+    std::string_view score;       // of the distance $0
+    std::string_view similarity;  // of the distance $0
+    bool closer_below = false;
+  };
+  const auto measure = [&] -> Measure {
+    if (similarity == "l2_norm") {
+      return {"<->", "1 / (1 + $0 * $0)", "$0", true};
+    }
+    if (similarity == "cosine") {
+      return {"<=>", "(2 - $0) / 2", "1 - $0"};
+    }
+    if (similarity == "dot_product") {
+      return {"<#>", "greatest((1 - $0) / 2, 0)", "-$0"};
+    }
+    return {"<#>", "CASE WHEN $0 > 0 THEN 1 / (1 + $0) ELSE 1 - $0 END", "-$0"};
+  }();
+  out.score = 0;
+  out.score_sql =
+    absl::StrCat("(", absl::Substitute(measure.score, kDistanceColumn), ")");
+  if (knn.boost != 1) {
+    absl::StrAppend(&out.score_sql, " * ", NumberSql(knn.boost));
+  }
+  out.uses_match |= type.indexed;
+  auto& nearest = *out.nearest;
+  nearest.distance = absl::StrCat(field.column, " ", measure.op, " ",
+                                  knn.vector, "::FLOAT[", dims, "]");
+  nearest.k = k;
+  nearest.candidates = knn.candidates ? candidates : k;
+  // A search without a graph finds the documents without a vector last.
+  nearest.condition = absl::StrCat(kDistanceColumn, " <= 'Infinity'::FLOAT");
+  if (knn.similarity) {
+    absl::StrAppend(&nearest.condition, " AND (",
+                    absl::Substitute(measure.similarity, kDistanceColumn),
+                    ")::FLOAT", measure.closer_below ? " <= " : " >= ",
+                    NumberSql(measure.closer_below ? std::abs(*knn.similarity)
+                                                   : *knn.similarity),
+                    "::FLOAT");
+  }
+  if (min_score) {
+    absl::StrAppend(&nearest.condition, " AND (", out.score_sql,
+                    ")::FLOAT >= ", NumberSql(*min_score), "::FLOAT");
+    out.has_min_score = true;
+  }
+}
+
 // What of the body and the parameters is right or wrong without the index.
 void ReadSearch(std::string_view body, std::span<const HttpParam> query,
                 const FieldTypes& fields, bool plain_total,
@@ -4804,6 +5035,7 @@ void ReadSearch(std::string_view body, std::span<const HttpParam> query,
     .fields = fields, .index = out.index, .lookups = &out.lookups};
   auto clause = ColumnClause(scope, "TRUE");
   std::optional<float> min_score;
+  std::optional<Knn> knn;
   ReadBody(body, [&](JsonObject& object) {
     for (auto entry : object) {
       const auto key = Key(entry);
@@ -4817,6 +5049,8 @@ void ReadSearch(std::string_view body, std::span<const HttpParam> query,
         }
         out.query_raw = raw;
         clause = TranslateJson(out.query_raw, scope);
+      } else if (key == "knn") {
+        knn = ReadKnn(Value(entry), scope);
       } else if (key == "aggs" || key == "aggregations") {
         const auto filters = UnscoredScope(fields, out);
         for (auto agg : Object(Value(entry), key)) {
@@ -4870,7 +5104,14 @@ void ReadSearch(std::string_view body, std::span<const HttpParam> query,
     out.query_raw = std::move(url_query);
     clause = TranslateJson(out.query_raw, scope);
   }
-  FinishQuery(std::move(clause), min_score, out);
+  if (knn) {
+    if (!out.query_raw.empty()) {
+      Fail("[knn] together with [query] is not supported yet");
+    }
+    FinishKnn(*std::move(knn), min_score, fields, out);
+  } else {
+    FinishQuery(std::move(clause), min_score, out);
+  }
   if (!FindParam(query, "scroll").empty()) {
     if (out.total_up_to && *out.total_up_to != kAllHits) {
       Fail(
@@ -5080,6 +5321,10 @@ bool ParseFieldTypes(std::string_view mappings_json, FieldTypes& out) {
             out[name].target = std::string_view{param.value().get_string()};
           } else if (key == "value") {
             out[name].value = std::string_view{param.value().get_string()};
+          } else if (key == "similarity") {
+            out[name].similarity = std::string_view{param.value().get_string()};
+          } else if (key == "dims") {
+            out[name].dims = int64_t{param.value().get_int64()};
           } else if (key == "scaling_factor") {
             out[name].scaling_factor = double{param.value().get_double()};
           } else if (key == "dictionary") {

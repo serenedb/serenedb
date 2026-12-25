@@ -53,6 +53,7 @@
 #include "connector/functions/es_geo.h"
 #include "connector/functions/es_ip.h"
 #include "connector/functions/es_number.h"
+#include "connector/functions/es_vector.h"
 #include "pg/connection_context.h"
 
 namespace sdb::connector {
@@ -234,6 +235,27 @@ IRS_NO_INLINE EsPoint ReadPoint(simdjson::ondemand::value value,
   return RoundEsPoint(*point);
 }
 
+// The text of the value.
+IRS_NO_INLINE std::string_view WriteVector(
+  duckdb::Vector& vec, duckdb::idx_t row, simdjson::ondemand::value value,
+  std::string_view index, std::string_view field, const EsFieldRule& rule) {
+  std::string_view json;
+  if (value.type() == simdjson::ondemand::json_type::array) {
+    if (value.raw_json().get(json) != simdjson::SUCCESS) {
+      ThrowMalformedDocument(index);
+    }
+  } else {
+    json = value.raw_json_token();
+  }
+  json = absl::StripTrailingAsciiWhitespace(json);
+  if (const auto problem = WriteEsVector(vec, row, json, rule.similarity);
+      !problem.empty()) {
+    ThrowFieldParseError(index, field,
+                         absl::StrCat("a dense_vector, but ", problem));
+  }
+  return json;
+}
+
 // Elasticsearch reads a JSON number of four digits as a year.
 constexpr int64_t kFirstDateYear = 1000;
 constexpr int64_t kLastDateYear = 9999;
@@ -401,6 +423,12 @@ IRS_FORCE_INLINE bool WriteField(duckdb::Vector& vec, duckdb::idx_t row,
       SetEsIp(vec, row, *address);
       return true;
     }
+    case duckdb::LogicalTypeId::ARRAY:
+      if (rule) {
+        WriteVector(vec, row, value, index, field, *rule);
+        return true;
+      }
+      [[fallthrough]];
     default:
       ThrowFieldParseError(index, field, "a supported type");
   }
@@ -451,6 +479,10 @@ void EsDocExecute(duckdb::ClientContext& context,
 // The index reads the parts of a point, whose nulls are their own.
 bool IsPoint(const EsFieldColumn& field) {
   return field.rule && field.rule->kind == EsFieldRule::Kind::GeoPoint;
+}
+
+bool IsVector(const EsFieldColumn& field) {
+  return field.rule && field.rule->kind == EsFieldRule::Kind::Vector;
 }
 
 IRS_NO_INLINE void MeetUnmappedField(const EsWriteBindData& bind,
@@ -525,6 +557,7 @@ std::unique_ptr<EsWriteBindData> BindEsWriteTarget(
       auto rule = EsFieldRuleOf(EsColumnType(column), [&](auto parameter) {
         return EsTag(column, absl::StrCat(kEsParameterTag, parameter));
       });
+      data->has_vectors |= rule && rule->kind == EsFieldRule::Kind::Vector;
       data->field_columns.emplace(
         name,
         EsFieldColumn{
@@ -611,6 +644,11 @@ void WriteEsDocRow(const EsWriteBindData& bind, EsFieldOrder& fields,
     }
   }
 
+  const char* start = nullptr;
+  if (bind.has_vectors) {
+    start = std::string_view{doc.raw_json_token()}.data();
+  }
+  std::vector<std::string_view> vectors;
   simdjson::ondemand::object object;
   if (doc.get_object().get(object) != simdjson::SUCCESS) {
     THROW_SQL_ERROR(
@@ -622,7 +660,7 @@ void WriteEsDocRow(const EsWriteBindData& bind, EsFieldOrder& fields,
     auto& cached = fields[position++ % fields.size()];
     const auto* column = cached;
     simdjson::ondemand::raw_json_string raw;
-    if (!column || field.key().get(raw) != simdjson::SUCCESS ||
+    if (field.key().get(raw) != simdjson::SUCCESS || !column ||
         !raw.unsafe_is_equal(column->first)) {
       std::string_view key;
       if (field.unescaped_key().get(key) != simdjson::SUCCESS) {
@@ -653,6 +691,25 @@ void WriteEsDocRow(const EsWriteBindData& bind, EsFieldOrder& fields,
       ThrowMalformedDocument(bind.index);
     }
     auto& vec = output.data[column->second.column];
+    if (bind.has_vectors && IsVector(column->second)) [[unlikely]] {
+      // Found in the stored text, which can be another copy.
+      const auto offset = source.find('{');
+      const auto* const key = raw.raw() - 1;
+      const bool null = IsJsonNull(value);
+      if (duckdb::FlatVector::Validity(vec).RowIsValid(row)) {
+        ThrowDuplicateField(column->first);
+      }
+      const auto json = null ? absl::StripTrailingAsciiWhitespace(
+                                 std::string_view{value.raw_json_token()})
+                             : WriteVector(vec, row, value, bind.index,
+                                           column->first, *column->second.rule);
+      if (!null) {
+        duckdb::FlatVector::ValidityMutable(vec).SetValid(row);
+      }
+      vectors.push_back(
+        source.substr(offset + (key - start), json.data() + json.size() - key));
+      continue;
+    }
     if (IsJsonNull(value)) {
       if (duckdb::FlatVector::Validity(vec).RowIsValid(row)) [[unlikely]] {
         ThrowDuplicateField(column->first);
@@ -678,6 +735,9 @@ void WriteEsDocRow(const EsWriteBindData& bind, EsFieldOrder& fields,
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
       ERR_MSG("document for index [", bind.index, "] has trailing content"));
+  }
+  if (!vectors.empty()) {
+    SetString(sources, row, WithoutEsMembers(source, vectors));
   }
 }
 

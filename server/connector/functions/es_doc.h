@@ -66,6 +66,7 @@ struct EsWriteBindData final : duckdb::TableFunctionData {
   irs::containers::FlatHashMap<std::string, std::string> aliases;
   size_t id_column = 0;
   size_t source_column = 0;
+  bool has_vectors = false;
 
   const duckdb::Value& SetSqlBody(duckdb::Value body) {
     if (dynamic == EsDynamic::True) {

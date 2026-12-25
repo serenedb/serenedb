@@ -21,6 +21,7 @@ target_sources(
         es_settings.cpp
         es_similarity.cpp
         es_update.cpp
+        es_vector.cpp
         es_write.cpp
         formatting.cpp
         function_alias.cpp

@@ -37,7 +37,11 @@ struct SourceFilter {
   std::vector<std::string> includes;
   std::vector<std::string> excludes;
   bool fetch = true;
-  bool given = false;  // the request asks for it, or not to have it
+  bool given = false;    // the request asks for it, or not to have it
+  bool vectors = false;  // shows the vectors too, not only the ones it includes
+
+  // Whether the answer can have a vector.
+  bool Whole() const { return fetch && (vectors || !includes.empty()); }
 };
 
 // Whether a pattern, whose only operator is *, covers the whole text.

@@ -173,6 +173,8 @@ void ReadSourceFilter(simdjson::ondemand::value value, SourceFilter& out) {
           out.includes = ReadPaths(Get(entry.value(), kWhat), key);
         } else if (key == "excludes" || key == "exclude") {
           out.excludes = ReadPaths(Get(entry.value(), kWhat), key);
+        } else if (key == "exclude_vectors") {
+          out.vectors = !Get(Get(entry.value(), kWhat).get_bool(), kWhat);
         } else {
           THROW_SQL_ERROR(
             ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
@@ -186,6 +188,15 @@ void ReadSourceFilter(simdjson::ondemand::value value, SourceFilter& out) {
 }
 
 void ReadSourceFilter(std::span<const HttpParam> query, SourceFilter& out) {
+  if (const auto exclude = FindParam(query, "_source_exclude_vectors");
+      !exclude.empty()) {
+    if (exclude != "true" && exclude != "false") {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("Failed to parse value [", exclude,
+                              "] as only [true] or [false] are allowed."));
+    }
+    out.vectors = exclude == "false";
+  }
   const auto source = FindParam(query, "_source");
   const auto includes = FindParam(query, "_source_includes");
   const auto excludes = FindParam(query, "_source_excludes");
@@ -230,6 +241,9 @@ void AppendSourceFilter(const SourceFilter& filter,
   append("includes", filter.includes);
   out.Comma();
   append("excludes", filter.excludes);
+  if (filter.vectors) {
+    out.AppendRaw(R"(,"exclude_vectors":false)");
+  }
   out.AppendRaw("}");
 }
 

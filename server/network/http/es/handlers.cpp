@@ -61,6 +61,7 @@
 #include "connector/functions/es_common.h"
 #include "connector/functions/es_mapping.h"
 #include "connector/functions/es_number.h"
+#include "connector/functions/es_vector.h"
 #include "connector/functions/es_write.h"
 #include "network/http/common.h"
 #include "network/http/es/aliases.h"
@@ -645,6 +646,13 @@ SourceFilter ReadDocumentFilter(const HttpRequest& request) {
   return filter;
 }
 
+// The document of a kEsRow. It is stored without its vectors.
+std::string SourceSql(const SourceFilter& filter) {
+  return filter.Whole() ? absl::StrCat(connector::kEsWholeSourceFunction, "(",
+                                       SqlIdentifier(connector::kEsRow), ")")
+                        : "\"_source\"";
+}
+
 // GET /{index}/_doc/{id}: a missing document is 404 with a GetResult body,
 // not the error envelope (a missing index IS the envelope).
 class GetDocHandler final : public HttpHandler {
@@ -658,10 +666,12 @@ class GetDocHandler final : public HttpHandler {
         co_await RefusesStoredFields(ctx, index, SplitPaths(stored), writer)) {
       co_return {};
     }
+    const auto filter = ReadDocumentFilter(request);
     auto result =
       co_await RunOnIndex(ctx, index, writer, [&](std::string_view name) {
-        return absl::StrCat("SELECT \"_source\" FROM \"es\".",
-                            SqlIdentifier(name),
+        return absl::StrCat("SELECT ", SourceSql(filter), " FROM \"es\".",
+                            SqlIdentifier(name), " AS ",
+                            SqlIdentifier(connector::kEsRow),
                             " WHERE \"_id\" = ", SqlLiteral(id));
       });
     if (!result) {
@@ -678,7 +688,6 @@ class GetDocHandler final : public HttpHandler {
       co_return {};
     }
     sb.AppendRaw(R"(,"_version":1,"_seq_no":0,"_primary_term":1,"found":true)");
-    const auto filter = ReadDocumentFilter(request);
     if (filter.fetch) {
       const ColumnTexts source{*result, 0, CellText::kSqlText};
       sb.AppendRaw(R"(,"_source":)");
@@ -708,8 +717,9 @@ class GetSourceHandler final : public HttpHandler {
     const auto id = request.Param("id");
     auto result =
       co_await RunOnIndex(ctx, index, writer, [&](std::string_view name) {
-        return absl::StrCat("SELECT \"_source\" FROM \"es\".",
-                            SqlIdentifier(name),
+        return absl::StrCat("SELECT ", SourceSql(filter), " FROM \"es\".",
+                            SqlIdentifier(name), " AS ",
+                            SqlIdentifier(connector::kEsRow),
                             " WHERE \"_id\" = ", SqlLiteral(id));
       });
     if (!result) {
@@ -925,9 +935,10 @@ std::string ScrollPageSql(const SearchTarget& target,
   const auto& where = target.spec.where;
   std::string sql = "SELECT \"_id\"";
   if (state.source.fetch) {
-    absl::StrAppend(&sql, ", \"_source\"");
+    absl::StrAppend(&sql, ", ", SourceSql(state.source));
   }
-  absl::StrAppend(&sql, " FROM ", SearchRelation(target), " WHERE ",
+  absl::StrAppend(&sql, " FROM ", SearchRelation(target), " AS ",
+                  SqlIdentifier(connector::kEsRow), " WHERE ",
                   where.empty() ? "TRUE" : where);
   if (!state.last_id.empty()) {
     absl::StrAppend(&sql, " AND \"_id\" > ", SqlLiteral(state.last_id));
@@ -1313,16 +1324,19 @@ struct FetchedSources {
 };
 
 std::string SourcesSql(std::string_view index, std::string_view ids,
-                       bool source = true,
+                       const SourceFilter& filter,
                        std::span<const HitField> fields = {}) {
-  source |= absl::c_any_of(
-    fields, [](const HitField& field) { return !field.ignoring.empty(); });
-  std::string columns{source ? "\"_source\"" : "NULL::VARCHAR"};
+  const bool source =
+    filter.fetch || absl::c_any_of(fields, [](const HitField& field) {
+      return !field.ignoring.empty();
+    });
+  std::string columns{source ? SourceSql(filter) : "NULL::VARCHAR"};
   for (const auto& field : fields) {
     absl::StrAppend(&columns, ", ", field.sql);
   }
-  return absl::StrCat("SELECT \"_id\", ", columns, " FROM \"es\".",
-                      SqlIdentifier(index), " WHERE \"_id\" IN (", ids, ")");
+  return absl::StrCat(
+    "SELECT \"_id\", ", columns, " FROM \"es\".", SqlIdentifier(index), " AS ",
+    SqlIdentifier(connector::kEsRow), " WHERE \"_id\" IN (", ids, ")");
 }
 
 // The JSON of a value of the document, empty for none.
@@ -1408,6 +1422,9 @@ yaclib::Task<bool> Translate(IndexReader& reader, SearchTarget& target,
   const auto initial = spec;
   while (parse(target) && ApplyFilters(target, writer)) {
     if (spec.lookups.wanted.empty()) {
+      if (spec.nearest) {
+        SearchNearest(target);
+      }
       co_return true;
     }
     auto lookups = std::move(spec.lookups);
@@ -1484,6 +1501,11 @@ yaclib::Task<> RunScrollSearch(RequestContext& ctx, const HttpRequest& request,
                "action_request_validation_exception",
                "Validation Failed: 1: [search_after] cannot be used in a "
                "scroll context;");
+    co_return {};
+  }
+  if (spec.nearest) {
+    WriteError(writer, HttpStatus::BadRequest, "illegal_argument_exception",
+               "[knn] in a scroll context is not supported yet");
     co_return {};
   }
   const bool by_doc = spec.sort_fields.size() == 1 &&
@@ -1627,8 +1649,8 @@ yaclib::Task<> Search(RequestContext& ctx, const HttpRequest& request,
       }
       const auto& name = targets[i].index;
       const auto& fields = targets[i].spec.hit_fields;
-      const auto found = co_await reader.Run(
-        SourcesSql(name, in[i], spec.source.fetch, fields), name);
+      const auto found =
+        co_await reader.Run(SourcesSql(name, in[i], spec.source, fields), name);
       if (!found) {
         co_return {};
       }
@@ -2524,9 +2546,15 @@ class MgetHandler final : public HttpHandler {
       FetchedSources sources;
       std::optional<EsError> error;
     };
-    irs::containers::NodeHashMap<std::string_view, IndexDocs> indexes;
+    const auto filter = ReadDocumentFilter(request);
+    // By the index and whether the documents show their vectors.
+    using Group = std::pair<std::string_view, bool>;
+    const auto group_of = [&](const MgetDoc& doc) {
+      return Group{doc.index, (doc.source ? *doc.source : filter).Whole()};
+    };
+    irs::containers::NodeHashMap<Group, IndexDocs> indexes;
     for (const auto& doc : docs) {
-      auto& found = indexes[doc.index];
+      auto& found = indexes[group_of(doc)];
       found.index = doc.index;
       auto& ids = found.ids;
       absl::StrAppend(&ids, ids.empty() ? "" : ",", SqlLiteral(doc.id));
@@ -2537,22 +2565,22 @@ class MgetHandler final : public HttpHandler {
         found.stored_fields.append_range(SplitPaths(url));
       }
     }
-    for (auto& [_, found] : indexes) {
+    for (auto& [group, found] : indexes) {
       if (!found.stored_fields.empty() &&
           co_await RefusesStoredFields(
             ctx, found.index, std::move(found.stored_fields), writer)) {
         co_return {};
       }
-      const auto result = co_await QueryIndex(
-        ctx, found.index,
-        [&](std::string_view name) { return SourcesSql(name, found.ids); });
+      const auto result =
+        co_await QueryIndex(ctx, found.index, [&](std::string_view name) {
+          return SourcesSql(name, found.ids, {.vectors = group.second});
+        });
       if (result->HasError()) {
         found.error = DescribeError(result->GetErrorObject(), found.index);
       } else {
         found.sources.Read(*result);
       }
     }
-    const auto filter = ReadDocumentFilter(request);
     SourceWriter source_writer{filter};
     sdb::utils::JsonBuilder sb;
     sb.AppendRaw(R"({"docs":[)");
@@ -2561,7 +2589,7 @@ class MgetHandler final : public HttpHandler {
         sb.Comma();
       }
       const auto& [index, ids, _, sources, error] =
-        indexes.find(doc.index)->second;
+        indexes.find(group_of(doc))->second;
       sb.AppendRaw(R"({"_index":)");
       sb.AppendQuoted(std::string_view{error ? doc.index : index});
       sb.AppendRaw(R"(,"_id":)");

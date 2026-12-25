@@ -56,6 +56,7 @@
 
 #include "connector/functions/es_alias.h"
 #include "connector/functions/es_mapping.h"
+#include "connector/functions/es_vector.h"
 #include "pg/connection_context.h"
 #include "utils/simdjson_sink.h"
 
@@ -123,8 +124,9 @@ auto Select(std::unique_ptr<duckdb::SelectNode> node) {
 auto StoredDocuments(const EsStatement& write, const EsBulkInput* input) {
   auto node = std::make_unique<duckdb::SelectNode>();
   node->select_list.emplace_back(Column("_id"));
-  node->select_list.emplace_back(Column("_source"));
+  node->select_list.emplace_back(Call(kEsWholeSourceFunction, Column(kEsRow)));
   node->from_table = Target(write.index);
+  node->from_table->alias = duckdb::Identifier{kEsRow};
   node->where_clause = HasGivenId(write, input);
   auto query = std::make_unique<duckdb::SubqueryExpression>();
   query->GetSubqueryTypeMutable() = duckdb::SubqueryType::SCALAR;

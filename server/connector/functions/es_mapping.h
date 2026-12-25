@@ -48,6 +48,8 @@ enum class EsDynamic : uint8_t {
   Strict,
 };
 
+inline constexpr std::string_view kEsVectorType = "dense_vector";
+
 struct EsFieldMapping {
   std::string type;
   // The parameters that aren't at their default: text without its quotes,
@@ -60,6 +62,7 @@ struct EsFieldMapping {
   // Whether the inverted index has the field.
   bool Indexed() const {
     return type != "constant_keyword" && type != "binary" &&
+           (type != kEsVectorType || Get("index_options").contains("hnsw")) &&
            Get("index") != "false";
   }
 };
@@ -151,8 +154,7 @@ inline std::string_view EsTopName(std::string_view path) {
 
 void ValidateEsFieldName(std::string_view index, std::string_view name);
 
-duckdb::LogicalType EsTypeToLogical(std::string_view field,
-                                    std::string_view es_type);
+duckdb::LogicalType EsTypeToLogical(const EsFieldMapping& field);
 
 // Whether the column alone doesn't tell the type.
 bool IsEsTypeTagged(std::string_view es_type);
@@ -171,6 +173,7 @@ struct EsFieldRule {
     HalfFloat,
     ScaledFloat,
     Constant,
+    Vector,
   };
 
   Kind kind;
@@ -178,6 +181,8 @@ struct EsFieldRule {
   double factor = 1;
   // The value that every document has, empty = the first one decides.
   std::string constant = {};
+  // Of the vectors, empty if they are not indexed.
+  std::string similarity = {};
 };
 
 std::optional<EsFieldRule> EsFieldRuleOf(

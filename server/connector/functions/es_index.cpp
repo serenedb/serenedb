@@ -79,6 +79,7 @@
 #include "connector/functions/es_mapping.h"
 #include "connector/functions/es_settings.h"
 #include "connector/functions/es_similarity.h"
+#include "connector/functions/es_vector.h"
 #include "connector/inverted_index_bind.h"
 #include "pg/connection_context.h"
 #include "query/config_variable_names.h"
@@ -96,6 +97,8 @@ struct FieldKey {
   std::string dictionary;
   // The other dictionaries that a search needs.
   std::vector<std::string> search_dictionaries;
+  // Of an operator class that is no dictionary.
+  std::optional<duckdb::case_insensitive_map_t<duckdb::Value>> options;
 };
 
 std::string Quoted(std::string_view column) {
@@ -252,7 +255,7 @@ std::string_view EsTypeOf(const duckdb::ColumnDefinition& column,
 duckdb::ColumnDefinition FieldColumn(std::string_view name,
                                      const EsFieldMapping& field) {
   duckdb::ColumnDefinition column{duckdb::Identifier{name},
-                                  EsTypeToLogical(name, field.type)};
+                                  EsTypeToLogical(field)};
   auto& tags = column.TagsMutable();
   for (const auto& [parameter, value] : field.parameters) {
     tags[absl::StrCat(kEsParameterTag, parameter)] = value;
@@ -288,6 +291,12 @@ void AddFieldKeys(std::string_view name, const EsFieldMapping& field,
   } else if (field.type == "geo_point") {
     keyword(EsLatitudeSql(Quoted(name)), field);
     keyword(EsLongitudeSql(Quoted(name)), field);
+  } else if (field.type == kEsVectorType) {
+    if (field.Indexed()) {
+      keys.push_back({.column = name,
+                      .dictionary = std::string{catalog::kHNSWKind},
+                      .options = EsVectorOptions(field)});
+    }
   } else if (field.Indexed()) {
     FieldKey key{
       .column = name,
@@ -409,14 +418,14 @@ void IndexFields(duckdb::ClientContext& context,
   auto& schema = table.ParentSchema(context);
   duckdb::LogicalDependencyList dictionaries;
   for (size_t i = 0; i < keys.size(); ++i) {
-    const auto& [name, sql, dictionary, search_dictionaries] = keys[i];
+    const auto& [name, sql, dictionary, search_dictionaries, options] = keys[i];
     const auto depend = [&](std::string_view used) {
       CreateEsDictionary(context, used, table);
       auto entry = ResolveOpclassTokenizer(context, schema, used);
       SDB_ASSERT(entry);
       dictionaries.AddDependency(*entry);
     };
-    if (!dictionary.empty()) {
+    if (!dictionary.empty() && !options) {
       depend(dictionary);
     }
     absl::c_for_each(search_dictionaries, depend);
@@ -437,7 +446,7 @@ void IndexFields(duckdb::ClientContext& context,
     bound_expressions.emplace_back(index_binder.BindKey(key));
     info.parsed_expressions.emplace_back(std::move(expression));
     info.column_opclasses.emplace_back(dictionary);
-    info.column_opclass_options.emplace_back(std::nullopt);
+    info.column_opclass_options.emplace_back(options);
   }
   catalog::BindInvertedIndexOptions(context, info.options, false, false);
   info.dependencies = dictionaries;
@@ -701,6 +710,7 @@ std::unique_ptr<duckdb::FunctionData> EsRefreshBind(
 // The parameters that a field keeps from its creation.
 constexpr auto kEsFixedParameters = std::to_array<std::string_view>({
   "analyzer",
+  "dims",
   "doc_values",
   "format",
   "index",

@@ -426,10 +426,35 @@ bool IndexReader::RestartsIfReplaced(duckdb::idx_t oid) {
   return _restarts;
 }
 
+void SearchNearest(SearchTarget& target) {
+  auto& spec = target.spec;
+  const auto& nearest = *spec.nearest;
+  if (nearest.distance.empty()) {
+    return;
+  }
+  const auto top = [](std::string_view columns, std::string_view from,
+                      int64_t limit) {
+    return absl::StrCat("(SELECT ", columns, " FROM ", from, " ORDER BY ",
+                        kDistanceColumn, " LIMIT ", limit, ")");
+  };
+  auto relation =
+    top(absl::StrCat("*, ", nearest.distance, " AS ", kDistanceColumn),
+        absl::StrCat(SearchRelation(target),
+                     spec.where.empty() ? "" : " WHERE ", spec.where),
+        nearest.candidates);
+  spec.relation = nearest.candidates > nearest.k
+                    ? top("*", absl::StrCat(relation, " AS t"), nearest.k)
+                    : std::move(relation);
+  spec.where = nearest.condition;
+}
+
 // match queries plan only against the inverted index relation; the index
 // snapshot also gives them ES refresh visibility. Filter-only queries scan
 // the table.
 std::string SearchRelation(const SearchTarget& target) {
+  if (!target.spec.relation.empty()) {
+    return target.spec.relation;
+  }
   return absl::StrCat(
     "\"es\".",
     SqlIdentifier(target.spec.uses_match
@@ -510,6 +535,9 @@ bool RefusesTogether(const std::vector<SearchTarget>& targets,
     return true;
   };
   const auto& spec = targets.front().spec;
+  if (spec.nearest) {
+    return refuse("[knn] over several indices is not supported yet");
+  }
   for (const auto& sort : spec.sort_fields) {
     const auto& field = sort.name;
     const auto column = FindColumn(targets, field);

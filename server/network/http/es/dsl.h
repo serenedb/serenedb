@@ -63,6 +63,9 @@ struct FieldType {
   std::string target;
   // Of a constant_keyword.
   std::string value;
+  // Of a dense_vector.
+  std::string similarity;
+  int64_t dims = 0;
   bool indexed = false;
 };
 
@@ -172,6 +175,18 @@ struct ScoreGroup {
   double score = 0;
 };
 
+// The column of a kNN search with the distance. No field has a dot in its name.
+inline constexpr std::string_view kDistanceColumn = "\"knn.distance\"";
+
+// A kNN search among the documents of the query.
+struct Nearest {
+  std::string distance;   // as SQL, empty = the field has no vectors
+  std::string condition;  // on what is found
+  int64_t k = 0;
+  // How many documents the search has to consider for them.
+  int64_t candidates = 0;
+};
+
 // A parsed _search/_count request body, translated to SQL fragments. Full-text
 // clauses become @@ predicates, which only plan on a relation with the inverted
 // index: the caller must target "<index>$text" when uses_match is set.
@@ -198,6 +213,8 @@ struct SearchRequest {
   // "sort" arrays.
   std::vector<SortField> sort_fields;
   std::vector<Aggregation> aggs;
+  std::optional<Nearest> nearest;
+  std::string relation;  // to read instead of the index
   int64_t size = 10;
   int64_t from = 0;
   // How many hits the total counts, -1 = there is no total.

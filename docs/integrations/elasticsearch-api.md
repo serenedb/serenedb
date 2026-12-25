@@ -142,6 +142,7 @@ curl -s -u postgres: -X PUT http://127.0.0.1:9200/articles \
 | `ip` | `inet` | IPv4 and IPv6 addresses; `::ffff:1.2.3.4` is `1.2.3.4` |
 | `geo_point` | `struct(lat double precision, lon double precision)` | rounded like in Elasticsearch, by less than 1 cm |
 | `binary` | `text` | Base64, returned and not searched |
+| `dense_vector` | `real[dims]` | for the [kNN search](#knn-search), see [Vectors](#vectors) |
 
 - Any other type fails with `400 mapper_parsing_exception` and `No handler for type [...]`. That includes `nested`.
 - An `object` can only be declared with `"enabled": false`, see [Objects and arrays](#objects-and-arrays). A field with `properties` of its own is rejected.
@@ -173,6 +174,23 @@ Every field is in the [inverted index](../search/index.md) of its index, so a qu
 - `index` and `doc_values` cannot change for a field that exists.
 - `norms: false` on a `text` field leaves out the length of its values, so it doesn't count in the score. It cannot change for a field that exists; Elasticsearch lets you turn norms off later.
 - `index_options` on a `text` field sets what the index keeps of a word: `positions`, the default, `freqs` (no phrases), `offsets`, or `docs`, which needs `"norms": false`. It cannot change for a field that exists.
+
+### Vectors
+
+A `dense_vector` field has an [HNSW index](../search/vector-tuning.md) over vectors of `dims` numbers, from 1 to 4096:
+
+```json
+{"mappings": {"properties": {"embedding": {"type": "dense_vector", "dims": 384, "similarity": "cosine"}}}}
+```
+
+- `dims` is required. `element_type` is always `float`.
+- `similarity` is `cosine` by default, `l2_norm`, `dot_product` or `max_inner_product`.
+- `index_options` has the `type`, and `m` and `ef_construction` for the ones with a graph: `hnsw` keeps full vectors in the index, and `int8_hnsw`, `int4_hnsw` and `bbq_hnsw` smaller ones. `flat`, `int8_flat` and `int4_flat` have no graph, and a search compares every vector exactly. Other types and options fail with `400 mapper_parsing_exception`.
+- As in Elasticsearch, `int8_hnsw` is the default, and `bbq_hnsw` from 384 dimensions.
+- `"index": false` keeps the vectors without a kNN search.
+- A vector is an array of numbers, or a Base64 string of its 32-bit big-endian floats. A vector of zeros fails for `cosine`, and one whose length isn't 1 for `dot_product`.
+- As in Elasticsearch, `_source` leaves the vectors out unless the request [asks for them](#choosing-fields). They return as arrays of 32-bit floats.
+- The only other query on the field is `exists`. Sorts and aggregations on it fail with `400`.
 
 ### Constant values
 
@@ -465,6 +483,7 @@ A mapped field takes a single JSON value. An array fails with `400 document_pars
 | `ip` | strings with an IPv4 or IPv6 address |
 | `geo_point` | `{"lat": 52.5, "lon": 13.4}`, `[13.4, 52.5]` with the longitude first, `"52.5,13.4"`, `"POINT (13.4 52.5)"`, a geohash and a GeoJSON `Point`. A height is ignored |
 | `binary` | strings |
+| `dense_vector` | an array of `dims` numbers, or their Base64 text |
 
 `null` leaves the column NULL, and so does an empty string for a number.
 
@@ -582,10 +601,13 @@ Searches, `_doc`, `_source` and `_mget` can return a part of the document. The v
 | body | `"_source": {"includes": [...], "excludes": [...]}` | the included fields, or all of them, without the excluded ones |
 | URL | `_source=true`, `_source=false`, `_source=title,author.*` | the same as in the body |
 | URL | `_source_includes=...`, `_source_excludes=...` | the included fields, or all of them, without the excluded ones |
+| body | `"_source": {"exclude_vectors": false}` | the `dense_vector` fields too |
+| URL | `_source_exclude_vectors=false` | the same |
 
 - A dot leads into an object or into the objects of an array, and a name covers everything below it. `*` stands for any characters within a name and `**` for one or more names.
 - When an excluded field has a wildcard, `*` also crosses dots, and an object left without fields stays as `{}`. Otherwise it is left out.
 - An entry of `docs` in `_mget` can have its own `_source`, which counts instead of the one in the URL.
+- A `dense_vector` field is also returned if a name or pattern of the included fields covers it.
 - `GET /<index>/_source/<id>` with `_source=false` fails with `400`.
 
 ### Values of single fields
@@ -695,6 +717,7 @@ The path can name several indices, as in `/articles,notes/_search`:
 | Key | Accepts |
 |---|---|
 | `query` | the clauses below; without it every document matches |
+| `knn` | the nearest vectors, instead of `query`; see [kNN search](#knn-search) |
 | `size`, `from` | integers, `10` and `0` by default; `from + size` is at most 10000 |
 | `sort`, `search_after` | see [Sorting and paging](#sorting-and-paging) |
 | `_source` | the fields to return; see [Choosing fields](#choosing-fields) |
@@ -785,6 +808,21 @@ A clause on a `text` field, other than `exists`, is a full-text clause. The rest
 - A match scores `1.0`, or the `boost`.
 - `ignore_unmapped`, `distance_type` and `validation_method` are accepted. A point outside of the valid latitudes and longitudes fails with `400`, whatever `validation_method` says.
 - `geo_shape`, `geo_polygon` and `geo_grid` fail with `400`.
+
+### kNN search
+
+`knn` finds the documents whose vectors are the nearest to `query_vector`:
+
+```json
+{"knn": {"field": "embedding", "query_vector": [0.1, 0.7, 0.2], "k": 10, "num_candidates": 100, "filter": {"term": {"tag": "db"}}}}
+```
+
+- `k` is the number of documents to find, `size` by default. `hits.total`, `sort`, `aggs` and paging see only these.
+- `num_candidates` is how many documents the search considers, at least `k` and at most 10000. More of them make it slower and more exact. A search can consider more than it asks for.
+- `filter` takes a clause of the Query DSL or an array of them. The search finds the `k` nearest of the documents that match, and the filter doesn't change scores.
+- `similarity` leaves out the documents found that are less similar: farther away than that for `l2_norm`, and with a smaller cosine or product for the others.
+- The score is `1 / (1 + distance²)` for `l2_norm`, `(1 + cosine) / 2` for `cosine`, `(1 + product) / 2` for `dot_product`, and for `max_inner_product` `product + 1`, or `1 / (1 - product)` for a negative one. `boost` multiplies it.
+- `knn` together with `query`, several `knn` searches, `knn` as a clause of a query, in a scroll and over several indices fail with `400`. So do `query_vector_builder`, `rescore_vector`, `visit_percentage`, `inner_hits` and `_name`.
 
 ### Fuzziness
 

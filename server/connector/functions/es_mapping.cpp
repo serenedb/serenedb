@@ -64,6 +64,7 @@
 #include "connector/functions/es_geo.h"
 #include "connector/functions/es_number.h"
 #include "connector/functions/es_similarity.h"
+#include "connector/functions/es_vector.h"
 #include "pg/connection_context.h"
 #include "server/utils/simdjson_sink.h"
 #include "utils/json_builder.h"
@@ -127,22 +128,24 @@ struct FieldParameter {
 constexpr auto kFieldParameters = std::to_array<FieldParameter>({
   {"analyzer", "T"},
   {"coerce", "LFSHC"},
-  {"copy_to", "KTLFBDSHUCMOWINAG"},
+  {"copy_to", "KTLFBDSHUCMOWINAGV"},
+  {"dims", "V"},
   {"doc_values", "KTLFBDSHUCMINAG"},
   {"eager_global_ordinals", "KT"},
+  {"element_type", "V"},
   {"fielddata", "T"},
   {"fielddata_frequency_filter", "T"},
-  {"fields", "KTLFBDSHUCMOWINAG"},
+  {"fields", "KTLFBDSHUCMOWINAGV"},
   {"format", "DN"},
   {"ignore_above", "KW"},
   {"ignore_malformed", "LFBDSHUCING"},
   {"ignore_z_value", "G"},
-  {"index", "KTLFBDSHUCMING"},
-  {"index_options", "KT"},
+  {"index", "KTLFBDSHUCMINGV"},
+  {"index_options", "KTV"},
   {"index_phrases", "T"},
   {"index_prefixes", "T"},
   {"locale", "DN"},
-  {"meta", "KTLFBDSHUCMOWINAG"},
+  {"meta", "KTLFBDSHUCMOWINAGV"},
   {"norms", "KT"},
   {"normalizer", "K"},
   {"null_value", "KLFBDSHUCWING"},
@@ -152,10 +155,10 @@ constexpr auto kFieldParameters = std::to_array<FieldParameter>({
   {"script", "KLFBDING"},
   {"search_analyzer", "T"},
   {"search_quote_analyzer", "T"},
-  {"similarity", "KT"},
+  {"similarity", "KTV"},
   {"split_queries_on_whitespace", "K"},
   {"store", "KTLFBDSHUCINAG"},
-  {"synthetic_source_keep", "KTLFBDSHUCMOWINAG"},
+  {"synthetic_source_keep", "KTLFBDSHUCMOWINAGV"},
   {"term_vector", "T"},
   {"time_series_dimension", "KLFBSHUIG"},
   {"time_series_metric", "LFSHUCG"},
@@ -166,6 +169,7 @@ constexpr auto kFieldParameters = std::to_array<FieldParameter>({
 constexpr auto kFixedParameters = std::to_array<FieldParameter>({
   {"coerce", "true"},
   {"copy_to", "[]"},
+  {"element_type", "float"},
   {"ignore_z_value", "true"},
   {"null_value", "null"},
   {"script", ""},
@@ -176,6 +180,7 @@ constexpr auto kFixedParameters = std::to_array<FieldParameter>({
 // The parameters that a mapping keeps and shows, with their default.
 constexpr auto kKeptParameters = std::to_array<FieldParameter>({
   {"analyzer", "default"},
+  {"dims", ""},
   {"doc_values", "true"},
   {"format", kEsDateFormat},
   {"ignore_above", kEsNoIgnoreAbove},
@@ -202,6 +207,9 @@ struct TypeDefault {
 constexpr auto kTypeDefaults = std::to_array<TypeDefault>({
   {"binary", "doc_values", "false"},
   {"date_nanos", "format", kEsNanosFormat},
+  {kEsVectorType, "index", ""},
+  {kEsVectorType, "index_options", ""},
+  {kEsVectorType, "similarity", ""},
   {"text", "doc_values", "false"},
   {"text", "index_options", "positions"},
   {"text", "norms", "true"},
@@ -237,6 +245,7 @@ constexpr auto kEsTypes = std::to_array<TypeEntry>({
   {"constant_keyword", duckdb::LogicalTypeId::VARCHAR, 'O', true},
   {"date", duckdb::LogicalTypeId::TIMESTAMP, 'D'},
   {"date_nanos", duckdb::LogicalTypeId::TIMESTAMP_NS, 'N'},
+  {kEsVectorType, duckdb::LogicalTypeId::ARRAY, 'V', true},
   {"double", duckdb::LogicalTypeId::DOUBLE, 'F'},
   {"float", duckdb::LogicalTypeId::FLOAT, 'F'},
   {"geo_point", duckdb::LogicalTypeId::STRUCT, 'G', true},
@@ -257,6 +266,13 @@ const TypeEntry* FindType(std::string_view name) {
   const auto it = absl::c_find_if(
     kEsTypes, [&](const TypeEntry& entry) { return entry.name == name; });
   return it == kEsTypes.end() ? nullptr : &*it;
+}
+
+void CheckType(std::string_view field, std::string_view type) {
+  if (!FindType(type)) {
+    RefuseEsMapping(absl::StrCat("No handler for type [", type,
+                                 "] declared on field [", field, "]"));
+  }
 }
 
 std::string_view Token(simdjson::ondemand::value& value) {
@@ -470,7 +486,7 @@ EsFieldMapping ParseField(std::string_view name,
     return field;
   }
   if (field.type != kEsDisabledType) {
-    EsTypeToLogical(name, field.type);
+    CheckType(name, field.type);
   }
   if (object && field.type != kEsDisabledType) {
     given.emplace("enabled", disabled ? "false" : "true");
@@ -505,7 +521,9 @@ EsFieldMapping ParseField(std::string_view name,
     }
     auto normalized =
       key == "ignore_above" ? ParseIgnoreAbove(name, Unquoted(token))
-      : key == "meta" || key == "format" || key == "value" ? token
+      : key == "meta" || key == "format" || key == "value" || key == "dims" ||
+          (key == "index_options" && field.type == kEsVectorType)
+        ? token
       : key == "scaling_factor" ? ParseScalingFactor(Unquoted(token))
       : key == "index_options"  ? ParseIndexOptions(field.type, Unquoted(token))
       : absl::c_linear_search(kTextParameters, key)
@@ -521,6 +539,9 @@ EsFieldMapping ParseField(std::string_view name,
     field.parameters.emplace(key, std::move(normalized));
   }
   ReduceAnalyzers(field);
+  if (field.type == kEsVectorType) {
+    CompleteEsVector(name, field);
+  }
   if (field.type == "scaled_float" && field.Get("scaling_factor").empty()) {
     RefuseEsMapping("Field [scaling_factor] is required");
   }
@@ -670,7 +691,8 @@ class DynamicTemplates {
     };
     const auto it = absl::c_find_if(_templates, matches);
     if (it == _templates.end() ||
-        (type.name == kObject && !it->mapping.contains("\"geo_point\""))) {
+        (type.name == kObject && !it->mapping.contains("\"geo_point\"") &&
+         !it->mapping.contains(kEsVectorType))) {
       return std::nullopt;
     }
     return Map(*it, name, type);
@@ -962,7 +984,7 @@ class FieldDiscovery {
           continue;
         }
         known = _known
-                  .try_emplace(name, EsTypeToLogical(name, field.type),
+                  .try_emplace(name, EsTypeToLogical(field),
                                EsFieldRuleOf(field.type,
                                              [&](std::string_view parameter) {
                                                return field.Get(parameter);
@@ -1188,7 +1210,7 @@ void AppendEsParameter(utils::JsonBuilder& sb, std::string_view name,
   sb.Comma();
   sb.AppendQuoted(name);
   sb.AppendRaw(":");
-  if (absl::c_linear_search(kTextParameters, name)) {
+  if (absl::c_linear_search(kTextParameters, name) && !value.starts_with('{')) {
     sb.AppendQuoted(value);
   } else {
     sb.AppendRaw(value);
@@ -1303,16 +1325,12 @@ void ValidateEsFieldName(std::string_view index, std::string_view name) {
   }
 }
 
-duckdb::LogicalType EsTypeToLogical(std::string_view field,
-                                    std::string_view es_type) {
-  if (const auto* const type = FindType(es_type)) {
-    return es_type == "ip"          ? duckdb::make_inet_type()
-           : es_type == "geo_point" ? EsPointType()
-                                    : duckdb::LogicalType{type->column};
-  }
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
-                  ERR_MSG("Failed to parse mapping: No handler for type [",
-                          es_type, "] declared on field [", field, "]"));
+duckdb::LogicalType EsTypeToLogical(const EsFieldMapping& field) {
+  return field.type == "ip"          ? duckdb::make_inet_type()
+         : field.type == "geo_point" ? EsPointType()
+         : field.type == kEsVectorType
+           ? EsVectorColumn(field)
+           : duckdb::LogicalType{FindType(field.type)->column};
 }
 
 bool IsEsTypeTagged(std::string_view es_type) {
@@ -1339,6 +1357,10 @@ std::optional<EsFieldRule> EsFieldRuleOf(
   }
   if (es_type == "geo_point") {
     return EsFieldRule{.kind = GeoPoint};
+  }
+  if (es_type == kEsVectorType) {
+    return EsFieldRule{.kind = Vector,
+                       .similarity = std::string{parameter("similarity")}};
   }
   if (es_type == "half_float") {
     return EsFieldRule{.kind = HalfFloat};

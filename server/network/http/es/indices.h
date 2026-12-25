@@ -123,6 +123,10 @@ bool ApplyFilters(SearchTarget& target, HttpResponseWriter& writer);
 
 std::string SearchRelation(const SearchTarget& target);
 
+// Has the target read only the nearest neighbors that its kNN search finds
+// among the documents of the query.
+void SearchNearest(SearchTarget& target);
+
 // FROM the relation as t, WHERE all the conditions that aren't empty hold.
 std::string From(const SearchTarget& target,
                  std::initializer_list<std::string_view> conditions);

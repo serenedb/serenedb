@@ -1706,6 +1706,22 @@ def test_sql_table_keeps_its_columns(conn):
             pg.execute("DROP TABLE es.drv_es_sql")
 
 
+def test_sql_arrays_are_no_vectors(conn):
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as pg:
+        pg.execute("CREATE SCHEMA IF NOT EXISTS es")
+        pg.execute("DROP TABLE IF EXISTS es.drv_es_arrays")
+        pg.execute("CREATE TABLE es.drv_es_arrays (_id TEXT PRIMARY KEY, f REAL[2], i INT[2], n BIGINT, _source TEXT)")
+        try:
+            pg.execute("""INSERT INTO es.drv_es_arrays VALUES ('1', [1, 2], [3, 4], 5, '{"f": [1, 2], "i": [3, 4], "n": 5}')""")
+            for path in ("_doc/1", "_doc/1?_source=*"):
+                assert _request(conn, "GET", f"/drv_es_arrays/{path}")[1]["_source"] == {"f": [1, 2], "i": [3, 4], "n": 5}
+            assert _request(conn, "PUT", "/drv_es_arrays/_doc/2", {"i": [1, 2]})[0] == 400
+            status, answer = _search(conn, "drv_es_arrays", {"knn": {"field": "f", "query_vector": [1, 2]}})
+            assert (status, _hits(answer)) == (200, [])
+        finally:
+            pg.execute("DROP TABLE es.drv_es_arrays")
+
+
 def test_bulk_partial_conflicts(conn, index):
     status, body = _bulk(conn, index,
                          '\n{"index":{"_id":"x"}}\r\n{"year":1}\r\n'
@@ -8317,6 +8333,212 @@ def test_es9_geo_bulk_errors_leave_no_points(conn, client, places):
     _, answer = _search(conn, places, {"query": {"bool": {"filter": [
         {"term": {"n": 77}}, {"geo_bounding_box": {"p": {"top": 90, "left": -180, "bottom": -90, "right": 180}}}]}}})
     assert [hit["_id"] for hit in answer["hits"]["hits"]] == ["y"]
+
+
+VECTORS = {"1": [1, 0, 0], "2": [0.6, 0.8, 0], "3": [0, 0, 1], "4": [-1, 0, 0]}
+
+
+@pytest.fixture
+def vectors(client, fresh_indices):
+    name = fresh_indices("vectors")
+
+    def field(similarity, kind="hnsw"):
+        return {"type": "dense_vector", "dims": 3, "similarity": similarity, "index_options": {"type": kind}}
+
+    client.indices.create(index=name, mappings={"properties": {
+        "c": field("cosine"), "l": field("l2_norm"), "d": field("dot_product"), "m": field("max_inner_product"),
+        "f": field("cosine", "flat"), "x": {"type": "dense_vector", "dims": 3, "index": False},
+        "a": {"type": "alias", "path": "c"}, "t": {"type": "text"}, "n": {"type": "long"}}})
+    for key, vector in VECTORS.items():
+        client.index(index=name, id=key, document={
+            **dict.fromkeys("cldmfx", vector), "t": "red" if key in "13" else "blue", "n": int(key)}, refresh=True)
+    client.index(index=name, id="5", document={"n": 5}, refresh=True)
+    return name
+
+
+def _knn(field="c", **rest):
+    return {"field": field, "query_vector": [1, 0, 0], "k": 10, "num_candidates": 100, **rest}
+
+
+@pytest.mark.parametrize("field, scores", [
+    ("c", [1, 0.8, 0.5, 0]), ("a", [1, 0.8, 0.5, 0]), ("f", [1, 0.8, 0.5, 0]), ("d", [1, 0.8, 0.5, 0]),
+    ("l", [1, 1 / 1.8, 1 / 3, 0.2]), ("m", [2, 1.6, 1, 0.5])])
+def test_es9_knn_scores(conn, vectors, field, scores):
+    status, answer = _search(conn, vectors, {"knn": _knn(field)})
+    assert status == 200, answer
+    hits = answer["hits"]
+    assert [hit["_id"] for hit in hits["hits"]] == ["1", "2", "3", "4"]
+    assert [hit["_score"] for hit in hits["hits"]] == pytest.approx(scores, abs=1e-6)
+    assert hits["total"] == {"value": 4, "relation": "eq"}
+    assert hits["max_score"] == pytest.approx(scores[0], abs=1e-6)
+
+
+@pytest.mark.parametrize("body, ids, total", [
+    ({"knn": _knn(k=2)}, "12", 2), ({"knn": [_knn(k=1)]}, "1", 1), ({"knn": _knn(k=3), "size": 1}, "1", 3),
+    ({"knn": _knn(k=3), "from": 1, "size": 1}, "2", 3), ({"knn": _knn(k=2, num_candidates=2)}, "12", 2),
+    ({"knn": _knn(k=2, filter={"match": {"t": "red"}})}, "13", 2),
+    ({"knn": _knn(k=2, filter=[{"match": {"t": "red"}}, {"range": {"n": {"gt": 1}}}])}, "3", 1),
+    ({"knn": _knn(filter={"term": {"n": 77}})}, "", 0),
+    ({"knn": _knn(filter={"term": {"nope": 1}})}, "", 0), ({"knn": _knn("f", filter={"range": {"n": {"gt": 3}}})}, "4", 1),
+    ({"knn": _knn(filter=[])}, "1234", 4),
+    ({"knn": _knn(similarity=0.5)}, "12", 2), ({"knn": _knn("l", similarity=1.5)}, "123", 3),
+    ({"knn": _knn("m", similarity=0)}, "123", 3), ({"knn": _knn(boost=2), "min_score": 1.5}, "12", 2),
+    ({"knn": _knn("nope")}, "", 0), ({"knn": _knn(k=3), "sort": [{"n": "desc"}]}, "321", 3),
+    ({"knn": _knn(k=3), "sort": [{"n": "desc"}], "search_after": [3]}, "21", 3), ({"knn": []}, "12345", 5)])
+def test_es9_knn_finds(conn, vectors, body, ids, total):
+    status, answer = _search(conn, vectors, body)
+    assert status == 200, answer
+    assert "".join(hit["_id"] for hit in answer["hits"]["hits"]) == ids
+    assert answer["hits"]["total"]["value"] == total
+
+
+def test_es9_knn_aggregates_what_it_finds(conn, vectors):
+    status, answer = _search(conn, vectors, {"knn": _knn(k=3), "size": 0, "aggs": {
+        "sum": {"sum": {"field": "n"}}, "red": {"filter": {"match": {"t": "red"}}}}})
+    assert status == 200, answer
+    assert (answer["aggregations"]["sum"]["value"], answer["aggregations"]["red"]["doc_count"]) == (6, 2)
+
+
+@pytest.mark.parametrize("knn, reason", [
+    (_knn(k=5, num_candidates=4), "[num_candidates] cannot be less than [k]"), (_knn(k=0), "[k] must be greater than 0"),
+    (_knn(num_candidates=10001), "[num_candidates] cannot exceed [10000]"),
+    (_knn(query_vector=[1, 0]), "The query vector has a different number of dimensions [2] than the document vectors [3]."),
+    (_knn(query_vector=[0, 0, 0]), "The [cosine] similarity does not support vectors with zero magnitude."),
+    (_knn("d", query_vector=[1, 1, 0]), "[dot_product]"), (_knn("x"), "its mapping must have [index] set to [true]"),
+    (_knn("n"), "[knn] queries are only supported on [dense_vector] fields"), (_knn(zz=1), "[knn] unknown field [zz]"),
+    ({"field": "c"}, "either [query_vector_builder] or [query_vector] must be provided"),
+    ({"query_vector": [1, 0, 0]}, "Required [field]")])
+def test_es9_knn_refuses(conn, vectors, knn, reason):
+    status, answer = _search(conn, vectors, {"knn": knn})
+    assert status == 400, answer
+    assert reason in json.dumps(answer).replace('\\"', '"')
+
+
+@pytest.mark.parametrize("body, reason", [
+    ({"knn": _knn(), "query": {"match": {"t": "red"}}}, "[knn] together with [query]"),
+    ({"knn": [_knn(), _knn("l")]}, "several [knn] searches"), ({"query": {"knn": _knn()}}, "knn"),
+    ({"knn": _knn(rescore_vector={"oversample": 2})}, "[rescore_vector]"),
+    ({"knn": _knn(query_vector="P4AAAAAAAAAAAAAA")}, "[query_vector]")])
+def test_knn_not_supported(conn, vectors, body, reason):
+    _refused(_search(conn, vectors, body), reason)
+
+
+def test_knn_over_several_indices_or_pages(conn, vectors, client, fresh_indices):
+    other = fresh_indices("vectors_other")
+    client.indices.create(index=other, mappings={"properties": {"n": {"type": "long"}}})
+    _refused(_search(conn, f"{vectors},{other}", {"knn": _knn()}), "[knn] over several indices")
+    _refused(_request(conn, "POST", f"/{vectors}/_search?scroll=1m", {"knn": _knn()}), "scroll")
+
+
+def test_es9_vectors_in_other_queries(conn, vectors):
+    assert _found(conn, vectors, {"exists": {"field": "c"}}) == "1234"
+    assert _found(conn, vectors, {"bool": {"must_not": {"exists": {"field": "x"}}}}) == "5"
+    for body in ({"query": {"term": {"c": 1}}}, {"query": {"match": {"c": "1"}}}, {"query": {"range": {"c": {"gt": 1}}}},
+                 {"query": {"prefix": {"c": "1"}}}, {"sort": ["c"]}, {"aggs": {"a": {"terms": {"field": "c"}}}},
+                 {"aggs": {"a": {"value_count": {"field": "c"}}}}, {"aggs": {"a": {"cardinality": {"field": "c"}}}}):
+        assert _search(conn, vectors, body)[0] == 400, body
+
+
+def test_es9_vectors_of_documents(conn, client, vectors):
+    def get(path):
+        status, answer = _request(conn, "GET", f"/{vectors}/{path}")
+        assert status == 200, answer
+        return answer.get("_source", answer)
+
+    plain = {"t": "red", "n": 1}
+    whole = {**plain, **dict.fromkeys("cldmfx", VECTORS["1"])}
+    assert get("_doc/1") == get("_source/1") == plain
+    assert get("_doc/1?_source_exclude_vectors=false") == whole
+    assert get("_doc/1?_source=c,n") == {"c": VECTORS["1"], "n": 1}
+    docs = client.mget(index=vectors, docs=[{"_id": "1"}, {"_id": "1", "_source": ["x"]}])["docs"]
+    assert [doc["_source"] for doc in docs] == [plain, {"x": VECTORS["1"]}]
+
+    def search(**body):
+        status, answer = _search(conn, vectors, {"query": {"term": {"n": 1}}, **body})
+        assert status == 200, answer
+        return answer["hits"]["hits"][0]
+
+    assert search()["_source"] == plain
+    assert search(_source={"exclude_vectors": False})["_source"] == whole
+    assert search(_source=["l"])["_source"] == {"l": VECTORS["1"]}
+    assert search(fields=["l"])["fields"] == {"l": VECTORS["1"]}
+    assert search(docvalue_fields=["l"])["fields"] == {"l": [VECTORS["1"]]}
+
+
+def test_es9_vectors_survive_an_update(conn, client, vectors):
+    client.update(index=vectors, id="2", doc={"n": 22}, refresh=True)
+    _, answer = _search(conn, vectors, {"knn": _knn(k=2), "_source": ["n", "c"]})
+    assert answer["hits"]["hits"][1]["_source"] == {"n": 22, "c": pytest.approx(VECTORS["2"])}
+    client.update(index=vectors, id="2", doc={"c": [0, 1, 0]}, refresh=True)
+    client.update(index=vectors, id="1", doc={"c": None}, refresh=True)
+    _, answer = _search(conn, vectors, {"knn": _knn(k=2)})
+    assert {hit["_id"] for hit in answer["hits"]["hits"]} == {"2", "3"}
+    client.delete(index=vectors, id="3", refresh=True)
+    _, answer = _search(conn, vectors, {"knn": _knn()})
+    assert {hit["_id"] for hit in answer["hits"]["hits"]} == {"2", "4"}
+
+
+def test_es9_vectors_in_base64(conn, client, vectors):
+    client.index(index=vectors, id="6", document={"l": "P4AAAEAAAABAQAAA"}, refresh=True)
+    answer = client.get(index=vectors, id="6", source=["l"])
+    assert answer["_source"] == {"l": [1, 2, 3]}
+
+
+@pytest.mark.parametrize("field, value", [
+    ("l", [1, 2]), ("l", [1, 2, 3, 4]), ("l", []), ("l", ["1", 2, 3]), ("l", [1, None, 3]), ("l", [True, 1, 1]),
+    ("l", [[1, 2, 3]]), ("l", 5), ("l", "x"), ("l", "P4AAAA=="), ("l", {"a": 1}), ("l", [1e39, 0, 0]), ("x", [1e20, 0, 0]),
+    ("c", [0, 0, 0]), ("d", [1, 1, 0]), ("a", [1, 0, 0])])
+def test_es9_vectors_refused(conn, vectors, field, value):
+    assert _request(conn, "PUT", f"/{vectors}/_doc/9", {field: value})[0] == 400
+    assert _request(conn, "GET", f"/{vectors}/_doc/9")[0] == 404
+
+
+def test_es9_vector_bulk_errors_leave_no_vectors(conn, client, vectors):
+    lines = [{"index": {"_id": "x"}}, {"l": [1, 2], "n": 77}, {"index": {"_id": "y"}}, {"l": [1, 2, 3], "n": 77},
+             {"index": {"_id": "z"}}, {"n": 77}]
+    items = client.bulk(index=vectors, operations=lines, refresh=True)["items"]
+    assert [item["index"]["status"] for item in items] == [400, 201, 201]
+    _, answer = _search(conn, vectors, {"knn": _knn("l", filter={"term": {"n": 77}})})
+    assert [hit["_id"] for hit in answer["hits"]["hits"]] == ["y"]
+
+
+@pytest.mark.parametrize("given, shown", [
+    ({"dims": 3}, {"dims": 3, "index": True, "similarity": "cosine",
+                   "index_options": {"type": "int8_hnsw", "m": 16, "ef_construction": 100}}),
+    ({"dims": 3, "element_type": "float", "similarity": "l2_norm",
+      "index_options": {"type": "hnsw", "m": 8, "ef_construction": 50}},
+     {"dims": 3, "index": True, "similarity": "l2_norm", "index_options": {"type": "hnsw", "m": 8, "ef_construction": 50}}),
+    ({"dims": 384}, {"dims": 384, "index": True, "similarity": "cosine", "index_options": {
+        "type": "bbq_hnsw", "m": 16, "ef_construction": 100, "rescore_vector": {"oversample": 3.0}}}),
+    ({"dims": 4, "index_options": {"type": "flat"}},
+     {"dims": 4, "index": True, "similarity": "cosine", "index_options": {"type": "flat"}}),
+    ({"dims": 4, "index": False}, {"dims": 4, "index": False})])
+def test_es9_vector_mapping(conn, client, fresh_indices, given, shown):
+    name = fresh_indices("vector_mapping")
+    status, answer = _request(conn, "PUT", f"/{name}", {"mappings": {"properties": {"v": {"type": "dense_vector", **given}}}})
+    assert status == 200, answer
+    assert _fields(client, name)["v"] == {"type": "dense_vector", **shown}
+
+
+@pytest.mark.parametrize("given, reason", [
+    ({"dims": 0}, "The number of dimensions should be in the range [1, 4096] but was [0]"), ({"dims": 4097}, "[1, 4096]"),
+    ({"dims": "x"}, "dims"), ({"dims": 3, "index": False, "similarity": "cosine"}, "Field [similarity] can only be specified"),
+    ({"dims": 3, "similarity": "BM25"}, "similarity"), ({"dims": 3, "index_options": {"type": "zz"}}, "zz"),
+    ({"dims": 3, "index_options": {"m": 4}}, "[index_options] requires field [type] to be configured"),
+    ({"dims": 3, "doc_values": False}, "doc_values"), ({"dims": 3, "element_type": "zz"}, "element_type")])
+def test_es9_vector_mapping_refused(conn, fresh_indices, given, reason):
+    name = fresh_indices("vector_refused")
+    status, answer = _request(conn, "PUT", f"/{name}", {"mappings": {"properties": {"v": {"type": "dense_vector", **given}}}})
+    assert status == 400, answer
+    assert reason in json.dumps(answer)
+
+
+@pytest.mark.parametrize("given", [
+    {}, {"dims": 3, "element_type": "byte"}, {"dims": 3, "index_options": {"type": "bbq_disk"}},
+    {"dims": 3, "index_options": {"type": "int8_hnsw", "confidence_interval": 0.95}}])
+def test_vector_mapping_not_supported(conn, fresh_indices, given):
+    _refused(_request(conn, "PUT", f"/{fresh_indices('vector_refused')}", {
+        "mappings": {"properties": {"v": {"type": "dense_vector", **given}}}}), "supported", kind="mapper_parsing_exception")
 
 
 @pytest.fixture

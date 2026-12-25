@@ -303,6 +303,7 @@ constexpr auto kFixed = std::to_array<Fixed>({
   {"mapping.dynamic_strings.auto_keyword_subfield", "true"},
   {"mapping.dynamic_strings.auto_text", "true"},
   {"mapping.empty_keyword_string_as_null", "false"},
+  {"mapping.exclude_source_vectors", "true"},
   {"mapping.field_name_length.ignore_dynamic_beyond_limit", "false"},
   {"mapping.ignore_above", "2147483647"},
   {"mapping.ignore_malformed", "false"},

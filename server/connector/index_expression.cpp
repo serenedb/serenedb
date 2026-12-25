@@ -169,6 +169,8 @@ std::shared_ptr<const duckdb::Expression> KeyExpression(
   return expression;
 }
 
+namespace {
+
 bool HasColumnsOf(const duckdb::Expression& bound_expr,
                   std::span<const ColumnId> column_ids) {
   bool found = true;
@@ -182,11 +184,38 @@ bool HasColumnsOf(const duckdb::Expression& bound_expr,
   return found;
 }
 
+}  // namespace
+
+std::shared_ptr<const duckdb::Expression> ResolveKey(
+  const IndexedExpression& key, const duckdb::DataChunk& chunk,
+  duckdb::idx_t table_id, std::span<const ColumnId> column_ids) {
+  auto* bound = key.bound;
+  if (bound) {
+    absl::ReaderMutexLock lock{&bound->mutex};
+    if (bound->expression != key.normalized_expr) {
+      bound = nullptr;
+    } else if (bound->resolved &&
+               absl::c_equal(bound->resolved_for, column_ids)) {
+      return bound->resolved;
+    }
+  }
+  if (!HasColumnsOf(*key.normalized_expr, column_ids)) {
+    return nullptr;
+  }
+  std::shared_ptr<const duckdb::Expression> resolved =
+    ResolveOverChunk(*key.normalized_expr, chunk, table_id, column_ids);
+  if (bound) {
+    absl::MutexLock lock{&bound->mutex};
+    bound->resolved = resolved;
+    bound->resolved_for.assign(column_ids.begin(), column_ids.end());
+  }
+  return resolved;
+}
+
 EvaluatedExpression::EvaluatedExpression(
-  const duckdb::Expression& bound_expr, duckdb::DataChunk& chunk,
-  duckdb::idx_t table_id, std::span<const ColumnId> slot_to_col_id,
+  std::shared_ptr<const duckdb::Expression> resolved, duckdb::DataChunk& chunk,
   duckdb::ClientContext& context)
-  : _expression{ResolveOverChunk(bound_expr, chunk, table_id, slot_to_col_id)},
+  : _expression{std::move(resolved)},
     _executor{context, *_expression},
     _result{_expression->GetReturnType(), chunk.size()} {
   _executor.ExecuteExpression(chunk, _result);

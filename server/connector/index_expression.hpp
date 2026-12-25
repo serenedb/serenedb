@@ -39,6 +39,7 @@ namespace sdb::connector {
 struct IndexedExpression {
   std::shared_ptr<const duckdb::Expression> normalized_expr;
   irs::field_id field_id = irs::field_limits::invalid();
+  catalog::BoundKey* bound = nullptr;
 };
 
 std::unique_ptr<duckdb::Expression> DeserializeBoundExpression(
@@ -53,21 +54,21 @@ std::unique_ptr<duckdb::Expression> ResolveOverChunk(
   const duckdb::Expression& bound_expr, const duckdb::DataChunk& chunk,
   duckdb::idx_t table_id, std::span<const ColumnId> slot_to_col_id);
 
-// Rows logged before a column was added come without it.
-bool HasColumnsOf(const duckdb::Expression& bound_expr,
-                  std::span<const ColumnId> column_ids);
+// `key` over the columns of `chunk`. Nothing if they lack one of its columns:
+// rows logged before a column was added come without it.
+std::shared_ptr<const duckdb::Expression> ResolveKey(
+  const IndexedExpression& key, const duckdb::DataChunk& chunk,
+  duckdb::idx_t table_id, std::span<const ColumnId> column_ids);
 
 class EvaluatedExpression {
  public:
-  EvaluatedExpression(const duckdb::Expression& bound_expr,
-                      duckdb::DataChunk& chunk, duckdb::idx_t table_id,
-                      std::span<const ColumnId> slot_to_col_id,
-                      duckdb::ClientContext& context);
+  EvaluatedExpression(std::shared_ptr<const duckdb::Expression> resolved,
+                      duckdb::DataChunk& chunk, duckdb::ClientContext& context);
 
   duckdb::Vector& Result() noexcept { return _result; }
 
  private:
-  std::unique_ptr<duckdb::Expression> _expression;
+  std::shared_ptr<const duckdb::Expression> _expression;
   duckdb::ExpressionExecutor _executor;
   duckdb::Vector _result;
 };

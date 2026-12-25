@@ -121,6 +121,10 @@ struct InvertedIndexKey : persistence::KeyRecord {
 struct BoundKey {
   absl::Mutex mutex;
   std::shared_ptr<const duckdb::Expression> expression ABSL_GUARDED_BY(mutex);
+  // The same over the rows of the last write: over their columns `resolved_for`
+  // instead of the ones of the table.
+  std::shared_ptr<const duckdb::Expression> resolved ABSL_GUARDED_BY(mutex);
+  std::vector<irs::field_id> resolved_for ABSL_GUARDED_BY(mutex);
 };
 
 struct ConstraintKey {

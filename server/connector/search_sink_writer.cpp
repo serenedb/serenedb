@@ -1031,8 +1031,8 @@ SearchTableInsertSink MakeSearchTableInsertSink(
     if (key.normalized_expression.empty() || !config->WritesField(key)) {
       continue;
     }
-    indexed_exprs.emplace_back(KeyExpression(*config, i, context),
-                               key.field_id);
+    indexed_exprs.emplace_back(KeyExpression(*config, i, context), key.field_id,
+                               &config->BoundKeyOf(i));
   }
   std::vector<ConstraintKeyEncoder> constraint_keys;
   constraint_keys.reserve(config->constraint_keys.size());
@@ -1080,11 +1080,11 @@ void WriteChunkToSearchSink(SearchSinkInsertBaseImpl& sink,
     return;
   }
   for (const auto& indexed_expr : sink.IndexedExpressions()) {
-    if (!HasColumnsOf(*indexed_expr.normalized_expr, column_ids)) {
+    auto resolved = ResolveKey(indexed_expr, chunk, table_id, column_ids);
+    if (!resolved) {
       continue;
     }
-    EvaluatedExpression evaluated{*indexed_expr.normalized_expr, chunk,
-                                  table_id, column_ids, context};
+    EvaluatedExpression evaluated{std::move(resolved), chunk, context};
     auto& result = evaluated.Result();
     sink.SwitchExpressionImpl(indexed_expr.field_id, result.GetType(), result,
                               num_rows);

@@ -40,7 +40,7 @@ if [[ " ${TARGETS[*]} " == *" croaring-tests "* ]]; then
 	git submodule update --init --checkout --depth 1 third_party/cmocka
 fi
 
-mkdir -p "$WORKSPACE/out/logs" "$WORKSPACE/out/home" "$CARGO_HOME_CACHE" "$CARGO_TARGET_CACHE"
+mkdir -p "$WORKSPACE/out/logs" "$WORKSPACE/out/home" "$CCACHE_HOST_DIR" "$CARGO_HOME_CACHE" "$CARGO_TARGET_CACHE"
 
 storages=()
 network=()

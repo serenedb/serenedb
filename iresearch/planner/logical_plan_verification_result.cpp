@@ -87,10 +87,6 @@ bool LogicalPlanVerificationFunctionIdentity::IsValid() const {
 	return true;
 }
 
-bool LogicalPlanVerificationFunctionIdentity::operator==(const LogicalPlanVerificationFunctionIdentity &other) const {
-	return name == other.name && arguments == other.arguments && return_type == other.return_type;
-}
-
 bool LogicalPlanVerificationTypeMismatch::IsValid() const {
 	return expected_type.IsComplete() && actual_type.IsComplete();
 }

@@ -96,10 +96,8 @@ statement error Could not convert string 'owl' to BIGINT
 SELECT code FROM ivrt_v WHERE id = 5;
 
 
-statement error
+statement error Could not convert string 'owl' to BIGINT
 REINDEX INDEX ivrt_idx;
-----
-db error: ERROR: Could not convert string 'owl' to INT64<slt:ignore>
 
 
 query

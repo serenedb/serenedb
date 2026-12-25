@@ -125,38 +125,26 @@ plain	method	field	nested	outer_one	quoted
 {2,3}	{A,B}	{2,3}	{{11},{12}}	{{11},{12}}	{2,3}
 
 
+# The exact name goes first, also when it is a column.
 query
-SELECT list_transform(l, lambda x: x + t."X") AS both FROM (SELECT [1, 2] AS l, 10 AS "X") t;
+SELECT list_transform(l, lambda x: x + "X") AS both, list_transform(l, lambda "Y": y + 1) AS a_column FROM (SELECT [1, 2] AS l, 10 AS "X", 20 AS y);
 ----
-both
-{11,12}
+both	a_column
+{11,12}	{21,21}
 
 
-statement error
-SELECT list_transform(l, lambda x: x + "X") FROM (SELECT [1, 2] AS l, 10 AS "X");
+query
+SELECT (SELECT list_transform([1, 2], lambda "X": x + 1)) AS outer_query FROM (SELECT 10 AS x);
 ----
-db error: ERROR: column reference "X" is ambiguous
-DETAIL: <slt:ignore>
+outer_query
+{11,11}
 
 
-statement error
-SELECT list_transform(l, lambda "X": x + 1) FROM (SELECT [1, 2] AS l, 10 AS x);
+query
+SELECT list_transform([1, 2], lambda "X": x.a + 1) AS of_table FROM (SELECT 10 AS a) x;
 ----
-db error: ERROR: column reference "x" is ambiguous
-DETAIL: <slt:ignore>
-
-
-statement error
-SELECT (SELECT list_transform([1, 2], lambda "X": x + 1)) FROM (SELECT 10 AS x);
-----
-db error: ERROR: column reference "x" is ambiguous
-DETAIL: <slt:ignore>
-
-
-statement error
-SELECT list_transform([1, 2], lambda "X": x.a + 1) FROM (SELECT 10 AS a) x;
-----
-db error: ERROR: Cannot extract field from expression <slt:ignore>
+of_table
+{11,11}
 
 
 # The argument keeps meaning the caller's column.

@@ -297,7 +297,7 @@ query
 SELECT pg_get_viewdef('recent_orders'::regclass) AS text;
 ----
 text
-WITH "Recent" AS (SELECT max("Orders"."Id") AS "Last" FROM "Shop"."Orders") SELECT "Recent"."Last", r."Last" AS again FROM "Recent", "Recent" r
+WITH "Recent" AS (SELECT max("Id") AS "Last" FROM "Shop"."Orders") SELECT "Recent"."Last", r."Last" AS again FROM "Recent" , "Recent" AS r;
 
 
 statement ok

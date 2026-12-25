@@ -583,11 +583,9 @@ ColumnQualifier::Resolved ColumnQualifier::ResolveLambdaParameter(
   }
   auto parameter = find(
     [&](const DummyBinding& lambda) { return lambda.FindParameter(written); });
-  if (parameter && (_binder.bind_context.Knows(column) ||
-                    _binder.KnowsFurtherOut(column))) {
-    ThrowTwoMeanings(written, parameter.name, column.GetQueryLocation());
-  }
-  return parameter;
+  const bool is_known = parameter && (_binder.bind_context.Knows(column) ||
+                                      _binder.KnowsFurtherOut(column));
+  return is_known ? Resolved{} : std::move(parameter);
 }
 
 bool ColumnQualifier::IsOfLambda(
@@ -598,11 +596,8 @@ bool ColumnQualifier::IsOfLambda(
   }
   const auto& written = column.ColumnNames().front();
   const auto* name = LambdaExpression::FindParameter(lambda_params, written);
-  if (name && body_parameters && *name != written &&
-      body_parameters->HasMatchingBinding(written)) {
-    ThrowTwoMeanings(written, *name, column.GetQueryLocation());
-  }
-  return name;
+  return name && (*name == written || !body_parameters ||
+                  !body_parameters->HasMatchingBinding(written));
 }
 
 std::unique_ptr<ParsedExpression> ColumnQualifier::LambdaParameter(

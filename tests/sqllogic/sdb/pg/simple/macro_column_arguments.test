@@ -175,4 +175,4 @@ DROP MACRO mca_max, mca_repeat CASCADE;
 
 
 statement ok
-DROP MACRO TABLE mca_values, mca_outer, mca_shift;
+DROP MACRO TABLE mca_values, mca_outer, mca_shift CASCADE;

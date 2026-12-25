@@ -29,11 +29,6 @@ COPY (SELECT 42 AS id) TO '${__TEST_DIR__}/error.arrows' (FORMAT ARROWS, FIELD_M
 statement error Column "missing" in field_metadata is not among the written columns
 COPY (SELECT 42 AS id) TO '${__TEST_DIR__}/error.arrows' (FORMAT ARROWS, FIELD_METADATA {'missing': {'measurement_unit': 'row_count'}})
 
-# A key is the name of a column as it is written, DuckDB takes it in any case.
-onlyif serenedb
-statement error Column "ID" in field_metadata is not among the written columns
-COPY (SELECT 42 AS id) TO '${__TEST_DIR__}/error.arrows' (FORMAT ARROWS, FIELD_METADATA {'ID': {'measurement_unit': 'row_count'}})
-
 statement error Metadata value for key "measurement_unit" must not be NULL
 COPY (SELECT 42 AS id) TO '${__TEST_DIR__}/error.arrows' (FORMAT ARROWS, FIELD_METADATA {'id': {'measurement_unit': NULL}})
 

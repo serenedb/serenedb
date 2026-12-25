@@ -1,0 +1,166 @@
+show-column-names false
+
+statement ok
+CREATE FUNCTION nud_f(p INT) RETURNS SETOF INT LANGUAGE sql AS 'WITH RECURSIVE w(a, b) USING KEY (a, max(b * p) AS b) AS (SELECT 1, 1 UNION SELECT a, b + 1 FROM w WHERE b < 5) SELECT b FROM w';
+
+
+query
+SELECT x, y FROM nud_f(1) x, nud_f(10) y;
+----
+5	10
+
+
+statement ok
+DROP FUNCTION nud_f(INT);
+
+
+statement ok
+PREPARE nud_p(INT) AS WITH RECURSIVE w(a, b) USING KEY (a, max(b * $1) AS b) AS (SELECT 1, 1 UNION SELECT a, b + 1 FROM w WHERE b < 5) SELECT b FROM w;
+
+
+query
+EXECUTE nud_p(1);
+----
+5
+
+
+query
+EXECUTE nud_p(10);
+----
+10
+
+
+statement ok
+DEALLOCATE nud_p;
+
+
+statement ok
+CREATE FUNCTION nud_double(x INT) RETURNS INT LANGUAGE sql AS 'SELECT x * 2';
+
+
+statement ok
+CREATE VIEW nud_key AS WITH RECURSIVE w(a, b) USING KEY (a, max(nud_double(b)) AS b) AS (SELECT 1, 1 UNION SELECT a, b + 1 FROM w WHERE b < 5) SELECT b FROM w;
+
+
+query
+SELECT * FROM nud_key;
+----
+6
+
+
+statement error
+DROP FUNCTION nud_double(INT);
+----
+db error: ERROR: cannot drop function nud_double(integer) because other objects depend on it
+DETAIL: view nud_key depends on function nud_double(integer)
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+query
+SELECT * FROM nud_key;
+----
+6
+
+
+statement ok
+CREATE TABLE nud_t (a INT, b TEXT);
+
+
+statement ok
+INSERT INTO nud_t VALUES (1, 'x'), (3, 'y');
+
+
+statement ok
+CREATE FUNCTION nud_g(p INT) RETURNS TABLE (c TEXT, m TEXT) LANGUAGE sql AS 'SELECT column_name, max FROM (SUMMARIZE SELECT p + a AS s FROM nud_t)';
+
+
+query
+SELECT * FROM nud_g(10);
+----
+s	13
+
+
+statement ok
+DROP FUNCTION nud_g(INT);
+
+
+statement ok
+CREATE VIEW nud_describe AS SELECT column_name, column_type FROM (DESCRIBE SELECT a AS q, b FROM nud_t);
+
+
+statement ok
+CREATE VIEW nud_summary AS SELECT column_name, max FROM (SUMMARIZE SELECT nud_double(a) AS d FROM nud_t);
+
+
+statement ok
+CREATE VIEW nud_show AS SELECT * FROM (SHOW lock_timeout);
+
+
+statement ok
+CREATE SCHEMA nud_s;
+
+
+statement ok
+CREATE TABLE nud_s.t (m INT);
+
+
+statement ok
+CREATE VIEW nud_by_name AS SELECT x.column_name AS x, y.column_name AS y FROM (DESCRIBE nud_t) x, (SUMMARIZE nud_s.t) y;
+
+
+statement ok
+ALTER TABLE nud_t RENAME COLUMN a TO "Z";
+
+
+statement ok
+ALTER TABLE nud_t RENAME TO nud_t2;
+
+
+statement ok
+ALTER SCHEMA nud_s RENAME TO nud_s2;
+
+
+statement ok
+ALTER TABLE nud_s2.t RENAME TO t2;
+
+
+query
+SELECT * FROM nud_by_name;
+----
+Z	m
+b	m
+
+
+query
+SELECT * FROM nud_describe;
+----
+q	INTEGER
+b	VARCHAR
+
+
+query
+SELECT * FROM nud_summary;
+----
+d	6
+
+
+query
+SELECT count(*) FROM nud_show;
+----
+1
+
+
+statement ok
+DROP VIEW nud_key, nud_describe, nud_summary, nud_show, nud_by_name;
+
+
+statement ok
+DROP TABLE nud_t2, nud_s2.t2;
+
+
+statement ok
+DROP SCHEMA nud_s2;
+
+
+statement ok
+DROP FUNCTION nud_double(INT);

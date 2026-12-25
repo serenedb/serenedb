@@ -444,10 +444,6 @@ bool TypeIsNumeric(PhysicalType type) {
 	return (type >= PhysicalType::UINT8 && type <= PhysicalType::DOUBLE) || type == PhysicalType::INT128 ||
 	       type == PhysicalType::UINT128;
 }
-bool TypeIsInteger(PhysicalType type) {
-	return (type >= PhysicalType::UINT8 && type <= PhysicalType::INT64) || type == PhysicalType::INT128 ||
-	       type == PhysicalType::UINT128;
-}
 
 static std::string TypeModifierListToString(const std::vector<LogicalTypeModifier> &mod_list) {
 	if (mod_list.empty()) {
@@ -1694,10 +1690,6 @@ LogicalType LogicalType::ENUM(const Vector &ordered_data, idx_t size) {
 	return EnumTypeInfo::CreateType(ordered_data, size);
 }
 
-LogicalType LogicalType::ENUM(const std::string &enum_name, const Vector &ordered_data, idx_t size) {
-	return LogicalType::ENUM(ordered_data, size);
-}
-
 const std::string EnumType::GetValue(const Value &val) {
 	auto &info = val.type().GetTypeInfo();
 	auto &values_insert_order = info.Cast<EnumTypeInfo>().GetValuesInsertOrder();
@@ -1762,41 +1754,9 @@ bool ArrayType::IsAnySize(const LogicalType &type) {
 }
 
 LogicalType ArrayType::ConvertToList(const LogicalType &type) {
-	switch (type.id()) {
-	case LogicalTypeId::ARRAY: {
-		return LogicalType::LIST(ConvertToList(ArrayType::GetChildType(type)));
-	}
-	case LogicalTypeId::LIST:
-		return LogicalType::LIST(ConvertToList(ListType::GetChildType(type)));
-	case LogicalTypeId::STRUCT: {
-		auto children = StructType::GetChildTypes(type);
-		for (auto &child : children) {
-			child.second = ConvertToList(child.second);
-		}
-		return LogicalType::STRUCT(children);
-	}
-	case LogicalTypeId::TUPLE: {
-		auto children = StructType::GetChildTypes(type);
-		for (auto &child : children) {
-			child.second = ConvertToList(child.second);
-		}
-		return LogicalType::TUPLE(children);
-	}
-	case LogicalTypeId::MAP: {
-		auto key_type = ConvertToList(MapType::KeyType(type));
-		auto value_type = ConvertToList(MapType::ValueType(type));
-		return LogicalType::MAP(key_type, value_type);
-	}
-	case LogicalTypeId::UNION: {
-		auto children = UnionType::CopyMemberTypes(type);
-		for (auto &child : children) {
-			child.second = ConvertToList(child.second);
-		}
-		return LogicalType::UNION(children);
-	}
-	default:
-		return type;
-	}
+	return TypeVisitor::VisitReplace(type, [](const LogicalType &part) {
+		return part.id() == LogicalTypeId::ARRAY ? LogicalType::LIST(ArrayType::GetChildType(part)) : part;
+	});
 }
 
 LogicalType LogicalType::ARRAY(const LogicalType &child, optional_idx size) {

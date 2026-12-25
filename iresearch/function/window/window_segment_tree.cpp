@@ -1,9 +1,8 @@
 #include "iresearch/function/window/window_segment_tree.hpp"
 
 #include "iresearch/function/window/window_aggregate_states.hpp"
+#include "iresearch/parallel/shared_steps.hpp"
 #include "iresearch/planner/expression/bound_window_expression.hpp"
-
-#include <thread>
 
 namespace duckdb {
 
@@ -35,8 +34,6 @@ WindowSegmentTree::WindowSegmentTree(const BoundWindowExpression &wexpr, WindowS
 
 class WindowSegmentTreeGlobalState : public WindowAggregatorGlobalState {
 public:
-	using AtomicCounters = std::vector<std::atomic<idx_t>>;
-
 	WindowSegmentTreeGlobalState(ClientContext &context, const WindowSegmentTree &aggregator, idx_t group_count,
 	                             const ValidityMask &partition_mask);
 
@@ -46,19 +43,11 @@ public:
 	WindowAggregateStates levels_flat_native;
 	//! For each level, the starting location in the levels_flat_native array
 	std::vector<idx_t> levels_flat_start;
-	//! The level being built (read)
-	std::atomic<idx_t> build_level;
-	//! The number of entries started so far at each level
-	std::unique_ptr<AtomicCounters> build_started;
-	//! The number of entries completed so far at each level
-	std::unique_ptr<AtomicCounters> build_completed;
-	//! The tree allocators.
-	//! We need to hold onto them for the tree lifetime,
-	//! not the lifetime of the local state that constructed part of the tree
-	std::vector<std::unique_ptr<ArenaAllocator>> tree_allocators;
+	std::unique_ptr<SharedSteps> build_levels;
 
 	// TREE_FANOUT needs to cleanly divide STANDARD_VECTOR_SIZE
 	static constexpr idx_t TREE_FANOUT = 16;
+	static constexpr idx_t BUILD_BATCH = STANDARD_VECTOR_SIZE / TREE_FANOUT;
 };
 
 class WindowSegmentTreePart {
@@ -67,6 +56,7 @@ public:
 	using RightEntry = std::pair<idx_t, idx_t>;
 
 	enum FramePart : uint8_t { FULL = 0, LEFT = 1, RIGHT = 2 };
+	enum class LeafPart : uint8_t { LEFT, RIGHT };
 
 	WindowSegmentTreePart(ArenaAllocator &allocator, const AggregateObject &aggr, std::unique_ptr<WindowCursor> cursor,
 	                      const ValidityArray &filter_mask);
@@ -82,6 +72,7 @@ public:
 	                        data_ptr_t current_state);
 	//! Writes result and calls destructors
 	void Finalize(Vector &result, idx_t count);
+	void Destroy();
 
 	void Combine(WindowSegmentTreePart &other, idx_t count);
 
@@ -95,7 +86,7 @@ protected:
 	void EvaluateUpperLevels(const WindowSegmentTreeGlobalState &tree, const idx_t *begins, const idx_t *ends,
 	                         const idx_t *bounds, idx_t count, idx_t row_idx, FramePart frame_part);
 	void EvaluateLeaves(const WindowSegmentTreeGlobalState &tree, const idx_t *begins, const idx_t *ends,
-	                    const idx_t *bounds, idx_t count, idx_t row_idx, FramePart frame_part, FramePart leaf_part);
+	                    const idx_t *bounds, idx_t count, idx_t row_idx, FramePart frame_part, LeafPart leaf_part);
 
 	static inline const idx_t *FrameBegins(const idx_t *begins, const idx_t *ends, const idx_t *bounds,
 	                                       FramePart frame_part) {
@@ -133,18 +124,21 @@ public:
 	Vector statef;
 	//! Count of buffered values
 	idx_t flush_count;
+	idx_t live_count;
 	//! Cache of right side tree ranges for ordered aggregates
 	std::vector<RightEntry> right_stack;
 };
 
 class WindowSegmentTreeLocalState : public WindowAggregatorLocalState {
 public:
-	explicit WindowSegmentTreeLocalState(ExecutionContext &context) : WindowAggregatorLocalState(context) {
+	explicit WindowSegmentTreeLocalState(ExecutionContext &context)
+	    : WindowAggregatorLocalState(context), result_arena(BufferAllocator::Get(context.client)) {
 	}
 
 	void Finalize(ExecutionContext &context, WindowAggregatorGlobalState &gastate, CollectionPtr collection) override;
 	void Evaluate(ExecutionContext &context, const WindowSegmentTreeGlobalState &gsink, const DataChunk &bounds,
 	              Vector &result, idx_t count, idx_t row_idx);
+	ArenaAllocator result_arena;
 	//! The left (default) segment tree part
 	std::unique_ptr<WindowSegmentTreePart> part;
 	//! The right segment tree part (for EXCLUDE)
@@ -165,7 +159,7 @@ WindowSegmentTreePart::WindowSegmentTreePart(ArenaAllocator &allocator, const Ag
       order_insensitive(aggr.function.GetOrderDependent() == AggregateOrderDependent::NOT_ORDER_DEPENDENT),
       filter_mask(filter_mask), state_size(aggr.function.GetStateSize(aggr.GetFunctionData())),
       state(state_size * STANDARD_VECTOR_SIZE), cursor(std::move(cursor_p)), statep(LogicalType::POINTER),
-      statel(LogicalType::POINTER), statef(LogicalType::POINTER), flush_count(0) {
+      statel(LogicalType::POINTER), statef(LogicalType::POINTER), flush_count(0), live_count(0) {
 	auto &inputs = cursor->chunk;
 	if (inputs.ColumnCount() > 0) {
 		leaves.Initialize(Allocator::DefaultAllocator(), inputs.GetTypes());
@@ -185,6 +179,7 @@ WindowSegmentTreePart::WindowSegmentTreePart(ArenaAllocator &allocator, const Ag
 }
 
 WindowSegmentTreePart::~WindowSegmentTreePart() {
+	Destroy();
 }
 
 std::unique_ptr<GlobalSinkState> WindowSegmentTree::GetGlobalState(ClientContext &context, idx_t group_count,
@@ -229,10 +224,16 @@ void WindowSegmentTreePart::ExtractFrame(idx_t begin, idx_t end, data_ptr_t stat
 	//	Otherwise set it to the input rows that pass the filter
 	auto states = FlatVector::GetDataMutable<data_ptr_t>(statep);
 	if (filter_mask.CannotHaveNull()) {
-		const auto offset = cursor->RowOffset(begin);
-		for (idx_t i = 0; i < count; ++i) {
-			states[flush_count] = state_ptr;
-			filter_sel.set_index(flush_count++, offset + i);
+		auto offset = cursor->RowOffset(begin);
+		for (idx_t remaining = count; remaining;) {
+			const auto batch = std::min<idx_t>(remaining, STANDARD_VECTOR_SIZE - flush_count);
+			for (idx_t i = 0; i < batch; ++i) {
+				states[flush_count + i] = state_ptr;
+				filter_sel.set_index(flush_count + i, offset + i);
+			}
+			flush_count += batch;
+			offset += batch;
+			remaining -= batch;
 			if (flush_count >= STANDARD_VECTOR_SIZE) {
 				FlushStates(false);
 			}
@@ -266,7 +267,7 @@ void WindowSegmentTreePart::WindowSegmentValue(const WindowSegmentTreeGlobalStat
 				FlushStates(false);
 				cursor->Seek(begin);
 			}
-			auto next = MinValue(end, cursor->state.next_row_index);
+			auto next = std::min(end, cursor->state.next_row_index);
 			ExtractFrame(begin, next, state_ptr);
 			begin = next;
 		}
@@ -291,10 +292,15 @@ void WindowSegmentTreePart::Finalize(Vector &result, idx_t count) {
 	AggregateFinalizeInputData aggr_input_data(aggr, allocator);
 	aggr.function.GetStateFinalizeCallback()(statef, aggr_input_data, result, count, 0);
 
-	//	Destruct the result aggregates
-	if (aggr.function.HasStateDestructorCallback()) {
-		aggr.function.GetStateDestructorCallback()(statef, aggr_input_data, count);
+	Destroy();
+}
+
+void WindowSegmentTreePart::Destroy() {
+	if (live_count && aggr.function.HasStateDestructorCallback()) {
+		AggregateInputData aggr_input_data(aggr, allocator);
+		aggr.function.GetStateDestructorCallback()(statef, aggr_input_data, live_count);
 	}
+	live_count = 0;
 }
 
 WindowSegmentTreeGlobalState::WindowSegmentTreeGlobalState(ClientContext &client, const WindowSegmentTree &aggregator,
@@ -329,19 +335,7 @@ WindowSegmentTreeGlobalState::WindowSegmentTreeGlobalState(ClientContext &client
 	}
 
 	levels_flat_native.Initialize(levels_flat_offset);
-
-	// Start by building from the bottom level
-	build_level = 0;
-
-	build_started = std::make_unique<AtomicCounters>(levels_flat_start.size());
-	for (auto &counter : *build_started) {
-		counter = 0;
-	}
-
-	build_completed = std::make_unique<AtomicCounters>(levels_flat_start.size());
-	for (auto &counter : *build_completed) {
-		counter = 0;
-	}
+	build_levels = std::make_unique<SharedSteps>(levels_flat_start.size());
 }
 
 void WindowSegmentTreeLocalState::Finalize(ExecutionContext &context, WindowAggregatorGlobalState &gastate,
@@ -361,19 +355,12 @@ void WindowSegmentTreeLocalState::Finalize(ExecutionContext &context, WindowAggr
 	//	The uncombined states will be empty, which is fine because they will never be used.
 	const auto &partition_offsets = gstate.partition_offsets;
 	idx_t combine_width = gstate.TREE_FANOUT;
-	idx_t combine_level = 0;
-	auto combine_begin = partition_offsets.rend();
 	std::greater<idx_t> combine_cmp;
 
 	auto &levels_flat_native = gstate.levels_flat_native;
 	const auto &levels_flat_start = gstate.levels_flat_start;
 	// iterate over the levels of the segment tree
-	for (;;) {
-		const idx_t level_current = gstate.build_level.load();
-		if (level_current >= levels_flat_start.size()) {
-			break;
-		}
-
+	for (idx_t level_current = 0; level_current < levels_flat_start.size(); ++level_current) {
 		// level 0 is data itself
 		const auto level_size =
 		    (level_current == 0 ? leaf_count : levels_flat_start[level_current] - levels_flat_start[level_current - 1]);
@@ -381,50 +368,37 @@ void WindowSegmentTreeLocalState::Finalize(ExecutionContext &context, WindowAggr
 			break;
 		}
 		const idx_t build_count = (level_size + gstate.TREE_FANOUT - 1) / gstate.TREE_FANOUT;
+		const idx_t build_units = (build_count + gstate.BUILD_BATCH - 1) / gstate.BUILD_BATCH;
 
-		// Build the next fan-in
-		const idx_t build_idx = (*gstate.build_started).at(level_current)++;
-		if (build_idx >= build_count) {
-			//	Nothing left at this level, so wait until other threads are done.
-			//	Since we are only building TREE_FANOUT values at a time, this will be quick.
-			while (level_current == gstate.build_level.load()) {
-				std::this_thread::sleep_for(std::chrono::milliseconds(1));
+		auto combine_begin = partition_offsets.rend();
+		gstate.build_levels->Run(level_current, build_units, [&](const idx_t unit) {
+			const idx_t build_begin = unit * gstate.BUILD_BATCH;
+			const idx_t build_end = std::min(build_begin + gstate.BUILD_BATCH, build_count);
+			for (idx_t build_idx = build_begin; build_idx < build_end; ++build_idx) {
+				//	Check for crossing a partition boundary
+				//	Note that it is OK for a state to _start_ on a partition boundary
+				//	- it just shouldn't _contain_ one.
+				const idx_t combine_left = build_idx * combine_width;
+				const idx_t combine_right = std::min(combine_left + combine_width, leaf_count);
+				combine_begin = std::lower_bound(partition_offsets.rbegin(), combine_begin, combine_left, combine_cmp);
+				auto combine_end =
+				    std::lower_bound(partition_offsets.rbegin(), combine_begin, combine_right - 1, combine_cmp);
+				const bool has_boundary = (combine_begin != combine_end);
+				combine_begin = combine_end;
+
+				// compute the aggregate for this entry in the segment tree
+				if (!has_boundary) {
+					const idx_t pos = build_idx * gstate.TREE_FANOUT;
+					const idx_t levels_flat_offset = levels_flat_start[level_current] + build_idx;
+					auto state_ptr = levels_flat_native.GetStatePtr(levels_flat_offset);
+					gtstate.WindowSegmentValue(gstate, level_current, pos,
+					                           std::min(level_size, pos + gstate.TREE_FANOUT), state_ptr);
+				}
 			}
-			continue;
-		}
-
-		//	Update the combine width to the current level.
-		for (; combine_level < level_current; ++combine_level) {
-			combine_width *= gstate.TREE_FANOUT;
-			combine_begin = partition_offsets.rend();
-		}
-
-		//	Check for crossing a partition boundary
-		//	Note that it is OK for a state to _start_ on a partition boundary
-		//	- it just shouldn't _contain_ one.
-		const idx_t combine_left = build_idx * combine_width;
-		const idx_t combine_right = MinValue(combine_left + combine_width, leaf_count);
-		combine_begin = std::lower_bound(partition_offsets.rbegin(), combine_begin, combine_left, combine_cmp);
-		auto combine_end = std::lower_bound(partition_offsets.rbegin(), combine_begin, combine_right - 1, combine_cmp);
-		const bool has_boundary = (combine_begin != combine_end);
-		combine_begin = combine_end;
-
-		// compute the aggregate for this entry in the segment tree
-		if (!has_boundary) {
-			const idx_t pos = build_idx * gstate.TREE_FANOUT;
-			const idx_t levels_flat_offset = levels_flat_start[level_current] + build_idx;
-			auto state_ptr = levels_flat_native.GetStatePtr(levels_flat_offset);
-			gtstate.WindowSegmentValue(gstate, level_current, pos, MinValue(level_size, pos + gstate.TREE_FANOUT),
-			                           state_ptr);
 			gtstate.FlushStates(level_current > 0);
-		}
+		});
 
-		//	If that was the last one, mark the level as complete.
-		const idx_t build_complete = ++(*gstate.build_completed).at(level_current);
-		if (build_complete == build_count) {
-			gstate.build_level++;
-			continue;
-		}
+		combine_width *= gstate.TREE_FANOUT;
 	}
 }
 
@@ -443,8 +417,9 @@ void WindowSegmentTreeLocalState::Evaluate(ExecutionContext &context, const Wind
 	auto peer_end = FlatVector::GetData<const idx_t>(bounds.data[PEER_END]);
 
 	if (!part) {
-		part = std::make_unique<WindowSegmentTreePart>(allocator, gtstate.aggr, cursor->Copy(), gtstate.filter_mask);
+		part = std::make_unique<WindowSegmentTreePart>(result_arena, gtstate.aggr, cursor->Copy(), gtstate.filter_mask);
 	}
+	result_arena.Reset();
 
 	if (gtstate.aggregator.exclude_mode != WindowExcludeMode::NO_OTHER) {
 		// If we exclude the current row, then both left and right need to contain it.
@@ -466,6 +441,7 @@ void WindowSegmentTreeLocalState::Evaluate(ExecutionContext &context, const Wind
 
 		// 4. combine the buffer state into the Segment Tree State
 		part->Combine(*right_part, count);
+		right_part->Destroy();
 	} else {
 		part->Evaluate(gtstate, window_begin, window_end, nullptr, result, count, row_idx, WindowSegmentTreePart::FULL);
 	}
@@ -479,23 +455,21 @@ void WindowSegmentTreePart::Evaluate(const WindowSegmentTreeGlobalState &tree, c
 	Initialize(count);
 
 	if (order_insensitive) {
-		//	First pass: aggregate the segment tree nodes with sharing
 		EvaluateUpperLevels(tree, begins, ends, bounds, count, row_idx, frame_part);
-
-		//	Second pass: aggregate the ragged leaves
-		EvaluateLeaves(tree, begins, ends, bounds, count, row_idx, frame_part, FramePart::FULL);
-	} else {
-		//	Evaluate leaves in order
-		EvaluateLeaves(tree, begins, ends, bounds, count, row_idx, frame_part, FramePart::LEFT);
-		EvaluateUpperLevels(tree, begins, ends, bounds, count, row_idx, frame_part);
-		EvaluateLeaves(tree, begins, ends, bounds, count, row_idx, frame_part, FramePart::RIGHT);
 	}
+	EvaluateLeaves(tree, begins, ends, bounds, count, row_idx, frame_part, LeafPart::LEFT);
+	if (!order_insensitive) {
+		EvaluateUpperLevels(tree, begins, ends, bounds, count, row_idx, frame_part);
+	}
+	EvaluateLeaves(tree, begins, ends, bounds, count, row_idx, frame_part, LeafPart::RIGHT);
 }
 
 void WindowSegmentTreePart::Initialize(idx_t count) {
+	D_ASSERT(!live_count);
 	auto fdata = FlatVector::GetDataMutable<data_ptr_t>(statef);
 	AggregateStateInput state_input(aggr.function, aggr.GetFunctionData());
 	aggr.function.GetStateInitCallback()(state_input, fdata, count);
+	live_count = count;
 }
 
 void WindowSegmentTreePart::EvaluateUpperLevels(const WindowSegmentTreeGlobalState &tree, const idx_t *begins,
@@ -524,8 +498,8 @@ void WindowSegmentTreePart::EvaluateUpperLevels(const WindowSegmentTreeGlobalSta
 	for (idx_t rid = 0, cur_row = row_idx; rid < count; ++rid, ++cur_row) {
 		auto state_ptr = fdata[rid];
 
-		auto begin = MaxValue(begin_on_curr_row ? cur_row + 1 : begins[rid], frame_begins[rid]);
-		auto end = MinValue(end_on_curr_row ? cur_row : ends[rid], frame_ends[rid]);
+		auto begin = std::max(begin_on_curr_row ? cur_row + 1 : begins[rid], frame_begins[rid]);
+		auto end = std::min(end_on_curr_row ? cur_row : ends[rid], frame_ends[rid]);
 		if (begin >= end) {
 			continue;
 		}
@@ -599,14 +573,12 @@ void WindowSegmentTreePart::EvaluateUpperLevels(const WindowSegmentTreeGlobalSta
 
 void WindowSegmentTreePart::EvaluateLeaves(const WindowSegmentTreeGlobalState &tree, const idx_t *begins,
                                            const idx_t *ends, const idx_t *bounds, idx_t count, idx_t row_idx,
-                                           FramePart frame_part, FramePart leaf_part) {
+                                           FramePart frame_part, LeafPart leaf_part) {
 	auto fdata = FlatVector::GetDataMutable<data_ptr_t>(statef);
 
-	// For order-sensitive aggregates, we have to process the ragged leaves in two pieces.
-	// The left side have to be added before the main tree followed by the ragged right sides.
 	// The current row is the leftmost value of the right hand side.
-	const bool compute_left = leaf_part != FramePart::RIGHT;
-	const bool compute_right = leaf_part != FramePart::LEFT;
+	const bool compute_left = leaf_part == LeafPart::LEFT;
+	const bool compute_right = leaf_part == LeafPart::RIGHT;
 	const auto exclude_mode = tree.tree.exclude_mode;
 	const bool begin_on_curr_row = frame_part == FramePart::RIGHT && exclude_mode == WindowExcludeMode::CURRENT_ROW;
 	const bool end_on_curr_row = frame_part == FramePart::LEFT && exclude_mode == WindowExcludeMode::CURRENT_ROW;
@@ -622,10 +594,10 @@ void WindowSegmentTreePart::EvaluateLeaves(const WindowSegmentTreeGlobalState &t
 		auto state_ptr = fdata[rid];
 
 		const auto frame_begin = frame_begins[rid];
-		auto begin = MaxValue(begin_on_curr_row ? cur_row + 1 : begins[rid], frame_begin);
+		auto begin = std::max(begin_on_curr_row ? cur_row + 1 : begins[rid], frame_begin);
 
 		const auto frame_end = frame_ends[rid];
-		auto end = MinValue(end_on_curr_row ? cur_row : ends[rid], frame_end);
+		auto end = std::min(end_on_curr_row ? cur_row : ends[rid], frame_end);
 		if (add_curr_row && frame_begin <= cur_row && cur_row < frame_end) {
 			WindowSegmentValue(tree, 0, cur_row, cur_row + 1, state_ptr);
 		}

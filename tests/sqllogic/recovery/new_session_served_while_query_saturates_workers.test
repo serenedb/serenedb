@@ -1,3 +1,6 @@
+control substitution on
+
+
 statement ok
 CREATE TABLE saturate (i BIGINT);
 
@@ -8,7 +11,7 @@ INSERT INTO saturate SELECT i FROM range(12000000) t(i);
 
 connection busy
 statement ok
-SET statement_timeout = '60s';
+SET statement_timeout = 30000 * ${SDB_SLOWDOWN};
 
 
 connection busy

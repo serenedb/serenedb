@@ -32,15 +32,18 @@ hits_cols_replace() {
   }' "$SCHEMA_FILE"
 }
 
-parquet_src() {
-	local files=$1
-	echo "read_parquet($files, binary_as_string = true)"
+hits_source() {
+	echo "read_parquet('$HITS', binary_as_string = true)"
 }
 
-hits_files() {
-	local n=$1 i list=""
-	for i in $(seq 0 $((n - 1))); do
-		list+="${list:+, }'$HITS_DIR/hits_$i.parquet'"
-	done
-	echo "[$list]"
+where_and() {
+	if [ -n "$1" ]; then
+		echo "$1 AND $2"
+	else
+		echo " WHERE $2"
+	fi
+}
+
+batch_filter() {
+	echo "(\"WatchID\" % $2 + $2) % $2 = $1"
 }

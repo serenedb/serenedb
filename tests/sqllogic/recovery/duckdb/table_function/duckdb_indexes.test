@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3044
 show-column-names false
 control comparemode duckdb
 
@@ -18,7 +17,8 @@ connection nosort
 statement ok
 SELECT * FROM sdb_indexes;
 
+# expressions is a VARCHAR, in DuckDB 2.0.1 as well, so the value is the text DuckDB writes for the list.
 query
 select expressions from sdb_indexes where table_name = 'integers';
 ----
-{"((j + 1))",k}
+['((j + 1))', k]

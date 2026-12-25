@@ -1,5 +1,6 @@
 #include "iresearch/arrow/table_function/arrow_kv_metadata.hpp"
 
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/common/arrow/arrow_schema_util.hpp"
 
 #include "iresearch/common/multi_file/multi_file_reader.hpp"
@@ -8,7 +9,7 @@
 #include "iresearch/function/table_function.hpp"
 #include "iresearch/arrow/ipc/stream_factory.hpp"
 #include "iresearch/arrow/ipc/stream_reader/ipc_file_stream_reader.hpp"
-#include "utf8proc_wrapper.hpp"
+#include "iresearch/utils/utf8_utils.hpp"
 
 namespace duckdb {
 namespace ext_arrow {
@@ -47,7 +48,9 @@ struct ArrowKvMetadataLocalState : public LocalTableFunctionState {
 void CollectMetadata(const ArrowSchema *schema, std::vector<Value> &path, std::vector<ArrowKvMetadataRow> &rows) {
 	auto field_path =
 	    path.empty() ? Value(LogicalType::LIST(LogicalType::VARCHAR)) : Value::LIST(LogicalType::VARCHAR, path);
-	for (auto &entry : ArrowMetadataRead(schema->metadata)) {
+	auto metadata = ArrowMetadataRead(schema->metadata);
+	irs::containers::ReserveMore(rows, metadata.size());
+	for (auto &entry : metadata) {
 		rows.push_back({field_path, std::move(entry.first), std::move(entry.second)});
 	}
 	// Dictionary values keep the path of the field so their children read as nested fields
@@ -57,7 +60,7 @@ void CollectMetadata(const ArrowSchema *schema, std::vector<Value> &path, std::v
 	for (int64_t i = 0; i < schema->n_children; i++) {
 		auto child = schema->children[i];
 		std::string name = child->name ? child->name : "";
-		name.resize(Utf8Proc::MakeValid(&name[0], name.size()));
+		name.resize(irs::utf8_utils::MakeValid(&name[0], name.size()));
 		path.emplace_back(name);
 		CollectMetadata(child, path, rows);
 		path.pop_back();
@@ -109,7 +112,7 @@ void Function(ClientContext &context, TableFunctionInput &input, DataChunk &outp
 		std::vector<Value> path;
 		CollectMetadata(factory.reader->GetBaseSchema(), path, state.rows);
 	}
-	idx_t count = MinValue<idx_t>(STANDARD_VECTOR_SIZE, state.rows.size() - state.next_row);
+	idx_t count = std::min<idx_t>(STANDARD_VECTOR_SIZE, state.rows.size() - state.next_row);
 	output.data[0].Reference(Value(state.file_name), count_t(count));
 	auto keys = FlatVector::Writer<string_t>(output.data[2], count);
 	auto values = FlatVector::Writer<string_t>(output.data[3], count);
@@ -125,9 +128,9 @@ void Function(ClientContext &context, TableFunctionInput &input, DataChunk &outp
 
 } // namespace
 
-void RegisterArrowKvMetadata(ExtensionLoader &loader) {
+void RegisterArrowKvMetadata(BuiltinFunctions &loader) {
 	TableFunction function("arrow_kv_metadata", {LogicalType::VARCHAR}, Function, Bind, InitGlobal, InitLocal);
-	loader.RegisterFunction(MultiFileReader::CreateFunctionSet(function));
+	loader.AddFunction(MultiFileReader::CreateFunctionSet(function));
 }
 
 } // namespace ext_arrow

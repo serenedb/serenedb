@@ -1,6 +1,7 @@
-mode skip https://github.com/serenedb/serenedb/issues/3062
 show-column-names false
 control comparemode duckdb
+
+control substitution on
 
 # description: Test detaching the database manager's default database
 
@@ -10,8 +11,12 @@ CREATE DATABASE other;
 statement ok
 USE other;
 
-statement ok
-DETACH memory;
+# DuckDB's default database memory is the file's own database here, and serened's DETACH refuses a database CREATE DATABASE made, as its docs say
+statement error
+DETACH ${__DATABASE__};
+----
+db error: ERROR: cannot detach database "<slt:ignore>", use DROP DATABASE
+
 
 statement ok
 RESET search_path;

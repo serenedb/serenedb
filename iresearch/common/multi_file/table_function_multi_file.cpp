@@ -46,6 +46,7 @@ public:
 	std::unique_ptr<LocalTableFunctionState> local_state;
 	MultiFileAdaptiveFilterCache filter_order;
 	optional_ptr<AdaptiveFilter> scan_filter_order;
+	idx_t filter_file = DConstants::INVALID_INDEX;
 };
 
 OpenFileInfo TableFunctionFileBindInput::GetFile(ClientContext &context, const TableFunctionBindInput &input) {
@@ -355,6 +356,7 @@ bool TableFunctionFileReader::TryInitializeScan(ClientContext &context, GlobalTa
 	// the initial reader obtained during binding is never prepared - initialize it here instead
 	PrepareReader(context, gstate);
 	auto &lstate = lstate_p.Cast<TableFunctionMultiFileLocalState>();
+	const bool same_reader = lstate.reader.get() == this;
 	if (!function.init_local) {
 		// the wrapped function has no local state - it can only be scanned by a single thread
 		bool expected = false;
@@ -362,13 +364,14 @@ bool TableFunctionFileReader::TryInitializeScan(ClientContext &context, GlobalTa
 			return false;
 		}
 		lstate.local_state = nullptr;
-	} else if (lstate.reader.get() != this && !(settings.reuses_local_state && lstate.local_state)) {
+	} else if (!same_reader && !(settings.reuses_local_state && lstate.local_state)) {
 		// we are moving to a new file - initialize a local state for it, unless the function carries what it has
 		// learned so far over to the next file in the one it already has
 		InitLocalState(context, lstate);
 	}
-	lstate.reader = shared_from_this();
-	lstate.scan_filter_order = filters ? &lstate.filter_order.Prepare(*this) : nullptr;
+	if (!same_reader) {
+		lstate.reader = shared_from_this();
+	}
 	if (settings.claim_batch) {
 		// the function scans the file in batches - claim one, so that every batch becomes a scan of its own that
 		// the multi file reader can put back in order
@@ -377,14 +380,25 @@ bool TableFunctionFileReader::TryInitializeScan(ClientContext &context, GlobalTa
 			return false;
 		}
 	}
-	if (filters) {
-		lstate.filter_order.Announce(context.logger);
+	if (const auto file_idx = file_list_idx.GetIndex(); !same_reader || lstate.filter_file != file_idx) {
+		lstate.scan_filter_order = filters ? &lstate.filter_order.InitializeAdaptiveFilter(context, *this) : nullptr;
+		lstate.filter_file = file_idx;
 	}
 	return true;
 }
 
+void TableFunctionFileReader::PrepareScan(ClientContext &context, GlobalTableFunctionState &,
+                                          LocalTableFunctionState &lstate_p) {
+	if (!settings.prepare_batch) {
+		return;
+	}
+	auto input = FunctionInput(lstate_p.Cast<TableFunctionMultiFileLocalState>());
+	settings.prepare_batch(context, input);
+}
+
 void TableFunctionFileReader::StartFile(ClientContext &context, TableFunctionMultiFileLocalState &lstate) {
 	lstate.reader = shared_from_this();
+	lstate.filter_file = DConstants::INVALID_INDEX;
 	lstate.scan_filter_order = filters ? &lstate.filter_order.InitializeAdaptiveFilter(context, *this) : nullptr;
 }
 

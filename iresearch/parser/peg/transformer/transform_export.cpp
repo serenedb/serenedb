@@ -1,7 +1,7 @@
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/parser/parsed_data/copy_info.hpp"
 #include "iresearch/parser/statement/export_statement.hpp"
-#include "iresearch/parser/statement/pragma_statement.hpp"
+#include "iresearch/parser/statement/import_statement.hpp"
 #include "iresearch/parser/peg/transformer/peg_transformer.hpp"
 
 #include <absl/strings/ascii.h>
@@ -50,10 +50,7 @@ std::string PEGTransformerFactory::TransformExportSource(PEGTransformer &transfo
 
 std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformImportStatement(PEGTransformer &transformer,
                                                                          const std::string &string_literal) {
-	auto result = std::make_unique<PragmaStatement>();
-	result->info->name = "import_database";
-	result->info->parameters.emplace_back(ConstantExpression::String(string_literal));
-	return std::move(result);
+	return std::make_unique<ImportStatement>(string_literal);
 }
 
 } // namespace duckdb

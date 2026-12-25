@@ -62,6 +62,7 @@
 #include <optional>
 #include <span>
 #include <string_view>
+#include <type_traits>
 #include <vector>
 
 #include "connector/full_scanner.h"
@@ -429,6 +430,7 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
   duckdb::idx_t doc_address_output_idx = duckdb::DConstants::INVALID_INDEX;
   duckdb::idx_t file_index_output_idx = duckdb::DConstants::INVALID_INDEX;
   duckdb::idx_t row_number_output_idx = duckdb::DConstants::INVALID_INDEX;
+  duckdb::idx_t numbering_output_idx = duckdb::DConstants::INVALID_INDEX;
   duckdb::idx_t empty_output_idx = duckdb::DConstants::INVALID_INDEX;
   bool has_real_column = false;
   bool has_output_column = false;
@@ -439,6 +441,10 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
 
   bool ScanExplain() const noexcept {
     return explain_output_idx != duckdb::DConstants::INVALID_INDEX;
+  }
+
+  bool NumbersRows() const noexcept {
+    return numbering_output_idx != duckdb::DConstants::INVALID_INDEX;
   }
 
   std::vector<irs::ColumnstoreProjection> cs_projections;
@@ -625,6 +631,7 @@ struct ScanLocalState : public duckdb::LocalTableFunctionState {
   ScanOrderBound order_bound;
   bool has_unit = false;
   ScanUnit unit;
+  uint64_t batch = 0;
   bool units_exhausted = false;
   uint64_t rg_units = 0;
   uint64_t produced_rows = 0;
@@ -680,6 +687,8 @@ struct CountLocalState final : public ScanLocalState {
 struct ColScanLocalState final : public ScanLocalState {
   uint64_t doc_cursor = 0;
   uint64_t doc_end = 0;
+  uint64_t counted_end = 0;
+  uint64_t counted_rows = 0;
   FullScanner* scanner = nullptr;
   irs::GenericDocsMask mask = irs::MakeGenericDocsMask(nullptr);
   bool has_mask = false;
@@ -688,9 +697,9 @@ struct ColScanLocalState final : public ScanLocalState {
   duckdb::SelectionVector live_sel;
 };
 
+template<bool Scored>
 struct StreamLocalState final : public ScanLocalState, FetchLocalState {
-  irs::memory::managed_ptr<irs::memory::Managed> root;
-  bool scored = false;
+  std::conditional_t<Scored, irs::hits::Root::ptr, irs::docs::Root::ptr> root;
   irs::ColumnArgsFetcher score_fetcher;
   uint64_t next_row = 0;
   uint64_t stop_row = 0;
@@ -824,9 +833,10 @@ void RunCountScan(duckdb::TableFunctionInput& input, ScanGlobalState& g,
 void RunColScan(duckdb::ClientContext& ctx, duckdb::TableFunctionInput& input,
                 ScanGlobalState& g, ColScanLocalState& l,
                 duckdb::DataChunk& output);
+template<bool Scored>
 void RunStreamScan(duckdb::ClientContext& ctx,
                    duckdb::TableFunctionInput& input, ScanGlobalState& g,
-                   StreamLocalState& l, duckdb::DataChunk& output);
+                   StreamLocalState<Scored>& l, duckdb::DataChunk& output);
 
 struct BetterScore {
   bool operator()(const irs::ScoreDoc& l,

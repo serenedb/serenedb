@@ -1,8 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3056
-
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 statement ok
@@ -28,10 +23,12 @@ select
 from range(100);
 
 # filter on column with no stats works
+# A VARIANT reaches the client as JSON. The cast prints it as DuckDB does.
 query
-select variant_col_2 from my_datalake.default_${__DATABASE__}.variant_partial_tbl where variant_col_2.a.c.d.e::VARCHAR = '10';
+select variant_col_2::VARCHAR from my_datalake.default_${__DATABASE__}.variant_partial_tbl where variant_col_2.a.c.d.e::VARCHAR = '10';
 ----
-("(""(""""(10)"""")"")")
+variant_col_2
+{'a': {'c': {'d': {'e': 10}}}}
 
 statement ok
 DROP TABLE my_datalake.default_${__DATABASE__}.variant_partial_tbl;
@@ -50,8 +47,9 @@ insert into my_datalake.default_${__DATABASE__}.variant_partial_tbl
 select {'a': {'b': range}}::VARIANT variant_col_1
 from range(30, 60);
 
+# The default stdout log is invisible to sdb_logs(). Keep these events in memory.
 statement ok
-call enable_logging('Iceberg');
+call enable_logging('Iceberg', storage='memory');
 
 statement ok
 select * from my_datalake.default_${__DATABASE__}.variant_partial_tbl where variant_col_1.a.b < 20;
@@ -60,4 +58,5 @@ select * from my_datalake.default_${__DATABASE__}.variant_partial_tbl where vari
 query
 select count(*) from sdb_logs() where type like 'Iceberg' and message like '%skipped%';
 ----
+count
 1

@@ -1,7 +1,6 @@
 #include "iresearch/parser/parsed_data/drop_info.hpp"
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
-#include <magic_enum/magic_enum.hpp>
 #include "iresearch/common/sql_identifier.hpp"
 #include "iresearch/function/macro_function.hpp"
 #include "iresearch/parser/parsed_data/extra_drop_info.hpp"
@@ -33,10 +32,6 @@ static void ObjectToSQL(std::string *out, const ObjectReference &object) {
 
 std::string DropInfo::ToString() const {
 	if (type == CatalogType::PREPARED_STATEMENT) {
-		if (extra_drop_info) {
-			return absl::StrCat("DISCARD ", magic_enum::enum_name(extra_drop_info->Cast<ExtraDropDiscardInfo>().target),
-			                    ";");
-		}
 		if (GetQualifiedName().Name().empty()) {
 			return "DEALLOCATE ALL;";
 		}

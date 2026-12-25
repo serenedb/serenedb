@@ -20,7 +20,6 @@ MacroCatalogEntry::MacroCatalogEntry(Catalog &catalog, SchemaCatalogEntry &schem
       macros(std::move(info.macros)), is_procedure(info.is_procedure) {
 	this->temporary = info.temporary;
 	this->internal = info.internal;
-	this->extension_name = info.extension_name;
 	this->dependencies = info.dependencies;
 	this->comment = info.comment;
 	this->tags = info.tags;
@@ -110,7 +109,6 @@ std::unique_ptr<CreateInfo> MacroCatalogEntry::GetInfo() const {
 		info->macros.push_back(function->Copy());
 	}
 	info->is_procedure = is_procedure;
-	info->extension_name = extension_name;
 	info->dependencies = dependencies;
 	info->comment = comment;
 	info->tags = tags;

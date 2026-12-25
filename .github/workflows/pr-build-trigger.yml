@@ -29,15 +29,47 @@ jobs:
       contents: read
       pull-requests: write
       statuses: write
-    env:
-      BENCHMARKS: clickbench searchbench search-benchmark-game vectorbench
     steps:
+      - name: Get PR info
+        id: pr-info
+        if: github.event_name == 'issue_comment'
+        uses: actions/github-script@v9
+        with:
+          script: |
+            const { data: pr } = await github.rest.pulls.get({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              pull_number: context.payload.issue.number,
+            });
+            core.setOutput('branch', pr.head.ref);
+            core.setOutput('sha', pr.head.sha);
+            core.setOutput('base_ref', pr.base.ref);
+            core.setOutput('is_fork', (pr.head.repo.full_name !== pr.base.repo.full_name).toString());
+
+      - name: Checkout the CI scripts of the default branch
+        id: scripts
+        continue-on-error: true
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 1
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/ci
+            tests/bench
+            tests/drivers/harness
+
+      - name: Draw the benchmark boxes
+        if: github.event_name == 'pull_request_target'
+        continue-on-error: true
+        run: python3 scripts/ci/bench_trigger.py form > "$RUNNER_TEMP/bench-form.md"
+
       - name: Post the CI comments and the fork notice
         if: github.event_name == 'pull_request_target'
         uses: actions/github-script@v9
         with:
           script: |
-            const BENCHMARKS = process.env.BENCHMARKS.split(' ');
+            const benchForm = require('fs').readFileSync(`${process.env.RUNNER_TEMP}/bench-form.md`, 'utf8').trimEnd();
             const body = [
               '<!-- serenedb-ci-trigger -->',
               '### CI Triggers',
@@ -51,13 +83,11 @@ jobs:
               '- [ ] Bugfix check (the changed tests must fail on the merge base)',
               '- [ ] sqlite corpus (tests/sqllogic/any/pg/sqlite)',
               '- [ ] PostgreSQL regression tests (tests/pg_regress, against serened in every config and against PostgreSQL in perf)',
+              '- [ ] Elasticsearch regression tests (tests/es_regress, compare serened with Elasticsearch)',
               '- [ ] BigLake tests (sqllogic + recovery + stress against the real catalog)',
               '- Flaky check runs: 1 (the tests the diff changes run this many times in every config; any failing run makes the test flaky)',
               '',
-              '#### Benchmarks (a release build against its merge base, on a build machine the job has to itself while it measures; they report as "serenedb | benchmarks", which is not the merge check)',
-              ...BENCHMARKS.map(name => `- [ ] ${name}`),
-              '- [ ] Large scale (searchbench 1b, clickbench full, vectorbench 10m; every benchmark when none is ticked)',
-              '- [ ] Benchmarks only (the ticked benchmarks, every one when none is ticked, without the build & test configs)',
+              benchForm,
               '',
               '---',
               '- [ ] **Trigger Jobs**',
@@ -107,21 +137,13 @@ jobs:
               }).catch(() => {});
             }
 
-      - name: Get PR info
-        id: pr-info
-        if: github.event_name == 'issue_comment'
-        uses: actions/github-script@v9
-        with:
-          script: |
-            const { data: pr } = await github.rest.pulls.get({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              pull_number: context.payload.issue.number,
-            });
-            core.setOutput('branch', pr.head.ref);
-            core.setOutput('sha', pr.head.sha);
-            core.setOutput('base_ref', pr.base.ref);
-            core.setOutput('is_fork', (pr.head.repo.full_name !== pr.base.repo.full_name).toString());
+      - name: Read the benchmark boxes
+        id: bench
+        if: steps.pr-info.conclusion == 'success'
+        continue-on-error: true
+        env:
+          BODY: ${{ github.event.comment.body }}
+        run: printf '%s' "$BODY" | python3 scripts/ci/bench_trigger.py parse 2> "$RUNNER_TEMP/bench-error.txt" >> "$GITHUB_OUTPUT"
 
       - name: Parse options and trigger build
         if: steps.pr-info.conclusion == 'success'
@@ -130,10 +152,15 @@ jobs:
           PR_SHA: ${{ steps.pr-info.outputs.sha }}
           BASE_REF: ${{ steps.pr-info.outputs.base_ref }}
           IS_FORK: ${{ steps.pr-info.outputs.is_fork }}
+          SCRIPTS_OUTCOME: ${{ steps.scripts.outcome }}
+          BENCH_OUTCOME: ${{ steps.bench.outcome }}
+          BENCH_CONFIG: ${{ steps.bench.outputs.config }}
+          BENCH_ONLY: ${{ steps.bench.outputs.only }}
+          BENCH_SUMMARY: ${{ steps.bench.outputs.summary }}
+          BENCH_UNTICK: ${{ steps.bench.outputs.untick }}
         uses: actions/github-script@v9
         with:
           script: |
-            const BENCHMARKS = process.env.BENCHMARKS.split(' ');
             const comment = context.payload.comment;
             const body = comment.body || '';
             const branch = process.env.PR_BRANCH;
@@ -141,6 +168,36 @@ jobs:
             const baseRef = process.env.BASE_REF;
             const isFork = process.env.IS_FORK === 'true';
             const dispatchRef = isFork ? baseRef : branch;
+            const { owner, repo } = context.repo;
+
+            const report = async (text, boxes = []) => {
+              const timestamp = new Date().toISOString().replace('T', ' ').substring(0, 16) + ' UTC';
+              const latest = `\n\n<!-- ci-latest -->\n**Latest:** ${text} · ${timestamp}`;
+              const section = /\s*<!-- ci-(data:.*?|latest) -->[\s\S]*$/;
+              const { data: current } = await github.rest.issues.getComment({ owner, repo, comment_id: comment.id });
+              let updatedBody = current.body.replace('- [x] **Trigger Jobs**', '- [ ] **Trigger Jobs**');
+              updatedBody = updatedBody.split('\n').map(line => {
+                const label = line.match(/^- \[[xX]\] (.+?)[ \t]*\r?$/)?.[1];
+                return boxes.includes(label) ? line.replace(/^- \[[xX]\]/, '- [ ]') : line;
+              }).join('\n');
+              updatedBody = section.test(updatedBody) ? updatedBody.replace(section, latest) : updatedBody + latest;
+              await github.rest.issues.updateComment({ owner, repo, comment_id: comment.id, body: updatedBody });
+            };
+
+            const notStarted = async (error) => {
+              await report(`not started: ${error}`);
+              core.setFailed(error);
+            };
+
+            if (process.env.SCRIPTS_OUTCOME !== 'success') {
+              await notStarted('the CI scripts of the default branch could not be checked out: see the run of this trigger');
+              return;
+            }
+            if (process.env.BENCH_OUTCOME !== 'success') {
+              await notStarted(require('fs').readFileSync(`${process.env.RUNNER_TEMP}/bench-error.txt`, 'utf8').trim().split('\n').pop()
+                || 'the benchmark boxes could not be read: see the run of this trigger');
+              return;
+            }
 
             const isChecked = (label) => body.includes(`- [x] ${label}`);
 
@@ -149,47 +206,93 @@ jobs:
             const bugfix = isChecked('Bugfix check');
             const corpus = isChecked('sqlite corpus');
             const pgRegress = isChecked('PostgreSQL regression tests');
+            const esRegress = isChecked('Elasticsearch regression tests');
             const biglake = isChecked('BigLake tests');
             const iresearchSanitizers = isChecked('iresearch sanitizers');
             const devOnly = isChecked('Dev only');
-            const benchLarge = isChecked('Large scale');
-            const benchOnly = isChecked('Benchmarks only');
-            let benches = BENCHMARKS.filter(name => isChecked(name));
-            if ((benchLarge || benchOnly) && benches.length === 0) {
-              benches = BENCHMARKS;
-            }
-            const bench = benches.length === BENCHMARKS.length ? 'all' : benches.join(' ');
+            const benchConfig = JSON.parse(process.env.BENCH_CONFIG);
+            const benchOnly = process.env.BENCH_ONLY === 'true';
+            const bench = benchConfig.BENCH;
             const flakyRuns = Math.min(10, Math.max(1, Number(body.match(/Flaky check runs:\s*(\d+)/)?.[1] ?? 1)));
 
-            const { owner, repo } = context.repo;
-            const statusContext = benchOnly ? 'serenedb | benchmarks'
-              : devOnly ? 'serenedb | dev only' : 'serenedb | build & test';
-            const contexts = bench && !benchOnly ? [statusContext, 'serenedb | benchmarks'] : [statusContext];
-
-            for (const name of contexts) {
-              await github.rest.repos.createCommitStatus({
-                owner, repo, sha,
-                state: 'pending',
-                description: 'Build queued',
-                context: name,
-              });
+            const read = (path, ref) => github.rest.repos.getContent({ owner, repo, path, ref }).then(r => r.data, e => {
+              if (e.status !== 404) {
+                throw e;
+              }
+              return null;
+            });
+            const absent = [];
+            try {
+              for (const name of bench && bench !== 'all' ? bench.split(' ') : []) {
+                if (!await read(`tests/bench/${name}`, sha)) {
+                  absent.push(`${sha.substring(0, 10)} has no tests/bench/${name}`);
+                }
+              }
+              if (benchConfig.BENCH_AWS.length) {
+                const registry = await read('scripts/ci/bench_machines.json', dispatchRef);
+                const offered = registry ? JSON.parse(Buffer.from(registry.content, 'base64').toString()).benchmarks : {};
+                const unlisted = benchConfig.BENCH_AWS.flatMap(r => !offered[r.benchmark] ? [r.benchmark]
+                  : r.machines === 'all' ? [] : r.machines.split(' ').filter(m => !offered[r.benchmark].includes(m))
+                    .map(m => `${r.benchmark} on ${m}`));
+                if (unlisted.length) {
+                  absent.push(`scripts/ci/bench_machines.json of ${dispatchRef} offers no ${unlisted.join(', ')}`);
+                }
+              }
+            } catch (e) {
+              await notStarted(`the benchmarks of the PR could not be checked: ${e.message}`);
+              return;
+            }
+            if (absent.length) {
+              await notStarted(absent.join('; '));
+              return;
             }
 
-            // A superseding run is cancelled by build-manual's per-PR concurrency
-            // group (keyed on PR_NUMBER). Cancelling by branch here would also kill
-            // other fork PRs, which all dispatch on the shared base ref.
+            const links = [];
+            const dispatch = async (workflow, label, inputs, refused = async () => {}) => {
+              const runs = (perPage) => github.rest.actions.listWorkflowRuns({
+                owner, repo, workflow_id: workflow, branch: dispatchRef, per_page: perPage,
+              }).then(r => r.data.workflow_runs);
+              let prevId;
+              try {
+                prevId = (await runs(1))[0]?.id || 0;
+                await github.rest.actions.createWorkflowDispatch({ owner, repo, workflow_id: workflow, ref: dispatchRef, inputs });
+              } catch (e) {
+                await refused(e);
+                await report([`${workflow} on ${dispatchRef} did not start: ${e.message}`, ...links].join(' · '));
+                throw e;
+              }
+              let url = `${context.serverUrl}/${owner}/${repo}/actions/workflows/${workflow}?query=branch%3A${encodeURIComponent(dispatchRef)}`;
+              for (let i = 0; i < 6; i++) {
+                await new Promise(r => setTimeout(r, 5000));
+                const run = (await runs(3).catch(() => [])).find(r => r.id > prevId);
+                if (run) {
+                  url = run.html_url;
+                  break;
+                }
+              }
+              links.push(`[${label}](${url})`);
+              return url;
+            };
 
-            // Snapshot latest run ID before dispatch
-            const { data: before } = await github.rest.actions.listWorkflowRuns({
-              owner, repo, workflow_id: 'build-manual.yml', branch: dispatchRef, per_page: 1,
-            });
-            const prevId = before.workflow_runs[0]?.id || 0;
+            const built = !benchOnly || bench;
+            if (built) {
+              const statusContext = benchOnly ? 'serenedb | benchmarks'
+                : devOnly ? 'serenedb | dev only' : 'serenedb | build & test';
+              const contexts = bench && !benchOnly ? [statusContext, 'serenedb | benchmarks'] : [statusContext];
 
-            await github.rest.actions.createWorkflowDispatch({
-              owner, repo,
-              workflow_id: 'build-manual.yml',
-              ref: dispatchRef,
-              inputs: {
+              for (const name of contexts) {
+                await github.rest.repos.createCommitStatus({
+                  owner, repo, sha,
+                  state: 'pending',
+                  description: 'Build queued',
+                  context: name,
+                });
+              }
+
+              // A superseding run is cancelled by build-manual's per-PR concurrency
+              // group (keyed on PR_NUMBER). Cancelling by branch here would also kill
+              // other fork PRs, which all dispatch on the shared base ref.
+              const runUrl = await dispatch('build-manual.yml', 'View Run', {
                 LOCATION: benchOnly ? 'bench-only' : devOnly ? 'dev-only' : allArch ? 'all' : 'linux-amd64',
                 EVERYTHING: everything.toString(),
                 BUGFIX: bugfix.toString(),
@@ -205,52 +308,51 @@ jobs:
                   PR_STATUS_CONTEXT: statusContext,
                   FLAKY_RUNS: flakyRuns,
                   PG_REGRESS: pgRegress,
+                  ES_REGRESS: esRegress,
                   BENCH: bench,
-                  BENCH_SCALE: benchLarge ? 'large' : 'ci',
+                  BENCH_SCALE: benchConfig.BENCH_SCALE,
                 }),
-              },
-            });
-
-            // Wait for the new run to appear (up to 30s)
-            let runUrl = `${context.serverUrl}/${owner}/${repo}/actions/workflows/build-manual.yml?query=branch%3A${encodeURIComponent(dispatchRef)}`;
-            for (let i = 0; i < 6; i++) {
-              await new Promise(r => setTimeout(r, 5000));
-              const { data: after } = await github.rest.actions.listWorkflowRuns({
-                owner, repo, workflow_id: 'build-manual.yml', branch: dispatchRef, per_page: 3,
+              }, async (e) => {
+                for (const name of contexts) {
+                  await github.rest.repos.createCommitStatus({
+                    owner, repo, sha,
+                    state: 'error',
+                    description: `Did not start: ${e.message}`.substring(0, 140),
+                    context: name,
+                  });
+                }
               });
-              const run = after.workflow_runs.find(r => r.id > prevId);
-              if (run) {
-                runUrl = run.html_url;
-                break;
+
+              for (const name of contexts) {
+                await github.rest.repos.createCommitStatus({
+                  owner, repo, sha,
+                  state: 'pending',
+                  description: 'Build in progress',
+                  context: name,
+                  target_url: runUrl,
+                });
               }
             }
 
-            for (const name of contexts) {
-              await github.rest.repos.createCommitStatus({
-                owner, repo, sha,
-                state: 'pending',
-                description: 'Build in progress',
-                context: name,
-                target_url: runUrl,
+            if (benchConfig.BENCH_AWS.length) {
+              await dispatch('bench-cloud-manual.yml', 'AWS', {
+                TARGET: sha,
+                RUNS: JSON.stringify(benchConfig.BENCH_AWS),
+                PR_NUMBER: String(context.payload.issue.number),
               });
             }
 
             const opts = [
-              allArch && 'all architectures',
-              bench && `benchmarks ${bench}${benchLarge ? ' large' : ''}${benchOnly ? ' only' : ''}`,
-              biglake && 'biglake',
-              bugfix && 'bugfix',
-              corpus && 'corpus',
-              devOnly && 'dev only',
-              everything && 'everything',
-              iresearchSanitizers && 'iresearch sanitizers',
-              pgRegress && 'pg regress',
+              built && allArch && 'all architectures',
+              process.env.BENCH_SUMMARY,
+              built && biglake && 'biglake',
+              built && bugfix && 'bugfix',
+              built && corpus && 'corpus',
+              built && devOnly && 'dev only',
+              built && everything && 'everything',
+              built && iresearchSanitizers && 'iresearch sanitizers',
+              built && pgRegress && 'pg regress',
+              built && esRegress && 'es regress',
             ].filter(Boolean);
             const optsStr = opts.length > 0 ? opts.join(', ') : 'default';
-            const timestamp = new Date().toISOString().replace('T', ' ').substring(0, 16) + ' UTC';
-            const latest = `\n\n<!-- ci-latest -->\n**Latest:** ${optsStr} · [View Run](${runUrl}) · ${timestamp}`;
-            const section = /\n\n<!-- ci-(data:.*?|latest) -->[\s\S]*$/;
-            const { data: current } = await github.rest.issues.getComment({ owner, repo, comment_id: comment.id });
-            let updatedBody = current.body.replace('- [x] **Trigger Jobs**', '- [ ] **Trigger Jobs**');
-            updatedBody = section.test(updatedBody) ? updatedBody.replace(section, latest) : updatedBody + latest;
-            await github.rest.issues.updateComment({ owner, repo, comment_id: comment.id, body: updatedBody });
+            await report(`${optsStr} · ${links.join(' · ')}`, JSON.parse(process.env.BENCH_UNTICK));

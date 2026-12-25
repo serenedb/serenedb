@@ -24,7 +24,7 @@ Table functions are still functions, and you should write parentheses after the 
 <SqlLogicTest id="reference/system-catalogs/sdb-functions/example_001" />
 
 
-Alternatively, you may execute table functions also using the `CALL`-syntax:
+Alternatively, you may execute table functions also using the [`CALL`](../sql/statements/call.md) syntax:
 
 <SqlLogicTest id="reference/system-catalogs/sdb-functions/example_002" />
 
@@ -72,6 +72,7 @@ The following metadata functions are available:
 | [`sdb_optimizers()`](#sdb_optimizers) | Available optimization rules |
 | [`sdb_prepared_statements()`](#sdb_prepared_statements) | Prepared statements in the current connection |
 | [`sdb_profiling_settings()`](#sdb_profiling_settings) | Current profiling-related settings |
+| [`sdb_reindex_runs()`](#sdb_reindex_runs) | Most recent passes over indexes on views |
 | [`sdb_schemas()`](#sdb_schemas) | Schemas |
 | [`sdb_secret_type_parameters()`](#sdb_secret_type_parameters) | Parameters of each secret type |
 | [`sdb_secret_types()`](#sdb_secret_types) | Supported secret types |
@@ -227,14 +228,13 @@ The `sdb_functions()` function provides metadata about the functions (including 
 | `description`      | Description of this function, or `NULL` if it has none.                                                                                                                               | `VARCHAR`               |
 | `comment`          | A comment created by the [`COMMENT ON`](../sql/statements/comment-on.md) statement.                                                                                                                                      | `VARCHAR`               |
 | `tags`             | A map of string key–value pairs.                                                                                                                                                      | `MAP(VARCHAR, VARCHAR)` |
-| `return_type`      | The logical data type name of the returned value. Applicable for scalar, aggregate and window functions.                                                                              | `VARCHAR`               |
+| `return_type`      | The logical data type name of the returned value. Applicable for scalar, aggregate and window functions, and for scalar macros and SQL functions that declare it with `RETURNS`.      | `VARCHAR`               |
 | `parameters`       | If the function has parameters, the list of parameter names.                                                                                                                          | `VARCHAR[]`             |
 | `parameter_types`  | If the function has parameters, a list of logical data type names corresponding to the parameter list.                                                                                | `VARCHAR[]`             |
 | `varargs`          | The name of the data type in case the function has a variable number of arguments, or `NULL` if the function does not have a variable number of arguments.                            | `VARCHAR`               |
 | `macro_definition` | If this is a [macro](../sql/statements/create-macro.md), the SQL expression that defines it.                                                                                 | `VARCHAR`               |
 | `has_side_effects` | `false` if this is a pure function. `true` if this function changes the database state (like sequence functions `nextval()` and `curval()`).                                          | `BOOLEAN`               |
 | `internal`         | `true` if the function is built-in (defined by SereneDB), `false` if it was defined using the [`CREATE MACRO` statement](../sql/statements/create-macro.md).                 | `BOOLEAN`               |
-| `extension_name`   | The built-in module the function belongs to, such as `json` or `spatial`, or `NULL`.                                                                                                  | `VARCHAR`               |
 | `function_oid`     | The internal identifier for this function.                                                                                                                                            | `BIGINT`                |
 | `examples`         | Examples of using the function.                                                                                                                                                       | `VARCHAR[]`             |
 | `stability`        | The stability of the function (`CONSISTENT`, `VOLATILE`, `CONSISTENT_WITHIN_QUERY` or `NULL`)                                                                                         | `VARCHAR`               |
@@ -355,7 +355,7 @@ The `sdb_logs()` function returns a table of SereneDB log entries.
 
 ## `sdb_memory`
 
-The `sdb_memory()` function provides metadata about SereneDB's buffer manager.
+The `sdb_memory()` function reports memory and temporary storage usage by tag across all databases in the process.
 
 <SqlLogicTest id="reference/system-catalogs/sdb-functions/example_016" />
 
@@ -399,6 +399,24 @@ The `sdb_profiling_settings()` macro returns the current profiling-related setti
 | `name`        | The name of the profiling setting. | `VARCHAR` |
 | `value`       | The current value of the setting.  | `VARCHAR` |
 | `description` | A description of the setting.      | `VARCHAR` |
+
+## `sdb_reindex_runs`
+
+The `sdb_reindex_runs()` function returns the most recent passes over [indexes on views](../../search/views.md), in the order they finished: up to [`sdb_reindex_history_size`](../../reference/settings.md#logging-metrics-and-profiling) passes for all indexes together, 1024 by default. The passes are kept in memory, so a restart empties the list.
+
+| Column            | Description                                                                          | Type          |
+| :---------------- | :----------------------------------------------------------------------------------- | :------------ |
+| `database_name`   | The name of the database that contains the index.                                    | `VARCHAR`     |
+| `schema_name`     | The SQL name of the schema that contains the index.                                  | `VARCHAR`     |
+| `index_name`      | The SQL name of the index.                                                           | `VARCHAR`     |
+| `trigger`         | `job` for a `REINDEX` a job runs, such as the index's reindex job, else `manual`.    | `VARCHAR`     |
+| `start_time`      | When the pass started.                                                               | `TIMESTAMPTZ` |
+| `finish_time`     | When the pass finished.                                                              | `TIMESTAMPTZ` |
+| `action`          | `rebuild`, `delta` or `up_to_date`.                                                  | `VARCHAR`     |
+| `files_added`     | The source files the pass found added.                                               | `BIGINT`      |
+| `files_changed`   | The source files the pass found changed.                                             | `BIGINT`      |
+| `files_removed`   | The source files the pass found removed.                                             | `BIGINT`      |
+| `files_rescanned` | The changed files the pass read again.                                               | `BIGINT`      |
 
 ## `sdb_schemas`
 
@@ -525,7 +543,7 @@ Each thread is briefly interrupted while its stack is read. A thread that does n
 | Column        | Description                                                                                                                  | Type        |
 | :------------ | :--------------------------------------------------------------------------------------------------------------------------- | :---------- |
 | `tid`         | The thread's ID in the operating system, as `top -H` and `ps -L` show it.                                                    | `INTEGER`   |
-| `thread_name` | The thread's name in the operating system. SereneDB names the threads that run queries and background work `sdb_worker`, or `sdb_blocking` while one runs background work or waits for disk, network or another thread, and its network threads `sdb_io`. The main thread keeps the process name, `serened`. A thread started by another thread carries that thread's name. | `VARCHAR`   |
+| `thread_name` | The thread's name in the operating system. SereneDB names the threads that run queries and background work `sdb_worker`, and its network threads `sdb_io`. The main thread keeps the process name, `serened`. A thread started by another thread carries that thread's name. | `VARCHAR`   |
 | `frames`      | The call stack as code addresses, innermost first: the address where the thread was interrupted, then one return address per caller. | `BIGINT[]`  |
 | `symbols`     | Always `NULL`.                                                                                                               | `VARCHAR[]` |
 
@@ -613,7 +631,6 @@ The `sdb_types()` function provides metadata about the data types available in t
 | `comment`       | A comment created by the [`COMMENT ON`](../sql/statements/comment-on.md) statement.                                                                                                                                                                                                                  | `VARCHAR`               |
 | `tags`          | A map of string key–value pairs.                                                                                                                                                                                                                                  | `MAP(VARCHAR, VARCHAR)` |
 | `internal`      | Whether this is an internal (built-in) or a user object.                                                                                                                                                                                                          | `BOOLEAN`               |
-| `extension_name` | The built-in module the type belongs to, such as `json` or `spatial`, or `NULL`.                                                                                                                                                                                  | `VARCHAR`               |
 | `labels`        | The values of an `ENUM` type, `NULL` for other types.                                                                                                                                                                                                             | `VARCHAR[]`             |
 | `parameters`    | The names of the parameters the type takes, such as `width` and `scale` for `decimal`.                                                                                                                                                                            | `VARCHAR[]`             |
 | `parameter_types` | The data types of those parameters.                                                                                                                                                                                                                               | `VARCHAR[]`             |

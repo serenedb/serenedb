@@ -1,5 +1,6 @@
 ---
-title: Connect
+title: "Connect to SereneDB: psql, drivers, TLS"
+sidebar_label: Connect
 description: "Connect to SereneDB with psql or a PostgreSQL driver, write a connection string, and set up TLS and connection pools."
 sidebar_position: 3
 split: headings
@@ -8,6 +9,8 @@ split: headings
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
 SereneDB speaks the PostgreSQL wire protocol, so `psql` and PostgreSQL drivers connect to it with the same settings they take for a PostgreSQL server.
+
+[PostgreSQL compatibility](../reference/postgresql-compatibility/index.md) covers what else SereneDB shares with PostgreSQL: the SQL dialect and the system catalogs. Once you are connected, the [SQL tutorial](../reference/sql/index.md) walks through creating, querying and joining tables.
 
 ## Default port, user and database
 
@@ -33,6 +36,8 @@ psql -h /tmp -p 7890 -U postgres
 ```
 
 The `serenedb` binary has a client of its own, [`serenedb psql`](../reference/cli/serenedb-psql.md), which takes the same connection flags as `psql`.
+
+PostgreSQL drivers connect the same way from [C++](../integrations/drivers/cpp.md), [C#](../integrations/drivers/csharp.md), [Go](../integrations/drivers/go.md), [Java](../integrations/drivers/java.md), [JavaScript](../integrations/drivers/javascript.md), [PHP](../integrations/drivers/php.md), [Python](../integrations/drivers/python.md), [R](../integrations/drivers/r.md), [Ruby](../integrations/drivers/ruby.md) and [Rust](../integrations/drivers/rust.md), and SQL clients such as [DataGrip](../integrations/sql-clients/datagrip.md) and [DBeaver](../integrations/sql-clients/dbeaver.md) add SereneDB as a PostgreSQL data source.
 
 ## Connection strings
 
@@ -81,6 +86,10 @@ serened ./data --listen 'postgres://0.0.0.0:7890?sslmode=require' --tls_cert=/et
 
 The server does not start when an endpoint with `require` or a `verify-` mode has no certificate, or when an endpoint with a `verify-` mode has no CA. A unix socket endpoint takes no `sslmode`. `--tls_min_version`, `--tls_ciphers` and `--tls_groups` choose the TLS protocol versions and algorithms the server allows. The [command line reference](../reference/cli/serened.mdx) gives their defaults.
 
+A client either asks the endpoint for TLS before the handshake, as every PostgreSQL client can, or starts the TLS handshake as soon as it connects, which saves a round trip. A client that starts the handshake at once has to offer the `postgresql` application protocol (ALPN) in it, or the endpoint closes the connection after the handshake. A client that offers application protocols but not `postgresql` fails the handshake with the `no_application_protocol` alert, whichever way it starts TLS. An `https://` endpoint offers `http/1.1` the same way, and refuses a client that offers only other protocols, such as `h2`, with the same alert.
+
+`SELECT pg_reload_conf()` reads the certificate, key and CA files of every endpoint again, so a certificate renewed in place takes effect without a restart: connections that start after it use the files as they are then, and open connections keep the certificate they started with. When a file does not load, the endpoint keeps its certificate and `pg_reload_conf()` raises a warning that names the file and the error.
+
 The `verify-` modes check who signed a client certificate. To log a client in by the name in its certificate, use a `hostssl` rule with the `cert` method or with `clientcert=verify-full`, as [Client authentication](../operate/security/client-authentication.md) describes.
 
 ### Client
@@ -95,6 +104,12 @@ For a client certificate, `sslcert` and `sslkey` name its files:
 
 ```sh
 psql "host=db.example.com port=7890 user=alice dbname=shop sslmode=verify-full sslrootcert=ca.crt sslcert=alice.crt sslkey=alice.key"
+```
+
+`sslnegotiation=direct`, in libpq 17 and later, starts the TLS handshake as soon as the client connects and offers the `postgresql` protocol in it. It needs `sslmode=require` or a `verify-` mode:
+
+```sh
+psql "host=db.example.com port=7890 user=alice dbname=shop sslmode=require sslnegotiation=direct"
 ```
 
 `pg_stat_ssl` shows whether the current session uses TLS:

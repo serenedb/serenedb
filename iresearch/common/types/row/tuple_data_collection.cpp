@@ -13,6 +13,7 @@
 #include "iresearch/common/types/row/tuple_data_allocator.hpp"
 #include "iresearch/main/database.hpp"
 #include "iresearch/parallel/parallel_destroy_task.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/dispatch.hpp"
 
 #include <absl/algorithm/container.h>
@@ -208,7 +209,7 @@ void TupleDataCollection::RemoveFirstChunks(idx_t chunk_count) {
 	D_ASSERT(chunk_count <= ChunkCount());
 	for (idx_t segment_idx = 0; chunk_count != 0; segment_idx++) {
 		auto &segment = *segments[segment_idx];
-		const auto remove_count = MinValue(chunk_count, segment.ChunkCount());
+		const auto remove_count = std::min(chunk_count, segment.ChunkCount());
 		for (idx_t chunk_idx = 0; chunk_idx < remove_count; chunk_idx++) {
 			const auto &chunk = *segment.chunks[chunk_idx];
 			auto chunk_size = chunk.count * layout.GetRowWidth();
@@ -268,7 +269,7 @@ void TupleDataCollection::InitializeAppend(TupleDataAppendState &append_state, s
 void TupleDataCollection::InitializeAppend(TupleDataPinState &pin_state, TupleDataPinProperties properties) {
 	pin_state.properties = properties;
 	if (segments.empty()) {
-		segments.emplace_back(stl_allocator->MakeUnsafePtr<TupleDataSegment>(allocator));
+		segments.emplace_back(stl_allocator->MakePtr<TupleDataSegment>(allocator));
 	}
 }
 
@@ -384,7 +385,7 @@ static inline void ToUnifiedFormatInternal(TupleDataVectorFormat &format, const 
 		// Make sure we round up so its all covered
 		auto child_array_total_size = ArrayVector::GetTotalSize(vector);
 		auto list_entry_t_count =
-		    MaxValue((child_array_total_size + array_size) / array_size, format.unified.validity.Capacity());
+		    std::max((child_array_total_size + array_size) / array_size, format.unified.validity.Capacity());
 
 		// Create list entries!
 		format.array_list_entries = std::make_unique<list_entry_t[]>(list_entry_t_count);
@@ -448,7 +449,7 @@ void TupleDataCollection::CommitCursor(TupleDataCursor &cursor) {
 
 void TupleDataCollection::AdvanceCursor(TupleDataPinState &pin_state, TupleDataCursor &cursor, const idx_t heap_size) {
 	if (segments.empty()) {
-		segments.emplace_back(stl_allocator->MakeUnsafePtr<TupleDataSegment>(allocator));
+		segments.emplace_back(stl_allocator->MakePtr<TupleDataSegment>(allocator));
 	}
 	CommitCursor(cursor);
 	auto &segment = *segments.back();
@@ -581,7 +582,7 @@ void TupleDataCollection::Combine(TupleDataCollection &other) {
 	if (this->layout.GetTypes() != other.GetLayout().GetTypes()) {
 		throw InternalException("Attempting to combine TupleDataCollection with mismatching types");
 	}
-	this->segments.reserve(this->segments.size() + other.segments.size());
+	irs::containers::ReserveMore(this->segments, other.segments.size());
 	for (auto &other_seg : other.segments) {
 		AddSegment(std::move(other_seg));
 	}
@@ -721,6 +722,23 @@ bool TupleDataCollection::Scan(TupleDataScanState &state, DataChunk &result) {
 	}
 	ScanAtIndex(state.pin_state, state.chunk_state, state.chunk_state.column_ids, segment_index, chunk_index, result);
 	return true;
+}
+
+idx_t TupleDataCollection::NextChunk(TupleDataScanState &state) {
+	const auto segment_index_before = state.segment_index;
+	idx_t segment_index;
+	idx_t chunk_index;
+	const auto found = NextScanIndex(state, segment_index, chunk_index);
+	if (segment_index_before < segments.size() && (!found || segment_index != segment_index_before)) {
+		FinalizePinState(state.pin_state, *segments[segment_index_before]);
+	}
+	return found ? segments[segment_index]->chunks[chunk_index]->count : 0;
+}
+
+void TupleDataCollection::LocateRows(TupleDataScanState &state) {
+	D_ASSERT(state.chunk_index != 0);
+	auto &segment = *segments[state.segment_index];
+	segment.allocator->InitializeChunkState(segment, state.pin_state, state.chunk_state, state.chunk_index - 1, false);
 }
 
 bool TupleDataCollection::Scan(TupleDataParallelScanState &gstate, TupleDataLocalScanState &lstate, DataChunk &result) {

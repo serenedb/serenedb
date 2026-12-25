@@ -41,12 +41,23 @@ class WireConn:
             + b"\0"
         )
         self.sock.sendall(struct.pack("!II", len(params) + 8, 196608) + params)
+        self.cancel_key = b""
         while True:
             t, p = self.read_msg()
             if t == "Z":
                 break
+            if t == "K":
+                self.cancel_key = p
             if t == "E":
                 raise RuntimeError(f"startup error: {p!r}")
+
+    def cancel(self):
+        """CancelRequest on a connection of its own; returns once the server took it."""
+        kw = conn_kwargs()
+        with socket.create_connection((kw["host"], kw["port"])) as sock:
+            sock.sendall(struct.pack("!II", 8 + len(self.cancel_key), 80877102)
+                         + self.cancel_key)
+            assert sock.recv(1) == b""
 
     def close(self):
         try:
@@ -597,6 +608,20 @@ def test_untyped_parameters_compared_with_a_column_take_its_type(conn):
         conn, "SELECT price = $1::numeric FROM untyped_scale",
         (b"100.001",))) == [b"f"]
     conn.run_ok("DROP TABLE untyped_scale")
+
+
+def test_a_null_parameter_declared_numeric_is_a_bare_numeric(conn):
+    numeric_38_10 = ((38 << 16) | 10) + 4
+    for query, oid in (("SELECT $1", 1700), ("SELECT $1", 1231)):
+        conn.parse("", query, oids=(oid,))
+        conn.bind("", "", params=(None,))
+        conn.describe("P", "")
+        conn.execute("")
+        conn.sync()
+        msgs = conn.drain_to_ready()
+        assert not errors(msgs), errors(msgs)
+        assert row_description(msgs) == [("?column?", oid, numeric_38_10)]
+        assert all_fields(msgs) == [None]
 
 
 def test_an_untyped_token_list_parameter_is_text(conn):
@@ -2501,7 +2526,7 @@ def test_paged_records_of_every_shape_match_an_unpaged_read(conn, result_format)
         assert payload == expected[key], key
 
 
-def _soak(conn, query, others, seconds=15):
+def _soak(conn, query, others, seconds=15, clients=()):
     references = {fmt: _read_all(conn, query, fmt) for fmt in (0, 1)}
     stop = threading.Event()
     failures = []
@@ -2553,7 +2578,7 @@ def _soak(conn, query, others, seconds=15):
         return True
 
     works = [pager(s) for s in range(3)] + [reader(s) for s in range(2)]
-    works += [other] * 3
+    works += [other] * 3 + [client(check) for client in clients]
     threads = [threading.Thread(target=session, args=(w,)) for w in works]
     for t in threads:
         t.start()
@@ -3041,10 +3066,7 @@ def test_copy_stops_reading_while_its_rows_wait(conn):
         conn.run("drop table if exists t_copy_backlog")
 
 
-@pytest.mark.faults
-@pytest.mark.usefixtures("own_server")
-def test_copy_feeder_wake_outlives_the_session(conn):
-    conn.run_ok("set sdb_faults='copy_feeder_done_wake'")
+def test_copy_disconnect_ends_the_session(conn):
     c = WireConn()
     try:
         conn.run_ok("drop table if exists t_copy_done_wake")
@@ -3060,13 +3082,71 @@ def test_copy_feeder_wake_outlives_the_session(conn):
                 "where query like 'copy t_copy_done_wake%'")) != b"0":
             assert time.time() < deadline, "the COPY session never ended"
             time.sleep(0.1)
-        conn.run_ok("set sdb_faults='-copy_feeder_done_wake'")
-        time.sleep(3)
         assert first_field(conn.run("select count(*) from t_copy_done_wake")) == b"0"
     finally:
-        conn.run("set sdb_faults='-copy_feeder_done_wake'")
         c.sock.close()
         conn.run("drop table if exists t_copy_done_wake")
+
+
+def await_full_socket(sock):
+    unread = -1
+    while (now := len(sock.recv(1 << 24, socket.MSG_PEEK))) != unread:
+        unread = now
+        time.sleep(0.2)
+
+
+@pytest.mark.faults
+@pytest.mark.usefixtures("own_server_two_io_threads")
+def test_terminate_closes_a_session_that_waits_for_its_canceled_write():
+    ctl = WireConn()
+    victim = WireConn()
+    try:
+        pid = int(first_field(victim.run("select pg_backend_pid()")))
+        victim.send("Q", _cstr("select repeat('x', 1000) from range(40000)"))
+        await_full_socket(victim.sock)
+        ctl.run_ok("set sdb_faults='pause_write_completed'")
+        ctl.run_ok(f"select pg_terminate_backend({pid})")
+        deadline = time.time() + 10
+        while "E" in types(ctl.run("set sdb_faults='-pause_write_completed:parked'")):
+            assert time.time() < deadline, "the write was never canceled"
+            time.sleep(0.05)
+        time.sleep(0.5)
+        ctl.run_ok("set sdb_faults='pause_write_completed:release'")
+        victim.sock.settimeout(10)
+        while victim.sock.recv(1 << 20):
+            pass
+    finally:
+        ctl.run("reset sdb_faults")
+        ctl.close()
+        victim.sock.close()
+
+
+@pytest.mark.faults
+@pytest.mark.usefixtures("own_server_two_io_threads")
+def test_bytes_read_while_a_query_runs_keep_their_place():
+    ctl = WireConn()
+    c = WireConn()
+    try:
+        c.send("Q", _cstr("set sdb_faults='pause_recv_completed'; select pg_sleep(1)"))
+        time.sleep(0.3)
+        c.send("Q", _cstr("select 1"))
+        first = c.drain_to_ready()
+        assert not errors(first), errors(first)
+        deadline = time.time() + 10
+        while "E" in types(ctl.run("set sdb_faults='-pause_recv_completed:parked'")):
+            assert time.time() < deadline, "the read never completed"
+            time.sleep(0.05)
+        ctl.run_ok("set sdb_faults='pause_recv_completed:release'")
+        assert first_field(c.drain_to_ready()) == b"1"
+        for i in range(2, 6):
+            c.send("Q", _cstr(f"select {i}"))
+            msgs = c.drain_to_ready()
+            assert not errors(msgs), errors(msgs)
+            assert first_field(msgs) == str(i).encode()
+    finally:
+        ctl.run("reset sdb_faults")
+        ctl.close()
+        c.close()
 
 
 @pytest.mark.parametrize("options,row,rows,taken", [
@@ -5373,7 +5453,7 @@ def test_like_and_similar_to_escape_errors(conn, query, sqlstate, message, hint)
         ("SELECT regexp_replace('abc', '(', 'x')", "missing ): ("),
         ("SELECT regexp_split_to_array('abc', '(')", "missing ): ("),
         ("SELECT substring('abc' from '(')", "missing ): ("),
-        ("SELECT 'abc' SIMILAR TO '('", "missing ): ^(?:(?:)$"),
+        ("SELECT 'abc' SIMILAR TO '('", "missing ): (?s)^(?:(?:)$"),
         ("SELECT regexp_match('abc', '(')", "missing ): ("),
         ("SELECT COLUMNS('(') FROM (VALUES (1)) AS t(a)", "missing ): ("),
     ],
@@ -5473,6 +5553,89 @@ def test_xact_start_is_the_start_of_each_statements_transaction(conn):
         conn, "ROLLBACK; SELECT state, now() = xact_start AS current " + activity)
     assert not errors(msgs), errors(msgs)
     assert all_fields(msgs) == [b"active", b"t"]
+
+
+def test_a_statement_of_a_simple_query_parses_with_the_settings_the_statements_before_it_set(conn):
+    msgs = _simple(conn, "SET integer_division = true; SELECT 2 / 4")
+    assert not errors(msgs), errors(msgs)
+    assert all_fields(msgs) == [b"0"]
+
+
+@pytest.mark.parametrize(
+    "query, position",
+    [
+        ("SELECT 1, - - ~ 'a'::BIT;", "13"),
+        ("SELECT 1, - @ 'a'::BIT;", "13"),
+        ("SELECT 1, - - @ - 'a'::BIT;", "17"),
+        ("SELECT * FROM (SELECT 1 a, 2 b) t PIVOT (sum(b) FOR a IN (1, 1))", "42"),
+        ("CREATE VIEW error_position_v AS SELECT * FROM (SELECT 1 a, 2 b) t PIVOT (sum(b) FOR a IN (1, 1))", "74"),
+        ("COPY (SELECT * FROM (SELECT 1 a, 2 b) t PIVOT (sum(b) FOR a IN (1, 1))) TO STDOUT", "48"),
+        ("SELECT * FROM (SELECT 1 a, 2 b) t UNPIVOT (val FOR n IN (missing))", "44"),
+        ("CREATE VIEW error_position_v AS SELECT * FROM (SELECT 1 a, 2 b) t UNPIVOT (val FOR n IN (missing))", "76"),
+        ("COPY (SELECT * FROM (SELECT 1 a, 2 b) t UNPIVOT (val FOR n IN (missing))) TO STDOUT", "50"),
+        ("SELECT );", "8"),
+        ("PREPARE p AS SELECT );", "21"),
+        ("/* \u00e9 */ SELECT );", "16"),
+        ("PREPARE p AS /* \u00e9 */ SELECT );", "29"),
+        ("SELECT\u00a0);", "8"),
+        ("PREPARE p AS SELECT\u00a0);", "21"),
+        ("/* \u00e9 */ SELECT\u00a0);", "16"),
+        ("PREPARE p AS /* \u00e9 */ SELECT\u00a0);", "29"),
+        ("SELECT\u2003);", "8"),
+        ("PREPARE p AS SELECT\u2003);", "21"),
+        ("/* \u00e9 */ SELECT\u2003);", "16"),
+        ("PREPARE p AS /* \u00e9 */ SELECT\u2003);", "29"),
+        ("SELECT\u00a0\u2003);", "9"),
+        ("PREPARE p AS SELECT\u00a0\u2003);", "22"),
+        ("/* \u00e9 */ SELECT\u00a0\u2003);", "17"),
+        ("PREPARE p AS /* \u00e9 */ SELECT\u00a0\u2003);", "30"),
+        ("/* \U0001f600 */ SELECT nocol", "16"),
+        ("SELECT '\u00e9', nocol", "13"),
+        ("CREATE VIEW \u00e9 AS SELECT nocol", "25"),
+        ("COPY (SELECT '\u00e9', nocol) TO STDOUT", "19"),
+        ("SELECT a.b 1", "12"),
+        ("SELECT a.b.c 1", "14"),
+        ("SELECT a.select 1", "17"),
+        ("SELECT a.left 1", "15"),
+        ("SELECT left.x 1", "12"),
+        ("SELECT * FROM left.x 1", "19"),
+        ("SELECT a.b.c(1) 2", "17"),
+        ("SELECT a.b[1 2]", "14"),
+        ("SELECT a.b FROM t.u.v 1", "23"),
+        ("CREATE TABLE a.b c.d", "18"),
+        ("SELECT 1::float(0)", "17"),
+    ],
+)
+def test_an_error_position_is_the_one_based_character_offset_of_its_token(conn, query, position):
+    assert [error.get("P") for error in errors(conn.run(query))] == [position]
+    assert [error.get("P") for error in errors(_simple(conn, query))] == [position]
+
+
+def test_an_error_position_counts_the_characters_of_the_whole_simple_query(conn):
+    msgs = _simple(conn, "SELECT '\u00e9'; SELECT nocol")
+    assert [error.get("P") for error in errors(msgs)] == ["20"]
+
+
+def test_an_error_after_copy_from_stdin_has_its_position_in_the_simple_query(conn):
+    conn.run_ok("CREATE TEMP TABLE error_position_copy (\"\u00e9\" INT)")
+    conn.send("Q", _cstr("COPY error_position_copy (\"\u00e9\") FROM STDIN; SELECT nocol"))
+    conn.send("d", b"1\n")
+    conn.send("c")
+    msgs = conn.drain_to_ready()
+    assert [error.get("P") for error in errors(msgs)] == ["51"]
+
+
+def test_an_execute_that_plans_again_reports_the_position_in_the_statement(conn):
+    conn.run_ok("CREATE TEMP TABLE error_position_replan (a INT, b INT)")
+    conn.parse("replan", "/* \u00e9 */ SELECT '\u00e9', a, b FROM error_position_replan")
+    conn.sync()
+    msgs = conn.drain_to_ready()
+    assert not errors(msgs), errors(msgs)
+    conn.run_ok("ALTER TABLE error_position_replan DROP COLUMN b")
+    for run in (lambda: conn.bind("", "replan"), lambda: conn.describe("S", "replan")):
+        run()
+        conn.sync()
+        assert [error.get("P") for error in errors(conn.drain_to_ready())] == ["24"]
 
 
 def test_text_parameters_take_postgres_input_forms(conn):

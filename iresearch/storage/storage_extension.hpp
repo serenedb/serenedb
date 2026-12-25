@@ -46,9 +46,8 @@ public:
 	virtual ~StorageExtension() {
 	}
 
-	static std::string ApplyAlias(const std::string &type);
-	static optional_ptr<StorageExtension> Find(const DBConfig &config, const std::string &type);
-	static void Register(DBConfig &config, const std::string &extension_name, std::shared_ptr<StorageExtension> extension);
+	static std::string_view ApplyAlias(std::string_view type);
+	static optional_ptr<StorageExtension> Find(std::string_view type);
 };
 
 } // namespace duckdb

@@ -117,8 +117,11 @@ ScanReadAhead::ScanReadAhead(ClientContext &context, idx_t read_ahead_depth_p, i
     : context(context), read_ahead_depth(read_ahead_depth_p), min_job_bytes(min_job_bytes_p),
       memory_governor(std::move(memory_governor_p)),
       open_window(
-          MaxValue<idx_t>(TaskScheduler::QueryAsyncThreads(context) * 2, memory_governor ? 0 : read_ahead_depth)) {
+          std::max<idx_t>(TaskScheduler::QueryAsyncThreads(context) * 2, memory_governor ? 0 : read_ahead_depth)) {
 	D_ASSERT(read_ahead_depth_p > 0);
+	if (memory_governor) {
+		memory_governor->UpdateReservation(std::max<idx_t>(min_job_bytes, 1));
+	}
 	backlog_budget = memory_governor ? memory_governor->BackpressureBudget() : NumericLimits<idx_t>::Maximum();
 	executor = std::make_shared<TaskExecutor>(context, TaskSchedulerType::ASYNC);
 }
@@ -148,7 +151,7 @@ std::unique_ptr<ScanReadAhead> ScanReadAhead::Create(ClientContext &context, idx
 	return std::make_unique<ScanReadAhead>(context, NumericCast<idx_t>(configured_depth), min_job_bytes, nullptr);
 }
 
-bool ScanReadAhead::TryProduceJob(const ProduceJobCallback &claim_and_schedule) {
+bool ScanReadAhead::TryProduceJob(const ProduceJobCallback &claim_and_schedule, bool &produced_ready) {
 	ThrowIfError();
 	if (IsDone() || !TryReserveSlot()) {
 		return false;
@@ -156,13 +159,18 @@ bool ScanReadAhead::TryProduceJob(const ProduceJobCallback &claim_and_schedule) 
 	ProducerReservation reservation(*this);
 	try {
 		std::vector<std::unique_ptr<AsyncTask>> io_tasks;
-		auto job = claim_and_schedule(io_tasks);
+		auto outcome = ScanReadAheadProduce::DONE;
+		auto job = claim_and_schedule(io_tasks, outcome);
 		if (!job) {
+			if (outcome == ScanReadAheadProduce::SKIPPED) {
+				return true;
+			}
 			// an async open that failed while we were claiming must fail the scan, not quiet-finish it
 			ThrowIfError();
 			SetDone();
 			return false;
 		}
+		produced_ready = io_tasks.empty();
 		PushJob(std::move(job), std::move(io_tasks));
 		reservation.committed = true;
 	} catch (std::exception &ex) {
@@ -211,8 +219,8 @@ ScanReadAheadAcquire ScanReadAhead::AcquireJob(ClientContext &context, TableFunc
                                                std::unique_ptr<ScanReadAheadJob> &job) {
 	D_ASSERT(!job);
 	while (true) {
-		// keep the queue full before claiming
-		while (TryProduceJob(claim_and_schedule)) {
+		bool produced_ready = false;
+		while (!produced_ready && TryProduceJob(claim_and_schedule, produced_ready)) {
 		}
 		bool waits_for_memory = false;
 		job = ClaimJob(waits_for_memory);
@@ -272,7 +280,7 @@ void ScanReadAhead::PushJob(std::unique_ptr<ScanReadAheadJob> job, std::vector<s
 		job->io_bytes += task->GetIOSize();
 		read_tasks.push_back(std::make_unique<ReadAheadIOTask>(*executor, std::move(task), completion));
 	}
-	job->io_bytes = MaxValue<idx_t>(job->io_bytes, min_job_bytes);
+	job->io_bytes = std::max<idx_t>(job->io_bytes, min_job_bytes);
 	pending_io_bytes += job->io_bytes;
 	// schedule the reads detached on the async pool right away, logged under their own label
 	if (!read_tasks.empty()) {
@@ -290,8 +298,22 @@ void ScanReadAhead::PushJob(std::unique_ptr<ScanReadAheadJob> job, std::vector<s
 	if (job->batch_index < next_batch_index || !pending_jobs.emplace(job->batch_index, std::move(job)).second) {
 		throw InternalException("Read-ahead jobs must have unique batch indexes, assigned densely from 0");
 	}
+	AdmitPendingJobs();
+}
+
+void ScanReadAhead::SkipBatch(idx_t batch_index) {
+	absl::MutexLock guard(lock);
+	if (batch_index < next_batch_index || !pending_jobs.emplace(batch_index, nullptr).second) {
+		throw InternalException("Read-ahead jobs must have unique batch indexes, assigned densely from 0");
+	}
+	AdmitPendingJobs();
+}
+
+void ScanReadAhead::AdmitPendingJobs() {
 	while (!pending_jobs.empty() && pending_jobs.begin()->first == next_batch_index) {
-		ready_queue.push_back(std::move(pending_jobs.begin()->second));
+		if (pending_jobs.begin()->second) {
+			ready_queue.push_back(std::move(pending_jobs.begin()->second));
+		}
 		pending_jobs.erase(pending_jobs.begin());
 		next_batch_index++;
 	}

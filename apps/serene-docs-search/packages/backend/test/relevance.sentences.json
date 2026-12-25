@@ -58,7 +58,7 @@
     {"cat":"sentence","q":"Write DESCRIBE TABLE and the name of a table or view:","expect":["/docs/reference/sql/statements/describe"]},
     {"cat":"sentence","q":"SereneDB provides a number of functions and PRAGMA options to retrieve information on the running SereneDB instance and its environment.","expect":["/docs/operate/monitoring"]},
     {"cat":"sentence","q":"Profiling on the settings page has more on each.","expect":["/docs/analytics/performance/query-plans"]},
-    {"cat":"sentence","q":"The information_schema views and the pg_catalog tables describe the tables, schemas and databases too, and a sqlite_master table is also defined.","expect":["/docs/reference/sql/statements/show"]},
+    {"cat":"sentence","q":"The information_schema views and the pg_catalog tables describe the tables, schemas and databases too.","expect":["/docs/reference/sql/statements/show"]},
     {"cat":"sentence","q":"Write SUMMARIZE and the name of a table or view:","expect":["/docs/reference/sql/statements/summarize"]},
     {"cat":"sentence","q":"A Google credential for the catalog: a service account key for production, the attached service account when SereneDB runs on Google Cloud, or your own account for development.","expect":["/docs/data/formats/iceberg"]},
     {"cat":"sentence","q":"SereneDB reads and writes files in Amazon S3 and in other storage services with an S3-compatible API.","expect":["/docs/data/object-storage"]},

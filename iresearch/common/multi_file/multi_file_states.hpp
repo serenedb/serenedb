@@ -199,7 +199,7 @@ struct MultiFileGlobalState : public GlobalTableFunctionState {
 	//! Atomic because a cancelled file open settles it while the scheduling thread may hold the lock.
 	std::atomic<bool> error_opening_file {false};
 	std::atomic<idx_t> claim_budget {DConstants::INVALID_INDEX};
-	optional_idx files_wanted;
+	std::atomic<idx_t> files_wanted {DConstants::INVALID_INDEX};
 	idx_t files_taken = 0;
 	idx_t files_done = 0;
 	bool one_row_files = false;
@@ -274,9 +274,8 @@ enum class MultiFileDecodeResult : uint8_t {
 
 //! Outcome of claiming the next scan job from the current file
 enum class MultiFileClaimResult : uint8_t {
-	CLAIMED,   //! the current file's next unit of work (e.g. a parquet row group)
-	EXHAUSTED, //! the scan is exhausted
-	WAIT_OPEN  //! the current file is still being opened
+	CLAIMED,  //! the current file's next unit of work (e.g. a parquet row group)
+	EXHAUSTED //! the scan is exhausted
 };
 
 enum class FileClaim : uint8_t { CLAIMED, DONE, RETRY };
@@ -320,6 +319,7 @@ public:
 	//! Number of rows scanned by this thread (for profiling)
 	idx_t rows_scanned = 0;
 	idx_t rows_before_job = 0;
+	std::unique_ptr<LocalTableFunctionState> spare_state;
 };
 
 struct MultiFileLookupWorkspace {

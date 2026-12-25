@@ -47,6 +47,7 @@ struct OperatorPartitionInfo {
 	}
 
 	bool batch_index = false;
+	bool any_batch_order = false;
 	optional_idx preferred_batch_size;
 	std::vector<column_t> partition_columns;
 
@@ -55,6 +56,11 @@ struct OperatorPartitionInfo {
 	}
 	static OperatorPartitionInfo BatchIndex(optional_idx preferred_batch_size = optional_idx()) {
 		return OperatorPartitionInfo(true, preferred_batch_size);
+	}
+	static OperatorPartitionInfo BatchesInAnyOrder() {
+		OperatorPartitionInfo result(true);
+		result.any_batch_order = true;
+		return result;
 	}
 	static OperatorPartitionInfo PartitionColumns(std::vector<column_t> columns) {
 		return OperatorPartitionInfo(std::move(columns));

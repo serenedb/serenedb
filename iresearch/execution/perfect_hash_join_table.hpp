@@ -11,17 +11,16 @@
 #include "iresearch/common/allocator.hpp"
 #include "iresearch/common/array_ptr.hpp"
 #include "iresearch/common/atomic.hpp"
+#include "iresearch/common/types/row/tuple_data_layout.hpp"
 #include "iresearch/common/types/vector.hpp"
 #include <memory>
 
 namespace duckdb {
 
-class TupleDataLayout;
-
 //! Direct integer lookup for JoinHashTable.
 class PerfectHashJoinTable {
 public:
-	enum class Type { BITMAP, ROWS, DICTIONARY };
+	enum class Type : uint8_t { BITMAP, ROWS, DICTIONARY };
 
 	PerfectHashJoinTable(Type type, bool nulls_equal, bool track_matches)
 	    : nulls_equal(nulls_equal), track_matches(track_matches), type(type) {
@@ -64,16 +63,15 @@ public:
 	bool TracksMatches() const {
 		return track_matches;
 	}
-
-protected:
 	bool IsBitmap() const {
 		return type == Type::BITMAP;
 	}
-	array_ptr<uint64_t> GetEntries() {
-		return {reinterpret_cast<uint64_t *>(entries.get()), EntryCount()};
-	}
-	array_ptr<const uint64_t> GetEntries() const {
-		return {reinterpret_cast<const uint64_t *>(entries.get()), EntryCount()};
+
+protected:
+	template <typename Self>
+	auto GetEntries(this Self &self) {
+		using Word = std::conditional_t<std::is_const_v<Self>, const uint64_t, uint64_t>;
+		return array_ptr<Word>(reinterpret_cast<Word *>(self.entries.get()), self.EntryCount());
 	}
 	array_ptr<std::atomic<uint64_t>> GetAtomicEntries() {
 		return {reinterpret_cast<std::atomic<uint64_t> *>(entries.get()), EntryCount()};

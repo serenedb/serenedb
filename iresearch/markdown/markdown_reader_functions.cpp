@@ -1,3 +1,4 @@
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/markdown/markdown_reader.hpp"
 
 #include <absl/algorithm/container.h>
@@ -311,6 +312,7 @@ static std::unique_ptr<FunctionData> MarkdownFileBind(ClientContext &context, Ta
 		break;
 	}
 	MarkdownSchema(KIND, result->options, return_types, names);
+	irs::containers::ReserveMore(result->names, names.size());
 	for (auto &name : names) {
 		result->names.push_back(name.GetIdentifierName());
 	}
@@ -348,7 +350,7 @@ static void LoadMarkdownFile(ClientContext &context, const MarkdownFileBindData 
 	const auto &options = bind.options;
 	const auto &file_path = bind.file;
 	try {
-		state.content = MarkdownReader::ReadMarkdownFile(context, file_path, options);
+		state.content = MarkdownReader::ReadMarkdownFile(context, bind.file_info, options);
 		const auto content = state.content.text;
 		switch (KIND) {
 		case MarkdownReadKind::DOCUMENTS:
@@ -616,7 +618,7 @@ static void MarkdownFileScan(ClientContext &context, TableFunctionInput &input, 
 	state.filters.UseOrder(input.filter_order);
 	while (state.position < state.rows) {
 		const idx_t first = state.position;
-		const idx_t count = MinValue<idx_t>(state.rows - first, STANDARD_VECTOR_SIZE);
+		const idx_t count = std::min<idx_t>(state.rows - first, STANDARD_VECTOR_SIZE);
 		state.position += count;
 		const auto kept = WriteRows<KIND>(bind, state, state.filters, state.writing, count, output,
 		                                  [&](idx_t i) { return first + i; });
@@ -685,7 +687,9 @@ static TableFunction MarkdownKindFunction(const char *name, const std::vector<Ma
 			return std::make_unique<NodeStatistics>(1);
 		}
 		idx_t size = 0;
-		if (!bind.file_info.extended_info || !bind.file_info.extended_info->TryGetOption("file_size", size)) {
+		if (bind.file_info.extended_info && bind.file_info.extended_info->file_size.IsValid()) {
+			size = bind.file_info.extended_info->file_size.GetIndex();
+		} else {
 			try {
 				auto &fs = FileSystem::GetFileSystem(context);
 				size = NumericCast<idx_t>(fs.GetFileSize(*fs.OpenFile(bind.file_info, FileFlags::FILE_FLAGS_READ)));
@@ -814,7 +818,7 @@ static std::unique_ptr<FunctionData> MarkdownBind(ClientContext &context, TableF
 //===--------------------------------------------------------------------===//
 
 template <MarkdownReadKind KIND>
-static void RegisterReader(ExtensionLoader &loader, const std::string &name, const std::string &description,
+static void RegisterReader(BuiltinFunctions &loader, const std::string &name, const std::string &description,
                            const std::string &example) {
 	auto function_set = TableFunctionMultiFileWrapper::CreateFunctionSet(
 	    MarkdownFileFunction(KIND), Identifier(name), MarkdownFileSettings<KIND>(), MarkdownBind<KIND>);
@@ -826,14 +830,14 @@ static void RegisterReader(ExtensionLoader &loader, const std::string &name, con
 	desc.examples = {example};
 	desc.categories = {"markdown"};
 	info.descriptions.push_back(desc);
-	loader.RegisterFunction(std::move(info));
+	loader.AddFunction(std::move(info));
 	auto single_file_function = MarkdownFileFunction(KIND);
 	TableFunctionSet single_file_set(single_file_function.GetName());
 	single_file_set.AddFunction(std::move(single_file_function));
-	loader.RegisterFunction(std::move(single_file_set));
+	loader.AddFunction(std::move(single_file_set));
 }
 
-void MarkdownReader::RegisterFunction(ExtensionLoader &loader) {
+void MarkdownReader::RegisterFunction(BuiltinFunctions &loader) {
 	RegisterReader<MarkdownReadKind::DOCUMENTS>(
 	    loader, "read_markdown", "Read Markdown documents from files into table format with frontmatter and content.",
 	    "SELECT * FROM read_markdown('README.md')");

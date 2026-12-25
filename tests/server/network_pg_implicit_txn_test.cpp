@@ -21,7 +21,7 @@
 #include <gtest/gtest.h>
 
 #include <iresearch/main/connection.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
+#include <iresearch/runtime/runtime.hpp>
 
 #include "network/pg/protocol_state.h"
 
@@ -33,8 +33,8 @@ namespace {
 // TransactionContext (the connection is destroyed at scope end, rolling back
 // anything still open).
 struct Conn {
-  decltype(irs::DuckDBEngine::Instance().CreateConnection()) handle =
-    irs::DuckDBEngine::Instance().CreateConnection();
+  decltype(irs::Runtime::Get().CreateConnection()) handle =
+    irs::Runtime::Get().CreateConnection();
   duckdb::TransactionContext& txn() { return handle->context->transaction; }
 };
 

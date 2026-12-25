@@ -122,6 +122,8 @@ std::unique_ptr<FunctionData> JSONReadManyFunctionData::Bind(BindScalarFunctionI
 	std::vector<idx_t> lens;
 	auto paths_val = input.GetConstant(1);
 
+	lens.reserve(ListValue::GetChildren(paths_val).size());
+	paths.reserve(ListValue::GetChildren(paths_val).size());
 	for (auto &path_val : ListValue::GetChildren(paths_val)) {
 		paths.emplace_back("");
 		lens.push_back(0);
@@ -275,8 +277,7 @@ std::vector<TableFunctionSet> JSONFunctions::GetTableFunctions() {
 	return functions;
 }
 
-std::unique_ptr<TableRef> JSONFunctions::ReadJSONReplacement(ClientContext &context, ReplacementScanInput &input,
-                                                        optional_ptr<ReplacementScanData> data) {
+std::unique_ptr<TableRef> JSONFunctions::ReadJSONReplacement(ClientContext &context, ReplacementScanInput &input) {
 	auto table_name = ReplacementScan::GetFullPath(input);
 	if (!ReplacementScan::CanReplace(table_name, {"json", "jsonl", "ndjson", "geojson", "geojsonl"})) {
 		return nullptr;
@@ -470,40 +471,40 @@ static bool CastVarcharToJSONList(Vector &source, Vector &result, idx_t count, C
 	return success;
 }
 
-void JSONFunctions::RegisterSimpleCastFunctions(ExtensionLoader &loader) {
+void JSONFunctions::RegisterSimpleCastFunctions(BuiltinFunctions &loader) {
 	auto &db = loader.GetDatabaseInstance();
 
 	// JSON to VARCHAR is basically free
-	loader.RegisterCastFunction(LogicalType::JSON(), LogicalType::VARCHAR, DefaultCasts::ReinterpretCast, 1);
+	loader.AddCastFunction(LogicalType::JSON(), LogicalType::VARCHAR, DefaultCasts::ReinterpretCast, 1);
 
 	// VARCHAR to JSON requires a parse so it's not free. Let's make it 1 more than a cast to STRUCT
 	const auto varchar_to_json_cost =
 	    CastFunctionSet::ImplicitCastCost(db, LogicalType::SQLNULL, LogicalTypeId::STRUCT) + 1;
 	BoundCastInfo varchar_to_json_info(CastVarcharToJSON, nullptr, JSONFunctionLocalState::InitCastLocalState);
-	loader.RegisterCastFunction(LogicalType::VARCHAR, LogicalType::JSON(), std::move(varchar_to_json_info),
+	loader.AddCastFunction(LogicalType::VARCHAR, LogicalType::JSON(), std::move(varchar_to_json_info),
 	                            varchar_to_json_cost);
 
 	// Register NULL to JSON with a different cost than NULL to VARCHAR so the binder can disambiguate functions
 	const auto null_to_json_cost =
 	    CastFunctionSet::ImplicitCastCost(db, LogicalType::SQLNULL, LogicalTypeId::VARCHAR) + 1;
-	loader.RegisterCastFunction(LogicalType::SQLNULL, LogicalType::JSON(), DefaultCasts::TryVectorNullCast,
+	loader.AddCastFunction(LogicalType::SQLNULL, LogicalType::JSON(), DefaultCasts::TryVectorNullCast,
 	                            null_to_json_cost);
 
 	// JSON[] to VARCHAR (this needs a special case otherwise the cast will escape quotes)
 	const auto json_list_to_varchar_cost =
 	    CastFunctionSet::ImplicitCastCost(db, LogicalType::LIST(LogicalType::JSON()), LogicalTypeId::VARCHAR) - 1;
-	loader.RegisterCastFunction(LogicalType::LIST(LogicalType::JSON()), LogicalTypeId::VARCHAR, CastJSONListToVarchar,
+	loader.AddCastFunction(LogicalType::LIST(LogicalType::JSON()), LogicalTypeId::VARCHAR, CastJSONListToVarchar,
 	                            json_list_to_varchar_cost);
 
 	// JSON[] to JSON is allowed implicitly
-	loader.RegisterCastFunction(LogicalType::LIST(LogicalType::JSON()), LogicalType::JSON(), CastJSONListToVarchar,
+	loader.AddCastFunction(LogicalType::LIST(LogicalType::JSON()), LogicalType::JSON(), CastJSONListToVarchar,
 	                            100);
 
 	// VARCHAR to JSON[] (also needs a special case otherwise we get a VARCHAR -> VARCHAR[] cast first)
 	const auto varchar_to_json_list_cost =
 	    CastFunctionSet::ImplicitCastCost(db, LogicalType::VARCHAR, LogicalType::LIST(LogicalType::JSON())) - 1;
 	BoundCastInfo varchar_to_json_list_info(CastVarcharToJSONList, nullptr, JSONFunctionLocalState::InitCastLocalState);
-	loader.RegisterCastFunction(LogicalType::VARCHAR, LogicalType::LIST(LogicalType::JSON()),
+	loader.AddCastFunction(LogicalType::VARCHAR, LogicalType::LIST(LogicalType::JSON()),
 	                            std::move(varchar_to_json_list_info), varchar_to_json_list_cost);
 }
 

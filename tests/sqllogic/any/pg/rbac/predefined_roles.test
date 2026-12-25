@@ -204,21 +204,12 @@ left_over
 0
 
 
-onlyif postgres
 connection c_reader user=prr_reader password=prr_pw
 statement error
 CHECKPOINT;
 ----
 db error: ERROR: permission denied to execute CHECKPOINT command
 DETAIL: Only roles with privileges of the "pg_checkpoint" role may execute this command.
-
-
-skipif postgres
-connection c_reader user=prr_reader password=prr_pw
-statement error
-CHECKPOINT;
-----
-db error: ERROR: permission denied for function checkpoint
 
 
 statement ok

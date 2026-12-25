@@ -91,7 +91,7 @@ static void SniffCSVFile(ClientContext &context, ReadSingleCSVFileData &result, 
                          const MultiFileOptions &file_options, std::vector<LogicalType> &return_types,
                          std::vector<Identifier> &names) {
 	auto &options = result.options;
-	result.buffer_manager = CSVBufferManager::Open(context, options, options.file_path, false);
+	result.buffer_manager = CSVBufferManager::Open(context, options, result.file, false);
 	if (file_schema.Empty()) {
 		// the columns of this file are fixed - only its dialect is sniffed
 		CSVSniffer sniffer(options, file_options, result.buffer_manager);
@@ -349,7 +349,7 @@ static std::unique_ptr<GlobalTableFunctionState> ReadSingleCSVFileInitGlobal(Cli
 	options.auto_detect = false;
 	MultiFileOptions file_options;
 	CSVSchema no_schema;
-	const auto many = MaxValue<idx_t>(TaskScheduler::QueryThreads(context) * 2, 1);
+	const auto many = std::max<idx_t>(TaskScheduler::QueryThreads(context) * 2, 1);
 	const bool many_files = result->files && result->files->GetFileCount(many + 1).count > many;
 	result->file_scan = std::make_shared<CSVFileScan>(
 	    context, csv_data.file, std::move(options), file_options, csv_data.csv_names, csv_data.csv_types, no_schema,
@@ -547,8 +547,8 @@ static void ReadSingleCSVFileFunction(ClientContext &context, TableFunctionInput
 			return;
 		}
 		lstate.scan->UseFilterOrder(input.filter_order);
-		const bool file_done = lstate.scan->Scan(output);
-		if (output.size() != 0) {
+		const bool file_done = lstate.scan->Scan(output, STANDARD_VECTOR_SIZE, input);
+		if (output.size() != 0 || input.async_result.GetResultType() == AsyncResultType::BLOCKED) {
 			return;
 		}
 		lstate.scanning = false;

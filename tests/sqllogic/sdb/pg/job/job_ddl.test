@@ -916,7 +916,7 @@ CREATE JOB jd_called AFTER 1 HOUR AS INSERT INTO jd_calls VALUES (1);
 
 
 statement ok
-CALL execute_job('jd_called');
+EXECUTE JOB jd_called;
 
 
 query

@@ -63,10 +63,11 @@ class HookFileWriter final : public duckdb::FileWriter {
     return _inner->Append(data, nr_bytes);
   }
 
-  void Close() final {
+  std::string Close() final {
     _fs.OnClose(Name(_path));
-    _inner->Close();
+    auto tag = _inner->Close();
     _settled = true;
+    return tag;
   }
 
   void Abort() noexcept final {
@@ -120,9 +121,10 @@ std::unique_ptr<duckdb::MemoryMappedFile> HookFileSystem::MemoryMapFile(
 }
 
 std::shared_ptr<duckdb::InputFile> HookFileSystem::OpenBlockFile(
-  const std::string& path) {
+  const std::string& path,
+  duckdb::optional_ptr<const duckdb::WrittenFile> written) {
   OnOpen(Name(path));
-  return _inner.OpenBlockFile(path);
+  return _inner.OpenBlockFile(path, written);
 }
 
 std::unique_ptr<duckdb::FileWriter> HookFileSystem::OpenFileWriter(

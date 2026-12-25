@@ -1,7 +1,10 @@
 ---
 redirect_from:
     - /docs/sql/functions/search/tokenizers/split_text
-title: "split_text"
+    - /docs/sql/statements/create_text_search_dictionary/segmentation
+    - /docs/sql/statements/create_text_search_dictionary/text
+title: "split_text: split text into words"
+sidebar_label: split_text
 description: "Split text into words on Unicode word boundaries, or into sentences or lines. The usual first stage of a full-text search dictionary."
 split: headings
 sidebar_position: 20
@@ -9,7 +12,7 @@ sidebar_position: 20
 
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
-# split_text
+# split_text: split text into words
 
 The `split_text` template splits text into words with the language-agnostic word-boundary algorithm of [Unicode Standard Annex #29 (Unicode Text Segmentation)](https://www.unicode.org/reports/tr29/) and emits each word as a token, optionally case-folded. It is the first stage of most natural-language dictionaries: chain [`normalize_tokens`](./normalize-tokens.md), [`remove_stopwords`](./remove-stopwords.md), [`stem_words`](./stem-words.md) and [`generate_ngrams`](./generate-ngrams.md) after it to fold accents, drop stop words, stem and build edge n-grams — see [Building a language dictionary](#building-a-language-dictionary).
 

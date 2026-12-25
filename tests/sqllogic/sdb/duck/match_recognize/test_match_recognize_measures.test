@@ -1,11 +1,10 @@
-mode skip https://github.com/serenedb/serenedb/issues/3026
 show-column-names false
 control comparemode duckdb
 
 # description: MATCH_RECOGNIZE MEASURES - variable scoped references, aggregates, CLASSIFIER, MATCH_NUMBER
 
 statement ok
-pragma threads=1;
+SET threads=1;
 
 statement ok
 create table ev(i integer, v integer);
@@ -15,6 +14,7 @@ statement ok
 insert into ev values (1,1),(2,0),(3,0),(4,1),(5,0),(6,1);
 
 # ONE ROW PER MATCH sees the finished match, so a variable reference is the last row it matched
+# serened folds an unquoted name to lower case, as PostgreSQL does
 query
 SELECT a_val, b_val, mn, cl FROM ev MATCH_RECOGNIZE(
     ORDER BY i
@@ -22,10 +22,11 @@ SELECT a_val, b_val, mn, cl FROM ev MATCH_RECOGNIZE(
     ONE ROW PER MATCH PATTERN (A B+) DEFINE A as v=1, B as v=0
 ) ORDER BY a_val
 ----
-1	3	1	B
-4	5	2	B
+1	3	1	b
+4	5	2	b
 
 # ALL ROWS PER MATCH reports progress, so a variable reference only sees the match so far
+# serened folds an unquoted name to lower case, as PostgreSQL does
 query
 SELECT i, a_val, b_val, mn, cl FROM ev MATCH_RECOGNIZE(
     ORDER BY i
@@ -33,11 +34,11 @@ SELECT i, a_val, b_val, mn, cl FROM ev MATCH_RECOGNIZE(
     ALL ROWS PER MATCH PATTERN (A B+) DEFINE A as v=1, B as v=0
 ) ORDER BY i
 ----
-1	1	NULL	1	A
-2	1	2	1	B
-3	1	3	1	B
-4	4	NULL	2	A
-5	4	5	2	B
+1	1	NULL	1	a
+2	1	2	1	b
+3	1	3	1	b
+4	4	NULL	2	a
+5	4	5	2	b
 
 # aggregates span the match
 query
@@ -144,21 +145,24 @@ SELECT count(*) FROM (
 ----
 0
 
+# serened folds an unquoted name to lower case, as PostgreSQL does
 statement error
 SELECT __mr_define_A FROM ev MATCH_RECOGNIZE(
     ORDER BY i MEASURES A.i AS a_val ONE ROW PER MATCH PATTERN (A B+) DEFINE A as v=1, B as v=0
 )
 ----
-<REGEX>:.*__mr_define_A.*
+db error: ERROR: Referenced column "__mr_define_a" not found in FROM clause!
+Candidate bindings: "a_val"
 
 
 # CLASSIFIER() inside DEFINE
 # The row a DEFINE is deciding on is tentatively assigned to the symbol being defined, so
 # CLASSIFIER() is that symbol.
 
+# serened folds an unquoted name to lower case, as PostgreSQL does, so CLASSIFIER() is compared with lower case
 query
 SELECT x FROM ev MATCH_RECOGNIZE(
-    ORDER BY i MEASURES i AS x PATTERN (A) DEFINE A as CLASSIFIER()='A'
+    ORDER BY i MEASURES i AS x PATTERN (A) DEFINE A as CLASSIFIER()='a'
 ) ORDER BY x
 ----
 1
@@ -169,40 +173,44 @@ SELECT x FROM ev MATCH_RECOGNIZE(
 6
 
 # ... and it is never any other symbol
+# serened folds an unquoted name to lower case, as PostgreSQL does, so CLASSIFIER() is compared with lower case
 query
 SELECT count(*) FROM ev MATCH_RECOGNIZE(
-    ORDER BY i MEASURES i AS x PATTERN (A) DEFINE A as CLASSIFIER()='B'
+    ORDER BY i MEASURES i AS x PATTERN (A) DEFINE A as CLASSIFIER()='b'
 )
 ----
 0
 
+# serened folds an unquoted name to lower case, as PostgreSQL does, so CLASSIFIER() is compared with lower case
 query
 SELECT count(*) FROM ev MATCH_RECOGNIZE(
-    ORDER BY i MEASURES i AS x PATTERN (A B) DEFINE A as v=1, B as CLASSIFIER()='A'
+    ORDER BY i MEASURES i AS x PATTERN (A B) DEFINE A as v=1, B as CLASSIFIER()='a'
 )
 ----
 0
 
 # each DEFINE sees its own symbol, so this matches the same rows as the plain conditions
+# serened folds an unquoted name to lower case, as PostgreSQL does, so CLASSIFIER() is compared with lower case
 query
 SELECT x FROM ev MATCH_RECOGNIZE(
     ORDER BY i MEASURES i AS x PATTERN (A B+)
-    DEFINE A as v=1 AND CLASSIFIER()='A', B as v=0 AND CLASSIFIER()='B'
+    DEFINE A as v=1 AND CLASSIFIER()='a', B as v=0 AND CLASSIFIER()='b'
 ) ORDER BY x
 ----
 3
 5
 
+# serened folds an unquoted name to lower case, as PostgreSQL does, so CLASSIFIER() is compared with lower case
 query
 SELECT i, cl FROM ev MATCH_RECOGNIZE(
     ORDER BY i MEASURES CLASSIFIER() AS cl ALL ROWS PER MATCH PATTERN (A B)
-    DEFINE A as v=1 AND CLASSIFIER()='A', B as v=0
+    DEFINE A as v=1 AND CLASSIFIER()='a', B as v=0
 ) ORDER BY i
 ----
-1	A
-2	B
-4	A
-5	B
+1	a
+2	b
+4	a
+5	b
 
 # MATCH_NUMBER() inside DEFINE
 # The conditions are evaluated by the matcher, so they can see the match being assembled. A condition
@@ -339,19 +347,21 @@ FROM (VALUES (1)) t(x) MATCH_RECOGNIZE (
 
 # The filter of an aggregate says which of the match's rows it sees, so it reads the match the way
 # every other MEASURES expression does.
+# serened folds an unquoted name to lower case, as PostgreSQL does, so CLASSIFIER() is compared with lower case
 query
 FROM (VALUES (10), (20)) t(x) MATCH_RECOGNIZE (
     ORDER BY x
-    MEASURES sum(x) FILTER (WHERE CLASSIFIER()='A') AS s
+    MEASURES sum(x) FILTER (WHERE CLASSIFIER()='a') AS s
     PATTERN (A B)
  DEFINE A AS true)
 ----
 10
 
+# serened folds an unquoted name to lower case, as PostgreSQL does, so CLASSIFIER() is compared with lower case
 query
 FROM (VALUES (10), (20)) t(x) MATCH_RECOGNIZE (
     ORDER BY x
-    MEASURES sum(CASE WHEN CLASSIFIER()='A' THEN x END) AS s
+    MEASURES sum(CASE WHEN CLASSIFIER()='a' THEN x END) AS s
     PATTERN (A B)
  DEFINE A AS true)
 ----

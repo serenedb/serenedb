@@ -1,8 +1,11 @@
-mode skip https://github.com/serenedb/serenedb/issues/3079
 show-column-names false
 control comparemode duckdb
 
 # description: Test basic logging functionality
+
+# serened logs to stdout by default, which sdb_logs can't read: keep the log in memory, as DuckDB does
+statement ok
+SET logging_storage = 'memory';
 
 statement ok
 CALL enable_logging('HTTP')
@@ -29,6 +32,7 @@ HEAD	t	t	NULL
 HEAD	t	t	NULL
 HEAD	t	t	NULL
 
+# serened's HTTP client logs no status for a request that got no response, and the error as its reason
 query
 SELECT DISTINCT
 	response.status,
@@ -38,4 +42,4 @@ FROM
 WHERE
 	request.type='HEAD'
 ----
-INVALID	t
+NULL	t

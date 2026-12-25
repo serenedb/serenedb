@@ -10,6 +10,7 @@
 
 #include "iresearch/common/atomic.hpp"
 #include "iresearch/common/common.hpp"
+#include "iresearch/parallel/interrupt_listeners.hpp"
 #include <absl/synchronization/mutex.h>
 
 namespace duckdb {
@@ -28,6 +29,8 @@ class SchedulerAccount : public std::enable_shared_from_this<SchedulerAccount> {
 public:
 	SchedulerAccount(TaskSchedulerQueue &queue, SchedulerClass scheduler_class);
 	~SchedulerAccount();
+
+	InterruptListeners interrupts;
 
 private:
 	friend class TaskSchedulerQueue;

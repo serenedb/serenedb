@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3064
 show-column-names false
 control comparemode duckdb
 
@@ -316,7 +315,8 @@ SELECT count(*) FROM sdb_schemas() WHERE schema_name IN ('parent', 'child');
 ----
 0
 
+# serened's sdb_tables() also lists the system tables of every database
 query
-SELECT count(*) FROM sdb_tables();
+SELECT count(*) FROM sdb_tables() WHERE NOT internal;
 ----
 0

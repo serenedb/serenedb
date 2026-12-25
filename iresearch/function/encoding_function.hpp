@@ -15,6 +15,9 @@
 #include "iresearch/function/function.hpp"
 #include "iresearch/storage/storage_info.hpp"
 
+#include <span>
+#include <string_view>
+
 namespace duckdb {
 
 struct DBConfig;
@@ -90,13 +93,8 @@ protected:
 	idx_t lookup_bytes = 1;
 };
 
-//! The set of encoding functions
-struct EncodingFunctionSet {
-	EncodingFunctionSet() {};
-	static void Initialize(DBConfig &config);
-	absl::Mutex lock;
-	case_insensitive_map_t<EncodingFunction> functions;
-};
+DUCKDB_API std::span<EncodingFunction> EncodingFunctions();
+DUCKDB_API optional_ptr<EncodingFunction> FindEncodingFunction(std::string_view name);
 
 enum class TextEncoding : uint8_t {
 	LATIN1,

@@ -88,15 +88,17 @@ The requests themselves, those of queries and those of background flushes, merge
 
 <SqlLogicTest id="operate/storage_requests/example_001" hideResult />
 
-Reads and listings are `GET`; the check that the `store` directory of a tablespace exists and the size check of each index file a table or an index opens, other than one it wrote with the external file cache on, `HEAD`; uploads and their parts `PUT`; batched deletes, and on S3 the start and completion of a large upload, `POST`.
+Reads and listings are `GET`; uploads and their parts `PUT`; batched deletes, and on S3 the start and completion of a large upload, `POST`. Opening an index file asks the store for nothing: its size and the version the store tagged it with are kept with the table since the file was written, in the write-ahead log (WAL) and in checkpoints. A server that stopped cleanly starts without a request to the location of a tablespace on an object store, so a store that is down, or a location whose objects are gone, fails the first query that reads a file there, with an error that names the file.
 
 ## Integrity
 
 Every upload to S3 carries the CRC32C checksum of the whole file, which the store checks against the bytes it received before it keeps the object; an upload that does not match fails, and the flush or merge that wrote it fails with it. `SET s3_upload_checksum = false` turns the checksums off for S3-compatible stores that refuse them.
 
-Every read of an index file asks for the version of the object the index found when it opened the file. A file that was replaced in the bucket after that fails the query with an error saying the file changed after it was opened, instead of returning other bytes.
+Every read of an index file asks for the version of the object the server wrote. A file that was replaced in the bucket after the server wrote or read it fails the query with an error saying the file changed after it was opened, instead of returning other bytes. Objects stored again with the same bytes while the server was down, for example a bucket restored from a copy, carry other version tags: the first read of such a file after the restart is refused by the store and sent again without the version. A store whose version tags can't be asked for, weak ETags, is read without them, and each answer's tag is compared with the one the server keeps, under the same rule.
 
 A read from S3 fails when it takes longer than `http_timeout` plus one second for every MiB it asks for, and `http_retries` retries it, so a store that answers too slowly fails the query instead of holding it. A connection that is not established within `http_connect_timeout_ms`, two seconds by default, is given up and the request retried on a new one; a request that never reached the store is retried whatever its kind, uploads included.
+
+A query that is cancelled, or ended by `pg_terminate_backend` or a server stop, stops waiting for the store at once: the request it waits on ends without a retry, however long its timeout, and so does a wait before a retry the store asked for with `SlowDown`. The cleanup still runs: a cancelled `COPY` aborts its multipart upload and removes the files it started.
 
 ## Limits
 

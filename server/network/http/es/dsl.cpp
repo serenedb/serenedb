@@ -380,6 +380,7 @@ Clause TranslateBool(JsonValue value, const FieldTypes& fields) {
 
   Clause out;
   std::vector<std::string> parts;
+  parts.reserve(must.size() + must_not.size() + (should.empty() ? 0 : 1));
   for (auto& clause : must) {
     out.uses_match |= clause.uses_match;
     parts.push_back(absl::StrCat("(", clause.sql, ")"));
@@ -394,6 +395,7 @@ Clause TranslateBool(JsonValue value, const FieldTypes& fields) {
     bool any_match = false;
     bool any_filter = false;
     std::vector<std::string> options;
+    options.reserve(should.size());
     for (auto& clause : should) {
       (clause.uses_match ? any_match : any_filter) = true;
       out.uses_match |= clause.uses_match;

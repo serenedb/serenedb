@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3028
 show-column-names false
 control comparemode duckdb
 
@@ -14,7 +13,7 @@ statement ok
 CREATE TABLE integers2 AS SELECT * FROM (VALUES (4), (5), (NULL)) tbl(i);
 
 statement ok
-PRAGMA explain_output = OPTIMIZED_ONLY;
+SET explain_output = OPTIMIZED_ONLY;
 
 # we can statically determine IS NULL/IS NOT NULL are false, if there are no null values for this column
 statement ok
@@ -127,6 +126,10 @@ f
 
 statement ok
 CREATE TABLE integers3 AS SELECT * FROM (VALUES (NULL), (NULL), (NULL)) tbl(i);
+
+# serened writes a table's rows out a few seconds after its last write, and the optimizer's statistics before that are less exact, so the file writes them out first (https://github.com/serenedb/serenedb/issues/3745)
+statement ok
+VACUUM (FLUSH_TABLE) integers3;
 
 # we can statically determine IS NULL/IS NOT NULL are true, if there are no valid values for this column
 query

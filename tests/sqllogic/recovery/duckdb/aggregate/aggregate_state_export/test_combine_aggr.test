@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3010
 show-column-names false
 control comparemode duckdb
 
@@ -216,11 +215,19 @@ SELECT finalize(combine_aggr(s, -1)) FROM states;
 
 
 # Persistence
-statement ok
+# the import dropped DuckDB's load of a new database, so this part runs in the same database and finds the tables above
+statement error
 create table dummy as select range % 10 g, range d from range(100);
+----
+db error: ERROR: relation "dummy" already exists
 
-statement ok
+
+# as above
+statement error
 create table states as select g, avg(d) export_state state from dummy group by g;
+----
+db error: ERROR: relation "states" already exists
+
 
 statement ok
 create table combined_states as select combine_aggr(state) as global_state from states;

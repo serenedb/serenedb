@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3083
 show-column-names false
 control comparemode duckdb
 
@@ -21,14 +20,15 @@ FROM
 statement ok
 COPY json_data TO '${__TEST_DIR__}/json_variant.parquet' (FORMAT PARQUET);
 
+# serened sends a VARIANT to the client as JSON
 query rowsort
 FROM '${__TEST_DIR__}/json_variant.parquet'
 ----
-0	(0,hello)
-1	(1,hello)
-2	(2,hello)
-3	(3,hello)
-4	(4,hello)
+0	{"a":0,"b":"hello"}
+1	{"a":1,"b":"hello"}
+2	{"a":2,"b":"hello"}
+3	{"a":3,"b":"hello"}
+4	{"a":4,"b":"hello"}
 
 # FIXME: 'to_json' will convert to unsigned types if values are positive
 # Parquet's VARIANT doesn't handle unsigned types.
@@ -45,11 +45,12 @@ FROM
 statement ok
 COPY json_data TO '${__TEST_DIR__}/json_variant.parquet' (FORMAT PARQUET);
 
+# as above
 query rowsort
 select * from '${__TEST_DIR__}/json_variant.parquet';
 ----
--1	(-1,hello)
--2	(-2,hello)
--3	(-3,hello)
--4	(-4,hello)
--5	(-5,hello)
+-1	{"a":-1,"b":"hello"}
+-2	{"a":-2,"b":"hello"}
+-3	{"a":-3,"b":"hello"}
+-4	{"a":-4,"b":"hello"}
+-5	{"a":-5,"b":"hello"}

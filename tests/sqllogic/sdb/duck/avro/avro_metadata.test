@@ -1,18 +1,19 @@
-mode skip https://github.com/serenedb/serenedb/issues/3063
 show-column-names false
 control comparemode duckdb
 
 control substitution on
 
+# avro_metadata returns the value as a BLOB, and serened writes a BLOB in PostgreSQL's hex format
 query
 from avro_metadata('${TEST_RESOURCES}/duckdb/data/avro/iceberg/snap-3776207205136740581-1-cf3d0be5-cf70-453d-ad8f-48fdc412e608.avro') where key = 'sequence-number';
 ----
-sequence-number	1
+sequence-number	\\x31
 
+# as above
 query
 from avro_metadata('${TEST_RESOURCES}/duckdb/data/avro/iceberg/snap-3776207205136740581-1-cf3d0be5-cf70-453d-ad8f-48fdc412e608.avro') where key = 'avro.codec';
 ----
-avro.codec	deflate
+avro.codec	\\x6465666c617465
 
 query
 from read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/binary_metadata.avro');

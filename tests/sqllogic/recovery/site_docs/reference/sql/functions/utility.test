@@ -183,6 +183,16 @@ SELECT parse_formatted_bytes('1.5 GiB') AS parse_formatted_bytes;
 parse_formatted_bytes
 1610612736
 
+# DOCS_TEST: pg_size_pretty
+# DOCS_TEST_BODY
+query
+SELECT pg_size_pretty(10239) AS bytes,
+       pg_size_pretty(10240) AS kilobytes,
+       pg_size_pretty(10485248) AS megabytes;
+----
+bytes	kilobytes	megabytes
+10239 bytes	10 kB	10 MB
+
 # DOCS_TEST: pg_typeof
 # DOCS_TEST_BODY
 query
@@ -260,11 +270,6 @@ column0	column1	column2
 1	2	foo
 1	2	foo
 
-# DOCS_TEST: checkpoint
-# DOCS_TEST_BODY
-statement ok
-SELECT checkpoint();
-
 # DOCS_TEST: count_if
 # DOCS_TEST_BODY
 query
@@ -336,11 +341,6 @@ SELECT error('access_mode');
 ----
 db error: ERROR: access_mode
 
-
-# DOCS_TEST: force_checkpoint
-# DOCS_TEST_BODY
-statement ok
-FORCE CHECKPOINT;
 
 # DOCS_TEST: gen_random_uuid
 
@@ -684,3 +684,9 @@ FROM (VALUES ('readings')) AS v(name), query_table(v.name);
 statement error Expected a single SELECT statement
 SELECT *
 FROM query('CREATE TABLE never_made (i INTEGER)');
+
+statement ok
+CHECKPOINT;
+
+statement ok
+FORCE CHECKPOINT;

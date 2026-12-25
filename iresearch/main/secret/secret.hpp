@@ -121,7 +121,7 @@ public:
 
 	//! The score of how well this secret's scope matches the path (by default: the length of the longest matching
 	//! prefix)
-	virtual int64_t MatchScore(const std::string &path) const;
+	int64_t MatchScore(const std::string &path) const;
 	//! Prints the secret as a string
 	virtual std::string ToString(SecretDisplayType mode = SecretDisplayType::REDACTED) const;
 	//! Serialize this secret

@@ -175,6 +175,10 @@ void CachingFileSystemWrapper::Read(FileHandle &handle, void *buffer, int64_t nr
 	if (!caching_handle) {
 		return underlying_file_system.Read(handle, buffer, nr_bytes, location);
 	}
+	if (!caching_handle->CacheAllowed()) {
+		auto file_handle = caching_handle->GetFileHandle();
+		return underlying_file_system.Read(*file_handle, buffer, nr_bytes, location);
+	}
 
 	auto group = caching_handle->Read(NumericCast<idx_t>(nr_bytes), location);
 	group.CopyTo(static_cast<data_ptr_t>(buffer), NumericCast<idx_t>(nr_bytes));
@@ -188,7 +192,7 @@ void CachingFileSystemWrapper::ReadInPlace(FileHandle &handle, idx_t nr_bytes, i
 int64_t CachingFileSystemWrapper::Read(FileHandle &handle, void *buffer, int64_t nr_bytes) {
 	const idx_t current_position = SeekPosition(handle);
 	const idx_t max_read = NumericCast<idx_t>(GetFileSize(handle)) - current_position;
-	nr_bytes = MinValue<int64_t>(NumericCast<int64_t>(max_read), nr_bytes);
+	nr_bytes = std::min<int64_t>(NumericCast<int64_t>(max_read), nr_bytes);
 	auto *caching_handle = GetCachingHandleIfPossible(handle);
 	if (!caching_handle || nr_bytes <= 0 || !caching_handle->CacheAllowed()) {
 		Read(handle, buffer, nr_bytes, current_position);
@@ -196,7 +200,7 @@ int64_t CachingFileSystemWrapper::Read(FileHandle &handle, void *buffer, int64_t
 		auto &wrapper = handle.Cast<CachingFileHandleWrapper>();
 		if (!wrapper.ahead) {
 			auto &db = caching_handle->GetDatabase();
-			wrapper.ahead_source = std::make_unique<RemoteRowSource>(handle, caching_handle->GetFileSize(), Allocator::Get(db),
+			wrapper.ahead_source = std::make_unique<RemoteRowSource>(handle, caching_handle->GetFileSize(), Allocator::DefaultAllocator(),
 			                                                  TaskScheduler::GetScheduler(db));
 			wrapper.ahead = wrapper.ahead_source->Cursor();
 		}

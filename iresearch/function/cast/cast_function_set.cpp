@@ -8,7 +8,6 @@
 #include "iresearch/common/type_visitor.hpp"
 #include "iresearch/common/types/type_map.hpp"
 #include "iresearch/function/cast_rules.hpp"
-#include "iresearch/planner/collation_binding.hpp"
 #include "iresearch/main/config.hpp"
 
 namespace duckdb {
@@ -41,16 +40,8 @@ const CastFunctionSet &CastFunctionSet::Get(const ClientContext &context) {
 	return DBConfig::GetConfig(context).GetCastFunctions();
 }
 
-CollationBinding &CollationBinding::Get(ClientContext &context) {
-	return DBConfig::GetConfig(context).GetCollationBinding();
-}
-
 CastFunctionSet &CastFunctionSet::Get(DatabaseInstance &db) {
 	return DBConfig::GetConfig(db).GetCastFunctions();
-}
-
-CollationBinding &CollationBinding::Get(DatabaseInstance &db) {
-	return DBConfig::GetConfig(db).GetCollationBinding();
 }
 
 BoundCastInfo CastFunctionSet::GetCastFunction(const LogicalType &source, const LogicalType &target,

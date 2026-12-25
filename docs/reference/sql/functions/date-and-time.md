@@ -6,8 +6,9 @@ redirect_from:
 - /docs/sql/functions/timestamp
 - /docs/sql/functions/timestamptz
 - /docs/sql/functions/interval
-title: "Date and time functions: date_trunc, EXTRACT, intervals and time zones"
-description: "Every SereneDB function and operator for dates, times and intervals, with examples: extract parts with EXTRACT, round with date_trunc and time_bucket, and convert time zones."
+title: "Date and time functions: date_part, EXTRACT"
+sidebar_label: Date and time functions
+description: "Get parts of a date with date_part (datepart) or EXTRACT, round with date_trunc and time_bucket, add intervals and convert time zones in SQL."
 sidebar_position: 7
 split: headings
 ---
@@ -20,6 +21,8 @@ import SqlLogicTest from "@site/src/components/SqlLogicTest";
 <a id="built-in-timestamp-with-time-zone-functions"></a>
 
 Date and time functions return the current date and time, build date and time values from numbers, and take them apart again. Operators add intervals to dates and timestamps and measure the time between two of them.
+
+To get one part of a value, such as the year or the hour, use [`date_part`](#date_part), also called `datepart`, or [`EXTRACT`](#extractfield-from-timestamp).
 
 <SqlLogicTest id="reference/sql/functions/date-and-time/overview" />
 
@@ -193,9 +196,11 @@ Returns the `TIMESTAMPTZ` that many seconds after 1970-01-01 00:00:00 UTC. The s
 
 Returns the `TIMESTAMP` that many microseconds after 1970-01-01 00:00:00.
 
+<a id="epoch_msmilliseconds"></a>
+
 ### make_timestamp_ms(milliseconds)
 
-Returns the `TIMESTAMP` that many milliseconds after 1970-01-01 00:00:00. Same as `epoch_ms(milliseconds)`.
+Returns the `TIMESTAMP` that many milliseconds after 1970-01-01 00:00:00.
 
 ### make_timestamp_ns(nanoseconds)
 
@@ -205,20 +210,16 @@ Returns the `TIMESTAMP` that many nanoseconds after 1970-01-01 00:00:00, with na
 
 Returns the `TIMESTAMPTZ` that many microseconds after 1970-01-01 00:00:00 UTC.
 
-### epoch_ms(milliseconds)
-
-Returns the `TIMESTAMP` that many milliseconds after 1970-01-01 00:00:00. Same as `make_timestamp_ms(milliseconds)`.
-
 <a id="epochdate"></a>
 <a id="epochinterval"></a>
 
 ### epoch(value) {#epochtimestamp}
 
-Returns the seconds since 1970-01-01 00:00:00 as a `DOUBLE`, with the fraction. A `TIMESTAMPTZ` counts from 1970-01-01 00:00:00 UTC, and a `TIME` from midnight. For an `INTERVAL`, returns its length in seconds, with a month counted as 30 days and a year as 365.25 days.
+Returns the seconds since 1970-01-01 00:00:00 as a `DOUBLE`, with the fraction. A `TIMESTAMPTZ` counts from 1970-01-01 00:00:00 UTC, a `TIME` from midnight and a `TIMETZ` from midnight UTC, so `01:00:00+05` gives -14400. For an `INTERVAL`, returns its length in seconds, with a month counted as 30 days and a year as 365.25 days.
 
 ### epoch_ms(value) {#epoch_mstimestamp}
 
-Returns the milliseconds since 1970-01-01 00:00:00 as a `BIGINT`, for a `DATE`, `TIMESTAMP` or `TIMESTAMPTZ`. For a `TIME`, returns the milliseconds since midnight.
+Returns the milliseconds since 1970-01-01 00:00:00 as a `BIGINT`, for a `DATE`, `TIMESTAMP` or `TIMESTAMPTZ`. For a `TIME`, returns the milliseconds since midnight, and for a `TIMETZ` since midnight UTC.
 
 <a id="epoch_ustimestamptz"></a>
 

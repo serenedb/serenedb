@@ -137,6 +137,14 @@ std::string_view PhysicalOperatorToString(PhysicalOperatorType type) {
 		return "MERGE_ACTION_SOURCE";
 	case PhysicalOperatorType::LOOKUP_JOIN:
 		return "LOOKUP_JOIN";
+	case PhysicalOperatorType::DISCARD:
+		return "DISCARD";
+	case PhysicalOperatorType::CHECKPOINT:
+		return "CHECKPOINT";
+	case PhysicalOperatorType::EXECUTE_JOB:
+		return "EXECUTE_JOB";
+	case PhysicalOperatorType::REINDEX:
+		return "REINDEX";
 	case PhysicalOperatorType::DROP:
 		return "DROP";
 	case PhysicalOperatorType::PRAGMA:

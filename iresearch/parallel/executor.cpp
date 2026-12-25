@@ -10,7 +10,7 @@
 #include "iresearch/main/buffered_data/buffered_data.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/client_data.hpp"
-#include "iresearch/main/settings.hpp"
+#include "iresearch/common/fault_points.hpp"
 #include "iresearch/parallel/meta_pipeline.hpp"
 #include "iresearch/parallel/pipeline_complete_event.hpp"
 #include "iresearch/parallel/pipeline_event.hpp"
@@ -61,19 +61,23 @@ bool Executor::TrySubmitInlineTask(const std::shared_ptr<Task> &task_p) {
 			return true;
 		}
 	}
-	absl::MutexLock elock(executor_lock);
-	if (cancelled || !on_reschedule) {
-		return false;
-	}
+	std::function<void()> wake;
 	{
-		absl::MutexLock slot_lock(inline_task_lock);
-		if (inline_task) {
+		absl::MutexLock elock(executor_lock);
+		if (cancelled || listener != Listener::Driver) {
 			return false;
 		}
-		inline_task = task_p;
-		inline_task->token = *producer;
+		{
+			absl::MutexLock slot_lock(inline_task_lock);
+			if (inline_task) {
+				return false;
+			}
+			inline_task = task_p;
+			inline_task->token = *producer;
+		}
+		wake = TakeListener(Listener::Driver);
 	}
-	std::exchange(on_reschedule, {})();
+	wake();
 	return true;
 }
 
@@ -134,7 +138,7 @@ void Executor::ScheduleEventsInternal(ScheduleEventData &event_data) {
 	D_ASSERT(events.empty());
 
 	auto schedule = BuildPipelineSchedule(event_data.meta_pipelines);
-	if (schedule->HasCycle()) {
+	if (schedule->HasCycle(PipelineScheduleGraph::SCHEDULED)) {
 		throw InternalException("Cyclic dependency in pipeline schedule");
 	}
 	if (event_data.initial_schedule && recursive_ctes.empty()) {
@@ -289,10 +293,12 @@ void Executor::InitializeInternal(PhysicalOperator &plan) {
 		this->producer = scheduler.CreateProducer(driver_only ? scheduler.CreateAccount(SchedulerClass::DRIVER)
 		                                                      : context.GetSchedulerAccount());
 
-		auto verify_progress = Settings::Get<DebugVerifyProgressSetting>(context);
+		const auto verify_progress = SDB_FAILURE_ARMED("verify_progress")       ? DebugProgressVerification::ERROR
+		                             : SDB_FAILURE_ARMED("verify_progress_log") ? DebugProgressVerification::LOG
+		                                                                        : DebugProgressVerification::NONE;
 		if (verify_progress != DebugProgressVerification::NONE) {
-			progress_verifier = std::make_unique<ProgressVerifier>(context, verify_progress,
-			                                                Settings::Get<DebugVerifyProgressIgnoreSetting>(context));
+			progress_verifier = std::make_unique<ProgressVerifier>(
+			    context, verify_progress, SDB_FAILURE_VALUE("verify_progress_ignore").value_or(""));
 		}
 
 		// build and ready the pipelines
@@ -303,7 +309,7 @@ void Executor::InitializeInternal(PhysicalOperator &plan) {
 		// Resolve graph-dependent input modes after every pipeline and dependency has been constructed.
 		std::vector<std::shared_ptr<MetaPipeline>> to_schedule;
 		root_pipeline->GetMetaPipelines(to_schedule, true, true);
-		state.ResolveExternalInputs(to_schedule);
+		state.ResolveExternalInputs(to_schedule, recursive_ctes.empty());
 
 		profiler->Initialize(plan);
 		root_pipeline->Ready();
@@ -341,15 +347,21 @@ void Executor::CancelTasks() {
 		absl::MutexLock guard(result_buffer_lock);
 		result_buffer.reset();
 	}
+	std::function<void()> wake;
 	reference_map_t<Task, std::shared_ptr<Task>> to_destroy;
+	reference_map_t<Task, std::shared_ptr<Task>> early_to_destroy;
 	{
 		absl::MutexLock elock(executor_lock);
 		// mark the query as cancelled so tasks will early-out
 		cancelled = true;
+		wake = TakeListener(Listener::Finish);
 		to_destroy = std::move(to_be_rescheduled_tasks);
 		to_be_rescheduled_tasks.clear();
+		early_to_destroy = std::move(rescheduled_early);
+		rescheduled_early.clear();
 	}
 	to_destroy.clear();
+	early_to_destroy.clear();
 	std::shared_ptr<Task> inline_to_destroy;
 	{
 		absl::MutexLock slot_lock(inline_task_lock);
@@ -358,7 +370,6 @@ void Executor::CancelTasks() {
 	inline_to_destroy.reset();
 	// Drain all tasks first — they hold references to pipelines/events/states,
 	// so those must stay alive until all tasks have completed
-#ifndef DUCKDB_NO_THREADS
 	if (producer) {
 		auto &scheduler = TaskScheduler::GetScheduler(context);
 		std::shared_ptr<Task> task_from_producer;
@@ -379,11 +390,6 @@ void Executor::CancelTasks() {
 			task_from_producer.reset();
 		}
 	}
-#else
-	while (executor_tasks > 0) {
-		WorkOnTasks();
-	}
-#endif
 	// Now safe to destroy pipelines, events and states — no tasks reference them
 	std::vector<std::shared_ptr<Pipeline>> finished;
 	{
@@ -396,10 +402,14 @@ void Executor::CancelTasks() {
 		pipelines.clear();
 		root_pipelines.clear();
 		to_be_rescheduled_tasks.clear();
+		rescheduled_early.clear();
 		events.clear();
 	}
 	for (auto &pipeline : finished) {
 		pipeline->ClearStates();
+	}
+	if (wake) {
+		wake();
 	}
 }
 
@@ -427,14 +437,7 @@ bool Executor::WorkOnTasks() {
 	return did_work;
 }
 
-void Executor::SignalTaskRescheduled(absl::MutexLock &) {
-	if (on_reschedule) {
-		std::exchange(on_reschedule, {})();
-	}
-}
-
 void Executor::UnregisterTask() {
-#ifndef DUCKDB_NO_THREADS
 	auto tasks = executor_tasks.load(std::memory_order_relaxed);
 	while (tasks > 1) {
 		if (executor_tasks.compare_exchange_weak(tasks, tasks - 1)) {
@@ -445,17 +448,12 @@ void Executor::UnregisterTask() {
 	executor_tasks--;
 	producer->epoch++;
 	producer->producer_cv.SignalAll();
-#else
-	executor_tasks--;
-#endif
 }
 
 void Executor::WakeWaiters() {
-#ifndef DUCKDB_NO_THREADS
 	const absl::MutexLock producer_lock(producer->producer_lock);
 	producer->epoch++;
 	producer->producer_cv.SignalAll();
-#endif
 }
 
 void Executor::WaitForTask() {
@@ -463,7 +461,6 @@ void Executor::WaitForTask() {
 }
 
 void Executor::WaitForTask(absl::FunctionRef<bool()> is_done) {
-#ifndef DUCKDB_NO_THREADS
 	static constexpr std::chrono::microseconds WAIT_TIME_MS = std::chrono::microseconds(WAIT_TIME * 1000);
 	auto begin = TimePoint::Tick();
 	idx_t epoch;
@@ -497,53 +494,94 @@ void Executor::WaitForTask(absl::FunctionRef<bool()> is_done) {
 		}
 	}
 	blocked_thread_time += NumericCast<idx_t>(TimePoint::ElapsedMicros(wait_begin, TimePoint::Tick()));
-#endif
 }
 
 void Executor::RescheduleTask(std::shared_ptr<Task> &task_p) {
-	// This function will spin lock until the task provided is added to the to_be_rescheduled_tasks
-	while (true) {
+	std::function<void()> wake;
+	{
 		absl::MutexLock l(executor_lock);
 		if (cancelled) {
 			return;
 		}
 		auto entry = to_be_rescheduled_tasks.find(*task_p);
-		if (entry != to_be_rescheduled_tasks.end()) {
-			auto &scheduler = TaskScheduler::GetScheduler(context);
-			to_be_rescheduled_tasks.erase(*task_p);
-			scheduler.ScheduleConcurrentTask(GetToken(), task_p);
-			SignalTaskRescheduled(l);
-			break;
+		if (entry == to_be_rescheduled_tasks.end()) {
+			auto &task_ref = *task_p;
+			rescheduled_early.emplace(task_ref, task_p);
+			return;
 		}
+		to_be_rescheduled_tasks.erase(entry);
+		TaskScheduler::GetScheduler(context).ScheduleConcurrentTask(GetToken(), task_p);
+		wake = TakeListener(Listener::Driver);
+	}
+	if (wake) {
+		wake();
 	}
 }
 
 void Executor::AddToBeRescheduled(std::shared_ptr<Task> &task_p) {
-	absl::MutexLock l(executor_lock);
-	if (cancelled) {
-		return;
-	}
-	if (to_be_rescheduled_tasks.find(*task_p) != to_be_rescheduled_tasks.end()) {
-		return;
-	}
-	// Save the reference before move — evaluation order of operator[] key and assignment value is unspecified pre-C++17
-	auto &task_ref = *task_p;
-	to_be_rescheduled_tasks[task_ref] = std::move(task_p);
-	// Only a result-sink park needs the consumer, so only a store that can park wakes it
-	if (ResultStoreCanPark()) {
-		WakeWaiters();
-		if (on_reschedule && ResultCollectorIsBlocked()) {
-			// A streaming result chunk is ready (the collector blocked waiting for Fetch): the next
-			// ExecuteTask will return READY. Wake an async driver parked on NO_TASKS.
-			std::exchange(on_reschedule, {})();
+	std::function<void()> wake;
+	{
+		absl::MutexLock l(executor_lock);
+		if (cancelled) {
+			return;
 		}
+		if (rescheduled_early.erase(*task_p) != 0) {
+			TaskScheduler::GetScheduler(context).ScheduleConcurrentTask(GetToken(), task_p);
+			wake = TakeListener(Listener::Driver);
+		} else {
+			if (to_be_rescheduled_tasks.find(*task_p) != to_be_rescheduled_tasks.end()) {
+				return;
+			}
+			// Save the reference before move — evaluation order of operator[] key and assignment value is unspecified pre-C++17
+			auto &task_ref = *task_p;
+			to_be_rescheduled_tasks[task_ref] = std::move(task_p);
+			// Only a result-sink park needs the consumer, so only a store that can park wakes it
+			if (ResultStoreCanPark()) {
+				WakeWaiters();
+				if (listener == Listener::Driver && ResultCollectorIsBlocked()) {
+					// A streaming result chunk is ready (the collector blocked waiting for Fetch): the next
+					// ExecuteTask will return READY. Wake an async driver parked on NO_TASKS.
+					wake = TakeListener(Listener::Driver);
+				}
+			}
+		}
+	}
+	if (wake) {
+		wake();
 	}
 }
 
-void Executor::NotifyDriver() {
+std::function<void()> Executor::SetOnFinished(std::function<void()> on_finished_arg) {
 	absl::MutexLock l(executor_lock);
-	if (on_reschedule) {
-		std::exchange(on_reschedule, {})();
+	if (ExecutionIsFinished()) {
+		return on_finished_arg;
+	}
+	SetListener(Listener::Finish, std::move(on_finished_arg));
+	return {};
+}
+
+void Executor::SetListener(Listener kind, std::function<void()> callback) {
+	D_ASSERT(listener == Listener::None || listener == kind);
+	listener = kind;
+	on_wake = std::move(callback);
+}
+
+std::function<void()> Executor::TakeListener(Listener kind) {
+	if (listener == Listener::None || listener != kind) {
+		return {};
+	}
+	listener = Listener::None;
+	return std::move(on_wake);
+}
+
+void Executor::NotifyFinished() {
+	std::function<void()> wake;
+	{
+		absl::MutexLock l(executor_lock);
+		wake = TakeListener(listener);
+	}
+	if (wake) {
+		wake();
 	}
 }
 
@@ -624,7 +662,7 @@ QueryResultState Executor::IdleState(std::function<void()> on_reschedule_arg) {
 		// Park the async driver: store its wake callback (fired on completion / result-ready
 		// / error / unblock) instead of returning for the caller to busy-poll NO_TASKS.
 		if (on_reschedule_arg) {
-			on_reschedule = std::move(on_reschedule_arg);
+			SetListener(Listener::Driver, std::move(on_reschedule_arg));
 		}
 		return QueryResultState::NO_TASKS_AVAILABLE;
 	}
@@ -633,7 +671,7 @@ QueryResultState Executor::IdleState(std::function<void()> on_reschedule_arg) {
 		return QueryResultState::READY;
 	}
 	if (on_reschedule_arg) {
-		on_reschedule = std::move(on_reschedule_arg);
+		SetListener(Listener::Driver, std::move(on_reschedule_arg));
 	}
 	return QueryResultState::BLOCKED;
 }
@@ -648,7 +686,10 @@ void Executor::FailExecution() {
 
 QueryResultState Executor::FinishExecution() {
 	D_ASSERT(!task);
+	reference_map_t<Task, std::shared_ptr<Task>> early_to_destroy;
 	absl::MutexLock elock(executor_lock);
+	early_to_destroy = std::move(rescheduled_early);
+	rescheduled_early.clear();
 	if (progress_verifier && !HasError()) {
 		auto progress_error = progress_verifier->Finalize(pipelines);
 		if (!progress_error.empty()) {
@@ -684,6 +725,7 @@ void Executor::Reset() {
 	pipelines.clear();
 	events.clear();
 	to_be_rescheduled_tasks.clear();
+	rescheduled_early.clear();
 	execution_result = QueryResultState::NOT_READY;
 }
 
@@ -721,10 +763,10 @@ void Executor::PushError(ErrorData exception) {
 		pipeline->FinishSourceAndPreventBlocking(context);
 		pipeline->PreventSinkBlocking();
 	}
+	WakeWaiters();
 	// Wake an async driver parked on NO_TASKS so it re-runs ExecuteTask and observes the error
 	// (the query will not complete, so the completion/result-ready wakes would never fire).
-	NotifyDriver();
-	WakeWaiters();
+	NotifyFinished();
 }
 
 bool Executor::HasError() {

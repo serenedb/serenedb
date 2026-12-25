@@ -1,7 +1,9 @@
 ---
 redirect_from:
     - /docs/sql/functions/search/tokenizers/split_by_non_alpha
-title: "split_by_non_alpha"
+    - /docs/sql/statements/create_text_search_dictionary/split_by_non_alpha
+title: "split_by_non_alpha: tokenize logs and IDs"
+sidebar_label: split_by_non_alpha
 description: "Tokenize log lines, identifiers and URLs into runs of letters and digits, splitting at every other character. Options set case and word characters."
 split: headings
 sidebar_position: 18
@@ -9,7 +11,7 @@ sidebar_position: 18
 
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
-# split_by_non_alpha
+# split_by_non_alpha: tokenize logs and IDs
 
 The `split_by_non_alpha` template cuts the value into maximal runs of word characters and emits each run as one token. Every other character is a separator and is dropped. There is nothing to configure but case conversion and which characters count as word characters: no delimiter list, no pattern, no locale.
 

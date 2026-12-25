@@ -164,7 +164,7 @@ public:
 			auto row = cursor.rows.next;
 			auto heap = cursor.heap.next;
 			const auto heap_limit = cursor.heap.limit;
-			const auto run_end = MinValue(count, i + cursor.rows.Free() / row_width);
+			const auto run_end = std::min(count, i + cursor.rows.Free() / row_width);
 			for (; i < run_end; i++, row += row_width) {
 				if (HEAP) {
 					if (heap_sizes[i] > idx_t(heap_limit - heap)) {
@@ -227,6 +227,8 @@ public:
 	                 optional_ptr<SortKeyPayloadState> sort_key_payload_state = nullptr);
 	//! Scans a DataChunk from the TupleDataCollection
 	bool Scan(TupleDataScanState &state, DataChunk &result);
+	idx_t NextChunk(TupleDataScanState &state);
+	void LocateRows(TupleDataScanState &state);
 	//! Scans a DataChunk from the TupleDataCollection
 	bool Scan(TupleDataParallelScanState &gstate, TupleDataLocalScanState &lstate, DataChunk &result);
 	//! Seeks to the specified chunk index, returning the total row count before it

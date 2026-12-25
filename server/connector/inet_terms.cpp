@@ -31,10 +31,9 @@
 #include <iresearch/common/types/value.hpp>
 #include <iresearch/inet/inet_ipaddress.hpp>
 #include <iresearch/inet/inet_type.hpp>
+#include <iresearch/pg/types/logical.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <utility>
-
-#include "pg/types/logical.h"
 
 namespace sdb::connector::inet_terms {
 namespace {
@@ -203,7 +202,7 @@ std::optional<Inet> FromValue(const duckdb::Value& value) {
     return std::nullopt;
   }
   const auto& children = duckdb::StructValue::GetChildren(value);
-  if (children.size() != pg::kInetChildCount) {
+  if (children.size() != irs::pg::kInetChildCount) {
     return std::nullopt;
   }
   for (const auto& child : children) {
@@ -211,16 +210,16 @@ std::optional<Inet> FromValue(const duckdb::Value& value) {
       return std::nullopt;
     }
   }
-  const auto family =
-    static_cast<Family>(children[pg::kInetIpTypeChild].GetValue<uint8_t>());
+  const auto family = static_cast<Family>(
+    children[irs::pg::kInetIpTypeChild].GetValue<uint8_t>());
   const auto address =
-    children[pg::kInetAddressChild].GetValue<duckdb::hugeint_t>();
+    children[irs::pg::kInetAddressChild].GetValue<duckdb::hugeint_t>();
   auto upper = static_cast<uint64_t>(address.upper);
   if (family == Family::V6) {
-    upper ^= pg::kInetV6SortBit;
+    upper ^= irs::pg::kInetV6SortBit;
   }
   return FromAddress(family, upper, address.lower,
-                     children[pg::kInetMaskChild].GetValue<uint16_t>());
+                     children[irs::pg::kInetMaskChild].GetValue<uint16_t>());
 }
 
 Inet FamilyMin(Family family) { return Inet{.family = family}; }

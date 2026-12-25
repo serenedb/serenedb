@@ -1,0 +1,51 @@
+control substitution on
+
+statement ok
+CREATE OR REPLACE SECRET read_markdown_requests (
+  TYPE s3,
+  KEY_ID '${MINIO_ACCESS_KEY}',
+  SECRET '${MINIO_SECRET_KEY}',
+  ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',
+  URL_STYLE 'path',
+  USE_SSL false,
+  SCOPE 's3://${MINIO_BUCKET}/${__DATABASE__}_'
+);
+
+statement ok
+SET s3_use_ssl = false;
+
+statement ok
+SET logging_storage = 'memory';
+
+statement ok
+SET logging_level = 'debug';
+
+statement ok
+SET enable_external_file_cache = false;
+
+loop i 0 8
+
+statement ok
+COPY (SELECT ${i} AS a) TO 's3://${MINIO_BUCKET}/${__DATABASE__}_md/${i}.md' (FORMAT markdown);
+
+endloop
+
+statement ok
+CREATE MACRO object_requests() AS (
+  SELECT count(*) FROM sdb_logs_parsed('HTTP') WHERE connection_id = current_connection_id()
+);
+
+statement ok
+CREATE TABLE mark AS SELECT object_requests() AS n;
+
+query
+SELECT count(*) AS files FROM read_markdown('s3://${MINIO_BUCKET}/${__DATABASE__}_md/*.md');
+----
+files
+8
+
+query
+SELECT object_requests() - n AS requests FROM mark;
+----
+requests
+9

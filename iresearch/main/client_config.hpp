@@ -24,7 +24,6 @@ namespace duckdb {
 class ClientContext;
 class PhysicalResultCollector;
 class PreparedStatementData;
-struct ReplacementScan;
 
 typedef std::function<std::unique_ptr<PhysicalOperator>(ClientContext &context, PreparedStatementData &data)>
     get_result_collector_t;
@@ -68,9 +67,6 @@ struct ClientConfig {
 	//! If this context should also try to use the available replacement scans
 	//! True by default
 	bool use_replacement_scans = true;
-	//! Replacement scans visible only to this connection, consulted before the database-wide ones in DBConfig.
-	//! Held by pointer so that copying a ClientConfig stays possible; a ReplacementScan owns its data uniquely.
-	std::vector<std::shared_ptr<ReplacementScan>> replacement_scans;
 
 	//! The maximum amount of memory to keep buffered in a streaming query result. Default: 10mb.
 	idx_t max_streaming_buffer_size = idx_t(10) * 1024 * 1024;
@@ -102,10 +98,14 @@ public:
 	static ClientConfig &GetConfig(ClientContext &context);
 	static const ClientConfig &GetConfig(const ClientContext &context);
 
-	void SetUserVariable(const String &name, Value value);
-	bool GetUserVariable(const Identifier &name, Value &result);
-	bool GetUserVariable(const std::string &name, Value &result);
-	void ResetUserVariable(const String &name);
+	bool GetUserVariable(const auto &name, Value &result) const {
+		const auto entry = user_variables.find(name);
+		if (entry == user_variables.end()) {
+			return false;
+		}
+		result = entry->second;
+		return true;
+	}
 
 public:
 	void SetDefaultStreamingBufferSize();

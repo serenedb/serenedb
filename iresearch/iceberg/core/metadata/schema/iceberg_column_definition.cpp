@@ -1,4 +1,5 @@
 #include "iresearch/iceberg/core/metadata/schema/iceberg_column_definition.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/common/types.hpp"
 #include "iresearch/iceberg/common/iceberg_constants.hpp"
 #include "iresearch/common/value_operations/value_operations.hpp"
@@ -222,6 +223,7 @@ IcebergColumnDefinition::ParseStructField(const rest_api_objects::StructField &f
 	} else if (type.struct_type) {
 		auto &struct_type = *type.struct_type;
 		child_list_t<LogicalType> struct_children;
+		struct_children.reserve(struct_type.fields.size());
 		for (auto &field_p : struct_type.fields) {
 			auto &child_field = *field_p;
 			auto child = ParseStructField(child_field);
@@ -313,6 +315,7 @@ MultiFileColumnDefinition IcebergColumnDefinition::GetMultiFileColumnDefinition(
 	MultiFileColumnDefinition column(name, type);
 	column.default_expression = ConstantExpression::FromValue(GetInitialDefault());
 	column.identifier = Value::INTEGER(id);
+	irs::containers::ReserveMore(column.children, children.size());
 	for (auto &child : children) {
 		column.children.push_back(child->GetMultiFileColumnDefinition());
 	}

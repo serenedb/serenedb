@@ -149,6 +149,7 @@ typedef AsyncResult (*table_function_schedule_io_t)(ClientContext &context, Tabl
 typedef void (*table_function_prepare_read_ahead_t)(ClientContext &context, TableFunctionInput &input);
 typedef idx_t (*table_function_held_bytes_t)(ClientContext &context, TableFunctionInput &input);
 typedef void (*table_function_reopen_t)(ClientContext &context, TableFunctionInput &input);
+typedef void (*table_function_prepare_batch_t)(ClientContext &context, TableFunctionInput &input);
 //! Combines the schemas of several individually bound files into one. The names and types are pre-filled with the
 //! schemas of the files combined by name - the function can replace or adjust them. Returns the bind data describing
 //! the combined schema, which is then handed to the bind of every file that is read - or nullptr when the files must
@@ -222,6 +223,7 @@ struct TableFunctionMultiFileSettings {
 
 	//! How the wrapped function takes part in the scan - all optional, see the typedefs above
 	table_function_claim_batch_t claim_batch = nullptr;
+	table_function_prepare_batch_t prepare_batch = nullptr;
 	table_function_finish_batch_t finish_batch = nullptr;
 	table_function_supports_read_ahead_t supports_read_ahead = nullptr;
 	table_function_schedule_io_t schedule_io = nullptr;
@@ -327,6 +329,8 @@ public:
 	void PrepareLocalState(ClientContext &context, LocalTableFunctionState &lstate) override;
 	bool TryInitializeScan(ClientContext &context, GlobalTableFunctionState &gstate,
 	                       LocalTableFunctionState &lstate) override;
+	void PrepareScan(ClientContext &context, GlobalTableFunctionState &gstate,
+	                 LocalTableFunctionState &lstate) override;
 	AsyncResult ScheduleIO(ClientContext &context, GlobalTableFunctionState &gstate,
 	                       LocalTableFunctionState &lstate) override;
 	AsyncResult Scan(ClientContext &context, GlobalTableFunctionState &gstate, LocalTableFunctionState &lstate,

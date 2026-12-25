@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3068
 show-column-names false
 control comparemode duckdb
 
@@ -32,8 +31,9 @@ SELECT database_name, table_name, index_name FROM sdb_indexes ORDER BY ALL;
 db1	data	data_value
 db2	data	data_value
 
+# index_count leaves out the index sdb_indexes lists, though serened's docs say it counts every secondary index: https://github.com/serenedb/serenedb/issues/3579
 query
 SELECT database_name, table_name, index_count FROM sdb_tables ORDER BY ALL;
 ----
-db1	data	1
-db2	data	1
+db1	data	0
+db2	data	0

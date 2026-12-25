@@ -242,6 +242,7 @@ bool BoundCastExpression::CastIsInvertible(const LogicalType &source_type, const
 			return source_type.id() <= LogicalTypeId::TIMESTAMP_NS;
 		case LogicalTypeId::DATE:
 		case LogicalTypeId::TIME:
+		case LogicalTypeId::TIME_NS:
 		case LogicalTypeId::TIME_TZ:
 			return false;
 		case LogicalTypeId::TIMESTAMP_TZ:

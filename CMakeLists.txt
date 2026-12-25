@@ -162,14 +162,10 @@ set_property(
             native
 )
 
-set(SDB_ALLOC
-    SYS
-    CACHE STRING
-    "allocator: SYS (system), JE (jemalloc) or TC (tcmalloc)"
-)
-set_property(CACHE SDB_ALLOC PROPERTY STRINGS SYS JE TC)
-if(NOT SDB_ALLOC MATCHES "^(SYS|JE|TC)$")
-    message(FATAL_ERROR "SDB_ALLOC=${SDB_ALLOC}, expecting SYS, JE or TC")
+set(SDB_ALLOC SYS CACHE STRING "allocator: SYS (system) or JE (jemalloc)")
+set_property(CACHE SDB_ALLOC PROPERTY STRINGS SYS JE)
+if(NOT SDB_ALLOC MATCHES "^(SYS|JE)$")
+    message(FATAL_ERROR "SDB_ALLOC=${SDB_ALLOC}, expecting SYS or JE")
 endif()
 option(SDB_JEMALLOC_PROF "jemalloc heap profiling, with SDB_ALLOC=JE" OFF)
 
@@ -358,11 +354,9 @@ if(SDB_FAULT_INJECTION)
     add_compile_definitions(SDB_FAULT_INJECTION=1)
 endif()
 
-# TODO(mbkkt) -fnew-alignment=8 and tcmalloc is nothrow -- ABSL_ALLOCATOR_NOTHROW
+# TODO(mbkkt) -fnew-alignment=8
 if(SDB_ALLOC STREQUAL "JE")
     add_compile_definitions(SERENEDB_HAVE_JEMALLOC=1)
-elseif(SDB_ALLOC STREQUAL "TC")
-    add_compile_definitions(SERENEDB_HAVE_TCMALLOC=1)
 endif()
 
 ################################################################################
@@ -647,8 +641,6 @@ set(CMAKE_SKIP_INSTALL_RULES FALSE)
 
 if(SDB_ALLOC STREQUAL "JE")
     link_libraries(jemalloc)
-elseif(SDB_ALLOC STREQUAL "TC")
-    link_libraries(tcmalloc::tcmalloc)
 endif()
 
 ################################################################################
@@ -716,6 +708,18 @@ if(SDB_COVERAGE)
     add_compile_options(${SDB_COVERAGE_FLAGS})
     add_compile_definitions(SDB_COVERAGE)
 endif()
+
+find_package(Git QUIET)
+add_custom_target(
+    serene_build_commit
+    COMMAND
+        ${CMAKE_COMMAND} -DGIT_EXECUTABLE=${GIT_EXECUTABLE}
+        -DSOURCE_DIR=${serenedb_SOURCE_DIR}
+        -DOUTPUT=${CMAKE_BINARY_DIR}/build_commit.h -P
+        ${serenedb_SOURCE_DIR}/cmake/BuildCommit.cmake
+    BYPRODUCTS ${CMAKE_BINARY_DIR}/build_commit.h
+    VERBATIM
+)
 
 add_subdirectory(iresearch)
 if(NOT IRESEARCH_BENCH)

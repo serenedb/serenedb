@@ -4,11 +4,11 @@
 #include "iresearch/spatial/spatial_types.hpp"
 
 #include "iresearch/main/database.hpp"
-#include "iresearch/main/extension/extension_loader.hpp"
+#include "iresearch/function/built_in_functions.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/planner/operator/logical_any_join.hpp"
 #include "iresearch/catalog/catalog_entry/scalar_function_catalog_entry.hpp"
-#include "iresearch/optimizer/optimizer_extension.hpp"
+#include "iresearch/optimizer/optimizer_pass.hpp"
 #include "iresearch/optimizer/join_filter_pushdown_optimizer.hpp"
 #include "iresearch/execution/operator/join/join_filter_pushdown.hpp"
 #include "iresearch/planner/expression/bound_comparison_expression.hpp"
@@ -178,15 +178,7 @@ static void SetupFilterPushdown(LogicalSpatialJoin &join) {
 	}
 
 	// Reuse the core traversal to find the LogicalGet(s) the probe column maps to (through projections, filters, etc.)
-	std::vector<JoinFilterPushdownColumn> columns;
-	JoinFilterPushdownColumn column;
-	column.probe_column_index = probe_binding;
-	columns.push_back(std::move(column));
-
-	std::vector<PushdownFilterTarget> targets;
-	JoinFilterPushdownOptimizer::GetPushdownFilterTargets(*join.children[0], std::move(columns), targets);
-
-	for (auto &target : targets) {
+	for (auto &target : JoinFilterPushdownOptimizer::GetPushdownFilterTargets(*join.children[0], probe_binding)) {
 		auto &get = target.get;
 		for (auto &col : target.columns) {
 			// The geometry zonemap pruning only applies to GEOMETRY columns
@@ -205,7 +197,7 @@ static void SetupFilterPushdown(LogicalSpatialJoin &join) {
 	}
 }
 
-static bool TrySwapComparisonJoin(OptimizerExtensionInput &input, std::unique_ptr<LogicalOperator> &plan) {
+static bool TrySwapComparisonJoin(OptimizerPassInput &input, std::unique_ptr<LogicalOperator> &plan) {
 	auto &op = *plan;
 
 	if (op.type != LogicalOperatorType::LOGICAL_FILTER) {
@@ -286,7 +278,7 @@ static bool TrySwapComparisonJoin(OptimizerExtensionInput &input, std::unique_pt
 	return true;
 }
 
-static void TrySwapAnyJoin(OptimizerExtensionInput &input, std::unique_ptr<LogicalOperator> &plan) {
+static void TrySwapAnyJoin(OptimizerPassInput &input, std::unique_ptr<LogicalOperator> &plan) {
 	auto &op = *plan;
 
 	// We only care about ANY_JOIN operators
@@ -402,7 +394,7 @@ static void TrySwapAnyJoin(OptimizerExtensionInput &input, std::unique_ptr<Logic
 	plan = std::move(spatial_join);
 }
 
-static void InsertSpatialJoin(OptimizerExtensionInput &input, std::unique_ptr<LogicalOperator> &plan) {
+static void InsertSpatialJoin(OptimizerPassInput &input, std::unique_ptr<LogicalOperator> &plan) {
 	if (TrySwapComparisonJoin(input, plan)) {
 		return;
 	}
@@ -410,23 +402,11 @@ static void InsertSpatialJoin(OptimizerExtensionInput &input, std::unique_ptr<Lo
 	TrySwapAnyJoin(input, plan);
 }
 
-static void TryInsertSpatialJoin(OptimizerExtensionInput &input, std::unique_ptr<LogicalOperator> &plan) {
-
+void SpatialJoinOptimizer::Optimize(OptimizerPassInput &input, std::unique_ptr<LogicalOperator> &plan) {
 	InsertSpatialJoin(input, plan);
-
-	// Recursively call this function on all children
 	for (auto &child : plan->children) {
-		TryInsertSpatialJoin(input, child);
+		Optimize(input, child);
 	}
-}
-
-void SpatialJoinOptimizer::Register(ExtensionLoader &loader) {
-
-	OptimizerExtension optimizer;
-	optimizer.optimize_function = TryInsertSpatialJoin;
-
-	auto &db = loader.GetDatabaseInstance();
-	OptimizerExtension::Register(db.config, optimizer);
 }
 
 } // namespace duckdb

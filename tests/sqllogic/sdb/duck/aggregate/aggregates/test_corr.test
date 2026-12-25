@@ -1,0 +1,61 @@
+show-column-names false
+
+# description: Test CORR operator
+
+#Corner cases
+statement error
+select corr()
+
+query
+select corr(NULL,NULL)
+----
+NULL
+
+# serened's corr is NULL when a variance is zero, as PostgreSQL's is; DuckDB 2.0.1 returns NaN
+query
+select corr(1,1)
+----
+NULL
+
+statement error
+select corr(*)
+
+statement ok
+create table aggr(k int, v decimal(10,2), v2 decimal(10, 2));
+
+statement ok
+insert into aggr values(1, 10, null),(2, 10, 11), (2, 20, 22), (2, 25, null), (2, 30, 35);
+
+query
+select k, corr(v, v2) from aggr group by k ORDER BY ALL;
+----
+1	NULL
+2	0.9988445981121534
+
+query
+select  corr(v, v2) from aggr
+----
+0.9988445981121534
+
+# Window Function
+query rowsort
+select  corr(v, v2) over (partition by k)
+    from aggr;
+----
+0.9988445981121534
+0.9988445981121534
+0.9988445981121534
+0.9988445981121534
+NULL
+
+# as above: b is constant
+query
+SELECT corr(a,b) FROM (values (1e301, 0), (-1e301, 0)) tbl(a,b);
+----
+NULL
+
+# as above
+query
+SELECT corr(b,a) FROM (values (1e301, 0), (-1e301, 0)) tbl(a,b);
+----
+NULL

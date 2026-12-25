@@ -74,6 +74,17 @@ class _Server:
 
 
 @pytest.fixture
+def tmp_path() -> Iterator[Path]:
+    # Each server here zero-fills and syncs a 16 MiB WAL chunk when it starts,
+    # and a busy CI disk stalled that past the unit's time limit. No test here
+    # needs the disk, so the servers' directories live in memory.
+    root = "/dev/shm" if os.access("/dev/shm", os.W_OK) else None
+    path = Path(tempfile.mkdtemp(prefix="sdb-startup-", dir=root))
+    yield path
+    shutil.rmtree(path, ignore_errors=True)
+
+
+@pytest.fixture
 def socket_dir() -> Iterator[Path]:
     path = Path(tempfile.mkdtemp(prefix="sdb-", dir="/tmp"))
     yield path
@@ -167,6 +178,37 @@ def test_the_snapshot_is_private_and_the_wal_files_follow_the_umask(
     assert _mode(datadir / "snapshot") == 0o600
     for path in chunks:
         assert _mode(path) == 0o644, path
+
+
+def test_a_start_after_a_stop_does_not_read_the_whole_wal(
+        tmp_path: Path) -> None:
+    datadir = tmp_path / "data"
+    _run_until_ready(datadir)
+    server = _Server(datadir)
+    try:
+        assert server.wait_ready(), server.output()
+        counters = Path(f"/proc/{server.proc.pid}/io").read_text()
+    finally:
+        server.stop()
+    assert int(counters.split()[1]) < 8 << 20, counters
+
+
+def test_a_start_after_a_crash_clears_the_wal_behind_its_records(
+        tmp_path: Path) -> None:
+    datadir = tmp_path / "data"
+    _run_until_ready(datadir)
+    server = _Server(datadir)
+    try:
+        assert server.wait_ready(), server.output()
+    finally:
+        server.proc.kill()
+        server.proc.wait(timeout=60)
+    wal = datadir / "wal" / f"{0:016x}"
+    with wal.open("r+b") as file:
+        file.seek(-1, os.SEEK_END)
+        file.write(b"x")
+    _run_until_ready(datadir)
+    assert wal.read_bytes()[-1] == 0
 
 
 def test_trace_logging_shuts_down_cleanly(tmp_path: Path) -> None:
@@ -475,12 +517,22 @@ def test_hba_config_resolves_against_the_data_directory(
     ("postgres://127.0.0.1:{port}?sslmode=verify-full"
      "&cert=/no/such/cert.pem&key=/no/such/key.pem",
      "uses sslmode=verify-* but no client-cert CA is configured"),
+    ("postgres://127.0.0.1:{port}?sslmode=require"
+     "&cert=/no/such/cert.pem&key={pem}",
+     "could not load server certificate file"),
+    ("postgres://127.0.0.1:{port}?sslmode=require"
+     "&cert={pem}&key=/no/such/key.pem",
+     "could not load private key file"),
+    ("postgres://127.0.0.1:{port}?sslmode=verify-full"
+     "&cert={pem}&key={pem}&ca=/no/such/ca.pem",
+     "could not load root certificate file"),
 ])
 def test_tls_listener_without_its_files(tmp_path: Path, listen: str,
                                         message: str) -> None:
+    pem = Path(__file__).resolve().parents[3] / "resources" / "ca.pem"
     reserved = reserve_port()
     server = _Server(tmp_path / "data",
-                     listen.format(port=reserved.getsockname()[1]))
+                     listen.format(port=reserved.getsockname()[1], pem=pem))
     try:
         assert server.proc.wait(timeout=60) != 0, server.output()
         assert message in server.output(), server.output()
@@ -842,3 +894,19 @@ def test_cpu_without_the_build_baseline(tmp_path: Path, cpu: str,
     assert result.stderr == (
         f"serened cannot run on this CPU: it lacks {missing}\n"), result.stderr
     assert not datadir.exists()
+
+
+@pytest.mark.parametrize("flags, error", [
+    (["--log_storage=file", "--log_path=s3://bucket/log.csv"],
+     "Cannot log to 's3://bucket/log.csv': log files must be on a local disk"),
+    (["--log_storage=file"], "The 'file' log storage needs a path"),
+    (["--log_storage=nowhere"], "Log storage 'nowhere' is not yet registered"),
+])
+def test_a_log_that_cannot_be_set_up_stops_the_start(
+        tmp_path: Path, flags: list[str], error: str) -> None:
+    result = subprocess.run(
+        [SERENED_BIN, str(tmp_path / "data"), *flags,
+         "--listen=postgres://127.0.0.1:1"],
+        capture_output=True, text=True, timeout=60)
+    assert result.returncode == 1, result
+    assert error in result.stderr, result

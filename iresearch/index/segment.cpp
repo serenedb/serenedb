@@ -35,6 +35,7 @@
 #include "iresearch/index/segment_writer.hpp"
 #include "iresearch/index/storage_versions.hpp"
 #include "iresearch/utils/bit_utils.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/group_commit.hpp"
 #include "iresearch/utils/log.hpp"
 
@@ -68,8 +69,10 @@ GroupCommit<SyncFiles>& FlushSyncs() {
 
 void CompactFiles(duckdb::FileSystem& fs, std::string_view root,
                   std::string_view name, uint8_t kinds) {
+  const auto files = SegmentFileNames(name, kinds);
   std::vector<std::string> paths;
-  for (const auto& file : SegmentFileNames(name, kinds)) {
+  paths.reserve(files.size());
+  for (const auto& file : files) {
     paths.push_back(fs.JoinPath(root, file));
   }
   if (paths.empty()) {
@@ -117,7 +120,7 @@ std::shared_ptr<const SegmentReader> OpenReader(
 
 std::shared_ptr<const Segment> OpenWritten(
   const std::shared_ptr<const SegmentDirectory>& directory,
-  FileTracker& tracker, uint64_t id, doc_id_t docs,
+  FileTracker& tracker, uint64_t id, uint32_t docs,
   std::shared_ptr<SegmentReader>&& columns, IndexInputs index, KeptPart kept) {
   const bool keep_columns = kept.from && kept.part == SegmentPart::Columns;
   const bool keep_index = kept.from && kept.part == SegmentPart::Index;
@@ -143,7 +146,7 @@ std::shared_ptr<const Segment> OpenWritten(
     const auto& base = kept.from->Files();
     ForEachSetBit(base.kinds & kept_kinds, [&](uint32_t bit) {
       const auto kind = static_cast<uint8_t>(1U << bit);
-      files.Add(kind, base.Id(kind), base.Size(kind));
+      files.Add(kind, base.Id(kind), base.Size(kind), base.Tag(kind));
     });
   }
   std::shared_ptr<const SegmentReader> reader;
@@ -188,8 +191,10 @@ void SyncSegments(std::span<const WrittenSegment> segments) {
   }
   const auto& directory = segments.front().segment->Directory();
   SyncFiles files{.fs = &directory.Fs()};
-  for (const auto& [segment, deleted] : segments) {
-    for (const auto& name : SegmentFileNames(segment->Files())) {
+  for (const auto& written : segments) {
+    const auto names = SegmentFileNames(written.segment->Files());
+    irs::containers::ReserveMore(files.paths, names.size());
+    for (const auto& name : names) {
       files.paths.push_back(directory.Fs().JoinPath(directory.Root(), name));
     }
   }
@@ -217,7 +222,7 @@ Segment::~Segment() {
   }
 }
 
-Segment::Segment(uint64_t id, doc_id_t docs, uint64_t bytes,
+Segment::Segment(uint64_t id, uint32_t docs, uint64_t bytes,
                  std::shared_ptr<const SegmentReader>&& reader)
   : Segment{Private{},
             nullptr,

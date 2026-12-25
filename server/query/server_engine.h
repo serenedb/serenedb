@@ -31,18 +31,10 @@ struct DBConfig;
 }  // namespace duckdb
 namespace sdb::server::query {
 
-// Pre-construct mutator handed to irs::DuckDBEngine::Initialize.
-// Installs the `serenedb` storage extension and the SET-config variables
-// it reads at attach time. Runs AFTER the lite defaults and BEFORE the
-// duckdb::DuckDB ctor.
 void ConfigureServerDBConfig(duckdb::DBConfig& config);
 
 void ConfigureShellDBConfig(duckdb::DBConfig& config);
 
-// Post-construct fill on a live DatabaseInstance: every connector
-// function/cast/optimiser registration, the SereneDBCreateIndexPlan
-// index-type loop, and the pg::InitSystemFunctions / pg::InitSystemViews
-// caches. Called from serened main() right after DuckDBEngine::Initialize().
 void RegisterServerExtensions(duckdb::DatabaseInstance& db);
 
 struct SqlFunctions {

@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3081
 show-column-names false
 
 control substitution on
@@ -10,11 +9,12 @@ statement ok
 SET SESSION preserve_insertion_order = true;
 
 # two CSV files that have their columns in a different order, and one of them lacks a column
+# serened's COPY TO writes a CSV file without a header, as PostgreSQL does; HEADER asks for the one DuckDB writes
 statement ok
-COPY (SELECT 1 AS a, 'x' AS b, 10 AS c) TO '${__TEST_DIR__}/schema_1.csv'
+COPY (SELECT 1 AS a, 'x' AS b, 10 AS c) TO '${__TEST_DIR__}/schema_1.csv' (HEADER)
 
 statement ok
-COPY (SELECT 'y' AS b, 2 AS a) TO '${__TEST_DIR__}/schema_2.csv'
+COPY (SELECT 'y' AS b, 2 AS a) TO '${__TEST_DIR__}/schema_2.csv' (HEADER)
 
 # the files are mapped onto the schema by name - the map key is the name of the column in the file, "name" the
 # name the scan gives it. A column a file lacks gets its default value
@@ -70,14 +70,13 @@ SELECT id, parse_filename(filename) FROM read_csv('${__TEST_DIR__}/schema_*.csv'
 1	schema_1.csv
 2	schema_2.csv
 
+# both engines refuse it; serened's message names hive_partitioning too, which can't be combined with 'schema' either
 statement error
 SELECT * FROM read_csv('${__TEST_DIR__}/schema_*.csv', union_by_name=true, schema=map {
 	'a': {name: 'id', type: 'BIGINT', default_value: NULL}
 })
 ----
-Binder Error: 'schema' cannot be combined with union_by_name=true
-
-<slt:ignore>
+<REGEX>:.*'schema' cannot be combined with union_by_name=true.*
 
 
 statement error 'schema' expects a value of type MAP, not INTEGER

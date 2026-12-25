@@ -73,9 +73,10 @@ bool RowGroupPruner::TryOptimize(LogicalOperator &op) const {
 	}
 
 	ColumnIndex column_index;
-	auto logical_get =
-	    FindLogicalGet(*logical_order->children[0],
-	                   logical_order->orders[0].expression->Cast<BoundColumnRefExpression>(), column_index);
+	const auto &order_key = logical_order->orders[0].expression->Cast<BoundColumnRefExpression>();
+	auto logical_get = FindOrderedScan(
+	    JoinFilterPushdownOptimizer::GetPushdownFilterTargets(*logical_order->children[0], order_key.Binding(), true),
+	    column_index);
 	if (!logical_get) {
 		return false;
 	}
@@ -166,35 +167,24 @@ optional_ptr<LogicalOrder> RowGroupPruner::FindLogicalOrder(const LogicalLimit &
 	return logical_order;
 }
 
-optional_ptr<LogicalGet> RowGroupPruner::FindLogicalGet(LogicalOperator &child, const BoundColumnRefExpression &key,
-                                                        ColumnIndex &column_index) {
-	JoinFilterPushdownColumn column;
-	column.probe_column_index = key.Binding();
-	std::vector<JoinFilterPushdownColumn> columns;
-	columns.push_back(std::move(column));
-	std::vector<PushdownFilterTarget> pushdown_targets;
-	JoinFilterPushdownOptimizer::GetPushdownFilterTargets(child, columns, pushdown_targets,
-	                                                      EqualityPropagation::DISABLED, false, true);
-
-	if (pushdown_targets.size() != 1) {
+optional_ptr<LogicalGet> RowGroupPruner::FindOrderedScan(const std::vector<PushdownFilterTarget> &scans,
+                                                         ColumnIndex &column_index) {
+	if (scans.size() != 1) {
 		return nullptr;
 	}
 
-	auto &pushed_column = pushdown_targets[0].columns[0];
+	auto &pushed_column = scans[0].columns[0];
 	if (!RuntimeFilterCastUtil::PreservesStorageOrdering(pushed_column)) {
 		// Field extractions and casts that can fail cannot use the raw column's ordering statistics.
 		return nullptr;
 	}
 
-	auto &logical_get = pushdown_targets.front().get;
-
+	auto &logical_get = scans[0].get;
 	if (!logical_get.function.set_scan_order) {
 		return nullptr;
 	}
 
-	auto &binding = pushdown_targets[0].columns[0].probe_column_index;
-	column_index = logical_get.GetColumnIndex(binding);
-
+	column_index = logical_get.GetColumnIndex(pushed_column.probe_column_index);
 	return logical_get;
 }
 
@@ -205,7 +195,8 @@ bool RowGroupPruner::OrderScan(ClientContext &context, LogicalOperator &child, c
 		return false;
 	}
 	ColumnIndex column_index;
-	auto logical_get = FindLogicalGet(child, key, column_index);
+	auto logical_get =
+	    FindOrderedScan(JoinFilterPushdownOptimizer::GetBoundFilterTargets(child, key.Binding(), true), column_index);
 	StorageIndex storage_index;
 	if (!logical_get || logical_get->row_group_order_options ||
 	    !logical_get->TryGetStorageIndex(column_index, storage_index)) {
@@ -225,7 +216,8 @@ OrderType RowGroupPruner::GroupLimitEnd(ClientContext &context, LogicalOperator 
 		return OrderType::ASCENDING;
 	}
 	ColumnIndex column_index;
-	auto logical_get = FindLogicalGet(child, key, column_index);
+	auto logical_get =
+	    FindOrderedScan(JoinFilterPushdownOptimizer::GetBoundFilterTargets(child, key.Binding(), true), column_index);
 	StorageIndex storage_index;
 	if (!logical_get || !logical_get->function.get_partition_stats ||
 	    !logical_get->TryGetStorageIndex(column_index, storage_index)) {

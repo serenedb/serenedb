@@ -20,10 +20,10 @@
 
 #pragma once
 
-#include <iresearch/main/extension/extension_loader.hpp>
+#include <iresearch/function/built_in_functions.hpp>
 
 namespace sdb::connector {
 
-void RegisterMinHash(duckdb::ExtensionLoader& loader);
+void RegisterMinHash(duckdb::BuiltinFunctions& loader);
 
 }  // namespace sdb::connector

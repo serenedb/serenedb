@@ -116,6 +116,17 @@ def _wal_owner(node: Path) -> tuple[bytes, bytes]:
     return owner[:16], owner[16:]
 
 
+def _wait_parked(conn: psycopg.Connection, point: str) -> None:
+    deadline = time.monotonic() + 30
+    while True:
+        try:
+            conn.execute(f"SET sdb_faults = '-{point}:parked'")
+            return
+        except psycopg.Error:
+            assert time.monotonic() < deadline, f"nothing parked at {point}"
+            time.sleep(0.05)
+
+
 @pytest.mark.faults
 def test_a_server_moves_between_wal_directories_after_a_handover_stop(
         tmp_path: Path) -> None:
@@ -262,7 +273,9 @@ def test_an_untidy_handover_stop_exits_with_failure_and_keeps_the_owner(
                 conn.execute("VACUUM (FLUSH_ALL)")
                 conn.execute("CHECKPOINT")
                 conn.execute("SET sdb_faults = 'storage_removal_fails'")
+                conn.execute("SET sdb_faults = 'pause_failed_removal'")
                 conn.execute("DROP TABLE dropped")
+                _wait_parked(conn, "pause_failed_removal")
                 conn.execute("SET sdb_faults = 'handover_at_stop'")
         finally:
             code = first.stop()
@@ -463,6 +476,41 @@ def test_a_restarted_server_reads_evicted_blocks_from_its_temporary_directory(
             assert again.stop() == 0, again.output()
         assert read_back > 0
         assert fetched < stored / 2, (fetched, stored)
+
+
+def test_a_clean_restart_asks_for_no_directory_and_for_each_file_once(
+        tmp_path: Path) -> None:
+    with FakeS3() as fake:
+        env = _environment(fake, {"AWS_ACCESS_KEY_ID": "key",
+                                  "AWS_SECRET_ACCESS_KEY": "secret"})
+        prefix = f"asked-{tmp_path.name}"
+        url = f"s3://bucket/{prefix}"
+        first = _Server(url, tmp_path / "a", env)
+        try:
+            assert first.wait_ready(), first.output()
+            with first.connect() as conn:
+                conn.execute("CREATE TABLE t (id INT, body TEXT)")
+                conn.execute("INSERT INTO t VALUES (1, 'kept')")
+                conn.execute("CHECKPOINT")
+        finally:
+            assert first.stop() == 0, first.output()
+        fake.trace = []
+        fake.log = []
+        again = _Server(url, tmp_path / "a", env)
+        try:
+            assert again.wait_ready(), again.output()
+            trace, fake.trace = fake.trace, None
+            read, fake.log = fake.log, None
+            assert _count(again) == 1
+        finally:
+            assert again.stop() == 0, again.output()
+    asked = sorted((entry["method"], entry["key"].removeprefix(f"{prefix}/"))
+                   for entry in trace)
+    assert asked == [("HEAD", "snapshot"), ("HEAD", "subscriptions.hold"),
+                     ("LIST", "backups/")], trace
+    whole = [entry["key"].removeprefix(f"{prefix}/") for entry in read
+             if entry["range"] is None]
+    assert sorted(whole) == ["OWNER", "snapshot"], read
 
 
 def test_a_snapshot_that_needs_its_wal_is_refused_without_the_owner(

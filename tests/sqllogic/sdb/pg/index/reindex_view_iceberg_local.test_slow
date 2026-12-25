@@ -46,8 +46,12 @@ SELECT count(*) FROM reil_part_idx;
 count
 5
 
+statement ok
+REINDEX INDEX reil_plain_idx;
+
+
 query
-SELECT action FROM sdb_reindex('reil_plain_idx');
+SELECT action FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'reil_plain_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action
 up_to_date
@@ -58,8 +62,12 @@ ln -sfn ${RESOURCES}/tests/iceberg/plain_v2 $__TEST_DIR__/reil_plain && ln -sfn 
 
 # Partition rung: only partition a's two files (of four) count as changed;
 # the rescan goes through the iceberg reader, which applies the delete.
+statement ok
+REINDEX INDEX reil_part_idx;
+
+
 query
-SELECT * FROM sdb_reindex('reil_part_idx');
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'reil_part_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 delta	0	2	0	0
@@ -81,8 +89,12 @@ id	body
 
 # Global rung: unpartitioned, so the delete invalidates every file -- the
 # delta rescans the whole listing.
+statement ok
+REINDEX INDEX reil_plain_idx;
+
+
 query
-SELECT * FROM sdb_reindex('reil_plain_idx');
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'reil_plain_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 delta	0	2	0	0
@@ -103,14 +115,22 @@ id
 # Convergence: both roads stamp the delete fingerprints observe computes --
 # the delta on its rescans, a rebuild via its manifest capture (a refresh
 # that re-observed as changed would refresh forever).
+statement ok
+REINDEX INDEX reil_plain_idx;
+
+
 query
-SELECT action FROM sdb_reindex('reil_plain_idx');
+SELECT action FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'reil_plain_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action
 up_to_date
 
+statement ok
+REINDEX INDEX reil_part_idx;
+
+
 query
-SELECT action FROM sdb_reindex('reil_part_idx');
+SELECT action FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'reil_part_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action
 up_to_date
@@ -138,8 +158,12 @@ count
 system ok
 ln -sfn ${RESOURCES}/tests/iceberg/plain_v3 $__TEST_DIR__/reil_plain
 
+statement ok
+REINDEX INDEX reil_plain_idx;
+
+
 query
-SELECT * FROM sdb_reindex('reil_plain_idx');
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'reil_plain_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 delta	1	2	0	0
@@ -163,8 +187,12 @@ SELECT id FROM reil_plain_idx WHERE body @@ ts_phrase('reborn');
 id
 1
 
+statement ok
+REINDEX INDEX reil_plain_idx;
+
+
 query
-SELECT action FROM sdb_reindex('reil_plain_idx');
+SELECT action FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'reil_plain_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action
 up_to_date
@@ -173,8 +201,12 @@ up_to_date
 # id=1: no dictionary for `id`, so the rows evaluate through the index's
 # own scan over the STORED id values -- removed by pk, nothing rescanned
 # but the genuinely new data file.
+statement ok
+REINDEX INDEX reil_plain_inc_idx;
+
+
 query
-SELECT * FROM sdb_reindex('reil_plain_inc_idx');
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'reil_plain_inc_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 delta	1	2	0	0
@@ -187,8 +219,12 @@ id	body
 3	vedernikoff pins snapshots
 NULL	techies invisible
 
+statement ok
+REINDEX INDEX reil_plain_inc_idx;
+
+
 query
-SELECT action FROM sdb_reindex('reil_plain_inc_idx');
+SELECT action FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'reil_plain_inc_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action
 up_to_date
@@ -200,8 +236,12 @@ statement ok
 CREATE INDEX reil_plain_np_idx ON reil_plain_v USING inverted(body reil_en)
   INCLUDE (id) WITH (store_pk='none');
 
+statement ok
+REINDEX INDEX reil_plain_np_idx;
+
+
 query
-SELECT action FROM sdb_reindex('reil_plain_np_idx');
+SELECT action FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'reil_plain_np_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action
 up_to_date
@@ -213,8 +253,12 @@ up_to_date
 system ok
 ln -sfn ${RESOURCES}/tests/iceberg/plain_v4 $__TEST_DIR__/reil_plain
 
+statement ok
+REINDEX INDEX reil_plain_idx;
+
+
 query
-SELECT * FROM sdb_reindex('reil_plain_idx');
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'reil_plain_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 delta	0	3	0	0
@@ -226,8 +270,12 @@ id	body
 1	pudge reborn
 3	vedernikoff pins snapshots
 
+statement ok
+REINDEX INDEX reil_plain_idx;
+
+
 query
-SELECT action FROM sdb_reindex('reil_plain_idx');
+SELECT action FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'reil_plain_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action
 up_to_date
@@ -235,8 +283,12 @@ up_to_date
 # The included-column index at snapshot 4: the IS NULL row travels the
 # scan road too (`id IS NULL` over the stored values) -- and only the NEW
 # delete translates (the seq bound skips snapshot 3's applied one).
+statement ok
+REINDEX INDEX reil_plain_inc_idx;
+
+
 query
-SELECT * FROM sdb_reindex('reil_plain_inc_idx');
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'reil_plain_inc_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 delta	0	3	0	0
@@ -248,8 +300,12 @@ id	body
 1	pudge reborn
 3	vedernikoff pins snapshots
 
+statement ok
+REINDEX INDEX reil_plain_inc_idx;
+
+
 query
-SELECT action FROM sdb_reindex('reil_plain_inc_idx');
+SELECT action FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'reil_plain_inc_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action
 up_to_date
@@ -257,8 +313,12 @@ up_to_date
 # The store_pk='none' index at snapshot 4: no stored pks also means no pk
 # terms, so the index is not delta-capable at all -- every change takes
 # the rebuild road (the always-correct fallback below the scan road).
+statement ok
+REINDEX INDEX reil_plain_np_idx;
+
+
 query
-SELECT * FROM sdb_reindex('reil_plain_np_idx');
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'reil_plain_np_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 rebuild	0	3	0	3
@@ -271,8 +331,12 @@ id
 1
 3
 
+statement ok
+REINDEX INDEX reil_plain_np_idx;
+
+
 query
-SELECT action FROM sdb_reindex('reil_plain_np_idx');
+SELECT action FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'reil_plain_np_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action
 up_to_date
@@ -285,8 +349,12 @@ up_to_date
 system ok
 ln -sfn ${RESOURCES}/tests/iceberg/plain_v5 $__TEST_DIR__/reil_plain
 
+statement ok
+REINDEX INDEX reil_plain_idx;
+
+
 query
-SELECT * FROM sdb_reindex('reil_plain_idx');
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'reil_plain_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 delta	0	3	0	0
@@ -297,8 +365,12 @@ SELECT id, body FROM reil_plain_idx ORDER BY id;
 id	body
 1	pudge reborn
 
+statement ok
+REINDEX INDEX reil_plain_idx;
+
+
 query
-SELECT action FROM sdb_reindex('reil_plain_idx');
+SELECT action FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'reil_plain_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action
 up_to_date
@@ -306,8 +378,12 @@ up_to_date
 # The included-column index at snapshot 5: BOTH conjuncts untranslatable
 # (id included, body analyzed) -- the whole row evaluates via the scan
 # road; same result as the keyed sibling.
+statement ok
+REINDEX INDEX reil_plain_inc_idx;
+
+
 query
-SELECT * FROM sdb_reindex('reil_plain_inc_idx');
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'reil_plain_inc_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 delta	0	3	0	0
@@ -323,8 +399,12 @@ id	body
 system ok
 ln -sfn ${RESOURCES}/tests/iceberg/plain_v6 $__TEST_DIR__/reil_plain
 
+statement ok
+REINDEX INDEX reil_plain_idx;
+
+
 query
-SELECT * FROM sdb_reindex('reil_plain_idx');
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'reil_plain_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 delta	1	3	0	0
@@ -341,8 +421,12 @@ count
 system ok
 ln -sfn ${RESOURCES}/tests/iceberg/plain_v7 $__TEST_DIR__/reil_plain
 
+statement ok
+REINDEX INDEX reil_plain_idx;
+
+
 query
-SELECT * FROM sdb_reindex('reil_plain_idx');
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'reil_plain_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 delta	0	4	0	0
@@ -354,8 +438,12 @@ id	body
 1	pudge reborn
 12	sniper stays back
 
+statement ok
+REINDEX INDEX reil_plain_idx;
+
+
 query
-SELECT action FROM sdb_reindex('reil_plain_idx');
+SELECT action FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'reil_plain_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action
 up_to_date
@@ -367,8 +455,12 @@ up_to_date
 system ok
 ln -sfn ${RESOURCES}/tests/iceberg/plain_v8 $__TEST_DIR__/reil_plain
 
+statement ok
+REINDEX INDEX reil_plain_idx;
+
+
 query
-SELECT action FROM sdb_reindex('reil_plain_idx');
+SELECT action FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'reil_plain_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action
 up_to_date
@@ -381,8 +473,12 @@ id
 1
 12
 
+statement ok
+REINDEX INDEX reil_plain_idx;
+
+
 query
-SELECT action FROM sdb_reindex('reil_plain_idx');
+SELECT action FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'reil_plain_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action
 up_to_date
@@ -395,8 +491,12 @@ up_to_date
 system ok
 ln -sfn ${RESOURCES}/tests/iceberg/part_v3 $__TEST_DIR__/reil_part
 
+statement ok
+REINDEX INDEX reil_part_idx;
+
+
 query
-SELECT * FROM sdb_reindex('reil_part_idx');
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'reil_part_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 delta	0	4	0	0
@@ -408,8 +508,12 @@ id	body
 1	pudge goes mid
 3	vedernikoff reviews part b
 
+statement ok
+REINDEX INDEX reil_part_idx;
+
+
 query
-SELECT action FROM sdb_reindex('reil_part_idx');
+SELECT action FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'reil_part_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action
 up_to_date
@@ -420,8 +524,12 @@ up_to_date
 system ok
 ln -sfn ${RESOURCES}/tests/iceberg/part_v4 $__TEST_DIR__/reil_part
 
+statement ok
+REINDEX INDEX reil_part_idx;
+
+
 query
-SELECT * FROM sdb_reindex('reil_part_idx');
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'reil_part_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 delta	0	2	0	0
@@ -432,8 +540,12 @@ SELECT id, body FROM reil_part_idx ORDER BY id;
 id	body
 3	vedernikoff reviews part b
 
+statement ok
+REINDEX INDEX reil_part_idx;
+
+
 query
-SELECT action FROM sdb_reindex('reil_part_idx');
+SELECT action FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'reil_part_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action
 up_to_date
@@ -456,8 +568,12 @@ CREATE INDEX reil_part_proj_idx ON reil_part_proj_v USING inverted(id, body reil
 system ok
 ln -sfn ${RESOURCES}/tests/iceberg/part_v5 $__TEST_DIR__/reil_part
 
+statement ok
+REINDEX INDEX reil_part_idx;
+
+
 query
-SELECT * FROM sdb_reindex('reil_part_idx');
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'reil_part_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 delta	0	2	0	0
@@ -468,8 +584,12 @@ SELECT count(*) FROM reil_part_idx;
 count
 0
 
+statement ok
+REINDEX INDEX reil_part_idx;
+
+
 query
-SELECT action FROM sdb_reindex('reil_part_idx');
+SELECT action FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'reil_part_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action
 up_to_date
@@ -478,8 +598,12 @@ up_to_date
 # `part` is not in ITS view output, so neither translation nor the scan
 # road can evaluate it: the covered files demote to the rescan road, the
 # always-correct floor.
+statement ok
+REINDEX INDEX reil_part_proj_idx;
+
+
 query
-SELECT * FROM sdb_reindex('reil_part_proj_idx');
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'reil_part_proj_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 delta	0	2	0	2
@@ -490,8 +614,12 @@ SELECT count(*) FROM reil_part_proj_idx;
 count
 0
 
+statement ok
+REINDEX INDEX reil_part_proj_idx;
+
+
 query
-SELECT action FROM sdb_reindex('reil_part_proj_idx');
+SELECT action FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'reil_part_proj_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action
 up_to_date

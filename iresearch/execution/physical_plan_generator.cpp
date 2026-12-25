@@ -14,7 +14,6 @@
 #include "iresearch/planner/operator/logical_extension_operator.hpp"
 #include "iresearch/planner/operator/list.hpp"
 #include "iresearch/execution/operator/helper/physical_verify_vector.hpp"
-#include "iresearch/main/settings.hpp"
 
 namespace duckdb {
 
@@ -64,7 +63,7 @@ std::unique_ptr<PhysicalPlan> PhysicalPlanGenerator::PlanInternal(LogicalOperato
 	physical_plan->SetRoot(CreatePlan(op));
 	physical_plan->Root().estimated_cardinality = op.estimated_cardinality;
 
-	auto debug_verify_vector = Settings::Get<DebugVerifyVectorSetting>(context);
+	const auto debug_verify_vector = ArmedDebugVectorVerification();
 	if (debug_verify_vector != DebugVectorVerification::NONE) {
 		if (debug_verify_vector != DebugVectorVerification::DICTIONARY_EXPRESSION &&
 		    debug_verify_vector != DebugVectorVerification::VARIANT_VECTOR &&
@@ -206,6 +205,14 @@ PhysicalOperator &PhysicalPlanGenerator::CreatePlanInternal(LogicalOperator &op)
 		return CreatePlan(op.Cast<LogicalConnect>());
 	case LogicalOperatorType::LOGICAL_DISCONNECT:
 		return CreatePlan(op.Cast<LogicalDisconnect>());
+	case LogicalOperatorType::LOGICAL_DISCARD:
+		return CreatePlan(op.Cast<LogicalDiscard>());
+	case LogicalOperatorType::LOGICAL_CHECKPOINT:
+		return CreatePlan(op.Cast<LogicalCheckpoint>());
+	case LogicalOperatorType::LOGICAL_EXECUTE_JOB:
+		return CreatePlan(op.Cast<LogicalExecuteJob>());
+	case LogicalOperatorType::LOGICAL_REINDEX:
+		return CreatePlan(op.Cast<LogicalReindex>());
 	case LogicalOperatorType::LOGICAL_EXTERNAL_RESOURCE:
 		return CreatePlan(op.Cast<LogicalExternalResource>());
 	case LogicalOperatorType::LOGICAL_RECURSIVE_CTE:

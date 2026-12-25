@@ -59,11 +59,7 @@ public:
 private:
 	UniqueConstraint();
 
-#ifdef DUCKDB_API_1_0
-private:
-#else
 public:
-#endif
 
 	//! The indexed column of the constraint. Only used for single-column constraints, invalid otherwise.
 	LogicalIndex index;

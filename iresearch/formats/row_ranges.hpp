@@ -12,12 +12,14 @@
 #include "iresearch/common/atomic.hpp"
 #include <absl/synchronization/mutex.h>
 #include "iresearch/common/optional_idx.hpp"
+#include "iresearch/common/optional_ptr.hpp"
 #include "iresearch/common/types/vector_buffer.hpp"
 #include "iresearch/formats/row_chain.hpp"
 #include "iresearch/formats/row_lexer.hpp"
 #include "iresearch/parallel/interrupt.hpp"
 
 #include <functional>
+#include <optional>
 
 namespace duckdb {
 
@@ -169,8 +171,12 @@ public:
 	RowRanges(Allocator &allocator, RowSource &source, idx_t start, idx_t size, idx_t range_bytes,
 	          bool piece_aligned = false);
 
-	static idx_t RangeBytes(idx_t data_size, idx_t threads, idx_t min_bytes, idx_t max_bytes) {
-		return MinValue(MaxValue(data_size / (MaxValue<idx_t>(threads, 1) * RANGES_PER_THREAD), min_bytes), max_bytes);
+	static constexpr idx_t MIN_RANGE_BYTES = idx_t(1) << 20;
+	static constexpr idx_t MAX_RANGE_BYTES = idx_t(1) << 23;
+
+	static idx_t RangeBytes(idx_t data_size, idx_t threads, idx_t max_bytes = MAX_RANGE_BYTES) {
+		return std::min(std::max(data_size / (std::max<idx_t>(threads, 1) * RANGES_PER_THREAD), MIN_RANGE_BYTES),
+		                max_bytes);
 	}
 
 	bool Claim(idx_t &range);
@@ -201,17 +207,19 @@ public:
 	idx_t RangeCount() const {
 		return range_count.load(std::memory_order_acquire);
 	}
+	idx_t MaxThreads(ClientContext &context) const;
 	bool Intake() const {
 		return intake;
 	}
 	void FoundEnd(idx_t end);
 	void SourceEnded(idx_t read_to);
 	bool Park(idx_t range, TableFunctionInput &input);
+	bool ParkCut(idx_t range, TableFunctionInput &input);
 	idx_t RangeBegin(idx_t range, idx_t size_p) const {
-		return MinValue(Bound(range), size_p);
+		return std::min(Bound(range), size_p);
 	}
 	idx_t RangeEnd(idx_t range, idx_t size_p) const {
-		return MinValue(Bound(range + 1), size_p);
+		return std::min(Bound(range + 1), size_p);
 	}
 	idx_t RangeBegin(idx_t range) const {
 		return RangeBegin(range, Size());
@@ -249,6 +257,13 @@ public:
 	std::string path;
 
 private:
+	struct ParkedRange {
+		idx_t range;
+		bool cut;
+		InterruptState state;
+	};
+
+	bool Parks(const TableFunctionInput &input) const;
 	void Layout(idx_t range_bytes);
 	void ViewMemory();
 	void PassCut(idx_t end, std::shared_ptr<RowBytes> rest, std::vector<RowView> views, idx_t read_to, CSVState origin,
@@ -256,7 +271,7 @@ private:
 	void PassCarry(std::shared_ptr<RowBytes> rest, std::vector<RowView> views, idx_t read_to, const RowSearch &search, bool idle);
 	bool Complete() const;
 	idx_t Bound(idx_t range) const {
-		return bounds.empty() ? start + range * range_bytes : bounds[MinValue<idx_t>(range, bounds.size() - 1)];
+		return bounds.empty() ? start + range * range_bytes : bounds[std::min<idx_t>(range, bounds.size() - 1)];
 	}
 
 private:
@@ -266,7 +281,7 @@ private:
 	std::vector<idx_t> bounds;
 	void WakeParked(std::vector<InterruptState> &wake) ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
 	void WakeAllParked(std::vector<InterruptState> &wake) ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
-	std::vector<std::pair<idx_t, InterruptState>> parked;
+	std::vector<ParkedRange> parked;
 	bool intake = false;
 	std::shared_ptr<RowBuffer> whole_buffer;
 	const char *whole_data = nullptr;
@@ -358,6 +373,8 @@ private:
 	bool pulls = false;
 };
 
+enum class RowTurn : uint8_t { TAKEN, PARKED, ENDED };
+
 class RowIntake {
 public:
 	explicit RowIntake(RowWindow &window);
@@ -365,8 +382,10 @@ public:
 	RowIntake(const RowIntake &) = delete;
 	RowIntake &operator=(const RowIntake &) = delete;
 
-	bool Start(idx_t range, idx_t want, const std::function<void(const std::vector<RowView> &)> &read = nullptr);
-	bool StartViews(idx_t range, idx_t want, std::vector<RowView> &views);
+	bool Read(idx_t range, idx_t want, const std::function<void(const std::vector<RowView> &)> &read = nullptr);
+	bool ReadViews(idx_t range, idx_t want, std::vector<RowView> &views);
+	RowTurn Claim(optional_ptr<TableFunctionInput> input);
+	RowTurn ClaimTurn(optional_ptr<TableFunctionInput> input);
 	void Cut(idx_t end, CSVState origin = CSVState::RECORD_SEPARATOR, idx_t line_end = DConstants::INVALID_INDEX);
 	void CutViews(idx_t end, std::shared_ptr<RowBytes> rest);
 	void CarryViews(std::shared_ptr<RowBytes> rest);
@@ -379,11 +398,9 @@ public:
 	idx_t read_to = 0;
 
 private:
-	bool ReadViews(idx_t range, idx_t want, std::vector<RowView> &views);
-	bool ClaimViews(idx_t range);
-
-private:
 	RowWindow &window;
+	idx_t range = 0;
+	std::vector<RowView> read_views;
 	bool open = false;
 };
 
@@ -457,7 +474,8 @@ public:
 	explicit RowRangeReader(RowRanges &ranges);
 
 	void Start(idx_t range, bool extract, bool release, bool validate_count_utf8);
-	bool StartIntake(idx_t range, bool extract, bool release, bool validate_count_utf8);
+	bool ReadIntake(idx_t range, bool extract, bool release, bool validate_count_utf8);
+	RowTurn ClaimIntake(optional_ptr<TableFunctionInput> input);
 	void Adopt(std::shared_ptr<RowBytes> bytes, const RowCursor &cursor);
 	RowReadResult Advance(idx_t want);
 	idx_t Ready() const {
@@ -569,6 +587,7 @@ private:
 	bool cut_odd = false;
 	bool cut_quote = false;
 	idx_t cuts[2] = {DConstants::INVALID_INDEX, DConstants::INVALID_INDEX};
+	std::optional<RowIntake> taken;
 };
 
 } // namespace duckdb

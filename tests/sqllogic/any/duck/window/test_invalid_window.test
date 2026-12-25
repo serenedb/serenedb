@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3051
 show-column-names false
 
 control substitution on
@@ -73,12 +72,13 @@ ORDER BY i
 # Invalid window names
 foreach invalid PARTITION RANGE ROWS GROUPS
 
+# serened's message has no "Parser Error:" prefix
 statement error
 SELECT array_agg(i) OVER (${invalid} ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)
 FROM generate_series(1,5) AS _(i)
 WINDOW ${invalid} AS (ORDER BY i);
 ----
-<REGEX>:(.*syntax error at or near.*|.*Parser Error: Invalid window name.*)
+<REGEX>:(.*syntax error at or near.*|.*Invalid window name.*)
 
 
 endloop

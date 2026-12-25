@@ -8,6 +8,7 @@
 
 #include <absl/strings/str_join.h>
 
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/common/vector/list_vector.hpp"
 #include "iresearch/common/vector/struct_vector.hpp"
 #include "iresearch/parquet/parquet_metadata.hpp"
@@ -523,6 +524,8 @@ void ParquetRowGroupMetadataProcessor::ReadRow(std::vector<std::reference_wrappe
 	output[22].get().Append(Value::BIGINT(col_meta.total_uncompressed_size));
 	// key_value_metadata
 	std::vector<Value> map_keys, map_values;
+	irs::containers::ReserveMore(map_keys, col_meta.key_value_metadata.size());
+	irs::containers::ReserveMore(map_values, col_meta.key_value_metadata.size());
 	for (auto &entry : col_meta.key_value_metadata) {
 		map_keys.push_back(Value::BLOB_RAW(entry.key));
 		map_values.push_back(Value::BLOB_RAW(entry.value));
@@ -949,6 +952,7 @@ void FullMetadataProcessor::PopulateMetadata(ParquetMetadataFileProcessor &proce
 	FlatVector::SetSize(output, output_idx + 1);
 
 	std::vector<std::reference_wrapper<Vector>> vectors;
+	vectors.reserve(result_struct_entries.size());
 	for (auto &entry : result_struct_entries) {
 		vectors.push_back(std::ref(entry));
 		entry.SetVectorType(VectorType::FLAT_VECTOR);
@@ -969,6 +973,7 @@ void ParquetMetaDataOperator::BindSchema<ParquetMetadataOperatorType::FULL_METAD
 	std::vector<Identifier> file_meta_names;
 	ParquetMetaDataOperator::BindSchema<ParquetMetadataOperatorType::FILE_META_DATA>(file_meta_types, file_meta_names);
 	child_list_t<LogicalType> file_meta_children;
+	file_meta_children.reserve(file_meta_types.size());
 	for (idx_t i = 0; i < file_meta_types.size(); i++) {
 		file_meta_children.emplace_back(std::make_pair(file_meta_names[i].GetIdentifierName(), file_meta_types[i]));
 	}
@@ -979,6 +984,7 @@ void ParquetMetaDataOperator::BindSchema<ParquetMetadataOperatorType::FULL_METAD
 	std::vector<Identifier> row_group_names;
 	ParquetMetaDataOperator::BindSchema<ParquetMetadataOperatorType::META_DATA>(row_group_types, row_group_names);
 	child_list_t<LogicalType> row_group_children;
+	row_group_children.reserve(row_group_types.size());
 	for (idx_t i = 0; i < row_group_types.size(); i++) {
 		row_group_children.emplace_back(std::make_pair(row_group_names[i].GetIdentifierName(), row_group_types[i]));
 	}
@@ -989,6 +995,7 @@ void ParquetMetaDataOperator::BindSchema<ParquetMetadataOperatorType::FULL_METAD
 	std::vector<Identifier> schema_names;
 	ParquetMetaDataOperator::BindSchema<ParquetMetadataOperatorType::SCHEMA>(schema_types, schema_names);
 	child_list_t<LogicalType> schema_children;
+	schema_children.reserve(schema_types.size());
 	for (idx_t i = 0; i < schema_types.size(); i++) {
 		schema_children.emplace_back(std::make_pair(schema_names[i].GetIdentifierName(), schema_types[i]));
 	}
@@ -999,6 +1006,7 @@ void ParquetMetaDataOperator::BindSchema<ParquetMetadataOperatorType::FULL_METAD
 	std::vector<Identifier> kv_names;
 	ParquetMetaDataOperator::BindSchema<ParquetMetadataOperatorType::KEY_VALUE_META_DATA>(kv_types, kv_names);
 	child_list_t<LogicalType> kv_children;
+	kv_children.reserve(kv_types.size());
 	for (idx_t i = 0; i < kv_types.size(); i++) {
 		kv_children.emplace_back(std::make_pair(kv_names[i].GetIdentifierName(), kv_types[i]));
 	}
@@ -1105,6 +1113,7 @@ void ParquetMetaDataOperator::Function(ClientContext &context, TableFunctionInpu
 	idx_t output_count = 0;
 
 	std::vector<std::reference_wrapper<Vector>> output_vectors;
+	output_vectors.reserve(output.ColumnCount());
 	for (idx_t i = 0; i < output.ColumnCount(); i++) {
 		output_vectors.push_back(std::ref(output.data[i]));
 	}

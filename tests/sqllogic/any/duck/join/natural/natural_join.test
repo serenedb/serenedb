@@ -44,6 +44,13 @@ INSERT INTO issue24045_c VALUES (1);
 statement ok
 INSERT INTO issue24045_d VALUES (9);
 
+# uncorrelated scalar subquery
+# serened names this column ?column?, where PostgreSQL names it a: https://github.com/serenedb/serenedb/issues/3641
+query
+select (select * from (select 42) tbl(a) natural join (select 42) tbl2(a))
+----
+42
+
 # JoinHashTable::ScanFullOuter coverage
 statement ok
 CREATE TABLE sqlancer_t0(c0 DOUBLE, c1 DOUBLE);

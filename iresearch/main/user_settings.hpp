@@ -41,13 +41,11 @@ struct GlobalUserSettings;
 
 struct CachedGlobalSettings {
 	CachedGlobalSettings();
-	CachedGlobalSettings(const GlobalUserSettings &global_user_settings, idx_t version, UserSettingsMap settings,
-	                     identifier_map_t<idx_t> extension_indexes);
+	CachedGlobalSettings(const GlobalUserSettings &global_user_settings, idx_t version, UserSettingsMap settings);
 
 	optional_ptr<const GlobalUserSettings> global_user_settings;
 	idx_t version;
 	UserSettingsMap settings;
-	identifier_map_t<idx_t> extension_indexes;
 	hugeint_t uuid;
 };
 #endif
@@ -63,10 +61,6 @@ public:
 	void ClearSetting(idx_t setting_index);
 	bool IsSet(idx_t setting_index) const;
 	SettingLookupResult TryGetSetting(idx_t setting_index, Value &result_value) const;
-	idx_t AddExtensionOption(const Identifier &name, ExtensionOption extension_option);
-	identifier_map_t<ExtensionOption> GetExtensionSettings() const;
-	bool TryGetExtensionOption(const Identifier &name, ExtensionOption &result) const;
-	optional_idx TryGetExtensionSettingIndex(const Identifier &name) const;
 	hugeint_t GetUUID() const;
 
 #ifndef __MINGW32__
@@ -77,8 +71,6 @@ private:
 	mutable absl::Mutex lock;
 	//! Database-global settings
 	UserSettingsMap settings_map;
-	//! Extra parameters that can be SET for loaded extensions
-	identifier_map_t<ExtensionOption> extension_parameters;
 	//! Current version of the settings - incremented when settings are modified
 	std::atomic<idx_t> settings_version;
 	//! Settings uuid

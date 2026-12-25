@@ -10,6 +10,7 @@
 #include "iresearch/common/json_document.hpp"
 #include "iresearch/markdown/md_block_vocabulary.hpp"
 #include "iresearch/parser/parsed_data/create_scalar_function_info.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
 
@@ -30,9 +31,6 @@ static void AppendBlockquote(std::string &result, std::string_view text) {
 	std::string_view line;
 	size_t line_position = 0;
 	while (markdown_utils::NextLine(text, line_position, line)) {
-		if (!line.empty() && line.back() == '\r') {
-			line.remove_suffix(1);
-		}
 		absl::StrAppend(&result, line.empty() ? ">" : "> ", line, "\n");
 	}
 	result += '\n';
@@ -86,7 +84,7 @@ static int32_t HeadingLevel(const MdBlockAttributes &attributes, int32_t level) 
 	} else if (level <= 0 || level > 6) {
 		level = 1;
 	}
-	return MinValue(MaxValue(level, 1), 6);
+	return std::min(std::max(level, 1), 6);
 }
 
 static std::string_view ViewOf(const string_t &value) {
@@ -461,6 +459,7 @@ void MdBlockFunctions::ParsePandocTable(const JSONNode *root, std::vector<std::s
 		// Legacy format: [caption, alignments, widths, headers, rows]
 		auto headers_arr = root->Get(3);
 		if (headers_arr && headers_arr->type == JSONValueType::ARRAY) {
+			irs::containers::ReserveMore(headers, headers_arr->size);
 			for (auto &cell : headers_arr->Elements()) {
 				headers.push_back(ExtractPandocCellText(&cell));
 			}
@@ -487,6 +486,7 @@ void MdBlockFunctions::ParsePandocTable(const JSONNode *root, std::vector<std::s
 			for (auto &row : rows_arr->Elements()) {
 				if (row.type == JSONValueType::ARRAY) {
 					std::vector<std::string> r;
+					r.reserve(row.size);
 					for (auto &cell : row.Elements()) {
 						r.push_back(ExtractPandocCellText(&cell));
 					}
@@ -747,9 +747,9 @@ std::string MdBlockFunctions::RenderBlockElementToMarkdown(JSONTreeParser &parse
 		size_t longest_run = 0;
 		for (size_t run = 0, i = 0; i < content.size(); i++) {
 			run = content[i] == '`' ? run + 1 : 0;
-			longest_run = MaxValue(longest_run, run);
+			longest_run = std::max(longest_run, run);
 		}
-		const std::string fence(MaxValue<size_t>(3, longest_run + 1), '`');
+		const std::string fence(std::max<size_t>(3, longest_run + 1), '`');
 		result = absl::StrCat(fence, info, "\n", content, "\n", fence, "\n\n");
 	} else if (element_type == Vocab::TYPE_BLOCKQUOTE) {
 		// Block quote - add > prefix to each line.
@@ -891,7 +891,7 @@ std::string MdBlockFunctions::RenderBlockElementToMarkdown(JSONTreeParser &parse
 			// children have ALREADY emitted "  \n", and joining that again gave
 			// four trailing spaces. A plain-text one has none to strip, so it is
 			// unaffected.
-			while (!line.empty() && (line.back() == '\r' || line.back() == ' ' || line.back() == '\t')) {
+			while (!line.empty() && (line.back() == ' ' || line.back() == '\t')) {
 				line.remove_suffix(1);
 			}
 			lines.push_back(line);
@@ -1127,9 +1127,6 @@ static std::string IndentContinuation(std::string_view text, std::string_view ma
 	size_t line_position = 0;
 	bool first = true;
 	while (markdown_utils::NextLine(text, line_position, line)) {
-		if (!line.empty() && line.back() == '\r') {
-			line.remove_suffix(1);
-		}
 		const std::string_view line_prefix = first ? marker : line.empty() ? std::string_view {} : pad;
 		first = false;
 		absl::StrAppend(&out, line_prefix, line, "\n");
@@ -1530,9 +1527,6 @@ static std::string YamlBlockScalar(std::string_view text, int indent) {
 	std::string_view line;
 	size_t line_position = 0;
 	while (markdown_utils::NextLine(text, line_position, line)) {
-		if (!line.empty() && line.back() == '\r') {
-			line.remove_suffix(1);
-		}
 		absl::StrAppend(&out, pad, line, "\n");
 	}
 	return out;
@@ -1693,7 +1687,7 @@ void MdBlockFunctions::RenderMdBlockLists(const Vector &lists_vector, Vector &re
 // md_block_to_md - Single md_block to Markdown
 //===--------------------------------------------------------------------===//
 
-void MdBlockFunctions::RegisterMdBlockToMdFunction(ExtensionLoader &loader) {
+void MdBlockFunctions::RegisterMdBlockToMdFunction(BuiltinFunctions &loader) {
 	auto md_block_type = MarkdownTypes::MdBlockType();
 	auto markdown_type = MarkdownTypes::MarkdownType();
 
@@ -1733,7 +1727,7 @@ void MdBlockFunctions::RegisterMdBlockToMdFunction(ExtensionLoader &loader) {
 		                 "'level': 0, 'encoding': 'text', 'attributes': map(), 'element_order': 0})"};
 		desc.categories = {"markdown"};
 		info.descriptions.push_back(desc);
-		loader.RegisterFunction(std::move(info));
+		loader.AddFunction(std::move(info));
 	}
 }
 
@@ -1741,7 +1735,7 @@ void MdBlockFunctions::RegisterMdBlockToMdFunction(ExtensionLoader &loader) {
 // md_blocks_to_md - List of md_blocks to Markdown
 //===--------------------------------------------------------------------===//
 
-void MdBlockFunctions::RegisterMdBlocksToMdFunction(ExtensionLoader &loader) {
+void MdBlockFunctions::RegisterMdBlocksToMdFunction(BuiltinFunctions &loader) {
 	auto md_block_type = MarkdownTypes::MdBlockType();
 	auto md_block_list_type = LogicalType::LIST(md_block_type);
 	auto markdown_type = MarkdownTypes::MarkdownType();
@@ -1762,7 +1756,7 @@ void MdBlockFunctions::RegisterMdBlocksToMdFunction(ExtensionLoader &loader) {
 		desc.examples = {"md_blocks_to_md([])"};
 		desc.categories = {"markdown"};
 		info.descriptions.push_back(desc);
-		loader.RegisterFunction(std::move(info));
+		loader.AddFunction(std::move(info));
 	}
 }
 
@@ -1770,7 +1764,7 @@ void MdBlockFunctions::RegisterMdBlocksToMdFunction(ExtensionLoader &loader) {
 // md_blocks_to_sections - Convert md_blocks to sections format
 //===--------------------------------------------------------------------===//
 
-void MdBlockFunctions::RegisterMdBlocksToSectionsFunction(ExtensionLoader &loader) {
+void MdBlockFunctions::RegisterMdBlocksToSectionsFunction(BuiltinFunctions &loader) {
 	auto md_block_type = MarkdownTypes::MdBlockType();
 	auto md_block_list_type = LogicalType::LIST(md_block_type);
 	auto markdown_type = MarkdownTypes::MarkdownType();
@@ -1912,7 +1906,7 @@ void MdBlockFunctions::RegisterMdBlocksToSectionsFunction(ExtensionLoader &loade
 		desc.examples = {"md_blocks_to_sections([])"};
 		desc.categories = {"markdown"};
 		info.descriptions.push_back(desc);
-		loader.RegisterFunction(std::move(info));
+		loader.AddFunction(std::move(info));
 	}
 }
 
@@ -1923,7 +1917,7 @@ void MdBlockFunctions::RegisterMdBlocksToSectionsFunction(ExtensionLoader &loade
 // parse_markdown_to_md_blocks(md VARCHAR) -> LIST(md_block)
 // Scalar counterpart of read_markdown_blocks that emits the canonical structured
 // representation: rich text as kind='inline' children, not markdown-in-content.
-static void RegisterParseMarkdownToMdBlocks(ExtensionLoader &loader) {
+static void RegisterParseMarkdownToMdBlocks(BuiltinFunctions &loader) {
 	auto md_block_type = MarkdownTypes::MdBlockType();
 	auto md_block_list_type = LogicalType::LIST(md_block_type);
 
@@ -1960,11 +1954,11 @@ static void RegisterParseMarkdownToMdBlocks(ExtensionLoader &loader) {
 		desc.examples = {"parse_markdown_to_md_blocks('# Hello')"};
 		desc.categories = {"markdown"};
 		info.descriptions.push_back(desc);
-		loader.RegisterFunction(std::move(info));
+		loader.AddFunction(std::move(info));
 	}
 }
 
-void MdBlockFunctions::Register(ExtensionLoader &loader) {
+void MdBlockFunctions::Register(BuiltinFunctions &loader) {
 	RegisterMdBlockToMdFunction(loader);
 	RegisterMdBlocksToMdFunction(loader);
 	RegisterMdBlocksToSectionsFunction(loader);

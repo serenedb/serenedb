@@ -56,7 +56,7 @@ struct RecursiveCTEParallelism {
 	}
 
 	idx_t MaxWorkerCount() const {
-		return MaxValue(frontier_worker_count, source_task_worker_count);
+		return std::max(frontier_worker_count, source_task_worker_count);
 	}
 
 	bool IsInline() const {
@@ -82,8 +82,8 @@ static idx_t GetRecursiveWorkUnits(const RecursiveCTEState &state, idx_t direct_
 	}
 	// Direct probes consume their visible input without scanning the frozen recurring state. Recursive probe inputs
 	// are counted above, while independent probe inputs contribute their estimated chunks.
-	work_units = MaxValue(work_units, direct_probe_work_units);
-	return MaxValue<idx_t>(work_units, 1);
+	work_units = std::max(work_units, direct_probe_work_units);
+	return std::max<idx_t>(work_units, 1);
 }
 
 static idx_t GetRecursiveInputRows(const RecursiveCTEState &state) {
@@ -101,7 +101,7 @@ static idx_t GetRecursiveInputRows(const RecursiveCTEState &state) {
 }
 
 static idx_t GetRecursiveRowLimit(idx_t input_rows) {
-	return MaxValue<idx_t>((input_rows + RECURSIVE_ROWS_PER_THREAD - 1) / RECURSIVE_ROWS_PER_THREAD, 1);
+	return std::max<idx_t>((input_rows + RECURSIVE_ROWS_PER_THREAD - 1) / RECURSIVE_ROWS_PER_THREAD, 1);
 }
 
 static RecursiveCTEParallelism GetRecursiveParallelism(const RecursiveCTEState &state, idx_t work_units,
@@ -112,7 +112,7 @@ static RecursiveCTEParallelism GetRecursiveParallelism(const RecursiveCTEState &
 	D_ASSERT(schedule_plan.execute_pipeline_count > 0);
 	auto &op = state.GetOperator();
 	const auto configured_threads = TaskScheduler::QueryThreads(op.recursive_meta_pipeline->GetExecutor().context);
-	const auto worker_count = MinValue(MinValue(row_limit, work_units), configured_threads);
+	const auto worker_count = std::min(std::min(row_limit, work_units), configured_threads);
 	if (worker_count <= 1) {
 		return RecursiveCTEParallelism(1);
 	}
@@ -127,9 +127,9 @@ static RecursiveCTEParallelism GetRecursiveParallelism(const RecursiveCTEState &
 		D_ASSERT(schedule_plan.execute_pipeline_count >= schedule_plan.cte_scan_pipeline_count);
 		// The scan pipelines contribute the fan-out work above, so only the remaining pipelines are fixed overhead.
 		const auto fixed_pipeline_count = schedule_plan.execute_pipeline_count - schedule_plan.cte_scan_pipeline_count;
-		const auto minimum_work_units_per_worker = MaxValue<idx_t>(fixed_pipeline_count, 2);
+		const auto minimum_work_units_per_worker = std::max<idx_t>(fixed_pipeline_count, 2);
 		const auto amortized_frontier_workers =
-		    MaxValue<idx_t>(MinValue(worker_count, estimated_work_units / minimum_work_units_per_worker), 1);
+		    std::max<idx_t>(std::min(worker_count, estimated_work_units / minimum_work_units_per_worker), 1);
 		// Source tasks can expose work that is not represented by recursive frontier chunks.
 		const auto source_task_workers = schedule_plan.has_source_tasks ? worker_count : amortized_frontier_workers;
 		return RecursiveCTEParallelism(amortized_frontier_workers, source_task_workers);
@@ -145,7 +145,7 @@ static idx_t GetRecursivePipelineMaxThreads(Pipeline &pipeline, idx_t worker_lim
 	if (max_threads < 1) {
 		max_threads = 1;
 	}
-	return MinValue(max_threads, worker_limit);
+	return std::min(max_threads, worker_limit);
 }
 
 static idx_t GetRecursiveStageWorkerLimit(const RecursiveCTEScheduleStage &stage,
@@ -165,9 +165,9 @@ static void ResetRecursiveSinks(const RecursiveCTEPipelineSchedulePlan &plan,
 			for (auto stage_idx : sink.concurrent_stages[i]) {
 				concurrent_threads += worker_limit(stage_idx);
 			}
-			thread_count = MaxValue(thread_count, concurrent_threads);
+			thread_count = std::max(thread_count, concurrent_threads);
 		}
-		sink.pipeline.get().ResetSinkForReschedule(MinValue(thread_count, configured_threads));
+		sink.pipeline.get().ResetSinkForReschedule(std::min(thread_count, configured_threads));
 	}
 }
 
@@ -565,7 +565,7 @@ static void CountDirectRecursiveReferences(const PhysicalOperator &op, TableInde
 		if (!ContainsVisibleRecursiveScan(probe, cte_index)) {
 			const auto probe_work_units = probe.estimated_cardinality / STANDARD_VECTOR_SIZE +
 			                              (probe.estimated_cardinality % STANDARD_VECTOR_SIZE != 0);
-			references.direct_probe_work_units = MaxValue(references.direct_probe_work_units, probe_work_units);
+			references.direct_probe_work_units = std::max(references.direct_probe_work_units, probe_work_units);
 		}
 		return;
 	}
@@ -984,7 +984,7 @@ void PhysicalRecursiveCTE::ExecuteRecursivePipelines(ExecutionContext &context) 
 	const auto configured_threads = TaskScheduler::QueryThreads(executor.context);
 	const auto scheduler_input_rows = GetRecursiveInputRows(gstate);
 	const auto direct_probe_work_units = recursive_references.direct_probe_work_units;
-	const auto row_limit = MaxValue(GetRecursiveRowLimit(scheduler_input_rows), direct_probe_work_units);
+	const auto row_limit = std::max(GetRecursiveRowLimit(scheduler_input_rows), direct_probe_work_units);
 	idx_t work_units = 1;
 	RecursiveCTEParallelism parallelism(1);
 	if (row_limit > 1) {
@@ -1050,7 +1050,7 @@ void PhysicalRecursiveCTE::ExecuteRecursivePipelines(ExecutionContext &context) 
 	}
 	const auto max_worker_count = parallelism.MaxWorkerCount();
 	if (max_worker_count > 1 && !using_key && !union_all) {
-		const auto partition_count = MinValue<idx_t>(NextPowerOfTwo(max_worker_count), 4);
+		const auto partition_count = std::min<idx_t>(NextPowerOfTwo(max_worker_count), 4);
 		gstate.PromoteDistinctState(context.client, partition_count);
 	}
 	const auto epoch_start = collect_metrics ? TimePoint::Tick() : TimePoint();

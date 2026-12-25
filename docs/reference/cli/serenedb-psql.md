@@ -2,7 +2,7 @@
 redirect_from:
     - /docs/clients/serened-psql
 title: serenedb psql
-description: "Query a running SereneDB server with serenedb psql, the PostgreSQL-compatible client in the serenedb binary. Run scripts, export CSV and pick an output format."
+description: "Query a running SereneDB server with serenedb psql, the PostgreSQL-compatible client in the serenedb binary. Run scripts, export CSV, set output formats."
 sidebar_position: 3
 split: headings
 ---
@@ -11,12 +11,12 @@ split: headings
 
 `serenedb psql` is a PostgreSQL-compatible command-line client built into the `serenedb` binary — no separate installation required. It connects to a running SereneDB server over the PostgreSQL wire protocol and behaves like the standard [`psql`](../../integrations/sql-clients/psql.md) client: on startup it attaches to the server and switches to the requested database, so you can run queries interactively or in batch.
 
-To run SQL locally, without a running server, use [`serenedb shell`](./serenedb-shell.md) instead. Both speak the same [SQL dialect](./serenedb-shell.md#sql-dialect).
+The server it connects to is [`serened`](./serened.mdx), which `serened ./data` starts. To run SQL locally, without a running server, use [`serenedb shell`](./serenedb-shell.md) instead. Both speak the same [SQL dialect](./serenedb-shell.md#sql-dialect).
 
 ## Connect
 
 ```sh
-serenedb psql -h localhost -p 7890 -d postgres
+serenedb psql -h localhost -p 7890 -U postgres -d postgres
 ```
 
 :::note
@@ -47,7 +47,7 @@ The bootstrap superuser `postgres` connects locally without a password; other ro
 Use `-c` to run one statement and exit:
 
 ```sh
-serenedb psql -h localhost -p 7890 -d postgres -c "SELECT 1 + 1 AS sum;"
+serenedb psql -h localhost -p 7890 -U postgres -d postgres -c "SELECT 1 + 1 AS sum;"
 ```
 
 ```text
@@ -72,7 +72,7 @@ serenedb psql -h localhost -p 7890 -d postgres -c "SELECT 1 + 1 AS sum;"
 Expanded output:
 
 ```sh
-serenedb psql -h localhost -p 7890 -d postgres -x -c "SELECT 1 AS a, 2 AS b;"
+serenedb psql -h localhost -p 7890 -U postgres -d postgres -x -c "SELECT 1 AS a, 2 AS b;"
 ```
 
 ```text
@@ -84,7 +84,7 @@ b | 2
 Unaligned rows only, ready for a script to split:
 
 ```sh
-serenedb psql -h localhost -p 7890 -d postgres -A -t -c "SELECT 1 AS a, 2 AS b;"
+serenedb psql -h localhost -p 7890 -U postgres -d postgres -A -t -c "SELECT 1 AS a, 2 AS b;"
 ```
 
 ```text
@@ -94,7 +94,7 @@ serenedb psql -h localhost -p 7890 -d postgres -A -t -c "SELECT 1 AS a, 2 AS b;"
 CSV quotes a value that holds the separator, a double quote or a line break, and an empty string, which a `NULL` (printed as nothing) is not:
 
 ```sh
-serenedb psql -h localhost -p 7890 -d postgres --csv -c "SELECT 'hello, world' AS msg;"
+serenedb psql -h localhost -p 7890 -U postgres -d postgres --csv -c "SELECT 'hello, world' AS msg;"
 ```
 
 ```text
@@ -106,7 +106,7 @@ msg
 
 | Option             | Values                                                                 | Description                                                                                       |
 | :----------------- | :--------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------ |
-| `format`           | `aligned`, `wrapped`, `unaligned`, `csv`, `html`, `latex` or a DuckDB mode | The output format. `wrapped` prints as `aligned`; `html`, `latex` and the DuckDB modes switch to DuckDB's rendering. |
+| `format`           | `aligned`, `wrapped`, `unaligned`, `csv`, `html`, `latex` or a shell mode | The output format. `wrapped` prints as `aligned`; `html`, `latex` and the shell modes switch to the shell's own rendering. |
 | `border`           | `0`, `1`, `2`                                                          | The lines between and around the columns of the aligned table, `1` by default.                   |
 | `expanded` (`x`)   | `on`, `off`, `auto`                                                    | Expanded output; `auto` expands a result wider than the terminal.                                |
 | `tuples_only` (`t`) | `on`, `off`                                                           | Rows only.                                                                                        |
@@ -122,7 +122,7 @@ msg
 Without a value, `expanded`, `tuples_only`, `footer` and `pager` switch between on and off, and the other options print their value. `\pset` alone lists them all. On the command line, an unknown option or value prints a warning and is ignored.
 
 ```sh
-serenedb psql -h localhost -p 7890 -d postgres -P border=2 -c "SELECT 5 AS v;"
+serenedb psql -h localhost -p 7890 -U postgres -d postgres -P border=2 -c "SELECT 5 AS v;"
 ```
 
 ```text
@@ -134,14 +134,14 @@ serenedb psql -h localhost -p 7890 -d postgres -P border=2 -c "SELECT 5 AS v;"
 (1 row)
 ```
 
-`.mode duckbox`, `-P format=box` or any other [DuckDB output mode](./serenedb-shell.md#output-modes) switches to DuckDB's rendering.
+`.mode duckbox`, `-P format=box` or any other [shell output mode](./serenedb-shell.md#output-modes) switches to the shell's own rendering.
 
 ## Browsing the documentation
 
 `.docs` renders this documentation set inside the client, exactly as it does in [`serenedb shell`](./serenedb-shell.md#browsing-the-documentation) — same arguments, same output. The pages come from the index compiled into the `serenedb` binary rather than from the server, so a newer client shows its own documentation when connected to an older server. That holds for `--search` too: it ranks in-process and never queries the connected server.
 
 ```sh
-serenedb psql -h localhost -p 7890 -d postgres -c ".docs BM25"
+serenedb psql -h localhost -p 7890 -U postgres -d postgres -c ".docs BM25"
 ```
 
 The [`sdb_docs` tables and functions](../sql/functions/docs.md) answer from that same
@@ -150,7 +150,7 @@ the server's copy instead, the version that server actually runs, pass the query
 through `postgres_query` with the database you connected to:
 
 ```sh
-serenedb psql -h localhost -p 7890 -d postgres -c "SELECT path, title FROM postgres_query('postgres', 'SELECT path, title FROM sdb_docs.search(''vacuum'', 5)')"
+serenedb psql -h localhost -p 7890 -U postgres -d postgres -c "SELECT path, title FROM postgres_query('postgres', 'SELECT path, title FROM sdb_docs.search(''vacuum'', 5)')"
 ```
 
 ## Dot and backslash commands
@@ -198,26 +198,26 @@ The default output is psql's aligned table, see [Output formats](#output-formats
 | `-0`, `--record-separator-zero` | Zero byte as the record separator for unaligned output   |
 | `-o`, `--output=FILENAME`       | Send query results to a file                             |
 | `-P`, `--pset=VAR[=ARG]`        | Set a printing option, as [`\pset`](#output-formats) does |
-| `--MODE`                        | Switch to a DuckDB output mode (`box`, `duckbox`, `json`, `markdown`, `line`, …) |
+| `--MODE`                        | Switch to a shell output mode (`box`, `duckbox`, `json`, `markdown`, `line`, …) |
 
 ## Examples
 
 List the databases on the server:
 
 ```sh
-serenedb psql -h localhost -p 7890 -l
+serenedb psql -h localhost -p 7890 -U postgres -l
 ```
 
 Run a SQL script and exit:
 
 ```sh
-serenedb psql -h localhost -p 7890 -d postgres -f schema.sql
+serenedb psql -h localhost -p 7890 -U postgres -d postgres -f schema.sql
 ```
 
 Export a query result as CSV:
 
 ```sh
-serenedb psql -h localhost -p 7890 -d postgres --csv -c "SELECT 'a' AS x, 1 AS y;"
+serenedb psql -h localhost -p 7890 -U postgres -d postgres --csv -c "SELECT 'a' AS x, 1 AS y;"
 ```
 
 ```text
@@ -228,5 +228,5 @@ a,1
 Run a script as a single transaction, writing the output to a file:
 
 ```sh
-serenedb psql -h localhost -p 7890 -d postgres -1 -f migrate.sql -o result.txt
+serenedb psql -h localhost -p 7890 -U postgres -d postgres -1 -f migrate.sql -o result.txt
 ```

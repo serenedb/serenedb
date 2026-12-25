@@ -6,7 +6,6 @@ add_library_unity(
   OBJECT
   arrow.cpp
   arrow_conversion.cpp
-  checkpoint.cpp
   glob.cpp
   query_function.cpp
   range.cpp

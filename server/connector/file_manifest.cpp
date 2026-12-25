@@ -71,21 +71,14 @@ void FillFileIdentity(duckdb::ClientContext& context,
                       const duckdb::OpenFileInfo& file,
                       search::FileManifestEntry& entry) {
   if (const auto& ext = file.extended_info) {
-    const auto find = [&](const char* name) -> const duckdb::Value* {
-      auto it = ext->options.find(name);
-      return it != ext->options.end() && !it->second.IsNull() ? &it->second
-                                                              : nullptr;
-    };
-    if (const auto* etag = find("etag")) {
-      entry.etag = duckdb::StringValue::Get(*etag);
+    if (ext->etag) {
+      entry.etag = *ext->etag;
       if (!entry.etag.empty()) {
         return;
       }
     }
-    if (const auto* mtime = find("last_modified")) {
-      entry.mtime_micros = mtime->DefaultCastAs(duckdb::LogicalType::TIMESTAMP)
-                             .GetValue<duckdb::timestamp_t>()
-                             .value;
+    if (ext->last_modified) {
+      entry.mtime_micros = ext->last_modified->value;
       return;
     }
   }

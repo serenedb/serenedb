@@ -42,8 +42,6 @@ public:
 	bool temporary;
 	//! Whether or not the entry is an internal entry
 	bool internal;
-	//! The name of the extension that registered this entry (empty for core entries)
-	Identifier extension_name;
 	//! The SQL string of the CREATE statement
 	std::string sql;
 	//! The inherent dependencies of the created entry

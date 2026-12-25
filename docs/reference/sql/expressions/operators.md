@@ -3,8 +3,9 @@ redirect_from:
     - /docs/sql/expressions/comparison_operators
     - /docs/sql/expressions/logical_operators
     - /docs/sql/expressions/in
-title: "Operators: comparisons, BETWEEN, IN, AND, OR and NOT"
-description: "Compare values with comparison operators and BETWEEN, test membership with IN, ANY and ALL, and combine conditions with AND, OR and NOT. Shows what each operator returns for NULL."
+title: "SQL comparison and logical operators"
+sidebar_label: Operators
+description: "Comparison operators, BETWEEN, IN, ANY/ALL and the logical operators AND, OR and NOT, with what each returns when a value is NULL."
 sidebar_position: 1
 split: headings
 ---
@@ -210,16 +211,18 @@ Operators with a higher precedence apply first. From the highest to the lowest:
 | Precedence | Operators |
 | --- | --- |
 | 1 | `::` |
-| 2 | `^` and `**` |
-| 3 | `*`, `/`, `//` and `%` |
-| 4 | `+` and `-` |
-| 5 | Other operators, such as text concatenation and `@>` |
-| 6 | `BETWEEN`, `IN`, `LIKE`, `ILIKE` and `SIMILAR TO` |
-| 7 | `=`, `<>`, `<`, `<=`, `>` and `>=` |
-| 8 | `IS` tests, `ISNULL` and `NOTNULL` |
-| 9 | `NOT` |
-| 10 | `AND` |
-| 11 | `OR` |
+| 2 | `COLLATE` |
+| 3 | `AT TIME ZONE` |
+| 4 | `^` and `**` |
+| 5 | `*`, `/`, `//` and `%` |
+| 6 | `+` and `-` |
+| 7 | Other operators, such as text concatenation and `@>` |
+| 8 | `BETWEEN`, `IN`, `LIKE`, `ILIKE` and `SIMILAR TO` |
+| 9 | `=`, `<>`, `<`, `<=`, `>` and `>=` |
+| 10 | `IS` tests, `ISNULL` and `NOTNULL` |
+| 11 | `NOT` |
+| 12 | `AND` |
+| 13 | `OR` |
 
 Arithmetic operators of the same precedence apply from left to right. In this example, `AND` applies before `OR`, and a comparison before `NOT`:
 

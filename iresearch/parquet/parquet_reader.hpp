@@ -20,8 +20,6 @@
 #include "iresearch/common/helper.hpp"
 #include "iresearch/storage/external_file_cache/caching_file_system.hpp"
 #include "iresearch/common/common.hpp"
-#include "iresearch/common/encryption_functions.hpp"
-#include "iresearch/common/encryption_state.hpp"
 #include "iresearch/common/exception.hpp"
 #include <absl/synchronization/mutex.h>
 #include "iresearch/common/multi_file/base_file_reader.hpp"
@@ -74,7 +72,6 @@ class ParquetEncryptionConfig;
 class ParquetReader;
 class DataChunk;
 class Deserializer;
-class EncryptionUtil;
 enum class ParquetIntervalBloomFilterVersion : uint8_t;
 class PhysicalOperator;
 class Serializer;
@@ -276,7 +273,6 @@ struct ParquetOptions {
 	explicit ParquetOptions(ClientContext &context);
 
 	bool binary_as_string = false;
-	bool variant_legacy_encoding = false;
 	std::shared_ptr<ParquetEncryptionConfig> encryption_config;
 
 	idx_t explicit_cardinality = 0;
@@ -331,7 +327,6 @@ public:
 	std::shared_ptr<ParquetFileMetadataCache> metadata;
 	ParquetOptions parquet_options;
 	std::unique_ptr<ParquetColumnSchema> root_schema;
-	std::shared_ptr<EncryptionUtil> encryption_util;
 	bool can_use_metadata_statistics = false;
 	//! How many rows have been read from this file
 	std::atomic<idx_t> rows_read {0};
@@ -390,8 +385,7 @@ public:
 	}
 
 	//! The statistics of a virtual column of a file, read from its metadata
-	static std::unique_ptr<BaseStatistics> ReadVirtualColumnStatistics(ClientContext &context,
-	                                                              const ParquetOptions &parquet_options,
+	static std::unique_ptr<BaseStatistics> ReadVirtualColumnStatistics(const ParquetOptions &parquet_options,
 	                                                              const std::shared_ptr<ParquetFileMetadataCache> &metadata,
 	                                                              column_t virtual_column_id);
 
@@ -471,17 +465,14 @@ private:
 
 	MultiFileColumnDefinition ParseColumnDefinition(const duckdb_parquet::FileMetaData &file_meta_data,
 	                                                ParquetColumnSchema &element);
-	std::unique_ptr<AdditionalAuthenticatedData> GenerateAAD(uint8_t module_type, uint16_t row_group_ordinal,
-	                                                    uint16_t column_ordinal, uint16_t page_ordinal) const;
 	optional_ptr<const BaseStatistics> GetVariantStats(const ParquetColumnSchema &schema) const;
-	//! Open a file handle for scanning, resolving the open flags from the prefetch mode
-	std::unique_ptr<CachingFileHandle> OpenScanHandle(ClientContext &context) const;
+	std::shared_ptr<CachingFileHandle> OpenScanHandle(ClientContext &context) const;
 
 private:
-	std::unique_ptr<CachingFileHandle> file_handle;
+	std::shared_ptr<CachingFileHandle> file_handle;
 	//! Scan handle pre-opened by PrepareReadAhead while the file was opened, adopted by the first InitializeScan
 	mutable absl::Mutex prewarm_lock;
-	mutable std::unique_ptr<CachingFileHandle> prewarmed_scan_handle;
+	mutable std::shared_ptr<CachingFileHandle> prewarmed_scan_handle;
 	//! Scan handle shared by all scan states of this reader
 	mutable std::shared_ptr<CachingFileHandle> shared_scan_handle;
 	mutable absl::Mutex variant_stats_lock;

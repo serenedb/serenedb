@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3080
 show-column-names false
 control comparemode duckdb
 
@@ -34,8 +33,9 @@ SELECT md_section_breadcrumb(E'# Root\n\n## Branch A\n\n### Leaf A1\n\n## Branch
 ----
 Root > Branch A > Leaf A1
 
+# serened's sdb_functions() lists the functions of every database, its own built-in ones too: the filter keeps the test's database
 query
-SELECT function_name, description FROM sdb_functions() WHERE function_name IN ('md_section_breadcrumb', 'md_valid') ORDER BY function_name;
+SELECT function_name, description FROM sdb_functions() WHERE database_name = current_database() AND function_name IN ('md_section_breadcrumb', 'md_valid') ORDER BY function_name;
 ----
 md_section_breadcrumb	The titles from the top-level section down to the section with this id in the Markdown document, joined by ' > '.
 md_valid	False for an empty string and true for any other: every text is a valid CommonMark document.

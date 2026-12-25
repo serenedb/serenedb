@@ -30,6 +30,7 @@ class BufferHandle;
 class BufferManager;
 class DatabaseInstance;
 class BlockHandle;
+class InterruptListeners;
 struct EvictionQueue;
 
 using BlockLock = std::unique_lock<absl::Mutex>;
@@ -93,6 +94,9 @@ public:
 	//! Locks the memory block.
 	BlockLock GetLock() {
 		return BlockLock(lock);
+	}
+	BlockLock TryGetLock() {
+		return BlockLock(lock, std::try_to_lock);
 	}
 	//! Verification-only: ensure that the lock matches this memory's lock.
 	void VerifyMutex(BlockLock &l) const {
@@ -165,6 +169,10 @@ public:
 		return loading.load(std::memory_order_acquire) != 0;
 	}
 	void WaitForLoad();
+	//! Waits until the block is not loading: false when [interrupts] fire first
+	bool WaitForLoad(InterruptListeners *interrupts);
+	//! Wakes the waits on the block's load so that each checks its interrupt again
+	void Kick();
 	void FinishLoad();
 	//! Adds a reader without the block lock, if the block is loaded.
 	bool TryPinLoaded() {
@@ -188,8 +196,11 @@ public:
 		VerifyMutex(l);
 		if (readers.fetch_or(ORPHANED, std::memory_order_seq_cst) & READERS) {
 			orphan_owner = self;
+		} else {
+			Release(l);
 		}
 	}
+	void Release(BlockLock &l);
 	//! Hands over the memory's ownership of itself, taken by the last reader of an orphaned block.
 	std::shared_ptr<BlockMemory> TakeOrphanOwner(BlockLock &l) {
 		VerifyMutex(l);
@@ -240,9 +251,9 @@ public:
 	bool TakeReferenced() {
 		return referenced.load(std::memory_order_relaxed) && referenced.exchange(false, std::memory_order_relaxed);
 	}
-	//! Whether the block is loaded and nobody pins it, read without the block lock.
+	//! Whether the block is loaded, has its handle and nobody pins it, read without the block lock.
 	bool IsUnpinnedAndLoaded() const {
-		return (readers.load(std::memory_order_relaxed) & (READERS | LOADED)) == LOADED;
+		return (readers.load(std::memory_order_relaxed) & (READERS | LOADED | ORPHANED)) == LOADED;
 	}
 	//! Set the buffer destruction policy.
 	void SetDestroyBufferUpon(DestroyBufferUpon destroy_buffer_upon_p) {
@@ -339,6 +350,8 @@ private:
 	std::atomic<bool> referenced {false};
 	static constexpr uint8_t CLAIMED = 1;
 	static constexpr uint8_t AWAITED = 2;
+	//! Added to an awaited load word by each Kick, whose bits above AWAITED count kicks
+	static constexpr uint8_t KICKED = 4;
 	std::atomic<uint8_t> loading {0};
 	//! The file buffer type.
 	const FileBufferType buffer_type;

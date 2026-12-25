@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3045
 show-column-names false
 control comparemode duckdb
 
@@ -21,12 +20,15 @@ select cast('2020-01-01T15:00:00+0000'::timestamptz as timestamp)
 statement ok
 set disable_timestamptz_casts=true;
 
-query
+# serened always links ICU, so the setting disables the cast, as the file's any/duck part checks
+statement error
 select cast('2020-01-01T00:00:00'::timestamp as timestamptz)
 ----
-2020-01-01 00:00:00+00
+db error: ERROR: Casting from TIMESTAMP to TIMESTAMP WITH TIME ZONE without an explicit time zone has been disabled  - use "AT TIME ZONE ..."
 
-query
+
+# as above
+statement error
 select cast('2020-01-01T15:00:00+0000'::timestamptz as timestamp)
 ----
-2020-01-01 15:00:00
+db error: ERROR: Casting from TIMESTAMP WITH TIME ZONE to TIMESTAMP without an explicit time zone has been disabled  - use "AT TIME ZONE ..."

@@ -1,0 +1,46 @@
+control substitution on
+
+# description: Test that verifies that the CSV has long lines and properly errors that
+
+statement ok
+CREATE TABLE T1 (name VARCHAR);
+
+foreach header true false
+
+# serened's COPY takes COMPRESSION and the options of read_csv, which PostgreSQL's COPY refuses, and fails on the long line as DuckDB's own test expects
+statement error
+COPY T1(name) from '${TEST_RESOURCES}/duckdb/data/csv/line_too_long.csv.gz' (DELIMITER ',', HEADER ${header} , COMPRESSION gzip, ALLOW_QUOTED_NULLS false);
+----
+db error: ERROR: CSV Error on Line: 1
+Original Line: <slt:ignore>
+Maximum line size of 2000000 bytes exceeded. Actual Size:2097162 bytes.
+
+Possible Solution: Change the maximum length size, e.g., max_line_size=2097164
+<slt:ignore>
+
+
+# as above
+statement error
+COPY T1(name) from '${TEST_RESOURCES}/duckdb/data/csv/line_too_long_with_newline.csv.gz' (DELIMITER ',', HEADER ${header} , COMPRESSION gzip, ALLOW_QUOTED_NULLS false);
+----
+db error: ERROR: CSV Error on Line: 1
+Original Line: <slt:ignore>
+Maximum line size of 2000000 bytes exceeded. Actual Size:2097163 bytes.
+
+Possible Solution: Change the maximum length size, e.g., max_line_size=2097165
+<slt:ignore>
+
+
+# as above
+statement error
+COPY T1(name) from '${TEST_RESOURCES}/duckdb/data/csv/multiple_line_too_long.csv.gz' (DELIMITER ',', HEADER ${header} , COMPRESSION gzip, ALLOW_QUOTED_NULLS false);
+----
+db error: ERROR: CSV Error on Line: 1
+Original Line: <slt:ignore>
+Maximum line size of 2000000 bytes exceeded. Actual Size:2097163 bytes.
+
+Possible Solution: Change the maximum length size, e.g., max_line_size=2097165
+<slt:ignore>
+
+
+endloop

@@ -50,7 +50,7 @@ PhysicalAsOfJoin::PhysicalAsOfJoin(PhysicalPlan &physical_plan, LogicalCompariso
 			break;
 		case ExpressionType::COMPARE_EQUAL:
 			null_sensitive.emplace_back(join_key_idx);
-			DUCKDB_EXPLICIT_FALLTHROUGH;
+			[[fallthrough]];
 		case ExpressionType::COMPARE_NOT_DISTINCT_FROM:
 			lhs_partitions.emplace_back(std::move(left_cond));
 			rhs_partitions.emplace_back(std::move(right_cond));
@@ -317,11 +317,11 @@ public:
 		return count - scanned;
 	}
 	idx_t NextSize() const {
-		return MinValue<idx_t>(Remaining(), STANDARD_VECTOR_SIZE);
+		return std::min<idx_t>(Remaining(), STANDARD_VECTOR_SIZE);
 	}
 	void SeekBlock(idx_t block_idx) {
 		chunk_idx = block_idx;
-		base = MinValue<idx_t>(chunk_idx * STANDARD_VECTOR_SIZE, count);
+		base = std::min<idx_t>(chunk_idx * STANDARD_VECTOR_SIZE, count);
 		scanned = base;
 	}
 	inline void SeekRow(idx_t row_idx) {
@@ -437,15 +437,17 @@ public:
 
 	//! The maximum number of chunks that we will scan for each state
 	idx_t MaximumChunks() const {
-		return MaxValue(LeftChunks(), RightChunks());
+		return std::max(LeftChunks(), RightChunks());
 	}
 
 	//! Try to move to the next stage
 	bool TryPrepareNextStage();
 	//! Try to get another task for this group
 	bool TryNextTask(AsOfSourceTask &task);
-	//! Finish the given task. Returns true if there are no more tasks.
-	bool FinishTask(AsOfSourceTask &task);
+	//! The left and right runs that no task needs any more
+	using FinishedRuns = std::array<HashGroupPtr, 2>;
+	//! Finish the given task, handing over the runs it was the last to need. Returns true if there are no more tasks.
+	bool FinishTask(AsOfSourceTask &task, FinishedRuns &finished_runs);
 
 	//! The parent operator
 	const PhysicalAsOfJoin &op;
@@ -553,7 +555,13 @@ bool AsOfHashGroup::TryPrepareNextStage() {
 		break;
 	case AsOfJoinSourceStage::GET:
 		if (gotten >= stage_tasks[size_t(stage)]) {
-			stage = AsOfJoinSourceStage::LEFT;
+			if (stage_tasks[size_t(AsOfJoinSourceStage::LEFT)]) {
+				stage = AsOfJoinSourceStage::LEFT;
+			} else if (stage_tasks[size_t(AsOfJoinSourceStage::RIGHT)]) {
+				stage = AsOfJoinSourceStage::RIGHT;
+			} else {
+				stage = AsOfJoinSourceStage::DONE;
+			}
 			return true;
 		}
 		break;
@@ -603,13 +611,13 @@ bool AsOfHashGroup::TryNextTask(AsOfSourceTask &task) {
 	case AsOfJoinSourceStage::SORT:
 		task.begin_idx = task.thread_idx * per_thread;
 		task.max_idx = LeftChunks() + RightChunks();
-		task.end_idx = MinValue<idx_t>(task.begin_idx + per_thread, task.max_idx);
+		task.end_idx = std::min<idx_t>(task.begin_idx + per_thread, task.max_idx);
 		break;
 	case AsOfJoinSourceStage::MATERIALIZE:
 		if (!left_group || !right_group) {
 			task.begin_idx = task.thread_idx * per_thread;
 			task.max_idx = LeftChunks() + RightChunks();
-			task.end_idx = MinValue<idx_t>(task.begin_idx + per_thread, task.max_idx);
+			task.end_idx = std::min<idx_t>(task.begin_idx + per_thread, task.max_idx);
 		}
 		break;
 	case AsOfJoinSourceStage::GET:
@@ -621,14 +629,14 @@ bool AsOfHashGroup::TryNextTask(AsOfSourceTask &task) {
 		if (left_group) {
 			task.begin_idx = task.thread_idx * per_thread;
 			task.max_idx = LeftChunks();
-			task.end_idx = MinValue<idx_t>(task.begin_idx + per_thread, task.max_idx);
+			task.end_idx = std::min<idx_t>(task.begin_idx + per_thread, task.max_idx);
 		}
 		break;
 	case AsOfJoinSourceStage::RIGHT:
 		if (right_group) {
 			task.begin_idx = task.thread_idx * per_thread;
 			task.max_idx = RightChunks();
-			task.end_idx = MinValue<idx_t>(task.begin_idx + per_thread, task.max_idx);
+			task.end_idx = std::min<idx_t>(task.begin_idx + per_thread, task.max_idx);
 		}
 		break;
 	case AsOfJoinSourceStage::INIT:
@@ -641,7 +649,7 @@ bool AsOfHashGroup::TryNextTask(AsOfSourceTask &task) {
 	return true;
 }
 
-bool AsOfHashGroup::FinishTask(AsOfSourceTask &task) {
+bool AsOfHashGroup::FinishTask(AsOfSourceTask &task, FinishedRuns &finished_runs) {
 	//	Inside the lock
 	switch (task.stage) {
 	case AsOfJoinSourceStage::SORT:
@@ -650,15 +658,15 @@ bool AsOfHashGroup::FinishTask(AsOfSourceTask &task) {
 		break;
 	case AsOfJoinSourceStage::LEFT:
 		if (left_completed >= stage_tasks[size_t(task.stage)]) {
-			left_group.reset();
+			finished_runs[0] = std::move(left_group);
 			if (!IsRightOuter()) {
-				right_group.reset();
+				finished_runs[1] = std::move(right_group);
 			}
 		}
 		break;
 	case AsOfJoinSourceStage::RIGHT:
 		if (right_completed >= stage_tasks[size_t(task.stage)]) {
-			right_group.reset();
+			finished_runs[1] = std::move(right_group);
 		}
 		break;
 	case AsOfJoinSourceStage::INIT:
@@ -666,7 +674,7 @@ bool AsOfHashGroup::FinishTask(AsOfSourceTask &task) {
 		break;
 	}
 
-	return (materialized + gotten + left_completed + right_completed) >= GetTaskCount();
+	return (sorted + materialized + gotten + left_completed + right_completed) >= GetTaskCount();
 }
 
 class AsOfLocalSourceState;
@@ -692,7 +700,9 @@ public:
 
 	//! Finish the current task (if any), advance the stages of the active groups and try to get the next task.
 	//! Runs under the lock so that a caller can decide to block on failure without missing an unblock.
-	bool TryNextTaskLocked(TaskPtr &task, Task &task_local) ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
+	//! The caller frees the finished runs once it has released the lock.
+	bool TryNextTaskLocked(TaskPtr &task, Task &task_local, AsOfHashGroup::FinishedRuns &finished_runs)
+	    ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
 
 	//! The parent operator
 	const PhysicalAsOfJoin &op;
@@ -725,8 +735,8 @@ public:
 protected:
 	//! Build task list
 	void CreateTaskList(ClientContext &client);
-	//! Finish a task
-	void FinishTask(TaskPtr task);
+	//! Finish a task, handing over the runs it was the last to need
+	void FinishTask(TaskPtr task, AsOfHashGroup::FinishedRuns &finished_runs);
 };
 
 AsOfGlobalSourceState::AsOfGlobalSourceState(ClientContext &client, const PhysicalAsOfJoin &op)
@@ -750,7 +760,7 @@ AsOfGlobalSourceState::AsOfGlobalSourceState(ClientContext &client, const Physic
 	//	Pivot into AsOfHashGroups using the unified partition key set.
 	auto &lhs_groups = child_groups[0];
 	auto &rhs_groups = child_groups[1];
-	const auto group_count = MaxValue<idx_t>(lhs_groups.size(), rhs_groups.size());
+	const auto group_count = std::max<idx_t>(lhs_groups.size(), rhs_groups.size());
 	for (idx_t bin_idx = 0; bin_idx < group_count; ++bin_idx) {
 		ChunkRow lhs_stats;
 		if (bin_idx < lhs_groups.size()) {
@@ -863,13 +873,17 @@ struct SortKeyPrefixComparison {
 					lhs_width = 1 + strlen(lhs_ptr);
 					rhs_width = 1 + strlen(rhs_ptr);
 				}
-				cmp = memcmp(lhs_ptr, rhs_ptr, MinValue<idx_t>(lhs_width, rhs_width));
+				cmp = memcmp(lhs_ptr, rhs_ptr, std::min<idx_t>(lhs_width, rhs_width));
 				break;
 			case SortKeyPrefixComparisonType::NESTED:
 				decoded.Reset();
-				lhs_width = CreateSortKeyHelpers::DecodeSortKey(lhs_key, vec, 0, modifiers);
-				rhs_width = CreateSortKeyHelpers::DecodeSortKey(rhs_key, vec, 1, modifiers);
-				cmp = memcmp(lhs_ptr, rhs_ptr, MinValue<idx_t>(lhs_width, rhs_width));
+				lhs_width = CreateSortKeyHelpers::DecodeSortKey(
+				    string_t(lhs_ptr, UnsafeNumericCast<uint32_t>(lhs_key.GetData() + lhs_key.GetSize() - lhs_ptr)),
+				    vec, 0, modifiers);
+				rhs_width = CreateSortKeyHelpers::DecodeSortKey(
+				    string_t(rhs_ptr, UnsafeNumericCast<uint32_t>(rhs_key.GetData() + rhs_key.GetSize() - rhs_ptr)),
+				    vec, 1, modifiers);
+				cmp = memcmp(lhs_ptr, rhs_ptr, std::min<idx_t>(lhs_width, rhs_width));
 				if (!cmp) {
 					cmp = (rhs_width < lhs_width) - (lhs_width < rhs_width);
 				}
@@ -1023,14 +1037,14 @@ AsOfProbeBuffer::AsOfProbeBuffer(ClientContext &client, const PhysicalAsOfJoin &
 		prefix_types.emplace_back(type);
 		SortKeyPrefixComparisonColumn col;
 		col.size = DConstants::INVALID_INDEX;
-		switch (type.id()) {
-		case LogicalTypeId::VARCHAR:
-		case LogicalTypeId::BLOB:
-			col.type = SortKeyPrefixComparisonType::VARCHAR;
+		switch (type.InternalType()) {
+		case PhysicalType::VARCHAR:
+			col.type = type.id() == LogicalTypeId::VARCHAR ? SortKeyPrefixComparisonType::VARCHAR
+			                                               : SortKeyPrefixComparisonType::NESTED;
 			break;
-		case LogicalTypeId::STRUCT:
-		case LogicalTypeId::LIST:
-		case LogicalTypeId::ARRAY:
+		case PhysicalType::STRUCT:
+		case PhysicalType::LIST:
+		case PhysicalType::ARRAY:
 			col.type = SortKeyPrefixComparisonType::NESTED;
 			break;
 		default:
@@ -1128,11 +1142,7 @@ void AsOfProbeBuffer::ScanLeft() {
 }
 
 void AsOfProbeBuffer::EndLeftScan() {
-	if (task->stage != AsOfJoinSourceStage::LEFT) {
-		return;
-	}
-	task->stage = AsOfJoinSourceStage::DONE;
-
+	D_ASSERT(task->stage == AsOfJoinSourceStage::LEFT);
 	D_ASSERT(asof_hash_group);
 	asof_hash_group->left_completed++;
 
@@ -1189,7 +1199,7 @@ void AsOfProbeBuffer::ResolveJoin(idx_t *matches) {
 		//	Binary search for the first non-matching value using radix iterators
 		//	The previous value (which we know exists) is the match
 		auto first = begin + bound / 2;
-		auto last = MinValue<idx_t>(begin + bound, right_group->Count());
+		auto last = std::min<idx_t>(begin + bound, right_group->Count());
 		while (first < last) {
 			const auto mid = first + (last - first) / 2;
 			if (Compare(right_key[mid], left_key[left_pos], strict)) {
@@ -1467,7 +1477,7 @@ std::unique_ptr<LocalSourceState> PhysicalAsOfJoin::GetLocalSourceState(Executio
 	return std::make_unique<AsOfLocalSourceState>(context, gsource, *this);
 }
 
-void AsOfGlobalSourceState::FinishTask(TaskPtr task) {
+void AsOfGlobalSourceState::FinishTask(TaskPtr task, AsOfHashGroup::FinishedRuns &finished_runs) {
 	//	Inside the lock
 	if (!task) {
 		return;
@@ -1479,7 +1489,7 @@ void AsOfGlobalSourceState::FinishTask(TaskPtr task) {
 	auto &finished_hash_group = asof_groups[group_idx];
 	D_ASSERT(finished_hash_group);
 
-	if (finished_hash_group->FinishTask(*task)) {
+	if (finished_hash_group->FinishTask(*task, finished_runs)) {
 		//	Remove it from the active groups
 		std::erase(active_groups, group_idx);
 	}
@@ -1536,8 +1546,9 @@ void AsOfLocalSourceState::InitializeTask() {
 	}
 }
 
-bool AsOfGlobalSourceState::TryNextTaskLocked(TaskPtr &task, Task &task_local) {
-	FinishTask(task);
+bool AsOfGlobalSourceState::TryNextTaskLocked(TaskPtr &task, Task &task_local,
+                                              AsOfHashGroup::FinishedRuns &finished_runs) {
+	FinishTask(task, finished_runs);
 	task = nullptr;
 
 	if (!HasMoreTasks()) {
@@ -1560,17 +1571,13 @@ bool AsOfGlobalSourceState::TryNextTaskLocked(TaskPtr &task, Task &task_local) {
 	//	All active groups are busy or blocked, so start the next one (if any)
 	while (next_group < partition_blocks.size()) {
 		const auto group_idx = partition_blocks[next_group++].second;
-		active_groups.emplace_back(group_idx);
-
 		auto &asof_group = asof_groups[group_idx];
-		if (asof_group->TryPrepareNextStage()) {
-			UnblockTasks();
-		}
 		if (!asof_group->TryNextTask(task_local)) {
 			//	Group has no tasks (empty?)
 			continue;
 		}
 
+		active_groups.emplace_back(group_idx);
 		task = task_local;
 		++started;
 		return true;
@@ -1683,9 +1690,10 @@ SourceResultType PhysicalAsOfJoin::GetDataInternal(ExecutionContext &context, Da
 				// one, all under a single acquisition of the lock: the decision to block has to be made under the
 				// same lock as the failed search, or the unblock could slip in between and no one would ever wake
 				// this task up again.
+				AsOfHashGroup::FinishedRuns finished_runs;
 				absl::MutexLock guard(gsource.lock);
 				lsource.FinishTask();
-				if (!gsource.TryNextTaskLocked(lsource.task, lsource.task_local)) {
+				if (!gsource.TryNextTaskLocked(lsource.task, lsource.task_local, finished_runs)) {
 					if (!gsource.HasMoreTasks()) {
 						// no more tasks - exit
 						gsource.UnblockTasks();

@@ -25,6 +25,7 @@
 #include "iresearch/parser/parsed_data/alter_table_info.hpp"
 #include "iresearch/parser/parsed_data/create_role_info.hpp"
 #include "iresearch/parser/parsed_data/create_table_info.hpp"
+#include "iresearch/parser/parsed_data/create_type_info.hpp"
 #include "iresearch/parser/parsed_data/drop_info.hpp"
 #include "iresearch/parser/role_spec.hpp"
 #include "iresearch/parser/tableref/match_recognize_ref.hpp"
@@ -51,6 +52,8 @@
 #include <absl/container/inlined_vector.h>
 #include <absl/functional/function_ref.h>
 
+#include <span>
+
 //! fwd declare
 namespace duckdb_re2 {
 class RE2;
@@ -76,6 +79,7 @@ class LogicalGet;
 class LogicalUpdate;
 class CopyQueryNode;
 class LogicalVacuum;
+struct VacuumInfo;
 
 class ColumnList;
 struct DomainInfo;
@@ -362,6 +366,8 @@ public:
 	std::unique_ptr<BoundCreateTableInfo> BindCreateTableInfo(std::unique_ptr<CreateInfo> info, SchemaCatalogEntry &schema,
 	                                                     std::vector<std::unique_ptr<Expression>> &bound_defaults,
 	                                                     AlterBindMode bind_mode = AlterBindMode::BIND_ON_ALTER);
+	std::unique_ptr<CreateTypeInfo> BindCreateTypeInfo(std::unique_ptr<CreateInfo> info);
+	std::unique_ptr<CreateTypeInfo> BindCreateTypeInfo(std::unique_ptr<CreateInfo> info, SchemaCatalogEntry &schema);
 	static std::unique_ptr<BoundCreateTableInfo> BindCreateTableCheckpoint(std::unique_ptr<CreateInfo> info,
 	                                                                  SchemaCatalogEntry &schema);
 
@@ -591,7 +597,7 @@ public:
 	std::unique_ptr<LogicalOperator> UnionOperators(std::vector<std::unique_ptr<LogicalOperator>> nodes, idx_t column_count = 1,
 	                                           TableIndex table_index = TableIndex());
 
-	void SetSearchPath(const Catalog &catalog, const Identifier &schema);
+	void SetSearchPath(const SchemaCatalogEntry &schema);
 	void SetBodySearchPath(const Catalog &catalog, const Identifier &schema, bool as_owner);
 	static bool BindsBodiesAsOwner(const Catalog &catalog);
 
@@ -666,6 +672,11 @@ private:
 	BoundStatement Bind(PragmaStatement &stmt);
 	BoundStatement Bind(ExplainStatement &stmt);
 	BoundStatement Bind(VacuumStatement &stmt);
+	BoundStatement BindVacuumMaintenance(VacuumStatement &stmt);
+	BoundStatement Bind(ReindexStatement &stmt);
+	BoundStatement Bind(DiscardStatement &stmt);
+	BoundStatement Bind(CheckpointStatement &stmt);
+	BoundStatement Bind(ExecuteJobStatement &stmt);
 	BoundStatement Bind(CallStatement &stmt);
 	BoundStatement Bind(ExportStatement &stmt);
 	BoundStatement Bind(SetStatement &stmt);
@@ -774,8 +785,7 @@ private:
 
 	std::unique_ptr<SelectNode> BindPivot(PivotRef &expr, std::vector<std::unique_ptr<ParsedExpression>> all_columns);
 	std::unique_ptr<SelectNode> BindUnpivot(Binder &child_binder, PivotRef &expr,
-	                                   std::vector<std::unique_ptr<ParsedExpression>> all_columns,
-	                                   std::unique_ptr<ParsedExpression> &where_clause);
+	                                   std::vector<std::unique_ptr<ParsedExpression>> all_columns);
 	BoundStatement BindBoundPivot(PivotRef &expr);
 	void ExtractUnpivotEntries(Binder &child_binder, PivotColumnEntry &entry, std::vector<UnpivotEntry> &unpivot_entries);
 	void ExtractUnpivotColumnName(ParsedExpression &expr, std::vector<Identifier> &result);
@@ -867,9 +877,17 @@ private:
 	                          IndexVector<idx_t, PhysicalIndex> &column_index_map);
 	void TryReplaceDefaultExpression(std::unique_ptr<ParsedExpression> &expr, const TableCatalogEntry &table,
 	                                 const ColumnDefinition &column);
+	//! Unmaps the columns that are DEFAULT in every row, if the server fills them in
+	static void OmitRemoteDefaults(const TableCatalogEntry &table, const std::vector<LogicalIndex> &named_column_map,
+	                               std::span<const std::vector<std::unique_ptr<ParsedExpression>>> rows,
+	                               IndexVector<idx_t, PhysicalIndex> &column_index_map);
+	//! Drops the values of the unmapped columns and returns the mapped ones
+	static std::vector<PhysicalIndex> EraseOmitted(const IndexVector<idx_t, PhysicalIndex> &column_index_map,
+	                                               std::vector<std::unique_ptr<Expression>> &values);
 	void ExpandDefaultInValuesList(InsertQueryNode &node, TableCatalogEntry &table,
 	                               optional_ptr<ExpressionListRef> values_list,
-	                               const std::vector<LogicalIndex> &named_column_map);
+	                               const std::vector<LogicalIndex> &named_column_map,
+	                               IndexVector<idx_t, PhysicalIndex> &column_index_map);
 
 	std::unique_ptr<LogicalOperator> ResolveInputProjection(LogicalInsert &insert,
 	                                                   const IndexVector<idx_t, PhysicalIndex> &column_index_map,
@@ -894,7 +912,8 @@ private:
 	                const RelationChecks &target, bool inserts_checked);
 
 	std::unique_ptr<MergeIntoStatement> GenerateMergeInto(InsertQueryNode &node, TableCatalogEntry &table,
-	                                                 std::unique_ptr<TableRef> source);
+	                                                 std::unique_ptr<TableRef> source,
+	                                                 const IndexVector<idx_t, PhysicalIndex> &column_index_map);
 
 	static void CheckInsertColumnCountMismatch(idx_t expected_columns, idx_t result_columns, bool columns_provided,
 	                                           const Identifier &tname);

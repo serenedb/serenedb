@@ -13,6 +13,8 @@
 #include "iresearch/planner/table_filter.hpp"
 #include "iresearch/parquet/parquet_crypto.hpp"
 #include "iresearch/function/table_function.hpp"
+#include "iresearch/logging/log_type.hpp"
+#include "iresearch/logging/logger.hpp"
 #include "iresearch/common/assert.hpp"
 #include "iresearch/common/constants.hpp"
 #include "iresearch/common/exception.hpp"
@@ -118,20 +120,19 @@ static std::vector<ParquetMetadataCacheEntry> LoadMetadataCaches(ClientContext &
 
 //! The row groups of every file of the scan, taken from their cached metadata - empty unless all of it can be used
 static std::vector<PartitionStatistics>
-GetCachedPartitionStats(ClientContext &context, const std::vector<ParquetMetadataCacheEntry> &cached_metadata,
+GetCachedPartitionStats(const std::vector<ParquetMetadataCacheEntry> &cached_metadata,
                         const std::shared_ptr<ParquetEncryptionConfig> &encryption_config) {
 	std::vector<PartitionStatistics> result;
 	if (cached_metadata.empty()) {
 		// no cached metadata - bail
 		return result;
 	}
-	std::string encryption_key_hash;
-	optional_ptr<const std::string> encryption_key_hash_ptr;
+	ParquetFileMetadataCache::EncryptionKeyHash encryption_key_hash {};
+	optional_ptr<const ParquetFileMetadataCache::EncryptionKeyHash> encryption_key_hash_ptr;
 	// first check if all caches are valid and there are no deletes
 	for (auto &cache : cached_metadata) {
 		if (cache.metadata->IsEncrypted() && encryption_config && !encryption_key_hash_ptr) {
-			auto hash_util = context.db->GetMbedTLSUtil(false);
-			encryption_key_hash = ParquetFileMetadataCache::CreateEncryptionKeyHash(*encryption_config, *hash_util);
+			encryption_key_hash = ParquetFileMetadataCache::CreateEncryptionKeyHash(*encryption_config);
 			encryption_key_hash_ptr = encryption_key_hash;
 		}
 		if (!cache.metadata->CanUseMetadataStatistics(encryption_config, encryption_key_hash_ptr)) {
@@ -170,7 +171,7 @@ static std::vector<PartitionStatistics> ParquetMultiFileGetPartitionStats(Client
 	if (file_bind_data) {
 		encryption_config = ParquetScanFunction::GetFileOptions(*file_bind_data).encryption_config;
 	}
-	return GetCachedPartitionStats(context, LoadMetadataCaches(context, *bind_data.file_list), encryption_config);
+	return GetCachedPartitionStats(LoadMetadataCaches(context, *bind_data.file_list), encryption_config);
 }
 
 ParquetLookupCursor::ParquetLookupCursor(ClientContext &context, ParquetReader &reader,
@@ -243,7 +244,7 @@ void LookupRowGroup(ClientContext &context, ParquetReader &reader, ParquetReadGl
 	auto i = begin;
 	while (i < end) {
 		const auto vector_start = offset_of(i) / STANDARD_VECTOR_SIZE * STANDARD_VECTOR_SIZE;
-		const auto vector_end = MinValue<idx_t>(vector_start + STANDARD_VECTOR_SIZE, group_rows);
+		const auto vector_end = std::min<idx_t>(vector_start + STANDARD_VECTOR_SIZE, group_rows);
 		if (vector_start > scan_state.offset_in_group) {
 			reader.SkipRows(scan_state, vector_start - scan_state.offset_in_group);
 		}
@@ -312,7 +313,7 @@ void ParquetLookupRows(ClientContext &context, ParquetReader &reader, ParquetRea
 		i = end;
 	}
 	cursor.reader_lstate.scan_state.op = nullptr;
-	const auto workers = MinValue<idx_t>(ranges.size(), TaskScheduler::QueryThreads(context));
+	const auto workers = std::min<idx_t>(ranges.size(), TaskScheduler::QueryThreads(context));
 	if (workers <= 1) {
 		for (const auto &[group, begin, end] : ranges) {
 			LookupRowGroup(context, reader, reader_gstate, cursor, group, pks, begin, end, survivors, output);
@@ -461,6 +462,11 @@ AsyncResult ParquetReader::ScheduleIO(ClientContext &context, GlobalTableFunctio
 	auto read = scan_state.row_groups_read - read_before;
 	auto skipped = scan_state.row_groups_skipped - skipped_before;
 	gstate.total_row_groups_to_scan += read + skipped;
+	if (skipped != 0) {
+		FinishRowGroup(context, scan_state,
+		               Logger::Get(context).ShouldLog(ParquetPrefetchLogType::NAME, ParquetPrefetchLogType::LEVEL));
+		return SourceResultType::FINISHED;
+	}
 	return ScheduleRowGroupReads(scan_state, strategy);
 }
 

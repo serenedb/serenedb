@@ -84,7 +84,7 @@ The tables list the codes SereneDB returns, with the condition name of each code
 
 | Code | Name | Raised when |
 | --- | --- | --- |
-| `21000` | `cardinality_violation` | `INSERT ... ON CONFLICT DO UPDATE` or `MERGE` would change one row twice: `ON CONFLICT DO UPDATE command cannot affect row a second time` |
+| `21000` | `cardinality_violation` | `INSERT ... ON CONFLICT DO UPDATE` or `MERGE` would change one row twice: `ON CONFLICT DO UPDATE command cannot affect row a second time`. Also a subquery that is used as a value returns more than one row |
 
 ### Class 22: Data exception
 
@@ -294,7 +294,6 @@ Many messages differ from PostgreSQL's, so an error handler checks the code. The
 | A date that does not exist, such as `'2024-02-30'::DATE` | `22P02` | `22008` |
 | A cast of a value out of the target type's range, such as `99999999999::INTEGER` | `22P02` | `22003` |
 | `ln(0)` and `log10(0)` | `22003` | `2201E` |
-| A scalar subquery that returns more than one row | `22023` | `21000` |
 | `ADD COLUMN` of a column that exists, or a column named twice in `CREATE TABLE` | `42P01` | `42701` |
 | `CREATE FUNCTION` or `CREATE MACRO` of a function that exists | `42P01` | `42723` |
 | A second primary key in `CREATE TABLE` | `42601` | `42P16` |

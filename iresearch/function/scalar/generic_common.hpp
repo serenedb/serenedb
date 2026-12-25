@@ -21,6 +21,8 @@ struct ConstantOrNull {
 	static bool IsConstantOrNull(BoundFunctionExpression &expr, const Value &val);
 };
 
+[[noreturn]] void ThrowSecondSubqueryRow();
+
 struct ExportAggregateFunction {
 	static std::unique_ptr<BoundAggregateExpression> Bind(std::unique_ptr<BoundAggregateExpression> child_aggregate);
 	static void SetStateExport(BoundAggregateExpression &aggregate, LogicalType state_layout);

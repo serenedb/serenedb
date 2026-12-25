@@ -378,8 +378,8 @@ void PreventInlining::VisitExpression(std::unique_ptr<Expression> *expression) {
 
 	if (expr->GetExpressionClass() == ExpressionClass::BOUND_FUNCTION) {
 		auto &bound_function = expr->Cast<BoundFunctionExpression>();
-		// if we encounter the ErrorFun function, we still want to inline
-		if (bound_function.Function().GetName() != "error" && expr->IsVolatile()) {
+		const auto &name = bound_function.Function().GetName();
+		if (name != ErrorFun::Name && name != SecondSubqueryRowFun::Name && expr->IsVolatile()) {
 			prevent_inlining = true;
 		}
 		return;

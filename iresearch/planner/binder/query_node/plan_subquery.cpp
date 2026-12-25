@@ -289,7 +289,6 @@ static std::unique_ptr<Expression> PlanUncorrelatedSubquery(Binder &binder, Boun
 		aggr->AddChild(std::move(plan));
 		plan = std::move(aggr);
 
-		// CASE WHEN count > 1 THEN error('Scalar subquery can only return a single row') ELSE first_agg END
 		auto proj_index = binder.GenerateTableIndex();
 
 		auto first_ref = std::make_unique<BoundColumnRefExpression>(plan->expressions[0]->GetReturnType(),
@@ -301,11 +300,7 @@ static std::unique_ptr<Expression> PlanUncorrelatedSubquery(Binder &binder, Boun
 		auto count_check = BoundComparisonExpression::Create(ExpressionType::COMPARE_GREATERTHAN, std::move(count_ref),
 		                                                     std::move(constant_one));
 
-		std::vector<std::unique_ptr<Expression>> error_children;
-		error_children.push_back(std::make_unique<BoundConstantExpression>(
-		    Value("More than one row returned by a subquery used as an expression - scalar subqueries can only "
-		          "return a single row.")));
-		auto error_expr = BindBuiltinScalarFunction(binder.context, ErrorFun::Name, std::move(error_children));
+		auto error_expr = BindBuiltinScalarFunction(binder.context, SecondSubqueryRowFun::Name, {});
 		error_expr->SetReturnType(first_ref->GetReturnType());
 		auto case_expr =
 		    std::make_unique<BoundCaseExpression>(std::move(count_check), std::move(error_expr), std::move(first_ref));

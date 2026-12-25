@@ -22,6 +22,14 @@
         "type": "scalar_function"
     },
     {
+        "name": "__internal_second_subquery_row",
+        "struct": "SecondSubqueryRowFun",
+        "parameters": "",
+        "description": "",
+        "example": "",
+        "type": "scalar_function"
+    },
+    {
         "name": "nullif",
         "struct": "NullIfFun",
         "parameters": "a,b",

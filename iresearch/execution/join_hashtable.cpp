@@ -13,6 +13,7 @@
 #include "iresearch/execution/operator/join/join_filter_pushdown.hpp"
 #include "iresearch/execution/operator/join/physical_hash_join.hpp"
 #include "iresearch/execution/perfect_hash_join_table.hpp"
+#include "iresearch/function/scalar/generic_common.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/planner/expression/bound_aggregate_expression.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
@@ -2798,9 +2799,7 @@ void ScanStructure::NextSingleJoin(DataChunk &keys, DataChunk &probe_data, DataC
 		while (this->count > 0) {
 			idx_t match_count = ResolvePredicates(keys, probe_data, chain_match_sel_vector, nullptr);
 			if (match_count > 0) {
-				throw InvalidInputException(
-				    "More than one row returned by a subquery used as an expression - scalar subqueries can only "
-				    "return a single row.");
+				ThrowSecondSubqueryRow();
 			}
 			AdvancePointers();
 		}

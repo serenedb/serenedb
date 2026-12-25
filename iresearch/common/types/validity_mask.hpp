@@ -12,6 +12,7 @@
 #include <string>
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/vector_size.hpp"
+#include "iresearch/utils/ref_ptr.hpp"
 
 #include <bit>
 
@@ -20,7 +21,7 @@ struct SelectionVector;
 struct ValidityMask;
 
 template <typename V>
-struct TemplatedValidityData {
+struct TemplatedValidityData : public irs::RefCounted {
 	static constexpr const idx_t BITS_PER_VALUE = sizeof(V) * 8;
 	static constexpr const V MAX_ENTRY = V(~V(0));
 
@@ -139,7 +140,7 @@ public:
 	}
 	inline void Reset(idx_t target_count_p = STANDARD_VECTOR_SIZE) {
 		validity_mask = nullptr;
-		if (validity_data && validity_data.use_count() != 1) {
+		if (validity_data && !validity_data->Unique()) {
 			validity_data.reset();
 		}
 		capacity = target_count_p;
@@ -340,10 +341,10 @@ public:
 	}
 	inline void Initialize(idx_t count) {
 		capacity = count;
-		if (!validity_mask && validity_data && validity_data.use_count() == 1 && validity_data->capacity >= count) {
+		if (!validity_mask && validity_data && validity_data->Unique() && validity_data->capacity >= count) {
 			validity_data->SetAllValid(count);
 		} else {
-			validity_data = std::make_shared<ValidityBuffer>(count);
+			validity_data = irs::MakeRef<ValidityBuffer>(count);
 		}
 		validity_mask = validity_data->owned_data.get();
 	}
@@ -356,14 +357,14 @@ public:
 			validity_data = nullptr;
 			validity_mask = nullptr;
 		} else {
-			validity_data = std::make_shared<ValidityBuffer>(other.validity_mask, count);
+			validity_data = irs::MakeRef<ValidityBuffer>(other.validity_mask, count);
 			validity_mask = validity_data->owned_data.get();
 		}
 	}
 
 protected:
 	V *validity_mask;
-	std::shared_ptr<ValidityBuffer> validity_data;
+	irs::RefPtr<ValidityBuffer> validity_data;
 	idx_t capacity;
 };
 

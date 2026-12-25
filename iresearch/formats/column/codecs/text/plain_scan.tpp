@@ -118,7 +118,7 @@ struct PlainScan final : SegmentScanState {
           e >= entries.FrameEnd(frame)) {
         Open(entries.FrameOf(e));
       }
-      ReferenceFrame(link, bytes, result);
+      ReferenceFrame(bytes, result);
       const auto first_entry = entries.frames[frame].first_entry;
       const auto end = std::min(stop, entries.FrameEnd(frame));
       const char* data = bytes->data.get();
@@ -142,7 +142,6 @@ struct PlainScan final : SegmentScanState {
   uint32_t frame = kNoFrame;
   std::shared_ptr<const FrameBytes> bytes;
   ScratchVector<uint32_t> ends;
-  FrameLink link;
 };
 
 }  // namespace irs::codecs::text

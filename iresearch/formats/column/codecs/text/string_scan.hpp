@@ -328,14 +328,7 @@ uint64_t TouchedBytes(const Header& h, duckdb::const_data_ptr_t base,
 
 uint64_t DistinctEntries(std::span<const EntryAt> order) noexcept;
 
-struct HeapReference {
-  std::weak_ptr<duckdb::AuxiliaryDataSet> target_weak;
-  const duckdb::AuxiliaryDataSet* target = nullptr;
-  const duckdb::AuxiliaryDataSet* source = nullptr;
-};
-
-void ReferenceOnce(HeapReference& reference, const duckdb::Vector& source,
-                   duckdb::Vector& result);
+void ReferenceOnce(const duckdb::Vector& source, duckdb::Vector& result);
 
 inline constexpr uint64_t kFrameSlack = 64;
 
@@ -358,19 +351,11 @@ struct FrameReference final : duckdb::AuxiliaryDataHolder {
   std::shared_ptr<const FrameBytes> frame;
 };
 
-struct FrameLink {
-  std::weak_ptr<duckdb::AuxiliaryDataSet> target_weak;
-  const duckdb::AuxiliaryDataSet* target = nullptr;
-  const FrameBytes* frame = nullptr;
-};
-
-void ReferenceFrame(FrameLink& link,
-                    const std::shared_ptr<const FrameBytes>& frame,
+void ReferenceFrame(const std::shared_ptr<const FrameBytes>& frame,
                     duckdb::Vector& result);
 
 void EmitDecoded(const DecodedDictionary& decoded,
-                 std::span<const EntryAt> order, duckdb::Vector& result,
-                 HeapReference& reference);
+                 std::span<const EntryAt> order, duckdb::Vector& result);
 
 duckdb::InsertionOrderPreservingMap<std::string> SegmentInfo(
   const ColumnSegment& segment);

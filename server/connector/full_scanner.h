@@ -117,7 +117,7 @@ class FullScanner {
   irs::ColFilterChain _filters;
   std::vector<MultiFilter> _multi;
   duckdb::ClientContext* _context;
-  std::shared_ptr<duckdb::SelectionData> _sel_data;
+  irs::RefPtr<duckdb::SelectionData> _sel_data;
   duckdb::SelectionVector _sel;
   const duckdb::SelectionVector* _selection = nullptr;
   uint64_t _scanned_end = 0;

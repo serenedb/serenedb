@@ -20,7 +20,7 @@ public:
 			auto &child_type = ListType::GetChildType(type);
 			child_caches.push_back(std::make_unique<VectorCacheEntry>(allocator, child_type, capacity));
 			auto child_vector = std::make_unique<Vector>(child_type, nullptr);
-			buffer = std::make_shared<VectorListBuffer>(allocator, capacity, std::move(child_vector));
+			buffer = irs::MakeRef<VectorListBuffer>(allocator, capacity, std::move(child_vector));
 			break;
 		}
 		case PhysicalType::ARRAY: {
@@ -28,7 +28,7 @@ public:
 			auto array_size = ArrayType::GetSize(type);
 			child_caches.push_back(std::make_unique<VectorCacheEntry>(allocator, child_type, array_size * capacity));
 			auto child_vector = std::make_unique<Vector>(child_type, array_size * capacity);
-			buffer = std::make_shared<VectorArrayBuffer>(std::move(child_vector), array_size, capacity);
+			buffer = irs::MakeRef<VectorArrayBuffer>(std::move(child_vector), array_size, capacity);
 			break;
 		}
 		case PhysicalType::STRUCT: {
@@ -39,14 +39,14 @@ public:
 				child_caches.push_back(std::make_unique<VectorCacheEntry>(allocator, child_type.second, capacity));
 				child_vectors.emplace_back(child_type.second, nullptr);
 			}
-			buffer = std::make_shared<VectorStructBuffer>(std::move(child_vectors), capacity);
+			buffer = irs::MakeRef<VectorStructBuffer>(std::move(child_vectors), capacity);
 			break;
 		}
 		case PhysicalType::VARCHAR:
-			buffer = std::make_shared<VectorStringBuffer>(allocator, capacity);
+			buffer = irs::MakeRef<VectorStringBuffer>(allocator, capacity);
 			break;
 		default:
-			buffer = std::make_shared<StandardVectorBuffer>(allocator, capacity, GetTypeIdSize(internal_type));
+			buffer = irs::MakeRef<StandardVectorBuffer>(allocator, capacity, GetTypeIdSize(internal_type));
 			break;
 		}
 	}
@@ -55,7 +55,7 @@ public:
 		D_ASSERT(type == result.GetType());
 		auto internal_type = type.InternalType();
 		buffer->ClearAuxiliaryData();
-		result.SetBuffer(std::shared_ptr<VectorBuffer>(buffer));
+		result.SetBuffer(buffer);
 		result.BufferMutable().ResetCapacity(capacity);
 		result.BufferMutable().SetVectorTypeOnly(VectorType::FLAT_VECTOR);
 		switch (internal_type) {
@@ -107,7 +107,7 @@ private:
 	//! Child caches (if any). Used for nested types.
 	std::vector<std::unique_ptr<VectorCacheEntry>> child_caches;
 	//! Buffer data for the vector (if any)
-	std::shared_ptr<VectorBuffer> buffer;
+	irs::RefPtr<VectorBuffer> buffer;
 	//! Capacity of the vector
 	capacity_t capacity;
 };

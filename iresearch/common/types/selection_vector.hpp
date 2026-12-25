@@ -14,6 +14,7 @@
 #include "iresearch/common/optional_ptr.hpp"
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/vector_size.hpp"
+#include "iresearch/utils/ref_ptr.hpp"
 
 #include <memory>
 #include <span>
@@ -21,13 +22,8 @@
 namespace duckdb {
 class VectorBuffer;
 
-struct SelectionData {
+struct SelectionData : public irs::RefCounted {
 	DUCKDB_API explicit SelectionData(idx_t count);
-	// Out-of-line destructor: prevents GCC IPA-ICF from folding
-	// _Sp_counted_ptr_inplace<SelectionData>::_M_dispose with the
-	// corresponding instantiation for TemplatedValidityData, which produces
-	// a spurious -Warray-bounds with g++ >= 14.
-	DUCKDB_API ~SelectionData();
 
 	AllocatedData owned_data;
 };
@@ -54,7 +50,7 @@ struct SelectionVector {
 	    : sel_vector(other.sel_vector), selection_data(std::move(other.selection_data)), capacity(other.capacity) {
 		other.sel_vector = nullptr;
 	}
-	explicit SelectionVector(std::shared_ptr<SelectionData> &&data) {
+	explicit SelectionVector(irs::RefPtr<SelectionData> &&data) {
 		Initialize(std::move(data));
 	}
 	SelectionVector &operator=(SelectionVector &&other) noexcept {
@@ -105,11 +101,11 @@ public:
 		capacity = capacity_p;
 	}
 	void Initialize(idx_t count = STANDARD_VECTOR_SIZE) {
-		selection_data = std::make_shared<SelectionData>(count);
+		selection_data = irs::MakeRef<SelectionData>(count);
 		sel_vector = reinterpret_cast<sel_t *>(selection_data->owned_data.get());
 		capacity = count;
 	}
-	void Initialize(std::shared_ptr<SelectionData> data) {
+	void Initialize(irs::RefPtr<SelectionData> data) {
 		selection_data = std::move(data);
 		if (selection_data) {
 			sel_vector = reinterpret_cast<sel_t *>(selection_data->owned_data.get());
@@ -153,13 +149,13 @@ public:
 	const sel_t *data() const { // NOLINT: allow casing for legacy reasons
 		return sel_vector;
 	}
-	const std::shared_ptr<SelectionData> &sel_data() { // NOLINT: allow casing for legacy reasons
+	const irs::RefPtr<SelectionData> &sel_data() { // NOLINT: allow casing for legacy reasons
 		return selection_data;
 	}
 	idx_t Capacity() const {
 		return capacity;
 	}
-	std::shared_ptr<SelectionData> Slice(const SelectionVector &sel, idx_t count) const;
+	irs::RefPtr<SelectionData> Slice(const SelectionVector &sel, idx_t count) const;
 	idx_t SliceInPlace(const SelectionVector &sel, idx_t count);
 	idx_t SelectMask(const uint64_t *mask, idx_t count, const SelectionVector *sel = nullptr);
 
@@ -186,7 +182,7 @@ public:
 
 private:
 	sel_t *sel_vector;
-	std::shared_ptr<SelectionData> selection_data;
+	irs::RefPtr<SelectionData> selection_data;
 	idx_t capacity;
 };
 

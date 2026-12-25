@@ -291,7 +291,7 @@ private:
 
 //! Accumulator that lets a dictionary column survive the cache: pinned entry + concatenated per-chunk sels
 struct CachedDictColumn {
-	std::shared_ptr<DictionaryEntry> entry;
+	irs::RefPtr<DictionaryEntry> entry;
 	SelectionVector accumulated_sel;
 };
 

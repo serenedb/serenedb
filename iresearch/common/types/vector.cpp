@@ -31,7 +31,7 @@ namespace duckdb {
 
 enum class VectorConstructorAction { REFERENCE_VECTOR };
 
-Vector::Vector(LogicalType type_p, std::shared_ptr<VectorBuffer> buffer_p)
+Vector::Vector(LogicalType type_p, irs::RefPtr<VectorBuffer> buffer_p)
     : type(std::move(type_p)), buffer(std::move(buffer_p)) {
 }
 
@@ -50,10 +50,10 @@ Vector::Vector(LogicalType type_p, data_ptr_t dataptr, idx_t count) : type(std::
 		throw InternalException("Cannot create a nested vector from a single data pointer");
 	}
 	if (type.InternalType() == PhysicalType::VARCHAR) {
-		buffer = std::make_shared<VectorStringBuffer>(dataptr, count_t(count));
+		buffer = irs::MakeRef<VectorStringBuffer>(dataptr, count_t(count));
 	} else {
 		auto type_size = GetTypeIdSize(type.InternalType());
-		buffer = std::make_shared<StandardVectorBuffer>(dataptr, count_t(count), type_size);
+		buffer = irs::MakeRef<StandardVectorBuffer>(dataptr, count_t(count), type_size);
 	}
 }
 
@@ -87,12 +87,16 @@ void Vector::Reference(const Value &value, count_t count) {
 	ConstantVector::Reference(*this, value, count);
 }
 
-void Vector::Reference(const Vector &other) {
-	if (other.GetType().id() != GetType().id()) {
-		throw InternalException("Vector::Reference used on vector of different type (source %s referenced %s)",
-		                        GetType(), other.GetType());
+static void CheckReferenceType(const LogicalType &type, const LogicalType &other_type) {
+	if (other_type.id() != type.id()) {
+		throw InternalException("Vector::Reference used on vector of different type (source %s referenced %s)", type,
+		                        other_type);
 	}
-	D_ASSERT(other.GetType() == GetType());
+	D_ASSERT(other_type == type);
+}
+
+void Vector::Reference(const Vector &other) {
+	CheckReferenceType(GetType(), other.GetType());
 	ConstReference(other);
 }
 
@@ -165,18 +169,16 @@ void Vector::Reinterpret(const Vector &other) {
 		Vector new_vector(this_type, nullptr);
 		new_vector.Reinterpret(DictionaryVector::Child(other));
 		auto &old_dict = buffer->Cast<DictionaryBuffer>();
-		auto new_entry = std::make_shared<DictionaryEntry>(std::move(new_vector));
+		auto new_entry = irs::MakeRef<DictionaryEntry>(std::move(new_vector));
 		// reinterpret re-mints the entry; the id and global flag are one contract and must survive together
 		new_entry->id = old_dict.GetEntry().id;
 		new_entry->global_dictionary = old_dict.GetEntry().global_dictionary;
-		buffer = std::make_shared<DictionaryBuffer>(old_dict.GetSelVector(), old_dict.Capacity(), std::move(new_entry));
+		buffer = irs::MakeRef<DictionaryBuffer>(old_dict.GetSelVector(), old_dict.Capacity(), std::move(new_entry));
 	}
 }
 
 void Vector::ConstReference(const Vector &other) const {
-	if (buffer != other.buffer) {
-		buffer = other.buffer;
-	}
+	buffer = other.buffer;
 }
 
 void Vector::ResetFromCache(const VectorCache &cache) {
@@ -191,23 +193,22 @@ void Vector::Slice(const Vector &other, idx_t offset, idx_t end) {
 }
 
 void Vector::Slice(const Vector &other, const SelectionVector &sel, idx_t count) {
-	Reference(other);
-	Slice(sel, count);
+	if (!other.buffer || (!sel.IsSet() && count == other.size())) {
+		Reference(other);
+		return;
+	}
+	CheckReferenceType(GetType(), other.GetType());
+	auto new_buffer = other.buffer->Slice(GetType(), sel, count);
+	if (new_buffer) {
+		buffer = std::move(new_buffer);
+	} else {
+		buffer = other.buffer;
+	}
+	FlatVector::SetSize(*this, count_t(count));
 }
 
 void Vector::Slice(const SelectionVector &sel, idx_t count) {
-	if (!sel.IsSet() && count == size()) {
-		// no-op: no selection vector, and the requested count matches the current size
-		return;
-	}
-	if (!buffer) {
-		return;
-	}
-	auto new_buffer = buffer->Slice(GetType(), sel, count);
-	if (new_buffer) {
-		buffer = std::move(new_buffer);
-	}
-	FlatVector::SetSize(*this, count_t(count));
+	Slice(*this, sel, count);
 }
 
 void Vector::Slice(const SelectionVector &sel, idx_t count, SelCache &cache) {
@@ -239,27 +240,27 @@ void Vector::Dictionary(const Vector &dict, idx_t dictionary_size, const Selecti
 	Dictionary(dictionary_size, sel, count);
 }
 
-void Vector::Dictionary(std::shared_ptr<DictionaryEntry> reusable_dict, const SelectionVector &sel, idx_t sel_count) {
+void Vector::Dictionary(irs::RefPtr<DictionaryEntry> reusable_dict, const SelectionVector &sel, idx_t sel_count) {
 	if (type.InternalType() == PhysicalType::STRUCT) {
 		throw InternalException("Struct vectors cannot be dictionaries");
 	}
 	D_ASSERT(type == reusable_dict->data.GetType());
-	buffer = std::make_shared<DictionaryBuffer>(sel, sel_count, std::move(reusable_dict));
+	buffer = irs::MakeRef<DictionaryBuffer>(sel, sel_count, std::move(reusable_dict));
 }
 
 void Vector::Initialize(VectorDataInitialization data_initialize, idx_t capacity_p) {
 	auto internal_type = type.InternalType();
 	auto capacity = capacity_t(capacity_p);
 	if (internal_type == PhysicalType::STRUCT) {
-		buffer = std::make_shared<VectorStructBuffer>(type, capacity);
+		buffer = irs::MakeRef<VectorStructBuffer>(type, capacity);
 	} else if (internal_type == PhysicalType::LIST) {
-		buffer = std::make_shared<VectorListBuffer>(capacity, type);
+		buffer = irs::MakeRef<VectorListBuffer>(capacity, type);
 		if (data_initialize == VectorDataInitialization::ZERO_INITIALIZE) {
 			auto data = buffer->GetData();
 			memset(data, 0, capacity * sizeof(list_entry_t));
 		}
 	} else if (internal_type == PhysicalType::ARRAY) {
-		buffer = std::make_shared<VectorArrayBuffer>(type, capacity);
+		buffer = irs::MakeRef<VectorArrayBuffer>(type, capacity);
 	} else {
 		auto type_size = GetTypeIdSize(internal_type);
 		if (type_size == 0) {
@@ -420,7 +421,7 @@ void Vector::RecursiveToUnifiedFormat(const Vector &input, RecursiveUnifiedVecto
 }
 
 void Vector::Sequence(int64_t start, int64_t increment, idx_t count) {
-	this->buffer = std::make_shared<SequenceBuffer>(start, increment, count_t(count));
+	this->buffer = irs::MakeRef<SequenceBuffer>(start, increment, count_t(count));
 }
 
 void Vector::Shred(Vector &shredded_data, idx_t capacity) {
@@ -431,7 +432,7 @@ void Vector::Shred(Vector &shredded_data, idx_t capacity) {
 	if (shredded_type.id() != LogicalTypeId::STRUCT || StructType::GetChildCount(shredded_type) != 2) {
 		throw InternalException("Vector::Shred parameter must be a struct with two children");
 	}
-	this->buffer = std::make_shared<ShreddedVectorBuffer>(shredded_data, count_t(capacity));
+	this->buffer = irs::MakeRef<ShreddedVectorBuffer>(shredded_data, count_t(capacity));
 }
 
 namespace {

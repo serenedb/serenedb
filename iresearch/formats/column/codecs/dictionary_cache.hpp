@@ -38,18 +38,18 @@ namespace irs::codecs {
 
 class DecodedDictionary final : public duckdb::ObjectCacheEntry {
  public:
-  DecodedDictionary(std::shared_ptr<duckdb::DictionaryEntry> dictionary,
+  DecodedDictionary(irs::RefPtr<duckdb::DictionaryEntry> dictionary,
                     uint64_t bytes) noexcept
     : _dictionary{std::move(dictionary)}, _bytes{bytes} {}
 
   duckdb::idx_t GetEstimatedCacheMemory() const final { return _bytes; }
 
-  const std::shared_ptr<duckdb::DictionaryEntry>& Dictionary() const noexcept {
+  const irs::RefPtr<duckdb::DictionaryEntry>& Dictionary() const noexcept {
     return _dictionary;
   }
 
  private:
-  std::shared_ptr<duckdb::DictionaryEntry> _dictionary;
+  irs::RefPtr<duckdb::DictionaryEntry> _dictionary;
   uint64_t _bytes;
 };
 

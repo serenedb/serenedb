@@ -284,7 +284,7 @@ struct SortedAggregateFunction {
 			entries.emplace_back(Vector::Ref(inputs[col]));
 		}
 		Vector packed(order_bind.buffered_struct_type,
-		              std::make_shared<VectorStructBuffer>(std::move(entries), capacity_t(count)));
+		              irs::MakeRef<VectorStructBuffer>(std::move(entries), capacity_t(count)));
 		FlatVector::SetSize(packed, count_t(count));
 		ListUpdateFunction(&packed, aggr_input_data, 1, states, count);
 	}

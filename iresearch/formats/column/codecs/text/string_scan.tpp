@@ -83,7 +83,7 @@ struct EntryFrames {
       dictionary = duckdb::DictionaryVector::CreateReusableDictionary(
         type, header.entry_count);
     } else {
-      dictionary = std::make_shared<duckdb::DictionaryEntry>(
+      dictionary = irs::MakeRef<duckdb::DictionaryEntry>(
         duckdb::Vector{type, header.entry_count});
       duckdb::FlatVector::SetSize(dictionary->data, header.entry_count);
     }
@@ -307,17 +307,16 @@ struct EntryFrames {
   }
 
   void ReferenceHeap(duckdb::Vector& result) {
-    ReferenceOnce(heap_reference, dictionary->data, result);
+    ReferenceOnce(dictionary->data, result);
   }
 
-  HeapReference heap_reference;
   duckdb::BufferHandle handle;
   data_ptr_t base;
   Header header;
   duckdb::LogicalType type;
   PackedReader length_reader;
   bool streams;
-  std::shared_ptr<duckdb::DictionaryEntry> dictionary;
+  irs::RefPtr<duckdb::DictionaryEntry> dictionary;
   string_t* values = nullptr;
   char* heap = nullptr;
   std::vector<FrameMeta> frames;
@@ -372,7 +371,6 @@ struct FetchFrames {
   PackedReader lengths{nullptr, 0};
   ScratchVector<EntryAt> order;
   std::shared_ptr<DecodedDictionary> decoded;
-  HeapReference heap_reference;
   typename Leaf::Fetch leaf;
 };
 
@@ -453,8 +451,7 @@ void FetchRows(const ColumnSegment& segment, ColumnFetchState& state,
     }
     if (frames.decoded) {
       const EntryAt one{.entry = entry, .at = at};
-      EmitDecoded(*frames.decoded, std::span<const EntryAt>{&one, 1}, result,
-                  frames.heap_reference);
+      EmitDecoded(*frames.decoded, std::span<const EntryAt>{&one, 1}, result);
       return;
     }
     frames.Emit(segment, base, entry, result, at, false);
@@ -481,7 +478,7 @@ void FetchRows(const ColumnSegment& segment, ColumnFetchState& state,
     SDB_ASSERT(!whole);
   }
   if (frames.decoded) {
-    EmitDecoded(*frames.decoded, order, result, frames.heap_reference);
+    EmitDecoded(*frames.decoded, order, result);
     return;
   }
   auto* strings = duckdb::FlatVector::GetDataMutable<string_t>(result);
@@ -495,8 +492,7 @@ void FetchRows(const ColumnSegment& segment, ColumnFetchState& state,
       if (fetch.Whole()) {
         frames.decoded = DecodeWhole<Scan>(segment);
         EmitDecoded(*frames.decoded,
-                    std::span<const EntryAt>{order}.subspan(i + 1), result,
-                    frames.heap_reference);
+                    std::span<const EntryAt>{order}.subspan(i + 1), result);
         return;
       }
     }

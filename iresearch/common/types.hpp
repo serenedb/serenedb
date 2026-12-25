@@ -14,6 +14,7 @@
 #include <vector>
 #include "iresearch/common/helper.hpp"
 #include "iresearch/common/atomic.hpp"
+#include "iresearch/utils/ref_ptr.hpp"
 
 #include <absl/base/attributes.h>
 #include <limits>
@@ -271,12 +272,12 @@ enum class LogicalTypeInfoType : uint8_t {
 
 //! The intrusively ref-counted data behind a LogicalType. Types without parameters use an INVALID_TYPE_INFO.
 //! Once adopted by a LogicalType the info is shared and only ever accessed as const.
-struct LogicalTypeInfo {
+struct LogicalTypeInfo : public irs::RefCounted {
 	explicit LogicalTypeInfo(LogicalTypeInfoType type) noexcept;
 	explicit LogicalTypeInfo(LogicalTypeInfoType type, std::string alias);
 	virtual ~LogicalTypeInfo();
 
-	// the 1-byte fields and the ref count are declared first so they pack into one word after the vtable pointer
+	// the 1-byte fields are declared first so they pack into one word with the reference count
 	const LogicalTypeInfoType type;
 
 private:
@@ -286,8 +287,6 @@ private:
 	PhysicalType physical_type = PhysicalType::INVALID;
 	//! Immortal infos (e.g. the one behind LogicalType::INTEGER) are shared without ref-counting and never freed.
 	bool immortal = false;
-	//! Atomic intrusive ref-count. This comes after the other members to avoid extra padding.
-	mutable std::atomic<uint32_t> ref_count {0};
 
 public:
 	std::string alias;
@@ -301,20 +300,12 @@ public:
 	LogicalTypeInfo &operator=(const LogicalTypeInfo &other) = delete;
 
 	inline void AddRef() const {
-		if (immortal) {
-			return;
+		if (!immortal) {
+			RefCounted::AddRef();
 		}
-		auto previous = ref_count.fetch_add(1, std::memory_order_relaxed);
-		D_ASSERT(previous < std::numeric_limits<uint32_t>::max());
-		(void)previous;
 	}
 	inline void Release() const {
-		if (immortal) {
-			return;
-		}
-		auto previous = ref_count.fetch_sub(1, std::memory_order_acq_rel);
-		D_ASSERT(previous > 0);
-		if (previous == 1) {
+		if (!immortal && RefCounted::Release()) {
 			delete this;
 		}
 	}

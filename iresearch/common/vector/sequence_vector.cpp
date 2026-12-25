@@ -34,7 +34,7 @@ Value SequenceBuffer::GetValue(const LogicalType &type, idx_t index) const {
 	return Value::Numeric(type, start + static_cast<int64_t>(static_cast<uint64_t>(increment) * index));
 }
 
-std::shared_ptr<VectorBuffer> SequenceBuffer::FlattenSliceInternal(const LogicalType &type, const SelectionVector &sel,
+irs::RefPtr<VectorBuffer> SequenceBuffer::FlattenSliceInternal(const LogicalType &type, const SelectionVector &sel,
                                                               idx_t count) const {
 	Vector flattened_vector(type, count);
 	VectorOperations::GenerateSequence(flattened_vector, count, sel, start, increment);
@@ -54,10 +54,10 @@ bool SequenceBuffer::TrySerialize(Serializer &serializer, const LogicalType &typ
 	return true;
 }
 
-std::shared_ptr<VectorBuffer> SequenceBuffer::Deserialize(Deserializer &deserializer, const LogicalType &type, idx_t count) {
+irs::RefPtr<VectorBuffer> SequenceBuffer::Deserialize(Deserializer &deserializer, const LogicalType &type, idx_t count) {
 	const auto seq_start = deserializer.ReadProperty<int64_t>(91, "seq_start");
 	const auto seq_increment = deserializer.ReadProperty<int64_t>(92, "seq_increment");
-	return std::make_shared<SequenceBuffer>(seq_start, seq_increment, count_t(count));
+	return irs::MakeRef<SequenceBuffer>(seq_start, seq_increment, count_t(count));
 }
 
 } // namespace duckdb

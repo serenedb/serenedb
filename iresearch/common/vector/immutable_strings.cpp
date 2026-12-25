@@ -140,7 +140,7 @@ void CopyImmutable(const Vector &source_p, Vector &target, const SelectionVector
 		auto &dict_sel = DictionaryVector::SelVector(dictionary);
 		if (sel_ref.get().IsSet()) {
 			auto &sel = sel_ref.get();
-			auto composed = std::make_shared<SelectionData>(copy_count);
+			auto composed = irs::MakeRef<SelectionData>(copy_count);
 			auto composed_data = reinterpret_cast<sel_t *>(composed->owned_data.get());
 			for (idx_t i = 0; i < copy_count; i++) {
 				composed_data[i] = UnsafeNumericCast<sel_t>(dict_sel.get_index(sel.get_index(source_offset + i)));
@@ -191,7 +191,7 @@ bool ImmutableStrings::Certified(const AuxiliaryDataSet &set) {
 	});
 }
 
-std::unique_ptr<AuxiliaryDataHolder> ImmutableStrings::Reference(std::shared_ptr<AuxiliaryDataSet> set) {
+std::unique_ptr<AuxiliaryDataHolder> ImmutableStrings::Reference(irs::RefPtr<AuxiliaryDataSet> set) {
 	if (set && Certified(*set)) {
 		return std::make_unique<CertifiedAuxiliaryDataSetHolder>(std::move(set));
 	}

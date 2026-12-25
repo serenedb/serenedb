@@ -6155,11 +6155,11 @@ TEST_F(ColCodecsTest, SealedRowGroupsReleaseTheirInputs) {
     duckdb::FlatVector::SetSize(source, kHalf);
     const auto& aux = source.GetBufferRef()->GetAuxiliaryData();
     ASSERT_TRUE(aux);
-    EXPECT_EQ(1, aux.use_count());
+    EXPECT_TRUE(aux->Unique());
     cw.Append(source, kHalf);
-    EXPECT_LT(1, aux.use_count());
+    EXPECT_FALSE(aux->Unique());
     cw.Append(source, kHalf);
-    EXPECT_EQ(1, aux.use_count());
+    EXPECT_TRUE(aux->Unique());
     ASSERT_TRUE(w.Commit(0));
     dir.Seal(kSeg, *w.TakeReader());
   }
@@ -6609,23 +6609,25 @@ TEST_F(ColCodecsTest, ASegmentBufferThatCannotAllocateGivesBackItsReservation) {
   EXPECT_EQ(buffers.GetUsedMemory(), used);
 }
 
-TEST_F(ColCodecsTest, AHeapReferenceWhoseTargetExpiredIsMadeAgain) {
+TEST_F(ColCodecsTest, AHeapIsReferencedOnceUntilTheResultDropsItsData) {
   duckdb::Vector source{duckdb::LogicalType::VARCHAR, 4};
   source.SetValue(0, duckdb::Value{"a value longer than an inlined string"});
   duckdb::StringVector::AddAuxiliaryData(
     source, std::make_unique<irs::ImmutablePayloads>());
   duckdb::Vector result{duckdb::LogicalType::VARCHAR, 4};
-  irs::codecs::text::HeapReference reference;
-  irs::codecs::text::ReferenceOnce(reference, source, result);
-  const auto* held = result.GetBufferRef()->GetAuxiliaryData().get();
-  ASSERT_NE(held, nullptr);
-  EXPECT_EQ(reference.target, held);
-  EXPECT_FALSE(reference.target_weak.expired());
-  reference.target_weak = {};
-  irs::codecs::text::ReferenceOnce(reference, source, result);
-  EXPECT_EQ(reference.target, result.GetBufferRef()->GetAuxiliaryData().get());
-  EXPECT_FALSE(reference.target_weak.expired());
-  EXPECT_EQ(reference.source, source.GetBufferRef()->GetAuxiliaryData().get());
+  const auto& heap = source.GetBufferRef()->GetAuxiliaryData();
+  const auto holders = [&] {
+    return result.GetBufferRef()->GetAuxiliaryData()->data.size();
+  };
+  irs::codecs::text::ReferenceOnce(source, result);
+  EXPECT_EQ(1, holders());
+  irs::codecs::text::ReferenceOnce(source, result);
+  EXPECT_EQ(1, holders());
+  EXPECT_FALSE(heap->Unique());
+  result.BufferMutable().ClearAuxiliaryData();
+  EXPECT_TRUE(heap->Unique());
+  irs::codecs::text::ReferenceOnce(source, result);
+  EXPECT_EQ(1, holders());
 }
 
 }  // namespace

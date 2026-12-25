@@ -1,6 +1,6 @@
-# A drop doesn't wait for a commit or a merge of the same table that is already
-# past its checks: the commit fails as a whole, the merge has nothing to do, and
-# the server starts from what they logged.
+# The commit of a drop doesn't wait for a commit or a merge of the same table that
+# is already past its checks: the commit fails as a whole, the merge has nothing to
+# do, and the server starts from what they logged.
 
 control substitution on
 
@@ -25,6 +25,14 @@ connection writer
 statement ok
 INSERT INTO ddc_kept VALUES (1);
 
+connection dropper
+statement ok
+BEGIN;
+
+connection dropper
+statement ok
+DROP TABLE ddc;
+
 connection default
 statement ok
 SET sdb_faults = 'search_commit_validated';
@@ -42,7 +50,7 @@ SET sdb_faults = '-search_commit_validated:parked';
 
 connection dropper
 statement ok
-DROP TABLE ddc;
+COMMIT;
 
 connection default
 statement ok
@@ -77,6 +85,18 @@ INSERT INTO ddc_db.public.ddc_far VALUES (1);
 
 connection default
 statement ok
+SET sdb_faults = 'pause_after_layout_claim';
+
+connection dropper
+statement async ok
+DROP DATABASE ddc_db;
+
+connection default
+statement ok retry 40 backoff 250ms
+SET sdb_faults = '-pause_after_layout_claim:parked';
+
+connection default
+statement ok
 SET sdb_faults = 'search_commit_validated';
 
 connection writer
@@ -90,9 +110,16 @@ connection default
 statement ok retry 40 backoff 250ms
 SET sdb_faults = '-search_commit_validated:parked';
 
-connection dropper
+connection default
 statement ok
-DROP DATABASE ddc_db;
+SET sdb_faults = 'pause_after_layout_claim:release';
+
+connection default
+query ok retry 40 backoff 250ms
+SELECT count(*) AS n FROM pg_database WHERE datname = 'ddc_db';
+----
+n
+0
 
 connection default
 statement ok

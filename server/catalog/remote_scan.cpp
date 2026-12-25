@@ -419,8 +419,7 @@ std::string_view StatementOf(std::string_view text,
   std::vector<duckdb::MatcherToken> tokens;
   duckdb::HighlightTokenizerBehavior behavior{text, tokens};
   duckdb::CompiledGrammar::Base().GetTokenizer().TokenizeInput(behavior);
-  for (const auto& token :
-       tokens | std::views::reverse | std::views::drop(1)) {
+  for (const auto& token : tokens | std::views::reverse | std::views::drop(1)) {
     if (token.type == duckdb::TokenType::TERMINATOR ||
         (token.type == duckdb::TokenType::COMMENT &&
          token.token_class != duckdb::TokenClass::UNTERMINATED)) {
@@ -546,8 +545,8 @@ std::unique_ptr<duckdb::FunctionData> BindQuery(
                    : nullptr;
   const auto& server =
     unnamed ? *unnamed : NamedServer(*input.binder, info.kind, name);
-  std::string text{StatementOf(duckdb::StringValue::Get(input.inputs[1]),
-                               *info.kind.dialect)};
+  std::string text{
+    StatementOf(duckdb::StringValue::Get(input.inputs[1]), *info.kind.dialect)};
   RemoteQuery query{
     .parameters = ParametersOf(input),
     .in_transaction = Flag(input, "use_transaction", true),

@@ -88,6 +88,7 @@ Oid SchemaNamed(std::string_view name) {
 }
 
 void AddTable(const SystemTable& table) {
+  auto& builtins = catalog::Builtins::Get();
   const auto& sql = table.Sql();
   auto definition = std::make_shared<catalog::SystemTableDefinition>();
   definition->scan = MakeTableScan(table);
@@ -102,21 +103,22 @@ void AddTable(const SystemTable& table) {
   };
   definition->columns.reserve(sql.columns.size());
   for (uint32_t i = 0; i < sql.columns.size(); ++i) {
+    const auto oid = builtins.NewOid();
     definition->columns.push_back({
-      .oid = i + 1,
+      .oid = oid,
       .storage = i,
       .name = std::string{sql.columns[i].name},
       .type = types[i],
     });
     if ((sql.public_columns >> i) & 1) {
       header.parts.push_back({
-        .oid = i + 1,
+        .oid = oid,
         .grants = {Grant{catalog::kPublic, catalog::kBootstrapRole,
                          catalog::AclMode::Select}},
       });
     }
   }
-  catalog::Builtins::Get().Add(std::move(header), std::move(definition));
+  builtins.Add(std::move(header), std::move(definition));
 }
 
 void AddView(const SystemView& view) {

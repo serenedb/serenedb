@@ -720,7 +720,7 @@ TableBinding& Binder::AddRows(const Object& relation,
       QualifiedName{relation.header.name}, TypesOf(columns),
       NamesOfNow(columns), GenerateTableIndex(), read, local,
       std::move(columns), sdb::connector::VirtualColumnsOf(local),
-      std::vector<column_t>{}))
+      sdb::connector::RowIdOf(local)))
     .Cast<TableBinding>();
 }
 

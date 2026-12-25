@@ -12,6 +12,7 @@
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/planner/expression_binder.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 
 #include <bit>
@@ -253,8 +254,10 @@ void ListConcatFunction(DataChunk &args, ExpressionState &state, Vector &result,
 	}
 
 	// the || operator yields NULL when every input is NULL, while list_concat skips NULLs
-	std::vector<bool> row_invalid(count, is_operator);
-	if (is_operator) {
+	const bool may_be_null =
+	    is_operator && absl::c_all_of(input_data, [](const auto &input) { return input.list_data.CanHaveNull(); });
+	std::vector<bool> row_invalid(count, may_be_null);
+	if (may_be_null) {
 		for (auto &input : input_data) {
 			for (idx_t r = 0; r < count; r++) {
 				if (input.list_data[r].IsValid()) {

@@ -13,8 +13,7 @@ struct IcebergAuthorization {
 public:
 	IcebergAuthorization(AttachedDatabase &db, IcebergAuthorizationType type) : db(db), type(type) {
 	}
-	virtual ~IcebergAuthorization() {
-	}
+	virtual ~IcebergAuthorization() = default;
 
 public:
 	static IcebergAuthorizationType TypeFromString(const std::string &type);

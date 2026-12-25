@@ -3,7 +3,7 @@
 #include "iresearch/catalog/catalog.hpp"
 #include "iresearch/catalog/catalog_entry/schema_catalog_entry.hpp"
 #include "iresearch/catalog/catalog_entry/type_catalog_entry.hpp"
-#include "iresearch/common/algorithm.hpp"
+#include <algorithm>
 #include "iresearch/common/types/column/column_data_collection.hpp"
 #include "iresearch/common/error_data.hpp"
 #include "iresearch/common/exception.hpp"

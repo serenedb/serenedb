@@ -21,6 +21,7 @@
 #include "pg/tsdictionary.h"
 
 #include <absl/algorithm/container.h>
+#include <absl/cleanup/cleanup.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/escaping.h>
 #include <absl/strings/match.h>
@@ -64,7 +65,6 @@
 #include <iresearch/utils/attribute_provider.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/locale_serde.hpp>
-#include <iresearch/utils/misc.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/snowball_stemmer.hpp>
 #include <iresearch/utils/utf8_utils.hpp>
@@ -923,7 +923,7 @@ void CompileTokenizer(duckdb::ClientContext& context,
     duckdb::DatabaseInstance::GetDatabase(context).GetSharedObjectCache());
   SDB_ASSERT(test_analyzer);
   test_analyzer->Bind(context);
-  irs::Finally unbind = [&]() noexcept { test_analyzer->Unbind(); };
+  absl::Cleanup unbind = [&] { test_analyzer->Unbind(); };
   const auto traits = irs::analysis::TraitsOf(bound);
 
   if (features.HasFeatures(irs::IndexFeatures::Offs) && !traits.offsets) {

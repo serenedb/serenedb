@@ -57,8 +57,7 @@ private:
 //! Visitor pattern on LogicalOperator.
 class LogicalOperatorVisitor {
 public:
-	virtual ~LogicalOperatorVisitor() {
-	}
+	virtual ~LogicalOperatorVisitor() = default;
 
 	virtual void VisitOperator(std::unique_ptr<LogicalOperator> &op);
 	virtual void VisitOperator(LogicalOperator &op);

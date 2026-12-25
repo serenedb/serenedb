@@ -609,7 +609,6 @@ public:
 	explicit BoundScalarFunction(std::shared_ptr<const ScalarFunction> function);
 
 	bool operator==(const BoundScalarFunction &rhs) const;
-	bool operator!=(const BoundScalarFunction &rhs) const;
 
 public:
 	//! The function this was bound from. Unaffected by later mutation of the bound function, e.g. statistics

@@ -1,7 +1,7 @@
 #include "iresearch/function/scalar/row_comparison.hpp"
 
-#include "iresearch/common/algorithm.hpp"
-#include "iresearch/common/bit_utils.hpp"
+#include <algorithm>
+#include <bit>
 #include "iresearch/common/serializer/deserializer.hpp"
 #include "iresearch/common/serializer/serializer.hpp"
 #include "iresearch/common/swar.hpp"
@@ -115,7 +115,7 @@ void ForEachNull(const Vector &compared, idx_t count, const uint64_t *among, FUN
 		auto nulls = ~valid[word];
 		nulls &= among ? among[word] : ValidityMask::EntryWithValidBits(std::min<idx_t>(64, count - word * 64));
 		for (; nulls != 0; nulls &= nulls - 1) {
-			fun(word * 64 + CountZeros<uint64_t>::Trailing(nulls));
+			fun(word * 64 + std::countr_zero(nulls));
 		}
 	}
 }

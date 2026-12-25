@@ -11,6 +11,7 @@
 #include "iresearch/duckdb.hpp"
 #include "iresearch/common/allocator.hpp"
 
+#include <bit>
 #include <exception>
 
 namespace duckdb {
@@ -95,7 +96,7 @@ public:
 			return;
 		}
 		if (new_size > alloc_len) {
-			alloc_len = NextPowerOfTwo(new_size);
+			alloc_len = std::bit_ceil(std::min<uint64_t>(new_size, Allocator::MAXIMUM_ALLOC_SIZE));
 			allocated_data.Reset(); // Have to reset before allocating new buffer (otherwise we use ~2x the memory)
 			allocated_data = allocator.Allocate(alloc_len);
 			ptr = allocated_data.get();

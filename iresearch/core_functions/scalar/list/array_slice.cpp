@@ -135,10 +135,10 @@ void ClampIndex(INDEX_TYPE &index, const INPUT_TYPE &value, const INDEX_TYPE len
 template <typename INPUT_TYPE, typename INDEX_TYPE, typename OP>
 bool ClampSlice(const INPUT_TYPE &value, INDEX_TYPE &begin, INDEX_TYPE &end) {
 	// Clamp offsets
-	begin = (begin != 0 && begin != (INDEX_TYPE)NumericLimits<int64_t>::Minimum()) ? begin - 1 : begin;
+	begin = (begin != 0 && begin != (INDEX_TYPE)std::numeric_limits<int64_t>::min()) ? begin - 1 : begin;
 
 	bool is_min = false;
-	if (begin == (INDEX_TYPE)NumericLimits<int64_t>::Minimum()) {
+	if (begin == (INDEX_TYPE)std::numeric_limits<int64_t>::min()) {
 		begin++;
 		is_min = true;
 	}

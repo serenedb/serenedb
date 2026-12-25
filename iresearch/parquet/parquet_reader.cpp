@@ -45,7 +45,6 @@
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/exception/binder_exception.hpp"
 #include "iresearch/common/file_open_flags.hpp"
-#include "iresearch/common/limits.hpp"
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/common/operator/cast_operators.hpp"
 #include <utility>
@@ -59,6 +58,8 @@
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/database.hpp"
 #include "iresearch/main/setting_info.hpp"
+#include <bit>
+#include <limits>
 #include <memory>
 #include "iresearch/planner/expression.hpp"
 #include "iresearch/planner/table_filter_set.hpp"
@@ -293,7 +294,7 @@ LoadMetadata(ClientContext &context, Allocator &allocator, CachingFileHandle &fi
 		idx_t prefetch_size = 8;
 		if (file_handle.IsRemoteFile() && ShouldAndCanPrefetch(context, file_handle)) {
 			prefetch_size = std::clamp(file_size / ESTIMATED_FOOTER_RATIO, MIN_PREFETCH_SIZE, MAX_PREFETCH_SIZE);
-			prefetch_size = std::min(NextPowerOfTwo(prefetch_size), file_size);
+			prefetch_size = std::min(std::bit_ceil(prefetch_size), file_size);
 		}
 
 		ResizeableBuffer buf;
@@ -1260,8 +1261,7 @@ ParquetReader::ParquetReader(ClientContext &context_p, ParquetOptions parquet_op
 	InitializeSchema(context_p);
 }
 
-ParquetReader::~ParquetReader() {
-}
+ParquetReader::~ParquetReader() = default;
 
 const FileMetaData *ParquetReader::GetFileMetadata() const {
 	D_ASSERT(metadata);
@@ -1326,12 +1326,12 @@ uint64_t ParquetReader::GetGroupCompressedSize(ParquetReaderScanState &state) {
 
 uint64_t ParquetReader::GetGroupSpan(ParquetReaderScanState &state) {
 	auto &group = GetGroup(state);
-	idx_t min_offset = NumericLimits<idx_t>::Maximum();
-	idx_t max_offset = NumericLimits<idx_t>::Minimum();
+	idx_t min_offset = std::numeric_limits<idx_t>::max();
+	idx_t max_offset = std::numeric_limits<idx_t>::min();
 
 	for (auto &column_chunk : group.columns) {
 		// Set the min offset
-		idx_t current_min_offset = NumericLimits<idx_t>::Maximum();
+		idx_t current_min_offset = std::numeric_limits<idx_t>::max();
 		if (column_chunk.meta_data.__isset.dictionary_page_offset) {
 			current_min_offset = std::min<idx_t>(current_min_offset, column_chunk.meta_data.dictionary_page_offset);
 		}
@@ -1348,7 +1348,7 @@ uint64_t ParquetReader::GetGroupSpan(ParquetReaderScanState &state) {
 
 idx_t ParquetReader::GetGroupOffset(ParquetReaderScanState &state) {
 	auto &group = GetGroup(state);
-	idx_t min_offset = NumericLimits<idx_t>::Maximum();
+	idx_t min_offset = std::numeric_limits<idx_t>::max();
 
 	for (auto &column_chunk : group.columns) {
 		if (column_chunk.meta_data.__isset.dictionary_page_offset) {
@@ -1695,8 +1695,7 @@ ParquetScanFilter::ParquetScanFilter(ClientContext &context, ProjectionIndex fil
 	filter_state = TableFilterState::Initialize(context, filter);
 }
 
-ParquetScanFilter::~ParquetScanFilter() {
-}
+ParquetScanFilter::~ParquetScanFilter() = default;
 
 std::shared_ptr<CachingFileHandle> ParquetReader::OpenScanHandle(ClientContext &context) const {
 	if (!file_handle->IsRemoteFile()) {

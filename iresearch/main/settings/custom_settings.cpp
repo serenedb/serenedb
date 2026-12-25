@@ -992,13 +992,14 @@ Value MaxTempDirectorySizeSetting::GetSetting(const ClientContext &context) {
 //===----------------------------------------------------------------------===//
 // Operator Memory Limit
 //===----------------------------------------------------------------------===//
+static Value ExactMemoryLimit(idx_t bytes) {
+	return bytes == DConstants::INVALID_INDEX ? Value("none") : Value(absl::StrCat(bytes, " bytes"));
+}
+
 void OperatorMemoryLimitSetting::SetLocal(ClientContext &context, const Value &input) {
-	auto &config = ClientConfig::GetConfig(context);
-	if (input.IsNull()) {
-		config.operator_memory_limit.SetInvalid();
-	} else {
-		config.operator_memory_limit = DBConfig::ParseMemoryLimit(input.ToString());
-	}
+	const auto limit = input.IsNull() ? DConstants::INVALID_INDEX : DBConfig::ParseMemoryLimit(input.ToString());
+	ClientConfig::GetConfig(context).operator_memory_limit =
+	    limit == DConstants::INVALID_INDEX ? optional_idx() : optional_idx(limit);
 }
 
 void OperatorMemoryLimitSetting::ResetLocal(ClientContext &context) {
@@ -1012,6 +1013,11 @@ Value OperatorMemoryLimitSetting::GetSetting(const ClientContext &context) {
 		return Value();
 	}
 	return Value(StringUtil::BytesToHumanReadableString(config.operator_memory_limit.GetIndex()));
+}
+
+Value OperatorMemoryLimitSetting::GetLocal(const ClientContext &context) {
+	const auto &limit = ClientConfig::GetConfig(context).operator_memory_limit;
+	return limit.IsValid() ? ExactMemoryLimit(limit.GetIndex()) : Value();
 }
 
 //===----------------------------------------------------------------------===//
@@ -1307,6 +1313,10 @@ void MaxStreamingBufferSizeSetting::ResetLocal(ClientContext &context) {
 Value MaxStreamingBufferSizeSetting::GetSetting(const ClientContext &context) {
 	auto &config = ClientConfig::GetConfig(context);
 	return Value(StringUtil::BytesToHumanReadableString(config.max_streaming_buffer_size));
+}
+
+Value MaxStreamingBufferSizeSetting::GetLocal(const ClientContext &context) {
+	return ExactMemoryLimit(ClientConfig::GetConfig(context).max_streaming_buffer_size);
 }
 
 //===----------------------------------------------------------------------===//

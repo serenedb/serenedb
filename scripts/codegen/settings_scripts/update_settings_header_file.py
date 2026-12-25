@@ -40,7 +40,7 @@ def extract_declarations(setting) -> str:
                 definition += f"static bool OnLocalReset(ClientContext &context);\n"
         if setting.scope is not None:
             definition += f"    static Value GetSetting(const ClientContext &context);\n"
-        if setting.scope == "GLOBAL_LOCAL":
+        if setting.scope == "GLOBAL_LOCAL" or 'get_local' in setting.custom_implementation:
             definition += f"    static Value GetLocal(const ClientContext &context);\n"
     if setting.is_generic_setting:
         if setting.conditional_defaults is not None:

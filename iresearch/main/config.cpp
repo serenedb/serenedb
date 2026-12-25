@@ -31,7 +31,16 @@ bool DBConfigOptions::debug_print_bindings = false;
 #endif
 DebugVerificationMode DBConfigOptions::global_verification_mode = DebugVerificationMode::NONE;
 
-#define DUCKDB_SETTING(_PARAM)                                                                                         \
+template <class SETTING>
+static constexpr get_setting_function_t LocalGetter() {
+	if constexpr (requires { SETTING::GetLocal; }) {
+		return SETTING::GetLocal;
+	} else {
+		return nullptr;
+	}
+}
+
+#define DUCKDB_SETTING(_PARAM)                                                                                        \
 	{                                                                                                                  \
 		_PARAM::Name, _PARAM::Description, _PARAM::InputType, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr,    \
 		    _PARAM::Scope, _PARAM::DefaultValue, nullptr, _PARAM::SettingIndex, _PARAM::IsDebug, _PARAM::IsDeprecated, \
@@ -64,10 +73,10 @@ DebugVerificationMode DBConfigOptions::global_verification_mode = DebugVerificat
 #define DUCKDB_LOCAL(_PARAM)                                                                                           \
 	{                                                                                                                  \
 		_PARAM::Name, _PARAM::Description, _PARAM::InputType, nullptr, _PARAM::SetLocal, nullptr, _PARAM::ResetLocal,  \
-		    _PARAM::GetSetting, nullptr, SettingScopeTarget::INVALID, nullptr, nullptr, optional_idx(),                \
+		    _PARAM::GetSetting, LocalGetter<_PARAM>(), SettingScopeTarget::INVALID, nullptr, nullptr, optional_idx(),  \
 		    _PARAM::IsDebug, _PARAM::IsDeprecated, _PARAM::NoResetAll, _PARAM::Rebind, _PARAM::Access                  \
 	}
-#define DUCKDB_GLOBAL_LOCAL(_PARAM)                                                                                    \
+#define DUCKDB_GLOBAL_LOCAL(_PARAM)                                                                                   \
 	{                                                                                                                  \
 		_PARAM::Name, _PARAM::Description, _PARAM::InputType, _PARAM::SetGlobal, _PARAM::SetLocal,                     \
 		    _PARAM::ResetGlobal, _PARAM::ResetLocal, _PARAM::GetSetting, _PARAM::GetLocal,                             \

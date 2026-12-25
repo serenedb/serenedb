@@ -84,11 +84,11 @@ class Setting:
             self.custom_implementation = custom_callbacks if custom_implementation else []
         else:
             for entry in custom_implementation:
-                if entry not in custom_callbacks:
+                if entry not in custom_callbacks + ['get_local']:
                     raise ValueError(
-                        f"Setting {self.name} - incorrect input for custom_implementation - expected set/reset/get, got {entry}"
+                        f"Setting {self.name} - incorrect input for custom_implementation - expected set/reset/get/get_local, got {entry}"
                     )
-            self.all_custom = len(set(custom_implementation)) == 3
+            self.all_custom = set(custom_callbacks) <= set(custom_implementation)
             self.custom_implementation = custom_implementation
         self.aliases = self._get_aliases(aliases)
         self.struct_name = self._get_struct_name() if len(struct_name) == 0 else struct_name

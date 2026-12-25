@@ -1,0 +1,79 @@
+# a transaction leaves the session's byte sizes exactly as they were
+statement ok
+SET operator_memory_limit = '2GB';
+
+statement ok
+SET max_streaming_buffer_size = '3MB';
+
+foreach round 1 2 3
+
+statement ok
+BEGIN;
+
+statement ok
+SET LOCAL operator_memory_limit = '1GB';
+
+statement ok
+SET LOCAL max_streaming_buffer_size = '1MB';
+
+statement ok
+COMMIT;
+
+statement ok
+BEGIN;
+
+statement ok
+RESET operator_memory_limit;
+
+statement ok
+SET max_streaming_buffer_size = '1MB';
+
+statement ok
+ROLLBACK;
+
+query
+SELECT current_setting('operator_memory_limit') AS memory, current_setting('max_streaming_buffer_size') AS buffer;
+----
+memory	buffer
+1.8 GiB	2.8 MiB
+
+endloop
+
+statement ok
+SET max_streaming_buffer_size = 'none';
+
+statement ok
+SET operator_memory_limit = 'none';
+
+query
+SELECT current_setting('operator_memory_limit') AS memory, current_setting('max_streaming_buffer_size') AS buffer;
+----
+memory	buffer
+NULL	16383.9 PiB
+
+statement ok
+BEGIN;
+
+statement ok
+SET LOCAL operator_memory_limit = '1GB';
+
+statement ok
+SET LOCAL max_streaming_buffer_size = '1MB';
+
+query
+SELECT current_setting('operator_memory_limit') AS memory, current_setting('max_streaming_buffer_size') AS buffer;
+----
+memory	buffer
+953.6 MiB	976.5 KiB
+
+statement ok
+COMMIT;
+
+query
+SELECT current_setting('operator_memory_limit') AS memory, current_setting('max_streaming_buffer_size') AS buffer;
+----
+memory	buffer
+NULL	16383.9 PiB
+
+statement ok
+RESET ALL;

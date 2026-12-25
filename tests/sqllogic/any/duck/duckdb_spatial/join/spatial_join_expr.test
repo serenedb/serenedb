@@ -30,11 +30,11 @@ FROM
 #-----------------------------------------------------------------------------------------------------------------------
 onlyif duckdb
 statement ok
-pragma disabled_optimizers='extension'
+SET disabled_optimizers='extension'
 
 skipif duckdb
 statement ok
-pragma disabled_optimizers='spatial_join'
+SET disabled_optimizers='spatial_join'
 
 # There should be no matches
 query
@@ -47,7 +47,7 @@ SELECT * FROM lhs JOIN rhs ON ST_Intersects(lhs.geom, ST_Translate(rhs.geom, -10
 ----
 
 statement ok
-pragma disabled_optimizers=''
+SET disabled_optimizers=''
 
 query
 SELECT * FROM lhs JOIN rhs ON st_intersects(lhs.geom, rhs.geom);

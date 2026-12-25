@@ -12,7 +12,7 @@ SELECT bool, smallint, int, bigint, float, double, dec_4_1, dec_9_4, dec_18_6, d
 	case when timestamp < TIMESTAMP '4713-01-01 (BC)' then TIMESTAMP '4713-01-01 (BC)' else timestamp end as timestamp,
 	interval, uuid, blob,
 	replace(varchar, chr(0), '') as varchar,
-	blob, int_array, varchar_array
+	blob AS blob_again, int_array, varchar_array
 FROM test_all_types()
 
 

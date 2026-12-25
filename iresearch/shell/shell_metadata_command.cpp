@@ -1,6 +1,7 @@
 #include "iresearch/shell/shell_state.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/cleanup/cleanup.h>
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
@@ -78,9 +79,9 @@ MetadataResult SetSeparator(ShellState &state, const std::vector<std::string> &a
 		    absl::StrCat("current ", separator_name, " separator: ", std::string_view(&separator, 1), "\n"));
 	} else if (args.size() != 2) {
 		return MetadataResult::PRINT_USAGE;
-	} else if (StringUtil::Equals(args[1], "space")) {
+	} else if (args[1] == "space") {
 		separator = ' ';
-	} else if (StringUtil::Equals(args[1], "none")) {
+	} else if (args[1] == "none") {
 		separator = '\0';
 	} else if (args[1].size() != 1) {
 		state.Print(PrintOutput::STDERR,
@@ -101,9 +102,9 @@ MetadataResult SetThousandSep(ShellState &state, const std::vector<std::string> 
 }
 
 MetadataResult SetLargeNumberRendering(ShellState &state, const std::vector<std::string> &args) {
-	if (StringUtil::Equals(args[1], "all")) {
+	if (args[1] == "all") {
 		state.large_number_rendering = LargeNumberRendering::ALL;
-	} else if (StringUtil::Equals(args[1], "footer")) {
+	} else if (args[1] == "footer") {
 		state.large_number_rendering = LargeNumberRendering::FOOTER;
 	} else {
 		if (state.StringToBool(args[1])) {
@@ -116,9 +117,10 @@ MetadataResult SetLargeNumberRendering(ShellState &state, const std::vector<std:
 }
 
 MetadataResult DumpTable(ShellState &state, const std::vector<std::string> &args) {
-	std::string zLike;
-	bool savedShowHeader = state.showHeader;
-	int savedShellFlags = state.shellFlgs;
+	std::vector<std::string> patterns;
+	const absl::Cleanup restore = [&state, flags = state.shellFlgs] {
+		state.shellFlgs = flags;
+	};
 	state.ShellClearFlag(ShellFlags::SHFLG_Newlines);
 	state.ShellClearFlag(ShellFlags::SHFLG_Echo);
 	for (idx_t i = 1; i < args.size(); i++) {
@@ -127,46 +129,22 @@ MetadataResult DumpTable(ShellState &state, const std::vector<std::string> &args
 			if (z[0] == '-') {
 				z++;
 			}
-			if (StringUtil::Equals(z, "newlines")) {
+			if (std::string_view {z} == "newlines") {
 				state.ShellSetFlag(ShellFlags::SHFLG_Newlines);
 			} else {
 				state.Print(PrintOutput::STDERR, absl::StrCat("Unknown option \"", args[i], "\" on \".dump\"\n"));
 				return MetadataResult::FAIL;
 			}
 		} else {
-			absl::StrAppend(&zLike, zLike.empty() ? "" : " OR ", "name LIKE ", SQLString::ToString(args[i]),
-			                " ESCAPE '\\'");
+			patterns.push_back(args[i]);
 		}
 	}
-
-	state.PrintSQL("BEGIN TRANSACTION;\n");
-	state.showHeader = 0;
-	state.nErr = 0;
-	if (zLike.empty()) {
-		zLike = "true";
+	try {
+		state.Dump(patterns);
+	} catch (const std::exception &ex) {
+		state.PrintDatabaseError(ErrorData(ex));
+		return MetadataResult::FAIL;
 	}
-
-	// Emit CREATE SCHEMA for non-main schemas first
-	auto zSql = absl::StrCat("SELECT DISTINCT table_schema FROM information_schema.tables "
-	                         "WHERE table_schema != 'main' AND table_schema NOT LIKE 'pg_%' "
-	                         "AND table_schema != 'information_schema' "
-	                         "AND table_name IN (SELECT name FROM ",
-	                         state.SchemaObjectsSQL(), " WHERE (", zLike, ") AND type=='table') ORDER BY table_schema");
-	auto result = state.conn->Query(zSql);
-	for (auto &row : *result) {
-		auto schema = row.GetValue<std::string>(0);
-		state.PrintSQL(absl::StrCat("CREATE SCHEMA IF NOT EXISTS ", SQLIdentifier::ToString(schema), ";;\n"));
-	}
-
-	zSql = absl::StrCat("SELECT name, type, sql FROM ", state.SchemaObjectsSQL(), " WHERE (", zLike,
-	                    ") AND type=='table'  AND sql NOT NULL");
-	state.RunSchemaDumpQuery(zSql);
-	zSql = absl::StrCat("SELECT sql FROM ", state.SchemaObjectsSQL(), " WHERE (", zLike,
-	                    ") AND sql NOT NULL  AND type IN ('index','trigger','view')");
-	state.RunTableDumpQuery(zSql);
-	state.PrintSQL(state.nErr ? "ROLLBACK; -- due to errors\n" : "COMMIT;\n");
-	state.showHeader = savedShowHeader;
-	state.shellFlgs = savedShellFlags;
 	return MetadataResult::SUCCESS;
 }
 
@@ -511,10 +489,7 @@ MetadataResult ReadFromFile(ShellState &state, const std::vector<std::string> &a
 }
 
 MetadataResult DisplaySchemas(ShellState &state, const std::vector<std::string> &args) {
-	if (!state.DisplaySchemas(args)) {
-		return MetadataResult::FAIL;
-	}
-	return MetadataResult::SUCCESS;
+	return state.DisplaySchemas(args);
 }
 
 MetadataResult EditQuery(ShellState &state, const std::vector<std::string> &args) {
@@ -586,7 +561,7 @@ MetadataResult SetWidths(ShellState &state, const std::vector<std::string> &args
 }
 
 MetadataResult ShowIndexes(ShellState &state, const std::vector<std::string> &args) {
-	return state.DisplayEntries(args, 'i');
+	return state.DisplayIndexes(args);
 }
 
 MetadataResult ShowManual(ShellState &state, const std::vector<std::string> &args) {
@@ -595,26 +570,6 @@ MetadataResult ShowManual(ShellState &state, const std::vector<std::string> &arg
 
 MetadataResult ShowTables(ShellState &state, const std::vector<std::string> &args) {
 	return state.DisplayTables(args);
-}
-
-static std::string JoinArguments(const std::vector<std::string> &args) {
-	return args.empty() ? std::string() : absl::StrJoin(args.begin() + 1, args.end(), " ");
-}
-
-MetadataResult SetServeCommand(ShellState &state, const std::vector<std::string> &args) {
-	if (args.size() < 2) {
-		return MetadataResult::PRINT_USAGE;
-	}
-	state.serve_command = JoinArguments(args);
-	return MetadataResult::SUCCESS;
-}
-
-MetadataResult SetConnectCommand(ShellState &state, const std::vector<std::string> &args) {
-	if (args.size() < 2) {
-		return MetadataResult::PRINT_USAGE;
-	}
-	state.connect_command = JoinArguments(args);
-	return MetadataResult::SUCCESS;
 }
 
 MetadataResult ToggleHighlighting(ShellState &state, const std::vector<std::string> &args) {
@@ -852,11 +807,9 @@ static const MetadataCommand metadata_commands[] = {
     {"cd", 2, ChangeDirectory, "DIRECTORY", "Change the working directory to DIRECTORY", 0, ""},
     {"changes", 2, ToggleChanges, "on|off", "Show number of rows changed by SQL", 3, ""},
     {"columns", 1, SetColumnRendering, "", "Column-wise rendering of query results", 0, ""},
-    {"connect_command", 0, SetConnectCommand, "COMMAND", "Set the command executed by -connect", 0,
-     "Placeholders of the form {parameter|default} are replaced by the -host/-port/-token arguments"},
     {"decimal_sep", 0, SetDecimalSep, "SEP",
      "Sets the decimal separator used when rendering numbers. Only for duckbox mode.", 3, ""},
-    {"databases", 1, ShowDatabases, "", "List names and files of attached databases", 2, ""},
+    {"databases", 1, ShowDatabases, "", "List databases and attached servers with their types", 2, ""},
     {"docs", 0, ShowDocumentation, "?NAME|PATH|NUMBER?", "Show the SereneDB documentation for NAME, PATH or NUMBER", 3,
      "Notes:\n\t* With no argument, lists the top-level documentation sections\n"
      "\t* NAME is looked up among objects, sections and pages (e.g. .docs date_trunc)\n"
@@ -961,8 +914,6 @@ static const MetadataCommand metadata_commands[] = {
     {"rows", 1, SetRowRendering, "", "Row-wise rendering of query results (default)", 0, ""},
     {"safe_mode", 0, ShellState::EnableSafeMode, "", "Enable safe-mode", 0, ""},
     {"separator", 0, ShellState::SetSeparator, "COL ?ROW?", "Change the column and row separators", 0, ""},
-    {"serve_command", 0, SetServeCommand, "COMMAND", "Set the command executed by -serve", 0,
-     "Placeholders of the form {parameter|default} are replaced by the -host/-port/-token arguments"},
     {"schema", 0, DisplaySchemas, "?PATTERN?", "Show the CREATE statements matching PATTERN", 0,
      "By default the schema is pretty-printed using the SQL formatter.\nOptions:\n\t--no-indent\tPrint the schema as "
      "it is stored, without formatting\n\t--no-format\tAlias for --no-indent\n\t--indent\tForce pretty-printing (the "
@@ -1017,8 +968,8 @@ idx_t ShellState::PrintHelp(const char *pattern) {
 	if (pattern) {
 		// if a pattern is provided we always print extended info
 		print_extended = true;
-		if (StringUtil::Equals(pattern, "-a") || StringUtil::Equals(pattern, "-all") ||
-		    StringUtil::Equals(pattern, "--all")) {
+		const std::string_view option {pattern};
+		if (option == "-a" || option == "-all" || option == "--all") {
 			// --all matches all commands
 			glob_pattern.clear();
 		} else {

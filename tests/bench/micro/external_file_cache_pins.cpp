@@ -21,7 +21,6 @@
 #include <benchmark/benchmark.h>
 
 #include <cstring>
-#include <iresearch/main/database.hpp>
 #include <iresearch/runtime/runtime.hpp>
 #include <iresearch/storage/external_file_cache/external_file_cache.hpp>
 #include <vector>
@@ -33,12 +32,9 @@ constexpr duckdb::idx_t kRangeBlocks = 4;
 
 std::shared_ptr<duckdb::InputFile> gFile;
 
-duckdb::ExternalFileCache& Cache() {
-  return duckdb::ExternalFileCache::Get(irs::Runtime::Get().Db());
-}
-
 void Fill() {
-  gFile = Cache().CreateUnbackedFile("memory://bench/external_file_cache_pins");
+  gFile = irs::Runtime::Get().FileCache().CreateUnbackedFile(
+    "memory://bench/external_file_cache_pins");
   duckdb::ExternalFileCacheAppender appender{gFile};
   std::vector<uint8_t> bytes(duckdb::ExternalFileCache::DEFAULT_BLOCK_SIZE);
   for (duckdb::idx_t block = 0; block != kBlocks; ++block) {
@@ -49,7 +45,7 @@ void Fill() {
 }
 
 void BmPinSameBlock(benchmark::State& state) {
-  auto& cache = Cache();
+  auto& cache = irs::Runtime::Get().FileCache();
   for (auto _ : state) {
     auto pin = cache.Pin(*gFile, 0);
     benchmark::DoNotOptimize(pin.Ptr());
@@ -58,7 +54,7 @@ void BmPinSameBlock(benchmark::State& state) {
 }
 
 void BmPinOwnBlock(benchmark::State& state) {
-  auto& cache = Cache();
+  auto& cache = irs::Runtime::Get().FileCache();
   const auto block = static_cast<duckdb::idx_t>(state.thread_index()) % kBlocks;
   for (auto _ : state) {
     auto pin = cache.Pin(*gFile, block);
@@ -68,7 +64,7 @@ void BmPinOwnBlock(benchmark::State& state) {
 }
 
 void BmPinRange(benchmark::State& state) {
-  auto& cache = Cache();
+  auto& cache = irs::Runtime::Get().FileCache();
   const auto first = static_cast<duckdb::idx_t>(state.thread_index()) *
                      kRangeBlocks % (kBlocks - kRangeBlocks + 1);
   for (auto _ : state) {

@@ -1,6 +1,6 @@
 #include "iresearch/common/page_residency.hpp"
 
-#include "iresearch/common/algorithm.hpp"
+#include <algorithm>
 
 #include <absl/algorithm/container.h>
 #include <span>
@@ -48,7 +48,7 @@ bool PageResidency::IsResident(const void *addr, idx_t size) noexcept {
 	unsigned char resident[MAX_PAGES];
 #endif
 	for (idx_t done = 0; done < range.second; done += MAX_PAGES * page) {
-		const auto len = MinValue(range.second - done, MAX_PAGES * page);
+		const auto len = std::min(range.second - done, MAX_PAGES * page);
 		if (::mincore(reinterpret_cast<void *>(range.first + done), len, resident) != 0 ||
 		    !absl::c_all_of(std::span(resident, (len + page - 1) / page),
 		                    [](unsigned char value) { return (value & 1) != 0; })) {
@@ -107,7 +107,7 @@ bool PageResidency::PollNow() noexcept {
 	const auto current = Epoch();
 	state.interval = std::exchange(state.epoch, current) != current
 	                     ? PollState::MIN_BYTES
-	                     : MinValue(2 * state.interval, PollState::MAX_BYTES);
+	                     : std::min(2 * state.interval, PollState::MAX_BYTES);
 	return current != before;
 }
 

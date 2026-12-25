@@ -29,8 +29,11 @@ statement ok
 INSERT INTO cdwp_local VALUES (1);
 
 
-statement error a single transaction can only write to a single attached database
+statement error
 INSERT INTO cdwp_${__DATABASE__}.cdwp_${__DATABASE__}.ext_t VALUES (1);
+----
+db error: ERROR: cannot write to two servers in one transaction
+DETAIL: A transaction writes to the databases of this server or to one foreign server.
 
 
 statement ok
@@ -52,8 +55,11 @@ statement ok
 INSERT INTO cdwp_${__DATABASE__}.cdwp_${__DATABASE__}.ext_t VALUES (2);
 
 
-statement error a single transaction can only write to a single attached database
+statement error
 INSERT INTO cdwp_local VALUES (2);
+----
+db error: ERROR: cannot write to two servers in one transaction
+DETAIL: A transaction writes to the databases of this server or to one foreign server.
 
 
 statement ok

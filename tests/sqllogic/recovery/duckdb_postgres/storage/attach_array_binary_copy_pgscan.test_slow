@@ -20,8 +20,7 @@ ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS 
 statement ok
 USE s;
 
-# Scenario 1: DDL-created table with varchar[] (CreateEmptyPostgresType path)
-# Before the fix, this silently fell back to TEXT copy because PostgresType.oid was never populated
+# Scenario 1: DDL-created table with varchar[]
 statement ok
 CREATE OR REPLACE TABLE array_binary_ddl(id INTEGER, name VARCHAR, tags VARCHAR[], scores INT[]);
 
@@ -65,7 +64,7 @@ SELECT * FROM array_binary_types ORDER BY bools::VARCHAR
 {t,f,NULL}	{2024-01-01,2024-12-31}	{1.5,2.5}	{6d3d2541-710b-4bde-b3af-4711738636bf}
 NULL	NULL	NULL	NULL
 
-# Scenario 3: Existing table with varchar[] created via postgres_execute (TypeToLogicalType path)
+# Scenario 3: Existing table with varchar[] created via postgres_execute
 statement ok
 DROP TABLE IF EXISTS array_binary_catalog_varchar;
 

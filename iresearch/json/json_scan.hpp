@@ -89,10 +89,7 @@ public:
 	static void BindSchema(ClientContext &context, JSONScanData &json_data, MultiFileList &files,
 	                       std::vector<std::shared_ptr<JsonSource>> &sampled_sources, std::vector<LogicalType> &return_types,
 	                       std::vector<Identifier> &names);
-	//! Set up the transform options and de-duplicate the (case-insensitively) colliding column names
 	static void FinalizeBind(JSONScanData &json_data, std::vector<Identifier> &names);
-	//! JSON may contain columns such as "id" and "Id", which are duplicates for us due to case-insensitivity -
-	//! rename them so we can parse the file anyway
 	static void DeduplicateColumnNames(std::vector<Identifier> &names);
 
 	static void AutoDetect(ClientContext &context, JSONScanData &json_data, const std::vector<OpenFileInfo> &files,
@@ -109,7 +106,6 @@ public:
 
 	static void Serialize(Serializer &serializer, const optional_ptr<FunctionData> bind_data,
 	                      const BoundTableFunction &function);
-	static std::unique_ptr<FunctionData> Deserialize(Deserializer &deserializer, BoundTableFunction &function);
 
 	static void TableFunctionDefaults(TableFunction &table_function);
 	//! The named parameters shared by all read_json variants

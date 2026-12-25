@@ -1,149 +1,139 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
 #include "iresearch/function/copy_function.hpp"
 
 #include "iresearch/common/types/column/column_data_collection.hpp"
 
 namespace duckdb {
+namespace {
 
-CopyFunction::CopyFunction(const Identifier &name)
-    : Function(name), plan(nullptr), copy_to_select(nullptr), copy_to_bind(nullptr), copy_options(nullptr),
-      copy_to_initialize_local(nullptr), copy_to_initialize_global(nullptr), copy_to_get_written_statistics(nullptr),
-      copy_to_sink(nullptr), copy_to_combine(nullptr), copy_to_finalize(nullptr), execution_mode(nullptr),
-      initialize_operator(nullptr), prepare_batch(nullptr), flush_batch(nullptr), file_size_bytes(nullptr),
-      desired_batch_size(nullptr), serialize(nullptr), deserialize(nullptr), copy_from_bind(nullptr) {
+struct ReturnColumn {
+  Identifier name;
+  LogicalType type;
+};
+
+std::vector<ReturnColumn> ReturnColumns(CopyFunctionReturnType return_type) {
+  switch (return_type) {
+    case CopyFunctionReturnType::CHANGED_ROWS:
+      return {{"Count", LogicalType::BIGINT}};
+    case CopyFunctionReturnType::CHANGED_ROWS_AND_FILE_LIST:
+      return {{"Count", LogicalType::BIGINT},
+              {"Files", LogicalType::LIST(LogicalType::VARCHAR)}};
+    case CopyFunctionReturnType::WRITTEN_FILE_STATISTICS: {
+      const auto text_map =
+        LogicalType::MAP(LogicalType::VARCHAR, LogicalType::VARCHAR);
+      return {
+        {"filename", LogicalType::VARCHAR},
+        {"count", LogicalType::UBIGINT},
+        {"file_size_bytes", LogicalType::UBIGINT},
+        {"footer_size_bytes", LogicalType::UBIGINT},
+        {"column_statistics", LogicalType::MAP(LogicalType::VARCHAR, text_map)},
+        {"partition_keys", text_map},
+        {"extra_info",
+         LogicalType::MAP(LogicalType::VARCHAR, LogicalType::VARIANT())},
+      };
+    }
+  }
 }
 
-CopyFunctionExecutionMode CopyFunction::ParallelUnlessOrdered(bool preserve_insertion_order, bool supports_batch_index,
-                                                              const FunctionData &) {
-	if (!preserve_insertion_order) {
-		return CopyFunctionExecutionMode::PARALLEL_COPY_TO_FILE;
-	}
-	if (supports_batch_index) {
-		return CopyFunctionExecutionMode::BATCH_COPY_TO_FILE;
-	}
-	return CopyFunctionExecutionMode::REGULAR_COPY_TO_FILE;
+bool Reaches(idx_t current, optional_idx wanted) {
+  return wanted.IsValid() && current >= wanted.GetIndex();
 }
 
-CopyOption::CopyOption() : type(LogicalType::ANY), mode(CopyOptionMode::READ_WRITE) {
+int64_t VectorsOver(int64_t rows) {
+  return (rows + STANDARD_VECTOR_SIZE - 1) / STANDARD_VECTOR_SIZE;
 }
 
-CopyOption::CopyOption(LogicalType type_p, CopyOptionMode mode_p) : type(std::move(type_p)), mode(mode_p) {
+}  // namespace
+
+std::vector<Identifier> GetCopyFunctionReturnNames(
+  CopyFunctionReturnType return_type) {
+  std::vector<Identifier> names;
+  for (auto& column : ReturnColumns(return_type)) {
+    names.push_back(std::move(column.name));
+  }
+  return names;
 }
 
-std::vector<Identifier> GetCopyFunctionReturnNames(CopyFunctionReturnType return_type) {
-	switch (return_type) {
-	case CopyFunctionReturnType::CHANGED_ROWS:
-		return {"Count"};
-	case CopyFunctionReturnType::CHANGED_ROWS_AND_FILE_LIST:
-		return {"Count", "Files"};
-	case CopyFunctionReturnType::WRITTEN_FILE_STATISTICS:
-		return {"filename",          "count",          "file_size_bytes", "footer_size_bytes",
-		        "column_statistics", "partition_keys", "extra_info"};
-	default:
-		throw NotImplementedException("Unknown CopyFunctionReturnType");
-	}
+std::vector<LogicalType> GetCopyFunctionReturnLogicalTypes(
+  CopyFunctionReturnType return_type) {
+  std::vector<LogicalType> types;
+  for (auto& column : ReturnColumns(return_type)) {
+    types.push_back(std::move(column.type));
+  }
+  return types;
 }
 
-std::vector<LogicalType> GetCopyFunctionReturnLogicalTypes(CopyFunctionReturnType return_type) {
-	switch (return_type) {
-	case CopyFunctionReturnType::CHANGED_ROWS:
-		return {LogicalType::BIGINT};
-	case CopyFunctionReturnType::CHANGED_ROWS_AND_FILE_LIST:
-		return {LogicalType::BIGINT, LogicalType::LIST(LogicalType::VARCHAR)};
-	case CopyFunctionReturnType::WRITTEN_FILE_STATISTICS:
-		return {//! filename
-		        LogicalType::VARCHAR,
-		        //! count
-		        LogicalType::UBIGINT,
-		        //! file size bytes
-		        LogicalType::UBIGINT,
-		        //! footer size bytes
-		        LogicalType::UBIGINT,
-		        //! column_path (potentially nested) -> map(stats_type -> value)
-		        LogicalType::MAP(LogicalType::VARCHAR, LogicalType::MAP(LogicalType::VARCHAR, LogicalType::VARCHAR)),
-		        //! partition key -> value
-		        LogicalType::MAP(LogicalType::VARCHAR, LogicalType::VARCHAR),
-		        //! format-specific extra info (e.g. row_group_count)
-		        LogicalType::MAP(LogicalType::VARCHAR, LogicalType::VARIANT())};
-	default:
-		throw NotImplementedException("Unknown CopyFunctionReturnType");
-	}
+CopyFunctionExecutionMode CopyFunction::ParallelUnlessOrdered(
+  bool preserve_insertion_order, bool supports_batch_index,
+  const FunctionData&) {
+  if (!preserve_insertion_order) {
+    return CopyFunctionExecutionMode::PARALLEL_COPY_TO_FILE;
+  }
+  return supports_batch_index ? CopyFunctionExecutionMode::BATCH_COPY_TO_FILE
+                              : CopyFunctionExecutionMode::REGULAR_COPY_TO_FILE;
 }
 
-CopyFunctionBatchAnalyzer::CopyFunctionBatchAnalyzer(const idx_t &current_batch_size,
-                                                     const idx_t &current_batch_size_bytes,
-                                                     const optional_idx &batch_size,
-                                                     const optional_idx &batch_size_bytes)
-    : current_batch_size(current_batch_size), current_batch_size_bytes(current_batch_size_bytes),
-      batch_size(batch_size), batch_size_bytes(batch_size_bytes) {
-}
-
-CopyFunctionBatchAnalyzer::CopyFunctionBatchAnalyzer(const ColumnDataCollection &batch, const optional_idx &batch_size,
-                                                     const optional_idx &batch_size_bytes)
-    : CopyFunctionBatchAnalyzer(batch.Count(), batch.SizeInBytes(), batch_size, batch_size_bytes) {
-}
-
-bool CopyFunctionBatchAnalyzer::AnyBatchQualifies() const {
-	return !batch_size.IsValid() && !batch_size_bytes.IsValid();
-}
-
-bool CopyFunctionBatchAnalyzer::ExceedsBatchSize() const {
-	return batch_size.IsValid() && current_batch_size >= batch_size.GetIndex();
-}
-
-bool CopyFunctionBatchAnalyzer::ExceedsBatchSizeBytes() const {
-	return batch_size_bytes.IsValid() && current_batch_size_bytes >= batch_size_bytes.GetIndex();
-}
+CopyFunctionBatchAnalyzer::CopyFunctionBatchAnalyzer(
+  const ColumnDataCollection& batch, optional_idx batch_size,
+  optional_idx batch_size_bytes)
+  : CopyFunctionBatchAnalyzer{batch.Count(), batch.SizeInBytes(), batch_size,
+                              batch_size_bytes} {}
 
 bool CopyFunctionBatchAnalyzer::MeetsFlushCriteria() const {
-	return AnyBatchQualifies() || ExceedsBatchSize() || ExceedsBatchSizeBytes();
-}
-
-int64_t CopyFunctionBatchAnalyzer::BatchSizeVectorDiff() const {
-	if (!batch_size.IsValid()) {
-		return -1000000;
-	}
-	const auto batch_size_diff = NumericCast<int64_t>(current_batch_size) - NumericCast<int64_t>(batch_size.GetIndex());
-	return (batch_size_diff + STANDARD_VECTOR_SIZE - 1) / STANDARD_VECTOR_SIZE;
-}
-
-int64_t CopyFunctionBatchAnalyzer::BatchSizeBytesVectorDiff() const {
-	if (!batch_size_bytes.IsValid()) {
-		return -1000000;
-	}
-	const auto size_bytes_diff =
-	    NumericCast<int64_t>(current_batch_size_bytes) - NumericCast<int64_t>(batch_size_bytes.GetIndex());
-	const auto bytes_per_tuple = NumericCast<int64_t>(current_batch_size_bytes / current_batch_size) + 1;
-	return (size_bytes_diff / bytes_per_tuple + STANDARD_VECTOR_SIZE - 1) / STANDARD_VECTOR_SIZE;
-}
-
-bool CopyFunctionBatchAnalyzer::IsAcceptable() const {
-	if (AnyBatchQualifies()) {
-		return true;
-	}
-
-	if (BatchSizeVectorDiff() == 0) {
-		// Acceptable row count, require low or acceptable byte size
-		return BatchSizeBytesVectorDiff() <= 0;
-	}
-
-	if (BatchSizeBytesVectorDiff() == 0) {
-		// Acceptable byte size, require low or acceptable row count
-		return BatchSizeVectorDiff() <= 0;
-	}
-
-	return false;
+  return ToReason() != CopyFunctionFlushBatchReason::FORCED_FLUSH;
 }
 
 CopyFunctionFlushBatchReason CopyFunctionBatchAnalyzer::ToReason() const {
-	if (AnyBatchQualifies() || ExceedsBatchSize()) {
-		return CopyFunctionFlushBatchReason::BATCH_SIZE;
-	}
-
-	if (ExceedsBatchSizeBytes()) {
-		return CopyFunctionFlushBatchReason::BATCH_SIZE_BYTES;
-	}
-
-	return CopyFunctionFlushBatchReason::FORCED_FLUSH;
+  if ((!batch_size.IsValid() && !batch_size_bytes.IsValid()) ||
+      Reaches(current_batch_size, batch_size)) {
+    return CopyFunctionFlushBatchReason::BATCH_SIZE;
+  }
+  return Reaches(current_batch_size_bytes, batch_size_bytes)
+           ? CopyFunctionFlushBatchReason::BATCH_SIZE_BYTES
+           : CopyFunctionFlushBatchReason::FORCED_FLUSH;
 }
 
-} // namespace duckdb
+bool CopyFunctionBatchAnalyzer::IsAcceptable() const {
+  static constexpr int64_t kNoLimit = -1000000;
+  if (!batch_size.IsValid() && !batch_size_bytes.IsValid()) {
+    return true;
+  }
+  const auto over_rows =
+    batch_size.IsValid()
+      ? VectorsOver(static_cast<int64_t>(current_batch_size) -
+                    static_cast<int64_t>(batch_size.GetIndex()))
+      : kNoLimit;
+  const auto over_bytes = [&] {
+    if (!batch_size_bytes.IsValid()) {
+      return kNoLimit;
+    }
+    const auto bytes_per_row =
+      static_cast<int64_t>(current_batch_size_bytes / current_batch_size) + 1;
+    return VectorsOver((static_cast<int64_t>(current_batch_size_bytes) -
+                        static_cast<int64_t>(batch_size_bytes.GetIndex())) /
+                       bytes_per_row);
+  }();
+  return (over_rows == 0 && over_bytes <= 0) ||
+         (over_bytes == 0 && over_rows <= 0);
+}
+
+}  // namespace duckdb

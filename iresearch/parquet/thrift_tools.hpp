@@ -8,7 +8,6 @@
 
 #pragma once
 
-#include "iresearch/duckdb.hpp"
 #include "iresearch/storage/external_file_cache/caching_file_system.hpp"
 #include "iresearch/storage/external_file_cache/file_buffer_handle_group.hpp"
 #include "iresearch/common/file_system.hpp"
@@ -98,7 +97,7 @@ struct ReadHead {
 		while (len != 0) {
 			auto &current = Seek(offset);
 			const auto at = offset - pin_start;
-			const auto count = MinValue<idx_t>(len, current.Size() - at);
+			const auto count = std::min<idx_t>(len, current.Size() - at);
 			memcpy(dest, current.Ptr() + at, count);
 			dest += count;
 			offset += count;
@@ -142,7 +141,7 @@ struct ReadHeadComparator {
 		auto a_end = a->location + a->size;
 		auto b_start = b->location;
 
-		if (a_end <= NumericLimits<idx_t>::Maximum() - accepted_column_gap) {
+		if (a_end <= std::numeric_limits<idx_t>::max() - accepted_column_gap) {
 			a_end += accepted_column_gap;
 		}
 
@@ -181,8 +180,8 @@ struct ReadAheadBuffer {
 			auto lookup_set = merge_set.find(&new_read_head);
 			if (lookup_set != merge_set.end()) {
 				auto existing_head = *lookup_set;
-				auto new_start = MinValue<idx_t>(existing_head->location, new_read_head.location);
-				auto new_length = MaxValue<idx_t>(existing_head->GetEnd(), new_read_head.GetEnd()) - new_start;
+				auto new_start = std::min<idx_t>(existing_head->location, new_read_head.location);
+				auto new_length = std::max<idx_t>(existing_head->GetEnd(), new_read_head.GetEnd()) - new_start;
 				existing_head->location = new_start;
 				existing_head->size = new_length;
 				return;
@@ -267,7 +266,7 @@ public:
 			head->Fetch(file_handle);
 		}
 		const auto data = head->BorrowRest(location - head->location, len);
-		len = MinValue<idx_t>(len, head->GetEnd() - location);
+		len = std::min<idx_t>(len, head->GetEnd() - location);
 		return data;
 	}
 
@@ -287,7 +286,7 @@ public:
 				location += len;
 				return len;
 			}
-			Prefetch(location, MinValue<uint64_t>(PREFETCH_FALLBACK_BUFFERSIZE, file_size - location));
+			Prefetch(location, std::min<uint64_t>(PREFETCH_FALLBACK_BUFFERSIZE, file_size - location));
 			auto prefetch_buffer_fallback = ra_buffer.GetReadHead(location);
 			if (!prefetch_buffer_fallback ||
 			    location - prefetch_buffer_fallback->location + len > prefetch_buffer_fallback->size) {
@@ -406,7 +405,7 @@ void ReadThriftCopy(ThriftFileTransport &transport, ArenaAllocator &arena, Alloc
 	const auto location = transport.GetLocation();
 	const auto remaining = transport.GetSize() - location;
 	idx_t consumed;
-	for (idx_t size = MinValue<idx_t>(remaining, 4096);; size = MinValue<idx_t>(remaining, size * 2)) {
+	for (idx_t size = std::min<idx_t>(remaining, 4096);; size = std::min<idx_t>(remaining, size * 2)) {
 		copy.resize(allocator, size);
 		transport.read(copy.ptr, UnsafeNumericCast<uint32_t>(size));
 		transport.SetLocation(location);

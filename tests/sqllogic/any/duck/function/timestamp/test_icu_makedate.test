@@ -52,7 +52,8 @@ INSERT INTO timestamps VALUES
 #
 # Default time zone
 #
-# read as text with strftime: over the extended protocol the runner prints a value before 1 AD itself, and serened's ::VARCHAR drops the offset's seconds (https://github.com/serenedb/serenedb/issues/1965)
+# read as text with strftime: over the extended protocol the runner prints a value before 1 AD itself
+onlyif duckdb
 query rowsort
 SELECT era(ts), year(ts), strftime(ts, '%Y-%m-%d %H:%M:%S.%f%z') FROM timestamps;
 ----
@@ -90,8 +91,53 @@ SELECT era(ts), year(ts), strftime(ts, '%Y-%m-%d %H:%M:%S.%f%z') FROM timestamps
 1	2021	2021-12-01 05:54:48.123456-08
 NULL	NULL	NULL
 
+# serened counts the years before 1 AD like it does for a TIMESTAMP
+skipif duckdb
+query rowsort
+SELECT era(ts), year(ts), strftime(ts, '%Y-%m-%d %H:%M:%S.%f%z') FROM timestamps;
+----
+0	-1000	-1000-03-15 12:45:42.000000-07:52:58
+0	-43	-43-03-15 12:45:42.000000-07:52:58
+1	1962	1962-07-31 05:20:48.123456-07
+1	1968	1968-12-31 17:03:20.454320-08
+1	1991	1991-12-31 17:01:01.400000-08
+1	1991	1991-12-31 17:01:02.200000-08
+1	1991	1991-12-31 17:01:02.400000-08
+1	1993	1993-08-14 01:22:33.000000-07
+1	1993	1993-08-14 01:22:33.420000-07
+1	2001	2001-04-20 07:42:11.000000-07
+1	2001	2001-04-20 07:42:11.123000-07
+1	2004	2004-01-31 04:00:00.000050-08
+1	2004	2004-01-31 04:00:00.050000-08
+1	2004	2004-02-01 04:00:00.000050-08
+1	2004	2004-02-01 04:00:00.050000-08
+1	2004	2004-02-29 05:05:47.123456-08
+1	2007	2007-12-31 16:00:01.500000-08
+1	2007	2007-12-31 16:00:01.594000-08
+1	2007	2007-12-31 16:00:01.794000-08
+1	2007	2007-12-31 16:00:01.889260-08
+1	2007	2007-12-31 16:00:01.894000-08
+1	2007	2007-12-31 16:00:01.989260-08
+1	2007	2007-12-31 16:00:01.999260-08
+1	2007	2007-12-31 16:00:11.100000-08
+1	2019	2019-01-05 20:03:02.123456-08
+1	2019	2019-01-05 20:03:02.500000-08
+1	2019	2019-12-31 16:00:01.889260-08
+1	2020	2020-12-31 13:25:58.745232-08
+1	2021	2021-04-15 07:55:17.915000-07
+1	2021	2021-04-15 07:55:17.915000-07
+1	2021	2021-05-02 05:11:49.500000-07
+1	2021	2021-12-01 05:54:48.123456-08
+NULL	NULL	NULL
+
+# make_timestamptz takes -44 for 44 BC, DuckDB's year gives 44 and serened's -43
+onlyif duckdb
 statement ok
 CREATE MACRO yeartz(ts) AS year(ts::TIMESTAMPTZ) * (CASE WHEN ERA(ts::TIMESTAMPTZ) > 0 THEN 1 ELSE -1 END);
+
+skipif duckdb
+statement ok
+CREATE MACRO yeartz(ts) AS year(ts::TIMESTAMPTZ) - (CASE WHEN ERA(ts::TIMESTAMPTZ) > 0 THEN 0 ELSE 1 END);
 
 query
 SELECT ts, mts

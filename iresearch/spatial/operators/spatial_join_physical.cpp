@@ -8,11 +8,11 @@
 #include "iresearch/spatial/geometry/bbox.hpp"
 #include "iresearch/spatial/spatial_types.hpp"
 
-#include "iresearch/catalog/catalog_entry/scalar_function_catalog_entry.hpp"
 #include "iresearch/common/atomic.hpp"
 #include "iresearch/common/types/row/tuple_data_collection.hpp"
 #include "iresearch/common/types/row/tuple_data_iterator.hpp"
 #include "iresearch/execution/operator/join/physical_comparison_join.hpp"
+#include "iresearch/function/builtin_function_lookup.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/planner/expression/bound_operator_expression.hpp"
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
@@ -200,7 +200,7 @@ public:
 		// Then sort each vertical slice by y-axis
 		for (uint32_t slice_idx = 0; slice_idx < num_vertical_slices; slice_idx++) {
 			const auto slice_beg = slice_idx * slice_size;
-			const auto slice_end = MinValue<uint32_t>(slice_beg + slice_size, item_count);
+			const auto slice_end = std::min<uint32_t>(slice_beg + slice_size, item_count);
 			absl::c_sort(std::span {indexes}.subspan(slice_beg, slice_end - slice_beg),
 			             [&](uint32_t a, uint32_t b) { return box_array[a].Center().y < box_array[b].Center().y; });
 		}
@@ -423,24 +423,17 @@ private:
 //======================================================================================================================
 
 static std::unique_ptr<Expression> GetBBOXExpression(ClientContext &context, const LogicalType &geom_type) {
-	auto &entry = Catalog::GetBuiltinEntry<ScalarFunctionCatalogEntry>(context, Identifier("ST_Extent_Approx"));
-	const auto &func = *entry.functions.GetFunctionByArguments(context, {geom_type});
-
-	auto child_expr = std::make_unique<BoundReferenceExpression>(geom_type, 0);
 	std::vector<std::unique_ptr<Expression>> children;
-	children.push_back(std::move(child_expr));
-
-	auto bbox_expr = func.Bind(context, std::move(children));
-
-	return std::move(bbox_expr);
+	children.push_back(std::make_unique<BoundReferenceExpression>(geom_type, 0));
+	return GetBuiltinScalarFunction(context, "st_extent_approx", {geom_type})->Bind(context, std::move(children));
 }
 
 // Build a constant GEOMETRY value (a rectangular polygon) covering the given box by constant-folding ST_MakeEnvelope.
 // Used to construct the bounding-box filter pushed into the probe side.
 static Value MakeEnvelopeValue(ClientContext &context, const Box2D<float> &box) {
-	auto &entry = Catalog::GetBuiltinEntry<ScalarFunctionCatalogEntry>(context, Identifier("ST_MakeEnvelope"));
-	auto func = entry.functions.GetFunctionByArguments(
-	    context, {LogicalType::DOUBLE, LogicalType::DOUBLE, LogicalType::DOUBLE, LogicalType::DOUBLE});
+	auto func =
+	    GetBuiltinScalarFunction(context, "st_makeenvelope",
+	                             {LogicalType::DOUBLE, LogicalType::DOUBLE, LogicalType::DOUBLE, LogicalType::DOUBLE});
 
 	std::vector<std::unique_ptr<Expression>> children;
 	children.push_back(std::make_unique<BoundConstantExpression>(Value::DOUBLE(box.min.x)));
@@ -458,8 +451,8 @@ static Value MakeEnvelopeValue(ClientContext &context, const Box2D<float> &box) 
 // - (the convention for expression filters, which are evaluated against the single filtered column).
 static std::unique_ptr<TableFilter> MakeBoundingBoxFilter(ClientContext &context, const Value &envelope,
                                                      const LogicalType &column_type) {
-	auto &entry = Catalog::GetBuiltinEntry<ScalarFunctionCatalogEntry>(context, Identifier("ST_Intersects_Extent"));
-	auto func = entry.functions.GetFunctionByArguments(context, {LogicalType::GEOMETRY(), LogicalType::GEOMETRY()});
+	auto func = GetBuiltinScalarFunction(context, "st_intersects_extent",
+	                                     {LogicalType::GEOMETRY(), LogicalType::GEOMETRY()});
 
 	// The column reference must carry the column's exact type (e.g. GEOMETRY with a CRS)
 	std::vector<std::unique_ptr<Expression>> children;
@@ -638,12 +631,10 @@ public:
 
 		auto &geom_type = op.build_side_key->GetReturnType();
 
-		auto &entry = Catalog::GetBuiltinEntry<ScalarFunctionCatalogEntry>(context, Identifier("ST_IsEmpty"));
-		const auto &func = *entry.functions.GetFunctionByArguments(context, {geom_type});
-
 		std::vector<std::unique_ptr<Expression>> children;
 		children.push_back(std::make_unique<BoundReferenceExpression>(geom_type, 0));
-		auto is_empty_expr = func.Bind(context, std::move(children));
+		auto is_empty_expr =
+		    GetBuiltinScalarFunction(context, "st_isempty", {geom_type})->Bind(context, std::move(children));
 
 		auto is_not_empty_expr =
 		    std::make_unique<BoundOperatorExpression>(ExpressionType::OPERATOR_NOT, LogicalTypeId::BOOLEAN);
@@ -1096,8 +1087,8 @@ OperatorResultType PhysicalSpatialJoin::ExecuteInternal(ExecutionContext &contex
 #ifdef DUCKDB_SPATIAL_DEBUG_JOIN
 			gstate.total_rtree_successfull_probes += 1;
 			gstate.total_rtree_candidates += lstate.scan.matches_count;
-			gstate.max_candidates = MaxValue(gstate.max_candidates.load(), lstate.scan.matches_count);
-			gstate.min_candidates = MinValue(gstate.min_candidates.load(), lstate.scan.matches_count);
+			gstate.max_candidates = std::max(gstate.max_candidates.load(), lstate.scan.matches_count);
+			gstate.min_candidates = std::min(gstate.min_candidates.load(), lstate.scan.matches_count);
 #endif
 
 			lstate.state = SpatialJoinState::SCAN;
@@ -1119,7 +1110,7 @@ OperatorResultType PhysicalSpatialJoin::ExecuteInternal(ExecutionContext &contex
 			}
 
 			const auto output_remaining = output_count - output_index;
-			const auto scan_count = MinValue(output_remaining, matches_remaining);
+			const auto scan_count = std::min(output_remaining, matches_remaining);
 
 			D_ASSERT(scan_count != 0);
 

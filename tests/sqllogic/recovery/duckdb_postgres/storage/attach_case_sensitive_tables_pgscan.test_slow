@@ -1,8 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3058
-
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 # description: Test for multiple tables with names that differ only in case
@@ -20,29 +15,42 @@ statement ok
 ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES)
 
 # when there are "clone tables" they become case sensitive
+# Only the quoted name preserves mixed case. All unquoted spellings resolve to the lowercase table and its column s.
 query
-SELECT * FROM s.SameCaseName
+SELECT * FROM s.public."SameCaseName"
 ----
+i
 42
 
 query
-SELECT * FROM s.samecasename
+SELECT * FROM s.public.SameCaseName
 ----
+s
 hello world
 
-# we can query a name that doesn't match but the result will be unpredictable (depends on the order we load the tables)
-statement ok
-SELECT * FROM s.SAMECASENAME
-
-# we can query other tables in case insensitive manner as well
-query rowsort
-SELECT * FROM s.oids
+query
+SELECT * FROM s.public.samecasename
 ----
+s
+hello world
+
+query
+SELECT * FROM s.public.SAMECASENAME
+----
+s
+hello world
+
+# A name that exists only in another case is found, with and without quotes.
+query
+SELECT * FROM s.public.OIDS ORDER BY i
+----
+i
 42
 43
 
-query rowsort
-SELECT * FROM s."OiDs"
+query
+SELECT * FROM s.public."OiDs" ORDER BY i
 ----
+i
 42
 43

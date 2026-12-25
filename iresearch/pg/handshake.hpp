@@ -115,6 +115,7 @@ class Handshake {
   const std::vector<ServerParameter>& Parameters() const noexcept {
     return _parameters;
   }
+  const std::string& BackendKey() const noexcept { return _backend_key; }
 
  private:
   Step Fail(int errcode, std::string message);
@@ -143,6 +144,7 @@ class Handshake {
   SqlErrorData _error;
   std::string _text;
   std::vector<ServerParameter> _parameters;
+  std::string _backend_key;
 };
 
 void StoreParameter(std::vector<ServerParameter>& parameters,

@@ -3,8 +3,9 @@
 #include "iresearch/icu/icu-datefunc.hpp"
 #include "iresearch/icu/icu-helpers.hpp"
 
-#include "iresearch/catalog/catalog_entry/scalar_function_catalog_entry.hpp"
 #include "iresearch/common/operator/cast_operators.hpp"
+#include "iresearch/common/operator/multiply.hpp"
+#include "iresearch/common/operator/subtract.hpp"
 #include "iresearch/common/types/cast_helpers.hpp"
 #include "iresearch/common/types/date.hpp"
 #include "iresearch/common/types/time.hpp"
@@ -49,8 +50,7 @@ struct ICUStrptime : public ICUDateFunc {
 		ICUStrptimeBindData(ClientContext &context, std::vector<StrpTimeFormat> formats_p)
 		    : BindData(context), formats(std::move(formats_p)) {
 		}
-		ICUStrptimeBindData(const ICUStrptimeBindData &other) : BindData(other), formats(other.formats) {
-		}
+		ICUStrptimeBindData(const ICUStrptimeBindData &other) = default;
 
 		std::vector<StrpTimeFormat> formats;
 
@@ -320,10 +320,7 @@ struct ICUStrptime : public ICUDateFunc {
 
 		// Fall back to faster, non-TZ parsing
 		bound_function.SetBindCallback(bind_strptime);
-		auto argument_names = input.GetArgumentNames();
-		BindScalarFunctionInput new_input(context, bound_function, arguments, *argument_names,
-		                                  input.HasBinder() ? &input.GetBinder() : nullptr);
-		return bound_function.GetBindCallback()(new_input);
+		return bind_strptime(input);
 	}
 
 	static void TailPatch(const Identifier &name, BuiltinFunctions &loader, const std::vector<LogicalType> &types) {
@@ -549,9 +546,8 @@ struct ICUStrftime : public ICUDateFunc {
 		data[7] /= Interval::MSECS_PER_SEC;
 
 		const auto date = Date::FromDate(data[0], data[1], data[2]);
-		const auto time = Time::FromTime(data[3], data[4], data[5], data[6]);
 
-		const auto len = format.GetLength(date, time, data[7], tz_name);
+		const auto len = format.GetLength(date, data, tz_name);
 		string_t target = StringVector::EmptyString(result, len);
 		format.FormatString(date, data, tz_name, target.GetDataWriteable());
 		target.Finalize();
@@ -725,6 +721,12 @@ std::shared_ptr<const TimestampTzZone> TimestampTzZone::ForCalendar(const Calend
 	                                        std::shared_ptr<const Calendar>(calendar.Copy()));
 }
 
+std::shared_ptr<const TimestampTzZone> TimestampTzZone::WithoutTable(const Calendar &calendar) {
+	const bool gregorian = strcmp(calendar.GetType(), "gregorian") == 0;
+	return std::make_shared<TimestampTzZone>(nullptr, std::shared_ptr<const TimeZone>(calendar.GetTimeZone().Copy()),
+	                                        gregorian ? nullptr : std::shared_ptr<const Calendar>(calendar.Copy()));
+}
+
 std::shared_ptr<const TimestampTzZone> TimestampTzZone::ForContext(ClientContext &context) {
 	return ICUDateFunc::BindData(context).zone;
 }
@@ -748,8 +750,21 @@ int32_t TimestampTzZone::LocalFields(timestamp_tz_t instant, TimestampComponents
 int64_t TimestampTzZone::OffsetMicros(int64_t instant) const {
 	int32_t raw = 0;
 	int32_t dst = 0;
-	time_zone->GetOffset(instant / Interval::MICROS_PER_MSEC, raw, dst);
+	time_zone->GetOffset(DateTrunc::FloorDiv(instant, Interval::MICROS_PER_MSEC), raw, dst);
 	return int64_t(raw + dst) * Interval::MICROS_PER_MSEC;
+}
+
+bool TimestampTzZone::TryResolveMidnight(int64_t local_day, int64_t &instant) const {
+	int32_t raw = 0;
+	int32_t dst = 0;
+	int64_t midnight = 0;
+	if (!TryMultiplyOperator::Operation(local_day, Interval::MICROS_PER_DAY, midnight)) {
+		return false;
+	}
+	time_zone->GetOffsetFromLocal(midnight / Interval::MICROS_PER_MSEC, LocalOption::FORMER, LocalOption::LATTER, raw,
+	                              dst);
+	return TrySubtractOperator::Operation(midnight, int64_t(raw + dst) * Interval::MICROS_PER_MSEC, instant) &&
+	       timestamp_tz_t(instant).IsFinite();
 }
 
 void RegisterICUStrptimeFunctions(BuiltinFunctions &loader) {

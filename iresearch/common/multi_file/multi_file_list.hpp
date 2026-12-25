@@ -63,7 +63,7 @@ private:
 		DUCKDB_API void Next();
 
 		DUCKDB_API MultiFileListIterator &operator++();
-		DUCKDB_API bool operator!=(const MultiFileListIterator &other) const;
+		DUCKDB_API bool operator==(const MultiFileListIterator &other) const;
 		DUCKDB_API const OpenFileInfo &operator*() const;
 	};
 

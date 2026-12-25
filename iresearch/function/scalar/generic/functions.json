@@ -48,7 +48,7 @@
         "name": "invoke",
         "parameters": "lambda,arg1,...",
         "description": "Invokes a lambda function with the given arguments",
-        "example": "invoke(x -> x + 1, 5)",
+        "example": "invoke(lambda x: x + 1, 5)",
         "type": "scalar_function"
     }
 ]

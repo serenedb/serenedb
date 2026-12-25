@@ -19,8 +19,7 @@ namespace duckdb {
 BaseResultRenderer::BaseResultRenderer() : invalid_type(LogicalTypeId::INVALID) {
 }
 
-BaseResultRenderer::~BaseResultRenderer() {
-}
+BaseResultRenderer::~BaseResultRenderer() = default;
 
 BaseResultRenderer &BaseResultRenderer::operator<<(char c) {
 	RenderLayout(std::string_view(&c, 1));
@@ -252,7 +251,7 @@ void BoxRendererImplementation::ComputeRowFooter(idx_t row_count, idx_t rendered
 		                " shown");
 	}
 	footer.must_show_footer = has_limited_rows || footer.has_hidden_rows || row_count == 0;
-	footer.render_length = MaxValue<idx_t>(MaxValue<idx_t>(footer.row_count_str.size(), footer.shown_str.size() + 2),
+	footer.render_length = std::max<idx_t>(std::max<idx_t>(footer.row_count_str.size(), footer.shown_str.size() + 2),
 	                                       footer.readable_rows_str.size() + 2) +
 	                       4;
 }
@@ -288,11 +287,11 @@ void BoxRendererImplementation::Initialize() {
 		}
 	}
 	// we do not support max widths under 80
-	max_width = MaxValue<idx_t>(80, max_width);
+	max_width = std::max<idx_t>(80, max_width);
 
 	// figure out how many/which rows to render
 	idx_t row_count = result.Count();
-	idx_t rows_to_render = MinValue<idx_t>(row_count, config.max_rows);
+	idx_t rows_to_render = std::min<idx_t>(row_count, config.max_rows);
 	if (row_count <= config.max_rows + 3) {
 		// hiding rows adds 3 extra rows
 		// so hiding rows makes no sense if we are only slightly over the limit
@@ -444,7 +443,7 @@ void BoxRendererImplementation::RenderValue(BaseResultRenderer &ss, const std::s
 			if (annotation.start >= max_render_pos) {
 				break;
 			}
-			auto render_end = MinValue<idx_t>(max_render_pos, annotation.start);
+			auto render_end = std::min<idx_t>(max_render_pos, annotation.start);
 			ss.Render(active_render_mode, render_value.get().substr(pos, render_end - pos));
 			active_render_mode = annotation.render_mode;
 			pos = render_end;
@@ -481,7 +480,7 @@ static std::string LowerTypeStringPreservingQuotes(const std::string &str) {
 }
 
 std::string BoxRendererImplementation::RenderType(const LogicalType &type) {
-	if (type.HasAlias()) {
+	if (type.IsNamed()) {
 		return absl::AsciiStrToLower(type.ToString());
 	}
 	switch (type.id()) {
@@ -656,7 +655,7 @@ void BoxRendererImplementation::FetchTopCollection(RenderDataCollection &top_col
 		insert_result.Reset();
 		// fetch the next chunk
 		result.FetchChunk(chunk_idx, fetch_result);
-		idx_t insert_count = MinValue<idx_t>(fetch_result.size(), top_rows - row_idx);
+		idx_t insert_count = std::min<idx_t>(fetch_result.size(), top_rows - row_idx);
 
 		// cast all columns to varchar
 		for (idx_t c = 0; c < column_count; c++) {
@@ -1698,7 +1697,7 @@ void BoxRendererImplementation::ComputeRenderWidths(std::vector<RenderDataCollec
 			type_row.values.emplace_back(column_type, ResultRenderType::COLUMN_TYPE, ValueRenderAlignment::MIDDLE,
 			                             optional_idx(), column_type_width);
 		}
-		column_widths.push_back(MaxValue<idx_t>(column_name_width, column_type_width));
+		column_widths.push_back(std::max<idx_t>(column_name_width, column_type_width));
 	}
 	header_rows.push_back(std::move(header_row));
 	if (config.render_mode == RenderMode::ROWS) {
@@ -1874,7 +1873,7 @@ void BoxRendererImplementation::ComputeRenderWidths(std::vector<RenderDataCollec
 				if (column_widths[c] >= original_widths[c]) {
 					continue;
 				}
-				idx_t increase_amount = MinValue<idx_t>(space_left, original_widths[c] - column_widths[c]);
+				idx_t increase_amount = std::min<idx_t>(space_left, original_widths[c] - column_widths[c]);
 				column_widths[c] += increase_amount;
 				space_left -= increase_amount;
 				total_render_length += increase_amount;
@@ -1923,7 +1922,7 @@ void BoxRendererImplementation::ComputeRenderWidths(std::vector<RenderDataCollec
 	// we only expand columns in the ".mode rows", and only if we haven't hidden any columns
 	if (shortened_columns && config.render_mode == RenderMode::ROWS && row_count > 0 &&
 	    row_count + 5 < config.max_rows && pruned_columns.empty()) {
-		max_rows_per_row = MaxValue<idx_t>(1, config.max_rows <= 5 ? 0 : (config.max_rows - 5) / row_count);
+		max_rows_per_row = std::max<idx_t>(1, config.max_rows <= 5 ? 0 : (config.max_rows - 5) / row_count);
 		if (max_rows_per_row > 1) {
 			// we can expand rows - check if we should expand any rows
 			expand_rows = true;
@@ -1968,9 +1967,9 @@ void BoxRendererImplementation::RenderDivider(BaseResultRenderer &ss, const BoxR
 			str = config.DOT;
 		} else {
 			// for left / right alignment we want to be in the middle of the prev / next value
-			auto top_length = MinValue<idx_t>(column_widths[c], irs::utf8_utils::RenderWidth(prev_value.text));
-			auto bottom_length = MinValue<idx_t>(column_widths[c], irs::utf8_utils::RenderWidth(next_value.text));
-			auto dot_length = MinValue<idx_t>(top_length, bottom_length);
+			auto top_length = std::min<idx_t>(column_widths[c], irs::utf8_utils::RenderWidth(prev_value.text));
+			auto bottom_length = std::min<idx_t>(column_widths[c], irs::utf8_utils::RenderWidth(next_value.text));
+			auto dot_length = std::min<idx_t>(top_length, bottom_length);
 			if (top_length == 0) {
 				dot_length = bottom_length;
 			} else if (bottom_length == 0) {

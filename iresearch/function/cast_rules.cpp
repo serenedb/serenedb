@@ -1,5 +1,6 @@
 #include "iresearch/function/cast_rules.hpp"
 #include "iresearch/common/helper.hpp"
+#include "iresearch/common/name_lookup.hpp"
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/common/case_insensitive_map.hpp"
 
@@ -32,12 +33,12 @@ static int64_t TargetTypeCost(const LogicalType &type) {
 		return 123;
 	case LogicalTypeId::TIMESTAMP_TZ_NS:
 		return 124;
-	case LogicalTypeId::BIT:
-		return 111;
 	case LogicalTypeId::VARCHAR:
 		return 149;
 	case LogicalTypeId::BLOB:
 		return 150;
+	case LogicalTypeId::BIT:
+		return 151;
 	case LogicalTypeId::STRUCT:
 	case LogicalTypeId::TUPLE:
 	case LogicalTypeId::MAP:
@@ -387,19 +388,67 @@ int64_t ImplicitCastToUnionMember(const LogicalType &from, const LogicalType &to
 	// check if the union contains something castable from the source type
 	// in which case the least expensive (most specific) cast should be used
 	bool found = false;
-	auto cost = NumericLimits<int64_t>::Maximum();
+	auto cost = std::numeric_limits<int64_t>::max();
 	for (idx_t i = 0; i < UnionType::GetMemberCount(to); i++) {
 		auto target_member = UnionType::GetMemberType(to, i);
 		auto target_cost = CastRules::ImplicitCast(from, target_member);
 		if (target_cost != -1) {
 			found = true;
-			cost = MinValue(cost, target_cost);
+			cost = std::min(cost, target_cost);
 		}
 	}
 	return found ? cost : -1;
 }
 
 [[gnu::always_inline]] static inline int64_t ImplicitCastBaseType(const LogicalType &from, const LogicalType &to);
+
+static bool Fits(const Value &integer, const LogicalType &target) {
+	if (target.IsFloating()) {
+		return true;
+	}
+	if (!target.IsIntegral()) {
+		return false;
+	}
+	bool negative = false;
+	unsigned __int128 magnitude;
+	if (integer.type().id() == LogicalTypeId::UHUGEINT) {
+		const auto value = integer.GetValueUnsafe<uhugeint_t>();
+		magnitude = static_cast<unsigned __int128>(value.upper) << 64 | value.lower;
+	} else {
+		const auto value = static_cast<__int128>(integer.GetValue<hugeint_t>().ToInt128());
+		negative = value < 0;
+		magnitude = negative ? -static_cast<unsigned __int128>(value) : static_cast<unsigned __int128>(value);
+	}
+	const auto unused_bits = 128 - 8 * GetTypeIdSize(target.InternalType()) + (target.IsSigned() ? 1 : 0);
+	const auto maximum = ~static_cast<unsigned __int128>(0) >> unused_bits;
+	return negative ? target.IsSigned() && magnitude <= maximum + 1 : magnitude <= maximum;
+}
+
+int64_t CastRules::WithBaseCost(int64_t cost_of_bases, const LogicalType &from, const LogicalType &to) {
+	return cost_of_bases < 0 ? cost_of_bases : cost_of_bases + (from.HasBase() ? 1 : 0) + (to.HasBase() ? 2 : 0);
+}
+
+int64_t CastRules::ImplicitCastOfInteger(const Value &literal, const LogicalType &to) {
+	if (to.id() == LogicalTypeId::ANY || to.id() == LogicalTypeId::TEMPLATE) {
+		return TargetTypeCost(to);
+	}
+	if (to.HasBase()) {
+		return WithBaseCost(ImplicitCastOfInteger(literal, to.Base()), literal.type(), to);
+	}
+	if (literal.type().id() == to.id()) {
+		return 0;
+	}
+	if (Fits(literal, to)) {
+		const auto target_cost = TargetTypeCost(to);
+		SDB_ASSERT(target_cost >= 100);
+		return target_cost - 90;
+	}
+	return ImplicitCast(literal.type(), to);
+}
+
+static bool TakesOnlyItself(const LogicalType &type) {
+	return type.IsNamed() && (type.id() == LogicalTypeId::ENUM || sdb::catalog::IsBuiltin(type.Oid()));
+}
 
 int64_t CastRules::ImplicitCast(const LogicalType &from, const LogicalType &to) {
 	if (from.id() == LogicalTypeId::SQLNULL && to.id() == LogicalTypeId::TEMPLATE) {
@@ -418,6 +467,9 @@ int64_t CastRules::ImplicitCast(const LogicalType &from, const LogicalType &to) 
 		// parameter expression can be cast to anything for no cost
 		return 0;
 	}
+	if ((from.HasBase() || to.HasBase()) && from != to) {
+		return WithBaseCost(ImplicitCast(from.Base(), to.Base()), from, to);
+	}
 	if (from.id() == LogicalTypeId::STRING_LITERAL) {
 		// string literals can be cast to any type for low cost as long as the type is valid
 		// i.e. we cannot cast to LIST(ANY) as we don't know what "ANY" should be
@@ -425,7 +477,7 @@ int64_t CastRules::ImplicitCast(const LogicalType &from, const LogicalType &to) 
 		if (!LogicalTypeIsValid(to)) {
 			return -1;
 		}
-		if (to.id() == LogicalTypeId::VARCHAR && to.GetAlias().empty()) {
+		if (to.id() == LogicalTypeId::VARCHAR && !to.IsNamed()) {
 			return 1;
 		}
 		// Prefer numeric types over date/time types for string literals,
@@ -451,34 +503,11 @@ int64_t CastRules::ImplicitCast(const LogicalType &from, const LogicalType &to) 
 		}
 	}
 	if (from.id() == LogicalTypeId::INTEGER_LITERAL) {
-		// the integer literal has an underlying type - this type always matches
-		if (IntegerLiteral::GetType(from).id() == to.id()) {
-			return 0;
-		}
-		// integer literals can be cast to any other integer type for a low cost, but only if the literal fits
-		if (IntegerLiteral::FitsInType(from, to)) {
-			// to avoid ties we prefer BIGINT, INT, ...
-			auto target_cost = TargetTypeCost(to);
-			if (target_cost < 100) {
-				throw InternalException("Integer literal implicit cast - TargetTypeCost should be >= 100");
-			}
-			return target_cost - 90;
-		}
-		// in any other case we use the casting rules of the preferred type of the literal
-		return CastRules::ImplicitCast(IntegerLiteral::GetType(from), to);
+		return ImplicitCastOfInteger(IntegerLiteral::GetValue(from), to);
 	}
 
-	if (from.GetAlias() != to.GetAlias()) {
-		// if aliases are different, an implicit cast is not possible
-
-		// Special case: Anything can be cast to a union if the source type is a member of the union
-		if (to.id() == LogicalTypeId::UNION) {
-			return ImplicitCastToUnionMember(from, to);
-		}
-
-		// If the target has no alias, allow casting from an aliased type
-		// to its base type (e.g. pg_statistic -> STRUCT).
-		if (!to.GetAlias().empty()) {
+	if (!from.HasSameName(to)) {
+		if (TakesOnlyItself(to)) {
 			return -1;
 		}
 		auto cost = ImplicitCastBaseType(from, to);
@@ -539,26 +568,15 @@ static int64_t ImplicitCastBaseType(const LogicalType &from, const LogicalType &
 		// Unions can be cast if the source tags are a subset of the target tags
 		// in which case the most expensive cost is used
 		int64_t cost = -1;
+		const auto matches = MatchFields(to, from);
 		for (idx_t from_member_idx = 0; from_member_idx < UnionType::GetMemberCount(from); from_member_idx++) {
-			auto &from_member_name = UnionType::GetMemberName(from, from_member_idx);
-
-			bool found = false;
-			for (idx_t to_member_idx = 0; to_member_idx < UnionType::GetMemberCount(to); to_member_idx++) {
-				auto &to_member_name = UnionType::GetMemberName(to, to_member_idx);
-
-				if (from_member_name == to_member_name) {
-					auto &from_member_type = UnionType::GetMemberType(from, from_member_idx);
-					auto &to_member_type = UnionType::GetMemberType(to, to_member_idx);
-
-					auto child_cost = CastRules::ImplicitCast(from_member_type, to_member_type);
-					cost = MaxValue(cost, child_cost);
-					found = true;
-					break;
-				}
-			}
-			if (!found) {
+			const auto match = matches[from_member_idx + 1];
+			if (!match.IsValid()) {
 				return -1;
 			}
+			auto child_cost = CastRules::ImplicitCast(UnionType::GetMemberType(from, from_member_idx),
+			                                          UnionType::GetMemberType(to, match.GetIndex() - 1));
+			cost = std::max(cost, child_cost);
 		}
 		// If not found, try casting source to member of target (below)
 		if (cost != -1) {
@@ -584,49 +602,19 @@ static int64_t ImplicitCastBaseType(const LogicalType &from, const LogicalType &
 			return 0;
 		}
 
-		auto target_is_unnamed = StructType::IsUnnamed(to);
-		auto source_is_unnamed = StructType::IsUnnamed(from);
-		auto named_struct_cast = !source_is_unnamed && !target_is_unnamed;
-
 		int64_t cost = -1;
-		if (named_struct_cast) {
-			// Collect the target members in a map for easy lookup
-			identifier_map_t<idx_t> target_members;
-			for (idx_t target_idx = 0; target_idx < target_children.size(); target_idx++) {
-				auto &target_name = target_children[target_idx].first;
-				if (target_members.find(target_name) != target_members.end()) {
-					// duplicate name in target struct
-					return -1;
-				}
-				target_members[target_name] = target_idx;
+		const auto matches = MatchFields(to, from);
+		for (idx_t source_idx = 0; source_idx < source_children.size(); source_idx++) {
+			if (!matches[source_idx].IsValid()) {
+				// element in source struct was not found in target struct
+				return -1;
 			}
-			// Match the source members to the target members by name
-			for (idx_t source_idx = 0; source_idx < source_children.size(); source_idx++) {
-				auto &source_child = source_children[source_idx];
-				auto entry = target_members.find(source_child.first);
-				if (entry == target_members.end()) {
-					// element in source struct was not found in target struct
-					return -1;
-				}
-				auto target_idx = entry->second;
-				target_members.erase(entry);
-				auto child_cost = CastRules::ImplicitCast(source_child.second, target_children[target_idx].second);
-				if (child_cost == -1) {
-					return -1;
-				}
-				cost = MaxValue(cost, child_cost);
+			auto child_cost = CastRules::ImplicitCast(source_children[source_idx].second,
+			                                          target_children[matches[source_idx].GetIndex()].second);
+			if (child_cost == -1) {
+				return -1;
 			}
-		} else {
-			// Match the source members to the target members by position
-			for (idx_t i = 0; i < source_children.size(); i++) {
-				auto &source_child = source_children[i];
-				auto &target_child = target_children[i];
-				auto child_cost = CastRules::ImplicitCast(source_child.second, target_child.second);
-				if (child_cost == -1) {
-					return -1;
-				}
-				cost = MaxValue(cost, child_cost);
-			}
+			cost = std::max(cost, child_cost);
 		}
 		return cost;
 	}

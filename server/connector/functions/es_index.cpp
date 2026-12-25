@@ -75,6 +75,7 @@
 #include "connector/functions/es_analyzer.h"
 #include "connector/functions/es_common.h"
 #include "connector/functions/es_date.h"
+#include "connector/functions/es_geo.h"
 #include "connector/functions/es_mapping.h"
 #include "connector/functions/es_settings.h"
 #include "connector/functions/es_similarity.h"
@@ -97,18 +98,18 @@ struct FieldKey {
   std::vector<std::string> search_dictionaries;
 };
 
+std::string Quoted(std::string_view column) {
+  return duckdb::SQLIdentifier::ToString(duckdb::Identifier{column});
+}
+
 std::string KeywordSql(std::string_view column, std::string_view limit) {
-  return absl::StrCat(
-    kEsKeywordFunction, "(",
-    duckdb::SQLIdentifier::ToString(duckdb::Identifier{column}), ", ",
-    limit.empty() ? kEsNoIgnoreAbove : limit, ")");
+  return absl::StrCat(kEsKeywordFunction, "(", Quoted(column), ", ",
+                      limit.empty() ? kEsNoIgnoreAbove : limit, ")");
 }
 
 // Only a term of text has the score that Elasticsearch gives to a boolean.
 std::string BooleanSql(std::string_view column) {
-  return absl::StrCat(
-    "CAST(", duckdb::SQLIdentifier::ToString(duckdb::Identifier{column}),
-    " AS text)");
+  return absl::StrCat("CAST(", Quoted(column), " AS text)");
 }
 
 // Of a `keyword`, empty = the column.
@@ -120,9 +121,7 @@ std::string KeywordKeySql(std::string_view column, const EsFieldMapping& field,
     return {};
   }
   return EsNormalizedSql(
-    subfield || !limit.empty()
-      ? KeywordSql(column, limit)
-      : duckdb::SQLIdentifier::ToString(duckdb::Identifier{column}),
+    subfield || !limit.empty() ? KeywordSql(column, limit) : Quoted(column),
     normalization);
 }
 
@@ -207,7 +206,8 @@ class IndexedFields {
                 const EsAnalyzers& analyzers) const {
     const std::string_view name = column.Name().GetIdentifierName();
     const auto expression =
-      field.type == "boolean" ? BooleanSql(name)
+      field.type == "boolean"     ? BooleanSql(name)
+      : field.type == "geo_point" ? EsLatitudeSql(Quoted(name))
       : field.type == "keyword" || field.type == "wildcard"
         ? KeywordKeySql(name, field, analyzers, false)
         : std::string{};
@@ -285,6 +285,9 @@ void AddFieldKeys(std::string_view name, const EsFieldMapping& field,
                       : std::string{};
   if (!normalized.empty()) {
     keyword(std::move(normalized), field);
+  } else if (field.type == "geo_point") {
+    keyword(EsLatitudeSql(Quoted(name)), field);
+    keyword(EsLongitudeSql(Quoted(name)), field);
   } else if (field.Indexed()) {
     FieldKey key{
       .column = name,

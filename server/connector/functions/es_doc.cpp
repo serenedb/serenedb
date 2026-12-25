@@ -37,6 +37,7 @@
 #include <iresearch/common/types/vector_buffer.hpp>
 #include <iresearch/common/vector/flat_vector.hpp>
 #include <iresearch/common/vector/string_vector.hpp>
+#include <iresearch/common/vector/struct_vector.hpp>
 #include <iresearch/function/built_in_functions.hpp>
 #include <iresearch/planner/binder.hpp>
 #include <iresearch/utils/assert.hpp>
@@ -49,6 +50,7 @@
 
 #include "connector/common.h"
 #include "connector/functions/es_common.h"
+#include "connector/functions/es_geo.h"
 #include "connector/functions/es_ip.h"
 #include "connector/functions/es_number.h"
 #include "pg/connection_context.h"
@@ -208,6 +210,30 @@ IRS_NO_INLINE void CheckConstant(const EsFieldRule& rule,
   }
 }
 
+IRS_NO_INLINE EsPoint ReadPoint(simdjson::ondemand::value value,
+                                const EsFieldValue& read,
+                                std::string_view index,
+                                std::string_view field) {
+  const auto point = ReadEsPoint(value, read.type, read.text, true);
+  if (!point) {
+    ThrowFieldParseError(index, field,
+                         absl::StrCat("a geo_point, but ", point.error()));
+  }
+  if (!IsEsLatitude(point->lat)) {
+    ThrowFieldParseError(index, field,
+                         absl::StrCat("a geo_point, but illegal latitude value "
+                                      "[",
+                                      EsDoubleText(point->lat), "]"));
+  }
+  if (!IsEsLongitude(point->lon)) {
+    ThrowFieldParseError(index, field,
+                         absl::StrCat("a geo_point, but illegal longitude "
+                                      "value [",
+                                      EsDoubleText(point->lon), "]"));
+  }
+  return RoundEsPoint(*point);
+}
+
 // Elasticsearch reads a JSON number of four digits as a year.
 constexpr int64_t kFirstDateYear = 1000;
 constexpr int64_t kLastDateYear = 9999;
@@ -363,6 +389,10 @@ IRS_FORCE_INLINE bool WriteField(duckdb::Vector& vec, duckdb::idx_t row,
       return true;
     }
     case duckdb::LogicalTypeId::STRUCT: {
+      if (rule) {
+        SetEsPoint(vec, row, ReadPoint(value, read, index, field));
+        return true;
+      }
       const auto address =
         read.type == JsonType::string ? ReadEsIp(read.text) : std::nullopt;
       if (!address) {
@@ -416,6 +446,11 @@ void EsDocExecute(duckdb::ClientContext& context,
   EsFieldOrder fields{};
   WriteEsDocRow(data, fields, json.Document(), data.id, body, output, 0);
   output.SetChildCardinality(1);
+}
+
+// The index reads the parts of a point, whose nulls are their own.
+bool IsPoint(const EsFieldColumn& field) {
+  return field.rule && field.rule->kind == EsFieldRule::Kind::GeoPoint;
 }
 
 IRS_NO_INLINE void MeetUnmappedField(const EsWriteBindData& bind,
@@ -566,8 +601,13 @@ void WriteEsDocRow(const EsWriteBindData& bind, EsFieldOrder& fields,
   if (row == 0) {
     const auto count = output.GetCapacity();
     for (const auto& [name, field] : bind.field_columns) {
-      duckdb::FlatVector::ValidityMutable(output.data[field.column])
-        .SetAllInvalid(count);
+      auto& vec = output.data[field.column];
+      duckdb::FlatVector::ValidityMutable(vec).SetAllInvalid(count);
+      if (IsPoint(field)) {
+        for (auto& part : duckdb::StructVector::GetEntries(vec)) {
+          duckdb::FlatVector::ValidityMutable(part).SetAllInvalid(count);
+        }
+      }
     }
   }
 
@@ -658,8 +698,13 @@ void FailEsDocRow(const EsWriteBindData& bind, EsWriteItem& item,
                   const irs::SqlException& error, duckdb::DataChunk& output,
                   duckdb::idx_t row) {
   for (const auto& [name, field] : bind.field_columns) {
-    duckdb::FlatVector::ValidityMutable(output.data[field.column])
-      .SetInvalid(row);
+    auto& vec = output.data[field.column];
+    duckdb::FlatVector::ValidityMutable(vec).SetInvalid(row);
+    if (IsPoint(field)) {
+      for (auto& part : duckdb::StructVector::GetEntries(vec)) {
+        duckdb::FlatVector::ValidityMutable(part).SetInvalid(row);
+      }
+    }
   }
   item.error = std::make_shared<duckdb::ErrorData>(error);
 }

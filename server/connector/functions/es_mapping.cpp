@@ -61,6 +61,7 @@
 #include "connector/functions/es_analyzer.h"
 #include "connector/functions/es_common.h"
 #include "connector/functions/es_doc.h"
+#include "connector/functions/es_geo.h"
 #include "connector/functions/es_number.h"
 #include "connector/functions/es_similarity.h"
 #include "pg/connection_context.h"
@@ -126,37 +127,38 @@ struct FieldParameter {
 constexpr auto kFieldParameters = std::to_array<FieldParameter>({
   {"analyzer", "T"},
   {"coerce", "LFSHC"},
-  {"copy_to", "KTLFBDSHUCMOWINA"},
-  {"doc_values", "KTLFBDSHUCMINA"},
+  {"copy_to", "KTLFBDSHUCMOWINAG"},
+  {"doc_values", "KTLFBDSHUCMINAG"},
   {"eager_global_ordinals", "KT"},
   {"fielddata", "T"},
   {"fielddata_frequency_filter", "T"},
-  {"fields", "KTLFBDSHUCMOWINA"},
+  {"fields", "KTLFBDSHUCMOWINAG"},
   {"format", "DN"},
   {"ignore_above", "KW"},
-  {"ignore_malformed", "LFBDSHUCIN"},
-  {"index", "KTLFBDSHUCMIN"},
+  {"ignore_malformed", "LFBDSHUCING"},
+  {"ignore_z_value", "G"},
+  {"index", "KTLFBDSHUCMING"},
   {"index_options", "KT"},
   {"index_phrases", "T"},
   {"index_prefixes", "T"},
   {"locale", "DN"},
-  {"meta", "KTLFBDSHUCMOWINA"},
+  {"meta", "KTLFBDSHUCMOWINAG"},
   {"norms", "KT"},
   {"normalizer", "K"},
-  {"null_value", "KLFBDSHUCWIN"},
-  {"on_script_error", "KLFBDSHIN"},
+  {"null_value", "KLFBDSHUCWING"},
+  {"on_script_error", "KLFBDSHING"},
   {"position_increment_gap", "T"},
   {"scaling_factor", "C"},
-  {"script", "KLFBDIN"},
+  {"script", "KLFBDING"},
   {"search_analyzer", "T"},
   {"search_quote_analyzer", "T"},
   {"similarity", "KT"},
   {"split_queries_on_whitespace", "K"},
-  {"store", "KTLFBDSHUCINA"},
-  {"synthetic_source_keep", "KTLFBDSHUCMOWINA"},
+  {"store", "KTLFBDSHUCINAG"},
+  {"synthetic_source_keep", "KTLFBDSHUCMOWINAG"},
   {"term_vector", "T"},
-  {"time_series_dimension", "KLFBSHUI"},
-  {"time_series_metric", "LFSHUC"},
+  {"time_series_dimension", "KLFBSHUIG"},
+  {"time_series_metric", "LFSHUCG"},
   {"value", "O"},
 });
 
@@ -164,6 +166,7 @@ constexpr auto kFieldParameters = std::to_array<FieldParameter>({
 constexpr auto kFixedParameters = std::to_array<FieldParameter>({
   {"coerce", "true"},
   {"copy_to", "[]"},
+  {"ignore_z_value", "true"},
   {"null_value", "null"},
   {"script", ""},
   {"split_queries_on_whitespace", "false"},
@@ -236,6 +239,7 @@ constexpr auto kEsTypes = std::to_array<TypeEntry>({
   {"date_nanos", duckdb::LogicalTypeId::TIMESTAMP_NS, 'N'},
   {"double", duckdb::LogicalTypeId::DOUBLE, 'F'},
   {"float", duckdb::LogicalTypeId::FLOAT, 'F'},
+  {"geo_point", duckdb::LogicalTypeId::STRUCT, 'G', true},
   {"half_float", duckdb::LogicalTypeId::FLOAT, 'H', true},
   {"integer", duckdb::LogicalTypeId::INTEGER, 'L'},
   {"ip", duckdb::LogicalTypeId::STRUCT, 'I', true},
@@ -621,6 +625,8 @@ struct MatchType {
   std::string_view mapped;
 };
 
+constexpr std::string_view kObject = "object";
+
 // What match_mapping_type calls a value, and the type it gets by default.
 constexpr auto kMatchTypes = std::to_array<MatchType>({
   {"boolean", "boolean"},
@@ -629,7 +635,7 @@ constexpr auto kMatchTypes = std::to_array<MatchType>({
   {"long", "long"},
   {"string", "text"},
   {"binary", ""},
-  {"object", ""},
+  {kObject, ""},
 });
 
 class DynamicTemplates {
@@ -663,7 +669,8 @@ class DynamicTemplates {
              !any("path_unmatch", false) && !any("unmatch_mapping_type", false);
     };
     const auto it = absl::c_find_if(_templates, matches);
-    if (it == _templates.end()) {
+    if (it == _templates.end() ||
+        (type.name == kObject && !it->mapping.contains("\"geo_point\""))) {
       return std::nullopt;
     }
     return Map(*it, name, type);
@@ -1029,7 +1036,10 @@ class FieldDiscovery {
                             simdjson::ondemand::value value,
                             const EsFieldValue& read) const {
     if (read.type == JsonType::array || read.type == JsonType::object) {
-      return {.type = std::string{kEsDisabledType}};
+      auto field =
+        _templates ? _templates->Find(name, {.name = kObject}) : std::nullopt;
+      return field ? *std::move(field)
+                   : EsFieldMapping{.type = std::string{kEsDisabledType}};
     }
     const auto format = read.type == JsonType::string && _detects_dates
                           ? DetectEsDate(read.text)
@@ -1296,8 +1306,9 @@ void ValidateEsFieldName(std::string_view index, std::string_view name) {
 duckdb::LogicalType EsTypeToLogical(std::string_view field,
                                     std::string_view es_type) {
   if (const auto* const type = FindType(es_type)) {
-    return es_type == "ip" ? duckdb::make_inet_type()
-                           : duckdb::LogicalType{type->column};
+    return es_type == "ip"          ? duckdb::make_inet_type()
+           : es_type == "geo_point" ? EsPointType()
+                                    : duckdb::LogicalType{type->column};
   }
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
                   ERR_MSG("Failed to parse mapping: No handler for type [",
@@ -1325,6 +1336,9 @@ std::optional<EsFieldRule> EsFieldRuleOf(
   }
   if (es_type == "binary") {
     return EsFieldRule{.kind = Binary};
+  }
+  if (es_type == "geo_point") {
+    return EsFieldRule{.kind = GeoPoint};
   }
   if (es_type == "half_float") {
     return EsFieldRule{.kind = HalfFloat};
@@ -1381,9 +1395,12 @@ bool HasEsValue(simdjson::ondemand::value value) {
       return false;
     case JsonType::array: {
       bool found = false;
-      for (auto element : value.get_array()) {
+      simdjson::ondemand::array array = value.get_array();
+      for (auto element : array) {
         found |= HasEsValue(element.value());
       }
+      const bool rewound = array.reset().error() == simdjson::SUCCESS;
+      SDB_ENSURE(rewound, "a parsed array is read again");
       return found;
     }
     default:

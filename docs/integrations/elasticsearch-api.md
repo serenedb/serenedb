@@ -140,6 +140,7 @@ curl -s -u postgres: -X PUT http://127.0.0.1:9200/articles \
 | `date` | `timestamp without time zone` | stored in UTC |
 | `date_nanos` | `timestamp_ns` | stored in UTC with nanoseconds, from 1970 to 2262-04-11T23:47:16.854775806Z |
 | `ip` | `inet` | IPv4 and IPv6 addresses; `::ffff:1.2.3.4` is `1.2.3.4` |
+| `geo_point` | `struct(lat double precision, lon double precision)` | rounded like in Elasticsearch, by less than 1 cm |
 | `binary` | `text` | Base64, returned and not searched |
 
 - Any other type fails with `400 mapper_parsing_exception` and `No handler for type [...]`. That includes `nested`.
@@ -462,6 +463,7 @@ A mapped field takes a single JSON value. An array fails with `400 document_pars
 | `date` | what its [`format`](#date-formats) allows, converted to UTC. By default ISO 8601 strings and epoch milliseconds |
 | `date_nanos` | the same, up to nanoseconds such as `2026-09-01T10:00:00.123456789Z` and `1788256800123.456789` |
 | `ip` | strings with an IPv4 or IPv6 address |
+| `geo_point` | `{"lat": 52.5, "lon": 13.4}`, `[13.4, 52.5]` with the longitude first, `"52.5,13.4"`, `"POINT (13.4 52.5)"`, a geohash and a GeoJSON `Point`. A height is ignored |
 | `binary` | strings |
 
 `null` leaves the column NULL, and so does an empty string for a number.
@@ -738,6 +740,8 @@ A scroll counts every match, and so does `rest_total_hits_as_int=true`. Both ref
 | `terms` | `{"<field>": [value, ...]}`, up to 65536 values | any of the exact values; on a `text` field, documents with any of the terms as given |
 | `exists` | `{"field": "<field>"}` | documents with a value in the field |
 | `ids` | `{"values": ["1", "2"]}` | the documents with these IDs |
+| `geo_distance` | `{"distance": "10km", "<field>": {"lat": 52.5, "lon": 13.4}}` | points of a `geo_point` field at most this far away; see [Geo queries](#geo-queries) |
+| `geo_bounding_box` | `{"<field>": {"top_left": {"lat": 53, "lon": 13}, "bottom_right": {"lat": 52, "lon": 14}}}` | points of a `geo_point` field in the box |
 | `prefix` | `{"<field>": "te"}` or `{"<field>": {"value": "te", "case_insensitive": true}}` | on a `keyword` field, values that start with the text; on a `text` field, documents with a term that does |
 | `wildcard` | `{"<field>": "t?s*"}` or `{"<field>": {"value": "t?s*", "case_insensitive": true}}` | the same for a whole value or term, where `?` stands for one character, `*` for any number of them and `\` takes the next character literally |
 | `regexp` | `{"<field>": "te.*"}` or `{"<field>": {"value": "te.*", "flags": "ALL", "case_insensitive": true}}` | the same for a [regular expression](#regular-expressions) |
@@ -765,6 +769,22 @@ A clause on a `text` field, other than `exists`, is a full-text clause. The rest
 - Accents count, so `{"match": {"title": "cafe"}}` does not find `Café`, unless the [analyzer](#text-analysis) of the field folds them. `term`, `terms`, `range`, `prefix`, `wildcard`, `regexp` and `fuzzy` compare with the terms that the analyzer left in the index.
 - A query that names a field with objects, arrays or a dotted name, also with a pattern such as `*`, fails with `400`.
 - `exists` finds an empty string, but not `null`.
+
+### Geo queries
+
+```json
+{"query": {"bool": {"filter": [
+  {"geo_distance": {"distance": "10km", "place": {"lat": 52.5, "lon": 13.4}}},
+  {"geo_bounding_box": {"place": {"top": 53, "left": 13, "bottom": 52, "right": 14}}}
+]}}}
+```
+
+- A point is written as in a [document](#field-types), but without a height and not as GeoJSON.
+- `distance` is a number in the `unit`, meters by default, or a string with its own unit: `mm`, `cm`, `m`, `km`, `in`, `ft`, `yd`, `mi`, `nmi` or `NM`, or the full names such as `kilometers`. The hits are the ones Elasticsearch finds, also next to a pole and across the date line.
+- A box takes two opposite corners, the four sides `top`, `left`, `bottom` and `right`, or `"wkt": "BBOX (13, 14, 53, 52)"` with west, east, north and south. A geohash as a corner stands for that corner of its cell. A box whose left side is east of its right side crosses the date line.
+- A match scores `1.0`, or the `boost`.
+- `ignore_unmapped`, `distance_type` and `validation_method` are accepted. A point outside of the valid latitudes and longitudes fails with `400`, whatever `validation_method` says.
+- `geo_shape`, `geo_polygon` and `geo_grid` fail with `400`.
 
 ### Fuzziness
 
@@ -901,6 +921,7 @@ curl -s -u postgres: http://127.0.0.1:9200/articles/_search \
 
 - `sort` takes a field name (ascending), `{"<field>": "desc"}`, `{"<field>": {"order": "desc"}}` or an array of these.
 - `_score` sorts by the score, best first unless the order is `asc`, alone or together with fields. `search_after` fails with `400` then.
+- `{"_geo_distance": {"<field>": {"lat": 52.5, "lon": 13.4}, "order": "asc", "unit": "km"}}` sorts a `geo_point` field by the distance to a point. The `sort` value is the distance in the `unit`, meters by default, and `"Infinity"` for a document without a point, which comes first when the order is `desc`.
 - `_doc` alone is the cheapest order: the hits come as they are read, and `sort` holds the position of the hit. The order can differ between two searches, so `search_after` fails with `400` then. Use a [scroll](#scroll) to read everything.
 - `_shard_doc`, and `_doc` beside other fields or descending, sort by the order in which the documents are stored. Their values grow but have gaps, and they change when the index is compacted.
 - Documents without a value sort last in both directions.

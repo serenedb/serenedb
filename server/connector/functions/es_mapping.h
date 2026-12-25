@@ -167,6 +167,7 @@ struct EsFieldRule {
   enum class Kind : uint8_t {
     Date,
     Binary,
+    GeoPoint,
     HalfFloat,
     ScaledFloat,
     Constant,

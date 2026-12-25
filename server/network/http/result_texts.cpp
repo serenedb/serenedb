@@ -159,7 +159,8 @@ void ColumnTexts::AppendStrings(const duckdb::Vector& vector,
   const auto* strings =
     duckdb::UnifiedVectorFormat::GetData<duckdb::string_t>(data);
   const auto null_text = NullText(_kind);
-  const bool quoted = _kind == CellText::kEsJson;
+  const bool quoted =
+    _kind == CellText::kEsJson && !vector.GetType().IsJSONType();
   for (duckdb::idx_t row = 0; row < count; ++row) {
     const auto idx = data.sel->get_index(row);
     if (!data.validity.RowIsValid(idx)) {

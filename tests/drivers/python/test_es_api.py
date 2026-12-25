@@ -8103,6 +8103,222 @@ def test_a_binary_takes_only_strings(conn, binaries):
              "[doc_values] on the binary field [c] is not supported yet", kind="mapper_parsing_exception")
 
 
+POINTS = {"1": "1.5,2", "2": [179.95, 10], "3": {"lat": 10, "lon": -179.95}, "4": "POINT (0 89.99)", "5": "0",
+          "6": {"type": "Point", "coordinates": [13.4, 52.5]}, "7": None, "8": {"lat": "0", "lon": "0"}, "9": "u33db"}
+
+
+@pytest.fixture
+def places(client, fresh_indices):
+    name = fresh_indices("geo_types")
+    client.indices.create(index=name, mappings={"properties": {
+        "p": {"type": "geo_point"}, "u": {"type": "geo_point", "index": False}, "s": {"type": "geo_point", "store": True},
+        "a": {"type": "alias", "path": "p"}, "t": {"type": "text"}, "n": {"type": "long"}}})
+    for key, point in POINTS.items():
+        client.index(index=name, id=key, document={"p": point, "u": point, "s": point, "t": "a", "n": int(key)}, refresh=True)
+    return name
+
+
+@pytest.mark.parametrize("field", ["p", "u", "a"])
+@pytest.mark.parametrize("query, ids", [
+    ({"distance": "1km", "f": [2, 1.5]}, "1"), ({"distance": "12km", "f": "10,180"}, "23"),
+    ({"distance": "300km", "f": "1.5,2"}, "18"), ({"distance": 300, "unit": "km", "f": "1.5,2"}, "18"),
+    ({"distance": "278000", "f": "POINT(2 1.5)"}, "18"), ({"distance": "277967m", "f": "1.5,2"}, "1"),
+    ({"distance": "173 mi", "f": "1.5,2"}, "18"), ({"distance": "172.7mi", "f": "1.5,2"}, "1"),
+    ({"distance": "5km", "f": "u33db"}, "69"), ({"distance": "2km", "f": "90,120"}, "4"),
+    ({"distance": "1mm", "f": "-90,55"}, "5"), ({"distance": "1mm", "f": {"lat": 1.5, "lon": 2}}, "1"),
+    ({"distance": "15000km", "f": "0,0"}, "145689"), ({"distance": "20016km", "f": "0,0"}, "12345689"),
+    ({"distance": "20015.114082668435km", "f": "-90,0"}, "12345689"),
+    ({"distance": "1km", "distance_type": "plane", "validation_method": "COERCE", "f": "1.5,2"}, "1")])
+def test_es9_geo_distance(conn, places, field, query, ids):
+    query = {"geo_distance": {field if key == "f" else key: value for key, value in query.items()}}
+    assert _found(conn, places, query) == ids
+    assert _found(conn, places, {"bool": {"must": [{"match": {"t": "a"}}], "filter": [query]}}) == ids
+    assert _found(conn, places, {"bool": {"must_not": [query]}}) == "".join(sorted(set("123456789") - set(ids)))
+
+
+@pytest.mark.parametrize("field", ["p", "u", "a"])
+@pytest.mark.parametrize("box, ids", [
+    ({"top_left": {"lat": 2, "lon": 1}, "bottom_right": {"lat": 1, "lon": 3}}, "1"),
+    ({"top_right": [3, 2], "bottom_left": "-1,-1"}, "18"), ({"top": 2, "left": "0", "bottom": 0, "right": 2}, "18"),
+    ({"wkt": "BBOX (1, 3, 2, 1)"}, "1"), ({"top_left": "u33", "bottom_right": "u33"}, "69"),
+    ({"top": 11, "left": 179, "bottom": 9, "right": -179}, "23"), ({"top": 2, "left": 3, "bottom": 1, "right": 1}, ""),
+    ({"top": 90, "left": -180, "bottom": -90, "right": 180}, "12345689"),
+    ({"top": 90, "left": 180, "bottom": -90, "right": -180}, "5"), ({"top": 0, "left": 0, "bottom": 0, "right": 0}, "8")])
+def test_es9_geo_bounding_box(conn, places, field, box, ids):
+    assert _found(conn, places, {"geo_bounding_box": {field: box}}) == ids
+
+
+def test_es9_geo_scores(conn, places):
+    circle = {"distance": "1km", "p": "1.5,2", "boost": 2.5}
+    box = {"p": {"top": 2, "left": 1, "bottom": 1, "right": 3}, "boost": 3}
+    for query, score in (({"geo_distance": circle}, 2.5), ({"geo_bounding_box": box}, 3),
+                         ({"bool": {"must": [{"geo_distance": circle}, {"geo_bounding_box": box}]}}, 5.5),
+                         ({"bool": {"should": [{"geo_distance": circle}, {"geo_bounding_box": box}]}}, 5.5),
+                         ({"constant_score": {"filter": {"geo_distance": circle}}}, 1)):
+        _, answer = _search(conn, places, {"query": query})
+        assert [(hit["_id"], hit["_score"]) for hit in answer["hits"]["hits"]] == [("1", score)]
+
+
+def test_es9_geo_other_queries(conn, places):
+    for query, ids in (({"exists": {"field": "p"}}, "12345689"), ({"exists": {"field": "u"}}, "12345689"),
+                       ({"query_string": {"query": "p:*"}}, "12345689"), ({"query_string": {"query": "x"}}, ""),
+                       ({"geo_distance": {"distance": "1km", "x": "1,2", "ignore_unmapped": True}}, ""),
+                       ({"geo_bounding_box": {"x": {"top": 2, "left": 1, "bottom": 1, "right": 3},
+                                              "ignore_unmapped": True}}, "")):
+        assert _found(conn, places, query) == ids
+
+
+def test_es9_geo_sort(client, places):
+    def sort(*keys, **more):
+        hits = client.search(index=places, sort=[*keys, "n"], **more)["hits"]["hits"]
+        return [(hit["_id"], *hit["sort"][:-1]) for hit in hits]
+
+    def by(point="1.5,2", field="p", **more):
+        return {"_geo_distance": {field: point, **more}}
+
+    meters = [("1", 0.0), ("8", 277967.37283827923)]
+    assert sort(by(), size=2) == sort(by([2, 1.5], "u"), size=2) == sort(by(field="a", mode="max"), size=2) == meters
+    assert sort(by())[-1] == sort(by(order="desc"))[0] == ("7", "Infinity")
+    assert sort(by(unit="mi"), size=2) == [("1", 0.0), ("8", 172.72091786360107)]
+    assert sort(by(unit="km", order="desc"), size=2, from_=1)[0] == ("3", 18718.278886792814)
+    assert sort(by(order="desc"), search_after=[277967.37283827923, 8]) == meters[:1]
+    assert sort(by(), search_after=["1000", 1], size=1) == meters[1:]
+    assert sort(by(), search_after=["Infinity", 1]) == [("7", "Infinity")]
+    assert sort(by(), by("0,0", order="desc"), size=1) == [("1", 0.0, 277967.3693179009)]
+
+
+def test_es9_geo_values(conn, client, places):
+    def fields(key, **more):
+        return client.search(index=places, query={"term": {"n": key}}, **more)["hits"]["hits"][0].get("fields")
+
+    assert fields(6, fields=["p", {"field": "u", "format": "wkt"}], docvalue_fields=["a"]) == {
+        "p": [{"type": "Point", "coordinates": [13.4, 52.5]}], "u": ["POINT (13.4 52.5)"],
+        "a": ["52.49999997206032, 13.399999989196658"]}
+    assert fields(9, fields=["a"]) == {"a": [{"type": "Point", "coordinates": [13.359375, 52.5146484375]}]}
+    assert fields(6, stored_fields=["s"]) == {"s": ["52.5, 13.4"]}
+    assert fields(7, fields=["p"], docvalue_fields=["u"]) is None
+    assert _aggregate(conn, places, {"value_count": {"field": "p"}}) == {"value": 8}
+    assert _aggregate(conn, places, {"cardinality": {"field": "p"}}) == {"value": 8}
+    assert _aggregate(conn, places, {"missing": {"field": "p"}}) == {"doc_count": 1}
+
+
+@pytest.mark.parametrize("value", [
+    "91,0", "0,181", [181, 0], "NaN,0", "", "aaa", "1,2,3,4", "1,x", "x,1", "1,2,x", "LINESTRING (1 2, 3 4)", "POINT(1)",
+    "POINT 1 2", 5, True, {}, {"lat": 1}, {"lon": 1}, {"lat": 1, "lon": None}, {"lat": 1, "lon": 2, "x": 3}, [1],
+    [1, 2, 3, 4], {"type": "Point"}, {"coordinates": [1, 2]}, {"type": "Point", "coordinates": [1]},
+    {"type": "Point", "coordinates": 1}, {"type": "LineString", "coordinates": [[1, 2], [3, 4]]},
+    {"lat": 1, "lon": 2, "type": "Point", "coordinates": [1, 2]}])
+def test_es9_geo_refuses(conn, places, value):
+    status, answer = _request(conn, "PUT", f"/{places}/_doc/99?refresh=true", {"p": value})
+    assert (status, answer["error"]["type"]) == (400, "document_parsing_exception")
+
+
+@pytest.mark.parametrize("value", [[[2, 1.5]], [[2, 1.5], [3, 4]], ["1,2"], [1, "2"], "POINT EMPTY"])
+def test_geo_points_in_an_array_are_refused(conn, places, value):
+    assert _request(conn, "PUT", f"/{places}/_doc/99", {"p": value})[0] == 400
+
+
+CIRCLE = {"distance": "1km", "p": "1.5,2"}
+BOX = {"top": 2, "left": 1, "bottom": 1, "right": 3}
+
+
+@pytest.mark.parametrize("body, reason", [
+    ({"query": {"geo_distance": {**CIRCLE, "distance": value}}}, reason) for value, reason in [
+        ("0m", "distance must be greater than zero"), ("-1km", "distance must be greater than zero"),
+        ("", "distance must not be null or empty"), ("1KM", 'For input string: "1KM"'), ("Infinitykm", "is invalid"),
+        (None, "geo_distance requires 'distance' to be specified")]] + [
+    ({"query": {"geo_distance": query}}, reason) for query, reason in [
+        ({**CIRCLE, "unit": "x"}, "No distance unit match [x]"), ({**CIRCLE, "distance_type": "x"}, "No geo distance for [x]"),
+        ({**CIRCLE, "validation_method": "x"}, "operator needs to be either [COERCE, IGNORE_MALFORMED, STRICT]"),
+        ({**CIRCLE, "x": "1,2"}, "failed to parse [geo_distance] query. unexpected field [x]"),
+        ({"distance": "1km"}, "fieldName must not be null or empty"),
+        ({"distance": "1km", "x": "1,2"}, "failed to find geo field [x]"),
+        ({"distance": "1km", "n": "1,2"}, "Field [n] is of unsupported type [long] for [geo_distance] query"),
+        ({"distance": "1km", "p": "91,2"}, "couldn't validate latitude/ longitude values"),
+        ({"distance": "1km", "p": [1, 2, 3]}, "found Z value [3.0]")]] + [
+    ({"query": {"geo_bounding_box": query}}, reason) for query, reason in [
+        ({}, "bounding box not provided"), ({"p": {**BOX, "top": 0}}, "top is below bottom corner: 0.0 vs. 1.0"),
+        ({"p": {"top": 1}}, "is invalid: NaN"), ({"p": {**BOX, "top": 91}}, "couldn't validate latitude/ longitude values"),
+        ({"p": {**BOX, "x": 1}}, "failed to parse bounding box. unexpected field [x]"), ({"p": {"wkt": "x"}}, "WKT"),
+        ({"p": BOX, "x": 1}, "unexpected field [x]"), ({"x": BOX}, "failed to find geo field [x]"),
+        ({"n": BOX}, "Field [n] is of unsupported type [long] for [geo_bounding_box] query"),
+        ({"p": {"top_left": {"lat": 1, "lon": 2, "z": 3}}}, "found Z value [3.0]")]] + [
+    ({"query": query}, "Geometry fields do not support exact searching") for query in [
+        {"term": {"p": "1,2"}}, {"terms": {"p": ["1,2"]}}]] + [
+    ({"query": {"prefix": {"p": "1"}}}, "Can only use prefix queries on keyword, text and wildcard fields"),
+    ({"sort": ["p"]}, "can't sort on geo_point"), ({"docvalue_fields": [{"field": "p", "format": "wkt"}]}, "format"),
+    ({"fields": [{"field": "p", "format": "x"}]}, "Unrecognized geometry format [x]"),
+    ({"aggs": {"a": {"terms": {"field": "p"}}}}, "Field [p] of type [geo_point] is not supported for aggregation [terms]")] + [
+    ({"sort": [{"_geo_distance": sort}], **more}, reason) for sort, more, reason in [
+        ({}, {}, "Geo distance sorting needs at least one point."), ({"p": "1,2", "mode": "sum"}, {}, "sort_mode [sum]"),
+        ({"p": "1,2", "mode": "x"}, {}, "Unknown SortMode [x]"), ({"p": "1,2", "u": "1,2"}, {}, "Trying to reset fieldName"),
+        ({"n": "1,2"}, {}, "unable to apply geo distance sort to field [n]"), ({"p": "91,2"}, {}, "l"),
+        ({"p": "1,2"}, {"search_after": ["x"]}, "Failed to parse search_after value for field [p]."),
+        ({"p": "1,2"}, {"search_after": [None]}, "cannot be null for sort field [p]")]])
+def test_es9_geo_requests_refused(conn, places, body, reason):
+    status, answer = _search(conn, places, body)
+    assert status == 400 and reason in json.dumps(answer, ensure_ascii=False).replace('\\"', '"')
+
+
+@pytest.mark.parametrize("body", [
+    {"query": {"match": {"p": "1,2"}}}, {"query": {"range": {"p": {"gte": 1}}}},
+    {"query": {"term": {"p": True}}}, {"query": {"simple_query_string": {"query": "a", "fields": ["p"]}}},
+    {"sort": [{"_geo_distance": {"p": "1,2", "order": "x"}}]}])
+def test_es9_geo_requests_refused_somehow(conn, places, body):
+    assert _search(conn, places, body)[0] == 400
+
+
+@pytest.mark.parametrize("body, reason", [
+    ({"query": {"geo_distance": {**CIRCLE, "_name": "x"}}}, "[_name] is not supported yet"),
+    ({"query": {"geo_bounding_box": {"p": {**BOX, "top_left": [1, 2]}}}}, "given twice is not supported yet"),
+    ({"sort": [{"_geo_distance": {"p": "1,2", "unit": "km", "distance_type": "plane"}}]}, "[plane] is not supported yet"),
+    ({"sort": [{"_geo_distance": {"p": "1,2", "ignore_unmapped": True}}]}, "[ignore_unmapped] is not supported yet"),
+    ({"sort": [{"_geo_distance": {"x": "1,2"}}]}, "failed to find mapper for [x]"),
+    ({"sort": [{"_geo_distance": {"p": ["1,2", "3,4"]}}]}, "numeric value expected")])
+def test_geo_requests_not_supported_yet(conn, places, body, reason):
+    status, answer = _search(conn, places, body)
+    assert status == 400 and reason in json.dumps(answer)
+
+
+def test_es9_geo_mapping(conn, client, fresh_indices):
+    name = fresh_indices("geo_mapping")
+    shown = {"a": {"type": "geo_point", "index": False, "store": True, "doc_values": False}, "b": {"type": "geo_point"}}
+    client.indices.create(index=name, mappings={"properties": {**shown, "b": {"type": "geo_point", "index": True}}})
+    assert _fields(client, name) == shown
+    for parameter in ("coerce", "format", "similarity"):
+        assert _request(conn, "PUT", f"/{name}/_mapping", {
+            "properties": {"c": {"type": "geo_point", parameter: "x"}}})[0] == 400
+
+
+def test_es9_geo_from_a_dynamic_template(conn, client, fresh_indices):
+    name = fresh_indices("geo_dynamic")
+    client.indices.create(index=name, mappings={"dynamic_templates": [
+        {"a": {"match": "at_*", "mapping": {"type": "geo_point"}}},
+        {"b": {"match": "in_*", "match_mapping_type": "object", "mapping": {"type": "geo_point"}}}]})
+    for key, point in (("at_1", "1,2"), ("at_2", {"lat": 1, "lon": 2}), ("at_3", [2, 1]), ("in_1", {"lat": 1, "lon": 2})):
+        client.index(index=name, document={key: point}, refresh=True)
+        assert _fields(client, name)[key] == {"type": "geo_point"}
+        assert client.count(index=name, query={"geo_distance": {"distance": "1m", key: "1,2"}})["count"] == 1
+    assert _request(conn, "POST", f"/{name}/_doc", {"at_4": {"a": 1}})[0] == 400
+    assert "at_4" not in _fields(client, name)
+
+
+def test_geo_height_has_to_be_ignored(conn, fresh_indices):
+    _refused(_request(conn, "PUT", f"/{fresh_indices('geo_z')}", {
+        "mappings": {"properties": {"p": {"type": "geo_point", "ignore_z_value": False}}}}),
+        "[ignore_z_value] on field [p] is not supported yet", kind="mapper_parsing_exception")
+
+
+def test_es9_geo_bulk_errors_leave_no_points(conn, client, places):
+    lines = [{"index": {"_id": "x"}}, {"p": "95,1", "n": 77}, {"index": {"_id": "y"}}, {"p": "1.5,2", "n": 77},
+             {"index": {"_id": "z"}}, {"n": 77}]
+    items = client.bulk(index=places, operations=lines, refresh=True)["items"]
+    assert [item["index"]["status"] for item in items] == [400, 201, 201]
+    _, answer = _search(conn, places, {"query": {"bool": {"filter": [
+        {"term": {"n": 77}}, {"geo_bounding_box": {"p": {"top": 90, "left": -180, "bottom": -90, "right": 180}}}]}}})
+    assert [hit["_id"] for hit in answer["hits"]["hits"]] == ["y"]
+
+
 @pytest.fixture
 def strings(client, fresh_indices):
     name = fresh_indices("string_types")

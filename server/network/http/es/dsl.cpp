@@ -49,6 +49,7 @@
 #include "connector/functions/es.h"
 #include "connector/functions/es_analyzer.h"
 #include "connector/functions/es_common.h"
+#include "connector/functions/es_geo.h"
 #include "connector/functions/es_ip.h"
 #include "connector/functions/es_mapping.h"
 #include "connector/functions/es_number.h"
@@ -190,6 +191,7 @@ enum class FieldKind : uint8_t {
   Date,
   Ip,
   Binary,
+  Geo,
 };
 
 struct Field {
@@ -227,6 +229,9 @@ FieldKind KindOf(std::string_view type) {
   }
   if (type == "binary") {
     return FieldKind::Binary;
+  }
+  if (type == "geo_point") {
+    return FieldKind::Geo;
   }
   return FieldKind::Number;
 }
@@ -294,6 +299,10 @@ Field FindField(const FieldTypes& fields, std::string_view name) {
     field.kind = KindOf(field.type);
     field.flat = field.type == "match_only_text" || field.type == "wildcard" ||
                  field.type == "constant_keyword";
+  }
+  if (field.kind == FieldKind::Geo) {
+    field.sql = connector::EsLatitudeSql(field.column);
+    return field;
   }
   field.sql = field.ignore_above.empty()
                 ? field.column
@@ -522,6 +531,14 @@ Operand IpOperand(std::string_view text) {
   };
 }
 
+[[noreturn]] void RefuseExact(const Field& field) {
+  Fail(absl::StrCat("failed to create query: Geometry fields do not support "
+                    "exact searching, use dedicated geometry queries instead: "
+                    "[",
+                    field.name, "]"),
+       "query_shard_exception");
+}
+
 Operand TextOperand(std::string_view text, const Field& field) {
   if (field.kind == FieldKind::Ip) {
     return IpOperand(text);
@@ -529,6 +546,9 @@ Operand TextOperand(std::string_view text, const Field& field) {
   if (field.kind == FieldKind::Binary) {
     Fail("failed to create query: Binary fields do not support searching",
          "query_shard_exception");
+  }
+  if (field.kind == FieldKind::Geo) {
+    RefuseExact(field);
   }
   if (field.kind == FieldKind::Date) {
     return DateOperand(text, field);
@@ -589,7 +609,8 @@ Operand JsonNumberOperand(JsonValue value, const Field& field) {
     return DateOperand(token,
                        field.in_format ? field : InFormat(field, kEpochMillis));
   }
-  if (field.kind == FieldKind::Ip || field.kind == FieldKind::Binary) {
+  if (field.kind == FieldKind::Ip || field.kind == FieldKind::Binary ||
+      field.kind == FieldKind::Geo) {
     return TextOperand(token, field);
   }
   if (value.get_number().error() != simdjson::SUCCESS &&
@@ -613,7 +634,7 @@ Operand ReadOperand(JsonValue value, const Field& field) {
         Fail(absl::StrCat("malformed value for [", field.name, "]"));
       }
       if (field.kind == FieldKind::Number || field.kind == FieldKind::Ip ||
-          field.kind == FieldKind::Binary) {
+          field.kind == FieldKind::Binary || field.kind == FieldKind::Geo) {
         return TextOperand(v ? "true" : "false", field);
       }
       return JsonOperand(v ? "true" : "false", field);
@@ -2158,6 +2179,9 @@ Clause TranslateRange(JsonValue value, const Scope& scope) {
         "parsing_exception");
     }
     field = FindField(scope.fields, name);
+    if (field->kind == FieldKind::Geo) {
+      RefuseExact(*field);
+    }
     auto params = Object(Value(entry), "range");
     bool low_number = false;
     bool high_number = false;
@@ -2211,6 +2235,327 @@ Clause TranslateRange(JsonValue value, const Scope& scope) {
   const auto within = scope.Boosted(boost);
   return low || high ? RangeClause(within, *field, low, high)
                      : ExistsClause(within, field->name);
+}
+
+struct DistanceUnit {
+  double meters;
+  std::array<std::string_view, 3> names;
+};
+
+constexpr auto kDistanceUnits = std::to_array<DistanceUnit>({
+  {0.0254, {"in", "inch"}},
+  {0.9144, {"yd", "yards"}},
+  {0.3048, {"ft", "feet"}},
+  {1000, {"km", "kilometers"}},
+  {1852, {"NM", "nmi", "nauticalmiles"}},
+  {0.001, {"mm", "millimeters"}},
+  {0.01, {"cm", "centimeters"}},
+  {1609.344, {"mi", "miles"}},
+  {1, {"m", "meters"}},
+});
+
+double ReadUnit(std::string_view name) {
+  for (const auto& unit : kDistanceUnits) {
+    if (!name.empty() && absl::c_linear_search(unit.names, name)) {
+      return unit.meters;
+    }
+  }
+  Fail(absl::StrCat("No distance unit match [", name, "]"));
+}
+
+double ReadMeters(std::string_view text, double unit) {
+  if (text.empty()) {
+    Fail("distance must not be null or empty");
+  }
+  auto number = text;
+  [&] {
+    for (const auto& candidate : kDistanceUnits) {
+      for (const auto name : candidate.names) {
+        if (!name.empty() && absl::ConsumeSuffix(&number, name)) {
+          unit = candidate.meters;
+          return;
+        }
+      }
+    }
+  }();
+  double distance = 0;
+  if (!absl::SimpleAtod(number, &distance)) {
+    Fail(absl::StrCat("For input string: \"", number, "\""),
+         "number_format_exception");
+  }
+  if (distance <= 0) {
+    Fail("distance must be greater than zero");
+  }
+  if (!std::isfinite(distance * unit)) {
+    Fail(absl::StrCat("radiusMeters: '", number, "' is invalid"),
+         "query_shard_exception");
+  }
+  return distance * unit;
+}
+
+// A point outside of the earth is refused in any case.
+void ReadValidation(JsonValue value) {
+  const auto method = absl::AsciiStrToUpper(Text(value, "validation_method"));
+  if (method != "STRICT" && method != "COERCE" &&
+      method != "IGNORE_MALFORMED") {
+    Fail(
+      absl::StrCat("operator needs to be either [COERCE, IGNORE_MALFORMED, "
+                   "STRICT], but not [",
+                   method, "]"));
+  }
+}
+
+void CheckPoint(connector::EsPoint point) {
+  if (!connector::IsEsLatitude(point.lat) ||
+      !connector::IsEsLongitude(point.lon)) {
+    Fail("couldn't validate latitude/ longitude values",
+         "query_shard_exception");
+  }
+}
+
+connector::EsPoint ReadPoint(JsonValue value, std::string_view what) {
+  const auto type = Type(value, what);
+  const auto text = type == simdjson::ondemand::json_type::string
+                      ? String(value, what)
+                      : std::string{};
+  const auto point =
+    connector::ReadEsPoint(value, type, text, /*in_document=*/false);
+  if (!point) {
+    Fail(point.error(), "parse_exception");
+  }
+  return *point;
+}
+
+// Whether the distance is along the earth, not on a plane.
+bool ReadsArc(JsonValue value) {
+  const auto type = absl::AsciiStrToLower(Text(value, "distance_type"));
+  if (type != "arc" && type != "plane") {
+    Fail(absl::StrCat("No geo distance for [", type, "]"));
+  }
+  return type == "arc";
+}
+
+Clause GeoClause(const Scope& scope, std::string_view name,
+                 bool ignore_unmapped, std::string_view query,
+                 absl::FunctionRef<connector::EsCircleSql(const Field&)> sql) {
+  const auto field = FindField(scope.fields, name);
+  if (field.kind == FieldKind::Unmapped) {
+    if (ignore_unmapped) {
+      return {std::string{kMatchNone}};
+    }
+    Fail(absl::StrCat("failed to find geo field [", name, "]"),
+         "query_shard_exception");
+  }
+  if (field.kind != FieldKind::Geo) {
+    Fail(absl::StrCat("Field [", name, "] is of unsupported type [", field.type,
+                      "] for [", query, "] query"),
+         "query_shard_exception");
+  }
+  auto found = sql(field);
+  std::vector<Clause> clauses;
+  clauses.push_back(FieldClause(scope, field, std::move(found.ranges),
+                                /*uses_match=*/false));
+  if (!found.exact.empty()) {
+    clauses.push_back({std::move(found.exact)});
+  }
+  return AllOf(scope, std::move(clauses));
+}
+
+Clause TranslateGeoDistance(JsonValue value, const Scope& scope) {
+  constexpr std::string_view kWhat = "geo_distance";
+  std::optional<std::string> distance;
+  std::string name;
+  connector::EsPoint center;
+  double unit = 1;
+  double boost = 1;
+  bool ignore_unmapped = false;
+  for (auto param : Object(value, kWhat)) {
+    const auto key = std::string{Key(param)};
+    auto given = Value(param);
+    if (key == "distance") {
+      if (Type(given, key) != simdjson::ondemand::json_type::null) {
+        distance = Text(given, key);
+      }
+    } else if (key == "unit") {
+      unit = ReadUnit(Text(given, key));
+    } else if (key == "distance_type") {
+      ReadsArc(given);
+    } else if (key == "validation_method") {
+      ReadValidation(given);
+    } else if (key == "ignore_unmapped") {
+      ignore_unmapped = Bool(given, key);
+    } else if (key == "boost") {
+      boost = ReadBoost(given, kWhat);
+    } else if (key == "_name") {
+      Fail("[geo_distance] parameter [_name] is not supported yet",
+           "parsing_exception");
+    } else if (!name.empty()) {
+      Fail(absl::StrCat("failed to parse [geo_distance] query. unexpected "
+                        "field [",
+                        key, "]"),
+           "parsing_exception");
+    } else {
+      name = key;
+      center = ReadPoint(given, key);
+    }
+  }
+  if (!distance) {
+    Fail("geo_distance requires 'distance' to be specified",
+         "parsing_exception");
+  }
+  const double meters = ReadMeters(*distance, unit);
+  if (name.empty()) {
+    Fail("fieldName must not be null or empty");
+  }
+  CheckPoint(center);
+  return GeoClause(scope.Boosted(boost), name, ignore_unmapped, kWhat,
+                   [&](const Field& field) {
+                     return connector::EsDistanceSql(field.column, center,
+                                                     meters);
+                   });
+}
+
+struct GeoBox {
+  std::optional<double> top;
+  std::optional<double> left;
+  std::optional<double> bottom;
+  std::optional<double> right;
+};
+
+GeoBox ReadGeoBox(JsonValue value) {
+  constexpr std::string_view kWhat = "geo_bounding_box";
+  const auto fail = [](auto... reason) {
+    Fail(absl::StrCat("failed to parse [geo_bounding_box] query. [", reason...,
+                      "]"),
+         "parse_exception");
+  };
+  GeoBox box;
+  const auto set = [&](std::optional<double>& side, double degrees) {
+    if (side) {
+      fail("a side of the box that is given twice is not supported yet");
+    }
+    side = degrees;
+  };
+  for (auto param : Object(value, kWhat)) {
+    const auto key = std::string{Key(param)};
+    auto given = Value(param);
+    if (key == "wkt") {
+      const auto text = String(given, key);
+      std::string_view sides = absl::StripAsciiWhitespace(text);
+      constexpr std::string_view kShape = "bbox";
+      const bool is_box = absl::StartsWithIgnoreCase(sides, kShape);
+      if (is_box) {
+        sides.remove_prefix(kShape.size());
+        sides = absl::StripLeadingAsciiWhitespace(sides);
+      }
+      const auto numbers =
+        is_box && absl::ConsumePrefix(&sides, "(") &&
+            absl::ConsumeSuffix(&sides, ")")
+          ? connector::ReadEsNumbers(absl::StrSplit(sides, ','))
+          : std::vector<double>{};
+      if (numbers.size() != 4) {
+        fail("failed to parse WKT bounding box");
+      }
+      set(box.left, numbers[0]);
+      set(box.right, numbers[1]);
+      set(box.top, numbers[2]);
+      set(box.bottom, numbers[3]);
+      continue;
+    }
+    const bool top = key.starts_with("top");
+    const bool left = key.ends_with("left");
+    if (key == "top_left" || key == "top_right" || key == "bottom_left" ||
+        key == "bottom_right") {
+      const auto type = Type(given, key);
+      const auto text = type == simdjson::ondemand::json_type::string
+                          ? String(given, key)
+                          : std::string{};
+      const auto cell = connector::ReadEsGeohash(text);
+      const auto point =
+        cell ? connector::EsPoint{top ? cell->high.lat : cell->low.lat,
+                                  left ? cell->low.lon : cell->high.lon}
+             : [&] {
+                 const auto read =
+                   connector::ReadEsPoint(given, type, text, false);
+                 if (!read) {
+                   fail(read.error());
+                 }
+                 return *read;
+               }();
+      set(top ? box.top : box.bottom, point.lat);
+      set(left ? box.left : box.right, point.lon);
+    } else if (key == "top" || key == "left" || key == "bottom" ||
+               key == "right") {
+      double degrees = 0;
+      if (!absl::SimpleAtod(Text(given, key), &degrees)) {
+        fail("[", key, "] must be a number");
+      }
+      set(key == "top"      ? box.top
+          : key == "left"   ? box.left
+          : key == "bottom" ? box.bottom
+                            : box.right,
+          degrees);
+    } else {
+      fail("failed to parse bounding box. unexpected field [", key, "]");
+    }
+  }
+  return box;
+}
+
+Clause TranslateGeoBox(JsonValue value, const Scope& scope) {
+  constexpr std::string_view kWhat = "geo_bounding_box";
+  std::optional<GeoBox> box;
+  std::string name;
+  double boost = 1;
+  bool ignore_unmapped = false;
+  for (auto param : Object(value, kWhat)) {
+    const auto key = std::string{Key(param)};
+    auto given = Value(param);
+    if (key == "validation_method") {
+      ReadValidation(given);
+    } else if (key == "ignore_unmapped") {
+      ignore_unmapped = Bool(given, key);
+    } else if (key == "boost") {
+      boost = ReadBoost(given, kWhat);
+    } else if (box ||
+               Type(given, key) != simdjson::ondemand::json_type::object) {
+      Fail(absl::StrCat("failed to parse [geo_bounding_box] query. unexpected "
+                        "field [",
+                        key, "]"),
+           "parsing_exception");
+    } else {
+      name = key;
+      box = ReadGeoBox(given);
+    }
+  }
+  if (!box) {
+    Fail("failed to parse [geo_bounding_box] query. bounding box not provided",
+         "parse_exception");
+  }
+  const auto side = [](const std::optional<double>& degrees,
+                       std::string_view what) {
+    if (!degrees || std::isnan(*degrees)) {
+      Fail(absl::StrCat(what, " is invalid: NaN"));
+    }
+    return *degrees;
+  };
+  const double top = side(box->top, "top latitude");
+  const double left = side(box->left, "left longitude");
+  const double bottom = side(box->bottom, "bottom latitude");
+  const double right = side(box->right, "right longitude");
+  if (top < bottom) {
+    Fail(
+      absl::StrCat("top is below bottom corner: ", connector::EsDoubleText(top),
+                   " vs. ", connector::EsDoubleText(bottom)));
+  }
+  const connector::EsPoint low{bottom, left};
+  const connector::EsPoint high{top, right};
+  CheckPoint(low);
+  CheckPoint(high);
+  return GeoClause(scope.Boosted(boost), name, ignore_unmapped, kWhat,
+                   [&](const Field& field) -> connector::EsCircleSql {
+                     return {connector::EsBoxSql(field.column, low, high)};
+                   });
 }
 
 // A clause group value is a single query object or an array of them.
@@ -2557,7 +2902,8 @@ class QueryStringClause {
     RefuseReached(_scope.fields, name);
     for (const auto& [mapped, type] : _scope.fields) {
       if (type.type != connector::kEsDisabledType && mapped != "_id" &&
-          type.type != "binary" && (name != "*" || type.target.empty()) &&
+          type.type != "binary" && type.type != "geo_point" &&
+          (name != "*" || type.target.empty()) &&
           MatchesWildcard(mapped, name)) {
         out.emplace_back(FindField(_scope.fields, mapped), boost);
       }
@@ -2826,6 +3172,8 @@ class QueryStringClause {
         break;
       case FieldKind::Ip:
         return !Lenient() || ReadIpRange(text).has_value();
+      case FieldKind::Geo:
+        return !Lenient();
       case FieldKind::Binary:
         return _simple && !Lenient();
       case FieldKind::Date:
@@ -2893,8 +3241,6 @@ constexpr std::string_view kOtherQueries[] = {
   "dis_max",
   "distance_feature",
   "function_score",
-  "geo_bounding_box",
-  "geo_distance",
   "geo_grid",
   "geo_polygon",
   "geo_shape",
@@ -3042,6 +3388,10 @@ Clause TranslateQuery(JsonValue value, const Scope& scope) {
       out = TranslateTerms(Value(entry), scope);
     } else if (key == "range") {
       out = TranslateRange(Value(entry), scope);
+    } else if (key == "geo_bounding_box") {
+      out = TranslateGeoBox(Value(entry), scope);
+    } else if (key == "geo_distance") {
+      out = TranslateGeoDistance(Value(entry), scope);
     } else if (key == "exists") {
       out = TranslateExists(Value(entry), scope);
     } else if (key == "ids") {
@@ -3098,7 +3448,13 @@ Field SortedField(const FieldTypes& fields, std::string_view name) {
     return {.name = name, .kind = FieldKind::Number, .type = "float"};
   }
   if (name != "_doc" && name != "_shard_doc") {
-    return SortableField(fields, name);
+    auto field = SortableField(fields, name);
+    if (field.kind == FieldKind::Geo) {
+      Fail(
+        "can't sort on geo_point or point field without using specific "
+        "sorting feature, like geo_distance");
+    }
+    return field;
   }
   if (fields.contains("rowid")) {
     Fail(absl::StrCat("sorting by [", name,
@@ -3138,6 +3494,10 @@ std::string_view MissingValue(const Field& field, bool descending) {
 std::string ValueSql(const Field& field) {
   if (field.kind == FieldKind::Ip) {
     return absl::StrCat(connector::kEsIpKeyFunction, "(", field.sql, ")");
+  }
+  if (field.kind == FieldKind::Geo) {
+    return absl::StrCat(connector::kEsGeoTextFunction, "(", field.sql, ", ",
+                        connector::EsLongitudeSql(field.column), ")");
   }
   return field.factor == 0
            ? field.sql
@@ -3191,6 +3551,101 @@ std::string_view DefaultOrder(std::string_view field) {
   return field == "_score" ? "desc" : "asc";
 }
 
+constexpr std::string_view kGeoSort = "_geo_distance";
+constexpr std::string_view kInfiniteDistance = "'Infinity'::DOUBLE";
+
+void AddGeoSort(JsonValue value, const FieldTypes& fields, SearchRequest& out) {
+  std::string name;
+  connector::EsPoint center;
+  std::string order = "asc";
+  double unit = 1;
+  bool arc = true;
+  for (auto param : Object(value, kGeoSort)) {
+    const auto key = std::string{Key(param)};
+    auto given = Value(param);
+    if (key == "order") {
+      order = absl::AsciiStrToLower(String(given, key));
+    } else if (key == "unit") {
+      unit = ReadUnit(Text(given, key));
+    } else if (key == "distance_type") {
+      arc = ReadsArc(given);
+    } else if (key == "validation_method") {
+      ReadValidation(given);
+    } else if (key == "mode") {
+      const auto mode = absl::AsciiStrToLower(Text(given, key));
+      if (mode == "sum") {
+        Fail("sort_mode [sum] isn't supported for sorting by geo distance");
+      }
+      if (mode != "min" && mode != "max" && mode != "avg" && mode != "median") {
+        Fail(absl::StrCat("Unknown SortMode [", mode, "]"));
+      }
+    } else if (key == "ignore_unmapped") {
+      if (Bool(given, key)) {
+        Fail(
+          "[_geo_distance] parameter [ignore_unmapped] is not supported yet");
+      }
+    } else if (!name.empty()) {
+      Fail(absl::StrCat("Trying to reset fieldName to [", key,
+                        "], already set to [", name, "]."),
+           "parsing_exception");
+    } else {
+      name = key;
+      center = ReadPoint(given, key);
+    }
+  }
+  if (name.empty()) {
+    Fail("Geo distance sorting needs at least one point.");
+  }
+  if (order != "asc" && order != "desc") {
+    Fail(absl::StrCat("unknown sort order [", order, "]"));
+  }
+  // Elasticsearch measures along the earth for a plain distance in meters.
+  if (!arc && unit != 1) {
+    Fail("[_geo_distance] with [distance_type] [plane] is not supported yet");
+  }
+  CheckPoint(center);
+  const auto field = FindField(fields, name);
+  if (field.kind == FieldKind::Unmapped) {
+    Fail(absl::StrCat("failed to find mapper for [", name,
+                      "] for geo distance based sort"));
+  }
+  if (field.kind != FieldKind::Geo) {
+    Fail(absl::StrCat("unable to apply geo distance sort to field [", name,
+                      "] of type [", field.type, "]"));
+  }
+  if (!out.sort_fields.empty()) {
+    auto& previous = out.sort_fields.back();
+    previous.by_millisecond = FindField(fields, previous.name).type == "date";
+  }
+  auto sql =
+    absl::StrCat("coalesce(", connector::kEsGeoMetersFunction, "(", field.sql,
+                 ", ", connector::EsLongitudeSql(field.column), ", ",
+                 DoubleSql(center.lat), ", ", DoubleSql(center.lon), ")", " / ",
+                 DoubleSql(unit), ", ", kInfiniteDistance, ")");
+  out.sort_fields.push_back({
+    .name = std::move(name),
+    .column = sql,
+    .shown = std::move(sql),
+    .descending = order == "desc",
+    .is_distance = true,
+  });
+}
+
+Operand DistanceCursor(JsonValue value, const SortField& key, size_t position) {
+  if (Type(value, "search_after") == simdjson::ondemand::json_type::null) {
+    Fail(absl::StrCat("[search_after] value at position ", position,
+                      " cannot be null for sort field [", key.name, "]"));
+  }
+  double distance = 0;
+  if (!absl::SimpleAtod(Text(value, "search_after"), &distance) ||
+      std::isnan(distance) || distance < 0) {
+    Fail(absl::StrCat("Failed to parse search_after value for field [",
+                      key.name, "]."));
+  }
+  return ExactOperand(std::isinf(distance) ? std::string{kInfiniteDistance}
+                                           : DoubleSql(distance));
+}
+
 // "field" | {"field": "desc"} | {"field": {"order": "desc"}}
 void TranslateSort(JsonValue value, const FieldTypes& fields,
                    SearchRequest& out) {
@@ -3213,6 +3668,10 @@ void TranslateSort(JsonValue value, const FieldTypes& fields,
       }
       if (body_type == simdjson::ondemand::json_type::string) {
         AddSort(name, String(body, "sort"), fields, out);
+        continue;
+      }
+      if (name == kGeoSort) {
+        AddGeoSort(body, fields, out);
         continue;
       }
       std::string order{DefaultOrder(name)};
@@ -3359,6 +3818,11 @@ std::string TranslateSearchAfter(JsonValue value,
     if (count < keys.size()) {
       if (keys[count].is_score) {
         Fail("[search_after] with a sort by [_score] is not supported yet");
+      }
+      if (keys[count].is_distance) {
+        cursor.push_back(DistanceCursor(item, keys[count], count));
+        ++count;
+        return;
       }
       const auto field = SortedField(fields, keys[count].name);
       if (field.kind == FieldKind::Unmapped) {
@@ -3594,8 +4058,9 @@ Aggregation TranslateAggregation(std::string_view name, JsonValue value,
     Fail(absl::StrCat("aggregation [", name, "] requires a field"));
   }
   if (const auto field = FindField(fields, agg.field);
-      (field.kind == FieldKind::Keyword || field.kind == FieldKind::Ip) &&
-      agg.kind != Aggregation::Kind::kTerms &&
+      (field.kind == FieldKind::Keyword || field.kind == FieldKind::Ip ||
+       field.kind == FieldKind::Geo) &&
+      (agg.kind != Aggregation::Kind::kTerms || field.kind == FieldKind::Geo) &&
       agg.kind != Aggregation::Kind::kValueCount &&
       agg.kind != Aggregation::Kind::kMissing &&
       agg.kind != Aggregation::Kind::kCardinality) {
@@ -3691,6 +4156,16 @@ HitFieldRequest ReadHitField(JsonValue value, std::string_view what) {
   return out;
 }
 
+// The column has the point rounded.
+std::string PointInSourceSql(const Field& field, std::string_view format,
+                             const FieldTypes& fields) {
+  const auto& target = fields.find(field.name)->second.target;
+  return absl::StrCat(connector::kEsGeoSourceFunction, "(",
+                      SqlIdentifier("_source"), ", ",
+                      SqlLiteral(target.empty() ? field.name : target), ", ",
+                      SqlLiteral(format), ")");
+}
+
 void AddHitField(const Field& field, std::string_view format, bool doc_value,
                  const FieldTypes& fields, SearchRequest& out) {
   HitField added{
@@ -3703,7 +4178,15 @@ void AddHitField(const Field& field, std::string_view format, bool doc_value,
     .type = field.type,
     .doc_value = doc_value,
   };
-  if (field.kind == FieldKind::Date) {
+  if (field.kind == FieldKind::Geo && !doc_value) {
+    if (!format.empty() && format != connector::kEsGeoJson &&
+        format != connector::kEsWkt) {
+      Fail(absl::StrCat("error fetching [", field.name,
+                        "]: Unrecognized geometry format [", format, "]."));
+    }
+    added.sql = PointInSourceSql(
+      field, format.empty() ? connector::kEsGeoJson : format, fields);
+  } else if (field.kind == FieldKind::Date) {
     added.format = ParseFormat(format.empty() ? field.format : format);
   } else if (!format.empty() && field.kind == FieldKind::Number) {
     Fail("the format of a number is not supported yet");
@@ -3806,8 +4289,13 @@ void ApplyStoredFields(const FieldTypes& fields, SearchRequest& out) {
           })) {
         continue;
       }
-      AddHitField(FindField(fields, name), {}, false, fields, out);
-      out.hit_fields.back().ignoring.clear();
+      const auto field = FindField(fields, name);
+      AddHitField(field, {}, false, fields, out);
+      auto& added = out.hit_fields.back();
+      added.ignoring.clear();
+      if (field.kind == FieldKind::Geo) {
+        added.sql = PointInSourceSql(field, {}, fields);
+      }
     }
     if (absl::c_linear_search(names, "_source")) {
       out.source.fetch = true;

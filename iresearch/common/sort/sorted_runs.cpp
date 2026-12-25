@@ -31,15 +31,27 @@ SortedRuns::Source::Item SortedRuns::Source::At(size_t input,
   return SortKeys().ItemOf(Begin(input) + row);
 }
 
-size_t SortedRuns::Source::Load(size_t input, size_t, size_t begin,
-                                size_t count, Item* to) const {
-  const size_t size = std::min(count, Known(input) - begin);
-  const size_t first = Begin(input) + begin;
-  for (size_t i = 0; i < size; ++i) {
-    to[i].row = first + i;
+void SortedRuns::Source::Locate(std::span<ordering::InputRows> rows,
+                                Item* to) const {
+  const Keys keys = SortKeys();
+  for (auto& [input, kept, begin, count] : rows) {
+    count = std::min(count, Known(input) - begin);
+    const size_t first = Begin(input) + begin;
+    for (size_t i = 0; i < count; ++i) {
+      to[i].row = first + i;
+    }
+    keys.Prefetch(to, count, 0);
+    to += count;
   }
-  SortKeys().Load(to, size, 0);
-  return size;
+}
+
+void SortedRuns::Source::LoadLocated(
+  std::span<const ordering::InputRows> rows, Item* items) const {
+  size_t count = 0;
+  for (const auto& each : rows) {
+    count += each.count;
+  }
+  SortKeys().Load(items, count, 0);
 }
 
 void SortedRuns::SortRun() {

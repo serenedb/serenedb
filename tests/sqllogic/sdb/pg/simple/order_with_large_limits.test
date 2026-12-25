@@ -67,32 +67,48 @@ PROJECTION (est=100000) Projections: i, n
     IRESEARCH_SCAN (est=100000) Table: things; Projections: i, s, v; Column Filter: optional: Dynamic Filter (v < ?)
 
 query
-EXPLAIN (FORMAT compact) SELECT i, length(s) AS n, s FROM things ORDER BY v LIMIT 50000;
+EXPLAIN (FORMAT compact) SELECT i, length(s) AS n, s FROM things ORDER BY v LIMIT 20000;
 ----
 QUERY PLAN
 PROJECTION (est=100000) Projections: i, n, s
-  PROJECTION (est=50000) Projections: CAST(#0 AS BIGINT), __internal_decompress_string(#1)
-    TOP_N (est=50000) Top: 50000; Order By: v ASC
+  PROJECTION (est=20000) Projections: CAST(#0 AS BIGINT), __internal_decompress_string(#1)
+    TOP_N (est=20000) Top: 20000; Order By: v ASC
       PROJECTION (est=100000) Projections: CAST(#0 AS INTEGER), __internal_compress_string_ubigint(#1), #2
         IRESEARCH_SCAN (est=100000) Table: things; Projections: i, s, v; Column Filter: optional: Dynamic Filter (v < ?)
+
+query
+EXPLAIN (FORMAT compact) SELECT 'number ' || i AS n FROM things ORDER BY v LIMIT 20000;
+----
+QUERY PLAN
+PROJECTION (est=100000) Projections: n
+  TOP_N (est=20000) Top: 20000; Order By: v ASC
+    PROJECTION (est=100000) Projections: CAST(#0 AS INTEGER), #1
+      IRESEARCH_SCAN (est=100000) Table: things; Projections: i, v; Column Filter: optional: Dynamic Filter (v < ?)
+
+query
+EXPLAIN (FORMAT compact) SELECT i, length(s) AS n, s FROM things ORDER BY v LIMIT 50000;
+----
+QUERY PLAN
+PROJECTION (est=50000) Projections: CAST(#0 AS BIGINT), CAST(#1 AS BIGINT), __internal_decompress_string(#2)
+  TOP_N (est=50000) Top: 50000; Order By: #3 ASC
+    PROJECTION (est=100000) Projections: CAST(i AS INTEGER), CAST(n AS TINYINT), __internal_compress_string_ubigint(s), v
+      IRESEARCH_SCAN (est=100000) Table: things; Projections: i, s, v; Column Filter: optional: Dynamic Filter (v < ?)
 
 query
 EXPLAIN (FORMAT compact) SELECT 'number ' || i AS n FROM things ORDER BY v LIMIT 50000;
 ----
 QUERY PLAN
-PROJECTION (est=100000) Projections: n
-  TOP_N (est=50000) Top: 50000; Order By: v ASC
-    PROJECTION (est=100000) Projections: CAST(#0 AS INTEGER), #1
-      IRESEARCH_SCAN (est=100000) Table: things; Projections: i, v; Column Filter: optional: Dynamic Filter (v < ?)
+TOP_N (est=50000) Top: 50000; Order By: #1 ASC
+  PROJECTION (est=100000) Projections: n, v
+    IRESEARCH_SCAN (est=100000) Table: things; Projections: i, v; Column Filter: optional: Dynamic Filter (v < ?)
 
 query
 EXPLAIN (FORMAT compact) SELECT [i, v] AS n FROM things ORDER BY v LIMIT 50000;
 ----
 QUERY PLAN
-PROJECTION (est=100000) Projections: n
-  TOP_N (est=50000) Top: 50000; Order By: v ASC
-    PROJECTION (est=100000) Projections: CAST(#0 AS INTEGER), #1
-      IRESEARCH_SCAN (est=100000) Table: things; Projections: i, v; Column Filter: optional: Dynamic Filter (v < ?)
+TOP_N (est=50000) Top: 50000; Order By: #1 ASC
+  PROJECTION (est=100000) Projections: n, v
+    IRESEARCH_SCAN (est=100000) Table: things; Projections: i, v; Column Filter: optional: Dynamic Filter (v < ?)
 
 query
 EXPLAIN (FORMAT compact) SELECT i, max(v) AS m, count(*) FROM things GROUP BY i ORDER BY m DESC LIMIT 50000;

@@ -2008,8 +2008,9 @@ TEST_F(SortTest, ATopHoldsAboutTwiceItsLimit) {
       for (const auto& file : manager.GetTemporaryFiles()) {
         stored += file.size;
       }
-      most.memory = std::max(
-        most.memory, std::max(manager.GetUsedMemory(), before) - before);
+      most.memory = std::max<size_t>(
+        most.memory,
+        std::max<size_t>(manager.GetUsedMemory(), before) - before);
       most.stored = std::max(most.stored, stored);
     };
     CheckOnce(table, orders, {0, 1, 2}, threads, {}, top);
@@ -2043,6 +2044,25 @@ TEST_F(SortTest, ATopHoldsAboutTwiceItsLimit) {
                 most_held(table, threads, {}).stored / kLimits * kStoredLimits);
     }
   }
+}
+
+TEST_F(SortTest, OneThreadReadsTheRowsThatStayInOrder) {
+  constexpr duckdb::idx_t kGroup = DEFAULT_ROW_GROUP_SIZE;
+  const auto table = RepeatingTable(4 * kGroup, 1000);
+  const auto small = RepeatingTable(kGroup, 1000);
+  const std::vector<Order> orders{
+    {1, duckdb::OrderType::ASCENDING, duckdb::OrderByNullType::NULLS_LAST}};
+  Run("SET threads = 4");
+  const auto readers = [&](const Table& table,
+                           std::optional<duckdb::SortTop> top) {
+    return SortTable(table, orders, {0, 1}, 4, {}, std::move(top))
+      .source->MaxThreadsInOrder();
+  };
+  EXPECT_EQ(1, readers(small, {}));
+  EXPECT_LT(1, readers(table, {}));
+  EXPECT_EQ(1, readers(table, duckdb::SortTop{0, 2 * kGroup, nullptr, true}));
+  EXPECT_LT(1, readers(table, duckdb::SortTop{0, 3 * kGroup, nullptr, true}));
+  EXPECT_EQ(1, readers(table, duckdb::SortTop{0, 3 * kGroup, nullptr, false}));
 }
 
 TEST_F(SortTest, TheTopThatHasMoreRowsThanThereAre) {

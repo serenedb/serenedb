@@ -70,7 +70,6 @@
 #include "connector/full_scanner.h"
 #include "connector/offsets_collector.hpp"
 #include "connector/scan/col_filter_verify.h"
-#include "connector/scan/least_keys.h"
 #include "connector/scan/scan_bind.h"
 #include "connector/scan/scan_function.h"
 #include "connector/scan/scan_plan.h"
@@ -258,6 +257,9 @@ class ScanUnits {
   bool Done() const noexcept {
     return _done.load(std::memory_order_acquire) == Size();
   }
+  uint32_t FinishedUnits() const noexcept {
+    return std::min(_done.load(std::memory_order_relaxed), Size());
+  }
   double Progress() const noexcept;
 
  private:
@@ -360,6 +362,11 @@ struct ScanOrderBound {
   bool valid = false;
   duckdb::RowGroupOrderKey key;
 };
+
+using LeastKeys =
+  irs::ordering::BestValues<duckdb::RowGroupOrderKey, std::less<>>;
+
+inline constexpr uint64_t kFewOfRows = 32;
 
 struct ScanKnownKeys {
   LeastKeys wanted;
@@ -561,6 +568,7 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
   uint64_t ahead_bytes = 0;
   uint32_t ahead_rgs = 0;
   std::atomic_uint32_t worker_count{0};
+  std::atomic_uint32_t readers{0};
 
   std::vector<uint32_t> segment_order;
   std::unique_ptr<ScanSegment[]> segments;
@@ -686,6 +694,8 @@ struct ScanLocalState : public duckdb::LocalTableFunctionState {
   bool has_unit = false;
   ScanUnit unit;
   uint64_t batch = 0;
+  bool is_reader = false;
+  bool keeps_many_rows = false;
   bool units_exhausted = false;
   uint64_t rg_units = 0;
   uint64_t produced_rows = 0;

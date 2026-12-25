@@ -66,8 +66,9 @@ class SortedRuns {
     size_t Known(size_t input) const { return _ends[input] - Begin(input); }
 
     Item At(size_t input, size_t row) const;
-    size_t Load(size_t input, size_t kept, size_t begin, size_t count,
-                Item* to) const;
+    void Locate(std::span<ordering::InputRows> rows, Item* to) const;
+    void LoadLocated(std::span<const ordering::InputRows> rows,
+                     Item* items) const;
 
    private:
     const Plan& _plan;

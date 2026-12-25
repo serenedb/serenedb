@@ -362,7 +362,7 @@ void RowSorter::MakeRoomToMerge() {
     const absl::MutexLock lock{&_mutex};
     const size_t needed = _used + wanted;
     const size_t missing =
-      std::max(needed - std::min(needed, _memory->GetReservation()),
+      std::max(needed - std::min<size_t>(needed, _memory->GetReservation()),
                NotFreed(not_free));
     if (missing > _threads / kIdleShare * merging) {
       plan = PlanSpill(std::min(missing, BytesOf(_pieces)));

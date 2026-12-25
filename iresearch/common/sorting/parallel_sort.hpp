@@ -59,7 +59,7 @@ class ParallelSort {
 
   template<typename Fill>
   void Append(size_t tasks, const Fill& fill) {
-    ParallelFor(QueryWorkers(_context), tasks, [&](size_t task) {
+    ParallelFor(_context, tasks, [&](size_t task) {
       RowSorter::Local local{_sorter};
       duckdb::DataChunk keys;
       keys.InitializeEmpty(_columns.OrderTypes());

@@ -1900,6 +1900,37 @@ TEST_F(ArenaAllocatorTest, WithoutACapacityEveryChunkHasItsAllocationsSize) {
   EXPECT_LE(size + 4 * kMiB, growing.AllocationSize());
 }
 
+TEST_F(ArenaAllocatorTest, LargeAllocationsLeaveTheRoomBeforeThemToSmallOnes) {
+  constexpr size_t kLarge = 17 * kMiB;
+  constexpr size_t kSmall = 100;
+  constexpr size_t kPairs = 6;
+  duckdb::ArenaAllocator arena{_allocator};
+  std::vector<std::pair<duckdb::data_ptr_t, duckdb::data_ptr_t>> pairs;
+  for (size_t i = 0; i != kPairs; ++i) {
+    auto* large = arena.Allocate(kLarge);
+    large[0] = large[kLarge - 1] = static_cast<duckdb::data_t>(i);
+    if (i % 3 == 2) {
+      arena.ShrinkHead(kLarge / 2);
+      large = arena.Allocate(kLarge);
+      large[0] = large[kLarge - 1] = static_cast<duckdb::data_t>(i);
+    }
+    auto* small = arena.Allocate(kSmall);
+    std::memset(small, static_cast<int>(i), kSmall);
+    pairs.emplace_back(large, small);
+  }
+  for (size_t i = 0; i != kPairs; ++i) {
+    const auto [large, small] = pairs[i];
+    EXPECT_EQ(i, large[0]);
+    EXPECT_EQ(i, large[kLarge - 1]);
+    EXPECT_EQ(kSmall, std::count(small, small + kSmall, i));
+  }
+  constexpr size_t kLargeOnes = kPairs + kPairs / 3;
+  EXPECT_LE(arena.AllocationSize(), kLargeOnes * (kLarge + kKiB) + 16 * kMiB);
+  EXPECT_EQ(kPairs * (kLarge + kSmall) + kPairs / 3 * (kLarge - kLarge / 2),
+            arena.SizeInBytes());
+  EXPECT_EQ(arena.AllocationSize(), _account.Used());
+}
+
 TEST_F(ArenaAllocatorTest, ResetKeepsAndCountsItsLastChunk) {
   duckdb::ArenaAllocator arena{_allocator};
   arena.Allocate(100);

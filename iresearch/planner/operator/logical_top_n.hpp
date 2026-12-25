@@ -50,6 +50,7 @@ public:
 	static std::unique_ptr<LogicalOperator> Deserialize(Deserializer &deserializer);
 
 	idx_t EstimateCardinality(ClientContext &context) override;
+	bool KeepsFewRows(ClientContext &context) const;
 
 protected:
 	void ResolveTypes() override {

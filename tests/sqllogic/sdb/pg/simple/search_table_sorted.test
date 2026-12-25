@@ -478,7 +478,7 @@ CREATE TABLE srt_zones (id INTEGER, a MAP(INTEGER, TIMETZ), b UNION(flags BIT, n
 
 
 statement ok
-INSERT INTO srt_zones SELECT i, MAP {1: ('10:00:00+0' || i)::TIMETZ}, 10 - i FROM range(6) t(i);
+INSERT INTO srt_zones SELECT i, MAP {1: ('10:00:00+0' || i)::TIMETZ}, (10 - i)::INTEGER FROM range(6) t(i);
 
 
 statement ok

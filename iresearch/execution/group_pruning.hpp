@@ -16,6 +16,7 @@
 #include "iresearch/common/types/row/key_type_axis.hpp"
 #include "iresearch/common/types/value.hpp"
 #include "iresearch/execution/aggregate_hashtable.hpp"
+#include "iresearch/utils/ordering/top_k.hpp"
 
 #include <atomic>
 #include <optional>
@@ -202,7 +203,7 @@ private:
 	idx_t capacity = 0;
 	std::unique_ptr<data_ptr_t[]> rows;
 	std::unique_ptr<int64_t[]> amounts;
-	std::unique_ptr<int64_t[]> ranked;
+	irs::ordering::BestValues<int64_t> best;
 	idx_t row_count = 0;
 	idx_t known_count = 0;
 	idx_t next_compaction = 0;

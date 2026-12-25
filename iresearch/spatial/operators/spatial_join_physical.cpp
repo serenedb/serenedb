@@ -26,6 +26,8 @@
 #include "iresearch/storage/buffer_manager.hpp"
 
 #include "iresearch/spatial/util/math.hpp"
+#include "iresearch/utils/ordering/radix_sort.hpp"
+#include "iresearch/utils/ordering/sort_keys.hpp"
 
 #include <absl/algorithm/container.h>
 
@@ -149,85 +151,6 @@ public:
 		return current_position++;
 	}
 
-	static void Sort(std::vector<uint32_t> &curve, typed_view<Box> &box_array, typed_view<uint32_t> &idx_array) {
-		Sort(curve, box_array, idx_array, 0, curve.size() - 1);
-	}
-
-	static void Sort(std::vector<uint32_t> &curve, typed_view<Box> &box_array, typed_view<uint32_t> &idx_array, size_t l_idx,
-	                 size_t r_idx) {
-		if (l_idx < r_idx) {
-			const auto pivot = curve[(l_idx + r_idx) >> 1];
-			auto pivot_l = l_idx - 1;
-			auto pivot_r = r_idx + 1;
-
-			while (true) {
-				do {
-					++pivot_l;
-				} while (curve[pivot_l] < pivot);
-				do {
-					--pivot_r;
-				} while (curve[pivot_r] > pivot);
-
-				if (pivot_l >= pivot_r) {
-					break;
-				}
-
-				// Reorder the curve, boxes and indices
-				// TODO: Pass callback here and make static
-				std::swap(curve[pivot_l], curve[pivot_r]);
-				std::swap(box_array[pivot_l], box_array[pivot_r]);
-				std::swap(idx_array[pivot_l], idx_array[pivot_r]);
-			}
-
-			Sort(curve, box_array, idx_array, l_idx, pivot_r);
-			Sort(curve, box_array, idx_array, pivot_r + 1, r_idx);
-		}
-	}
-
-	void STRSort(typed_view<Box> &box_array, typed_view<uint32_t> idx_array) {
-		// Perform Sort-tile-recursive (STR) packing
-
-		const auto num_leaf_nodes = (item_count + node_size - 1) / node_size;
-		const auto num_vertical_slices = static_cast<uint32_t>(std::ceil(std::sqrt(num_leaf_nodes)));
-		const auto slice_size = (item_count + num_vertical_slices - 1) / num_vertical_slices;
-
-		std::vector<uint32_t> indexes(item_count);
-		absl::c_iota(indexes, 0U);
-
-		// Sort by x-axis into vertical slices
-		absl::c_sort(indexes, [&](uint32_t a, uint32_t b) { return box_array[a].Center().x < box_array[b].Center().x; });
-
-		// Then sort each vertical slice by y-axis
-		for (uint32_t slice_idx = 0; slice_idx < num_vertical_slices; slice_idx++) {
-			const auto slice_beg = slice_idx * slice_size;
-			const auto slice_end = std::min<uint32_t>(slice_beg + slice_size, item_count);
-			absl::c_sort(std::span {indexes}.subspan(slice_beg, slice_end - slice_beg),
-			             [&](uint32_t a, uint32_t b) { return box_array[a].Center().y < box_array[b].Center().y; });
-		}
-
-		// Reorder the box_array and idx_array based on the sorted indexes
-		// DO this in-place. There cannot be any cycles since all indexes are unique
-		for (int i = 0; i < item_count; i++) {
-			if (indexes[i] == -1)
-				continue; // index `i` has been processed, skip
-			auto box = box_array[i];
-			auto idx = idx_array[i];
-
-			int x = i, y = indexes[i]; // `x` is the current index, `y` is the "target" index
-			while (y != i) {
-				indexes[x] = -1; // mark index as processed
-				box_array[x] = box_array[y];
-				idx_array[x] = idx_array[y];
-				x = y;
-				y = indexes[x];
-			}
-			// Now `x` is the index that satisfies `indices[x] == i`.
-			box_array[x] = box;
-			idx_array[x] = idx;
-			indexes[x] = -1;
-		}
-	}
-
 	void Build() {
 		D_ASSERT(current_position <= item_count);
 
@@ -254,19 +177,27 @@ public:
 		const auto hw = max_hilbert / (tree_box.max.x - tree_box.min.x);
 		const auto hh = max_hilbert / (tree_box.max.y - tree_box.min.y);
 
-		std::vector<uint32_t> curve(item_count);
+		static constexpr uint32_t ITEM_BITS = 32;
+		std::vector<uint64_t> curve(item_count);
 		for (idx_t i = 0; i < item_count; i++) {
 			const auto &node_box = box_array[i];
 
 			const auto hx = static_cast<uint32_t>(hw * ((node_box.min.x + node_box.max.x) / 2 - tree_box.min.x));
 			const auto hy = static_cast<uint32_t>(hh * ((node_box.min.y + node_box.max.y) / 2 - tree_box.min.y));
 
-			curve[i] = sgl::math::hilbert_encode(16, hx, hy);
+			curve[i] = uint64_t(sgl::math::hilbert_encode(16, hx, hy)) << ITEM_BITS | i;
 		}
 
-		// Now, sort the indices based on their curve value
-		Sort(curve, box_array, idx_array);
-		//STRSort(box_array, idx_array);
+		const auto code = [](uint64_t item) {
+			return item >> ITEM_BITS;
+		};
+		irs::ordering::RadixSortInPlace(std::span(curve), irs::ordering::OneWord(code));
+		const std::vector<Box> boxes(&box_array[0], &box_array[0] + item_count);
+		for (idx_t i = 0; i < item_count; i++) {
+			const auto item = uint32_t(curve[i]);
+			idx_array[i] = item;
+			box_array[i] = boxes[item];
+		}
 
 		size_t layer_idx = 0;
 		size_t entry_idx = 0;

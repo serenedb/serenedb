@@ -207,7 +207,20 @@ struct SortedAggregateFinalizeState : FunctionLocalState {
 		return std::make_unique<SortedAggregateFinalizeState>(bind_data->Cast<SortedAggregateBindData>());
 	}
 
-	std::vector<Vector> &Buffer(std::span<const LinkedList *const> groups, const idx_t row_count) {
+	static bool IsLarge(const idx_t row_count, const idx_t bytes) {
+		return row_count >= ROWS_OF_LARGE_GROUP || bytes >= BYTES_OF_LARGE_GROUP;
+	}
+
+	std::span<const LinkedList *const> Buffer(std::span<const LinkedList *const> groups) {
+		auto row_count = groups[0]->total_capacity;
+		idx_t most = 1;
+		for (; most < groups.size(); ++most) {
+			const auto rows_of_group = groups[most]->total_capacity;
+			if (row_count + rows_of_group > order_bind.threshold || IsLarge(rows_of_group, 0)) {
+				break;
+			}
+			row_count += rows_of_group;
+		}
 		if (rows.ColumnCount() != 0 && row_count <= capacity) {
 			rows.Reset();
 		} else {
@@ -215,20 +228,32 @@ struct SortedAggregateFinalizeState : FunctionLocalState {
 			rows.Destroy();
 			rows.Initialize(allocator, {order_bind.buffered_struct_type}, capacity);
 		}
-		idx_t begin = 0;
-		for (const auto *group : groups) {
-			order_bind.buffered_funcs.BuildListVector(*group, rows.data[0], begin);
-			begin += group->total_capacity;
+		buffered_rows = 0;
+		idx_t bytes = 0;
+		idx_t buffered = 0;
+		for (; buffered < most; ++buffered) {
+			const auto &group = *groups[buffered];
+			const auto nested_bytes = order_bind.buffered_funcs.NestedBytes(group);
+			if (buffered != 0 && (bytes + nested_bytes > BYTES_OF_TASK || IsLarge(group.total_capacity, nested_bytes))) {
+				break;
+			}
+			order_bind.buffered_funcs.BuildListVector(group, rows.data[0], buffered_rows);
+			buffered_rows += group.total_capacity;
+			bytes += nested_bytes;
 		}
-		auto &columns = StructVector::GetEntries(rows.data[0]);
-		for (auto &column : columns) {
-			FlatVector::SetSize(column, count_t(row_count));
+		for (auto &column : Columns()) {
+			FlatVector::SetSize(column, count_t(buffered_rows));
 		}
-		return columns;
+		return groups.first(buffered);
 	}
 
-	const sel_t *Order(std::span<const LinkedList *const> groups, const std::vector<Vector> &columns,
-	                   const idx_t row_count) {
+	std::vector<Vector> &Columns() {
+		return StructVector::GetEntries(rows.data[0]);
+	}
+
+	const sel_t *Order(std::span<const LinkedList *const> groups) {
+		const auto &columns = Columns();
+		const auto row_count = buffered_rows;
 		keys.Clear();
 		for (idx_t begin = 0; begin < row_count; begin += STANDARD_VECTOR_SIZE) {
 			const auto end = std::min<idx_t>(begin + STANDARD_VECTOR_SIZE, row_count);
@@ -280,6 +305,7 @@ struct SortedAggregateFinalizeState : FunctionLocalState {
 	Allocator &allocator;
 	DataChunk rows;
 	idx_t capacity = 0;
+	idx_t buffered_rows = 0;
 	irs::KeyColumns keys;
 	DataChunk key_chunk;
 	irs::ScratchVector<sel_t> order;
@@ -330,9 +356,10 @@ struct SortedAggregateFunction {
 	}
 
 	static void Update(SortedAggregateFinalizeState &finalize_state, AggregateInputData &inner_input,
-	                   std::span<const LinkedList *const> groups, data_ptr_t states, const idx_t row_count) {
-		auto &columns = finalize_state.Buffer(groups, row_count);
-		const auto *const order = finalize_state.Order(groups, columns, row_count);
+	                   std::span<const LinkedList *const> groups, data_ptr_t states) {
+		const auto &columns = finalize_state.Columns();
+		const auto row_count = finalize_state.buffered_rows;
+		const auto *const order = finalize_state.Order(groups);
 		auto &arguments = finalize_state.arguments;
 		auto &runs = finalize_state.runs;
 		idx_t group = 0;
@@ -386,11 +413,6 @@ struct SortedAggregateFunction {
 		std::vector<data_t> states;
 		ArenaAllocator arena;
 	};
-
-	static bool IsLarge(const idx_t row_count, const idx_t bytes) {
-		return row_count >= SortedAggregateFinalizeState::ROWS_OF_LARGE_GROUP ||
-		       bytes >= SortedAggregateFinalizeState::BYTES_OF_LARGE_GROUP;
-	}
 
 	static void UpdateLargeGroup(SortedAggregateFinalizeState &finalize_state, AggregateInputData &inner_input,
 	                             const LinkedList &group, const idx_t bytes, const data_ptr_t state) {
@@ -516,24 +538,13 @@ struct SortedAggregateFunction {
 		for (idx_t i = 0; i < count; ++i) {
 			groups.push_back(&state_values[i].GetValueUnsafe()->linked_list);
 		}
-		const auto most_rows =
-		    std::min(order_bind.threshold, SortedAggregateFinalizeState::ROWS_OF_LARGE_GROUP - 1);
 		for (idx_t begin = 0; begin < count;) {
 			order_bind.context.InterruptCheck();
-			idx_t row_count = 0;
-			idx_t bytes = 0;
-			auto end = begin;
-			for (; end < count; ++end) {
-				const auto rows = groups[end]->total_capacity;
-				const auto nested_bytes = order_bind.buffered_funcs.NestedBytes(*groups[end]);
-				if (end != begin && (row_count + rows > most_rows ||
-				                     bytes + nested_bytes > SortedAggregateFinalizeState::BYTES_OF_TASK)) {
-					break;
-				}
-				row_count += rows;
-				bytes += nested_bytes;
-			}
-			const auto batch = end - begin;
+			const auto bytes = order_bind.buffered_funcs.NestedBytes(*groups[begin]);
+			const auto is_large = SortedAggregateFinalizeState::IsLarge(groups[begin]->total_capacity, bytes);
+			const auto next = std::span<const LinkedList *const>(groups).subspan(begin);
+			const auto buffered = is_large ? next.first(1) : finalize_state.Buffer(next);
+			const auto batch = buffered.size();
 			FlatVector::SetSize(inner_pointers, count_t(batch));
 			callbacks.GetStateInitCallback()(state_input, pointers, batch);
 			absl::Cleanup destroy = [&, destructor = callbacks.GetStateDestructorCallback()] {
@@ -542,14 +553,14 @@ struct SortedAggregateFunction {
 					destructor(inner_pointers, inner_input, batch);
 				}
 			};
-			if (batch == 1 && IsLarge(row_count, bytes)) {
+			if (is_large) {
 				UpdateLargeGroup(finalize_state, inner_input, *groups[begin], bytes, pointers[0]);
-			} else if (row_count != 0) {
-				Update(finalize_state, inner_input, std::span(groups).subspan(begin, batch), pointers[0], row_count);
+			} else if (finalize_state.buffered_rows != 0) {
+				Update(finalize_state, inner_input, buffered, pointers[0]);
 			}
 			inner_pointers.SetVectorType(states.GetVectorType());
 			callbacks.GetStateFinalizeCallback()(inner_pointers, inner_input, result, batch, offset + begin);
-			begin = end;
+			begin += batch;
 		}
 		result.Verify();
 	}

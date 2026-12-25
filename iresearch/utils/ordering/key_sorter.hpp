@@ -108,8 +108,13 @@ class PositionKeys : public InlineKeys {
         [[likely]] {
         return lhs < rhs;
       }
-      return keys.LessBelow(lhs, rhs, depth);
+      keys.LoadDifference(lhs, rhs, depth);
+      return lhs < rhs;
     };
+  }
+
+  bool Tied(uint64_t lhs, uint64_t rhs) const {
+    return !LoadDifference(lhs, rhs, 0);
   }
 
  private:
@@ -138,15 +143,15 @@ class PositionKeys : public InlineKeys {
     }
   }
 
-  bool LessBelow(uint64_t lhs, uint64_t rhs, size_t depth) const {
-    while (++depth != _bits->Levels()) {
+  bool LoadDifference(uint64_t& lhs, uint64_t& rhs, size_t depth) const {
+    while ((lhs ^ rhs) >> _position_bits == 0) {
+      if (++depth == _bits->Levels()) {
+        return false;
+      }
       Load(&lhs, 1, depth);
       Load(&rhs, 1, depth);
-      if ((lhs ^ rhs) >> _position_bits != 0) {
-        break;
-      }
     }
-    return lhs < rhs;
+    return true;
   }
 
   const Values* _values;

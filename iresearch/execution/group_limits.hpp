@@ -518,16 +518,21 @@ class FirstGroups {
   void AddAndLook(duckdb::GroupedAggregateHashTable& table,
                   duckdb::DataChunk& groups, duckdb::DataChunk& payload,
                   const std::vector<duckdb::idx_t>& filter);
+  void LookAtGrowth();
   bool AddKnown(duckdb::GroupedAggregateHashTable& table,
                 duckdb::DataChunk& groups, duckdb::DataChunk& payload,
                 const std::vector<duckdb::idx_t>& filter);
 
   SharedGroups& _first;
+  const size_t _threads;
+  const size_t _expected_rows;
   const double _least_new_part;
   std::unique_ptr<duckdb::AggregateHTLookupState> _lookup;
   size_t _looked_at = 0;
   size_t _new = 0;
   size_t _offered = 0;
+  size_t _offered_before = 0;
+  size_t _shared_before = 0;
   size_t _unchecked_chunks = 0;
   GrowingSteps _steps;
   ChunkPart _groups;

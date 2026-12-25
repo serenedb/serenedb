@@ -873,9 +873,7 @@ bool BoundedGroups::HasEnoughNewGroups(
   constexpr size_t kLeastWithoutDrops = STANDARD_VECTOR_SIZE / 2;
   const size_t rows = table.NewRows().size();
   if (table.Count() < _bound.limit) {
-    const bool may_have_bound =
-      !_own && (_counting == Counting::InRanges || _bound.sample->HasAll());
-    return may_have_bound && rows >= _batch_rows;
+    return !_own && _bound.sample->HasAll() && rows >= _batch_rows;
   }
   const bool drops_rows = 4 * rows <= 3 * _offered;
   return rows >=
@@ -1119,6 +1117,8 @@ duckdb::DataChunk& ChunkPart::Of(duckdb::DataChunk& chunk, size_t begin,
 FirstGroups::FirstGroups(SharedGroups& first, size_t threads,
                          size_t expected_rows)
   : _first{first},
+    _threads{threads},
+    _expected_rows{expected_rows},
     _least_new_part{
       expected_rows == 0
         ? 0
@@ -1158,6 +1158,25 @@ void FirstGroups::AddAndLook(duckdb::GroupedAggregateHashTable& table,
   ShareNewGroups(table, _first);
 }
 
+void FirstGroups::LookAtGrowth() {
+  constexpr size_t kRowsPerLook = 4 * STANDARD_VECTOR_SIZE;
+  constexpr double kDoubt = 8;
+  if (_expected_rows == 0 || _offered - _offered_before < kRowsPerLook) {
+    return;
+  }
+  const size_t offered = _threads * (_offered - _offered_before);
+  const size_t shared = _first.Size();
+  const auto growth = static_cast<double>(shared - _shared_before) /
+                      static_cast<double>(offered);
+  _offered_before = _offered;
+  _shared_before = shared;
+  if (shared < _first.Most() &&
+      kDoubt * growth * static_cast<double>(_expected_rows) <
+        static_cast<double>(_first.Most() - shared)) {
+    _first.StayUnused();
+  }
+}
+
 bool FirstGroups::AddTo(duckdb::GroupedAggregateHashTable& table,
                         duckdb::DataChunk& groups, duckdb::DataChunk& payload,
                         const std::vector<duckdb::idx_t>& filter) {
@@ -1174,6 +1193,7 @@ bool FirstGroups::AddTo(duckdb::GroupedAggregateHashTable& table,
     return true;
   }
   _offered += count;
+  LookAtGrowth();
   const size_t begin = _steps.Add(
     count, [&] { return !_first.IsFinal(); },
     [&](size_t begin, size_t end) {

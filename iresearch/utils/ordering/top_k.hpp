@@ -22,6 +22,7 @@
 
 #include <absl/algorithm/container.h>
 
+#include <algorithm>
 #include <cstddef>
 #include <functional>
 #include <span>
@@ -29,6 +30,7 @@
 #include <vector>
 
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/ordering/select.hpp"
 #include "iresearch/utils/ordering/unstable_sort.hpp"
 
 namespace irs::ordering {
@@ -40,13 +42,30 @@ void ReplaceWorst(std::span<T> worst_first, const T& item, Better better) {
   for (size_t child = 1; child < k; child = 2 * at + 1) {
     child +=
       child + 1 < k && better(worst_first[child], worst_first[child + 1]);
-    if (!better(item, worst_first[child])) {
+    if (better(worst_first[child], item)) {
       break;
     }
     worst_first[at] = worst_first[child];
     at = child;
   }
   worst_first[at] = item;
+}
+
+template<typename T, typename Better, typename Visit>
+void VisitBest(std::span<T> items, size_t sorted_at_once, Better better,
+               const Visit& visit) {
+  SDB_ASSERT(sorted_at_once != 0);
+  while (!items.empty()) {
+    const auto best = items.first(std::min(items.size(), sorted_at_once));
+    Select(items.data(), items.size(), best.size(), better);
+    UnstableSort(best, better);
+    for (const T& item : best) {
+      if (!visit(item)) {
+        return;
+      }
+    }
+    items = items.subspan(best.size());
+  }
 }
 
 template<typename T, typename Better = std::greater<>>
@@ -101,6 +120,75 @@ class TopValues {
 
  private:
   size_t _k;
+  [[no_unique_address]] Better _better;
+  std::vector<T> _values;
+};
+
+template<typename T, typename Better = std::greater<>>
+class BestValues {
+ public:
+  BestValues() = default;
+  explicit BestValues(size_t k, bool are_distinct = false)
+    : _k{k}, _cut_at{k}, _are_distinct{are_distinct} {}
+
+  size_t K() const { return _k; }
+
+  void Restart(size_t k) {
+    _k = k;
+    _cut_at = k;
+    _knows_worst = false;
+    _values.clear();
+  }
+
+  void Add(const T& value) {
+    SDB_ASSERT(_k != 0);
+    if (_knows_worst && !_better(value, _values[_k - 1])) {
+      return;
+    }
+    _values.push_back(value);
+    if (_values.size() == _cut_at) {
+      Cut();
+    }
+  }
+
+  void Add(const BestValues& other) {
+    for (const T& value : other._values) {
+      Add(value);
+    }
+  }
+
+  const T* KnownWorst() const {
+    return _knows_worst ? &_values[_k - 1] : nullptr;
+  }
+
+  const T* Worst() {
+    if (_values.size() + _k != _cut_at) {
+      Cut();
+    }
+    return KnownWorst();
+  }
+
+ private:
+  void Cut() {
+    if (_are_distinct) {
+      UnstableSort(std::span{_values}, _better);
+      const auto repeated = std::ranges::unique(_values);
+      _values.erase(repeated.begin(), repeated.end());
+    }
+    if (_values.size() >= _k) {
+      if (!_are_distinct) {
+        Select(_values.data(), _values.size(), _k - 1, _better);
+      }
+      _values.erase(_values.begin() + _k, _values.end());
+      _knows_worst = true;
+    }
+    _cut_at = _values.size() + _k;
+  }
+
+  size_t _k = 0;
+  size_t _cut_at = 0;
+  bool _are_distinct = false;
+  bool _knows_worst = false;
   [[no_unique_address]] Better _better;
   std::vector<T> _values;
 };

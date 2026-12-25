@@ -43,6 +43,8 @@
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/huge_page_allocator.hpp"
+#include "iresearch/utils/ordering/select.hpp"
+#include "iresearch/utils/ordering/top_k.hpp"
 #include "iresearch/utils/parallel_for.hpp"
 
 namespace irs {
@@ -610,11 +612,12 @@ IRS_FORCE_INLINE void HnswBatchUnvisited(std::span<const uint32_t> links,
 
 inline IRS_FORCE_INLINE void HnswKeepNearest(
   std::vector<HnswCandidate>& nearest, HnswCandidate cand, uint32_t ef) {
-  nearest.push_back(cand);
-  absl::c_push_heap(nearest, HnswNearestOrder{});
-  if (nearest.size() > ef) {
-    absl::c_pop_heap(nearest, HnswNearestOrder{});
-    nearest.pop_back();
+  constexpr HnswNearestOrder kNearer;
+  if (nearest.size() < ef) {
+    nearest.push_back(cand);
+    absl::c_push_heap(nearest, kNearer);
+  } else if (kNearer(cand, nearest.front())) {
+    ordering::ReplaceWorst(std::span{nearest}, cand, kNearer);
   }
 }
 
@@ -1148,11 +1151,12 @@ bool HnswSearchTopKFrom(const HnswGraph& graph, Dist& dist, uint32_t ef,
     }
   }
   absl::c_make_heap(s.frontier, HnswFrontierOrder{});
-  absl::c_make_heap(s.nearest, HnswNearestOrder{});
-  while (s.nearest.size() > ef) {
-    absl::c_pop_heap(s.nearest, HnswNearestOrder{});
-    s.nearest.pop_back();
+  if (s.nearest.size() > ef) {
+    ordering::Select(s.nearest.data(), s.nearest.size(), ef - 1,
+                     HnswNearestOrder{});
+    s.nearest.resize(ef);
   }
+  absl::c_make_heap(s.nearest, HnswNearestOrder{});
   return HnswExpandLevel<Walk>(graph, dist, 0, ef, s, accept, budget);
 }
 

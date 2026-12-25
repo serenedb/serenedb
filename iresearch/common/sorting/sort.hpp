@@ -23,6 +23,7 @@ struct SortTop {
 	idx_t offset;
 	idx_t limit;
 	std::shared_ptr<DynamicFilterData> filter;
+	bool keeps_few_rows = false;
 };
 
 //! Class that sorts the data, follows the PhysicalOperator interface
@@ -81,6 +82,8 @@ public:
 	}
 
 private:
+	idx_t MostRowsInOrder() const;
+
 	std::vector<std::unique_ptr<Expression>> order_expressions;
 	const irs::KeyedRows rows;
 	const irs::RowFormat format;

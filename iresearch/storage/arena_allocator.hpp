@@ -167,6 +167,7 @@ private:
 	}
 
 	void AllocateNewBlock(idx_t min_size);
+	bool HasRoomBehindLargeBlock(idx_t size);
 	void FreeChunks(ArenaChunk *chunk);
 	void FreeOlderChunks();
 

@@ -50,20 +50,6 @@ static void AccumulateSortKeyWidth(const LogicalType &type, bool &all_constant, 
 	constant_size += GetTypeIdSize(physical_type) + 1;
 }
 
-static void VerifyDecodeSortKeyType(const LogicalType &sort_key_type, bool all_constant, idx_t constant_size) {
-	if (sort_key_type == LogicalType::BIGINT) {
-		if (!all_constant || constant_size > sizeof(int64_t)) {
-			throw BinderException("sort_key has type BIGINT but arguments require BLOB");
-		}
-	} else if (sort_key_type == LogicalType::BLOB) {
-		if (all_constant && constant_size <= sizeof(int64_t)) {
-			throw BinderException("sort_key has type BLOB but arguments require BIGINT");
-		}
-	} else {
-		throw BinderException("sort_key must be either BIGINT or BLOB, got %s instead", sort_key_type.ToString());
-	}
-}
-
 std::unique_ptr<FunctionData> CreateSortKeyBind(BindScalarFunctionInput &input) {
 	auto &arguments = input.GetArguments();
 	auto &function = input.GetBoundFunction();
@@ -1142,20 +1128,8 @@ struct DecodeSortKeyVectorData {
 };
 
 struct DecodeSortKeyData {
-#ifdef DEBUG
-	DecodeSortKeyData() : data(nullptr), size(DConstants::INVALID_INDEX), position(DConstants::INVALID_INDEX) {
-	}
-#else
-	DecodeSortKeyData() {
-	}
-#endif
-
 	explicit DecodeSortKeyData(const string_t &sort_key)
 	    : data(const_data_ptr_cast(sort_key.GetData())), size(sort_key.GetSize()), position(0) {
-	}
-
-	explicit DecodeSortKeyData(const int64_t &sort_key)
-	    : data(const_data_ptr_cast(&sort_key)), size(sizeof(int64_t)), position(0) {
 	}
 
 	const_data_ptr_t data;
@@ -1453,63 +1427,6 @@ void CreateSortKeyHelpers::DecodeSortKey(string_t sort_key, DataChunk &result, i
 	}
 }
 
-static void DecodeSortKeyFunction(DataChunk &args, ExpressionState &state, Vector &result) {
-	auto &bind_data = state.expr.Cast<BoundFunctionExpression>().BindInfo()->Cast<SortKeyBindData>();
-
-	const auto count = args.size();
-	const auto &sort_key_vec = args.data[0];
-	UnifiedVectorFormat sort_key_vec_format;
-	sort_key_vec.ToUnifiedFormat(sort_key_vec_format);
-
-	// When doing aggressive vector verification, the "sort_key_vec_format.validity.CannotHaveNull()" is not always true
-	// However, all the actual values should be valid, so we assert that
-
-	// Construct utility for all sort keys that we will decode
-	std::vector<DecodeSortKeyData> decode_data(count);
-	std::vector<int64_t> bswapped_ints(count);
-	if (sort_key_vec.GetType() == LogicalType::BLOB) {
-		const auto sort_keys = UnifiedVectorFormat::GetData<string_t>(sort_key_vec_format);
-		if (sort_key_vec_format.sel->IsSet()) {
-			for (idx_t i = 0; i < count; i++) {
-				const auto idx = sort_key_vec_format.sel->get_index(i);
-				D_ASSERT(sort_key_vec_format.validity.RowIsValid(idx));
-				decode_data[i] = DecodeSortKeyData(sort_keys[idx]);
-			}
-		} else {
-			for (idx_t i = 0; i < count; i++) {
-				D_ASSERT(sort_key_vec_format.validity.RowIsValid(i));
-				decode_data[i] = DecodeSortKeyData(sort_keys[i]);
-			}
-		}
-	} else {
-		D_ASSERT(sort_key_vec.GetType() == LogicalType::BIGINT);
-		const auto sort_keys = UnifiedVectorFormat::GetData<int64_t>(sort_key_vec_format);
-		if (sort_key_vec_format.sel->IsSet()) {
-			for (idx_t i = 0; i < count; i++) {
-				const auto idx = sort_key_vec_format.sel->get_index(i);
-				D_ASSERT(sort_key_vec_format.validity.RowIsValid(idx));
-				bswapped_ints[i] = BSwapIfLE(sort_keys[idx]);
-				decode_data[i] = DecodeSortKeyData(bswapped_ints[i]);
-			}
-		} else {
-			for (idx_t i = 0; i < count; i++) {
-				D_ASSERT(sort_key_vec_format.validity.RowIsValid(i));
-				bswapped_ints[i] = BSwapIfLE(sort_keys[i]);
-				decode_data[i] = DecodeSortKeyData(bswapped_ints[i]);
-			}
-		}
-	}
-
-	// Loop through the columns
-	const auto &result_type = result.GetType();
-	auto &child_vectors = StructVector::GetEntries(result);
-	for (idx_t c = 0; c < StructType::GetChildCount(result_type); c++) {
-		auto &child_vector = child_vectors[c];
-		DecodeSortKeyVectorData sort_key_data(child_vector.GetType(), bind_data.modifiers[c]);
-		DecodeSortKeyRecursive(decode_data.data(), sort_key_data, child_vector, 0, count);
-	}
-}
-
 //===--------------------------------------------------------------------===//
 // Get Functions
 //===--------------------------------------------------------------------===//
@@ -1520,27 +1437,6 @@ ScalarFunction CreateSortKeyFun::GetFunction() {
 	sort_key_function.GetSignature().AddArgs("args", LogicalType::ANY);
 	sort_key_function.SetNullHandling(FunctionNullHandling::SPECIAL_HANDLING);
 	return sort_key_function;
-}
-
-std::unique_ptr<Expression> DecodeSortKeyFun::Bind(std::unique_ptr<Expression> sort_key, child_list_t<LogicalType> columns,
-                                              std::vector<OrderModifiers> modifiers) {
-	D_ASSERT(columns.size() == modifiers.size());
-	bool all_constant = true;
-	idx_t constant_size = 0;
-	for (auto &column : columns) {
-		AccumulateSortKeyWidth(column.second, all_constant, constant_size);
-	}
-	VerifyDecodeSortKeyType(sort_key->GetReturnType(), all_constant, constant_size);
-
-	auto bind_data = std::make_unique<SortKeyBindData>();
-	bind_data->modifiers = std::move(modifiers);
-	bind_data->all_constant = all_constant;
-	ScalarFunction definition("decode_sort_key", {sort_key->GetReturnType()}, LogicalType::STRUCT(std::move(columns)),
-	                          DecodeSortKeyFunction);
-	BoundScalarFunction function(definition);
-	std::vector<std::unique_ptr<Expression>> children;
-	children.push_back(std::move(sort_key));
-	return std::make_unique<BoundFunctionExpression>(std::move(function), std::move(children), std::move(bind_data));
 }
 
 } // namespace duckdb

@@ -23,6 +23,7 @@
 #include <algorithm>
 #include <bit>
 #include <limits>
+#include <span>
 #include <tuple>
 #include <type_traits>
 #include <utility>
@@ -38,6 +39,7 @@
 #include "iresearch/utils/bit_utils.hpp"
 #include "iresearch/utils/containers/fixed.hpp"
 #include "iresearch/utils/empty.hpp"
+#include "iresearch/utils/ordering/top_k.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs::top {
@@ -209,8 +211,8 @@ class PrunedDisjunction : public Root {
   void UpdateHeapTop() {
     auto* const begin = _sorted.data() + _first_essential;
     auto* const end = _sorted.data() + _sorted.size();
-    std::pop_heap(begin, end, Ahead);
-    std::push_heap(begin, end, Ahead);
+    Entry* const top = *begin;
+    ordering::ReplaceWorst(std::span{begin, end}, top, Ahead);
   }
 
   template<typename Visitor>

@@ -20,9 +20,6 @@
 
 #pragma once
 
-#include <absl/base/thread_annotations.h>
-#include <absl/synchronization/mutex.h>
-
 #include <cstddef>
 #include <memory>
 #include <span>
@@ -37,6 +34,7 @@
 #include "iresearch/common/types/selection_vector.hpp"
 #include "iresearch/utils/default_init_allocator.hpp"
 #include "iresearch/utils/ordering/sort_keys.hpp"
+#include "iresearch/utils/pairwise_merge.hpp"
 
 namespace irs {
 
@@ -99,37 +97,24 @@ class TopNRows {
   size_t _shared = 0;
 };
 
-template<typename Run>
-class PairwiseMerge {
+class TopNMerge {
  public:
-  void Add(std::unique_ptr<Run> run) {
-    run->Cut();
-    while (true) {
-      std::unique_ptr<Run> other;
-      {
-        const absl::MutexLock guard{_mutex};
-        if (!_merged) {
-          _merged = std::move(run);
-          return;
-        }
-        other = std::move(_merged);
+  void Add(std::unique_ptr<TopNRows> rows) {
+    rows->Cut();
+    _merge.Add(std::move(rows), [](std::unique_ptr<TopNRows>& best,
+                                   std::unique_ptr<TopNRows>& other) {
+      best->ShareKeys(*other);
+      if (other->IsBetterBaseThan(*best)) {
+        std::swap(best, other);
       }
-      run->ShareKeys(*other);
-      if (other->IsBetterBaseThan(*run)) {
-        std::swap(run, other);
-      }
-      run->Merge(*other);
-    }
+      best->Merge(*other);
+    });
   }
 
-  std::unique_ptr<Run> Take() {
-    const absl::MutexLock guard{_mutex};
-    return std::move(_merged);
-  }
+  std::unique_ptr<TopNRows> Take() { return _merge.Take(); }
 
  private:
-  absl::Mutex _mutex;
-  std::unique_ptr<Run> _merged ABSL_GUARDED_BY(_mutex);
+  PairwiseMerge<std::unique_ptr<TopNRows>> _merge;
 };
 
 }  // namespace irs

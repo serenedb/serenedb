@@ -228,7 +228,7 @@ class TopN {
   const irs::KeyedRows _columns;
   duckdb::SortKeyBoundary _boundary;
   irs::KnownRows _known;
-  irs::PairwiseMerge<irs::TopNRows> _merge;
+  irs::TopNMerge _merge;
 };
 
 void OnThreads(size_t threads, const auto& work) {
@@ -343,6 +343,23 @@ TEST(DynamicFilterTest, OnlyATighterValueReplacesTheLast) {
   }
 }
 
+TEST(DynamicFilterTest, TheSmallestNumberOfReadersCounts) {
+  duckdb::DynamicFilterData filter{duckdb::ExpressionType::COMPARE_LESSTHAN,
+                                   LogicalType::BIGINT};
+  const auto unlimited = filter.MostReaders();
+  for (const duckdb::idx_t readers : {20, 7, 12}) {
+    filter.LimitReaders(readers);
+  }
+  EXPECT_EQ(7, filter.MostReaders());
+  filter.AddUsedRows(100);
+  filter.AddUsedRows(20);
+  EXPECT_EQ(120, filter.UsedRows());
+  filter.Reset();
+  EXPECT_EQ(unlimited, filter.MostReaders());
+  EXPECT_LT(7, unlimited);
+  EXPECT_EQ(0, filter.UsedRows());
+}
+
 TEST(SortKeyBoundaryTest, TheFilterEndsWithTheTightestBound) {
   constexpr size_t kThreads = 8;
   constexpr int64_t kValues = 20000;
@@ -444,6 +461,28 @@ TEST(BatchKeysTest, FirstRowsAndGroupsOfABatch) {
           ASSERT_LT(limit, of_groups.size());
         }
       }
+    }
+  }
+}
+
+TEST(BatchKeysTest, GroupsAreToldApartByTheirWholeKey) {
+  Rng rng{18};
+  auto table = MakeTable(STANDARD_VECTOR_SIZE, 1'000'000, rng);
+  auto& chunk = *table.chunks.front();
+  for (size_t row = 0; row != chunk.size(); ++row) {
+    chunk.data[kNumber].SetValue(row, Value::BIGINT(rng() % 2));
+    chunk.data[kText].SetValue(
+      row, Value{absl::StrCat("a shared start ", rng() % 100'000)});
+  }
+  for (const size_t second : {kText, kList}) {
+    for (const size_t limit : {1, 10, 200}) {
+      SCOPED_TRACE(absl::StrCat("second column ", second, ", limit ", limit));
+      const TopN top{{{kNumber}, {second}}, limit};
+      const auto batch = top.Batch(table);
+      irs::BatchKeys of_batch{top.Columns(), limit};
+      const auto groups = of_batch.RowsOfFirstGroups(*batch);
+      EXPECT_LT(limit, groups.size());
+      EXPECT_GE(4 * limit + 8, groups.size());
     }
   }
 }

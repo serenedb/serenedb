@@ -24,13 +24,11 @@
 
 #include <atomic>
 #include <cstdint>
-#include <functional>
 #include <limits>
 #include <span>
-#include <vector>
 
 #include "iresearch/types.hpp"
-#include "iresearch/utils/ordering/select.hpp"
+#include "iresearch/utils/ordering/top_k.hpp"
 
 namespace irs::ann {
 
@@ -38,9 +36,7 @@ class SharedFloor {
  public:
   explicit SharedFloor(uint32_t k,
                        score_t seed = std::numeric_limits<score_t>::lowest())
-    : _k{k}, _floor{seed} {
-    _lowers.reserve(2 * size_t{k});
-  }
+    : _k{k}, _best{k}, _floor{seed} {}
 
   uint32_t K() const noexcept { return _k; }
 
@@ -50,8 +46,7 @@ class SharedFloor {
 
   void Reset(score_t seed) noexcept {
     absl::MutexLock lock{&_mutex};
-    _lowers.clear();
-    _ranked = false;
+    _best.Restart(_k);
     _floor.store(seed, std::memory_order_release);
   }
 
@@ -63,22 +58,18 @@ class SharedFloor {
     const auto floor = _floor.load(std::memory_order_relaxed);
     for (const auto lower : lowers) {
       if (lower > floor) {
-        _lowers.push_back(lower);
+        _best.Add(lower);
       }
     }
-    if (_lowers.size() >= (_ranked ? 2 * size_t{_k} : size_t{_k})) {
-      ordering::Select(_lowers.data(), _lowers.size(), _k - 1, std::greater{});
-      _floor.store(_lowers[_k - 1], std::memory_order_release);
-      _lowers.resize(_k);
-      _ranked = true;
+    if (const auto* worst = _best.KnownWorst(); worst && *worst > floor) {
+      _floor.store(*worst, std::memory_order_release);
     }
   }
 
  private:
   uint32_t _k;
   absl::Mutex _mutex;
-  std::vector<score_t> _lowers ABSL_GUARDED_BY(_mutex);
-  bool _ranked ABSL_GUARDED_BY(_mutex) = false;
+  ordering::BestValues<score_t> _best ABSL_GUARDED_BY(_mutex);
   std::atomic<score_t> _floor{std::numeric_limits<score_t>::lowest()};
 };
 

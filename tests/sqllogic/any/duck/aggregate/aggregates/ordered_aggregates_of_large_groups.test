@@ -71,3 +71,23 @@ FROM (
 ----
 groups	texts	broken	ordered
 41	11000	0	t
+
+statement ok
+SET ordered_aggregate_threshold = 1000000
+
+query
+SELECT count(*) AS groups, sum(size) AS rows, count(*) FILTER (WHERE NOT is_ordered) AS unordered
+FROM (SELECT g, count(*) AS size, list(v ORDER BY v) = list_sort(list(v)) AS is_ordered FROM (SELECT CASE WHEN v < 200000 THEN 0 ELSE v // 5 END AS g, v FROM numbers) q GROUP BY g) q;
+----
+groups	rows	unordered
+40003	400009	0
+
+statement ok
+SET ordered_aggregate_threshold = 1
+
+query
+SELECT count(*) AS groups, sum(size) AS rows, count(*) FILTER (WHERE NOT is_ordered) AS unordered
+FROM (SELECT g, count(*) AS size, list(v ORDER BY v) = list_sort(list(v)) AS is_ordered FROM (SELECT CASE WHEN v < 200000 THEN 0 ELSE v // 5 END AS g, v FROM numbers) q GROUP BY g) q;
+----
+groups	rows	unordered
+40003	400009	0

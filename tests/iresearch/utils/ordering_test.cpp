@@ -48,6 +48,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -403,6 +404,60 @@ TEST(OrderingTest, FewLongStretchesOfManyItemsArePutTogether) {
   }
 }
 
+struct CountingKeys : irs::ordering::OneWordKeys {
+  explicit CountingKeys(size_t& count) : compared{&count} {}
+
+  uint64_t Word(uint64_t item, size_t) const { return item; }
+
+  auto LessFrom(size_t) const {
+    return [compared = compared](uint64_t lhs, uint64_t rhs) {
+      ++*compared;
+      return lhs < rhs;
+    };
+  }
+
+  size_t* compared;
+};
+
+TEST(OrderingTest, FallingItemsAreTurnedAroundInOnePass) {
+  constexpr size_t kRows = 100'000;
+  for (const size_t rows_per_value : {1, 2, 3, 60}) {
+    SCOPED_TRACE(rows_per_value);
+    std::vector<uint64_t> words(kRows);
+    for (size_t row = 0; row < kRows; ++row) {
+      words[row] = (kRows - row) / rows_per_value;
+    }
+    size_t compared = 0;
+    std::vector<uint64_t> spare(kRows);
+    const uint64_t* const sorted = irs::ordering::RadixSort(
+      words.data(), std::span{spare}, kRows, CountingKeys{compared});
+    EXPECT_EQ(words.data(), sorted);
+    EXPECT_TRUE(absl::c_is_sorted(words));
+    EXPECT_GE(2 * kRows, compared);
+  }
+}
+
+TEST(OrderingTest, FewItemsOfSeriesThatInterleaveAreNotMerged) {
+  constexpr size_t kItems = 100;
+  std::vector<uint64_t> items(kItems);
+  std::vector<uint64_t> spare(kItems);
+  const auto joined = [&](size_t overlap) {
+    for (size_t i = 0; i < kItems; ++i) {
+      const bool is_second = i >= kItems / 2;
+      items[i] = 2 * i + is_second - (is_second ? 2 * overlap : 0);
+    }
+    return irs::ordering::JoinOrderedPieces(
+      items.data(), std::span{spare}, kItems,
+      irs::ordering::OneWord{std::identity{}});
+  };
+  EXPECT_EQ(nullptr, joined(kItems / 2));
+  for (const size_t overlap : {0, 10}) {
+    const uint64_t* const sorted = joined(overlap);
+    ASSERT_NE(nullptr, sorted);
+    EXPECT_TRUE(std::is_sorted(sorted, sorted + kItems));
+  }
+}
+
 TEST(OrderingTest, ALongStretchBehindUnorderedItemsIsFound) {
   constexpr size_t kRows = 100'000;
   Rng rng{39};
@@ -410,18 +465,7 @@ TEST(OrderingTest, ALongStretchBehindUnorderedItemsIsFound) {
   absl::c_iota(words, uint64_t{1} << 20);
   std::generate_n(words.begin(), 100, [&] { return rng() % (2 * kRows); });
   size_t compared = 0;
-  struct CountingKeys : irs::ordering::OneWordKeys {
-    size_t* compared;
-    uint64_t Word(uint64_t item, size_t) const { return item; }
-    auto LessFrom(size_t) const {
-      return [compared = compared](uint64_t lhs, uint64_t rhs) {
-        ++*compared;
-        return lhs < rhs;
-      };
-    }
-  };
-  CountingKeys keys;
-  keys.compared = &compared;
+  const CountingKeys keys{compared};
   std::vector<uint64_t> spare(kRows);
   const uint64_t* const sorted =
     irs::ordering::RadixSort(words.data(), std::span{spare}, kRows, keys);
@@ -446,6 +490,29 @@ TEST(OrderingTest, NearlyOrderedItemsTakeFewComparisons) {
                               });
   EXPECT_TRUE(absl::c_is_sorted(items));
   EXPECT_GE(kItems + 100, compared);
+}
+
+TEST(OrderingTest, ItemsWithAFewFarOutOfPlaceTakeFewComparisons) {
+  constexpr size_t kItems = 100'000;
+  Rng rng{41};
+  for (const uint64_t items_per_value : {1, 100}) {
+    SCOPED_TRACE(items_per_value);
+    std::vector<uint64_t> items(kItems);
+    for (size_t i = 0; i < kItems; ++i) {
+      items[i] = i / items_per_value;
+    }
+    for (size_t i = 0; i != 10; ++i) {
+      std::swap(items[rng() % kItems], items[rng() % kItems]);
+    }
+    size_t compared = 0;
+    irs::ordering::UnstableSort(std::span{items},
+                                [&](uint64_t lhs, uint64_t rhs) {
+                                  ++compared;
+                                  return lhs < rhs;
+                                });
+    EXPECT_TRUE(absl::c_is_sorted(items));
+    EXPECT_GE(8 * kItems, compared);
+  }
 }
 
 TEST(OrderingTest, ABufferSortsWhatItWasFilledWith) {
@@ -782,6 +849,32 @@ TEST(OrderingTest, PositionsOfEqualRowsStayAsTheyAre) {
   }
 }
 
+TEST(OrderingTest, PositionsOfFallingRowsStayInOrderAmongEqualKeys) {
+  constexpr size_t kRows = 5000;
+  constexpr uint64_t kFar = uint64_t{1} << 40;
+  for (const size_t rows_per_key : {1, 2, 7, 700}) {
+    for (const size_t keys_per_word : {1, 50}) {
+      SCOPED_TRACE(absl::StrCat(rows_per_key, " rows per key, ", keys_per_word,
+                                " keys per word"));
+      std::vector<std::vector<uint64_t>> columns(2,
+                                                 std::vector<uint64_t>(kRows));
+      for (size_t row = 0; row < kRows; ++row) {
+        const size_t key = (kRows - 1 - row) / rows_per_key;
+        columns[0][row] = key / keys_per_word * kFar;
+        columns[1][row] = key % keys_per_word * kFar;
+      }
+      std::vector<uint32_t> order(kRows);
+      irs::ordering::SortBuffers buffers;
+      KeySorter(KeyValues{}, PartsOf(columns), kRows)
+        .Sort(0, kRows, order.data(), buffers);
+      ASSERT_TRUE(absl::c_is_sorted(order, [&](uint32_t lhs, uint32_t rhs) {
+        return std::tuple{columns[0][lhs], columns[1][lhs], lhs} <
+               std::tuple{columns[0][rhs], columns[1][rhs], rhs};
+      }));
+    }
+  }
+}
+
 std::vector<uint64_t> FewValues(Rng& rng, size_t n, size_t distinct,
                                 bool are_neighbours, size_t dominant_percent,
                                 size_t rare_per_mille) {
@@ -902,7 +995,40 @@ TEST(OrderingTest, SelectionSplitsAroundTheItemOfARank) {
     ASSERT_LE(*absl::c_max_element(items.first(nth + 1)), items[nth]);
     ASSERT_GE(*absl::c_min_element(items.subspan(nth)), items[nth]);
     ASSERT_EQ(Sorted(std::vector(items.begin(), items.end())), sorted);
+    std::vector<KeyAndPlace> rows(n);
+    for (size_t row = 0; row < n; ++row) {
+      rows[row] = {words[row], row};
+    }
+    irs::ordering::Select(rows.data(), n, nth,
+                          [](const KeyAndPlace& lhs, const KeyAndPlace& rhs) {
+                            return lhs.key < rhs.key;
+                          });
+    ASSERT_EQ(rows[nth].key, sorted[nth]);
+    for (size_t row = 0; row < n; ++row) {
+      ASSERT_EQ(rows[row].key, words[rows[row].place]);
+      ASSERT_TRUE(row < nth ? rows[row].key <= sorted[nth]
+                            : rows[row].key >= sorted[nth]);
+    }
   }
+}
+
+TEST(OrderingTest, SelectionAmongFewRowsTakesFewerComparisonsThanTheirSort) {
+  constexpr size_t kRounds = 1000;
+  constexpr size_t kRows = 32;
+  Rng rng{42};
+  size_t compared = 0;
+  std::array<KeyAndPlace, kRows> rows;
+  for (size_t round = 0; round != kRounds; ++round) {
+    for (size_t row = 0; row < kRows; ++row) {
+      rows[row] = {rng(), row};
+    }
+    irs::ordering::Select(rows.data(), kRows, kRows / 2,
+                          [&](const KeyAndPlace& lhs, const KeyAndPlace& rhs) {
+                            ++compared;
+                            return lhs.key < rhs.key;
+                          });
+  }
+  EXPECT_GE(4 * kRows * kRounds, compared);
 }
 
 TEST(OrderingTest, SelectionOfRowsReadsTheWholeKey) {
@@ -1020,6 +1146,68 @@ TEST(OrderingTest, TopValuesKnowTheWorstKeptValueAfterEveryValue) {
     ASSERT_TRUE(absl::c_equal(top.Finish(), best));
     top.Restart(1);
     ASSERT_EQ(top.Size(), 0);
+  }
+}
+
+TEST(OrderingTest, ItemsAreVisitedFromTheBestDownUntilEnoughAreSeen) {
+  Rng rng{43};
+  for (size_t round = 0; round != 300; ++round) {
+    const size_t n = RandomSize(rng, round);
+    const size_t sorted_at_once = 1 + rng() % (round % 2 == 0 ? 10 : 2000);
+    const size_t enough = 1 + rng() % (n + 10);
+    SCOPED_TRACE(absl::StrCat(enough, " of ", n, ", ", sorted_at_once));
+    auto words = RandomWords(rng, n);
+    auto wanted = words;
+    absl::c_sort(wanted, std::greater<>{});
+    wanted.resize(std::min(n, enough));
+    std::vector<uint64_t> seen;
+    irs::ordering::VisitBest(std::span{words}, sorted_at_once, std::greater<>{},
+                             [&](uint64_t word) {
+                               seen.push_back(word);
+                               return seen.size() != enough;
+                             });
+    ASSERT_EQ(wanted, seen);
+  }
+}
+
+TEST(OrderingTest, BestValuesOfSeveralRunsAreTheBestOfAll) {
+  Rng rng{17};
+  for (size_t round = 0; round != 500; ++round) {
+    const bool are_distinct = rng() % 2 != 0;
+    const size_t k = 1 + rng() % (round % 2 == 0 ? 5 : 200);
+    const size_t runs = 1 + rng() % 5;
+    const uint64_t values = 1 + rng() % 500;
+    SCOPED_TRACE(absl::StrCat(k, " of ", values, " values in ", runs, " runs",
+                              are_distinct ? ", distinct" : ""));
+    irs::ordering::BestValues<uint64_t> all{k, are_distinct};
+    std::vector<uint64_t> expected;
+    for (size_t run = 0; run != runs; ++run) {
+      irs::ordering::BestValues<uint64_t> best{k, are_distinct};
+      for (size_t i = rng() % 1000; i != 0; --i) {
+        const uint64_t value = rng() % values;
+        best.Add(value);
+        expected.push_back(value);
+      }
+      all.Add(best);
+      absl::c_sort(expected, std::greater<>{});
+      if (are_distinct) {
+        expected.erase(std::unique(expected.begin(), expected.end()),
+                       expected.end());
+      }
+      if (const auto* known = all.KnownWorst()) {
+        ASSERT_LE(k, expected.size());
+        ASSERT_LE(*known, expected[k - 1]);
+      }
+      const auto* const worst = all.Worst();
+      ASSERT_EQ(expected.size() >= k, worst != nullptr);
+      if (worst) {
+        ASSERT_EQ(expected[k - 1], *worst);
+      }
+    }
+    all.Restart(1);
+    ASSERT_EQ(nullptr, all.Worst());
+    all.Add(3);
+    ASSERT_EQ(3, *all.KnownWorst());
   }
 }
 

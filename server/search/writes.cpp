@@ -354,7 +354,7 @@ std::optional<Duplicate> FindDuplicate(
   const auto below = [](const duckdb::string_t& key, std::string_view bound) {
     return key.AsView() < bound;
   };
-  irs::ParallelFor(irs::QueryWorkers(context), found.size(), [&](size_t part) {
+  irs::ParallelFor(context, found.size(), [&](size_t part) {
     const KeyRange range{
       .from = part == 0 ? std::string_view{} : bounds[part - 1],
       .to = part == bounds.size() ? std::string_view{} : bounds[part]};

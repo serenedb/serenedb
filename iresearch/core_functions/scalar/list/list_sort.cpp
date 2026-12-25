@@ -306,7 +306,7 @@ void AppendElements(ClientContext &context, Vector &result, const Vector &child,
 			copy(first, last);
 			return;
 		}
-		irs::ParallelFor(irs::QueryWorkers(context), TasksFor(last), [&](const idx_t task) {
+		irs::ParallelFor(context, TasksFor(last), [&](const idx_t task) {
 			copy(std::max(task * ELEMENTS_PER_TASK, first), std::min((task + 1) * ELEMENTS_PER_TASK, last));
 		});
 	});

@@ -24,7 +24,6 @@
 #include <absl/base/internal/endian.h>
 #include <absl/hash/hash.h>
 
-#include <algorithm>
 #include <bit>
 #include <cstddef>
 #include <cstdint>
@@ -35,7 +34,7 @@
 #include <vector>
 
 #include "iresearch/utils/containers/flat_hash_map.hpp"
-#include "iresearch/utils/ordering/select.hpp"
+#include "iresearch/utils/ordering/top_k.hpp"
 #include "iresearch/utils/shared.hpp"
 
 namespace irs::fsst::detail {
@@ -151,19 +150,12 @@ class Candidates {
     }
     _gains.erase(_gains.begin(), _gains.end());
     table.Clear();
-    std::span rest{_ranked};
-    while (table.count < limit && !rest.empty()) {
-      const auto best =
-        rest.first(std::min(rest.size(), 2 * static_cast<size_t>(limit)));
-      ordering::Select(rest.data(), rest.size(), best.size(), std::greater{});
-      absl::c_sort(best, std::greater{});
-      for (auto it = best.begin(); it != best.end() && table.count < limit;
-           ++it) {
-        table.Add(~static_cast<uint64_t>(*it >> kNumShift),
-                  static_cast<uint32_t>(*it) & kLengthMask);
-      }
-      rest = rest.subspan(best.size());
-    }
+    ordering::VisitBest(std::span{_ranked}, 2 * size_t{limit}, std::greater{},
+                        [&](Priority best) {
+                          table.Add(~static_cast<uint64_t>(best >> kNumShift),
+                                    static_cast<uint32_t>(best) & kLengthMask);
+                          return table.count < limit;
+                        });
   }
 
  private:

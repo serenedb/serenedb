@@ -21,6 +21,7 @@
 #include "iresearch/storage/buffer_manager.hpp"
 #include "iresearch/storage/statistics/base_statistics.hpp"
 #include "iresearch/storage/table/row_group_reorderer.hpp"
+#include "iresearch/common/sorting/ordered_words.hpp"
 #include "iresearch/utils/containers/node_hash_set.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
@@ -1671,7 +1672,7 @@ public:
 			VectorOperations::Copy(workspace.file_output.data[c], result.output.data[c], read, 0, result.found);
 		}
 		for (idx_t r = 0; r < read; r++) {
-			result.survivors[result.found + r] = lstate.order[group.begin + workspace.survivors[r]];
+			result.survivors[result.found + r] = lstate.order[group.begin + workspace.survivors[r]].position;
 		}
 		result.found += read;
 	}
@@ -1684,18 +1685,19 @@ public:
 		const auto count = input.size();
 		const auto files = input.data[0].Values<idx_t>();
 		const auto rows = input.data[1].Values<int64_t>();
-		lstate.order.resize(count);
-		absl::c_iota(lstate.order, 0);
-		absl::c_sort(lstate.order, [&](idx_t a, idx_t b) {
-			const auto file_a = files[a].GetValue();
-			const auto file_b = files[b].GetValue();
-			return file_a != file_b ? file_a < file_b : rows[a].GetValue() < rows[b].GetValue();
-		});
+		auto *const lookups = lstate.sorting.Start(count);
+		for (idx_t i = 0; i < count; i++) {
+			lookups[i] = {files[i].GetValue(), rows[i].GetValue(), i};
+		}
+		lstate.order = lstate.sorting.Sort(
+		    count, irs::ordering::TwoWords {[](const MultiFileLookupRow &lookup, size_t depth) {
+			    return depth == 0 ? lookup.file : irs::OrderedWord<0>(lookup.row);
+		    }});
 		lstate.rows.resize(count);
 		lstate.groups.clear();
 		for (idx_t i = 0; i < count; i++) {
-			const auto file_index = files[lstate.order[i]].GetValue();
-			lstate.rows[i] = rows[lstate.order[i]].GetValue();
+			const auto file_index = lstate.order[i].file;
+			lstate.rows[i] = lstate.order[i].row;
 			if (lstate.groups.empty() || lstate.groups.back().file_index != file_index) {
 				lstate.groups.push_back({file_index, i, i});
 				auto &scan_state = lstate.scan_states[file_index];

@@ -20,6 +20,7 @@
 #include "iresearch/utils/parallel_for.hpp"
 #include "iresearch/utils/ranked_multiset.hpp"
 
+#include <absl/container/inlined_vector.h>
 #include <absl/synchronization/mutex.h>
 
 #include <array>
@@ -87,14 +88,10 @@ public:
 	}
 
 	QuantileLongList(ClientContext &context, const LinkedList &list) : context(context), count(list.total_capacity) {
-		std::vector<const ListSegment *> segments;
-		for (const ListSegment *segment = list.first_segment; segment; segment = segment->next) {
-			segments.push_back(segment);
-		}
 		if constexpr (std::is_same_v<INPUT_TYPE, string_t>) {
-			ReadStrings(segments);
+			ReadStrings(list);
 		} else {
-			for (const auto *segment : segments) {
+			for (const ListSegment *segment = list.first_segment; segment; segment = segment->next) {
 				values.emplace_back(GetPrimitiveData<INPUT_TYPE>(segment), segment->count);
 			}
 		}
@@ -106,7 +103,7 @@ public:
 		const auto from_least = [&](const idx_t rank) {
 			return desc ? count - 1 - rank : rank;
 		};
-		std::vector<idx_t> ranks;
+		absl::InlinedVector<size_t, 8> ranks;
 		ranks.reserve(2 * interpolators.size());
 		for (const auto &interp : interpolators) {
 			ranks.push_back(from_least(interp.FRN));
@@ -117,13 +114,15 @@ public:
 	}
 
 private:
-	void ReadStrings(const std::vector<const ListSegment *> &segments) {
+	void ReadStrings(const LinkedList &list) {
 		ListSegmentFunctions functions;
 		GetSegmentDataFunctions(functions, LogicalType::BLOB);
-		for (const auto *segment : segments) {
+		std::vector<const ListSegment *> segments;
+		for (const ListSegment *segment = list.first_segment; segment; segment = segment->next) {
+			segments.push_back(segment);
 			strings.emplace_back(LogicalType::BLOB, segment->count);
 		}
-		irs::ParallelFor(irs::QueryWorkers(context), segments.size(), [&](const idx_t i) {
+		irs::ParallelFor(context, segments.size(), [&](const idx_t i) {
 			ListSegmentScanState state;
 			state.segment = segments[i];
 			functions.scan_data(functions, state, segments[i]->count, strings[i], 0);
@@ -136,7 +135,7 @@ private:
 	ClientContext &context;
 	const idx_t count;
 	std::vector<Vector> strings;
-	std::vector<std::span<const INPUT_TYPE>> values;
+	absl::InlinedVector<std::span<const INPUT_TYPE>, 16> values;
 };
 
 template <class INPUT_TYPE, bool DISCRETE, class CONSUMER>
@@ -144,7 +143,7 @@ void SelectQuantiles(AggregateFinalizeData &finalize_data, const LinkedList &lis
 	auto &bind_data = finalize_data.input.bind_data->Cast<QuantileBindData>();
 	const auto count = list.total_capacity;
 	if (QuantileLongList<INPUT_TYPE>::IsLong(list)) {
-		std::vector<QuantileInterpolator<DISCRETE>> interpolators;
+		absl::InlinedVector<QuantileInterpolator<DISCRETE>, 4> interpolators;
 		interpolators.reserve(bind_data.quantiles.size());
 		for (const auto &quantile : bind_data.quantiles) {
 			interpolators.emplace_back(quantile, count);

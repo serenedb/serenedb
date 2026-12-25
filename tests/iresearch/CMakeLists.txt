@@ -316,6 +316,7 @@ add_library(
     utils/numeric_utils_test.cpp
     utils/object_pool_tests.cpp
     utils/ordering_test.cpp
+    utils/pairwise_merge_test.cpp
     utils/pg_errcodes_test.cpp
     utils/published_test.cpp
     utils/ranked_multiset_test.cpp

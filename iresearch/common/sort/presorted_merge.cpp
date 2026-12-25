@@ -269,7 +269,7 @@ void PresortedMerge::Sample(PresortedPartitionState& state,
     const uint64_t row = (2 * i + 1) * count / (2 * size);
     if (i % KeyChunk::kRows == 0) {
       samples.keys.push_back(
-        _layout.MakeChunk(std::min(size - i, KeyChunk::kRows)));
+        _layout.MakeChunk(std::min<size_t>(size - i, KeyChunk::kRows)));
     }
     ReadKeys(_layout, *reader, row, 1, rows, *samples.keys.back());
     samples.rows.push_back(row);

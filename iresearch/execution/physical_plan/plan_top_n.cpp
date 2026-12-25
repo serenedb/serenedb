@@ -142,7 +142,8 @@ PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalTopN &op) {
 	auto &top_n =
 	    op.limit + op.offset > STANDARD_VECTOR_SIZE
 	        ? Make<PhysicalOrder>(context, plan.GetTypes(), op.types, std::move(op.orders), std::move(projections),
-	                              SortTop {op.offset, op.limit, std::move(op.dynamic_filter)}, op.estimated_cardinality)
+	                              SortTop {op.offset, op.limit, std::move(op.dynamic_filter), op.KeepsFewRows(context)},
+	                              op.estimated_cardinality)
 	        : Make<PhysicalTopN>(op.types, std::move(op.orders), op.limit, op.offset, std::move(op.dynamic_filter),
 	                             op.estimated_cardinality, std::move(projections));
 	top_n.children.push_back(plan);

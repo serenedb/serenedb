@@ -41,6 +41,7 @@
 #include "iresearch/common/sorting/row_pieces.hpp"
 #include "iresearch/common/sorting/spilled_run.hpp"
 #include "iresearch/main/client_context.hpp"
+#include "iresearch/utils/cache_sizes.hpp"
 #include "iresearch/utils/default_init_allocator.hpp"
 #include "iresearch/utils/ordering/border.hpp"
 #include "iresearch/utils/ordering/sort_keys.hpp"
@@ -50,13 +51,6 @@ namespace irs {
 
 using SortedPieces = std::vector<SortedPiece>;
 using SpilledRuns = std::vector<SpilledRun>;
-
-inline constexpr size_t kOwnCache = size_t{1} << 20;
-inline constexpr size_t kSharedCache = size_t{1} << 24;
-
-inline size_t CacheOfThread(size_t threads) {
-  return kOwnCache + kSharedCache / threads;
-}
 
 inline size_t CachedBytes(size_t threads) {
   constexpr size_t kMost = 6 * kOwnCache;

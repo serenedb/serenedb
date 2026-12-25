@@ -21,8 +21,23 @@ ArenaAllocator::~ArenaAllocator() {
 	Destroy();
 }
 
+bool ArenaAllocator::HasRoomBehindLargeBlock(idx_t size) {
+	if (!head || !head->next || head->maximum_size <= ARENA_ALLOCATOR_MAX_CAPACITY) {
+		return false;
+	}
+	head->used = static_cast<idx_t>(position - head->Data());
+	auto *const large = std::exchange(head, head->next);
+	large->next = std::exchange(head->next, large);
+	position = head->Data() + head->used;
+	end = head->Data() + head->maximum_size;
+	return size <= static_cast<idx_t>(end - position);
+}
+
 void ArenaAllocator::AllocateNewBlock(idx_t min_size) {
 	Allocator::CheckAllocationSize(min_size);
+	if (HasRoomBehindLargeBlock(min_size)) {
+		return;
+	}
 	// start off with either (1) initial capacity (if we have no block) or (2) capacity of the previous block
 	idx_t capacity = head ? std::bit_floor(head->maximum_size + sizeof(ArenaChunk)) : initial_capacity;
 	// capacity of the previous block can be bigger than the max capacity if we allocate len > max capacity

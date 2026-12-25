@@ -21,6 +21,7 @@
 #pragma once
 
 #include <absl/algorithm/container.h>
+#include <absl/container/inlined_vector.h>
 
 #include <algorithm>
 #include <cmath>
@@ -55,7 +56,7 @@ class RankSelection {
   std::vector<T> Select(std::span<const std::span<const From>> lists,
                         std::span<const size_t> ranks,
                         const ValueOf& value_of = {}) const {
-    std::vector<size_t> ascending{ranks.begin(), ranks.end()};
+    absl::InlinedVector<size_t, 8> ascending{ranks.begin(), ranks.end()};
     ordering::UnstableSort(std::span{ascending});
     ascending.erase(std::unique(ascending.begin(), ascending.end()),
                     ascending.end());
@@ -111,6 +112,7 @@ class RankSelection {
         size_t end;
       };
       std::vector<Range> expected;
+      expected.reserve(ranks.size());
       for (const size_t rank : ranks) {
         const double share =
           static_cast<double>(rank) / static_cast<double>(size);
@@ -142,6 +144,14 @@ class RankSelection {
           _is_kept[part] = !IsValue(part);
         }
       }
+      _sampled.reserve(_cuts.size() + 1);
+      std::span rest{sample};
+      for (const T& cut : _cuts) {
+        const auto [first, last] = absl::c_equal_range(rest, cut, kLess);
+        _sampled.push_back(first - rest.begin());
+        rest = {last, rest.end()};
+      }
+      _sampled.push_back(rest.size());
     }
 
     size_t Size() const { return 2 * _cuts.size() + 1; }
@@ -157,6 +167,12 @@ class RankSelection {
 
     bool IsKept(size_t part) const { return _is_kept[part]; }
 
+    size_t ExpectedOf(size_t part, size_t rows) const {
+      const auto sampled = static_cast<double>(_sampled[part / 2]);
+      const double most = sampled + 1 + kDeviations * std::sqrt(sampled);
+      return static_cast<size_t>(most / kSamples * static_cast<double>(rows));
+    }
+
     void KeepOnly(std::span<const Place> places) {
       absl::c_fill(_is_kept, 0);
       for (const Place& place : places) {
@@ -167,6 +183,7 @@ class RankSelection {
    private:
     std::vector<T> _cuts;
     std::vector<uint8_t> _is_kept;
+    std::vector<size_t> _sampled;
   };
 
   template<typename From, typename ValueOf>
@@ -179,7 +196,7 @@ class RankSelection {
     }
     if constexpr (kFewValues<T>) {
       const EveryValue parts;
-      const std::vector<Share> shares = Split(lists, size, parts, value_of);
+      std::vector<Share> shares = Split(lists, size, parts, value_of);
       return SelectInParts(parts, shares, Locate(SizesOf(shares), ranks));
     } else {
       if (size <= kAlone) {
@@ -246,17 +263,27 @@ class RankSelection {
                            size_t size, const Parts& parts,
                            const ValueOf& value_of) const {
     constexpr size_t kRowsPerPart = 8;
-    const Workers workers = QueryWorkers(_context);
     const size_t share_rows = std::max(kAlone, kRowsPerPart * parts.Size());
-    std::vector<Share> shares(
-      std::clamp<size_t>(size / share_rows, 1, workers.width));
-    ParallelFor(workers, shares.size(), [&](size_t i) {
+    std::vector<Share> shares(std::clamp<size_t>(
+      size / share_rows, 1, duckdb::TaskScheduler::QueryThreads(_context)));
+    ParallelFor(_context, shares.size(), [&](size_t i) {
       Share share{
         .sizes = std::vector<size_t>(parts.Size()),
         .kept = std::vector<std::vector<T>>(Parts::kKeeps ? parts.Size() : 0)};
       const size_t begin = i * lists.size() / shares.size();
       const size_t end = (i + 1) * lists.size() / shares.size();
-      for (const auto list : lists.subspan(begin, end - begin)) {
+      const auto own = lists.subspan(begin, end - begin);
+      if constexpr (Parts::kKeeps) {
+        const size_t rows = absl::c_accumulate(
+          own, size_t{0},
+          [](size_t sum, const auto& list) { return sum + list.size(); });
+        for (size_t part = 0; part != parts.Size(); ++part) {
+          if (parts.IsKept(part)) {
+            share.kept[part].reserve(parts.ExpectedOf(part, rows));
+          }
+        }
+      }
+      for (const auto list : own) {
         _context.InterruptCheck();
         for (const From& from : list) {
           const T value = value_of(from);
@@ -274,15 +301,15 @@ class RankSelection {
     return shares;
   }
 
-  std::vector<size_t> SizesOf(std::span<const Share> shares) const {
+  std::vector<size_t> SizesOf(std::span<Share> shares) const {
     constexpr size_t kPartsTogether = size_t{1} << 12;
-    std::vector<size_t> sizes(shares.front().sizes.size());
-    ParallelFor(QueryWorkers(_context),
-                math::DivCeil64(sizes.size(), kPartsTogether), [&](size_t i) {
+    std::vector<size_t> sizes = std::move(shares.front().sizes);
+    ParallelFor(_context, math::DivCeil64(sizes.size(), kPartsTogether),
+                [&](size_t i) {
                   const size_t begin = i * kPartsTogether;
                   const size_t end =
                     std::min(begin + kPartsTogether, sizes.size());
-                  for (const Share& share : shares) {
+                  for (const Share& share : shares.subspan(1)) {
                     for (size_t part = begin; part < end; ++part) {
                       sizes[part] += share.sizes[part];
                     }
@@ -322,7 +349,7 @@ class RankSelection {
       }
     }
     if constexpr (Parts::kKeeps) {
-      ParallelFor(QueryWorkers(_context), begins.size(), [&](size_t i) {
+      ParallelFor(_context, begins.size(), [&](size_t i) {
         const size_t part = places[begins[i]].part;
         std::vector<std::span<const T>> lists;
         for (const Share& share : shares) {

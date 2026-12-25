@@ -580,7 +580,7 @@ TEST(FirstGroupsTest, EveryRowOfAtLeastAsManyGroupsAsTheLimitIsKept) {
       const size_t occurring = distinct - absl::c_count(sizes, 0);
       const size_t groups = distinct - absl::c_count(found, 0);
       EXPECT_GE(groups, std::min(limit, occurring));
-      EXPECT_FALSE(shared.IsUnused());
+      EXPECT_TRUE(!shared.IsUnused() || occurring < limit);
       EXPECT_LE(groups, limit + limit / 100 + 1000);
       for (size_t key = 0; key != distinct; ++key) {
         if (found[key] != 0) {

@@ -17,4 +17,12 @@ idx_t LogicalTopN::EstimateCardinality(ClientContext &context) {
 	return limit;
 }
 
+bool LogicalTopN::KeepsFewRows(ClientContext &context) const {
+	static constexpr idx_t FEW_ROWS = 5000;
+	static constexpr double FEW_OF_ALL = 0.007;
+	const auto kept = limit + offset;
+	const auto rows = children[0]->EstimateCardinality(context);
+	return kept <= FEW_ROWS || static_cast<double>(kept) <= FEW_OF_ALL * static_cast<double>(rows);
+}
+
 } // namespace duckdb

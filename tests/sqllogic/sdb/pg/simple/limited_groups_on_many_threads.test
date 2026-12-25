@@ -1,0 +1,50 @@
+# description: The groups of a LIMIT hold all their rows on more threads than have room for their groups in the caches, where some of them stop reading early
+
+statement ok
+SET threads = 64;
+
+statement ok
+CREATE TABLE visits WITH (row_group_size = 8192, compaction_interval = 0) AS
+SELECT i, (hash(i) % 60000)::BIGINT * 1000003 AS k, i % 7 AS v, 'page number ' || (hash(i, 1) % 60000) AS page
+FROM range(3000000) r(i);
+
+statement ok
+CREATE TABLE by_k AS SELECT k, count(*) AS c, sum(v) AS s FROM visits GROUP BY k;
+
+statement ok
+CREATE TABLE by_page AS SELECT page, count(*) AS c, sum(v) AS s FROM visits GROUP BY page;
+
+query
+SELECT count(*) AS groups, count(*) FILTER (WHERE f.c <> t.c OR f.s <> t.s) AS incomplete, max(f.k) = (SELECT max(k) FROM (SELECT k FROM by_k ORDER BY k LIMIT 50000) q) AS smallest
+FROM (SELECT k, count(*) AS c, sum(v) AS s, avg(v) AS a, stddev(v) AS d, sum(i) AS i, min(i) AS first, max(i) AS last, avg(i) AS m FROM visits GROUP BY k ORDER BY k LIMIT 50000) f JOIN by_k t ON f.k = t.k;
+----
+groups	incomplete	smallest
+50000	0	t
+
+query
+SELECT count(*) AS groups, count(*) FILTER (WHERE f.c <> t.c OR f.s <> t.s) AS incomplete, min(f.k) = (SELECT min(k) FROM (SELECT k FROM by_k ORDER BY k DESC LIMIT 55000) q) AS largest
+FROM (SELECT k, count(*) AS c, sum(v) AS s FROM visits GROUP BY k ORDER BY k DESC LIMIT 50000 OFFSET 5000) f JOIN by_k t ON f.k = t.k;
+----
+groups	incomplete	largest
+50000	0	t
+
+query
+SELECT count(*) AS groups, count(*) FILTER (WHERE f.c <> t.c OR f.s <> t.s) AS incomplete
+FROM (SELECT k, count(*) AS c, sum(v) AS s, avg(v) AS a, stddev(v) AS d, sum(i) AS i, min(i) AS first, max(i) AS last, avg(i) AS m FROM visits GROUP BY k LIMIT 50000) f JOIN by_k t ON f.k = t.k;
+----
+groups	incomplete
+50000	0
+
+query
+SELECT count(*) AS groups, count(*) FILTER (WHERE f.c <> t.c OR f.s <> t.s) AS incomplete, max(f.page) = (SELECT max(page) FROM (SELECT page FROM by_page ORDER BY page LIMIT 50000) q) AS smallest
+FROM (SELECT page, count(*) AS c, sum(v) AS s FROM visits GROUP BY page ORDER BY page LIMIT 50000) f JOIN by_page t ON f.page = t.page;
+----
+groups	incomplete	smallest
+50000	0	t
+
+query
+SELECT count(*) AS groups, count(*) FILTER (WHERE f.c <> t.c) AS incomplete
+FROM (SELECT k, count(*) AS c FROM (SELECT k, i FROM visits WHERE v >= 0 AND i % 3 <> 5) q GROUP BY k ORDER BY k LIMIT 59000) f JOIN by_k t ON f.k = t.k;
+----
+groups	incomplete
+59000	0

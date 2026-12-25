@@ -11,6 +11,8 @@
 #include "iresearch/storage/buffer_manager.hpp"
 #include "iresearch/storage/statistics/string_stats.hpp"
 #include "iresearch/storage/temporary_memory_manager.hpp"
+#include "iresearch/utils/cache_sizes.hpp"
+#include "iresearch/utils/number_of_cores.hpp"
 #include "iresearch/utils/parallel_for.hpp"
 
 #include <absl/algorithm/container.h>
@@ -102,6 +104,7 @@ private:
 	void MakeRoom();
 	void Clean();
 	void DropGroups();
+	void LimitReaders(idx_t rows);
 	void MoveRows(std::vector<data_ptr_t> &rows, idx_t capacity);
 
 	ClientContext &context;
@@ -110,6 +113,8 @@ private:
 	irs::BoundedGroups bounded;
 	std::unique_ptr<GroupedAggregateHashTable> table;
 	idx_t lookups = 0;
+	idx_t uncounted_rows = 0;
+	idx_t known_capacity = 0;
 };
 
 GroupTopNRun::GroupTopNRun(ClientContext &context_p, const GroupTopNTable &top_n_p, irs::GroupBound &bound_p)
@@ -138,6 +143,30 @@ void GroupTopNRun::Sink(DataChunk &groups, DataChunk &payload, const std::vector
 	}
 	lookups += count;
 	bounded.AddTo(*table, groups, payload, filter, count);
+	if (top_n.op.group_limit.filter) {
+		LimitReaders(count);
+	}
+}
+
+void GroupTopNRun::LimitReaders(const idx_t rows) {
+	static constexpr idx_t COUNTED_TOGETHER = 16 * STANDARD_VECTOR_SIZE;
+	auto &filter = *top_n.op.group_limit.filter;
+	uncounted_rows += rows;
+	if (uncounted_rows >= COUNTED_TOGETHER) {
+		filter.AddUsedRows(std::exchange(uncounted_rows, 0));
+	}
+	const auto capacity = table->Capacity();
+	if (std::exchange(known_capacity, capacity) >= capacity) {
+		return;
+	}
+	const auto groups = std::min<idx_t>(bound.limit, GroupedAggregateHashTable::ResizeThreshold(capacity));
+	const auto bytes = capacity * sizeof(ht_entry_t) + groups * table->GetLayout().GetRowWidth();
+	if (bytes <= irs::kOwnCache / 2) {
+		return;
+	}
+	const auto threads = NumericCast<idx_t>(irs::CountLogicalCores());
+	const auto tables = std::max<idx_t>(threads * irs::CacheOfThread(threads) / bytes, 1);
+	filter.LimitReaders(std::min(tables, NumericCast<idx_t>(irs::CountPhysicalCores())));
 }
 
 void GroupTopNRun::MakeRoom() {
@@ -231,7 +260,7 @@ public:
 	idx_t radix_bits;
 	std::vector<std::shared_ptr<ArenaAllocator>> allocators;
 	std::vector<std::unique_ptr<KeptGroups>> runs;
-	std::vector<data_ptr_t> waiting ABSL_GUARDED_BY(lock);
+	irs::PairwiseMerge<std::vector<data_ptr_t>> collected;
 	std::vector<TopGroups> parts;
 	idx_t row_count = 0;
 	bool may_exceed_bound = false;
@@ -314,10 +343,7 @@ void GroupTopNGlobalSinkState::Release() {
 void GroupTopNGlobalSinkState::Clear(ClientContext &context, const GroupTopNTable &top_n, const idx_t threads) {
 	Release();
 	parts.clear();
-	{
-		const absl::MutexLock guard {lock};
-		waiting.clear();
-	}
+	collected.Take();
 	row_count = 0;
 	may_exceed_bound = false;
 	radix_bits = RadixBitsFor(threads);
@@ -338,39 +364,30 @@ void GroupTopNGlobalSinkState::Collect(ClientContext &context, const GroupTopNTa
 		const absl::MutexLock guard {lock};
 		runs.push_back(std::move(run));
 	}
+	if (rows.empty()) {
+		return;
+	}
 	std::optional<GroupMerger> merger;
-	while (true) {
-		{
-			const absl::MutexLock guard {lock};
-			if (waiting.empty()) {
-				waiting = std::move(rows);
-				return;
-			}
-			rows.insert(rows.end(), waiting.begin(), waiting.end());
-			waiting.clear();
-		}
+	collected.Add(std::move(rows), [&](std::vector<data_ptr_t> &best, const std::vector<data_ptr_t> &other) {
+		best.insert(best.end(), other.begin(), other.end());
 		if (!merger) {
 			merger.emplace(context, top_n, *this);
 		}
-		merger->Cut(groups, rows);
-		merger->Merge(groups, rows, 2 * bound.limit);
-	}
+		merger->Cut(groups, best);
+		merger->Merge(groups, best, 2 * bound.limit);
+	});
 }
 
 void GroupTopNGlobalSinkState::Split(ClientContext &context, const idx_t hash_offset) {
-	std::vector<data_ptr_t> collected;
-	{
-		const absl::MutexLock guard {lock};
-		collected.swap(waiting);
-	}
+	auto best = collected.Take();
 	static constexpr idx_t ROWS_PER_PART = 512;
 	const auto are_states_apart = absl::c_any_of(runs, [](const auto &run) { return run->HoldsStatesApart(); });
 	const auto rows_per_part = are_states_apart ? 1 : ROWS_PER_PART;
-	if (!collected.empty()) {
+	if (!best.empty()) {
 		auto run = std::make_unique<KeptGroups>();
 		run->bound.Refresh(bound.boundary.Key());
-		irs::GroupBoundFilter(BufferAllocator::Get(context), bound).Keep(runs[0]->Groups(), collected);
-		run->rows = std::move(collected);
+		irs::GroupBoundFilter(BufferAllocator::Get(context), bound).Keep(runs[0]->Groups(), best);
+		run->rows = std::move(best);
 		Add(std::move(run));
 	}
 	std::erase_if(runs, [&](const auto &run) { return !run->rows.empty() && !bound.Contains(run->first_key); });

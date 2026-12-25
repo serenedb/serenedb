@@ -146,19 +146,19 @@ SinkFinalizeType Sort::Finalize(ClientContext &context, OperatorSinkFinalizeInpu
 //===--------------------------------------------------------------------===//
 class SortGlobalSourceState : public GlobalSourceState {
 public:
-	SortGlobalSourceState(irs::RowSorter &sorter, idx_t batch_rows, irs::RowRange range, bool is_top)
+	SortGlobalSourceState(irs::RowSorter &sorter, idx_t batch_rows, irs::RowRange range, idx_t most_in_order)
 	    : merging(range.begin >= std::min<idx_t>(range.end, sorter.SortedRows())
 	                  ? irs::RowSorter::Merging {}
 	                  : sorter.StartMerge(batch_rows, range)),
 	      parts(merging.merge ? merging.merge->Parts() : 0), rows(merging.merge ? merging.merge->Rows() : 0),
-	      is_top(is_top), unfinished_parts(parts) {
+	      most_in_order(most_in_order), unfinished_parts(parts) {
 	}
 
 	idx_t MaxThreads() override {
 		return std::max<idx_t>(std::min<idx_t>(parts, merging.threads), 1);
 	}
 	idx_t MaxThreadsInOrder() override {
-		return is_top || rows <= DEFAULT_ROW_GROUP_SIZE ? 1 : MaxThreads();
+		return rows <= most_in_order ? 1 : MaxThreads();
 	}
 
 	void FinishPart() {
@@ -175,7 +175,7 @@ public:
 	irs::RowSorter::Merging merging;
 	const idx_t parts;
 	const idx_t rows;
-	const bool is_top;
+	const idx_t most_in_order;
 	std::atomic<idx_t> next_part {0};
 	std::atomic<idx_t> unfinished_parts;
 	std::atomic<idx_t> given_rows {0};
@@ -197,6 +197,13 @@ public:
 	std::unique_ptr<irs::PartsAhead> ahead;
 };
 
+idx_t Sort::MostRowsInOrder() const {
+	if (!top) {
+		return DEFAULT_ROW_GROUP_SIZE;
+	}
+	return top->keeps_few_rows ? 2 * DEFAULT_ROW_GROUP_SIZE : NumericLimits<idx_t>::Maximum();
+}
+
 std::unique_ptr<GlobalSourceState> Sort::GetGlobalSourceState(ClientContext &, GlobalSinkState &sink) const {
 	return GetBatchedSourceState(sink, optional_idx());
 }
@@ -206,7 +213,7 @@ std::unique_ptr<GlobalSourceState> Sort::GetBatchedSourceState(GlobalSinkState &
 	const auto batch_rows = makes_batches ? batch_size.GetIndex() : 0;
 	const auto range = top ? irs::RowRange {top->offset, top->offset + top->limit} : irs::RowRange {};
 	return std::make_unique<SortGlobalSourceState>(sink.Cast<SortGlobalSinkState>().sorter, batch_rows, range,
-	                                               static_cast<bool>(top));
+	                                               MostRowsInOrder());
 }
 
 std::unique_ptr<LocalSourceState> Sort::GetLocalSourceState(ExecutionContext &, GlobalSourceState &) const {

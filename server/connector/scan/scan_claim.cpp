@@ -27,6 +27,7 @@
 #include <iresearch/index/segment_reader.hpp>
 #include <iresearch/index/segment_view.hpp>
 #include <iresearch/index/table_filter_iterator.hpp>
+#include <iresearch/optimizer/expression_heuristics.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/planner/filter/expression_filter.hpp>
 #include <iresearch/planner/table_filter_state.hpp>
@@ -35,6 +36,7 @@
 #include <iresearch/storage/table/row_group_reorderer.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/down_cast.hpp>
+#include <iresearch/utils/number_of_cores.hpp>
 #include <numeric>
 #include <optional>
 #include <tuple>
@@ -230,7 +232,7 @@ double ScanUnits::Progress() const noexcept {
   if (Size() == 0) {
     return -1;
   }
-  const auto done = std::min(_done.load(std::memory_order_relaxed), Size());
+  const auto done = FinishedUnits();
   return 100.0 * static_cast<double>(done) / static_cast<double>(Size());
 }
 
@@ -291,7 +293,7 @@ duckdb::RowGroupOrderKey RowGroupKey(const ScanGlobalState& g,
     if (row == rows.begin || key < best) {
       best = key;
     }
-    if (least.IsWanted() && rows.begin <= w.begin && w.end <= rows.end &&
+    if (least.K() != 0 && rows.begin <= w.begin && w.end <= rows.end &&
         !IsNullKey(g, key)) {
       least.Add(key);
     }
@@ -331,7 +333,7 @@ void NoteKeys(ScanGlobalState& g, const LeastKeys& found) {
   auto& known = g.known_keys;
   const absl::MutexLock lock{&known.lock};
   known.least.Add(found);
-  const auto* last = known.least.Last();
+  const auto* last = known.least.Worst();
   if (!last) {
     return;
   }
@@ -426,12 +428,12 @@ auto KeysOfRuns(ScanGlobalState& g) {
       HoldsItsKeys(g, seg, column) ? g.known_keys.wanted : LeastKeys{};
     irs::BlockWindow window;
     for (size_t i = 0; i != run.size(); ++i) {
-      const bool reads_blocks = column && (!run[i].whole || least.IsWanted());
+      const bool reads_blocks = column && (!run[i].whole || least.K() != 0);
       keys[i] = reads_blocks
                   ? RowGroupKey(g, *column, g.RowsOf(run[i]), window, least)
                   : segment_key;
     }
-    if (least.IsWanted()) {
+    if (least.K() != 0) {
       NoteKeys(g, least);
     }
   };
@@ -449,7 +451,7 @@ void OrderUnits(ScanGlobalState& g,
        cmp == duckdb::ExpressionType::COMPARE_GREATERTHAN);
   }
   g.known_keys.wanted = KeysWanted(g);
-  if (g.known_keys.wanted.IsWanted()) {
+  if (g.known_keys.wanted.K() != 0) {
     const absl::MutexLock lock{&g.known_keys.lock};
     g.known_keys.least = g.known_keys.wanted;
   }
@@ -511,6 +513,38 @@ std::optional<uint64_t> UniqueBound(const ScanGlobalState& g,
   return bound;
 }
 
+bool HasNarrowKeys(const ScanGlobalState& g) {
+  constexpr uint64_t kWideKey = 4;
+  uint64_t bytes = 0;
+  uint64_t rows = 0;
+  for (uint32_t seg = 0; seg != g.total_segments; ++seg) {
+    if (const auto* column = OrderColumn(g, seg)) {
+      bytes += irs::BlockBytes(column->DataBlocks());
+      rows += column->RowCount();
+    }
+  }
+  return bytes < kWideKey * rows ||
+         !duckdb::TypeIsConstantSize(g.order_type.InternalType());
+}
+
+bool GainsFromSiblings(const ScanGlobalState& g) {
+  constexpr duckdb::idx_t kMany = 8192;
+  constexpr duckdb::idx_t kCostlyFilter = 50;
+  const auto& order = *g.Bind().scan_order;
+  const auto& groups = order.group_limit;
+  const auto& rows = order.row_limit;
+  const bool keeps_many_groups = groups.IsValid() && groups.GetIndex() >= kMany;
+  const bool keeps_few_rows = rows.IsValid() && rows.GetIndex() < kMany;
+  if (!groups.IsValid() && !keeps_few_rows) {
+    return true;
+  }
+  return (!keeps_many_groups && HasNarrowKeys(g)) ||
+         absl::c_any_of(g.col_filters, [](const auto& column) {
+           return duckdb::ExpressionHeuristics::Cost(*column.filter) >=
+                  kCostlyFilter;
+         });
+}
+
 }  // namespace
 
 void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
@@ -523,8 +557,13 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
 
   g.rg_size = bind.relation.RowGroupSize();
 
-  const auto threads =
+  auto threads =
     static_cast<uint64_t>(duckdb::TaskScheduler::QueryThreads(context));
+  if (ordered && g.shape == ScanShape::ColScan && !g.remote &&
+      !GainsFromSiblings(g)) {
+    threads =
+      std::min(threads, static_cast<uint64_t>(irs::CountPhysicalCores()));
+  }
 
   g.segments = std::make_unique<ScanSegment[]>(g.total_segments);
   size_t row_groups = 0;
@@ -667,6 +706,32 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
   }
 }
 
+namespace {
+
+bool LeavesTheRest(ScanGlobalState& g, ScanLocalState& l) {
+  if (!l.is_reader) {
+    l.is_reader = true;
+    g.readers.fetch_add(1, std::memory_order_relaxed);
+    return false;
+  }
+  const auto& filter = g.order_dynamic_filter;
+  if (!filter || g.remote || !l.keeps_many_rows ||
+      kFewOfRows * filter->UsedRows() < g.units.FinishedUnits() * g.rg_size) {
+    return false;
+  }
+  const auto most = filter->MostReaders();
+  auto readers = g.readers.load(std::memory_order_relaxed);
+  while (readers > most) {
+    if (g.readers.compare_exchange_weak(readers, readers - 1,
+                                        std::memory_order_relaxed)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+}  // namespace
+
 bool ClaimUnit(ScanGlobalState& g, ScanLocalState& l) {
   l.has_unit = false;
   if (l.units_exhausted) {
@@ -677,6 +742,10 @@ bool ClaimUnit(ScanGlobalState& g, ScanLocalState& l) {
     bool more = false;
     if (g.Ordered()) {
       g.units.Finished(std::exchange(l.finished, 0));
+      if (LeavesTheRest(g, l)) {
+        l.units_exhausted = true;
+        return false;
+      }
       more = g.units.ClaimOrdered(
         claimed, l.claimed_run, KeysOfRuns(g),
         [&](const duckdb::RowGroupOrderKey& key) { return IsNullKey(g, key); },
@@ -694,6 +763,9 @@ bool ClaimUnit(ScanGlobalState& g, ScanLocalState& l) {
     }
     if (!more) {
       l.units_exhausted = true;
+      if (l.is_reader) {
+        g.readers.fetch_sub(1, std::memory_order_relaxed);
+      }
       return false;
     }
   }

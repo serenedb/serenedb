@@ -37,7 +37,7 @@ public:
 	const irs::KeyedRows columns;
 	SortKeyBoundary boundary;
 	irs::KnownRows known;
-	irs::PairwiseMerge<irs::TopNRows> merge;
+	irs::TopNMerge merge;
 	std::unique_ptr<irs::TopNRows> top;
 	std::vector<sel_t> order;
 };

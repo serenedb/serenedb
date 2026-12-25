@@ -36,6 +36,9 @@ namespace detail {
 
 inline constexpr size_t kSampledItems = 1000;
 
+template<typename T>
+inline constexpr size_t kSortedAtOnce = kNetworked<T> ? kSmallSort : 16;
+
 struct PivotSample {
   size_t size;
   size_t pivot;
@@ -61,7 +64,7 @@ template<typename T, typename Less>
 void SelectLoop(T* items, size_t n, size_t nth, uint32_t limit,
                 const Less& less) {
   const T* ancestor = nullptr;
-  while (n > kSmallSort) {
+  while (n > kSortedAtOnce<T>) {
     if (limit == 0) {
       T* const end = items + nth + 1;
       std::make_heap(items, end, less);
@@ -87,7 +90,7 @@ void SelectLoop(T* items, size_t n, size_t nth, uint32_t limit,
       const auto not_above = [&](const T& lhs, const T& rhs) {
         return !less(rhs, lhs);
       };
-      const size_t equal = SplitAt(items, n, pivot, not_above) + 1;
+      const size_t equal = SplitAt(items, n, pivot, not_above).below + 1;
       if (nth < equal) {
         return;
       }
@@ -97,7 +100,7 @@ void SelectLoop(T* items, size_t n, size_t nth, uint32_t limit,
       ancestor = nullptr;
       continue;
     }
-    const size_t below = SplitAt(items, n, pivot, less);
+    const size_t below = SplitAt(items, n, pivot, less).below;
     if (below == nth) {
       return;
     }

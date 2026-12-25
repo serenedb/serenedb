@@ -695,6 +695,7 @@ void RadixHTLocalSinkState::ResetForReuse(const RadixPartitionedHashTable &radix
 	last_bytes = 0;
 	next_check_bytes = 0;
 	table_count = 1;
+	half_full = {};
 	if (!ht) {
 		adapted = false;
 		local_sink_capacity = DConstants::INVALID_INDEX;

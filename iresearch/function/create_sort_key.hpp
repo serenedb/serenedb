@@ -76,19 +76,4 @@ struct CreateSortKeyHelpers {
 	static void CreateExactSortKey(DataChunk &input, const std::vector<OrderModifiers> &modifiers, Vector &result);
 };
 
-//! We don't add this function to the catalog, for internal use only
-//! Therefore, it's not defined in src/function/scalar/generic/functions.json
-struct DecodeSortKeyFun {
-	static constexpr const char *Name = "decode_sort_key";
-	static constexpr const char *Parameters = "parameters...";
-	static constexpr const char *Description =
-	    "Decodes a sort key created with create_sort_key into a STRUCT based on a set of sort qualifiers";
-	static constexpr const char *Example = "decode_sort_key(sort_key, 'A INTEGER', 'DESC')";
-	static constexpr const char *Categories = "";
-
-	//! Binds decode_sort_key from bound column types, bypassing the VARCHAR column definitions the SQL form parses
-	static std::unique_ptr<Expression> Bind(std::unique_ptr<Expression> sort_key, child_list_t<LogicalType> columns,
-	                                   std::vector<OrderModifiers> modifiers);
-};
-
 } // namespace duckdb

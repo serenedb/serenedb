@@ -29,6 +29,7 @@
 
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/ordering/select.hpp"
+#include "iresearch/utils/ordering/unstable_sort.hpp"
 
 namespace irs {
 
@@ -111,13 +112,16 @@ std::span<const ordering::WordRow> BatchKeys::RowsOfFirstGroups(
   constexpr size_t kWordBits = 64;
   constexpr size_t kSeenBits = 16;
   constexpr uint64_t kSpread = 0x9E3779B97F4A7C15;
+  constexpr size_t kMostRowsPerGroup = 8;
   const auto items = Load(rows, 0);
   const auto keys = _keys.SortKeys();
   const auto is_less = keys.LessFrom(0);
   std::array<uint64_t, (size_t{1} << kSeenBits) / kWordBits> seen{};
+  size_t words = 0;
   size_t groups = 0;
   size_t size = 0;
-  for (size_t window = _limit + 1; size != items.size(); window *= 2) {
+  for (size_t window = _limit + 1;
+       size != items.size() && size < kMostRowsPerGroup * _limit; window *= 2) {
     const auto rest = items.subspan(size);
     const auto next = rest.first(std::min(window, items.size()) - size);
     ordering::SelectRows(rest.data(), rest.size(), next.size() - 1, keys);
@@ -125,11 +129,18 @@ std::span<const ordering::WordRow> BatchKeys::RowsOfFirstGroups(
       const uint64_t bit = item.word * kSpread >> (kWordBits - kSeenBits);
       uint64_t& word = seen[bit / kWordBits];
       const uint64_t mask = uint64_t{1} << (bit % kWordBits);
-      groups += (word & mask) == 0;
+      words += (word & mask) == 0;
       word |= mask;
     }
+    if (words <= _limit) {
+      ordering::UnstableSort(next, is_less);
+      const auto known = items.first(size + next.size());
+      for (size_t i = size; i < known.size(); ++i) {
+        groups += i == 0 || is_less(known[i - 1], known[i]);
+      }
+    }
     size += next.size();
-    if (groups > _limit) {
+    if (std::max(words, groups) > _limit) {
       const auto after = std::partition(
         items.begin() + size, items.end(),
         [&, last = items[size - 1]](const ordering::WordRow& item) {

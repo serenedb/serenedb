@@ -9,8 +9,8 @@
 #include "iresearch/function/aggregate_function.hpp"
 #include "iresearch/utils/dispatch.hpp"
 #include "iresearch/utils/distinct_estimate.hpp"
-#include "iresearch/utils/ordering/radix_sort.hpp"
 #include "iresearch/utils/ordering/select.hpp"
+#include "iresearch/utils/ordering/unstable_sort.hpp"
 #include "iresearch/utils/simd.hpp"
 
 #include <algorithm>
@@ -206,7 +206,6 @@ void TopCandidates::Reset(const idx_t partition_rows) {
 		capacity = needed;
 		rows = std::make_unique_for_overwrite<data_ptr_t[]>(capacity);
 		amounts = std::make_unique_for_overwrite<int64_t[]>(capacity);
-		ranked = std::make_unique_for_overwrite<int64_t[]>(capacity);
 	}
 	row_count = 0;
 	known_count = 0;
@@ -261,16 +260,18 @@ void TopCandidates::Compact() {
 	const auto begin = rows.get();
 	auto count = row_count;
 	if (!distinct) {
-		const auto address = [](data_ptr_t row) { return cast_pointer_to_uint64(row); };
-		irs::ordering::RadixSortInPlace(std::span(begin, count), irs::ordering::OneWord {address});
+		irs::ordering::UnstableSort(std::span(begin, count));
 		count = NumericCast<idx_t>(std::ranges::unique(begin, begin + count).begin() - begin);
 		distinct = true;
 	}
 	static constexpr auto UNKNOWN = NumericLimits<int64_t>::Minimum();
 	pruning.ReadAmounts(begin, count, amounts.get(), UNKNOWN);
 	if (count >= pruning.limit) {
-		std::copy_n(amounts.get(), count, ranked.get());
-		pruning.RaiseFloor(pruning.NthLargest(ranked.get(), count));
+		best.Restart(pruning.limit);
+		for (idx_t i = 0; i < count; i++) {
+			best.Add(amounts[i]);
+		}
+		pruning.RaiseFloor(*best.Worst());
 	}
 	const auto floor = pruning.Floor();
 	const auto drops_ties = pruning.DropsTies(floor);

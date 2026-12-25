@@ -6,6 +6,7 @@
 #include "iresearch/optimizer/partitioned_execution.hpp"
 #include "iresearch/optimizer/relation_statistics/relation_statistics_extractor.hpp"
 #include "iresearch/optimizer/row_group_pruner.hpp"
+#include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/planner/operator/logical_aggregate.hpp"
 #include "iresearch/planner/operator/logical_distinct.hpp"
 #include "iresearch/planner/operator/logical_get.hpp"
@@ -358,12 +359,8 @@ std::shared_ptr<DynamicFilterData> TopN::PushDynamicFilterIntoScans(const std::v
 	return filter_data;
 }
 
-static bool KeepsFewRows(ClientContext &context, LogicalTopN &topn) {
-	static constexpr idx_t FEW_ROWS = 5000;
-	static constexpr double FEW_OF_ALL = 0.007;
-	const auto kept = topn.limit + topn.offset;
-	const auto rows = topn.children[0]->EstimateCardinality(context);
-	return kept <= FEW_ROWS || static_cast<double>(kept) <= FEW_OF_ALL * static_cast<double>(rows);
+static bool OneReaderKeepsUp(ClientContext &context, const LogicalTopN &topn) {
+	return topn.limit <= topn.children[0]->EstimateCardinality(context) / TaskScheduler::QueryThreads(context);
 }
 
 static bool ComputesNarrowerRows(const LogicalProjection &proj) {
@@ -422,7 +419,7 @@ static bool LiftProjectionThroughTopN(ClientContext &context, LogicalTopN &topn,
 	if (!has_computed) {
 		return false; // nothing to defer past the limit
 	}
-	if (!KeepsFewRows(context, topn) && ComputesNarrowerRows(proj)) {
+	if (!topn.KeepsFewRows(context) && (!OneReaderKeepsUp(context, topn) || ComputesNarrowerRows(proj))) {
 		return false;
 	}
 

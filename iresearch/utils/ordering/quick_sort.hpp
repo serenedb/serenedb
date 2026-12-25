@@ -281,12 +281,18 @@ IRS_FORCE_INLINE uint64_t MaskOf(Wanted&& wanted) {
          simd::MoveMask(halves[0] < 0);
 }
 
+struct SplitItems {
+  size_t below;
+  bool looked_split;
+};
+
 template<typename T, typename Less>
-size_t Partition(T* items, size_t n, const T& pivot, const Less& less) {
+SplitItems Partition(T* items, size_t n, const T& pivot, const Less& less) {
   T* left = items;
   T* right = items + n;
   uint64_t left_misplaced = 0;
   uint64_t right_misplaced = 0;
+  size_t swaps = 0;
   while (static_cast<size_t>(right - left) >= 2 * kBlock) {
     T* const right_block = right - kBlock;
     if (left_misplaced == 0) {
@@ -304,61 +310,40 @@ size_t Partition(T* items, size_t n, const T& pivot, const Less& less) {
       left_misplaced &= left_misplaced - 1;
       right_misplaced &= right_misplaced - 1;
     }
+    swaps += static_cast<size_t>(pairs);
     left += left_misplaced == 0 ? kBlock : 0;
     right -= right_misplaced == 0 ? kBlock : 0;
   }
-  return static_cast<size_t>(left - items) +
-         PartitionByMoving(left, static_cast<size_t>(right - left), pivot,
-                           less);
+  const bool has_blocks = n >= 2 * kBlock;
+  while (has_blocks && left != right && less(*left, pivot)) {
+    ++left;
+  }
+  const size_t below =
+    static_cast<size_t>(left - items) +
+    PartitionByMoving(left, static_cast<size_t>(right - left), pivot, less);
+  return {below, has_blocks && swaps == 0};
 }
 
 template<typename T, typename Less>
-size_t SplitAt(T* items, size_t n, size_t pivot, const Less& less) {
+SplitItems SplitAt(T* items, size_t n, size_t pivot, const Less& less) {
   std::swap(items[0], items[pivot]);
   const T kept = items[0];
-  const size_t below = Partition(items + 1, n - 1, kept, less);
-  std::swap(items[0], items[below]);
-  return below;
+  const SplitItems split = Partition(items + 1, n - 1, kept, less);
+  std::swap(items[0], items[split.below]);
+  return split;
 }
 
 template<typename T, typename Less>
-void QuickSort(T* items, size_t n, const T* ancestor, uint32_t limit,
-               const Less& less) {
-  while (n > kSmallSort) {
-    if (limit-- == 0) {
-      std::make_heap(items, items + n, less);
-      std::sort_heap(items, items + n, less);
-      return;
-    }
-    const size_t pivot = ChoosePivot(items, n, less);
-    if (ancestor && !less(*ancestor, items[pivot])) {
-      const auto not_above = [&](const T& lhs, const T& rhs) {
-        return !less(rhs, lhs);
-      };
-      const size_t equal = SplitAt(items, n, pivot, not_above) + 1;
-      items += equal;
-      n -= equal;
-      ancestor = nullptr;
-      continue;
-    }
-    const size_t below = SplitAt(items, n, pivot, less);
-    QuickSort(items, below, ancestor, limit, less);
-    ancestor = items + below;
-    items += below + 1;
-    n -= below + 1;
-  }
-  SmallSort(items, n, less);
-}
-
-template<typename T, typename Less>
-bool FinishIfOrdered(T* items, size_t n, const Less& less) {
+IRS_NO_INLINE bool FinishIfOrdered(T* items, size_t n, const Less& less) {
   constexpr size_t kMostMoves = 8;
   size_t end = 1;
-  while (end < n && less(items[end], items[end - 1])) {
+  while (end < n && !less(items[end - 1], items[end])) {
     ++end;
   }
   if (end >= n) {
-    std::reverse(items, items + n);
+    if (n > 1 && less(items[n - 1], items[0])) {
+      std::reverse(items, items + n);
+    }
     return true;
   }
   size_t moves = 0;
@@ -379,6 +364,40 @@ bool FinishIfOrdered(T* items, size_t n, const Less& less) {
     }
   }
   return true;
+}
+
+template<typename T, typename Less>
+void QuickSort(T* items, size_t n, const T* ancestor, uint32_t limit,
+               const Less& less) {
+  while (n > kSmallSort) {
+    if (limit-- == 0) {
+      std::make_heap(items, items + n, less);
+      std::sort_heap(items, items + n, less);
+      return;
+    }
+    const size_t pivot = ChoosePivot(items, n, less);
+    if (ancestor && !less(*ancestor, items[pivot])) {
+      const auto not_above = [&](const T& lhs, const T& rhs) {
+        return !less(rhs, lhs);
+      };
+      const size_t equal = SplitAt(items, n, pivot, not_above).below + 1;
+      items += equal;
+      n -= equal;
+      ancestor = nullptr;
+      continue;
+    }
+    const auto [below, looked_split] = SplitAt(items, n, pivot, less);
+    if (!looked_split || !FinishIfOrdered(items, below, less)) [[likely]] {
+      QuickSort(items, below, ancestor, limit, less);
+    }
+    ancestor = items + below;
+    items += below + 1;
+    n -= below + 1;
+    if (looked_split && FinishIfOrdered(items, n, less)) [[unlikely]] {
+      return;
+    }
+  }
+  SmallSort(items, n, less);
 }
 
 template<typename T, typename Less>

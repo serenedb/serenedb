@@ -37,6 +37,14 @@ void DynamicFilterData::SetValue(Value val) {
 
 void DynamicFilterData::Reset() {
 	constant.Reset();
+	most_readers.store(NumericLimits<idx_t>::Maximum(), std::memory_order_relaxed);
+	used_rows.store(0, std::memory_order_relaxed);
+}
+
+void DynamicFilterData::LimitReaders(const idx_t count) {
+	auto most = most_readers.load(std::memory_order_relaxed);
+	while (count < most && !most_readers.compare_exchange_weak(most, count, std::memory_order_relaxed)) {
+	}
 }
 
 DynamicFilterFunctionData::DynamicFilterFunctionData(std::shared_ptr<DynamicFilterData> filter_data_p)

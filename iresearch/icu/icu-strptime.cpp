@@ -51,8 +51,7 @@ struct ICUStrptime : public ICUDateFunc {
 		ICUStrptimeBindData(ClientContext &context, std::vector<StrpTimeFormat> formats_p)
 		    : BindData(context), formats(std::move(formats_p)) {
 		}
-		ICUStrptimeBindData(const ICUStrptimeBindData &other) : BindData(other), formats(other.formats) {
-		}
+		ICUStrptimeBindData(const ICUStrptimeBindData &other) = default;
 
 		std::vector<StrpTimeFormat> formats;
 

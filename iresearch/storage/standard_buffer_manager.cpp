@@ -95,8 +95,7 @@ StandardBufferManager::StandardBufferManager(DatabaseInstance &db, std::string t
 	}
 }
 
-StandardBufferManager::~StandardBufferManager() {
-}
+StandardBufferManager::~StandardBufferManager() = default;
 
 BufferPool &StandardBufferManager::GetBufferPool() const {
 	return buffer_pool;
@@ -881,7 +880,7 @@ const char *StandardBufferManager::InMemoryWarning() {
 	return "\nDatabase is launched in in-memory mode and no temporary directory is specified."
 	       "\nUnused blocks cannot be offloaded to disk."
 	       "\n\nLaunch the database with a persistent storage back-end"
-	       "\nOr set SET temp_directory='/path/to/tmp.tmp'";
+	       "\nOr run SET temp_directory='/path/to/tmp.tmp'";
 }
 
 Allocator &BufferAllocator::Get(ClientContext &context) {

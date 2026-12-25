@@ -66,8 +66,7 @@ public:
 	Value comment;
 
 public:
-	virtual ~MacroFunction() {
-	}
+	virtual ~MacroFunction() = default;
 
 	void CopyProperties(MacroFunction &other) const;
 

@@ -8,6 +8,7 @@
 
 #include <absl/numeric/int128.h>
 #include <bit>
+#include <compare>
 
 namespace duckdb {
 
@@ -66,20 +67,8 @@ public:
 	bool operator==(const hugeint_t &rhs) const {
 		return ToUint128() == rhs.ToUint128();
 	}
-	bool operator!=(const hugeint_t &rhs) const {
-		return ToUint128() != rhs.ToUint128();
-	}
-	bool operator<=(const hugeint_t &rhs) const {
-		return ToInt128() <= rhs.ToInt128();
-	}
-	bool operator<(const hugeint_t &rhs) const {
-		return ToInt128() < rhs.ToInt128();
-	}
-	bool operator>(const hugeint_t &rhs) const {
-		return ToInt128() > rhs.ToInt128();
-	}
-	bool operator>=(const hugeint_t &rhs) const {
-		return ToInt128() >= rhs.ToInt128();
+	auto operator<=>(const hugeint_t &rhs) const {
+		return ToInt128() <=> rhs.ToInt128();
 	}
 
 	// arithmetic operators

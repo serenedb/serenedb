@@ -525,8 +525,7 @@ struct ICULocalTimestampFunc : public ICUDateFunc {
 			now = MetaTransaction::Get(context).start_timestamp;
 		}
 
-		BindDataNow(const BindDataNow &other) : BindData(other), now(other.now) {
-		}
+		BindDataNow(const BindDataNow &other) = default;
 
 		bool Equals(const FunctionData &other_p) const override {
 			auto &other = other_p.Cast<const BindDataNow>();

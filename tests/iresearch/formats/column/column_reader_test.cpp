@@ -5187,7 +5187,7 @@ TEST_F(ColumnReaderTest, ListDictionariesKeepTheirValuesAcrossAppends) {
       const duckdb::VectorCache cache{duckdb::Allocator::DefaultAllocator(),
                                       type};
       duckdb::Vector lists{cache};
-      duckdb::buffer_ptr<duckdb::DictionaryEntry> dictionary;
+      std::shared_ptr<duckdb::DictionaryEntry> dictionary;
       duckdb::SelectionVector sel{kRows};
       for (uint64_t round = 0; round != 6; ++round) {
         const uint64_t generation = reusable ? round / 2 : round;

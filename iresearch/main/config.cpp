@@ -481,7 +481,7 @@ std::vector<CompressionType> DBConfig::GetDisabledCompressionMethods() const {
 idx_t DBConfig::ParseMemoryLimit(const std::string &arg) {
 	if (arg[0] == '-' || arg == "null" || arg == "none") {
 		// infinite
-		return NumericLimits<idx_t>::Maximum();
+		return std::numeric_limits<idx_t>::max();
 	}
 
 	idx_t result;
@@ -531,17 +531,17 @@ optional_idx DBConfig::ParseMemoryLimitSlurm(const std::string &arg) {
 		return optional_idx();
 	}
 	if (limit < 0) {
-		return static_cast<idx_t>(NumericLimits<int64_t>::Maximum());
+		return static_cast<idx_t>(std::numeric_limits<int64_t>::max());
 	}
 	idx_t actual_limit;
 	// double(idx_max) rounds up to 2^64, so equality already means the product is not representable
-	if (limit >= static_cast<double>(NumericLimits<idx_t>::Maximum()) / static_cast<double>(multiplier)) {
-		actual_limit = NumericLimits<idx_t>::Maximum();
+	if (limit >= static_cast<double>(std::numeric_limits<idx_t>::max()) / static_cast<double>(multiplier)) {
+		actual_limit = std::numeric_limits<idx_t>::max();
 	} else {
 		actual_limit = LossyNumericCast<idx_t>(static_cast<double>(multiplier) * limit);
 	}
-	if (actual_limit == NumericLimits<idx_t>::Maximum()) {
-		return static_cast<idx_t>(NumericLimits<int64_t>::Maximum());
+	if (actual_limit == std::numeric_limits<idx_t>::max()) {
+		return static_cast<idx_t>(std::numeric_limits<int64_t>::max());
 	}
 	return actual_limit;
 }

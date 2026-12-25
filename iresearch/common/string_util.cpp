@@ -26,6 +26,7 @@
 #include <absl/strings/str_join.h>
 #include <absl/strings/str_split.h>
 #include <algorithm>
+#include <bit>
 #include <cctype>
 #include <cstdint>
 #include <memory>
@@ -42,18 +43,6 @@ uint8_t StringUtil::GetHexValue(char c) {
 		throw InvalidInputException("Invalid input for hex digit: %s", std::string_view(&c, 1));
 	}
 	return static_cast<uint8_t>(absl::HexDigitValue(c));
-}
-
-bool StringUtil::Equals(std::string_view s1, const char *s2) {
-	if (!s2) {
-		return false;
-	}
-	for (size_t i = 0; i < s1.size(); i++) {
-		if (s1[i] != s2[i] || s2[i] == '\0') {
-			return false;
-		}
-	}
-	return s2[s1.size()] == '\0';
 }
 
 idx_t StringUtil::ToUnsigned(std::string_view str) {
@@ -327,7 +316,7 @@ std::string StringUtil::TryParseFormattedBytes(const std::string &arg, idx_t &re
 	}
 
 	// Make sure the result is not greater than `idx_t` max value
-	constexpr double max_value = static_cast<double>(NumericLimits<idx_t>::Maximum());
+	constexpr double max_value = static_cast<double>(std::numeric_limits<idx_t>::max());
 	const double double_multiplier = static_cast<double>(multiplier);
 
 	// double(idx_max) rounds up to 2^64, so the product itself has to be strictly below it
@@ -713,10 +702,12 @@ void StringUtil::URLEncodeBuffer(const char *input, idx_t input_size, char *outp
 }
 
 std::string StringUtil::URLEncode(std::string_view input, bool encode_slash) {
-	idx_t result_size = URLEncodeSize(input.data(), input.size(), encode_slash);
-	auto result_data = std::make_unique<char[]>(result_size);
-	URLEncodeBuffer(input.data(), input.size(), result_data.get(), encode_slash);
-	return std::string(result_data.get(), result_size);
+	std::string result;
+	result.resize_and_overwrite(URLEncodeSize(input.data(), input.size(), encode_slash), [&](char *data, size_t n) {
+		URLEncodeBuffer(input.data(), input.size(), data, encode_slash);
+		return n;
+	});
+	return result;
 }
 
 template <class OP>
@@ -757,10 +748,11 @@ void StringUtil::SkipBOM(const char *buffer_ptr, const idx_t &buffer_size, idx_t
 }
 
 std::string StringUtil::URLDecode(std::string_view input, bool plus_to_space) {
-	idx_t result_size = URLDecodeSize(input.data(), input.size(), plus_to_space);
-	auto result_data = std::make_unique<char[]>(result_size);
-	URLDecodeBuffer(input.data(), input.size(), result_data.get(), plus_to_space);
-	return std::string(result_data.get(), result_size);
+	std::string result;
+	result.resize_and_overwrite(URLDecodeSize(input.data(), input.size(), plus_to_space),
+	                            [](char *, size_t n) { return n; });
+	URLDecodeBuffer(input.data(), input.size(), result.data(), plus_to_space);
+	return result;
 }
 
 } // namespace duckdb

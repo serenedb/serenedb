@@ -341,53 +341,52 @@ void LogBaseFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
 
 constexpr double kRadiansPerDegree = 0.0174532925199432957692;
 constexpr double kSin30 = 0.49999999999999994;
-constexpr double kOneMinusCos60 = 0.4999999999999999;
 constexpr double kDegreesPerRadian = 57.29577951308232;
 constexpr double kDegreesPerRadianOfHalf = 57.295779513082316;
 constexpr double kAtanOne = 0.7853981633974483;
 constexpr double kTan45 = 0.9999999999999999;
 
-double SinTo30(double x) {
-  return std::sin(x * kRadiansPerDegree) / (2 * kSin30);
-}
-
-double CosTo60(double x) {
-  return 1 - (1 - std::cos(x * kRadiansPerDegree)) / (2 * kOneMinusCos60);
-}
-
-double SinTo90(double x) { return x <= 30 ? SinTo30(x) : CosTo60(90 - x); }
-
-double CosTo90(double x) { return x <= 60 ? CosTo60(x) : SinTo30(90 - x); }
-
 struct FoldedAngle {
   double angle;
-  double sine_sign;
-  double cosine_sign;
+  double half_turns;
 };
 
 FoldedAngle FoldAngle(double x) {
-  const bool within_a_turn = std::abs(x) < 360;
-  if (!within_a_turn) [[unlikely]] {
-    if (std::isinf(x)) {
-      ThrowInputOutOfRange();
-    }
-    x = std::fmod(x, 360);
+  const auto half_turns = std::rint(x * (1.0 / 180));
+  const auto angle = std::fma(half_turns, -180, x);
+  if (std::abs(angle) <= 90) [[likely]] {
+    return {.angle = angle, .half_turns = half_turns};
   }
-  const auto turned = std::abs(x);
-  const auto half = std::min(turned, 360 - turned);
-  return {.angle = std::min(half, 180 - half),
-          .sine_sign = x * (180 - turned),
-          .cosine_sign = 90 - half};
+  if (std::isnan(x)) {
+    return {.angle = x, .half_turns = 0};
+  }
+  if (std::isinf(x)) {
+    ThrowInputOutOfRange();
+  }
+  const auto turn = std::remainder(x, 360);
+  return {.angle = std::remainder(turn, 180),
+          .half_turns = std::rint(turn / 180)};
+}
+
+double FoldedSine(double angle, double half_turns) {
+  const auto computed = std::sin(angle * kRadiansPerDegree);
+  const auto sine =
+    std::abs(computed) == kSin30 ? std::copysign(0.5, computed) : computed;
+  const bool is_turned = static_cast<int64_t>(half_turns) & 1;
+  return is_turned ? -sine : sine;
 }
 
 double SinDegrees(double x) {
-  const auto folded = FoldAngle(x);
-  return std::copysign(SinTo90(folded.angle), folded.sine_sign);
+  const auto [angle, half_turns] = FoldAngle(x);
+  if (angle == 0) [[unlikely]] {
+    return std::copysign(0.0, x);
+  }
+  return FoldedSine(angle, half_turns);
 }
 
 double CosDegrees(double x) {
-  const auto folded = FoldAngle(x);
-  return std::copysign(CosTo90(folded.angle), folded.cosine_sign);
+  const auto [angle, half_turns] = FoldAngle(x);
+  return FoldedSine(90 - std::abs(angle), half_turns) + 0.0;
 }
 
 double InfiniteCotangent(double x) {
@@ -398,14 +397,7 @@ double InfiniteCotangent(double x) {
 
 template<bool Cotangent>
 double TangentDegrees(double x) {
-  auto angle = std::fma(std::rint(x * (1.0 / 180)), -180, x);
-  const bool within_a_quarter = std::abs(angle) <= 90;
-  if (!within_a_quarter) [[unlikely]] {
-    if (std::isinf(x)) {
-      ThrowInputOutOfRange();
-    }
-    angle = std::remainder(x, 180);
-  }
+  const auto angle = FoldAngle(x).angle;
   const auto size = std::abs(angle);
   if (Cotangent && size == 0) [[unlikely]] {
     return InfiniteCotangent(x);

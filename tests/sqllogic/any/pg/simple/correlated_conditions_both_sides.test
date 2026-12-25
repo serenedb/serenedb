@@ -171,3 +171,32 @@ id	s	c	n	w
 
 statement ok
 DROP TABLE cbs_t, cbs_u;
+
+
+# A filter above a GROUP BY that can fail doesn't run for the rows that a join below it removes.
+
+statement ok
+CREATE TABLE failing_texts(k INT, v TEXT);
+
+
+statement ok
+INSERT INTO failing_texts VALUES (1, '10'), (2, 'x');
+
+
+statement ok
+CREATE TABLE joined_keys(k INT);
+
+
+statement ok
+INSERT INTO joined_keys VALUES (1);
+
+
+query
+SELECT * FROM (SELECT a.v, count(*) AS c FROM failing_texts a, joined_keys b WHERE a.k + b.k = 2 GROUP BY a.v) s WHERE v::INT > 5;
+----
+v	c
+10	1
+
+
+statement ok
+DROP TABLE failing_texts, joined_keys;

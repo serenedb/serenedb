@@ -868,5 +868,43 @@ STREAMING_LIMIT (est=0) Limit: 3
 
 
 
+# The rows that a GROUP BY or a DISTINCT reads decide whether the inner side is restricted, not the groups it returns. An IN whose
+# values can be NULL is restricted by the correlated keys.
+
+query
+EXPLAIN (FORMAT compact) SELECT f.id, (SELECT p.v FROM sj_plain p WHERE p.id = f.ref GROUP BY p.v) AS v FROM sj_few f WHERE f.id < 20;
+----
+QUERY PLAN
+CTE (est=400) CTE Name: __correlated_rows_16; Table Index: 16; Execution Mode: PIPELINE_DEPENDENT
+  IRESEARCH_SCAN (est=400) Table: sj_few; Projections: id, ref
+    Index Filter:
+      Granular Range {Field: id(numeric); Range: <20}
+  HASH_JOIN (est=400) Join Type: SINGLE; Conditions: ref IS NOT DISTINCT FROM ref
+    CTE_SCAN (est=400) CTE Index: 16
+    HASH_JOIN (est=252) Join Type: SEMI; Conditions: ref = ref
+      HASH_GROUP_BY (est=168679) Groups: #0, #1
+        PROJECTION (est=200000) Projections: v, ref
+          IRESEARCH_SCAN (est=200000) Table: sj_plain; Projections: id, v; Column Filter: (id <= 13993)
+      CTE_SCAN (est=400) CTE Index: 16
+
+
+query
+EXPLAIN (FORMAT compact) SELECT f.id, f.grp IN (SELECT DISTINCT nullif(p.v, 1) FROM sj_plain p WHERE p.id = f.ref) AS found FROM sj_few f WHERE f.id < 20;
+----
+QUERY PLAN
+CTE (est=400) CTE Name: __correlated_rows_20; Table Index: 20; Execution Mode: PIPELINE_DEPENDENT
+  IRESEARCH_SCAN (est=400) Table: sj_few; Projections: id, ref, grp
+    Index Filter:
+      Granular Range {Field: id(numeric); Range: <20}
+  HASH_JOIN (est=400) Join Type: MARK; Conditions: ref IS NOT DISTINCT FROM ref, grp = #0
+    CTE_SCAN (est=400) CTE Index: 20
+    HASH_JOIN (est=252) Join Type: SEMI; Conditions: ref = ref
+      HASH_GROUP_BY (est=168679) Groups: #0, #1
+        PROJECTION (est=200000) Projections: "\\"nullif\\"(v, 1), ref"
+          IRESEARCH_SCAN (est=200000) Table: sj_plain; Projections: id, v; Column Filter: (id <= 13993)
+      CTE_SCAN (est=400) CTE Index: 20
+
+
+
 statement ok
 DROP TABLE sj_few, sj_keyed, sj_plain, sj_struct, sj_wide;

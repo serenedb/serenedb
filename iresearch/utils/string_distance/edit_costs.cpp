@@ -38,20 +38,10 @@ namespace irs {
 namespace string_distance {
 namespace {
 
-constexpr auto kNoPath = std::numeric_limits<uint64_t>::max();
+constexpr uint64_t kNoPath = std::numeric_limits<int64_t>::max();
 
 constexpr uint64_t CostOf(int64_t cost) noexcept {
   return cost == kNotAllowed ? kNoPath : static_cast<uint64_t>(cost);
-}
-
-IRS_FORCE_INLINE uint64_t Plus(uint64_t total, uint64_t cost) noexcept {
-  const uint64_t sum = total + cost;
-  return sum < total ? kNoPath : sum;
-}
-
-IRS_FORCE_INLINE uint64_t Times(size_t count, uint64_t cost) noexcept {
-  uint64_t total = 0;
-  return __builtin_mul_overflow(count, cost, &total) ? kNoPath : total;
 }
 
 struct LastSeen {
@@ -132,26 +122,23 @@ class GenericPair {
     uint64_t* above = cells + width;
     above[0] = 0;
     for (size_t column = 1; column < width; ++column) {
-      above[column] = Plus(above[column - 1], column_cost);
+      above[column] = std::min(above[column - 1] + column_cost, kNoPath);
     }
     for (size_t row = 1; row <= rows.size(); ++row) {
       const Unit unit = rows[row - 1];
-      cells[0] = Plus(above[0], row_cost);
+      cells[0] = std::min(above[0] + row_cost, kNoPath);
       size_t matched = 0;
       for (size_t column = 1; column < width; ++column) {
         const bool equal = columns[column - 1] == unit;
-        uint64_t cost =
-          std::min({Plus(above[column - 1], equal ? 0 : substitution),
-                    Plus(above[column], row_cost),
-                    Plus(cells[column - 1], column_cost)});
+        uint64_t cost = std::min(
+          {above[column - 1] + (equal ? 0 : substitution),
+           above[column] + row_cost, cells[column - 1] + column_cost, kNoPath});
         if constexpr (kSwaps) {
           const auto& seen = last_seen[column_ids[column - 1]];
           if (matched != 0 && seen.row != 0) {
-            const uint64_t between =
-              Plus(Times(row - seen.row - 1, row_cost),
-                   Times(column - matched - 1, column_cost));
-            cost = std::min(
-              cost, Plus(Plus(seen.before[matched - 1], swap), between));
+            cost = std::min(cost, seen.before[matched - 1] + swap +
+                                    (row - seen.row - 1) * row_cost +
+                                    (column - matched - 1) * column_cost);
           }
           matched = equal ? column : matched;
         }

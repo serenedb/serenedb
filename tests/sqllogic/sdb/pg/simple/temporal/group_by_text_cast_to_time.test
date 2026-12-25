@@ -1,0 +1,28 @@
+# the cast to TIME reads the text, whatever the text was made of
+statement ok
+CREATE TABLE gbtt (ts TIMESTAMP NOT NULL);
+
+statement ok
+INSERT INTO gbtt VALUES ('2024-01-15 01:10:00'), ('2024-01-15 02:20:00'), ('2024-01-16 02:20:59');
+
+statement error
+SELECT strftime(ts, '%d.%m.%Y %H:%M')::TIME AS k, count(*) AS n FROM gbtt GROUP BY 1 ORDER BY 1;
+----
+db error: ERROR: time field value out of range: "15.01.2024 01:10", expected format is ([YYYY-MM-DD ]HH:MM:SS[.MS])
+
+query
+SELECT strftime(ts, '%Y-%m-%d %H:%M')::TIME AS k, count(*) AS n FROM gbtt GROUP BY 1 ORDER BY 1;
+----
+k	n
+01:10:00	1
+02:20:00	2
+
+query
+SELECT date_trunc('minute', ts)::TIME AS k, count(*) AS n FROM gbtt GROUP BY 1 ORDER BY 1;
+----
+k	n
+01:10:00	1
+02:20:00	2
+
+statement ok
+DROP TABLE gbtt;

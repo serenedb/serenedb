@@ -1128,6 +1128,9 @@ std::unique_ptr<BucketRewrite> TryTimeOfDayCast(const Folder &folder, Expression
 		return nullptr;
 	}
 	auto &inner = *BoundCastExpression::ChildMutable(cast);
+	if (!inner.GetReturnType().IsTemporal()) {
+		return nullptr;
+	}
 	auto inner_rewrite = GetHookedBucketRewrite(folder.context, inner);
 	if (!inner_rewrite) {
 		return nullptr;

@@ -1049,6 +1049,10 @@ bool TimeOfDayBucketRewrite::TryBucketRange(const BaseStatistics &input_stats, i
 	if (!TryGetMicrosRange(input_stats, min, max, zoned)) {
 		return false;
 	}
+	if (zoned && (!DateTruncTable::Contains(DateTrunc::ToDays(timestamp_t(min)) - 1) ||
+	              !DateTruncTable::Contains(DateTrunc::ToDays(timestamp_t(max)) + 1))) {
+		return false;
+	}
 	min_bucket = 0;
 	max_bucket = (Interval::MICROS_PER_DAY + width - 1) / width - 1;
 	return true;

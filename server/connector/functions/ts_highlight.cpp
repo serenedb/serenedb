@@ -316,8 +316,7 @@ highlight::HitRange WholeCharacters(std::string_view doc,
                                     highlight::HitRange hit) noexcept {
   return {
     irs::utf8_utils::CharacterStart(doc, hit.first),
-    hit.second == 0 ? 0
-                    : irs::utf8_utils::CharacterEnd(doc, hit.second - 1)};
+    hit.second == 0 ? 0 : irs::utf8_utils::CharacterEnd(doc, hit.second - 1)};
 }
 
 std::span<const highlight::Passage> GetPassages(
@@ -336,8 +335,8 @@ std::span<const highlight::Passage> GetPassages(
   for (size_t cursor = 0; cursor < view.size();) {
     highlight::Passage passage;
     const auto hit_start = view[cursor].first;
-    const auto start = sentence_iter.Preceding(
-      irs::utf8_utils::CharacterEnd(doc, hit_start));
+    const auto start =
+      sentence_iter.Preceding(irs::utf8_utils::CharacterEnd(doc, hit_start));
     passage.range.byte_start =
       start == BreakIterator::DONE ? 0 : static_cast<uint32_t>(start);
     const auto end = sentence_iter.Next();

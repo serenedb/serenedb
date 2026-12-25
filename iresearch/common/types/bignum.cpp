@@ -412,6 +412,17 @@ struct BignumDigits {
 
 } // namespace
 
+bool Bignum::BignumToMagnitude(const bignum_t &blob, uint64_t &magnitude, bool &is_negative) {
+	const BignumDigits digits(blob);
+	const auto size = digits.bytes.size();
+	if (size > sizeof(uint64_t)) {
+		return false;
+	}
+	magnitude = digits.Read(0, size);
+	is_negative = digits.is_negative;
+	return true;
+}
+
 bool Bignum::BignumToMagnitude(const bignum_t &blob, uhugeint_t &magnitude, bool &is_negative) {
 	const BignumDigits digits(blob);
 	const auto size = digits.bytes.size();

@@ -76,26 +76,22 @@ public:
 	DUCKDB_API static bool TryVarcharToBignum(const string_t &value, Vector &result, string_t &out);
 	//! ----------------------------------- Double Cast ----------------------------------- //
 	static bool BignumToDouble(const bignum_t &blob, double &result);
+	static bool BignumToMagnitude(const bignum_t &blob, uint64_t &magnitude, bool &is_negative);
 	static bool BignumToMagnitude(const bignum_t &blob, uhugeint_t &magnitude, bool &is_negative);
 	template <typename T>
 	static bool BignumToInt(const bignum_t &blob, T &result) {
-		uhugeint_t magnitude;
+		using MAGNITUDE = std::conditional_t<sizeof(T) <= sizeof(uint64_t), uint64_t, uhugeint_t>;
+		MAGNITUDE magnitude;
 		bool is_negative;
 		if (!BignumToMagnitude(blob, magnitude, is_negative)) {
 			return false;
 		}
-		const auto max = static_cast<uhugeint_t>(NumericLimits<T>::Maximum());
-		if (!is_negative || magnitude == 0) {
-			if (magnitude > max) {
-				return false;
-			}
-			result = static_cast<T>(magnitude);
-			return true;
-		}
-		if (!NumericLimits<T>::IsSigned() || magnitude > max + 1) {
+		const auto max = static_cast<MAGNITUDE>(NumericLimits<T>::Maximum());
+		const auto below_zero = NumericLimits<T>::IsSigned() ? max + MAGNITUDE(1) : MAGNITUDE(0);
+		if (magnitude > (is_negative ? below_zero : max)) {
 			return false;
 		}
-		result = magnitude > max ? NumericLimits<T>::Minimum() : static_cast<T>(-static_cast<hugeint_t>(magnitude));
+		result = static_cast<T>(is_negative ? -magnitude : magnitude);
 		return true;
 	}
 };

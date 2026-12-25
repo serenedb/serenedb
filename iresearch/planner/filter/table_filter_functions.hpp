@@ -150,9 +150,11 @@ public:
 		return published;
 	}
 	//! Marks the filter as handed to a probe-side consumer: it must stay immutable afterwards
-	void MarkPublished() {
-		D_ASSERT(initialized && sealed && !published);
-		published = true;
+	void EnsurePublished() {
+		D_ASSERT(initialized && sealed);
+		if (!published) {
+			published = true;
+		}
 	}
 
 	static idx_t GetNumberOfSectors(idx_t number_of_rows);
@@ -229,9 +231,11 @@ public:
 	bool IsPublished() const {
 		return published;
 	}
-	void MarkPublished() {
-		D_ASSERT(IsInitialized() && !published);
-		published = true;
+	void EnsurePublished() {
+		D_ASSERT(IsInitialized());
+		if (!published) {
+			published = true;
+		}
 	}
 	static bool SupportedType(const LogicalType &type);
 	static std::unique_ptr<PrefixRangeFilter> CreatePrefixRangeFilter(const LogicalType &key_type);

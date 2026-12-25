@@ -1280,8 +1280,8 @@ void JoinHashTable::TryInitializeExactProbeFilter(idx_t estimated_probe_count, c
 	probe_filter_type = ProbeFilterType::PREFIX_RANGE;
 }
 
-void JoinHashTable::MarkPrefixRangeFilterPublished(idx_t key_idx) {
-	GetPrefixRangeFilter(key_idx)->MarkPublished();
+void JoinHashTable::EnsurePrefixRangeFilterPublished(idx_t key_idx) {
+	GetPrefixRangeFilter(key_idx)->EnsurePublished();
 	// The scan now applies this optional filter. The join still verifies every row it receives.
 	if (key_idx == 0 && probe_filter_type == ProbeFilterType::PREFIX_RANGE) {
 		probe_filter_type = ProbeFilterType::NONE;

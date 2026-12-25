@@ -5,7 +5,9 @@
 #include "iresearch/common/vector_operations/unary_executor.hpp"
 #include "iresearch/common/vector_operations/binary_executor.hpp"
 #include "iresearch/icu/icu-casts.hpp"
-#include "iresearch/transaction/meta_transaction.hpp"
+#include "catalog/transaction.h"
+#include "iresearch/execution/expression_executor.hpp"
+#include "iresearch/main/client_context.hpp"
 
 namespace duckdb {
 
@@ -13,7 +15,7 @@ static void AgeFunctionStandard(DataChunk &input, ExpressionState &state, Vector
 	D_ASSERT(input.ColumnCount() == 1);
 	//	Subtract argument from current_date (at midnight)
 	auto &context = state.GetContext();
-	const timestamp_tz_t now(MetaTransaction::Get(context).start_timestamp);
+	const auto now = context.Transaction().Start();
 	const auto current_date = Timestamp::FromDatetime(ICUMakeDate::ToDate(context, now), dtime_t(0));
 
 	UnaryExecutor::Execute<timestamp_t, interval_t>(input.data[0], result,

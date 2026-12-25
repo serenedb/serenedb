@@ -41,11 +41,6 @@ static void OptionalFilterSerialize(Serializer &serializer, const optional_ptr<F
 	serializer.WritePropertyWithDefault<std::unique_ptr<Expression>>(200, "child_filter_expr", data.child_filter_expr);
 }
 
-static std::unique_ptr<FunctionData> OptionalFilterDeserialize(Deserializer &deserializer, BoundScalarFunction &function) {
-	auto child_filter_expr = deserializer.ReadPropertyWithDefault<std::unique_ptr<Expression>>(200, "child_filter_expr");
-	return std::make_unique<OptionalFilterFunctionData>(std::move(child_filter_expr));
-}
-
 static void OptionalFilterFunction(DataChunk &args, ExpressionState &state, Vector &result) {
 	result.SetVectorType(VectorType::CONSTANT_VECTOR);
 	ConstantVector::GetData<bool>(result)[0] = true;
@@ -63,7 +58,6 @@ ScalarFunction OptionalFilterScalarFun::GetFunction(const LogicalType &input_typ
 	func.SetNullHandling(FunctionNullHandling::SPECIAL_HANDLING);
 	func.SetFilterPruneCallback(OptionalFilterScalarFun::FilterPrune);
 	func.SetSerializeCallback(OptionalFilterSerialize);
-	func.SetDeserializeCallback(OptionalFilterDeserialize);
 	func.SetToStringCallback(TableFilterFunctionToString);
 	return func;
 }

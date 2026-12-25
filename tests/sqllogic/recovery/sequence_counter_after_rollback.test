@@ -3,15 +3,9 @@ control substitution on
 # ----------------------------------------------------------------------
 # A rolled-back DROP SEQUENCE must not erase the sequence counter.
 #
-# DROP SEQUENCE has two halves. The catalog entry is dropped through
-# CatalogSet::DropEntry, which is MVCC, so a ROLLBACK brings it back. The
-# counter half -- CatalogStore::DropSequence, which wipes the counter and
-# appends a SequenceDropped record to the cluster log -- is deferred to the
-# commit through DeferDropAction, so a rolled-back drop never runs it and the
-# counter is left where it was.
-#
-# Only a restart shows it, because in memory the live counter is never touched;
-# this lives here for that reason.
+# A ROLLBACK brings the sequence back, and its counter has to be where it was,
+# in memory and in the log. Only a restart shows the second one, so this lives
+# here.
 #
 # The SERIAL case is the one that would otherwise bite: a table nobody dropped
 # handing out a primary key it has already used. Its owned sequence keeps its

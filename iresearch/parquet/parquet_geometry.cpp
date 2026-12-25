@@ -134,7 +134,7 @@ std::unique_ptr<GeoParquetFileMetadata> GeoParquetFileMetadata::TryRead(const du
 					// If CRS is null, do nothing
 				} else {
 					// Otherwise, if no CRS, default to OGC:CRS84
-					auto crs = CoordinateReferenceSystem::TryConvert(context, "OGC:CRS84",
+					auto crs = CoordinateReferenceSystem::TryConvert(CoordinateReferenceSystem("OGC:CRS84"),
 					                                                 CoordinateReferenceSystemType::PROJJSON);
 					if (crs) {
 						column.projjson = crs->GetDefinition();
@@ -152,7 +152,7 @@ std::unique_ptr<GeoParquetFileMetadata> GeoParquetFileMetadata::TryRead(const du
 	return nullptr;
 }
 
-static void ConvertCRS(ClientContext &context, GeoParquetColumnMetadata &column, const std::string &column_name,
+static void ConvertCRS(GeoParquetColumnMetadata &column, const std::string &column_name,
                        const CoordinateReferenceSystem &crs, GeoParquetVersion version) {
 	// This is the default in GeoParquet
 	if (absl::EqualsIgnoreCase("OGC:CRS84", crs.GetIdentifier())) {
@@ -166,7 +166,7 @@ static void ConvertCRS(ClientContext &context, GeoParquetColumnMetadata &column,
 		return;
 	}
 
-	const auto lookup = CoordinateReferenceSystem::TryConvert(context, crs, CoordinateReferenceSystemType::PROJJSON);
+	const auto lookup = CoordinateReferenceSystem::TryConvert(crs, CoordinateReferenceSystemType::PROJJSON);
 
 	if (lookup) {
 		// Successfully converted to PROJJSON
@@ -184,9 +184,8 @@ static void ConvertCRS(ClientContext &context, GeoParquetColumnMetadata &column,
 	column.projjson = crs.GetDefinition();
 }
 
-void GeoParquetFileMetadata::AddGeoParquetStats(ClientContext &context, const std::string &column_name,
-                                                const LogicalType &type, const GeometryStatsData &stats,
-                                                GeoParquetVersion version) {
+void GeoParquetFileMetadata::AddGeoParquetStats(const std::string &column_name, const LogicalType &type,
+                                                const GeometryStatsData &stats, GeoParquetVersion version) {
 	// Lock the metadata
 	absl::MutexLock glock(write_lock);
 
@@ -197,7 +196,7 @@ void GeoParquetFileMetadata::AddGeoParquetStats(ClientContext &context, const st
 
 		// Attempt to convert the CRS to PROJJSON
 		if (GeoType::HasCRS(type)) {
-			ConvertCRS(context, column, column_name, GeoType::GetCRS(type), version);
+			ConvertCRS(column, column_name, GeoType::GetCRS(type), version);
 		}
 
 		// Merge the stats

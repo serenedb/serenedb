@@ -854,13 +854,12 @@ bool JoinFilterPushdownOptimizer::IsFiltering(const LogicalOperator &op,
 	return result;
 }
 
-static void SimplifyJoinFilterCastChain(ClientContext &context, JoinFilterPushdownColumn &column,
-                                        ExpressionType comparison) {
+static void SimplifyJoinFilterCastChain(JoinFilterPushdownColumn &column, ExpressionType comparison) {
 	if (comparison != ExpressionType::COMPARE_EQUAL || column.mode != JoinFilterPushdownMode::RECONSTRUCT_EXPRESSION ||
 	    !IsJoinFilterPushdownIntegralType(column.storage_type) || !column.input_expression) {
 		return;
 	}
-	auto &cast_functions = CastFunctionSet::Get(context);
+	const auto &cast_functions = CastFunctionSet::Get();
 	optional_ptr<const Expression> current = column.input_expression.get();
 	idx_t cast_count = 0;
 	while (BoundCastExpression::IsCast(*current)) {
@@ -966,7 +965,7 @@ void JoinFilterPushdownOptimizer::GenerateJoinFilters(LogicalComparisonJoin &joi
 			    column.mode != JoinFilterPushdownMode::RECONSTRUCT_EXPRESSION) {
 				continue;
 			}
-			SimplifyJoinFilterCastChain(optimizer.GetContext(), column, comparison);
+			SimplifyJoinFilterCastChain(column, comparison);
 			get_columns.push_back(std::move(column));
 		}
 		if (get_columns.empty()) {
@@ -995,7 +994,7 @@ void JoinFilterPushdownOptimizer::GenerateJoinFilters(LogicalComparisonJoin &joi
 				auto entry = absl::c_find(pushdown_info->join_condition, condition_idx);
 				D_ASSERT(entry != pushdown_info->join_condition.end());
 				column.join_filter_idx = NumericCast<idx_t>(entry - pushdown_info->join_condition.begin());
-				SimplifyJoinFilterCastChain(optimizer.GetContext(), column, ExpressionType::COMPARE_EQUAL);
+				SimplifyJoinFilterCastChain(column, ExpressionType::COMPARE_EQUAL);
 			}
 			pushdown_info->probe_info.push_back(std::move(filter));
 		}

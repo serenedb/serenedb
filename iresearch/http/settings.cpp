@@ -18,18 +18,25 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include "iresearch/http/settings.hpp"
+
+#include <absl/algorithm/container.h>
 #include <absl/strings/match.h>
 #include <absl/strings/numbers.h>
 #include <absl/strings/str_cat.h>
 
-#include <iresearch/common/exception.hpp>
-#include <iresearch/common/types/value.hpp>
-#include <iresearch/http/settings.hpp>
-#include <iresearch/logging/log_manager.hpp>
-#include <iresearch/main/client_context.hpp>
-#include <iresearch/main/database.hpp>
-
-#include "iresearch/utils/containers/reserve.hpp"
+#include <chrono>
+#include <iresearch/common/build_info/build_info.hpp>
+#include <iresearch/common/file_opener.hpp>
+#include <iresearch/logging/logger.hpp>
+#include <iresearch/runtime/runtime.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
+#include <iresearch/utils/pg/errcodes.hpp>
+#include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include <iresearch/utils/timeout.hpp>
+#include <span>
+#include <string>
+#include <utility>
 
 namespace irs::http {
 
@@ -47,34 +54,72 @@ void ParseProxy(std::string_view value, Proxy& proxy) {
   if (value.find(':', colon + 1) != std::string_view::npos ||
       !absl::SimpleAtoi(value.substr(colon + 1), &port) || port == 0 ||
       port > 65535) {
-    throw duckdb::InvalidInputException(absl::StrCat(
-      "Failed to parse http_proxy '", value, "' into a host and port"));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("Failed to parse http_proxy '", value, "' into a host and port"));
   }
   proxy.port = static_cast<uint16_t>(port);
 }
 
-Options ReadOptions(duckdb::optional_ptr<duckdb::FileOpener> opener,
-                    duckdb::optional_ptr<duckdb::FileOpenerInfo> info) {
+void MergeHeaders(const duckdb::Value& headers,
+                  std::vector<std::pair<std::string, std::string>>& into) {
+  if (headers.IsNull()) {
+    return;
+  }
+  if (headers.type().id() != duckdb::LogicalTypeId::MAP) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("extra_http_headers must be a MAP(VARCHAR, VARCHAR), got \"",
+              headers.type().ToString(), "\""));
+  }
+  const auto& entries = duckdb::MapValue::GetChildren(headers);
+  irs::containers::ReserveMore(into, entries.size());
+  const auto known = std::span{into};
+  for (const auto& entry : entries) {
+    const auto& pair = duckdb::StructValue::GetChildren(entry);
+    auto name = pair[0].GetValue<std::string>();
+    if (pair[1].IsNull()) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("extra_http_headers value for \"", name,
+                              "\" must not be NULL"));
+    }
+    auto value = pair[1].GetValue<std::string>();
+    const auto it = absl::c_find_if(known, [&](const auto& header) {
+      return absl::EqualsIgnoreCase(header.first, name);
+    });
+    if (it != known.end()) {
+      it->second = std::move(value);
+    } else {
+      into.emplace_back(std::move(name), std::move(value));
+    }
+  }
+}
+
+Options ReadOptions(duckdb::optional_ptr<duckdb::FileOpener> opener) {
   Options options;
   if (!opener) {
     return options;
   }
-  auto read = [&](const char* name, auto& value) {
-    return static_cast<bool>(
-      duckdb::FileOpener::TryGetCurrentSetting(opener, name, value, info));
+  const auto read = [&]<typename T>(const char* name, T& value) {
+    duckdb::Value setting;
+    if (!opener->TryGetCurrentSetting(name, setting) || setting.IsNull()) {
+      return false;
+    }
+    value = setting.GetValue<T>();
+    return true;
   };
-  if (uint64_t seconds = 0; read("http_timeout", seconds)) {
-    options.timeout = std::chrono::seconds{seconds};
-  }
-  if (uint64_t milliseconds = 0;
-      read("http_connect_timeout_ms", milliseconds)) {
-    options.connect_timeout = std::chrono::milliseconds{milliseconds};
-  }
+  const auto read_time = [&](const char* name, absl::Duration unit,
+                             std::chrono::milliseconds& value) {
+    if (double count = 0; read(name, count)) {
+      value = BoundedTimeout<std::chrono::milliseconds>(unit * count);
+    }
+  };
+  read_time("http_timeout", absl::Seconds(1), options.timeout);
+  read_time("http_connect_timeout_ms", absl::Milliseconds(1),
+            options.connect_timeout);
+  read_time("http_retry_wait_ms", absl::Milliseconds(1), options.retry_wait);
   if (uint64_t retries = 0; read("http_retries", retries)) {
     options.retries = static_cast<uint32_t>(retries);
-  }
-  if (uint64_t milliseconds = 0; read("http_retry_wait_ms", milliseconds)) {
-    options.retry_wait = std::chrono::milliseconds{milliseconds};
   }
   read("http_retry_backoff", options.retry_backoff);
   read("http_keep_alive", options.keep_alive);
@@ -82,39 +127,18 @@ Options ReadOptions(duckdb::optional_ptr<duckdb::FileOpener> opener,
   read("ca_cert_file", options.ca_file);
   read("http_proxy_username", options.proxy.username);
   read("http_proxy_password", options.proxy.password);
-  duckdb::Value headers;
-  if (duckdb::FileOpener::TryGetCurrentSetting(opener, "extra_http_headers",
-                                               headers) &&
-      !headers.IsNull()) {
-    if (headers.type().id() != duckdb::LogicalTypeId::MAP) {
-      throw duckdb::InvalidInputException(absl::StrCat(
-        "extra_http_headers must be a MAP(VARCHAR, VARCHAR), got \"",
-        headers.type().ToString(), "\""));
-    }
-    irs::containers::ReserveMore(options.extra_headers,
-                                 duckdb::MapValue::GetChildren(headers).size());
-    for (const auto& child : duckdb::MapValue::GetChildren(headers)) {
-      const auto& pair = duckdb::StructValue::GetChildren(child);
-      if (pair[1].IsNull()) {
-        throw duckdb::InvalidInputException(
-          absl::StrCat("extra_http_headers value for \"",
-                       pair[0].GetValue<std::string>(), "\" must not be NULL"));
-      }
-      options.extra_headers.emplace_back(pair[0].GetValue<std::string>(),
-                                         pair[1].GetValue<std::string>());
-    }
+  if (duckdb::Value headers;
+      opener->TryGetCurrentSetting("extra_http_headers", headers)) {
+    MergeHeaders(headers, options.extra_headers);
   }
-  if (auto db = duckdb::FileOpener::TryGetDatabase(opener)) {
-    if (const auto& proxy = db->config.options.http_proxy; !proxy.empty()) {
-      ParseProxy(proxy, options.proxy);
-    }
+  if (std::string proxy; read("http_proxy", proxy) && !proxy.empty()) {
+    ParseProxy(proxy, options.proxy);
+  }
+  if (auto* runtime = Runtime::Find()) {
     options.user_agent =
-      absl::StrCat(db->config.UserAgent(), " ", duckdb::DuckDB::SourceID());
-    options.logger = db->GetLogManager().GlobalLoggerReference();
+      absl::StrCat(runtime->Config().UserAgent(), " ", build::Commit());
   }
-  if (auto context = duckdb::FileOpener::TryGetClientContext(opener)) {
-    options.logger = context->logger;
-  }
+  options.logger = duckdb::Logger::Of(opener);
   return options;
 }
 

@@ -43,9 +43,7 @@ class PrunedReqOpt : public Root {
   template<typename Init>
   PrunedReqOpt(Table table, ColumnArgsFetcher& fetcher, size_t size,
                Init&& init)
-    : _optional{fetcher, size - 1,
-                [&](auto& leaf, size_t i) { init(leaf, i + 1); }},
-      _admit{table} {
+    : _optional{fetcher, size - 1, RestInit{init}}, _admit{table} {
     SDB_ASSERT(size > 1);
     init(_lead, 0);
   }

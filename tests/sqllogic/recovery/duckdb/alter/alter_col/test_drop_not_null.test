@@ -57,7 +57,7 @@ CREATE TEMPORARY TABLE temp_drop_not_null_test(x INTEGER NOT NULL)
 query
 SELECT table_name, database_name, temporary FROM sdb_tables() WHERE table_name='temp_drop_not_null_test'
 ----
-temp_drop_not_null_test	temp	t
+temp_drop_not_null_test	pg_temp	t
 
 statement ok
 ALTER TABLE temp_drop_not_null_test ALTER COLUMN x DROP NOT NULL
@@ -65,4 +65,4 @@ ALTER TABLE temp_drop_not_null_test ALTER COLUMN x DROP NOT NULL
 query
 SELECT table_name, database_name, temporary FROM sdb_tables() WHERE table_name='temp_drop_not_null_test'
 ----
-temp_drop_not_null_test	temp	t
+temp_drop_not_null_test	pg_temp	t

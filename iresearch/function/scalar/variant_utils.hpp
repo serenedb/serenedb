@@ -15,6 +15,8 @@
 #include "iresearch/common/types/variant.hpp"
 #include "iresearch/common/owning_string_map.hpp"
 
+#include <span>
+
 namespace duckdb {
 class VariantIterator;
 
@@ -149,12 +151,12 @@ struct VariantUtils {
 	DUCKDB_API static void FindChildValues(const UnifiedVariantVectorData &variant,
 	                                       const VariantPathComponent &component,
 	                                       optional_ptr<const SelectionVector> sel, SelectionVector &res,
-	                                       ValidityMask &res_validity, const array_ptr<VariantNestedData> &nested_data,
+	                                       ValidityMask &res_validity, std::span<const VariantNestedData> nested_data,
 	                                       const ValidityMask &validity, idx_t count);
 	DUCKDB_API static VariantNestedDataCollectionResult
 	CollectNestedData(const UnifiedVariantVectorData &variant, VariantLogicalType expected_type,
 	                  const SelectionVector &value_index_sel, idx_t count, optional_idx row, idx_t offset,
-	                  array_ptr<VariantNestedData> child_data, ValidityMask &validity);
+	                  std::span<VariantNestedData> child_data, ValidityMask &validity);
 	DUCKDB_API static Value ConvertVariantToValue(const UnifiedVariantVectorData &variant, idx_t row,
 	                                              uint32_t values_idx);
 	DUCKDB_API static void FinalizeVariantKeys(Vector &variant, OrderedOwningStringMap<uint32_t> &dictionary,

@@ -1,11 +1,16 @@
 #include "iresearch/execution/operator/set/physical_recursive_cte_state.hpp"
 #include "iresearch/execution/operator/set/physical_recursive_cte_union_state.hpp"
 
+#include "iresearch/execution/operator/filter/physical_filter.hpp"
+#include "iresearch/execution/operator/projection/physical_projection.hpp"
 #include "iresearch/execution/operator/scan/physical_column_data_scan.hpp"
+#include "iresearch/optimizer/expression_heuristics.hpp"
 #include "iresearch/parallel/meta_pipeline.hpp"
 #include "iresearch/parallel/pipeline.hpp"
 #include "iresearch/parallel/pipeline_executor.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
+
+#include <absl/algorithm/container.h>
 
 namespace duckdb {
 
@@ -18,7 +23,7 @@ static idx_t GetRecursiveWorkUnits(const RecursiveCTEState &state, idx_t direct_
 	auto &references = op.recursive_references;
 	idx_t work_units = 0;
 	if (op.working_table && references.frontier_scans > 0) {
-		work_units += state.CurrentInputTable().ChunkCount() * references.frontier_scans;
+		work_units += state.CurrentInputTable().ChunkCount() * references.FrontierReads();
 	}
 	if (op.recurring_table && references.recurring_scans > 0) {
 		work_units += state.RecurringStateChunks() * references.recurring_scans;
@@ -34,7 +39,7 @@ static idx_t GetRecursiveInputRows(const RecursiveCTEState &state) {
 	auto &references = op.recursive_references;
 	idx_t recursive_rows = 0;
 	if (op.working_table && references.frontier_scans > 0) {
-		recursive_rows += state.CurrentInputTable().Count() * references.frontier_scans;
+		recursive_rows += state.CurrentInputTable().Count() * references.FrontierReads();
 	}
 	if (op.recurring_table && references.recurring_scans > 0) {
 		recursive_rows += state.RecurringStateRows() * references.recurring_scans;
@@ -241,10 +246,43 @@ static void CountRecursiveReferencesInternal(const PhysicalOperator &op, TableIn
 	}
 }
 
+static void CountFilteredFrontierScans(const PhysicalOperator &op, TableIndex cte_index, bool filtered,
+                                       RecursiveCTEReferenceInfo &references) {
+	const auto is_expensive = [](const std::unique_ptr<Expression> &expr) {
+		return ExpressionHeuristics::Cost(*expr) >= ExpressionHeuristics::EXPENSIVE;
+	};
+	switch (op.type) {
+	case PhysicalOperatorType::FILTER:
+		if (is_expensive(op.Cast<PhysicalFilter>().expression)) {
+			return;
+		}
+		filtered = true;
+		break;
+	case PhysicalOperatorType::PROJECTION:
+		if (absl::c_any_of(op.Cast<PhysicalProjection>().select_list, is_expensive)) {
+			return;
+		}
+		break;
+	case PhysicalOperatorType::UNION:
+		break;
+	case PhysicalOperatorType::RECURSIVE_CTE_SCAN:
+		if (filtered && op.Cast<PhysicalColumnDataScan>().cte_index == cte_index) {
+			references.filtered_frontier_scans++;
+		}
+		return;
+	default:
+		return;
+	}
+	for (auto child : op.GetChildren()) {
+		CountFilteredFrontierScans(child.get(), cte_index, filtered, references);
+	}
+}
+
 static RecursiveCTEReferenceInfo CountRecursiveReferences(const PhysicalOperator &op, TableIndex cte_index) {
 	reference_set_t<const PhysicalOperator> visited;
 	RecursiveCTEReferenceInfo result;
 	CountRecursiveReferencesInternal(op, cte_index, result, visited);
+	CountFilteredFrontierScans(op, cte_index, false, result);
 	return result;
 }
 

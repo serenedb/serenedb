@@ -345,3 +345,76 @@ EXPLAIN (FORMAT JSON) WITH RECURSIVE r(h, n) AS (
 ) SELECT * FROM r WHERE h = md5('2');
 ----
 logical_opt	<REGEX>:.*"Column Filter":\s*"".*"Expressions":\s*"\(h = '[^']+'\)".*"name":\s*"CTE_SCAN".*
+
+# Every arm of the step forwards the key, so only the selected seed rows recurse.
+statement ok
+CREATE VIEW two_arms AS WITH RECURSIVE r(k, n) AS (
+    SELECT k, n FROM seeds UNION ALL
+    (SELECT k, n + 1 FROM r WHERE n = 0 UNION ALL SELECT k, n + 2 FROM r WHERE n < 2)
+) SELECT * FROM r;
+
+query
+SELECT n FROM two_arms WHERE k = 2 ORDER BY n;
+----
+0
+1
+2
+3
+
+query
+EXPLAIN (FORMAT JSON) SELECT * FROM two_arms WHERE k = 2;
+----
+logical_opt	<REGEX>:.*"Column Filter":\s*"\(k = 2\)".*"name":\s*"UNION".*
+
+# One arm changes the key: rows of another key reach the selected one.
+statement ok
+CREATE VIEW changing_arm AS WITH RECURSIVE r(k, n) AS (
+    SELECT k, n FROM seeds UNION ALL
+    (SELECT k, n + 1 FROM r WHERE n = 0 UNION ALL SELECT k + 1, n + 2 FROM r WHERE n = 0)
+) SELECT * FROM r;
+
+query
+SELECT n FROM changing_arm WHERE k = 2 ORDER BY n;
+----
+0
+1
+2
+2
+
+# The arms swap two columns, so neither is forwarded.
+query
+WITH RECURSIVE r(a, b, n) AS (
+    SELECT 1, 2, 0 UNION ALL
+    (SELECT a, b, n + 1 FROM r WHERE n = 0 UNION ALL SELECT b, a, n + 1 FROM r WHERE n = 0)
+) SELECT b, n FROM r WHERE a = 2;
+----
+1	1
+
+# An arm that doesn't read the recursion emits its rows for as long as another key recurses.
+query
+WITH RECURSIVE r(k, n) AS (
+    SELECT k, n FROM seeds WHERE k = 1 UNION ALL
+    (SELECT k, n + 1 FROM r WHERE n < 2 UNION ALL SELECT 2, 9 FROM walls)
+) SELECT count(*) FROM (SELECT * FROM r WHERE k = 2 LIMIT 3) t;
+----
+3
+
+# A left join that keeps the recursive rows forwards the key.
+statement ok
+CREATE VIEW kept_rows AS WITH RECURSIVE r(k, n) AS (
+    SELECT k, n FROM seeds UNION ALL
+    SELECT r.k, r.n + coalesce(w.n, 1) FROM r LEFT JOIN walls w ON w.n = r.n WHERE r.n < 3
+) SELECT * FROM r;
+
+query
+SELECT n FROM kept_rows WHERE k = 2 ORDER BY n;
+----
+0
+1
+2
+4
+
+query
+EXPLAIN (FORMAT JSON) SELECT * FROM kept_rows WHERE k = 2;
+----
+logical_opt	<REGEX>:.*"Column Filter":\s*"\(k = 2\)".*"Join Type":\s*"(LEFT|RIGHT)".*

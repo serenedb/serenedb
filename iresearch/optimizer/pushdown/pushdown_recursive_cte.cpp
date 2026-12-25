@@ -10,6 +10,7 @@
 #include "iresearch/planner/operator/logical_materialized_cte.hpp"
 #include "iresearch/planner/operator/logical_projection.hpp"
 #include "iresearch/planner/operator/logical_recursive_cte.hpp"
+#include "iresearch/planner/operator/logical_set_operation.hpp"
 
 #include <absl/algorithm/container.h>
 
@@ -26,9 +27,11 @@ bool JoinOutputsInput(const LogicalJoin &join, idx_t child) {
 	switch (join.join_type) {
 	case JoinType::SEMI:
 	case JoinType::ANTI:
+	case JoinType::LEFT:
 		return child == 0;
 	case JoinType::RIGHT_SEMI:
 	case JoinType::RIGHT_ANTI:
+	case JoinType::RIGHT:
 		return child == 1;
 	default:
 		return true;
@@ -75,6 +78,32 @@ bool FindForwardedColumns(LogicalOperator &op, ForwardedColumns &result) {
 		result.columns = std::move(projected);
 		return true;
 	}
+	case LogicalOperatorType::LOGICAL_UNION: {
+		auto &setop = op.Cast<LogicalSetOperation>();
+		for (idx_t child_idx = 0; child_idx < op.children.size(); child_idx++) {
+			ForwardedColumns child;
+			if (!FindForwardedColumns(*op.children[child_idx], child) || !child.cte_index.IsValid() ||
+			    (child_idx > 0 && child.cte_index != result.cte_index)) {
+				return false;
+			}
+			const auto child_bindings = op.children[child_idx]->GetColumnBindings();
+			column_binding_map_t<ProjectionIndex> forwarded;
+			for (auto column : ProjectionIndex::GetIndexes(setop.column_count)) {
+				const ColumnBinding output(setop.table_index, column);
+				auto entry = child.columns.find(child_bindings[column]);
+				if (entry == child.columns.end()) {
+					continue;
+				}
+				auto previous = result.columns.find(output);
+				if (child_idx == 0 || (previous != result.columns.end() && previous->second == entry->second)) {
+					forwarded.emplace(output, entry->second);
+				}
+			}
+			result.cte_index = child.cte_index;
+			result.columns = std::move(forwarded);
+		}
+		return true;
+	}
 	case LogicalOperatorType::LOGICAL_MATERIALIZED_CTE: {
 		auto &cte = op.Cast<LogicalMaterializedCTE>();
 		ForwardedColumns producer;
@@ -98,6 +127,8 @@ bool FindForwardedColumns(LogicalOperator &op, ForwardedColumns &result) {
 	case LogicalOperatorType::LOGICAL_ANY_JOIN:
 		switch (op.Cast<LogicalJoin>().join_type) {
 		case JoinType::INNER:
+		case JoinType::LEFT:
+		case JoinType::RIGHT:
 		case JoinType::SEMI:
 		case JoinType::ANTI:
 		case JoinType::RIGHT_SEMI:

@@ -81,10 +81,19 @@ struct RecursiveCTEKeyedProperties {
 
 struct RecursiveCTEReferenceInfo {
 	idx_t frontier_scans = 0;
+	idx_t filtered_frontier_scans = 0;
 	idx_t recurring_scans = 0;
 	idx_t exact_key_probes = 0;
 	idx_t partial_key_probes = 0;
 	idx_t direct_probe_work_units = 0;
+
+	idx_t FrontierReads() const {
+		static constexpr idx_t FILTERED_SCANS_PER_READ = 2;
+		if (filtered_frontier_scans == 0) {
+			return frontier_scans;
+		}
+		return frontier_scans - filtered_frontier_scans + 1 + (filtered_frontier_scans - 1) / FILTERED_SCANS_PER_READ;
+	}
 
 	bool HasReferences() const {
 		return frontier_scans > 0 || recurring_scans > 0 || exact_key_probes > 0 || partial_key_probes > 0;

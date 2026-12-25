@@ -19,9 +19,7 @@ public:
 		query::QuoteEscapeStyle escape_style = query::QuoteEscapeStyle::DOUBLE_QUOTE;
 		std::string table_scan_name;
 		//! Selects the per-type ORDER-key rewrites that make the remote sort
-		//! reproduce DuckDB's ordering (see TryBuildOrderByClause), and whether
-		//! LIMIT-bearing folds are allowed over filtered scans (see
-		//! LimitFoldUnsafe).
+		//! reproduce DuckDB's ordering (see TryBuildOrderByClause).
 		query::Dialect dialect = query::Dialect::Postgres;
 	};
 

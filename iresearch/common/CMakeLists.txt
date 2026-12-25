@@ -24,7 +24,6 @@ add_library_unity(
   box_renderer_context.cpp
   client_box_renderer_context.cpp
   column_data_collection_render_interface.cpp
-  cgroups.cpp
   column_index.cpp
   csv_writer.cpp
   compressed_file_system.cpp

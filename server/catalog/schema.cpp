@@ -371,8 +371,8 @@ Schema::Schema(duckdb::Catalog& catalog, duckdb::CreateSchemaInfo& info,
   : duckdb::SchemaCatalogEntry{catalog, info, parent, std::move(schema_info)},
     _sets{std::move(sets)} {
   if (!_sets) {
-    _sets = std::make_shared<SchemaSets>(catalog.IsCaseSensitive(),
-                                         catalog.Cast<BaseCatalog>().Oids());
+    auto& base = catalog.Cast<BaseCatalog>();
+    _sets = std::make_shared<SchemaSets>(base.IsCaseSensitive(), base.Oids());
   }
 }
 
@@ -459,7 +459,7 @@ std::vector<EntrySet*> Schema::SiblingSets(duckdb::CatalogType type) {
 duckdb::optional_ptr<duckdb::CatalogEntry> Schema::SiblingEntry(
   duckdb::CatalogTransaction transaction, duckdb::CatalogType type,
   const duckdb::Identifier& name, bool types) {
-  if (!catalog.IsCaseSensitive() || !IsRelation(type)) {
+  if (!catalog.IsSereneDBCatalog() || !IsRelation(type)) {
     return nullptr;
   }
   for (auto* set : SiblingSets(type)) {
@@ -489,7 +489,7 @@ void Schema::CheckRelationName(duckdb::CatalogTransaction transaction,
     ThrowEntryExists(
       type == duckdb::CatalogType::TYPE_ENTRY ? type : taken->type, entry_name);
   }
-  if (!catalog.IsCaseSensitive() || !IsRelation(type)) {
+  if (!catalog.IsSereneDBCatalog() || !IsRelation(type)) {
     return;
   }
   for (auto* set : SiblingSets(type)) {
@@ -502,7 +502,7 @@ void Schema::CheckRoutineName(
   const duckdb::Identifier& name,
   const std::vector<std::unique_ptr<duckdb::MacroFunction>>& overloads) {
   using enum duckdb::CatalogType;
-  if (!catalog.IsCaseSensitive() || Transactions::Get().Replaying()) {
+  if (!catalog.IsSereneDBCatalog() || Transactions::Get().Replaying()) {
     return;
   }
   SDB_IF_FAILURE("routine_signature_clash_unchecked") { return; }
@@ -1269,7 +1269,7 @@ void Schema::Own(duckdb::CatalogTransaction transaction,
   const auto& table_name = owner[owner.size() - 2];
   const auto schema_path = owned.ParentSchemaPath(transaction);
   const auto qualification = std::span{owner}.first(owner.size() - 2);
-  const duckdb::IdentifierEquality equals{catalog.IsCaseSensitive()};
+  const duckdb::IdentifierEquality equals{true};
   const bool with_catalog = qualification.size() > schema_path.size() &&
                             equals(qualification.front(), catalog.GetName());
   if (!qualification.empty() &&

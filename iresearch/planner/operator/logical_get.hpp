@@ -114,6 +114,7 @@ public:
 	bool TryGetStorageIndex(const ColumnIndex &column_index, StorageIndex &out_index) const;
 	void SetScanOrder(ClientContext &context, std::unique_ptr<RowGroupOrderOptions> options);
 	void SetPartitionsToScan(std::vector<idx_t> partition_indices);
+	bool FiltersBeforeLimit();
 
 	std::vector<TableIndex> GetTableIndex() const override;
 	//! Skips the serialization check in VerifyPlan

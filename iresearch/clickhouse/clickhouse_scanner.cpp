@@ -573,7 +573,7 @@ std::unique_ptr<FunctionData> BindExecute(ClientContext&,
     ClickHouseConnectionParams::Parse(input.inputs[0].GetValue<std::string>());
   bind->sql = TrimStatement(input.inputs[1].GetValue<std::string>());
   types.push_back(LogicalType::BOOLEAN);
-  names.emplace_back("Success");
+  names.emplace_back("success");
   return bind;
 }
 
@@ -581,7 +581,7 @@ std::unique_ptr<FunctionData> BindDone(ClientContext&, TableFunctionBindInput&,
                                        std::vector<LogicalType>& types,
                                        std::vector<Identifier>& names) {
   types.push_back(LogicalType::BOOLEAN);
-  names.emplace_back("Success");
+  names.emplace_back("success");
   return std::make_unique<TableFunctionData>();
 }
 

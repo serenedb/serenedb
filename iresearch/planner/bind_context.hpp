@@ -129,8 +129,6 @@ public:
 	//! Add an implicit join condition (e.g. USING (x))
 	void AddUsingBinding(UsingColumnSet &set);
 
-	void AddUsingBindingSet(std::unique_ptr<UsingColumnSet> set);
-
 	//! Returns any using column set for the given column name, or nullptr if there is none. On conflict (multiple using
 	//! column sets with the same name) throw an exception.
 	optional_ptr<UsingColumnSet> GetUsingBinding(const Identifier &column_name);
@@ -138,11 +136,9 @@ public:
 	optional_ptr<UsingColumnSet> GetUsingBinding(const Identifier &column_name, Binding &binding);
 	//! Erase a using binding from the set of using bindings
 	void RemoveUsingBinding(UsingColumnSet &set);
-	//! Transfer a using binding from one bind context to this bind context
-	void TransferUsingBinding(BindContext &current_context, optional_ptr<UsingColumnSet> current_set,
-	                          UsingColumnSet &new_set);
 
 	const Identifier &GetRegisteredColumnName(const Identifier &column_name);
+	std::vector<Identifier> OutputColumnNames();
 
 	//! Alias a set of column names for the specified table, using the original names if there are not enough aliases
 	//! specified.
@@ -173,26 +169,24 @@ private:
 	static std::string AmbiguityException(const BindingAlias &alias, const std::vector<std::reference_wrapper<Binding>> &bindings);
 
 public:
-	//! Starts a new top-level FROM item (the operands of an implicit, i.e. comma, cross join). `SELECT *`
-	//! expands one item at a time, so a USING column merged inside one item stays with that item.
-	void BeginFromItem() {
-		from_item_counter++;
-	}
 	bool CaseSensitiveColumns() const {
 		return case_sensitive_columns;
 	}
 
 private:
+	struct OutputItem {
+		optional_ptr<Binding> binding;
+		optional_ptr<UsingColumnSet> using_set;
+	};
+
 	Binder &binder;
 	bool case_sensitive_columns;
 	//! The list of bindings in insertion order
 	std::vector<std::unique_ptr<Binding>> bindings_list;
-	//! The FROM item each entry of bindings_list belongs to
-	std::vector<idx_t> binding_from_item;
-	idx_t from_item_counter = 0;
-	//! The set of columns used in USING join conditions, in USING clause order
-	InsertionOrderPreservingMap<reference_set_t<UsingColumnSet>, Identifier> using_columns {
-	    IdentifierHashFunction(true), IdentifierEquality(true)};
+	std::vector<OutputItem> output;
+	//! The set of columns used in USING join conditions
+	identifier_map_t<reference_set_t<UsingColumnSet>> using_columns {0, IdentifierHashFunction(true),
+	                                                                 IdentifierEquality(true)};
 	//! The set of CTE bindings
 	std::vector<std::unique_ptr<CTEBinding>> cte_bindings;
 };

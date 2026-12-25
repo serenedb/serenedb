@@ -115,6 +115,7 @@ void BindContext::AddUsingBinding(UsingColumnSet &set) {
 	for (auto &column : set.columns) {
 		using_columns[column.name].insert(set);
 	}
+	output.push_back({nullptr, &set});
 }
 
 optional_ptr<UsingColumnSet> BindContext::GetUsingBinding(const Identifier &column_name) {
@@ -177,14 +178,23 @@ void BindContext::RemoveUsingBinding(UsingColumnSet &set) {
 			using_columns.erase(entry);
 		}
 	}
+	std::erase_if(output, [&](const OutputItem &item) { return item.using_set.get() == &set; });
 }
 
-void BindContext::TransferUsingBinding(BindContext &current_context, optional_ptr<UsingColumnSet> current_set,
-                                       UsingColumnSet &new_set) {
-	AddUsingBinding(new_set);
-	if (current_set) {
-		current_context.RemoveUsingBinding(*current_set);
+std::vector<Identifier> BindContext::OutputColumnNames() {
+	std::vector<Identifier> result;
+	for (auto &item : output) {
+		if (item.using_set) {
+			result.push_back(item.using_set->columns.front().name);
+			continue;
+		}
+		for (auto &name : item.binding->GetColumnNames()) {
+			if (!GetUsingBinding(name, *item.binding)) {
+				result.push_back(name);
+			}
+		}
 	}
+	return result;
 }
 
 const Identifier &BindContext::GetRegisteredColumnName(const Identifier &column_name) {
@@ -567,89 +577,46 @@ void BindContext::GenerateAllColumnExpressions(StarExpression &expr,
 	if (expr.RelationName().empty()) {
 		require_from();
 		// SELECT * case
-		// PG convention: within one FROM item the USING columns come first, then the remaining columns in
-		// table order. Independent FROM items are expanded one after another, so two joins that happen to
-		// merge a column of the same name each keep their own copy of it -- `a NATURAL JOIN b, c NATURAL
-		// JOIN d` is a c a c, not a a c c. Group the bindings by which ones a USING set ties together and
-		// run the two passes inside each group.
-		std::vector<std::vector<std::reference_wrapper<Binding>>> binding_groups;
-		idx_t last_from_item = 0;
-		for (idx_t i = 0; i < bindings_list.size(); i++) {
-			auto from_item = i < binding_from_item.size() ? binding_from_item[i] : 0;
-			if (binding_groups.empty() || from_item != last_from_item) {
-				binding_groups.emplace_back();
-				last_from_item = from_item;
-			}
-			binding_groups.back().push_back(*bindings_list[i]);
-		}
-
-		reference_set_t<UsingColumnSet> handled_using_columns;
-		for (auto &group : binding_groups) {
-			// Pass 1: emit this group's USING columns first, in USING clause order (PG convention)
-			for (auto &using_column : using_columns) {
-				auto &column_name = using_column.first;
-				// Find the first binding of this group that has this USING column
-				BindingAlias first_alias;
-				optional_ptr<UsingColumnSet> using_binding_ptr;
-				for (auto &entry : group) {
-					auto candidate = GetUsingBinding(column_name, entry.get());
-					if (candidate && handled_using_columns.find(*candidate) == handled_using_columns.end()) {
-						first_alias = entry.get().GetBindingAlias();
-						using_binding_ptr = candidate;
-						break;
-					}
-				}
-				if (!using_binding_ptr) {
-					continue;
-				}
-				auto &using_binding = *using_binding_ptr;
-				QualifiedColumnName qualified_column(first_alias, column_name);
+		for (auto &item : output) {
+			if (item.using_set) {
+				auto &using_set = *item.using_set;
+				auto &first = using_set.columns.front();
+				QualifiedColumnName qualified_column(first.binding, first.name);
 				if (CheckExclusionList(expr, qualified_column, star_state)) {
-					handled_using_columns.insert(using_binding);
 					continue;
 				}
-				if (!using_binding.primary.binding.IsSet()) {
-					std::unique_ptr<ParsedExpression> coalesce =
-					    std::make_unique<OperatorExpression>(ExpressionType::OPERATOR_COALESCE);
-					for (auto &column : using_binding.columns) {
-						coalesce->Cast<OperatorExpression>().GetChildrenMutable().push_back(
+				std::unique_ptr<ParsedExpression> new_expr;
+				if (using_set.primary.binding.IsSet()) {
+					new_expr = std::make_unique<ColumnRefExpression>(using_set.primary.name, using_set.primary.binding);
+				} else {
+					auto coalesce = std::make_unique<OperatorExpression>(ExpressionType::OPERATOR_COALESCE);
+					for (auto &column : using_set.columns) {
+						coalesce->GetChildrenMutable().push_back(
 						    std::make_unique<ColumnRefExpression>(column.name, column.binding));
 					}
-					coalesce->SetAlias(column_name);
-					if (HandleRename(expr, qualified_column, coalesce, star_state)) {
-						new_select_list.push_back(std::move(coalesce));
-					}
-				} else {
-					std::unique_ptr<ParsedExpression> new_expr = std::make_unique<ColumnRefExpression>(
-					    using_binding.primary.name, using_binding.primary.binding);
-					if (HandleRename(expr, qualified_column, new_expr, star_state)) {
-						new_select_list.push_back(std::move(new_expr));
-					}
+					coalesce->SetAlias(first.name);
+					new_expr = std::move(coalesce);
 				}
-				handled_using_columns.insert(using_binding);
+				if (HandleRename(expr, qualified_column, new_expr, star_state)) {
+					new_select_list.push_back(std::move(new_expr));
+				}
+				continue;
 			}
-
-			// Pass 2: emit this group's non-USING columns in table order
-			for (auto &entry : group) {
-				auto &binding = entry.get();
-				auto &column_names = binding.GetColumnNames();
-				auto &binding_alias = binding.GetBindingAlias();
-				for (auto &column_name : column_names) {
-					star_state.candidate_columns.push_back(column_name);
-					QualifiedColumnName qualified_column(binding_alias, column_name);
-					if (CheckExclusionList(expr, qualified_column, star_state)) {
-						continue;
-					}
-					// skip USING columns (already emitted in pass 1)
-					auto using_binding_ptr = GetUsingBinding(column_name, binding);
-					if (using_binding_ptr) {
-						continue;
-					}
-					auto new_expr = CreateColumnReference(binding_alias, column_name,
-					                                      ColumnBindType::DO_NOT_EXPAND_GENERATED_COLUMNS);
-					if (HandleRename(expr, qualified_column, new_expr, star_state)) {
-						new_select_list.push_back(std::move(new_expr));
-					}
+			auto &binding = *item.binding;
+			auto &binding_alias = binding.GetBindingAlias();
+			for (auto &column_name : binding.GetColumnNames()) {
+				star_state.candidate_columns.push_back(column_name);
+				QualifiedColumnName qualified_column(binding_alias, column_name);
+				if (CheckExclusionList(expr, qualified_column, star_state)) {
+					continue;
+				}
+				if (GetUsingBinding(column_name, binding)) {
+					continue;
+				}
+				auto new_expr = CreateColumnReference(binding_alias, column_name,
+				                                      ColumnBindType::DO_NOT_EXPAND_GENERATED_COLUMNS);
+				if (HandleRename(expr, qualified_column, new_expr, star_state)) {
+					new_select_list.push_back(std::move(new_expr));
 				}
 			}
 		}
@@ -763,7 +730,7 @@ void BindContext::GetTypesAndNames(std::vector<Identifier> &result_names, std::v
 }
 
 void BindContext::AddBinding(std::unique_ptr<Binding> binding) {
-	binding_from_item.push_back(from_item_counter);
+	output.push_back({binding.get(), nullptr});
 	bindings_list.push_back(std::move(binding));
 }
 
@@ -897,9 +864,8 @@ optional_ptr<CTEBinding> BindContext::GetCTEBinding(const BindingAlias &ctename)
 }
 
 void BindContext::AddContext(BindContext other) {
-	for (auto &binding : other.bindings_list) {
-		AddBinding(std::move(binding));
-	}
+	std::ranges::move(other.bindings_list, std::back_inserter(bindings_list));
+	output.insert(output.end(), other.output.begin(), other.output.end());
 	for (auto &entry : other.using_columns) {
 		for (auto &alias : entry.second) {
 			using_columns[entry.first].insert(alias);
@@ -917,23 +883,26 @@ std::vector<BindingAlias> BindContext::GetBindingAliases() {
 
 void BindContext::RemoveContext(const std::vector<BindingAlias> &aliases) {
 	for (auto &alias : aliases) {
-		// remove the binding from any USING columns
-		std::vector<Identifier> removed_using_columns;
-		for (auto &using_sets : using_columns) {
-			for (auto &using_set_ref : using_sets.second) {
-				auto &using_set = using_set_ref.get();
-				std::erase_if(using_set.columns, [&](const UsingColumn &column) { return column.binding == alias; });
-				if (using_set.columns.empty() || using_set.primary.binding == alias) {
-					// if the using column is no longer referred to - remove it entirely
-					removed_using_columns.push_back(using_sets.first);
-				}
+		const auto of_alias = [&](const UsingColumn &column) {
+			return column.binding == alias;
+		};
+		std::vector<std::reference_wrapper<UsingColumnSet>> using_sets;
+		for (auto &item : output) {
+			if (item.using_set) {
+				using_sets.push_back(*item.using_set);
 			}
 		}
-		for (auto &removed_col : removed_using_columns) {
-			using_columns.erase(removed_col);
+		for (UsingColumnSet &using_set : using_sets) {
+			if (of_alias(using_set.primary) || absl::c_all_of(using_set.columns, of_alias)) {
+				// if the using column is no longer referred to - remove it entirely
+				RemoveUsingBinding(using_set);
+			} else {
+				std::erase_if(using_set.columns, of_alias);
+			}
 		}
 
 		// remove the binding from the list of bindings
+		std::erase_if(output, [&](OutputItem &item) { return item.binding && item.binding->GetBindingAlias() == alias; });
 		std::erase_if(bindings_list, [&](std::unique_ptr<Binding> &x) { return x->GetBindingAlias() == alias; });
 	}
 }

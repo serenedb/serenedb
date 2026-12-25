@@ -234,19 +234,10 @@ BoundStatement Binder::Bind(JoinRef &ref) {
 	switch (ref.ref_type) {
 	case JoinRefType::NATURAL: {
 		// natural join, figure out which column names are present in both sides of the join
-		// first bind the left hand side and get a list of all the tables and column names
-		// Use a vector to preserve left-table column order (PG convention)
 		const IdentifierEquality same_name(true);
 		identifier_set_t lhs_columns_seen(0, IdentifierHashFunction(true), same_name);
-		std::vector<Identifier> lhs_columns;
-		auto &lhs_binding_list = left_binder.bind_context.GetBindingsList();
-		for (auto &binding : lhs_binding_list) {
-			for (auto &column_name : binding->GetColumnNames()) {
-				if (lhs_columns_seen.insert(column_name).second) {
-					lhs_columns.push_back(column_name);
-				}
-			}
-		}
+		auto lhs_columns = left_binder.bind_context.OutputColumnNames();
+		std::erase_if(lhs_columns, [&](const Identifier &name) { return !lhs_columns_seen.insert(name).second; });
 		// now bind the rhs -- iterate in left-table column order
 		for (auto &column_name : lhs_columns) {
 			auto right_using_binding = right_binder.bind_context.GetUsingBinding(column_name);
@@ -327,8 +318,13 @@ BoundStatement Binder::Bind(JoinRef &ref) {
 			AddUsingBindings(*set, left_using_binding, left_column);
 			AddUsingBindings(*set, right_using_binding, right_column);
 			SetPrimaryBinding(*set, result->type, left_column, right_column);
-			bind_context.TransferUsingBinding(left_binder.bind_context, left_using_binding, *set);
-			bind_context.TransferUsingBinding(right_binder.bind_context, right_using_binding, *set);
+			bind_context.AddUsingBinding(*set);
+			if (left_using_binding) {
+				left_binder.bind_context.RemoveUsingBinding(*left_using_binding);
+			}
+			if (right_using_binding) {
+				right_binder.bind_context.RemoveUsingBinding(*right_using_binding);
+			}
 			AddUsingBindingSet(std::move(set));
 		}
 	}
@@ -348,11 +344,6 @@ BoundStatement Binder::Bind(JoinRef &ref) {
 	auto right_bindings = right_binder.bind_context.GetBindingAliases();
 	auto left_bindings = left_binder.bind_context.GetBindingAliases();
 	bind_context.AddContext(std::move(left_binder.bind_context));
-	if (ref.is_implicit) {
-		// a comma in the FROM list: what follows is a new top-level FROM item, which `SELECT *` expands
-		// on its own (see BindContext::BeginFromItem)
-		bind_context.BeginFromItem();
-	}
 	bind_context.AddContext(std::move(right_binder.bind_context));
 	if (ref.condition) {
 		WhereBinder condition_binder(*this, context);

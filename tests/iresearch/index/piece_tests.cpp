@@ -713,7 +713,7 @@ TEST(PieceTest, FuzzyWalksFindWhatWholeTermsMatch) {
   }
   ReplayStream stream;
   stream.Reset(&tokens);
-  ::tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
+  ::tests::IndexDir dir{TestEnv::MemoryRoot()};
   auto trx = dir.Session();
   trx.SetHot(1);
   {

@@ -18,7 +18,7 @@ DropTrigger <- 'TRIGGER' IfExists? TriggerName 'ON' BaseTableName
 DropJob <- 'JOB' IfExists? List(QualifiedName)
 
 DropTable <- TableOrView IfExists? List(BaseTableName)
-DropTableFunction <- CommentMacroTable IfExists? List(QualifiedName)
+DropTableFunction <- CommentMacroTable IfExists? List(RoutineSignature)
 DropFunction <- FunctionTypeMacro IfExists? List(DropFunctionItem)
 DropFunctionItem <- FunctionIdentifier FuncArgSignature?
 DropSchema <- 'SCHEMA' IfExists? List(QualifiedName)

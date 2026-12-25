@@ -265,50 +265,6 @@ std::unique_ptr<LogicalOperator> Binder::ResolveInputProjection(LogicalInsert &i
 }
 
 void DoUpdateSetQualify(std::unique_ptr<ParsedExpression> &expr, const std::string &table_name,
-                        std::vector<identifier_set_t> &lambda_params);
-
-void DoUpdateSetQualifyInLambda(FunctionExpression &function, const std::string &table_name,
-                                std::vector<identifier_set_t> &lambda_params) {
-	for (auto &child : function.GetArgumentsMutable()) {
-		if (child.GetExpression().GetExpressionClass() != ExpressionClass::LAMBDA) {
-			DoUpdateSetQualify(child.GetExpressionMutable(), table_name, lambda_params);
-			continue;
-		}
-
-		// Special-handling for LHS lambda parameters.
-		// We do not qualify them, and we add them to the lambda_params vector.
-		auto &lambda_expr = child.GetExpressionMutable()->Cast<LambdaExpression>();
-		std::string error_message;
-		auto column_ref_expressions = lambda_expr.ExtractColumnRefExpressions(error_message);
-
-		if (!error_message.empty()) {
-			// Possibly a JSON function, qualify both LHS and RHS.
-			ParsedExpressionIterator::EnumerateChildren(
-			    *lambda_expr.LeftMutable(),
-			    [&](std::unique_ptr<ParsedExpression> &child) { DoUpdateSetQualify(child, table_name, lambda_params); });
-			ParsedExpressionIterator::EnumerateChildren(
-			    *lambda_expr.RightMutable(),
-			    [&](std::unique_ptr<ParsedExpression> &child) { DoUpdateSetQualify(child, table_name, lambda_params); });
-			continue;
-		}
-
-		// Push the lambda parameter names of this level.
-		lambda_params.emplace_back();
-		for (const auto &column_ref_expr : column_ref_expressions) {
-			const auto &column_ref = column_ref_expr.get().Cast<ColumnRefExpression>();
-			lambda_params.back().emplace(column_ref.GetName());
-		}
-
-		// Only qualify in the RHS of the expression.
-		ParsedExpressionIterator::EnumerateChildren(
-		    *lambda_expr.RightMutable(),
-		    [&](std::unique_ptr<ParsedExpression> &child) { DoUpdateSetQualify(child, table_name, lambda_params); });
-
-		lambda_params.pop_back();
-	}
-}
-
-void DoUpdateSetQualify(std::unique_ptr<ParsedExpression> &expr, const std::string &table_name,
                         std::vector<identifier_set_t> &lambda_params) {
 	// We avoid ambiguity with EXCLUDED columns by qualifying all column references.
 	switch (expr->GetExpressionClass()) {
@@ -327,13 +283,12 @@ void DoUpdateSetQualify(std::unique_ptr<ParsedExpression> &expr, const std::stri
 		expr = std::make_unique<ColumnRefExpression>(col_ref.GetColumnName(), Identifier(table_name));
 		return;
 	}
-	case ExpressionClass::FUNCTION: {
-		// Special-handling for lambdas, which are inside function expressions.
-		auto &function = expr->Cast<FunctionExpression>();
-		if (function.IsLambdaFunction()) {
-			return DoUpdateSetQualifyInLambda(function, table_name, lambda_params);
-		}
-		break;
+	case ExpressionClass::LAMBDA: {
+		auto &lambda = expr->Cast<LambdaExpression>();
+		lambda_params.push_back(lambda.ParameterNames());
+		DoUpdateSetQualify(lambda.RightMutable(), table_name, lambda_params);
+		lambda_params.pop_back();
+		return;
 	}
 	case ExpressionClass::SUBQUERY: {
 		throw BinderException("DO UPDATE SET clause cannot contain a subquery");
@@ -631,8 +586,6 @@ std::unique_ptr<MergeIntoStatement> Binder::GenerateMergeInto(InsertQueryNode &n
 	const auto unknown = [&](const ColumnDefinition &column) {
 		return omitted(column) && column.Category() == TableColumnType::REMOTE_DEFAULT;
 	};
-	// set up the columns on which to join
-	std::vector<std::vector<Identifier>> all_distinct_on_columns;
 	if (on_conflict_info.indexed_columns.empty()) {
 		if (arbiters.empty()) {
 			throw BinderException("There are no UNIQUE/PRIMARY KEY constraints that refer to this table, specify ON "
@@ -651,7 +604,8 @@ std::unique_ptr<MergeIntoStatement> Binder::GenerateMergeInto(InsertQueryNode &n
 			if (!key.contains(column.Physical().index) || !omitted(column)) {
 				continue;
 			}
-			if (unknown(column) && column.DefaultSQL().IsNull()) {
+			if (unknown(column) && column.DefaultSQL().IsNull() &&
+			    !table.catalog.Supports(RemoteCapability::UNIQUE_KEYS)) {
 				throw BinderException("ON CONFLICT cannot check the key column \"%s\": the INSERT leaves it to the "
 				                      "default of an attached table",
 				                      column.Name().GetIdentifierName());
@@ -664,7 +618,6 @@ std::unique_ptr<MergeIntoStatement> Binder::GenerateMergeInto(InsertQueryNode &n
 		std::vector<std::unique_ptr<ParsedExpression>> join_conditions;
 		for (auto &indexed_columns : arbiters) {
 			std::vector<std::unique_ptr<ParsedExpression>> and_children;
-			std::vector<Identifier> distinct_on_columns;
 			for (auto &column : columns.Physical()) {
 				if (!indexed_columns.count(column.Physical().index)) {
 					continue;
@@ -677,10 +630,6 @@ std::unique_ptr<MergeIntoStatement> Binder::GenerateMergeInto(InsertQueryNode &n
 				auto new_condition =
 				    std::make_unique<ComparisonExpression>(ExpressionType::COMPARE_EQUAL, std::move(lhs), std::move(rhs));
 				and_children.push_back(std::move(new_condition));
-				distinct_on_columns.emplace_back(column.Name());
-			}
-			if (!per_row) {
-				all_distinct_on_columns.push_back(std::move(distinct_on_columns));
 			}
 			join_conditions.push_back(ConjunctionExpression::Conjoin(std::move(and_children)));
 		}
@@ -697,9 +646,6 @@ std::unique_ptr<MergeIntoStatement> Binder::GenerateMergeInto(InsertQueryNode &n
 		}
 		merge_into->node->join_condition = std::move(join_condition);
 	} else {
-		if (!per_row && !arbiters.empty()) {
-			all_distinct_on_columns.emplace_back(on_conflict_info.indexed_columns);
-		}
 		merge_into->node->using_columns = on_conflict_info.indexed_columns;
 	}
 
@@ -750,12 +696,17 @@ std::unique_ptr<MergeIntoStatement> Binder::GenerateMergeInto(InsertQueryNode &n
 		}
 	}
 	// push DISTINCT ON(unique_columns)
-	for (auto &distinct_on_columns : all_distinct_on_columns) {
+	if (per_row) {
+		arbiters.clear();
+	}
+	for (auto &key : arbiters) {
 		auto distinct_stmt = std::make_unique<SelectStatement>();
 		auto select_node = std::make_unique<SelectNode>();
 		auto distinct = std::make_unique<DistinctModifier>();
-		for (auto &col : distinct_on_columns) {
-			distinct->distinct_on_targets.push_back(ProposedValue(columns.GetColumn(col), true));
+		for (auto &column : columns.Physical()) {
+			if (key.contains(column.Physical().index)) {
+				distinct->distinct_on_targets.push_back(ProposedValue(column, true));
+			}
 		}
 		select_node->modifiers.push_back(std::move(distinct));
 		select_node->select_list.push_back(std::make_unique<StarExpression>());

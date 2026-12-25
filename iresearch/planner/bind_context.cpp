@@ -229,17 +229,17 @@ std::unique_ptr<ParsedExpression> BindContext::CreateColumnReference(const Bindi
                                                                 ColumnBindType bind_type) {
 	ErrorData error;
 	// emit the full (possibly nested) schema path so the produced reference is unambiguous
+	const auto schema_path = table_alias.GetSchemaPath();
 	std::vector<Identifier> names;
+	names.reserve(schema_path.size() + 3);
 	if (!table_alias.GetCatalog().empty()) {
 		names.push_back(table_alias.GetCatalog());
 	}
-	for (auto &schema : table_alias.GetSchemaPath()) {
-		names.push_back(schema);
-	}
+	names.insert(names.end(), schema_path.begin(), schema_path.end());
 	names.push_back(table_alias.GetAlias());
 	names.push_back(column_name);
 
-	auto result = std::make_unique<ColumnRefExpression>(names);
+	auto result = std::make_unique<ColumnRefExpression>(std::move(names));
 	auto binding = GetBinding(table_alias, column_name, error);
 	if (!binding) {
 		return std::move(result);
@@ -431,9 +431,11 @@ Identifier BindContext::GetColumnDisplayName(ColumnRefExpression &colref) {
 		}
 		return matches.empty() ? nullptr : &matches.front().get();
 	});
-	column_t column_index;
-	if (!is_table || !binding->TryGetBindingIndex(column_name, column_index) ||
-	    column_index >= binding->GetColumnCount() ||
+	if (!is_table) {
+		return column_name;
+	}
+	const auto column_index = binding->GetBindingIndex(column_name);
+	if (column_index >= binding->GetColumnCount() ||
 	    binding->GetColumnNames()[column_index].GetIdentifierName() != column_name.GetIdentifierName()) {
 		return column_name;
 	}

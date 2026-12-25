@@ -133,10 +133,10 @@ class TestMapping final : public duckdb::MemoryMappedFile {
 
 class MappedBlocks final : public duckdb::InMemoryBlockManager {
  public:
-  MappedBlocks(DatabaseInstance& db, BufferManager& buffers)
+  explicit MappedBlocks(BufferManager& buffers)
     : InMemoryBlockManager{buffers, DEFAULT_BLOCK_ALLOC_SIZE,
                            Storage::DEFAULT_BLOCK_HEADER_SIZE},
-      _allocator{duckdb::BlockAllocator::Get(db)},
+      _allocator{duckdb::BlockAllocator::Get()},
       _bytes{
         std::make_unique_for_overwrite<data_t[]>(DEFAULT_BLOCK_ALLOC_SIZE)},
       _mapping{_bytes.get(), DEFAULT_BLOCK_ALLOC_SIZE} {}
@@ -374,7 +374,7 @@ TEST_F(BufferManagerPinsTest, OwnerReleaseRacesWithUnpinWithoutLeakingMemory) {
 TEST_F(BufferManagerPinsTest, EvictionAtTheLimitFreesOwnedMemory) {
   auto db = tests::NewInstance();
   auto& buffers = BufferManager::GetBufferManager(*db.instance);
-  MappedBlocks blocks{*db.instance, buffers};
+  MappedBlocks blocks{buffers};
   // RegisterBlock now requires the allocation size even for a zero-charge
   // mapping.
   auto mapped = blocks.RegisterBlock(0, blocks.GetBlockAllocSize());

@@ -6,8 +6,7 @@ namespace duckdb {
 
 DefaultGenerator::DefaultGenerator(Catalog &catalog) : catalog(catalog), created_all_entries(false) {
 }
-DefaultGenerator::~DefaultGenerator() {
-}
+DefaultGenerator::~DefaultGenerator() = default;
 
 std::unique_ptr<CatalogEntry> DefaultGenerator::CreateDefaultEntry(ClientContext &context, const Identifier &entry_name) {
 	throw InternalException("CreateDefaultEntry with ClientContext called but not supported in this generator");

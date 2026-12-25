@@ -311,7 +311,7 @@ SecretMatch SecretManager::LookupSecret(CatalogTransaction transaction, const st
 	}
 	InitializeSecrets(transaction);
 
-	int64_t best_match_score = NumericLimits<int64_t>::Minimum();
+	int64_t best_match_score = std::numeric_limits<int64_t>::min();
 	std::unique_ptr<SecretEntry> best_match = nullptr;
 	if (auto transaction_storage = GetTransactionSecretStorage(transaction)) {
 		auto match = transaction_storage->LookupSecret(path, absl::AsciiStrToLower(type), &transaction);

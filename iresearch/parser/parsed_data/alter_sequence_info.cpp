@@ -11,8 +11,7 @@ AlterSequenceInfo::AlterSequenceInfo(AlterSequenceType type, const AlterEntryDat
     : AlterInfo(AlterType::ALTER_SEQUENCE, data.GetQualifiedName(), data.if_not_found), alter_sequence_type(type) {
 }
 
-AlterSequenceInfo::~AlterSequenceInfo() {
-}
+AlterSequenceInfo::~AlterSequenceInfo() = default;
 
 CatalogType AlterSequenceInfo::GetCatalogType() const {
 	return CatalogType::SEQUENCE_ENTRY;
@@ -32,7 +31,7 @@ std::unique_ptr<AlterInfo> RestartSequenceInfo::Copy() const {
 }
 
 std::string RestartSequenceInfo::ToString() const {
-	const auto name = GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA);
+	const auto name = GetQualifiedName().ToString();
 	if (!restart_with) {
 		return absl::StrCat("ALTER SEQUENCE ", name, " RESTART;");
 	}

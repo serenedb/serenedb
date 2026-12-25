@@ -38,7 +38,7 @@
 #include "iresearch/planner/operator/logical_projection.hpp"
 #include "iresearch/planner/expression_binder/table_function_binder.hpp"
 #include "iresearch/planner/bound_result_modifier.hpp"
-#include "iresearch/common/algorithm.hpp"
+#include <algorithm>
 
 #include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
@@ -828,18 +828,19 @@ std::vector<Value> BindCopyOption(ClientContext &context, TableFunctionBinder &o
 			return result;
 		}
 	}
-	const bool is_partition_by = name == "partition_by";
+	static const identifier_set_t column_options {"partition_by", "force_quote", "force_not_null", "force_null"};
+	const bool names_columns = column_options.contains(name);
 
-	if (is_partition_by) {
-		//! When binding the 'partition_by' option, we don't want to resolve a column reference to a SQLValueFunction
-		//! (like 'user')
+	if (names_columns) {
+		//! When binding an option that names columns, we don't want to resolve a column reference to a
+		//! SQLValueFunction (like 'user')
 		option_binder.DisableSQLValueFunctions();
 	}
 	auto bound_expr = option_binder.Bind(expr);
 	if (bound_expr->HasParameter()) {
 		throw ParameterNotResolvedException();
 	}
-	if (is_partition_by) {
+	if (names_columns) {
 		option_binder.EnableSQLValueFunctions();
 	}
 

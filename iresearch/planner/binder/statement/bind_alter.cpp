@@ -394,12 +394,10 @@ std::unique_ptr<LogicalOperator> Binder::BindAlter(std::unique_ptr<AlterInfo> &i
 		}
 	} else if (info->GetNewName() && (info->GetCatalogType() == CatalogType::TABLE_ENTRY ||
 	                                  info->GetCatalogType() == CatalogType::INDEX_ENTRY)) {
-		auto &target_catalog = Catalog::GetCatalog(context, info->GetQualifiedName().Catalog());
-		const bool rename_spans_tables_and_indexes = target_catalog.Compatibility() == SqlCompatibility::POSTGRES;
 		const auto declared = info->GetCatalogType();
 		const auto other = declared == CatalogType::TABLE_ENTRY ? CatalogType::INDEX_ENTRY : CatalogType::TABLE_ENTRY;
 		entry = lookup(declared, OnEntryNotFound::RETURN_NULL);
-		if (!entry && rename_spans_tables_and_indexes) {
+		if (!entry) {
 			entry = lookup(other, OnEntryNotFound::RETURN_NULL);
 			if (entry) {
 				auto data = info->GetAlterEntryData();
@@ -472,7 +470,7 @@ std::unique_ptr<LogicalOperator> Binder::BindAlter(std::unique_ptr<AlterInfo> &i
 	type_binder->SetSearchPath(entry->ParentSchema(context));
 
 	BindAlterTypes(*type_binder, *info, &catalog);
-	if (catalog.Compatibility() == SqlCompatibility::POSTGRES) {
+	if (catalog.IsSereneDBCatalog()) {
 		auto &schema = entry->ParentSchema(context);
 		QualifyAlterUserFunctions(*this, schema, *info);
 		if (info->type == AlterType::SET_SCHEMA && entry->type == CatalogType::TABLE_ENTRY) {

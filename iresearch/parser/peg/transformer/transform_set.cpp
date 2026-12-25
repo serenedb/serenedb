@@ -174,6 +174,11 @@ PEGTransformerFactory::TransformSetStatement(PEGTransformer &transformer,
 	return std::move(set_assignment_or_time_zone);
 }
 
+std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformVariableAssignment(
+    PEGTransformer &transformer, const Identifier &identifier, std::unique_ptr<ParsedExpression> expression) {
+	return std::make_unique<SetVariableStatement>(identifier, std::move(expression), SetScope::VARIABLE);
+}
+
 std::unique_ptr<SetStatement> PEGTransformerFactory::TransformSetSchema(PEGTransformer &transformer,
                                                                    const std::optional<SetScope> &setting_scope,
                                                                    const std::string &string_literal) {

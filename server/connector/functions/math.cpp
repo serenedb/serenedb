@@ -29,7 +29,6 @@
 #include <cmath>
 #include <cstdint>
 #include <iresearch/catalog/catalog_entry/scalar_function_catalog_entry.hpp>
-#include <iresearch/common/enums/date_part_specifier.hpp>
 #include <iresearch/common/operator/add.hpp>
 #include <iresearch/common/operator/comparison_operators.hpp>
 #include <iresearch/common/operator/multiply.hpp>
@@ -44,6 +43,7 @@
 #include <iresearch/common/vector/vector_writer.hpp>
 #include <iresearch/common/vector_operations/generic_executor.hpp>
 #include <iresearch/common/vector_operations/ternary_executor.hpp>
+#include <iresearch/core_functions/scalar/date_part_reader.hpp>
 #include <iresearch/execution/expression_executor.hpp>
 #include <iresearch/execution/expression_executor_state.hpp>
 #include <iresearch/function/built_in_functions.hpp>
@@ -896,22 +896,18 @@ void DateTruncInZoneFunction(duckdb::DataChunk& args,
                              duckdb::Vector& result) {
   auto& zones = duckdb::ExecuteFunctionState::GetFunctionState(state)
                   ->Cast<duckdb::ICUDateFunc::CalendarCacheState>();
-  auto calendar = SessionCalendar(state);
+  duckdb::DatePartReader parts;
   duckdb::TernaryExecutor::Execute<duckdb::string_t, duckdb::timestamp_tz_t,
                                    duckdb::string_t, duckdb::timestamp_tz_t>(
     args.data[0], args.data[1], args.data[2], result,
-    [&](duckdb::string_t part, duckdb::timestamp_tz_t instant,
-        duckdb::string_t name) {
+    [&](duckdb::string_t name, duckdb::timestamp_tz_t instant,
+        duckdb::string_t zone) {
       if (!instant.IsFinite()) {
         return instant;
       }
-      const auto truncate = duckdb::ICUDateFunc::TruncationFactory(
-        duckdb::GetDatePartSpecifier(part.AsView()));
-      zones.SetTimeZone(calendar.GetCalendar(), name);
-      auto micros =
-        duckdb::ICUDateFunc::SetTime(calendar.GetCalendar(), instant);
-      truncate(calendar.GetCalendar(), micros);
-      return duckdb::ICUDateFunc::GetTimeUnsafe(calendar.GetCalendar(), micros);
+      const auto part = parts.Read(name);
+      return duckdb::ICUDateFunc::Truncate(
+        zones.GetZone(zone), zones.GetCalendar(zone), part, instant);
     });
 }
 

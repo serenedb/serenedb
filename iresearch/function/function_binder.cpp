@@ -1166,7 +1166,6 @@ std::unique_ptr<Expression> FunctionBinder::BindScalarFunction(const ScalarFunct
 			}
 		}
 	}
-	const auto declared_result = DeclaredType(context, bound_function.GetReturnType());
 	std::unique_ptr<Expression> result;
 	try {
 		result = BindScalarFunction(std::move(selected_function), std::move(regular_args), std::move(keyword_args),
@@ -1175,7 +1174,7 @@ std::unique_ptr<Expression> FunctionBinder::BindScalarFunction(const ScalarFunct
 		if (!TryAssumeResultType(this->binder)) {
 			throw;
 		}
-		return ResultParameter(func.name, declared_result);
+		return ResultParameter(func.name, DeclaredType(context, bound_function.GetReturnType()));
 	}
 	if (probe_nulls && keep_arguments) {
 		FoldConstantInputs(context, *result, false);
@@ -1913,7 +1912,6 @@ FunctionBinder::BindAggregateFunction(const AggregateFunctionCatalogEntry &func,
 	// now that the overload is fixed, split the arguments into their final positional/named children
 	auto [regular_args, keyword_args] = SplitArguments(std::move(arguments));
 
-	const auto declared_result = DeclaredType(context, bound_function->GetReturnType());
 	try {
 		return BindAggregateFunction(bound_function, std::move(regular_args), std::move(keyword_args),
 		                             std::move(filter), aggr_type);
@@ -1923,7 +1921,7 @@ FunctionBinder::BindAggregateFunction(const AggregateFunctionCatalogEntry &func,
 		}
 	}
 	BoundAggregateFunction unresolved(std::move(bound_function));
-	unresolved.SetReturnType(declared_result);
+	unresolved.SetReturnType(DeclaredType(context, unresolved.GetReturnType()));
 	return std::make_unique<BoundAggregateExpression>(std::move(unresolved), std::vector<std::unique_ptr<Expression>>(),
 	                                                  nullptr, nullptr, aggr_type);
 }

@@ -47,6 +47,7 @@ static bool TryLimitGroups(ClientContext &context, PhysicalOperator &plan, const
 	auto &data = aggregate->grouped_aggregate_data;
 	GroupLimit group_limit;
 	group_limit.limit = limit;
+	group_limit.input_rows = aggregate->children[0].get().estimated_cardinality;
 	for (auto &order : op.orders) {
 		if (order.expression->GetExpressionType() != ExpressionType::BOUND_REF) {
 			return false;
@@ -60,7 +61,7 @@ static bool TryLimitGroups(ClientContext &context, PhysicalOperator &plan, const
 	}
 	const auto filters_scan = data.group_limit.FilterColumn() == group_limit.columns[0];
 	if (group_limit.LeadsByGroup(data.groups.size()) && !filters_scan &&
-	    !GroupedAggregateData::LimitCutsGroups(context, limit, aggregate->estimated_cardinality)) {
+	    !GroupedAggregateData::TopCutsGroups(context, limit, aggregate->estimated_cardinality)) {
 		return false;
 	}
 	if (filters_scan) {

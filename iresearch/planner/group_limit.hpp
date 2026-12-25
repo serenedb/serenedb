@@ -23,6 +23,8 @@ struct GroupLimit {
 	std::shared_ptr<DynamicFilterData> filter;
 	idx_t filter_column = 0;
 	bool by_hash = false;
+	bool stays_above = false;
+	optional_idx split_column;
 	idx_t input_rows = 0;
 
 	void AddColumn(idx_t column, OrderType order_type, OrderByNullType null_type) {
@@ -37,6 +39,9 @@ struct GroupLimit {
 		};
 		absl::c_for_each(columns, move_up);
 		move_up(filter_column);
+		if (split_column.IsValid()) {
+			split_column = split_column.GetIndex() - (split_column.GetIndex() > group);
+		}
 	}
 	bool LeadsByGroup(idx_t group_count) const {
 		return by_hash || (!columns.empty() && columns[0] < group_count);

@@ -595,7 +595,7 @@ idx_t RadixHTConfig::SinkRadixBitsTarget(const idx_t width) const {
 bool RadixHTConfig::GrowsTables() const {
 	const auto &op = sink.radix_ht.op;
 	return sink.number_of_threads <= GROW_STRATEGY_THREAD_THRESHOLD ||
-	       (op.StopsAtLimit() && op.group_limit.limit.GetIndex() <= GroupedAggregateData::MAXIMUM_UNPARTITIONED_GROUPS);
+	       (op.StopsAtLimit() && op.group_limit.limit.GetIndex() <= STANDARD_VECTOR_SIZE);
 }
 
 idx_t RadixHTConfig::SinkCapacity() const {
@@ -823,16 +823,31 @@ void DecideAdaptation(RadixHTGlobalSinkState &gstate, RadixHTLocalSinkState &lst
 	}
 }
 
-static bool GrowForLimit(const RadixHTGlobalSinkState &gstate, RadixHTLocalSinkState &lstate) {
+static double EstimateGroups(const RadixHTLocalSinkState &lstate, const irs::DistinctSeen &full, const double most) {
+	return irs::RareValues(lstate.half_full, full, std::max(full.distinct, most));
+}
+
+static bool LimitCutsFewGroups(const RadixHTGlobalSinkState &gstate, const RadixHTLocalSinkState &lstate,
+                               const irs::DistinctSeen &full) {
+	static constexpr double MOST_PART_KEPT = 2. / 3;
+	const auto limit = static_cast<double>(gstate.group_bound->limit);
+	const auto rows = static_cast<double>(gstate.radix_ht.op.group_limit.input_rows);
+	auto groups = EstimateGroups(lstate, full, 2 * limit);
+	if (rows > full.draws * static_cast<double>(gstate.number_of_threads)) {
+		groups = std::min(groups, rows * full.distinct / full.draws);
+	}
+	return limit > MOST_PART_KEPT * groups;
+}
+
+static bool GrowForLimit(const RadixHTGlobalSinkState &gstate, RadixHTLocalSinkState &lstate,
+                         const irs::DistinctSeen &full) {
 	static constexpr double LEAST_ROWS_PER_GROUP = 4;
 	if (!lstate.first_groups || !lstate.first_groups->Shares() || lstate.table_count != 1) {
 		return false;
 	}
 	auto &ht = *lstate.ht;
 	const auto most_groups = irs::SharedGroups::MostGroups(gstate.first_groups->Most(), gstate.number_of_threads);
-	const irs::DistinctSeen full {static_cast<double>(ht.Count()), static_cast<double>(ht.GetSinkCount())};
-	const auto groups =
-	    irs::RareValues(lstate.half_full, full, std::max(full.distinct, static_cast<double>(most_groups)));
+	const auto groups = EstimateGroups(lstate, full, static_cast<double>(most_groups));
 	const auto rows_of_rare = std::min(full.draws, irs::DrawsForDistinct(full.distinct, groups));
 	const auto rows_of_thread =
 	    static_cast<double>(gstate.radix_ht.op.group_limit.input_rows) / static_cast<double>(gstate.number_of_threads);
@@ -1254,12 +1269,16 @@ SinkResultType RadixPartitionedHashTable::Sink(ExecutionContext &context, DataCh
 		}
 		bool has_grown = false;
 		if (is_full && !lstate.adapted && !gstate.external) {
+			const irs::DistinctSeen full {static_cast<double>(ht.Count()), static_cast<double>(ht.GetSinkCount())};
+			if (lstate.bounded_groups && lstate.table_count == 1 && LimitCutsFewGroups(gstate, lstate, full)) {
+				lstate.bounded_groups->StopCounting();
+			}
 			if (MostlyUnique(gstate, ht, UniqueCountBound(ht))) {
 				ht.SkipLookups();
 				ht.EnableHLL(false);
 				lstate.adapted = true;
 			} else {
-				has_grown = lstate.adapted = GrowForLimit(gstate, lstate);
+				has_grown = lstate.adapted = GrowForLimit(gstate, lstate, full);
 			}
 		}
 		// 'Reset' the HT without taking its data, we can just keep appending to the same collection

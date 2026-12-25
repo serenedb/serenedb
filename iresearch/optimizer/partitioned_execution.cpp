@@ -571,6 +571,11 @@ bool PartitionedExecution::SplitsWithin(ClientContext &context, LogicalOrder &or
 	return ranges.size() > 1 && ranges[0].count < rows;
 }
 
+bool PartitionedExecution::CanSplit(ClientContext &context, LogicalOperator &op) {
+	return !Optimizer::OptimizerDisabled(context, OptimizerType::PARTITIONED_EXECUTION) &&
+	       PartitionedExecutionFindSplit(context, op, TaskScheduler::QueryThreads(context)).ranges.size() > 1;
+}
+
 void PartitionedExecution::Optimize(std::unique_ptr<LogicalOperator> &op) {
 	for (auto &child : op->children) {
 		Optimize(child); // Depth-first

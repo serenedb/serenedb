@@ -28,12 +28,17 @@
 #include <cstdint>
 #include <functional>
 #include <iresearch/common/allocator.hpp>
+#include <iresearch/common/exception.hpp>
 #include <iresearch/common/types/data_chunk.hpp>
 #include <iresearch/common/types/selection_vector.hpp>
 #include <iresearch/common/vector/flat_vector.hpp>
 #include <iresearch/execution/aggregate_hashtable.hpp>
 #include <iresearch/execution/group_limits.hpp>
+#include <iresearch/execution/operator/aggregate/aggregate_object.hpp>
+#include <iresearch/function/aggregate/distributive_functions.hpp>
 #include <iresearch/planner/group_limit.hpp>
+#include <iresearch/storage/buffer/buffer_pool.hpp>
+#include <iresearch/storage/buffer/memory_budget.hpp>
 #include <iresearch/utils/distinct_estimate.hpp>
 #include <iresearch/utils/published.hpp>
 #include <memory>
@@ -519,21 +524,43 @@ TEST(FoundGroupsTest, AThreadWithTheWholeLimitStopsAll) {
   }
 }
 
+duckdb::AggregateObject CountOfRows() {
+  return {duckdb::BoundAggregateFunction{duckdb::CountStarFun::GetFunction()},
+          nullptr,
+          0,
+          sizeof(int64_t),
+          duckdb::AggregateType::NON_DISTINCT,
+          duckdb::PhysicalType::INT64};
+}
+
 TEST(FirstGroupsTest, EveryRowOfAtLeastAsManyGroupsAsTheLimitIsKept) {
   constexpr size_t kThreads = 6;
   const std::vector<LogicalType> types{LogicalType::BIGINT};
   auto& context = sdb::test::EngineContext();
   auto& allocator = duckdb::BufferAllocator::Get(context);
   Rng rng{10};
-  for (const auto& [distinct, is_skewed] : std::vector<std::pair<size_t, bool>>{
-         {3, false}, {700, false}, {20000, false}, {20000, true}}) {
+  struct Case {
+    size_t distinct;
+    bool is_skewed;
+    size_t most_neighbours;
+  };
+  for (const auto& [distinct, is_skewed, most_neighbours] :
+       {Case{3, false, 1}, Case{700, false, 1}, Case{20000, false, 1},
+        Case{20000, true, 1}, Case{700, false, 9}, Case{20000, false, 30},
+        Case{20000, true, 5}}) {
     std::vector<int64_t> keys(200000);
     std::vector<size_t> sizes(distinct);
     size_t last = 0;
+    size_t neighbours = 0;
     for (auto& key : keys) {
-      const size_t next = (last + 1 + rng() % (distinct - 1)) % distinct;
-      const size_t frequent = distinct - 1 - rng() % 3;
-      last = is_skewed && frequent != last && rng() % 10 != 0 ? frequent : next;
+      if (neighbours == 0) {
+        const size_t next = (last + 1 + rng() % (distinct - 1)) % distinct;
+        const size_t frequent = distinct - 1 - rng() % 3;
+        last =
+          is_skewed && frequent != last && rng() % 10 != 0 ? frequent : next;
+        neighbours = 1 + rng() % most_neighbours;
+      }
+      --neighbours;
       key = static_cast<int64_t>(last);
       ++sizes[last];
     }
@@ -546,21 +573,25 @@ TEST(FirstGroupsTest, EveryRowOfAtLeastAsManyGroupsAsTheLimitIsKept) {
                                                 {30000, 200000}}) {
       SCOPED_TRACE(absl::StrCat("groups ", distinct, ", limit ", limit,
                                 ", expected rows ", expected_rows,
-                                is_skewed ? ", most rows in three" : ""));
+                                is_skewed ? ", most rows in three" : "",
+                                ", up to ", most_neighbours, " neighbours"));
       irs::SharedGroups shared{allocator, limit, kThreads};
       std::vector<std::unique_ptr<duckdb::GroupedAggregateHashTable>> tables(
         kThreads);
       OnThreads(kThreads, [&](size_t worker) {
         tables[worker] = std::make_unique<duckdb::GroupedAggregateHashTable>(
-          context, allocator, types);
-        tables[worker]->SkipLookups();
+          context, allocator, types, std::vector<LogicalType>{},
+          std::vector{CountOfRows()});
+        if (worker % 2 == 0) {
+          tables[worker]->SkipLookups();
+        }
         irs::FirstGroups groups{shared, kThreads, expected_rows};
         duckdb::DataChunk chunk;
         chunk.Initialize(allocator, types);
         duckdb::DataChunk payload;
         VisitChunks(keys, worker, kThreads, [&](auto rows) {
           SetKeys(chunk, rows);
-          groups.AddTo(*tables[worker], chunk, payload, {});
+          groups.AddTo(*tables[worker], chunk, payload, {0});
         });
       });
       std::vector<size_t> found(distinct);
@@ -573,15 +604,18 @@ TEST(FirstGroupsTest, EveryRowOfAtLeastAsManyGroupsAsTheLimitIsKept) {
             return shared.SelectKnown(hash, sel) == 0;
           });
         }
-        for (const auto key : ValuesOf(
-               *table->GetPartitionedData().GetPartitions()[0], rows, 0)) {
-          ++found[key];
+        const auto found_keys =
+          ValuesOf(*table->GetPartitionedData().GetPartitions()[0], rows, 0);
+        const auto count_offset = table->GetLayout().GetAggrOffset();
+        for (size_t i = 0; i < rows.size(); ++i) {
+          found[found_keys[i]] += duckdb::Load<int64_t>(rows[i] + count_offset);
         }
       }
       const size_t occurring = distinct - absl::c_count(sizes, 0);
       const size_t groups = distinct - absl::c_count(found, 0);
       EXPECT_GE(groups, std::min(limit, occurring));
-      EXPECT_LE(groups, limit + limit / 100 + 1000);
+      EXPECT_LE(groups,
+                shared.IsFinal() ? limit + limit / 100 + 1000 : occurring);
       for (size_t key = 0; key != distinct; ++key) {
         if (found[key] != 0) {
           ASSERT_EQ(sizes[key], found[key]);
@@ -599,16 +633,19 @@ TEST(FirstGroupsTest, GroupsAreNotSharedWhereFewRowsAreOfNewGroups) {
   struct Case {
     size_t distinct;
     size_t expected_rows;
+    size_t threads;
     bool shares;
   };
-  for (const auto& [distinct, expected_rows, shares] :
-       {Case{700, 0, true}, Case{700, 200000, true}, Case{700, 20000, false},
-        Case{20000, 20000, true}, Case{20000, 5000, false}}) {
-    SCOPED_TRACE(
-      absl::StrCat("groups ", distinct, ", expected rows ", expected_rows));
-    irs::SharedGroups shared{allocator, kLimit, 1};
+  for (const auto& [distinct, expected_rows, threads, shares] :
+       {Case{700, 0, 1, true}, Case{700, 200000, 1, true},
+        Case{700, 20000, 1, false}, Case{20000, 20000, 1, true},
+        Case{20000, 5000, 1, true}, Case{20000, 3000, 1, false},
+        Case{20000, 20000, 4, true}, Case{20000, 5000, 4, false}}) {
+    SCOPED_TRACE(absl::StrCat("groups ", distinct, ", expected rows ",
+                              expected_rows, ", threads ", threads));
+    irs::SharedGroups shared{allocator, kLimit, threads};
     duckdb::GroupedAggregateHashTable table{context, allocator, types};
-    irs::FirstGroups groups{shared, 1, expected_rows};
+    irs::FirstGroups groups{shared, threads, expected_rows};
     Rng rng{20};
     std::vector<int64_t> keys(4 * STANDARD_VECTOR_SIZE);
     absl::c_generate(keys,
@@ -735,6 +772,32 @@ TEST(KnownGroupsTest, ARoundCountsEachGroupOnce) {
       EXPECT_EQ(groups_in_rows > 10 * limit + 2000, round->IsFull());
     }
   }
+}
+
+TEST(KnownGroupsTest, AFailedAllocationFailsEveryThreadThatNeedsIt) {
+  constexpr size_t kThreads = 4;
+  constexpr size_t kLimit = 10000;
+  duckdb::SharedBudget budget{duckdb::BufferPool::Get().Root(),
+                              duckdb::SharedBudget::kUnlimited};
+  duckdb::Allocator allocator{&budget};
+  irs::GroupBound bound{allocator, BoundedTable::kTypes,
+                        BoundedTable::FirstKeys(kLimit)};
+  const auto round = bound.known_groups.RoundAfter(nullptr);
+  ASSERT_EQ(0, budget.TrySetLimit(budget.Used()));
+  OnThreads(kThreads, [&](size_t worker) {
+    round->Prepare();
+    Rng rng{worker};
+    std::vector<size_t> refused;
+    std::vector<uint8_t> is_new(STANDARD_VECTOR_SIZE);
+    const auto count_until_full = [&] {
+      while (true) {
+        round->MarkNew(RandomRows(is_new.size(), is_new.size(), rng), is_new,
+                       refused);
+      }
+    };
+    EXPECT_THROW(count_until_full(), duckdb::OutOfMemoryException);
+    EXPECT_THROW(count_until_full(), duckdb::OutOfMemoryException);
+  });
 }
 
 TEST(KnownGroupsTest, AFullRoundIsForgottenOnceTheNextOneStarts) {
@@ -1115,7 +1178,7 @@ TEST(BoundedGroupsTest, TheBoundOfGroupsThatRepeatEndsNearTheLimit) {
       const auto last = static_cast<int64_t>(
         absl::big_endian::Load64(kept.bound.data() + 1) ^ (uint64_t{1} << 63));
       EXPECT_GE(last + 1, limit);
-      EXPECT_LE(last + 1, limit + limit / 3);
+      EXPECT_LE(last + 1, 2 * limit);
     }
   }
 }

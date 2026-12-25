@@ -163,14 +163,20 @@ static double PartOfGroups(const idx_t limit, const idx_t groups) {
 	return static_cast<double>(limit) / static_cast<double>(std::max<idx_t>(groups, 1));
 }
 
-static bool SavesReading(ClientContext &context, const double part_read, const idx_t limit) {
-	return part_read < 0.5 && GroupedAggregateData::LimitFitsInMemory(context, limit);
+static bool SavesReading(ClientContext &context, const double part_read, const idx_t limit, const idx_t rows) {
+	const auto threads = TaskScheduler::QueryThreads(context);
+	const auto most_read = threads == 1 ? 0.75 : 0.5;
+	const auto read_ahead = static_cast<double>(threads * DEFAULT_ROW_GROUP_SIZE) / static_cast<double>(rows);
+	return part_read + read_ahead < most_read && GroupedAggregateData::LimitFitsInMemory(context, limit);
 }
 
-static bool SavesRows(const double part_read, const idx_t limit, const idx_t rows) {
-	static constexpr double ROWS_PER_FOUND_GROUP = 2;
-	const auto all_rows = static_cast<double>(rows);
-	return part_read * all_rows + ROWS_PER_FOUND_GROUP * static_cast<double>(limit) < all_rows;
+static bool IsStoredInOrder(const double part_read, const double needed_part) {
+	return part_read < 1 && 2 * part_read < 1 + needed_part;
+}
+
+static bool SplitsAggregate(ClientContext &context, LogicalAggregate &aggregate) {
+	static constexpr idx_t FEW_THREADS = 2;
+	return TaskScheduler::QueryThreads(context) <= FEW_THREADS && PartitionedExecution::CanSplit(context, aggregate);
 }
 
 void TopN::PushdownGroupLimitFilter(LogicalLimit &limit) {
@@ -196,11 +202,18 @@ void TopN::PushdownGroupLimitFilter(LogicalLimit &limit) {
 		}
 		return;
 	}
-	const auto order = RowGroupPruner::FindGroupLimitOrder(context, *aggregate, PartOfGroups(total, groups));
-	const auto saves_reading =
-	    SavesReading(context, order.part_read, total) && SavesRows(order.part_read, total, rows);
-	if (!saves_reading && !GroupedAggregateData::BoundCutsGroups(context, total, groups, rows)) {
-		return;
+	const auto needed_part = PartOfGroups(total, groups);
+	const auto order = RowGroupPruner::FindGroupLimitOrder(context, *aggregate, needed_part);
+	if (!SavesReading(context, order.part_read, total, rows)) {
+		group_limit.stays_above = total > GroupedAggregateData::MAXIMUM_UNPARTITIONED_GROUPS &&
+		                          IsStoredInOrder(order.part_read, needed_part);
+		if (group_limit.stays_above) {
+			group_limit.split_column = SplitsAggregate(context, *aggregate) ? optional_idx(order.group) : optional_idx();
+			return;
+		}
+		if (!GroupedAggregateData::BoundCutsGroups(context, total, groups, rows)) {
+			return;
+		}
 	}
 	const auto [order_type, null_type] = order.modifiers;
 	auto filter = PushGroupFilter(*aggregate, order.group, BoundComparison(order_type), false);
@@ -253,8 +266,9 @@ bool TopN::PushdownDistinctOrderBound(LogicalTopN &op) {
 		const auto groups = distinct.EstimateCardinality(context);
 		const auto part_read = RowGroupPruner::EstimatePartRead(context, distinct, key.Binding(), key.GetReturnType(),
 		                                                        modifiers, PartOfGroups(limit, groups));
-		if (!SavesReading(context, part_read, limit) &&
-		    !GroupedAggregateData::LimitCutsGroups(context, limit, groups)) {
+		const auto rows = distinct.children[0]->EstimateCardinality(context);
+		if (!SavesReading(context, part_read, limit, rows) &&
+		    !GroupedAggregateData::TopCutsGroups(context, limit, groups)) {
 			return true;
 		}
 	}
@@ -287,6 +301,7 @@ bool TopN::PushdownGroupOrderBound(LogicalTopN &op) {
 	}
 	const auto limit = op.limit + op.offset;
 	const auto groups = aggregate->EstimateCardinality(context);
+	const auto rows = aggregate->children[0]->EstimateCardinality(context);
 	const OrderModifiers modifiers(op.orders[0].type, op.orders[0].null_order);
 	double part_read = 1;
 	if (limit > GroupedAggregateData::MAXIMUM_UNPARTITIONED_GROUPS) {
@@ -294,7 +309,8 @@ bool TopN::PushdownGroupOrderBound(LogicalTopN &op) {
 		part_read = RowGroupPruner::EstimatePartRead(context, *aggregate, key.Binding(), key.GetReturnType(), modifiers,
 		                                             PartOfGroups(limit, groups));
 	}
-	if (!SavesReading(context, part_read, limit) && !GroupedAggregateData::LimitCutsGroups(context, limit, groups)) {
+	if (!SavesReading(context, part_read, limit, rows) &&
+	    !GroupedAggregateData::TopCutsGroups(context, limit, groups)) {
 		return true;
 	}
 	auto &group_limit = aggregate->group_limit;

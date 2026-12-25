@@ -13,6 +13,7 @@
 #include "iresearch/storage/temporary_memory_manager.hpp"
 #include "iresearch/utils/cache_sizes.hpp"
 #include "iresearch/utils/default_init_allocator.hpp"
+#include "iresearch/utils/math_utils.hpp"
 #include "iresearch/utils/number_of_cores.hpp"
 #include "iresearch/utils/parallel_for.hpp"
 
@@ -104,7 +105,7 @@ public:
 	GroupTopNRun(ClientContext &context, const GroupTopNTable &top_n, irs::GroupBound &bound);
 
 	void Sink(irs::GroupsInBound &groups, const std::vector<idx_t> &filter);
-	bool GainsFromSharing() const;
+	idx_t SharableBytes() const;
 	std::unique_ptr<KeptGroups> Finish();
 
 private:
@@ -151,12 +152,14 @@ void GroupTopNRun::Sink(irs::GroupsInBound &groups, const std::vector<idx_t> &fi
 	bounded.AddTo(*table, groups, filter);
 }
 
-bool GroupTopNRun::GainsFromSharing() const {
+idx_t GroupTopNRun::SharableBytes() const {
 	const auto &layout = table->GetLayout();
-	const auto groups = std::min(table->Count(), bound.limit);
+	if (HoldsStatesApart(layout, *table->GetAggregateAllocator())) {
+		return 0;
+	}
+	const auto groups = std::min<idx_t>(std::bit_ceil(table->Count()), bound.limit);
 	const auto slots = std::min(table->Capacity() * sizeof(ht_entry_t), groups * ABSL_CACHELINE_SIZE);
-	return slots + groups * layout.GetRowWidth() > irs::kOwnCache / 2 &&
-	       !HoldsStatesApart(layout, *table->GetAggregateAllocator());
+	return slots + groups * layout.GetRowWidth();
 }
 
 void GroupTopNRun::Grow() {
@@ -243,17 +246,20 @@ class GroupTopNGlobalSinkState : public GlobalSinkState {
 public:
 	GroupTopNGlobalSinkState(ClientContext &context, const GroupTopNTable &top_n)
 	    : bound(BufferAllocator::Get(context), top_n.group_types, top_n.op.group_limit),
-	      radix_bits(RadixBitsFor(TaskScheduler::QueryThreads(context))) {
+	      threads(TaskScheduler::QueryThreads(context)), radix_bits(RadixBitsFor(threads)),
+	      cores(NumericCast<idx_t>(irs::CountCoresOfAffinity())) {
 		if (bound.limit > STANDARD_VECTOR_SIZE) {
 			temporary_memory_state = TemporaryMemoryManager::Get(context).Register(context);
-			Reserve(context, top_n, TaskScheduler::QueryThreads(context));
+			Reserve(context, top_n);
 		}
 	}
 
-	void Reserve(ClientContext &context, const GroupTopNTable &top_n, idx_t threads);
-	void Clear(ClientContext &context, const GroupTopNTable &top_n, idx_t threads);
+	void Reserve(ClientContext &context, const GroupTopNTable &top_n);
+	void Clear(ClientContext &context, const GroupTopNTable &top_n, idx_t thread_count);
 	void Release();
 	idx_t AddThread();
+	void NoteRun(idx_t bytes);
+	idx_t PlacesFor(idx_t run_bytes) const;
 	idx_t PlaceOf(idx_t thread, idx_t places);
 	SharedRun &SharedRunAt(idx_t place);
 	void KeepRunsLeft(ClientContext &context, const GroupTopNTable &top_n);
@@ -265,6 +271,7 @@ public:
 
 	std::unique_ptr<TemporaryMemoryState> temporary_memory_state;
 	irs::GroupBound bound;
+	idx_t threads;
 	idx_t radix_bits;
 	std::vector<std::shared_ptr<ArenaAllocator>> allocators;
 	std::vector<std::unique_ptr<KeptGroups>> runs;
@@ -272,7 +279,7 @@ public:
 	std::vector<TopGroups> parts;
 	idx_t row_count = 0;
 	bool may_exceed_bound = false;
-	std::atomic<bool> shares_runs {false};
+	std::atomic<idx_t> largest_run {0};
 
 private:
 	static idx_t RadixBitsFor(const idx_t threads) {
@@ -280,6 +287,7 @@ private:
 		return std::clamp<idx_t>(std::bit_width(PARTITIONS_PER_THREAD * threads - 1), 4, 10);
 	}
 
+	const idx_t cores;
 	std::vector<size_t> cpu_ranks ABSL_GUARDED_BY(lock);
 	std::deque<SharedRun> shared_runs ABSL_GUARDED_BY(lock);
 };
@@ -336,7 +344,7 @@ idx_t GroupMerger::MergePart(const idx_t part) {
 	return row_count - merged.size();
 }
 
-void GroupTopNGlobalSinkState::Reserve(ClientContext &context, const GroupTopNTable &top_n, const idx_t threads) {
+void GroupTopNGlobalSinkState::Reserve(ClientContext &context, const GroupTopNTable &top_n) {
 	if (temporary_memory_state) {
 		temporary_memory_state->SetRemainingSizeAndUpdateReservation(
 		    context, threads * bound.limit * MemoryPerGroup(top_n.op, top_n.GetLayout()));
@@ -354,22 +362,40 @@ void GroupTopNGlobalSinkState::Release() {
 	allocators.clear();
 }
 
-void GroupTopNGlobalSinkState::Clear(ClientContext &context, const GroupTopNTable &top_n, const idx_t threads) {
+void GroupTopNGlobalSinkState::Clear(ClientContext &context, const GroupTopNTable &top_n, const idx_t thread_count) {
 	Release();
 	parts.clear();
 	collected.Take();
 	row_count = 0;
 	may_exceed_bound = false;
-	shares_runs.store(false, std::memory_order_relaxed);
+	largest_run.store(0, std::memory_order_relaxed);
+	threads = thread_count;
 	radix_bits = RadixBitsFor(threads);
 	bound.Reset();
-	Reserve(context, top_n, threads);
+	Reserve(context, top_n);
 }
 
 idx_t GroupTopNGlobalSinkState::AddThread() {
 	const absl::MutexLock guard {lock};
 	cpu_ranks.push_back(irs::CurrentCpuRank());
 	return cpu_ranks.size() - 1;
+}
+
+void GroupTopNGlobalSinkState::NoteRun(const idx_t bytes) {
+	auto largest = largest_run.load(std::memory_order_relaxed);
+	while (bytes > largest && !largest_run.compare_exchange_weak(largest, bytes, std::memory_order_relaxed)) {
+	}
+}
+
+idx_t GroupTopNGlobalSinkState::PlacesFor(const idx_t run_bytes) const {
+	static constexpr idx_t LEAST_THREADS_PER_RUN = 2;
+	static constexpr idx_t LEAST_SHARE_OF_CORES = 4;
+	if (run_bytes <= irs::kOwnCache / 2) {
+		return std::numeric_limits<idx_t>::max();
+	}
+	const auto fitting = irs::math::DivCeil64(cores * irs::kCacheOfCore, run_bytes);
+	const auto gains = fitting * LEAST_THREADS_PER_RUN <= threads && fitting * LEAST_SHARE_OF_CORES >= cores;
+	return gains ? std::min<idx_t>(fitting, cores) : cores;
 }
 
 idx_t GroupTopNGlobalSinkState::PlaceOf(const idx_t thread, const idx_t places) {
@@ -479,7 +505,6 @@ void GroupTopNGlobalSinkState::Keep(ClientContext &context, const GroupTopNTable
 	if (!kept) {
 		return;
 	}
-	const auto threads = TaskScheduler::QueryThreads(context);
 	if (kept->HoldsStatesApart() && kept->rows.size() * std::bit_width(threads) <= threads) {
 		Collect(context, top_n, std::move(kept));
 		return;
@@ -520,20 +545,24 @@ public:
 	DataChunk group_chunk;
 	std::optional<irs::GroupsInBound> groups;
 	idx_t thread = DConstants::INVALID_INDEX;
-	bool shares_runs = false;
+	idx_t known_bytes = 0;
+	idx_t known_places = 0;
 	idx_t place = 0;
 	optional_ptr<SharedRun> shared;
 };
 
 SharedRun &GroupTopNLocalSinkState::Join(ClientContext &context, const GroupTopNTable &top_n,
                                          GroupTopNGlobalSinkState &gstate) {
-	const auto shares = gstate.shares_runs.load(std::memory_order_relaxed);
-	if (shared && shares == shares_runs) {
+	const auto bytes = gstate.largest_run.load(std::memory_order_relaxed);
+	if (shared && bytes == known_bytes) {
 		return *shared;
 	}
-	shares_runs = shares;
-	const auto places =
-	    shares ? NumericCast<idx_t>(irs::CountCoresOfAffinity()) : std::numeric_limits<idx_t>::max();
+	known_bytes = bytes;
+	const auto places = gstate.PlacesFor(bytes);
+	if (shared && places == known_places) {
+		return *shared;
+	}
+	known_places = places;
 	Leave(context, top_n, gstate, places);
 	if (thread == DConstants::INVALID_INDEX) {
 		thread = gstate.AddThread();
@@ -664,9 +693,7 @@ SinkResultType GroupTopNTable::Sink(ExecutionContext &context, DataChunk &chunk,
 	auto run = shared.run ? std::move(shared.run)
 	                      : std::make_unique<GroupTopNRun>(context.client, *this, gstate.bound);
 	run->Sink(groups, filter);
-	if (!lstate.shares_runs && run->GainsFromSharing()) {
-		gstate.shares_runs.store(true, std::memory_order_relaxed);
-	}
+	gstate.NoteRun(run->SharableBytes());
 	shared.run = std::move(run);
 	return SinkResultType::NEED_MORE_INPUT;
 }

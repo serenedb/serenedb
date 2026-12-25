@@ -20,6 +20,8 @@
 
 #include "iresearch/common/sorting/known_rows.hpp"
 
+#include <absl/algorithm/container.h>
+
 #include <algorithm>
 #include <array>
 #include <functional>
@@ -100,6 +102,12 @@ std::span<ordering::WordRow> BatchKeys::SelectFirst(
   ordering::SelectRows(items.data(), items.size(), _limit - 1,
                        _keys.SortKeys());
   return items.first(_limit);
+}
+
+std::string BatchKeys::LastKey(const duckdb::DataChunk& rows) {
+  const auto items = Load(rows, 0);
+  const auto last = absl::c_max_element(items, Less());
+  return _columns.SortKeyOf(rows, last->row);
 }
 
 void BatchKeys::Split(std::span<ordering::WordRow> rows,

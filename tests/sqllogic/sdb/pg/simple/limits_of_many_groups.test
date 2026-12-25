@@ -13,10 +13,14 @@ CREATE TABLE by_k AS SELECT k, count(*) AS c, sum(v) AS s FROM visits GROUP BY k
 statement ok
 CREATE TABLE by_page AS SELECT page, count(*) AS c, sum(v) AS s FROM visits GROUP BY page;
 
-foreach n 1 2 32
+statement ok
+CREATE TABLE starts_in_order AS
+SELECT CASE WHEN i < 5000 THEN i ELSE (hash(i, 2) % 150000)::BIGINT END + 0 * (i % 3) AS w FROM range(1500000) r(i);
+
+foreach threads 1 2 32
 
 statement ok
-SET threads = ${n};
+SET threads = ${threads};
 
 query
 SELECT count(*) AS groups, count(*) FILTER (WHERE f.c <> t.c OR f.s <> t.s) AS incomplete, max(f.k) = (SELECT max(k) FROM (SELECT k FROM by_k ORDER BY k LIMIT 150000) q) AS smallest
@@ -74,10 +78,50 @@ FROM (SELECT 1000000 - i // 10 + 0 * v AS w, count(*) AS c FROM visits GROUP BY 
 groups	incomplete	least	most
 110000	0	760001	870000
 
+query
+SELECT count(*) AS groups, count(DISTINCT w) AS keys, count(*) FILTER (WHERE c <> 10) AS incomplete
+FROM (SELECT i // 10 + 0 * v AS w, count(*) AS c FROM visits GROUP BY w LIMIT 110000) f;
+----
+groups	keys	incomplete
+110000	110000	0
+
+query
+SELECT count(*) AS groups, count(DISTINCT w) AS keys, count(*) FILTER (WHERE c <> 10) AS incomplete
+FROM (SELECT 1000000 - i // 10 + 0 * v AS w, count(*) AS c FROM visits GROUP BY w LIMIT 110000) f;
+----
+groups	keys	incomplete
+110000	110000	0
+
+query
+SELECT count(*) AS groups, count(DISTINCT f.w) AS keys, count(*) FILTER (WHERE f.c <> t.c) AS incomplete
+FROM (SELECT w, count(*) AS c FROM starts_in_order GROUP BY w LIMIT 60000) f JOIN (SELECT w, count(*) AS c FROM starts_in_order GROUP BY w) t ON f.w = t.w;
+----
+groups	keys	incomplete
+60000	60000	0
+
+query
+WITH RECURSIVE rounds(n, groups, keys, incomplete) AS (
+  SELECT 0, 0::BIGINT, 0::BIGINT, 0::BIGINT
+  UNION ALL
+  SELECT n + 1, q.groups, q.keys, q.incomplete
+  FROM rounds, LATERAL (SELECT count(*) AS groups, count(DISTINCT w) AS keys, count(*) FILTER (WHERE c <> 10) AS incomplete FROM (SELECT i // 10 + 0 * v + n AS w, count(*) AS c FROM visits WHERE i < 600000 GROUP BY w LIMIT 45000) f) q
+  WHERE n < 3
+)
+SELECT * FROM rounds ORDER BY n;
+----
+n	groups	keys	incomplete
+0	0	0	0
+1	45000	45000	0
+2	45000	45000	0
+3	45000	45000	0
+
 endloop
 
 statement ok
 DROP TABLE visits;
+
+statement ok
+DROP TABLE starts_in_order;
 
 statement ok
 DROP TABLE by_k;

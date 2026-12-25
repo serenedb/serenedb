@@ -30,6 +30,7 @@
 #include <bit>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <span>
@@ -376,12 +377,17 @@ class SelectedGroups {
   void Take(duckdb::DataChunk& groups, duckdb::Vector& hashes,
             duckdb::DataChunk& payload, const duckdb::SelectionVector& sel,
             size_t count);
+  std::span<const duckdb::hash_t> HashRuns(duckdb::DataChunk& groups);
+  size_t TakeRuns(duckdb::DataChunk& groups, duckdb::DataChunk& payload,
+                  const duckdb::SelectionVector& sel, size_t count);
   size_t AddTo(duckdb::GroupedAggregateHashTable& table,
                const std::vector<duckdb::idx_t>& filter);
 
  private:
   void Slice(duckdb::DataChunk& groups, duckdb::DataChunk& payload,
              const duckdb::SelectionVector& sel, size_t count);
+  void TakeHashes(const duckdb::Vector& hashes,
+                  const duckdb::SelectionVector& sel, size_t count);
 
   duckdb::DataChunk* _taken_groups = nullptr;
   duckdb::DataChunk* _taken_payload = nullptr;
@@ -389,7 +395,11 @@ class SelectedGroups {
   duckdb::DataChunk _groups;
   duckdb::DataChunk _payload;
   duckdb::Vector _hashes{duckdb::LogicalType::HASH};
+  duckdb::Vector _selected_hashes{duckdb::LogicalType::HASH};
   duckdb::GroupRuns _runs;
+  duckdb::SelectionVector _rows;
+  duckdb::SelectionVector _first_rows;
+  duckdb::SelectionVector _starts;
 };
 
 class GroupsInBound {
@@ -427,6 +437,9 @@ class BoundedGroups {
   void AddTo(duckdb::GroupedAggregateHashTable& table, GroupsInBound& groups,
              const std::vector<duckdb::idx_t>& filter);
   void ReadNewGroups(duckdb::GroupedAggregateHashTable& table);
+  void StopCounting() {
+    _uncounted_batches = std::numeric_limits<size_t>::max();
+  }
   void ForgetTable(duckdb::GroupedAggregateHashTable& table);
   std::string Finish(duckdb::GroupedAggregateHashTable& table);
   std::vector<duckdb::data_ptr_t> RowsOf(
@@ -440,6 +453,7 @@ class BoundedGroups {
   enum class Counting : uint8_t {
     InRanges,
     ByHash,
+    Alone,
   };
 
   struct NewGroups {
@@ -450,6 +464,8 @@ class BoundedGroups {
   };
 
   void StartCounting(Counting counting);
+  void CountAlone(duckdb::GroupedAggregateHashTable& table, size_t created);
+  std::string FindLastKey(duckdb::GroupedAggregateHashTable& table);
   void Sample(duckdb::GroupedAggregateHashTable& table, size_t created);
   bool HasEnoughNewGroups(duckdb::GroupedAggregateHashTable& table) const;
   template<typename Use>
@@ -561,7 +577,6 @@ class FirstGroups {
   GrowingSteps _steps;
   ChunkPart _groups;
   ChunkPart _payload;
-  duckdb::Vector _hashes{duckdb::LogicalType::HASH};
   duckdb::SelectionVector _sel{STANDARD_VECTOR_SIZE};
   SelectedGroups _selected;
 };

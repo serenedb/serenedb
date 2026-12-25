@@ -20,8 +20,7 @@ namespace duckdb {
 class GroupedAggregateData {
 public:
 	// Unpartitioned hash tables become expensive to Combine at large sizes
-	static constexpr idx_t MAXIMUM_UNPARTITIONED_GROUPS = 100000;
-	static constexpr double ROWS_PER_KEPT_GROUP = 5;
+	static constexpr idx_t MAXIMUM_UNPARTITIONED_GROUPS = 200000;
 
 	GroupedAggregateData() {
 	}
@@ -62,6 +61,7 @@ public:
 	                           const std::vector<GroupingSet> &grouping_sets, bool has_grouping_functions);
 	static bool LimitFitsInMemory(ClientContext &context, idx_t limit);
 	static bool LimitCutsGroups(ClientContext &context, idx_t limit, idx_t groups);
+	static bool TopCutsGroups(ClientContext &context, idx_t limit, idx_t groups);
 	static bool BoundCutsGroups(ClientContext &context, idx_t limit, idx_t groups, idx_t rows);
 
 	void InitializeGroupby(std::vector<std::unique_ptr<Expression>> groups, std::vector<std::unique_ptr<Expression>> expressions,

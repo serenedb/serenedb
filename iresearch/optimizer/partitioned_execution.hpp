@@ -22,6 +22,7 @@ public:
 public:
 	void Optimize(std::unique_ptr<LogicalOperator> &op);
 	static bool SplitsWithin(ClientContext &context, LogicalOrder &order, idx_t rows);
+	static bool CanSplit(ClientContext &context, LogicalOperator &op);
 
 private:
 	Optimizer &optimizer;

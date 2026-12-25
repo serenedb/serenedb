@@ -388,12 +388,6 @@ void GroupedAggregateHashTable::Resize(idx_t size) {
 	const auto old_entries = entries;
 	const auto old_capacity = capacity;
 	capacity = size;
-	SDB_IF_FAILURE("large_group_table_throws") {
-		static constexpr idx_t LARGE = idx_t(1) << 18;
-		if (size >= LARGE) {
-			throw OutOfMemoryException("failed to allocate a table of %llu groups", size);
-		}
-	}
 	hash_map = buffer_manager.GetBufferAllocator().TryAllocateHuge(capacity * sizeof(ht_entry_t));
 	entries = reinterpret_cast<ht_entry_t *>(hash_map.get());
 	ClearPointerTable();
@@ -450,19 +444,12 @@ void GroupedAggregateHashTable::ReinsertTuples(PartitionedTupleData &data) {
 }
 
 std::vector<data_ptr_t> GroupedAggregateHashTable::AllRows() {
-	partitioned_data->FlushAppendState(partitioned_append);
 	std::vector<data_ptr_t> rows;
 	rows.reserve(partitioned_data->Count());
-	for (auto &data_collection : partitioned_data->GetPartitions()) {
-		if (data_collection->Count() == 0) {
-			continue;
-		}
-		TupleDataChunkIterator iterator(*data_collection, TupleDataPinProperties::ALREADY_PINNED, false);
-		const auto row_locations = iterator.GetRowLocations();
-		do {
-			rows.insert(rows.end(), row_locations, row_locations + iterator.GetCurrentChunkCount());
-		} while (iterator.Next());
-	}
+	VisitRows([&](const TupleDataCollection &, const Vector &locations, const idx_t row_count) {
+		const auto *const first = FlatVector::GetData<data_ptr_t>(locations);
+		rows.insert(rows.end(), first, first + row_count);
+	});
 	return rows;
 }
 
@@ -1369,6 +1356,13 @@ idx_t GroupedAggregateHashTable::FindOrCreateGroupsInternal(DataChunk &groups, V
 				addresses[index] = adopt_rows[index];
 			}
 		} else if (new_entry_count != 0) {
+			SDB_IF_FAILURE("large_group_table_throws") {
+				static constexpr idx_t LARGE = idx_t(1) << 18;
+				static constexpr idx_t TRIES_PER_FAILURE = 4;
+				if (capacity >= LARGE && ht_offsets[empty_vector.get_index_unsafe(0)] % TRIES_PER_FAILURE == 0) {
+					throw OutOfMemoryException("failed to add groups to a table of %llu slots", capacity);
+				}
+			}
 			// Append everything that belongs to an empty group
 			AppendGroups(empty_vector, new_entry_count);
 

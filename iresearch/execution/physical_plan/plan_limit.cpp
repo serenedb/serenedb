@@ -101,8 +101,9 @@ static void TrySetGroupLimit(ClientContext &context, PhysicalOperator &plan, idx
 	auto &group_limit = data.group_limit;
 	const auto has_aggregates = !data.aggregates.empty();
 	const auto rows = aggregate->children[0].get().estimated_cardinality;
-	if (!group_limit.limit.IsValid() &&
-	    !GroupedAggregateData::LimitCutsGroups(context, limit, aggregate->estimated_cardinality)) {
+	if (group_limit.stays_above ||
+	    (!group_limit.limit.IsValid() &&
+	     !GroupedAggregateData::LimitCutsGroups(context, limit, aggregate->estimated_cardinality))) {
 		return;
 	}
 	group_limit.limit = limit;

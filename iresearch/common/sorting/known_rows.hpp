@@ -76,6 +76,7 @@ class BatchKeys {
   auto Less() const { return _keys.SortKeys().LessFrom(0); }
 
   std::span<ordering::WordRow> SelectFirst(const duckdb::DataChunk& rows);
+  std::string LastKey(const duckdb::DataChunk& rows);
   void Split(std::span<ordering::WordRow> rows,
              std::span<const size_t> ranks) const;
   std::span<const ordering::WordRow> RowsOfFirstGroups(

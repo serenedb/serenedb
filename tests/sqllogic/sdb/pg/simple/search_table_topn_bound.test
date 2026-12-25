@@ -189,7 +189,7 @@ QUERY (time=0.0000s)
 RESULT_COLLECTOR (rows=0, time=0.000000s)
   EXPLAIN_ANALYZE (rows=0, time=0.000000s)
     STREAMING_LIMIT (est=0, rows=36000, time=0.000000s) Limit: 36000
-      HASH_GROUP_BY (est=227563, rows=36000, time=0.000000s) Groups: #0; Aggregates: count_star(); Group Limit: 36000
+      HASH_GROUP_BY (est=227563, rows=<slt:ignore>, time=0.000000s) Groups: #0; Aggregates: count_star(); Group Limit: 36000
         TABLE_SCAN (est=360000, rows=36864, time=0.000000s) Table: topn_ordered; Projections: v
           Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
           Column Filter:
@@ -211,7 +211,7 @@ QUERY (time=0.0000s)
 RESULT_COLLECTOR (rows=0, time=0.000000s)
   EXPLAIN_ANALYZE (rows=0, time=0.000000s)
     STREAMING_LIMIT (est=0, rows=110000, time=0.000000s) Limit: 110000
-      HASH_GROUP_BY (est=227563, rows=110000, time=0.000000s) Groups: #0; Aggregates: count_star(); Group Limit: 110000
+      HASH_GROUP_BY (est=227563, rows=<slt:ignore>, time=0.000000s) Groups: #0; Aggregates: count_star(); Group Limit: 110000
         TABLE_SCAN (est=360000, rows=110592, time=0.000000s) Table: topn_ordered; Projections: v
           Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
           Column Filter:

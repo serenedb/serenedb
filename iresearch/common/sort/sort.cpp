@@ -273,10 +273,12 @@ SourceResultType Sort::GetData(ExecutionContext &, DataChunk &chunk, OperatorSou
 	auto &lstate = input.local_state.Cast<SortLocalSourceState>();
 	const auto last_part = lstate.part;
 	const auto result = NextChunk(gstate, lstate, chunk, input.interrupt_state);
+	if (lstate.part != last_part) {
+		lstate.rows_of_part = 0;
+	}
 	if (result == SourceResultType::HAVE_MORE_OUTPUT) {
-		const auto begin = lstate.part == last_part ? lstate.rows_of_part : 0;
-		lstate.batch = gstate.merging.merge->BatchOf(lstate.part, begin);
-		lstate.rows_of_part = begin + chunk.size();
+		lstate.batch = gstate.merging.merge->BatchOf(lstate.part, lstate.rows_of_part);
+		lstate.rows_of_part += chunk.size();
 	}
 	lstate.unreported_rows += chunk.size();
 	if (result == SourceResultType::FINISHED || lstate.unreported_rows >= gstate.rows / PROGRESS_STEPS) {

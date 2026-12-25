@@ -26,6 +26,7 @@ namespace irs {
 
 inline constexpr size_t kOwnCache = size_t{1} << 20;
 inline constexpr size_t kSharedCache = size_t{1} << 24;
+inline constexpr size_t kCacheOfCore = size_t{3} << 20;
 
 inline size_t CacheOfThread(size_t threads) {
   return kOwnCache + kSharedCache / threads;

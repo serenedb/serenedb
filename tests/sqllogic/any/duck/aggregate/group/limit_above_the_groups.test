@@ -21,8 +21,8 @@ groups	rows	total	fewest	most
 30011	1000000	499999500000	33	34
 
 query
-SELECT count(*) AS groups, min(n) AS fewest, max(n) AS most
-FROM (SELECT 'key ' || i % 90001 AS k, count(*) AS n FROM numbers GROUP BY k LIMIT 40000) q;
+SELECT count(*) AS groups, count(DISTINCT k) AS keys, count(*) FILTER (WHERE n <> 11 + (k < 9989)::INTEGER) AS incomplete
+FROM (SELECT substr(k, 5)::INTEGER AS k, n FROM (SELECT 'key ' || i % 90001 AS k, count(*) AS n FROM numbers GROUP BY k LIMIT 40000) q) q;
 ----
-groups	fewest	most
-40000	11	12
+groups	keys	incomplete
+40000	40000	0

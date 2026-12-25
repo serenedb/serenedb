@@ -902,6 +902,33 @@ TEST_F(BufferPoolTest, MissingMemoryIsWhatEvictionCannotFree) {
   EXPECT_EQ(kMiB, pool.MissingFor(room + kMiB));
 }
 
+TEST_F(BufferPoolTest, ThreadsThatMissTheSameMemoryEvictItOnce) {
+  constexpr size_t kThreads = 8;
+  constexpr size_t kBlocks = 96;
+  constexpr size_t kMissing = 16;
+  auto db = Open("db");
+  auto& pool = BufferPool::Get();
+  const MemoryLimit limit{kBlocks * kMiB};
+  std::vector<std::shared_ptr<duckdb::BlockHandle>> blocks;
+  while (blocks.size() != kBlocks - 1) {
+    blocks.push_back(MakeBlock(db, kMiB, true));
+  }
+  {
+    std::barrier<> ready{kThreads};
+    std::vector<std::jthread> threads;
+    while (threads.size() != kThreads) {
+      threads.emplace_back([&] {
+        ready.arrive_and_wait();
+        EXPECT_EQ(0, pool.MissingFor(kMissing * kMiB));
+      });
+    }
+  }
+  const auto evicted = absl::c_count_if(
+    blocks, [](const auto& block) { return block->GetMemory().IsUnloaded(); });
+  EXPECT_GE(evicted, kMissing - 1);
+  EXPECT_LE(evicted, kMissing + 4 * kThreads);
+}
+
 TEST_F(BufferPoolTest, MemoryPressureKeepsCachedObjectsInUse) {
   auto first = Open("first");
   auto second = Open("second");

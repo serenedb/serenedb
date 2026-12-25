@@ -10,6 +10,7 @@
 
 #include "iresearch/common/row_operations/row_matcher.hpp"
 #include "iresearch/common/types/row/partitioned_tuple_data.hpp"
+#include "iresearch/common/types/row/tuple_data_iterator.hpp"
 #include "iresearch/execution/base_aggregate_hashtable.hpp"
 #include "iresearch/execution/ht_entry.hpp"
 #include "iresearch/storage/arena_allocator.hpp"
@@ -230,6 +231,19 @@ public:
 	}
 	void RenewRows() {
 		new_rows = AllRows();
+	}
+	template <class VISIT>
+	void VisitRows(VISIT &&visit) {
+		partitioned_data->FlushAppendState(partitioned_append);
+		for (auto &rows : partitioned_data->GetPartitions()) {
+			if (rows->Count() == 0) {
+				continue;
+			}
+			TupleDataChunkIterator iterator(*rows, TupleDataPinProperties::ALREADY_PINNED, false);
+			do {
+				visit(*rows, iterator.GetChunkState().row_locations, iterator.GetCurrentChunkCount());
+			} while (iterator.Next());
+		}
 	}
 	hash_t HashOf(const const_data_ptr_t row) const {
 		return Load<hash_t>(row + hash_offset);

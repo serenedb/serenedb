@@ -1,5 +1,6 @@
 #include "iresearch/execution/operator/aggregate/grouped_aggregate_data.hpp"
 
+#include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
 
 #include <absl/algorithm/container.h>
@@ -44,8 +45,18 @@ bool GroupedAggregateData::LimitFitsInMemory(ClientContext &context, const idx_t
 	return limit <= BufferManager::GetBufferManager(context).GetOperatorMemoryLimit() / MEMORY_PER_GROUP;
 }
 
+static bool CutsGroups(ClientContext &context, const idx_t limit, const idx_t groups, const idx_t few_threads) {
+	const auto most = TaskScheduler::QueryThreads(context) <= few_threads ? groups / 3 * 2 : groups / 2;
+	return limit <= GroupedAggregateData::MAXIMUM_UNPARTITIONED_GROUPS ||
+	       (limit <= most && GroupedAggregateData::LimitFitsInMemory(context, limit));
+}
+
 bool GroupedAggregateData::LimitCutsGroups(ClientContext &context, const idx_t limit, const idx_t groups) {
-	return limit <= MAXIMUM_UNPARTITIONED_GROUPS || (limit <= groups / 2 && LimitFitsInMemory(context, limit));
+	return CutsGroups(context, limit, groups, 2);
+}
+
+bool GroupedAggregateData::TopCutsGroups(ClientContext &context, const idx_t limit, const idx_t groups) {
+	return CutsGroups(context, limit, groups, 1);
 }
 
 bool GroupedAggregateData::BoundCutsGroups(ClientContext &context, const idx_t limit, const idx_t groups,

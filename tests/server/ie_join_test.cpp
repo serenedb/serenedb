@@ -23,6 +23,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <iresearch/execution/ie_join_union.hpp>
+#include <iresearch/execution/progress_data.hpp>
 #include <limits>
 #include <random>
 #include <vector>
@@ -30,6 +31,23 @@
 #include "engine_context.h"
 
 namespace {
+
+TEST(TaskProgressTest, ATaskCountsByItsWeight) {
+  duckdb::TaskProgress progress;
+  duckdb::TaskProgressTracker tracker;
+  const auto part = [&] {
+    const auto now = progress.GetProgress(10);
+    return now.done / now.total;
+  };
+  tracker.Start(2);
+  tracker.Finish(progress);
+  EXPECT_DOUBLE_EQ(0.2, part());
+  tracker.Start(8);
+  tracker.Update(progress, 1, 2);
+  EXPECT_DOUBLE_EQ(0.6, part());
+  tracker.Finish(progress);
+  EXPECT_DOUBLE_EQ(1, part());
+}
 
 TEST(IEJoinColumnTest, HoldsTheLargestIdsOfBothSidesInMemoryAndInBlocks) {
   constexpr size_t kRows = 200000;

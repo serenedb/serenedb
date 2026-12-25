@@ -255,7 +255,10 @@ std::unique_ptr<FunctionData> ArrayOrListLengthBinaryBind(BindScalarFunctionInpu
 	if (arguments[0]->HasParameter() || arguments[0]->GetReturnType().id() == LogicalTypeId::UNKNOWN) {
 		throw ParameterNotResolvedException();
 	}
-	bound_function.GetArguments()[0] = ArrayType::ConvertDimensionsToList(arguments[0]->GetReturnType());
+	const auto list_type = ArrayType::ConvertDimensionsToList(arguments[0]->GetReturnType());
+	if (list_type.id() == LogicalTypeId::LIST) {
+		bound_function.GetArguments()[0] = list_type;
+	}
 	return nullptr;
 }
 

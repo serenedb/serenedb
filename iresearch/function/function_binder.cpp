@@ -989,6 +989,11 @@ void FunctionBinder::CastToFunctionArguments(BoundSimpleFunction &function, std:
 		// except for one special case: if the function accepts ANY argument
 		// in that case we don't add a cast
 		if (cast_result == LogicalTypeComparisonResult::DIFFERENT_TYPES) {
+			if (children[i]->GetReturnType().id() == LogicalTypeId::VARIANT &&
+			    TypeVisitor::Contains(target_type, LogicalTypeId::ANY)) {
+				throw BinderException(*children[i], "%s takes %s, not VARIANT: add an explicit cast", function.GetName(),
+				                      target_type.ToString());
+			}
 			children[i] = binder ? BoundCastExpression::AddCastToType(*binder, std::move(children[i]), target_type)
 			                     : BoundCastExpression::AddCastToType(context, std::move(children[i]), target_type);
 		}

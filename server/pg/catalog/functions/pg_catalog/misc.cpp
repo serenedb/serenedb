@@ -901,8 +901,12 @@ void WidthBucketFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
 std::unique_ptr<duckdb::FunctionData> WidthBucketThresholdsBind(
   duckdb::BindScalarFunctionInput& input) {
   const auto& operand = input.GetArguments()[0]->GetReturnType();
-  const auto& element =
-    duckdb::ListType::GetChildType(input.GetArguments()[1]->GetReturnType());
+  const auto thresholds =
+    duckdb::ArrayType::ConvertToList(input.GetArguments()[1]->GetReturnType());
+  if (thresholds.id() != duckdb::LogicalTypeId::LIST) {
+    return nullptr;
+  }
+  const auto& element = duckdb::ListType::GetChildType(thresholds);
   if (element.id() == duckdb::LogicalTypeId::LIST) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_ARRAY_SUBSCRIPT_ERROR),
                     ERR_MSG("thresholds must be one-dimensional array"));

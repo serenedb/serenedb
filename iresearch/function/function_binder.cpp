@@ -540,8 +540,21 @@ optional_idx SelectForConstants(ClientContext &context, const FunctionSet<T> &fu
 		}
 		return true;
 	};
+	const auto competes = [&](const auto &function) {
+		auto &signature = function->GetSignature();
+		auto &chosen = functions.functions[selected.GetIndex()]->GetSignature();
+		bool expects_other_type = false;
+		for (idx_t i = 0; i < constants.size(); i++) {
+			if (i >= signature.GetPositionalParameterCount() && !signature.GetArgs()) {
+				return false;
+			}
+			expects_other_type |= constants[i] && PositionalType(signature, i) != PositionalType(chosen, i);
+		}
+		return expects_other_type;
+	};
 	if (functions.functions.size() < 2 || !absl::c_linear_search(constants, nullptr) ||
-	    (selected.IsValid() && reads_constants(selected.GetIndex()))) {
+	    (selected.IsValid() &&
+	     (absl::c_none_of(functions.functions, competes) || reads_constants(selected.GetIndex())))) {
 		return selected;
 	}
 	std::vector<idx_t> readable;

@@ -297,7 +297,11 @@ def test_tpc_runs_compare_with_the_previous_run_of_main_on_the_same_machine_and_
         "No earlier run of main on this machine and scale in the store to compare with.")
 
 
-def test_the_table_of_a_run_has_a_row_per_comparison(tmp_path, capsys):
+def job_cost(benchmark, label, machine, total):
+    return {"benchmark": benchmark, "label": label, "machine": machine, "usd": {"total": total}}
+
+
+def test_the_table_of_a_run_has_a_row_per_job_with_its_cost(tmp_path, capsys):
     rows = [{"benchmark": "tpch", "label": "10", "machine": "c6a.metal", "previous": "0123 of 2026-12-23",
              "ours": 0.97, "unit": "x"},
             {"benchmark": "clickbench", "label": "serenedb", "machine": "m.large", "place": 2, "systems": 3,
@@ -308,10 +312,21 @@ def test_the_table_of_a_run_has_a_row_per_comparison(tmp_path, capsys):
         (tmp_path / str(i) / "comparison.json").write_text(json.dumps(c))
     assert bench_report.main(["table", "--dir", str(tmp_path)]) == 0
     assert capsys.readouterr().out.splitlines() == [
-        "| benchmark | on | place | this run | best other |", "| --- | --- | ---: | ---: | --- |",
-        "| clickbench serenedb | m.large | 2 of 3 | x1.50 | Fast x1.00 |",
-        "| tpch 10 | c6a.metal | | x0.97 | previous run 0123 of 2026-12-23 |",
-        "| vectorbench ci | c7i.24xlarge | | | No published results. |"]
+        "| benchmark | on | place | this run | best other | cost |", "| --- | --- | ---: | ---: | --- | ---: |",
+        "| clickbench serenedb | m.large | 2 of 3 | x1.50 | Fast x1.00 | |",
+        "| tpch 10 | c6a.metal | | x0.97 | previous run 0123 of 2026-12-23 | |",
+        "| vectorbench ci | c7i.24xlarge | | | No published results. | |"]
+    for name, cost in (("0", job_cost("tpch", "10", "c6a.metal", 1.234)),
+                       ("3", job_cost("searchbench", "ci", "m7i.8xlarge", 0.5))):
+        (tmp_path / name).mkdir(exist_ok=True)
+        (tmp_path / name / "cost.json").write_text(json.dumps(cost))
+    assert bench_report.main(["table", "--dir", str(tmp_path)]) == 0
+    assert capsys.readouterr().out.splitlines()[2:] == [
+        "| clickbench serenedb | m.large | 2 of 3 | x1.50 | Fast x1.00 | |",
+        "| searchbench ci | m7i.8xlarge | | | no result | $0.50 |",
+        "| tpch 10 | c6a.metal | | x0.97 | previous run 0123 of 2026-12-23 | $1.23 |",
+        "| vectorbench ci | c7i.24xlarge | | | No published results. | |", "",
+        "Cost: $1.73 for the VMs of 2 jobs, from the boot of each VM to the end of its benchmark."]
     assert bench_report.main(["table", "--dir", str(tmp_path / "none")]) == 0
     assert capsys.readouterr().out == ""
 
@@ -348,3 +363,131 @@ def test_the_short_report_has_only_the_queries_slower_than_the_threshold_on_ever
         "vectorbench ci c7i.24xlarge: No published results."]
     assert bench_report.main(["slower", "--dir", str(tmp_path), "--threshold", "100"]) == 0
     assert capsys.readouterr().out == ""
+    (tmp_path / "4").mkdir()
+    (tmp_path / "4" / "cost.json").write_text(json.dumps(job_cost("searchbench", "ci", "m7i.8xlarge", 0.5)))
+    (tmp_path / "0" / "cost.json").write_text(json.dumps(job_cost("clickbench", "serenedb", "m.large", 0.25)))
+    assert bench_report.main(["slower", "--dir", str(tmp_path), "--threshold", "100"]) == 0
+    assert capsys.readouterr().out == ""
+    assert bench_report.main(["slower", "--dir", str(tmp_path), "--format", "text"]) == 0
+    assert capsys.readouterr().out.splitlines()[2:] == [
+        "searchbench ci m7i.8xlarge: no result",
+        "tpch 10 m.large: x0.97 of the previous run of main; none slower than x1.15",
+        "vectorbench ci c7i.24xlarge: No published results.", "Cost: $0.75 for the VMs of 2 jobs."]
+
+
+def product(service, family, unit, usd, **attributes):
+    return {"service": service, "attributes": {"regionCode": "eu-central-1", "productFamily": family, **attributes},
+            "terms": {"OnDemand": {"T": {"priceDimensions": {"D": {"unit": unit, "pricePerUnit": {"USD": usd}}}}}}}
+
+
+def box(itype, usd, **extra):
+    return product("AmazonEC2", "Compute Instance", "Hrs", usd, **{
+        "instanceType": itype, "operatingSystem": "Linux", "tenancy": "Shared", "preInstalledSw": "NA",
+        "capacitystatus": "Used", "usagetype": f"EUC1-BoxUsage:{itype}", **extra})
+
+
+PRICE_LIST = [
+    box("c7i.24xlarge", "4.8888000000"), box("t3a.small", "0.0216000000"),
+    box("c7i.24xlarge", "5.3800000000", tenancy="Dedicated", usagetype="EUC1-DedicatedUsage:c7i.24xlarge"),
+    box("c7i.24xlarge", "4.8888000000", capacitystatus="UnusedCapacityReservation"),
+    box("c7i.24xlarge", "6.1000000000", preInstalledSw="SQL Web"),
+    box("c7i.24xlarge", "4.9000000000", regionCode="eu-west-1", usagetype="EU-BoxUsage:c7i.24xlarge"),
+    product("AmazonEC2", "Storage", "GB-Mo", "0.1190000000", volumeApiName="gp2", usagetype="EUC1-EBS:VolumeUsage.gp2"),
+    product("AmazonEC2", "Storage", "GB-Mo", "0.0952000000", volumeApiName="gp3", usagetype="EUC1-EBS:VolumeUsage.gp3"),
+    product("AmazonEC2", "System Operation", "IOPS-Mo", "0.0060000000", volumeApiName="gp3", group="EBS IOPS",
+            usagetype="EUC1-EBS:VolumeP-IOPS.gp3"),
+    product("AmazonEC2", "Provisioned Throughput", "GiBps-mo", "48.7424000000", volumeApiName="gp3",
+            group="EBS Throughput", usagetype="EUC1-EBS:VolumeP-Throughput.gp3"),
+    product("AmazonEC2", "CPU Credits", "vCPU-Hours", "0.0500000000", operatingSystem="Linux",
+            usagetype="EUC1-CPUCredits:t3a"),
+    product("AmazonEC2", "CPU Credits", "vCPU-Hours", "0.0960000000", operatingSystem="Windows",
+            usagetype="EUC1-CPUCredits:t3a"),
+    product("AmazonEC2", "CPU Credits", "vCPU-Hours", "0.0400000000", operatingSystem="Linux",
+            usagetype="EUC1-CPUCredits:t3"),
+    product("AmazonVPC", None, "Hrs", "0.0050000000", group="VPCPublicIPv4Address",
+            usagetype="EUC1-PublicIPv4:InUseAddress"),
+    product("AmazonVPC", None, "Hrs", "0.0060000000", group="VPCPublicIPv4Address",
+            usagetype="EUC1-PublicIPv4:IdleAddress"),
+    product("AmazonVPC", None, "Hrs", "0.0080000000", group="VPCIPv4ContiguousBlocks",
+            usagetype="EUC1-PublicIPv4:ContiguousBlock")]
+
+START = 1_766_620_800.0
+HOUR = 3600.0
+
+
+class Aws:
+    def __init__(self, vm):
+        self.vm, self.calls = vm, []
+
+    def __call__(self, region, *argv):
+        self.calls.append(argv[:2])
+        args = dict(zip(argv[2::2], argv[3::2]))
+        if argv[:2] == ("pricing", "get-products"):
+            assert region == "us-east-1"
+            filters = dict(f.split(",Field=")[1].split(",Value=") for f in argv[argv.index("--filters") + 1:])
+            assert all(f.startswith("Type=TERM_MATCH,") for f in argv[argv.index("--filters") + 1:])
+            return {"PriceList": [json.dumps({"product": {"attributes": p["attributes"]}, "terms": p["terms"]})
+                                  for p in PRICE_LIST if p["service"] == args["--service-code"]
+                                  and all(p["attributes"].get(k) == v for k, v in filters.items())]}
+        assert region == "eu-central-1"
+        if argv[:2] == ("ec2", "describe-spot-price-history"):
+            assert (args["--instance-types"], args["--availability-zone"], args["--product-descriptions"]) == (
+                self.vm["type"], self.vm["zone"], "Linux/UNIX")
+            assert bench_report.datetime.fromisoformat(args["--start-time"]).timestamp() <= START
+            return {"SpotPriceHistory": [
+                {"Timestamp": bench_report.iso(START + HOUR), "SpotPrice": "0.300000"},
+                {"Timestamp": bench_report.iso(START - 2 * HOUR), "SpotPrice": "0.250000"}]}
+        assert argv[:2] == ("cloudwatch", "get-metric-statistics") and args["--dimensions"] == (
+            f"Name=InstanceId,Value={self.vm['id']}")
+        statistic = args["--statistics"]
+        values = {"CPUSurplusCreditsCharged": [(START + HOUR, 20.0), (START, 10.0)],
+                  "CPUSurplusCreditBalance": [(START + HOUR, 30.0), (START, 5.0)]}[args["--metric-name"]]
+        return {"Datapoints": [{"Timestamp": bench_report.iso(t), statistic: v} for t, v in values]}
+
+
+@pytest.mark.parametrize("vm, machine, usd, parts", [
+    ({"id": "i-1", "type": "c7i.24xlarge", "zone": "eu-central-1a", "region": "eu-central-1", "market": "on-demand"},
+     "c7i.24xlarge", {"vm": 2 * 4.8888, "cpu_credits": 0.0, "ipv4": 0.01,
+                      "disk": 2 * (2000 * 0.0952 + 7000 * 0.006 + 435 / 1024 * 48.7424) / 730},
+     "VM $9.78, disk $0.69, public IPv4 $0.01"),
+    ({"id": "i-2", "type": "c6a.4xlarge", "zone": "eu-central-1b", "region": "eu-central-1", "market": "spot"},
+     "c6a.4xlarge", {"vm": 0.25 + 0.3, "cpu_credits": 0.0, "disk": 2 * 500 * 0.119 / 730, "ipv4": 0.01},
+     "VM $0.55, disk $0.16, public IPv4 $0.01"),
+    ({"id": "i-3", "type": "t3a.small", "zone": "eu-central-1c", "region": "eu-central-1", "market": "on-demand"},
+     "t3a.small", {"vm": 2 * 0.0216, "cpu_credits": (10 + 20 + 30) / 60 * 0.05, "disk": 2 * 500 * 0.119 / 730,
+                   "ipv4": 0.01},
+     "VM $0.04, CPU credits $0.05, disk $0.16, public IPv4 $0.01")])
+def test_a_job_prices_its_vm_from_its_boot_at_the_prices_of_its_market(tmp_path, monkeypatch, capsys, vm, machine,
+                                                                        usd, parts):
+    fake = Aws(vm)
+    monkeypatch.setattr(bench_report, "metadata", lambda: vm)
+    monkeypatch.setattr(bench_report, "aws", fake)
+    monkeypatch.setattr(bench_report.time, "time", lambda: START + 2 * HOUR)
+    monkeypatch.setattr(bench_report, "UPTIME", tmp_path / "uptime")
+    (tmp_path / "uptime").write_text(f"{2 * HOUR} 1234.5\n")
+    for variable, value in (("SDB_RUN_ID", "9-1"), ("SDB_SHA", "2bda391"), ("SDB_BRANCH", "main")):
+        monkeypatch.setenv(variable, value)
+    assert bench_report.main(["cost", "--benchmark", "clickbench", "--label", "serenedb", "--machine", machine,
+                              "--out", str(tmp_path / "out")]) == 0
+    c = json.loads((tmp_path / "out" / "cost.json").read_text())
+    assert (c["benchmark"], c["label"], c["machine"], c["instance"], c["hours"]) == (
+        "clickbench", "serenedb", machine, vm, 2.0)
+    assert (c["run"]["id"], c["run"]["sha"], c["run"]["branch"]) == ("9-1", "2bda391", "main")
+    assert c["usd"] == pytest.approx({**usd, "total": sum(usd.values())}, abs=1e-4)
+    assert (tmp_path / "out" / "cost.md").read_text() == (
+        f"**{bench_report.dollars(sum(usd.values()))}** for 2.00 h of {vm['market']} {vm['type']} in {vm['zone']}, "
+        f"from its boot to the end of the benchmark: {parts}.\n")
+    assert ("cloudwatch", "get-metric-statistics") in fake.calls if vm["type"] == "t3a.small" else (
+        "cloudwatch", "get-metric-statistics") not in fake.calls
+    assert capsys.readouterr().out.startswith(f"**{bench_report.dollars(sum(usd.values()))}**")
+
+
+def test_a_price_the_price_list_does_not_give_once_fails_the_cost(tmp_path, monkeypatch):
+    vm = {"id": "i-4", "type": "c6a.large", "zone": "eu-central-1a", "region": "eu-central-1", "market": "on-demand"}
+    monkeypatch.setattr(bench_report, "metadata", lambda: vm)
+    monkeypatch.setattr(bench_report, "aws", Aws(vm))
+    monkeypatch.setattr(bench_report, "UPTIME", tmp_path / "uptime")
+    (tmp_path / "uptime").write_text("60.0 1.0\n")
+    with pytest.raises(ValueError, match="AmazonEC2 BoxUsage:c6a.large in eu-central-1: 0 prices per Hrs"):
+        bench_report.main(["cost", "--benchmark", "clickbench", "--machine", "c6a.large", "--out", str(tmp_path)])
+    assert not (tmp_path / "cost.json").exists()

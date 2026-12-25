@@ -3,10 +3,13 @@ import argparse
 import json
 import math
 import os
+import re
 import subprocess
 import sys
 import time
+import urllib.request
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -22,6 +25,13 @@ HISTORY_DAYS = 60
 SLOWER = 1.15
 SLOWER_ROWS = 40
 RUN = {"id": "SDB_RUN_ID", "sha": "SDB_SHA", "pr": "SDB_PR", "branch": "SDB_BRANCH"}
+IMDS = "http://169.254.169.254/latest"
+UPTIME = Path("/proc/uptime")
+PRICE_LIST_REGION = "us-east-1"
+MONTH_HOURS = 730
+GP3_FREE_IOPS = 3000
+GP3_FREE_MIBPS = 125
+BURSTABLE = re.compile(r"t\d+[a-z]*")
 
 
 @dataclass
@@ -58,6 +68,14 @@ def number(value, unit):
     if value < 1:
         return f"{value * 1000:.3g} ms"
     return f"{value:.3g} s" if value < 100 else f"{value:.0f} s"
+
+
+def dollars(value):
+    return f"${value:.2f}"
+
+
+def md_row(*cells):
+    return "|" + "|".join(f" {x} " if x else " " for x in cells) + "|"
 
 
 def place(p):
@@ -158,21 +176,136 @@ def history(args):
     write(c, args.out, {"systems": {THIS_RUN: {"system": THIS_RUN}}, "rows": rows(THIS_RUN, ours)})
 
 
+def metadata():
+    with urllib.request.urlopen(urllib.request.Request(
+            f"{IMDS}/api/token", method="PUT", headers={"X-aws-ec2-metadata-token-ttl-seconds": "60"}), timeout=5) as r:
+        headers = {"X-aws-ec2-metadata-token": r.read().decode()}
+
+    def get(path):
+        with urllib.request.urlopen(urllib.request.Request(f"{IMDS}/meta-data/{path}", headers=headers), timeout=5) as r:
+            return r.read().decode()
+
+    return {"id": get("instance-id"), "type": get("instance-type"), "zone": get("placement/availability-zone"),
+            "region": get("placement/region"), "market": get("instance-life-cycle")}
+
+
+def aws(region, *argv):
+    return json.loads(subprocess.run(["aws", *argv, "--region", region, "--output", "json"], capture_output=True,
+                                     text=True, check=True).stdout)
+
+
+def iso(seconds):
+    return datetime.fromtimestamp(seconds, timezone.utc).isoformat()
+
+
+def price(region, service, unit, usage, **filters):
+    found = aws(PRICE_LIST_REGION, "pricing", "get-products", "--service-code", service, "--filters",
+                *(f"Type=TERM_MATCH,Field={k},Value={v}" for k, v in {"regionCode": region, **filters}.items()))
+    prices = {float(d["pricePerUnit"]["USD"]) for p in map(json.loads, found["PriceList"])
+              if p["product"]["attributes"]["usagetype"].endswith(usage)
+              for term in p["terms"]["OnDemand"].values() for d in term["priceDimensions"].values()
+              if d["unit"] == unit}
+    if len(prices) != 1:
+        raise ValueError(f"{service} {usage} in {region}: {len(prices)} prices per {unit} instead of one")
+    return prices.pop()
+
+
+def spot(vm, start, end):
+    history = aws(vm["region"], "ec2", "describe-spot-price-history", "--instance-types", vm["type"],
+                  "--availability-zone", vm["zone"], "--product-descriptions", "Linux/UNIX",
+                  "--start-time", iso(start - 86400), "--end-time", iso(end))["SpotPriceHistory"]
+    points = sorted((datetime.fromisoformat(p["Timestamp"]).timestamp(), float(p["SpotPrice"])) for p in history)
+    if not points or points[0][0] > start:
+        raise ValueError(f"no spot price of {vm['type']} in {vm['zone']} at {iso(start)}")
+    return sum(value * max(0.0, min(until, end) - max(at, start)) / 3600
+               for (at, value), (until, _) in zip(points, points[1:] + [(end, None)]))
+
+
+def surplus_credits(vm, start, end):
+    def metric(name, statistic):
+        found = aws(vm["region"], "cloudwatch", "get-metric-statistics", "--namespace", "AWS/EC2", "--metric-name", name,
+                    "--dimensions", f"Name=InstanceId,Value={vm['id']}", "--start-time", iso(start),
+                    "--end-time", iso(end), "--period", "300", "--statistics", statistic)["Datapoints"]
+        return [p[statistic] for p in sorted(found, key=lambda p: p["Timestamp"])]
+
+    pending = metric("CPUSurplusCreditBalance", "Maximum")
+    return sum(metric("CPUSurplusCreditsCharged", "Sum")) + (pending[-1] if pending else 0.0)
+
+
+def cost(args):
+    machine = bench_cloud.registry()["machines"][args.machine]
+    vm = metadata()
+    end = time.time()
+    start = end - float(UPTIME.read_text().split()[0])
+    hours = (end - start) / 3600
+    region = vm["region"]
+    ec2 = {"region": region, "service": "AmazonEC2"}
+    if vm["market"] == "spot":
+        compute = spot(vm, start, end)
+    else:
+        compute = hours * price(**ec2, unit="Hrs", usage=f"BoxUsage:{vm['type']}", instanceType=vm["type"],
+                                operatingSystem="Linux", tenancy="Shared", preInstalledSw="NA", capacitystatus="Used")
+    volume = machine["volume_type"]
+    month = machine["disk_gb"] * price(**ec2, unit="GB-Mo", usage=f"EBS:VolumeUsage.{volume}", productFamily="Storage",
+                                       volumeApiName=volume)
+    if volume == "gp3" and machine.get("iops", GP3_FREE_IOPS) > GP3_FREE_IOPS:
+        month += (machine["iops"] - GP3_FREE_IOPS) * price(
+            **ec2, unit="IOPS-Mo", usage="EBS:VolumeP-IOPS.gp3", productFamily="System Operation", volumeApiName="gp3")
+    if volume == "gp3" and machine.get("throughput", GP3_FREE_MIBPS) > GP3_FREE_MIBPS:
+        month += (machine["throughput"] - GP3_FREE_MIBPS) / 1024 * price(
+            **ec2, unit="GiBps-mo", usage="EBS:VolumeP-Throughput.gp3", productFamily="Provisioned Throughput",
+            volumeApiName="gp3")
+    family = vm["type"].split(".")[0]
+    credits = surplus_credits(vm, start, end) / 60 * price(
+        **ec2, unit="vCPU-Hours", usage=f"CPUCredits:{family}", productFamily="CPU Credits",
+        operatingSystem="Linux") if BURSTABLE.fullmatch(family) else 0.0
+    usd = {"vm": compute, "cpu_credits": credits, "disk": hours * month / MONTH_HOURS,
+           "ipv4": hours * price(region, "AmazonVPC", "Hrs", "PublicIPv4:InUseAddress", group="VPCPublicIPv4Address")}
+    usd["total"] = sum(usd.values())
+    c = {"benchmark": args.benchmark, "label": args.label, "machine": args.machine, "run": run_info(),
+         "instance": vm, "hours": round(hours, 4), "usd": {k: round(v, 4) for k, v in usd.items()}}
+    out = Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "cost.json").write_text(json.dumps(c, indent=1) + "\n")
+    parts = ", ".join(f"{name} {dollars(usd[key])}" for key, name in (
+        ("vm", "VM"), ("cpu_credits", "CPU credits"), ("disk", "disk"), ("ipv4", "public IPv4")) if usd[key] >= 0.005)
+    text = (f"**{dollars(usd['total'])}** for {hours:.2f} h of {vm['market']} {vm['type']} in {vm['zone']}, from its "
+            f"boot to the end of the benchmark: {parts}.\n")
+    (out / "cost.md").write_text(text)
+    print(text)
+
+
+def jobs(directory):
+    found = {}
+    for kind in ("comparison", "cost"):
+        for p in Path(directory).rglob(f"{kind}.json"):
+            c = json.loads(p.read_text())
+            found.setdefault((c["benchmark"], c["label"], c["machine"]), {})[kind] = c
+    return dict(sorted(found.items()))
+
+
+def spent(found):
+    costs = [job["cost"]["usd"]["total"] for job in found.values() if "cost" in job]
+    return f"{dollars(sum(costs))} for the VMs of {len(costs)} jobs" if costs else ""
+
+
 def table(args):
-    found = [json.loads(p.read_text()) for p in sorted(Path(args.dir).rglob("comparison.json"))]
+    found = jobs(args.dir)
     if not found:
         return
-    lines = [f"| benchmark | on | place | {OURS} | best other |", "| --- | --- | ---: | ---: | --- |"]
-    for c in sorted(found, key=lambda c: (c["benchmark"], c["label"], c["machine"])):
+    lines = [f"| benchmark | on | place | {OURS} | best other | cost |", "| --- | --- | ---: | ---: | --- | ---: |"]
+    for (benchmark, label, machine), job in found.items():
+        c = job.get("comparison", {})
         if c.get("previous"):
-            lines.append(f"| {c['benchmark']} {c['label']} | {c['machine']} | | {number(c['ours'], 'x')} | "
-                         f"previous run {c['previous']} |")
+            cells = ("", number(c["ours"], "x"), f"previous run {c['previous']}")
         elif c.get("place"):
-            best = f"{c['leader']} {number(c['leader_score'], c['unit'])}"
-            lines.append(f"| {c['benchmark']} {c['label']} | {c['machine']} | {place(c)} | "
-                         f"{number(c['ours'], c['unit'])} | {best} |")
+            cells = (place(c), number(c["ours"], c["unit"]), f"{c['leader']} {number(c['leader_score'], c['unit'])}")
         else:
-            lines.append(f"| {c['benchmark']} {c['label']} | {c['machine']} | | | {c.get('note', '')} |")
+            cells = ("", "", c.get("note", "no result"))
+        lines.append(md_row(f"{benchmark} {label}", machine, *cells,
+                            dollars(job["cost"]["usd"]["total"]) if "cost" in job else ""))
+    if spent(found):
+        lines.append(f"\nCost: {spent(found)}, from the boot of each VM to the end of its benchmark.")
     print("\n".join(lines))
 
 
@@ -185,33 +318,35 @@ def headline(c):
 
 
 def slower(args):
-    found = sorted((json.loads(p.read_text()) for p in Path(args.dir).rglob("comparison.json")),
-                   key=lambda c: (c["benchmark"], c["label"], c["machine"]))
+    found = jobs(args.dir)
     bar = number(args.threshold, "x")
-    slow = [sorted((q for q in c.get("queries", []) if q["ratio"] >= args.threshold), key=lambda q: -q["ratio"])
-            for c in found]
+    slow = {key: sorted((q for q in job["comparison"].get("queries", []) if q["ratio"] >= args.threshold),
+                        key=lambda q: -q["ratio"]) for key, job in found.items() if "comparison" in job}
     if args.format == "text":
-        for c, worst in zip(found, slow):
+        for key, job in found.items():
+            c = job.get("comparison", {})
             if not (c.get("previous") or c.get("place")):
-                print(f"{c['benchmark']} {c['label']} {c['machine']}: {c.get('note', '')}")
+                print(f"{' '.join(key)}: {c.get('note', 'no result')}")
                 continue
+            worst = slow[key]
             tail = (f"{len(worst)} slower than {bar}: " + ", ".join(
                 f"{q['query']} {q['part']} {number(q['ratio'], 'x')}" for q in worst[:3])) if worst else (
                 f"none slower than {bar}")
-            print(f"{c['benchmark']} {c['label']} {c['machine']}: {headline(c)}; {tail}")
+            print(f"{' '.join(key)}: {headline(c)}; {tail}")
+        if spent(found):
+            print(f"Cost: {spent(found)}.")
         return
-    machines = sorted({c["machine"] for c in found})
+    machines = sorted({machine for _, _, machine in slow})
     cells = {}
-    for c, worst in zip(found, slow):
+    for (benchmark, label, machine), worst in slow.items():
         for q in worst:
-            cells.setdefault((f"{c['benchmark']} {c['label']}", q["query"], q["part"]), {})[c["machine"]] = q["ratio"]
+            cells.setdefault((f"{benchmark} {label}", q["query"], q["part"]), {})[machine] = q["ratio"]
     if not cells:
         return
     lines = [f"Queries slower than {bar} against the best other system or the previous run:\n",
              "| benchmark | query | | " + " | ".join(machines) + " |", "| --- | --- | --- |" + " ---: |" * len(machines)]
     for (bench, q, part), by in sorted(cells.items(), key=lambda kv: -max(kv[1].values()))[:SLOWER_ROWS]:
-        found = [bench, q, part, *(number(by[m], "x") if m in by else "" for m in machines)]
-        lines.append("|" + "|".join(f" {x} " if x else " " for x in found) + "|")
+        lines.append(md_row(bench, q, part, *(number(by[m], "x") if m in by else "" for m in machines)))
     print("\n".join(lines))
 
 
@@ -237,11 +372,20 @@ def main(argv=None):
     p.add_argument("--work", required=True)
     p.add_argument("--out", required=True)
     p.set_defaults(func=history)
-    p = sub.add_parser("table", help="print a markdown table of every comparison.json under a directory")
+    p = sub.add_parser("cost", help="on an AWS VM, write cost.json and cost.md: what the VM cost from its boot until "
+                                    "now, at AWS's prices")
+    p.add_argument("--benchmark", required=True)
+    p.add_argument("--machine", required=True)
+    p.add_argument("--label", default="")
+    p.add_argument("--out", required=True)
+    p.set_defaults(func=cost)
+    p = sub.add_parser("table", help="print a markdown table of every comparison.json and cost.json under a "
+                                     "directory")
     p.add_argument("--dir", required=True)
     p.set_defaults(func=table)
     p = sub.add_parser("slower", help="print the queries of every comparison.json under a directory that are "
-                                      "slower than the threshold: a table of them by machine, or a line per comparison")
+                                      "slower than the threshold: a table of them by machine, or a line per job and "
+                                      "the cost of the jobs")
     p.add_argument("--dir", required=True)
     p.add_argument("--threshold", type=float, default=SLOWER)
     p.add_argument("--format", choices=("markdown", "text"), default="markdown")

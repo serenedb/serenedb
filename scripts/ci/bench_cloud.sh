@@ -12,18 +12,30 @@ machine="$5"
 store=false
 [[ "${GITHUB_ACTIONS:-false}" == true && -n "${SDB_STORE_S3:-${SDB_STORE_HOST:-}}" ]] && store=true
 day=$(date -u +%F)
+case "$benchmark" in
+clickbench) label="$storage" ;;
+*) label="$scale" ;;
+esac
+run="${SDB_RUN_ID:-manual}-$label-$machine"
+name="bench/cloud/$benchmark/$day/$run"
 
 upload_report() {
 	local kind
-	for kind in comparison rows; do
+	for kind in comparison rows cost; do
 		[[ -f "$1/$kind.json" ]] || continue
-		python3 scripts/ci/ci.py upload "$1/$kind.json" "$2-$kind.json" || echo "warning: the $kind did not reach the store" >&2
+		python3 scripts/ci/ci.py upload "$1/$kind.json" "$name-$kind.json" || echo "warning: the $kind did not reach the store" >&2
 	done
 }
 
+job_cost() {
+	python3 scripts/ci/bench_report.py cost --benchmark "$benchmark" --label "$label" --machine "$machine" \
+		--out out/bench-cloud || echo "warning: the cost of this job is unknown" >&2
+	! $store || upload_report out/bench-cloud
+}
+trap job_cost EXIT
+
 case "$benchmark" in
 tpch | tpcds)
-	run="${SDB_RUN_ID:-manual}-$scale-$machine"
 	SDB_STORE_RESULTS=false SDB_BENCH_PREFIX="bench/cloud/$benchmark" SDB_RUN_ID="$run" \
 		./scripts/ci/bench.sh "$digest" "" "" --test "bench:$benchmark" --bench-scale "$benchmark=$scale" \
 		--no-bench-pin --no-bench-tune --bench-loads 1
@@ -33,14 +45,12 @@ tpch | tpcds)
 	if ((rc == 0)) && [[ -f "$cases" ]] && $store; then
 		work=$(mktemp -d)
 		python3 scripts/ci/bench_report.py history --benchmark "$benchmark" --cases "$cases" --run "$run" \
-			--machine "$machine" --label "$scale" --work "$work" --out "$dir" || rc=$?
+			--machine "$machine" --label "$label" --work "$work" --out "$dir" || rc=$?
 		rm -rf "$work"
-		((rc != 0)) || upload_report "$dir" "bench/cloud/$benchmark/$day/$run"
+		((rc != 0)) || upload_report "$dir"
 	fi
 	exit $rc
 	;;
-clickbench) label="$storage" ;;
-*) label="$scale" ;;
 esac
 
 bundle=$(python3 scripts/ci/ci.py fetch --config bench --arch "$(uname -m)" --digest "$digest") || exit 1
@@ -61,7 +71,6 @@ python3 scripts/ci/test.py --build-dir "$bundle" --config bench --suite bench --
 	--bench-machine "$machine" --out "$out"
 rc=$?
 dir="$out/bench/$benchmark"
-name="bench/cloud/$benchmark/$day/${SDB_RUN_ID:-manual}-$label-$machine"
 if ((rc == 0)) && [[ -f "$dir/result.json" ]]; then
 	if $store; then
 		python3 scripts/ci/ci.py upload "$dir/result.json" "$name.json" || echo "warning: the result did not reach the store" >&2
@@ -71,7 +80,7 @@ if ((rc == 0)) && [[ -f "$dir/result.json" ]]; then
 		--label "$label" --work "$work" --out "$dir" || rc=$?
 	rm -rf "$work"
 	if ((rc == 0)) && $store; then
-		upload_report "$dir" "$name"
+		upload_report "$dir"
 	fi
 fi
 exit $rc

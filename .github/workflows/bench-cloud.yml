@@ -156,7 +156,7 @@ jobs:
           MACHINE: ${{ matrix.machine }}
         run: |
           echo "### ${MACHINE}" >> "$GITHUB_STEP_SUMMARY"
-          cat out/test-*/bench/diff.md out/bench-cloud/bench/*/comparison.md >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
+          cat out/test-*/bench/diff.md out/bench-cloud/bench/*/comparison.md out/bench-cloud/cost.md >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
 
       - name: Upload the results
         if: always()

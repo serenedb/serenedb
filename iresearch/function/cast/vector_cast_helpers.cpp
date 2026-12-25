@@ -229,9 +229,25 @@ idx_t VectorStringToMap::CountPartsMap(const string_t &input, const CastParamete
 }
 
 // ------- STRUCT SPLIT -------
+StructFieldNames::StructFieldNames(const LogicalType &type) {
+	if (type.id() == LogicalTypeId::TUPLE) {
+		return;
+	}
+	const auto &fields = StructType::GetChildTypes(type);
+	for (idx_t field_idx = 0; field_idx < fields.size(); field_idx++) {
+		const auto &name = fields[field_idx].first.GetIdentifierName();
+		exact.insert({name, field_idx});
+		folded.emplace(name, field_idx);
+	}
+}
+
+optional_idx StructFieldNames::FindFolded(const string_t &name) const {
+	const auto same = folded.find(name.AsView());
+	return same != folded.end() ? optional_idx(same->second) : optional_idx();
+}
+
 bool VectorStringToStruct::SplitStruct(const string_t &input, std::vector<Vector> &varchar_vectors, idx_t &row_idx,
-                                       const string_map_t<idx_t> &child_names,
-                                       const case_insensitive_map_view_t<idx_t> &folded_names,
+                                       const StructFieldNames &names,
                                        std::vector<std::reference_wrapper<ValidityMask>> &child_masks) {
 	const char *buf = input.GetData();
 	Vector temp_vec(LogicalType::VARCHAR);
@@ -246,17 +262,8 @@ bool VectorStringToStruct::SplitStruct(const string_t &input, std::vector<Vector
 		    if (IsNull(buf, start, end)) {
 			    return false;
 		    }
-		    const auto name = HandleString<false>(temp_vec, buf, start, end);
-		    if (const auto exact = child_names.find(name); exact != child_names.end()) {
-			    named = exact->second;
-			    return true;
-		    }
-		    const auto folded = folded_names.find(name.AsView());
-		    if (folded == folded_names.end()) {
-			    return false;
-		    }
-		    named = folded->second;
-		    return true;
+		    named = names.Find(HandleString<false>(temp_vec, buf, start, end));
+		    return named.IsValid();
 	    },
 	    [&](std::string_view value) {
 		    idx_t child_idx;

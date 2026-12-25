@@ -374,11 +374,25 @@ struct VectorStringToArray {
 	                                       const SelectionVector *sel);
 };
 
+class StructFieldNames {
+public:
+	explicit StructFieldNames(const LogicalType &type);
+
+	optional_idx Find(const string_t &name) const {
+		const auto same = exact.find(name);
+		return same != exact.end() ? optional_idx(same->second) : FindFolded(name);
+	}
+
+private:
+	optional_idx FindFolded(const string_t &name) const;
+
+	string_map_t<idx_t> exact;
+	case_insensitive_map_view_t<idx_t> folded;
+};
+
 struct VectorStringToStruct {
 	static bool SplitStruct(const string_t &input, std::vector<Vector> &varchar_vectors, idx_t &row_idx,
-	                        const string_map_t<idx_t> &child_names,
-	                        const case_insensitive_map_view_t<idx_t> &folded_names,
-	                        std::vector<std::reference_wrapper<ValidityMask>> &child_masks);
+	                        const StructFieldNames &names, std::vector<std::reference_wrapper<ValidityMask>> &child_masks);
 	static bool StringToNestedTypeCastLoop(const string_t *source_data, ValidityMask &source_mask, Vector &result,
 	                                       ValidityMask &result_mask, idx_t count, CastParameters &parameters,
 	                                       const SelectionVector *sel);

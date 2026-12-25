@@ -137,11 +137,13 @@ const ConfigurationOption* RuntimeConfig::GetOptionByName(std::string_view name)
   static const auto kByName = [] {
     irs::containers::FlatHashMap<std::string, const ConfigurationOption*>
       result;
+    result.reserve(GetOptions().size() + std::size(kAliases));
     for (const auto& option : GetOptions()) {
       result.try_emplace(absl::AsciiStrToLower(option.name), &option);
     }
     for (const auto& [alias, setting] : kAliases) {
-      result.try_emplace(alias, result.at(setting));
+      const auto* option = result.at(setting);
+      result.try_emplace(alias, option);
     }
     return result;
   }();

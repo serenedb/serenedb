@@ -925,7 +925,7 @@ void ExpressionBinder::ScanMacroArgument(ParsedExpression &argument, MacroArgume
 		if (IsWritten(column)) {
 			const auto &written = binder.global_binder_state->macro_parameters[column.MacroParameter().GetIndex()];
 			auto &expression = *written.argument;
-			const auto inside = binder.Inside(*written.site.scope);
+			const auto inside = binder.Inside(written.site);
 			ScanMacroArgument(expression, scan);
 			return;
 		}

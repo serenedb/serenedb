@@ -22,6 +22,7 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/base/internal/endian.h>
+#include <absl/container/fixed_array.h>
 
 #include <algorithm>
 #include <array>
@@ -202,6 +203,11 @@ void LowerTo(VarColumns& columns, uint32_t base) noexcept {
 uint64_t StrideValue(bytes_view key, uint32_t prefix) noexcept {
   const auto stride = key.substr(prefix);
   SDB_ASSERT(PacksKeys(stride.size()));
+  if (key.size() >= sizeof(uint64_t)) {
+    const auto tail =
+      absl::big_endian::Load64(key.data() + key.size() - sizeof(uint64_t));
+    return tail & (~uint64_t{0} >> (64 - 8 * stride.size()));
+  }
   std::array<byte_type, sizeof(uint64_t)> word{};
   std::memcpy(word.data() + word.size() - stride.size(), stride.data(),
               stride.size());
@@ -418,11 +424,12 @@ void WriteEfKeys(duckdb::WriteStream& out, const BlockBuilder& block,
                  EfShape shape) {
   const auto count = block.ends.size();
   const uint64_t base = StrideValue(KeyAt(block, 0), block.prefix);
-  const auto value = [&](uint64_t i) {
-    return StrideValue(KeyAt(block, i), block.prefix) - base;
-  };
+  absl::FixedArray<uint64_t, kPage / sizeof(uint64_t)> values(count);
+  for (size_t i = 0; i != count; ++i) {
+    values[i] = StrideValue(KeyAt(block, i), block.prefix) - base;
+  }
   const auto position = [&](uint64_t i) {
-    return (value(i) >> shape.low_bits) + i;
+    return (values[i] >> shape.low_bits) + i;
   };
   for (uint64_t i = 0; i < count; i += kEfSample) {
     SDB_ASSERT(position(i) <= std::numeric_limits<uint16_t>::max());
@@ -443,7 +450,7 @@ void WriteEfKeys(duckdb::WriteStream& out, const BlockBuilder& block,
   }
   const uint64_t mask = (uint64_t{1} << shape.low_bits) - 1;
   WritePacked(out, count, shape.low_bits,
-              [&](uint64_t i) { return value(i) & mask; });
+              [&](uint64_t i) { return values[i] & mask; });
 }
 
 }  // namespace

@@ -4,16 +4,16 @@
 namespace duckdb {
 
 static bool JSONFuzzyEquals(const JSONNode &haystack, const JSONNode &needle, JSONNodePair unequal = {}) {
+	if (needle.type != haystack.type && !(needle.IsInteger() && haystack.IsInteger())) {
+		return false;
+	}
+
 	// Strict equality
 	if (!unequal.Within(haystack, needle)) {
 		unequal = {};
 		if (JSONEquals(haystack, needle, unequal)) {
 			return true;
 		}
-	}
-
-	if (needle.type != haystack.type) {
-		return false;
 	}
 
 	// Fuzzy equality (contained in)

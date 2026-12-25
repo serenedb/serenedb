@@ -725,6 +725,13 @@ a	b
 
 
 query
+SELECT quote_ident('') AS empty, quote_ident('1') AS digit, quote_ident('_') AS underscore;
+----
+empty	digit	underscore
+""	"1"	_
+
+
+query
 SELECT quote_ident('normal_ident');
 ----
 quote_ident

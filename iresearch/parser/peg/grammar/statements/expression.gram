@@ -256,7 +256,8 @@ OtherOperator <- QualifiedOperator / OperatorLiteral / QuestionMarkOperator
 QuestionMarkOperator <- '?' AnyOperatorLiteral
 OperatorLiteral <- Identifier
 AnyOperatorLiteral <- Identifier
-AnyAllOperator <- AnyOperatorLiteral AnyOrAll
+AnyAllOperator <- AnyAllOperatorName AnyOrAll
+AnyAllOperatorName <- QualifiedOperator / AnyOperatorLiteral
 AnyOrAll <- SubqueryAny / SubqueryAll
 SubqueryAny <- 'ANY' / 'SOME'
 SubqueryAll <- 'ALL'
@@ -320,7 +321,7 @@ SliceUpperBound <- MinusStepSliceBound / EndStepSliceBound
 MinusStepSliceBound <- ':' '-' StepSliceBound
 EndStepSliceBound <- EndSliceBound StepSliceBound?
 EndSliceBound <- ':' Expression?
-StepSliceBound <- ':' Expression?
+StepSliceBound <- ':' Expression
 PostfixOperator <- '!'
 
 

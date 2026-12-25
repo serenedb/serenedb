@@ -322,8 +322,7 @@ static std::unique_ptr<TableRef> ApplyJoinOrPivot(std::unique_ptr<TableRef> sour
 		join_or_pivot->Cast<MatchRecognizeRef>().input = std::move(source);
 		break;
 	default:
-		throw NotImplementedException("Unsupported TableRef type encountered: %s",
-		                              magic_enum::enum_name(join_or_pivot->type));
+		SDB_UNREACHABLE();
 	}
 	return join_or_pivot;
 }

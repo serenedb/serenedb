@@ -376,13 +376,10 @@ public:
 		if (le != 1) {
 			throw InvalidInputException("ST_AsMVT: Unsupported geometry endian-ness");
 		}
-		const auto meta = reader.Read<uint32_t>();
-		const auto type = static_cast<sgl::geometry_type>((meta & 0x0000FFFF) % 1000);
-		const auto flag = (meta & 0x0000FFFF) / 1000;
-		const auto has_z = (flag & 0x01) != 0;
-		const auto has_m = (flag & 0x02) != 0;
+		const WKBTypeCode type_code(reader.Read<uint32_t>());
+		const auto type = static_cast<sgl::geometry_type>(type_code.type_id);
 
-		const auto vertex_width = (2 + (has_z ? 1 : 0) + (has_m ? 1 : 0)) * sizeof(double);
+		const auto vertex_width = GetDimensions(type_code.GetVertexType()) * sizeof(double);
 		const auto vertex_space = vertex_width - (2 * sizeof(double)); // Space for x and y
 
 		switch (type) {

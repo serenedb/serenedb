@@ -22,18 +22,17 @@
 
 #include "iresearch/common/types/string_type.hpp"
 #include "iresearch/common/vector/string_vector.hpp"
+#include "iresearch/execution/expression_executor_state.hpp"
 #include "iresearch/function/cast/default_casts.hpp"
 #include "iresearch/function/function.hpp"
+#include "iresearch/main/client_context.hpp"
+#include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/spatial/geometry/geometry_serialization.hpp"
 #include "iresearch/spatial/geometry/sgl.hpp"
 
 #include <memory>
 
 namespace duckdb {
-
-class BoundFunctionExpression;
-class ClientContext;
-struct ExpressionState;
 
 class GeometryLocalState final : public FunctionLocalState {
 public:

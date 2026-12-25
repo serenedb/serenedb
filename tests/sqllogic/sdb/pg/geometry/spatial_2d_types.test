@@ -217,6 +217,30 @@ flipped	azimuth	distance	text	geometry
 NULL	NULL	NULL	NULL	NULL
 
 query
+SELECT ST_IsEmpty(line) AS line_empty, ST_NPoints(line) AS line_points, ST_Area(line) AS line_area, ST_GeometryType(line) AS line_type,
+       ST_IsEmpty(polygon) AS polygon_empty, ST_NPoints(polygon) AS polygon_points, ST_NumInteriorRings(polygon) AS holes, ST_GeometryType(polygon) AS polygon_type,
+       ST_Area(point) AS point_area, ST_NPoints(point) AS point_points, ST_GeometryType(point) AS point_type
+FROM (SELECT [{'x': 1, 'y': 1}, NULL]::STRUCT(x DOUBLE, y DOUBLE)[]::LINESTRING_2D AS line, [[{'x': 1, 'y': 1}, {'x': 1, 'y': NULL}]]::STRUCT(x DOUBLE, y DOUBLE)[][]::POLYGON_2D AS polygon, ST_Point2D(NULL, 3) AS point) t;
+----
+line_empty	line_points	line_area	line_type	polygon_empty	polygon_points	holes	polygon_type	point_area	point_points	point_type
+NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL
+
+query
+SELECT id, ST_IsEmpty(polygon) AS empty, ST_IsEmpty(polygon::GEOMETRY) AS geometry_empty, ST_NPoints(polygon) AS points, ST_NumInteriorRings(polygon) AS holes
+FROM (VALUES (1, []::STRUCT(x DOUBLE, y DOUBLE)[][]::POLYGON_2D), (2, [[]]::STRUCT(x DOUBLE, y DOUBLE)[][]::POLYGON_2D), (3, 'POLYGON((0 0, 1 0, 1 1, 0 0))'::GEOMETRY::POLYGON_2D)) t(id, polygon) ORDER BY id;
+----
+id	empty	geometry_empty	points	holes
+1	t	t	0	0
+2	t	t	0	0
+3	f	f	4	0
+
+query
+SELECT ST_FlipCoordinates(ST_Extent('LINESTRING(1 2, 3 4)'::GEOMETRY)) AS flipped_box, ST_Extent('LINESTRING(0.1 -0.2, 100000 1e300)'::GEOMETRY)::VARCHAR AS box_text;
+----
+flipped_box	box_text
+(2,1,4,3)	BOX(0.1 -0.2, 100000 1e+300)
+
+query
 SELECT ST_Area(polygon) AS area, ST_Perimeter(polygon) AS perimeter, ST_AsText(ST_Centroid(polygon)) AS centroid, ST_Area_Spheroid(polygon) AS area_spheroid, ST_Perimeter_Spheroid(polygon) AS perimeter_spheroid, ST_Contains(polygon, ST_Point2D(0, 0)) AS contains
 FROM (VALUES (1, []::STRUCT(x DOUBLE, y DOUBLE)[][]::POLYGON_2D), (2, [[]]::STRUCT(x DOUBLE, y DOUBLE)[][]::POLYGON_2D)) t(id, polygon) ORDER BY id;
 ----

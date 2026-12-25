@@ -110,6 +110,10 @@ constexpr bool HasM(VertexType type) {
 	return type == VertexType::XYM || type == VertexType::XYZM;
 }
 
+constexpr uint32_t GetDimensions(VertexType type) {
+	return 2 + HasZ(type) + HasM(type);
+}
+
 enum class NanOrdinate : uint8_t { UNKNOWN, MISSING };
 
 class GeometryExtent {
@@ -453,13 +457,13 @@ public:
 	DUCKDB_API static std::pair<GeometryType, VertexType> GetType(const string_t &wkb);
 
 	//! Update the bounding box, return number of vertices processed
-	template <NanOrdinate NAN_ORDINATE = NanOrdinate::UNKNOWN>
-	static uint32_t GetExtent(const string_t &wkb, GeometryExtent &extent) {
+	static uint32_t GetExtent(const string_t &wkb, GeometryExtent &extent,
+	                          NanOrdinate nan_ordinate = NanOrdinate::UNKNOWN) {
 		bool has_any_empty = false;
-		return GetExtent<NAN_ORDINATE>(wkb, extent, has_any_empty);
+		return GetExtent(wkb, extent, has_any_empty, nan_ordinate);
 	}
-	template <NanOrdinate NAN_ORDINATE = NanOrdinate::UNKNOWN>
-	DUCKDB_API static uint32_t GetExtent(const string_t &wkb, GeometryExtent &extent, bool &has_any_empty);
+	DUCKDB_API static uint32_t GetExtent(const string_t &wkb, GeometryExtent &extent, bool &has_any_empty,
+	                                     NanOrdinate nan_ordinate = NanOrdinate::UNKNOWN);
 };
 
 } // namespace duckdb

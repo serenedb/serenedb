@@ -123,12 +123,13 @@ public:
 			const auto end = line[segment + 1];
 			const auto segment_length = vertex_distance(beg, end);
 			if (length + segment_length >= target) {
-				const auto position = segment_length == 0 ? 0 : (target - length) / segment_length;
-				vertex = interpolate(beg, end, position);
+				position = segment_length == 0 ? 0 : (target - length) / segment_length;
+				vertex = position < 1 ? interpolate(beg, end, position) : end;
 				return true;
 			}
 			length += segment_length;
 		}
+		position = 1;
 		vertex = line[line.size() - 1];
 		return false;
 	}
@@ -141,10 +142,15 @@ public:
 		return std::min(segment, line.size() - 2);
 	}
 
+	size_t get_next_vertex() const {
+		return get_segment() + (position < 1 ? 1 : 2);
+	}
+
 private:
 	vertex_rows<vertex_xyzm> line;
 	vertex_xyzm vertex = {};
 	size_t segment = 0;
+	double position = 0;
 	double length = 0;
 };
 
@@ -504,13 +510,13 @@ void linestring::substring(allocator &alloc, const geometry &geom, double beg_fr
 	line_walker walker(line);
 	walker.advance_to(length * beg_frac);
 	const auto beg = walker.get_vertex();
-	const auto beg_segment = walker.get_segment();
+	const auto first_inner = walker.get_next_vertex();
 	walker.advance_to(length * end_frac);
-	const auto inner_count = walker.get_segment() - beg_segment;
+	const auto inner_count = std::max(walker.get_segment() + 1, first_inner) - first_inner;
 
 	auto *rows = static_cast<char *>(alloc.alloc((inner_count + 2) * width));
 	store_vertex(rows, width, beg);
-	memcpy(rows + width, geom.get_vertex_array() + (beg_segment + 1) * width, inner_count * width);
+	memcpy(rows + width, geom.get_vertex_array() + first_inner * width, inner_count * width);
 	store_vertex(rows + (inner_count + 1) * width, width, walker.get_vertex());
 	result.set_vertex_array(rows, inner_count + 2);
 }
@@ -1267,7 +1273,6 @@ point_in_polygon_result prepared_geometry::contains(const vertex_xy &vert) const
 		const auto &box = level.entry_array[entry];
 
 		// Check if the vertex is in the box y-slice
-		D_ASSERT(box.min.y <= box.max.y);
 		if (box.min.y <= vert.y && box.max.y >= vert.y) {
 			if (depth != index.level_count - 1) {
 				// We are not at a leaf, so go downwards

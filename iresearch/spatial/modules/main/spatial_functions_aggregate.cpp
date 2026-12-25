@@ -24,7 +24,7 @@ struct ExtentAggFunction {
 
 	template <class INPUT_TYPE, class STATE, class OP>
 	static void Operation(STATE &state, const INPUT_TYPE &input, AggregateUnaryInput &) {
-		Geometry::GetExtent<NanOrdinate::MISSING>(input, state);
+		Geometry::GetExtent(input, state, NanOrdinate::MISSING);
 	}
 
 	template <class INPUT_TYPE, class STATE, class OP>

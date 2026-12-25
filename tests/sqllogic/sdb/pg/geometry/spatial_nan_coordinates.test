@@ -175,17 +175,37 @@ no_y	other_order	no_x_at_all	only_z	of_empty
 (1,4,3,4)	(1,4,3,4)	(NaN,1,NaN,2)	(3,4,3,4)	t
 
 query
-SELECT ST_Hilbert('POINT(nan 5)'::GEOMETRY, box) AS no_x, ST_Hilbert('POINT(5 nan)'::GEOMETRY, box) AS no_y, ST_Hilbert('LINESTRING(nan nan, nan nan)'::GEOMETRY, box) AS no_ordinate, ST_Hilbert('POINT(inf 5)'::GEOMETRY, box) AS infinite
+SELECT ST_Hilbert('POINT(nan 5)'::GEOMETRY, box) AS no_x, ST_Hilbert('POINT(5 nan)'::GEOMETRY, box) AS no_y, ST_Hilbert('LINESTRING(nan nan, nan nan)'::GEOMETRY, box) AS no_ordinate
 FROM (SELECT ST_Extent('LINESTRING(0 0, 10 10)'::GEOMETRY) AS box) t;
 ----
-no_x	no_y	no_ordinate	infinite
-1073741823	357913941	0	1073741823
+no_x	no_y	no_ordinate
+1073741823	357913941	0
 
 query
-SELECT ST_Hilbert('POINT(nan 5)'::GEOMETRY) AS no_x, ST_Hilbert('POINT(5 nan)'::GEOMETRY) AS no_y, ST_Hilbert('LINESTRING(3 5, nan 5)'::GEOMETRY) = ST_Hilbert('POINT(3 5)'::GEOMETRY) AS part_of_x, ST_Hilbert('POINT(1e300 5)'::GEOMETRY) AS huge, ST_Hilbert('POINT(-1e300 5)'::GEOMETRY) AS huge_negative, ST_Hilbert('LINESTRING(-1e300 0, 1e300 5)'::GEOMETRY) AS both_ways;
+SELECT id, ST_Hilbert(outside::GEOMETRY, box) = ST_Hilbert(edge::GEOMETRY, box) AS like_the_edge
+FROM (SELECT ST_Extent('LINESTRING(0 0, 10 10)'::GEOMETRY) AS box) t, (VALUES (1, 'POINT(inf 5)', 'POINT(10 5)'), (2, 'POINT(-inf 5)', 'POINT(0 5)'), (3, 'POINT(-3 5)', 'POINT(0 5)'), (4, 'POINT(5 1e300)', 'POINT(5 10)'), (5, 'LINESTRING(5 5, 45 5)', 'POINT(10 5)')) v(id, outside, edge)
+ORDER BY id;
 ----
-no_x	no_y	part_of_x	huge	huge_negative	both_ways
-4294931933	4294958967	t	4294964701	2357198848	4001366016
+id	like_the_edge
+1	t
+2	t
+3	t
+4	t
+5	t
+
+query
+SELECT ST_Hilbert('POINT(nan 5)'::GEOMETRY) AS no_x, ST_Hilbert('POINT(5 nan)'::GEOMETRY) AS no_y, ST_Hilbert('LINESTRING(3 5, nan 5)'::GEOMETRY) = ST_Hilbert('POINT(3 5)'::GEOMETRY) AS part_of_x, ST_Hilbert('POINT(1e300 5)'::GEOMETRY) AS huge, ST_Hilbert('POINT(-1e300 5)'::GEOMETRY) AS huge_negative;
+----
+no_x	no_y	part_of_x	huge	huge_negative
+4294931933	4294958967	t	4294964701	2357198848
+
+query
+SELECT ST_Hilbert('LINESTRING(-1e300 0, 1e300 5)'::GEOMETRY) = ST_Hilbert('POINT(0 2.5)'::GEOMETRY) AS wider_than_float, ST_Hilbert('LINESTRING(-3e38 0, 3e38 5)'::GEOMETRY) = ST_Hilbert('POINT(0 2.5)'::GEOMETRY) AS wide_float,
+       ST_Hilbert('LINESTRING(-1.7e308 0, 1.7e308 5)'::GEOMETRY, box) = ST_Hilbert('POINT(0 2.5)'::GEOMETRY, box) AS wide_double, ST_Hilbert(ST_Extent('LINESTRING(-1.7e308 0, 1.7e308 5)'::GEOMETRY), box) = ST_Hilbert('POINT(0 2.5)'::GEOMETRY, box) AS wide_box
+FROM (SELECT ST_Extent('LINESTRING(-10 -10, 10 10)'::GEOMETRY) AS box) t;
+----
+wider_than_float	wide_float	wide_double	wide_box
+t	t	t	t
 
 statement error
 SELECT ST_Hilbert('POINT EMPTY'::GEOMETRY, ST_Extent('LINESTRING(0 0, 10 10)'::GEOMETRY));
@@ -200,6 +220,12 @@ SELECT ST_Distance('POINT(3 3)'::GEOMETRY, 'LINESTRING(nan nan, 1 1, 2 2)'::GEOM
 ----
 point_line	no_segment	lines	lines_no_segment	huge_crossing
 1.4142135623730951	Infinity	5.656854249492381	Infinity	0
+
+query
+SELECT ST_Distance('POLYGON((nan nan, nan nan, nan nan, nan nan))'::GEOMETRY, 'POINT(0 0)'::GEOMETRY) AS polygon_without_a_number, ST_Contains('POLYGON((nan nan, nan nan, nan nan, nan nan))'::GEOMETRY, 'POINT(0 0)'::GEOMETRY) AS contains;
+----
+polygon_without_a_number	contains
+Infinity	f
 
 query
 SELECT ST_Distance(point::POINT_2D, line::LINESTRING_2D) AS point_line_2d, ST_Distance('LINESTRING(1 1)'::GEOMETRY::LINESTRING_2D, 'POINT(4 5)'::GEOMETRY::POINT_2D) AS one_vertex, ST_LineLocatePoint('LINESTRING(0 0, 1 1, nan nan)'::GEOMETRY, 'POINT(0 0)'::GEOMETRY) AS at_start

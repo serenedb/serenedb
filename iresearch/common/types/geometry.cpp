@@ -11,6 +11,7 @@
 #include "iresearch/common/stack_depth.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/vector_operations/unary_executor.hpp"
+#include "iresearch/utils/dispatch.hpp"
 #include "iresearch/utils/shared.hpp"
 #include "iresearch/utils/utf8_utils.hpp"
 #include "fast_float/fast_float.h"
@@ -130,10 +131,6 @@ constexpr auto kGeometryTags = [] {
 
 constexpr GeometryType GetPartType(GeometryType multi_type) {
 	return static_cast<GeometryType>(static_cast<uint8_t>(multi_type) - 3);
-}
-
-constexpr uint32_t GetDimensions(VertexType type) {
-	return 2 + HasZ(type) + HasM(type);
 }
 
 class GeometryTextParser {
@@ -1104,7 +1101,7 @@ static uint32_t ParseVertices(WKBReader &reader, GeometryExtent &extent, uint32_
 }
 
 template <NanOrdinate NAN_ORDINATE>
-uint32_t Geometry::GetExtent(const string_t &wkb, GeometryExtent &extent, bool &has_any_empty) {
+static uint32_t ParseExtent(const string_t &wkb, GeometryExtent &extent, bool &has_any_empty) {
 	if (IsStoredPoint(wkb)) {
 		const auto vertex = Load<VertexXY>(const_data_ptr_cast(wkb.GetData()) + wkb.GetSize() - sizeof(VertexXY));
 		if (vertex.AllNan()) {
@@ -1169,8 +1166,12 @@ uint32_t Geometry::GetExtent(const string_t &wkb, GeometryExtent &extent, bool &
 	return vertex_count;
 }
 
-template uint32_t Geometry::GetExtent<NanOrdinate::UNKNOWN>(const string_t &, GeometryExtent &, bool &);
-template uint32_t Geometry::GetExtent<NanOrdinate::MISSING>(const string_t &, GeometryExtent &, bool &);
+uint32_t Geometry::GetExtent(const string_t &wkb, GeometryExtent &extent, bool &has_any_empty,
+                             NanOrdinate nan_ordinate) {
+	return irs::Resolve(nan_ordinate, [&]<NanOrdinate NAN_ORDINATE> IRS_FORCE_INLINE {
+		return ParseExtent<NAN_ORDINATE>(wkb, extent, has_any_empty);
+	});
+}
 
 //----------------------------------------------------------------------------------------------------------------------
 // Shredding

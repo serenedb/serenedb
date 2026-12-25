@@ -59,9 +59,9 @@ static auto FromWKBStats(ClientContext &context, FunctionStatisticsInput &input)
 	// The single inferred type implies a minimum body length: a POINT serializes all of its ordinates inline
 	// (even when empty, encoded as NaNs); every other type serializes at least a 4-byte element count. If the
 	// shortest row (the exact minimum over all rows) can't hold that, the column has a truncated blob, so bail.
-	const idx_t vert_dims = 2 + HasZ(vert_type) + HasM(vert_type);
-	const auto min_valid_size = geom_type == GeometryType::POINT ? WKB_HEADER_SIZE + vert_dims * sizeof(double)
-	                                                             : WKB_HEADER_SIZE + sizeof(uint32_t);
+	const auto min_valid_size = geom_type == GeometryType::POINT
+	                                ? WKB_HEADER_SIZE + GetDimensions(vert_type) * sizeof(double)
+	                                : WKB_HEADER_SIZE + sizeof(uint32_t);
 
 	const auto min_len = StringStats::MinStringLength(child_stats);
 	if (!min_len.IsValid() || min_len.GetIndex() < min_valid_size) {
@@ -407,15 +407,12 @@ static auto VertexExtractFunction(DataChunk &input, ExpressionState &state, Vect
 	UnaryExecutor::Execute<string_t, double>(input.data[0], result, [&](const string_t &geom_str) {
 		const auto data = const_data_ptr_cast(geom_str.GetData());
 		const auto size = geom_str.GetSize();
-		const auto meta = absl::little_endian::Load32(data + sizeof(uint8_t));
-
-		const auto type_id = (meta & 0x0000FFFF) % 1000;
-		const auto flag_id = (meta & 0x0000FFFF) / 1000;
-		const auto has_z = ((flag_id & 0x01) != 0);
-		const auto has_m = ((flag_id & 0x02) != 0);
+		const WKBTypeCode type_code(absl::little_endian::Load32(data + sizeof(uint8_t)));
+		const auto has_z = HasZ(type_code.GetVertexType());
+		const auto has_m = HasM(type_code.GetVertexType());
 
 		const auto index = bind_data.vertex_index;
-		if (type_id != 1 || (index == 2 && !has_z) || (index == 3 && !has_m)) {
+		if (type_code.GetType() != GeometryType::POINT || (index == 2 && !has_z) || (index == 3 && !has_m)) {
 			return std::optional<double>();
 		}
 

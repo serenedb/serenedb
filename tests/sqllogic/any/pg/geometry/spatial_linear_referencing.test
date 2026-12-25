@@ -44,6 +44,19 @@ ascending	descending	repeated_first_vertex	repeated_last_vertex
 5	8	7.5	2
 
 query
+SELECT id, ST_NPoints(part) AS points, ST_Equals(part, expected::geometry) AS equal
+FROM (SELECT id, ST_LineSubstring('LINESTRING(0 0, 4 0, 8 0, 12 0, 16 0)'::geometry, first, last) AS part, expected
+      FROM (VALUES (1, 0.25, 0.375, 'LINESTRING(4 0, 6 0)'), (2, 0.125, 0.25, 'LINESTRING(2 0, 4 0)'), (3, 0.25, 0.75, 'LINESTRING(4 0, 12 0)'), (4, 0, 0.25, 'LINESTRING(0 0, 4 0)'), (5, 0.75, 1, 'LINESTRING(12 0, 16 0)')) v(id, first, last, expected)) t
+ORDER BY id;
+----
+id	points	equal
+1	2	t
+2	2	t
+3	3	t
+4	2	t
+5	2	t
+
+query
 SELECT ST_LineLocatePoint('LINESTRING Z (0 0 0, 10 0 100, 20 0 -5)'::geometry, 'POINT(5 3)'::geometry) AS z,
        ST_LineLocatePoint('LINESTRING M (0 0 1, 10 0 2, 20 0 4)'::geometry, 'POINT(15 0)'::geometry) AS m,
        ST_LineLocatePoint('LINESTRING ZM (0 0 1e300 -1e300, 10 0 1e300 -1e300, 20 0 1e300 -1e300)'::geometry, 'POINT(5 3)'::geometry) AS zm;

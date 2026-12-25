@@ -16,8 +16,6 @@ namespace duckdb {
 
 namespace {
 
-using LocalState = GeometryLocalState;
-
 //######################################################################################################################
 // Cast Functions
 //######################################################################################################################
@@ -46,25 +44,25 @@ struct GeometryCasts {
 struct ColumnsCasts {
 	template <typename COLUMNS>
 	static bool ToVarcharCast(Vector &source, Vector &result, idx_t count, CastParameters &parameters) {
-		ColumnsToText<COLUMNS>(source, result, count, LocalState::ResetAndGet(parameters));
+		ColumnsToText<COLUMNS>(source, result, count, GeometryLocalState::ResetAndGet(parameters));
 		return true;
 	}
 
 	template <typename COLUMNS>
 	static bool ToGeometryCast(Vector &source, Vector &result, idx_t count, CastParameters &parameters) {
-		auto &lstate = LocalState::ResetAndGet(parameters);
+		auto &lstate = GeometryLocalState::ResetAndGet(parameters);
 		GenericExecutor::ExecuteUnary<COLUMNS, PrimitiveType<string_t>>(
 		    source, result, count, [&](const COLUMNS &columns) {
 			    sgl::geometry geom(COLUMNS::TYPE, COLUMNS::AXES > 2, COLUMNS::AXES > 3);
 			    columns.to_rows(lstate.GetAllocator(), geom);
-			    return LocalState::Serialize(result, geom);
+			    return GeometryLocalState::Serialize(result, geom);
 		    });
 		return true;
 	}
 
 	template <typename COLUMNS>
 	static bool FromGeometryCast(Vector &source, Vector &result, idx_t count, CastParameters &parameters) {
-		auto &lstate = LocalState::ResetAndGet(parameters);
+		auto &lstate = GeometryLocalState::ResetAndGet(parameters);
 		bool all_converted = true;
 		GenericExecutor::ExecuteUnary<PrimitiveType<string_t>, COLUMNS>(
 		    source, result, count, [&](const PrimitiveType<string_t> &blob) -> std::optional<typename COLUMNS::ROWS> {
@@ -88,11 +86,11 @@ struct ColumnsCasts {
 	template <typename COLUMNS>
 	static void Register(BuiltinFunctions &loader, const LogicalType &type) {
 		loader.AddCastFunction(type, LogicalType::VARCHAR,
-		                       BoundCastInfo(ToVarcharCast<COLUMNS>, nullptr, LocalState::InitCast), 1);
+		                       BoundCastInfo(ToVarcharCast<COLUMNS>, nullptr, GeometryLocalState::InitCast), 1);
 		loader.AddCastFunction(type, LogicalType::GEOMETRY(),
-		                       BoundCastInfo(ToGeometryCast<COLUMNS>, nullptr, LocalState::InitCast), 1);
+		                       BoundCastInfo(ToGeometryCast<COLUMNS>, nullptr, GeometryLocalState::InitCast), 1);
 		loader.AddCastFunction(LogicalType::GEOMETRY(), type,
-		                       BoundCastInfo(FromGeometryCast<COLUMNS>, nullptr, LocalState::InitCast), 1);
+		                       BoundCastInfo(FromGeometryCast<COLUMNS>, nullptr, GeometryLocalState::InitCast), 1);
 	}
 
 	static void Register(BuiltinFunctions &loader) {
@@ -127,7 +125,8 @@ struct BoxCasts {
 		using BOX_TYPE = StructTypeQuaternary<T, T, T, T>;
 		GenericExecutor::ExecuteUnary<BOX_TYPE, PrimitiveType<string_t>>(
 		    source, result, count, [&](const BOX_TYPE &box) {
-			    return LocalState::Serialize(result, sgl::box_polygon(box.a_val, box.b_val, box.c_val, box.d_val));
+			    return GeometryLocalState::Serialize(result,
+			                                         sgl::box_polygon(box.a_val, box.b_val, box.c_val, box.d_val));
 		    });
 		return true;
 	}
@@ -143,9 +142,15 @@ struct BoxCasts {
 
 void BoxToText(const Vector &source, Vector &result, idx_t count) {
 	using BOX_TYPE = StructTypeQuaternary<double, double, double, double>;
+	constexpr idx_t max_double_size = 24;
+	constexpr idx_t max_size = std::string_view("BOX( ,  )").size() + 4 * max_double_size;
+	auto &allocator = StringVector::GetStringHeap(result).GetAllocator();
 	GenericExecutor::ExecuteUnary<BOX_TYPE, PrimitiveType<string_t>>(source, result, count, [&](const BOX_TYPE &box) {
-		return StringVector::AddString(
-		    result, fmt::format(FMT_COMPILE("BOX({} {}, {} {})"), box.a_val, box.b_val, box.c_val, box.d_val));
+		return StringVector::WriteToHeap(allocator, max_size, [&](char *buffer) {
+			return fmt::format_to(buffer, FMT_COMPILE("BOX({} {}, {} {})"), box.a_val, box.b_val, box.c_val,
+			                      box.d_val) -
+			       buffer;
+		});
 	});
 }
 

@@ -20,7 +20,7 @@ The table below lists the operators that can be used with `GEOMETRY` values.
 
 | Operator | Description | Example | Result |
 | :------- | :---------- | :------ | :----- |
-| `&&` | Returns true if the geometries bounding boxes intersect. Equivalent to [`ST_Intersects_Extent`](#st_intersects_extent-function). | `'POINT(5 5)'::GEOMETRY && 'LINESTRING(0 0, 10 20)'::GEOMETRY` | `true` |
+| `&&` | Returns true if the geometries bounding boxes intersect. A `nan` coordinate leaves that axis of a box unbounded. Equivalent to [`ST_Intersects_Extent`](#st_intersects_extent-function). | `'POINT(5 5)'::GEOMETRY && 'LINESTRING(0 0, 10 20)'::GEOMETRY` | `true` |
 
 ## Constructing Geometries
 
@@ -453,7 +453,7 @@ Returns true if the geometries are within `distance` of one another.
 
 #### `ST_Intersects_Extent(geom1, geom2)` {#st_intersects_extent-function}
 
-Returns true if the geometries bounding boxes intersect. Alias: `&&`.
+Returns true if the geometries bounding boxes intersect. Alias: `&&`. A `nan` coordinate leaves that axis of the box unbounded, so `'POINT(nan 5)'::GEOMETRY && 'POINT(100 5)'::GEOMETRY` is true, while [`ST_Extent`](#st_extent-function) leaves the `nan` out.
 
 <SqlLogicTest id="reference/sql/functions/geometry/st_intersects_extent" />
 
@@ -718,7 +718,7 @@ Returns the positions on a line carrying M values where the measure equals `meas
 
 #### `ST_LocateBetween(line, start_measure, end_measure[, offset])` {#st_locatebetween-function}
 
-Returns the part of a line carrying M values that falls between two measures. A line that passes through the range more than once gives a `MULTILINESTRING`. `offset` works as in `ST_LocateAlong`.
+Returns the part of a line carrying M values that falls between two measures. A line that passes through the range more than once gives a `MULTILINESTRING`. Where the line only touches the range the result is a point, and lines and points together are a `GEOMETRYCOLLECTION`. `offset` works as in `ST_LocateAlong`.
 
 <SqlLogicTest id="reference/sql/functions/geometry/st_locatebetween" />
 
@@ -798,13 +798,13 @@ Returns the perimeter of a polygon in metres on the WGS84 spheroid.
 
 #### `ST_Hilbert(geom[, bounds])` {#st_hilbert-function}
 
-Returns the Hilbert curve index of the geometry's centre, which sorts nearby geometries close together. The optional `bounds` is the box, such as one from `ST_Extent`, that the curve covers.
+Returns the Hilbert curve index of the geometry's centre, which sorts nearby geometries close together. The optional `bounds` is the box, such as one from `ST_Extent`, that the curve covers. A centre outside of it counts as the nearest point on its edge.
 
 <SqlLogicTest id="reference/sql/functions/geometry/st_hilbert" />
 
 #### `ST_Hilbert(x, y, bounds)` {#st_hilbert-xy-function}
 
-Returns the Hilbert curve index of the coordinate pair `x`, `y` within the box `bounds`.
+Returns the Hilbert curve index of the coordinate pair `x`, `y` within the box `bounds`. A pair outside of it counts as the nearest point on its edge.
 
 #### `ST_QuadKey(point, level)` {#st_quadkey-function}
 

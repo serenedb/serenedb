@@ -13,6 +13,7 @@
 #include "iresearch/storage/arena_allocator.hpp"
 #include "iresearch/common/clustered_aggregate.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
+#include "iresearch/utils/parallel_for.hpp"
 
 #include <algorithm>
 #include <memory>
@@ -37,6 +38,8 @@ public:
 
 	//! Combines the target perfect aggregate HT into this one
 	void Combine(PerfectAggregateHashTable &other);
+	void Combine(const irs::Workers &workers, std::span<const std::unique_ptr<PerfectAggregateHashTable>> others);
+	bool CombinesQuickly() const;
 
 	idx_t Capacity() const {
 		return total_groups;
@@ -95,6 +98,15 @@ private:
 		return data + group * tuple_size;
 	}
 	void InitializeNewStates(idx_t new_count);
+	bool HoldsStatesApart() const {
+		return layout_ptr->HasDestructor() || aggregate_allocator->SizeInBytes() != 0;
+	}
+	void AddRange(const PerfectAggregateHashTable &other) {
+		first_group = std::min(first_group, other.first_group);
+		end_group = std::max(end_group, other.end_group);
+	}
+	void CombineGroups(const PerfectAggregateHashTable &other, idx_t begin, idx_t end, ArenaAllocator &arena);
+	void TakeAllocator(PerfectAggregateHashTable &other);
 	//! Destroy the perfect aggregate HT (called automatically by the destructor)
 	void Destroy();
 };

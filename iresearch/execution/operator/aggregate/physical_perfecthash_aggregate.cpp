@@ -116,19 +116,19 @@ void PhysicalPerfectHashAggregate::LimitGroups(const idx_t limit, const idx_t co
 //===--------------------------------------------------------------------===//
 class PerfectHashAggregateGlobalState : public GlobalSinkState {
 public:
-	PerfectHashAggregateGlobalState(const PhysicalPerfectHashAggregate &op, ClientContext &context)
-	    : ht(op.CreateHT(Allocator::Get(context), context)) {
+	explicit PerfectHashAggregateGlobalState(const PhysicalPerfectHashAggregate &op) {
 		const auto &group_limit = op.group_limit;
+		const auto slots = idx_t(1) << absl::c_accumulate(op.required_bits, idx_t(0));
 		if (group_limit.filter) {
 			group_limit.filter->Reset();
 		}
 		if (op.StopsAtLimit()) {
 			most_groups = group_limit.limit.GetIndex();
-			is_found = std::make_unique<std::atomic<bool>[]>(ht->Capacity());
+			is_found = std::make_unique<std::atomic<bool>[]>(slots);
 		} else if (group_limit.limit.IsValid()) {
 			const auto column = group_limit.columns[0];
 			const auto bits = std::span(op.required_bits).subspan(column);
-			limit.emplace(ht->Capacity(), group_limit.limit.GetIndex(),
+			limit.emplace(slots, group_limit.limit.GetIndex(),
 			              irs::SlotLimit::Key {.shift = absl::c_accumulate(bits.subspan(1), idx_t(0)),
 			                                   .bits = bits.front(),
 			                                   .least = op.group_minima[column],
@@ -154,6 +154,7 @@ public:
 	absl::Mutex lock;
 	//! The global aggregate hash table
 	std::unique_ptr<PerfectAggregateHashTable> ht;
+	std::vector<std::unique_ptr<PerfectAggregateHashTable>> others ABSL_GUARDED_BY(lock);
 
 	idx_t most_groups = 0;
 	std::unique_ptr<std::atomic<bool>[]> is_found;
@@ -177,7 +178,7 @@ public:
 };
 
 std::unique_ptr<GlobalSinkState> PhysicalPerfectHashAggregate::GetGlobalSinkState(ClientContext &context) const {
-	return std::make_unique<PerfectHashAggregateGlobalState>(*this, context);
+	return std::make_unique<PerfectHashAggregateGlobalState>(*this);
 }
 
 std::unique_ptr<LocalSinkState> PhysicalPerfectHashAggregate::GetLocalSinkState(ExecutionContext &context) const {
@@ -246,9 +247,33 @@ SinkCombineResultType PhysicalPerfectHashAggregate::Combine(ExecutionContext &co
 	}
 
 	absl::MutexLock l(gstate.lock);
-	gstate.ht->Combine(*lstate.ht);
+	if (!gstate.ht) {
+		gstate.ht = std::move(lstate.ht);
+	} else if (lstate.ht->CombinesQuickly()) {
+		gstate.ht->Combine(*lstate.ht);
+	} else {
+		gstate.others.push_back(std::move(lstate.ht));
+	}
 
 	return SinkCombineResultType::FINISHED;
+}
+
+SinkFinalizeType PhysicalPerfectHashAggregate::Finalize(Pipeline &, Event &, ClientContext &context,
+                                                        OperatorSinkFinalizeInput &input) const {
+	auto &gstate = input.global_state.Cast<PerfectHashAggregateGlobalState>();
+	if (!gstate.ht) {
+		gstate.ht = CreateHT(Allocator::Get(context), context);
+	}
+	std::vector<std::unique_ptr<PerfectAggregateHashTable>> others;
+	{
+		const absl::MutexLock guard {gstate.lock};
+		others.swap(gstate.others);
+	}
+	gstate.ht->Combine(irs::QueryWorkers(context), others);
+	if (gstate.limit) {
+		gstate.limit->Tighten();
+	}
+	return SinkFinalizeType::READY;
 }
 
 //===--------------------------------------------------------------------===//

@@ -776,7 +776,17 @@ auto PgWireSession::FunnelError(const std::exception& exception, char type)
   // Notices accumulated before the failure go out ahead of the error, as PG
   // orders them (the post-dispatch drain would otherwise emit them after).
   DrainNotices();
-  WriteErrorResponse(this->_send, irs::pg::ToSqlError(exception));
+  auto error = irs::pg::ToSqlError(exception);
+  if (error.cursorpos > 0) {
+    const auto text =
+      _command_statement ? _command_statement->ErrorText() : _command_text;
+    const auto before = static_cast<size_t>(error.cursorpos) - 1;
+    if (before <= text.size()) {
+      error.cursorpos =
+        static_cast<int>(simdutf::count_utf8(text.data(), before)) + 1;
+    }
+  }
+  WriteErrorResponse(this->_send, error);
   if (_txn_state->RollbackOrAbort()) {
     _proto.DropTxnPortals();
   }
@@ -1197,6 +1207,7 @@ yaclib::Task<> PgWireSession::RunSimpleQuery(std::string_view query) {
   while (!query.empty() && query.back() == '\0') {
     query.remove_suffix(1);
   }
+  _command_text = query;
   SimpleQuery simple{*_conn->context, *_connection_ctx, *_txn_state};
   const auto refusable = [&](auto&& step) {
     try {
@@ -1324,6 +1335,7 @@ yaclib::Task<> PgWireSession::RunCopyFromStdin(
   // Consume the command frame early so the feeder starts past it, and hand
   // the recv-consumer role over BEFORE the client can send CopyData.
   if (_dispatch_consume) {
+    _command_text = _kept_command_text.assign(_command_text);
     this->_recv.Consume(_dispatch_consume);
     _dispatch_consume = 0;
   }
@@ -1707,6 +1719,7 @@ void PgWireSession::HandleParse(std::string_view payload) {
   const std::string_view statement_name = payload.substr(0, name_end);
   const std::string_view query =
     payload.substr(name_end + 1, query_end - name_end - 1);
+  _command_text = query;
   payload.remove_prefix(query_end + 1);
   const auto num_params = absl::big_endian::Load16(payload.data());
   payload.remove_prefix(sizeof(uint16_t));
@@ -1774,6 +1787,9 @@ void PgWireSession::HandleParse(std::string_view payload) {
   Statement& statement = **slot;
   statement.SetTag(
     sdb::pg::ExpandedCommandTag(tag, extracted, *_conn->context));
+  if (!simdutf::validate_ascii(query.data(), query.size())) {
+    statement.SetErrorText(query);
+  }
   if (extracted.empty()) {
     RegisterUnprepared(statement, statement_name, query, extracted);
     if (tag.tag.empty()) {
@@ -2090,6 +2106,7 @@ void PgWireSession::HandleBind(std::string_view payload) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_SQL_STATEMENT_NAME),
                     ERR_MSG("unnamed prepared statement does not exist"));
   }
+  _command_statement = &statement;
   try {
     // Aborted transaction block: reject the Bind (no BindComplete) unless the
     // bound statement is COMMIT/ROLLBACK.
@@ -2268,7 +2285,9 @@ void PgWireSession::HandleDescribe(std::string_view payload) {
   const char what = payload.front();
   const std::string_view name = payload.substr(1, name_end - 1);
   if (what == 'S') {
-    DescribeStatement(*FindStatement(name));
+    auto& statement = *FindStatement(name);
+    _command_statement = &statement;
+    DescribeStatement(statement);
   } else if (what == 'P') {
     // Find (not FindOrThrow): the anon slot always exists but an unbound anon
     // portal (no stmt) is "does not exist" too, so both misses share one throw.
@@ -2277,6 +2296,7 @@ void PgWireSession::HandleDescribe(std::string_view payload) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_CURSOR_NAME),
                       ERR_MSG("portal \"", name, "\" does not exist"));
     }
+    _command_statement = portal->stmt.get();
     DescribePortal(*portal);
   } else {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
@@ -2303,6 +2323,7 @@ yaclib::Task<> PgWireSession::HandleExecute(std::string_view payload) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_CURSOR_NAME),
                     ERR_MSG("portal \"", portal_name, "\" does not exist"));
   }
+  _command_statement = portal.stmt.get();
   const auto kind = portal.stmt->GetKind();
   if (_txn_state->StatusByte() == 'E' && kind != Statement::Kind::Empty &&
       !portal.bound_after_abort) {
@@ -2897,6 +2918,8 @@ yaclib::Task<> PgWireSession::RunCommandLoop() {
     }
 
     _dispatch_consume = frame.recv_consume;
+    _command_text = {};
+    _command_statement = nullptr;
     this->WatchInput();
     _connection_ctx->SetInTransactionBlock(
       !this->_conn->context->transaction.IsAutoCommit());

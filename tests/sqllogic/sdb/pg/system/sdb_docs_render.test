@@ -69,6 +69,14 @@ SELECT length(sdb_md_to_ansi(E'```sql\nSELECT <placeholder> FROM …\n```', 80, 
 ?column?
 t
 
+# So does one that ends inside a string, which keeps the colour of a string.
+connection docs database=postgres
+query
+SELECT replace(rtrim(sdb_md_to_ansi(E'```sql\nSELECT $$abc\n```', 80, true, NULL), chr(10)), chr(27), '^');
+----
+replace
+^[2m    ^[0m^[32mSELECT ^[0m^[33m$$abc^[0m
+
 # Adjacent inline spans keep the source spacing: no space before punctuation.
 connection docs database=postgres
 query

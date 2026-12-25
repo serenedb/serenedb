@@ -239,7 +239,7 @@ static std::unique_ptr<FunctionData> RegisterExternalResourceBind(ClientContext 
 		}
 	}
 	return_types.emplace_back(LogicalType::BOOLEAN);
-	names.emplace_back("Success");
+	names.emplace_back("success");
 	return std::move(result);
 }
 
@@ -300,7 +300,7 @@ static std::unique_ptr<FunctionData> DeregisterExternalResourceBind(ClientContex
 	}
 	result->name = StringValue::Get(input.inputs[0]);
 	return_types.emplace_back(LogicalType::BOOLEAN);
-	names.emplace_back("Success");
+	names.emplace_back("success");
 	return std::move(result);
 }
 

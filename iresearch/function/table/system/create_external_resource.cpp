@@ -422,7 +422,7 @@ static std::unique_ptr<FunctionData> DestroyExternalResourceBind(ClientContext &
 	result->deleter_payload = input.inputs[1];
 
 	return_types.emplace_back(LogicalType::BOOLEAN);
-	names.emplace_back("Success");
+	names.emplace_back("success");
 	return std::move(result);
 }
 

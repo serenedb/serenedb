@@ -228,7 +228,7 @@ The `sdb_functions()` function provides metadata about the functions (including 
 | `description`      | Description of this function, or `NULL` if it has none.                                                                                                                               | `VARCHAR`               |
 | `comment`          | A comment created by the [`COMMENT ON`](../sql/statements/comment-on.md) statement.                                                                                                                                      | `VARCHAR`               |
 | `tags`             | A map of string key–value pairs.                                                                                                                                                      | `MAP(VARCHAR, VARCHAR)` |
-| `return_type`      | The logical data type name of the returned value. Applicable for scalar, aggregate and window functions.                                                                              | `VARCHAR`               |
+| `return_type`      | The logical data type name of the returned value. Applicable for scalar, aggregate and window functions, and for scalar macros and SQL functions that declare it with `RETURNS`.      | `VARCHAR`               |
 | `parameters`       | If the function has parameters, the list of parameter names.                                                                                                                          | `VARCHAR[]`             |
 | `parameter_types`  | If the function has parameters, a list of logical data type names corresponding to the parameter list.                                                                                | `VARCHAR[]`             |
 | `varargs`          | The name of the data type in case the function has a variable number of arguments, or `NULL` if the function does not have a variable number of arguments.                            | `VARCHAR`               |
@@ -355,7 +355,7 @@ The `sdb_logs()` function returns a table of SereneDB log entries.
 
 ## `sdb_memory`
 
-The `sdb_memory()` function provides metadata about SereneDB's buffer manager.
+The `sdb_memory()` function reports memory and temporary storage usage by tag across all databases in the process.
 
 <SqlLogicTest id="reference/system-catalogs/sdb-functions/example_016" />
 

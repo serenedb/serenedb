@@ -255,7 +255,7 @@ ConnectionContext::ConnectionContext(duckdb::DatabaseInstance& db,
     paths.emplace_back(name, duckdb::Identifier{"$user"});
     paths.emplace_back(name, duckdb::Identifier{"public"});
   }
-  client_data->default_database = name;
+  client_data->SetDefaultDatabase(db, name);
   auto& search_path = *client_data->catalog_search_path;
   search_path.SetDefaultPaths(std::vector{paths});
   search_path.Set(std::move(paths), duckdb::CatalogSetPathType::SET_DIRECTLY);

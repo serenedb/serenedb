@@ -92,28 +92,45 @@ function(sdb_update_module)
             continue()
         endif()
         set(changes "")
+        set(depth --depth=1)
         if(EXISTS ${cwd}/${module}/.git)
             execute_process(
                 COMMAND ${GIT_EXECUTABLE} status --porcelain
                 WORKING_DIRECTORY ${cwd}/${module}
                 OUTPUT_VARIABLE changes
             )
+            execute_process(
+                COMMAND ${GIT_EXECUTABLE} rev-parse --is-shallow-repository
+                WORKING_DIRECTORY ${cwd}/${module}
+                OUTPUT_VARIABLE shallow
+                OUTPUT_STRIP_TRAILING_WHITESPACE
+            )
+            if(shallow STREQUAL "false")
+                set(depth "")
+            endif()
         endif()
         if(changes)
             message(WARNING "NOT UPDATED: ${module} has uncommitted changes")
             continue()
         endif()
+        set(update
+            ${GIT_EXECUTABLE}
+            submodule
+            update
+            --init
+            --force
+            ${depth}
+            --
+            ${module}
+        )
         execute_process(
-            COMMAND
-                ${GIT_EXECUTABLE} submodule update --init --force -- ${module}
+            COMMAND ${update}
             RESULT_VARIABLE result
             WORKING_DIRECTORY ${cwd}
         )
         if(NOT result EQUAL 0)
-            message(
-                WARNING
-                "FAILED: ${GIT_EXECUTABLE} submodule update --init -- ${module}"
-            )
+            list(JOIN update " " update)
+            message(WARNING "FAILED: ${update}")
         endif()
     endforeach()
 endfunction()

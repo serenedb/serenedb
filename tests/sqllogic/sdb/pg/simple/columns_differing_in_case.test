@@ -1,0 +1,96 @@
+statement ok
+CREATE TABLE cdc_name ("K" INT PRIMARY KEY, k INT, v INT);
+
+
+statement ok
+INSERT INTO cdc_name VALUES (1, 2, 3);
+
+
+query
+INSERT OR REPLACE INTO cdc_name BY NAME SELECT 1 AS "K", 20 AS k RETURNING v;
+----
+v
+3
+
+
+query
+SELECT * FROM cdc_name;
+----
+K	k	v
+1	20	3
+
+
+statement ok
+CREATE TABLE cdc_rows ("A" INT, a INT);
+
+
+statement ok
+CREATE TABLE cdc_log (event TEXT, big INT, small INT);
+
+
+statement ok
+CREATE TRIGGER cdc_statement AFTER UPDATE OF a ON cdc_rows FOR EACH STATEMENT INSERT INTO cdc_log VALUES ('update of a', NULL, NULL);
+
+
+statement ok
+CREATE TRIGGER cdc_row AFTER INSERT ON cdc_rows FOR EACH ROW INSERT INTO cdc_log VALUES ('insert', NEW."A", NEW.a);
+
+
+statement ok
+INSERT INTO cdc_rows VALUES (1, 2);
+
+
+statement ok
+UPDATE cdc_rows SET "A" = 5;
+
+
+query
+SELECT * FROM cdc_log;
+----
+event	big	small
+insert	1	2
+
+
+statement ok
+UPDATE cdc_rows SET a = 6;
+
+
+query
+SELECT * FROM cdc_log ORDER BY event;
+----
+event	big	small
+insert	1	2
+update of a	NULL	NULL
+
+
+statement ok
+SET preserve_identifier_case = 'uppercase';
+
+
+statement ok
+INSERT INTO "cdc_rows" VALUES (3, 4);
+
+
+statement ok
+RESET preserve_identifier_case;
+
+
+query
+SELECT * FROM cdc_log ORDER BY event, big;
+----
+event	big	small
+insert	1	2
+insert	3	4
+update of a	NULL	NULL
+
+
+statement ok
+DROP TABLE cdc_rows;
+
+
+statement ok
+DROP TABLE cdc_log;
+
+
+statement ok
+DROP TABLE cdc_name;

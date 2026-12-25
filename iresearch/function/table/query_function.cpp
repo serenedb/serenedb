@@ -53,7 +53,7 @@ static std::string TableReference(const std::string &input) {
 	if (IsFilePath(input)) {
 		return SQLString::ToString(input);
 	}
-	return QualifiedName::Parse(input).ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA);
+	return QualifiedName::Parse(input).ToString();
 }
 
 static std::string UnionTablesQuery(TableFunctionBindInput &input) {

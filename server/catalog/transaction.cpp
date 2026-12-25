@@ -42,6 +42,7 @@
 
 #include "catalog/base_catalog.h"
 #include "catalog/cluster.h"
+#include "catalog/pins.h"
 #include "catalog/record.h"
 #include "iresearch/utils/log.hpp"
 #include "pg/connection_context.h"
@@ -768,19 +769,33 @@ void Transactions::MaintainInBackground(bool snapshot_due) {
       absl::Cleanup done = [this] {
         _truncating.store(false, std::memory_order_release);
       };
-      if (snapshot) {
-        if (const auto status = TruncateLog(); !status.ok()) {
-          SDB_WARN(GENERAL, "WAL truncation failed: ", status.message());
+      std::string failure;
+      try {
+        if (snapshot) {
+          failure = TruncateLog().message();
+        } else {
+          absl::MutexLock round{&_truncate_mutex};
+          Lsn bound = 0;
+          {
+            const CommittedView view;
+            bound = CommitEnd(view.Snapshot()).value_or(0);
+          }
+          _log->FoldTail(bound, &CatalogPart, &CompactHistory);
         }
-      } else {
-        absl::MutexLock round{&_truncate_mutex};
-        Lsn bound = 0;
-        {
-          const CommittedView view;
-          bound = CommitEnd(view.Snapshot()).value_or(0);
-        }
-        _log->FoldTail(bound, &CatalogPart, &CompactHistory);
+      } catch (const std::exception& e) {
+        failure = duckdb::ErrorData{e}.RawMessage();
       }
+      const bool failed = !failure.empty();
+      if (failed && !_maintenance_failed) {
+        SDB_WARN(GENERAL,
+                 snapshot
+                   ? "could not write a snapshot, so the WAL and the "
+                     "files the last snapshot names stay until one "
+                     "succeeds: "
+                   : "could not compact the catalog changes of the WAL: ",
+                 failure);
+      }
+      _maintenance_failed = failed;
       SDB_PARK_ONCE_ON_FAILURE("pause_after_log_maintenance");
     })
     .Detach();
@@ -827,6 +842,7 @@ absl::Status Transactions::Truncate(duckdb::ClientContext* context,
   if (pinned) {
     (*pinned)(checkpoint->file_ids);
   }
+  RemoveParked(Pins::Get().ReplaceSnapshot(checkpoint->file_ids));
   tables.clear();
   SDB_IF_FAILURE("crash_before_log_truncate") { SDB_IMMEDIATE_ABORT(); }
   _log->DropCovered();
@@ -851,6 +867,7 @@ std::optional<Transactions::Checkpoint> Transactions::Capture(
   SDB_PARK_ONCE_ON_FAILURE("pause_cover_after_collect");
   checkpoint.records = search::SnapshotRecords(tables, context);
   checkpoint.file_ids = search::SnapshotFileIds(tables);
+  Pins::Get().AddSnapshot(checkpoint.file_ids);
   _log->Sync(checkpoint.covered);
   return checkpoint;
 }

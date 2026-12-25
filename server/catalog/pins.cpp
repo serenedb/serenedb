@@ -25,6 +25,8 @@
 
 #include <iresearch/common/path.hpp>
 #include <iresearch/store/storage.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
+#include <iterator>
 #include <utility>
 
 #include "catalog/database_directory.h"
@@ -96,7 +98,8 @@ std::vector<ParkedFiles> Pins::Remove(std::string_view name) {
       continue;
     }
     _held.erase(segment);
-    if (const auto parked = _parked.find(segment); parked != _parked.end()) {
+    if (const auto parked = _parked.find(segment);
+        parked != _parked.end() && !HoldsLocked(segment)) {
       freed.push_back(std::move(parked->second));
       _parked.erase(parked);
     }
@@ -105,10 +108,33 @@ std::vector<ParkedFiles> Pins::Remove(std::string_view name) {
   return freed;
 }
 
+void Pins::AddSnapshot(std::span<const uint64_t> segments) {
+  absl::MutexLock lock{&_mutex};
+  _snapshot.insert(segments.begin(), segments.end());
+}
+
+std::vector<ParkedFiles> Pins::ReplaceSnapshot(
+  std::span<const uint64_t> segments) {
+  irs::containers::FlatHashSet<uint64_t> snapshot{segments.begin(),
+                                                  segments.end()};
+  std::vector<ParkedFiles> freed;
+  absl::MutexLock lock{&_mutex};
+  _snapshot.swap(snapshot);
+  for (auto it = _parked.begin(); it != _parked.end();) {
+    if (HoldsLocked(it->first)) {
+      ++it;
+      continue;
+    }
+    freed.push_back(std::move(it->second));
+    _parked.erase(it++);
+  }
+  return freed;
+}
+
 bool Pins::ParkIfHeld(const std::string& root, uint64_t segment,
                       std::span<const std::string> files) {
   absl::MutexLock lock{&_mutex};
-  if (!_held.contains(segment)) {
+  if (!HoldsLocked(segment)) {
     return false;
   }
   auto& parked = _parked[segment];
@@ -119,7 +145,11 @@ bool Pins::ParkIfHeld(const std::string& root, uint64_t segment,
 
 bool Pins::Holds(uint64_t segment) const {
   absl::ReaderMutexLock lock{&_mutex};
-  return _held.contains(segment);
+  return HoldsLocked(segment);
+}
+
+bool Pins::HoldsLocked(uint64_t segment) const {
+  return _held.contains(segment) || _snapshot.contains(segment);
 }
 
 bool Pins::Contains(std::string_view name) const {
@@ -146,7 +176,13 @@ std::vector<std::string> Pins::Names() const {
 }
 
 void RemoveParked(std::vector<ParkedFiles> parked) {
+  irs::containers::FlatHashMap<std::string, std::vector<std::string>> stores;
   for (auto& [root, files] : parked) {
+    auto& all = stores[std::move(root)];
+    irs::containers::ReserveMore(all, files.size());
+    absl::c_move(files, std::back_inserter(all));
+  }
+  for (auto& [root, files] : stores) {
     BeginStorageWork();
     RemoveStorage(root, [root, files = std::move(files)] {
       return irs::RemoveIndexFiles(StorageFileSystem(), root, files);

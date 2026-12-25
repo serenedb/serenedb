@@ -363,6 +363,7 @@ class Transactions final {
   bool _replaying = false;
   std::atomic<uint64_t> _max_log_bytes{kDefaultMaxLogBytes};
   std::atomic<bool> _truncating{false};
+  bool _maintenance_failed = false;
   std::atomic<bool> _preparing_next{false};
   absl::Mutex _truncate_mutex;
   utils::DrainGate _checkpoints;

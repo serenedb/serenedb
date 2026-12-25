@@ -26,6 +26,7 @@
 #include <cstdint>
 #include <iresearch/common/file_system.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
+#include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <span>
 #include <string>
 #include <string_view>
@@ -48,6 +49,8 @@ class Pins final {
   bool Reserve(std::string name);
   void Add(std::string name, std::span<const uint64_t> segments);
   std::vector<ParkedFiles> Remove(std::string_view name);
+  void AddSnapshot(std::span<const uint64_t> segments);
+  std::vector<ParkedFiles> ReplaceSnapshot(std::span<const uint64_t> segments);
   bool ParkIfHeld(const std::string& root, uint64_t segment,
                   std::span<const std::string> files);
   bool Holds(uint64_t segment) const;
@@ -56,11 +59,14 @@ class Pins final {
   std::vector<std::string> Names() const;
 
  private:
+  bool HoldsLocked(uint64_t segment) const ABSL_SHARED_LOCKS_REQUIRED(_mutex);
+
   mutable absl::Mutex _mutex;
   irs::containers::FlatHashMap<std::string, std::vector<uint64_t>> _pins
     ABSL_GUARDED_BY(_mutex);
   irs::containers::FlatHashMap<uint64_t, uint32_t> _held
     ABSL_GUARDED_BY(_mutex);
+  irs::containers::FlatHashSet<uint64_t> _snapshot ABSL_GUARDED_BY(_mutex);
   irs::containers::FlatHashMap<uint64_t, ParkedFiles> _parked
     ABSL_GUARDED_BY(_mutex);
 };

@@ -114,6 +114,68 @@ TEST(PinsTest, ParkedFilesAreFreedWithTheLastPinThatHoldsThem) {
   EXPECT_TRUE(pins.Remove("b").empty());
 }
 
+TEST(PinsTest, ASnapshotHoldsItsFilesUntilTheNextOneReplacesIt) {
+  Pins pins;
+  pins.AddSnapshot(Segments{1, 2});
+  EXPECT_TRUE(pins.ReplaceSnapshot(Segments{1, 2}).empty());
+  EXPECT_TRUE(pins.Empty());
+  EXPECT_TRUE(pins.Names().empty());
+  const Files one{"1.col", "1.seg"};
+  const Files two{"2.seg"};
+  EXPECT_TRUE(pins.ParkIfHeld("/root", 1, one));
+  EXPECT_FALSE(pins.ParkIfHeld("/root", 3, Files{"3.seg"}));
+
+  pins.AddSnapshot(Segments{2, 3});
+  EXPECT_TRUE(pins.Holds(1));
+  EXPECT_TRUE(pins.Holds(3));
+  auto freed = pins.ReplaceSnapshot(Segments{2, 3});
+  ASSERT_EQ(freed.size(), 1);
+  EXPECT_EQ(freed[0].root, "/root");
+  EXPECT_EQ(freed[0].files, one);
+  EXPECT_FALSE(pins.Holds(1));
+
+  EXPECT_TRUE(pins.ParkIfHeld("/root", 2, two));
+  freed = pins.ReplaceSnapshot(Segments{});
+  ASSERT_EQ(freed.size(), 1);
+  EXPECT_EQ(freed[0].files, two);
+  EXPECT_FALSE(pins.Holds(3));
+}
+
+TEST(PinsTest, SnapshotsThatFailedHoldTheirFilesUntilOneSucceeds) {
+  Pins pins;
+  EXPECT_TRUE(pins.ReplaceSnapshot(Segments{1, 4}).empty());
+  pins.AddSnapshot(Segments{2, 4});
+  pins.AddSnapshot(Segments{3});
+  for (const auto segment : Segments{1, 2, 3, 4}) {
+    EXPECT_TRUE(
+      pins.ParkIfHeld("/root", segment, Files{absl::StrCat(segment, ".seg")}));
+  }
+  EXPECT_EQ(pins.ReplaceSnapshot(Segments{3}).size(), 3);
+  EXPECT_FALSE(pins.Holds(1));
+  EXPECT_FALSE(pins.Holds(2));
+  EXPECT_TRUE(pins.Holds(3));
+  EXPECT_FALSE(pins.Holds(4));
+}
+
+TEST(PinsTest, AFileOfAPinAndTheSnapshotIsFreedByTheLastOfThem) {
+  Pins pins;
+  pins.Add("a", Segments{1, 2});
+  EXPECT_TRUE(pins.ReplaceSnapshot(Segments{1, 2}).empty());
+  const Files one{"1.seg"};
+  const Files two{"2.seg"};
+  EXPECT_TRUE(pins.ParkIfHeld("/root", 1, one));
+  EXPECT_TRUE(pins.ParkIfHeld("/root", 2, two));
+
+  EXPECT_TRUE(pins.ReplaceSnapshot(Segments{2}).empty());
+  auto freed = pins.Remove("a");
+  ASSERT_EQ(freed.size(), 1);
+  EXPECT_EQ(freed[0].files, one);
+
+  freed = pins.ReplaceSnapshot(Segments{});
+  ASSERT_EQ(freed.size(), 1);
+  EXPECT_EQ(freed[0].files, two);
+}
+
 TEST(PinsTest, LoadReadsEveryPinAndDropsTheUnfinishedAndSessionOnes) {
   const auto root = std::filesystem::temp_directory_path() /
                     absl::StrCat("pins_test_", ::getpid());

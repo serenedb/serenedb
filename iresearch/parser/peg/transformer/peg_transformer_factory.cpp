@@ -1,21 +1,69 @@
 #include "iresearch/parser/peg/transformer/peg_transformer.hpp"
 #include "iresearch/parser/expression/star_expression.hpp"
-#include "iresearch/common/enums/trigger_type.hpp"
-#include "iresearch/parser/tableref/showref.hpp"
 #include "iresearch/common/enums/date_part_specifier.hpp"
-#include "iresearch/common/enums/merge_action_type.hpp"
-#include "iresearch/common/enums/subquery_type.hpp"
-#include "iresearch/common/exception/conversion_exception.hpp"
-#include "iresearch/parser/expression/cast_expression.hpp"
-#include "iresearch/catalog/default/default_types.hpp"
-#include "iresearch/parser/expression/type_expression.hpp"
-#include "iresearch/parser/query_node/set_operation_node.hpp"
-#include "iresearch/parser/statement/merge_into_statement.hpp"
-#include "iresearch/parser/constraints/foreign_key_constraint.hpp"
+#include "iresearch/common/marked_name.hpp"
 
-#include <absl/strings/str_join.h>
+#include <absl/functional/overload.h>
+#include <absl/strings/ascii.h>
+#include <absl/strings/str_cat.h>
+#include <absl/strings/strip.h>
+#include <fast_float/fast_float.h>
+
+#include "iresearch/parser/expression/columnref_expression.hpp"
+#include "iresearch/parser/expression/constant_expression.hpp"
+#include "iresearch/utils/pg/errcodes.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace duckdb {
+namespace {
+
+void AppendKeywords(ParseResult& parse_result, std::string& out) {
+  switch (parse_result.type) {
+    case ParseResultType::KEYWORD:
+      absl::StrAppend(
+        &out, out.empty() ? "" : " ",
+        absl::AsciiStrToUpper(parse_result.Cast<KeywordParseResult>().keyword));
+      return;
+    case ParseResultType::CHOICE:
+      return AppendKeywords(parse_result.Cast<ChoiceParseResult>().GetResult(),
+                            out);
+    case ParseResultType::OPTIONAL:
+      if (auto& optional = parse_result.Cast<OptionalParseResult>();
+          optional.HasResult()) {
+        AppendKeywords(optional.GetResult(), out);
+      }
+      return;
+    case ParseResultType::LIST:
+      for (auto child : parse_result.Cast<ListParseResult>().GetChildren()) {
+        AppendKeywords(child.get(), out);
+      }
+      return;
+    default:
+      return;
+  }
+}
+
+const ParsedExpression& WithoutPlus(const ParsedExpression& expression) {
+  if (expression.GetExpressionClass() != ExpressionClass::FUNCTION) {
+    return expression;
+  }
+  const auto& call = expression.Cast<FunctionExpression>();
+  const auto& operands = call.GetArguments();
+  if (!call.IsOperator() || call.FunctionName() != "+" ||
+      operands.size() != 1) {
+    return expression;
+  }
+  const auto& number = operands.front().GetExpression();
+  return number.GetExpressionClass() == ExpressionClass::CONSTANT &&
+             !number.Cast<ConstantExpression>()
+                .GetLiteral()
+                .ToString()
+                .starts_with('-')
+           ? number
+           : expression;
+}
+
+}  // namespace
 
 void PEGTransformerFactory::RegisterDefaultTransforms(ParsedGrammar &grammar) {
 	for (auto &generated : GeneratedTransforms()) {
@@ -54,53 +102,115 @@ bool PEGTransformerFactory::ExpressionIsEmptyStar(const ParsedExpression &expr) 
 	return true;
 }
 
-QualifiedName PEGTransformerFactory::StringToQualifiedName(std::span<const std::string> input) {
-	if (input.empty()) {
-		throw InternalException("QualifiedName cannot be made with an empty input.");
-	}
-	std::vector<Identifier> path;
-	path.reserve(input.size());
-	for (auto &part : input) {
-		path.emplace_back(part);
-	}
-	return QualifiedName::FromPath(std::move(path));
+void PEGTransformerFactory::ThrowRedundantOptions() {
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                  ERR_MSG("conflicting or redundant options"));
 }
 
-QualifiedName PEGTransformerFactory::QualifyName(const Identifier &catalog, std::span<const Identifier> schemas,
-                                                 const Identifier &name) {
-	std::vector<Identifier> path;
-	path.reserve(schemas.size() + 2);
-	path.push_back(catalog);
-	path.insert(path.end(), schemas.begin(), schemas.end());
-	path.push_back(name);
-	return QualifiedName::FromPath(std::move(path));
+void PEGTransformerFactory::RequireName(std::string_view name) {
+  if (name.empty()) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                    ERR_MSG("zero-length delimited identifier"));
+  }
+  if (IsMarkedName(name)) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                    ERR_MSG("a name can't start with U+FFFE or U+FFFF"));
+  }
 }
 
-QualifiedColumnName PEGTransformerFactory::StringToQualifiedColumnName(const std::vector<std::string> &input) {
-	if (input.empty()) {
-		throw InternalException("QualifiedColumnName cannot be made with an empty input.");
-	}
-	auto identifiers = StringsToIdentifiers(input);
-	if (identifiers.size() == 1) {
-		return QualifiedColumnName(std::move(identifiers[0]));
-	} else if (identifiers.size() == 2) {
-		return QualifiedColumnName(std::move(identifiers[0]), std::move(identifiers[1]));
-	} else if (identifiers.size() == 3) {
-		QualifiedColumnName result;
-		result.schema = std::move(identifiers[0]);
-		result.table = std::move(identifiers[1]);
-		result.column = std::move(identifiers[2]);
-		return result;
-	} else if (identifiers.size() == 4) {
-		QualifiedColumnName result;
-		result.catalog = std::move(identifiers[0]);
-		result.schema = std::move(identifiers[1]);
-		result.table = std::move(identifiers[2]);
-		result.column = std::move(identifiers[3]);
-		return result;
-	}
-	throw ParserException("Expected at most 4 entries (catalog.schema.table.column), but found %zu entries (input: %s)",
-	                      input.size(), absl::StrJoin(input, "."));
+std::string PEGTransformerFactory::KeywordsOf(ParseResult& parse_result) {
+  std::string keywords;
+  AppendKeywords(parse_result, keywords);
+  return keywords;
+}
+
+ObjectType PEGTransformerFactory::ObjectTypeOf(ParseResult& parse_result) {
+  const auto keywords = KeywordsOf(parse_result);
+  std::string_view noun = keywords;
+  if (noun == "FOREIGN SERVER") {
+    return ObjectType::Server;
+  }
+  absl::ConsumeSuffix(&noun, "S");
+  const auto type = magic_enum::enum_cast<ObjectType>(noun);
+  SDB_ASSERT(type);
+  return *type;
+}
+
+QualifiedName PEGTransformerFactory::JoinParts(
+  const std::optional<Identifier>& place, std::span<const Identifier> schemas,
+  const Identifier& name) {
+  std::vector<Identifier> parts;
+  parts.reserve(schemas.size() + 2);
+  if (place) {
+    parts.push_back(*place);
+  }
+  parts.append_range(schemas);
+  parts.push_back(name);
+  return QualifiedName::FromParts(std::move(parts));
+}
+
+std::string PEGTransformerFactory::ConstantText(
+  const ParsedExpression& expression) {
+  if (expression.GetExpressionType() == ExpressionType::VALUE_CONSTANT) {
+    const auto& literal = expression.Cast<ConstantExpression>().GetLiteral();
+    return literal.IsNull() ? std::string{} : literal.ToValue().ToString();
+  }
+  if (expression.GetExpressionType() == ExpressionType::COLUMN_REF) {
+    return expression.Cast<ColumnRefExpression>()
+      .GetColumnName()
+      .GetIdentifierName();
+  }
+  return {};
+}
+
+int64_t PEGTransformerFactory::IntegerOf(const ParsedExpression& expression) {
+  const auto& constant = WithoutPlus(expression);
+  if (constant.GetExpressionClass() != ExpressionClass::CONSTANT) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                    ERR_MSG("Expected an integer constant instead of ",
+                            expression.ToString()));
+  }
+  const auto& literal = constant.Cast<ConstantExpression>().GetLiteral();
+  const auto text =
+    literal.kind == LiteralKind::STRING ? literal.text : literal.ToString();
+  int64_t value = 0;
+  const auto* end = text.data() + text.size();
+  const auto [parsed, error] = fast_float::from_chars(text.data(), end, value);
+  if (error == std::errc::result_out_of_range) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+      ERR_MSG("value \"", text, "\" is out of range for type bigint"));
+  }
+  if (error != std::errc{} || parsed != end) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+      ERR_MSG("invalid input syntax for type bigint: \"", text, "\""));
+  }
+  return value;
+}
+
+sdb::catalog::Options PEGTransformerFactory::ValuesOf(
+  const ParsedOptions& options) {
+  sdb::catalog::Options values;
+  for (const auto& [name, expression] : options) {
+    values.emplace(name, [&] -> Value {
+      if (!expression) {
+        return Value::BOOLEAN(true);
+      }
+      if (expression->GetExpressionClass() == ExpressionClass::CONSTANT) {
+        return expression->Cast<ConstantExpression>().GetLiteral().ToValue();
+      }
+      if (expression->GetExpressionClass() == ExpressionClass::COLUMN_REF &&
+          !expression->Cast<ColumnRefExpression>().IsQualified()) {
+        return Value{ConstantText(*expression)};
+      }
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("invalid value for parameter \"", name, "\": \"",
+                              expression->ToString(), "\""),
+                      ERR_DETAIL("The value has to be a constant."));
+    }());
+  }
+  return values;
 }
 
 LogicalType PEGTransformerFactory::GetIntervalTargetType(DatePartSpecifier date_part) {
@@ -124,27 +234,6 @@ LogicalType PEGTransformerFactory::GetIntervalTargetType(DatePartSpecifier date_
 	default:
 		throw InternalException("Unsupported interval post-fix");
 	}
-}
-
-LogicalType PEGTransformerFactory::ApplyColumnCollation(const std::optional<LogicalType> &type,
-                                                        std::unique_ptr<ParsedExpression> collation) {
-	if (!type) {
-		throw ParserException("Specify the VARCHAR type to set a collation");
-	}
-	if (!type->IsUnbound()) {
-		throw InternalException("Expected only unbound types here");
-	}
-	auto &expr = UnboundType::GetTypeExpression(*type);
-	if (expr->GetExpressionClass() != ExpressionClass::TYPE) {
-		throw InternalException("Expected a type expression");
-	}
-	auto &type_expr = expr->Cast<TypeExpression>();
-	if (DefaultTypeGenerator::GetDefaultType(type_expr.GetTypeName()) != LogicalTypeId::VARCHAR) {
-		throw ParserException("Only VARCHAR columns can have collations!");
-	}
-	std::vector<std::unique_ptr<ParsedExpression>> type_children;
-	type_children.push_back(std::move(collation));
-	return LogicalType::UNBOUND(std::make_unique<TypeExpression>(Identifier("VARCHAR"), std::move(type_children)));
 }
 
 } // namespace duckdb

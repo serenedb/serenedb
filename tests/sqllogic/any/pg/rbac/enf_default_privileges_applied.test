@@ -66,7 +66,7 @@ connection c_dpa_reader user=dpa_vedernikoff password=dpa_pw2
 statement error
 SELECT a FROM dpa_before;
 ----
-db error: ERROR: Table with name dpa_before does not exist!<slt:ignore>
+db error: ERROR: relation "dpa_before" does not exist<slt:ignore>
 
 
 query

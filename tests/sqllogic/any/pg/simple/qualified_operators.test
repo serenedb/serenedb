@@ -38,3 +38,8 @@ SELECT 5 OPERATOR(pg_catalog.=) ANY (SELECT x FROM (VALUES (1), (5)) v(x)) AS an
 ----
 any_subquery	any_like
 t	t
+
+
+# The schema of an operator is never one of its arguments.
+statement error does not exist
+SELECT 1 OPERATOR(nosuch.=) 1;

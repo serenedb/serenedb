@@ -1,0 +1,128 @@
+# A name in a text is read as in SQL: without quotes it is lowered, with quotes
+# it stays.
+
+statement ok
+CREATE SEQUENCE nit_seq;
+
+
+query
+SELECT nextval('NIT_SEQ') AS v;
+----
+v
+1
+
+
+statement error relation "NIT_SEQ" does not exist
+SELECT nextval('"NIT_SEQ"');
+
+
+statement ok
+CREATE TABLE "Nit_Mixed" (x INT);
+
+
+statement ok
+INSERT INTO "Nit_Mixed" VALUES (1);
+
+
+query
+SELECT x FROM query_table('"Nit_Mixed"');
+----
+x
+1
+
+
+statement error relation "nit_mixed" does not exist
+SELECT x FROM query_table('Nit_Mixed');
+
+
+query
+SELECT count(*) > 0 AS found FROM pragma_storage_info('"Nit_Mixed"');
+----
+found
+t
+
+
+statement error relation "nit_mixed" does not exist
+SELECT count(*) FROM pragma_storage_info('Nit_Mixed');
+
+
+query
+SELECT make_type('INT4')::text AS type;
+----
+type
+INTEGER
+
+
+statement ok
+DROP TABLE "Nit_Mixed";
+
+
+statement ok
+DROP SEQUENCE nit_seq;
+
+
+# A type that PostgreSQL doesn't have is found after the ones of the path, and a
+# word of the grammar is always the builtin type.
+statement ok
+CREATE DOMAIN datetime AS TIMESTAMP CHECK (VALUE > '2000-01-01');
+
+
+statement error
+SELECT '1990-01-01'::datetime;
+----
+db error: ERROR: value for domain datetime violates check constraint "datetime_check"
+
+
+query
+SELECT '2010-01-01'::datetime AS d;
+----
+d
+2010-01-01 00:00:00
+
+
+statement ok
+CREATE TYPE "integer" AS ENUM ('1');
+
+
+statement error Could not convert string '5' to integer
+SELECT '5'::"integer";
+
+
+query
+SELECT '1'::"integer" AS named, 5::integer AS builtin;
+----
+named	builtin
+1	5
+
+
+statement ok
+CREATE TABLE nit_types (a integer, b "integer", c datetime);
+
+
+query
+SELECT attname, atttypid::regtype AS type FROM pg_attribute
+WHERE attrelid = 'nit_types'::regclass AND attnum > 0 ORDER BY attnum;
+----
+attname	type
+a	integer
+b	"integer"
+c	datetime
+
+
+statement ok
+DROP TABLE nit_types;
+
+
+statement ok
+DROP TYPE "integer";
+
+
+statement ok
+DROP DOMAIN datetime;
+
+
+query
+SELECT '1990-01-01'::datetime AS d;
+----
+d
+1990-01-01 00:00:00

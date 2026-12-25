@@ -35,7 +35,7 @@ statement ok
 CREATE INDEX i2 ON tmp(i)
 
 query
-SELECT index_name, database_name='temp' FROM sdb_indexes() ORDER BY index_name
+SELECT index_name, database_name='pg_temp' FROM sdb_indexes() ORDER BY index_name
 ----
 i1	f
 i2	t

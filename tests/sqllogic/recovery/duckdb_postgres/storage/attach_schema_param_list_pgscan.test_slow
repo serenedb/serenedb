@@ -86,7 +86,7 @@ FROM s.duckdb_test_sch2.tab2
 statement error
 FROM s.duckdb_test_sch3.tab3
 ----
-<slt:ignore>Table with name "duckdb_test_sch3.tab3" does not exist because schema "duckdb_test_sch3" does not exist.<slt:ignore>
+db error: ERROR: relation "s.duckdb_test_sch3.tab3" does not exist<slt:ignore>
 
 
 # cleanup

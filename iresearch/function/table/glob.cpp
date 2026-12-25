@@ -12,6 +12,10 @@
 namespace duckdb {
 
 struct GlobFunctionBindData : public TableFunctionData {
+	std::unique_ptr<FunctionData> Copy() const final {
+		return std::make_unique<GlobFunctionBindData>(*this);
+	}
+
 	std::shared_ptr<MultiFileList> file_list;
 };
 

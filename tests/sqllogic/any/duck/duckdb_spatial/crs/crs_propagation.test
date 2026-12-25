@@ -4,7 +4,7 @@ LOAD spatial
 
 # CRS is propagated through constructive functions
 query
-SELECT st_crs(st_boundary(CAST('POINT(0 1)' AS "GEOMETRY"('OGC:CRS84')))) AS st_crs
+SELECT st_crs(st_boundary(CAST('POINT(0 1)' AS GEOMETRY('OGC:CRS84')))) AS st_crs
 ----
 st_crs
 OGC:CRS84
@@ -18,14 +18,14 @@ OGC:CRS84
 
 # CRS is propagated through lists
 query
-SELECT st_crs(st_collect(list_value(CAST('POINT(0 1)' AS "GEOMETRY"('OGC:CRS84'))))) AS st_crs
+SELECT st_crs(st_collect(list_value(CAST('POINT(0 1)' AS GEOMETRY('OGC:CRS84'))))) AS st_crs
 ----
 st_crs
 OGC:CRS84
 
 # CRS is propagated through binary functions
 query
-SELECT st_crs(st_intersection(CAST('POINT(0 1)' AS "GEOMETRY"('OGC:CRS84')), CAST('POINT(0 1)' AS "GEOMETRY"('OGC:CRS84')))) AS st_crs
+SELECT st_crs(st_intersection(CAST('POINT(0 1)' AS GEOMETRY('OGC:CRS84')), CAST('POINT(0 1)' AS GEOMETRY('OGC:CRS84')))) AS st_crs
 ----
 st_crs
 OGC:CRS84

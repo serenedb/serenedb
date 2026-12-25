@@ -343,6 +343,7 @@ void MemoryFileSystem::Compact(const std::vector<std::string> &paths) {
 		const auto size = file->size.load(std::memory_order_relaxed);
 		auto span = buffer_manager.Allocate(MemoryTag::EXTERNAL_FILE_CACHE, std::max<idx_t>(size, 1), false);
 		CopyRange(*file->blocks, 0, size, span.GetDataMutable());
+		span.GetMemory().SetUsedSize(size);
 		auto &packed = compacted.emplace_back(
 		    std::make_shared<MemoryFile>(file->path, file->created, nullptr, span.GetBlockHandle()));
 		packed->size.store(size, std::memory_order_relaxed);

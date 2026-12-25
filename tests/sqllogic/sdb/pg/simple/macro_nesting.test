@@ -939,7 +939,8 @@ i	l	s
 statement error
 CREATE MACRO mn_arrow(x, l) AS (SELECT sum(list_sum(list_transform(l, x -> x + 1))) FROM range(2) r(v))
 ----
-db error: ERROR: Invalid lambda parameters! Parameters must be unqualified comma-separated names like x or (x, y).
+db error: ERROR: "->" is the JSON operator, not a lambda
+HINT: Write a lambda as "lambda x: x + 1".
 
 
 statement ok

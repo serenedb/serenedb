@@ -142,7 +142,7 @@ std::string CreateIndexInfo::ToString() const {
 	return absl::StrCat("CREATE", constraint_type == IndexConstraintType::UNIQUE ? " UNIQUE" : "", " INDEX ",
 	                    on_conflict == OnCreateConflict::IGNORE_ON_CONFLICT ? "IF NOT EXISTS " : "",
 	                    SQLIdentifier::ToString(GetIndexName()), " ON ",
-	                    table_name.ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA),
+	                    table_name.ToString(),
 	                    using_index_type ? " USING " : "",
 	                    using_index_type ? SQLIdentifier::ToString(index_type) : std::string(), using_index_type ? " " : "",
 	                    "(", ExpressionsToString(), ")", with_options ? " WITH (" : "",

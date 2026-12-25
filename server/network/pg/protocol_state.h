@@ -117,6 +117,11 @@ class Statement {
     return _source ? std::string_view{_source->query} : std::string_view{};
   }
 
+  void SetErrorText(std::string_view query) { _error_text = query; }
+  std::string_view ErrorText() const {
+    return _error_text.empty() ? Text() : _error_text;
+  }
+
   void MakeEmpty() { _kind = Kind::Empty; }
   void SetCopy(std::unique_ptr<duckdb::SQLStatement> copy) {
     _statements.clear();
@@ -278,6 +283,7 @@ class Statement {
   std::vector<duckdb::LogicalType> _described_types;
   std::vector<duckdb::Identifier> _described_names;
   std::vector<std::unique_ptr<duckdb::SQLStatement>> _statements;
+  std::string _error_text;
   sdb::pg::CommandTag _tag;
 };
 

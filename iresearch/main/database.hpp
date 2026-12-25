@@ -14,6 +14,8 @@
 #include "iresearch/common/winapi.hpp"
 #include "iresearch/main/config.hpp"
 #include "iresearch/main/valid_checker.hpp"
+#include "iresearch/storage/buffer/buffer_pool.hpp"
+#include "iresearch/storage/object_cache.hpp"
 
 namespace duckdb {
 class LocalDatabaseFileSystem;
@@ -27,6 +29,7 @@ class TransactionManager;
 class ConnectionManager;
 class FileSystem;
 class TaskScheduler;
+class GlobalObjectCache;
 class ObjectCache;
 class SharedObjectCache;
 struct AttachInfo;
@@ -40,6 +43,7 @@ class ResultSetManager;
 
 class DatabaseInstance : public std::enable_shared_from_this<DatabaseInstance> {
 	friend class DuckDB;
+	friend class GlobalObjectCache;
 
 public:
 	DUCKDB_API DatabaseInstance();
@@ -63,7 +67,6 @@ public:
 	DUCKDB_API ExternalFileCache &GetExternalFileCache();
 	DUCKDB_API ResultSetManager &GetResultSetManager();
 	DUCKDB_API TaskScheduler &GetScheduler();
-	DUCKDB_API ObjectCache &GetObjectCache();
 	DUCKDB_API SharedObjectCache &GetSharedObjectCache();
 	DUCKDB_API ConnectionManager &GetConnectionManager();
 	DUCKDB_API ValidChecker &GetValidChecker();
@@ -102,7 +105,7 @@ private:
 	std::unique_ptr<ExternalResourceTypeRegistry> external_resource_type_registry;
 	std::unique_ptr<ExternalResourcesManager> external_resources_manager;
 	std::unique_ptr<TaskScheduler> scheduler;
-	std::unique_ptr<ObjectCache> object_cache;
+	GlobalObjectCache::Scope object_cache;
 	std::unique_ptr<SharedObjectCache> shared_object_cache;
 	std::unique_ptr<ConnectionManager> connection_manager;
 	ValidChecker db_validity;
@@ -120,6 +123,7 @@ private:
 	std::shared_ptr<const SecuritySnapshot> security;
 	idx_t security_version = 0;
 	std::atomic<const SecuritySnapshot *> current_security {nullptr};
+	bool registered_with_buffer_pool = false;
 };
 
 //! The database object. This object holds the catalog and all the

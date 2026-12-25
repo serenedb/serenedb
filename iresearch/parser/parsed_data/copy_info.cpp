@@ -88,7 +88,7 @@ std::string CopyInfo::CopyOptionsToString() const {
 
 std::string CopyInfo::TablePartToString() const {
 	D_ASSERT(!GetQualifiedName().Name().empty());
-	auto result = qualified_name.ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA);
+	auto result = qualified_name.ToString();
 
 	// (c1, c2, ..)
 	if (!select_list.empty()) {

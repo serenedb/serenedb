@@ -1,0 +1,72 @@
+statement ok
+SET GLOBAL threads = 4;
+
+
+statement ok
+SET GLOBAL async_threads = 6;
+
+
+statement ok
+SET threads = 2;
+
+
+statement ok
+SET async_threads = 3;
+
+
+statement ok
+BEGIN;
+
+
+statement ok
+SET LOCAL threads TO DEFAULT;
+
+
+statement ok
+SET LOCAL async_threads TO DEFAULT;
+
+
+statement ok
+RESET ALL;
+
+
+statement ok
+ROLLBACK;
+
+
+query
+SELECT current_setting('threads') AS threads, current_setting('async_threads') AS async_threads;
+----
+threads	async_threads
+2	3
+
+
+statement ok
+BEGIN;
+
+
+statement ok
+SET LOCAL threads TO DEFAULT;
+
+
+statement ok
+SET LOCAL async_threads TO DEFAULT;
+
+
+statement ok
+RESET threads;
+
+
+statement ok
+RESET async_threads;
+
+
+statement ok
+COMMIT;
+
+
+query
+SELECT current_setting('threads') AS threads, current_setting('async_threads') AS async_threads;
+----
+threads	async_threads
+4	6

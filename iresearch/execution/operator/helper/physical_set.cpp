@@ -6,6 +6,7 @@
 #include "iresearch/main/settings.hpp"
 #include "iresearch/main/database.hpp"
 #include "iresearch/main/setting_info.hpp"
+#include "iresearch/utils/system_compiler.hpp"
 
 #include <absl/strings/str_cat.h>
 
@@ -77,7 +78,7 @@ void PhysicalSet::SetVariable(ClientContext &context, const Identifier &name, Se
 	}
 	Value input_val = value.CastAs(context, DBConfig::ParseLogicalType(option->parameter_type));
 	context.OnSettingChange(
-	    name.GetIdentifierName(), variable_scope,
+	    option->name, variable_scope,
 	    option->get_local ? option->get_local(context) : SessionValue(context, name, option->setting_idx));
 	if (option->IsGeneric()) {
 		if (option->set_callback) {
@@ -103,7 +104,7 @@ void PhysicalSet::SetVariable(ClientContext &context, const Identifier &name, Se
 		option->set_local(context, input_val);
 		break;
 	default:
-		throw InternalException("Unsupported SetScope for variable");
+		SDB_UNREACHABLE();
 	}
 	if (option->rebind) {
 		Rebind(context, variable_scope);

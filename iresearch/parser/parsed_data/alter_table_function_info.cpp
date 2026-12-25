@@ -9,8 +9,7 @@ AlterTableFunctionInfo::AlterTableFunctionInfo(AlterTableFunctionType type, cons
     : AlterInfo(AlterType::ALTER_TABLE_FUNCTION, data.GetQualifiedName(), data.if_not_found),
       alter_table_function_type(type) {
 }
-AlterTableFunctionInfo::~AlterTableFunctionInfo() {
-}
+AlterTableFunctionInfo::~AlterTableFunctionInfo() = default;
 
 CatalogType AlterTableFunctionInfo::GetCatalogType() const {
 	return CatalogType::TABLE_FUNCTION_ENTRY;
@@ -25,8 +24,7 @@ AddTableFunctionOverloadInfo::AddTableFunctionOverloadInfo(const AlterEntryData 
 	this->allow_internal = true;
 }
 
-AddTableFunctionOverloadInfo::~AddTableFunctionOverloadInfo() {
-}
+AddTableFunctionOverloadInfo::~AddTableFunctionOverloadInfo() = default;
 
 std::unique_ptr<AlterInfo> AddTableFunctionOverloadInfo::Copy() const {
 	return std::make_unique<AddTableFunctionOverloadInfo>(GetAlterEntryData(), new_overloads);

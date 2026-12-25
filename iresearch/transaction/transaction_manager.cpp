@@ -7,8 +7,7 @@ namespace duckdb {
 TransactionManager::TransactionManager(AttachedDatabase &db) : db(db) {
 }
 
-TransactionManager::~TransactionManager() {
-}
+TransactionManager::~TransactionManager() = default;
 
 void TransactionManager::PushAttach(Transaction &transaction, AttachedDatabase &attached_db) {
 	throw InternalException("This transaction manager cannot attach databases");

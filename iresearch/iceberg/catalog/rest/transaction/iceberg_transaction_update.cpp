@@ -6,8 +6,7 @@ namespace duckdb {
 IcebergTransactionAlterUpdate::IcebergTransactionAlterUpdate(IcebergTransaction &transaction)
     : transaction(transaction) {
 }
-IcebergTransactionAlterUpdate::~IcebergTransactionAlterUpdate() {
-}
+IcebergTransactionAlterUpdate::~IcebergTransactionAlterUpdate() = default;
 
 IcebergTable &IcebergTransactionAlterUpdate::GetOrInitializeTable(const IcebergTable &table) {
 	auto table_key = table.GetTableKey();
@@ -48,14 +47,12 @@ IcebergTable &IcebergTransactionAlterUpdate::CreateTable(const std::string &tabl
 IcebergTransactionDeleteUpdate::IcebergTransactionDeleteUpdate(IcebergTransaction &transaction, IcebergTable &table)
     : transaction(transaction), deleted_table(table) {
 }
-IcebergTransactionDeleteUpdate::~IcebergTransactionDeleteUpdate() {
-}
+IcebergTransactionDeleteUpdate::~IcebergTransactionDeleteUpdate() = default;
 
 IcebergTransactionRenameUpdate::IcebergTransactionRenameUpdate(IcebergTransaction &transaction, IcebergTable &table,
                                                                IcebergTable &new_table, const std::string &new_name)
     : transaction(transaction), table(table), new_table(new_table), new_name(new_name) {
 }
-IcebergTransactionRenameUpdate::~IcebergTransactionRenameUpdate() {
-}
+IcebergTransactionRenameUpdate::~IcebergTransactionRenameUpdate() = default;
 
 } // namespace duckdb

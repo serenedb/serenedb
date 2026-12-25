@@ -12,6 +12,8 @@
 #include "iresearch/common/allocator.hpp"
 #include "iresearch/common/serializer/memory_stream.hpp"
 
+#include <bit>
+
 namespace duckdb {
 
 struct ParquetOperatorPageState;
@@ -59,7 +61,7 @@ public:
 	//! It is used to dictionary-encode data in, e.g., Parquet files
 	PrimitiveDictionary(Allocator &allocator_p, idx_t maximum_size_p, idx_t maximum_target_capacity_p)
 	    : allocator(allocator_p), maximum_size(maximum_size_p), size(0),
-	      maximum_capacity(NextPowerOfTwo(maximum_size * LOAD_FACTOR)),
+	      maximum_capacity(std::bit_ceil(maximum_size * LOAD_FACTOR)),
 	      capacity(std::min(maximum_capacity, INITIAL_CAPACITY)), capacity_mask(capacity - 1),
 	      maximum_target_capacity(maximum_target_capacity_p),
 	      allocated_dictionary(allocator.Allocate(capacity * sizeof(primitive_dictionary_entry_t))),

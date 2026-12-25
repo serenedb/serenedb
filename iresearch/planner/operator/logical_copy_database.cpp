@@ -13,8 +13,7 @@ LogicalCopyDatabase::LogicalCopyDatabase(std::unique_ptr<ParseInfo> info_p)
       info(irs::utils::downCast<CopyDatabaseInfo>(std::move(info_p))) {
 }
 
-LogicalCopyDatabase::~LogicalCopyDatabase() {
-}
+LogicalCopyDatabase::~LogicalCopyDatabase() = default;
 
 void LogicalCopyDatabase::ResolveTypes() {
 	types.emplace_back(LogicalType::BOOLEAN);

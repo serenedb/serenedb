@@ -1,6 +1,7 @@
 #include "iresearch/common/virtual_file_system.hpp"
 
 #include "iresearch/common/compressed_file_system.hpp"
+#include "iresearch/common/fault_points.hpp"
 #include "iresearch/common/file_opener.hpp"
 #include "iresearch/common/memory_mapped_file.hpp"
 #include "iresearch/common/gzip_file_system.hpp"
@@ -28,8 +29,7 @@ VirtualFileSystem::VirtualFileSystem(std::unique_ptr<FileSystem> &&inner) {
 	VirtualFileSystem::RegisterCompressionFilesystem(std::make_unique<GZipFileSystem>());
 }
 
-VirtualFileSystem::~VirtualFileSystem() {
-}
+VirtualFileSystem::~VirtualFileSystem() = default;
 
 std::unique_ptr<MemoryMappedFile> VirtualFileSystem::MemoryMapFile(const OpenFileInfo &path, FileOpenFlags flags,
                                                               const MMapOptions &options,
@@ -53,7 +53,7 @@ void VirtualFileSystem::Compact(const std::vector<std::string> &paths) {
 
 FileSystem &VirtualFileSystem::GetDefaultFileSystem() {
 	auto &fs = *default_file_system.file_system.load();
-	if (default_file_system.disabled) {
+	SDB_IF_FAILURE("local_file_system_disabled") {
 		throw PermissionException("File system %s has been disabled by configuration", fs.GetName());
 	}
 	return fs;
@@ -328,7 +328,6 @@ void VirtualFileSystem::RegisterSubSystem(std::unique_ptr<FileSystem> fs) {
 		                            name, MAX_SUB_SYSTEMS);
 	}
 	auto &sub_system = sub_systems[count];
-	sub_system.disabled = disabled_file_systems.contains(name);
 	sub_system.name = std::move(name);
 	sub_system.file_system = fs.get();
 	sub_system.owner = std::move(fs);
@@ -372,16 +371,9 @@ optional_ptr<VirtualFileSystem::SubSystem> VirtualFileSystem::FindRegistered(con
 	return nullptr;
 }
 
-optional_ptr<VirtualFileSystem::SubSystem> VirtualFileSystem::FindRemovable(const std::string &name) {
-	if (disabled_file_systems.contains(name)) {
-		return nullptr;
-	}
-	return FindRegistered(name);
-}
-
 void VirtualFileSystem::UnregisterSubSystem(const std::string &name) {
 	absl::MutexLock guard(registry_lock);
-	auto sub_system = FindRemovable(name);
+	auto sub_system = FindRegistered(name);
 	if (sub_system) {
 		sub_system->file_system = nullptr;
 	}
@@ -389,39 +381,12 @@ void VirtualFileSystem::UnregisterSubSystem(const std::string &name) {
 
 std::unique_ptr<FileSystem> VirtualFileSystem::ExtractSubSystem(const std::string &name) {
 	absl::MutexLock guard(registry_lock);
-	auto sub_system = FindRemovable(name);
+	auto sub_system = FindRegistered(name);
 	if (!sub_system) {
 		return nullptr;
 	}
 	sub_system->file_system = nullptr;
 	return std::move(sub_system->owner);
-}
-
-void VirtualFileSystem::SetDisabledFileSystems(const std::vector<std::string> &names) {
-	absl::MutexLock guard(registry_lock);
-	irs::containers::NodeHashSet<std::string> new_disabled_file_systems;
-	for (auto &name : names) {
-		if (name.empty()) {
-			continue;
-		}
-		if (!new_disabled_file_systems.insert(name).second) {
-			throw InvalidInputException("Duplicate disabled file system \"%s\"", name);
-		}
-	}
-	for (auto &disabled_fs : disabled_file_systems) {
-		if (!new_disabled_file_systems.contains(disabled_fs)) {
-			throw InvalidInputException("File system \"%s\" has been disabled previously, it cannot be re-enabled",
-			                            disabled_fs);
-		}
-	}
-	disabled_file_systems = std::move(new_disabled_file_systems);
-	default_file_system.disabled = disabled_file_systems.contains(default_file_system.name);
-	const idx_t count = sub_system_count;
-	for (idx_t i = 0; i < count; i++) {
-		auto &sub_system = sub_systems[i];
-		sub_system.disabled = disabled_file_systems.contains(sub_system.name);
-	}
-	any_disabled = !disabled_file_systems.empty();
 }
 
 std::vector<std::string> VirtualFileSystem::ListSubSystems() {
@@ -440,52 +405,26 @@ std::string VirtualFileSystem::GetName() const {
 	return "VirtualFileSystem";
 }
 
-bool VirtualFileSystem::SubSystemIsDisabled(const std::string &name) {
-	if (!any_disabled) {
-		return false;
-	}
-	if (name == default_file_system.name) {
-		return default_file_system.disabled;
-	}
-	auto sub_system = FindRegistered(name);
-	if (sub_system) {
-		return sub_system->disabled;
-	}
-	absl::MutexLock guard(registry_lock);
-	return disabled_file_systems.contains(name);
-}
-
-bool VirtualFileSystem::IsDisabledForPath(const std::string &path) {
-	if (!any_disabled) {
-		return false;
-	}
-	return FindSubSystem(path).sub_system.get().disabled;
-}
-
 FileSystem &VirtualFileSystem::FindFileSystem(const std::string &path) {
-	auto match = FindSubSystem(path);
-	auto &fs = match.file_system.get();
-	if (match.sub_system.get().disabled) {
-		throw PermissionException("File system %s has been disabled by configuration", fs.GetName());
-	}
-	return fs;
-}
-
-VirtualFileSystem::SubSystemMatch VirtualFileSystem::FindSubSystem(const std::string &path) {
-	SubSystemMatch match {default_file_system, *default_file_system.file_system.load()};
+	auto *const default_fs = default_file_system.file_system.load();
+	auto *match = default_fs;
 	const idx_t count = sub_system_count;
 	for (idx_t i = 0; i < count; i++) {
-		auto &sub_system = sub_systems[i];
-		auto fs = sub_system.file_system.load();
+		auto fs = sub_systems[i].file_system.load();
 		if (!fs || !fs->CanHandleFile(path)) {
 			continue;
 		}
-		match = {sub_system, *fs};
+		match = fs;
 		if (fs->IsManuallySet()) {
 			break;
 		}
 	}
-	return match;
+	SDB_IF_FAILURE("local_file_system_disabled") {
+		if (match == default_fs) {
+			throw PermissionException("File system %s has been disabled by configuration", match->GetName());
+		}
+	}
+	return *match;
 }
 
 } // namespace duckdb

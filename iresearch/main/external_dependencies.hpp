@@ -15,7 +15,7 @@ namespace duckdb {
 
 class DependencyItem {
 public:
-	virtual ~DependencyItem() {};
+	virtual ~DependencyItem() = default;
 
 public:
 	template <class TARGET>
@@ -36,8 +36,7 @@ class ExternalDependency {
 public:
 	explicit ExternalDependency() {
 	}
-	~ExternalDependency() {
-	}
+	~ExternalDependency() = default;
 
 public:
 	void AddDependency(const std::string &name, std::shared_ptr<DependencyItem> item) {

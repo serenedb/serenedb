@@ -14,6 +14,7 @@
 #include "iresearch/logging/logger.hpp"
 #include "iresearch/parser/qualified_name.hpp"
 
+#include <absl/cleanup/cleanup.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 
@@ -229,40 +230,27 @@ static void CreateExternalResourceFunction(ClientContext &context, TableFunction
 	// result, baseline violation) tear it down best-effort. When a handle was supplied the resource
 	// already existed and is not ours to destroy on failure, so the guard stays disarmed regardless of
 	// teardown_on_failure.
-	bool teardown_on_failure = !adopting && bind_data.teardown_on_failure;
-	bool deleter_returned = false;
-	struct TeardownGuard {
-		ClientContext &context;
-		const std::string &resource_type;
-		const std::string &resource_name;
-		Connection &con;
-		const std::string &destroy_function;
-		const Value &handle;
-		bool teardown;
-		const bool &done;
-		~TeardownGuard() {
-			if (done || !teardown || destroy_function.empty()) {
-				return;
-			}
-			try {
-				auto sql = absl::StrCat("SELECT * FROM ", QualifiedName::Parse(destroy_function).ToString(), "(",
-				                        handle.ToSQLString(), ")");
-				auto res = con.Query(sql);
-				LogExternalResourceOperation(context, resource_type, resource_name, "destroy",
-				                             res->HasError() ? res->GetError() : std::string(), NoExtraInfo());
-			} catch (std::exception &ex) {
-				// best-effort: never mask the original failure with a teardown error, but do record it - a
-				// throwing Query() would otherwise leave the failed teardown invisible.
-				try {
-					LogExternalResourceOperation(context, resource_type, resource_name, "destroy",
-					                             ErrorData(ex).RawMessage(), NoExtraInfo());
-				} catch (...) { // logging must not throw out of a destructor
-				}
-			} catch (...) {
-			}
+	absl::Cleanup teardown = [&] {
+		if (adopting || !bind_data.teardown_on_failure || type->destroy_function.empty()) {
+			return;
 		}
-	} teardown_guard {context, bind_data.type_name, bind_data.resource_name, con, type->destroy_function,
-	                  handle,  teardown_on_failure, deleter_returned};
+		try {
+			auto sql = absl::StrCat("SELECT * FROM ", QualifiedName::Parse(type->destroy_function).ToString(), "(",
+			                        handle.ToSQLString(), ")");
+			auto res = con.Query(sql);
+			LogExternalResourceOperation(context, bind_data.type_name, bind_data.resource_name, "destroy",
+			                             res->HasError() ? res->GetError() : std::string(), NoExtraInfo());
+		} catch (std::exception &ex) {
+			// best-effort: never mask the original failure with a teardown error, but do record it - a
+			// throwing Query() would otherwise leave the failed teardown invisible.
+			try {
+				LogExternalResourceOperation(context, bind_data.type_name, bind_data.resource_name, "destroy",
+				                             ErrorData(ex).RawMessage(), NoExtraInfo());
+			} catch (...) { // logging must not throw out of a destructor
+			}
+		} catch (...) {
+		}
+	};
 
 	if (type->status_function.empty()) {
 		throw InvalidInputException(
@@ -367,7 +355,7 @@ static void CreateExternalResourceFunction(ClientContext &context, TableFunction
 	output.data[4].Append(deleter_function.empty() ? Value(LogicalType::VARCHAR) : Value(deleter_function));
 	output.data[5].Append(handle);
 	// The deleter binding is now handed to the caller: ownership transfers, so the guard must not tear down.
-	deleter_returned = true;
+	std::move(teardown).Cancel();
 	state.done = true;
 }
 
@@ -413,7 +401,7 @@ static std::unique_ptr<FunctionData> DestroyExternalResourceBind(ClientContext &
 	result->deleter_payload = input.inputs[1];
 
 	return_types.emplace_back(LogicalType::BOOLEAN);
-	names.emplace_back("Success");
+	names.emplace_back("success");
 	return std::move(result);
 }
 

@@ -19,6 +19,10 @@ on:
         description: "Also run PostgreSQL's regression tests (tests/pg_regress): against serened in every config, against PostgreSQL in perf"
         type: boolean
         default: false
+      ES_REGRESS:
+        description: "Compare serened with Elasticsearch on the same bulk requests"
+        type: boolean
+        default: false
 
 permissions:
   actions: read
@@ -40,35 +44,35 @@ jobs:
     uses: ./.github/workflows/config.yml
     with:
       CONFIG: perf
-      TEST_ARGS: --stress-profile soak --postgres all --duck all ${{ inputs.CORPUS && '--corpus' || '' }} ${{ inputs.PG_REGRESS && '--pg-regress' || '' }}
+      TEST_ARGS: --stress-profile soak --postgres all --duck all ${{ inputs.CORPUS && '--corpus' || '' }} ${{ inputs.PG_REGRESS && '--pg-regress' || '' }} ${{ inputs.ES_REGRESS && '--es-regress' || '' }}
     secrets: inherit
 
   dev:
     uses: ./.github/workflows/config.yml
     with:
       CONFIG: dev
-      TEST_ARGS: --stress-profile soak ${{ inputs.CORPUS && '--corpus' || '' }} ${{ inputs.PG_REGRESS && '--pg-regress' || '' }}
+      TEST_ARGS: --stress-profile soak ${{ inputs.CORPUS && '--corpus' || '' }} ${{ inputs.PG_REGRESS && '--pg-regress' || '' }} ${{ inputs.ES_REGRESS && '--es-regress' || '' }}
     secrets: inherit
 
   asan:
     uses: ./.github/workflows/config.yml
     with:
       CONFIG: asan
-      TEST_ARGS: --stress-profile soak ${{ inputs.CORPUS && '--corpus' || '' }} ${{ inputs.PG_REGRESS && '--pg-regress' || '' }}
+      TEST_ARGS: --stress-profile soak ${{ inputs.CORPUS && '--corpus' || '' }} ${{ inputs.PG_REGRESS && '--pg-regress' || '' }} ${{ inputs.ES_REGRESS && '--es-regress' || '' }}
     secrets: inherit
 
   tsan:
     uses: ./.github/workflows/config.yml
     with:
       CONFIG: tsan
-      TEST_ARGS: --stress-profile soak-tsan ${{ inputs.CORPUS && '--corpus' || '' }} ${{ inputs.PG_REGRESS && '--pg-regress' || '' }}
+      TEST_ARGS: --stress-profile soak-tsan ${{ inputs.CORPUS && '--corpus' || '' }} ${{ inputs.PG_REGRESS && '--pg-regress' || '' }} ${{ inputs.ES_REGRESS && '--es-regress' || '' }}
     secrets: inherit
 
   msan:
     uses: ./.github/workflows/config.yml
     with:
       CONFIG: msan
-      TEST_ARGS: --stress-profile soak ${{ inputs.CORPUS && '--corpus' || '' }} ${{ inputs.PG_REGRESS && '--pg-regress' || '' }}
+      TEST_ARGS: --stress-profile soak ${{ inputs.CORPUS && '--corpus' || '' }} ${{ inputs.PG_REGRESS && '--pg-regress' || '' }} ${{ inputs.ES_REGRESS && '--es-regress' || '' }}
     secrets: inherit
 
   perf-arm64:
@@ -248,3 +252,17 @@ jobs:
           COVERAGE_WARNINGS: ${{ steps.coverage.outputs.warnings }}
           BENCH_WARNINGS: ${{ steps.report.outputs.bench_warnings }}
         run: ./scripts/send_notification.bash
+
+  rerun-lost:
+    name: Rerun the jobs that lost their AWS VM
+    needs: report
+    if: failure()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Hand the run to rerun-lost.yml
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run rerun-lost.yml --repo "$GITHUB_REPOSITORY" -f run="$GITHUB_RUN_ID" -f attempt="$GITHUB_RUN_ATTEMPT"

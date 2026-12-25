@@ -487,8 +487,7 @@ public:
 	explicit ClientContextLock(absl::Mutex &context_lock) : client_guard(context_lock) {
 	}
 
-	~ClientContextLock() {
-	}
+	~ClientContextLock() = default;
 
 private:
 	absl::MutexLock client_guard;

@@ -11,6 +11,8 @@
 #include "iresearch/common/identifier.hpp"
 #include "iresearch/parser/qualified_name.hpp"
 
+#include <span>
+
 namespace duckdb {
 class StandardEntry;
 
@@ -35,11 +37,12 @@ struct BindingAlias {
 		return qualified_name.Schema();
 	}
 	//! The full (possibly nested) schema path, outermost schema first (empty if unqualified)
-	std::vector<Identifier> GetSchemaPath() const;
+	std::span<const Identifier> GetSchemaPath() const;
 
 	//! Whether the (possibly less specific) `other` reference matches this (fully-qualified) binding alias
 	bool Matches(const BindingAlias &other) const;
-	bool operator==(const BindingAlias &other) const;
+	bool MatchesQualification(const Identifier &other_catalog, std::span<const Identifier> other_schema_path) const;
+	bool operator==(const BindingAlias &other) const = default;
 	std::string ToString() const;
 
 private:

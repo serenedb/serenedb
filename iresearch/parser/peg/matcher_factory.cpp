@@ -2,23 +2,8 @@
 #include "iresearch/parser/peg/peg_parser.hpp"
 #include "iresearch/parser/peg/matcher/list.hpp"
 #include "iresearch/parser/peg/compiled_grammar.hpp"
-#include "iresearch/parser/peg/matcher/literal_choice_matcher.hpp"
 
 namespace duckdb {
-
-class CompiledKeywordMatcher final : public KeywordMatcher {
-public:
-	CompiledKeywordMatcher(const std::string &keyword, const KeywordInfo &info, const PEGKeywordHelper &helper)
-	    : KeywordMatcher(keyword, info, helper) {
-	}
-
-	optional_idx GetDispatchLiteral(const GrammarLiteralTable &table) const override {
-		if (literal_table.get() != &table || !literal_info.LiteralId()) {
-			return optional_idx();
-		}
-		return optional_idx(literal_info.LiteralId());
-	}
-};
 
 void MatcherFactory::MatcherConstructionState::Register(string_t rule_name) {
 	unconstructed.insert(rule_name);
@@ -115,21 +100,6 @@ optional_ptr<const CompiledGrammarRule> MatcherFactory::GetRule(std::string_view
 	return *entry->second;
 }
 
-static optional_idx FindChainCore(const ListMatcher &matcher) {
-	optional_idx core;
-	for (idx_t i = 0; i < matcher.matchers.size(); i++) {
-		auto &child = matcher.matchers[i].get();
-		if (child.Type() == MatcherType::OPTIONAL && child.HasBuiltInMatch()) {
-			continue;
-		}
-		if (core.IsValid()) {
-			return optional_idx();
-		}
-		core = optional_idx(i);
-	}
-	return core;
-}
-
 Matcher &MatcherFactory::CreateMatcher(string_t rule_name, std::vector<std::reference_wrapper<Matcher>> &parameters) {
 	bool is_function_call = !parameters.empty();
 	auto matcher_entry = matchers.find(rule_name);
@@ -186,11 +156,9 @@ Matcher &MatcherFactory::CreateMatcher(string_t rule_name, std::vector<std::refe
 		if (rule.expression.type == PEGExpression::Type::CHOICE) {
 			expression_matcher.SetCollapsible();
 		}
-		matcher.chain_core = FindChainCore(matcher);
 	}
-	if (no_suggestion_rules.count(rule_name)) {
-		matcher.Cast<ListMatcher>().suppress_suggestions = true;
-	}
+	matcher.suppress_suggestions = no_suggestion_rules.count(rule_name);
+	matcher.comma_list = absl::EqualsIgnoreCase(compiled_rule.name, "List");
 	return matcher;
 }
 
@@ -263,61 +231,11 @@ Matcher &MatcherFactory::CreateRootMatcher(const std::string &root_rule) {
 
 	// Populate the reachable rules without recursively constructing referenced bodies. The queue grows as references
 	// are encountered and therefore also handles cycles that pass through parameterized rules.
-	CreateMatcher(root_rule);
+	auto &root = CreateMatcher(root_rule);
 	while (construction_state.HasScheduled()) {
 		CreateMatcher(construction_state.TakeNext());
 	}
-	return GetMatcher(root_rule);
-}
-
-std::unique_ptr<KeywordMatcher> MatcherFactory::CreateKeyword(const std::string &keyword, const KeywordInfo &info) const {
-	return std::make_unique<CompiledKeywordMatcher>(keyword, info, keyword_helper);
-}
-
-std::unique_ptr<ListMatcher> MatcherFactory::CreateList() const {
-	auto result = std::make_unique<ListMatcher>();
-	result->SetBuiltInMatch();
-	return result;
-}
-
-static std::unique_ptr<ChoiceMatcher> CreateChoiceMatcher(std::vector<std::reference_wrapper<Matcher>> &&matchers,
-                                                     const GrammarLiteralTable &table) {
-	if (matchers.size() > 1 && matchers[0].get().Type() == MatcherType::KEYWORD) {
-		irs::containers::FlatHashMap<uint32_t, idx_t> literal_children;
-		literal_children.reserve(matchers.size());
-		for (idx_t i = 0; i < matchers.size(); i++) {
-			auto &matcher = matchers[i].get();
-			if (matcher.Type() != MatcherType::KEYWORD) {
-				return std::make_unique<ChoiceMatcher>(std::move(matchers));
-			}
-			auto literal = matcher.Cast<KeywordMatcher>().GetDispatchLiteral(table);
-			if (!literal.IsValid()) {
-				return std::make_unique<ChoiceMatcher>(std::move(matchers));
-			}
-			// Preserve the first alternative when spellings share an ID.
-			literal_children.emplace(static_cast<uint32_t>(literal.GetIndex()), i);
-		}
-		return std::make_unique<LiteralChoiceMatcher>(std::move(matchers), table, std::move(literal_children));
-	}
-	return std::make_unique<ChoiceMatcher>(std::move(matchers));
-}
-
-std::unique_ptr<ChoiceMatcher> MatcherFactory::CreateChoice(std::vector<std::reference_wrapper<Matcher>> &&matchers) const {
-	auto result = CreateChoiceMatcher(std::move(matchers), keyword_helper.GetLiteralTable());
-	result->SetBuiltInMatch();
-	return result;
-}
-
-std::unique_ptr<OptionalMatcher> MatcherFactory::CreateOptional(Matcher &matcher) const {
-	auto result = std::make_unique<OptionalMatcher>(matcher);
-	result->SetBuiltInMatch();
-	return result;
-}
-
-std::unique_ptr<RepeatMatcher> MatcherFactory::CreateRepeat(Matcher &matcher) const {
-	auto result = std::make_unique<RepeatMatcher>(matcher);
-	result->SetBuiltInMatch();
-	return result;
+	return root;
 }
 
 KeywordMatcher &MatcherFactory::Keyword(std::string_view keyword) const {
@@ -326,46 +244,34 @@ KeywordMatcher &MatcherFactory::Keyword(std::string_view keyword) const {
 		return it->second;
 	}
 
-	std::optional<KeywordInfo> info;
-	auto entry = keyword_overrides.find(keyword);
-	if (entry != keyword_overrides.end()) {
-		info.emplace(entry->second);
-	} else {
-		info.emplace(0, ' ');
+	const auto literal_id = keyword_helper.GetLiteralTable().Lookup(keyword).LiteralId();
+	if (!literal_id) {
+		throw InvalidInputException("Grammar literal '%s' can't be matched", keyword);
 	}
-	auto &result = allocator.Allocate(CreateKeyword(std::string(keyword), *info)).Cast<KeywordMatcher>();
+	auto entry = keyword_overrides.find(keyword);
+	const auto info = entry == keyword_overrides.end() ? KeywordInfo(0, ' ') : entry->second;
+	auto &result = allocator
+	                   .Allocate(std::make_unique<KeywordMatcher>(std::string(keyword), info,
+	                                                              TokenSymbol::FromLiteral(literal_id)))
+	                   .Cast<KeywordMatcher>();
 	keywords.emplace(keyword, result);
 	return result;
 }
 
-ListMatcher &MatcherFactory::List() const {
-	return allocator.Allocate(CreateList()).Cast<ListMatcher>();
-}
-
 ListMatcher &MatcherFactory::List(std::vector<std::reference_wrapper<Matcher>> matchers) const {
-	auto result = CreateList();
-	result->matchers = std::move(matchers);
-	return allocator.Allocate(std::move(result)).Cast<ListMatcher>();
+	return allocator.Allocate(std::make_unique<ListMatcher>(std::move(matchers))).Cast<ListMatcher>();
 }
 
 ChoiceMatcher &MatcherFactory::Choice(std::vector<std::reference_wrapper<Matcher>> &&matchers) const {
-	return allocator.Allocate(CreateChoice(std::move(matchers))).Cast<ChoiceMatcher>();
+	return allocator.Allocate(std::make_unique<ChoiceMatcher>(std::move(matchers))).Cast<ChoiceMatcher>();
 }
 
 OptionalMatcher &MatcherFactory::Optional(Matcher &matcher) const {
-	return allocator.Allocate(CreateOptional(matcher)).Cast<OptionalMatcher>();
+	return allocator.Allocate(std::make_unique<OptionalMatcher>(matcher)).Cast<OptionalMatcher>();
 }
 
 RepeatMatcher &MatcherFactory::Repeat(Matcher &matcher) const {
-	return allocator.Allocate(CreateRepeat(matcher)).Cast<RepeatMatcher>();
-}
-
-Matcher &MatcherFactory::GetMatcher(const std::string &rule_name) {
-	auto entry = matchers.find(rule_name);
-	if (entry == matchers.end()) {
-		throw InternalException("Matcher for rule '%s' has not been built", rule_name);
-	}
-	return entry->second.get();
+	return allocator.Allocate(std::make_unique<RepeatMatcher>(matcher)).Cast<RepeatMatcher>();
 }
 
 Matcher &MatcherFactory::CreateMatcher(string_t rule_name) {

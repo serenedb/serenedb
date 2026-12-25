@@ -570,28 +570,24 @@ void Connection::WriteHead(const Url& url, Method method,
   bool has_host = false;
   bool has_accept = false;
   bool has_authorization = false;
-  for (const auto& header : headers) {
-    if (header.name.empty() || IsUserAgent(header.name) ||
-        (foreign && Credential(header.name))) {
-      continue;
+  const auto add = [&](std::string_view name, std::string_view value) {
+    if (name.empty() || IsUserAgent(name) || (foreign && Credential(name))) {
+      return;
     }
-    absl::StrAppend(&head, header.name, header.value.empty() ? ":" : ": ",
-                    header.value, "\r\n");
-    has_host = has_host || absl::EqualsIgnoreCase(header.name, "Host");
-    has_accept = has_accept || absl::EqualsIgnoreCase(header.name, "Accept");
+    absl::StrAppend(&head, name, value.empty() ? ":" : ": ", value, "\r\n");
+    has_host = has_host || absl::EqualsIgnoreCase(name, "Host");
+    has_accept = has_accept || absl::EqualsIgnoreCase(name, "Accept");
     has_authorization =
-      has_authorization || absl::EqualsIgnoreCase(header.name, "Authorization");
+      has_authorization || absl::EqualsIgnoreCase(name, "Authorization");
+  };
+  for (const auto& header : headers) {
+    add(header.name, header.value);
   }
   for (const auto& [name, value] : options.extra_headers) {
-    if (!IsUserAgent(name) && (!foreign || !Credential(name)) &&
-        std::none_of(headers.begin(), headers.end(), [&](const Header& header) {
+    if (std::none_of(headers.begin(), headers.end(), [&](const Header& header) {
           return absl::EqualsIgnoreCase(header.name, name);
         })) {
-      absl::StrAppend(&head, name, value.empty() ? ":" : ": ", value, "\r\n");
-      has_host = has_host || absl::EqualsIgnoreCase(name, "Host");
-      has_accept = has_accept || absl::EqualsIgnoreCase(name, "Accept");
-      has_authorization =
-        has_authorization || absl::EqualsIgnoreCase(name, "Authorization");
+      add(name, value);
     }
   }
   if (!has_host) {

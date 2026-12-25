@@ -687,7 +687,7 @@ def test_a_skip_is_reported_only_where_its_unit_would_have_run(monkeypatch, tmp_
     ("changed", "changed", "--postgres changed --duck changed --changed origin/main"),
     ("all", "changed", "--postgres all --duck changed --changed origin/main")])
 def test_select_suites_adds_the_reference_validation(capsys, postgres, duck, expected):
-    ci.cmd_select_suites(SimpleNamespace(corpus=False, pg_regress=False, everything=True, iresearch=False,
+    ci.cmd_select_suites(SimpleNamespace(corpus=False, pg_regress=False, es_regress=False, everything=True, iresearch=False,
                                          re2=False, croaring=False, sqlsmith=False, postgres=postgres,
                                          duck=duck))
     assert capsys.readouterr().out.strip() == expected
@@ -695,7 +695,7 @@ def test_select_suites_adds_the_reference_validation(capsys, postgres, duck, exp
 
 @pytest.mark.parametrize("croaring", [False, True])
 def test_select_suites_runs_the_croaring_tests_a_diff_opens(capsys, croaring):
-    ci.cmd_select_suites(SimpleNamespace(corpus=False, pg_regress=False, everything=False, iresearch=False,
+    ci.cmd_select_suites(SimpleNamespace(corpus=False, pg_regress=False, es_regress=False, everything=False, iresearch=False,
                                          re2=False, croaring=croaring, sqlsmith=False, postgres=None,
                                          duck=None))
     assert ("--suite croaring" in capsys.readouterr().out) is croaring
@@ -703,7 +703,7 @@ def test_select_suites_runs_the_croaring_tests_a_diff_opens(capsys, croaring):
 
 @pytest.mark.parametrize("sqlsmith", [False, True])
 def test_select_suites_fuzzes_with_sqlsmith_when_the_engine_changes(capsys, sqlsmith):
-    ci.cmd_select_suites(SimpleNamespace(corpus=False, pg_regress=False, everything=False, iresearch=False,
+    ci.cmd_select_suites(SimpleNamespace(corpus=False, pg_regress=False, es_regress=False, everything=False, iresearch=False,
                                          re2=False, croaring=False, sqlsmith=sqlsmith, postgres=None, duck=None))
     base = "--suite sqllogic --suite recovery --suite cancellation --suite gtest --suite drivers --suite stress"
     assert capsys.readouterr().out.strip() == base + (" --suite sqlsmith" if sqlsmith else "")
@@ -763,22 +763,77 @@ def alive(pid):
     return state != "Z"
 
 
+def wait_until(condition, timeout=60.0):
+    deadline = time.monotonic() + timeout
+    while not condition() and time.monotonic() < deadline:
+        time.sleep(0.01)
+    return condition()
+
+
+def run_unit(tmp_path, test, *args, **limits):
+    return proc.run([sys.executable, "-c", test, *args], env=dict(os.environ), cwd=tmp_path,
+                    log_path=tmp_path / "log.txt", stack_dir=tmp_path / "stacks", **limits)
+
+
+def is_written(path):
+    return path.exists() and path.stat().st_size > 0
+
+
+SERVER_IN_ITS_OWN_SESSION = ("import subprocess, sys, time\n"
+                             "server = subprocess.Popen(['sleep', '600'], start_new_session=True)\n"
+                             "open(sys.argv[1], 'w').write(str(server.pid))\n"
+                             "time.sleep(600)\n")
+
+SERVER_THAT_GETS_ITS_SESSION_LATE = ("import os, sys, time\n"
+                                     "from pathlib import Path\n"
+                                     "pid_file, dumping, done = map(Path, sys.argv[1:])\n"
+                                     "server = os.fork()\n"
+                                     "if server:\n"
+                                     "    pid_file.write_text(str(server))\n"
+                                     "else:\n"
+                                     "    while not dumping.exists():\n"
+                                     "        time.sleep(0.01)\n"
+                                     "    os.setsid()\n"
+                                     "    done.touch()\n"
+                                     "time.sleep(600)\n")
+
+
 @pytest.mark.skipif(not Path("/proc").is_dir(), reason="reads /proc")
 def test_a_stuck_unit_dumps_and_kills_the_server_its_test_started_in_its_own_session(tmp_path):
     pid_file = tmp_path / "server.pid"
-    test = ("import subprocess, sys, time\n"
-            "server = subprocess.Popen(['sleep', '600'], start_new_session=True)\n"
-            "open(sys.argv[1], 'w').write(str(server.pid))\n"
-            "time.sleep(600)\n")
-    result = proc.run([sys.executable, "-c", test, pid_file], env=dict(os.environ), cwd=tmp_path,
-                      log_path=tmp_path / "log.txt", timeout=3.0, stack_dir=tmp_path / "stacks")
+    result = run_unit(tmp_path, SERVER_IN_ITS_OWN_SESSION, pid_file, timeout=0.0,
+                      stalled=lambda: 0.0 if is_written(pid_file) else 60.0)
     server = int(pid_file.read_text())
     assert result.stuck
     assert any(path.name.endswith(f"-{server}.txt") for path in result.stacks)
-    deadline = time.monotonic() + 10
-    while alive(server) and time.monotonic() < deadline:
-        time.sleep(0.05)
-    assert not alive(server)
+    assert wait_until(lambda: not alive(server))
+
+
+@pytest.mark.skipif(not Path("/proc").is_dir(), reason="reads /proc")
+def test_a_stuck_unit_kills_a_server_that_gets_its_own_session_while_the_stacks_are_dumped(monkeypatch, tmp_path):
+    pid_file, dumping, done = (tmp_path / name for name in ("server.pid", "dumping", "done"))
+
+    def dump(pids, out_dir):
+        dumping.touch()
+        assert wait_until(done.exists)
+        return []
+
+    monkeypatch.setattr(proc, "dump_all_stacks", dump)
+    result = run_unit(tmp_path, SERVER_THAT_GETS_ITS_SESSION_LATE, pid_file, dumping, done, timeout=0.0,
+                      stalled=lambda: 0.0 if is_written(pid_file) else 60.0)
+    server = int(pid_file.read_text())
+    assert result.stuck
+    assert wait_until(lambda: not alive(server))
+
+
+@pytest.mark.skipif(not Path("/proc").is_dir(), reason="reads /proc")
+def test_a_cancelled_unit_kills_the_server_its_test_started_in_its_own_session(tmp_path):
+    pid_file = tmp_path / "server.pid"
+    result = run_unit(tmp_path, SERVER_IN_ITS_OWN_SESSION, pid_file, timeout=60.0,
+                      cancelled=lambda: is_written(pid_file))
+    server = int(pid_file.read_text())
+    assert not result.stuck
+    assert wait_until(lambda: not alive(server))
 
 
 def test_the_shard_count_follows_the_work_whatever_box_built_the_config():

@@ -41,8 +41,7 @@ IcebergSchemaEntry::IcebergSchemaEntry(Catalog &catalog, CreateSchemaInfo &info)
       namespace_items(IRCAPI::ParseSchemaName(info.SchemaName().GetIdentifierName())), exists(true), tables(*this) {
 }
 
-IcebergSchemaEntry::~IcebergSchemaEntry() {
-}
+IcebergSchemaEntry::~IcebergSchemaEntry() = default;
 
 IcebergTransaction &GetICTransaction(CatalogTransaction transaction) {
 	if (!transaction.transaction) {
@@ -240,11 +239,6 @@ optional_ptr<CatalogEntry> IcebergSchemaEntry::CreateView(CatalogTransaction tra
 	const auto &ic_catalog = catalog.Cast<IcebergCatalog>();
 	if (!ic_catalog.supported_urls.count("POST /v1/{prefix}/namespaces/{namespace}/views")) {
 		throw NotImplementedException("This Iceberg REST catalog server does not support creating views");
-	}
-
-	// IF NOT EXISTS also skips binding when the view exists, so handle conflicts first.
-	if (info.binding_mode == CreateViewBindingMode::SKIP_BINDING) {
-		throw NotImplementedException("DEFER_BINDING is not supported for Iceberg views: an output schema is required");
 	}
 
 	// Generate default column names if the caller gave us types but no names.

@@ -43,6 +43,7 @@
 #include <iresearch/utils/containers/node_hash_map.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include <iresearch/utils/text_unit.hpp>
 #include <iresearch/utils/wildcard_utils.hpp>
 #include <magic_enum/magic_enum.hpp>
 #include <utility>
@@ -287,7 +288,7 @@ struct LevenshteinArgs {
   int64_t distance = 1;
   bool with_transpositions = true;
   bool starts_with = false;
-  bool bytes = false;
+  irs::TextUnit unit = irs::TextUnit::Character;
   // Literal prefix that must match exactly; only the suffix beyond it
   // participates in edit-distance computation. Empty by default.
   std::string prefix;

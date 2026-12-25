@@ -538,6 +538,19 @@ IRS_FORCE_INLINE inline size_t ConvertAsciiRun(const byte_type* one_to_one,
 }
 
 template<bool ToLower>
+IRS_FORCE_INLINE inline bool IsUnchangedBlock(uint32_t block) noexcept {
+  return (kThreeByteUnchanged<ToLower>[block / 64] >> (block % 64)) & 1;
+}
+
+template<bool ToLower>
+IRS_FORCE_INLINE inline bool StartsUnchangedThreeByte(
+  const byte_type* it) noexcept {
+  return (it[0] & 0xF0) == 0xE0 && utf8_utils::IsContinuation(it[1]) &&
+         utf8_utils::IsContinuation(it[2]) &&
+         IsUnchangedBlock<ToLower>(((it[0] & 0x0F) << 6) | (it[1] & 0x3F));
+}
+
+template<bool ToLower>
 size_t CaseConvertUtf8(std::string_view in, byte_type* dst) {
   static_assert(utf8_utils::kSimpleCaseMaxUtf8Growth <= 1);
   auto* out = dst;
@@ -597,10 +610,12 @@ size_t CaseConvertUtf8(std::string_view in, byte_type* dst) {
                utf8_utils::IsContinuation(it[1]) &&
                utf8_utils::IsContinuation(it[2])) {
       const uint32_t block = ((lead & 0x0F) << 6) | (it[1] & 0x3F);
-      if ((kThreeByteUnchanged<ToLower>[block / 64] >> (block % 64)) & 1) {
-        std::memcpy(out, it, 3);
-        it += 3;
-        out += 3;
+      if (IsUnchangedBlock<ToLower>(block)) {
+        do {
+          std::memcpy(out, it, 3);
+          it += 3;
+          out += 3;
+        } while (end - it >= 3 && StartsUnchangedThreeByte<ToLower>(it));
         continue;
       }
       convert((block << 6) | (it[2] & 0x3F), 3);

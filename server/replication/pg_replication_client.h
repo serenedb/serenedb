@@ -20,7 +20,6 @@
 
 #pragma once
 
-#include <absl/functional/function_ref.h>
 #include <absl/hash/hash.h>
 #include <absl/synchronization/mutex.h>
 #include <absl/types/span.h>
@@ -30,7 +29,6 @@
 #include <chrono>
 #include <cstdint>
 #include <iresearch/main/prepared_statement.hpp>
-#include <iresearch/parser/parsed_data/create_subscription_info.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/node_hash_map.hpp>
 #include <iresearch/utils/pg/sql_error.hpp>
@@ -51,6 +49,8 @@
 
 namespace sdb::replication {
 
+class SubscriptionState;
+
 struct ConflictCounters {
   std::atomic<uint64_t> insert_exists{0};
   std::atomic<uint64_t> update_exists{0};
@@ -69,12 +69,11 @@ struct ConflictCounters {
 
 class PgReplicationClient final : public SyncSession {
  public:
-  explicit PgReplicationClient(ReplicationTarget target);
+  PgReplicationClient(ReplicationTarget target, SubscriptionState& state);
 
   void RunClient();
   void StopClient() noexcept;
 
-  const ReplicationTarget& Target() const noexcept { return _target; }
   bool Connected() const noexcept {
     return _connected.load(std::memory_order_acquire);
   }
@@ -125,8 +124,6 @@ class PgReplicationClient final : public SyncSession {
   void SendFeedback(bool reply, bool force);
 
   void ReplicationLoop();
-  void UpdateDefinition(
-    absl::FunctionRef<void(duckdb::CreateSubscriptionInfo&)> edit);
   const RelInfo* Relation(uint32_t relation_id) const;
   void OnRelation(const RelationMessage& message);
   void CheckRelation(const RelInfo& relation) const;
@@ -135,7 +132,6 @@ class PgReplicationClient final : public SyncSession {
   bool ApplyMessage(const PgOutputMessage& message);
   void BeginTxn(const BeginMessage& message);
   void RollbackTxn();
-  void PushRemoteLsn(uint64_t end_lsn);
   bool CommitTxn(const CommitMessage& message);
   bool FlushCommit();
   bool Reorder(std::span<const PgOutputMessage> messages);
@@ -145,6 +141,7 @@ class PgReplicationClient final : public SyncSession {
   std::string ApplyContext() const;
   bool RunBatch();
 
+  SubscriptionState& _state;
   absl::Mutex _stop_mutex;
   bool _stopped ABSL_GUARDED_BY(_stop_mutex) = false;
   std::vector<SyncSession*> _workers ABSL_GUARDED_BY(_stop_mutex);

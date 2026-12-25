@@ -29,7 +29,6 @@
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/types.hpp"
 #include "iresearch/function/partition_stats.hpp"
-#include "iresearch/main/database.hpp"
 #include "iresearch/parallel/async_result.hpp"
 #include "iresearch/parallel/lookup_tasks.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"

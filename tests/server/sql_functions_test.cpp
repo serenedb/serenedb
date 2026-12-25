@@ -24,7 +24,7 @@
 #include <iresearch/duckdb.hpp>
 #include <iresearch/function/built_in_functions.hpp>
 #include <iresearch/function/scalar_function.hpp>
-#include <iresearch/runtime/runtime.hpp>
+#include <iresearch/main/connection.hpp>
 
 #include "query/server_engine.h"
 
@@ -38,8 +38,7 @@ void Answer(duckdb::DataChunk& args, duckdb::ExpressionState&,
   }
 }
 
-void RegisterAnswer(duckdb::DatabaseInstance& db) {
-  duckdb::BuiltinFunctions loader{db};
+void RegisterAnswer(duckdb::BuiltinFunctions& loader) {
   loader.AddFunction(
     duckdb::ScalarFunction{duckdb::Identifier{"sdb_registered_answer"},
                            {},
@@ -50,8 +49,8 @@ void RegisterAnswer(duckdb::DatabaseInstance& db) {
 SDB_SQL_FUNCTIONS kAnswer{"registered answer", &RegisterAnswer};
 
 TEST(SqlFunctions, ARegisteredModuleAddsItsFunctionsAtStartup) {
-  auto con = irs::Runtime::Get().CreateConnection();
-  auto result = con->Query("SELECT sdb_registered_answer()");
+  duckdb::Connection con;
+  auto result = con.Query("SELECT sdb_registered_answer()");
   ASSERT_FALSE(result->HasError()) << result->GetError();
   EXPECT_EQ(result->Collection().GetValue(0, 0).GetValue<int32_t>(), 42);
 }

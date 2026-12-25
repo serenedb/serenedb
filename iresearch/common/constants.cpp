@@ -27,10 +27,6 @@ const transaction_t MAX_TRANSACTION_ID = std::numeric_limits<transaction_t>::max
 const transaction_t NOT_DELETED_ID = std::numeric_limits<transaction_t>::max() - 1; // 2^64 - 1
 const transaction_t MAXIMUM_QUERY_ID = std::numeric_limits<transaction_t>::max();   // 2^64
 
-bool IsInvalidCatalog(const std::string &str) {
-	return str.empty();
-}
-
 bool IsVirtualColumn(column_t column_id) {
 	return column_id >= VIRTUAL_COLUMN_START;
 }

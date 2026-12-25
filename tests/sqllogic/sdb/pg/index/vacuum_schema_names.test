@@ -1,0 +1,107 @@
+control substitution on
+
+statement ok
+CREATE SCHEMA vsn_s;
+
+
+statement ok
+CREATE TABLE vsn_s.t (id INTEGER PRIMARY KEY, body VARCHAR);
+
+
+statement ok
+CREATE INDEX t_idx ON vsn_s.t USING inverted(id, body);
+
+
+statement ok
+INSERT INTO vsn_s.t VALUES (1, 'a'), (2, 'b');
+
+
+statement ok
+VACUUM (FLUSH_TABLE) vsn_s.t;
+
+
+statement ok
+INSERT INTO vsn_s.t VALUES (3, 'c');
+
+
+statement ok
+VACUUM (COMPACT_TABLE) vsn_s.t;
+
+
+statement ok
+VACUUM (FLUSH_INDEX) vsn_s.t_idx;
+
+
+statement ok
+VACUUM (COMPACT_INDEX) vsn_s.t_idx;
+
+
+statement ok
+VACUUM (COMPACT_TABLE) ${__DATABASE__}.vsn_s.t;
+
+
+query
+SELECT id, body FROM vsn_s.t ORDER BY id;
+----
+id	body
+1	a
+2	b
+3	c
+
+
+statement error
+VACUUM (COMPACT_TABLE) vsn_s.nope;
+----
+db error: ERROR: relation "vsn_s.nope" does not exist<slt:ignore>
+
+
+statement error
+VACUUM (COMPACT_TABLE) vsn_nope.t;
+----
+db error: ERROR: relation "vsn_nope.t" does not exist
+DETAIL: There is no schema, server or database "vsn_nope" here.
+HINT: Did you mean "vsn_s.t"?
+
+
+statement error
+VACUUM (COMPACT_TABLE) ${__DATABASE__}.vsn_s.nope;
+----
+db error: ERROR: relation "<slt:ignore>.vsn_s.nope" does not exist<slt:ignore>
+
+
+statement ok
+CREATE TABLE public.vsn_plain (id INTEGER);
+
+
+statement ok
+VACUUM (COMPACT_TABLE) ${__DATABASE__}.public.vsn_plain;
+
+
+statement ok
+VACUUM (COMPACT_TABLE) public.vsn_plain;
+
+
+statement ok
+CREATE SCHEMA vsn_both_${__DATABASE__};
+
+
+statement ok
+CREATE TABLE vsn_both_${__DATABASE__}.t (id INTEGER);
+
+
+statement ok
+CREATE DATABASE vsn_both_${__DATABASE__};
+
+
+statement ok
+VACUUM (COMPACT_TABLE) vsn_both_${__DATABASE__}.t;
+
+
+statement error
+VACUUM (COMPACT_TABLE) vsn_both_${__DATABASE__}.public.t;
+----
+db error: ERROR: relation "vsn_both_<slt:ignore>.public.t" does not exist<slt:ignore>
+
+
+statement ok
+DROP DATABASE vsn_both_${__DATABASE__};

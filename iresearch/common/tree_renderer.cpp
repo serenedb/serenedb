@@ -11,7 +11,7 @@
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/main/query_profiler.hpp"
 #include "iresearch/main/builtins.hpp"
-#include "iresearch/main/client_config.hpp"
+#include "iresearch/main/client_context.hpp"
 
 #include <absl/strings/match.h>
 #include <absl/strings/str_join.h>
@@ -89,12 +89,12 @@ std::unique_ptr<TreeRenderer> TreeRenderer::CreateRenderer(const ProfilerPrintFo
 }
 
 std::unique_ptr<TreeRenderer> TreeRenderer::CreateRenderer(ClientContext &context, const std::string &name) {
-	if (auto renderer = CreateBuiltinRenderer(context, name)) {
+	if (auto renderer = CreateShellRenderer(context, name)) {
 		return renderer;
 	}
 	auto renderer = CreateRenderer(name);
 	if (renderer) {
-		renderer->Configure(ClientConfig::GetConfig(context).profiling_renderer_settings);
+		renderer->Configure(context.config.profiling_renderer_settings);
 	}
 	return renderer;
 }

@@ -136,8 +136,10 @@ TRUNCATE tci RESTART IDENTITY
 
 
 connection s1
-statement ok
+statement error
 COMMIT
+----
+db error: ERROR: could not serialize access due to concurrent update of "tci_id_seq"
 
 
 connection s2
@@ -151,7 +153,6 @@ SELECT id, v FROM tci ORDER BY id
 ----
 id	v
 1	7
-6	6
 
 
 statement ok

@@ -26,6 +26,7 @@
 #include <iresearch/json/json_deserializer.hpp>
 #include <iresearch/json/json_serializer.hpp>
 #include <iresearch/storage/arena_allocator.hpp>
+#include <utility>
 
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
@@ -71,7 +72,7 @@ std::string WriteSegmentList(std::span<const Segment* const> segments) {
   duckdb::JSONBuilder builder{arena};
   duckdb::JsonSerializer out{builder, false, false, true};
   out.WriteProperty(kListVersion, "version",
-                    duckdb::StorageVersionToDisk(BuildVersions().written));
+                    std::to_underlying(BuildVersions().written));
   out.WriteList(kListSegments, "segments", segments.size(),
                 [&](auto& list, duckdb::idx_t i) {
                   list.WriteObject([&](auto& entry) {
@@ -92,7 +93,7 @@ std::vector<std::shared_ptr<const Segment>> OpenSegmentList(
   duckdb::JsonDeserializer in{&root};
   uint64_t version = 0;
   in.ReadProperty(kListVersion, "version", version);
-  const auto list_version = duckdb::StorageVersionFromDisk(version);
+  const auto list_version = static_cast<duckdb::StorageVersion>(version);
   CheckStorageVersion([] { return std::string{kSegmentList}; }, list_version);
   std::vector<std::shared_ptr<const Segment>> segments;
   in.ReadList(kListSegments, "segments", [&](auto& list, duckdb::idx_t) {

@@ -135,6 +135,12 @@ db error: ERROR: Mismatch Function: Strings must be of length > 0!
 
 
 statement error
+SELECT hamming(''::BIT, ''::BIT)
+----
+db error: ERROR: Mismatch Function: Strings must be of length > 0!
+
+
+statement error
 SELECT jaccard('', 'é')
 ----
 db error: ERROR: Jaccard Function: An argument too short!
@@ -150,6 +156,12 @@ statement error
 SELECT jaccard('101'::BIT, '1010'::BIT)
 ----
 db error: ERROR: Jaccard Function: Bit strings must be of equal length!
+
+
+statement error
+SELECT jaccard(''::BIT, ''::BIT)
+----
+db error: ERROR: Jaccard Function: An argument too short!
 
 
 query

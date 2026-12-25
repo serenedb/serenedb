@@ -17,7 +17,7 @@ namespace duckdb {
 class ArrowSchemaMetadata;
 struct DuckDBArrowSchemaHolder;
 
-struct DBConfig;
+struct RuntimeConfig;
 struct ArrowExtensionMetadata {
 public:
 	ArrowExtensionMetadata() {
@@ -26,8 +26,6 @@ public:
 	ArrowExtensionMetadata(std::string extension_name, std::string vendor_name, std::string type_name, std::string arrow_format);
 
 	hash_t GetHash() const;
-
-	std::string ToString() const;
 
 	std::string GetExtensionName() const;
 
@@ -93,8 +91,6 @@ public:
 
 	LogicalType GetLogicalType() const;
 
-	bool HasType() const;
-
 	static void PopulateArrowSchema(DuckDBArrowSchemaHolder &root_holder, ArrowSchema &child,
 	                                const LogicalType &duckdb_type, ClientContext &context,
 	                                const ArrowTypeExtension &extension);
@@ -114,21 +110,6 @@ private:
 struct HashArrowTypeExtension {
 	size_t operator()(ArrowExtensionMetadata const &arrow_extension_info) const noexcept {
 		return arrow_extension_info.GetHash();
-	}
-};
-
-struct TypeInfo {
-	explicit TypeInfo(const LogicalType &type);
-	explicit TypeInfo(std::string alias);
-	std::string alias;
-	LogicalTypeId type;
-	hash_t GetHash() const;
-	bool operator==(const TypeInfo &other) const = default;
-};
-
-struct HashTypeInfo {
-	size_t operator()(TypeInfo const &type_info) const noexcept {
-		return type_info.GetHash();
 	}
 };
 

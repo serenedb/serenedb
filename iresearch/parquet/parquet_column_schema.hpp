@@ -10,7 +10,6 @@
 #include <stdint.h>
 #include <string>
 
-#include "iresearch/duckdb.hpp"
 #include "parquet_types.h"
 #include "iresearch/common/optional_idx.hpp"
 #include "iresearch/common/typedefs.hpp"

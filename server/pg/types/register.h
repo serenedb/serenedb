@@ -20,10 +20,10 @@
 
 #pragma once
 
-#include <iresearch/main/database.hpp>
+#include <iresearch/function/built_in_functions.hpp>
 
 namespace sdb::pg {
 
-void RegisterTypes(duckdb::DatabaseInstance& db);
+void RegisterTypes(duckdb::BuiltinFunctions& loader);
 
 }  // namespace sdb::pg

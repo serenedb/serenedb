@@ -12,6 +12,7 @@
 #include "iresearch/common/query_location.hpp"
 
 namespace duckdb {
+
 class ParsedExpression;
 
 class QueryErrorContext {

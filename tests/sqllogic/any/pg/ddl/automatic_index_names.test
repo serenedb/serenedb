@@ -1,0 +1,114 @@
+# An index without a name is called after its table and its columns.
+statement ok
+CREATE TABLE ain (a INT, b INT, "UserId" INT, c TEXT);
+
+
+statement ok
+CREATE INDEX ON ain (a);
+
+
+statement ok
+CREATE INDEX ON ain (a);
+
+
+statement ok
+CREATE INDEX ON ain (a, b);
+
+
+statement ok
+CREATE INDEX ON ain ("UserId");
+
+
+statement ok
+CREATE INDEX ON ain (lower(c));
+
+
+statement ok
+CREATE INDEX ON ain ((a + 1));
+
+
+statement ok
+CREATE INDEX ON ain ((a + 1), (b + 1), a);
+
+
+statement ok
+CREATE INDEX ON ain ((a::TEXT));
+
+
+statement ok
+CREATE INDEX ON ain (COALESCE(a, b));
+
+
+statement ok
+CREATE INDEX ON ain (a) INCLUDE (b, c);
+
+
+statement ok
+CREATE UNIQUE INDEX ON ain (b);
+
+
+# A name of another relation is taken too.
+statement ok
+CREATE TABLE ain_c_idx (a INT);
+
+
+statement ok
+CREATE INDEX ON ain (c);
+
+
+query
+SELECT c.relname, i.indisunique
+FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
+WHERE i.indrelid = 'ain'::regclass
+ORDER BY c.relname COLLATE "C";
+----
+relname	indisunique
+ain_UserId_idx	f
+ain_a_b_c_idx	f
+ain_a_b_idx	f
+ain_a_idx	f
+ain_a_idx1	f
+ain_a_idx2	f
+ain_b_idx	t
+ain_c_idx1	f
+ain_coalesce_idx	f
+ain_expr_expr1_a_idx	f
+ain_expr_idx	f
+ain_lower_idx	f
+
+
+# The index is in the schema of its table.
+statement ok
+CREATE SCHEMA ain_s;
+
+
+statement ok
+CREATE TABLE ain_s.t (a INT);
+
+
+statement ok
+CREATE INDEX ON ain_s.t (a);
+
+
+statement ok
+DROP INDEX ain_s.t_a_idx;
+
+
+statement error (needs the name of the index|syntax error at or near "ON")
+CREATE INDEX IF NOT EXISTS ON ain (a);
+
+
+statement error column "nocol" does not exist
+CREATE INDEX ON ain (nocol);
+
+
+statement error relation "ain_nowhere" does not exist
+CREATE INDEX ON ain_nowhere (a);
+
+
+statement ok
+DROP SCHEMA ain_s CASCADE;
+
+
+statement ok
+DROP TABLE ain, ain_c_idx;

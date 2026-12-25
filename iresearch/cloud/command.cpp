@@ -37,7 +37,7 @@
 #include <cstdlib>
 #include <iresearch/network/await.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
-#include <iresearch/runtime/runtime.hpp>
+#include <iresearch/runtime/async_runtime.hpp>
 #include <iresearch/utils/posix.hpp>
 #include <utility>
 
@@ -151,7 +151,7 @@ CommandResult RunCommand(std::string_view command,
   ::close(out[1]);
   ::close(err[1]);
   out[1] = err[1] = -1;
-  auto& io = Runtime::Get().IoPool().Next().Context();
+  auto& io = AsyncRuntime::Get().IoPool().Next().Context();
   Outputs outputs{
     .pipes = {
       {{.descriptor = {io, std::exchange(out[0], -1)}, .sink = result.out},

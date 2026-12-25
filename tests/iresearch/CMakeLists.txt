@@ -112,7 +112,6 @@ add_library(
     duckdb/bitpacking_tests.cpp
     duckdb/buffer_pool_reservation_tests.cpp
     duckdb/byte_escaper_tests.cpp
-    duckdb/catalog_less_instance_tests.cpp
     duckdb/checked_arithmetic_tests.cpp
     duckdb/civil_date_tests.cpp
     duckdb/encoding_tests.cpp
@@ -215,7 +214,6 @@ add_library(
     index/segment_writer_tests.cpp
     index/sorted_index_tests.cpp
     index/vector_kernels_test.cpp
-    parser/external_resource_tests.cpp
     parser/literal_tests.cpp
     parser/lucene_parser_test.cpp
     parser/owner_role_tests.cpp

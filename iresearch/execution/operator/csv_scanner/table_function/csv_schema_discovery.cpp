@@ -97,12 +97,9 @@ CSVSchema CSVSchemaDiscovery::SchemaDiscovery(ClientContext &context, std::share
 		                            "file contains a header or data row.");
 	}
 	if (replace_null_with_varchar && only_header_or_empty_files == current_file && !options.columns_set) {
+		const auto types = options.TypesByName(names);
 		for (idx_t i = 0; i < return_types.size(); i++) {
-			if (!options.sql_types_per_column.empty()) {
-				if (options.sql_types_per_column.find(names[i]) != options.sql_types_per_column.end()) {
-					continue;
-				}
-			} else if (i < options.sql_type_list.size()) {
+			if (options.sql_types_per_column.empty() ? i < options.sql_type_list.size() : types[i].IsValid()) {
 				continue;
 			}
 			// we default to varchar if all files are empty or only have a header after all the sniffing

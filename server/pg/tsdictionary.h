@@ -20,19 +20,53 @@
 
 #pragma once
 
+#include <absl/base/thread_annotations.h>
+#include <absl/synchronization/mutex.h>
+
 #include <iresearch/analysis/tokenizer_config.hpp>
-#include <iresearch/catalog/catalog_entry/schema_catalog_entry.hpp>
-#include <iresearch/parser/parsed_data/create_tokenizer_info.hpp>
+#include <iresearch/analysis/tokenizer_pool.hpp>
+#include <iresearch/common/types.hpp>
+#include <iresearch/common/types/value.hpp>
+#include <iresearch/main/client_context.hpp>
+#include <iresearch/parser/parsed_expression.hpp>
+#include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <memory>
+#include <string_view>
 #include <vector>
 
+#include "catalog/definition.h"
+#include "catalog/object.h"
 #include "pg/options_parser.h"
+#include "search/search_analyzer_impl.h"
 
 namespace sdb::pg {
 
-void CompileTokenizer(duckdb::ClientContext& context,
-                      const duckdb::SchemaCatalogEntry& schema,
-                      duckdb::CreateTokenizerInfo& info);
+class Dictionary final : public catalog::Running {
+ public:
+  std::shared_ptr<irs::analysis::TokenizerPool> Bind(
+    duckdb::ClientContext& context, const catalog::Object& dictionary,
+    const duckdb::LogicalType& input) ABSL_LOCKS_EXCLUDED(_mutex);
+
+ private:
+  absl::Mutex _mutex;
+  irs::containers::FlatHashMap<duckdb::LogicalTypeId,
+                               std::shared_ptr<irs::analysis::TokenizerPool>>
+    _by_input ABSL_GUARDED_BY(_mutex);
+};
+
+std::shared_ptr<irs::analysis::TokenizerPool> PoolOf(
+  duckdb::ClientContext& context, const catalog::Object& dictionary,
+  const duckdb::LogicalType& input);
+
+irs::analysis::TokenizerOptions OptionsOf(duckdb::ClientContext& context,
+                                          const catalog::Object& dictionary);
+
+search::Features FeaturesOf(const catalog::DictionaryDefinition& dictionary);
+
+catalog::DictionaryDefinition CompileDictionary(
+  duckdb::ClientContext& context,
+  std::unique_ptr<duckdb::ParsedExpression> stages,
+  const catalog::Options& features);
 
 using TokenizerOptionsList =
   std::vector<std::unique_ptr<irs::analysis::TokenizerOptions>>;
@@ -41,5 +75,13 @@ irs::analysis::TokenizerOptions BuildStage(std::string_view type,
                                            Options options,
                                            TokenizerOptionsList children,
                                            std::string_view operation);
+
+struct Stopwords {
+  duckdb::Value list;
+  bool hex = false;
+};
+
+Stopwords StopwordsOf(const duckdb::Value& words, const duckdb::Value& path,
+                      const duckdb::Value& hex);
 
 }  // namespace sdb::pg

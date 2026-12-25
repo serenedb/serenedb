@@ -1133,7 +1133,7 @@ void WindowLocalSourceState::GetData(ExecutionContext &context, DataChunk &resul
 		OperatorSinkInput sink {*gestates[expr_idx], *local_states[expr_idx], interrupt};
 		executor.Evaluate(context, position, eval_chunk, result, sink, input_chunk.size());
 	}
-	output_chunk.Verify(context.client.db);
+	output_chunk.Verify();
 
 	idx_t out_idx = 0;
 	// input_chunk's cardinality is authoritative (its column buffers may still be a larger, stale capacity), so set the
@@ -1149,7 +1149,7 @@ void WindowLocalSourceState::GetData(ExecutionContext &context, DataChunk &resul
 	// Move to the next chunk
 	++task->begin_idx;
 
-	result.Verify(context.client.db);
+	result.Verify();
 }
 
 std::unique_ptr<LocalSourceState> PhysicalWindow::GetLocalSourceState(ExecutionContext &context,

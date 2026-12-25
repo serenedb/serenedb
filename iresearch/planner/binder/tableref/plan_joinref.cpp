@@ -12,6 +12,7 @@
 #include "iresearch/planner/operator/logical_any_join.hpp"
 #include "iresearch/planner/operator/logical_comparison_join.hpp"
 #include "iresearch/planner/operator/logical_cross_product.hpp"
+#include "iresearch/planner/operator/logical_dependent_join.hpp"
 #include "iresearch/planner/operator/logical_filter.hpp"
 #include "iresearch/planner/operator/logical_positional_join.hpp"
 #include "iresearch/planner/tableref/bound_joinref.hpp"
@@ -447,6 +448,7 @@ std::unique_ptr<LogicalOperator> Binder::CreatePlan(BoundJoinRef &ref) {
 		}
 		auto new_plan = PlanLateralJoin(std::move(left), std::move(right), ref.correlated_columns, ref.type,
 		                                std::move(ref.condition));
+		new_plan->Cast<LogicalDependentJoin>().left_per_outer_row = ref.left_per_outer_row;
 		return new_plan;
 	}
 	switch (ref.ref_type) {

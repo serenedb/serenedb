@@ -4,8 +4,6 @@
 #include "iresearch/function/window/match_recognize_functions.hpp"
 #include "iresearch/function/window/window_match_recognize.hpp"
 
-#include "iresearch/main/config.hpp"
-
 #include "iresearch/parser/expression/case_expression.hpp"
 #include "iresearch/parser/expression/cast_expression.hpp"
 #include "iresearch/parser/expression/columnref_expression.hpp"
@@ -24,6 +22,7 @@
 
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/planner/column_binding_map.hpp"
+#include "iresearch/planner/definition_recorder.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 #include "iresearch/planner/expression/bound_window_expression.hpp"
@@ -33,9 +32,13 @@
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/operator/logical_filter.hpp"
 #include "iresearch/planner/operator/logical_window.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/pg/errcodes.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
 
-#include <absl/strings/ascii.h>
-#include <absl/strings/match.h>
+#include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
@@ -57,7 +60,7 @@ static std::unique_ptr<SelectStatement> MakeSelectStatement(std::unique_ptr<Quer
 //! Build the tree the matcher walks. The pattern is never evaluated, only compiled, so it is built
 //! directly rather than bound.
 static std::unique_ptr<MatchRecognizePattern> BuildPattern(const ParsedExpression &expr,
-                                                      const case_insensitive_map_t<idx_t> &symbol_index) {
+                                                      const irs::containers::FlatHashMap<std::string_view, idx_t> &symbol_index) {
 	switch (expr.GetExpressionType()) {
 	case ExpressionType::COLUMN_REF: {
 		// a leaf carries an index into the symbols rather than the name
@@ -109,8 +112,7 @@ static std::unique_ptr<MatchRecognizePattern> BuildPattern(const ParsedExpressio
 //! of its own. Computing rather than rewriting is what keeps two tables' columns of the same name
 //! apart, and a struct field behind a qualifier from reading as a column.
 struct HoistedInputRefs {
-	HoistedInputRefs(GeneratedNames &names_p, const case_insensitive_set_t &input_columns_p,
-	                 const case_insensitive_set_t &input_tables_p)
+	HoistedInputRefs(GeneratedNames &names_p, const NameIndex &input_columns_p, const identifier_set_t &input_tables_p)
 	    : names(names_p), input_columns(input_columns_p), input_tables(input_tables_p) {
 	}
 
@@ -129,8 +131,8 @@ struct HoistedInputRefs {
 		auto column = names.Reserve(absl::StrCat("__mr_ref_", columns.size()));
 		// a reference the input itself answers reads the row pattern input, and so every row of the
 		// match; one it does not is the surrounding query's, and the same value on all of them
-		const auto &root = colref.ColumnNames()[0].GetIdentifierName();
-		if (input_columns.count(root) || input_tables.count(root)) {
+		const auto &root = colref.ColumnNames()[0];
+		if (input_columns.Find(root) || input_tables.contains(root)) {
 			universal.emplace(column, colref.ToString());
 		}
 		hoisted->SetAlias(Identifier(column));
@@ -139,12 +141,12 @@ struct HoistedInputRefs {
 	}
 
 	GeneratedNames &names;
-	const case_insensitive_set_t &input_columns;
-	const case_insensitive_set_t &input_tables;
+	const NameIndex &input_columns;
+	const identifier_set_t &input_tables;
 	//! Keyed by what the reference spells, so that one written twice is computed once
-	case_insensitive_map_t<std::string> columns;
+	irs::containers::NodeHashMap<std::string, std::string> columns;
 	//! The generated names standing for a reference into the input, by what it was written as
-	case_insensitive_map_t<std::string> universal;
+	irs::containers::FlatHashMap<std::string, std::string> universal;
 	//! The expressions to add to the subquery the input is reached through
 	std::vector<std::unique_ptr<ParsedExpression>> select_list;
 };
@@ -152,8 +154,8 @@ struct HoistedInputRefs {
 //! A reference whose first name is a pattern variable, or one a lambda binds, is not the input's.
 //! Everything else is computed against the input, which is also what makes an ambiguous reference say
 //! so rather than quietly taking the first of them.
-static void HoistInputReferences(std::unique_ptr<ParsedExpression> &expr, const case_insensitive_set_t &symbols,
-                                 const case_insensitive_set_t &aliases, HoistedInputRefs &refs,
+static void HoistInputReferences(std::unique_ptr<ParsedExpression> &expr, const irs::containers::FlatHashSet<std::string> &symbols,
+                                 const NameIndex &aliases, HoistedInputRefs &refs,
                                  std::vector<identifier_set_t> &lambda_parameters) {
 	if (expr->GetExpressionClass() == ExpressionClass::LAMBDA) {
 		auto &lambda = expr->Cast<LambdaExpression>();
@@ -169,9 +171,9 @@ static void HoistInputReferences(std::unique_ptr<ParsedExpression> &expr, const 
 			return;
 		}
 		// alias.<name> names one of this clause's own measures rather than a column of the input
-		const auto is_alias = names.size() == 2 && absl::EqualsIgnoreCase("alias", names[0].GetIdentifierName()) &&
-		                      aliases.count(names[1].GetIdentifierName()) > 0;
-		if (!is_alias && !symbols.count(names[0].GetIdentifierName())) {
+		const idx_t part = names.size() == 2 && names[0] == "alias" ? 1 : 0;
+		const auto measure = aliases.Find(names[part]);
+		if (!measure && !measure.is_ambiguous && !symbols.count(names[0].GetIdentifierName())) {
 			auto alias = expr->GetAlias();
 			expr = std::make_unique<ColumnRefExpression>(Identifier(refs.Hoist(colref)));
 			expr->SetAlias(std::move(alias));
@@ -183,8 +185,8 @@ static void HoistInputReferences(std::unique_ptr<ParsedExpression> &expr, const 
 	});
 }
 
-static void HoistInputReferences(std::unique_ptr<ParsedExpression> &expr, const case_insensitive_set_t &symbols,
-                                 const case_insensitive_set_t &aliases, HoistedInputRefs &refs) {
+static void HoistInputReferences(std::unique_ptr<ParsedExpression> &expr, const irs::containers::FlatHashSet<std::string> &symbols,
+                                 const NameIndex &aliases, HoistedInputRefs &refs) {
 	std::vector<identifier_set_t> lambda_parameters;
 	HoistInputReferences(expr, symbols, aliases, refs, lambda_parameters);
 }
@@ -203,24 +205,23 @@ static bool HasExclusion(const ParsedExpression &expr) {
 //! PREV and NEXT walk the ordered partition rather than the match, so a measure's are computed per
 //! input row below the pattern window and read back from above it
 static void HoistMeasureNavigation(std::unique_ptr<ParsedExpression> &expr, const WindowExpression &pattern_window,
-                                   const case_insensitive_map_t<std::vector<std::string>> &symbols,
-                                   const case_insensitive_map_t<std::string> &universal,
+                                   const irs::containers::FlatHashMap<std::string, std::vector<std::string>> &symbols,
+                                   const irs::containers::FlatHashMap<std::string, std::string> &universal,
                                    std::vector<std::unique_ptr<ParsedExpression>> &hoisted, GeneratedNames &names) {
 	if (expr->GetExpressionType() == ExpressionType::FUNCTION) {
 		auto &function = expr->Cast<FunctionExpression>();
-		auto function_name = absl::AsciiStrToUpper(function.FunctionName().GetIdentifierName());
+		const std::string function_name {MatchRecognizeCall(function)};
 		// A step always reads the row it steps to, so how much of the match is visible is not its to
 		// say: RUNNING and FINAL belong on the navigation it steps from, not on the step (5.6.2)
 		if (function.FunctionName() == MATCH_RECOGNIZE_RUNNING_MARKER ||
 		    function.FunctionName() == MATCH_RECOGNIZE_FINAL_MARKER) {
 			auto &wrapped = function.GetArguments()[0].GetExpression();
 			if (wrapped.GetExpressionType() == ExpressionType::FUNCTION) {
-				auto wrapped_name =
-				    absl::AsciiStrToUpper(wrapped.Cast<FunctionExpression>().FunctionName().GetIdentifierName());
+				const auto wrapped_name = MatchRecognizeCall(wrapped.Cast<FunctionExpression>());
 				if (wrapped_name == "PREV" || wrapped_name == "NEXT") {
-					throw BinderException("%s() always reads the row it steps to, so RUNNING and FINAL cannot be "
-					                      "written in front of it",
-					                      wrapped_name);
+					THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+					                ERR_MSG(wrapped_name, "() always reads the row it steps to, so RUNNING and FINAL "
+					                                      "cannot be written in front of it"));
 				}
 			}
 		}
@@ -255,7 +256,8 @@ static void HoistMeasureNavigation(std::unique_ptr<ParsedExpression> &expr, cons
 			auto stepped = MatchRecognizePeelStep(inner);
 			auto navigation = pattern_window.Copy();
 			auto &window = navigation->Cast<WindowExpression>();
-			window.SetFunctionName(function_name == "PREV" ? "lag" : "lead");
+			window.SetQualifiedName(Identifier {function_name == "PREV" ? "lag" : "lead"});
+			window.reference = {.builtin = sdb::catalog::Kind::WindowFunction};
 			window.GetArgumentsMutable().push_back(std::move(inner));
 			if (arguments.size() == 2) {
 				window.GetArgumentsMutable().push_back(std::move(arguments[1].GetExpressionMutable()));
@@ -358,11 +360,11 @@ static void RebindToMatcherInputs(std::unique_ptr<Expression> &expr, std::vector
 //! they were defined or only mentioned, and the SUBSET names that stand for a set of them.
 struct MatchRecognizeSymbols {
 	//! Variables a DEFINE names, plus the ones only the PATTERN mentions
-	case_insensitive_set_t declared;
+	irs::containers::FlatHashSet<std::string> declared;
 	//! Variables the PATTERN mentions, which is what a DEFINE may define
-	case_insensitive_set_t in_pattern;
+	irs::containers::FlatHashSet<std::string> in_pattern;
 	//! What may qualify a reference: the declared variables and the SUBSET names
-	case_insensitive_set_t qualifying;
+	irs::containers::FlatHashSet<std::string> qualifying;
 };
 
 //! A condition may name any pattern variable, including one the PATTERN only mentions, so the whole
@@ -395,7 +397,7 @@ static void ValidateClauses(const MatchRecognizeConfig &config, const MatchRecog
 		throw BinderException("Pattern exclusion syntax {- -} is not allowed with ALL ROWS PER MATCH WITH "
 		                      "UNMATCHED ROWS");
 	}
-	case_insensitive_set_t subset_names;
+	irs::containers::FlatHashSet<std::string> subset_names;
 	for (auto &subset : config.subsets) {
 		subset_names.insert(subset.name);
 	}
@@ -406,7 +408,7 @@ static void ValidateClauses(const MatchRecognizeConfig &config, const MatchRecog
 		                      config.after_match_variable);
 	}
 	// a measure is a column of the output, and a table does not have two columns of one name
-	case_insensitive_set_t measure_names;
+	irs::containers::FlatHashSet<std::string> measure_names;
 	for (auto &expr : config.measures_expression_list) {
 		if (!measure_names.insert(expr->GetAlias().GetIdentifierName()).second) {
 			throw BinderException("MEASURES names \"%s\" twice", expr->GetAlias().GetIdentifierName());
@@ -416,7 +418,7 @@ static void ValidateClauses(const MatchRecognizeConfig &config, const MatchRecog
 
 //! The window PREV() and NEXT() become: the partitioning and ordering the matcher walks
 static std::unique_ptr<WindowExpression> BuildWindowTemplate(const MatchRecognizeConfig &config) {
-	auto window_template = std::make_unique<WindowExpression>("", "", "");
+	auto window_template = std::make_unique<WindowExpression>(QualifiedName {});
 	window_template->WindowStartMutable() = WindowBoundary::UNBOUNDED_PRECEDING;
 	window_template->WindowEndMutable() = WindowBoundary::UNBOUNDED_FOLLOWING;
 	for (auto &expr : config.partition_expressions) {
@@ -431,7 +433,7 @@ static std::unique_ptr<WindowExpression> BuildWindowTemplate(const MatchRecogniz
 //! Rewrite every reference that means something to the input into one of the projection over it
 static void HoistClauseReferences(MatchRecognizeConfig &config, const MatchRecognizeSymbols &symbols,
                                   HoistedInputRefs &input_refs) {
-	const case_insensitive_set_t no_aliases;
+	const NameIndex no_aliases;
 	for (auto &expr : config.partition_expressions) {
 		HoistInputReferences(expr, symbols.qualifying, no_aliases, input_refs);
 	}
@@ -443,30 +445,26 @@ static void HoistClauseReferences(MatchRecognizeConfig &config, const MatchRecog
 	}
 	// a measure may name one written before it, which is not the input's to compute - though a column
 	// of the input by the same name still wins, where the measures are bound
-	case_insensitive_set_t measure_aliases;
+	NameIndex measure_aliases;
 	for (auto &expr : config.measures_expression_list) {
-		measure_aliases.insert(expr->GetAlias().GetIdentifierName());
-	}
-	auto measure_names = symbols.qualifying;
-	for (auto &alias : measure_aliases) {
-		measure_names.insert(alias);
+		measure_aliases.Add(expr->GetAlias(), 0);
 	}
 	for (auto &expr : config.measures_expression_list) {
-		HoistInputReferences(expr, measure_names, measure_aliases, input_refs);
+		HoistInputReferences(expr, symbols.qualifying, measure_aliases, input_refs);
 	}
 }
 
 //! A measure may name a pattern variable or a SUBSET of them; both resolve to a set of symbols
-static case_insensitive_map_t<std::vector<std::string>> BuildMeasureSymbols(const case_insensitive_set_t &pattern_symbols,
+static irs::containers::FlatHashMap<std::string, std::vector<std::string>> BuildMeasureSymbols(const irs::containers::FlatHashSet<std::string> &pattern_symbols,
                                                                   const std::vector<MatchRecognizeSubset> &subsets) {
-	case_insensitive_map_t<std::vector<std::string>> measure_symbols;
+	irs::containers::FlatHashMap<std::string, std::vector<std::string>> measure_symbols;
 	for (auto &symbol : pattern_symbols) {
 		measure_symbols[symbol] = {symbol};
 	}
 	// there are no unions of unions, so a name declared by an earlier SUBSET is not a member the next
 	// one may take - which the size of its expansion does not say, a union of one standing for a
 	// single symbol just as a pattern variable does
-	case_insensitive_set_t union_names;
+	irs::containers::FlatHashSet<std::string> union_names;
 	for (auto &subset : subsets) {
 		if (measure_symbols.find(subset.name) != measure_symbols.end()) {
 			throw BinderException("SUBSET name \"%s\" is already a pattern variable", subset.name);
@@ -606,26 +604,27 @@ struct MatchRecognizeReportedNames {
 	std::vector<Identifier> leading;
 };
 
-//! Taken before hoisting rewrites where the partitioning is computed, so the names are the ones the
-//! query wrote. Only a plain reference to a column of the input names one - an expression is not a
-//! column of the output to begin with - and a column named twice is still reported once.
+//! Taken before hoisting rewrites where the partitioning is computed. Only a plain reference to a
+//! column of the input names one - an expression is not a column of the output to begin with - and a
+//! column named twice is still reported once.
 static MatchRecognizeReportedNames CollectReportedNames(const MatchRecognizeConfig &config,
-                                                        const case_insensitive_set_t &input_column_names) {
+                                                        const NameIndex &input_columns) {
 	MatchRecognizeReportedNames reported;
-	for (auto &expr : config.partition_expressions) {
-		reported.partitions.push_back(expr->GetName());
-	}
-	case_insensitive_set_t seen;
-	const auto add_leading = [&](const ParsedExpression &expr) {
+	const auto input_column = [&](const ParsedExpression &expr) -> NameMatch {
 		if (expr.GetExpressionType() != ExpressionType::COLUMN_REF) {
-			return;
+			return {};
 		}
-		auto &column = expr.Cast<ColumnRefExpression>().GetColumnName();
-		const auto &name = column.GetIdentifierName();
-		if (!input_column_names.count(name) || !seen.insert(name).second) {
-			return;
+		return input_columns.Find(expr.Cast<ColumnRefExpression>().GetColumnName());
+	};
+	for (auto &expr : config.partition_expressions) {
+		const auto column = expr->GetAlias().empty() ? input_column(*expr) : NameMatch {};
+		reported.partitions.push_back(column ? Identifier(column.name) : expr->GetName());
+	}
+	const auto add_leading = [&](const ParsedExpression &expr) {
+		if (const auto column = input_column(expr);
+		    column && !absl::c_linear_search(reported.leading, column.name)) {
+			reported.leading.emplace_back(column.name);
 		}
-		reported.leading.push_back(column);
 	};
 	for (auto &expr : config.partition_expressions) {
 		add_leading(*expr);
@@ -649,9 +648,10 @@ static void FinishMatchData(const MatchRecognizeConfig &config, std::vector<std:
 	match_data.symbols = std::move(define_symbols);
 	// the matcher compares symbols on every candidate row, so a pattern leaf carries an index into the
 	// symbols rather than the name
-	case_insensitive_map_t<idx_t> symbol_index;
+	irs::containers::FlatHashMap<std::string_view, idx_t> symbol_index;
+	symbol_index.reserve(match_data.symbols.size());
 	for (idx_t i = 0; i < match_data.symbols.size(); i++) {
-		symbol_index[match_data.symbols[i]] = i;
+		symbol_index.emplace(match_data.symbols[i], i);
 	}
 	match_data.pattern = BuildPattern(*config.pattern, symbol_index);
 	match_data.after_match = config.after_match;
@@ -696,8 +696,7 @@ static std::unique_ptr<SelectNode> PlanPatternWindow(Binder &binder, ClientConte
 	bound_window_result.plan = std::move(logical_window);
 
 	auto spans_binder = Binder::CreateBinder(context, &binder);
-	spans_binder->bind_context.AddGenericBinding(rows_index, Identifier(names.Reserve("__mr_rows")), bound_define.names,
-	                                             bound_define.types);
+	spans_binder->bind_context.AddSubquery(rows_index, Identifier(names.Reserve("__mr_rows")), {}, bound_define);
 	spans_binder->bind_context.AddGenericBinding(window_index, Identifier(names.Reserve("__mr_spans")),
 	                                             {Identifier(spans_column)},
 	                                             {WindowMatchRecognizeExecutor::ResultType()});
@@ -716,7 +715,7 @@ static std::unique_ptr<SelectNode> PlanPatternWindow(Binder &binder, ClientConte
 		length.push_back(spans->Copy());
 		CaseCheck matched;
 		matched.when_expr = std::make_unique<ComparisonExpression>(ExpressionType::COMPARE_GREATERTHAN,
-		                                                    std::make_unique<FunctionExpression>("len", std::move(length)),
+		                                                    FunctionExpression::Builtin("len", std::move(length)),
 		                                                    ConstantExpression::Integer(0));
 		matched.then_expr = spans->Copy();
 		std::vector<std::unique_ptr<ParsedExpression>> nothing;
@@ -724,7 +723,7 @@ static std::unique_ptr<SelectNode> PlanPatternWindow(Binder &binder, ClientConte
 		                                            ConstantExpression::Null()));
 		auto keep_row = std::make_unique<CaseExpression>();
 		keep_row->CaseChecksMutable().push_back(std::move(matched));
-		keep_row->ElseMutable() = std::make_unique<FunctionExpression>("list_value", std::move(nothing));
+		keep_row->ElseMutable() = FunctionExpression::Builtin("list_value", std::move(nothing));
 		spans = std::move(keep_row);
 	}
 	std::vector<std::unique_ptr<ParsedExpression>> spans_argument;
@@ -850,7 +849,7 @@ static std::unique_ptr<SelectNode> BuildOutputNode(const MatchRecognizeConfig &c
 static std::vector<std::unique_ptr<Expression>> BindDefineConditions(MatchRecognizeDefineBinder &condition_binder,
                                                            MatchRecognizeConfig &config,
                                                            const MatchRecognizeSymbols &symbols,
-                                                           case_insensitive_set_t &pattern_symbols,
+                                                           irs::containers::FlatHashSet<std::string> &pattern_symbols,
                                                            std::vector<std::string> &define_symbols) {
 	std::vector<std::unique_ptr<Expression>> conditions;
 	for (auto &expr : config.defines_expression_list) {
@@ -873,32 +872,18 @@ static std::vector<std::unique_ptr<Expression>> BindDefineConditions(MatchRecogn
 	}
 
 	// from here on the pattern names the internal symbols the matcher reports
+	std::vector<std::string> undefined_symbols;
 	ParsedExpressionIterator::VisitExpressionMutable<ColumnRefExpression>(
 	    *config.pattern, [&](ColumnRefExpression &colref) {
 		    D_ASSERT(colref.ColumnNames().size() == 1);
-		    colref.ColumnNamesMutable() = {
-		        Identifier(MatchRecognizeDefineColumn(colref.GetColumnName().GetIdentifierName()))};
-	    });
-
-	std::vector<std::string> undefined_symbols;
-	ParsedExpressionIterator::VisitExpression<ColumnRefExpression>(
-	    *config.pattern, [&](const ColumnRefExpression &colref) {
-		    auto column_name = colref.ColumnNames()[0].GetIdentifierName();
-		    for (auto &existing : define_symbols) {
-			    if (absl::EqualsIgnoreCase(existing, column_name)) {
-				    return;
-			    }
+		    const auto &name = colref.GetColumnName().GetIdentifierName();
+		    if (pattern_symbols.insert(name).second) {
+			    undefined_symbols.push_back(name);
 		    }
-		    for (auto &existing : undefined_symbols) {
-			    if (absl::EqualsIgnoreCase(existing, column_name)) {
-				    return;
-			    }
-		    }
-		    undefined_symbols.push_back(column_name);
+		    colref.ColumnNamesMutable() = {Identifier(MatchRecognizeDefineColumn(name))};
 	    });
-	for (auto &column_name : undefined_symbols) {
-		define_symbols.push_back(column_name);
-		const auto symbol = MatchRecognizeSymbolName(column_name);
+	for (auto &symbol : undefined_symbols) {
+		define_symbols.push_back(MatchRecognizeDefineColumn(symbol));
 		std::unique_ptr<ParsedExpression> condition;
 		if (config.define_auto) {
 			condition =
@@ -908,9 +893,33 @@ static std::vector<std::unique_ptr<Expression>> BindDefineConditions(MatchRecogn
 		}
 		condition_binder.BeginDefine(symbol);
 		conditions.push_back(condition_binder.Bind(condition));
-		pattern_symbols.insert(symbol);
 	}
 	return conditions;
+}
+
+static std::vector<ColumnSource> PassColumnsOn(Binder &binder, const irs::containers::FlatHashSet<std::string> &hidden,
+                                               BoundSelectNode &node,
+                                               optional_ptr<column_binding_map_t<idx_t>> positions = nullptr) {
+	std::vector<ColumnSource> sources;
+	for (const auto &binding : binder.bind_context.GetBindingsList()) {
+		const auto &column_names = binding->GetColumnNames();
+		const auto &column_types = binding->GetColumnTypes();
+		for (idx_t i = 0; i < column_names.size(); i++) {
+			if (hidden.contains(column_names[i].GetIdentifierName())) {
+				continue;
+			}
+			const ColumnBinding source(binding->GetIndex(), ProjectionIndex(i));
+			if (positions) {
+				positions->emplace(source, node.select_list.size());
+			}
+			node.select_list.push_back(
+			    std::make_unique<BoundColumnRefExpression>(column_names[i], column_types[i], source));
+			sources.push_back(binding->PassOn(i, static_cast<bool>(binder.GetRecorder())));
+			node.names.push_back(sources.back().name);
+			node.types.push_back(column_types[i]);
+		}
+	}
+	return sources;
 }
 
 BoundStatement Binder::Bind(MatchRecognizeRef &ref) {
@@ -926,12 +935,32 @@ BoundStatement Binder::Bind(MatchRecognizeRef &ref) {
 	auto input_binder = Binder::CreateBinder(context, this);
 	auto bound_input = input_binder->Bind(*ref.input);
 	// what the columns are called is what the bind context says, not what the table ref bind reports
-	case_insensitive_set_t input_names;
-	case_insensitive_set_t input_tables;
+	irs::containers::FlatHashSet<std::string> taken_names;
+	NameIndex input_columns;
+	identifier_set_t input_tables;
 	for (auto &binding : input_binder->bind_context.GetBindingsList()) {
-		input_tables.insert(binding->GetAlias().GetIdentifierName());
+		input_binder->NoteStar(*binding);
+		input_tables.insert(binding->GetAlias());
 		for (auto &name : binding->GetColumnNames()) {
-			input_names.insert(name.GetIdentifierName());
+			input_columns.Add(name, 0);
+			taken_names.insert(name.GetIdentifierName());
+		}
+		for (auto &name : binding->GetColumnDisplayNames()) {
+			taken_names.insert(name.GetIdentifierName());
+		}
+	}
+	for (auto &order : ref.config->order_by_expressions) {
+		// an ordering the query left unsaid is resolved here rather than reaching the sorter unresolved
+		const auto resolved = ResolveOrder(order);
+		order.type = resolved.type;
+		order.null_order = resolved.nulls;
+	}
+	if (auto recorder = GetRecorder()) {
+		for (auto &expr : ref.config->measures_expression_list) {
+			NoteMatchRecognizeCalls(*recorder, *expr);
+		}
+		for (auto &expr : ref.config->defines_expression_list) {
+			NoteMatchRecognizeCalls(*recorder, *expr);
 		}
 	}
 	// a correlated reference is the surrounding query's to resolve, so it is carried out to it
@@ -941,20 +970,17 @@ BoundStatement Binder::Bind(MatchRecognizeRef &ref) {
 	// The matcher's state travels between the select nodes below in a column of its own. Every generated
 	// column is named apart from the input's and from each other, which is also what keeps two stacked
 	// clauses apart.
-	// the output shape below still needs to know which names the input brought, and the generated
-	// names take ownership of the set
-	const case_insensitive_set_t input_column_names = input_names;
-	GeneratedNames names(std::move(input_names));
+	GeneratedNames names(std::move(taken_names));
 	const std::string state_column = names.Reserve("__pattern_window");
 	const std::string spans_column = names.Reserve(absl::StrCat(state_column, "_spans"));
-	HoistedInputRefs input_refs(names, input_column_names, input_tables);
+	HoistedInputRefs input_refs(names, input_columns, input_tables);
 
 	const auto symbols = CollectSymbols(*ref.config);
 	// {- -} only decides which of a match's rows reach the output, so it is also read again below
 	const bool has_exclusion = HasExclusion(*ref.config->pattern);
 	ValidateClauses(*ref.config, symbols, has_exclusion);
 
-	const auto reported = CollectReportedNames(*ref.config, input_column_names);
+	const auto reported = CollectReportedNames(*ref.config, input_columns);
 	HoistClauseReferences(*ref.config, symbols, input_refs);
 
 	// The hoisted references sit in a projection of their own, so the navigation windows a DEFINE turns
@@ -979,19 +1005,8 @@ BoundStatement Binder::Bind(MatchRecognizeRef &ref) {
 	ReserveNodeIndexes(*this, define_node);
 
 	// the input's own columns pass through, because the output still reports them
-	column_binding_map_t<idx_t> input_columns;
-	for (auto &binding : define_binder->bind_context.GetBindingsList()) {
-		auto &column_names = binding->GetColumnNames();
-		auto &column_types = binding->GetColumnTypes();
-		for (idx_t i = 0; i < column_names.size(); i++) {
-			const ColumnBinding source(binding->GetIndex(), ProjectionIndex(i));
-			input_columns[source] = define_node.select_list.size();
-			define_node.select_list.push_back(
-			    std::make_unique<BoundColumnRefExpression>(column_names[i], column_types[i], source));
-			define_node.names.push_back(column_names[i]);
-			define_node.types.push_back(column_types[i]);
-		}
-	}
+	column_binding_map_t<idx_t> input_positions;
+	auto input_sources = PassColumnsOn(*define_binder, {}, define_node, input_positions);
 
 	std::vector<std::string> hidden_columns;
 	std::vector<MatchRecognizeNavigation> navigations;
@@ -1008,7 +1023,7 @@ BoundStatement Binder::Bind(MatchRecognizeRef &ref) {
 
 	MatchRecognizeDefineBinder condition_binder(*define_binder, context, define_node, inputs, *window_template,
 	                                            symbols.qualifying, input_refs.universal, match_number_ref);
-	case_insensitive_set_t pattern_symbols;
+	irs::containers::FlatHashSet<std::string> pattern_symbols;
 	std::vector<std::string> define_symbols;
 	auto define_conditions =
 	    BindDefineConditions(condition_binder, *ref.config, symbols, pattern_symbols, define_symbols);
@@ -1039,27 +1054,23 @@ BoundStatement Binder::Bind(MatchRecognizeRef &ref) {
 		bound_partitions.push_back(condition_binder.Bind(partition));
 		RejectMatcherFields(*bound_partitions.back(), match_number_index, "PARTITION BY");
 	}
-	auto &order_config = DBConfig::GetConfig(context);
 	std::vector<BoundOrderByNode> bound_orders;
 	for (auto &order : ref.config->order_by_expressions) {
 		auto expr = order.expression->Copy();
-		// an ordering the query left unsaid is resolved here rather than reaching the sorter unresolved
-		const auto type = order_config.ResolveOrder(context, order.type);
-		const auto null_order = order_config.ResolveNullOrder(context, type, order.null_order);
 		condition_binder.BeginFrame(MatchRecognizeScope::ORDER_BY);
-		bound_orders.emplace_back(type, null_order, condition_binder.Bind(expr));
+		bound_orders.emplace_back(order.type, order.null_order, condition_binder.Bind(expr));
 		RejectMatcherFields(*bound_orders.back().expression, match_number_index, "ORDER BY");
 	}
 
 	// everything bound against the input now reads the projection that computes it
 	for (auto &condition : define_conditions) {
-		RemapToProjection(condition, inputs, input_columns);
+		RemapToProjection(condition, inputs, input_positions);
 	}
 	for (auto &partition : bound_partitions) {
-		RemapToProjection(partition, inputs, input_columns);
+		RemapToProjection(partition, inputs, input_positions);
 	}
 	for (auto &order : bound_orders) {
-		RemapToProjection(order.expression, inputs, input_columns);
+		RemapToProjection(order.expression, inputs, input_positions);
 	}
 
 	auto children = BuildMatcherInputs(define_node, navigations, condition_aggregates, match_number_index,
@@ -1072,6 +1083,7 @@ BoundStatement Binder::Bind(MatchRecognizeRef &ref) {
 	BoundStatement bound_define;
 	bound_define.types = define_node.types;
 	bound_define.names = define_node.names;
+	bound_define.sources = std::move(input_sources);
 	bound_define.plan = CreatePlan(define_node);
 
 	FinishMatchData(*ref.config, std::move(define_symbols), *match_data);
@@ -1095,20 +1107,8 @@ BoundStatement Binder::Bind(MatchRecognizeRef &ref) {
 	ReserveNodeIndexes(*this, measures);
 
 	// the DEFINE columns are an implementation detail, so they do not reach the output
-	const case_insensitive_set_t hidden(hidden_columns.begin(), hidden_columns.end());
-	for (auto &binding : measures_binder->bind_context.GetBindingsList()) {
-		auto &column_names = binding->GetColumnNames();
-		auto &column_types = binding->GetColumnTypes();
-		for (idx_t i = 0; i < column_names.size(); i++) {
-			if (hidden.count(column_names[i].GetIdentifierName())) {
-				continue;
-			}
-			measures.select_list.push_back(std::make_unique<BoundColumnRefExpression>(
-			    column_names[i], column_types[i], ColumnBinding(binding->GetIndex(), ProjectionIndex(i))));
-			measures.names.push_back(column_names[i]);
-			measures.types.push_back(column_types[i]);
-		}
-	}
+	const irs::containers::FlatHashSet<std::string> hidden(hidden_columns.begin(), hidden_columns.end());
+	auto measured_sources = PassColumnsOn(*measures_binder, hidden, measures);
 
 	// A measure is named twice: by the name the user gave it, which the output reports, and by one of
 	// its own, which the projections below refer to it by - so a measure named after a column of the
@@ -1116,7 +1116,7 @@ BoundStatement Binder::Bind(MatchRecognizeRef &ref) {
 	// earlier one.
 	for (idx_t i = 0; i < ref.config->measures_expression_list.size(); i++) {
 		auto &expr = ref.config->measures_expression_list[i];
-		measures.bind_state.alias_map[expr->GetAlias()] = i;
+		measures.bind_state.alias_map.Set(expr->GetAlias(), i);
 		measures.bind_state.original_expressions.push_back(expr->Copy());
 	}
 
@@ -1144,12 +1144,13 @@ BoundStatement Binder::Bind(MatchRecognizeRef &ref) {
 	BoundStatement bound_measures;
 	bound_measures.types = measures.types;
 	bound_measures.names = measures.names;
+	bound_measures.sources = std::move(measured_sources);
 	bound_measures.plan = CreatePlan(measures);
 
 	// the level above sees the measures and not the columns they were computed from
 	auto output_binder = Binder::CreateBinder(context, this);
-	output_binder->bind_context.AddGenericBinding(measures.GetRootIndex(), Identifier(names.Reserve("__mr_measures")),
-	                                              bound_measures.names, bound_measures.types);
+	output_binder->bind_context.AddSubquery(measures.GetRootIndex(), Identifier(names.Reserve("__mr_measures")), {},
+	                                        bound_measures);
 
 	auto select_node = MakeSelectNode(std::make_unique<BoundRefWrapper>(std::move(bound_measures), std::move(output_binder)));
 	select_node->select_list.push_back(std::make_unique<StarExpression>());
@@ -1161,8 +1162,7 @@ BoundStatement Binder::Bind(MatchRecognizeRef &ref) {
 	auto result = child_binder->Bind(*select_node);
 	MoveCorrelatedExpressions(*child_binder);
 	const auto alias = !ref.alias.empty() ? ref.alias : Identifier("__match_recognize_table");
-	auto output_names = BindContext::AliasColumnNames(alias, result.names, ref.column_name_alias);
-	bind_context.AddGenericBinding(result.plan->GetRootIndex(), alias, output_names, result.types);
+	bind_context.AddSubquery(result.plan->GetRootIndex(), alias, ref.column_name_alias, result);
 	return result;
 }
 

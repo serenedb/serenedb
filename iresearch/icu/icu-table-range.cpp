@@ -58,6 +58,10 @@ struct ICUTableRange {
 			cardinality = idx_t(delta / increment);
 		}
 
+		std::unique_ptr<FunctionData> Copy() const final {
+			return std::make_unique<ICURangeBindData>(*this);
+		}
+
 		std::string tz_setting;
 		std::string cal_setting;
 		CalendarPtr calendar;

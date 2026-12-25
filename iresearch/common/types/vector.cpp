@@ -97,7 +97,7 @@ void Vector::Reference(const Vector &other) {
 }
 
 void CheckTypeIsReinterpretable(const LogicalType &a, const LogicalType &b) {
-	if (DBConfigOptions::global_verification_mode != DebugVerificationMode::VERIFY_VECTORS) {
+	if (RuntimeOptions::global_verification_mode != DebugVerificationMode::VERIFY_VECTORS) {
 		return;
 	}
 	bool left_is_nested = a.IsNested();
@@ -157,7 +157,7 @@ void CheckTypeIsReinterpretable(const LogicalType &a, const LogicalType &b) {
 void Vector::Reinterpret(const Vector &other) {
 	auto &this_type = GetType();
 	auto &other_type = other.GetType();
-	if (DBConfigOptions::global_verification_mode == DebugVerificationMode::VERIFY_VECTORS) {
+	if (RuntimeOptions::global_verification_mode == DebugVerificationMode::VERIFY_VECTORS) {
 		CheckTypeIsReinterpretable(this_type, other_type);
 	}
 	ConstReference(other);
@@ -330,8 +330,7 @@ Value Vector::GetValueInternal(const Vector &v_p, idx_t index_p) {
 
 Value Vector::GetValue(const Vector &v_p, idx_t index_p) {
 	auto value = GetValueInternal(v_p, index_p);
-	// the value's type is reconstructed from the data - restore the source type so that the alias survives
-	if (v_p.GetType().HasAlias() || v_p.GetType().HasExtensionInfo()) {
+	if (v_p.GetType().IsNamed() || v_p.GetType().HasExtensionInfo()) {
 		value = value.WithType(v_p.GetType());
 	}
 	D_ASSERT(v_p.GetType() == value.type());
@@ -834,7 +833,7 @@ void Vector::FlattenAndSetConstant() {
 void Vector::Verify() const {
 #ifdef D_ASSERT_IS_ENABLED
 	DUCKDB_DEBUG_VERIFY_GUARD();
-	if (DBConfigOptions::global_verification_mode != DebugVerificationMode::VERIFY_VECTORS) {
+	if (RuntimeOptions::global_verification_mode != DebugVerificationMode::VERIFY_VECTORS) {
 		return;
 	}
 	if (!buffer) {
@@ -847,7 +846,7 @@ void Vector::Verify() const {
 void Vector::Verify(const SelectionVector &sel, idx_t count) const {
 #ifdef D_ASSERT_IS_ENABLED
 	DUCKDB_DEBUG_VERIFY_GUARD();
-	if (DBConfigOptions::global_verification_mode != DebugVerificationMode::VERIFY_VECTORS) {
+	if (RuntimeOptions::global_verification_mode != DebugVerificationMode::VERIFY_VECTORS) {
 		return;
 	}
 	if (!buffer) {

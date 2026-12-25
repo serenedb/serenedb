@@ -37,6 +37,7 @@
 #include "iresearch/function/scalar/variant_utils.hpp"
 
 #include <absl/strings/ascii.h>
+#include <absl/strings/escaping.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 #include <absl/strings/str_replace.h>
@@ -923,9 +924,7 @@ Value Value::GEOMETRY(const_data_ptr_t data, idx_t len) {
 
 Value Value::TYPE(const LogicalType &type) {
 	MemoryStream stream;
-	SerializationOptions options;
-	options.storage_compatibility = StorageCompatibility::SereneDBLatest();
-	BinarySerializer::Serialize(type, stream, options);
+	BinarySerializer::Serialize(type, stream);
 	auto data_ptr = const_char_ptr_cast(stream.GetData());
 	auto data_len = stream.GetPosition();
 
@@ -1671,12 +1670,14 @@ std::string Value::ToSQLString() const {
 	case LogicalTypeId::TIMESTAMP_MS:
 	case LogicalTypeId::TIMESTAMP_NS:
 	case LogicalTypeId::INTERVAL:
-	case LogicalTypeId::BLOB:
 	case LogicalTypeId::BIT:
 	case LogicalTypeId::GEOMETRY:
 		return absl::StrCat("'", ToString(), "'::", type_.ToString());
+	case LogicalTypeId::BLOB:
+		return absl::StrCat("'\\x", absl::BytesToHexString(StringValue::Get(*this)), "'::", type_.ToString());
 	case LogicalTypeId::VARCHAR:
-	case LogicalTypeId::ENUM: {
+	case LogicalTypeId::ENUM:
+	case LogicalTypeId::TYPE: {
 		auto str_val = ToString();
 		if (str_val.size() == 1 && str_val[0] == '\0') {
 			return "chr(0)";
@@ -2015,7 +2016,7 @@ std::optional<Value> Value::TryCastAs(CastFunctionSet &set, GetCastFunctionInput
 std::optional<Value> Value::TryCastAs(ClientContext &context, const LogicalType &target_type, std::string *error_message,
                                  bool strict) const {
 	GetCastFunctionInput get_input(context);
-	return TryCastAs(CastFunctionSet::Get(context), get_input, target_type, error_message, strict);
+	return TryCastAs(CastFunctionSet::Get(), get_input, target_type, error_message, strict);
 }
 
 std::optional<Value> Value::DefaultTryCastAs(const LogicalType &target_type, std::string *error_message, bool strict) const {
@@ -2039,7 +2040,7 @@ Value Value::CastAs(CastFunctionSet &set, GetCastFunctionInput &get_input, const
 
 Value Value::CastAs(ClientContext &context, const LogicalType &target_type, bool strict) const {
 	GetCastFunctionInput get_input(context);
-	return CastAs(CastFunctionSet::Get(context), get_input, target_type, strict);
+	return CastAs(CastFunctionSet::Get(), get_input, target_type, strict);
 }
 
 Value Value::DefaultCastAs(const LogicalType &target_type, bool strict) const {

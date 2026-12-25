@@ -118,7 +118,7 @@ SELECT * FROM t x'41';
 query
 SELECT x'41', e'ab', b'101', n'abc';
 ----
-?column?	?column?	?column?	text
+?column?	?column?	?column?	varchar
 \\x41	ab	101	abc
 
 # an empty IN list is accepted on purpose: () is an empty tuple, so membership is false

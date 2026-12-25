@@ -7,10 +7,10 @@ statement ok
 CREATE DATABASE db1;
 
 statement ok
-CREATE TABLE db1.integers(i INTEGER);
+CREATE TABLE db1.public.integers(i INTEGER);
 
 statement ok
 CHECKPOINT db1
 
 statement ok
-VACUUM db1.integers
+VACUUM db1.public.integers

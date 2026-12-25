@@ -16,7 +16,6 @@
 #include <string>
 #include <utility>
 
-#include "iresearch/duckdb.hpp"
 #include "iresearch/common/helper.hpp"
 #include "iresearch/storage/external_file_cache/caching_file_system.hpp"
 #include "iresearch/common/common.hpp"
@@ -71,10 +70,8 @@ class TableFilterSet;
 class ParquetEncryptionConfig;
 class ParquetReader;
 class DataChunk;
-class Deserializer;
 enum class ParquetIntervalBloomFilterVersion : uint8_t;
 class PhysicalOperator;
-class Serializer;
 class TableFilter;
 class ThriftFileTransport;
 struct CryptoMetaData;
@@ -244,26 +241,6 @@ public:
 	PrefetchCostModelState cost_model_state;
 };
 
-//! A column of the "schema" option, as plans serialized before that became an option of every multi-file reader
-//! store it - see ParquetOptionsSerialization::legacy_schema
-struct ParquetColumnDefinition {
-public:
-	bool operator==(const ParquetColumnDefinition &other) const = default;
-
-public:
-	// DEPRECATED, use 'identifier' instead
-	int32_t field_id;
-	std::string name;
-	LogicalType type;
-	Value default_value;
-	Value identifier;
-	std::vector<ParquetColumnDefinition> children;
-
-public:
-	void Serialize(Serializer &serializer) const;
-	static ParquetColumnDefinition Deserialize(Deserializer &deserializer);
-};
-
 struct ParquetOptions {
 	explicit ParquetOptions() {
 	}
@@ -278,24 +255,6 @@ struct ParquetOptions {
 	Utf8Validation utf8_validation_option = Utf8Validation::STRICT_UTF8;
 };
 
-struct ParquetOptionsSerialization {
-	ParquetOptionsSerialization() = default;
-	ParquetOptionsSerialization(ParquetOptions parquet_options_p, MultiFileOptions file_options_p)
-	    : parquet_options(std::move(parquet_options_p)), file_options(std::move(file_options_p)) {
-	}
-
-	ParquetOptions parquet_options;
-	MultiFileOptions file_options;
-	//! Only read from plans serialized before "file_row_number" and "schema" became options of every multi-file
-	//! reader - they are then moved into the file options
-	bool legacy_file_row_number = false;
-	std::vector<ParquetColumnDefinition> legacy_schema;
-
-public:
-	void Serialize(Serializer &serializer) const;
-	static ParquetOptionsSerialization Deserialize(Deserializer &deserializer);
-};
-
 enum class ParquetReaderProjectionExpressionType : uint8_t {
 	BYTE_LENGTH,
 };
@@ -303,9 +262,6 @@ enum class ParquetReaderProjectionExpressionType : uint8_t {
 struct ParquetReaderProjectionExpression {
 	ParquetReaderProjectionExpressionType type;
 	LogicalType return_type;
-
-	void Serialize(Serializer &serializer) const;
-	static ParquetReaderProjectionExpression Deserialize(Deserializer &deserializer);
 };
 
 class ParquetReader : public BaseFileReader {

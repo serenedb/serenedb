@@ -4,6 +4,7 @@
 #include <cstdlib>
 #include <utility>
 #include "iresearch/common/types/data_chunk.hpp"
+#include "iresearch/function/function_binder.hpp"
 #include "iresearch/function/scalar/nested_functions.hpp"
 #include "iresearch/function/scalar/string_functions.hpp"
 #include "iresearch/function/scalar/string_common.hpp"
@@ -321,6 +322,7 @@ std::unique_ptr<FunctionData> ArraySliceBind(BindScalarFunctionInput &input) {
 	D_ASSERT(arguments.size() == 3 || arguments.size() == 4);
 	D_ASSERT(bound_function.GetArguments().size() == 3 || bound_function.GetArguments().size() == 4);
 
+	FunctionBinder::DropDomain(context, arguments[0]);
 	switch (arguments[0]->GetReturnType().id()) {
 	case LogicalTypeId::ARRAY: {
 		// Cast to list

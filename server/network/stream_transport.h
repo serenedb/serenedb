@@ -36,6 +36,7 @@
 #include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/log.hpp>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <span>
@@ -104,6 +105,8 @@ inline std::chrono::steady_clock::duration gHttpKeepAliveTimeout =
 inline std::chrono::steady_clock::duration gHttpBodyTimeout =
   std::chrono::seconds{30};
 
+inline constexpr std::chrono::seconds kTerminateTimeout{1};
+
 template<typename Session>
 class StreamTransport : public TransportBase {
   struct IoUnpin {
@@ -134,8 +137,7 @@ class StreamTransport : public TransportBase {
   // Run is the session's sole owner: Start hands it the acceptor's reference.
   static void Start(std::shared_ptr<Session> session) {
     auto& self = *session;
-    self._cancel_token = std::make_shared<CancelToken>();
-    self._cancel_token->session = session;
+    self._cancel_token = std::make_shared<CancelToken>(session);
     if (self._cancel) {
       self._cancel_key = self._cancel->Register(self._cancel_token);
     }
@@ -191,10 +193,7 @@ class StreamTransport : public TransportBase {
                     _stream.Cancel();
                     _timer.cancel();
                   });
-    _task->RequestRun();
-    if (auto* reader = _reader.load(std::memory_order_acquire)) {
-      reader->RequestRun();
-    }
+    Wake();
     if (_cancel_token) {
       _cancel_token->Cancel();
     }
@@ -208,21 +207,46 @@ class StreamTransport : public TransportBase {
     return IoPin{this};
   }
 
-  // Detach-then-Unregister on every exit path, while the connection is still
+  // End-then-Unregister on every exit path, while the connection is still
   // alive, so a racing Cancel/Terminate can never touch a torn-down context or
   // session.
   auto CancelGuard() {
     return absl::Cleanup{[this] {
-      _cancel_token->Detach();
+      _cancel_token->End();
       if (_cancel && _cancel_key) {
         _cancel->Unregister(_cancel_key);
       }
     }};
   }
 
+  void Wake() {
+    _task->RequestRun();
+    if (auto* reader = _reader.load(std::memory_order_acquire)) {
+      reader->RequestRun();
+    }
+  }
+
+  void TerminateSoon() {
+    if (SendBroken()) {
+      return;
+    }
+    const auto pin = Pin();
+    if (SendBroken() || _terminated.exchange(true, std::memory_order_acq_rel)) {
+      return;
+    }
+    SetDeadline(Clock::now() + kTerminateTimeout);
+    Wake();
+  }
+
   bool SendBroken() const noexcept {
     return _stopping.load(std::memory_order_acquire);
   }
+
+  bool Terminated() const noexcept {
+    return _terminated.load(std::memory_order_acquire);
+  }
+
+  bool Ending() const noexcept { return SendBroken() || Terminated(); }
 
   bool HasUnsentBytes() const noexcept {
     return _send.TotalCommitted() !=
@@ -308,7 +332,7 @@ class StreamTransport : public TransportBase {
       if (_recv.ReadableEnd() != seen) {
         co_return true;
       }
-      if (_read_failed.load(std::memory_order_acquire) || SendBroken()) {
+      if (_read_failed.load(std::memory_order_acquire) || Ending()) {
         co_return false;
       }
       if (CanReadNow()) {
@@ -437,19 +461,15 @@ class StreamTransport : public TransportBase {
   }
 
   void SetDeadline(Clock::time_point at) {
-    _deadline.store(at.time_since_epoch().count(), std::memory_order_release);
-    if (!_timer_running.exchange(true, std::memory_order_acq_rel)) {
+    const auto ticks = at.time_since_epoch().count();
+    _deadline.store(ticks);
+    if (ticks < _timer_at.load()) {
       asio_ns::post(_stream.Lowest().get_executor(),
-                    [this, pin = Pin()] { WaitTimer(); });
+                    [this, pin = Pin()] { ArmTimer(); });
     }
   }
 
-  void ClearDeadline() { _deadline.store(0, std::memory_order_release); }
-
-  Clock::time_point Deadline() const noexcept {
-    return Clock::time_point{
-      Clock::duration{_deadline.load(std::memory_order_acquire)}};
-  }
+  void ClearDeadline() { _deadline.store(0); }
 
   yaclib::Task<bool> ReadProxyPreface(
     ProxyMode mode, std::span<const pg::hba::Subnet> proxies) {
@@ -571,6 +591,7 @@ class StreamTransport : public TransportBase {
     [this](message::SequenceView view) { OnSendViewReady(view); }};
   std::atomic<size_t> _send_written{0};
   std::atomic<bool> _stopping{false};
+  std::atomic<bool> _terminated{false};
   const std::shared_ptr<CpuResumer> _task;
   SendGate _send_gate{_send_written, *_task};
   CancelRegistry* _cancel = nullptr;
@@ -582,8 +603,7 @@ class StreamTransport : public TransportBase {
   Session& Self() noexcept { return *static_cast<Session*>(this); }
 
   static std::shared_ptr<CpuResumer> MakeResumer() {
-    return std::make_shared<CpuResumer>(
-      duckdb::TaskScheduler::GetScheduler(irs::Runtime::Get().Db()));
+    return std::make_shared<CpuResumer>(irs::Runtime::Get().Scheduler());
   }
 
   void Unpin() noexcept {
@@ -866,34 +886,34 @@ class StreamTransport : public TransportBase {
     }
   }
 
-  void WaitTimer() {
-    const auto at = _deadline.load(std::memory_order_acquire);
+  void ArmTimer() {
+    int64_t at = 0;
+    do {
+      at = _deadline.load();
+      _timer_at.store(at == 0 ? kNoTimer : at);
+    } while (_deadline.load() != at);
     if (at == 0 || SendBroken()) {
-      _timer_running.store(false, std::memory_order_release);
-      if (_deadline.load(std::memory_order_acquire) != 0 && !SendBroken() &&
-          !_timer_running.exchange(true, std::memory_order_acq_rel)) {
-        WaitTimer();
-      }
       return;
     }
     _timer.expires_at(Clock::time_point{Clock::duration{at}});
     _timer.async_wait([this, pin = Pin()](const asio_ns::error_code& ec) {
       if (ec) {
-        _timer_running.store(false, std::memory_order_release);
         return;
       }
-      const auto at = _deadline.load(std::memory_order_acquire);
-      if (at != 0 && Clock::now().time_since_epoch().count() >= at) {
-        _deadline.store(0, std::memory_order_release);
+      auto at = _deadline.load();
+      if (at != 0 && Clock::now().time_since_epoch().count() >= at &&
+          _deadline.compare_exchange_strong(at, 0)) {
         Self().OnDeadline();
       }
-      WaitTimer();
+      ArmTimer();
     });
   }
 
+  static constexpr int64_t kNoTimer = std::numeric_limits<int64_t>::max();
+
   asio_ns::steady_timer _timer;
   std::atomic<int64_t> _deadline{0};
-  std::atomic<bool> _timer_running{false};
+  std::atomic<int64_t> _timer_at{kNoTimer};
   std::atomic<bool> _read_failed{false};
   std::atomic<uint32_t> _io_pins{1};
   std::atomic<Resumable*> _reader{nullptr};

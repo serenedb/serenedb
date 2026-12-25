@@ -35,7 +35,6 @@ public:
 public:
 	virtual std::unique_ptr<Expression> ToExpression(const Expression &column) const = 0;
 	virtual void Serialize(Serializer &serializer) const;
-	static std::unique_ptr<TableFilter> Deserialize(Deserializer &deserializer);
 
 public:
 	template <class TARGET>

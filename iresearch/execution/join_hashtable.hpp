@@ -794,7 +794,7 @@ public:
 
 	//! Choose a bounded, exact integer bitmap for this join. A scan may subsequently adopt the filter.
 	void TryInitializeExactProbeFilter(idx_t estimated_probe_count, const Value &min, const Value &max);
-	void MarkPrefixRangeFilterPublished(idx_t key_idx);
+	void EnsurePrefixRangeFilterPublished(idx_t key_idx);
 	void InitializePrefixRangeFilter(idx_t key_idx, const Value &min, const Value &max, idx_t max_bits);
 
 	optional_ptr<PrefixRangeFilter> GetPrefixRangeFilter(idx_t key_idx) {

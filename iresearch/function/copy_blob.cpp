@@ -70,13 +70,13 @@ std::unique_ptr<FunctionData> WriteBlobBind(ClientContext &context, CopyFunction
 //----------------------------------------------------------------------------------------------------------------------
 // Register
 //----------------------------------------------------------------------------------------------------------------------
-void BuiltinFunctions::RegisterCopyFunctions() {
+void RegisterCopyFunctions(BuiltinFunctions &builtins) {
 	CopyFunction info("blob");
 	info.copy_to_bind = WriteBlobBind;
 	SetCopyRowsCallbacks(info);
 	info.extension = "blob";
 
-	AddFunction(info);
+	builtins.AddFunction(std::move(info));
 }
 
 } // namespace duckdb

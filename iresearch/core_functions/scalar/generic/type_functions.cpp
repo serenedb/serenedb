@@ -99,8 +99,14 @@ static std::unique_ptr<Expression> BindMakeTypeFunctionExpression(FunctionBindEx
 		throw BinderException("make_type function requires at least one argument");
 	}
 
-	if (args.front().second.type() != LogicalType::VARCHAR) {
+	if (args.front().second.type() != LogicalType::VARCHAR || args.front().second.IsNull()) {
 		throw BinderException("make_type function first argument must be the type name as VARCHAR");
+	}
+	const auto &type_name = StringValue::Get(args.front().second);
+	const auto session_binder = input.binder ? nullptr : Binder::CreateBinder(input.context);
+	auto &binder = input.binder ? *input.binder : *session_binder;
+	if (args.size() == 1) {
+		return std::make_unique<BoundConstantExpression>(Value::TYPE(binder.GetNamedType(type_name)));
 	}
 
 	std::vector<std::unique_ptr<ParsedExpression>> type_args;
@@ -112,16 +118,10 @@ static std::unique_ptr<Expression> BindMakeTypeFunctionExpression(FunctionBindEx
 		type_args.push_back(std::move(result));
 	}
 
-	auto type_name = args.front().second.GetValue<std::string>();
-	auto qualified_name = QualifiedName::Parse(type_name);
-
-	auto unbound_type =
-	    LogicalType::UNBOUND(std::make_unique<TypeExpression>(std::move(qualified_name), std::move(type_args)));
-
-	// Bind the unbound type
-	auto binder = Binder::CreateBinder(input.context);
-	binder->BindLogicalType(unbound_type);
-	return std::make_unique<BoundConstantExpression>(Value::TYPE(unbound_type));
+	auto type =
+	    LogicalType::UNBOUND(std::make_unique<TypeExpression>(QualifiedName::Parse(type_name), std::move(type_args)));
+	binder.BindLogicalType(type);
+	return std::make_unique<BoundConstantExpression>(Value::TYPE(type));
 }
 
 ScalarFunction MakeTypeFun::GetFunction() {

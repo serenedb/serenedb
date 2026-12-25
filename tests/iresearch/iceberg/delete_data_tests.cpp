@@ -148,8 +148,9 @@ std::shared_ptr<duckdb::IcebergDeleteData> ReadVector(std::string_view blob) {
 
 std::string WrittenVector(const std::set<uint64_t>& rows) {
   const auto data = DeleteDataOf(IcebergDeleteType::DELETION_VECTOR, rows);
-  const auto blob = duckdb::IcebergDeletionVector::ToBlob(*data);
-  return {reinterpret_cast<const char*>(blob.data()), blob.size()};
+  const auto file = duckdb::IcebergDeletionVector::ToPuffinFile(
+    *data->invalid_rows, "data.parquet");
+  return file.bytes.substr(file.blob_offset, file.blob_size);
 }
 
 std::string BigEndian(uint32_t value) {

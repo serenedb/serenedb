@@ -1,5 +1,5 @@
 name: serenedb | benchmarks on AWS
-run-name: "serenedb | benchmarks on AWS: ${{ inputs.RUNS && format('the CI Triggers boxes of #{0}', inputs.PR_NUMBER) || format('{0} {1} of {2} on {3}', inputs.BENCHMARK, inputs.SCALE, inputs.TARGET, inputs.MACHINES || 'its first machine') }}"
+run-name: "serenedb | benchmarks on AWS: ${{ inputs.RUNS && inputs.PR_NUMBER && format('the CI Triggers boxes of #{0}', inputs.PR_NUMBER) || inputs.RUNS && format('a list of runs of {0}', inputs.TARGET) || format('{0} {1} of {2} on {3}', inputs.BENCHMARK, inputs.SCALE, inputs.TARGET, inputs.MACHINES || 'its first machine') }}"
 
 on:
   workflow_dispatch:

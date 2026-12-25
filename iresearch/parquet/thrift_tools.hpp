@@ -8,7 +8,6 @@
 
 #pragma once
 
-#include "iresearch/duckdb.hpp"
 #include "iresearch/storage/external_file_cache/caching_file_system.hpp"
 #include "iresearch/storage/external_file_cache/file_buffer_handle_group.hpp"
 #include "iresearch/common/file_system.hpp"

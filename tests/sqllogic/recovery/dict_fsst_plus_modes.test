@@ -26,7 +26,7 @@ CREATE TABLE src_dup AS
 
 
 statement ok
-CREATE TABLE own.dup AS SELECT * FROM src_dup;
+CREATE TABLE own.public.dup AS SELECT * FROM src_dup;
 
 
 statement ok
@@ -34,7 +34,7 @@ CHECKPOINT own;
 
 
 query
-SELECT count(*) AS n, count(DISTINCT s) AS d FROM own.dup;
+SELECT count(*) AS n, count(DISTINCT s) AS d FROM own.public.dup;
 ----
 n	d
 200000	4000
@@ -42,7 +42,7 @@ n	d
 
 # byte-identical round-trip: owned vs source
 query
-SELECT count(*) AS n FROM own.dup o JOIN src_dup s USING (i) WHERE o.s IS DISTINCT FROM s.s;
+SELECT count(*) AS n FROM own.public.dup o JOIN src_dup s USING (i) WHERE o.s IS DISTINCT FROM s.s;
 ----
 n
 0
@@ -52,7 +52,7 @@ n
 query
 SELECT count(*) > 0 AS has_dict_fsst,
        count(*) FILTER (WHERE compression <> 'DICT_FSST' OR segment_info NOT LIKE '%shape: dictionary, codec: fsst,%') AS other
-  FROM pragma_storage_info('own.dup', include_segment_info=true)
+  FROM pragma_storage_info('own.public.dup', include_segment_info=true)
  WHERE column_name='s' AND segment_type='VARCHAR';
 ----
 has_dict_fsst	other
@@ -61,14 +61,14 @@ t	0
 
 # filter pushdown over a dict_fsst segment
 query
-SELECT count(*) AS n FROM own.dup WHERE s = 'https://example.com/path/segment/subpath/page/7';
+SELECT count(*) AS n FROM own.public.dup WHERE s = 'https://example.com/path/segment/subpath/page/7';
 ----
 n
 50
 
 
 query
-SELECT count(*) AS n FROM own.dup WHERE s LIKE 'https://example.com/path/segment/subpath/page/1';
+SELECT count(*) AS n FROM own.public.dup WHERE s LIKE 'https://example.com/path/segment/subpath/page/1';
 ----
 n
 50
@@ -80,7 +80,7 @@ CREATE TABLE src_uniq AS SELECT i, 'https://u.example/' || i::VARCHAR AS s FROM 
 
 
 statement ok
-CREATE TABLE own.uniq AS SELECT * FROM src_uniq;
+CREATE TABLE own.public.uniq AS SELECT * FROM src_uniq;
 
 
 statement ok
@@ -88,7 +88,7 @@ CHECKPOINT own;
 
 
 query
-SELECT count(*) AS n FROM own.uniq o JOIN src_uniq s USING (i) WHERE o.s IS DISTINCT FROM s.s;
+SELECT count(*) AS n FROM own.public.uniq o JOIN src_uniq s USING (i) WHERE o.s IS DISTINCT FROM s.s;
 ----
 n
 0
@@ -105,7 +105,7 @@ CREATE TABLE src_mixed AS
 
 
 statement ok
-CREATE TABLE own.mixed AS SELECT * FROM src_mixed;
+CREATE TABLE own.public.mixed AS SELECT * FROM src_mixed;
 
 
 statement ok
@@ -113,7 +113,7 @@ CHECKPOINT own;
 
 
 query
-SELECT count(*) AS n, count(s) AS nn, count(*) FILTER (WHERE s='') AS e FROM own.mixed;
+SELECT count(*) AS n, count(s) AS nn, count(*) FILTER (WHERE s='') AS e FROM own.public.mixed;
 ----
 n	nn	e
 200000	160000	40000
@@ -121,7 +121,7 @@ n	nn	e
 
 # owned == source (byte-identical, incl NULL/empty/unicode)
 query
-SELECT count(*) AS n FROM own.mixed o JOIN src_mixed s USING (i) WHERE o.s IS DISTINCT FROM s.s;
+SELECT count(*) AS n FROM own.public.mixed o JOIN src_mixed s USING (i) WHERE o.s IS DISTINCT FROM s.s;
 ----
 n
 0
@@ -129,7 +129,7 @@ n
 
 # --- 4. String > 16384 bytes -> dict_fsst opts out (fallback), still round-trips
 statement ok
-CREATE TABLE own.big AS SELECT repeat('x', 20000) AS s FROM range(100) t(i);
+CREATE TABLE own.public.big AS SELECT repeat('x', 20000) AS s FROM range(100) t(i);
 
 
 statement ok
@@ -137,14 +137,14 @@ CHECKPOINT own;
 
 
 query
-SELECT count(*) AS n, max(length(s)) AS mx FROM own.big;
+SELECT count(*) AS n, max(length(s)) AS mx FROM own.public.big;
 ----
 n	mx
 100	20000
 
 
 query
-SELECT count(*) FILTER (WHERE compression='DICT_FSST') AS n FROM pragma_storage_info('own.big', include_segment_info=true);
+SELECT count(*) FILTER (WHERE compression='DICT_FSST') AS n FROM pragma_storage_info('own.public.big', include_segment_info=true);
 ----
 n
 0

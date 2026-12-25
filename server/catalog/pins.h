@@ -48,7 +48,7 @@ class Pins final {
   bool Reserve(std::string name);
   void Add(std::string name, std::span<const uint64_t> segments);
   std::vector<ParkedFiles> Remove(std::string_view name);
-  bool ParkIfHeld(const std::string& root, uint64_t segment,
+  bool ParkIfHeld(std::string_view root, uint64_t segment,
                   std::span<const std::string> files);
   bool Holds(uint64_t segment) const;
   bool Contains(std::string_view name) const;

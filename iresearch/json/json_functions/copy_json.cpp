@@ -201,10 +201,8 @@ static BoundStatement CopyToJSONPlanInternal(Binder &binder, CopyStatement &stmt
 	// Run the following query to convert everything into a single JSON column, then invoke the CSV writer
 	// SELECT TO_JSON(STRUCT_PACK(*COLUMNS(*))) FROM <source>
 
-	auto inner_select_stmt = std::make_unique<SelectStatement>();
-	inner_select_stmt->node = std::move(copy_info.select_statement);
-
-	auto source_ref = std::make_unique<SubqueryRef>(std::move(inner_select_stmt));
+	auto source_ref =
+	    std::make_unique<SubqueryRef>(std::make_unique<SelectStatement>(std::move(copy_info.select_statement)));
 
 	// Build outer: SELECT TO_JSON(STRUCT_PACK(*COLUMNS(*))) FROM <source_ref>
 	copy_info.select_statement = std::make_unique<SelectNode>();
@@ -254,7 +252,7 @@ static BoundStatement CopyToJSONPlanInternal(Binder &binder, CopyStatement &stmt
 		csv_copy_options["bbox"] = {Value::BOOLEAN(write_bbox)};
 	}
 	copy_info.options = std::move(csv_copy_options);
-	identifier_map_t<CopyOption> known_options;
+	irs::containers::FlatHashMap<std::string, CopyOption> known_options;
 	Binder::AddGenericCopyOptions(known_options);
 	known_options["array"] = CopyOption(LogicalType::BOOLEAN, CopyOptionMode::WRITE_ONLY);
 	known_options["dateformat"] = CopyOption(LogicalType::VARCHAR, CopyOptionMode::WRITE_ONLY);
@@ -426,7 +424,7 @@ std::vector<std::unique_ptr<Expression>> JSONCopySelect(CopyToSelectInput &input
 	std::vector<std::unique_ptr<Expression>> result;
 	auto &payload = input.select_list[0];
 	const auto &type = payload->GetReturnType();
-	auto json_type = JSONFunctions::GetJSONCopyPayloadType(input.context, type);
+	auto json_type = JSONFunctions::GetJSONCopyPayloadType(type);
 	if (json_type == type) {
 		return result;
 	}
@@ -461,6 +459,7 @@ CopyFunction JSONFunctions::GetJSONCopyFunction() {
 	function.extension = "json";
 
 	function.plan = CopyToJSONPlan;
+	function.written_type = LostInExport<LogicalTypeId::VARIANT>;
 	function.copy_to_bind = JSONCopyBind;
 	function.copy_to_select = JSONCopySelect;
 	SetCopyRowsCallbacks(function);

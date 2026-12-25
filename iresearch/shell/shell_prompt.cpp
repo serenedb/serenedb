@@ -5,11 +5,7 @@
 #include <absl/strings/str_join.h>
 
 #include "iresearch/main/query_profiler.hpp"
-#include "iresearch/catalog/catalog.hpp"
-#include "iresearch/main/attached_database.hpp"
-#include "iresearch/main/database_manager.hpp"
-#include "iresearch/main/client_data.hpp"
-#include "iresearch/catalog/catalog_search_path.hpp"
+#include "iresearch/runtime/runtime.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
 #include "iresearch/utils/utf8_utils.hpp"
 
@@ -216,8 +212,6 @@ std::vector<std::string> Prompt::GetSupportedSettings() {
 	return std::vector<std::string> {"current_database",
 	                       "current_schema",
 	                       "current_database_and_schema",
-	                       "connect_name_prefix",
-	                       "connect_display_prefix",
 	                       "memory_limit",
 	                       "memory_usage",
 	                       "swap_usage",
@@ -227,93 +221,41 @@ std::vector<std::string> Prompt::GetSupportedSettings() {
 }
 
 std::string Prompt::HandleSetting(ShellState &state, const PromptComponent &component) {
-	auto &con = GetConnection(state);
-	auto &context = *con.context;
-	if (component.literal == "memory_limit") {
-		auto &buffer_manager = duckdb::BufferManager::GetBufferManager(context);
-		return StringUtil::BytesToHumanReadableString(buffer_manager.GetMaxMemory(), 1000);
+	const auto size = [](idx_t bytes) {
+		return StringUtil::BytesToHumanReadableString(bytes, 1000);
+	};
+	const auto &setting = component.literal;
+	auto &buffers = irs::Runtime::Get().Buffers();
+	if (setting == "memory_limit") {
+		return size(buffers.GetMaxMemory());
 	}
-	if (component.literal == "memory_usage") {
-		auto &buffer_manager = duckdb::BufferManager::GetBufferManager(context);
-		return StringUtil::BytesToHumanReadableString(buffer_manager.GetUsedMemory(), 1000);
+	if (setting == "memory_usage") {
+		return size(buffers.GetUsedMemory());
 	}
-	if (component.literal == "swap_usage") {
-		auto &buffer_manager = duckdb::BufferManager::GetBufferManager(context);
-		return StringUtil::BytesToHumanReadableString(buffer_manager.GetUsedSwap(), 1000);
+	if (setting == "swap_usage") {
+		return size(buffers.GetUsedSwap());
 	}
-	if (component.literal == "swap_max") {
-		auto &buffer_manager = duckdb::BufferManager::GetBufferManager(context);
-		auto max_swap = buffer_manager.GetMaxSwap();
-		if (!max_swap.IsValid()) {
-			return "INF";
-		}
-		return StringUtil::BytesToHumanReadableString(max_swap.GetIndex(), 1000);
+	if (setting == "swap_max") {
+		const auto max_swap = buffers.GetMaxSwap();
+		return max_swap.IsValid() ? size(max_swap.GetIndex()) : "INF";
 	}
-	if (component.literal == "bytes_read") {
-		auto &client_data = duckdb::ClientData::Get(context);
-		auto profiler = client_data.profiler;
-		return StringUtil::BytesToHumanReadableString(profiler->GetBytesRead(), 1000);
+	if (setting == "bytes_read") {
+		return size(duckdb::QueryProfiler::Get(*state.conn->context).GetBytesRead());
 	}
-	if (component.literal == "bytes_written") {
-		auto &client_data = duckdb::ClientData::Get(context);
-		auto profiler = client_data.profiler;
-		return StringUtil::BytesToHumanReadableString(profiler->GetBytesWritten(), 1000);
+	if (setting == "bytes_written") {
+		return size(duckdb::QueryProfiler::Get(*state.conn->context).GetBytesWritten());
 	}
-	// When CONNECT-ed the local catalog_search_path doesn't reflect where queries route, so route
-	// the setting query through the chokepoint to match what `SELECT current_database()` returns.
-	if (context.IsConnected()) {
-		if (component.literal == "current_database") {
-			return ExecuteSQL(state, "SELECT current_database()");
-		}
-		if (component.literal == "current_schema") {
-			return ExecuteSQL(state, "SELECT current_schema()");
-		}
-		if (component.literal == "current_database_and_schema") {
-			return ExecuteSQL(state, "SELECT CASE WHEN current_schema() = 'main' THEN current_database() "
-			                         "ELSE current_database() || '.' || current_schema() END");
-		}
-		if (component.literal == "connect_display_prefix") {
-			auto connected = context.TryGetConnectedCatalog();
-			if (connected) {
-				return absl::StrCat(connected->GetCatalog().GetConnectDisplay(), " ");
-			}
-			return {};
-		}
-		if (component.literal == "connect_name_prefix") {
-			auto connected = context.TryGetConnectedCatalog();
-			if (connected) {
-				auto &catalog = connected->GetCatalog();
-				// Ephemeral connections (CONNECT '<uri>') have no user-facing name; show the display (URI).
-				if (catalog.GetAttached().IsEphemeral()) {
-					return absl::StrCat(catalog.GetConnectDisplay(), " ");
-				}
-				return absl::StrCat(catalog.GetAttached().GetName().GetIdentifierName(), " ");
-			}
-			return {};
-		}
+	if (setting == "current_database") {
+		return state.current_database;
 	}
-	if (component.literal == "connect_name_prefix" || component.literal == "connect_display_prefix") {
-		return {};
+	if (setting == "current_schema") {
+		return state.current_schema;
 	}
-	auto current_db = duckdb::DatabaseManager::GetDefaultDatabase(context);
-	if (component.literal == "current_database") {
-		return current_db.GetIdentifierName();
+	if (setting == "current_database_and_schema") {
+		const bool both = !state.current_database.empty() && !state.current_schema.empty();
+		return absl::StrCat(state.current_database, both ? "." : "", state.current_schema);
 	}
-	duckdb::Identifier current_schema;
-	context.RunFunctionInTransaction(
-	    [&] { current_schema = duckdb::ClientData::Get(context).catalog_search_path->GetResolvedDefault().GetSchema(); },
-	    false);
-	if (component.literal == "current_schema") {
-		return current_schema.GetIdentifierName();
-	}
-	if (component.literal == "current_database_and_schema") {
-		if (current_schema.empty() || current_schema == "main") {
-			return current_db.GetIdentifierName();
-		} else {
-			return absl::StrCat(current_db.GetIdentifierName(), ".", current_schema.GetIdentifierName());
-		}
-	}
-	throw InternalException("Unsupported setting %s", component.literal);
+	throw InternalException("Unsupported setting %s", setting);
 }
 
 std::string Prompt::HandleText(ShellState &state, const std::string &text, idx_t &length) {

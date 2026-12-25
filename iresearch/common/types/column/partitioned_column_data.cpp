@@ -74,21 +74,6 @@ void PartitionedColumnData::BuildPartitionSel(PartitionedColumnDataAppendState &
 	}
 }
 
-template <class MAP_TYPE>
-MAP_TYPE &PartitionedColumnDataGetMap(PartitionedColumnDataAppendState &) {
-	throw InternalException("Unknown MAP_TYPE for PartitionedTupleDataGetMap");
-}
-
-template <>
-fixed_size_map_t<list_entry_t> &PartitionedColumnDataGetMap(PartitionedColumnDataAppendState &state) {
-	return state.fixed_partition_entries;
-}
-
-template <>
-perfect_map_t<list_entry_t> &PartitionedColumnDataGetMap(PartitionedColumnDataAppendState &state) {
-	return state.partition_entries;
-}
-
 template <bool fixed>
 void PartitionedColumnData::BuildPartitionSel(PartitionedColumnDataAppendState &state, const idx_t append_count) {
 	using GETTER = TemplatedMapGetter<list_entry_t, fixed>;

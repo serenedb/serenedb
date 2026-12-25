@@ -1,7 +1,8 @@
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
 #include "iresearch/parser/expression/function_expression.hpp"
-#include "iresearch/catalog/catalog_entry/scalar_function_catalog_entry.hpp"
+#include "catalog/builtin.h"
+#include "catalog/search_path.h"
 #include "iresearch/common/types/hash.hpp"
 #include "iresearch/function/function_serialization.hpp"
 #include "iresearch/common/serializer/serializer.hpp"
@@ -9,10 +10,8 @@
 #include "iresearch/function/lambda_functions.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
 
-#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
-#include <absl/strings/str_replace.h>
 
 namespace duckdb {
 
@@ -86,23 +85,20 @@ std::string BoundFunctionExpression::ToString() const {
 	}
 	auto &function_name = function.GetName().GetIdentifierName();
 
+	std::vector<std::string> operands;
+	operands.reserve(children.size());
+	for (auto &child : children) {
+		operands.push_back(child->ToString());
+	}
 	if (is_operator) {
-		// built-in operator
-		if (children.size() == 1) {
-			if (absl::StrContains(function_name, "__postfix")) {
-				return absl::StrCat("((", children[0]->ToString(), ")",
-				                    absl::StrReplaceAll(function_name, {{"__postfix", ""}}), ")");
-			}
-			return absl::StrCat(function_name, "(", children[0]->ToString(), ")");
+		if (operands.size() == 1) {
+			return absl::StrCat(function_name, "(", operands[0], ")");
 		}
-		if (children.size() == 2) {
-			return absl::StrCat("(", children[0]->ToString(), " ", function_name, " ", children[1]->ToString(), ")");
+		if (auto text = OperatorToString(QualifiedName {function.GetName()}, operands); !text.empty()) {
+			return text;
 		}
 	}
-
-	// standard function call
-	return absl::StrCat(SQLIdentifier::ToString(function_name), "(", absl::StrJoin(children, ", ", ToStringFormatter()),
-	                    ")");
+	return absl::StrCat(SQLIdentifier::ToString(function_name), "(", absl::StrJoin(operands, ", "), ")");
 }
 
 bool BoundFunctionExpression::PropagatesNullValues() const {
@@ -128,7 +124,7 @@ bool BoundFunctionExpression::Equals(const BaseExpression &other_p) const {
 	if (!FunctionData::Equals(bind_info.get(), other.bind_info.get())) {
 		return false;
 	}
-	return bound_role == other.bound_role && bound_search_path == other.bound_search_path;
+	return scope == other.scope;
 }
 
 std::unique_ptr<Expression> BoundFunctionExpression::Copy() const {
@@ -145,8 +141,7 @@ std::unique_ptr<Expression> BoundFunctionExpression::CopyWithChildren(std::vecto
 
 	auto copy =
 	    std::make_unique<BoundFunctionExpression>(function, std::move(new_children), std::move(new_bind_info), is_operator);
-	copy->bound_role = bound_role;
-	copy->bound_search_path = bound_search_path;
+	copy->scope = scope;
 	copy->CopyProperties(*this);
 	return std::move(copy);
 }
@@ -160,35 +155,46 @@ void BoundFunctionExpression::Serialize(Serializer &serializer) const {
 	Expression::Serialize(serializer);
 	serializer.WriteProperty(200, "return_type", return_type);
 	serializer.WriteProperty(201, "children", children);
-	FunctionSerializer::Serialize(serializer, function, bind_info.get());
+	WriteFunction(serializer, function, bind_info.get());
 	serializer.WriteProperty(202, "is_operator", is_operator);
-	serializer.WritePropertyWithDefault<optional_idx>(203, "bound_role", bound_role, optional_idx());
-	serializer.WritePropertyWithDefault<bool>(204, "has_bound_search_path", static_cast<bool>(bound_search_path),
-	                                          false);
-	serializer.WritePropertyWithDefault<std::string>(
-	    205, "bound_search_path", bound_search_path ? CatalogSearchEntry::ListToString(*bound_search_path) : std::string(),
-	    std::string());
+	serializer.WritePropertyWithDefault<bool>(203, "has_scope", scope != nullptr, false);
+	if (scope) {
+		serializer.WriteProperty(204, "scope_role", scope->role);
+		serializer.WriteProperty(205, "scope_security_definer", scope->security_definer);
+		serializer.WriteProperty(206, "scope_place", scope->names.place);
+		serializer.WriteProperty(207, "scope_path", sdb::catalog::ToString(*scope->names.path));
+		serializer.WriteProperty(208, "scope_user_schema_role", scope->names.user_schema_role);
+		serializer.WriteProperty(209, "scope_session_objects", scope->names.session_objects);
+		serializer.WriteProperty(210, "scope_role_database", scope->role_database);
+	}
 }
 
 std::unique_ptr<Expression> BoundFunctionExpression::Deserialize(Deserializer &deserializer) {
 	auto return_type = deserializer.ReadProperty<LogicalType>(200, "return_type");
 	auto children = deserializer.ReadProperty<std::vector<std::unique_ptr<Expression>>>(201, "children");
 
-	auto entry = FunctionSerializer::Deserialize<BoundScalarFunction, ScalarFunctionCatalogEntry>(
-	    deserializer, CatalogType::SCALAR_FUNCTION_ENTRY, children, return_type);
+	auto [function, bind_data] = ReadScalarFunction(deserializer, children, return_type);
 
 	auto is_operator = deserializer.ReadProperty<bool>(202, "is_operator");
-	auto bound_role = deserializer.ReadPropertyWithExplicitDefault<optional_idx>(203, "bound_role", optional_idx());
-	auto has_bound_search_path =
-	    deserializer.ReadPropertyWithExplicitDefault<bool>(204, "has_bound_search_path", false);
-	auto bound_search_path = deserializer.ReadPropertyWithExplicitDefault<std::string>(205, "bound_search_path", std::string());
+	std::shared_ptr<sdb::catalog::RunScope> scope;
+	if (deserializer.ReadPropertyWithExplicitDefault<bool>(203, "has_scope", false)) {
+		scope = std::make_shared<sdb::catalog::RunScope>();
+		deserializer.ReadProperty(204, "scope_role", scope->role);
+		deserializer.ReadProperty(205, "scope_security_definer", scope->security_definer);
+		deserializer.ReadProperty(206, "scope_place", scope->names.place);
+		scope->names.path = std::make_shared<const sdb::catalog::SearchPath>(
+		    sdb::catalog::ParseSearchPath(deserializer.ReadProperty<std::string>(207, "scope_path")));
+		deserializer.ReadProperty(208, "scope_user_schema_role", scope->names.user_schema_role);
+		deserializer.ReadProperty(209, "scope_session_objects", scope->names.session_objects);
+		deserializer.ReadProperty(210, "scope_role_database", scope->role_database);
+	}
 
-	if (entry.first.HasBindExpressionCallback()) {
+	if (function.HasBindExpressionCallback()) {
 		// bind the function expression
 		auto &context = deserializer.Get<ClientContext &>();
-		auto bind_input = FunctionBindExpressionInput(context, entry.first, entry.second, children);
+		auto bind_input = FunctionBindExpressionInput(context, function, bind_data, children);
 		// replace the function expression with the bound expression
-		auto bound_expression = entry.first.GetBindExpressionCallback()(bind_input);
+		auto bound_expression = function.GetBindExpressionCallback()(bind_input);
 		if (bound_expression) {
 			if (bound_expression->GetReturnType() != return_type) {
 				return BoundCastExpression::AddCastToType(context, std::move(bound_expression), return_type);
@@ -198,13 +204,9 @@ std::unique_ptr<Expression> BoundFunctionExpression::Deserialize(Deserializer &d
 		// Otherwise, fall through and continue on normally
 	}
 	auto result =
-	    std::make_unique<BoundFunctionExpression>(std::move(entry.first), std::move(children), std::move(entry.second));
+	    std::make_unique<BoundFunctionExpression>(std::move(function), std::move(children), std::move(bind_data));
 	result->is_operator = is_operator;
-	result->bound_role = bound_role;
-	if (has_bound_search_path) {
-		result->bound_search_path =
-		    std::make_shared<const std::vector<CatalogSearchEntry>>(CatalogSearchEntry::ParseList(bound_search_path));
-	}
+	result->scope = std::move(scope);
 	if (result->return_type != return_type) {
 		// return type mismatch - push a cast
 		auto &context = deserializer.Get<ClientContext &>();

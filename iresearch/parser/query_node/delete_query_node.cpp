@@ -9,12 +9,6 @@ DeleteQueryNode::DeleteQueryNode() : QueryNode(QueryNodeType::DELETE_QUERY_NODE)
 }
 
 std::string DeleteQueryNode::ToString() const {
-	if (is_truncate) {
-		return absl::StrCat("TRUNCATE ",
-		                    truncate_group.empty() ? table->ToString()
-		                                           : absl::StrJoin(truncate_group, ", ", ToStringFormatter()),
-		                    truncate_restart_identity ? " RESTART IDENTITY" : "", truncate_cascade ? " CASCADE" : "");
-	}
 	const bool has_using = !using_clauses.empty();
 	const bool has_returning = !returning_list.empty();
 	return absl::StrCat(cte_map.ToString(), "DELETE FROM ", table->ToString(), has_using ? " USING " : "",
@@ -31,18 +25,6 @@ bool DeleteQueryNode::Equals(const QueryNode *other_p) const {
 		return false;
 	}
 	auto &other = other_p->Cast<DeleteQueryNode>();
-	if (is_truncate != other.is_truncate || truncate_cascade != other.truncate_cascade ||
-	    truncate_restart_identity != other.truncate_restart_identity) {
-		return false;
-	}
-	if (truncate_group.size() != other.truncate_group.size()) {
-		return false;
-	}
-	for (idx_t i = 0; i < truncate_group.size(); i++) {
-		if (!TableRef::Equals(truncate_group[i], other.truncate_group[i])) {
-			return false;
-		}
-	}
 	if (!TableRef::Equals(table, other.table)) {
 		return false;
 	}
@@ -57,15 +39,7 @@ bool DeleteQueryNode::Equals(const QueryNode *other_p) const {
 			return false;
 		}
 	}
-	if (returning_list.size() != other.returning_list.size()) {
-		return false;
-	}
-	for (idx_t i = 0; i < returning_list.size(); i++) {
-		if (!ParsedExpression::Equals(returning_list[i], other.returning_list[i])) {
-			return false;
-		}
-	}
-	return true;
+	return ParsedExpression::NamedListEquals(returning_list, other.returning_list);
 }
 
 std::unique_ptr<QueryNode> DeleteQueryNode::Copy() const {
@@ -79,12 +53,6 @@ std::unique_ptr<QueryNode> DeleteQueryNode::Copy() const {
 	}
 	for (auto &expr : returning_list) {
 		result->returning_list.push_back(expr->Copy());
-	}
-	result->is_truncate = is_truncate;
-	result->truncate_cascade = truncate_cascade;
-	result->truncate_restart_identity = truncate_restart_identity;
-	for (auto &target : truncate_group) {
-		result->truncate_group.push_back(target->Copy());
 	}
 	CopyProperties(*result);
 	return std::move(result);

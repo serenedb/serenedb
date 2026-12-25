@@ -20,7 +20,7 @@
 
 namespace duckdb {
 
-struct DBConfig;
+struct RuntimeConfig;
 
 class EncodingFunction;
 

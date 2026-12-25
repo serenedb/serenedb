@@ -1,6 +1,7 @@
 find_package(FLEX)
 find_package(BISON)
 if(FLEX_FOUND AND BISON_FOUND)
+    set(CMAKE_ADD_CUSTOM_COMMAND_DEPENDS_EXPLICIT_ONLY ON)
     add_custom_command(
         OUTPUT ${CMAKE_CURRENT_SOURCE_DIR}/parser/lucene_lexer.cpp
         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
@@ -19,6 +20,7 @@ if(FLEX_FOUND AND BISON_FOUND)
         MAIN_DEPENDENCY ${CMAKE_CURRENT_SOURCE_DIR}/parser/lucene_parser.y
         VERBATIM
     )
+    unset(CMAKE_ADD_CUSTOM_COMMAND_DEPENDS_EXPLICIT_ONLY)
 endif()
 
 add_library(iresearch STATIC parser/lucene_lexer.cpp parser/lucene_parser.cpp)
@@ -28,8 +30,10 @@ target_include_directories(
     duckdb_deps
     INTERFACE
         ${CMAKE_SOURCE_DIR}
+        ${CMAKE_SOURCE_DIR}/server
         ${CMAKE_BINARY_DIR}
         ${CMAKE_SOURCE_DIR}/third_party/postgres-cmake
+        ${CMAKE_SOURCE_DIR}/third_party/postgres-cmake/server
 )
 target_include_directories(
     duckdb_deps
@@ -52,6 +56,7 @@ target_link_libraries(
         absl::strings
         absl::synchronization
         ada::ada
+        boost_boost
         brotlidec
         brotlienc
         FastFloat::fast_float
@@ -59,9 +64,12 @@ target_link_libraries(
         lz4_static
         OpenSSL::Crypto
         re2::re2
+        roaring::roaring
+        s2
         simdjson
         simdutf
         snappy
+        yaclib
         ZLIB::ZLIB
         zstd::zstd
 )
@@ -128,14 +136,12 @@ add_subdirectory(optimizer)
 add_subdirectory(planner)
 add_subdirectory(parser)
 add_subdirectory(function)
-add_subdirectory(catalog)
 add_subdirectory(common)
 add_subdirectory(logging)
 add_subdirectory(execution)
 add_subdirectory(main)
 add_subdirectory(parallel)
 add_subdirectory(storage)
-add_subdirectory(transaction)
 
 add_library(duckdb_static STATIC ${ALL_OBJECT_FILES})
 target_link_libraries(duckdb_static PUBLIC duckdb_deps)

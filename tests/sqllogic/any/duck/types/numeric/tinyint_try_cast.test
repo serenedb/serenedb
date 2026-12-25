@@ -44,28 +44,28 @@ SELECT i::UBIGINT::TINYINT FROM tinyints WHERE i>=0 ORDER BY i
 127
 
 query
-SELECT TRY_CAST(i AS UTINYINT) FROM tinyints ORDER BY i
+SELECT TRY_CAST(i AS UTINYINT) FROM tinyints ORDER BY tinyints.i
 ----
 NULL
 0
 127
 
 query
-SELECT TRY_CAST(i AS USMALLINT) FROM tinyints ORDER BY i
+SELECT TRY_CAST(i AS USMALLINT) FROM tinyints ORDER BY tinyints.i
 ----
 NULL
 0
 127
 
 query
-SELECT TRY_CAST(i AS UINTEGER) FROM tinyints ORDER BY i
+SELECT TRY_CAST(i AS UINTEGER) FROM tinyints ORDER BY tinyints.i
 ----
 NULL
 0
 127
 
 query
-SELECT TRY_CAST(i AS UBIGINT) FROM tinyints ORDER BY i
+SELECT TRY_CAST(i AS UBIGINT) FROM tinyints ORDER BY tinyints.i
 ----
 NULL
 0
@@ -73,28 +73,28 @@ NULL
 
 # tinyint -> signed
 query
-SELECT i::SMALLINT::TINYINT FROM tinyints ORDER BY i
+SELECT i::SMALLINT::TINYINT FROM tinyints ORDER BY tinyints.i
 ----
 -128
 0
 127
 
 query
-SELECT i::INTEGER::TINYINT FROM tinyints ORDER BY i
+SELECT i::INTEGER::TINYINT FROM tinyints ORDER BY tinyints.i
 ----
 -128
 0
 127
 
 query
-SELECT i::BIGINT::TINYINT FROM tinyints ORDER BY i
+SELECT i::BIGINT::TINYINT FROM tinyints ORDER BY tinyints.i
 ----
 -128
 0
 127
 
 query
-SELECT i::HUGEINT::TINYINT FROM tinyints ORDER BY i
+SELECT i::HUGEINT::TINYINT FROM tinyints ORDER BY tinyints.i
 ----
 -128
 0
@@ -102,14 +102,14 @@ SELECT i::HUGEINT::TINYINT FROM tinyints ORDER BY i
 
 # tinyint -> float
 query
-SELECT i::FLOAT FROM tinyints ORDER BY i
+SELECT i::FLOAT FROM tinyints ORDER BY tinyints.i
 ----
 -128
 0
 127
 
 query
-SELECT i::DOUBLE FROM tinyints ORDER BY i
+SELECT i::DOUBLE FROM tinyints ORDER BY tinyints.i
 ----
 -128
 0
@@ -117,7 +117,7 @@ SELECT i::DOUBLE FROM tinyints ORDER BY i
 
 # tinyint -> bool
 query
-SELECT i::BOOL FROM tinyints ORDER BY i
+SELECT i::BOOL FROM tinyints ORDER BY tinyints.i
 ----
 t
 f
@@ -125,7 +125,7 @@ t
 
 # tinyint -> varchar
 query
-SELECT i::VARCHAR::TINYINT FROM tinyints ORDER BY i
+SELECT i::VARCHAR::TINYINT FROM tinyints ORDER BY tinyints.i
 ----
 -128
 0
@@ -151,68 +151,68 @@ NULL
 
 # -> decimal casts
 query
-SELECT i::DECIMAL(3,0)::TINYINT FROM tinyints ORDER BY i
+SELECT i::DECIMAL(3,0)::TINYINT FROM tinyints ORDER BY tinyints.i
 ----
 -128
 0
 127
 
 query
-SELECT i::DECIMAL(9,0)::TINYINT FROM tinyints ORDER BY i
+SELECT i::DECIMAL(9,0)::TINYINT FROM tinyints ORDER BY tinyints.i
 ----
 -128
 0
 127
 
 query
-SELECT i::DECIMAL(18,0)::TINYINT FROM tinyints ORDER BY i
+SELECT i::DECIMAL(18,0)::TINYINT FROM tinyints ORDER BY tinyints.i
 ----
 -128
 0
 127
 
 query
-SELECT i::DECIMAL(38,0)::TINYINT FROM tinyints ORDER BY i
+SELECT i::DECIMAL(38,0)::TINYINT FROM tinyints ORDER BY tinyints.i
 ----
 -128
 0
 127
 
 statement error
-SELECT i::DECIMAL(3,1)::TINYINT FROM tinyints ORDER BY i
+SELECT i::DECIMAL(3,1)::TINYINT FROM tinyints ORDER BY tinyints.i
 
 statement error
-SELECT i::DECIMAL(9,7)::TINYINT FROM tinyints ORDER BY i
+SELECT i::DECIMAL(9,7)::TINYINT FROM tinyints ORDER BY tinyints.i
 
 statement error
-SELECT i::DECIMAL(18,16)::TINYINT FROM tinyints ORDER BY i
+SELECT i::DECIMAL(18,16)::TINYINT FROM tinyints ORDER BY tinyints.i
 
 statement error
-SELECT i::DECIMAL(38,36)::TINYINT FROM tinyints ORDER BY i
+SELECT i::DECIMAL(38,36)::TINYINT FROM tinyints ORDER BY tinyints.i
 
 query
-SELECT TRY_CAST(i AS DECIMAL(3,1))::TINYINT FROM tinyints ORDER BY i
+SELECT TRY_CAST(i AS DECIMAL(3,1))::TINYINT FROM tinyints ORDER BY tinyints.i
 ----
 NULL
 0
 NULL
 
 query
-SELECT TRY_CAST(i AS DECIMAL(9,7))::TINYINT FROM tinyints ORDER BY i
+SELECT TRY_CAST(i AS DECIMAL(9,7))::TINYINT FROM tinyints ORDER BY tinyints.i
 ----
 NULL
 0
 NULL
 
 query
-SELECT TRY_CAST(i AS DECIMAL(18,16))::TINYINT FROM tinyints ORDER BY i
+SELECT TRY_CAST(i AS DECIMAL(18,16))::TINYINT FROM tinyints ORDER BY tinyints.i
 ----
 NULL
 0
 NULL
 
 query
-SELECT TRY_CAST(i AS DECIMAL(38,36))::TINYINT FROM tinyints ORDER BY i
+SELECT TRY_CAST(i AS DECIMAL(38,36))::TINYINT FROM tinyints ORDER BY tinyints.i
 ----
 NULL
 0

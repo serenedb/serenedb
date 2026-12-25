@@ -21,8 +21,6 @@
 #include "connector/functions/ts_query_codec.h"
 
 #include <absl/algorithm/container.h>
-#include <absl/strings/ascii.h>
-#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
@@ -42,6 +40,7 @@
 #include <iresearch/parser/expression/type_expression.hpp>
 #include <iresearch/parser/keyword_helper.hpp>
 #include <iresearch/parser/parser.hpp>
+#include <iresearch/pg/types/logical.hpp>
 #include <iresearch/planner/binder.hpp>
 #include <iresearch/planner/expression/bound_cast_expression.hpp>
 #include <iresearch/planner/expression/bound_constant_expression.hpp>
@@ -98,13 +97,10 @@ std::optional<std::string> RenderTSQueryCall(
   duckdb::ClientContext& context, const duckdb::BoundFunctionExpression& call);
 
 bool IsTSQueryFamilyTypeName(std::string_view name) {
-  return absl::EqualsIgnoreCase(name, kTSQueryTypeName) ||
-         absl::EqualsIgnoreCase(name, kTokenizerTypeName) ||
-         absl::EqualsIgnoreCase(name, kBoostTypeName) ||
-         absl::EqualsIgnoreCase(name, kSlopTypeName) ||
-         absl::EqualsIgnoreCase(name, kScoreTypeName) ||
-         absl::EqualsIgnoreCase(name, kMergeTypeName) ||
-         absl::EqualsIgnoreCase(name, kMinMatchTypeName);
+  return name == kTSQueryTypeName || name == kTokenizerTypeName ||
+         name == kBoostTypeName || name == kSlopTypeName ||
+         name == kScoreTypeName || name == kMergeTypeName ||
+         name == kMinMatchTypeName;
 }
 
 bool IsNumericTypeId(duckdb::LogicalTypeId id) {
@@ -132,10 +128,8 @@ bool IsWhitelistedTypeName(std::string_view name) {
 }
 
 bool IsWhitelistedCastType(const duckdb::TypeExpression& type_expr) {
-  if (!type_expr.GetSchema().empty() || !type_expr.GetCatalog().empty()) {
-    return false;
-  }
-  if (!IsWhitelistedTypeName(type_expr.GetTypeName().GetIdentifierName())) {
+  if (type_expr.GetQualifiedName().IsQualified() ||
+      !IsWhitelistedTypeName(type_expr.GetTypeName().GetIdentifierName())) {
     return false;
   }
   return absl::c_all_of(type_expr.GetChildren(), [](const auto& mod) {
@@ -156,12 +150,10 @@ bool WhitelistWalk(const duckdb::ParsedExpression& expr, size_t depth,
       const auto& func = expr.Cast<duckdb::FunctionExpression>();
       if (func.Distinct() || func.Filter() ||
           (func.OrderBy() && !func.OrderBy()->orders.empty()) ||
-          func.ExportState() || !func.GetQualifiedName().Schema().empty() ||
-          !func.GetQualifiedName().Catalog().empty()) {
+          func.ExportState() || func.GetQualifiedName().IsQualified()) {
         return false;
       }
-      auto name = func.FunctionName().GetIdentifierName();
-      absl::AsciiStrToLower(&name);
+      const auto& name = func.FunctionName().GetIdentifierName();
       const auto op = ClassifyTSQueryFunction(name);
       if (name != "list_value" && name != "-" && name != "+" &&
           op == TSQueryOp::Unknown) {
@@ -223,14 +215,14 @@ bool IsStructuredText(std::string_view text) {
 }
 
 bool IsTSQueryishType(const duckdb::LogicalType& type) {
-  if (IsTSQueryStructType(type)) {
+  if (irs::pg::IsTsquery(type)) {
     return true;
   }
   if (type.id() == duckdb::LogicalTypeId::LIST) {
-    return IsTSQueryStructType(duckdb::ListType::GetChildType(type));
+    return irs::pg::IsTsquery(duckdb::ListType::GetChildType(type));
   }
   if (type.id() == duckdb::LogicalTypeId::ARRAY) {
-    return IsTSQueryStructType(duckdb::ArrayType::GetChildType(type));
+    return irs::pg::IsTsquery(duckdb::ArrayType::GetChildType(type));
   }
   return false;
 }
@@ -495,7 +487,7 @@ std::string RenderTSQueryValueConstant(const duckdb::Value& value) {
 
 std::optional<std::string> RenderConstant(const duckdb::Value& value) {
   const auto& type = value.type();
-  if (IsTSQueryStructType(type)) {
+  if (irs::pg::IsTsquery(type)) {
     return RenderTSQueryValueConstant(value);
   }
   if (value.IsNull()) {
@@ -574,14 +566,14 @@ std::optional<std::string> RenderCast(
     return suffixed(
       [&](TSQueryTextWrite write) { WriteScoreSQL(write, *scorer); });
   }
-  if (IsTSQueryStructType(target)) {
+  if (irs::pg::IsTsquery(target)) {
     auto child = RenderTSQueryExpression(context, inner);
-    if (!child || IsTSQueryStructType(source)) {
+    if (!child || irs::pg::IsTsquery(source)) {
       return child;
     }
     return absl::StrCat(*child, "::tsquery");
   }
-  if ((IsTSQueryStructType(source) && IsStringishTypeId(target.id())) ||
+  if ((irs::pg::IsTsquery(source) && IsStringishTypeId(target.id())) ||
       (IsTSQueryishType(target) && !IsTSQueryishType(source) &&
        IsRenderableValueType(source))) {
     return RenderTSQueryExpression(context, inner);
@@ -622,7 +614,7 @@ void FoldStructuredConstants(duckdb::ClientContext& context,
   }
   const auto& type = expr->GetReturnType();
   const bool list_of_tsquery = IsTSQueryishType(type) &&
-                               !IsTSQueryStructType(type) &&
+                               !irs::pg::IsTsquery(type) &&
                                duckdb::BoundCastExpression::IsCast(*expr);
   if (!IsTSQueryishType(type) || list_of_tsquery) {
     if (auto value = TryFold(context, *expr)) {
@@ -732,16 +724,8 @@ std::optional<std::string> RenderTSQueryCall(
 
 }  // namespace
 
-bool IsTSQueryStructType(const duckdb::LogicalType& type) {
-  if (type.id() != duckdb::LogicalTypeId::STRUCT) {
-    return false;
-  }
-  const auto alias = type.GetAlias();
-  return alias == kTSQueryTypeName || alias == kModifierTSQueryTypeName;
-}
-
 std::optional<TSQueryParts> TryGetTSQueryParts(const duckdb::Value& value) {
-  if (!IsTSQueryStructType(value.type()) || value.IsNull()) {
+  if (!irs::pg::IsTsquery(value.type()) || value.IsNull()) {
     return std::nullopt;
   }
   const auto& children = duckdb::StructValue::GetChildren(value);
@@ -803,7 +787,7 @@ TSQueryParts TSQueryPartsForType(const duckdb::LogicalType& type,
 
 duckdb::Value MakeTSQueryValue(const duckdb::LogicalType& type,
                                std::string_view text) {
-  SDB_ASSERT(IsTSQueryStructType(type));
+  SDB_ASSERT(irs::pg::IsTsquery(type));
   const auto parts = TSQueryPartsForType(type, text);
   std::vector<duckdb::Value> children;
   children.reserve(7);
@@ -835,38 +819,20 @@ std::unique_ptr<duckdb::Expression> TryParseStructuredTSQueryText(
   if (!parsed) {
     return nullptr;
   }
-  const bool begin_transaction = !context.transaction.HasActiveTransaction();
-  if (begin_transaction) {
-    try {
-      context.transaction.BeginTransaction();
-    } catch (const std::exception&) {
-      return nullptr;
-    }
-  }
   std::unique_ptr<duckdb::Expression> bound;
   try {
     auto binder = duckdb::Binder::CreateBinder(context);
-    duckdb::ConstantBinder constant_binder(*binder, context, "TSQUERY");
+    duckdb::ConstantBinder constant_binder{*binder, context, "TSQUERY"};
     bound = constant_binder.Bind(parsed);
     if (bound) {
       FoldStructuredConstants(context, bound);
     }
   } catch (const irs::SqlException&) {
-    if (begin_transaction) {
-      context.transaction.Rollback(nullptr);
-    }
     throw;
   } catch (const std::exception&) {
-    bound = nullptr;
+    return nullptr;
   }
-  if (begin_transaction) {
-    try {
-      context.transaction.Commit();
-    } catch (const std::exception&) {
-      bound = nullptr;
-    }
-  }
-  if (bound && !IsTSQueryStructType(bound->GetReturnType())) {
+  if (bound && !irs::pg::IsTsquery(bound->GetReturnType())) {
     return nullptr;
   }
   return bound;

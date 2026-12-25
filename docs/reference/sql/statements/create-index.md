@@ -4,7 +4,7 @@ redirect_from:
     - /docs/sql/statements/create_index/inverted
     - /docs/sql/indexes/art
 title: CREATE INDEX
-description: "Build, replace and drop indexes with CREATE INDEX, CREATE OR REPLACE INDEX and DROP INDEX, and pick dictionaries, INCLUDE columns and options."
+description: "Build, replace, rebuild and drop indexes with CREATE INDEX, CREATE OR REPLACE INDEX, REINDEX and DROP INDEX, and pick dictionaries and options."
 sidebar_position: 11
 split: headings
 ---
@@ -28,6 +28,10 @@ Build a unique index `films_id_idx` over the `id` column of `films`:
 Build an index `s_idx` over `revenue`, which may hold the same value in several rows:
 
 <SqlLogicTest id="reference/sql/statements/create-index/example_002" />
+
+Without a name, the index is called after the table and its columns, here `films_title_idx`:
+
+<SqlLogicTest id="reference/sql/statements/create-index/example_008" />
 
 Skip the build when an index of that name exists:
 
@@ -71,11 +75,11 @@ An `include_spec` is a stored-only column with an optional compression codec:
 | :----------- | :---------- |
 | `CONCURRENTLY` | Accepted for compatibility with PostgreSQL and changes nothing: a build never blocks writes to the table, see [Concurrent changes](#concurrent-changes). Optional. |
 | `UNIQUE`     | Rejects repeated values: the build fails with `could not create unique index "<name>"` when the table already holds a repeated key, and an `INSERT` or `UPDATE` that would repeat a key fails with `duplicate key value violates unique constraint "<name>"`. |
-| `name`       | The name of the new index. |
+| `name`       | The name of the new index. Optional: the default is made of the table, the columns and `idx`, joined by `_`. |
 | `table`      | The table the index is built on. |
 | `column`     | A column of the table to index. |
-| `expression` | An expression over one or more columns of the table, as in the example above; see [Column specification](#column-specification). It cannot call a temporary function. |
-| `predicate` | A `WHERE` condition that keeps only the matching rows in the index, see [Partial indexes](#partial-indexes). A constant predicate is evaluated when the index is created: one that holds leaves the index without a predicate, any other is stored as `false` or `NULL`. A `UNIQUE` index on a table can't have one: it fails with `partial unique indexes are not supported on a table`. Optional. |
+| `expression` | An expression over one or more columns of the table, as in the example above; see [Column specification](#column-specification). It cannot use a temporary function, type or dictionary, unless the table or view is temporary too. |
+| `predicate` | A `WHERE` condition that keeps only the matching rows in the index, see [Partial indexes](#partial-indexes). A constant predicate is evaluated when the index is created: one that holds leaves the index without a predicate, any other is stored as `false` or `NULL`. Optional. |
 | `index type` | `inverted` or `btree`, which both build an inverted index, see [Indexes](../../../search/inverted-index.md). Any other name fails with `access method "<name>" does not exist`. Optional. |
 | `option`     | An index option, written `name = value`; see [Index options](#index-options). A name that is not an index option fails with `unrecognized parameter "<name>"`. Optional. |
 
@@ -146,13 +150,21 @@ CREATE INDEX recent_errors ON logs USING inverted(message log_dict)
   WHERE level = 'error';
 ```
 
-The predicate is a boolean expression over the table's columns; a row whose predicate evaluates to `NULL` is treated as non-matching, as in PostgreSQL. Queries against the index only ever see matching rows: rows enter and leave it as DML moves them across the predicate boundary. On a table, the index's fields are kept for every row, so queries on the table itself use them whatever the predicate, and a query through the index checks the predicate as one of its filters.
+The predicate is a boolean expression over the table's columns; a row whose predicate evaluates to `NULL` is treated as non-matching, as in PostgreSQL. Queries against the index only ever see matching rows: rows enter and leave it as DML moves them across the predicate boundary. On a table, the index's fields are kept for every row, so queries on the table itself use them whatever the predicate, and a query through the index checks the predicate as one of its filters. An indexed expression is therefore computed for every row, also for those the predicate leaves out: a row it fails for is refused, unlike in PostgreSQL. Index `(TRY_CAST(code AS INTEGER))` instead of `(code::INTEGER)` where `code` is a number only in the matching rows.
+
+A partial `UNIQUE` index keeps the key unique among the matching rows only, for example among the accounts that are open. Rows that don't satisfy the predicate can repeat the key, and an `UPDATE` that makes a row satisfy it is checked like an `INSERT`:
+
+<SqlLogicTest id="reference/sql/statements/create-index/partial_unique" />
+
+[`INSERT ... ON CONFLICT`](insert.md#defining-a-conflict-target) names such an index with its predicate. A foreign key can't reference it. Its predicate can't convert to or from `reg*` types.
 
 A constant predicate, one that reads no column and calls no function whose result can change (such as `now()`), is evaluated once by `CREATE INDEX`, the way a query's `WHERE` evaluates it. `WHERE 'true'` or `WHERE 1 + 1 = 2` builds an ordinary index, which `pg_indexes` shows without a `WHERE`; `WHERE 'f'` is stored as `WHERE false` and the index stays empty. A string that is not a boolean fails as in a query: `WHERE 'abc'` raises `Could not convert string 'abc' to BOOL`. This holds for plain indexes too.
 
 ## Indexing tables and views
 
-An inverted index can be built over a base table, a [temporary table](create-table.md#temporary-tables), whose index is kept in memory, or a view (including a view over `read_parquet`/`read_csv` on local disk or S3); a temporary view takes no inverted index. The index derives each row's identity automatically from the view's source; there is no `pk` option, and only attached external databases accept an explicit key through `key_columns` (see [Row identity](../../../search/views.md#row-identity)). The postings are a snapshot of the source, refreshed by `REINDEX INDEX` or the `reindex_interval` option (see [Refreshing the index](../../../search/views.md#refreshing-the-index)). See also [Indexing a table vs. a view](../../../search/index.md#indexing-a-table-or-a-view).
+`CREATE INDEX` needs ownership of the table or view and the `CREATE` privilege on its schema.
+
+An inverted index can be built over a base table, a [temporary table](create-table.md#temporary-tables), whose index is kept in memory, or a view (including a view over `read_parquet`/`read_csv` on local disk or S3 and a temporary view). The rows of a view are read with the privileges of the view's owner, also by the `CREATE INDEX` itself. The index derives each row's identity automatically from the view's source; there is no `pk` option, and only attached external databases accept an explicit key through `key_columns` (see [Row identity](../../../search/views.md#row-identity)). The postings are a snapshot of the source, refreshed by `REINDEX INDEX` or the `reindex_interval` option (see [Refreshing the index](../../../search/views.md#refreshing-the-index)). See also [Indexing a table vs. a view](../../../search/index.md#indexing-a-table-or-a-view).
 
 ## Several indexes on a table column
 
@@ -172,23 +184,35 @@ Use it to give a column another dictionary, to give a vector column another quan
 
 <SqlLogicTest id="reference/sql/statements/create-index/inverted_001" />
 
-The replacement can be on another table than the index it replaces; it requires ownership of both tables. The name must belong to an index: if it belongs to a table, view or sequence, the statement fails with `Existing object "name" is of type Table, trying to replace with type Index`. `OR REPLACE` and `IF NOT EXISTS` cannot be combined.
+The replacement can be on another table than the index it replaces; it requires ownership of both tables. The name must belong to an index: if it belongs to a table, view or sequence, the statement fails with `"name" is not an index`. `OR REPLACE` and `IF NOT EXISTS` cannot be combined.
 
 ## Concurrent changes
 
-The indexes of a table share its storage. A transaction that creates, replaces or drops an index of a table, or alters or drops the table, holds the table until it commits or rolls back. Meanwhile any such change from another transaction fails with `table "<name>" is being changed by another transaction`; retry it once the first transaction ends. Reads and writes of the table are not affected, except by the `ALTER TABLE` forms that rewrite or check its rows (see [Rewrites and concurrent changes](alter-table.md#rewrites-and-concurrent-changes)), and one transaction can make any number of these changes.
+The indexes of a table share its storage. A transaction holds the table until it commits or rolls back when it creates, replaces or drops an index of the table, adds or drops a column, a key or a foreign key, adds a `CHECK` constraint or `NOT NULL`, changes the type or the compression of a column, or drops the table. Meanwhile any such change from another transaction fails with `table "<name>" is being changed by another transaction` (SQLSTATE `40001`), and the detail of the error names the process that holds the table, as in [`pg_stat_activity`](../../system-catalogs/pg-catalog.md); retry it once the first transaction ends. Renames, defaults, options, `DROP NOT NULL`, dropping a `CHECK` constraint, `OWNER TO`, `SET SCHEMA`, `GRANT`, `REVOKE` and `COMMENT` don't hold the table: they work while another transaction builds an index, and of two that change the same object the first to commit wins. Reads and writes of the table are not affected, except by the `ALTER TABLE` forms that add a column or change its type (see [Rewrites and concurrent changes](alter-table.md#rewrites-and-concurrent-changes)), and one transaction can make any number of these changes.
 
 Writes to a table never wait for an index change, and `CREATE INDEX` and `CREATE OR REPLACE INDEX` on a table don't wait for the other transactions that wrote to it; they wait only for a commit of the table that is already under way. Rows another transaction still holds in memory are indexed when it commits. A transaction whose rows were already written to disk before the index existed, as a large `INSERT` does, fails at `COMMIT` with `could not serialize access due to concurrent update` (SQLSTATE `40001`), and so can a transaction whose `UPDATE` changed a column of the new index before the index existed; retry it.
 
 Other transactions write as if a `UNIQUE` index did not exist until it commits: `INSERT ... ON CONFLICT` doesn't take it as an arbiter, and their rows are not checked against it. Its `COMMIT` checks the rows other transactions committed meanwhile and fails with `could not create unique index "<name>"` (SQLSTATE `23505`) when one repeats a key. A transaction that commits after the index checks its rows against it and fails at `COMMIT` with `duplicate key value violates unique constraint "<name>"` (SQLSTATE `23505`) when one repeats a key.
 
-`CREATE INDEX` and `CREATE OR REPLACE INDEX` on a table also wait for the compactions already merging the table's segments to finish, and no other compaction of the table starts meanwhile. Until the statement returns, compaction, background or `VACUUM (COMPACT_TABLE)`, leaves the segments it rebuilds alone and merges only the segments written during it.
+`CREATE INDEX` and `CREATE OR REPLACE INDEX` on a table also wait for the compactions already merging segments that lack the index to finish. Until the statement returns, compaction, background or `VACUUM (COMPACT_TABLE)`, leaves the segments it still has to rebuild alone and merges only those that have the index, such as the segments written during it.
 
 The build goes through the table's existing segments a group of [`search_backfill_group_bytes`](../../settings.md#search-and-indexing) (1 GiB by default) at a time, and needs extra disk of at most about twice one group while it runs.
 
-The transaction that creates an index of a table can query with it as soon as `CREATE INDEX` returns; other transactions can once it commits. A `REPEATABLE READ` transaction whose snapshot predates writes of other transactions to the table keeps reading the table as of its snapshot, without the new index, until it commits: a query that needs the index, such as `@@` on the table's column, fails as it does on a table without the index, and a query of the index itself (`FROM <index_name>`) fails with `could not serialize access due to concurrent update`.
+The transaction that creates an index of a table can query with it as soon as `CREATE INDEX` returns; other transactions can once it commits. A `REPEATABLE READ` transaction whose snapshot predates writes of other transactions to the table keeps reading the table as of its snapshot, without the new index, until it commits: a query that needs the index, such as `@@` on the table's column, fails as it does on a table without the index, and a query of the index itself (`FROM <index_name>`) fails with `could not serialize access due to concurrent update`. When the index is `UNIQUE`, or another transaction writes to the table while the index is built, the next query of the table in this transaction fails with that error instead; retry the transaction.
 
 An inverted index on a view has storage of its own, so transactions can create, replace or drop different indexes of the same view at the same time.
+
+## `REINDEX`
+
+```sql
+REINDEX { INDEX | TABLE } [ CONCURRENTLY ] name
+```
+
+`REINDEX INDEX` builds an index again, and `REINDEX TABLE` every index of a table. An index over a view takes what the view returns at that moment, see [Refreshing the index](../../../search/views.md#refreshing-the-index).
+
+The indexes of a table always match its rows, so there the statement changes no result, and it is accepted for tools and scripts that run it. It reads and writes the segments of the table like a `CREATE INDEX` and takes the table [in the same way](#concurrent-changes). The index of a `PRIMARY KEY` or `UNIQUE` constraint needs no work, and for a table without any index the notice says `table "<name>" has no indexes to reindex`.
+
+`REINDEX` needs the `MAINTAIN` privilege on the table or view, or its ownership. It can run in a transaction block, except with `CONCURRENTLY`.
 
 <a id="examples-1"></a>
 <a id="parameters-1"></a>
@@ -204,7 +228,7 @@ Drop the index `title_idx`:
 
 | Name        | Description |
 | :---------- | :---------- |
-| `IF EXISTS` | Returns without an error when no index has the name. Without it, a missing index fails with `Index with name <name> does not exist!`. |
+| `IF EXISTS` | Returns without an error when no index has the name. Without it, a missing index fails with `index "<name>" does not exist`. |
 | `name`      | The name of the index to drop. |
 
 <RailroadDiagram source={RailroadSource} production="rrdiagram2" />

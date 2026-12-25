@@ -18,64 +18,73 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <iresearch/catalog/catalog_entry/database_entry.hpp>
-#include <iresearch/main/attached_database.hpp>
-
-#include "pg/catalog/engine/system_table.h"
 #include "pg/catalog/tables/tables.h"
-#include "pg/catalog/utils/acl.h"
+
+using sdb::catalog::DefaultPrivilegesDefinition;
+using sdb::catalog::Kind;
+using sdb::catalog::Object;
 
 namespace sdb::pg {
 namespace {
 
-char DefaultAclType(duckdb::CatalogType type) {
-  using enum duckdb::CatalogType;
-  if (type == SEQUENCE_ENTRY) {
-    return 'S';
+constexpr Kind kDefaultPrivileges[] = {Kind::DefaultPrivileges};
+
+constexpr SystemIndex kDefaultAclIndexes[] = {
+  {kPgDefaultAclSql["oid"], SystemLookup::Object},
+};
+
+char DefaultAclType(Kind kind) {
+  switch (kind) {
+    case Kind::Sequence:
+      return 'S';
+    case Kind::Function:
+      return 'f';
+    case Kind::Type:
+      return 'T';
+    case Kind::Schema:
+      return 'n';
+    default:
+      return 'r';
   }
-  if (type == MACRO_ENTRY) {
-    return 'f';
-  }
-  if (type == TYPE_ENTRY) {
-    return 'T';
-  }
-  if (type == SCHEMA_ENTRY) {
-    return 'n';
-  }
-  return 'r';
 }
+
+template<auto Field>
+constexpr auto kField = [](const Object& privileges) {
+  return privileges.As<DefaultPrivilegesDefinition>().*Field;
+};
 
 class PgDefaultAcl final : public SystemTableScan<kPgDefaultAclSql> {
  public:
   using SystemTableScan::SystemTableScan;
 
-  static constexpr std::tuple kSources{CatalogSetSource{
-    SystemCatalog::Cluster, duckdb::CatalogType::DATABASE_ENTRY, {}}};
+  static constexpr std::tuple kSources{CatalogSource{
+    .scope = SystemScope::Place,
+    .kinds = kDefaultPrivileges,
+    .indexes = kDefaultAclIndexes,
+  }};
 
-  static constexpr auto kDefaultAcl = Shape<kSql, const duckdb::DefaultAcl>(
-    Col<"oid">(&duckdb::DefaultAcl::oid),
-    Col<"defaclrole">(&duckdb::DefaultAcl::role),
-    Col<"defaclnamespace">(&duckdb::DefaultAcl::scope),
-    Col<"defaclobjtype">(
-      [](const auto& row) { return DefaultAclType(row.objtype); }),
-    Col<"defaclacl">(&duckdb::DefaultAcl::acl));
+  static constexpr auto kDefaultAcl = Shape<kSql, const Object>(
+    Col<"oid">(kOid),
+    Col<"defaclrole">(kField<&DefaultPrivilegesDefinition::role>),
+    Col<"defaclnamespace">(kField<&DefaultPrivilegesDefinition::schema>),
+    Col<"defaclobjtype">([](const auto& privileges) {
+      return DefaultAclType(
+        privileges.template As<DefaultPrivilegesDefinition>().objects);
+    }),
+    Col<"defaclacl">(
+      [](const auto& row) -> const auto& { return row.header.grants; }));
 
-  void Row(const duckdb::DatabaseEntry& database) {
-    if (database.oid != Database().GetAttached().oid) {
-      return;
+  void Row(const Object& object,
+           const DefaultPrivilegesDefinition& privileges) {
+    const auto& schema = View().Find(privileges.schema);
+    if (privileges.schema == 0 || (schema && Sees(*schema))) {
+      Emit<kDefaultAcl>(object);
     }
-    VisitDefaultAcls(Context(), database,
-                     [&](const duckdb::DefaultAcl& row,
-                         duckdb::optional_ptr<duckdb::CatalogEntry> schema) {
-                       if (!schema || Shows(*schema)) {
-                         Emit<kDefaultAcl>(row);
-                       }
-                     });
   }
 };
 
 }  // namespace
 
-SystemTable gPgDefaultAcl = SystemTableOf<PgDefaultAcl>();
+constinit const SystemTable gPgDefaultAcl = SystemTableOf<PgDefaultAcl>();
 
 }  // namespace sdb::pg

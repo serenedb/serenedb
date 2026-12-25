@@ -29,9 +29,8 @@ StringPrefixRule::StringPrefixRule(ExpressionRewriter &rewriter) : Rule(rewriter
 	op->policy = SetMatcher::Policy::UNORDERED;
 
 	auto func = std::make_unique<FunctionExpressionMatcher>();
-	static const case_insensitive_set_view_t slice_functions {"left", "array_slice", "list_slice", "substring",
-	                                                          "substr"};
-	func->function = std::make_unique<ManyFunctionMatcher>(&slice_functions);
+	static constexpr std::string_view kSliceFunctions[] {"left", "array_slice", "list_slice", "substring", "substr"};
+	func->function = std::make_unique<ManyFunctionMatcher>(kSliceFunctions);
 	func->type = std::make_unique<TypeMatcherId>(LogicalTypeId::VARCHAR);
 
 	func->matchers.push_back(std::make_unique<ExpressionMatcher>());
@@ -54,8 +53,8 @@ InstrPrefixRule::InstrPrefixRule(ExpressionRewriter &rewriter) : Rule(rewriter) 
 	op->policy = SetMatcher::Policy::UNORDERED;
 
 	auto func = std::make_unique<FunctionExpressionMatcher>();
-	static const case_insensitive_set_view_t position_functions {"instr", "position", "strpos"};
-	func->function = std::make_unique<ManyFunctionMatcher>(&position_functions);
+	static constexpr std::string_view kPositionFunctions[] {"instr", "position", "strpos"};
+	func->function = std::make_unique<ManyFunctionMatcher>(kPositionFunctions);
 	func->type = std::make_unique<TypeMatcherId>(LogicalTypeId::BIGINT);
 	func->matchers.push_back(std::make_unique<ExpressionMatcher>());
 	func->matchers.push_back(std::make_unique<ConstantExpressionMatcher>());

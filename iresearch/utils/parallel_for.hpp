@@ -34,7 +34,6 @@
 namespace duckdb {
 
 class ClientContext;
-class DatabaseInstance;
 
 }  // namespace duckdb
 namespace irs {
@@ -47,7 +46,7 @@ struct Workers {
 };
 
 Workers QueryWorkers(duckdb::ClientContext& context);
-Workers IoWorkers(duckdb::DatabaseInstance& db);
+Workers IoWorkers();
 
 template<typename Body>
 class ParallelForTask final : public duckdb::BaseExecutorTask {

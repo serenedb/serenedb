@@ -23,6 +23,7 @@ statement error
 DROP DATABASE MyDB;
 ----
 db error: ERROR: cannot drop the currently open database
+HINT: Choose another place with USE first.
 
 
 # Detaching with exact case should also be blocked
@@ -30,7 +31,8 @@ db error: ERROR: cannot drop the currently open database
 statement error
 DETACH MyDB;
 ----
-db error: ERROR: cannot detach database "mydb", use DROP DATABASE
+db error: ERROR: "mydb" is not attached to this session
+HINT: It is a database of the instance, use DROP DATABASE.
 
 
 # Switch back to the original default

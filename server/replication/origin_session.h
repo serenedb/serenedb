@@ -20,19 +20,23 @@
 
 #pragma once
 
-#include <cstdint>
-#include <iresearch/common/typedefs.hpp>
 #include <string>
+
+#include "catalog/object.h"
+#include "catalog/progress.h"
 
 namespace sdb::replication {
 
 struct OriginSession {
-  ~OriginSession();
+  ~OriginSession() {
+    if (holds) {
+      origin->RunningAs<catalog::Progress>().LetGo();
+    }
+  }
 
-  duckdb::idx_t origin;
+  catalog::ObjectPtr origin;
   std::string name;
-  int32_t pid;
-  bool owner;
+  bool holds;
 };
 
 }  // namespace sdb::replication

@@ -1,159 +1,208 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
 #include "iresearch/function/scalar_function.hpp"
-#include "iresearch/catalog/permissions.hpp"
+
+#include "iresearch/common/error_data.hpp"
 #include "iresearch/function/function_binder.hpp"
+#include "iresearch/main/client_context.hpp"
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
-#include "iresearch/execution/expression_executor.hpp"
-#include "iresearch/parser/parsed_expression.hpp"
 #include "iresearch/utils/down_cast.hpp"
+#include "iresearch/utils/pg/errcodes.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace duckdb {
 
-const RoleAccess &BindScalarFunctionInput::Role() const {
-	return binder ? binder->Role() : duckdb::Role(GetClientContext());
+Binder& BindScalarFunctionInput::GetBinder() const {
+  SDB_ENSURE(_binder, "function ", _bound_function.GetName(),
+             " can't be bound without a binder");
+  return *_binder;
 }
 
-std::unique_ptr<Expression> BucketRewrite::UnbucketCore(std::unique_ptr<Expression> bucket) const {
-	return Unbucket(std::move(bucket));
+LogicalType BindScalarFunctionInput::GetNamedType(std::string_view name) const {
+  return _binder ? _binder->GetNamedType(name)
+                 : TransformStringToLogicalType(name, GetClientContext());
 }
 
-FunctionUnbindInput::FunctionUnbindInput(const BoundFunctionExpression &expression_p,
-                                         std::vector<std::unique_ptr<ParsedExpression>> children_p)
-    : expression(expression_p), children(std::move(children_p)) {
+const sdb::catalog::RoleAccess& BindScalarFunctionInput::Role() const {
+  return _binder ? _binder->Role() : GetClientContext().Role();
 }
 
-FunctionUnbindInput::~FunctionUnbindInput() = default;
-
-void ThrowNonFallibleFunctionError(const Identifier &name, std::exception &ex) {
-	ErrorData error(ex);
-	if (!Exception::IsExecutionError(error.Type())) {
-		throw;
-	}
-	throw InternalException("Scalar function %s threw an execution error, but the function is not marked as "
-	                        "fallible - the function must call SetFallible(). Error: %s",
-	                        name, error.RawMessage());
+std::unique_ptr<Expression> BucketRewrite::UnbucketCore(
+  std::unique_ptr<Expression> bucket) const {
+  return Unbucket(std::move(bucket));
 }
 
-bool ScalarFunctionCallbacks::operator==(const ScalarFunctionCallbacks &rhs) const {
-	return bind == rhs.bind && init_local_state == rhs.init_local_state && statistics == rhs.statistics &&
-	       bind_lambda == rhs.bind_lambda && bind_expression == rhs.bind_expression &&
-	       get_modified_databases == rhs.get_modified_databases && serialize == rhs.serialize &&
-	       deserialize == rhs.deserialize && filter_prune == rhs.filter_prune && unbind == rhs.unbind &&
-	       bucket_rewrite == rhs.bucket_rewrite;
+void ThrowNonFallibleFunctionError(const Identifier& name,
+                                   const std::exception& ex) {
+  const ErrorData error{ex};
+  if (!Exception::IsExecutionError(error.Type())) {
+    throw;
+  }
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_INTERNAL_ERROR),
+    ERR_MSG("Scalar function ", name,
+            " threw an execution error, but the function is not marked as "
+            "fallible - the function must call SetFallible(). Error: ",
+            error.RawMessage()));
 }
 
-FunctionLocalState::~FunctionLocalState() = default;
-
-ScalarFunctionInfo::~ScalarFunctionInfo() = default;
-
-ScalarFunction::ScalarFunction(Identifier name, FunctionSignature sig, scalar_function_t function)
-    : SimpleFunction(std::move(name), std::move(sig)) {
-	SetFunctionCallback(std::move(function));
+bool ScalarFunctionCallbacks::operator==(
+  const ScalarFunctionCallbacks& other) const noexcept {
+  return bind == other.bind && init_local_state == other.init_local_state &&
+         statistics == other.statistics && bind_lambda == other.bind_lambda &&
+         bind_expression == other.bind_expression && unbind == other.unbind &&
+         serialize == other.serialize && deserialize == other.deserialize &&
+         filter_prune == other.filter_prune &&
+         bucket_rewrite == other.bucket_rewrite;
 }
 
-ScalarFunction::ScalarFunction(Identifier name, std::vector<LogicalType> arguments, LogicalType return_type,
-                               scalar_function_t function, bind_scalar_function_t bind,
-                               function_statistics_t statistics, init_local_state_t init_local_state,
-                               LogicalType varargs, FunctionStability side_effects, FunctionNullHandling null_handling,
-                               bind_lambda_function_t bind_lambda)
-    : SimpleFunction(std::move(name), std::move(arguments), std::move(return_type), std::move(varargs)) {
-	properties.stability = side_effects;
-	properties.null_handling = null_handling;
-
-	SetFunctionCallback(std::move(function));
-	callbacks.bind = bind;
-	callbacks.init_local_state = init_local_state;
-	callbacks.statistics = statistics;
-	callbacks.bind_lambda = bind_lambda;
+ScalarFunction::ScalarFunction(Identifier name, FunctionSignature signature,
+                               scalar_function_t function)
+  : SimpleFunction{std::move(name), std::move(signature)} {
+  callbacks.function = std::move(function);
 }
 
-ScalarFunction::ScalarFunction(std::vector<LogicalType> arguments, LogicalType return_type, scalar_function_t function,
-                               bind_scalar_function_t bind, function_statistics_t statistics,
-                               init_local_state_t init_local_state, LogicalType varargs, FunctionStability side_effects,
-                               FunctionNullHandling null_handling, bind_lambda_function_t bind_lambda)
-    : ScalarFunction(Identifier(), std::move(arguments), std::move(return_type), std::move(function), bind, statistics,
-                     init_local_state, std::move(varargs), side_effects, null_handling, bind_lambda) {
+ScalarFunction::ScalarFunction(
+  Identifier name, std::vector<LogicalType> arguments, LogicalType return_type,
+  scalar_function_t function, bind_scalar_function_t bind,
+  function_statistics_t statistics, init_local_state_t init_local_state,
+  LogicalType varargs, FunctionStability stability,
+  FunctionNullHandling null_handling, bind_lambda_function_t bind_lambda)
+  : ScalarFunction{
+      std::move(name),
+      FunctionSignature{std::move(arguments), std::move(return_type)},
+      std::move(function)} {
+  if (varargs.IsValid()) {
+    signature.AddArgs("args", varargs).AddKwargs("kwargs", std::move(varargs));
+  }
+  properties.stability = stability;
+  properties.null_handling = null_handling;
+  callbacks.bind = bind;
+  callbacks.init_local_state = init_local_state;
+  callbacks.statistics = statistics;
+  callbacks.bind_lambda = bind_lambda;
 }
 
-// (we take an initializer list to ensure that the function is not ambiguous with the other constructor)
-ScalarFunction::ScalarFunction(Identifier name, std::initializer_list<FunctionParameter> params,
-                               LogicalType return_type, scalar_function_t function, bind_scalar_function_t bind,
-                               function_statistics_t statistics, init_local_state_t init_local_state,
-                               LogicalType varargs, FunctionStability side_effects, FunctionNullHandling null_handling,
-                               bind_lambda_function_t bind_lambda)
-    : SimpleFunction(std::move(name), FunctionSignature(params, std::move(return_type))) {
-	if (varargs.id() != LogicalTypeId::INVALID) {
-		signature.AddArgs("args", varargs).AddKwargs("kwargs", std::move(varargs));
-	}
-	properties.stability = side_effects;
-	properties.null_handling = null_handling;
+ScalarFunction::ScalarFunction(
+  std::vector<LogicalType> arguments, LogicalType return_type,
+  scalar_function_t function, bind_scalar_function_t bind,
+  function_statistics_t statistics, init_local_state_t init_local_state,
+  LogicalType varargs, FunctionStability stability,
+  FunctionNullHandling null_handling, bind_lambda_function_t bind_lambda)
+  : ScalarFunction{Identifier{},
+                   std::move(arguments),
+                   std::move(return_type),
+                   std::move(function),
+                   bind,
+                   statistics,
+                   init_local_state,
+                   std::move(varargs),
+                   stability,
+                   null_handling,
+                   bind_lambda} {}
 
-	SetFunctionCallback(std::move(function));
-	callbacks.bind = bind;
-	callbacks.init_local_state = init_local_state;
-	callbacks.statistics = statistics;
-	callbacks.bind_lambda = bind_lambda;
+ScalarFunction::ScalarFunction(
+  Identifier name, std::initializer_list<FunctionParameter> parameters,
+  LogicalType return_type, scalar_function_t function,
+  bind_scalar_function_t bind, function_statistics_t statistics,
+  init_local_state_t init_local_state, LogicalType varargs,
+  FunctionStability stability, FunctionNullHandling null_handling,
+  bind_lambda_function_t bind_lambda)
+  : ScalarFunction{std::move(name),
+                   std::vector<LogicalType>{},
+                   LogicalTypeId::INVALID,
+                   std::move(function),
+                   bind,
+                   statistics,
+                   init_local_state,
+                   LogicalTypeId::INVALID,
+                   stability,
+                   null_handling,
+                   bind_lambda} {
+  signature = FunctionSignature{std::vector<FunctionParameter>{parameters},
+                                std::move(return_type)};
+  if (varargs.IsValid()) {
+    signature.AddArgs("args", varargs).AddKwargs("kwargs", std::move(varargs));
+  }
 }
 
-ScalarFunction::ScalarFunction(std::initializer_list<FunctionParameter> params, LogicalType return_type,
-                               scalar_function_t function, bind_scalar_function_t bind,
-                               function_statistics_t statistics, init_local_state_t init_local_state,
-                               LogicalType varargs, FunctionStability side_effects, FunctionNullHandling null_handling,
-                               bind_lambda_function_t bind_lambda)
-    : ScalarFunction(Identifier(), params, std::move(return_type), std::move(function), bind, statistics,
-                     init_local_state, std::move(varargs), side_effects, null_handling, bind_lambda) {
+ScalarFunction::ScalarFunction(
+  std::initializer_list<FunctionParameter> parameters, LogicalType return_type,
+  scalar_function_t function, bind_scalar_function_t bind,
+  function_statistics_t statistics, init_local_state_t init_local_state,
+  LogicalType varargs, FunctionStability stability,
+  FunctionNullHandling null_handling, bind_lambda_function_t bind_lambda)
+  : ScalarFunction{Identifier{},
+                   parameters,
+                   std::move(return_type),
+                   std::move(function),
+                   bind,
+                   statistics,
+                   init_local_state,
+                   std::move(varargs),
+                   stability,
+                   null_handling,
+                   bind_lambda} {}
+
+void ScalarFunction::NopFunction(DataChunk& input, ExpressionState&,
+                                 Vector& result) {
+  SDB_ASSERT(input.ColumnCount() >= 1);
+  result.Reference(input.data[0]);
 }
 
-void ScalarFunction::NopFunction(DataChunk &input, ExpressionState &state, Vector &result) {
-	D_ASSERT(input.ColumnCount() >= 1);
-	result.Reference(input.data[0]);
+std::unique_ptr<BoundFunctionExpression> ScalarFunction::Bind(
+  ClientContext& context, std::vector<std::unique_ptr<Expression>> arguments,
+  optional_ptr<Binder> binder) const {
+  const auto function_binder =
+    binder ? FunctionBinder{*binder} : FunctionBinder{context};
+  auto bound = function_binder.BindScalarFunction(*this, std::move(arguments));
+  SDB_ENSURE(bound->GetExpressionClass() == ExpressionClass::BOUND_FUNCTION,
+             "binding ", name, " gave no call");
+  return irs::utils::downCast<BoundFunctionExpression>(std::move(bound));
 }
 
-std::unique_ptr<BoundFunctionExpression> ScalarFunction::Bind(ClientContext &context,
-                                                         std::vector<std::unique_ptr<Expression>> arguments,
-                                                         optional_ptr<Binder> binder) const {
-	FunctionBinder func_binder(context);
-	auto expr = func_binder.BindScalarFunction(*this, std::move(arguments), binder);
+BoundScalarFunction::BoundScalarFunction(const ScalarFunction& function)
+  : BoundScalarFunction{std::make_shared<const ScalarFunction>(function)} {}
 
-	if (expr->GetExpressionClass() != ExpressionClass::BOUND_FUNCTION) {
-		throw InvalidInputException("BindScalarFunction did not return a BoundFunctionExpression");
-	}
-
-	return irs::utils::downCast<BoundFunctionExpression>(std::move(expr));
+BoundScalarFunction::BoundScalarFunction(
+  std::shared_ptr<const ScalarFunction> function)
+  : BaseScalarFunction{function->GetFunctionInfo().get()},
+    BoundSimpleFunction{*function},
+    _definition{std::move(function)},
+    _arg_properties{_definition->GetAllArgProperties()} {
+  properties = _definition->GetProperties();
+  callbacks = _definition->GetCallbacks();
 }
 
-BoundScalarFunction::BoundScalarFunction(const ScalarFunction &function)
-    // the function does not come from a function set - copy it into a definition of its own
-    : BoundScalarFunction(std::make_shared<ScalarFunction>(function)) {
+void BoundScalarFunction::SetDefinition(
+  std::shared_ptr<const ScalarFunction> definition) {
+  SDB_ASSERT(!function_info);
+  _definition = std::move(definition);
+  _arg_properties = _definition->GetAllArgProperties();
 }
 
-BoundScalarFunction::BoundScalarFunction(std::shared_ptr<const ScalarFunction> function_p)
-    : definition(std::move(function_p)) {
-	auto &function = *definition;
-	qualified_name = function.GetQualifiedName();
-	extra_info = function.extra_info;
-	return_type = function.GetReturnType();
-	callbacks = function.GetCallbacks();
-	properties = function.GetProperties();
-	function_info = function.GetFunctionInfo();
-	arg_props = function.GetAllArgProperties();
-
-	// Try to default bind the function, to fill in any missing information in the BoundScalarFunction (e.g. from the
-	// "bind" callback)
-	for (auto &param : function.GetSignature().GetParameters()) {
-		if (!param.IsVariadic()) {
-			arguments.push_back(param.GetType());
-		}
-	}
-	positional_arguments = arguments.size();
-	logical_arguments = arguments;
-	logical_return_type = return_type;
+bool BoundScalarFunction::operator==(const BoundScalarFunction& other) const {
+  return name == other.name && callbacks == other.callbacks &&
+         properties == other.properties && HasSameCall(other);
 }
 
-bool BoundScalarFunction::operator==(const BoundScalarFunction &rhs) const {
-	return callbacks == rhs.callbacks && properties == rhs.properties && GetName() == rhs.GetName() &&
-	       return_type == rhs.return_type && arguments == rhs.arguments &&
-	       positional_arguments == rhs.positional_arguments && named_arguments == rhs.named_arguments;
-}
-
-} // namespace duckdb
+}  // namespace duckdb

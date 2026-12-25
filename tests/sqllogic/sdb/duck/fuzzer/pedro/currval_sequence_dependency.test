@@ -10,8 +10,15 @@ foreach fun nextval currval
 statement ok
 CREATE SEQUENCE seq;
 
-statement ok
+# a CHECK is boolean in serened, as in PostgreSQL
+statement error
 CREATE TABLE t1(c1 INT, CHECK(${fun}('seq')));
+----
+db error: ERROR: argument of CHECK must be type boolean, not type bigint
+
+
+statement ok
+CREATE TABLE t1(c1 INT, CHECK(${fun}('seq') > 0));
 
 # serened names the CHECK constraint that depends on the sequence, as PostgreSQL does
 statement error

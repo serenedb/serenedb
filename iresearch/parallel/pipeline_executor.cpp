@@ -146,7 +146,7 @@ void PipelineExecutor::Reset() {
 	}
 
 	// Recreate intermediate operator states (finalized in previous execution)
-	// Keep intermediate_chunks — reuse their allocated memory
+	// Keep intermediate_chunks -- reuse their allocated memory
 	for (idx_t i = 0; i < pipeline.operators.size(); i++) {
 		auto &current_operator = pipeline.operators[i].get();
 		if (i < intermediate_states.size()) {
@@ -807,7 +807,7 @@ OperatorResultType PipelineExecutor::Execute(DataChunk &input, DataChunk &result
 				FinishProcessing(NumericCast<int32_t>(current_idx));
 				return OperatorResultType::FINISHED;
 			}
-			current_chunk.Verify(context.client.db);
+			current_chunk.Verify();
 		}
 
 		if (current_chunk.size() == 0) {
@@ -928,7 +928,7 @@ void PipelineExecutor::EndOperator(PhysicalOperator &op, optional_ptr<DataChunk>
 	context.thread.profiler.EndOperator(chunk);
 
 	if (chunk) {
-		chunk->Verify(context.client.db);
+		chunk->Verify();
 	}
 }
 

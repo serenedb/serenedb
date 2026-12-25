@@ -27,6 +27,7 @@ TEXT_TYPES = ("std::string", "Identifier")
 
 def norm_ws(value):
     value = re.sub(r"\s+", " ", value).strip()
+    value = re.sub(r" ?([&*]) ?", r" \1", value)
     value = re.sub(r"\(\s+", "(", value)
     return re.sub(r"\s+\)", ")", value)
 
@@ -41,10 +42,6 @@ class HandWrittenBody:
 
     def takes_parse_result(self):
         return re.fullmatch(r"PEGTransformer &\w*, ParseResult &\w*", self.parameters) is not None
-
-    def choice_type(self):
-        match = re.fullmatch(r"PEGTransformer &\w*, (?:const )?(.+?) ?&?\w*", self.parameters)
-        return match.group(1) if match else None
 
 
 def signature_start(text, match_start):
@@ -194,11 +191,28 @@ class TransformGenerator:
     def is_identifier(self, rule_name):
         return self.matcher_overrides.get(rule_name, {}).get("matcher") in IDENTIFIER_MATCHERS
 
+    def alternative_type(self, alternative):
+        if isinstance(alternative, LiteralNode):
+            return "std::string"
+        if isinstance(alternative, ReferenceNode):
+            return self.result_type(alternative.name)
+        raise UnsupportedRule("has an alternative that is not a rule and needs a hand-written transform")
+
+    def choice_type(self, ast):
+        types = {self.alternative_type(alternative) for alternative in ast.alternatives}
+        if types <= set(TEXT_TYPES):
+            return "std::string" if "std::string" in types else "Identifier"
+        if len(types) != 1:
+            raise UnsupportedRule(f"has alternatives of several types: {', '.join(sorted(types))}")
+        return types.pop()
+
     def generate_choice(self, rule_name, cpp_type, ast, body):
         if body:
             argument = "GetChoiceResult(parse_result)"
             if not body.takes_parse_result():
-                argument = f"transformer.Transform<{body.choice_type()}>({argument})"
+                argument = f"transformer.Transform<{self.choice_type(ast)}>({argument})"
+                if self.rule_types[rule_name].pass_tokens:
+                    argument += ", transformer.TokensOf(parse_result)"
             return self.add_function(
                 rule_name,
                 "ParseResult &parse_result",
@@ -209,12 +223,7 @@ class TransformGenerator:
             if isinstance(alternative, ReferenceNode) and alternative.name in self.syntax_only_rules:
                 transform = "TransformChoiceIfAny"
                 continue
-            if isinstance(alternative, LiteralNode):
-                alternative_type = "std::string"
-            elif isinstance(alternative, ReferenceNode):
-                alternative_type = self.result_type(alternative.name)
-            else:
-                raise UnsupportedRule("has an alternative that is not a rule and needs a hand-written transform")
+            alternative_type = self.alternative_type(alternative)
             if alternative_type != cpp_type and not (alternative_type in TEXT_TYPES and cpp_type in TEXT_TYPES):
                 raise UnsupportedRule("has an alternative of another type and needs a hand-written transform")
         if transform == "TransformChoice":
@@ -256,8 +265,8 @@ class TransformGenerator:
             else:
                 lines.append(f"auto {arg.var_name} = {self.value_expr(arg.value)};")
             call_args.append(f"std::move({arg.var_name})")
-        if info.pass_location:
-            call_args.append("transformer.GetLocation(parse_result).GetOffset()")
+        if info.pass_tokens:
+            call_args.append("transformer.TokensOf(parse_result)")
         lines.append(f"return PEGTransformerFactory::Transform{rule_name}({', '.join(call_args)});")
         return self.add_function(rule_name, "ParseResult &parse_result", lines)
 
@@ -310,12 +319,11 @@ def matcher_override_expr(rule_name, override):
     suggestion = override.get("suggestion")
     if matcher == "identifier" and suggestion:
         state = f"SuggestionState::{suggestion}"
-        takes_path = "true" if suggestion == "SUGGEST_TABLE_NAME" else "false"
-        return f"std::make_unique<IdentifierMatcher>({state}, keyword_helper.GetIdentifierMask({state}), {takes_path})"
+        return f"std::make_unique<IdentifierMatcher>({state}, keyword_helper.GetIdentifierMask({state}))"
     if matcher == "reserved_identifier" and suggestion:
-        return f"std::make_unique<IdentifierMatcher>(SuggestionState::{suggestion}, ~keyword_categories_t(), false)"
+        return f"std::make_unique<IdentifierMatcher>(SuggestionState::{suggestion}, ~keyword_categories_t())"
     if matcher == "identifier_string":
-        return "std::make_unique<IdentifierMatcher>(SuggestionState::SUGGEST_VARIABLE, ~keyword_categories_t(), false)"
+        return "std::make_unique<IdentifierMatcher>(SuggestionState::SUGGEST_VARIABLE, ~keyword_categories_t())"
     if matcher == "number_literal":
         return "std::make_unique<NumberLiteralMatcher>()"
     if matcher == "string_literal":

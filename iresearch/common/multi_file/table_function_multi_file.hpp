@@ -11,6 +11,7 @@
 #include "iresearch/common/atomic.hpp"
 #include "iresearch/common/multi_file/multi_file_adaptive_filter_cache.hpp"
 #include "iresearch/common/multi_file/multi_file_reader.hpp"
+#include "iresearch/common/name_lookup.hpp"
 #include "iresearch/formats/copy_from.hpp"
 #include "iresearch/function/copy_function.hpp"
 #include "iresearch/parallel/scan_read_ahead.hpp"

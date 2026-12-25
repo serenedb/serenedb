@@ -27,7 +27,7 @@
 #include <iresearch/common/type_visitor.hpp>
 #include <iresearch/common/vector/string_vector.hpp>
 #include <iresearch/main/client_context.hpp>
-#include <iresearch/main/database.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/storage/block.hpp>
 #include <iresearch/storage/buffer/block_handle.hpp>
 #include <iresearch/storage/external_file_cache/external_file_cache.hpp>
@@ -76,26 +76,23 @@ bool StreamsFrames(const duckdb::LogicalType& type) {
   });
 }
 
-ReadContext::ReadContext(duckdb::DatabaseInstance& db)
-  : BlockManager{db, DEFAULT_BLOCK_ALLOC_SIZE, 0}, _cache{db} {}
+ReadContext::ReadContext()
+  : BlockManager{DEFAULT_BLOCK_ALLOC_SIZE, 0},
+    _cache{Runtime::Get().Objects()} {}
 
 ReadContext::ReadContext(const SegmentReader& reader, bool random_access)
-  : ReadContext{reader.Database()} {
+  : ReadContext{} {
   ResetFile(reader.File());
   _random_access = random_access;
 }
 
-ReadContext::ReadContext(duckdb::DatabaseInstance& db,
-                         const duckdb::InputFile* file)
-  : ReadContext{db} {
+ReadContext::ReadContext(const duckdb::InputFile* file) : ReadContext{} {
   ResetFile(file);
 }
 
 ReadContext::~ReadContext() = default;
 
 void ReadContext::Reset(const SegmentReader& reader) {
-  SDB_ASSERT(_db == &reader.Database(),
-             "ReadContext::Reset: Database mismatch");
   ResetFile(reader.File());
 }
 
@@ -193,7 +190,7 @@ std::unique_ptr<duckdb::Block> ReadContext::CreateBlock(
   if (Wraps(offset, size)) {
     pinned = File()->Pin(offset, size);
   } else if (_mapping) {
-    pinned = duckdb::ExternalFileCache::AllocateUncached(*_db, size);
+    pinned = duckdb::ExternalFileCache::AllocateUncached(size);
     std::memcpy(pinned.GetDataMutable(), File()->Data() + offset, size);
   } else {
     pinned = File()->PinCopy(offset, size);

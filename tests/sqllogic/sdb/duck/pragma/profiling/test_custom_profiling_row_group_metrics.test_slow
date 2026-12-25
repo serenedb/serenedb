@@ -59,7 +59,7 @@ statement ok
 PRAGMA disable_profiling;
 
 statement ok
-CREATE VIEW operator_metrics AS
+CREATE MACRO operator_metrics() AS TABLE
 WITH RECURSIVE ops(op) AS (
     SELECT unnest(operator)::JSON AS op FROM '${__TEST_DIR__}/profiling_output.json'
     UNION ALL
@@ -72,20 +72,20 @@ FROM ops
 WHERE op->>'type' = 'TABLE_SCAN';
 
 statement ok
-CREATE VIEW cumulative_metrics AS
+CREATE MACRO cumulative_metrics() AS TABLE
 SELECT query.total_row_groups_scanned::BIGINT AS scanned,
        query.total_row_groups_to_scan::BIGINT AS total
 FROM '${__TEST_DIR__}/profiling_output.json';
 
 # serened's table scan reports no total_row_groups_to_scan: https://github.com/serenedb/serenedb/issues/3718
 query
-SELECT * FROM operator_metrics WHERE operator_type = 'TABLE_SCAN';
+SELECT * FROM operator_metrics() WHERE operator_type = 'TABLE_SCAN';
 ----
 TABLE_SCAN	4	0
 
 # serened's table scan reports no total_row_groups_to_scan: https://github.com/serenedb/serenedb/issues/3718
 query
-SELECT * FROM cumulative_metrics;
+SELECT * FROM cumulative_metrics();
 ----
 4	0
 
@@ -108,13 +108,13 @@ PRAGMA disable_profiling;
 
 # serened's table scan reports no total_row_groups_to_scan: https://github.com/serenedb/serenedb/issues/3718
 query
-SELECT * FROM operator_metrics WHERE operator_type = 'TABLE_SCAN';
+SELECT * FROM operator_metrics() WHERE operator_type = 'TABLE_SCAN';
 ----
 TABLE_SCAN	1	0
 
 # serened's table scan reports no total_row_groups_to_scan: https://github.com/serenedb/serenedb/issues/3718
 query
-SELECT * FROM cumulative_metrics;
+SELECT * FROM cumulative_metrics();
 ----
 1	0
 
@@ -140,13 +140,13 @@ PRAGMA disable_profiling;
 
 # serened's scan with an index filter still claims each of the table's row groups, and reports no total_row_groups_to_scan: https://github.com/serenedb/serenedb/issues/3718
 query
-SELECT * FROM operator_metrics WHERE operator_type = 'TABLE_SCAN';
+SELECT * FROM operator_metrics() WHERE operator_type = 'TABLE_SCAN';
 ----
 TABLE_SCAN	4	0
 
 # serened's scan with an index filter still claims each of the table's row groups, and reports no total_row_groups_to_scan: https://github.com/serenedb/serenedb/issues/3718
 query
-SELECT * FROM cumulative_metrics;
+SELECT * FROM cumulative_metrics();
 ----
 4	0
 
@@ -172,13 +172,13 @@ PRAGMA disable_profiling;
 
 # serened writes no profile for a count(*) it answers from table statistics, so this reads the profile an earlier query wrote: https://github.com/serenedb/serenedb/issues/3718
 query
-SELECT * FROM operator_metrics WHERE operator_type = 'TABLE_SCAN';
+SELECT * FROM operator_metrics() WHERE operator_type = 'TABLE_SCAN';
 ----
 TABLE_SCAN	4	0
 
 # serened writes no profile for a count(*) it answers from table statistics, so this reads the profile an earlier query wrote: https://github.com/serenedb/serenedb/issues/3718
 query
-SELECT * FROM cumulative_metrics;
+SELECT * FROM cumulative_metrics();
 ----
 4	0
 
@@ -201,13 +201,13 @@ PRAGMA disable_profiling;
 
 # serened writes no profile for a count(*) it answers from table statistics, so this reads the profile an earlier query wrote: https://github.com/serenedb/serenedb/issues/3718
 query
-SELECT * FROM operator_metrics WHERE operator_type = 'TABLE_SCAN';
+SELECT * FROM operator_metrics() WHERE operator_type = 'TABLE_SCAN';
 ----
 TABLE_SCAN	4	0
 
 # serened writes no profile for a count(*) it answers from table statistics, so this reads the profile an earlier query wrote: https://github.com/serenedb/serenedb/issues/3718
 query
-SELECT * FROM cumulative_metrics;
+SELECT * FROM cumulative_metrics();
 ----
 4	0
 
@@ -230,13 +230,13 @@ PRAGMA disable_profiling;
 
 # serened writes no profile for a count(*) it answers from table statistics, so this reads the profile an earlier query wrote: https://github.com/serenedb/serenedb/issues/3718
 query
-SELECT * FROM operator_metrics WHERE operator_type = 'TABLE_SCAN';
+SELECT * FROM operator_metrics() WHERE operator_type = 'TABLE_SCAN';
 ----
 TABLE_SCAN	4	0
 
 # serened writes no profile for a count(*) it answers from table statistics, so this reads the profile an earlier query wrote: https://github.com/serenedb/serenedb/issues/3718
 query
-SELECT * FROM cumulative_metrics;
+SELECT * FROM cumulative_metrics();
 ----
 4	0
 
@@ -262,13 +262,13 @@ PRAGMA disable_profiling;
 
 # serened writes no profile for a count(*) it answers from table statistics, so this reads the profile an earlier query wrote: https://github.com/serenedb/serenedb/issues/3718
 query
-SELECT * FROM operator_metrics WHERE operator_type = 'TABLE_SCAN';
+SELECT * FROM operator_metrics() WHERE operator_type = 'TABLE_SCAN';
 ----
 TABLE_SCAN	4	0
 
 # serened writes no profile for a count(*) it answers from table statistics, so this reads the profile an earlier query wrote: https://github.com/serenedb/serenedb/issues/3718
 query
-SELECT * FROM cumulative_metrics;
+SELECT * FROM cumulative_metrics();
 ----
 4	0
 
@@ -291,13 +291,13 @@ PRAGMA disable_profiling;
 
 # serened's table scan reports no total_row_groups_to_scan: https://github.com/serenedb/serenedb/issues/3718
 query
-SELECT * FROM operator_metrics WHERE operator_type = 'TABLE_SCAN';
+SELECT * FROM operator_metrics() WHERE operator_type = 'TABLE_SCAN';
 ----
 TABLE_SCAN	1	0
 
 # serened's table scan reports no total_row_groups_to_scan: https://github.com/serenedb/serenedb/issues/3718
 query
-SELECT * FROM cumulative_metrics;
+SELECT * FROM cumulative_metrics();
 ----
 1	0
 
@@ -320,7 +320,7 @@ PRAGMA disable_profiling;
 
 # serened's table scan reports no total_row_groups_to_scan: https://github.com/serenedb/serenedb/issues/3718
 query
-SELECT * FROM operator_metrics WHERE operator_type = 'TABLE_SCAN' ORDER BY total;
+SELECT * FROM operator_metrics() WHERE operator_type = 'TABLE_SCAN' ORDER BY total;
 ----
 TABLE_SCAN	1	0
 TABLE_SCAN	1	0
@@ -328,14 +328,14 @@ TABLE_SCAN	1	0
 # serened's table scan reports no total_row_groups_to_scan: https://github.com/serenedb/serenedb/issues/3718
 query
 SELECT sum(scanned)::BIGINT, sum(total)::BIGINT
-FROM operator_metrics
+FROM operator_metrics()
 WHERE operator_type = 'TABLE_SCAN';
 ----
 2	0
 
 # serened's table scan reports no total_row_groups_to_scan: https://github.com/serenedb/serenedb/issues/3718
 query
-SELECT * FROM cumulative_metrics;
+SELECT * FROM cumulative_metrics();
 ----
 2	0
 
@@ -358,7 +358,7 @@ PRAGMA disable_profiling;
 
 # serened's table scan reports no total_row_groups_to_scan: https://github.com/serenedb/serenedb/issues/3718
 query
-SELECT * FROM operator_metrics WHERE operator_type = 'TABLE_SCAN' ORDER BY scanned, total;
+SELECT * FROM operator_metrics() WHERE operator_type = 'TABLE_SCAN' ORDER BY scanned, total;
 ----
 TABLE_SCAN	1	0
 TABLE_SCAN	1	0
@@ -366,14 +366,14 @@ TABLE_SCAN	1	0
 # serened's table scan reports no total_row_groups_to_scan: https://github.com/serenedb/serenedb/issues/3718
 query
 SELECT sum(scanned)::BIGINT, sum(total)::BIGINT
-FROM operator_metrics
+FROM operator_metrics()
 WHERE operator_type = 'TABLE_SCAN';
 ----
 2	0
 
 # serened's table scan reports no total_row_groups_to_scan: https://github.com/serenedb/serenedb/issues/3718
 query
-SELECT * FROM cumulative_metrics;
+SELECT * FROM cumulative_metrics();
 ----
 2	0
 
@@ -402,13 +402,13 @@ PRAGMA disable_profiling;
 
 # serened's table scan reports no total_row_groups_to_scan: https://github.com/serenedb/serenedb/issues/3718
 query
-SELECT * FROM operator_metrics WHERE operator_type = 'TABLE_SCAN';
+SELECT * FROM operator_metrics() WHERE operator_type = 'TABLE_SCAN';
 ----
 TABLE_SCAN	4	0
 
 # serened's table scan reports no total_row_groups_to_scan: https://github.com/serenedb/serenedb/issues/3718
 query
-SELECT * FROM cumulative_metrics;
+SELECT * FROM cumulative_metrics();
 ----
 4	0
 
@@ -433,7 +433,7 @@ statement ok
 PRAGMA disable_profiling;
 
 statement ok
-CREATE VIEW row_groups_scanned_operator_metrics AS
+CREATE MACRO row_groups_scanned_operator_metrics() AS TABLE
 WITH RECURSIVE ops(op) AS (
     SELECT unnest(operator)::JSON AS op FROM '${__TEST_DIR__}/profiling_output.json'
     UNION ALL
@@ -447,7 +447,7 @@ WHERE op->>'type' = 'TABLE_SCAN';
 
 # serened's table scan reports no total_row_groups_to_scan: https://github.com/serenedb/serenedb/issues/3718
 query
-SELECT * FROM row_groups_scanned_operator_metrics WHERE operator_type = 'TABLE_SCAN';
+SELECT * FROM row_groups_scanned_operator_metrics() WHERE operator_type = 'TABLE_SCAN';
 ----
 TABLE_SCAN	1	0
 
@@ -470,7 +470,7 @@ PRAGMA disable_profiling;
 
 # serened's table scan reports no total_row_groups_to_scan: https://github.com/serenedb/serenedb/issues/3718
 query
-SELECT * FROM cumulative_metrics;
+SELECT * FROM cumulative_metrics();
 ----
 1	0
 
@@ -506,13 +506,13 @@ PRAGMA disable_profiling;
 
 # serened counts one row group where DuckDB counts a committed one and one the transaction added, and reports no total_row_groups_to_scan: https://github.com/serenedb/serenedb/issues/3718
 query
-SELECT * FROM operator_metrics WHERE operator_type = 'TABLE_SCAN';
+SELECT * FROM operator_metrics() WHERE operator_type = 'TABLE_SCAN';
 ----
 TABLE_SCAN	1	0
 
 # serened counts one row group where DuckDB counts a committed one and one the transaction added, and reports no total_row_groups_to_scan: https://github.com/serenedb/serenedb/issues/3718
 query
-SELECT * FROM cumulative_metrics;
+SELECT * FROM cumulative_metrics();
 ----
 1	0
 
@@ -557,13 +557,13 @@ PRAGMA disable_profiling;
 
 # serened writes no profile for a count(*) it answers from table statistics, so this reads the profile an earlier query wrote: https://github.com/serenedb/serenedb/issues/3718
 query
-SELECT * FROM operator_metrics WHERE operator_type = 'TABLE_SCAN';
+SELECT * FROM operator_metrics() WHERE operator_type = 'TABLE_SCAN';
 ----
 TABLE_SCAN	1	0
 
 # serened writes no profile for a count(*) it answers from table statistics, so this reads the profile an earlier query wrote: https://github.com/serenedb/serenedb/issues/3718
 query
-SELECT * FROM cumulative_metrics;
+SELECT * FROM cumulative_metrics();
 ----
 1	0
 
@@ -607,13 +607,13 @@ PRAGMA disable_profiling;
 
 # serened writes no profile for a count(*) it answers from table statistics, so this reads the profile an earlier query wrote: https://github.com/serenedb/serenedb/issues/3718
 query
-SELECT * FROM operator_metrics WHERE operator_type = 'TABLE_SCAN';
+SELECT * FROM operator_metrics() WHERE operator_type = 'TABLE_SCAN';
 ----
 TABLE_SCAN	1	0
 
 # serened writes no profile for a count(*) it answers from table statistics, so this reads the profile an earlier query wrote: https://github.com/serenedb/serenedb/issues/3718
 query
-SELECT * FROM cumulative_metrics;
+SELECT * FROM cumulative_metrics();
 ----
 1	0
 

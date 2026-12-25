@@ -29,12 +29,12 @@
 #include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/static_strings.hpp>
+#include <iresearch/utils/timeout.hpp>
 #include <memory>
 #include <string>
 #include <string_view>
 
-#include "catalog/catalog.h"
-#include "catalog/cluster.h"
+#include "catalog/transactions.h"
 #include "network/http/auth.h"
 #include "network/http/router.h"
 #include "network/http/routes.h"
@@ -64,12 +64,12 @@ void SetTimeouts() {
     gHttpHeaderTimeout = timeout;
   }
   if (const auto timeout =
-        absl::ToChronoMilliseconds(absl::GetFlag(FLAGS_idle_session_timeout));
+        irs::BoundedTimeout(absl::GetFlag(FLAGS_idle_session_timeout));
       timeout > kOff) {
     gHttpKeepAliveTimeout = timeout;
   }
   if (const auto timeout =
-        absl::ToChronoMilliseconds(absl::GetFlag(FLAGS_http_body_timeout));
+        irs::BoundedTimeout(absl::GetFlag(FLAGS_http_body_timeout));
       timeout > kOff) {
     gHttpBodyTimeout = timeout;
   }
@@ -158,7 +158,6 @@ class HttpListener final : public AcceptorBase {
     const auto& options = HttpOptions(spec);
     http::AddRoutes(_router, options.apis);
     _deps.tls = _tls.get();
-    _deps.credentials = context.credentials;
     _deps.active = &context.active;
     _deps.max_connections =
       spec.max_connections.value_or(context.max_connections);
@@ -204,8 +203,8 @@ std::unique_ptr<AcceptorBase> ListenHttp(const ListenContext& context,
       api->start(spec);
     }
   }
-  if (!catalog::ReadEntry<duckdb::DatabaseEntry>(
-        database, [](const duckdb::DatabaseEntry&) {})) {
+  if (catalog::FindDatabase(*catalog::Transactions::Get().Published(),
+                            database) == 0) {
     SDB_FATAL(GENERAL, "endpoint '", spec.url, "': database '", database,
               "' does not exist");
   }

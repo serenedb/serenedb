@@ -68,7 +68,7 @@ COPY test TO 's3://test-bucket-public/${__DATABASE__}/root-dir/test_${url_style}
 
 # vhost style access
 query
-SELECT i FROM "http://test-bucket-public.${MINIO_HOST}:${MINIO_PORT}/test-bucket-public/${__DATABASE__}/root-dir/test_${url_style}_url_style.parquet" ORDER BY i LIMIT 3
+SELECT i FROM 'http://test-bucket-public.${MINIO_HOST}:${MINIO_PORT}/test-bucket-public/${__DATABASE__}/root-dir/test_${url_style}_url_style.parquet' ORDER BY i LIMIT 3
 ----
 i
 0
@@ -77,7 +77,7 @@ i
 
 # path style access
 query
-SELECT i FROM "http://${MINIO_HOST}:${MINIO_PORT}/test-bucket-public/${__DATABASE__}/root-dir/test_${url_style}_url_style.parquet" ORDER BY i LIMIT 3
+SELECT i FROM 'http://${MINIO_HOST}:${MINIO_PORT}/test-bucket-public/${__DATABASE__}/root-dir/test_${url_style}_url_style.parquet' ORDER BY i LIMIT 3
 ----
 i
 0
@@ -92,7 +92,7 @@ statement ok
 SET s3_access_key_id='';
 
 query
-SELECT i FROM "s3://test-bucket-public/${__DATABASE__}/root-dir/test_${url_style}_url_style.parquet" ORDER BY i LIMIT 3
+SELECT i FROM 's3://test-bucket-public/${__DATABASE__}/root-dir/test_${url_style}_url_style.parquet' ORDER BY i LIMIT 3
 ----
 i
 0
@@ -121,7 +121,7 @@ statement ok
 COPY test TO 's3://test-bucket-public/${__DATABASE__}/root-dir/test_default_url_style.parquet';
 
 query
-SELECT i FROM "http://test-bucket-public.${MINIO_HOST}:${MINIO_PORT}/test-bucket-public/${__DATABASE__}/root-dir/test_default_url_style.parquet" ORDER BY i LIMIT 3
+SELECT i FROM 'http://test-bucket-public.${MINIO_HOST}:${MINIO_PORT}/test-bucket-public/${__DATABASE__}/root-dir/test_default_url_style.parquet' ORDER BY i LIMIT 3
 ----
 i
 0
@@ -137,14 +137,14 @@ SET s3_url_style='path';
 
 # 404
 statement error 404 Not Found
-SELECT i FROM "http://test-bucket-public.${MINIO_HOST}:${MINIO_PORT}/test-bucket-public/${__DATABASE__}/root-dir/non-existent-file-ljaslkjdas.parquet" ORDER BY i LIMIT 3
+SELECT i FROM 'http://test-bucket-public.${MINIO_HOST}:${MINIO_PORT}/test-bucket-public/${__DATABASE__}/root-dir/non-existent-file-ljaslkjdas.parquet' ORDER BY i LIMIT 3
 
 statement ok
 SET GLOBAL http_proxy = '';
 
 # Connection error
 statement error
-SELECT i FROM "http://127.0.0.1:1/root-dir/non-existent-file-ljaslkjdas.parquet" ORDER BY i LIMIT 3
+SELECT i FROM 'http://127.0.0.1:1/root-dir/non-existent-file-ljaslkjdas.parquet' ORDER BY i LIMIT 3
 ----
 db error: ERROR: Failed to connect to 127.0.0.1 port 1: <slt:ignore> error for HTTP HEAD to 'http://127.0.0.1:1/root-dir/non-existent-file-ljaslkjdas.parquet'
 

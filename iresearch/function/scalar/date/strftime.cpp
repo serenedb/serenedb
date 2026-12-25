@@ -16,13 +16,6 @@ namespace duckdb {
 StrpTimeFormat::StrpTimeFormat() {
 }
 
-StrpTimeFormat::StrpTimeFormat(const std::string &format_string) {
-	if (format_string.empty()) {
-		return;
-	}
-	StrTimeFormat::ParseFormatSpecifier(format_string, *this);
-}
-
 namespace {
 
 struct StrfTimeBindData : public FunctionData {

@@ -2,6 +2,7 @@
 #include "iresearch/parallel/interrupt_listeners.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/main/client_context.hpp"
+#include "catalog/plan_uses.h"
 
 #include <absl/cleanup/cleanup.h>
 
@@ -104,6 +105,9 @@ TaskExecutor::TaskExecutor(ClientContext &context_p, TaskSchedulerType type_p)
       type(type_p == TaskSchedulerType::ASYNC ? TaskScheduler::QueryAsyncPool(context_p) : type_p),
       token(scheduler.CreateProducer(context_p.GetSchedulerAccount())) {
 	context = context_p;
+	if (context_p.uses) {
+		context_p.uses->ReadsElsewhere();
+	}
 }
 
 TaskExecutor::~TaskExecutor() {

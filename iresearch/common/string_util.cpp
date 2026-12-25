@@ -387,15 +387,6 @@ bool StringUtil::CILessThan(std::string_view s1, std::string_view s2) {
 	return r != 0 ? r < 0 : s1.size() < s2.size();
 }
 
-idx_t StringUtil::CIFind(const std::vector<Identifier> &vector, const Identifier &search_string) {
-	for (idx_t i = 0; i < vector.size(); i++) {
-		if (vector[i] == search_string) {
-			return i;
-		}
-	}
-	return DConstants::INVALID_INDEX;
-}
-
 std::vector<std::string> StringUtil::Split(std::string_view str, char delimiter) {
 	std::vector<std::string> result = absl::StrSplit(str, delimiter);
 	// getline semantics: interior empty fields are kept, but an empty input yields no field at all and a
@@ -473,20 +464,16 @@ std::vector<std::string> StringUtil::TopNLevenshtein(const std::vector<std::stri
 	return TopNStrings(scores, n, threshold);
 }
 
-std::vector<std::string> StringUtil::TopNJaroWinkler(const std::vector<std::string> &strings, const Identifier &target, idx_t n,
-                                           double threshold) {
-	return TopNJaroWinkler(strings, absl::AsciiStrToLower(target.GetIdentifierName()), n, threshold);
-}
-
 std::vector<std::string> StringUtil::TopNJaroWinkler(const std::vector<std::string> &strings, std::string_view target, idx_t n,
                                            double threshold) {
+	const auto lower_target = absl::AsciiStrToLower(target);
 	std::vector<std::pair<std::string, double>> scores;
 	scores.reserve(strings.size());
 	double best = 0;
 	for (const std::string_view str : strings) {
 		const double cutoff = std::min(best, threshold);
-		const double score =
-		    irs::JaroSimilarity(irs::JaroMetric::JaroWinkler, irs::TextUnit::Character, str, target, cutoff);
+		const double score = irs::JaroSimilarity(irs::JaroMetric::JaroWinkler, irs::TextUnit::Character,
+		                                         absl::AsciiStrToLower(str), lower_target, cutoff);
 		if (score >= cutoff) {
 			scores.emplace_back(str, score);
 			best = std::max(best, score);

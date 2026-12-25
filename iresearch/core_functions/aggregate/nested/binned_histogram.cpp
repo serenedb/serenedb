@@ -167,7 +167,7 @@ void HistogramBinUpdateFunction(Vector inputs[], AggregateInputData &aggr_input,
 }
 
 bool SupportsOtherBucket(const LogicalType &type) {
-	if (type.HasAlias()) {
+	if (type.Base().IsNamed()) {
 		return false;
 	}
 	switch (type.id()) {

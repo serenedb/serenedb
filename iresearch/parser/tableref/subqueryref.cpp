@@ -7,7 +7,7 @@
 namespace duckdb {
 
 std::string SubqueryRef::ToString() const {
-	return BaseToString(absl::StrCat("(", subquery->ToString(), ")"), column_name_alias);
+	return BaseToString(absl::StrCat(lateral ? "LATERAL (" : "(", subquery->ToString(), ")"), column_name_alias);
 }
 
 SubqueryRef::SubqueryRef() : TableRef(TableReferenceType::SUBQUERY) {
@@ -23,12 +23,12 @@ bool SubqueryRef::Equals(const TableRef &other_p) const {
 		return false;
 	}
 	auto &other = other_p.Cast<SubqueryRef>();
-	return subquery->Equals(*other.subquery);
+	return lateral == other.lateral && subquery->Equals(*other.subquery);
 }
 
 std::unique_ptr<TableRef> SubqueryRef::Copy() {
 	auto copy = std::make_unique<SubqueryRef>(irs::utils::downCast<SelectStatement>(subquery->Copy()), alias);
-	copy->column_name_alias = column_name_alias;
+	copy->lateral = lateral;
 	CopyProperties(*copy);
 	return std::move(copy);
 }

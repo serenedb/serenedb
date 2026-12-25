@@ -8,6 +8,10 @@ struct RepeatFunctionData : public TableFunctionData {
 	RepeatFunctionData(Value value, idx_t target_count) : value(std::move(value)), target_count(target_count) {
 	}
 
+	std::unique_ptr<FunctionData> Copy() const final {
+		return std::make_unique<RepeatFunctionData>(*this);
+	}
+
 	Value value;
 	idx_t target_count;
 };

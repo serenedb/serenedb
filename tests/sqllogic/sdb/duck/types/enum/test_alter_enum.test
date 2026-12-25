@@ -84,5 +84,4 @@ VARCHAR
 statement error
 ALTER TABLE person ALTER name TYPE bogus_name
 ----
-db error: ERROR: Type with name bogus_name does not exist!
-Did you mean "bignum"?
+db error: ERROR: type "bogus_name" does not exist<slt:ignore>

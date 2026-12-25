@@ -20,7 +20,7 @@
 
 #include <absl/strings/str_cat.h>
 
-#include <iresearch/parser/parsed_data/alter_table_info.hpp>
+#include <iresearch/parser/parsed_data/alter_info.hpp>
 #include <iresearch/parser/parsed_data/create_tablespace_info.hpp>
 #include <iresearch/parser/parser.hpp>
 #include <iresearch/parser/statement/alter_statement.hpp>
@@ -38,8 +38,8 @@ TEST(OwnerRoleTest, DistinguishesIdentifiersFromRoleKeywords) {
   };
   constexpr Owner kOwners[] = {
     {"reporter", "reporter"},
-    {"\"Reporter\"", "Reporter"},
-    {"admin", "\"admin\""},
+    {"\"Reporter\"", "\"Reporter\""},
+    {"admin", "admin"},
     {"current_user", "CURRENT_USER"},
     {"SESSION_USER", "SESSION_USER"},
     {"current_role", "CURRENT_ROLE"},
@@ -57,9 +57,8 @@ TEST(OwnerRoleTest, DistinguishesIdentifiersFromRoleKeywords) {
       ASSERT_EQ(parser.statements.size(), 1);
       const auto& alter =
         parser.statements.front()->Cast<duckdb::AlterStatement>();
-      const auto& permissions =
-        alter.info->Cast<duckdb::AlterPermissionsInfo>();
-      EXPECT_EQ(permissions.new_owner.ToString(), expected);
+      const auto& change = alter.info->Cast<duckdb::SetOwnerInfo>();
+      EXPECT_EQ(change.owner.ToString(), expected);
     }
     auto parser = duckdb::Parser::GetBuiltinParser();
     const auto sql =

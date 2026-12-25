@@ -847,6 +847,10 @@ TEST_P(StringDistanceTest, rare_characters_of_long_strings_are_found) {
           ++inserted;
         }
       }
+      const std::string run(100, 'Z');
+      absl::StrAppend(&a, run, "Z");
+      absl::StrAppend(&b, run, "#");
+      ++replaced;
       for (const auto& measure : kMeasures) {
         SCOPED_TRACE(absl::StrCat(distinct, " characters, ", inserted,
                                   " inserted, ", replaced, " replaced"));
@@ -895,6 +899,7 @@ TEST_P(StringDistanceTest, distances_up_to_the_largest_integer_are_exact) {
   expect({.insertion = kLarge}, "", a, kTotal);
   expect({.insertion = kLarge}, a, "", irs::kImpossible);
   expect({.insertion = kLarge}, "", "", 0);
+  expect({.insertion = kLarge, .substitution = 1}, "b", a, kTotal - kLarge + 1);
   expect({.substitution = kLarge}, a, b, kTotal);
   EXPECT_EQ(kTotal,
             irs::LargestEditDistance({.substitution = kLarge}, kSize, kSize));

@@ -64,6 +64,21 @@ coordinates	c
 vedernikoff_locations	c
 
 
+# A composite type is a relation too, a type of the system that is made of fields, like point, is none.
+query
+SELECT c.relname, c.relnatts, a.attname, a.attnum, a.atttypid = 'float8'::regtype AS is_double
+FROM pg_catalog.pg_class c JOIN pg_catalog.pg_attribute a ON a.attrelid = c.oid
+WHERE c.relkind = 'c' AND c.relnamespace IN ('public'::regnamespace, 'pg_catalog'::regnamespace)
+ORDER BY c.relname, a.attnum;
+----
+relname	relnatts	attname	attnum	is_double
+address	3	street	1	f
+address	3	city	2	f
+address	3	zip	3	f
+coordinates	2	lat	1	t
+coordinates	2	lon	2	t
+
+
 statement ok
 DROP TABLE vedernikoff_locations;
 

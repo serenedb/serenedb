@@ -21,7 +21,7 @@ CREATE TABLE neg (iv INTERVAL);
 
 
 statement ok
-INSERT INTO neg VALUES (INTERVAL '-1 day');
+INSERT INTO neg VALUES (INTERVAL '-1 day'), (INTERVAL '-0.000001 seconds');
 
 
 statement ok
@@ -139,16 +139,7 @@ SELECT iv::TEXT AS iv FROM exf_json.public.neg;
 ----
 iv
 -1 days
-
-
-statement error
-EXPORT DATABASE '${__TEST_DIR__}/exf_parquet_neg' (FORMAT parquet);
-----
-db error: ERROR: Parquet files do not support negative intervals
-
-
-statement ok
-DROP TABLE neg;
+-00:00:00.000001
 
 
 statement ok
@@ -172,10 +163,10 @@ USE exf_src;
 
 
 query
-SELECT (SELECT count(*) FROM (SELECT * FROM exf_src.public.f EXCEPT ALL SELECT * FROM exf_parquet.public.f)) AS only_src, (SELECT count(*) FROM (SELECT * FROM exf_parquet.public.f EXCEPT ALL SELECT * FROM exf_src.public.f)) AS only_dst;
+SELECT (SELECT count(*) FROM (SELECT * FROM exf_src.public.f EXCEPT ALL SELECT * FROM exf_parquet.public.f)) AS only_src, (SELECT count(*) FROM (SELECT * FROM exf_parquet.public.f EXCEPT ALL SELECT * FROM exf_src.public.f)) AS only_dst, (SELECT count(*) FROM (SELECT * FROM exf_src.public.neg EXCEPT ALL SELECT * FROM exf_parquet.public.neg)) AS neg_diff;
 ----
-only_src	only_dst
-0	0
+only_src	only_dst	neg_diff
+0	0	0
 
 
 statement ok

@@ -296,9 +296,7 @@ struct ST_Area_Spheroid {
 			func.SetExample(EXAMPLE);
 			func.SetDescription(DESCRIPTION);
 
-			func.SetTag("ext", "spatial");
-			func.SetTag("category", "property");
-			func.SetTag("category", "spheroid");
+			func.SetCategory("spheroid");
 		});
 	}
 };
@@ -476,9 +474,7 @@ struct ST_Perimeter_Spheroid {
 			func.SetExample(EXAMPLE);
 			func.SetDescription(DESCRIPTION);
 
-			func.SetTag("ext", "spatial");
-			func.SetTag("category", "property");
-			func.SetTag("category", "spheroid");
+			func.SetCategory("spheroid");
 		});
 	}
 };
@@ -633,9 +629,7 @@ struct ST_Length_Spheroid {
 			func.SetExample(EXAMPLE);
 			func.SetDescription(DESCRIPTION);
 
-			func.SetTag("ext", "spatial");
-			func.SetTag("category", "property");
-			func.SetTag("category", "spheroid");
+			func.SetCategory("spheroid");
 		});
 	}
 };
@@ -705,9 +699,7 @@ struct ST_Distance_Spheroid {
 			func.SetExample(EXAMPLE);
 			func.SetDescription(DESCRIPTION);
 
-			func.SetTag("ext", "spatial");
-			func.SetTag("category", "relation");
-			func.SetTag("category", "spheroid");
+			func.SetCategory("spheroid");
 		});
 	}
 };
@@ -772,9 +764,7 @@ struct ST_DWithin_Spheroid {
 			func.SetExample(EXAMPLE);
 			func.SetDescription(DESCRIPTION);
 
-			func.SetTag("ext", "spatial");
-			func.SetTag("category", "relation");
-			func.SetTag("category", "spheroid");
+			func.SetCategory("spheroid");
 		});
 	}
 };

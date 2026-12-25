@@ -24,8 +24,8 @@
 namespace sdb::pg {
 namespace {
 
-SystemRows<ReplicationOrigin> LoadOrigins(SystemScan& scan) {
-  return ReplicationOrigins(scan.Context());
+SystemRows<ReplicationOrigin> LoadOrigins(duckdb::ClientContext& context) {
+  return ReplicationOrigins(context);
 }
 
 constexpr auto kOrigin =
@@ -35,7 +35,7 @@ constexpr auto kOrigin =
 
 }  // namespace
 
-SystemTable gPgReplicationOrigin =
+constinit const SystemTable gPgReplicationOrigin =
   SystemTableOf<ArrayTable<kOrigin, &LoadOrigins>>();
 
 }  // namespace sdb::pg

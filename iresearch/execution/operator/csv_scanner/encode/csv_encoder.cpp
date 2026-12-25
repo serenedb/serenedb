@@ -1,5 +1,4 @@
 #include "iresearch/execution/operator/csv_scanner/encode/csv_encoder.hpp"
-#include "iresearch/catalog/catalog.hpp"
 
 #include "iresearch/common/exception.hpp"
 #include "iresearch/main/config.hpp"

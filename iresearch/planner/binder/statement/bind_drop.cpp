@@ -1,237 +1,286 @@
-#include "iresearch/parser/statement/drop_statement.hpp"
-#include "iresearch/planner/binder.hpp"
-#include "iresearch/planner/operator/logical_drop.hpp"
-#include "iresearch/catalog/catalog.hpp"
-#include "iresearch/catalog/permissions.hpp"
-#include "iresearch/catalog/standard_entry.hpp"
-#include "iresearch/catalog/catalog_entry/macro_catalog_entry.hpp"
-#include "iresearch/catalog/catalog_entry/schema_catalog_entry.hpp"
-#include "iresearch/catalog/catalog_entry/type_catalog_entry.hpp"
-#include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
-#include "iresearch/common/exception/catalog_exception.hpp"
-#include "iresearch/parser/parsed_data/drop_info.hpp"
-#include "iresearch/parser/parsed_data/extra_drop_info.hpp"
-#include "iresearch/parser/tableref/basetableref.hpp"
-#include "iresearch/main/config.hpp"
-#include "iresearch/storage/storage_extension.hpp"
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
 
-#include <absl/strings/ascii.h>
+#include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
+
+#include <memory>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "catalog/rights.h"
+#include "catalog/session.h"
+#include "catalog/statement/describe.h"
+#include "catalog/statement/drop.h"
+#include "catalog/statement/role.h"
+#include "catalog/statement/table.h"
+#include "iresearch/parser/statement/drop_statement.hpp"
+#include "iresearch/planner/binder/statement/ddl.hpp"
+#include "iresearch/utils/pg/errcodes.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
+#include "pg/connection_context.h"
 
 namespace duckdb {
 
-void Binder::BindDropTrigger(DropInfo &info, StatementProperties &properties) {
-	if (!info.extra_drop_info) {
-		throw BinderException("DROP TRIGGER requires an ON clause specifying the table");
-	}
-	auto &trigger_extra = info.extra_drop_info->Cast<ExtraDropTriggerInfo>();
-	if (!trigger_extra.base_table) {
-		throw BinderException("DROP TRIGGER requires an ON clause specifying the table");
-	}
-	auto &base_table_ref = trigger_extra.base_table->Cast<BaseTableRef>();
-	// resolve the (possibly nested) catalog/schema qualification of the base table
-	base_table_ref.SetQualifiedName(BindTableName(base_table_ref.GetQualifiedName()));
-	// IF EXISTS only guards the trigger, not the table (PostgreSQL-compatible behavior).
-	auto &table_entry = entry_retriever.GetEntry<TableCatalogEntry>(AclMode::Own, base_table_ref.GetQualifiedName());
-	base_table_ref.SetQualifiedName(table_entry.GetQualifiedName(table_entry.name));
-	// the trigger lives in the same (possibly nested) schema as its base table
-	auto &trigger = info.objects.front().name;
-	trigger = table_entry.GetQualifiedName(trigger.Name());
-	properties.RegisterDBModify(table_entry.ParentCatalog(), context, DatabaseModificationType::DROP_CATALOG_ENTRY);
+using sdb::catalog::AclMode;
+using sdb::catalog::Change;
+using sdb::catalog::Check;
+using sdb::catalog::Dropped;
+using sdb::catalog::Kind;
+using sdb::catalog::NameSet;
+using sdb::catalog::NameView;
+using sdb::catalog::Object;
+using sdb::catalog::Oid;
+using sdb::catalog::StatementRule;
+
+namespace {
+
+constexpr std::string_view kDrop = "DROP";
+
+struct DropPlan {
+  std::vector<Oid> objects;
+  std::vector<sdb::catalog::RemoteChange> remote;
+  std::vector<std::string> missing;
+  bool cascade = false;
+  bool force = false;
+};
+
+void RefuseRequired(Binder& binder, const FoundTarget& found) {
+  const auto& object = *found.object;
+  if (found.part != 0) {
+    const auto& lookup = binder.GetLookup();
+    const auto constraint =
+      Describe(lookup, object,
+               sdb::catalog::ConstraintOfIndex(object, found.part).oid);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_DEPENDENT_OBJECTS_STILL_EXIST),
+      ERR_MSG("cannot drop ", Describe(lookup, object, found.part),
+              " because ", constraint, " requires it"),
+      ERR_HINT("You can drop ", constraint, " instead."));
+  }
+  RefuseBuiltin(binder, object, true);
 }
 
-static std::string_view RelationKind(CatalogType type) {
-	switch (type) {
-	case CatalogType::VIEW_ENTRY:
-		return "view";
-	case CatalogType::INDEX_ENTRY:
-		return "index";
-	case CatalogType::SEQUENCE_ENTRY:
-		return "sequence";
-	default:
-		return "table";
-	}
+FoundTarget FindSecret(Binder& binder, const DropInfo& info,
+                       const ObjectName& name) {
+  const SoughtTarget sought{
+    .type = ObjectType::Secret,
+    .name = name,
+    .if_exists = info.if_exists,
+    .dropped = true,
+  };
+  if (!info.persistent) {
+    return FindTarget(binder, sought);
+  }
+  const auto& view = binder.View();
+  const auto& version = *info.persistent ? view.Stored() : view.Session();
+  const auto& secret = version.Find(
+    version.Find(NameView{0, NameSet::Secrets, name.name.name}));
+  if (secret) {
+    return {.object = secret.get()};
+  }
+  const auto message = absl::StrCat(
+    *info.persistent ? "persistent secret \"" : "temporary secret \"",
+    name.name.name, "\" does not exist");
+  if (!info.if_exists) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT), ERR_MSG(message));
+  }
+  return {.missing = absl::StrCat(message, ", skipping")};
 }
 
-static std::string_view Article(std::string_view kind) {
-	return kind == "index" ? "an " : "a ";
+void Add(Binder& binder, const DropInfo& info, const ObjectName& name,
+         FoundTarget found, DropPlan& plan) {
+  if (found.server) {
+    plan.remote.push_back(
+      ForServer(binder, *found.server, std::move(found.path),
+                std::make_unique<DropStatement>(DropInfo{
+                  .type = info.type,
+                  .objects = {name},
+                  .if_exists = info.if_exists,
+                  .cascade = info.cascade,
+                })));
+  } else if (found.object) {
+    RefuseRequired(binder, found);
+    const auto oid = found.object->header.oid;
+    Writes(binder, oid);
+    plan.objects.push_back(oid);
+  } else {
+    plan.missing.push_back(std::move(found.missing));
+  }
 }
 
-static void RequireRelationKind(CatalogEntryRetriever &retriever, CatalogType type, const QualifiedName &name,
-                                optional_ptr<CatalogEntry> entry) {
-	auto holder = entry;
-	for (idx_t i = 0; !holder && i < std::size(RELATION_KINDS); i++) {
-		if (RELATION_KINDS[i] != type) {
-			holder = retriever.GetEntry(AclMode::NoRights, EntryLookupInfo(RELATION_KINDS[i], name),
-			                            OnEntryNotFound::RETURN_NULL);
-		}
-	}
-	if (!holder || holder->type == type) {
-		return;
-	}
-	auto extra_info = Exception::InitializeExtraInfo("WRONG_OBJECT_TYPE", optional_idx());
-	const auto actual_kind = RelationKind(holder->type);
-	extra_info["hint"] = absl::StrCat("Use DROP ", absl::AsciiStrToUpper(actual_kind), " to remove ",
-	                                  Article(actual_kind), actual_kind, ".");
-	const auto kind = RelationKind(type);
-	throw CatalogException(extra_info,
-	                       absl::StrCat("\"", name.Name().GetIdentifierName(), "\" is not ", Article(kind), kind));
+DropPlan PlanDrop(Binder& binder, const DropInfo& info) {
+  DropPlan plan{.cascade = info.cascade, .force = info.force};
+  plan.objects.reserve(info.objects.size());
+  if (info.type == ObjectType::Trigger) {
+    const auto& trigger = info.objects.front();
+    Add(binder, info, trigger,
+        FindTrigger(binder, info.table, trigger.name.name, info.if_exists),
+        plan);
+    return plan;
+  }
+  for (const auto& name : info.objects) {
+    const SoughtTarget sought{
+      .type = info.type,
+      .name = name,
+      .use = info.type == ObjectType::Role ? AclMode::NoRights : AclMode::Drop,
+      .if_exists = info.if_exists,
+      .dropped = true,
+      .named_as_written = true,
+    };
+    switch (info.type) {
+      case ObjectType::Secret:
+        Add(binder, info, name, FindSecret(binder, info, name), plan);
+        break;
+      case ObjectType::Function:
+      case ObjectType::Procedure:
+      case ObjectType::Routine:
+      case ObjectType::Macro:
+      case ObjectType::TableMacro: {
+        std::string missing;
+        const auto functions = FindRoutines(binder, sought, &missing);
+        for (const auto* function : functions) {
+          Add(binder, info, name, {.object = function}, plan);
+        }
+        if (functions.empty()) {
+          plan.missing.push_back(std::move(missing));
+        }
+        break;
+      }
+      default:
+        Add(binder, info, name, FindTarget(binder, sought), plan);
+        break;
+    }
+  }
+  return plan;
 }
 
-bool Binder::BindDropCatalogLevel(const DropInfo &info, const ObjectReference &object) {
-	auto found =
-	    entry_retriever.Find(AclMode::Drop, EntryLookupInfo(info.type, object.name), OnEntryNotFound::RETURN_NULL);
-	if (found.entry && found.entry->type == CatalogType::TABLESPACE_ENTRY && found.entry->internal) {
-		throw PermissionException("permission denied for tablespace %s", found.entry->name.GetIdentifierName());
-	}
-	if (found.entry || !found.hidden) {
-		return true;
-	}
-	if (info.if_not_found == OnEntryNotFound::THROW_EXCEPTION) {
-		throw CatalogException::MissingObject(info.type, object.name.Name());
-	}
-	return false;
+std::vector<const Object*> ObjectsOf(const Change& change,
+                                     const DropPlan& plan) {
+  std::vector<const Object*> objects;
+  objects.reserve(plan.objects.size());
+  for (const auto oid : plan.objects) {
+    objects.push_back(&change.Get(oid));
+  }
+  return objects;
 }
 
-bool Binder::BindDrop(const DropInfo &info, ObjectReference &object, StatementProperties &properties) {
-	object.type = info.type;
-	switch (info.type) {
-	case CatalogType::SCHEMA_ENTRY: {
-		// resolve the leading component of the dotted path into a catalog, leaving the path as
-		// [catalog, parent schemas..., schema] (mirrors CREATE SCHEMA - see Binder::BindCreateSchema)
-		object.name = ResolveCatalog(entry_retriever, object.name);
-		// dropping a schema is never read-only because there are no temporary schemas. The catalog is the leading
-		// component of the resolved path ([catalog, parent schemas..., schema])
-		auto &path = object.name.Path();
-		auto &catalog = Catalog::GetCatalog(context, path.front());
-		properties.RegisterDBModify(catalog, context, DatabaseModificationType::DROP_CATALOG_ENTRY);
-		const std::vector<Identifier> schema_path(path.begin() + 1, path.end());
-		auto found = entry_retriever.FindSchema(AclMode::Drop, path.front(), schema_path, OnEntryNotFound::RETURN_NULL);
-		if (found.schema || !found.hidden) {
-			return true;
-		}
-		if (info.if_not_found == OnEntryNotFound::RETURN_NULL) {
-			return false;
-		}
-		throw CatalogException::MissingEntry(EntryLookupInfo(info.type, object.name), "");
-	}
-	case CatalogType::VIEW_ENTRY:
-	case CatalogType::SEQUENCE_ENTRY:
-	case CatalogType::MACRO_ENTRY:
-	case CatalogType::TABLE_MACRO_ENTRY:
-	case CatalogType::INDEX_ENTRY:
-	case CatalogType::TABLE_ENTRY:
-	case CatalogType::TYPE_ENTRY:
-	case CatalogType::JOB_ENTRY:
-	case CatalogType::TOKENIZER_ENTRY: {
-		object.name = BindTableName(object.name);
-		auto catalog = Catalog::GetCatalogEntry(context, object.name.Catalog());
-		if (catalog) {
-			// mark catalog as accessed
-			properties.RegisterDBRead(*catalog, context);
-		}
-		optional_ptr<CatalogEntry> entry;
-		if (info.type == CatalogType::MACRO_ENTRY || info.type == CatalogType::TABLE_MACRO_ENTRY) {
-			// We also support "DROP MACRO" (instead of "DROP MACRO TABLE") for table macros
-			object.include_functions = info.is_routine || !info.is_procedure;
-			object.include_procedures = info.is_routine || info.is_procedure;
-			entry = BindRoutine(object.name, object, AclMode::Drop, info.if_not_found, info.type,
-			                    info.is_macro && !object.has_func_args, true);
-			if (!entry) {
-				return false;
-			}
-			if (entry->type == CatalogType::TABLE_MACRO_ENTRY) {
-				// Change type to table macro so future lookups get the correct one
-				object.type = CatalogType::TABLE_MACRO_ENTRY;
-			}
-		} else {
-			const EntryLookupInfo lookup(info.type, object.name);
-			entry = entry_retriever.Find(AclMode::Drop, lookup, OnEntryNotFound::RETURN_NULL).entry;
-			if (catalog && catalog->IsSereneDBCatalog() && Catalog::InRelationNamespace(info.type)) {
-				RequireRelationKind(entry_retriever, info.type, object.name, entry);
-			}
-			if (!entry && info.if_not_found == OnEntryNotFound::THROW_EXCEPTION) {
-				entry = entry_retriever.GetEntry(AclMode::Drop, lookup, OnEntryNotFound::THROW_EXCEPTION);
-			}
-		}
-		if (!entry) {
-			return false;
-		}
-		if (entry->internal) {
-			throw CatalogException("Cannot drop internal catalog entry %s!", entry->name);
-		}
-		if (entry->type == CatalogType::TYPE_ENTRY) {
-			auto &type = entry->Cast<TypeCatalogEntry>();
-			if (!type.IsDomain() && info.is_domain) {
-				throw BinderException("\"%s\" is not a domain", entry->name.GetIdentifierName());
-			}
-		}
-		// keep the entry's full (possibly nested) schema path so execution navigates the same schema
-		object.name = QualifiedName::FromCatalogSchema(
-		    entry->ParentCatalog().GetName(),
-		    entry->ParentSchemaPath(entry->ParentCatalog().GetCatalogTransaction(context)), object.name.Name());
-		if (!entry->temporary) {
-			// we can only drop temporary schema entries in read-only mode
-			properties.RegisterDBModify(entry->ParentCatalog(), context, DatabaseModificationType::DROP_CATALOG_ENTRY);
-		}
-		return true;
-	}
-	case CatalogType::ROLE_ENTRY:
-		Check<StatementRule::DropRole>(CheckAs()).Require();
-		BindDropRole(object.name.Name());
-		return true;
-	case CatalogType::FOREIGN_SERVER_ENTRY:
-	case CatalogType::SUBSCRIPTION_ENTRY: {
-		auto &catalog = Catalog::GetCatalog(context, BindCatalog(object.name.Catalog()));
-		object.name = QualifiedName(catalog.GetName(), Identifier(), object.name.Name());
-		properties.RegisterDBModify(catalog, context, DatabaseModificationType::DROP_CATALOG_ENTRY);
-		return BindDropCatalogLevel(info, object);
-	}
-	case CatalogType::TABLESPACE_ENTRY:
-	case CatalogType::DATABASE_ENTRY:
-		return BindDropCatalogLevel(info, object);
-	default:
-		throw BinderException("Unknown catalog type for drop statement: '%s'", CatalogTypeToString(info.type));
-	}
+void DropAll(Change& change, const DropPlan& plan) {
+  std::vector<Dropped> targets;
+  targets.reserve(plan.objects.size());
+  for (const auto* object : ObjectsOf(change, plan)) {
+    targets.emplace_back(object);
+  }
+  Drop(change, targets, plan.cascade);
+  for (const auto& remote : plan.remote) {
+    change.Send(remote);
+  }
+  for (const auto& missing : plan.missing) {
+    change.Notice(missing);
+  }
 }
 
-BoundStatement Binder::Bind(DropStatement &stmt) {
-	BoundStatement result;
-
-	auto &properties = GetStatementProperties();
-	auto &info = *stmt.info;
-	switch (info.type) {
-	case CatalogType::PREPARED_STATEMENT:
-		// dropping prepared statements is always possible
-		// it also does not require a valid transaction
-		properties.requires_valid_transaction = false;
-		break;
-	case CatalogType::SECRET_ENTRY:
-		Check<StatementRule::DropSecret>(CheckAs()).Require();
-		//! Secrets are stored in the secret manager; they can always be dropped
-		properties.requires_valid_transaction = false;
-		break;
-	case CatalogType::TRIGGER_ENTRY:
-		BindDropTrigger(info, properties);
-		break;
-	default: {
-		std::vector<ObjectReference> visible;
-		for (auto &object : info.objects) {
-			if (BindDrop(info, object, properties)) {
-				visible.push_back(std::move(object));
-			}
-		}
-		info.objects = std::move(visible);
-		break;
-	}
-	}
-	result.plan = std::make_unique<LogicalDrop>(std::move(stmt.info));
-	result.names = {"Success"};
-	result.types = {LogicalType::BOOLEAN};
-
-	properties.result_eagerness = ResultEagerness::FORCED;
-	properties.return_type = StatementReturnType::NOTHING;
-	return result;
+void RequireNoSubscriptions(ClientContext& context, const Object& database) {
+  size_t count = 0;
+  context.View().ForEachIn(database.header.oid, NameSet::Subscriptions,
+                           [&](std::string_view, const auto&) { ++count; });
+  if (count != 0) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_OBJECT_IN_USE),
+      ERR_MSG("database \"", database.header.name,
+              "\" is being used by logical replication subscription"),
+      ERR_DETAIL(count == 1 ? "There is 1 subscription."
+                            : absl::StrCat("There are ", count,
+                                           " subscriptions.")));
+  }
 }
 
-} // namespace duckdb
+}  // namespace
+
+BoundStatement Binder::Bind(DropStatement& statement) {
+  const auto& info = statement.info;
+  if (info.type == ObjectType::Role) {
+    Check(CheckAs(), StatementRule::DropRole).Require();
+  } else if (info.type == ObjectType::Secret) {
+    Check(CheckAs(), StatementRule::DropSecret).Require();
+  }
+  auto plan = PlanDrop(*this, info);
+  switch (info.type) {
+    case ObjectType::Subscription:
+      if (!plan.objects.empty()) {
+        return BindDropSubscriptions(*this, std::move(plan.objects));
+      }
+      break;
+    case ObjectType::Role:
+      return BindChange(
+        *this, kDrop, [plan = std::move(plan)](Change& change) {
+          const auto& session = change.Context().Session();
+          DropRoles(change, ObjectsOf(change, plan), session.SessionRole(),
+                    session.CurrentRole());
+          for (const auto& missing : plan.missing) {
+            change.Notice(missing);
+          }
+        });
+    case ObjectType::Database:
+    case ObjectType::Server:
+      return BindRun(
+        *this, kDrop,
+        [plan = std::move(plan), type = info.type,
+         scope = GetRunScope()](ClientContext& context) {
+          const bool only_mine =
+            plan.missing.empty() &&
+            absl::c_all_of(plan.objects, sdb::catalog::IsSession);
+          if (type == ObjectType::Database && !only_mine) {
+            sdb::ConnectionContext::Get(context).PreventInTransactionBlock(
+              "DROP DATABASE");
+          }
+          for (const auto oid : plan.objects) {
+            const auto& place = context.View().Find(oid);
+            if (!place) {
+              sdb::catalog::ThrowConcurrentUpdate();
+            }
+            if (place->header.kind == Kind::Database) {
+              RequireNoSubscriptions(context, *place);
+            }
+            AwaitLeft(context, *place, "drop", plan.force);
+          }
+          Change change{context, scope.get()};
+          DropAll(change, plan);
+          std::move(change).Apply();
+        });
+    case ObjectType::Tablespace:
+      return BindRun(
+        *this, kDrop, [plan = std::move(plan)](ClientContext& context) {
+          sdb::ConnectionContext::Get(context).PreventInTransactionBlock(
+            "DROP TABLESPACE");
+          Change change{context};
+          DropAll(change, plan);
+          std::move(change).Apply();
+        });
+    default:
+      break;
+  }
+  return BindChange(*this, kDrop, [plan = std::move(plan)](Change& change) {
+    DropAll(change, plan);
+  });
+}
+
+}  // namespace duckdb

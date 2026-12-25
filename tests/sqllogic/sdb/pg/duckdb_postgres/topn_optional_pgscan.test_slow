@@ -53,6 +53,15 @@ SELECT count(*) AS n FROM (
 n
 5
 
+# A join sends its filter to the scans below it, but never past a LIMIT: that one chooses its rows first.
+query
+SELECT count(*) AS n
+FROM (SELECT id FROM pg_${__DATABASE__}.s${__DATABASE__}_topt.items ORDER BY id LIMIT 3) a
+JOIN (VALUES (4), (5)) b(id) ON a.id = b.id;
+----
+n
+0
+
 statement ok
 DROP TABLE pg_${__DATABASE__}.s${__DATABASE__}_topt.items;
 

@@ -11,6 +11,7 @@
 
 #include "iresearch/common/types/null_value.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
+#include "iresearch/function/cast/cast_statistics.hpp"
 #include "iresearch/function/cast/vector_cast_helpers.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/planner/expression.hpp"
@@ -165,6 +166,14 @@ static bool NullTypeCast(Vector &source, Vector &result, idx_t count, CastParame
 	// cast a NULL to another type, just copy the properties and change the type
 	ConstantVector::SetNull(result, count_t(count));
 	return true;
+}
+
+BoundCastInfo DefaultCasts::Reinterpreting(BoundCastInfo cast) {
+	if (cast.IsNopCast()) {
+		cast.SetFunction(ReinterpretCast);
+		cast.SetStatisticsCallback(CastStatistics::Propagate);
+	}
+	return cast;
 }
 
 BoundCastInfo DefaultCasts::GetDefaultCastFunction(BindCastInput &input, const LogicalType &source,

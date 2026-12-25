@@ -71,7 +71,7 @@ statement ok
 CALL postgres_execute('s', 'CREATE VIEW mixed_as_text AS SELECT i::text AS i FROM mixed_arrays')
 
 statement ok
-CALL pg_clear_cache();
+CALL sdb_clear_server_cache();
 
 query
 SELECT * FROM mixed_as_text ORDER BY i

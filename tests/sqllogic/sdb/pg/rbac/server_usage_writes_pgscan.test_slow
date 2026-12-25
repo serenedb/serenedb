@@ -78,28 +78,31 @@ connection c_bob user=suw_bob password=suw_pw
 statement error
 GRANT SELECT ON suw_s.suw_${__DATABASE__}.t TO PUBLIC;
 ----
-db error: ERROR: permission denied for table t
+db error: ERROR: cannot change privileges on server "suw_s"
+DETAIL: Foreign-data wrapper postgres_fdw does not support this.
 
 
+# USAGE opens the server, the rest is up to the login there.
 connection c_bob user=suw_bob password=suw_pw
-statement error
+statement ok
 CREATE TABLE suw_s.suw_${__DATABASE__}.t2 (a int);
-----
-db error: ERROR: permission denied for schema <slt:ignore>
 
 
 connection c_bob user=suw_bob password=suw_pw
-statement error
-CREATE SCHEMA suw_s.bob_ns;
-----
-db error: ERROR: permission denied for database suw_s
+statement ok
+CREATE SCHEMA suw_s.suw_bob_${__DATABASE__};
 
 
 query
-SELECT count(*) AS n FROM sdb_schemas() WHERE database_name = 'suw_s' AND schema_name = 'bob_ns';
+SELECT count(*) AS n FROM sdb_schemas() WHERE database_name = 'suw_s' AND schema_name = 'suw_bob_${__DATABASE__}';
 ----
 n
-0
+1
+
+
+connection c_bob user=suw_bob password=suw_pw
+statement ok
+DROP SCHEMA suw_s.suw_bob_${__DATABASE__};
 
 
 statement ok
@@ -110,7 +113,7 @@ connection c_bob user=suw_bob password=suw_pw
 statement error
 INSERT INTO suw_s.suw_${__DATABASE__}.t VALUES (3);
 ----
-db error: ERROR: Table with name "suw_s.<slt:ignore>
+db error: ERROR: relation "suw_s.<slt:ignore>.t" does not exist<slt:ignore>
 
 
 statement ok

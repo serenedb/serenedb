@@ -1,4 +1,5 @@
 #include "iresearch/iceberg/function/scan_planning/iceberg_scan_task_codec.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/iceberg/core/metadata/partition/iceberg_partition_constants.hpp"
 
@@ -119,7 +120,7 @@ IcebergScanTaskCodec::InputLayout
 IcebergScanTaskCodec::BindInput(const LogicalType &task_type, std::vector<LogicalType> &types, std::vector<Identifier> &names) {
 	InputLayout result;
 	auto &fields = StructType::GetChildTypes(task_type);
-	case_insensitive_map_t<idx_t> indexes;
+	irs::containers::FlatHashMap<std::string_view, idx_t> indexes;
 	for (idx_t i = 0; i < fields.size(); i++) {
 		if (!indexes.emplace(fields[i].first.GetIdentifierName(), i).second) {
 			throw BinderException("iceberg_scan_tasks input contains duplicate column %s", fields[i].first);

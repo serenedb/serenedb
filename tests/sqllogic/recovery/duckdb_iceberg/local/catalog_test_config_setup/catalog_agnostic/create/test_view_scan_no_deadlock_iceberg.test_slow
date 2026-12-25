@@ -42,8 +42,7 @@ create view deadlock_test_view as select id, name from deadlock_test_table where
 statement ok
 use my_datalake.default_${__DATABASE__};
 
-# This is the critical test: triggers ScanViews on a fresh catalog attachment
-# where views exist but are not cached — hits the GetViewEntry path inside ScanViews
+# This is the critical test: lists the views of a fresh attachment that has read none of them yet
 statement ok
 SHOW ALL TABLES;
 

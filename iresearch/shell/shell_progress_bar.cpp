@@ -4,12 +4,11 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_format.h>
 
-#include "iresearch/main/query_profiler.hpp"
 #include "iresearch/common/printer.hpp"
-#include "iresearch/main/client_data.hpp"
 #include "iresearch/shell/shell_state.hpp"
 
 namespace duckdb_shell {
+
 using duckdb::OutputStream;
 using duckdb::Printer;
 
@@ -119,25 +118,12 @@ protected:
 		if (component.literal == "eta") {
 			return duckdb::TerminalProgressBarDisplay::FormatETA(status_bar.estimated_remaining_seconds);
 		}
-		// bytes_read/bytes_written must be read from the main connection's profiler,
-		// not the progress bar's separate connection
-		if (component.literal == "bytes_read") {
-			auto &context = *state.conn->context;
-			auto &client_data = duckdb::ClientData::Get(context);
-			auto profiler = client_data.profiler;
-			return duckdb::StringUtil::BytesToHumanReadableString(profiler->GetBytesRead(), 1000);
-		} else if (component.literal == "bytes_written") {
-			auto &context = *state.conn->context;
-			auto &client_data = duckdb::ClientData::Get(context);
-			auto profiler = client_data.profiler;
-			return duckdb::StringUtil::BytesToHumanReadableString(profiler->GetBytesWritten(), 1000);
-		}
 		return Prompt::HandleSetting(state, component);
 	}
 
-	duckdb::Connection &GetConnection(ShellState &state) override {
+	duckdb::Connection &GetConnection(ShellState &) final {
 		if (!status_bar.connection) {
-			status_bar.connection = std::make_unique<duckdb::Connection>(*state.db);
+			status_bar.connection = std::make_unique<duckdb::Connection>();
 		}
 		return *status_bar.connection;
 	}

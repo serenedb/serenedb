@@ -8,4 +8,4 @@ CREATE TABLE v0 (v1 INTEGER PRIMARY KEY);
 statement error
 INSERT INTO v0(x) VALUES (2) ON CONFLICT DO NOTHING;
 ----
-<REGEX>:.*does not have a column with name.*
+<REGEX>:.*(does not have a column with name|column "x" of relation "v0" does not exist).*

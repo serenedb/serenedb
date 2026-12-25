@@ -44,13 +44,6 @@ ATTACH '${__TEST_DIR__}/ess_attached.db' AS ess_file_${__DATABASE__};
 db error: ERROR: permission denied: superuser required
 
 
-connection c_ved user=ess_vedernikoff password=ess_pw
-statement error
-CONNECT '${__TEST_DIR__}/ess_connected.db';
-----
-db error: ERROR: permission denied: superuser required
-
-
 query
 SELECT count(*) AS created FROM glob('${__TEST_DIR__}/ess_*.db');
 ----

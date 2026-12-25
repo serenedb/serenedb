@@ -49,8 +49,7 @@ connection con1
 statement ok
 COMMIT
 
-# serened commits a DELETE after a concurrent ADD COLUMN, though the docs say the COMMIT fails:
-# https://github.com/serenedb/serenedb/issues/3650
+# serened commits a DELETE after a concurrent ADD COLUMN: only rows written without the new column fail
 connection con2
 statement ok
 COMMIT

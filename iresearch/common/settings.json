@@ -1,14 +1,5 @@
 [
     {
-        "name": "access_mode",
-        "description": "Access mode of the database (AUTOMATIC, READ_ONLY or READ_WRITE).",
-        "type": "ENUM<AccessMode>",
-        "scope": "global",
-        "on_callbacks": [
-            "set"
-        ]
-    },
-    {
         "name": "allocator_background_threads",
         "description": "Whether to enable the allocator background threads.",
         "type": "BOOLEAN",
@@ -22,25 +13,15 @@
         "name": "allocator_bulk_deallocation_flush_threshold",
         "description": "If a bulk deallocation larger than this occurs, flush outstanding allocations.",
         "type": "VARCHAR",
-        "scope": "global",
-        "custom_implementation": true
+        "scope": "global"
     },
     {
         "name": "allocator_flush_threshold",
         "description": "Peak allocation threshold at which to flush the allocator after completing a task.",
         "type": "VARCHAR",
+        "reads_as": "idx_t",
         "default_scope": "global",
-        "default_value": "134217728B",
-        "on_callbacks": [
-            "set"
-        ]
-    },
-    {
-        "name": "allow_persistent_secrets",
-        "description": "Allow the creation of persistent secrets that are stored and loaded on restarts.",
-        "type": "BOOLEAN",
-        "scope": "global",
-        "custom_implementation": true
+        "default_value": "134217728B"
     },
     {
         "name": "allow_unredacted_secrets",
@@ -56,15 +37,13 @@
         "name": "allowed_configs",
         "description": "List of configuration options that are ALWAYS allowed to be changed, even when lock_configuration is true.",
         "type": "VARCHAR[]",
-        "scope": "global",
-        "custom_implementation": true
+        "scope": "global"
     },
     {
         "name": "allowed_directories",
         "description": "List of directories, and directory prefixes, that are ALWAYS allowed to be queried, even when enable_external_access is false.",
         "type": "VARCHAR[]",
         "scope": "global",
-        "custom_implementation": true,
         "superuser_read": true
     },
     {
@@ -72,7 +51,6 @@
         "description": "List of files that are ALWAYS allowed to be queried, even when enable_external_access is false.",
         "type": "VARCHAR[]",
         "scope": "global",
-        "custom_implementation": true,
         "superuser_read": true
     },
     {
@@ -103,7 +81,6 @@
         "name": "arrow_output_list_view",
         "description": "Whether the export to the Arrow format should use ListView as the physical layout for LIST columns.",
         "type": "BOOLEAN",
-        "internal_setting": "arrow_use_list_view",
         "default_scope": "global",
         "default_value": "false",
         "context": "user"
@@ -138,12 +115,7 @@
         "name": "block_allocator_memory",
         "description": "Physical memory that the block allocator is allowed to use. This memory is allocated once, never freed, and cannot be reduced.",
         "type": "VARCHAR",
-        "scope": "global",
-        "custom_implementation": [
-            "get",
-            "set",
-            "reset"
-        ]
+        "scope": "global"
     },
     {
         "name": "cache_local_files",
@@ -168,32 +140,10 @@
         "default_value": "2048"
     },
     {
-        "name": "current_transaction_invalidation_policy",
-        "description": "Which types of exceptions invalidate the database for the current transaction.",
-        "type": "VARCHAR",
-        "scope": "global",
-        "custom_implementation": true,
-        "default_value": "STANDARD_POLICY",
-        "on_callbacks": [
-            "set"
-        ]
-    },
-    {
-        "name": "custom_user_agent",
-        "description": "HTTP request metadata that can be set by callers/wrappers to tag their own traffic in the requests the database makes.",
-        "type": "VARCHAR",
-        "scope": "global",
-        "custom_implementation": [
-            "set",
-            "reset"
-        ]
-    },
-    {
         "name": "debug_verification_mode",
         "description": "Toggle the verification mode.",
         "type": "VARCHAR",
         "scope": "global",
-        "custom_implementation": true,
         "is_debug": true
     },
     {
@@ -215,7 +165,6 @@
         "on_callbacks": [
             "set"
         ],
-        "rebind": true,
         "context": "user"
     },
     {
@@ -224,10 +173,9 @@
         "type": "ENUM<DefaultOrderByNullType>",
         "default_value": "NULLS_LAST",
         "default_scope": "global",
-        "custom_implementation": [
+        "on_callbacks": [
             "set"
         ],
-        "rebind": true,
         "context": "user"
     },
     {
@@ -236,25 +184,17 @@
         "type": "ENUM<OrderType>",
         "default_value": "ASCENDING",
         "default_scope": "global",
-        "custom_implementation": [
+        "on_callbacks": [
             "set"
         ],
-        "rebind": true,
         "context": "user"
     },
     {
-        "name": "default_secret_storage",
-        "description": "Allows switching the default storage for secrets.",
-        "type": "VARCHAR",
-        "scope": "global",
-        "custom_implementation": true
-    },
-    {
-        "name": "default_transaction_invalidation_policy",
-        "description": "When to invalidate transactions when errors occur. SYNTACTIC_ERRORS_DO_NOT_INVALIDATE means that parser and binder exceptions do not invalidate. ALL_ERRORS_INVALIDATE_TRANSACTION means all errors invalidate a transaction.",
-        "type": "ENUM<TransactionInvalidationPolicy>",
-        "default_scope": "global",
-        "default_value": "ALL_ERRORS_INVALIDATE_TRANSACTION",
+        "name": "default_transaction_deferrable",
+        "description": "Sets the default deferrable status of new transactions.",
+        "type": "BOOLEAN",
+        "default_scope": "local",
+        "default_value": "false",
         "context": "user"
     },
     {
@@ -263,7 +203,7 @@
         "type": "ENUM<TransactionIsolationLevel>",
         "default_scope": "local",
         "default_value": "repeatable read",
-        "custom_implementation": [
+        "on_callbacks": [
             "set"
         ],
         "context": "user"
@@ -277,16 +217,6 @@
         "context": "user"
     },
     {
-        "name": "disable_database_invalidation",
-        "description": "Disables invalidating the database instance when encountering a fatal error. Should be used with great care, as correct behavior cannot be guaranteed after a fatal error.",
-        "type": "BOOLEAN",
-        "scope": "global",
-        "default_value": "false",
-        "on_callbacks": [
-            "set"
-        ]
-    },
-    {
         "name": "disable_timestamptz_casts",
         "description": "Disable casting from timestamp to timestamptz.",
         "type": "BOOLEAN",
@@ -298,23 +228,25 @@
         "name": "disabled_compression_methods",
         "description": "Disable a specific, comma-separated set of compression methods.",
         "type": "VARCHAR",
-        "scope": "global",
-        "custom_implementation": true
+        "scope": "global"
     },
     {
         "name": "disabled_log_types",
         "description": "Sets the list of disabled log types.",
         "type": "VARCHAR",
         "scope": "global",
-        "struct": "DisabledLogTypes",
-        "custom_implementation": true
+        "struct": "DisabledLogTypes"
     },
     {
         "name": "disabled_optimizers",
         "description": "Disable a specific, comma-separated set of optimizers.",
         "type": "VARCHAR",
-        "scope": "global_local",
-        "custom_implementation": true,
+        "reads_as": "uint64_t",
+        "default_scope": "local",
+        "default_value": "",
+        "on_callbacks": [
+            "set"
+        ],
         "context": "user"
     },
     {
@@ -358,8 +290,7 @@
         "description": "Enables the logger.",
         "type": "BOOLEAN",
         "scope": "global",
-        "struct": "EnableLogging",
-        "custom_implementation": true
+        "struct": "EnableLogging"
     },
     {
         "name": "enable_optimizer",
@@ -374,18 +305,21 @@
         "description": "Enables profiling and sets the output format, which can be JSON, QUERY_TREE, or QUERY_TREE_OPTIMIZER.",
         "type": "VARCHAR",
         "scope": "local",
-        "custom_implementation": true,
-        "context": "user"
+        "nullable": true,
+        "resets": [
+            "local"
+        ],
+        "context": "user",
+        "on_callbacks": [
+            "set"
+        ]
     },
     {
         "name": "enable_progress_bar",
         "description": "Enables the progress bar, which prints progress to the terminal during long queries.",
         "type": "BOOLEAN",
         "scope": "local",
-        "on_callbacks": [
-            "set",
-            "reset"
-        ],
+        "initial_value": "false",
         "context": "user"
     },
     {
@@ -393,15 +327,14 @@
         "description": "Controls the printing of the progress bar and requires 'enable_progress_bar' to be true.",
         "type": "BOOLEAN",
         "scope": "local",
-        "custom_implementation": true
+        "initial_value": "true"
     },
     {
         "name": "enabled_log_types",
         "description": "Sets the list of enabled log types.",
         "type": "VARCHAR",
         "scope": "global",
-        "struct": "EnabledLogTypes",
-        "custom_implementation": true
+        "struct": "EnabledLogTypes"
     },
     {
         "name": "errors_as_json",
@@ -425,7 +358,7 @@
         "description": "Column shape of EXPLAIN output (CLI = two columns, key and value, SERVER = single QUERY PLAN column with one row per line of a text or compact plan and one row per plan in other formats)",
         "type": "ENUM<ExplainFormatShape>",
         "default_scope": "local",
-        "default_value": "CLI",
+        "default_value": "SERVER",
         "context": "user"
     },
     {
@@ -434,9 +367,6 @@
         "type": "UBIGINT",
         "default_scope": "global",
         "default_value": "4194304",
-        "custom_implementation": [
-            "set"
-        ],
         "on_callbacks": [
             "set"
         ]
@@ -446,7 +376,9 @@
         "description": "The memory that external file cache blocks of remote files keep when queries need memory (e.g. 1GB), by default 5% of memory_limit; below it, queries spill to the temporary directory first.",
         "type": "VARCHAR",
         "scope": "global",
-        "custom_implementation": true
+        "resets": [
+            "global"
+        ]
     },
     {
         "name": "external_file_cache_remote_max_block_size",
@@ -454,9 +386,6 @@
         "type": "UBIGINT",
         "default_scope": "global",
         "default_value": "4194304",
-        "custom_implementation": [
-            "set"
-        ],
         "on_callbacks": [
             "set"
         ]
@@ -467,9 +396,6 @@
         "type": "UBIGINT",
         "default_scope": "global",
         "default_value": "131072",
-        "custom_implementation": [
-            "set"
-        ],
         "on_callbacks": [
             "set"
         ]
@@ -486,14 +412,14 @@
         "description": "The disk space in the temporary directory that copies of evicted external file cache blocks of remote files may take (e.g. 50GB), by default all of max_temp_directory_size; 0 drops evicted blocks instead.",
         "type": "VARCHAR",
         "scope": "global",
-        "custom_implementation": true
+        "initial_value": "max_temp_directory_size"
     },
     {
         "name": "external_threads",
         "description": "The number of external threads that work on the database's tasks.",
         "type": "UBIGINT",
         "scope": "global",
-        "default_value": "1",
+        "default_value": "0",
         "on_callbacks": [
             "set"
         ],
@@ -521,7 +447,7 @@
         "type": "ENUM<CompressionType>",
         "scope": "global",
         "default_value": "auto",
-        "custom_implementation": [
+        "on_callbacks": [
             "set"
         ]
     },
@@ -548,7 +474,9 @@
         "description": "Maximum number of idle HTTP connections kept open for reuse, derived from CPU and async thread counts unless explicitly set",
         "type": "BIGINT",
         "scope": "global",
-        "custom_implementation": true,
+        "resets": [
+            "global"
+        ],
         "struct": "HTTPClientPoolCapacitySetting"
     },
     {
@@ -557,10 +485,7 @@
         "type": "VARCHAR",
         "scope": "global",
         "struct": "HTTPProxySetting",
-        "custom_implementation": [
-            "set",
-            "reset"
-        ]
+        "default_function": true
     },
     {
         "name": "http_proxy_password",
@@ -569,7 +494,7 @@
         "scope": "global",
         "default_value": "",
         "struct": "HTTPProxyPasswordSetting",
-        "superuser_read": true
+        "secret": true
     },
     {
         "name": "http_proxy_username",
@@ -578,14 +503,14 @@
         "scope": "global",
         "default_value": "",
         "struct": "HTTPProxyUsernameSetting",
-        "superuser_read": true
+        "secret": true
     },
     {
         "name": "ieee_floating_point_ops",
         "description": "Use IEEE 754 behavior for supported floating point operations, returning NAN/INF instead of errors/NULL.",
         "type": "BOOLEAN",
         "default_scope": "local",
-        "default_value": "true",
+        "default_value": "false",
         "context": "user"
     },
     {
@@ -597,19 +522,11 @@
         "context": "user"
     },
     {
-        "name": "immediate_transaction_mode",
-        "description": "Whether transactions should be started lazily when needed, or immediately when BEGIN TRANSACTION is called.",
-        "type": "BOOLEAN",
-        "default_scope": "global",
-        "default_value": "false",
-        "context": "user"
-    },
-    {
         "name": "integer_division",
         "description": "Whether or not the / operator defaults to integer division, or to floating point division.",
         "type": "BOOLEAN",
         "default_scope": "local",
-        "default_value": "false",
+        "default_value": "true",
         "context": "user"
     },
     {
@@ -618,7 +535,6 @@
         "type": "ENUM<IntegerOverflowMode>",
         "default_scope": "local",
         "default_value": "ERROR",
-        "rebind": true,
         "context": "user"
     },
     {
@@ -649,24 +565,21 @@
         "description": "Determines which 'severity' of log messages will be logged.",
         "type": "VARCHAR",
         "scope": "global",
-        "struct": "LoggingLevel",
-        "custom_implementation": true
+        "struct": "LoggingLevel"
     },
     {
         "name": "logging_mode",
         "description": "Determines which types of log messages are logged.",
         "type": "VARCHAR",
         "scope": "global",
-        "struct": "LoggingMode",
-        "custom_implementation": true
+        "struct": "LoggingMode"
     },
     {
         "name": "logging_storage",
         "description": "Set the logging storage, options are 'memory', 'stdout', 'file', '<custom>'.",
         "type": "VARCHAR",
         "scope": "global",
-        "struct": "LoggingStorage",
-        "custom_implementation": true
+        "struct": "LoggingStorage"
     },
     {
         "name": "match_recognize_max_states",
@@ -689,7 +602,7 @@
         "description": "The maximum memory of the system (e.g. 1GB).",
         "type": "VARCHAR",
         "scope": "global",
-        "custom_implementation": true,
+        "initial_value": "80%",
         "aliases": [
             "memory_limit"
         ]
@@ -699,7 +612,7 @@
         "description": "The maximum number of bytes a streaming query result buffers (e.g. 1GB). Queued output stays under this cap, and each engine thread may hold, beyond the queue, the units it is still building or handing over from its current chunk.",
         "type": "VARCHAR",
         "scope": "local",
-        "custom_implementation": true,
+        "initial_value": "10MiB",
         "context": "user"
     },
     {
@@ -707,7 +620,7 @@
         "description": "The maximum amount of data stored inside the 'temp_directory' (when set) (e.g. 1GB).",
         "type": "VARCHAR",
         "scope": "global",
-        "custom_implementation": true
+        "initial_value": "90% of available disk space"
     },
     {
         "name": "merge_join_threshold",
@@ -730,7 +643,7 @@
         "description": "The maximum memory available for query intermediates (sorts, hash tables) per connection (e.g. 256MB).",
         "type": "VARCHAR",
         "scope": "local",
-        "custom_implementation": true,
+        "nullable": true,
         "context": "user"
     },
     {
@@ -811,22 +724,11 @@
         "context": "user"
     },
     {
-        "name": "preserve_identifier_case",
-        "description": "How to fold non-quoted identifiers. 'preserve_case' keeps the case as written, 'lowercase' lowercases them, 'uppercase' uppercases them.",
-        "type": "ENUM<IdentifierCaseMode>",
-        "default_scope": "local",
-        "default_value": "preserve_case",
-        "custom_implementation": [
-            "set"
-        ],
-        "context": "user"
-    },
-    {
         "name": "preserve_insertion_order",
         "description": "Whether or not to preserve insertion order. If set to false, then the system is allowed to re-order any results that do not contain ORDER BY clauses.",
         "type": "BOOLEAN",
         "default_scope": "global",
-        "default_value": "true",
+        "default_value": "false",
         "context": "user"
     },
     {
@@ -834,7 +736,7 @@
         "description": "The profiling coverage, either SELECT (only SELECT queries) or ALL (all queries are profiled).",
         "type": "VARCHAR",
         "scope": "local",
-        "custom_implementation": true,
+        "initial_value": "SELECT",
         "context": "user"
     },
     {
@@ -842,24 +744,33 @@
         "description": "The file to which profiler output is written. When empty, the output is printed to the terminal.",
         "type": "VARCHAR",
         "scope": "local",
-        "custom_implementation": true,
-        "superuser_read": true
+        "initial_value": "",
+        "superuser_read": true,
+        "on_callbacks": [
+            "set"
+        ]
     },
     {
         "name": "profiling_renderer_settings",
         "description": "A map of settings passed to the renderer of the profiler output, e.g. {'max_extra_lines': 100}. Settings not recognized by the active renderer are ignored.",
         "type": "MAP(VARCHAR, VARCHAR)",
         "scope": "local",
-        "custom_implementation": true,
-        "context": "user"
+        "initial_value": "{}",
+        "context": "user",
+        "on_callbacks": [
+            "set"
+        ]
     },
     {
         "name": "progress_bar_time",
         "description": "Configures how long (in milliseconds) a query needs to take before we start printing a progress bar.",
         "type": "BIGINT",
         "scope": "local",
-        "custom_implementation": true,
-        "context": "user"
+        "initial_value": "2000",
+        "context": "user",
+        "on_callbacks": [
+            "set"
+        ]
     },
     {
         "name": "read_ahead_depth",
@@ -876,35 +787,39 @@
         "description": "Sets the default search schema. Equivalent to setting search_path to a single value.",
         "type": "VARCHAR",
         "scope": "local",
-        "custom_implementation": true,
+        "initial_value": "public",
+        "resets": [
+            "local"
+        ],
+        "survives_rollback": true,
         "context": "user"
     },
     {
         "name": "search_path",
-        "description": "Sets the default catalog search path as a comma-separated list of values.",
+        "description": "Sets the schema search order for names that are not schema-qualified.",
         "type": "VARCHAR",
         "scope": "local",
-        "custom_implementation": true,
+        "initial_value": "\"$user\", public",
+        "resets": [
+            "local"
+        ],
+        "survives_rollback": true,
         "context": "user"
-    },
-    {
-        "name": "secret_directory",
-        "description": "Set the directory in which persistent secrets are stored.",
-        "type": "VARCHAR",
-        "scope": "global",
-        "custom_implementation": true,
-        "superuser_read": true
     },
     {
         "name": "standard_vector_size",
         "description": "The compiled-in STANDARD_VECTOR_SIZE (read-only).",
         "type": "UBIGINT",
         "scope": "global",
-        "custom_implementation": [
-            "get",
-            "set",
-            "reset"
-        ]
+        "default_function": true,
+        "context": "internal"
+    },
+    {
+        "name": "statement_timeout",
+        "description": "Aborts any statement that takes more than the specified amount of time (milliseconds without a unit). 0 disables the timeout.",
+        "type": "VARCHAR",
+        "stored_as": "max_execution_time",
+        "context": "user"
     },
     {
         "name": "storage_block_prefetch",
@@ -914,18 +829,11 @@
         "default_value": "REMOTE_ONLY"
     },
     {
-        "name": "storage_compatibility_version",
-        "description": "The storage version whose format json_serialize_sql writes, such as sdb_v1; sdb_latest writes every field.",
-        "type": "VARCHAR",
-        "scope": "global",
-        "custom_implementation": true
-    },
-    {
         "name": "temp_directory",
         "description": "Set the directory to which temporary files are written.",
         "type": "VARCHAR",
         "scope": "global",
-        "custom_implementation": true,
+        "nullable": true,
         "superuser_read": true
     },
     {
@@ -933,7 +841,9 @@
         "description": "The number of total background threads used by the system; a session or transaction value caps the threads its queries use.",
         "type": "BIGINT",
         "scope": "global_local",
-        "custom_implementation": true,
+        "resets": [
+            "local"
+        ],
         "context": "user"
     },
     {
@@ -941,7 +851,20 @@
         "description": "A list of metric glob patterns to enable for collection, e.g. ['query.*', 'optimizer.*'].",
         "type": "VARCHAR[]",
         "scope": "local",
-        "custom_implementation": true,
+        "initial_value": "[*]",
+        "context": "user"
+    },
+    {
+        "name": "transaction_deferrable",
+        "description": "Whether to defer a read-only serializable transaction until it can be executed with no possible serialization failures.",
+        "type": "BOOLEAN",
+        "scope": "local",
+        "initial_value": "false",
+        "resets": [
+            "local"
+        ],
+        "no_reset_all": true,
+        "survives_rollback": true,
         "context": "user"
     },
     {
@@ -949,8 +872,25 @@
         "description": "Sets the current transaction's isolation level.",
         "type": "ENUM<TransactionIsolationLevel>",
         "scope": "local",
-        "custom_implementation": true,
+        "initial_value": "repeatable read",
+        "resets": [
+            "local"
+        ],
         "no_reset_all": true,
+        "survives_rollback": true,
+        "context": "user"
+    },
+    {
+        "name": "transaction_read_only",
+        "description": "Sets the current transaction's read-only status.",
+        "type": "BOOLEAN",
+        "scope": "local",
+        "initial_value": "false",
+        "resets": [
+            "local"
+        ],
+        "no_reset_all": true,
+        "survives_rollback": true,
         "context": "user"
     },
     {

@@ -79,7 +79,7 @@ static bool IsPassthrough(const LogicalProjection &projection) {
 void FindGetsAndProjections(LogicalOperator &op, Analyses &analyses, Projections &projections, bool casts,
                             optional_ptr<const LogicalOperator> parent) {
 	switch (op.type) {
-	case LogicalOperatorType::LOGICAL_CREATE_INDEX:
+	case LogicalOperatorType::LOGICAL_BUILD_INDEX:
 		return;
 	case LogicalOperatorType::LOGICAL_GET: {
 		if (auto &get = op.Cast<LogicalGet>(); TakesPushdown(get, casts)) {

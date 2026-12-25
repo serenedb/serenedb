@@ -205,12 +205,6 @@ static bool SerializedEquals(const T &left, const T &right) {
 
 static bool FunctionIdentityLess(const LogicalPlanVerificationFunctionIdentity &left,
                                  const LogicalPlanVerificationFunctionIdentity &right) {
-	if (left.catalog != right.catalog) {
-		return left.catalog < right.catalog;
-	}
-	if (left.schema != right.schema) {
-		return left.schema < right.schema;
-	}
 	if (left.name != right.name) {
 		return left.name < right.name;
 	}

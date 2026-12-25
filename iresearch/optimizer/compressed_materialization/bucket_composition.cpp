@@ -1132,10 +1132,8 @@ std::unique_ptr<BucketRewrite> CoordinateBucketRewrite(ClientContext &context, E
 	std::vector<std::unique_ptr<Expression>> arguments;
 	arguments.push_back(std::make_unique<BoundConstantExpression>(Value(DateTruncPartName(period))));
 	arguments.push_back(input.Copy());
-	FunctionBinder binder(context);
 	ErrorData error;
-	auto truncation =
-	    binder.BindScalarFunction(Identifier(DEFAULT_SCHEMA), Identifier("date_trunc"), std::move(arguments), error);
+	auto truncation = FunctionBinder(context).BindScalarFunction("date_trunc", std::move(arguments), error);
 	if (!truncation || truncation->GetExpressionClass() != ExpressionClass::BOUND_FUNCTION) {
 		return nullptr;
 	}

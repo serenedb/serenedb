@@ -11,7 +11,7 @@
 #include "iresearch/parser/sql_statement.hpp"
 #include "iresearch/parser/parsed_expression.hpp"
 #include "iresearch/parser/query_node.hpp"
-#include "iresearch/parser/column_list.hpp"
+#include "iresearch/parser/result_modifier.hpp"
 #include "iresearch/parser/simplified_token.hpp"
 #include "iresearch/parser/parser_options.hpp"
 #include "iresearch/parser/peg/matcher.hpp"
@@ -20,7 +20,6 @@
 namespace duckdb {
 
 class ClientContext;
-struct CompiledGrammar;
 struct MatcherToken;
 class TokenIterator;
 class GroupByNode;
@@ -32,12 +31,9 @@ enum class QueryCompleteness : uint8_t { Complete, Incomplete, Unterminated };
 //! plan and executed.
 class Parser {
 public:
-	//! Snapshot the connection's parser settings, extensions and cached grammar.
 	explicit Parser(ClientContext &context);
-	//! Preserve identifier spelling when reparsing generated SQL.
-	explicit Parser(ClientContext &context, IdentifierCaseMode identifier_case_mode);
 	//! Explicit standalone configuration, without a client context.
-	explicit Parser(const ParserOptions &options);
+	explicit Parser(ParserOptions options);
 	//! Built-in semantics and shared built-in grammar, independent of any connection.
 	static Parser GetBuiltinParser();
 	~Parser();
@@ -77,15 +73,12 @@ public:
 	DUCKDB_API std::unique_ptr<QueryNode> ParseSelectNode(std::string_view query);
 	//! Parses a list as found in an ORDER BY expression (i.e. including optional ASCENDING/DESCENDING modifiers)
 	std::vector<OrderByNode> ParseOrderList(std::string_view select_list);
-	//! Parses a column list (i.e. as found in a CREATE TABLE statement)
-	ColumnList ParseColumnList(std::string_view column_list);
+	LogicalType ParseType(std::string_view type);
 
 	static void VerifyUTF8(std::string_view query);
 
 private:
 	static constexpr idx_t SHALLOW_STATEMENT_HEIGHT = 64;
-
-	const CompiledGrammar &GetGrammar() const;
 
 	ParserOptions options;
 	ParseResultAllocator parse_results;

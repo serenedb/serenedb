@@ -3,10 +3,10 @@
 #include "iresearch/common/exception/parser_exception.hpp"
 #include "iresearch/parser/expression_depth_check.hpp"
 #include "iresearch/parser/peg/compiled_grammar.hpp"
-#include "iresearch/parser/statement/multi_statement.hpp"
 #include "iresearch/parser/query_node/select_node.hpp"
 #include "iresearch/parser/expression/cast_expression.hpp"
-#include "iresearch/parser/expression/operator_expression.hpp"
+#include "iresearch/utils/pg/errcodes.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
@@ -125,87 +125,32 @@ void PEGTransformer::SetParamCount(idx_t new_count) {
 	prepared_statement_parameter_index = new_count;
 }
 
-std::unique_ptr<SQLStatement> PEGTransformer::GenerateCreateEnumStmt(std::unique_ptr<CreatePivotEntry> entry) {
-	auto result = std::make_unique<CreateStatement>();
-	auto info = std::make_unique<CreateTypeInfo>();
-	info->temporary = true;
-	info->internal = false;
-	info->SetQualifiedName(QualifiedName(Identifier(std::move(entry->enum_name))));
-	info->on_conflict = OnCreateConflict::REPLACE_ON_CONFLICT;
-
-	// generate the query that will result in the enum creation
-	std::unique_ptr<QueryNode> subselect;
-	if (!entry->subquery) {
-		auto select_node = std::move(entry->base);
-		auto columnref = entry->column->Copy();
-		auto cast = std::make_unique<CastExpression>(LogicalType::VARCHAR, std::move(columnref));
-		select_node->select_list.push_back(std::move(cast));
-
-		auto is_not_null =
-		    std::make_unique<OperatorExpression>(ExpressionType::OPERATOR_IS_NOT_NULL, std::move(entry->column));
-		select_node->where_clause = std::move(is_not_null);
-
-		// order by the column
-		select_node->modifiers.push_back(std::make_unique<DistinctModifier>());
-		auto modifier = std::make_unique<OrderModifier>();
-		modifier->orders.emplace_back(OrderType::ASCENDING, OrderByNullType::ORDER_DEFAULT,
-		                              ConstantExpression::Integer(1));
-		select_node->modifiers.push_back(std::move(modifier));
-		subselect = std::move(select_node);
-	} else {
-		subselect = std::move(entry->subquery);
-	}
-
-	auto select = std::make_unique<SelectStatement>();
-	select->node = std::move(subselect);
-	info->query = std::move(select);
-	info->type = LogicalType::INVALID;
-
-	result->info = std::move(info);
-	return std::move(result);
+void PEGTransformer::PivotEntryCheck(std::string_view type) const {
+  if (!pivot_on_data.empty()) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_MSG("PIVOT statements with pivot elements extracted from the data "
+              "cannot be used in ",
+              type, "s.\nIn order to use PIVOT in a ", type,
+              " the PIVOT values must be manually specified, e.g.:\n"
+              "PIVOT ... ON ",
+              pivot_on_data, " IN (val1, val2, ...)"));
+  }
 }
 
-std::unique_ptr<SQLStatement> PEGTransformer::CreatePivotStatement(std::unique_ptr<SQLStatement> statement) {
-	auto result = std::make_unique<MultiStatement>();
-	for (auto &pivot : pivot_entries) {
-		if (pivot->has_parameters) {
-			throw ParserException(
-			    "PIVOT statements with pivot elements extracted from the data cannot have parameters in their source.\n"
-			    "In order to use parameters the PIVOT values must be manually specified, e.g.:\n"
-			    "PIVOT ... ON %s IN (val1, val2, ...)",
-			    pivot->column->ToString());
-		}
-		auto enum_stmt = GenerateCreateEnumStmt(std::move(pivot));
-		enum_stmt->query = enum_stmt->ToString();
-		result->statements.push_back(std::move(enum_stmt));
-	}
-	statement->query = statement->ToString();
-	result->written_statement = result->statements.size();
-	result->statements.push_back(std::move(statement));
-	return std::move(result);
+std::unique_ptr<BaseTableRef> PEGTransformer::TakeInto(const QueryNode& query) {
+  const auto* first = &query;
+  while (first->type == QueryNodeType::SET_OPERATION_NODE) {
+    first = first->Cast<SetOperationNode>().children.front().get();
+  }
+  return first == into_of ? std::move(into) : nullptr;
 }
 
-void PEGTransformer::PivotEntryCheck(const std::string &type) {
-	if (!pivot_entries.empty()) {
-		throw ParserException(
-		    "PIVOT statements with pivot elements extracted from the data cannot be used in %ss.\nIn order to use "
-		    "PIVOT in a %s the PIVOT values must be manually specified, e.g.:\nPIVOT ... ON %s IN (val1, val2, ...)",
-		    type, type, pivot_entries[0]->column->ToString());
-	}
-}
-
-void PEGTransformer::ExtractCTEsRecursive(CommonTableExpressionMap &cte_map) {
-	// Traverse the stack from the most recent scope back to the global scope
-	// Use reverse iterator if you push new scopes to the back
-	for (auto it = stored_cte_map.rbegin(); it != stored_cte_map.rend(); ++it) {
-		auto &current_scope = it->get();
-		for (auto &entry : current_scope.map) {
-			// Check if this CTE name is already in our result map
-			if (cte_map.map.find(entry.first) == cte_map.map.end()) {
-				cte_map.map[entry.first] = entry.second->Copy();
-			}
-		}
-	}
+void PEGTransformer::RequireNoInto() const {
+  if (into) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                    ERR_MSG("SELECT ... INTO is not allowed here"));
+  }
 }
 
 bool PEGTransformer::IsWindowFrameDefault(WindowBoundary start, WindowBoundary end) {

@@ -20,62 +20,98 @@
 
 #pragma once
 
+#include <absl/container/btree_map.h>
 #include <absl/functional/function_ref.h>
 
 #include <cstdint>
-#include <iresearch/catalog/catalog_entry/sequence_catalog_entry.hpp>
+#include <iresearch/common/serializer/binary_serializer.hpp>
+#include <iresearch/common/serializer/deserializer.hpp>
 #include <iresearch/main/client_context.hpp>
-#include <iresearch/parser/parsed_data/alter_info.hpp>
+#include <iresearch/storage/versions/storage_version.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
+#include <iresearch/utils/containers/node_hash_map.hpp>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
 #include <vector>
 
-#include "catalog/base_catalog.h"
+#include "catalog/directory.h"
 #include "catalog/log.h"
-#include "catalog/transaction.h"
-#include "search/writes.h"
+#include "catalog/object.h"
+#include "catalog/oid.h"
+#include "catalog/progress.h"
+#include "catalog/sequence.h"
+#include "catalog/version.h"
+#include "search/store_commit.h"
+#include "search/store_replay.h"
 
 namespace sdb::catalog {
 
-std::string SerializeAlter(const duckdb::AlterInfo& info);
+struct CounterState {
+  Oid counter = 0;
+  CounterValue value;
+};
 
-std::optional<RecordBuffer> WriteRecord(duckdb::ClientContext& context,
-                                        const SessionTransaction& transaction,
-                                        search::Writes& writes);
+struct ProgressState {
+  Oid object = 0;
+  ProgressChange change;
+};
 
-RecordBuffer SequenceRecord(const BaseCatalog& catalog,
-                            const duckdb::SequenceValue& value);
+struct RelationRows {
+  Oid relation = 0;
+  const search::StoreDelta* delta = nullptr;
+};
 
-RecordBuffer SearchRecord(duckdb::idx_t catalog, duckdb::idx_t table,
-                          const search::StoreDelta& delta);
+class RecordWriter final {
+ public:
+  RecordWriter() : _serializer{_buffer} { _serializer.Begin(); }
+  RecordWriter(const RecordWriter&) = delete;
+  RecordWriter& operator=(const RecordWriter&) = delete;
 
-RecordBuffer ShutdownRecord();
+  void Objects(std::span<const Object* const> objects,
+               std::span<const Oid> drops);
+  void Oids(uint64_t next);
+  void Counters(std::span<const CounterState> counters);
+  void Progress(std::span<const ProgressState> progress);
+  void Unreleased(std::span<const UnreleasedLocation> locations);
+  void Rows(size_t count, absl::FunctionRef<RelationRows(size_t)> at);
+  void Released(Oid tablespace);
+  void Stopped(bool stopped);
 
-RecordBuffer StartupRecord();
+  RecordBuffer Finish() && {
+    _serializer.End();
+    return std::move(_buffer);
+  }
 
-std::span<uint8_t> CatalogPart(std::span<uint8_t> payload);
+ private:
+  RecordBuffer _buffer;
+  duckdb::BinarySerializer _serializer;
+};
 
+RecordBuffer RowsRecord(Oid relation, const search::StoreDelta& delta);
+RecordBuffer CountersRecord(std::span<const CounterState> counters);
+RecordBuffer OidsRecord(uint64_t next);
+RecordBuffer ReleasedRecord(Oid tablespace);
+RecordBuffer StoppedRecord(bool stopped);
+std::vector<RecordBuffer> CatalogRecords(
+  const CatalogVersion& version, Tick commit,
+  std::span<const UnreleasedLocation> unreleased);
+
+struct LogContents {
+  absl::btree_map<Oid, std::shared_ptr<Object>> objects;
+  irs::containers::FlatHashMap<Oid, CounterValue> counters;
+  irs::containers::FlatHashMap<Oid, ProgressValue> progress;
+  irs::containers::FlatHashMap<Oid, std::string> unreleased;
+  irs::containers::NodeHashMap<Oid, search::StoreReplay> rows;
+  std::optional<duckdb::RenumberType> renumber_type;
+  uint64_t oids = 0;
+  bool stopped = false;
+};
+
+void ReadRecord(duckdb::ClientContext& context, LogContents& contents,
+                std::span<uint8_t> payload, duckdb::StorageVersion version);
+VersionPtr VersionOf(const LogContents& contents);
 bool ChangesNothing(std::span<uint8_t> payload);
-
-std::vector<std::vector<uint8_t>> CompactHistory(
-  std::span<const std::span<uint8_t>> parts);
-
-using ReplayTarget = absl::FunctionRef<BaseCatalog*(duckdb::idx_t)>;
-
-BaseCatalog* InstanceCatalog(duckdb::ClientContext& context, duckdb::idx_t id);
-
-bool ReplayRecord(duckdb::ClientContext& context, ReplayTarget target,
-                  std::span<uint8_t> payload, duckdb::StorageVersion version);
-
-bool ReplayCatalogPart(duckdb::ClientContext& context, ReplayTarget target,
-                       std::span<uint8_t> catalog);
-
-using LoggedDatabases =
-  irs::containers::FlatHashMap<duckdb::idx_t, duckdb::Identifier>;
-
-void ReadDatabases(duckdb::ClientContext& context, std::span<uint8_t> catalog,
-                   LoggedDatabases& databases);
 
 }  // namespace sdb::catalog

@@ -54,7 +54,7 @@ statement ok
 COPY test TO 's3://test-bucket/${__DATABASE__}/s3_query_params/test.csv?s3_access_key_id=${MINIO_ACCESS_KEY}&s3_secret_access_key=${MINIO_SECRET_KEY}' (FORMAT CSV, HEADER);
 
 query rowsort
-SELECT i FROM "s3://test-bucket/${__DATABASE__}/s3_query_params/test.csv?s3_access_key_id=${MINIO_ACCESS_KEY}&s3_secret_access_key=${MINIO_SECRET_KEY}" LIMIT 3
+SELECT i FROM 's3://test-bucket/${__DATABASE__}/s3_query_params/test.csv?s3_access_key_id=${MINIO_ACCESS_KEY}&s3_secret_access_key=${MINIO_SECRET_KEY}' LIMIT 3
 ----
 i
 0
@@ -66,7 +66,7 @@ statement ok
 COPY test TO 's3://test-bucket/${__DATABASE__}/s3_query_params/test.parquet?s3_access_key_id=${MINIO_ACCESS_KEY}&s3_secret_access_key=${MINIO_SECRET_KEY}' (FORMAT 'parquet');
 
 query rowsort
-SELECT i FROM "s3://test-bucket/${__DATABASE__}/s3_query_params/test.parquet?s3_access_key_id=${MINIO_ACCESS_KEY}&s3_secret_access_key=${MINIO_SECRET_KEY}" LIMIT 3
+SELECT i FROM 's3://test-bucket/${__DATABASE__}/s3_query_params/test.parquet?s3_access_key_id=${MINIO_ACCESS_KEY}&s3_secret_access_key=${MINIO_SECRET_KEY}' LIMIT 3
 ----
 i
 0
@@ -75,7 +75,7 @@ i
 
 #test GLOB with .parquet file
 query rowsort
-SELECT i FROM "s3://test-bucket/${__DATABASE__}/s3_query_params/*.parquet?s3_access_key_id=${MINIO_ACCESS_KEY}&s3_secret_access_key=${MINIO_SECRET_KEY}" LIMIT 3
+SELECT i FROM 's3://test-bucket/${__DATABASE__}/s3_query_params/*.parquet?s3_access_key_id=${MINIO_ACCESS_KEY}&s3_secret_access_key=${MINIO_SECRET_KEY}' LIMIT 3
 ----
 i
 0
@@ -131,7 +131,7 @@ j
 102
 
 query
-SELECT T1.i, T2.j FROM "s3://test-bucket/${__DATABASE__}/s3_query_params/test.parquet?s3_access_key_id=${MINIO_ACCESS_KEY}&s3_secret_access_key=${MINIO_SECRET_KEY}" T1
+SELECT T1.i, T2.j FROM 's3://test-bucket/${__DATABASE__}/s3_query_params/test.parquet?s3_access_key_id=${MINIO_ACCESS_KEY}&s3_secret_access_key=${MINIO_SECRET_KEY}' T1
     INNER JOIN read_csv(getvariable('private_csv')) T2
     ON T1.i+100=T2.j ORDER BY 1 LIMIT 3;
 ----
@@ -144,7 +144,7 @@ statement ok
 COPY test_2 TO 's3://test-bucket-public/${__DATABASE__}/s3_query_params/test_2.csv?s3_access_key_id=${MINIO_ACCESS_KEY}&s3_secret_access_key=${MINIO_SECRET_KEY}' (FORMAT CSV, HEADER);
 
 query
-SELECT j FROM "s3://test-bucket-public/${__DATABASE__}/s3_query_params/test_2.csv?s3_access_key_id=&s3_secret_access_key=" ORDER BY 1 LIMIT 3
+SELECT j FROM 's3://test-bucket-public/${__DATABASE__}/s3_query_params/test_2.csv?s3_access_key_id=&s3_secret_access_key=' ORDER BY 1 LIMIT 3
 ----
 j
 100
@@ -153,8 +153,8 @@ j
 
 #test a joining of two tables with different credentials
 query
-SELECT T1.i, T2.j FROM "s3://test-bucket/${__DATABASE__}/s3_query_params/test.parquet?s3_access_key_id=${MINIO_ACCESS_KEY}&s3_secret_access_key=${MINIO_SECRET_KEY}" T1
-    INNER JOIN "s3://test-bucket-public/${__DATABASE__}/s3_query_params/test_2.csv?s3_access_key_id=&s3_secret_access_key=" T2
+SELECT T1.i, T2.j FROM 's3://test-bucket/${__DATABASE__}/s3_query_params/test.parquet?s3_access_key_id=${MINIO_ACCESS_KEY}&s3_secret_access_key=${MINIO_SECRET_KEY}' T1
+    INNER JOIN 's3://test-bucket-public/${__DATABASE__}/s3_query_params/test_2.csv?s3_access_key_id=&s3_secret_access_key=' T2
     ON T1.i+100=T2.j ORDER BY 1 LIMIT 3;
 ----
 i	j
@@ -173,7 +173,7 @@ statement ok
 SET s3_region='false_region';
 
 statement ok
-SELECT i FROM "s3://test-bucket/${__DATABASE__}/s3_query_params/test.parquet?s3_region=eu-west-1" LIMIT 3
+SELECT i FROM 's3://test-bucket/${__DATABASE__}/s3_query_params/test.parquet?s3_region=eu-west-1' LIMIT 3
 
 statement ok
 SET s3_region='eu-west-1';
@@ -183,7 +183,7 @@ statement ok
 SET s3_endpoint='false_endpoint';
 
 statement ok
-SELECT i FROM "s3://test-bucket/${__DATABASE__}/s3_query_params/test.parquet?s3_endpoint=${MINIO_HOST}:${MINIO_PORT}" LIMIT 3
+SELECT i FROM 's3://test-bucket/${__DATABASE__}/s3_query_params/test.parquet?s3_endpoint=${MINIO_HOST}:${MINIO_PORT}' LIMIT 3
 
 statement ok
 SET s3_endpoint='${MINIO_HOST}:${MINIO_PORT}';
@@ -193,7 +193,7 @@ statement ok
 SET s3_secret_access_key='false_acces_key';
 
 statement ok
-SELECT i FROM "s3://test-bucket/${__DATABASE__}/s3_query_params/test.parquet?s3_secret_access_key=${MINIO_SECRET_KEY}" LIMIT 3
+SELECT i FROM 's3://test-bucket/${__DATABASE__}/s3_query_params/test.parquet?s3_secret_access_key=${MINIO_SECRET_KEY}' LIMIT 3
 
 statement ok
 SET s3_secret_access_key='${MINIO_SECRET_KEY}';
@@ -203,24 +203,24 @@ statement ok
 SET s3_access_key_id='false_acces_key_id';
 
 statement ok
-SELECT i FROM "s3://test-bucket/${__DATABASE__}/s3_query_params/test.parquet?s3_access_key_id=${MINIO_ACCESS_KEY}" LIMIT 3
+SELECT i FROM 's3://test-bucket/${__DATABASE__}/s3_query_params/test.parquet?s3_access_key_id=${MINIO_ACCESS_KEY}' LIMIT 3
 
 statement ok
 SET s3_access_key_id='${MINIO_ACCESS_KEY}';
 
 #test use_ssl
 statement ok
-SELECT i FROM "s3://test-bucket/${__DATABASE__}/s3_query_params/test.parquet?s3_use_ssl=false" LIMIT 3
+SELECT i FROM 's3://test-bucket/${__DATABASE__}/s3_query_params/test.parquet?s3_use_ssl=false' LIMIT 3
 
 statement error
-SELECT i FROM "s3://test-bucket/${__DATABASE__}/s3_query_params/test.parquet?s3_use_ssl=bla" LIMIT 3
+SELECT i FROM 's3://test-bucket/${__DATABASE__}/s3_query_params/test.parquet?s3_use_ssl=bla' LIMIT 3
 
 #test url_style
 statement ok
-SELECT i FROM "s3://test-bucket/${__DATABASE__}/s3_query_params/test.parquet?s3_url_style=vhost" LIMIT 3
+SELECT i FROM 's3://test-bucket/${__DATABASE__}/s3_query_params/test.parquet?s3_url_style=vhost' LIMIT 3
 
 statement ok
-SELECT i FROM "s3://test-bucket/${__DATABASE__}/s3_query_params/test.parquet?s3_url_style=virtual" LIMIT 3
+SELECT i FROM 's3://test-bucket/${__DATABASE__}/s3_query_params/test.parquet?s3_url_style=virtual' LIMIT 3
 
 statement ok
 SET s3_url_style='path';
@@ -233,7 +233,7 @@ statement ok
 SET s3_region='false_region';
 
 statement ok
-SELECT i FROM "s3://test-bucket/${__DATABASE__}/s3_query_params/test.parquet?s3_region=eu-west-1&s3_access_key_id=${MINIO_ACCESS_KEY}&s3_endpoint=${MINIO_HOST}:${MINIO_PORT}" LIMIT 3
+SELECT i FROM 's3://test-bucket/${__DATABASE__}/s3_query_params/test.parquet?s3_region=eu-west-1&s3_access_key_id=${MINIO_ACCESS_KEY}&s3_endpoint=${MINIO_HOST}:${MINIO_PORT}' LIMIT 3
 
 statement ok
 SET s3_access_key_id='${MINIO_ACCESS_KEY}';
@@ -243,10 +243,10 @@ SET s3_region='eu-west-1';
 
 # test faulty input
 statement error
-SELECT i FROM "s3://test-bucket/${__DATABASE__}/s3_query_params/test.parquet?s3_region=eu-west-1&s3_access_key_id=incorrect_key_id" LIMIT 3
+SELECT i FROM 's3://test-bucket/${__DATABASE__}/s3_query_params/test.parquet?s3_region=eu-west-1&s3_access_key_id=incorrect_key_id' LIMIT 3
 
 statement error
-SELECT i FROM "s3://test-bucket/${__DATABASE__}/s3_query_params/test.parquet?s3_region=eu-west-1&bla=bla" LIMIT 3
+SELECT i FROM 's3://test-bucket/${__DATABASE__}/s3_query_params/test.parquet?s3_region=eu-west-1&bla=bla' LIMIT 3
 
 # test endpoint valid path
 statement ok
@@ -256,7 +256,7 @@ statement ok
 SET s3_url_style='path';
 
 statement ok
-SELECT i FROM "s3://s3_query_params/test.parquet" LIMIT 3
+SELECT i FROM 's3://s3_query_params/test.parquet' LIMIT 3
 
 # test endpoint invalid url style
 statement ok
@@ -267,7 +267,7 @@ statement ok
 SET s3_endpoint='localhost:${MINIO_PORT}/test-bucket/${__DATABASE__}';
 
 statement error
-SELECT i FROM "s3://s3_query_params/test.parquet" LIMIT 3
+SELECT i FROM 's3://s3_query_params/test.parquet' LIMIT 3
 
 # test endpoint invalid path
 statement ok
@@ -277,4 +277,4 @@ statement ok
 SET s3_url_style='path';
 
 statement error
-SELECT i FROM "s3://test-bucket/${__DATABASE__}/test.parquet" LIMIT 3
+SELECT i FROM 's3://test-bucket/${__DATABASE__}/test.parquet' LIMIT 3

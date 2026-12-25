@@ -24,7 +24,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <iresearch/catalog/role_graph.hpp>
 #include <iresearch/common/vector/flat_vector.hpp>
 #include <iresearch/common/vector/list_vector.hpp>
 #include <iresearch/function/built_in_functions.hpp>
@@ -321,13 +320,8 @@ std::unique_ptr<duckdb::FunctionData> EmbeddingBind(
   const auto dimensions = FoldArgument(input, options + 2, fn, "dimensions");
 
   auto bind = std::make_unique<EmbeddingBindData>();
-  bind->endpoint = {
-    .fn = fn,
-    .api = &kEmbeddingApi,
-    .secret_name = FoldString(input, options + 1, fn, "secret_name"),
-    .model = std::move(model),
-    .superuser = input.Role().is_superuser,
-  };
+  bind->endpoint = BindEndpoint(input, BinderOf(input), fn, kEmbeddingApi,
+                                options + 1, std::move(model));
   LoadEndpoint(context, bind->endpoint);
   bind->similarity = fn == "ai_similarity";
   if (dimensions) {

@@ -28,7 +28,6 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
-#include <iresearch/catalog/catalog_entry/scalar_function_catalog_entry.hpp>
 #include <iresearch/common/operator/add.hpp>
 #include <iresearch/common/operator/comparison_operators.hpp>
 #include <iresearch/common/operator/multiply.hpp>
@@ -52,6 +51,7 @@
 #include <iresearch/function/scalar/date_bucket_rewrite.hpp>
 #include <iresearch/function/scalar_function.hpp>
 #include <iresearch/icu/icu-datefunc.hpp>
+#include <iresearch/main/client_context.hpp>
 #include <iresearch/optimizer/expression_rewriter.hpp>
 #include <iresearch/planner/expression/bound_constant_expression.hpp>
 #include <iresearch/planner/expression/bound_function_expression.hpp>
@@ -65,8 +65,6 @@
 #include <string_view>
 #include <type_traits>
 #include <utility>
-
-#include "connector/functions/function_alias.h"
 
 namespace sdb::connector {
 namespace {
@@ -114,7 +112,7 @@ struct RandomNormalLocalState : duckdb::FunctionLocalState {
 std::unique_ptr<duckdb::FunctionLocalState> RandomNormalInitLocalState(
   duckdb::ExpressionState& state, const duckdb::BoundFunctionExpression&,
   duckdb::FunctionData*) {
-  auto& random_engine = duckdb::RandomEngine::Get(state.GetContext());
+  auto& random_engine = state.GetContext().random_engine;
   absl::MutexLock guard(random_engine.lock);
   return std::make_unique<RandomNormalLocalState>(
     random_engine.NextRandomInteger64());
@@ -763,8 +761,7 @@ std::unique_ptr<duckdb::FunctionData> BindMinScale(
 std::unique_ptr<duckdb::Expression> BindDateSubtract(
   duckdb::FunctionBindExpressionInput& input) {
   return duckdb::FunctionBinder{input.context}.BindScalarFunction(
-    duckdb::Identifier{DEFAULT_SCHEMA}, duckdb::Identifier{"-"},
-    std::move(input.children), true);
+    "-", std::move(input.children), true);
 }
 
 duckdb::TZCalendar SessionCalendar(duckdb::ExpressionState& state) {
@@ -1158,21 +1155,19 @@ std::unique_ptr<duckdb::FunctionData> ClampBind(
 
 }  // namespace
 
-void RegisterPgMathFunctions(duckdb::DatabaseInstance& db) {
-  duckdb::BuiltinFunctions loader{db};
-
-  RegisterScalarAlias(loader, "xor", "#");
-  RegisterScalarAlias(loader, "sqrt", "|/");
-  RegisterScalarAlias(loader, "cbrt", "||/");
-  RegisterScalarAlias(loader, "exp", "dexp");
-  RegisterScalarAlias(loader, "ln", "dlog1");
-  RegisterScalarAlias(loader, "log10", "dlog10");
-  RegisterScalarAlias(loader, "sqrt", "dsqrt");
+void RegisterPgMathFunctions(duckdb::BuiltinFunctions& loader) {
+  loader.AddAlias("#", "xor");
+  loader.AddAlias("|/", "sqrt");
+  loader.AddAlias("||/", "cbrt");
+  loader.AddAlias("dexp", "exp");
+  loader.AddAlias("dlog1", "ln");
+  loader.AddAlias("dlog10", "log10");
+  loader.AddAlias("dsqrt", "sqrt");
 
   {
     duckdb::ScalarFunctionSet dtrunc{"dtrunc"};
     for (const auto& function :
-         loader.GetFunction(duckdb::Identifier{"trunc"}).functions.functions) {
+         loader.GetFunction("trunc").functions.functions) {
       const auto& parameters = function->GetSignature().GetParameters();
       if (parameters.size() == 1 &&
           parameters[0].GetType() == duckdb::LogicalType::DOUBLE) {
@@ -1367,7 +1362,7 @@ void RegisterPgMathFunctions(duckdb::DatabaseInstance& db) {
       nullptr,
       duckdb::ICUDateFunc::InitCalendarCache};
     in_zone.SetFallible();
-    loader.AddFunctionOverload(std::move(in_zone));
+    loader.AddFunction(std::move(in_zone));
   }
 
   {

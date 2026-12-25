@@ -17,7 +17,7 @@ VACUUM (FLUSH_TABLE) crd_docs;
 
 
 statement ok
-SET sdb_faults = 'force_commit_failure';
+SET sdb_faults = 'catalog_append_fails';
 
 
 connection victim
@@ -36,13 +36,15 @@ CREATE TABLE crd_other (a INTEGER);
 
 
 connection victim
-statement error Forced commit failure
+statement error
 COMMIT;
+----
+db error: ERROR: catalog WAL: could not append the transaction
 
 
 connection default
 statement ok
-SET sdb_faults = '-force_commit_failure';
+SET sdb_faults = '-catalog_append_fails';
 
 
 connection victim

@@ -6,8 +6,7 @@
 #include "iresearch/function/aggregate/distributive_function_utils.hpp"
 #include "iresearch/planner/expression/bound_aggregate_expression.hpp"
 #include "iresearch/common/serializer/deserializer.hpp"
-#include "iresearch/catalog/catalog.hpp"
-#include "iresearch/catalog/catalog_entry/aggregate_function_catalog_entry.hpp"
+#include "iresearch/function/builtin_function_lookup.hpp"
 #include "iresearch/function/function_binder.hpp"
 
 namespace duckdb {
@@ -269,21 +268,19 @@ void SumNoOverflowSerialize(Serializer &serializer, const optional_ptr<FunctionD
 std::unique_ptr<FunctionData> SumNoOverflowDeserialize(Deserializer &deserializer, BoundAggregateFunction &function) {
 	auto &context = deserializer.Get<ClientContext &>();
 	auto &return_type = deserializer.Get<const LogicalType &>();
-	auto &children = deserializer.Get<const const_expression_list_t &>();
 	std::vector<std::unique_ptr<Expression>> arguments;
 	std::vector<LogicalType> argument_types;
-	for (auto &child : children) {
-		arguments.push_back(child.get().Copy());
-		argument_types.push_back(child.get().GetReturnType());
+	for (const auto &argument : deserializer.Get<const std::vector<std::unique_ptr<Expression>> &>()) {
+		arguments.push_back(argument->Copy());
+		argument_types.push_back(argument->GetReturnType());
 	}
-	auto &entry = Catalog::GetBuiltinEntry<AggregateFunctionCatalogEntry>(context, Identifier("sum"));
 	FunctionBinder binder(context);
-	auto logical = binder.ResolveFunction(entry.functions.GetFunctionByArguments(context, argument_types), arguments);
-	if (logical.second || (!return_type.IsAggregateState() && logical.first.GetReturnType() != return_type)) {
-		throw SerializationException("Cannot reconstruct the logical sum signature");
-	}
-	logical.first.ReplaceImplementation(function);
-	function = std::move(logical.first);
+	auto logical = binder.ResolveFunction(GetBuiltinAggregateFunction(context, "sum", argument_types), arguments);
+	SDB_ENSURE(!logical.bind_data &&
+	               (return_type.IsAggregateState() || logical.function.GetReturnType() == return_type),
+	           "the logical signature of sum can't be read back");
+	logical.function.ReplaceImplementation(function);
+	function = std::move(logical.function);
 	function.SetReturnType(return_type);
 	return nullptr;
 }
@@ -319,8 +316,7 @@ AggregateFunction GetSumAggregateNoOverflow(PhysicalType type) {
 
 AggregateFunction GetSumAggregateNoOverflowDecimal() {
 	AggregateFunction aggr({}, LogicalTypeId::DECIMAL, nullptr, nullptr, nullptr, nullptr, nullptr,
-	                       FunctionNullHandling::DEFAULT_NULL_HANDLING, AggregateFunction::NoClusterUpdate(),
-	                       SumNoOverflowBind);
+	                       FunctionNullHandling::DEFAULT_NULL_HANDLING, nullptr, SumNoOverflowBind);
 	aggr.GetSignature().AddParameter("arg", LogicalTypeId::DECIMAL);
 	aggr.SetSerializeCallback(SumNoOverflowSerialize);
 	aggr.SetDeserializeCallback(SumNoOverflowDeserialize);

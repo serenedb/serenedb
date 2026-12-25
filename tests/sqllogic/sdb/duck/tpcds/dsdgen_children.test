@@ -13,7 +13,7 @@ db error: ERROR: Step must be defined when children are defined
 statement error
 CALL dsdgen(sf=0.01, children=0, step=0);
 ----
-db error: ERROR: children must be at least 1
+db error: ERROR: children must be between 1 and 2147483647
 
 
 statement error
@@ -25,7 +25,7 @@ db error: ERROR: Could not cast value -1 to named parameter "children" of type U
 statement error
 CALL dsdgen(sf=0.01, children=2, step=NULL);
 ----
-db error: ERROR: Cannot use NULL as function argument
+db error: ERROR: Cannot use NULL as argument for step
 
 
 statement ok

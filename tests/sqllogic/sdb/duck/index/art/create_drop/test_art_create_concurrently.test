@@ -34,12 +34,20 @@ SELECT a, b FROM t WHERE a = 2
 a	b
 2	20
 
-# an index name is still required
-statement error
+# without a name the index gets one from its table and column
+statement ok
 CREATE INDEX CONCURRENTLY ON t(a)
-----
-<REGEX>:.*index name.*
 
+query
+SELECT index_name FROM sdb_indexes() WHERE database_name = current_database() AND table_name = 't' ORDER BY index_name
+----
+index_name
+i
+j
+t_a_idx
+
+statement ok
+DROP INDEX t_a_idx
 
 statement error
 DROP INDEX CONCURRENTLY i

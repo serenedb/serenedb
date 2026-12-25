@@ -27,6 +27,7 @@
 #include <absl/strings/match.h>
 #include <absl/strings/numbers.h>
 #include <absl/strings/str_cat.h>
+#include <absl/strings/str_replace.h>
 #include <absl/strings/str_split.h>
 #include <absl/strings/strip.h>
 #include <openssl/ssl.h>
@@ -57,12 +58,13 @@ struct Keyword {
   std::string_view name;
   const char* envvar;
   const char* compiled;
+  bool secret = false;
 };
 
 constexpr Keyword kKeywords[] = {
   {"service", "PGSERVICE", nullptr},
   {"user", "PGUSER", nullptr},
-  {"password", "PGPASSWORD", nullptr},
+  {"password", "PGPASSWORD", nullptr, true},
   {"passfile", "PGPASSFILE", nullptr},
   {"channel_binding", "PGCHANNELBINDING", "prefer"},
   {"connect_timeout", "PGCONNECT_TIMEOUT", nullptr},
@@ -85,7 +87,7 @@ constexpr Keyword kKeywords[] = {
   {"sslcert", "PGSSLCERT", nullptr},
   {"sslkey", "PGSSLKEY", nullptr},
   {"sslcertmode", "PGSSLCERTMODE", nullptr},
-  {"sslpassword", nullptr, nullptr},
+  {"sslpassword", nullptr, nullptr, true},
   {"sslrootcert", "PGSSLROOTCERT", nullptr},
   {"sslcrl", "PGSSLCRL", nullptr},
   {"sslcrldir", "PGSSLCRLDIR", nullptr},
@@ -103,11 +105,11 @@ constexpr Keyword kKeywords[] = {
   {"replication", nullptr, nullptr},
   {"target_session_attrs", "PGTARGETSESSIONATTRS", "any"},
   {"load_balance_hosts", "PGLOADBALANCEHOSTS", "disable"},
-  {"scram_client_key", nullptr, nullptr},
-  {"scram_server_key", nullptr, nullptr},
+  {"scram_client_key", nullptr, nullptr, true},
+  {"scram_server_key", nullptr, nullptr, true},
   {"oauth_issuer", nullptr, nullptr},
   {"oauth_client_id", nullptr, nullptr},
-  {"oauth_client_secret", nullptr, nullptr},
+  {"oauth_client_secret", nullptr, nullptr, true},
   {"oauth_scope", nullptr, nullptr},
   {"sslkeylogfile", nullptr, nullptr},
 };
@@ -141,8 +143,8 @@ size_t KeywordIndex(std::string_view name) { return *FindKeyword(name); }
 
 bool IsSpace(char c) { return absl::ascii_isspace(static_cast<uint8_t>(c)); }
 
-void Store(Values& values, std::string_view keyword, std::string_view value,
-           bool uri_parameter) {
+void Store(Values& values, std::string_view keyword, std::string value,
+           bool uri_parameter = false) {
   if (keyword == "requiressl") {
     keyword = "sslmode";
     value = value.starts_with('1') ? "require" : "prefer";
@@ -154,66 +156,7 @@ void Store(Values& values, std::string_view keyword, std::string_view value,
         ? absl::StrCat("invalid URI query parameter: \"", keyword, "\"")
         : absl::StrCat("invalid connection option \"", keyword, "\""));
   }
-  values[*index] = std::string{value};
-}
-
-void ParseKeywordValue(std::string_view text, Values& values) {
-  size_t i = 0;
-  const auto size = text.size();
-  while (i != size) {
-    if (IsSpace(text[i])) {
-      ++i;
-      continue;
-    }
-    const auto begin = i;
-    while (i != size && text[i] != '=' && !IsSpace(text[i])) {
-      ++i;
-    }
-    const auto name = text.substr(begin, i - begin);
-    while (i != size && IsSpace(text[i])) {
-      ++i;
-    }
-    if (i == size || text[i] != '=') {
-      InvalidConnInfo(absl::StrCat("missing \"=\" after \"", name,
-                                   "\" in connection info string"));
-    }
-    ++i;
-    while (i != size && IsSpace(text[i])) {
-      ++i;
-    }
-    std::string value;
-    if (i != size && text[i] == '\'') {
-      ++i;
-      for (;;) {
-        if (i == size) {
-          InvalidConnInfo(
-            "unterminated quoted string in connection info string");
-        }
-        if (text[i] == '\\') {
-          if (++i != size) {
-            value += text[i++];
-          }
-          continue;
-        }
-        if (text[i] == '\'') {
-          ++i;
-          break;
-        }
-        value += text[i++];
-      }
-    } else {
-      while (i != size && !IsSpace(text[i])) {
-        if (text[i] == '\\') {
-          if (++i != size) {
-            value += text[i++];
-          }
-        } else {
-          value += text[i++];
-        }
-      }
-    }
-    Store(values, name, value, false);
-  }
+  values[*index] = std::move(value);
 }
 
 std::string UriDecode(std::string_view text) {
@@ -279,7 +222,7 @@ void ParseUriParameters(std::string_view params, Values& values) {
       keyword = "sslmode";
       value = "require";
     }
-    Store(values, keyword, value, true);
+    Store(values, keyword, std::move(value), true);
   }
 }
 
@@ -390,7 +333,9 @@ Values ParseValues(std::string_view conninfo) {
   if (const auto prefix = UriPrefix(conninfo)) {
     ParseUri(conninfo, prefix, values);
   } else {
-    ParseKeywordValue(conninfo, values);
+    ParseKeywordValues(conninfo, [&](std::string_view name, std::string value) {
+      Store(values, name, std::move(value));
+    });
   }
   return values;
 }
@@ -514,23 +459,8 @@ bool IsSet(const Values& values, std::string_view keyword) {
 }
 
 SslMode ParseSslMode(std::string_view value) {
-  if (value == "disable") {
-    return SslMode::Disable;
-  }
-  if (value == "allow") {
-    return SslMode::Allow;
-  }
-  if (value == "prefer") {
-    return SslMode::Prefer;
-  }
-  if (value == "require") {
-    return SslMode::Require;
-  }
-  if (value == "verify-ca") {
-    return SslMode::VerifyCa;
-  }
-  if (value == "verify-full") {
-    return SslMode::VerifyFull;
+  if (const auto mode = magic_enum::enum_cast<SslMode>(value)) {
+    return *mode;
   }
   InvalidValue("sslmode", value);
 }
@@ -849,8 +779,114 @@ bool NamesServerFiles(std::string_view conninfo) {
   });
 }
 
-ConnInfo ParseConnInfo(std::string_view conninfo, bool use_defaults) {
+void ParseKeywordValues(
+  std::string_view text,
+  absl::FunctionRef<void(std::string_view name, std::string value)> store) {
+  size_t i = 0;
+  const auto size = text.size();
+  while (i != size) {
+    if (IsSpace(text[i])) {
+      ++i;
+      continue;
+    }
+    const auto begin = i;
+    while (i != size && text[i] != '=' && !IsSpace(text[i])) {
+      ++i;
+    }
+    const auto name = text.substr(begin, i - begin);
+    while (i != size && IsSpace(text[i])) {
+      ++i;
+    }
+    if (i == size || text[i] != '=') {
+      InvalidConnInfo(absl::StrCat("missing \"=\" after \"", name,
+                                   "\" in connection info string"));
+    }
+    ++i;
+    while (i != size && IsSpace(text[i])) {
+      ++i;
+    }
+    std::string value;
+    if (i != size && text[i] == '\'') {
+      ++i;
+      for (;;) {
+        if (i == size) {
+          InvalidConnInfo(
+            "unterminated quoted string in connection info string");
+        }
+        if (text[i] == '\\') {
+          if (++i != size) {
+            value += text[i++];
+          }
+          continue;
+        }
+        if (text[i] == '\'') {
+          ++i;
+          break;
+        }
+        value += text[i++];
+      }
+    } else {
+      while (i != size && !IsSpace(text[i])) {
+        if (text[i] == '\\') {
+          if (++i != size) {
+            value += text[i++];
+          }
+        } else {
+          value += text[i++];
+        }
+      }
+    }
+    store(name, std::move(value));
+  }
+}
+
+std::vector<ConnInfoValue> ConnInfoValues(std::string_view conninfo) {
   auto values = ParseValues(conninfo);
+  std::vector<ConnInfoValue> named;
+  named.reserve(static_cast<size_t>(absl::c_count_if(
+    values, [](const auto& value) { return static_cast<bool>(value); })));
+  for (size_t i = 0; i != values.size(); ++i) {
+    if (values[i]) {
+      named.emplace_back(kKeywords[i].name, std::move(*values[i]));
+    }
+  }
+  return named;
+}
+
+std::string WithoutSecrets(std::string_view conninfo) {
+  const auto values = ParseValues(conninfo);
+  std::string text;
+  bool left_out = false;
+  for (size_t i = 0; i != values.size(); ++i) {
+    if (!values[i]) {
+      continue;
+    }
+    if (kKeywords[i].secret) {
+      left_out = true;
+      continue;
+    }
+    const auto& value = *values[i];
+    const bool plain = !value.empty() && absl::c_none_of(value, [](char c) {
+      return IsSpace(c) || c == '\'' || c == '\\';
+    });
+    absl::StrAppend(&text, text.empty() ? "" : " ", kKeywords[i].name, "=",
+                    plain ? "" : "'",
+                    absl::StrReplaceAll(value, {{"\\", "\\\\"}, {"'", "\\'"}}),
+                    plain ? "" : "'");
+  }
+  return left_out ? text : std::string{conninfo};
+}
+
+ConnInfo ParseConnInfo(std::string_view conninfo, bool use_defaults) {
+  return ParseConnInfo(ConnInfoValues(conninfo), use_defaults);
+}
+
+ConnInfo ParseConnInfo(std::span<const ConnInfoValue> given,
+                       bool use_defaults) {
+  Values values;
+  for (const auto& [name, value] : given) {
+    Store(values, name, value);
+  }
   ApplyDefaults(values, use_defaults);
   ConnInfo info;
   info.user = Get(values, "user");
@@ -870,7 +906,7 @@ ConnInfo ParseConnInfo(std::string_view conninfo, bool use_defaults) {
     if (info.sslmode != SslMode::Require && info.sslmode != SslMode::VerifyCa &&
         info.sslmode != SslMode::VerifyFull) {
       InvalidConnInfo(absl::StrCat(
-        "weak sslmode \"", SslModeName(info.sslmode),
+        "weak sslmode \"", magic_enum::enum_name(info.sslmode),
         "\" may not be used with sslnegotiation=direct (use \"require\", "
         "\"verify-ca\", or \"verify-full\")"));
     }
@@ -978,24 +1014,6 @@ void ArrangeHosts(ConnInfo& conninfo, uint64_t seed, bool any_session) {
       conninfo.target_session_attrs == SessionAttrs::PreferStandby) {
     conninfo.target_session_attrs = SessionAttrs::Any;
   }
-}
-
-std::string_view SslModeName(SslMode mode) {
-  switch (mode) {
-    case SslMode::Disable:
-      return "disable";
-    case SslMode::Allow:
-      return "allow";
-    case SslMode::Prefer:
-      return "prefer";
-    case SslMode::Require:
-      return "require";
-    case SslMode::VerifyCa:
-      return "verify-ca";
-    case SslMode::VerifyFull:
-      return "verify-full";
-  }
-  return "prefer";
 }
 
 std::span<const Encryption> EncryptionOrder(const ConnInfo& conninfo,

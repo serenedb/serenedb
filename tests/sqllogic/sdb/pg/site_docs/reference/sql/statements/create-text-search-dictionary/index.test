@@ -109,10 +109,35 @@ statement ok
 CREATE TEXT SEARCH DICTIONARY words_dict AS split_text();
 
 statement ok
-ALTER TEXT SEARCH DICTIONARY words_dict SET SCHEMA archive;
+ALTER TEXT SEARCH DICTIONARY words_dict RENAME TO plain_words;
+
+statement ok
+ALTER TEXT SEARCH DICTIONARY plain_words SET SCHEMA archive;
 
 query
-SELECT ts_lexize('archive.words_dict', 'squid game');
+SELECT ts_lexize('archive.plain_words', 'squid game');
 ----
 ts_lexize
 {squid,game}
+
+# DOCS_TEST: example_009
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TEMPORARY TABLE drafts (id INTEGER PRIMARY KEY, body VARCHAR);
+
+statement ok
+CREATE TEMPORARY TEXT SEARCH DICTIONARY draft_words AS split_text(case := 'lower');
+
+statement ok
+CREATE INDEX drafts_idx ON drafts USING inverted (body draft_words);
+
+statement ok
+INSERT INTO drafts VALUES (1, 'Squid Game'), (2, 'Chess');
+
+query
+SELECT id FROM drafts_idx WHERE body @@ 'squid';
+----
+id
+1

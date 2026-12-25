@@ -451,10 +451,9 @@ private:
 } // namespace
 
 ParseResult *MatchStatement(const MatchProgram &program, TokenIterator &token_iterator, ParseResultAllocator &allocator,
-                            IdentifierCaseMode identifier_case_mode, idx_t &max_token_index) {
+                            idx_t &max_token_index) {
 	MatchDriver<true> driver(program, token_iterator, allocator);
 	driver.state.allocator = &allocator;
-	driver.state.identifier_case_mode = identifier_case_mode;
 	auto result = driver.MatchRoot();
 	if (result) {
 		token_iterator.SetPosition(driver.state.position);

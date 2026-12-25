@@ -11,8 +11,6 @@
 #include "iresearch/function/table/arrow.hpp"
 #include "iresearch/function/built_in_functions.hpp"
 
-#include "iresearch/duckdb.hpp"
-
 namespace duckdb {
 namespace ext_arrow {
 

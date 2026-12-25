@@ -39,14 +39,13 @@
 #include "iresearch/common/operator/comparison_operators.hpp"
 #include "iresearch/common/types/column/column_data_collection_iterators.hpp"
 #include "iresearch/common/types/date.hpp"
+#include "iresearch/common/build_info/build_info.hpp"
 #include "iresearch/common/types/datetime.hpp"
 #include "iresearch/common/types/geometry.hpp"
 #include "iresearch/common/types/string_type.hpp"
 #include "iresearch/common/types/timestamp.hpp"
 #include "iresearch/common/types/value.hpp"
 #include "iresearch/common/types/vector.hpp"
-#include "iresearch/main/database.hpp"
-#include <bit>
 #include <memory>
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 #include "iresearch/storage/statistics/geometry_stats.hpp"
@@ -355,7 +354,7 @@ void ParquetWriter::SetSchemaProperties(const LogicalType &duckdb_type, duckdb_p
 				if (crs.GetType() != CoordinateReferenceSystemType::PROJJSON) {
 					// Try to convert to GeoJSON
 					const auto lookup =
-					    CoordinateReferenceSystem::TryConvert(context, crs, CoordinateReferenceSystemType::PROJJSON);
+					    CoordinateReferenceSystem::TryConvert(crs, CoordinateReferenceSystemType::PROJJSON);
 					if (lookup) {
 						schema_ele.logicalType.GEOMETRY.__isset.crs = true;
 						schema_ele.logicalType.GEOMETRY.crs = KeepString(lookup->GetDefinition());
@@ -516,7 +515,7 @@ ParquetWriter::ParquetWriter(ClientContext &context, FileSystem &fs, ParquetWrit
 	file_meta_data.version = UnsafeNumericCast<int32_t>(options.parquet_version);
 
 	file_meta_data.__set_created_by(
-	    KeepString(absl::StrCat("SereneDB version ", DuckDB::LibraryVersion(), " (build ", DuckDB::SourceID(), ")")));
+	    KeepString(absl::StrCat("SereneDB version ", irs::build::Version(), " (build ", irs::build::Commit(), ")")));
 
 	irs::containers::ReserveMore(key_values, kv_metadata.size());
 	for (auto &kv_pair : kv_metadata) {
@@ -1245,16 +1244,15 @@ void ParquetWriter::FlushColumnStats(idx_t col_idx, duckdb_parquet::ColumnChunk 
 void ParquetWriter::GatherWrittenStatistics(CopyFunctionFileStatistics &written_stats) {
 	for (auto &entry : stats_accumulator->nested_stats) {
 		auto &stats = entry.second;
-		case_insensitive_map_t<Value> column_stats;
+		auto &column_stats = written_stats.column_statistics[stats.column_name];
 		column_stats["null_count"] = Value::UBIGINT(stats.null_count);
 		column_stats["num_values"] = Value::UBIGINT(stats.num_values);
-		written_stats.column_statistics.emplace(stats.column_name, std::move(column_stats));
 	}
 
 	// finalize the min/max values and write to column stats
 	for (idx_t c = 0; c < stats_accumulator->stats_unifiers.size(); c++) {
 		auto &stats_unifier = stats_accumulator->stats_unifiers[c];
-		case_insensitive_map_t<Value> column_stats;
+		auto &column_stats = written_stats.column_statistics[stats_unifier->column_name];
 		column_stats["column_size_bytes"] = Value::UBIGINT(stats_unifier->column_size_bytes);
 		column_stats["num_values"] = Value::UBIGINT(stats_unifier->num_values);
 		if (stats_unifier->all_min_max_set) {
@@ -1310,7 +1308,6 @@ void ParquetWriter::GatherWrittenStatistics(CopyFunctionFileStatistics &written_
 				column_stats["geo_types"] = Value::LIST(type_strings);
 			}
 		}
-		written_stats.column_statistics.emplace(stats_unifier->column_name, std::move(column_stats));
 	}
 }
 

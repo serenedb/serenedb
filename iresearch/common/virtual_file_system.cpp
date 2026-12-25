@@ -8,10 +8,10 @@
 #include "iresearch/common/pipe_file_system.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/main/client_context.hpp"
+#include "iresearch/parquet/zstd_file_system.hpp"
 #include "iresearch/storage/external_file_cache/caching_file_system_wrapper.hpp"
 #include "iresearch/common/multi_file/multi_file_list.hpp"
 #include <absl/synchronization/mutex.h>
-#include "iresearch/main/database.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
@@ -27,6 +27,7 @@ VirtualFileSystem::VirtualFileSystem(std::unique_ptr<FileSystem> &&inner) {
 	default_file_system.file_system = inner.get();
 	default_file_system.owner = std::move(inner);
 	VirtualFileSystem::RegisterCompressionFilesystem(std::make_unique<GZipFileSystem>());
+	VirtualFileSystem::RegisterCompressionFilesystem(std::make_unique<ZStdFileSystem>());
 }
 
 VirtualFileSystem::~VirtualFileSystem() = default;
@@ -114,7 +115,7 @@ std::unique_ptr<FileHandle> VirtualFileSystem::OpenFileExtended(const OpenFileIn
 	// Handle caching logic.
 	if (flags.GetCachingMode() != CachingMode::NO_CACHING) {
 		auto caching_filesystem =
-		    std::make_shared<CachingFileSystemWrapper>(internal_filesystem, opener, flags.GetCachingMode());
+		    std::make_shared<CachingFileSystemWrapper>(internal_filesystem, flags.GetCachingMode());
 		// caching filesystem's lifecycle is extended inside of caching file handle.
 		file_handle = caching_filesystem->OpenFile(file, flags, opener);
 	} else {

@@ -31,7 +31,7 @@ enum class JsonDirectKind : uint8_t {
 	JSON,
 	NULL_VALUE,
 	GEOMETRY,
-	ALIAS,
+	NAMED,
 	STRUCT,
 	TUPLE,
 	LIST,

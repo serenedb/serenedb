@@ -182,7 +182,7 @@ SereneDB can keep querying the file where it is, or copy its rows into a table. 
 
 ### Query it as a view
 
-A view gives the file a name. The view stores only the query, so every query on it reads the file as it is at that moment:
+A view gives the file a name. The view stores the query and its [columns](../../reference/sql/statements/create-view.md#change-the-tables-behind-a-view) but no rows, so every query on it reads the rows that the file has at that moment:
 
 <SqlLogicTest id="data/formats/parquet/view" />
 

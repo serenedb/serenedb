@@ -20,13 +20,11 @@
 
 #include "app/embedded.h"
 
-#include <iresearch/main/database_manager.hpp>
-#include <iresearch/runtime/runtime.hpp>
-#include <iresearch/utils/static_strings.hpp>
+#include <iresearch/main/builtins.hpp>
+#include <iresearch/runtime/async_runtime.hpp>
 #include <optional>
 
 #include "jobs/scheduler.h"
-#include "pg/connection_context.h"
 #include "query/server_engine.h"
 #include "storage/storage.h"
 
@@ -34,14 +32,15 @@ namespace sdb::app {
 namespace {
 
 struct Services {
-  Services(irs::Runtime& runtime, bool default_database)
-    : storage{runtime, {.default_database = default_database}}, jobs{runtime} {}
+  Services(irs::AsyncRuntime& runtime, bool default_database)
+    : storage{runtime, {.default_database = default_database}},
+      jobs{runtime, nullptr} {}
 
   Storage storage;
   JobScheduler jobs;
 };
 
-std::optional<irs::Runtime> gRuntime;
+std::optional<irs::AsyncRuntime> gRuntime;
 std::optional<Services> gServices;
 
 }  // namespace
@@ -50,38 +49,15 @@ void StartEmbedded(bool default_database) {
   if (gRuntime) {
     return;
   }
-  auto& runtime = gRuntime.emplace(&server::query::ConfigureShellDBConfig);
-  server::query::RegisterServerExtensions(runtime.Db());
+  duckdb::RegisterBuiltins(true);
+  auto& runtime = gRuntime.emplace(&server::query::ConfigureShell);
+  duckdb::SetupModules();
   gServices.emplace(runtime, default_database);
-  if (default_database) {
-    duckdb::DatabaseManager::Get(runtime.Db())
-      .SetDefaultDatabase(
-        duckdb::Identifier{irs::StaticStrings::kDefaultDatabase});
-  }
 }
 
 void StopEmbedded() {
-  if (!gRuntime) {
-    return;
-  }
   gServices.reset();
   gRuntime.reset();
-}
-
-duckdb::DuckDB NewInstance(duckdb::DBConfig& config) {
-  server::query::ConfigureShellDBConfig(config);
-  config.create_client_context = [](duckdb::DatabaseInstance& db) {
-    auto context = CreateClientContext(db);
-    context->security.SetCurrentRole(*context,
-                                     duckdb::DConstants::INVALID_INDEX);
-    return context;
-  };
-  return duckdb::DuckDB{*duckdb::DuckDB::CreateEmpty(&config)->instance};
-}
-
-duckdb::DuckDB NewInstance() {
-  duckdb::DBConfig config;
-  return NewInstance(config);
 }
 
 }  // namespace sdb::app

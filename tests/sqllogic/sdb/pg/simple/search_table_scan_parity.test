@@ -179,7 +179,7 @@ query
 EXPLAIN (FORMAT compact) SELECT count(*), min(k), max(k) FROM ssp WHERE k > 20500;
 ----
 QUERY PLAN
-PROJECTION (est=1) Projections: "\\"+\\"(18432, #0), COALESCE(least(21569, #1), 21569), COALESCE(greatest(40000, #2), 40000)"
+PROJECTION (est=1) Projections: "\\"+\\"(18432, #0), COALESCE(\\"least\\"(21569, #1), 21569), COALESCE(\\"greatest\\"(40000, #2), 40000)"
   UNGROUPED_AGGREGATE (est=1) Aggregates: count_star(), min(#0), max(#0)
     IRESEARCH_SCAN (est=8000) Table: ssp; Projections: k; Column Filter: (k > 20500)
 
@@ -487,7 +487,7 @@ query
 EXPLAIN (FORMAT compact) SELECT count(*), min(k), max(k) FROM ssd WHERE k >= 1000;
 ----
 QUERY PLAN
-PROJECTION (est=1) Projections: "\\"+\\"(6144, #0), COALESCE(least(2048, #1), 2048), COALESCE(greatest(10239, #2), 10239)"
+PROJECTION (est=1) Projections: "\\"+\\"(6144, #0), COALESCE(\\"least\\"(2048, #1), 2048), COALESCE(\\"greatest\\"(10239, #2), 10239)"
   UNGROUPED_AGGREGATE (est=1) Aggregates: count_star(), min(#0), max(#0)
     IRESEARCH_SCAN (est=1638) Table: ssd; Projections: k; Column Filter: (k >= 1000)
 

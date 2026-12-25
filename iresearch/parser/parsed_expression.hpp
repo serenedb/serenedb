@@ -8,153 +8,59 @@
 
 #pragma once
 
+#include <absl/container/inlined_vector.h>
+
 #include "iresearch/common/tree_delete.hpp"
 #include "iresearch/parser/base_expression.hpp"
+#include <cstdint>
+#include <memory>
 #include <vector>
 #include "iresearch/parser/qualified_name.hpp"
 
 namespace duckdb {
+
 class Deserializer;
 class ParsedExpression;
 class Serializer;
 
-//! Lightweight const view of a ParsedExpression's direct children.
-//! Stores up to INLINE_CAPACITY children on the stack; spills to heap beyond that.
-//! Iterating yields const ParsedExpression& — read-only access, works on const expressions.
-class ConstChildrenView {
+template <typename Child>
+class ChildrenOf {
 public:
-	static constexpr idx_t INLINE_CAPACITY = 8;
+	struct Iterator {
+		Child *const *position;
 
-	ConstChildrenView() : count(0) {
-	}
-	ConstChildrenView(const ConstChildrenView &) = delete;
-	ConstChildrenView &operator=(const ConstChildrenView &) = delete;
-	ConstChildrenView(ConstChildrenView &&other) noexcept : count(other.count), overflow(std::move(other.overflow)) {
-		if (count <= INLINE_CAPACITY) {
-			for (idx_t i = 0; i < count; i++) {
-				inline_storage[i] = other.inline_storage[i];
-			}
+		Child &operator*() const {
+			return **position;
 		}
-		other.count = 0;
-	}
-
-	void Append(const ParsedExpression &child) {
-		if (count < INLINE_CAPACITY) {
-			inline_storage[count] = &child;
-		} else {
-			if (overflow.empty()) {
-				overflow.reserve(count + 8);
-				for (idx_t i = 0; i < count; i++) {
-					overflow.push_back(inline_storage[i]);
-				}
-			}
-			overflow.push_back(&child);
-		}
-		count++;
-	}
-
-	struct iterator {
-		const ParsedExpression **ptr;
-		const ParsedExpression &operator*() const {
-			return **ptr;
-		}
-		iterator &operator++() {
-			++ptr;
+		Iterator &operator++() {
+			++position;
 			return *this;
 		}
-		bool operator==(const iterator &other) const = default;
+		bool operator==(const Iterator &) const = default;
 	};
 
-	iterator begin() {
-		auto *ptr = count <= INLINE_CAPACITY ? inline_storage : overflow.data();
-		return {ptr};
+	void Append(Child &child) {
+		children.push_back(&child);
 	}
-	iterator end() {
-		auto *ptr = count <= INLINE_CAPACITY ? inline_storage : overflow.data();
-		return {ptr + count};
+	Iterator begin() const {
+		return {children.data()};
 	}
-
+	Iterator end() const {
+		return {children.data() + children.size()};
+	}
 	idx_t size() const {
-		return count;
+		return children.size();
 	}
 	bool empty() const {
-		return count == 0;
+		return children.empty();
 	}
 
 private:
-	idx_t count;
-	const ParsedExpression *inline_storage[INLINE_CAPACITY];
-	std::vector<const ParsedExpression *> overflow;
+	absl::InlinedVector<Child *, 8> children;
 };
 
-//! Lightweight mutable view of a ParsedExpression's direct children (as owning-pointer references).
-//! Stores up to INLINE_CAPACITY children on the stack; spills to heap beyond that.
-//! Iterating yields unique_ptr<ParsedExpression>& — supports both reading and in-place replacement.
-class ChildrenView {
-public:
-	static constexpr idx_t INLINE_CAPACITY = 8;
-
-	ChildrenView() : count(0) {
-	}
-	ChildrenView(const ChildrenView &) = delete;
-	ChildrenView &operator=(const ChildrenView &) = delete;
-	ChildrenView(ChildrenView &&other) noexcept : count(other.count), overflow(std::move(other.overflow)) {
-		if (count <= INLINE_CAPACITY) {
-			for (idx_t i = 0; i < count; i++) {
-				inline_storage[i] = other.inline_storage[i];
-			}
-		}
-		other.count = 0;
-	}
-
-	void Append(std::unique_ptr<ParsedExpression> &child) {
-		if (count < INLINE_CAPACITY) {
-			inline_storage[count] = &child;
-		} else {
-			if (overflow.empty()) {
-				overflow.reserve(count + 8);
-				for (idx_t i = 0; i < count; i++) {
-					overflow.push_back(inline_storage[i]);
-				}
-			}
-			overflow.push_back(&child);
-		}
-		count++;
-	}
-
-	struct iterator {
-		std::unique_ptr<ParsedExpression> **ptr;
-		std::unique_ptr<ParsedExpression> &operator*() const {
-			return **ptr;
-		}
-		iterator &operator++() {
-			++ptr;
-			return *this;
-		}
-		bool operator==(const iterator &other) const = default;
-	};
-
-	iterator begin() {
-		auto *ptr = count <= INLINE_CAPACITY ? inline_storage : overflow.data();
-		return {ptr};
-	}
-	iterator end() {
-		auto *ptr = count <= INLINE_CAPACITY ? inline_storage : overflow.data();
-		return {ptr + count};
-	}
-
-	idx_t size() const {
-		return count;
-	}
-	bool empty() const {
-		return count == 0;
-	}
-
-private:
-	idx_t count;
-	std::unique_ptr<ParsedExpression> *inline_storage[INLINE_CAPACITY];
-	std::vector<std::unique_ptr<ParsedExpression> *> overflow;
-};
+using ConstChildrenView = ChildrenOf<const ParsedExpression>;
+using ChildrenView = ChildrenOf<std::unique_ptr<ParsedExpression>>;
 
 //!  The ParsedExpression class is a base class that can represent any expression
 //!  part of a SQL statement.
@@ -182,17 +88,6 @@ public:
 	virtual bool Equals(const ParsedExpression &other) const;
 	hash_t Hash() const;
 
-	//! True iff this expression appears as a function-call argument written
-	//! with the `name := value` (or `name => value`) named-parameter syntax.
-	//! Distinct from `alias` (which is also used for output-column labels and
-	//! display, and so cannot reliably indicate the user's intent).
-	bool IsNamedParameter() const {
-		return is_named_parameter;
-	}
-	void SetNamedParameter(bool v = true) {
-		is_named_parameter = v;
-	}
-
 	//! Create a copy of this expression
 	virtual std::unique_ptr<ParsedExpression> Copy() const = 0;
 
@@ -210,14 +105,18 @@ public:
 	static bool Equals(const std::unique_ptr<ParsedExpression> &left, const std::unique_ptr<ParsedExpression> &right);
 	static bool ListEquals(const std::vector<std::unique_ptr<ParsedExpression>> &left,
 	                       const std::vector<std::unique_ptr<ParsedExpression>> &right);
+	static bool NamedListEquals(const std::vector<std::unique_ptr<ParsedExpression>> &left,
+	                            const std::vector<std::unique_ptr<ParsedExpression>> &right);
+
+	static constexpr uint32_t kNodeBits = 24;
+	static constexpr uint32_t kScopeBits = 8;
+
+	uint16_t parts_behind = 0;
+	uint32_t node : kNodeBits = 0;
+	uint32_t scope : kScopeBits = 0;
 
 protected:
 	hash_t NodeHash() const override;
-
-	//! Set only by the parser for `name := value` / `name => value` argument
-	//! syntax. Not serialized: the flag is consumed during binding (macro and
-	//! scalar-function argument classification) and irrelevant after.
-	bool is_named_parameter = false;
 };
 
 } // namespace duckdb

@@ -53,15 +53,6 @@ std::string_view ParseResultAllocator::Lower(std::string_view text) {
 	return std::string_view(data, text.size());
 }
 
-std::string_view ParseResultAllocator::Upper(std::string_view text) {
-	if (StringUtil::IsUpper(text)) {
-		return text;
-	}
-	auto data = AllocateText(text.size());
-	absl::c_transform(text, data, absl::ascii_toupper);
-	return std::string_view(data, text.size());
-}
-
 idx_t ParseResultAllocator::CopyUnquoted(std::string_view body, char quote, char *target) {
 	idx_t size = 0;
 	for (idx_t i = 0; i < body.size(); i++) {

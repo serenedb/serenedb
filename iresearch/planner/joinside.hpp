@@ -184,7 +184,6 @@ public:
 	static std::unique_ptr<Expression> CreateExpression(std::vector<JoinCondition> conditions);
 
 	void Serialize(Serializer &serializer) const;
-	static JoinCondition Deserialize(Deserializer &deserializer);
 
 private:
 	std::unique_ptr<Expression> left;

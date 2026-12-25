@@ -100,7 +100,7 @@ WITH RECURSIVE tbl(a,b,c) USING KEY (a) AS (
 statement error
 SELECT * FROM  recurring.tbl;
 ----
-<slt:ignore>Table with name "recurring.tbl" does not exist because schema "recurring" does not exist.<slt:ignore>
+<REGEX>:.*(Table with name "recurring\.tbl" does not exist because schema "recurring" does not exist\.|relation "recurring\.tbl" does not exist).*
 
 
 # no using key

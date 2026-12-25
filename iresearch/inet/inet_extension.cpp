@@ -1,12 +1,9 @@
-#include "iresearch/duckdb.hpp"
 #include "iresearch/formats/byte_escaper.hpp"
 
 #include "iresearch/inet/inet_ipaddress.hpp"
 #include "iresearch/inet/inet_html.hpp"
 #include "iresearch/inet/inet_type.hpp"
 
-#include "iresearch/catalog/catalog.hpp"
-#include <bit>
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/operator/cast_operators.hpp"
 #include "iresearch/common/types/hugeint.hpp"
@@ -17,15 +14,16 @@
 #include "iresearch/common/vector_operations/binary_executor.hpp"
 #include "iresearch/function/cast/default_casts.hpp"
 #include "iresearch/function/scalar_function.hpp"
-#include "iresearch/main/attached_database.hpp"
-#include "iresearch/main/database_manager.hpp"
 #include "iresearch/function/built_in_functions.hpp"
-#include "iresearch/planner/collation_binding.hpp"
+#include "iresearch/common/enums/collation_type.hpp"
 #include "iresearch/main/builtins.hpp"
+#include "iresearch/pg/types/logical.hpp"
 
 #include <absl/base/internal/endian.h>
 #include <absl/strings/str_cat.h>
 
+#include <bit>
+#include <limits>
 #include <memory>
 #include <string.h>
 
@@ -39,22 +37,6 @@ using INET_T = StructTypeTernary<uint8_t, hugeint_t, uint16_t>;
 static constexpr idx_t INET_IP_TYPE_IDX = 0;
 static constexpr idx_t INET_ADDRESS_IDX = 1;
 static constexpr idx_t INET_MASK_IDX = 2;
-
-static LogicalType make_inet_struct_type() {
-	child_list_t<LogicalType> children;
-	children.push_back(std::make_pair("ip_type", LogicalType::UTINYINT));
-	children.push_back(std::make_pair("address", LogicalType::HUGEINT));
-	children.push_back(std::make_pair("mask", LogicalType::USMALLINT));
-	return LogicalType::STRUCT(std::move(children));
-}
-
-LogicalType make_inet_type() {
-	return make_inet_struct_type().WithAlias(INET_TYPE_NAME);
-}
-
-LogicalType make_cidr_type() {
-	return make_inet_struct_type().WithAlias(CIDR_TYPE_NAME);
-}
 
 //----------------------------------------------------------------------------------------------------------------------
 // CAST FUNCTIONS
@@ -230,7 +212,7 @@ static bool VarcharToInetCast(Vector &source, Vector &result, idx_t count, CastP
 
 struct StructToInetCastData : public BoundCastData {
 	StructToInetCastData(BoundCastInfo to_fields_p, BoundCastInfo to_variant_p, BoundCastInfo to_text_p)
-	    : fields_type(make_inet_struct_type()), to_fields(std::move(to_fields_p)), to_variant(std::move(to_variant_p)),
+	    : fields_type(irs::pg::InetStructure()), to_fields(std::move(to_fields_p)), to_variant(std::move(to_variant_p)),
 	      to_text(std::move(to_text_p)) {
 	}
 
@@ -419,8 +401,8 @@ static BoundCastInfo BindStructToInetCast(BindCastInput &input, const LogicalTyp
 	if (source.IsJSONType() || source.id() == LogicalTypeId::VARIANT) {
 		to_text = input.GetCastFunction(LogicalType::VARIANT(), LogicalType::VARCHAR);
 	}
-	auto cast_data = std::make_unique<StructToInetCastData>(input.GetCastFunction(source, make_inet_struct_type()),
-	                                                 std::move(to_variant), std::move(to_text));
+	auto cast_data = std::make_unique<StructToInetCastData>(
+	    input.GetCastFunction(source, irs::pg::InetStructure()), std::move(to_variant), std::move(to_text));
 	return BoundCastInfo(StructToInetCast<CIDR>, std::move(cast_data), InitStructToInetLocalState);
 }
 
@@ -974,23 +956,17 @@ static void InetSortKeyFunction(DataChunk &args, ExpressionState &state, Vector 
 	}
 }
 
-static bool HasInetAlias(const LogicalType &type, const char *alias) {
-	return type.id() == LogicalTypeId::STRUCT && type.GetAlias() == alias;
-}
-
 static bool MatchesInetAndCidr(const LogicalType &left, const LogicalType &right) {
-	return (HasInetAlias(left, INET_TYPE_NAME) && HasInetAlias(right, CIDR_TYPE_NAME)) ||
-	       (HasInetAlias(left, CIDR_TYPE_NAME) && HasInetAlias(right, INET_TYPE_NAME));
+	return (irs::pg::IsInet(left) && irs::pg::IsCidr(right)) || (irs::pg::IsCidr(left) && irs::pg::IsInet(right));
 }
 
 static bool CombineInetAndCidr(LogicalTypeResolver &, const LogicalType &, const LogicalType &, LogicalType &result) {
-	result = make_inet_type();
+	result = irs::pg::INET();
 	return true;
 }
 
 std::vector<std::string> GetInetCollationFunctions(ClientContext &, const LogicalType &sql_type, CollationType type) {
-	if (type == CollationType::EQUALITY_COLLATIONS || sql_type.id() != LogicalTypeId::STRUCT ||
-	    (sql_type.GetAlias() != INET_TYPE_NAME && sql_type.GetAlias() != CIDR_TYPE_NAME)) {
+	if (type == CollationType::EQUALITY_COLLATIONS || !irs::pg::IsInetOrCidr(sql_type)) {
 		return {};
 	}
 	return {"inet_sort_key"};
@@ -1029,10 +1005,10 @@ static void HtmlUnescapeFunction(DataChunk &args, ExpressionState &state, Vector
 // EXTENSION ENTRY
 //----------------------------------------------------------------------------------------------------------------------
 void RegisterInet(BuiltinFunctions &loader) {
-	auto inet_type = make_inet_type();
-	loader.AddType("INET", inet_type);
-	auto cidr_type = make_cidr_type();
-	loader.AddType("CIDR", cidr_type);
+	const auto inet_type = irs::pg::INET();
+	loader.AddType("inet", inet_type, irs::pg::kInet);
+	const auto cidr_type = irs::pg::CIDR();
+	loader.AddType("cidr", cidr_type, irs::pg::kCidr);
 
 	// Register cast functions
 	loader.AddCastFunction(inet_type, LogicalType::VARCHAR, BoundCastInfo(InetToVarcharCast<true>));

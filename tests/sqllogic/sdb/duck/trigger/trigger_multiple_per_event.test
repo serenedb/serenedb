@@ -241,7 +241,7 @@ statement error
 CREATE TRIGGER t6b_no_ref AFTER INSERT ON t6b FOR EACH STATEMENT
     INSERT INTO t6b_audit SELECT id FROM new_rows;
 ----
-db error: ERROR: Table with name new_rows does not exist!<slt:ignore>
+db error: ERROR: relation "new_rows" does not exist<slt:ignore>
 
 
 # REFERENCING alias does not shadow a real table with the same name in a sibling trigger

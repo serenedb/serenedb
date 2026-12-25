@@ -21,10 +21,10 @@
 #pragma once
 
 #include <absl/algorithm/container.h>
+#include <absl/container/inlined_vector.h>
 
 #include <ranges>
 #include <span>
-#include <vector>
 
 #include "catalog/definition.h"
 #include "catalog/oid.h"
@@ -90,7 +90,7 @@ class NotNullColumns final {
   }
 
  private:
-  std::vector<catalog::Oid> _columns;
+  absl::InlinedVector<catalog::Oid, 8> _columns;
 };
 
 }  // namespace sdb::connector

@@ -310,11 +310,14 @@ std::vector<ListedObject> ListObjects(
       }
       continue;
     }
+    const auto& version = schema.view->VersionOf(schema.oid);
     catalog::Observer observer{*schema.view, *listed.role};
-    schema.view->ForEachIn(
-      schema.oid, set, [&](std::string_view, const catalog::ObjectPtr& object) {
-        if (absl::c_linear_search(kinds, object->header.kind) &&
-            observer.Sees(*object)) {
+    version.ForEachOidIn(
+      schema.oid, set, [&](catalog::Oid oid, catalog::Kind kind) {
+        if (!absl::c_linear_search(kinds, kind)) {
+          return;
+        }
+        if (const auto& object = version.Find(oid); observer.Sees(*object)) {
           rows.push_back({.schema = &schema, .object = object.get()});
         }
       });

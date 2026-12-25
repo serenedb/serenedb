@@ -212,7 +212,7 @@ class Search final {
                                       bool may_be_builtin = true);
   std::optional<SchemaPlace> InCurrentPlace(std::string_view name);
   std::optional<SchemaPlace> OfEntry(const PathEntry& entry);
-  std::optional<SchemaPlace> OnPath(size_t index);
+  const std::optional<SchemaPlace>& OnPath(size_t index);
   std::optional<SchemaPlace> Named(std::string_view schema);
   std::optional<SchemaPlace> Written();
   PrivilegeCheck Usable(const SchemaPlace& in) const;
@@ -512,8 +512,9 @@ std::optional<SchemaPlace> Search::OfEntry(const PathEntry& entry) {
   return std::nullopt;
 }
 
-std::optional<SchemaPlace> Search::OnPath(size_t index) {
+const std::optional<SchemaPlace>& Search::OnPath(size_t index) {
   const auto entries = EntriesOf(_scope);
+  _on_path.reserve(entries.size());
   while (_on_path.size() <= index) {
     const auto& entry = entries[_on_path.size()];
     _on_path.push_back(IsTemporaryEntry(entry) ? std::nullopt : OfEntry(entry));
@@ -579,7 +580,7 @@ void Search::ForEachSchema(NameSet set, Visit&& visit) {
       if (!temporary_last && temporary()) {
         return;
       }
-    } else if (const auto found = OnPath(i); found && visit(*found)) {
+    } else if (const auto& found = OnPath(i); found && visit(*found)) {
       return;
     }
   }

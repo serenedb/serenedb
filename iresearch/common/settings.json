@@ -724,16 +724,6 @@
         "context": "user"
     },
     {
-        "name": "max_memory",
-        "description": "The maximum memory of the system (e.g. 1GB).",
-        "type": "VARCHAR",
-        "scope": "global",
-        "custom_implementation": true,
-        "aliases": [
-            "memory_limit"
-        ]
-    },
-    {
         "name": "max_streaming_buffer_size",
         "description": "The maximum number of bytes a streaming query result buffers (e.g. 1GB). Queued output stays under this cap, and each engine thread may hold, beyond the queue, the units it is still building or handing over from its current chunk.",
         "type": "VARCHAR",
@@ -744,6 +734,13 @@
     {
         "name": "max_temp_directory_size",
         "description": "The maximum amount of data stored inside the 'temp_directory' (when set) (e.g. 1GB).",
+        "type": "VARCHAR",
+        "scope": "global",
+        "custom_implementation": true
+    },
+    {
+        "name": "memory_limit",
+        "description": "The maximum memory of the system (e.g. 1GB).",
         "type": "VARCHAR",
         "scope": "global",
         "custom_implementation": true

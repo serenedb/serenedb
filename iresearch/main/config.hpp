@@ -166,17 +166,10 @@ public:
 	DUCKDB_API static DBConfig &GetConfig(DatabaseInstance &db);
 	DUCKDB_API static const DBConfig &GetConfig(const ClientContext &context);
 	DUCKDB_API static const DBConfig &GetConfig(const DatabaseInstance &db);
-	DUCKDB_API static std::vector<ConfigurationOption> GetOptions();
-	DUCKDB_API static std::vector<ConfigurationAlias> GetAliases();
-	DUCKDB_API static idx_t GetOptionCount();
-	DUCKDB_API static idx_t GetAliasCount();
+	DUCKDB_API static const std::vector<ConfigurationOption> &GetOptions();
 	DUCKDB_API static std::vector<Identifier> GetOptionNames();
 	DUCKDB_API static bool IsInMemoryDatabase(const char *database_path);
 
-	//! Fetch an option by index. Returns a pointer to the option, or nullptr if out of range
-	DUCKDB_API static optional_ptr<const ConfigurationOption> GetOptionByIndex(idx_t index);
-	//! Fetcha n alias by index, or nullptr if out of range
-	DUCKDB_API static optional_ptr<const ConfigurationAlias> GetAliasByIndex(idx_t index);
 	//! Fetch an option by name. Returns a pointer to the option, or nullptr if none exists.
 	DUCKDB_API static optional_ptr<const ConfigurationOption> GetOptionByName(const Identifier &name);
 	DUCKDB_API void SetOption(const ConfigurationOption &option, const Value &value);

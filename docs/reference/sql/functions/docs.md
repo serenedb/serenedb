@@ -139,7 +139,7 @@ appear as separate rows sharing a `name`.
 | `name` | The bare identifier, for example `date_trunc` or `DECIMAL`. | `TEXT` |
 | `signature` | The documented form, for example `date_trunc(part, timestamp)`. | `TEXT` |
 | `summary` | A single-line description, or `NULL` when the documentation has no lead paragraph. | `TEXT` |
-| `aliases` | Alternative names, for data types and settings that have them. | `TEXT` |
+| `aliases` | Alternative names for objects that have them, such as data types. | `TEXT` |
 | `path` | The documentation path, a row of `sdb_docs.docs`. | `TEXT` |
 | `page` | The file part of `path`. | `TEXT` |
 | `category` | For functions, the documentation page they are grouped under. | `TEXT` |

@@ -78,7 +78,7 @@ void PhysicalSet::SetVariable(ClientContext &context, const Identifier &name, Se
 	}
 	Value input_val = value.CastAs(context, DBConfig::ParseLogicalType(option->parameter_type));
 	context.OnSettingChange(
-	    option->name, variable_scope,
+	    name.GetIdentifierName(), variable_scope,
 	    option->get_local ? option->get_local(context) : SessionValue(context, name, option->setting_idx));
 	if (option->IsGeneric()) {
 		if (option->set_callback) {

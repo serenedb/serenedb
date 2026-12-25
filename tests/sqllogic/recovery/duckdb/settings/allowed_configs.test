@@ -33,13 +33,11 @@ SET pivot_limit=20000
 statement ok
 SET explain_output='OPTIMIZED_ONLY'
 
-# aliases: 'memory_limit' is an alias for 'max_memory' - setting via alias should work
 statement ok
-SET memory_limit='2GB'
+SET "Memory_Limit"='2GB'
 
-# setting via canonical name should also work when alias was used in allowed_configs
 statement ok
-SET max_memory='2GB'
+RESET memory_limit
 
 # other settings are still locked
 statement error configuration has been locked

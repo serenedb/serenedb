@@ -248,24 +248,6 @@ static std::vector<AutoCompleteCandidate> SuggestPragmaName(ClientContext &conte
 	return suggestions;
 }
 
-static std::vector<AutoCompleteCandidate> SuggestSettingName(ClientContext &context) {
-	auto &db_config = DBConfig::GetConfig(context);
-	const auto &options = db_config.GetOptions();
-	std::vector<AutoCompleteCandidate> suggestions;
-	suggestions.reserve(options.size());
-	for (const auto &option : options) {
-		AutoCompleteCandidate candidate(option.name, SuggestionState::SUGGEST_SETTING_NAME, 0);
-		suggestions.push_back(std::move(candidate));
-	}
-	const auto &option_aliases = db_config.GetAliases();
-	irs::containers::ReserveMore(suggestions, option_aliases.size());
-	for (const auto &option_alias : option_aliases) {
-		AutoCompleteCandidate candidate(option_alias.alias, SuggestionState::SUGGEST_SETTING_NAME, 0);
-		suggestions.push_back(std::move(candidate));
-	}
-	return suggestions;
-}
-
 static std::vector<AutoCompleteCandidate> SuggestScalarFunctionName(ClientContext &context, const RoleAccess &role) {
 	std::vector<AutoCompleteCandidate> suggestions;
 	auto scalar_functions =
@@ -384,7 +366,13 @@ public:
 		return ::duckdb::SuggestPragmaName(context, role);
 	}
 	std::vector<AutoCompleteCandidate> SuggestSettingName() override {
-		return ::duckdb::SuggestSettingName(context);
+		const auto &options = DBConfig::GetOptions();
+		std::vector<AutoCompleteCandidate> suggestions;
+		suggestions.reserve(options.size());
+		for (const auto &option : options) {
+			suggestions.emplace_back(option.name, SuggestionState::SUGGEST_SETTING_NAME);
+		}
+		return suggestions;
 	}
 	const CompiledGrammar &GetCompiledGrammar() override {
 		return CompiledGrammar::Get(context);

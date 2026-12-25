@@ -149,19 +149,16 @@ void PhysicalReset::ResetAll(ClientContext &context, SetScope scope, bool discar
 	// GLOBAL-scoped settings — those live DB-wide and PG's RESET ALL does not
 	// touch them.
 	auto &config = DBConfig::GetConfig(context);
-	auto options_count = DBConfig::GetOptionCount();
-	for (idx_t i = 0; i < options_count; i++) {
-		auto option = DBConfig::GetOptionByIndex(i);
-		if (!option || (option->no_reset_all && !(discard && option->access.session_identity)) ||
-		    !CanResetBelowGlobal(*option)) {
+	for (const auto &option : DBConfig::GetOptions()) {
+		if ((option.no_reset_all && !(discard && option.access.session_identity)) || !CanResetBelowGlobal(option)) {
 			continue;
 		}
 		auto variable_scope =
-		    scope == SetScope::AUTOMATIC ? SetScope::SESSION : PhysicalSet::GetSettingScope(*option, scope);
+		    scope == SetScope::AUTOMATIC ? SetScope::SESSION : PhysicalSet::GetSettingScope(option, scope);
 		if (variable_scope == SetScope::GLOBAL) {
 			continue;
 		}
-		ResetOption(context, config, *option, variable_scope);
+		ResetOption(context, config, option, variable_scope);
 	}
 	if (scope == SetScope::GLOBAL) {
 		return;

@@ -1,6 +1,7 @@
 #include "iresearch/main/config.hpp"
 #include "iresearch/main/builtins.hpp"
 
+#include "iresearch/common/case_insensitive_map.hpp"
 #include "iresearch/common/cgroups.hpp"
 #include "iresearch/common/file_system.hpp"
 #include "iresearch/common/operator/cast_operators.hpp"
@@ -79,20 +80,11 @@ DebugVerificationMode DBConfigOptions::global_verification_mode = DebugVerificat
 		    nullptr, nullptr, optional_idx(), false, false, false, false, SettingAccess()                              \
 	}
 
-#define DUCKDB_SETTING_ALIAS(_ALIAS, _PARAM)                                                                           \
-	{ _ALIAS, _PARAM::Name }
-#define FINAL_ALIAS                                                                                                    \
-	{ nullptr, nullptr }
-
 static const ConfigurationOption internal_options[] = {
 #include "iresearch/main/config_options.gen.inc"
     FINAL_SETTING};
 
-static const ConfigurationAlias setting_aliases[] = {
-#include "iresearch/main/config_aliases.gen.inc"
-    FINAL_ALIAS};
-
-static const std::vector<ConfigurationOption> &AllOptions() {
+const std::vector<ConfigurationOption> &DBConfig::GetOptions() {
 	static const auto options = [] {
 		std::vector<ConfigurationOption> result(std::begin(internal_options), std::end(internal_options) - 1);
 		auto setting_idx = GeneratedSettingInfo::MaxSettingIndex;
@@ -105,18 +97,6 @@ static const std::vector<ConfigurationOption> &AllOptions() {
 	return options;
 }
 
-std::vector<ConfigurationOption> DBConfig::GetOptions() {
-	return AllOptions();
-}
-
-std::vector<ConfigurationAlias> DBConfig::GetAliases() {
-	std::vector<ConfigurationAlias> aliases;
-	for (idx_t index = 0; index < GetAliasCount(); index++) {
-		aliases.push_back(setting_aliases[index]);
-	}
-	return aliases;
-}
-
 SettingCallbackInfo::SettingCallbackInfo(ClientContext &context_p, SetScope scope)
     : config(DBConfig::GetConfig(context_p)), db(context_p.db.get()), context(context_p), scope(scope) {
 }
@@ -125,63 +105,28 @@ SettingCallbackInfo::SettingCallbackInfo(DBConfig &config, optional_ptr<Database
     : config(config), db(db), context(nullptr), scope(SetScope::GLOBAL) {
 }
 
-idx_t DBConfig::GetOptionCount() {
-	return AllOptions().size();
-}
-
-idx_t DBConfig::GetAliasCount() {
-	return sizeof(setting_aliases) / sizeof(ConfigurationAlias) - 1;
-}
-
 std::vector<Identifier> DBConfig::GetOptionNames() {
+	const auto &options = GetOptions();
 	std::vector<Identifier> names;
-	for (auto &option : AllOptions()) {
+	names.reserve(options.size());
+	for (const auto &option : options) {
 		names.emplace_back(option.name);
-	}
-	for (idx_t index = 0; setting_aliases[index].alias; index++) {
-		names.emplace_back(setting_aliases[index].alias);
 	}
 	return names;
 }
 
-optional_ptr<const ConfigurationOption> DBConfig::GetOptionByIndex(idx_t target_index) {
-	if (target_index >= GetOptionCount()) {
-		return nullptr;
-	}
-	return &AllOptions()[target_index];
-}
-
-optional_ptr<const ConfigurationAlias> DBConfig::GetAliasByIndex(idx_t target_index) {
-	if (target_index >= GetAliasCount()) {
-		return nullptr;
-	}
-	return setting_aliases + target_index;
-}
-
-static optional_ptr<const ConfigurationOption> FindOptionByName(const Identifier &name) {
-	static const absl::flat_hash_map<std::string, const ConfigurationOption *> option_index = [] {
-		absl::flat_hash_map<std::string, const ConfigurationOption *> m;
-		for (auto &option : AllOptions()) {
-			m.emplace(absl::AsciiStrToLower(option.name), &option);
-		}
-		return m;
-	}();
-	auto lname = absl::AsciiStrToLower(name.GetIdentifierName());
-	if (auto it = option_index.find(lname); it != option_index.end()) {
-		return it->second;
-	}
-	return nullptr;
-}
-
 optional_ptr<const ConfigurationOption> DBConfig::GetOptionByName(const Identifier &name) {
-	auto option = FindOptionByName(name);
-	if (option) {
-		return option;
-	}
-	for (idx_t index = 0; setting_aliases[index].alias; index++) {
-		if (setting_aliases[index].alias == name) {
-			return FindOptionByName(setting_aliases[index].setting_name);
+	static const auto option_index = [] {
+		const auto &options = GetOptions();
+		case_insensitive_map_view_t<const ConfigurationOption *> index;
+		index.reserve(options.size());
+		for (const auto &option : options) {
+			index.emplace(option.name, &option);
 		}
+		return index;
+	}();
+	if (auto it = option_index.find(name.GetIdentifierName()); it != option_index.end()) {
+		return it->second;
 	}
 	return nullptr;
 }
@@ -402,19 +347,9 @@ void DBConfig::CheckLock(const Identifier &name) {
 		return;
 	}
 	static const case_insensitive_set_view_t allowed_settings {"schema", "search_path"};
-	if (allowed_settings.contains(name.GetIdentifierName())) {
-		// we are always allowed to change these settings
+	if (allowed_settings.contains(name.GetIdentifierName()) || options.allowed_configs.contains(name)) {
 		return;
 	}
-	if (!options.allowed_configs.empty()) {
-		auto option = GetOptionByName(name);
-		auto canonical_name = option ? Identifier(option->name) : name;
-		if (options.allowed_configs.find(canonical_name) != options.allowed_configs.end()) {
-			// settings that are allowed through allowed_configs
-			return;
-		}
-	}
-	// not allowed!
 	throw InvalidInputException("Cannot change configuration option %s - the configuration has been locked", name);
 }
 
@@ -661,7 +596,6 @@ void DBConfig::AddAllowedConfig(const Identifier &config_name) {
 	}
 	auto option = GetOptionByName(config_name);
 	if (option) {
-		// Store the canonical name so alias lookups work in CheckLock
 		options.allowed_configs.insert(option->name);
 		return;
 	}

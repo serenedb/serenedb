@@ -1,0 +1,34 @@
+statement ok
+CREATE TEMP TABLE initial_limit AS SELECT current_setting('memory_limit') AS initial;
+
+
+statement ok
+SET GLOBAL memory_limit = '1GiB';
+
+
+query
+SHOW memory_limit;
+----
+memory_limit
+1.0 GiB
+
+
+query
+SELECT name, value, cardinality(aliases) AS alias_count
+FROM sdb_settings() WHERE name IN ('memory_limit', 'max_memory') ORDER BY name;
+----
+name	value	alias_count
+memory_limit	1.0 GiB	0
+
+
+statement ok
+RESET GLOBAL memory_limit;
+
+
+query
+SELECT current_setting('memory_limit') = initial AS restored, value = initial AS listed,
+       current_setting('max_memory', true) IS NULL AS missing
+FROM initial_limit, sdb_settings() WHERE name = 'memory_limit';
+----
+restored	listed	missing
+t	t	t

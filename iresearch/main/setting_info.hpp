@@ -120,10 +120,4 @@ struct ConfigurationOption {
 	}
 };
 
-struct ConfigurationAlias {
-	const char *alias;
-	//! The name of the setting this alias refers to
-	const char *setting_name;
-};
-
 } // namespace duckdb

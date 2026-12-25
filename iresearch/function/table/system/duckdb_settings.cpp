@@ -7,6 +7,7 @@
 
 #include <absl/algorithm/container.h>
 #include <magic_enum/magic_enum.hpp>
+#include <ranges>
 
 namespace duckdb {
 namespace {
@@ -39,7 +40,6 @@ struct ListedSetting {
 	std::string_view description;
 	std::string_view input_type;
 	std::string_view scope;
-	std::vector<std::string_view> aliases;
 };
 
 constexpr std::tuple SETTING_COLUMNS {
@@ -49,7 +49,7 @@ constexpr std::tuple SETTING_COLUMNS {
     Col {"description", &ListedSetting::description},
     Col {"input_type", &ListedSetting::input_type},
     Col {"scope", &ListedSetting::scope},
-    Col {"aliases", &ListedSetting::aliases},
+    Col {"aliases", [](auto &) { return std::views::empty<std::string_view>; }},
     Col {"typed_value",
          [](ClientContext &context, auto &row) { return row.value.CastAs(context, LogicalType::VARIANT()); },
          &LogicalType::VARIANT},
@@ -57,42 +57,28 @@ constexpr std::tuple SETTING_COLUMNS {
 
 ListedRows<ListedSetting> ListSettings(ClientContext &context, TableFunctionInitInput &input) {
 	auto &bind_data = input.bind_data->Cast<DuckDBSettingsBindData>();
-	identifier_map_t<std::vector<std::string_view>> aliases;
-	for (idx_t i = 0; i < DBConfig::GetAliasCount(); i++) {
-		auto alias = DBConfig::GetAliasByIndex(i);
-		aliases[alias->setting_name].emplace_back(alias->alias);
-	}
 	const auto &role = Role(context, input.bound_role);
-	const auto visible = [&](std::string_view name) { return Settings::IsVisible(context, role, Identifier(name)); };
 	std::vector<ListedSetting> rows;
-	for (idx_t i = 0; i < DBConfig::GetOptionCount(); i++) {
-		auto option = DBConfig::GetOptionByIndex(i);
-		if (bind_data.debug != option->is_debug || bind_data.deprecated != option->is_deprecated ||
-		    !visible(option->name)) {
+	for (const auto &option : DBConfig::GetOptions()) {
+		if (bind_data.debug != option.is_debug || bind_data.deprecated != option.is_deprecated) {
 			continue;
 		}
 		ListedSetting row {
-		    .name = Identifier(option->name),
+		    .name = Identifier(option.name),
 		    .value = Value(),
-		    .description = option->description,
-		    .input_type = option->parameter_type,
+		    .description = option.description,
+		    .input_type = option.parameter_type,
 		};
-		auto scope = option->set_global ? SettingScope::GLOBAL : SettingScope::LOCAL;
-		if (option->get_setting) {
-			row.value = option->get_setting(context);
+		if (!Settings::IsVisible(context, role, row.name)) {
+			continue;
+		}
+		auto scope = option.set_global ? SettingScope::GLOBAL : SettingScope::LOCAL;
+		if (option.get_setting) {
+			row.value = option.get_setting(context);
 		} else if (auto lookup = context.TryGetCurrentSetting(row.name, row.value)) {
 			scope = lookup.GetScope();
 		}
 		row.scope = magic_enum::enum_name(scope);
-		if (auto entry = aliases.find(option->name); entry != aliases.end()) {
-			for (auto alias : entry->second) {
-				if (visible(alias)) {
-					rows.push_back(row);
-					rows.back().name = Identifier(alias);
-				}
-			}
-			row.aliases = std::move(entry->second);
-		}
 		rows.push_back(std::move(row));
 	}
 	absl::c_sort(rows, [](const ListedSetting &x, const ListedSetting &y) { return x.name < y.name; });

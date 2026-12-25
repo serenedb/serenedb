@@ -941,10 +941,7 @@ void HTTPProxySetting::ResetGlobal(DatabaseInstance *, DBConfig &config) {
 	config.options.http_proxy = FileSystem::GetEnvVariable("HTTP_PROXY");
 }
 
-//===----------------------------------------------------------------------===//
-// Max Memory
-//===----------------------------------------------------------------------===//
-void MaxMemorySetting::SetGlobal(DatabaseInstance *db, DBConfig &config, const Value &input) {
+void MemoryLimitSetting::SetGlobal(DatabaseInstance *db, DBConfig &config, const Value &input) {
 	// a percentage is relative to the system memory, since resolving it against maximum_memory would be circular
 	auto maximum_memory =
 	    ParseMemoryLimitOrPercentage(input.ToString(), [&]() { return GetAvailableSystemMemory(config); });
@@ -954,7 +951,7 @@ void MaxMemorySetting::SetGlobal(DatabaseInstance *db, DBConfig &config, const V
 	config.options.maximum_memory = maximum_memory;
 }
 
-void MaxMemorySetting::ResetGlobal(DatabaseInstance *db, DBConfig &config) {
+void MemoryLimitSetting::ResetGlobal(DatabaseInstance *db, DBConfig &config) {
 	if (!db) {
 		config.options.maximum_memory = DBConfigOptions().maximum_memory;
 		return;
@@ -964,7 +961,7 @@ void MaxMemorySetting::ResetGlobal(DatabaseInstance *db, DBConfig &config) {
 	config.options.maximum_memory = maximum_memory;
 }
 
-Value MaxMemorySetting::GetSetting(const ClientContext &) {
+Value MemoryLimitSetting::GetSetting(const ClientContext &) {
 	return Value(StringUtil::BytesToHumanReadableString(BufferPool::Get().GetMaxMemory()));
 }
 

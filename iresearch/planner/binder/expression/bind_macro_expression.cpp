@@ -283,6 +283,9 @@ MacroFunctionLookup ExpressionBinder::LookupMacroFunction(const FunctionExpressi
 	}
 	MacroFunctionLookup lookup;
 	auto entry = ProbeCatalogEntry(EntryLookupInfo(CatalogType::SCALAR_FUNCTION_ENTRY, qualified_name));
+	if (!entry && !qualified_name.Schema().empty()) {
+		entry = ProbeCatalogEntry(EntryLookupInfo(CatalogType::SCALAR_FUNCTION_ENTRY, QualifiedName(name)));
+	}
 	if (entry) {
 		switch (entry->type) {
 		case CatalogType::SCALAR_FUNCTION_ENTRY: {
@@ -852,7 +855,12 @@ void ExpressionBinder::ScanMacroArgument(ParsedExpression &argument, MacroArgume
 		scan.lambda_body = false;
 		return;
 	case ExpressionClass::FUNCTION: {
-		auto lookup = LookupMacroFunction(argument.Cast<FunctionExpression>());
+		auto &function = argument.Cast<FunctionExpression>();
+		auto &path = function.GetQualifiedName().Path();
+		if (path.size() > 1) {
+			scan.names.insert(path.front());
+		}
+		auto lookup = LookupMacroFunction(function);
 		switch (lookup.kind) {
 		case MacroFunctionKind::FUNCTION:
 			break;
@@ -1621,18 +1629,19 @@ ScalarMacroFunction &ExpressionBinder::UnfoldMacroExpression(FunctionExpression 
 			auto parameter = use->parameters.find(names[i]);
 			D_ASSERT(parameter != use->parameters.end());
 			const bool prebound_argument = i < prebound.size() && prebound[i];
-			if (parameter->second.references == 0 || (parameter->second.references == 1 && !prebound_argument) ||
-			    IsTrivialMacroArgument(*argument)) {
+			const bool reusable =
+			    (parameter->second.references > 1 || prebound_argument) && !IsTrivialMacroArgument(*argument);
+			if (parameter->second.references == 0 || (!reusable && parameter->second.lambda_names.empty())) {
 				continue;
 			}
 			auto &scan = ScanMacroArgument(*argument, scans[i]);
-			if (scan.blocked || scan.set_returning) {
+			const bool captured = absl::c_any_of(
+			    scan.names, [&](const Identifier &name) { return parameter->second.lambda_names.contains(name); });
+			if (scan.blocked || scan.set_returning || (!reusable && !captured)) {
 				continue;
 			}
-			const bool uncaptured = absl::c_none_of(
-			    scan.names, [&](const Identifier &name) { return parameter->second.lambda_names.count(name) > 0; });
-			const bool share = can_share && parameter->second.shareable && uncaptured;
-			if (!share && !scan.constant && !prebound_argument) {
+			const bool share = reusable && can_share && parameter->second.shareable;
+			if (!share && !captured && !scan.constant && !prebound_argument) {
 				continue;
 			}
 			auto parsed = argument->Copy();
@@ -1656,8 +1665,8 @@ ScalarMacroFunction &ExpressionBinder::UnfoldMacroExpression(FunctionExpression 
 				}
 			}
 			if (!share) {
-				if (prebound_argument && (!use->select_item || inline_body) && parameter->second.shareable &&
-				    uncaptured && scan.lambda_body) {
+				if (captured || (prebound_argument && (!use->select_item || inline_body) &&
+				                 parameter->second.shareable && scan.lambda_body)) {
 					auto &reused = binder.global_binder_state->bound_macro_arguments;
 					Identifier name(absl::StrCat("0_macro_bound_", reused.size()));
 					reused.emplace(name, BoundMacroArgument {std::move(bound), *this});
@@ -1681,11 +1690,9 @@ ScalarMacroFunction &ExpressionBinder::UnfoldMacroExpression(FunctionExpression 
 			if (scan.lambda_body) {
 				continue;
 			}
-			const bool uncaptured = absl::c_none_of(
-			    scan.names, [&](const Identifier &name) { return parameter->second.lambda_names.count(name) > 0; });
 			std::unique_ptr<Expression> bound;
 			auto parsed = argument->Copy();
-			if (!scan.blocked && !scan.set_returning && parameter->second.shareable && uncaptured) {
+			if (!scan.blocked && !scan.set_returning && parameter->second.shareable) {
 				ErrorData error;
 				bound = BindChild(parsed, depth, error);
 			}

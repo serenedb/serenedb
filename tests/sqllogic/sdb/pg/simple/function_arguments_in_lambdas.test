@@ -1,0 +1,172 @@
+statement ok
+CREATE FUNCTION fal_scale(l INT[], f INT) RETURNS INT[] LANGUAGE sql AS 'SELECT list_transform(l, lambda x: x * f)';
+
+
+statement ok
+CREATE FUNCTION fal_twice(l INT[], f INT) RETURNS INT[] LANGUAGE sql AS 'SELECT list_transform(l, lambda x: x * f + f)';
+
+
+statement ok
+CREATE FUNCTION fal_from(l INT[], f INT) RETURNS INT[] LANGUAGE sql AS 'SELECT list_transform(l, lambda x: x * f) FROM (VALUES (1)) v(z)';
+
+
+statement ok
+CREATE MACRO fal_nested(l, f) AS list_transform(l, lambda x: list_transform([x], lambda y: y * f));
+
+
+statement ok
+CREATE MACRO fal_case(l, f) AS list_transform(l, lambda x: CASE WHEN x > 1 THEN f ELSE 0 END);
+
+
+statement ok
+CREATE MACRO fal_append(l, v) AS list_transform(l, lambda x: x || v);
+
+
+statement ok
+CREATE MACRO fal_query(l, f) AS (SELECT list_transform(l, lambda x: x * f));
+
+
+statement ok
+CREATE TABLE fal_t (x INT, y INT, word TEXT, l INT[]);
+
+
+statement ok
+INSERT INTO fal_t VALUES (10, 20, 'b', ARRAY[1, 2]);
+
+
+query
+SELECT fal_scale(l, x) AS scale, fal_twice(l, x + 1) AS twice, fal_from(l, x) AS from_values, fal_query(l, x) AS query FROM fal_t;
+----
+scale	twice	from_values	query
+{10,20}	{22,33}	{10,20}	{10,20}
+
+
+query
+SELECT x FROM fal_t WHERE fal_scale(l, x) = ARRAY[10, 20];
+----
+x
+10
+
+
+query
+SELECT x FROM fal_t WHERE fal_twice(l, x) = ARRAY[20, 30] AND fal_twice(l, x + 1) = ARRAY[22, 33];
+----
+x
+10
+
+
+query
+SELECT x FROM fal_t WHERE fal_from(l, x) = ARRAY[10, 20] AND fal_query(l, x) = ARRAY[10, 20];
+----
+x
+10
+
+
+query
+SELECT y FROM fal_t WHERE fal_nested(l, y)::TEXT = '[[20], [40]]' AND fal_case(l, x) = ARRAY[0, 10];
+----
+y
+20
+
+
+query
+SELECT t.y FROM (SELECT word AS x, y FROM fal_t) t WHERE fal_append(ARRAY['a'], x) = ARRAY['ab'] AND fal_append(ARRAY['a'], x.upper()) = ARRAY['aB'];
+----
+y
+20
+
+
+query
+SELECT t.x FROM fal_t t JOIN (VALUES (1)) v(z) ON fal_scale(l, x) = ARRAY[10, 20];
+----
+x
+10
+
+
+query
+SELECT x FROM fal_t GROUP BY x, l HAVING fal_scale(l, x) = ARRAY[10, 20] ORDER BY fal_scale(l, x);
+----
+x
+10
+
+
+query
+SELECT x FROM fal_t WHERE fal_twice(l, (SELECT x)) = ARRAY[20, 30];
+----
+x
+10
+
+
+query
+SELECT fal_twice(ARRAY[1, 2], sum(x)::INT) AS total FROM fal_t;
+----
+total
+{20,30}
+
+
+query
+SELECT list_transform([10], lambda x: fal_scale([1, 2], x)) AS plain, list_transform([10], lambda x: fal_twice([1, 2], x + 1)) AS twice, list_transform([10], lambda y: fal_nested([1, 2], y)) AS nested;
+----
+plain	twice	nested
+{{10,20}}	{{22,33}}	{{{10},{20}}}
+
+
+query
+SELECT fal_case([1, 2], x * 10) AS lambda_name_only;
+----
+lambda_name_only
+{0,20}
+
+
+statement ok
+UPDATE fal_t SET l = fal_scale(l, x);
+
+
+query
+SELECT l FROM fal_t;
+----
+l
+{10,20}
+
+
+statement ok
+DELETE FROM fal_t WHERE fal_scale(l, x) = ARRAY[100, 200];
+
+
+query
+SELECT count(*) FROM fal_t;
+----
+count
+0
+
+
+statement ok
+DROP TABLE fal_t;
+
+
+statement ok
+DROP MACRO fal_query;
+
+
+statement ok
+DROP MACRO fal_append;
+
+
+statement ok
+DROP MACRO fal_case;
+
+
+statement ok
+DROP MACRO fal_nested;
+
+
+statement ok
+DROP FUNCTION fal_from;
+
+
+statement ok
+DROP FUNCTION fal_twice;
+
+
+statement ok
+DROP FUNCTION fal_scale;

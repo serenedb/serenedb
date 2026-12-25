@@ -33,9 +33,6 @@ namespace sdb::catalog {
 template<typename Key, typename Value, typename Less = std::less<>>
 class SharedMap final {
  public:
-  size_t Size() const noexcept { return _size; }
-  bool Empty() const noexcept { return _size == 0; }
-
   const Value* Find(const auto& key) const noexcept {
     const auto* node = _root.get();
     if (!node) {
@@ -47,13 +44,6 @@ class SharedMap final {
     const auto it = EntryFrom(node->entries, key);
     return it != node->entries.end() && !Less{}(key, it->key) ? &it->value
                                                               : nullptr;
-  }
-
-  template<typename Each>
-  void ForEach(Each&& each) const {
-    if (_root) {
-      Visit(*_root, each);
-    }
   }
 
   template<typename Each>
@@ -86,12 +76,11 @@ class SharedMap final {
       return false;
     }
     EraseFrom(_root, key);
-    --_size;
-    while (_root && _root->children.size() == 1) {
+    while (_root->children.size() == 1) {
       auto child = _root->children.front();
       _root = std::move(child);
     }
-    if (_size == 0) {
+    if (_root->Size() == 0) {
       _root.reset();
     }
     return true;
@@ -167,7 +156,7 @@ class SharedMap final {
     return right;
   }
 
-  NodePtr PutInto(NodePtr& shared, Key&& key, Value&& value) {
+  static NodePtr PutInto(NodePtr& shared, Key&& key, Value&& value) {
     Own(shared);
     auto& node = *shared;
     if (node.children.empty()) {
@@ -177,7 +166,6 @@ class SharedMap final {
         return nullptr;
       }
       node.entries.insert(it, Entry{std::move(key), std::move(value)});
-      ++_size;
       return Split(node);
     }
     const auto i = ChildOf(node, key);
@@ -229,13 +217,18 @@ class SharedMap final {
     node.children.erase(node.children.begin() + left + 1);
   }
 
-  static void Visit(const Node& node, auto& each) {
+  static bool Visit(const Node& node, auto& each) {
     for (const auto& entry : node.entries) {
-      each(entry.key, entry.value);
+      if (!each(entry.key, entry.value)) {
+        return false;
+      }
     }
     for (const auto& child : node.children) {
-      Visit(*child, each);
+      if (!Visit(*child, each)) {
+        return false;
+      }
     }
+    return true;
   }
 
   static bool VisitFrom(const Node& node, const auto& from, auto& each) {
@@ -248,8 +241,12 @@ class SharedMap final {
       }
       return true;
     }
-    for (auto i = ChildOf(node, from); i != node.children.size(); ++i) {
-      if (!VisitFrom(*node.children[i], from, each)) {
+    auto i = ChildOf(node, from);
+    if (!VisitFrom(*node.children[i], from, each)) {
+      return false;
+    }
+    while (++i != node.children.size()) {
+      if (!Visit(*node.children[i], each)) {
         return false;
       }
     }
@@ -257,7 +254,6 @@ class SharedMap final {
   }
 
   NodePtr _root;
-  size_t _size = 0;
 };
 
 }  // namespace sdb::catalog

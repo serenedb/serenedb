@@ -44,13 +44,14 @@ Plain Entries(const Shared& shared) {
   Plain entries;
   std::string last;
   bool first = true;
-  shared.ForEach([&](const std::string& key, uint32_t value) {
-    EXPECT_TRUE(first || last < key);
-    first = false;
-    last = key;
-    entries.emplace(key, value);
-  });
-  EXPECT_EQ(entries.size(), shared.Size());
+  shared.ForEachFrom(std::string{},
+                     [&](const std::string& key, uint32_t value) {
+                       EXPECT_TRUE(first || last < key);
+                       first = false;
+                       last = key;
+                       entries.emplace(key, value);
+                       return true;
+                     });
   return entries;
 }
 

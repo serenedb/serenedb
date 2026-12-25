@@ -216,8 +216,8 @@ CatalogVersion::CatalogVersion()
     }()} {}
 
 Oid CatalogVersion::Find(const NameView& name) const noexcept {
-  const auto* oid = _names.Find(name);
-  return oid ? *oid : 0;
+  const auto* named = _names.Find(name);
+  return named ? named->oid : 0;
 }
 
 Oid CatalogVersion::OwnerOf(const Object& object) const noexcept {
@@ -389,13 +389,14 @@ std::shared_ptr<const CatalogVersion> CatalogVersion::Changed(
     std::move(old_names), std::move(new_names),
     [&](const ObjectName& name) { next->_names.Erase(name.key); },
     [&](ObjectName name) {
+      const auto& object = next->Find(name.oid);
       if (next->_names.Find(name.key)) {
-        const auto& object = next->Find(name.oid);
         ThrowConcurrentUpdate(
           object ? object->header.name
                  : next->Find(next->ObjectOfPart(name.oid))->header.name);
       }
-      next->_names.Put(std::move(name.key), name.oid);
+      const bool own = object && SetOf(object->header.kind) == name.key.set;
+      next->_names.Put(std::move(name.key), {name.oid, own});
     });
 
   std::vector<ReferenceKey> old_references;

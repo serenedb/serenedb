@@ -101,12 +101,12 @@ class CatalogVersion final {
   template<typename Each>
   void ForEachIn(Oid scope, NameSet set, Each&& each) const {
     _names.ForEachFrom(NameView{scope, set, {}},
-                       [&](const NameKey& key, Oid oid) {
+                       [&](const NameKey& key, Named named) {
                          if (key.scope != scope || key.set != set) {
                            return false;
                          }
-                         const auto& object = Find(oid);
-                         if (object && SetOf(object->header.kind) == set) {
+                         if (named.own) {
+                           const auto& object = Find(named.oid);
                            each(std::string_view{object->header.name}, object);
                          }
                          return true;
@@ -117,12 +117,12 @@ class CatalogVersion final {
   void ForEachStartingWith(Oid scope, NameSet set, std::string_view prefix,
                            Each&& each) const {
     _names.ForEachFrom(NameView{scope, set, prefix},
-                       [&](const NameKey& key, Oid oid) {
+                       [&](const NameKey& key, Named named) {
                          if (key.scope != scope || key.set != set ||
                              !key.name.starts_with(prefix)) {
                            return false;
                          }
-                         each(oid);
+                         each(named.oid);
                          return true;
                        });
   }
@@ -130,14 +130,14 @@ class CatalogVersion final {
   template<typename Each>
   void ForEachFunction(Oid schema, std::string_view name, Each&& each) const {
     _names.ForEachFrom(NameView{schema, NameSet::Functions, name},
-                       [&](const NameKey& key, Oid oid) {
+                       [&](const NameKey& key, Named named) {
                          if (key.scope != schema ||
                              key.set != NameSet::Functions ||
                              !key.name.starts_with(name) ||
                              key.name[name.size()] != kEndOfFunctionName) {
                            return false;
                          }
-                         each(Find(oid));
+                         each(Find(named.oid));
                          return true;
                        });
   }
@@ -184,6 +184,10 @@ class CatalogVersion final {
 
  private:
   struct Empty {};
+  struct Named {
+    Oid oid = 0;
+    bool own = false;
+  };
   struct Change {
     Oid oid = 0;
     ObjectPtr after;
@@ -195,7 +199,7 @@ class CatalogVersion final {
 
   uint64_t _number = 0;
   SharedArray<ObjectPtr> _objects;
-  SharedMap<NameKey, Oid, NameLess> _names;
+  SharedMap<NameKey, Named, NameLess> _names;
   SharedArray<Oid> _parts;
   SharedMap<ReferenceKey, Empty> _references;
   std::shared_ptr<const RoleGraph> _roles;

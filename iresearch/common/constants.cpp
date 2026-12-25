@@ -1,8 +1,8 @@
 #include "iresearch/common/constants.hpp"
-#include "iresearch/common/exception.hpp"
 
-#include "iresearch/common/limits.hpp"
 #include "iresearch/common/vector_size.hpp"
+
+#include <limits>
 
 namespace duckdb {
 
@@ -19,41 +19,13 @@ const column_t COLUMN_IDENTIFIER_XMAX = UINT64_C(18446744073709551609);
 const column_t COLUMN_IDENTIFIER_CMIN = UINT64_C(18446744073709551608);
 const column_t COLUMN_IDENTIFIER_CMAX = UINT64_C(18446744073709551607);
 const column_t VIRTUAL_COLUMN_START = UINT64_C(9223372036854775808); // 2^63
-const double PI = 3.141592653589793;
 
 const transaction_t SYSTEM_TRANSACTION_TIMESTAMP = 1;
-const transaction_t TRANSACTION_ID_START = 4611686018427388000ULL;                // 2^62
-const transaction_t MAX_COMMIT_ID = TRANSACTION_ID_START - 1;                     // 2^62 - 1
-const transaction_t MAX_TRANSACTION_ID = NumericLimits<transaction_t>::Maximum(); // 2^63
-const transaction_t NOT_DELETED_ID = NumericLimits<transaction_t>::Maximum() - 1; // 2^64 - 1
-const transaction_t MAXIMUM_QUERY_ID = NumericLimits<transaction_t>::Maximum();   // 2^64
-
-bool IsPowerOfTwo(uint64_t v) {
-	return (v & (v - 1)) == 0;
-}
-
-uint64_t NextPowerOfTwo(uint64_t v) {
-	auto v_in = v;
-	if (v < 1) { // this is not strictly right but we seem to rely on it in places
-		return 2;
-	}
-	v--;
-	v |= v >> 1;
-	v |= v >> 2;
-	v |= v >> 4;
-	v |= v >> 8;
-	v |= v >> 16;
-	v |= v >> 32;
-	v++;
-	if (v == 0) {
-		throw OutOfRangeException("Can't find next power of 2 for %llu", v_in);
-	}
-	return v;
-}
-
-uint64_t PreviousPowerOfTwo(uint64_t v) {
-	return NextPowerOfTwo((v / 2) + 1);
-}
+const transaction_t TRANSACTION_ID_START = 4611686018427388000ULL;                  // 2^62
+const transaction_t MAX_COMMIT_ID = TRANSACTION_ID_START - 1;                       // 2^62 - 1
+const transaction_t MAX_TRANSACTION_ID = std::numeric_limits<transaction_t>::max(); // 2^63
+const transaction_t NOT_DELETED_ID = std::numeric_limits<transaction_t>::max() - 1; // 2^64 - 1
+const transaction_t MAXIMUM_QUERY_ID = std::numeric_limits<transaction_t>::max();   // 2^64
 
 bool IsVirtualColumn(column_t column_id) {
 	return column_id >= VIRTUAL_COLUMN_START;

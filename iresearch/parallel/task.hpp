@@ -25,8 +25,7 @@ enum class TaskExecutionResult : uint8_t { TASK_FINISHED, TASK_NOT_FINISHED, TAS
 //! Generic parallel task
 class Task : public std::enable_shared_from_this<Task> {
 public:
-	virtual ~Task() {
-	}
+	virtual ~Task() = default;
 
 public:
 	//! Execute the task in the specified execution mode

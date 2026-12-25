@@ -73,7 +73,7 @@ optional_idx OrderBinder::TryGetProjectionReference(ParsedExpression &expr) cons
 			break;
 		}
 		if (order_value <= 0) {
-			return static_cast<idx_t>(NumericLimits<int64_t>::Maximum());
+			return static_cast<idx_t>(std::numeric_limits<int64_t>::max());
 		}
 		binders[0].get().NotePositions(bind_state.sources, static_cast<idx_t>(order_value));
 		return static_cast<idx_t>(order_value - 1);

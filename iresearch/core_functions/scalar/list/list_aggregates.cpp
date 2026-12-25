@@ -102,8 +102,7 @@ ListAggregatesBindData::ListAggregatesBindData(const LogicalType &stype_p, std::
     : stype(stype_p), aggr_expr(std::move(aggr_expr_p)) {
 }
 
-ListAggregatesBindData::~ListAggregatesBindData() {
-}
+ListAggregatesBindData::~ListAggregatesBindData() = default;
 
 std::unique_ptr<FunctionLocalState> ListAggregatesInitLocalState(ExpressionState &state, const BoundFunctionExpression &expr,
                                                             FunctionData *bind_data) {

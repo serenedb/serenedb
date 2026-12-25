@@ -148,7 +148,7 @@ void ExternalFileCacheBlocks::ForEach(FUNC &&callback) {
 
 ExternalFileCacheBlocks::ExternalFileCacheBlocks(idx_t block_size, idx_t file_size)
     : block_shift(NumericCast<uint8_t>(std::countr_zero(block_size))) {
-	D_ASSERT(IsPowerOfTwo(block_size));
+	D_ASSERT(std::has_single_bit(block_size));
 	auto directory = std::make_unique<Directory>(std::max<idx_t>(1, (BlockCountOf(file_size) + CHUNK - 1) / CHUNK));
 	current.store(directory.get(), std::memory_order_release);
 	absl::MutexLock guard(lock);
@@ -659,7 +659,7 @@ std::optional<ExternalFileCache::FileRecord> ExternalFileCache::NewVersion(FileR
 		replaced = std::move(record);
 	} else if (files.size() >= sweep_at) {
 		sweep = true;
-		sweep_at = NumericLimits<idx_t>::Maximum();
+		sweep_at = std::numeric_limits<idx_t>::max();
 	}
 	record =
 	    FileRecord {info, std::make_shared<ExternalFileCacheBlocks>(block_size, info.validation.file_size.GetIndex())};

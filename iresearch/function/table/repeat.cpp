@@ -1,5 +1,5 @@
 #include "iresearch/function/table/range.hpp"
-#include "iresearch/common/algorithm.hpp"
+#include <algorithm>
 #include "iresearch/common/atomic.hpp"
 
 namespace duckdb {

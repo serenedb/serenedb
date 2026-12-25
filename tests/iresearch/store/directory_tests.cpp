@@ -39,7 +39,6 @@
 #include <iresearch/storage/external_file_cache/external_file_cache.hpp>
 #include <iresearch/store/storage.hpp>
 #include <iresearch/utils/index_utils.hpp>
-#include <iresearch/utils/misc.hpp>
 #include <limits>
 #include <random>
 #include <string>
@@ -3977,7 +3976,7 @@ TEST_P(DirectoryTestCase, smoke_store) {
 
       {
         const auto fp = file.Position();
-        Finally cleanup = [fp, &file]() noexcept {
+        absl::Cleanup cleanup = [fp, &file] {
           try {
             file.Seek(fp);
           } catch (...) {
@@ -4005,7 +4004,7 @@ TEST_P(DirectoryTestCase, smoke_store) {
       // mmap direct buffer access
       if (dir.Kind() == ::tests::StorageKind::Local) {
         const auto fp = file.Position();
-        Finally cleanup = [fp, &file]() noexcept {
+        absl::Cleanup cleanup = [fp, &file] {
           try {
             file.Seek(fp);
           } catch (...) {

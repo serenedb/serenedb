@@ -26,6 +26,7 @@
 #include "iresearch/spatial/spatial_settings.hpp"
 
 #include <absl/strings/str_cat.h>
+#include <numbers>
 
 namespace duckdb {
 
@@ -1975,11 +1976,11 @@ struct ST_Azimuth {
 	static double CalcAngle(double x1, double y1, double x2, double y2) {
 		// atan2 returns angle from positive X axis, counter-clockwise while
 		// we want angle from positive Y axis, clockwise.
-		double azimuth = PI / 2.0 - std::atan2(y2 - y1, x2 - x1);
+		double azimuth = std::numbers::pi / 2.0 - std::atan2(y2 - y1, x2 - x1);
 
 		// ensure angle is positive
 		if (azimuth < 0) {
-			azimuth += 2.0 * PI;
+			azimuth += 2.0 * std::numbers::pi;
 		}
 
 		return azimuth;
@@ -7607,9 +7608,9 @@ struct ST_QuadKey {
 		lat = std::max(-85.05112878, std::min(85.05112878, lat));
 		lon = std::max(-180.0, std::min(180.0, lon));
 
-		const auto lat_rad = lat * PI / 180.0;
+		const auto lat_rad = lat * std::numbers::pi / 180.0;
 		const auto x = static_cast<int32_t>((lon + 180.0) / 360.0 * (1 << level));
-		const auto y = static_cast<int32_t>((1.0 - std::log(std::tan(lat_rad) + 1.0 / std::cos(lat_rad)) / PI) / 2.0 *
+		const auto y = static_cast<int32_t>((1.0 - std::log(std::tan(lat_rad) + 1.0 / std::cos(lat_rad)) / std::numbers::pi) / 2.0 *
 		                                    (1 << level));
 
 		for (int i = level; i > 0; --i) {

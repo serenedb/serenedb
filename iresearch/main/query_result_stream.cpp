@@ -1,6 +1,5 @@
 #include "iresearch/main/query_result_stream.hpp"
 
-#include "iresearch/common/string_util.hpp"
 #include "iresearch/main/buffered_data/buffered_data.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/result_unit.hpp"
@@ -27,7 +26,7 @@ ResultStreamBase::ResultStreamBase(std::unique_ptr<QueryResult> result, const ch
 	if (handle->GetBufferedData().Decide(ResultLifetime::DRAINING) != ResultLifetime::DRAINING) {
 		throw InvalidInputException("Attempting to open a stream on a query result that is being retained");
 	}
-	if (!StringUtil::Equals(handle->Format().Name(), expected_format)) {
+	if (std::string_view {handle->Format().Name()} != expected_format) {
 		throw InvalidInputException("Attempting to open a \"%s\" stream on a query result in the \"%s\" format",
 		                            expected_format, handle->Format().Name());
 	}

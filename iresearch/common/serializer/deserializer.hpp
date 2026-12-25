@@ -38,8 +38,7 @@ protected:
 	bool deserialize_enum_from_string = false;
 
 public:
-	virtual ~Deserializer() {
-	}
+	virtual ~Deserializer() = default;
 
 	bool IsText() const noexcept {
 		return deserialize_enum_from_string;

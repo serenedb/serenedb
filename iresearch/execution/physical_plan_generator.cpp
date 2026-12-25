@@ -21,8 +21,7 @@ namespace duckdb {
 PhysicalPlanGenerator::PhysicalPlanGenerator(ClientContext &context) : context(context) {
 }
 
-PhysicalPlanGenerator::~PhysicalPlanGenerator() {
-}
+PhysicalPlanGenerator::~PhysicalPlanGenerator() = default;
 
 OrderPreservationType PhysicalPlanGenerator::OrderPreservationRecursive(PhysicalOperator &op) {
 	if (op.IsSource()) {

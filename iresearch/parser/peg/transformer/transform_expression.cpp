@@ -620,7 +620,7 @@ PEGTransformerFactory::TransformArrayParensSelect(PEGTransformer &transformer,
 				auto &constant_expr = order.expression->Cast<ConstantExpression>();
 				int64_t order_index;
 				if (constant_expr.GetLiteral().TryGetInt64(order_index)) {
-					idx_t positional_index = order_index < 0 ? NumericLimits<idx_t>::Maximum() : idx_t(order_index);
+					idx_t positional_index = order_index < 0 ? std::numeric_limits<idx_t>::max() : idx_t(order_index);
 					order.expression = std::make_unique<PositionalReferenceExpression>(positional_index);
 				}
 			} else if (sub_select) {

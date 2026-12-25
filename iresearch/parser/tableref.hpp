@@ -26,8 +26,7 @@ public:
 public:
 	explicit TableRef(TableReferenceType type) : type(type) {
 	}
-	virtual ~TableRef() {
-	}
+	virtual ~TableRef() = default;
 
 	TableReferenceType type;
 	uint32_t node = 0;

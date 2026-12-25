@@ -4,7 +4,6 @@
 
 #include <array>
 
-#include "iresearch/common/limits.hpp"
 #include "iresearch/common/serializer/serializer.hpp"
 #include "iresearch/common/stack_depth.hpp"
 #include "iresearch/parser/keyword_helper.hpp"

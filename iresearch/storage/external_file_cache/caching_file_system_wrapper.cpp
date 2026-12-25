@@ -22,8 +22,7 @@ CachingFileHandleWrapper::CachingFileHandleWrapper(std::shared_ptr<CachingFileSy
 	D_ASSERT(!flags.OpenForAppending());
 }
 
-CachingFileHandleWrapper::~CachingFileHandleWrapper() {
-}
+CachingFileHandleWrapper::~CachingFileHandleWrapper() = default;
 
 void CachingFileHandleWrapper::Close() {
 	ahead.reset();
@@ -58,8 +57,7 @@ CachingFileHandle *CachingFileSystemWrapper::GetCachingHandleIfPossible(FileHand
 	return wrapper.caching_handle.get();
 }
 
-CachingFileSystemWrapper::~CachingFileSystemWrapper() {
-}
+CachingFileSystemWrapper::~CachingFileSystemWrapper() = default;
 
 optional_ptr<CachingFileHandle> CachingFileSystemWrapper::CachingHandle(FileHandle &handle) {
 	auto wrapper = dynamic_cast<CachingFileHandleWrapper *>(&handle);

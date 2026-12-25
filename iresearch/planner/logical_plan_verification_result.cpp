@@ -9,10 +9,6 @@
 
 namespace duckdb {
 
-bool LogicalPlanVerificationPathComponent::operator==(const LogicalPlanVerificationPathComponent &other) const {
-	return type == other.type && ordinal == other.ordinal;
-}
-
 bool LogicalPlanVerificationPath::IsValid() const {
 	bool expression_path;
 	switch (root) {
@@ -48,10 +44,6 @@ bool LogicalPlanVerificationPath::IsValid() const {
 		}
 	}
 	return true;
-}
-
-bool LogicalPlanVerificationPath::operator==(const LogicalPlanVerificationPath &other) const {
-	return root == other.root && components == other.components;
 }
 
 static uint8_t PathComponentOrder(LogicalPlanVerificationPathComponentType type) {
@@ -101,10 +93,6 @@ bool LogicalPlanVerificationFunctionIdentity::operator==(const LogicalPlanVerifi
 
 bool LogicalPlanVerificationTypeMismatch::IsValid() const {
 	return expected_type.IsComplete() && actual_type.IsComplete();
-}
-
-bool LogicalPlanVerificationTypeMismatch::operator==(const LogicalPlanVerificationTypeMismatch &other) const {
-	return expected_type == other.expected_type && actual_type == other.actual_type;
 }
 
 LogicalPlanVerificationConstructIdentity
@@ -185,12 +173,6 @@ bool LogicalPlanVerificationConstructIdentity::IsValid() const {
 	default:
 		return false;
 	}
-}
-
-bool LogicalPlanVerificationConstructIdentity::operator==(const LogicalPlanVerificationConstructIdentity &other) const {
-	return type == other.type && logical_operator == other.logical_operator && expression == other.expression &&
-	       function == other.function && logical_type == other.logical_type && type_mismatch == other.type_mismatch &&
-	       identifier == other.identifier;
 }
 
 template <class T>

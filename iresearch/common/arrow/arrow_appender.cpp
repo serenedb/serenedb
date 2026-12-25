@@ -31,8 +31,7 @@ ArrowAppender::ArrowAppender(std::vector<LogicalType> types_p, const idx_t initi
 	}
 }
 
-ArrowAppender::~ArrowAppender() {
-}
+ArrowAppender::~ArrowAppender() = default;
 
 //! Append a data chunk to the underlying arrow array
 void ArrowAppender::Append(DataChunk &input, const idx_t from, const idx_t to, const idx_t input_size) {

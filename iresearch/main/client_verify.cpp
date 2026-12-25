@@ -50,6 +50,8 @@
 #include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
+#include <utility>
+
 namespace duckdb {
 namespace {
 

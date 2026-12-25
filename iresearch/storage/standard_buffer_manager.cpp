@@ -91,8 +91,7 @@ StandardBufferManager::StandardBufferManager(std::string tmp)
 	}
 }
 
-StandardBufferManager::~StandardBufferManager() {
-}
+StandardBufferManager::~StandardBufferManager() = default;
 
 BufferPool &StandardBufferManager::GetBufferPool() const {
 	return buffer_pool;

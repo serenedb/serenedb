@@ -2,7 +2,6 @@
 #include "iresearch/planner/operator/logical_get.hpp"
 #include "iresearch/planner/sql_export/logical_plan_sql_exporter_internal.hpp"
 #include "iresearch/planner/logical_plan_sql_exporter.hpp"
-#include "iresearch/common/limits.hpp"
 #include "iresearch/parser/expression/conjunction_expression.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"
 #include "iresearch/parser/tableref/basetableref.hpp"
@@ -17,6 +16,8 @@
 #include "iresearch/planner/operator/logical_extension_operator.hpp"
 #include "iresearch/planner/sql_export_helpers.hpp"
 #include "iresearch/planner/operator/logical_secure_view.hpp"
+
+#include <limits>
 
 namespace duckdb {
 
@@ -107,7 +108,7 @@ LogicalPlanSQLExportResult LogicalGet::ExportSQLSource(LogicalPlanSQLExportConte
 			return LogicalPlanSQLExportResult::Failure({LogicalPlanSQLExportHelpers::PlanUnsupportedFeature(
 			    path, "sample_repeatability", "SQL sampling seeds imply repeatable sampling")});
 		}
-		if (sampling->seed.IsValid() && sampling->seed.GetIndex() > idx_t(NumericLimits<int64_t>::Maximum())) {
+		if (sampling->seed.IsValid() && sampling->seed.GetIndex() > idx_t(std::numeric_limits<int64_t>::max())) {
 			return LogicalPlanSQLExportResult::Failure({LogicalPlanSQLExportHelpers::PlanUnsupportedFeature(
 			    path, "sample_seed", "The sampling seed has no SQL spelling")});
 		}

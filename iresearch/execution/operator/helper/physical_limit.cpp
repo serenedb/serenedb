@@ -1,6 +1,6 @@
 #include "iresearch/execution/operator/helper/physical_limit.hpp"
 
-#include "iresearch/common/algorithm.hpp"
+#include <algorithm>
 #include "iresearch/common/atomic.hpp"
 #include "iresearch/common/types/batched_data_collection.hpp"
 #include "iresearch/common/vector/constant_vector.hpp"
@@ -66,7 +66,7 @@ private:
 	absl::Mutex rows_lock;
 	absl::btree_map<idx_t, idx_t> batch_rows ABSL_GUARDED_BY(rows_lock);
 	idx_t known_rows ABSL_GUARDED_BY(rows_lock) = 0;
-	std::atomic<idx_t> last_batch {NumericLimits<idx_t>::Maximum()};
+	std::atomic<idx_t> last_batch {std::numeric_limits<idx_t>::max()};
 };
 
 class LimitLocalState : public LocalSinkState {

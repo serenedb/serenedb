@@ -11,7 +11,6 @@
 #include "iresearch/common/atomic.hpp"
 #include "iresearch/common/common.hpp"
 #include "iresearch/common/file_system.hpp"
-#include "iresearch/common/limits.hpp"
 #include "iresearch/common/memory_mapped_file.hpp"
 #include <absl/synchronization/mutex.h>
 #include <optional>
@@ -28,6 +27,7 @@
 #include "iresearch/storage/buffer_manager.hpp"
 #include "iresearch/storage/external_file_cache/cache_validation.hpp"
 
+#include <limits>
 #include <span>
 
 namespace duckdb {
@@ -166,7 +166,7 @@ private:
 	friend class ExternalFileCache;
 
 	static constexpr idx_t CHUNK = 512;
-	static constexpr int64_t NO_DEADLINE = NumericLimits<int64_t>::Maximum();
+	static constexpr int64_t NO_DEADLINE = std::numeric_limits<int64_t>::max();
 	struct Chunk {
 		ExternalFileCacheSlot slots[CHUNK] {};
 	};

@@ -44,6 +44,8 @@
 #include "iresearch/planner/query_node/bound_select_node.hpp"
 #include "iresearch/planner/operator/logical_sample.hpp"
 
+#include <limits>
+
 namespace duckdb {
 
 std::unique_ptr<Expression> Binder::BindOrderExpression(OrderBinder &order_binder, std::unique_ptr<ParsedExpression> expr) {
@@ -96,7 +98,7 @@ BoundLimitNode Binder::BindLimitValue(OrderBinder &order_binder, std::unique_ptr
 		} else {
 			int64_t constant_val;
 			if (val.IsNull()) {
-				constant_val = is_offset ? 0 : NumericLimits<int64_t>::Maximum();
+				constant_val = is_offset ? 0 : std::numeric_limits<int64_t>::max();
 			} else {
 				constant_val = val.GetValue<int64_t>();
 			}

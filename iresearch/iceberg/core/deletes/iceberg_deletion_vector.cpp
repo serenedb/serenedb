@@ -1,12 +1,12 @@
 #include "iresearch/iceberg/core/deletes/iceberg_deletion_vector.hpp"
 
 #include "iresearch/common/allocator.hpp"
-#include "iresearch/common/bswap.hpp"
 #include "iresearch/common/file_system.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/json_document.hpp"
 #include "iresearch/common/vector_operations/unary_executor.hpp"
 
+#include <absl/base/internal/endian.h>
 #include <absl/strings/str_cat.h>
 #include <zlib.h>
 
@@ -32,9 +32,9 @@ std::shared_ptr<IcebergDeleteData> IcebergDeletionVector::FromBlob(const Iceberg
 	auto result = std::make_shared<IcebergDeleteData>(IcebergDeleteType::DELETION_VECTOR, file);
 	auto &rows = result->invalid_rows;
 	std::string_view error;
-	if (blob_length < MINIMUM_LENGTH || BSwap(Load<uint32_t>(blob)) != checksummed_data_length) {
+	if (blob_length < MINIMUM_LENGTH || absl::big_endian::Load32(blob) != checksummed_data_length) {
 		error = "its length field does not match its length";
-	} else if (BSwap(Load<uint32_t>(checksummed_data + checksummed_data_length)) !=
+	} else if (absl::big_endian::Load32(checksummed_data + checksummed_data_length) !=
 	           Checksum(checksummed_data, checksummed_data_length)) {
 		error = "its checksum does not match its content";
 	} else if (memcmp(checksummed_data, VECTOR_MAGIC.data(), VECTOR_MAGIC.size()) != 0) {
@@ -44,7 +44,7 @@ std::shared_ptr<IcebergDeleteData> IcebergDeletionVector::FromBlob(const Iceberg
 	} else {
 		rows.reset(roaring64_bitmap_portable_deserialize_safe(bitmaps, bitmaps_length));
 		if (!rows || !roaring64_bitmap_internal_validate(rows.get(), nullptr) ||
-		    roaring64_bitmap_maximum(rows.get()) > NumericLimits<int64_t>::Maximum()) {
+		    roaring64_bitmap_maximum(rows.get()) > std::numeric_limits<int64_t>::max()) {
 			error = "its rows are out of order or out of range";
 		}
 	}
@@ -91,20 +91,24 @@ IcebergPuffinFile IcebergDeletionVector::ToPuffinFile(roaring::api::roaring64_bi
 			memcpy(out, text.data(), text.size());
 			out += text.size();
 		};
-		const auto add_number = [&](uint32_t number) {
-			Store<uint32_t>(number, data_ptr_cast(out));
+		const auto add_big_endian = [&](uint32_t number) {
+			absl::big_endian::Store32(out, number);
+			out += sizeof(number);
+		};
+		const auto add_little_endian = [&](uint32_t number) {
+			absl::little_endian::Store32(out, number);
 			out += sizeof(number);
 		};
 		add(PUFFIN_MAGIC);
-		add_number(BSwap(static_cast<uint32_t>(vector_size)));
+		add_big_endian(static_cast<uint32_t>(vector_size));
 		const auto *vector = const_data_ptr_cast(out);
 		add(VECTOR_MAGIC);
 		out += roaring::api::roaring64_bitmap_portable_serialize(&rows, out);
-		add_number(BSwap(Checksum(vector, vector_size)));
+		add_big_endian(Checksum(vector, vector_size));
 		add(PUFFIN_MAGIC);
 		add(footer);
-		add_number(static_cast<uint32_t>(footer.size()));
-		add_number(0);
+		add_little_endian(static_cast<uint32_t>(footer.size()));
+		add_little_endian(0);
 		add(PUFFIN_MAGIC);
 		return size;
 	});

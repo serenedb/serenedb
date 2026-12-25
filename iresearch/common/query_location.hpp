@@ -89,12 +89,7 @@ struct QueryLocation {
 		return QueryLocation(new_start, new_end - new_start);
 	}
 
-	bool operator==(const QueryLocation &rhs) const {
-		return offset == rhs.offset && length == rhs.length;
-	}
-	bool operator!=(const QueryLocation &rhs) const {
-		return !(*this == rhs);
-	}
+	bool operator==(const QueryLocation &rhs) const = default;
 };
 
 } // namespace duckdb

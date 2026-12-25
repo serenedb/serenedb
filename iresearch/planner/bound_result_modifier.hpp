@@ -8,7 +8,6 @@
 
 #pragma once
 
-#include "iresearch/common/limits.hpp"
 #include "iresearch/parser/group_by_node.hpp"
 #include "iresearch/parser/result_modifier.hpp"
 #include "iresearch/planner/bound_statement.hpp"

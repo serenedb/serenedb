@@ -10,6 +10,7 @@
 #include "iresearch/storage/buffer_manager.hpp"
 
 #include <absl/algorithm/container.h>
+#include <bit>
 
 namespace duckdb {
 
@@ -94,7 +95,7 @@ BufferHandle ColumnDataAllocator::AllocateBlock(idx_t size) {
 }
 
 void ColumnDataAllocator::AllocateEmptyBlock(idx_t size) {
-	auto allocation_amount = std::max<idx_t>(NextPowerOfTwo(size), 4096);
+	auto allocation_amount = std::max<idx_t>(std::bit_ceil(size), 4096);
 	if (!blocks.empty()) {
 		idx_t last_capacity = blocks.back().capacity;
 		auto next_capacity = std::min<idx_t>(last_capacity * 2, last_capacity + Storage::DEFAULT_BLOCK_SIZE);

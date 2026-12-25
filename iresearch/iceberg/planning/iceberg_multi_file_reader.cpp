@@ -275,7 +275,7 @@ static void ApplyFieldMapping(MultiFileColumnDefinition &col, const std::vector<
 	}
 	auto &mapping = mappings[it->second];
 
-	if (mapping.field_id != NumericLimits<int32_t>::Maximum()) {
+	if (mapping.field_id != std::numeric_limits<int32_t>::max()) {
 		col.identifier = Value::INTEGER(mapping.field_id);
 	}
 

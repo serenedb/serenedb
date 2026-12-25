@@ -3,7 +3,6 @@
 #include "iresearch/common/box_renderer.hpp"
 #include "iresearch/common/column_data_collection_render_interface.hpp"
 #include "iresearch/common/printer.hpp"
-#include "iresearch/common/string_util.hpp"
 #include <string>
 #include "iresearch/common/types/column/column_data_collection.hpp"
 #include <vector>
@@ -29,8 +28,7 @@ BaseQueryResult::BaseQueryResult(ErrorData error) : success(false), error(std::m
 	D_ASSERT(this->error.HasError());
 }
 
-BaseQueryResult::~BaseQueryResult() {
-}
+BaseQueryResult::~BaseQueryResult() = default;
 
 void BaseQueryResult::ThrowError(const std::string &prepended_message) const {
 	D_ASSERT(HasError());
@@ -258,7 +256,7 @@ void QueryResult::PrepareCollected(const char *expected) {
 		throw InvalidInputException("Attempting to get collection from an unsuccessful query result\n: Error %s",
 		                            GetError());
 	}
-	if (!StringUtil::Equals(Format().Name(), expected)) {
+	if (std::string_view {Format().Name()} != expected) {
 		ThrowFormatMismatch(expected);
 	}
 	if (!IsCollected()) {

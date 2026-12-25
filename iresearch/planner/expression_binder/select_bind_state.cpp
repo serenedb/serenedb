@@ -17,7 +17,7 @@ idx_t SelectBindState::PlaceOf(idx_t position) const {
 			return i;
 		}
 	}
-	return static_cast<idx_t>(NumericLimits<int64_t>::Maximum());
+	return static_cast<idx_t>(std::numeric_limits<int64_t>::max());
 }
 
 idx_t SelectBindState::ItemAt(Binder &binder, idx_t position) const {

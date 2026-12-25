@@ -66,7 +66,7 @@ std::vector<TestType> TestTypes(bool use_large_enum, bool use_large_bignum) {
 		                    Value::MaximumValue(type));
 	};
 	const auto first_day = Date::FromDate(Timestamp::MIN_YEAR, Timestamp::MIN_MONTH, Timestamp::MIN_DAY).days;
-	const auto first_day_ns = NumericLimits<int64_t>::Minimum() / Interval::NANOS_PER_DAY;
+	const auto first_day_ns = std::numeric_limits<int64_t>::min() / Interval::NANOS_PER_DAY;
 	result.emplace_back(LogicalType::DATE, "date");
 	result.emplace_back(LogicalType::TIME, "time");
 	add_timestamp(LogicalType::TIMESTAMP, "timestamp", first_day, Interval::MICROS_PER_DAY);

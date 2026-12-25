@@ -22,8 +22,7 @@ namespace duckdb {
 //! The FunctionMatcher class contains a set of matchers that can be used to pattern match specific functions
 class FunctionMatcher {
 public:
-	virtual ~FunctionMatcher() {
-	}
+	virtual ~FunctionMatcher() = default;
 
 	virtual bool Match(const Identifier &name) = 0;
 

@@ -181,7 +181,7 @@ private:
 
 private:
 	//! The Column Data Allocator
-	buffer_ptr<ColumnDataAllocator> allocator;
+	std::shared_ptr<ColumnDataAllocator> allocator;
 	//! The types of the stored entries
 	std::vector<LogicalType> types;
 	//! The number of entries stored in the column data collection

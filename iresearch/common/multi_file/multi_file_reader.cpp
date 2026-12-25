@@ -39,11 +39,9 @@ constexpr int32_t MultiFileReader::ORDINAL_FIELD_ID;
 constexpr int32_t MultiFileReader::ROW_ID_FIELD_ID;
 constexpr int32_t MultiFileReader::LAST_UPDATED_SEQUENCE_NUMBER_ID;
 
-MultiFileReaderGlobalState::~MultiFileReaderGlobalState() {
-}
+MultiFileReaderGlobalState::~MultiFileReaderGlobalState() = default;
 
-MultiFileReader::~MultiFileReader() {
-}
+MultiFileReader::~MultiFileReader() = default;
 
 std::unique_ptr<MultiFileReader> MultiFileReader::Create(const BoundTableFunction &table_function) {
 	std::unique_ptr<MultiFileReader> res;
@@ -61,8 +59,7 @@ std::unique_ptr<MultiFileReader> MultiFileReader::Copy() const {
 	return CreateDefault(function_name.GetIdentifierName());
 }
 
-MultiFileBindData::~MultiFileBindData() {
-}
+MultiFileBindData::~MultiFileBindData() = default;
 
 std::unique_ptr<FunctionData> MultiFileBindData::Copy() const {
 	auto result = std::make_unique<MultiFileBindData>();
@@ -1238,7 +1235,7 @@ bool MultiFileOptions::TrySetMaximumSampleFiles(const Value &val) {
 	}
 	auto sample_files = val.DefaultCastAs(LogicalType::BIGINT).GetValue<int64_t>();
 	if (sample_files == -1) {
-		maximum_sample_files = NumericLimits<idx_t>::Maximum();
+		maximum_sample_files = std::numeric_limits<idx_t>::max();
 		return true;
 	}
 	if (sample_files <= 0) {

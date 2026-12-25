@@ -79,9 +79,9 @@ MetadataResult SetSeparator(ShellState &state, const std::vector<std::string> &a
 		    absl::StrCat("current ", separator_name, " separator: ", std::string_view(&separator, 1), "\n"));
 	} else if (args.size() != 2) {
 		return MetadataResult::PRINT_USAGE;
-	} else if (StringUtil::Equals(args[1], "space")) {
+	} else if (args[1] == "space") {
 		separator = ' ';
-	} else if (StringUtil::Equals(args[1], "none")) {
+	} else if (args[1] == "none") {
 		separator = '\0';
 	} else if (args[1].size() != 1) {
 		state.Print(PrintOutput::STDERR,
@@ -102,9 +102,9 @@ MetadataResult SetThousandSep(ShellState &state, const std::vector<std::string> 
 }
 
 MetadataResult SetLargeNumberRendering(ShellState &state, const std::vector<std::string> &args) {
-	if (StringUtil::Equals(args[1], "all")) {
+	if (args[1] == "all") {
 		state.large_number_rendering = LargeNumberRendering::ALL;
-	} else if (StringUtil::Equals(args[1], "footer")) {
+	} else if (args[1] == "footer") {
 		state.large_number_rendering = LargeNumberRendering::FOOTER;
 	} else {
 		if (state.StringToBool(args[1])) {
@@ -129,7 +129,7 @@ MetadataResult DumpTable(ShellState &state, const std::vector<std::string> &args
 			if (z[0] == '-') {
 				z++;
 			}
-			if (StringUtil::Equals(z, "newlines")) {
+			if (std::string_view {z} == "newlines") {
 				state.ShellSetFlag(ShellFlags::SHFLG_Newlines);
 			} else {
 				state.Print(PrintOutput::STDERR, absl::StrCat("Unknown option \"", args[i], "\" on \".dump\"\n"));
@@ -968,8 +968,8 @@ idx_t ShellState::PrintHelp(const char *pattern) {
 	if (pattern) {
 		// if a pattern is provided we always print extended info
 		print_extended = true;
-		if (StringUtil::Equals(pattern, "-a") || StringUtil::Equals(pattern, "-all") ||
-		    StringUtil::Equals(pattern, "--all")) {
+		const std::string_view option {pattern};
+		if (option == "-a" || option == "-all" || option == "--all") {
 			// --all matches all commands
 			glob_pattern.clear();
 		} else {

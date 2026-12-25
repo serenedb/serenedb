@@ -40,6 +40,7 @@
 #include "iresearch/common/limits.hpp"
 #include "iresearch/common/name_lookup.hpp"
 #include <absl/synchronization/mutex.h>
+#include <limits>
 #include <mutex>
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/common/optional_idx.hpp"
@@ -79,7 +80,7 @@ struct ParquetWriteBindData : public TableFunctionData {
 	duckdb_parquet::CompressionCodec::type codec = duckdb_parquet::CompressionCodec::ZSTD;
 	std::vector<std::pair<std::string, std::string>> kv_metadata;
 	idx_t row_group_size = DEFAULT_ROW_GROUP_SIZE;
-	idx_t row_group_size_bytes = NumericLimits<idx_t>::Maximum();
+	idx_t row_group_size_bytes = std::numeric_limits<idx_t>::max();
 
 	//! Encryption configuration
 	std::shared_ptr<ParquetEncryptionConfig> encryption_config;

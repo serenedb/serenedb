@@ -19,8 +19,6 @@ namespace duckdb {
 
 namespace {
 
-using std::optional;
-
 using IntIntMapWriter = VectorWriter<VectorListType<VectorStructType<int32_t, int64_t>>>;
 using IntStringMapWriter = VectorWriter<VectorListType<VectorStructType<int32_t, string_t>>>;
 using Int32ListWriter = VectorWriter<VectorListType<int32_t>>;

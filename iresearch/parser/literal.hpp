@@ -86,7 +86,6 @@ public:
 
 	hash_t Hash() const;
 	bool operator==(const Literal &other) const;
-	bool operator!=(const Literal &other) const;
 
 	void Serialize(Serializer &serializer) const;
 	static Literal Deserialize(Deserializer &deserializer);

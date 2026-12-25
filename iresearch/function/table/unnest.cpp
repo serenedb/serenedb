@@ -1,5 +1,5 @@
 #include "iresearch/function/table/range.hpp"
-#include "iresearch/common/algorithm.hpp"
+#include <algorithm>
 #include "iresearch/common/vector/struct_vector.hpp"
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 #include "iresearch/planner/expression/bound_unnest_expression.hpp"

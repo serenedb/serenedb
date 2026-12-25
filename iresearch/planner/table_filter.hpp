@@ -28,8 +28,7 @@ class TableFilter {
 public:
 	explicit TableFilter(TableFilterType filter_type_p) : filter_type(filter_type_p) {
 	}
-	virtual ~TableFilter() {
-	}
+	virtual ~TableFilter() = default;
 
 	TableFilterType filter_type;
 

@@ -1,7 +1,6 @@
 #include "iresearch/parser/peg/transformer/peg_transformer.hpp"
 
 #include "iresearch/common/exception/parser_exception.hpp"
-#include "iresearch/common/limits.hpp"
 #include "iresearch/parser/expression_depth_check.hpp"
 #include "iresearch/parser/peg/compiled_grammar.hpp"
 #include "iresearch/parser/query_node/select_node.hpp"

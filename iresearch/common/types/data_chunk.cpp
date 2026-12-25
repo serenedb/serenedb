@@ -28,8 +28,7 @@ namespace duckdb {
 DataChunk::DataChunk() {
 }
 
-DataChunk::~DataChunk() {
-}
+DataChunk::~DataChunk() = default;
 
 void DataChunk::InitializeEmpty(std::span<const LogicalType> types) {
 	D_ASSERT(data.empty());

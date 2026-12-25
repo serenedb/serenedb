@@ -517,8 +517,7 @@ std::optional<duckdb::Value> TryFold(duckdb::ClientContext& context,
   duckdb::Value result;
   if (!expr.IsFoldable() ||
       !duckdb::ExpressionExecutor::TryEvaluateFoldable(
-        context, expr, result,
-        duckdb::NumericLimits<duckdb::idx_t>::Maximum())) {
+        context, expr, result, std::numeric_limits<duckdb::idx_t>::max())) {
     return std::nullopt;
   }
   return result;

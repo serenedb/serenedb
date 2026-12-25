@@ -131,8 +131,7 @@ protected:
 
 ShellProgressBar::ShellProgressBar() {
 }
-ShellProgressBar::~ShellProgressBar() {
-}
+ShellProgressBar::~ShellProgressBar() = default;
 
 void ShellProgressBar::AddComponent(const std::string &component_text) {
 	auto component = std::make_unique<ProgressBarPrompt>(*this);

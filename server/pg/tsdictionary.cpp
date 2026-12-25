@@ -21,6 +21,7 @@
 #include "pg/tsdictionary.h"
 
 #include <absl/algorithm/container.h>
+#include <absl/cleanup/cleanup.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/escaping.h>
 #include <absl/strings/match.h>
@@ -65,7 +66,6 @@
 #include <iresearch/utils/attribute_provider.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/locale_serde.hpp>
-#include <iresearch/utils/misc.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/snowball_stemmer.hpp>
 #include <iresearch/utils/utf8_utils.hpp>
@@ -193,9 +193,8 @@ class CreateTSDictionaryOptions : public OptionsParser {
   CreateTSDictionaryOptions(std::string_view type, Options options,
                             TokenizerOptionsList children,
                             std::string_view operation)
-    : OptionsParser{std::move(options),
-                    kTSDictionaryGroup,
-                    {.operation = operation}},
+    : OptionsParser{
+        std::move(options), kTSDictionaryGroup, {.operation = operation}},
       _children{std::move(children)} {
     ParseOptions([&] { Dispatch(type, _config); });
   }
@@ -715,7 +714,7 @@ class CreateTSDictionaryOptions : public OptionsParser {
          &Build<&Self::BuildWordnetSynonyms>},
         {HtmlStripTokenizer::type_name(), &Build<&Self::BuildHtmlStrip>},
         {FilterTokensTokenizer::type_name(), &Build<&Self::BuildFilterTokens>},
-      };
+    };
     const auto it = kBuilders.find(type);
     SDB_ASSERT(it != kBuilders.end());
     it->second(*this, out);
@@ -990,7 +989,7 @@ catalog::DictionaryDefinition CompileDictionary(
     irs::analysis::CreateTokenizer(bound, irs::Runtime::Get().SharedObjects());
   SDB_ASSERT(test_analyzer);
   test_analyzer->Bind(context);
-  irs::Finally unbind = [&]() noexcept { test_analyzer->Unbind(); };
+  absl::Cleanup unbind = [&] { test_analyzer->Unbind(); };
   const auto traits = irs::analysis::TraitsOf(bound);
 
   if (features.HasFeatures(irs::IndexFeatures::Offs) && !traits.offsets) {

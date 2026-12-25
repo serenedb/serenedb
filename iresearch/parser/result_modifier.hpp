@@ -27,8 +27,7 @@ class ResultModifier {
 public:
 	explicit ResultModifier(ResultModifierType type) : type(type) {
 	}
-	virtual ~ResultModifier() {
-	}
+	virtual ~ResultModifier() = default;
 
 	ResultModifierType type;
 

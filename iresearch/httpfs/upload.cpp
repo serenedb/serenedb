@@ -20,6 +20,7 @@
 
 #include "iresearch/httpfs/upload.hpp"
 
+#include <absl/base/internal/endian.h>
 #include <absl/cleanup/cleanup.h>
 #include <absl/strings/escaping.h>
 
@@ -200,9 +201,8 @@ Upload::~Upload() = default;
 
 std::string Upload::EncodeChecksum(absl::crc32c_t crc) {
   const auto value = static_cast<uint32_t>(crc);
-  const char bytes[] = {
-    static_cast<char>(value >> 24), static_cast<char>(value >> 16),
-    static_cast<char>(value >> 8), static_cast<char>(value)};
+  char bytes[sizeof(value)];
+  absl::big_endian::Store32(bytes, value);
   return absl::Base64Escape({bytes, sizeof(bytes)});
 }
 

@@ -363,7 +363,7 @@ void BuildAnswer(duckdb::ClientContext& ctx, ScanGlobalState& g,
                          l.answer_order.begin() +
                            std::min<size_t>(t.offset, l.answer_order.size()));
   }
-  l.emit_sel_data = duckdb::make_buffer<duckdb::SelectionData>(
+  l.emit_sel_data = std::make_shared<duckdb::SelectionData>(
     std::max<duckdb::idx_t>(1, l.answer_order.size()));
   l.emit_sel.Initialize(l.emit_sel_data);
 }

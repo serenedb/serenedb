@@ -23,8 +23,7 @@ namespace duckdb {
 ExpressionBinder::ExpressionBinder(Binder &binder, ClientContext &context) : binder(binder), context(context) {
 }
 
-ExpressionBinder::~ExpressionBinder() {
-}
+ExpressionBinder::~ExpressionBinder() = default;
 
 bool ExpressionBinder::IsArgumentReference(const ColumnRefExpression &col_ref) {
 	if (col_ref.IsMacroArgument()) {

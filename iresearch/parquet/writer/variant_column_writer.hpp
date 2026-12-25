@@ -64,8 +64,7 @@ struct VariantAnalyzeSchemaState : public ParquetAnalyzeSchemaState {
 public:
 	VariantAnalyzeSchemaState() {
 	}
-	~VariantAnalyzeSchemaState() override {
-	}
+	~VariantAnalyzeSchemaState() override = default;
 
 public:
 	VariantAnalyzeData analyze_data;

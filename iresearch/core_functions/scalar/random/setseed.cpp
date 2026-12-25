@@ -6,6 +6,8 @@
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/common/limits.hpp"
 
+#include <limits>
+
 namespace duckdb {
 
 namespace {
@@ -33,7 +35,7 @@ void SetSeedFunction(DataChunk &args, ExpressionState &state, Vector &result) {
 	input.Flatten();
 
 	auto input_seeds = FlatVector::GetData<double>(input);
-	uint32_t half_max = NumericLimits<uint32_t>::Maximum() / 2;
+	uint32_t half_max = std::numeric_limits<uint32_t>::max() / 2;
 
 	for (idx_t i = 0; i < args.size(); i++) {
 		if (input_seeds[i] < -1.0 || input_seeds[i] > 1.0 || Value::IsNan(input_seeds[i])) {

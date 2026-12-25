@@ -19,23 +19,13 @@
 #include "iresearch/logging/log_type.hpp"
 #include "iresearch/main/client_context.hpp"
 
+#include <absl/cleanup/cleanup.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 
 #include <algorithm>
 
 namespace duckdb {
-
-struct ActiveFlushGuard {
-	explicit ActiveFlushGuard(std::atomic<bool> &bool_value_p) : bool_value(bool_value_p) {
-		bool_value = true;
-	}
-	~ActiveFlushGuard() {
-		bool_value = false;
-	}
-
-	std::atomic<bool> &bool_value;
-};
 
 PhysicalBatchCopyToFile::PhysicalBatchCopyToFile(PhysicalPlan &physical_plan, std::vector<LogicalType> types,
                                                  CopyFunction function_p, std::unique_ptr<FunctionData> bind_data_p,
@@ -64,8 +54,7 @@ OperatorPartitionInfo PhysicalBatchCopyToFile::RequiredPartitionInfo() const {
 //===--------------------------------------------------------------------===//
 class BatchCopyTask {
 public:
-	virtual ~BatchCopyTask() {
-	}
+	virtual ~BatchCopyTask() = default;
 
 	virtual void Execute(const PhysicalBatchCopyToFile &op, ClientContext &context, GlobalSinkState &gstate_p) = 0;
 };
@@ -370,7 +359,7 @@ SinkFinalizeType PhysicalBatchCopyToFile::FinalFlush(ClientContext &context, Glo
 SinkFinalizeType PhysicalBatchCopyToFile::Finalize(Pipeline &pipeline, Event &event, ClientContext &context,
                                                    OperatorSinkFinalizeInput &input) const {
 	auto &gstate = input.global_state.Cast<FixedBatchCopyGlobalState>();
-	auto min_batch_index = idx_t(NumericLimits<int64_t>::Maximum());
+	auto min_batch_index = idx_t(std::numeric_limits<int64_t>::max());
 	// repartition any remaining batches
 	RepartitionBatches(context, input.global_state, min_batch_index, true);
 	// check if we have multiple tasks to execute
@@ -596,7 +585,9 @@ bool PhysicalBatchCopyToFile::FlushBatchData(ClientContext &context, GlobalSinkS
 		}
 		gstate.any_flushing = true;
 	}
-	ActiveFlushGuard active_flush(gstate.any_flushing);
+	absl::Cleanup stop_flushing = [&] {
+		gstate.any_flushing = false;
+	};
 	while (true) {
 		std::unique_ptr<FixedPreparedBatchData> batch_data;
 		{

@@ -3,7 +3,6 @@
 
 #include "iresearch/common/atomic.hpp"
 #include <absl/synchronization/mutex.h>
-#include "iresearch/common/bit_utils.hpp"
 #include "iresearch/common/row_operations/row_operations.hpp"
 #include "iresearch/common/sorting/sort_key.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"

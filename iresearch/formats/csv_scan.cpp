@@ -30,6 +30,7 @@
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
+#include <bit>
 #include <simdutf.h>
 
 namespace duckdb {
@@ -496,7 +497,7 @@ CsvScanGlobal::CsvScanGlobal(ClientContext &context_p, const CSVReaderOptions &o
 	RowSource &head = *rows;
 	if (copy) {
 		const auto dialect = RowDialect::Postgres(copy->options, CopyInputLineEnds(head));
-		lean = std::make_unique<RowLexer>(dialect, num_columns, NumericLimits<idx_t>::Maximum(), true, false, true);
+		lean = std::make_unique<RowLexer>(dialect, num_columns, std::numeric_limits<idx_t>::max(), true, false, true);
 	} else {
 		auto dialect = RowDialect::DuckDB(grammar);
 		dialect.empty_lines = num_columns == 1 && empty_is_null;
@@ -600,7 +601,7 @@ void CsvScanGlobal::MatchCopyHeader(RowSource &rows) const {
 		}
 	};
 	if (start > 0) {
-		RowLexer lexer(lean->Dialect(), num_columns, NumericLimits<idx_t>::Maximum(), true, false, true);
+		RowLexer lexer(lean->Dialect(), num_columns, std::numeric_limits<idx_t>::max(), true, false, true);
 		RowRanges head_ranges(BufferAllocator::Get(context), lexer, rows, 0, start, DConstants::INVALID_INDEX, true);
 		RowRangeReader reader(head_ranges);
 		reader.Start(0, true, false, false);
@@ -706,7 +707,7 @@ void CsvScan::ReserveParseRows(idx_t rows) {
 		return;
 	}
 	parse_rows =
-	    decoded_text_shared ? STANDARD_VECTOR_SIZE : std::min<idx_t>(NextPowerOfTwo(rows), STANDARD_VECTOR_SIZE);
+	    decoded_text_shared ? STANDARD_VECTOR_SIZE : std::min<idx_t>(std::bit_ceil(rows), STANDARD_VECTOR_SIZE);
 	parse_chunk.Destroy();
 	parse_chunk.Initialize(Allocator::Get(global.context), std::vector<LogicalType>(parse_slot_count, LogicalType::VARCHAR),
 	                       parse_rows);
@@ -841,7 +842,7 @@ idx_t CsvScan::Lookup(std::span<const int64_t> offsets, std::span<idx_t> result_
 	const auto &lexer = *global.lean;
 	idx_t anchor = 0;
 	if (global.ranges->WholeFile()) {
-		anchor = NumericLimits<idx_t>::Maximum();
+		anchor = std::numeric_limits<idx_t>::max();
 		for (auto offset : offsets) {
 			if (offset >= 0 && static_cast<idx_t>(offset) >= global.start) {
 				anchor = std::min(anchor, static_cast<idx_t>(offset));
@@ -1962,7 +1963,7 @@ void CsvScan::LeanRowErrors(idx_t row, const RowAnomaly *anomaly, std::vector<Ro
 			begin = end + grammar.delimiter_size;
 		}
 	}
-	add_events_until(NumericLimits<idx_t>::Maximum());
+	add_events_until(std::numeric_limits<idx_t>::max());
 	if (unfinished) {
 		return;
 	}
@@ -2157,7 +2158,7 @@ void CsvScan::SniffStrings(idx_t column, idx_t end, DataChunk &output) {
 	for (idx_t i = 0; i < sniff_batches.size() && sniff_batches[i].first < end; i++) {
 		const idx_t from = sniff_batches[i].first;
 		const idx_t to = i + 1 < sniff_batches.size() ? std::min(sniff_batches[i + 1].first, end) : end;
-		DecodeLeanColumn(column, from, to - from, output, false, NumericLimits<idx_t>::Maximum(),
+		DecodeLeanColumn(column, from, to - from, output, false, std::numeric_limits<idx_t>::max(),
 		                 sniff_batches[i].second, true);
 	}
 }

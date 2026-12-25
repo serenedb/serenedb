@@ -27,9 +27,6 @@ public:
 	inline bool operator==(const StorageIndex &rhs) const {
 		return index == rhs.index;
 	}
-	inline bool operator!=(const StorageIndex &rhs) const {
-		return index != rhs.index;
-	}
 	inline bool operator<(const StorageIndex &rhs) const {
 		return index < rhs.index;
 	}

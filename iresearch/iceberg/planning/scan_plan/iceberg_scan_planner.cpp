@@ -23,8 +23,7 @@ IcebergScanPlanner::IcebergScanPlanner(std::shared_ptr<IcebergScanPlanState> sha
     : shared_state(std::move(shared_state_p)), context(shared_state->context), fs(shared_state->fs) {
 }
 
-IcebergScanPlanner::~IcebergScanPlanner() {
-}
+IcebergScanPlanner::~IcebergScanPlanner() = default;
 
 std::unique_ptr<IcebergScanPlanner> IcebergScanPlanner::CreateView(IcebergTableFilters filters) const {
 	std::unique_ptr<RowGroupOrderOptions> filtered_scan_order;

@@ -9,8 +9,7 @@
 
 namespace duckdb {
 
-RetainedResultCollection::~RetainedResultCollection() {
-}
+RetainedResultCollection::~RetainedResultCollection() = default;
 
 //===--------------------------------------------------------------------===//
 // ChunkRetainedCollection
@@ -43,8 +42,7 @@ ChunkRetainedCollection::ChunkRetainedCollection(std::unique_ptr<ColumnDataColle
     : batch_ordered(false), collection(std::move(collection_p)) {
 }
 
-ChunkRetainedCollection::~ChunkRetainedCollection() {
-}
+ChunkRetainedCollection::~ChunkRetainedCollection() = default;
 
 void ChunkRetainedCollection::Append(DataChunk &chunk, idx_t batch_index) {
 	if (batch_ordered) {

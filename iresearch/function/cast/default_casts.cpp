@@ -4,8 +4,6 @@
 #include "iresearch/common/vector/struct_vector.hpp"
 #include "iresearch/function/cast/default_casts.hpp"
 
-#include "iresearch/common/likely.hpp"
-#include "iresearch/common/limits.hpp"
 #include "iresearch/common/operator/cast_operators.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/text_parse.hpp"
@@ -31,11 +29,9 @@ void CastParameters::InterruptCheck() const {
 	}
 }
 
-BindCastInfo::~BindCastInfo() {
-}
+BindCastInfo::~BindCastInfo() = default;
 
-BoundCastData::~BoundCastData() {
-}
+BoundCastData::~BoundCastData() = default;
 
 CastStatisticsInput::CastStatisticsInput(BoundCastInfo &bound_cast_p, const LogicalType &source_type_p,
                                          const LogicalType &target_type_p, const BaseStatistics &child_stats_p,

@@ -19,8 +19,7 @@ namespace duckdb {
 JSONScanData::JSONScanData() {
 }
 
-JSONScanData::~JSONScanData() {
-}
+JSONScanData::~JSONScanData() = default;
 
 void JSONScanData::InitializeFormats() {
 	InitializeFormats(options.auto_detect);
@@ -181,7 +180,7 @@ bool JSONScan::ParseOption(ClientContext &context, const Identifier &key, const 
 	if (key == "sample_size") {
 		auto arg = BigIntValue::Get(value);
 		if (arg == -1) {
-			options.sample_size = NumericLimits<idx_t>::Maximum();
+			options.sample_size = std::numeric_limits<idx_t>::max();
 		} else if (arg > 0) {
 			options.sample_size = arg;
 		} else {
@@ -195,7 +194,7 @@ bool JSONScan::ParseOption(ClientContext &context, const Identifier &key, const 
 	if (key == "maximum_depth") {
 		auto arg = BigIntValue::Get(value);
 		if (arg == -1) {
-			options.max_depth = NumericLimits<idx_t>::Maximum();
+			options.max_depth = std::numeric_limits<idx_t>::max();
 		} else {
 			options.max_depth = arg;
 		}
@@ -212,7 +211,7 @@ bool JSONScan::ParseOption(ClientContext &context, const Identifier &key, const 
 	if (key == "map_inference_threshold") {
 		auto arg = BigIntValue::Get(value);
 		if (arg == -1) {
-			options.map_inference_threshold = NumericLimits<idx_t>::Maximum();
+			options.map_inference_threshold = std::numeric_limits<idx_t>::max();
 		} else if (arg >= 0) {
 			options.map_inference_threshold = arg;
 		} else {
@@ -265,7 +264,7 @@ bool JSONScan::ParseOption(ClientContext &context, const Identifier &key, const 
 	if (key == "maximum_sample_files") {
 		auto arg = BigIntValue::Get(value);
 		if (arg == -1) {
-			options.maximum_sample_files = NumericLimits<idx_t>::Maximum();
+			options.maximum_sample_files = std::numeric_limits<idx_t>::max();
 		} else if (arg > 0) {
 			options.maximum_sample_files = arg;
 		} else {

@@ -18,6 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/cleanup/cleanup.h>
 #include <absl/strings/numbers.h>
 #include <absl/strings/str_format.h>
 #include <absl/time/clock.h>
@@ -26,7 +27,6 @@
 #include <cstdio>
 #include <iresearch/index/segment_view.hpp>
 #include <iresearch/runtime/runtime.hpp>
-#include <iresearch/utils/misc.hpp>
 #include <iresearch/utils/remap_executable.hpp>
 #include <thread>
 
@@ -50,7 +50,7 @@ int bench::BuildIndex(int argc, const char* argv[]) {
   int exit_code = 0;
   try {
     const auto start = absl::Now();
-    irs::Finally output_time = [start] noexcept {
+    absl::Cleanup output_time = [start] {
       absl::PrintF("Total indexing time: %d us\n",
                    absl::ToInt64Microseconds(absl::Now() - start));
     };

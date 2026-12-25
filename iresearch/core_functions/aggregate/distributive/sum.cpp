@@ -372,7 +372,7 @@ std::unique_ptr<BaseStatistics> SumPropagateStats(ClientContext &context, BoundA
 	// swap in.
 	const bool has_no_overflow_variant = internal_type == PhysicalType::INT32 || internal_type == PhysicalType::INT64;
 	const bool sum_fits_in_int64 =
-	    wide_negative > NumericLimits<int64_t>::Minimum() && wide_positive < NumericLimits<int64_t>::Maximum();
+	    wide_negative > std::numeric_limits<int64_t>::min() && wide_positive < std::numeric_limits<int64_t>::max();
 	if (has_no_overflow_variant && sum_fits_in_int64) {
 		expr.FunctionMutable().ReplaceImplementation(GetSumAggregateNoOverflow(internal_type));
 	}

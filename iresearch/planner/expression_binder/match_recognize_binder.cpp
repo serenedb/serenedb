@@ -174,7 +174,7 @@ idx_t MatchRecognizeNavigationOffset(const std::string &function_name, const Par
 	const auto offset = offset_value.GetValue<uint64_t>();
 	// MEASURES counts the offset from one, as the window function it lowers to takes it, and a match
 	// no rows can reach is still an offset the two clauses have to agree on rather than wrap around
-	if (offset >= NumericCast<uint64_t>(NumericLimits<int64_t>::Maximum())) {
+	if (offset >= NumericCast<uint64_t>(std::numeric_limits<int64_t>::max())) {
 		throw BinderException("The offset of %s() is larger than any match can have rows", function_name);
 	}
 	return NumericCast<idx_t>(offset);

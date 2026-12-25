@@ -102,8 +102,7 @@ public:
 	explicit BlockingSample(int64_t seed = -1)
 	    : base_reservoir_sample(std::make_unique<BaseReservoirSampling>(seed)), type(SampleType::BLOCKING_SAMPLE) {
 	}
-	virtual ~BlockingSample() {
-	}
+	virtual ~BlockingSample() = default;
 
 	//! Add a chunk of data to the sample
 	virtual void AddToReservoir(DataChunk &input) = 0;

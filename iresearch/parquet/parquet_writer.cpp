@@ -400,7 +400,7 @@ std::unique_ptr<AsyncWriteBuffer> ParquetWriter::PrepareWriteData(std::unique_pt
 
 std::unique_ptr<AsyncWriteBuffer> ParquetWriter::PrepareEncrypted(const_data_ptr_t data, idx_t size) {
 	auto required_capacity = size + ParquetCrypto::LENGTH_BYTES + ParquetCrypto::NONCE_BYTES + ParquetCrypto::TAG_BYTES;
-	auto stream = std::make_unique<MemoryStream>(BufferAllocator::Get(context), NextPowerOfTwo(required_capacity));
+	auto stream = std::make_unique<MemoryStream>(BufferAllocator::Get(context), std::bit_ceil(required_capacity));
 	ParquetCrypto::WriteData(*stream, data, NumericCast<uint32_t>(size), options.encryption_config->GetFooterKey());
 	return std::make_unique<ParquetPreparedWriteBuffer>(std::move(stream));
 }
@@ -564,8 +564,7 @@ void ParquetWriter::InitializeColumnWriters() {
 	}
 }
 
-ParquetWriter::~ParquetWriter() {
-}
+ParquetWriter::~ParquetWriter() = default;
 
 void ParquetWriter::AnalyzeSchema(ColumnDataCollection &buffer, std::vector<std::unique_ptr<ColumnWriter>> &column_writers) {
 	D_ASSERT(buffer.ColumnCount() == column_writers.size());
@@ -749,7 +748,7 @@ void ParquetWriter::PrepareRowGroup(ColumnDataCollection &raw_buffer, PreparedRo
 	if (codec == CompressionCodec::GZIP || codec == CompressionCodec::ZSTD || codec == CompressionCodec::BROTLI) {
 		const auto width = [&](idx_t col_idx) {
 			const auto physical = buffer.Types()[col_idx].InternalType();
-			return TypeIsConstantSize(physical) ? GetTypeIdSize(physical) : NumericLimits<idx_t>::Maximum();
+			return TypeIsConstantSize(physical) ? GetTypeIdSize(physical) : std::numeric_limits<idx_t>::max();
 		};
 		absl::c_stable_sort(order, [&](idx_t a, idx_t b) { return width(a) > width(b); });
 	}

@@ -2,7 +2,6 @@
 
 #include <absl/strings/str_cat.h>
 
-#include "iresearch/common/limits.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {

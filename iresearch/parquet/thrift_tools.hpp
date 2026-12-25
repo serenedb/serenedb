@@ -141,7 +141,7 @@ struct ReadHeadComparator {
 		auto a_end = a->location + a->size;
 		auto b_start = b->location;
 
-		if (a_end <= NumericLimits<idx_t>::Maximum() - accepted_column_gap) {
+		if (a_end <= std::numeric_limits<idx_t>::max() - accepted_column_gap) {
 			a_end += accepted_column_gap;
 		}
 

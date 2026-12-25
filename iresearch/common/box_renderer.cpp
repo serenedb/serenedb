@@ -19,8 +19,7 @@ namespace duckdb {
 BaseResultRenderer::BaseResultRenderer() : invalid_type(LogicalTypeId::INVALID) {
 }
 
-BaseResultRenderer::~BaseResultRenderer() {
-}
+BaseResultRenderer::~BaseResultRenderer() = default;
 
 BaseResultRenderer &BaseResultRenderer::operator<<(char c) {
 	RenderLayout(std::string_view(&c, 1));

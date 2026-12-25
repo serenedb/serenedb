@@ -25,8 +25,7 @@ std::unique_ptr<PartitionedColumnData> PartitionedColumnData::CreateShared() {
 	}
 }
 
-PartitionedColumnData::~PartitionedColumnData() {
-}
+PartitionedColumnData::~PartitionedColumnData() = default;
 
 void PartitionedColumnData::InitializeAppendState(PartitionedColumnDataAppendState &state) const {
 	state.partition_sel.Initialize();

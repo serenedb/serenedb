@@ -28,6 +28,7 @@
 #include <absl/strings/str_split.h>
 #include <fast_float/fast_float.h>
 
+#include <bit>
 #include <cmath>
 #include <iresearch/common/assert.hpp>
 #include <iresearch/common/enums/trigger_type.hpp>
@@ -2045,7 +2046,7 @@ duckdb::Value ValidateSetting(duckdb::ClientContext& context,
   if (name == kBlockSizeSetting) {
     auto result = value.CastAs(context, duckdb::LogicalType::UINTEGER);
     const auto n = result.GetValue<uint32_t>();
-    if (!duckdb::IsPowerOfTwo(n) || n < duckdb::Storage::MIN_BLOCK_ALLOC_SIZE ||
+    if (!std::has_single_bit(n) || n < duckdb::Storage::MIN_BLOCK_ALLOC_SIZE ||
         n > duckdb::Storage::MAX_BLOCK_ALLOC_SIZE) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),

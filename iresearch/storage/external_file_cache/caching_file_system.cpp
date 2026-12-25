@@ -29,8 +29,7 @@ CachingFileSystem::CachingFileSystem(FileSystem &file_system_p)
     : file_system(file_system_p) {
 }
 
-CachingFileSystem::~CachingFileSystem() {
-}
+CachingFileSystem::~CachingFileSystem() = default;
 
 CachingFileSystem CachingFileSystem::Get(ClientContext &context) {
 	return CachingFileSystem(FileSystem::GetFileSystem(context));
@@ -82,8 +81,7 @@ CachingFileHandle::CachingFileHandle(QueryContext context, CachingFileSystem &ca
 	}
 }
 
-CachingFileHandle::~CachingFileHandle() {
-}
+CachingFileHandle::~CachingFileHandle() = default;
 
 bool CachingFileHandle::StripForceFullDownloadIfPresent() {
 	auto &extended_info_p = path.extended_info;

@@ -227,14 +227,14 @@ std::unique_ptr<LogicalTypeInfo> UnboundTypeInfo::Deserialize(Deserializer &dese
 // Enum Type Info
 //===--------------------------------------------------------------------===//
 PhysicalType EnumTypeInfo::DictType(idx_t size) {
-	if (size <= NumericLimits<uint8_t>::Maximum()) {
+	if (size <= std::numeric_limits<uint8_t>::max()) {
 		return PhysicalType::UINT8;
-	} else if (size <= NumericLimits<uint16_t>::Maximum()) {
+	} else if (size <= std::numeric_limits<uint16_t>::max()) {
 		return PhysicalType::UINT16;
-	} else if (size <= NumericLimits<uint32_t>::Maximum()) {
+	} else if (size <= std::numeric_limits<uint32_t>::max()) {
 		return PhysicalType::UINT32;
 	} else {
-		throw InternalException(absl::StrCat("Enum size must be lower than ", NumericLimits<uint32_t>::Maximum()));
+		throw InternalException(absl::StrCat("Enum size must be lower than ", std::numeric_limits<uint32_t>::max()));
 	}
 }
 
@@ -303,9 +303,9 @@ string_t EnumType::GetString(const LogicalType &type, idx_t pos) {
 
 std::unique_ptr<LogicalTypeInfo> EnumTypeInfo::Deserialize(Deserializer &deserializer) {
 	auto values_count = deserializer.ReadProperty<idx_t>(200, "values_count");
-	if (values_count > NumericLimits<uint32_t>::Maximum()) {
+	if (values_count > std::numeric_limits<uint32_t>::max()) {
 		throw SerializationException("Corrupted enum: enum size %llu exceeds maximum %llu", values_count,
-		                             static_cast<idx_t>(NumericLimits<uint32_t>::Maximum()));
+		                             static_cast<idx_t>(std::numeric_limits<uint32_t>::max()));
 	}
 	auto enum_internal_type = EnumTypeInfo::DictType(values_count);
 	switch (enum_internal_type) {
@@ -336,7 +336,7 @@ bool EnumTypeInfo::EqualsInternal(const LogicalTypeInfo *other_p) const {
 
 	// Now we must check if all strings are the same
 	for (idx_t i = 0; i < dict_size; i++) {
-		if (!Equals::Operation(other_vector_ptr[i], this_vector_ptr[i])) {
+		if (other_vector_ptr[i] != this_vector_ptr[i]) {
 			return false;
 		}
 	}

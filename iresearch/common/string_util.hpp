@@ -166,31 +166,6 @@ public:
 	DUCKDB_API static std::string CandidatesErrorMessage(const std::vector<std::string> &strings, std::string_view target,
 	                                                std::string_view message_prefix, idx_t n = 5);
 
-	//! Returns true if two null-terminated strings are equal or point to the same address.
-	//! Returns false if only one of the strings is nullptr
-	static bool Equals(const char *s1, const char *s2) {
-		if (s1 == s2) {
-			return true;
-		}
-		if (s1 == nullptr || s2 == nullptr) {
-			return false;
-		}
-		return strcmp(s1, s2) == 0;
-	}
-	static bool Equals(std::string_view s1, std::string_view s2) {
-		return s1 == s2;
-	}
-	static bool Equals(std::string_view s1, const char *s2);
-	static bool Equals(const char *s1, std::string_view s2) {
-		return Equals(s2, s1);
-	}
-	static bool Equals(const std::string &s1, const char *s2) {
-		return Equals(s1.c_str(), s2);
-	}
-	static bool Equals(const char *s1, const std::string &s2) {
-		return Equals(s1, s2.c_str());
-	}
-
 	//! JSON method that parses a { string: value } JSON blob into a flat key -> value map. Nested objects/arrays are
 	//! kept as their (re-serialized) JSON string value.
 	//! NOTE: this method is not efficient

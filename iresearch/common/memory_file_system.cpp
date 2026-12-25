@@ -204,8 +204,7 @@ public:
 MemoryFileSystem::MemoryFileSystem(MemoryFileBacking backing_p) : backing(backing_p) {
 }
 
-MemoryFileSystem::~MemoryFileSystem() {
-}
+MemoryFileSystem::~MemoryFileSystem() = default;
 
 std::string_view MemoryFileSystem::Normalize(std::string_view path) {
 	const auto prefix = strlen(PREFIX);

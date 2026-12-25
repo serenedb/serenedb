@@ -342,7 +342,7 @@ std::unique_ptr<ParsedExpression> ConstantExpression::FromValue(const Value &val
 		if (Value::IsNan(dbl)) {
 			return StringCast(value);
 		}
-		if (!Value::DoubleIsFinite(dbl)) {
+		if (!std::isfinite(dbl)) {
 			// an out-of-range number literal is the SQL spelling of infinity
 			return LiteralOrCast(Literal::Number(dbl < 0 ? "-1e1000" : "1e1000"), value);
 		}

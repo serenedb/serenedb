@@ -2,10 +2,12 @@
 
 #include "iresearch/common/exception.hpp"
 
+#include <bit>
+
 namespace duckdb {
 
 void Storage::VerifyBlockAllocSize(const idx_t block_alloc_size) {
-	if (!IsPowerOfTwo(block_alloc_size)) {
+	if (!std::has_single_bit(block_alloc_size)) {
 		throw InvalidInputException("the block size must be a power of two, got %llu", block_alloc_size);
 	}
 	if (block_alloc_size < MIN_BLOCK_ALLOC_SIZE) {

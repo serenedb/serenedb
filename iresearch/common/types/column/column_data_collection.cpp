@@ -88,8 +88,7 @@ ColumnDataCollection::ColumnDataCollection(ColumnDataCollection &other)
 	other.finished_append = true;
 }
 
-ColumnDataCollection::~ColumnDataCollection() {
-}
+ColumnDataCollection::~ColumnDataCollection() = default;
 
 void ColumnDataCollection::Initialize(std::vector<LogicalType> types_p) {
 	this->types = std::move(types_p);
@@ -242,8 +241,8 @@ ColumnDataChunkIterationHelper::ColumnDataChunkIterator::operator++() {
 	return *this;
 }
 
-bool ColumnDataChunkIterationHelper::ColumnDataChunkIterator::operator!=(const ColumnDataChunkIterator &other) const {
-	return collection != other.collection || row_index != other.row_index;
+bool ColumnDataChunkIterationHelper::ColumnDataChunkIterator::operator==(const ColumnDataChunkIterator &other) const {
+	return collection == other.collection && row_index == other.row_index;
 }
 
 DataChunk &ColumnDataChunkIterationHelper::ColumnDataChunkIterator::operator*() const {

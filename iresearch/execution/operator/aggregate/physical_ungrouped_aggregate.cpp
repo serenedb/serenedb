@@ -1,6 +1,6 @@
 #include "iresearch/execution/operator/aggregate/physical_ungrouped_aggregate.hpp"
 
-#include "iresearch/common/algorithm.hpp"
+#include <algorithm>
 #include "iresearch/common/clustered_aggregate.hpp"
 #include "iresearch/common/enums/debug_verification_mode.hpp"
 #include "iresearch/utils/containers/node_hash_set.hpp"

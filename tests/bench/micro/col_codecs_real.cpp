@@ -944,7 +944,7 @@ void ColFilter(benchmark::State& state, const ColArm* arm, bool like) {
                               Data().type, STANDARD_VECTOR_SIZE};
     duckdb::Vector out{cache};
     const auto sel_data =
-      duckdb::make_buffer<duckdb::SelectionData>(STANDARD_VECTOR_SIZE);
+      std::make_shared<duckdb::SelectionData>(STANDARD_VECTOR_SIZE);
     duckdb::SelectionVector sel;
     state.ResumeTiming();
     kept = 0;

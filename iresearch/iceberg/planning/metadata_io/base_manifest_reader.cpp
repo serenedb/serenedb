@@ -8,8 +8,7 @@ namespace duckdb {
 BaseManifestReader::BaseManifestReader(const AvroScan &scan_p) : scan(scan_p), iceberg_version(scan.IcebergVersion()) {
 }
 
-BaseManifestReader::~BaseManifestReader() {
-}
+BaseManifestReader::~BaseManifestReader() = default;
 
 void BaseManifestReader::InitializeInternal() {
 	ThreadContext thread_context(scan.context);

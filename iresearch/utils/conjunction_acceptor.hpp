@@ -315,13 +315,11 @@ class FuzzyConjunctionOf final : public FuzzyConjunction {
     std::span<const std::shared_ptr<const RegexpAcceptor>> patterns,
     std::shared_ptr<const A> fuzzy,
     size_t max_mem = RegexpAcceptor::kDefaultMaxDfaMem)
-    : FuzzyConjunction{patterns,
-                       fuzzy->LowerBound(),
-                       fuzzy->Bytes(),
-                       fuzzy->Bytemap(),
-                       max_mem,
-                       std::is_base_of_v<LevenshteinPrefixAcceptor, A>,
-                       A::kUnit},
+    : FuzzyConjunction{
+        patterns,       fuzzy->LowerBound(),
+        fuzzy->Bytes(), fuzzy->Bytemap(),
+        max_mem,        std::is_base_of_v<LevenshteinPrefixAcceptor, A>,
+        A::kUnit},
       _fuzzy{std::move(fuzzy)} {
     InternStart();
   }

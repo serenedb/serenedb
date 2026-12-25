@@ -74,8 +74,8 @@ public:
 			++entry.iterator;
 			return *this;
 		}
-		bool operator!=(const TableFilterIterator &other) const {
-			return entry.iterator != other.entry.iterator;
+		bool operator==(const TableFilterIterator &other) const {
+			return entry.iterator == other.entry.iterator;
 		}
 		T &operator*() {
 			return entry;

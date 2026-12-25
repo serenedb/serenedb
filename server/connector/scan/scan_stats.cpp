@@ -189,8 +189,6 @@ class ScanPartition final : public duckdb::PartitionRowGroup {
 
   bool MinMaxIsExact(const duckdb::StorageIndex&) final { return true; }
 
-  bool HasPendingWrites() final { return false; }
-
  private:
   const ScanBindData& _bind;
   const search::StoreVersion& _reader;
@@ -307,8 +305,6 @@ class RowGroupPartition final : public duckdb::PartitionRowGroup {
            (blocks.HoldOnly(_begin, _end) ||
             DeletedRows(_segment, blocks.first.begin, blocks.last.end) == 0);
   }
-
-  bool HasPendingWrites() final { return false; }
 
  private:
   const CoveringBlocks& Blocks(duckdb::idx_t storage_index) {

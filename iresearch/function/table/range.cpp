@@ -235,7 +235,7 @@ static void GenerateRangeParameters(idx_t row_id, RangeFunctionLocalState &resul
 			row_count += 1;
 		}
 		if (!Hugeint::TryCast<idx_t>(row_count, result.row_count)) {
-			result.row_count = NumericLimits<idx_t>::Maximum();
+			result.row_count = std::numeric_limits<idx_t>::max();
 		}
 	}
 }

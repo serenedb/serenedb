@@ -19,6 +19,7 @@
 #include <absl/base/attributes.h>
 #include <limits>
 #include <magic_enum/magic_enum.hpp>
+#include <memory>
 
 namespace duckdb {
 
@@ -34,8 +35,6 @@ struct string_t; // NOLINT: mimic std casing
 
 template <class T>
 using child_list_t = std::vector<std::pair<Identifier, T>>;
-template <class T>
-using buffer_ptr = std::shared_ptr<T>;
 
 template <class... Args>
 struct VectorStructType;
@@ -46,21 +45,11 @@ struct VectorListType;
 //! Marker type selecting the VARIANT specialization of VectorIterator (see variant_iterator.hpp)
 struct VectorVariantType;
 
-template <class T, typename... ARGS>
-buffer_ptr<T> make_buffer(ARGS &&...args) { // NOLINT: mimic std casing
-	return std::make_shared<T>(std::forward<ARGS>(args)...);
-}
-
 struct list_entry_t { // NOLINT: mimic std casing
 	list_entry_t() = default;
 	list_entry_t(uint64_t offset, uint64_t length) : offset(offset), length(length) {
 	}
-	inline constexpr bool operator!=(const list_entry_t &other) const {
-		return !(*this == other);
-	}
-	inline constexpr bool operator==(const list_entry_t &other) const {
-		return offset == other.offset && length == other.length;
-	}
+	bool operator==(const list_entry_t &other) const = default;
 
 	uint64_t offset;
 	uint64_t length;
@@ -425,9 +414,6 @@ struct LogicalType {
 	DUCKDB_API bool operator==(const LogicalType &rhs) const;
 	//! Logical type equality including collations in this type and its children.
 	DUCKDB_API bool EqualsIncludingCollation(const LogicalType &rhs) const;
-	inline bool operator!=(const LogicalType &rhs) const {
-		return !(*this == rhs);
-	}
 
 	DUCKDB_API void Serialize(Serializer &serializer) const;
 	DUCKDB_API static LogicalType Deserialize(Deserializer &deserializer);

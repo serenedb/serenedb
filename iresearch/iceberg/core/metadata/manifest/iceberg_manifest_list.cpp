@@ -441,8 +441,6 @@ namespace manifest_list {
 
 namespace {
 
-using std::optional;
-
 struct AvroBindSchemaMetadata {
 	child_list_t<Value> field_ids;
 	std::vector<Identifier> names;

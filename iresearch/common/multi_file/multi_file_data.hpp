@@ -13,6 +13,7 @@
 #include "iresearch/common/types/selection_vector.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"
 #include "iresearch/common/open_file_info.hpp"
+#include <compare>
 #include <numeric>
 
 namespace duckdb {
@@ -210,24 +211,7 @@ public:
 		return ProjectionIndex(index);
 	}
 
-	inline bool operator==(const MultiFileLocalIndex &rhs) const {
-		return index == rhs.index;
-	};
-	inline bool operator<(const MultiFileLocalIndex &rhs) const {
-		return index < rhs.index;
-	};
-	bool operator!=(const MultiFileLocalIndex &other) const {
-		return !(*this == other);
-	}
-	bool operator>(const MultiFileLocalIndex &other) const {
-		return other < *this;
-	}
-	bool operator<=(const MultiFileLocalIndex &other) const {
-		return !(other < *this);
-	}
-	bool operator>=(const MultiFileLocalIndex &other) const {
-		return !(*this < other);
-	}
+	auto operator<=>(const MultiFileLocalIndex &rhs) const = default;
 
 private:
 	idx_t index;
@@ -252,24 +236,7 @@ public:
 		return ProjectionIndex(index);
 	}
 
-	inline bool operator==(const MultiFileGlobalIndex &rhs) const {
-		return index == rhs.index;
-	};
-	inline bool operator<(const MultiFileGlobalIndex &rhs) const {
-		return index < rhs.index;
-	};
-	bool operator!=(const MultiFileGlobalIndex &other) const {
-		return !(*this == other);
-	}
-	bool operator>(const MultiFileGlobalIndex &other) const {
-		return other < *this;
-	}
-	bool operator<=(const MultiFileGlobalIndex &other) const {
-		return !(other < *this);
-	}
-	bool operator>=(const MultiFileGlobalIndex &other) const {
-		return !(*this < other);
-	}
+	auto operator<=>(const MultiFileGlobalIndex &rhs) const = default;
 
 private:
 	idx_t index;

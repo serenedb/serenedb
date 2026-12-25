@@ -1,6 +1,6 @@
 #include "iresearch/parser/literal.hpp"
 
-#include "iresearch/common/algorithm.hpp"
+#include <algorithm>
 #include "iresearch/common/exception/parser_exception.hpp"
 #include "iresearch/common/fault_points.hpp"
 #include "iresearch/common/number_text.hpp"
@@ -119,7 +119,7 @@ static const char *ReadDecimalInteger(std::string_view text, uint64_t &magnitude
 }
 
 static bool TryMagnitudeToInt64(bool negative, uint64_t magnitude, int64_t &result) {
-	if (magnitude > static_cast<uint64_t>(NumericLimits<int64_t>::Maximum()) + negative) {
+	if (magnitude > static_cast<uint64_t>(std::numeric_limits<int64_t>::max()) + negative) {
 		return false;
 	}
 	result = static_cast<int64_t>(negative ? 0 - magnitude : magnitude);
@@ -131,7 +131,7 @@ static Value MagnitudeToValue(bool negative, uint64_t magnitude) {
 	if (!TryMagnitudeToInt64(negative, magnitude, value)) {
 		return Value::HUGEINT(hugeint_t(negative ? -1 : 0, negative ? 0 - magnitude : magnitude));
 	}
-	if (value >= NumericLimits<int32_t>::Minimum() && value <= NumericLimits<int32_t>::Maximum()) {
+	if (value >= std::numeric_limits<int32_t>::min() && value <= std::numeric_limits<int32_t>::max()) {
 		return Value::INTEGER(static_cast<int32_t>(value));
 	}
 	return Value::BIGINT(value);
@@ -473,10 +473,6 @@ bool Literal::operator==(const Literal &other) const {
 		return false;
 	}
 	return holds_magnitude ? negative == other.negative && magnitude == other.magnitude : text == other.text;
-}
-
-bool Literal::operator!=(const Literal &other) const {
-	return !(*this == other);
 }
 
 void Literal::Serialize(Serializer &serializer) const {

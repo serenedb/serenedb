@@ -164,7 +164,6 @@ class FieldList {
     }
 
     bool operator==(const Iterator& rhs) const { return _it == rhs._it; }
-    bool operator!=(const Iterator& rhs) const { return _it != rhs._it; }
 
     difference_type operator-(const Iterator& rhs) const {
       return _it - rhs._it;
@@ -231,7 +230,6 @@ class BreakIterator {
   bool operator==(const BreakIterator& rhs) const {
     return _wbegin == rhs._wbegin && _wend == rhs._wend;
   }
-  bool operator!=(const BreakIterator& rhs) const { return !(*this == rhs); }
 
   bool Done() const { return _wbegin == _end; }
 

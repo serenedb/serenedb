@@ -316,7 +316,7 @@ idx_t ExpressionHeuristics::Cost(const TableFilter &filter) {
 	auto &expr = *expr_filter.expr;
 	if (ExpressionBarrier::Contains(expr)) {
 		// a barrier filter is always evaluated last, so that it never runs on rows another filter removes
-		return NumericLimits<idx_t>::Maximum();
+		return std::numeric_limits<idx_t>::max();
 	}
 	if (ExpressionFilter::ContainsInternalFunction(expr, DynamicFilterScalarFun::NAME)) {
 		return 0;

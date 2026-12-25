@@ -34,6 +34,7 @@ DuckDB and its extensions are part of `iresearch/`, and their code is our code n
 - Sized integer types (`int32_t`, `uint64_t`) and sized enums (`enum class Foo : uint8_t`).
 - Structs over `std::pair`/`std::tuple`; structs fully public, classes with private members; free functions over member functions on structs; no friends; the constructor does the work, never an init function; explicit constructors.
 - Overrides are `final`, not `override`.
+- Comparisons are `operator==` and `operator<=>`, never `operator!=`, which the compiler derives. A comparison, copy, move or destructor that does what the compiler would write is `= default`, unless that is slower.
 - Leading return types, a trailing one only where the leading form can't be written; one-line methods in the header; no default arguments on virtual functions (they bind statically).
 - `Type var;` for a class type with a default constructor, never `Type var{};`; scalars, pointers and trivial aggregates get an initializer, except a buffer that is filled next. Braced init over parentheses and `make_pair`, designated initializers for aggregates, `emplace_back` with aggregate members positionally, trailing commas in multi-line initializer lists and enums.
 - A value chosen by a `switch` or an `if`/`else` chain is a `const` initialized by an immediately invoked lambda that returns from each branch (`const auto name = [&] -> std::string_view { switch (type) { ... } }();`), never a variable declared first and assigned in every branch.

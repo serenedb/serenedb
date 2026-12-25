@@ -6,7 +6,7 @@
 #include "iresearch/common/heap.hpp"
 #include "iresearch/main/config.hpp"
 #include "iresearch/parallel/concurrentqueue.hpp"
-#include "iresearch/common/bit_utils.hpp"
+#include <bit>
 #include "iresearch/storage/storage_info.hpp"
 
 #include <absl/algorithm/container.h>
@@ -175,10 +175,10 @@ static BlockAllocatorThreadLocalState &GetBlockAllocatorThreadLocalState(const B
 // BlockAllocator
 //===--------------------------------------------------------------------===//
 BlockAllocator::BlockAllocator(const idx_t block_size_p, const idx_t virtual_memory_size_p)
-    : block_size(block_size_p), block_size_div_shift(CountZeros<idx_t>::Trailing(block_size)),
+    : block_size(block_size_p), block_size_div_shift(std::countr_zero(block_size)),
       virtual_memory_size(AlignValue(virtual_memory_size_p, block_size)), virtual_memory_space(nullptr),
       physical_memory_size(0), untouched(std::make_unique<BlockQueue>()), touched(std::make_unique<BlockQueue>()) {
-	D_ASSERT(IsPowerOfTwo(block_size));
+	D_ASSERT(std::has_single_bit(block_size));
 }
 
 BlockAllocator &BlockAllocator::Get() {

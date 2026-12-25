@@ -46,8 +46,7 @@ PhysicalMergeActionSource::PhysicalMergeActionSource(PhysicalPlan &physical_plan
       condition(condition), action_type(action_type), parallel(parallel) {
 }
 
-PhysicalMergeActionSource::~PhysicalMergeActionSource() {
-}
+PhysicalMergeActionSource::~PhysicalMergeActionSource() = default;
 
 class MergeActionGlobalSourceState : public GlobalSourceState {
 public:

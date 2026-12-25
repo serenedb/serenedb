@@ -314,8 +314,7 @@ double SloppyWeight(uint32_t hit_offset_in_passage) noexcept {
 }
 
 size_t CharacterStart(std::string_view doc, size_t offset) noexcept {
-  if (offset >= doc.size() ||
-      !irs::utf8_utils::IsContinuation(doc[offset])) {
+  if (offset >= doc.size() || !irs::utf8_utils::IsContinuation(doc[offset])) {
     return offset;
   }
   const auto* const begin = irs::ViewCast<irs::byte_type>(doc).data();

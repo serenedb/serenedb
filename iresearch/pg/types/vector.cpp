@@ -144,11 +144,11 @@ bool VectorToText(duckdb::Vector& source, duckdb::Vector& result,
       text.clear();
       for (duckdb::idx_t i = 0; i < list.length; ++i) {
         const auto element = elements[list.offset + i];
-        absl::StrAppend(&text, i == 0 ? "" : " ");
+        const std::string_view separator = i == 0 ? "" : " ";
         if (element.IsValid()) {
-          absl::StrAppend(&text, element.GetValue());
+          absl::StrAppend(&text, separator, element.GetValue());
         } else {
-          absl::StrAppend(&text, "NULL");
+          absl::StrAppend(&text, separator, "NULL");
         }
       }
       return heap.AddString(text);

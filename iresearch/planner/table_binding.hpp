@@ -88,6 +88,11 @@ struct GivenColumn {
   LogicalType type;
 };
 
+struct RenamedColumn {
+  column_t column = 0;
+  Identifier name;
+};
+
 struct SoughtColumn {
   const Identifier& name;
   sdb::catalog::Oid oid = 0;
@@ -162,6 +167,7 @@ struct Binding {
   BindingType binding_type;
   bool null_extended = false;
   bool row_is_value = false;
+  bool row_follows = false;
   uint32_t node = 0;
   uint32_t from_item = 0;
   TableIndex index;
@@ -171,6 +177,7 @@ struct Binding {
   ColumnNames names;
   NameIndex name_index;
   std::vector<GivenColumn> given;
+  std::vector<RenamedColumn> renamed;
   std::vector<ColumnSource> sources;
   RelationChecks checks;
 };

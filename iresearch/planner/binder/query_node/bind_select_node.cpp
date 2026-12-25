@@ -563,6 +563,7 @@ BoundStatement Binder::BindSelectNode(SelectNode &statement, BoundStatement from
 				sources[i] = std::move(source);
 			}
 		}
+		SDB_ASSERT(!result.names[i].StartsWith(kHiddenColumn));
 		if (result.names[i].StartsWith(kHiddenColumn)) {
 			sources.resize(statement.select_list.size());
 			sources[i].name = Identifier(result.names[i].GetIdentifierName().substr(kHiddenColumn.size()));

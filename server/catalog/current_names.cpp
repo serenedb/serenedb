@@ -30,6 +30,7 @@
 #include <deque>
 #include <iresearch/common/sql_identifier.hpp>
 #include <iresearch/parser/common_table_expression_info.hpp>
+#include <iresearch/parser/expression/cast_expression.hpp>
 #include <iresearch/parser/expression/columnref_expression.hpp>
 #include <iresearch/parser/expression/comparison_expression.hpp>
 #include <iresearch/parser/expression/conjunction_expression.hpp>
@@ -94,6 +95,8 @@ constexpr std::string_view kOldRow = "old";
 struct ItemColumn {
   std::string_view known;
   std::string_view now;
+  const duckdb::LogicalType* type = nullptr;
+  bool is_converted = false;
 };
 
 struct Scope;
@@ -114,7 +117,7 @@ struct Item {
   bool hides_names = false;
   bool is_target = false;
   bool is_row = false;
-  bool is_moved = false;
+  bool is_changed = false;
   bool passes_names = false;
   bool is_listed = false;
 };
@@ -607,7 +610,8 @@ void CurrentNames::Describe(Item& item, const Object& relation,
       _columns.try_emplace(column.column, it->second);
     }
     const bool keeps = i < aliases.size() || it == names.end();
-    item.columns.try_emplace(column.column, known, keeps ? known : it->second);
+    item.columns.try_emplace(column.column, known, keeps ? known : it->second,
+                             &column.type);
     item.known.try_emplace(known, column.column);
   }
   for (const auto& [oid, name] : names) {
@@ -618,10 +622,15 @@ void CurrentNames::Describe(Item& item, const Object& relation,
   const auto by_place = seen.complete ? kForever : aliases.size();
   size_t place = 0;
   ForEachColumn(relation, [&](const auto& column) {
-    item.is_moved |= place < by_place &&
-                     (place >= seen.columns.size() ||
-                      seen.columns[place].column != column.oid);
+    item.is_changed |= place < by_place &&
+                       (place >= seen.columns.size() ||
+                        seen.columns[place].column != column.oid);
     ++place;
+    if (const auto it = item.columns.find(column.oid);
+        it != item.columns.end() && *it->second.type != column.type) {
+      it->second.is_converted = true;
+      item.is_changed = true;
+    }
   });
 }
 
@@ -812,9 +821,10 @@ void CurrentNames::HideFrom(const duckdb::MergeQueryNode& merge) {
   if (merge.using_columns.empty()) {
     return;
   }
-  const bool is_split = absl::c_any_of(target.columns, [&](const auto& column) {
-    const auto& [known, now] = column.second;
-    return known != now && absl::c_linear_search(merge.using_columns, known);
+  const bool is_split = absl::c_any_of(target.columns, [&](const auto& each) {
+    const auto& column = each.second;
+    return column.known != column.now &&
+           absl::c_linear_search(merge.using_columns, column.known);
   });
   if (is_split) {
     _split.insert(&merge);
@@ -1229,11 +1239,12 @@ bool CurrentNames::NeedsList(const Item& item) const {
              return now && *now != column.name;
            });
   }
-  return item.is_moved ||
-         absl::c_any_of(item.columns, [&](const auto& column) {
-           const auto& [known, now] = column.second;
-           return known != now && (item.seen->complete || item.passes_names ||
-                                   _loose.contains(known));
+  return item.is_changed ||
+         absl::c_any_of(item.columns, [&](const auto& each) {
+           const auto& column = each.second;
+           return column.known != column.now &&
+                  (item.seen->complete || item.passes_names ||
+                   _loose.contains(column.known));
          });
 }
 
@@ -1553,9 +1564,17 @@ std::unique_ptr<duckdb::TableRef> CurrentNames::ListOf(
   known.reserve(columns.size());
   for (const auto& column : columns) {
     const auto* name = NameOf(column.column);
-    auto output = std::make_unique<duckdb::ColumnRefExpression>(
-      Identifier{name ? *name : column.name});
-    if (name && *name != column.name) {
+    std::unique_ptr<duckdb::ParsedExpression> output =
+      std::make_unique<duckdb::ColumnRefExpression>(
+        Identifier{name ? *name : column.name});
+    const auto it = item.columns.find(column.column);
+    const bool is_converted =
+      it != item.columns.end() && it->second.is_converted;
+    if (is_converted) {
+      output = std::make_unique<duckdb::CastExpression>(column.type,
+                                                        std::move(output));
+    }
+    if (is_converted || (name && *name != column.name)) {
       output->SetAlias(Identifier{column.name});
     }
     outputs.push_back(std::move(output));

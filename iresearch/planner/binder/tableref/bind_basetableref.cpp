@@ -206,6 +206,11 @@ void ShownColumns::Append(const Identifier& name, const LogicalType& type) {
   types.push_back(type);
 }
 
+bool RowFollows(const Relation& relation) {
+  const auto* local = std::get_if<LocalRelation>(&relation);
+  return local && !local->directory;
+}
+
 ShownColumns ColumnsOfNow(std::vector<RelationColumn> columns) {
   return {
     .names = NamesOfNow(columns),
@@ -239,6 +244,9 @@ ShownColumns ListedColumns(const SeenRelation& seen,
     const auto& now = *columns[place].type;
     const bool converts = known && !IsSameType(known->type, now);
     AddName(shown.names, known, columns[place].name);
+    if (known && known->name != columns[place].name) {
+      shown.renamed.emplace_back(i, Identifier{columns[place].name});
+    }
     shown.types.push_back(converts ? known->type : now);
     is_converted |= converts;
   }
@@ -476,11 +484,17 @@ BoundStatement Binder::BindTable(BaseTableRef& ref, Relation relation,
                  : ColumnsOfNow(std::move(columns));
   auto names = AliasColumnNames(alias.name, std::move(shown.names),
                                 ref.column_name_alias);
+  const bool row_follows = RowFollows(relation);
   auto binding = std::make_unique<TableBinding>(
     std::move(alias), std::move(shown.types), std::move(names), index,
     get->GetMutableColumnIds(), std::move(relation), std::move(shown.columns),
     std::move(virtual_columns), std::move(row_id));
   binding->given = std::move(shown.given);
+  binding->row_follows = row_follows;
+  binding->renamed = std::move(shown.renamed);
+  std::erase_if(binding->renamed, [&](const RenamedColumn& renamed) {
+    return renamed.column < ref.column_name_alias.size();
+  });
   binding->checks = checks;
   binding->node = ref.node;
   BoundStatement result{
@@ -655,6 +669,7 @@ BoundStatement Binder::AddViewBinding(BaseTableRef& ref, Relation relation,
                  : ColumnsOfNow(std::move(columns));
   auto names = AliasColumnNames(alias.name, std::move(shown.names),
                                 ref.column_name_alias);
+  const bool row_follows = RowFollows(relation);
   std::vector<Oid> oids;
   oids.reserve(shown.columns.size());
   for (const auto& column : shown.columns) {
@@ -664,6 +679,11 @@ BoundStatement Binder::AddViewBinding(BaseTableRef& ref, Relation relation,
     std::move(alias), std::move(shown.types), std::move(names),
     body.plan->GetRootIndex(), std::move(relation), std::move(oids));
   binding->given = std::move(shown.given);
+  binding->row_follows = row_follows;
+  binding->renamed = std::move(shown.renamed);
+  std::erase_if(binding->renamed, [&](const RenamedColumn& renamed) {
+    return renamed.column < ref.column_name_alias.size();
+  });
   binding->checks = checks;
   binding->node = ref.node;
   body.names = binding->GetColumnDisplayNames();

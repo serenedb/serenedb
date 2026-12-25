@@ -184,20 +184,31 @@ std::unique_ptr<ParsedExpression> RowOf(const Binding& binding) {
     value->SetAlias(binding.KnownAs().name);
     return value;
   }
-  const auto& shown = binding.GetColumnDisplayNames();
-  auto names = shown;
-  if (&shown != &keys) {
-    QueryResult::DeduplicateColumns(names);
+  auto names = binding.GetColumnDisplayNames();
+  for (const auto& [column, name] : binding.renamed) {
+    names[column] = name;
+  }
+  auto fields_of = names;
+  if (&binding.GetColumnDisplayNames() != &keys) {
+    QueryResult::DeduplicateColumns(fields_of);
+  }
+  std::vector<idx_t> columns;
+  if (binding.row_follows && !binding.given.empty()) {
+    columns.resize(keys.size());
+    for (idx_t i = 0; i < keys.size(); ++i) {
+      columns[binding.PlaceOf(i)] = i;
+    }
   }
   std::vector<FunctionArgument> fields;
   fields.reserve(keys.size());
-  for (idx_t i = 0; i < keys.size(); ++i) {
-    if (binding.IsHidden(i)) {
+  for (idx_t place = 0; place < keys.size(); ++place) {
+    const auto i = columns.empty() ? place : columns[place];
+    if (!binding.row_follows && binding.IsHidden(i)) {
       continue;
     }
     auto value = ColumnRefExpression::Resolved(keys[i], alias);
-    value->SetAlias(shown[i]);
-    fields.emplace_back(std::move(names[i]), std::move(value));
+    value->SetAlias(std::move(names[i]));
+    fields.emplace_back(std::move(fields_of[i]), std::move(value));
   }
   return FunctionExpression::Builtin(Identifier{kWholeRow}, std::move(fields));
 }
@@ -285,7 +296,7 @@ std::unique_ptr<ParsedExpression> ColumnQualifier::WholeRow(
     return nullptr;
   }
   if (auto recorder = _binder.GetRecorder()) {
-    recorder->Row(column.node, binding->node);
+    recorder->Row(column.node, binding->row_follows ? 0 : binding->node);
     RecordTable(column, parts.size(), *binding);
   }
   auto row = RowOf(*binding);

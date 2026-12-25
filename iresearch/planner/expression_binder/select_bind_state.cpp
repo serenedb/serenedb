@@ -13,6 +13,7 @@ idx_t SelectBindState::PlaceOf(idx_t position) const {
 		return position;
 	}
 	for (idx_t i = 0; i < sources.size(); i++) {
+		SDB_ASSERT(!sources[i].key.StartsWith(kHiddenColumn));
 		if (!sources[i].key.StartsWith(kHiddenColumn) && position-- == 0) {
 			return i;
 		}

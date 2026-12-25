@@ -268,13 +268,18 @@ CommonTableExpressionMap TransitionTables(const TriggerDefinition& trigger,
 }
 
 std::unique_ptr<Binding> RowOf(const TriggerDefinition& trigger,
-                               std::span<const RelationColumn> columns,
+                               std::vector<RelationColumn> columns,
                                const SeenRelation& rows, TableIndex index) {
   const std::string_view name =
     trigger.events.front() == TriggerEventType::DELETE_EVENT ? "old" : "new";
-  return std::make_unique<Binding>(BindingType::BASE, Identifier{name},
-                                   TypesOf(columns),
-                                   ListedNames(rows, columns, {}), index);
+  auto shown = ListedColumns(rows, std::move(columns), {}, true);
+  auto row = std::make_unique<Binding>(BindingType::BASE, Identifier{name},
+                                       std::move(shown.types),
+                                       std::move(shown.names), index);
+  row->given = std::move(shown.given);
+  row->row_follows = true;
+  row->renamed = std::move(shown.renamed);
+  return row;
 }
 
 bool AnyOperator(const LogicalOperator& op,

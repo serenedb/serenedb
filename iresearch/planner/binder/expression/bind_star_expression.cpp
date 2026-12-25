@@ -28,6 +28,7 @@ static std::string NameOfColumn(const StarColumn &column) {
 }
 
 static Identifier KeyLike(const ColumnSource &source, const Identifier &name) {
+	SDB_ASSERT(!source.key.StartsWith(kHiddenColumn));
 	return source.key.StartsWith(kHiddenColumn) ? Identifier(absl::StrCat(kHiddenColumn, name.GetIdentifierName()))
 	                                            : Identifier();
 }

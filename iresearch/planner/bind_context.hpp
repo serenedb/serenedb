@@ -209,6 +209,7 @@ struct ShownColumns {
   std::vector<LogicalType> types;
   std::vector<sdb::connector::RelationColumn> columns;
   std::vector<GivenColumn> given;
+  std::vector<RenamedColumn> renamed;
 };
 
 std::unique_ptr<ParsedExpression> MergedColumn(const UsingColumnSet& set);
@@ -219,6 +220,7 @@ ColumnNames ListedNames(const SeenRelation& seen,
                         std::span<const sdb::connector::RelationColumn> columns,
                         const virtual_column_map_t& virtual_columns);
 ShownColumns ColumnsOfNow(std::vector<sdb::connector::RelationColumn> columns);
+bool RowFollows(const sdb::catalog::Relation& relation);
 ShownColumns ListedColumns(const SeenRelation& seen,
                            std::vector<sdb::connector::RelationColumn> columns,
                            const virtual_column_map_t& virtual_columns,

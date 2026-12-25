@@ -149,7 +149,7 @@ std::unique_ptr<QueryNode> RowOf(std::unique_ptr<ParsedExpression> expression,
 
 std::unique_ptr<QueryNode> RecordOf(std::unique_ptr<QueryNode> body,
                                     const LogicalType& row) {
-  const Identifier alias{"0_record"};
+  const Identifier alias{"record"};
   auto from = std::make_unique<SubqueryRef>(
     std::make_unique<SelectStatement>(std::move(body)), alias);
   const auto& columns = StructType::GetChildTypes(row);

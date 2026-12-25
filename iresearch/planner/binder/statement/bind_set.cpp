@@ -13,17 +13,19 @@
 
 namespace duckdb {
 
-static void CheckSetAccess(ClientContext &context, const RoleAccess &role, const Identifier &name, SetScope scope,
-                           const char *statement) {
-	const auto check = [&](const SettingAccess &access, SetScope variable_scope) {
-		if (!Settings::MayChange(role, access, variable_scope)) {
-			PhysicalSet::WarnOutsideTransaction(context, scope, statement);
-			Settings::CheckChange(role, name, access, variable_scope);
-		}
-	};
-	if (auto option = DBConfig::GetOptionByName(name)) {
-		check(option->access, PhysicalSet::GetSettingScope(*option, scope));
-	}
+static void CheckSetAccess(ClientContext& context,
+                           const sdb::catalog::RoleAccess& role,
+                           std::string_view name, SetScope scope,
+                           std::string_view statement) {
+  const auto* option = RuntimeConfig::GetOptionByName(name);
+  if (!option) {
+    return;
+  }
+  const auto changed = Settings::ScopeOf(*option, name, scope);
+  if (!Settings::MayChange(role, option->access, changed)) {
+    PhysicalSet::WarnOutsideTransaction(context, scope, statement);
+    Settings::CheckChange(role, name, option->access, changed);
+  }
 }
 
 BoundStatement Binder::Bind(SetVariableStatement &stmt) {
@@ -52,13 +54,46 @@ BoundStatement Binder::Bind(SetVariableStatement &stmt) {
 		}
 		op = std::move(bound_select.plan);
 	}
-	result.plan = std::make_unique<LogicalSet>(stmt.name, std::move(value), stmt.scope);
+	absl::InlinedVector<SettingValue, 1> values;
+	values.emplace_back(stmt.name, std::move(value));
+	result.plan = std::make_unique<LogicalSet>(std::move(values), stmt.scope, "SET LOCAL");
 	if (op) {
 		result.plan->children.push_back(std::move(op));
 	}
 	auto &properties = GetStatementProperties();
 	properties.return_type = StatementReturnType::NOTHING;
 	return result;
+}
+
+BoundStatement Binder::Bind(SetTransactionStatement& statement) {
+  const bool is_default = statement.scope != SetScope::LOCAL;
+  const auto& modes = statement.modes;
+  absl::InlinedVector<SettingValue, 1> values;
+  if (modes.isolation_level !=
+      TransactionIsolationLevel::TRANSACTION_DEFAULT_ISOLATION) {
+    values.emplace_back(is_default ? DefaultTransactionIsolationSetting::Name
+                                   : TransactionIsolationSetting::Name,
+                        Value{magic_enum::enum_name(modes.isolation_level)});
+  }
+  if (modes.modifier != TransactionModifierType::TRANSACTION_DEFAULT_MODIFIER) {
+    values.emplace_back(
+      is_default ? DefaultTransactionReadOnlySetting::Name
+                 : TransactionReadOnlySetting::Name,
+      Value::BOOLEAN(modes.modifier ==
+                     TransactionModifierType::TRANSACTION_READ_ONLY));
+  }
+  if (modes.deferrable) {
+    values.emplace_back(is_default ? DefaultTransactionDeferrableSetting::Name
+                                   : TransactionDeferrableSetting::Name,
+                        Value::BOOLEAN(*modes.deferrable));
+  }
+  GetStatementProperties().return_type = StatementReturnType::NOTHING;
+  return {
+    .plan = std::make_unique<LogicalSet>(std::move(values), statement.scope,
+                                         "SET TRANSACTION"),
+    .types = {LogicalType::BOOLEAN},
+    .names = {"Success"},
+  };
 }
 
 BoundStatement Binder::Bind(ResetVariableStatement &stmt) {
@@ -82,6 +117,8 @@ BoundStatement Binder::Bind(SetStatement &stmt) {
 		auto &set_stmt = stmt.Cast<SetVariableStatement>();
 		return Bind(set_stmt);
 	}
+	case SetType::TRANSACTION:
+		return Bind(stmt.Cast<SetTransactionStatement>());
 	case SetType::RESET: {
 		auto &set_stmt = stmt.Cast<ResetVariableStatement>();
 		return Bind(set_stmt);

@@ -42,6 +42,10 @@ def generated(source, lines):
 
 
 def write(path, text):
+    if os.path.exists(path):
+        with open(path) as current:
+            if current.read() == text:
+                return
     with open(path, 'w') as out:
         out.write(text)
     print(f'wrote {os.path.relpath(path, REPO_ROOT)}')

@@ -288,7 +288,7 @@ max_is_exact	BOOLEAN
 row_group_compressed_bytes	BIGINT
 geo_bbox	STRUCT(xmin DOUBLE, xmax DOUBLE, ymin DOUBLE, ymax DOUBLE, zmin DOUBLE, zmax DOUBLE, mmin DOUBLE, mmax DOUBLE)
 geo_types	VARCHAR[]
-encoding_stats	STRUCT(page_type VARCHAR, "encoding" VARCHAR, count INTEGER)[]
+encoding_stats	STRUCT(page_type VARCHAR, encoding VARCHAR, count INTEGER)[]
 stats_nan_count	BIGINT
 
 # DOCS_TEST: example_010

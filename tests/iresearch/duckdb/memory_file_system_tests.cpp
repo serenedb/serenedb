@@ -36,9 +36,7 @@
 #include <iresearch/common/memory_mapped_file.hpp>
 #include <iresearch/common/open_file_info.hpp>
 #include <iresearch/common/typedefs.hpp>
-#include <iresearch/common/types/value.hpp>
-#include <iresearch/main/connection.hpp>
-#include <iresearch/main/database.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/storage/buffer_manager.hpp>
 #include <iresearch/storage/external_file_cache/external_file_cache.hpp>
 #include <iresearch/utils/default_init_allocator.hpp>
@@ -56,19 +54,13 @@ using duckdb::FileFlags;
 using duckdb::FileSystem;
 using duckdb::HandleFileWriter;
 using duckdb::idx_t;
+using duckdb::MemoryFileBacking;
 using duckdb::MemoryFileSystem;
 using duckdb::OpenFileInfo;
 
 constexpr idx_t kBlock = ExternalFileCache::DEFAULT_BLOCK_SIZE;
 
-class MemoryFileSystemTest : public TestBase {
- protected:
-  std::string TempDirectorySetting(const char* name) const {
-    return absl::StrCat(
-      "SET temp_directory=",
-      duckdb::Value{(test_dir() / name).string()}.ToSQLString());
-  }
-};
+class MemoryFileSystemTest : public TestBase {};
 
 uint8_t ByteAt(idx_t offset) {
   return static_cast<uint8_t>((offset * 13 + offset / kBlock) & 0xFF);
@@ -125,8 +117,7 @@ bool ReadsBack(FileSystem& fs, const std::string& path, idx_t size) {
 }
 
 TEST_F(MemoryFileSystemTest, ReadsBackBlockAndHeapFilesAtBlockBoundaries) {
-  auto db = tests::NewInstance();
-  MemoryFileSystem blocks{*db.instance};
+  MemoryFileSystem blocks{MemoryFileBacking::BLOCKS};
   MemoryFileSystem heap;
   for (auto* fs : {&blocks, &heap}) {
     for (const auto size : std::array<idx_t, 6>{0, 1, kBlock - 1, kBlock,
@@ -137,14 +128,14 @@ TEST_F(MemoryFileSystemTest, ReadsBackBlockAndHeapFilesAtBlockBoundaries) {
       ASSERT_TRUE(ReadsBack(*fs, path, size));
     }
   }
-  auto& vfs = FileSystem::GetFileSystem(*db.instance);
+  auto& vfs = irs::Runtime::Get().Files();
   WriteFile(vfs, "memory://registered/data.bin", 3 * kBlock + 7);
   ASSERT_TRUE(ReadsBack(vfs, "memory://registered/data.bin", 3 * kBlock + 7));
+  vfs.RemoveFile("memory://registered/data.bin");
 }
 
 TEST_F(MemoryFileSystemTest, RequiresWritersAndReportsMissingFiles) {
-  auto db = tests::NewInstance();
-  MemoryFileSystem fs{*db.instance};
+  MemoryFileSystem fs{MemoryFileBacking::BLOCKS};
   WriteFile(fs, "memory://once.bin", 100);
   ASSERT_ANY_THROW(
     fs.OpenFile("memory://once.bin", FileFlags::FILE_FLAGS_WRITE));
@@ -166,8 +157,7 @@ TEST_F(MemoryFileSystemTest, RequiresWritersAndReportsMissingFiles) {
 }
 
 TEST_F(MemoryFileSystemTest, HandlesSeekReadAndReportMetadata) {
-  auto db = tests::NewInstance();
-  MemoryFileSystem fs{*db.instance};
+  MemoryFileSystem fs{MemoryFileBacking::BLOCKS};
   WriteFile(fs, "memory://handle/data.bin", 100);
   ASSERT_TRUE(fs.FileExists("memory://handle/data.bin"));
   ASSERT_TRUE(fs.DirectoryExists("memory://handle/"));
@@ -208,8 +198,7 @@ TEST_F(MemoryFileSystemTest, MappingsRejectWriteAccessAndAcceptHints) {
 }
 
 TEST_F(MemoryFileSystemTest, WritesInPlaceAndClosesIdempotently) {
-  auto db = tests::NewInstance();
-  MemoryFileSystem blocks{*db.instance};
+  MemoryFileSystem blocks{MemoryFileBacking::BLOCKS};
   MemoryFileSystem heap;
   constexpr idx_t kSize = 3 * kBlock + 123;
   for (auto* fs : {&blocks, &heap}) {
@@ -221,12 +210,13 @@ TEST_F(MemoryFileSystemTest, WritesInPlaceAndClosesIdempotently) {
     writer->Close();
     ASSERT_TRUE(ReadsBack(*fs, "memory://writer.bin", kSize));
   }
-  auto& vfs = FileSystem::GetFileSystem(*db.instance);
+  auto& vfs = irs::Runtime::Get().Files();
   auto forwarded = vfs.OpenFileWriter("memory://forwarded.bin");
   ASSERT_TRUE(forwarded);
   FillWriter(*forwarded, kBlock + 1);
   forwarded->Close();
   ASSERT_TRUE(ReadsBack(vfs, "memory://forwarded.bin", kBlock + 1));
+  vfs.RemoveFile("memory://forwarded.bin");
 }
 
 TEST_F(MemoryFileSystemTest, LocalWriterAcceptsWindowedAndDirectWrites) {
@@ -245,8 +235,7 @@ TEST_F(MemoryFileSystemTest, LocalWriterAcceptsWindowedAndDirectWrites) {
 }
 
 TEST_F(MemoryFileSystemTest, AbortRemovesOnlyTheAbortedFile) {
-  auto db = tests::NewInstance();
-  MemoryFileSystem blocks{*db.instance};
+  MemoryFileSystem blocks{MemoryFileBacking::BLOCKS};
   MemoryFileSystem heap;
   uint8_t byte = 1;
   for (auto* fs : {&blocks, &heap}) {
@@ -273,8 +262,7 @@ TEST_F(MemoryFileSystemTest, AbortRemovesOnlyTheAbortedFile) {
 }
 
 TEST_F(MemoryFileSystemTest, MapsClosedHeapFilesAndKeepsThemAliveAfterRemoval) {
-  auto db = tests::NewInstance();
-  MemoryFileSystem blocks{*db.instance};
+  MemoryFileSystem blocks{MemoryFileBacking::BLOCKS};
   MemoryFileSystem heap;
 
   WriteFile(blocks, "memory://small.bin", kBlock - 10);
@@ -314,8 +302,7 @@ TEST_F(MemoryFileSystemTest, MapsClosedHeapFilesAndKeepsThemAliveAfterRemoval) {
 }
 
 TEST_F(MemoryFileSystemTest, BorrowsAndMapsTheOriginalBytes) {
-  auto db = tests::NewInstance();
-  MemoryFileSystem blocks{*db.instance};
+  MemoryFileSystem blocks{MemoryFileBacking::BLOCKS};
   MemoryFileSystem heap;
   irs::ScratchVector<uint8_t> bytes(3 * kBlock);
   FillBytes(bytes, 0);
@@ -340,9 +327,8 @@ TEST_F(MemoryFileSystemTest, BorrowsAndMapsTheOriginalBytes) {
 }
 
 TEST_F(MemoryFileSystemTest, CompactionKeepsOldBlocksAndNewMappingsReadable) {
-  auto db = tests::NewInstance();
-  MemoryFileSystem fs{*db.instance};
-  auto& cache = ExternalFileCache::Get(*db.instance);
+  MemoryFileSystem fs{MemoryFileBacking::BLOCKS};
+  auto& cache = irs::Runtime::Get().FileCache();
   for (const auto size : std::array<idx_t, 4>{0, 1, kBlock, 5 * kBlock + 123}) {
     SCOPED_TRACE(size);
     const auto path = absl::StrCat("memory://compact/f", size);
@@ -377,8 +363,7 @@ TEST_F(MemoryFileSystemTest, CompactionKeepsOldBlocksAndNewMappingsReadable) {
 }
 
 TEST_F(MemoryFileSystemTest, CompactsGroupsOfFilesAtomically) {
-  auto db = tests::NewInstance();
-  MemoryFileSystem fs{*db.instance};
+  MemoryFileSystem fs{MemoryFileBacking::BLOCKS};
   const std::string closed = "memory://together/closed";
   const std::string open = "memory://together/open";
   WriteFile(fs, closed, kBlock + 1);
@@ -397,14 +382,14 @@ TEST_F(MemoryFileSystemTest, CompactsGroupsOfFilesAtomically) {
 
 TEST_F(MemoryFileSystemTest,
        VirtualFileSystemForwardsBlockLookupAndCompaction) {
-  auto db = tests::NewInstance();
-  auto& vfs = FileSystem::GetFileSystem(*db.instance);
+  auto& vfs = irs::Runtime::Get().Files();
   const std::string path = "memory://forwarded/file";
   WriteFile(vfs, path, kBlock + 1);
   ASSERT_TRUE(vfs.OpenBlockFile(path));
   vfs.Compact({path});
   ASSERT_FALSE(vfs.OpenBlockFile(path));
   ASSERT_TRUE(ReadsBack(vfs, path, kBlock + 1));
+  vfs.RemoveFile(path);
 
   const auto local = (test_dir() / "not_in_blocks.bin").string();
   WriteFile(vfs, local, 1);
@@ -414,9 +399,8 @@ TEST_F(MemoryFileSystemTest,
 }
 
 TEST_F(MemoryFileSystemTest, ChargesCacheBeforeAndAfterCompaction) {
-  auto db = tests::NewInstance();
-  auto& memory = FileSystem::GetFileSystem(*db.instance);
-  auto& cache = ExternalFileCache::Get(*db.instance);
+  auto& memory = irs::Runtime::Get().Files();
+  auto& cache = irs::Runtime::Get().FileCache();
   const std::string path = "memory://tagged/file";
   constexpr idx_t kSize = 4 * kBlock;
   const auto before = cache.GetStatistics().used;
@@ -429,12 +413,8 @@ TEST_F(MemoryFileSystemTest, ChargesCacheBeforeAndAfterCompaction) {
 }
 
 TEST_F(MemoryFileSystemTest, MapsCompactedFilesAfterAllWritersClose) {
-  auto db = tests::NewInstance();
-  duckdb::Connection con{db};
-  ASSERT_NO_THROW(con.Query("SET memory_limit='48MB'")->ThrowIfError());
-  ASSERT_NO_THROW(con.Query(TempDirectorySetting("memory_file_compact_spill"))
-                    ->ThrowIfError());
-  auto& fs = FileSystem::GetFileSystem(*db.instance);
+  const tests::MemoryLimit limit{48'000'000};
+  auto& fs = irs::Runtime::Get().Files();
   // At 128 KiB per block these three files fit in 48 MB. Check remapping here
   // and actual spill in the 1 MB case.
   constexpr idx_t kSize = 64 * kBlock + 5;
@@ -450,11 +430,11 @@ TEST_F(MemoryFileSystemTest, MapsCompactedFilesAfterAllWritersClose) {
       fs.MemoryMapFile(OpenFileInfo{path}, FileFlags::FILE_FLAGS_READ, {});
     ASSERT_TRUE(HoldsBytes(mapped->GetData(0, kSize), 0, kSize));
   }
+  fs.RemoveDirectory("memory://compact_spill");
 }
 
 TEST_F(MemoryFileSystemTest, ListsAndRemovesDirectoriesByPrefix) {
-  auto db = tests::NewInstance();
-  MemoryFileSystem fs{*db.instance};
+  MemoryFileSystem fs{MemoryFileBacking::BLOCKS};
   WriteFile(fs, "memory://index/a", 10);
   WriteFile(fs, "memory://index/b", 20);
   WriteFile(fs, "memory://index/sub/c", 30);
@@ -497,22 +477,19 @@ TEST_F(MemoryFileSystemTest, ListsAndRemovesDirectoriesByPrefix) {
 }
 
 TEST_F(MemoryFileSystemTest, SpillsPastTheMemoryLimitAndReleasesSwap) {
-  auto db = tests::NewInstance();
-  duckdb::Connection con{db};
-  ASSERT_NO_THROW(
-    con.Query(TempDirectorySetting("memory_file_spill"))->ThrowIfError());
-  ASSERT_NO_THROW(con.Query("SET memory_limit='1MB'")->ThrowIfError());
-  auto& fs = FileSystem::GetFileSystem(*db.instance);
-  auto& cache = ExternalFileCache::Get(*db.instance);
+  const tests::MemoryLimit limit{1'000'000};
+  auto& runtime = irs::Runtime::Get();
+  auto& fs = runtime.Files();
+  auto& cache = runtime.FileCache();
   const auto before = cache.GetStatistics();
+  const auto swap = runtime.Buffers().GetUsedSwap();
   WriteFile(fs, "memory://spill/big.bin", 16 * kBlock + 99);
   ASSERT_GT(cache.GetStatistics().spilled, before.spilled);
   ASSERT_TRUE(ReadsBack(fs, "memory://spill/big.bin", 16 * kBlock + 99));
 
   fs.RemoveFile("memory://spill/big.bin");
   ASSERT_LE(cache.GetStatistics().used, before.used);
-  ASSERT_EQ(duckdb::BufferManager::GetBufferManager(*db.instance).GetUsedSwap(),
-            0);
+  ASSERT_EQ(runtime.Buffers().GetUsedSwap(), swap);
 }
 
 }  // namespace

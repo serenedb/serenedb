@@ -82,7 +82,7 @@ sum	max	count
 query
 SELECT (- @ i)::VARCHAR, - @ i::BIGINT, (- ~ i).abs(), - @ l[1] FROM p ORDER BY i;
 ----
-text	?column?	abs	?column?
+varchar	?column?	abs	?column?
 -3	-3	2	-1
 -5	-5	6	-7
 

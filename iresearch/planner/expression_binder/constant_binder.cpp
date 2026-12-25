@@ -1,5 +1,6 @@
 #include "iresearch/planner/expression_binder/constant_binder.hpp"
 #include "iresearch/parser/expression/columnref_expression.hpp"
+#include "iresearch/parser/keyword_reference.hpp"
 
 #include <absl/strings/str_cat.h>
 
@@ -17,12 +18,9 @@ BindResult ConstantBinder::BindExpression(std::unique_ptr<ParsedExpression> &exp
 		if (IsArgumentReference(colref)) {
 			return ExpressionBinder::BindExpression(expr_ptr, depth, root_expression);
 		}
-		if (!colref.IsQualified()) {
-			auto value_function = GetSQLValueFunction(colref.GetColumnName());
-			if (value_function) {
-				expr_ptr = std::move(value_function);
-				return BindExpression(expr_ptr, depth, root_expression);
-			}
+		if (auto keyword = KeywordFunction(colref)) {
+			expr_ptr = std::move(keyword);
+			return BindExpression(expr_ptr, depth, root_expression);
 		}
 		throw BinderException::Unsupported(expr, absl::StrCat(clause, " cannot contain column names"));
 	}

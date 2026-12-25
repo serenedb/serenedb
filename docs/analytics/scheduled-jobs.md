@@ -49,7 +49,7 @@ The old rows are gone from the table:
 - When the `COPY` fails, the run ends there and the rows stay in the table for the next run. `last_error` in `sdb_jobs()` tells why.
 - When the `DELETE` fails, the files that the `COPY` wrote stay, so the next run archives those rows again, into other files.
 - `PARTITION_BY (day)` writes a folder for each day, and `APPEND` writes the files of each run beside the files that are there, under new names. [Partitioned files](../data/partitioned-files.md#writing-partitioned-files) describes both options.
-- The job writes as its owner. [Who can read and write](../data/object-storage/index.md#who-can-read-and-write) lists what writing to a bucket takes, and [secrets](../data/object-storage/credentials.md#creating-a-secret) hold the bucket's credentials.
+- The job writes as its owner. [Who can read and write](../data/object-storage/index.md#who-can-read-and-write) lists what writing to a bucket takes, and a [persistent secret](../data/object-storage/credentials.md#persistent-secrets) holds the bucket's credentials.
 
 ## See jobs and their runs
 

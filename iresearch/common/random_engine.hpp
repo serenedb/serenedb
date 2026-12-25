@@ -14,7 +14,6 @@
 #include <random>
 
 namespace duckdb {
-class ClientContext;
 struct RandomState;
 
 class RandomEngine {
@@ -38,8 +37,6 @@ public:
 	void SetSeed(uint64_t seed);
 
 	void RandomData(duckdb::data_ptr_t data, duckdb::idx_t len);
-
-	static RandomEngine &Get(ClientContext &context);
 
 	absl::Mutex lock;
 

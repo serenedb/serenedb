@@ -1,197 +1,153 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/logging/log_type.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
-#include "iresearch/logging/logging.hpp"
-#include "iresearch/common/string_util.hpp"
-
 #include <span>
+#include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
+
+#include "iresearch/common/types.hpp"
+#include "iresearch/logging/logging.hpp"
 
 namespace duckdb {
 
-struct FileHandle;
 class PhysicalOperator;
+class Value;
+struct FileHandle;
 enum class PhysicalOperatorType : uint8_t;
-//! Log types provide some structure to the formats that the different log messages can have
-//! For now, this holds a type that the VARCHAR value will be auto-cast into.
-class LogType {
-public:
-	//! Construct an unstructured type
-	LogType(std::string_view name_p, const LogLevel &level_p)
-	    : name(name_p), level(level_p), is_structured(false), type(LogicalType::VARCHAR) {
-	}
-	//! Construct a structured type
-	LogType(std::string_view name_p, const LogLevel &level_p, LogicalType structured_type)
-	    : name(name_p), level(level_p), is_structured(true), type(std::move(structured_type)) {
-		if (!type.IsNested()) {
-			throw InternalException("LogType must be nested if the type is explicitly set");
-		}
-	}
 
-	std::string name;
-	LogLevel level;
-
-	bool is_structured;
-	LogicalType type;
+struct LogType {
+  std::string_view name;
+  LogLevel level;
+  LogicalType type;
 };
 
-class DefaultLogType : public LogType {
-public:
-	static constexpr const char *NAME = "";
-	static constexpr LogLevel LEVEL = LogLevel::LOG_INFO;
+struct DefaultLogType {
+  static constexpr std::string_view NAME = "";
+  static constexpr auto LEVEL = LogLevel::LOG_INFO;
 
-	DefaultLogType() : LogType(NAME, LEVEL) {
-	}
+  static LogicalType GetLogType() { return LogicalType::VARCHAR; }
 };
 
-class QueryLogType : public LogType {
-public:
-	static constexpr const char *NAME = "QueryLog";
-	static constexpr LogLevel LEVEL = LogLevel::LOG_DEBUG;
+struct QueryLogType {
+  static constexpr std::string_view NAME = "QueryLog";
+  static constexpr auto LEVEL = LogLevel::LOG_DEBUG;
 
-	QueryLogType() : LogType(NAME, LEVEL) {};
-
-	static std::string ConstructLogMessage(std::string_view str);
+  static LogicalType GetLogType() { return LogicalType::VARCHAR; }
+  static std::string_view ConstructLogMessage(std::string_view query) {
+    return query;
+  }
 };
 
-class FileSystemLogType : public LogType {
-public:
-	static constexpr const char *NAME = "FileSystem";
-	static constexpr LogLevel LEVEL = LogLevel::LOG_TRACE;
+struct FileSystemLogType {
+  static constexpr std::string_view NAME = "FileSystem";
+  static constexpr auto LEVEL = LogLevel::LOG_TRACE;
 
-	//! Construct the log type
-	FileSystemLogType();
-
-	static LogicalType GetLogType();
-
-	static std::string ConstructLogMessage(const FileHandle &handle, std::string_view op, int64_t bytes, idx_t pos);
-	static std::string ConstructLogMessage(const FileHandle &handle, std::string_view op);
+  static LogicalType GetLogType();
+  static std::string ConstructLogMessage(const FileHandle& handle,
+                                         std::string_view op);
+  static std::string ConstructLogMessage(const FileHandle& handle,
+                                         std::string_view op, int64_t bytes,
+                                         uint64_t pos);
 };
 
-class HTTPFSInfoLogType : public LogType {
-public:
-	static constexpr const char *NAME = "HTTPFSInfo";
-	static constexpr LogLevel LEVEL = LogLevel::LOG_DEBUG;
+struct HTTPFSInfoLogType {
+  static constexpr std::string_view NAME = "HTTPFSInfo";
+  static constexpr auto LEVEL = LogLevel::LOG_DEBUG;
 
-	HTTPFSInfoLogType() : LogType(NAME, LEVEL) {
-	}
+  static LogicalType GetLogType() { return LogicalType::VARCHAR; }
 };
 
-class HTTPLogType : public LogType {
-public:
-	static constexpr const char *NAME = "HTTP";
-	static constexpr LogLevel LEVEL = LogLevel::LOG_DEBUG;
+struct HTTPLogType {
+  static constexpr std::string_view NAME = "HTTP";
+  static constexpr auto LEVEL = LogLevel::LOG_DEBUG;
 
-	//! Construct the log types
-	HTTPLogType();
-
-	static LogicalType GetLogType();
+  static LogicalType GetLogType();
 };
 
-class PhysicalOperatorLogType : public LogType {
-public:
-	static constexpr const char *NAME = "PhysicalOperator";
-	static constexpr LogLevel LEVEL = LogLevel::LOG_DEBUG;
+struct PhysicalOperatorLogType {
+  static constexpr std::string_view NAME = "PhysicalOperator";
+  static constexpr auto LEVEL = LogLevel::LOG_DEBUG;
 
-	//! Construct the log type
-	PhysicalOperatorLogType();
-
-	static LogicalType GetLogType();
-
-	static std::string ConstructLogMessage(const PhysicalOperator &op, std::string_view class_p, std::string_view event,
-	                                  std::span<const std::pair<std::string_view, std::string_view>> info);
-	static std::string ConstructLogMessage(PhysicalOperatorType operator_type,
-	                                  const std::vector<std::pair<std::string, std::string>> &parameters, std::string_view class_p,
-	                                  std::string_view event,
-	                                  std::span<const std::pair<std::string_view, std::string_view>> info);
+  static LogicalType GetLogType();
+  static std::string ConstructLogMessage(
+    const PhysicalOperator& op, std::string_view source, std::string_view event,
+    std::span<const std::pair<std::string_view, std::string_view>> info);
+  static std::string ConstructLogMessage(
+    PhysicalOperatorType type,
+    std::span<const std::pair<std::string, std::string>> parameters,
+    std::string_view source, std::string_view event,
+    std::span<const std::pair<std::string_view, std::string_view>> info);
 };
 
-class MetricsLogType : public LogType {
-public:
-	static constexpr const char *NAME = "Metrics";
-	static constexpr LogLevel LEVEL = LogLevel::LOG_DEBUG;
+struct MetricsLogType {
+  static constexpr std::string_view NAME = "Metrics";
+  static constexpr auto LEVEL = LogLevel::LOG_DEBUG;
 
-	//! Construct the log type
-	MetricsLogType();
-
-	static LogicalType GetLogType();
-
-	static std::string ConstructLogMessage(std::string_view metric, const Value &value);
+  static LogicalType GetLogType();
+  static std::string ConstructLogMessage(std::string_view metric,
+                                         const Value& value);
 };
 
-class AdaptiveFilterLogType : public LogType {
-public:
-	static constexpr const char *NAME = "AdaptiveFilter";
-	static constexpr LogLevel LEVEL = LogLevel::LOG_DEBUG;
+struct AdaptiveFilterLogType {
+  static constexpr std::string_view NAME = "AdaptiveFilter";
+  static constexpr auto LEVEL = LogLevel::LOG_DEBUG;
 
-	AdaptiveFilterLogType();
-
-	static LogicalType GetLogType();
-
-	static std::string ConstructLogMessage(const char *event, std::string_view file_path, const std::vector<idx_t> &permutation,
-	                                  const std::vector<std::pair<std::string, std::string>> &info);
+  static LogicalType GetLogType();
+  static std::string ConstructLogMessage(
+    std::string_view event, std::string_view file_path,
+    std::span<const idx_t> permutation,
+    std::span<const std::pair<std::string, std::string>> info);
 };
 
-class ParquetPrefetchLogType : public LogType {
-public:
-	static constexpr const char *NAME = "ParquetPrefetch";
-	static constexpr LogLevel LEVEL = LogLevel::LOG_DEBUG;
+struct ParquetPrefetchLogType {
+  static constexpr std::string_view NAME = "ParquetPrefetch";
+  static constexpr auto LEVEL = LogLevel::LOG_DEBUG;
 
-	ParquetPrefetchLogType();
-
-	static LogicalType GetLogType();
-
-	static std::string ConstructLogMessage(std::string_view file_path, idx_t row_group_id, bool fully_filtered,
-	                                  const char *strategy, const std::vector<std::vector<std::string>> &prefetch_groups,
-	                                  const std::vector<std::string> &minimal_filters, uint64_t accepted_column_gap);
+  static LogicalType GetLogType();
+  static std::string ConstructLogMessage(
+    std::string_view file_path, idx_t row_group_id, bool fully_filtered,
+    const char* strategy, std::span<const std::vector<std::string>> groups,
+    std::span<const std::string> minimal_filters, uint64_t accepted_column_gap);
 };
 
-class AsyncTaskScheduleLogType : public LogType {
-public:
-	static constexpr const char *NAME = "AsyncTaskSchedule";
-	static constexpr LogLevel LEVEL = LogLevel::LOG_DEBUG;
+struct AsyncTaskScheduleLogType {
+  static constexpr std::string_view NAME = "AsyncTaskSchedule";
+  static constexpr auto LEVEL = LogLevel::LOG_DEBUG;
 
-	AsyncTaskScheduleLogType();
-
-	static LogicalType GetLogType();
-
-	static std::string ConstructLogMessage(std::string_view pool, idx_t task_count);
+  static LogicalType GetLogType();
+  static std::string ConstructLogMessage(std::string_view pool, idx_t tasks);
 };
 
-class ProgressVerificationLogType : public LogType {
-public:
-	static constexpr const char *NAME = "ProgressVerification";
-	static constexpr LogLevel LEVEL = LogLevel::LOG_INFO;
+struct ProgressVerificationLogType {
+  static constexpr std::string_view NAME = "ProgressVerification";
+  static constexpr auto LEVEL = LogLevel::LOG_INFO;
 
-	ProgressVerificationLogType();
-
-	static LogicalType GetLogType();
-
-	static std::string ConstructLogMessage(std::string_view invariant, std::string_view operator_name,
-	                                  std::string_view pipeline, std::string_view detail);
+  static LogicalType GetLogType();
+  static std::string ConstructLogMessage(std::string_view invariant,
+                                         std::string_view op,
+                                         std::string_view pipeline,
+                                         std::string_view detail);
 };
 
-class ExternalResourceLogType : public LogType {
-public:
-	static constexpr const char *NAME = "ExternalResource";
-	static constexpr LogLevel LEVEL = LogLevel::LOG_DEBUG;
-
-	ExternalResourceLogType();
-
-	static LogicalType GetLogType();
-
-	//! One recipe callback invocation (create/status/destroy), logged on response. `error` is empty on
-	//! success (rendered NULL); `resource_name` is empty for an anonymous resource (rendered NULL).
-	static std::string ConstructLogMessage(std::string_view resource_type, std::string_view resource_name,
-	                                  std::string_view operation, std::string_view error, const Value &extra_info);
-};
-
-} // namespace duckdb
+}  // namespace duckdb

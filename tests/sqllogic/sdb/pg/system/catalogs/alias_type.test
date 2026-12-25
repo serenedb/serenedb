@@ -1,0 +1,72 @@
+statement ok
+CREATE TYPE ca_quantity AS INTEGER;
+
+
+statement ok
+CREATE TYPE ca_tags AS TEXT[];
+
+
+statement ok
+CREATE DOMAIN ca_price AS NUMERIC(10, 2) CHECK (VALUE >= 0);
+
+
+statement ok
+CREATE TABLE ca_goods (q ca_quantity, t ca_tags, p ca_price, qs ca_quantity[]);
+
+
+query
+SELECT column_name, data_type, udt_schema, udt_name, domain_name, numeric_precision, numeric_scale
+FROM information_schema.columns WHERE table_name = 'ca_goods' ORDER BY ordinal_position;
+----
+column_name	data_type	udt_schema	udt_name	domain_name	numeric_precision	numeric_scale
+q	integer	pg_catalog	int4	ca_quantity	32	0
+t	ARRAY	pg_catalog	_text	ca_tags	NULL	NULL
+p	numeric	pg_catalog	numeric	ca_price	10	2
+qs	ARRAY	public	_ca_quantity	NULL	NULL	NULL
+
+
+query
+SELECT attname, atttypid::regtype AS type, attlen
+FROM pg_attribute WHERE attrelid = 'ca_goods'::regclass AND attnum > 0 ORDER BY attnum;
+----
+attname	type	attlen
+q	ca_quantity	4
+t	ca_tags	-1
+p	ca_price	-1
+qs	ca_quantity[]	-1
+
+
+query
+SELECT typname, typtype, typlen, typbasetype::regtype AS base, pg_basetype(oid::regtype) AS basetype
+FROM pg_type WHERE typname IN ('ca_quantity', 'ca_tags', 'ca_price') ORDER BY typname;
+----
+typname	typtype	typlen	base	basetype
+ca_price	d	-1	numeric	numeric
+ca_quantity	d	4	integer	integer
+ca_tags	d	-1	text[]	text[]
+
+
+query
+SELECT domain_name, column_name
+FROM information_schema.column_domain_usage WHERE table_name = 'ca_goods' ORDER BY column_name;
+----
+domain_name	column_name
+ca_price	p
+ca_quantity	q
+ca_tags	t
+
+
+statement ok
+DROP TABLE ca_goods;
+
+
+statement ok
+DROP DOMAIN ca_price;
+
+
+statement ok
+DROP TYPE ca_quantity;
+
+
+statement ok
+DROP TYPE ca_tags;

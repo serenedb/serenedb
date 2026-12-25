@@ -31,7 +31,7 @@ select * from t;
 ----
 a	third	sam
 
-# Explicit column list that excludes "name" exercises the insert.columns branch in CreateSetInfoForReplace.
+# Explicit column list that excludes "name".
 statement ok
 insert or replace into t(id, state) values ('a', 'fourth');
 

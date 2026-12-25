@@ -69,7 +69,7 @@ SELECT i, datepart('day', i), count(*) FROM iv GROUP BY i, datepart('day', i) OR
 # Plan-shape assertions: EXPLAIN output differs between optimized and unoptimized, so verification
 # must be off here.
 statement ok
-PRAGMA explain_output='optimized_only';
+SET explain_output='optimized_only';
 
 # ----- Negatives (Groups array must keep two entries) ---------------------
 

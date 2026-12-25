@@ -4,15 +4,14 @@
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/parser/parser.hpp"
 #include "iresearch/parser/token_iterator.hpp"
-#include "iresearch/parser/peg/matcher.hpp"
 #include "iresearch/parser/peg/compiled_grammar.hpp"
 #include "iresearch/parser/peg/tokenizer/parser_tokenizer.hpp"
 #include "iresearch/parser/sql_statement.hpp"
 
 namespace duckdb {
 
-ParseIterator::ParseIterator(ClientContext &context_p, std::string_view sql_p) : context(context_p) {
-	sql = Parser::NormalizeSQLString(sql_p, stripped);
+ParseIterator::ParseIterator(ClientContext &context_p, std::string_view sql_p) : context(context_p), sql(sql_p) {
+	Parser::VerifyUTF8(sql);
 }
 
 ParseIterator::~ParseIterator() = default;
@@ -49,10 +48,11 @@ bool ParseIterator::Peek() {
 void ParseIterator::EnsureTokenized() {
 	if (!token_iterator) {
 		// Tokenize the full input once. Subsequent Peek/HasMore calls walk through the iterator;
-		// we never re-tokenize. Tokenization is grammar-free.
+		// we never re-tokenize.
 		ParserTokenizerBehavior behavior(sql, tokens);
-		CompiledGrammar::Get(context).GetTokenizer().TokenizeInput(behavior);
-		token_iterator = std::make_unique<TokenIterator>(TokenIterator::FromTokenizer(tokens));
+		auto &tokenizer = CompiledGrammar::Get(context).GetTokenizer();
+		tokenizer.TokenizeInput(behavior);
+		token_iterator = std::make_unique<TokenIterator>(tokens, tokenizer.literal_table);
 	}
 }
 
@@ -65,8 +65,7 @@ bool ParseIterator::HasMore() {
 		return false;
 	}
 	EnsureTokenized();
-	TokenIterator lookahead(*token_iterator);
-	return lookahead.HasMoreStatements();
+	return !token_iterator->AtEnd();
 }
 
 std::unique_ptr<SQLStatement> ParseIterator::GetStatement() {

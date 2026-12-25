@@ -14,6 +14,7 @@
 #include "iresearch/function/cast_rules.hpp"
 #include "iresearch/function/macro_function.hpp"
 #include "iresearch/function/type_constructor.hpp"
+#include "iresearch/main/query_result.hpp"
 #include "iresearch/planner/expression/bound_aggregate_expression.hpp"
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
@@ -22,6 +23,7 @@
 #include "iresearch/planner/expression_binder.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/binder.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/string_distance.hpp"
 
 #include <absl/base/attributes.h>
@@ -602,11 +604,20 @@ optional_idx FunctionBinder::BindFunctionFromArguments(const Identifier &name, c
 	// Check if there is any overload that supports implicit argument names.
 	if (AnyOverloadSupportsImplicitArgumentNames(functions)) {
 		// If so, we can attempt to salvage the call by implicitly naming the positional arguments and retrying again
-		for (auto &[name, expr] : arguments) {
-			if (name.empty()) {
+		std::vector<bool> renamable(arguments.size());
+		irs::containers::FlatHashSet<std::string_view> spelled;
+		for (idx_t i = 0; i < arguments.size(); i++) {
+			auto &[name, expr] = arguments[i];
+			const bool implicit = name.empty();
+			if (implicit) {
 				name = expr->GetAlias();
 			}
+			renamable[i] = spelled.insert(name.GetIdentifierName()).second && implicit && !name.empty();
 		}
+		QueryResult::DeduplicateNames(
+		    arguments.size(), [&](idx_t i) -> const std::string & { return arguments[i].first.GetIdentifierName(); },
+		    [&](idx_t i, std::string &&unique_name) { arguments[i].first = Identifier(std::move(unique_name)); },
+		    [&](idx_t i) { return renamable[i]; }, ":");
 
 		positional.clear();
 		named.clear();

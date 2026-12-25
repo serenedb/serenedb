@@ -19,7 +19,7 @@ ccache asks from the caches of the --peers, our other machines, which this one l
 own; or, on an AWS machine, from S3, with the role of the machine. Every machine takes the same
 --peers: its own address is left out. With neither, the machine keeps to its own cache, as one
 on another network should. Without --max-size the cache takes what leaves 200 GB of the disk
-free, between 100 and 500 GB.
+free, between 100 and 200 GB.
 Prints what it would do; --yes does it.
 EOF
 }
@@ -87,7 +87,7 @@ others() {
 		fi
 	done
 }
-mapfile -t peers < <(others)
+mapfile -t peers < <(others | awk '!seen[$0]++')
 
 if [[ -z "$size" ]]; then
 	disk=$CCACHE_CACHE
@@ -99,7 +99,7 @@ if [[ -z "$size" ]]; then
 	all=$((free + ${used:-0} / 1024 / 1024))
 	size=$((all - 200))
 	least=$((all / 2 < 100 ? all / 2 : 100))
-	size=$((size < least ? least : size > 500 ? 500 : size))GiB
+	size=$((size < least ? least : size > 200 ? 200 : size))GiB
 fi
 
 echo "== ccache"

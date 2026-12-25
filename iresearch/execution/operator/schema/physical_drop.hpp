@@ -27,6 +27,8 @@ public:
 	std::unique_ptr<DropInfo> info;
 
 public:
+	static void DeallocateAll(ClientContext &context);
+
 	// Source interface
 	SourceResultType GetDataInternal(ExecutionContext &context, DataChunk &chunk,
 	                                 OperatorSourceInput &input) const override;

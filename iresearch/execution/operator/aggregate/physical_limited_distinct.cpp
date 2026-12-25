@@ -51,8 +51,8 @@ struct LimitedDistinctGlobalSinkState : public GlobalSinkState {
 		                                          aggregate_objects);
 	}
 
-	std::unique_ptr<GroupedAggregateHashTable> ht;
 	std::atomic<bool> limit_reached;
+	std::unique_ptr<GroupedAggregateHashTable> ht;
 	absl::Mutex combine_lock;
 };
 
@@ -187,7 +187,7 @@ std::unique_ptr<GlobalSourceState> PhysicalLimitedDistinct::GetGlobalSourceState
 ProgressData PhysicalLimitedDistinct::GetProgress(ClientContext &context, GlobalSourceState &gstate) const {
 	auto &state = gstate.Cast<LimitedDistinctGlobalSourceState>();
 	ProgressData progress;
-	progress.total = double(MaxValue<idx_t>(state.total_rows, 1));
+	progress.total = double(std::max<idx_t>(state.total_rows, 1));
 	progress.done = state.total_rows == 0 ? 1.0 : double(state.rows_scanned.load(std::memory_order_relaxed));
 	return progress;
 }

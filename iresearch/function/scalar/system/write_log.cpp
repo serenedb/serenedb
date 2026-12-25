@@ -4,7 +4,6 @@
 #include "iresearch/main/client_data.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/logging/log_manager.hpp"
-#include "utf8proc.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/common/sql_identifier.hpp"
 
@@ -179,6 +178,7 @@ ScalarFunctionSet WriteLogFun::GetFunctions() {
 	fun.GetSignature().AddKwargs("kwargs", LogicalType::ANY);
 	fun.GetProperties().SetRequiresExpressionNames(true);
 	fun.SetUnbindCallback(WriteLogUnbind);
+	fun.SetFallible();
 	fun.required_capability = RoleCapability::Superuser;
 	set.AddFunction(std::move(fun));
 

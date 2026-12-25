@@ -33,6 +33,7 @@ public:
 
 private:
 	void ReapSpares();
+	bool Rest(TaskScheduler &scheduler, TaskSchedulerSpare &spare);
 	void StopSpares(TaskScheduler &scheduler);
 
 	DatabaseInstance &db;
@@ -47,6 +48,7 @@ private:
 	absl::Mutex spare_lock;
 	std::atomic<bool> spares_stopped {false};
 	std::vector<std::unique_ptr<TaskSchedulerSpare>> spares;
+	std::vector<TaskSchedulerSpare *> resting;
 };
 
 }; // namespace duckdb

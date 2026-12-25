@@ -52,8 +52,6 @@ struct LeafHits {
 template<typename Leaf, size_t N = 0>
 class PrunedLeaves {
  public:
-  using LeafType = Leaf;
-
   template<typename Init>
   PrunedLeaves(ColumnArgsFetcher& fetcher, size_t size, Init&& init)
     : _fetcher{fetcher},

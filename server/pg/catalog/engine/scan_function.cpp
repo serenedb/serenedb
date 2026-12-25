@@ -21,8 +21,8 @@
 #include "pg/catalog/engine/scan_function.h"
 
 #include <algorithm>
+#include <iresearch/function/built_in_functions.hpp>
 #include <iresearch/main/database_manager.hpp>
-#include <iresearch/main/extension/extension_loader.hpp>
 #include <iresearch/parser/parsed_data/create_table_function_info.hpp>
 #include <iresearch/planner/expression/bound_columnref_expression.hpp>
 #include <iresearch/planner/expression_iterator.hpp>
@@ -31,6 +31,7 @@
 #include <iresearch/storage/statistics/base_statistics.hpp>
 #include <iresearch/storage/statistics/node_statistics.hpp>
 #include <iresearch/storage/statistics/numeric_stats.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 
 #include "catalog/entry/system_table.h"
@@ -186,6 +187,8 @@ std::unique_ptr<duckdb::FunctionData> SystemFunctionBind(
   std::vector<duckdb::LogicalType>& types,
   std::vector<duckdb::Identifier>& names) {
   const auto& table = input.info->Cast<SystemFunctionInfo>().table;
+  irs::containers::ReserveMore(types, table.Columns().LogicalColumnCount());
+  irs::containers::ReserveMore(names, table.Columns().LogicalColumnCount());
   for (const auto& column : table.Columns().Logical()) {
     types.emplace_back(column.Type());
     names.emplace_back(column.Name());
@@ -210,9 +213,8 @@ duckdb::TableFunction BindSystemTableScan(
 }
 
 void RegisterSystemTableScanFunction(duckdb::DatabaseInstance& db) {
-  duckdb::ExtensionLoader loader{db, "serenedb"};
-  loader.RegisterFunction(
-    SystemEntryScanFunction({nullptr, &SystemTableNoScan}));
+  duckdb::BuiltinFunctions loader{db};
+  loader.AddFunction(SystemEntryScanFunction({nullptr, &SystemTableNoScan}));
   for (const auto* table : SystemTableFunctions()) {
     auto function = SystemScanFunction(duckdb::Identifier{table->Sql().name},
                                        table->Functions());
@@ -224,7 +226,7 @@ void RegisterSystemTableScanFunction(duckdb::DatabaseInstance& db) {
     duckdb::CreateTableFunctionInfo info{std::move(function)};
     info.SetSchema(duckdb::Identifier{table->Sql().schema});
     info.on_conflict = duckdb::OnCreateConflict::REPLACE_ON_CONFLICT;
-    loader.RegisterFunction(std::move(info));
+    loader.AddFunction(std::move(info));
   }
 }
 

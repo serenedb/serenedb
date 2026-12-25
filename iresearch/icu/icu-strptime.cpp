@@ -17,7 +17,7 @@
 #include "iresearch/icu/icu-scalar-fast.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/function/cast/default_casts.hpp"
-#include "iresearch/main/extension/extension_loader.hpp"
+#include "iresearch/function/built_in_functions.hpp"
 
 namespace duckdb {
 
@@ -293,6 +293,7 @@ struct ICUStrptime : public ICUDateFunc {
 				throw InvalidInputException("strptime format list must not be empty");
 			}
 			std::vector<StrpTimeFormat> formats;
+			formats.reserve(children.size());
 			for (const auto &child : children) {
 				format_string = child.ToString();
 				format.format_specifier = format_string;
@@ -325,7 +326,7 @@ struct ICUStrptime : public ICUDateFunc {
 		return bound_function.GetBindCallback()(new_input);
 	}
 
-	static void TailPatch(const Identifier &name, ExtensionLoader &loader, const std::vector<LogicalType> &types) {
+	static void TailPatch(const Identifier &name, BuiltinFunctions &loader, const std::vector<LogicalType> &types) {
 		// Find the old function
 		auto &scalar_function = loader.GetFunction(name);
 		auto &functions = scalar_function.functions.functions;
@@ -360,7 +361,7 @@ struct ICUStrptime : public ICUDateFunc {
 		functions[best_index.GetIndex()] = std::move(patched);
 	}
 
-	static void AddBinaryTimestampFunction(const Identifier &name, ExtensionLoader &loader) {
+	static void AddBinaryTimestampFunction(const Identifier &name, BuiltinFunctions &loader) {
 		std::vector<LogicalType> types {LogicalType::VARCHAR, LogicalType::VARCHAR};
 		TailPatch(name, loader, types);
 
@@ -511,10 +512,10 @@ struct ICUStrptime : public ICUDateFunc {
 		}
 	}
 
-	static void AddCasts(ExtensionLoader &loader) {
-		loader.RegisterCastFunction(LogicalType::VARCHAR, LogicalType::TIMESTAMP_TZ, BindCastFromVarchar);
-		loader.RegisterCastFunction(LogicalType::VARCHAR, LogicalType::TIMESTAMP_TZ_NS, BindCastFromVarchar);
-		loader.RegisterCastFunction(LogicalType::VARCHAR, LogicalType::TIME_TZ, BindCastFromVarchar);
+	static void AddCasts(BuiltinFunctions &loader) {
+		loader.AddCastFunction(LogicalType::VARCHAR, LogicalType::TIMESTAMP_TZ, BindCastFromVarchar);
+		loader.AddCastFunction(LogicalType::VARCHAR, LogicalType::TIMESTAMP_TZ_NS, BindCastFromVarchar);
+		loader.AddCastFunction(LogicalType::VARCHAR, LogicalType::TIME_TZ, BindCastFromVarchar);
 	}
 };
 
@@ -638,7 +639,7 @@ struct ICUStrftime : public ICUDateFunc {
 		}
 	}
 
-	static void AddBinaryTimestampFunction(const Identifier &name, ExtensionLoader &loader) {
+	static void AddBinaryTimestampFunction(const Identifier &name, BuiltinFunctions &loader) {
 		ScalarFunctionSet set {name};
 		ScalarFunction tstz_fun({}, LogicalType::VARCHAR, ICUStrftimeFunction<timestamp_tz_t>, Bind);
 		tstz_fun.GetSignature()
@@ -654,7 +655,7 @@ struct ICUStrftime : public ICUDateFunc {
 		set.AddFunction(tstz_ns_fun);
 		// throws for unsupported format specifiers
 		set.SetFallible();
-		loader.RegisterFunction(set);
+		loader.AddFunction(set);
 	}
 
 	template <typename T>
@@ -691,9 +692,9 @@ struct ICUStrftime : public ICUDateFunc {
 		}
 	}
 
-	static void AddCasts(ExtensionLoader &loader) {
-		loader.RegisterCastFunction(LogicalType::TIMESTAMP_TZ, LogicalType::VARCHAR, BindCastToVarchar);
-		loader.RegisterCastFunction(LogicalType::TIMESTAMP_TZ_NS, LogicalType::VARCHAR, BindCastToVarchar);
+	static void AddCasts(BuiltinFunctions &loader) {
+		loader.AddCastFunction(LogicalType::TIMESTAMP_TZ, LogicalType::VARCHAR, BindCastToVarchar);
+		loader.AddCastFunction(LogicalType::TIMESTAMP_TZ_NS, LogicalType::VARCHAR, BindCastToVarchar);
 	}
 };
 
@@ -751,7 +752,7 @@ int64_t TimestampTzZone::OffsetMicros(int64_t instant) const {
 	return int64_t(raw + dst) * Interval::MICROS_PER_MSEC;
 }
 
-void RegisterICUStrptimeFunctions(ExtensionLoader &loader) {
+void RegisterICUStrptimeFunctions(BuiltinFunctions &loader) {
 	ICUStrptime::AddBinaryTimestampFunction("strptime", loader);
 	ICUStrptime::AddBinaryTimestampFunction("try_strptime", loader);
 

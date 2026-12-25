@@ -272,6 +272,8 @@ struct RepeatedAverageState {
 
 template <class STATEOP, class ADDOP>
 struct BaseSumOperation {
+	static constexpr bool PLAIN_STATE = true;
+
 	template <class STATE, class OP>
 	static void Combine(const STATE &source, STATE &target, AggregateInputData &aggr_input_data) {
 		STATEOP::template Combine<STATE>(source, target, aggr_input_data);

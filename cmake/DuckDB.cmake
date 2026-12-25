@@ -1,6 +1,3 @@
-set(SDB_DUCKDB_SOURCE_ID 2de0de8856)
-set(SDB_DUCKDB_VERSION v2.1.0-dev1)
-
 function(enable_unity_build name sources_var)
     set(sources ${${sources_var}})
     set(unity ${CMAKE_CURRENT_BINARY_DIR}/ub_${name}.cpp)

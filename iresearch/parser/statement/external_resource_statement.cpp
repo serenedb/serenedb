@@ -13,7 +13,7 @@ ExternalResourceStatement::ExternalResourceStatement(ExternalResourceOperation o
 }
 
 ExternalResourceStatement::ExternalResourceStatement(const ExternalResourceStatement &other)
-    : SQLStatement(other), operation(other.operation), type(other.type), name(other.name), all(other.all) {
+    : SQLStatement(other), operation(other.operation), all(other.all), type(other.type), name(other.name) {
 	if (other.handle) {
 		handle = other.handle->Copy();
 	}

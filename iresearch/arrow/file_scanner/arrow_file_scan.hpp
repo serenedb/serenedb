@@ -95,6 +95,7 @@ private:
 	optional_idx file_row_number;
 	std::shared_ptr<ArrowIpcDictionaries> dictionaries;
 	absl::Mutex dictionary_lock;
+	absl::Mutex reader_lock;
 	std::vector<ArrowIpcBlock> blocks;
 	std::vector<ArrowIpcBlock> dictionary_blocks;
 	std::vector<idx_t> block_lengths;

@@ -135,7 +135,8 @@ optional_ptr<CatalogEntry> PostgresTypeSet::CreateCompositeType(PostgresTransact
 	info.SetTypeName(Identifier(result.GetString(start_row, 2)));
 
 	child_list_t<LogicalType> child_types;
-	auto type_config = PostgresTypeConfig::FromContext(transaction.GetContext());
+	child_types.reserve(end_row - start_row);
+	postgres_type.children.reserve(end_row - start_row);
 	for (idx_t row = start_row; row < end_row; row++) {
 		auto type_name = result.GetString(row, 3);
 		PostgresTypeData type_data;
@@ -150,7 +151,7 @@ optional_ptr<CatalogEntry> PostgresTypeSet::CreateCompositeType(PostgresTransact
 		PostgresType child_type;
 		child_types.push_back(
 		    std::make_pair(Identifier(type_name),
-		              PostgresUtils::TypeToLogicalType(&transaction, &schema, type_config, type_data, child_type)));
+		              PostgresUtils::TypeToLogicalType(&transaction, &schema, type_data, child_type)));
 		postgres_type.children.push_back(std::move(child_type));
 	}
 	info.type = LogicalType::STRUCT(std::move(child_types)).WithAlias(info.GetTypeName().GetIdentifierName());
@@ -231,11 +232,13 @@ std::string GetCreateTypeSQL(CreateTypeInfo &info) {
 optional_ptr<CatalogEntry> PostgresTypeSet::CreateType(PostgresTransaction &transaction, CreateTypeInfo &info) {
 	auto &conn = transaction.GetConnection();
 
+	info.type = PostgresUtils::ToPostgresType(info.type);
 	auto create_sql = GetCreateTypeSQL(info);
 	conn.Execute(transaction.GetContext(), create_sql);
 	info.type = info.type.WithAlias(info.GetTypeName().GetIdentifierName());
 	auto pg_type = PostgresUtils::CreateEmptyPostgresType(info.type);
 	auto type_entry = std::make_shared<PostgresTypeEntry>(catalog, schema, info, pg_type);
+	transaction.StageCatalogChange(*this);
 	return CreateEntry(transaction, std::move(type_entry));
 }
 

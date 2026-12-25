@@ -189,7 +189,7 @@ auto LTTBFinalize(Vector &vec, AggregateFinalizeInputData &data, Vector &result,
 
 	// Figure out the largest list size
 	for (idx_t state_idx = 0; state_idx < count; state_idx++) {
-		max_v = MaxValue(max_v, states[state_idx].GetValue()->linked_list.total_capacity);
+		max_v = std::max(max_v, states[state_idx].GetValue()->linked_list.total_capacity);
 	}
 
 	SelectionVector sel;
@@ -207,7 +207,7 @@ auto LTTBFinalize(Vector &vec, AggregateFinalizeInputData &data, Vector &result,
 	}
 
 	// Reusable vector for materializing each groups points, sized up-front to the largest group.
-	Vector points(struct_type, MaxValue<idx_t>(max_v, 1));
+	Vector points(struct_type, std::max<idx_t>(max_v, 1));
 
 	// Now do the selection for each list
 	for (idx_t state_idx = 0; state_idx < count; state_idx++) {
@@ -282,11 +282,11 @@ auto LTTBFinalize(Vector &vec, AggregateFinalizeInputData &data, Vector &result,
 
 			// Range of points in the next bucket
 			const auto next_beg = bucket_index(i);
-			const auto next_end = MinValue(bucket_index(i + 1), v);
+			const auto next_end = std::min(bucket_index(i + 1), v);
 
 			// Range of points in the current bucket
 			const auto curr_beg = bucket_index(i - 1);
-			const auto curr_end = MinValue(bucket_index(i), v);
+			const auto curr_end = std::min(bucket_index(i), v);
 
 			// Average point in the next bucket (never empty: v > n implies width > 1)
 			D_ASSERT(next_end > next_beg);

@@ -1,5 +1,6 @@
 #include "iresearch/iceberg/planning/metadata_io/deletes/iceberg_deletes_file_reader.hpp"
 
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/catalog/catalog_entry/table_function_catalog_entry.hpp"
 #include "iresearch/catalog/catalog_entry/schema_catalog_entry.hpp"
 #include "iresearch/catalog/catalog.hpp"
@@ -99,6 +100,8 @@ bool IcebergDeleteFileReader::Bind(MultiFileOptions &options, MultiFileList &fil
 		throw InternalException("Iceberg delete scan requires a global schema");
 	}
 
+	irs::containers::ReserveMore(names, scan_info.schema.size());
+	irs::containers::ReserveMore(return_types, scan_info.schema.size());
 	for (auto &column : scan_info.schema) {
 		return_types.push_back(column.type);
 		names.push_back(column.name);

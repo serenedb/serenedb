@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3048
 # description: Explicitly signed interval fields, as PostgreSQL prints intervals whose fields differ in sign
 
 query
@@ -25,13 +24,15 @@ SELECT '1 year -2 mons +3 days'::INTERVAL = INTERVAL '10 mons 3 days'
 ?column?
 t
 
+# serened words this error as DuckDB does
 statement error
 SELECT '+-1 day'::INTERVAL
 ----
-db error: ERROR: invalid input syntax for type interval: "+-1 day"
+<REGEX>:.*(invalid input syntax for type interval: "\+-1 day"|Could not convert string '\+-1 day' to INTERVAL).*
 
 
+# as above
 statement error
 SELECT '1 day +'::INTERVAL
 ----
-db error: ERROR: invalid input syntax for type interval: "1 day +"
+<REGEX>:.*(invalid input syntax for type interval: "1 day \+"|Could not convert string '1 day \+' to INTERVAL).*

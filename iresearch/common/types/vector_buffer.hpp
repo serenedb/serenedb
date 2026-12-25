@@ -85,6 +85,16 @@ private:
 	std::shared_ptr<T> data;
 };
 
+template <class T>
+class OwnedDataHolder : public AuxiliaryDataHolder {
+public:
+	explicit OwnedDataHolder(T &&data_p) : data(std::move(data_p)) {
+	}
+
+private:
+	T data;
+};
+
 //! The VectorBuffer is a class used by the vector to hold its data
 class VectorBuffer : public std::enable_shared_from_this<VectorBuffer> {
 public:
@@ -130,10 +140,6 @@ public:
 	}
 	virtual void ClearAuxiliaryData() {
 		auxiliary_data.reset();
-	}
-
-	virtual optional_ptr<Allocator> GetAllocator() const {
-		return nullptr;
 	}
 
 	static buffer_ptr<VectorBuffer> CreateStandardVector(PhysicalType type,

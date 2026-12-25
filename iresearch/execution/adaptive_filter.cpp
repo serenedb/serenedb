@@ -17,8 +17,8 @@
 namespace duckdb {
 
 AdaptiveFilter::AdaptiveFilter(const Expression &expr, FilterReorder reorder_p)
-    : disable_permutations(reorder_p == FilterReorder::NEVER), reorder(reorder_p), observe_interval(10),
-      execute_interval(20), warmup(true) {
+    : disable_permutations(reorder_p == FilterReorder::NEVER), reorder(reorder_p), warmup(true), observe_interval(10),
+      execute_interval(20) {
 	auto &conj_expr = expr.Cast<BoundConjunctionExpression>();
 	D_ASSERT(conj_expr.GetChildren().size() > 1);
 	for (idx_t idx = 0; idx < conj_expr.GetChildren().size(); idx++) {
@@ -35,7 +35,7 @@ AdaptiveFilter::AdaptiveFilter(const Expression &expr, FilterReorder reorder_p)
 }
 
 AdaptiveFilter::AdaptiveFilter(const TableFilterSet &table_filters, std::vector<idx_t> filter_global_pos_p)
-    : observe_interval(10), execute_interval(20), warmup(true) {
+    : warmup(true), observe_interval(10), execute_interval(20) {
 	permutation = ExpressionHeuristics::GetInitialOrder(table_filters);
 	for (auto &entry : table_filters) {
 		auto &expr_filter = ExpressionFilter::GetExpressionFilter(entry.Filter(), "AdaptiveFilter");
@@ -51,7 +51,7 @@ AdaptiveFilter::AdaptiveFilter(const TableFilterSet &table_filters, std::vector<
 	right_random_border = 100 * (table_filters.FilterCount() - 1);
 }
 
-AdaptiveFilter::AdaptiveFilter(idx_t filter_count) : observe_interval(10), execute_interval(20), warmup(true) {
+AdaptiveFilter::AdaptiveFilter(idx_t filter_count) : warmup(true), observe_interval(10), execute_interval(20) {
 	D_ASSERT(filter_count > 1);
 	for (idx_t idx = 0; idx < filter_count; idx++) {
 		permutation.push_back(idx);
@@ -62,7 +62,7 @@ AdaptiveFilter::AdaptiveFilter(idx_t filter_count) : observe_interval(10), execu
 	right_random_border = 100 * (filter_count - 1);
 }
 
-bool AdaptiveFilter::Remap(const TableFilterSet &new_filters, std::vector<idx_t> new_ids) {
+bool AdaptiveFilter::Remap(const TableFilterSet &new_filters, const std::vector<idx_t> &new_ids) {
 	if (new_ids.size() != filter_global_pos.size() || new_ids.size() != new_filters.FilterCount()) {
 		// missing filter cant remap
 		return false;
@@ -82,31 +82,28 @@ bool AdaptiveFilter::Remap(const TableFilterSet &new_filters, std::vector<idx_t>
 	for (auto &p : permutation) {
 		p = old_to_new[p];
 	}
-	filter_global_pos = std::move(new_ids);
+	filter_global_pos = new_ids;
 	right_random_border = 100 * (new_filters.FilterCount() - 1);
 	return true;
 }
 
-void AdaptiveFilter::SetLogger(std::shared_ptr<Logger> logger_p, std::string file_path, AdaptiveFilterSource source,
-                               const std::vector<idx_t> &filter_identities) {
+void AdaptiveFilter::SetLogger(std::shared_ptr<Logger> logger_p, std::string file_path, AdaptiveFilterSource source) {
 	logger = std::move(logger_p);
 	log_file_path = std::move(file_path);
 	if (!logger) {
 		return;
 	}
-	DUCKDB_LOG(logger, AdaptiveFilterLogType, "INIT", log_file_path, permutation,
-	           BuildInitInfo(source, filter_identities));
+	DUCKDB_LOG(logger, AdaptiveFilterLogType, "INIT", log_file_path, permutation, BuildInitInfo(source));
 }
 
-std::vector<std::pair<std::string, std::string>> AdaptiveFilter::BuildInitInfo(AdaptiveFilterSource source,
-                                                           const std::vector<idx_t> &filter_identities) const {
+std::vector<std::pair<std::string, std::string>> AdaptiveFilter::BuildInitInfo(AdaptiveFilterSource source) const {
 	std::vector<std::pair<std::string, std::string>> info;
 	info.emplace_back("source", magic_enum::enum_name(source));
-	if (!filter_identities.empty() && filter_identities.size() == permutation.size()) {
+	if (!filter_global_pos.empty()) {
 		info.emplace_back("columns", absl::StrCat("[",
 		                                          absl::StrJoin(permutation, ", ",
 		                                                        [&](std::string *out, idx_t p) {
-			                                                        absl::StrAppend(out, filter_identities[p]);
+			                                                        absl::StrAppend(out, filter_global_pos[p]);
 		                                                        }),
 		                                          "]"));
 	}
@@ -151,8 +148,9 @@ void AdaptiveFilter::AdaptRuntimeStatistics(double duration) {
 
 	D_ASSERT(!disable_permutations);
 	if (!warmup) {
-		// the last swap was observed
-		if (observe && iteration_count == observe_interval) {
+		// Stop once the trial cannot beat the previous mean, even if its remaining chunks were free.
+		if (observe &&
+		    (iteration_count == observe_interval || runtime_sum >= prev_mean * static_cast<double>(observe_interval))) {
 			// keep swap if runtime decreased, else reverse swap
 			auto trial_mean = runtime_sum / static_cast<double>(iteration_count);
 			const char *action;

@@ -261,8 +261,6 @@ struct EntryScan {
 std::shared_ptr<DecodedDictionary> CachedDictionary(
   const ReadContext::CacheSlot& slot);
 
-bool HasRoom(const ReadContext::CacheSlot& slot, uint64_t bytes);
-
 Header SegmentHeader(duckdb::const_data_ptr_t base,
                      const ColumnSegment& segment, Shape shape,
                      ByteCodec codec);
@@ -338,6 +336,37 @@ struct HeapReference {
 
 void ReferenceOnce(HeapReference& reference, const duckdb::Vector& source,
                    duckdb::Vector& result);
+
+inline constexpr uint64_t kFrameSlack = 64;
+
+struct FrameBytes {
+  explicit FrameBytes(uint32_t size)
+    : data{std::make_unique_for_overwrite<char[]>(size + kFrameSlack)},
+      size{size} {}
+
+  std::unique_ptr<char[]> data;
+  uint32_t size;
+};
+
+struct FrameReference final : duckdb::AuxiliaryDataHolder {
+  explicit FrameReference(std::shared_ptr<const FrameBytes> frame) noexcept
+    : frame{std::move(frame)} {}
+
+  duckdb::idx_t GetAllocationSize() const final { return frame->size; }
+  bool CertifiesImmutablePayloads() const final { return true; }
+
+  std::shared_ptr<const FrameBytes> frame;
+};
+
+struct FrameLink {
+  std::weak_ptr<duckdb::AuxiliaryDataSet> target_weak;
+  const duckdb::AuxiliaryDataSet* target = nullptr;
+  const FrameBytes* frame = nullptr;
+};
+
+void ReferenceFrame(FrameLink& link,
+                    const std::shared_ptr<const FrameBytes>& frame,
+                    duckdb::Vector& result);
 
 void EmitDecoded(const DecodedDictionary& decoded,
                  std::span<const EntryAt> order, duckdb::Vector& result,

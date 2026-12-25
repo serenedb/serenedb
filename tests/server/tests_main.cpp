@@ -21,8 +21,8 @@
 #include <gtest/gtest.h>
 
 #include <cstdlib>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/command.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
 
 #include "app/embedded.h"
 #include "engine_context.h"
@@ -43,7 +43,7 @@ int RunTests(int argc, char** argv) {
     return EXIT_FAILURE;
   }
   app::StartEmbedded(true);
-  auto connection = irs::DuckDBEngine::Instance().CreateConnection();
+  auto connection = irs::Runtime::Get().CreateConnection();
   gEngineConnection = connection.get();
   const int rc = RUN_ALL_TESTS();
   gEngineConnection = nullptr;

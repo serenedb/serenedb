@@ -1,8 +1,9 @@
 ---
 redirect_from:
     - /docs/sql/indexes/inverted/vector-search
-title: Vector Search
-description: "Run nearest-neighbor search on FLOAT[N] embeddings with an IVF or HNSW index. Query by distance with <-> or <=>, filter with WHERE, and choose a quantization."
+title: "Vector search: IVF and HNSW indexes in SQL"
+sidebar_label: Vector Search
+description: "Nearest-neighbor search on FLOAT[N] embeddings with an IVF or HNSW index: query by distance with <-> or <=>, filter with WHERE, pick a quantization."
 sidebar_position: 7
 split: headings
 ---
@@ -12,13 +13,15 @@ import DocCallout from "@site/src/components/DocCallout";
 
 The [inverted index](./index.md) also indexes **vector embeddings** for approximate nearest neighbor (ANN) search. This powers semantic search, recommendations and other similarity workloads over `FLOAT` vectors. Two index kinds are available: **IVF** (`ivf (...)`), which partitions the vectors into clusters, and **[HNSW](#hnsw)** (`hnsw (...)`), which links them into a navigable graph.
 
-IVF groups the vectors of each index segment into clusters, sized by the `sdb_ivf_posting_size` setting (1024 vectors by default, read when the index is created), so the number of clusters follows the segment's row count. A query first identifies the clusters closest to the query vector, then computes distances only within those, so a search touches a small fraction of the vectors instead of scanning them all. That is what makes it *approximate* -- it trades a little recall for a large speed-up, and the number of clusters scanned, set by the [`sdb_ivf_search_nprobe`](./visibility-and-maintenance.md#session-settings) session setting, tunes that trade-off. Optional quantization (`quant`) compresses each stored vector to shrink the index further, at some additional recall cost that can be recovered by reranking.
-
 If you are evaluating SereneDB as a [vector search database](https://serenedb.com/use-cases/vector-search-database), start there; this page is the reference for creating and querying the index. To choose between HNSW and IVF and their options, with measured recall, speed and size, see [Tune Vector Search](./vector-tuning.md).
 
-## Creating a vector index
+<a id="creating-a-vector-index"></a>
 
-A vector column uses the `ivf (...)` or [`hnsw (...)`](#hnsw) operator class, once per index: listing the column a second time with either fails. The column must be a fixed-size `FLOAT` array (`FLOAT[N]`) -- every row shares the same dimension `N`:
+## IVF {#ivf}
+
+IVF groups the vectors of each index segment into clusters, sized by the `sdb_ivf_posting_size` setting (1024 vectors by default, read when the index is created), so the number of clusters follows the segment's row count. A query first identifies the clusters closest to the query vector, then computes distances only within those, so a search touches a small fraction of the vectors instead of scanning them all. That is what makes it *approximate* -- it trades a little recall for a large speed-up, and the number of clusters scanned, set by the [`sdb_ivf_search_nprobe`](./visibility-and-maintenance.md#session-settings) session setting, tunes that trade-off. Optional quantization (`quant`) compresses each stored vector to shrink the index further, at some additional recall cost that can be recovered by reranking.
+
+A vector column uses the `ivf (...)` or [`hnsw (...)`](#hnsw) operator class, once per index: listing the column a second time with either fails. The column must be a fixed-size `FLOAT` array (`FLOAT[N]`) -- every row shares the same dimension `N`. The statements below create the `vectors` table, its `l2_index` and the four rows the queries in [Querying a vector index](#querying-a-vector-index) read:
 
 <SqlLogicTest id="search/vector-search/example_001" />
 
@@ -33,6 +36,8 @@ For `ivf`, the `metric` is required. Everything else is optional: no option size
 | `nb_bits` | Bits per dimension for `quant = 'tq'`: a whole number from `1` to `5`, or `1.5`. Default `3`. For `quant = 'bq'`: `1`, `1.5` or `2`, default `1`. For `quant = 'osq'`: `1`, `2`, `4`, `7` or `8`, default `1` |
 | `query_bits` | How the query is encoded. For `quant = 'bq'`: `1` compares it bit for bit with the stored codes, `4` and `8` keep it as 4- or 8-bit integers for a finer estimate; default `1`. For `quant = 'osq'`: `4` (the default) or `8` when `nb_bits` is at most `4`, otherwise the same as `nb_bits` |
 | `compression` | Whether the stored vectors are compressed. Default `true`; `false` stores them uncompressed, which searches faster and takes more disk |
+
+## Querying a vector index
 
 There are two ways to query a vector index: **k-nearest-neighbor** search (the closest `k` vectors) and **range** search (every vector within a distance threshold).
 
@@ -50,7 +55,7 @@ SELECT id FROM index_name ORDER BY emb <-> $query_vector LIMIT k;
 
 [`ts_explain`](../reference/sql/functions/search/scoring.md#ts_explain-vector) shows how a returned row's distance was computed and how the search found it.
 
-The named distance functions [`l2_distance`](../reference/sql/functions/vector.md), `cosine_distance`, `l1_distance` and `negative_inner_product` are equivalent to the matching operator and can be used explicitly:
+The named distance functions [`l2_distance`](../reference/sql/functions/vector.md), `cosine_distance`, `l1_distance` and `negative_inner_product` are equivalent to the matching operator and can be used explicitly. This example builds its own `cos_index` with the `cosine` metric:
 
 <SqlLogicTest id="search/vector-search/example_003" />
 
@@ -124,11 +129,13 @@ A quantized score is an *estimate*. [`sdb_ann_rescore_width`](./visibility-and-m
 - A larger value re-scores more candidates and misses fewer: a neighbour sitting exactly at the `k`-th score is missed with the probability that a normal error exceeds that many standard deviations, about 2% at `2` and 0.1% at `3`. Neighbours further above the `k`-th score are missed less often. These rates hold where a code's error estimate is close; for `bq` it is loose, and its default width found 0.84 and 0.77 of the 10 nearest rows on the [test data](./vector-tuning.md#rescoring) of an `hnsw` index, 0.98 at a width of `10`.
 - It does not widen the search: [`sdb_hnsw_ef_search`](./visibility-and-maintenance.md#session-settings) and [`sdb_ivf_search_nprobe`](./visibility-and-maintenance.md#session-settings) decide which candidates there are to re-score.
 
-## HNSW {#hnsw}
+## HNSW index: create and tune it {#hnsw}
 
-`hnsw (...)` builds a **navigable small-world graph** instead of coarse clusters. Every vector is a node; each node keeps up to `m` neighbours per layer (`2m` on the bottom one), and a query descends the layers greedily, keeping a beam of the `sdb_hnsw_ef_search` best candidates it has seen. Where IVF narrows the search by *partitioning* the vectors, HNSW narrows it by *navigating* between them, which is usually the better trade at high recall. It takes the same `metric` and is queried the same way, with the distance operator that matches the metric:
+`hnsw (...)` builds a **navigable small-world graph** instead of coarse clusters. Every vector is a node; each node keeps up to `m` neighbours per layer (`2m` on the bottom one), and a query descends the layers greedily, keeping a beam of the `sdb_hnsw_ef_search` best candidates it has seen. Where IVF narrows the search by *partitioning* the vectors, HNSW narrows it by *navigating* between them, which is usually the better trade at high recall. It takes the same `metric` and is queried the same way, with the distance operator that matches the metric. This index sets `m` and `ef_construction` to their defaults, and the query returns the two rows nearest to the origin with their L2 distances:
 
 <SqlLogicTest id="search/vector-search/hnsw" />
+
+The index takes these options:
 
 | Parameter | Description |
 |---|---|
@@ -140,6 +147,14 @@ A quantized score is an *estimate*. [`sdb_ann_rescore_width`](./visibility-and-m
 | `nb_bits` | Bits per dimension for `quant = 'tq'`, `1` to `5` or `1.5`, default `3`; for `quant = 'bq'`, `1`, `1.5` or `2`, default `1`; for `quant = 'osq'`, `1`, `2`, `4`, `7` or `8`, default `1`; extra magnitude bits for `quant = 'rabitq'`, `1` to `9`, default `1` |
 | `query_bits` | Query encoding for `quant = 'bq'` and `quant = 'osq'` -- see the `ivf` table above |
 | `compression` | Whether the stored vectors are compressed. Default `true` |
+
+One session setting tunes the search and needs no new build:
+
+| Setting | Description |
+|---|---|
+| [`sdb_hnsw_ef_search`](./visibility-and-maintenance.md#session-settings) | Beam width of each segment's kNN search. Default `-1`: the index's `ef_construction` or the query's `LIMIT`, whichever is larger. Higher = better recall and slower queries. Set it for a session (`SET sdb_hnsw_ef_search = 100;`) or for one transaction with `SET LOCAL` |
+
+To measure recall on your data and choose `sdb_hnsw_ef_search`, `ef_construction` and `m`, with measured recall and query times, see [Raise the recall of an HNSW index](./vector-tuning.md#hnsw-ef-search).
 
 A graph walk reads a great many candidate vectors, so the smaller code pays for itself, and [re-scoring](#rescoring) restores the recall it costs.
 
@@ -189,6 +204,8 @@ A vector column must be a fixed-size `FLOAT[N]` array -- all rows share dimensio
 ## See also
 
 - [Tune Vector Search](./vector-tuning.md) -- choose HNSW or IVF, raise recall and shrink the index, with measured numbers
+- [HNSW vs IVF: recall, speed and memory measured in one engine](https://serenedb.com/blog/hnsw-vs-ivf) -- both indexes measured on one million vectors, from top-10 to a 1% filter
 - [Hybrid Search](./hybrid-search.md) -- combine vector ranking with full-text or structured filters
 - [Inverted Index](./index.md) · [Full-Text Search](./full-text-search.md)
 - [Vector Functions](../reference/sql/functions/vector.md) -- distance functions and the `<->` operator
+- [Finding Similar Documents](./recipes/results/similar-documents.md) -- more-like-this search and near-duplicates by embedding distance

@@ -27,7 +27,7 @@
 #include <format>
 #include <iresearch/analysis/text/case/case.hpp>
 #include <iresearch/duckdb.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <unordered_map>
 
 #include "pipeline_reference.hpp"
@@ -35,7 +35,7 @@
 namespace tests::fuzz {
 
 struct SqlOracle::Impl {
-  Impl() : con{irs::DuckDBEngine::Instance().instance()} {
+  Impl() : con{irs::Runtime::Get().Db()} {
     auto result = con.Query(
       "SET disabled_optimizers = "
       "'expression_rewriter,statistics_propagation,in_clause,regex_range'");

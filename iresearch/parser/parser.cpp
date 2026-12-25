@@ -1,6 +1,5 @@
 #include "iresearch/parser/parser.hpp"
 #include "iresearch/parser/peg/compiled_grammar.hpp"
-#include "iresearch/parser/peg/keyword_helper/duckdb_keyword_helper.hpp"
 
 #include "iresearch/common/limits.hpp"
 #include "iresearch/parser/expression_depth_check.hpp"
@@ -34,19 +33,29 @@
 #include "iresearch/parser/peg/transformer/peg_transformer.hpp"
 #include "iresearch/parser/peg/tokenizer/parser_tokenizer.hpp"
 #include "iresearch/parser/peg/tokenizer/highlight_tokenizer.hpp"
-#include "utf8proc_wrapper.hpp"
+#include "iresearch/utils/utf8_utils.hpp"
 
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 
 namespace duckdb {
 
-Parser::Parser(const ParserOptions &options_p) : options(options_p) {
+namespace {
+
+Allocator &ArenaMemory(ParserOptions &options) {
+	return options.context ? BufferAllocator::Get(*options.context) : Allocator::DefaultAllocator();
+}
+
+idx_t SkipWhitespace(std::string_view query, idx_t offset) {
+	return query.size() - absl::StripLeadingAsciiWhitespace(query.substr(offset)).size();
+}
+
+} // namespace
+
+Parser::Parser(const ParserOptions &options_p) : options(options_p), parse_results(ArenaMemory(options)) {
 }
 
 Parser::~Parser() = default;
-Parser::Parser(Parser &&other) noexcept : statements(std::move(other.statements)), options(other.options) {
-}
 
 ParserOptions ParserOptions::Builtin() {
 	return ParserOptions();
@@ -69,7 +78,7 @@ static std::string_view ReplaceUnicodeSpaces(std::string_view query, std::vector
 	idx_t prev = 0;
 	for (auto &usp : unicode_spaces) {
 		new_query.append_range(query.substr(prev, usp.pos - prev));
-		new_query.push_back(' ');
+		new_query.insert(new_query.end(), usp.bytes, ' ');
 		prev = usp.pos + usp.bytes;
 	}
 	new_query.append_range(query.substr(prev, query.size() - prev));
@@ -86,20 +95,48 @@ static bool IsValidDollarQuotedStringTagSubsequentChar(const unsigned char &c) {
 	return IsValidDollarQuotedStringTagFirstChar(c) || (c >= '0' && c <= '9');
 }
 
+namespace {
+
 //! Throw a ParserException if `query` contains invalid UTF-8, so the tokenizer never reads past
 //! bad bytes (a bad-byte query can otherwise recurse the tokenizer — see ossfuzz clusterfuzz-test-24).
-static UnicodeType ValidateUTF8Query(std::string_view query) {
-	UnicodeInvalidReason reason = UnicodeInvalidReason::INVALID_UNICODE;
+irs::utf8_utils::UnicodeType ValidateUTF8Query(std::string_view query) {
+	irs::utf8_utils::UnicodeInvalidReason reason = irs::utf8_utils::UnicodeInvalidReason::InvalidUnicode;
 	size_t invalid_pos = 0;
-	auto unicode_type = Utf8Proc::Analyze(query.data(), query.size(), &reason, &invalid_pos);
-	if (unicode_type != UnicodeType::INVALID) {
+	auto unicode_type = irs::utf8_utils::Analyze(query.data(), query.size(), &reason, &invalid_pos);
+	if (unicode_type != irs::utf8_utils::UnicodeType::Invalid) {
 		return unicode_type;
 	}
 	const char *reason_str =
-	    reason == UnicodeInvalidReason::BYTE_MISMATCH ? "byte sequence mismatch" : "invalid unicode";
+	    reason == irs::utf8_utils::UnicodeInvalidReason::ByteMismatch ? "byte sequence mismatch" : "invalid unicode";
 	throw ParserException::SyntaxError(query, absl::StrCat("Invalid UTF-8 in query (", reason_str, ")"),
 	                                   optional_idx(NumericCast<idx_t>(invalid_pos)));
 }
+
+class CompletenessTokenizerBehavior final : public TokenizerBehavior {
+public:
+	using TokenizerBehavior::TokenizerBehavior;
+
+	void PushToken(idx_t start, idx_t end, TokenType type, bool token_unterminated) final {
+		unterminated |= token_unterminated;
+		invalid |= ParserTokenizerBehavior::IsEmptyQuotedIdentifier(sql, start, end, type);
+		TokenizerBehavior::PushToken(start, end, type, token_unterminated);
+	}
+	void OnStatementEnd(idx_t pos) final {
+		AddToken(";", pos, TokenType::TERMINATOR, TokenClass::OTHER);
+	}
+	void OnLastToken(TokenizeState state, std::string_view last_word, idx_t last_pos) final {
+		unterminated |= state == TokenizeState::STRING_LITERAL || state == TokenizeState::QUOTED_IDENTIFIER;
+		TokenizerBehavior::OnLastToken(state, last_word, last_pos);
+	}
+	void OnInvalidPrefixedInteger(idx_t start, idx_t end) final {
+		invalid = true;
+	}
+
+	bool unterminated = false;
+	bool invalid = false;
+};
+
+} // namespace
 
 // This function strips unicode space characters from the query and replaces them with regular spaces
 // See here for a list of unicode space characters - https://jkorpela.fi/chars/spaces.html
@@ -214,7 +251,7 @@ end:
 
 std::string_view Parser::NormalizeSQLString(std::string_view query, std::vector<char> &stripped) {
 	// Validate before strip: StripUnicodeSpaces walks multi-byte sequences and assumes valid UTF-8.
-	if (ValidateUTF8Query(query) == UnicodeType::ASCII) {
+	if (ValidateUTF8Query(query) == irs::utf8_utils::UnicodeType::Ascii) {
 		return query;
 	}
 	return StripUnicodeSpaces(query, stripped);
@@ -227,29 +264,10 @@ void Parser::ParseQuery(std::string_view query_p) {
 	ParserTokenizerBehavior behavior(query, tokens);
 	auto &tokenizer = GetGrammar().GetTokenizer();
 	tokenizer.TokenizeInput(behavior);
-	auto token_iterator = TokenIterator::FromTokenizer(tokens);
-	while (token_iterator.Current()) {
-		auto stmt = ParseTopLevelStatement(token_iterator);
-		if (stmt) {
-			statements.push_back(std::move(stmt));
-		}
-	}
-
-	if (!statements.empty()) {
-		for (idx_t i = 0; i + 1 < statements.size(); i++) {
-			auto start = statements[i]->stmt_location.offset;
-			statements[i]->stmt_location = QueryLocation(start, statements[i + 1]->stmt_location.offset - start);
-		}
-		statements.back()->stmt_location = QueryLocation(statements.back()->stmt_location.offset,
-		                                                 query.size() - statements.back()->stmt_location.offset);
-		for (auto &statement : statements) {
-			statement->query.assign(query.substr(statement->stmt_location.offset, statement->stmt_location.length));
-			statement->stmt_location = QueryLocation(0, statement->query.size());
-			if (statement->type == StatementType::CREATE_STATEMENT) {
-				auto &create = statement->Cast<CreateStatement>();
-				create.info->sql = statement->query;
-			}
-		}
+	TokenIterator token_iterator(tokens, tokenizer.literal_table);
+	idx_t next_statement_offset = 0;
+	while (auto statement = ParseNextStatement(token_iterator, query, next_statement_offset)) {
+		statements.push_back(std::move(statement));
 	}
 }
 
@@ -355,38 +373,112 @@ static void VerifyStatementDepth(SQLStatement &statement, ExpressionDepthCheck &
 	}
 }
 
-std::unique_ptr<SQLStatement> Parser::ParseTopLevelStatement(TokenIterator &token_iterator) {
-	if (!token_iterator.Current()) {
-		return nullptr;
+static ParserException SyntaxError(const TokenIterator &token_iterator, idx_t max_token_index) {
+	auto error_token_idx = std::min(max_token_index, token_iterator.Size() - 1);
+	// Walk back past the EOI sentinel so the error message names a real token.
+	if (error_token_idx > 0 &&
+	    (token_iterator.GetToken(error_token_idx).type == TokenType::END_OF_INPUT ||
+	     token_iterator.GetToken(error_token_idx).type == TokenType::END_OF_INPUT_AUTOCOMPLETE)) {
+		error_token_idx--;
 	}
-	auto &compiled_grammar = GetGrammar();
-	idx_t height = 0;
-	auto statement = PEGTransformerFactory::TransformTopLevelStatement(token_iterator, options, compiled_grammar,
-	                                                                   parse_results, height);
-	if (!statement) {
+	auto &error_token = token_iterator.GetToken(error_token_idx);
+	return ParserException::SyntaxError(token_iterator.ToString(),
+	                                    absl::StrCat("syntax error at or near \"", error_token.text, "\""),
+	                                    QueryLocation(error_token.offset, error_token.text.size()));
+}
+
+std::unique_ptr<SQLStatement> Parser::ParseNextStatement(TokenIterator &token_iterator, std::string_view query,
+                                                         idx_t &next_statement_offset) try {
+	while (!token_iterator.AtEnd()) {
+		parse_results.Reset();
+		idx_t max_token_index = 0;
+		auto match_result = MatchStatement(GetGrammar().GetMatchProgram(), token_iterator, parse_results,
+		                                   options.identifier_case_mode, max_token_index);
+		if (!match_result) {
+			throw SyntaxError(token_iterator, max_token_index);
+		}
+		const auto statement_offset = SkipWhitespace(query, next_statement_offset);
+		next_statement_offset =
+		    token_iterator.AtEnd() ? query.size() : SkipWhitespace(query, token_iterator.ConsumedEndOffset());
+
+		// TopLevelStatement <- Statement? (';'+ / EndOfInput)
+		//   child 0: Optional<Statement>
+		auto &stmt_opt = match_result->Cast<ListParseResult>().Child<OptionalParseResult>(0);
+		if (!stmt_opt.HasResult()) {
+			continue;
+		}
+		PEGTransformer transformer(options, token_iterator.Tokens());
+		auto statement = transformer.Transform<std::unique_ptr<SQLStatement>>(stmt_opt.GetResult());
+		if (!transformer.pivot_entries.empty()) {
+			statement = transformer.CreatePivotStatement(std::move(statement));
+			// Unpacking discards the wrapper, so the parts keep their map; the wrapper carries it for introspection.
+			statement->named_param_map = transformer.named_parameter_map;
+		}
+
+		const auto height = transformer.StatementHeight();
+		if (height > SHALLOW_STATEMENT_HEIGHT) {
+			ExpressionDepthCheck check;
+			VerifyStatementDepth(*statement, check);
+		} else {
+#ifdef D_ASSERT_IS_ENABLED
+			if (DUCKDB_DEBUG_VERIFY_ENABLED()) {
+				ExpressionDepthCheck measure;
+				VerifyStatementDepth(*statement, measure);
+				D_ASSERT(measure.deepest <= height);
+			}
+#endif
+		}
+		statement->query = query.substr(statement_offset, next_statement_offset - statement_offset);
+		statement->stmt_location = QueryLocation(0, statement->query.size());
+		if (statement->type == StatementType::CREATE_STATEMENT) {
+			statement->Cast<CreateStatement>().info->sql = statement->query;
+		}
 		return statement;
 	}
-	if (height > SHALLOW_STATEMENT_HEIGHT) {
-		ExpressionDepthCheck check;
-		VerifyStatementDepth(*statement, check);
-	} else {
-#ifdef D_ASSERT_IS_ENABLED
-		if (DUCKDB_DEBUG_VERIFY_ENABLED()) {
-			ExpressionDepthCheck measure;
-			VerifyStatementDepth(*statement, measure);
-			D_ASSERT(measure.deepest <= height);
+	return nullptr;
+} catch (const OutOfMemoryException &ex) {
+	throw OutOfMemoryException("While parsing SQL: %s", ErrorData(ex).RawMessage());
+}
+
+QueryCompleteness Parser::CheckCompleteness(std::string_view query) {
+	std::vector<char> stripped;
+	std::vector<MatcherToken> tokens;
+	try {
+		CompletenessTokenizerBehavior behavior(NormalizeSQLString(query, stripped), tokens);
+		auto &grammar = GetGrammar();
+		auto &tokenizer = grammar.GetTokenizer();
+		tokenizer.TokenizeInput(behavior);
+		if (behavior.unterminated) {
+			return QueryCompleteness::Unterminated;
 		}
-#endif
+		if (behavior.invalid) {
+			return QueryCompleteness::Complete;
+		}
+		if (tokens.size() < 2 || tokens[tokens.size() - 2].type != TokenType::TERMINATOR) {
+			return QueryCompleteness::Incomplete;
+		}
+		TokenIterator token_iterator(tokens, tokenizer.literal_table);
+		while (!token_iterator.AtEnd()) {
+			parse_results.Reset();
+			idx_t max_token_index = 0;
+			if (!MatchStatement(grammar.GetMatchProgram(), token_iterator, parse_results, options.identifier_case_mode,
+			                    max_token_index)) {
+				return max_token_index + 1 < token_iterator.Size() ? QueryCompleteness::Complete
+				                                                   : QueryCompleteness::Incomplete;
+			}
+		}
+	} catch (const std::exception &) {
+		return QueryCompleteness::Complete;
 	}
-	return statement;
+	return QueryCompleteness::Complete;
 }
 
 std::vector<SimplifiedToken> Parser::Tokenize(std::string_view query) {
-	auto &keyword_helper = DuckDBKeywordHelper::Instance();
+	auto &grammar = CompiledGrammar::Base();
+	auto &keyword_helper = grammar.GetKeywordHelper();
 	std::vector<MatcherToken> tokens;
 	HighlightTokenizerBehavior behavior(query, tokens);
-	Tokenizer tokenizer(keyword_helper);
-	tokenizer.TokenizeInput(behavior);
+	grammar.GetTokenizer().TokenizeInput(behavior);
 
 	std::vector<SimplifiedToken> result;
 	result.reserve(tokens.size());
@@ -399,6 +491,10 @@ std::vector<SimplifiedToken> Parser::Tokenize(std::string_view query) {
 		switch (token.type) {
 		case TokenType::KEYWORD:
 			simplified.type = SimplifiedTokenType::SIMPLIFIED_TOKEN_KEYWORD;
+			break;
+		case TokenType::IDENTIFIER:
+			simplified.type = keyword_helper.IsGrammarWord(token.text) ? SimplifiedTokenType::SIMPLIFIED_TOKEN_KEYWORD
+			                                                           : SimplifiedTokenType::SIMPLIFIED_TOKEN_IDENTIFIER;
 			break;
 		case TokenType::STRING_LITERAL:
 			simplified.type = SimplifiedTokenType::SIMPLIFIED_TOKEN_STRING_CONSTANT;
@@ -564,8 +660,7 @@ std::vector<SimplifiedToken> Parser::TokenizeError(std::string_view error_msg) {
 }
 
 std::vector<ParserKeyword> Parser::KeywordList() {
-	auto &keyword_helper = DuckDBKeywordHelper::Instance();
-	return keyword_helper.KeywordList();
+	return CompiledGrammar::Base().GetKeywordHelper().KeywordList();
 }
 
 std::unique_ptr<QueryNode> Parser::ParseSelectNode(std::string_view query) {

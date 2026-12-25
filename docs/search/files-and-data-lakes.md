@@ -4,7 +4,7 @@ redirect_from:
     - /docs/cookbook/search/indexing-external-data
 title: Inverted Index over External Data
 sidebar_label: Search files and data lakes
-description: "Search Parquet, CSV, JSON or Iceberg data on local disk or S3 through an inverted index over a view, and refresh it with REINDEX. Attached PostgreSQL and ClickHouse tables work the same way."
+description: "Search Parquet, CSV, JSON or Iceberg files on disk or S3, and attached PostgreSQL or ClickHouse tables, through an inverted index over a view."
 sidebar_position: 15
 split: headings
 ---
@@ -27,7 +27,9 @@ flowchart LR
     idx --> q["full-text · vector · geo search"]
 ```
 
-This is **zero-ETL search**: no pipeline to move data into a search engine, no second copy to keep in sync, no separate cluster. The files remain the source of truth; the index is a searchable view over them. It is ideal for log and event lakes, document and embedding archives, and any large Parquet/Iceberg dataset you want to search without an ingest step. [Search over Iceberg](./recipes/indexing/iceberg.md) keeps such an index fresh over an Iceberg table that other engines write to.
+This is **zero-ETL search**: no pipeline to move data into a search engine, no second copy to keep in sync, no separate cluster. The files remain the source of truth; the index is a searchable view over them. It is ideal for log and event lakes, document and embedding archives, and any large Parquet/Iceberg dataset you want to search without an ingest step. [Search over Iceberg](./recipes/indexing/iceberg.md) keeps such an index fresh over an Iceberg table that other engines write to, and [Vector Search over Parquet Files](./recipes/indexing/vectors-in-parquet.md) runs nearest-neighbor search over embeddings stored in Parquet.
+
+[Data lake search engine](https://serenedb.com/use-cases/search-over-data-lake) shows the same approach on Parquet files in S3, from the files to a ranked query.
 
 The same applies to data that lives in another **database** rather than in files: a table in an attached PostgreSQL or ClickHouse instance can be indexed the same way — see [External databases](#external-databases).
 
@@ -39,7 +41,7 @@ The same applies to data that lives in another **database** rather than in files
 | CSV | `read_csv` / `read_csv_auto` | Byte-offset PK; full reader-option support |
 | JSON / NDJSON | `read_json` / `read_ndjson` (`*_auto`) | Byte-offset PK |
 | Arrow IPC | `read_arrow` | File or stream format; single file or glob; `file_row_number` PK |
-| Avro | `read_avro` | Single file or glob; block-position PK |
+| Avro | `read_avro` | Single file or glob; `file_row_number` PK |
 | Iceberg | Catalog table via [`CREATE SERVER`](../reference/sql/statements/create-server.md) (recommended) / `iceberg_scan(...)` | Snapshot at build time; name catalog tables in full — see [Referencing the source](./views.md#referencing-the-source) |
 | Attached PostgreSQL | `ATTACH` / [`CREATE SERVER`](../reference/sql/statements/create-server.md) | Keyed on the remote `ctid`; see [External databases](#external-databases) |
 | Attached ClickHouse | `ATTACH` / [`CREATE SERVER`](../reference/sql/statements/create-server.md) | Keyed on the engine's primary key; see [External databases](#external-databases) |
@@ -52,11 +54,22 @@ Local paths and `s3://` URLs (via httpfs) both work, as do **globs** (`'…/*.pa
 
 ## How it works
 
+The examples below search three log lines. The setup writes them to a Parquet file and a CSV file in the server's `/tmp` directory; run it in an empty database, and every example on the page runs in order:
+
+<details>
+<summary>Setup: sample files</summary>
+
+<SqlLogicTest id="search/files-and-data-lakes/setup" />
+
+</details>
+
 Define a view over the reader, then create the index on the view. The reader's row identity (`file_row_number`, byte offset or a `(file_index, position)` pair for globs) is detected automatically — no `WITH (pk = ...)` needed:
 
 <SqlLogicTest id="search/files-and-data-lakes/example_001" />
 
-Local files work the same way:
+Files on S3 work the same way, and a glob reads a whole partitioned dataset: `read_parquet('s3://my-bucket/logs/2025/*.parquet')`.
+
+CSV files work the same way, and so does a local glob such as `read_csv('/data/logs/*.csv')`:
 
 <SqlLogicTest id="search/files-and-data-lakes/example_002" />
 
@@ -84,7 +97,7 @@ The source does not have to be a file. An inverted index can be built over a tab
 
 ```sql
 CREATE SERVER analytics FOREIGN DATA WRAPPER clickhouse_fdw
-  OPTIONS (host 'clickhouse.internal', port '9000', database 'events');
+  OPTIONS (host 'clickhouse.internal', port '8123', database 'events');
 
 CREATE VIEW pageviews_v AS
   SELECT id, body, views FROM analytics.events.pageviews;
@@ -154,9 +167,11 @@ An external-data index holds a snapshot of the postings; it does not follow chan
 
 <SqlLogicTest id="search/files-and-data-lakes/example_006" />
 
-Materialized column *values* are read live from the current files, so counts and scores reflect the build-time snapshot while a materialized column reflects the file as it is now (a row removed from the source materializes as `NULL`).
+Materialized column *values* are read live from the current files, so counts and scores reflect the build-time snapshot while a materialized column reflects the file as it is now. A row removed from the source is left out of the result, never returned as `NULL`, and a file rewritten with rows removed shifts the rows after them; see [Materializing real columns](./views.md#materializing-real-columns). Here the last row of the file is removed after the index was built:
 
-The same split applies to an [external database](#external-databases), with one difference: rows are re-fetched **by key**, so a row deleted on the remote since the index was built does not come back as `NULL` — it is simply absent from the result. A query that materializes columns can therefore return fewer rows than a `COUNT(*)` off the same index, or more if several remote rows share one key (see the note on ClickHouse keys above).
+<SqlLogicTest id="search/views/deleted_source_row" />
+
+The same split applies to an [external database](#external-databases): rows are re-fetched **by key**, so a row deleted on the remote since the index was built is absent from the result, and the rows that remain keep their keys. A query that materializes columns can therefore return fewer rows than a `COUNT(*)` off the same index, or more if several remote rows share one key (see the note on ClickHouse keys above).
 
 ## Use cases
 

@@ -1,0 +1,499 @@
+statement ok
+SET threads = 4;
+
+
+statement ok
+CREATE TABLE wa AS
+SELECT
+  i,
+  i // 700 AS p,
+  i // 4 AS k,
+  CASE WHEN i % 7 = 3 OR i // 40 % 9 = 4 THEN NULL ELSE (i * 7919) % 23 - 11 END AS v,
+  ((i * 7919) % 401)::DOUBLE / 4 AS q,
+  CASE
+    WHEN i % 17 = 5 THEN 'NaN'::DOUBLE
+    WHEN i % 29 = 4 THEN 'inf'::DOUBLE
+    WHEN i % 31 = 6 THEN '-inf'::DOUBLE
+    WHEN i % 13 = 1 THEN NULL
+    ELSE ((i * 7919) % 101)::DOUBLE / 4
+  END AS x,
+  CASE WHEN i % 5 = 0 THEN 'v' || ((i * 31) % 7)::VARCHAR
+       WHEN i % 11 = 4 THEN NULL
+       ELSE 'value-' || lpad(((i * 7919) % 97)::VARCHAR, 12, '0') END AS s,
+  ((i * 7919) % 25) * INTERVAL '1 day' AS t
+FROM range(3000) r(i);
+
+
+statement ok
+CREATE MACRO of_rows(preceding, following) AS TABLE
+SELECT
+  a.i,
+  sum(b.v) AS sum_v,
+  sum(b.q) AS sum_q,
+  avg(b.q) AS avg_q,
+  round(stddev_samp(b.q), 6) AS stddev_q,
+  min(b.v) AS min_v,
+  max(b.v) AS max_v,
+  min(b.x) AS min_x,
+  max(b.x) AS max_x,
+  min(b.s) AS min_s,
+  max(b.s) AS max_s,
+  max(b.t) AS max_t,
+  bool_or(b.v > 10) AS or_v,
+  bit_xor(b.i) AS xor_i,
+  arg_min(b.i, (b.v, b.i)) FILTER (WHERE b.v IS NOT NULL) AS first_min,
+  arg_min(b.s, (-b.v, b.i)) FILTER (WHERE b.v IS NOT NULL AND b.s IS NOT NULL) AS first_max,
+  arg_min(b.v, b.i) AS any_v,
+  count(b.v) AS count_v,
+  count(b.i) AS count_all
+FROM wa a
+LEFT JOIN wa b ON b.i BETWEEN a.i - preceding AND a.i + following
+GROUP BY a.i;
+
+
+query
+SELECT count(*) AS mismatches
+FROM (
+  SELECT
+    i, sum(v) OVER w, sum(q) OVER w, avg(q) OVER w, round(stddev_samp(q) OVER w, 6), min(v) OVER w, max(v) OVER w,
+    min(x) OVER w, max(x) OVER w, min(s) OVER w, max(s) OVER w, max(t) OVER w, bool_or(v > 10) OVER w,
+    bit_xor(i) OVER w, arg_min(i, v) OVER w, arg_max(s, v) OVER w, any_value(v) OVER w, count(v) OVER w,
+    count(*) OVER w
+  FROM wa
+  WINDOW w AS (ORDER BY i ROWS BETWEEN 40 PRECEDING AND CURRENT ROW)
+  EXCEPT
+  SELECT * FROM of_rows(40, 0)
+);
+----
+mismatches
+0
+
+
+query
+SELECT count(*) AS mismatches
+FROM (
+  SELECT
+    i, sum(v) OVER w, sum(q) OVER w, avg(q) OVER w, round(stddev_samp(q) OVER w, 6), min(v) OVER w, max(v) OVER w,
+    min(x) OVER w, max(x) OVER w, min(s) OVER w, max(s) OVER w, max(t) OVER w, bool_or(v > 10) OVER w,
+    bit_xor(i) OVER w, arg_min(i, v) OVER w, arg_max(s, v) OVER w, any_value(v) OVER w, count(v) OVER w,
+    count(*) OVER w
+  FROM wa
+  WINDOW w AS (ORDER BY i ROWS BETWEEN 700 PRECEDING AND 100 FOLLOWING)
+  EXCEPT
+  SELECT * FROM of_rows(700, 100)
+);
+----
+mismatches
+0
+
+
+query
+SELECT count(*) AS mismatches
+FROM (
+  SELECT
+    i, sum(v) OVER w, sum(q) OVER w, avg(q) OVER w, round(stddev_samp(q) OVER w, 6), min(v) OVER w, max(v) OVER w,
+    min(x) OVER w, max(x) OVER w, min(s) OVER w, max(s) OVER w, max(t) OVER w, bool_or(v > 10) OVER w,
+    bit_xor(i) OVER w, arg_min(i, v) OVER w, arg_max(s, v) OVER w, any_value(v) OVER w, count(v) OVER w,
+    count(*) OVER w
+  FROM wa
+  WINDOW w AS (ORDER BY i ROWS BETWEEN 20 FOLLOWING AND 330 FOLLOWING)
+  EXCEPT
+  SELECT * FROM of_rows(-20, 330)
+);
+----
+mismatches
+0
+
+
+query
+SELECT count(*) AS mismatches
+FROM (
+  SELECT
+    i, sum(v) OVER w, sum(q) OVER w, avg(q) OVER w, round(stddev_samp(q) OVER w, 6), min(v) OVER w, max(v) OVER w,
+    min(x) OVER w, max(x) OVER w, min(s) OVER w, max(s) OVER w, max(t) OVER w, bool_or(v > 10) OVER w,
+    bit_xor(i) OVER w, arg_min(i, v) OVER w, arg_max(s, v) OVER w, any_value(v) OVER w, count(v) OVER w,
+    count(*) OVER w
+  FROM wa
+  WINDOW w AS (ORDER BY i ROWS UNBOUNDED PRECEDING)
+  EXCEPT
+  SELECT * FROM of_rows(3000, 0)
+);
+----
+mismatches
+0
+
+
+query
+SELECT count(*) AS mismatches
+FROM (
+  SELECT
+    i, sum(v) OVER w, min(x) OVER w, max(s) OVER w, arg_min(i, v) OVER w, count(v) OVER w,
+    sum(v) FILTER (WHERE i % 4 <> 1) OVER w, max(s) FILTER (WHERE i % 4 <> 1) OVER w,
+    count(*) FILTER (WHERE i % 4 <> 1) OVER w
+  FROM wa
+  WINDOW w AS (ORDER BY i ROWS BETWEEN (i * 7919) % 900 PRECEDING AND (i * 104729) % 50 FOLLOWING)
+  EXCEPT
+  SELECT
+    a.i, sum(b.v), min(b.x), max(b.s), arg_min(b.i, (b.v, b.i)) FILTER (WHERE b.v IS NOT NULL), count(b.v),
+    sum(b.v) FILTER (WHERE b.i % 4 <> 1), max(b.s) FILTER (WHERE b.i % 4 <> 1), count(b.i) FILTER (WHERE b.i % 4 <> 1)
+  FROM wa a
+  LEFT JOIN wa b ON b.i BETWEEN a.i - (a.i * 7919) % 900 AND a.i + (a.i * 104729) % 50
+  GROUP BY a.i
+);
+----
+mismatches
+0
+
+
+query
+SELECT count(*) AS mismatches
+FROM (
+  SELECT
+    i, sum(v) OVER w, min(x) OVER w, max(s) OVER w, arg_min(i, v) OVER w, count(v) OVER w, count(*) OVER w,
+    max(v) OVER (PARTITION BY p ORDER BY i), sum(q) OVER (PARTITION BY p ORDER BY i DESC ROWS 300 PRECEDING)
+  FROM wa
+  WINDOW w AS (PARTITION BY p ORDER BY i ROWS BETWEEN 330 PRECEDING AND CURRENT ROW)
+  EXCEPT
+  SELECT
+    a.i, sum(b.v) FILTER (WHERE in_w), min(b.x) FILTER (WHERE in_w), max(b.s) FILTER (WHERE in_w),
+    arg_min(b.i, (b.v, b.i)) FILTER (WHERE in_w AND b.v IS NOT NULL), count(b.v) FILTER (WHERE in_w),
+    count(*) FILTER (WHERE in_w), max(b.v) FILTER (WHERE b.i <= a.i), sum(b.q) FILTER (WHERE b.i BETWEEN a.i AND a.i + 300)
+  FROM wa a
+  JOIN wa b USING (p)
+  CROSS JOIN LATERAL (SELECT b.i BETWEEN a.i - 330 AND a.i AS in_w)
+  GROUP BY a.i
+);
+----
+mismatches
+0
+
+
+query
+SELECT count(*) AS mismatches
+FROM (
+  SELECT
+    i,
+    sum(v) OVER no_row, max(s) OVER no_row, count(v) OVER no_row,
+    sum(v) OVER no_group, max(s) OVER no_group, count(*) OVER no_group,
+    sum(v) OVER no_ties, max(s) OVER no_ties, count(v) OVER no_ties,
+    min(v) OVER no_ties, arg_min(i, v) OVER no_ties, arg_min(i, v) OVER no_group
+  FROM wa
+  WINDOW
+    no_row AS (ORDER BY k RANGE BETWEEN 90 PRECEDING AND 3 FOLLOWING EXCLUDE CURRENT ROW),
+    no_group AS (ORDER BY k RANGE BETWEEN 90 PRECEDING AND 3 FOLLOWING EXCLUDE GROUP),
+    no_ties AS (ORDER BY k RANGE BETWEEN 90 PRECEDING AND 3 FOLLOWING EXCLUDE TIES)
+  EXCEPT
+  SELECT
+    a.i,
+    sum(b.v) FILTER (WHERE b.i <> a.i), max(b.s) FILTER (WHERE b.i <> a.i), count(b.v) FILTER (WHERE b.i <> a.i),
+    sum(b.v) FILTER (WHERE b.k <> a.k), max(b.s) FILTER (WHERE b.k <> a.k), count(*) FILTER (WHERE b.k <> a.k),
+    sum(b.v) FILTER (WHERE b.k <> a.k OR b.i = a.i), max(b.s) FILTER (WHERE b.k <> a.k OR b.i = a.i),
+    count(b.v) FILTER (WHERE b.k <> a.k OR b.i = a.i),
+    min(b.v) FILTER (WHERE b.k <> a.k OR b.i = a.i),
+    arg_min(b.i, (b.v, b.i)) FILTER (WHERE b.v IS NOT NULL AND (b.k <> a.k OR b.i = a.i)),
+    arg_min(b.i, (b.v, b.i)) FILTER (WHERE b.v IS NOT NULL AND b.k <> a.k)
+  FROM wa a
+  JOIN wa b ON b.k BETWEEN a.k - 90 AND a.k + 3
+  GROUP BY a.i
+);
+----
+mismatches
+0
+
+
+statement ok
+CREATE TABLE wn AS
+SELECT i, p, v, s, CASE WHEN i % 97 = 5 THEN NULL ELSE k // 3 * 2 END AS g FROM wa;
+
+
+query
+SELECT count(*) AS mismatches
+FROM (
+  SELECT
+    i,
+    sum(v) OVER (ORDER BY g RANGE BETWEEN 20 PRECEDING AND CURRENT ROW),
+    max(s) OVER (ORDER BY g DESC RANGE BETWEEN 7 PRECEDING AND 12 FOLLOWING),
+    count(v) OVER (PARTITION BY p ORDER BY g RANGE BETWEEN 30 PRECEDING AND 2 PRECEDING)
+  FROM wn
+  EXCEPT
+  SELECT
+    a.i,
+    sum(b.v) FILTER (WHERE b.g BETWEEN a.g - 20 AND a.g OR (a.g IS NULL AND b.g IS NULL)),
+    max(b.s) FILTER (WHERE b.g BETWEEN a.g - 12 AND a.g + 7 OR (a.g IS NULL AND b.g IS NULL)),
+    count(b.v) FILTER (WHERE b.p = a.p AND (b.g BETWEEN a.g - 30 AND a.g - 2 OR (a.g IS NULL AND b.g IS NULL)))
+  FROM wn a
+  CROSS JOIN wn b
+  GROUP BY a.i
+);
+----
+mismatches
+0
+
+
+statement ok
+CREATE TABLE wd AS
+SELECT i, p, v, g, dense_rank() OVER (ORDER BY g) AS r, dense_rank() OVER (PARTITION BY p ORDER BY g) AS rp FROM wn;
+
+
+query
+SELECT count(*) AS mismatches
+FROM (
+  SELECT
+    i,
+    sum(v) OVER (ORDER BY g GROUPS BETWEEN 20 PRECEDING AND CURRENT ROW),
+    max(i) OVER (ORDER BY g GROUPS BETWEEN 3 PRECEDING AND 2 PRECEDING),
+    count(*) OVER (ORDER BY g GROUPS BETWEEN 1 FOLLOWING AND 9 FOLLOWING),
+    min(i) OVER (PARTITION BY p ORDER BY g GROUPS BETWEEN 5 PRECEDING AND 4 FOLLOWING),
+    count(v) OVER (ORDER BY g GROUPS BETWEEN i % 9 PRECEDING AND i % 5 FOLLOWING)
+  FROM wd
+  EXCEPT
+  SELECT
+    a.i,
+    sum(b.v) FILTER (WHERE b.r BETWEEN a.r - 20 AND a.r),
+    max(b.i) FILTER (WHERE b.r BETWEEN a.r - 3 AND a.r - 2),
+    count(*) FILTER (WHERE b.r BETWEEN a.r + 1 AND a.r + 9),
+    min(b.i) FILTER (WHERE b.p = a.p AND b.rp BETWEEN a.rp - 5 AND a.rp + 4),
+    count(b.v) FILTER (WHERE b.r BETWEEN a.r - a.i % 9 AND a.r + a.i % 5)
+  FROM wd a
+  CROSS JOIN wd b
+  GROUP BY a.i
+);
+----
+mismatches
+0
+
+
+query
+SELECT count(*) AS mismatches
+FROM (
+  SELECT
+    i,
+    count(DISTINCT v) OVER (ORDER BY i ROWS 60 PRECEDING),
+    count(DISTINCT s) OVER (ORDER BY i ROWS BETWEEN 300 PRECEDING AND 20 FOLLOWING),
+    count(DISTINCT s) FILTER (WHERE i % 4 <> 1) OVER (PARTITION BY p ORDER BY i),
+    count(DISTINCT v) OVER (ORDER BY k RANGE BETWEEN 5 PRECEDING AND CURRENT ROW),
+    count(DISTINCT v) OVER (ORDER BY i ROWS BETWEEN (i * 7919) % 90 PRECEDING AND CURRENT ROW)
+  FROM wa
+  EXCEPT
+  SELECT
+    a.i,
+    count(DISTINCT b.v) FILTER (WHERE b.i BETWEEN a.i - 60 AND a.i),
+    count(DISTINCT b.s) FILTER (WHERE b.i BETWEEN a.i - 300 AND a.i + 20),
+    count(DISTINCT b.s) FILTER (WHERE b.p = a.p AND b.i <= a.i AND b.i % 4 <> 1),
+    count(DISTINCT b.v) FILTER (WHERE b.k BETWEEN a.k - 5 AND a.k),
+    count(DISTINCT b.v) FILTER (WHERE b.i BETWEEN a.i - (a.i * 7919) % 90 AND a.i)
+  FROM wa a
+  JOIN wa b ON b.i BETWEEN a.i - 700 AND a.i + 20
+  GROUP BY a.i
+);
+----
+mismatches
+0
+
+
+query
+SELECT count(*) AS mismatches
+FROM (
+  SELECT
+    i,
+    first_value(v) OVER w, last_value(v) OVER w, nth_value(s, 5) OVER w,
+    first_value(v IGNORE NULLS) OVER w, last_value(s IGNORE NULLS) OVER w, nth_value(v, 5 IGNORE NULLS) OVER w,
+    lag(v, 3) OVER (ORDER BY i), lead(s, 2, 'none') OVER (ORDER BY i), lag(v, i % 5) OVER (ORDER BY i),
+    lag(v IGNORE NULLS) OVER (ORDER BY i)
+  FROM wa
+  WINDOW w AS (ORDER BY i ROWS BETWEEN 30 PRECEDING AND 3 PRECEDING)
+  EXCEPT
+  SELECT
+    a.i,
+    f.v, l.v, n.s,
+    arg_min(b.v, b.i) FILTER (WHERE b.i BETWEEN a.i - 30 AND a.i - 3),
+    arg_max(b.s, b.i) FILTER (WHERE b.i BETWEEN a.i - 30 AND a.i - 3),
+    (list(b.v ORDER BY b.i) FILTER (WHERE b.i BETWEEN a.i - 30 AND a.i - 3 AND b.v IS NOT NULL))[5],
+    g.v, CASE WHEN a.i < 2998 THEN d.s ELSE 'none' END, o.v,
+    arg_max(b.v, b.i) FILTER (WHERE b.i < a.i)
+  FROM wa a
+  LEFT JOIN wa f ON a.i >= 3 AND f.i = greatest(a.i - 30, 0)
+  LEFT JOIN wa l ON l.i = a.i - 3
+  LEFT JOIN wa n ON n.i = greatest(a.i - 30, 0) + 4 AND n.i <= a.i - 3
+  LEFT JOIN wa g ON g.i = a.i - 3
+  LEFT JOIN wa d ON d.i = a.i + 2
+  LEFT JOIN wa o ON o.i = a.i - a.i % 5
+  LEFT JOIN wa b ON b.i BETWEEN a.i - 60 AND a.i
+  GROUP BY ALL
+);
+----
+mismatches
+0
+
+
+query
+SELECT count(*) AS mismatches
+FROM (
+  SELECT
+    i,
+    array_agg(v ORDER BY q DESC, i) OVER w,
+    string_agg(s, ',' ORDER BY v, i) FILTER (WHERE i % 4 <> 1) OVER w,
+    array_agg(i ORDER BY v, i) OVER (ORDER BY k RANGE BETWEEN 2 PRECEDING AND 2 FOLLOWING EXCLUDE GROUP)
+  FROM wa
+  WINDOW w AS (ORDER BY i ROWS BETWEEN 12 PRECEDING AND CURRENT ROW)
+  EXCEPT
+  SELECT
+    a.i,
+    array_agg(b.v ORDER BY b.q DESC, b.i) FILTER (WHERE b.i BETWEEN a.i - 12 AND a.i),
+    string_agg(b.s, ',' ORDER BY b.v, b.i) FILTER (WHERE b.i BETWEEN a.i - 12 AND a.i AND b.i % 4 <> 1),
+    array_agg(b.i ORDER BY b.v, b.i) FILTER (WHERE b.k BETWEEN a.k - 2 AND a.k + 2 AND b.k <> a.k)
+  FROM wa a
+  JOIN wa b ON b.i BETWEEN a.i - 12 AND a.i + 12
+  GROUP BY a.i
+);
+----
+mismatches
+0
+
+
+statement ok
+CREATE TABLE nulls AS
+SELECT i, CASE WHEN i // 64 % 2 = 0 THEN NULL ELSE 1000 + (i * 31) % 97 END AS k FROM range(4000) r(i);
+
+
+query
+SELECT count(*) AS mismatches
+FROM (
+  SELECT
+    i, arg_min_nulls_last(i, k) OVER w, arg_max_nulls_last(i, k) OVER w, arg_max_nulls_last('row number ' || i, k) OVER w,
+    arg_min_nulls_last(i, k) OVER (ORDER BY i ROWS 40 PRECEDING), arg_max_nulls_last(i, k) OVER (ORDER BY i ROWS 40 PRECEDING)
+  FROM nulls
+  WINDOW w AS (ORDER BY i ROWS 100 PRECEDING)
+  EXCEPT
+  SELECT
+    a.i, arg_min(b.i, (b.k IS NULL, b.k, b.i)), arg_min(b.i, (b.k IS NULL, -b.k, b.i)),
+    'row number ' || arg_min(b.i, (b.k IS NULL, -b.k, b.i)),
+    arg_min(b.i, (b.k IS NULL, b.k, b.i)) FILTER (WHERE b.i >= a.i - 40),
+    arg_min(b.i, (b.k IS NULL, -b.k, b.i)) FILTER (WHERE b.i >= a.i - 40)
+  FROM nulls a
+  JOIN nulls b ON b.i BETWEEN a.i - 100 AND a.i
+  GROUP BY a.i
+);
+----
+mismatches
+0
+
+
+statement ok
+SET threads = 16;
+
+
+statement ok
+CREATE TABLE ordered AS SELECT i, i // 3 AS d, (i * 7919) % 1009 AS v FROM range(1000000) r(i);
+
+
+statement ok
+CREATE TABLE swapped AS
+SELECT * FROM (SELECT * FROM ordered WHERE i >= 500000) UNION ALL SELECT * FROM (SELECT * FROM ordered WHERE i < 500000);
+
+
+statement ok
+CREATE TABLE late AS SELECT CASE WHEN i = 990000 THEN -1 ELSE i END AS i, v FROM ordered;
+
+
+statement ok
+CREATE TABLE interleaved AS SELECT i % 122880 AS i, i AS j FROM ordered;
+
+
+query
+SELECT
+  (SELECT count(*) FROM (SELECT i, lag(i) OVER (ORDER BY i) AS l FROM ordered) WHERE l IS DISTINCT FROM nullif(i - 1, -1)) AS ordered,
+  (SELECT count(*) FROM (SELECT i, lead(i) OVER (ORDER BY i DESC) AS l FROM ordered) WHERE l IS DISTINCT FROM nullif(i - 1, -1)) AS reversed,
+  (SELECT count(*) FROM (SELECT i, lag(i) OVER (ORDER BY i) AS l FROM swapped) WHERE l IS DISTINCT FROM nullif(i - 1, -1)) AS swapped,
+  (SELECT count(*) FROM (SELECT i, lag(i) OVER (ORDER BY i) AS l FROM late) WHERE l > i OR (i <> -1 AND l IS NULL)) AS late,
+  (SELECT count(*) FROM (SELECT i, lag(i) OVER (ORDER BY d, i) AS l FROM ordered) WHERE l IS DISTINCT FROM nullif(i - 1, -1)) AS two_keys,
+  (SELECT count(*) FROM (SELECT i, lag(i) OVER (ORDER BY d, i DESC) AS l FROM ordered) WHERE l // 3 = i // 3 AND l <> i + 1) AS mixed_keys,
+  (SELECT count(*) FROM (SELECT i, j, lag(i) OVER (ORDER BY i, j) AS l FROM interleaved) WHERE l NOT IN (i, i - 1)) AS interleaved;
+----
+ordered	reversed	swapped	late	two_keys	mixed_keys	interleaved
+0	0	0	0	0	0	0
+
+
+query
+SELECT
+  count(*) FILTER (WHERE repeated <> least(i + 1, 50000)) AS repeated,
+  count(*) FILTER (WHERE different <> least(i + 1, 1000)) AS different,
+  count(*) FILTER (WHERE few <> least(i + 1, 100)) AS few,
+  count(*) FILTER (WHERE strings <> least(i + 1, 30000)) AS strings
+FROM (
+  SELECT
+    i,
+    count(DISTINCT i % 50000) OVER (ORDER BY i ROWS 60000 PRECEDING) AS repeated,
+    count(DISTINCT i) OVER (ORDER BY i ROWS 999 PRECEDING) AS different,
+    count(DISTINCT i % 100) OVER (ORDER BY i) AS few,
+    count(DISTINCT 'value ' || i % 30000) OVER (ORDER BY i ROWS 40000 PRECEDING) AS strings
+  FROM ordered
+);
+----
+repeated	different	few	strings
+0	0	0	0
+
+
+query
+SELECT count(*) AS mismatches, sum(r) AS ranks
+FROM (
+  SELECT
+    i,
+    rank() OVER (ORDER BY d) AS r,
+    max(i) OVER (ORDER BY d) AS last_peer,
+    sum(v) OVER (ORDER BY i ROWS 1 PRECEDING) AS s,
+    lag(v, 1, 0) OVER (ORDER BY i) + v AS e
+  FROM ordered
+  WHERE v % 7 <> 0
+)
+WHERE last_peer // 3 <> i // 3 OR s <> e;
+----
+mismatches	ranks
+0	NULL
+
+
+query
+SELECT sum(r) AS ranks, max(r) AS highest, count(DISTINCT r) AS groups
+FROM (SELECT rank() OVER (ORDER BY d) AS r FROM ordered WHERE v % 7 <> 0);
+----
+ranks	highest	groups
+366617710195	856292	333334
+
+
+query
+SELECT count(*) AS mismatches
+FROM (SELECT i, count(*) OVER (ORDER BY n NULLS FIRST, i) AS c FROM (SELECT i, CASE WHEN i < 5000 THEN NULL ELSE i END AS n FROM ordered))
+WHERE c <> i + 1;
+----
+mismatches
+0
+
+
+query
+SELECT
+  i, n, count(*) OVER (ORDER BY i // 3 GROUPS BETWEEN n PRECEDING AND CURRENT ROW) AS before,
+  count(*) OVER (ORDER BY i // 3 GROUPS BETWEEN CURRENT ROW AND n FOLLOWING) AS after
+FROM (SELECT i, CASE WHEN i % 4 <> 1 THEN i % 3 END AS n FROM range(12) t(i))
+ORDER BY i;
+----
+i	n	before	after
+0	0	3	3
+1	NULL	3	3
+2	2	3	9
+3	0	3	3
+4	1	6	6
+5	NULL	3	3
+6	0	3	3
+7	1	6	6
+8	2	9	6
+9	NULL	3	3
+10	1	6	3
+11	2	9	3
+
+
+statement error Invalid GROUPS PRECEDING value
+SELECT sum(i) OVER (ORDER BY i GROUPS BETWEEN i - 3 PRECEDING AND CURRENT ROW) FROM range(12) t(i);
+
+
+statement error Invalid GROUPS FOLLOWING value
+SELECT sum(i) OVER (ORDER BY i GROUPS BETWEEN CURRENT ROW AND i - 3 FOLLOWING) FROM range(12) t(i);

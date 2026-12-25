@@ -73,7 +73,7 @@ b70af505829c38bc
 5e74357674a0357f
 	id	v	a
 	1	1.5	[1.5,null]
-	2	0.10000000149011612	[0.10000000149011612,null]
+	2	0.1	[0.1,null]
 	3	-0.0	[-0.0,null]
 	4	NaN	[NaN,null]
 	5	-Infinity	[-Infinity,null]

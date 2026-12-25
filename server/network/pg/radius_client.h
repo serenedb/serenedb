@@ -20,17 +20,15 @@
 
 #pragma once
 
+#include <iresearch/network/io_executor.hpp>
 #include <string_view>
-#include <yaclib/coro/task.hpp>
 
 #include "network/pg/hba.h"
-#include "server/utils/asio_ns.h"
 
 namespace sdb::network::pg {
 
-yaclib::Task<bool> RadiusLogin(asio_ns::io_context& io,
-                               const hba::RadiusOptions& options,
-                               std::string_view user,
-                               std::string_view password);
+bool RadiusLogin(irs::network::IoExecutor& io,
+                 const hba::RadiusOptions& options, std::string_view user,
+                 std::string_view password);
 
 }  // namespace sdb::network::pg

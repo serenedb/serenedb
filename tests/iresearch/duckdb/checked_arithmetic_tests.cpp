@@ -22,6 +22,7 @@
 #include <iresearch/common/exception/conversion_exception.hpp>
 #include <iresearch/common/limits.hpp>
 #include <iresearch/common/operator/add.hpp>
+#include <iresearch/common/operator/cast_operators.hpp>
 #include <iresearch/common/operator/multiply.hpp>
 #include <iresearch/common/operator/subtract.hpp>
 #include <iresearch/common/types/date.hpp>
@@ -30,9 +31,13 @@
 #include <iresearch/common/types/interval.hpp>
 #include <iresearch/common/types/timestamp.hpp>
 #include <iresearch/common/types/uhugeint.hpp>
+#include <iresearch/common/types/vector.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
+#include <iresearch/common/vector_operations/vector_operations.hpp>
 #include <limits>
 #include <random>
 #include <string>
+#include <string_view>
 #include <type_traits>
 #include <vector>
 
@@ -124,6 +129,11 @@ void CheckWideBounds() {
   ASSERT_TRUE(duckdb::TryMultiplyOperator::Operation(max, zero, result));
   ASSERT_TRUE(result == zero);
   ASSERT_FALSE(duckdb::TryMultiplyOperator::Operation(max, two, result));
+}
+
+template<typename Source, typename Target>
+int64_t CastTimestamp(int64_t value) {
+  return duckdb::Cast::Operation<Source, Target>(Source{value}).value;
 }
 
 }  // namespace
@@ -330,4 +340,271 @@ TEST(checked_arithmetic_test, timestamp_plus_interval_at_the_fast_path_bounds) {
   ASSERT_THROW(add(0, {0, kLastDay, kMax}), duckdb::ConversionException);
   ASSERT_THROW(add(kMax - 1, {0, 1, 0}), duckdb::ConversionException);
   ASSERT_THROW(add(kMax - 1, {0, 0, 1}), duckdb::ConversionException);
+}
+
+TEST(checked_arithmetic_test, wide_integers_name_their_operands_on_failure) {
+  using duckdb::Hugeint;
+  using duckdb::hugeint_t;
+  using duckdb::Uhugeint;
+  using duckdb::uhugeint_t;
+  const auto message = [](auto&& call) -> std::string {
+    try {
+      call();
+    } catch (const duckdb::OutOfRangeException& e) {
+      return e.what();
+    }
+    return {};
+  };
+  const auto min = duckdb::NumericLimits<hugeint_t>::Minimum();
+  const auto max = duckdb::NumericLimits<hugeint_t>::Maximum();
+  const auto umax = duckdb::NumericLimits<uhugeint_t>::Maximum();
+  const std::string min_text = "-170141183460469231731687303715884105728";
+  const std::string max_text = "170141183460469231731687303715884105727";
+  const std::string umax_text = "340282366920938463463374607431768211455";
+
+  ASSERT_TRUE(Hugeint::Add(max - hugeint_t{1}, hugeint_t{1}) == max);
+  ASSERT_TRUE(Hugeint::Subtract(min + hugeint_t{1}, hugeint_t{1}) == min);
+  ASSERT_TRUE(Hugeint::Multiply(hugeint_t{-3}, hugeint_t{7}) == hugeint_t{-21});
+  ASSERT_TRUE(Hugeint::Divide(hugeint_t{-21}, hugeint_t{7}) == hugeint_t{-3});
+  ASSERT_TRUE(Hugeint::Modulo(hugeint_t{-22}, hugeint_t{7}) == hugeint_t{-1});
+  ASSERT_TRUE(Hugeint::Negate(max) == min + hugeint_t{1});
+
+  ASSERT_TRUE(
+    message([&] {
+      Hugeint::Add(max, hugeint_t{1});
+    }).contains("Overflow in HUGEINT addition: " + max_text + " + 1"));
+  ASSERT_TRUE(
+    message([&] {
+      Hugeint::Subtract(min, hugeint_t{1});
+    }).contains("Underflow in HUGEINT subtraction: " + min_text + " - 1"));
+  ASSERT_TRUE(
+    message([&] {
+      Hugeint::Multiply(max, hugeint_t{2});
+    }).contains("Overflow in HUGEINT multiplication: " + max_text + " * 2"));
+  ASSERT_TRUE(message([&] {
+                Hugeint::Divide(hugeint_t{1}, hugeint_t{0});
+              }).contains("Division of HUGEINT by zero: 1 / 0"));
+  ASSERT_TRUE(
+    message([&] {
+      Hugeint::Divide(min, hugeint_t{-1});
+    }).contains("Overflow in HUGEINT division: " + min_text + " / -1"));
+  ASSERT_TRUE(message([&] {
+                Hugeint::Modulo(hugeint_t{1}, hugeint_t{0});
+              }).contains("Modulo of HUGEINT by zero: 1 % 0"));
+  ASSERT_TRUE(message([&] {
+                Hugeint::Modulo(min, hugeint_t{-1});
+              }).contains("Overflow in HUGEINT modulo: " + min_text + " % -1"));
+  ASSERT_TRUE(message([&] {
+                Hugeint::Negate(min);
+              }).contains("Negation of HUGEINT is out of range!"));
+
+  ASSERT_TRUE(Uhugeint::Add(umax - uhugeint_t{1}, uhugeint_t{1}) == umax);
+  ASSERT_TRUE(Uhugeint::Subtract(uhugeint_t{1}, uhugeint_t{1}) ==
+              uhugeint_t{0});
+  ASSERT_TRUE(Uhugeint::Multiply(uhugeint_t{3}, uhugeint_t{7}) ==
+              uhugeint_t{21});
+  ASSERT_TRUE(Uhugeint::Divide(uhugeint_t{21}, uhugeint_t{7}) == uhugeint_t{3});
+  ASSERT_TRUE(Uhugeint::Modulo(uhugeint_t{22}, uhugeint_t{7}) == uhugeint_t{1});
+
+  ASSERT_TRUE(
+    message([&] {
+      Uhugeint::Add(umax, uhugeint_t{1});
+    }).contains("Overflow in UHUGEINT addition: " + umax_text + " + 1"));
+  ASSERT_TRUE(message([&] {
+                Uhugeint::Subtract(uhugeint_t{0}, uhugeint_t{1});
+              }).contains("Underflow in UHUGEINT subtraction: 0 - 1"));
+  ASSERT_TRUE(
+    message([&] {
+      Uhugeint::Multiply(umax, uhugeint_t{2});
+    }).contains("Overflow in UHUGEINT multiplication: " + umax_text + " * 2"));
+  ASSERT_TRUE(message([&] {
+                Uhugeint::Divide(uhugeint_t{1}, uhugeint_t{0});
+              }).contains("Division of UHUGEINT by zero: 1 / 0"));
+  ASSERT_TRUE(message([&] {
+                Uhugeint::Modulo(uhugeint_t{1}, uhugeint_t{0});
+              }).contains("Modulo of UHUGEINT by zero: 1 % 0"));
+}
+
+TEST(checked_arithmetic_test, time_of_a_timestamp_wraps_at_midnight) {
+  constexpr int64_t kDay = 86400000000;
+  constexpr int64_t kDayNs = 86400000000000;
+  const auto message = [](auto&& call) -> std::string {
+    try {
+      call();
+    } catch (const duckdb::ConversionException& e) {
+      return e.what();
+    }
+    return {};
+  };
+
+  ASSERT_EQ(5, duckdb::Timestamp::GetTime(duckdb::timestamp_t{kDay + 5}).value);
+  ASSERT_EQ(0, duckdb::Timestamp::GetTime(duckdb::timestamp_t{-kDay}).value);
+  ASSERT_EQ(kDay - 5,
+            duckdb::Timestamp::GetTime(duckdb::timestamp_t{-5}).value);
+  ASSERT_EQ(kDay - 1,
+            duckdb::Timestamp::GetTime(duckdb::timestamp_t{-kDay - 1}).value);
+  ASSERT_TRUE(message([] {
+                duckdb::Timestamp::GetTime(duckdb::timestamp_t::infinity());
+              }).contains("Can't get TIME of infinite TIMESTAMP"));
+  ASSERT_TRUE(message([] {
+                duckdb::Timestamp::GetTime(duckdb::timestamp_t::ninfinity());
+              }).contains("Can't get TIME of infinite TIMESTAMP"));
+
+  ASSERT_EQ(
+    5, duckdb::Timestamp::GetTimeNs(duckdb::timestamp_ns_t{kDayNs + 5}).value);
+  ASSERT_EQ(kDayNs - 5,
+            duckdb::Timestamp::GetTimeNs(duckdb::timestamp_ns_t{-5}).value);
+  ASSERT_TRUE(message([] {
+                duckdb::Timestamp::GetTimeNs(
+                  duckdb::timestamp_ns_t::infinity());
+              }).contains("Can't get TIME_NS of infinite TIMESTAMP"));
+  ASSERT_TRUE(message([] {
+                duckdb::Timestamp::GetTimeNs(
+                  duckdb::timestamp_ns_t::ninfinity());
+              }).contains("Can't get TIME_NS of infinite TIMESTAMP"));
+}
+
+TEST(checked_arithmetic_test,
+     coarse_timestamps_past_the_microsecond_range_have_no_date) {
+  constexpr int64_t kMsPerDay = 86400000;
+  constexpr int64_t kSecPerDay = 86400;
+  constexpr int64_t kNsPerDay = 86400000000000;
+  constexpr int64_t kMsPastRange = 9223372036854776;
+  constexpr int64_t kSecPastRange = 9223372036855;
+  constexpr std::string_view kMessage = "Could not convert Timestamp to DATE.";
+  const auto message = [](auto&& call) -> std::string {
+    try {
+      call();
+    } catch (const duckdb::ConversionException& e) {
+      return e.what();
+    }
+    return {};
+  };
+  const auto date_of_ms = [](int64_t value) {
+    return duckdb::Cast::Operation<duckdb::timestamp_ms_t, duckdb::date_t>(
+             duckdb::timestamp_ms_t{value})
+      .days;
+  };
+  const auto date_of_sec = [](int64_t value) {
+    return duckdb::Cast::Operation<duckdb::timestamp_sec_t, duckdb::date_t>(
+             duckdb::timestamp_sec_t{value})
+      .days;
+  };
+  const auto date_of_ns = [](int64_t value) {
+    return duckdb::Cast::Operation<duckdb::timestamp_ns_t, duckdb::date_t>(
+             duckdb::timestamp_ns_t{value})
+      .days;
+  };
+
+  ASSERT_EQ(1, date_of_ms(kMsPerDay));
+  ASSERT_EQ(-1, date_of_ms(-1));
+  ASSERT_TRUE(message([&] { date_of_ms(kMsPastRange); }).contains(kMessage));
+  ASSERT_TRUE(message([&] { date_of_ms(-kMsPastRange); }).contains(kMessage));
+  ASSERT_EQ(1, date_of_sec(kSecPerDay));
+  ASSERT_EQ(-1, date_of_sec(-1));
+  ASSERT_TRUE(message([&] { date_of_sec(kSecPastRange); }).contains(kMessage));
+  ASSERT_TRUE(message([&] { date_of_sec(-kSecPastRange); }).contains(kMessage));
+  ASSERT_EQ(1, date_of_ns(kNsPerDay));
+  ASSERT_EQ(-1, date_of_ns(-kNsPerDay));
+
+  const auto check_column = [&](duckdb::LogicalTypeId type, int64_t per_day,
+                                int64_t past_range) {
+    constexpr duckdb::idx_t kRows = 6;
+    duckdb::Vector source(type, kRows);
+    auto* values = duckdb::FlatVector::GetDataMutable<int64_t>(source);
+    values[0] = 0;
+    values[1] = -1;
+    values[2] = past_range;
+    values[3] = per_day;
+    values[4] = -past_range;
+    values[5] = 0;
+    duckdb::FlatVector::SetNull(source, 5, true);
+
+    duckdb::Vector target(duckdb::LogicalType::DATE, kRows);
+    std::string error;
+    ASSERT_FALSE(
+      duckdb::VectorOperations::DefaultTryCast(source, target, kRows, &error));
+    ASSERT_EQ(kMessage, error);
+    const auto* dates = duckdb::FlatVector::GetData<duckdb::date_t>(target);
+    ASSERT_FALSE(duckdb::FlatVector::IsNull(target, 0));
+    ASSERT_EQ(0, dates[0].days);
+    ASSERT_FALSE(duckdb::FlatVector::IsNull(target, 1));
+    ASSERT_EQ(-1, dates[1].days);
+    ASSERT_TRUE(duckdb::FlatVector::IsNull(target, 2));
+    ASSERT_FALSE(duckdb::FlatVector::IsNull(target, 3));
+    ASSERT_EQ(1, dates[3].days);
+    ASSERT_TRUE(duckdb::FlatVector::IsNull(target, 4));
+    ASSERT_TRUE(duckdb::FlatVector::IsNull(target, 5));
+
+    duckdb::Vector thrown(duckdb::LogicalType::DATE, kRows);
+    ASSERT_TRUE(message([&] {
+                  duckdb::VectorOperations::DefaultCast(source, thrown, kRows);
+                }).contains(kMessage));
+  };
+  check_column(duckdb::LogicalType::TIMESTAMP_MS, kMsPerDay, kMsPastRange);
+  check_column(duckdb::LogicalType::TIMESTAMP_S, kSecPerDay, kSecPastRange);
+}
+
+TEST(checked_arithmetic_test,
+     a_timestamp_changes_precision_or_names_the_failure) {
+  constexpr int64_t kSec = 946684800;
+  constexpr int64_t kMs = kSec * 1000;
+  constexpr int64_t kUs = kMs * 1000;
+  constexpr int64_t kNs = kUs * 1000;
+  constexpr int64_t kMax = std::numeric_limits<int64_t>::max();
+  constexpr std::string_view kMessage =
+    "Could not convert Timestamp to higher precision.";
+  const auto message = [](auto&& call) -> std::string {
+    try {
+      call();
+    } catch (const duckdb::ConversionException& e) {
+      return e.what();
+    }
+    return {};
+  };
+  using Us = duckdb::timestamp_t;
+  using Ms = duckdb::timestamp_ms_t;
+  using Ns = duckdb::timestamp_ns_t;
+  using Sec = duckdb::timestamp_sec_t;
+
+  ASSERT_EQ(kSec, (CastTimestamp<Us, Sec>(kUs)));
+  ASSERT_EQ(kMs, (CastTimestamp<Us, Ms>(kUs)));
+  ASSERT_EQ(kNs, (CastTimestamp<Us, Ns>(kUs)));
+  ASSERT_TRUE(message([&] {
+                CastTimestamp<Us, Ns>(kMax / 1000 + 1);
+              }).contains(kMessage));
+
+  ASSERT_EQ(kUs, (CastTimestamp<Ms, Us>(kMs)));
+  ASSERT_TRUE(message([&] {
+                CastTimestamp<Ms, Us>(kMax / 1000 + 1);
+              }).contains(kMessage));
+  ASSERT_EQ(kNs, (CastTimestamp<Ms, Ns>(kMs)));
+  ASSERT_TRUE(message([&] {
+                CastTimestamp<Ms, Ns>(kMax / 1000000 + 1);
+              }).contains(kMessage));
+
+  ASSERT_EQ(kUs, (CastTimestamp<Ns, Us>(kNs)));
+
+  ASSERT_EQ(kMs, (CastTimestamp<Sec, Ms>(kSec)));
+  ASSERT_TRUE(message([&] {
+                CastTimestamp<Sec, Ms>(kMax / 1000 + 1);
+              }).contains(kMessage));
+  ASSERT_EQ(kUs, (CastTimestamp<Sec, Us>(kSec)));
+  ASSERT_TRUE(message([&] {
+                CastTimestamp<Sec, Us>(kMax / 1000000 + 1);
+              }).contains(kMessage));
+  ASSERT_EQ(kNs, (CastTimestamp<Sec, Ns>(kSec)));
+  ASSERT_TRUE(message([&] {
+                CastTimestamp<Sec, Ns>(kMax / 1000000000 + 1);
+              }).contains(kMessage));
+
+  const duckdb::string_t text{"2000-01-01 00:00:00"};
+  ASSERT_EQ(
+    kUs,
+    (duckdb::Cast::Operation<duckdb::string_t, duckdb::timestamp_tz_t>(text))
+      .value);
+  ASSERT_EQ(
+    kNs,
+    (duckdb::Cast::Operation<duckdb::string_t, duckdb::timestamp_tz_ns_t>(text))
+      .value);
 }

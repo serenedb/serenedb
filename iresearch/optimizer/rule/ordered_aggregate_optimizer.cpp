@@ -6,6 +6,8 @@
 #include "iresearch/planner/operator/logical_aggregate.hpp"
 #include "iresearch/optimizer/rule/ordered_aggregate_optimizer.hpp"
 
+#include <absl/algorithm/container.h>
+
 namespace duckdb {
 
 OrderedAggregateOptimizer::OrderedAggregateOptimizer(ExpressionRewriter &rewriter) : Rule(rewriter) {
@@ -22,7 +24,9 @@ std::unique_ptr<Expression> OrderedAggregateOptimizer::Apply(ClientContext &cont
 		// no ORDER BYs defined
 		return nullptr;
 	}
-	if (aggr.Function().GetOrderDependent() == AggregateOrderDependent::NOT_ORDER_DEPENDENT) {
+	if (aggr.Function().GetOrderDependent() == AggregateOrderDependent::NOT_ORDER_DEPENDENT &&
+	    absl::c_none_of(aggr.GetOrderBys()->orders,
+	                    [](const BoundOrderByNode &order) { return order.expression->IsVolatile(); })) {
 		// not an order dependent aggregate but we have an ORDER BY clause - remove it
 		aggr.GetOrderBysMutable().reset();
 		changes_made = true;

@@ -1,7 +1,7 @@
 #include "iresearch/icu/collation/collation_normalizer.hpp"
 
 #include "iresearch/icu/collation/collation_data.hpp"
-#include "iresearch/icu/text/text_utf8.hpp"
+#include "iresearch/utils/utf8_utils.hpp"
 
 namespace duckdb {
 namespace collation {
@@ -31,7 +31,7 @@ uint32_t Normalizer::Decode(const char *data, idx_t size, std::vector<uint32_t> 
 	auto bytes = reinterpret_cast<const uint8_t *>(data);
 	size_t pos = 0;
 	while (pos < size) {
-		auto codepoint = text::DecodeUtf8(bytes, size, pos);
+		auto codepoint = irs::utf8_utils::DecodeReplacing(bytes, size, pos);
 		if (codepoint >= 0x80) {
 			// ASCII characters never carry a combining class and never decompose
 			flags |= TEXT_HAS_MARKS;

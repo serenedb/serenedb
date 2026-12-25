@@ -141,17 +141,17 @@ public:
 	DUCKDB_API std::vector<CreateSecretFunction> AllSecretFunctions();
 
 	//! Secret Manager settings
-	DUCKDB_API virtual void SetEnablePersistentSecrets(bool enabled);
-	DUCKDB_API virtual void ResetEnablePersistentSecrets();
-	DUCKDB_API virtual bool PersistentSecretsEnabled();
+	DUCKDB_API void SetEnablePersistentSecrets(bool enabled);
+	DUCKDB_API void ResetEnablePersistentSecrets();
+	DUCKDB_API bool PersistentSecretsEnabled();
 
-	DUCKDB_API virtual void SetDefaultStorage(const std::string &storage);
-	DUCKDB_API virtual void ResetDefaultStorage();
-	DUCKDB_API virtual std::string DefaultStorage();
+	DUCKDB_API void SetDefaultStorage(const std::string &storage);
+	DUCKDB_API void ResetDefaultStorage();
+	DUCKDB_API std::string DefaultStorage();
 
-	DUCKDB_API virtual void SetPersistentSecretPath(const std::string &path);
-	DUCKDB_API virtual void ResetPersistentSecretPath();
-	DUCKDB_API virtual std::string PersistentSecretPath();
+	DUCKDB_API void SetPersistentSecretPath(const std::string &path);
+	DUCKDB_API void ResetPersistentSecretPath();
+	DUCKDB_API std::string PersistentSecretPath();
 
 	//! Utility functions
 	DUCKDB_API void DropSecretByName(ClientContext &context, const Identifier &name, OnEntryNotFound on_entry_not_found,
@@ -203,8 +203,6 @@ private:
 	std::atomic<bool> initialized {false};
 	//! Configuration for secret manager
 	SecretManagerConfig config;
-	//! Pointer to current db instance
-	optional_ptr<DatabaseInstance> db;
 };
 
 } // namespace duckdb

@@ -26,6 +26,8 @@ public:
 	AttachInfo() : ParseInfo(TYPE) {
 	}
 
+	//! What to do on create conflict
+	OnCreateConflict on_conflict = OnCreateConflict::ERROR_ON_CONFLICT;
 	//! The alias of the attached database
 	Identifier name;
 	//! The path to the attached database
@@ -36,8 +38,6 @@ public:
 	case_insensitive_map_t<std::unique_ptr<ParsedExpression>> parsed_options;
 	//! Set of bound (key, value) options
 	irs::containers::NodeHashMap<std::string, Value> options;
-	//! What to do on create conflict
-	OnCreateConflict on_conflict = OnCreateConflict::ERROR_ON_CONFLICT;
 	//! Set iff parsed as `ATTACH TO [NEW TEMPORARY] EXTERNAL RESOURCE ...`: the resource to attach.
 	std::unique_ptr<ExternalResourceOptions> external_resource;
 

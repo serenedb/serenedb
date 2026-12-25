@@ -21,7 +21,7 @@ namespace {
 
 } // namespace
 
-void MarkdownFunctions::Register(ExtensionLoader &loader) {
+void MarkdownFunctions::Register(BuiltinFunctions &loader) {
 	RegisterValidationFunction(loader);
 	RegisterConversionFunctions(loader);
 	RegisterMarkdownTypeFunctions(loader);
@@ -29,7 +29,7 @@ void MarkdownFunctions::Register(ExtensionLoader &loader) {
 	RegisterMetadataFunctions(loader);
 }
 
-void MarkdownFunctions::RegisterValidationFunction(ExtensionLoader &loader) {
+void MarkdownFunctions::RegisterValidationFunction(BuiltinFunctions &loader) {
 	// md_valid function - validates markdown content
 	// Only register VARCHAR version since md type is a VARCHAR alias and will auto-cast
 	ScalarFunction md_valid_fun("md_valid", {LogicalType::VARCHAR}, LogicalType::BOOLEAN,
@@ -62,10 +62,10 @@ void MarkdownFunctions::RegisterValidationFunction(ExtensionLoader &loader) {
 	desc.examples = {"md_valid('# Hello')"};
 	desc.categories = {"markdown"};
 	info.descriptions.push_back(desc);
-	loader.RegisterFunction(std::move(info));
+	loader.AddFunction(std::move(info));
 }
 
-void MarkdownFunctions::RegisterConversionFunctions(ExtensionLoader &loader) {
+void MarkdownFunctions::RegisterConversionFunctions(BuiltinFunctions &loader) {
 	const auto markdown_type = MarkdownTypes::MarkdownType();
 
 	// md_to_html function
@@ -135,7 +135,7 @@ void MarkdownFunctions::RegisterConversionFunctions(ExtensionLoader &loader) {
 		desc.examples = {"md_to_html('# Title')"};
 		desc.categories = {"markdown"};
 		info.descriptions.push_back(desc);
-		loader.RegisterFunction(std::move(info));
+		loader.AddFunction(std::move(info));
 	}
 	{
 		CreateScalarFunctionInfo info(std::move(md_to_text_fun));
@@ -146,11 +146,11 @@ void MarkdownFunctions::RegisterConversionFunctions(ExtensionLoader &loader) {
 		desc.examples = {"md_to_text('# Title')"};
 		desc.categories = {"markdown"};
 		info.descriptions.push_back(desc);
-		loader.RegisterFunction(std::move(info));
+		loader.AddFunction(std::move(info));
 	}
 }
 
-void MarkdownFunctions::RegisterMarkdownTypeFunctions(ExtensionLoader &loader) {
+void MarkdownFunctions::RegisterMarkdownTypeFunctions(BuiltinFunctions &loader) {
 	auto markdown_type = MarkdownTypes::MarkdownType();
 
 	// value_to_md function (convert any value to Markdown)
@@ -179,7 +179,7 @@ void MarkdownFunctions::RegisterMarkdownTypeFunctions(ExtensionLoader &loader) {
 	desc.examples = {"value_to_md(42)"};
 	desc.categories = {"markdown"};
 	info.descriptions.push_back(desc);
-	loader.RegisterFunction(std::move(info));
+	loader.AddFunction(std::move(info));
 }
 
 namespace {
@@ -266,7 +266,7 @@ void ExtractSectionFunction(DataChunk &args, ExpressionState &, Vector &result) 
 
 } // namespace
 
-void MarkdownFunctions::RegisterStatsFunctions(ExtensionLoader &loader) {
+void MarkdownFunctions::RegisterStatsFunctions(BuiltinFunctions &loader) {
 	auto markdown_type = MarkdownTypes::MarkdownType();
 
 	// md_stats function - returns a struct with document statistics
@@ -302,7 +302,7 @@ void MarkdownFunctions::RegisterStatsFunctions(ExtensionLoader &loader) {
 	stats_desc2.examples = {"md_stats('# Heading\nText', true)"};
 	stats_desc2.categories = {"markdown"};
 	stats_info.descriptions.push_back(stats_desc2);
-	loader.RegisterFunction(std::move(stats_info));
+	loader.AddFunction(std::move(stats_info));
 
 	ScalarFunction md_extract_section("md_extract_section", {markdown_type, LogicalType::VARCHAR}, markdown_type,
 	                                  ExtractSectionFunction);
@@ -331,7 +331,7 @@ void MarkdownFunctions::RegisterStatsFunctions(ExtensionLoader &loader) {
 	sec_desc2.examples = {"md_extract_section('# Intro\n## Sub\nText', 'intro', true)"};
 	sec_desc2.categories = {"markdown"};
 	sec_info.descriptions.push_back(sec_desc2);
-	loader.RegisterFunction(std::move(sec_info));
+	loader.AddFunction(std::move(sec_info));
 
 	// Register md_section_breadcrumb function
 	ScalarFunction md_section_breadcrumb(
@@ -359,10 +359,10 @@ void MarkdownFunctions::RegisterStatsFunctions(ExtensionLoader &loader) {
 	breadcrumb_desc.examples = {"md_section_breadcrumb('# Guide\n## Install', 'install')"};
 	breadcrumb_desc.categories = {"markdown"};
 	breadcrumb_info.descriptions.push_back(breadcrumb_desc);
-	loader.RegisterFunction(std::move(breadcrumb_info));
+	loader.AddFunction(std::move(breadcrumb_info));
 }
 
-void MarkdownFunctions::RegisterMetadataFunctions(ExtensionLoader &loader) {
+void MarkdownFunctions::RegisterMetadataFunctions(BuiltinFunctions &loader) {
 	auto markdown_type = MarkdownTypes::MarkdownType();
 
 	// md_extract_metadata function - extract frontmatter as MAP(VARCHAR, VARCHAR)
@@ -405,7 +405,7 @@ void MarkdownFunctions::RegisterMetadataFunctions(ExtensionLoader &loader) {
 	metadata_desc.examples = {"md_extract_metadata('---\ntitle: Test\n---\n# Body')"};
 	metadata_desc.categories = {"markdown"};
 	metadata_info.descriptions.push_back(metadata_desc);
-	loader.RegisterFunction(std::move(metadata_info));
+	loader.AddFunction(std::move(metadata_info));
 
 	// md_extract_frontmatter - the RAW frontmatter block (text between the --- fences) as VARCHAR,
 	// NULL when there is no frontmatter. This is the lightweight-markdown / real-YAML seam: pair it
@@ -446,7 +446,7 @@ void MarkdownFunctions::RegisterMetadataFunctions(ExtensionLoader &loader) {
 	frontmatter_desc.examples = {"md_extract_frontmatter('---\ntitle: Test\n---\n# Body')"};
 	frontmatter_desc.categories = {"markdown"};
 	frontmatter_info.descriptions.push_back(frontmatter_desc);
-	loader.RegisterFunction(std::move(frontmatter_info));
+	loader.AddFunction(std::move(frontmatter_info));
 }
 
 } // namespace duckdb

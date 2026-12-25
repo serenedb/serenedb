@@ -1,147 +1,65 @@
+#include "iresearch/function/table/listing_function.hpp"
 #include "iresearch/function/table/system_functions.hpp"
-
-#include "iresearch/function/function_set.hpp"
 #include "iresearch/main/client_context.hpp"
-#include "iresearch/main/settings.hpp"
 #include "iresearch/main/secret/secret_manager.hpp"
+#include "iresearch/main/settings.hpp"
 
 namespace duckdb {
+namespace {
 
-struct DuckDBSecretsData : public GlobalTableFunctionState {
-	DuckDBSecretsData() : offset(0) {
-	}
-	idx_t offset;
-	std::vector<duckdb::SecretEntry> secrets;
+struct DuckDBSecretsBindData : public TableFunctionData {
+	SecretDisplayType display = SecretDisplayType::REDACTED;
 };
 
-struct DuckDBSecretsBindData : public FunctionData {
-public:
-	std::unique_ptr<FunctionData> Copy() const override {
-		return std::make_unique<DuckDBSecretsBindData>();
-	};
-
-	bool Equals(const FunctionData &other_p) const override {
-		auto &other = other_p.Cast<DuckDBSecretsBindData>();
-		return redact == other.redact;
-	}
-	SecretDisplayType redact = SecretDisplayType::REDACTED;
-};
-
-static std::unique_ptr<FunctionData> DuckDBSecretsBind(ClientContext &context, TableFunctionBindInput &input,
-                                                  std::vector<LogicalType> &return_types, std::vector<Identifier> &names) {
+std::unique_ptr<FunctionData> BindSecrets(ClientContext &context, TableFunctionBindInput &input) {
 	auto result = std::make_unique<DuckDBSecretsBindData>();
-
-	auto entry = input.named_parameters.find("redact");
-	if (entry != input.named_parameters.end()) {
+	if (auto entry = input.named_parameters.find("redact"); entry != input.named_parameters.end()) {
 		if (entry->second.IsNull()) {
 			throw InvalidInputException("Cannot use NULL as argument for redact");
 		}
-		if (BooleanValue::Get(entry->second)) {
-			result->redact = SecretDisplayType::REDACTED;
-		} else {
-			result->redact = SecretDisplayType::UNREDACTED;
+		if (!BooleanValue::Get(entry->second)) {
+			result->display = SecretDisplayType::UNREDACTED;
 		}
 	}
-
-	if (!Settings::Get<AllowUnredactedSecretsSetting>(context) && result->redact == SecretDisplayType::UNREDACTED) {
+	if (result->display == SecretDisplayType::UNREDACTED && !Settings::Get<AllowUnredactedSecretsSetting>(context)) {
 		throw InvalidInputException("Displaying unredacted secrets is disabled");
 	}
-
-	names.emplace_back("name");
-	return_types.emplace_back(LogicalType::VARCHAR);
-
-	names.emplace_back("type");
-	return_types.emplace_back(LogicalType::VARCHAR);
-
-	names.emplace_back("provider");
-	return_types.emplace_back(LogicalType::VARCHAR);
-
-	names.emplace_back("persistent");
-	return_types.emplace_back(LogicalType::BOOLEAN);
-
-	names.emplace_back("storage");
-	return_types.emplace_back(LogicalType::VARCHAR);
-
-	names.emplace_back("scope");
-	return_types.emplace_back(LogicalType::LIST(LogicalType::VARCHAR));
-
-	names.emplace_back("secret_string");
-	return_types.emplace_back(LogicalType::VARCHAR);
-
-	return std::move(result);
+	return result;
 }
 
-std::unique_ptr<GlobalTableFunctionState> DuckDBSecretsInit(ClientContext &context, TableFunctionInitInput &input) {
-	auto result = std::make_unique<DuckDBSecretsData>();
-	return std::move(result);
+struct ListedSecret {
+	SecretEntry entry;
+	SecretDisplayType display;
+};
+
+constexpr std::tuple SECRET_COLUMNS {
+    Col {"name", [](auto &row) -> auto & { return row.entry.secret->GetName(); }},
+    Col {"type", [](auto &row) -> auto & { return row.entry.secret->GetType(); }},
+    Col {"provider", [](auto &row) -> auto & { return row.entry.secret->GetProvider(); }},
+    Col {"persistent", [](auto &row) { return row.entry.persist_type == SecretPersistType::PERSISTENT; }},
+    Col {"storage", [](auto &row) -> auto & { return row.entry.storage_mode; }},
+    Col {"scope", [](auto &row) -> auto & { return row.entry.secret->GetScope(); }},
+    Col {"secret_string", [](auto &row) { return row.entry.secret->ToString(row.display); }},
+};
+
+ListedRows<ListedSecret> ListSecrets(ClientContext &context, TableFunctionInitInput &input) {
+	const auto display = input.bind_data->Cast<DuckDBSecretsBindData>().display;
+	std::vector<ListedSecret> rows;
+	for (auto &secret :
+	     SecretManager::Get(context).AllSecrets(CatalogTransaction::GetSystemCatalogTransaction(context))) {
+		rows.emplace_back(std::move(secret), display);
+	}
+	return rows;
 }
 
-void DuckDBSecretsFunction(ClientContext &context, TableFunctionInput &data_p, DataChunk &output) {
-	auto &data = data_p.global_state->Cast<DuckDBSecretsData>();
-	auto &bind_data = data_p.bind_data->Cast<DuckDBSecretsBindData>();
-
-	auto &secret_manager = SecretManager::Get(context);
-
-	auto transaction = CatalogTransaction::GetSystemCatalogTransaction(context);
-
-	if (data.secrets.empty()) {
-		data.secrets = secret_manager.AllSecrets(transaction);
-	}
-	auto &secrets = data.secrets;
-	if (data.offset >= secrets.size()) {
-		// finished returning values
-		return;
-	}
-	// start returning values
-	// either fill up the chunk or return all the remaining columns
-	idx_t count = 0;
-
-	// name
-	auto &name = output.data[0];
-	// type
-	auto &type = output.data[1];
-	// provider
-	auto &provider = output.data[2];
-	// persistent
-	auto &persistent = output.data[3];
-	// storage
-	auto &storage = output.data[4];
-	// scope
-	auto &scope = output.data[5];
-	// secret_string
-	auto &secret_string = output.data[6];
-
-	while (data.offset < secrets.size() && count < STANDARD_VECTOR_SIZE) {
-		auto &secret_entry = secrets[data.offset];
-
-		std::vector<Value> scope_value;
-		for (const auto &scope_entry : secret_entry.secret->GetScope()) {
-			scope_value.push_back(scope_entry);
-		}
-
-		const auto &secret = *secret_entry.secret;
-
-		name.Append(Value(secret.GetName()));
-		type.Append(Value(secret.GetType()));
-		provider.Append(Value(secret.GetProvider()));
-		persistent.Append(Value::BOOLEAN(secret_entry.persist_type == SecretPersistType::PERSISTENT));
-		storage.Append(Value(secret_entry.storage_mode));
-		scope.Append(Value::LIST(LogicalType::VARCHAR, scope_value));
-		secret_string.Append(Value(secret.ToString(bind_data.redact)));
-
-		data.offset++;
-		count++;
-	}
-}
+} // namespace
 
 void DuckDBSecretsFun::RegisterFunction(BuiltinFunctions &set) {
-	TableFunctionSet functions(set.SystemObjectName("secrets"));
-	auto fun = TableFunction({}, DuckDBSecretsFunction, DuckDBSecretsBind, DuckDBSecretsInit);
-	fun.GetSignature().WithTypedKwargs("options",
-	                                   [](TypedKwargs &options) { options.Add("redact", LogicalType::BOOLEAN); });
-	fun.required_capability = RoleCapability::Superuser;
-	functions.AddFunction(fun);
-	set.AddFunction(functions);
+	auto function = ListingFunction<SECRET_COLUMNS, ListSecrets, BindSecrets>("sdb_secrets");
+	function.GetSignature().WithTypedKwargs("options",
+	                                        [](TypedKwargs &options) { options.Add("redact", LogicalType::BOOLEAN); });
+	function.required_capability = RoleCapability::Superuser;
+	set.AddFunction(std::move(function));
 }
 
 } // namespace duckdb

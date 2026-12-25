@@ -50,7 +50,6 @@ public:
 	const std::string &GetPath() const;
 	const IcebergOptions &GetOptions() const;
 	bool HasScanInfo() const;
-	bool HasTransactionData() const;
 	const IcebergSnapshotScanInfo &GetSnapshot() const;
 
 	std::optional<IcebergFileScanTask> GetScanTask(idx_t file_id) const;
@@ -74,6 +73,7 @@ private:
 	optional_ptr<const BoundIcebergManifestEntry> GetDataFile(idx_t file_id,
 	                                                          absl::MutexLock &guard) const
 	    ABSL_EXCLUSIVE_LOCKS_REQUIRED(shared_state->lock);
+	std::string GetOpenPath(std::string recorded_path) const;
 	IcebergDataFileDescriptor CreateDataFileDescriptor(const BoundIcebergManifestEntry &entry) const
 	    ABSL_EXCLUSIVE_LOCKS_REQUIRED(shared_state->lock);
 	bool TryGetNextBatch(absl::MutexLock &guard) const ABSL_EXCLUSIVE_LOCKS_REQUIRED(shared_state->lock);

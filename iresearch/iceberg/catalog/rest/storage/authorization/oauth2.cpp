@@ -34,7 +34,6 @@ static const case_insensitive_map_t<LogicalType> &IcebergSecretOptions() {
 	    {"client_id", LogicalType::VARCHAR},
 	    {"client_secret", LogicalType::VARCHAR},
 	    {"uri", LogicalType::VARCHAR},
-	    {"endpoint", LogicalType::VARCHAR},
 	    {"token", LogicalType::VARCHAR},
 	    {"refresh_token", LogicalType::VARCHAR},
 	    {"expires_in", LogicalType::INTEGER},
@@ -103,7 +102,7 @@ static rest_api_objects::OAuthTokenResponse FetchOAuth2TokenResponse(ClientConte
                                                                      const OAuth2Credentials &credentials,
                                                                      const std::string &uri, const std::string &scope) {
 	std::string post_data;
-	HTTPHeaders headers(*context.db);
+	irs::http::HeaderMap headers;
 	// Forward user-supplied headers (e.g. `Polaris-Realm` for multi-tenant Polaris catalogs, see
 	// issue #978) before the service headers so the latter always take precedence.
 	for (auto &entry : credentials.extra_http_headers) {
@@ -135,10 +134,10 @@ static rest_api_objects::OAuthTokenResponse FetchOAuth2TokenResponse(ClientConte
 		throw InternalException("Unsupported OAuth2 credentials grant type");
 	}
 
-	std::unique_ptr<HTTPResponse> response;
+	irs::http::Response response;
 	try {
 		auto endpoint_builder = IRCEndpointBuilder::FromURL(uri);
-		response = APIUtils::Request(RequestType::POST_REQUEST, context, endpoint_builder, headers, post_data);
+		response = APIUtils::Request(irs::http::Method::Post, context, endpoint_builder, headers, post_data);
 	} catch (std::exception &ex) {
 		// Only catch actual transport/network errors (not HTTP errors)
 		ErrorData error(ex);
@@ -146,10 +145,10 @@ static rest_api_objects::OAuthTokenResponse FetchOAuth2TokenResponse(ClientConte
 	}
 
 	// Check HTTP status code
-	if (response->status >= HTTPStatusCode::OK_200 && response->status < HTTPStatusCode::MultipleChoices_300) {
+	if (response.status >= 200 && response.status < 300) {
 		// Success: Parse OAuthTokenResponse
 		JSONParseError parse_error;
-		auto doc = JSONDocument::TryParse(response->body.c_str(), response->body.size(), parse_error);
+		auto doc = JSONDocument::TryParse(response.body.c_str(), response.body.size(), parse_error);
 		if (!doc) {
 			throw InvalidConfigurationException("Could not get token from %s: server returned invalid JSON", uri);
 		}
@@ -164,11 +163,11 @@ static rest_api_objects::OAuthTokenResponse FetchOAuth2TokenResponse(ClientConte
 		}
 
 		return token_response;
-	} else if (response->status >= HTTPStatusCode::BadRequest_400 &&
-	           response->status < HTTPStatusCode::InternalServerError_500) {
+	} else if (response.status >= 400 &&
+	           response.status < 500) {
 		// Client error: Try to parse OAuth2 error response (RFC 6749 Section 5.2)
 		JSONParseError parse_error;
-		auto doc = JSONDocument::TryParse(response->body.c_str(), response->body.size(), parse_error);
+		auto doc = JSONDocument::TryParse(response.body.c_str(), response.body.size(), parse_error);
 		if (doc) {
 			auto root = doc->GetRoot();
 			try {
@@ -176,21 +175,21 @@ static rest_api_objects::OAuthTokenResponse FetchOAuth2TokenResponse(ClientConte
 				const auto &description = oauth_error.error_description;
 				const auto &error_uri = oauth_error.error_uri;
 				throw InvalidConfigurationException(absl::StrCat(
-				    "OAuth2 token request failed (", magic_enum::enum_name(response->status), "): ", oauth_error._error,
-				    description ? " - " : "", description ? std::string_view {*description} : std::string_view {},
-				    error_uri ? " (see " : "", error_uri ? std::string_view {*error_uri} : std::string_view {},
-				    error_uri ? ")" : ""));
+				    "OAuth2 token request failed (", magic_enum::enum_name(ToHTTPStatusCode(response.status)),
+				    "): ", oauth_error._error, description ? " - " : "",
+				    description ? std::string_view {*description} : std::string_view {}, error_uri ? " (see " : "",
+				    error_uri ? std::string_view {*error_uri} : std::string_view {}, error_uri ? ")" : ""));
 			} catch (InvalidInputException &) {
 				// Not a valid OAuth error response, fall through to generic error
 			}
 		}
 		// Generic client error
 		throw InvalidConfigurationException("Could not get token from %s: HTTP %s - %s", uri,
-		                                    magic_enum::enum_name(response->status), response->body);
+		                                    magic_enum::enum_name(ToHTTPStatusCode(response.status)), response.body);
 	} else {
 		// Server error or other status
 		throw InvalidConfigurationException("Could not get token from %s: HTTP %s - %s", uri,
-		                                    magic_enum::enum_name(response->status), response->reason);
+		                                    magic_enum::enum_name(ToHTTPStatusCode(response.status)), HTTPStatusMessage(ToHTTPStatusCode(response.status)));
 	}
 }
 
@@ -237,20 +236,10 @@ std::unique_ptr<OAuth2Authorization> OAuth2Authorization::FromAttachOptions(Atta
 		}
 		auto &kv_iceberg_secret = dynamic_cast<const KeyValueSecret &>(*iceberg_secret->secret);
 		auto uri_from_secret = kv_iceberg_secret.TryGetValue("uri");
-		auto legacy_endpoint_from_secret = kv_iceberg_secret.TryGetValue("endpoint");
-		if (!uri_from_secret.IsNull() && !legacy_endpoint_from_secret.IsNull()) {
-			throw InvalidConfigurationException(
-			    "ICEBERG secret '%s' contains both 'uri' and deprecated 'endpoint'; use only 'uri'",
-			    iceberg_secret->secret->GetName().GetIdentifierName());
-		}
 		if (input.catalog_uri.empty()) {
-			if (uri_from_secret.IsNull() && legacy_endpoint_from_secret.IsNull()) {
+			if (uri_from_secret.IsNull()) {
 				throw InvalidConfigurationException(
 				    "No 'uri' was given to attach, and no 'uri' could be retrieved from the ICEBERG secret!");
-			}
-			if (!legacy_endpoint_from_secret.IsNull()) {
-				context.WarnUser("The ICEBERG secret option 'endpoint' is deprecated; use 'uri' instead");
-				uri_from_secret = legacy_endpoint_from_secret;
 			}
 			DUCKDB_LOG(context, IcebergLogType, "'uri' is inferred from the ICEBERG secret '%s'",
 			           iceberg_secret->secret->GetName().GetIdentifierName());
@@ -317,38 +306,23 @@ std::unique_ptr<BaseSecret> OAuth2Authorization::CreateCatalogSecretFunction(Cli
 	result->redact_keys = {"token", "client_id", "client_secret", "refresh_token"};
 
 	auto &accepted_parameters = IcebergSecretOptions();
-	bool uri_option_set = false;
-	bool legacy_endpoint_option_set = false;
-	for (const auto &named_param : input.options) {
-		uri_option_set |= absl::EqualsIgnoreCase(named_param.first, "uri");
-		legacy_endpoint_option_set |= absl::EqualsIgnoreCase(named_param.first, "endpoint");
-	}
-	if (uri_option_set && legacy_endpoint_option_set) {
-		throw InvalidConfigurationException(
-		    "Both 'uri' and deprecated 'endpoint' were provided for an ICEBERG secret; use only 'uri'");
-	}
-	if (legacy_endpoint_option_set) {
-		context.WarnUser("The ICEBERG secret option 'endpoint' is deprecated; use 'uri' instead");
-	}
-
 	for (const auto &named_param : input.options) {
 		auto &param_name = named_param.first;
 		auto it = accepted_parameters.find(param_name);
 		if (it != accepted_parameters.end()) {
-			auto normalized_param_name = absl::EqualsIgnoreCase(param_name, "endpoint") ? "uri" : param_name;
 			// Special handling for extra_http_headers (MAP type)
 			if (absl::EqualsIgnoreCase(param_name, "extra_http_headers")) {
 				// Store the MAP value directly, will be parsed later when creating authorization
-				result->secret_map[Identifier(normalized_param_name)] = named_param.second;
+				result->secret_map[Identifier(param_name)] = named_param.second;
 			} else if (absl::EqualsIgnoreCase(param_name, "expires_in")) {
 				// Store expires_in as INTEGER (not string)
-				result->secret_map[Identifier(normalized_param_name)] = named_param.second;
+				result->secret_map[Identifier(param_name)] = named_param.second;
 			} else {
 				auto value = named_param.second.ToString();
-				if (normalized_param_name == "uri") {
+				if (param_name == "uri") {
 					StringUtil::RTrim(value, "/");
 				}
-				result->secret_map[Identifier(normalized_param_name)] = std::move(value);
+				result->secret_map[Identifier(param_name)] = std::move(value);
 			}
 		} else {
 			throw InvalidInputException("Unknown named parameter passed to CreateIRCSecretFunction: %s", param_name);
@@ -439,8 +413,8 @@ std::unique_ptr<BaseSecret> OAuth2Authorization::CreateCatalogSecretFunction(Cli
 	return std::move(result);
 }
 
-std::unique_ptr<HTTPResponse> OAuth2Authorization::Request(RequestType request_type, ClientContext &context,
-                                                      const IRCEndpointBuilder &endpoint_builder, HTTPHeaders &headers,
+irs::http::Response OAuth2Authorization::Request(irs::http::Method method, ClientContext &context,
+                                                      const IRCEndpointBuilder &endpoint_builder, irs::http::HeaderMap &headers,
                                                       const std::string &data) {
 	// --- Step 1: Proactive refresh under lock, then copy token ---
 	// Serialized refresh: at most one thread refreshes at a time.
@@ -462,15 +436,15 @@ std::unique_ptr<HTTPResponse> OAuth2Authorization::Request(RequestType request_t
 		headers.Insert(entry.first, entry.second);
 	}
 	if (!bearer_token.empty()) {
-		headers["Authorization"] = absl::StrCat("Bearer ", bearer_token);
+		headers.Set("Authorization", absl::StrCat("Bearer ", bearer_token));
 	}
 
-	auto response = APIUtils::Request(request_type, context, endpoint_builder, headers, data);
+	auto response = APIUtils::Request(method, context, endpoint_builder, headers, data);
 
 	// --- Step 3: Reactive 401 refresh (exactly once) ---
 	// If the server rejected our token (e.g., revoked before expiry, clock skew,
 	// audience change), refresh once and retry. Guard against infinite loops.
-	if (response->status == HTTPStatusCode::Unauthorized_401) {
+	if (response.status == 401) {
 		bool should_retry = false;
 		{
 			absl::MutexLock lock(token_mutex);
@@ -482,8 +456,8 @@ std::unique_ptr<HTTPResponse> OAuth2Authorization::Request(RequestType request_t
 		}
 		// Lock released before retry -- avoid serializing catalog requests
 		if (should_retry) {
-			headers["Authorization"] = absl::StrCat("Bearer ", bearer_token);
-			response = APIUtils::Request(request_type, context, endpoint_builder, headers, data);
+			headers.Set("Authorization", absl::StrCat("Bearer ", bearer_token));
+			response = APIUtils::Request(method, context, endpoint_builder, headers, data);
 		}
 	}
 

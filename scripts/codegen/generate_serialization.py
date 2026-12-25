@@ -29,7 +29,7 @@ def get_file_list():
         source_base = os.path.join(args.root, "iresearch", directory)
         target_base = os.path.join(args.out, "iresearch", directory)
         for fname in sorted(os.listdir(source_base)):
-            if ".json" not in fname:
+            if ".json" not in fname or fname == "settings.json":
                 continue
             file_list.append(
                 {

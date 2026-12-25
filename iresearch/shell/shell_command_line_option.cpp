@@ -1,6 +1,6 @@
 #include "iresearch/shell/shell_state.hpp"
 #include "iresearch/shell/shell_highlight.hpp"
-#include "iresearch/shell/linenoise/terminal.hpp"
+#include "linenoise/terminal.hpp"
 
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
@@ -159,7 +159,6 @@ MetadataResult PsqlListDatabases(ShellState &state, const std::vector<std::strin
 	auto rc = state.RunInitialCommand("SHOW DATABASES;", /*bail=*/true);
 	if (rc != 0) {
 		ShellState::Exit(rc);
-		return MetadataResult::EXIT;
 	}
 	return MetadataResult::EXIT;
 }
@@ -292,12 +291,10 @@ static MetadataResult RunConfiguredCommand(ShellState &state, const std::string 
 	std::string expanded_command;
 	if (!state.ExpandCommandParameters(command, expanded_command)) {
 		ShellState::Exit(1);
-		return MetadataResult::EXIT;
 	}
 	auto rc = state.RunInitialCommand(expanded_command.c_str(), true);
 	if (rc != 0) {
 		ShellState::Exit(rc);
-		return MetadataResult::EXIT;
 	}
 	return MetadataResult::SUCCESS;
 }
@@ -339,7 +336,6 @@ MetadataResult MarkClientMode(ShellState &state, const std::vector<std::string> 
 	std::string type, secret;
 	if (!ParseConnectionTarget(state, "connect", args[1], type, secret)) {
 		ShellState::Exit(1);
-		return MetadataResult::EXIT;
 	}
 	state.command_parameters["type"] = type;
 	if (!secret.empty()) {
@@ -355,14 +351,12 @@ MetadataResult SetServeTarget(ShellState &state, const std::vector<std::string> 
 	std::string type, secret;
 	if (!ParseConnectionTarget(state, "serve", args[1], type, secret)) {
 		ShellState::Exit(1);
-		return MetadataResult::EXIT;
 	}
 	if (!absl::EqualsIgnoreCase(type, SERVE_TYPE)) {
 		state.Print(PrintOutput::STDERR,
 		            absl::StrCat(state.program_name, ": Error: cannot serve a database of type '", type, "' - only '",
 		                         SERVE_TYPE, "' is supported by '-serve'\n"));
 		ShellState::Exit(1);
-		return MetadataResult::EXIT;
 	}
 	if (!secret.empty()) {
 		state.command_parameters["serve_secret"] = absl::StrCat(", secret='", QuoteSecretName(secret), "'");
@@ -393,7 +387,6 @@ MetadataResult ProcessFile(ShellState &state, const std::vector<std::string> &ar
 	auto &file = args[1];
 	if (!state.ProcessFile(file)) {
 		ShellState::Exit(1);
-		return MetadataResult::EXIT;
 	}
 	return MetadataResult::SUCCESS;
 }
@@ -422,7 +415,6 @@ MetadataResult RunCommand(ShellState &state, const std::vector<std::string> &arg
 	auto rc = state.RunInitialCommand(cmd.c_str(), bail);
 	if (rc != 0) {
 		ShellState::Exit(rc);
-		return MetadataResult::EXIT;
 	}
 	return MetadataResult::SUCCESS;
 }
@@ -432,7 +424,6 @@ MetadataResult RunManual(ShellState &state, const std::vector<std::string> &args
 	state.readStdin = false;
 	if (state.DisplayManual(args) == MetadataResult::FAIL) {
 		ShellState::Exit(1);
-		return MetadataResult::EXIT;
 	}
 	return MetadataResult::SUCCESS;
 }
@@ -443,7 +434,8 @@ MetadataResult FormatStdin(ShellState &state, const std::vector<std::string> &ar
 	if (duckdb::Terminal::IsAtty()) {
 		state.Print(PrintOutput::STDERR,
 		            absl::StrCat(state.program_name,
-		                         ": Error: -format requires SQL input on stdin (e.g. echo 'SELECT 1' | duckdb -format)\n"));
+		                         ": Error: -format requires SQL input on stdin (e.g. echo 'SELECT 1' | serenedb shell "
+		                         "-format)\n"));
 		return MetadataResult::FAIL;
 	}
 
@@ -934,7 +926,7 @@ static void PrintNotes(ShellState &state, ShellHighlight &h) {
 		            "    lists databases. All three mean something different in\n"
 		            "    `serenedb shell`.\n"
 		            "  * Default output is psql's aligned table; `.mode duckbox` (or any\n"
-		            "    `--MODE` flag) switches to DuckDB's rendering.\n"
+		            "    `--MODE` flag) switches to the shell's own rendering.\n"
 		            "  * Backslash commands: \\? lists them (\\copy, \\pset, \\x, \\o, \\i, ...).\n"
 		            "  * Not implemented yet: -v / --set / --variable (psql variables),\n"
 		            "    --help=variables, and the catalog backslash commands (\\d, ...).\n");
@@ -947,7 +939,7 @@ static void PrintNotes(ShellState &state, ShellHighlight &h) {
 		            "    output mode`. All three mean something different in `serenedb psql`.\n"
 		            "  * Default output is `duckbox` (Unicode + type row); `.mode psql` or\n"
 		            "    `--pset format=aligned` switch to psql's tables, any `--MODE` short\n"
-		            "    flag to another DuckDB mode.\n"
+		            "    flag to another shell mode.\n"
 		            "  * Backslash commands work too: \\? lists them.\n");
 	}
 	state.Print("\n");

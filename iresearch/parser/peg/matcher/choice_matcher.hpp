@@ -12,12 +12,8 @@ public:
 	static constexpr MatcherType TYPE = MatcherType::CHOICE;
 
 public:
-	ChoiceMatcher() : Matcher(TYPE) {
-	}
 	explicit ChoiceMatcher(std::vector<std::reference_wrapper<Matcher>> &&matchers_p) : Matcher(TYPE), matchers(std::move(matchers_p)) {
 	}
-
-	DUCKDB_API arena_ptr<MatchProcess> StartMatch(MatchState &state) const override;
 
 	SuggestionType AddSuggestionInternal(MatchState &state) const override {
 		for (auto &child_matcher : matchers) {
@@ -36,7 +32,6 @@ public:
 
 public:
 	std::vector<std::reference_wrapper<Matcher>> matchers;
-	bool dispatch_on_literal = false;
 };
 
 } // namespace duckdb

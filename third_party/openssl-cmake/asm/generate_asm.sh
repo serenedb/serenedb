@@ -47,9 +47,6 @@ declare -a jobs=(
     "crypto/poly1305/asm/poly1305-x86_64.pl crypto/poly1305/poly1305-x86_64.s"
     "crypto/rc4/asm/rc4-md5-x86_64.pl crypto/rc4/rc4-md5-x86_64.s"
     "crypto/rc4/asm/rc4-x86_64.pl crypto/rc4/rc4-x86_64.s"
-    "crypto/sha/asm/keccak1600-avx2.pl crypto/sha/keccak1600-avx2.s"
-    "crypto/sha/asm/keccak1600-avx512.pl crypto/sha/keccak1600-avx512.s"
-    "crypto/sha/asm/keccak1600-avx512vl.pl crypto/sha/keccak1600-avx512vl.s"
     "crypto/sha/asm/keccak1600-x86_64.pl crypto/sha/keccak1600-x86_64.s"
     "crypto/sha/asm/sha1-mb-x86_64.pl crypto/sha/sha1-mb-x86_64.s"
     "crypto/sha/asm/sha1-x86_64.pl crypto/sha/sha1-x86_64.s"
@@ -69,25 +66,25 @@ declare -a jobs=(
     "crypto/chacha/asm/chacha-armv8.pl crypto/chacha/chacha-armv8.S linux64"
     "crypto/ec/asm/ecp_nistz256-armv8.pl crypto/ec/ecp_nistz256-armv8.S linux64"
     "crypto/ec/asm/ecp_sm2p256-armv8.pl crypto/ec/ecp_sm2p256-armv8.S linux64"
-    "crypto/md5/asm/md5-aarch64.pl crypto/md5/asm/md5-aarch64.S linux64"
-    "crypto/modes/asm/aes-gcm-armv8-unroll8_64.pl crypto/modes/asm/aes-gcm-armv8-unroll8_64.S linux64"
-    "crypto/modes/asm/aes-gcm-armv8_64.pl crypto/modes/asm/aes-gcm-armv8_64.S linux64"
+    "crypto/md5/asm/md5-aarch64.pl crypto/md5/md5-aarch64.S linux64"
+    "crypto/modes/asm/aes-gcm-armv8-unroll8_64.pl crypto/modes/aes-gcm-armv8-unroll8_64.S linux64"
+    "crypto/modes/asm/aes-gcm-armv8_64.pl crypto/modes/aes-gcm-armv8_64.S linux64"
     "crypto/modes/asm/ghashv8-armx.pl crypto/modes/ghashv8-armx.S linux64"
     "crypto/poly1305/asm/poly1305-armv8.pl crypto/poly1305/poly1305-armv8.S linux64"
     "crypto/sha/asm/keccak1600-armv8.pl crypto/sha/keccak1600-armv8.S linux64"
     "crypto/sha/asm/sha1-armv8.pl crypto/sha/sha1-armv8.S linux64"
     "crypto/sha/asm/sha512-armv8.pl crypto/sha/sha256-armv8.S linux64"
     "crypto/sha/asm/sha512-armv8.pl crypto/sha/sha512-armv8.S linux64"
-    "crypto/sm3/asm/sm3-armv8.pl crypto/sm3/asm/sm3-armv8.S linux64"
-    "crypto/sm4/asm/sm4-armv8.pl crypto/sm4/asm/sm4-armv8.S linux64"
-    "crypto/sm4/asm/vpsm4-armv8.pl crypto/sm4/asm/vpsm4-armv8.S linux64"
-    "crypto/sm4/asm/vpsm4_ex-armv8.pl crypto/sm4/asm/vpsm4_ex-armv8.S linux64"
+    "crypto/sm3/asm/sm3-armv8.pl crypto/sm3/sm3-armv8.S linux64"
+    "crypto/sm4/asm/sm4-armv8.pl crypto/sm4/sm4-armv8.S linux64"
+    "crypto/sm4/asm/vpsm4-armv8.pl crypto/sm4/vpsm4-armv8.S linux64"
+    "crypto/sm4/asm/vpsm4_ex-armv8.pl crypto/sm4/vpsm4_ex-armv8.S linux64"
 
     # ARCH_PPC64LE
-    "crypto/aes/asm/aesp8-ppc.pl crypto/aes/aesp8-ppc.s linux64v2"
-    "crypto/modes/asm/aes-gcm-ppc.pl crypto/modes/aes-gcm-ppc.s linux64v2"
-    "crypto/modes/asm/ghashp8-ppc.pl crypto/modes/ghashp8-ppc.s linux64v2"
-    "crypto/ppccpuid.pl crypto/ppccpuid.s linux64v2"
+    "crypto/aes/asm/aesp8-ppc.pl crypto/aes/aesp8-ppc.s linux64le"
+    "crypto/modes/asm/aes-gcm-ppc.pl crypto/modes/aes-gcm-ppc.s linux64le"
+    "crypto/modes/asm/ghashp8-ppc.pl crypto/modes/ghashp8-ppc.s linux64le"
+    "crypto/ppccpuid.pl crypto/ppccpuid.s linux64le"
 
     # ARCH_S390X
     "crypto/aes/asm/aes-s390x.pl crypto/aes/aes-s390x.S linux64"
@@ -122,4 +119,8 @@ for entry in "${jobs[@]}"; do
     else
         mkdir_and_run "$full_in" "$full_out"
     fi
+done
+
+for file in crypto/x86_64cpuid.s crypto/s390xcpuid.S; do
+    sed -i '/^\.section[[:space:]]*\.init$/{N;/\n[[:space:]]*\(call\|brasl[[:space:]]*%r14,\)[[:space:]]*OPENSSL_cpuid_setup$/d}' "$OPENSSL_BINARY_DIR/$file"
 done

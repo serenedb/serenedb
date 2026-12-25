@@ -17,7 +17,6 @@
 #include "iresearch/common/vector_operations/vector_operations.hpp"
 
 #include "iresearch/common/likely.hpp"
-#include "iresearch/common/smaller_binary.hpp"
 
 namespace duckdb {
 
@@ -129,9 +128,6 @@ int8_t Comparator::Operation(const double &left, const double &right) {
 //===--------------------------------------------------------------------===//
 template <class OP>
 static bool TryPrimitiveComparisonExecute(const Vector &left, const Vector &right, Vector &result) {
-#if DUCKDB_SMALLER_BINARY(primitive_comparison_execute)
-	return false;
-#else
 	D_ASSERT(left.GetType().InternalType() == right.GetType().InternalType());
 	switch (left.GetType().InternalType()) {
 	case PhysicalType::BOOL:
@@ -180,7 +176,6 @@ static bool TryPrimitiveComparisonExecute(const Vector &left, const Vector &righ
 	default:
 		return false;
 	}
-#endif
 }
 
 template <class PREDICATE>
@@ -893,9 +888,6 @@ static void ComparatorExecute(const Vector &left, const Vector &right, Vector &r
 
 template <class OP>
 static bool TryPrimitiveComparatorExecute(const Vector &left, const Vector &right, Vector &result, idx_t count) {
-#if DUCKDB_SMALLER_BINARY(primitive_comparator_execute)
-	return false;
-#else
 	D_ASSERT(left.GetType().InternalType() == right.GetType().InternalType());
 	switch (left.GetType().InternalType()) {
 	case PhysicalType::BOOL:
@@ -944,7 +936,6 @@ static bool TryPrimitiveComparatorExecute(const Vector &left, const Vector &righ
 	default:
 		return false;
 	}
-#endif
 }
 
 void VectorOperations::ComparatorFill(const Vector &left, const Vector &right, Vector &result, idx_t count,
@@ -1012,9 +1003,6 @@ static void DistinctExecute(const Vector &left, const Vector &right, Vector &res
 template <class OP>
 static bool TryPrimitiveDistinctComparatorExecute(const Vector &left, const Vector &right, Vector &result,
                                                   idx_t count) {
-#if DUCKDB_SMALLER_BINARY(primitive_distinct_execute)
-	return false;
-#else
 	D_ASSERT(left.GetType().InternalType() == right.GetType().InternalType());
 	switch (left.GetType().InternalType()) {
 	case PhysicalType::BOOL:
@@ -1063,7 +1051,6 @@ static bool TryPrimitiveDistinctComparatorExecute(const Vector &left, const Vect
 	default:
 		return false;
 	}
-#endif
 }
 
 void VectorOperations::DistinctComparatorFill(const Vector &left, const Vector &right, Vector &result, idx_t count) {

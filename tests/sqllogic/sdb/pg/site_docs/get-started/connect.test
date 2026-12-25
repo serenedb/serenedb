@@ -1,0 +1,8 @@
+# DOCS_TEST: ssl
+
+# DOCS_TEST_BODY
+
+statement ok
+SELECT ssl, version, cipher
+FROM pg_stat_ssl
+WHERE pid = pg_backend_pid();

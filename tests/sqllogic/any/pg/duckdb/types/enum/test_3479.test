@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3048
 # description: Test Enum -> Enum invalid conversion
 
 statement ok
@@ -20,7 +19,8 @@ CREATE TABLE m_2 (
 statement ok
 insert into m_2 values ('1')
 
+# serened casts the value by its label and fails on 1, which mood lacks; PostgreSQL has no cast between two enum types
 statement error
 insert into m SELECT * FROM m_2
 ----
-<slt:ignore>T: You will need to rewrite or cast the expression.<slt:ignore>
+<REGEX>:.*(You will need to rewrite or cast the expression|Type mood_2 with value 1 can't be cast to the destination type mood).*

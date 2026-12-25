@@ -90,11 +90,11 @@ public:
 		return 1;
 	}
 
-	virtual bool ResetForReuse(ClientContext &context) {
+	bool ResetForReuse(ClientContext &context) {
 		return false;
 	}
 
-	virtual bool ResetLocalStateForReuse(ExecutionContext &context, LocalTableFunctionState &local_state) {
+	bool ResetLocalStateForReuse(ExecutionContext &context, LocalTableFunctionState &local_state) {
 		return false;
 	}
 
@@ -163,6 +163,7 @@ struct TableFunctionInitInput {
 	                       optional_ptr<const PhysicalOperator> op_p = nullptr)
 	    : bind_data(bind_data_p), column_ids(std::move(column_ids_p)), projection_ids(projection_ids_p),
 	      filters(filters_p), sample_options(sample_options_p), op(op_p) {
+		column_indexes.reserve(column_ids.size());
 		for (auto &col_id : column_ids) {
 			column_indexes.emplace_back(col_id);
 		}
@@ -174,6 +175,7 @@ struct TableFunctionInitInput {
 	                       optional_ptr<const PhysicalOperator> op_p = nullptr)
 	    : bind_data(bind_data_p), column_indexes(std::move(column_indexes_p)), projection_ids(projection_ids_p),
 	      filters(filters_p), sample_options(sample_options_p), op(op_p) {
+		column_ids.reserve(column_indexes.size());
 		for (auto &col_id : column_indexes) {
 			column_ids.emplace_back(col_id.GetPrimaryIndex());
 		}
@@ -190,6 +192,7 @@ struct TableFunctionInitInput {
 	optional_ptr<const TableFunctionFileInitInput> multi_file_input;
 	optional_ptr<const OperatorPartitionInfo> partition_info;
 	optional_idx bound_role;
+	optional_idx row_limit;
 
 	bool CanRemoveFilterColumns() const {
 		if (projection_ids.empty()) {
@@ -231,6 +234,7 @@ public:
 	//! Interrupt state of the calling task, so the function might park and wake-up by returning a taskless Blocked res
 	optional_ptr<const InterruptState> interrupt_state;
 	optional_ptr<StateWithBlockableTasks> blockable;
+	optional_ptr<const std::atomic<bool>> enough_rows;
 	optional_ptr<AdaptiveFilter> filter_order;
 
 	//! SereneDB inverted-index row-addressed lookup. `pk_lookups` are ascending
@@ -338,39 +342,8 @@ public:
 	explicit BindInfo(ScanType type_p) : type(type_p) {};
 	explicit BindInfo(TableCatalogEntry &table) : type(ScanType::TABLE), table(&table) {};
 
-	irs::containers::NodeHashMap<std::string, Value> options;
 	ScanType type;
 	optional_ptr<TableCatalogEntry> table;
-
-	void InsertOption(const std::string &name, Value value) { // NOLINT: work-around bug in clang-tidy
-		if (options.find(name) != options.end()) {
-			throw InternalException("This option already exists");
-		}
-		options.emplace(name, std::move(value));
-	}
-	template <class T>
-	T GetOption(const std::string &name) {
-		if (options.find(name) == options.end()) {
-			throw InternalException("This option does not exist");
-		}
-		return options[name].GetValue<T>();
-	}
-	template <class T>
-	std::vector<T> GetOptionList(const std::string &name) {
-		if (options.find(name) == options.end()) {
-			throw InternalException("This option does not exist");
-		}
-		auto option = options[name];
-		if (option.type().id() != LogicalTypeId::LIST) {
-			throw InternalException("This option is not a list");
-		}
-		std::vector<T> result;
-		auto list_children = ListValue::GetChildren(option);
-		for (auto &child : list_children) {
-			result.emplace_back(child.GetValue<T>());
-		}
-		return result;
-	}
 };
 
 typedef std::unique_ptr<FunctionData> (*table_function_bind_t)(ClientContext &context, TableFunctionBindInput &input,
@@ -433,6 +406,7 @@ typedef void (*table_function_pushdown_complex_filter_t)(ClientContext &context,
                                                          FunctionData *bind_data,
                                                          std::vector<std::unique_ptr<Expression>> &filters);
 typedef bool (*table_function_pushdown_expression_t)(ClientContext &context, const LogicalGet &get, Expression &expr);
+typedef bool (*table_function_pushdown_remaining_filter_t)(LogicalGet &get, std::unique_ptr<Expression> &filter);
 typedef InsertionOrderPreservingMap<std::string> (*table_function_to_string_t)(TableFunctionToStringInput &input);
 //! Structured variant of to_string: when set, EXPLAIN/profiling use it instead of to_string,
 //! so the callback can attach ExplainNode trees (rendered as nested boxes / JSON objects)
@@ -582,6 +556,7 @@ public:
 	table_function_pushdown_complex_filter_t pushdown_complex_filter;
 	//! (Optional) whether or not this table function supports pushing down an expression into a TableFilter
 	table_function_pushdown_expression_t pushdown_expression;
+	table_function_pushdown_remaining_filter_t pushdown_remaining_filter = nullptr;
 	//! (Optional) function for rendering the operator to a string in explain/profiling output (invoked pre-execution)
 	table_function_to_string_t to_string;
 	table_function_to_string_value_t to_string_value = nullptr;

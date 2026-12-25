@@ -67,7 +67,6 @@ private:
 	ExceptionType type;
 	//! The message the exception was constructed with (does not contain the Exception Type)
 	std::string raw_message;
-	//! The final message (stored in the preserved error for compatibility reasons with C-API)
 	std::string final_message;
 	//! Extra exception info
 	irs::containers::NodeHashMap<std::string, std::string> extra_info;

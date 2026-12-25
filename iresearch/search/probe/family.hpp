@@ -21,6 +21,7 @@
 #pragma once
 
 #include <cstdint>
+#include <memory>
 #include <utility>
 
 #include "iresearch/index/segment_view.hpp"
@@ -31,7 +32,6 @@
 #include "iresearch/search/probe/node.hpp"
 #include "iresearch/search/probe/two_phase.hpp"
 #include "iresearch/search/scorers/score_args.hpp"
-#include "iresearch/utils/memory.hpp"
 
 namespace irs::probe {
 
@@ -74,18 +74,18 @@ struct Family {
 
   template<typename Node, typename... Args>
   static Result Docs(const DocsContext&, Args&&... args) {
-    return memory::make_managed<Impl<Node>>(std::forward<Args>(args)...);
+    return std::make_unique<Impl<Node>>(std::forward<Args>(args)...);
   }
 
   template<typename Node, typename... Args>
   static Result Constant(const ScoredContext&, score_t value, Args&&... args) {
-    return memory::make_managed<ConstantScoredImpl<Node>>(
+    return std::make_unique<ConstantScoredImpl<Node>>(
       value, std::forward<Args>(args)...);
   }
 
   template<typename Node, typename... Args>
   static Result Scored(const ScoredContext&, Args&&... args) {
-    return memory::make_managed<Impl<Node>>(std::forward<Args>(args)...);
+    return std::make_unique<Impl<Node>>(std::forward<Args>(args)...);
   }
 
   static Result MakeAll(const SegmentView& segment, const DocsContext&,

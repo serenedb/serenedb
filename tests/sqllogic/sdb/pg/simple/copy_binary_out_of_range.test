@@ -231,7 +231,7 @@ printf 'PGCOPY\n\377\r\n\000\000\000\000\000\000\000\000\000\000\001\000\000\000
 statement error
 COPY oor_ts_s FROM '${__TEST_DIR__}/oor_ts_s_high.bin' (FORMAT binary);
 ----
-db error: ERROR: incorrect binary data format
+db error: ERROR: timestamp out of range
 
 
 statement ok

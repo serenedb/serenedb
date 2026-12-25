@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3063
 show-column-names false
 control comparemode duckdb
 
@@ -26,12 +25,13 @@ points	STRUCT(x INTEGER, y INTEGER)[]
 q2	STRUCT(word VARCHAR)
 suit3	ENUM('SPADES', 'HEARTS')
 
+# serened writes a BLOB in PostgreSQL's hex format, sends a UNION value as the text a cast to TEXT gives, as its docs say, and prints a MAP as an array of (key, value) records, so an empty one is {}
 query
 SELECT * FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/named_types.avro') ORDER BY id
 ----
-0	(1,2)	(3,4)	(5,6)	("(7,8)","(q)","(r)",SPADES,HEARTS)	(9,10)	(q2)	HEARTS	\\xDE\\xAD\\xBE\\xEF	\\x00\\x01\\x02\\x03	abcd	(11)	(12)	{"(13,14)","(15,16)"}	(17,18)	{"(a,SPADES)","(b,HEARTS)"}
-1	(-1,-2)	(-3,-4)	(-5,-6)	("(-7,-8)","(qq)","(rr)",HEARTS,SPADES)	(-9,-10)	(qq2)	SPADES	\\xFF\\xFF\\xFF\\xFF	wxyz	\\x00\\x00\\x00\\x00	(-11)	(-12)	{}	("other point")	()
-2	(0,0)	(0,0)	(0,0)	("(0,0)","("""")","("""")",SPADES,SPADES)	(0,0)	("")	HEARTS	1234	5678	9abc	(0)	(0)	{"(0,0)"}	NULL	{"(c,HEARTS)"}
+0	(1,2)	(3,4)	(5,6)	("(7,8)","(q)","(r)",SPADES,HEARTS)	(9,10)	(q2)	HEARTS	\\xdeadbeef	\\x00010203	\\x61626364	(11)	(12)	{"(13,14)","(15,16)"}	{'x': 17, 'y': 18}	{"(a,SPADES)","(b,HEARTS)"}
+1	(-1,-2)	(-3,-4)	(-5,-6)	("(-7,-8)","(qq)","(rr)",HEARTS,SPADES)	(-9,-10)	(qq2)	SPADES	\\xffffffff	\\x7778797a	\\x00000000	(-11)	(-12)	{}	{'word': other point}	{}
+2	(0,0)	(0,0)	(0,0)	("(0,0)","("""")","("""")",SPADES,SPADES)	(0,0)	("")	HEARTS	\\x31323334	\\x35363738	\\x39616263	(0)	(0)	{"(0,0)"}	NULL	{"(c,HEARTS)"}
 
 query
 SELECT id, union_tag(maybe) FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/named_types.avro') ORDER BY id

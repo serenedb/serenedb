@@ -93,7 +93,7 @@ struct StreamWrapper {
 	DUCKDB_API virtual void FinalizeRead(StreamData &stream_data);
 	DUCKDB_API virtual void Write(CompressedFile &file, StreamData &stream_data, data_ptr_t buffer, int64_t nr_bytes);
 	DUCKDB_API virtual void Close() = 0;
-	DUCKDB_API virtual void AbortWrite();
+	DUCKDB_API void AbortWrite();
 	DUCKDB_API virtual void IgnoreChecksums();
 };
 

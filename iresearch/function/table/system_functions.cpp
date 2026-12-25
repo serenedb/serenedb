@@ -37,6 +37,14 @@ static bool IsDatabaseFilter(const Expression &filter, const ColumnBinding &data
 	       substituted->IsScalar() && substituted->IsFoldable();
 }
 
+std::unique_ptr<FunctionData> DuckDBSystemIncludeHiddenBindData::Bind(ClientContext &, TableFunctionBindInput &input) {
+	auto result = std::make_unique<DuckDBSystemIncludeHiddenBindData>();
+	auto entry = input.named_parameters.find("include_hidden");
+	result->include_hidden =
+	    entry != input.named_parameters.end() && !entry->second.IsNull() && BooleanValue::Get(entry->second);
+	return result;
+}
+
 std::unique_ptr<FunctionData> DuckDBSystemIncludeHiddenBindData::Copy() const {
 	auto result = std::make_unique<DuckDBSystemIncludeHiddenBindData>();
 	result->include_hidden = include_hidden;
@@ -100,14 +108,10 @@ DuckDBSystemIncludeHiddenBindData::DatabaseFilter(ClientContext &context) const 
 void BuiltinFunctions::RegisterSQLiteFunctions() {
 	PragmaVersion::RegisterFunction(*this);
 	PragmaPlatform::RegisterFunction(*this);
-	PragmaCollations::RegisterFunction(*this);
-	PragmaTableInfo::RegisterFunction(*this);
 	PragmaStorageInfo::RegisterFunction(*this);
 	PragmaDatabaseSize::RegisterFunction(*this);
 	PragmaUserAgent::RegisterFunction(*this);
 
-	DuckDBConnectionCountFun::RegisterFunction(*this);
-	DuckDBApproxDatabaseCountFun::RegisterFunction(*this);
 	DuckDBColumnsFun::RegisterFunction(*this);
 	DuckDBConstraintsFun::RegisterFunction(*this);
 	DuckDBCoordinateSystemsFun::RegisterFunction(*this);

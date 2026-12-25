@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3083
 show-column-names false
 control comparemode duckdb
 
@@ -19,14 +18,15 @@ COPY (
 	FROM range(5) t(i)
 ) TO '${__TEST_DIR__}/partially_shredded_struct.parquet';
 
+# serened sends a VARIANT to the client as JSON
 query rowsort
 SELECT p.obj.field1, p.obj.field2 FROM '${__TEST_DIR__}/partially_shredded_struct.parquet' p;
 ----
+"hello0"	0
+"hello2"	2
+"hello4"	4
 1	1
 3	3
-hello0	0
-hello2	2
-hello4	4
 
 query
 SELECT COUNT(*) > 0 FROM parquet_schema('${__TEST_DIR__}/partially_shredded_struct.parquet') WHERE name='typed_value';

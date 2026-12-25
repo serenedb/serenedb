@@ -21,6 +21,7 @@
 #include <absl/strings/match.h>
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <cstring>
 #include <iresearch/common/bitpacking.hpp>
@@ -47,6 +48,7 @@
 #include "iresearch/formats/column/codecs/text/string_tuning.hpp"
 #include "iresearch/formats/column/codecs/tuning.hpp"
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace irs::codecs::text::fsst_plus {
@@ -170,7 +172,7 @@ struct Scan : EntryScan {
                        decoder)) [[unlikely]] {
       ThrowCorrupted("text", "symbol table is inconsistent");
     }
-    prefix_ends.assign(prefixes.Count() + 1, 0);
+    prefix_begins.assign(prefixes.Count() + 2, 0);
     for (uint32_t id = 1; id <= prefixes.Count(); ++id) {
       const auto encoded = prefixes.Encoded(id);
       const auto at = heap.size();
@@ -182,53 +184,89 @@ struct Scan : EntryScan {
         ThrowCorrupted("text", "prefix is inconsistent");
       }
       heap.resize(at + n);
-      prefix_ends[id] = heap.size();
+      prefix_begins[id + 1] = heap.size();
     }
+    heap.resize(heap.size() + kFrameSlack);
   }
 
   std::string_view Prefix(uint32_t id) const noexcept {
-    return id == 0
-             ? std::string_view{}
-             : std::string_view{heap}.substr(
-                 prefix_ends[id - 1], prefix_ends[id] - prefix_ends[id - 1]);
+    return {heap.data() + prefix_begins[id],
+            prefix_begins[id + 1] - prefix_begins[id]};
   }
 
-  template<typename Frames>
-  void DecodeFrame(Frames& s, uint32_t f, char* out) {
+  template<typename Frames, typename Visit>
+  void WalkFrame(Frames& s, uint32_t f, char* out, Visit&& visit) {
     const auto& m = s.frames[f];
     const auto end = s.FrameEnd(f);
     const uint64_t enc_end = CompEnd(m);
+    const std::string_view data{s.Data(), s.header.data_size};
+    const auto count = prefixes.Count();
     uint64_t enc_off = m.comp_off;
     uint64_t off = 0;
-    for (auto e = m.first_entry; e < end; ++e) {
-      const auto id = ids.At(e);
-      const uint64_t enc = s.length_reader.At(e);
-      if (!(id <= prefixes.Count() && enc_off + enc <= enc_end)) [[unlikely]] {
-        ThrowCorrupted("text", "entry is inconsistent");
-      }
-      const auto prefix = Prefix(id);
-      if (off + prefix.size() > m.raw_len) [[unlikely]] {
+    fsst::Batch batch;
+    std::array<uint32_t, fsst::kBatchStrings> id;
+    const auto each = [&](uint32_t e, uint32_t i) {
+      const uint64_t enc = batch.sizes[i];
+      const uint64_t shared = batch.gaps[i];
+      if (off + shared > m.raw_len || enc_off + enc > enc_end) [[unlikely]] {
         ThrowCorrupted("text", "frame is inconsistent");
       }
-      if (!prefix.empty()) {
-        std::memcpy(out + off, prefix.data(), prefix.size());
-      }
-      const auto room = m.raw_len - off - prefix.size();
-      const auto dec = enc == 0
-                         ? 0
-                         : decoder.Decode(s.Data() + enc_off, enc,
-                                          out + off + prefix.size(), room);
+      fsst::CopyChunks(out + off, heap.data() + prefix_begins[id[i]], shared);
+      const auto room = m.raw_len - off - shared;
+      const auto dec = enc == 0 ? 0
+                                : decoder.Decode(data.data() + enc_off, enc,
+                                                 out + off + shared, room);
       if (dec > room) [[unlikely]] {
         ThrowCorrupted("text", "entry is inconsistent");
       }
-      const std::string_view v{out + off, prefix.size() + dec};
-      s.Keep(e, v);
-      off += v.size();
+      const std::string_view value{out + off, shared + dec};
+      visit(e, value);
+      off += value.size();
       enc_off += enc;
+    };
+    for (auto e = m.first_entry; e < end;) {
+      const auto strings = std::min(end - e, fsst::kBatchStrings);
+      s.length_reader.Read(e, strings, batch.sizes.data());
+      ids.Read(e, strings, id.data());
+      for (uint32_t i = 0; i < strings; ++i) {
+        if (id[i] > count) [[unlikely]] {
+          ThrowCorrupted("text", "entry is inconsistent");
+        }
+        batch.gaps[i] = static_cast<uint32_t>(prefix_begins[id[i] + 1] -
+                                              prefix_begins[id[i]]);
+      }
+      const auto done = decoder.DecodeBatch<false>(
+        data.substr(enc_off), enc_end - enc_off, batch, strings, out + off,
+        m.raw_len - off,
+        [&](uint32_t i)
+          IRS_FORCE_INLINE { return heap.data() + prefix_begins[id[i]]; },
+        [&](uint32_t i, std::string_view value)
+          IRS_FORCE_INLINE { visit(e + i, value); });
+      if (done.strings == 0) {
+        for (uint32_t i = 0; i < strings; ++i, ++e) {
+          each(e, i);
+        }
+        continue;
+      }
+      e += static_cast<uint32_t>(done.strings);
+      off += done.written;
+      enc_off += done.read;
     }
     if (off != m.raw_len || enc_off != enc_end) [[unlikely]] {
       ThrowCorrupted("text", "frame is inconsistent");
     }
+  }
+
+  template<typename Frames>
+  void DecodeFrame(Frames& s, uint32_t f, char* out) {
+    WalkFrame(s, f, out, [&](uint32_t e, std::string_view v) { s.Keep(e, v); });
+  }
+
+  template<typename Frames>
+  void Stream(Frames& s, uint32_t f, char* out, uint32_t* ends) {
+    WalkFrame(s, f, out, [&](uint32_t, std::string_view v) {
+      *ends++ = static_cast<uint32_t>(v.data() + v.size() - out);
+    });
   }
 
   template<typename Frames, typename Out>
@@ -250,8 +288,10 @@ struct Scan : EntryScan {
   Prefixes prefixes;
   PackedReader ids{nullptr, 0};
   std::string heap;
-  std::vector<uint64_t> prefix_ends;
+  std::vector<uint64_t> prefix_begins;
 };
+
+static_assert(kFrameSlack >= irs::fsst::kOutputSlack);
 
 struct Fetch {
   void Reset(const Header& h, duckdb::data_ptr_t base) {
@@ -325,7 +365,7 @@ constexpr uint64_t kGroupCost = sizeof(uint32_t);
 
 size_t SharedCodes(std::string_view a, std::string_view b) noexcept {
   auto n = absl::FindLongestCommonPrefix(a, b).size();
-  while (n != 0 && static_cast<uint8_t>(a[n - 1]) == FSST_ESC) {
+  while (n != 0 && static_cast<uint8_t>(a[n - 1]) == irs::fsst::kEscape) {
     --n;
   }
   return n;
@@ -439,6 +479,7 @@ void CompressionState<Rows>::Cleave(uint32_t first_entry) {
   _tree.assign(m, {kNoNode, kNoNode});
   _order.clear();
   uint32_t root = 0;
+  irs::containers::ReserveMore(_order, m);
   for (uint32_t i = 0; i < m; ++i) {
     uint32_t last = kNoNode;
     while (!_order.empty() && _lcp[_order.back()] > _lcp[i]) {

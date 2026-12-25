@@ -11,11 +11,11 @@
 #include "iresearch/catalog/catalog_entry/sequence_catalog_entry.hpp"
 #include "iresearch/common/case_insensitive_map.hpp"
 #include "iresearch/common/common.hpp"
+#include "iresearch/storage/object_cache.hpp"
 
 namespace duckdb {
 
 class AttachedDatabase;
-class BufferedFileWriter;
 class ClientContext;
 class CatalogSearchPath;
 class FileOpener;
@@ -49,6 +49,8 @@ public:
 	//! The instance's default database as it was when this client connected; later DatabaseManager::SetDefaultDatabase
 	//! calls only affect new clients. Empty when there was none.
 	Identifier default_database;
+	GlobalObjectCache::Handle object_cache;
+	void SetDefaultDatabase(DatabaseInstance &db, const Identifier &name);
 
 	//! The file opener of the client context.
 	std::unique_ptr<FileOpener> file_opener;
@@ -56,10 +58,6 @@ public:
 	std::unique_ptr<FileSystem> client_file_system;
 	//! The clients' buffer manager wrapper.
 	std::unique_ptr<BufferManager> client_buffer_manager;
-
-	//! The writer used to log queries, if logging is enabled.
-	//! DEPRECATED: Now, queries are written to the generic log.
-	std::unique_ptr<BufferedFileWriter> log_query_writer;
 
 public:
 	DUCKDB_API static ClientData &Get(ClientContext &context);

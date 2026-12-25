@@ -33,10 +33,32 @@ std::unique_ptr<CreateInfo> CreateTypeInfo::Copy() const {
 		result->query = query->Copy();
 	}
 	result->constructors = constructors;
+	result->domain_info = domain_info ? domain_info->Copy() : nullptr;
+	result->collation = collation;
 	return std::move(result);
 }
 
 std::string CreateTypeInfo::ToString() const {
+	if (domain_info) {
+		auto result = absl::StrCat(GetCreatePrefix("DOMAIN"), QualifiedNameToString(), " AS ", type.ToString());
+		if (!collation.empty()) {
+			absl::StrAppend(&result, " COLLATE ", SQLQuotedIdentifier::ToString(collation));
+		}
+		if (domain_info->default_value) {
+			absl::StrAppend(&result, " DEFAULT ", domain_info->default_value->ToString());
+		}
+		std::string not_valid;
+		for (auto &constraint : domain_info->constraints) {
+			auto definition = absl::StrCat(" CONSTRAINT ", SQLIdentifier::ToString(constraint->constraint_name), " ",
+			                               constraint->ToString());
+			if (constraint->validated) {
+				absl::StrAppend(&result, definition);
+			} else {
+				absl::StrAppend(&not_valid, "\nALTER DOMAIN ", QualifiedNameToString(), " ADD", definition, " NOT VALID;");
+			}
+		}
+		return absl::StrCat(result, ";", not_valid);
+	}
 	if (type.id() == LogicalTypeId::ENUM) {
 		auto &values_insert_order = EnumType::GetValuesInsertOrder(type);
 		const idx_t size = EnumType::GetSize(type);

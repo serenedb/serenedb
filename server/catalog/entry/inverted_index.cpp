@@ -37,7 +37,6 @@
 #include <iresearch/formats/column/codecs/codec_type.hpp>
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/parser/expression/columnref_expression.hpp>
-#include <iresearch/parser/expression/constant_expression.hpp>
 #include <iresearch/parser/parsed_data/alter_job_info.hpp>
 #include <iresearch/parser/parsed_data/alter_table_info.hpp>
 #include <iresearch/parser/parsed_data/create_index_info.hpp>
@@ -45,9 +44,9 @@
 #include <iresearch/parser/parsed_data/drop_info.hpp>
 #include <iresearch/parser/parsed_expression_iterator.hpp>
 #include <iresearch/parser/qualified_name.hpp>
-#include <iresearch/parser/statement/pragma_statement.hpp>
+#include <iresearch/parser/statement/reindex_statement.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/storage/storage_info.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <limits>
@@ -60,7 +59,6 @@
 #include "catalog/persistence/blob.h"
 #include "catalog/transaction.h"
 #include "connector/column_id.h"
-#include "connector/duckdb_reindex_function.h"
 #include "connector/primary_key.h"
 #include "connector/term_dict.h"
 #include "pg/connection_context.h"
@@ -185,6 +183,12 @@ duckdb::JobSchedule ReindexSchedule(uint32_t interval_ms) {
   return {.kind = duckdb::JobScheduleKind::AFTER,
           .interval = duckdb::Value::INTERVAL(
             duckdb::Interval::FromMicro(int64_t{interval_ms} * 1000))};
+}
+
+std::unique_ptr<duckdb::SQLStatement> ReindexBody(
+  std::vector<duckdb::Identifier> schema_path, duckdb::Identifier index) {
+  return std::make_unique<duckdb::ReindexStatement>(
+    duckdb::QualifiedName{std::move(schema_path), std::move(index)}, false);
 }
 
 void SetJobOwnedBy(duckdb::CatalogTransaction transaction,
@@ -466,8 +470,7 @@ InvertedIndexConfig::InvertedIndexConfig(
     FieldTokenizer resolved;
     if (field.HasTextDictionary()) {
       SDB_ASSERT(field.tokenizer);
-      resolved.tokenizer =
-        PoolOf(irs::DuckDBEngine::Instance().instance(), *field.tokenizer);
+      resolved.tokenizer = PoolOf(irs::Runtime::Get().Db(), *field.tokenizer);
       resolved.features = field.features.GetIndexFeatures();
       if (!field.features.HasFeatures(irs::IndexFeatures::Norm)) {
         resolved.tokenizer_column = field.synthetic_column;
@@ -690,6 +693,13 @@ std::unique_ptr<duckdb::CatalogEntry> InvertedIndexEntry::AlterEntry(
     return duckdb::IndexCatalogEntry::AlterEntry(transaction, info);
   }
   auto& index_alter = info.Cast<duckdb::AlterIndexInfo>();
+  if (index_alter.alter_index_type == duckdb::AlterIndexType::RENAME_INDEX) {
+    auto renamed = duckdb::CatalogEntry::AlterEntry(transaction, info);
+    if (info.bind_mode != duckdb::AlterBindMode::SKIP_BINDING) {
+      RetargetReindexJob(transaction, renamed->name);
+    }
+    return renamed;
+  }
   auto& context = transaction.GetContext();
   auto result = Copy(context);
   auto& new_options = result->Cast<InvertedIndexEntry>().options;
@@ -765,16 +775,28 @@ void InvertedIndexEntry::CreateReindexJob(
   duckdb::CreateJobInfo create;
   create.SetQualifiedName(GetQualifiedName(name));
   create.schedule = ReindexSchedule(interval_ms);
-  auto body = std::make_unique<duckdb::PragmaStatement>();
-  body->info->name = duckdb::Identifier{connector::kReindexByIdPragma};
-  body->info->parameters.emplace_back(
-    duckdb::ConstantExpression::FromValue(duckdb::Value::BIGINT(oid)));
-  create.body.push_back(std::move(body));
+  create.body.push_back(ReindexBody(ParentSchemaPath(transaction), name));
   const auto relation = GetRelation(transaction);
   SDB_ASSERT(relation);
   create.permissions.owner = relation->permissions.owner;
   catalog.CreateJob(transaction.GetContext(), create);
   SetJobOwnedBy(transaction, catalog, GetQualifiedName(name), name);
+}
+
+void InvertedIndexEntry::RetargetReindexJob(
+  duckdb::CatalogTransaction transaction, const duckdb::Identifier& index) {
+  const auto job = ReindexJob(transaction);
+  if (!job) {
+    return;
+  }
+  auto info = job->GetInfo();
+  info->SetQualifiedName(duckdb::QualifiedName::FromCatalogSchema(
+    catalog.GetName(), job->ParentSchemaPath(transaction), job->name));
+  auto& body = info->Cast<duckdb::CreateJobInfo>().body;
+  body.clear();
+  body.push_back(ReindexBody(ParentSchemaPath(transaction), index));
+  duckdb::ReplaceDefinitionInfo replace{std::move(info)};
+  job->ParentSchema(transaction).Alter(transaction, replace);
 }
 
 duckdb::optional_ptr<duckdb::CatalogEntry> InvertedIndexEntry::ReindexJob(

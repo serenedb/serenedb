@@ -1,0 +1,190 @@
+# Definitions that hold a JSON -> keep their meaning after a crash and after a
+# clean shutdown.
+
+control substitution on
+
+statement ok
+CREATE MACRO stored_member(doc) AS (doc -> 'a');
+
+
+statement ok
+CREATE MACRO stored_text_member(doc) AS (doc -> 'n' ->> 'x' = 'v');
+
+
+statement ok
+CREATE MACRO stored_missing(doc) AS (doc -> 'n' ->> 'x' IS NULL);
+
+
+statement ok
+CREATE MACRO stored_condition(doc) AS (doc -> 'n' ->> 'x' = 'v' AND doc IS NOT NULL);
+
+
+statement ok
+CREATE MACRO stored_appended(doc) AS (doc -> 'n' ->> 'x' || '!');
+
+
+statement ok
+CREATE MACRO stored_joined_key(doc) AS (doc -> ('a' || 'b'));
+
+
+statement ok
+CREATE MACRO stored_key_from_json(doc, keys) AS (doc -> (keys -> 'n' ->> 'k'));
+
+
+statement ok
+CREATE MACRO stored_lambda(list) AS list_transform(list, lambda x: x + 1);
+
+
+statement ok
+CREATE TABLE arrow_docs (
+  id INTEGER,
+  doc JSON CHECK (doc -> 'a' IS NOT NULL),
+  member JSON GENERATED ALWAYS AS (doc -> 'a') STORED
+);
+
+
+statement ok
+CREATE VIEW arrow_members AS SELECT id, doc -> 'a' AS a, doc -> 'n' ->> 'x' = 'v' AS matches FROM arrow_docs;
+
+
+statement ok
+INSERT INTO arrow_docs (id, doc) VALUES (1, '{"a": 1, "n": {"x": "v"}}');
+
+
+query
+SELECT function_name, macro_definition FROM sdb_functions() WHERE function_name LIKE 'stored\_%' ORDER BY function_name;
+----
+function_name	macro_definition
+stored_appended	(((doc -> 'n') ->> 'x') || '!')
+stored_condition	((((doc -> 'n') ->> 'x') = 'v') AND (doc IS NOT NULL))
+stored_joined_key	(doc -> ('a' || 'b'))
+stored_key_from_json	(doc -> ((keys -> 'n') ->> 'k'))
+stored_lambda	list_transform(list, (lambda x: (x + 1)))
+stored_member	(doc -> 'a')
+stored_missing	(((doc -> 'n') ->> 'x') IS NULL)
+stored_text_member	(((doc -> 'n') ->> 'x') = 'v')
+
+
+query
+SELECT view_definition FROM information_schema.views WHERE table_name = 'arrow_members';
+----
+view_definition
+SELECT id, (doc -> 'a') AS a, (((doc -> 'n') ->> 'x') = 'v') AS matches FROM public.arrow_docs;
+
+
+statement ok
+SET sdb_faults = 'crash_on_packet';
+
+
+statement error connection closed
+SELECT 1;
+
+
+connection after_crash
+query retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT function_name, macro_definition FROM sdb_functions() WHERE function_name LIKE 'stored\_%' ORDER BY function_name;
+----
+function_name	macro_definition
+stored_appended	(((doc -> 'n') ->> 'x') || '!')
+stored_condition	((((doc -> 'n') ->> 'x') = 'v') AND (doc IS NOT NULL))
+stored_joined_key	(doc -> ('a' || 'b'))
+stored_key_from_json	(doc -> ((keys -> 'n') ->> 'k'))
+stored_lambda	list_transform(list, (lambda x: (x + 1)))
+stored_member	(doc -> 'a')
+stored_missing	(((doc -> 'n') ->> 'x') IS NULL)
+stored_text_member	(((doc -> 'n') ->> 'x') = 'v')
+
+
+connection after_crash
+query
+SELECT view_definition FROM information_schema.views WHERE table_name = 'arrow_members';
+----
+view_definition
+SELECT id, (doc -> 'a') AS a, (((doc -> 'n') ->> 'x') = 'v') AS matches FROM public.arrow_docs;
+
+
+connection after_crash
+query
+SELECT stored_member('{"a": 1}'::JSON) AS member, stored_text_member('{"n": {"x": "v"}}'::JSON) AS text_member,
+  stored_joined_key('{"ab": 2}'::JSON) AS joined_key, stored_key_from_json('{"z": 3}'::JSON, '{"n": {"k": "z"}}'::JSON) AS key_from_json;
+----
+member	text_member	joined_key	key_from_json
+1	t	2	3
+
+
+connection after_crash
+query
+SELECT stored_missing('{"n": {}}'::JSON) AS missing, stored_condition('{"n": {"x": "v"}}'::JSON) AS condition,
+  stored_appended('{"n": {"x": "v"}}'::JSON) AS appended, stored_lambda([1, 2]) AS incremented;
+----
+missing	condition	appended	incremented
+t	t	v!	{2,3}
+
+
+connection after_crash
+statement ok
+INSERT INTO arrow_docs (id, doc) VALUES (2, '{"a": 2, "n": {"x": "w"}}');
+
+
+connection after_crash
+statement error
+INSERT INTO arrow_docs (id, doc) VALUES (3, '{"n": {"x": "v"}}');
+----
+db error: ERROR: CHECK constraint failed on table "arrow_docs" with expression CHECK(((doc -> 'a') IS NOT NULL))
+
+
+connection after_crash
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+
+connection after_crash
+statement error connection closed
+SELECT 1;
+
+
+connection after_shutdown
+query retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT function_name, macro_definition FROM sdb_functions() WHERE function_name LIKE 'stored\_%' ORDER BY function_name;
+----
+function_name	macro_definition
+stored_appended	(((doc -> 'n') ->> 'x') || '!')
+stored_condition	((((doc -> 'n') ->> 'x') = 'v') AND (doc IS NOT NULL))
+stored_joined_key	(doc -> ('a' || 'b'))
+stored_key_from_json	(doc -> ((keys -> 'n') ->> 'k'))
+stored_lambda	list_transform(list, (lambda x: (x + 1)))
+stored_member	(doc -> 'a')
+stored_missing	(((doc -> 'n') ->> 'x') IS NULL)
+stored_text_member	(((doc -> 'n') ->> 'x') = 'v')
+
+
+connection after_shutdown
+statement ok
+INSERT INTO arrow_docs (id, doc) VALUES (4, '{"a": 4, "n": {}}');
+
+
+connection after_shutdown
+statement error
+INSERT INTO arrow_docs (id, doc) VALUES (5, '{"n": {"x": "v"}}');
+----
+db error: ERROR: CHECK constraint failed on table "arrow_docs" with expression CHECK(((doc -> 'a') IS NOT NULL))
+
+
+connection after_shutdown
+query
+SELECT m.id, m.a, m.matches, d.member FROM arrow_members m JOIN arrow_docs d USING (id) ORDER BY m.id;
+----
+id	a	matches	member
+1	1	t	1
+2	2	f	2
+4	4	NULL	4
+
+
+connection after_shutdown
+query
+SELECT stored_member('{"a": 1}'::JSON) AS member, stored_text_member('{"n": {"x": "v"}}'::JSON) AS text_member,
+  stored_joined_key('{"ab": 2}'::JSON) AS joined_key, stored_key_from_json('{"z": 3}'::JSON, '{"n": {"k": "z"}}'::JSON) AS key_from_json,
+  stored_lambda([1, 2]) AS incremented;
+----
+member	text_member	joined_key	key_from_json	incremented
+1	t	2	3	{2,3}

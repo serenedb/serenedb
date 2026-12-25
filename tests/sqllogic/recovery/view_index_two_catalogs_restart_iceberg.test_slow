@@ -98,15 +98,25 @@ count
 0
 
 connection after_crash
+statement ok
+REINDEX INDEX vtcr_a_idx;
+
+
+connection after_crash
 query
-SELECT * FROM sdb_reindex('vtcr_a_idx');
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'vtcr_a_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 up_to_date	0	0	0	0
 
 connection after_crash
+statement ok
+REINDEX INDEX vtcr_b_idx;
+
+
+connection after_crash
 query
-SELECT * FROM sdb_reindex('vtcr_b_idx');
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'vtcr_b_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 up_to_date	0	0	0	0
@@ -116,15 +126,25 @@ statement count 1
 INSERT INTO vtcr_b.${__DATABASE__}_b.docs VALUES (4, 'mines in catalog b');
 
 connection after_crash
+statement ok
+REINDEX INDEX vtcr_a_idx;
+
+
+connection after_crash
 query
-SELECT * FROM sdb_reindex('vtcr_a_idx');
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'vtcr_a_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 up_to_date	0	0	0	0
 
 connection after_crash
+statement ok
+REINDEX INDEX vtcr_b_idx;
+
+
+connection after_crash
 query
-SELECT * FROM sdb_reindex('vtcr_b_idx');
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'vtcr_b_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 delta	1	0	0	0

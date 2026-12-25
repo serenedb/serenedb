@@ -56,10 +56,11 @@ public:
 // Set Comment
 //===--------------------------------------------------------------------===//
 struct SetCommentInfo : public AlterInfo, public RoutineReference {
-	SetCommentInfo(CatalogType entry_catalog_type, Identifier entry_catalog, Identifier entry_schema,
-	               Identifier entry_name, Value new_comment_value_p, OnEntryNotFound if_not_found);
+	SetCommentInfo(CatalogType entry_catalog_type, QualifiedName qualified_name, Value new_comment_value_p,
+	               OnEntryNotFound if_not_found);
 
 	CatalogType entry_catalog_type;
+	bool is_domain = false;
 	Value comment_value;
 
 public:
@@ -80,6 +81,7 @@ struct SetSchemaInfo : public AlterInfo, public RoutineReference {
 	SetSchemaInfo(CatalogType entry_catalog_type, const AlterEntryData &data, Identifier new_schema);
 
 	CatalogType entry_catalog_type;
+	bool is_domain = false;
 	Identifier new_schema;
 
 public:
@@ -100,6 +102,14 @@ struct AlterPermissionsInfo : public AlterInfo, public RoutineReference {
 	AlterPermissionsInfo(CatalogType entry_catalog_type, QualifiedName entry_name);
 
 	CatalogType entry_catalog_type;
+	bool best_grantor = false;
+	bool revoke = false;
+	bool with_grant_option = false;
+	bool option_only = false;
+	bool cascade = false;
+	CatalogType default_objtype = CatalogType::INVALID;
+	bool all_in_schema = false;
+	bool is_domain = false;
 	RoleSpec new_owner;
 	idx_t new_owner_id = 0;
 	AclMode privileges = AclMode::NoRights;
@@ -108,18 +118,11 @@ struct AlterPermissionsInfo : public AlterInfo, public RoutineReference {
 	idx_t grantee_id = ACL_ID_PUBLIC;
 	RoleSpec granted_by;
 	std::vector<idx_t> grantors;
-	bool best_grantor = false;
 	std::vector<idx_t> inheriting_roles;
 	std::vector<idx_t> inherited_roles;
-	bool revoke = false;
-	bool with_grant_option = false;
-	bool option_only = false;
-	bool cascade = false;
-	CatalogType default_objtype = CatalogType::INVALID;
 	idx_t target_role = 0;
 	idx_t default_scope = 0;
 	idx_t default_acl_oid = 0;
-	bool all_in_schema = false;
 	idx_t drop_owned_role_id = 0;
 	std::vector<ObjectReference> objects;
 	std::vector<RoleSpec> grantees;
@@ -165,31 +168,31 @@ struct AlterRoleInfo : public AlterInfo {
 	RoleOption clear_options = RoleOption::None;
 	bool set_password = false;
 	bool null_password = false;
-	std::string password;
 	bool set_conn_limit = false;
 	int32_t conn_limit = -1;
 	bool set_valid_until = false;
+	bool reset_all_config = false;
+	bool revoke = false;
+	bool option_only = false;
+	int8_t admin_option = -1;
+	int8_t inherit_option = -1;
+	int8_t set_option = -1;
+	bool grantor_specific = false;
+	bool cascade = false;
+	bool alter_group = false;
+	RoleSpecType role_type = RoleSpecType::NAME;
+	std::string password;
 	int64_t valid_until = 0;
 	Identifier new_name;
-	bool reset_all_config = false;
 	std::vector<std::string> reset_config;
 	std::vector<std::string> set_config;
 	RoleSpec grant_role;
 	std::vector<RoleSpec> granted_roles;
 	std::vector<idx_t> grantor_ids;
 	std::vector<RoleSpec> members;
-	bool revoke = false;
-	bool option_only = false;
-	int8_t admin_option = -1;
-	int8_t inherit_option = -1;
-	int8_t set_option = -1;
 	idx_t grant_role_id = 0;
 	idx_t grantor_id = 0;
-	bool grantor_specific = false;
 	RoleSpec granted_by;
-	bool cascade = false;
-	bool alter_group = false;
-	RoleSpecType role_type = RoleSpecType::NAME;
 
 public:
 	RoleSpec Target() const;
@@ -208,10 +211,10 @@ struct AlterDatabaseSettingsInfo : public AlterInfo {
 
 	RoleSpec role;
 	idx_t role_id = 0;
-	bool all_roles = false;
-	bool reset_all_config = false;
 	std::vector<std::string> reset_config;
 	std::vector<std::string> set_config;
+	bool all_roles = false;
+	bool reset_all_config = false;
 	bool set_connection_limit = false;
 	int32_t connection_limit = -1;
 	bool set_allow_connections = false;
@@ -383,12 +386,12 @@ struct AddColumnInfo : public AlterTableInfo {
 	              AddColumnConstraints add_column_constraints_p);
 	~AddColumnInfo() override;
 
-	//! New column
-	ColumnDefinition new_column;
 	//! Whether or not an error should be thrown if the column exist
 	bool if_column_not_exists;
 	//! Constraints applied via extra ALTER statements after the column is added
 	AddColumnConstraints add_column_constraints;
+	//! New column
+	ColumnDefinition new_column;
 
 public:
 	std::unique_ptr<AlterInfo> Copy() const override;
@@ -409,12 +412,12 @@ struct AddFieldInfo : public AlterTableInfo {
 	             bool if_field_not_exists);
 	~AddFieldInfo() override;
 
+	//! Whether or not an error should be thrown if the field does not exist.
+	bool if_field_not_exists;
 	//! Path to source field.
 	std::vector<Identifier> column_path;
 	//! New field to add.
 	ColumnDefinition new_field;
-	//! Whether or not an error should be thrown if the field does not exist.
-	bool if_field_not_exists;
 
 public:
 	std::unique_ptr<AlterInfo> Copy() const override;
@@ -437,12 +440,12 @@ struct RemoveColumnInfo : public AlterTableInfo {
 	RemoveColumnInfo(const AlterEntryData &data, std::string removed_column, bool if_column_exists, bool cascade);
 	~RemoveColumnInfo() override;
 
-	//! The column to remove
-	Identifier removed_column;
 	//! Whether or not an error should be thrown if the column does not exist
 	bool if_column_exists;
 	//! Whether or not the column should be removed if a dependency conflict arises (used by GENERATED columns)
 	bool cascade;
+	//! The column to remove
+	Identifier removed_column;
 
 public:
 	std::unique_ptr<AlterInfo> Copy() const override;
@@ -464,12 +467,12 @@ struct RemoveFieldInfo : public AlterTableInfo {
 	RemoveFieldInfo(const AlterEntryData &data, std::vector<Identifier> column_path, bool if_column_exists, bool cascade);
 	~RemoveFieldInfo() override;
 
-	//! Path to source field.
-	std::vector<Identifier> column_path;
 	//! Whether or not an error should be thrown if the column does not exist.
 	bool if_column_exists;
 	//! Whether or not the column should be removed if a dependency conflict arises (used by GENERATED columns).
 	bool cascade;
+	//! Path to source field.
+	std::vector<Identifier> column_path;
 
 public:
 	std::unique_ptr<AlterInfo> Copy() const override;
@@ -545,12 +548,12 @@ struct AlterForeignKeyInfo : public AlterTableInfo {
 	                    AlterForeignKeyType type);
 	~AlterForeignKeyInfo() override;
 
+	AlterForeignKeyType type;
 	Identifier fk_table;
 	std::vector<Identifier> pk_columns;
 	std::vector<Identifier> fk_columns;
 	std::vector<PhysicalIndex> pk_keys;
 	std::vector<PhysicalIndex> fk_keys;
-	AlterForeignKeyType type;
 
 public:
 	std::unique_ptr<AlterInfo> Copy() const override;
@@ -590,9 +593,9 @@ struct SetColumnCompressionInfo : public AlterTableInfo {
 	                         uint8_t compression_level);
 	~SetColumnCompressionInfo() override;
 
-	Identifier column_name;
 	CompressionType compression_type;
 	uint8_t compression_level;
+	Identifier column_name;
 
 public:
 	std::unique_ptr<AlterInfo> Copy() const override;
@@ -764,12 +767,12 @@ struct DropConstraintInfo : public AlterTableInfo {
 	DropConstraintInfo(AlterEntryData data, std::string constraint_name, bool if_constraint_not_found, bool cascade);
 	~DropConstraintInfo() override;
 
-	//! The constraint to drop
-	std::string constraint_name;
 	//! Whether or not an error should be thrown if the constraint does not exist
 	bool if_constraint_not_found;
 	//! Whether or not to cascade
 	bool cascade;
+	//! The constraint to drop
+	std::string constraint_name;
 
 public:
 	std::unique_ptr<AlterInfo> Copy() const override;
@@ -811,9 +814,9 @@ struct SetTriggerFiringInfo : public AlterTableInfo {
 	SetTriggerFiringInfo(const AlterEntryData &data, Identifier trigger_name, TriggerFiring firing);
 	~SetTriggerFiringInfo() override;
 
+	TriggerFiring firing;
 	//! The trigger to change, or every trigger of the table when empty
 	Identifier trigger_name;
-	TriggerFiring firing;
 
 public:
 	std::unique_ptr<AlterInfo> Copy() const override;

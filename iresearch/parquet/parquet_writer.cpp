@@ -1,8 +1,10 @@
 #include "iresearch/parquet/parquet_writer.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/parquet/parquet_codecs.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
+#include <absl/strings/escaping.h>
 #include <absl/strings/str_cat.h>
 
 #include <functional>
@@ -19,6 +21,7 @@
 #include "iresearch/common/serializer/memory_stream.hpp"
 #include "iresearch/common/serializer/write_stream.hpp"
 #include "iresearch/common/string_util.hpp"
+#include "iresearch/common/types/uuid.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/parallel/task_executor.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
@@ -28,7 +31,6 @@
 #include "iresearch/parquet/writer/variant_column_writer.hpp"
 #include "iresearch/common/assert.hpp"
 #include "iresearch/common/case_insensitive_map.hpp"
-#include "iresearch/common/encryption_state.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/file_open_flags.hpp"
 #include "iresearch/common/helper.hpp"
@@ -376,8 +378,7 @@ void ParquetWriter::SetSchemaProperties(const LogicalType &duckdb_type, duckdb_p
 
 uint32_t ParquetWriter::WriteData(const const_data_ptr_t buffer, const uint32_t buffer_size) {
 	if (options.encryption_config) {
-		return ParquetCrypto::WriteData(*batch, buffer, buffer_size, options.encryption_config->GetFooterKey(),
-		                                *encryption_util);
+		return ParquetCrypto::WriteData(*batch, buffer, buffer_size, options.encryption_config->GetFooterKey());
 	}
 	batch->WriteData(buffer, buffer_size);
 	return buffer_size;
@@ -400,8 +401,7 @@ std::unique_ptr<AsyncWriteBuffer> ParquetWriter::PrepareWriteData(std::unique_pt
 std::unique_ptr<AsyncWriteBuffer> ParquetWriter::PrepareEncrypted(const_data_ptr_t data, idx_t size) {
 	auto required_capacity = size + ParquetCrypto::LENGTH_BYTES + ParquetCrypto::NONCE_BYTES + ParquetCrypto::TAG_BYTES;
 	auto stream = std::make_unique<MemoryStream>(BufferAllocator::Get(context), NextPowerOfTwo(required_capacity));
-	ParquetCrypto::WriteData(*stream, data, NumericCast<uint32_t>(size), options.encryption_config->GetFooterKey(),
-	                         *encryption_util);
+	ParquetCrypto::WriteData(*stream, data, NumericCast<uint32_t>(size), options.encryption_config->GetFooterKey());
 	return std::make_unique<ParquetPreparedWriteBuffer>(std::move(stream));
 }
 
@@ -502,8 +502,6 @@ ParquetWriter::ParquetWriter(ClientContext &context, FileSystem &fs, ParquetWrit
 	file = std::make_unique<CopyFileWriter>(context, fs, options.file_name, FileCompressionType::UNCOMPRESSED, "", std::nullopt,
 	                                 true);
 	if (options.encryption_config) {
-		// Get the encryption util
-		encryption_util = context.db->GetEncryptionUtil(false);
 		// encrypted parquet files start with the string "PARE"
 		file->WriteFrame(const_data_ptr_cast("PARE"), 4);
 		// we only support this one for now, not "AES_GCM_CTR_V1"
@@ -517,8 +515,9 @@ ParquetWriter::ParquetWriter(ClientContext &context, FileSystem &fs, ParquetWrit
 	file_meta_data.version = UnsafeNumericCast<int32_t>(options.parquet_version);
 
 	file_meta_data.__set_created_by(
-	    KeepString(absl::StrCat("DuckDB version ", DuckDB::LibraryVersion(), " (build ", DuckDB::SourceID(), ")")));
+	    KeepString(absl::StrCat("SereneDB version ", DuckDB::LibraryVersion(), " (build ", DuckDB::SourceID(), ")")));
 
+	irs::containers::ReserveMore(key_values, kv_metadata.size());
 	for (auto &kv_pair : kv_metadata) {
 		duckdb_parquet::KeyValue kv;
 		kv.__set_key(KeepString(kv_pair.first));
@@ -555,6 +554,7 @@ void ParquetWriter::InitializeColumnWriters() {
 	// construct the column writers
 	column_writers.clear();
 	D_ASSERT(options.sql_types.size() == unique_names.size());
+	irs::containers::ReserveMore(column_writers, options.sql_types.size());
 	for (idx_t i = 0; i < options.sql_types.size(); i++) {
 		std::vector<Identifier> path_in_schema;
 		const bool can_have_nulls = options.not_null_columns.empty() || !options.not_null_columns[i];
@@ -719,6 +719,7 @@ void ParquetWriter::PrepareRowGroup(ColumnDataCollection &raw_buffer, PreparedRo
 
 	auto &states = result.states;
 	D_ASSERT(buffer.ColumnCount() == column_writers.size());
+	irs::containers::ReserveMore(states, buffer.ColumnCount());
 	for (idx_t col_idx = 0; col_idx < buffer.ColumnCount(); col_idx++) {
 		states.push_back(column_writers[col_idx]->InitializeWriteState(row_group));
 	}
@@ -759,7 +760,7 @@ void ParquetWriter::PrepareRowGroup(ColumnDataCollection &raw_buffer, PreparedRo
 			write_column(order[i]);
 		}
 	};
-	const auto workers = MinValue<idx_t>(TaskScheduler::QueryThreads(context), order.size());
+	const auto workers = std::min<idx_t>(TaskScheduler::QueryThreads(context), order.size());
 	TaskExecutor executor(context);
 	for (idx_t worker = 1; worker < workers; worker++) {
 		executor.ScheduleTask(write_columns, "ParquetColumnTask");
@@ -1000,18 +1001,7 @@ struct StringStatsUnifier : public BaseStringStatsUnifier {
 
 struct BlobStatsUnifier : public BaseStringStatsUnifier {
 	std::string StatsToString(const std::string &stats) override {
-		// convert blobs to hexadecimal
-		auto data = const_data_ptr_cast(stats.c_str());
-		auto len = stats.size();
-		std::string result;
-		result.reserve(len * 2);
-		for (idx_t i = 0; i < len; i++) {
-			auto byte_a = data[i] >> 4;
-			auto byte_b = data[i] & 0x0F;
-			result += Blob::HEX_TABLE[byte_a];
-			result += Blob::HEX_TABLE[byte_b];
-		}
-		return result;
+		return absl::BytesToHexString<true>(stats);
 	}
 };
 
@@ -1048,8 +1038,10 @@ struct GeoStatsUnifier : public ColumnStatsUnifier {
 		                                       {"mmin", bbox.m_min},
 		                                       {"mmax", bbox.m_max}});
 
+		const auto type_names = types.ToString(true);
 		std::vector<Value> type_strings;
-		for (const auto &type : types.ToString(true)) {
+		type_strings.reserve(type_names.size());
+		for (const auto &type : type_names) {
 			type_strings.push_back(Value(absl::AsciiStrToLower(type)));
 		}
 
@@ -1062,18 +1054,11 @@ struct UUIDStatsUnifier : public BaseStringStatsUnifier {
 		if (stats.size() != 16) {
 			return {};
 		}
-		auto data_ptr = const_data_ptr_cast(stats.c_str());
-		static char const UUID_DIGITS[] = "0123456789abcdef";
 		std::string result;
-		// UUID format is XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXX
-		// i.e. dashes are at bytes 4, 6, 8, 10
-		for (idx_t i = 0; i < 16; i++) {
-			if (i == 4 || i == 6 || i == 8 || i == 10) {
-				result += "-";
-			}
-			result += UUID_DIGITS[data_ptr[i] >> 4];
-			result += UUID_DIGITS[data_ptr[i] & 0xf];
-		}
+		result.resize_and_overwrite(UUID::STRING_SIZE, [&](char *buf, size_t size) {
+			UUID::BytesToString(const_data_ptr_cast(stats.c_str()), buf);
+			return size;
+		});
 		return result;
 	}
 };
@@ -1316,8 +1301,10 @@ void ParquetWriter::GatherWrittenStatistics(CopyFunctionFileStatistics &written_
 			}
 
 			if (!types.IsEmpty()) {
+				const auto type_names = types.ToString(true);
 				std::vector<Value> type_strings;
-				for (const auto &type : types.ToString(true)) {
+				type_strings.reserve(type_names.size());
+				for (const auto &type : type_names) {
 					type_strings.push_back(Value(absl::AsciiStrToLower(type)));
 				}
 				column_stats["geo_types"] = Value::LIST(type_strings);

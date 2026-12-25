@@ -45,6 +45,9 @@ public:
 	optional_ptr<Expression> CurrentParent() const {
 		return current_parent;
 	}
+	bool InRootConjunction() const {
+		return in_root_conjunction;
+	}
 	bool ChildThrows() const {
 		return child_throws;
 	}
@@ -74,6 +77,7 @@ private:
 
 	optional_ptr<LogicalOperator> op;
 	optional_ptr<Expression> current_parent;
+	bool in_root_conjunction = false;
 	bool child_throws = false;
 	bool throws = false;
 	bool child_not_foldable = false;

@@ -1,0 +1,30 @@
+show-column-names false
+
+control substitution on
+
+# description: Test reading a CSV file with an empty quote
+
+statement ok
+CREATE TABLE no_quote(a VARCHAR, b VARCHAR);
+
+# empty quote
+# serened's COPY refuses an empty quote or escape, as PostgreSQL's does; which of the two the message names changes
+# from run to run (https://github.com/serenedb/serenedb/issues/3101)
+statement error
+COPY no_quote FROM '${TEST_RESOURCES}/duckdb/data/csv/no_quote.csv' ( QUOTE '', ESCAPE '', DELIM '|');
+----
+<REGEX>:.*COPY (quote|escape) must be a single one-byte character.*
+
+
+# the COPY above loaded nothing
+query rowsort
+SELECT * FROM no_quote;
+----
+
+# empty quote in read_csv function
+query rowsort
+SELECT * FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/no_quote.csv', auto_detect=1, quote='');
+----
+"hello	world
+'I am'	"here"
+h'ow do you	do"

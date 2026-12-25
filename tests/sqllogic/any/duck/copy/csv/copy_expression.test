@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3067
 show-column-names false
 
 control substitution on
@@ -26,8 +25,9 @@ SELECT * FROM tbl
 3
 4
 
+# serened's COPY TO writes a CSV file without a header, as PostgreSQL does; HEADER asks for the one DuckDB writes
 statement ok
-PREPARE v1 AS COPY (SELECT 'hello world' str) TO $1;
+PREPARE v1 AS COPY (SELECT 'hello world' str) TO $1 (HEADER);
 
 statement ok
 EXECUTE v1('${__TEST_DIR__}/prepared_copy.csv');

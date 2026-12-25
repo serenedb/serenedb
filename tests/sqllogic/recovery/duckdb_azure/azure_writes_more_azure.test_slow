@@ -1,7 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3054
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 # description: test azure extension writes
@@ -25,7 +21,7 @@ foreach k 0 1 2 3 4 5 6 7 8 9
 
 statement ok
 COPY (SELECT id: '${i}${j}${k}'::INT) 
-TO 'az://writes/${__DATABASE__}/many/write-sequential-${i}${j}${k}.csv';
+TO 'az://writes/${__DATABASE__}/many/write-sequential-${i}${j}${k}.csv' (FORMAT csv, HEADER);
 
 endloop
 
@@ -37,6 +33,7 @@ endloop
 query
 SELECT sum(id) FROM 'az://writes/${__DATABASE__}/many/write-sequential-*.csv';
 ----
+sum
 499500
 
 ## Some small writes - 10k, via 100 threads
@@ -47,7 +44,7 @@ COPY (
 	SELECT id: ('${i}'::INT * 100) + generate_series
 	FROM generate_series(0, 99)
 )
-TO 'az://writes/${__DATABASE__}/many/write-concurrent-${i}.csv';
+TO 'az://writes/${__DATABASE__}/many/write-concurrent-${i}.csv' (FORMAT csv, HEADER);
 
 endloop
 
@@ -55,27 +52,30 @@ endloop
 query
 SELECT sum(id) FROM 'az://writes/${__DATABASE__}/many/write-concurrent-*.csv';
 ----
+sum
 49995000
 
 ## Now go for some bigger files
 statement ok
-CREATE TABLE lineitem AS FROM './data/l.parquet';
+CREATE TABLE lineitem AS FROM '${TEST_RESOURCES}/duckdb_azure/data/l.parquet';
 
 # check source query
 query
 SELECT sum(l_orderkey) FROM lineitem;
 ----
+sum
 1802759573
 
 # Now the big copy, csv file
 statement ok
 COPY (FROM lineitem CROSS JOIN generate_series(1, 10))
-TO 'az://writes/${__DATABASE__}/big/lineitem.csv';
+TO 'az://writes/${__DATABASE__}/big/lineitem.csv' (FORMAT csv, HEADER);
 
 # and confirm result from copy
 query
 SELECT sum(l_orderkey) FROM 'az://writes/${__DATABASE__}/big/lineitem.csv';
 ----
+sum
 18027595730
 
 # Finale: Same but different -- csv -> parquet, and hive partitioned
@@ -95,4 +95,5 @@ FROM read_parquet(
 	HIVE_PARTITIONING = true
 )
 ----
+sum
 18027595730

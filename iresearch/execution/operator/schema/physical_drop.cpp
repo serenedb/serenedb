@@ -2,7 +2,6 @@
 #include "iresearch/catalog/catalog_entry/schema_catalog_entry.hpp"
 #include "iresearch/catalog/privileges.hpp"
 #include "iresearch/common/reference_map.hpp"
-#include "iresearch/execution/operator/helper/physical_reset.hpp"
 #include "iresearch/main/client_data.hpp"
 #include "iresearch/main/database_manager.hpp"
 #include "iresearch/main/database.hpp"
@@ -14,38 +13,7 @@
 
 namespace duckdb {
 
-static void DropTemporaryObjects(ClientContext &context) {
-	auto &catalog = Catalog::GetCatalog(context, TEMP_CATALOG);
-	std::vector<CatalogType> types {CatalogType::TABLE_ENTRY,       CatalogType::SEQUENCE_ENTRY, CatalogType::MACRO_ENTRY,
-	                           CatalogType::TABLE_MACRO_ENTRY, CatalogType::TYPE_ENTRY,     CatalogType::JOB_ENTRY};
-	catalog_entry_vector_t entries;
-	catalog_entry_map_t<std::vector<DropInfo>> drops;
-	catalog.ScanSchemas(context, [&](SchemaCatalogEntry &schema) {
-		for (auto type : types) {
-			schema.Scan(context, type, [&](CatalogEntry &entry) {
-				if (entry.internal) {
-					return;
-				}
-				entries.push_back(entry);
-				auto &drop = drops[entry].emplace_back();
-				drop.type = entry.type;
-				drop.SetQualifiedName(
-				    QualifiedName::FromCatalogSchema(catalog.GetName(), entry.ParentSchemaPath(), entry.name));
-				drop.cascade = true;
-				drop.if_not_found = OnEntryNotFound::RETURN_NULL;
-			});
-		}
-	});
-	catalog.DropEntries(context, entries, drops);
-}
-
-static void ResetSequences(ClientContext &context) {
-	auto &session = SequenceSession::Get(context);
-	absl::MutexLock guard(session.lock);
-	session.values.clear();
-}
-
-static void DeallocateAll(ClientContext &context) {
+void PhysicalDrop::DeallocateAll(ClientContext &context) {
 	auto &statements = ClientData::Get(context).prepared_statements;
 	for (auto it = statements.begin(); it != statements.end();) {
 		if (ClientContext::IsPreparedStatementHandle(it->first)) {
@@ -53,25 +21,6 @@ static void DeallocateAll(ClientContext &context) {
 		} else {
 			statements.erase(it++);
 		}
-	}
-}
-
-static void Discard(ExecutionContext &context, DiscardTarget target) {
-	switch (target) {
-	case DiscardTarget::ALL:
-		DeallocateAll(context.client);
-		PhysicalReset::ResetAll(context.client, SetScope::AUTOMATIC, true);
-		DropTemporaryObjects(context.client);
-		ResetSequences(context.client);
-		break;
-	case DiscardTarget::PLANS:
-		break;
-	case DiscardTarget::SEQUENCES:
-		ResetSequences(context.client);
-		break;
-	case DiscardTarget::TEMP:
-		DropTemporaryObjects(context.client);
-		break;
 	}
 }
 
@@ -137,9 +86,7 @@ SourceResultType PhysicalDrop::GetDataInternal(ExecutionContext &context, DataCh
 	switch (info->type) {
 	case CatalogType::PREPARED_STATEMENT: {
 		auto &name = info->GetQualifiedName().Name();
-		if (info->extra_drop_info) {
-			Discard(context, info->extra_drop_info->Cast<ExtraDropDiscardInfo>().target);
-		} else if (name.empty()) {
+		if (name.empty()) {
 			DeallocateAll(context.client);
 		} else if (!ClientData::Get(context.client).prepared_statements.erase(name) &&
 		           info->if_not_found == OnEntryNotFound::THROW_EXCEPTION) {

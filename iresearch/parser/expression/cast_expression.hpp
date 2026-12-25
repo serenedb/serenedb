@@ -69,12 +69,12 @@ public:
 	}
 
 private:
+	//! Whether or not this is a try_cast expression
+	bool try_cast;
 	//! The child of the cast expression
 	std::unique_ptr<ParsedExpression> child;
 	//! The type to cast to, as an unbound type expression
 	std::unique_ptr<TypeExpression> cast_type;
-	//! Whether or not this is a try_cast expression
-	bool try_cast;
 
 private:
 	CastExpression();

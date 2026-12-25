@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3095
 show-column-names false
 control comparemode duckdb
 
@@ -25,8 +24,12 @@ statement error Referenced column "nonexistent_column" not found in FROM clause!
 SELECT nonexistent_column FROM t;
 
 # does not result in invalid transaction
-statement ok
+# the binder error aborts the transaction all the same (https://github.com/serenedb/serenedb/issues/3574)
+statement error
 from t;
+----
+db error: ERROR: current transaction is aborted, commands ignored until end of transaction block
+
 
 statement ok
 commit;

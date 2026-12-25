@@ -223,18 +223,15 @@ namespace {
 struct BitwiseShiftLeftOperator {
 	template <class TA, class TB, class TR>
 	static inline TR Operation(TA input, TB shift) {
-		TA max_shift = TA(sizeof(TA) * 8) + (NumericLimits<TA>::IsSigned() ? 0 : 1);
-		if (input < 0) {
-			throw OutOfRangeException("Cannot left-shift negative number %s", NumericHelper::ToString(input));
-		}
-		if (shift < 0) {
-			throw OutOfRangeException("Cannot left-shift by negative number %s", NumericHelper::ToString(shift));
+		TA max_shift = MaxShift<TA>();
+		if (input < 0 || shift < 0) {
+			ThrowOutOfRange(input, shift);
 		}
 		if (shift >= max_shift) {
 			if (input == 0) {
 				return 0;
 			}
-			throw OutOfRangeException("Left-shift value %s is out of range", NumericHelper::ToString(shift));
+			ThrowOutOfRange(input, shift);
 		}
 		if (shift == 0) {
 			return input;
@@ -244,10 +241,29 @@ struct BitwiseShiftLeftOperator {
 		}
 		TA max_value = UnsafeNumericCast<TA>((TA(1) << (max_shift - shift - 1)));
 		if (input >= max_value) {
-			throw OutOfRangeException("Overflow in left shift (%s << %s)", NumericHelper::ToString(input),
-			                          NumericHelper::ToString(shift));
+			ThrowOutOfRange(input, shift);
 		}
 		return UnsafeNumericCast<TR>(input << shift);
+	}
+
+	template <class TA>
+	static TA MaxShift() {
+		return TA(sizeof(TA) * 8) + (NumericLimits<TA>::IsSigned() ? 0 : 1);
+	}
+
+	template <class TA, class TB>
+	[[noreturn, gnu::noinline]] static void ThrowOutOfRange(TA input, TB shift) {
+		if (input < 0) {
+			throw OutOfRangeException("Cannot left-shift negative number %s", NumericHelper::ToString(input));
+		}
+		if (shift < 0) {
+			throw OutOfRangeException("Cannot left-shift by negative number %s", NumericHelper::ToString(shift));
+		}
+		if (shift >= MaxShift<TA>()) {
+			throw OutOfRangeException("Left-shift value %s is out of range", NumericHelper::ToString(shift));
+		}
+		throw OutOfRangeException("Overflow in left shift (%s << %s)", NumericHelper::ToString(input),
+		                          NumericHelper::ToString(shift));
 	}
 };
 

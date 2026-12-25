@@ -9,6 +9,7 @@ DropEntries <-
 	DropSequence /
 	DropCollation /
 	DropType /
+	DropDomain /
 	DropSecret /
 	DropTrigger /
 	DropJob
@@ -17,7 +18,7 @@ DropTrigger <- 'TRIGGER' IfExists? TriggerName 'ON' BaseTableName
 DropJob <- 'JOB' IfExists? List(QualifiedName)
 
 DropTable <- TableOrView IfExists? List(BaseTableName)
-DropTableFunction <- CommentMacroTable IfExists? List(QualifiedName)
+DropTableFunction <- CommentMacroTable IfExists? List(RoutineSignature)
 DropFunction <- FunctionTypeMacro IfExists? List(DropFunctionItem)
 DropFunctionItem <- FunctionIdentifier FuncArgSignature?
 DropSchema <- 'SCHEMA' IfExists? List(QualifiedName)
@@ -29,6 +30,7 @@ CatalogReservedSchemaIndex <- CatalogQualification ReservedSchemaQualification R
 DropSequence <- 'SEQUENCE' IfExists? List(QualifiedSequenceName)
 DropCollation <- 'COLLATION' IfExists? List(CollationName)
 DropType <- 'TYPE' IfExists? List(QualifiedTypeName)
+DropDomain <- 'DOMAIN' IfExists? List(QualifiedTypeName)
 DropSecret <- Temporary? 'SECRET' IfExists? SecretName DropSecretStorage?
 
 TableOrView <- CommentTable / CommentView / MaterializedViewEntry

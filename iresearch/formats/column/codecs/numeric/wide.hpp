@@ -54,6 +54,7 @@
 #include "iresearch/formats/column/read_context.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/default_init_allocator.hpp"
 #include "iresearch/utils/system_compiler.hpp"
 
@@ -485,7 +486,10 @@ struct WideValues final : State {
     SDB_ASSERT(usable);
     if (!sampled) {
       const auto [every, rows] = WideSampleOf(lows.size());
-      for (size_t at = 0; at < lows.size(); at += every * kBlockValues) {
+      const size_t step = every * kBlockValues;
+      irs::containers::ReserveMore(sample,
+                                   (lows.size() + step - 1) / step * rows);
+      for (size_t at = 0; at < lows.size(); at += step) {
         for (size_t i = at, stop = std::min(lows.size(), at + rows); i < stop;
              ++i) {
           sample.push_back(absl::MakeUint128(highs[i], lows[i]));

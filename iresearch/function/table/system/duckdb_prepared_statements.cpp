@@ -1,116 +1,58 @@
-#include "iresearch/function/table/system_functions.hpp"
 #include "iresearch/execution/physical_plan_generator.hpp"
-
-#include "iresearch/common/exception.hpp"
+#include "iresearch/function/table/listing_function.hpp"
+#include "iresearch/function/table/system_functions.hpp"
 #include "iresearch/main/client_context.hpp"
-#include "iresearch/parser/parser.hpp"
 #include "iresearch/main/client_data.hpp"
 #include "iresearch/main/prepared_statement_data.hpp"
 
 namespace duckdb {
+namespace {
 
-struct DuckDBPreparedStatementsData : public GlobalTableFunctionState {
-	DuckDBPreparedStatementsData() : offset(0) {
-	}
-
-	std::vector<std::pair<std::string, std::shared_ptr<PreparedStatementData>>> entries;
-	idx_t offset;
+struct ListedPreparedStatement {
+	Identifier name;
+	std::shared_ptr<PreparedStatementData> plan;
 };
 
-static std::unique_ptr<FunctionData> DuckDBPreparedStatementsBind(ClientContext &context, TableFunctionBindInput &input,
-                                                             std::vector<LogicalType> &return_types,
-                                                             std::vector<Identifier> &names) {
-	names.emplace_back("name");
-	return_types.emplace_back(LogicalType::VARCHAR);
-
-	names.emplace_back("statement");
-	return_types.emplace_back(LogicalType::VARCHAR);
-
-	names.emplace_back("parameter_types");
-	return_types.emplace_back(LogicalType::LIST(LogicalType::VARCHAR));
-
-	names.emplace_back("result_types");
-	return_types.emplace_back(LogicalType::LIST(LogicalType::VARCHAR));
-	return nullptr;
+std::optional<std::vector<std::string>> ListPreparedParameters(const PreparedStatementData &plan) {
+	if (plan.unbound_statement->named_param_map.empty()) {
+		return std::nullopt;
+	}
+	return std::vector(plan.properties.parameter_count, LogicalType(LogicalTypeId::UNKNOWN).ToString());
 }
 
-std::unique_ptr<GlobalTableFunctionState> DuckDBPreparedStatementsInit(ClientContext &context,
-                                                                  TableFunctionInitInput &input) {
-	auto result = std::make_unique<DuckDBPreparedStatementsData>();
-	auto &prepared_statements = context.client_data->prepared_statements;
-	for (auto &it : prepared_statements) {
-		result->entries.emplace_back(it.first, it.second->plan);
+std::optional<std::vector<std::string>> ListPreparedResults(const PreparedStatementData &plan) {
+	std::vector<std::string> types;
+	if (plan.properties.return_type == StatementReturnType::CHANGED_ROWS) {
+		types.emplace_back("BIGINT");
+	} else if (plan.properties.return_type == StatementReturnType::QUERY_RESULT && plan.physical_plan) {
+		for (auto &type : plan.physical_plan->Root().GetTypes()) {
+			types.push_back(type.ToString());
+		}
+	} else {
+		return std::nullopt;
 	}
-	return std::move(result);
+	return types;
 }
 
-void DuckDBPreparedStatementsFunction(ClientContext &context, TableFunctionInput &data_p, DataChunk &output) {
-	auto &data = data_p.global_state->Cast<DuckDBPreparedStatementsData>();
-	if (data.offset >= data.entries.size()) {
-		// finished returning values
-		return;
+constexpr std::tuple PREPARED_STATEMENT_COLUMNS {
+    Col {"name", &ListedPreparedStatement::name},
+    Col {"statement", [](auto &row) { return row.plan->unbound_statement->ToString(); }},
+    Col {"parameter_types", [](auto &row) { return ListPreparedParameters(*row.plan); }},
+    Col {"result_types", [](auto &row) { return ListPreparedResults(*row.plan); }},
+};
+
+ListedRows<ListedPreparedStatement> ListPreparedStatements(ClientContext &context, TableFunctionInitInput &) {
+	std::vector<ListedPreparedStatement> rows;
+	for (auto &[name, statement] : context.client_data->prepared_statements) {
+		rows.emplace_back(name, statement->plan);
 	}
-	// start returning values
-	// either fill up the chunk or return all the remaining columns
-	idx_t count = 0;
-
-	// name, VARCHAR
-	auto &name_vec = output.data[0];
-	// statement, VARCHAR
-	auto &statement_vec = output.data[1];
-	// parameter_types, VARCHAR[]
-	auto &parameter_types_vec = output.data[2];
-	// result_types, VARCHAR[]
-	auto &result_types_vec = output.data[3];
-
-	while (data.offset < data.entries.size() && count < STANDARD_VECTOR_SIZE) {
-		auto &entry = data.entries[data.offset++];
-		auto &name = entry.first;
-		auto &prepared_statement = *entry.second;
-
-		name_vec.Append(Value(name));
-		statement_vec.Append(Value(prepared_statement.unbound_statement->ToString()));
-		auto &named_parameter_map = prepared_statement.unbound_statement->named_param_map;
-		if (named_parameter_map.empty()) {
-			parameter_types_vec.Append(Value(LogicalType::LIST(LogicalType::VARCHAR)));
-		} else {
-			std::vector<Value> parameter_types;
-			for (idx_t i = 0; i < prepared_statement.properties.parameter_count; i++) {
-				parameter_types.push_back(LogicalType(LogicalTypeId::UNKNOWN).ToString());
-			}
-			parameter_types_vec.Append(Value::LIST(std::move(parameter_types)));
-		}
-		switch (prepared_statement.properties.return_type) {
-		case StatementReturnType::QUERY_RESULT: {
-			if (prepared_statement.physical_plan) {
-				auto plan_types = prepared_statement.physical_plan->Root().GetTypes();
-				std::vector<Value> return_types;
-				for (auto &type : plan_types) {
-					return_types.push_back(type.ToString());
-				}
-				result_types_vec.Append(Value::LIST(return_types));
-			} else {
-				result_types_vec.Append(Value(LogicalType::LIST(LogicalType::VARCHAR)));
-			}
-			break;
-		}
-		case StatementReturnType::CHANGED_ROWS: {
-			result_types_vec.Append(Value::LIST({"BIGINT"}));
-			break;
-		}
-		case StatementReturnType::NOTHING:
-		default: {
-			result_types_vec.Append(Value(LogicalType::LIST(LogicalType::VARCHAR)));
-			break;
-		}
-		}
-		count++;
-	}
+	return rows;
 }
+
+} // namespace
 
 void DuckDBPreparedStatementsFun::RegisterFunction(BuiltinFunctions &set) {
-	set.AddFunction(TableFunction(set.SystemObjectName("prepared_statements"), {}, DuckDBPreparedStatementsFunction,
-	                              DuckDBPreparedStatementsBind, DuckDBPreparedStatementsInit));
+	set.AddFunction(ListingFunction<PREPARED_STATEMENT_COLUMNS, ListPreparedStatements>("sdb_prepared_statements"));
 }
 
 } // namespace duckdb

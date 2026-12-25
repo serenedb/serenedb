@@ -104,7 +104,7 @@ public:
 		}
 		return true;
 	}
-	[[noreturn]] DUCKDB_API static void ThrowIntRange(bool negative);
+	[[noreturn, gnu::noinline]] DUCKDB_API static void ThrowIntRange(bool negative);
 };
 
 //! ----------------------------------- (u)Integral Cast ----------------------------------- //

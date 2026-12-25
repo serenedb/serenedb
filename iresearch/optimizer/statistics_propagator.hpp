@@ -10,6 +10,7 @@
 
 #include "iresearch/common/common.hpp"
 #include "iresearch/common/enums/filter_propagate_result.hpp"
+#include "iresearch/common/enums/join_type.hpp"
 #include "iresearch/common/table_index.hpp"
 #include "iresearch/common/types/value.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
@@ -118,6 +119,8 @@ private:
 	//! Multiply the cardinalities together (i.e. new max cardinality is stats.max * new_stats.max): used for
 	//! joins/cross products
 	void MultiplyCardinalities(std::unique_ptr<NodeStatistics> &stats, NodeStatistics &new_stats);
+	std::unique_ptr<NodeStatistics> JoinCardinalities(JoinType join_type, std::unique_ptr<NodeStatistics> left,
+	                                             std::unique_ptr<NodeStatistics> right);
 	//! Creates and pushes down a filter based on join statistics
 	void CreateFilterFromJoinStats(std::unique_ptr<LogicalOperator> &child, std::unique_ptr<Expression> &expr,
 	                               const BaseStatistics &stats_before, const BaseStatistics &stats_after);

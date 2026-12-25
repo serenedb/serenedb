@@ -474,22 +474,9 @@ static void RemapParentProjectionMap(optional_ptr<LogicalOperator> parent, idx_t
 	if (!parent) {
 		return;
 	}
-	auto projection_map = LogicalOperatorVisitor::GetProjectionMap(*parent, child_index);
-	if (!projection_map || projection_map->empty() || old_bindings == new_bindings) {
-		return;
+	if (auto projection_map = LogicalOperatorVisitor::GetProjectionMap(*parent, child_index)) {
+		LogicalOperatorVisitor::RemapProjectionMap(*projection_map, old_bindings, new_bindings);
 	}
-	std::vector<ProjectionIndex> remapped;
-	remapped.reserve(projection_map->size());
-	for (auto projection_index : *projection_map) {
-		auto &desired_binding = old_bindings[projection_index.GetIndex()];
-		auto entry = absl::c_find(new_bindings, desired_binding);
-		if (entry == new_bindings.end()) {
-			projection_map->clear();
-			return;
-		}
-		remapped.emplace_back(NumericCast<idx_t>(entry - new_bindings.begin()));
-	}
-	*projection_map = std::move(remapped);
 }
 
 static void ExposeBinding(LogicalOperator &op, idx_t child_index, const ColumnBinding &binding) {

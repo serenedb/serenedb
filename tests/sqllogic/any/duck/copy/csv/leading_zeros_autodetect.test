@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3067
 show-column-names false
 
 control substitution on
@@ -12,13 +11,15 @@ SET SESSION preserve_insertion_order = true;
 statement ok
 CREATE TABLE leading_zeros AS SELECT * FROM read_csv_auto('${TEST_RESOURCES}/duckdb/data/csv/leading_zeros.csv')
 
+# the header's name is quoted: serened folds an unquoted name to lower case and matches a quoted one exactly, as PostgreSQL does
 query
-SELECT CODGEO FROM leading_zeros LIMIT 1;
+SELECT "CODGEO" FROM leading_zeros LIMIT 1;
 ----
 09001
 
+# as above
 query
-SELECT typeof(CODGEO) FROM leading_zeros LIMIT 1;
+SELECT typeof("CODGEO") FROM leading_zeros LIMIT 1;
 ----
 VARCHAR
 

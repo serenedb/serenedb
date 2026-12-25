@@ -1,5 +1,6 @@
 #include "iresearch/json/json_common.hpp"
 #include "iresearch/json/json_functions.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 
 #include <absl/algorithm/container.h>
 
@@ -22,6 +23,7 @@ static void WriteSortedKeys(JSONStringWriter &writer, const JSONNode &root, std:
 		switch (node->type) {
 		case JSONValueType::OBJECT: {
 			const auto begin = keys.size();
+			irs::containers::ReserveMore(keys, node->size);
 			for (auto &key : node->Keys()) {
 				keys.push_back(&key);
 			}

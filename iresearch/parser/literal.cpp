@@ -4,7 +4,11 @@
 #include "iresearch/common/exception/parser_exception.hpp"
 #include "iresearch/common/fault_points.hpp"
 #include "iresearch/common/number_text.hpp"
+#include "iresearch/common/operator/add.hpp"
 #include "iresearch/common/operator/cast_operators.hpp"
+#include "iresearch/common/operator/multiply.hpp"
+#include "iresearch/common/serializer/deserializer.hpp"
+#include "iresearch/common/serializer/serializer.hpp"
 #include "iresearch/common/sql_identifier.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/types/bignum.hpp"
@@ -14,6 +18,7 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
+#include <absl/strings/escaping.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_replace.h>
 
@@ -21,6 +26,8 @@
 #include <string_view>
 
 namespace duckdb {
+
+static_assert(sizeof(Literal) == 32);
 
 Literal::Literal(LiteralKind kind_p, std::string text_p) : kind(kind_p), text(std::move(text_p)) {
 }
@@ -34,7 +41,7 @@ Literal Literal::Boolean(bool value) {
 }
 
 Literal Literal::Integer(int64_t value) {
-	return Literal(LiteralKind::INTEGER, absl::StrCat(value));
+	return Integer(value < 0, value < 0 ? 0 - static_cast<uint64_t>(value) : static_cast<uint64_t>(value));
 }
 
 static uint32_t PrefixedIntegerDigitBits(std::string_view text) {
@@ -73,7 +80,7 @@ static inline const char *ReadPrefixedInteger(const char *pos, const char *end, 
 	}
 	for (; pos != unchecked_end; pos++) {
 		if (*pos != '_') {
-			value = value << digit_bits | static_cast<uint64_t>(Blob::HexValue(*pos));
+			value = value << digit_bits | static_cast<uint64_t>(absl::HexDigitValue(*pos));
 		}
 	}
 	for (; pos != end; pos++) {
@@ -83,26 +90,13 @@ static inline const char *ReadPrefixedInteger(const char *pos, const char *end, 
 		if (value >> (64 - digit_bits) != 0) {
 			break;
 		}
-		value = value << digit_bits | static_cast<uint64_t>(Blob::HexValue(*pos));
+		value = value << digit_bits | static_cast<uint64_t>(absl::HexDigitValue(*pos));
 	}
 	magnitude = value;
 	return pos;
 }
 
-static const char *ReadDecimalInteger(std::string_view text, uint64_t &magnitude) {
-	const char *pos = text.data() + (text[0] == '-' ? 1 : 0);
-	const char *const end = text.data() + text.size();
-	const auto unchecked_digits = std::numeric_limits<uint64_t>::digits10;
-	const char *const unchecked_end = end - pos > unchecked_digits ? pos + unchecked_digits : end;
-	uint64_t value = 0;
-	for (; pos != unchecked_end; pos++) {
-		const auto digit = static_cast<uint8_t>(*pos - '0');
-		if (digit <= 9) {
-			value = value * 10 + digit;
-		} else if (*pos != '_') {
-			break;
-		}
-	}
+static const char *ReadDecimalDigits(const char *pos, const char *end, uint64_t &value) {
 	for (; pos != end; pos++) {
 		const auto digit = static_cast<uint8_t>(*pos - '0');
 		if (digit > 9) {
@@ -111,12 +105,17 @@ static const char *ReadDecimalInteger(std::string_view text, uint64_t &magnitude
 			}
 			break;
 		}
-		if (__builtin_mul_overflow(value, 10, &value) || __builtin_add_overflow(value, digit, &value)) {
+		if (!TryMultiplyOperator::Operation(value, uint64_t {10}, value) ||
+		    !TryAddOperator::Operation(value, uint64_t {digit}, value)) {
 			break;
 		}
 	}
-	magnitude = value;
 	return pos;
+}
+
+static const char *ReadDecimalInteger(std::string_view text, uint64_t &magnitude) {
+	magnitude = 0;
+	return ReadDecimalDigits(text.data() + (text[0] == '-' ? 1 : 0), text.data() + text.size(), magnitude);
 }
 
 static bool TryMagnitudeToInt64(bool negative, uint64_t magnitude, int64_t &result) {
@@ -141,6 +140,10 @@ static Value MagnitudeToValue(bool negative, uint64_t magnitude) {
 static std::string PrefixedIntegerToBignum(const char *begin, const char *end, uint32_t digit_bits, idx_t bit_count,
                                       bool negative) {
 	const idx_t size = (bit_count + 7) / 8;
+	if (size > Bignum::MAX_DATA_SIZE) {
+		throw OutOfRangeException("Integer literal is out of range: a BIGNUM can hold max %d data bytes, the literal has %d",
+		                          Bignum::MAX_DATA_SIZE, size);
+	}
 	std::string result(Bignum::BIGNUM_HEADER_SIZE + size, '\0');
 	Bignum::SetHeader(result.data(), size, negative);
 	char *const data = result.data() + Bignum::BIGNUM_HEADER_SIZE;
@@ -153,7 +156,7 @@ static std::string PrefixedIntegerToBignum(const char *begin, const char *end, u
 		if (c == '_') {
 			continue;
 		}
-		pending |= static_cast<uint32_t>(Blob::HexValue(c)) << pending_bits;
+		pending |= static_cast<uint32_t>(absl::HexDigitValue(c)) << pending_bits;
 		pending_bits += digit_bits;
 		if (pending_bits >= 8) {
 			*--out = static_cast<char>(pending ^ complement);
@@ -186,7 +189,7 @@ static std::string PrefixedIntegerToBignum(const char *begin, const char *end, u
 			break;
 		}
 		high = high << digit_bits | low >> (64 - digit_bits);
-		low = low << digit_bits | static_cast<uint64_t>(Blob::HexValue(*pos));
+		low = low << digit_bits | static_cast<uint64_t>(absl::HexDigitValue(*pos));
 	}
 	if (pos == end) {
 		const auto upper = static_cast<int64_t>(negative ? ~high + (low == 0 ? 1 : 0) : high);
@@ -216,6 +219,17 @@ static std::string PrefixedIntegerToBignum(const char *begin, const char *end, u
 	return Value::BIGNUM(Bignum::VarcharToBignum(string_t(absl::StrReplaceAll(text, {{"_", ""}}))));
 }
 
+[[gnu::noinline]] static bool SpelledIntegerToInt64(std::string_view text, int64_t &result) {
+	const bool negative = text[0] == '-';
+	const char *const end = text.data() + text.size();
+	const auto digit_bits = PrefixedIntegerDigitBits(text);
+	uint64_t magnitude;
+	const char *const pos = digit_bits != 0
+	                            ? ReadPrefixedInteger(text.data() + (negative ? 3 : 2), end, digit_bits, magnitude)
+	                            : ReadDecimalInteger(text, magnitude);
+	return pos == end && TryMagnitudeToInt64(negative, magnitude, result);
+}
+
 [[gnu::noinline]] static Value IntegerToValue(std::string_view text) {
 	const auto digit_bits = PrefixedIntegerDigitBits(text);
 	if (digit_bits != 0) {
@@ -228,62 +242,61 @@ static std::string PrefixedIntegerToBignum(const char *begin, const char *end, u
 	return MagnitudeToValue(text[0] == '-', magnitude);
 }
 
-[[gnu::noinline]] static Literal SpelledInteger(std::string_view text, uint32_t digit_bits) {
+static std::string IntegerText(bool negative, uint64_t magnitude) {
+	std::string text;
+	text.resize_and_overwrite(std::numeric_limits<uint64_t>::digits10 + 2, [negative, magnitude](char *out, size_t) {
+		char *pos = out;
+		if (negative) {
+			*pos++ = '-';
+		}
+		return NumberText::Default::WriteUnsignedExact(magnitude, NumberText::Digits(magnitude), pos) - out;
+	});
+	return text;
+}
+
+static bool IsNumericMark(char c) {
+	return c == '.' || c == 'e' || c == 'E';
+}
+
+static bool IsDigitOrSeparator(char c) {
+	return c == '_' || absl::ascii_isdigit(c);
+}
+
+Literal Literal::SpelledNumber(std::string_view text, idx_t pos, uint64_t value) {
+	if (IsNumericMark(text[pos])) {
+		return Literal(LiteralKind::NUMERIC, std::string(text));
+	}
+	const bool negative = text[0] == '-';
+	const char *const end = text.data() + text.size();
+	const auto digit_bits = PrefixedIntegerDigitBits(text);
+	const char *const stop = digit_bits != 0
+	                             ? ReadPrefixedInteger(text.data() + (negative ? 3 : 2), end, digit_bits, value)
+	                             : ReadDecimalDigits(text.data() + pos + negative, end, value);
+	if (digit_bits == 0 && std::any_of(stop, end, IsNumericMark)) {
+		return Literal(LiteralKind::NUMERIC, std::string(text));
+	}
 	SDB_IF_FAILURE("integer_literal_keeps_spelling") {
 		return Literal(LiteralKind::INTEGER, std::string(text));
 	}
-	std::string decimal;
-	if (digit_bits == 0) {
-		decimal.resize_and_overwrite(text.size(), [text](char *out, size_t) {
-			char *pos = out;
-			for (const char c : text) {
-				if (c != '_' && (c != '0' || pos != out)) {
-					*pos++ = c;
-				}
-			}
-			if (pos == out) {
-				*pos++ = '0';
-			}
-			return pos - out;
-		});
-		return Literal(LiteralKind::INTEGER, std::move(decimal));
+	if (stop == end) {
+		return Integer(negative, value);
 	}
-	const char *const end = text.data() + text.size();
-	uint64_t value;
-	if (ReadPrefixedInteger(text.data() + 2, end, digit_bits, value) != end) {
+	if (digit_bits != 0 || (text[negative] != '0' && text.find('_', pos) == std::string_view::npos) ||
+	    !std::all_of(stop, end, IsDigitOrSeparator)) {
 		return Literal(LiteralKind::INTEGER, std::string(text));
 	}
-	decimal.resize_and_overwrite(std::numeric_limits<uint64_t>::digits10 + 1, [value](char *out, size_t) {
-		return NumberText::Default::WriteUnsignedExact(value, NumberText::Digits(value), out) - out;
+	std::string decimal;
+	decimal.resize_and_overwrite(text.size(), [text, negative](char *out, size_t) {
+		char *const digits = out + negative;
+		char *last = out;
+		for (const char c : text) {
+			if (c != '_' && (c != '0' || last != digits)) {
+				*last++ = c;
+			}
+		}
+		return last - out;
 	});
 	return Literal(LiteralKind::INTEGER, std::move(decimal));
-}
-
-Literal Literal::Number(std::string_view text) {
-	idx_t pos = 0;
-	while (pos < text.size() && absl::ascii_isdigit(text[pos])) {
-		pos++;
-	}
-	uint32_t digit_bits = 0;
-	if (pos == text.size()) {
-		if (text.size() <= 1 || text[0] != '0') {
-			return Literal(LiteralKind::INTEGER, std::string(text));
-		}
-	} else {
-		digit_bits = PrefixedIntegerDigitBits(text);
-		if (digit_bits == 0) {
-			while (pos < text.size() && text[pos] != '.' && text[pos] != 'e' && text[pos] != 'E') {
-				pos++;
-			}
-			if (pos < text.size()) {
-				return Literal(LiteralKind::NUMERIC, std::string(text));
-			}
-		}
-		if (text[0] == '-') {
-			return Literal(LiteralKind::INTEGER, std::string(text));
-		}
-	}
-	return SpelledInteger(text, digit_bits);
 }
 
 Literal Literal::String(std::string text) {
@@ -327,18 +340,17 @@ bool Literal::TryGetInt64(int64_t &result) const {
 	if (kind != LiteralKind::INTEGER) {
 		return false;
 	}
-	const bool negative = text[0] == '-';
-	const char *const end = text.data() + text.size();
-	const auto digit_bits = PrefixedIntegerDigitBits(text);
-	uint64_t magnitude;
-	const char *const pos = digit_bits != 0
-	                            ? ReadPrefixedInteger(text.data() + (negative ? 3 : 2), end, digit_bits, magnitude)
-	                            : ReadDecimalInteger(text, magnitude);
-	return pos == end && TryMagnitudeToInt64(negative, magnitude, result);
+	if (holds_magnitude) {
+		return TryMagnitudeToInt64(negative, magnitude, result);
+	}
+	return SpelledIntegerToInt64(text, result);
 }
 
 Literal Literal::Negate() const {
 	D_ASSERT(IsNumeric());
+	if (holds_magnitude) {
+		return Integer(!negative, magnitude);
+	}
 	if (!text.empty() && text[0] == '-') {
 		return Literal(kind, text.substr(1));
 	}
@@ -396,6 +408,9 @@ Value Literal::ToValue() const {
 	case LiteralKind::BOOLEAN:
 		return Value::BOOLEAN(text == "true");
 	case LiteralKind::INTEGER:
+		if (holds_magnitude) {
+			return MagnitudeToValue(negative, magnitude);
+		}
 		return IntegerToValue(text);
 	case LiteralKind::NUMERIC:
 		return NumberToValue(text);
@@ -426,6 +441,10 @@ std::string Literal::ToString() const {
 	case LiteralKind::BOOLEAN:
 		return text;
 	case LiteralKind::INTEGER:
+		if (holds_magnitude) {
+			return IntegerText(negative, magnitude);
+		}
+		return text;
 	case LiteralKind::NUMERIC:
 		return text;
 	case LiteralKind::STRING:
@@ -443,15 +462,43 @@ std::string Literal::ToString() const {
 
 hash_t Literal::Hash() const {
 	auto hash = duckdb::Hash<uint8_t>(static_cast<uint8_t>(kind));
+	if (holds_magnitude) {
+		return CombineHash(hash, duckdb::Hash<uint64_t>(negative ? 0 - magnitude : magnitude));
+	}
 	return CombineHash(hash, duckdb::Hash(text.c_str(), text.size()));
 }
 
 bool Literal::operator==(const Literal &other) const {
-	return kind == other.kind && text == other.text;
+	if (kind != other.kind || holds_magnitude != other.holds_magnitude) {
+		return false;
+	}
+	return holds_magnitude ? negative == other.negative && magnitude == other.magnitude : text == other.text;
 }
 
 bool Literal::operator!=(const Literal &other) const {
 	return !(*this == other);
+}
+
+void Literal::Serialize(Serializer &serializer) const {
+	serializer.WriteProperty<LiteralKind>(100, "kind", kind);
+	if (holds_magnitude) {
+		serializer.WritePropertyWithDefault<std::string>(101, "text", IntegerText(negative, magnitude));
+	} else {
+		serializer.WritePropertyWithDefault<std::string>(101, "text", text);
+	}
+}
+
+Literal Literal::Deserialize(Deserializer &deserializer) {
+	Literal result;
+	deserializer.ReadProperty<LiteralKind>(100, "kind", result.kind);
+	deserializer.ReadPropertyWithDefault<std::string>(101, "text", result.text);
+	if (result.kind == LiteralKind::INTEGER) {
+		auto integer = Number(result.text);
+		if (integer.kind == LiteralKind::INTEGER) {
+			return integer;
+		}
+	}
+	return result;
 }
 
 } // namespace duckdb

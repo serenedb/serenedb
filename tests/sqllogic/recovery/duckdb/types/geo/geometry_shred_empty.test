@@ -1,12 +1,16 @@
-mode skip https://github.com/serenedb/serenedb/issues/3048
 show-column-names false
 control comparemode duckdb
 
 control substitution on
 
-onlyif duckdb
-statement ok
+# serened has no setting geometry_minimum_shredding_size: its docs on settings list none
+statement error
 SET geometry_minimum_shredding_size = 0;
+----
+db error: ERROR: unrecognized configuration parameter "geometry_minimum_shredding_size"
+
+Did you mean: "variant_minimum_shredding_size"
+
 
 statement ok
 CREATE TABLE t1(type VARCHAR, has_z BOOLEAN, has_m BOOLEAN, g GEOMETRY);
@@ -52,6 +56,10 @@ foreach has_m FALSE TRUE
 statement ok
 create table t2 as select g from t1 where type='${type}' and has_z=${has_z} and has_m=${has_m};
 
+# write the rows out before any read: serened's statistics of rows still in memory are less exact (https://github.com/serenedb/serenedb/issues/3745)
+statement ok
+VACUUM (FLUSH_TABLE) t2
+
 # Check stats
 query rowsort stats_result
 select stats(g) from t2;
@@ -84,8 +92,6 @@ select stats(g) from t2;
 # Clean up for next iteration
 statement ok
 drop table t2;
-
-reset label segment_result
 
 reset label stats_result
 

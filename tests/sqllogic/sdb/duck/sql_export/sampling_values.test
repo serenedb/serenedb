@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3091
 show-column-names false
 control comparemode duckdb
 
@@ -21,9 +20,15 @@ CREATE SEQUENCE seq;
 
 endloop
 
-reset label sample_result
+foreach mode none explain_sql_strict
 
-reset label sample_result_effects
+statement ok
+DROP SEQUENCE IF EXISTS seq;
+
+statement ok
+CREATE SEQUENCE seq;
+
+endloop
 
 foreach mode none explain_sql_strict
 
@@ -35,9 +40,15 @@ CREATE SEQUENCE seq;
 
 endloop
 
-reset label sample_result
+foreach mode none explain_sql_strict
 
-reset label sample_result_effects
+statement ok
+DROP SEQUENCE IF EXISTS seq;
+
+statement ok
+CREATE SEQUENCE seq;
+
+endloop
 
 foreach mode none explain_sql_strict
 
@@ -49,9 +60,15 @@ CREATE SEQUENCE seq;
 
 endloop
 
-reset label sample_result
+foreach mode none explain_sql_strict
 
-reset label sample_result_effects
+statement ok
+DROP SEQUENCE IF EXISTS seq;
+
+statement ok
+CREATE SEQUENCE seq;
+
+endloop
 
 foreach mode none explain_sql_strict
 
@@ -63,9 +80,15 @@ CREATE SEQUENCE seq;
 
 endloop
 
-reset label sample_result
+foreach mode none explain_sql_strict
 
-reset label sample_result_effects
+statement ok
+DROP SEQUENCE IF EXISTS seq;
+
+statement ok
+CREATE SEQUENCE seq;
+
+endloop
 
 foreach mode none explain_sql_strict
 
@@ -77,9 +100,15 @@ CREATE SEQUENCE seq;
 
 endloop
 
-reset label sample_result
+foreach mode none explain_sql_strict
 
-reset label sample_result_effects
+statement ok
+DROP SEQUENCE IF EXISTS seq;
+
+statement ok
+CREATE SEQUENCE seq;
+
+endloop
 
 foreach mode none explain_sql_strict
 
@@ -91,9 +120,15 @@ CREATE SEQUENCE seq;
 
 endloop
 
-reset label sample_result
+foreach mode none explain_sql_strict
 
-reset label sample_result_effects
+statement ok
+DROP SEQUENCE IF EXISTS seq;
+
+statement ok
+CREATE SEQUENCE seq;
+
+endloop
 
 foreach mode none explain_sql_strict
 
@@ -105,9 +140,15 @@ CREATE SEQUENCE seq;
 
 endloop
 
-reset label sample_result
+foreach mode none explain_sql_strict
 
-reset label sample_result_effects
+statement ok
+DROP SEQUENCE IF EXISTS seq;
+
+statement ok
+CREATE SEQUENCE seq;
+
+endloop
 
 foreach mode none explain_sql_strict
 
@@ -119,9 +160,15 @@ CREATE SEQUENCE seq;
 
 endloop
 
-reset label sample_result
+foreach mode none explain_sql_strict
 
-reset label sample_result_effects
+statement ok
+DROP SEQUENCE IF EXISTS seq;
+
+statement ok
+CREATE SEQUENCE seq;
+
+endloop
 
 foreach mode none explain_sql_strict
 
@@ -133,10 +180,6 @@ CREATE SEQUENCE seq;
 
 endloop
 
-reset label sample_result
-
-reset label sample_result_effects
-
 foreach mode none explain_sql_strict
 
 statement ok
@@ -146,122 +189,6 @@ statement ok
 CREATE SEQUENCE seq;
 
 endloop
-
-reset label sample_result
-
-reset label sample_result_effects
-
-foreach mode none explain_sql_strict
-
-statement ok
-DROP SEQUENCE IF EXISTS seq;
-
-statement ok
-CREATE SEQUENCE seq;
-
-endloop
-
-reset label sample_result
-
-reset label sample_result_effects
-
-foreach mode none explain_sql_strict
-
-statement ok
-DROP SEQUENCE IF EXISTS seq;
-
-statement ok
-CREATE SEQUENCE seq;
-
-endloop
-
-reset label sample_result
-
-reset label sample_result_effects
-
-foreach mode none explain_sql_strict
-
-statement ok
-DROP SEQUENCE IF EXISTS seq;
-
-statement ok
-CREATE SEQUENCE seq;
-
-endloop
-
-reset label sample_result
-
-reset label sample_result_effects
-
-foreach mode none explain_sql_strict
-
-statement ok
-DROP SEQUENCE IF EXISTS seq;
-
-statement ok
-CREATE SEQUENCE seq;
-
-endloop
-
-reset label sample_result
-
-reset label sample_result_effects
-
-foreach mode none explain_sql_strict
-
-statement ok
-DROP SEQUENCE IF EXISTS seq;
-
-statement ok
-CREATE SEQUENCE seq;
-
-endloop
-
-reset label sample_result
-
-reset label sample_result_effects
-
-foreach mode none explain_sql_strict
-
-statement ok
-DROP SEQUENCE IF EXISTS seq;
-
-statement ok
-CREATE SEQUENCE seq;
-
-endloop
-
-reset label sample_result
-
-reset label sample_result_effects
-
-foreach mode none explain_sql_strict
-
-statement ok
-DROP SEQUENCE IF EXISTS seq;
-
-statement ok
-CREATE SEQUENCE seq;
-
-endloop
-
-reset label sample_result
-
-reset label sample_result_effects
-
-foreach mode none explain_sql_strict
-
-statement ok
-DROP SEQUENCE IF EXISTS seq;
-
-statement ok
-CREATE SEQUENCE seq;
-
-endloop
-
-reset label sample_result
-
-reset label sample_result_effects
 
 endloop
 
@@ -271,8 +198,6 @@ SET threads=1;
 foreach mode none explain_sql_strict
 
 endloop
-
-reset label sample_37
 
 # The invalid method/count combination fails during generated preparation.
 statement error

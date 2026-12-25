@@ -8,15 +8,18 @@
 
 #pragma once
 
+#include <absl/synchronization/mutex.h>
 #include <optional>
 #include "iresearch/main/config.hpp"
 #include "iresearch/catalog/catalog_entry.hpp"
 #include "iresearch/common/atomic.hpp"
 #include "iresearch/main/valid_checker.hpp"
+#include "iresearch/storage/object_cache.hpp"
 
 namespace duckdb {
 class Catalog;
 class DatabaseInstance;
+class DatabasePin;
 class TransactionManager;
 class StorageExtension;
 struct StorageExtensionInfo;
@@ -80,6 +83,8 @@ struct AttachOptions {
 
 //! The AttachedDatabase represents an attached database instance.
 class AttachedDatabase : public CatalogEntry, public std::enable_shared_from_this<AttachedDatabase> {
+	friend class GlobalObjectCache;
+	GlobalObjectCache::Scope object_cache;
 public:
 	//! Create the built-in system database (without storage).
 	explicit AttachedDatabase(DatabaseInstance &db, AttachedDatabaseType type = AttachedDatabaseType::SYSTEM_DATABASE);
@@ -162,13 +167,11 @@ public:
 		return original_path;
 	}
 	static Identifier ExtractDatabaseName(DatabaseInstance &db, const std::string &dbpath);
-	// Invoke Close() on an attached database, if its use count is 1.
-	// Only call this in places where you know that the (last) shared pointer is about to go out of scope.
-	static void InvokeCloseIfLastReference(std::shared_ptr<AttachedDatabase> &attached_database, ClientContext &context);
-	//! Obtain a reference unless closing the database has already started.
-	static std::shared_ptr<AttachedDatabase> TryGetReference(const std::weak_ptr<AttachedDatabase> &attached_database);
+	static DatabasePin TryPin(const std::weak_ptr<AttachedDatabase> &attached_database);
 
 private:
+	friend class DatabasePin;
+
 	DatabaseInstance &db;
 	ValidChecker validity;
 	std::unique_ptr<Catalog> catalog;
@@ -182,9 +185,9 @@ private:
 	optional_idx foreign_server;
 	bool ephemeral = false;
 	bool is_initial_database = false;
-	bool is_closed = false;
-	bool is_closing = false;
-	std::shared_ptr<absl::Mutex> close_lock;
+	absl::Mutex pin_lock;
+	idx_t pins ABSL_GUARDED_BY(pin_lock) = 0;
+	bool closing ABSL_GUARDED_BY(pin_lock) = false;
 	irs::containers::NodeHashMap<std::string, Value> attach_options;
 	std::optional<std::string> original_path;
 	//! Deleter binding (from ATTACH/CONNECT TO EXTERNAL RESOURCE): moved out via ExtractDeleter on detach.
@@ -199,6 +202,38 @@ private:
 private:
 	//! Clean any (shared) resources held by the database.
 	void Cleanup();
+	void Unpin();
+	bool Unpinned() const ABSL_EXCLUSIVE_LOCKS_REQUIRED(pin_lock) {
+		return pins == 0;
+	}
+};
+
+class DatabasePin {
+public:
+	DatabasePin() = default;
+	DatabasePin(const DatabasePin &) = delete;
+	DatabasePin &operator=(const DatabasePin &) = delete;
+	DatabasePin(DatabasePin &&other) noexcept = default;
+	DatabasePin &operator=(DatabasePin &&other) noexcept;
+	~DatabasePin();
+
+	explicit operator bool() const noexcept {
+		return database != nullptr;
+	}
+	AttachedDatabase &operator*() const noexcept {
+		return *database;
+	}
+	AttachedDatabase *operator->() const noexcept {
+		return database.get();
+	}
+
+private:
+	friend class AttachedDatabase;
+	explicit DatabasePin(std::shared_ptr<AttachedDatabase> database_p) noexcept : database(std::move(database_p)) {
+	}
+	void Reset() noexcept;
+
+	std::shared_ptr<AttachedDatabase> database;
 };
 
 } // namespace duckdb

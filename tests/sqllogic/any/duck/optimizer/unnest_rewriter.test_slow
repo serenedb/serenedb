@@ -71,7 +71,7 @@ Accessories | Google Merchandise Store	1	0
 # now test that the unnest optimizer rewrote the plan
 
 statement ok
-PRAGMA explain_output = OPTIMIZED_ONLY
+SET explain_output = OPTIMIZED_ONLY
 
 # test issue #7444
 

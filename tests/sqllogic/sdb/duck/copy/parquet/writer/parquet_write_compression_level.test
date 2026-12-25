@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3067
 show-column-names false
 control comparemode duckdb
 
@@ -65,8 +64,10 @@ COPY integers TO '${__TEST_DIR__}/compress_level.parquet' (FORMAT 'parquet', COD
 statement error level for lz4 must be between -65536 and 12
 COPY integers TO '${__TEST_DIR__}/compress_level.parquet' (FORMAT 'parquet', CODEC LZ4_RAW, COMPRESSION_LEVEL -65537);
 
+# a view keeps the order of range: serened's tables keep no insertion order
+# (https://github.com/serenedb/serenedb/issues/2105), and the sizes compared below depend on the rows' order
 statement ok
-CREATE TABLE texts AS SELECT 'row ' || (i % 977) || ' of a compressible column ' || (i % 13) AS s FROM range(20000) t(i)
+CREATE VIEW texts AS SELECT 'row ' || (i % 977) || ' of a compressible column ' || (i % 13) AS s FROM range(20000) t(i)
 
 foreach codec gzip brotli lz4 lz4_raw
 

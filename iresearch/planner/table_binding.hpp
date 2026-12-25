@@ -153,6 +153,7 @@ public:
 	BindResult Bind(ColumnRefExpression &colref, idx_t depth) override;
 	optional_ptr<StandardEntry> GetStandardEntry() override;
 	ErrorData ColumnNotFoundError(const Identifier &column_name) const override;
+	optional_idx RowIdColumn() const;
 
 protected:
 	ColumnBinding GetColumnBinding(column_t column_index);

@@ -62,6 +62,31 @@ SELECT section_path FROM vmd_sections_idx WHERE content @@ ts_phrase('owl');
 section_path
 beta
 
+query
+SELECT title, level FROM vmd_sections_idx WHERE content @@ ts_phrase('fox') AND level = 2;
+----
+title	level
+Part	2
+
+query
+SELECT level, start_line FROM vmd_sections_idx WHERE content @@ ts_phrase('fox') AND title LIKE 'Al%' AND start_line < 5;
+----
+level	start_line
+1	1
+
+query
+SELECT count(*) FROM vmd_sections_idx WHERE content @@ ts_phrase('fox') AND title = 'Beta';
+----
+count
+0
+
+query
+SELECT title FROM vmd_sections_idx WHERE content @@ ts_phrase('here') AND title IN ('Alpha', 'Beta') AND level = 1 ORDER BY title;
+----
+title
+Alpha
+Beta
+
 statement ok
 CREATE VIEW vmd_blocks AS SELECT * FROM read_markdown_blocks('${__TEST_DIR__}/vmd_*.md');
 
@@ -74,3 +99,9 @@ SELECT element_type, content, element_order FROM vmd_blocks_idx WHERE content @@
 element_type	content	element_order
 paragraph	A red fox here.	1
 paragraph	A red fox there.	3
+
+query
+SELECT content, element_order FROM vmd_blocks_idx WHERE content @@ ts_phrase('fox') AND element_order > 1;
+----
+content	element_order
+A red fox there.	3

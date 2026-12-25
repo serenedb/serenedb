@@ -3,6 +3,68 @@ control comparemode duckdb
 
 # description: Test json_structure() function
 
+# serened types a JSON integer in the BIGINT range as BIGINT, as DuckDB's own test expects
+query
+select json_structure('42')
+----
+"BIGINT"
+
+# as above
+query
+select json_structure('{"a": 42}')
+----
+{"a":"BIGINT"}
+
+# as above
+query
+select json_structure('{"a": [42]}')
+----
+{"a":["BIGINT"]}
+
+# as above
+query
+select json_structure('{"a": {"b": 42}}')
+----
+{"a":{"b":"BIGINT"}}
+
+# nested stuff
+# as above
+query
+select json_structure('[{"a": 42}, {"a": null}]')
+----
+[{"a":"BIGINT"}]
+
+# as above
+query
+select json_structure('[{"a": 42}, {"b": 4.2}]')
+----
+[{"a":"BIGINT","b":"DOUBLE"}]
+
+# as above
+query
+select json_structure('[{"a": [42, null]}, {"a": [7]}]')
+----
+[{"a":["BIGINT"]}]
+
+# as above
+query
+select json_structure('[{"a": [{"b": 42}, {"b": null}]}, {"a": [{"b": 7}]}]')
+----
+[{"a":[{"b":"BIGINT"}]}]
+
+# as above
+query
+select json_structure('[{"a": [{"b": 42}, {"b": null}]}, {"a": [{"c": 7}]}]')
+----
+[{"a":[{"b":"BIGINT","c":"BIGINT"}]}]
+
+# duplicate key, used to throw an error, now the error is ignored
+# as above
+query
+select json_structure('{"a": 42, "a": 7}')
+----
+{"a":"BIGINT"}
+
 # from a table
 statement ok
 create table test (j json);
@@ -14,6 +76,16 @@ insert into test values
     (NULL),
     ('{"family": null, "species": null, "hair": null, "coolness": null}'),
     ('{"family": "felidae", "species": ["tiger", "lion", null, "british shorthair"], "hair": true, "coolness": 999}')
+
+# as above
+query rowsort
+select json_structure(j) from test
+----
+NULL
+{"family":"NULL","species":"NULL","hair":"NULL","coolness":"NULL"}
+{"family":"VARCHAR","species":["VARCHAR"],"coolness":"BIGINT"}
+{"family":"VARCHAR","species":["VARCHAR"],"hair":"BOOLEAN","coolness":"BIGINT"}
+{"family":"VARCHAR","species":["VARCHAR"],"hair":"BOOLEAN","coolness":"BIGINT"}
 
 # issue 11886
 query

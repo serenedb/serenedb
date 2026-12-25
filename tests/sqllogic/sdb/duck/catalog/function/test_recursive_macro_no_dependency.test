@@ -1,0 +1,61 @@
+show-column-names false
+
+# description: Test recursive macros
+
+statement ok
+CREATE MACRO "sum"(x) AS (CASE WHEN sum(x) IS NULL THEN 0 ELSE sum(x) END);
+
+# sum is the built-in aggregate: serened looks up pg_catalog's functions before the macro (docs/reference/sql/statements/use.md)
+statement ok
+SELECT sum(1);
+
+# sum is the built-in aggregate: serened looks up pg_catalog's functions before the macro (docs/reference/sql/statements/use.md)
+statement ok
+SELECT sum(1) WHERE 42=0
+
+# the name sum also finds pg_catalog's aggregates, so serened, as PostgreSQL, needs an argument list
+statement error
+DROP MACRO sum
+----
+db error: ERROR: function name "sum" is not unique
+HINT: Specify the argument list to select the function unambiguously.
+
+
+# recursive macro with explicit qualification
+# the macro sum is still there: DROP MACRO failed above
+statement error
+CREATE MACRO "sum"(x) AS (CASE WHEN system.main.sum(x) IS NULL THEN 0 ELSE system.main.sum(x) END);
+----
+db error: ERROR: function "sum" already exists with same argument types
+
+
+query
+SELECT sum(1);
+----
+1
+
+# the built-in sum runs, and it is NULL over no rows
+query
+SELECT sum(1) WHERE 42=0
+----
+NULL
+
+# evil test case by Mark
+statement ok
+create macro m1(a) as a+1;
+
+statement ok
+create macro m2(a) as m1(a)+1;
+
+statement ok
+create or replace macro m1(a) as m2(a)+1;
+
+# also table macros
+statement ok
+create macro m3(a) as a+1;
+
+statement ok
+create macro m4(a) as table select m3(a);
+
+statement ok
+create or replace macro m3(a) as (from m4(42));

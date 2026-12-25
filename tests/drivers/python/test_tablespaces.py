@@ -9,6 +9,7 @@ import fcntl
 import os
 import shutil
 import socket
+import stat
 import subprocess
 import threading
 import time
@@ -173,6 +174,25 @@ def test_a_running_server_keeps_its_locations_locked(tmp_path: Path) -> None:
         assert "is in use by another running server" in refused, refused
     finally:
         again.stop()
+
+
+def test_a_location_and_its_segments_are_created_private(
+        tmp_path: Path) -> None:
+    created = tmp_path / "created"
+    given = tmp_path / "given"
+    given.mkdir()
+    given.chmod(0o755)
+    server = _Server(tmp_path / "data")
+    try:
+        assert server.wait_ready(), server.output()
+        with server.connect() as conn:
+            conn.execute(f"CREATE TABLESPACE created LOCATION '{created}'")
+            conn.execute(f"CREATE TABLESPACE given LOCATION '{given}'")
+    finally:
+        server.stop()
+    for path in (created, created / "segments", given / "segments"):
+        assert stat.S_IMODE(path.stat().st_mode) == 0o700, path
+    assert stat.S_IMODE(given.stat().st_mode) == 0o755
 
 
 def test_a_missing_location_takes_no_table_until_it_is_back(
@@ -566,10 +586,12 @@ def test_a_request_that_never_connects_is_retried_whatever_its_method(
                 conn.execute("CALL enable_logging('HTTP')")
                 fake.keep_alive = False
                 fake.close_after("HEAD", 1)
-                with pytest.raises(psycopg.Error):
+                with pytest.raises(psycopg.Error) as failed:
                     conn.execute(
                         "COPY (SELECT i, repeat('x', 100) AS s FROM range(400000) t(i)) "
                         "TO 's3://bucket/closing/big.csv' (FORMAT csv)")
+                # The session now and then closed after this error (#3713): say how, with the server's log
+                assert not conn.closed, f"{failed.value}\n{server.output()[-4000:]}"
                 attempts = conn.execute(
                     "SELECT count(*) FROM sdb_logs_parsed('HTTP') "
                     "WHERE request.type = 'POST' AND request.url LIKE %s",
@@ -893,7 +915,8 @@ def test_a_trickling_read_fails_by_its_deadline(tmp_path: Path, kind: str) -> No
                 conn.execute(
                     "CREATE TEXT SEARCH DICTIONARY words AS "
                     "split_by_non_alpha(case := 'lower')")
-                conn.execute("CREATE TABLE docs(id INTEGER, body TEXT) TABLESPACE idx")
+                conn.execute("CREATE TABLE docs(id INTEGER, body TEXT) "
+                             "WITH (compaction_interval = 0) TABLESPACE idx")
                 conn.execute(CREATE_INDEX)
                 conn.execute(
                     "INSERT INTO docs SELECT i, concat_ws(' ', 'fox', md5(i::VARCHAR)) "
@@ -944,13 +967,16 @@ def test_a_read_uses_the_first_block_of_a_request_while_the_rest_arrives(
                 conn.execute("SET GLOBAL enable_external_file_cache = false")
                 conn.execute("SET GLOBAL enable_external_file_cache = true")
                 fake.hold_read(".doc", block)
+                gets = fake.requests["GET"]
                 rows = conn.execute(query).fetchall()
                 held = fake.read_held.is_set()
+                gets = fake.requests["GET"] - gets
         finally:
             fake.read_resumed.set()
             server.stop()
     assert len(rows) == 5 and rows == expected
-    assert held
+    # A perf run once held no read: the count of the query's reads tells a cache from smaller reads
+    assert held, f"the query read the store {gets} times, and none held: {fake.requests}"
 
 
 def test_reads_refuse_an_object_replaced_after_its_upload(tmp_path: Path) -> None:
@@ -1002,6 +1028,144 @@ def test_a_flush_opens_the_files_it_wrote_without_a_head(tmp_path: Path) -> None
     assert written, trace
     assert not [entry for entry in trace
                 if entry["method"] == "HEAD" and entry["key"] in written], trace
+
+
+STORES = ["s3", "weak", "untagged", "downloaded", "gcs", "blob", "dfs"]
+
+
+def _fake_store(kind: str) -> FakeS3 | FakeAzure:
+    if kind in ("blob", "dfs"):
+        return FakeAzure()
+    return FakeS3(weak_etags=kind == "weak", read_etags=kind != "untagged")
+
+
+def _place_tablespace(server: _Server, fake: FakeS3 | FakeAzure, kind: str,
+                      prefix: str) -> None:
+    if kind == "blob":
+        _create_azure_secret(server, fake, f"az://indexes/{prefix}")
+    elif kind == "dfs":
+        _create_azure_secret(server, fake, f"abfss://indexes/{prefix}")
+    elif kind == "gcs":
+        location = f"s3://bucket/{prefix}"
+        with server.connect() as conn:
+            conn.execute(
+                "CREATE PERSISTENT SECRET index_store (TYPE s3, KEY_ID 'key', "
+                f"SECRET 'secret', ENDPOINT '{GCS_HOST}', URL_STYLE 'path', "
+                f"USE_SSL false, HTTP_PROXY '{fake.endpoint}', SCOPE '{location}')")
+        _create_tablespace(server, location)
+    else:
+        _create_secret(server, _Store(fake.endpoint, "key", "secret", "bucket"),
+                       f"s3://bucket/{prefix}")
+
+
+def _restarted(datadir: Path, kind: str) -> _Server:
+    server = _Server(datadir)
+    if kind == "downloaded":
+        try:
+            assert server.wait_ready(), server.output()
+            with server.connect() as conn:
+                conn.execute("SET GLOBAL force_download = true")
+        except BaseException:
+            server.stop()
+            raise
+    return server
+
+
+def _stored(fake: FakeS3 | FakeAzure, prefix: str) -> dict:
+    objects = fake.blobs if isinstance(fake, FakeAzure) else fake.objects
+    with fake.lock:
+        return {key: obj for key, obj in objects.items() if key[1].startswith(f"{prefix}/")}
+
+
+@pytest.mark.parametrize("kind", STORES)
+@pytest.mark.parametrize("checkpoint", [False, True])
+def test_a_restart_opens_its_index_files_without_a_head(tmp_path: Path, checkpoint: bool,
+                                                        kind: str) -> None:
+    datadir = tmp_path / "data"
+    with _fake_store(kind) as fake:
+        server = _Server(datadir)
+        try:
+            assert server.wait_ready(), server.output()
+            _place_tablespace(server, fake, kind, f"reopened-{tmp_path.name}")
+            _create_index(server)
+            if checkpoint:
+                with server.connect() as conn:
+                    conn.execute("CHECKPOINT")
+        finally:
+            server.stop()
+        with fake.lock:
+            fake.requests.clear()
+        again = _restarted(datadir, kind)
+        try:
+            assert again.wait_ready(), again.output()
+            assert _matches(again) == [1]
+            with fake.lock:
+                requests = dict(fake.requests)
+        finally:
+            again.stop()
+    assert requests.get("GET") and not requests.get("HEAD"), requests
+
+
+@pytest.mark.parametrize("kind", STORES)
+def test_a_restart_reads_objects_restored_with_new_tags(tmp_path: Path, kind: str) -> None:
+    prefix = f"retagged-{tmp_path.name}"
+    datadir = tmp_path / "data"
+    with _fake_store(kind) as fake:
+        server = _Server(datadir)
+        try:
+            assert server.wait_ready(), server.output()
+            _place_tablespace(server, fake, kind, prefix)
+            _create_index(server)
+        finally:
+            server.stop()
+        stored = _stored(fake, prefix)
+        assert stored
+        with fake.lock:
+            for obj in stored.values():
+                obj.etag = obj.etag[:-1] + '-restored"'
+                obj.modified += 1
+        again = _restarted(datadir, kind)
+        try:
+            assert again.wait_ready(), again.output()
+            assert _matches(again) == [1]
+        finally:
+            again.stop()
+
+
+@pytest.mark.parametrize("kind", STORES)
+def test_a_restart_refuses_an_object_replaced_after_it_was_read(tmp_path: Path,
+                                                                kind: str) -> None:
+    prefix = f"swapped-{tmp_path.name}"
+    datadir = tmp_path / "data"
+    with _fake_store(kind) as fake:
+        server = _Server(datadir)
+        try:
+            assert server.wait_ready(), server.output()
+            _place_tablespace(server, fake, kind, prefix)
+            _create_index(server)
+        finally:
+            server.stop()
+        again = _restarted(datadir, kind)
+        try:
+            assert again.wait_ready(), again.output()
+            assert _matches(again) == [1]
+            columns = [key for key in _stored(fake, prefix) if key[1].endswith(".col")]
+            assert columns, _stored(fake, prefix)
+            for container, name in columns:
+                fake.replace(container, name, bytes(len(_stored(fake, prefix)[(container, name)].data)))
+            with again.connect() as conn:
+                conn.execute("SET GLOBAL enable_external_file_cache = false")
+                conn.execute("SET GLOBAL enable_external_file_cache = true")
+                query = "SELECT id FROM docs_body WHERE body @@ 'fox'"
+                if kind == "downloaded":
+                    assert conn.execute(query).fetchall() == [(1,)]
+                else:
+                    with pytest.raises(
+                            psycopg.Error,
+                            match="changed after it was opened|was initially|do not match"):
+                        conn.execute(query).fetchall()
+        finally:
+            again.stop()
 
 
 def test_a_checkpoint_asks_the_store_for_nothing(tmp_path: Path) -> None:
@@ -1289,7 +1453,7 @@ def test_a_lost_marker_response_is_retried(tmp_path: Path, kind: str) -> None:
         server = _Server(tmp_path / "data")
         try:
             assert server.wait_ready(), server.output()
-            fake.drop["PUT" if kind == "s3" else "PUT_BLOCK_LIST"] = 1
+            fake.drop["PUT" if kind == "s3" else "PUT_BLOB"] = 1
             if kind == "s3":
                 _create_secret(server, _Store(fake.endpoint, "key", "secret", "bucket"),
                                f"s3://bucket/marker-{tmp_path.name}")
@@ -1308,7 +1472,7 @@ def test_a_lost_marker_response_is_retried(tmp_path: Path, kind: str) -> None:
         fake.dropped
 
 
-def test_a_store_down_at_startup_refuses_the_start(tmp_path: Path) -> None:
+def test_a_store_down_at_startup_fails_the_queries_that_read_it(tmp_path: Path) -> None:
     location = f"s3://bucket/down-{tmp_path.name}"
     datadir = tmp_path / "data"
     with FakeS3() as fake:
@@ -1320,12 +1484,17 @@ def test_a_store_down_at_startup_refuses_the_start(tmp_path: Path) -> None:
             _create_index(server)
         finally:
             server.stop()
-    output = _refused(datadir)
-    assert f"/bucket/down-{tmp_path.name}/" in output and "Could not connect" in output, output
+    again = _Server(datadir)
+    try:
+        assert again.wait_ready(), again.output()
+        with pytest.raises(psycopg.Error, match=r"Failed to connect.*/segments/\w+\.seg"):
+            _matches(again)
+    finally:
+        again.stop()
 
 
 @pytest.mark.parametrize("kind", ["table", "index"])
-def test_a_missing_storage_refuses_the_start(tmp_path: Path, kind: str) -> None:
+def test_a_missing_storage_fails_the_queries_that_read_it(tmp_path: Path, kind: str) -> None:
     prefix = f"missing-{tmp_path.name}/"
     datadir = tmp_path / "data"
     with FakeS3() as fake:
@@ -1335,9 +1504,7 @@ def test_a_missing_storage_refuses_the_start(tmp_path: Path, kind: str) -> None:
             _create_secret(server, _Store(fake.endpoint, "key", "secret", "bucket"),
                            f"s3://bucket/{prefix}")
             if kind == "table":
-                with server.connect() as conn:
-                    conn.execute("CREATE TABLE notes(id INTEGER, body TEXT) "
-                                 "TABLESPACE idx")
+                _create_index(server)
             else:
                 with server.connect() as conn:
                     _create_view_index(conn, tmp_path / "notes.parquet")
@@ -1346,9 +1513,16 @@ def test_a_missing_storage_refuses_the_start(tmp_path: Path, kind: str) -> None:
         with fake.lock:
             for key in [key for _, key in fake.objects if key.startswith(prefix)]:
                 del fake.objects[("bucket", key)]
-        output = _refused(datadir)
-    assert f"/bucket/{prefix}" in output and "of notes" in output, output
-    assert "is missing" in output, output
+        again = _Server(datadir)
+        try:
+            assert again.wait_ready(), again.output()
+            query = ("SELECT id FROM docs_body WHERE body @@ 'fox'" if kind == "table"
+                     else "SELECT id FROM notes WHERE body @@ 'fox'")
+            with again.connect() as conn, \
+                    pytest.raises(psycopg.Error, match=r"/segments/\w+\.seg' \(HTTP 404"):
+                conn.execute(query).fetchall()
+        finally:
+            again.stop()
 
 
 def test_a_crash_while_creating_an_index_leaves_no_objects(tmp_path: Path) -> None:
@@ -1682,8 +1856,7 @@ def test_a_restart_reads_no_segment_and_a_query_opens_its_segments_at_once(
         finally:
             again.stop()
     assert started == [], started
-    assert [entry["method"] for entry in trace] == ["HEAD"], trace
-    assert trace[0]["key"].endswith("/"), trace
+    assert trace == [], trace
     opens: dict[str, dict] = {}
     for entry in sorted(read, key=lambda entry: entry["began"]):
         opens.setdefault(entry["key"].rsplit("/", 1)[1].split(".", 1)[0], entry)
@@ -1980,6 +2153,8 @@ def test_a_rotated_azure_secret_reaches_a_write_in_flight(
         try:
             assert server.wait_ready(), server.output()
             with server.connect() as conn:
+                conn.execute("SET GLOBAL azure_write_block_size = 262144")
+                conn.execute("SET GLOBAL azure_write_staged_blocks_per_commit = 2")
                 conn.execute(_sas_secret(fake, scope, "first"))
             fake.hold[kind] = release
             errors: list[BaseException] = []
@@ -2078,13 +2253,21 @@ def test_store_requests_are_logged(tmp_path: Path) -> None:
                 conn.execute("SET GLOBAL enable_external_file_cache = true")
                 fake.reset()
                 assert _matches(server) == [1]
-                logged = dict(conn.execute(
-                    "SELECT request.type, count(*) FROM sdb_logs_parsed('HTTP') "
-                    "WHERE request.url LIKE %s GROUP BY ALL",
-                    (f"%/logged-{tmp_path.name}/%",)).fetchall())
+
+                def logged() -> int:
+                    return conn.execute(
+                        "SELECT count(*) FROM sdb_logs_parsed('HTTP') "
+                        "WHERE request.type = 'GET' AND request.url LIKE %s",
+                        (f"%/logged-{tmp_path.name}/%",)).fetchone()[0]
+
+                def settled() -> bool:
+                    served = fake.requests["GET"]
+                    time.sleep(0.2)
+                    return logged() == fake.requests["GET"] == served > 0
+
+                assert _eventually(settled), (logged(), fake.requests)
         finally:
             server.stop()
-    assert logged.get("GET") == fake.requests["GET"] > 0, (logged, fake.requests)
 
 
 def test_an_index_is_created_again_where_it_was_dropped(tmp_path: Path) -> None:

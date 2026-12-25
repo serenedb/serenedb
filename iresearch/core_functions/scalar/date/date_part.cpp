@@ -918,7 +918,7 @@ struct DatePart {
     }
 
     template<typename P>
-    static inline P HasPartValue(std::vector<P> part_values,
+    static inline P HasPartValue(const std::vector<P>& part_values,
                                  DatePartSpecifier part) {
       auto idx = size_t(part);
       if (IsBigintDatepart(part)) {

@@ -1,12 +1,8 @@
-# dict_fsst cut sizing: the prefix-id-width overflow on the path the incident took -- the optimistic
-# writer compressing the trailing partial row group inside COMMIT, not an explicit CHECKPOINT.
+# dict_fsst cut sizing: the prefix-id-width overflow in a large INSERT, not in an explicit CHECKPOINT.
 #
 # dict_fsst_cut_prefix_id_width.test builds the overflowing segment and checkpoints it. Here the same
-# 43,750 crafted rows follow one full row group of filler, so the INSERT spans more than a row group:
-# LocalStorage::Flush then takes the bulk-append branch at commit and WriteUnflushedRowGroups compresses
-# the trailing partial row group right there, the way a large INSERT does. Before the fix that threw
-# "dict_fsst: refusing to write a cleaved segment layout ... past the ...-byte block" out of the commit
-# ("Failed to commit: ..."), rolling the whole statement back. No CHECKPOINT statement on purpose.
+# 43,750 crafted rows follow one full row group of filler, so the INSERT spans more than a row group and
+# compresses the trailing partial one itself. No CHECKPOINT statement on purpose.
 #
 # The crafted shape is the sibling test's, shifted by the filler: 2 groups x 2600 rows of a 48-char
 # group prefix + digit + 7 pseudo-random printable chars, then 4-char singletons over all 95 printable
@@ -24,7 +20,7 @@ SET force_compression='dict_fsst';
 
 
 statement ok
-CREATE TABLE dfpwc.t AS
+CREATE TABLE dfpwc.public.t AS
   SELECT ord,
     CASE WHEN ord < 122880 THEN 'f' || ord::VARCHAR
     WHEN ord - 122880 < 5200 THEN
@@ -75,7 +71,7 @@ SELECT count(*) AS n, count(DISTINCT s) AS dn,
          || substr('abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ',
                    (2 * (((ord - 122880 - 34000) // 2) // 676) + ((ord - 122880 - 34000) % 2) + 1)::INTEGER, 1)
        END) AS rows_match
-  FROM dfpwc.t WHERE ord >= 122880;
+  FROM dfpwc.public.t WHERE ord >= 122880;
 ----
 n	dn	rows_match
 43750	43750	t
@@ -83,7 +79,7 @@ n	dn	rows_match
 
 # the filler row group is intact too
 query
-SELECT count(*) AS n, bool_and(s = 'f' || ord::VARCHAR) AS filler_match FROM dfpwc.t WHERE ord < 122880;
+SELECT count(*) AS n, bool_and(s = 'f' || ord::VARCHAR) AS filler_match FROM dfpwc.public.t WHERE ord < 122880;
 ----
 n	filler_match
 122880	t
@@ -92,7 +88,7 @@ n	filler_match
 # the column landed in dict_fsst
 query
 SELECT count(*) > 0 AS has_dict_fsst
-  FROM pragma_storage_info('dfpwc.t', include_segment_info=true)
+  FROM pragma_storage_info('dfpwc.public.t', include_segment_info=true)
   WHERE column_name='s' AND compression='DICT_FSST';
 ----
 has_dict_fsst
@@ -100,7 +96,7 @@ t
 
 
 statement ok
-DROP TABLE dfpwc.t;
+DROP TABLE dfpwc.public.t;
 
 
 statement ok

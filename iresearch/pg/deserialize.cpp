@@ -61,8 +61,8 @@
 #include <iresearch/icu/icu-zone-lut.hpp>
 #include <iresearch/inet/inet_ipaddress.hpp>
 #include <iresearch/main/client_context.hpp>
+#include <iresearch/main/settings.hpp>
 #include <iresearch/pg/deserialize.hpp>
-#include <iresearch/pg/hooks.hpp>
 #include <iresearch/pg/input_error.hpp>
 #include <iresearch/pg/types/char.hpp>
 #include <iresearch/pg/types/geometric.hpp>
@@ -89,14 +89,20 @@
 #include <utility>
 #include <vector>
 
+#include "catalog/session.h"
+#include "connector/functions/ts_query_codec.h"
+#include "pg/catalog/functions/pg_catalog/regproc.h"
+#include "pg/catalog/utils/session.h"
+
 namespace irs::pg {
 
 void VectorSink::Tsquery(std::string_view text) {
-  GetHooks().tsquery_in(vec, row, text);
+  sdb::connector::WriteTSQueryRow(
+    vec, row, sdb::connector::TSQueryPartsForType(vec.GetType(), text));
 }
 
 void ValueSink::Tsquery(std::string_view text) {
-  out = GetHooks().tsquery_value(type, text);
+  out = sdb::connector::MakeTSQueryValue(type, text);
 }
 
 duckdb::TextParsed VectorSink::ByteaText(std::string_view text) {
@@ -999,7 +1005,7 @@ duckdb::Calendar* DeserializeContext::CalendarFor(std::string_view tz_name) {
 
 XmlOption DeserializeContext::SessionXmlOption() {
   if (!xml_option) {
-    xml_option = CurrentXmlOption(*client);
+    xml_option = duckdb::Settings::Get<"xmloption", XmlOption>(*client);
   }
   return *xml_option;
 }
@@ -1325,9 +1331,10 @@ struct RegText {
     SDB_ASSERT(context.client);
     uint64_t oid = kInvalidOid;
     const auto lookup = [&] {
-      oid = GetHooks().reg_in(*context.client, Kind, data);
+      oid = *sdb::pg::RegIn(sdb::pg::MakeSession(context.client), Kind, data,
+                            nullptr);
     };
-    if (context.client->transaction.HasActiveTransaction()) {
+    if (context.client->Session().HasTransaction()) {
       lookup();
     } else {
       context.client->RunFunctionInTransaction(lookup);
@@ -1720,11 +1727,14 @@ bool StripWrap(std::string_view& s, char open, char close) {
 }
 
 const duckdb::LogicalType& ArrayElement(const duckdb::LogicalType& type) {
-  const auto* leaf = &type;
-  while (leaf->id() == duckdb::LogicalTypeId::LIST) {
-    leaf = &duckdb::ListType::GetChildType(*leaf);
+  switch (type.id()) {
+    case duckdb::LogicalTypeId::LIST:
+      return ArrayElement(duckdb::ListType::GetChildType(type));
+    case duckdb::LogicalTypeId::ARRAY:
+      return ArrayElement(duckdb::ArrayType::GetChildType(type));
+    default:
+      return type;
   }
-  return *leaf;
 }
 
 std::string_view Unbackslash(std::string_view text, std::string& scratch) {
@@ -1935,47 +1945,69 @@ class ArrayElements {
   size_t _base;
 };
 
+bool DecodeTextElements(DeserializeContext& ctx, const ArrayElements& elements,
+                        const duckdb::LogicalType& type, duckdb::Vector& child,
+                        duckdb::idx_t first) {
+  const bool nested =
+    type.id() == duckdb::LogicalTypeId::ARRAY ||
+    (type.id() == duckdb::LogicalTypeId::LIST && IsArrayDimension(type));
+  TextScratch scratch{ctx};
+  for (size_t i = 0; i < elements.size(); ++i) {
+    const auto index = first + i;
+    bool is_null = false;
+    auto value = elements[i];
+    if (!nested) {
+      value = ResolveArrayLeaf(value, *scratch, is_null);
+    } else if (!value.starts_with('{')) {
+      is_null = absl::EqualsIgnoreCase(value, "NULL");
+    }
+    if (is_null) {
+      duckdb::FlatVector::SetNull(child, index, true);
+    } else if (!DecodeChild(ctx, type, VarFormat::Text, value, child, index)) {
+      return false;
+    }
+  }
+  return true;
+}
+
 bool DeserializeTextList(DeserializeContext& ctx, std::string_view data,
                          duckdb::Vector& vec, duckdb::idx_t row) {
   std::string_view body = data;
   if (!StripWrap(body, '{', '}')) {
     return false;
   }
-  const auto& child_type = duckdb::ListType::GetChildType(vec.GetType());
-  const bool nested = child_type.id() == duckdb::LogicalTypeId::LIST &&
-                      IsArrayDimension(child_type);
-  const auto cur = duckdb::ListVector::GetListSize(vec);
-  const auto delim = ArrayDelimiter(ArrayElement(vec.GetType()));
+  const auto& type = vec.GetType();
   ArrayElements elements{ctx};
-  if (!elements.Split(body, delim)) {
+  if (!elements.Split(body, ArrayDelimiter(ArrayElement(type)))) {
     return false;
   }
+  const auto cur = duckdb::ListVector::GetListSize(vec);
   const auto count = static_cast<duckdb::idx_t>(elements.size());
   duckdb::ListVector::Reserve(vec, cur + count);
-  auto& child = duckdb::ListVector::GetChildMutable(vec);
-  TextScratch scratch{ctx};
-  for (duckdb::idx_t i = 0; i < count; ++i) {
-    const auto index = cur + i;
-    if (nested) {
-      if (!DecodeChild(ctx, child_type, VarFormat::Text, elements[i], child,
-                       index)) {
-        return false;
-      }
-      continue;
-    }
-    bool is_null = false;
-    const std::string_view val =
-      ResolveArrayLeaf(elements[i], *scratch, is_null);
-    if (is_null) {
-      duckdb::FlatVector::SetNull(child, index, true);
-    } else if (!DecodeChild(ctx, child_type, VarFormat::Text, val, child,
-                            index)) {
-      return false;
-    }
+  if (!DecodeTextElements(ctx, elements, duckdb::ListType::GetChildType(type),
+                          duckdb::ListVector::GetChildMutable(vec), cur)) {
+    return false;
   }
   Out<duckdb::list_entry_t>(vec)[row] = {cur, count};
   duckdb::ListVector::SetListSize(vec, cur + count);
   return true;
+}
+
+bool DeserializeTextFixedArray(DeserializeContext& ctx, std::string_view data,
+                               duckdb::Vector& vec, duckdb::idx_t row) {
+  std::string_view body = data;
+  if (!StripWrap(body, '{', '}')) {
+    VectorSink sink{vec, row};
+    return DefaultText::Decode(ctx, data, sink);
+  }
+  const auto& type = vec.GetType();
+  const auto size = duckdb::ArrayType::GetSize(type);
+  ArrayElements elements{ctx};
+  return elements.Split(body, ArrayDelimiter(ArrayElement(type))) &&
+         elements.size() == size &&
+         DecodeTextElements(
+           ctx, elements, duckdb::ArrayType::GetChildType(type),
+           duckdb::ArrayVector::GetChildMutable(vec), row * size);
 }
 
 bool DeserializeTextStruct(DeserializeContext& ctx, std::string_view data,
@@ -2643,8 +2675,8 @@ DeserializationFunction<Sink> GetDeserialization(
       return SelectDecoder<Nested<DeserializeBinaryList>,
                            Nested<DeserializeTextList>, Sink>(binary);
     case ARRAY:
-      return SelectDecoder<Nested<DeserializeBinaryList>, DefaultText, Sink>(
-        binary);
+      return SelectDecoder<Nested<DeserializeBinaryList>,
+                           Nested<DeserializeTextFixedArray>, Sink>(binary);
     case TUPLE:
     case STRUCT:
       if (IsCtid(type)) {
@@ -2659,7 +2691,7 @@ DeserializationFunction<Sink> GetDeserialization(
         return SelectDecoder<Nested<DeserializeBinaryInet<true>>,
                              Nested<DeserializeTextInet<true>>, Sink>(binary);
       }
-      if (GetHooks().is_tsquery(type)) {
+      if (IsTsquery(type)) {
         return SelectDecoder<ValidTextBin<TsqueryCore>, TsqueryCore, Sink>(
           binary);
       }

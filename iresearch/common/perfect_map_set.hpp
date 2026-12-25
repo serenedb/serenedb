@@ -10,25 +10,12 @@
 
 #include "iresearch/common/types.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
-#include "iresearch/utils/containers/node_hash_set.hpp"
+
+#include <functional>
 
 namespace duckdb {
 
-struct PerfectHash {
-	std::size_t operator()(const idx_t &h) const {
-		return h;
-	}
-};
-
-struct PerfectEquality {
-	bool operator()(const idx_t &a, const idx_t &b) const {
-		return a == b;
-	}
-};
-
 template <typename T>
-using perfect_map_t = irs::containers::NodeHashMap<idx_t, T, PerfectHash, PerfectEquality>;
-
-using perfect_set_t = irs::containers::NodeHashSet<idx_t, PerfectHash, PerfectEquality>;
+using perfect_map_t = irs::containers::NodeHashMap<idx_t, T, std::identity>;
 
 } // namespace duckdb

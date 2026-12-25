@@ -15,11 +15,14 @@ create schema schema1;
 statement ok
 create table schema1.table1 as select 1 as a;
 
-statement error
+# serened takes a schema that does not exist, as PostgreSQL does
+statement ok
 set schema='schema2';
-----
-<slt:ignore>No catalog + schema named "schema2" found<slt:ignore>
 
+query
+select current_database();
+----
+test
 
 statement ok
 set schema='schema1';

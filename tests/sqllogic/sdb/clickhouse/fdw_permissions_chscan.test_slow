@@ -45,8 +45,7 @@ CREATE SERVER fp_denied FOREIGN DATA WRAPPER clickhouse_fdw
 db error: ERROR: permission denied for foreign-data wrapper clickhouse_fdw<slt:ignore>
 
 
-# The denied CREATE left no orphaned attachment: the superuser can create the
-# same name cleanly (a leaked ATTACH would make this fail "already attached").
+# The denied CREATE left nothing behind: the superuser can create the same name.
 connection default
 statement ok
 CREATE SERVER fp_denied FOREIGN DATA WRAPPER clickhouse_fdw
@@ -95,7 +94,7 @@ connection c_other user=fp_other password=other_pw
 statement error
 SELECT count(*) FROM fp_srv.chtest.vedernikoff;
 ----
-db error: ERROR: Table with name "fp_srv.chtest.vedernikoff" does not exist because schema "fp_srv<slt:ignore>
+db error: ERROR: relation "fp_srv.chtest.vedernikoff" does not exist<slt:ignore>
 
 
 connection default
@@ -119,7 +118,7 @@ connection c_other user=fp_other password=other_pw
 statement error
 SELECT count(*) FROM fp_srv.chtest.vedernikoff;
 ----
-db error: ERROR: Table with name "fp_srv.chtest.vedernikoff" does not exist because schema "fp_srv<slt:ignore>
+db error: ERROR: relation "fp_srv.chtest.vedernikoff" does not exist<slt:ignore>
 
 
 # ===== GRANT ... ON FOREIGN SERVER accepts only USAGE =====

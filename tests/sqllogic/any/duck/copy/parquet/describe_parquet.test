@@ -8,9 +8,15 @@ query rowsort describeresult
 DESCRIBE '${TEST_RESOURCES}/duckdb/data/parquet-testing/delta_byte_array.parquet'
 ----
 
+skipif serenedb
 query rowsort describeresult
 DESCRIBE "${TEST_RESOURCES}/duckdb/data/parquet-testing/delta_byte_array.parquet"
 ----
+
+# In SereneDB only a string is a file, a name in double quotes is a name.
+onlyif serenedb
+statement error delta_byte_array.parquet" does not exist
+DESCRIBE "${TEST_RESOURCES}/duckdb/data/parquet-testing/delta_byte_array.parquet"
 
 # the path is a string literal: serened reads a double-quoted name among a table function's arguments as a column, as PostgreSQL does (sdb/duck/table_function/warn_deprecated_identifier_conversion.test)
 query rowsort describeresult

@@ -9,7 +9,6 @@
 
 #include <string>
 
-#include "iresearch/duckdb.hpp"
 #include "iresearch/storage/external_file_cache/cache_validation.hpp"
 #include "iresearch/storage/external_file_cache/external_file_cache.hpp"
 #include "iresearch/storage/object_cache.hpp"

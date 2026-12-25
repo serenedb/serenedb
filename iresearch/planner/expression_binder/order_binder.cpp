@@ -17,6 +17,8 @@
 #include <utility>
 #include "iresearch/main/settings.hpp"
 
+#include <limits>
+
 namespace duckdb {
 
 OrderBinder::OrderBinder(std::vector<std::reference_wrapper<Binder>> binders, SelectBindState &bind_state)

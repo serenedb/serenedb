@@ -116,10 +116,8 @@ class ChunkRow {
 class CsvLine {
  public:
   CsvLine(std::string& out, const ByteSet& specials, char delimiter)
-    : _quoting{.quote = '"',
-               .escape = '"',
-               .null_str = kEmpty,
-               .specials = &specials},
+    : _quoting{
+        .quote = '"', .escape = '"', .null_str = kEmpty, .specials = &specials},
       _delimiter{delimiter},
       _out{out} {}
 

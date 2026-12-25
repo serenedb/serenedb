@@ -4,6 +4,7 @@
 #include "iresearch/planner/definition_recorder.hpp"
 #include "iresearch/planner/table_binding.hpp"
 
+#include <limits>
 #include <span>
 
 namespace duckdb {

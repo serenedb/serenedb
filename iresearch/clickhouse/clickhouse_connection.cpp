@@ -582,10 +582,10 @@ ClickHouseArrowWriter::ClickHouseArrowWriter(
   duckdb::ClientContext& context, std::vector<duckdb::LogicalType> types,
   const std::vector<duckdb::Identifier>& names,
   ClickHouseCompression compression)
-  : _serializer{WriterProperties(context),
-                duckdb::BufferAllocator::Get(context),
-                duckdb::ext_arrow::ArrowIpcCompressionOptions{
-                  .type = CodecOf(compression)}},
+  : _serializer{
+      WriterProperties(context), duckdb::BufferAllocator::Get(context),
+      duckdb::ext_arrow::ArrowIpcCompressionOptions{.type =
+                                                      CodecOf(compression)}},
     _end{duckdb::ArrowIpcEncoder::EndOfStream()} {
   auto properties = WriterProperties(context);
   auto schema =

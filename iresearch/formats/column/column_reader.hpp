@@ -286,6 +286,8 @@ class ColumnReader {
   void EntryValues(ScanState& s, uint32_t first, duckdb::idx_t count,
                    duckdb::Vector& result) const;
 
+  uint64_t DifferentRows(bool alone) const noexcept;
+
   void ValidRows(ScanState& s, uint64_t row, duckdb::idx_t count,
                  duckdb::validity_t* valid) const;
 
@@ -518,13 +520,19 @@ class ColumnReader {
                      duckdb::idx_t hits, duckdb::idx_t span,
                      duckdb::Vector& out, duckdb::idx_t at) const;
   void OpenScanSegment(ScanState& s) const;
+  void NoteDifferentRows(size_t block, uint64_t rows) const noexcept;
   void SkipTo(ScanState& s, uint64_t row) const;
   void SkipValidity(ScanState& s, duckdb::idx_t count) const;
   duckdb::ScanVectorType GetVectorScanType(ScanState& s, duckdb::idx_t count,
                                            duckdb::Vector& result) const;
 
+  struct BlockNotes {
+    std::atomic<uint32_t> different_rows;
+    std::atomic<bool> touched;
+  };
+
   field_id _id;
-  std::unique_ptr<std::atomic<bool>[]> _touched;
+  std::unique_ptr<BlockNotes[]> _notes;
   std::span<const ColumnBlockMeta> _segments;
   std::vector<uint64_t> _offsets;
   uint8_t _compression_level = 0;

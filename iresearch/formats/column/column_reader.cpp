@@ -230,7 +230,7 @@ ColumnReader::ColumnReader(field_id id, duckdb::LogicalType type,
                   : 0},
     _id{id},
     _segments{segments} {
-  _touched = std::make_unique<std::atomic<bool>[]>(_segments.size());
+  _notes = std::make_unique<BlockNotes[]>(_segments.size());
   auto stats = duckdb::BaseStatistics::CreateEmpty(
     _segments.empty() ? _type : _segments.front().statistics.GetType());
   _offsets.reserve(_segments.size() + 1);
@@ -349,7 +349,7 @@ std::unique_ptr<codecs::ColumnSegment> ColumnReader::Open(size_t block,
   auto& slot = segment->cache_slot;
   slot.cache_id = _cache_id;
   slot.file_offset = m.file_offset;
-  slot.touched = &_touched[block];
+  slot.touched = &_notes[block].touched;
   slot.cache = ctx.Cache();
   slot.streams = ctx.Streams();
   segment->block = ctx.RegisterColBlock(m.file_offset, m.byte_size);
@@ -677,6 +677,10 @@ codecs::FrameRuns ColumnReader::Runs(ScanState& s, uint64_t row) const {
   auto result = runs(*s.segments.back(), s.st);
   result.nulls = block.statistics.CanHaveNull();
   result.values = block.statistics.CanHaveNoNull();
+  if (row == window.begin) {
+    NoteDifferentRows(window.block, result.count * block.tuple_count /
+                                      (result.end - result.begin));
+  }
   result.begin += window.begin;
   result.end += window.begin;
   return result;
@@ -701,7 +705,9 @@ codecs::BlockEntries ColumnReader::Entries(
   NewOutputVector(s);
   SkipTo(s, row);
   BeginScanVector(s);
-  return entries(*s.segments.back(), s.st, filter, filter_state);
+  auto result = entries(*s.segments.back(), s.st, filter, filter_state);
+  NoteDifferentRows(block, result.different);
+  return result;
 }
 
 void ColumnReader::EntryValues(ScanState& s, uint32_t first,
@@ -709,6 +715,30 @@ void ColumnReader::EntryValues(ScanState& s, uint32_t first,
                                duckdb::Vector& result) const {
   const auto& segment = *s.segments.back();
   segment.function.entry_values(segment, s.st, first, count, result);
+}
+
+void ColumnReader::NoteDifferentRows(size_t block,
+                                     uint64_t rows) const noexcept {
+  auto& note = _notes[block].different_rows;
+  if (note.load(std::memory_order_relaxed) != rows) {
+    note.store(static_cast<uint32_t>(rows), std::memory_order_relaxed);
+  }
+}
+
+uint64_t ColumnReader::DifferentRows(bool alone) const noexcept {
+  if (_segments.empty() || Patched()) {
+    return _row_count;
+  }
+  uint64_t rows = 0;
+  for (size_t block = 0; block != _segments.size(); ++block) {
+    const auto& segment = _segments[block];
+    const auto noted =
+      alone || segment.codec->decompression.runs
+        ? _notes[block].different_rows.load(std::memory_order_relaxed)
+        : 0;
+    rows += noted != 0 ? noted : segment.tuple_count;
+  }
+  return rows;
 }
 
 void ColumnReader::ValidRows(ScanState& s, uint64_t row, duckdb::idx_t count,

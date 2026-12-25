@@ -3,6 +3,7 @@
 #include <absl/synchronization/mutex.h>
 #include "iresearch/common/optional_idx.hpp"
 #include "iresearch/common/string_util.hpp"
+#include "iresearch/logging/log_manager.hpp"
 #include "iresearch/planner/expression/bound_conjunction_expression.hpp"
 #include "iresearch/planner/filter/expression_filter.hpp"
 #include "iresearch/common/fault_points.hpp"
@@ -104,6 +105,8 @@ private:
 		input.repeats_matter = op.repeats_matter;
 		global_state = op.function.init_global(context, input);
 		max_threads = global_state ? global_state->MaxThreads() : 0;
+		DUCKDB_LOG(context, PhysicalOperatorLogType, op, "PhysicalTableScan", "Open",
+		           {{"threads", absl::StrCat(max_threads)}});
 	}
 };
 

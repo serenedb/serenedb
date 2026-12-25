@@ -119,14 +119,13 @@ Oid BestAdmin(const Change& change, Oid member, Oid role) {
     return 0;
   }
   RoleWalk walk;
-  const auto inherited =
-    walk.From(member, [&](Oid current, const auto& reach) {
-      for (const auto* membership : MembershipsOf(change, current)) {
-        if (membership->inherit_option) {
-          reach(membership->role);
-        }
+  const auto inherited = walk.From(member, [&](Oid current, const auto& reach) {
+    for (const auto* membership : MembershipsOf(change, current)) {
+      if (membership->inherit_option) {
+        reach(membership->role);
       }
-    });
+    }
+  });
   const auto admin = absl::c_find_if(inherited, [&](Oid current) {
     return absl::c_any_of(
       MembershipsOf(change, current), [&](const auto* membership) {

@@ -26,6 +26,7 @@
 #include <iresearch/common/types/value.hpp>
 #include <iresearch/httpfs/store.hpp>
 #include <iresearch/main/config.hpp>
+#include <iresearch/main/secret/secret_manager.hpp>
 #include <memory>
 #include <optional>
 #include <span>
@@ -88,6 +89,11 @@ struct SseKey {
 };
 
 struct Config {
+  struct Transport {
+    http::Options options;
+    std::vector<std::pair<std::string, std::string>> extra;
+  };
+
   Route route;
   Kind profile = Kind::S3;
   Endpoint endpoint;
@@ -104,6 +110,7 @@ struct Config {
   std::optional<SseKey> sse;
   bool requester_pays = false;
   std::string user_project;
+  std::shared_ptr<const Transport> refreshed;
   bool refresh = true;
 
   bool Anonymous() const noexcept {
@@ -119,7 +126,8 @@ struct Config {
 };
 
 Config Resolve(duckdb::optional_ptr<duckdb::FileOpener> opener,
-               std::string_view path, bool proactive = true);
+               std::string_view path, bool proactive = true,
+               std::shared_ptr<const duckdb::SecretEntry>* matched = nullptr);
 
 http::Options RequestOptions(duckdb::optional_ptr<duckdb::FileOpener> opener,
                              duckdb::FileOpenerInfo& info);
@@ -138,5 +146,7 @@ Version ParseVersion(VersionKind kind, std::string_view value);
 std::string Display(std::string_view url, const Config& config);
 
 std::string LegacyUrlHint(const Config& config, std::string_view url);
+
+std::string Md5Base64(std::string_view data);
 
 }  // namespace irs::httpfs::s3

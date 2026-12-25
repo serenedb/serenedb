@@ -41,8 +41,8 @@ std::optional<idx_t> IcebergScanStatistics::EstimateCardinality() const {
 			return std::nullopt;
 		}
 		// Both added and existing delete files are live. Deletes can overlap, so clamp the estimate at zero.
-		*cardinality -= MinValue(*cardinality, *counts->added_rows_count);
-		*cardinality -= MinValue(*cardinality, *counts->existing_rows_count);
+		*cardinality -= std::min(*cardinality, *counts->added_rows_count);
+		*cardinality -= std::min(*cardinality, *counts->existing_rows_count);
 	}
 	return cardinality;
 }

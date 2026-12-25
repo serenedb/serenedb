@@ -40,6 +40,7 @@
 #include "iresearch/index/segment_view.hpp"
 #include "iresearch/utils/blocking_once.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/default_init_allocator.hpp"
 
 namespace irs {
 
@@ -72,7 +73,7 @@ class ColumnMerger {
 
   ColumnMerger(std::span<const MergeSource> sources,
                const IndexFieldOptions* field_options, const MergeOrder* order,
-               duckdb::ObjectCache& cache);
+               const duckdb::GlobalObjectCache::Scope& cache);
 
   ColumnMerger(const ColumnMerger&) = delete;
   ColumnMerger& operator=(const ColumnMerger&) = delete;
@@ -110,7 +111,7 @@ class ColumnMerger {
  private:
   struct KeptRows {
     BlockingOnce once;
-    std::vector<duckdb::sel_t> rows;
+    ScratchVector<duckdb::sel_t> rows;
     std::vector<uint32_t> starts;
   };
 
@@ -157,7 +158,7 @@ class ColumnMerger {
   std::span<const MergeSource> _sources;
   const IndexFieldOptions* _field_options;
   const MergeOrder* _order;
-  duckdb::ObjectCache* _cache;
+  const duckdb::GlobalObjectCache::Scope* _cache;
   duckdb::DatabaseInstance* _db = nullptr;
   uint32_t _row_group_size;
   std::vector<field_id> _ids;

@@ -154,6 +154,10 @@ struct dtime_tz_t { // NOLINT
 		return decode_offset(bits);
 	}
 
+	inline int64_t utc_micros() const { // NOLINT
+		return decode_micros(bits) - offset() * int64_t(OFFSET_MICROS);
+	}
+
 	//	Times are compared after adjusting to offset +00:00:00, e.g., 13:01:00+01 > 12:00:00+00
 	//	Because we encode them as the high order bits,
 	//	they are biased by the maximum offset: (0, 24) => (0, 56)

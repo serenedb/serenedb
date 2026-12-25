@@ -1,0 +1,85 @@
+statement ok
+CREATE TABLE ifa_t (i INTEGER);
+
+
+statement ok
+INSERT INTO ifa_t VALUES (1), (2), (NULL);
+
+
+statement ok
+CREATE TABLE ifa_s (i INTEGER);
+
+
+statement ok
+INSERT INTO ifa_s VALUES (1), (3);
+
+
+query
+SELECT x, (SELECT count(*) FROM ifa_t a LEFT JOIN ifa_t b ON b.i IN (SELECT v.x FROM ifa_s) WHERE b.i IN (SELECT i FROM ifa_s)) AS n FROM ifa_t v (x) ORDER BY x NULLS LAST;
+----
+x	n
+1	3
+2	0
+NULL	0
+
+
+query
+SELECT x, (SELECT count(*) FROM ifa_t a LEFT JOIN ifa_t b ON b.i IN (SELECT v.x FROM ifa_s) WHERE b.i IN (SELECT s.i + v.x - v.x FROM ifa_s s)) AS n FROM ifa_t v (x) ORDER BY x NULLS LAST;
+----
+x	n
+1	3
+2	0
+NULL	0
+
+
+query
+SELECT x, (SELECT count(*) FROM ifa_t a LEFT JOIN ifa_t b ON b.i IN (SELECT v.x FROM ifa_s) WHERE b.i NOT IN (SELECT i FROM ifa_s)) AS n FROM ifa_t v (x) ORDER BY x NULLS LAST;
+----
+x	n
+1	0
+2	3
+NULL	0
+
+
+query
+SELECT x, (SELECT count(*) + v.x FROM ifa_t a LEFT JOIN ifa_t b ON b.i IN (SELECT i FROM ifa_s) WHERE b.i IN (SELECT i FROM ifa_s)) AS n FROM ifa_t v (x) ORDER BY x NULLS LAST;
+----
+x	n
+1	4
+2	5
+NULL	NULL
+
+
+query
+SELECT x, (SELECT count(*) + v.x FROM ifa_t a LEFT JOIN ifa_t b ON b.i IN (SELECT i FROM ifa_s) WHERE b.i IN (SELECT i + (random() * 0)::int FROM ifa_s)) AS n FROM ifa_t v (x) ORDER BY x NULLS LAST;
+----
+x	n
+1	4
+2	5
+NULL	NULL
+
+
+query
+SELECT x, (SELECT count(*) + v.x FROM ifa_t a LEFT JOIN ifa_t b ON b.i IN (SELECT i FROM ifa_s) WHERE b.i NOT IN (SELECT i + (random() * 0)::int FROM ifa_s)) AS n FROM ifa_t v (x) ORDER BY x NULLS LAST;
+----
+x	n
+1	1
+2	2
+NULL	NULL
+
+
+query
+SELECT x, (SELECT count(*) FROM ifa_t a LEFT JOIN ifa_t b ON b.i IN (SELECT v.x FROM ifa_s) WHERE b.i IN (SELECT i + (random() * 0)::int FROM ifa_s)) AS n FROM ifa_t v (x) ORDER BY x NULLS LAST;
+----
+x	n
+1	3
+2	0
+NULL	0
+
+
+statement ok
+DROP TABLE ifa_t;
+
+
+statement ok
+DROP TABLE ifa_s;

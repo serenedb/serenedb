@@ -1,7 +1,8 @@
 ---
 redirect_from:
     - /docs/sql/statements/drop
-title: DROP
+title: "DROP: remove tables, views and objects"
+sidebar_label: DROP
 description: "Remove tables, views and other catalog objects with DROP. Use CASCADE to drop dependent objects, and IF EXISTS to skip missing ones."
 split: headings
 sidebar_position: 27
@@ -73,6 +74,8 @@ The `CASCADE` modifier drops both myschema and `myschema.t1`:
 A `DROP` statement may name several objects of one kind, separated by commas. They are dropped together: an object that depends on another object of the list does not stop the drop, whatever order they are listed in. If one of the names does not exist (without `IF EXISTS`), or an object outside the list depends on one of them, the statement fails and drops nothing:
 
 <SqlLogicTest id="reference/sql/statements/drop/example_016" />
+
+An argument list after the name of a function or macro, scalar or table, drops one of its [overloads](./create-macro.md#overloading).
 
 The following dependencies are tracked and thus will raise an error if the user tries to drop the object in the first column without the `CASCADE` modifier:
 

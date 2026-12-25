@@ -13,6 +13,7 @@
 #include <string_view>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <thread>
 #include <absl/synchronization/mutex.h>
 #include "iresearch/common/string_util.hpp"
@@ -144,6 +145,11 @@ struct MetadataCommand {
 	const char *description;
 	idx_t match_size;
 	const char *extra_description;
+	bool raw_arguments;
+};
+
+struct ShellExitException {
+	int exit_code;
 };
 
 struct ShellColumnInfo {
@@ -266,13 +272,11 @@ public:
 	bool agent_mode_from_environment = false;
 	//! Whether an output mode was given on the command line (-csv, -json, ...): detected agent mode then stays off
 	bool output_mode_flag = false;
-	//! Whether the exit hint (see PrintExitHint) went out already
-	bool exit_hint_printed = false;
 
 	//! True if an interrupt (Control-C) has been received.
 	std::atomic<idx_t> seenInterrupt;
 	//! The context an interrupt cancels, once the database is open
-	std::atomic<duckdb::ClientContext *> interrupt_context {nullptr};
+	static inline std::atomic<duckdb::ClientContext *> interrupt_context {nullptr};
 	int interrupt_pipe[2] = {-1, -1};
 	std::thread interrupt_watcher;
 	//! Name of our program
@@ -390,7 +394,7 @@ public:
 	void StartInterruptWatcher();
 	void StopInterruptWatcher();
 
-	static void Exit(int exit_code);
+	[[noreturn]] static void Exit(int exit_code);
 	static idx_t RenderLength(const char *str, idx_t str_len);
 	static idx_t RenderLength(duckdb::string_t str);
 	static idx_t RenderLength(const std::string &str);
@@ -464,6 +468,8 @@ public:
 	void NewTempFile(const char *zSuffix);
 	int DoMetaCommand(const std::string &zLine);
 	int DoBackslashCommand(std::string_view line, std::string_view query_buffer, bool &query_consumed);
+	int RunSystemCommand(std::string_view command);
+	std::optional<int> RunCommandLine(const char *text);
 	bool SetPrintOption(const std::string &option, const char *value, bool silent, const char *context);
 	void PrintPrintOptions();
 	void PrintBackslashHelp();
@@ -485,13 +491,14 @@ public:
 	int ShellLoadHistory(const char *path);
 	int ShellSaveHistory(const char *path);
 	int ShellSetHistoryMaxLength(idx_t max_length);
-	char *OneInputLine(FILE *in, char *zPrior, int isContinuation);
+	char *OneInputLine(FILE *in, char *&zPrior, int isContinuation);
 
 	int RunOneSqlLine(InputMode mode, const std::string &zSql);
 	std::string GetDefaultDuckDBRC();
 	bool ProcessDuckDBRC(const char *file);
 	bool ProcessFile(const std::string &file, InputMode input_mode = InputMode::FILE, bool default_duckdb_rc = false);
 	int ProcessInput(InputMode mode);
+	int ProcessInputFile(FILE *file, InputMode mode);
 	bool GetBailOnError(InputMode mode);
 	static bool SQLIsComplete(const char *zSql);
 	static bool SQLEndsInsideLiteral(const char *zSql);

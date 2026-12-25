@@ -225,7 +225,7 @@ std::unique_ptr<FileBuffer> TemporaryFileHandle::ReadTemporaryBuffer(QueryContex
 		read_buffer = buffer->InternalBuffer();
 	} else {
 		// compressed - read into separate compression buffer first
-		compressed_buffer = Allocator::Get(db).Allocate(written_size);
+		compressed_buffer = Allocator::DefaultAllocator().Allocate(written_size);
 		read_buffer = compressed_buffer.get();
 	}
 
@@ -298,7 +298,8 @@ void TemporaryFileHandle::CreateFileIfNotExists(TemporaryFileLock &) {
 		return;
 	}
 	auto &fs = FileSystem::GetFileSystem(db);
-	auto open_flags = FileFlags::FILE_FLAGS_READ | FileFlags::FILE_FLAGS_WRITE | FileFlags::FILE_FLAGS_FILE_CREATE;
+	auto open_flags = FileFlags::FILE_FLAGS_READ | FileFlags::FILE_FLAGS_WRITE | FileFlags::FILE_FLAGS_FILE_CREATE |
+	                  FileFlags::FILE_FLAGS_DISABLE_LOGGING;
 	handle = fs.OpenFile(path, open_flags);
 }
 
@@ -461,16 +462,11 @@ bool TemporaryFileManager::FitsGroupedFiles(const FileBuffer &buffer) {
 }
 
 idx_t TemporaryFileManager::WriteTemporaryBuffer(QueryContext context, block_id_t block_id, FileBuffer &buffer,
-                                                 optional_idx used_size) {
+                                                 idx_t stored_size) {
 	D_ASSERT(FitsGroupedFiles(buffer));
 
 	auto header_size = buffer.GetHeaderSize();
 	auto buffer_type = buffer.GetBufferType();
-	auto stored_size = buffer.AllocSize();
-	if (used_size.IsValid()) {
-		memset(buffer.InternalBuffer(), 0, header_size);
-		stored_size = MinValue(header_size + used_size.GetIndex(), stored_size);
-	}
 	const auto adaptivity_idx = TaskScheduler::GetEstimatedCPUId() % COMPRESSION_ADAPTIVITIES;
 	auto &compression_adaptivity = compression_adaptivities[adaptivity_idx];
 
@@ -479,8 +475,7 @@ idx_t TemporaryFileManager::WriteTemporaryBuffer(QueryContext context, block_id_
 	const auto compression_result = CompressBuffer(compression_adaptivity, buffer, stored_size, compressed_buffer);
 	idx_t written_size = stored_size;
 	if (compression_result.compressed_size != 0) {
-		written_size = used_size.IsValid() ? compression_result.compressed_size
-		                                   : TemporaryBufferSizeToSize(compression_result.size);
+		written_size = compression_result.compressed_size;
 	}
 
 	TemporaryFileIndex index;
@@ -542,7 +537,7 @@ TemporaryFileManager::CompressBuffer(TemporaryFileCompressionAdaptivity &compres
 	const auto compression_level = static_cast<int>(level);
 	D_ASSERT(compression_level >= duckdb_zstd::ZSTD_minCLevel() && compression_level <= duckdb_zstd::ZSTD_maxCLevel());
 	const auto zstd_bound = duckdb_zstd::ZSTD_compressBound(size);
-	compressed_buffer = Allocator::Get(db).Allocate(sizeof(idx_t) + zstd_bound);
+	compressed_buffer = Allocator::DefaultAllocator().Allocate(sizeof(idx_t) + zstd_bound);
 	const auto zstd_size = duckdb_zstd::ZSTD_compress(compressed_buffer.get() + sizeof(idx_t), zstd_bound,
 	                                                  buffer.InternalBuffer(), size, compression_level);
 	D_ASSERT(!duckdb_zstd::ZSTD_isError(zstd_size));
@@ -621,7 +616,7 @@ void TemporaryFileManager::ReserveSizeOnDisk(idx_t bytes) {
 		throw OutOfMemoryException(R"(failed to offload data block of size %s (%s/%s used).
 This limit was set by the 'max_temp_directory_size' setting.
 By default, this setting utilizes the available disk space on the drive where the 'temp_directory' is located.
-You can adjust this setting, by using (for example) PRAGMA max_temp_directory_size='10GiB')",
+You can adjust this setting, by using (for example) SET max_temp_directory_size='10GiB')",
 		                           data_size, used, max);
 	}
 	size_on_disk += bytes;
@@ -824,7 +819,8 @@ void TemporaryDirectoryHandle::ClaimOwner() {
 		owner.instance = NextInstanceId();
 		auto marker_path = fs.JoinPath(temp_directory, TemporaryOwnerMarkerName(name_prefix, owner));
 		try {
-			auto marker = fs.OpenFile(marker_path, FileFlags::FILE_FLAGS_WRITE | FileFlags::FILE_FLAGS_FILE_CREATE_NEW);
+			auto marker = fs.OpenFile(marker_path, FileFlags::FILE_FLAGS_WRITE | FileFlags::FILE_FLAGS_FILE_CREATE_NEW |
+			                                           FileFlags::FILE_FLAGS_DISABLE_LOGGING);
 			marker->Close();
 			break;
 		} catch (std::exception &) {

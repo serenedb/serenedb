@@ -1,0 +1,37 @@
+control substitution on
+
+
+statement ok
+COPY (SELECT 1 AS a) TO '${__TEST_DIR__}/a.md' (FORMAT MARKDOWN);
+
+
+statement ok
+COPY (SELECT 2 AS a) TO '${__TEST_DIR__}/b.markdown' (FORMAT MARKDOWN);
+
+
+statement ok
+COPY (SELECT 1 AS p, 3 AS a) TO '${__TEST_DIR__}/sub' (FORMAT MARKDOWN, PARTITION_BY (p));
+
+
+# A directory stands for the markdown files in it, not for those in its subdirectories.
+query
+SELECT parse_filename(filename) AS file FROM read_markdown('${__TEST_DIR__}', filename := true) ORDER BY file;
+----
+file
+a.md
+b.markdown
+
+
+query
+SELECT parse_filename(filename) AS file FROM read_markdown('${__TEST_DIR__}/', filename := true) ORDER BY file;
+----
+file
+a.md
+b.markdown
+
+
+query
+SELECT count(*) FROM read_markdown('${__TEST_DIR__}/sub/p=1');
+----
+count
+1

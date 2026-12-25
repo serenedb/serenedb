@@ -1,6 +1,5 @@
 #include "iresearch/common/serializer/deserializer.hpp"
 #include "iresearch/common/serializer/serializer.hpp"
-#include "iresearch/common/smaller_binary.hpp"
 #include "iresearch/function/scalar/comparison_functions.hpp"
 #include "iresearch/function/scalar_function.hpp"
 #include "iresearch/parser/expression/between_expression.hpp"
@@ -28,10 +27,8 @@ public:
 	}
 };
 
-#if !DUCKDB_SMALLER_BINARY(between_select)
 static bool TryBetweenExecute(const Vector &input, const Vector &lower, const Vector &upper, Vector &result,
                               bool lower_inclusive, bool upper_inclusive);
-#endif
 
 void BetweenFunction(DataChunk &args, ExpressionState &state, Vector &result) {
 	auto &between_expr = state.expr.Cast<BoundFunctionExpression>();
@@ -41,11 +38,9 @@ void BetweenFunction(DataChunk &args, ExpressionState &state, Vector &result) {
 	const auto &input = args.data[0];
 	const auto &lower = args.data[1];
 	const auto &upper = args.data[2];
-#if !DUCKDB_SMALLER_BINARY(between_select)
 	if (TryBetweenExecute(input, lower, upper, result, lower_inclusive, upper_inclusive)) {
 		return;
 	}
-#endif
 
 	Vector intermediate1(LogicalType::BOOLEAN);
 	Vector intermediate2(LogicalType::BOOLEAN);
@@ -66,7 +61,6 @@ void BetweenFunction(DataChunk &args, ExpressionState &state, Vector &result) {
 	VectorOperations::And(intermediate1, intermediate2, result);
 }
 
-#if !DUCKDB_SMALLER_BINARY(between_select)
 struct BothInclusiveBetweenOperator {
 	template <class T>
 	static inline bool Operation(T input, T lower, T upper) {
@@ -245,7 +239,6 @@ idx_t BetweenSelect(DataChunk &args, ExpressionState &state, optional_ptr<const 
 		return BetweenLoopTypeSwitch<ExclusiveBetweenOperator>(input, lower, upper, sel, count, true_sel, false_sel);
 	}
 }
-#endif
 
 std::unique_ptr<Expression> BoundBetweenExpression::Create(std::unique_ptr<Expression> input, std::unique_ptr<Expression> lower,
                                                       std::unique_ptr<Expression> upper, bool lower_inclusive,
@@ -298,9 +291,7 @@ ScalarFunction BetweenFun::GetFunction() {
 	between_fun.SetGetExpressionTypeCallback(BetweenGetExpressionType);
 	between_fun.SetSerializeCallback(BetweenFunctionSerialize);
 	between_fun.SetDeserializeCallback(BetweenFunctionDeserialize);
-#if !DUCKDB_SMALLER_BINARY(between_select)
 	between_fun.SetSelectCallback(BetweenSelect);
-#endif
 	return between_fun;
 }
 

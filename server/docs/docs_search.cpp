@@ -79,7 +79,6 @@
 namespace sdb::docs {
 namespace {
 
-constexpr std::string_view kIndexKey = "sdb_docs_index";
 constexpr std::string_view kEllipsis = "\xE2\x80\xA6";
 constexpr std::string_view kSpaces = " \t\n\v\f\r";
 
@@ -243,17 +242,13 @@ class EmbeddedIndex {
   search::StoreVersion _version;
 };
 
-class DocsIndex final : public duckdb::ObjectCacheEntry {
+class DocsIndex {
  public:
   explicit DocsIndex(duckdb::DatabaseInstance& db)
     : _layout{ReadLayout(GetDocsIndex())},
       _object_layout{ReadObjectLayout(GetObjectsIndex())},
       _docs{db, GetDocsIndex()},
       _objects{db, GetObjectsIndex()} {}
-
-  static std::string ObjectType() { return std::string{kIndexKey}; }
-  std::string GetObjectType() final { return ObjectType(); }
-  duckdb::optional_idx GetEstimatedCacheMemory() const final { return {}; }
 
   const search::StoreVersion& Docs() const noexcept { return _docs.Version(); }
   const Layout& Fields() const noexcept { return _layout; }
@@ -279,7 +274,8 @@ std::shared_ptr<DocsIndex> AcquireIndex(duckdb::DatabaseInstance& db) {
   if (GetDocsIndex().empty()) {
     return nullptr;
   }
-  return db.GetObjectCache().GetOrCreate<DocsIndex>(kIndexKey, db);
+  return duckdb::GlobalObjectCache::Get().GetOrCreate<DocsIndex>(
+    duckdb::GlobalObjectCache::Handle{db}, {}, db);
 }
 
 template<typename Body>
@@ -336,8 +332,7 @@ class BlobScanner {
   BlobScanner(const irs::SegmentReader& store, const irs::ColumnReader& column)
     : _ctx{store}, _column{&column}, _state{column.InitScan(_ctx)} {}
 
-  irs::bytes_view FetchDoc(irs::doc_id_t doc) {
-    const auto row = static_cast<uint64_t>(doc) - irs::doc_limits::min();
+  irs::bytes_view FetchDoc(uint64_t row) {
     if (row != _row) {
       if (const auto cursor = _column->GatherCursor(_state); row > cursor) {
         _column->Skip(_state, row - cursor);
@@ -464,7 +459,7 @@ void ForEachMatchIn(const search::StoreVersion& reader,
                    irs::MakeGenericDocsMask(segment));
     }
     auto fetcher = make(segment);
-    for (auto doc = live->Probe(irs::doc_limits::min());
+    for (auto doc = live->Probe(irs::doc_limits::kMin);
          !irs::doc_limits::eof(doc); doc = live->Probe(doc + 1)) {
       fn(fetcher, doc);
     }

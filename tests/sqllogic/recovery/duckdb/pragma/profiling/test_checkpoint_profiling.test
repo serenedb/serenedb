@@ -24,10 +24,10 @@ statement ok
 CHECKPOINT checkpoint_prof;
 
 statement ok
-PRAGMA enable_profiling = 'json';
+SET enable_profiling = 'json';
 
 statement ok
-PRAGMA profiling_output = '${__TEST_DIR__}/cp_noop.json';
+SET profiling_output = '${__TEST_DIR__}/cp_noop.json';
 
 statement ok
 SET tracked_metrics = ['storage.checkpoint_latency', 'query.total_time'];
@@ -51,10 +51,10 @@ statement ok
 INSERT INTO checkpoint_prof.tbl SELECT range + 100000, range % 100 FROM range(10000);
 
 statement ok
-PRAGMA enable_profiling = 'json';
+SET enable_profiling = 'json';
 
 statement ok
-PRAGMA profiling_output = '${__TEST_DIR__}/cp_first.json';
+SET profiling_output = '${__TEST_DIR__}/cp_first.json';
 
 statement ok
 CHECKPOINT checkpoint_prof;
@@ -82,10 +82,10 @@ statement ok
 INSERT INTO checkpoint_prof.tbl SELECT range + 200000, range % 100 FROM range(10000);
 
 statement ok
-PRAGMA enable_profiling = 'json';
+SET enable_profiling = 'json';
 
 statement ok
-PRAGMA profiling_output = '${__TEST_DIR__}/cp_second.json';
+SET profiling_output = '${__TEST_DIR__}/cp_second.json';
 
 statement ok
 CHECKPOINT checkpoint_prof;
@@ -135,11 +135,11 @@ SET profiling_coverage='ALL';
 
 onlyif threadid=0
 statement ok
-PRAGMA enable_profiling = 'json';
+SET enable_profiling = 'json';
 
 onlyif threadid=0
 statement ok
-PRAGMA profiling_output = '${__TEST_DIR__}/cp_concurrent_${x}.json';
+SET profiling_output = '${__TEST_DIR__}/cp_concurrent_${x}.json';
 
 onlyif threadid=0
 statement maybe .*

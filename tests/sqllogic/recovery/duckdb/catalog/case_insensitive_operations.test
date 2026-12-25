@@ -144,6 +144,6 @@ statement ok
 DROP TABLE structs;
 
 statement ok
-PRAGMA preserve_identifier_case='lowercase';
+SET preserve_identifier_case='lowercase';
 
 endloop

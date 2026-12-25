@@ -60,6 +60,7 @@ public:
 	void AppendUnified(PartitionedTupleDataAppendState &state, DataChunk &input,
 	                   const SelectionVector &append_sel = *FlatVector::IncrementalSelectionVector(),
 	                   const idx_t append_count = DConstants::INVALID_INDEX);
+	void AppendRows(PartitionedTupleDataAppendState &state, TupleDataChunkState &input, idx_t count);
 	//! Flushes any remaining data in the append state into this PartitionedTupleData
 	void FlushAppendState(PartitionedTupleDataAppendState &state);
 	//! Combine another PartitionedTupleData into this PartitionedTupleData
@@ -73,16 +74,25 @@ public:
 	void Unpin();
 	//! Get the partitions in this PartitionedTupleData
 	std::vector<std::unique_ptr<TupleDataCollection>> &GetPartitions();
+	const std::vector<std::unique_ptr<TupleDataCollection>> &GetPartitions() const {
+		return partitions;
+	}
 	//! Get the data of this PartitionedTupleData as a single unpartitioned TupleDataCollection
 	std::unique_ptr<TupleDataCollection> GetUnpartitioned();
 	//! Get the count of this PartitionedTupleData
 	idx_t Count() const;
 	//! Get the size (in bytes) of this PartitionedTupleData
 	idx_t SizeInBytes() const;
+	//! Bytes allocated for the partitions' blocks, including their unused capacity
+	idx_t GetAllocatedSizeInBytes() const;
 	//! Get the number of partitions of this PartitionedTupleData
 	idx_t PartitionCount() const;
 	//! Get the count and size of the largest partition
 	void GetSizesAndCounts(std::vector<idx_t> &partition_sizes, std::vector<idx_t> &partition_counts) const;
+	idx_t GetRowCount(const PartitionedTupleDataAppendState &state, const idx_t partition) const {
+		return partitions[partition]->Count() + state.cursors[partition].rows.Uncommitted() / layout.GetRowWidth();
+	}
+	std::vector<idx_t> GetRowCounts(const PartitionedTupleDataAppendState &state) const;
 
 private:
 	static constexpr idx_t PREFETCH_MIN_FANOUT_BITS = 6;

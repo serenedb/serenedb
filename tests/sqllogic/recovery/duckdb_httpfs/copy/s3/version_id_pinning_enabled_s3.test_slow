@@ -1,7 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3055
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 # description: Test S3 version ID pinning when it's enabled
@@ -49,18 +45,20 @@ statement ok
 COPY T1 TO 's3://test-bucket/${__DATABASE__}/root-dir/version_pinning/test.parquet';
 
 statement ok
-CALL enable_logging('HTTP');
+CALL enable_logging('HTTP', storage='memory');
 
 # Read the file. This performs a HEAD request that captures version_id V1
 # and stores it in the global metadata cache.
 query
 SELECT COUNT(*) FROM 's3://test-bucket/${__DATABASE__}/root-dir/version_pinning/test.parquet';
 ----
+count
 100
 
 query rowsort
 SELECT request.type FROM sdb_logs_parsed('HTTP') WHERE http_header(response.headers, 'x-amz-version-id') IS NOT NULL
 ----
+type
 GET
 HEAD
 
@@ -74,6 +72,7 @@ COPY T2 TO 's3://test-bucket/${__DATABASE__}/root-dir/version_pinning/test.parqu
 query rowsort
 SELECT * FROM 's3://test-bucket/${__DATABASE__}/root-dir/version_pinning/test.parquet' LIMIT 5;
 ----
+?column?
 0
 1
 16
@@ -83,6 +82,7 @@ SELECT * FROM 's3://test-bucket/${__DATABASE__}/root-dir/version_pinning/test.pa
 query rowsort
 SELECT request.type FROM (FROM sdb_logs_parsed('HTTP') WHERE request.url ILIKE '%versionId=%');
 ----
+type
 GET
 GET
 
@@ -91,6 +91,7 @@ GET
 query rowsort
 SELECT * FROM 's3://test-bucket/${__DATABASE__}/root-dir/version_pinning/test.parquet' LIMIT 5;
 ----
+?column?
 0
 1
 16
@@ -100,6 +101,7 @@ SELECT * FROM 's3://test-bucket/${__DATABASE__}/root-dir/version_pinning/test.pa
 query rowsort
 SELECT request.type FROM (FROM sdb_logs_parsed('HTTP') WHERE http_header(response.headers, 'x-amz-version-id') IS NOT NULL);
 ----
+type
 GET
 GET
 HEAD
@@ -111,6 +113,7 @@ PUT
 query rowsort
 SELECT request.type FROM (FROM sdb_logs_parsed('HTTP') WHERE request.url ILIKE '%versionId=%');
 ----
+type
 GET
 GET
 
@@ -120,6 +123,7 @@ COPY T1 TO 's3://test-bucket/${__DATABASE__}/root-dir/version_pinning/test.parqu
 query rowsort
 SELECT * FROM 's3://test-bucket/${__DATABASE__}/root-dir/version_pinning/test.parquet' LIMIT 5;
 ----
+i
 0
 1
 2
@@ -129,6 +133,7 @@ SELECT * FROM 's3://test-bucket/${__DATABASE__}/root-dir/version_pinning/test.pa
 query rowsort
 SELECT request.type FROM (FROM sdb_logs_parsed('HTTP') WHERE request.url ILIKE '%versionId=%');
 ----
+type
 GET
 GET
 GET

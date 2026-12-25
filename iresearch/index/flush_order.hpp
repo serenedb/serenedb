@@ -39,12 +39,12 @@ struct DocOrder {
 
   bool Empty() const noexcept { return new2old.empty(); }
 
-  doc_id_t NewDoc(size_t row) const noexcept {
+  doc_id_t NewDoc(uint32_t row) const noexcept {
     SDB_ASSERT(!Empty());
     return old2doc[row];
   }
 
-  void MaskRows(DocumentMaskBuilder& mask, size_t from, size_t to) const;
+  void MaskRows(DocumentMaskBuilder& mask, uint32_t from, uint32_t to) const;
 };
 
 std::vector<uint32_t> FlushOrder(std::span<const SortKey> spec,

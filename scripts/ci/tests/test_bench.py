@@ -5,6 +5,7 @@ import math
 import os
 import platform
 import random
+import re
 import signal
 import subprocess
 import sys
@@ -15,11 +16,13 @@ from types import SimpleNamespace
 import pytest
 
 ROOT = Path(__file__).resolve().parents[3]
-sys.path[:0] = [str(ROOT / "scripts" / "ci"), str(ROOT / "tests" / "drivers" / "harness")]
+sys.path[:0] = [str(ROOT / "scripts" / "ci"), str(ROOT / "tests" / "drivers" / "harness"),
+                str(ROOT / "tests" / "sqllogic"), str(ROOT / "tests" / "pg_regress")]
 
 import ci  # noqa: E402
 import report  # noqa: E402
-from testlib.bench import api, box, pgwire, profile, render, runner, stats  # noqa: E402
+from testlib import cli, proc, scheduler  # noqa: E402
+from testlib.bench import api, box, pgwire, profile, published, render, runner, stats, tpc  # noqa: E402
 from testlib.suites import bench  # noqa: E402
 
 
@@ -406,6 +409,38 @@ def test_serened_starts_without_address_randomization_where_the_machine_allows_i
     box.no_aslr.cache_clear()
 
 
+@pytest.mark.parametrize("reuse", (False, True))
+def test_a_load_that_fails_stops_the_server_it_started(tmp_path, reuse):
+    events = []
+
+    class FakeServer:
+        datadir = None
+
+        def start(self, fresh=True):
+            events.append("start")
+
+        def stop(self):
+            events.append("stop")
+
+    class Failing(api.SqlBenchmark):
+        name = "failing"
+
+        def server(self, env, side):
+            return FakeServer()
+
+        def load_key(self, env, side):
+            return "key"
+
+        def instance(self, server, timeout, setup, limited=True):
+            raise RuntimeError("no such function")
+
+    env = SimpleNamespace(reuse=reuse, data=tmp_path, log=lambda msg: None)
+    side = SimpleNamespace(name="base", bin=lambda name: Path(__file__))
+    with pytest.raises(RuntimeError, match="no such function"):
+        Failing(tmp_path, tmp_path).open(env, side)
+    assert events == ["start", "stop"]
+
+
 def _topology(root, caches, cores):
     for cache in caches:
         for cpu in cache:
@@ -759,6 +794,9 @@ def test_the_ci_report_carries_the_benchmark_section(tmp_path, monkeypatch):
         "benchmarks searchbench vectorbench large")
     assert report.run_options({"LOCATION": "linux-amd64", "BUILD_CONFIG": '{"BENCH": "", "BENCH_SCALE": "ci"}'}) == (
         "default")
+    assert report.run_options({"LOCATION": "linux-amd64", "BUILD_CONFIG": json.dumps({
+        "BENCH": "clickbench tpch", "BENCH_SCALE": "clickbench=large tpch=10"})}) == (
+        "benchmarks clickbench tpch clickbench=large tpch=10")
     assert report.run_options({"LOCATION": "bench-only", "BUILD_CONFIG": '{"BENCH": "all"}'}) == "benchmarks only"
     assert report.run_options({"LOCATION": "bench-only", "BUILD_CONFIG": '{"BENCH": "clickbench"}'}) == (
         "benchmarks clickbench only")
@@ -774,17 +812,18 @@ def test_the_ci_report_carries_the_benchmark_section(tmp_path, monkeypatch):
 def test_every_shipped_benchmark_loads_and_parses_its_cases():
     head = api.Side("head", None, ROOT)
     found = {b.name: b for b in bench.discover(ROOT)}
-    assert {"clickbench", "searchbench", "search-benchmark-game", "vectorbench"} <= found.keys()
+    assert {"clickbench", "searchbench", "search-benchmark-game", "vectorbench", "tpch", "tpcds"} <= found.keys()
     counts = {name: len(b.cases(head)) for name, b in found.items()}
     assert counts["clickbench"] == 43 and counts["searchbench"] == 92 and counts["vectorbench"] >= 3
     assert counts["search-benchmark-game"] > 3 * 10
+    assert counts["tpch"] == 22 and counts["tpcds"] == 99
     assert all(c.title for b in found.values() for c in b.cases(head))
     game = {c.id: c.title for c in found["search-benchmark-game"].cases(head)}
     assert game["count/two-phase-critic"] == '1 query: +"the who" +uk'
     assert game["top_100/bool_and"].startswith('20 queries: +"griffith observatory" +the · ')
     for b in found.values():
-        assert b.default_scale in b.scales and set(b.cost) == set(b.scales) == set(b.disk_gb)
-        assert not b.large_scale or b.large_scale in b.scales
+        assert b.default_scale in b.scales and all(b.scale_cost(s) and b.scale_disk(s) for s in b.scales)
+        assert not b.large_scale or b.has_scale(b.large_scale)
         if isinstance(b, api.SqlBenchmark):
             for _, files in b.phases:
                 for name in files:
@@ -795,7 +834,7 @@ def test_the_large_scale_is_each_benchmarks_own():
     found = {b.name: b for b in bench.discover(ROOT)}
     scale = {name: bench.scale_for(SimpleNamespace(bench_scale=["large"]), b) for name, b in found.items()}
     assert scale["searchbench"] == "1b" and scale["clickbench"] == "full" and scale["vectorbench"] == "10m"
-    assert scale["search-benchmark-game"] == "ci"
+    assert scale["search-benchmark-game"] == "ci" and scale["tpch"] == scale["tpcds"] == "10"
     pinned = SimpleNamespace(bench_scale=["large", "searchbench=smoke"])
     assert bench.scale_for(pinned, found["searchbench"]) == "smoke"
     assert bench.scale_for(pinned, found["clickbench"]) == "full"
@@ -803,18 +842,144 @@ def test_the_large_scale_is_each_benchmarks_own():
         bench.scale_for(SimpleNamespace(bench_scale=["huge"]), found["clickbench"])
 
 
-def test_the_trigger_offers_a_box_per_benchmark():
-    workflow = (ROOT / ".github" / "workflows" / "pr-build-trigger.yml").read_text()
-    listed = next(line.split(":", 1)[1].split() for line in workflow.splitlines()
-                  if line.strip().startswith("BENCHMARKS:"))
-    assert sorted(listed) == sorted(b.name for b in bench.discover(ROOT))
+def test_a_tpc_scale_is_any_scale_factor():
+    found = {b.name: b for b in bench.discover(ROOT)}
+    tpch = found["tpch"]
+    assert bench.scale_for(SimpleNamespace(bench_scale=["ci", "tpch=2.5"]), tpch) == "2.5"
+    assert [bench.scale_for(SimpleNamespace(bench_scale=[f"tpch={sf}"]), tpch) for sf in ("1", "1.0", "0.01")] == [
+        "ci", "ci", "smoke"]
+    assert tpch.scale_params("2.5") == 2.5 and tpch.scale_params("smoke") == 0.01
+    assert tpch.scale_cost("10") > tpch.scale_cost("ci") and tpch.scale_disk("10") == pytest.approx((4.0, 15.0))
+    for bad in ("0", "-1", "nan", "huge", "1e3", "1_0", "inf"):
+        with pytest.raises(SystemExit, match=f"no scale '{bad}': smoke, ci or a scale factor"):
+            bench.scale_for(SimpleNamespace(bench_scale=[f"tpch={bad}"]), tpch)
+    with pytest.raises(SystemExit, match="no scale '10'"):
+        bench.scale_for(SimpleNamespace(bench_scale=["clickbench=10"]), found["clickbench"])
+
+
+def test_tpc_runs_only_when_named():
+    found = {b.name: b for b in bench.discover(ROOT)}
+    assert bench.wanted(found["clickbench"], None) and bench.wanted(found["clickbench"], ["bench:*"])
+    for name in ("tpch", "tpcds"):
+        assert not bench.wanted(found[name], None) and not bench.wanted(found[name], ["bench:*", "bench:tpc*"])
+        assert bench.wanted(found[name], [f"bench:{name}"]) and bench.wanted(found[name], [f"bench:{name}:Q01"])
+    assert not bench.wanted(found["clickbench"], ["bench:tpch"]) and bench.wanted(found["clickbench"], ["bench:c*:Q1"])
+    for case in ("*:Q01", "bench*:Q01"):
+        assert bench.wanted(found["clickbench"], [case]) and not bench.wanted(found["tpch"], [case])
+    asked = SimpleNamespace(bench_scale=["10"], test=["bench:tpch"])
+    assert {b.name: bench.scale_for(asked, b) for b in found.values() if bench.wanted(b, asked.test)} == {"tpch": "10"}
+    every = list(found.values())
+    assert bench.unmatched(every, ["bench:tpch", "bench:clickbench:Q1", "bench:*", "bench:click*", "sdb:x"]) == []
+    assert bench.unmatched(every, ["bench:tcph", "bench:tpch", "bench:nope:Q1", "bench:", "bench:tpc*"]) == [
+        "bench:", "bench:nope:Q1", "bench:tcph", "bench:tpc*"]
+
+
+def test_tpc_data_is_generated_in_parts_and_every_part_is_loaded(tmp_path):
+    found = {b.name: b for b in bench.discover(ROOT)}
+    calls = []
+
+    class Env:
+        params = 25.0
+        prep = api.Side("head", None, ROOT)
+
+        def shell(self, sql, cwd):
+            calls.append(sql)
+            for statement in sql.split("; ")[1:]:
+                Path(statement.split("'")[1]).write_text("")
+
+        def prepared(self, name, build):
+            (tmp_path / name).mkdir()
+            build(tmp_path / name)
+            return tmp_path / name
+
+    tpch, tpcds = found["tpch"], found["tpcds"]
+    tpch.prepare(Env())
+    assert [c.split("; ")[0] for c in calls] == [f"CALL dbgen(sf=25, children=3, step={i})" for i in range(3)]
+    assert all(c.count("; COPY ") == len(tpch.tables()) == 8 for c in calls)
+    assert tpch.substitutions(None)["lineitem"].count("lineitem.parquet") == 3 and len(tpch.inputs(None)) == 24
+    calls.clear()
+    tmp_path = tmp_path / "ds"
+    tmp_path.mkdir()
+    tpcds.prepare(Env())
+    assert len(calls) == 1 and calls[0].startswith("CALL dsdgen(sf=25); COPY ") and len(tpcds.tables()) == 24
+    calls.clear()
+    tmp_path = tmp_path / "precise"
+    tmp_path.mkdir()
+    Env.params = 1.2345678
+    tpcds.prepare(Env())
+    assert calls[0].startswith("CALL dsdgen(sf=1.2345678); COPY ")
+    assert tpcds.folder.name == f"sf1.2345678-{tpcds.generator_digest(Env.prep)}"
+
+
+def test_tpc_data_is_kept_per_source_of_the_generator_that_wrote_it(tmp_path):
+    source = tmp_path / "third_party" / "gen"
+    (source / "queries").mkdir(parents=True)
+    (source / "dbgen.cpp").write_text("v1")
+    (source / "queries" / "1.sql").write_text("SELECT 1")
+    gen = SimpleNamespace(queries_dir="third_party/gen/queries")
+    head = api.Side("head", None, tmp_path)
+    first = tpc.TpcBenchmark.generator_digest(gen, head)
+    _git(tmp_path, "init", "-q")
+    _git(tmp_path, "add", ".")
+    _git(tmp_path, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "v1")
+    base = api.Side("base", None, tmp_path, _git(tmp_path, "rev-parse", "HEAD"))
+    at_base = tpc.TpcBenchmark.generator_digest(gen, base)
+    (source / "dbgen.cpp").write_text("v2")
+    assert tpc.TpcBenchmark.generator_digest(gen, head) != first
+    assert tpc.TpcBenchmark.generator_digest(gen, base) == at_base
+
+
+def test_tpc_cases_are_the_queries_the_generators_are_built_with():
+    head = api.Side("head", None, ROOT)
+    found = {b.name: b for b in bench.discover(ROOT)}
+    tpch = {c.id: c for c in found["tpch"].cases(head)}
+    assert list(tpch) == [f"Q{i:02d}" for i in range(1, 23)]
+    assert tpch["Q01"].check == "sorted" and tpch["Q03"].check == "count"
+    assert tpch["Q01"].sql == (ROOT / "third_party" / "dbgen" / "queries" / "q01.sql").read_text().strip().rstrip(";")
+    tpcds = {c.id: c for c in found["tpcds"].cases(head)}
+    assert list(tpcds) == [f"Q{i:02d}" for i in range(1, 100)]
+    assert sum(c.check == "count" for c in tpcds.values()) == 84
+
+
+def test_every_bench_machine_has_an_architecture_and_a_disk_the_runner_pools_can_take():
+    registry = json.loads((ROOT / "scripts" / "ci" / "bench_machines.json").read_text())
+    machines = registry["machines"]
+    clickbench = {"t3a.small", "c6a.large", "c6a.xlarge", "c6a.2xlarge", "c6a.4xlarge", "c6a.metal",
+                  "c7a.metal-48xl", "c8g.4xlarge", "c8g.metal-48xl"}
+    assert set(registry["benchmarks"]["clickbench"]) == clickbench
+    assert {b.name for b in bench.discover(ROOT)} <= registry["benchmarks"].keys()
+    for name, listed in registry["benchmarks"].items():
+        assert listed and set(listed) <= machines.keys() and len(set(listed)) == len(listed), name
+    for name, machine in machines.items():
+        assert machine["arch"] == ("arm64" if name.startswith("c8g.") else "x64"), name
+        assert machine["volume_type"] in ("gp2", "gp3") and machine["disk_gb"] > 0, name
+        assert machine["volume_type"] == "gp3" or not {"iops", "throughput"} & machine.keys(), name
+        if name in clickbench:
+            assert (machine["volume_type"], machine["disk_gb"]) == ("gp2", 500), name
+    runners = (ROOT / "scripts" / "ci" / "aws" / "runners.tf").read_text()
+    assert 'jsondecode(file("${path.module}/../bench_machines.json")).machines' in runners
+
+
+def test_the_aws_build_vms_take_builds_but_never_the_benchmarks_of_the_boxes():
+    variables = (ROOT / "scripts" / "ci" / "aws" / "variables.tf").read_text()
+    block = re.search(r'variable "build_pools" \{(.*?)\n\}', variables, re.S).group(1)
+    pools = [set(re.findall(r'"([^"]+)"', found)) for found in re.findall(r"labels\s*=\s*\[([^\]]*)\]", block)]
+    assert pools == [{"linux-amd64", "build"}, {"linux-arm64", "build"}]
+    workflow = (ROOT / ".github" / "workflows" / "bench.yml").read_text()
+    asked = [set(re.findall(r"- (\S+)", block)) for block in re.findall(r"runs-on:\n((?:\s+- \S+\n)+)", workflow)]
+    assert asked and all(labels - pool for labels in asked for pool in pools)
 
 
 def test_case_selection_takes_the_unit_or_its_cases():
-    assert bench.selector("bench:clickbench", [])("Q01")
-    assert bench.selector("bench:clickbench", ["bench:*"])("Q01")
-    pick = bench.selector("bench:clickbench", ["bench:clickbench:Q2*"])
+    clickbench = SimpleNamespace(name="clickbench", in_all=True)
+    assert bench.selector(clickbench, [])("Q01")
+    assert bench.selector(clickbench, ["bench:*"])("Q01")
+    pick = bench.selector(clickbench, ["bench:clickbench:Q2*"])
     assert pick("Q20") and not pick("Q01")
+    tpch = SimpleNamespace(name="tpch", in_all=False)
+    pick = bench.selector(tpch, ["bench:*", "bench:tpch:Q01"])
+    assert pick("Q01") and not pick("Q02")
+    assert bench.selector(tpch, ["bench:tpch"])("Q02")
 
 
 def _locked(tmp_path, mode, name, seconds):
@@ -880,7 +1045,8 @@ def test_the_merge_base_builds_clean_with_the_build_scripts_of_the_head(tmp_path
     def commit(version, source):
         build.write_text(f'#!/bin/bash\necho "scripts={version} source=$(cat source.txt) args=$* dirty='
                          '$(git diff --quiet --ignore-submodules=dirty HEAD -- && echo no || echo yes)" > "$OUT"\n'
-                         'echo "digest=$(git hash-object source.txt)" >> "$GITHUB_OUTPUT"\n')
+                         'echo "digest=$(git hash-object source.txt)" >> "$GITHUB_OUTPUT"\n'
+                         'mkdir -p "build_$1/include" out/logs && touch "build_$1/include/ctype.h" out/logs/build.log\n')
         build.chmod(0o755)
         (work / "source.txt").write_text(source)
         _git(work, "add", "-A")
@@ -906,7 +1072,7 @@ def test_the_merge_base_builds_clean_with_the_build_scripts_of_the_head(tmp_path
     base_digest = _git(work, "rev-parse", f"{base}:source.txt")
     assert outputs.read_text().splitlines() == [f"base={base}", f"base_digest={base_digest}"]
     assert _git(work, "rev-parse", "HEAD") == head and (work / "source.txt").read_text() == "pr\n"
-    assert _git(work, "status", "--porcelain") == ""
+    assert _git(work, "status", "--porcelain") == "?? out/"
     build_base(head)
     assert not out.exists() and outputs.read_text().splitlines() == [f"base={head}"]
 
@@ -916,5 +1082,243 @@ def test_benchmark_definitions_are_no_build_input_but_their_tools_are():
     assert not ci._is_build_input("tests/bench/search-benchmark-game/bench.py")
     assert not ci._is_build_input("tests/bench/README.md")
     assert not ci._is_build_input("scripts/ci/bench.sh")
+    for path in ("scripts/ci/bench_machines.json", "scripts/ci/bench_cloud.py", "scripts/ci/bench_cloud.sh",
+                 "scripts/ci/bench_trigger.py", "scripts/ci/rerun_lost.py", "scripts/ci/aws/runners.tf",
+                 "scripts/ci/aws/templates/user-data.sh", "scripts/ci/tests/test_bench.py"):
+        assert not ci._is_build_input(path), path
     assert ci._is_build_input("tests/bench/search-benchmark-game/build_index.cpp")
     assert "bin/search-benchmark-game-query" in ci.BUNDLE_PATHS
+
+
+CLICKBENCH_LOG = """\
+Startup time: 0.512
+Load time: 12.5
+[0.120,0.020,0.019],
+a line about a retry
+[1.5,null,0.9],
+Concurrent QPS: 17.25
+Concurrent error ratio: 0.000
+Data size: 1000
+"""
+CLICKBENCH_TEMPLATE = {"system": "SereneDB", "proprietary": "no", "hardware": "cpu", "tuned": "no", "tags": ["C++"]}
+
+
+def published_origin(tmp_path, monkeypatch, repo, branches):
+    origin = tmp_path / "origin" / f"{repo}.git"
+    origin.mkdir(parents=True)
+    _git(origin, "init", "-q", "-b", "main")
+    for branch, files in branches.items():
+        if branch != "main":
+            _git(origin, "checkout", "-q", "-b", branch, "main")
+        for path, text in files.items():
+            (origin / path).parent.mkdir(parents=True, exist_ok=True)
+            (origin / path).write_text(text)
+            (origin / path).chmod(0o755)
+        _git(origin, "add", "-A")
+        _git(origin, "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "commit", "-q",
+             "-m", branch)
+    _git(origin, "checkout", "-q", "main")
+    monkeypatch.setenv("GIT_CONFIG_COUNT", "1")
+    monkeypatch.setenv("GIT_CONFIG_KEY_0", f"url.file://{tmp_path / 'origin'}/.insteadOf")
+    monkeypatch.setenv("GIT_CONFIG_VALUE_0", "https://github.com/serenedb/")
+
+
+def run_published(tmp_path, monkeypatch, *argv, skips=()):
+    monkeypatch.setenv("SDB_TEST_TMP_ROOT", str(tmp_path / "tmp"))
+    args = cli.parse_args(["--suite", "bench", "--bench-published", "--bench-data", str(tmp_path / "data"), *argv])
+    build = SimpleNamespace(bin=lambda name: tmp_path / "build" / "bin" / name, sanitizer_env=lambda d: {},
+                            coverage_env=lambda d: {})
+    ctx = scheduler.Context(root=ROOT, build=build, config=SimpleNamespace(slowdown=1.0), out_dir=tmp_path / "out",
+                            timing=None, jobs=1, mem_gb=1.0, verbose=False, base_env=dict(os.environ))
+    runs = {}
+    for unit in bench.bench_units(ctx, args, list(skips)):
+        r = scheduler.Run(ctx, unit, 0, lambda: False)
+        outcome = unit.run(r)
+        runs[unit.id] = (outcome, r.log.read_text() if r.log.exists() else "")
+    return runs
+
+
+@pytest.fixture
+def clickbench_origin(tmp_path, monkeypatch):
+    driver = "#!/bin/bash\necho \"binary: $SERENED_BIN\"\n"
+    published_origin(tmp_path, monkeypatch, "ClickBench", {
+        "main": {"lib/benchmark-common.sh": "true\n", "umbra/benchmark.sh": "exit 1\n",
+                 "serenedb-parquet/benchmark.sh": "#!/bin/bash\necho parquet\n",
+                 "serenedb/benchmark.sh": f"{driver}cat <<'EOF'\n{CLICKBENCH_LOG}EOF\n",
+                 "serenedb/queries.sql": "SELECT 1;\n\nSELECT 2;", "serenedb/template.json": json.dumps(CLICKBENCH_TEMPLATE)},
+        "unfinished": {"serenedb/benchmark.sh": f"{driver}echo 'Load time: 1'\necho '[1,1,1],'\n"},
+        "broken": {"serenedb/benchmark.sh": f"{driver}exit 3\n"},
+    })
+
+
+def test_a_published_driver_measures_this_build_and_keeps_its_result(tmp_path, monkeypatch, clickbench_origin):
+    (outcome, log), = run_published(tmp_path, monkeypatch, "--test", "bench:clickbench",
+                                    "--bench-machine", "c6a.metal").values()
+    assert outcome.status == scheduler.PASSED, outcome.detail
+    assert outcome.detail == str(tmp_path / "out" / "bench" / "clickbench" / "result.json")
+    result = json.loads(Path(outcome.detail).read_text())
+    assert re.fullmatch(r"\d{4}-\d{2}-\d{2}", result.pop("date"))
+    assert result == {"system": "SereneDB", "machine": "c6a.metal", "cluster_size": 1, "proprietary": "no",
+                      "hardware": "cpu", "tuned": "no", "tags": ["C++"], "load_time": 12.5, "data_size": 1000,
+                      "concurrent_qps": 17.25, "concurrent_error_ratio": 0.0, "startup_time": 0.512,
+                      "result": [[0.12, 0.02, 0.019], [1.5, None, 0.9]]}
+    assert f"binary: {tmp_path / 'build' / 'bin' / 'serened'}\n" in log
+    assert (tmp_path / "out" / "bench" / "clickbench" / "driver.log").read_text() == log
+    checkout = tmp_path / "data" / "clickbench" / "published" / "ClickBench"
+    assert (checkout / "serenedb").is_dir() and not (checkout / "umbra").exists()
+
+
+@pytest.mark.parametrize("argv, detail", [
+    (("--bench-entry", "serenedb-parquet"),
+     "serenedb-parquet of serenedb/ClickBench at its default branch does not take SERENED_BIN, so it would not "
+     "measure this build"),
+    (("--bench-ref", "unfinished"), "the log has 1 of 2 queries and no data_size: the run did not finish"),
+    (("--bench-ref", "broken"), "./benchmark.sh exited with 3: "),
+    (("--bench-ref", "missing"), "git clone .* exited with 128: "),
+])
+def test_a_published_run_that_would_not_measure_this_build_or_did_not_finish_fails(
+        tmp_path, monkeypatch, clickbench_origin, argv, detail):
+    (outcome, log), = run_published(tmp_path, monkeypatch, "--test", "bench:clickbench", *argv).values()
+    assert outcome.status == scheduler.FAILED and re.match(detail, outcome.detail), outcome.detail
+    assert not (tmp_path / "out" / "bench" / "clickbench" / "result.json").exists()
+    assert (tmp_path / "out" / "bench" / "clickbench" / "driver.log").read_text() == log
+
+
+def test_published_runs_take_the_benchmarks_with_a_driver_and_a_dataset_their_driver_has(tmp_path, monkeypatch):
+    found = bench.discover(ROOT)
+    taken = {}
+    for b in found:
+        b.published = lambda run, b=b: taken.setdefault(b.name, {"scale": run.scale})
+    monkeypatch.setattr(bench, "discover", lambda root: found)
+    runs = run_published(tmp_path, monkeypatch)
+    assert sorted(runs) == ["bench:clickbench", "bench:search-benchmark-game", "bench:searchbench", "bench:vectorbench"]
+    assert taken == {"clickbench": {"scale": ""}, "search-benchmark-game": {"scale": ""},
+                     "searchbench": {"scale": "100m"}, "vectorbench": {"scale": "1m"}}
+    taken.clear()
+    run_published(tmp_path, monkeypatch, "--test", "bench:*bench", "--bench-scale", "large",
+                  "--bench-scale", "vectorbench=247m")
+    assert taken == {"clickbench": {"scale": ""}, "searchbench": {"scale": "1b"}, "vectorbench": {"scale": "247m"}}
+    taken.clear()
+    assert list(run_published(tmp_path, monkeypatch, "--test", "bench:*bench",
+                              skips=[SimpleNamespace(pattern="bench:*search*")])) == ["bench:clickbench",
+                                                                                     "bench:vectorbench"]
+    assert list(taken) == ["clickbench", "vectorbench"]
+    with pytest.raises(SystemExit, match="^a scale of searchbench is smoke, ci, large or a dataset of "
+                                         "serenedb/searchbench by its rows, such as 1b, not 7$"):
+        run_published(tmp_path, monkeypatch, "--test", "bench:searchbench", "--bench-scale", "searchbench=7")
+    for b in found:
+        if b.name == "tpch":
+            del b.published
+    with pytest.raises(SystemExit, match="^tpch has no published driver: run it without --bench-published$"):
+        run_published(tmp_path, monkeypatch, "--test", "bench:tpch")
+    with pytest.raises(SystemExit, match="the --bench-\\* options apply to --suite bench"):
+        cli.main(["--suite", "sqllogic", "--bench-published"])
+
+
+def test_a_dataset_of_a_published_driver_is_named_by_its_rows():
+    found = {b.name: b for b in bench.discover(ROOT)}
+    assert [published.dataset(found["searchbench"], s) for s in ("smoke", "ci", "large", "1b", "10b", "7", "")] == [
+        "10m", "100m", "1b", "1b", "10b", "", ""]
+    assert [published.dataset(found["vectorbench"], s) for s in ("smoke", "ci", "large", "10m")] == [
+        "100k", "1m", "10m", "10m"]
+    odd = SimpleNamespace(name="odd", scales={"ci": 1234, "big": 2_000_000_000}, large_scale="big")
+    assert (published.dataset(odd, "ci"), published.dataset(odd, "large")) == ("", "2b")
+    assert published.datasets_text(found["vectorbench"]) == (
+        "smoke, ci, large or a dataset of serenedb/vectorbench by its rows, such as 10m")
+
+
+class DriverRecorder:
+    def __init__(self, work, scale="", during=None):
+        self.work, self.scale, self.during, self.calls = work, scale, during, []
+
+    def rel(self, value):
+        return str(value).replace(str(self.work), "W")
+
+    def binary(self, name="serened"):
+        return f"/build/bin/{name}"
+
+    def clone(self, repo, *dirs):
+        self.calls.append(("clone", repo, *dirs))
+        (self.work / repo).mkdir(parents=True, exist_ok=True)
+        return self.work / repo
+
+    def takes(self, entry, variable):
+        self.calls.append(("takes", self.rel(entry), variable))
+
+    def venv(self, path, *install):
+        self.calls.append(("venv", self.rel(path), *map(self.rel, install)))
+        return Path(path) / "bin" / "python"
+
+    def sh(self, argv, cwd, env=None):
+        self.calls.append(("sh", [self.rel(a) for a in argv], self.rel(cwd),
+                           {k: self.rel(v) for k, v in (env or {}).items()}))
+        if self.during:
+            self.during(argv)
+
+    def load(self, path):
+        self.calls.append(("load", self.rel(path)))
+        return {}
+
+
+def test_each_published_driver_runs_its_entry_on_this_build(tmp_path):
+    found = {b.name: b for b in bench.discover(ROOT)}
+    run = DriverRecorder(tmp_path / "s", "100m")
+    found["searchbench"].published(run)
+    assert run.calls == [
+        ("clone", "searchbench", "lib", "serenedb"), ("takes", "W/searchbench/serenedb", "SERENED_BIN"),
+        ("venv", "W/venv", "-r", "W/searchbench/lib/requirements.txt"),
+        ("sh", ["./benchmark.sh", "--index"], "W/searchbench/serenedb",
+         {"SERENED_BIN": "/build/bin/serened", "SEARCHBENCH_DATASET": "otel_logs_100m", "SEARCHBENCH_DATA_DIR": "W/data",
+          "SEARCHBENCH_RESULTS": "W/results.json", "SEARCHBENCH_PYTHON": "W/venv/bin/python"}),
+        ("load", "W/results.json")]
+    run = DriverRecorder(tmp_path / "v", "1m")
+    found["vectorbench"].published(run)
+    assert run.calls == [
+        ("clone", "vectorbench", "lib", "datasets", "serenedb-hnsw-quant"),
+        ("takes", "W/vectorbench/serenedb-hnsw-quant", "VB_BINARY"), ("venv", "W/vectorbench/.venv", "-e", "W/vectorbench"),
+        ("sh", ["W/vectorbench/.venv/bin/python", "-m", "vectorbench.cli", "prepare", "--dataset", "wiki-v3-1024-1m",
+                "--workers", "8"], "W/vectorbench", {"VECTORBENCH_DATA_DIR": "W/data", "PYTHONPATH": "lib"}),
+        ("sh", ["./benchmark.sh", "--index"], "W/vectorbench/serenedb-hnsw-quant",
+         {"VECTORBENCH_DATA_DIR": "W/data", "VB_BINARY": "/build/bin/serened", "VECTORBENCH_DATASET": "wiki-v3-1024-1m"}),
+        ("load", "W/vectorbench/serenedb-hnsw-quant/results/serenedb-hnsw-quant_wiki-v3-1024-1m.json")]
+    run = DriverRecorder(tmp_path / "g")
+    found["search-benchmark-game"].published(run)
+    assert run.calls == [
+        ("clone", "search-benchmark-game", "engines/iresearch", "src"),
+        *(("sh", ["make", *target], "W/search-benchmark-game", {}) for target in (
+            ["corpus"], ["index", "ENGINES=iresearch"], ["bench", "ENGINES=iresearch"], ["merge"])),
+        ("load", "W/search-benchmark-game/results.json")]
+    tools = tmp_path / "g" / "search-benchmark-game" / "engines" / "iresearch" / "build" / "bin"
+    assert {p.name: os.readlink(p) for p in tools.iterdir()} == {
+        "search-benchmark-game-build": "/build/bin/search-benchmark-game-build",
+        "search-benchmark-game-query": "/build/bin/search-benchmark-game-query"}
+    built = tmp_path / "r" / "search-benchmark-game" / "engines" / "iresearch" / "build" / "bin" / \
+        "search-benchmark-game-build"
+
+    def rebuild(argv):
+        if "index" in argv:
+            built.unlink()
+            built.write_text("built from the game's own sources")
+
+    with pytest.raises(RuntimeError, match="^the game's driver replaced search-benchmark-game-build, so it did not "
+                                           "measure this build$"):
+        found["search-benchmark-game"].published(DriverRecorder(tmp_path / "r", during=rebuild))
+
+
+def test_a_published_run_sets_up_its_python_and_names_what_did_not_finish(tmp_path):
+    unit = SimpleNamespace(log=tmp_path / "log.txt", dir=tmp_path,
+                           exec=lambda argv, cwd, env: proc.ProcResult(None, 9.0, stuck=True))
+    run = published.Run(unit, build=None, bench="searchbench", scale="1b", entry="", ref="", work=tmp_path / "w",
+                        log=lambda msg: None)
+    with pytest.raises(RuntimeError, match=f"^make bench did not finish in time; stacks in {tmp_path}$"):
+        run.sh(["make", "bench"], tmp_path)
+    assert unit.log.read_text() == "$ make bench\n"
+    calls = []
+    run.sh = lambda argv, cwd, env=None: calls.append([str(a) for a in argv])
+    assert run.venv(tmp_path / "venv", "-r", "requirements.txt") == tmp_path / "venv" / "bin" / "python"
+    assert calls == [["python3", "-m", "venv", str(tmp_path / "venv")],
+                     [str(tmp_path / "venv" / "bin" / "pip"), "install", "-q", "-r", "requirements.txt"]]
+    with pytest.raises(RuntimeError, match="^searchbench wrote no result to .*results.json$"):
+        run.load(tmp_path / "results.json")
+    (tmp_path / "results.json").write_text('{"queries": []}')
+    assert run.load(tmp_path / "results.json") == {"queries": []}

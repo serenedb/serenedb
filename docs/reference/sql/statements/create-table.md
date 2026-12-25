@@ -54,7 +54,7 @@ Note that only the column names and types are copied to `t1`, other pieces of in
 
 Temporary tables are session scoped, meaning that only the specific connection that created them can access them and once the connection to SereneDB is closed they will be automatically dropped.
 
-They can be created using the `CREATE TEMP TABLE` or the `CREATE TEMPORARY TABLE` statement (see diagram below) and are part of the `pg_temp` schema. While discouraged, their names can overlap with the names of the regular database tables. In these cases, temporary tables take priority in name resolution and full qualification is required to refer to a regular table, e.g., `public.t1`.
+They can be created using the `CREATE TEMP TABLE` or the `CREATE TEMPORARY TABLE` statement (see diagram below) and are part of the `pg_temp` schema. `LOCAL` before `TEMP` or `TEMPORARY` changes nothing, as in PostgreSQL. While discouraged, their names can overlap with the names of the regular database tables. In these cases, temporary tables take priority in name resolution and full qualification is required to refer to a regular table, e.g., `public.t1`.
 
 Temporary tables reside in memory. Rows written when `memory_limit` leaves no room for them go to the directory that `temp_directory` names.
 
@@ -122,9 +122,9 @@ It is not possible to create tables using CTAS statements with constraints (prim
 | :--- | :--- | :--- |
 | `compaction_interval` | `1000` | Background compaction interval in milliseconds; `0` disables it |
 | `compaction_max_segments` | `10` | Segments merged by one background compaction |
-| `compaction_max_segments_bytes` | `5368709120` (5 GB) | Size budget of one background compaction |
-| `compaction_floor_segment_bytes` | `2097152` (2 MB) | Segments smaller than this count as equal-sized when choosing what to merge |
-| `segment_memory_max` | `268435456` (256 MB) | Committed rows, deletes and in-place updates the table holds in memory before writing them to disk; below 4 GiB |
+| `compaction_max_segments_bytes` | `5368709120` (5 GiB) | Size budget of one background compaction |
+| `compaction_floor_segment_bytes` | `2097152` (2 MiB) | Segments smaller than this count as equal-sized when choosing what to merge |
+| `segment_memory_max` | `268435456` (256 MiB) | Committed rows, deletes and in-place updates the table holds in memory before writing them to disk; below 4 GiB |
 | `row_group_size` | `122880` | Rows in a row group of the table's columns; a multiple of 2048 |
 | `block_size` | `262144` | Sets the size of the segments the table's text columns are compressed in, about twice this many bytes; a power of two from 16384 to 262144 |
 | `optimize_top_k` | — | Scorer expression enabling top-K (WAND) pruning, e.g. `'bm25(1.2, 0.75)'` |
@@ -234,6 +234,7 @@ A table can declare a sort key after the column list as `SORTED BY (column [ASC 
 -   Each key is a column of the table, listed in key order. A key that leaves out its direction or its NULL order gets the one an `ORDER BY` in the same session would use, from the `default_order` and `default_null_order` settings (see [`NULL` Order Modifier](../select/index.md#null-order-modifier)): ascending with NULLs last unless they are changed. The key keeps what it gets at `CREATE TABLE`; changing these settings later doesn't change it. The table's definition always shows both, as in `SORTED BY (service ASC NULLS LAST, ts DESC NULLS LAST)`.
 -   Rows are stored on disk in key order: when the table writes its recent rows to disk, by itself or with `VACUUM (FLUSH_TABLE)`, when a large write stores its rows as segments of their own, and when segments are merged. The most recent rows, which the table still holds in memory, are in the order they were written. Rows with equal keys are stored in no particular order.
 -   Rows close in key order are stored together, so key columns compress better, and a filter on a numeric, date or timestamp key column skips the groups of rows it cannot match (see [How `auto` chooses](../../../data/compression.md#how-auto-chooses)).
+-   A [window function](../functions/window.md) that partitions and then orders by the first key columns is fastest when the table is a single segment, as after `VACUUM (COMPACT_TABLE)`, because its rows need no sorting: with `SORTED BY (service, ts)`, such a window is `OVER (PARTITION BY service ORDER BY ts)`.
 -   A merge in key order takes at most 1024 segments: background compaction merges at most 1024 at a time. `VACUUM (COMPACT_TABLE)` still merges a table of more segments into one, in rounds: it splits the segments into groups of at most 1024, merges up to `threads` groups at once and then merges their results. Each round rewrites every row once; up to 1,048,576 segments take two rounds.
 -   An `UPDATE` that sets a key column writes the changed rows anew, as an `INSERT` does, rather than updating them in place.
 -   The key is set when the table is created, also by `CREATE TABLE ... AS SELECT`. `ALTER TABLE ... SET SORTED BY` and `RESET SORTED BY` are not supported. Renaming a key column keeps it in the key. A key column cannot be dropped or change its type: `ALTER TABLE ... DROP COLUMN` fails with `cannot drop column "<column>" because it is part of the sort key of relation "<table>"`, and `ALTER COLUMN ... TYPE` with `cannot alter column "<column>" because it is part of the sort key of relation "<table>"`.

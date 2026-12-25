@@ -29,7 +29,6 @@
 #include <absl/strings/str_replace.h>
 #include <absl/strings/str_split.h>
 #include <absl/time/clock.h>
-#include <openssl/sha.h>
 #include <unistd.h>
 
 #include <iresearch/cloud/command.hpp>
@@ -41,6 +40,7 @@
 #include <iresearch/http/client.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/node_hash_map.hpp>
+#include <iresearch/utils/crypto_hash.hpp>
 #include <vector>
 
 namespace irs::aws {
@@ -341,7 +341,8 @@ Credentials AssumeRole(const Credentials& source, std::string_view role_arn,
                                                    : host.substr(path_begin);
   host = host.substr(0, path_begin);
   const std::span<const char> piece{body};
-  const auto hash = PayloadHash({&piece, 1});
+  const auto digits = PayloadHash({&piece, 1});
+  const std::string_view hash{digits};
   const http::Header signed_headers[] = {
     {"content-type", "application/x-www-form-urlencoded; charset=utf-8"}};
   const auto signature =
@@ -389,16 +390,6 @@ Credentials Process(std::string_view command) {
   return Require(ParseCredentialsJson(result.out), "credential_process");
 }
 
-std::string Sha1(std::string_view text) {
-  uint8_t digest[SHA_DIGEST_LENGTH];
-  SHA1(reinterpret_cast<const uint8_t*>(text.data()), text.size(), digest);
-  std::string out;
-  for (const auto byte : digest) {
-    absl::StrAppendFormat(&out, "%02x", byte);
-  }
-  return out;
-}
-
 std::string SsoToken(const Files& files, std::string_view profile,
                      std::string& region, const http::Proxy& proxy) {
   const auto session = files.Get(profile, "sso_session");
@@ -424,8 +415,11 @@ std::string SsoToken(const Files& files, std::string_view profile,
     region = files.Get(profile, "sso_region");
     key = start_url;
   }
-  const auto path =
-    cloud::HomePath(absl::StrCat(".aws/sso/cache/", Sha1(key), ".json"));
+  irs::Sha1 hash;
+  hash.Update(key);
+  const auto hex = irs::ToHex(hash.Finish());
+  const auto path = cloud::HomePath(
+    absl::StrCat(".aws/sso/cache/", std::string_view{hex}, ".json"));
   auto text = cloud::ReadFile(path);
   if (!text) {
     Fail(absl::StrCat("The SSO session of the AWS profile \"", profile,

@@ -198,7 +198,7 @@ std::shared_ptr<const irs::SegmentView> AllDeleted(
 class MaskedSegment final : private irs::WrittenSegment,
                             public irs::SegmentView {
  public:
-  MaskedSegment(irs::doc_id_t docs, uint64_t every);
+  MaskedSegment(uint32_t docs, uint64_t every);
 };
 
 struct ColumnlessBase {

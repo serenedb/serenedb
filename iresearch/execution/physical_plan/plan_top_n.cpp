@@ -1,5 +1,8 @@
+#include "iresearch/common/operator/add.hpp"
 #include "iresearch/execution/operator/order/physical_top_n.hpp"
+#include "iresearch/execution/operator/aggregate/physical_hash_aggregate.hpp"
 #include "iresearch/execution/operator/join/physical_join.hpp"
+#include "iresearch/execution/operator/projection/physical_projection.hpp"
 #include "iresearch/execution/physical_plan_generator.hpp"
 #include "iresearch/planner/bound_result_modifier.hpp"
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
@@ -7,6 +10,43 @@
 #include "iresearch/planner/operator/logical_top_n.hpp"
 
 namespace duckdb {
+
+static bool TryLimitGroups(PhysicalOperator &plan, const LogicalTopN &op) {
+	auto aggregate = PhysicalHashAggregate::GetLimitable(plan);
+	idx_t limit;
+	if (!aggregate || !TryAddOperator::Operation(op.limit, op.offset, limit) || limit == 0) {
+		return false;
+	}
+	auto &data = aggregate->grouped_aggregate_data;
+	if (!GroupedAggregateData::SortKeysMatchValues(data.groups)) {
+		return false;
+	}
+	GroupLimit group_limit;
+	group_limit.limit = limit;
+	for (auto &order : op.orders) {
+		if (order.expression->GetExpressionType() != ExpressionType::BOUND_REF) {
+			return false;
+		}
+		const auto source =
+		    PhysicalHashAggregate::AggregateColumn(plan, order.expression->Cast<BoundReferenceExpression>().Index());
+		if (!source.column.IsValid() ||
+		    !GroupedAggregateData::SortKeysMatchValues(order.expression->GetReturnType())) {
+			return false;
+		}
+		group_limit.AddColumn(source.column.GetIndex(), order.type, order.null_order);
+	}
+	if (data.group_limit.FilterColumn() == group_limit.columns[0]) {
+		group_limit.filter = std::move(data.group_limit.filter);
+		group_limit.filter_column = group_limit.columns[0];
+	}
+	data.group_limit = std::move(group_limit);
+	if (data.group_limit.RanksByAggregate(data.groups.size()) ||
+	    data.group_limit.columns.size() != data.groups.size()) {
+		return false;
+	}
+	aggregate->FuseTopN(op.offset);
+	return true;
+}
 
 static std::vector<idx_t> RebaseColumns(const std::vector<ProjectionIndex> &columns, LogicalOperator &from,
                                    const LogicalOperator &to) {
@@ -58,6 +98,18 @@ PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalTopN &op) {
 	}
 	auto &plan = CreatePlan(*op.children[0]);
 	auto projections = PhysicalJoin::FillProjectionMap(plan, op.projection_map);
+	if (TryLimitGroups(plan, op)) {
+		if (op.projection_map.empty()) {
+			return plan;
+		}
+		std::vector<std::unique_ptr<Expression>> select_list;
+		for (auto column : projections) {
+			select_list.push_back(std::make_unique<BoundReferenceExpression>(plan.GetTypes()[column], column));
+		}
+		auto &projection = Make<PhysicalProjection>(op.types, std::move(select_list), op.estimated_cardinality);
+		projection.children.push_back(plan);
+		return projection;
+	}
 	auto &top_n =
 	    Make<PhysicalTopN>(op.types, std::move(op.orders), NumericCast<idx_t>(op.limit), NumericCast<idx_t>(op.offset),
 	                       std::move(op.dynamic_filter), op.estimated_cardinality, std::move(projections));

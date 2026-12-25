@@ -30,7 +30,6 @@
 #include <iresearch/common/memory_file_system.hpp>
 #include <iresearch/main/database.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
-#include <iresearch/storage/buffer_manager.hpp>
 #include <iterator>
 #include <optional>
 #include <span>
@@ -102,28 +101,28 @@ class RemapItem final : public MergeItem {
 
   bool Step() final {
     const auto& reader = *_input.reader;
+    const auto docs = reader.Docs();
     auto& id_map = _input.remap.id_map;
-    if (id_map.empty()) {
-      id_map.resize(reader.Docs() + doc_limits::min(), doc_limits::eof());
+    if (id_map.size() != docs) {
+      id_map.resize(docs, doc_limits::kEOF);
       return true;
     }
     auto mask = MakeGenericDocsMask(reader);
-    const auto end = static_cast<doc_id_t>(
-      std::min<uint64_t>(LiveEnd(reader), _first + kMergeStepRows));
+    const uint32_t end = std::min<uint64_t>(docs, _first + kMergeStepRows);
     VisitLive(mask, _first, end,
-              [&](doc_id_t window, std::span<const uint32_t> live) {
+              [&](uint32_t window, std::span<const uint32_t> live) {
                 auto* IRS_RESTRICT out = id_map.data() + window;
                 for (const auto doc : live) {
                   out[doc] = _next++;
                 }
               });
     _first = end;
-    return _first != LiveEnd(reader);
+    return _first != docs;
   }
 
  private:
   MergeInput& _input;
-  doc_id_t _first = doc_limits::min();
+  uint32_t _first = 0;
   doc_id_t _next;
 };
 
@@ -159,11 +158,7 @@ std::vector<uint64_t> PlanRowGroups(
       const auto first = groups[i];
       const auto end = i + 1 != groups.size() ? groups[i + 1] : docs;
       const auto live =
-        end - first -
-        (deleted ? deleted->CountInRange(
-                     static_cast<doc_id_t>(first + doc_limits::min()),
-                     static_cast<doc_id_t>(end + doc_limits::min()))
-                 : 0);
+        end - first - (deleted ? deleted->CountInRange(first, end) : 0);
       if (live == end - first) {
         encode(out);
         starts.push_back(out);
@@ -255,7 +250,7 @@ std::vector<MergeSource> MergeSources(const MergeDocMap& inputs) {
     sources.push_back(MergeSource{
       .reader = input.reader,
       .col_reader = &input.reader->Base().Reader(),
-      .alive_count = static_cast<uint64_t>(input.reader->LiveDocs()),
+      .alive_count = input.reader->LiveDocs(),
       .remap = &input.remap,
     });
   }
@@ -271,8 +266,6 @@ MergePlan::MergePlan(std::shared_ptr<const SegmentDirectory> directory,
     _doc_map{doc_map},
     _scorer{options.scorer},
     _db{_directory->Db()},
-    _cache{_db.GetObjectCache().GetMaxMemory(),
-           duckdb::BufferManager::GetBufferManager(_db).GetBufferPool()},
     _field_options{options.field_options},
     _serial{options.workers
               ? std::nullopt
@@ -734,11 +727,12 @@ std::unique_ptr<MergeUnitItem> MergePlan::StartSetupUnit(size_t threads) {
   for (const auto& input : _doc_map) {
     live_docs += input.reader->LiveDocs();
   }
-  if (live_docs > kMergeDocsMax) {
+  if (live_docs > doc_limits::kMaxDocs) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
       ERR_MSG("cannot merge ", _doc_map.size(), " segments: their ", live_docs,
-              " live documents exceed the segment limit of ", kMergeDocsMax));
+              " live documents exceed the segment limit of ",
+              doc_limits::kMaxDocs));
   }
   if (_key_order && _doc_map.size() > kSortedMergeInputsMax) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
@@ -762,7 +756,7 @@ std::unique_ptr<MergeUnitItem> MergePlan::StartSetupUnit(size_t threads) {
 }
 
 void MergePlan::FinishSetup(uint64_t live_docs) {
-  _docs = static_cast<doc_id_t>(live_docs);
+  _docs = live_docs;
   _sources = MergeSources(_doc_map);
   PlanPrep(live_docs);
   _stage = MergeStage::Prep;
@@ -800,11 +794,11 @@ void MergePlan::PlanPrep(uint64_t live_docs) {
       ++phase;
     }
   } else {
-    doc_id_t base = doc_limits::min();
+    uint32_t base = 0;
     for (size_t i = 0; i != _doc_map.size(); ++i) {
       auto& input = _doc_map[i];
       input.remap.base_id = base;
-      base += static_cast<doc_id_t>(input.reader->LiveDocs());
+      base += input.reader->LiveDocs();
       if (input.reader->HasDeletes()) {
         _remapped.push_back(i);
       }

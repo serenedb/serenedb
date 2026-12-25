@@ -7,9 +7,12 @@ target_sources(
         conjunction_acceptor.cpp
         cpu_features.cpp
         crash_handler.cpp
-        hmac.cpp
+        crypto_hash.cpp
+        fsst.cpp
+        fsst12.cpp
         huge_page_allocator.cpp
         index_utils.cpp
+        jaro_winkler.cpp
         number_of_cores.cpp
         levenshtein_default_pdp.cpp
         levenshtein_utils.cpp
@@ -23,6 +26,8 @@ target_sources(
         registry.cpp
         remap_executable.cpp
         startup.cpp
+        utf8_grapheme.cpp
+        utf8_utils.cpp
         wildcard_utils.cpp
 )
 set_source_files_properties(

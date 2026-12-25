@@ -32,6 +32,8 @@ struct UnicodeSpace {
 	idx_t bytes;
 };
 
+enum class QueryCompleteness : uint8_t { Complete, Incomplete, Unterminated };
+
 //! The parser is responsible for parsing the query and converting it into a set
 //! of parsed statements. The parsed statements can then be converted into a
 //! plan and executed.
@@ -43,7 +45,6 @@ public:
 	explicit Parser(ClientContext &context, IdentifierCaseMode identifier_case_mode);
 	//! Explicit standalone configuration, without a client context.
 	explicit Parser(const ParserOptions &options);
-	Parser(Parser &&other) noexcept;
 	//! Built-in semantics and shared built-in grammar, independent of any connection.
 	static Parser GetBuiltinParser();
 	~Parser();
@@ -58,14 +59,14 @@ public:
 	//! variable.
 	void ParseQuery(std::string_view query);
 
-	//! Parse a single TopLevelStatement from an already-tokenized stream. On success advances
-	//! `token_iterator` past the consumed tokens and returns
-	//! the SQLStatement. Returns nullptr at end-of-input or when the matched TLS was a
-	//! separator-only run (no statement). Throws ParserException on syntax error.
-	//!
-	//! Does NOT populate `stmt->query` — the caller owns the source string and can slice it
-	//! using `stmt->stmt_location` if needed.
-	DUCKDB_API std::unique_ptr<SQLStatement> ParseTopLevelStatement(TokenIterator &token_iterator);
+	DUCKDB_API std::unique_ptr<SQLStatement> ParseNextStatement(TokenIterator &token_iterator, std::string_view query,
+	                                                            idx_t &next_statement_offset);
+
+	void SetOptions(const ParserOptions &options_p) {
+		options = options_p;
+	}
+
+	QueryCompleteness CheckCompleteness(std::string_view query);
 
 	//! Tokenize a query, returning the raw tokens together with their locations
 	static std::vector<SimplifiedToken> Tokenize(std::string_view query);

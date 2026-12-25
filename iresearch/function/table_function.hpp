@@ -90,11 +90,11 @@ public:
 		return 1;
 	}
 
-	virtual bool ResetForReuse(ClientContext &context) {
+	bool ResetForReuse(ClientContext &context) {
 		return false;
 	}
 
-	virtual bool ResetLocalStateForReuse(ExecutionContext &context, LocalTableFunctionState &local_state) {
+	bool ResetLocalStateForReuse(ExecutionContext &context, LocalTableFunctionState &local_state) {
 		return false;
 	}
 

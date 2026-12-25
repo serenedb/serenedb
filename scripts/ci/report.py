@@ -200,8 +200,7 @@ def build_report(metas, rows, needs, run_url, coverage=(), subject="", whole_cov
                       *(uncovered_row(d) for d in uncovered[:COVERAGE_ROWS])]
             if len(uncovered) > COVERAGE_ROWS:
                 lines.append(f"\n... and {len(uncovered) - COVERAGE_ROWS} more in the "
-                             "`coverage.json` of the `coverage-dev-linux-amd64` artifact, or of "
-                             "`results-dev-linux-amd64` when dev ran one shard")
+                             "`coverage.json` of the `coverage-dev-linux-amd64` artifact")
             lines += ["", "</details>"]
     if whole_coverage:
         lines += ["", whole_coverage.rstrip()]
@@ -256,7 +255,8 @@ def run_options(inputs):
     only = inputs.get("LOCATION") == "bench-only"
     if bench or only:
         names = "" if not bench or bench is True or bench == "all" else f" {bench}"
-        opts.append(f"benchmarks{names}" + (" large" if config.get("BENCH_SCALE") == "large" else "")
+        scale = config.get("BENCH_SCALE") or ""
+        opts.append(f"benchmarks{names}" + (f" {scale}" if scale not in ("", "ci") else "")
                     + (" only" if only else ""))
     return ", ".join(opts) or "default"
 
@@ -316,7 +316,7 @@ def main():
     whole = Path(args.whole_coverage) if args.whole_coverage else None
     bench = load_bench(args.results)
     body, summary = build_report(metas, rows, needs, run_url,
-                                 load_coverage(args.coverage, args.results),
+                                 load_coverage(args.coverage),
                                  " · ".join(s for s in (sha and f"`{sha}`", options) if s),
                                  whole.read_text() if whole and whole.is_file() else "", bench)
     if args.bench_warnings:

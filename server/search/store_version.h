@@ -59,7 +59,7 @@ struct StoreEntry {
     return {*segment, deleted.get(), patches.get(), first};
   }
   uint64_t Id() const noexcept { return segment->Id(); }
-  irs::doc_id_t Docs() const noexcept { return segment->Docs(); }
+  uint32_t Docs() const noexcept { return segment->Docs(); }
   bool Piece() const noexcept { return piece; }
 
   std::shared_ptr<const irs::Segment> segment;

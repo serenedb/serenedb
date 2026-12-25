@@ -80,7 +80,9 @@ What lives in a server's catalog or session needs a server: the `pg_catalog` and
 
 ## Safe mode
 
-`--safe`, or `.safe_mode` inside a session, turns off everything that reaches outside the engine: file and network access from SQL (reading and writing files, `COPY`, remote URLs), the dot commands `.shell`, `.system`, `.read`, `.import`, `.output`, `.once`, `.cd` and `.log`, and the backslash commands `\i`, `\o`, `\g` with a file and `\copy`. It also locks the configuration for the rest of the session. The built-in documentation keeps working, since it is part of the binary, so `serenedb shell --safe -c ".docs <topic>"` gives a script or an agent the docs and nothing else.
+`--safe`, or `.safe_mode` inside a session, turns off everything that reaches outside the engine: file and network access from SQL (reading and writing files, `COPY`, remote URLs), the dot commands `.shell`, `.system`, `.edit`, `.read`, `.import`, `.output`, `.once`, `.cd` and `.log`, `!` commands, and the backslash commands `\e`, `\i`, `\o`, `\g` with a file and `\copy`. It also locks the configuration for the rest of the session. The built-in documentation keeps working, since it is part of the binary, so `serenedb shell --safe -c ".docs <topic>"` gives a script or an agent the docs and nothing else.
+
+Safe mode prints results directly to the terminal, even if a pager was enabled earlier or set through `SDB_PAGER` or `PAGER`. The shell refuses `.pager <command>` in safe mode.
 
 To let a session read and write a few locations only, allow them first and switch safe mode on afterwards:
 
@@ -175,16 +177,16 @@ SereneDB documentation
 Use .docs <section> to browse and .docs <name> to look up an object.
 Ask anything else, like .docs how do I highlight matches, to search every page.
 
-1. benchmarks (2)
-   .docs benchmarks
+1. analytics (87)
+   .docs analytics
 
-2. clients (31)
-   .docs clients
+2. data (276)
+   .docs data
 
 ...
 
-15. sql (1995)
-    .docs sql
+9. search (196)
+   .docs search
 
 Open one with .docs <number>.
 ```
@@ -198,19 +200,19 @@ The argument decides what happens:
 | Argument           | Example                        | Result                                                     |
 | :----------------- | :----------------------------- | :--------------------------------------------------------- |
 | none or `?`        | `.docs`                        | List the top-level sections                                |
-| a section          | `.docs cookbook`               | List its pages and subsections                             |
+| a section          | `.docs search`                 | List its pages and subsections                             |
 | an object name     | `.docs BM25`                   | Render the object, or list the matches when there are several |
 | a call             | `.docs date_trunc('day', ts)`  | The same as its name                                       |
 | a number           | `.docs 2`                      | Open that item of the last numbered list                   |
-| a page path        | `.docs sql/indexes/index.md`   | Render the page                                            |
-| a heading path     | `.docs sql/indexes/index.md#Indexes#Index_Types` | Render that section                       |
-| a docs link        | `.docs https://serenedb.com/docs/sql/indexes` | Render the page it points at                |
+| a page path        | `.docs search/inverted-index.md` | Render the page                                            |
+| a heading path     | `.docs search/inverted-index.md#Index_types_and_CREATE_INDEX#Index_Types` | Render that section  |
+| a docs link        | `.docs https://serenedb.com/docs/search/inverted-index` | Render the page it points at                |
 | anything else      | `.docs how do I highlight matches` | Search every page and list the best matches            |
 | `--all NAME`       | `.docs --all date_trunc`       | Render every match in one pass                             |
 | `--kind KIND NAME` | `.docs --kind type uuid`       | Only the objects of that kind                              |
 | `--kind KIND`      | `.docs --kind setting`         | List every object of that kind                             |
 | `--search QUERY`   | `.docs --search bm25`          | Search even when the query is also a name                  |
-| `--list PREFIX`    | `.docs --list sql/functions/`  | Print matching paths, one per line                         |
+| `--list PREFIX`    | `.docs --list reference/sql/functions/`  | Print matching paths, one per line                         |
 
 The old path or docs link of a page that moved opens the page, and its header shows the current path.
 
@@ -267,23 +269,23 @@ Rendering a page ends with a `Sections` footer listing its immediate subsections
 number and as pasteable commands:
 
 ```sh
-serenedb shell -c ".docs sql/indexes/index.md"
+serenedb shell -c ".docs search/inverted-index.md"
 ```
 
 ```text
-path: sql/indexes/index.md#Indexes
+path: search/inverted-index.md#Index_types_and_CREATE_INDEX
 
-# Indexes
+# Index types and CREATE INDEX
 ...
 
 Sections
 
 1. CREATE INDEX and DROP INDEX
-   .docs sql/indexes/index.md#Indexes#CREATE_INDEX_and_DROP_INDEX
+   .docs search/inverted-index.md#Index_types_and_CREATE_INDEX#CREATE_INDEX_and_DROP_INDEX
 2. Index Types
-   .docs sql/indexes/index.md#Indexes#Index_Types
+   .docs search/inverted-index.md#Index_types_and_CREATE_INDEX#Index_Types
 3. Persistence
-   .docs sql/indexes/index.md#Indexes#Persistence
+   .docs search/inverted-index.md#Index_types_and_CREATE_INDEX#Persistence
 ```
 
 Links are numbered the same way. A link's label carries its number and a `Links` footer
@@ -345,6 +347,8 @@ Every command is also an object of kind `command` in the
 [object catalog](../sql/functions/docs.md#the-object-catalog), so `.docs .timer` shows
 one and `.docs --kind command` lists them all.
 
+`.shell` and `.system` hand the rest of the line to the system shell as typed, with its quotes, variables, pipes and redirects. `!` at the start of a line is short for them, as in `!ls *.csv | head`. When the command fails, its exit code is printed.
+
 | Command | Arguments | Description |
 | :--- | :--- | :--- |
 | `.about` | | Show information about SereneDB. |
@@ -396,11 +400,11 @@ one and `.docs --kind command` lists them all.
 | `.safe_mode` | | Enable [safe mode](#safe-mode) for the rest of the session. |
 | `.schema` | `?PATTERN?` | Show the `CREATE` statements matching `PATTERN`. |
 | `.separator` | `COL ?ROW?` | Change the column and row separators. |
-| `.shell` | `CMD ARGS...` | Run `CMD ARGS...` in a system shell. |
+| `.shell` | `CMD ARGS...` | Run `CMD ARGS...` in a system shell, the same as `!CMD ARGS...`. |
 | `.show` | | Show the current values of the shell settings. |
 | `.singleline` | | Render in single-line mode. |
 | `.startup_text` | `none\|version\|all` | Choose the text shown at start-up. Set it as the first line of `~/.sdbrc`. |
-| `.system` | `CMD ARGS...` | Run `CMD ARGS...` in a system shell. |
+| `.system` | `CMD ARGS...` | Run `CMD ARGS...` in a system shell, the same as `!CMD ARGS...`. |
 | `.tables` | `?TABLE?` | List the tables whose names match the `LIKE` pattern `TABLE`. |
 | `.thousand_sep` | `SEP` | Set the thousands separator used to render numbers in `duckbox` mode. |
 | `.timer` | `on\|off` | Turn the SQL timer on or off. |

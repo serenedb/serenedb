@@ -1,7 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/2105
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 # description: Merging a string update over a NULL base row read from DICT_FSST storage
@@ -9,7 +5,7 @@ control substitution on
 # rows 0 and 2 are NULL
 # the rest are low-cardinality strings so DICT_FSST is used
 statement ok
-create table t as select case when i = 0 or i = 2 then NULL else 'value_' || (i % 50) end s from range(5000) t(i)
+create table t as select case when i = 0 or i = 2 then NULL else 'value_' || (i % 50) end s from (select unnest(range(5000)) as i) t
 
 statement ok
 checkpoint
@@ -41,6 +37,7 @@ COMMIT
 query
 select s from t where rowid < 3 order by rowid
 ----
+s
 merge_value
 seedseedseed
 NULL
@@ -48,4 +45,5 @@ NULL
 query
 select count(*), count(s) from t
 ----
+count	count
 5000	4999

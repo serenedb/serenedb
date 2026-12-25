@@ -178,15 +178,7 @@ static void SetupFilterPushdown(LogicalSpatialJoin &join) {
 	}
 
 	// Reuse the core traversal to find the LogicalGet(s) the probe column maps to (through projections, filters, etc.)
-	std::vector<JoinFilterPushdownColumn> columns;
-	JoinFilterPushdownColumn column;
-	column.probe_column_index = probe_binding;
-	columns.push_back(column);
-
-	std::vector<PushdownFilterTarget> targets;
-	JoinFilterPushdownOptimizer::GetPushdownFilterTargets(*join.children[0], std::move(columns), targets);
-
-	for (auto &target : targets) {
+	for (auto &target : JoinFilterPushdownOptimizer::GetPushdownFilterTargets(*join.children[0], probe_binding)) {
 		auto &get = target.get;
 		for (auto &col : target.columns) {
 			// The geometry zonemap pruning only applies to GEOMETRY columns

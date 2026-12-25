@@ -385,8 +385,8 @@ n
 
 query
 SELECT count(*) > 0 AS terminated FROM pg_stat_activity
-WHERE datname IN ('ednr_tdb', 'ednr_billing', 'ednr_crm', 'ednr_vault', 'ednr_hid', 'ednr_reports')
-  AND pg_terminate_backend(pid);
+WHERE CASE WHEN datname IN ('ednr_tdb', 'ednr_billing', 'ednr_crm', 'ednr_vault', 'ednr_hid', 'ednr_reports')
+  THEN pg_terminate_backend(pid) ELSE false END;
 ----
 terminated
 t

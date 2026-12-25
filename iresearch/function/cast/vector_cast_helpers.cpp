@@ -262,8 +262,14 @@ bool VectorStringToStruct::SplitStruct(const string_t &input, std::vector<Vector
 		    if (IsNull(buf, start, end)) {
 			    return false;
 		    }
-		    named = names.Find(HandleString<false>(temp_vec, buf, start, end));
-		    return named.IsValid();
+		    const auto name = HandleString<false>(temp_vec, buf, start, end);
+		    const auto field = names.exact.find(name);
+		    if (field == names.exact.end()) [[unlikely]] {
+			    named = names.FindFolded(name);
+			    return named.IsValid();
+		    }
+		    named = field->second;
+		    return true;
 	    },
 	    [&](std::string_view value) {
 		    idx_t child_idx;

@@ -374,16 +374,9 @@ struct VectorStringToArray {
 	                                       const SelectionVector *sel);
 };
 
-class StructFieldNames {
-public:
+struct StructFieldNames {
 	explicit StructFieldNames(const LogicalType &type);
 
-	optional_idx Find(const string_t &name) const {
-		const auto same = exact.find(name);
-		return same != exact.end() ? optional_idx(same->second) : FindFolded(name);
-	}
-
-private:
 	optional_idx FindFolded(const string_t &name) const;
 
 	string_map_t<idx_t> exact;

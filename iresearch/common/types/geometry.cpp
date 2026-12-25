@@ -8,6 +8,7 @@
 #include "iresearch/common/types/geometry.hpp"
 #include "iresearch/common/types/string_type.hpp"
 #include "iresearch/common/types/vector.hpp"
+#include "iresearch/common/number_text.hpp"
 #include "iresearch/common/stack_depth.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/vector_operations/unary_executor.hpp"
@@ -15,7 +16,6 @@
 #include "iresearch/utils/shared.hpp"
 #include "iresearch/utils/utf8_utils.hpp"
 #include "fast_float/fast_float.h"
-#include "fmt/compile.h"
 
 #include <absl/base/internal/endian.h>
 #include <absl/strings/ascii.h>
@@ -91,7 +91,7 @@ public:
 		*out++ = c;
 	}
 	void Write(double value) {
-		out = duckdb_fmt::format_to(out, FMT_COMPILE("{}"), value);
+		out = NumberText::WriteFloat<NumberText::DuckDB>(value, out);
 	}
 	char *End() const {
 		return out;

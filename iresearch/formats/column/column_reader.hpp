@@ -155,6 +155,7 @@ class ColumnReader {
     std::unique_ptr<VariantScanState> variant;
     size_t opened_block = std::numeric_limits<size_t>::max();
     double read_share = 0;
+    double prefix_row_bytes = 0;
     size_t advised_end = 0;
     std::optional<ScanColumn> projected;
     duckdb::SelectionVector sel;
@@ -474,9 +475,7 @@ class ColumnReader {
     return m.codec->Functions(column.ForBlock(m.statistics).Output());
   }
   void Readahead(size_t block, ReadContext& ctx, ScanState* s) const noexcept;
-  void PrefetchPrefix(size_t block, ScanState& s) const noexcept;
-  uint64_t MeasurePrefix(const duckdb::InputFile& file, size_t block,
-                         const ScanState& s) const noexcept;
+  void PrefetchPrefix(ScanState& s) const;
   uint64_t AheadBytes(size_t block, const ScanState& s) const noexcept;
   bool ReadsPrefix(size_t block, const ScanState& s) const noexcept;
   bool ReadsShared(size_t block, const ScanState& s) const noexcept {
@@ -534,7 +533,6 @@ class ColumnReader {
 
   field_id _id;
   std::unique_ptr<std::atomic<bool>[]> _touched;
-  mutable std::atomic<uint64_t> _prefix_row_bytes{0};
   std::span<const ColumnBlockMeta> _segments;
   std::vector<uint64_t> _offsets;
   uint8_t _compression_level = 0;

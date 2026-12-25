@@ -25,6 +25,7 @@
 #include <algorithm>
 #include <atomic>
 #include <bit>
+#include <cmath>
 #include <functional>
 #include <iresearch/common/page_residency.hpp>
 #include <iresearch/common/type_visitor.hpp>
@@ -69,7 +70,6 @@ using enum duckdb::CompressionType;
 
 constexpr uint64_t kTrustedRunBytes = 256 * duckdb::PageResidency::PAGE_SIZE;
 constexpr size_t kBlocksAhead = 32;
-constexpr uint32_t kPrefixRowBits = 16;
 
 bool BytesInMemory(const duckdb::InputFile& file, uint64_t offset,
                    uint64_t size) noexcept {
@@ -382,21 +382,15 @@ void ColumnReader::Readahead(size_t block, ReadContext& ctx,
     }
     return;
   }
-  const bool measure =
-    _prefix_row_bytes.load(std::memory_order_relaxed) == 0 &&
-    ReadsPrefix(block, *s) &&
-    BytesInMemory(
-      *file, first.file_offset,
-      std::min<uint64_t>(first.byte_size, duckdb::PageResidency::PAGE_SIZE));
-  const auto first_bytes =
-    measure ? MeasurePrefix(*file, block, *s) : AheadBytes(block, *s);
   const bool sequential = block != 0 && s->opened_block + 1 == block;
-  if (block < s->advised_end || first_bytes == 0) {
-    if (first_bytes != first.byte_size) {
-      file->Hint(first.file_offset, first_bytes);
-    }
+  if (block < s->advised_end || first.byte_size == 0) {
     return;
   }
+  if (s->prefix_row_bytes == 0 && file->IsPaged() && ReadsPrefix(block, *s)) {
+    file->Hint(first.file_offset, 1);
+    return;
+  }
+  const auto first_bytes = AheadBytes(block, *s);
   if (first_bytes <= kTrustedRunBytes &&
       file->Warm(first.file_offset, first_bytes) == first_bytes) {
     auto end = block + 1;
@@ -447,7 +441,7 @@ void ColumnReader::Readahead(size_t block, ReadContext& ctx,
   auto shared = std::numeric_limits<uint64_t>::max();
   auto b = block;
   do {
-    const auto bytes = b == block ? first_bytes : AheadBytes(b, *s);
+    const auto bytes = AheadBytes(b, *s);
     const bool reads_shared = ReadsShared(b, *s);
     const auto& m = _segments[b++];
     if (reads_shared && m.shared_offset != shared) {
@@ -474,38 +468,18 @@ void ColumnReader::Readahead(size_t block, ReadContext& ctx,
   s->advised_end = b;
 }
 
-uint64_t ColumnReader::MeasurePrefix(const duckdb::InputFile& file,
-                                     size_t block,
-                                     const ScanState& s) const noexcept {
-  const auto& m = _segments[block];
-  if (m.byte_size == 0 || !file.IsPaged() || !ReadsPrefix(block, s)) {
-    return m.byte_size;
-  }
-  const auto bytes = Functions(block, s.column)
-                       .prefix_bytes(file.Data() + m.file_offset, m.byte_size);
-  if (bytes != m.byte_size) {
-    const auto rows = std::max<uint64_t>(1, m.tuple_count);
-    const auto measured =
-      std::max<uint64_t>(1, ((bytes << kPrefixRowBits) + rows - 1) / rows);
-    auto known = _prefix_row_bytes.load(std::memory_order_relaxed);
-    while (known < measured && !_prefix_row_bytes.compare_exchange_weak(
-                                 known, measured, std::memory_order_relaxed)) {
-    }
-  }
-  return bytes;
-}
-
-void ColumnReader::PrefetchPrefix(size_t block, ScanState& s) const noexcept {
+void ColumnReader::PrefetchPrefix(ScanState& s) const {
   const auto* file = s.ctx->File();
-  if (s.ctx->RandomAccess() || !file) {
+  if (s.ctx->RandomAccess() || !file || !file->IsPaged() ||
+      !ReadsPrefix(s.window.block, s)) {
     return;
   }
-  const auto& m = _segments[block];
-  const auto bytes = MeasurePrefix(*file, block, s);
-  if (bytes != 0 && bytes != m.byte_size &&
-      !BytesInMemory(*file, m.file_offset + bytes - 1, 1)) {
-    file->Prefetch(m.file_offset, bytes);
-  }
+  const auto& m = _segments[s.window.block];
+  const auto& segment = *s.segments.back();
+  const auto bytes =
+    segment.function.prefix_bytes(segment.Pin().Ptr(), m.byte_size);
+  s.prefix_row_bytes = static_cast<double>(bytes) / m.tuple_count;
+  file->Hint(m.file_offset, bytes);
 }
 
 bool ColumnReader::ReadsPrefix(size_t block,
@@ -517,13 +491,12 @@ bool ColumnReader::ReadsPrefix(size_t block,
 uint64_t ColumnReader::AheadBytes(size_t block,
                                   const ScanState& s) const noexcept {
   const auto& m = _segments[block];
-  const auto row_bytes = _prefix_row_bytes.load(std::memory_order_relaxed);
-  if (row_bytes == 0 || !ReadsPrefix(block, s)) {
+  if (s.prefix_row_bytes == 0 || !ReadsPrefix(block, s)) {
     return m.byte_size;
   }
-  constexpr uint64_t kRoundUp = (uint64_t{1} << kPrefixRowBits) - 1;
-  return std::min<uint64_t>(
-    m.byte_size, (m.tuple_count * row_bytes + kRoundUp) >> kPrefixRowBits);
+  return std::min(
+    m.byte_size,
+    static_cast<uint64_t>(std::ceil(m.tuple_count * s.prefix_row_bytes)));
 }
 
 ColumnReader::ScanState ColumnReader::InitScan(
@@ -597,6 +570,7 @@ void ColumnReader::OpenScanSegment(ScanState& s) const {
   }
   auto& segment =
     *s.segments.emplace_back(Open(s.window.block, *s.ctx, s.column, &s));
+  PrefetchPrefix(s);
   ShareState(s, segment);
   s.opened_block = s.window.block;
   s.st.scan_state = segment.function.init_scan(segment);
@@ -605,7 +579,6 @@ void ColumnReader::OpenScanSegment(ScanState& s) const {
       static_cast<uint64_t>(share * segment.count);
   }
   s.st.internal_index = 0;
-  PrefetchPrefix(s.window.block, s);
 }
 
 void ColumnReader::BeginScanVector(ScanState& s) const {

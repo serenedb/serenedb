@@ -3131,7 +3131,6 @@ TEST_F(ColumnReaderTest, LengthScansReadTheBlocksUpToTheirStrings) {
     constexpr uint64_t kPage = duckdb::PageResidency::PAGE_SIZE;
     const auto* base = r.File()->Data();
     std::vector<uint64_t> string_pages;
-    uint64_t first_strings = 0;
     uint64_t strings = 0;
     for (const auto& b : blocks) {
       ASSERT_EQ(b.codec->type, codec);
@@ -3149,8 +3148,9 @@ TEST_F(ColumnReaderTest, LengthScansReadTheBlocksUpToTheirStrings) {
                 h.off_symtab);
       const auto first = (b.file_offset + h.off_symtab + kPage - 1) / kPage;
       const auto end = b.file_offset + b.byte_size;
-      (string_pages.empty() ? first_strings : strings) +=
-        end > first * kPage ? end - first * kPage : 0;
+      if (!string_pages.empty() && end > first * kPage) {
+        strings += end - first * kPage;
+      }
       string_pages.push_back(first);
     }
     const auto resident_in = [&](size_t from, size_t to) {
@@ -3220,10 +3220,11 @@ TEST_F(ColumnReaderTest, LengthScansReadTheBlocksUpToTheirStrings) {
     EXPECT_EQ(nonempty(STANDARD_VECTOR_SIZE),
               STANDARD_VECTOR_SIZE - (STANDARD_VECTOR_SIZE + 12) / 13);
     EXPECT_EQ(mapping.faults, 0);
+    EXPECT_EQ(resident_in(0, blocks.size()), 0);
     ASSERT_NO_FATAL_FAILURE(mapping.KeepUntil(0));
     EXPECT_EQ(nonempty(kRows), kRows - (kRows + 12) / 13);
     EXPECT_LT(resident() * 4, strings);
-    EXPECT_LT(resident_in(0, 1) * 4, first_strings);
+    EXPECT_EQ(resident_in(0, 1), 0);
     ASSERT_NO_FATAL_FAILURE(mapping.KeepUntil(0));
     const ScanColumn start{ColumnOutput::Substring, {.skip = 0, .take = 30}};
     EXPECT_EQ(nonempty(kRows, start), kRows - (kRows + 12) / 13);

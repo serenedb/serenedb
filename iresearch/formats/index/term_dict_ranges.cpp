@@ -378,7 +378,10 @@ void RangeWriter::Release(size_t level) {
   range.holding = false;
   auto& posting = range.held;
   if (posting.join) {
-    absl::c_sort(posting.docs);
+    // Keys that grow with the documents, such as times, are in order already.
+    if (!absl::c_is_sorted(posting.docs)) {
+      absl::c_sort(posting.docs);
+    }
     posting.docs.erase(std::ranges::unique(posting.docs).begin(),
                        posting.docs.end());
     PostingRecord record;

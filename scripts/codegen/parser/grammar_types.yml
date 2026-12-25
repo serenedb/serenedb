@@ -1137,6 +1137,7 @@ String:
     - NotSimilarToOp
     - QualifiedOperator
     - QualifiedOperatorContents
+    - AnyAllOperatorName
     - QuestionMarkOperator
     - OtherOperator
     - ColIdDot

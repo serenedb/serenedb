@@ -3,6 +3,7 @@ target_sources(
     PRIVATE
         application_exit.cpp
         attributes.cpp
+        cgroup.cpp
         compression.cpp
         conjunction_acceptor.cpp
         cpu_features.cpp
@@ -20,6 +21,7 @@ target_sources(
         log_flags.cpp
         parallel_for.cpp
         pg/error_mapping.cpp
+        read_file.cpp
         regexp_acceptor.cpp
         regexp_ngram.cpp
         regexp_utils.cpp

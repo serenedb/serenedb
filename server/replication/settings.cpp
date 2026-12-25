@@ -24,8 +24,8 @@
 #include <iresearch/main/config.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/runtime/runtime.hpp>
+#include <iresearch/utils/number_of_cores.hpp>
 #include <string_view>
-#include <thread>
 
 #include "query/config.h"
 #include "query/config_variable_names.h"
@@ -61,7 +61,7 @@ uint32_t MaxSyncWorkersPerSubscription() {
 }
 
 uint32_t DefaultMaxLogicalReplicationWorkers() {
-  const uint64_t threads = std::max(std::thread::hardware_concurrency(), 1U);
+  const uint64_t threads = irs::CountLogicalCores();
   const uint64_t spare = duckdb::TaskScheduler::MAX_WORKERS > threads
                            ? duckdb::TaskScheduler::MAX_WORKERS - threads
                            : 0;

@@ -16,11 +16,11 @@
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 #include "iresearch/main/config.hpp"
 #include "iresearch/main/settings.hpp"
-#include "iresearch/common/bswap.hpp"
 #include "iresearch/function/create_sort_key.hpp"
 #include "iresearch/planner/expression_binder.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/base/internal/endian.h>
 #include <absl/strings/ascii.h>
 
 #include <span>
@@ -116,8 +116,7 @@ std::unique_ptr<FunctionData> ListSortBindData::Deserialize(Deserializer &deseri
 	                                   std::move(sort_key), std::move(default_collation));
 }
 
-ListSortBindData::~ListSortBindData() {
-}
+ListSortBindData::~ListSortBindData() = default;
 
 struct ListSortEntry {
 	static constexpr idx_t PREFIX_SIZE = 2 * sizeof(uint64_t);
@@ -127,8 +126,8 @@ struct ListSortEntry {
 	    : length(UnsafeNumericCast<uint32_t>(key.GetSize())), index(index_p) {
 		data_t prefix[PREFIX_SIZE] = {};
 		memcpy(prefix, key.GetData(), std::min<idx_t>(length, PREFIX_SIZE));
-		high = BSwapIfLE(Load<uint64_t>(prefix));
-		low = BSwapIfLE(Load<uint64_t>(prefix + sizeof(uint64_t)));
+		high = absl::big_endian::Load64(prefix);
+		low = absl::big_endian::Load64(prefix + sizeof(uint64_t));
 	}
 
 	uint64_t high;

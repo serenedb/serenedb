@@ -26,6 +26,7 @@
 #include <absl/strings/str_join.h>
 #include <absl/strings/str_split.h>
 #include <algorithm>
+#include <bit>
 #include <cctype>
 #include <cstdint>
 #include <memory>
@@ -42,18 +43,6 @@ uint8_t StringUtil::GetHexValue(char c) {
 		throw InvalidInputException("Invalid input for hex digit: %s", std::string_view(&c, 1));
 	}
 	return static_cast<uint8_t>(absl::HexDigitValue(c));
-}
-
-bool StringUtil::Equals(std::string_view s1, const char *s2) {
-	if (!s2) {
-		return false;
-	}
-	for (size_t i = 0; i < s1.size(); i++) {
-		if (s1[i] != s2[i] || s2[i] == '\0') {
-			return false;
-		}
-	}
-	return s2[s1.size()] == '\0';
 }
 
 idx_t StringUtil::ToUnsigned(std::string_view str) {
@@ -327,7 +316,7 @@ std::string StringUtil::TryParseFormattedBytes(const std::string &arg, idx_t &re
 	}
 
 	// Make sure the result is not greater than `idx_t` max value
-	constexpr double max_value = static_cast<double>(NumericLimits<idx_t>::Maximum());
+	constexpr double max_value = static_cast<double>(std::numeric_limits<idx_t>::max());
 	const double double_multiplier = static_cast<double>(multiplier);
 
 	// double(idx_max) rounds up to 2^64, so the product itself has to be strictly below it

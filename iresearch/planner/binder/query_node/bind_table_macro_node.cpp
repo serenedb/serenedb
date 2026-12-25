@@ -6,7 +6,6 @@
 #include "iresearch/parser/parsed_expression_iterator.hpp"
 #include "iresearch/planner/expression_binder.hpp"
 #include "iresearch/common/string_util.hpp"
-#include "iresearch/common/limits.hpp"
 #include "iresearch/main/config.hpp"
 #include "iresearch/parser/expression/columnref_expression.hpp"
 #include "iresearch/parser/expression/cast_expression.hpp"

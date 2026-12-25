@@ -621,9 +621,9 @@ static const CommandLineOption command_line_options[] = {
     {"V", 0, "", nullptr, ShowVersionAndExit, "alias for --version"},
     {nullptr, 0, nullptr, nullptr, nullptr, nullptr}};
 
-static const CommandLineOption *FindInTable(const CommandLineOption *table, const char *name) {
+static const CommandLineOption *FindInTable(const CommandLineOption *table, std::string_view name) {
 	for (idx_t c = 0; table[c].option; c++) {
-		if (StringUtil::Equals(name, table[c].option)) {
+		if (name == table[c].option) {
 			return &table[c];
 		}
 	}
@@ -633,10 +633,10 @@ static const CommandLineOption *FindInTable(const CommandLineOption *table, cons
 // psql connection-related options. Available only in PSQL mode -- in
 // SHELL mode they'd be meaningless (no auto-connect) and -h is reserved
 // for shell mode's "help" alias.
-static bool IsConnectionOption(const char *name) {
+static bool IsConnectionOption(std::string_view name) {
 	for (const char *conn :
 	     {"h", "host", "p", "port", "d", "dbname", "U", "username", "w", "no-password", "W", "password"}) {
-		if (StringUtil::Equals(name, conn)) {
+		if (name == conn) {
 			return true;
 		}
 	}

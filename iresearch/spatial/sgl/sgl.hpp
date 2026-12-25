@@ -6,11 +6,13 @@
 
 #include <absl/container/inlined_vector.h>
 
-#include <cstdint>
-#include <cstddef>
+#include <algorithm>
 #include <cmath>
+#include <cstddef>
+#include <cstdint>
 #include <cstring>
 #include <limits>
+#include <numbers>
 
 #include "iresearch/common/assert.hpp"
 
@@ -40,27 +42,6 @@ public:
 
 } // namespace sgl
 
-//======================================================================================================================
-// Math
-//======================================================================================================================
-namespace sgl {
-namespace math {
-// Avoid including <algorithm> in the header to keep dependencies minimal
-template <class T>
-const T &max(const T &a, const T &b) {
-	return (a < b) ? b : a;
-}
-template <class T>
-const T &min(const T &a, const T &b) {
-	return !(b < a) ? a : b;
-}
-
-template <class T>
-T clamp(const T &value, const T &min_value, const T &max_value) {
-	return (value < min_value) ? min_value : (value > max_value ? max_value : value);
-}
-} // namespace math
-} // namespace sgl
 //======================================================================================================================
 // Vertex
 //======================================================================================================================
@@ -171,14 +152,14 @@ struct extent_xy {
 			return 0.0;
 		}
 
-		const auto dx = math::max(min.x - other.x, other.x - max.x);
-		const auto dy = math::max(min.y - other.y, other.y - max.y);
+		const auto dx = std::max(min.x - other.x, other.x - max.x);
+		const auto dy = std::max(min.y - other.y, other.y - max.y);
 		return std::sqrt(dx * dx + dy * dy);
 	}
 
 	double distance_to_sq(const extent_xy &other) const {
-		const auto dx = math::max(0.0, math::max(min.x - other.max.x, other.min.x - max.x));
-		const auto dy = math::max(0.0, math::max(min.y - other.max.y, other.min.y - max.y));
+		const auto dx = std::max(0.0, std::max(min.x - other.max.x, other.min.x - max.x));
+		const auto dy = std::max(0.0, std::max(min.y - other.max.y, other.min.y - max.y));
 		return dx * dx + dy * dy;
 	}
 
@@ -879,13 +860,12 @@ namespace math {
 inline double haversine_distance(const double lat1_p, const double lon1_p, const double lat2_p, const double lon2_p) {
 	// Radius of the earth in km
 	constexpr auto R = 6371000.0;
-	constexpr auto PI = 3.14159265358979323846;
 
 	// Convert to radians
-	const auto lat1 = lat1_p * PI / 180.0;
-	const auto lon1 = lon1_p * PI / 180.0;
-	const auto lat2 = lat2_p * PI / 180.0;
-	const auto lon2 = lon2_p * PI / 180.0;
+	const auto lat1 = lat1_p * std::numbers::pi / 180.0;
+	const auto lon1 = lon1_p * std::numbers::pi / 180.0;
+	const auto lat2 = lat2_p * std::numbers::pi / 180.0;
+	const auto lon2 = lon2_p * std::numbers::pi / 180.0;
 
 	const auto dlat = lat2 - lat1;
 	const auto dlon = lon2 - lon1;

@@ -108,8 +108,7 @@ CTEBindState::CTEBindState(Binder &parent_binder_p, QueryNode &cte_def_p, const 
       active_binder_count(parent_binder.GetEnclosingScopes().size()) {
 }
 
-CTEBindState::~CTEBindState() {
-}
+CTEBindState::~CTEBindState() = default;
 
 bool CTEBindState::IsBound() const {
 	return query_binder.get() != nullptr;

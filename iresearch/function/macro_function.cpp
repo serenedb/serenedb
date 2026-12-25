@@ -168,7 +168,7 @@ MacroBindResult MacroFunction::BindMacroFunction(
 	}
 
 	// Check for each macro function if it matches the number of positional arguments
-	auto lowest_cost = NumericLimits<idx_t>::Maximum();
+	auto lowest_cost = std::numeric_limits<idx_t>::max();
 	std::vector<idx_t> result_indices;
 	for (idx_t function_idx = 0; function_idx < functions.size(); function_idx++) {
 		auto &function = functions[function_idx];

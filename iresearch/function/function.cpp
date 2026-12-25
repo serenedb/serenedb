@@ -80,16 +80,7 @@ std::vector<Identifier> TypedKwargs::GetNames() const {
 	return result;
 }
 
-bool FunctionProperties::operator==(const FunctionProperties &rhs) const {
-	return stability == rhs.stability && null_handling == rhs.null_handling && errors == rhs.errors &&
-	       collation_handling == rhs.collation_handling && capture_argument_aliases == rhs.capture_argument_aliases &&
-	       requires_expression_names == rhs.requires_expression_names &&
-	       requires_ordered_execution == rhs.requires_ordered_execution && parallel_unsafe == rhs.parallel_unsafe &&
-	       lazy_arguments == rhs.lazy_arguments;
-}
-
-FunctionData::~FunctionData() {
-}
+FunctionData::~FunctionData() = default;
 
 bool FunctionData::Equals(const FunctionData *left, const FunctionData *right) {
 	if (left == right) {
@@ -101,8 +92,7 @@ bool FunctionData::Equals(const FunctionData *left, const FunctionData *right) {
 	return left->Equals(*right);
 }
 
-TableFunctionData::~TableFunctionData() {
-}
+TableFunctionData::~TableFunctionData() = default;
 
 std::unique_ptr<FunctionData> TableFunctionData::Copy() const {
 	throw InternalException("Copy not supported for TableFunctionData");
@@ -130,8 +120,7 @@ bool FunctionData::IsPointRead() const {
 
 Function::Function(Identifier name_p) : name(std::move(name_p)) {
 }
-Function::~Function() {
-}
+Function::~Function() = default;
 
 SimpleFunction::SimpleFunction(Identifier name_p, FunctionSignature signature_p)
     : Function(std::move(name_p)), signature(std::move(signature_p)) {
@@ -145,8 +134,7 @@ SimpleFunction::SimpleFunction(Identifier name_p, std::vector<LogicalType> argum
 	}
 }
 
-SimpleFunction::~SimpleFunction() {
-}
+SimpleFunction::~SimpleFunction() = default;
 
 static bool RequiresCatalogAndSchemaNamePrefix(const Identifier &catalog_name, const Identifier &schema_name) {
 	return !catalog_name.empty() && catalog_name != Identifier::SystemCatalog() && !schema_name.empty() &&

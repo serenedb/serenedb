@@ -12,8 +12,7 @@ LogicalAlter::LogicalAlter(std::unique_ptr<ParseInfo> info_p)
       info(irs::utils::downCast<AlterInfo>(std::move(info_p))) {
 }
 
-LogicalAlter::~LogicalAlter() {
-}
+LogicalAlter::~LogicalAlter() = default;
 
 idx_t LogicalAlter::EstimateCardinality(ClientContext &context) {
 	return 1;

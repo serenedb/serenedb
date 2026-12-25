@@ -294,7 +294,7 @@ inline bool Uhugeint::TryCast(uhugeint_t input, uint64_t &result) {
 }
 template <>
 inline bool Uhugeint::TryCast(uhugeint_t input, hugeint_t &result) {
-	if (input.upper > uint64_t(NumericLimits<int64_t>::Maximum())) {
+	if (input.upper > uint64_t(std::numeric_limits<int64_t>::max())) {
 		return false;
 	}
 	result = hugeint_t(static_cast<int64_t>(input.upper), input.lower);

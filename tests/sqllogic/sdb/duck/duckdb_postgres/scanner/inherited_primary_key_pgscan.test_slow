@@ -15,7 +15,16 @@ statement ok
 ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS inherit_${__DATABASE__} (TYPE POSTGRES);
 
 statement ok
-CALL postgres_execute('inherit_${__DATABASE__}', 'CREATE TABLE parent(id INT PRIMARY KEY, v INT); CREATE TABLE child() INHERITS (parent); INSERT INTO parent VALUES (1, 10), (2, 20); INSERT INTO child VALUES (1, 11)');
+CALL postgres_execute('inherit_${__DATABASE__}', 'CREATE TABLE parent(id INT PRIMARY KEY, v INT)');
+
+statement ok
+CALL postgres_execute('inherit_${__DATABASE__}', 'CREATE TABLE child() INHERITS (parent)');
+
+statement ok
+CALL postgres_execute('inherit_${__DATABASE__}', 'INSERT INTO parent VALUES (1, 10), (2, 20)');
+
+statement ok
+CALL postgres_execute('inherit_${__DATABASE__}', 'INSERT INTO child VALUES (1, 11)');
 
 statement ok
 CREATE TABLE ids AS SELECT i::INTEGER AS id FROM range(1, 4) t(i);

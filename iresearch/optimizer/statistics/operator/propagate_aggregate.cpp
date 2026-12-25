@@ -131,7 +131,7 @@ StatsValue TryGetValueFromStats(const PartitionStatistics &stats, const StorageI
 	if (!column_stats) {
 		return StatsValue::UNKNOWN;
 	}
-	if (!stats.partition_row_group->MinMaxIsExact(storage_index) || stats.partition_row_group->HasPendingWrites()) {
+	if (!stats.partition_row_group->MinMaxIsExact(storage_index)) {
 		return StatsValue::UNKNOWN;
 	}
 	if (!column_stats->CanHaveNoNull()) {
@@ -317,9 +317,8 @@ void StatisticsPropagator::TryExecuteAggregates(LogicalAggregate &aggr, std::uni
 			auto filter_result = FilterPropagateResult::FILTER_ALWAYS_TRUE;
 			for (const auto &[column, filter] : filters) {
 				auto &row_group = *stats.partition_row_group;
-				const auto column_stats = row_group.MinMaxIsExact(column) && !row_group.HasPendingWrites()
-				                              ? row_group.GetColumnStatistics(column)
-				                              : optionally_owned_ptr<const BaseStatistics>();
+				const auto column_stats = row_group.MinMaxIsExact(column) ? row_group.GetColumnStatistics(column)
+				                                                          : optionally_owned_ptr<const BaseStatistics>();
 				if (!column_stats) {
 					// a partition the statistics cannot settle is scanned, unless another filter rules it out
 					filter_result = FilterPropagateResult::NO_PRUNING_POSSIBLE;

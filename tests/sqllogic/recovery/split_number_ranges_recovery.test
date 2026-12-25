@@ -1,0 +1,370 @@
+# The dictionaries of numbers and times are written in parts. Ranges, NULL rows
+# and the order of the values stay those of a table without an index: after a
+# write-out, a compaction and a crash during a write-out.
+control substitution on
+
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+RESET sdb_faults;
+
+
+statement ok
+CREATE TABLE spr (id BIGINT PRIMARY KEY, n BIGINT, t TIMESTAMP, x DOUBLE)
+  WITH (compaction_interval = 0, segment_memory_max = 67108864);
+
+
+statement ok
+CREATE INDEX spr_idx ON spr USING inverted(id, n, t, x);
+
+
+statement ok
+CREATE TABLE spr_plain (id BIGINT PRIMARY KEY, n BIGINT, t TIMESTAMP, x DOUBLE);
+
+
+statement ok
+INSERT INTO spr SELECT i, CASE WHEN i % 10 = 0 THEN NULL ELSE i * 7919 % 1000003 - 500000 END AS n, CASE WHEN i % 7 = 0 THEN NULL ELSE TIMESTAMP '2020-01-01' + to_minutes(i * 7919 % 1000003 - 500000) END, (i * 104729 % 1000003 - 500000) / 7.0 FROM range(0, 60000) r(i);
+
+
+statement ok
+INSERT INTO spr_plain SELECT i, CASE WHEN i % 10 = 0 THEN NULL ELSE i * 7919 % 1000003 - 500000 END AS n, CASE WHEN i % 7 = 0 THEN NULL ELSE TIMESTAMP '2020-01-01' + to_minutes(i * 7919 % 1000003 - 500000) END, (i * 104729 % 1000003 - 500000) / 7.0 FROM range(0, 60000) r(i);
+
+
+query
+SELECT concat_ws(
+    ';',
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_idx WHERE n BETWEEN -400000 AND 250000),
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_idx WHERE n > 499000),
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_idx WHERE n >= -500000 AND n < -499990),
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_idx WHERE n BETWEEN 1 AND 0),
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_idx WHERE t >= '2019-10-01' AND t < '2020-03-01'),
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_idx WHERE x BETWEEN -1.5 AND 20000.25),
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_idx WHERE n IS NULL),
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_idx WHERE n IS NOT NULL AND t IS NULL),
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_idx WHERE n < 0 AND x > -100),
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_idx WHERE id BETWEEN 1000 AND 120000 AND n > 250000),
+    (SELECT string_agg(id::VARCHAR, ',') FROM (SELECT id FROM spr_idx WHERE n > 1000 ORDER BY n, id LIMIT 20)),
+    (SELECT string_agg(id::VARCHAR, ',') FROM (SELECT id FROM spr_idx WHERE n > 1000 ORDER BY n DESC, id LIMIT 20)),
+    (SELECT string_agg(id::VARCHAR, ',') FROM (SELECT id FROM spr_idx WHERE n > 1000 ORDER BY t DESC, id LIMIT 20))) = concat_ws(
+    ';',
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_plain WHERE n BETWEEN -400000 AND 250000),
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_plain WHERE n > 499000),
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_plain WHERE n >= -500000 AND n < -499990),
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_plain WHERE n BETWEEN 1 AND 0),
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_plain WHERE t >= '2019-10-01' AND t < '2020-03-01'),
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_plain WHERE x BETWEEN -1.5 AND 20000.25),
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_plain WHERE n IS NULL),
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_plain WHERE n IS NOT NULL AND t IS NULL),
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_plain WHERE n < 0 AND x > -100),
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_plain WHERE id BETWEEN 1000 AND 120000 AND n > 250000),
+    (SELECT string_agg(id::VARCHAR, ',') FROM (SELECT id FROM spr_plain WHERE n > 1000 ORDER BY n, id LIMIT 20)),
+    (SELECT string_agg(id::VARCHAR, ',') FROM (SELECT id FROM spr_plain WHERE n > 1000 ORDER BY n DESC, id LIMIT 20)),
+    (SELECT string_agg(id::VARCHAR, ',') FROM (SELECT id FROM spr_plain WHERE n > 1000 ORDER BY t DESC, id LIMIT 20))) AS in_memory;
+----
+in_memory
+t
+
+
+statement ok
+VACUUM (FLUSH_TABLE) spr;
+
+
+query
+SELECT concat_ws(
+    ';',
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_idx WHERE n BETWEEN -400000 AND 250000),
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_idx WHERE n > 499000),
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_idx WHERE n >= -500000 AND n < -499990),
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_idx WHERE n BETWEEN 1 AND 0),
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_idx WHERE t >= '2019-10-01' AND t < '2020-03-01'),
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_idx WHERE x BETWEEN -1.5 AND 20000.25),
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_idx WHERE n IS NULL),
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_idx WHERE n IS NOT NULL AND t IS NULL),
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_idx WHERE n < 0 AND x > -100),
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_idx WHERE id BETWEEN 1000 AND 120000 AND n > 250000),
+    (SELECT string_agg(id::VARCHAR, ',') FROM (SELECT id FROM spr_idx WHERE n > 1000 ORDER BY n, id LIMIT 20)),
+    (SELECT string_agg(id::VARCHAR, ',') FROM (SELECT id FROM spr_idx WHERE n > 1000 ORDER BY n DESC, id LIMIT 20)),
+    (SELECT string_agg(id::VARCHAR, ',') FROM (SELECT id FROM spr_idx WHERE n > 1000 ORDER BY t DESC, id LIMIT 20))) = concat_ws(
+    ';',
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_plain WHERE n BETWEEN -400000 AND 250000),
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_plain WHERE n > 499000),
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_plain WHERE n >= -500000 AND n < -499990),
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_plain WHERE n BETWEEN 1 AND 0),
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_plain WHERE t >= '2019-10-01' AND t < '2020-03-01'),
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_plain WHERE x BETWEEN -1.5 AND 20000.25),
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_plain WHERE n IS NULL),
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_plain WHERE n IS NOT NULL AND t IS NULL),
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_plain WHERE n < 0 AND x > -100),
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_plain WHERE id BETWEEN 1000 AND 120000 AND n > 250000),
+    (SELECT string_agg(id::VARCHAR, ',') FROM (SELECT id FROM spr_plain WHERE n > 1000 ORDER BY n, id LIMIT 20)),
+    (SELECT string_agg(id::VARCHAR, ',') FROM (SELECT id FROM spr_plain WHERE n > 1000 ORDER BY n DESC, id LIMIT 20)),
+    (SELECT string_agg(id::VARCHAR, ',') FROM (SELECT id FROM spr_plain WHERE n > 1000 ORDER BY t DESC, id LIMIT 20))) AS written_out;
+----
+written_out
+t
+
+
+statement ok
+INSERT INTO spr SELECT i, CASE WHEN i % 10 = 0 THEN NULL ELSE i * 7919 % 1000003 - 500000 END AS n, CASE WHEN i % 7 = 0 THEN NULL ELSE TIMESTAMP '2020-01-01' + to_minutes(i * 7919 % 1000003 - 500000) END, (i * 104729 % 1000003 - 500000) / 7.0 FROM range(60000, 130000) r(i);
+
+
+statement ok
+INSERT INTO spr_plain SELECT i, CASE WHEN i % 10 = 0 THEN NULL ELSE i * 7919 % 1000003 - 500000 END AS n, CASE WHEN i % 7 = 0 THEN NULL ELSE TIMESTAMP '2020-01-01' + to_minutes(i * 7919 % 1000003 - 500000) END, (i * 104729 % 1000003 - 500000) / 7.0 FROM range(60000, 130000) r(i);
+
+
+statement ok
+DELETE FROM spr WHERE id % 13 = 0;
+
+
+statement ok
+DELETE FROM spr_plain WHERE id % 13 = 0;
+
+
+statement ok
+VACUUM (FLUSH_TABLE) spr;
+
+
+query
+SELECT concat_ws(
+    ';',
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_idx WHERE n BETWEEN -400000 AND 250000),
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_idx WHERE n > 499000),
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_idx WHERE n >= -500000 AND n < -499990),
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_idx WHERE n BETWEEN 1 AND 0),
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_idx WHERE t >= '2019-10-01' AND t < '2020-03-01'),
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_idx WHERE x BETWEEN -1.5 AND 20000.25),
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_idx WHERE n IS NULL),
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_idx WHERE n IS NOT NULL AND t IS NULL),
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_idx WHERE n < 0 AND x > -100),
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_idx WHERE id BETWEEN 1000 AND 120000 AND n > 250000),
+    (SELECT string_agg(id::VARCHAR, ',') FROM (SELECT id FROM spr_idx WHERE n > 1000 ORDER BY n, id LIMIT 20)),
+    (SELECT string_agg(id::VARCHAR, ',') FROM (SELECT id FROM spr_idx WHERE n > 1000 ORDER BY n DESC, id LIMIT 20)),
+    (SELECT string_agg(id::VARCHAR, ',') FROM (SELECT id FROM spr_idx WHERE n > 1000 ORDER BY t DESC, id LIMIT 20))) = concat_ws(
+    ';',
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_plain WHERE n BETWEEN -400000 AND 250000),
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_plain WHERE n > 499000),
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_plain WHERE n >= -500000 AND n < -499990),
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_plain WHERE n BETWEEN 1 AND 0),
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_plain WHERE t >= '2019-10-01' AND t < '2020-03-01'),
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_plain WHERE x BETWEEN -1.5 AND 20000.25),
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_plain WHERE n IS NULL),
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_plain WHERE n IS NOT NULL AND t IS NULL),
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_plain WHERE n < 0 AND x > -100),
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_plain WHERE id BETWEEN 1000 AND 120000 AND n > 250000),
+    (SELECT string_agg(id::VARCHAR, ',') FROM (SELECT id FROM spr_plain WHERE n > 1000 ORDER BY n, id LIMIT 20)),
+    (SELECT string_agg(id::VARCHAR, ',') FROM (SELECT id FROM spr_plain WHERE n > 1000 ORDER BY n DESC, id LIMIT 20)),
+    (SELECT string_agg(id::VARCHAR, ',') FROM (SELECT id FROM spr_plain WHERE n > 1000 ORDER BY t DESC, id LIMIT 20))) AS with_deletes;
+----
+with_deletes
+t
+
+
+statement ok
+VACUUM (COMPACT_TABLE) spr;
+
+
+query
+SELECT concat_ws(
+    ';',
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_idx WHERE n BETWEEN -400000 AND 250000),
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_idx WHERE n > 499000),
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_idx WHERE n >= -500000 AND n < -499990),
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_idx WHERE n BETWEEN 1 AND 0),
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_idx WHERE t >= '2019-10-01' AND t < '2020-03-01'),
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_idx WHERE x BETWEEN -1.5 AND 20000.25),
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_idx WHERE n IS NULL),
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_idx WHERE n IS NOT NULL AND t IS NULL),
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_idx WHERE n < 0 AND x > -100),
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_idx WHERE id BETWEEN 1000 AND 120000 AND n > 250000),
+    (SELECT string_agg(id::VARCHAR, ',') FROM (SELECT id FROM spr_idx WHERE n > 1000 ORDER BY n, id LIMIT 20)),
+    (SELECT string_agg(id::VARCHAR, ',') FROM (SELECT id FROM spr_idx WHERE n > 1000 ORDER BY n DESC, id LIMIT 20)),
+    (SELECT string_agg(id::VARCHAR, ',') FROM (SELECT id FROM spr_idx WHERE n > 1000 ORDER BY t DESC, id LIMIT 20))) = concat_ws(
+    ';',
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_plain WHERE n BETWEEN -400000 AND 250000),
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_plain WHERE n > 499000),
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_plain WHERE n >= -500000 AND n < -499990),
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_plain WHERE n BETWEEN 1 AND 0),
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_plain WHERE t >= '2019-10-01' AND t < '2020-03-01'),
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_plain WHERE x BETWEEN -1.5 AND 20000.25),
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_plain WHERE n IS NULL),
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_plain WHERE n IS NOT NULL AND t IS NULL),
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_plain WHERE n < 0 AND x > -100),
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_plain WHERE id BETWEEN 1000 AND 120000 AND n > 250000),
+    (SELECT string_agg(id::VARCHAR, ',') FROM (SELECT id FROM spr_plain WHERE n > 1000 ORDER BY n, id LIMIT 20)),
+    (SELECT string_agg(id::VARCHAR, ',') FROM (SELECT id FROM spr_plain WHERE n > 1000 ORDER BY n DESC, id LIMIT 20)),
+    (SELECT string_agg(id::VARCHAR, ',') FROM (SELECT id FROM spr_plain WHERE n > 1000 ORDER BY t DESC, id LIMIT 20))) AS compacted;
+----
+compacted
+t
+
+
+statement ok
+INSERT INTO spr SELECT i, CASE WHEN i % 10 = 0 THEN NULL ELSE i * 7919 % 1000003 - 500000 END AS n, CASE WHEN i % 7 = 0 THEN NULL ELSE TIMESTAMP '2020-01-01' + to_minutes(i * 7919 % 1000003 - 500000) END, (i * 104729 % 1000003 - 500000) / 7.0 FROM range(130000, 200000) r(i);
+
+
+statement ok
+INSERT INTO spr_plain SELECT i, CASE WHEN i % 10 = 0 THEN NULL ELSE i * 7919 % 1000003 - 500000 END AS n, CASE WHEN i % 7 = 0 THEN NULL ELSE TIMESTAMP '2020-01-01' + to_minutes(i * 7919 % 1000003 - 500000) END, (i * 104729 % 1000003 - 500000) / 7.0 FROM range(130000, 200000) r(i);
+
+
+statement ok
+DELETE FROM spr WHERE id % 17 = 0;
+
+
+statement ok
+DELETE FROM spr_plain WHERE id % 17 = 0;
+
+
+statement ok
+SET sdb_faults = 'pause_search_write_out';
+
+
+statement ok
+INSERT INTO spr SELECT i, CASE WHEN i % 10 = 0 THEN NULL ELSE i * 7919 % 1000003 - 500000 END AS n, CASE WHEN i % 7 = 0 THEN NULL ELSE TIMESTAMP '2020-01-01' + to_minutes(i * 7919 % 1000003 - 500000) END, (i * 104729 % 1000003 - 500000) / 7.0 FROM range(200000, 500000) r(i);
+
+
+statement ok
+INSERT INTO spr_plain SELECT i, CASE WHEN i % 10 = 0 THEN NULL ELSE i * 7919 % 1000003 - 500000 END AS n, CASE WHEN i % 7 = 0 THEN NULL ELSE TIMESTAMP '2020-01-01' + to_minutes(i * 7919 % 1000003 - 500000) END, (i * 104729 % 1000003 - 500000) / 7.0 FROM range(200000, 500000) r(i);
+
+
+statement ok retry 40 backoff 250ms
+SET sdb_faults = '-pause_search_write_out:parked';
+
+
+statement ok
+SET sdb_faults = 'crash_on_packet';
+
+
+statement error connection closed
+SELECT 1;
+
+
+connection after_crash
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+
+connection after_crash
+query
+SELECT concat_ws(
+    ';',
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_idx WHERE n BETWEEN -400000 AND 250000),
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_idx WHERE n > 499000),
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_idx WHERE n >= -500000 AND n < -499990),
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_idx WHERE n BETWEEN 1 AND 0),
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_idx WHERE t >= '2019-10-01' AND t < '2020-03-01'),
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_idx WHERE x BETWEEN -1.5 AND 20000.25),
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_idx WHERE n IS NULL),
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_idx WHERE n IS NOT NULL AND t IS NULL),
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_idx WHERE n < 0 AND x > -100),
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_idx WHERE id BETWEEN 1000 AND 120000 AND n > 250000),
+    (SELECT string_agg(id::VARCHAR, ',') FROM (SELECT id FROM spr_idx WHERE n > 1000 ORDER BY n, id LIMIT 20)),
+    (SELECT string_agg(id::VARCHAR, ',') FROM (SELECT id FROM spr_idx WHERE n > 1000 ORDER BY n DESC, id LIMIT 20)),
+    (SELECT string_agg(id::VARCHAR, ',') FROM (SELECT id FROM spr_idx WHERE n > 1000 ORDER BY t DESC, id LIMIT 20))) = concat_ws(
+    ';',
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_plain WHERE n BETWEEN -400000 AND 250000),
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_plain WHERE n > 499000),
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_plain WHERE n >= -500000 AND n < -499990),
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_plain WHERE n BETWEEN 1 AND 0),
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_plain WHERE t >= '2019-10-01' AND t < '2020-03-01'),
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_plain WHERE x BETWEEN -1.5 AND 20000.25),
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_plain WHERE n IS NULL),
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_plain WHERE n IS NOT NULL AND t IS NULL),
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_plain WHERE n < 0 AND x > -100),
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_plain WHERE id BETWEEN 1000 AND 120000 AND n > 250000),
+    (SELECT string_agg(id::VARCHAR, ',') FROM (SELECT id FROM spr_plain WHERE n > 1000 ORDER BY n, id LIMIT 20)),
+    (SELECT string_agg(id::VARCHAR, ',') FROM (SELECT id FROM spr_plain WHERE n > 1000 ORDER BY n DESC, id LIMIT 20)),
+    (SELECT string_agg(id::VARCHAR, ',') FROM (SELECT id FROM spr_plain WHERE n > 1000 ORDER BY t DESC, id LIMIT 20))) AS recovered;
+----
+recovered
+t
+
+
+connection after_crash
+statement ok
+VACUUM (FLUSH_TABLE) spr;
+
+
+connection after_crash
+query
+SELECT concat_ws(
+    ';',
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_idx WHERE n BETWEEN -400000 AND 250000),
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_idx WHERE n > 499000),
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_idx WHERE n >= -500000 AND n < -499990),
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_idx WHERE n BETWEEN 1 AND 0),
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_idx WHERE t >= '2019-10-01' AND t < '2020-03-01'),
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_idx WHERE x BETWEEN -1.5 AND 20000.25),
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_idx WHERE n IS NULL),
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_idx WHERE n IS NOT NULL AND t IS NULL),
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_idx WHERE n < 0 AND x > -100),
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_idx WHERE id BETWEEN 1000 AND 120000 AND n > 250000),
+    (SELECT string_agg(id::VARCHAR, ',') FROM (SELECT id FROM spr_idx WHERE n > 1000 ORDER BY n, id LIMIT 20)),
+    (SELECT string_agg(id::VARCHAR, ',') FROM (SELECT id FROM spr_idx WHERE n > 1000 ORDER BY n DESC, id LIMIT 20)),
+    (SELECT string_agg(id::VARCHAR, ',') FROM (SELECT id FROM spr_idx WHERE n > 1000 ORDER BY t DESC, id LIMIT 20))) = concat_ws(
+    ';',
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_plain WHERE n BETWEEN -400000 AND 250000),
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_plain WHERE n > 499000),
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_plain WHERE n >= -500000 AND n < -499990),
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_plain WHERE n BETWEEN 1 AND 0),
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_plain WHERE t >= '2019-10-01' AND t < '2020-03-01'),
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_plain WHERE x BETWEEN -1.5 AND 20000.25),
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_plain WHERE n IS NULL),
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_plain WHERE n IS NOT NULL AND t IS NULL),
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_plain WHERE n < 0 AND x > -100),
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_plain WHERE id BETWEEN 1000 AND 120000 AND n > 250000),
+    (SELECT string_agg(id::VARCHAR, ',') FROM (SELECT id FROM spr_plain WHERE n > 1000 ORDER BY n, id LIMIT 20)),
+    (SELECT string_agg(id::VARCHAR, ',') FROM (SELECT id FROM spr_plain WHERE n > 1000 ORDER BY n DESC, id LIMIT 20)),
+    (SELECT string_agg(id::VARCHAR, ',') FROM (SELECT id FROM spr_plain WHERE n > 1000 ORDER BY t DESC, id LIMIT 20))) AS written_out;
+----
+written_out
+t
+
+
+connection after_crash
+statement ok
+VACUUM (COMPACT_TABLE) spr;
+
+
+connection after_crash
+query
+SELECT concat_ws(
+    ';',
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_idx WHERE n BETWEEN -400000 AND 250000),
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_idx WHERE n > 499000),
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_idx WHERE n >= -500000 AND n < -499990),
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_idx WHERE n BETWEEN 1 AND 0),
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_idx WHERE t >= '2019-10-01' AND t < '2020-03-01'),
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_idx WHERE x BETWEEN -1.5 AND 20000.25),
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_idx WHERE n IS NULL),
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_idx WHERE n IS NOT NULL AND t IS NULL),
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_idx WHERE n < 0 AND x > -100),
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_idx WHERE id BETWEEN 1000 AND 120000 AND n > 250000),
+    (SELECT string_agg(id::VARCHAR, ',') FROM (SELECT id FROM spr_idx WHERE n > 1000 ORDER BY n, id LIMIT 20)),
+    (SELECT string_agg(id::VARCHAR, ',') FROM (SELECT id FROM spr_idx WHERE n > 1000 ORDER BY n DESC, id LIMIT 20)),
+    (SELECT string_agg(id::VARCHAR, ',') FROM (SELECT id FROM spr_idx WHERE n > 1000 ORDER BY t DESC, id LIMIT 20))) = concat_ws(
+    ';',
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_plain WHERE n BETWEEN -400000 AND 250000),
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_plain WHERE n > 499000),
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_plain WHERE n >= -500000 AND n < -499990),
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_plain WHERE n BETWEEN 1 AND 0),
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_plain WHERE t >= '2019-10-01' AND t < '2020-03-01'),
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_plain WHERE x BETWEEN -1.5 AND 20000.25),
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_plain WHERE n IS NULL),
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_plain WHERE n IS NOT NULL AND t IS NULL),
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_plain WHERE n < 0 AND x > -100),
+    (SELECT count(*) || ':' || coalesce(sum(id), 0) FROM spr_plain WHERE id BETWEEN 1000 AND 120000 AND n > 250000),
+    (SELECT string_agg(id::VARCHAR, ',') FROM (SELECT id FROM spr_plain WHERE n > 1000 ORDER BY n, id LIMIT 20)),
+    (SELECT string_agg(id::VARCHAR, ',') FROM (SELECT id FROM spr_plain WHERE n > 1000 ORDER BY n DESC, id LIMIT 20)),
+    (SELECT string_agg(id::VARCHAR, ',') FROM (SELECT id FROM spr_plain WHERE n > 1000 ORDER BY t DESC, id LIMIT 20))) AS compacted;
+----
+compacted
+t
+
+
+connection after_crash
+statement ok
+DROP TABLE spr;
+
+
+connection after_crash
+statement ok
+DROP TABLE spr_plain;

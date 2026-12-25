@@ -32,6 +32,7 @@
 
 #include "iresearch/formats/index/term_dict_cursor.hpp"
 #include "iresearch/index/segment_reader.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 
 namespace irs::term_dict {
 namespace {
@@ -39,7 +40,6 @@ namespace {
 constexpr uint32_t kLeafFanout = 64;
 constexpr uint32_t kFanout = 16;
 constexpr uint64_t kHeavyDocs = uint64_t{1} << 14;
-constexpr uint64_t kTopRangePostings = 16;
 
 bool Point(bytes_view from, bytes_view to) noexcept {
   return to.size() == from.size() + 1 && to.back() == 0 && to.starts_with(from);
@@ -446,10 +446,40 @@ void RangeWriter::Finish(uint64_t terms) {
   }
   uint64_t below = terms;
   _height = 0;
-  while (_height != built && _levels[_height].count < below) {
+  while (_height != built && _levels[_height].count > 1 &&
+         _levels[_height].count < below) {
     below = _levels[_height].count;
     ++_height;
   }
+}
+
+void RangeWriter::FinishPart() {
+  for (size_t level = 0; level != kMaxRangeLevels; ++level) {
+    Close(level);
+    Release(level);
+  }
+}
+
+void RangeWriter::Append(const RangeWriter& part, uint64_t shift) {
+  for (size_t level = 0; level != kMaxRangeLevels; ++level) {
+    const auto& from = part._levels[level];
+    auto& to = _levels[level];
+    to.starts.append(from.starts);
+    irs::containers::ReserveMore(to.metas, from.metas.size());
+    for (auto meta : from.metas) {
+      meta.doc_start += shift;
+      to.metas.push_back(meta);
+    }
+    to.count += from.count;
+  }
+}
+
+uint64_t RangeWriter::Bytes() const noexcept {
+  return absl::c_accumulate(_levels, uint64_t{0},
+                            [](uint64_t bytes, const Level& range) {
+                              return bytes + range.starts.size() +
+                                     range.metas.size() * sizeof(PostingMeta);
+                            });
 }
 
 RangeWriter::Entry RangeWriter::At(size_t level, uint32_t i) const noexcept {

@@ -118,6 +118,7 @@ class FieldWriter final : public FieldSink {
   void BeginTerms(DictRef dict, const BasicTermReader& reader);
   bool StepTerms(uint64_t& budget);
   void EndTerms();
+  void EndRangedDict();
   void BeginLevel();
   bool StepLevels(uint64_t& budget);
   bool StepSlot(uint64_t& budget);

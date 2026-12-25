@@ -888,6 +888,27 @@ class TermDictTest : public tests::DirectoryTestCaseBase {
     }
   }
 
+  void AssertCovers(const irs::TermReader& reader,
+                    const std::vector<Entry>& entries, size_t rounds) const {
+    const auto bounds = Probes(entries);
+    std::mt19937 rng{42};
+    for (size_t round = 0; round != rounds; ++round) {
+      const irs::bytes_view from = bounds[rng() % bounds.size()];
+      const irs::bytes_view to = bounds[rng() % bounds.size()];
+      SCOPED_TRACE(testing::Message("round ") << round);
+      std::vector<irs::doc_id_t> actual;
+      reader.CoverRange(from, to,
+                        [&](irs::bytes_view, const irs::PostingMeta& meta) {
+                          const auto docs = DocsOf(reader, meta);
+                          actual.insert(actual.end(), docs.begin(), docs.end());
+                          return true;
+                        });
+      absl::c_sort(actual);
+      actual.erase(std::unique(actual.begin(), actual.end()), actual.end());
+      ASSERT_EQ(DocsIn(entries, from, to), actual);
+    }
+  }
+
   void AssertVisits(const irs::TermReader& reader,
                     const std::vector<Entry>& entries, size_t rounds) const {
     constexpr size_t kLeafFanout = 64;
@@ -949,7 +970,8 @@ class TermDictTest : public tests::DirectoryTestCaseBase {
     }
   }
 
-  void RangeLevelsOracle(bool compaction) {
+  void RangeLevelsOracle(bool compaction, uint64_t budget = 0,
+                         bool split = false) {
     std::mt19937 rng{17};
     std::vector<std::pair<int64_t, irs::doc_id_t>> sequential;
     std::vector<std::pair<int64_t, irs::doc_id_t>> scattered;
@@ -995,13 +1017,27 @@ class TermDictTest : public tests::DirectoryTestCaseBase {
        .entries = NumericEntries(multi),
        .dict = irs::NumericLayout::kNumbers},
     };
-    Write(fields, compaction);
+    std::vector<Split> splits;
+    if (split) {
+      for (const auto& field : fields) {
+        const auto size = field.entries.size();
+        splits.push_back({
+          .id = field.id,
+          .cuts = {0, 1, size / 3, size / 3 + 1, size * 2 / 3},
+        });
+      }
+    }
+    Write(fields, compaction, 0, budget, splits);
     for (const auto& field : fields) {
       SCOPED_TRACE(testing::Message("field ") << field.id);
       const auto* reader = Get(field);
       ASSERT_NE(nullptr, reader);
       AssertField(*reader, field.entries);
       AssertLevels(*reader, field.entries);
+      if (split) {
+        AssertCovers(*reader, field.entries, field.id == 4 ? 100 : 10000);
+        continue;
+      }
       AssertVisits(*reader, field.entries, field.id == 4 ? 100 : 10000);
     }
     const auto height = [&](irs::field_id id) {
@@ -1009,6 +1045,11 @@ class TermDictTest : public tests::DirectoryTestCaseBase {
         .RangeLevels()
         .size();
     };
+    if (split) {
+      ASSERT_GE(height(1), 3);
+      ASSERT_GE(height(4), 1);
+      return;
+    }
     ASSERT_EQ(4, height(1));
     ASSERT_EQ(1, height(4));
   }
@@ -4237,6 +4278,14 @@ TEST_P(TermDictTest, range_levels_oracle) { RangeLevelsOracle(false); }
 
 TEST_P(TermDictTest, range_levels_oracle_compaction) {
   RangeLevelsOracle(true);
+}
+
+TEST_P(TermDictTest, range_levels_oracle_split) {
+  RangeLevelsOracle(true, 0, true);
+}
+
+TEST_P(TermDictTest, range_levels_oracle_split_steps) {
+  RangeLevelsOracle(true, 1000, true);
 }
 
 TEST_P(TermDictTest, any_step_budget_writes_the_same_bytes) {

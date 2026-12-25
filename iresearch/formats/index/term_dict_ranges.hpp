@@ -46,6 +46,10 @@ class RangeWriter final {
   void Begin(PostingsWriter& pw, uint64_t docs) noexcept;
   void Add(bytes_view term, const PostingMeta& meta);
   void Finish(uint64_t terms);
+  // Every level of a part covers all its keys, even with a single range.
+  void FinishPart();
+  void Append(const RangeWriter& part, uint64_t shift);
+  uint64_t Bytes() const noexcept;
   size_t Height() const noexcept { return _height; }
   uint32_t Count(size_t level) const noexcept { return _levels[level].count; }
   Entry At(size_t level, uint32_t i) const noexcept;

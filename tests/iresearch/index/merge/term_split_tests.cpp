@@ -1085,7 +1085,7 @@ TEST_F(TermSplitTest, CutsStayBalancedOverManyInputs) {
   ExpectBalancedCuts(std::move(terms), 8);
 }
 
-TEST_F(TermSplitTest, NumbersSplitUnlessTheyBuildRangeLevels) {
+TEST_F(TermSplitTest, NumbersSplitWithTheirRangeLevels) {
   Open();
   for (size_t s = 0; s != 4; ++s) {
     auto batch = _writer->Session();
@@ -1108,7 +1108,7 @@ TEST_F(TermSplitTest, NumbersSplitUnlessTheyBuildRangeLevels) {
   auto& plan = MakePlan(out, inputs);
   ASSERT_TRUE(PreparePlan(plan, 4));
   auto parts = TermParts(plan);
-  EXPECT_FALSE(parts.contains(kRangedField));
+  EXPECT_LE(2, parts[kRangedField]);
   EXPECT_LE(2, parts[kNumberField]);
   ASSERT_TRUE(ExecutePlan(plan));
   EXPECT_EQ("", MergedDifference(out, ExpectedMerge(inputs)));

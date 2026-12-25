@@ -67,22 +67,13 @@ constexpr uint64_t kRangesPerThread = 4;
 constexpr uint64_t kRowsPerOrderPartition = uint64_t{1} << 18;
 constexpr uint64_t kTermsPerPart = 4096;
 constexpr uint64_t kPartsPerThread = 4;
+// Parts wait in memory for their turn; a merge of more rows writes the
+// dictionaries of numbers, one entry per value at worst, straight to disk.
+constexpr uint64_t kSplitNumbersDocsMax = uint64_t{1} << 21;
 
 uint64_t NextPartRoot() noexcept {
   static constinit std::atomic_uint64_t gNext{0};
   return gNext.fetch_add(1, std::memory_order_relaxed);
-}
-
-bool BuildsLevels(IndexFeatures features,
-                  std::span<const SplitInput> inputs) noexcept {
-  if (!IsSubsetOf(IndexFeatures::Ranges, features)) {
-    return false;
-  }
-  const auto width = inputs.front().terms->key_width;
-  return width != 0 && width <= term_dict::kMaxStride &&
-         absl::c_all_of(inputs, [&](const SplitInput& input) {
-           return input.terms->key_width == width;
-         });
 }
 
 uint64_t EncodeCost(uint64_t bytes, uint64_t rows) {
@@ -512,7 +503,8 @@ void MergePlan::PlanTermSplits() {
       _term_volume += candidate.volume;
       if (candidate.inputs.empty() ||
           IsSubsetOf(IndexFeatures::Vec, merged.features) ||
-          BuildsLevels(merged.features, candidate.inputs)) {
+          (IsSubsetOf(IndexFeatures::Ranges, merged.features) &&
+           _docs > kSplitNumbersDocsMax)) {
         continue;
       }
       candidates.push_back(std::move(candidate));
@@ -524,8 +516,13 @@ void MergePlan::PlanTermSplits() {
   const uint64_t max_parts = _threads * kPartsPerThread;
   const uint64_t target = std::max<uint64_t>(_term_volume / max_parts, 1);
   for (auto& candidate : candidates) {
+    // A range ends with its part: more parts would leave a broad range query
+    // more postings to unite.
+    const uint64_t most = IsSubsetOf(IndexFeatures::Ranges, candidate.features)
+                            ? term_dict::kTopRangePostings
+                            : max_parts;
     const auto parts = std::min({math::DivCeil64(candidate.volume, target),
-                                 candidate.terms / kTermsPerPart, max_parts});
+                                 candidate.terms / kTermsPerPart, most});
     if (parts <= 1) {
       continue;
     }

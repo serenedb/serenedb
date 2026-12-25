@@ -71,12 +71,14 @@ DictPart::DictPart(const FlushState& state, const BasicTermReader& terms,
   : _docs{docs}, _props{terms.properties()}, _first{first} {
   SDB_ASSERT(width <= kMaxStride);
   SDB_ASSERT(!IsSubsetOf(IndexFeatures::Vec, _props.index_features));
-  SDB_ASSERT(width == 0 ||
-             !IsSubsetOf(IndexFeatures::Ranges, _props.index_features));
   _pw.Prepare(state);
   BeginPostings(_pw, _props, terms.PayloadWriter(),
                 _docs.PrecomputedDocsCount());
-  _cursor = StartTerms(_assembler, _pw, terms, _props, width, &fsst, {});
+  if (BuildsRanges(_props.index_features, width)) {
+    _ranges.Begin(_pw, state.doc_count);
+  }
+  _cursor =
+    StartTerms(_assembler, _pw, terms, _props, width, &fsst, _ranges.Tee());
   AppendOrdinal(_key_prefix, ordinal, ordinal_bytes);
 }
 
@@ -117,6 +119,9 @@ bool DictPart::FoldDocs(uint64_t& budget) {
 
 void DictPart::AddTerm(bytes_view term, const PostingRecord& record) {
   CountTerm(_terms, term, record);
+  if (_ranges.Active()) {
+    _ranges.Add(term, record.meta);
+  }
   auto shifted = record;
   shifted.meta.doc_start += kPartBase;
   shifted.pos.pos_start += kPartBase;
@@ -128,10 +133,11 @@ void DictPart::AddTerm(bytes_view term, const PostingRecord& record) {
 }
 
 uint64_t DictPart::RetainedBytes() const noexcept {
-  return absl::c_accumulate(_blocks, _sizes.doc + _sizes.pos + _sizes.pay,
-                            [](uint64_t bytes, const Block& block) {
-                              return bytes + block.size + block.records_bytes;
-                            });
+  return absl::c_accumulate(
+    _blocks, _sizes.doc + _sizes.pos + _sizes.pay + _ranges.Bytes(),
+    [](uint64_t bytes, const Block& block) {
+      return bytes + block.size + block.records_bytes;
+    });
 }
 
 void DictPart::Cut() {
@@ -153,6 +159,9 @@ void DictPart::Finish() {
   _totals.docs_sum = _cursor.docs_sum;
   _totals.fsst_used = _assembler.encoder.FsstUsed();
   _assembler.encoder.EndField();
+  if (_ranges.Active()) {
+    _ranges.FinishPart();
+  }
   _pw.SealGroups();
   _sizes = _pw.Bases();
   _pw.End();

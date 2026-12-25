@@ -128,6 +128,11 @@ class RecordOutput final : public duckdb::WriteStream {
 };
 
 inline constexpr size_t kMaxRangeLevels = 8;
+inline constexpr uint64_t kTopRangePostings = 16;
+
+constexpr bool BuildsRanges(IndexFeatures features, uint32_t width) noexcept {
+  return IsSubsetOf(IndexFeatures::Ranges, features) && width != 0;
+}
 
 constexpr uint64_t KeyedDictsOf(IndexFeatures features) noexcept {
   return IsSubsetOf(IndexFeatures::Ranges, features) ? 1 + kMaxRangeLevels : 1;

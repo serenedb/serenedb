@@ -33,6 +33,7 @@
 #include "iresearch/formats/index/index_meta.hpp"
 #include "iresearch/formats/index/term_dict_assembler.hpp"
 #include "iresearch/formats/index/term_dict_block_writer.hpp"
+#include "iresearch/formats/index/term_dict_ranges.hpp"
 #include "iresearch/formats/index/term_dict_records.hpp"
 #include "iresearch/formats/posting/writer.hpp"
 #include "iresearch/formats/posting_meta.hpp"
@@ -118,6 +119,7 @@ class DictPart {
   const DictTerms& Terms() const noexcept { return _terms; }
   const PostingsInputs& Inputs() const noexcept { return _inputs; }
   const PostingsBases& Sizes() const noexcept { return _sizes; }
+  const RangeWriter& Ranges() const noexcept { return _ranges; }
   uint64_t RetainedBytes() const noexcept;
 
  private:
@@ -130,6 +132,7 @@ class DictPart {
   PostingsWriter _pw;
   BlockAssembler _assembler;
   TermCursor _cursor;
+  RangeWriter _ranges;
   std::vector<Block> _blocks;
   PostingsInputs _inputs;
   PostingsBases _sizes;

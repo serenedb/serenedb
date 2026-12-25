@@ -227,6 +227,10 @@ void FieldWriter::BeginSplit(DictRef dict, const BasicTermReader& reader,
   _pw.SealGroups();
   Cut();
   _key_prefix.clear();
+  if (BuildsRanges(props.index_features, _width)) {
+    _ranges.Begin(_pw, _docs);
+    _assembler.encoder.StartField(reader, _width);
+  }
   _split = {.fsst = &fsst, .docs = &docs, .props = props, .id = reader.id()};
 }
 
@@ -316,6 +320,9 @@ bool FieldWriter::StepAppend(uint64_t& budget) {
     _terms.single.pos.pay_start += _split.shift.pay + kPartBase;
   }
   _terms.count += terms.count;
+  if (_ranges.Active()) {
+    _ranges.Append(part.Ranges(), _split.shift.doc + kPartBase);
+  }
   _split.total_freq += totals.total_freq;
   _split.docs_sum += totals.docs_sum;
   _split.fsst_used |= totals.fsst_used;
@@ -349,6 +356,9 @@ void FieldWriter::WriteSplitBlock(DictPart::Block& block) {
 }
 
 void FieldWriter::EndSplit() {
+  if (_ranges.Active()) {
+    _ranges.Finish(_terms.count);
+  }
   const auto stats = _pw.EndField();
   if (_terms.count != 0) {
     auto& head = AddHead(_split.id, _split.props,
@@ -367,7 +377,7 @@ void FieldWriter::EndSplit() {
     }
   }
   _split = {};
-  EndDict();
+  EndRangedDict();
 }
 
 bool FieldWriter::StepSlot(uint64_t& budget) {
@@ -452,7 +462,7 @@ void FieldWriter::EndDict() {
 void FieldWriter::BeginTerms(DictRef dict, const BasicTermReader& reader) {
   const auto props = reader.properties();
   BeginDict(dict, reader, props, reader.PrecomputedDocsCount());
-  if (IsSubsetOf(IndexFeatures::Ranges, props.index_features) && _width != 0) {
+  if (BuildsRanges(props.index_features, _width)) {
     SDB_ASSERT(!IsSubsetOf(IndexFeatures::Pos, props.index_features));
     _ranges.Begin(_pw, _docs);
   }
@@ -507,6 +517,10 @@ void FieldWriter::EndTerms() {
     Cut();
   }
   _assembler.records.Close();
+  EndRangedDict();
+}
+
+void FieldWriter::EndRangedDict() {
   if (_ranges.Active() && _ranges.Height() != 0) {
     auto& head = _heads.back();
     SDB_ASSERT(head.term_count > 1 && head.levels.empty());

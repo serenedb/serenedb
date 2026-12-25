@@ -28,17 +28,7 @@ struct WriteLogBindData : FunctionData {
 	LogicalType return_type;
 
 	explicit WriteLogBindData() {};
-	WriteLogBindData(const WriteLogBindData &other) : FunctionData(other) {
-		disable_logging = other.disable_logging;
-		scope = other.scope;
-		level = other.level;
-		type = other.type;
-
-		context = other.context;
-
-		output_col = other.output_col;
-		return_type = other.return_type;
-	}
+	WriteLogBindData(const WriteLogBindData &other) = default;
 
 public:
 	std::unique_ptr<FunctionData> Copy() const override {

@@ -47,8 +47,7 @@ protected:
 	SerializationData data;
 
 public:
-	virtual ~Serializer() {
-	}
+	virtual ~Serializer() = default;
 
 	bool ShouldSerializeInternal(StorageVersion version_added) const {
 		return options.storage_compatibility.Compare(version_added);

@@ -1,6 +1,5 @@
 #include "iresearch/optimizer/topn_optimizer.hpp"
 
-#include "iresearch/common/limits.hpp"
 #include "iresearch/common/operator/add.hpp"
 #include "iresearch/execution/operator/aggregate/grouped_aggregate_data.hpp"
 #include "iresearch/optimizer/row_group_pruner.hpp"

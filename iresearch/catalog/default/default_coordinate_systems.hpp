@@ -9,7 +9,6 @@
 #pragma once
 
 #include "iresearch/catalog/default/default_generator.hpp"
-#include "iresearch/common/array_ptr.hpp"
 #include "iresearch/catalog/default/default_table_functions.hpp"
 
 namespace duckdb {

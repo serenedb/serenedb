@@ -387,7 +387,7 @@ int64_t ImplicitCastToUnionMember(const LogicalType &from, const LogicalType &to
 	// check if the union contains something castable from the source type
 	// in which case the least expensive (most specific) cast should be used
 	bool found = false;
-	auto cost = NumericLimits<int64_t>::Maximum();
+	auto cost = std::numeric_limits<int64_t>::max();
 	for (idx_t i = 0; i < UnionType::GetMemberCount(to); i++) {
 		auto target_member = UnionType::GetMemberType(to, i);
 		auto target_cost = CastRules::ImplicitCast(from, target_member);

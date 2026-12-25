@@ -22,6 +22,7 @@
 
 #include <pthread.h>
 
+#include <algorithm>
 #include <utility>
 
 #ifdef __linux__
@@ -39,7 +40,7 @@
 namespace duckdb {
 namespace {
 
-constexpr size_t kStackSize = 8 << 20;
+constexpr size_t kSmallestStack = 8 << 20;
 
 #ifdef __linux__
 
@@ -122,7 +123,9 @@ std::unique_ptr<TaskSchedulerPool::Worker> TaskSchedulerPool::Launch(
   };
   pthread_attr_t attributes;
   pthread_attr_init(&attributes);
-  pthread_attr_setstacksize(&attributes, kStackSize);
+  size_t stack = 0;
+  pthread_attr_getstacksize(&attributes, &stack);
+  pthread_attr_setstacksize(&attributes, std::max(stack, kSmallestStack));
   const auto error =
     pthread_create(&worker->thread, &attributes, entry, worker.get());
   pthread_attr_destroy(&attributes);

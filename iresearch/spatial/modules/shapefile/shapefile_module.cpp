@@ -635,10 +635,13 @@ struct Shapefile_Meta {
 			}
 		}
 
-		std::string_view shape_types[std::size(shape_type_map)];
-		absl::c_transform(shape_type_map, shape_types, [](const ShapeTypeEntry &entry) { return entry.shp_name; });
+		static const auto shape_type = [] {
+			std::string_view names[std::size(shape_type_map)];
+			absl::c_transform(shape_type_map, names, [](const ShapeTypeEntry &entry) { return entry.shp_name; });
+			return GeoTypes::ENUM(irs::pg::kSdbShapeKind, "SHAPE_TYPE", names);
+		}();
 		return_types.push_back(LogicalType::VARCHAR);
-		return_types.push_back(GeoTypes::ENUM(irs::pg::kSdbShapeKind, "SHAPE_TYPE", shape_types));
+		return_types.push_back(shape_type);
 		return_types.push_back(GeoTypes::BOX_2D());
 		return_types.push_back(LogicalType::INTEGER);
 		names.push_back("name");

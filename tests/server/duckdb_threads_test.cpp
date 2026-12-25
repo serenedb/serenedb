@@ -252,6 +252,49 @@ std::map<std::string, ThreadInfo> Threads() {
 }
 #endif
 
+TEST(DuckDBThreads, WorkersHaveAtLeastTheStackOfTheProcess) {
+#ifdef __linux__
+  static constexpr size_t kLarge = size_t{96} << 20;
+  static constexpr size_t kSmall = size_t{1} << 20;
+  static constexpr size_t kSmallest = size_t{8} << 20;
+  pthread_attr_t before;
+  ASSERT_EQ(0, pthread_getattr_default_np(&before));
+  const absl::Cleanup restore = [&] {
+    pthread_setattr_default_np(&before);
+    pthread_attr_destroy(&before);
+  };
+  const auto stack_of_worker = [](size_t of_process) {
+    pthread_attr_t attributes;
+    pthread_attr_init(&attributes);
+    pthread_attr_setstacksize(&attributes, of_process);
+    pthread_setattr_default_np(&attributes);
+    pthread_attr_destroy(&attributes);
+    duckdb::TaskScheduler scheduler;
+    Start(scheduler, 2);
+    auto producer = scheduler.CreateProducer();
+    std::atomic<size_t> stack{0};
+    scheduler.ScheduleTask(*producer, std::make_shared<FunctionTask>([&] {
+      pthread_attr_t own;
+      pthread_getattr_np(pthread_self(), &own);
+      size_t size = 0;
+      pthread_attr_getstacksize(&own, &size);
+      pthread_attr_destroy(&own);
+      stack = size;
+    }));
+    while (stack == 0) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    return stack.load();
+  };
+  EXPECT_GE(stack_of_worker(kLarge), kLarge);
+  const auto small = stack_of_worker(kSmall);
+  EXPECT_GE(small, kSmallest);
+  EXPECT_LT(small, kLarge);
+#else
+  GTEST_SKIP() << "Requires the default thread attributes of glibc";
+#endif
+}
+
 TEST(DuckDBThreads, RelaunchFromPinnedWorkerKeepsWorkersApart) {
 #ifdef __linux__
   cpu_set_t mask;

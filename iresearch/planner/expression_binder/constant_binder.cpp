@@ -14,6 +14,9 @@ BindResult ConstantBinder::BindExpression(std::unique_ptr<ParsedExpression> &exp
 	switch (expr.GetExpressionClass()) {
 	case ExpressionClass::COLUMN_REF: {
 		auto &colref = expr.Cast<ColumnRefExpression>();
+		if (IsArgumentReference(colref)) {
+			return ExpressionBinder::BindExpression(expr_ptr, depth, root_expression);
+		}
 		if (!colref.IsQualified()) {
 			auto value_function = GetSQLValueFunction(colref.GetColumnName());
 			if (value_function) {

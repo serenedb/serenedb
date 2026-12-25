@@ -1,0 +1,60 @@
+control substitution on
+
+
+statement ok
+CREATE FUNCTION badr_twice(x BIGINT) RETURNS TEXT LANGUAGE sql AS 'SELECT ''id-'' || x || ''-'' || x';
+
+
+statement ok
+CREATE SEQUENCE badr_ids;
+
+
+statement ok
+CREATE TABLE badr_t (k INT, id TEXT DEFAULT badr_twice(nextval('badr_ids')), l INT[] DEFAULT list_transform([1, 2], lambda y: y + 1));
+
+
+statement ok
+INSERT INTO badr_t (k) VALUES (1);
+
+
+query
+SELECT * FROM badr_t;
+----
+k	id	l
+1	id-1-1	{2,3}
+
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+
+statement error connection closed
+SELECT 1;
+
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+
+statement ok
+INSERT INTO badr_t (k) VALUES (2);
+
+
+query
+SELECT k, l, id LIKE 'id-%' AND split_part(id, '-', 2) = split_part(id, '-', 3) AS once FROM badr_t ORDER BY k;
+----
+k	l	once
+1	{2,3}	t
+2	{2,3}	t
+
+
+statement ok
+DROP TABLE badr_t;
+
+
+statement ok
+DROP SEQUENCE badr_ids;
+
+
+statement ok
+DROP FUNCTION badr_twice;

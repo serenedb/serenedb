@@ -19,6 +19,8 @@
 #include "iresearch/planner/operator/list.hpp"
 #include "iresearch/execution/operator/filter/physical_filter.hpp"
 #include "iresearch/execution/operator/helper/physical_verify_vector.hpp"
+#include "iresearch/execution/operator/join/physical_blockwise_nl_join.hpp"
+#include "iresearch/execution/operator/join/physical_comparison_join.hpp"
 #include "iresearch/execution/operator/projection/physical_projection.hpp"
 #include "iresearch/execution/operator/scan/physical_table_scan.hpp"
 
@@ -277,6 +279,27 @@ void PhysicalPlanGenerator::SkipRepeats(PhysicalOperator &input, bool drops_rows
 	case PhysicalOperatorType::FILTER:
 		look_at(*input.Cast<PhysicalFilter>().expression);
 		break;
+	case PhysicalOperatorType::BLOCKWISE_NL_JOIN:
+		look_at(*input.Cast<PhysicalBlockwiseNLJoin>().condition);
+		break;
+	case PhysicalOperatorType::HASH_JOIN:
+	case PhysicalOperatorType::NESTED_LOOP_JOIN:
+	case PhysicalOperatorType::PIECEWISE_MERGE_JOIN:
+	case PhysicalOperatorType::IE_JOIN: {
+		const auto &join = input.Cast<PhysicalComparisonJoin>();
+		counts_rows = join.join_type == JoinType::SINGLE;
+		if (join.predicate) {
+			look_at(*join.predicate);
+		}
+		for (const auto &condition : join.conditions) {
+			look_at(condition.GetLHS());
+			look_at(condition.GetRHS());
+		}
+		break;
+	}
+	case PhysicalOperatorType::CROSS_PRODUCT:
+	case PhysicalOperatorType::UNION:
+		break;
 	default:
 		return;
 	}
@@ -298,6 +321,25 @@ void PhysicalPlanGenerator::SkipRepeats(PhysicalOperator &input,
 		            function.GetOrderDependent() == AggregateOrderDependent::NOT_ORDER_DEPENDENT);
 	    })) {
 		SkipRepeats(input);
+	}
+}
+
+void PhysicalPlanGenerator::SkipRepeats(PhysicalOperator &left, PhysicalOperator &right, const LogicalJoin &join) {
+	if (join.HasOwnVolatileExpressions()) {
+		return;
+	}
+	switch (join.join_type) {
+	case JoinType::SEMI:
+	case JoinType::ANTI:
+	case JoinType::MARK:
+		SkipRepeats(right);
+		break;
+	case JoinType::RIGHT_SEMI:
+	case JoinType::RIGHT_ANTI:
+		SkipRepeats(left);
+		break;
+	default:
+		break;
 	}
 }
 

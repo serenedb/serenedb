@@ -122,6 +122,7 @@ public:
 	                                     PhysicalOperator &child, std::vector<column_t> &partition_columns);
 	static void SkipRepeats(PhysicalOperator &input, bool drops_rows = false, bool can_fail = false);
 	static void SkipRepeats(PhysicalOperator &input, const std::vector<std::unique_ptr<Expression>> &aggregates);
+	static void SkipRepeats(PhysicalOperator &left, PhysicalOperator &right, const LogicalJoin &join);
 	//! Make a physical operator in the physical plan.
 	template <class T, class... ARGS>
 	PhysicalOperator &Make(ARGS &&... args) {

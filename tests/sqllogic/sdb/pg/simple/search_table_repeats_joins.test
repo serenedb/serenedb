@@ -1,0 +1,510 @@
+control substitution on
+
+statement ok
+SET threads = 1
+
+statement ok
+CREATE TABLE rep_join_runs (
+  k BIGINT USING COMPRESSION rle, v INTEGER USING COMPRESSION rle, g INTEGER USING COMPRESSION rle, t TEXT USING COMPRESSION dict_fsst
+) WITH (compaction_interval = 0, row_group_size = 16384)
+
+statement ok
+CREATE TABLE rep_join_rows (
+  k BIGINT USING COMPRESSION uncompressed, v INTEGER USING COMPRESSION uncompressed, g INTEGER USING COMPRESSION uncompressed,
+  t TEXT USING COMPRESSION uncompressed
+) WITH (compaction_interval = 0, row_group_size = 16384)
+
+foreach table rep_join_runs rep_join_rows
+
+statement count 50000
+INSERT INTO ${table}
+SELECT i // 40, CASE WHEN i // 30 % 7 <> 0 THEN i // 30 END, i // 5000, 'text ' || i // 20 % 900
+FROM generate_series(0, 49999) t(i)
+
+statement ok
+VACUUM (FLUSH_TABLE) ${table}
+
+endloop
+
+statement ok
+CREATE TABLE rep_few AS SELECT i::BIGINT AS k, i % 2000 AS v, i % 12 AS g, 'text ' || i AS t FROM generate_series(0, 2999) t(i)
+
+statement ok
+CREATE TABLE rep_many AS SELECT (i % 3000)::BIGINT AS k, i % 2000 AS v, i % 12 AS g, 'text ' || i % 3000 AS t FROM generate_series(0, 299999) t(i)
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM rep_many WHERE k IN (SELECT k FROM rep_join_runs)
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  HASH_JOIN (est=60000) Join Type: SEMI; Conditions: k = #0
+    IRESEARCH_SCAN (est=300000) Table: rep_many; Projections: k; Column Filter: (k <= 1249)
+    IRESEARCH_SCAN (est=50000) Table: rep_join_runs; Projections: k
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM rep_few WHERE k IN (SELECT k FROM rep_join_runs)
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  HASH_JOIN (est=600) Join Type: RIGHT_SEMI; Conditions: #0 = k
+    IRESEARCH_SCAN (est=50000) Table: rep_join_runs; Projections: k
+    IRESEARCH_SCAN (est=3000) Table: rep_few; Projections: k
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM rep_many WHERE v NOT IN (SELECT v FROM rep_join_runs)
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  FILTER (est=60000) Expression: (NOT SUBQUERY)
+    HASH_JOIN (est=300000) Join Type: MARK; Conditions: v = #0
+      IRESEARCH_SCAN (est=300000) Table: rep_many; Projections: v
+      IRESEARCH_SCAN (est=50000) Table: rep_join_runs; Projections: v
+
+query
+EXPLAIN (FORMAT compact) SELECT v FROM rep_many EXCEPT SELECT v FROM rep_join_runs
+----
+QUERY PLAN
+PROJECTION (est=300000) Projections: CAST(#0 AS INTEGER)
+  HASH_GROUP_BY (est=300000) Groups: #0
+    PROJECTION (est=300000) Projections: CAST(#0 AS SMALLINT)
+      HASH_GROUP_BY (est=300000) Groups: #0
+        HASH_JOIN (est=300000) Join Type: ANTI; Conditions: #0 IS NOT DISTINCT FROM #0
+          IRESEARCH_SCAN (est=300000) Table: rep_many; Projections: v
+          IRESEARCH_SCAN (est=50000) Table: rep_join_runs; Projections: v
+
+query
+EXPLAIN (FORMAT compact) SELECT v FROM rep_many UNION SELECT v FROM rep_join_runs
+----
+QUERY PLAN
+PROJECTION (est=350000) Projections: CAST(#0 AS INTEGER)
+  HASH_GROUP_BY (est=350000) Groups: #0
+    PROJECTION (est=350000) Projections: CAST(#0 AS SMALLINT)
+      UNION
+        IRESEARCH_SCAN (est=300000) Table: rep_many; Projections: v
+        IRESEARCH_SCAN (est=50000) Table: rep_join_runs; Projections: v
+
+query
+EXPLAIN (FORMAT compact) SELECT v FROM rep_many UNION ALL SELECT v FROM rep_join_runs
+----
+QUERY PLAN
+UNION
+  IRESEARCH_SCAN (est=300000) Table: rep_many; Projections: v
+  IRESEARCH_SCAN (est=50000) Table: rep_join_runs; Projections: v
+
+query
+EXPLAIN (FORMAT compact) SELECT count(DISTINCT m.v) FROM rep_many m JOIN rep_join_runs r USING (k)
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  PROJECTION (est=2500000) Projections: 42
+    PERFECT_HASH_GROUP_BY (est=2500000) Groups: #0
+      PROJECTION (est=5000000) Projections: CAST(v AS SMALLINT)
+        HASH_JOIN (est=5000000) Join Type: INNER; Conditions: k = k
+          IRESEARCH_SCAN (est=300000) Table: rep_many; Projections: k, v; Column Filter: (k <= 1249)
+          IRESEARCH_SCAN (est=50000) Table: rep_join_runs; Projections: k
+
+query
+EXPLAIN (FORMAT compact) SELECT count(m.v) FROM rep_many m JOIN rep_join_runs r USING (k)
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  HASH_JOIN (est=5000000) Join Type: INNER; Conditions: k = k
+    IRESEARCH_SCAN (est=300000) Table: rep_many; Projections: k; Column Filter: (k <= 1249)
+    IRESEARCH_SCAN (est=50000) Table: rep_join_runs; Projections: k
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM rep_many m WHERE EXISTS (SELECT 1 FROM rep_join_runs r WHERE r.k = m.k AND r.v + random() > m.v)
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  CTE (est=60000) CTE Name: __duckdb_delim_19; Table Index: 19; Execution Mode: PIPELINE_DEPENDENT
+    STREAMING_WINDOW (est=300000) Projections: limit_rownum
+      IRESEARCH_SCAN (est=300000) Table: rep_many; Projections: k, v
+    FILTER (est=60000) Expression: SUBQUERY
+      HASH_JOIN (est=300000) Join Type: MARK; Conditions: delim_index IS NOT DISTINCT FROM delim_index
+        CTE_SCAN (est=300000) CTE Index: 19
+        PROJECTION (est=2500000) Projections: delim_index
+          HASH_JOIN (est=2500000) Join Type: INNER; Conditions: k = k, CAST(v AS DOUBLE) < (CAST(v AS DOUBLE) + random())
+            PROJECTION (est=150000) Projections: #0, CAST(#1 AS INTEGER), CAST(#2 AS BIGINT)
+              FILTER (est=150000) Expression: (CAST(#2 AS BIGINT) <= 1249)
+                HASH_GROUP_BY (est=150000) Groups: #0, #1, #2
+                  PROJECTION (est=300000) Projections: #[14.0], CAST(#[0.1] AS SMALLINT), CAST(#[0.0] AS SMALLINT)
+                    CTE_SCAN (est=300000) CTE Index: 19
+            IRESEARCH_SCAN (est=50000) Table: rep_join_runs; Projections: k, v
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM rep_few p WHERE p.k < 40 AND EXISTS (SELECT 1 FROM rep_join_runs r WHERE r.k < p.k - 20)
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  CTE (est=120) CTE Name: __duckdb_delim_18; Table Index: 18; Execution Mode: PIPELINE_DEPENDENT
+    IRESEARCH_SCAN (est=600) Table: rep_few; Projections: k; Column Filter: (k < 40)
+    FILTER (est=120) Expression: SUBQUERY
+      HASH_JOIN (est=600) Join Type: MARK; Conditions: k IS NOT DISTINCT FROM k
+        CTE_SCAN (est=600) CTE Index: 18
+        PROJECTION (est=72112) Projections: k
+          PIECEWISE_MERGE_JOIN (est=72112) Join Type: INNER; Conditions: k < (k - 20)
+            IRESEARCH_SCAN (est=50000) Table: rep_join_runs; Projections: k
+            PROJECTION (est=300) Projections: CAST(#0 AS BIGINT)
+              PERFECT_HASH_GROUP_BY (est=300) Groups: #0
+                PROJECTION (est=600) Projections: CAST(#[0.0] AS TINYINT)
+                  CTE_SCAN (est=600) CTE Index: 18
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM rep_few p WHERE p.k < 40 AND EXISTS (SELECT 1 FROM rep_join_runs r WHERE r.k = p.k + 1240 OR r.v = p.v + 5)
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  CTE (est=120) CTE Name: __duckdb_delim_18; Table Index: 18; Execution Mode: PIPELINE_DEPENDENT
+    IRESEARCH_SCAN (est=600) Table: rep_few; Projections: k, v; Column Filter: (k < 40)
+    FILTER (est=120) Expression: SUBQUERY
+      HASH_JOIN (est=600) Join Type: MARK; Conditions: v IS NOT DISTINCT FROM v, k IS NOT DISTINCT FROM k
+        CTE_SCAN (est=600) CTE Index: 18
+        PROJECTION (est=50000) Projections: v, k
+          BLOCKWISE_NL_JOIN (est=50000) Join Type: INNER; Condition: ((k = (k + 1240)) OR (v = (v + 5)))
+            IRESEARCH_SCAN (est=50000) Table: rep_join_runs; Projections: k, v
+            PROJECTION (est=300) Projections: CAST(#0 AS INTEGER), CAST(#1 AS BIGINT)
+              PERFECT_HASH_GROUP_BY (est=300) Groups: #0, #1
+                PROJECTION (est=600) Projections: CAST(#[0.1] AS SMALLINT), CAST(#[0.0] AS TINYINT)
+                  CTE_SCAN (est=600) CTE Index: 18
+
+foreach table rep_join_runs rep_join_rows
+
+query
+SELECT count(*) AS n, sum(k) AS k FROM rep_many WHERE k IN (SELECT k FROM ${table})
+----
+n	k
+125000	78062500
+
+query
+SELECT count(*) AS n, sum(k) AS k FROM rep_many p WHERE EXISTS (SELECT 1 FROM ${table} r WHERE r.k = p.k AND r.v > p.v)
+----
+n	k
+75000	53087500
+
+query
+SELECT count(*) AS n, sum(k) AS k FROM rep_many p WHERE NOT EXISTS (SELECT 1 FROM ${table} r WHERE r.t = p.t)
+----
+n	k
+210000	409395000
+
+query
+SELECT v IN (SELECT v FROM ${table}) AS found, count(*) AS n FROM rep_many GROUP BY found ORDER BY found NULLS FIRST
+----
+found	n
+NULL	85800
+t	214200
+
+query
+SELECT count(*) AS n FROM rep_many WHERE v NOT IN (SELECT v FROM ${table})
+----
+n
+0
+
+query
+SELECT count(*) AS n FROM rep_many WHERE v NOT IN (SELECT v FROM ${table} WHERE v IS NOT NULL)
+----
+n
+85800
+
+query
+SELECT g, count(*) AS n FROM rep_many p WHERE v NOT IN (SELECT r.v FROM ${table} r WHERE r.g = p.g) GROUP BY g ORDER BY g
+----
+g	n
+10	25000
+11	25000
+
+query
+SELECT count(*) AS n, count(v) AS not_null, sum(v) AS v FROM (SELECT v FROM ${table} EXCEPT SELECT v FROM rep_many)
+----
+n	not_null	v
+1	0	NULL
+
+query
+SELECT count(*) AS n, count(v) AS not_null, sum(v) AS v FROM (SELECT v FROM rep_many INTERSECT SELECT v FROM ${table})
+----
+n	not_null	v
+1428	1428	1189524
+
+query
+SELECT count(*) AS n, count(v) AS not_null, sum(v) AS v FROM (SELECT v FROM rep_many UNION SELECT v FROM ${table})
+----
+n	not_null	v
+2001	2000	1999000
+
+query
+SELECT count(*) AS n, count(t) AS not_null, min(t) AS low, max(t) AS high FROM (SELECT t FROM ${table} INTERSECT SELECT t FROM rep_many)
+----
+n	not_null	low	high
+900	900	text 0	text 99
+
+query
+SELECT (SELECT count(*) FROM (SELECT v FROM ${table} EXCEPT ALL SELECT v FROM rep_many)) AS except_all,
+  (SELECT count(*) FROM (SELECT v FROM rep_many INTERSECT ALL SELECT v FROM ${table})) AS intersect_all,
+  (SELECT count(*) FROM (SELECT v FROM rep_many UNION ALL SELECT v FROM ${table})) AS union_all
+----
+except_all	intersect_all	union_all
+7160	42840	350000
+
+query
+SELECT count(DISTINCT p.v) AS v FROM rep_many p JOIN ${table} r USING (k)
+----
+v
+2000
+
+query
+SELECT min(r.t) AS low, max(r.v) AS high, max(p.v) AS v FROM rep_many p JOIN ${table} r USING (k)
+----
+low	high	v
+text 0	1665	1999
+
+query
+SELECT count(*) AS n, count(v) AS not_null, sum(v) AS v FROM (SELECT DISTINCT p.g, r.v FROM rep_many p LEFT JOIN ${table} r ON r.k = p.k)
+----
+n	not_null	v
+2155	2143	1785116
+
+query
+SELECT count(*) AS n, count(pk) AS probe, count(rk) AS runs FROM (SELECT DISTINCT p.k AS pk, r.k AS rk FROM rep_many p FULL JOIN ${table} r ON r.k = p.k + 100)
+----
+n	probe	runs
+3100	3000	1250
+
+query
+SELECT count(*) AS n, sum(r.v) AS v FROM rep_many p JOIN ${table} r USING (k)
+----
+n	v
+5000000	3568572000
+
+query
+SELECT count(*) AS n, sum(k) AS k FROM rep_few WHERE k IN (SELECT k FROM ${table})
+----
+n	k
+1250	780625
+
+query
+SELECT count(*) AS n, sum(k) AS k FROM rep_few p WHERE NOT EXISTS (SELECT 1 FROM ${table} r WHERE r.t = p.t)
+----
+n	k
+2100	4093950
+
+query
+SELECT count(*) AS n FROM rep_few p WHERE p.k < 40 AND EXISTS (SELECT 1 FROM ${table} r WHERE r.k < p.k - 20)
+----
+n
+19
+
+query
+SELECT count(*) AS n FROM rep_few p WHERE p.k < 40 AND EXISTS (SELECT 1 FROM ${table} r WHERE r.k = p.k + 1240 OR r.v = p.v + 5)
+----
+n
+36
+
+query
+SELECT count(*) AS n FROM rep_few p WHERE p.k < 40 AND EXISTS (SELECT 1 FROM ${table} r WHERE r.g <> p.g)
+----
+n
+40
+
+query
+SELECT count(*) AS n FROM rep_few p SEMI JOIN ${table} r ON r.k = p.k + 1240 OR r.v = p.v + 5 WHERE p.k < 40
+----
+n
+36
+
+query
+SELECT count(DISTINCT r.g) AS g, count(DISTINCT p.g) AS p FROM ${table} r JOIN rep_few p ON r.k < p.k AND r.v > p.v AND p.k > 2900
+----
+g	p
+5	12
+
+query error
+SELECT (SELECT k FROM ${table} WHERE k = 7)
+----
+db error: ERROR: More than one row returned by a subquery used as an expression - scalar subqueries can only return a single row.
+
+
+query error
+SELECT count(*) FROM rep_few p WHERE k = (SELECT r.k FROM ${table} r WHERE r.g = p.g AND r.k = 7)
+----
+db error: ERROR: More than one row returned by a subquery used as an expression - scalar subqueries can only return a single row.
+
+
+endloop
+
+query
+EXPLAIN (FORMAT compact)
+WITH shared AS MATERIALIZED (SELECT r.v FROM rep_join_runs r JOIN rep_few f ON r.k = f.k)
+SELECT (SELECT count(DISTINCT v) FROM shared) AS different, (SELECT count(v) FROM shared) AS every
+----
+QUERY PLAN
+CTE (est=1) CTE Name: shared; Table Index: 0; Execution Mode: PIPELINE_DEPENDENT
+  PROJECTION (est=50000) Projections: v
+    HASH_JOIN (est=50000) Join Type: INNER; Conditions: k = k
+      IRESEARCH_SCAN (est=50000) Table: rep_join_runs; Projections: k, v
+      IRESEARCH_SCAN (est=3000) Table: rep_few; Projections: k; Column Filter: (k <= 1249)
+  CROSS_PRODUCT
+    UNGROUPED_AGGREGATE (est=1) Aggregates: count(#0)
+      PROJECTION (est=25000) Projections: CAST(#0 AS INTEGER)
+        PERFECT_HASH_GROUP_BY (est=25000) Groups: #0
+          PROJECTION (est=50000) Projections: CAST(v AS SMALLINT)
+            CTE_SCAN (est=50000) CTE Index: 0
+    UNGROUPED_AGGREGATE (est=1) Aggregates: count(#0)
+      CTE_SCAN (est=50000) CTE Index: 0
+
+foreach table rep_join_runs rep_join_rows
+
+query
+WITH shared AS MATERIALIZED (SELECT r.v FROM ${table} r JOIN rep_few f ON r.k = f.k)
+SELECT (SELECT count(DISTINCT v) FROM shared) AS different, (SELECT count(v) FROM shared) AS every
+----
+different	every
+1428	42840
+
+query
+SELECT (SELECT count(DISTINCT r.v) FROM ${table} r JOIN rep_few f ON r.k = f.k) AS different,
+  (SELECT count(r.v) FROM ${table} r JOIN rep_few f ON r.k = f.k) AS every
+----
+different	every
+1428	42840
+
+endloop
+
+statement ok
+CREATE TABLE rep_ranges AS SELECT i * 100 AS low, i * 100 + 30 AS high, i AS w FROM generate_series(0, 1999) t(i)
+
+statement ok
+SET profiling_renderer_settings = {'deterministic': true}
+
+query
+EXPLAIN (ANALYZE, FORMAT compact) SELECT count(*) FROM rep_few WHERE k IN (SELECT k FROM rep_join_runs)
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
+      HASH_JOIN (est=600, rows=1250, time=0.000000s) Join Type: RIGHT_SEMI; Conditions: #0 = k
+        TABLE_SCAN (est=50000, rows=1253, time=0.000000s) Table: rep_join_runs; Projections: k
+          Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+          Column Filter:
+            Column {Field: k; Check: optional: k IN PRF(k)}
+        TABLE_SCAN (est=3000, rows=3000, time=0.000000s) Table: rep_few; Projections: k
+          Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+
+query
+EXPLAIN (ANALYZE, FORMAT compact) SELECT count(*) FROM rep_few f WHERE NOT EXISTS (SELECT 1 FROM rep_join_runs r WHERE r.k = f.k)
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
+      HASH_JOIN (est=600, rows=1750, time=0.000000s) Join Type: RIGHT_ANTI; Conditions: k IS NOT DISTINCT FROM k
+        TABLE_SCAN (est=50000, rows=1253, time=0.000000s) Table: rep_join_runs; Projections: k
+          Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+          Column Filter:
+            Column {Field: k; Check: optional: k IN PRF(k)}
+        TABLE_SCAN (est=3000, rows=3000, time=0.000000s) Table: rep_few; Projections: k
+          Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+
+query
+EXPLAIN (ANALYZE, FORMAT compact)
+SELECT count(*) FROM (SELECT DISTINCT r.k, f.w FROM rep_join_runs r CROSS JOIN (SELECT w FROM rep_ranges WHERE w < 3) f)
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
+      PROJECTION (est=2374477, rows=3750, time=0.000000s) Projections: CAST(#0 AS BIGINT), CAST(#1 AS INTEGER)
+        HASH_GROUP_BY (est=20000000, rows=3750, time=0.000000s) Groups: #0, #1; Unread Groups: #0, #1
+          PROJECTION (est=20000000, rows=3759, time=0.000000s) Projections: CAST(k AS SMALLINT), CAST(w AS TINYINT)
+            CROSS_PRODUCT (rows=3759, time=0.000000s)
+              TABLE_SCAN (est=50000, rows=1253, time=0.000000s) Table: rep_join_runs; Projections: k
+                Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+              TABLE_SCAN (est=400, rows=3, time=0.000000s) Table: rep_ranges; Projections: w
+                Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+                Column Filter:
+                  Column {Field: w; Check: w < 3}
+
+query
+EXPLAIN (FORMAT compact)
+SELECT count(*) FROM (SELECT DISTINCT r.g, w.w FROM rep_join_runs r JOIN rep_ranges w ON r.k >= w.low AND r.k < w.high)
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  PROJECTION (est=18999) Projections: CAST(#0 AS INTEGER), CAST(#1 AS INTEGER)
+    HASH_GROUP_BY (est=629960) Groups: #0, #1; Unread Groups: #0, #1
+      PROJECTION (est=629960) Projections: CAST(g AS TINYINT), CAST(w AS SMALLINT)
+        IE_JOIN (est=629960) Join Type: INNER; Conditions: k >= CAST(low AS BIGINT), k < CAST(high AS BIGINT)
+          IRESEARCH_SCAN (est=50000) Table: rep_join_runs; Projections: k, g
+          IRESEARCH_SCAN (est=2000) Table: rep_ranges; Projections: low, high, w
+
+statement ok
+RESET profiling_renderer_settings
+
+foreach table rep_join_runs rep_join_rows
+
+query
+SELECT count(*) AS n, sum(k) AS k FROM rep_few f WHERE NOT EXISTS (SELECT 1 FROM ${table} r WHERE r.k = f.k)
+----
+n	k
+1750	3717875
+
+query
+SELECT count(*) AS n, sum(k) AS k FROM rep_few f WHERE EXISTS (SELECT 1 FROM ${table} r WHERE r.k = f.k AND r.g <> f.g)
+----
+n	k
+1143	713638
+
+query
+SELECT count(*) AS n, sum(k) AS k FROM rep_few WHERE v IN (SELECT v FROM ${table})
+----
+n	k
+2285	3331953
+
+query
+SELECT count(*) AS n, sum(k) AS k, sum(w) AS w
+FROM (SELECT DISTINCT r.k, f.w FROM ${table} r CROSS JOIN (SELECT w FROM rep_ranges WHERE w < 3) f)
+----
+n	k	w
+3750	2341875	3750
+
+query
+SELECT count(*) AS n, sum(g) AS g, sum(w) AS w
+FROM (SELECT DISTINCT r.g, w.w FROM ${table} r JOIN rep_ranges w ON r.k >= w.low AND r.k < w.high)
+----
+n	g	w
+16	72	96
+
+endloop
+
+foreach table rep_join_runs rep_join_rows
+
+statement ok
+SET enable_profiling = 'json'
+
+statement ok
+SET profiling_output = '${__TEST_DIR__}/${table}.json'
+
+query
+SELECT count(*) AS n FROM rep_many WHERE k IN (SELECT k FROM ${table})
+----
+n
+125000
+
+statement ok
+RESET enable_profiling
+
+endloop
+
+query
+SELECT json_extract(content, '$.query.total_rows_scanned')::BIGINT AS rows_scanned,
+  json_extract(content, '$.query.total_intermediate_rows')::BIGINT AS intermediate_rows
+FROM read_text(['${__TEST_DIR__}/rep_join_rows.json', '${__TEST_DIR__}/rep_join_runs.json'])
+ORDER BY intermediate_rows
+----
+rows_scanned	intermediate_rows
+175000	251254
+175000	300001

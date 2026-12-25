@@ -79,7 +79,7 @@ IPCFileStreamReader::IPCFileStreamReader(FileSystem &fs, std::unique_ptr<FileHan
                                          std::shared_ptr<RowSource> host_p, QueryContext context_p)
     : IPCStreamReader(allocator), file_reader(fs, std::move(handle)), rows(std::move(rows)), host(std::move(host_p)),
       context(context_p) {
-	if (host) {
+	if (host || !file_reader.handle) {
 		return;
 	}
 	remote = FileSystem::IsRemoteFile(file_reader.handle->GetPath());
@@ -978,7 +978,7 @@ ArrowIpcMessageType IPCFileStreamReader::ReadNextMessage() {
 		}
 	} catch (SerializationException &e) {
 		// A stream may stop at a message boundary, but a pipe has no size to compare against
-		if (SequentialOffset() > message_start || message_start < file_reader.FileSize()) {
+		if (SequentialOffset() > message_start || (positional && message_start < file_reader.FileSize())) {
 			throw IOException("Arrow IPC stream is truncated, it ends inside a message prefix");
 		}
 		finished = true;

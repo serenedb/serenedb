@@ -350,14 +350,18 @@ void ArrowFile::OpenBlockReader(ArrowFileLocalState &lstate, bool read_columns) 
 	lstate.local_arrow_local_state.reset();
 	lstate.local_arrow_global_state.reset();
 	lstate.block_reader_open = false;
-	std::unique_ptr<IPCFileStreamReader> adopted;
-	{
-		absl::MutexLock guard(reader_lock);
-		if (!StreamClaims() && factory->reader) {
-			adopted = irs::utils::downCast<IPCFileStreamReader>(std::move(factory->reader));
+	if (StreamClaims()) {
+		lstate.block_reader = std::make_unique<IPCFileStreamReader>(factory->fs, nullptr, factory->allocator);
+	} else {
+		std::unique_ptr<IPCFileStreamReader> adopted;
+		{
+			absl::MutexLock guard(reader_lock);
+			if (factory->reader) {
+				adopted = irs::utils::downCast<IPCFileStreamReader>(std::move(factory->reader));
+			}
 		}
+		lstate.block_reader = adopted ? std::move(adopted) : factory->OpenReader();
 	}
-	lstate.block_reader = adopted ? std::move(adopted) : factory->OpenReader();
 	LoadIndex(*lstate.block_reader);
 	InitializeScanData(lstate, std::make_shared<BlockScanFactory>(*this, lstate));
 	if (read_columns) {

@@ -103,7 +103,9 @@ ArrowFile &FileOf(TableFunctionInput &input) {
 }
 
 bool ReadArrowFileClaim(ClientContext &, TableFunctionInput &input) {
-	return FileOf(input).Claim(input.local_state->Cast<ArrowFileLocalState>());
+	auto &state = input.local_state->Cast<ArrowFileLocalState>();
+	state.claimed_externally = true;
+	return FileOf(input).Claim(state);
 }
 
 AsyncResult ReadArrowFileScheduleIO(ClientContext &context, TableFunctionInput &input) {
@@ -116,7 +118,14 @@ AsyncResult ReadArrowFileScheduleIO(ClientContext &context, TableFunctionInput &
 }
 
 void ReadArrowFileScan(ClientContext &context, TableFunctionInput &input, DataChunk &output) {
-	FileOf(input).Scan(context, input.local_state->Cast<ArrowFileLocalState>(), input.filter_order, output);
+	auto &state = input.local_state->Cast<ArrowFileLocalState>();
+	auto &file = FileOf(input);
+	if (!state.claimed_externally && !state.prepared && !file.Claim(state)) {
+		return;
+	}
+	do {
+		file.Scan(context, state, input.filter_order, output);
+	} while (!output.size() && !state.claimed_externally && file.Claim(state));
 }
 
 void ReadArrowFileLookup(ClientContext &context, TableFunctionInput &input, DataChunk &output) {

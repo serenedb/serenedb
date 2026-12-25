@@ -120,6 +120,7 @@ struct ArrowFileLocalState : public LocalTableFunctionState {
 	bool block_reader_open = false;
 	idx_t claim_index = 0;
 	bool prepared = false;
+	bool claimed_externally = false;
 	IPCFileStreamReader::StreamMessages stream_messages;
 	optional_ptr<IPCFileStreamReader> count_reader;
 	std::unique_ptr<IPCFileStreamReader> count_owned_reader;

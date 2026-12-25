@@ -8,10 +8,10 @@
 namespace duckdb {
 
 BufferedFileReader::BufferedFileReader(FileSystem &fs, std::unique_ptr<FileHandle> handle_p)
-    : fs(fs), data(std::make_unique_for_overwrite<data_t[]>(BUFFER_SIZE)), handle(std::move(handle_p)),
+    : fs(fs), data(handle_p ? std::make_unique_for_overwrite<data_t[]>(BUFFER_SIZE) : nullptr), handle(std::move(handle_p)),
       total_read(0) {
 	SetReadWindow(data.get(), 0);
-	file_size = NumericCast<idx_t>(fs.GetFileSize(*handle));
+	file_size = handle ? NumericCast<idx_t>(fs.GetFileSize(*handle)) : 0;
 }
 
 void BufferedFileReader::Underflow(QueryContext context, data_ptr_t target_buffer, uint64_t read_size) {

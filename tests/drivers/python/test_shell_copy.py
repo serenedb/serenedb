@@ -5,6 +5,7 @@ from __future__ import annotations
 import gzip
 import os
 import subprocess
+import threading
 import uuid
 from pathlib import Path
 
@@ -53,6 +54,63 @@ def _run_shell_with_data(sql: str, stdin_data: bytes, *,
         timeout=timeout,
         env={**os.environ, "NO_COLOR": "1", "TERM": "dumb"},
     )
+
+
+@pytest.mark.parametrize("compressed", [False, True])
+def test_arrow_stream_input(tmp_path: Path, compressed: bool) -> None:
+    shell = [SERENEDB_BIN, "shell", "-X", "-A", "-t", "-c"]
+    path = tmp_path / "input.arrows"
+    subprocess.run(shell + [f"COPY (SELECT i, md5(i::text) AS s FROM generate_series(1, 500000) t(i)) "
+                            f"TO '{path}' (FORMAT arrows, ROW_GROUP_SIZE 4096)"],
+                   check=True, timeout=15)
+    data = path.read_bytes()
+    if compressed:
+        data = gzip.compress(data)
+    for query in ("SELECT count(*), sum(i) FROM read_arrow('/dev/stdin')",
+                  "SELECT count(*), sum(i) FROM read_single_arrow_file('/dev/stdin')",
+                  "CREATE TABLE t(i BIGINT, s TEXT); COPY t FROM STDIN (FORMAT arrows); "
+                  "SELECT count(*), sum(i) FROM t"):
+        result = subprocess.run(shell + ["SET threads=1; " + query], input=data,
+                                capture_output=True, timeout=15)
+        assert result.returncode == 0, result.stderr
+        assert result.stdout.strip().endswith(b"500000|125000250000")
+
+    redirected = tmp_path / "redirected"
+    redirected.write_bytes(data)
+    with redirected.open("rb") as source:
+        result = subprocess.run(shell + ["SELECT sum(i) FROM read_arrow('/dev/stdin')"],
+                                stdin=source, capture_output=True, timeout=15)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == b"125000250000"
+
+    pipe = tmp_path / "input.arrows.gz"
+    os.mkfifo(pipe)
+    writer = threading.Thread(target=pipe.write_bytes, args=(data,), daemon=True)
+    writer.start()
+    result = subprocess.run(shell + [f"SELECT sum(i) FROM read_arrow('{pipe}')"],
+                            capture_output=True, timeout=15)
+    writer.join(timeout=5)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == b"125000250000"
+
+
+def test_arrow_without_end_marker(tmp_path: Path) -> None:
+    shell = [SERENEDB_BIN, "shell", "-X", "-A", "-t", "-c"]
+    path = tmp_path / "rows.arrows"
+    subprocess.run(shell + [f"COPY (SELECT 42 AS i) TO '{path}' (FORMAT arrows)"],
+                   check=True, timeout=10)
+    data = path.read_bytes()
+    assert data.endswith(b"\xff" * 4 + b"\0" * 4)
+    packed = tmp_path / "rows.arrows.gz"
+    for cut in (8, 12):
+        with packed.open("wb") as out, gzip.GzipFile("x" * 2048, "wb", fileobj=out) as stream:
+            stream.write(data[:-cut])
+        result = subprocess.run(shell + [f"SELECT i FROM read_arrow('{packed}')"],
+                                capture_output=True, timeout=10)
+        if cut == 8:
+            assert result.stdout.strip() == b"42", result.stderr
+        else:
+            assert result.returncode != 0 and b"truncated" in result.stderr
 
 
 def test_json_union_with_limited_file_descriptors(tmp_path: Path) -> None:

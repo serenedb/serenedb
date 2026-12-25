@@ -41,12 +41,23 @@ class WireConn:
             + b"\0"
         )
         self.sock.sendall(struct.pack("!II", len(params) + 8, 196608) + params)
+        self.cancel_key = b""
         while True:
             t, p = self.read_msg()
             if t == "Z":
                 break
+            if t == "K":
+                self.cancel_key = p
             if t == "E":
                 raise RuntimeError(f"startup error: {p!r}")
+
+    def cancel(self):
+        """CancelRequest on a connection of its own; returns once the server took it."""
+        kw = conn_kwargs()
+        with socket.create_connection((kw["host"], kw["port"])) as sock:
+            sock.sendall(struct.pack("!II", 8 + len(self.cancel_key), 80877102)
+                         + self.cancel_key)
+            assert sock.recv(1) == b""
 
     def close(self):
         try:
@@ -2515,7 +2526,7 @@ def test_paged_records_of_every_shape_match_an_unpaged_read(conn, result_format)
         assert payload == expected[key], key
 
 
-def _soak(conn, query, others, seconds=15):
+def _soak(conn, query, others, seconds=15, clients=()):
     references = {fmt: _read_all(conn, query, fmt) for fmt in (0, 1)}
     stop = threading.Event()
     failures = []
@@ -2567,7 +2578,7 @@ def _soak(conn, query, others, seconds=15):
         return True
 
     works = [pager(s) for s in range(3)] + [reader(s) for s in range(2)]
-    works += [other] * 3
+    works += [other] * 3 + [client(check) for client in clients]
     threads = [threading.Thread(target=session, args=(w,)) for w in works]
     for t in threads:
         t.start()

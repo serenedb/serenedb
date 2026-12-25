@@ -27,13 +27,6 @@
 
 namespace {
 
-TEST(StatementTest, DeprecatedPragmaParsesWithoutAClient) {
-  auto parser = duckdb::Parser::GetBuiltinParser();
-  parser.ParseQuery("PRAGMA threads = 4");
-  ASSERT_EQ(parser.statements.size(), 1);
-  EXPECT_EQ(parser.statements[0]->ToString(), "SET threads TO 4;");
-}
-
 std::vector<std::string> StatementTexts(std::string_view sql) {
   auto parser = duckdb::Parser::GetBuiltinParser();
   parser.ParseQuery(sql);

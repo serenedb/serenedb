@@ -319,9 +319,7 @@ void PieceTermReader::LookupBatch(size_t count, TermAt term,
                                   FoundTerm found) const {
   constexpr size_t kNear = 8;
   constexpr size_t kDense = 64;
-  if (_entries.empty()) {
-    return;
-  }
+  SDB_ASSERT(!_entries.empty());
   const bool dense = _entries.size() < count * kDense;
   size_t next = 0;
   bool near = false;

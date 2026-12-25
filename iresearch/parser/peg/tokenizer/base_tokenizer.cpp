@@ -105,7 +105,7 @@ TokenType Tokenizer::TokenizeStateToType(TokenizeState state) {
 }
 
 void TokenizerBehavior::PushToken(idx_t start, idx_t end, TokenType type, bool unterminated) {
-	if (type == TokenType::COMMENT || start >= end) {
+	if (type == TokenType::COMMENT) {
 		return;
 	}
 	const auto text = sql.substr(start, end - start);

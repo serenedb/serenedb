@@ -810,6 +810,8 @@ void DecideAdaptation(RadixHTGlobalSinkState &gstate, RadixHTLocalSinkState &lst
 	const auto hll_percentage = static_cast<double>(hll_count) / static_cast<double>(sink_count);
 	if (MostlyUnique(gstate, ht, hll_count)) {
 		// Almost everything is unique, skip lookups, just append, defer deduplication to GetData phase
+		gstate.any_abandoned = true;
+		ht.Abandon();
 		ht.SkipLookups();
 		return;
 	}

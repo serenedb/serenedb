@@ -641,161 +641,90 @@ private:
 		uint8_t width;
 		uint8_t scale;
 		uint8_t digit_count = 0;
-		bool round_set = false;
-		bool should_round = false;
 		bool cut = false;
 		bool cut_rounds = false;
 		int64_t decimal_count = 0;
-		int64_t excessive_decimals = 0;
-		ExponentType exponent_type = ExponentType::NONE;
-		StoreType limit;
 	};
 
 	struct DecimalDigits {
 		template <class S, bool NEGATIVE>
 		static bool HandleDigit(S &state, uint8_t digit) {
-			if (state.result == 0 && digit == 0) {
-				return true;
-			}
-			if (state.digit_count == state.width - state.scale) {
-				return false;
-			}
-			state.digit_count++;
-			if (NEGATIVE) {
-				if (state.result < (NumericLimits<typename S::StoreType>::Minimum() / 10)) {
-					return false;
-				}
-				state.result = state.result * 10 - digit;
-			} else {
-				if (state.result > (NumericLimits<typename S::StoreType>::Maximum() / 10)) {
-					return false;
-				}
-				state.result = state.result * 10 + digit;
-			}
+			state.decimal_count -= !KeepDigit<S, NEGATIVE>(state, digit);
 			return true;
 		}
 
 		template <class S, bool NEGATIVE>
-		static void RoundUpResult(S &state) {
-			if (NEGATIVE) {
-				state.result -= 1;
-			} else {
-				state.result += 1;
-			}
-		}
-
-		template <class S, bool NEGATIVE>
-		static bool HandleExponent(S &state, int32_t exponent) {
-			const auto decimal_excess = std::max<int64_t>(state.decimal_count - state.scale, 0);
-			if (exponent > 0) {
-				state.exponent_type = ExponentType::POSITIVE;
-				if (decimal_excess > exponent) {
-					state.excessive_decimals = decimal_excess - exponent;
-					exponent = 0;
-				} else {
-					exponent -= decimal_excess;
-				}
-				D_ASSERT(exponent >= 0);
-			} else if (exponent < 0) {
-				state.exponent_type = ExponentType::NEGATIVE;
-			}
-			if (!Finalize<S, NEGATIVE>(state)) {
-				return false;
-			}
-			if (exponent < 0) {
-				bool round_up = false;
-				for (idx_t i = 0; i < idx_t(-int64_t(exponent)); i++) {
-					auto mod = state.result % 10;
-					round_up = NEGATIVE ? mod <= -5 : mod >= 5;
-					state.result /= 10;
-					if (state.result == 0 && mod == 0) {
-						break;
-					}
-				}
-				if (round_up) {
-					RoundUpResult<S, NEGATIVE>(state);
-				}
-				return true;
-			}
-			if (state.result != 0) {
-				for (; exponent > 0; exponent--) {
-					if (!AppendDigit<typename S::StoreType, NEGATIVE>(state.result, 0)) {
-						return false;
-					}
-				}
-			}
-			return FitsWidth<S, NEGATIVE>(state);
-		}
-
-		template <class S, bool NEGATIVE>
-		static bool FitsWidth(const S &state) {
-			return NEGATIVE ? state.result > -state.limit : state.result < state.limit;
-		}
-
-		template <class S, bool NEGATIVE>
 		static bool HandleDecimal(S &state, uint8_t digit) {
-			if (state.decimal_count == state.scale && !state.round_set) {
-				state.round_set = true;
-				state.should_round = digit >= 5;
-			}
-			if (state.result == 0 && digit == 0) {
-				state.decimal_count++;
+			state.decimal_count += KeepDigit<S, NEGATIVE>(state, digit);
+			return true;
+		}
+
+		template <class S, bool NEGATIVE>
+		static bool HandleExponent(S &state, int64_t exponent) {
+			const auto shift = state.scale - state.decimal_count + exponent;
+			if (shift > 0) {
+				if (state.result == 0) {
+					return true;
+				}
+				if (shift >= state.width || !FitsDigits<S, NEGATIVE>(state, state.width - shift)) {
+					return false;
+				}
+				state.result *= PowerOfTen<S>(shift);
 				return true;
 			}
+			if (shift == 0 ? state.cut_rounds : DropDigits<S, NEGATIVE>(state, -shift)) {
+				state.result += NEGATIVE ? -1 : 1;
+			}
+			return FitsDigits<S, NEGATIVE>(state, state.width);
+		}
+
+		template <class S, bool NEGATIVE>
+		static bool Finalize(S &state) {
+			return HandleExponent<S, NEGATIVE>(state, 0);
+		}
+
+	private:
+		template <class S>
+		static typename S::StoreType PowerOfTen(int64_t exponent) {
+			using StoreType = typename S::StoreType;
+			return UnsafeNumericCast<StoreType>(
+			    DecimalCastTraits<StoreType>::POWERS_OF_TEN_CLASS::POWERS_OF_TEN[exponent]);
+		}
+
+		template <class S, bool NEGATIVE>
+		static bool FitsDigits(const S &state, int64_t count) {
+			const auto limit = PowerOfTen<S>(count);
+			return NEGATIVE ? state.result > -limit : state.result < limit;
+		}
+
+		template <class S, bool NEGATIVE>
+		static bool KeepDigit(S &state, uint8_t digit) {
 			if (state.digit_count == state.width) {
 				if (!state.cut) {
 					state.cut = true;
 					state.cut_rounds = digit >= 5;
 				}
-				return true;
+				return false;
 			}
-			state.digit_count++;
-			state.decimal_count++;
 			if (NEGATIVE) {
 				state.result = state.result * 10 - digit;
 			} else {
 				state.result = state.result * 10 + digit;
 			}
+			state.digit_count += state.result != 0;
 			return true;
 		}
 
 		template <class S, bool NEGATIVE>
-		static void TruncateExcessiveDecimals(S &state) {
-			D_ASSERT(state.excessive_decimals);
-			bool round_up = false;
-			for (int64_t i = 0; i < state.excessive_decimals; i++) {
-				if (state.result == 0) {
-					round_up = false;
-					break;
-				}
-				auto mod = state.result % 10;
-				round_up = NEGATIVE ? mod <= -5 : mod >= 5;
-				state.result /= static_cast<typename S::StoreType>(10.0);
+		static bool DropDigits(S &state, int64_t count) {
+			if (count > state.width) {
+				state.result = 0;
+				return false;
 			}
-			if (state.exponent_type == ExponentType::POSITIVE && round_up) {
-				RoundUpResult<S, NEGATIVE>(state);
-			}
-			D_ASSERT(state.decimal_count > state.scale);
-			state.decimal_count = state.scale;
-		}
-
-		template <class S, bool NEGATIVE>
-		static bool Finalize(S &state) {
-			if (state.exponent_type != ExponentType::POSITIVE && state.decimal_count > state.scale) {
-				state.excessive_decimals = state.decimal_count - state.scale;
-			}
-			if (state.excessive_decimals) {
-				TruncateExcessiveDecimals<S, NEGATIVE>(state);
-			} else if (state.exponent_type == ExponentType::POSITIVE && state.cut_rounds) {
-				RoundUpResult<S, NEGATIVE>(state);
-			}
-			if (state.exponent_type == ExponentType::NONE && state.round_set && state.should_round) {
-				RoundUpResult<S, NEGATIVE>(state);
-			}
-			for (auto i = state.decimal_count; i < state.scale; i++) {
-				state.result *= 10;
-			}
-			return FitsWidth<S, NEGATIVE>(state);
+			const auto power = PowerOfTen<S>(count);
+			const typename S::StoreType dropped = state.result % power;
+			state.result /= power;
+			return NEGATIVE ? dropped <= -(power / 2) : dropped >= power / 2;
 		}
 	};
 
@@ -1284,7 +1213,6 @@ private:
 		DecimalState<T> state;
 		state.width = width;
 		state.scale = scale;
-		state.limit = UnsafeNumericCast<T>(DecimalCastTraits<T>::POWERS_OF_TEN_CLASS::POWERS_OF_TEN[width]);
 		if (ScanNumberText<DecimalDigits>(value, size, separator, true, state)) {
 			out = state.result;
 			return Parsed(size);

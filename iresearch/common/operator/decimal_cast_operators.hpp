@@ -464,8 +464,6 @@ string_t StringCastFromDecimal::Operation(hugeint_t input, uint8_t width, uint8_
 //===--------------------------------------------------------------------===//
 // Cast VARCHAR <-> Decimal
 //===--------------------------------------------------------------------===//
-enum class ExponentType : uint8_t { NONE, POSITIVE, NEGATIVE };
-
 template <typename T>
 struct DecimalCastTraits {
 	using POWERS_OF_TEN_CLASS = NumericHelper;

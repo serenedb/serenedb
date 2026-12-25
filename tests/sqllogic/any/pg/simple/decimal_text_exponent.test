@@ -26,6 +26,33 @@ a	b	c	d
 1.5	0.0	0.00	10000000006.00
 
 
+query
+SELECT '123456.7e-3'::DECIMAL(5,2) AS a, '-1234e-2'::DECIMAL(4,2) AS b, '9.4e-2'::DECIMAL(4,4) AS c, '500.192E-2'::DECIMAL(4,2) AS d, '999999999999999e-2'::DECIMAL(18,4) AS e, ('1' || repeat('0', 40) || 'e-40')::DECIMAL(38,0) AS f;
+----
+a	b	c	d	e	f
+123.46	-12.34	0.0940	5.00	9999999999999.9900	1
+
+
+query
+SELECT '99.99e-4'::DECIMAL(4,2) AS a, '-99.99e-4'::DECIMAL(4,2) AS b, '49.996e-4'::DECIMAL(4,2) AS c, '50e-4'::DECIMAL(4,2) AS d, '9e-40'::DECIMAL(4,2) AS e, '-12345.6789e-3'::DECIMAL(9,4) AS f;
+----
+a	b	c	d	e	f
+0.01	-0.01	0.00	0.01	0.00	-12.3457
+
+
+query
+SELECT '1234.5678951'::DECIMAL(9,4) AS a, '-0.005'::DECIMAL(4,2) AS b, '0.0049999999999999999999'::DECIMAL(4,2) AS c, ('0.' || repeat('3', 60))::DECIMAL(38,20) AS d, ('-' || repeat('9', 18) || '.' || repeat('4', 60))::DECIMAL(18,0) AS e;
+----
+a	b	c	d	e
+1234.5679	-0.01	0.00	0.33333333333333333333	-999999999999999999
+
+
+statement error
+SELECT '123456.7e-2'::DECIMAL(5,2);
+----
+<REGEX>:.*(numeric field overflow|Could not convert string "123456\.7e-2" to DECIMAL\(5,2\)).*
+
+
 statement error
 SELECT '1.5e2'::DECIMAL(2,0);
 ----

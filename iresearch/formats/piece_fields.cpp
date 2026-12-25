@@ -141,7 +141,10 @@ class PieceTermIterator : public SeekTermIterator {
     return seek_ge(target) == SeekResult::Found;
   }
 
-  const PostingMeta& cookie() const final { return _field->MetaAt(Entry()); }
+  const PostingMeta& cookie() const final {
+    _meta = _field->MetaAt(Entry());
+    return _meta;
+  }
 
   PostingPositions positions() const final {
     return _field->PositionsAt(Entry());
@@ -168,6 +171,7 @@ class PieceTermIterator : public SeekTermIterator {
   const PieceTermReader* _field;
   std::vector<uint32_t> _matches;
   std::vector<byte_type> _payloads;
+  mutable PostingMeta _meta;
   TermAttr _term;
   PayAttr _pay;
   byte_type _payload = 0;
@@ -208,25 +212,37 @@ PieceTermReader::PieceTermReader(const SegmentReader& owner, FieldMeta meta,
 
 void PieceTermReader::Add(bytes_view term, const PostingRecord& record) {
   SDB_ASSERT(record.meta.docs_count != 0);
-  SDB_ASSERT(_entries.empty() || TermOf(_entries.size() - 1) < term);
-  _entries.push_back({.begin = static_cast<uint32_t>(_terms.size()),
-                      .size = static_cast<uint32_t>(term.size()),
-                      .meta = record.meta});
+  SDB_ASSERT(_places.empty() || TermOf(_places.size() - 1) < term);
+  SDB_ASSERT(key_width == 0 || term.size() == key_width);
+  const auto& meta = record.meta;
+  if (meta.docs_count == 1 && meta.freq == MetaOf(meta.first).freq) {
+    _places.push_back(meta.first);
+  } else {
+    _places.push_back(~static_cast<doc_id_t>(_metas.size()));
+    _metas.push_back(meta);
+  }
   if ((_meta.index_features & (IndexFeatures::Pos | IndexFeatures::Vec)) !=
       IndexFeatures::None) {
     _positions.push_back(record.pos);
   }
   _terms.append(term);
+  if (key_width == 0) {
+    _ends.push_back(static_cast<uint32_t>(_terms.size()));
+  }
 }
 
 void PieceTermReader::Reserve(size_t terms) {
-  _entries.reserve(terms);
+  _places.reserve(terms);
+  if (key_width == 0) {
+    _ends.reserve(terms);
+  }
   _terms.reserve(terms * key_width);
 }
 
 void PieceTermReader::Seal(uint64_t docs, uint64_t total_freq) {
-  if (_entries.size() < _entries.capacity() / 2) {
-    _entries.shrink_to_fit();
+  if (_places.size() < _places.capacity() / 2) {
+    _places.shrink_to_fit();
+    _ends.shrink_to_fit();
     _terms.shrink_to_fit();
   }
   _docs = docs;
@@ -239,7 +255,7 @@ size_t PieceTermReader::LowerBound(bytes_view term) const noexcept {
 
 size_t PieceTermReader::Find(bytes_view term) const noexcept {
   const auto bound = SeekTerm(*this, term);
-  return bound.exact ? bound.offset : _entries.size();
+  return bound.exact ? bound.offset : _places.size();
 }
 
 SeekTermIterator::ptr PieceTermReader::iterator() const {
@@ -272,17 +288,17 @@ SeekTermIterator::ptr PieceTermReader::iterator(
 
 PostingMeta PieceTermReader::Lookup(bytes_view term) const {
   const auto i = Find(term);
-  return i == _entries.size() ? PostingMeta{} : MetaAt(i);
+  return i == _places.size() ? PostingMeta{} : MetaAt(i);
 }
 
 void PieceTermReader::LookupBatch(size_t count, TermAt term,
                                   FoundTerm found) const {
   constexpr size_t kNear = 8;
   constexpr size_t kDense = 64;
-  if (_entries.empty()) {
+  if (_places.empty()) {
     return;
   }
-  const bool dense = _entries.size() < count * kDense;
+  const bool dense = _places.size() < count * kDense;
   size_t next = 0;
   bool near = false;
   for (size_t i = 0; i != count; ++i) {
@@ -299,7 +315,7 @@ void PieceTermReader::LookupBatch(size_t count, TermAt term,
       const auto bound = SeekTerm(*this, key, near ? next + 1 : 0);
       near = dense || bound.offset - next < kNear;
       next = bound.offset;
-      if (next == _entries.size()) {
+      if (next == _places.size()) {
         return;
       }
       if (!bound.exact) {
@@ -322,7 +338,7 @@ void PieceTermReader::ReadDocs(const PostingMeta& meta,
 bool PieceTermReader::CoverRange(bytes_view from, bytes_view to,
                                  TermVisitor visit) const {
   const size_t begin = from.empty() ? 0 : LowerBound(from);
-  const size_t end = to.empty() ? _entries.size() : LowerBound(to);
+  const size_t end = to.empty() ? _places.size() : LowerBound(to);
   for (auto i = begin; i < end; ++i) {
     if (!visit(TermOf(i), MetaAt(i))) {
       break;
@@ -338,12 +354,12 @@ void PieceTermReader::SampleTerms(
   constexpr uint64_t kRunBytes = 256;
   const auto runs = std::max<uint64_t>(1, bytes / kRunBytes);
   const auto step =
-    std::max<size_t>(kRun, static_cast<size_t>(_entries.size() / runs));
+    std::max<size_t>(kRun, static_cast<size_t>(_places.size() / runs));
   std::array<bytes_view, kRun> run;
   uint64_t taken = 0;
-  for (size_t i = 0; i < _entries.size() && taken < bytes; i += step) {
+  for (size_t i = 0; i < _places.size() && taken < bytes; i += step) {
     size_t n = 0;
-    for (; n != kRun && i + n != _entries.size(); ++n) {
+    for (; n != kRun && i + n != _places.size(); ++n) {
       run[n] = TermOf(i + n);
       taken += run[n].size();
     }
@@ -355,7 +371,7 @@ void PieceTermReader::SampleKeys(
   uint64_t step, uint64_t offset,
   absl::FunctionRef<void(bytes_view, bytes_view, uint64_t)> visit) const {
   SDB_ASSERT(step != 0);
-  const uint64_t terms = _entries.size();
+  const uint64_t terms = _places.size();
   for (uint64_t at = 0, next = offset; at < terms;) {
     while (next <= at) {
       next += step;

@@ -66,10 +66,10 @@ class PieceTermReader final : public TermReader {
   PostingsHandles Handles() const noexcept final;
 
   const FieldMeta& meta() const noexcept final { return _meta; }
-  size_t size() const noexcept final { return _entries.size(); }
+  size_t size() const noexcept final { return _places.size(); }
   uint64_t docs_count() const noexcept final { return _docs; }
   bytes_view min() const noexcept final { return TermOf(0); }
-  bytes_view max() const noexcept final { return TermOf(_entries.size() - 1); }
+  bytes_view max() const noexcept final { return TermOf(_places.size() - 1); }
   void SampleTerms(
     uint64_t bytes,
     absl::FunctionRef<void(std::span<const bytes_view>)> visit) const final;
@@ -82,11 +82,15 @@ class PieceTermReader final : public TermReader {
   }
 
   bytes_view TermOf(size_t i) const noexcept {
-    const auto& entry = _entries[i];
-    return bytes_view{_terms}.substr(entry.begin, entry.size);
+    if (key_width != 0) {
+      return {_terms.data() + i * key_width, key_width};
+    }
+    const size_t begin = i == 0 ? 0 : _ends[i - 1];
+    return {_terms.data() + begin, _ends[i] - begin};
   }
-  const PostingMeta& MetaAt(size_t i) const noexcept {
-    return _entries[i].meta;
+  PostingMeta MetaAt(size_t i) const noexcept {
+    const auto place = _places[i];
+    return place < 0 ? _metas[~place] : MetaOf(place);
   }
   PostingPositions PositionsAt(size_t i) const noexcept {
     return _positions.empty() ? PostingPositions{} : _positions[i];
@@ -95,21 +99,34 @@ class PieceTermReader final : public TermReader {
   size_t Find(bytes_view term) const noexcept;
 
   size_t Bytes() const noexcept {
-    return _terms.capacity() + _entries.capacity() * sizeof(Entry) +
+    return _terms.capacity() + _ends.capacity() * sizeof(uint32_t) +
+           _places.capacity() * sizeof(doc_id_t) +
+           _metas.capacity() * sizeof(PostingMeta) +
            _positions.capacity() * sizeof(PostingPositions);
   }
 
  private:
-  struct Entry {
-    uint32_t begin = 0;
-    uint32_t size = 0;
-    PostingMeta meta;
-  };
+  // The posting of a term that occurs once, in `doc`.
+  PostingMeta MetaOf(doc_id_t doc) const noexcept {
+    return {
+      .docs_count = 1,
+      .freq =
+        (_meta.index_features & IndexFeatures::Freq) != IndexFeatures::None
+          ? 1u
+          : 0u,
+      .first = doc,
+      .last = doc,
+    };
+  }
 
   const SegmentReader* _owner;
   FieldMeta _meta;
   bstring _terms;
-  std::vector<Entry> _entries;
+  // Where each term ends, unless all have `key_width` bytes.
+  std::vector<uint32_t> _ends;
+  // The document of a term that occurs once, else ~i for `_metas[i]`.
+  std::vector<doc_id_t> _places;
+  std::vector<PostingMeta> _metas;
   std::vector<PostingPositions> _positions;
   uint64_t _docs = 0;
   uint64_t _total_term_freq = 0;

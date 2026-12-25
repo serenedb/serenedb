@@ -1,0 +1,126 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: rewrite_data_files resolves target file size from argument and table properties
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.rewrite_target_file_size;
+
+statement ok
+create table my_datalake.default_${__DATABASE__}.rewrite_target_file_size (id INTEGER, payload VARCHAR)
+with (
+    'write.target-file-size-bytes'='20971520',
+    'write.parquet.target-file-size-bytes'='20971520',
+    'write.parquet.compression-codec'='snappy'
+);
+
+statement count 500000
+insert into my_datalake.default_${__DATABASE__}.rewrite_target_file_size
+select i, concat('thisisalongstring', i)
+from range_st(500000) t(i);
+
+query
+select count(*)
+from iceberg_metadata('my_datalake.default_${__DATABASE__}.rewrite_target_file_size')
+where content = 'DATA' and status <> 'DELETED';
+----
+1
+
+query
+call iceberg_rewrite_data_files(
+    'my_datalake.default_${__DATABASE__}.rewrite_target_file_size',
+    target_file_size_bytes => 4194304,
+    min_input_files => 1,
+    rewrite_all => true
+);
+----
+1	<REGEX>:[2-9][0-9]*	<REGEX>:[1-9][0-9]*
+
+statement ok
+set variable target_4m_file_count = (
+    select count(*)
+    from iceberg_metadata('my_datalake.default_${__DATABASE__}.rewrite_target_file_size')
+    where content = 'DATA' and status <> 'DELETED'
+);
+
+statement ok
+CALL set_iceberg_table_properties(
+    'my_datalake.default_${__DATABASE__}.rewrite_target_file_size',
+    {
+        'write.target-file-size-bytes': '20971520',
+        'write.parquet.target-file-size-bytes': '2097152'
+    }
+);
+
+query
+call iceberg_rewrite_data_files(
+    'my_datalake.default_${__DATABASE__}.rewrite_target_file_size',
+    min_input_files => 1,
+    rewrite_all => true
+);
+----
+<REGEX>:[2-9][0-9]*	<REGEX>:[2-9][0-9]*	<REGEX>:[1-9][0-9]*
+
+statement ok
+set variable target_2m_file_count = (
+    select count(*)
+    from iceberg_metadata('my_datalake.default_${__DATABASE__}.rewrite_target_file_size')
+    where content = 'DATA' and status <> 'DELETED'
+);
+
+query
+select getvariable('target_2m_file_count') > getvariable('target_4m_file_count');
+----
+t
+
+statement ok
+CALL remove_iceberg_table_properties(
+    'my_datalake.default_${__DATABASE__}.rewrite_target_file_size',
+    ['write.parquet.target-file-size-bytes']
+);
+
+statement ok
+CALL set_iceberg_table_properties(
+    'my_datalake.default_${__DATABASE__}.rewrite_target_file_size',
+    {'write.target-file-size-bytes': '1048576'}
+);
+
+query
+call iceberg_rewrite_data_files(
+    'my_datalake.default_${__DATABASE__}.rewrite_target_file_size',
+    min_input_files => 1,
+    rewrite_all => true
+);
+----
+<REGEX>:[2-9][0-9]*	<REGEX>:[2-9][0-9]*	<REGEX>:[1-9][0-9]*
+
+statement ok
+set variable target_1m_file_count = (
+    select count(*)
+    from iceberg_metadata('my_datalake.default_${__DATABASE__}.rewrite_target_file_size')
+    where content = 'DATA' and status <> 'DELETED'
+);
+
+query
+select getvariable('target_1m_file_count') > getvariable('target_2m_file_count');
+----
+t
+
+query
+select count(*) from my_datalake.default_${__DATABASE__}.rewrite_target_file_size;
+----
+500000
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.rewrite_target_file_size;

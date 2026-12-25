@@ -1,0 +1,8 @@
+show-column-names false
+
+# description: Issue 6822: Unexpected error in TryMultiplyOperator with lcm(.,.)
+
+query
+SELECT lcm(4, 6 :: int128)
+----
+12

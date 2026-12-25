@@ -18,8 +18,10 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <duckdb/catalog/catalog_entry/macro_catalog_entry.hpp>
-#include <duckdb/function/macro_function.hpp>
+#include <iresearch/catalog/catalog_entry/macro_catalog_entry.hpp>
+#include <iresearch/function/macro_function.hpp>
+#include <iresearch/pg/types/mapping.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
 #include <ranges>
 
 #include "pg/catalog/engine/builtin_functions.h"
@@ -27,7 +29,8 @@
 #include "pg/catalog/tables/tables.h"
 #include "pg/catalog/utils/lookup.h"
 #include "pg/sql_utils.h"
-#include "pg/types/mapping.h"
+
+using irs::pg::CatalogTypeOid;
 
 namespace sdb::pg {
 namespace {
@@ -47,7 +50,9 @@ constexpr SystemIndex kProcIndexes[] = {
 void FindNamed(const Builtins& rows, const SystemFilter& filter,
                std::vector<const BuiltinFunction*>& picked) {
   for (const auto& name : *filter.texts.keys) {
-    for (const auto i : rows.Owner().Named(name)) {
+    const auto named = rows.Owner().Named(name);
+    irs::containers::ReserveMore(picked, named.size());
+    for (const auto i : named) {
       picked.emplace_back(&rows.Rows()[i]);
     }
   }
@@ -59,9 +64,11 @@ constexpr ArrayKey<BuiltinFunction, BuiltinFunctions> kBuiltinKeys[] = {
 };
 
 constexpr SystemFact kBuiltinFacts[] = {
-  {kPgProcSql["pronamespace"], kPgCatalogSchema, kPgCatalogSchema},
-  {kPgProcSql["pronamespace"], kPgInformationSchema, kPgInformationSchema},
-  {kPgProcSql["oid"], 0, kMaxSystem - 1},
+  {kPgProcSql["pronamespace"], irs::pg::kPgCatalogSchema,
+   irs::pg::kPgCatalogSchema},
+  {kPgProcSql["pronamespace"], irs::pg::kPgInformationSchema,
+   irs::pg::kPgInformationSchema},
+  {kPgProcSql["oid"], 0, irs::pg::kMaxSystem - 1},
 };
 
 bool ReturnsSet(const duckdb::MacroFunction& macro) {
@@ -176,22 +183,29 @@ class PgProc final : public SystemTableScan<kPgProcSql> {
     Col<"proargtypes">(&BuiltinFunction::argtypes),
     Col<"prosrc">([](const auto& function) -> std::string_view {
       return function.src.empty() ? function.name : function.src;
+    }),
+    Col<"proacl">([](const auto& function) {
+      return AclOf(BuiltinFunctionPermissions(function));
     }));
 
   static constexpr auto kMacro = Shape<kSql, const Macro>(
-    Col<"oid">([](const auto& row) { return row.entry.oid; }),
+    Col<"oid">(
+      [](const auto& row) { return row.entry.OverloadOid(row.macro); }),
     Col<"proname">(
       [](const auto& row) -> const auto& { return row.entry.name; }),
     Col<"pronamespace">(
       [](const auto& row) { return row.entry.ParentSchemaOid(); }),
-    Col<"proowner">(
-      [](const auto& row) { return row.entry.permissions.owner; }),
+    Col<"proowner">([](const auto& row) {
+      return row.entry.OverloadPermissions(row.macro).owner;
+    }),
     Col<"prolang">([](const auto&) { return kPgSqlLanguage; }),
     Col<"procost">([](const auto&) { return 100.0F; }),
     Col<"prorows">(
       [](const auto& row) { return ReturnsSet(row.macro) ? 1000.0F : 0.0F; }),
     Col<"prokind">(
       [](const auto& row) { return row.macro.is_procedure ? 'p' : 'f'; }),
+    Col<"prosecdef">(
+      [](const auto& row) { return row.macro.security_definer; }),
     Col<"proisstrict">([](const auto& row) { return row.macro.strict; }),
     Col<"proretset">([](const auto& row) { return ReturnsSet(row.macro); }),
     Col<"provolatile">([](const auto& row) {
@@ -209,14 +223,14 @@ class PgProc final : public SystemTableScan<kPgProcSql> {
     Col<"pronargs">([](const auto& row) { return row.macro.types.size(); }),
     Col<"prorettype">([](const auto& row) -> duckdb::idx_t {
       if (row.macro.is_procedure) {
-        return kVoid;
+        return irs::pg::kVoid;
       }
       if (row.macro.return_types.empty()) {
-        return kInvalidOid;
+        return irs::pg::kInvalidOid;
       }
       return row.macro.return_types.size() == 1
                ? CatalogTypeOid(row.macro.return_types[0])
-               : kRecord;
+               : irs::pg::kRecord;
     }),
     Col<"proargtypes">([](const auto& row) {
       return row.macro.types | std::views::transform(CatalogTypeOid);
@@ -238,8 +252,12 @@ class PgProc final : public SystemTableScan<kPgProcSql> {
                : std::optional{names};
     }),
     Col<"prosrc">([](const auto& row) { return MacroBody(row.macro); }),
-    Col<"proacl">([](const auto& row) -> const auto& {
-      return row.entry.permissions.acl;
+    Col<"proconfig">([](const auto& row) {
+      return row.macro.config.empty() ? std::nullopt
+                                      : std::optional{row.macro.config};
+    }),
+    Col<"proacl">([](const auto& row) {
+      return AclOf(row.entry.OverloadPermissions(row.macro));
     }));
 
   void Row(const BuiltinFunction& function) {
@@ -248,7 +266,9 @@ class PgProc final : public SystemTableScan<kPgProcSql> {
 
   void Row(const duckdb::MacroCatalogEntry& entry) {
     for (const auto& macro : entry.macros) {
-      Emit<kMacro>({entry, *macro}, Visible(entry.oid));
+      if (ShowsOverload(entry, *macro)) {
+        Emit<kMacro>({entry, *macro}, Visible(entry.OverloadOid(*macro)));
+      }
     }
   }
 };

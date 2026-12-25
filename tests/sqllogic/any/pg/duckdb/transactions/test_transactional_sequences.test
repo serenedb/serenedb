@@ -1,0 +1,100 @@
+# description: Test that sequences are transactional
+
+# start a transaction for both nodes
+connection con1
+statement ok
+BEGIN TRANSACTION
+
+connection con2
+statement ok
+BEGIN TRANSACTION
+
+# create a sequence in node one
+connection con1
+statement ok
+CREATE SEQUENCE seq;
+
+# node one can see it
+connection con1
+query
+SELECT nextval('seq');
+----
+nextval
+1
+
+# node two can't see it
+connection con2
+statement error
+SELECT nextval('seq');
+
+# we commit the sequence
+connection con1
+statement ok
+COMMIT
+
+# node two still can't see it
+connection con2
+statement error
+SELECT nextval('seq');
+
+# now commit node two
+connection con2
+statement ok
+COMMIT
+
+# we can now see the sequence in node two
+connection con2
+query
+SELECT nextval('seq');
+----
+nextval
+2
+
+# drop sequence seq in a transaction
+connection con1
+statement ok
+BEGIN TRANSACTION
+
+connection con1
+statement ok
+DROP SEQUENCE seq;
+
+# node one can't use it anymore
+connection con1
+statement error
+SELECT nextval('seq');
+
+# node two can still use it
+connection con2
+query
+SELECT nextval('seq');
+----
+nextval
+3
+
+# rollback cancels the drop sequence
+connection con1
+statement ok
+ROLLBACK;
+
+# we can still use it
+connection con2
+query
+SELECT nextval('seq');
+----
+nextval
+4
+
+# now we drop it for real
+connection con1
+statement ok
+DROP SEQUENCE seq;
+
+# we can't use it anymore
+connection con1
+statement error
+SELECT nextval('seq');
+
+connection con2
+statement error
+SELECT nextval('seq');

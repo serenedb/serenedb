@@ -20,8 +20,8 @@
 
 #include "connector/primary_key.h"
 
-#include <duckdb/common/vector/unified_vector_format.hpp>
-#include <duckdb/parser/constraints/unique_constraint.hpp>
+#include <iresearch/common/vector/unified_vector_format.hpp>
+#include <iresearch/parser/constraints/unique_constraint.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 
@@ -42,8 +42,10 @@ std::vector<duckdb::LogicalIndex> KeyColumns(
 std::vector<KeySlot> KeySlots(const duckdb::TableCatalogEntry& entry,
                               const catalog::InvertedIndexConfig& config) {
   const auto& columns = entry.GetColumns();
+  const auto key_columns = KeyColumns(entry);
   std::vector<KeySlot> slots;
-  for (const auto index : KeyColumns(entry)) {
+  slots.reserve(key_columns.size());
+  for (const auto index : key_columns) {
     const auto& column = columns.GetColumn(index);
     const auto id = TableColumnId(column);
     const auto* field = config.FindEntry(id);
@@ -62,7 +64,7 @@ void VerifyNotNull(duckdb::DataChunk& chunk, std::span<const KeySlot> slots,
   }
   duckdb::UnifiedVectorFormat format;
   for (const auto& slot : slots) {
-    chunk.data[slot.input_col_idx].ToUnifiedFormat(count, format);
+    chunk.data[slot.input_col_idx].ToUnifiedFormat(format);
     if (format.validity.CheckAllValid(count)) {
       continue;
     }

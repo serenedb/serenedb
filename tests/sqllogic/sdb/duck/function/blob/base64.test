@@ -1,0 +1,23 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Test blob base64 functions
+
+# ASCII whitespace (spaces and newlines) is ignored -- WHATWG forgiving-base64
+# serened sends a BLOB in hex, as PostgreSQL sends a bytea
+query
+SELECT from_base64('YQ==    ');
+----
+\\x61
+
+# as above
+query
+SELECT from_base64('QQ ==');
+----
+\\x41
+
+# as above
+query
+SELECT from_base64('YWJj' || chr(10) || 'ZGVm');
+----
+\\x616263646566

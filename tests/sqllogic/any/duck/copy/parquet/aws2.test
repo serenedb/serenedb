@@ -1,0 +1,10 @@
+show-column-names false
+
+control substitution on
+
+# description: Read a file created by AWS (#3981)
+
+query
+SELECT * FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/aws2.parquet'
+----
+READY

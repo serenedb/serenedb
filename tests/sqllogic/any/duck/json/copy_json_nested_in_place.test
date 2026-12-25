@@ -1,0 +1,43 @@
+show-column-names false
+
+control substitution on
+
+# description: COPY JSON writes structs and lists of structs in place, with null structs, null members, null and empty lists, as to_json writes them
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+CREATE TABLE nested AS SELECT * FROM (VALUES
+    (1, {'a': 1, 'b': 'x', 'c': {'d': [1, 2], 'e': NULL}}, [{'k': 1, 'v': 'p'}, NULL, {'k': NULL, 'v': 'q"r'}], {'m': [{'z': [{'deep': 1}]}]}),
+    (2, NULL, [], {'m': NULL}),
+    (3, {'a': NULL, 'b': NULL, 'c': NULL}, NULL, NULL),
+    (4, {'a': 4, 'b': '', 'c': {'d': [], 'e': 2.5}}, [NULL], {'m': [NULL, {'z': []}]})) t(id, s, l, n);
+
+statement ok
+COPY (FROM nested ORDER BY id) TO '${__TEST_DIR__}/nested.json';
+
+query
+SELECT content = (SELECT string_agg(to_json(r)::VARCHAR, chr(10) ORDER BY r.id) || chr(10) FROM (FROM nested) r) FROM read_text('${__TEST_DIR__}/nested.json');
+----
+t
+
+query rowsort
+SELECT unnest(string_split(rtrim(content, chr(10)), chr(10))) FROM read_text('${__TEST_DIR__}/nested.json');
+----
+{"id":1,"s":{"a":1,"b":"x","c":{"d":[1,2],"e":null}},"l":[{"k":1,"v":"p"},null,{"k":null,"v":"q\\"r"}],"n":{"m":[{"z":[{"deep":1}]}]}}
+{"id":2,"s":null,"l":[],"n":{"m":null}}
+{"id":3,"s":{"a":null,"b":null,"c":null},"l":null,"n":null}
+{"id":4,"s":{"a":4,"b":"","c":{"d":[],"e":2.5}},"l":[null],"n":{"m":[null,{"z":[]}]}}
+
+statement ok
+CREATE TABLE wide AS SELECT i AS id, {'a': i, 'b': [{'x': i}, {'x': i + 1}]} AS s FROM range(5000) t(i);
+
+statement ok
+COPY wide TO '${__TEST_DIR__}/wide.json';
+
+query
+SELECT count(*) FROM read_json('${__TEST_DIR__}/wide.json') r JOIN wide w ON r.id = w.id AND r.s = w.s;
+----
+5000

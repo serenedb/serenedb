@@ -1,0 +1,14 @@
+show-column-names false
+
+# description: Test time parsing
+
+# well-formed strict times still parse
+query
+SELECT '11:22'::VARIANT::TIME
+----
+11:22:00
+
+query
+SELECT '11:22:33'::VARIANT::TIME
+----
+11:22:33

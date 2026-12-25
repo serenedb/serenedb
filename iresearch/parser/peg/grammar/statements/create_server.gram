@@ -1,0 +1,5 @@
+CreateServerStatement <- 'CREATE' 'SERVER' IfNotExists? ColId 'FOREIGN' 'DATA' 'WRAPPER' Identifier ServerOptions?
+DropServerStatement <- 'DROP' 'SERVER' IfExists? List(ColId) DropBehavior?
+
+ServerOptions <- 'OPTIONS' Parens(List(ServerOption))
+ServerOption <- ColLabel StringLiteral

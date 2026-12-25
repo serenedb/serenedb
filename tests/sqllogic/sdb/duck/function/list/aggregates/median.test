@@ -1,0 +1,23 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test the list_median aggregate function
+
+# types
+
+foreach type integer float double smallint bigint hugeint decimal(10,2)
+
+statement ok
+CREATE TABLE quantile AS SELECT LIST(r::${type}) AS r FROM range(10000) t1(r);
+
+query
+SELECT list_median(r) FROM quantile
+----
+4999.5
+
+statement ok
+DROP TABLE quantile
+
+endloop

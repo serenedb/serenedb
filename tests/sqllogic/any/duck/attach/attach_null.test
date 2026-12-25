@@ -1,0 +1,8 @@
+show-column-names false
+
+control substitution on
+
+# description: Tests NULL as an attach option
+
+statement error NULL is not supported
+ATTACH '${__TEST_DIR__}/test_new_compression.db' AS db1 (TYPE NULL);

@@ -42,27 +42,13 @@ segments	n
 3	8785
 
 query
-EXPLAIN SELECT id, k, payload FROM ljs WHERE url LIKE '%google%' ORDER BY k, id LIMIT 6;
+EXPLAIN (FORMAT compact) SELECT id, k, payload FROM ljs WHERE url LIKE '%google%' ORDER BY k, id LIMIT 6;
 ----
 QUERY PLAN
-╭─ LOOKUP_JOIN ──────────────────────╮
-│ Key: rowid                         │
-│ ~6 rows                            │
-╰──────────────────┬─────────────────╯
-                   ├────────────────────────────────╮
-╭─ TOP_N ──────────┴─────────────────╮  ╭─ IRESEARCH_SCAN ─────╮
-│ Top: 6                             │  │ Index: ljs           │
-│ Order By: k ASC, id ASC            │  │ Projections: payload │
-│ ~6 rows                            │  │ ~6 rows              │
-╰──────────────────┬─────────────────╯  ╰──────────────────────╯
-╭─ IRESEARCH_SCAN ─┴─────────────────╮
-│ Table: ljs                         │
-│ Projections: id, k, rowid          │
-│ Column Filter:                     │
-│ contains(url, 'google'),           │
-│ optional: Dynamic Filter (k <= ?)  │
-│ ~1,757 rows                        │
-╰────────────────────────────────────╯
+LOOKUP_JOIN (est=6) Key: rowid
+  TOP_N (est=6) Top: 6; Order By: k ASC, id ASC
+    IRESEARCH_SCAN (est=1757) Table: ljs; Projections: id, k, rowid; Column Filter: contains(url, 'google'), optional: Dynamic Filter (k <= ?)
+  IRESEARCH_SCAN (est=6) Index: ljs; Projections: payload
 
 query
 SELECT id, k, payload FROM ljs WHERE url LIKE '%google%' ORDER BY k, id LIMIT 6;
@@ -203,32 +189,15 @@ DETAIL: This operation is not supported for indexes.
 
 
 query
-EXPLAIN SELECT id, k, payload, note FROM ljd_idx WHERE body @@ ts_phrase('fox') ORDER BY k, id LIMIT 6;
+EXPLAIN (FORMAT compact) SELECT id, k, payload, note FROM ljd_idx WHERE body @@ ts_phrase('fox') ORDER BY k, id LIMIT 6;
 ----
 QUERY PLAN
-╭─ LOOKUP_JOIN ─────────────────────╮
-│ Key: rowid                        │
-│ ~6 rows                           │
-╰─────────────────┬─────────────────╯
-                  ├────────────────────────────────╮
-╭─ TOP_N ─────────┴─────────────────╮  ╭─ IRESEARCH_SCAN ──────╮
-│ Top: 6                            │  │ Index: ljd_idx        │
-│ Order By: k ASC, id ASC           │  │ Lookup: search        │
-│ ~6 rows                           │  │ Projections: payload, │
-╰─────────────────┬─────────────────╯  │              note     │
-╭─ IRESEARCH_SCAN ┴─────────────────╮  │ ~6 rows               │
-│ Index: ljd_idx                    │  ╰───────────────────────╯
-│ Lookup: search                    │
-│ Index Filter:                     │
-│ ╭─ Term ──────────────╮           │
-│ │ Field: body(string) │           │
-│ │ Value: fox          │           │
-│ ╰─────────────────────╯           │
-│ Column Filter:                    │
-│ optional: Dynamic Filter (k <= ?) │
-│ Projections: id, k, rowid         │
-│ ~1,757 rows                       │
-╰───────────────────────────────────╯
+LOOKUP_JOIN (est=6) Key: rowid
+  TOP_N (est=6) Top: 6; Order By: k ASC, id ASC
+    IRESEARCH_SCAN (est=1757) Index: ljd_idx; Lookup: search; Column Filter: optional: Dynamic Filter (k <= ?); Projections: id, k, rowid
+      Index Filter:
+        Term {Field: body(string); Value: fox}
+  IRESEARCH_SCAN (est=6) Index: ljd_idx; Lookup: search; Projections: payload, note
 
 query
 SELECT id, k, payload, note FROM ljd_idx WHERE body @@ ts_phrase('fox') ORDER BY k, id LIMIT 6;

@@ -48,7 +48,7 @@ class WalkDocs {
   doc_id_t FillOr(doc_id_t min, doc_id_t max, uint64_t* IRS_RESTRICT mask) {
     auto doc = From(min);
     while (doc < max) {
-      const size_t offset = doc - min;
+      const uint32_t offset = doc - min;
       SetBit(mask[offset / detail::kWindowBits], offset % detail::kWindowBits);
       doc = _leaf.Next();
     }
@@ -58,7 +58,7 @@ class WalkDocs {
   doc_id_t FillAndNot(doc_id_t min, doc_id_t max, uint64_t* IRS_RESTRICT mask) {
     auto doc = From(min);
     while (doc < max) {
-      const size_t offset = doc - min;
+      const uint32_t offset = doc - min;
       UnsetBit(mask[offset / detail::kWindowBits],
                offset % detail::kWindowBits);
       doc = _leaf.Next();
@@ -77,7 +77,7 @@ class WalkDocs {
   }
 
   Leaf _leaf;
-  doc_id_t _doc = doc_limits::invalid();
+  doc_id_t _doc = doc_limits::kInvalid;
 };
 
 template<typename Leaf>
@@ -134,9 +134,10 @@ class WalkScored {
   void Settle(doc_id_t min, const doc_id_t* IRS_RESTRICT docs,
               const score_t* IRS_RESTRICT batch, scores_size_t n,
               score_t* IRS_RESTRICT scores) const {
-    irs::ResolveMergeType(_merge, [&]<ScoreMergeType Merge> {
+    Resolve(_merge, [&]<ScoreMergeType Merge> IRS_FORCE_INLINE {
       for (scores_size_t i = 0; i != n; ++i) {
-        irs::Merge<Merge>(scores[docs[i] - min], batch[i]);
+        const uint32_t offset = docs[i] - min;
+        irs::Merge<Merge>(scores[offset], batch[i]);
       }
     });
   }
@@ -145,7 +146,7 @@ class WalkScored {
   ScoreFunction _score;
   ColumnArgsFetcher& _fetcher;
   ScoreMergeType _merge;
-  doc_id_t _doc = doc_limits::invalid();
+  doc_id_t _doc = doc_limits::kInvalid;
 };
 
 template<typename Node>

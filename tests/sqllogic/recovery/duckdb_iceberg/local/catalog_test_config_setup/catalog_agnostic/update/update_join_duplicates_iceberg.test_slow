@@ -1,0 +1,66 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: Test ducklake update using a join with duplicates
+
+statement ok
+CALL enable_logging('HTTP');
+
+statement ok
+set logging_level='debug'
+
+statement ok
+DROP TABLE IF EXISTS my_datalake.default_${__DATABASE__}.test;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.test AS SELECT i id FROM range(5) t(i);
+
+statement ok
+CREATE TEMPORARY TABLE updated_rows AS FROM range(0, 10, 2) t(update_id) UNION ALL FROM range(0, 10, 2);
+
+# duplicate row-id updates are not yet supported
+statement ok
+BEGIN
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.test FROM range(5, 10)
+
+statement error The same row was updated multiple times
+UPDATE my_datalake.default_${__DATABASE__}.test SET id=id+1000 FROM updated_rows WHERE id=updated_rows.update_id
+
+statement ok
+ROLLBACK
+
+# we can update through a join if we filter out the duplciate row ids
+statement ok
+BEGIN
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.test FROM range(5, 10)
+
+statement ok
+UPDATE my_datalake.default_${__DATABASE__}.test SET id=id+1000 FROM (SELECT DISTINCT update_id FROM updated_rows) updated_rows WHERE id=updated_rows.update_id
+
+query
+SELECT COUNT(*), SUM(id), AVG(id) FROM my_datalake.default_${__DATABASE__}.test
+----
+10	5045	504.5
+
+statement ok
+COMMIT
+
+query
+SELECT COUNT(*), SUM(id), AVG(id) FROM my_datalake.default_${__DATABASE__}.test
+----
+10	5045	504.5

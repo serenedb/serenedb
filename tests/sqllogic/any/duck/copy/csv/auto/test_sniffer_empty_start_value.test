@@ -1,0 +1,13 @@
+show-column-names false
+
+control substitution on
+
+# description: Test reading a value with empty spaces at the beginning
+
+query rowsort
+from read_csv('${TEST_RESOURCES}/duckdb/data/csv/empty_space_start_value.csv')
+----
+1968	86	Greetings
+1970	17	Bloody Mama
+1970	73	Hi, Mom!
+1971	40	Born to Win

@@ -1,0 +1,65 @@
+show-column-names false
+
+# description: Test Product operator
+
+#Corner cases
+statement error
+select product()
+
+query
+select product(NULL)
+----
+NULL
+
+query
+select product(1)
+----
+1
+
+statement error
+select product(*)
+
+statement ok
+CREATE TABLE integers(i INTEGER);
+
+statement ok
+INSERT INTO integers VALUES (1), (2),(4), (NULL)
+
+query
+SELECT product(i)  FROM integers
+----
+8
+
+query
+SELECT PRODUCT(2) FROM range(100);
+----
+1.2676506002282294e+30
+
+query
+SELECT PRODUCT(2) FROM range(100) tbl(i) WHERE i % 2 != 0;
+----
+1.125899906842624e+15
+
+# Grouped Aggregation
+query
+select product(i) from integers group by i%2 order by all
+----
+1
+8
+NULL
+
+# Empty Table
+query
+SELECT PRODUCT(i) FROM range(100) tbl(i) WHERE 1=0;
+----
+NULL
+
+# Window Function
+query rowsort
+select product(i) over (partition by i%2)
+    from integers;
+----
+1
+8
+8
+NULL

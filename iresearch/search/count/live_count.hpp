@@ -44,12 +44,12 @@ class LiveCount : public Root {
     : _mask{std::move(mask)}, _end{live_end} {}
 
   uint64_t Run(doc_id_t min, doc_id_t max) final {
-    min = std::max(min, doc_limits::min());
+    min = std::max(min, doc_limits::kMin);
     const auto stop = std::min(max, _end);
     if (min >= stop) {
       return 0;
     }
-    return (stop - min) - _mask.CountIn(min, stop);
+    return static_cast<uint32_t>(stop - min) - _mask.CountIn(min, stop);
   }
 
  private:
@@ -71,20 +71,20 @@ class LiveTermCount : public Root,
   using Base::SkipFreqs;
 
  public:
-  LiveTermCount(Mask mask, const PostingMeta& meta, const IndexInput& doc,
-                IndexFeatures layout, bool bounds, bool freq)
+  LiveTermCount(Mask mask, const PostingMeta& meta,
+                const duckdb::InputFile* doc, IndexFeatures layout, bool bounds,
+                bool freq)
     : _mask{std::move(mask)}, _docs_count{meta.docs_count} {
-    if (_docs_count == 1) {
-      _block[0] = doc_limits::min() + meta.doc_delta;
-      _cached = 1;
+    if (IsInline(meta)) {
+      _cached = InlineDocs<false>(meta, _block.data() + _docs_count, nullptr);
       return;
     }
     this->SetFreqLen(freq);
-    this->OpenList(meta, doc, layout, bounds);
+    this->OpenList(meta, doc, layout, bounds, true);
   }
 
   uint64_t Run(doc_id_t min, doc_id_t max) final {
-    min = std::max(min, doc_limits::min());
+    min = std::max(min, doc_limits::kMin);
     if (_docs_count <= kBlock) {
       if (_cached == 0) {
         ReadDocs(_block.data(), _docs_count);
@@ -159,7 +159,7 @@ class LiveTermCount : public Root,
 
   bool Far(doc_id_t stop) noexcept {
     return _walk.Armed() &&
-           stop - _last > std::max<doc_id_t>(2 * _width, kBlock);
+           stop - std::max<doc_id_t>(2 * _width, kBlock) > _last;
   }
 
   uint32_t Jump(doc_id_t stop) {
@@ -169,9 +169,7 @@ class LiveTermCount : public Root,
     }
     SDB_ASSERT(left <= _left_in_list);
     const auto skipped = _left_in_list - left;
-    const auto landing = _walk.Landing();
-    In().Seek(landing.doc_ptr);
-    _last = landing.doc;
+    _last = this->SeekLanding().doc;
     _left_in_list = left;
     return skipped;
   }
@@ -186,10 +184,9 @@ class LiveTermCount : public Root,
   }
 
   uint32_t Find(doc_id_t doc, uint32_t from, uint32_t to) const noexcept {
+    const auto* const block = _block.data();
     return static_cast<uint32_t>(
-      BranchlessPartitionPoint(_block.data() + from, to - from,
-                               [doc](doc_id_t d) noexcept { return d < doc; }) -
-      _block.data());
+      LeafLowerBound<kBlock>(block + from, block + to, doc) - block);
   }
 
   uint32_t CountAlive(uint32_t from, uint32_t to) {

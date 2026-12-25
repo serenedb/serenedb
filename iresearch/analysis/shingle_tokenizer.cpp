@@ -24,26 +24,44 @@
 
 #include "iresearch/analysis/keyword_tokenizer.hpp"
 #include "iresearch/analysis/tokenizer_config.hpp"
+#include "iresearch/analysis/typed_tokenizer_impl.hpp"
 #include "iresearch/utils/string.hpp"
 
 namespace irs::analysis {
 
-Tokenizer::ptr ShingleTokenizer::Make(Options opts,
-                                      duckdb::SharedObjectCache& cache) {
-  Tokenizer::ptr base;
-  if (opts.base_analyzer) {
-    base = CreateTokenizer(std::move(*opts.base_analyzer), cache);
-  }
-  return std::make_unique<ShingleTokenizer>(std::move(base), std::move(opts));
+Tokenizer::ptr ShingleTokenizer::Make(const Options& options,
+                                      const MakeContext& ctx) {
+  return std::make_unique<ShingleTokenizer>(
+    CreateTokenizer(options.base_analyzer, ctx.cache), options);
 }
 
-ShingleTokenizer::ShingleTokenizer(Tokenizer::ptr base, Options&& options)
-  : _analyzer{std::move(base)},
+TokenTraits ShingleTokenizer::ResolveTraits(const Options& options) {
+  return TraitsOver(options.base_analyzer ? TraitsOf(*options.base_analyzer)
+                                          : KeywordTokenizer::kTraits,
+                    options);
+}
+
+TokenizerOptions ShingleTokenizer::Bind(Options def,
+                                        const duckdb::LogicalType& input,
+                                        BindContext& ctx) {
+  if (!def.base_analyzer) {
+    return {.config = std::move(def),
+            .term_type = TextOrBytes(type_name(), input)};
+  }
+  BindChild(def.base_analyzer, input, ctx);
+  const auto term_type = def.base_analyzer->term_type;
+  return {.config = std::move(def), .term_type = term_type};
+}
+
+ShingleTokenizer::ShingleTokenizer(Tokenizer::ptr base, const Options& options)
+  : TypedTokenizer{TraitsOver(base ? base->Traits() : KeywordTokenizer::kTraits,
+                              options)},
+    _analyzer{std::move(base)},
     _min{options.min_shingle_size},
     _max{options.max_shingle_size},
     _output_unigrams{options.output_unigrams},
     _fallback_unigrams{options.fallback_unigrams},
-    _separator{std::move(options.token_separator)} {
+    _separator{options.token_separator} {
   if (!_analyzer) {
     _analyzer = std::make_unique<KeywordTokenizer>();
   }

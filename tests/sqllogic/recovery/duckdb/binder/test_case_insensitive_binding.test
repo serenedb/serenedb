@@ -1,0 +1,248 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Test case insensitive binding of columns
+
+# serened binds a table's columns as PostgreSQL does, where DuckDB ignores case: an unquoted name is folded to
+# lower case, and a name finds only the column spelled exactly as it is
+
+statement ok
+CREATE TABLE test ("HeLlO" INTEGER)
+
+statement ok
+INSERT INTO test VALUES (1)
+
+statement error
+SELECT HeLlO FROM test
+----
+db error: ERROR: Referenced column "hello" not found in FROM clause!
+Candidate bindings: "HeLlO"
+
+
+statement error
+SELECT hello FROM test
+----
+db error: ERROR: Referenced column "hello" not found in FROM clause!
+Candidate bindings: "HeLlO"
+
+
+statement ok
+SELECT "HeLlO" FROM test
+
+statement error
+SELECT "HELLO" FROM test
+----
+db error: ERROR: Referenced column "HELLO" not found in FROM clause!
+Candidate bindings: "HeLlO"
+
+
+statement error
+SELECT "HELLo" FROM test
+----
+db error: ERROR: Referenced column "HELLo" not found in FROM clause!
+Candidate bindings: "HeLlO"
+
+
+# alias() would show the column's own name, but neither name finds the column
+query error
+SELECT alias(HeLlO) FROM test
+----
+db error: ERROR: Referenced column "hello" not found in FROM clause!
+Candidate bindings: "HeLlO"
+
+
+query error
+SELECT alias(hello) FROM test
+----
+db error: ERROR: Referenced column "hello" not found in FROM clause!
+Candidate bindings: "HeLlO"
+
+
+# nor does HeLlO inside a subquery
+query error
+SELECT alias(x) FROM (SELECT HeLlO as x FROM test) tbl;
+----
+db error: ERROR: Referenced column "hello" not found in FROM clause!
+Candidate bindings: "HeLlO"
+
+
+# the table name in front of the column changes nothing
+statement error
+SELECT test.HeLlO FROM test
+----
+db error: ERROR: Table "test" does not have a column named "hello"
+Candidate bindings: "HeLlO"
+
+
+statement error
+SELECT test.hello FROM test
+----
+db error: ERROR: Table "test" does not have a column named "hello"
+Candidate bindings: "HeLlO"
+
+
+statement ok
+SELECT test."HeLlO" FROM test
+
+statement error
+SELECT test."HELLO" FROM test
+----
+db error: ERROR: Table "test" does not have a column named "HELLO"
+Candidate bindings: "HeLlO"
+
+
+statement error
+SELECT test."HELLo" FROM test
+----
+db error: ERROR: Table "test" does not have a column named "HELLo"
+Candidate bindings: "HeLlO"
+
+
+statement error
+UPDATE test SET hello=3
+----
+db error: ERROR: Referenced update column hello not found in table!
+
+Did you mean: "HeLlO"
+
+
+statement error
+UPDATE test SET HeLlO=3
+----
+db error: ERROR: Referenced update column hello not found in table!
+
+Did you mean: "HeLlO"
+
+
+statement ok
+DROP TABLE test
+
+# names that differ in case are two columns
+statement ok
+CREATE TABLE test("HeLlO" INTEGER, "HELLO" INTEGER)
+
+# one such column in each of two tables: a quoted name finds only its own, so none is ambiguous
+statement ok
+CREATE TABLE test1("HeLlO" INTEGER)
+
+statement ok
+CREATE TABLE test2("HELLO" INTEGER)
+
+statement error
+SELECT HeLlO FROM test1, test2
+
+statement error
+SELECT hello FROM test1, test2
+
+statement ok
+SELECT "HeLlO" FROM test1, test2
+
+statement ok
+SELECT "HELLO" FROM test1, test2
+
+statement error
+SELECT "HELLo" FROM test1, test2
+
+# with the table name in front, the name still has to match exactly
+statement error
+SELECT test1.HeLlO FROM test1, test2
+----
+db error: ERROR: Table "test1" does not have a column named "hello"
+Candidate bindings: "HeLlO"
+
+
+statement error
+SELECT test1.hello FROM test1, test2
+----
+db error: ERROR: Table "test1" does not have a column named "hello"
+Candidate bindings: "HeLlO"
+
+
+statement ok
+SELECT test1."HeLlO" FROM test1, test2
+
+statement error
+SELECT test1."HELLO" FROM test1, test2
+----
+db error: ERROR: Table "test1" does not have a column named "HELLO"
+Candidate bindings: "HeLlO"
+
+
+statement error
+SELECT test1."HELLo" FROM test1, test2
+----
+db error: ERROR: Table "test1" does not have a column named "HELLo"
+Candidate bindings: "HeLlO"
+
+
+statement error
+SELECT test2.HeLlO FROM test1, test2
+----
+db error: ERROR: Table "test2" does not have a column named "hello"
+Candidate bindings: "HELLO"
+
+
+statement error
+SELECT test2.hello FROM test1, test2
+----
+db error: ERROR: Table "test2" does not have a column named "hello"
+Candidate bindings: "HELLO"
+
+
+statement error
+SELECT test2."HeLlO" FROM test1, test2
+----
+db error: ERROR: Table "test2" does not have a column named "HeLlO"
+Candidate bindings: "HELLO"
+
+
+statement ok
+SELECT test2."HELLO" FROM test1, test2
+
+statement error
+SELECT test2."HELLo" FROM test1, test2
+----
+db error: ERROR: Table "test2" does not have a column named "HELLo"
+Candidate bindings: "HELLO"
+
+
+statement error
+SELECT * FROM test1 JOIN test2 USING (hello)
+----
+db error: ERROR: Column "hello" does not exist on left side of join!
+
+
+# PostgreSQL finds no column hello here: the columns of a subquery still ignore case in serened,
+# https://github.com/serenedb/serenedb/issues/3398
+query
+SELECT hello FROM (SELECT 42) tbl("HeLlO")
+----
+42
+
+# MixedCase is folded to mixedcase when the table is made, so that is the name the copy keeps
+statement ok
+CREATE TABLE case_test(MixedCase INTEGER);
+
+statement ok
+CREATE TABLE case_output AS
+SELECT mixedcase
+FROM case_test;
+
+query
+SELECT column_name
+FROM sdb_columns()
+WHERE table_name = 'case_output';
+----
+mixedcase
+
+statement ok
+CREATE TABLE case_alias_output AS
+SELECT mixedcase AS custom_name
+FROM case_test;
+
+query
+SELECT column_name
+FROM sdb_columns()
+WHERE table_name = 'case_alias_output';
+----
+custom_name

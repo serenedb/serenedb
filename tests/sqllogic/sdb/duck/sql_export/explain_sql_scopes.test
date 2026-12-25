@@ -1,0 +1,40 @@
+show-column-names false
+control comparemode duckdb
+
+# description: SQL explain omits dummy and output-name scopes while preserving query semantics
+
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN (SQL) SELECT 1;
+----
+sql	SELECT CAST(1 AS INTEGER) AS "?column?"
+
+query
+EXPLAIN (SQL) SELECT NULL::INTEGER AS "null value", 2::BIGINT AS "two";
+----
+sql	SELECT CAST(NULL AS INTEGER) AS "null value", CAST(2 AS BIGINT) AS two
+
+query
+SELECT 1 AS same, 2::BIGINT AS same;
+----
+1	2
+
+query
+SELECT i AS c1, j AS c0 FROM (VALUES (1, 30), (2, 10), (2, 10), (NULL, 20)) t(i,j) ORDER BY c0, c1 NULLS LAST LIMIT 3;
+----
+2	10
+2	10
+NULL	20
+
+query
+WITH RECURSIVE r(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM r WHERE i<3) SELECT i FROM r ORDER BY i;
+----
+1
+2
+3
+
+query
+SELECT i FROM (VALUES (1)) t(i) WHERE false;
+----

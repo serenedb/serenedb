@@ -1,0 +1,51 @@
+show-column-names false
+
+# description: Test unicode strings
+
+# insert unicode strings into the database
+statement ok
+CREATE TABLE emojis(id INTEGER, s VARCHAR);
+
+statement ok
+INSERT INTO emojis VALUES (1, '🦆'), (2, '🦆🍞🦆')
+
+# retrieve unicode strings again
+query
+SELECT * FROM emojis ORDER BY id
+----
+1	🦆
+2	🦆🍞🦆
+
+# substring on unicode
+query
+SELECT substring(s, 1, 1), substring(s, 2, 1) FROM emojis ORDER BY id
+----
+🦆	(empty)
+🦆	🍞
+
+query
+SELECT substring(decode(from_hex('75D58D31')::BLOB)::VARCHAR, -1);
+----
+1
+
+query
+SELECT substring('u🦆', -2, 1);
+----
+u
+
+query
+SELECT substring('A3🦤u🦆f', -3, 3);
+----
+u🦆f
+
+query
+SELECT substring('🦤🦆f', -3, 2);
+----
+🦤🦆
+
+# length on emojis
+query
+SELECT length(s) FROM emojis ORDER BY id
+----
+1
+3

@@ -1,0 +1,170 @@
+control substitution on
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: Verify a DELETE populates the standard Iceberg snapshot-summary delete-file metrics (added-delete-files / total-delete-files) via iceberg_load_table_response, and no longer inflates the data-file metrics
+
+statement ok
+DROP TABLE IF EXISTS my_datalake.default_${__DATABASE__}.test_snapshot_summary_delete_metrics;
+
+# Default (v2) format-version so the delete writes a positional delete file (no v3 upgrade),
+# which is supported on every configured catalog.
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.test_snapshot_summary_delete_metrics (id INTEGER, data VARCHAR);
+
+# Single INSERT -> one data file -> one 'append' snapshot
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.test_snapshot_summary_delete_metrics VALUES (1, 'a'), (2, 'b'), (3, 'c'), (4, 'd'), (5, 'e');
+
+# DELETE two rows from the single data file -> one delete file -> one 'delete' snapshot
+statement ok
+DELETE FROM my_datalake.default_${__DATABASE__}.test_snapshot_summary_delete_metrics WHERE id IN (2, 4);
+
+# Sanity: an append snapshot and a delete snapshot exist.
+query
+select count(*) from iceberg_snapshots('my_datalake.default_${__DATABASE__}.test_snapshot_summary_delete_metrics');
+----
+count
+2
+
+# Read the per-snapshot summaries out of the load-table response. Snapshots are selected by
+# their operation rather than by array position, because the order of metadata.snapshots is
+# not guaranteed across catalogs.
+#
+# The append snapshot is accounted as a data-only snapshot and seeds total-delete-files at 0.
+# The catalog returns VARIANT metadata. UNNEST needs the snapshots field as a list.
+query
+WITH snaps AS (
+    SELECT unnest(metadata.snapshots::VARIANT[]) AS snap
+    FROM iceberg_load_table_response('my_datalake.default_${__DATABASE__}.test_snapshot_summary_delete_metrics')
+)
+SELECT snap.summary.operation::VARCHAR,
+       snap.summary."total-data-files"::VARCHAR,
+       snap.summary."total-delete-files"::VARCHAR
+FROM snaps
+WHERE snap.summary.operation::VARCHAR = 'append';
+----
+operation	total-data-files	total-delete-files
+append	1	0
+
+# The delete snapshot now populates the delete-file metrics, AND does not inflate
+# total-data-files (the delete manifest was previously mis-counted as an added data
+# file, which would have bumped total-data-files to 2).
+#
+# Position-delete file counts and record counts are tracked independently.
+query
+WITH snaps AS (
+    SELECT unnest(metadata.snapshots::VARIANT[]) AS snap
+    FROM iceberg_load_table_response('my_datalake.default_${__DATABASE__}.test_snapshot_summary_delete_metrics')
+)
+SELECT snap.summary.operation::VARCHAR,
+       snap.summary."total-data-files"::VARCHAR,
+       snap.summary."added-delete-files"::VARCHAR,
+       snap.summary."total-delete-files"::VARCHAR,
+       snap.summary."added-position-delete-files"::VARCHAR,
+       snap.summary."added-position-deletes"::VARCHAR,
+       snap.summary."total-position-deletes"::VARCHAR
+FROM snaps
+WHERE snap.summary.operation::VARCHAR = 'delete';
+----
+operation	total-data-files	added-delete-files	total-delete-files	added-position-delete-files	added-position-deletes	total-position-deletes
+delete	1	1	1	1	2	2
+
+statement ok
+DROP TABLE my_datalake.default_${__DATABASE__}.test_snapshot_summary_delete_metrics;
+
+# A V3 deletion vector contributes one delete file and one DV, while its record count
+# contributes to the position-delete record metrics. Replacing a DV must remove the old
+# vector and its records before adding the consolidated replacement.
+statement ok
+DROP TABLE IF EXISTS my_datalake.default_${__DATABASE__}.test_snapshot_summary_dv_metrics;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.test_snapshot_summary_dv_metrics (id INTEGER, data VARCHAR)
+WITH ('format-version' = 3);
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.test_snapshot_summary_dv_metrics
+VALUES (1, 'a'), (2, 'b'), (3, 'c'), (4, 'd'), (5, 'e');
+
+statement ok
+DELETE FROM my_datalake.default_${__DATABASE__}.test_snapshot_summary_dv_metrics WHERE id IN (2, 4);
+
+statement ok
+DELETE FROM my_datalake.default_${__DATABASE__}.test_snapshot_summary_dv_metrics WHERE id = 5;
+
+# Keep credentials in scope while reading the manifest files.
+statement ok
+BEGIN;
+
+statement ok
+SET VARIABLE latest_dv_snapshot_id = (
+	SELECT snapshot_id::BIGINT
+	FROM iceberg_snapshots('my_datalake.default_${__DATABASE__}.test_snapshot_summary_dv_metrics')
+	ORDER BY sequence_number DESC LIMIT 1
+);
+
+statement ok
+SET VARIABLE latest_dv_manifest_list = (
+	SELECT manifest_list
+	FROM iceberg_snapshots('my_datalake.default_${__DATABASE__}.test_snapshot_summary_dv_metrics')
+	ORDER BY sequence_number DESC LIMIT 1
+);
+
+statement ok
+SET VARIABLE latest_dv_manifest = (
+	SELECT manifest_path
+	FROM read_avro(getvariable('latest_dv_manifest_list'))
+	WHERE content = 1
+	  AND added_snapshot_id = getvariable('latest_dv_snapshot_id')
+	  AND added_files_count > 0
+	LIMIT 1
+);
+
+statement ok
+SET VARIABLE latest_dv_content_size = (
+	SELECT content_size_in_bytes::BIGINT
+	FROM (SELECT status, unnest(data_file) FROM read_avro(getvariable('latest_dv_manifest')))
+	WHERE status = 1
+	LIMIT 1
+);
+
+query
+WITH snaps AS (
+	SELECT unnest(metadata.snapshots::VARIANT[]) AS snap
+	FROM iceberg_load_table_response('my_datalake.default_${__DATABASE__}.test_snapshot_summary_dv_metrics')
+)
+SELECT snap.summary."added-delete-files"::BIGINT,
+       snap.summary."removed-delete-files"::BIGINT,
+       snap.summary."total-delete-files"::BIGINT,
+       snap.summary."added-position-delete-files"::BIGINT,
+       snap.summary."removed-position-delete-files"::BIGINT,
+       snap.summary."added-dvs"::BIGINT,
+       snap.summary."removed-dvs"::BIGINT,
+       snap.summary."added-position-deletes"::BIGINT,
+       snap.summary."removed-position-deletes"::BIGINT,
+       snap.summary."total-position-deletes"::BIGINT,
+       snap.summary."added-files-size"::BIGINT =
+	       getvariable('latest_dv_content_size')
+FROM snaps
+WHERE snap."snapshot-id"::BIGINT = getvariable('latest_dv_snapshot_id');
+----
+added-delete-files	removed-delete-files	total-delete-files	added-position-delete-files	removed-position-delete-files	added-dvs	removed-dvs	added-position-deletes	removed-position-deletes	total-position-deletes	?column?
+1	1	1	0	0	1	1	3	2	3	t
+
+statement ok
+COMMIT;
+
+statement ok
+DROP TABLE my_datalake.default_${__DATABASE__}.test_snapshot_summary_dv_metrics;

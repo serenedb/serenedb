@@ -1,0 +1,11 @@
+show-column-names false
+
+control substitution on
+
+# description: Test parquet file with a small decimal column (1,0) in dbp encoding
+
+query rowsort
+select * from '${TEST_RESOURCES}/duckdb/data/parquet-testing/dbp_small_decimal.parquet' ;
+----
+1	10	diez
+2	20	vente

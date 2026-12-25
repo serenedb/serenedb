@@ -20,93 +20,188 @@
 
 #pragma once
 
-#ifdef __AVX2__
-#include <immintrin.h>
-#endif
-
 #include <algorithm>
 #include <array>
 #include <bit>
 #include <cstring>
 #include <limits>
+#include <memory>
+#include <type_traits>
 #include <utility>
 #include <vector>
+
+#ifdef __AVX2__
+#include <immintrin.h>
+#endif
 
 #include "iresearch/formats/column/norm_column_reader.hpp"
 #include "iresearch/formats/column/norm_reader.hpp"
 #include "iresearch/utils/bit_utils.hpp"
-#include "iresearch/utils/file_utils_ext.hpp"
-#include "iresearch/utils/memory.hpp"
+#include "iresearch/utils/cpu_features.hpp"
+#include "iresearch/utils/dispatch.hpp"
 #include "iresearch/utils/shared.hpp"
+#include "iresearch/utils/simd.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs {
+
+inline constexpr size_t kNormChunk = 16;
+
+template<uint32_t Bytes>
+inline constexpr doc_id_t kNormWindow = Bytes == sizeof(uint32_t) ? 32 : 64;
+
+#ifdef __AVX2__
+template<uint32_t Bytes>
+IRS_TARGET_AVX512 void ReadNormWindows(const byte_type* IRS_RESTRICT base,
+                                       const doc_id_t* IRS_RESTRICT docs,
+                                       uint32_t* IRS_RESTRICT values,
+                                       size_t n) noexcept {
+  size_t i = 0;
+  for (; i + kNormChunk <= n; i += kNormChunk) {
+    const auto first = docs[i];
+    if (docs[i + kNormChunk - 1] - first >= kNormWindow<Bytes>) {
+      for (auto j = i; j != i + kNormChunk; ++j) {
+        values[j] = LoadNormSlot<Bytes>(base, docs[j]);
+      }
+      continue;
+    }
+    const uint32_t offset = first;
+    const auto* const at = base + size_t{offset} * Bytes;
+    const auto rel =
+      _mm512_sub_epi32(_mm512_loadu_si512(docs + i), _mm512_set1_epi32(first));
+    __m512i picked;
+    if constexpr (Bytes == sizeof(uint32_t)) {
+      picked = _mm512_permutex2var_epi32(_mm512_loadu_si512(at), rel,
+                                         _mm512_loadu_si512(at + 64));
+    } else {
+      __m512i lo;
+      __m512i hi;
+      if constexpr (Bytes == sizeof(uint16_t)) {
+        lo = _mm512_loadu_si512(at);
+        hi = _mm512_loadu_si512(at + 64);
+      } else {
+        lo = _mm512_cvtepu8_epi16(
+          _mm256_loadu_si256(reinterpret_cast<const __m256i*>(at)));
+        hi = _mm512_cvtepu8_epi16(
+          _mm256_loadu_si256(reinterpret_cast<const __m256i*>(at + 32)));
+      }
+      const auto index = _mm512_castsi256_si512(_mm512_cvtepi32_epi16(rel));
+      picked = _mm512_cvtepu16_epi32(
+        _mm512_castsi512_si256(_mm512_permutex2var_epi16(lo, index, hi)));
+    }
+    _mm512_storeu_si512(values + i, picked);
+  }
+  for (; i != n; ++i) {
+    values[i] = LoadNormSlot<Bytes>(base, docs[i]);
+  }
+}
+#endif
+
+template<uint32_t Bytes>
+IRS_FORCE_INLINE inline void ReadNormSlotsOf(const NormRegion& region,
+                                             const doc_id_t* IRS_RESTRICT docs,
+                                             uint32_t* IRS_RESTRICT values,
+                                             size_t n) noexcept {
+  const auto* const base = region.base;
+#ifdef __AVX2__
+  if (HasAvx512() && n >= kNormChunk) {
+    const doc_id_t last = docs[n - 1];
+    const uint32_t spread = last - docs[0];
+    if (spread < n / kNormChunk * kNormWindow<Bytes> &&
+        last + kNormWindow<Bytes> <= region.end_doc) {
+      ReadNormWindows<Bytes>(base, docs, values, n);
+      return;
+    }
+  }
+#endif
+  for (size_t i = 0; i != n; ++i) {
+    values[i] = LoadNormSlot<Bytes>(base, docs[i]);
+  }
+}
 
 IRS_FORCE_INLINE inline void ReadNormSlots(const NormRegion& region,
                                            const doc_id_t* IRS_RESTRICT docs,
                                            uint32_t* IRS_RESTRICT values,
                                            size_t n) noexcept {
   SDB_ASSERT(n != 0);
-  const auto* base = region.base;
-  switch (region.bits) {
-    case 0:
-      std::fill_n(values, n, region.value);
-      return;
-    case 8:
-      for (size_t i = 0; i != n; ++i) {
-        values[i] = base[docs[i]];
-      }
-      return;
-    case 16:
-      for (size_t i = 0; i != n; ++i) {
-        values[i] = absl::little_endian::Load16(base + size_t{docs[i]} * 2);
-      }
-      return;
-    default:
-      SDB_ASSERT(region.bits == 32);
-      for (size_t i = 0; i != n; ++i) {
-        values[i] = absl::little_endian::Load32(base + size_t{docs[i]} * 4);
-      }
+  if (region.bits == 0) {
+    std::fill_n(values, n, region.value);
+    return;
   }
+  Resolve<NormBytesAxis>(region.bits, [&]<uint32_t Bytes>() IRS_FORCE_INLINE {
+    ReadNormSlotsOf<Bytes>(region, docs, values, n);
+  });
 }
 
-IRS_NO_INLINE inline void PatchNormEscapes(const NormRegion& region,
-                                           const doc_id_t* IRS_RESTRICT docs,
-                                           uint32_t* IRS_RESTRICT values,
-                                           size_t n) {
-  size_t i = 0;
+inline constexpr uint32_t kNormBitsWords = 16;
+
 #ifdef __AVX2__
-  const __m256i limit =
-    _mm256_set1_epi32(static_cast<int>(region.first_code - 1));
-  for (; i + 8 <= n; i += 8) {
-    auto m = static_cast<uint32_t>(
-      _mm256_movemask_ps(_mm256_castsi256_ps(_mm256_cmpgt_epi32(
-        _mm256_loadu_si256(reinterpret_cast<const __m256i*>(values + i)),
-        limit))));
-    for (; m != 0; m &= m - 1) {
-      const auto j = i + static_cast<size_t>(std::countr_zero(m));
-      values[j] = region.Exception(docs[j], values[j]);
+template<uint32_t Bytes>
+IRS_TARGET_AVX512_VBMI2 void ReadNormBitsOf(
+  const byte_type* IRS_RESTRICT base, PostingBits bits,
+  uint32_t* IRS_RESTRICT values) noexcept {
+  using Live = std::conditional_t<
+    Bytes == sizeof(uint8_t), uint64_t,
+    std::conditional_t<Bytes == sizeof(uint16_t), uint32_t, uint16_t>>;
+  constexpr uint32_t kLane = sizeof(__m512i) / Bytes;
+  static_assert(kLane <= kPostingNormSlack);
+  auto* out = values;
+  const uint32_t origin = bits.origin;
+  const auto* at = base + size_t{origin} * Bytes;
+  for (uint32_t w = 0; w != bits.count; ++w) {
+    const auto word =
+      absl::little_endian::Load64(bits.words + w * sizeof(uint64_t));
+    for (uint32_t shift = 0; shift != BitsRequired<uint64_t>();
+         shift += kLane, at += sizeof(__m512i)) {
+      const auto live = static_cast<Live>(word >> shift);
+      const auto slots = _mm512_loadu_si512(at);
+      if constexpr (Bytes == sizeof(uint8_t)) {
+        const auto kept = _mm512_maskz_compress_epi8(live, slots);
+        _mm512_storeu_si512(
+          out, _mm512_cvtepu8_epi32(_mm512_extracti32x4_epi32(kept, 0)));
+        _mm512_storeu_si512(
+          out + kNormChunk,
+          _mm512_cvtepu8_epi32(_mm512_extracti32x4_epi32(kept, 1)));
+        _mm512_storeu_si512(
+          out + 2 * kNormChunk,
+          _mm512_cvtepu8_epi32(_mm512_extracti32x4_epi32(kept, 2)));
+        _mm512_storeu_si512(
+          out + 3 * kNormChunk,
+          _mm512_cvtepu8_epi32(_mm512_extracti32x4_epi32(kept, 3)));
+      } else if constexpr (Bytes == sizeof(uint16_t)) {
+        const auto kept = _mm512_maskz_compress_epi16(live, slots);
+        _mm512_storeu_si512(
+          out, _mm512_cvtepu16_epi32(_mm512_castsi512_si256(kept)));
+        _mm512_storeu_si512(
+          out + kNormChunk,
+          _mm512_cvtepu16_epi32(_mm512_extracti64x4_epi64(kept, 1)));
+      } else {
+        _mm512_storeu_si512(out, _mm512_maskz_compress_epi32(live, slots));
+      }
+      out += std::popcount(live);
     }
   }
-#endif
-  for (; i != n; ++i) {
-    if (values[i] >= region.first_code) {
-      values[i] = region.Exception(docs[i], values[i]);
-    }
-  }
+  SDB_ASSERT(out == values + kPostingBlock);
 }
+#endif
 
-IRS_FORCE_INLINE inline void PatchNormSlots(const NormRegion& region,
-                                            const doc_id_t* IRS_RESTRICT docs,
-                                            uint32_t* IRS_RESTRICT values,
-                                            size_t n) {
-  bool escaped = false;
-  for (size_t i = 0; i != n; ++i) {
-    escaped |= values[i] >= region.first_code;
+IRS_FORCE_INLINE inline bool ReadNormBits(
+  const NormRegion& region, PostingBits bits,
+  uint32_t* IRS_RESTRICT values) noexcept {
+#ifdef __AVX2__
+  const doc_id_t end = bits.origin + bits.count * BitsRequired<uint64_t>();
+  if (bits.count == 0 || bits.count > kNormBitsWords || region.bits == 0 ||
+      bits.origin < region.first_doc || end > region.end_doc ||
+      !HasAvx512Vbmi2()) {
+    return false;
   }
-  if (escaped) [[unlikely]] {
-    PatchNormEscapes(region, docs, values, n);
-  }
+  Resolve<NormBytesAxis>(region.bits, [&]<uint32_t Bytes>() IRS_FORCE_INLINE {
+    ReadNormBitsOf<Bytes>(region.base, bits, values);
+  });
+  return true;
+#else
+  return false;
+#endif
 }
 
 class NormReaderBase : public NormReader {
@@ -125,17 +220,19 @@ class NormReaderBase : public NormReader {
   static constexpr size_t kCalls = 16;
   static constexpr size_t kMaxProbe = 64;
   static constexpr size_t kProbePages =
-    ((kMaxProbe << kNormWindowShift) * sizeof(uint32_t)) / file_utils::kPage +
+    ((kMaxProbe << kNormWindowShift) * sizeof(uint32_t)) /
+      duckdb::PageResidency::PAGE_SIZE +
     1;
   static constexpr uint64_t kMaxSpanPerPage = 2;
   static constexpr uint64_t kMaxGapPages = 2;
+  static constexpr uint64_t kHintPages = 16;
   static constexpr uint64_t kDenseBytes =
     uint64_t{kPostingBlock} * ABSL_CACHELINE_SIZE;
   static constexpr size_t kBits = BitsRequired<uint64_t>();
   static constexpr uint32_t kPageShift =
-    static_cast<uint32_t>(std::countr_zero(file_utils::kPage));
+    static_cast<uint32_t>(std::countr_zero(duckdb::PageResidency::PAGE_SIZE));
 
-  IRS_FORCE_INLINE const byte_type* At(doc_id_t doc) const noexcept {
+  IRS_FORCE_INLINE const byte_type* At(uint32_t doc) const noexcept {
     return _region->base + uint64_t{doc} * _bytes;
   }
 
@@ -156,7 +253,27 @@ class NormReaderBase : public NormReader {
     return _column->Residency().Test(first, last) > last - first;
   }
 
+  IRS_NO_INLINE void HintPages(doc_id_t first, doc_id_t last) noexcept {
+    const auto* const from = At(first);
+    const auto* const to = End(last);
+    const auto begin = PageAt(from);
+    const auto end = PageAt(to - 1);
+    if (end - begin >= kHintPages) {
+      return;
+    }
+    const auto epoch = duckdb::PageResidency::Epoch();
+    const bool valid = _column->Residency().Valid(epoch);
+    if (valid && AllWarm(begin, end)) {
+      return;
+    }
+    _column->Prefetch(from, static_cast<size_t>(to - from));
+    if (valid || _column->Residency().Adopt(epoch)) {
+      _column->Residency().Set(begin, end);
+    }
+  }
+
   IRS_FORCE_INLINE void Touched(const doc_id_t* docs, size_t n) noexcept {
+    SDB_ASSERT(docs[0] >= _region->first_doc && docs[n - 1] < _region->end_doc);
     if (_bytes == 0) {
       return;
     }
@@ -173,9 +290,9 @@ class NormReaderBase : public NormReader {
     if (_seen.empty()) {
       Init();
     }
-    const auto epoch = file_utils::ResidencyEpoch();
+    const auto epoch = duckdb::PageResidency::Epoch();
     const bool valid = _column->Residency().Valid(epoch);
-    if (_verified && valid) {
+    if (valid) {
       if (docs[n - 1] < _window_end) {
         const auto span = _column->Window(_window);
         if (AllWarm(PageAt(span.data()),
@@ -225,8 +342,7 @@ class NormReaderBase : public NormReader {
       last = std::max(last, end);
       if (spread && !(valid && AllWarm(begin, end))) {
         const auto* from = At(docs[i]);
-        file_utils::Prefetch(from,
-                             static_cast<size_t>(End(docs[j - 1]) - from));
+        _column->Prefetch(from, static_cast<size_t>(End(docs[j - 1]) - from));
       }
       i = j;
     }
@@ -249,8 +365,7 @@ class NormReaderBase : public NormReader {
     _dense = true;
     const auto span = _column->Window(_window);
     const auto* at = At(docs[0]);
-    file_utils::Prefetch(at,
-                         static_cast<size_t>(span.data() + span.size() - at));
+    _column->Prefetch(at, static_cast<size_t>(span.data() + span.size() - at));
     Done(_window);
     Ahead(_window + 1);
   }
@@ -267,14 +382,16 @@ class NormReaderBase : public NormReader {
   bool Probe(const doc_id_t* docs, size_t n, uint32_t epoch,
              bool valid) noexcept {
     Set(_probed_at + _window);
-    _verified = true;
     _probe = _window == _probe_end ? std::min(_probe * 2, kMaxProbe) : 1;
     auto last = _window + _probe - 1;
-    if (n > 1 && (uint64_t{docs[n - 1] - docs[0]} + 1) * _bytes <=
-                   uint64_t{n} * file_utils::kPage) {
-      last = std::max<size_t>(
-        last, _region->window +
-                ((docs[n - 1] - _region->first_doc) >> kNormWindowShift));
+    if (n > 1) {
+      const uint32_t spread = docs[n - 1] - docs[0];
+      if ((spread + uint64_t{1}) * _bytes <=
+          uint64_t{n} * duckdb::PageResidency::PAGE_SIZE) {
+        const uint32_t offset = docs[n - 1] - _region->first_doc;
+        last = std::max<size_t>(last,
+                                _region->window + (offset >> kNormWindowShift));
+      }
     }
     last = std::min(
       {last, _window + kMaxProbe - 1, _region->window + _region->windows - 1});
@@ -282,8 +399,8 @@ class NormReaderBase : public NormReader {
     const auto tail = _column->Window(last);
     const auto* end = tail.data() + tail.size();
     std::array<unsigned char, kProbePages> pages;
-    const auto page =
-      file_utils::Residency(begin, static_cast<size_t>(end - begin), pages);
+    const auto page = duckdb::PageResidency::Query(
+      begin, static_cast<size_t>(end - begin), pages);
     if (page == 0) {
       return false;
     }
@@ -311,7 +428,7 @@ class NormReaderBase : public NormReader {
       }
     }
     if (stale) {
-      file_utils::InvalidateResidency();
+      duckdb::PageResidency::Invalidate();
     }
     const auto* at = At(docs[0]);
     if (resident(at, end)) {
@@ -334,7 +451,7 @@ class NormReaderBase : public NormReader {
 
   void Ahead(size_t window) noexcept {
     SDB_ASSERT(_dense);
-    uint64_t budget = file_utils::kMaxReadahead;
+    uint64_t budget = duckdb::InputFile::MAX_HINT;
     for (const auto count = _column->WindowCount();
          window < count && budget != 0; ++window) {
       const auto span = _column->Window(window);
@@ -342,8 +459,8 @@ class NormReaderBase : public NormReader {
       if (Test(window)) {
         continue;
       }
-      if (!file_utils::IsResident(span.data(), span.size())) {
-        file_utils::Prefetch(span.data(), span.size());
+      if (!duckdb::PageResidency::IsResident(span.data(), span.size())) {
+        _column->Prefetch(span.data(), span.size());
       }
       Done(window);
     }
@@ -351,11 +468,11 @@ class NormReaderBase : public NormReader {
 
   void Enter(doc_id_t doc) noexcept {
     const auto& r = *_region;
-    const auto local = (doc - r.first_doc) >> kNormWindowShift;
+    const uint32_t offset = doc - r.first_doc;
+    const auto local = offset >> kNormWindowShift;
     _window = r.window + local;
     _window_first = r.first_doc + (local << kNormWindowShift);
-    _window_end = static_cast<doc_id_t>(std::min<uint64_t>(
-      uint64_t{_window_first} + (uint64_t{1} << kNormWindowShift), r.end_doc));
+    _window_end = std::min(_window_first + kNormWindowDocs, r.end_doc);
     _window_done = !_seen.empty() && Test(_window);
     if (_dense) {
       Ahead(_window);
@@ -363,7 +480,8 @@ class NormReaderBase : public NormReader {
   }
 
   void Init() {
-    file_utils::SyncResidency();
+    duckdb::PageResidency::Poll(_column->PageCount() *
+                                duckdb::PageResidency::PAGE_SIZE);
     const auto windows = _column->WindowCount();
     _probed_at = (windows + kBits - 1) / kBits * kBits;
     _seen_at = 2 * _probed_at;
@@ -405,11 +523,31 @@ class NormReaderBase : public NormReader {
     return count;
   }
 
-  IRS_FORCE_INLINE void Read(const doc_id_t* docs, uint32_t* values,
-                             size_t n) const {
-    ReadNormSlots(*_region, docs, values, n);
+  IRS_FORCE_INLINE void Read(const doc_id_t* docs, uint32_t* values, size_t n,
+                             PostingBits bits = {}) const {
+    SDB_ASSERT(bits.count == 0 || n == kPostingBlock);
+    SDB_ASSERT(bits.count == 0 || [&] {
+      size_t i = 0;
+      for (uint32_t w = 0; w != bits.count; ++w) {
+        auto word =
+          absl::little_endian::Load64(bits.words + w * sizeof(uint64_t));
+        for (; word != 0; word &= word - 1, ++i) {
+          const doc_id_t doc =
+            bits.origin + w * BitsRequired<uint64_t>() + std::countr_zero(word);
+          if (i == n || docs[i] != doc) {
+            return false;
+          }
+        }
+      }
+      return i == n;
+    }());
+    if (!ReadNormBits(*_region, bits, values)) {
+      ReadNormSlots(*_region, docs, values, n);
+    }
     if (_region->exceptions) {
-      PatchNormSlots(*_region, docs, values, n);
+      PatchNormSlots(
+        *_region, [docs](size_t i) IRS_FORCE_INLINE { return docs[i]; }, values,
+        n);
     }
   }
 
@@ -445,7 +583,6 @@ class NormReaderBase : public NormReader {
   uint32_t _bytes = 0;
   bool _window_done = false;
   bool _dense = false;
-  bool _verified = false;
   doc_id_t _window_first = 0;
   doc_id_t _window_end = 0;
   size_t _window = 0;
@@ -459,12 +596,13 @@ class NormReaderBase : public NormReader {
   score_t _avg;
 };
 
-template<bool Multi>
+template<bool Multi, bool Paged>
 class PersistedNormReader : public NormReaderBase {
  public:
   explicit PersistedNormReader(const NormColumnReader& column) noexcept
     : NormReaderBase{column} {
     SDB_ASSERT(Multi || column.RegionCount() == 1);
+    SDB_ASSERT(Paged == column.Paged());
     Position(column.Region(0));
   }
 
@@ -477,13 +615,13 @@ class PersistedNormReader : public NormReaderBase {
   }
 
   uint32_t Get(doc_id_t doc) final {
-    SDB_ASSERT(doc >= doc_limits::min());
+    SDB_ASSERT(doc_limits::valid(doc));
     if constexpr (Multi) {
       if (doc < _region->first_doc || doc >= _region->end_doc) [[unlikely]] {
         Position(_column->Locate(doc));
       }
     }
-    Touched(&doc, 1);
+    Track(&doc, 1);
     return ReadOne(doc);
   }
 
@@ -493,9 +631,9 @@ class PersistedNormReader : public NormReaderBase {
   }
 
   void GetPostingBlock(std::span<const doc_id_t, kPostingBlock> docs,
-                       std::span<uint32_t, kPostingBlock> values,
-                       doc_id_t next_last) final {
-    Fetch(docs.data(), values.data(), docs.size());
+                       PostingNorms values, doc_id_t next_last,
+                       PostingBits bits) final {
+    Fetch(docs.data(), values.data(), docs.size(), bits);
     if (!doc_limits::valid(next_last)) {
       next_last = docs.back() + (docs.back() - docs.front());
     }
@@ -507,9 +645,28 @@ class PersistedNormReader : public NormReaderBase {
     Prefetch(docs.back(), next_last);
   }
 
+  void Hint(doc_id_t first, doc_id_t last) noexcept final {
+    if constexpr (Paged) {
+      if constexpr (Multi) {
+        if (first < _region->first_doc || last >= _region->end_doc) {
+          return;
+        }
+      }
+      if (_bytes != 0) {
+        HintPages(first, last);
+      }
+    }
+  }
+
  private:
-  IRS_FORCE_INLINE void Fetch(const doc_id_t* docs, uint32_t* values,
-                              size_t n) {
+  IRS_FORCE_INLINE void Track(const doc_id_t* docs, size_t n) noexcept {
+    if constexpr (Paged) {
+      Touched(docs, n);
+    }
+  }
+
+  IRS_FORCE_INLINE void Fetch(const doc_id_t* docs, uint32_t* values, size_t n,
+                              PostingBits bits = {}) {
     SDB_ASSERT(std::is_sorted(docs, docs + n));
     if constexpr (Multi) {
       if (docs[0] < _region->first_doc || docs[n - 1] >= _region->end_doc)
@@ -518,8 +675,8 @@ class PersistedNormReader : public NormReaderBase {
         return;
       }
     }
-    Touched(docs, n);
-    Read(docs, values, n);
+    Track(docs, n);
+    Read(docs, values, n, bits);
   }
 
   void Split(const doc_id_t* IRS_RESTRICT docs, uint32_t* IRS_RESTRICT values,
@@ -532,20 +689,24 @@ class PersistedNormReader : public NormReaderBase {
       while (j != n && docs[j] < _region->end_doc) {
         ++j;
       }
-      Touched(docs + i, j - i);
+      Track(docs + i, j - i);
       Read(docs + i, values + i, j - i);
       i = j;
     }
   }
 };
 
-inline memory::managed_ptr<NormReader> MakePersistedNormReader(
+inline std::unique_ptr<NormReader> MakePersistedNormReader(
   const NormColumnReader& column) {
   SDB_ASSERT(column.RegionCount() > 0);
-  if (column.RegionCount() == 1) {
-    return memory::make_managed<PersistedNormReader<false>>(column);
-  }
-  return memory::make_managed<PersistedNormReader<true>>(column);
+  const auto make = [&]<bool Paged> -> std::unique_ptr<NormReader> {
+    if (column.RegionCount() == 1) {
+      return std::make_unique<PersistedNormReader<false, Paged>>(column);
+    }
+    return std::make_unique<PersistedNormReader<true, Paged>>(column);
+  };
+  return column.Paged() ? make.template operator()<true>()
+                        : make.template operator()<false>();
 }
 
 }  // namespace irs

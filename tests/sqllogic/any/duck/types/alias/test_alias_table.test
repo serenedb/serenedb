@@ -1,0 +1,179 @@
+show-column-names false
+
+# description: ALIAS types used in table tests
+
+statement ok
+CREATE TYPE alias AS VARCHAR;
+
+# Test with non existent alias type
+statement error
+CREATE TABLE person (
+    name text,
+    current_car car
+);
+
+statement ok
+CREATE TABLE person (
+    name text,
+    current_alias alias
+);
+
+statement ok
+INSERT INTO person VALUES ('Moe', 'happy');
+
+query
+select * from person
+----
+Moe	happy
+
+statement ok
+INSERT INTO person VALUES ('Pedro', 'ok');
+
+statement ok
+INSERT INTO person VALUES ('Mark', 'sad');
+
+query
+select * from person where current_alias = 'sad'
+----
+Mark	sad
+
+query
+select * from person where current_alias > 'ok'
+----
+Mark	sad
+
+statement ok
+CREATE TABLE pets (
+    name text,
+    current_alias alias
+);
+
+statement ok
+INSERT INTO pets VALUES ('Anne', 'happy');
+
+statement ok
+INSERT INTO pets VALUES ('Oogie Boogie', 'ok');
+
+#Null Values in the column are allowed
+statement ok
+INSERT INTO pets VALUES ('Mr. Fluffles McFluffingstein', NULL);
+
+query rowsort
+select * from pets;
+----
+Anne	happy
+Mr. Fluffles McFluffingstein	NULL
+Oogie Boogie	ok
+
+query rowsort
+select person.name, pets.name from person inner join pets on  (person.current_alias = pets.current_alias)
+----
+Moe	Anne
+Pedro	Oogie Boogie
+
+statement ok
+DROP TABLE person;
+
+statement ok
+DROP TABLE pets;
+
+statement ok
+DROP TYPE alias;
+
+# Creating a new table should not
+statement error
+CREATE TABLE aliens (
+    name text,
+    current_alias alias
+);
+
+statement ok
+CREATE TYPE alias AS VARCHAR;
+
+statement ok
+CREATE TYPE intelligence AS VARCHAR;
+
+statement ok
+CREATE TABLE aliens (
+    name text,
+    current_alias alias
+);
+
+# ALTER TABLE ADD COLUMN with the enum type (see test/sql/alter/add_col/test_add_col.test)
+
+statement ok
+INSERT INTO aliens VALUES ('Alf o Eteimoso', 'happy'), ('Dr Zoidberg', 'sad')
+
+statement ok
+ALTER TABLE aliens ADD COLUMN iq_level intelligence
+
+query rowsort
+select * from aliens
+----
+Alf o Eteimoso	happy	NULL
+Dr Zoidberg	sad	NULL
+
+statement ok
+INSERT INTO aliens VALUES ('The Borg', 'ok', 'ehh')
+
+query rowsort
+select * from aliens
+----
+Alf o Eteimoso	happy	NULL
+Dr Zoidberg	sad	NULL
+The Borg	ok	ehh
+
+# ALTER TABLE SET DATA TYPE with the enum type (see test/sql/alter/alter_type/test_alter_type.test)
+statement ok
+ALTER TABLE aliens ALTER current_alias SET DATA TYPE VARCHAR
+
+query rowsort
+select * from aliens
+----
+Alf o Eteimoso	happy	NULL
+Dr Zoidberg	sad	NULL
+The Borg	ok	ehh
+
+# Comparisons between enum columns with the same enum type
+statement ok
+CREATE TYPE car_brand AS VARCHAR;
+
+statement ok
+CREATE TABLE person (
+    name text,
+    current_alias alias,
+    last_year_alias alias,
+    car car_brand
+);
+
+statement ok
+INSERT INTO person VALUES ('Pedro', 'ok', 'ok','Seat'), ('Mark', 'sad', 'happy','Fiets');
+
+query
+select * from person where current_alias = last_year_alias
+----
+Pedro	ok	ok	Seat
+
+query
+select * from person where current_alias = 'ok'
+----
+Pedro	ok	ok	Seat
+
+#GROUP BY and ORDER BY on alias, both as keys and in the payload
+statement ok
+INSERT INTO person VALUES ('Diego', 'sad', 'happy','Seat'), ('Tim', 'happy', 'sad','Fiets');
+
+query
+select count(*), current_alias from person group by current_alias order by all
+----
+1	happy
+1	ok
+2	sad
+
+query
+select name, current_alias from person order by current_alias
+----
+Tim	happy
+Pedro	ok
+Mark	sad
+Diego	sad

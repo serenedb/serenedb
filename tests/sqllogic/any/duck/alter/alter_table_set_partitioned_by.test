@@ -1,0 +1,12 @@
+show-column-names false
+
+# description: Test ALTER TABLE SET PARTITIONED BY
+
+statement ok
+CREATE TABLE tbl(i INTEGER);
+
+statement error not supported
+ALTER TABLE tbl SET PARTITIONED BY (i)
+
+statement error not supported
+ALTER TABLE tbl RESET PARTITIONED BY;

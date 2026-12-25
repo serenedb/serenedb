@@ -1,0 +1,42 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test the pg_use_binary_copy setting
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pg_admin_${__DATABASE__} (TYPE POSTGRES);
+
+statement ok
+CALL postgres_execute('pg_admin_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__} TEMPLATE postgresscanner', use_transaction = false);
+
+statement ok
+DETACH pg_admin_${__DATABASE__};
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES)
+
+statement ok
+USE s;
+
+statement ok
+CREATE OR REPLACE TABLE binary_copy_tbl(i INTEGER, s VARCHAR, arr INT[]);
+
+statement ok
+INSERT INTO binary_copy_tbl VALUES (1, 'a', [42]), (2, 'hello world', [1, 2, 3]), (3, 'xx', []);
+
+statement ok
+SET pg_use_binary_copy=false
+
+statement ok
+INSERT INTO binary_copy_tbl VALUES (4, 'this is a long string', [10, NULL, 100]), (NULL, 'xxx', [NULL]);
+
+query rowsort
+SELECT * FROM binary_copy_tbl
+----
+1	a	{42}
+2	hello world	{1,2,3}
+3	xx	{}
+4	this is a long string	{10,NULL,100}
+NULL	xxx	{NULL}

@@ -224,7 +224,7 @@ template<ProtoJsonContext Context, size_t HexLength>
 void SerdeRead(Context ctx, HexId<HexLength>& out) {
   auto text = ctx.io().ReadString();
   if (text.empty()) {
-    out.hex.clear();
+    out.hex = {};
     return;
   }
   if (text.size() != HexLength) {
@@ -237,7 +237,13 @@ void SerdeRead(Context ctx, HexId<HexLength>& out) {
   if (text.find_first_not_of('0') == std::string::npos) {
     text.clear();
   }
-  out.hex = std::move(text);
+  out.hex = ctx.arg().arena->Copy(text);
+}
+
+template<ProtoJsonContext Context, typename T>
+void SerdeRead(Context ctx, duckdb::ArenaSpan<T>& out) {
+  ctx.io().ForEachListElement(
+    [&] { ReadField(ctx, ctx.arg().arena->Append(out)); });
 }
 
 template<ProtoJsonContext Context>
@@ -259,7 +265,7 @@ void SerdeRead(Context ctx, AnyValue*& out) {
     } else if (key == "double_value") {
       read(double{});
     } else if (key == "bytes_value") {
-      out->value = BytesValue{.data = src.ReadString()};
+      out->value = BytesValue{.data = src.ReadStringView()};
     } else if (key == "array_value") {
       read(ArrayValue{});
     } else if (key == "kvlist_value") {
@@ -338,22 +344,15 @@ void SerdeRead(Context ctx, ResourceRecords<Record>& out) {
 }
 
 template<typename Record>
-void ParseRequest(std::string_view json, simdjson::ondemand::parser& parser,
-                  bool padded, ExportRequest<Record>& out) {
-  simdjson::padded_string copy;
-  simdjson::padded_string_view input;
-  if (padded) {
-    input = simdjson::padded_string_view{json.data(), json.size(),
-                                         json.size() + kJsonPadding};
-  } else {
-    copy = simdjson::padded_string{json};
-    input = copy;
-  }
-  simdjson::ondemand::document doc;
-  if (const auto ec = parser.iterate(input).get(doc); ec != simdjson::SUCCESS) {
+void ParseRequest(std::string_view json, utils::JsonParser& parser,
+                  ExportRequest<Record>& out) {
+  if (const auto ec =
+        parser.Parse(json, json.size() + simdjson::SIMDJSON_PADDING);
+      ec != simdjson::SUCCESS) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
                     ERR_MSG("OTLP/JSON: ", simdjson::error_message(ec)));
   }
+  auto& doc = parser.Document();
   simdjson::ondemand::json_type type;
   if (doc.type().get(type) != simdjson::SUCCESS ||
       type != simdjson::ondemand::json_type::object) {
@@ -376,23 +375,19 @@ void ParseRequest(std::string_view json, simdjson::ondemand::parser& parser,
 
 }  // namespace
 
-static_assert(kJsonPadding >= simdjson::SIMDJSON_PADDING);
-
-void ParseLogsRequest(std::string_view json, simdjson::ondemand::parser& parser,
-                      ExportLogsRequest& out, bool padded) {
-  ParseRequest(json, parser, padded, out);
+void ParseLogsRequest(std::string_view json, utils::JsonParser& parser,
+                      ExportLogsRequest& out) {
+  ParseRequest(json, parser, out);
 }
 
-void ParseTracesRequest(std::string_view json,
-                        simdjson::ondemand::parser& parser,
-                        ExportTracesRequest& out, bool padded) {
-  ParseRequest(json, parser, padded, out);
+void ParseTracesRequest(std::string_view json, utils::JsonParser& parser,
+                        ExportTracesRequest& out) {
+  ParseRequest(json, parser, out);
 }
 
-void ParseMetricsRequest(std::string_view json,
-                         simdjson::ondemand::parser& parser,
-                         ExportMetricsRequest& out, bool padded) {
-  ParseRequest(json, parser, padded, out);
+void ParseMetricsRequest(std::string_view json, utils::JsonParser& parser,
+                         ExportMetricsRequest& out) {
+  ParseRequest(json, parser, out);
 }
 
 }  // namespace sdb::otel

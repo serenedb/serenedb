@@ -1,0 +1,10 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Test DETACH with keywords
+
+statement ok
+CREATE DATABASE varchar;
+
+statement ok
+DROP DATABASE varchar;

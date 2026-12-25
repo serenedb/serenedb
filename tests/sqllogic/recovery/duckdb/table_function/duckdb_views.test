@@ -1,0 +1,55 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Test duckdb_views function
+
+query
+SELECT COUNT(*) FROM sdb_views;
+----
+0
+
+statement ok
+CREATE VIEW v1 AS SELECT 42;
+
+statement ok
+CREATE TEMPORARY VIEW v2 AS SELECT 42;
+
+statement ok
+CREATE SCHEMA myschema;
+
+statement ok
+CREATE VIEW myschema.v2 AS SELECT 42;
+
+# serened's default schema is public and its temporary schema pg_temp, as in PostgreSQL.
+query
+SELECT schema_name, view_name, temporary
+FROM sdb_views() WHERE NOT internal ORDER BY ALL;
+----
+myschema	v2	f
+pg_temp	v2	t
+public	v1	f
+
+query
+SELECT database_name = current_database() OR database_name = 'temp'
+FROM sdb_views() WHERE NOT internal ORDER BY view_name;
+----
+t
+t
+t
+
+# The view shows the same schemas, public and pg_temp.
+query
+SELECT schema_name, view_name, temporary
+FROM sdb_views ORDER BY ALL;
+----
+myschema	v2	f
+pg_temp	v2	t
+public	v1	f
+
+query
+SELECT database_name = current_database() OR database_name = 'temp'
+FROM sdb_views ORDER BY view_name;
+----
+t
+t
+t

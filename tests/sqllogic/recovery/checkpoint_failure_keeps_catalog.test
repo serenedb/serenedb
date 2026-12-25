@@ -1,0 +1,78 @@
+control substitution on
+
+
+statement ok
+CREATE SEQUENCE cfk_seq;
+
+
+statement ok
+CHECKPOINT;
+
+
+statement ok
+CREATE TABLE cfk_table (id INT);
+
+
+statement ok
+INSERT INTO cfk_table VALUES (1), (2);
+
+
+query
+SELECT max(nextval('cfk_seq')) AS last FROM range(100);
+----
+last
+100
+
+
+statement ok
+CREATE VIEW cfk_view AS SELECT 1 AS x;
+
+
+statement ok
+SET sdb_faults = 'fail_log_snapshot_write';
+
+
+statement error
+CHECKPOINT;
+----
+db error: ERROR: could not write the log snapshot
+
+
+statement ok
+SET sdb_faults = '-fail_log_snapshot_write';
+
+
+statement ok
+CHECKPOINT;
+
+
+statement ok
+SET sdb_faults = 'crash_on_packet';
+
+
+statement error connection closed
+SELECT 1;
+
+
+connection after_crash
+query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT count(*) AS n FROM cfk_table;
+----
+n
+2
+
+
+connection after_crash
+query
+SELECT nextval('cfk_seq') > 100 AS continues;
+----
+continues
+t
+
+
+connection after_crash
+query
+SELECT x FROM cfk_view;
+----
+x
+1

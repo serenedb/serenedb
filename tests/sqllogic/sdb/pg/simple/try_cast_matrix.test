@@ -1,0 +1,403 @@
+statement ok
+CREATE TABLE try_cast_matrix (id INTEGER, i8 TINYINT, i16 SMALLINT, i32 INTEGER, i64 BIGINT, i128 HUGEINT, u8 UTINYINT,
+                              u16 USMALLINT, u32 UINTEGER, u64 UBIGINT, u128 UHUGEINT, f32 REAL, f64 DOUBLE, s VARCHAR,
+                              d DATE, ts TIMESTAMP);
+
+statement ok
+INSERT INTO try_cast_matrix VALUES
+  (1, -128, -32768, -2147483648, '-9223372036854775808', '-170141183460469231731687303715884105728', 0, 0, 0, 0, 0, 0,
+   1e39, 'x', '294300-01-01', '3000-01-01 00:00:00'),
+  (2, -1, -1, -1, -1, -1, 254, 65534, 4294967294, '18446744073709551614', '340282366920938463463374607431768211454',
+   'NaN', 'NaN', '1e', '2000-01-01', '2000-01-01 00:00:00'),
+  (3, 127, 32767, 2147483647, '9223372036854775807', '170141183460469231731687303715884105727', 255, 65535,
+   4294967295, '18446744073709551615', '340282366920938463463374607431768211455', 'Infinity', -1e39, '-',
+   '294301-01-01', '3001-01-01 00:00:00');
+
+query
+SELECT id, TRY_CAST(i8 AS UTINYINT) AS u8, TRY_CAST(i8 AS USMALLINT) AS u16, TRY_CAST(i8 AS UINTEGER) AS u32,
+       TRY_CAST(i8 AS UBIGINT) AS u64, TRY_CAST(i8 AS UHUGEINT) AS u128
+FROM try_cast_matrix ORDER BY id;
+----
+id	u8	u16	u32	u64	u128
+1	NULL	NULL	NULL	NULL	NULL
+2	NULL	NULL	NULL	NULL	NULL
+3	127	127	127	127	127
+
+query
+SELECT id, TRY_CAST(i16 AS TINYINT) AS i8, TRY_CAST(i16 AS UTINYINT) AS u8, TRY_CAST(i16 AS USMALLINT) AS u16,
+       TRY_CAST(i16 AS UINTEGER) AS u32, TRY_CAST(i16 AS UBIGINT) AS u64, TRY_CAST(i16 AS UHUGEINT) AS u128
+FROM try_cast_matrix ORDER BY id;
+----
+id	i8	u8	u16	u32	u64	u128
+1	NULL	NULL	NULL	NULL	NULL	NULL
+2	-1	NULL	NULL	NULL	NULL	NULL
+3	NULL	NULL	32767	32767	32767	32767
+
+query
+SELECT id, TRY_CAST(i32 AS TINYINT) AS i8, TRY_CAST(i32 AS SMALLINT) AS i16, TRY_CAST(i32 AS UTINYINT) AS u8,
+       TRY_CAST(i32 AS USMALLINT) AS u16, TRY_CAST(i32 AS UINTEGER) AS u32, TRY_CAST(i32 AS UBIGINT) AS u64,
+       TRY_CAST(i32 AS UHUGEINT) AS u128
+FROM try_cast_matrix ORDER BY id;
+----
+id	i8	i16	u8	u16	u32	u64	u128
+1	NULL	NULL	NULL	NULL	NULL	NULL	NULL
+2	-1	-1	NULL	NULL	NULL	NULL	NULL
+3	NULL	NULL	NULL	NULL	2147483647	2147483647	2147483647
+
+query
+SELECT id, TRY_CAST(i64 AS TINYINT) AS i8, TRY_CAST(i64 AS SMALLINT) AS i16, TRY_CAST(i64 AS INTEGER) AS i32,
+       TRY_CAST(i64 AS UTINYINT) AS u8, TRY_CAST(i64 AS USMALLINT) AS u16, TRY_CAST(i64 AS UINTEGER) AS u32,
+       TRY_CAST(i64 AS UBIGINT) AS u64, TRY_CAST(i64 AS UHUGEINT) AS u128
+FROM try_cast_matrix ORDER BY id;
+----
+id	i8	i16	i32	u8	u16	u32	u64	u128
+1	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL
+2	-1	-1	-1	NULL	NULL	NULL	NULL	NULL
+3	NULL	NULL	NULL	NULL	NULL	NULL	9223372036854775807	9223372036854775807
+
+query
+SELECT id, TRY_CAST(i128 AS TINYINT) AS i8, TRY_CAST(i128 AS SMALLINT) AS i16, TRY_CAST(i128 AS INTEGER) AS i32,
+       TRY_CAST(i128 AS BIGINT) AS i64, TRY_CAST(i128 AS UTINYINT) AS u8, TRY_CAST(i128 AS USMALLINT) AS u16,
+       TRY_CAST(i128 AS UINTEGER) AS u32, TRY_CAST(i128 AS UBIGINT) AS u64, TRY_CAST(i128 AS UHUGEINT) AS u128
+FROM try_cast_matrix ORDER BY id;
+----
+id	i8	i16	i32	i64	u8	u16	u32	u64	u128
+1	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL
+2	-1	-1	-1	-1	NULL	NULL	NULL	NULL	NULL
+3	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	170141183460469231731687303715884105727
+
+query
+SELECT id, TRY_CAST(u8 AS TINYINT) AS u8_i8, TRY_CAST(u16 AS TINYINT) AS u16_i8, TRY_CAST(u16 AS SMALLINT) AS u16_i16,
+       TRY_CAST(u16 AS UTINYINT) AS u16_u8
+FROM try_cast_matrix ORDER BY id;
+----
+id	u8_i8	u16_i8	u16_i16	u16_u8
+1	0	0	0	0
+2	NULL	NULL	NULL	NULL
+3	NULL	NULL	NULL	NULL
+
+query
+SELECT id, TRY_CAST(u32 AS TINYINT) AS i8, TRY_CAST(u32 AS SMALLINT) AS i16, TRY_CAST(u32 AS INTEGER) AS i32,
+       TRY_CAST(u32 AS UTINYINT) AS u8, TRY_CAST(u32 AS USMALLINT) AS u16
+FROM try_cast_matrix ORDER BY id;
+----
+id	i8	i16	i32	u8	u16
+1	0	0	0	0	0
+2	NULL	NULL	NULL	NULL	NULL
+3	NULL	NULL	NULL	NULL	NULL
+
+query
+SELECT id, TRY_CAST(u64 AS TINYINT) AS i8, TRY_CAST(u64 AS SMALLINT) AS i16, TRY_CAST(u64 AS INTEGER) AS i32,
+       TRY_CAST(u64 AS BIGINT) AS i64, TRY_CAST(u64 AS UTINYINT) AS u8, TRY_CAST(u64 AS USMALLINT) AS u16,
+       TRY_CAST(u64 AS UINTEGER) AS u32
+FROM try_cast_matrix ORDER BY id;
+----
+id	i8	i16	i32	i64	u8	u16	u32
+1	0	0	0	0	0	0	0
+2	NULL	NULL	NULL	NULL	NULL	NULL	NULL
+3	NULL	NULL	NULL	NULL	NULL	NULL	NULL
+
+query
+SELECT id, TRY_CAST(u128 AS TINYINT) AS i8, TRY_CAST(u128 AS SMALLINT) AS i16, TRY_CAST(u128 AS INTEGER) AS i32,
+       TRY_CAST(u128 AS BIGINT) AS i64, TRY_CAST(u128 AS HUGEINT) AS i128, TRY_CAST(u128 AS UTINYINT) AS u8,
+       TRY_CAST(u128 AS USMALLINT) AS u16, TRY_CAST(u128 AS UINTEGER) AS u32, TRY_CAST(u128 AS UBIGINT) AS u64
+FROM try_cast_matrix ORDER BY id;
+----
+id	i8	i16	i32	i64	i128	u8	u16	u32	u64
+1	0	0	0	0	0	0	0	0	0
+2	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL
+3	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL
+
+query
+SELECT id, TRY_CAST(f32 AS TINYINT) AS i8, TRY_CAST(f32 AS SMALLINT) AS i16, TRY_CAST(f32 AS INTEGER) AS i32,
+       TRY_CAST(f32 AS BIGINT) AS i64, TRY_CAST(f32 AS HUGEINT) AS i128, TRY_CAST(f32 AS UTINYINT) AS u8,
+       TRY_CAST(f32 AS USMALLINT) AS u16, TRY_CAST(f32 AS UINTEGER) AS u32, TRY_CAST(f32 AS UBIGINT) AS u64,
+       TRY_CAST(f32 AS UHUGEINT) AS u128
+FROM try_cast_matrix ORDER BY id;
+----
+id	i8	i16	i32	i64	i128	u8	u16	u32	u64	u128
+1	0	0	0	0	0	0	0	0	0	0
+2	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL
+3	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL
+
+query
+SELECT id, TRY_CAST(f64 AS TINYINT) AS i8, TRY_CAST(f64 AS SMALLINT) AS i16, TRY_CAST(f64 AS INTEGER) AS i32,
+       TRY_CAST(f64 AS BIGINT) AS i64, TRY_CAST(f64 AS HUGEINT) AS i128, TRY_CAST(f64 AS UTINYINT) AS u8,
+       TRY_CAST(f64 AS USMALLINT) AS u16, TRY_CAST(f64 AS UINTEGER) AS u32, TRY_CAST(f64 AS UBIGINT) AS u64,
+       TRY_CAST(f64 AS UHUGEINT) AS u128, TRY_CAST(f64 AS REAL) AS f32
+FROM try_cast_matrix ORDER BY id;
+----
+id	i8	i16	i32	i64	i128	u8	u16	u32	u64	u128	f32
+1	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL
+2	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NaN
+3	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL
+
+query
+SELECT id, TRY_CAST(s AS TINYINT) AS i8, TRY_CAST(s AS SMALLINT) AS i16, TRY_CAST(s AS INTEGER) AS i32,
+       TRY_CAST(s AS BIGINT) AS i64, TRY_CAST(s AS HUGEINT) AS i128, TRY_CAST(s AS UTINYINT) AS u8,
+       TRY_CAST(s AS USMALLINT) AS u16, TRY_CAST(s AS UINTEGER) AS u32, TRY_CAST(s AS UBIGINT) AS u64,
+       TRY_CAST(s AS UHUGEINT) AS u128, TRY_CAST(s AS REAL) AS f32, TRY_CAST(s AS DOUBLE) AS f64
+FROM try_cast_matrix ORDER BY id;
+----
+id	i8	i16	i32	i64	i128	u8	u16	u32	u64	u128	f32	f64
+1	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL
+2	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL
+3	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL
+
+query
+SELECT id, TRY_CAST(s AS BOOLEAN) AS b, TRY_CAST(s AS DATE) AS d, TRY_CAST(s AS TIME) AS t, TRY_CAST(s AS TIMETZ) AS ttz,
+       TRY_CAST(s AS TIME_NS) AS tns, TRY_CAST(s AS INTERVAL) AS iv, TRY_CAST(s AS TIMESTAMP) AS ts,
+       TRY_CAST(s AS TIMESTAMPTZ) AS tstz, TRY_CAST(s AS TIMESTAMP_S) AS ts_s, TRY_CAST(s AS TIMESTAMP_MS) AS ts_ms,
+       TRY_CAST(s AS TIMESTAMP_NS) AS ts_ns, TRY_CAST(s AS TIMESTAMPTZ_NS) AS tstz_ns
+FROM try_cast_matrix ORDER BY id;
+----
+id	b	d	t	ttz	tns	iv	ts	tstz	ts_s	ts_ms	ts_ns	tstz_ns
+1	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL
+2	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL
+3	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL
+
+query
+SELECT id, TRY_CAST(d AS TIMESTAMP) AS d_ts, TRY_CAST(d AS TIMESTAMP_MS) AS d_ms, TRY_CAST(d AS TIMESTAMP_S) AS d_s,
+       TRY_CAST(d AS TIMESTAMP_NS) AS d_ns
+FROM try_cast_matrix ORDER BY id;
+----
+id	d_ts	d_ms	d_s	d_ns
+1	NULL	NULL	NULL	NULL
+2	2000-01-01 00:00:00	2000-01-01 00:00:00	2000-01-01 00:00:00	2000-01-01 00:00:00
+3	NULL	NULL	NULL	NULL
+
+query
+SELECT id, TRY_CAST(ts AS TIMESTAMP_NS) AS ts_ns, TRY_CAST(ts::TIMESTAMP_MS AS TIMESTAMP_NS) AS ms_ns,
+       TRY_CAST(ts::TIMESTAMP_S AS TIMESTAMP_NS) AS s_ns, TRY_CAST(ts::TIMESTAMPTZ AS TIMESTAMP_NS) AS tz_ns
+FROM try_cast_matrix ORDER BY id;
+----
+id	ts_ns	ms_ns	s_ns	tz_ns
+1	NULL	NULL	NULL	NULL
+2	2000-01-01 00:00:00	2000-01-01 00:00:00	2000-01-01 00:00:00	2000-01-01 00:00:00
+3	NULL	NULL	NULL	NULL
+
+statement error
+SELECT i8::UTINYINT FROM try_cast_matrix;
+----
+db error: ERROR: Type INT8 with value -128 can't be cast because the value is out of range for the destination type UINT8 when casting from source column i8
+
+
+statement error
+SELECT i16::TINYINT FROM try_cast_matrix;
+----
+db error: ERROR: Type INT16 with value -32768 can't be cast because the value is out of range for the destination type INT8 when casting from source column i16
+
+
+statement error
+SELECT i32::SMALLINT FROM try_cast_matrix;
+----
+db error: ERROR: Type INT32 with value -2147483648 can't be cast because the value is out of range for the destination type INT16 when casting from source column i32
+
+
+statement error
+SELECT i64::INTEGER FROM try_cast_matrix;
+----
+db error: ERROR: Type INT64 with value -9223372036854775808 can't be cast because the value is out of range for the destination type INT32 when casting from source column i64
+
+
+statement error
+SELECT i128::BIGINT FROM try_cast_matrix;
+----
+db error: ERROR: Type INT128 with value -170141183460469231731687303715884105728 can't be cast because the value is out of range for the destination type INT64 when casting from source column i128
+
+
+statement error
+SELECT u8::TINYINT FROM try_cast_matrix;
+----
+db error: ERROR: Type UINT8 with value 254 can't be cast because the value is out of range for the destination type INT8 when casting from source column u8
+
+
+statement error
+SELECT u16::SMALLINT FROM try_cast_matrix;
+----
+db error: ERROR: Type UINT16 with value 65534 can't be cast because the value is out of range for the destination type INT16 when casting from source column u16
+
+
+statement error
+SELECT u32::INTEGER FROM try_cast_matrix;
+----
+db error: ERROR: Type UINT32 with value 4294967294 can't be cast because the value is out of range for the destination type INT32 when casting from source column u32
+
+
+statement error
+SELECT u64::BIGINT FROM try_cast_matrix;
+----
+db error: ERROR: Type UINT64 with value 18446744073709551614 can't be cast because the value is out of range for the destination type INT64 when casting from source column u64
+
+
+statement error
+SELECT u128::HUGEINT FROM try_cast_matrix;
+----
+db error: ERROR: Type UINT128 with value 340282366920938463463374607431768211454 can't be cast because the value is out of range for the destination type INT128 when casting from source column u128
+
+
+statement error
+SELECT f32::INTEGER FROM try_cast_matrix;
+----
+db error: ERROR: Type FLOAT with value nan can't be cast because the value is out of range for the destination type INT32 when casting from source column f32
+
+
+statement error
+SELECT f64::REAL FROM try_cast_matrix;
+----
+db error: ERROR: Type DOUBLE with value 1e+39 can't be cast because the value is out of range for the destination type FLOAT when casting from source column f64
+
+
+statement error
+SELECT s::INTEGER FROM try_cast_matrix;
+----
+db error: ERROR: Could not convert string 'x' to INT32 when casting from source column s
+
+
+statement error
+SELECT d::TIMESTAMP FROM try_cast_matrix;
+----
+db error: ERROR: Type INT32 with value 294300-01-01 can't be cast to the destination type INT64 when casting from source column d
+
+
+statement error
+SELECT ts::TIMESTAMP_NS FROM try_cast_matrix;
+----
+db error: ERROR: Could not convert Timestamp to higher precision. when casting from source column ts
+
+
+statement ok
+CREATE TABLE try_cast_text_results (id INTEGER, f64 DOUBLE, f32 REAL, s VARCHAR);
+
+statement ok
+INSERT INTO try_cast_text_results VALUES (1, 'NaN', 'NaN', 'x'), (2, 'Infinity', '-Infinity', 'y'), (3, 3.0, 4.0, '12');
+
+query
+SELECT id, TRY_CAST(f64 AS BIGNUM)::VARCHAR AS from_double, TRY_CAST(f32 AS BIGNUM)::VARCHAR AS from_real,
+       TRY_CAST(s AS BIGNUM)::VARCHAR AS from_text
+FROM try_cast_text_results ORDER BY id;
+----
+id	from_double	from_real	from_text
+1	NULL	NULL	NULL
+2	NULL	NULL	NULL
+3	3	4	12
+
+query
+SELECT id, TRY_CAST(s AS UUID) IS NULL AS uuid_fails, TRY_CAST(s AS BIT) IS NULL AS bit_fails,
+       TRY_CAST('\x' || s AS BLOB) IS NULL AS blob_fails
+FROM try_cast_text_results ORDER BY id;
+----
+id	uuid_fails	bit_fails	blob_fails
+1	t	f	t
+2	t	t	t
+3	t	t	f
+
+statement error
+SELECT f64::BIGNUM::VARCHAR FROM try_cast_text_results;
+----
+db error: ERROR: Type DOUBLE with value nan can't be cast to the destination type BIGNUM when casting from source column f64
+
+
+statement error
+SELECT s::BIGNUM::VARCHAR FROM try_cast_text_results;
+----
+db error: ERROR: Could not convert string 'x' to BIGNUM when casting from source column s
+
+
+statement error
+SELECT s::UUID FROM try_cast_text_results;
+----
+db error: ERROR: Could not convert string 'x' to UUID when casting from source column s
+
+
+statement ok
+CREATE TABLE try_cast_infinite (id INTEGER, ts TIMESTAMP);
+
+statement ok
+INSERT INTO try_cast_infinite VALUES (1, 'infinity'), (2, '-infinity'), (3, '2000-01-01 12:34:56');
+
+query
+SELECT id, TRY_CAST(ts AS TIME) AS t, TRY_CAST(ts AS TIME_NS) AS t_ns, TRY_CAST(ts AS TIMETZ) IS NULL AS tz_fails,
+       TRY_CAST(ts::TIMESTAMP_NS AS TIME) AS ns_t, TRY_CAST(ts::TIMESTAMP_NS AS TIME_NS) AS ns_t_ns,
+       TRY_CAST(ts::TIMESTAMP_NS AS TIMETZ) IS NULL AS ns_tz_fails,
+       TRY_CAST(ts::TIMESTAMP_MS AS TIME) AS ms_t, TRY_CAST(ts::TIMESTAMP_S AS TIME) AS s_t
+FROM try_cast_infinite ORDER BY id;
+----
+id	t	t_ns	tz_fails	ns_t	ns_t_ns	ns_tz_fails	ms_t	s_t
+1	NULL	NULL	t	NULL	NULL	t	NULL	NULL
+2	NULL	NULL	t	NULL	NULL	t	NULL	NULL
+3	12:34:56	12:34:56	f	12:34:56	12:34:56	f	12:34:56	12:34:56
+
+query
+SELECT id, ts::TIME AS t, ts::TIMESTAMP_NS::TIME_NS AS ns_t_ns FROM try_cast_infinite ORDER BY id;
+----
+id	t	ns_t_ns
+1	NULL	NULL
+2	NULL	NULL
+3	12:34:56	12:34:56
+
+query
+SELECT id, TRY_CAST(ts::TIMESTAMP_MS AS TIME_NS) AS ms_t_ns, TRY_CAST(ts::TIMESTAMP_MS AS TIMETZ) IS NULL AS ms_tz_fails,
+       TRY_CAST(ts::TIMESTAMP_S AS TIME_NS) AS s_t_ns, TRY_CAST(ts::TIMESTAMP_S AS TIMETZ) IS NULL AS s_tz_fails
+FROM try_cast_infinite ORDER BY id;
+----
+id	ms_t_ns	ms_tz_fails	s_t_ns	s_tz_fails
+1	NULL	t	NULL	t
+2	NULL	t	NULL	t
+3	12:34:56	f	12:34:56	f
+
+query
+SELECT id, ts::TIMESTAMP_MS::TIME_NS AS ms_t_ns, ts::TIMESTAMP_MS::TIMETZ IS NULL AS ms_tz_null,
+       ts::TIMESTAMP_S::TIME_NS AS s_t_ns, ts::TIMESTAMP_S::TIMETZ IS NULL AS s_tz_null
+FROM try_cast_infinite ORDER BY id;
+----
+id	ms_t_ns	ms_tz_null	s_t_ns	s_tz_null
+1	NULL	t	NULL	t
+2	NULL	t	NULL	t
+3	12:34:56	f	12:34:56	f
+
+query
+SELECT id, ts::TIMESTAMP_MS::DATE AS ms_d, ts::TIMESTAMP_S::DATE AS s_d, TRY_CAST(ts::TIMESTAMP_MS AS DATE) AS try_ms_d,
+       TRY_CAST(ts::TIMESTAMP_S AS DATE) AS try_s_d
+FROM try_cast_infinite ORDER BY id;
+----
+id	ms_d	s_d	try_ms_d	try_s_d
+1	infinity	infinity	infinity	infinity
+2	-infinity	-infinity	-infinity	-infinity
+3	2000-01-01	2000-01-01	2000-01-01	2000-01-01
+
+query
+SELECT ts, ts::TIMESTAMP_MS::DATE AS ms_d, ts::TIMESTAMP_S::DATE AS s_d
+FROM (VALUES (TIMESTAMP '1969-12-31 23:59:58'), (TIMESTAMP '1970-01-01 00:00:00'), (TIMESTAMP '0001-01-01 00:00:00'),
+             (TIMESTAMP '294247-01-10 04:00:54'), (NULL)) v(ts)
+ORDER BY ts;
+----
+ts	ms_d	s_d
+0001-01-01 00:00:00	0001-01-01	0001-01-01
+1969-12-31 23:59:58	1969-12-31	1969-12-31
+1970-01-01 00:00:00	1970-01-01	1970-01-01
+294247-01-10 04:00:54	294247-01-10	294247-01-10
+NULL	NULL	NULL
+
+statement ok
+CREATE TABLE try_cast_bits AS
+SELECT * FROM (VALUES (1, repeat('1', 72)::BIT), (2, repeat('0', 80)::BIT), (3, '101'::BIT)) t(id, b);
+
+query
+SELECT id, TRY_CAST(b AS UINTEGER) AS u32, TRY_CAST(b AS UBIGINT) AS u64 FROM try_cast_bits ORDER BY id;
+----
+id	u32	u64
+1	NULL	NULL
+2	NULL	NULL
+3	5	5
+
+statement error
+SELECT b::UINTEGER FROM try_cast_bits;
+----
+db error: ERROR: Bitstring doesn't fit inside of UINT32 when casting from source column b
+
+
+statement error
+SELECT b::UBIGINT FROM try_cast_bits;
+----
+db error: ERROR: Bitstring doesn't fit inside of UINT64 when casting from source column b

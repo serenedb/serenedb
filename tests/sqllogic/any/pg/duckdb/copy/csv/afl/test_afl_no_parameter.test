@@ -1,0 +1,10 @@
+control substitution on
+
+# description: Test AFL CSV Files work with null padding set
+
+loop i 1 25
+
+statement maybe .*
+FROM '${TEST_RESOURCES}/duckdb/data/csv/afl/no_parameter/${i}.csv'
+
+endloop

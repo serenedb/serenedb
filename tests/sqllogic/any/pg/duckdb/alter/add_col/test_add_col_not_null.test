@@ -1,0 +1,32 @@
+# description: ADD COLUMN preserves and enforces NOT NULL constraints
+
+statement ok
+CREATE TABLE t(a INTEGER);
+
+statement ok
+INSERT INTO t VALUES (1);
+
+statement error
+ALTER TABLE t ADD COLUMN b INTEGER NOT NULL;
+
+statement ok
+DELETE FROM t;
+
+statement ok
+ALTER TABLE t ADD COLUMN b INTEGER NOT NULL;
+
+# serened words this error as DuckDB does: https://github.com/serenedb/serenedb/issues/2851
+statement error
+INSERT INTO t VALUES (2, NULL);
+----
+<REGEX>:.*(null value in column "b" of relation "t" violates not-null constraint|NOT NULL constraint failed: t\.b).*
+
+
+statement ok
+INSERT INTO t VALUES (2, 42);
+
+query
+SELECT * FROM t;
+----
+a	b
+2	42

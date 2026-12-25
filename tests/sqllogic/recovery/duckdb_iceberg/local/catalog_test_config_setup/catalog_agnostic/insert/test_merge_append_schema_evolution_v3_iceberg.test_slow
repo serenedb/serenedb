@@ -1,0 +1,84 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: On V3 tables, manifest merge still groups by schema id across a schema evolution
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.merge_schema_evo_v3;
+
+statement ok
+create table my_datalake.default_${__DATABASE__}.merge_schema_evo_v3 (
+	id INTEGER,
+	data VARCHAR
+) WITH (
+	'format-version' = 3,
+	'commit.manifest.min-count-to-merge' = '2',
+	'commit.manifest.target-size-bytes' = '8388608'
+);
+
+# Two commits under the original schema (schema id 0).
+statement ok
+insert into my_datalake.default_${__DATABASE__}.merge_schema_evo_v3 values (1, 'a'), (2, 'b');
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.merge_schema_evo_v3 values (3, 'c'), (4, 'd');
+
+# Evolve the schema. On V3 the current schema id changes, so subsequent data manifests must not be
+# merged with the pre-evolution ones.
+statement ok
+ALTER TABLE my_datalake.default_${__DATABASE__}.merge_schema_evo_v3 ADD COLUMN extra INTEGER;
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.merge_schema_evo_v3 values (5, 'e', 50), (6, 'f', 60);
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.merge_schema_evo_v3 values (7, 'g', 70), (8, 'h', 80);
+
+# One more commit so the new-schema data manifests become carried-over and thus eligible for merge
+# (V3 defers merging a transaction's brand-new data manifests by one commit for row-lineage safety).
+statement ok
+insert into my_datalake.default_${__DATABASE__}.merge_schema_evo_v3 values (9, 'i', 90), (10, 'j', 100);
+
+# Row lineage + data equivalence: every row (old and new schema) reads back correctly, no loss/dup.
+query
+select id, data, extra from my_datalake.default_${__DATABASE__}.merge_schema_evo_v3 order by id;
+----
+1	a	NULL
+2	b	NULL
+3	c	NULL
+4	d	NULL
+5	e	50
+6	f	60
+7	g	70
+8	h	80
+9	i	90
+10	j	100
+
+query
+select count(*) from my_datalake.default_${__DATABASE__}.merge_schema_evo_v3;
+----
+10
+
+# The old-schema manifests merge among themselves and the new-schema manifests among themselves, but
+# never across the schema boundary: at least two distinct data manifests must remain.
+query
+select count(*) >= 2 from (
+	select distinct manifest_path
+	from iceberg_metadata('my_datalake.default_${__DATABASE__}.merge_schema_evo_v3')
+);
+----
+t
+
+statement ok
+drop table my_datalake.default_${__DATABASE__}.merge_schema_evo_v3;

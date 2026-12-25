@@ -1,0 +1,126 @@
+show-column-names false
+control comparemode duckdb
+
+# description: regex replace test
+
+# dot matches newline
+query
+SELECT regexp_replace('hello
+world', '.*', 'x', 'sg')
+----
+xx
+
+# the result here is a single row with a newline ('xx\nxx')
+# this is a bit complicated to check in sqllogictest, so we use a JOIN with a count
+# to verify the correct result
+query
+SELECT COUNT(*) FROM (SELECT 'xx
+xx') t1(a) JOIN (SELECT regexp_replace('hello
+world', '.*', 'x', 'ng')) t2(a) USING (a)
+----
+1
+
+# this also works with tables
+statement ok
+CREATE TABLE test(v VARCHAR);
+
+statement ok
+INSERT INTO test VALUES ('hello'), ('HELLO');
+
+# make sure this also holds for non-constant case
+statement ok
+create table regex (s string, r string);
+
+statement ok
+insert into regex values ('abc', '*');
+
+# Embedded newline in the remainder under default options: `.*$` cannot match `\n`,
+# so the result is the input unchanged. Result contains a newline so we check by JOIN.
+# serened's . doesn't match a line break by default, where PostgreSQL's does (docs/reference/sql/functions/pattern-matching.md)
+query
+SELECT COUNT(*) FROM (SELECT E'https://www.example.com/path\nsecond-line') t1(a)
+  JOIN (SELECT regexp_replace(E'https://www.example.com/path\nsecond-line',
+                              '^https?://(?:www\.)?([^/]+)/.*$', '\1')) t2(a) USING (a);
+----
+1
+
+# Options are retained when a non-constant input is rewritten to regexp_extract.
+statement ok
+SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
+
+statement ok
+SET explain_output = 'OPTIMIZED_ONLY';
+
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN SELECT regexp_replace(s, '^(foo)-(.*)$', '\2', 'i')
+FROM (VALUES ('FOO-bar')) t(s);
+----
+logical_opt	<REGEX>:(?s).*regexp_extract.*'ik'.*
+
+query
+SELECT regexp_replace(s, '^(foo)-(.*)$', '\2', 'i')
+FROM (VALUES ('FOO-bar'), ('no-match')) t(s)
+ORDER BY s;
+----
+bar
+no-match
+
+# Invalid replacement strings should raise an error (issue #23370).
+# Previously these silently produced wrong output instead of erroring.
+
+# (A) out-of-range backreference, global: was returning input unchanged
+# serened inserts nothing for a group the pattern doesn't have, as PostgreSQL does (docs/reference/sql/functions/pattern-matching.md)
+query
+SELECT regexp_replace('abcabc', '(b)', '\3Y', 'g');
+----
+aYcaYc
+
+# (B) invalid escape sequence in replacement, global: was returning partial output
+# serened keeps a backslash before any other character, as PostgreSQL does
+query
+SELECT regexp_replace('abcabc', 'b', E'X\\xY', 'g');
+----
+aX\\xYcaX\\xYc
+
+# (C) trailing backslash in replacement, global: was returning partial output
+# as (B), for a backslash at the end
+query
+SELECT regexp_replace('abcabc', 'b', E'X\\', 'g');
+----
+aX\\caX\\c
+
+# (D) out-of-range backreference, non-global: was returning input unchanged
+# as (A)
+query
+SELECT regexp_replace('abc', '(b)', '\3Y');
+----
+aYc
+
+# Non-constant pattern path: out-of-range backreference should also raise an error
+statement ok
+CREATE TABLE t_repl_invalid(s VARCHAR, pat VARCHAR, repl VARCHAR);
+
+statement ok
+INSERT INTO t_repl_invalid VALUES ('abcabc', '(b)', '\3Y');
+
+# as (A)
+query
+SELECT regexp_replace(s, pat, repl) FROM t_repl_invalid;
+----
+aYcabc
+
+# Non-constant pattern path: invalid escape should also raise an error
+statement ok
+DELETE FROM t_repl_invalid;
+
+statement ok
+INSERT INTO t_repl_invalid VALUES ('abcabc', 'b', E'X\\xY');
+
+# as (B)
+query
+SELECT regexp_replace(s, pat, repl) FROM t_repl_invalid;
+----
+aX\\xYcabc

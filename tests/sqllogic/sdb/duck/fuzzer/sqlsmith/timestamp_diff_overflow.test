@@ -1,0 +1,24 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Test overflow in timestamp subtract
+
+statement ok
+CREATE TABLE ts("timestamp" TIMESTAMP);;
+
+statement ok
+INSERT INTO ts VALUES('290309-12-22 (BC) 00:00:00');
+
+statement ok
+INSERT INTO ts VALUES('294247-01-10 04:00:54.775806');
+
+statement ok
+INSERT INTO ts VALUES(NULL);
+
+statement error Timestamp difference is out of bounds
+select
+  subtract(
+    cast(now() as timestamp),
+    cast(ref_0.timestamp as timestamp)) as c10
+from
+  ts as ref_0

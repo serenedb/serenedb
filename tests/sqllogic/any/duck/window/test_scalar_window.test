@@ -1,0 +1,45 @@
+show-column-names false
+
+# description: Most scalar window functions
+
+# test scalar window functions
+query
+SELECT row_number() OVER ()
+----
+1
+
+query
+SELECT avg(42) OVER ()
+----
+42
+
+# window on non-aggregate function
+statement error
+SELECT concat() OVER ()
+----
+<REGEX>:.*concat is not an aggregate function.*
+
+
+statement error
+SELECT nonexistingfunction() OVER ()
+----
+<REGEX>:.*nonexistingfunction does not exist.*
+
+
+# nested window functions are not allowed
+statement error
+SELECT avg(row_number() over ()) over ()
+----
+<REGEX>:.*window function calls cannot be nested.*
+
+
+statement error
+SELECT avg(42) over (partition by row_number() over ())
+----
+<REGEX>:.*window functions are not allowed.*
+
+
+statement error
+SELECT avg(42) over (order by row_number() over ())
+----
+<REGEX>:.*window functions are not allowed.*

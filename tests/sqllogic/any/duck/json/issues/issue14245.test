@@ -1,0 +1,8 @@
+show-column-names false
+
+# description: Test issue 14245 - The JSONPointer '/'
+
+query
+SELECT '{ "foo": ["bar", "baz"], "": 0 }' -> '/'
+----
+0

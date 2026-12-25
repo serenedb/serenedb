@@ -468,3 +468,64 @@ DROP TABLE fk_coll_c;
 
 statement ok
 DROP TABLE fk_coll_p;
+
+
+# Rows written against a FOREIGN KEY whose parent another transaction drops
+# before they commit fail the commit: the parent they reference is gone.
+statement ok
+CREATE TABLE fk_gone_p (id INTEGER PRIMARY KEY);
+
+
+statement ok
+CREATE TABLE fk_gone_c (id INTEGER PRIMARY KEY, p INTEGER REFERENCES fk_gone_p (id));
+
+
+statement ok
+INSERT INTO fk_gone_p VALUES (1);
+
+
+connection fk_gone_writer
+statement ok
+SET threads = 1;
+
+
+connection fk_gone_writer
+statement ok
+BEGIN;
+
+
+connection fk_gone_writer
+statement count 3000
+INSERT INTO fk_gone_c SELECT i, 1 FROM range(3000) t(i);
+
+
+statement ok
+DROP TABLE fk_gone_p CASCADE;
+
+
+connection fk_gone_writer
+statement error
+COMMIT;
+----
+db error: ERROR: insert or update on table "fk_gone_c" violates foreign key constraint "fk_gone_c_p_fkey"
+DETAIL: Key (p)=(1) is not present in table "fk_gone_p".
+
+
+connection fk_gone_writer
+statement ok
+RESET threads;
+
+
+query
+SELECT count(*) FROM fk_gone_c;
+----
+count
+0
+
+
+statement count 1
+INSERT INTO fk_gone_c VALUES (1, 99);
+
+
+statement ok
+DROP TABLE fk_gone_c;

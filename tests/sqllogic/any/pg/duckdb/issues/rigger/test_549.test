@@ -1,0 +1,21 @@
+# description: Issue 549
+
+# Nested CASE expression results in Assertion `other.auxiliary->type == VectorBufferType::STRING_BUFFER' failed
+statement ok
+CREATE TABLE t0(c0 INT);
+
+statement ok
+INSERT INTO t0 VALUES (NULL), (0), (1); 
+
+# serened casts c0 to BOOLEAN, as DuckDB does, and fails on the mixed types of the branches, where PostgreSQL refuses c0
+statement error
+SELECT * FROM t0 WHERE CASE WHEN c0 THEN 0 ELSE CASE '0.1' WHEN c0 THEN '' END END;
+----
+<REGEX>:.*(argument of CASE/WHEN must be type boolean, not type integer|Cannot mix values of type VARCHAR and INTEGER_LITERAL in CASE expression - an explicit cast is required).*
+
+
+# as above
+statement error
+SELECT CASE WHEN c0 THEN 0 ELSE (CASE '0' WHEN c0 THEN '0.6' END) END FROM t0;
+----
+<REGEX>:.*(argument of CASE/WHEN must be type boolean, not type integer|Cannot mix values of type VARCHAR and INTEGER_LITERAL in CASE expression - an explicit cast is required).*

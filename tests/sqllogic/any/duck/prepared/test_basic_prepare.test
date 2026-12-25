@@ -1,0 +1,36 @@
+show-column-names false
+
+# description: Basic prepared statements
+
+statement ok
+PREPARE ps1 AS SELECT CAST($1 AS INTEGER), CAST($2 AS STRING)
+
+statement ok
+EXECUTE ps1(42, 'dpfkg')
+
+statement ok
+EXECUTE ps1(43, 'asdf')
+
+# wrong non-castable types
+statement error
+EXECUTE ps1('asdf', 'asdf')
+
+statement ok
+DEALLOCATE ps1
+
+# type will be resolved to "double"
+statement ok
+PREPARE ps1 AS SELECT $1+$2
+
+statement ok
+DEALLOCATE ps1
+
+# but this works
+statement ok
+PREPARE ps1 AS SELECT NOT($1), 10+$2, $3+20, 4 IN (2, 3, $4), $5 IN (2, 3, 4)
+
+statement ok
+EXECUTE ps1(1, 2, 3, 4, 2)
+
+statement ok
+DEALLOCATE ps1

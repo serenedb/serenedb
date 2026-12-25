@@ -20,20 +20,21 @@
 
 #pragma once
 
-#include <core_functions/array_kernels.hpp>
+#include <iresearch/core_functions/array_kernels.hpp>
 
 #include "iresearch/index/column_info.hpp"
+#include "iresearch/index/vector_kernels.hpp"
 
 namespace irs {
 
 template<VectorMetric Metric>
 float ComputeDistance(const float* l, const float* r, size_t d) {
   if constexpr (Metric == VectorMetric::L2Sqr) {
-    return -duckdb::DistanceSquaredOp::Operation(l, r, d);
+    return -L2Sqr(l, r, d);
   } else if constexpr (Metric == VectorMetric::L1) {
-    return -duckdb::L1DistanceOp::Operation(l, r, d);
+    return -L1Distance(l, r, d);
   } else if constexpr (Metric == VectorMetric::InnerProduct) {
-    return duckdb::InnerProductOp::Operation(l, r, d);
+    return InnerProduct(l, r, d);
   } else if constexpr (Metric == VectorMetric::Cosine) {
     return duckdb::CosineSimilarityOp::Operation(l, r, d);
   }

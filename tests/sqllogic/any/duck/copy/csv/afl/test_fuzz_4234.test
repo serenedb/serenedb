@@ -1,0 +1,8 @@
+show-column-names false
+
+control substitution on
+
+# description: fuzzer issue #4234
+
+statement error Maximum line size of 30 bytes exceeded
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/afl/4234/test_fuzz_4234.csv', buffer_size=30, delim=';', header=false, null_padding=true, union_by_name=false);

@@ -1,0 +1,259 @@
+control substitution on
+
+statement ok
+DETACH IF EXISTS pg_${__DATABASE__};
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS pg_${__DATABASE__} (TYPE postgres);
+
+statement ok
+CALL postgres_execute('pg_${__DATABASE__}', 'SELECT pg_drop_replication_slot(slot_name) FROM pg_replication_slots WHERE slot_name = ''ftsmig_articles''');
+
+statement ok
+CALL postgres_execute('pg_${__DATABASE__}', 'DO $$ BEGIN DROP PUBLICATION IF EXISTS ftsmig_articles_pub; DROP TABLE IF EXISTS ftsmig_articles; END $$');
+
+# DOCS_TEST: postgresql
+
+# DOCS_TEST_RAW
+#| CREATE TABLE articles (
+#|   id     INTEGER PRIMARY KEY,
+#|   title  TEXT,
+#|   body   TEXT,
+#|   search TSVECTOR GENERATED ALWAYS AS (
+#|     setweight(to_tsvector('english', title), 'A') ||
+#|     setweight(to_tsvector('english', body), 'B')
+#|   ) STORED
+#| );
+#|
+#| CREATE INDEX articles_search ON articles USING gin (search);
+#|
+#| SELECT id, title
+#| FROM articles, websearch_to_tsquery('english', 'backup restore') AS query
+#| WHERE search @@ query
+#| ORDER BY ts_rank(search, query) DESC
+#| LIMIT 10;
+
+# DOCS_TEST_BODY
+
+statement ok
+CALL postgres_execute('pg_${__DATABASE__}', 'CREATE TABLE ftsmig_articles (id INTEGER PRIMARY KEY, title TEXT, body TEXT, search TSVECTOR GENERATED ALWAYS AS (setweight(to_tsvector(''english'', title), ''A'') || setweight(to_tsvector(''english'', body), ''B'')) STORED)');
+
+statement ok
+CALL postgres_execute('pg_${__DATABASE__}', 'CREATE INDEX ftsmig_articles_search ON ftsmig_articles USING gin (search)');
+
+statement ok
+CALL postgres_execute('pg_${__DATABASE__}', 'INSERT INTO ftsmig_articles (id, title, body) VALUES
+  (1, ''Backing up a database'', ''Run a backup every night and test the restore on another machine.''),
+  (2, ''Choosing an index'', ''A database index makes searches faster and writes slower.''),
+  (3, ''Restoring from a backup'', ''Restore the files, start the server, then compare the row counts.''),
+  (4, ''Planning a release'', ''Test the release on a copy of the data before you ship it.''),
+  (5, ''Moving to a new machine'', ''Take a backup, copy it to the new machine and restore it there.'')');
+
+query
+SELECT id, title
+FROM postgres_query('pg_${__DATABASE__}', 'SELECT id, title FROM ftsmig_articles, websearch_to_tsquery(''english'', ''backup restore'') AS query WHERE search @@ query ORDER BY ts_rank(search, query) DESC LIMIT 10')
+ORDER BY id;
+----
+id	title
+1	Backing up a database
+3	Restoring from a backup
+5	Moving to a new machine
+
+# DOCS_TEST: inventory
+
+# DOCS_TEST_RAW
+#| SELECT table_name, column_name, generation_expression
+#| FROM information_schema.columns
+#| WHERE data_type = 'tsvector';
+#|
+#| SELECT tablename, indexdef
+#| FROM pg_indexes
+#| WHERE indexdef ~ 'USING (gin|gist)';
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM postgres_query('pg_${__DATABASE__}', 'SELECT table_name::TEXT AS table_name, column_name::TEXT AS column_name, generation_expression IS NOT NULL AS is_generated FROM information_schema.columns WHERE data_type = ''tsvector'' AND table_name = ''ftsmig_articles''');
+----
+table_name	column_name	is_generated
+ftsmig_articles	search	t
+
+query
+SELECT *
+FROM postgres_query('pg_${__DATABASE__}', 'SELECT tablename::TEXT AS tablename, indexdef FROM pg_indexes WHERE indexdef ~ ''USING (gin|gist)'' AND tablename = ''ftsmig_articles''');
+----
+tablename	indexdef
+ftsmig_articles	CREATE INDEX ftsmig_articles_search ON public.ftsmig_articles USING gin (search)
+
+# DOCS_TEST: copy
+
+statement ok
+CREATE TABLE articles (
+  id     INTEGER PRIMARY KEY,
+  title  TEXT,
+  body   TEXT,
+  search TEXT GENERATED ALWAYS AS (concat_ws(' ', title, body)) STORED
+);
+
+# DOCS_TEST_RAW
+#| ATTACH 'host=localhost port=5432 dbname=shop user=postgres' AS pg (TYPE postgres);
+#|
+#| INSERT INTO articles (id, title, body)
+#| SELECT id, title, body
+#| FROM pg.public.articles;
+
+# DOCS_TEST_BODY
+
+statement ok
+INSERT INTO articles (id, title, body)
+SELECT id, title, body
+FROM pg_${__DATABASE__}.public.ftsmig_articles;
+
+# DOCS_TEST: compare
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY english AS
+  split_text(case := 'lower')
+  | remove_stopwords(['a', 'an', 'and', 'before', 'from', 'it', 'of', 'on', 'the', 'then', 'there', 'to', 'up', 'you'])
+  | stem_words('en')
+  WITH (frequency, position, norm);
+
+statement ok
+CREATE INDEX articles_idx ON articles USING inverted (id, title english, search english);
+
+# DOCS_TEST_RAW
+#| SELECT id
+#| FROM postgres_query('pg', '
+#|   SELECT id
+#|   FROM articles
+#|   WHERE search @@ websearch_to_tsquery(''english'', ''backup restore'')')
+#| EXCEPT
+#| SELECT id
+#| FROM articles_idx
+#| WHERE search @@ websearch_to_tsquery('backup restore');
+
+# DOCS_TEST_BODY
+
+query
+SELECT id
+FROM postgres_query('pg_${__DATABASE__}', '
+  SELECT id
+  FROM ftsmig_articles
+  WHERE search @@ websearch_to_tsquery(''english'', ''backup restore'')')
+EXCEPT
+SELECT id
+FROM articles_idx
+WHERE search @@ websearch_to_tsquery('backup restore');
+----
+id
+
+# DOCS_TEST_END
+
+query
+SELECT q, pg, sdb
+FROM (
+  SELECT 'word' AS q,
+    (SELECT string_agg(id::TEXT, ',' ORDER BY id) FROM postgres_query('pg_${__DATABASE__}', 'SELECT id FROM ftsmig_articles WHERE search @@ websearch_to_tsquery(''english'', ''databases'')')) AS pg,
+    (SELECT string_agg(id::TEXT, ',' ORDER BY id) FROM articles_idx WHERE search @@ websearch_to_tsquery('databases')) AS sdb
+  UNION ALL SELECT 'or',
+    (SELECT string_agg(id::TEXT, ',' ORDER BY id) FROM postgres_query('pg_${__DATABASE__}', 'SELECT id FROM ftsmig_articles WHERE search @@ websearch_to_tsquery(''english'', ''release OR index'')')),
+    (SELECT string_agg(id::TEXT, ',' ORDER BY id) FROM articles_idx WHERE search @@ websearch_to_tsquery('release OR index'))
+  UNION ALL SELECT 'minus',
+    (SELECT string_agg(id::TEXT, ',' ORDER BY id) FROM postgres_query('pg_${__DATABASE__}', 'SELECT id FROM ftsmig_articles WHERE search @@ websearch_to_tsquery(''english'', ''backup -night'')')),
+    (SELECT string_agg(id::TEXT, ',' ORDER BY id) FROM articles_idx WHERE search @@ websearch_to_tsquery('backup -night'))
+  UNION ALL SELECT 'quoted phrase',
+    (SELECT string_agg(id::TEXT, ',' ORDER BY id) FROM postgres_query('pg_${__DATABASE__}', 'SELECT id FROM ftsmig_articles WHERE search @@ websearch_to_tsquery(''english'', ''"test the restore"'')')),
+    (SELECT string_agg(id::TEXT, ',' ORDER BY id) FROM articles_idx WHERE search @@ websearch_to_tsquery('"test the restore"'))
+  UNION ALL SELECT 'plainto_tsquery',
+    (SELECT string_agg(id::TEXT, ',' ORDER BY id) FROM postgres_query('pg_${__DATABASE__}', 'SELECT id FROM ftsmig_articles WHERE search @@ plainto_tsquery(''english'', ''the new machine'')')),
+    (SELECT string_agg(id::TEXT, ',' ORDER BY id) FROM articles_idx WHERE search @@ plainto_tsquery('the new machine'))
+  UNION ALL SELECT 'phraseto_tsquery',
+    (SELECT string_agg(id::TEXT, ',' ORDER BY id) FROM postgres_query('pg_${__DATABASE__}', 'SELECT id FROM ftsmig_articles WHERE search @@ phraseto_tsquery(''english'', ''new machine'')')),
+    (SELECT string_agg(id::TEXT, ',' ORDER BY id) FROM articles_idx WHERE search @@ phraseto_tsquery('new machine'))
+  UNION ALL SELECT '& and !',
+    (SELECT string_agg(id::TEXT, ',' ORDER BY id) FROM postgres_query('pg_${__DATABASE__}', 'SELECT id FROM ftsmig_articles WHERE search @@ to_tsquery(''english'', ''backup & !night'')')),
+    (SELECT string_agg(id::TEXT, ',' ORDER BY id) FROM articles_idx WHERE search @@ to_tsquery('backup AND NOT night'))
+  UNION ALL SELECT '|',
+    (SELECT string_agg(id::TEXT, ',' ORDER BY id) FROM postgres_query('pg_${__DATABASE__}', 'SELECT id FROM ftsmig_articles WHERE search @@ to_tsquery(''english'', ''release | index'')')),
+    (SELECT string_agg(id::TEXT, ',' ORDER BY id) FROM articles_idx WHERE search @@ to_tsquery('release OR index'))
+  UNION ALL SELECT ':*',
+    (SELECT string_agg(id::TEXT, ',' ORDER BY id) FROM postgres_query('pg_${__DATABASE__}', 'SELECT id FROM ftsmig_articles WHERE search @@ to_tsquery(''english'', ''resto:*'')')),
+    (SELECT string_agg(id::TEXT, ',' ORDER BY id) FROM articles_idx WHERE search @@ to_tsquery('resto*'))
+  UNION ALL SELECT '<->',
+    (SELECT string_agg(id::TEXT, ',' ORDER BY id) FROM postgres_query('pg_${__DATABASE__}', 'SELECT id FROM ftsmig_articles WHERE search @@ to_tsquery(''english'', ''new <-> machine'')')),
+    (SELECT string_agg(id::TEXT, ',' ORDER BY id) FROM articles_idx WHERE search @@ to_tsquery('"new machine"'))
+  UNION ALL SELECT '<2>',
+    (SELECT string_agg(id::TEXT, ',' ORDER BY id) FROM postgres_query('pg_${__DATABASE__}', 'SELECT id FROM ftsmig_articles WHERE search @@ to_tsquery(''english'', ''backup <2> night'')')),
+    (SELECT string_agg(id::TEXT, ',' ORDER BY id) FROM articles_idx WHERE search @@ ('backup' ## 1 ## 'night'))
+) AS checks
+ORDER BY q;
+----
+q	pg	sdb
+& and !	3,5	3,5
+:*	1,3,5	1,3,5
+<->	5	5
+<2>	1	1
+minus	3,5	3,5
+or	2,4	2,4
+phraseto_tsquery	5	5
+plainto_tsquery	5	5
+quoted phrase	1	1
+word	1,2	1,2
+|	2,4	2,4
+
+query
+SELECT *
+FROM postgres_query('pg_${__DATABASE__}', 'SELECT to_tsvector(''english'', ''mail bob@example.com'')::TEXT AS email, phraseto_tsquery(''english'', ''test the restore'')::TEXT AS phrase, websearch_to_tsquery(''english'', ''the database'')::TEXT AS stop_word');
+----
+email	phrase	stop_word
+'bob@example.com':2 'mail':1	'test' <2> 'restor'	'databas'
+
+statement ok
+CALL postgres_execute('pg_${__DATABASE__}', 'CREATE PUBLICATION ftsmig_articles_pub FOR TABLE ftsmig_articles (id, title, body)');
+
+statement ok
+DROP TABLE IF EXISTS ftsmig_articles;
+
+statement ok
+CREATE TABLE ftsmig_articles (
+  id     INTEGER PRIMARY KEY,
+  title  TEXT,
+  body   TEXT,
+  search TEXT GENERATED ALWAYS AS (concat_ws(' ', title, body)) STORED
+);
+
+statement ok
+CREATE INDEX ftsmig_articles_idx ON ftsmig_articles USING inverted (id, title english, search english);
+
+statement ok
+CREATE SUBSCRIPTION ftsmig_articles
+  CONNECTION 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}'
+  PUBLICATION ftsmig_articles_pub;
+
+statement ok
+CALL postgres_execute('pg_${__DATABASE__}', 'INSERT INTO ftsmig_articles (id, title, body) VALUES (6, ''Checking a backup'', ''Restore it on a spare machine.'')');
+
+query ok retry 120 backoff 250ms
+SELECT id, title
+FROM ftsmig_articles
+WHERE search @@ websearch_to_tsquery('backup restore')
+ORDER BY id;
+----
+id	title
+1	Backing up a database
+3	Restoring from a backup
+5	Moving to a new machine
+6	Checking a backup
+
+statement ok
+DROP SUBSCRIPTION ftsmig_articles;
+
+statement ok
+DROP TABLE ftsmig_articles;
+
+statement ok
+CALL postgres_execute('pg_${__DATABASE__}', 'DO $$ BEGIN DROP PUBLICATION IF EXISTS ftsmig_articles_pub; DROP TABLE IF EXISTS ftsmig_articles; END $$');
+
+statement ok
+DETACH pg_${__DATABASE__};

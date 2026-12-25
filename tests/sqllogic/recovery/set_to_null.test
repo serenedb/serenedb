@@ -1,0 +1,43 @@
+statement error
+SET sdb_stack_trace_timeout = NULL
+----
+db error: ERROR: sdb_stack_trace_timeout setting cannot be NULL
+
+
+statement error
+SET allocator_background_threads = NULL
+----
+db error: ERROR: allocator_background_threads setting cannot be NULL
+
+
+statement error
+SET default_transaction_isolation = NULL
+----
+db error: ERROR: default_transaction_isolation setting cannot be NULL
+
+
+statement error
+SET external_file_cache_spill_size = NULL
+----
+db error: ERROR: external_file_cache_spill_size setting cannot be NULL
+
+
+statement error
+CREATE TABLE stn_table (a INT) WITH (compaction_interval = NULL)
+----
+db error: ERROR: compaction_interval setting cannot be NULL
+
+
+statement ok
+SET pg_staleness_query_enabled = NULL
+
+
+statement ok
+SET temp_directory = NULL
+
+
+query
+SELECT current_setting('pg_staleness_query_enabled') IS NULL AS auto, current_setting('temp_directory') = '' AS no_temp_directory;
+----
+auto	no_temp_directory
+t	t

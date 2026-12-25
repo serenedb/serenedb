@@ -18,23 +18,20 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <faiss/MetricType.h>
-#include <faiss/impl/Panorama.h>
-#include <faiss/utils/ordered_key_value.h>
-
-#include <core_functions/array_kernels.hpp>
+#include <iresearch/core_functions/array_kernels.hpp>
 #include <limits>
 #include <optional>
 
 #include "iresearch/formats/ivf/clustering.hpp"
 #include "iresearch/formats/ivf/quantizers/common.hpp"
 #include "iresearch/index/vector_distance.hpp"
-#include "iresearch/utils/misc.hpp"
+#include "iresearch/utils/dispatch.hpp"
 
 namespace irs::quantizers {
 namespace {
 
 constexpr uint32_t kPanoramaLevelWidth = 32;
+constexpr size_t kPanoramaBatch = 1024;
 
 constexpr size_t kPcaMinRows = 1024;
 constexpr size_t kPcaTrainRows = 4096;
@@ -53,9 +50,220 @@ constexpr uint32_t PanoramaRecordSize(uint32_t d, uint32_t n_levels) noexcept {
          static_cast<uint32_t>(sizeof(float));
 }
 
-faiss::Panorama MakePanorama(uint32_t d, size_t batch_size) {
-  return faiss::Panorama{size_t{d} * sizeof(float), PanoramaLevels(d),
-                         batch_size};
+struct PanoramaLayout {
+  PanoramaLayout(size_t d, size_t levels, size_t batch)
+    : d{d},
+      code_size{d * sizeof(float)},
+      n_levels{levels},
+      level_width_floats{(d + levels - 1) / levels},
+      level_width{level_width_floats * sizeof(float)},
+      batch_size{batch} {
+    size_t real = d / level_width_floats;
+    if (d > real * level_width_floats) {
+      ++real;
+    }
+    n_levels = real;
+  }
+
+  size_t d;
+  size_t code_size;
+  size_t n_levels;
+  size_t level_width_floats;
+  size_t level_width;
+  size_t batch_size;
+};
+
+PanoramaLayout MakePanorama(uint32_t d, size_t batch_size) {
+  return {d, PanoramaLevels(d), batch_size};
+}
+
+template<typename Offset>
+void CumulativeNorms(const PanoramaLayout& p, const float* vector, float* out,
+                     Offset&& offset) {
+  float sum = 0.0f;
+  for (int level = static_cast<int>(p.n_levels) - 1; level >= 0; level--) {
+    const size_t start = level * p.level_width_floats;
+    const size_t end = std::min((level + 1) * p.level_width_floats, p.d);
+    for (size_t j = start; j < end; j++) {
+      sum += vector[j] * vector[j];
+    }
+    out[offset(level)] = std::sqrt(sum);
+  }
+  out[offset(p.n_levels)] = 0.0f;
+}
+
+void PanoramaCumulativeSums(const PanoramaLayout& p, float* cums, size_t n,
+                            const float* vectors) {
+  for (size_t entry = 0; entry < n; entry++) {
+    const size_t batch_no = entry / p.batch_size;
+    const size_t pos = entry % p.batch_size;
+    const size_t base = batch_no * p.batch_size * (p.n_levels + 1);
+    CumulativeNorms(p, vectors + entry * p.d, cums, [&](size_t level) {
+      return base + level * p.batch_size + pos;
+    });
+  }
+}
+
+void PanoramaLevelLayout(const PanoramaLayout& p, uint8_t* codes, size_t n,
+                         const uint8_t* code) {
+  for (size_t entry = 0; entry < n; entry++) {
+    const size_t batch_no = entry / p.batch_size;
+    const size_t pos = entry % p.batch_size;
+    const size_t batch_offset = batch_no * p.batch_size * p.code_size;
+    for (size_t level = 0; level < p.n_levels; level++) {
+      const size_t level_offset = level * p.level_width * p.batch_size;
+      const size_t start = level * p.level_width;
+      const size_t width = std::min(p.level_width, p.code_size - start);
+      std::memcpy(codes + batch_offset + level_offset + pos * width,
+                  code + entry * p.code_size + start, width);
+    }
+  }
+}
+
+#pragma float_control(precise, off, push)
+
+template<bool kAllActive, size_t kWidth>
+IRS_FORCE_INLINE void LevelDots(const float* IRS_RESTRICT query,
+                                const float* IRS_RESTRICT storage,
+                                const uint32_t* active, size_t num_active,
+                                size_t level_width,
+                                float* IRS_RESTRICT dots) noexcept {
+  const size_t width = kWidth > 0 ? kWidth : level_width;
+  size_t i = 0;
+  for (; i + 4 <= num_active; i += 4) {
+    const float* y0 = storage + (kAllActive ? (i + 0) : active[i + 0]) * width;
+    const float* y1 = storage + (kAllActive ? (i + 1) : active[i + 1]) * width;
+    const float* y2 = storage + (kAllActive ? (i + 2) : active[i + 2]) * width;
+    const float* y3 = storage + (kAllActive ? (i + 3) : active[i + 3]) * width;
+    float dp0 = 0;
+    float dp1 = 0;
+    float dp2 = 0;
+    float dp3 = 0;
+#pragma clang loop vectorize(enable) interleave(enable)
+    for (size_t j = 0; j < width; j++) {
+      const float q = query[j];
+      dp0 += q * y0[j];
+      dp1 += q * y1[j];
+      dp2 += q * y2[j];
+      dp3 += q * y3[j];
+    }
+    dots[i + 0] = dp0;
+    dots[i + 1] = dp1;
+    dots[i + 2] = dp2;
+    dots[i + 3] = dp3;
+  }
+  for (; i < num_active; i++) {
+    const float* yj = storage + (kAllActive ? i : active[i]) * width;
+    float dp = 0;
+#pragma clang loop vectorize(enable) interleave(enable)
+    for (size_t j = 0; j < width; j++) {
+      dp += query[j] * yj[j];
+    }
+    dots[i] = dp;
+  }
+}
+
+template<bool kAllActive, VectorMetric M>
+IRS_FORCE_INLINE void Prune(float* IRS_RESTRICT exact,
+                            const float* IRS_RESTRICT dots,
+                            const float* IRS_RESTRICT level_cums,
+                            uint8_t* IRS_RESTRICT byteset,
+                            const uint32_t* IRS_RESTRICT active,
+                            uint32_t num_active, float query_cum_norm,
+                            float threshold) noexcept {
+#pragma clang loop vectorize(assume_safety) interleave(enable)
+  for (uint32_t i = 0; i < num_active; i++) {
+    const uint32_t idx = kAllActive ? i : active[i];
+    if constexpr (M != VectorMetric::L2Sqr) {
+      exact[idx] += dots[i];
+    } else {
+      exact[idx] -= 2.0f * dots[i];
+    }
+    const float cum_sum = level_cums[idx];
+    float bound;
+    if constexpr (M != VectorMetric::L2Sqr) {
+      bound = -cum_sum * query_cum_norm;
+    } else {
+      bound = 2.0f * cum_sum * query_cum_norm;
+    }
+    const float lower_bound = exact[idx] - bound;
+    if constexpr (M == VectorMetric::L2Sqr) {
+      byteset[i] = (threshold > lower_bound) ? 1 : 0;
+    } else {
+      byteset[i] = (threshold < lower_bound) ? 1 : 0;
+    }
+  }
+}
+
+#pragma float_control(pop)
+
+size_t CompactActive(uint32_t* active, const uint8_t* IRS_RESTRICT byteset,
+                     size_t num_active) noexcept {
+  size_t next = 0;
+  for (size_t i = 0; i < num_active; i++) {
+    active[next] = active[i];
+    next += byteset[i] ? 1 : 0;
+  }
+  return next;
+}
+
+template<size_t kLo, typename F>
+IRS_FORCE_INLINE void ResolveLevelWidth(size_t width, F&& f) {
+  if constexpr (kLo > kPanoramaLevelWidth) {
+    f.template operator()<0>();
+  } else {
+    if (width == kLo) {
+      f.template operator()<kLo>();
+      return;
+    }
+    ResolveLevelWidth<kLo + 8>(width, std::forward<F>(f));
+  }
+}
+
+template<VectorMetric M>
+size_t PanoramaFilter(const PanoramaLayout& p, const uint8_t* codes,
+                      const float* cums, const float* query,
+                      const float* query_cums, size_t len,
+                      std::vector<uint32_t>& active,
+                      std::vector<uint8_t>& byteset, std::vector<float>& exact,
+                      std::vector<float>& dots, float threshold) {
+  const size_t count = std::min(len, p.batch_size);
+  const float* level_cums = cums + p.batch_size;
+  const float q_norm = query_cums[0] * query_cums[0];
+  size_t num_active = 0;
+  for (size_t i = 0; i < count; i++) {
+    active[num_active] = static_cast<uint32_t>(i);
+    const float cum_sum = cums[i];
+    if constexpr (M != VectorMetric::L2Sqr) {
+      exact[i] = 0.0f;
+    } else {
+      exact[i] = cum_sum * cum_sum + q_norm;
+    }
+    num_active += 1;
+  }
+  const bool first_full = num_active == count;
+  for (size_t level = 0; level < p.n_levels && num_active > 0; level++) {
+    const float query_cum_norm = query_cums[level + 1];
+    const auto* storage = reinterpret_cast<const float*>(
+      codes + level * p.level_width * p.batch_size);
+    const float* query_level = query + level * p.level_width_floats;
+    const size_t width =
+      std::min(p.level_width_floats, p.d - level * p.level_width_floats);
+    const auto run = [&]<bool kAllActive>() {
+      ResolveLevelWidth<8>(width, [&]<size_t kWidth>() {
+        LevelDots<kAllActive, kWidth>(query_level, storage, active.data(),
+                                      num_active, width, dots.data());
+      });
+      Prune<kAllActive, M>(
+        exact.data(), dots.data(), level_cums, byteset.data(), active.data(),
+        static_cast<uint32_t>(num_active), query_cum_norm, threshold);
+      return CompactActive(active.data(), byteset.data(), num_active);
+    };
+    num_active = level == 0 && first_full ? run.template operator()<true>()
+                                          : run.template operator()<false>();
+    level_cums += p.batch_size;
+  }
+  return num_active;
 }
 
 class PanoramaQuantizerWriter final : public QuantizerWriter {
@@ -76,8 +284,8 @@ class PanoramaQuantizerWriter final : public QuantizerWriter {
       return;
     }
     _rotation = TrainPcaRotation(vecs, n, _d);
-    SDB_ASSERT(!_rotation.A.empty());
-    _pano = MakePanorama(_d, faiss::Panorama::kDefaultBatchSize);
+    SDB_ASSERT(!_rotation.empty());
+    _pano = MakePanorama(_d, kPanoramaBatch);
     SDB_ASSERT(_pano->n_levels == PanoramaLevels(_d));
   }
 
@@ -90,7 +298,7 @@ class PanoramaQuantizerWriter final : public QuantizerWriter {
     };
   }
 
-  void Encode(IndexOutput& out, const float* vecs, size_t n) final {
+  void Encode(duckdb::WriteStream& out, const float* vecs, size_t n) final {
     if (n == 0) {
       return;
     }
@@ -105,8 +313,8 @@ class PanoramaQuantizerWriter final : public QuantizerWriter {
     }
     for (size_t off = 0; off < n;) {
       const size_t take = std::min(batch - _pending, n - off);
-      _rotation.apply_noalloc(static_cast<faiss::idx_t>(take), vecs + off * _d,
-                              _stage.data() + _pending * size_t{_d});
+      ApplyRotation(_rotation.data(), _d, take, vecs + off * _d,
+                    _stage.data() + _pending * size_t{_d});
       _pending += take;
       off += take;
       if (_pending == batch) {
@@ -116,7 +324,7 @@ class PanoramaQuantizerWriter final : public QuantizerWriter {
     }
   }
 
-  void Finish(IndexOutput& out) final {
+  void Finish(duckdb::WriteStream& out) final {
     if (_pending == 0) {
       return;
     }
@@ -130,14 +338,14 @@ class PanoramaQuantizerWriter final : public QuantizerWriter {
     return static_cast<uint32_t>(_pending);
   }
 
-  void Serialize(DataOutput& out) const final {
+  void Serialize(duckdb::WriteStream& out) const final {
     if (!_pano) {
-      out.WriteU64(0);
+      out.Write<uint64_t>(0);
       return;
     }
-    const auto a = FloatSpan(_rotation.A);
-    out.WriteU64(sizeof(PanoramaStatsHeader) + a.size());
-    WritePod(out, PanoramaStatsHeader{PanoramaLevels(_d), _d});
+    const auto a = FloatSpan(_rotation);
+    out.Write<uint64_t>(sizeof(PanoramaStatsHeader) + a.size());
+    out.Write(PanoramaStatsHeader{PanoramaLevels(_d), _d});
     out.WriteData(a.data(), a.size());
   }
 
@@ -146,14 +354,13 @@ class PanoramaQuantizerWriter final : public QuantizerWriter {
   }
 
  private:
-  void WriteBatch(IndexOutput& out, const float* src, size_t count) {
-    auto pano = MakePanorama(_d, count);
+  void WriteBatch(duckdb::WriteStream& out, const float* src, size_t count) {
+    const auto pano = MakePanorama(_d, count);
     _cums.assign(count * (pano.n_levels + 1), 0.f);
     _codes.resize(count * size_t{_d});
-    pano.compute_cumulative_sums(_cums.data(), 0, count, src);
-    pano.copy_codes_to_level_layout(reinterpret_cast<uint8_t*>(_codes.data()),
-                                    0, count,
-                                    reinterpret_cast<const uint8_t*>(src));
+    PanoramaCumulativeSums(pano, _cums.data(), count, src);
+    PanoramaLevelLayout(pano, reinterpret_cast<uint8_t*>(_codes.data()), count,
+                        reinterpret_cast<const uint8_t*>(src));
     out.WriteData(reinterpret_cast<const byte_type*>(_cums.data()),
                   _cums.size() * sizeof(float));
     out.WriteData(reinterpret_cast<const byte_type*>(_codes.data()),
@@ -162,8 +369,8 @@ class PanoramaQuantizerWriter final : public QuantizerWriter {
 
   uint32_t _d;
   VectorMetric _metric;
-  faiss::PCAMatrix _rotation;
-  std::optional<faiss::Panorama> _pano;
+  std::vector<float> _rotation;
+  std::optional<PanoramaLayout> _pano;
   size_t _pending = 0;
   std::vector<float> _stage;
   std::vector<float> _cums;
@@ -175,7 +382,8 @@ class PanoramaQuantizerStats final : public QuantizerStats {
  public:
   PanoramaQuantizerStats(uint32_t d, std::span<const byte_type> stats) : _d{d} {
     const size_t want = size_t{d} * d * sizeof(float);
-    if (stats.size() < sizeof(PanoramaStatsHeader) + want) {
+    if (M == VectorMetric::L1 ||
+        stats.size() < sizeof(PanoramaStatsHeader) + want) {
       return;
     }
     const auto header = ReadPodHeader<PanoramaStatsHeader>(stats);
@@ -216,12 +424,15 @@ class PanoramaQuantizerCodebook final : public QuantizerCodebook {
       _query.assign(query.begin(), query.end());
       return;
     }
-    _query.resize(d);
-    RotateVector(reinterpret_cast<const float*>(_stats->Rotation()),
-                 query.data(), _query.data(), d);
-    _pano = MakePanorama(d, faiss::Panorama::kDefaultBatchSize);
-    _cums.resize(_levels + 1);
-    _pano->compute_query_cum_sums(_query.data(), _cums.data());
+    if constexpr (M != VectorMetric::L1) {
+      _query.resize(d);
+      RotateVector(reinterpret_cast<const float*>(_stats->Rotation()),
+                   query.data(), _query.data(), d);
+      _pano = MakePanorama(d, kPanoramaBatch);
+      _cums.resize(_levels + 1);
+      CumulativeNorms(*_pano, _query.data(), _cums.data(),
+                      [](size_t level) { return level; });
+    }
   }
 
   std::unique_ptr<QuantizerReader> MakeReader() const final;
@@ -233,7 +444,7 @@ class PanoramaQuantizerCodebook final : public QuantizerCodebook {
   }
   const float* QueryData() const noexcept { return _query.data(); }
   const float* QueryCums() const noexcept { return _cums.data(); }
-  const faiss::Panorama& Panorama() const noexcept {
+  const PanoramaLayout& Panorama() const noexcept {
     SDB_ASSERT(_pano);
     return *_pano;
   }
@@ -243,7 +454,7 @@ class PanoramaQuantizerCodebook final : public QuantizerCodebook {
   uint32_t _levels;
   std::vector<float> _query;
   std::vector<float> _cums;
-  std::optional<faiss::Panorama> _pano;
+  std::optional<PanoramaLayout> _pano;
 };
 
 template<VectorMetric M>
@@ -258,12 +469,11 @@ class PanoramaQuantizerReader final : public QuantizerReader {
     if (_levels == 0) {
       return;
     }
-    const auto batch = _cb->Panorama().batch_size;
-    _group_size = static_cast<uint32_t>(batch);
-    _active.resize(batch);
-    _byteset.resize(batch);
-    _exact.resize(batch);
-    _dots.resize(batch);
+    _group_size = static_cast<uint32_t>(kPanoramaBatch);
+    _active.resize(kPanoramaBatch);
+    _byteset.resize(kPanoramaBatch);
+    _exact.resize(kPanoramaBatch);
+    _dots.resize(kPanoramaBatch);
   }
 
   PayloadBlockSetting BlockSetting() const noexcept final {
@@ -298,39 +508,32 @@ class PanoramaQuantizerReader final : public QuantizerReader {
       }
       return;
     }
-    const byte_type* p = block.data();
-    const size_t batch_size = _cb->Panorama().batch_size;
-    while (left != 0) {
-      const size_t len = std::min(batch_size, left);
-      ScoreBatch(p, len, threshold, out);
-      p += len * _record_size;
-      out += len;
-      left -= len;
+    if constexpr (M != VectorMetric::L1) {
+      const byte_type* p = block.data();
+      while (left != 0) {
+        const size_t len = std::min(kPanoramaBatch, left);
+        ScoreBatch(p, len, threshold, out);
+        p += len * _record_size;
+        out += len;
+        left -= len;
+      }
     }
   }
 
  private:
-  static constexpr auto kMetric =
-    M == VectorMetric::L2Sqr ? faiss::METRIC_L2 : faiss::METRIC_INNER_PRODUCT;
-
   void ScoreBatch(const byte_type* p, size_t len, score_t score, score_t* out) {
     const auto& full = _cb->Panorama();
-    const faiss::Panorama pano{full.code_size, full.n_levels, len};
+    const PanoramaLayout pano{full.d, full.n_levels, len};
     const auto* cums = reinterpret_cast<const float*>(p);
     const byte_type* codes = p + len * (_levels + 1) * sizeof(float);
+    constexpr bool kL2 = M == VectorMetric::L2Sqr;
     const float threshold = std::nextafter(
-      kMetric == faiss::METRIC_L2 ? -score : score,
-      kMetric == faiss::METRIC_L2 ? std::numeric_limits<float>::max()
-                                  : std::numeric_limits<float>::lowest());
+      kL2 ? -score : score, kL2 ? std::numeric_limits<float>::max()
+                                : std::numeric_limits<float>::lowest());
     std::fill_n(out, len, std::numeric_limits<score_t>::lowest());
-    faiss::PanoramaStats stats;
-    using C = std::conditional_t<kMetric == faiss::METRIC_L2,
-                                 faiss::CMax<float, int64_t>,
-                                 faiss::CMin<float, int64_t>>;
-    const size_t alive = pano.template progressive_filter_batch<C, kMetric>(
-      codes, cums, _cb->QueryData(), _cb->QueryCums(), 0, len,
-      /*sel=*/nullptr, /*ids=*/nullptr, /*use_sel=*/false, _active, _byteset,
-      _exact, _dots, threshold, stats);
+    const size_t alive = PanoramaFilter<M>(
+      pano, reinterpret_cast<const uint8_t*>(codes), cums, _cb->QueryData(),
+      _cb->QueryCums(), len, _active, _byteset, _exact, _dots, threshold);
     for (size_t i = 0; i < alive; ++i) {
       const auto idx = _active[i];
       SDB_ASSERT(idx < len);
@@ -372,7 +575,7 @@ PanoramaQuantizerStats<M>::MakeCodebook(std::span<const float> query) const {
 std::shared_ptr<const QuantizerStats> MakePanoramaStats(
   VectorMetric metric, uint32_t d, std::span<const byte_type> blob) {
   std::shared_ptr<const QuantizerStats> stats;
-  ResolveEnum<VectorMetric>(EffectiveQuantMetric(metric), [&]<VectorMetric M> {
+  Resolve<RawMetricAxis>(metric, [&]<VectorMetric M> {
     stats = std::make_shared<const PanoramaQuantizerStats<M>>(d, blob);
   });
   return stats;

@@ -1,0 +1,15 @@
+show-column-names false
+
+# description: Test case insensitive CTE
+
+query
+with cte AS (SELECT 42 "A")
+select a from cte
+----
+42
+
+query
+with "CTE" AS (SELECT 42)
+select * from cte
+----
+42

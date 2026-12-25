@@ -1,13 +1,43 @@
 FROM docker:29.9.2 AS docker-cli
 FROM rust:1.99.1 AS rust
-FROM duckdb/duckdb:1.5.5 AS vanilla-duckdb
+
+FROM ubuntu:26.04 AS duckdb-library
+RUN \
+  apt-get update && \
+  apt-get install -y --no-install-recommends ca-certificates curl && \
+  case "$(uname -m)" in \
+    x86_64) arch=amd64 \
+      libs=e25502612fed533a243b61f23a2a574daad030e7e88906222a5f0ab30d06769e \
+      cli=b676268be4d39e4e41a904442c9796c9914e645cc085c7505f048f2c992b5eca ;; \
+    aarch64) arch=arm64 \
+      libs=811e8b4d0226f5e531f583aadc798070ffb33b350e3823be563a2ebeb2c68593 \
+      cli=84e37891fcc45c887e30220f51a4914995cd8174139e87f8efd311ac83c956a7 ;; \
+    *) echo "unsupported arch $(uname -m)" && exit 1 ;; \
+  esac && \
+  release=https://github.com/duckdb/duckdb/releases/download/v2.0.1 && \
+  curl -fsSL -o /tmp/libs.tar.gz "$release/duckdb-shared-libs-linux-$arch.tar.gz" && \
+  curl -fsSL -o /tmp/cli.tar.gz "$release/duckdb-cli-linux-$arch.tar.gz" && \
+  printf '%s  /tmp/libs.tar.gz\n%s  /tmp/cli.tar.gz\n' "$libs" "$cli" | sha256sum -c - && \
+  mkdir -p /opt/duckdb-2.0.1/lib /tmp/cli && \
+  tar -C /opt/duckdb-2.0.1/lib -xzf /tmp/libs.tar.gz libduckdb.so duckdb.h && \
+  tar -C /tmp/cli -xzf /tmp/cli.tar.gz duckdb && \
+  HOME=/tmp /tmp/cli/duckdb -c "SET extension_directories = ['/opt/duckdb-2.0.1/extensions']; \
+    INSTALL avro; INSTALL aws; INSTALL encodings; INSTALL httpfs; INSTALL iceberg; INSTALL inet; \
+    INSTALL quack; INSTALL spatial; INSTALL sqlite_scanner; INSTALL tpcds; INSTALL tpch; \
+    INSTALL arrow FROM community; INSTALL markdown FROM community; INSTALL nanoarrow FROM community;" && \
+  install -D -m 0755 /tmp/cli/duckdb /opt/duckdb-2.0.1/bin/duckdb && \
+  chmod -R a+rX /opt/duckdb-2.0.1
 
 FROM ubuntu:26.04
 
 COPY --from=docker-cli /usr/local/bin/docker /usr/local/bin/docker
 
-COPY --from=vanilla-duckdb /duckdb /opt/duckdb-1.5.5/duckdb
-ENV VANILLA_DUCKDB=/opt/duckdb-1.5.5/duckdb
+COPY --from=duckdb-library /opt/duckdb-2.0.1 /opt/duckdb-2.0.1
+ENV DUCKDB_LIB_DIR=/opt/duckdb-2.0.1/lib
+ENV SLT_DUCKDB_EXTENSIONS=/opt/duckdb-2.0.1/extensions
+# `duckdb` is the image's one DuckDB, 2.0.1, the duck suite's, with the extensions installed for it
+RUN printf '#!/bin/sh\nexec /opt/duckdb-2.0.1/bin/duckdb -cmd "SET extension_directories = [\047/opt/duckdb-2.0.1/extensions\047];" "$@"\n' \
+      > /usr/local/bin/duckdb && chmod 0755 /usr/local/bin/duckdb
 
 COPY --from=rust /usr/local/rustup /usr/local/rustup
 COPY --from=rust /usr/local/cargo /usr/local/cargo
@@ -37,9 +67,10 @@ RUN \
       ninja-build cmake ccache make \
       llvm-23 clang-23 lld-23 lldb-23 libclang-rt-23-dev zstd libcap2-bin \
       bison flex libfl-dev \
+      faketime \
       dh-make fakeroot \
       python3 python3-dev python3-pip perl \
-      git gcc g++ binutils coreutils bash \
+      git gcc g++ binutils coreutils bash linux-perf \
       postgresql-client-18 \
       pgbackrest=2.59.3-1.pgdg26.04+1 \
       systemd \
@@ -84,10 +115,6 @@ COPY --from=drivers python/requirements.txt /tmp/drivers/python/
 COPY test-data-requirements.txt /tmp/
 RUN python3 -m pip install --break-system-packages --no-cache-dir --root-user-action=ignore \
       -r /tmp/drivers/python/requirements.txt -r /tmp/test-data-requirements.txt
-
-ENV SDB_DUCKDB_HOME=/opt/sdb-duckdb
-RUN mkdir -p "$SDB_DUCKDB_HOME" && HOME="$SDB_DUCKDB_HOME" python3 -c 'import duckdb; duckdb.connect().install_extension("tpch")' && \
-    chmod -R a+rX "$SDB_DUCKDB_HOME"
 
 ENV SDB_SPARK_JAVA_HOME=/usr/lib/jvm/spark-java
 ENV SPARK_CONF_DIR=/opt/sdb-spark/conf

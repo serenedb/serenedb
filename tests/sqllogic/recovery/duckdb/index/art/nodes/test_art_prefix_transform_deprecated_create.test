@@ -1,0 +1,18 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Test transforming a prefix to v1.0.0 storage with CHECKPOINT after CREATE INDEX
+
+statement ok
+CREATE DATABASE db;
+
+statement ok
+CREATE TABLE db.t (id VARCHAR, ts TIMESTAMP, value INTEGER, PRIMARY KEY (id, ts));
+
+statement ok
+INSERT OR IGNORE INTO db.t
+	SELECT range || 'hello this is a long prefix', current_timestamp, range
+	FROM range(1_000_000);
+
+statement ok
+CHECKPOINT db;

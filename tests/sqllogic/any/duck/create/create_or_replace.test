@@ -1,0 +1,36 @@
+show-column-names false
+
+# description: Test CREATE OR REPLACE TABLE
+
+statement ok
+CREATE TABLE integers(i INTEGER)
+
+statement ok
+CREATE OR REPLACE TABLE integers(i INTEGER, j INTEGER)
+
+statement ok
+CREATE VIEW integers2 AS SELECT 42
+
+statement error
+CREATE OR REPLACE TABLE integers2(i INTEGER)
+----
+<REGEX>:.*is of type View.*
+
+
+statement ok
+CREATE TABLE IF NOT EXISTS integers(i INTEGER)
+
+statement ok
+INSERT INTO integers VALUES (1, 2);
+
+onlyif duckdb
+statement error
+CREATE OR REPLACE TABLE IF NOT EXISTS integers(i INTEGER)
+----
+<REGEX>:(.*Parser Error: syntax error.*|.*Parser Error: Cannot specify both OR REPLACE and IF NOT EXISTS within single create statement.*)
+
+
+# DUCKDB_ERROR: <REGEX>:(.*Parser Error: syntax error.*|.*Parser Error: Cannot specify both OR REPLACE and IF NOT EXISTS within single create statement.*)
+skipif duckdb
+statement error
+CREATE OR REPLACE TABLE IF NOT EXISTS integers(i INTEGER)

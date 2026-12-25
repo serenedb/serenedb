@@ -1,0 +1,24 @@
+# An index can't be built on rowid or tableoid, which the table doesn't store.
+
+statement ok
+CREATE TABLE civc (a INTEGER PRIMARY KEY, b VARCHAR);
+
+statement error
+CREATE INDEX civc_rowid ON civc USING inverted(rowid, b);
+----
+db error: ERROR: cannot create an index on the virtual column "rowid"
+
+
+statement error
+CREATE INDEX civc_tableoid ON civc USING inverted(tableoid);
+----
+db error: ERROR: cannot create an index on the virtual column "tableoid"
+
+
+statement ok
+CREATE TEMP TABLE civc_temp (a INTEGER);
+
+statement error
+CREATE INDEX civc_temp_rowid ON civc_temp (rowid);
+----
+<REGEX>:.*cannot create an index on the virtual column.*rowid.*

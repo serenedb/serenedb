@@ -21,8 +21,12 @@
 #pragma once
 
 #include <cstdint>
-#include <duckdb/catalog/catalog_entry/macro_catalog_entry.hpp>
-#include <duckdb/parser/qualified_name.hpp>
+#include <iresearch/catalog/catalog_entry/macro_catalog_entry.hpp>
+#include <iresearch/function/macro_function.hpp>
+#include <iresearch/parser/qualified_name.hpp>
+#include <iresearch/pg/catalog/builtin_types.hpp>
+#include <iresearch/pg/types/logical.hpp>
+#include <iresearch/pg/types/mapping.hpp>
 #include <iresearch/utils/pg/sql_error.hpp>
 #include <optional>
 #include <string>
@@ -30,23 +34,8 @@
 #include <variant>
 
 #include "pg/catalog/utils/session.h"
-#include "pg/types/mapping.h"
 
 namespace sdb::pg {
-
-enum class RegKind : uint8_t {
-  Proc,
-  Procedure,
-  Oper,
-  Operator,
-  Class,
-  Type,
-  Collation,
-  Config,
-  Dictionary,
-  Role,
-  Namespace,
-};
 
 using OutText = std::variant<std::string_view, std::string>;
 
@@ -59,22 +48,24 @@ inline std::string_view AsView(const OutText& text) {
 
 std::string QualifiedOutName(std::string_view schema, std::string_view name);
 
-std::string_view SqlTypeName(int32_t oid);
-
 OutText FormatTypeOut(const Session& session, uint64_t oid,
                       std::optional<int32_t> typmod);
 std::string TypeIdentity(const Session& session, uint64_t oid);
 std::string ProcIdentity(const Session& session, uint64_t oid);
 
-std::string_view RegOut(const Session& session, RegKind kind, uint64_t oid);
-std::optional<RegKind> RegKindOf(const duckdb::LogicalType& type);
+std::string_view RegOut(const Session& session, irs::pg::RegKind kind,
+                        uint64_t oid);
 
-std::optional<uint64_t> RegIn(const Session& session, RegKind kind,
+std::optional<uint64_t> RegIn(const Session& session, irs::pg::RegKind kind,
                               std::string_view text,
                               irs::pg::SqlErrorData* soft_error);
 
-const duckdb::MacroCatalogEntry* FindMacro(const Session& session,
-                                           uint64_t oid);
+struct MacroOverload {
+  const duckdb::MacroCatalogEntry* entry = nullptr;
+  const duckdb::MacroFunction* macro = nullptr;
+};
+
+MacroOverload FindMacro(const Session& session, uint64_t oid);
 
 std::optional<uint64_t> SchemaOid(const Session& session,
                                   std::string_view schema,
@@ -92,5 +83,7 @@ std::optional<bool> RelationIsVisible(const Session& session, uint64_t oid);
 bool TypeExists(const Session& session, uint64_t oid);
 std::optional<bool> TypeIsVisible(const Session& session, uint64_t oid);
 std::optional<bool> FunctionIsVisible(const Session& session, uint64_t oid);
+std::optional<bool> CollationIsVisible(const Session& session, uint64_t oid);
+std::optional<bool> DictionaryIsVisible(const Session& session, uint64_t oid);
 
 }  // namespace sdb::pg

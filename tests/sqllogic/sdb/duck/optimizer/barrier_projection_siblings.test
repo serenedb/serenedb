@@ -1,0 +1,41 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Projection pushdown keeps barriers after retained sibling filters
+
+statement ok
+SET profiling_renderer_settings = MAP {'operator_casing': 'upper'}
+
+statement ok
+CREATE TABLE guard_rows(b VARCHAR, c VARCHAR, d INTEGER)
+
+statement ok
+INSERT INTO guard_rows VALUES ('hidden', '-1', 0), ('shown', '1', 0), ('shown', '1', 0), ('hidden', NULL, 0)
+
+# A volatile projected value cannot be duplicated below the projection.
+statement ok
+CREATE SEQUENCE guard_sequence
+
+# Ordinary filters and barriers without retained siblings can still reach scans.
+statement ok
+CREATE TABLE pushdown_rows AS SELECT i FROM range(10) t(i)
+
+statement ok
+SET explain_output_format = 'CLI'
+
+# serened's plans show a scan of a table as IRESEARCH_SCAN, as its docs do
+query
+EXPLAIN SELECT * FROM (SELECT i AS k FROM pushdown_rows) WHERE k=4
+----
+physical_plan	<REGEX>:[\s\S]*IRESEARCH_SCAN[\s\S]*Column Filter: i = 4[\s\S]*
+
+# serened keeps a lone barrier filter in a FILTER above its table scan: https://github.com/serenedb/serenedb/issues/3743
+query
+EXPLAIN SELECT * FROM (SELECT i AS k FROM pushdown_rows) WHERE __internal_barrier(k=4)
+----
+physical_plan	<REGEX>:[\s\S]*FILTER[\s\S]*__internal_barrier[\s\S]*IRESEARCH_SCAN[\s\S]*
+
+query
+SELECT * FROM (SELECT i AS k FROM pushdown_rows) WHERE __internal_barrier(k=4)
+----
+4

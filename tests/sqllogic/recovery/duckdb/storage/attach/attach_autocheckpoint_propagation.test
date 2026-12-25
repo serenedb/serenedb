@@ -1,0 +1,47 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: A failing autocheckpoint surfaces at commit time and reports the original checkpoint error
+
+onlyif duckdb
+statement ok
+SET auto_checkpoint_skip_wal_threshold = 9999999999;
+
+statement ok
+CREATE DATABASE a;
+
+statement ok
+CREATE TABLE a.tbl(i INTEGER);
+
+# serened has no wal_autocheckpoint_entries: it checkpoints in the background once the WAL reaches max_wal_size (docs/reference/sql/statements/checkpoint.md)
+statement error
+SET wal_autocheckpoint_entries = 1;
+----
+db error: ERROR: unrecognized configuration parameter "wal_autocheckpoint_entries"
+
+Did you mean: "checkpoint_timeout"
+
+
+# as above, so the commit writes no checkpoint
+statement ok
+INSERT INTO a.tbl VALUES (1), (2), (3);
+
+# as above, so a stays valid
+statement ok
+SELECT COUNT(*) FROM a.tbl;
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT COUNT(*) FROM a.tbl;
+----
+3

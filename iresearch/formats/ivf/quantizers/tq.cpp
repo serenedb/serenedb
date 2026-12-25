@@ -18,18 +18,17 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <faiss/impl/ScalarQuantizer.h>
-#include <faiss/utils/random.h>
+#include <absl/algorithm/container.h>
+#include <absl/random/internal/pcg_engine.h>
 
 #include <cmath>
-#include <core_functions/array_kernels.hpp>
+#include <iresearch/core_functions/array_kernels.hpp>
 #include <limits>
 #include <numbers>
-#include <numeric>
 #include <optional>
-#include <pcg_random.hpp>
 
 #include "iresearch/formats/ivf/quantizers/common.hpp"
+#include "iresearch/formats/ivf/random.hpp"
 #include "iresearch/index/vector_distance.hpp"
 #include "iresearch/utils/shuffle.hpp"
 
@@ -39,7 +38,6 @@ namespace {
 constexpr uint32_t kByteLutSize = 256;
 constexpr size_t kPairLutSize = size_t{kByteLutSize} * kByteLutSize;
 
-constexpr uint8_t kTurboQuantQjlFwht = 0;
 constexpr uint8_t kTurboQuantLayout = 3;
 constexpr uint32_t kTurboQuantDimStep = 16;
 constexpr size_t kTurboQuantMixRounds = 2;
@@ -86,44 +84,58 @@ std::optional<TurboQuantBits> MakeTurboQuantBits(uint32_t nb_bits,
   }
 }
 
-std::optional<faiss::ScalarQuantizer::QuantizerType> FaissTurboQuantType(
-  uint32_t bits, bool full) noexcept {
-  using QT = faiss::ScalarQuantizer::QuantizerType;
-  if (full) {
-    return bits == 4 ? std::optional{QT::QT_5bit_tq} : std::nullopt;
-  }
-  switch (bits) {
-    case 1:
-      return QT::QT_1bit_tqmse;
-    case 2:
-      return QT::QT_2bit_tqmse;
-    case 4:
-      return QT::QT_4bit_tqmse;
-    default:
-      return std::nullopt;
-  }
+constexpr float kLloydMax1[] = {
+  -0.797884560802865f,
+  0.797884560802865f,
+  0.000000000000000f,
+};
+
+constexpr float kLloydMax2[] = {
+  -1.510417608499078f, -0.452780034636484f, 0.452780034636483f,
+  1.510417608499078f,  -0.981598821567781f, 0.000000000000000f,
+  0.981598821567781f,
+};
+
+constexpr float kLloydMax4[] = {
+  -2.732589570994957f, -2.069017226531159f, -1.618046386021649f,
+  -1.256231197346957f, -0.942340456486774f, -0.656759118532318f,
+  -0.388048299490198f, -0.128395029851116f, 0.128395029851116f,
+  0.388048299490198f,  0.656759118532318f,  0.942340456486773f,
+  1.256231197346959f,  1.618046386021649f,  2.069017226531160f,
+  2.732589570994943f,  -2.400803398763058f, -1.843531806276404f,
+  -1.437138791684303f, -1.099285826916865f, -0.799549787509546f,
+  -0.522403709011258f, -0.258221664670657f, 0.000000000000000f,
+  0.258221664670657f,  0.522403709011258f,  0.799549787509546f,
+  1.099285826916866f,  1.437138791684304f,  1.843531806276404f,
+  2.400803398763051f,
+};
+
+bool TurboQuantTableBits(uint32_t bits, bool full) noexcept {
+  return full ? bits == 4 : bits == 1 || bits == 2 || bits == 4;
 }
 
-void TrainTurboQuant(faiss::ScalarQuantizer& sq, uint64_t seed) {
-  using QT = faiss::ScalarQuantizer::QuantizerType;
-  sq.turboq_refine.seed = seed;
-  sq.turboq_refine.qjl_type = kTurboQuantQjlFwht;
-  sq.train(0, nullptr);
-  switch (sq.qtype) {
-    case QT::QT_1bit_tqmse:
-    case QT::QT_2bit_tqmse:
-    case QT::QT_3bit_tqmse:
-    case QT::QT_4bit_tqmse:
-    case QT::QT_8bit_tqmse: {
-      const float unit = std::sqrt(static_cast<float>(sq.d));
-      for (auto& v : sq.trained) {
-        v *= unit;
-      }
-      break;
+std::vector<float> TurboQuantTable(uint32_t rd, uint32_t bits, bool full) {
+  const std::span<const float> table = [&] -> std::span<const float> {
+    switch (bits) {
+      case 1:
+        return kLloydMax1;
+      case 2:
+        return kLloydMax2;
+      default:
+        return kLloydMax4;
     }
-    default:
-      break;
+  }();
+  if (full) {
+    return {table.begin(), table.end()};
   }
+  const float scale = 1.0f / std::sqrt(static_cast<float>(rd));
+  const float unit = std::sqrt(static_cast<float>(rd));
+  std::vector<float> out(table.size());
+  for (size_t i = 0; i < table.size(); ++i) {
+    const float scaled = table[i] * scale;
+    out[i] = scaled * unit;
+  }
+  return out;
 }
 
 float TurboQuantNorm(const float* v, uint32_t d) {
@@ -140,14 +152,14 @@ uint32_t TurboQuantDim(uint32_t d) noexcept {
 class TurboQuantRotation {
  public:
   TurboQuantRotation(uint32_t rd, int64_t seed) : _rd{rd}, _signs(rd) {
-    faiss::rand_signs(_signs.data(), rd, seed);
+    RandomSigns(_signs, seed);
     if (std::has_single_bit(rd)) {
       return;
     }
-    pcg32 rng{static_cast<uint64_t>(seed)};
+    absl::random_internal::pcg32_oneseq_engine rng{static_cast<uint64_t>(seed)};
     for (auto& round : _rounds) {
       round.perm.resize(rd);
-      std::iota(round.perm.begin(), round.perm.end(), uint32_t{0});
+      absl::c_iota(round.perm, uint32_t{0});
       Shuffle<uint32_t>(round.perm, rng);
       round.signs.resize(rd);
       for (auto& s : round.signs) {
@@ -311,17 +323,15 @@ struct TurboQuantCentroids {
 
 class TurboQuantTables {
  public:
-  TurboQuantTables(uint32_t rd, TurboQuantBits bits, uint64_t seed)
-    : _hi{rd, *FaissTurboQuantType(bits.hi, bits.full)} {
-    TrainTurboQuant(_hi, seed);
+  TurboQuantTables(uint32_t rd, TurboQuantBits bits)
+    : _hi{TurboQuantTable(rd, bits.hi, bits.full)} {
     if (bits.lo != bits.hi) {
-      _lo.emplace(rd, *FaissTurboQuantType(bits.lo, false));
-      TrainTurboQuant(*_lo, seed);
+      _lo = TurboQuantTable(rd, bits.lo, false);
     }
-    const auto& lo = _lo ? *_lo : _hi;
-    _tc.cent = {_hi.trained.data(), lo.trained.data()};
-    _tc.bound = {_hi.trained.data() + (size_t{1} << bits.hi),
-                 lo.trained.data() + (size_t{1} << bits.lo)};
+    const auto& lo = _lo.empty() ? _hi : _lo;
+    _tc.cent = {_hi.data(), lo.data()};
+    _tc.bound = {_hi.data() + (size_t{1} << bits.hi),
+                 lo.data() + (size_t{1} << bits.lo)};
   }
 
   TurboQuantTables(const TurboQuantTables&) = delete;
@@ -330,8 +340,8 @@ class TurboQuantTables {
   const TurboQuantCentroids& Centroids() const noexcept { return _tc; }
 
  private:
-  faiss::ScalarQuantizer _hi;
-  std::optional<faiss::ScalarQuantizer> _lo;
+  std::vector<float> _hi;
+  std::vector<float> _lo;
   TurboQuantCentroids _tc;
 };
 
@@ -386,10 +396,8 @@ struct TurboQuantInt8Seg {
   int32_t q_sum = 0;
   float inv_scale = 0.f;
   alignas(16) std::array<int8_t, 16> c8{};
-  alignas(16) std::array<uint8_t, 16> a8{};
 };
 
-#ifdef __AVX2__
 float FillInt8Seg(const TurboQuantLayout& lay, const TurboQuantCentroids& tc,
                   size_t i, TurboQuantInt8Seg& seg) noexcept {
   const bool uniform = lay.bits_hi == lay.bits_lo;
@@ -405,14 +413,12 @@ float FillInt8Seg(const TurboQuantLayout& lay, const TurboQuantCentroids& tc,
   }
   const float scale_c = maxc > 0.f ? 127.f / maxc : 0.f;
   seg.c8.fill(0);
-  seg.a8.fill(0);
   for (uint32_t c = 0; c < k; ++c) {
-    const auto v = static_cast<int8_t>(std::lround(cent[c] * scale_c));
-    seg.c8[c] = v;
-    seg.a8[c] = static_cast<uint8_t>(v < 0 ? -v : v);
+    seg.c8[c] = static_cast<int8_t>(std::lround(cent[c] * scale_c));
   }
   return scale_c;
 }
+
 int32_t TurboQuantDot1(const uint8_t* code, const TurboQuantInt8Seg& seg,
                        const int8_t* q) noexcept {
   const int32_t ones_sum = BitPlaneSum(code, seg.bytes, q);
@@ -420,71 +426,46 @@ int32_t TurboQuantDot1(const uint8_t* code, const TurboQuantInt8Seg& seg,
          (int32_t{seg.c8[1]} - int32_t{seg.c8[0]}) * ones_sum;
 }
 
-template<uint32_t Bits>
-int32_t TurboQuantDot8(const uint8_t* code, const TurboQuantInt8Seg& seg,
-                       const int8_t* q) noexcept {
+template<uint32_t Bits, typename Dots>
+IRS_FORCE_INLINE int32_t TurboQuantDot8Of(const uint8_t* code,
+                                          const TurboQuantInt8Seg& seg,
+                                          const int8_t* q) noexcept {
   constexpr uint32_t kPlanes = 8 / Bits;
   constexpr auto kMask = static_cast<uint8_t>((1U << Bits) - 1);
   const uint32_t bytes = seg.bytes;
-  const __m256i tc = _mm256_broadcastsi128_si256(
-    _mm_load_si128(reinterpret_cast<const __m128i*>(seg.c8.data())));
-  const __m256i ta = _mm256_broadcastsi128_si256(
-    _mm_load_si128(reinterpret_cast<const __m128i*>(seg.a8.data())));
-  const __m256i mask = _mm256_set1_epi8(static_cast<char>(kMask));
-  const __m256i ones = _mm256_set1_epi16(1);
-  __m256i acc = _mm256_setzero_si256();
+  const auto tc = std::bit_cast<simd::U8x16>(seg.c8);
+  const auto plane = [&]<typename V>(const V& v, uint32_t t) IRS_FORCE_INLINE {
+    return std::bit_cast<simd::Vec<int8_t, sizeof(V)>>(
+      simd::Lookup16(tc, V((v >> (t * Bits)) & kMask)));
+  };
+  simd::I32x8 acc{};
   uint32_t p = 0;
   for (; p + 32 <= bytes; p += 32) {
-    const __m256i v =
-      _mm256_loadu_si256(reinterpret_cast<const __m256i*>(code + p));
+    const auto v = simd::Load<simd::U8x32>(code + p);
     for (uint32_t t = 0; t < kPlanes; ++t) {
-      const __m256i idx = _mm256_and_si256(
-        _mm256_srli_epi16(v, static_cast<int>(t * Bits)), mask);
-      const __m256i c = _mm256_shuffle_epi8(tc, idx);
-      const __m256i a = _mm256_shuffle_epi8(ta, idx);
-      const __m256i qv = _mm256_loadu_si256(
-        reinterpret_cast<const __m256i*>(q + size_t{t} * bytes + p));
-      acc = _mm256_add_epi32(
-        acc, _mm256_madd_epi16(_mm256_maddubs_epi16(a, _mm256_sign_epi8(qv, c)),
-                               ones));
+      acc = Dots::template Dot<32>(
+        acc, plane(v, t), simd::Load<simd::I8x32>(q + size_t{t} * bytes + p));
     }
   }
-  __m128i h = _mm_add_epi32(_mm256_castsi256_si128(acc),
-                            _mm256_extracti128_si256(acc, 1));
-  const __m128i tc1 = _mm256_castsi256_si128(tc);
-  const __m128i ta1 = _mm256_castsi256_si128(ta);
-  const __m128i mask1 = _mm256_castsi256_si128(mask);
-  const __m128i ones1 = _mm256_castsi256_si128(ones);
-  const auto step = [&](__m128i v, auto load_q) {
+  const auto halves = simd::Halves(acc);
+  auto acc4 = halves[0] + halves[1];
+  const auto step = [&](size_t width) IRS_FORCE_INLINE {
+    simd::U8x16 v{};
+    std::memcpy(&v, code + p, width);
     for (uint32_t t = 0; t < kPlanes; ++t) {
-      const __m128i idx =
-        _mm_and_si128(_mm_srli_epi16(v, static_cast<int>(t * Bits)), mask1);
-      const __m128i c = _mm_shuffle_epi8(tc1, idx);
-      const __m128i a = _mm_shuffle_epi8(ta1, idx);
-      h = _mm_add_epi32(
-        h, _mm_madd_epi16(_mm_maddubs_epi16(a, _mm_sign_epi8(load_q(t), c)),
-                          ones1));
+      simd::I8x16 qv{};
+      std::memcpy(&qv, q + size_t{t} * bytes + p, width);
+      acc4 = Dots::template Dot<16>(acc4, plane(v, t), qv);
     }
+    p += static_cast<uint32_t>(width);
   };
   if (p + 16 <= bytes) {
-    step(_mm_loadu_si128(reinterpret_cast<const __m128i*>(code + p)),
-         [&](uint32_t t) {
-           return _mm_loadu_si128(
-             reinterpret_cast<const __m128i*>(q + size_t{t} * bytes + p));
-         });
-    p += 16;
+    step(16);
   }
   if (p + 8 <= bytes) {
-    step(_mm_loadl_epi64(reinterpret_cast<const __m128i*>(code + p)),
-         [&](uint32_t t) {
-           return _mm_loadl_epi64(
-             reinterpret_cast<const __m128i*>(q + size_t{t} * bytes + p));
-         });
-    p += 8;
+    step(8);
   }
-  const __m128i h2 = _mm_add_epi32(h, _mm_shuffle_epi32(h, 0x4E));
-  int32_t sum =
-    _mm_cvtsi128_si32(_mm_add_epi32(h2, _mm_shuffle_epi32(h2, 0xB1)));
+  int32_t sum = simd::ReduceAdd(acc4);
   for (; p < bytes; ++p) {
     const uint8_t b = code[p];
     for (uint32_t t = 0; t < kPlanes; ++t) {
@@ -495,18 +476,36 @@ int32_t TurboQuantDot8(const uint8_t* code, const TurboQuantInt8Seg& seg,
   return sum;
 }
 
+#ifdef IRS_DOTPROD_DISPATCH
+template<uint32_t Bits>
+IRS_TARGET_DOTPROD int32_t TurboQuantDot8Dotprod(const uint8_t* code,
+                                                 const TurboQuantInt8Seg& seg,
+                                                 const int8_t* q) noexcept {
+  return TurboQuantDot8Of<Bits, simd::QuadDots>(code, seg, q);
+}
+#endif
+
+template<uint32_t Bits>
+int32_t TurboQuantDot8(const uint8_t* code, const TurboQuantInt8Seg& seg,
+                       const int8_t* q) noexcept {
+#ifdef IRS_DOTPROD_DISPATCH
+  if (HasDotprod()) {
+    return TurboQuantDot8Dotprod<Bits>(code, seg, q);
+  }
+#endif
+  return TurboQuantDot8Of<Bits, simd::Dots>(code, seg, q);
+}
+
 #if defined(__x86_64__)
 template<uint32_t Bits>
-__attribute__((target("avx512f,avx512bw,avx512vnni"))) int32_t
-TurboQuantDot8Vnni(const uint8_t* code, const TurboQuantInt8Seg& seg,
-                   const int8_t* q) noexcept {
+IRS_TARGET_AVX512_VNNI int32_t TurboQuantDot8Vnni(const uint8_t* code,
+                                                  const TurboQuantInt8Seg& seg,
+                                                  const int8_t* q) noexcept {
   constexpr uint32_t kPlanes = 8 / Bits;
   constexpr auto kMask = static_cast<uint8_t>((1U << Bits) - 1);
   const uint32_t bytes = seg.bytes;
   const __m512i tc = _mm512_broadcast_i32x4(
     _mm_load_si128(reinterpret_cast<const __m128i*>(seg.c8.data())));
-  const __m512i ta = _mm512_broadcast_i32x4(
-    _mm_load_si128(reinterpret_cast<const __m128i*>(seg.a8.data())));
   const __m512i mask = _mm512_set1_epi8(static_cast<char>(kMask));
   const __m512i zero = _mm512_setzero_si512();
   __m512i acc = zero;
@@ -518,29 +517,28 @@ TurboQuantDot8Vnni(const uint8_t* code, const TurboQuantInt8Seg& seg,
     for (uint32_t t = 0; t < kPlanes; ++t) {
       const __m512i idx = _mm512_and_si512(
         _mm512_srli_epi16(v, static_cast<unsigned>(t * Bits)), mask);
-      const __m512i a = _mm512_shuffle_epi8(ta, idx);
       const __m512i c = _mm512_shuffle_epi8(tc, idx);
       const __m512i qv =
         _mm512_maskz_loadu_epi8(live, q + size_t{t} * bytes + p);
       acc = _mm512_dpbusd_epi32(
-        acc, a, _mm512_mask_sub_epi8(qv, _mm512_movepi8_mask(c), zero, qv));
+        acc, _mm512_abs_epi8(c),
+        _mm512_mask_sub_epi8(qv, _mm512_movepi8_mask(c), zero, qv));
     }
   }
   return _mm512_reduce_add_epi32(acc);
 }
 
 template<uint32_t Bits>
-__attribute__((target("avx512f,avx512bw,avx512vnni"))) void TurboQuantDot8Vnni4(
-  const uint8_t* const* codes, const TurboQuantInt8Seg& seg, const int8_t* q,
-  int32_t* out) noexcept {
+IRS_TARGET_AVX512_VNNI void TurboQuantDot8Vnni4(const uint8_t* const* codes,
+                                                const TurboQuantInt8Seg& seg,
+                                                const int8_t* q,
+                                                int32_t* out) noexcept {
   constexpr uint32_t kPlanes = 8 / Bits;
   constexpr auto kMask = static_cast<uint8_t>((1U << Bits) - 1);
   constexpr size_t kRows = 4;
   const uint32_t bytes = seg.bytes;
   const __m512i tc = _mm512_broadcast_i32x4(
     _mm_load_si128(reinterpret_cast<const __m128i*>(seg.c8.data())));
-  const __m512i ta = _mm512_broadcast_i32x4(
-    _mm_load_si128(reinterpret_cast<const __m128i*>(seg.a8.data())));
   const __m512i mask = _mm512_set1_epi8(static_cast<char>(kMask));
   const __m512i zero = _mm512_setzero_si512();
   __m512i acc[kRows] = {zero, zero, zero, zero};
@@ -558,10 +556,9 @@ __attribute__((target("avx512f,avx512bw,avx512vnni"))) void TurboQuantDot8Vnni4(
       for (size_t k = 0; k < kRows; ++k) {
         const __m512i idx = _mm512_and_si512(
           _mm512_srli_epi16(v[k], static_cast<unsigned>(t * Bits)), mask);
-        const __m512i a = _mm512_shuffle_epi8(ta, idx);
         const __m512i c = _mm512_shuffle_epi8(tc, idx);
         acc[k] = _mm512_dpbusd_epi32(
-          acc[k], a,
+          acc[k], _mm512_abs_epi8(c),
           _mm512_mask_sub_epi8(qv, _mm512_movepi8_mask(c), zero, qv));
       }
     }
@@ -572,42 +569,27 @@ __attribute__((target("avx512f,avx512bw,avx512vnni"))) void TurboQuantDot8Vnni4(
 }
 #endif
 
-template<uint32_t Bits>
-int32_t TurboQuantPairDot8(const uint8_t* a, const uint8_t* b,
-                           const TurboQuantInt8Seg& seg) noexcept {
+template<uint32_t Bits, typename Dots>
+IRS_FORCE_INLINE int32_t TurboQuantPairDot8Of(
+  const uint8_t* a, const uint8_t* b, const TurboQuantInt8Seg& seg) noexcept {
   constexpr uint32_t kPlanes = 8 / Bits;
   constexpr auto kMask = static_cast<uint8_t>((1U << Bits) - 1);
   const uint32_t bytes = seg.bytes;
-  const __m256i tc = _mm256_broadcastsi128_si256(
-    _mm_load_si128(reinterpret_cast<const __m128i*>(seg.c8.data())));
-  const __m256i ta = _mm256_broadcastsi128_si256(
-    _mm_load_si128(reinterpret_cast<const __m128i*>(seg.a8.data())));
-  const __m256i mask = _mm256_set1_epi8(static_cast<char>(kMask));
-  const __m256i ones = _mm256_set1_epi16(1);
-  __m256i acc = _mm256_setzero_si256();
+  const auto tc = std::bit_cast<simd::U8x16>(seg.c8);
+  const auto plane = [&](const simd::U8x32& v, uint32_t t) IRS_FORCE_INLINE {
+    return std::bit_cast<simd::I8x32>(
+      simd::Lookup16(tc, simd::U8x32((v >> (t * Bits)) & kMask)));
+  };
+  simd::I32x8 acc{};
   uint32_t p = 0;
   for (; p + 32 <= bytes; p += 32) {
-    const __m256i va =
-      _mm256_loadu_si256(reinterpret_cast<const __m256i*>(a + p));
-    const __m256i vb =
-      _mm256_loadu_si256(reinterpret_cast<const __m256i*>(b + p));
+    const auto va = simd::Load<simd::U8x32>(a + p);
+    const auto vb = simd::Load<simd::U8x32>(b + p);
     for (uint32_t t = 0; t < kPlanes; ++t) {
-      const auto shift = static_cast<int>(t * Bits);
-      const __m256i ia = _mm256_and_si256(_mm256_srli_epi16(va, shift), mask);
-      const __m256i ib = _mm256_and_si256(_mm256_srli_epi16(vb, shift), mask);
-      const __m256i ca = _mm256_shuffle_epi8(tc, ia);
-      const __m256i cb = _mm256_shuffle_epi8(tc, ib);
-      const __m256i ab = _mm256_shuffle_epi8(ta, ib);
-      acc = _mm256_add_epi32(
-        acc, _mm256_madd_epi16(
-               _mm256_maddubs_epi16(ab, _mm256_sign_epi8(ca, cb)), ones));
+      acc = Dots::template Dot<32>(acc, plane(vb, t), plane(va, t));
     }
   }
-  const __m128i h = _mm_add_epi32(_mm256_castsi256_si128(acc),
-                                  _mm256_extracti128_si256(acc, 1));
-  const __m128i h2 = _mm_add_epi32(h, _mm_shuffle_epi32(h, 0x4E));
-  int32_t sum =
-    _mm_cvtsi128_si32(_mm_add_epi32(h2, _mm_shuffle_epi32(h2, 0xB1)));
+  int32_t sum = simd::ReduceAdd(acc);
   for (; p < bytes; ++p) {
     for (uint32_t t = 0; t < kPlanes; ++t) {
       const auto shift = t * Bits;
@@ -617,7 +599,25 @@ int32_t TurboQuantPairDot8(const uint8_t* a, const uint8_t* b,
   }
   return sum;
 }
+
+#ifdef IRS_DOTPROD_DISPATCH
+template<uint32_t Bits>
+IRS_TARGET_DOTPROD int32_t TurboQuantPairDot8Dotprod(
+  const uint8_t* a, const uint8_t* b, const TurboQuantInt8Seg& seg) noexcept {
+  return TurboQuantPairDot8Of<Bits, simd::QuadDots>(a, b, seg);
+}
 #endif
+
+template<uint32_t Bits>
+int32_t TurboQuantPairDot8(const uint8_t* a, const uint8_t* b,
+                           const TurboQuantInt8Seg& seg) noexcept {
+#ifdef IRS_DOTPROD_DISPATCH
+  if (HasDotprod()) {
+    return TurboQuantPairDot8Dotprod<Bits>(a, b, seg);
+  }
+#endif
+  return TurboQuantPairDot8Of<Bits, simd::Dots>(a, b, seg);
+}
 
 template<VectorMetric M>
 class TurboQuantizerWriter final : public QuantizerWriter {
@@ -625,7 +625,7 @@ class TurboQuantizerWriter final : public QuantizerWriter {
   TurboQuantizerWriter(uint32_t d, TurboQuantBits bits, bool row_major)
     : _lay{MakeTurboQuantLayout(d, bits, M == VectorMetric::L2Sqr, row_major)},
       _bits{bits},
-      _tables{_lay.rd, bits, kIvfRotationSeed},
+      _tables{_lay.rd, bits},
       _sqrt_rd{std::sqrt(static_cast<float>(_lay.rd))},
       _rotation{_lay.rd, ~kIvfRotationSeed} {
     static_assert(M == VectorMetric::L2Sqr || M == VectorMetric::InnerProduct);
@@ -658,7 +658,7 @@ class TurboQuantizerWriter final : public QuantizerWriter {
     return _lay.BlockSetting();
   }
 
-  void Encode(IndexOutput& out, const float* vecs, size_t n) final {
+  void Encode(duckdb::WriteStream& out, const float* vecs, size_t n) final {
     SDB_ASSERT(_centroid.size() == _lay.rd);
     for (size_t i = 0; i < n; ++i) {
       if (_lay.row_major) {
@@ -694,7 +694,7 @@ class TurboQuantizerWriter final : public QuantizerWriter {
     return out;
   }
 
-  void Finish(IndexOutput& out) final {
+  void Finish(duckdb::WriteStream& out) final {
     if (!_lay.row_major && _lane != 0) {
       WriteGroup(out, _lane);
     }
@@ -704,15 +704,15 @@ class TurboQuantizerWriter final : public QuantizerWriter {
     return _lay.row_major ? 0U : static_cast<uint32_t>(_lane);
   }
 
-  void Serialize(DataOutput& out) const final {
-    out.WriteU64(sizeof(TurboQuantStatsHeader));
-    WritePod(out, TurboQuantStatsHeader{
-                    .layout = kTurboQuantLayout,
-                    .bits_hi = static_cast<uint8_t>(_bits.hi),
-                    .bits_lo = static_cast<uint8_t>(_bits.lo),
-                    .full = static_cast<uint8_t>(_bits.full ? 1 : 0),
-                    .d = _lay.d,
-                    .seed = kIvfRotationSeed});
+  void Serialize(duckdb::WriteStream& out) const final {
+    out.Write<uint64_t>(sizeof(TurboQuantStatsHeader));
+    out.Write(
+      TurboQuantStatsHeader{.layout = kTurboQuantLayout,
+                            .bits_hi = static_cast<uint8_t>(_bits.hi),
+                            .bits_lo = static_cast<uint8_t>(_bits.lo),
+                            .full = static_cast<uint8_t>(_bits.full ? 1 : 0),
+                            .d = _lay.d,
+                            .seed = kIvfRotationSeed});
   }
 
   VectorQuantization Kind() const noexcept final {
@@ -825,28 +825,30 @@ class TurboQuantizerWriter final : public QuantizerWriter {
     std::memcpy(dst + _lay.RowBiasOffset(), &_bias[0], sizeof(float));
   }
 
-  void WriteRecord(IndexOutput& out, const float* vec) {
+  void WriteRecord(duckdb::WriteStream& out, const float* vec) {
     _record.resize(_lay.record_size);
     PackRecord(_record.data(), vec);
     out.WriteData(_record.data(), _lay.record_size);
   }
 
-  void WriteFloats(IndexOutput& out, std::array<float, kFastScanBbs>& v,
+  void WriteFloats(duckdb::WriteStream& out, std::array<float, kFastScanBbs>& v,
                    size_t count) {
     std::fill_n(v.data() + count, kFastScanBbs - count, 0.f);
     out.WriteData(reinterpret_cast<const byte_type*>(v.data()),
                   kFastScanBbs * sizeof(float));
   }
 
-  void WriteGroup(IndexOutput& out, size_t count) {
-    faiss::pq4_pack_codes(_code1.data(), count, _lay.m1, kFastScanBbs,
-                          kFastScanBbs, _lay.nsq1, _packed1.data(),
-                          _lay.code1_bytes);
+  void WriteGroup(duckdb::WriteStream& out, size_t count) {
+    const auto pack = [count](const std::vector<uint8_t>& codes, size_t stride,
+                              size_t nsq, std::vector<uint8_t>& packed) {
+      const uint8_t* base = codes.data();
+      PackFastScanRows([base, stride](size_t k) { return base + k * stride; },
+                       count, 0, nsq, packed.data());
+    };
+    pack(_code1, _lay.code1_bytes, _lay.nsq1, _packed1);
     out.WriteData(_packed1.data(), _packed1.size());
     if (_lay.full) {
-      faiss::pq4_pack_codes(_code2.data(), count, _lay.m2, kFastScanBbs,
-                            kFastScanBbs, _lay.nsq2, _packed2.data(),
-                            _lay.code2_bytes);
+      pack(_code2, _lay.code2_bytes, _lay.nsq2, _packed2);
       out.WriteData(_packed2.data(), _packed2.size());
     }
     WriteFloats(out, _norms, count);
@@ -854,8 +856,8 @@ class TurboQuantizerWriter final : public QuantizerWriter {
       WriteFloats(out, _gammas, count);
     }
     WriteFloats(out, _bias, count);
-    std::fill(_code1.begin(), _code1.end(), 0);
-    std::fill(_code2.begin(), _code2.end(), 0);
+    absl::c_fill(_code1, 0);
+    absl::c_fill(_code2, 0);
     _lane = 0;
   }
 
@@ -893,13 +895,13 @@ class TurboQuantizerStats final : public QuantizerStats {
       .hi = hdr.bits_hi, .lo = hdr.bits_lo, .full = hdr.full != 0};
     if (stats.size() < sizeof(TurboQuantStatsHeader) || hdr.d != d ||
         hdr.layout != kTurboQuantLayout ||
-        !FaissTurboQuantType(bits.hi, bits.full) ||
-        !FaissTurboQuantType(bits.lo, bits.full) ||
+        !TurboQuantTableBits(bits.hi, bits.full) ||
+        !TurboQuantTableBits(bits.lo, bits.full) ||
         (bits.full && bits.hi != bits.lo)) {
       return;
     }
     _lay = MakeTurboQuantLayout(d, bits, M == VectorMetric::L2Sqr, row_major);
-    _tables = std::make_unique<TurboQuantTables>(_lay.rd, bits, hdr.seed);
+    _tables = std::make_unique<TurboQuantTables>(_lay.rd, bits);
     _error_scale = TurboQuantErrorScale(_tables->Centroids(), _lay);
     const auto seed = static_cast<int64_t>(hdr.seed);
     _rotation.emplace(_lay.rd, ~seed);
@@ -983,7 +985,6 @@ class TurboQuantizerCodebook final : public QuantizerCodebook {
   }
   const FastScanLut& Lut1() const noexcept { return _lut1; }
   const FastScanLut& Lut2() const noexcept { return _lut2; }
-  const float* ByteLut() const noexcept { return _byte_lut.data(); }
   size_t NumSegs() const noexcept { return _nsegs; }
   const TurboQuantInt8Seg& Seg(size_t i) const noexcept { return _segs[i]; }
   const int8_t* Q8() const noexcept { return _q8.data(); }
@@ -995,12 +996,10 @@ class TurboQuantizerCodebook final : public QuantizerCodebook {
   void BuildMseLut() {
     const TurboQuantLayout& lay = _stats->Layout();
     const TurboQuantCentroids& tc = _stats->Centroids();
-#ifdef __AVX2__
     if (lay.row_major && !lay.full) {
       BuildInt8(lay, tc);
       return;
     }
-#endif
     std::vector<float> lut(size_t{lay.m1} * kFastScanKsub);
     for (uint32_t mi = 0; mi < lay.m1; ++mi) {
       const float* cent = tc.cent[lay.Seg(mi)];
@@ -1016,21 +1015,6 @@ class TurboQuantizerCodebook final : public QuantizerCodebook {
         lut[size_t{mi} * kFastScanKsub + code] = s;
       }
     }
-    if (lay.row_major && !lay.full) {
-      _byte_lut.resize(size_t{lay.code1_bytes} * kByteLutSize);
-      for (uint32_t p = 0; p < lay.code1_bytes; ++p) {
-        const float* lo = lut.data() + size_t{2 * p} * kFastScanKsub;
-        float* out = _byte_lut.data() + size_t{p} * kByteLutSize;
-        const float* hi = 2 * p + 1 < lay.m1 ? lo + kFastScanKsub : nullptr;
-        for (uint32_t h = 0; h < kFastScanKsub; ++h) {
-          const float hv = hi ? hi[h] : 0.f;
-          for (uint32_t l = 0; l < kFastScanKsub; ++l) {
-            out[h * kFastScanKsub + l] = lo[l] + hv;
-          }
-        }
-      }
-      return;
-    }
     _chunks1 = MakeFastScanChunks(lay.m1);
     _lut1.Build(lut.data(), _chunks1, kFastScanKsub);
     float slack = 0.f;
@@ -1040,7 +1024,6 @@ class TurboQuantizerCodebook final : public QuantizerCodebook {
     _mse_slack = slack / std::sqrt(static_cast<float>(lay.rd));
   }
 
-#ifdef __AVX2__
   void BuildInt8(const TurboQuantLayout& lay, const TurboQuantCentroids& tc) {
     float maxq = 0.f;
     for (uint32_t j = 0; j < lay.rd; ++j) {
@@ -1077,7 +1060,6 @@ class TurboQuantizerCodebook final : public QuantizerCodebook {
       q_off += planes * seg.bytes;
     }
   }
-#endif
 
   void BuildQjlLut() {
     const TurboQuantLayout& lay = _stats->Layout();
@@ -1116,7 +1098,6 @@ class TurboQuantizerCodebook final : public QuantizerCodebook {
   std::vector<FastScanChunk> _chunks2;
   FastScanLut _lut1;
   FastScanLut _lut2;
-  std::vector<float> _byte_lut;
   std::array<TurboQuantInt8Seg, 2> _segs;
   size_t _nsegs = 0;
   std::vector<int8_t> _qi;
@@ -1157,7 +1138,7 @@ class TurboQuantizerReader final : public QuantizerReader {
       return;
     }
     if (!_lay.full) {
-#if defined(__x86_64__) && defined(__AVX2__)
+#if defined(__x86_64__)
       if (Rows4()) {
         ScoreGatheredRows(
           base, record_size, ids, out,
@@ -1342,7 +1323,6 @@ class TurboQuantizerReader final : public QuantizerReader {
     const byte_type* ra = base + size_t{from} * record_size;
     const float sa = terms[2 * size_t{from}];
     const float ta = terms[2 * size_t{from} + 1];
-#ifdef __AVX2__
     if (_pair_int) {
       const auto* ua = reinterpret_cast<const uint8_t*>(ra);
       for (size_t i = 0; i < ids.size(); ++i) {
@@ -1367,7 +1347,6 @@ class TurboQuantizerReader final : public QuantizerReader {
       }
       return;
     }
-#endif
     for (size_t i = 0; i < ids.size(); ++i) {
       SDB_ASSERT(2 * size_t{ids[i]} < terms.size());
       const byte_type* rb = base + size_t{ids[i]} * record_size;
@@ -1390,7 +1369,7 @@ class TurboQuantizerReader final : public QuantizerReader {
   }
 
   void EnsurePairState() {
-    if (!_pair_lut.empty()) {
+    if (_pair_nsegs != 0) {
       return;
     }
     SDB_ASSERT(_cluster);
@@ -1398,7 +1377,6 @@ class TurboQuantizerReader final : public QuantizerReader {
       ComputeDistance<VectorMetric::InnerProduct>(_cluster, _cluster, _lay.d);
     const TurboQuantCentroids& tc = _cb->Stats().Centroids();
     const size_t segs = _lay.bits_hi == _lay.bits_lo ? 1 : 2;
-#ifdef __AVX2__
     _pair_int = _lay.row_major && !_lay.full;
     for (size_t seg = 0; seg < segs; ++seg) {
       auto& s = _pair_segs[seg];
@@ -1407,7 +1385,9 @@ class TurboQuantizerReader final : public QuantizerReader {
       _pair_int = _pair_int && s.bits >= 2;
     }
     _pair_nsegs = segs;
-#endif
+    if (_pair_int) {
+      return;
+    }
     constexpr uint32_t kNib = 1U << kFastScanBits;
     std::array<float, size_t{kNib} * kNib> nib;
     _pair_lut.assign(segs * kPairLutSize, 0.f);
@@ -1481,9 +1461,8 @@ class TurboQuantizerReader final : public QuantizerReader {
     _sum.fill(0.f);
     for (size_t k = 0; k < chunks.size(); ++k) {
       const FastScanChunk& c = chunks[k];
-      faiss::accumulate_to_mem(1, kFastScanBbs, static_cast<int>(c.nsq),
-                               codes + c.code_off, lut.Packed() + c.lut_off,
-                               _accu.data());
+      AccumulateFastScan(codes + c.code_off, lut.Packed() + c.lut_off, c.nsq,
+                         _accu.data());
       for (size_t i = 0; i < kFastScanBbs; ++i) {
         _sum[i] += lut.Decode(k, _accu[i]);
       }
@@ -1517,7 +1496,6 @@ class TurboQuantizerReader final : public QuantizerReader {
 
   score_t ScoreRow(const byte_type* r) const noexcept {
     const auto* code = reinterpret_cast<const uint8_t*>(r);
-#ifdef __AVX2__
     float sum = 0.f;
     for (size_t i = 0; i < _cur->NumSegs(); ++i) {
       const TurboQuantInt8Seg& seg = _cur->Seg(i);
@@ -1548,25 +1526,6 @@ class TurboQuantizerReader final : public QuantizerReader {
       }
       sum += static_cast<float>(dot) * seg.inv_scale;
     }
-#else
-    const float* lut = _cur->ByteLut();
-    const uint32_t bytes = _lay.code1_bytes;
-    float a0 = 0.f;
-    float a1 = 0.f;
-    float a2 = 0.f;
-    float a3 = 0.f;
-    uint32_t p = 0;
-    for (; p + 4 <= bytes; p += 4, lut += 4 * kByteLutSize) {
-      a0 += lut[code[p]];
-      a1 += lut[kByteLutSize + code[p + 1]];
-      a2 += lut[2 * kByteLutSize + code[p + 2]];
-      a3 += lut[3 * kByteLutSize + code[p + 3]];
-    }
-    for (; p < bytes; ++p, lut += kByteLutSize) {
-      a0 += lut[code[p]];
-    }
-    const float sum = (a0 + a1) + (a2 + a3);
-#endif
     return FinishRow(r, sum);
   }
 
@@ -1580,7 +1539,7 @@ class TurboQuantizerReader final : public QuantizerReader {
     }
   }
 
-#if defined(__x86_64__) && defined(__AVX2__)
+#if defined(__x86_64__)
   bool Rows4() const noexcept {
     if (!HasAvx512Vnni()) {
       return false;
@@ -1729,11 +1688,9 @@ class TurboQuantizerReader final : public QuantizerReader {
   float _qc_norm = 0.f;
   float _cc = 0.f;
   std::vector<float> _pair_lut;
-#ifdef __AVX2__
   std::array<TurboQuantInt8Seg, 2> _pair_segs{};
   size_t _pair_nsegs = 0;
   bool _pair_int = false;
-#endif
   std::vector<uint8_t> _packed1;
   std::vector<uint8_t> _packed2;
   std::array<float, kFastScanBbs> _rm_norms{};

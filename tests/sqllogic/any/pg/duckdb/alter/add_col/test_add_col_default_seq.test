@@ -1,0 +1,30 @@
+# description: Test ALTER TABLE ADD COLUMN: ADD COLUMN with sequence as default value
+
+statement ok
+CREATE TABLE test(i INTEGER, j INTEGER)
+
+statement ok
+INSERT INTO test VALUES (1, 1), (2, 2)
+
+statement ok
+CREATE SEQUENCE seq
+
+statement ok
+ALTER TABLE test ADD COLUMN m INTEGER DEFAULT nextval('seq')
+
+query rowsort
+SELECT * FROM test
+----
+i	j	m
+1	1	1
+2	2	2
+
+statement ok
+ALTER TABLE test ADD COLUMN n INTEGER DEFAULT currval('seq')
+
+query rowsort
+SELECT * FROM test
+----
+i	j	m	n
+1	1	1	2
+2	2	2	2

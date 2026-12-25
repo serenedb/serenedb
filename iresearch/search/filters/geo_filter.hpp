@@ -146,7 +146,7 @@ struct GeoFilterOptions : GeoFilterOptionsBase {
 
 class GeoFilter final : public FilterWithField<GeoFilterOptions> {
  public:
-  QueryBuilder::ptr PrepareSegment(const SubReader& segment,
+  QueryBuilder::ptr PrepareSegment(const SegmentView& segment,
                                    const PrepareContext& ctx) const final;
 
   PrepareCollector::ptr MakeCollectorImpl(const Scorer* scorer,
@@ -170,7 +170,7 @@ struct GeoDistanceFilterOptions : GeoFilterOptionsBase {
 class GeoDistanceFilter final
   : public FilterWithField<GeoDistanceFilterOptions> {
  public:
-  QueryBuilder::ptr PrepareSegment(const SubReader& segment,
+  QueryBuilder::ptr PrepareSegment(const SegmentView& segment,
                                    const PrepareContext& ctx) const final;
 
   PrepareCollector::ptr MakeCollectorImpl(const Scorer* scorer,

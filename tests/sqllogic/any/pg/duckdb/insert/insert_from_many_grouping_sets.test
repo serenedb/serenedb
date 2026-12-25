@@ -1,0 +1,44 @@
+# description: Test parallel insert from many groups
+
+statement ok
+CREATE TABLE integers AS SELECT i, i%2 as j FROM generate_series(0,999999,1) tbl(i);
+
+statement ok
+CREATE TABLE integers2 AS SELECT * FROM integers GROUP BY GROUPING SETS ((), (i), (i, j), (j));
+
+query
+SELECT SUM(i), SUM(j), COUNT(*), COUNT(i), COUNT(j) FROM integers;
+----
+sum	sum	count	count	count
+499999500000	500000	1000000	1000000	1000000
+
+query
+SELECT SUM(i), SUM(j), COUNT(*), COUNT(i), COUNT(j) FROM integers2;
+----
+sum	sum	count	count	count
+999999000000	500001	2000003	2000000	1000002
+
+statement ok
+DROP TABLE integers;
+
+statement ok
+DROP TABLE integers2;
+
+# now with null values
+statement ok
+CREATE TABLE integers AS SELECT case when i%2=0 then null else i end AS i, i%2 as j  FROM generate_series(0,999999,1) tbl(i);
+
+statement ok
+CREATE TABLE integers2 AS SELECT * FROM integers GROUP BY GROUPING SETS ((), (i), (i, j), (j));
+
+query
+SELECT SUM(i), SUM(j), COUNT(*), COUNT(i), COUNT(j) FROM integers
+----
+sum	sum	count	count	count
+250000000000	500000	1000000	500000	1000000
+
+query
+SELECT SUM(i), SUM(j), COUNT(*), COUNT(i), COUNT(j) FROM integers2
+----
+sum	sum	count	count	count
+500000000000	500001	1000005	1000000	500003

@@ -18,6 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <memory>
 #include <utility>
 #include <vector>
 
@@ -58,7 +59,7 @@ class HnswHits : public Root {
 }  // namespace
 
 Root::ptr Family::Make(const HnswQuery& query, const Context&) {
-  return memory::make_managed<HnswHits>(query.RunSearch());
+  return std::make_unique<HnswHits>(query.RunSearch());
 }
 
 }  // namespace irs::docs

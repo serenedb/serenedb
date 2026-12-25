@@ -1,0 +1,57 @@
+show-column-names false
+control comparemode duckdb
+
+# description: SQL export preserves nested collations on typed NULL constants
+
+query
+SELECT CASE WHEN false THEN ['x' COLLATE nocase] ELSE NULL END AS v;
+----
+NULL
+
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN (SQL) SELECT CASE WHEN false THEN ['x' COLLATE nocase] ELSE NULL END AS v;
+----
+sql	<REGEX>:.*nocase.*
+
+query
+SELECT CASE WHEN false THEN array_value('x' COLLATE nocase,'y' COLLATE nocase) ELSE NULL END AS v;
+----
+NULL
+
+query
+EXPLAIN (SQL) SELECT CASE WHEN false THEN array_value('x' COLLATE nocase,'y' COLLATE nocase) ELSE NULL END AS v;
+----
+sql	<REGEX>:.*nocase.*
+
+query
+SELECT CASE WHEN false THEN [['x' COLLATE nocase]] ELSE NULL END AS v;
+----
+NULL
+
+query
+EXPLAIN (SQL) SELECT CASE WHEN false THEN [['x' COLLATE nocase]] ELSE NULL END AS v;
+----
+sql	<REGEX>:.*nocase.*
+
+query
+SELECT CASE WHEN false THEN {'s': 'x' COLLATE nocase} ELSE NULL END AS v;
+----
+NULL
+
+query
+EXPLAIN (SQL) SELECT CASE WHEN false THEN {'s': 'x' COLLATE nocase} ELSE NULL END AS v;
+----
+sql	<REGEX>:.*nocase.*
+
+query
+SELECT CASE WHEN false THEN map([1],['x' COLLATE nocase]) ELSE NULL END AS v;
+----
+NULL
+
+query
+EXPLAIN (SQL) SELECT CASE WHEN false THEN map([1],['x' COLLATE nocase]) ELSE NULL END AS v;
+----
+sql	<REGEX>:.*nocase.*

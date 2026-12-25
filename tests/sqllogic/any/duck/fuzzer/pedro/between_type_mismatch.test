@@ -1,0 +1,9 @@
+show-column-names false
+
+# description: Between type mismatch
+
+statement ok
+CREATE TABLE t0 (c1 USMALLINT);
+
+statement ok
+SELECT 1 FROM (SELECT 1) t1(c0) JOIN t0 ON c1 BETWEEN c0 AND 1;

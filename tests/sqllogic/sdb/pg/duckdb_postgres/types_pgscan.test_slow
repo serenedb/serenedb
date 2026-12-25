@@ -2,8 +2,8 @@ control substitution on
 
 # Type roundtrip through the postgres_scanner ATTACH. A small subset of
 # the postgres types that duckdb_postgres advertises support for — this
-# is a smoke check, not exhaustive coverage (which lives upstream in
-# third_party/duckdb_postgres/test/all_pg_types.sql).
+# is a smoke check, not exhaustive coverage (which lives in DuckDB's
+# tests under duckdb_postgres/, on tests/resources/duckdb_postgres/test/all_pg_types.sql).
 
 statement ok
 ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS pg_${__DATABASE__} (TYPE postgres);

@@ -1,0 +1,1013 @@
+show-column-names false
+
+# description: Test LIST comparisons
+
+# Constant single integer column comparisons
+query
+SELECT [1] < [2]
+----
+t
+
+query
+SELECT [1] < [1]
+----
+f
+
+query
+SELECT NULL < [1]
+----
+NULL
+
+query
+SELECT [1] < NULL
+----
+NULL
+
+query
+SELECT [1] <= [2]
+----
+t
+
+query
+SELECT [1] <= [1]
+----
+t
+
+query
+SELECT NULL <= [1]
+----
+NULL
+
+query
+SELECT [1] <= NULL
+----
+NULL
+
+query
+SELECT [1] = [2]
+----
+f
+
+query
+SELECT [1] = [1]
+----
+t
+
+query
+SELECT NULL = [1]
+----
+NULL
+
+query
+SELECT [1] = NULL
+----
+NULL
+
+query
+SELECT [1] <> [2]
+----
+t
+
+query
+SELECT [1] <> [1]
+----
+f
+
+query
+SELECT NULL <> [1]
+----
+NULL
+
+query
+SELECT [1] <> NULL
+----
+NULL
+
+query
+SELECT [1] >= [2]
+----
+f
+
+query
+SELECT [1] >= [1]
+----
+t
+
+query
+SELECT NULL >= [1]
+----
+NULL
+
+query
+SELECT [1] >= NULL
+----
+NULL
+
+query
+SELECT [1] > [2]
+----
+f
+
+query
+SELECT [1] > [1]
+----
+f
+
+query
+SELECT NULL > [1]
+----
+NULL
+
+query
+SELECT [1] > NULL
+----
+NULL
+
+statement ok
+CREATE VIEW list_int1 AS SELECT * FROM (VALUES
+	([1], [1]),
+	([1], [2]),
+	([2], [1]),
+	(NULL, [1]),
+	([2], NULL),
+	(NULL, NULL)
+	) tbl(l, r);
+
+query rowsort
+SELECT l < r FROM list_int1
+----
+NULL
+NULL
+NULL
+f
+f
+t
+
+query rowsort
+SELECT l <= r FROM list_int1
+----
+NULL
+NULL
+NULL
+f
+t
+t
+
+query rowsort
+SELECT l = r FROM list_int1
+----
+NULL
+NULL
+NULL
+f
+f
+t
+
+query rowsort
+SELECT l <> r FROM list_int1
+----
+NULL
+NULL
+NULL
+f
+t
+t
+
+query rowsort
+SELECT l >= r FROM list_int1
+----
+NULL
+NULL
+NULL
+f
+t
+t
+
+query rowsort
+SELECT l > r FROM list_int1
+----
+NULL
+NULL
+NULL
+f
+f
+t
+
+# Constant multiple integer column comparisons
+query
+SELECT [1] < [1, 2]
+----
+t
+
+query
+SELECT [1] < [1]
+----
+f
+
+query
+SELECT NULL < [1]
+----
+NULL
+
+query
+SELECT [1] < NULL
+----
+NULL
+
+query
+SELECT [1] <= [1, 2]
+----
+t
+
+query
+SELECT [1] <= [1]
+----
+t
+
+query
+SELECT NULL <= [1]
+----
+NULL
+
+query
+SELECT [1] <= NULL
+----
+NULL
+
+query
+SELECT [1] = [1, 2]
+----
+f
+
+query
+SELECT [1] = [1]
+----
+t
+
+query
+SELECT NULL = [1]
+----
+NULL
+
+query
+SELECT [1] = NULL
+----
+NULL
+
+query
+SELECT [1] <> [1, 2]
+----
+t
+
+query
+SELECT [1] <> [1]
+----
+f
+
+query
+SELECT NULL <> [1]
+----
+NULL
+
+query
+SELECT [1] <> NULL
+----
+NULL
+
+query
+SELECT [1] >= [1, 2]
+----
+f
+
+query
+SELECT [1] >= [1]
+----
+t
+
+query
+SELECT NULL >= [1]
+----
+NULL
+
+query
+SELECT [1] >= NULL
+----
+NULL
+
+query
+SELECT [1] > [1, 2]
+----
+f
+
+query
+SELECT [1] > [1]
+----
+f
+
+query
+SELECT NULL > [1]
+----
+NULL
+
+query
+SELECT [1] > NULL
+----
+NULL
+
+statement ok
+CREATE VIEW list_int AS SELECT * FROM (VALUES
+	([1], [1]),
+	([1], [1, 2]),
+	([1, 2], [1]),
+	(NULL, [1]),
+	([1, 2], NULL),
+	(NULL, NULL)
+	) tbl(l, r);
+
+query rowsort
+SELECT l < r FROM list_int
+----
+NULL
+NULL
+NULL
+f
+f
+t
+
+query rowsort
+SELECT l <= r FROM list_int
+----
+NULL
+NULL
+NULL
+f
+t
+t
+
+query rowsort
+SELECT l = r FROM list_int
+----
+NULL
+NULL
+NULL
+f
+f
+t
+
+query rowsort
+SELECT l <> r FROM list_int
+----
+NULL
+NULL
+NULL
+f
+t
+t
+
+query rowsort
+SELECT l >= r FROM list_int
+----
+NULL
+NULL
+NULL
+f
+t
+t
+
+query rowsort
+SELECT l > r FROM list_int
+----
+NULL
+NULL
+NULL
+f
+f
+t
+
+# Constant empty integer column comparisons
+query
+SELECT [] < [1, 2]
+----
+t
+
+query
+SELECT [] < []
+----
+f
+
+query
+SELECT NULL < []
+----
+NULL
+
+query
+SELECT [] < NULL
+----
+NULL
+
+query
+SELECT [] <= [1, 2]
+----
+t
+
+query
+SELECT [] <= []
+----
+t
+
+query
+SELECT NULL <= []
+----
+NULL
+
+query
+SELECT [] <= NULL
+----
+NULL
+
+query
+SELECT [] = [1, 2]
+----
+f
+
+query
+SELECT [] = []
+----
+t
+
+query
+SELECT NULL = []
+----
+NULL
+
+query
+SELECT [] = NULL
+----
+NULL
+
+query
+SELECT [] <> [1, 2]
+----
+t
+
+query
+SELECT [] <> []
+----
+f
+
+query
+SELECT NULL <> []
+----
+NULL
+
+query
+SELECT [] <> NULL
+----
+NULL
+
+query
+SELECT [] >= [1, 2]
+----
+f
+
+query
+SELECT [] >= []
+----
+t
+
+query
+SELECT NULL >= []
+----
+NULL
+
+query
+SELECT [] >= NULL
+----
+NULL
+
+query
+SELECT [] > [1, 2]
+----
+f
+
+query
+SELECT [] > []
+----
+f
+
+query
+SELECT NULL > []
+----
+NULL
+
+query
+SELECT [] > NULL
+----
+NULL
+
+statement ok
+CREATE VIEW list_int_empty AS SELECT * FROM (VALUES
+	([], []),
+	([], [1, 2]),
+	([1, 2], []),
+	(NULL, []),
+	([1, 2], NULL),
+	(NULL, NULL)
+	) tbl(l, r);
+
+query rowsort
+SELECT l < r FROM list_int_empty
+----
+NULL
+NULL
+NULL
+f
+f
+t
+
+query rowsort
+SELECT l <= r FROM list_int_empty
+----
+NULL
+NULL
+NULL
+f
+t
+t
+
+query rowsort
+SELECT l = r FROM list_int_empty
+----
+NULL
+NULL
+NULL
+f
+f
+t
+
+query rowsort
+SELECT l <> r FROM list_int_empty
+----
+NULL
+NULL
+NULL
+f
+t
+t
+
+query rowsort
+SELECT l >= r FROM list_int_empty
+----
+NULL
+NULL
+NULL
+f
+t
+t
+
+query rowsort
+SELECT l > r FROM list_int_empty
+----
+NULL
+NULL
+NULL
+f
+f
+t
+
+# Constant multiple string column comparisons
+query
+SELECT ['duck'] < ['duck', 'goose']
+----
+t
+
+query
+SELECT ['duck'] < ['duck']
+----
+f
+
+query
+SELECT NULL < ['duck']
+----
+NULL
+
+query
+SELECT ['duck'] < NULL
+----
+NULL
+
+query
+SELECT ['duck'] <= ['duck', 'goose']
+----
+t
+
+query
+SELECT ['duck'] <= ['duck']
+----
+t
+
+query
+SELECT NULL <= ['duck']
+----
+NULL
+
+query
+SELECT ['duck'] <= NULL
+----
+NULL
+
+query
+SELECT ['duck'] = ['duck', 'goose']
+----
+f
+
+query
+SELECT ['duck'] = ['duck']
+----
+t
+
+query
+SELECT NULL = ['duck']
+----
+NULL
+
+query
+SELECT ['duck'] = NULL
+----
+NULL
+
+query
+SELECT ['duck'] <> ['duck', 'goose']
+----
+t
+
+query
+SELECT ['duck'] <> ['duck']
+----
+f
+
+query
+SELECT NULL <> ['duck']
+----
+NULL
+
+query
+SELECT ['duck'] <> NULL
+----
+NULL
+
+query
+SELECT ['duck'] >= ['duck', 'goose']
+----
+f
+
+query
+SELECT ['duck'] >= ['duck']
+----
+t
+
+query
+SELECT NULL >= ['duck']
+----
+NULL
+
+query
+SELECT ['duck'] >= NULL
+----
+NULL
+
+query
+SELECT ['duck'] > ['duck', 'goose']
+----
+f
+
+query
+SELECT ['duck'] > ['duck']
+----
+f
+
+query
+SELECT NULL > ['duck']
+----
+NULL
+
+query
+SELECT ['duck'] > NULL
+----
+NULL
+
+statement ok
+CREATE VIEW list_str AS SELECT * FROM (VALUES
+	(['duck'], ['duck']),
+	(['duck'], ['duck', 'goose']),
+	(['duck', 'goose'], ['duck']),
+	(NULL, ['duck']),
+	(['duck', 'goose'], NULL),
+	(NULL, NULL)
+	) tbl(l, r);
+
+query rowsort
+SELECT l < r FROM list_str
+----
+NULL
+NULL
+NULL
+f
+f
+t
+
+query rowsort
+SELECT l <= r FROM list_str
+----
+NULL
+NULL
+NULL
+f
+t
+t
+
+query rowsort
+SELECT l = r FROM list_str
+----
+NULL
+NULL
+NULL
+f
+f
+t
+
+query rowsort
+SELECT l <> r FROM list_str
+----
+NULL
+NULL
+NULL
+f
+t
+t
+
+query rowsort
+SELECT l >= r FROM list_str
+----
+NULL
+NULL
+NULL
+f
+t
+t
+
+query rowsort
+SELECT l > r FROM list_str
+----
+NULL
+NULL
+NULL
+f
+f
+t
+
+# List of structs
+query
+SELECT [{'x': 'duck', 'y': 1}] < [{'x': 'duck', 'y': 1}, {'x': 'goose', 'y': 2}]
+----
+t
+
+query
+SELECT [{'x': 'duck', 'y': 1}] < [{'x': 'duck', 'y': 1}]
+----
+f
+
+query
+SELECT NULL < [{'x': 'duck', 'y': 1}]
+----
+NULL
+
+query
+SELECT [{'x': 'duck', 'y': 1}] < NULL
+----
+NULL
+
+query
+SELECT [{'x': 'duck', 'y': 1}] <= [{'x': 'duck', 'y': 1}, {'x': 'goose', 'y': 2}]
+----
+t
+
+query
+SELECT [{'x': 'duck', 'y': 1}] <= [{'x': 'duck', 'y': 1}]
+----
+t
+
+query
+SELECT NULL <= [{'x': 'duck', 'y': 1}]
+----
+NULL
+
+query
+SELECT [{'x': 'duck', 'y': 1}] <= NULL
+----
+NULL
+
+query
+SELECT [{'x': 'duck', 'y': 1}] = [{'x': 'duck', 'y': 1}, {'x': 'goose', 'y': 2}]
+----
+f
+
+query
+SELECT [{'x': 'duck', 'y': 1}] = [{'x': 'duck', 'y': 1}]
+----
+t
+
+query
+SELECT NULL = [{'x': 'duck', 'y': 1}]
+----
+NULL
+
+query
+SELECT [{'x': 'duck', 'y': 1}] = NULL
+----
+NULL
+
+query
+SELECT [{'x': 'duck', 'y': 1}] <> [{'x': 'duck', 'y': 1}, {'x': 'goose', 'y': 2}]
+----
+t
+
+query
+SELECT [{'x': 'duck', 'y': 1}] <> [{'x': 'duck', 'y': 1}]
+----
+f
+
+query
+SELECT NULL <> [{'x': 'duck', 'y': 1}]
+----
+NULL
+
+query
+SELECT [{'x': 'duck', 'y': 1}] <> NULL
+----
+NULL
+
+query
+SELECT [{'x': 'duck', 'y': 1}] >= [{'x': 'duck', 'y': 1}, {'x': 'goose', 'y': 2}]
+----
+f
+
+query
+SELECT [{'x': 'duck', 'y': 1}] >= [{'x': 'duck', 'y': 1}]
+----
+t
+
+query
+SELECT NULL >= [{'x': 'duck', 'y': 1}]
+----
+NULL
+
+query
+SELECT [{'x': 'duck', 'y': 1}] >= NULL
+----
+NULL
+
+query
+SELECT [{'x': 'duck', 'y': 1}] > [{'x': 'duck', 'y': 1}, {'x': 'goose', 'y': 2}]
+----
+f
+
+query
+SELECT [{'x': 'duck', 'y': 1}] > [{'x': 'duck', 'y': 1}]
+----
+f
+
+query
+SELECT NULL > [{'x': 'duck', 'y': 1}]
+----
+NULL
+
+query
+SELECT [{'x': 'duck', 'y': 1}] > NULL
+----
+NULL
+
+statement ok
+CREATE VIEW list_of_struct AS SELECT * FROM (VALUES
+	([{'x': 'duck', 'y': 1}], [{'x': 'duck', 'y': 1}]),
+	([{'x': 'duck', 'y': 1}], [{'x': 'duck', 'y': 1}, {'x': 'goose', 'y': 2}]),
+	([{'x': 'duck', 'y': 1}, {'x': 'goose', 'y': 2}], [{'x': 'duck', 'y': 1}]),
+	(NULL, [{'x': 'duck', 'y': 1}]),
+	([{'x': 'duck', 'y': 1}, {'x': 'goose', 'y': 2}], NULL),
+	(NULL, NULL)
+	) tbl(l, r);
+
+query rowsort
+SELECT l < r FROM list_of_struct
+----
+NULL
+NULL
+NULL
+f
+f
+t
+
+query rowsort
+SELECT l <= r FROM list_of_struct
+----
+NULL
+NULL
+NULL
+f
+t
+t
+
+query rowsort
+SELECT l = r FROM list_of_struct
+----
+NULL
+NULL
+NULL
+f
+f
+t
+
+query rowsort
+SELECT l <> r FROM list_of_struct
+----
+NULL
+NULL
+NULL
+f
+t
+t
+
+query rowsort
+SELECT l >= r FROM list_of_struct
+----
+NULL
+NULL
+NULL
+f
+t
+t
+
+query rowsort
+SELECT l > r FROM list_of_struct
+----
+NULL
+NULL
+NULL
+f
+f
+t
+
+# Filter by constant
+query rowsort
+select [a,a+1,a+2]<[1,2,3] from range(5) tbl(a);
+----
+f
+f
+f
+f
+t
+
+query rowsort
+select [a,a+1,a+2]<=[1,2,3] from range(5) tbl(a);
+----
+f
+f
+f
+t
+t
+
+query rowsort
+select [a,a+1,a+2]=[1,2,3] from range(5) tbl(a);
+----
+f
+f
+f
+f
+t
+
+query rowsort
+select [a,a+1,a+2]<>[1,2,3] from range(5) tbl(a);
+----
+f
+t
+t
+t
+t
+
+query rowsort
+select [a,a+1,a+2]>=[1,2,3] from range(5) tbl(a);
+----
+f
+t
+t
+t
+t
+
+query rowsort
+select [a,a+1,a+2]>[1,2,3] from range(5) tbl(a);
+----
+f
+f
+t
+t
+t

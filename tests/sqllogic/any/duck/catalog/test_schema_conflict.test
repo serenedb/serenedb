@@ -1,0 +1,61 @@
+show-column-names false
+
+# description: Catalog conflicts with schemas
+
+connection con1
+statement ok
+BEGIN TRANSACTION;
+
+connection con2
+statement ok
+BEGIN TRANSACTION;
+
+# create the same schema in both connections
+connection con1
+statement ok
+CREATE SCHEMA test;
+
+# this should cause a conflict
+connection con2
+statement error
+CREATE SCHEMA test;
+
+connection con1
+statement ok
+COMMIT
+
+connection con2
+statement ok
+ROLLBACK
+
+# now try the same with DROP SCHEMA
+connection con1
+statement ok
+BEGIN TRANSACTION;
+
+connection con2
+statement ok
+BEGIN TRANSACTION;
+
+connection con1
+statement ok
+DROP SCHEMA test;
+
+# this should cause a conflict
+connection con2
+statement error
+DROP SCHEMA test;
+
+# rollback the drop
+connection con1
+statement ok
+ROLLBACK
+
+connection con2
+statement ok
+ROLLBACK
+
+# now the schema should still exist, so we can drop it again
+connection con1
+statement ok
+DROP SCHEMA test;

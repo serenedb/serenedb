@@ -1,0 +1,115 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+statement ok
+set enable_logging=true
+
+statement ok
+set logging_level='debug'
+
+statement ok
+CREATE SCHEMA IF NOT EXISTS my_datalake.default_${__DATABASE__};
+
+statement ok
+DROP TABLE IF EXISTS my_datalake.default_${__DATABASE__}.tbl;
+
+statement ok
+DROP TABLE IF EXISTS my_datalake.default_${__DATABASE__}.struct_tbl;
+
+statement ok
+DROP TABLE IF EXISTS my_datalake.default_${__DATABASE__}.tbl_multi;
+
+statement error non-null DEFAULT values are not supported for <V3 tables
+CREATE TABLE my_datalake.default_${__DATABASE__}.tbl(
+	item_id int,
+	balance int DEFAULT 0
+);
+
+# STRUCT default not supported yet
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.struct_tbl(
+	item_id int,
+	balance STRUCT(a VARCHAR, b BOOLEAN) DEFAULT {'a': 'test', 'b': true}
+) WITH ('format-version'='3');
+
+# MAP default not supported yet
+statement error
+CREATE TABLE my_datalake.default_${__DATABASE__}.tbl(
+	item_id int,
+	balance MAP(VARCHAR, VARCHAR) DEFAULT {'a':'hello', 'b':'world'}
+) WITH ('format-version'='3');
+----
+<slt:ignore>DEFAULT values for nested types (like MAP(VARCHAR, VARCHAR)) not implemented<slt:ignore>
+
+
+# LIST default not supported yet
+statement error
+CREATE TABLE my_datalake.default_${__DATABASE__}.tbl(
+	item_id int,
+	balance VARCHAR[] DEFAULT ['hello', 'world']
+) WITH ('format-version'='3');
+----
+<slt:ignore>DEFAULT values for nested types (like VARCHAR[]) not implemented<slt:ignore>
+
+
+# VARIANT DEFAULT that is non-null is not allowed
+statement error Non-null DEFAULT values are not accepted for columns of type variant
+CREATE TABLE my_datalake.default_${__DATABASE__}.tbl(
+	item_id int,
+	balance VARIANT DEFAULT [42, 'hello'::VARIANT, 'world', {'a': true}]
+) WITH ('format-version'='3');
+
+# VARIANT DEFAULT NULL is allowed
+statement ok
+DROP TABLE IF EXISTS my_datalake.default_${__DATABASE__}.tbl_variant_null;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.tbl_variant_null(
+	item_id int,
+	v VARIANT DEFAULT NULL
+) WITH ('format-version'='3');
+
+statement ok
+DROP TABLE my_datalake.default_${__DATABASE__}.tbl_variant_null;
+
+# DEFAULT value of unsupported type
+statement error
+CREATE TABLE my_datalake.default_${__DATABASE__}.tbl_types(
+	id int,
+	blob_col BLOB DEFAULT 42
+) WITH ('format-version'='3');
+----
+<slt:ignore>Failed to cast value: Unimplemented type for cast (INTEGER -> BLOB)<slt:ignore>
+
+
+# Test multiple defaults in one table
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.tbl_multi(
+	id int,
+	bool_col boolean DEFAULT false,
+	int_col int DEFAULT 42,
+	str_col varchar DEFAULT 'test',
+	date_col date DEFAULT '2024-01-01'::date
+) WITH ('format-version'='3');
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.tbl_multi VALUES(1, DEFAULT, DEFAULT, DEFAULT, DEFAULT);
+
+query
+SELECT * FROM my_datalake.default_${__DATABASE__}.tbl_multi;
+----
+1	f	42	test	2024-01-01
+
+statement ok
+DROP TABLE my_datalake.default_${__DATABASE__}.tbl_multi;

@@ -1,0 +1,37 @@
+show-column-names false
+control comparemode duckdb
+
+# description: A narrowing cast must not be peeled off a comparison during pushdown
+
+statement ok
+CREATE TABLE t(a INTEGER);
+
+statement ok
+INSERT INTO t VALUES (51),(127),(128),(200),(300),(-200);
+
+# 128, 200 and 300 are outside TINYINT, so TRY_CAST makes them NULL and the predicate is not true
+
+query
+SELECT list(a ORDER BY a) FROM t WHERE TRY_CAST(a AS TINYINT) > 50;
+----
+{51,127}
+
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN SELECT count(*) FROM t WHERE TRY_CAST(a AS TINYINT) > 50;
+----
+physical_plan	<REGEX>:.*TRY_CAST.*
+
+# a widening cast is still invertible and must still be peeled off, so the optimization is not lost
+
+query
+SELECT list(a ORDER BY a) FROM t WHERE CAST(a AS BIGINT) > 50;
+----
+{51,127,128,200,300}
+
+query
+EXPLAIN SELECT count(*) FROM t WHERE CAST(a AS BIGINT) > 50;
+----
+physical_plan	<!REGEX>:.*CAST.*

@@ -1,0 +1,56 @@
+show-column-names false
+
+control substitution on
+
+# description: query_table reads file paths and URLs as given, not as qualified table names
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+COPY (SELECT 42 AS x) TO '${__TEST_DIR__}/query_table_path.parquet'
+
+query
+FROM query_table('${__TEST_DIR__}/query_table_path.parquet')
+----
+42
+
+query
+FROM query_table('${__TEST_DIR__}/./query_table_path.parquet')
+----
+42
+
+query rowsort
+FROM query_table(['${__TEST_DIR__}/query_table_path.parquet', '${__TEST_DIR__}/../' || parse_filename('${__TEST_DIR__}') || '/query_table_path.parquet'])
+----
+42
+42
+
+# every host label is kept
+statement error
+FROM query_table('nonexistent://blobs.duckdb.org/data/query_table_path.parquet')
+----
+<slt:ignore>nonexistent://blobs.duckdb.org/data/query_table_path.parquet<slt:ignore>
+
+
+# qualified names, including quoted components containing a slash, are still table names
+statement ok
+CREATE SCHEMA "a/b"
+
+statement ok
+CREATE TABLE "a/b".t AS SELECT 7 AS i
+
+query
+FROM query_table('"a/b".t')
+----
+7
+
+# a replacement scan sees every component of a name qualified deeper than catalog.schema.table
+statement ok
+COPY (SELECT 1 AS y) TO '${__TEST_DIR__}/a.b.c.parquet'
+
+query
+FROM "${__TEST_DIR__}/a".b.c.parquet
+----
+1

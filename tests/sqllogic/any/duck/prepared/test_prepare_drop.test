@@ -1,0 +1,35 @@
+show-column-names false
+
+# description: PREPARE and DROPping tables
+
+connection con1
+statement ok
+CREATE TABLE a (i TINYINT)
+
+connection con2
+statement ok
+PREPARE p1 AS SELECT * FROM a
+
+connection con2
+statement ok
+EXECUTE p1
+
+# only the conn which did the prepare can execute
+connection con1
+statement error
+EXECUTE p1
+
+# we can drop the table though
+connection con1
+statement ok
+DROP TABLE a
+
+# after dropping the table, the statement fails
+connection con2
+statement error
+EXECUTE p1
+
+# but when we take the statement away
+connection con2
+statement ok
+DEALLOCATE p1

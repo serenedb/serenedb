@@ -1,0 +1,68 @@
+show-column-names false
+
+# description: Test MIN/MAX with transaction local deletes
+
+statement ok
+CREATE TABLE tbl (id INT);
+
+statement ok
+INSERT INTO tbl FROM range(10000);
+
+query
+SELECT COUNT(*) FROM tbl
+----
+10000
+
+# deletes
+connection con1
+statement ok
+BEGIN;
+
+connection con1
+statement count 5000
+DELETE FROM tbl WHERE id%2=0
+
+connection con1
+query
+SELECT min(id), max(id) FROM tbl
+----
+1	9999
+
+connection con1
+statement ok
+COMMIT;
+
+connection con1
+query
+SELECT min(id), max(id) FROM tbl
+----
+1	9999
+
+# transaction local appends
+connection con1
+statement ok
+BEGIN;
+
+connection con1
+statement count 5000
+INSERT INTO tbl FROM range(10000, 15000)
+
+connection con1
+query
+SELECT min(id), max(id) FROM tbl
+----
+1	14999
+
+query
+SELECT min(id), max(id) FROM tbl
+----
+1	9999
+
+connection con1
+statement ok
+COMMIT;
+
+query
+SELECT min(id), max(id) FROM tbl
+----
+1	14999

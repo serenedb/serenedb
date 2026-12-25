@@ -1,0 +1,48 @@
+show-column-names false
+
+control substitution on
+
+# description: replace with constant and per-row needles, overlapping candidates, unmatched long strings and empty needles
+
+query
+SELECT replace('aaaaa', 'aa', 'b'), replace('abcabc', 'abc', ''), replace('abc', '', 'x'), replace('abc', 'abcd', 'x'), replace('', 'a', 'b');
+----
+bba	(empty)	abc	abc	(empty)
+
+query
+SELECT replace(NULL, 'a', 'b'), replace('a', NULL, 'b'), replace('a', 'a', NULL);
+----
+NULL	NULL	NULL
+
+query
+SELECT replace('http://example.com/http/page?u=http://x', 'http', 'HTTPS');
+----
+HTTPS://example.com/HTTPS/page?u=HTTPS://x
+
+query
+SELECT replace('привет мир, привет', 'привет', 'hi');
+----
+hi мир, hi
+
+statement ok
+CREATE TABLE t AS SELECT i, repeat(chr((97 + i % 3)::INTEGER), (i % 17)::INTEGER) || 'http://site' || (i % 11)::VARCHAR || '/a/b/c/' || repeat('ab', (i % 23)::INTEGER) AS s,
+    (['a', 'ab', 'aa', 'http', '/', 'zzz', 'b/c', 'site1'])[(i % 8 + 1)::INTEGER] AS needle FROM range(4000) r(i);
+
+query
+SELECT count(*) FROM t WHERE replace(s, needle, '<>') <> array_to_string(string_split(s, needle), '<>');
+----
+0
+
+foreach needle a ab aa http / zzz b/c site1 abababababababababababababababababab
+
+query
+SELECT count(*) FROM t WHERE replace(s, '${needle}', 'X') <> array_to_string(string_split(s, '${needle}'), 'X') OR replace(s, '${needle}', '') <> array_to_string(string_split(s, '${needle}'), '');
+----
+0
+
+endloop
+
+query
+SELECT count(*), sum(strlen(replace(s, 'nomatch', 'x')) - strlen(s)) FROM t WHERE replace(s, 'nomatch', 'x') = s;
+----
+4000	0

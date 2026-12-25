@@ -1,0 +1,30 @@
+#include "iresearch/core_functions/scalar/string_functions.hpp"
+
+#include "iresearch/common/exception.hpp"
+#include "iresearch/common/vector_operations/vector_operations.hpp"
+#include "iresearch/common/vector_operations/unary_executor.hpp"
+#include "iresearch/utils/utf8_utils.hpp"
+
+#include <string.h>
+
+namespace duckdb {
+
+struct UnicodeOperator {
+	template <class TA, class TR>
+	static inline TR Operation(const TA &input) {
+		uint32_t codepoint;
+		const auto len = input.GetSize();
+		if (len == 0 || irs::utf8_utils::DecodeWellFormed(input.GetData(), len, codepoint) == 0) {
+			return -1;
+		}
+		return static_cast<TR>(codepoint);
+	}
+};
+
+ScalarFunction UnicodeFun::GetFunction() {
+	ScalarFunction fun({}, LogicalType::INTEGER, ScalarFunction::UnaryFunction<string_t, int32_t, UnicodeOperator>);
+	fun.GetSignature().AddParameter("string", LogicalType::VARCHAR);
+	return fun;
+}
+
+} // namespace duckdb

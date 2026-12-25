@@ -20,9 +20,10 @@
 
 #pragma once
 
-#include <duckdb/common/types.hpp>
-#include <duckdb/common/types/vector.hpp>
-#include <duckdb/storage/arena_allocator.hpp>
+#include <iresearch/common/types.hpp>
+#include <iresearch/common/types/vector.hpp>
+#include <iresearch/storage/arena_allocator.hpp>
+#include <limits>
 #include <memory>
 #include <span>
 #include <utility>
@@ -31,6 +32,7 @@
 #include "iresearch/analysis/token_sinks.hpp"
 #include "iresearch/analysis/tokenizer.hpp"
 #include "iresearch/search/detail/compiled_phrase.hpp"
+#include "iresearch/search/detail/phrase_open_gap_matcher.hpp"
 #include "iresearch/search/detail/phrase_slop_matcher.hpp"
 #include "iresearch/search/detail/row_values.hpp"
 #include "iresearch/search/filters/phrase_filter.hpp"
@@ -63,6 +65,7 @@ class PhraseCheck final : public TokenConsumer {
   enum class Route : uint8_t {
     Anchor,
     Automaton,
+    Earliest,
     Positions,
   };
 
@@ -96,6 +99,13 @@ class PhraseCheck final : public TokenConsumer {
       uint32_t pos = 0;
     };
 
+    struct Walk {
+      size_t at = 0;
+      size_t cursor = 0;
+      uint64_t accepted = std::numeric_limits<uint64_t>::max();
+      uint32_t slot = 0;
+    };
+
     const duckdb::string_t& TermAt(size_t at) const noexcept {
       SDB_ASSERT(at >= _carry_base && at < _end);
       return at < _batch_base ? _carry[at - _carry_base].term
@@ -122,6 +132,7 @@ class PhraseCheck final : public TokenConsumer {
     std::vector<Token> _carry;
     duckdb::ArenaAllocator _arena{duckdb::Allocator::DefaultAllocator()};
     std::vector<size_t> _pending;
+    std::vector<Walk> _forks;
     uint32_t _last = 0;
     uint32_t _anchors = 0;
     uint64_t _steps = 0;
@@ -143,9 +154,22 @@ class PhraseCheck final : public TokenConsumer {
     uint32_t _at = 0;
   };
 
+  class EarliestMatch {
+   public:
+    void Reset(const CompiledPhrase& phrase, uint32_t anchors);
+    void Feed(const TokenBatch& batch, uint32_t from, State& state);
+    PhraseVerdict Finish(const State& state) const { return Verdict(state); }
+
+   private:
+    uint64_t _least = 0;
+    uint32_t _next = 0;
+    uint32_t _anchors = 0;
+    uint32_t _anchor_pos = 0;
+  };
+
   class PositionsMatch {
    public:
-    void Reset(size_t slots);
+    void Reset(const CompiledPhrase& phrase, uint32_t anchors);
     void Feed(const TokenBatch& batch, uint32_t from, State& state);
     PhraseVerdict Finish(State& state);
 
@@ -158,7 +182,10 @@ class PhraseCheck final : public TokenConsumer {
     std::vector<std::vector<PosAttr::value_t>> _slots;
     std::vector<Way> _valid;
     std::vector<Way> _next;
+    std::vector<detail::open_gap::Slot<false>> _chains;
     detail::slop::MatchScratch _scratch;
+    uint64_t _stop = 0;
+    uint32_t _anchor_freq = 0;
   };
 
   decltype(auto) WithMatch(auto&& visit) {
@@ -167,6 +194,8 @@ class PhraseCheck final : public TokenConsumer {
         return visit(_anchor);
       case Route::Automaton:
         return visit(_automaton);
+      case Route::Earliest:
+        return visit(_earliest);
       case Route::Positions:
         return visit(_positions);
     }
@@ -175,17 +204,20 @@ class PhraseCheck final : public TokenConsumer {
 
   void Analyze(duckdb::idx_t row);
   void Take(TokenBatch& batch);
-  void Start(bool anchored, uint32_t anchors = 0);
+  void Start(bool anchored, uint32_t anchors);
 
   std::shared_ptr<analysis::Tokenizer> _tokenizer;
   ScanAnalyzer _analyzer;
   RowValues _rows;
   AnchorMatch _anchor;
   AutomatonMatch _automaton;
+  EarliestMatch _earliest;
   PositionsMatch _positions;
   State _state;
   Route _route = Route::Anchor;
   bool _dense;
+  bool _ordered;
+  bool _anchored;
   uint32_t _last_pos = 0;
   uint32_t _value_base = 0;
   uint32_t _fed = 0;

@@ -1,0 +1,11 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement error 'authorization_type' 'test' is not supported
+attach '' as my_datalake (
+	TYPE ICEBERG,
+	URI '${ICEBERG_REST_URL}',
+	AUTHORIZATION_TYPE 'test'
+)

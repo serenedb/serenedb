@@ -1,0 +1,79 @@
+show-column-names false
+
+control substitution on
+
+# description: read_avro rejects logical type values DuckDB types cannot hold - times outside a day, timestamp-millis overflowing microseconds, durations above INT32_MAX months
+
+onlyif duckdb
+statement error
+SELECT * FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/out_of_range_time_negative.avro')
+----
+Not implemented Error: Unknown Avro logical type duration
+
+<slt:ignore>
+
+
+# DUCKDB_ERROR: Not implemented Error: Unknown Avro logical type duration\n\n<slt:ignore>
+skipif duckdb
+statement error
+SELECT * FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/out_of_range_time_negative.avro')
+
+
+onlyif duckdb
+statement error
+SELECT * FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/out_of_range_time_millis.avro')
+----
+Not implemented Error: Unknown Avro logical type duration
+
+<slt:ignore>
+
+
+# DUCKDB_ERROR: Not implemented Error: Unknown Avro logical type duration\n\n<slt:ignore>
+skipif duckdb
+statement error
+SELECT * FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/out_of_range_time_millis.avro')
+
+
+onlyif duckdb
+statement error
+SELECT * FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/out_of_range_time_micros.avro')
+----
+Not implemented Error: Unknown Avro logical type duration
+
+<slt:ignore>
+
+
+# DUCKDB_ERROR: Not implemented Error: Unknown Avro logical type duration\n\n<slt:ignore>
+skipif duckdb
+statement error
+SELECT * FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/out_of_range_time_micros.avro')
+
+
+onlyif duckdb
+statement error
+SELECT * FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/out_of_range_timestamp_millis.avro')
+----
+Not implemented Error: Unknown Avro logical type duration
+
+<slt:ignore>
+
+
+# DUCKDB_ERROR: Not implemented Error: Unknown Avro logical type duration\n\n<slt:ignore>
+skipif duckdb
+statement error
+SELECT * FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/out_of_range_timestamp_millis.avro')
+
+
+onlyif duckdb
+statement error
+SELECT * FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/out_of_range_duration.avro')
+----
+Not implemented Error: Unknown Avro logical type duration
+
+<slt:ignore>
+
+
+# DUCKDB_ERROR: Not implemented Error: Unknown Avro logical type duration\n\n<slt:ignore>
+skipif duckdb
+statement error
+SELECT * FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/out_of_range_duration.avro')

@@ -1,0 +1,56 @@
+# description: Prepared statement dependencies
+
+# prepared statements and dependencies
+# dependency on a bound table
+connection con1
+statement ok
+CREATE TABLE integers(i INTEGER)
+
+connection con2
+statement ok
+PREPARE v AS SELECT * FROM integers
+
+connection con2
+statement ok
+EXECUTE v
+
+connection con1
+statement ok
+DROP TABLE integers CASCADE
+
+# after the drop the prepared statement is invalidated
+connection con2
+statement error
+EXECUTE v
+----
+<REGEX>:.*does not exist.*
+
+
+# dependency on a sequence for prepare
+connection con1
+statement ok
+CREATE SEQUENCE seq
+
+connection con2
+statement ok
+DEALLOCATE v
+
+connection con2
+statement ok
+PREPARE v AS SELECT nextval('seq')
+
+connection con2
+statement ok
+EXECUTE v
+
+# drop the sequence
+connection con1
+statement ok
+DROP SEQUENCE seq CASCADE
+
+# after the drop the prepared statement is invalidated
+connection con2
+statement error
+EXECUTE v
+----
+<REGEX>:.*does not exist.*

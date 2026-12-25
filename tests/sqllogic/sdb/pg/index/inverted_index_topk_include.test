@@ -26,22 +26,12 @@ INSERT INTO docs VALUES
 
 # Plan check: optimizer pulls TOP_N(score) into the SearchScan.
 query
-EXPLAIN SELECT id, val, label FROM docs_idx WHERE body @@ ts_phrase('fox') ORDER BY BM25(docs_idx.tableoid) DESC LIMIT 3;
+EXPLAIN (FORMAT compact) SELECT id, val, label FROM docs_idx WHERE body @@ ts_phrase('fox') ORDER BY BM25(docs_idx.tableoid) DESC LIMIT 3;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ────────────╮
-│ Index: docs_idx             │
-│ Lookup: search              │
-│ Index Filter:               │
-│ ╭─ Term ──────────────╮     │
-│ │ Field: body(string) │     │
-│ │ Value: fox          │     │
-│ ╰─────────────────────╯     │
-│ Score: bm25(k1=1.2, b=0.75) │
-│ Top: 3                      │
-│ Projections: id, val, label │
-│ ~1 row                      │
-╰─────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: docs_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Top: 3; Projections: id, val, label
+  Index Filter:
+    Term {Field: body(string); Value: fox}
 
 # All-INCLUDE projections under the top-K path: must come back from
 # the columnstore. (Without the materializer wired in, label slots

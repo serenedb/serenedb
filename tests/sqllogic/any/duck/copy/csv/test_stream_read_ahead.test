@@ -1,0 +1,48 @@
+show-column-names false
+
+control substitution on
+
+# description: Compressed files without independent pieces and encoded files are read ahead of their reader in chunks the scan views in place, with the rows of the plain file
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+SET threads = 1;
+
+statement ok
+COPY (SELECT i, (i * 7) % 1000 AS j, i::VARCHAR || repeat('x', i % 50) AS s FROM range(400000) t(i)) TO '${__TEST_DIR__}/stream_ahead.csv' (HEADER);
+
+statement ok
+COPY (SELECT i, (i * 7) % 1000 AS j, i::VARCHAR || repeat('x', i % 50) AS s FROM range(400000) t(i)) TO '${__TEST_DIR__}/stream_ahead.csv.gz' (HEADER, COMPRESSION gzip);
+
+statement ok
+COPY (SELECT i, (i * 7) % 1000 AS j, i::VARCHAR || repeat('x', i % 50) AS s FROM range(400000) t(i)) TO '${__TEST_DIR__}/stream_ahead.json.gz' (COMPRESSION gzip);
+
+foreach threads 1 4
+
+statement ok
+SET threads = ${threads};
+
+query
+SELECT count(*), sum(i), sum(j), sum(length(s)) FROM read_csv('${__TEST_DIR__}/stream_ahead.csv.gz');
+----
+400000	79999800000	199800000	12088890
+
+query
+SELECT count(*), sum(i), sum(j), sum(length(s)) FROM read_csv('${__TEST_DIR__}/stream_ahead.csv', encoding = 'latin-1');
+----
+400000	79999800000	199800000	12088890
+
+query
+SELECT count(*), sum(i), sum(j), sum(length(s)) FROM read_json('${__TEST_DIR__}/stream_ahead.json.gz');
+----
+400000	79999800000	199800000	12088890
+
+query
+SELECT count(*) FROM (SELECT * FROM read_csv('${__TEST_DIR__}/stream_ahead.csv.gz') EXCEPT ALL SELECT * FROM read_csv('${__TEST_DIR__}/stream_ahead.csv'));
+----
+0
+
+endloop

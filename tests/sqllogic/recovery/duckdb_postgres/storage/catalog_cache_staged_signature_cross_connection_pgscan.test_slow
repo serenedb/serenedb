@@ -1,0 +1,115 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: a pending staleness signature staged by one connection's open explicit transaction must not be promoted or discarded by a concurrent, unrelated autocommit write from a different connection
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pg_admin_${__DATABASE__} (TYPE POSTGRES);
+
+statement ok
+CALL postgres_execute('pg_admin_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__} TEMPLATE postgresscanner', use_transaction = false);
+
+statement ok
+DETACH pg_admin_${__DATABASE__};
+
+connection con1
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES)
+
+statement ok
+SET GLOBAL pg_staleness_query_enabled = TRUE
+
+connection con1
+statement ok
+USE s
+
+connection con1
+statement ok
+DROP TABLE IF EXISTS staged_sig_test
+
+connection con1
+statement ok
+CREATE TABLE staged_sig_test(i INTEGER)
+
+connection con1
+statement ok
+INSERT INTO s.staged_sig_test VALUES (42)
+
+# prime con1's cache
+connection con1
+query
+SELECT column_name FROM sdb_columns() WHERE table_name = 'staged_sig_test' ORDER BY column_name
+----
+i
+
+connection con2
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s2 (TYPE POSTGRES)
+
+connection con2
+statement ok
+USE s2
+
+# con1 opens an explicit transaction, alters the table, and forces a reload that stages a
+# pending signature (not yet committed to con1's PostgresTableSet::staleness_signature)
+connection con1
+statement ok
+BEGIN
+
+connection con1
+statement ok
+ALTER TABLE s.staged_sig_test ADD COLUMN j INTEGER
+
+connection con1
+query
+SELECT j FROM s.staged_sig_test
+----
+NULL
+
+# concurrently, con2 (autocommit, unrelated connection) writes a *different* table in the
+# same schema and commits - this must not promote or clobber con1's still-pending signature
+connection con2
+statement ok
+DROP TABLE IF EXISTS staged_sig_unrelated
+
+connection con2
+statement ok
+CREATE TABLE staged_sig_unrelated(x INTEGER)
+
+# con1 rolls back its own transaction - its pending signature (with column j) must be discarded,
+# not promoted, regardless of what con2 did concurrently
+connection con1
+statement ok
+ROLLBACK
+
+connection con1
+statement error not found
+SELECT j FROM s.staged_sig_test
+
+# con1's cache must still correctly see con2's committed, unrelated change on the next access
+connection con1
+query
+SELECT table_name FROM sdb_tables() WHERE database_name = 's' AND table_name = 'staged_sig_unrelated'
+----
+staged_sig_unrelated
+
+connection con1
+statement ok
+DROP TABLE staged_sig_test
+
+connection con1
+statement ok
+DROP TABLE staged_sig_unrelated
+
+connection con2
+statement ok
+USE ${__DATABASE__}
+
+connection con2
+statement ok
+DETACH s2
+
+statement ok
+RESET GLOBAL pg_staleness_query_enabled

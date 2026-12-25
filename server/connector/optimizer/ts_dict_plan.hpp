@@ -20,26 +20,29 @@
 
 #pragma once
 
-#include <duckdb/planner/binder.hpp>
-#include <duckdb/planner/logical_operator.hpp>
+#include <iresearch/planner/binder.hpp>
+#include <iresearch/planner/logical_operator.hpp>
 #include <memory>
 
 #include "connector/optimizer/plan_index.h"
 
 namespace sdb::optimizer {
 
-void PushdownTsDictAggregates(duckdb::unique_ptr<duckdb::LogicalOperator>& plan,
-                              duckdb::LogicalOperator& root, PlanIndex& index,
-                              duckdb::Binder& binder,
-                              duckdb::ClientContext& context);
+void PushdownTsDictAggregates(
+  std::unique_ptr<duckdb::LogicalOperator>& plan,
+  duckdb::optional_ptr<duckdb::LogicalOperator> parent,
+  duckdb::LogicalOperator& root, PlanIndex& index, duckdb::Binder& binder,
+  duckdb::ClientContext& context);
 
-void CollapseTsDictUnnest(duckdb::unique_ptr<duckdb::LogicalOperator>& plan,
+void CollapseTsDictUnnest(std::unique_ptr<duckdb::LogicalOperator>& plan,
+                          duckdb::optional_ptr<duckdb::LogicalOperator> parent,
+                          const duckdb::LogicalOperator& root,
                           PlanIndex& index);
 
 void LimitTsDictEnumerations(duckdb::LogicalOperator& plan);
 
 void ClaimTsDictFilter(
-  duckdb::vector<duckdb::unique_ptr<duckdb::Expression>>& filters,
-  PlannedScan& scan, duckdb::ClientContext& context);
+  std::vector<std::unique_ptr<duckdb::Expression>>& filters, PlannedScan& scan,
+  duckdb::ClientContext& context);
 
 }  // namespace sdb::optimizer

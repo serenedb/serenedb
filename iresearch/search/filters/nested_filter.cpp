@@ -74,7 +74,7 @@ PrepareCollector::ptr ByNestedFilter::MakeCollectorImpl(
 }
 
 QueryBuilder::ptr ByNestedFilter::PrepareSegment(
-  const SubReader& segment, const PrepareContext& ctx) const {
+  const SegmentView& segment, const PrepareContext& ctx) const {
   auto& [parent, child, match, merge_type] = options();
 
   if (!parent || !child || !IsValidMatch(match)) {
@@ -97,9 +97,8 @@ QueryBuilder::ptr ByNestedFilter::PrepareSegment(
     return QueryBuilder::Empty();
   }
 
-  auto query = memory::make_tracked<ByNestedQuery>(
-    ctx.memory, segment, parent, std::move(prepared_child), merge_type, match,
-    sub_boost);
+  auto query = std::make_unique<ByNestedQuery>(
+    segment, parent, std::move(prepared_child), merge_type, match, sub_boost);
   query->SetStats(ctx.Record());
   return query;
 }

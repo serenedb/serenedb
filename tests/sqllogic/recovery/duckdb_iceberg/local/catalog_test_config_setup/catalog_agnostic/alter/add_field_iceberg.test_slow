@@ -1,0 +1,169 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+statement ok
+SET default_transaction_invalidation_policy='SYNTACTIC_ERRORS_DO_NOT_INVALIDATE';
+
+statement ok
+set enable_logging=true
+
+statement ok
+set logging_level='debug'
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.add_struct_field;
+
+statement ok
+create table my_datalake.default_${__DATABASE__}.add_struct_field(
+	col STRUCT(
+		a VARCHAR,
+		b BOOLEAN,
+		nested STRUCT(d DATE)
+	),
+	not_a_struct BOOLEAN
+);
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.add_struct_field VALUES (
+	{'a': 'test', 'b': false, 'nested': {'d': '2012/8/19'::DATE}}, false
+);
+
+# Field 'not_a_struct' is not a struct
+statement error
+ALTER TABLE my_datalake.default_${__DATABASE__}.add_struct_field ADD COLUMN not_a_struct.b DATE;
+----
+<slt:ignore>Can't add field 'b' to column 'not_a_struct', because the parent is not a struct (type: BOOLEAN)<slt:ignore>
+
+
+# Path doesn't exist
+statement error
+ALTER TABLE my_datalake.default_${__DATABASE__}.add_struct_field ADD COLUMN col.not_existant.path DATE;
+----
+<slt:ignore>The parent column ('col.not_existant') does not exist on the table 'add_struct_field', ADD COLUMN failed to add a new field<slt:ignore>
+
+
+# Field 'b' already exists
+statement error
+ALTER TABLE my_datalake.default_${__DATABASE__}.add_struct_field ADD COLUMN col.b DATE;
+----
+<slt:ignore>The column ('col.b') already exists on the table 'add_struct_field', ADD COLUMN failed to add a new field<slt:ignore>
+
+
+# Alter doesn't fail because we add IF NOT EXISTS (even though the type is different...)
+statement ok
+ALTER TABLE my_datalake.default_${__DATABASE__}.add_struct_field ADD COLUMN IF NOT EXISTS col.b DATE;
+
+# No difference
+query
+select typeof(col) from my_datalake.default_${__DATABASE__}.add_struct_field limit 1;
+----
+STRUCT(a VARCHAR, b BOOLEAN, nested STRUCT(d DATE))
+
+# ---------- Add primitive type to STRUCT ----------
+
+statement ok
+ALTER TABLE my_datalake.default_${__DATABASE__}.add_struct_field ADD COLUMN IF NOT EXISTS col.c DATE;
+
+# Added the new field 'c' to 'col'
+query
+select typeof(col) from my_datalake.default_${__DATABASE__}.add_struct_field limit 1;
+----
+STRUCT(a VARCHAR, b BOOLEAN, nested STRUCT(d DATE), c DATE)
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.add_struct_field VALUES (
+	{'a': 'hello world', 'b': NULL, 'c': '1934/5/21'::DATE, 'nested': {'d': '1982/2/12'::DATE}}, true
+)
+
+query
+select * from my_datalake.default_${__DATABASE__}.add_struct_field order by all;
+----
+("hello world",,"(1982-02-12)",1934-05-21)	t
+(test,f,"(2012-08-19)",)	f
+
+# ---------- Add primitive type to nested STRUCT ----------
+
+statement ok
+ALTER TABLE my_datalake.default_${__DATABASE__}.add_struct_field ADD COLUMN IF NOT EXISTS col.nested.prim VARCHAR;
+
+query
+select typeof(col) from my_datalake.default_${__DATABASE__}.add_struct_field limit 1;
+----
+STRUCT(a VARCHAR, b BOOLEAN, nested STRUCT(d DATE, prim VARCHAR), c DATE)
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.add_struct_field VALUES (
+	{
+		'a': 'hello world',
+		'b': NULL,
+		'c': '1934/5/21'::DATE,
+		'nested': {
+			'd': '1982/2/12'::DATE,
+			'prim': 'this is a long string'
+		}
+	},
+	true
+);
+
+query
+select * from my_datalake.default_${__DATABASE__}.add_struct_field order by all;
+----
+("hello world",,"(1982-02-12,""this is a long string"")",1934-05-21)	t
+("hello world",,"(1982-02-12,)",1934-05-21)	t
+(test,f,"(2012-08-19,)",)	f
+
+# ---------- Add STRUCT type to STRUCT ----------
+
+statement ok
+ALTER TABLE my_datalake.default_${__DATABASE__}.add_struct_field ADD COLUMN IF NOT EXISTS col.another_struct STRUCT(
+	col STRUCT(
+		inception BOOLEAN
+	)
+);
+
+query
+select typeof(col) from my_datalake.default_${__DATABASE__}.add_struct_field limit 1;
+----
+STRUCT(a VARCHAR, b BOOLEAN, nested STRUCT(d DATE, prim VARCHAR), c DATE, another_struct STRUCT(col STRUCT(inception BOOLEAN)))
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.add_struct_field VALUES (
+	{
+		'a': 'hello world',
+		'b': NULL,
+		'another_struct': {
+			'col': {
+				'inception': true
+			}
+		},
+		'c': '1934/5/21'::DATE,
+		'nested': {
+			'd': '1982/2/12'::DATE,
+			'prim': 'test test test'
+		}
+	},
+	true
+);
+
+query
+select * from my_datalake.default_${__DATABASE__}.add_struct_field order by all;
+----
+("hello world",,"(1982-02-12,""test test test"")",1934-05-21,"(""(t)"")")	t
+("hello world",,"(1982-02-12,""this is a long string"")",1934-05-21,)	t
+("hello world",,"(1982-02-12,)",1934-05-21,)	t
+(test,f,"(2012-08-19,)",,)	f

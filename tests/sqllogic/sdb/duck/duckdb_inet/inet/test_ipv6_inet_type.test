@@ -1,0 +1,8 @@
+# description: Test IPv6 inet type
+
+# IPv4 notation: deprecated (but supported) IPv4 compatible IPv6 Address
+query
+SELECT '::192.0.2.128/96'::INET::TEXT, '::c000:280/96'::INET::TEXT;
+----
+text	text
+::192.0.2.128/96	::192.0.2.128/96

@@ -25,12 +25,13 @@
 #include <absl/algorithm/container.h>
 
 #include <iterator>
+#include <memory>
 #include <span>
 #include <vector>
 
 #include "iresearch/analysis/token_attributes.hpp"
-#include "iresearch/index/index_reader.hpp"
 #include "iresearch/index/iterators.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/multiterm_collector.hpp"
 #include "iresearch/search/detail/term_iterator.hpp"
 #include "iresearch/search/filters/all_filter.hpp"
@@ -121,23 +122,23 @@ void ByPrefixesFilterOptions::SetPrefixes(std::vector<bstring> prefixes) {
   _prefixes = std::move(prefixes);
 }
 
-QueryBuilder::ptr ByPrefix::PrepareSegment(const SubReader& segment,
+QueryBuilder::ptr ByPrefix::PrepareSegment(const SegmentView& segment,
                                            const PrepareContext& ctx) const {
   auto sub_ctx = ctx;
   sub_ctx.boost *= GetBoost();
-  return PrepareSegment(segment, sub_ctx, segment.field(field_id(), dict()),
+  return PrepareSegment(segment, sub_ctx, segment.Field(field_id(), dict()),
                         options());
 }
 
-QueryBuilder::ptr ByPrefix::PrepareSegment(const SubReader& segment,
+QueryBuilder::ptr ByPrefix::PrepareSegment(const SegmentView& segment,
                                            const PrepareContext& ctx,
                                            const TermReader* reader,
                                            const ByPrefixOptions& options) {
   if (!reader) {
     return QueryBuilder::Empty();
   }
-  auto query = memory::make_tracked<MultiTermQuery>(
-    ctx.memory, segment, ctx.memory, ctx.boost, options.merge);
+  auto query =
+    std::make_unique<MultiTermQuery>(segment, ctx.boost, options.merge);
   MultiTermVisitor mtv{ctx, query->State(), *reader};
   ByPrefixIterator terms{*reader, options.term};
   if (!terms.next()) {
@@ -153,7 +154,7 @@ PrepareCollector::ptr ByPrefix::MakeCollectorImpl(const Scorer* scorer,
   return MakeMultiTermCollector(scorer, stats, threads);
 }
 
-void ByPrefix::visit(const SubReader& segment, const TermReader& reader,
+void ByPrefix::visit(const SegmentView& segment, const TermReader& reader,
                      const ByPrefixOptions& options, FilterVisitor& visitor) {
   ByPrefixIterator terms{reader, options.term};
   if (!terms.next()) {
@@ -169,20 +170,19 @@ TermPredicate::ptr ByPrefix::CompileTermPredicate() const {
 
 TermIterator::ptr ByPrefix::CompileTermIterator(
   const TermReader& reader) const {
-  return memory::make_managed<ByPrefixIterator>(reader, options().term);
+  return std::make_unique<ByPrefixIterator>(reader, options().term);
 }
 
-QueryBuilder::ptr ByPrefixes::PrepareSegment(const SubReader& segment,
+QueryBuilder::ptr ByPrefixes::PrepareSegment(const SegmentView& segment,
                                              const PrepareContext& ctx) const {
-  const auto* reader = segment.field(field_id(), dict());
+  const auto* reader = segment.Field(field_id(), dict());
   if (!reader) {
     return QueryBuilder::Empty();
   }
   auto sub_ctx = ctx;
   sub_ctx.boost *= GetBoost();
-  auto query = memory::make_tracked<MultiTermQuery>(
-    sub_ctx.memory, segment, sub_ctx.memory, sub_ctx.boost,
-    ScoreMergeType::Max);
+  auto query = std::make_unique<MultiTermQuery>(segment, sub_ctx.boost,
+                                                ScoreMergeType::Max);
   MultiTermVisitor mtv{sub_ctx, query->State(), *reader};
   ByPrefixesIterator terms{*reader, options().Prefixes()};
   if (!terms.next()) {
@@ -204,7 +204,7 @@ TermPredicate::ptr ByPrefixes::CompileTermPredicate() const {
 
 TermIterator::ptr ByPrefixes::CompileTermIterator(
   const TermReader& reader) const {
-  return memory::make_managed<ByPrefixesIterator>(reader, options().Prefixes());
+  return std::make_unique<ByPrefixesIterator>(reader, options().Prefixes());
 }
 
 }  // namespace irs

@@ -1,0 +1,39 @@
+show-column-names false
+
+# description: DISTINCT over a GROUP BY whose group was compressed: the bucket rewrite of an integer division must read statistics of the compressed type
+
+statement ok
+CREATE TABLE t1(col0 INTEGER);
+
+statement ok
+INSERT INTO t1 VALUES (51), (85);
+
+query
+SELECT DISTINCT col0 // 42 FROM t1 GROUP BY col0 ORDER BY 1
+----
+1
+2
+
+query
+SELECT DISTINCT col0 // 42 FROM t1 GROUP BY col0, col0 ORDER BY 1
+----
+1
+2
+
+statement ok
+CREATE TABLE t8(col0 BIGINT);
+
+statement ok
+INSERT INTO t8 VALUES (51), (85);
+
+query
+SELECT DISTINCT col0 // 42 FROM t8 GROUP BY col0 ORDER BY 1
+----
+1
+2
+
+query
+SELECT DISTINCT round(col0 / 42) FROM t1 GROUP BY col0 ORDER BY 1
+----
+1
+2

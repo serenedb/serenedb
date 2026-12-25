@@ -20,9 +20,9 @@
 
 #pragma once
 
-#include <duckdb.hpp>
-#include <duckdb/common/enums/row_id_handling.hpp>
-#include <duckdb/execution/physical_operator.hpp>
+#include <iresearch/common/enums/row_id_handling.hpp>
+#include <iresearch/duckdb.hpp>
+#include <iresearch/execution/physical_operator.hpp>
 #include <memory>
 #include <string>
 #include <vector>
@@ -40,11 +40,10 @@ class SereneDBSearchDelete final : public duckdb::PhysicalOperator {
   // Otherwise the operator reports the row count and `types` is one BIGINT.
   SereneDBSearchDelete(
     duckdb::PhysicalPlan& plan, const catalog::SearchTableEntry& table,
-    duckdb::vector<duckdb::unique_ptr<duckdb::Expression>> expressions,
-    duckdb::vector<duckdb::LogicalType> types,
-    duckdb::idx_t estimated_cardinality, bool return_chunk,
-    duckdb::vector<duckdb::idx_t> return_columns,
-    const duckdb::vector<duckdb::column_t>& returning_virtual_columns,
+    std::vector<std::unique_ptr<duckdb::Expression>> expressions,
+    std::vector<duckdb::LogicalType> types, duckdb::idx_t estimated_cardinality,
+    bool return_chunk, std::vector<duckdb::idx_t> return_columns,
+    const std::vector<duckdb::column_t>& returning_virtual_columns,
     duckdb::RowIdHandling row_id_handling);
 
   std::string GetName() const final;
@@ -52,9 +51,9 @@ class SereneDBSearchDelete final : public duckdb::PhysicalOperator {
 
   bool IsSink() const final { return true; }
   bool ParallelSink() const final { return true; }
-  duckdb::unique_ptr<duckdb::GlobalSinkState> GetGlobalSinkState(
+  std::unique_ptr<duckdb::GlobalSinkState> GetGlobalSinkState(
     duckdb::ClientContext& context) const final;
-  duckdb::unique_ptr<duckdb::LocalSinkState> GetLocalSinkState(
+  std::unique_ptr<duckdb::LocalSinkState> GetLocalSinkState(
     duckdb::ExecutionContext& context) const final;
   duckdb::SinkResultType Sink(duckdb::ExecutionContext& context,
                               duckdb::DataChunk& chunk,
@@ -68,7 +67,7 @@ class SereneDBSearchDelete final : public duckdb::PhysicalOperator {
     duckdb::OperatorSinkFinalizeInput& input) const final;
 
   bool IsSource() const final { return true; }
-  duckdb::unique_ptr<duckdb::GlobalSourceState> GetGlobalSourceState(
+  std::unique_ptr<duckdb::GlobalSourceState> GetGlobalSourceState(
     duckdb::ClientContext& context) const final;
   duckdb::SourceResultType GetDataInternal(
     duckdb::ExecutionContext& context, duckdb::DataChunk& chunk,
@@ -78,7 +77,7 @@ class SereneDBSearchDelete final : public duckdb::PhysicalOperator {
   duckdb::optional_ptr<const catalog::SearchTableEntry> _table;
   primary_key::PKColumn _rowid;
   bool _return_chunk = false;
-  duckdb::vector<duckdb::idx_t> _return_columns;
+  std::vector<duckdb::idx_t> _return_columns;
   duckdb::RowIdHandling _row_id_handling;
 };
 

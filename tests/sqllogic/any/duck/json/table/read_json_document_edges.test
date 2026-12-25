@@ -1,0 +1,52 @@
+show-column-names false
+
+control substitution on
+
+# description: read_json: a file that is not UTF-8, a root value strict JSON refuses, and arrays one after another at the root
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+COPY (SELECT from_hex('7B2261223A2022636166E9227D')::BLOB) TO '${__TEST_DIR__}/latin1.json' (FORMAT BLOB);
+
+onlyif duckdb
+statement error
+SELECT * FROM read_json_objects('${__TEST_DIR__}/latin1.json');
+----
+Invalid Input Error: Malformed JSON in file "<slt:ignore>/latin1.json", at byte 11 in record/value 2: invalid UTF-8 encoding in string.
+
+
+# DUCKDB_ERROR: Invalid Input Error: Malformed JSON in file "<slt:ignore>/latin1.json", at byte 11 in record/value 2: invalid UTF-8 encoding in string.
+skipif duckdb
+statement error
+SELECT * FROM read_json_objects('${__TEST_DIR__}/latin1.json');
+
+
+statement ok
+COPY (SELECT '+1' AS line) TO '${__TEST_DIR__}/plus.ndjson' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '');
+
+onlyif duckdb
+statement error
+SELECT * FROM read_ndjson_objects('${__TEST_DIR__}/plus.ndjson', strict := true);
+----
+Binder Error: Invalid named parameter "strict" for function read_ndjson_objects
+
+<slt:ignore>
+
+
+# DUCKDB_ERROR: Binder Error: Invalid named parameter "strict" for function read_ndjson_objects\n\n<slt:ignore>
+skipif duckdb
+statement error
+SELECT * FROM read_ndjson_objects('${__TEST_DIR__}/plus.ndjson', strict := true);
+
+
+statement ok
+COPY (SELECT line FROM (VALUES (1, '['), (2, '1'), (3, ']'), (4, '[2]')) t(i, line) ORDER BY i) TO '${__TEST_DIR__}/two_arrays.json' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '');
+
+query rowsort
+SELECT json FROM read_json('${__TEST_DIR__}/two_arrays.json', records := false, columns := {json: 'JSON'});
+----
+[1]
+[2]

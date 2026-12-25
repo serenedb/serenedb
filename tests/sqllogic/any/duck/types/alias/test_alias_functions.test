@@ -1,0 +1,11 @@
+show-column-names false
+
+# description: Verify that types created through CREATE TYPE inherit function compatibility
+
+statement ok
+CREATE TYPE str_alias as VARCHAR;
+
+query
+SELECT upper('hello'::str_alias)
+----
+HELLO

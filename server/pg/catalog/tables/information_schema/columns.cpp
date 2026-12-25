@@ -22,19 +22,19 @@
 
 #include <absl/strings/str_cat.h>
 
-#include <duckdb/catalog/catalog_entry/table_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry/view_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/view_catalog_entry.hpp>
+#include <iresearch/pg/types/mapping.hpp>
 #include <iresearch/utils/static_strings.hpp>
 #include <ranges>
 
-#include "auth/role_closure.h"
 #include "pg/catalog/builtin/builtin.h"
 #include "pg/catalog/functions/pg_catalog/format_type.h"
 #include "pg/catalog/functions/pg_catalog/regproc.h"
 #include "pg/catalog/tables/tables.h"
 #include "pg/catalog/utils/lookup.h"
+#include "pg/catalog/utils/types.h"
 #include "pg/sql_utils.h"
-#include "pg/types/mapping.h"
 
 namespace sdb::pg {
 namespace {
@@ -44,14 +44,10 @@ constexpr SystemIndex kIndexes[] = {
   {kInfoColumnsSql["table_schema"], SystemLookup::Namespace},
 };
 
-constexpr auto kAnyColumnPrivilege =
-  duckdb::AclMode::Select | duckdb::AclMode::Insert | duckdb::AclMode::Update |
-  duckdb::AclMode::References;
-
 struct ColumnTypeInfo {
   ColumnType described;
-  const BuiltinType* builtin;
-  const BuiltinType* base;
+  const irs::pg::BuiltinType* builtin;
+  const irs::pg::BuiltinType* base;
   const BuiltinCollation* collation;
   duckdb::optional_ptr<duckdb::CatalogEntry> entry;
   bool array;
@@ -77,13 +73,17 @@ struct InfoColumn {
       return *info;
     }
     const auto described = DescribeColumn(type, system);
-    const auto* builtin =
-      described.oid < kMaxSystem ? FindBuiltinType(described.oid) : nullptr;
+    const auto* builtin = described.oid < irs::pg::kMaxSystem
+                            ? FindBuiltinType(described.oid)
+                            : nullptr;
     if (!builtin) {
       auto entry = scan.FindById(described.oid);
       const auto array = !entry;
       if (array) {
-        entry = scan.FindById(TypeElementOid(described.oid));
+        entry = scan.FindById(irs::pg::TypeElementOid(described.oid));
+      }
+      if (entry && !scan.Shows(*entry)) {
+        entry = nullptr;
       }
       return info.emplace(
         ColumnTypeInfo{.described = described, .entry = entry, .array = array});
@@ -139,10 +139,10 @@ constexpr std::tuple kTypeColumns{
     if (info.base->elem != 0 && info.base->len == -1) {
       return std::string_view{"ARRAY"};
     }
-    if (info.base->nsp != kPgCatalogSchema) {
+    if (info.base->nsp != irs::pg::kPgCatalogSchema) {
       return std::string_view{"USER-DEFINED"};
     }
-    if (const auto name = SqlTypeName(info.base->oid); !name.empty()) {
+    if (const auto name = irs::pg::SqlTypeName(info.base->oid); !name.empty()) {
       return name;
     }
     if (RequiresQuotes(info.base->name)) {
@@ -153,7 +153,7 @@ constexpr std::tuple kTypeColumns{
   Col<"udt_schema">([](const auto& row) -> std::optional<std::string_view> {
     const auto& info = row.Info();
     if (info.builtin) {
-      return FindSystemObject(kSystemNamespaces, info.base->nsp)->name;
+      return FindSystemObject(irs::pg::kSystemNamespaces, info.base->nsp)->name;
     }
     if (!info.entry) {
       return std::nullopt;
@@ -179,11 +179,12 @@ constexpr std::tuple kTypeColumns{
   }),
   Col<"domain_schema">([](const auto& row) {
     const auto& info = row.Info();
-    return IsDomain(info) ? std::optional<std::string_view>{FindSystemObject(
-                                                              kSystemNamespaces,
-                                                              info.builtin->nsp)
-                                                              ->name}
-                          : std::nullopt;
+    return IsDomain(info)
+             ? std::optional<std::string_view>{FindSystemObject(
+                                                 irs::pg::kSystemNamespaces,
+                                                 info.builtin->nsp)
+                                                 ->name}
+             : std::nullopt;
   }),
   Col<"domain_name">([](const auto& row) {
     const auto& info = row.Info();
@@ -254,14 +255,13 @@ class InfoColumns final : public SystemTableScan<kInfoColumnsSql> {
     Col<"is_generated">([](const auto&) { return std::string_view{"NEVER"}; }));
 
   void Row(const duckdb::TableCatalogEntry& table) {
-    const bool visible = Visible(table);
     const auto [schema, relation] = NameOf(Transaction(), table);
     const auto not_null =
       Reads<"is_nullable">() ? NotNullColumns(table) : std::vector<bool>{};
     const auto system = SystemColumns(table);
     for (const auto& column : table.GetColumns().Logical()) {
-      if (!visible && (_closure->HeldModes(column.Acl()) &
-                       kAnyColumnPrivilege) == duckdb::AclMode::NoRights) {
+      const auto index = column.Logical();
+      if (!ShowsColumn(table, {&index, 1})) {
         continue;
       }
       Emit<kTableColumn>(
@@ -281,7 +281,7 @@ class InfoColumns final : public SystemTableScan<kInfoColumnsSql> {
   }
 
   void Row(duckdb::ViewCatalogEntry& view) {
-    if (!Visible(view)) {
+    if (view.column_acls.empty() && !ShowsColumn(view, {})) {
       return;
     }
     const auto columns = ViewColumns(Context(), view);
@@ -290,6 +290,10 @@ class InfoColumns final : public SystemTableScan<kInfoColumnsSql> {
     }
     const auto [schema, relation] = NameOf(Transaction(), view);
     for (size_t i = 0; i < columns->types.size(); ++i) {
+      const duckdb::LogicalIndex index{i};
+      if (!ShowsColumn(view, {&index, 1})) {
+        continue;
+      }
       Emit<kViewColumn>({.scan = *this,
                          .database = _database,
                          .arrays = _arrays,
@@ -302,17 +306,8 @@ class InfoColumns final : public SystemTableScan<kInfoColumnsSql> {
   }
 
  private:
-  bool Visible(const duckdb::CatalogEntry& relation) const {
-    const auto& permissions = PrivilegePermissions(relation);
-    return permissions.owner == kInvalidOid ||
-           _closure->CanAny(duckdb::CatalogType::TABLE_ENTRY, permissions,
-                            kAnyColumnPrivilege);
-  }
-
   std::string_view _database = Database().GetName().GetIdentifierName();
   ArrayTypeNames _arrays{*this};
-  std::shared_ptr<const auth::RoleClosure> _closure =
-    auth::SessionClosure(Context());
 };
 
 }  // namespace

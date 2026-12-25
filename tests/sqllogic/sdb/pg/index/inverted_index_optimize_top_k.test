@@ -182,50 +182,24 @@ id
 # EXPLAIN: scan reports `TopK: <limit+offset>, optimized` -- the rewrite
 # engages and the scan caps at 4 rows; TOP_N drops the first 1.
 query
-EXPLAIN SELECT id FROM docs_topk_idx WHERE body @@ ts_phrase('fox') ORDER BY BM25(docs_topk_idx.tableoid) DESC LIMIT 3 OFFSET 1;
+EXPLAIN (FORMAT compact) SELECT id FROM docs_topk_idx WHERE body @@ ts_phrase('fox') ORDER BY BM25(docs_topk_idx.tableoid) DESC LIMIT 3 OFFSET 1;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ────────────╮
-│ Index: docs_topk_idx        │
-│ Lookup: search              │
-│ Index Filter:               │
-│ ╭─ Term ──────────────╮     │
-│ │ Field: body(string) │     │
-│ │ Value: fox          │     │
-│ ╰─────────────────────╯     │
-│ Score: bm25(k1=1.2, b=0.75) │
-│ Top: 3, offset 1, optimized │
-│ Projections: id             │
-│ ~1 row                      │
-╰─────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: docs_topk_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Top: 3, offset 1, optimized; Projections: id
+  Index Filter:
+    Term {Field: body(string); Value: fox}
 
 
 # Multi-key ORDER BY + OFFSET: rewrite bails (tied-tiebreak unsafe), no
 # `TopK:` line. TOP_N handles both ordering and slicing.
 query
-EXPLAIN SELECT id FROM docs_topk_idx WHERE body @@ ts_phrase('fox') ORDER BY BM25(docs_topk_idx.tableoid) DESC, id LIMIT 3 OFFSET 1;
+EXPLAIN (FORMAT compact) SELECT id FROM docs_topk_idx WHERE body @@ ts_phrase('fox') ORDER BY BM25(docs_topk_idx.tableoid) DESC, id LIMIT 3 OFFSET 1;
 ----
 QUERY PLAN
-╭─ TOP_N ──────────────────────────────────────────────────╮
-│ Top: 3                                                   │
-│ Offset: 1                                                │
-│ Order By: #1 DESC, id ASC                                │
-│ ~1 row                                                   │
-╰─────────────────────────────┬────────────────────────────╯
-╭─ IRESEARCH_SCAN ────────────┴────────────────────────────╮
-│ Index: docs_topk_idx                                     │
-│ Lookup: search                                           │
-│ Index Filter:                                            │
-│ ╭─ Term ──────────────╮                                  │
-│ │ Field: body(string) │                                  │
-│ │ Value: fox          │                                  │
-│ ╰─────────────────────╯                                  │
-│ Column Filter:                                           │
-│ optional: Dynamic Filter (sdb_inverted_index_score >= ?) │
-│ Score: bm25(k1=1.2, b=0.75)                              │
-│ Projections: id, sdb_inverted_index_score                │
-│ ~1 row                                                   │
-╰──────────────────────────────────────────────────────────╯
+TOP_N (est=1) Top: 3; Offset: 1; Order By: #1 DESC, id ASC
+  IRESEARCH_SCAN (est=1) Index: docs_topk_idx; Lookup: search; Column Filter: optional: Dynamic Filter (sdb_inverted_index_score >= ?); Score: bm25(k1=1.2, b=0.75); Projections: id, sdb_inverted_index_score
+    Index Filter:
+      Term {Field: body(string); Value: fox}
 
 
 # EXPLAIN: a scan that prunes with stored bounds reports `TopK: <k>, optimized`;
@@ -233,41 +207,21 @@ QUERY PLAN
 # top-K path so the marker is bundled into the same row instead of a separate one.
 
 query
-EXPLAIN SELECT id FROM docs_topk_idx WHERE body @@ ts_phrase('fox') ORDER BY BM25(docs_topk_idx.tableoid) DESC LIMIT 3;
+EXPLAIN (FORMAT compact) SELECT id FROM docs_topk_idx WHERE body @@ ts_phrase('fox') ORDER BY BM25(docs_topk_idx.tableoid) DESC LIMIT 3;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ────────────╮
-│ Index: docs_topk_idx        │
-│ Lookup: search              │
-│ Index Filter:               │
-│ ╭─ Term ──────────────╮     │
-│ │ Field: body(string) │     │
-│ │ Value: fox          │     │
-│ ╰─────────────────────╯     │
-│ Score: bm25(k1=1.2, b=0.75) │
-│ Top: 3, optimized           │
-│ Projections: id             │
-│ ~1 row                      │
-╰─────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: docs_topk_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Top: 3, optimized; Projections: id
+  Index Filter:
+    Term {Field: body(string); Value: fox}
 
 
 query
-EXPLAIN SELECT id FROM docs_plain_idx WHERE body @@ ts_phrase('fox') ORDER BY BM25(docs_plain_idx.tableoid) DESC LIMIT 3;
+EXPLAIN (FORMAT compact) SELECT id FROM docs_plain_idx WHERE body @@ ts_phrase('fox') ORDER BY BM25(docs_plain_idx.tableoid) DESC LIMIT 3;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ────────────╮
-│ Index: docs_plain_idx       │
-│ Lookup: search              │
-│ Index Filter:               │
-│ ╭─ Term ──────────────╮     │
-│ │ Field: body(string) │     │
-│ │ Value: fox          │     │
-│ ╰─────────────────────╯     │
-│ Score: bm25(k1=1.2, b=0.75) │
-│ Top: 3                      │
-│ Projections: id             │
-│ ~1 row                      │
-╰─────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: docs_plain_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Top: 3; Projections: id
+  Index Filter:
+    Term {Field: body(string); Value: fox}
 
 
 # Omitting the option defaults to false.
@@ -446,54 +400,26 @@ id
 #    not the index has optimize_top_k set). Filtering still happens.
 
 query
-EXPLAIN SELECT id, BM25(docs_topk_idx.tableoid) AS s FROM docs_topk_idx WHERE body @@ ts_phrase('fox') ORDER BY s DESC;
+EXPLAIN (FORMAT compact) SELECT id, BM25(docs_topk_idx.tableoid) AS s FROM docs_topk_idx WHERE body @@ ts_phrase('fox') ORDER BY s DESC;
 ----
 QUERY PLAN
-╭─ ORDER_BY ─────────────────────────────╮
-│ Order By: #1 DESC                      │
-│ ~1 row                                 │
-╰────────────────────┬───────────────────╯
-╭─ IRESEARCH_SCAN ───┴───────────────────╮
-│ Index: docs_topk_idx                   │
-│ Lookup: search                         │
-│ Index Filter:                          │
-│ ╭─ Term ──────────────╮                │
-│ │ Field: body(string) │                │
-│ │ Value: fox          │                │
-│ ╰─────────────────────╯                │
-│ Score: bm25(k1=1.2, b=0.75)            │
-│ Projections: id,                       │
-│              sdb_inverted_index_score  │
-│ ~1 row                                 │
-╰────────────────────────────────────────╯
+ORDER_BY (est=1) Order By: #1 DESC
+  IRESEARCH_SCAN (est=1) Index: docs_topk_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Projections: id, sdb_inverted_index_score
+    Index Filter:
+      Term {Field: body(string); Value: fox}
 
 
 # 2. ASC ordering -> TryAttachScoreTopK doesn't fire (it only matches
 #    DESC). No `TopK` row, no `optimized` suffix.
 
 query
-EXPLAIN SELECT id FROM docs_topk_idx WHERE body @@ ts_phrase('fox') ORDER BY BM25(docs_topk_idx.tableoid) ASC LIMIT 3;
+EXPLAIN (FORMAT compact) SELECT id FROM docs_topk_idx WHERE body @@ ts_phrase('fox') ORDER BY BM25(docs_topk_idx.tableoid) ASC LIMIT 3;
 ----
 QUERY PLAN
-╭─ TOP_N ─────────────────────────────────────────────────╮
-│ Top: 3                                                  │
-│ Order By: #1 ASC                                        │
-│ ~1 row                                                  │
-╰────────────────────────────┬────────────────────────────╯
-╭─ IRESEARCH_SCAN ───────────┴────────────────────────────╮
-│ Index: docs_topk_idx                                    │
-│ Lookup: search                                          │
-│ Index Filter:                                           │
-│ ╭─ Term ──────────────╮                                 │
-│ │ Field: body(string) │                                 │
-│ │ Value: fox          │                                 │
-│ ╰─────────────────────╯                                 │
-│ Column Filter:                                          │
-│ optional: Dynamic Filter (sdb_inverted_index_score < ?) │
-│ Score: bm25(k1=1.2, b=0.75)                             │
-│ Projections: id, sdb_inverted_index_score               │
-│ ~1 row                                                  │
-╰─────────────────────────────────────────────────────────╯
+TOP_N (est=1) Top: 3; Order By: #1 ASC
+  IRESEARCH_SCAN (est=1) Index: docs_topk_idx; Lookup: search; Column Filter: optional: Dynamic Filter (sdb_inverted_index_score < ?); Score: bm25(k1=1.2, b=0.75); Projections: id, sdb_inverted_index_score
+    Index Filter:
+      Term {Field: body(string); Value: fox}
 
 
 # ---------------------------------------------------------------------------
@@ -522,22 +448,12 @@ CREATE INDEX docs_tfidf_idx ON docs_tfidf
 
 
 query
-EXPLAIN SELECT id FROM docs_tfidf_idx WHERE body @@ ts_phrase('fox') ORDER BY TFIDF(docs_tfidf_idx.tableoid) DESC LIMIT 2;
+EXPLAIN (FORMAT compact) SELECT id FROM docs_tfidf_idx WHERE body @@ ts_phrase('fox') ORDER BY TFIDF(docs_tfidf_idx.tableoid) DESC LIMIT 2;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───────────────╮
-│ Index: docs_tfidf_idx          │
-│ Lookup: search                 │
-│ Index Filter:                  │
-│ ╭─ Term ──────────────╮        │
-│ │ Field: body(string) │        │
-│ │ Value: fox          │        │
-│ ╰─────────────────────╯        │
-│ Score: tfidf(with_norms=false) │
-│ Top: 2, optimized              │
-│ Projections: id                │
-│ ~1 row                         │
-╰────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: docs_tfidf_idx; Lookup: search; Score: tfidf(with_norms=false); Top: 2, optimized; Projections: id
+  Index Filter:
+    Term {Field: body(string); Value: fox}
 
 
 # bm25 with explicit non-default args -- both `optimize_top_k` and the
@@ -561,44 +477,24 @@ CREATE INDEX docs_bm25_args_idx ON docs_bm25_args
 
 
 query
-EXPLAIN SELECT id FROM docs_bm25_args_idx WHERE body @@ ts_phrase('fox') ORDER BY BM25(docs_bm25_args_idx.tableoid, 1.5, 0.8) DESC LIMIT 2;
+EXPLAIN (FORMAT compact) SELECT id FROM docs_bm25_args_idx WHERE body @@ ts_phrase('fox') ORDER BY BM25(docs_bm25_args_idx.tableoid, 1.5, 0.8) DESC LIMIT 2;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───────────╮
-│ Index: docs_bm25_args_idx  │
-│ Lookup: search             │
-│ Index Filter:              │
-│ ╭─ Term ──────────────╮    │
-│ │ Field: body(string) │    │
-│ │ Value: fox          │    │
-│ ╰─────────────────────╯    │
-│ Score: bm25(k1=1.5, b=0.8) │
-│ Top: 2, optimized          │
-│ Projections: id            │
-│ ~1 row                     │
-╰────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: docs_bm25_args_idx; Lookup: search; Score: bm25(k1=1.5, b=0.8); Top: 2, optimized; Projections: id
+  Index Filter:
+    Term {Field: body(string); Value: fox}
 
 
 # Mismatched scorer -- index says BM25, query orders by TFIDF. Stored bounds
 # unused (no `, optimized` suffix). Top-K still pulls up; results are correct.
 
 query
-EXPLAIN SELECT id FROM docs_bm25_args_idx WHERE body @@ ts_phrase('fox') ORDER BY TFIDF(docs_bm25_args_idx.tableoid) DESC LIMIT 2;
+EXPLAIN (FORMAT compact) SELECT id FROM docs_bm25_args_idx WHERE body @@ ts_phrase('fox') ORDER BY TFIDF(docs_bm25_args_idx.tableoid) DESC LIMIT 2;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───────────────╮
-│ Index: docs_bm25_args_idx      │
-│ Lookup: search                 │
-│ Index Filter:                  │
-│ ╭─ Term ──────────────╮        │
-│ │ Field: body(string) │        │
-│ │ Value: fox          │        │
-│ ╰─────────────────────╯        │
-│ Score: tfidf(with_norms=false) │
-│ Top: 2                         │
-│ Projections: id                │
-│ ~1 row                         │
-╰────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: docs_bm25_args_idx; Lookup: search; Score: tfidf(with_norms=false); Top: 2; Projections: id
+  Index Filter:
+    Term {Field: body(string); Value: fox}
 
 
 # ---------------------------------------------------------------------------
@@ -694,22 +590,12 @@ scores
 
 
 query
-EXPLAIN SELECT id FROM docs_unbounded_idx WHERE body @@ ts_like('do%') ORDER BY BM25(docs_unbounded_idx.tableoid) DESC LIMIT 7;
+EXPLAIN (FORMAT compact) SELECT id FROM docs_unbounded_idx WHERE body @@ ts_like('do%') ORDER BY BM25(docs_unbounded_idx.tableoid) DESC LIMIT 7;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ────────────╮
-│ Index: docs_unbounded_idx   │
-│ Lookup: search              │
-│ Index Filter:               │
-│ ╭─ Starts With ───────╮     │
-│ │ Field: body(string) │     │
-│ │ Prefix: do          │     │
-│ ╰─────────────────────╯     │
-│ Score: bm25(k1=1.2, b=0.75) │
-│ Top: 7                      │
-│ Projections: id             │
-│ ~60 rows                    │
-╰─────────────────────────────╯
+IRESEARCH_SCAN (est=60) Index: docs_unbounded_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Top: 7; Projections: id
+  Index Filter:
+    Starts With {Field: body(string); Prefix: do}
 
 
 query
@@ -740,22 +626,12 @@ CREATE INDEX docs_mismatched_idx ON docs_mismatched
 
 
 query
-EXPLAIN SELECT id FROM docs_mismatched_idx WHERE body @@ ts_phrase('red fox') ORDER BY BM25(docs_mismatched_idx.tableoid, 1.2, 0.3) DESC LIMIT 5;
+EXPLAIN (FORMAT compact) SELECT id FROM docs_mismatched_idx WHERE body @@ ts_phrase('red fox') ORDER BY BM25(docs_mismatched_idx.tableoid, 1.2, 0.3) DESC LIMIT 5;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ────────────────────────────╮
-│ Index: docs_mismatched_idx                  │
-│ Lookup: search                              │
-│ Index Filter:                               │
-│ ╭─ Phrase ────────────────────────────────╮ │
-│ │ Field: body(string)                     │ │
-│ │ Parts: Term:red(0, 0); Term:fox(1, 1);  │ │
-│ ╰─────────────────────────────────────────╯ │
-│ Score: bm25(k1=1.2, b=0.3)                  │
-│ Top: 5                                      │
-│ Projections: id                             │
-│ ~60 rows                                    │
-╰─────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=60) Index: docs_mismatched_idx; Lookup: search; Score: bm25(k1=1.2, b=0.3); Top: 5; Projections: id
+  Index Filter:
+    Phrase {Field: body(string); Parts: "Term:red(0, 0); Term:fox(1, 1);"}
 
 
 query

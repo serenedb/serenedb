@@ -4,7 +4,7 @@ control substitution on
 # together within a second, and the counts below are what prove where the rows
 # went.
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
-SET GLOBAL checkpoint_threshold = '1MB';
+RESET sdb_faults;
 
 statement ok
 CREATE TABLE wbuf(a INTEGER, b TEXT)
@@ -309,10 +309,6 @@ SET threads = 1;
 
 connection small_after
 statement ok
-SET GLOBAL checkpoint_threshold = '1MB';
-
-connection small_after
-statement ok
 SET sdb_faults = 'crash_after_commit';
 
 connection small_after
@@ -348,10 +344,6 @@ VACUUM (FLUSH_TABLE) wbuf;
 connection after_commit
 statement ok
 SET threads = 1;
-
-connection after_commit
-statement ok
-SET GLOBAL checkpoint_threshold = '1MB';
 
 connection after_commit
 statement ok

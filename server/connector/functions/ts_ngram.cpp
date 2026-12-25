@@ -18,8 +18,8 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <duckdb/planner/expression/bound_cast_expression.hpp>
 #include <iresearch/analysis/token_sinks.hpp>
+#include <iresearch/planner/expression/bound_cast_expression.hpp>
 #include <iresearch/search/filters/ngram_similarity_filter.hpp>
 #include <iresearch/search/queries/ngram_similarity_query.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
@@ -92,7 +92,7 @@ void FromNGram(BoolTarget filter, const FilterContext& ctx,
   auto& ngrams = ngram.mutable_options()->ngrams;
   ngrams.reserve(tokens.terms().size());
   for (const auto& t : tokens.terms()) {
-    ngrams.emplace_back(irs::AsBytesView(t));
+    ngrams.emplace_back(t.AsBytesView());
   }
 }
 

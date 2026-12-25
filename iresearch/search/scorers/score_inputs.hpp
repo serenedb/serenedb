@@ -23,8 +23,8 @@
 #include <cstdint>
 
 #include "iresearch/analysis/token_attributes.hpp"
-#include "iresearch/index/index_reader.hpp"
 #include "iresearch/index/norm.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/column_collector.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
 
@@ -39,8 +39,7 @@ inline const uint32_t* FieldNormsOf(const ScoreContext& ctx) {
   if (const auto* attr = irs::get<Norm>(ctx.doc_attrs)) {
     return &attr->value;
   }
-  return ctx.fetcher.AddNorms(ctx.field.norm,
-                              ctx.segment.norms(ctx.field.norm));
+  return ctx.fetcher.AddNorms(ctx.segment, ctx.field.norm);
 }
 
 inline const uint32_t* NormsOf(const ScoreContext& ctx) {

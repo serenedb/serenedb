@@ -1,0 +1,191 @@
+show-column-names false
+
+# Should be able to cast to varchar
+query
+SELECT array_value(1, 2, 3)::VARCHAR
+----
+[1, 2, 3]
+
+# Should be able to cast to list
+query
+SELECT array_value(1, 2, 3)::INT[]
+----
+{1,2,3}
+
+# Should be able to implicitly cast to list
+query
+SELECT list_extract(array_value(1, 2, 3), 2)
+----
+2
+
+# Should be able to implicitly cast to list with unnest
+query rowsort
+SELECT * FROM UNNEST(array_value(1, 2, 3))
+----
+1
+2
+3
+
+# Should be able to cast to list with unnest
+query rowsort
+SELECT unnest(array_value(1, 2, 3)::INT[])
+----
+1
+2
+3
+
+# Should be able to cast if the elements are castable
+query
+SELECT array_value('1.0', '2.0', '3.0')::DOUBLE[3]
+----
+{1,2,3}
+
+# Should not be able to cast arrays of different lengths
+statement error Cannot cast array of size 3 to array of size 2
+SELECT array_value(1, 2, 3)::INT[2]
+
+# Should not be able to cast arrays of different lengths
+statement error Cannot cast array of size 3 to array of size 4
+SELECT array_value(1, 2, 3)::INT[4]
+
+# Should be able to cast from list to array
+query
+SELECT [1,2,3]::INT[3]
+----
+{1,2,3}
+
+# Should be able to cast from list to array if child types are castable
+query
+SELECT ['1.0', '2.0', '3.0']::DOUBLE[3]
+----
+{1,2,3}
+
+# Should not be able to cast from list to array if child types are not castable
+statement error
+SELECT [1, 2, 3]::BLOB[3]
+----
+<slt:ignore>Unimplemented type for cast (INTEGER -> BLOB)<slt:ignore>
+
+
+# Should be able to cast from NULL
+query
+SELECT NULL::INT[3]
+----
+NULL
+
+# Should be able to cast from list if all elements have the same length
+query
+SELECT [[1, 2, 3], [4, 5, 6]]::INT[3][2]
+----
+{{1,2,3},{4,5,6}}
+
+# Should be able to null-cast from list
+query
+SELECT (NULL::INT[])::INT[3]
+----
+NULL
+
+query rowsort
+SELECT c::INT[3] FROM (VALUES ([1,2,3]), ([4,NULL,6]), (NULL), ([7,8,9])) as t(c);
+----
+NULL
+{1,2,3}
+{4,NULL,6}
+{7,8,9}
+
+# Should not be able to cast from list if all elements do not have the same length
+statement error Cannot cast list with length 3 to array with length 2
+SELECT [1,2,3]::INT[2]
+
+statement error Cannot cast list with length 4 to array with length 3
+SELECT [[1, 2, 3], [4, 5, 6, 7]]::INT[3][2]
+
+# Should be able to implict cast arrays if the elements are castable
+statement ok
+CREATE OR REPLACE TABLE t1 AS SELECT [1, 2, 3]::INT[3];
+
+statement ok
+CREATE OR REPLACE TABLE t2 AS SELECT ['4', '5', '6']::VARCHAR[3];
+
+statement ok
+INSERT INTO t2 SELECT * FROM t1;
+
+# Should be able to cast with nulls
+query
+SELECT ([1, NULL, 3]::INT[3])::VARCHAR[3]
+----
+{1,NULL,3}
+
+query
+SELECT (NULL::INT[3])::VARCHAR
+----
+NULL
+
+# Should not be able to cast if the elements are not castable
+statement error Could not convert string 'abc' to INT32
+SELECT (['2', 'abc', '3']::VARCHAR[3])::INT[]
+
+# Should not be able to cast to unrelated type
+statement error
+SELECT ([1,2,3]::INT[3])::INT;
+----
+<slt:ignore>Unimplemented type for cast (INTEGER[3] -> INTEGER)<slt:ignore>
+
+
+# Should not be able to cast to list if child types fail
+query
+SELECT TRY_CAST([42, 999, NULL, NULL, -42]::INT[5] AS TIMESTAMP WITH TIME ZONE[]);
+----
+{NULL,NULL,NULL,NULL,NULL}
+
+# Should be able to cast null arrays of different types
+query
+select (NULL::INT[3])::VARCHAR[3];
+----
+NULL
+
+# Should be able to cast from varchar
+query
+SELECT '[1, 2, 3]'::INTEGER[3]
+----
+{1,2,3}
+
+# Handle wonky try-casts
+query
+SELECT TRY_CAST(l AS INTEGER[][3]) FROM VALUES (['foo']) as v(l);
+----
+NULL
+
+# The LIST->ARRAY cast must only look at the child entries the lists point at. A filter leaves the
+# list child intact, so a surviving row can point past array_size * row_count.
+statement ok
+CREATE TABLE list_child_offset AS
+    SELECT i, [(i * 3 + 1)::VARCHAR, (i * 3 + 2)::VARCHAR, (i * 3 + 3)::VARCHAR] AS l
+    FROM range(100) t(i);
+
+query
+SELECT i, l::INT[3] FROM list_child_offset WHERE i = 99
+----
+99	{298,299,300}
+
+query
+SELECT i, l::INT[3] FROM list_child_offset WHERE i IN (50, 99) ORDER BY i
+----
+50	{151,152,153}
+99	{298,299,300}
+
+# ... and entries that no surviving row points at must not raise a cast error
+statement ok
+CREATE TABLE unreferenced_bad_child AS
+    SELECT i, CASE WHEN i = 0 THEN ['1', '2', '3'] ELSE ['x', 'y', 'z'] END AS l
+    FROM range(100) t(i);
+
+query
+SELECT l::INT[3] FROM unreferenced_bad_child WHERE i = 0
+----
+{1,2,3}
+
+query
+SELECT TRY_CAST(l AS INT[3]) FROM unreferenced_bad_child WHERE i = 1
+----
+{NULL,NULL,NULL}

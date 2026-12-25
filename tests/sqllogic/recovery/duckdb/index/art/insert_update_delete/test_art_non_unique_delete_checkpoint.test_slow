@@ -1,0 +1,91 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test non-unique ART deletes while checkpointing exercises the TryDelete path
+
+statement ok
+CREATE DATABASE art_delete_checkpoint;
+
+statement ok
+CREATE OR REPLACE TABLE art_delete_checkpoint.t (
+	id BIGINT,
+	f BOOLEAN
+)
+
+statement ok
+INSERT INTO art_delete_checkpoint.t
+SELECT
+	i,
+	i % 2 = 0
+FROM range(0, 10000) tbl(i)
+
+statement ok
+CREATE INDEX i_f ON art_delete_checkpoint.t(f)
+
+statement ok
+CHECKPOINT art_delete_checkpoint
+
+concurrentloop threadid 0 3
+
+loop run 0 10
+
+onlyif threadid<2
+statement maybe .*
+DROP TABLE IF EXISTS art_delete_checkpoint._stage_${threadid}
+
+onlyif threadid<2
+statement maybe .*
+CREATE TABLE art_delete_checkpoint._stage_${threadid} AS
+SELECT * FROM art_delete_checkpoint.t WHERE 1=0
+
+onlyif threadid<2
+statement maybe .*
+INSERT INTO art_delete_checkpoint._stage_${threadid}
+WITH ids(id) AS (
+	SELECT 10000 - 4000 + (((${run} * 997 + x + ${threadid} * 251) % 4000)) AS id
+	FROM range(0, 500) tbl(x)
+	UNION ALL
+	SELECT (${threadid} + 1) * 100000000 + ${run} * 1000 + x AS id
+	FROM range(0, 500) tbl(x)
+)
+SELECT
+	id,
+	id % 2 = 0
+FROM ids
+ORDER BY hash(id + ${run} + ${threadid})
+
+onlyif threadid<2
+statement maybe .*
+BEGIN
+
+onlyif threadid<2
+statement maybe .*
+DELETE FROM art_delete_checkpoint.t
+WHERE id IN (SELECT id FROM art_delete_checkpoint._stage_${threadid})
+
+onlyif threadid<2
+statement maybe .*
+INSERT INTO art_delete_checkpoint.t
+SELECT * FROM art_delete_checkpoint._stage_${threadid}
+
+onlyif threadid<2
+statement maybe .*
+COMMIT
+
+onlyif threadid<2
+statement maybe .*
+ROLLBACK
+
+endloop
+
+endloop
+
+query
+SELECT COUNT(*) >= 10000 FROM art_delete_checkpoint.t
+----
+t
+
+statement ok
+DROP DATABASE art_delete_checkpoint;

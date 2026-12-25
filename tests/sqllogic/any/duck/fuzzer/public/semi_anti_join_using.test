@@ -1,0 +1,18 @@
+show-column-names false
+
+# description: Test semi/anti join in combination with USING columns
+
+statement ok
+CREATE TABLE v00 (c01 INT);
+
+statement ok
+INSERT INTO v00 VALUES (42);
+
+query
+SELECT c01 FROM ( v00 AS ta03 SEMI JOIN ( v00 AS ta04 JOIN v00 AS ta05 USING ( c01 ) ) ON 42 ) ;
+----
+42
+
+query
+SELECT c01 FROM ( v00 AS ta03 ANTI JOIN ( v00 AS ta04 JOIN v00 AS ta05 USING ( c01 ) ) ON 42 ) ;
+----

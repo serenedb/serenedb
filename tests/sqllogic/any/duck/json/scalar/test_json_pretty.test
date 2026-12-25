@@ -1,0 +1,41 @@
+show-column-names false
+
+# description: Test JSON pretty printer
+
+query
+SELECT json_pretty('[1,2,{"a":43,    "g":[true, true]}]') = '[
+    1,
+    2,
+    {
+        "a": 43,
+        "g": [
+            true,
+            true
+        ]
+    }
+]'
+----
+t
+
+query
+SELECT json_pretty(NULL)
+----
+NULL
+
+query
+SELECT json_pretty('null'::json);
+----
+null
+
+query
+SELECT json_pretty('[1,2,null,   {"a": null},  42]'::json) = '[
+    1,
+    2,
+    null,
+    {
+        "a": null
+    },
+    42
+]'
+----
+t

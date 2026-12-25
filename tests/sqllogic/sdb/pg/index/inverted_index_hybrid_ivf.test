@@ -271,102 +271,50 @@ pk	hybrid
 # the chosen text scorer, and the vector column is read from the index rather
 # than looked up in the table -- so both signals come out of a single scan.
 query
-EXPLAIN SELECT pk, IDF(docs_idx.tableoid)
+EXPLAIN (FORMAT compact) SELECT pk, IDF(docs_idx.tableoid)
                    - (va <-> [100,0,0]::FLOAT[3]) * 0.01 AS hybrid
 FROM docs_idx WHERE body @@ ts_any(['trail', 'gear'])
 ORDER BY hybrid DESC, pk;
 ----
 QUERY PLAN
-╭─ ORDER_BY ─────────────────────────────╮
-│ Order By: hybrid DESC, pk ASC          │
-│ ~1 row                                 │
-╰────────────────────┬───────────────────╯
-╭─ PROJECTION ───────┴───────────────────╮
-│ Projections: pk, hybrid                │
-│ ~1 row                                 │
-╰────────────────────┬───────────────────╯
-╭─ IRESEARCH_SCAN ───┴───────────────────╮
-│ Index: docs_idx                        │
-│ Lookup: search                         │
-│ Index Filter:                          │
-│ ╭─ Or ────────────────────╮            │
-│ ╰────────────┬────────────╯            │
-│ ╭─ Terms ────┴────────────╮            │
-│ │ Field: body(string)     │            │
-│ │ Values: 'gear', 'trail' │            │
-│ ╰─────────────────────────╯            │
-│ Score: idf()                           │
-│ Projections: pk, va,                   │
-│              sdb_inverted_index_score  │
-│ ~1 row                                 │
-╰────────────────────────────────────────╯
+ORDER_BY (est=1) Order By: hybrid DESC, pk ASC
+  PROJECTION (est=1) Projections: pk, hybrid
+    IRESEARCH_SCAN (est=1) Index: docs_idx; Lookup: search; Score: idf(); Projections: pk, va, sdb_inverted_index_score
+      Index Filter:
+        Or
+          Terms {Field: body(string); Values: 'gear', 'trail'}
 
 
 # Ordering by the vector alone, for contrast: the text side is a filter and
 # nothing asks for a text score.
 query
-EXPLAIN SELECT pk FROM docs_idx WHERE body @@ ts_any(['trail', 'gear'])
+EXPLAIN (FORMAT compact) SELECT pk FROM docs_idx WHERE body @@ ts_any(['trail', 'gear'])
 ORDER BY va <-> [100,0,0]::FLOAT[3];
 ----
 QUERY PLAN
-╭─ ORDER_BY ─────────────────────────────╮
-│ Order By: #1 ASC                       │
-│ ~1 row                                 │
-╰────────────────────┬───────────────────╯
-╭─ IRESEARCH_SCAN ───┴───────────────────╮
-│ Index: docs_idx                        │
-│ Lookup: search                         │
-│ Index Filter:                          │
-│ ╭─ Or ────────────────────╮            │
-│ ╰────────────┬────────────╯            │
-│ ╭─ Terms ────┴────────────╮            │
-│ │ Field: body(string)     │            │
-│ │ Values: 'gear', 'trail' │            │
-│ ╰─────────────────────────╯            │
-│ Score: l2_distance(va, FLOAT[3])       │
-│ Exact:                                 │
-│ brute force over the stored vectors    │
-│ Projections: pk,                       │
-│              sdb_inverted_index_score  │
-│ ~1 row                                 │
-╰────────────────────────────────────────╯
+ORDER_BY (est=1) Order By: #1 ASC
+  IRESEARCH_SCAN (est=1) Index: docs_idx; Lookup: search; Score: l2_distance(va, FLOAT[3]); Exact: brute force over the stored vectors; Projections: pk, sdb_inverted_index_score
+    Index Filter:
+      Or
+        Terms {Field: body(string); Values: 'gear', 'trail'}
 
 
 # And with the text side pinned to a constant, which is how "rank the text
 # matches by vector alone" reads in a plan.
 query
-EXPLAIN SELECT pk, BM25(docs_idx.tableoid)
+EXPLAIN (FORMAT compact) SELECT pk, BM25(docs_idx.tableoid)
                    - (va <-> [100,0,0]::FLOAT[3]) * 0.01 AS hybrid
 FROM docs_idx
 WHERE (body @@ ts_any(['trail', 'gear']))::score('constant(1)')::merge('max')
 ORDER BY hybrid DESC, pk;
 ----
 QUERY PLAN
-╭─ ORDER_BY ─────────────────────────────╮
-│ Order By: hybrid DESC, pk ASC          │
-│ ~1 row                                 │
-╰────────────────────┬───────────────────╯
-╭─ PROJECTION ───────┴───────────────────╮
-│ Projections: pk, hybrid                │
-│ ~1 row                                 │
-╰────────────────────┬───────────────────╯
-╭─ IRESEARCH_SCAN ───┴───────────────────╮
-│ Index: docs_idx                        │
-│ Lookup: search                         │
-│ Index Filter:                          │
-│ ╭─ Or ─────────────────────╮           │
-│ │ Merge: max               │           │
-│ │ Score: constant(value=1) │           │
-│ ╰─────────────┬────────────╯           │
-│ ╭─ Terms ─────┴────────────╮           │
-│ │ Field: body(string)      │           │
-│ │ Values: 'gear', 'trail'  │           │
-│ ╰──────────────────────────╯           │
-│ Score: bm25(k1=1.2, b=0.75)            │
-│ Projections: pk, va,                   │
-│              sdb_inverted_index_score  │
-│ ~1 row                                 │
-╰────────────────────────────────────────╯
+ORDER_BY (est=1) Order By: hybrid DESC, pk ASC
+  PROJECTION (est=1) Projections: pk, hybrid
+    IRESEARCH_SCAN (est=1) Index: docs_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Projections: pk, va, sdb_inverted_index_score
+      Index Filter:
+        Or {Merge: max; Score: constant(value=1)}
+          Terms {Field: body(string); Values: 'gear', 'trail'}
 
 
 # --- hybrid: text filter + vector ordering -----------------------------------

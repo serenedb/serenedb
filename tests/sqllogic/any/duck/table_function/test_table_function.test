@@ -1,0 +1,81 @@
+show-column-names false
+
+# description: Table functions
+
+statement ok
+CREATE TABLE integers(i INTEGER, j INTEGER);
+
+# SELECT * from table function
+onlyif duckdb
+query rowsort
+SELECT * FROM pragma_table_info('integers');
+----
+0	i	INTEGER	f	NULL	f
+1	j	INTEGER	f	NULL	f
+
+skipif duckdb
+query rowsort
+SELECT * FROM (SELECT column_index, column_name, data_type FROM sdb_columns() WHERE database_name = current_database() AND table_name = 'integers');
+----
+1	i	INTEGER
+2	j	INTEGER
+
+# project single column
+onlyif duckdb
+query rowsort
+SELECT name FROM pragma_table_info('integers');
+----
+i
+j
+
+skipif duckdb
+query rowsort
+SELECT column_name FROM sdb_columns() WHERE database_name = current_database() AND table_name = 'integers';
+----
+i
+j
+
+# project column that is not in function return
+onlyif duckdb
+statement error
+SELECT blablabla FROM pragma_table_info('integers');
+
+skipif duckdb
+statement error
+SELECT blablabla FROM sdb_columns();
+
+# join with table function
+statement ok
+CREATE TABLE join_table(name VARCHAR, value INTEGER);
+
+statement ok
+INSERT INTO join_table VALUES ('i', 33), ('j', 44)
+
+onlyif duckdb
+query
+SELECT a.name, cid, value FROM pragma_table_info('integers') AS a INNER JOIN join_table ON a.name=join_table.name ORDER BY a.name;
+----
+i	0	33
+j	1	44
+
+skipif duckdb
+query
+SELECT a.column_name, column_index, value FROM sdb_columns() AS a INNER JOIN join_table ON a.column_name=join_table.name WHERE a.database_name = current_database() AND a.table_name = 'integers' ORDER BY a.column_name;
+----
+i	1	33
+j	2	44
+
+# table function in subquery
+onlyif duckdb
+query rowsort
+SELECT cid, name FROM (SELECT * FROM pragma_table_info('integers')) AS a
+----
+0	i
+1	j
+
+skipif duckdb
+query rowsort
+SELECT column_index, column_name FROM (SELECT * FROM sdb_columns() WHERE database_name = current_database() AND table_name = 'integers') AS a
+----
+1	i
+2	j

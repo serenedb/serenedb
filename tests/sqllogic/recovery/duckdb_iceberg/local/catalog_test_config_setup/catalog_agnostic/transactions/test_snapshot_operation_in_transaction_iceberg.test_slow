@@ -1,0 +1,141 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: Test that snapshot operation type is correctly passed through transactions
+
+statement ok
+set enable_logging=true
+
+statement ok
+set logging_level='debug'
+
+# Create a fresh table
+statement ok
+DROP TABLE IF EXISTS my_datalake.default_${__DATABASE__}.test_txn_operation_type;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.test_txn_operation_type (id INTEGER, value VARCHAR);
+
+# Test INSERT in explicit transaction produces correct operation type (append)
+statement ok
+begin transaction;
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.test_txn_operation_type VALUES (1, 'a'), (2, 'b'), (3, 'c');
+
+statement ok
+commit;
+
+query
+select sequence_number, operation from iceberg_snapshots('my_datalake.default_${__DATABASE__}.test_txn_operation_type') order by sequence_number;
+----
+1	append
+
+# Test DELETE in explicit transaction produces correct operation type (delete)
+statement ok
+begin transaction;
+
+statement ok
+DELETE FROM my_datalake.default_${__DATABASE__}.test_txn_operation_type WHERE id = 2;
+
+statement ok
+commit;
+
+# Verify: one append and one delete
+query
+select sequence_number, operation from iceberg_snapshots('my_datalake.default_${__DATABASE__}.test_txn_operation_type') order by sequence_number;
+----
+1	append
+2	delete
+
+# Verify final state
+query
+select * from my_datalake.default_${__DATABASE__}.test_txn_operation_type order by id;
+----
+1	a
+3	c
+
+# Test UPDATE in explicit transaction produces correct operation type (overwrite)
+statement ok
+begin transaction;
+
+statement ok
+UPDATE my_datalake.default_${__DATABASE__}.test_txn_operation_type SET value = 'a_updated' WHERE id = 1;
+
+statement ok
+commit;
+
+# Verify: append, delete, overwrite
+query
+select sequence_number, operation from iceberg_snapshots('my_datalake.default_${__DATABASE__}.test_txn_operation_type') order by sequence_number;
+----
+1	append
+2	delete
+3	overwrite
+
+query
+select * from my_datalake.default_${__DATABASE__}.test_txn_operation_type order by id;
+----
+1	a_updated
+3	c
+
+# Test UPDATE rolled back in a transaction does NOT create a snapshot
+statement ok
+begin transaction;
+
+statement ok
+UPDATE my_datalake.default_${__DATABASE__}.test_txn_operation_type SET value = 'should_not_persist' WHERE id = 3;
+
+statement ok
+rollback;
+
+query
+select sequence_number, operation from iceberg_snapshots('my_datalake.default_${__DATABASE__}.test_txn_operation_type') order by sequence_number;
+----
+1	append
+2	delete
+3	overwrite
+
+query
+select * from my_datalake.default_${__DATABASE__}.test_txn_operation_type order by id;
+----
+1	a_updated
+3	c
+
+# Test multiple operations in a single transaction each produce their own snapshot with correct operation type
+statement ok
+begin transaction;
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.test_txn_operation_type VALUES (4, 'd'), (5, 'e');
+
+statement ok
+UPDATE my_datalake.default_${__DATABASE__}.test_txn_operation_type SET value = 'd_v2' WHERE id = 4;
+
+statement ok
+DELETE FROM my_datalake.default_${__DATABASE__}.test_txn_operation_type WHERE id = 5;
+
+statement ok
+commit;
+
+# Three new snapshots should have been added: append, overwrite, delete
+query
+select sequence_number, operation from iceberg_snapshots('my_datalake.default_${__DATABASE__}.test_txn_operation_type') order by sequence_number;
+----
+1	append
+2	delete
+3	overwrite
+4	append
+5	overwrite
+6	delete

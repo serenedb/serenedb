@@ -1,0 +1,69 @@
+# description: a transaction's buffered INSERT rows survive their block being evicted to a temporary file, reloaded by the next INSERT, evicted again and read back
+
+control substitution on
+
+statement ok
+SET temp_directory = '${__TEST_DIR__}/ibrsr_spill';
+
+statement ok
+SET threads = 2;
+
+statement ok
+SET memory_limit = '8MB';
+
+statement ok
+CREATE TABLE ibrsr_t (id BIGINT, payload VARCHAR);
+
+statement ok
+BEGIN;
+
+statement ok
+INSERT INTO ibrsr_t SELECT range, 'payload ' || range::VARCHAR || ' ' || repeat('x', 40) FROM range(0, 1500);
+
+query
+SELECT count(*) FROM (SELECT range FROM range(3000000) ORDER BY range DESC);
+----
+count
+3000000
+
+query
+SELECT temporary_storage_bytes > 0 AS evicted FROM sdb_memory() WHERE tag = 'COLUMN_DATA';
+----
+evicted
+t
+
+statement ok
+INSERT INTO ibrsr_t SELECT range, 'payload ' || range::VARCHAR || ' ' || repeat('x', 40) FROM range(1500, 3000);
+
+query
+SELECT temporary_storage_bytes AS evicted_bytes FROM sdb_memory() WHERE tag = 'COLUMN_DATA';
+----
+evicted_bytes
+0
+
+query
+SELECT count(*) FROM (SELECT range FROM range(3000000) ORDER BY range DESC);
+----
+count
+3000000
+
+query
+SELECT temporary_storage_bytes > 0 AS evicted FROM sdb_memory() WHERE tag = 'COLUMN_DATA';
+----
+evicted
+t
+
+query
+SELECT count(*), sum(id), count(DISTINCT payload), min(id), max(id) FROM ibrsr_t WHERE payload = 'payload ' || id::VARCHAR || ' ' || repeat('x', 40);
+----
+count	sum	count	min	max
+3000	4498500	3000	0	2999
+
+statement ok
+COMMIT;
+
+query
+SELECT count(*), sum(id), count(DISTINCT payload), min(id), max(id) FROM ibrsr_t WHERE payload = 'payload ' || id::VARCHAR || ' ' || repeat('x', 40);
+----
+count	sum	count	min	max
+3000	4498500	3000	0	2999

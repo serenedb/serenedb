@@ -1,0 +1,26 @@
+show-column-names false
+
+control substitution on
+
+# description: Arrow fields with repeated names are projected by position
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+onlyif duckdb
+statement ok
+LOAD arrow
+
+# to_arrow_ipc keeps the original names, so this stream has two fields named a
+statement ok
+COPY (SELECT ipc FROM to_arrow_ipc((SELECT 1 AS a, 10 AS a))) TO '${__TEST_DIR__}/dup.arrows' (FORMAT BLOB);
+
+# Names that only differ in case
+statement ok
+COPY (SELECT ipc FROM to_arrow_ipc((SELECT 1 AS id, 10 AS ID))) TO '${__TEST_DIR__}/case.arrows' (FORMAT BLOB);
+
+query
+SELECT * FROM '${__TEST_DIR__}/case.arrows';
+----
+1	10

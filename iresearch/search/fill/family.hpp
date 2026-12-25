@@ -21,9 +21,10 @@
 #pragma once
 
 #include <cstdint>
+#include <memory>
 #include <utility>
 
-#include "iresearch/index/index_reader.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/collect.hpp"
 #include "iresearch/search/detail/plan.hpp"
 #include "iresearch/search/detail/scored_context.hpp"
@@ -39,7 +40,6 @@
 #include "iresearch/search/scorers/score_args.hpp"
 #include "iresearch/search/scorers/score_policy.hpp"
 #include "iresearch/utils/empty.hpp"
-#include "iresearch/utils/memory.hpp"
 
 namespace irs::fill {
 
@@ -68,20 +68,20 @@ struct Family {
 
   template<typename Node, typename... Args>
   static Result Docs(const DocsContext&, Args&&... args) {
-    return memory::make_managed<ByWalkDocs<Node>>(std::forward<Args>(args)...);
+    return std::make_unique<ByWalkDocs<Node>>(std::forward<Args>(args)...);
   }
 
   template<typename Node, typename... Args>
   static Result Constant(const ScoredContext& ctx, score_t value,
                          Args&&... args) {
-    return memory::make_managed<WalkConstantScored<Node>>(
+    return std::make_unique<WalkConstantScored<Node>>(
       ctx.merge, *ctx.scored.fetcher, value, std::forward<Args>(args)...);
   }
 
   template<typename Node, typename... Args>
   static Result Scored(const ScoredContext& ctx, Args&&... args) {
-    return memory::make_managed<ByWalkScored<Node>>(
-      ctx.merge, *ctx.scored.fetcher, std::forward<Args>(args)...);
+    return std::make_unique<ByWalkScored<Node>>(ctx.merge, *ctx.scored.fetcher,
+                                                std::forward<Args>(args)...);
   }
 
   static constexpr bool kRoot = false;
@@ -101,8 +101,8 @@ struct Family {
   static Result MakeWindow(const Ctx&, ScoreMergeType, Score score,
                            Args&&... args) {
     using Window = BooleanWindow<Lead, Others, Optional, Excludes, Score>;
-    return memory::make_managed<Impl<Window>>(
-      std::piecewise_construct, std::forward<Args>(args)..., score);
+    return std::make_unique<Impl<Window>>(std::piecewise_construct,
+                                          std::forward<Args>(args)..., score);
   }
 
   template<typename Lead, typename Probes, typename Optional, typename Excludes,
@@ -111,10 +111,10 @@ struct Family {
                            Args&&... args) {
     using Sparse = lead::BooleanSparse<Lead, Probes, Optional, Excludes, Score>;
     if constexpr (std::is_same_v<Score, utils::Empty>) {
-      return memory::make_managed<ByWalkDocs<Sparse>>(
+      return std::make_unique<ByWalkDocs<Sparse>>(
         std::piecewise_construct, std::forward<Args>(args)..., score);
     } else {
-      return memory::make_managed<ByWalkScored<Sparse>>(
+      return std::make_unique<ByWalkScored<Sparse>>(
         merge, *Scoring(ctx).fetcher, std::piecewise_construct,
         std::forward<Args>(args)..., score);
     }
@@ -131,32 +131,31 @@ struct Family {
   }
 
   static Result MakePosting(const detail::PostingClause& posting,
-                            const SubReader& segment, const DocsContext&,
+                            const SegmentView& segment, const DocsContext&,
                             ScoreMergeType) {
-    return posting.state.cookie.docs_count == 1
-             ? MakeSinglePostingDocs(posting)
-             : MakePostingDocs(posting, segment);
+    return IsInline(posting.state.cookie) ? MakeInlinePostingDocs(posting)
+                                          : MakePostingDocs(posting, segment);
   }
 
   static Result MakePosting(const detail::PostingClause& posting,
-                            const SubReader& segment, const ScoredContext& ctx,
-                            ScoreMergeType merge) {
+                            const SegmentView& segment,
+                            const ScoredContext& ctx, ScoreMergeType merge) {
     return posting.state.cookie.docs_count == 1
              ? MakeSinglePostingScored(posting, segment, ctx.scored, merge)
              : MakePostingScored(posting, segment, ctx.scored, merge);
   }
 
-  static Result MakeAll(const SubReader& segment, const DocsContext&,
+  static Result MakeAll(const SegmentView& segment, const DocsContext&,
                         ScoreMergeType, score_t) {
     return MakeAllDocs(segment);
   }
 
-  static Result MakeAll(const SubReader& segment, const ScoredContext&,
+  static Result MakeAll(const SegmentView& segment, const ScoredContext&,
                         ScoreMergeType merge, score_t absorbed) {
     return MakeAllScored(segment, merge, absorbed);
   }
 
-  static Result MakeLiveDocs(const SubReader& segment);
+  static Result MakeLiveDocs(const SegmentView& segment);
 
   static detail::TableFilter* BitsetTable(const DocsContext&) noexcept {
     return nullptr;
@@ -167,8 +166,8 @@ struct Family {
   }
 
   static Result WrapMerge(ScoreMergeType merge, Result child) {
-    return irs::ResolveMergeType(merge, [&]<ScoreMergeType Merge> -> Result {
-      return memory::make_managed<ByWindowScored<Erased, Merge>>(
+    return Resolve(merge, [&]<ScoreMergeType Merge> -> Result {
+      return std::make_unique<ByWindowScored<Erased, Merge>>(
         Erased{std::move(child)});
     });
   }

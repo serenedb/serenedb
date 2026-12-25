@@ -1,0 +1,23 @@
+control substitution on
+
+# description: Test concurrent inserts into primary key table
+
+statement ok
+CREATE TABLE integers (i INTEGER PRIMARY KEY);
+
+concurrentloop threadid 0 10
+
+loop x 0 1000
+
+statement maybe violat
+INSERT INTO integers VALUES (${x})
+
+endloop
+
+endloop
+
+query
+SELECT COUNT(*), COUNT(DISTINCT i) FROM integers
+----
+count	count
+1000	1000

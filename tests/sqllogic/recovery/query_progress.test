@@ -1,0 +1,44 @@
+statement ok
+CREATE TABLE qprog_src AS SELECT i AS id FROM range(10000000) t(i);
+
+statement ok
+SET sdb_faults = 'pause_ctas_mid_ingest';
+
+connection qprog_writer
+statement async ok
+CREATE TABLE qprog_copy AS SELECT id::text AS k, count(*) AS n FROM qprog_src GROUP BY id::text;
+
+connection qprog_watcher
+query ok retry 40 backoff 250ms
+SELECT count(*) AS paused FROM sdb_progress WHERE command = 'CREATE TABLE AS' AND tuples_processed > 0;
+----
+paused
+1
+
+connection qprog_watcher
+query
+SELECT rows_processed > 0 AS processed, rows_total > 0 AS estimated, percent > 0 AS started FROM sdb_progress WHERE command = 'CREATE TABLE AS';
+----
+processed	estimated	started
+t	t	t
+
+connection default
+statement ok
+SET sdb_faults = '-pause_ctas_mid_ingest';
+
+wait
+
+connection qprog_watcher
+query
+SELECT count(*) AS groups FROM qprog_copy;
+----
+groups
+10000000
+
+connection default
+statement ok
+DROP TABLE qprog_copy;
+
+connection default
+statement ok
+DROP TABLE qprog_src;

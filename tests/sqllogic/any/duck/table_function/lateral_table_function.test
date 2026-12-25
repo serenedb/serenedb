@@ -1,0 +1,16 @@
+show-column-names false
+
+# description: Test lateral join table function parameters for functions that do not support it
+
+onlyif duckdb
+statement error No files found that match the pattern
+SELECT * FROM read_csv(thisishopefullyanonexistentfile)
+
+# DUCKDB_ERROR: No files found that match the pattern
+skipif duckdb
+statement error
+SELECT * FROM read_csv(thisishopefullyanonexistentfile)
+
+# lateral join parameter
+statement error does not support lateral join column parameters
+SELECT * FROM (SELECT 'myfile.csv' AS thisishopefullyanonexistentfile), read_csv(thisishopefullyanonexistentfile)

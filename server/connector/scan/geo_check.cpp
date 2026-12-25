@@ -18,10 +18,10 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <duckdb/common/vector_operations/unary_executor.hpp>
-#include <duckdb/execution/expression_executor_state.hpp>
-#include <duckdb/planner/expression/bound_function_expression.hpp>
 #include <iresearch/analysis/text/term_view.hpp>
+#include <iresearch/common/vector_operations/unary_executor.hpp>
+#include <iresearch/execution/expression_executor_state.hpp>
+#include <iresearch/planner/expression/bound_function_expression.hpp>
 #include <iresearch/search/detail/geo_parsers.hpp>
 #include <iresearch/search/filters/geo_filter.hpp>
 #include <memory>
@@ -59,7 +59,7 @@ void CheckGeo(duckdb::DataChunk& args, duckdb::ExpressionState& state,
     [&](const auto& parser, const auto& acceptor) {
       duckdb::UnaryExecutor::Execute<duckdb::string_t, bool>(
         args.data[0], result, args.size(), [&](duckdb::string_t value) {
-          return irs::MatchShape(parser, irs::AsBytesView(value), local.shape,
+          return irs::MatchShape(parser, value.AsBytesView(), local.shape,
                                  acceptor);
         });
     },
@@ -74,7 +74,7 @@ DeferredCheck MakeGeoCheck(const irs::Filter& source,
                            const duckdb::LogicalType& type) {
   SDB_ASSERT(options.plan);
   auto bind =
-    duckdb::make_uniq<GeoCheckBind>(std::make_shared<const GeoCheckData>(
+    std::make_unique<GeoCheckBind>(std::make_shared<const GeoCheckData>(
       GeoCheckData{irs::ParserOf(options), options.plan->acceptor}));
   return Split(source, column, type, "sdb_geo_check", CheckGeo, std::move(bind),
                InitCheck<GeoCheckState, GeoCheckData>);

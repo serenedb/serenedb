@@ -1,0 +1,26 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test ATTACH with JSON type
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pg_admin_${__DATABASE__} (TYPE POSTGRES);
+
+statement ok
+CALL postgres_execute('pg_admin_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__} TEMPLATE postgresscanner', use_transaction = false);
+
+statement ok
+DETACH pg_admin_${__DATABASE__};
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS postgres_db (TYPE POSTGRES, READ_WRITE)
+
+statement ok
+CREATE OR REPLACE TABLE postgres_db.json_tbl AS SELECT '{"a": 42}'::JSON AS json_col
+
+query
+SELECT json_col, typeof(json_col) FROM postgres_db.json_tbl
+----
+{"a": 42}	JSON

@@ -21,27 +21,26 @@
 #pragma once
 
 #include <cstdint>
-#include <duckdb/common/projection_index.hpp>
-#include <string_view>
+#include <iresearch/common/projection_index.hpp>
 
 namespace duckdb {
 
 class Binder;
+class Catalog;
+class ClientContext;
 class DatabaseInstance;
 class LogicalGet;
 class LogicalProjection;
+struct QualifiedName;
 
 }  // namespace duckdb
 namespace sdb::connector {
 
 struct SereneDBCreateIndexInfo;
 
-inline constexpr std::string_view kReindexByIdPragma = "sdb_reindex_by_id";
+void Reindex(duckdb::ClientContext& context, duckdb::Catalog& database,
+             const duckdb::QualifiedName& index);
 
-// sdb_reindex('index'[, schema[, catalog]]) -- REFRESH of a view-backed
-// inverted index: bring it to the current source state and publish the
-// result atomically. Registered as both a table function and a PRAGMA (the
-// REINDEX INDEX grammar lowers to the PRAGMA form).
 void RegisterReindexFunction(duckdb::DatabaseInstance& db);
 
 // Narrow a delta pass's leaf to the delta files: the driver stamped each

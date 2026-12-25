@@ -1,0 +1,31 @@
+show-column-names false
+
+# description: Test MERGE INTO with error in condition
+
+statement ok
+CREATE TABLE Stock(item_id int, balance int);
+
+statement ok
+CREATE TABLE Buys(item_id int, volume int);
+
+statement ok
+INSERT INTO Buys VALUES (42, 100);
+
+statement error syntax error at or near "USING"
+MERGE INTO Stock AS USING Buys ON true WHEN MATCHED THEN DELETE;
+
+statement count 1
+MERGE INTO Stock USING Buys USING (item_id)
+WHEN NOT MATCHED AND true THEN INSERT
+WHEN NOT MATCHED AND error('this should not be executed') THEN INSERT
+WHEN NOT MATCHED THEN ERROR
+
+query
+SELECT COUNT(*) FROM Stock
+----
+1
+
+query
+FROM Stock
+----
+42	100

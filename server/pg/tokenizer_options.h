@@ -255,12 +255,6 @@ inline constexpr OptionInfo kDelimiters{
   "Delimiters: a list of strings, or a comma-separated string of "
   "double-quoted delimiters (e.g. '\",\", \"|\", \"!\"')"};
 
-inline constexpr std::string_view kDictionaryTemplate = "dictionary";
-
-inline constexpr OptionInfo kFrom{"from",
-                                  OptionInfo::RequiredTag<std::string_view>{},
-                                  "the source tokenizer name"};
-
 // Template
 
 void CheckTemplate(std::string_view option, std::string_view value);
@@ -590,3 +584,15 @@ inline constexpr OptionGroup kTokenizerSubgroups[] = {
 };
 
 }  // namespace sdb::pg::tokenizer_options
+namespace sdb::pg {
+
+constexpr std::string_view ConstructorName(const OptionGroup& group) {
+  return group.function.empty() ? group.name : group.function;
+}
+
+constexpr bool IsUserTemplate(const OptionGroup& group) {
+  return group.kind != TemplateKind::Features &&
+         group.name != tokenizer_options::kSqlGroup.name;
+}
+
+}  // namespace sdb::pg

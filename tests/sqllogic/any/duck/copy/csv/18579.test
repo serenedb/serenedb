@@ -1,0 +1,11 @@
+show-column-names false
+
+control substitution on
+
+# description: Test for issue #18579
+
+query rowsort
+DESCRIBE FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/18579/*.csv', union_by_name = true);
+----
+billingAccountName	VARCHAR	YES	NULL	NULL	NULL
+partnerName	VARCHAR	YES	NULL	NULL	NULL

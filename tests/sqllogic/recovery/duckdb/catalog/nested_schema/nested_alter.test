@@ -1,0 +1,280 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test ALTER and COMMENT ON for entries in nested schemas
+
+statement ok
+CREATE DATABASE db2;
+
+statement ok
+CREATE SCHEMA s1;
+
+statement ok
+CREATE SCHEMA s1.s2;
+
+statement ok
+CREATE TABLE s1.s2.t(i INTEGER, j INTEGER);
+
+statement ok
+INSERT INTO s1.s2.t VALUES (1, 10);
+
+# RENAME TABLE
+
+statement ok
+ALTER TABLE s1.s2.t RENAME TO t2;
+
+query
+SELECT * FROM s1.s2.t2;
+----
+1	10
+
+statement error
+SELECT * FROM s1.s2.t;
+----
+<REGEX>:.*does not exist.*
+
+
+statement ok
+ALTER TABLE s1.s2.t2 RENAME TO t;
+
+# RENAME COLUMN
+
+statement ok
+ALTER TABLE s1.s2.t RENAME COLUMN j TO k;
+
+query
+SELECT k FROM s1.s2.t;
+----
+10
+
+# ADD/DROP COLUMN
+
+statement ok
+ALTER TABLE s1.s2.t ADD COLUMN l INTEGER DEFAULT 42;
+
+query
+SELECT i, k, l FROM s1.s2.t;
+----
+1	10	42
+
+statement ok
+ALTER TABLE s1.s2.t DROP COLUMN l;
+
+query
+SELECT * FROM s1.s2.t;
+----
+1	10
+
+# ALTER COLUMN TYPE
+
+statement ok
+ALTER TABLE s1.s2.t ALTER COLUMN k TYPE VARCHAR;
+
+query rowsort
+DESCRIBE s1.s2.t;
+----
+i	INTEGER	YES	NULL	NULL	NULL
+k	VARCHAR	YES	NULL	NULL	NULL
+
+statement ok
+ALTER TABLE s1.s2.t ALTER COLUMN k TYPE INTEGER;
+
+# SET/DROP DEFAULT and NOT NULL
+
+statement ok
+ALTER TABLE s1.s2.t ALTER COLUMN k SET DEFAULT 7;
+
+statement ok
+ALTER TABLE s1.s2.t ALTER COLUMN i SET NOT NULL;
+
+statement error
+INSERT INTO s1.s2.t (k) VALUES (1);
+----
+<REGEX>:.*NOT NULL constraint failed.*
+
+
+statement ok
+ALTER TABLE s1.s2.t ALTER COLUMN i DROP NOT NULL;
+
+statement ok
+ALTER TABLE s1.s2.t ALTER COLUMN k DROP DEFAULT;
+
+# ADD PRIMARY KEY
+
+statement ok
+ALTER TABLE s1.s2.t ADD PRIMARY KEY (i);
+
+# DUCKDB_ERROR: <REGEX>:.*primary key.*
+statement error
+INSERT INTO s1.s2.t VALUES (1, 99);
+
+
+# ALTER VIEW
+
+statement ok
+CREATE VIEW s1.s2.v AS SELECT * FROM s1.s2.t;
+
+statement ok
+ALTER VIEW s1.s2.v RENAME TO v2;
+
+query
+SELECT * FROM s1.s2.v2;
+----
+1	10
+
+# COMMENT ON
+
+statement ok
+COMMENT ON TABLE s1.s2.t IS 'nested table';
+
+query
+SELECT comment FROM sdb_tables() WHERE table_name = 't';
+----
+nested table
+
+statement ok
+COMMENT ON COLUMN s1.s2.t.i IS 'nested column';
+
+query
+SELECT comment FROM sdb_columns() WHERE table_name = 't' AND column_name = 'i';
+----
+nested column
+
+statement ok
+COMMENT ON VIEW s1.s2.v2 IS 'nested view';
+
+query
+SELECT comment FROM sdb_views() WHERE view_name = 'v2';
+----
+nested view
+
+statement ok
+CREATE SEQUENCE s1.s2.seq;
+
+statement ok
+COMMENT ON SEQUENCE s1.s2.seq IS 'nested sequence';
+
+query
+SELECT comment FROM sdb_sequences() WHERE sequence_name = 'seq';
+----
+nested sequence
+
+statement ok
+CREATE DOMAIN s1.s2.d AS INT;
+
+statement ok
+COMMENT ON DOMAIN s1.s2.d IS 'nested domain';
+
+query
+SELECT comment FROM sdb_types() WHERE type_name = 'd';
+----
+nested domain
+
+# altering an entry in a nested schema that does not exist
+
+statement error
+ALTER TABLE s1.nope.t RENAME TO t3;
+----
+<REGEX>:.*does not exist.*
+
+
+statement ok
+ALTER TABLE IF EXISTS s1.nope.t RENAME TO t3;
+
+statement error
+COMMENT ON TABLE s1.nope.t IS 'x';
+----
+<REGEX>:.*does not exist.*
+
+
+# nested schemas in an attached catalog
+
+statement ok
+USE db2;
+
+statement ok
+CREATE SCHEMA a;
+
+statement ok
+CREATE SCHEMA a.b;
+
+statement ok
+CREATE TABLE a.b.tt(x INTEGER);
+
+statement ok
+ALTER TABLE a.b.tt RENAME TO tt2;
+
+query
+SELECT database_name, schema_name, table_name FROM sdb_tables() WHERE table_name = 'tt2';
+----
+db2	b	tt2
+
+statement ok
+USE ${__DATABASE__};
+
+# Regression for https://github.com/duckdb/duckdb/issues/27663: COMMENT ON on entries whose
+# schema path is deeper than one level (catalog + nested schemas) was rejected at parse time with
+# "Too many qualifications found" while SELECT / CREATE TABLE / ALTER TABLE accepted the same paths.
+
+statement ok
+CREATE SCHEMA deep;
+
+statement ok
+CREATE SCHEMA deep.mid;
+
+statement ok
+CREATE SCHEMA deep.mid.bottom;
+
+statement ok
+CREATE TABLE deep.mid.bottom.t (id INTEGER);
+
+statement ok
+CREATE VIEW deep.mid.v AS SELECT 1 AS id;
+
+statement ok
+CREATE SEQUENCE deep.mid.seq;
+
+# 4-part, no catalog: deep.mid.bottom.t
+
+statement ok
+COMMENT ON TABLE deep.mid.bottom.t IS 'deep table';
+
+query
+SELECT comment FROM sdb_tables() WHERE table_name = 't' AND schema_name = 'bottom';
+----
+deep table
+
+statement ok
+COMMENT ON COLUMN deep.mid.bottom.t.id IS 'deep column';
+
+query
+SELECT comment FROM sdb_columns() WHERE column_name = 'id' AND table_name = 't' AND schema_name = 'bottom';
+----
+deep column
+
+# 5-part, with explicit catalog
+
+statement ok
+COMMENT ON VIEW ${__DATABASE__}.deep.mid.v IS 'deep view';
+
+query
+SELECT comment FROM sdb_views() WHERE view_name = 'v';
+----
+deep view
+
+statement ok
+COMMENT ON SEQUENCE deep.mid.seq IS 'deep sequence';
+
+query
+SELECT comment FROM sdb_sequences() WHERE sequence_name = 'seq' AND schema_name = 'mid';
+----
+deep sequence
+
+# still rejected when the entry does not exist
+
+statement error
+COMMENT ON TABLE deep.mid.nope.t IS 'x';
+----
+<REGEX>:.*does not exist.*

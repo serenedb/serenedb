@@ -1,0 +1,64 @@
+control substitution on
+
+# description: Test inserting/querying macaddr
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pg_admin_${__DATABASE__} (TYPE POSTGRES);
+
+statement ok
+CALL postgres_execute('pg_admin_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__} TEMPLATE postgresscanner', use_transaction = false);
+
+statement ok
+DETACH pg_admin_${__DATABASE__};
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES)
+
+statement ok
+USE s;
+
+foreach plain FALSE TRUE
+
+statement ok
+SET pg_use_text_protocol = ${plain}
+
+# macaddress only
+statement ok
+DELETE FROM pg_macaddr
+
+statement ok
+INSERT INTO pg_macaddr VALUES ('08:00:2b:01:02:03')
+
+statement ok
+INSERT INTO pg_macaddr VALUES (NULL)
+
+# Put the NULL row last on both protocols so the named MAC address column compares in the same order.
+query
+SELECT * FROM pg_macaddr ORDER BY macaddr_col NULLS LAST
+----
+macaddr_col
+08:00:2b:01:02:03
+NULL
+
+endloop
+
+statement ok
+RESET pg_use_text_protocol
+
+# complex types, including list of macaddr
+statement ok
+DELETE FROM pg_complex_types_mix
+
+# from_hex preserves both bytes under PostgreSQL bytea rules. The result escapes the embedded tab to keep five columns.
+statement ok
+INSERT INTO pg_complex_types_mix VALUES (0, ['08:00:2b:01:02:03'], 'hello	world', ['string', 'list', NULL], from_hex('00ff'))
+
+statement ok
+INSERT INTO pg_complex_types_mix VALUES (NULL, NULL, NULL, NULL, NULL)
+
+query
+SELECT * FROM pg_complex_types_mix ORDER BY id NULLS LAST
+----
+id	macaddr_col	str	str_list	b
+0	{08:00:2b:01:02:03}	hello\tworld	{string,list,NULL}	\\x00ff
+NULL	NULL	NULL	NULL	NULL

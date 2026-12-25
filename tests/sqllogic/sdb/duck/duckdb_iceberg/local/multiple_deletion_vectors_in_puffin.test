@@ -1,0 +1,17 @@
+control substitution on
+
+# The metadata records paths under data/persistent. Resolve them relative to the table in TEST_RESOURCES.
+
+# description: Read multiple deletion-vector blobs stored in a single Puffin file
+
+query
+SELECT id, source
+FROM iceberg_scan(
+    '${TEST_RESOURCES}/duckdb_iceberg/data/persistent/multi_blob_deletion_vectors/warehouse/default/multi_blob_deletion_vectors', allow_moved_paths = true
+)
+ORDER BY id;
+----
+id	source
+1	first
+3	first
+5	second

@@ -21,10 +21,10 @@
 #include <absl/strings/str_cat.h>
 
 #include <cstdint>
-#include <duckdb/planner/expression/bound_cast_expression.hpp>
 #include <iresearch/analysis/shingle_tokenizer.hpp>
 #include <iresearch/analysis/token_attributes.hpp>
 #include <iresearch/analysis/token_sinks.hpp>
+#include <iresearch/planner/expression/bound_cast_expression.hpp>
 #include <iresearch/search/detail/compiled_phrase.hpp>
 #include <iresearch/search/filters/phrase_filter.hpp>
 #include <iresearch/search/filters/range_filter.hpp>
@@ -32,14 +32,17 @@
 #include <iresearch/search/queries/phrase_query.hpp>
 #include <iresearch/search/scorers/scorer.hpp>
 #include <iresearch/utils/assert.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/string.hpp>
+#include <iresearch/utils/type_limits.hpp>
 #include <optional>
 #include <utility>
 
 #include "catalog/entry/tokenizer.h"
 #include "connector/functions/ts_query_codec.h"
+#include "iresearch/utils/down_cast.hpp"
 #include "search.h"
 #include "ts_common.hpp"
 
@@ -63,6 +66,9 @@ irs::analysis::ShingleTokenizer* QueryShingle(
 
 namespace {
 
+constexpr int64_t kMaxDistance = irs::pos_limits::max();
+constexpr int64_t kMaxGap = kMaxDistance - 1;
+
 PhraseGap ParsePhraseGap(const duckdb::Value& val, std::string_view label,
                          std::string_view hint,
                          std::optional<size_t> arg_index = std::nullopt) {
@@ -84,6 +90,9 @@ PhraseGap ParsePhraseGap(const duckdb::Value& val, std::string_view label,
     if (raw < 0) {
       error(" gap must be >= 0, got ", raw);
     }
+    if (raw > kMaxGap) {
+      error(" gap too large: ", raw, " (at most ", kMaxGap, ")");
+    }
     return raw;
   };
 
@@ -95,6 +104,10 @@ PhraseGap ParsePhraseGap(const duckdb::Value& val, std::string_view label,
             children.size(), " elements");
     }
     auto min = coerce(children[0]);
+    if (children[1].IsNull()) {
+      return {.min = static_cast<size_t>(min) + 1,
+              .max = irs::pos_limits::kOpenGap};
+    }
     auto max = coerce(children[1]);
     if (min > max) {
       error(" interval gap must satisfy 0 <= min <= max, got [", min, ", ", max,
@@ -115,18 +128,18 @@ void AppendTokenSlots(irs::ByPhraseOptions& options,
   const auto terms = tokens.terms();
   const auto pos = tokens.pos();
   for (size_t i = 0; i < terms.size();) {
-    const auto term = irs::AsBytesView(terms[i]);
+    const auto term = terms[i].AsBytesView();
     size_t end = i + 1;
     bool same = true;
     for (; end < terms.size() && pos[end] == pos[i]; ++end) {
-      same = same && irs::AsBytesView(terms[end]) == term;
+      same = same && terms[end].AsBytesView() == term;
     }
     if (same) {
       options.push_back<irs::ByTermOptions>(gap.min, gap.max).term = term;
     } else {
       auto& set = options.push_back<irs::TermSetOptions>(gap.min, gap.max);
       for (size_t k = i; k < end; ++k) {
-        set.terms.emplace(irs::AsBytesView(terms[k]));
+        set.terms.emplace(terms[k].AsBytesView());
       }
     }
     if (end < terms.size()) {
@@ -169,7 +182,7 @@ void CheckTokens(const SearchColumnInfo& column_info,
   if (HasPositions(column_info)) {
     return;
   }
-  if (!column_info.tokenizer.analyzer.get_deleter().tokenizer) {
+  if (!column_info.tokenizer.analyzer.get_deleter().pool) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
       ERR_MSG(label,
@@ -178,6 +191,12 @@ void CheckTokens(const SearchColumnInfo& column_info,
       ERR_HINT("Index the column with a text search dictionary, ", hint, "."));
   }
   if (!MatchesPhrases(column_info)) {
+    if (column_info.layout == irs::DictLayout::JsonList) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG(label, " on a list of JSON values needs positions"),
+        ERR_HINT("Add `position` to the dictionary, ", hint, "."));
+    }
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
       ERR_MSG(label,
@@ -190,10 +209,10 @@ void CheckTokens(const SearchColumnInfo& column_info,
   }
   options.set_text(
     column_info.text,
-    [source = column_info.tokenizer.analyzer.get_deleter().tokenizer,
+    [source = column_info.tokenizer.analyzer.get_deleter().pool,
      context = &context, words] -> std::shared_ptr<irs::analysis::Tokenizer> {
       std::shared_ptr<irs::analysis::Tokenizer> tokenizer =
-        source->Acquire(*context);
+        irs::analysis::TokenizerPool::Acquire(source, *context);
       if (!words) {
         return tokenizer;
       }
@@ -273,6 +292,7 @@ void EmitPhrase(BoolTarget parent, const FilterContext& ctx,
                 const SearchColumnInfo& column_info,
                 irs::ByPhraseOptions&& options, std::string_view label,
                 std::string_view hint) {
+  options.CheckWidth();
   if (auto term = PlanPhrase(QueryShingle(ctx, column_info), column_info,
                              options, label, hint, ctx.client_context)) {
     AddTerm(MaybeNegated(parent, ctx, column_info), column_info.field_id,
@@ -286,11 +306,9 @@ void EmitPhrase(BoolTarget parent, const FilterContext& ctx,
 
 bool MatchesPhrases(const SearchColumnInfo& column_info) {
   return HasPositions(column_info) ||
-         (column_info.tokenizer.analyzer.get_deleter().tokenizer &&
+         (column_info.tokenizer.analyzer.get_deleter().pool &&
           irs::field_limits::valid(column_info.text) &&
-          column_info.layout != irs::DictLayout::JsonList &&
-          (column_info.logical_type.IsJSONType() ||
-           column_info.layout != irs::DictLayout::Json));
+          column_info.layout != irs::DictLayout::JsonList);
 }
 
 irs::analysis::Tokenizer& PhraseAnalyzer(const FilterContext& ctx,
@@ -332,6 +350,76 @@ void PlanPhrases(irs::Filter& root, duckdb::ClientContext& context,
   });
 }
 
+namespace {
+
+void AppendPhraseArgs(irs::ByPhraseOptions& options, const FilterContext& ctx,
+                      const SearchColumnInfo& column_info,
+                      const duckdb::BoundFunctionExpression& func,
+                      PhraseGap first, std::string_view hint) {
+  auto& analyzer = PhraseAnalyzer(ctx, column_info);
+  irs::ValueAnalyzer value_analyzer;
+  PositionedTokens tokens{analyzer.Traits()};
+  for (const auto& name : func.Function().GetNamedArguments()) {
+    if (name != "slop") {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("ts_phrase has no argument named ", name.GetIdentifierName()),
+        ERR_HINT(hint));
+    }
+  }
+  std::optional<PhraseGap> pending_gap;
+  bool appended = false;
+  for (size_t i = 0; i < PositionalArgumentCount(func); ++i) {
+    const auto& child = *func.GetChildren()[i];
+    const auto* const_val = TryGetConstant(child);
+    if (!const_val) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("ts_phrase argument ", i, " must be a constant"),
+                      ERR_HINT(hint));
+    }
+    if (const_val->type().id() == duckdb::LogicalTypeId::VARCHAR ||
+        const_val->type().id() == duckdb::LogicalTypeId::BLOB) {
+      value_analyzer.Analyze(
+        analyzer, const_val->GetValueUnsafe<duckdb::string_t>(), tokens);
+      if (!tokens.terms().empty()) {
+        AppendTokenSlots(
+          options, tokens,
+          pending_gap.value_or(appended ? PhraseGap{1, 1} : first));
+        pending_gap.reset();
+        appended = true;
+      }
+      continue;
+    }
+    if (!appended) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("ts_phrase gap at argument ", i,
+                              " must be preceded by a text pattern"),
+                      ERR_HINT(hint));
+    }
+    if (pending_gap) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("ts_phrase has consecutive gaps at argument ", i),
+                      ERR_HINT(hint));
+    }
+    pending_gap = ParsePhraseGap(*const_val, "ts_phrase", hint, i);
+  }
+  if (pending_gap) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("ts_phrase ends with a gap; a text pattern must follow each gap"),
+      ERR_HINT(hint));
+  }
+  if (!appended) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("ts_phrase text arguments produced no searchable terms"),
+      ERR_HINT("All ts_phrase text arguments tokenised to nothing (e.g. "
+               "all-stopword input). Provide at least one searchable term."));
+  }
+}
+
+}  // namespace
+
 void FromPhrase(BoolTarget filter, const FilterContext& ctx,
                 const SearchColumnInfo& column_info,
                 const duckdb::BoundFunctionExpression& func) {
@@ -350,22 +438,20 @@ void FromPhrase(BoolTarget filter, const FilterContext& ctx,
   }
 
   std::optional<int64_t> arg_slop;
-  for (const auto& child : func.GetChildren()) {
-    if (!(child->GetAlias() == "slop")) {
-      continue;
-    }
+  if (const auto* named = NamedArgument(func, "slop")) {
     int64_t slop_raw = 0;
-    GetIntArg(*child, slop_raw, {"ts_phrase slop", kSyntaxHint});
+    GetIntArg(*named, slop_raw, {"ts_phrase slop", kSyntaxHint});
     if (slop_raw < 0) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                       ERR_MSG("ts_phrase slop must be >= 0, got ", slop_raw),
                       ERR_HINT(kSyntaxHint));
     }
-    if (slop_raw > kMaxSlop) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                      ERR_MSG("ts_phrase slop too large: ", slop_raw,
-                              " (at most ", kMaxSlop, ")"),
-                      ERR_HINT(kSyntaxHint));
+    if (slop_raw > irs::ByPhraseOptions::kMaxSlop) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("ts_phrase slop too large: ", slop_raw, " (at most ",
+                irs::ByPhraseOptions::kMaxSlop, ")"),
+        ERR_HINT(kSyntaxHint));
     }
     arg_slop = slop_raw;
   }
@@ -377,74 +463,18 @@ void FromPhrase(BoolTarget filter, const FilterContext& ctx,
   }
 
   irs::ByPhraseOptions options;
-  auto& analyzer = PhraseAnalyzer(ctx, column_info);
-  irs::ValueAnalyzer value_analyzer;
-  PositionedTokens tokens{analyzer.Traits()};
-
-  std::optional<PhraseGap> pending_gap;
-
-  for (size_t i = 0; i < func.GetChildren().size(); ++i) {
-    if (func.GetChildren()[i]->GetAlias() == "slop") {
-      continue;
-    }
-    const auto* const_val = TryGetConstant(*func.GetChildren()[i]);
-    if (!const_val) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                      ERR_MSG("ts_phrase argument ", i, " must be a constant"),
-                      ERR_HINT(kSyntaxHint));
-    }
-    if (const_val->type().id() == duckdb::LogicalTypeId::VARCHAR ||
-        const_val->type().id() == duckdb::LogicalTypeId::BLOB) {
-      value_analyzer.Analyze(
-        analyzer, const_val->GetValueUnsafe<duckdb::string_t>(), tokens);
-      if (!tokens.terms().empty()) {
-        AppendTokenSlots(options, tokens,
-                         pending_gap.value_or(PhraseGap{1, 1}));
-        pending_gap.reset();
-      }
-      continue;
-    }
-    if (options.empty()) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                      ERR_MSG("ts_phrase gap at argument ", i,
-                              " must be preceded by a text pattern"),
-                      ERR_HINT(kSyntaxHint));
-    }
-    if (pending_gap) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                      ERR_MSG("ts_phrase has consecutive gaps at argument ", i),
-                      ERR_HINT(kSyntaxHint));
-    }
-    pending_gap = ParsePhraseGap(*const_val, "ts_phrase", kSyntaxHint, i);
-  }
-
-  if (pending_gap) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-      ERR_MSG("ts_phrase ends with a gap; a text pattern must follow each gap"),
-      ERR_HINT(kSyntaxHint));
-  }
-  if (options.empty()) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-      ERR_MSG("ts_phrase text arguments produced no searchable terms"),
-      ERR_HINT("All ts_phrase text arguments tokenised to nothing (e.g. "
-               "all-stopword input). Provide at least one searchable term."));
-  }
+  AppendPhraseArgs(options, ctx, column_info, func, PhraseGap{1, 1},
+                   kSyntaxHint);
 
   const auto slop =
     arg_slop ? static_cast<irs::PosAttr::value_t>(*arg_slop) : ctx.slop;
-  if (slop > 0) {
-    for (const auto& info : options) {
-      if (info.offs_min != info.offs_max) {
-        THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-          ERR_MSG("slop is incompatible with interval gaps ([min, max])"),
-          ERR_HINT("Use exact gaps (single INTEGER) with slop, or drop it."));
-      }
-    }
-    options.set_slop(slop);
+  if (slop > 0 && options.HasIntervals()) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("slop is incompatible with interval gaps ([min, max])"),
+      ERR_HINT("Use exact gaps (single INTEGER) with slop, or drop it."));
   }
+  options.set_slop(slop);
   EmitPhrase(filter, ctx, column_info, std::move(options), "ts_phrase",
              "or query with a single-term ts_phrase / ts_like");
 }
@@ -541,6 +571,12 @@ PhraseGap ParseTsqueryPhraseDistance(const duckdb::Expression& expr) {
                     ERR_MSG("tsquery_phrase distance must be >= 1, got ", raw),
                     ERR_HINT(kHint));
   }
+  if (raw > kMaxDistance) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("tsquery_phrase distance too large: ", raw,
+                            " (at most ", kMaxDistance, ")"),
+                    ERR_HINT(kHint));
+  }
   return {.min = static_cast<size_t>(raw), .max = static_cast<size_t>(raw)};
 }
 
@@ -575,6 +611,7 @@ void AttachPart(PhraseSeq& seq, const duckdb::Expression& next) {
         ERR_HINT("Each side of `##` must contribute at least one phrase "
                  "part."));
     }
+    irs::containers::ReserveMore(seq.parts, sub.parts.size());
     for (size_t i = 0; i < sub.parts.size(); ++i) {
       if (!seq.parts.empty() && i == 0) {
         seq.gaps.push_back(seq.pending.value_or(PhraseGap{1, 1}));
@@ -666,26 +703,37 @@ void EmitPhraseSeq(BoolTarget parent, const FilterContext& ctx,
                     ERR_MSG("## field is not VARCHAR"), ERR_HINT(kSyntaxHint));
   }
   irs::ByPhraseOptions options;
+  const auto reject_slop = [] {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("## part must not carry a slop modifier"),
+                    ERR_HINT("Use ts_phrase(..., slop := N) or "
+                             "ts_phrase(...)::slop(N) for a sloppy phrase."));
+  };
 
   for (size_t i = 0; i < seq.parts.size(); ++i) {
     const auto& part_expr_ref = UnwrapTSQueryCast(*seq.parts[i]);
     if (duckdb::BoundCastExpression::IsCast(part_expr_ref) &&
         TryGetSlopModifier(part_expr_ref.GetReturnType())) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                      ERR_MSG("## part must not carry a slop modifier"),
-                      ERR_HINT("Use ts_phrase(..., slop := N) or "
-                               "ts_phrase(...)::slop(N) for a sloppy "
-                               "phrase."));
+      reject_slop();
+    }
+    if (duckdb::BoundCastExpression::IsCast(part_expr_ref) &&
+        (TryGetBoostModifier(part_expr_ref.GetReturnType()) ||
+         !TryGetTokenizerModifier(part_expr_ref.GetReturnType()).empty())) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("## part must not carry boost or tokenize modifiers"),
+        ERR_HINT(kSyntaxHint));
     }
     const PhraseGap gap = i > 0 ? seq.gaps[i - 1] : PhraseGap{};
 
-    TSQueryOp leaf_op;
+    TSQueryOp leaf_op = TSQueryOp::Term;
     const duckdb::BoundFunctionExpression* f = nullptr;
     std::string bare_text;
-    if (part_expr_ref.GetExpressionClass() ==
-        duckdb::ExpressionClass::BOUND_CONSTANT) {
+    std::unique_ptr<duckdb::Expression> structured;
+    const duckdb::Expression* part = &part_expr_ref;
+    if (part->GetExpressionClass() == duckdb::ExpressionClass::BOUND_CONSTANT) {
       const auto& val =
-        part_expr_ref.Cast<duckdb::BoundConstantExpression>().GetValue();
+        part->Cast<duckdb::BoundConstantExpression>().GetValue();
       if (auto parts = TryGetTSQueryParts(val)) {
         if (parts->boost != irs::kNoBoost || !parts->tokenizer.empty()) {
           THROW_SQL_ERROR(
@@ -693,7 +741,14 @@ void EmitPhraseSeq(BoolTarget parent, const FilterContext& ctx,
             ERR_MSG("## part must not carry boost or tokenize modifiers"),
             ERR_HINT(kSyntaxHint));
         }
-        bare_text = std::move(parts->text);
+        structured =
+          TryParseStructuredTSQueryText(parts->text, ctx.client_context);
+        if (structured && UnwrapTSQueryCast(*structured).GetExpressionClass() ==
+                            duckdb::ExpressionClass::BOUND_FUNCTION) {
+          part = &UnwrapTSQueryCast(*structured);
+        } else {
+          bare_text = std::move(parts->text);
+        }
       } else if (!val.IsNull() &&
                  (val.type().id() == duckdb::LogicalTypeId::VARCHAR ||
                   val.type().id() == duckdb::LogicalTypeId::BLOB)) {
@@ -703,24 +758,20 @@ void EmitPhraseSeq(BoolTarget parent, const FilterContext& ctx,
                         ERR_MSG("## part must be a VARCHAR constant"),
                         ERR_HINT(kSyntaxHint));
       }
-      leaf_op = TSQueryOp::Term;
-    } else if (part_expr_ref.GetExpressionClass() ==
-               duckdb::ExpressionClass::BOUND_FUNCTION) {
-      f = &part_expr_ref.Cast<duckdb::BoundFunctionExpression>();
+    }
+    if (part->GetExpressionClass() == duckdb::ExpressionClass::BOUND_FUNCTION) {
+      f = &part->Cast<duckdb::BoundFunctionExpression>();
       leaf_op =
         ClassifyTSQueryFunction(f->Function().GetName().GetIdentifierName());
-    } else {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-        ERR_MSG("## part expression class: ",
-                static_cast<int>(part_expr_ref.GetExpressionClass())),
-        ERR_HINT(kSyntaxHint));
+    } else if (part->GetExpressionClass() !=
+               duckdb::ExpressionClass::BOUND_CONSTANT) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("## part expression class: ",
+                              static_cast<int>(part->GetExpressionClass())),
+                      ERR_HINT(kSyntaxHint));
     }
 
     auto get_text_arg = [&] {
-      if (!f) {
-        return std::move(bare_text);
-      }
       std::string out;
       if (f->GetChildren().size() != 1) {
         THROW_SQL_ERROR(
@@ -736,11 +787,10 @@ void EmitPhraseSeq(BoolTarget parent, const FilterContext& ctx,
     };
 
     switch (leaf_op) {
-      case TSQueryOp::Term: {
-        auto text = get_text_arg();
-        options.push_back<irs::ByTermOptions>(gap.min, gap.max)
-          .term.assign(irs::ViewCast<irs::byte_type>(std::string_view{text}));
-      } break;
+      case TSQueryOp::Term:
+        SDB_ASSERT(!f);
+        EmitPhraseTokens(options, ctx, column_info, bare_text, gap);
+        break;
       case TSQueryOp::Prefix: {
         auto text = get_text_arg();
         options.push_back<irs::ByPrefixOptions>(gap.min, gap.max)
@@ -751,35 +801,28 @@ void EmitPhraseSeq(BoolTarget parent, const FilterContext& ctx,
         CheckLikePattern(text);
         options.push_back<irs::ByWildcardOptions>(gap.min, gap.max) =
           irs::ByWildcardOptions{
-            irs::ViewCast<irs::byte_type>(std::string_view{text})};
+            irs::ViewCast<irs::byte_type>(std::string_view{text}),
+            ComparesBytes(column_info, *f)};
       } break;
       case TSQueryOp::Regexp: {
         auto args = ParseRegexpArgs(*f);
         options.push_back<irs::ByRegexpOptions>(gap.min, gap.max) =
           irs::ByRegexpOptions{
             irs::ViewCast<irs::byte_type>(std::string_view{args.pattern}),
-            args.syntax};
+            args.syntax, ComparesBytes(column_info, *f)};
       } break;
       case TSQueryOp::Fuzzy: {
-        auto args = ParseLevenshteinArgs(*f);
+        auto args = ParseLevenshteinArgs(*f, column_info);
         FillByEditDistanceOptions(
           args, options.push_back<irs::ByEditDistanceOptions>(gap.min, gap.max),
           column_info.levenshtein_max_terms.value_or(
             ctx.levenshtein_max_terms));
       } break;
       case TSQueryOp::Phrase: {
-        if (f->GetChildren().empty() || f->GetChildren().size() > 2) {
-          THROW_SQL_ERROR(
-            ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-            ERR_MSG("## ts_phrase phrase part expects 1 or 2 arguments "
-                    "(text[, slop]), got ",
-                    f->GetChildren().size()),
-            ERR_HINT(kSyntaxHint));
+        if (NamedArgument(*f, "slop")) {
+          reject_slop();
         }
-        std::string phrase_text;
-        GetVarcharArg(*f->GetChildren()[0], phrase_text,
-                      {"## ts_phrase text", kSyntaxHint});
-        EmitPhraseTokens(options, ctx, column_info, phrase_text, gap);
+        AppendPhraseArgs(options, ctx, column_info, *f, gap, kSyntaxHint);
       } break;
       case TSQueryOp::Any: {
         // ts_any as a phrase part -> TermSetOptions slot with the
@@ -789,7 +832,7 @@ void EmitPhraseSeq(BoolTarget parent, const FilterContext& ctx,
         // TermSetOptions slot (a single position holds at most one
         // token, so min_match > 1 is unsatisfiable).
         std::vector<const duckdb::Expression*> sub_args;
-        std::vector<duckdb::unique_ptr<duckdb::Expression>> sub_synth;
+        std::vector<std::unique_ptr<duckdb::Expression>> sub_synth;
         uint32_t sub_min_match = 0;
         ExtractAnyAllOfArgs(*f, true, sub_args, sub_synth, sub_min_match);
         if (sub_min_match > 1) {
@@ -803,12 +846,34 @@ void EmitPhraseSeq(BoolTarget parent, const FilterContext& ctx,
         }
         auto& terms_opts =
           options.push_back<irs::TermSetOptions>(gap.min, gap.max);
+        auto& analyzer = PhraseAnalyzer(ctx, column_info);
+        irs::ValueAnalyzer value_analyzer;
+        PositionedTokens tokens{analyzer.Traits()};
         for (const auto* arg : sub_args) {
           std::string term_text;
           GetVarcharArg(UnwrapTSQueryCast(*arg), term_text,
                         {"## ts_any phrase part term", kSyntaxHint});
-          terms_opts.terms.emplace(
-            irs::ViewCast<irs::byte_type>(std::string_view{term_text}));
+          value_analyzer.Analyze(analyzer, duckdb::string_t::Unsafe(term_text),
+                                 tokens);
+          const auto pos = tokens.pos();
+          if (!absl::c_all_of(pos, [&](auto p) { return p == pos.front(); })) {
+            THROW_SQL_ERROR(
+              ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+              ERR_MSG("## ts_any phrase part term '", term_text,
+                      "' spans several positions"),
+              ERR_HINT("A phrase position holds one token; use ts_phrase "
+                       "for a run of words."));
+          }
+          for (const auto& term : tokens.terms()) {
+            terms_opts.terms.emplace(term.AsBytesView());
+          }
+        }
+        if (terms_opts.terms.empty()) {
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+            ERR_MSG("## ts_any phrase part produced no tokens after analysis"),
+            ERR_HINT("All its terms were stripped (e.g. stopwords). Provide at "
+                     "least one searchable term."));
         }
       } break;
       case TSQueryOp::All:

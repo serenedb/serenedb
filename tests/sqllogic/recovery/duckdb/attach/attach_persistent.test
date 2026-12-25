@@ -1,0 +1,37 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test attaching of a persistent database
+
+statement ok
+CREATE DATABASE persistent_attach;
+
+statement error
+CREATE DATABASE persistent_attach;
+
+statement ok
+CREATE TABLE persistent_attach.integers(i INTEGER)
+
+statement ok
+INSERT INTO persistent_attach.integers VALUES (42)
+
+query
+SELECT SUM(i) FROM persistent_attach.integers
+----
+42
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT SUM(i) FROM persistent_attach.integers
+----
+42

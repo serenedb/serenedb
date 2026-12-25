@@ -1,0 +1,23 @@
+show-column-names false
+
+control substitution on
+
+# description: containers with BLOCK children keep their children, separated
+
+onlyif duckdb
+statement ok
+LOAD markdown
+
+# The blockquote itself carries no content of its own once it has block children
+query
+SELECT coalesce(content, '') = ''
+FROM read_markdown_blocks('${TEST_RESOURCES}/duckdb/data/markdown/data/blockquote_multi.md') WHERE element_type = 'blockquote';
+----
+t
+
+# ...and its children are there, one level deeper
+query
+SELECT string_agg(content, '|' ORDER BY element_order)
+FROM read_markdown_blocks('${TEST_RESOURCES}/duckdb/data/markdown/data/blockquote_multi.md') WHERE element_type = 'paragraph';
+----
+quoted para|second para

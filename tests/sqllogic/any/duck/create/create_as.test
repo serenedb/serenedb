@@ -1,0 +1,126 @@
+show-column-names false
+
+# description: Test CREATE TABLE AS SELECT (CTAS) statements
+
+statement ok
+CREATE TABLE tbl1 AS SELECT 1;
+
+query
+SELECT * FROM tbl1;
+----
+1
+
+statement ok
+CREATE TABLE tbl2 AS SELECT 2 AS f;
+
+query
+SELECT * FROM tbl2;
+----
+2
+
+statement ok
+CREATE OR REPLACE TABLE tbl3 AS SELECT 3;
+
+query
+SELECT * FROM tbl3;
+----
+3
+
+statement error
+CREATE TABLE tbl1 AS SELECT 3;
+
+statement ok
+CREATE OR REPLACE TABLE tbl1 AS SELECT 4;
+
+query
+SELECT * FROM tbl1;
+----
+4
+
+statement ok
+CREATE OR REPLACE TABLE tbl1 AS SELECT 'hello' UNION ALL SELECT 'world';
+
+query rowsort
+SELECT * FROM tbl1;
+----
+hello
+world
+
+statement ok
+CREATE OR REPLACE TABLE tbl1 AS SELECT 5 WHERE false;
+
+query
+SELECT * FROM tbl1;
+----
+
+statement error syntax error at or near "IF"
+CREATE TABLE tbl4 IF NOT EXISTS AS SELECT 4;
+
+statement error syntax error at or near "IF"
+CREATE OR REPLACE TABLE tbl4 IF NOT EXISTS AS SELECT 4;
+
+### CREATE TABLE t(col1, col2) AS SELECT ... 
+statement ok
+CREATE TABLE tbl4(col1, col2) AS SELECT 1, 'hello';
+
+query
+SELECT * FROM tbl4;
+----
+1	hello
+
+statement ok
+CREATE OR REPLACE TABLE tbl4(col1, col2) AS SELECT 2, 'duck';
+
+query
+SELECT * FROM tbl4;
+----
+2	duck
+
+statement ok
+CREATE TABLE IF NOT EXISTS tbl5(col1, col2) AS SELECT 3, 'database';
+
+query
+SELECT * FROM tbl5;
+----
+3	database
+
+# define a column name need quote
+statement ok
+CREATE OR REPLACE TABLE tbl5(col1, "col need ' quote") AS SELECT 3.5, 'quote';
+
+query
+SELECT * FROM tbl5;
+----
+3.5	quote
+
+#colname and query mismatch
+statement ok
+CREATE TABLE tbl6(col1) AS SELECT 4 ,'mismatch';
+
+query
+SELECT * FROM tbl6;
+----
+4	mismatch
+
+statement error
+CREATE TABLE tbl7(col1, col2) AS SELECT 5;
+----
+<slt:ignore>Target table has more column names than query result.<slt:ignore>
+
+
+# WITH NO DATA / WITH DATA
+statement ok
+CREATE TABLE tbl8 AS SELECT 42 WITH NO DATA
+
+query
+SELECT COUNT(*) FROM tbl8;
+----
+0
+
+statement ok
+CREATE TABLE tbl9 AS SELECT 42 WITH DATA
+
+query
+SELECT COUNT(*) FROM tbl9;
+----
+1

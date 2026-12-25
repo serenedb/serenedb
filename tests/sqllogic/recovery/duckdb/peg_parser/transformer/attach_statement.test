@@ -1,0 +1,19 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Test analyze and vacuum statements in peg parser
+
+statement ok
+CREATE DATABASE first;
+
+statement ok
+CREATE DATABASE database;
+
+statement ok
+CREATE SCHEMA database.schema;
+
+statement error Attached database name "temp" cannot be used because it is a reserved name
+CREATE DATABASE temp;
+
+statement ok
+SET VARIABLE db_type='DUCKDB';

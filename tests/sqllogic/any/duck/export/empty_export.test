@@ -1,0 +1,8 @@
+show-column-names false
+
+control substitution on
+
+# description: Export an empty database
+
+statement ok
+EXPORT DATABASE '${__TEST_DIR__}/empty_export' (FORMAT CSV)

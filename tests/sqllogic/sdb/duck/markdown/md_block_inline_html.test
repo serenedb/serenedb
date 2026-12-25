@@ -1,0 +1,57 @@
+show-column-names false
+control comparemode duckdb
+
+# description: raw inline HTML survives; it carries its literal, not child text
+
+onlyif duckdb
+statement ok
+LOAD markdown
+
+# `<span>`, `<br/>` and comments were SILENTLY DROPPED. An HTML-inline node keeps
+# its content in the node's LITERAL rather than in child text nodes, so the
+# reader's unknown-node fallback -- which flattens children -- returned empty and
+# the markup vanished:
+#
+#   a <span>b</span> c   ->   a b c
+#   a <br/> c            ->   a  c
+#   a <!-- note --> c    ->   a  c
+#
+# Block-level HTML was always fine; only the inline path lost it, and nothing
+# asserted the inline path.
+
+query rowsort
+SELECT c, md_blocks_to_md(parse_markdown_to_md_blocks(md)) = expected
+FROM (VALUES
+  ('span',    e'a <span>b</span> c\n', E'a <span>b</span> c\n\n'),
+  ('br',      e'a <br/> c\n',          E'a <br/> c\n\n'),
+  ('comment', e'a <!-- n --> c\n',     E'a <!-- n --> c\n\n'),
+  ('attrs',   e'a <i class="x">b</i> c\n', E'a <i class="x">b</i> c\n\n')
+) v(c, md, expected);
+----
+attrs	t
+br	t
+comment	t
+span	t
+
+# It is emitted as the declared inline `raw` type, carrying the tag verbatim
+query rowsort
+SELECT e.kind, e.element_type, e.content
+FROM (SELECT unnest(parse_markdown_to_md_blocks(e'a <span>b</span> c\n')) AS e)
+WHERE e.element_type = 'raw';
+----
+inline	raw	</span>
+inline	raw	<span>
+
+# Block-level HTML is unaffected
+query
+SELECT md_blocks_to_md(parse_markdown_to_md_blocks(e'<div class="x">raw</div>\n')) = E'<div class="x">raw</div>\n\n';
+----
+t
+
+# Stable over a second pass, not merely lossless once
+query
+SELECT md_blocks_to_md(parse_markdown_to_md_blocks(
+         md_blocks_to_md(parse_markdown_to_md_blocks(e'a <span>b</span> c\n'))))
+     = md_blocks_to_md(parse_markdown_to_md_blocks(e'a <span>b</span> c\n'));
+----
+t

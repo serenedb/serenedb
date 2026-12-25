@@ -1,0 +1,68 @@
+# description: Issue 4950: Subquery is not transformed into an anti-join by the optimizer
+
+statement ok
+create table lineitem (l_orderkey int, l_suppkey int, l_partkey int);
+
+statement ok
+insert into lineitem values (1,1,42),(1,2,43),(3,3,44),(4,5,45),(5,5,46),(6,5,47);
+
+# operations on the columns - we can't do the optimization here,
+# but with enable_verification we check the results are the same with/without optimizer
+query
+select count(*) from lineitem l1 where exists (
+     select * from lineitem l2
+     where
+         l2.l_orderkey = l1.l_orderkey + 1
+         and l2.l_suppkey <> l1.l_suppkey + 1
+);
+----
+count
+3
+
+# more correlated columns
+query
+select count(*) from lineitem l1 where exists (
+     select * from (SELECT l2.l_orderkey AS l_orderkey, l2.l_suppkey + l1.l_suppkey AS l_suppkey FROM lineitem l2) AS l3
+     where
+         l3.l_orderkey = l1.l_orderkey
+         and l3.l_suppkey <> l1.l_suppkey
+);
+----
+count
+6
+
+# more correlated columns + operations
+query
+select count(*) from lineitem l1 where exists (
+     select * from (SELECT l2.l_orderkey AS l_orderkey, l2.l_suppkey + l1.l_suppkey AS l_suppkey FROM lineitem l2) AS l3
+     where
+         l3.l_orderkey = l1.l_orderkey + 1
+         and l3.l_suppkey <> l1.l_suppkey + 1
+);
+----
+count
+3
+
+# select other columns + operations
+query
+select count(*) from lineitem l1 where exists (
+     select l_partkey from lineitem l2
+     where
+         l2.l_orderkey = l1.l_orderkey + 1
+         and l2.l_suppkey <> l1.l_suppkey + 1
+);
+----
+count
+3
+
+# aggregate within the subquery
+query
+select count(*) from lineitem l1 where exists (
+     select sum(l2.l_orderkey) from lineitem l2
+     where
+         l2.l_orderkey = l1.l_orderkey + 1
+         and l2.l_suppkey <> l1.l_suppkey + 1
+);
+----
+count
+6

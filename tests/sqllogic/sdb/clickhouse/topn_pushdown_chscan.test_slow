@@ -23,21 +23,11 @@ ATTACH 'host=${CHHOST} port=${CHPORT} database=chtest' AS chtop (TYPE clickhouse
 
 # ORDER BY + LIMIT: the TOP_N node is folded away; the scan box shows the
 # pushed order and limit.
-query ?
-EXPLAIN SELECT id FROM chtop.chtest.vedernikoff ORDER BY id LIMIT 3;
+query
+EXPLAIN (FORMAT compact) SELECT id FROM chtop.chtest.vedernikoff ORDER BY id LIMIT 3;
 ----
 QUERY PLAN
-╭─ CLICKHOUSE_SCAN_PUSHDOWN ─────────╮
-│ Function: CLICKHOUSE_SCAN_PUSHDOWN │
-│ Table: chtest.vedernikoff          │
-│ Pushed Order:                      │
-│ ORDER BY `id` IS NULL, `id` ASC    │
-│ Pushed Limit: LIMIT 3              │
-│ Projections: id                    │
-│ Column Filter:                     │
-│ optional: Dynamic Filter (id < ?)  │
-│ ~6 rows                            │
-╰────────────────────────────────────╯
+CLICKHOUSE_SCAN_PUSHDOWN (est=6) Function: CLICKHOUSE_SCAN_PUSHDOWN; Table: chtest.vedernikoff; Pushed Order: ORDER BY `id` IS NULL, `id` ASC; Pushed Limit: LIMIT 3; Projections: id; Column Filter: optional: Dynamic Filter (id < ?)
 
 query ?
 SELECT id FROM chtop.chtest.vedernikoff ORDER BY id LIMIT 3;
@@ -48,21 +38,11 @@ id
 3
 
 # DESC with an OFFSET: folded as LIMIT n OFFSET m.
-query ?
-EXPLAIN SELECT id FROM chtop.chtest.vedernikoff ORDER BY id DESC LIMIT 2 OFFSET 1;
+query
+EXPLAIN (FORMAT compact) SELECT id FROM chtop.chtest.vedernikoff ORDER BY id DESC LIMIT 2 OFFSET 1;
 ----
 QUERY PLAN
-╭─ CLICKHOUSE_SCAN_PUSHDOWN ─────────╮
-│ Function: CLICKHOUSE_SCAN_PUSHDOWN │
-│ Table: chtest.vedernikoff          │
-│ Pushed Order:                      │
-│ ORDER BY `id` IS NULL, `id` DESC   │
-│ Pushed Limit: LIMIT 2 OFFSET 1     │
-│ Projections: id                    │
-│ Column Filter:                     │
-│ optional: Dynamic Filter (id > ?)  │
-│ ~6 rows                            │
-╰────────────────────────────────────╯
+CLICKHOUSE_SCAN_PUSHDOWN (est=6) Function: CLICKHOUSE_SCAN_PUSHDOWN; Table: chtest.vedernikoff; Pushed Order: ORDER BY `id` IS NULL, `id` DESC; Pushed Limit: LIMIT 2 OFFSET 1; Projections: id; Column Filter: optional: Dynamic Filter (id > ?)
 
 query ?
 SELECT id FROM chtop.chtest.vedernikoff ORDER BY id DESC LIMIT 2 OFFSET 1;
@@ -109,23 +89,12 @@ id
 
 # Refusal: a required WHERE filter on the scan blocks the fold (no Pushed Order
 # in the scan box), and the result is still correct.
-query ?
-EXPLAIN SELECT id FROM chtop.chtest.vedernikoff WHERE id > 1 ORDER BY id LIMIT 2;
+query
+EXPLAIN (FORMAT compact) SELECT id FROM chtop.chtest.vedernikoff WHERE id > 1 ORDER BY id LIMIT 2;
 ----
 QUERY PLAN
-╭─ TOP_N ────────────────────────────────────────╮
-│ Top: 2                                         │
-│ Order By: id ASC                               │
-│ ~1 row                                         │
-╰────────────────────────┬───────────────────────╯
-╭─ CLICKHOUSE_SCAN_PUSHDOWN ─────────────────────╮
-│ Function: CLICKHOUSE_SCAN_PUSHDOWN             │
-│ Table: chtest.vedernikoff                      │
-│ Projections: id                                │
-│ Column Filter:                                 │
-│ (id > 1) AND optional: Dynamic Filter (id < ?) │
-│ ~1 row                                         │
-╰────────────────────────────────────────────────╯
+TOP_N (est=1) Top: 2; Order By: id ASC
+  CLICKHOUSE_SCAN_PUSHDOWN (est=1) Function: CLICKHOUSE_SCAN_PUSHDOWN; Table: chtest.vedernikoff; Projections: id; Column Filter: ((id > 1) AND optional: Dynamic Filter (id < ?))
 
 query ?
 SELECT id FROM chtop.chtest.vedernikoff WHERE id > 1 ORDER BY id LIMIT 2;

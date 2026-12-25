@@ -35,6 +35,8 @@ using irs::detail::MaskedLeaf;
 constexpr uint32_t kBlock = MaskedLeaf::kBlock;
 constexpr uint32_t kBits = irs::BitsRequired<uint64_t>();
 constexpr doc_id_t kPrev = 1000;
+constexpr uint32_t kLead = kPrev + 1 - irs::block_codec::BitsetBase(kPrev);
+static_assert(kLead != 0);
 constexpr doc_id_t kPacked[kBlock]{};
 
 struct BitsetLeaf {
@@ -48,9 +50,12 @@ struct BitsetLeaf {
   }
 };
 
+bool Fits(uint32_t words, uint32_t len) { return len + kLead <= words * kBits; }
+
 BitsetLeaf MakeBitsetLeaf(uint32_t words, uint32_t len, std::mt19937& rng) {
   const auto span = std::uniform_int_distribution<uint32_t>{
-    std::max((words - 1) * kBits + 1, len), words * kBits}(rng);
+    std::max((words - 1) * kBits + 1, len + kLead) - kLead,
+    words * kBits - kLead}(rng);
   std::vector<uint32_t> offsets(span - 1);
   std::iota(offsets.begin(), offsets.end(), 0);
   std::shuffle(offsets.begin(), offsets.end(), rng);
@@ -60,7 +65,8 @@ BitsetLeaf MakeBitsetLeaf(uint32_t words, uint32_t len, std::mt19937& rng) {
   BitsetLeaf leaf{.words = std::vector<uint64_t>(words)};
   for (const auto offset : offsets) {
     leaf.docs.push_back(kPrev + 1 + offset);
-    leaf.words[offset / kBits] |= uint64_t{1} << (offset % kBits);
+    const auto bit = kLead + offset;
+    leaf.words[bit / kBits] |= uint64_t{1} << (bit % kBits);
   }
   return leaf;
 }
@@ -84,7 +90,7 @@ TEST(masked_leaf_test, bitset_leaves_find_every_target) {
   for (uint32_t words = 1; words <= irs::block_codec::kMaxBitsetWords;
        ++words) {
     for (const uint32_t len : {1U, 2U, 31U, 64U, 100U, kBlock}) {
-      if (len > words * kBits) {
+      if (!Fits(words, len)) {
         continue;
       }
       const auto bitset = MakeBitsetLeaf(words, len, rng);
@@ -114,19 +120,86 @@ TEST(masked_leaf_test, run_leaves_find_every_target) {
   }
 }
 
+void ExpectTest(MaskedLeaf& leaf, const std::vector<doc_id_t>& docs,
+                doc_id_t target) {
+  const bool member = std::binary_search(docs.begin(), docs.end(), target);
+  doc_id_t next = irs::doc_limits::kInvalid;
+  EXPECT_EQ(member, leaf.Test(kPacked, kPrev, target, next)) << target;
+  EXPECT_LE(target, next) << target;
+  EXPECT_LE(next, *std::lower_bound(docs.begin(), docs.end(), target))
+    << target;
+  if (member) {
+    EXPECT_EQ(target, next);
+    EXPECT_EQ(Rank(docs, target), leaf.Index()) << target;
+  }
+}
+
+TEST(masked_leaf_test, bitset_and_run_leaves_test_every_target) {
+  std::mt19937 rng{11};
+  MaskedLeaf leaf;
+  for (uint32_t words = 1; words <= irs::block_codec::kMaxBitsetWords;
+       ++words) {
+    for (const uint32_t len : {1U, 2U, 31U, 100U, kBlock}) {
+      if (!Fits(words, len)) {
+        continue;
+      }
+      const auto bitset = MakeBitsetLeaf(words, len, rng);
+      const auto fill = bitset.Fill();
+      leaf.Reset(fill, fill.bitset, len);
+      for (auto target = kPrev - 1; target <= fill.max; ++target) {
+        ExpectTest(leaf, bitset.docs, target);
+      }
+    }
+  }
+  for (const uint32_t len : {1U, 2U, 64U, kBlock}) {
+    std::vector<doc_id_t> docs(len);
+    std::iota(docs.begin(), docs.end(), kPrev + 1);
+    leaf.Reset({nullptr, 0, docs.back(), FillLeaf::Kind::Run}, nullptr, len);
+    for (auto target = kPrev - 1; target <= docs.back(); ++target) {
+      ExpectTest(leaf, docs, target);
+    }
+  }
+}
+
+TEST(masked_leaf_test, run_leaves_match_batches) {
+  constexpr uint32_t kBatch = 32;
+  MaskedLeaf leaf;
+  for (const uint32_t len : {1U, 2U, 63U, 64U, 65U, kBlock}) {
+    std::vector<doc_id_t> docs(len);
+    std::iota(docs.begin(), docs.end(), kPrev + 1);
+    std::vector<doc_id_t> targets{kPrev - 1, kPrev};
+    for (uint32_t i = 0; i < len && targets.size() != kBatch; i += 1 + i % 3) {
+      targets.push_back(docs[i]);
+    }
+    const auto n = static_cast<uint32_t>(targets.size());
+    uint32_t hits = 0;
+    uint32_t index[kBatch];
+    leaf.Reset({nullptr, 0, docs.back(), FillLeaf::Kind::Run}, nullptr, len);
+    const auto doc =
+      leaf.Match<kBatch>(kPacked, kPrev, targets.data(), 0, n, hits, index);
+    for (uint32_t i = 0; i != n; ++i) {
+      EXPECT_EQ(targets[i] > kPrev, ((hits >> i) & 1) != 0) << targets[i];
+      EXPECT_EQ(Rank(docs, targets[i]), index[i]) << targets[i];
+    }
+    EXPECT_EQ(targets[n - 1], doc);
+  }
+}
+
 TEST(masked_leaf_test, bitset_leaves_match_batches) {
   constexpr uint32_t kBatch = 32;
   std::mt19937 rng{7};
   MaskedLeaf leaf;
   for (uint32_t words = 1; words <= irs::block_codec::kMaxBitsetWords;
        ++words) {
-    const auto len = std::min(kBlock, words * kBits / 2);
+    const auto len = std::min(kBlock, (words * kBits - kLead) / 2);
     const auto bitset = MakeBitsetLeaf(words, len, rng);
     const auto fill = bitset.Fill();
     std::vector<doc_id_t> targets(fill.max - kPrev);
     std::iota(targets.begin(), targets.end(), kPrev + 1);
     std::shuffle(targets.begin(), targets.end(), rng);
-    targets.resize(std::min<size_t>(targets.size(), kBatch));
+    targets.resize(std::min<size_t>(targets.size(), kBatch - 2));
+    targets.push_back(kPrev - 1);
+    targets.push_back(kPrev);
     std::sort(targets.begin(), targets.end());
     const auto n = static_cast<uint32_t>(targets.size());
     uint32_t hits = 0;

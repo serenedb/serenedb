@@ -47,6 +47,11 @@ class EmptyTermReader final : public irs::TermReader {
   }
 
   SeekTermIterator::ptr iterator(
+    const LevenshteinPrefixAcceptor&) const noexcept final {
+    return SeekTermIterator::empty();
+  }
+
+  SeekTermIterator::ptr iterator(
     const RegexpConjunction&) const noexcept final {
     return SeekTermIterator::empty();
   }
@@ -57,14 +62,14 @@ class EmptyTermReader final : public irs::TermReader {
 
   PostingMeta Lookup(bytes_view) const noexcept final { return {}; }
   void LookupBatch(size_t, TermAt, FoundTerm) const noexcept final {}
-  void VisitRange(bytes_view, bytes_view, RangeVisitor) const noexcept final {}
+  bool CoverRange(bytes_view, bytes_view, TermVisitor) const noexcept final {
+    return false;
+  }
 
   void ReadDocs(bytes_view, Acceptor acceptor) const noexcept final {}
   void ReadDocs(const PostingMeta&, Acceptor) const noexcept final {}
 
   const FieldMeta& meta() const noexcept final { return FieldMeta::kEmpty; }
-
-  Attribute* GetMutable(TypeInfo::type_id) noexcept final { return nullptr; }
 
   // total number of terms
   size_t size() const noexcept final {
@@ -73,6 +78,8 @@ class EmptyTermReader final : public irs::TermReader {
 
   // total number of documents
   uint64_t docs_count() const noexcept final { return _docs_count; }
+
+  uint64_t total_term_freq() const noexcept final { return 0; }
 
   bytes_view min() const noexcept final { return {}; }
   bytes_view max() const noexcept final { return {}; }

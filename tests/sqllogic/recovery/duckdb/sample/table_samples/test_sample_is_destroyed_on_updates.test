@@ -1,0 +1,156 @@
+control substitution on
+
+# description: Test sampling of larger relations
+
+# required when testing table samples. See basic_sample_test.test
+statement ok
+CREATE TABLE integers_1 AS SELECT range a, range + 1 b FROM range(102400);
+
+# no sample collected yet. There are only 5
+query
+SELECT count(*) FROM integers_1 USING SAMPLE reservoir(1%) REPEATABLE (42);
+----
+count
+1024
+
+statement ok
+delete from integers_1 where a = 3;
+
+query
+SELECT count(*), count(*) FILTER (WHERE a = 3)
+FROM integers_1 USING SAMPLE reservoir(102400 ROWS) REPEATABLE (42);
+----
+count	count
+102399	0
+
+statement ok
+create or replace table integers_1 as select range a, range+1 b  from range(102400);
+
+query
+SELECT count(*) FROM integers_1 USING SAMPLE reservoir(1%) REPEATABLE (42);
+----
+count
+1024
+
+statement ok
+update integers_1 set a = 5 where a = 1;
+
+query
+SELECT count(*), count(*) FILTER (WHERE a = 1), count(*) FILTER (WHERE a = 5 AND b = 2)
+FROM integers_1 USING SAMPLE reservoir(102400 ROWS) REPEATABLE (42);
+----
+count	count	count
+102400	0	1
+
+# test adding columns destroys the sample.
+statement ok
+create or replace table integers_1 as select range a, range+1 b  from range(204800);
+
+query
+SELECT count(*) FROM integers_1 USING SAMPLE reservoir(1%) REPEATABLE (42);
+----
+count
+2048
+
+statement ok
+Alter table integers_1 add column c DOUBLE;
+
+query
+SELECT count(*), count(c), min(typeof(c))
+FROM integers_1 USING SAMPLE reservoir(1%) REPEATABLE (42);
+----
+count	count	min
+2048	0	DOUBLE
+
+# test altering types destroys the sample
+statement ok
+create or replace table integers_1 as select range a, range+1 b  from range(102400);
+
+# don't have enough smaples yet.
+query
+SELECT count(*) FROM integers_1 USING SAMPLE reservoir(1%) REPEATABLE (42);
+----
+count
+1024
+
+statement ok
+Alter table integers_1 alter b TYPE VARCHAR
+
+query
+SELECT count(*), min(typeof(b)), count(*) FILTER (WHERE b = (a + 1)::VARCHAR)
+FROM integers_1 USING SAMPLE reservoir(1%) REPEATABLE (42);
+----
+count	min	count
+1024	VARCHAR	1024
+
+# test dropping a columns
+statement ok
+create or replace table integers_1 as select range a, range+1 b  from range(102400);
+
+query
+SELECT count(*) FROM integers_1 USING SAMPLE reservoir(1%) REPEATABLE (42);
+----
+count
+1024
+
+statement ok
+Alter table integers_1 drop b;
+
+statement error
+SELECT b FROM integers_1 USING SAMPLE reservoir(1%) REPEATABLE (42);
+----
+db error: ERROR: Referenced column "b" not found in FROM clause!
+Candidate bindings: "a"
+
+
+query
+SELECT count(*), min(a) >= 0, max(a) < 102400
+FROM integers_1 USING SAMPLE reservoir(1%) REPEATABLE (42);
+----
+count	?column?	?column?
+1024	t	t
+
+# test sample is destroyed after a restart
+statement ok
+create or replace table integers_1 as select range a, range+1 b  from range(500);
+
+query
+SELECT count(*) FROM integers_1 USING SAMPLE reservoir(1%) REPEATABLE (42);
+----
+count
+5
+
+statement ok
+Alter table integers_1 drop b;
+
+statement error
+SELECT b FROM integers_1 USING SAMPLE reservoir(1%) REPEATABLE (42);
+----
+db error: ERROR: Referenced column "b" not found in FROM clause!
+Candidate bindings: "a"
+
+
+query
+SELECT count(*) FROM integers_1 USING SAMPLE reservoir(1%) REPEATABLE (42);
+----
+count
+5
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+statement ok
+insert into integers_1 select range a from range(500);
+
+query
+SELECT count(*), min(a) >= 0, max(a) < 500
+FROM integers_1 USING SAMPLE reservoir(1%) REPEATABLE (42);
+----
+count	?column?	?column?
+10	t	t

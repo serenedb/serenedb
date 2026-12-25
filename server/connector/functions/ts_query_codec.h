@@ -20,13 +20,14 @@
 
 #pragma once
 
-#include <duckdb/common/types.hpp>
-#include <duckdb/common/types/value.hpp>
-#include <duckdb/common/unique_ptr.hpp>
-#include <limits>
+#include <absl/functional/function_ref.h>
+
+#include <iresearch/common/types.hpp>
+#include <iresearch/common/types/value.hpp>
+#include <iresearch/planner/expression/bound_function_expression.hpp>
 #include <magic_enum/magic_enum.hpp>
+#include <memory>
 #include <optional>
-#include <span>
 #include <string>
 #include <string_view>
 
@@ -35,6 +36,7 @@ namespace duckdb {
 class ClientContext;
 class Expression;
 class Vector;
+struct RecursiveUnifiedVectorFormat;
 
 }  // namespace duckdb
 namespace sdb::connector {
@@ -46,8 +48,6 @@ inline constexpr duckdb::idx_t kTSQuerySlopChild = 3;
 inline constexpr duckdb::idx_t kTSQueryScorerChild = 4;
 inline constexpr duckdb::idx_t kTSQueryMergeChild = 5;
 inline constexpr duckdb::idx_t kTSQueryMinMatchChild = 6;
-
-inline constexpr int64_t kMaxSlop = std::numeric_limits<uint16_t>::max();
 
 bool TryCastExactInt64(const duckdb::Value& v, duckdb::Value& out);
 
@@ -115,15 +115,20 @@ void WriteTSQueryRow(duckdb::Vector& result, duckdb::idx_t row,
 duckdb::Value MakeTSQueryValue(const duckdb::LogicalType& type,
                                std::string_view text);
 
-std::string RenderTSQueryPartsSQL(const TSQueryParts& parts);
+using TSQueryTextWrite = absl::FunctionRef<void(std::string_view)>;
 
-std::string RenderTSQueryValueText(const TSQueryParts& parts);
+void WriteTSQueryValueText(const TSQueryRowView& parts, TSQueryTextWrite write);
+
+void WriteTSQueryRowText(const duckdb::RecursiveUnifiedVectorFormat& value,
+                         duckdb::idx_t row, TSQueryTextWrite write);
+
+std::string_view RenderTSQueryValueText(const TSQueryRowView& parts,
+                                        std::string& scratch);
 
 std::optional<duckdb::Value> TryFoldTSQueryCall(
-  duckdb::ClientContext& context, std::string_view name,
-  std::span<const duckdb::unique_ptr<duckdb::Expression>> children);
+  duckdb::ClientContext& context, const duckdb::BoundFunctionExpression& call);
 
-duckdb::unique_ptr<duckdb::Expression> TryParseStructuredTSQueryText(
+std::unique_ptr<duckdb::Expression> TryParseStructuredTSQueryText(
   std::string_view text, duckdb::ClientContext& context);
 
 }  // namespace sdb::connector

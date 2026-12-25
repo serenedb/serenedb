@@ -1,0 +1,13 @@
+show-column-names false
+
+# description: Test IN with a single NULL element
+
+statement ok
+create table test(id varchar);
+
+statement ok
+prepare p as delete from test where ("id") in ((?));
+
+query
+execute p(null);
+----

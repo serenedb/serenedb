@@ -1,0 +1,85 @@
+show-column-names false
+
+control substitution on
+
+# description: Readers accept LIST(VARCHAR) of paths/globs (issue #30)
+
+onlyif duckdb
+statement ok
+LOAD markdown
+
+#===================================================================
+# read_markdown
+#===================================================================
+
+query
+SELECT count(*) FROM read_markdown(['${TEST_RESOURCES}/duckdb/data/markdown/docs/*.md', '${TEST_RESOURCES}/duckdb/data/markdown/markdown/*.md']);
+----
+13
+
+# The list form must equal the UNION ALL of the separate calls
+query
+SELECT (SELECT count(*) FROM read_markdown(['${TEST_RESOURCES}/duckdb/data/markdown/docs/*.md', '${TEST_RESOURCES}/duckdb/data/markdown/markdown/*.md']))
+     = (SELECT count(*) FROM (
+           SELECT * FROM read_markdown('${TEST_RESOURCES}/duckdb/data/markdown/docs/*.md')
+           UNION ALL
+           SELECT * FROM read_markdown('${TEST_RESOURCES}/duckdb/data/markdown/markdown/*.md')));
+----
+t
+
+# Named parameters work identically for the list form
+query
+SELECT count(DISTINCT filename) FROM read_markdown(['${TEST_RESOURCES}/duckdb/data/markdown/docs/*.md', '${TEST_RESOURCES}/duckdb/data/markdown/markdown/*.md'], include_filepath := true);
+----
+13
+
+# A list of explicit files
+query
+SELECT count(*) FROM read_markdown(['${TEST_RESOURCES}/duckdb/data/markdown/markdown/simple.md', '${TEST_RESOURCES}/duckdb/data/markdown/markdown/links.md']);
+----
+2
+
+#===================================================================
+# read_markdown_sections
+#===================================================================
+
+query
+SELECT (SELECT count(*) FROM read_markdown_sections(['${TEST_RESOURCES}/duckdb/data/markdown/docs/*.md', '${TEST_RESOURCES}/duckdb/data/markdown/markdown/*.md']))
+     = (SELECT count(*) FROM (
+           SELECT * FROM read_markdown_sections('${TEST_RESOURCES}/duckdb/data/markdown/docs/*.md')
+           UNION ALL
+           SELECT * FROM read_markdown_sections('${TEST_RESOURCES}/duckdb/data/markdown/markdown/*.md')));
+----
+t
+
+query
+SELECT count(*) > 0 FROM read_markdown_sections(['${TEST_RESOURCES}/duckdb/data/markdown/docs/*.md', '${TEST_RESOURCES}/duckdb/data/markdown/markdown/*.md'], include_content := true);
+----
+t
+
+#===================================================================
+# read_markdown_blocks
+#===================================================================
+
+query
+SELECT (SELECT count(*) FROM read_markdown_blocks(['${TEST_RESOURCES}/duckdb/data/markdown/docs/*.md', '${TEST_RESOURCES}/duckdb/data/markdown/markdown/*.md']))
+     = (SELECT count(*) FROM (
+           SELECT * FROM read_markdown_blocks('${TEST_RESOURCES}/duckdb/data/markdown/docs/*.md')
+           UNION ALL
+           SELECT * FROM read_markdown_blocks('${TEST_RESOURCES}/duckdb/data/markdown/markdown/*.md')));
+----
+t
+
+query
+SELECT count(DISTINCT filename) FROM read_markdown_blocks(['${TEST_RESOURCES}/duckdb/data/markdown/docs/*.md', '${TEST_RESOURCES}/duckdb/data/markdown/markdown/*.md'], include_filepath := true);
+----
+13
+
+#===================================================================
+# Existing single-VARCHAR behavior unchanged
+#===================================================================
+
+query
+SELECT count(*) FROM read_markdown('${TEST_RESOURCES}/duckdb/data/markdown/markdown/simple.md');
+----
+1

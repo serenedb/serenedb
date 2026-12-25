@@ -1,0 +1,32 @@
+show-column-names false
+
+# description: Verify that deleting rows and re-appending does not increase storage size
+
+statement ok
+CREATE TABLE integers(i INTEGER);
+
+loop i 0 10
+
+statement ok
+INSERT INTO integers SELECT * FROM range(1000000);
+
+query
+SELECT SUM(i) FROM integers;
+----
+499999500000
+
+statement count 500000
+DELETE FROM integers WHERE i%2=0
+
+statement ok
+CHECKPOINT
+
+statement count 500000
+DELETE FROM integers WHERE i%2<>0
+
+query
+SELECT SUM(i) FROM integers
+----
+NULL
+
+endloop

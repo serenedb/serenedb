@@ -24,12 +24,7 @@ PORT = int(os.environ.get("SDB_DRV_HTTP_PORT", "9200"))
 USER = os.environ.get("SDB_DRV_USER", "postgres")
 PASSWORD = os.environ.get("SDB_DRV_PASSWORD", "")
 
-TOKEN = os.environ.get("SDB_DRV_HTTP_TOKEN", "")
-AUTH = (
-    f"Bearer {TOKEN}"
-    if TOKEN
-    else "Basic " + base64.b64encode(f"{USER}:{PASSWORD}".encode()).decode()
-)
+AUTH = "Basic " + base64.b64encode(f"{USER}:{PASSWORD}".encode()).decode()
 
 FIXTURES = (
     pathlib.Path(__file__).resolve().parents[3] / "resources" / "otel" / "conformance"
@@ -207,6 +202,29 @@ def test_mistyped_schema_is_rejected(conn):
                 pg.execute(statement)
     status, payload = _post(conn, "/v1/logs", body)
     assert status == 200, payload
+
+
+def test_missing_privilege_is_forbidden(conn):
+    role = "drv_otel_unprivileged"
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as pg:
+        pg.execute(f"DROP ROLE IF EXISTS {role}")
+        pg.execute(f"CREATE ROLE {role} LOGIN PASSWORD 'drv_otel_pw'")
+    try:
+        credentials = base64.b64encode(f"{role}:drv_otel_pw".encode()).decode()
+        headers = {"Authorization": f"Basic {credentials}"}
+        body = (FIXTURES / "logs/basic.json").read_bytes()
+        status, payload = _post(conn, "/v1/logs", body, headers=headers)
+        assert status == 503, payload
+        assert "schema is missing" in json.loads(payload)["message"], payload
+        with psycopg.connect(**conn_kwargs(), autocommit=True) as pg:
+            pg.execute(f"GRANT SELECT ON otel_logs TO {role}")
+        status, payload = _post(conn, "/v1/logs", body, headers=headers)
+        assert status == 403, payload
+        assert json.loads(payload)["code"] == 7, payload
+    finally:
+        with psycopg.connect(**conn_kwargs(), autocommit=True) as pg:
+            pg.execute(f"DROP OWNED BY {role}")
+            pg.execute(f"DROP ROLE {role}")
 
 
 def test_dropped_table_is_reported_missing(conn):

@@ -44,40 +44,21 @@ count
 
 connection after_crash
 query
-EXPLAIN SELECT id FROM rk WHERE body @@ ts_phrase('fox') ORDER BY BM25(rk.tableoid) DESC LIMIT 3;
+EXPLAIN (FORMAT compact) SELECT id FROM rk WHERE body @@ ts_phrase('fox') ORDER BY BM25(rk.tableoid) DESC LIMIT 3;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ────────────╮
-│ Table: rk                   │
-│ Index Filter:               │
-│ ╭─ Term ──────────────╮     │
-│ │ Field: body(string) │     │
-│ │ Value: fox          │     │
-│ ╰─────────────────────╯     │
-│ Score: bm25(k1=1.2, b=0.75) │
-│ Top: 3, optimized           │
-│ Projections: id             │
-│ ~4,000 rows                 │
-╰─────────────────────────────╯
+IRESEARCH_SCAN (est=4000) Table: rk; Score: bm25(k1=1.2, b=0.75); Top: 3, optimized; Projections: id
+  Index Filter:
+    Term {Field: body(string); Value: fox}
 
 connection after_crash
 query
-EXPLAIN SELECT id FROM rk_idx WHERE body @@ ts_phrase('fox') ORDER BY BM25(rk_idx.tableoid) DESC LIMIT 3;
+EXPLAIN (FORMAT compact) SELECT id FROM rk_idx WHERE body @@ ts_phrase('fox') ORDER BY BM25(rk_idx.tableoid) DESC LIMIT 3;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ────────────╮
-│ Index: rk_idx               │
-│ Lookup: search              │
-│ Index Filter:               │
-│ ╭─ Term ──────────────╮     │
-│ │ Field: body(string) │     │
-│ │ Value: fox          │     │
-│ ╰─────────────────────╯     │
-│ Score: bm25(k1=1.2, b=0.75) │
-│ Top: 3, optimized           │
-│ Projections: id             │
-│ ~4,000 rows                 │
-╰─────────────────────────────╯
+IRESEARCH_SCAN (est=4000) Index: rk_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Top: 3, optimized; Projections: id
+  Index Filter:
+    Term {Field: body(string); Value: fox}
 
 connection after_crash
 statement ok

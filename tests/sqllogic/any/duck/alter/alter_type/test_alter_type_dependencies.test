@@ -1,0 +1,40 @@
+show-column-names false
+
+# description: Test ALTER TABLE ALTER TYPE and dependencies
+
+statement ok
+CREATE TABLE test(i INTEGER, j INTEGER)
+
+statement ok
+INSERT INTO test VALUES (1, 1), (2, 2)
+
+# prepare a statement that depends on test
+statement ok
+PREPARE v1 AS SELECT * FROM test
+
+# now change the type of "i" to varchar
+statement ok
+ALTER TABLE test ALTER i TYPE VARCHAR USING i::VARCHAR
+
+statement ok
+ALTER TABLE test ALTER i TYPE INTEGER USING i::INTEGER
+
+# do the same, but this time the prepared statement depends on the type
+statement ok
+PREPARE v2 AS SELECT i+$1 FROM test
+
+statement ok
+ALTER TABLE test ALTER i TYPE VARCHAR USING i::VARCHAR
+
+# this now results in an error when rebinding
+onlyif duckdb
+statement error
+EXECUTE v2
+----
+Invalid Input Error: Values were not provided for the following parameters: 1
+
+
+# DUCKDB_ERROR: Invalid Input Error: Values were not provided for the following parameters: 1
+skipif duckdb
+statement error
+EXECUTE v2

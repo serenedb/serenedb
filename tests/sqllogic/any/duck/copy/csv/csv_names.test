@@ -1,0 +1,144 @@
+show-column-names false
+
+control substitution on
+
+# description: Read a CSV with names flags
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+# Duplicate names shuold not be accepted
+statement error read_csv "names" must have unique values
+from read_csv('${TEST_RESOURCES}/duckdb/data/csv/header_bug.csv', names=['col1', 'col1']) LIMIT 1;
+
+# Empty Names should not be accepted
+statement error
+from read_csv('${TEST_RESOURCES}/duckdb/data/csv/header_bug.csv', names=['']) LIMIT 1;
+----
+<slt:ignore>read_csv "names" cannot have empty (or all whitespace) value<slt:ignore>
+
+
+statement error
+from read_csv('${TEST_RESOURCES}/duckdb/data/csv/header_bug.csv', names=[' ', '  '], header = 0);
+----
+<slt:ignore>read_csv "names" cannot have empty (or all whitespace) value<slt:ignore>
+
+
+# no names provided
+query
+select column00, column01, column02, column03 from '${TEST_RESOURCES}/duckdb/data/csv/real/lineitem_sample.csv' LIMIT 1;
+----
+1	15519	785	1
+
+# override the names partially
+query
+select l_orderkey, l_partkey, column02, column03 from read_csv_auto('${TEST_RESOURCES}/duckdb/data/csv/real/lineitem_sample.csv', names=['l_orderkey', 'l_partkey']) LIMIT 1;
+----
+1	15519	785	1
+
+# empty list
+query
+select column00, column01, column02, column03 from read_csv_auto('${TEST_RESOURCES}/duckdb/data/csv/real/lineitem_sample.csv', names=[]) LIMIT 1;
+----
+1	15519	785	1
+
+# specify all names
+query
+select l_orderkey, l_partkey, l_commitdate, l_comment from read_csv_auto('${TEST_RESOURCES}/duckdb/data/csv/real/lineitem_sample.csv', column_names=['l_orderkey', 'l_partkey', 'l_suppkey', 'l_linenumber', 'l_quantity', 'l_extendedprice', 'l_discount', 'l_tax', 'l_returnflag', 'l_linestatus', 'l_shipdate', 'l_commitdate', 'l_receiptdate', 'l_shipinstruct', 'l_shipmode', 'l_comment']) LIMIT 1;
+----
+1	15519	1996-02-12	egular courts above the
+
+# specify too many names
+statement error
+select l_orderkey, l_partkey, l_commitdate, l_comment from read_csv_auto('${TEST_RESOURCES}/duckdb/data/csv/real/lineitem_sample.csv', names=['l_orderkey', 'l_partkey', 'l_suppkey', 'l_linenumber', 'l_quantity', 'l_extendedprice', 'l_discount', 'l_tax', 'l_returnflag', 'l_linestatus', 'l_shipdate', 'l_commitdate', 'l_receiptdate', 'l_shipinstruct', 'l_shipmode', 'l_comment', 'xx']) LIMIT 1;
+----
+<slt:ignore>Error when sniffing file "<slt:ignore>/csv/real/lineitem_sample.csv".<slt:ignore>
+
+
+# specify names on a file with a header
+query
+select yr, Quarter from read_csv_auto('${TEST_RESOURCES}/duckdb/data/csv/real/ontime_sample.csv', names=['yr']) LIMIT 1;
+----
+1988	1
+
+# NULL
+statement error read_csv "names" cannot be NULL
+select column00, column01, column02, column03 from read_csv_auto('${TEST_RESOURCES}/duckdb/data/csv/real/lineitem_sample.csv', names=NULL) LIMIT 1;
+
+# specify the names twice
+statement error read_csv column_names/names can only be supplied once
+select l_orderkey, l_partkey, column02, column03 from read_csv_auto('${TEST_RESOURCES}/duckdb/data/csv/real/lineitem_sample.csv', names=['l_orderkey', 'l_partkey'], column_names=['l_orderkey']) LIMIT 1;
+
+statement error
+select l_orderkey, l_partkey, column02, column03 from read_csv_auto('${TEST_RESOURCES}/duckdb/data/csv/real/lineitem_sample.csv', names=42) LIMIT 1;
+----
+<slt:ignore>Could not cast value 42 to named parameter "names" of type VARCHAR[]: Unimplemented type for cast (INTEGER -> VARCHAR[])<slt:ignore>
+
+
+# specify options delim and sep
+statement error CSV Reader function option delim and sep are aliases, only one can be supplied
+select column00 from read_csv_auto('${TEST_RESOURCES}/duckdb/data/csv/real/lineitem_sample.csv', delim='|', sep='|') LIMIT 1;
+
+# duplicate names
+statement error
+select l_orderkey, l_partkey, column02, column03 from read_csv_auto('${TEST_RESOURCES}/duckdb/data/csv/real/lineitem_sample.csv', names=['l_orderkey', 'l_orderkey']) LIMIT 1;
+----
+<slt:ignore>read_csv "names" must have unique values. "l_orderkey" is repeated.<slt:ignore>
+
+
+query
+select Columns FROM sniff_csv('${TEST_RESOURCES}/duckdb/data/csv/header.csv', names = ['a'])
+----
+{"(a,VARCHAR)"}
+
+query rowsort
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/header.csv', names = ['a'])
+----
+line2
+line3
+
+query
+select Columns FROM sniff_csv('${TEST_RESOURCES}/duckdb/data/csv/header.csv', names = ['a'], header = false)
+----
+{"(a,VARCHAR)"}
+
+query rowsort
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/header.csv', names = ['a'], header = false)
+----
+line1
+line2
+line3
+
+query
+select Columns FROM sniff_csv('${TEST_RESOURCES}/duckdb/data/csv/header_2.csv', names = ['a'])
+----
+{"(a,VARCHAR)","(line1_2,VARCHAR)","(line1_3,VARCHAR)"}
+
+query rowsort
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/header_2.csv', names = ['a'])
+----
+line2	line2_2	line2_3
+line3	line3_2	line3_3
+
+query
+select Columns FROM sniff_csv('${TEST_RESOURCES}/duckdb/data/csv/header_2.csv', names = ['a'], header=False)
+----
+{"(a,VARCHAR)","(column1,VARCHAR)","(column2,VARCHAR)"}
+
+statement error
+select Columns FROM sniff_csv('${TEST_RESOURCES}/duckdb/data/csv/header_2.csv', names = ['a','b','c','d'])
+----
+<slt:ignore>Error when sniffing file "<slt:ignore>/csv/header_2.csv"<slt:ignore>
+
+
+query
+select Columns FROM sniff_csv('${TEST_RESOURCES}/duckdb/data/csv/header_2.csv', names = ['a','b','c','d'], null_padding = True)
+----
+{"(a,VARCHAR)","(b,VARCHAR)","(c,VARCHAR)","(d,VARCHAR)"}
+
+query rowsort
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/header_2.csv', names = ['a','b','c','d'], null_padding = True)
+----
+line2	line2_2	line2_3	NULL
+line3	line3_2	line3_3	NULL

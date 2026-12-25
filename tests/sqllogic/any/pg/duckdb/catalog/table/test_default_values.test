@@ -1,0 +1,49 @@
+# description: Test DEFAULT VALUES insert
+
+statement ok
+create table x (i int default 1, j int default 2)
+
+statement ok
+insert into x default values;
+
+query
+SELECT * FROM x
+----
+i	j
+1	2
+
+# returning
+query
+insert into x default values returning (i);
+----
+i
+1
+
+query
+insert into x default values returning (j);
+----
+j
+2
+
+statement error
+insert into x(i) default values;
+
+# on conflict
+statement ok
+drop table x;
+
+statement ok
+create table x (i int primary key default 1, j int default 2)
+
+statement ok
+insert into x default values;
+
+statement error
+insert into x default values;
+----
+db error: ERROR: duplicate key value violates unique constraint "x_pkey"
+DETAIL: Key (i)=(1) already exists.
+
+
+statement ok
+insert into x default values on conflict do nothing;

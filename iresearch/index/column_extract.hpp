@@ -20,9 +20,9 @@
 
 #pragma once
 
-#include <duckdb/common/types.hpp>
-#include <duckdb/common/types/vector.hpp>
-#include <duckdb/function/scalar/variant_utils.hpp>
+#include <iresearch/common/types.hpp>
+#include <iresearch/common/types/vector.hpp>
+#include <iresearch/function/scalar/variant_utils.hpp>
 #include <memory>
 #include <span>
 #include <string_view>
@@ -43,9 +43,7 @@ struct DocRows {
   std::span<const irs::doc_id_t> docs;
 
   size_t size() const noexcept { return docs.size(); }
-  uint64_t operator[](size_t i) const noexcept {
-    return docs[i] - irs::doc_limits::min();
-  }
+  uint32_t operator[](size_t i) const noexcept { return docs[i]; }
 };
 
 struct ColumnstoreProjection {
@@ -95,8 +93,8 @@ class ExtractBinding {
   };
 
   void Resolve();
-  const duckdb::vector<duckdb::VariantPathComponent>& Components() const;
-  const duckdb::vector<duckdb::VariantPathComponent>& ComponentsSuffix(
+  const std::vector<duckdb::VariantPathComponent>& Components() const;
+  const std::vector<duckdb::VariantPathComponent>& ComponentsSuffix(
     size_t skip) const;
 
   template<typename Rows>
@@ -120,9 +118,9 @@ class ExtractBinding {
   duckdb::LogicalType _extract_scan_type = duckdb::LogicalType::INVALID;
   duckdb::ClientContext* _context = nullptr;
 
-  mutable duckdb::vector<duckdb::VariantPathComponent> _components;
+  mutable std::vector<duckdb::VariantPathComponent> _components;
   mutable bool _components_built = false;
-  mutable duckdb::vector<duckdb::VariantPathComponent> _components_suffix;
+  mutable std::vector<duckdb::VariantPathComponent> _components_suffix;
   mutable size_t _components_suffix_skip = 0;
   mutable bool _components_suffix_built = false;
   mutable std::unique_ptr<irs::ColumnReader::VectorScratch> _scratch;

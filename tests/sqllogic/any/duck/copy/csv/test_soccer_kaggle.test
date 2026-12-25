@@ -1,0 +1,10 @@
+show-column-names false
+
+control substitution on
+
+# description: Test read CSV function with the kaggle soccer data sample
+
+query
+select count(*) from '${TEST_RESOURCES}/duckdb/data/csv/soccer_kaggle.csv'
+----
+14

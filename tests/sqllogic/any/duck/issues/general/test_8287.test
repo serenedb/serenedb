@@ -1,0 +1,6 @@
+show-column-names false
+
+# description: Issue 8287: Internal Exception when dropping system catalog function as if it were a Macro
+
+statement error Cannot drop internal catalog entry "sum"!
+drop macro sum;

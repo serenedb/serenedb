@@ -1,0 +1,27 @@
+statement ok
+DROP ROLE IF EXISTS mlss_b;
+
+
+statement ok
+DROP ROLE IF EXISTS mlss_a;
+
+
+statement ok
+CREATE ROLE mlss_a;
+
+
+statement error
+CREATE ROLE mlss_b IN ROLE mlss_a ROLE mlss_a;
+----
+db error: ERROR: role "mlss_b" is a member of role "mlss_a"
+
+
+query
+SELECT count(*) AS created FROM pg_roles WHERE rolname = 'mlss_b';
+----
+created
+0
+
+
+statement ok
+DROP ROLE mlss_a;

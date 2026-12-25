@@ -1,0 +1,72 @@
+show-column-names false
+
+control substitution on
+
+# description: Vector Types test: structs
+
+# we run a bunch of queries, and verify that the result does not change
+# when running with different vector types vs running with only flat vectors
+
+foreach all_flat true false
+
+query rowsort standard_select
+SELECT * FROM test_vector_types(NULL::ROW(i INTEGER, j VARCHAR), all_flat=${all_flat});
+----
+
+query rowsort struct_extract
+SELECT val.i, val.j FROM test_vector_types(NULL::ROW(i INTEGER, j VARCHAR), all_flat=${all_flat}) t(val);
+----
+
+query rowsort filter
+SELECT min(val), max(val) FROM (SELECT row_number() OVER () AS rownum, val FROM test_vector_types(NULL::ROW(i INTEGER, j VARCHAR), all_flat=${all_flat}) t(val)) where rownum%2=1;
+----
+
+query rowsort aggr
+SELECT min(val), max(val) FROM test_vector_types(NULL::ROW(i INTEGER, j VARCHAR), all_flat=${all_flat}) t(val);
+----
+
+query rowsort count_distinct
+SELECT count(distinct val) FROM test_vector_types(NULL::ROW(i INTEGER, j VARCHAR), all_flat=${all_flat}) t(val);
+----
+
+query nosort grouped_count
+SELECT val, count(*) FROM test_vector_types(NULL::ROW(i INTEGER, j VARCHAR), all_flat=${all_flat}) t(val) group by val order by all;
+----
+
+query nosort sort
+SELECT * FROM test_vector_types(NULL::ROW(i INTEGER, j VARCHAR), all_flat=${all_flat}) t(val) ORDER BY 1;
+----
+
+query rowsort struct_pack
+SELECT {'a': val, 'b': val} FROM test_vector_types(NULL::ROW(i INTEGER, j VARCHAR), all_flat=${all_flat}) t(val)
+----
+
+query rowsort list_scalar
+SELECT [NULL, val, NULL, val] FROM test_vector_types(NULL::ROW(i INTEGER, j VARCHAR), all_flat=${all_flat}) t(val)
+----
+
+query rowsort list_aggr
+SELECT list(val) FROM test_vector_types(NULL::ROW(i INTEGER, j VARCHAR), all_flat=${all_flat}) t(val)
+----
+
+query rowsort not_distinct
+SELECT val IS NOT DISTINCT FROM val FROM test_vector_types(NULL::ROW(i INTEGER, j VARCHAR), all_flat=${all_flat}) t(val)
+----
+
+query rowsort distinct
+SELECT val IS DISTINCT FROM val FROM test_vector_types(NULL::ROW(i INTEGER, j VARCHAR), all_flat=${all_flat}) t(val)
+----
+
+query rowsort equals
+SELECT val=val FROM test_vector_types(NULL::ROW(i INTEGER, j VARCHAR), all_flat=${all_flat}) t(val)
+----
+
+query rowsort not_equals
+SELECT val<>val FROM test_vector_types(NULL::ROW(i INTEGER, j VARCHAR), all_flat=${all_flat}) t(val)
+----
+
+query rowsort self_join
+SELECT * FROM test_vector_types(NULL::ROW(i INTEGER, j VARCHAR), all_flat=${all_flat}) t(val) JOIN test_vector_types(NULL::ROW(i INTEGER, j VARCHAR), all_flat=${all_flat}) t2(val) USING (val)
+----
+
+endloop

@@ -1,0 +1,55 @@
+show-column-names false
+
+# description: FOREIGN KEY and concurency
+
+connection con1
+statement ok
+CREATE TABLE pk_integers(i INTEGER PRIMARY KEY)
+
+connection con1
+statement ok
+INSERT INTO pk_integers VALUES (1), (2), (3)
+
+connection con1
+statement ok
+BEGIN TRANSACTION
+
+connection con1
+statement ok
+CREATE TABLE fk_integers(j INTEGER, FOREIGN KEY (j) REFERENCES pk_integers(i))
+
+connection con1
+statement ok
+INSERT INTO fk_integers VALUES (1)
+
+connection con2
+statement error
+DROP TABLE fk_integers
+
+connection con1
+statement ok
+DROP TABLE fk_integers
+
+connection con2
+statement error
+CREATE TABLE fk_integers(j INTEGER, FOREIGN KEY (j) REFERENCES pk_integers(i))
+
+connection con1
+statement ok
+ROLLBACK
+
+connection con1
+statement ok
+CREATE TABLE fk_integers(j INTEGER, FOREIGN KEY (j) REFERENCES pk_integers(i))
+
+connection con1
+statement ok
+INSERT INTO fk_integers VALUES (1), (2)
+
+connection con1
+statement error
+INSERT INTO fk_integers VALUES (4), (5)
+
+connection con2
+statement ok
+CREATE TABLE fk_integers_another(j INTEGER, FOREIGN KEY (j) REFERENCES pk_integers(i))

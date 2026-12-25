@@ -1,0 +1,47 @@
+# name: test/sql/types/files.test
+# description: Data files, labels, connections and the test directory
+# group: [types]
+
+statement ok con1
+CREATE TABLE f AS SELECT * FROM read_csv('data/csv/sample.csv')
+
+query I con2
+SELECT count(*) FROM f
+----
+3
+
+query I nosort q1
+SELECT count(*) FROM f
+----
+3
+
+query I nosort q1
+SELECT count(*) FROM read_csv('{DATA_DIR}/csv/sample.csv')
+----
+
+statement maybe
+SELECT * FROM f
+----
+
+statement ok
+COPY f TO '__TEST_DIR__/out.csv'
+
+query II
+SELECT * FROM read_csv('__TEST_DIR__/out.csv')
+----
+<FILE>:data/csv/sample.csv
+
+statement ok
+COPY f TO '/tmp/out.csv'
+
+unzip data/csv/sample.csv.gz __TEST_DIR__/unzipped.csv
+
+query I
+SELECT count(*) FROM read_csv('__TEST_DIR__/unzipped.csv')
+----
+3
+
+query I
+SELECT replace(filename, '{DATA_DIR}/csv/', 'data/') FROM read_csv('{DATA_DIR}/csv/sample.csv', filename = true) LIMIT 1
+----
+data/sample.csv

@@ -1,0 +1,14 @@
+# description: Test milliseconds with timestamp
+
+query
+SELECT CAST('2001-04-20 14:42:11.123' AS TIMESTAMP) a, CAST('2001-04-20 14:42:11.0' AS TIMESTAMP) b;
+----
+a	b
+2001-04-20 14:42:11.123	2001-04-20 14:42:11
+
+#  many ms
+query
+SELECT TIMESTAMP '2001-04-20 14:42:11.12300000000000000000';
+----
+timestamp
+2001-04-20 14:42:11.123

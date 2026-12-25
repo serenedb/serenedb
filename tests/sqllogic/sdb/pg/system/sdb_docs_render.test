@@ -69,6 +69,14 @@ SELECT length(sdb_md_to_ansi(E'```sql\nSELECT <placeholder> FROM …\n```', 80, 
 ?column?
 t
 
+# So does one that ends inside a string, which keeps the colour of a string.
+connection docs database=postgres
+query
+SELECT replace(rtrim(sdb_md_to_ansi(E'```sql\nSELECT $$abc\n```', 80, true, NULL), chr(10)), chr(27), '^');
+----
+replace
+^[2m    ^[0m^[32mSELECT ^[0m^[33m$$abc^[0m
+
 # Adjacent inline spans keep the source spacing: no space before punctuation.
 connection docs database=postgres
 query
@@ -127,7 +135,7 @@ db error: ERROR: sdb_md_to_ansi: width must not be negative, got -1
 
 connection docs database=postgres
 query
-SELECT starts_with((SELECT sdb_md_to_ansi(markdown, 80, false, path) FROM sdb_docs.docs WHERE path = 'sql/indexes/index.md#Indexes#Index_Types'), '# Index Types'),
+SELECT starts_with((SELECT sdb_md_to_ansi(markdown, 80, false, path) FROM sdb_docs.docs WHERE path = 'search/inverted-index.md#Index_types_and_CREATE_INDEX#Index_Types'), '# Index Types'),
        (SELECT count(*) FROM sdb_docs.docs WHERE path = 'no/such/page.md') = 0;
 ----
 starts_with	?column?
@@ -136,14 +144,14 @@ t	t
 connection docs database=postgres
 query
 SELECT (length(r) - length(replace(r, '# Autocomplete', ''))) / length('# Autocomplete') <= 1
-FROM (SELECT sdb_md_to_ansi(markdown, 80, false, path) AS r FROM sdb_docs.docs WHERE path = 'cookbook/search/autocomplete.md');
+FROM (SELECT sdb_md_to_ansi(markdown, 80, false, path) AS r FROM sdb_docs.docs WHERE path = 'search/recipes/results/autocomplete.md');
 ----
 ?column?
 t
 
 connection docs database=postgres
 query
-SELECT sdb_md_to_ansi(markdown, 74, false, path) NOT LIKE '%](%' FROM sdb_docs.docs WHERE path = 'sql/indexes/index.md#Indexes#Index_Types';
+SELECT sdb_md_to_ansi(markdown, 74, false, path) NOT LIKE '%](%' FROM sdb_docs.docs WHERE path = 'search/inverted-index.md#Index_types_and_CREATE_INDEX#Index_Types';
 ----
 ?column?
 t

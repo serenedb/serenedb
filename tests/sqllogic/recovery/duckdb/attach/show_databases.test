@@ -1,0 +1,40 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Test SHOW DATABASES and USE
+
+statement ok
+CREATE DATABASE new_database;
+
+# serened lists its default database postgres too, and the file's own database has a name that changes from run to run
+query rowsort
+SHOW DATABASES
+----
+new_database
+postgres
+<slt:ignore>
+
+# as above
+query
+SELECT database_name FROM sdb_databases() WHERE NOT internal ORDER BY database_name
+----
+new_database
+postgres
+<slt:ignore>
+
+# check changing the default database
+statement ok
+USE new_database
+
+statement ok
+CREATE TABLE tbl AS SELECT 42 i
+
+query
+SELECT * FROM new_database.tbl
+----
+42
+
+statement error
+USE blablabla
+----
+<slt:ignore>No catalog + schema named "blablabla" found<slt:ignore>

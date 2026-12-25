@@ -1,0 +1,31 @@
+statement ok
+CREATE TABLE tbl (id INTEGER, list INTEGER[]);
+
+statement ok
+DROP TABLE tbl;
+
+statement ok
+CREATE TABLE tbl2 (id INTEGER, list INTEGER[]);
+
+statement ok
+DROP TABLE tbl2;
+
+statement ok
+CREATE TABLE palindromes (s VARCHAR);
+
+statement ok
+INSERT INTO palindromes VALUES ('racecar'), ('civic'), ('defied'), ('repaper'), ('kayak'), ('rotator'), ('tattarrattat'), ('saippuakivikauppias'), ('malayalam');
+
+statement ok
+DROP TABLE palindromes;
+
+# test incorrect syntax
+
+statement error
+SELECT list_reverse()
+
+statement error
+SELECT list_reverse(*)
+
+statement error
+SELECT list_reverse([1, 2], 2)

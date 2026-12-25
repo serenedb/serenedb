@@ -1,0 +1,12 @@
+show-column-names false
+
+control substitution on
+
+# description: Test invalid UTF8 in Parquet stats
+
+query rowsort
+FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/invalid_utf8_stats.parquet'
+----
+Great product! 👍	Chicago, Illinois	test-tenant-2
+😀 😁 😂 🤣 😍 😢	江苏省太仓市经济开发区	test-tenant-1
+😊 Excellent service! ⭐	北京市朝阳区	test-tenant-3

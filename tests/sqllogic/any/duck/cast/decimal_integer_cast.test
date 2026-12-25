@@ -1,0 +1,19 @@
+show-column-names false
+
+control substitution on
+
+# description: Issue #2965
+
+foreach datatype TINYINT SMALLINT INTEGER BIGINT HUGEINT
+
+query
+SELECT CAST(0.55 AS ${datatype}) as x;
+----
+1
+
+query
+SELECT CAST(-0.55 AS ${datatype}) as x;
+----
+-1
+
+endloop

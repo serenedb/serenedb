@@ -1,0 +1,99 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+statement ok
+set iceberg_use_metadata_log = false;
+
+statement ok
+set enable_logging=true
+
+statement ok
+set logging_level='debug'
+
+statement ok
+SET TimeZone = 'PST';
+
+# Perform an INSERT and COMMIT it
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.multi_transaction_read_empty;
+
+# create empty table
+statement ok
+create table my_datalake.default_${__DATABASE__}.multi_transaction_read_empty (a int, b int);
+
+connection con1
+statement ok
+begin
+
+connection con2
+statement ok
+begin
+
+# con2 inserts
+connection con2
+statement ok
+insert into my_datalake.default_${__DATABASE__}.multi_transaction_read_empty select 2, 2;
+
+connection con2
+statement ok
+commit
+
+# Without metadata-log reconstruction, con1 pins the complete metadata state
+# resolved after con2's commit and sees its current snapshot.
+connection con1
+query
+select * from my_datalake.default_${__DATABASE__}.multi_transaction_read_empty;
+----
+2	2
+
+connection con1
+statement ok
+rollback
+
+# With metadata-log enabled, the pre-insert metadata file represents the empty
+# transaction-start state completely, so the same sequence produces an empty scan.
+statement ok
+set iceberg_use_metadata_log = true;
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.multi_transaction_read_reconstructed_empty;
+
+statement ok
+create table my_datalake.default_${__DATABASE__}.multi_transaction_read_reconstructed_empty (a int, b int);
+
+connection con3
+statement ok
+begin
+
+connection con4
+statement ok
+begin
+
+connection con4
+statement ok
+insert into my_datalake.default_${__DATABASE__}.multi_transaction_read_reconstructed_empty select 2, 2;
+
+connection con4
+statement ok
+commit
+
+connection con3
+query
+select count(*) from my_datalake.default_${__DATABASE__}.multi_transaction_read_reconstructed_empty;
+----
+0
+
+connection con3
+statement ok
+rollback

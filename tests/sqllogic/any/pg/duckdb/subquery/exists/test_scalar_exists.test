@@ -1,0 +1,34 @@
+# description: Test scalar EXISTS query
+
+query
+SELECT EXISTS(SELECT 1)
+----
+exists
+t
+
+statement ok
+CREATE TABLE integers(i INTEGER)
+
+statement ok
+INSERT INTO integers VALUES (1), (2), (3), (NULL)
+
+query rowsort
+SELECT EXISTS(SELECT 1) FROM integers
+----
+exists
+t
+t
+t
+t
+
+query
+SELECT EXISTS(SELECT * FROM integers)
+----
+exists
+t
+
+query
+SELECT EXISTS(SELECT * FROM integers WHERE i IS NULL)
+----
+exists
+t

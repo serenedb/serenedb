@@ -20,14 +20,12 @@
 
 #include "iresearch/formats/index/term_dict_single.hpp"
 
-#include <cstring>
-#include <limits>
-#include <string_view>
+#include <memory>
 #include <utility>
 
-#include "iresearch/formats/index/field_reader.hpp"
 #include "iresearch/formats/index/term_dict_cursor.hpp"
 #include "iresearch/formats/posting/reader.hpp"
+#include "iresearch/index/segment_reader.hpp"
 #include "iresearch/utils/assert.hpp"
 
 namespace irs::term_dict {
@@ -80,15 +78,7 @@ class SingleIterator : public SeekTermIterator {
   }
 
   const PostingMeta& cookie() const final { return _field->SingleMeta(); }
-
-  TermPostings::ptr postings(IndexFeatures features) const final {
-    return ReusePostings(features, {});
-  }
-
-  TermPostings::ptr ReusePostings(IndexFeatures features,
-                                  TermPostings::ptr reuse) const final {
-    return _field->PostingsOf(features, _field->SingleMeta(), std::move(reuse));
-  }
+  PostingPositions positions() const final { return _field->SinglePositions(); }
 
  private:
   bool End() noexcept {
@@ -109,49 +99,37 @@ SeekTermIterator::ptr SingleFor(const SingleTermReader& field, const A& a) {
   if constexpr (A::kHasPayload) {
     typename A::PayloadType payload{};
     if (a.Matches(field.min(), payload)) {
-      return memory::make_managed<SingleIterator<true>>(field, payload);
+      return std::make_unique<SingleIterator<true>>(field, payload);
     }
   } else if (a.Matches(field.min())) {
-    return memory::make_managed<SingleIterator<false>>(field);
+    return std::make_unique<SingleIterator<false>>(field);
   }
   return SeekTermIterator::empty();
 }
 
 }  // namespace
 
-SingleTermReader::SingleTermReader(FieldReader& owner, const FieldHead& head)
+SingleTermReader::SingleTermReader(SegmentReader& owner, FieldHead&& head)
   : _owner{&owner},
     _meta{head.id, head.features},
-    _term{ViewCast<byte_type>(std::string_view{head.min})},
+    _term{std::move(head.min)},
+    _total_term_freq{head.text.total_freq},
     _has_score_bounds{head.text.has_score_bounds} {
   _meta.norm = head.text.norm;
   _meta.dict = {.layout = head.layout, .member = head.member};
   key_width = head.width;
-  SDB_ENSURE(head.text.total_freq <= std::numeric_limits<uint32_t>::max(),
-             "term dictionary: total frequency ", head.text.total_freq,
-             " exceeds uint32_t::max");
-  _freq.value = static_cast<uint32_t>(head.text.total_freq);
+  single_valued = true;
 
-  const auto corrupted = [&] { Corrupted("record", head.id); };
-  const auto size = head.record.size();
-  if (head.width > kMaxStride || size > kMaxRecordBytes) {
-    corrupted();
-  }
-  RecordBytes record{};
-  std::memcpy(record.bytes.data(), head.record.data(), size);
-  if (PostingsReader::decode(record.bytes.data(), head.features, _single) !=
-        size ||
-      head.record_inline.size() != _single.inline_size) {
-    corrupted();
-  }
-  if (_single.inline_size != 0) {
-    _single.inline_data = owner.KeepInline(
-      ViewCast<byte_type>(std::string_view{head.record_inline}));
+  const auto& record = head.record;
+  if (head.width > kMaxStride ||
+      PostingsReader::decode(record.bytes.data(), head.features,
+                             _has_score_bounds, _single) != record.size) {
+    Corrupted("record", head.id);
   }
 }
 
 SeekTermIterator::ptr SingleTermReader::iterator() const {
-  return memory::make_managed<SingleIterator<false>>(*this);
+  return std::make_unique<SingleIterator<false>>(*this);
 }
 
 SeekTermIterator::ptr SingleTermReader::iterator(
@@ -161,7 +139,12 @@ SeekTermIterator::ptr SingleTermReader::iterator(
 
 SeekTermIterator::ptr SingleTermReader::iterator(
   const LevenshteinAcceptor& a) const {
-  return SingleFor(*this, a);
+  return a.Visit([&](const auto& typed) { return SingleFor(*this, typed); });
+}
+
+SeekTermIterator::ptr SingleTermReader::iterator(
+  const LevenshteinPrefixAcceptor& a) const {
+  return a.Visit([&](const auto& typed) { return SingleFor(*this, typed); });
 }
 
 SeekTermIterator::ptr SingleTermReader::iterator(
@@ -178,38 +161,30 @@ void SingleTermReader::LookupBatch(size_t count, TermAt term,
                                    FoundTerm found) const {
   for (size_t i = 0; i != count; ++i) {
     if (term(i) == min()) {
-      found(i, _single);
+      found(i, _single.meta, [&] { return _single.pos; });
     }
   }
 }
 
-void SingleTermReader::VisitRange(bytes_view from, bytes_view to,
-                                  RangeVisitor visit) const {
+bool SingleTermReader::CoverRange(bytes_view from, bytes_view to,
+                                  TermVisitor visit) const {
   if ((from.empty() || from <= min()) && (to.empty() || min() < to)) {
-    visit(min(), _single);
+    visit(min(), _single.meta);
   }
+  return false;
 }
 
-std::unique_ptr<IndexInput> SingleTermReader::ReopenPayload() const {
-  return _owner->Postings().ReopenPayload();
+void SingleTermReader::ReadDocs(bytes_view term, Acceptor acceptor) const {
+  ReadPostingDocs(*this, Lookup(term), acceptor);
+}
+
+void SingleTermReader::ReadDocs(const PostingMeta& meta,
+                                Acceptor acceptor) const {
+  ReadPostingDocs(*this, meta, acceptor);
 }
 
 PostingsHandles SingleTermReader::Handles() const noexcept {
   return _owner->Postings().Handles();
-}
-
-Attribute* SingleTermReader::GetMutable(TypeInfo::type_id type) noexcept {
-  return type == irs::Type<FreqAttr>::id() &&
-             _meta.dict.member == DictMember::Strings
-           ? &_freq
-           : nullptr;
-}
-
-TermPostings::ptr SingleTermReader::PostingsOf(IndexFeatures features,
-                                               const PostingMeta& meta,
-                                               TermPostings::ptr reuse) const {
-  return _owner->Postings().Postings(_meta.index_features, features, meta,
-                                     _has_score_bounds, std::move(reuse));
 }
 
 }  // namespace irs::term_dict

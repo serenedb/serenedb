@@ -20,61 +20,27 @@
 
 #pragma once
 
-#include <optional>
+#include <cstdint>
+#include <limits>
 #include <string>
 #include <string_view>
+#include <yaclib/coro/task.hpp>
 
 #include "network/credentials.h"
 #include "network/http/common.h"
+#include "network/http/request.h"
+#include "network/pg/hba.h"
+#include "network/pg/login.h"
 
 namespace sdb::network::http {
 
-// The Authorization schemes the ES/OpenSearch ecosystem sends (their
-// AuthenticatorChain order): Basic (every SDK/Kibana/Logstash default),
-// ApiKey (base64(id:key), the app-to-app scheme), Bearer (service tokens).
 struct AuthContext {
   std::string user;
-};
+  std::string system_user;
+  uint64_t role = 0;
+  std::string claims;
 
-// Pluggable backends for the schemes whose stores do not exist yet; a null
-// validator rejects the scheme with 401 rather than 501, so enabling one
-// later is purely additive.
-class ApiKeyValidator {
- public:
-  virtual ~ApiKeyValidator() = default;
-  virtual std::optional<AuthContext> Validate(std::string_view id,
-                                              std::string_view key) const = 0;
-};
-
-class BearerValidator {
- public:
-  virtual ~BearerValidator() = default;
-  virtual std::optional<AuthContext> Validate(std::string_view token) const = 0;
-};
-
-// Default flag-configured backends (one static credential each), the same
-// shape as the flag-configured Basic password. The "real" stores (a catalog
-// table of keys / service tokens) can replace these behind the same seam.
-// Constant-time compared; authenticate as the default user.
-class FlagApiKeyValidator final : public ApiKeyValidator {
- public:
-  FlagApiKeyValidator(std::string id, std::string key)
-    : _id{std::move(id)}, _key{std::move(key)} {}
-  std::optional<AuthContext> Validate(std::string_view id,
-                                      std::string_view key) const override;
-
- private:
-  std::string _id;
-  std::string _key;
-};
-
-class FlagBearerValidator final : public BearerValidator {
- public:
-  explicit FlagBearerValidator(std::string token) : _token{std::move(token)} {}
-  std::optional<AuthContext> Validate(std::string_view token) const override;
-
- private:
-  std::string _token;
+  bool operator==(const AuthContext&) const = default;
 };
 
 struct AuthResult {
@@ -82,35 +48,114 @@ struct AuthResult {
   // (401 with WWW-Authenticate).
   HttpStatus status = HttpStatus::None;
   AuthContext context;
+  int64_t valid_until = std::numeric_limits<int64_t>::max();
 };
 
-// Authorization-header authentication over the SAME credential store as the
-// pg wire (one user database for both protocols): Basic verifies the
-// cleartext against the stored credential (direct constant-time compare or
-// the scram-verifier derivation). A passwordless role (or an unconfigured
-// server) is trusted only over a LOCAL (loopback/unix) connection -- the
-// caller passes `is_loopback`; a remote peer with no stored credential is
-// refused, matching the pg session's loopback-gated trust fallback.
-class HttpAuthenticator {
+class HeaderSecrets {
  public:
-  HttpAuthenticator(const network::CredentialProvider* credentials,
-                    const ApiKeyValidator* api_keys,
-                    const BearerValidator* bearer)
-    : _credentials{credentials}, _api_keys{api_keys}, _bearer{bearer} {}
+  explicit HeaderSecrets(const CredentialProvider& credentials,
+                         std::string_view user, std::string_view password)
+    : _credentials{credentials}, _user{user}, _password{password} {}
 
-  bool Enabled() const noexcept { return _credentials != nullptr; }
+  yaclib::Task<pg::LoginStatus> Password(std::string& password) {
+    password = _password;
+    co_return pg::LoginStatus::kOk;
+  }
 
-  AuthResult Authenticate(std::string_view authorization_header,
-                          bool is_loopback) const;
+  yaclib::Task<pg::LoginStatus> Prove(pg::hba::Method method, bool doomed);
+
+  yaclib::Task<pg::LoginStatus> Token(std::string& token) {
+    token = _password;
+    co_return pg::LoginStatus::kOk;
+  }
+
+  yaclib::Task<pg::LoginStatus> RefuseToken(const pg::hba::OauthOptions&) {
+    co_return pg::LoginStatus::kFailed;
+  }
 
  private:
-  AuthResult Basic(std::string_view payload, bool is_loopback) const;
-  AuthResult ApiKey(std::string_view payload) const;
-  AuthResult Bearer(std::string_view payload) const;
-
-  const network::CredentialProvider* _credentials;
-  const ApiKeyValidator* _api_keys;
-  const BearerValidator* _bearer;
+  const CredentialProvider& _credentials;
+  std::string_view _user;
+  std::string_view _password;
 };
+
+std::string DecodeAuthorization(std::string_view authorization);
+
+std::string_view BareBearerToken(std::string_view authorization);
+
+inline constexpr std::string_view kUnauthorizedBody =
+  R"({"error":"unauthorized"})";
+inline constexpr std::string_view kBasicChallenge =
+  "WWW-Authenticate: Basic realm=\"serenedb\"\r\n";
+
+struct Refusal {
+  HttpStatus status = HttpStatus::Unauthorized;
+  std::string body;
+  std::string headers;
+};
+
+Refusal Refuse(const pg::hba::Rule& token_rule, const HttpRequest& request,
+               bool https);
+
+template<typename Session>
+yaclib::Task<AuthResult> Authenticate(
+  const CredentialProvider* credentials, std::string_view authorization,
+  std::string_view anonymous_role, const pg::LoginPeer& peer,
+  std::string_view database, pg::hba::HostLookup& host, Session& session) {
+  const AuthResult refused{.status = HttpStatus::Unauthorized};
+  if (!credentials) {
+    co_return peer.address.is_loopback() ? AuthResult{} : refused;
+  }
+  std::string decoded;
+  std::string derived_role;
+  std::string_view user;
+  std::string_view secret;
+  const auto token = BareBearerToken(authorization);
+  if (!token.empty() || authorization.empty()) {
+    if (!token.empty() || peer.ssl) {
+      const auto ruleset = pg::hba::GetHbaRuleset();
+      const auto pick = [&] {
+        return token.empty()
+                 ? pg::CertRole(*ruleset, peer, database, host)
+                 : pg::TokenRole(*ruleset, peer, database, host, token);
+      };
+      derived_role = ruleset->resolves_host && !peer.is_local
+                       ? co_await session.Offload(pick)
+                       : pick();
+    }
+    user = derived_role.empty() && token.empty()
+             ? anonymous_role
+             : std::string_view{derived_role};
+    secret = token;
+  } else {
+    decoded = DecodeAuthorization(authorization);
+    const std::string_view pair = decoded;
+    const auto colon = pair.find(':');
+    if (colon != std::string_view::npos) {
+      user = pair.substr(0, colon);
+      secret = pair.substr(colon + 1);
+    }
+  }
+  if (user.empty()) {
+    co_return refused;
+  }
+  HeaderSecrets secrets{*credentials, user, secret};
+  auto result =
+    co_await pg::Login(peer, user, database, host, secrets, session);
+  const auto role = pg::ReadRoleLogin(user);
+  if (result.status != pg::LoginStatus::kOk || !role.can_login) {
+    co_return refused;
+  }
+  const bool password = result.method == pg::hba::Method::Password ||
+                        result.method == pg::hba::Method::Md5 ||
+                        result.method == pg::hba::Method::Scram;
+  co_return AuthResult{
+    .context = {.user = std::string{user},
+                .system_user = std::move(result.system_user),
+                .role = role.oid,
+                .claims = std::move(result.claims)},
+    .valid_until = password ? role.valid_until : result.expires,
+  };
+}
 
 }  // namespace sdb::network::http

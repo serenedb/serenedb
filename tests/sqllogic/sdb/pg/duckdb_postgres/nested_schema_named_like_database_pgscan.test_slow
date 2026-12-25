@@ -1,0 +1,58 @@
+control substitution on
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS nsnd_pg_${__DATABASE__} (TYPE postgres);
+
+
+statement ok
+CREATE SCHEMA nsnd_crm_${__DATABASE__};
+
+
+statement ok
+CREATE DATABASE nsnd_crm_${__DATABASE__};
+
+
+statement ok
+CREATE SCHEMA IF NOT EXISTS nsnd_crm_${__DATABASE__}.sales;
+
+
+query
+SELECT nspname FROM pg_namespace WHERE nspname = 'sales';
+----
+nspname
+sales
+
+
+statement ok
+CALL postgres_execute('nsnd_pg_${__DATABASE__}', 'DROP SCHEMA IF EXISTS s${__DATABASE__}_nsnd CASCADE');
+
+
+statement ok
+CREATE SCHEMA nsnd_pg_${__DATABASE__}.s${__DATABASE__}_nsnd;
+
+
+query
+SELECT count(*) AS n FROM postgres_query('nsnd_pg_${__DATABASE__}', 'SELECT nspname FROM pg_namespace WHERE nspname = ''s${__DATABASE__}_nsnd''');
+----
+n
+1
+
+
+statement ok
+DROP SCHEMA nsnd_pg_${__DATABASE__}.s${__DATABASE__}_nsnd;
+
+
+statement ok
+DROP SCHEMA nsnd_crm_${__DATABASE__}.sales;
+
+
+statement ok
+DROP SCHEMA nsnd_crm_${__DATABASE__};
+
+
+statement ok
+DROP DATABASE nsnd_crm_${__DATABASE__};
+
+
+statement ok
+DETACH nsnd_pg_${__DATABASE__};

@@ -1,0 +1,9 @@
+show-column-names false
+
+# description: Test unnest in having/qualfiy clauses
+
+statement error UNNEST not supported
+select 42 having unnest([1,2,3]);
+
+statement error UNNEST not supported
+select row_number() over () qualify unnest([1,2,3]);

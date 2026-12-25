@@ -1,0 +1,16 @@
+# description: Issue 505
+
+# A RIGHT JOIN unexpectedly fetches rows
+statement ok
+CREATE TABLE t0(c0 INT);
+
+statement ok
+CREATE TABLE t1(c1 BOOLEAN);
+
+statement ok
+INSERT INTO t0(c0) VALUES (1);
+
+query
+SELECT * FROM t0 RIGHT JOIN t1 on true;
+----
+c0	c1

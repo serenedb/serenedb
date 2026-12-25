@@ -926,22 +926,14 @@ INSERT INTO babsky_composite VALUES
 
 onlyif serenedb
 query
-EXPLAIN SELECT pid, tag FROM babsky_composite WHERE city = 'berlin' AND level = 10;
+EXPLAIN (FORMAT compact) SELECT pid, tag FROM babsky_composite WHERE city = 'berlin' AND level = 10;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───────────────────────────────────╮
-│ Table: babsky_composite                            │
-│ Index Filter:                                      │
-│ ╭─ And ───────────────╮                            │
-│ ╰──────────┬──────────╯                            │
-│            ├─────────────────────────╮             │
-│ ╭─ Terms ──┴──────────╮  ╭─ Terms ───┴───────────╮ │
-│ │ Field: city(string) │  │ Field: level(numeric) │ │
-│ │ Values: 'berlin'    │  │ Values: 10            │ │
-│ ╰─────────────────────╯  ╰───────────────────────╯ │
-│ Projections: pid, tag                              │
-│ ~1 row                                             │
-╰────────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Table: babsky_composite; Projections: pid, tag
+  Index Filter:
+    And
+      Terms {Field: city(string); Values: 'berlin'}
+      Terms {Field: level(numeric); Values: 10}
 
 
 query
@@ -1006,16 +998,10 @@ INSERT INTO gayazov_dual VALUES
 
 onlyif serenedb
 query
-EXPLAIN SELECT pid, name FROM gayazov_dual_inv_idx WHERE rank = 10;
+EXPLAIN (FORMAT compact) SELECT pid, name FROM gayazov_dual_inv_idx WHERE rank = 10;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ────────────╮
-│ Index: gayazov_dual_inv_idx │
-│ Lookup: search              │
-│ Projections: pid, name      │
-│ Column Filter: rank = 10    │
-│ ~1 row                      │
-╰─────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: gayazov_dual_inv_idx; Lookup: search; Projections: pid, name; Column Filter: (rank = 10)
 
 onlyif serenedb
 statement ok
@@ -1085,19 +1071,12 @@ pid	nickname	stocks
 
 onlyif serenedb
 query
-EXPLAIN SELECT pid, nickname FROM vedernikoff_csv_crew WHERE stocks = 30;
+EXPLAIN (FORMAT compact) SELECT pid, nickname FROM vedernikoff_csv_crew WHERE stocks = 30;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ────────────╮
-│ Table: vedernikoff_csv_crew │
-│ Index Filter:               │
-│ ╭─ Term ─────────────────╮  │
-│ │ Field: stocks(numeric) │  │
-│ │ Value: 30              │  │
-│ ╰────────────────────────╯  │
-│ Projections: pid, nickname  │
-│ ~1 row                      │
-╰─────────────────────────────╯
+IRESEARCH_SCAN (est=1) Table: vedernikoff_csv_crew; Projections: pid, nickname
+  Index Filter:
+    Term {Field: stocks(numeric); Value: 30}
 
 statement ok
 DROP TABLE vedernikoff_csv_crew;
@@ -1246,19 +1225,12 @@ pid	nickname	stocks
 
 onlyif serenedb
 query
-EXPLAIN SELECT pid, nickname FROM vedernikoff_pq_crew WHERE stocks = 30;
+EXPLAIN (FORMAT compact) SELECT pid, nickname FROM vedernikoff_pq_crew WHERE stocks = 30;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───────────╮
-│ Table: vedernikoff_pq_crew │
-│ Index Filter:              │
-│ ╭─ Term ─────────────────╮ │
-│ │ Field: stocks(numeric) │ │
-│ │ Value: 30              │ │
-│ ╰────────────────────────╯ │
-│ Projections: pid, nickname │
-│ ~1 row                     │
-╰────────────────────────────╯
+IRESEARCH_SCAN (est=1) Table: vedernikoff_pq_crew; Projections: pid, nickname
+  Index Filter:
+    Term {Field: stocks(numeric); Value: 30}
 
 statement ok
 DROP TABLE vedernikoff_pq_crew;
@@ -1384,15 +1356,10 @@ count
 
 skipif postgres # TODO(Misha) How to test this? Fix index scan in pg
 query
-EXPLAIN SELECT * FROM babsky_from_idx_val_idx;
+EXPLAIN (FORMAT compact) SELECT * FROM babsky_from_idx_val_idx;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───────────────╮
-│ Index: babsky_from_idx_val_idx │
-│ Lookup: search                 │
-│ Projections: pid, val, tag     │
-│ ~3 rows                        │
-╰────────────────────────────────╯
+IRESEARCH_SCAN (est=3) Index: babsky_from_idx_val_idx; Lookup: search; Projections: pid, val, tag
 
 statement ok
 DROP TABLE babsky_from_idx;
@@ -3336,29 +3303,23 @@ pid
 # because one branch (e IN ...) only constrains the tail of the SK.
 onlyif serenedb
 query
-EXPLAIN SELECT pid FROM mbkkt_or_suffix_in
+EXPLAIN (FORMAT compact) SELECT pid FROM mbkkt_or_suffix_in
   WHERE (a=10 AND b=20 AND c=30 AND d=40 AND e=50) OR e IN (100, 500);
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
-│ Table: mbkkt_or_suffix_in                                                                                                                                │
-│ Index Filter:                                                                                                                                            │
-│ ╭─ And ─────────────╮                                                                                                                                    │
-│ ╰─────────┬─────────╯                                                                                                                                    │
-│           ├─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮            │
-│ ╭─ Or ────┴─────────╮                                                                                                           ╭─ Or ──────┴──────────╮ │
-│ ╰─────────┬─────────╯                                                                                                           ╰───────────┬──────────╯ │
-│           ├──────────────────────╮                                                                                              ╭─ Terms ───┴──────────╮ │
-│ ╭─ Terms ─┴─────────╮  ╭─ And ───┴─────────╮                                                                                    │ Field: e(numeric)    │ │
-│ │ Field: e(numeric) │  ╰─────────┬─────────╯                                                                                    │ Values: 50, 100, 500 │ │
-│ │ Values: 100, 500  │            ├──────────────────────┬──────────────────────┬──────────────────────┬──────────────────────╮  ╰──────────────────────╯ │
-│ ╰───────────────────╯  ╭─ Terms ─┴─────────╮  ╭─ Terms ─┴─────────╮  ╭─ Terms ─┴─────────╮  ╭─ Terms ─┴─────────╮  ╭─ Terms ─┴─────────╮                 │
-│                        │ Field: a(numeric) │  │ Field: b(numeric) │  │ Field: c(numeric) │  │ Field: d(numeric) │  │ Field: e(numeric) │                 │
-│                        │ Values: 10        │  │ Values: 20        │  │ Values: 30        │  │ Values: 40        │  │ Values: 50        │                 │
-│                        ╰───────────────────╯  ╰───────────────────╯  ╰───────────────────╯  ╰───────────────────╯  ╰───────────────────╯                 │
-│ Projections: pid                                                                                                                                         │
-│ ~2 rows                                                                                                                                                  │
-╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=2) Table: mbkkt_or_suffix_in; Projections: pid
+  Index Filter:
+    And
+      Or
+        Terms {Field: e(numeric); Values: 100, 500}
+        And
+          Terms {Field: a(numeric); Values: 10}
+          Terms {Field: b(numeric); Values: 20}
+          Terms {Field: c(numeric); Values: 30}
+          Terms {Field: d(numeric); Values: 40}
+          Terms {Field: e(numeric); Values: 50}
+      Or
+        Terms {Field: e(numeric); Values: 50, 100, 500}
 
 # Positive case: OR where *every* branch constrains the leading column IS
 # still extractable -- the sweep produces disjoint prefix ranges that the
@@ -3375,29 +3336,20 @@ pid
 
 onlyif serenedb
 query
-EXPLAIN SELECT pid FROM mbkkt_or_suffix_in
+EXPLAIN (FORMAT compact) SELECT pid FROM mbkkt_or_suffix_in
   WHERE a IN (10, 12) OR (a = 14 AND b = 24);
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ──────────────────────────────────────────────────────────────────╮
-│ Table: mbkkt_or_suffix_in                                                         │
-│ Index Filter:                                                                     │
-│ ╭─ And ─────────────╮                                                             │
-│ ╰─────────┬─────────╯                                                             │
-│           ├───────────────────────────────────────────────────────────╮           │
-│ ╭─ Or ────┴─────────╮                                      ╭─ Or ─────┴─────────╮ │
-│ ╰─────────┬─────────╯                                      ╰──────────┬─────────╯ │
-│           ├──────────────────────╮                         ╭─ Terms ──┴─────────╮ │
-│ ╭─ Terms ─┴─────────╮  ╭─ And ───┴─────────╮               │ Field: a(numeric)  │ │
-│ │ Field: a(numeric) │  ╰─────────┬─────────╯               │ Values: 10, 12, 14 │ │
-│ │ Values: 10, 12    │            ├──────────────────────╮  ╰────────────────────╯ │
-│ ╰───────────────────╯  ╭─ Terms ─┴─────────╮  ╭─ Terms ─┴─────────╮               │
-│                        │ Field: a(numeric) │  │ Field: b(numeric) │               │
-│                        │ Values: 14        │  │ Values: 24        │               │
-│                        ╰───────────────────╯  ╰───────────────────╯               │
-│ Projections: pid                                                                  │
-│ ~2 rows                                                                           │
-╰───────────────────────────────────────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=2) Table: mbkkt_or_suffix_in; Projections: pid
+  Index Filter:
+    And
+      Or
+        Terms {Field: a(numeric); Values: 10, 12}
+        And
+          Terms {Field: a(numeric); Values: 14}
+          Terms {Field: b(numeric); Values: 24}
+      Or
+        Terms {Field: a(numeric); Values: 10, 12, 14}
 
 statement ok
 DROP TABLE mbkkt_or_suffix_in;

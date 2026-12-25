@@ -23,6 +23,7 @@
 #include <absl/algorithm/container.h>
 
 #include <algorithm>
+#include <iresearch/common/fault_points.hpp>
 #include <limits>
 #include <typeinfo>
 
@@ -30,6 +31,7 @@
 #include "iresearch/search/ann/collector.hpp"
 #include "iresearch/search/detail/bitset_storage.hpp"
 #include "iresearch/search/detail/lazy_bitset.hpp"
+#include "iresearch/utils/bit_utils.hpp"
 #include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
@@ -95,6 +97,8 @@ class ProfiledProbe : public QueryProfile::Profiled<probe::Node> {
   void FetchScoreArgs(uint32_t n) final { _inner->FetchScoreArgs(n); }
 
   ScoreFunction PrepareScore() final { return _inner->PrepareScore(); }
+
+  const detail::ScoreInputs* Inputs() const final { return _inner->Inputs(); }
 };
 
 class ProfiledFill : public QueryProfile::Profiled<fill::Node> {
@@ -149,7 +153,7 @@ class ProfiledFill : public QueryProfile::Profiled<fill::Node> {
   detail::BitsetStorage* Folded() noexcept final {
     auto* folded = _inner->Folded();
     if (folded) {
-      _counter.Docs(detail::CountBits(*folded));
+      _counter.Docs(CountBits(folded->Words(), folded->WordCount()));
     }
     return folded;
   }
@@ -271,8 +275,7 @@ class ProfiledChecks final : public detail::TableFilter {
 
  private:
   static uint64_t CountWords(const uint64_t* words, uint32_t count) noexcept {
-    return count == 0 ? 0
-                      : detail::CountBitRange(words, 0, uint64_t{count} * 64);
+    return count == 0 ? 0 : CountBitRange(words, 0, uint64_t{count} * 64);
   }
 
   void Add(uint64_t checked, uint64_t kept) noexcept {
@@ -290,7 +293,7 @@ class ProfiledChecks final : public detail::TableFilter {
 
 template<typename Wrapper, typename Ptr>
 Ptr WrapPart(QueryProfile& profile, Ptr node, uint32_t id) {
-  if (typeid(*node) == typeid(memory::OnHeap<Wrapper>)) {
+  if (typeid(*node) == typeid(Wrapper)) {
     node = utils::downCast<Wrapper>(*node).Release();
   }
   return profile.WrapAs<Wrapper>(std::move(node), id);
@@ -311,7 +314,7 @@ QueryProfile::QueryProfile(std::span<const Filter* const> filters, bool nested)
 }
 
 QueryBuilder::ptr QueryProfile::Prepare(const Filter& filter,
-                                        const SubReader& segment,
+                                        const SegmentView& segment,
                                         const PrepareContext& ctx) {
   const auto id = _ids.find(&filter);
   if (id == _ids.end()) {
@@ -364,7 +367,7 @@ std::vector<QueryProfile::ExecutedNode> QueryProfile::Slots() const {
 
 uint64_t QueryProfile::WindowDocs(const uint64_t* mask, doc_id_t min,
                                   doc_id_t max) noexcept {
-  return max > min ? detail::CountBitRange(mask, 0, max - min) : 0;
+  return max > min ? CountBitRange(mask, 0, max - min) : 0;
 }
 
 std::unique_ptr<detail::TableFilter> QueryProfile::WrapChecks(
@@ -383,10 +386,11 @@ Ptr QueryProfile::WrapRootAs(Ptr root, uint32_t id, uint64_t ticks,
   if (!root || !WrapsRoot(id)) {
     return root;
   }
+  SDB_IF_FAILURE("profile_zero_ticks") { ticks = 0; }
   auto& slot = Plan(id, typeid(*root));
-  slot.plan_ticks.fetch_add(ticks, std::memory_order_relaxed);
-  return memory::make_managed<Wrapper>(std::move(root), slot,
-                                       std::move(checks));
+  slot.plan_ticks.fetch_add(std::max<uint64_t>(ticks, 1),
+                            std::memory_order_relaxed);
+  return std::make_unique<Wrapper>(std::move(root), slot, std::move(checks));
 }
 
 docs::Root::ptr QueryProfile::WrapRoot(docs::Root::ptr root, uint32_t id,

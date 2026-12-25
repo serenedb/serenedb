@@ -1,0 +1,6 @@
+show-column-names false
+
+# description: The CompressionType size sentinel must not be accepted as a compression type
+
+statement error unrecognized value
+CREATE TABLE t (i INTEGER USING COMPRESSION compression_count);

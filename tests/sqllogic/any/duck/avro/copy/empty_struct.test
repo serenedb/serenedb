@@ -1,0 +1,26 @@
+show-column-names false
+
+control substitution on
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+COPY (
+	select {
+		'__duckdb_empty_struct_marker': NULL
+	} empty_partition
+) TO '${__TEST_DIR__}/empty_struct.avro' (
+	FIELD_IDS {
+		'empty_partition': {
+			'__duckdb_field_id': 102
+		}
+	},
+	ROOT_NAME 'test'
+);
+
+query
+from read_avro('${__TEST_DIR__}/empty_struct.avro')
+----
+NULL

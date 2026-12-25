@@ -1,0 +1,94 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test DELETE
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pg_admin_${__DATABASE__} (TYPE POSTGRES);
+
+statement ok
+CALL postgres_execute('pg_admin_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__} TEMPLATE postgresscanner', use_transaction = false);
+
+statement ok
+DETACH pg_admin_${__DATABASE__};
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s1 (TYPE POSTGRES)
+
+statement ok
+CREATE OR REPLACE TABLE s1.test(i INTEGER);
+
+statement ok
+INSERT INTO s1.test VALUES (1), (2), (3), (NULL);
+
+query rowsort
+SELECT * FROM s1.test
+----
+1
+2
+3
+NULL
+
+# simple delete
+statement count 1
+DELETE FROM s1.test WHERE i=2
+
+query rowsort
+SELECT * FROM s1.test
+----
+1
+3
+NULL
+
+# no matches
+statement count 0
+DELETE FROM s1.test WHERE i=999
+
+query rowsort
+SELECT * FROM s1.test
+----
+1
+3
+NULL
+
+# delete without parameters
+statement count 3
+DELETE FROM s1.test
+
+query
+SELECT * FROM s1.test
+----
+
+statement count 0
+DELETE FROM s1.test
+
+# RETURNING statement
+statement error not yet supported
+DELETE FROM s1.test RETURNING *;
+
+statement ok
+INSERT INTO s1.test VALUES (1), (2), (3), (NULL);
+
+statement ok
+CREATE TABLE duckdb_table AS SELECT 1 i UNION ALL SELECT 3 UNION ALL SELECT 1
+
+# DELETE with join on another table
+statement ok
+DELETE FROM s1.test USING duckdb_table WHERE test.i = duckdb_table.i
+
+query rowsort
+SELECT * FROM s1.test
+----
+2
+NULL
+
+# DELETE with subquery referring to itself
+statement count 1
+DELETE FROM s1.test WHERE i=(SELECT MIN(i) FROM s1.test)
+
+query
+SELECT * FROM s1.test
+----
+NULL

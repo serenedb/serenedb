@@ -1,0 +1,392 @@
+# description: Test Table OR Filter Push Down
+
+statement ok
+SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
+
+statement ok
+CREATE TABLE integers AS SELECT a as a, a as b FROM generate_series(1, 5, 1) tbl(a)
+
+#### test OR filters with multiple columns in the root OR, e.g., a=1 OR b=2
+statement ok
+SET explain_output_format = 'CLI'
+
+# serened's plans name a scan of a table IRESEARCH_SCAN, as its docs do (docs/analytics/performance/query-plans.md)
+query
+EXPLAIN SELECT * FROM integers WHERE a=1 OR b=2 AND (a>3 OR b<5)
+----
+explain_key	explain_value
+physical_plan	<!REGEX>:.*IRESEARCH_SCAN.*Column Filter.*
+
+query rowsort
+SELECT * FROM integers WHERE a=1 OR b=2 AND (a>3 OR b<5)
+----
+a	b
+1	1
+2	2
+
+#### test OR filters with AND that triggers a stop early condition
+query
+EXPLAIN SELECT * FROM integers WHERE a=1 OR a=2 AND (a>3 OR b<5)
+----
+explain_key	explain_value
+physical_plan	<REGEX>:.*SEQ_SCAN.*Column Filter: a=1 OR a=2[ ]*|.*
+
+query rowsort
+SELECT * FROM integers WHERE a=1 OR a=2 AND (a>3 OR b<5)
+----
+a	b
+1	1
+2	2
+
+#### test OR filters with AND in the same column
+query
+EXPLAIN SELECT * FROM integers WHERE a=1 OR (a>3 AND a<5)
+----
+explain_key	explain_value
+physical_plan	<REGEX>:.*SEQ_SCAN.*Column Filter: a=1 OR a>3 AND a<5|.*
+
+query rowsort
+SELECT * FROM integers WHERE a=1 OR (a>3 AND a<5)
+----
+a	b
+1	1
+4	4
+
+#### test only OR filters
+query
+EXPLAIN SELECT * FROM integers WHERE a=1 OR a>3 OR a<5
+----
+explain_key	explain_value
+physical_plan	<REGEX>:.*SEQ_SCAN.*Column Filter: a=1 OR a>3 OR a<5|.*
+
+query
+SELECT * FROM integers WHERE a=1 OR a>3 OR a<5 ORDER by a
+----
+a	b
+1	1
+2	2
+3	3
+4	4
+5	5
+
+######### Testing String ######################################################
+
+statement ok
+CREATE TABLE strings(s VARCHAR)
+
+statement ok
+INSERT INTO strings VALUES ('AAAAAAAAAAAAAAA11111'), ('AAAAAAAAAAAAAAA99999')
+
+# serened writes a table's rows out a few seconds after its last write, and the optimizer's statistics differ before that, so the file writes them out first
+statement ok
+VACUUM (FLUSH_TABLE) strings
+
+# serened's plans name a scan of a table IRESEARCH_SCAN, as the first plan above shows
+query
+EXPLAIN SELECT * FROM strings WHERE s>'AAAAAAAAAAAAAAA1'
+----
+explain_key	explain_value
+physical_plan	<REGEX>:.*IRESEARCH_SCAN.*Column Filter.*s > 'AAAAAAAAAAAAAAA1'.*
+
+query rowsort
+SELECT * FROM strings WHERE s>'AAAAAAAAAAAAAAA1'
+----
+s
+AAAAAAAAAAAAAAA11111
+AAAAAAAAAAAAAAA99999
+
+#### test only OR filters
+query
+EXPLAIN SELECT * FROM strings WHERE s>'AAAAAAAAAAAAAAA' OR s<'AAAAAAAAAAAAAAA99999A'
+----
+explain_key	explain_value
+physical_plan	<REGEX>:.*SEQ_SCAN.*Column Filter.*s >.*'AAAAAAAAAAAAAAA'|.*OR.*s <.*'AAAAAAAAAAAAAAA99999A'.*
+
+query rowsort
+SELECT * FROM strings WHERE s>'AAAAAAAAAAAAAAA' OR s<'AAAAAAAAAAAAAAA99999A'
+----
+s
+AAAAAAAAAAAAAAA11111
+AAAAAAAAAAAAAAA99999
+
+statement ok
+INSERT INTO strings VALUES ('BBBB'), ('CCCC')
+
+# testing string statistics
+# as above
+query
+EXPLAIN SELECT * FROM strings WHERE s!='111' OR s!='WWW'
+----
+explain_key	explain_value
+physical_plan	<!REGEX>:.*IRESEARCH_SCAN.*Column Filter.*
+
+query
+SELECT * FROM strings WHERE s!='111' OR s!='WWW' ORDER BY s
+----
+s
+AAAAAAAAAAAAAAA11111
+AAAAAAAAAAAAAAA99999
+BBBB
+CCCC
+
+#### Testing not equal
+# as above
+query
+EXPLAIN SELECT * FROM strings WHERE s!='BBBB' or s>'BBBB'
+----
+explain_key	explain_value
+physical_plan	<REGEX>:.*IRESEARCH_SCAN.*Column Filter.*s !=.*'BBBB'.*OR.*s >.*'BBBB'.*
+
+query rowsort
+SELECT * FROM strings WHERE s!='BBBB' or s>'BBBB'
+----
+s
+AAAAAAAAAAAAAAA11111
+AAAAAAAAAAAAAAA99999
+CCCC
+
+# as above
+query
+EXPLAIN SELECT * FROM integers WHERE a!=1 OR a!=2
+----
+explain_key	explain_value
+physical_plan	<REGEX>:.*IRESEARCH_SCAN.*Column Filter.*a != 1.*OR.*a.*!.*= 2.*
+
+query
+SELECT * FROM integers WHERE a!=1 OR a!=2 ORDER BY a
+----
+a	b
+1	1
+2	2
+3	3
+4	4
+5	5
+
+#### Testing AND priority
+# as above
+query
+EXPLAIN SELECT * FROM integers WHERE a>2 AND (a=3 OR a=5)
+----
+explain_key	explain_value
+physical_plan	<REGEX>:.*IRESEARCH_SCAN.*Column Filter.*a > 2.*
+
+query
+SELECT * FROM integers WHERE a>2 AND (a=3 OR a=5) ORDER BY a
+----
+a	b
+3	3
+5	5
+
+######### Complex filters #####################################################
+
+#### multiple OR filters connected with ANDs
+# as above
+query
+EXPLAIN SELECT * FROM integers WHERE (a<2 OR a>3) AND (a=1 OR a=4)
+----
+explain_key	explain_value
+physical_plan	<REGEX>:.*IRESEARCH_SCAN.*Column Filter.*a.*<.*2.*OR.*a.*>.*3.*AND.*a.*=.*1.*OR.*a.*=.*4.*
+
+query rowsort
+SELECT * FROM integers WHERE (a<2 OR a>3) AND (a=1 OR a=4)
+----
+a	b
+1	1
+4	4
+
+# as above
+query
+EXPLAIN SELECT * FROM integers WHERE (a<2 OR a>3) AND (a=1 OR a=4) AND (b=1 OR b<5)
+----
+explain_key	explain_value
+physical_plan	<REGEX>:.*IRESEARCH_SCAN.*Column Filter.*a.*<.*2.*OR.*a.*>.*3.*AND.*a.*=.*1.*OR.*a.*=.*4.*b.*=.*1.*OR.*b.*<.*5.*
+
+query rowsort
+SELECT * FROM integers WHERE (a<2 OR a>3) AND (a=1 OR a=4) AND (b=1 OR b<5)
+----
+a	b
+1	1
+4	4
+
+#### OR filters with functions: concat(...)
+# as above
+query
+EXPLAIN SELECT * FROM integers WHERE concat(a=1, b=1)='truetrue' OR a=2 ORDER by a
+----
+explain_key	explain_value
+physical_plan	<!REGEX>:.*IRESEARCH_SCAN.*Column Filter.*
+
+query
+SELECT * FROM integers WHERE concat(a=1, b=1)='truetrue' OR a=2 ORDER by a
+----
+a	b
+1	1
+2	2
+
+#### LIKE operator
+# as above
+query
+EXPLAIN SELECT * FROM strings WHERE s>'BBBB' OR s LIKE '%AAAAAAAAAAAAAAA%' ORDER BY s
+----
+explain_key	explain_value
+physical_plan	<REGEX>:.*IRESEARCH_SCAN.*Column Filter.*
+
+query
+SELECT * FROM strings WHERE s>'BBBB' OR s LIKE '%AAAAAAAAAAAAAAA%' ORDER BY s
+----
+s
+AAAAAAAAAAAAAAA11111
+AAAAAAAAAAAAAAA99999
+CCCC
+
+#### OR filters with CASE statement
+# as above
+query
+EXPLAIN SELECT * FROM integers WHERE a=1 OR (CASE WHEN a=2 THEN true WHEN a=4 THEN true ELSE false END)
+----
+explain_key	explain_value
+physical_plan	<REGEX>:.*IRESEARCH_SCAN.*Column Filter.*
+
+query rowsort
+SELECT * FROM integers WHERE a=1 OR (CASE WHEN a=2 THEN true WHEN a=4 THEN true ELSE false END)
+----
+a	b
+1	1
+2	2
+4	4
+
+#### multiple complex OR filters connected with ANDs
+# as above
+query
+EXPLAIN SELECT * FROM integers WHERE (a=1 OR a=4) AND (a=1 OR (CASE WHEN a%2=0 THEN true ELSE false END)) AND (concat(a=1, b=1)='truetrue' OR a=2) AND (a::CHAR LIKE '1' OR a=5)
+----
+explain_key	explain_value
+physical_plan	<REGEX>:.*IRESEARCH_SCAN.*Column Filter.*a = 1.*OR.*a.*=.*4.*
+
+query
+SELECT * FROM integers WHERE (a=1 OR a=4) AND (a=1 OR (CASE WHEN a%2=0 THEN true ELSE false END)) AND (concat(a=1, b=1)='truetrue' OR a=2) AND (a::CHAR LIKE '1' OR a=5)
+----
+a	b
+1	1
+
+#### OR filters with NULL
+statement ok
+INSERT INTO integers VALUES (NULL, NULL)
+
+# as above
+query
+EXPLAIN SELECT * FROM integers WHERE a=1 OR a IS NULL ORDER BY a
+----
+explain_key	explain_value
+physical_plan	<REGEX>:.*IRESEARCH_SCAN.*Column Filter.*
+
+query
+SELECT * FROM integers WHERE a=1 OR a IS NULL ORDER BY a
+----
+a	b
+1	1
+NULL	NULL
+
+# as above
+query
+EXPLAIN SELECT * FROM integers WHERE a=1 OR a IS NOT NULL
+----
+explain_key	explain_value
+physical_plan	<REGEX>:.*IRESEARCH_SCAN.*Column Filter.*
+
+query rowsort
+SELECT * FROM integers WHERE a=1 OR a IS NOT NULL
+----
+a	b
+1	1
+2	2
+3	3
+4	4
+5	5
+
+# notequal and null
+# as above
+query
+EXPLAIN SELECT * FROM integers WHERE a!=1 OR a IS NULL ORDER BY a
+----
+explain_key	explain_value
+physical_plan	<REGEX>:.*IRESEARCH_SCAN.*Column Filter.*
+
+query
+SELECT * FROM integers WHERE a!=1 OR a IS NULL ORDER BY a
+----
+a	b
+2	2
+3	3
+4	4
+5	5
+NULL	NULL
+
+# notequal and not null
+# as above
+query
+EXPLAIN SELECT * FROM integers WHERE a!=1 OR a IS NOT NULL ORDER BY a
+----
+explain_key	explain_value
+physical_plan	<REGEX>:.*IRESEARCH_SCAN.*Column Filter.*
+
+query
+SELECT * FROM integers WHERE a!=1 OR a IS NOT NULL ORDER BY a
+----
+a	b
+1	1
+2	2
+3	3
+4	4
+5	5
+
+# as above
+query
+EXPLAIN SELECT * FROM integers WHERE a!=1 OR a>3 OR a<2 ORDER by a
+----
+explain_key	explain_value
+physical_plan	<REGEX>:.*IRESEARCH_SCAN.*Column Filter.*a != 1.*OR.*a.*>.*3.*OR.*a.*<.*2.*
+
+query
+SELECT * FROM integers WHERE a!=1 OR a>3 OR a<2 ORDER by a
+----
+a	b
+1	1
+2	2
+3	3
+4	4
+5	5
+
+# test comparison with null in OR conjunctions uses ISNULL/ISNOTNULL table filter
+statement ok
+CREATE TABLE t0 as from values (1), (2), (2), (0), (NULL) t(c1);
+
+statement ok
+SELECT * FROM t0 WHERE ((t0.c1 = NULL) OR (NOT NULL) OR (t0.c1 = 1));
+
+# Testing the number of rows filtered (column "a" has five values: 1 .. 5)
+statement ok
+PRAGMA enable_profiling
+
+statement ok
+PRAGMA disable_profiling
+
+# notequal and min == max && min == constant
+statement ok
+DROP TABLE integers
+
+statement ok
+CREATE TABLE integers AS SELECT a as A, a as B FROM generate_series(1, 1, 1) tbl(a)
+
+# as above
+query
+EXPLAIN SELECT * FROM integers WHERE a!=1 OR a<2
+----
+explain_key	explain_value
+physical_plan	<!REGEX>:.*IRESEARCH_SCAN.*Column Filter.*
+
+query
+SELECT * FROM integers WHERE a!=1 OR a<3
+----
+a	b
+1	1

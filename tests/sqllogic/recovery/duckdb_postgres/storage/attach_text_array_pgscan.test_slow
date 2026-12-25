@@ -1,0 +1,32 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Insert into TEXT arrays
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pg_admin_${__DATABASE__} (TYPE POSTGRES);
+
+statement ok
+CALL postgres_execute('pg_admin_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__} TEMPLATE postgresscanner', use_transaction = false);
+
+statement ok
+DETACH pg_admin_${__DATABASE__};
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS simple (TYPE POSTGRES)
+
+statement ok
+DROP TABLE IF EXISTS simple.text_array_tbl
+
+statement ok
+call postgres_execute('simple', 'create table text_array_tbl(foo text[])');
+
+statement ok
+insert into simple.text_array_tbl values([]::text[]);
+
+query
+SELECT * FROM simple.text_array_tbl
+----
+{}

@@ -1,0 +1,87 @@
+control substitution on
+
+
+statement ok
+CREATE TABLE cdwp_local(x INTEGER);
+
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS cdwp_${__DATABASE__} (TYPE postgres);
+
+
+statement ok
+DROP SCHEMA IF EXISTS cdwp_${__DATABASE__}.cdwp_${__DATABASE__} CASCADE;
+
+
+statement ok
+CREATE SCHEMA cdwp_${__DATABASE__}.cdwp_${__DATABASE__};
+
+
+statement ok
+CREATE TABLE cdwp_${__DATABASE__}.cdwp_${__DATABASE__}.ext_t(x INTEGER);
+
+
+statement ok
+BEGIN;
+
+
+statement ok
+INSERT INTO cdwp_local VALUES (1);
+
+
+statement error a single transaction can only write to a single attached database
+INSERT INTO cdwp_${__DATABASE__}.cdwp_${__DATABASE__}.ext_t VALUES (1);
+
+
+statement ok
+ROLLBACK;
+
+
+query
+SELECT (SELECT count(*) FROM cdwp_local) AS l, (SELECT count(*) FROM cdwp_${__DATABASE__}.cdwp_${__DATABASE__}.ext_t) AS e;
+----
+l	e
+0	0
+
+
+statement ok
+BEGIN;
+
+
+statement ok
+INSERT INTO cdwp_${__DATABASE__}.cdwp_${__DATABASE__}.ext_t VALUES (2);
+
+
+statement error a single transaction can only write to a single attached database
+INSERT INTO cdwp_local VALUES (2);
+
+
+statement ok
+ROLLBACK;
+
+
+statement ok
+INSERT INTO cdwp_local VALUES (3);
+
+
+statement ok
+INSERT INTO cdwp_${__DATABASE__}.cdwp_${__DATABASE__}.ext_t VALUES (3);
+
+
+query
+SELECT (SELECT count(*) FROM cdwp_local) AS l, (SELECT count(*) FROM cdwp_${__DATABASE__}.cdwp_${__DATABASE__}.ext_t) AS e;
+----
+l	e
+1	1
+
+
+statement ok
+DROP SCHEMA cdwp_${__DATABASE__}.cdwp_${__DATABASE__} CASCADE;
+
+
+statement ok
+DETACH cdwp_${__DATABASE__};
+
+
+statement ok
+DROP TABLE cdwp_local;

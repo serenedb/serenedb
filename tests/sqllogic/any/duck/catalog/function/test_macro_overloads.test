@@ -1,0 +1,70 @@
+show-column-names false
+
+# description: Test macro overloads
+
+# simple overloaded macro
+statement ok
+CREATE MACRO multi_add
+	() AS 0,
+	(a) AS a,
+	(a, b) AS a + b,
+	(a, b, c) AS  a + b + c,
+	(a, b, c, d) AS  a + b + c + d,
+	(a, b, c, d, e) AS  a + b + c + d + e
+
+query
+SELECT multi_add(),
+       multi_add(42),
+       multi_add(42, 1),
+       multi_add(42, 1, 1),
+       multi_add(42, 1, 1, 1),
+       multi_add(42, 1, 1, 1, 1)
+----
+0	42	43	44	45	46
+
+# overload not found
+statement error does not support the supplied arguments
+SELECT multi_add(1, 1, 1, 1, 1, 1, 1, 1, 1, 1);
+
+# named parameters
+statement ok
+CREATE MACRO arithmetic
+	(a, b, mult := 1) AS (a + b) * mult,
+	(a, b, c, division := 1) AS  (a + b + c) / division
+
+statement error multiple overloads that match the supplied arguments
+select arithmetic(100, 200, 300)
+
+# disambiguate arithmetic(100, 200, 300) using c := 300
+query
+SELECT arithmetic(42, 84), arithmetic(42, 84, mult := 10), arithmetic(100, 200, c := 300), arithmetic(100, 200, 300, division := 10)
+----
+126	1260	600	60
+
+# table macro overloads
+statement ok
+CREATE MACRO generate_numbers
+	(a, b) AS TABLE (SELECT * FROM range(a + b) t(i)),
+	(a, b, c, mult := 1) AS TABLE (SELECT * FROM range((a + b + c) * mult) t(i))
+
+query
+SELECT COUNT(*) FROM generate_numbers(20, 10);
+----
+30
+
+query
+SELECT COUNT(*) FROM generate_numbers(1, 2, 2, mult := 5);
+----
+25
+
+# ambiguity conflict between macros
+statement error Ambiguity in macro overloads
+CREATE MACRO ambiguous_macro
+	(a) AS a,
+	(a) AS a + 1
+
+# error in macro overload definition
+statement error Referenced column "y" was not found because the FROM clause is missing
+CREATE MACRO error_in_definition
+	(a) AS a,
+	(a, b) AS a + y

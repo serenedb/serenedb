@@ -1,0 +1,249 @@
+control substitution on
+
+# description: Test ATTACH and transaction semantics (BEGIN, COMMIT, ROLLBACK, etc)
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pg_admin_${__DATABASE__} (TYPE POSTGRES);
+
+statement ok
+CALL postgres_execute('pg_admin_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__} TEMPLATE postgresscanner', use_transaction = false);
+
+statement ok
+DETACH pg_admin_${__DATABASE__};
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES)
+
+statement ok
+DROP TABLE IF EXISTS s.test
+
+# roll back create table
+statement ok
+BEGIN
+
+statement ok
+CREATE TABLE s.test(i INTEGER);
+
+statement ok
+ROLLBACK
+
+statement error does not exist
+SELECT * FROM s.test
+
+statement ok
+CREATE TABLE s.test(i INTEGER);
+
+# roll back insert
+statement ok
+BEGIN
+
+statement ok
+INSERT INTO s.test VALUES (42)
+
+query
+SELECT * FROM s.test
+----
+i
+42
+
+statement ok
+ROLLBACK
+
+query
+SELECT * FROM s.test
+----
+i
+
+# commit insert
+statement ok
+BEGIN
+
+statement ok
+INSERT INTO s.test VALUES (1), (2), (3)
+
+statement ok
+COMMIT
+
+query rowsort
+SELECT * FROM s.test
+----
+i
+1
+2
+3
+
+# rollback delete
+statement ok
+BEGIN
+
+statement ok
+DELETE FROM s.test WHERE i=2
+
+query rowsort
+SELECT * FROM s.test
+----
+i
+1
+3
+
+statement ok
+ROLLBACK
+
+query rowsort
+SELECT * FROM s.test
+----
+i
+1
+2
+3
+
+# rollback update
+statement ok
+BEGIN
+
+statement ok
+UPDATE s.test SET i=i+100
+
+query rowsort
+SELECT * FROM s.test
+----
+i
+101
+102
+103
+
+statement ok
+ROLLBACK
+
+query rowsort
+SELECT * FROM s.test
+----
+i
+1
+2
+3
+
+# rollback large delete
+statement ok
+BEGIN
+
+statement ok
+INSERT INTO s.test SELECT 2 FROM range(10000);
+
+statement ok
+DELETE FROM s.test WHERE i=2
+
+query rowsort
+SELECT * FROM s.test
+----
+i
+1
+3
+
+statement ok
+ROLLBACK
+
+query rowsort
+SELECT * FROM s.test
+----
+i
+1
+2
+3
+
+# rollback alter table
+statement ok
+BEGIN
+
+statement ok
+ALTER TABLE s.test ADD COLUMN b INTEGER
+
+query rowsort
+SELECT * FROM s.test
+----
+i	b
+1	NULL
+2	NULL
+3	NULL
+
+statement ok
+UPDATE s.test SET b=i+100 WHERE i!=2
+
+query rowsort
+SELECT * FROM s.test
+----
+i	b
+1	101
+2	NULL
+3	103
+
+statement ok
+ROLLBACK
+
+query rowsort
+SELECT * FROM s.test
+----
+i
+1
+2
+3
+
+# A rolled-back catalog change must disappear even with remote staleness checks enabled.
+statement ok
+SET pg_staleness_query_enabled = true;
+
+query
+SELECT * FROM s.test ORDER BY i;
+----
+i
+1
+2
+3
+
+statement ok
+BEGIN;
+
+statement ok
+ALTER TABLE s.test RENAME COLUMN i TO renamed;
+
+query
+SELECT renamed FROM s.test ORDER BY renamed;
+----
+renamed
+1
+2
+3
+
+statement ok
+ROLLBACK;
+
+query
+SELECT * FROM s.test ORDER BY 1;
+----
+i
+1
+2
+3
+
+statement ok
+BEGIN;
+
+statement ok
+DROP TABLE s.test;
+
+statement ok
+ROLLBACK;
+
+query
+SELECT table_name FROM sdb_tables() WHERE database_name = 's' AND table_name = 'test';
+----
+table_name
+test
+
+query
+SELECT i FROM s.test ORDER BY i;
+----
+i
+1
+2
+3

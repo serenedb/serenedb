@@ -1,0 +1,113 @@
+# description: starts_with function test
+
+# starts_with of various lengths
+query
+SELECT STARTS_WITH('hello world', 'h'),
+       STARTS_WITH('hello world', 'he'),
+       STARTS_WITH('hello world', 'hel'),
+       STARTS_WITH('hello world', 'hell'),
+       STARTS_WITH('hello world', 'hello'),
+       STARTS_WITH('hello world', 'hello '),
+       STARTS_WITH('hello world', 'hello w'),
+       STARTS_WITH('hello world', 'hello wo'),
+       STARTS_WITH('hello world', 'hello wor'),
+       STARTS_WITH('hello world', 'hello worl')
+----
+starts_with	starts_with	starts_with	starts_with	starts_with	starts_with	starts_with	starts_with	starts_with	starts_with
+t	t	t	t	t	t	t	t	t	t
+
+query
+SELECT STARTS_WITH('hello world', 'a'),
+       STARTS_WITH('hello world', 'ha'),
+       STARTS_WITH('hello world', 'hea'),
+       STARTS_WITH('hello world', 'hela'),
+       STARTS_WITH('hello world', 'hella'),
+       STARTS_WITH('hello world', 'helloa'),
+       STARTS_WITH('hello world', 'hello a'),
+       STARTS_WITH('hello world', 'hello wa'),
+       STARTS_WITH('hello world', 'hello woa'),
+       STARTS_WITH('hello world', 'hello wora')
+----
+starts_with	starts_with	starts_with	starts_with	starts_with	starts_with	starts_with	starts_with	starts_with	starts_with
+f	f	f	f	f	f	f	f	f	f
+
+# empty starts_with
+query
+select starts_with('hello', ''), starts_with('', ''), starts_with(NULL, '')
+----
+starts_with	starts_with	starts_with
+t	t	NULL
+
+statement ok
+CREATE TABLE strings(s VARCHAR, off INTEGER, length INTEGER);
+
+statement ok
+INSERT INTO strings VALUES ('hello', 1, 2), ('world', 2, 3), ('h', 1, 1), (NULL, 2, 2)
+
+# Test first letter
+query rowsort
+SELECT starts_with(s,'h') FROM strings
+----
+starts_with
+NULL
+f
+t
+t
+
+# Test multiple letters
+query rowsort
+SELECT starts_with(s,'he') FROM strings
+----
+starts_with
+NULL
+f
+f
+t
+
+# Test no match
+query rowsort
+SELECT starts_with(s,'he-man') FROM strings
+----
+starts_with
+NULL
+f
+f
+f
+
+# Test NULL constant in different places
+query rowsort
+SELECT starts_with(NULL,'h') FROM strings
+----
+starts_with
+NULL
+NULL
+NULL
+NULL
+
+query rowsort
+SELECT starts_with(s,NULL) FROM strings
+----
+starts_with
+NULL
+NULL
+NULL
+NULL
+
+query rowsort
+SELECT starts_with(NULL,NULL) FROM strings
+----
+starts_with
+NULL
+NULL
+NULL
+NULL
+
+# Test empty pattern
+query rowsort
+SELECT starts_with(s,'') FROM strings
+----
+starts_with
+NULL
+t
+t
+t

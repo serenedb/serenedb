@@ -20,7 +20,12 @@
 
 #include <gtest/gtest.h>
 
+#include <iresearch/utils/pg/errcodes.hpp>
+#include <iresearch/utils/pg/sql_exception.hpp>
+#include <string>
+
 #include "catalog/entry/inverted_index.h"
+#include "catalog/persistence/blob.h"
 
 namespace sdb::catalog {
 namespace {
@@ -95,6 +100,29 @@ TEST(InvertedIndexConfigTest, LookupsFollowKeyOrder) {
   EXPECT_EQ(kColumn, owner.entry_field_id);
   EXPECT_EQ(config.FindEntry(kColumn), owner.entry);
   EXPECT_EQ(nullptr, config.LookupField(77).entry);
+}
+
+TEST(InvertedIndexEntry, ACompressionThatIsNotACodecIsRefused) {
+  constexpr irs::field_id kField = 3;
+  persistence::InvertedIndexData data;
+  auto& options = data.fields[kField].column_options;
+  options.compression = duckdb::CompressionType::COMPRESSION_DICT_LZ4;
+  EXPECT_EQ(UnpackInvertedIndex("idx", persistence::Pack(data))
+              .fields.at(kField)
+              .column_options.compression,
+            duckdb::CompressionType::COMPRESSION_DICT_LZ4);
+  options.compression = duckdb::CompressionType::COMPRESSION_DICTIONARY;
+  std::string message;
+  try {
+    UnpackInvertedIndex("idx", persistence::Pack(data));
+  } catch (const irs::SqlException& e) {
+    EXPECT_EQ(e.error().errcode, ERRCODE_FEATURE_NOT_SUPPORTED);
+    message = e.what();
+  }
+  EXPECT_NE(message.find("\"idx\" uses compression 4,"), std::string::npos)
+    << message;
+  EXPECT_NE(message.find("written by a newer release"), std::string::npos)
+    << message;
 }
 
 }  // namespace

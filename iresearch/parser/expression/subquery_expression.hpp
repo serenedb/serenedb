@@ -1,0 +1,86 @@
+//===----------------------------------------------------------------------===//
+//                         DuckDB
+//
+// duckdb/parser/expression/subquery_expression.hpp
+//
+//
+//===----------------------------------------------------------------------===//
+
+#pragma once
+
+#include "iresearch/common/enums/subquery_type.hpp"
+#include "iresearch/parser/parsed_expression.hpp"
+#include "iresearch/parser/statement/select_statement.hpp"
+
+namespace duckdb {
+
+//! Represents a subquery
+class SubqueryExpression : public ParsedExpression {
+public:
+	static constexpr const ExpressionClass TYPE = ExpressionClass::SUBQUERY;
+
+public:
+	SubqueryExpression();
+
+public:
+	const std::unique_ptr<SelectStatement> &Subquery() const {
+		return subquery;
+	}
+	std::unique_ptr<SelectStatement> &SubqueryMutable() {
+		return subquery;
+	}
+	SubqueryType GetSubqueryType() const {
+		return subquery_type;
+	}
+	SubqueryType &GetSubqueryTypeMutable() {
+		return subquery_type;
+	}
+	const std::unique_ptr<ParsedExpression> &GetChild() const {
+		return child;
+	}
+	std::unique_ptr<ParsedExpression> &GetChildMutable() {
+		return child;
+	}
+	ExpressionType GetComparisonType() const {
+		return comparison_type;
+	}
+	ExpressionType &GetComparisonTypeMutable() {
+		return comparison_type;
+	}
+	bool IsPerCall() const {
+		return per_call;
+	}
+	void SetPerCall() {
+		per_call = true;
+	}
+
+	bool HasSubquery() const override {
+		return true;
+	}
+	bool IsScalar() const override {
+		return false;
+	}
+
+	std::string ToString() const override;
+
+	bool Equals(const ParsedExpression &other) const override;
+	hash_t NodeHash() const override;
+
+	std::unique_ptr<ParsedExpression> Copy() const override;
+
+	void Serialize(Serializer &serializer) const override;
+	static std::unique_ptr<ParsedExpression> Deserialize(Deserializer &deserializer);
+
+private:
+	//! The subquery type
+	SubqueryType subquery_type;
+	//! The comparison type of the child expression with the subquery (in case of ANY, ALL operators), empty otherwise
+	ExpressionType comparison_type;
+	bool per_call = false;
+	//! The actual subquery
+	std::unique_ptr<SelectStatement> subquery;
+	//! the child expression to compare with (in case of IN, ANY, ALL operators, empty for EXISTS queries and scalar
+	//! subquery)
+	std::unique_ptr<ParsedExpression> child;
+};
+} // namespace duckdb

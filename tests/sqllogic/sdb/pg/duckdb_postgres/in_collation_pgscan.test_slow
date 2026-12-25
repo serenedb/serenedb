@@ -1,0 +1,62 @@
+control substitution on
+
+# A filter pushed into a PostgreSQL scan compares strings byte-wise, as SereneDB
+# does, whatever collation the remote column has: an IN list as well as =.
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS pgci_${__DATABASE__} (TYPE postgres);
+
+statement ok
+CALL postgres_execute('pgci_${__DATABASE__}', 'DROP SCHEMA IF EXISTS s${__DATABASE__}_ci CASCADE');
+
+statement ok
+CALL postgres_execute('pgci_${__DATABASE__}', 'CREATE SCHEMA s${__DATABASE__}_ci');
+
+statement ok
+CALL postgres_execute('pgci_${__DATABASE__}', 'CREATE COLLATION s${__DATABASE__}_ci.nocase (provider = icu, locale = ''und-u-ks-level2'', deterministic = false)');
+
+statement ok
+CALL postgres_execute('pgci_${__DATABASE__}', 'CREATE TABLE s${__DATABASE__}_ci.t (id INT, name TEXT COLLATE s${__DATABASE__}_ci.nocase)');
+
+statement ok
+CALL postgres_execute('pgci_${__DATABASE__}', 'INSERT INTO s${__DATABASE__}_ci.t VALUES (1, ''abc''), (2, ''ABC''), (3, ''xyz'')');
+
+query
+SELECT id FROM pgci_${__DATABASE__}.s${__DATABASE__}_ci.t WHERE name = 'abc' ORDER BY id;
+----
+id
+1
+
+query
+SELECT id FROM pgci_${__DATABASE__}.s${__DATABASE__}_ci.t WHERE name IN ('abc', 'zzz') ORDER BY id;
+----
+id
+1
+
+query
+SELECT id FROM pgci_${__DATABASE__}.s${__DATABASE__}_ci.t WHERE name IN ('ABC', 'xyz') ORDER BY id;
+----
+id
+2
+3
+
+query
+SELECT id FROM pgci_${__DATABASE__}.s${__DATABASE__}_ci.t WHERE name NOT IN ('abc', 'zzz') ORDER BY id;
+----
+id
+2
+3
+
+query
+SELECT id, name IN ('abc', 'zzz') AS hit FROM pgci_${__DATABASE__}.s${__DATABASE__}_ci.t ORDER BY id;
+----
+id	hit
+1	t
+2	f
+3	f
+
+statement ok
+CALL postgres_execute('pgci_${__DATABASE__}', 'DROP SCHEMA s${__DATABASE__}_ci CASCADE');
+
+statement ok
+DETACH pgci_${__DATABASE__};

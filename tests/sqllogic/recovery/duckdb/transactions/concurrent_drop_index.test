@@ -1,0 +1,38 @@
+show-column-names false
+control comparemode duckdb
+
+# description: DROP INDEX while a concurrent reader holds a snapshot; reader falls back to sequential scan via MVCC.
+
+statement ok
+CREATE TABLE t1 (id INTEGER, val INTEGER)
+
+statement ok
+INSERT INTO t1 SELECT i, i * 10 FROM range(10) tbl(i)
+
+statement ok
+CREATE INDEX idx1 ON t1(id)
+
+statement ok
+CHECKPOINT
+
+connection con1
+statement ok
+BEGIN
+
+statement ok
+DROP INDEX idx1
+
+connection con1
+query
+SELECT id FROM t1 WHERE id = 5
+----
+5
+
+connection con1
+statement ok
+COMMIT
+
+query
+SELECT COUNT(*) FROM sdb_indexes WHERE index_name = 'idx1'
+----
+0

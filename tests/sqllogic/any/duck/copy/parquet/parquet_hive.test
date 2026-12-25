@@ -1,0 +1,138 @@
+show-column-names false
+
+control substitution on
+
+# description: Test the automatic parsing of the hive partitioning scheme
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
+
+# test parsing hive partitioning scheme
+query
+select id, value, part, date from parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/hive-partitioning/simple/*/*/test.parquet', HIVE_PARTITIONING=1) order by id
+----
+1	value1	a	2012-01-01
+2	value2	b	2013-01-01
+
+# As long as the names match, we don't really mind since everything is a string anyway
+query
+select id, value, part, date from parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/hive-partitioning/different_order/*/*/test.parquet', HIVE_PARTITIONING=1) order by id
+----
+1	value1	a	2012-01-01
+2	value2	b	2013-01-01
+
+# Filter should work too
+query
+select id, date from parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/hive-partitioning/different_order/*/*/test.parquet', HIVE_PARTITIONING=1) where date = '2013-01-01';
+----
+2	2013-01-01
+
+query
+select id, date from parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/hive-partitioning/different_order/*/*/test.parquet', HIVE_PARTITIONING=1) where date = '2012-01-01';
+----
+1	2012-01-01
+
+query
+select id, date from parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/hive-partitioning/different_order/*/*/test.parquet', HIVE_PARTITIONING=1) where date = '2018-01-01';
+----
+
+query
+select id, value, part, date from parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/hive-partitioning/different_order/*/*/test.parquet', HIVE_PARTITIONING=1) where part='a' OR part='b' order by id;
+----
+1	value1	a	2012-01-01
+2	value2	b	2013-01-01
+
+query
+select id, date from parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/hive-partitioning/different_order/*/*/test.parquet', HIVE_PARTITIONING=1) where date = '2013-01-01' and id = 2;
+----
+2	2013-01-01
+
+query
+select id, date from parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/hive-partitioning/different_order/*/*/test.parquet', HIVE_PARTITIONING=1) where date = '2013-01-01' and id = 1;
+----
+
+# This query should trigger the file skipping mechanism, which prevents reading metadata for files that are not scanned
+query
+select id, value, date from parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/hive-partitioning/different_order/*/*/test.parquet', HIVE_PARTITIONING=1) where date = '2012-01-01' and id = 1;
+----
+1	value1	2012-01-01
+
+query
+select id, value, date from parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/hive-partitioning/different_order/*/*/test.parquet', HIVE_PARTITIONING=1) where date = '2012-01-01' or id <= 2 order by id;
+----
+1	value1	2012-01-01
+2	value2	2013-01-01
+
+# If the key names don't add up, there's nothing we can do
+statement error Hive partition mismatch
+select * from parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/hive-partitioning/mismatching_names/*/*/test.parquet', HIVE_PARTITIONING=1)
+
+statement error Hive partition mismatch
+select * from parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/hive-partitioning/mismatching_count/*/*/test.parquet', HIVE_PARTITIONING=1) WHERE part=b
+
+statement error Hive partition mismatch
+select * from parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/hive-partitioning/mismatching_names/*/*/test.parquet', HIVE_PARTITIONING=1, UNION_BY_NAME=1)
+
+# Complex filter filtering first file
+query
+select id, value, part, CAST(date AS DATE) as date_cast from parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/hive-partitioning/different_order/*/*/test.parquet', HIVE_PARTITIONING=1) where concat(date_cast::VARCHAR, part) == '2013-01-01b';
+----
+2	value2	b	2013-01-01
+
+# Complex filter filtering second file
+query
+select id, value, part, CAST(date AS DATE) as date_cast from parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/hive-partitioning/different_order/*/*/test.parquet', HIVE_PARTITIONING=1) where concat(date_cast::VARCHAR, part) == '2012-01-01a';
+----
+1	value1	a	2012-01-01
+
+# Confirm that hive partitions override existing columns
+
+# Without hive partitioning we just read the files, note the mismatch here between the hive partition in the filename and the col in the file
+query
+SELECT a, b, parse_path(filename)[-3:] filename FROM parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/hive-partitioning/hive_col_also_in_file/*/test.parquet', HIVE_PARTITIONING=0, FILENAME=1) order by filename;
+----
+1	2	{hive_col_also_in_file,a=5,test.parquet}
+3	4	{hive_col_also_in_file,a=6,test.parquet}
+
+# Hive col from path overrides col in file
+query
+SELECT a, b, parse_path(filename)[-3:] filename FROM parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/hive-partitioning/hive_col_also_in_file/*/test.parquet', HIVE_PARTITIONING=1, FILENAME=1) order by filename;
+----
+5	2	{hive_col_also_in_file,a=5,test.parquet}
+6	4	{hive_col_also_in_file,a=6,test.parquet}
+
+# Test handling missing files
+query
+select id, value, part, date
+from parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/hive-partitioning/missing/*/*/test.parquet', HIVE_PARTITIONING=1)
+order by id
+----
+3	value3	c	2014-01-01
+4	value4	d	2015-01-01
+
+# check cases where there are file filters AND table filters
+statement ok
+Create table t1 (a int, b int, c int);
+
+foreach i 0 1 2 3 4 5 6 7 8 9
+
+statement ok
+insert into t1 (select range, ${i}*10, ${i}*100 from range(0,10));
+
+endloop
+
+statement ok
+COPY (SELECT * FROM t1) TO '${__TEST_DIR__}/hive_filters' (FORMAT PARQUET, PARTITION_BY c);
+
+statement ok
+COPY (SELECT * FROM t1) TO '${__TEST_DIR__}/hive_filters_2' (FORMAT PARQUET, PARTITION_BY (c, b));
+
+# MAX on a hive column after prune (issue #25629)
+query
+select max(date) from parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/hive-partitioning/simple/*/*/test.parquet', HIVE_PARTITIONING=1) where date < '2013-01-01';
+----
+2012-01-01

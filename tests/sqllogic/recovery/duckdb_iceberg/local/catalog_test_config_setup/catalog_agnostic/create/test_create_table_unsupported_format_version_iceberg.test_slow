@@ -1,0 +1,29 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: format versions above the highest supported one are refused on create
+
+statement ok
+DROP TABLE IF EXISTS my_datalake.default_${__DATABASE__}.unsupported_format_version;
+
+statement error
+CREATE TABLE my_datalake.default_${__DATABASE__}.unsupported_format_version (a INTEGER) WITH ('format-version' = '4');
+----
+<REGEX>:.*The highest supported iceberg version is 3.*
+
+
+statement error
+CREATE TABLE my_datalake.default_${__DATABASE__}.unsupported_format_version WITH ('format-version' = '4') AS SELECT 1 AS a;
+----
+<REGEX>:.*The highest supported iceberg version is 3.*

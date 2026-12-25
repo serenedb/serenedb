@@ -20,11 +20,11 @@
 
 #pragma once
 
-#include <duckdb/common/types/data_chunk.hpp>
-#include <duckdb/execution/expression_executor.hpp>
-#include <duckdb/main/client_context.hpp>
-#include <duckdb/parser/parsed_expression.hpp>
-#include <duckdb/planner/expression.hpp>
+#include <iresearch/common/types/data_chunk.hpp>
+#include <iresearch/execution/expression_executor.hpp>
+#include <iresearch/main/client_context.hpp>
+#include <iresearch/parser/parsed_expression.hpp>
+#include <iresearch/planner/expression.hpp>
 #include <iresearch/types.hpp>
 #include <iresearch/utils/type_limits.hpp>
 #include <span>
@@ -37,14 +37,14 @@
 namespace sdb::connector {
 
 struct IndexedExpression {
-  duckdb::unique_ptr<duckdb::Expression> normalized_expr;
+  std::unique_ptr<duckdb::Expression> normalized_expr;
   irs::field_id field_id = irs::field_limits::invalid();
 };
 
-duckdb::unique_ptr<duckdb::Expression> DeserializeBoundExpression(
+std::unique_ptr<duckdb::Expression> DeserializeBoundExpression(
   std::string_view bytes, duckdb::ClientContext& context);
 
-duckdb::unique_ptr<duckdb::Expression> ResolveOverChunk(
+std::unique_ptr<duckdb::Expression> ResolveOverChunk(
   const duckdb::Expression& bound_expr, const duckdb::DataChunk& chunk,
   duckdb::idx_t table_id, std::span<const ColumnId> slot_to_col_id);
 
@@ -58,7 +58,7 @@ class EvaluatedExpression {
   duckdb::Vector& Result() noexcept { return _result; }
 
  private:
-  duckdb::unique_ptr<duckdb::Expression> _expression;
+  std::unique_ptr<duckdb::Expression> _expression;
   duckdb::ExpressionExecutor _executor;
   duckdb::Vector _result;
 };

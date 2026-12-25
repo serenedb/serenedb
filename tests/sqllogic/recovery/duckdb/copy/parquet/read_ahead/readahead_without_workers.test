@@ -1,0 +1,42 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: With one thread no worker runs read-ahead I/O, so a scan must not wait for it
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+COPY (SELECT i FROM range(10000) t(i)) TO '${__TEST_DIR__}/readahead_without_workers.parquet' (ROW_GROUP_SIZE 2048)
+
+statement ok
+SET GLOBAL threads=1
+
+statement ok
+SET async_threads=4
+
+statement ok
+SET read_ahead_depth=4
+
+query
+SELECT count(*), sum(i) FROM read_parquet('${__TEST_DIR__}/readahead_without_workers.parquet')
+----
+10000	49995000
+
+query rowsort
+SELECT i FROM read_parquet('${__TEST_DIR__}/readahead_without_workers.parquet') LIMIT 3 OFFSET 6000
+----
+6000
+6001
+6002
+
+statement ok
+SET read_ahead_depth=-1
+
+query
+SELECT max(i) FROM read_parquet('${__TEST_DIR__}/readahead_without_workers.parquet') WHERE i % 7 = 0
+----
+9996

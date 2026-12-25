@@ -47,12 +47,6 @@ namespace {
 [[maybe_unused]] inline constexpr irs::field_id kPrefixFieldId =
   tests::FieldIdFor("prefix");
 
-template<typename T>
-irs::bstring NumericTerm(T value) {
-  irs::byte_type buf[irs::numeric_utils::kNumericTermMaxSize];
-  return irs::bstring{irs::numeric_utils::EncodeNumericTerm(buf, value)};
-}
-
 irs::ByRange MakeFilter(irs::field_id field, const irs::bytes_view& min,
                         irs::BoundType min_type, const irs::bytes_view& max,
                         irs::BoundType max_type) {
@@ -117,7 +111,7 @@ class RangeFilterTestCase : public tests::FilterTestCaseBase {
               doc.insert(std::make_shared<tests::FloatField>());
               auto& field = (doc.indexed.end() - 1).as<tests::FloatField>();
               field.Name(name);
-              field.id = fid;
+              field.id = tests::TypedFieldId<float>(fid);
               field.value(f_value);
             }
 
@@ -126,14 +120,14 @@ class RangeFilterTestCase : public tests::FilterTestCaseBase {
               doc.insert(std::make_shared<tests::LongField>());
               auto& field = (doc.indexed.end() - 1).as<tests::LongField>();
               field.Name(name);
-              field.id = fid;
+              field.id = tests::TypedFieldId<int64_t>(fid);
               field.value(static_cast<int64_t>(value));
             }
             {
               doc.insert(std::make_shared<tests::IntField>());
               auto& field = (doc.indexed.end() - 1).as<tests::IntField>();
               field.Name(name);
-              field.id = fid;
+              field.id = tests::TypedFieldId<int32_t>(fid);
               field.value(static_cast<int32_t>(value));
             }
           }
@@ -142,8 +136,6 @@ class RangeFilterTestCase : public tests::FilterTestCaseBase {
     }
 
     auto rdr = open_reader();
-
-    MaxMemoryCounter counter;
 
     // long - seq = [7..7]
     {
@@ -155,13 +147,13 @@ class RangeFilterTestCase : public tests::FilterTestCaseBase {
       const auto max_term =
         irs::numeric_utils::EncodeNumericTerm(max_stream_buf, INT64_C(7));
 
-      irs::ByRange query =
-        MakeFilter(kSeqFieldId, min_term, irs::BoundType::Inclusive, max_term,
-                   irs::BoundType::Inclusive);
+      irs::ByRange query = MakeFilter(tests::TypedFieldId<int64_t>(kSeqFieldId),
+                                      min_term, irs::BoundType::Inclusive,
+                                      max_term, irs::BoundType::Inclusive);
 
-      tests::PreparedFilter prepared{query, rdr, nullptr, counter};
+      tests::PreparedFilter prepared{query, rdr};
 
-      std::vector<irs::doc_id_t> expected{8};
+      std::vector<irs::doc_id_t> expected{7};
       std::vector<irs::doc_id_t> actual;
 
       for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
@@ -173,9 +165,6 @@ class RangeFilterTestCase : public tests::FilterTestCaseBase {
       }
       ASSERT_EQ(expected, actual);
     }
-    EXPECT_EQ(counter.current, 0);
-    EXPECT_GT(counter.max, 0);
-    counter.Reset();
 
     // long - seq = [1..7]
     {
@@ -187,13 +176,13 @@ class RangeFilterTestCase : public tests::FilterTestCaseBase {
       const auto max_term =
         irs::numeric_utils::EncodeNumericTerm(max_stream_buf, INT64_C(7));
 
-      irs::ByRange query =
-        MakeFilter(kSeqFieldId, min_term, irs::BoundType::Inclusive, max_term,
-                   irs::BoundType::Inclusive);
+      irs::ByRange query = MakeFilter(tests::TypedFieldId<int64_t>(kSeqFieldId),
+                                      min_term, irs::BoundType::Inclusive,
+                                      max_term, irs::BoundType::Inclusive);
 
       tests::PreparedFilter prepared{query, rdr};
 
-      std::vector<irs::doc_id_t> expected{2, 3, 4, 5, 6, 7, 8};
+      std::vector<irs::doc_id_t> expected{1, 2, 3, 4, 5, 6, 7};
       std::vector<irs::doc_id_t> actual;
 
       for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
@@ -213,13 +202,14 @@ class RangeFilterTestCase : public tests::FilterTestCaseBase {
         irs::numeric_utils::EncodeNumericTerm(min_stream_buf, INT64_C(28));
 
       irs::ByRange query =
-        MakeFilter(kSeqFieldId, min_term, irs::BoundType::Exclusive,
-                   NumericTerm(std::numeric_limits<int64_t>::max()),
+        MakeFilter(tests::TypedFieldId<int64_t>(kSeqFieldId), min_term,
+                   irs::BoundType::Exclusive,
+                   tests::NumericTerm(std::numeric_limits<int64_t>::max()),
                    irs::BoundType::Inclusive);
 
       tests::PreparedFilter prepared{query, rdr};
 
-      std::vector<irs::doc_id_t> expected{30, 31, 32};
+      std::vector<irs::doc_id_t> expected{29, 30, 31};
       std::vector<irs::doc_id_t> actual;
 
       for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
@@ -239,12 +229,13 @@ class RangeFilterTestCase : public tests::FilterTestCaseBase {
         irs::numeric_utils::EncodeNumericTerm(max_stream_buf, INT64_C(5));
 
       irs::ByRange query = MakeFilter(
-        kSeqFieldId, NumericTerm(std::numeric_limits<int64_t>::min()),
+        tests::TypedFieldId<int64_t>(kSeqFieldId),
+        tests::NumericTerm(std::numeric_limits<int64_t>::min()),
         irs::BoundType::Inclusive, max_term, irs::BoundType::Inclusive);
 
       tests::PreparedFilter prepared{query, rdr};
 
-      std::vector<irs::doc_id_t> expected{1, 2, 3, 4, 5, 6};
+      std::vector<irs::doc_id_t> expected{0, 1, 2, 3, 4, 5};
       std::vector<irs::doc_id_t> actual;
 
       for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
@@ -267,13 +258,13 @@ class RangeFilterTestCase : public tests::FilterTestCaseBase {
       const auto max_term =
         irs::numeric_utils::EncodeNumericTerm(max_stream_buf, INT32_C(7));
 
-      irs::ByRange query =
-        MakeFilter(kSeqFieldId, min_term, irs::BoundType::Inclusive, max_term,
-                   irs::BoundType::Inclusive);
+      irs::ByRange query = MakeFilter(tests::TypedFieldId<int32_t>(kSeqFieldId),
+                                      min_term, irs::BoundType::Inclusive,
+                                      max_term, irs::BoundType::Inclusive);
 
       tests::PreparedFilter prepared{query, rdr};
 
-      std::vector<irs::doc_id_t> expected{8};
+      std::vector<irs::doc_id_t> expected{7};
       std::vector<irs::doc_id_t> actual;
 
       for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
@@ -296,13 +287,13 @@ class RangeFilterTestCase : public tests::FilterTestCaseBase {
       const auto max_term =
         irs::numeric_utils::EncodeNumericTerm(max_stream_buf, INT32_C(7));
 
-      irs::ByRange query =
-        MakeFilter(kSeqFieldId, min_term, irs::BoundType::Inclusive, max_term,
-                   irs::BoundType::Inclusive);
+      irs::ByRange query = MakeFilter(tests::TypedFieldId<int32_t>(kSeqFieldId),
+                                      min_term, irs::BoundType::Inclusive,
+                                      max_term, irs::BoundType::Inclusive);
 
       tests::PreparedFilter prepared{query, rdr};
 
-      std::vector<irs::doc_id_t> expected{2, 3, 4, 5, 6, 7, 8};
+      std::vector<irs::doc_id_t> expected{1, 2, 3, 4, 5, 6, 7};
       std::vector<irs::doc_id_t> actual;
 
       for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
@@ -322,13 +313,14 @@ class RangeFilterTestCase : public tests::FilterTestCaseBase {
         irs::numeric_utils::EncodeNumericTerm(min_stream_buf, INT32_C(28));
 
       irs::ByRange query =
-        MakeFilter(kSeqFieldId, min_term, irs::BoundType::Exclusive,
-                   NumericTerm(std::numeric_limits<int32_t>::max()),
+        MakeFilter(tests::TypedFieldId<int32_t>(kSeqFieldId), min_term,
+                   irs::BoundType::Exclusive,
+                   tests::NumericTerm(std::numeric_limits<int32_t>::max()),
                    irs::BoundType::Inclusive);
 
       tests::PreparedFilter prepared{query, rdr};
 
-      std::vector<irs::doc_id_t> expected{30, 31, 32};
+      std::vector<irs::doc_id_t> expected{29, 30, 31};
       std::vector<irs::doc_id_t> actual;
 
       for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
@@ -348,12 +340,13 @@ class RangeFilterTestCase : public tests::FilterTestCaseBase {
         irs::numeric_utils::EncodeNumericTerm(max_stream_buf, INT32_C(5));
 
       irs::ByRange query = MakeFilter(
-        kSeqFieldId, NumericTerm(std::numeric_limits<int32_t>::min()),
+        tests::TypedFieldId<int32_t>(kSeqFieldId),
+        tests::NumericTerm(std::numeric_limits<int32_t>::min()),
         irs::BoundType::Inclusive, max_term, irs::BoundType::Inclusive);
 
       tests::PreparedFilter prepared{query, rdr};
 
-      std::vector<irs::doc_id_t> expected{1, 2, 3, 4, 5, 6};
+      std::vector<irs::doc_id_t> expected{0, 1, 2, 3, 4, 5};
       std::vector<irs::doc_id_t> actual;
 
       for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
@@ -376,13 +369,13 @@ class RangeFilterTestCase : public tests::FilterTestCaseBase {
       const auto max_term =
         irs::numeric_utils::EncodeNumericTerm(max_stream_buf, (float)123.f);
 
-      irs::ByRange query =
-        MakeFilter(kValueFieldId, min_term, irs::BoundType::Inclusive, max_term,
-                   irs::BoundType::Inclusive);
+      irs::ByRange query = MakeFilter(tests::TypedFieldId<float>(kValueFieldId),
+                                      min_term, irs::BoundType::Inclusive,
+                                      max_term, irs::BoundType::Inclusive);
 
       tests::PreparedFilter prepared{query, rdr};
 
-      std::vector<irs::doc_id_t> expected{3, 8};
+      std::vector<irs::doc_id_t> expected{2, 7};
       std::vector<irs::doc_id_t> actual;
 
       for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
@@ -405,13 +398,13 @@ class RangeFilterTestCase : public tests::FilterTestCaseBase {
       const auto max_term =
         irs::numeric_utils::EncodeNumericTerm(max_stream_buf, (float)123.f);
 
-      irs::ByRange query =
-        MakeFilter(kValueFieldId, min_term, irs::BoundType::Inclusive, max_term,
-                   irs::BoundType::Exclusive);
+      irs::ByRange query = MakeFilter(tests::TypedFieldId<float>(kValueFieldId),
+                                      min_term, irs::BoundType::Inclusive,
+                                      max_term, irs::BoundType::Exclusive);
 
       tests::PreparedFilter prepared{query, rdr};
 
-      std::vector<irs::doc_id_t> expected{1, 2, 5, 7, 9, 10, 12};
+      std::vector<irs::doc_id_t> expected{0, 1, 4, 6, 8, 9, 11};
       std::vector<irs::doc_id_t> actual;
 
       for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
@@ -431,12 +424,13 @@ class RangeFilterTestCase : public tests::FilterTestCaseBase {
         irs::numeric_utils::EncodeNumericTerm(max_stream_buf, (float)90.565f);
 
       irs::ByRange query = MakeFilter(
-        kValueFieldId, NumericTerm(-std::numeric_limits<float>::infinity()),
+        tests::TypedFieldId<float>(kValueFieldId),
+        tests::NumericTerm(-std::numeric_limits<float>::infinity()),
         irs::BoundType::Inclusive, max_term, irs::BoundType::Exclusive);
 
       tests::PreparedFilter prepared{query, rdr};
 
-      std::vector<irs::doc_id_t> expected{4, 11, 13, 14, 15, 16, 17};
+      std::vector<irs::doc_id_t> expected{3, 10, 12, 13, 14, 15, 16};
       std::vector<irs::doc_id_t> actual;
 
       for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
@@ -456,13 +450,14 @@ class RangeFilterTestCase : public tests::FilterTestCaseBase {
         irs::numeric_utils::EncodeNumericTerm(min_stream_buf, (float)90.565f);
 
       irs::ByRange query =
-        MakeFilter(kValueFieldId, min_term, irs::BoundType::Exclusive,
-                   NumericTerm(std::numeric_limits<float>::infinity()),
+        MakeFilter(tests::TypedFieldId<float>(kValueFieldId), min_term,
+                   irs::BoundType::Exclusive,
+                   tests::NumericTerm(std::numeric_limits<float>::infinity()),
                    irs::BoundType::Inclusive);
 
       tests::PreparedFilter prepared{query, rdr};
 
-      std::vector<irs::doc_id_t> expected{1, 2, 3, 5, 6, 7, 8, 9, 10, 12};
+      std::vector<irs::doc_id_t> expected{0, 1, 2, 4, 5, 6, 7, 8, 9, 11};
       std::vector<irs::doc_id_t> actual;
 
       for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
@@ -490,7 +485,7 @@ class RangeFilterTestCase : public tests::FilterTestCaseBase {
 
       tests::PreparedFilter prepared{query, rdr};
 
-      std::vector<irs::doc_id_t> expected{3, 8};
+      std::vector<irs::doc_id_t> expected{2, 7};
       std::vector<irs::doc_id_t> actual;
 
       for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
@@ -518,7 +513,7 @@ class RangeFilterTestCase : public tests::FilterTestCaseBase {
 
       tests::PreparedFilter prepared{query, rdr};
 
-      std::vector<irs::doc_id_t> expected{4, 11, 13, 14, 15, 16, 17};
+      std::vector<irs::doc_id_t> expected{3, 10, 12, 13, 14, 15, 16};
       std::vector<irs::doc_id_t> actual;
 
       for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
@@ -538,12 +533,13 @@ class RangeFilterTestCase : public tests::FilterTestCaseBase {
         irs::numeric_utils::EncodeNumericTerm(max_stream_buf, (double)5.);
 
       irs::ByRange query = MakeFilter(
-        kValueFieldId, NumericTerm(-std::numeric_limits<double>::infinity()),
+        kValueFieldId,
+        tests::NumericTerm(-std::numeric_limits<double>::infinity()),
         irs::BoundType::Exclusive, max_term, irs::BoundType::Exclusive);
 
       tests::PreparedFilter prepared{query, rdr};
 
-      std::vector<irs::doc_id_t> expected{14, 15, 17};
+      std::vector<irs::doc_id_t> expected{13, 14, 16};
       std::vector<irs::doc_id_t> actual;
 
       for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
@@ -564,12 +560,12 @@ class RangeFilterTestCase : public tests::FilterTestCaseBase {
 
       irs::ByRange query =
         MakeFilter(kValueFieldId, min_term, irs::BoundType::Exclusive,
-                   NumericTerm(std::numeric_limits<double>::infinity()),
+                   tests::NumericTerm(std::numeric_limits<double>::infinity()),
                    irs::BoundType::Inclusive);
 
       tests::PreparedFilter prepared{query, rdr};
 
-      std::vector<irs::doc_id_t> expected{1, 2, 3, 5, 6, 7, 8, 9, 10, 12, 13};
+      std::vector<irs::doc_id_t> expected{0, 1, 2, 4, 5, 6, 7, 8, 9, 11, 12};
       std::vector<irs::doc_id_t> actual;
 
       for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
@@ -598,8 +594,8 @@ class RangeFilterTestCase : public tests::FilterTestCaseBase {
 
     // name = (..;..)
     {
-      Docs docs{1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14, 15, 16,
-                17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32};
+      Docs docs{0,  1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14, 15,
+                16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31};
       Costs costs{docs.size()};
 
       irs::ByRange filter;
@@ -618,8 +614,8 @@ class RangeFilterTestCase : public tests::FilterTestCaseBase {
 
     // name = ["";..)
     {
-      Docs docs{1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14, 15, 16,
-                17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32};
+      Docs docs{0,  1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14, 15,
+                16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31};
       Costs costs{docs.size()};
 
       irs::ByRange filter;
@@ -631,8 +627,8 @@ class RangeFilterTestCase : public tests::FilterTestCaseBase {
 
     // name = ("";..]
     {
-      Docs docs{1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14, 15, 16,
-                17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32};
+      Docs docs{0,  1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14, 15,
+                16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31};
       Costs costs{docs.size()};
 
       irs::ByRange filter;
@@ -658,8 +654,8 @@ class RangeFilterTestCase : public tests::FilterTestCaseBase {
     // name = [A;..)
     // result: A .. Z, ~
     {
-      Docs docs{1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14,
-                15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27};
+      Docs docs{0,  1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13,
+                14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26};
       Costs costs{docs.size()};
 
       irs::ByRange filter;
@@ -674,8 +670,8 @@ class RangeFilterTestCase : public tests::FilterTestCaseBase {
     // name = (A;..)
     // result: A .. Z, ~
     {
-      Docs docs{2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14,
-                15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27};
+      Docs docs{1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13,
+                14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26};
       Costs costs{docs.size()};
 
       irs::ByRange filter;
@@ -690,7 +686,7 @@ class RangeFilterTestCase : public tests::FilterTestCaseBase {
     // name = (..;C)
     // result: A, B, !, @, #, $, %
     {
-      Docs docs{1, 2, 28, 29, 30, 31, 32};
+      Docs docs{0, 1, 27, 28, 29, 30, 31};
       Costs costs{docs.size()};
 
       irs::ByRange filter;
@@ -705,7 +701,7 @@ class RangeFilterTestCase : public tests::FilterTestCaseBase {
     // name = (..;C]
     // result: A, B, C, !, @, #, $, %
     {
-      Docs docs{1, 2, 3, 28, 29, 30, 31, 32};
+      Docs docs{0, 1, 2, 27, 28, 29, 30, 31};
       Costs costs{docs.size()};
 
       irs::ByRange filter;
@@ -720,7 +716,7 @@ class RangeFilterTestCase : public tests::FilterTestCaseBase {
     // name = [A;C]
     // result: A, B, C
     {
-      Docs docs{1, 2, 3};
+      Docs docs{0, 1, 2};
       Costs costs{docs.size()};
 
       irs::ByRange filter;
@@ -738,7 +734,7 @@ class RangeFilterTestCase : public tests::FilterTestCaseBase {
     // name = [A;B]
     // result: A, B
     {
-      Docs docs{1, 2};
+      Docs docs{0, 1};
       Costs costs{docs.size()};
 
       irs::ByRange filter;
@@ -756,7 +752,7 @@ class RangeFilterTestCase : public tests::FilterTestCaseBase {
     // name = [A;B)
     // result: A
     {
-      Docs docs{1};
+      Docs docs{0};
       Costs costs{docs.size()};
 
       irs::ByRange filter;
@@ -774,7 +770,7 @@ class RangeFilterTestCase : public tests::FilterTestCaseBase {
     // name = (A;B]
     // result: A
     {
-      Docs docs{2};
+      Docs docs{1};
       Costs costs{docs.size()};
 
       irs::ByRange filter;
@@ -807,7 +803,7 @@ class RangeFilterTestCase : public tests::FilterTestCaseBase {
     // name = [A;C)
     // result: A, B
     {
-      Docs docs{1, 2};
+      Docs docs{0, 1};
       Costs costs{docs.size()};
 
       irs::ByRange filter;
@@ -825,7 +821,7 @@ class RangeFilterTestCase : public tests::FilterTestCaseBase {
     // name = (A;C]
     // result: B, C
     {
-      Docs docs{2, 3};
+      Docs docs{1, 2};
       Costs costs{docs.size()};
 
       irs::ByRange filter;
@@ -843,7 +839,7 @@ class RangeFilterTestCase : public tests::FilterTestCaseBase {
     // name = (A;C)
     // result: B
     {
-      Docs docs{2};
+      Docs docs{1};
       Costs costs{docs.size()};
 
       irs::ByRange filter;
@@ -876,7 +872,7 @@ class RangeFilterTestCase : public tests::FilterTestCaseBase {
     // name = [~;..]
     // result: ~
     {
-      Docs docs{27};
+      Docs docs{26};
       Costs costs{docs.size()};
 
       irs::ByRange filter;
@@ -906,7 +902,7 @@ class RangeFilterTestCase : public tests::FilterTestCaseBase {
     // name = (a;..]
     // result: ~
     {
-      Docs docs{27};
+      Docs docs{26};
       Costs costs{1};
 
       irs::ByRange filter;
@@ -924,8 +920,8 @@ class RangeFilterTestCase : public tests::FilterTestCaseBase {
     // name = [..;a]
     // result: !, @, #, $, %, A..Z
     {
-      Docs docs{1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14, 15, 16,
-                17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 28, 29, 30, 31, 32};
+      Docs docs{0,  1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14, 15,
+                16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 27, 28, 29, 30, 31};
       Costs costs{docs.size()};
 
       irs::ByRange filter;
@@ -943,8 +939,8 @@ class RangeFilterTestCase : public tests::FilterTestCaseBase {
     // name = [..;a)
     // result: !, @, #, $, %, A..Z
     {
-      Docs docs{1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14, 15, 16,
-                17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 28, 29, 30, 31, 32};
+      Docs docs{0,  1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14, 15,
+                16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 27, 28, 29, 30, 31};
       Costs costs{docs.size()};
 
       irs::ByRange filter;
@@ -984,8 +980,7 @@ class RangeFilterTestCase : public tests::FilterTestCaseBase {
 
     // value = (..;..) test collector call count for field/term/finish
     {
-      Docs docs{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17};
-      Costs costs{docs.size()};
+      Docs docs{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16};
 
       size_t finish_count = 0;
       uint64_t finish_docs_with_field = 0;
@@ -1008,10 +1003,10 @@ class RangeFilterTestCase : public tests::FilterTestCaseBase {
       *filter.mutable_field_id() = kValueFieldId;
       *filter.mutable_dict() = irs::NumericLayout::kNumbers;
       filter.mutable_options()->range.min =
-        NumericTerm(-std::numeric_limits<double>::infinity());
+        tests::NumericTerm(-std::numeric_limits<double>::infinity());
       filter.mutable_options()->range.min_type = irs::BoundType::Exclusive;
       filter.mutable_options()->range.max =
-        NumericTerm(std::numeric_limits<double>::infinity());
+        tests::NumericTerm(std::numeric_limits<double>::infinity());
       filter.mutable_options()->range.max_type = irs::BoundType::Exclusive;
 
       filter.SetScorer(sort.get());
@@ -1023,8 +1018,7 @@ class RangeFilterTestCase : public tests::FilterTestCaseBase {
 
     // value = (..;..)
     {
-      Docs docs{1, 5, 7, 9, 10, 3, 4, 8, 11, 2, 6, 12, 13, 14, 15, 16, 17};
-      Costs costs{docs.size()};
+      Docs docs{0, 4, 6, 8, 9, 2, 3, 7, 10, 1, 5, 11, 12, 13, 14, 15, 16};
 
       irs::ByRange filter;
       *filter.mutable_field_id() = kValueFieldId;
@@ -1039,8 +1033,7 @@ class RangeFilterTestCase : public tests::FilterTestCaseBase {
 
     // value = (..;100)
     {
-      Docs docs{4, 11, 12, 13, 14, 15, 16, 17};
-      Costs costs{docs.size()};
+      Docs docs{3, 10, 11, 12, 13, 14, 15, 16};
       irs::byte_type max_stream_buf[irs::numeric_utils::kNumericTermMaxSize];
       const auto max_term =
         irs::numeric_utils::EncodeNumericTerm(max_stream_buf, (double)100.);
@@ -1049,7 +1042,7 @@ class RangeFilterTestCase : public tests::FilterTestCaseBase {
       *filter.mutable_field_id() = kValueFieldId;
       *filter.mutable_dict() = irs::NumericLayout::kNumbers;
       filter.mutable_options()->range.min =
-        NumericTerm(-std::numeric_limits<double>::infinity());
+        tests::NumericTerm(-std::numeric_limits<double>::infinity());
       filter.mutable_options()->range.min_type = irs::BoundType::Exclusive;
       filter.mutable_options()->range.max = max_term;
       filter.mutable_options()->range.max_type = irs::BoundType::Exclusive;
@@ -1166,7 +1159,7 @@ TEST(by_range_test, boost) {
       irs::ViewCast<irs::byte_type>(std::string_view("max_term"));
     q.mutable_options()->range.max_type = irs::BoundType::Inclusive;
 
-    tests::PreparedFilter prepared{q, irs::SubReader::empty()};
+    tests::PreparedFilter prepared{q, irs::SegmentView::Empty()};
     ASSERT_TRUE(irs::QueryBuilder::IsEmpty(*prepared.Query(0)));
     ASSERT_EQ(irs::kNoBoost, prepared.Query(0)->Boost());
   }
@@ -1188,7 +1181,7 @@ TEST(by_range_test, boost) {
 
     // a segment without the field matches nothing, and nothing carries no
     // boost -- so the boost is only observable where the field exists
-    tests::PreparedFilter prepared{q, irs::SubReader::empty()};
+    tests::PreparedFilter prepared{q, irs::SegmentView::Empty()};
     ASSERT_TRUE(irs::QueryBuilder::IsEmpty(*prepared.Query(0)));
     ASSERT_EQ(irs::kNoBoost, prepared.Query(0)->Boost());
   }
@@ -1217,7 +1210,7 @@ TEST_P(RangeFilterTestCase, by_range_order_multi_segment_field_stats) {
   uint64_t expected_docs_with_field = 0;
   for (const auto& segment : rdr) {
     if (const auto* field =
-          segment.field(kValueFieldId, irs::NumericLayout::kNumbers)) {
+          segment.Field(kValueFieldId, irs::NumericLayout::kNumbers)) {
       expected_docs_with_field += field->docs_count();
     }
   }
@@ -1246,10 +1239,10 @@ TEST_P(RangeFilterTestCase, by_range_order_multi_segment_field_stats) {
   *filter.mutable_field_id() = kValueFieldId;
   *filter.mutable_dict() = irs::NumericLayout::kNumbers;
   filter.mutable_options()->range.min =
-    NumericTerm(-std::numeric_limits<double>::infinity());
+    tests::NumericTerm(-std::numeric_limits<double>::infinity());
   filter.mutable_options()->range.min_type = irs::BoundType::Exclusive;
   filter.mutable_options()->range.max =
-    NumericTerm(std::numeric_limits<double>::infinity());
+    tests::NumericTerm(std::numeric_limits<double>::infinity());
   filter.mutable_options()->range.max_type = irs::BoundType::Exclusive;
   filter.SetScorer(sort.get());
 
@@ -1290,7 +1283,7 @@ TEST_P(RangeFilterTestCase, by_range_order_no_match_field_stats) {
   filter.mutable_options()->range.min = min_term;
   filter.mutable_options()->range.min_type = irs::BoundType::Exclusive;
   filter.mutable_options()->range.max =
-    NumericTerm(std::numeric_limits<double>::infinity());
+    tests::NumericTerm(std::numeric_limits<double>::infinity());
   filter.mutable_options()->range.max_type = irs::BoundType::Exclusive;
   filter.SetScorer(sort.get());
 
@@ -1321,7 +1314,7 @@ TEST_P(RangeFilterTestCase, visit) {
   auto& segment = index[0];
 
   // get term dictionary for field
-  const auto* reader = segment.field(field);
+  const auto* reader = segment.Field(field);
   ASSERT_NE(nullptr, reader);
   irs::ByRangeOptions options;
   options.range = range;
@@ -1335,7 +1328,7 @@ TEST_P(RangeFilterTestCase, visit) {
   visitor.reset();
 }
 
-static constexpr auto kTestDirs = tests::GetDirectories<tests::kTypesDefault>();
+static constexpr auto kTestDirs = tests::kDirParams;
 
 INSTANTIATE_TEST_SUITE_P(range_filter_test, RangeFilterTestCase,
                          ::testing::Combine(::testing::ValuesIn(kTestDirs)),

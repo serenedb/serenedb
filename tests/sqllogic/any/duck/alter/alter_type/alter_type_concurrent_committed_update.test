@@ -1,0 +1,48 @@
+show-column-names false
+
+# description: ALTER TYPE must not discard a committed update its own snapshot cannot see
+
+connection con1
+statement ok
+CREATE TABLE t(id INTEGER, v INTEGER)
+
+connection con1
+statement ok
+INSERT INTO t VALUES (1, 0)
+
+# con2 takes its snapshot before the update commits
+connection con2
+statement ok
+BEGIN TRANSACTION
+
+connection con2
+query
+SELECT v FROM t
+----
+0
+
+connection con1
+statement ok
+UPDATE t SET v = 7
+
+# the retype rewrites the column, and the new column does not inherit the old column's update
+# segments - so a rewrite that resolved values at con2's snapshot would drop the committed update
+connection con2
+statement ok
+ALTER TABLE t ALTER COLUMN v SET DATA TYPE BIGINT
+
+connection con2
+statement ok
+COMMIT
+
+connection con1
+query
+SELECT v FROM t
+----
+7
+
+connection con1
+query
+SELECT typeof(v) FROM t
+----
+BIGINT

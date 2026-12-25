@@ -40,19 +40,12 @@ count
 # UNIQUE. A filter on a raw indexed column, or on an expression of one column,
 # DOES switch to a runtime Index Scan -- see secondary_index_point_lookup.test.
 query
-EXPLAIN SELECT j, k FROM pudge_expr_scale WHERE (j + k) = 2000;
+EXPLAIN (FORMAT compact) SELECT j, k FROM pudge_expr_scale WHERE (j + k) = 2000;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ────────────╮
-│ Table: pudge_expr_scale     │
-│ Index Filter:               │
-│ ╭─ Term ──────────────────╮ │
-│ │ Field: (j + k)(numeric) │ │
-│ │ Value: 2000             │ │
-│ ╰─────────────────────────╯ │
-│ Projections: j, k           │
-│ ~200 rows                   │
-╰─────────────────────────────╯
+IRESEARCH_SCAN (est=200) Table: pudge_expr_scale; Projections: j, k
+  Index Filter:
+    Term {Field: (j + k)(numeric); Value: 2000}
 
 
 # DML maintenance at scale: moving a row's computed key is reflected immediately.

@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <iresearch/storage/external_file_cache/external_file_cache.hpp>
 #include <span>
 #include <tuple>
 #include <type_traits>
@@ -30,7 +31,7 @@
 #include "iresearch/search/detail/conjunction_leaves.hpp"
 #include "iresearch/search/detail/phrase_matcher.hpp"
 #include "iresearch/search/detail/phrase_variadic_pos.hpp"
-#include "iresearch/store/data_input.hpp"
+#include "iresearch/search/detail/posting_leaf.hpp"
 #include "iresearch/utils/containers/fixed.hpp"
 #include "iresearch/utils/empty.hpp"
 #include "iresearch/utils/type_limits.hpp"
@@ -45,30 +46,62 @@ struct PhraseTerms {
   };
 
   PhraseTerms(std::span<const PostingMeta> metas,
+              std::span<const PostingPositions> positions,
               std::span<const TermInterval> intervals)
-    : metas{metas} {
+    : metas{metas}, positions{positions} {
+    SDB_ASSERT(metas.size() == positions.size());
+    const auto same = [&](uint32_t lhs, uint32_t rhs) {
+      return metas[lhs] == metas[rhs] && positions[lhs] == positions[rhs];
+    };
+    const auto first_of = [&](uint32_t slot) {
+      uint32_t first = 0;
+      while (!same(first, slot)) {
+        ++first;
+      }
+      return first;
+    };
+    uint32_t repeated = 0;
+    for (uint32_t slot = 1; slot != metas.size(); ++slot) {
+      repeated += static_cast<uint32_t>(first_of(slot) != slot);
+    }
+    if (repeated == 0) {
+      return;
+    }
     const bool distinct = absl::c_none_of(
       intervals.subspan(1),
       [](const TermInterval& interval) { return interval.offs_min == 0; });
+    leaves = containers::Fixed<uint32_t>{metas.size() - repeated};
+    repeats = containers::Fixed<Repeat>{repeated};
+    auto* leaf = leaves.begin();
+    auto* repeat = repeats.begin();
     for (uint32_t slot = 0; slot != metas.size(); ++slot) {
-      const auto first = static_cast<uint32_t>(
-        std::find(metas.begin(), metas.begin() + slot, metas[slot]) -
-        metas.begin());
+      const auto first = first_of(slot);
       if (first == slot) {
-        leaves.push_back(slot);
-      } else {
-        const auto rank = distinct ? static_cast<uint32_t>(std::count(
-                                       metas.begin() + first + 1,
-                                       metas.begin() + slot + 1, metas[slot]))
-                                   : 0;
-        repeats.push_back({slot, first, rank});
+        *leaf++ = slot;
+        continue;
       }
+      uint32_t rank = 0;
+      if (distinct) {
+        for (auto j = first + 1; j <= slot; ++j) {
+          rank += static_cast<uint32_t>(same(j, slot));
+        }
+      }
+      *repeat++ = {slot, first, rank};
     }
   }
 
+  size_t LeafCount() const noexcept {
+    return repeats.empty() ? metas.size() : leaves.size();
+  }
+
+  uint32_t Leaf(size_t i) const noexcept {
+    return repeats.empty() ? static_cast<uint32_t>(i) : leaves[i];
+  }
+
   std::span<const PostingMeta> metas;
-  absl::InlinedVector<uint32_t, 8> leaves;
-  absl::InlinedVector<Repeat, 4> repeats;
+  std::span<const PostingPositions> positions;
+  containers::Fixed<uint32_t> leaves;
+  containers::Fixed<Repeat> repeats;
 };
 
 template<typename Matcher, typename Leaf, size_t N = 0, typename Slot = Leaf>
@@ -79,16 +112,16 @@ class PhraseSlots {
  public:
   template<typename... Args>
   PhraseSlots(const PhraseTerms& terms, std::span<const TermInterval> intervals,
-              const IndexInput& doc_in, IndexFeatures layout,
-              const IndexInput& pos_in, const IndexInput* pay_in,
+              const duckdb::InputFile* doc_in, IndexFeatures layout,
+              const duckdb::InputFile& pos_in, const duckdb::InputFile* pay_in,
               Args&&... args)
     : _matcher{terms.metas.size(), std::forward<Args>(args)...},
       _repeats{terms.repeats.size()},
-      _leaves{terms.leaves,
+      _leaves{terms.LeafCount(), [&](size_t i) { return terms.Leaf(i); },
               [&](uint32_t j) { return terms.metas[j].docs_count; },
               [&](uint32_t j) {
-                return std::forward_as_tuple(terms.metas[j], doc_in, layout,
-                                             pos_in, pay_in);
+                return std::forward_as_tuple(terms.metas[j], terms.positions[j],
+                                             doc_in, layout, pos_in, pay_in);
               },
               [&](uint32_t j, Leaf& leaf) {
                 _matcher.Position(j) = {&leaf.Positions(), intervals[j]};
@@ -99,7 +132,8 @@ class PhraseSlots {
                       continue;
                     }
                     auto& repeat = _repeats[i];
-                    leaf.PreparePositions(repeat.pos, terms.metas[slot], pos_in,
+                    leaf.PreparePositions(repeat.pos, terms.metas[slot],
+                                          terms.positions[slot], pos_in,
                                           pay_in);
                     repeat.lead = &leaf.Positions();
                     repeat.rank = rank;
@@ -116,15 +150,17 @@ class PhraseSlots {
 
   template<typename... Args>
   PhraseSlots(std::span<const PostingMeta> metas,
+              std::span<const PostingPositions> positions,
               std::span<const uint32_t> offsets,
               std::span<const score_t> boosts,
-              std::span<const TermInterval> intervals, const IndexInput& doc_in,
-              IndexFeatures layout, const IndexInput& pos_in,
-              const IndexInput* pay_in, Args&&... args)
+              std::span<const TermInterval> intervals,
+              const duckdb::InputFile* doc_in, IndexFeatures layout,
+              const duckdb::InputFile& pos_in, const duckdb::InputFile* pay_in,
+              Args&&... args)
     : _terms{metas.size(), std::piecewise_construct,
              [&](size_t i) {
-               return std::forward_as_tuple(metas[i], doc_in, layout, pos_in,
-                                            pay_in);
+               return std::forward_as_tuple(metas[i], positions[i], doc_in,
+                                            layout, pos_in, pay_in);
              }},
       _matcher{intervals.size(), std::forward<Args>(args)...},
       _leaves{intervals.size(),
@@ -168,6 +204,19 @@ class PhraseSlots {
 
   IRS_FORCE_INLINE doc_id_t Probe(doc_id_t target) {
     return _leaves.Probe(target);
+  }
+
+  bool HintSpans(std::span<const DocSpan> spans) {
+    static_assert(kBounds);
+    const auto* const bound = BoundLeaf();
+    bool hinted = false;
+    for (auto& slot : _leaves) {
+      for (auto& leaf : LeavesOf(slot)) {
+        const bool hints = leaf.HintSpans(spans);
+        hinted = hinted || (&leaf == bound && hints);
+      }
+    }
+    return hinted;
   }
 
   bool Match(doc_id_t) { return Collect() && _matcher.Match(); }
@@ -265,6 +314,7 @@ class PhraseSlots {
 
   static constexpr bool kOffsets = Leaf::kOffsets;
   static_assert(kOffsets == Matcher::kOffsets);
+  static constexpr bool kBounds = Leaf::kBounds;
 
   std::pair<uint32_t, uint32_t> Offsets() const noexcept
     requires(kOffsets)

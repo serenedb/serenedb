@@ -18,9 +18,6 @@ CREATE TABLE cc_t(id INTEGER PRIMARY KEY, body TEXT);
 statement ok
 CREATE INDEX cc_idx ON cc_t USING inverted(id, body cc_dict);
 
-statement ok
-SET GLOBAL debug_wal_fsync_sleep_ms = 5;
-
 ###############################################################################
 # Round 1: 8 concurrent writers x 250 rows, checkpoints in parallel
 ###############################################################################

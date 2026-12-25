@@ -20,19 +20,18 @@
 
 #include "iresearch/formats/ivf/quantizer.hpp"
 
-#include <faiss/utils/random.h>
-
 #include <cstring>
 #include <vector>
 
 #include "iresearch/formats/ivf/quantizers/common.hpp"
+#include "iresearch/formats/ivf/random.hpp"
 
 namespace irs {
 
 void GenerateSigns(uint32_t rotated_d, int64_t seed,
                    std::vector<float>& signs) {
   signs.resize(rotated_d);
-  faiss::rand_signs(signs.data(), rotated_d, ~seed);
+  RandomSigns(signs, ~seed);
 }
 
 namespace {
@@ -101,6 +100,15 @@ std::shared_ptr<const QuantizerStats> MakeQuantizerStats(
       return quantizers::MakeOsqStats(metric, d, stats);
   }
   return nullptr;
+}
+
+std::shared_ptr<const QuantizerStats> ReadQuantizerStats(
+  duckdb::InputFileReader& in, VectorQuantization quant, uint32_t d,
+  VectorMetric metric, bool row_major) {
+  const size_t size = in.Read<uint64_t>();
+  const auto stats = in.Pin(in.Position(), size);
+  in.Skip(size);
+  return MakeQuantizerStats(quant, d, {stats.Ptr(), size}, metric, row_major);
 }
 
 void QuantizerReader::ComputeGathered(const byte_type* base,

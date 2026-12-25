@@ -1,0 +1,134 @@
+show-column-names false
+control comparemode duckdb
+
+# description: metadata keeps its source position; the writer finds it by type, not position
+
+onlyif duckdb
+statement ok
+LOAD markdown
+
+# Ruled 2026-09-02: metadata keeps the position the SOURCE gave it.
+#
+#   positioned at the top     -> first, role='frontmatter'   <- this reader
+#   positioned at the bottom  -> last,  role='tailmatter'
+#   no position in the source -> last,  role='document'
+#
+# Tailmatter is the FALLBACK, not the convention: it is where metadata goes when
+# the source gave it none — pandoc's `meta`, an EPUB's OPF, a docx core.xml.
+# A reader that matched a literal `---` at byte 0 knows where the block was and
+# says so. Front matter is called front matter because of where it is.
+
+# READER: a `---` fence at the head of the file is FIRST, with the role saying so
+query
+SELECT e.element_type, e.element_order, e.attributes['role']
+FROM (SELECT unnest(parse_markdown_to_md_blocks(e'---\ntitle: T\n---\n\n# H\n\nBody.\n')) AS e)
+WHERE e.kind = 'block' ORDER BY e.element_order;
+----
+metadata	0	frontmatter
+heading	1	NULL
+paragraph	2	NULL
+
+# WRITER: metadata is found by TYPE, wherever it sits.
+#
+# This matters more under this rule than it would have under a tailmatter one:
+# other producers legitimately APPEND metadata when their source gave it no
+# position — md_block_utils does exactly that with role='document' — and
+# markdown has no tailmatter syntax to render it into. A fence at the bottom of a
+# .md file is a thematic break, not metadata: `# T\n\nBody\n\n---\ntitle: T\n---`
+# re-parses as heading, paragraph, HR, heading, destroying the block outright.
+# So for markdown output every metadata block is hoisted to the front.
+query
+SELECT md_blocks_to_md([
+  {kind: 'block', element_type: 'heading', content: 'Title', level: 1, encoding: 'text', attributes: MAP{'heading_level': '1'}, element_order: 0},
+  {kind: 'block', element_type: 'paragraph', content: 'Body.', level: 1, encoding: 'text', attributes: MAP{}::MAP(VARCHAR, VARCHAR), element_order: 1},
+  {kind: 'block', element_type: 'metadata', content: 'title: T', level: 1, encoding: 'yaml', attributes: MAP{'role': 'document'}, element_order: 2}])
+     = E'---\ntitle: T\n---\n\n# Title\n\nBody.\n\n';
+----
+t
+
+# ...and a block with NO role at all — the format supplied the metadata with no
+# position, so the producer appends it and claims nothing. This is the shape
+# md_block_utils actually emits, and it must still reach the top of a .md file.
+query
+SELECT md_blocks_to_md([
+  {kind: 'block', element_type: 'heading', content: 'Title', level: 1, encoding: 'text', attributes: MAP{'heading_level': '1'}, element_order: 0},
+  {kind: 'block', element_type: 'metadata', content: 'title: T', level: 1, encoding: 'yaml', attributes: MAP{}::MAP(VARCHAR, VARCHAR), element_order: 1}])
+     = E'---\ntitle: T\n---\n\n# Title\n\n';
+----
+t
+
+# ...and role='tailmatter' likewise: the role records where it was in ITS source,
+# not where markdown can put it
+query
+SELECT md_blocks_to_md([
+  {kind: 'block', element_type: 'heading', content: 'Title', level: 1, encoding: 'text', attributes: MAP{'heading_level': '1'}, element_order: 0},
+  {kind: 'block', element_type: 'metadata', content: 'title: T', level: 1, encoding: 'yaml', attributes: MAP{'role': 'tailmatter'}, element_order: 1}])
+     = E'---\ntitle: T\n---\n\n# Title\n\n';
+----
+t
+
+# REGRESSION: the destroyed form must never come back
+query
+SELECT md_blocks_to_md([
+  {kind: 'block', element_type: 'heading', content: 'Title', level: 1, encoding: 'text', attributes: MAP{'heading_level': '1'}, element_order: 0},
+  {kind: 'block', element_type: 'metadata', content: 'title: T', level: 1, encoding: 'yaml', attributes: MAP{'role': 'document'}, element_order: 1}])
+     NOT LIKE '%Title%---%';
+----
+t
+
+# Both orders converge on one document, so a consumer cannot tell which producer
+# emitted the list
+query
+SELECT md_blocks_to_md([
+  {kind: 'block', element_type: 'metadata', content: 'title: T', level: 1, encoding: 'yaml', attributes: MAP{'role': 'frontmatter'}, element_order: 0},
+  {kind: 'block', element_type: 'heading', content: 'Title', level: 1, encoding: 'text', attributes: MAP{'heading_level': '1'}, element_order: 1}])
+     = md_blocks_to_md([
+  {kind: 'block', element_type: 'heading', content: 'Title', level: 1, encoding: 'text', attributes: MAP{'heading_level': '1'}, element_order: 0},
+  {kind: 'block', element_type: 'metadata', content: 'title: T', level: 1, encoding: 'yaml', attributes: MAP{'role': 'document'}, element_order: 1}]);
+----
+t
+
+# The retired `frontmatter` type is hoisted too, so stored data keeps rendering
+query
+SELECT md_blocks_to_md([
+  {kind: 'block', element_type: 'heading', content: 'Title', level: 1, encoding: 'text', attributes: MAP{'heading_level': '1'}, element_order: 0},
+  {kind: 'block', element_type: 'frontmatter', content: 'title: T', level: 1, encoding: 'yaml', attributes: MAP{}::MAP(VARCHAR, VARCHAR), element_order: 1}])
+     = E'---\ntitle: T\n---\n\n# Title\n\n';
+----
+t
+
+# Both dialects still round-trip
+query
+SELECT md_blocks_to_md(parse_markdown_to_md_blocks(e'---\ntitle: T\n---\n\nBody.\n')) = E'---\ntitle: T\n---\n\nBody.\n\n',
+       md_blocks_to_md(parse_markdown_to_md_blocks(e'+++\ntitle = "T"\n+++\n\nBody.\n')) = E'+++\ntitle = "T"\n+++\n\nBody.\n\n';
+----
+t	t
+
+# role='frontmatter' is a POSITIONAL CLAIM, so this reader must never attach it to
+# something it appends. webbed carried exactly that latent bug -- appending
+# unconditionally while labelling frontmatter -- and anything that appends without
+# checking shares it.
+#
+# Structurally impossible here: the block is emitted only when the frontmatter
+# scanner matches at the HEAD of the document, and it is pushed first. Pinned
+# anyway, because "structurally impossible" is a claim about code that can change.
+query
+SELECT bool_and(is_first) FROM (
+  SELECT (SELECT min(e.element_order) FROM (SELECT unnest(parse_markdown_to_md_blocks(md)) AS e)
+          WHERE e.attributes['role'] = 'frontmatter') = 0 AS is_first
+  FROM (VALUES (e'---\ntitle: T\n---\n\n# H\n\nBody.\n'),
+               (e'---\ntitle: T\n---\n'),
+               (e'+++\nt = 1\n+++\n\nB.\n'),
+               (e'---\na: 1\n---\n\n- x\n- y\n\n> q\n')) v(md));
+----
+t
+
+# A fence at the BOTTOM is not metadata under cmark -- it is a thematic break
+# followed by a heading -- so there is nothing there to mislabel. (pandoc's reader
+# DOES lift a trailing fence into meta; "markdown says X" is a claim about a
+# specific parser, and these two disagree about where a metadata fence may sit.)
+query
+SELECT count(*) FROM (SELECT unnest(parse_markdown_to_md_blocks(e'# H\n\nBody.\n\n---\ntitle: T\n---\n')) AS e)
+WHERE e.element_type = 'metadata';
+----
+0

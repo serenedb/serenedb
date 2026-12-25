@@ -1,0 +1,120 @@
+show-column-names false
+
+control substitution on
+
+# description: Statistical rounding in float => int casts
+
+# PG uses statistical ("Banker's") rounding for floating point => integer
+
+foreach src FLOAT DOUBLE
+
+foreach dst TINYINT SMALLINT INTEGER BIGINT HUGEINT
+
+query
+select cast(0.5::${src} as ${dst}) as x;
+----
+0
+
+query
+select cast(0.55::${src} as ${dst}) as x;
+----
+1
+
+query
+select cast(1.5::${src} as ${dst}) as x;
+----
+2
+
+query
+select cast(-0.5::${src} as ${dst}) as x;
+----
+0
+
+query
+select cast(-0.55::${src} as ${dst}) as x;
+----
+-1
+
+query
+select cast(-1.5::${src} as ${dst}) as x;
+----
+-2
+
+endloop
+
+endloop
+
+# The range check applies to the ROUNDED value, like PG's dtoi2/dtoi4. A value below the destination
+# maximum can still round above it, and a value below the destination minimum can still round back
+# onto it - checking before rounding got both of those wrong, and the first one used to reach a
+# static_cast that is undefined behaviour for an out-of-range float (127.6::TINYINT returned -128).
+
+foreach src FLOAT DOUBLE
+
+# rounds up past the maximum
+
+statement error can't be cast because the value is out of range for the destination type INT8
+select cast(127.5::${src} as TINYINT)
+
+statement error can't be cast because the value is out of range for the destination type INT8
+select cast(127.6::${src} as TINYINT)
+
+statement error can't be cast because the value is out of range for the destination type UINT8
+select cast(255.5::${src} as UTINYINT)
+
+statement error can't be cast because the value is out of range for the destination type INT16
+select cast(32767.5::${src} as SMALLINT)
+
+statement error can't be cast because the value is out of range for the destination type UINT16
+select cast(65535.5::${src} as USMALLINT)
+
+# just below it, and Banker's rounding still applies at the boundary
+
+query
+select cast(127.4::${src} as TINYINT), cast(126.5::${src} as TINYINT),
+       cast(255.4::${src} as UTINYINT), cast(32766.5::${src} as SMALLINT)
+----
+127	126	255	32766
+
+# rounds back onto the minimum, so it fits after all
+
+query
+select cast(-128.4::${src} as TINYINT), cast(-128.5::${src} as TINYINT),
+       cast(-0.4::${src} as UTINYINT), cast(-0.5::${src} as UTINYINT)
+----
+-128	-128	0	0
+
+# but one ulp further out does not
+
+statement error can't be cast because the value is out of range for the destination type INT8
+select cast(-128.6::${src} as TINYINT)
+
+statement error can't be cast because the value is out of range for the destination type UINT8
+select cast(-0.6::${src} as UTINYINT)
+
+# TRY_CAST reports the same thing as NULL rather than erroring
+
+query
+select try_cast(127.6::${src} as TINYINT), try_cast(-128.6::${src} as TINYINT),
+       try_cast(-128.5::${src} as TINYINT), try_cast(-0.6::${src} as UTINYINT)
+----
+NULL	NULL	-128	NULL
+
+endloop
+
+# the wider destinations, where only DOUBLE carries enough precision to sit next to the boundary
+
+statement error can't be cast because the value is out of range for the destination type INT32
+select cast(2147483647.5::DOUBLE as INTEGER)
+
+statement error can't be cast because the value is out of range for the destination type INT32
+select cast(-2147483648.6::DOUBLE as INTEGER)
+
+query
+select cast(2147483647.4::DOUBLE as INTEGER), cast(-2147483648.4::DOUBLE as INTEGER),
+       cast(4294967295.4::DOUBLE as UINTEGER)
+----
+2147483647	-2147483648	4294967295
+
+statement error can't be cast because the value is out of range for the destination type UINT32
+select cast(4294967295.5::DOUBLE as UINTEGER)

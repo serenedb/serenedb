@@ -20,12 +20,14 @@
 
 #include "tokenizer_fuzz_oracles.hpp"
 
+#include <gtest/gtest.h>
+
 #include <algorithm>
 #include <cctype>
-#include <duckdb.hpp>
 #include <format>
 #include <iresearch/analysis/text/case/case.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
+#include <iresearch/duckdb.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <unordered_map>
 
 #include "pipeline_reference.hpp"
@@ -33,7 +35,7 @@
 namespace tests::fuzz {
 
 struct SqlOracle::Impl {
-  Impl() : con{irs::DuckDBEngine::Instance().instance()} {
+  Impl() : con{irs::Runtime::Get().Db()} {
     auto result = con.Query(
       "SET disabled_optimizers = "
       "'expression_rewriter,statistics_propagation,in_clause,regex_range'");
@@ -59,18 +61,33 @@ struct SqlOracle::Impl {
   }
 
   duckdb::Connection con;
-  std::unordered_map<std::string, duckdb::unique_ptr<duckdb::PreparedStatement>>
+  std::unordered_map<std::string, std::unique_ptr<duckdb::PreparedStatement>>
     prepared;
 };
-
-SqlOracle& SqlOracle::Shared() {
-  static thread_local SqlOracle oracle;
-  return oracle;
-}
 
 SqlOracle::SqlOracle() : _impl{std::make_unique<Impl>()} {}
 
 SqlOracle::~SqlOracle() = default;
+
+namespace {
+
+thread_local std::unique_ptr<SqlOracle> gSharedOracle;
+
+struct SharedOracleRelease final : ::testing::Environment {
+  void TearDown() final { gSharedOracle.reset(); }
+};
+
+[[maybe_unused]] auto* const kSharedOracleRelease =
+  ::testing::AddGlobalTestEnvironment(new SharedOracleRelease);
+
+}  // namespace
+
+SqlOracle& SqlOracle::Shared() {
+  if (!gSharedOracle) {
+    gSharedOracle = std::make_unique<SqlOracle>();
+  }
+  return *gSharedOracle;
+}
 
 std::optional<std::string> SqlOracle::Prepare(const std::string& expression) {
   std::string error;
@@ -88,7 +105,7 @@ SqlVerdict SqlOracle::Evaluate(const std::string& expression,
     return out;
   }
   try {
-    duckdb::vector<duckdb::Value> params;
+    std::vector<duckdb::Value> params;
     params.emplace_back(std::string{value});
     auto result = stmt->Execute(params);
     if (result->HasError()) {
@@ -105,14 +122,27 @@ SqlVerdict SqlOracle::Evaluate(const std::string& expression,
       out.kind = SqlVerdict::Kind::Rejected;
       return out;
     }
-    if (cell.type().id() == duckdb::LogicalTypeId::LIST) {
-      for (const auto& element : duckdb::ListValue::GetChildren(cell)) {
+    const auto text = [](const duckdb::Value& v) {
+      const auto id = v.type().id();
+      return id == duckdb::LogicalTypeId::VARCHAR ||
+                 id == duckdb::LogicalTypeId::BLOB
+               ? duckdb::StringValue::Get(v)
+               : duckdb::StringValue::Get(
+                   v.DefaultCastAs(duckdb::LogicalType::VARCHAR));
+    };
+    const auto id = cell.type().id();
+    if (id == duckdb::LogicalTypeId::LIST ||
+        id == duckdb::LogicalTypeId::ARRAY) {
+      const auto& elements = id == duckdb::LogicalTypeId::LIST
+                               ? duckdb::ListValue::GetChildren(cell)
+                               : duckdb::ArrayValue::GetChildren(cell);
+      for (const auto& element : elements) {
         if (!element.IsNull()) {
-          out.terms.push_back(duckdb::StringValue::Get(element));
+          out.terms.push_back(text(element));
         }
       }
     } else {
-      out.terms.push_back(duckdb::StringValue::Get(cell));
+      out.terms.push_back(text(cell));
     }
     out.kind = SqlVerdict::Kind::Tokens;
   } catch (const std::exception& e) {

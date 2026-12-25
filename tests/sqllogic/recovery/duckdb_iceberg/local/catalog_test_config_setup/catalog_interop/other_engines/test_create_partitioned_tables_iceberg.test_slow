@@ -1,0 +1,722 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: create and populate partitioned tables by various types in v2 and v3, for cross-engine read testing
+
+statement ok
+SET timezone='UTC';
+
+statement ok
+create schema if not exists my_datalake.default_${__DATABASE__};
+
+# ============================================================
+# INT
+# ============================================================
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.test_table_partitioned_by_int_format_version_2;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.test_table_partitioned_by_int_format_version_2 (id INT, val INT)
+PARTITIONED BY (val)
+WITH ('format-version' = 2);
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.test_table_partitioned_by_int_format_version_2 VALUES
+    (1, 10), (2, 20), (3, 10), (4, 30);
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.test_table_partitioned_by_int_format_version_3;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.test_table_partitioned_by_int_format_version_3 (id INT, val INT)
+PARTITIONED BY (val)
+WITH ('format-version' = 3);
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.test_table_partitioned_by_int_format_version_3 VALUES
+    (1, 10), (2, 20), (3, 10), (4, 30);
+
+# ============================================================
+# BIGINT
+# ============================================================
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.test_table_partitioned_by_bigint_format_version_2;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.test_table_partitioned_by_bigint_format_version_2 (id INT, val BIGINT)
+PARTITIONED BY (val)
+WITH ('format-version' = 2);
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.test_table_partitioned_by_bigint_format_version_2 VALUES
+    (1, 1000000000), (2, 2000000000), (3, 1000000000), (4, 3000000000);
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.test_table_partitioned_by_bigint_format_version_3;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.test_table_partitioned_by_bigint_format_version_3 (id INT, val BIGINT)
+PARTITIONED BY (val)
+WITH ('format-version' = 3);
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.test_table_partitioned_by_bigint_format_version_3 VALUES
+    (1, 1000000000), (2, 2000000000), (3, 1000000000), (4, 3000000000);
+
+# ============================================================
+# VARCHAR
+# ============================================================
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.test_table_partitioned_by_varchar_format_version_2;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.test_table_partitioned_by_varchar_format_version_2 (id INT, val VARCHAR)
+PARTITIONED BY (val)
+WITH ('format-version' = 2);
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.test_table_partitioned_by_varchar_format_version_2 VALUES
+    (1, 'apple'), (2, 'banana'), (3, 'apple'), (4, 'cherry');
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.test_table_partitioned_by_varchar_format_version_3;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.test_table_partitioned_by_varchar_format_version_3 (id INT, val VARCHAR)
+PARTITIONED BY (val)
+WITH ('format-version' = 3);
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.test_table_partitioned_by_varchar_format_version_3 VALUES
+    (1, 'apple'), (2, 'banana'), (3, 'apple'), (4, 'cherry');
+
+# ============================================================
+# DECIMAL
+# ============================================================
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.test_table_partitioned_by_decimal_format_version_2;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.test_table_partitioned_by_decimal_format_version_2 (id INT, val DECIMAL(10, 2))
+PARTITIONED BY (val)
+WITH ('format-version' = 2);
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.test_table_partitioned_by_decimal_format_version_2 VALUES
+    (1, 1.50), (2, 2.75), (3, 1.50), (4, 3.00);
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.test_table_partitioned_by_decimal_format_version_3;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.test_table_partitioned_by_decimal_format_version_3 (id INT, val DECIMAL(10, 2))
+PARTITIONED BY (val)
+WITH ('format-version' = 3);
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.test_table_partitioned_by_decimal_format_version_3 VALUES
+    (1, 1.50), (2, 2.75), (3, 1.50), (4, 3.00);
+
+# ============================================================
+# FLOAT
+# ============================================================
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.test_table_partitioned_by_float_format_version_2;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.test_table_partitioned_by_float_format_version_2 (id INT, val FLOAT)
+PARTITIONED BY (val)
+WITH ('format-version' = 2);
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.test_table_partitioned_by_float_format_version_2 VALUES
+    (1, 1.0), (2, 2.0), (3, 1.0), (4, 3.0);
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.test_table_partitioned_by_float_format_version_3;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.test_table_partitioned_by_float_format_version_3 (id INT, val FLOAT)
+PARTITIONED BY (val)
+WITH ('format-version' = 3);
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.test_table_partitioned_by_float_format_version_3 VALUES
+    (1, 1.0), (2, 2.0), (3, 1.0), (4, 3.0);
+
+# ============================================================
+# DOUBLE
+# ============================================================
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.test_table_partitioned_by_double_format_version_2;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.test_table_partitioned_by_double_format_version_2 (id INT, val DOUBLE)
+PARTITIONED BY (val)
+WITH ('format-version' = 2);
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.test_table_partitioned_by_double_format_version_2 VALUES
+    (1, 1.0), (2, 2.0), (3, 1.0), (4, 3.0);
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.test_table_partitioned_by_double_format_version_3;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.test_table_partitioned_by_double_format_version_3 (id INT, val DOUBLE)
+PARTITIONED BY (val)
+WITH ('format-version' = 3);
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.test_table_partitioned_by_double_format_version_3 VALUES
+    (1, 1.0), (2, 2.0), (3, 1.0), (4, 3.0);
+
+# ============================================================
+# UUID
+# ============================================================
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.test_table_partitioned_by_uuid_format_version_2;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.test_table_partitioned_by_uuid_format_version_2 (id INT, val UUID)
+PARTITIONED BY (val)
+WITH ('format-version' = 2);
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.test_table_partitioned_by_uuid_format_version_2 VALUES
+    (1, 'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11'),
+    (2, 'b0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11'),
+    (3, 'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11'),
+    (4, 'c0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11');
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.test_table_partitioned_by_uuid_format_version_3;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.test_table_partitioned_by_uuid_format_version_3 (id INT, val UUID)
+PARTITIONED BY (val)
+WITH ('format-version' = 3);
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.test_table_partitioned_by_uuid_format_version_3 VALUES
+    (1, 'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11'),
+    (2, 'b0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11'),
+    (3, 'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11'),
+    (4, 'c0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11');
+
+# ============================================================
+# TIME
+# ============================================================
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.test_table_partitioned_by_time_format_version_2;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.test_table_partitioned_by_time_format_version_2 (id INT, val TIME)
+PARTITIONED BY (val)
+WITH ('format-version' = 2);
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.test_table_partitioned_by_time_format_version_2 VALUES
+    (1, '08:00:00'), (2, '12:30:00'), (3, '08:00:00'), (4, '18:45:00');
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.test_table_partitioned_by_time_format_version_3;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.test_table_partitioned_by_time_format_version_3 (id INT, val TIME)
+PARTITIONED BY (val)
+WITH ('format-version' = 3);
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.test_table_partitioned_by_time_format_version_3 VALUES
+    (1, '08:00:00'), (2, '12:30:00'), (3, '08:00:00'), (4, '18:45:00');
+
+# ============================================================
+# DATE — identity + year/month/day transforms
+# ============================================================
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.test_table_partitioned_by_date_format_version_2;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.test_table_partitioned_by_date_format_version_2 (id INT, val DATE)
+PARTITIONED BY (val)
+WITH ('format-version' = 2);
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.test_table_partitioned_by_date_format_version_2 VALUES
+    (1, '2020-01-15'), (2, '2021-06-20'), (3, '2022-03-10'), (4, '2020-07-04');
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.test_table_partitioned_by_date_format_version_3;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.test_table_partitioned_by_date_format_version_3 (id INT, val DATE)
+PARTITIONED BY (val)
+WITH ('format-version' = 3);
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.test_table_partitioned_by_date_format_version_3 VALUES
+    (1, '2020-01-15'), (2, '2021-06-20'), (3, '2022-03-10'), (4, '2020-07-04');
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.test_table_partitioned_by_date_year_format_version_2;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.test_table_partitioned_by_date_year_format_version_2 (id INT, val DATE)
+PARTITIONED BY (year(val))
+WITH ('format-version' = 2);
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.test_table_partitioned_by_date_year_format_version_2 VALUES
+    (1, '2020-01-15'), (2, '2021-06-20'), (3, '2022-03-10'), (4, '2020-07-04');
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.test_table_partitioned_by_date_year_format_version_3;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.test_table_partitioned_by_date_year_format_version_3 (id INT, val DATE)
+PARTITIONED BY (year(val))
+WITH ('format-version' = 3);
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.test_table_partitioned_by_date_year_format_version_3 VALUES
+    (1, '2020-01-15'), (2, '2021-06-20'), (3, '2022-03-10'), (4, '2020-07-04');
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.test_table_partitioned_by_date_month_format_version_2;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.test_table_partitioned_by_date_month_format_version_2 (id INT, val DATE)
+PARTITIONED BY (month(val))
+WITH ('format-version' = 2);
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.test_table_partitioned_by_date_month_format_version_2 VALUES
+    (1, '2020-01-15'), (2, '2021-06-20'), (3, '2022-03-10'), (4, '2020-07-04');
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.test_table_partitioned_by_date_month_format_version_3;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.test_table_partitioned_by_date_month_format_version_3 (id INT, val DATE)
+PARTITIONED BY (month(val))
+WITH ('format-version' = 3);
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.test_table_partitioned_by_date_month_format_version_3 VALUES
+    (1, '2020-01-15'), (2, '2021-06-20'), (3, '2022-03-10'), (4, '2020-07-04');
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.test_table_partitioned_by_date_day_format_version_2;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.test_table_partitioned_by_date_day_format_version_2 (id INT, val DATE)
+PARTITIONED BY (day(val))
+WITH ('format-version' = 2);
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.test_table_partitioned_by_date_day_format_version_2 VALUES
+    (1, '2020-01-15'), (2, '2021-06-20'), (3, '2022-03-10'), (4, '2020-07-04');
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.test_table_partitioned_by_date_day_format_version_3;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.test_table_partitioned_by_date_day_format_version_3 (id INT, val DATE)
+PARTITIONED BY (day(val))
+WITH ('format-version' = 3);
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.test_table_partitioned_by_date_day_format_version_3 VALUES
+    (1, '2020-01-15'), (2, '2021-06-20'), (3, '2022-03-10'), (4, '2020-07-04');
+
+# ============================================================
+# TIMESTAMP — identity + year/month/day/hour transforms
+# ============================================================
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.test_table_partitioned_by_timestamp_format_version_2;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.test_table_partitioned_by_timestamp_format_version_2 (id INT, val TIMESTAMP)
+PARTITIONED BY (val)
+WITH ('format-version' = 2);
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.test_table_partitioned_by_timestamp_format_version_2 VALUES
+    (1, '2020-01-15 08:30:00'::TIMESTAMP), (1, '2021-06-20 14:45:00'::TIMESTAMP), (3, '2022-03-10 22:15:00'::TIMESTAMP), (4, '2020-01-15 10:00:00'::TIMESTAMP);
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.test_table_partitioned_by_timestamp_format_version_3;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.test_table_partitioned_by_timestamp_format_version_3 (id INT, val TIMESTAMP)
+PARTITIONED BY (val)
+WITH ('format-version' = 3);
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.test_table_partitioned_by_timestamp_format_version_3 VALUES
+    (1, '2020-01-15 08:30:00'), (2, '2021-06-20 14:45:00'), (3, '2022-03-10 22:15:00'), (4, '2020-01-15 10:00:00');
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.test_table_partitioned_by_timestamp_year_format_version_2;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.test_table_partitioned_by_timestamp_year_format_version_2 (id INT, val TIMESTAMP)
+PARTITIONED BY (year(val))
+WITH ('format-version' = 2);
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.test_table_partitioned_by_timestamp_year_format_version_2 VALUES
+    (1, '2020-01-15 08:30:00'), (2, '2021-06-20 14:45:00'), (3, '2022-03-10 22:15:00'), (4, '2020-01-15 10:00:00');
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.test_table_partitioned_by_timestamp_year_format_version_3;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.test_table_partitioned_by_timestamp_year_format_version_3 (id INT, val TIMESTAMP)
+PARTITIONED BY (year(val))
+WITH ('format-version' = 3);
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.test_table_partitioned_by_timestamp_year_format_version_3 VALUES
+    (1, '2020-01-15 08:30:00'), (2, '2021-06-20 14:45:00'), (3, '2022-03-10 22:15:00'), (4, '2020-01-15 10:00:00');
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.test_table_partitioned_by_timestamp_month_format_version_2;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.test_table_partitioned_by_timestamp_month_format_version_2 (id INT, val TIMESTAMP)
+PARTITIONED BY (month(val))
+WITH ('format-version' = 2);
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.test_table_partitioned_by_timestamp_month_format_version_2 VALUES
+    (1, '2020-01-15 08:30:00'), (2, '2021-06-20 14:45:00'), (3, '2022-03-10 22:15:00'), (4, '2020-01-15 10:00:00');
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.test_table_partitioned_by_timestamp_month_format_version_3;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.test_table_partitioned_by_timestamp_month_format_version_3 (id INT, val TIMESTAMP)
+PARTITIONED BY (month(val))
+WITH ('format-version' = 3);
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.test_table_partitioned_by_timestamp_month_format_version_3 VALUES
+    (1, '2020-01-15 08:30:00'), (2, '2021-06-20 14:45:00'), (3, '2022-03-10 22:15:00'), (4, '2020-01-15 10:00:00');
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.test_table_partitioned_by_timestamp_day_format_version_2;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.test_table_partitioned_by_timestamp_day_format_version_2 (id INT, val TIMESTAMP)
+PARTITIONED BY (day(val))
+WITH ('format-version' = 2);
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.test_table_partitioned_by_timestamp_day_format_version_2 VALUES
+    (1, '2020-01-15 08:30:00'), (2, '2021-06-20 14:45:00'), (3, '2022-03-10 22:15:00'), (4, '2020-01-15 10:00:00');
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.test_table_partitioned_by_timestamp_day_format_version_3;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.test_table_partitioned_by_timestamp_day_format_version_3 (id INT, val TIMESTAMP)
+PARTITIONED BY (day(val))
+WITH ('format-version' = 3);
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.test_table_partitioned_by_timestamp_day_format_version_3 VALUES
+    (1, '2020-01-15 08:30:00'), (2, '2021-06-20 14:45:00'), (3, '2022-03-10 22:15:00'), (4, '2020-01-15 10:00:00');
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.test_table_partitioned_by_timestamp_hour_format_version_2;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.test_table_partitioned_by_timestamp_hour_format_version_2 (id INT, val TIMESTAMP)
+PARTITIONED BY (hour(val))
+WITH ('format-version' = 2);
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.test_table_partitioned_by_timestamp_hour_format_version_2 VALUES
+    (1, '2020-01-15 08:30:00'), (2, '2021-06-20 14:45:00'), (3, '2022-03-10 22:15:00'), (4, '2020-01-15 10:00:00');
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.test_table_partitioned_by_timestamp_hour_format_version_3;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.test_table_partitioned_by_timestamp_hour_format_version_3 (id INT, val TIMESTAMP)
+PARTITIONED BY (hour(val))
+WITH ('format-version' = 3);
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.test_table_partitioned_by_timestamp_hour_format_version_3 VALUES
+    (1, '2020-01-15 08:30:00'), (2, '2021-06-20 14:45:00'), (3, '2022-03-10 22:15:00'), (4, '2020-01-15 10:00:00');
+
+# ============================================================
+# TIMESTAMPTZ — identity + year/month/day/hour transforms
+# ============================================================
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.test_table_partitioned_by_timestamptz_format_version_2;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.test_table_partitioned_by_timestamptz_format_version_2 (id INT, val TIMESTAMPTZ)
+PARTITIONED BY (val)
+WITH ('format-version' = 2);
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.test_table_partitioned_by_timestamptz_format_version_2 VALUES
+    (1, '2020-01-15 08:30:00'), (2, '2021-06-20 14:45:00'), (3, '2022-03-10 22:15:00'), (4, '2020-01-15 10:00:00');
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.test_table_partitioned_by_timestamptz_format_version_3;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.test_table_partitioned_by_timestamptz_format_version_3 (id INT, val TIMESTAMPTZ)
+PARTITIONED BY (val)
+WITH ('format-version' = 3);
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.test_table_partitioned_by_timestamptz_format_version_3 VALUES
+    (1, '2020-01-15 08:30:00'), (2, '2021-06-20 14:45:00'), (3, '2022-03-10 22:15:00'), (4, '2020-01-15 10:00:00');
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.test_table_partitioned_by_timestamptz_year_format_version_2;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.test_table_partitioned_by_timestamptz_year_format_version_2 (id INT, val TIMESTAMPTZ)
+PARTITIONED BY (year(val))
+WITH ('format-version' = 2);
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.test_table_partitioned_by_timestamptz_year_format_version_2 VALUES
+    (1, '2020-01-15 08:30:00'), (2, '2021-06-20 14:45:00'), (3, '2022-03-10 22:15:00'), (4, '2020-01-15 10:00:00');
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.test_table_partitioned_by_timestamptz_year_format_version_3;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.test_table_partitioned_by_timestamptz_year_format_version_3 (id INT, val TIMESTAMPTZ)
+PARTITIONED BY (year(val))
+WITH ('format-version' = 3);
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.test_table_partitioned_by_timestamptz_year_format_version_3 VALUES
+    (1, '2020-01-15 08:30:00'), (2, '2021-06-20 14:45:00'), (3, '2022-03-10 22:15:00'), (4, '2020-01-15 10:00:00');
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.test_table_partitioned_by_timestamptz_month_format_version_2;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.test_table_partitioned_by_timestamptz_month_format_version_2 (id INT, val TIMESTAMPTZ)
+PARTITIONED BY (month(val))
+WITH ('format-version' = 2);
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.test_table_partitioned_by_timestamptz_month_format_version_2 VALUES
+    (1, '2020-01-15 08:30:00'), (2, '2021-06-20 14:45:00'), (3, '2022-03-10 22:15:00'), (4, '2020-01-15 10:00:00');
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.test_table_partitioned_by_timestamptz_month_format_version_3;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.test_table_partitioned_by_timestamptz_month_format_version_3 (id INT, val TIMESTAMPTZ)
+PARTITIONED BY (month(val))
+WITH ('format-version' = 3);
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.test_table_partitioned_by_timestamptz_month_format_version_3 VALUES
+    (1, '2020-01-15 08:30:00'), (2, '2021-06-20 14:45:00'), (3, '2022-03-10 22:15:00'), (4, '2020-01-15 10:00:00');
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.test_table_partitioned_by_timestamptz_day_format_version_2;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.test_table_partitioned_by_timestamptz_day_format_version_2 (id INT, val TIMESTAMPTZ)
+PARTITIONED BY (day(val))
+WITH ('format-version' = 2);
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.test_table_partitioned_by_timestamptz_day_format_version_2 VALUES
+    (1, '2020-01-15 08:30:00'), (2, '2021-06-20 14:45:00'), (3, '2022-03-10 22:15:00'), (4, '2020-01-15 10:00:00');
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.test_table_partitioned_by_timestamptz_day_format_version_3;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.test_table_partitioned_by_timestamptz_day_format_version_3 (id INT, val TIMESTAMPTZ)
+PARTITIONED BY (day(val))
+WITH ('format-version' = 3);
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.test_table_partitioned_by_timestamptz_day_format_version_3 VALUES
+    (1, '2020-01-15 08:30:00'), (2, '2021-06-20 14:45:00'), (3, '2022-03-10 22:15:00'), (4, '2020-01-15 10:00:00');
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.test_table_partitioned_by_timestamptz_hour_format_version_2;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.test_table_partitioned_by_timestamptz_hour_format_version_2 (id INT, val TIMESTAMPTZ)
+PARTITIONED BY (hour(val))
+WITH ('format-version' = 2);
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.test_table_partitioned_by_timestamptz_hour_format_version_2 VALUES
+    (1, '2020-01-15 08:30:00'), (2, '2021-06-20 14:45:00'), (3, '2022-03-10 22:15:00'), (4, '2020-01-15 10:00:00');
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.test_table_partitioned_by_timestamptz_hour_format_version_3;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.test_table_partitioned_by_timestamptz_hour_format_version_3 (id INT, val TIMESTAMPTZ)
+PARTITIONED BY (hour(val))
+WITH ('format-version' = 3);
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.test_table_partitioned_by_timestamptz_hour_format_version_3 VALUES
+    (1, '2020-01-15 08:30:00'), (2, '2021-06-20 14:45:00'), (3, '2022-03-10 22:15:00'), (4, '2020-01-15 10:00:00');
+
+# ============================================================
+# TIMESTAMP_NS — identity + year/month/day/hour transforms
+# ============================================================
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.test_table_partitioned_by_timestampns_format_version_3;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.test_table_partitioned_by_timestampns_format_version_3 (id INT, val TIMESTAMP_NS)
+PARTITIONED BY (val)
+WITH ('format-version' = 3);
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.test_table_partitioned_by_timestampns_format_version_3 VALUES
+    (1, '2020-01-15 08:30:00'), (2, '2021-06-20 14:45:00'), (3, '2022-03-10 22:15:00'), (4, '2020-01-15 10:00:00');
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.test_table_partitioned_by_timestampns_year_format_version_3;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.test_table_partitioned_by_timestampns_year_format_version_3 (id INT, val TIMESTAMP_NS)
+PARTITIONED BY (year(val))
+WITH ('format-version' = 3);
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.test_table_partitioned_by_timestampns_year_format_version_3 VALUES
+    (1, '2020-01-15 08:30:00'), (2, '2021-06-20 14:45:00'), (3, '2022-03-10 22:15:00'), (4, '2020-01-15 10:00:00');
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.test_table_partitioned_by_timestampns_month_format_version_3;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.test_table_partitioned_by_timestampns_month_format_version_3 (id INT, val TIMESTAMP_NS)
+PARTITIONED BY (month(val))
+WITH ('format-version' = 3);
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.test_table_partitioned_by_timestampns_month_format_version_3 VALUES
+    (1, '2020-01-15 08:30:00'), (2, '2021-06-20 14:45:00'), (3, '2022-03-10 22:15:00'), (4, '2020-01-15 10:00:00');
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.test_table_partitioned_by_timestampns_day_format_version_3;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.test_table_partitioned_by_timestampns_day_format_version_3 (id INT, val TIMESTAMP_NS)
+PARTITIONED BY (day(val))
+WITH ('format-version' = 3);
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.test_table_partitioned_by_timestampns_day_format_version_3 VALUES
+    (1, '2020-01-15 08:30:00'), (2, '2021-06-20 14:45:00'), (3, '2022-03-10 22:15:00'), (4, '2020-01-15 10:00:00');
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.test_table_partitioned_by_timestampns_hour_format_version_3;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.test_table_partitioned_by_timestampns_hour_format_version_3 (id INT, val TIMESTAMP_NS)
+PARTITIONED BY (hour(val))
+WITH ('format-version' = 3);
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.test_table_partitioned_by_timestampns_hour_format_version_3 VALUES
+    (1, '2020-01-15 08:30:00'), (2, '2021-06-20 14:45:00'), (3, '2022-03-10 22:15:00'), (4, '2020-01-15 10:00:00');
+
+# Read back TIMESTAMP_NS partitioned tables (partition transforms + column stats use TIMESTAMP_NS paths)
+query
+SELECT id, val FROM my_datalake.default_${__DATABASE__}.test_table_partitioned_by_timestampns_format_version_3 ORDER BY id;
+----
+1	2020-01-15 08:30:00
+2	2021-06-20 14:45:00
+3	2022-03-10 22:15:00
+4	2020-01-15 10:00:00
+
+query
+SELECT id, val FROM my_datalake.default_${__DATABASE__}.test_table_partitioned_by_timestampns_year_format_version_3 ORDER BY id;
+----
+1	2020-01-15 08:30:00
+2	2021-06-20 14:45:00
+3	2022-03-10 22:15:00
+4	2020-01-15 10:00:00
+
+query
+SELECT id, val FROM my_datalake.default_${__DATABASE__}.test_table_partitioned_by_timestampns_month_format_version_3 ORDER BY id;
+----
+1	2020-01-15 08:30:00
+2	2021-06-20 14:45:00
+3	2022-03-10 22:15:00
+4	2020-01-15 10:00:00
+
+query
+SELECT id, val FROM my_datalake.default_${__DATABASE__}.test_table_partitioned_by_timestampns_day_format_version_3 ORDER BY id;
+----
+1	2020-01-15 08:30:00
+2	2021-06-20 14:45:00
+3	2022-03-10 22:15:00
+4	2020-01-15 10:00:00
+
+query
+SELECT id, val FROM my_datalake.default_${__DATABASE__}.test_table_partitioned_by_timestampns_hour_format_version_3 ORDER BY id;
+----
+1	2020-01-15 08:30:00
+2	2021-06-20 14:45:00
+3	2022-03-10 22:15:00
+4	2020-01-15 10:00:00
+
+# Nanosecond fractional digits roundtrip (manifest column bounds use 8-byte nanosecond encoding)
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.test_timestamp_ns_fractional_format_version_3;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.test_timestamp_ns_fractional_format_version_3 (id INT, val TIMESTAMP_NS)
+PARTITIONED BY (val)
+WITH ('format-version' = 3);
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.test_timestamp_ns_fractional_format_version_3 VALUES
+    (1, '2020-01-15 08:30:00.123456789'::TIMESTAMP_NS);
+
+query
+SELECT id, val FROM my_datalake.default_${__DATABASE__}.test_timestamp_ns_fractional_format_version_3;
+----
+1	2020-01-15 08:30:00.123456789

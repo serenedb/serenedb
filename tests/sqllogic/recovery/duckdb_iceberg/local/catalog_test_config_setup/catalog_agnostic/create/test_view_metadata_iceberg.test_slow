@@ -1,0 +1,70 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: iceberg_view_metadata table function returns the LoadView REST response
+
+statement ok
+create schema if not exists my_datalake.default_${__DATABASE__};
+
+statement ok
+use my_datalake.default_${__DATABASE__};
+
+# Clean up from previous runs
+statement ok
+drop view if exists vm_view;
+
+statement ok
+drop table if exists vm_base;
+
+statement ok
+create table vm_base (a int, b varchar);
+
+statement ok
+insert into vm_base values (1, 'x'), (2, 'y');
+
+statement ok
+create view vm_view as select a, b from vm_base where a > 0;
+
+# iceberg_view_metadata returns exactly one row
+query
+select count(*) from iceberg_view_metadata('my_datalake.default_${__DATABASE__}.vm_view');
+----
+1
+
+# metadata VARIANT is populated and the request hit the views endpoint
+query
+select metadata is not null, request_url like '%/views/vm_view' from iceberg_view_metadata('my_datalake.default_${__DATABASE__}.vm_view');
+----
+t	t
+
+# a non-existent view should raise a clear catalog error
+statement error
+select * from iceberg_view_metadata('my_datalake.default_${__DATABASE__}.this_view_does_not_exist_vm');
+----
+<REGEX>:.*does not exist.*
+
+
+# a non-qualified name is rejected
+statement error
+select * from iceberg_view_metadata('vm_view');
+----
+<REGEX>:.*fully qualified view name.*
+
+
+# Clean up
+statement ok
+drop view vm_view;
+
+statement ok
+drop table vm_base;

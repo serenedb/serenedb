@@ -1,0 +1,202 @@
+//===----------------------------------------------------------------------===//
+//                         DuckDB
+//
+// duckdb/storage/object_cache.hpp
+//
+//
+//===----------------------------------------------------------------------===//
+
+#pragma once
+
+#include "iresearch/common/common.hpp"
+#include "iresearch/common/optional_idx.hpp"
+#include "iresearch/common/optional_ptr.hpp"
+#include "iresearch/storage/buffer/memory_budget.hpp"
+#include "iresearch/utils/down_cast.hpp"
+#include "iresearch/utils/type_id.hpp"
+
+#include <absl/base/no_destructor.h>
+#include <absl/functional/function_ref.h>
+#include <absl/hash/hash.h>
+#include <absl/synchronization/mutex.h>
+
+#include <atomic>
+#include <concepts>
+#include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+namespace duckdb {
+
+class AttachedDatabase;
+class ClientContext;
+class DatabaseInstance;
+class ObjectCache;
+
+namespace object_cache {
+
+using Key = std::pair<irs::TypeInfo::type_id, std::string>;
+using KeyView = std::pair<irs::TypeInfo::type_id, std::string_view>;
+
+struct KeyHash {
+	using is_transparent = void;
+
+	size_t operator()(KeyView key) const noexcept {
+		return absl::HashOf(key);
+	}
+};
+
+struct KeyEqual {
+	using is_transparent = void;
+
+	bool operator()(KeyView lhs, KeyView rhs) const noexcept {
+		return lhs == rhs;
+	}
+};
+
+}
+
+class ObjectCacheEntry {
+	friend class ObjectCache;
+
+public:
+	virtual ~ObjectCacheEntry();
+	virtual idx_t GetEstimatedCacheMemory() const = 0;
+
+private:
+	virtual idx_t UnaccountedMemory() const {
+		return GetEstimatedCacheMemory();
+	}
+	SharedBudget::Failure TryReserve();
+	std::atomic<idx_t> reserved {0};
+};
+
+class GlobalObjectCache final {
+	friend class absl::NoDestructor<GlobalObjectCache>;
+	friend class ObjectCache;
+
+public:
+	class Handle;
+	class Scope final {
+		friend class Handle;
+		friend class AttachedDatabase;
+		friend class DatabaseInstance;
+
+	public:
+		Scope();
+		~Scope();
+		Scope(const Scope &) = delete;
+		Scope &operator=(const Scope &) = delete;
+
+	private:
+		explicit Scope(std::nullptr_t) noexcept {
+		}
+		void Close();
+		std::shared_ptr<ObjectCache> cache;
+	};
+
+	class Handle {
+		friend class GlobalObjectCache;
+
+	public:
+		Handle() = default;
+		explicit Handle(const DatabaseInstance &db);
+		explicit Handle(const AttachedDatabase &db);
+		explicit Handle(ClientContext &context);
+		explicit Handle(const Scope &scope) : cache(scope.cache) {
+		}
+
+		explicit operator bool() const {
+			return cache != nullptr;
+		}
+		friend bool operator==(const Handle &, const Handle &) = default;
+
+	private:
+		std::shared_ptr<ObjectCache> cache;
+	};
+
+	static GlobalObjectCache &Get();
+
+	template <typename T>
+	std::shared_ptr<T> Get(const Handle &target, std::string_view key = {}) {
+		if constexpr (std::derived_from<T, ObjectCacheEntry>) {
+			return irs::utils::downCast<T>(GetObject(target, {irs::Type<T>::id(), key}));
+		} else {
+			return std::static_pointer_cast<T>(GetPersistent(target, {irs::Type<T>::id(), key}));
+		}
+	}
+
+	template <typename T, typename... Args>
+		requires (!std::derived_from<T, ObjectCacheEntry>)
+	std::shared_ptr<T> GetOrCreate(const Handle &target, std::string_view key = {}, Args &&...args) {
+		return std::static_pointer_cast<T>(GetOrCreatePersistent(target, {irs::Type<T>::id(), key}, [&]() -> std::shared_ptr<void> {
+			return std::make_shared<T>(std::forward<Args>(args)...);
+		}));
+	}
+
+	template <std::derived_from<ObjectCacheEntry> T>
+	void Put(const Handle &target, std::string key, std::shared_ptr<T> value) {
+		PutObject(target, {irs::Type<T>::id(), std::move(key)}, std::move(value));
+	}
+
+	template <std::derived_from<ObjectCacheEntry> T>
+	void Delete(const Handle &target, std::string_view key) {
+		DeleteObject(target, {irs::Type<T>::id(), key});
+	}
+
+	bool CanAdmit(const Handle &target, idx_t bytes, bool scan = false) const;
+
+	idx_t EvictToReduceMemory(idx_t target_bytes, const Handle &requester = {});
+	size_t GetEntryCount(const Handle &target) const;
+
+	static constexpr idx_t DEFAULT_MAX_MEMORY = 8ULL * 1024 * 1024 * 1024;
+	static constexpr idx_t MIN_AUTOMATIC_MAX_MEMORY = 256ULL * 1024 * 1024;
+	static idx_t DefaultMaxMemory(idx_t maximum_memory) {
+		if (maximum_memory == DConstants::INVALID_INDEX) {
+			return DEFAULT_MAX_MEMORY;
+		}
+		return std::max<idx_t>(MIN_AUTOMATIC_MAX_MEMORY, maximum_memory / 8);
+	}
+
+	idx_t GetMaxMemory() const {
+		return max_memory.load();
+	}
+	idx_t GetCurrentMemory() const {
+		return current_memory.load();
+	}
+	std::optional<idx_t> ExplicitMaxMemory() const;
+	void SetMaxMemory(idx_t max_memory);
+	void SetMaxMemory(std::optional<idx_t> max_memory);
+	void SetAutomaticMaxMemory(idx_t maximum_memory);
+	void FollowMemoryLimit(idx_t maximum_memory);
+
+private:
+	enum class LimitMode : uint8_t { Explicit, Automatic, Follow };
+
+	GlobalObjectCache();
+	void UpdateMaxMemory(idx_t bytes, LimitMode mode);
+	std::shared_ptr<ObjectCache> Register();
+	void Unregister(const std::shared_ptr<ObjectCache> &cache);
+	std::shared_ptr<void> GetPersistent(const Handle &target, object_cache::KeyView key);
+	std::shared_ptr<void> GetOrCreatePersistent(const Handle &target, object_cache::KeyView key,
+	                                            absl::FunctionRef<std::shared_ptr<void>()> create);
+	std::shared_ptr<ObjectCacheEntry> GetObject(const Handle &target, object_cache::KeyView key);
+	void PutObject(const Handle &target, object_cache::Key key, std::shared_ptr<ObjectCacheEntry> value);
+	void DeleteObject(const Handle &target, object_cache::KeyView key);
+	idx_t Excess() const;
+	idx_t Evict(ObjectCache *requester, std::optional<idx_t> target_bytes);
+
+	using Caches = std::vector<std::shared_ptr<ObjectCache>>;
+	mutable absl::Mutex mutex;
+	Caches caches;
+	std::shared_ptr<const Caches> snapshot;
+	size_t next = 0;
+	bool explicit_max_memory = false;
+	std::atomic<idx_t> max_memory;
+	std::atomic<idx_t> current_memory {0};
+};
+
+} // namespace duckdb

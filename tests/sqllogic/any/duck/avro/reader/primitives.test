@@ -1,0 +1,69 @@
+show-column-names false
+
+control substitution on
+
+# description: read_avro reads every Avro primitive type, with extreme values and varint length boundaries
+
+query rowsort
+SELECT column_name, column_type FROM (DESCRIBE FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/primitives.avro'))
+----
+f_boolean	BOOLEAN
+f_bytes	BLOB
+f_double	DOUBLE
+f_float	FLOAT
+f_int	INTEGER
+f_long	BIGINT
+f_null	"NULL"
+f_string	VARCHAR
+id	INTEGER
+
+query
+SELECT id, f_null, f_boolean, f_int, f_long, f_float, f_double FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/primitives.avro') ORDER BY id
+----
+0	NULL	f	0	0	0	0
+1	NULL	t	1	1	1.5	1.5
+2	NULL	f	-1	-1	-2.25	-2.25
+3	NULL	t	2147483647	9223372036854775807	3.4028235e+38	1.7976931348623157e+308
+4	NULL	f	-2147483648	-9223372036854775808	-3.4028235e+38	-1.7976931348623157e+308
+5	NULL	t	63	64	1e-45	5e-324
+6	NULL	f	-64	-65	Infinity	-Infinity
+7	NULL	t	8191	-8193	NaN	NaN
+8	NULL	f	-8192	1099511627776	-0	-0
+
+query
+SELECT
+	list(f_float ORDER BY id) = ['0', '1.5', '-2.25', '3.4028235e38', '-3.4028235e38', '1e-45', 'inf', 'nan', '-0']::FLOAT[],
+	list(f_double ORDER BY id) = ['0', '1.5', '-2.25', '1.7976931348623157e308', '-1.7976931348623157e308', '5e-324', '-inf', 'nan', '-0']::DOUBLE[]
+FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/primitives.avro')
+----
+t	t
+
+query
+SELECT id, signbit(f_float), signbit(f_double), isnan(f_float) FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/primitives.avro') WHERE id IN (0, 7, 8) ORDER BY id
+----
+0	f	f	f
+7	f	f	t
+8	t	t	f
+
+query
+SELECT id, f_bytes, f_string FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/primitives.avro') WHERE id <> 6 ORDER BY id
+----
+0	\\x	(empty)
+1	\\x00	a
+2	\\xfffefd	Größe
+3	\\x00017f80feff	€uro
+4	\\x71756f746527646f75626c65226261636b5c736c617368	🦆 duck
+5	\\x2122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e	a string longer than twelve bytes
+7	\\x808080	ascii
+8	\\x7461696c	末尾
+
+query
+SELECT octet_length(f_bytes), f_bytes = repeat('x', 200)::BLOB, length(f_string), f_string = repeat('s', 150)
+FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/primitives.avro') WHERE id = 6
+----
+200	t	150	t
+
+query
+SELECT sum(strlen(f_string)), sum(length(f_string)) FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/primitives.avro')
+----
+217	206

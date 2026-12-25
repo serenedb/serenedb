@@ -1,0 +1,25 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Test ATTACH of a database with a different alias
+
+statement ok
+CREATE DATABASE alias1;
+
+statement ok
+create table alias1.tbl1 as select 1 as a;
+
+query
+FROM alias1.tbl1
+----
+1
+
+statement ok
+CREATE DATABASE alias2;
+
+# DuckDB attaches alias1's file again as alias2; serened's databases have no file and keep their names (sdb/pg/ddl/alter_database.test), so alias2 is empty
+statement error
+FROM alias2.tbl1
+----
+db error: ERROR: Table with name tbl1 does not exist!
+Did you mean "information_schema.tables or temp.information_schema.tables"?

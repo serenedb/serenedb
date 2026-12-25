@@ -1,0 +1,127 @@
+control substitution on
+
+statement ok
+CREATE TABLE cbn_src (id INTEGER, v DECIMAL(38, 10));
+
+
+statement ok
+INSERT INTO cbn_src VALUES
+  (1, 0), (2, 0.005), (3, 0.0049999999), (4, -0.005), (5, 1.235), (6, -1.235), (7, 2.5), (8, -2.5),
+  (9, 2.4999999999), (10, 0.0001), (11, 10000.0001), (12, 12345.6789012345), (13, -0.0000000001),
+  (14, 99999999.9999999999), (15, 123456789.1234567895), (16, 12345678.1234567895);
+
+
+statement count 16
+COPY cbn_src TO '${__TEST_DIR__}/cbn.bin' (FORMAT binary);
+
+
+statement ok
+CREATE TABLE cbn_s0 (id INTEGER, v DECIMAL(18, 0));
+
+
+statement ok
+CREATE TABLE cbn_s2 (id INTEGER, v DECIMAL(18, 2));
+
+
+statement ok
+CREATE TABLE cbn_s4 (id INTEGER, v DECIMAL(18, 4));
+
+
+statement ok
+CREATE TABLE cbn_s9 (id INTEGER, v DECIMAL(18, 9));
+
+
+statement count 16
+COPY cbn_s0 FROM '${__TEST_DIR__}/cbn.bin' (FORMAT binary);
+
+
+statement count 16
+COPY cbn_s2 FROM '${__TEST_DIR__}/cbn.bin' (FORMAT binary);
+
+
+statement count 16
+COPY cbn_s4 FROM '${__TEST_DIR__}/cbn.bin' (FORMAT binary);
+
+
+statement count 16
+COPY cbn_s9 FROM '${__TEST_DIR__}/cbn.bin' (FORMAT binary);
+
+
+query
+SELECT id, cbn_s0.v::VARCHAR AS s0, cbn_s2.v::VARCHAR AS s2, cbn_s4.v::VARCHAR AS s4, cbn_s9.v::VARCHAR AS s9
+FROM cbn_s0 JOIN cbn_s2 USING (id) JOIN cbn_s4 USING (id) JOIN cbn_s9 USING (id)
+ORDER BY id;
+----
+id	s0	s2	s4	s9
+1	0	0.00	0.0000	0.000000000
+2	0	0.01	0.0050	0.005000000
+3	0	0.00	0.0050	0.005000000
+4	0	-0.01	-0.0050	-0.005000000
+5	1	1.24	1.2350	1.235000000
+6	-1	-1.24	-1.2350	-1.235000000
+7	3	2.50	2.5000	2.500000000
+8	-3	-2.50	-2.5000	-2.500000000
+9	2	2.50	2.5000	2.500000000
+10	0	0.00	0.0001	0.000100000
+11	10000	10000.00	10000.0001	10000.000100000
+12	12346	12345.68	12345.6789	12345.678901235
+13	0	0.00	0.0000	0.000000000
+14	100000000	100000000.00	100000000.0000	100000000.000000000
+15	123456789	123456789.12	123456789.1235	123456789.123456790
+16	12345678	12345678.12	12345678.1235	12345678.123456790
+
+
+statement ok
+CREATE TABLE cbn_big_src (id INTEGER, v DECIMAL(38, 1));
+
+
+statement ok
+INSERT INTO cbn_big_src VALUES
+  (1, 9999999999999999.5), (2, 10000000000000000.4), (3, 99999999999999999.5), (4, 999999999999999999),
+  (5, -999999999999999999.4), (6, -9999999999999999.5);
+
+
+statement count 6
+COPY cbn_big_src TO '${__TEST_DIR__}/cbn_big.bin' (FORMAT binary);
+
+
+statement ok
+CREATE TABLE cbn_big (id INTEGER, v DECIMAL(18, 0));
+
+
+statement count 6
+COPY cbn_big FROM '${__TEST_DIR__}/cbn_big.bin' (FORMAT binary);
+
+
+query
+SELECT id, v::VARCHAR AS v FROM cbn_big ORDER BY id;
+----
+id	v
+1	10000000000000000
+2	10000000000000000
+3	100000000000000000
+4	999999999999999999
+5	-999999999999999999
+6	-10000000000000000
+
+
+statement count 1
+COPY (
+  SELECT '\x5047434f50590aff0d0a00'::BYTEA || '\x0000000000000000'::BYTEA || '\x00010000000a0001ffff00000001061f'::BYTEA
+         || '\xffff'::BYTEA
+) TO '${__TEST_DIR__}/cbn_past_dscale.bin' (FORMAT blob);
+
+
+statement ok
+CREATE TABLE cbn_past_dscale (v DECIMAL(9, 1));
+
+
+statement count 1
+COPY cbn_past_dscale FROM '${__TEST_DIR__}/cbn_past_dscale.bin' (FORMAT binary);
+
+
+query
+SELECT v::VARCHAR AS v FROM cbn_past_dscale;
+----
+v
+0.1

@@ -61,6 +61,34 @@ INSERT INTO m_j_prim VALUES (99, '{"obj":1}');
 db error: ERROR: JSON expression indexed by an inverted index must point to a primitive (string/number/boolean/null) leaf; got an object or array
 
 
+# JSON column under a wildcard dictionary: LIKE patterns match its string
+# leaves, also the ones after numbers, booleans, JSON nulls and SQL NULLs.
+statement ok
+CREATE TEXT SEARCH DICTIONARY wild_dict AS generate_wildcard_ngrams(keyword(), 3);
+
+statement ok
+CREATE TABLE m_j_wild(pk INTEGER PRIMARY KEY, j JSON);
+
+statement ok
+CREATE INDEX m_j_wild_col ON m_j_wild USING inverted(pk, j wild_dict);
+
+statement ok
+INSERT INTO m_j_wild VALUES (1, '"alpha"'), (2, '42'), (3, 'true'), (4, 'null'), (5, NULL), (6, '"alphabet"');
+
+query
+SELECT pk FROM m_j_wild_col WHERE j @@ ts_like('alpha%') ORDER BY pk;
+----
+pk
+1
+6
+
+query
+SELECT pk FROM m_j_wild_col WHERE j @@ ts_like('%bet') ORDER BY pk;
+----
+pk
+6
+
+
 statement ok
 INSERT INTO m_j VALUES
     (1, '{"type":"Point","coordinates":[0.0, 0.0]}'),
@@ -256,6 +284,9 @@ statement ok
 DROP TABLE m_j_prim;
 
 statement ok
+DROP TABLE m_j_wild;
+
+statement ok
 DROP TABLE m_jv;
 
 statement ok
@@ -272,6 +303,9 @@ DROP TEXT SEARCH DICTIONARY kw_dict;
 
 statement ok
 DROP TEXT SEARCH DICTIONARY ng_dict;
+
+statement ok
+DROP TEXT SEARCH DICTIONARY wild_dict;
 
 statement ok
 DROP TEXT SEARCH DICTIONARY geo_s2_dict;

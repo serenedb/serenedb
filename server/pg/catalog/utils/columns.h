@@ -25,14 +25,14 @@
 
 #include <array>
 #include <cstdint>
-#include <duckdb/catalog/catalog_entry/index_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry/table_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry/trigger_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry/view_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_transaction.hpp>
-#include <duckdb/main/client_context.hpp>
-#include <duckdb/parser/constraints/foreign_key_constraint.hpp>
-#include <duckdb/parser/constraints/unique_constraint.hpp>
+#include <iresearch/catalog/catalog_entry/index_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/trigger_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/view_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_transaction.hpp>
+#include <iresearch/main/client_context.hpp>
+#include <iresearch/parser/constraints/foreign_key_constraint.hpp>
+#include <iresearch/parser/constraints/unique_constraint.hpp>
 #include <optional>
 #include <ranges>
 #include <span>
@@ -45,7 +45,7 @@
 
 namespace sdb::pg {
 
-duckdb::shared_ptr<duckdb::ViewColumnInfo> ViewColumns(
+std::shared_ptr<duckdb::ViewColumnInfo> ViewColumns(
   duckdb::ClientContext& context, duckdb::ViewCatalogEntry& view);
 int16_t ViewAttnum(duckdb::ClientContext& context,
                    duckdb::ViewCatalogEntry& view,
@@ -89,22 +89,33 @@ inline const duckdb::ParsedExpression& DefaultExpression(
 }
 
 inline bool IsPgConstraint(
-  const duckdb::unique_ptr<duckdb::Constraint>& constraint) {
+  const std::unique_ptr<duckdb::Constraint>& constraint) {
   return constraint->oid != 0 &&
          (constraint->type != duckdb::ConstraintType::FOREIGN_KEY ||
           constraint->Cast<duckdb::ForeignKeyConstraint>().info.type !=
             duckdb::ForeignKeyType::FK_TYPE_PRIMARY_KEY_TABLE);
 }
 
+const std::vector<std::unique_ptr<duckdb::Constraint>>* ConstraintsOf(
+  const duckdb::CatalogEntry& owner);
+
+struct OwnedConstraint {
+  duckdb::CatalogEntry& owner;
+  const duckdb::Constraint& constraint;
+};
+
+std::optional<OwnedConstraint> FindConstraint(const Session& session,
+                                              uint64_t oid);
+
 inline auto KeyIndexes(const duckdb::TableCatalogEntry& table) {
   return table.GetConstraints() |
          std::views::filter(
-           [](const duckdb::unique_ptr<duckdb::Constraint>& constraint) {
+           [](const std::unique_ptr<duckdb::Constraint>& constraint) {
              return constraint->type == duckdb::ConstraintType::UNIQUE &&
                     constraint->Cast<duckdb::UniqueConstraint>().index_oid != 0;
            }) |
          std::views::transform(
-           [](const duckdb::unique_ptr<duckdb::Constraint>& constraint)
+           [](const std::unique_ptr<duckdb::Constraint>& constraint)
              -> const duckdb::UniqueConstraint& {
              return constraint->Cast<duckdb::UniqueConstraint>();
            });
@@ -138,6 +149,7 @@ std::vector<std::string> IndexAttributeNames(
   const R& attnums,
   std::span<const duckdb::ParsedExpression* const> expressions) {
   std::vector<std::string> names;
+  names.reserve(attnums.size());
   for (const int16_t attnum : attnums) {
     const auto base =
       attnum == 0 ? IndexExpressionName(*expressions[names.size()])
@@ -155,11 +167,10 @@ std::vector<int16_t> ExpressionAttnums(
   const duckdb::TableCatalogEntry& table,
   const duckdb::ParsedExpression& expression);
 
-std::string ExpressionText(const duckdb::ParsedExpression& expression);
+std::string ExpressionText(const duckdb::CatalogEntry& relation,
+                           const duckdb::ParsedExpression& expression);
 
-const duckdb::TableCatalogEntry& SiblingTable(
-  duckdb::CatalogTransaction transaction, const duckdb::CatalogEntry& member,
-  const duckdb::Identifier& name);
+std::string DomainCheckText(const duckdb::ParsedExpression& expression);
 
 const duckdb::TableCatalogEntry& TriggerTable(
   duckdb::CatalogTransaction transaction,
@@ -174,7 +185,7 @@ template<typename R>
 const duckdb::UniqueConstraint* ReferencedKey(
   const duckdb::TableCatalogEntry& target, const R& attnums) {
   for (const auto& key : KeyIndexes(target)) {
-    if (absl::c_equal(KeyAttnums(target.GetColumns(), key), attnums)) {
+    if (absl::c_is_permutation(KeyAttnums(target.GetColumns(), key), attnums)) {
       return &key;
     }
   }

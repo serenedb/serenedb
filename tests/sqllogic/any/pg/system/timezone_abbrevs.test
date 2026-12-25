@@ -1,0 +1,21 @@
+statement ok
+SET TimeZone = 'UTC'
+
+
+query
+SELECT abbrev, utc_offset, is_dst FROM pg_timezone_abbrevs WHERE abbrev IN ('BST', 'CEST', 'MSK', 'PDT', 'PST', 'UTC') ORDER BY abbrev
+----
+abbrev	utc_offset	is_dst
+BST	01:00:00	t
+CEST	02:00:00	t
+MSK	03:00:00	f
+PDT	-07:00:00	t
+PST	-08:00:00	f
+UTC	00:00:00	f
+
+
+query
+SELECT count(*) AS abbreviations, count(DISTINCT abbrev) AS distinct_names FROM pg_timezone_abbrevs_abbrevs()
+----
+abbreviations	distinct_names
+195	195

@@ -1,0 +1,57 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: Test ducklake updates
+
+statement ok
+CALL enable_logging('HTTP');
+
+statement ok
+set logging_level='debug'
+
+statement ok
+DROP TABLE IF EXISTS my_datalake.default_${__DATABASE__}.test;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.test AS SELECT 1000 + i id, i % 10 as val FROM range(1000) t(i);
+
+statement ok
+BEGIN
+
+query
+SELECT COUNT(*), SUM(id), SUM(val) FROM my_datalake.default_${__DATABASE__}.test
+----
+1000	1499500	4500
+
+statement count 500
+UPDATE my_datalake.default_${__DATABASE__}.test SET id=id+2 WHERE id%2=0
+
+query
+SELECT COUNT(*), SUM(id), SUM(val) FROM my_datalake.default_${__DATABASE__}.test
+----
+1000	1500500	4500
+
+statement ok
+COMMIT
+
+query
+SELECT COUNT(*), SUM(id), SUM(val) FROM my_datalake.default_${__DATABASE__}.test
+----
+1000	1500500	4500
+
+# FIXME: query older snapshot (do this by using sequence number)
+# query III
+# SELECT COUNT(*), SUM(id), SUM(val) FROM my_datalake.default.test AT (SNAPSHOT => 1)
+# ----
+# 1000	1499500	4500

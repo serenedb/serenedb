@@ -1,0 +1,20 @@
+show-column-names false
+
+# description: Test collation interacting with filter pushdown
+
+statement ok
+CREATE TABLE t0(c0 BOOLEAN, PRIMARY KEY(c0));
+
+statement ok
+CREATE TABLE t63(c0 VARCHAR COLLATE C, PRIMARY KEY(c0));
+
+statement ok
+insert into t0(c0) values (0.7);
+
+statement ok
+insert into t63(c0) values ('1');
+
+query
+SELECT t63.c0 FROM t0 NATURAL LEFT JOIN t63;
+----
+1

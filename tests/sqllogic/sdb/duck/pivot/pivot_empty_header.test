@@ -1,0 +1,17 @@
+statement error
+SELECT * FROM (VALUES (1)) t(a) PIVOT (sum(a) FOR row() IN (row()));
+----
+db error: ERROR: PIVOT requires at least one expression
+
+
+statement error
+PIVOT (VALUES (1)) t(a) ON row() IN (row()) USING sum(a);
+----
+db error: ERROR: PIVOT requires at least one expression
+
+
+query
+SELECT * FROM (VALUES (1, 2, 3)) t(a, b, n) PIVOT (sum(n) FOR (a, b) IN ((1, 2) AS pair));
+----
+pair
+3

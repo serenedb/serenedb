@@ -1,0 +1,89 @@
+show-column-names false
+
+# description: Instr test with UTF8
+
+statement ok
+CREATE TABLE strings(s VARCHAR);
+
+statement ok
+INSERT INTO strings VALUES ('átomo')
+
+statement ok
+INSERT INTO strings VALUES ('olá mundo')
+
+statement ok
+INSERT INTO strings VALUES ('你好世界')
+
+statement ok
+INSERT INTO strings VALUES ('two ñ three ₡ four 🦆 end')
+
+# Test one matching UTF8 letter
+query rowsort
+SELECT INSTR(s,'á') FROM strings
+----
+0
+0
+1
+3
+
+query rowsort
+SELECT POSITION('á' in s) FROM strings
+----
+0
+0
+1
+3
+
+# Test a sentence with UTF-8
+query rowsort
+SELECT INSTR(s,'olá mundo') FROM strings
+----
+0
+0
+0
+1
+
+# Test an entire UTF-8 word
+query rowsort
+SELECT INSTR(s,'你好世界') FROM strings
+----
+0
+0
+0
+1
+
+# Test a substring of the haystack from the beginning
+query rowsort
+SELECT instr(s,'two ñ thr') FROM strings
+----
+0
+0
+0
+1
+
+# Test a single UTF8 substring of the haystack in the middle
+query rowsort
+SELECT instr(s,'ñ') FROM strings
+----
+0
+0
+0
+5
+
+# Test a multiple UTF8 substring of the haystack in the middle
+query rowsort
+SELECT instr(s,'₡ four 🦆 e') FROM strings
+----
+0
+0
+0
+13
+
+# Test a substring of the haystack from the middle to the end
+query rowsort
+SELECT instr(s,'🦆 end') FROM strings
+----
+0
+0
+0
+20

@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <duckdb.hpp>
+#include <iresearch/duckdb.hpp>
 #include <limits>
 #include <vector>
 
@@ -34,7 +34,7 @@ TEST(RowPositionTest, PositionRoundTrips) {
   for (const uint32_t index : {uint32_t{0}, uint32_t{1}, uint32_t{77},
                                std::numeric_limits<uint32_t>::max()}) {
     for (const irs::doc_id_t doc :
-         {irs::doc_limits::min(), irs::doc_id_t{2}, irs::doc_id_t{1 << 20},
+         {irs::doc_limits::kMin, irs::doc_id_t{2}, irs::doc_id_t{1 << 20},
           std::numeric_limits<irs::doc_id_t>::max() - 1}) {
       const auto position = MakeRowPosition(index, doc);
       EXPECT_EQ(index, RowPositionIndex(position));
@@ -46,7 +46,7 @@ TEST(RowPositionTest, PositionRoundTrips) {
 TEST(RowPositionTest, PositionsOrderBySegmentThenDoc) {
   EXPECT_LT(MakeRowPosition(1, 5), MakeRowPosition(1, 6));
   EXPECT_LT(MakeRowPosition(1, std::numeric_limits<irs::doc_id_t>::max() - 1),
-            MakeRowPosition(2, irs::doc_limits::min()));
+            MakeRowPosition(2, irs::doc_limits::kMin));
 }
 
 TEST(RowPositionTest, FillRowPositions) {
@@ -72,6 +72,37 @@ TEST(RowPositionTest, FillRowPositions) {
               static_cast<uint64_t>(from_sel.GetValue(i).GetValue<int64_t>()));
     EXPECT_EQ(MakeRowPosition(7, static_cast<irs::doc_id_t>(10 + i)),
               static_cast<uint64_t>(from_run.GetValue(i).GetValue<int64_t>()));
+  }
+}
+
+TEST(RowPositionTest, FillRowPositionsOfEveryLength) {
+  for (const duckdb::idx_t count :
+       {duckdb::idx_t{1}, duckdb::idx_t{3}, duckdb::idx_t{4}, duckdb::idx_t{5},
+        duckdb::idx_t{7}, duckdb::idx_t{8}, duckdb::idx_t{9}, duckdb::idx_t{17},
+        duckdb::idx_t{STANDARD_VECTOR_SIZE - 1},
+        duckdb::idx_t{STANDARD_VECTOR_SIZE}}) {
+    std::vector<irs::doc_id_t> docs;
+    duckdb::SelectionVector sel{count};
+    for (duckdb::idx_t i = 0; i < count; ++i) {
+      docs.push_back(static_cast<irs::doc_id_t>(5 + 3 * i + i % 7));
+      sel.set_index(i, 2 * i + i % 3);
+    }
+    duckdb::Vector from_docs{duckdb::LogicalType::ROW_TYPE, count};
+    FillRowPositions(11, docs, from_docs);
+    duckdb::Vector from_sel{duckdb::LogicalType::ROW_TYPE, count};
+    FillRowPositions(11, 40, &sel, count, from_sel);
+    ASSERT_EQ(count, from_docs.size());
+    ASSERT_EQ(count, from_sel.size());
+    const auto* by_doc = duckdb::FlatVector::GetData<duckdb::row_t>(from_docs);
+    const auto* by_sel = duckdb::FlatVector::GetData<duckdb::row_t>(from_sel);
+    for (duckdb::idx_t i = 0; i < count; ++i) {
+      ASSERT_EQ(MakeRowPosition(11, docs[i]), static_cast<uint64_t>(by_doc[i]))
+        << count << " " << i;
+      ASSERT_EQ(
+        MakeRowPosition(11, static_cast<irs::doc_id_t>(40 + sel.get_index(i))),
+        static_cast<uint64_t>(by_sel[i]))
+        << count << " " << i;
+    }
   }
 }
 

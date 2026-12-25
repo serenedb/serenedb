@@ -1,0 +1,30 @@
+show-column-names false
+control comparemode duckdb
+
+statement ok
+prepare p1 as select 42;
+
+statement ok
+create table tbl(a varchar);
+
+statement ok
+prepare p2 as insert into tbl values ('test');
+
+statement ok
+prepare p3 as select 21, $1, $2
+
+statement ok
+prepare p4 as select $name, $other_name
+
+# serened shows the PREPARE statement as sent, when it was prepared and PostgreSQL's type names, as PostgreSQL does; the times change from run to run
+# a statement with untyped parameters shows one unknown result type: https://github.com/serenedb/serenedb/issues/1448
+# the types are read as text arrays, which the runner decodes on both protocols, and the extended protocol's own
+# prepared statement is left out
+query
+select * REPLACE (parameter_types::TEXT[] AS parameter_types, result_types::TEXT[] AS result_types) from pg_prepared_statements
+where name in ('p1', 'p2', 'p3', 'p4') order by name;
+----
+p1	prepare p1 as select 42;	<slt:ignore>	{}	{integer}	t	0	0
+p2	prepare p2 as insert into tbl values ('test');	<slt:ignore>	{}	NULL	t	0	0
+p3	prepare p3 as select 21, $1, $2	<slt:ignore>	{unknown,unknown}	{unknown}	t	0	0
+p4	prepare p4 as select $name, $other_name	<slt:ignore>	{unknown,unknown}	{unknown}	t	0	0

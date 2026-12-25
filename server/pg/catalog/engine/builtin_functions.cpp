@@ -25,19 +25,24 @@
 #include <absl/strings/str_join.h>
 #include <absl/synchronization/mutex.h>
 
+#include <array>
+#include <bit>
 #include <bitset>
-#include <duckdb/catalog/catalog.hpp>
-#include <duckdb/catalog/catalog_entry/aggregate_function_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry/macro_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry/pragma_function_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry/scalar_function_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry/schema_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry/table_function_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry/window_function_catalog_entry.hpp>
-#include <duckdb/function/macro_function.hpp>
-#include <duckdb/main/client_context.hpp>
-#include <duckdb/main/database_manager.hpp>
+#include <iresearch/catalog/catalog.hpp>
+#include <iresearch/catalog/catalog_entry/aggregate_function_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/function_entry.hpp>
+#include <iresearch/catalog/catalog_entry/macro_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/pragma_function_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/scalar_function_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/schema_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/table_function_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/window_function_catalog_entry.hpp>
+#include <iresearch/function/macro_function.hpp>
+#include <iresearch/main/client_context.hpp>
+#include <iresearch/main/database_manager.hpp>
+#include <iresearch/pg/types/mapping.hpp>
 #include <iresearch/utils/assert.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/static_strings.hpp>
 #include <tuple>
 #include <vector>
@@ -45,12 +50,14 @@
 #include "pg/catalog/builtin/builtin.h"
 #include "pg/catalog/engine/registry.h"
 #include "pg/catalog/oids.h"
-#include "pg/types/mapping.h"
+
+using irs::pg::kInvalidOid;
+using irs::pg::kUnknown;
 
 namespace sdb::pg {
 namespace {
 
-static_assert(kMaxSystem == duckdb::DatabaseManager::FIRST_OID);
+static_assert(irs::pg::kMaxSystem == duckdb::DatabaseManager::FIRST_OID);
 static_assert(kFirstBuiltinFunction <
               duckdb::DatabaseManager::FIRST_SYSTEM_OID);
 
@@ -75,7 +82,7 @@ static_assert(absl::c_is_sorted(kPgProcIdentities,
                                   return Identity(lhs) < Identity(rhs);
                                 }));
 static_assert(absl::c_all_of(kPgProcIdentities, [](const auto& row) {
-  return row.oid < kMinSystem;
+  return row.oid < irs::pg::kMinSystem;
 }));
 
 duckdb::idx_t PgProcOid(const BuiltinFunction& function) {
@@ -94,7 +101,7 @@ duckdb::idx_t PgProcOid(const BuiltinFunction& function) {
 }
 
 duckdb::idx_t TypeOid(const duckdb::LogicalType& type) {
-  return type.IsComplete() ? CatalogTypeOid(type) : kUnknown;
+  return type.IsComplete() ? irs::pg::CatalogTypeOid(type) : kUnknown;
 }
 
 std::vector<duckdb::idx_t> ArgTypes(
@@ -184,6 +191,9 @@ void VisitBuiltinOverloads(duckdb::ClientContext& context, Visit&& visit) {
                                const duckdb::CatalogEntry* system_entry,
                                const duckdb::CreateMacroInfo* macro,
                                std::string_view macro_kind) {
+    const auto capability =
+      macro ? macro->required_capability
+            : system_entry->Cast<duckdb::FunctionEntry>().required_capability;
     const auto emit = [&](std::string_view kind_name, std::string parameters,
                           bool exact, char kind, duckdb::idx_t rettype,
                           std::vector<duckdb::idx_t> argtypes, bool retset,
@@ -196,20 +206,20 @@ void VisitBuiltinOverloads(duckdb::ClientContext& context, Visit&& visit) {
           .oid = kInvalidOid,
           .name = std::string{name},
           .nsp = schema == irs::StaticStrings::kInformationSchema
-                   ? kPgInformationSchema
-                   : kPgCatalogSchema,
+                   ? irs::pg::kPgInformationSchema
+                   : irs::pg::kPgCatalogSchema,
           .kind = kind,
           .lang = kPgInternalLanguage,
-          .rettype = retset ? kRecord : rettype,
+          .rettype = retset ? irs::pg::kRecord : rettype,
           .argtypes = std::move(argtypes),
           .retset = retset,
           .strict = strict,
-          .volatility = volatility}});
+          .volatility = volatility,
+          .capability = capability}});
     };
     const auto emit_macros =
       [&](std::string_view kind_name,
-          const duckdb::vector<duckdb::unique_ptr<duckdb::MacroFunction>>&
-            macros) {
+          const std::vector<std::unique_ptr<duckdb::MacroFunction>>& macros) {
         for (const auto& macro : macros) {
           emit(kind_name, Parameters(*macro), Exact(*macro), 'f',
                macro->return_types.empty() ? kUnknown
@@ -282,7 +292,7 @@ void VisitBuiltinOverloads(duckdb::ClientContext& context, Visit&& visit) {
               duckdb::MacroType::TABLE_MACRO);
       collect(duckdb::CatalogType::PRAGMA_FUNCTION_ENTRY, std::nullopt);
     });
-  for (const auto& schema : kSystemNamespaces) {
+  for (const auto& schema : irs::pg::kSystemNamespaces) {
     for (const auto kind :
          {duckdb::MacroType::SCALAR_MACRO, duckdb::MacroType::TABLE_MACRO}) {
       VisitSystemFunctions(
@@ -298,11 +308,14 @@ void VisitBuiltinOverloads(duckdb::ClientContext& context, Visit&& visit) {
 
 std::vector<BuiltinFunction> CollectBuiltinFunctions(
   duckdb::ClientContext& context) {
+  const auto procs = BuiltinProcs();
   std::vector<BuiltinFunction> functions;
-  for (const auto& proc : BuiltinProcs()) {
+  functions.reserve(procs.size());
+  for (const auto& proc : procs) {
     functions.emplace_back(
       static_cast<duckdb::idx_t>(proc.oid), std::string{proc.name},
-      kPgCatalogSchema, proc.kind, static_cast<duckdb::idx_t>(proc.lang),
+      irs::pg::kPgCatalogSchema, proc.kind,
+      static_cast<duckdb::idx_t>(proc.lang),
       static_cast<duckdb::idx_t>(proc.rettype),
       std::vector<duckdb::idx_t>{proc.argtypes.begin(),
                                  proc.argtypes.begin() + proc.nargs},
@@ -316,8 +329,9 @@ std::vector<BuiltinFunction> CollectBuiltinFunctions(
     overloads, [](const BuiltinOverload& lhs, const BuiltinOverload& rhs) {
       return lhs.key < rhs.key;
     });
-  std::bitset<kMinSystem> matched;
+  std::bitset<irs::pg::kMinSystem> matched;
   auto next = kFirstBuiltinFunction;
+  irs::containers::ReserveMore(functions, overloads.size());
   for (auto& overload : overloads) {
     const auto pg = overload.exact ? PgProcOid(overload.function) : kInvalidOid;
     if (pg != kInvalidOid && !matched.test(pg)) {
@@ -329,7 +343,7 @@ std::vector<BuiltinFunction> CollectBuiltinFunctions(
     functions.emplace_back(std::move(overload.function));
   }
   SDB_ASSERT(next <= duckdb::DatabaseManager::FIRST_SYSTEM_OID);
-  absl::c_sort(functions, kByOid);
+  absl::c_sort(functions, irs::pg::kByOid);
   SDB_ASSERT(absl::c_adjacent_find(functions, [](const BuiltinFunction& lhs,
                                                  const BuiltinFunction& rhs) {
                return lhs.oid == rhs.oid;
@@ -342,6 +356,31 @@ std::shared_ptr<const BuiltinFunctions> gBuiltins
   ABSL_GUARDED_BY(gBuiltinsLock);
 
 }  // namespace
+
+const duckdb::Permissions& BuiltinFunctionPermissions(
+  const BuiltinFunction& function) {
+  static constexpr auto kBits =
+    std::bit_width(static_cast<uint32_t>(duckdb::RoleCapability::Superuser));
+  static const auto kPermissions = [] {
+    std::array<duckdb::Permissions, kBits + 1> result;
+    result[0].owner = kRootUser;
+    for (uint32_t bit = 0; bit < kBits; ++bit) {
+      auto& permissions = result[bit + 1];
+      permissions.owner = kRootUser;
+      permissions.acl.push_back({kRootUser, kRootUser, duckdb::AclMode::Execute,
+                                 duckdb::AclMode::NoRights});
+      if (const auto role = duckdb::PredefinedRoleOid(
+            static_cast<duckdb::RoleCapability>(1U << bit))) {
+        permissions.acl.push_back({role, kRootUser, duckdb::AclMode::Execute,
+                                   duckdb::AclMode::NoRights});
+      }
+    }
+    return result;
+  }();
+  const auto mask = static_cast<uint32_t>(function.capability);
+  SDB_ASSERT(mask == 0 || std::has_single_bit(mask));
+  return kPermissions[std::bit_width(mask)];
+}
 
 BuiltinFunctions::BuiltinFunctions(duckdb::idx_t version,
                                    std::vector<BuiltinFunction> functions)

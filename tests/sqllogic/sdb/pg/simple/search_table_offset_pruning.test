@@ -28,22 +28,11 @@ VACUUM (FLUSH_TABLE) op
 
 
 query
-EXPLAIN SELECT k FROM op ORDER BY k LIMIT 3 OFFSET 3500
+EXPLAIN (FORMAT compact) SELECT k FROM op ORDER BY k LIMIT 3 OFFSET 3500
 ----
 QUERY PLAN
-╭─ TOP_N ──────────────────────────╮
-│ Top: 3                           │
-│ Offset: 500                      │
-│ Order By: k ASC                  │
-│ ~3 rows                          │
-╰─────────────────┬────────────────╯
-╭─ IRESEARCH_SCAN ┴────────────────╮
-│ Table: op                        │
-│ Projections: k                   │
-│ Column Filter:                   │
-│ optional: Dynamic Filter (k < ?) │
-│ ~10,000 rows                     │
-╰──────────────────────────────────╯
+TOP_N (est=3) Top: 3; Offset: 500; Order By: k ASC
+  IRESEARCH_SCAN (est=10000) Table: op; Projections: k; Column Filter: optional: Dynamic Filter (k < ?)
 
 
 query
@@ -56,22 +45,11 @@ k
 
 
 query
-EXPLAIN SELECT k FROM op ORDER BY k DESC LIMIT 3 OFFSET 3500
+EXPLAIN (FORMAT compact) SELECT k FROM op ORDER BY k DESC LIMIT 3 OFFSET 3500
 ----
 QUERY PLAN
-╭─ TOP_N ──────────────────────────╮
-│ Top: 3                           │
-│ Offset: 596                      │
-│ Order By: k DESC                 │
-│ ~3 rows                          │
-╰─────────────────┬────────────────╯
-╭─ IRESEARCH_SCAN ┴────────────────╮
-│ Table: op                        │
-│ Projections: k                   │
-│ Column Filter:                   │
-│ optional: Dynamic Filter (k > ?) │
-│ ~10,000 rows                     │
-╰──────────────────────────────────╯
+TOP_N (est=3) Top: 3; Offset: 596; Order By: k DESC
+  IRESEARCH_SCAN (est=10000) Table: op; Projections: k; Column Filter: optional: Dynamic Filter (k > ?)
 
 
 query
@@ -106,22 +84,11 @@ n
 
 
 query
-EXPLAIN SELECT s FROM op ORDER BY s LIMIT 2 OFFSET 3500
+EXPLAIN (FORMAT compact) SELECT s FROM op ORDER BY s LIMIT 2 OFFSET 3500
 ----
 QUERY PLAN
-╭─ TOP_N ──────────────────────────╮
-│ Top: 2                           │
-│ Offset: 500                      │
-│ Order By: s ASC                  │
-│ ~2 rows                          │
-╰─────────────────┬────────────────╯
-╭─ IRESEARCH_SCAN ┴────────────────╮
-│ Table: op                        │
-│ Projections: s                   │
-│ Column Filter:                   │
-│ optional: Dynamic Filter (s < ?) │
-│ ~10,000 rows                     │
-╰──────────────────────────────────╯
+TOP_N (est=2) Top: 2; Offset: 500; Order By: s ASC
+  IRESEARCH_SCAN (est=10000) Table: op; Projections: s; Column Filter: optional: Dynamic Filter (s < ?)
 
 
 query
@@ -133,22 +100,11 @@ s
 
 
 query
-EXPLAIN SELECT p FROM op ORDER BY p LIMIT 2 OFFSET 3500
+EXPLAIN (FORMAT compact) SELECT p FROM op ORDER BY p LIMIT 2 OFFSET 3500
 ----
 QUERY PLAN
-╭─ TOP_N ──────────────────────────╮
-│ Top: 2                           │
-│ Offset: 3500                     │
-│ Order By: p ASC                  │
-│ ~2 rows                          │
-╰─────────────────┬────────────────╯
-╭─ IRESEARCH_SCAN ┴────────────────╮
-│ Table: op                        │
-│ Projections: p                   │
-│ Column Filter:                   │
-│ optional: Dynamic Filter (p < ?) │
-│ ~10,000 rows                     │
-╰──────────────────────────────────╯
+TOP_N (est=2) Top: 2; Offset: 3500; Order By: p ASC
+  IRESEARCH_SCAN (est=10000) Table: op; Projections: p; Column Filter: optional: Dynamic Filter (p < ?)
 
 
 query
@@ -160,23 +116,11 @@ pppppppppppppppppppp03501
 
 
 query
-EXPLAIN SELECT k FROM op WHERE v = 0 ORDER BY k LIMIT 3 OFFSET 1000
+EXPLAIN (FORMAT compact) SELECT k FROM op WHERE v = 0 ORDER BY k LIMIT 3 OFFSET 1000
 ----
 QUERY PLAN
-╭─ TOP_N ───────────────────────────╮
-│ Top: 3                            │
-│ Offset: 1000                      │
-│ Order By: k ASC                   │
-│ ~3 rows                           │
-╰─────────────────┬─────────────────╯
-╭─ IRESEARCH_SCAN ┴─────────────────╮
-│ Table: op                         │
-│ Projections: k                    │
-│ Column Filter:                    │
-│ v = 0,                            │
-│ optional: Dynamic Filter (k < ?)  │
-│ ~1,429 rows                       │
-╰───────────────────────────────────╯
+TOP_N (est=3) Top: 3; Offset: 1000; Order By: k ASC
+  IRESEARCH_SCAN (est=1429) Table: op; Projections: k; Column Filter: (v = 0), optional: Dynamic Filter (k < ?)
 
 
 query
@@ -193,24 +137,12 @@ PREPARE op_q AS SELECT k FROM op ORDER BY k LIMIT 3 OFFSET 3500
 
 
 query
-EXPLAIN EXECUTE op_q
+EXPLAIN (FORMAT compact) EXECUTE op_q
 ----
 QUERY PLAN
-╭─ EXECUTE ────────────────────────╮
-╰─────────────────┬────────────────╯
-╭─ TOP_N ─────────┴────────────────╮
-│ Top: 3                           │
-│ Offset: 500                      │
-│ Order By: k ASC                  │
-│ ~3 rows                          │
-╰─────────────────┬────────────────╯
-╭─ IRESEARCH_SCAN ┴────────────────╮
-│ Table: op                        │
-│ Projections: k                   │
-│ Column Filter:                   │
-│ optional: Dynamic Filter (k < ?) │
-│ ~10,000 rows                     │
-╰──────────────────────────────────╯
+EXECUTE
+  TOP_N (est=3) Top: 3; Offset: 500; Order By: k ASC
+    IRESEARCH_SCAN (est=10000) Table: op; Projections: k; Column Filter: optional: Dynamic Filter (k < ?)
 
 
 query
@@ -227,24 +159,12 @@ VACUUM (COMPACT_TABLE) op
 
 
 query
-EXPLAIN EXECUTE op_q
+EXPLAIN (FORMAT compact) EXECUTE op_q
 ----
 QUERY PLAN
-╭─ EXECUTE ────────────────────────╮
-╰─────────────────┬────────────────╯
-╭─ TOP_N ─────────┴────────────────╮
-│ Top: 3                           │
-│ Offset: 500                      │
-│ Order By: k ASC                  │
-│ ~3 rows                          │
-╰─────────────────┬────────────────╯
-╭─ IRESEARCH_SCAN ┴────────────────╮
-│ Table: op                        │
-│ Projections: k                   │
-│ Column Filter:                   │
-│ optional: Dynamic Filter (k < ?) │
-│ ~10,000 rows                     │
-╰──────────────────────────────────╯
+EXECUTE
+  TOP_N (est=3) Top: 3; Offset: 500; Order By: k ASC
+    IRESEARCH_SCAN (est=10000) Table: op; Projections: k; Column Filter: optional: Dynamic Filter (k < ?)
 
 
 query
@@ -257,12 +177,10 @@ k
 
 
 query
-EXPLAIN SELECT count(*) AS n, min(k) AS lo, max(k) AS hi FROM op
+EXPLAIN (FORMAT compact) SELECT count(*) AS n, min(k) AS lo, max(k) AS hi FROM op
 ----
 QUERY PLAN
-╭─ COLUMN_DATA_SCAN ─╮
-│ ~1 row             │
-╰────────────────────╯
+COLUMN_DATA_SCAN (est=1)
 
 
 query
@@ -297,20 +215,11 @@ DELETE FROM op WHERE k < 2048
 
 
 query
-EXPLAIN SELECT count(*) AS n, min(k) AS lo, max(k) AS hi FROM op
+EXPLAIN (FORMAT compact) SELECT count(*) AS n, min(k) AS lo, max(k) AS hi FROM op
 ----
 QUERY PLAN
-╭─ UNGROUPED_AGGREGATE ─────╮
-│ Aggregates: count_star(), │
-│             min(#0),      │
-│             max(#0)       │
-│ ~1 row                    │
-╰─────────────┬─────────────╯
-╭─ IRESEARCH_SCAN ──────────╮
-│ Table: op                 │
-│ Projections: k            │
-│ ~7,952 rows               │
-╰───────────────────────────╯
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star(), min(#0), max(#0)
+  IRESEARCH_SCAN (est=7952) Table: op; Projections: k
 
 
 query
@@ -321,22 +230,11 @@ n	lo	hi
 
 
 query
-EXPLAIN SELECT k FROM op ORDER BY k LIMIT 3 OFFSET 3500
+EXPLAIN (FORMAT compact) SELECT k FROM op ORDER BY k LIMIT 3 OFFSET 3500
 ----
 QUERY PLAN
-╭─ TOP_N ──────────────────────────╮
-│ Top: 3                           │
-│ Offset: 500                      │
-│ Order By: k ASC                  │
-│ ~3 rows                          │
-╰─────────────────┬────────────────╯
-╭─ IRESEARCH_SCAN ┴────────────────╮
-│ Table: op                        │
-│ Projections: k                   │
-│ Column Filter:                   │
-│ optional: Dynamic Filter (k < ?) │
-│ ~7,952 rows                      │
-╰──────────────────────────────────╯
+TOP_N (est=3) Top: 3; Offset: 500; Order By: k ASC
+  IRESEARCH_SCAN (est=7952) Table: op; Projections: k; Column Filter: optional: Dynamic Filter (k < ?)
 
 
 query
@@ -378,22 +276,11 @@ VACUUM (FLUSH_TABLE) opn
 
 
 query
-EXPLAIN SELECT k1 FROM opn ORDER BY k1 NULLS FIRST LIMIT 3 OFFSET 2050
+EXPLAIN (FORMAT compact) SELECT k1 FROM opn ORDER BY k1 NULLS FIRST LIMIT 3 OFFSET 2050
 ----
 QUERY PLAN
-╭─ TOP_N ─────────────────────────────────────────────╮
-│ Top: 3                                              │
-│ Offset: 2                                           │
-│ Order By: k1 ASC                                    │
-│ ~3 rows                                             │
-╰──────────────────────────┬──────────────────────────╯
-╭─ IRESEARCH_SCAN ─────────┴──────────────────────────╮
-│ Table: opn                                          │
-│ Projections: k1                                     │
-│ Column Filter:                                      │
-│ optional: ((k1 IS NULL) OR Dynamic Filter (k1 < ?)) │
-│ ~6,144 rows                                         │
-╰─────────────────────────────────────────────────────╯
+TOP_N (est=3) Top: 3; Offset: 2; Order By: k1 ASC
+  IRESEARCH_SCAN (est=6144) Table: opn; Projections: k1; Column Filter: optional: ((k1 IS NULL) OR Dynamic Filter (k1 < ?))
 
 
 query
@@ -413,22 +300,11 @@ k1
 
 
 query
-EXPLAIN SELECT k1, k2 FROM opn ORDER BY k1 NULLS FIRST, k2 LIMIT 3 OFFSET 2048
+EXPLAIN (FORMAT compact) SELECT k1, k2 FROM opn ORDER BY k1 NULLS FIRST, k2 LIMIT 3 OFFSET 2048
 ----
 QUERY PLAN
-╭─ TOP_N ──────────────────────────────────────────────╮
-│ Top: 3                                               │
-│ Offset: 2048                                         │
-│ Order By: k1 ASC, k2 ASC                             │
-│ ~3 rows                                              │
-╰───────────────────────────┬──────────────────────────╯
-╭─ IRESEARCH_SCAN ──────────┴──────────────────────────╮
-│ Table: opn                                           │
-│ Projections: k1, k2                                  │
-│ Column Filter:                                       │
-│ optional: ((k1 IS NULL) OR Dynamic Filter (k1 <= ?)) │
-│ ~6,144 rows                                          │
-╰──────────────────────────────────────────────────────╯
+TOP_N (est=3) Top: 3; Offset: 2048; Order By: k1 ASC, k2 ASC
+  IRESEARCH_SCAN (est=6144) Table: opn; Projections: k1, k2; Column Filter: optional: ((k1 IS NULL) OR Dynamic Filter (k1 <= ?))
 
 
 query
@@ -441,22 +317,11 @@ NULL	2050
 
 
 query
-EXPLAIN SELECT k1, k2 FROM opn ORDER BY k1 NULLS FIRST, k2 LIMIT 3 OFFSET 4100
+EXPLAIN (FORMAT compact) SELECT k1, k2 FROM opn ORDER BY k1 NULLS FIRST, k2 LIMIT 3 OFFSET 4100
 ----
 QUERY PLAN
-╭─ TOP_N ──────────────────────────────────────────────╮
-│ Top: 3                                               │
-│ Offset: 4                                            │
-│ Order By: k1 ASC, k2 ASC                             │
-│ ~3 rows                                              │
-╰───────────────────────────┬──────────────────────────╯
-╭─ IRESEARCH_SCAN ──────────┴──────────────────────────╮
-│ Table: opn                                           │
-│ Projections: k1, k2                                  │
-│ Column Filter:                                       │
-│ optional: ((k1 IS NULL) OR Dynamic Filter (k1 <= ?)) │
-│ ~6,144 rows                                          │
-╰──────────────────────────────────────────────────────╯
+TOP_N (est=3) Top: 3; Offset: 4; Order By: k1 ASC, k2 ASC
+  IRESEARCH_SCAN (est=6144) Table: opn; Projections: k1, k2; Column Filter: optional: ((k1 IS NULL) OR Dynamic Filter (k1 <= ?))
 
 
 query

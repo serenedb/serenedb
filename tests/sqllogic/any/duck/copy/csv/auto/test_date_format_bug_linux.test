@@ -1,0 +1,10 @@
+show-column-names false
+
+control substitution on
+
+query rowsort
+SELECT *  FROM read_csv_auto('${TEST_RESOURCES}/duckdb/data/csv/auto/date_format_bug_linux.csv')
+----
+34fd321
+8cb123cb8
+fg5391jn4

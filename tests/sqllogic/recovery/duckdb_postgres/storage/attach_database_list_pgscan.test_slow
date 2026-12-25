@@ -1,0 +1,31 @@
+control substitution on
+
+# description: Test listing databases
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pg_admin_${__DATABASE__} (TYPE POSTGRES);
+
+statement ok
+CALL postgres_execute('pg_admin_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__} TEMPLATE postgresscanner', use_transaction = false);
+
+statement ok
+DETACH pg_admin_${__DATABASE__};
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s1 (TYPE POSTGRES)
+
+statement ok
+SELECT * FROM sdb_databases();
+
+query
+SELECT COUNT(*) FROM sdb_databases() WHERE database_name IN ('s1', 's2');
+----
+count
+1
+
+# The catalog stores the entire connection string, including the port and database allocated for this test.
+query
+SELECT database_name, path = 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS path_matches FROM sdb_databases() WHERE NOT internal AND database_name IN ('s1', 's2') ORDER BY database_name;
+----
+database_name	path_matches
+s1	t

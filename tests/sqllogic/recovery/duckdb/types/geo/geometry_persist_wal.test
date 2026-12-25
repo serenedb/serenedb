@@ -1,0 +1,39 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE DATABASE geo_wal;
+
+statement ok
+create table geo_wal.t1(g GEOMETRY);
+
+statement ok
+INSERT INTO geo_wal.t1 VALUES ('POINT(1 2)'::GEOMETRY);
+
+statement ok
+INSERT INTO geo_wal.t1 VALUES ('POINT(1 2)'::GEOMETRY);
+
+# serened sends a GEOMETRY to the client as hexadecimal WKB, as its docs on the type say
+query rowsort
+select * from geo_wal.t1;
+----
+0101000000000000000000F03F0000000000000040
+0101000000000000000000F03F0000000000000040
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+# as above
+query rowsort
+select * from geo_wal.t1;
+----
+0101000000000000000000F03F0000000000000040
+0101000000000000000000F03F0000000000000040

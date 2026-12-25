@@ -1,0 +1,17 @@
+show-column-names false
+
+statement ok
+CREATE TABLE tbl (
+	col1 STRING COLLATE NOCASE
+);
+
+statement ok
+INSERT INTO tbl VALUES ('Hello'), ('hello'), ('HELLO'), ('hElLo');
+
+query rowsort
+SELECT * FROM tbl WHERE col1 = 'hello';
+----
+HELLO
+Hello
+hElLo
+hello

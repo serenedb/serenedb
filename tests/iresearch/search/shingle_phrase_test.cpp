@@ -27,8 +27,9 @@
 #include <functional>
 #include <iresearch/analysis/shingle_tokenizer.hpp>
 #include <iresearch/analysis/text/term_view.hpp>
-#include <iresearch/index/index_writer.hpp>
+#include <iresearch/analysis/typed_tokenizer_impl.hpp>
 #include <iresearch/index/iterators.hpp>
+#include <iresearch/index/segment_session.hpp>
 #include <iresearch/search/detail/term_predicate.hpp>
 #include <iresearch/search/filters/filter_optimizer.hpp>
 #include <iresearch/search/filters/levenshtein_filter.hpp>
@@ -63,7 +64,7 @@ using irs::analysis::ShingleTokenizer;
 class WhitespaceTokenizer final
   : public irs::analysis::TypedTokenizer<WhitespaceTokenizer> {
  public:
-  irs::TokenTraits Traits() const noexcept final { return {}; }
+  WhitespaceTokenizer() noexcept : TypedTokenizer{irs::TokenTraits{}} {}
 
   static constexpr std::string_view type_name() noexcept {
     return "test_whitespace";
@@ -82,9 +83,8 @@ class WhitespaceTokenizer final
 class PositionedTokenizer final
   : public irs::analysis::TypedTokenizer<PositionedTokenizer> {
  public:
-  irs::TokenTraits Traits() const noexcept final {
-    return {.explicit_pos = true};
-  }
+  PositionedTokenizer() noexcept
+    : TypedTokenizer{irs::TokenTraits{.explicit_pos = true}} {}
 
   static constexpr std::string_view type_name() noexcept {
     return "test_positioned";
@@ -280,9 +280,7 @@ class Index : public tests::FamilyIndex {
   template<typename Words = WhitespaceTokenizer>
   Index(std::span<const std::string_view> docs, ShingleTokenizer& shingles,
         irs::IndexFeatures shingle_features, std::type_identity<Words> = {}) {
-    auto writer = tests::IndexWriter::Make(_dir, tests::kOmCreate,
-                                           irs::tests::DefaultWriterOptions());
-    EXPECT_NE(nullptr, writer);
+    auto writer = _dir.Session(tests::IndexOptions{});
     Words plain;
     Words positional;
     tests::AnalyzedField shingle_field{
@@ -292,7 +290,7 @@ class Index : public tests::FamilyIndex {
       .analyzer = &positional,
       .id = kPositionalId,
       .features = irs::IndexFeatures::Freq | irs::IndexFeatures::Pos};
-    auto ctx = writer->GetBatch();
+    auto& ctx = writer;
     for (const auto text : docs) {
       shingle_field.value = text;
       plain_field.value = text;
@@ -301,11 +299,10 @@ class Index : public tests::FamilyIndex {
       EXPECT_TRUE(tests::InsertField(doc, shingle_field));
       EXPECT_TRUE(tests::InsertField(doc, plain_field));
       EXPECT_TRUE(tests::InsertField(doc, positional_field));
-      irs::tests::StoreFieldAt(*doc.GetColWriter(), kStoreId, doc.DocId(),
+      irs::tests::StoreFieldAt(*doc.Columns(), kStoreId, doc.DocId(),
                                plain_field);
     }
-    ctx.Commit();
-    writer->RefreshCommit();
+    _dir.Commit(writer);
     Open();
     EXPECT_EQ(1U, Reader().size());
   }
@@ -467,6 +464,25 @@ TEST(ShinglePhrasePlanTest, gaps_split_runs) {
   ASSERT_TRUE(plan);
   EXPECT_EQ((std::vector<std::string>{"a b", "c d"}), Terms(*plan));
   EXPECT_EQ((std::vector<uint32_t>{0, 3}), Offsets(*plan));
+}
+
+TEST(ShinglePhrasePlanTest, an_open_gap_keeps_its_open_end_under_a_lag) {
+  const auto shingles = MakeShingles(2, 3);
+  auto phrase = Phrase("the quick brown");
+  PushTerm(phrase, "fox", 4, irs::pos_limits::kOpenGap);
+  const auto plan = irs::ShingleCover(*shingles, phrase, true);
+  ASSERT_TRUE(plan);
+  EXPECT_EQ((std::vector<std::string>{"the quick brown", "fox"}), Terms(*plan));
+  const auto& fox = *std::next(plan->begin());
+  EXPECT_EQ(6U, fox.offs_min);
+  EXPECT_EQ(irs::pos_limits::kOpenGap, fox.offs_max);
+  auto pattern = Phrase("the quick brown");
+  PushPrefix(pattern, "fo", 4, irs::pos_limits::kOpenGap);
+  const auto prefixed = irs::ShingleCover(*shingles, pattern, true);
+  ASSERT_TRUE(prefixed);
+  const auto& fo = *std::next(prefixed->begin());
+  EXPECT_EQ(6U, fo.offs_min);
+  EXPECT_EQ(irs::pos_limits::kOpenGap, fo.offs_max);
 }
 
 TEST(ShinglePhrasePlanTest, checked_cover_keeps_the_phrase_offsets) {

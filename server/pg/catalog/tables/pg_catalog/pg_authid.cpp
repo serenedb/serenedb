@@ -31,7 +31,7 @@ constexpr SystemIndex kAuthidIndexes[] = {
 };
 
 template<catalog::RoleOption Option>
-constexpr auto kHas = [](const catalog::RoleCatalogEntry& role) {
+constexpr auto kHas = [](const duckdb::RoleEntry& role) {
   return HasOption(role.Options(), Option);
 };
 
@@ -44,17 +44,17 @@ class PgAuthid final : public SystemTableScan<kPgAuthidSql> {
   static constexpr std::tuple kSources{CatalogSetSource{
     SystemCatalog::Cluster, duckdb::CatalogType::ROLE_ENTRY, kAuthidIndexes}};
 
-  static constexpr auto kRole = Shape<kSql, const catalog::RoleCatalogEntry>(
+  static constexpr auto kRole = Shape<kSql, const duckdb::RoleEntry>(
     Col<"oid">(&duckdb::CatalogEntry::oid),
     Col<"rolname">(&duckdb::CatalogEntry::name),
-    Col<"rolsuper">(&catalog::RoleCatalogEntry::IsSuperuser),
+    Col<"rolsuper">(&duckdb::RoleEntry::IsSuperuser),
     Col<"rolinherit">(kHas<catalog::RoleOption::Inherit>),
     Col<"rolcreaterole">(kHas<catalog::RoleOption::CreateRole>),
     Col<"rolcreatedb">(kHas<catalog::RoleOption::CreateDb>),
-    Col<"rolcanlogin">(&catalog::RoleCatalogEntry::CanLogin),
+    Col<"rolcanlogin">(&duckdb::RoleEntry::CanLogin),
     Col<"rolreplication">(kHas<catalog::RoleOption::Replication>),
     Col<"rolbypassrls">(kHas<catalog::RoleOption::BypassRls>),
-    Col<"rolconnlimit">(&catalog::RoleCatalogEntry::ConnLimit),
+    Col<"rolconnlimit">(&duckdb::RoleEntry::ConnLimit),
     Col<"rolpassword">([](const auto& role) {
       return NonEmpty<std::string_view>(role.Password());
     }),
@@ -64,7 +64,7 @@ class PgAuthid final : public SystemTableScan<kPgAuthidSql> {
                : std::nullopt;
     }));
 
-  void Row(const catalog::RoleCatalogEntry& role) { Emit<kRole>(role); }
+  void Row(const duckdb::RoleEntry& role) { Emit<kRole>(role); }
 };
 
 }  // namespace

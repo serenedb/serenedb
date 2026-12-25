@@ -1,0 +1,67 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+statement ok
+DROP TABLE IF EXISTS my_datalake.default_${__DATABASE__}.issue_791;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.issue_791(
+  item_id VARCHAR
+) WITH ('format-version' = '2');
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.issue_791 VALUES
+('10000000-0000-0000-0000-000000000001');
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.issue_791 VALUES
+('20000000-0000-0000-0000-000000000002');
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.issue_791 VALUES
+('30000000-0000-0000-0000-0000000000033');
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.issue_791 VALUES
+('40000000-0000-0000-0000-00000000004');
+
+statement ok
+SET enable_logging=true;
+
+statement ok
+SET logging_level='trace';
+
+query
+SELECT item_id FROM my_datalake.default_${__DATABASE__}.issue_791 WHERE length(item_id) = 36 order by all;
+----
+10000000-0000-0000-0000-000000000001
+20000000-0000-0000-0000-000000000002
+
+# Should not have skipped any files based on bound checks, as it's unreliable with expression filters (e.g. len())
+query
+select count(*) FROM sdb_logs() where type = 'Iceberg' and message.contains('Iceberg Filter Pushdown, skipped ''data_file'':');
+----
+0
+
+query
+SELECT item_id FROM my_datalake.default_${__DATABASE__}.issue_791 WHERE length(item_id) > 35 AND length(item_id) < 37 order by all;
+----
+10000000-0000-0000-0000-000000000001
+20000000-0000-0000-0000-000000000002
+
+query
+SELECT item_id FROM my_datalake.default_${__DATABASE__}.issue_791 WHERE length(item_id) IN (36) order by all;
+----
+10000000-0000-0000-0000-000000000001
+20000000-0000-0000-0000-000000000002

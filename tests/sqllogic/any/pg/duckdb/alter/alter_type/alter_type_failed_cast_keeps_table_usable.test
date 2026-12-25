@@ -1,0 +1,30 @@
+# description: a rewrite that fails must leave the table usable, not marked altered
+
+statement ok
+CREATE TABLE t(v VARCHAR)
+
+statement ok
+INSERT INTO t VALUES ('not a number')
+
+# the rewrite fails on the cast
+statement error
+ALTER TABLE t ALTER COLUMN v SET DATA TYPE INTEGER
+
+# the table must still be usable: the failed alter must not leave it marked altered
+statement ok
+INSERT INTO t VALUES ('still works')
+
+query
+SELECT count(*) FROM t
+----
+count
+2
+
+statement ok
+UPDATE t SET v = 'updated'
+
+query
+SELECT count(*) FROM t WHERE v = 'updated'
+----
+count
+2

@@ -1,0 +1,98 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+statement ok
+SET default_transaction_invalidation_policy='SYNTACTIC_ERRORS_DO_NOT_INVALIDATE';
+
+statement ok
+set enable_logging=true
+
+statement ok
+set logging_level='debug'
+
+# -------------- V3 Tests --------------
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.schema_evolution_table;
+
+statement ok
+create table my_datalake.default_${__DATABASE__}.schema_evolution_table(
+	evolve_to_timestamp DATE,
+	evolve_to_timestamp_ns DATE
+) WITH ('format-version'='3');
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.schema_evolution_table VALUES
+	(
+		'1983/05/21'::DATE, -- evolve_to_timestamp
+		'1934/11/05'::DATE -- evolve_to_timestamp_ns
+	);
+
+# ---- DATE -> TIMESTAMP (V3) ----
+
+statement ok
+ALTER TABLE my_datalake.default_${__DATABASE__}.schema_evolution_table ALTER evolve_to_timestamp TYPE TIMESTAMP;
+
+query
+select evolve_to_timestamp from my_datalake.default_${__DATABASE__}.schema_evolution_table where evolve_to_timestamp IS NOT NULL;
+----
+1983-05-21 00:00:00
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.schema_evolution_table(evolve_to_timestamp) VALUES
+	(
+		'2013/11/23 19:53:12'::TIMESTAMP, -- evolve_to_timestamp
+	);
+
+query
+select evolve_to_timestamp from my_datalake.default_${__DATABASE__}.schema_evolution_table where evolve_to_timestamp IS NOT NULL order by all;
+----
+1983-05-21 00:00:00
+2013-11-23 19:53:12
+
+query
+select typeof(evolve_to_timestamp) from my_datalake.default_${__DATABASE__}.schema_evolution_table limit 1
+----
+TIMESTAMP
+
+# ---- DATE -> TIMESTAMP_NS (V3) ----
+
+statement ok
+ALTER TABLE my_datalake.default_${__DATABASE__}.schema_evolution_table ALTER evolve_to_timestamp_ns TYPE TIMESTAMP_NS;
+
+query
+select evolve_to_timestamp_ns from my_datalake.default_${__DATABASE__}.schema_evolution_table where evolve_to_timestamp_ns IS NOT NULL;
+----
+1934-11-05 00:00:00
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.schema_evolution_table(evolve_to_timestamp_ns) VALUES
+	(
+		'2013/11/23 19:53:12'::TIMESTAMP, -- evolve_to_timestamp_ns
+	);
+
+query
+select evolve_to_timestamp_ns from my_datalake.default_${__DATABASE__}.schema_evolution_table where evolve_to_timestamp_ns IS NOT NULL order by all;
+----
+1934-11-05 00:00:00
+2013-11-23 19:53:12
+
+query
+select typeof(evolve_to_timestamp_ns) from my_datalake.default_${__DATABASE__}.schema_evolution_table limit 1
+----
+TIMESTAMP_NS

@@ -1,0 +1,68 @@
+show-column-names false
+
+# description: Issue #2584: select * from range(4,15,6) miss one value 10
+
+query rowsort
+select * from range(4,15,6);
+----
+10
+4
+
+query rowsort
+select * from range(-4,-15,-6);
+----
+-10
+-4
+
+query rowsort
+select * from range(4,15);
+----
+10
+11
+12
+13
+14
+4
+5
+6
+7
+8
+9
+
+query rowsort
+select * from range(4,15,3)a;
+----
+10
+13
+4
+7
+
+query rowsort
+select * from range(-4,-15,-3)a;
+----
+-10
+-13
+-4
+-7
+
+query rowsort
+select * from range(4,15,5)a;
+----
+14
+4
+9
+
+query rowsort
+select * from range(4,19,5)a;
+----
+14
+4
+9
+
+query rowsort
+select * from generate_series(4,19,5)a;
+----
+14
+19
+4
+9

@@ -1,0 +1,67 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# Reset this small fixture for each test.
+
+statement ok
+DROP TABLE IF EXISTS my_datalake.default_${__DATABASE__}.truncate_partitioned_decimal;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.truncate_partitioned_decimal (
+    id INTEGER,
+    nested STRUCT(data decimal(10,2)),
+    label VARCHAR
+)
+PARTITIONED BY (truncate(50, nested.data)) WITH ('format-version' = '2');
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.truncate_partitioned_decimal
+VALUES
+    (1,  {'data': '10.65'::DECIMAL(10,2)}, 'tiger_owl_horse'),
+    (2,  {'data': '10.49'::DECIMAL(10,2)}, 'tiger_owl_frog'),
+    (3,  {'data': '10.75'::DECIMAL(10,2)}, 'tiger_owl_goose'),
+    (4,  {'data': '10.1'::DECIMAL(10,2)}, 'happy_fun_times'),
+    (5, NULL,  'null_row');
+
+statement ok
+create view scan as select * from my_datalake.default_${__DATABASE__}.truncate_partitioned_decimal;
+
+query
+select count(*) from scan;
+----
+5
+
+# unconstrained query reads all files
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+explain analyze select * from scan;
+----
+analyzed_plan	<REGEX>:.*Total Files Read: 3\s+.*
+
+query
+select count(*) from scan where nested.data >= '10.5'::decimal(10,2);
+----
+2
+
+query
+explain analyze select * from scan where nested.data >= '10.5'::decimal(10,2);
+----
+analyzed_plan	<REGEX>:.*Total Files Read: 1\s+.*
+
+query
+explain analyze select * from scan where nested.data = '10.9'::decimal(10,2);
+----
+analyzed_plan	<REGEX>:.*Total Files Read: 1\s+.*

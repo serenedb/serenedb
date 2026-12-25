@@ -211,6 +211,13 @@ numeric_div_trunc	numeric_div_trunc
 12345678901234567890123	3
 
 
+query
+SELECT numeric_div_trunc(1, '0.00000000000000000000000000000000000003'::numeric(38,38)), numeric_div_trunc(-0.0001, 0.00003), numeric_div_trunc('0.12345678901234567890123456789012345678'::numeric(38,38), 99999999999999999999999999999999999999::numeric(38,0));
+----
+numeric_div_trunc	numeric_div_trunc	numeric_div_trunc
+33333333333333333333333333333333333333	-3	0
+
+
 statement error
 SELECT numeric_div_trunc(1.5, 0);
 ----
@@ -430,7 +437,6 @@ a	b	c	d	e	f	g
 1e+06	999999	1.2345679e+08	1.2345675e+06	0.0001	9e-05	123456.5
 
 
-skipif pg-wire-extended
 query
 SELECT 1e15::float8 AS a, 0.0001::float8 AS b, 1234567890123456.7::float8 AS c, 1000000::float4 AS d,
        123456789::float4 AS e;

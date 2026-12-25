@@ -1,0 +1,28 @@
+show-column-names false
+control comparemode duckdb
+
+# description: A table function in a select list returns its first column, and its rows when expanded or read by field; a table macro its rows
+
+query
+SELECT count(*) FROM (SELECT sdb_keywords() AS k) WHERE k = 'select'
+----
+1
+
+query
+SELECT * FROM (SELECT (sdb_keywords()).keyword_name AS n, (sdb_keywords()).keyword_category AS c) WHERE n = 'select'
+----
+select	reserved
+
+query
+SELECT * FROM (SELECT (sdb_keywords()).*) WHERE keyword_name = 'select'
+----
+select	reserved
+
+statement ok
+CREATE MACRO pairs(n) AS TABLE SELECT i, i * 10 AS j FROM range(n) t(i)
+
+query rowsort
+SELECT (pairs(2)).i, (pairs(2)).j
+----
+0	0
+1	10

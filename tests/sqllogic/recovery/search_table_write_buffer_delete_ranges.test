@@ -1,7 +1,7 @@
 control substitution on
 
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
-SET GLOBAL checkpoint_threshold = '1MB';
+RESET sdb_faults;
 
 statement ok
 CREATE TABLE wdel (id BIGINT, body TEXT)

@@ -17,10 +17,6 @@ CREATE DATABASE dfd;
 
 
 statement ok
-ATTACH '${__TEST_DIR__}/dfd_degen_native.db' AS dfdn (TYPE duckdb);
-
-
-statement ok
 CREATE TABLE dfd.one_row AS SELECT 0 AS ord, 'only' AS s;
 
 
@@ -75,26 +71,7 @@ CREATE TABLE dfd.junk_lcp1 AS
 
 
 statement ok
-CREATE TABLE dfdn.one_row AS SELECT 0 AS ord, 'only' AS s;
-
-
-statement ok
-CREATE TABLE dfdn.all_null AS SELECT ord, NULL::VARCHAR AS s FROM range(40000) t(ord) ORDER BY ord;
-
-
-statement ok
-CREATE TABLE dfdn.mixed_holes AS
-  SELECT ord, CASE WHEN ord % 7 = 0 THEN NULL WHEN ord % 7 = 1 THEN ''
-                   ELSE 'p/'||lpad((ord//8)::VARCHAR,7,'0')||'/'||substr(md5(ord::VARCHAR),1,12) END AS s
-  FROM range(40000) t(ord) ORDER BY ord;
-
-
-statement ok
 CHECKPOINT dfd;
-
-
-statement ok
-CHECKPOINT dfdn;
 
 
 query
@@ -108,9 +85,6 @@ UNION ALL SELECT 'one_null', count(*), bool_and(s IS NULL) FROM dfd.one_null
 UNION ALL SELECT 'one_row', count(*), bool_and(s = 'only') FROM dfd.one_row
 UNION ALL SELECT 'single_group', count(*), bool_and(s = 'one/shared/prefix/for/absolutely/everything/'||substr(md5(ord::VARCHAR),1,12)) FROM dfd.single_group
 UNION ALL SELECT 'tiny_dict', count(*), bool_and(s = 'v'||(ord % 3)::VARCHAR) FROM dfd.tiny_dict
-UNION ALL SELECT 'nat_all_null', count(*), bool_and(s IS NULL) FROM dfdn.all_null
-UNION ALL SELECT 'nat_mixed_holes', count(*), bool_and(s IS NOT DISTINCT FROM CASE WHEN ord % 7 = 0 THEN NULL WHEN ord % 7 = 1 THEN '' ELSE 'p/'||lpad((ord//8)::VARCHAR,7,'0')||'/'||substr(md5(ord::VARCHAR),1,12) END) FROM dfdn.mixed_holes
-UNION ALL SELECT 'nat_one_row', count(*), bool_and(s = 'only') FROM dfdn.one_row
 ORDER BY shape;
 ----
 shape	n	rows_match
@@ -119,9 +93,6 @@ all_identical	40000	t
 all_null	40000	t
 junk_lcp1	60000	t
 mixed_holes	40000	t
-nat_all_null	40000	t
-nat_mixed_holes	40000	t
-nat_one_row	1	t
 one_huge	40	t
 one_null	1	t
 one_row	1	t
@@ -140,20 +111,14 @@ junk_stays_native
 t
 
 
-# NULLs and empty strings stay distinguishable through the round trip, on both storage versions
+# NULLs and empty strings stay distinguishable through the round trip
 query
 SELECT (SELECT count(*) FROM dfd.mixed_holes WHERE s IS NULL) AS own_nulls,
-       (SELECT count(*) FROM dfd.mixed_holes WHERE s = '') AS own_empties,
-       (SELECT count(*) FROM dfdn.mixed_holes WHERE s IS NULL) AS nat_nulls,
-       (SELECT count(*) FROM dfdn.mixed_holes WHERE s = '') AS nat_empties;
+       (SELECT count(*) FROM dfd.mixed_holes WHERE s = '') AS own_empties;
 ----
-own_nulls	own_empties	nat_nulls	nat_empties
-5715	5715	5715	5715
+own_nulls	own_empties
+5715	5715
 
 
 statement ok
 DROP DATABASE dfd;
-
-
-statement ok
-DETACH dfdn;

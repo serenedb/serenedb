@@ -1,0 +1,43 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Test casting from and to BitString
+
+statement ok
+CREATE TABLE bits (b bit);
+
+statement ok
+INSERT INTO bits VALUES('00001111');
+
+#              casting from string type
+# ---------------------------------------------------
+# serened casts '' to an empty bit string, as DuckDB's test expects; DuckDB 2.0.1 gives 0
+query
+SELECT ''::BIT;
+----
+(empty)
+
+# as above
+query
+SELECT bit_length(''::BIT);
+----
+0
+
+# as above
+query
+SELECT TRY_CAST('' AS BIT);
+----
+(empty)
+
+#             casting from BLOB type
+# ---------------------------------------------------
+query
+SELECT 'AAAA'::BLOB::BIT;
+----
+01000001010000010100000101000001
+
+# serened's BLOB is PostgreSQL's bytea, so an empty one prints as \x, its hex text
+query
+SELECT ''::BLOB::BIT, ''::BIT::BLOB;
+----
+(empty)	\\x

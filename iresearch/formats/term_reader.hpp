@@ -24,37 +24,40 @@
 
 #include <absl/functional/function_ref.h>
 
+#include <iresearch/storage/external_file_cache/external_file_cache.hpp>
 #include <memory>
 #include <span>
 
 #include "iresearch/formats/posting_meta.hpp"
 #include "iresearch/index/iterators.hpp"
-#include "iresearch/store/data_input.hpp"
+#include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/attribute_provider.hpp"
 #include "iresearch/utils/conjunction_acceptor.hpp"
 #include "iresearch/utils/levenshtein_acceptor.hpp"
 #include "iresearch/utils/regexp_acceptor.hpp"
 #include "iresearch/utils/string.hpp"
+#include "iresearch/utils/type_limits.hpp"
 
 namespace irs {
 
 struct FieldMeta;
 
-// The streams a posting list lives in. Handed to whatever decodes a term's
-// postings so it can reopen what it needs; `pos` and `pay` are null for a
-// field that stores neither.
 struct PostingsHandles {
-  const IndexInput* doc = nullptr;
-  const IndexInput* pos = nullptr;
-  const IndexInput* pay = nullptr;
+  const duckdb::InputFile* doc = nullptr;
+  const duckdb::InputFile* pos = nullptr;
+  const duckdb::InputFile* pay = nullptr;
 };
 
-struct TermReader : public AttributeProvider {
+struct TermReader {
   using ptr = std::unique_ptr<TermReader>;
+
+  virtual ~TermReader() = default;
   using Acceptor = absl::FunctionRef<bool(doc_id_t)>;
-  using RangeVisitor = absl::FunctionRef<void(bytes_view, const PostingMeta&)>;
+  using TermVisitor = absl::FunctionRef<bool(bytes_view, const PostingMeta&)>;
   using TermAt = absl::FunctionRef<bytes_view(size_t)>;
-  using FoundTerm = absl::FunctionRef<void(size_t, const PostingMeta&)>;
+  using PositionsOf = absl::FunctionRef<PostingPositions()>;
+  using FoundTerm =
+    absl::FunctionRef<void(size_t, const PostingMeta&, PositionsOf)>;
 
   // Returns an iterator over terms for a field.
   virtual SeekTermIterator::ptr iterator() const = 0;
@@ -79,25 +82,44 @@ struct TermReader : public AttributeProvider {
   // has nowhere to walk to afterwards.
   virtual PostingMeta Lookup(bytes_view term) const = 0;
 
+  PostingRecord LookupRecord(bytes_view term) const {
+    PostingRecord record;
+    LookupBatch(
+      1, [&](size_t) { return term; },
+      [&](size_t, const PostingMeta& meta, PositionsOf positions) {
+        record = {.meta = meta, .pos = positions()};
+      });
+    return record;
+  }
+
+  virtual bool Prefetch(bytes_view term) const { return false; }
+
   virtual void LookupBatch(size_t count, TermAt term,
                            FoundTerm found) const = 0;
 
-  virtual void VisitRange(bytes_view from, bytes_view to,
-                          RangeVisitor visit) const = 0;
+  virtual bool CoverRange(bytes_view from, bytes_view to,
+                          TermVisitor visit) const = 0;
 
   virtual SeekTermIterator::ptr iterator(
     const RegexpAcceptor& acceptor) const = 0;
+  SeekTermIterator::ptr iterator(const RegexpAcceptor&&) const = delete;
 
   virtual SeekTermIterator::ptr iterator(
     const LevenshteinAcceptor& acceptor) const = 0;
+  SeekTermIterator::ptr iterator(const LevenshteinAcceptor&&) const = delete;
+
+  virtual SeekTermIterator::ptr iterator(
+    const LevenshteinPrefixAcceptor& acceptor) const = 0;
+  SeekTermIterator::ptr iterator(const LevenshteinPrefixAcceptor&&) const =
+    delete;
 
   virtual SeekTermIterator::ptr iterator(
     const RegexpConjunction& acceptor) const = 0;
+  SeekTermIterator::ptr iterator(const RegexpConjunction&&) const = delete;
 
   virtual SeekTermIterator::ptr iterator(
     const FuzzyConjunction& acceptor) const = 0;
-
-  virtual std::unique_ptr<IndexInput> ReopenPayload() const { return nullptr; }
+  SeekTermIterator::ptr iterator(const FuzzyConjunction&&) const = delete;
 
   // Returns field metadata.
   virtual const FieldMeta& meta() const = 0;
@@ -108,6 +130,8 @@ struct TermReader : public AttributeProvider {
   // Returns total number of documents with at least 1 term in a field.
   virtual uint64_t docs_count() const = 0;
 
+  virtual uint64_t total_term_freq() const = 0;
+
   // Returns the least significant term.
   virtual bytes_view min() const = 0;
 
@@ -117,6 +141,10 @@ struct TermReader : public AttributeProvider {
   virtual void SampleTerms(
     uint64_t, absl::FunctionRef<void(std::span<const bytes_view>)>) const {}
 
+  virtual void SampleKeys(
+    uint64_t, uint64_t,
+    absl::FunctionRef<void(bytes_view, bytes_view, uint64_t)>) const {}
+
   // Returns true if the field has per-block score bounds persisted.
   virtual bool HasScoreBounds() const = 0;
 
@@ -124,6 +152,7 @@ struct TermReader : public AttributeProvider {
   virtual PostingsHandles Handles() const noexcept = 0;
 
   uint32_t key_width = 0;
+  bool single_valued = false;
 };
 
 }  // namespace irs

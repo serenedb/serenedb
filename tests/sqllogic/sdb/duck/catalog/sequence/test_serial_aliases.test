@@ -1,0 +1,37 @@
+show-column-names false
+control comparemode duckdb
+
+# description: serial2, serial4 and serial8 declare serial columns of the matching integer type
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+CREATE TABLE a(x serial2, y serial4, z serial8, v INTEGER)
+
+statement ok
+INSERT INTO a (v) VALUES (1), (2)
+
+query
+SELECT x, y, z, v FROM a ORDER BY v
+----
+1	1	1	1
+2	2	2	2
+
+query
+SELECT typeof(x), typeof(y), typeof(z) FROM a LIMIT 1
+----
+SMALLINT	INTEGER	BIGINT
+
+statement ok
+ALTER TABLE a ADD COLUMN w serial4
+
+query
+SELECT w FROM a ORDER BY v
+----
+1
+2
+
+statement error
+SELECT 1::serial4

@@ -1,0 +1,18 @@
+show-column-names false
+
+# description: An ordered insert from a parallel range fills whole row groups
+
+statement ok
+SET threads=16
+
+statement ok
+CREATE TABLE t AS SELECT range AS v FROM range(300000)
+
+# DuckDB's rowid follows the insert order; serened's is a position in its storage, numbered by segment in no fixed order, so each row's own rowid is checked
+query
+SELECT count(*), count(DISTINCT rowid) FROM t
+----
+300000	300000
+
+statement ok
+CREATE TABLE g AS SELECT generate_series AS v FROM generate_series(0, 299999)

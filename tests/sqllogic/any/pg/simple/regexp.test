@@ -305,6 +305,18 @@ id	regexp_match
 
 
 query
+SELECT id, regexp_instr(txt, pat) AS first_at, regexp_instr(txt, pat, 3, 1) AS from_third FROM regexp_match_rows ORDER BY id
+----
+id	first_at	from_third
+1	7	7
+2	5	5
+3	0	0
+4	NULL	NULL
+5	NULL	NULL
+6	1	0
+
+
+query
 SELECT id, regexp_match(txt, '(row)?[^c]*code (\d+)') FROM regexp_match_rows ORDER BY id
 ----
 id	regexp_match

@@ -1,0 +1,12 @@
+# description: Duplicate alias in USING
+
+statement ok
+CREATE TABLE t1 (c1 INT);
+
+# serened words this error as DuckDB does
+statement error
+SELECT c1
+FROM t1 AS same_alias JOIN t1 AS same_alias2 USING (c1),
+     t1 AS same_alias JOIN t1 AS same_alias2 USING (c1);
+----
+<REGEX>:.*(table name "same_alias" specified more than once|Ambiguous reference to table "same_alias").*

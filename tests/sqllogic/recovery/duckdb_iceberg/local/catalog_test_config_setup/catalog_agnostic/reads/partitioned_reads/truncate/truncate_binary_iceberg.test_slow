@@ -1,0 +1,72 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# Reset this small fixture for each test.
+
+statement ok
+DROP TABLE IF EXISTS my_datalake.default_${__DATABASE__}.truncate_partitioned_binary;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.truncate_partitioned_binary (
+    id INTEGER,
+    nested STRUCT(data BINARY),
+    label VARCHAR
+)
+PARTITIONED BY (truncate(2, nested.data)) WITH ('format-version' = '2');
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.truncate_partitioned_binary
+VALUES
+    (1,  {'data': from_hex('F09F90AFF09FA689F09F90B4')}, 'tiger_owl_horse'),
+    (2,  {'data': from_hex('F09F90AFF09FA689F09F90B8')}, 'tiger_owl_frog'),
+    (3,  {'data': from_hex('F09F90AFF09FA689F09FAABF')}, 'tiger_owl_goose'),
+    (4,  {'data': from_hex('E298ADE298ABE298A6EFB88E')}, 'happy_fun_times'),
+    (5, NULL,  'null_row');
+
+statement ok
+create view scan as select * from my_datalake.default_${__DATABASE__}.truncate_partitioned_binary;
+
+query
+select count(*) from scan;
+----
+5
+
+# unconstrained query reads all files
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+explain analyze select * from scan;
+----
+analyzed_plan	<REGEX>:.*Total Files Read: 3\s+.*
+
+query
+select count(*) from scan where nested.data >= from_hex('F0')::blob;
+----
+3
+
+query
+select count(*) from scan where nested.data >= 'ascii string'::blob;
+----
+4
+
+query
+explain analyze select * from scan where nested.data >= from_hex('F0')::blob;
+----
+analyzed_plan	<REGEX>:.*Total Files Read: 1\s+.*
+
+query
+explain analyze select * from scan where nested.data = from_hex('E298ADE298ABE298A6EFB88E')::BINARY;
+----
+analyzed_plan	<REGEX>:.*Total Files Read: 1\s+.*

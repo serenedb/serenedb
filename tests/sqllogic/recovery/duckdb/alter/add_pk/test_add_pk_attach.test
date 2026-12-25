@@ -1,0 +1,47 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test adding a PRIMARY KEY combined with ATTACH/DETACH.
+
+statement ok
+CREATE TABLE test (i INTEGER, j INTEGER)
+
+statement ok
+ALTER TABLE test ADD PRIMARY KEY (j)
+
+statement ok
+INSERT INTO test VALUES (1, 1)
+
+statement ok
+CREATE DATABASE memory;
+
+statement ok
+USE ${__DATABASE__}
+
+# DuckDB's test detaches its database file and attaches it again: a restart, after which our database is there again
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+statement ok
+USE ${__DATABASE__}
+
+statement error
+ALTER TABLE test ADD PRIMARY KEY (i)
+----
+<REGEX>:.*table "test" can have only one primary key.*
+
+
+# serened words the key violation as PostgreSQL does
+statement error
+INSERT INTO test VALUES (2, 1)
+----
+db error: ERROR: duplicate key value violates unique constraint "test_pkey"
+DETAIL: Key (j)=(1) already exists.

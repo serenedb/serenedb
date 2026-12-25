@@ -1,0 +1,33 @@
+show-column-names false
+
+# description: Duplicate table aliases
+
+statement ok
+create table t(i int);
+
+statement ok
+INSERT INTO t VALUES (42);
+
+# this works - since no column is referenced there is no ambiguity
+query
+SELECT COUNT(*) FROM t, t
+----
+1
+
+# this works - all columns can be uniquely identified - no ambiguity
+query
+SELECT * FROM (SELECT 42 x) t, (SELECT 84 y) t
+----
+42	84
+
+query
+SELECT t.x, t.y FROM (SELECT 42 x) t, (SELECT 84 y) t
+----
+42	84
+
+statement error does not have a column named
+SELECT t.z FROM (SELECT 42 x) t, (SELECT 84 y) t
+
+# this does not work - "t" is ambiguous
+statement error duplicate alias "t"
+SELECT t.i FROM t, t

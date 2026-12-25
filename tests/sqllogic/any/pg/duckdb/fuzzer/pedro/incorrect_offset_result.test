@@ -1,0 +1,16 @@
+# description: Issue #4575: OFFSET query with wrong results
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+CREATE TABLE t0 (c0 INT, c1 INT);
+
+statement ok
+INSERT INTO t0 (VALUES (1, 1),(2, 2),(3, 3));
+
+query
+SELECT c0 FROM t0 WHERE ((c0 + c1) = 2) OFFSET 10;
+----
+c0

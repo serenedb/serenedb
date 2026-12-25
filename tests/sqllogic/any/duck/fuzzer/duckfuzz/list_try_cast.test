@@ -1,0 +1,29 @@
+show-column-names false
+
+# description: list try cast
+
+statement ok
+create table integers(i INT[]);
+
+statement ok
+INSERT INTO integers VALUES ([42, 999, NULL, NULL, -42]);
+
+query
+SELECT TRY_CAST(i AS TIMESTAMP WITH TIME ZONE[]) FROM integers;
+----
+{NULL,NULL,NULL,NULL,NULL}
+
+statement ok
+create table strings(v VARCHAR[]);
+
+statement ok
+INSERT INTO strings VALUES (['42', NULL, '84', 'hello world', '100']);
+
+query
+SELECT TRY_CAST(v AS INTEGER[]) FROM strings;
+----
+{42,NULL,84,NULL,100}
+
+# Issue #10140 (used to crash)
+statement error No function matches the given name and argument types
+SELECT DISTINCT OPERATOR ( / ) + ARRAY [ ] :: INTERVAL SECONDS [ ] [ ] :: NCHAR ARRAY :: FLOAT ;

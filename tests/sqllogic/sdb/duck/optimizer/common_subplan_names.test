@@ -1,0 +1,21 @@
+show-column-names false
+control comparemode duckdb
+
+hash-threshold 1
+
+# description: Common subplans of the same size become CTEs in the order the plan reaches them, on every run
+
+statement ok
+CREATE TABLE t AS SELECT range AS a, range % 5 AS b FROM range(100)
+
+statement ok
+SET explain_output = PHYSICAL_ONLY;
+
+statement ok
+SET explain_output_format = 'CLI'
+
+# serened's plan is its own, with IRESEARCH_SCAN and its own estimates, so it hashes to another value, the same on every run
+query
+EXPLAIN SELECT (SELECT max(a) + (SELECT (SELECT max(a) + (SELECT (SELECT max(a) + (SELECT (SELECT max(a) + (SELECT (SELECT max(a) + (SELECT (SELECT max(a) + (SELECT (SELECT max(a) + (SELECT (SELECT max(a) + (SELECT 1) FROM t WHERE b = 0)) FROM t WHERE b = 1)) FROM t WHERE b = 2)) FROM t WHERE b = 3)) FROM t WHERE b = 4)) FROM t WHERE b = 0)) FROM t WHERE b = 1)) FROM t WHERE b = 2)
+----
+2 values hashing to 7db13da54ce8b89b4938f115c764057e

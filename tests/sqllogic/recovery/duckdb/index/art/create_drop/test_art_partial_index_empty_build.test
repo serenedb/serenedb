@@ -1,0 +1,41 @@
+show-column-names false
+control comparemode duckdb
+
+# description: A partial index whose predicate no row satisfies builds and is published.
+
+statement ok
+CREATE TABLE t (a INTEGER);
+
+# serened has no partial unique index on a table, as its CREATE INDEX docs say
+statement error
+CREATE UNIQUE INDEX empty_table ON t (a) WHERE a > 5;
+----
+db error: ERROR: partial unique indexes are not supported on a table
+
+
+statement ok
+INSERT INTO t VALUES (1), (2);
+
+# serened has no partial unique index on a table, as its CREATE INDEX docs say
+statement error
+CREATE UNIQUE INDEX below_range ON t (a) WHERE a > 5;
+----
+db error: ERROR: partial unique indexes are not supported on a table
+
+
+statement ok
+CREATE INDEX constant_false ON t (a) WHERE false;
+
+statement ok
+CREATE INDEX constant_null ON t (a) WHERE NULL;
+
+# serened refused the two unique indexes above
+query
+SELECT index_name FROM sdb_indexes() WHERE table_name = 't' ORDER BY index_name;
+----
+constant_false
+constant_null
+
+# serened refused the two unique indexes above, so nothing keeps 10 unique
+statement ok
+INSERT INTO t VALUES (10), (10);

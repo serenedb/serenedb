@@ -20,11 +20,9 @@
 
 #pragma once
 
-#include <absl/container/flat_hash_map.h>
-
 #include <cstdint>
-#include <duckdb/storage/statistics/base_statistics.hpp>
-#include <duckdb/storage/statistics/distinct_statistics.hpp>
+#include <iresearch/storage/statistics/base_statistics.hpp>
+#include <iresearch/storage/statistics/distinct_statistics.hpp>
 #include <memory>
 #include <span>
 #include <vector>
@@ -32,6 +30,8 @@
 #include "iresearch/formats/column/column_reader.hpp"
 #include "iresearch/formats/column/column_writer.hpp"
 #include "iresearch/formats/column/internal/gather_arms.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
 
 namespace duckdb {
 
@@ -53,8 +53,9 @@ class HotChunkStats final {
                      duckdb::DistinctStatistics& out);
 
  private:
-  absl::flat_hash_map<const void*, duckdb::BaseStatistics> _full;
-  absl::flat_hash_map<const void*, std::unique_ptr<duckdb::DistinctStatistics>>
+  containers::NodeHashMap<const void*, duckdb::BaseStatistics> _full;
+  containers::FlatHashMap<const void*,
+                          std::unique_ptr<duckdb::DistinctStatistics>>
     _full_distinct;
   duckdb::Vector _hashes{duckdb::LogicalType::HASH, nullptr};
 };
@@ -126,9 +127,16 @@ class HotColumnReader final : public ColumnReader {
   size_t ChunkOf(uint64_t row) const noexcept;
   void CopyRows(uint64_t row, duckdb::idx_t count, duckdb::Vector& out,
                 duckdb::idx_t out_offset, bool share_strings) const;
+  void AdoptDistinct(
+    std::unique_ptr<duckdb::DistinctStatistics> distinct) noexcept {
+    _owned_distinct = std::move(distinct);
+    _distinct = _owned_distinct.get();
+  }
 
+  std::vector<ColumnBlockMeta> _blocks;
   std::vector<WriteChunk> _chunks;
   std::vector<uint64_t> _starts;
+  std::unique_ptr<duckdb::DistinctStatistics> _owned_distinct;
 };
 
 }  // namespace irs

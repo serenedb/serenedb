@@ -1,0 +1,24 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Use row-group statistics for interval column comparisons
+
+statement ok
+CREATE DATABASE db WITH (ROW_GROUP_SIZE = 2048);
+
+statement ok
+USE db;
+
+statement ok
+CREATE TABLE interval_pairs AS
+SELECT (CASE range // 2048 WHEN 0 THEN 1 WHEN 1 THEN 1 ELSE 10 END) * INTERVAL '1 day' AS a,
+       (CASE range // 2048 WHEN 0 THEN 10 WHEN 1 THEN 10 ELSE 1 END) * INTERVAL '1 day' AS b
+FROM range(6144);
+
+statement ok
+CHECKPOINT;
+
+query
+SELECT count(*) FROM interval_pairs WHERE a > b;
+----
+2048

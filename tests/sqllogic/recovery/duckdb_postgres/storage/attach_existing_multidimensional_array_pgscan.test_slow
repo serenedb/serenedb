@@ -1,0 +1,88 @@
+control substitution on
+
+# description: Test querying multidimensional arrays that were previously defined
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pg_admin_${__DATABASE__} (TYPE POSTGRES);
+
+statement ok
+CALL postgres_execute('pg_admin_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__} TEMPLATE postgresscanner', use_transaction = false);
+
+statement ok
+DETACH pg_admin_${__DATABASE__};
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES)
+
+statement ok
+USE s;
+
+# PostgreSQL array text nests braces directly and quotes only the elements that need escaping.
+query
+SELECT * FROM many_multidimensional_arrays
+----
+i	s
+{{{1,2,3}},{{4,5,6}},{{7,8,9}}}	{{"hello world",abc},{"this is","an array"}}
+
+statement ok
+UPDATE many_multidimensional_arrays SET i=[[[1, 2]], [[4, 5]], [[7, 8]]]
+
+query
+SELECT * FROM many_multidimensional_arrays
+----
+i	s
+{{{1,2}},{{4,5}},{{7,8}}}	{{"hello world",abc},{"this is","an array"}}
+
+statement ok
+DELETE FROM many_multidimensional_arrays
+
+statement ok
+INSERT INTO many_multidimensional_arrays VALUES (
+        ARRAY[ARRAY[[1, 2, 3]], ARRAY[[4, 5, 6]], ARRAY[[7, 8, 9]]],
+        ARRAY[ARRAY['hello world', 'abc'], ARRAY['this is', 'an array']]);
+
+query
+SELECT * FROM many_multidimensional_arrays
+----
+i	s
+{{{1,2,3}},{{4,5,6}},{{7,8,9}}}	{{"hello world",abc},{"this is","an array"}}
+
+# Both binary scans expect one dimension for this column. The three-dimensional row fails binary decoding.
+statement error
+SELECT * FROM mixed_arrays
+----
+db error: ERROR: incorrect binary data format
+
+
+query
+SELECT * FROM postgres_query('s', 'SELECT * FROM mixed_arrays WHERE array_ndims(i) = 1')
+----
+i
+{1,2,3}
+
+statement error
+SELECT * FROM postgres_query('s', 'SELECT * FROM mixed_arrays')
+----
+db error: ERROR: incorrect binary data format
+
+
+# SereneDB has no pg_array_as_varchar. Cast on PostgreSQL so both scan paths can read every dimension as text.
+statement ok
+CALL postgres_execute('s', 'CREATE VIEW mixed_as_text AS SELECT i::text AS i FROM mixed_arrays')
+
+statement ok
+CALL pg_clear_cache();
+
+query
+SELECT * FROM mixed_as_text ORDER BY i
+----
+i
+{1,2,3}
+{{{1,2,3}},{{4,5,6}},{{7,8,9}}}
+
+query
+SELECT * FROM postgres_query('s', 'SELECT array_ndims(i) AS dims, i::text AS i FROM mixed_arrays') ORDER BY dims
+----
+dims	i
+1	{1,2,3}
+3	{{{1,2,3}},{{4,5,6}},{{7,8,9}}}

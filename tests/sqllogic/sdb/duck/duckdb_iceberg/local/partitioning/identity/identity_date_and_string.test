@@ -1,0 +1,31 @@
+control substitution on
+
+# The metadata records paths under data/persistent. Resolve them relative to the table in TEST_RESOURCES.
+
+# This partition spec has evolved over time to add a second partition field
+# First partitioned on 'event_date', adding:
+# - 2024-01-02	67890	purchase
+# - 2024-01-01	12345	click
+
+# Then partitioned extra on 'event_type', adding:
+# - 2024-01-03	13579	view
+# - 2024-01-03	24680	click
+# - 2024-01-04	97531	purchase
+# - 2024-01-04	86420	view
+
+query
+select * from ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/hive_partitioned_table', allow_moved_paths = true) order by all;
+----
+event_date	user_id	event_type
+2024-01-01	12345	click
+2024-01-02	67890	purchase
+2024-01-03	13579	view
+2024-01-03	24680	click
+2024-01-04	86420	view
+2024-01-04	97531	purchase
+
+query
+select user_id from ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/hive_partitioned_table', allow_moved_paths = true) WHERE event_date = '2024-01-02';
+----
+user_id
+67890

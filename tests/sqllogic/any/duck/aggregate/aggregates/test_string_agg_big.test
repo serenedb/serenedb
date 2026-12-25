@@ -1,0 +1,23 @@
+show-column-names false
+
+hash-threshold 2
+
+# description: STRING_AGG big
+
+statement ok
+CREATE TABLE strings AS SELECT c::VARCHAR g, (c*10+e)::VARCHAR x FROM range(0, 100, 1) t1(c), range(0, 100, 1) t2(e);
+
+query
+SELECT COUNT(*) FROM (SELECT g, STRING_AGG(x,',') FROM strings GROUP BY g) t1
+----
+100
+
+query
+SELECT g, STRING_AGG(x ORDER BY x DESC) FROM strings GROUP BY g ORDER BY 1, 2
+----
+200 values hashing to d9069f92649cccb595d30934b2c25cbc
+
+query
+SELECT g, STRING_AGG(x,',' ORDER BY x DESC) FROM strings GROUP BY g ORDER BY 1, 2
+----
+200 values hashing to d9069f92649cccb595d30934b2c25cbc

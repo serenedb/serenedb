@@ -1,0 +1,48 @@
+show-column-names false
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+query
+select $$[\"abc\", def, ghi]$$::VARCHAR[] a, a::VARCHAR::VARCHAR[] b, a == b
+----
+{"\\"abc\\"",def,ghi}	{"\\"abc\\"",def,ghi}	t
+
+control substitution on
+
+# HEADER, which DuckDB's COPY writes unasked: serened's COPY writes a CSV header only when asked, as PostgreSQL's does
+statement ok
+COPY (select $$[\"abc\", def, ghi]$$::VARCHAR[] a) TO '${__TEST_DIR__}/copy_test.csv' (FORMAT CSV, HEADER);
+
+# serened's COPY writes a list in PostgreSQL's array format, which casts back to the same list
+query
+select a, a::VARCHAR[] from read_csv('${__TEST_DIR__}/copy_test.csv') t(a);
+----
+{"\\"abc\\"",def,ghi}	{"\\"abc\\"",def,ghi}
+
+# Leading and trailing whitespace preservation
+control substitution off
+
+query
+select $$["  \"abc\"  ", def, ghi]$$::VARCHAR[] a, a::VARCHAR::VARCHAR[] b, a == b
+----
+{"  \\"abc\\"  ",def,ghi}	{"  \\"abc\\"  ",def,ghi}	t
+
+# Escaping backslashes
+query
+select $$[\  \\abc\\ \ , def, ghi]$$::VARCHAR[] a, a::VARCHAR::VARCHAR[] b, a == b
+----
+{"\\\\  \\\\\\\\abc\\\\\\\\ \\\\",def,ghi}	{"\\\\  \\\\\\\\abc\\\\\\\\ \\\\",def,ghi}	t
+
+# Escaping backslashes
+query
+select $$["\  \\abc\\ \ ", def, ghi]$$::VARCHAR[] a, a::VARCHAR::VARCHAR[] b, a == b
+----
+{"  \\\\abc\\\\  ",def,ghi}	{"  \\\\abc\\\\  ",def,ghi}	t
+
+# Escaping '{' and '}'
+query
+select $$[{}]$$::VARCHAR[] a, a::VARCHAR::VARCHAR[] b, a == b
+----
+{"{}"}	{"{}"}	t

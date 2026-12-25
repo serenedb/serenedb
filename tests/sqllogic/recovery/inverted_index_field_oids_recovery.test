@@ -1,0 +1,100 @@
+control substitution on
+
+
+statement ok
+CREATE TABLE ifo_rows (id INT, a TEXT, b TEXT, c TEXT, d TEXT, e TEXT, f TEXT, g TEXT) WITH (compaction_interval = 0);
+
+
+statement ok
+CREATE TABLE ifo_empty (id INT, a TEXT, b TEXT, c TEXT, d TEXT, e TEXT, f TEXT, g TEXT) WITH (compaction_interval = 0);
+
+
+statement ok
+CHECKPOINT;
+
+
+statement ok
+CREATE INDEX ifo_rows_first ON ifo_rows USING inverted (a, b, c, d, e, f);
+
+
+statement ok
+INSERT INTO ifo_rows VALUES (1, 'apple', 'banana', 'cherry', 'date', 'elder', 'fig', 'grape');
+
+
+statement ok
+VACUUM (FLUSH_TABLE) ifo_rows;
+
+
+statement ok
+SET sdb_faults = 'crash_on_packet';
+
+
+statement error connection closed
+SELECT 1;
+
+
+connection after_crash
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+CREATE INDEX ifo_rows_second ON ifo_rows USING inverted (g);
+
+
+connection after_crash
+query
+SELECT id FROM ifo_rows WHERE g @@ 'grape' AND f @@ 'fig';
+----
+id
+1
+
+
+connection after_crash
+query
+SELECT count(*) AS n FROM ifo_rows WHERE g @@ 'apple' OR g @@ 'banana' OR g @@ 'cherry' OR g @@ 'date' OR g @@ 'elder' OR g @@ 'fig' OR a @@ 'grape' OR b @@ 'grape' OR c @@ 'grape' OR d @@ 'grape' OR e @@ 'grape' OR f @@ 'grape';
+----
+n
+0
+
+
+connection after_crash
+statement ok
+CHECKPOINT;
+
+
+connection after_crash
+statement ok
+CREATE INDEX ifo_empty_first ON ifo_empty USING inverted (a, b, c, d, e, f);
+
+
+connection after_crash
+statement ok
+SET sdb_faults = 'crash_on_packet';
+
+
+connection after_crash
+statement error connection closed
+SELECT 1;
+
+
+connection after_second_crash
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+CREATE INDEX ifo_empty_second ON ifo_empty USING inverted (g);
+
+
+connection after_second_crash
+statement ok
+INSERT INTO ifo_empty VALUES (1, 'apple', 'banana', 'cherry', 'date', 'elder', 'fig', 'grape');
+
+
+connection after_second_crash
+query
+SELECT id FROM ifo_empty WHERE g @@ 'grape' AND f @@ 'fig';
+----
+id
+1
+
+
+connection after_second_crash
+query
+SELECT count(*) AS n FROM ifo_empty WHERE g @@ 'apple' OR g @@ 'banana' OR g @@ 'cherry' OR g @@ 'date' OR g @@ 'elder' OR g @@ 'fig' OR a @@ 'grape' OR b @@ 'grape' OR c @@ 'grape' OR d @@ 'grape' OR e @@ 'grape' OR f @@ 'grape';
+----
+n
+0

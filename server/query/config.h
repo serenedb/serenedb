@@ -23,16 +23,15 @@
 #include <absl/algorithm/container.h>
 
 #include <atomic>
-#include <duckdb/common/enums/set_scope.hpp>
-#include <duckdb/common/types/value.hpp>
-#include <duckdb/main/setting_info.hpp>
-#include <duckdb/parser/parsed_data/transaction_info.hpp>
-#include <duckdb/transaction/meta_transaction.hpp>
+#include <iresearch/common/enums/set_scope.hpp>
+#include <iresearch/common/types/value.hpp>
+#include <iresearch/main/setting_info.hpp>
+#include <iresearch/parser/parsed_data/transaction_info.hpp>
+#include <iresearch/transaction/meta_transaction.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/node_hash_map.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <magic_enum/magic_enum.hpp>
-#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -45,54 +44,55 @@ struct DBConfig;
 }  // namespace duckdb
 namespace sdb {
 
-enum class ByteaOutput : uint8_t {
-  Hex,
-  Escape,
+enum class PasswordEncryption : uint8_t {
+  Md5,
+  ScramSha256,
+};
+
+enum class Rendering : uint8_t {
+  Postgres,
+  Duckdb,
 };
 
 using IsolationLevel = duckdb::TransactionIsolationLevel;
 
-uint32_t GetIntSetting(duckdb::ClientContext& context, std::string_view name);
+struct CreateroleSelfGrant {
+  bool inherit = false;
+  bool set = false;
+};
 
-int64_t GetSignedIntSetting(duckdb::ClientContext& context,
-                            std::string_view name);
-
-double GetDoubleSetting(duckdb::ClientContext& context, std::string_view name);
-
-bool GetBoolSetting(duckdb::ClientContext& context, std::string_view name);
-
-uint32_t GetEnumSetting(duckdb::ClientContext& context, std::string_view name,
-                        std::span<const std::string_view> options);
+CreateroleSelfGrant GetCreateroleSelfGrant(duckdb::ClientContext& context);
 
 duckdb::Value GetGlobalSetting(const duckdb::DBConfig& config,
                                std::string_view name);
 
+using SetVariableCallback = void (*)(duckdb::ClientContext& context,
+                                     duckdb::SetScope scope,
+                                     duckdb::Value& parameter);
+using ResetVariableCallback = void (*)(duckdb::ClientContext& context,
+                                       duckdb::SetScope scope);
+
 struct VariableDescription {
+  duckdb::SettingAccess access;
   duckdb::LogicalTypeId type;
   std::string_view description;
-  duckdb::Value (*default_value)() = nullptr;  // called at registration time
-  duckdb::set_option_callback_t set_callback = nullptr;
-  duckdb::reset_option_callback_t reset_callback = nullptr;
+  duckdb::Value (*default_value)() = nullptr;
+  SetVariableCallback set_callback = nullptr;
+  ResetVariableCallback reset_callback = nullptr;
   duckdb::SetScope scope = duckdb::SetScope::AUTOMATIC;
   bool rebind = false;
-  bool no_reset_all = false;
 };
+
+const VariableDescription* FindVariable(std::string_view name);
 
 std::string_view GetOriginalName(std::string_view name);
 
 int64_t ParseDurationMillis(std::string_view name, std::string_view text,
                             double unitless_ms);
 
-bool IsUnchangeableSetting(std::string_view name);
-
 bool IsNonTransactionalSetting(std::string_view name);
 
-void RequireSuperuserToSetGlobal(duckdb::ClientContext& ctx,
-                                 std::string_view name);
-
 namespace connector {
-
-void RegisterConfigVariables(duckdb::DBConfig& config);
 
 duckdb::Value ValidateSetting(duckdb::ClientContext& context,
                               std::string_view name,
@@ -119,26 +119,13 @@ namespace magic_enum {
 
 template<>
 [[maybe_unused]] constexpr customize::customize_t
-customize::enum_name<sdb::IsolationLevel>(sdb::IsolationLevel value) noexcept {
+customize::enum_name<sdb::PasswordEncryption>(
+  sdb::PasswordEncryption value) noexcept {
   switch (value) {
-    case sdb::IsolationLevel::READ_COMMITTED:
-      return "read committed";
-    case sdb::IsolationLevel::REPEATABLE_READ:
-      return "repeatable read";
-    default:
-      break;
-  }
-  return default_tag;
-}
-
-template<>
-[[maybe_unused]] constexpr customize::customize_t
-customize::enum_name<sdb::ByteaOutput>(sdb::ByteaOutput value) noexcept {
-  switch (value) {
-    case sdb::ByteaOutput::Hex:
-      return "hex";
-    case sdb::ByteaOutput::Escape:
-      return "escape";
+    case sdb::PasswordEncryption::Md5:
+      return "md5";
+    case sdb::PasswordEncryption::ScramSha256:
+      return "scram-sha-256";
   }
   return default_tag;
 }

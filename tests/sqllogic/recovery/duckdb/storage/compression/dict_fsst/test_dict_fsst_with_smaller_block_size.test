@@ -1,0 +1,34 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test storage with dictionary compression and a smaller block size.
+
+statement ok
+CREATE DATABASE db WITH (BLOCK_SIZE = 16384);
+
+statement ok
+CREATE TABLE db.t AS FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/rabo-anon.csv.gz', strict_mode=FALSE);
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT COUNT("XXX XXX/XXX") FROM db.t WHERE "XXX XXX/XXX" IS NOT NULL;
+----
+3767
+
+query
+SELECT COUNT(*) FROM db.t WHERE "XXX XXX/XXX" IS NULL;
+----
+5460
+
+statement ok
+SELECT * FROM db.t;

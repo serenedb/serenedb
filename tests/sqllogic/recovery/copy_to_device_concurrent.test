@@ -1,0 +1,31 @@
+statement ok
+SET sdb_faults = 'copy_file_opened';
+
+
+connection holder
+statement async ok
+COPY (SELECT range AS a FROM range(1000)) TO '/dev/zero' (FORMAT csv);
+
+
+connection default
+statement ok retry 40 backoff 250ms
+SET sdb_faults = '-copy_file_opened:parked';
+
+
+connection other
+statement count 1000
+COPY (SELECT range AS a FROM range(1000)) TO '/dev/zero' (FORMAT csv);
+
+
+connection default
+statement ok
+SET sdb_faults = 'copy_file_opened:release';
+
+
+connection holder
+wait
+
+
+connection default
+statement ok
+RESET sdb_faults;

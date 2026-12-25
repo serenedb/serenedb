@@ -1,0 +1,47 @@
+show-column-names false
+
+control substitution on
+
+# description: read_avro reads a file whose root schema is a union of null and a record as the record's columns, with every column NULL for a null record, also when a filter decodes some columns first
+
+query rowsort
+SELECT column_name, column_type FROM (DESCRIBE FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/root_union.avro'))
+----
+a	BIGINT
+b	VARCHAR
+c	DOUBLE
+
+query rowsort
+SELECT * FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/root_union.avro')
+----
+1	x	1.5
+3	z	3.5
+NULL	NULL	NULL
+NULL	NULL	NULL
+NULL	y	2.5
+
+query rowsort
+SELECT a, b FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/root_union.avro') WHERE a IS NULL
+----
+NULL	NULL
+NULL	NULL
+NULL	y
+
+query rowsort
+SELECT b, c FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/root_union.avro') WHERE c > 2
+----
+y	2.5
+z	3.5
+
+# A top-N with NULLS FIRST filters its sort column so that NULLs pass: the null records reach the decode of the other columns
+query
+SELECT a, b FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/root_union.avro') ORDER BY a NULLS FIRST, b NULLS FIRST LIMIT 3
+----
+NULL	NULL
+NULL	NULL
+NULL	y
+
+query
+SELECT count(*) FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/root_union.avro')
+----
+5

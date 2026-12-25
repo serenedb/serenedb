@@ -27,6 +27,7 @@
 #include <iresearch/analysis/geo_tokenizer.hpp>
 #include <iresearch/analysis/token_batch.hpp>
 #include <iresearch/analysis/token_sinks.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/search/filters/geo_filter.hpp>
 #include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/geo/coding.hpp>
@@ -49,8 +50,11 @@ namespace irs::tests {
 
 template<typename Owner>
 inline irs::analysis::Tokenizer::ptr MakeAnalyzer(
-  typename Owner::Options opts) {
-  return Owner::Make(std::move(opts));
+  typename Owner::Options opts,
+  duckdb::LogicalTypeId input = duckdb::LogicalTypeId::VARCHAR) {
+  return Owner::Make(
+    opts,
+    {.input = input, .cache = irs::Runtime::Get().Db().GetSharedObjectCache()});
 }
 
 }  // namespace irs::tests
@@ -144,7 +148,6 @@ std::optional<std::vector<std::string>> FillGeoTermsWKB(
   irs::analysis::GeoTokenizer& a, irs::bytes_view wkb,
   irs::TokenLayout layout = irs::TokenLayout::TermsPos,
   irs::bstring* store_out = nullptr) {
-  a.SetWkbInput(true);
   const std::string_view raw{reinterpret_cast<const char*>(wkb.data()),
                              wkb.size()};
   auto& tokens = dynamic_cast<irs::analysis::Tokenizer&>(a);
@@ -155,7 +158,6 @@ std::optional<std::vector<std::string>> FillGeoTermsWKB(
         {layout});
     },
     store_out);
-  a.SetWkbInput(false);
   return out;
 }
 
@@ -635,7 +637,7 @@ TEST(GeoJsonTokenizerSourceTest, tokenizeLatLngRect) {
   })");
 
   irs::geo::ShapeContainer shape;
-  json::ParseRegion(json.value(), shape);
+  irs::tests::ParseRegion(json.value(), shape);
   ASSERT_EQ(irs::geo::ShapeContainer::Type::S2Polygon, shape.type());
 
   {
@@ -752,7 +754,7 @@ TEST(GeoJsonTokenizerSourceTest, tokenizePolygon) {
   })");
 
   irs::geo::ShapeContainer shape;
-  json::ParseRegion(json.value(), shape);
+  irs::tests::ParseRegion(json.value(), shape);
   ASSERT_EQ(irs::geo::ShapeContainer::Type::S2Polygon, shape.type());
 
   {
@@ -871,7 +873,7 @@ TEST(GeoJsonTokenizerSourceTest, tokenizeLineString) {
   })");
 
   irs::geo::ShapeContainer shape;
-  json::ParseRegion(json.value(), shape);
+  irs::tests::ParseRegion(json.value(), shape);
   ASSERT_EQ(irs::geo::ShapeContainer::Type::S2Polyline, shape.type());
 
   {
@@ -1000,7 +1002,7 @@ TEST(GeoJsonTokenizerSourceTest, tokenizeMultiPolygon) {
   })");
 
   irs::geo::ShapeContainer shape;
-  json::ParseRegion(json.value(), shape);
+  irs::tests::ParseRegion(json.value(), shape);
   ASSERT_EQ(irs::geo::ShapeContainer::Type::S2Polygon, shape.type());
 
   {
@@ -1055,7 +1057,7 @@ TEST(GeoJsonTokenizerSourceTest, tokenizeMultiPoint) {
   })");
 
   irs::geo::ShapeContainer shape;
-  json::ParseRegion(json.value(), shape);
+  irs::tests::ParseRegion(json.value(), shape);
   ASSERT_EQ(irs::geo::ShapeContainer::Type::S2Multipoint, shape.type());
 
   {
@@ -1216,7 +1218,7 @@ TEST(GeoJsonTokenizerSourceTest, tokenizeMultiPolyLine) {
   })");
 
   irs::geo::ShapeContainer shape;
-  json::ParseRegion(json.value(), shape);
+  irs::tests::ParseRegion(json.value(), shape);
   ASSERT_EQ(ShapeContainer::Type::S2Multipolyline, shape.type());
 
   {
@@ -1299,7 +1301,7 @@ TEST(GeoJsonTokenizerSourceTest, tokenizePoint) {
   })");
 
   ShapeContainer shape;
-  json::ParseRegion(json.value(), shape);
+  irs::tests::ParseRegion(json.value(), shape);
   ASSERT_EQ(ShapeContainer::Type::S2Point, shape.type());
 
   {
@@ -1655,23 +1657,6 @@ TEST(GeoJsonTokenizerSourceTest, invalidGeoJson) {
   }
 }
 
-TEST(GeoJsonTokenizerSourceTest, unbindResetsWkbInput) {
-  constexpr std::string_view kPoint =
-    R"({"type":"Point","coordinates":[37.6156,55.7522]})";
-
-  GeoJsonTokenizer::Options opts;
-  auto tokenizer = tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(opts);
-  auto& a = irs::analysis::GeoTokenizer::Cast(*tokenizer);
-
-  ASSERT_TRUE(FillGeoTerms(*tokenizer, kPoint).has_value());
-
-  a.SetWkbInput(true);
-  ASSERT_FALSE(FillGeoTerms(*tokenizer, kPoint).has_value());
-
-  tokenizer->Unbind();
-  ASSERT_TRUE(FillGeoTerms(*tokenizer, kPoint).has_value());
-}
-
 TEST(GeoJsonTokenizerSourceTest, prepareQuery) {
   {
     GeoJsonTokenizer::Options opts;
@@ -1867,7 +1852,8 @@ TEST(GeoJsonTokenizerShapeTest, tokenizePoint) {
   GeoJsonTokenizer::Options opts;
   opts.type = GeoJsonTokenizer::Type::Point;
   opts.coding = GeoJsonTokenizer::Coding::S2Point;
-  auto a = tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(opts);
+  auto a = tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(
+    opts, duckdb::LogicalTypeId::GEOMETRY);
   ASSERT_NE(nullptr, a);
   auto* geo = dynamic_cast<GeoJsonTokenizer*>(a.get());
   ASSERT_NE(nullptr, geo);
@@ -1888,7 +1874,8 @@ TEST(GeoJsonTokenizerShapeTest, tokenizePolygon) {
   GeoJsonTokenizer::Options opts;
   opts.type = GeoJsonTokenizer::Type::Shape;
   opts.coding = GeoJsonTokenizer::Coding::S2Point;
-  auto a = tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(opts);
+  auto a = tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(
+    opts, duckdb::LogicalTypeId::GEOMETRY);
   ASSERT_NE(nullptr, a);
   auto* geo = dynamic_cast<GeoJsonTokenizer*>(a.get());
   ASSERT_NE(nullptr, geo);
@@ -1916,7 +1903,8 @@ TEST(GeoJsonTokenizerShapeTest, rejectsShapeVsTypeMismatch) {
   GeoJsonTokenizer::Options opts;
   opts.type = GeoJsonTokenizer::Type::Point;
   opts.coding = GeoJsonTokenizer::Coding::S2Point;
-  auto a = tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(opts);
+  auto a = tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(
+    opts, duckdb::LogicalTypeId::GEOMETRY);
   auto* geo = dynamic_cast<GeoJsonTokenizer*>(a.get());
   ASSERT_NE(nullptr, geo);
 
@@ -1990,7 +1978,7 @@ TEST(GeoJsonTokenizerShapeTest, storedShapeDecodesToTheParsedShape) {
 
 TEST(GeoPointTokenizerShapeTest, tokenizePoint) {
   GeoPointTokenizer::Options opts;
-  GeoPointTokenizer a{opts};
+  GeoPointTokenizer a{opts, true};
 
   WkbBuilder b;
   b.Header(1).PutXY(6.5, 50.3);
@@ -2006,7 +1994,7 @@ TEST(GeoPointTokenizerShapeTest, tokenizePoint) {
 
 TEST(GeoPointTokenizerShapeTest, rejectsNonPoint) {
   GeoPointTokenizer::Options opts;
-  GeoPointTokenizer a{opts};
+  GeoPointTokenizer a{opts, true};
 
   WkbBuilder b;
   b.Header(3)

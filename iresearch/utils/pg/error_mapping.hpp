@@ -20,8 +20,8 @@
 
 #pragma once
 
-#include <duckdb/common/error_data.hpp>
 #include <exception>
+#include <iresearch/common/error_data.hpp>
 #include <source_location>
 #include <string_view>
 

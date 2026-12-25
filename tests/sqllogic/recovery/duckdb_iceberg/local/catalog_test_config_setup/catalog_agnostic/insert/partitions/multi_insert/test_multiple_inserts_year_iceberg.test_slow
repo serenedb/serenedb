@@ -1,0 +1,86 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+statement ok
+create schema if not exists my_datalake.default_${__DATABASE__};
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.test_multi_insert_year;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.test_multi_insert_year (id int, ts TIMESTAMP)
+PARTITIONED BY (year(ts));
+
+# First insert: data from 2020
+statement ok
+insert into my_datalake.default_${__DATABASE__}.test_multi_insert_year
+select range, make_timestamp(2020, (range % 12) + 1, 15, 12, 0, 0)
+from range(20);
+
+query
+select count(*) from my_datalake.default_${__DATABASE__}.test_multi_insert_year;
+----
+20
+
+# Second insert: data from 2021
+statement ok
+insert into my_datalake.default_${__DATABASE__}.test_multi_insert_year
+select 100 + range, make_timestamp(2021, (range % 12) + 1, 15, 12, 0, 0)
+from range(20);
+
+query
+select count(*) from my_datalake.default_${__DATABASE__}.test_multi_insert_year;
+----
+40
+
+# Third insert: data from 2022
+statement ok
+insert into my_datalake.default_${__DATABASE__}.test_multi_insert_year
+select 200 + range, make_timestamp(2022, (range % 12) + 1, 15, 12, 0, 0)
+from range(20);
+
+query
+select count(*) from my_datalake.default_${__DATABASE__}.test_multi_insert_year;
+----
+60
+
+# Fourth insert: data spanning multiple years (2020-2022)
+statement ok
+insert into my_datalake.default_${__DATABASE__}.test_multi_insert_year
+select 300 + range, make_timestamp(2020 + (range % 3), 6, 15, 12, 0, 0)
+from range(15);
+
+query
+select count(*) from my_datalake.default_${__DATABASE__}.test_multi_insert_year;
+----
+75
+
+# Verify correctness
+statement ok
+create table local_multi_year as
+select range as id, make_timestamp(2020, (range % 12) + 1, 15, 12, 0, 0) as ts from range(20)
+union all
+select 100 + range, make_timestamp(2021, (range % 12) + 1, 15, 12, 0, 0) from range(20)
+union all
+select 200 + range, make_timestamp(2022, (range % 12) + 1, 15, 12, 0, 0) from range(20)
+union all
+select 300 + range, make_timestamp(2020 + (range % 3), 6, 15, 12, 0, 0) from range(15);
+
+query nosort expected_result
+select * from local_multi_year order by id;
+----
+
+query nosort expected_result
+select * from my_datalake.default_${__DATABASE__}.test_multi_insert_year order by id;
+----

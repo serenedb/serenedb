@@ -22,6 +22,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <memory>
 #include <utility>
 
 #include "iresearch/search/detail/bitset_build.hpp"
@@ -40,35 +41,28 @@ class BooleanBitset : public Root {
 
   uint32_t Run(doc_id_t min, doc_id_t max, doc_id_t* IRS_RESTRICT out) final {
     constexpr auto kBits = detail::BitsetStorage::kBits;
-    constexpr auto kMin = detail::BitsetStorage::kMin;
     const auto* const words = _set.Words();
     const uint64_t total = uint64_t{_set.WordCount()} * kBits;
-    const uint64_t lo = min - kMin;
-    const uint64_t hi =
-      std::min<uint64_t>(doc_limits::eof(max) ? total : max - kMin, total);
+    const uint32_t lo = min;
+    const uint64_t hi = std::min<uint64_t>(
+      doc_limits::eof(max) ? total : static_cast<uint32_t>(max), total);
     if (lo >= hi) {
       return 0;
     }
-    auto w = static_cast<uint32_t>(lo / kBits);
-    auto word = words[w] & (~uint64_t{0} << (lo % kBits));
-    const auto last = static_cast<uint32_t>((hi - 1) / kBits);
-    uint32_t n = 0;
-    for (;; word = words[++w]) {
-      if (w == last) [[unlikely]] {
-        if (const auto tail = hi % kBits; tail != 0) {
-          word &= (uint64_t{1} << tail) - 1;
-        }
-        if (word != 0) {
-          n = static_cast<uint32_t>(
-            MaterializeWord(kMin + w * kBits, word, out + n) - out);
-        }
-        return n;
-      }
-      if (word != 0) {
-        n = static_cast<uint32_t>(
-          MaterializeWord(kMin + w * kBits, word, out + n) - out);
-      }
+    const uint32_t first = lo / kBits;
+    const uint32_t last = (hi - 1) / kBits;
+    if (lo % kBits == 0 && hi % kBits == 0) {
+      return MaterializeRange(lo, words + first, last - first + 1, out) - out;
     }
+    const auto head = words[first] & HeadMask(lo);
+    if (first == last) {
+      return MaterializeWord(first * kBits, head & TailMask(hi), out) - out;
+    }
+    auto* end = MaterializeWord(first * kBits, head, out);
+    end = MaterializeRange((first + 1) * kBits, words + first + 1,
+                           last - first - 1, end);
+    end = MaterializeWord(last * kBits, words[last] & TailMask(hi), end);
+    return end - out;
   }
 
  private:
@@ -84,12 +78,14 @@ template<>
 inline constexpr FoldEmit kFoldEmit<docs::Root::ptr>{0.0, 1.0, true};
 
 template<>
-inline docs::Root::ptr MakeBitsetNode<docs::Root::ptr>(BitsetBuckets&& buckets,
-                                                       const IndexInput& doc,
-                                                       doc_id_t docs_count,
-                                                       TableFilter*) {
-  return memory::make_managed<docs::BooleanBitset>(
-    BuildBitset(buckets, doc, docs_count));
-}
+struct BitsetNode<docs::Root::ptr> {
+  template<typename P>
+  static docs::Root::ptr Make(BitsetBuckets&& buckets,
+                              const duckdb::InputFile* doc, doc_id_t docs_count,
+                              TableFilter*) {
+    return std::make_unique<docs::BooleanBitset>(
+      BuildBitset<P>(buckets, doc, docs_count));
+  }
+};
 
 }  // namespace irs::detail

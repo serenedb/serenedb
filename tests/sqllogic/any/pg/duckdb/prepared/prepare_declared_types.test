@@ -1,0 +1,28 @@
+# description: PREPARE with declared parameter types
+
+statement ok
+PREPARE p1(INTEGER) AS SELECT $1 + 1 AS r
+
+statement ok
+PREPARE p3(INTEGER, VARCHAR) AS SELECT $1 AS r
+
+statement ok
+PREPARE p4(INTEGER) AS SELECT $1 AS a, $2::VARCHAR AS b
+
+statement ok
+PREPARE p6(VARCHAR) AS SELECT $1 || '!'
+
+statement ok
+CREATE TABLE t (a INTEGER, b VARCHAR)
+
+statement ok
+PREPARE ins(INTEGER, VARCHAR) AS INSERT INTO t VALUES ($1, $2)
+
+statement ok
+EXECUTE ins('2', 3)
+
+query
+SELECT a, b FROM t
+----
+a	b
+2	3

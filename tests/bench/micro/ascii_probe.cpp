@@ -24,15 +24,14 @@
 // non-ASCII value; `probe_every` arms probe every value regardless (the work
 // per-value probing performs inside a fill on mixed data).
 //
-//   taskset -c N ./serenedb-bench-micro ascii_probe --benchmark_min_time=0.3s \
+//   taskset -c N ./serenedb bench-micro ascii_probe --benchmark_min_time=0.3s \
 //     --benchmark_repetitions=12 --benchmark_report_aggregates_only=true
 
 #include <benchmark/benchmark.h>
-#include <simdutf.h>
 
 #include <cstdint>
-#include <duckdb/common/types/string_type.hpp>
-#include <iresearch/analysis/text/classify/block_masks.hpp>
+#include <iresearch/common/types/string_type.hpp>
+#include <iresearch/utils/utf8_utils.hpp>
 #include <random>
 #include <span>
 #include <string>
@@ -70,16 +69,9 @@ Corpus MakeCorpus(size_t len, ptrdiff_t unicode_at) {
   return c;
 }
 
-IRS_FORCE_INLINE bool IsAsciiValue(const duckdb::string_t& v) noexcept {
-  const auto size = static_cast<uint32_t>(v.GetSize());
-  const char* data = v.GetData();
-  return size <= 16 ? irs::analysis::classify::IsAsciiShort(data, size)
-                    : simdutf::validate_ascii(data, size);
-}
-
 bool AllAscii(std::span<const duckdb::string_t> values) noexcept {
   for (const auto& v : values) {
-    if (!IsAsciiValue(v)) {
+    if (!irs::utf8_utils::IsAscii(v.GetData(), v.GetSize())) {
       return false;
     }
   }
@@ -89,7 +81,7 @@ bool AllAscii(std::span<const duckdb::string_t> values) noexcept {
 size_t ProbeEvery(std::span<const duckdb::string_t> values) noexcept {
   size_t ascii = 0;
   for (const auto& v : values) {
-    ascii += IsAsciiValue(v);
+    ascii += irs::utf8_utils::IsAscii(v.GetData(), v.GetSize());
   }
   return ascii;
 }

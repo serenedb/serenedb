@@ -22,15 +22,14 @@
 
 #include <absl/base/internal/endian.h>
 
-#include <duckdb/common/types/value.hpp>
-#include <duckdb/common/vector/flat_vector.hpp>
-#include <duckdb/common/vector/list_vector.hpp>
-#include <duckdb/common/vector/string_vector.hpp>
-#include <duckdb/execution/expression_executor.hpp>
-#include <duckdb/execution/expression_executor_state.hpp>
-#include <duckdb/function/function_set.hpp>
-#include <duckdb/function/scalar_function.hpp>
-#include <duckdb/planner/expression/bound_function_expression.hpp>
+#include <iresearch/common/types/value.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
+#include <iresearch/common/vector/list_vector.hpp>
+#include <iresearch/common/vector/string_vector.hpp>
+#include <iresearch/execution/expression_executor_state.hpp>
+#include <iresearch/function/function_set.hpp>
+#include <iresearch/function/scalar_function.hpp>
+#include <iresearch/planner/expression/bound_function_expression.hpp>
 #include <iresearch/utils/minhash_utils.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -46,8 +45,8 @@ constexpr uint64_t kHashSeed = 0xdeadbeef;
 struct MinHashBindData final : public duckdb::FunctionData {
   uint32_t num_hashes = 1;
 
-  duckdb::unique_ptr<duckdb::FunctionData> Copy() const final {
-    return duckdb::make_uniq<MinHashBindData>(*this);
+  std::unique_ptr<duckdb::FunctionData> Copy() const final {
+    return std::make_unique<MinHashBindData>(*this);
   }
   bool Equals(const duckdb::FunctionData& other) const final {
     return num_hashes == other.Cast<MinHashBindData>().num_hashes;
@@ -60,15 +59,14 @@ struct MinHashLocalState final : public duckdb::FunctionLocalState {
   irs::MinHash sketch;
 };
 
-duckdb::unique_ptr<duckdb::FunctionData> MinHashBind(
+std::unique_ptr<duckdb::FunctionData> MinHashBind(
   duckdb::BindScalarFunctionInput& input) {
   auto& args = input.GetArguments();
   if (!args[1]->IsFoldable()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG("minhash: num_hashes must be a constant"));
   }
-  const auto value = duckdb::ExpressionExecutor::EvaluateScalar(
-    input.GetClientContext(), *args[1]);
+  const auto value = input.GetConstant(1);
   if (value.IsNull()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG("minhash: num_hashes must not be NULL"));
@@ -79,15 +77,15 @@ duckdb::unique_ptr<duckdb::FunctionData> MinHashBind(
       ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
       ERR_MSG("minhash: num_hashes must be >= 1, got ", num_hashes));
   }
-  auto bind = duckdb::make_uniq<MinHashBindData>();
+  auto bind = std::make_unique<MinHashBindData>();
   bind->num_hashes = static_cast<uint32_t>(num_hashes);
   return bind;
 }
 
-duckdb::unique_ptr<duckdb::FunctionLocalState> InitMinHashLocalState(
+std::unique_ptr<duckdb::FunctionLocalState> InitMinHashLocalState(
   duckdb::ExpressionState&, const duckdb::BoundFunctionExpression&,
   duckdb::FunctionData* bind_data) {
-  return duckdb::make_uniq<MinHashLocalState>(
+  return std::make_unique<MinHashLocalState>(
     bind_data->Cast<MinHashBindData>().num_hashes);
 }
 
@@ -140,7 +138,7 @@ void MinHashFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
 
 }  // namespace
 
-void RegisterMinHash(duckdb::ExtensionLoader& loader) {
+void RegisterMinHash(duckdb::BuiltinFunctions& loader) {
   duckdb::ScalarFunctionSet set{"minhash"};
   for (const auto& element :
        {duckdb::LogicalType::VARCHAR, duckdb::LogicalType::BLOB}) {
@@ -155,7 +153,7 @@ void RegisterMinHash(duckdb::ExtensionLoader& loader) {
     f.SetNullHandling(duckdb::FunctionNullHandling::SPECIAL_HANDLING);
     set.AddFunction(std::move(f));
   }
-  loader.RegisterFunction(std::move(set));
+  loader.AddFunction(std::move(set));
 }
 
 }  // namespace sdb::connector

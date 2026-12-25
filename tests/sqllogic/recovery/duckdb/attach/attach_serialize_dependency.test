@@ -1,0 +1,50 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Test attach and re-attach with serialized dependencies
+
+statement ok
+CREATE DATABASE db1;
+
+statement ok
+use db1;
+
+statement ok
+CREATE TABLE A (A1 INTEGER PRIMARY KEY,A2 VARCHAR, A3 INTEGER);
+
+statement ok
+CREATE INDEX A_index ON A (A2);
+
+statement ok
+CREATE TABLE B(B1 INTEGER REFERENCES A(A1));
+
+statement ok
+CREATE DATABASE db1_other;
+
+statement ok
+USE db1_other;
+
+statement ok
+CREATE DATABASE other_db;
+
+# now test with a WAL
+statement ok
+CREATE DATABASE db2;
+
+statement ok
+use db2;
+
+statement ok
+CREATE TABLE A (A1 INTEGER PRIMARY KEY,A2 VARCHAR, A3 INTEGER);
+
+statement ok
+CREATE INDEX A_index ON A (A2);
+
+statement ok
+CREATE TABLE B(B1 INTEGER REFERENCES A(A1));
+
+statement ok
+USE db1_other;
+
+statement ok
+CREATE DATABASE other_db2;

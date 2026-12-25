@@ -1,0 +1,31 @@
+show-column-names false
+
+control substitution on
+
+# description: Test filtering from RLE compression
+
+# load the DB from disk
+statement ok
+CREATE TABLE tbl AS select unnest(repeat([i], i)) i from range(5000) t(i);
+
+foreach test_val 0 7 993 2525 4375 4999
+
+query
+SELECT COUNT(*) = ${test_val} FROM tbl WHERE i=${test_val}
+----
+t
+
+endloop
+
+# now with NULL values
+statement ok
+CREATE TABLE tbl2 AS select unnest(repeat([i], i)) i from range(5000) t(i);
+
+foreach test_val 1 12 736 1237 2314 3333
+
+query
+SELECT COUNT(*) = ${test_val} FROM tbl2 WHERE i=${test_val}
+----
+t
+
+endloop

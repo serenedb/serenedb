@@ -1,0 +1,8 @@
+show-column-names false
+
+control substitution on
+
+# description: fuzzer generated csv files shouldn't crash
+
+statement error Maximum line size of 42 bytes exceeded
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/afl/4329/case_1.csv', escape='\', buffer_size=42, skip=42, strict_mode=false);

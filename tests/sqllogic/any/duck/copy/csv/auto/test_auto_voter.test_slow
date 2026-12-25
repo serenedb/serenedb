@@ -1,0 +1,31 @@
+show-column-names false
+
+control substitution on
+
+# description: Test read_csv_auto from voter tsv
+
+statement ok
+CREATE TABLE voters AS SELECT * FROM read_csv_auto ('${TEST_RESOURCES}/duckdb/data/csv/real/voter.tsv');
+
+query
+SELECT COUNT(*) FROM voters;
+----
+5300
+
+query
+SELECT COUNT(*) FROM "${TEST_RESOURCES}/duckdb/data/csv/real/voter.tsv";
+----
+5300
+
+# read with parallel reader and verify that we get the same result
+
+# FIXME: This should run on windows
+
+statement ok
+CREATE TABLE voters2 AS SELECT * FROM read_csv_auto ('${TEST_RESOURCES}/duckdb/data/csv/real/voter.tsv');
+
+query
+(SELECT * FROM voters EXCEPT SELECT * FROM voters2)
+UNION ALL
+(SELECT * FROM voters2 EXCEPT SELECT * FROM voters)
+----

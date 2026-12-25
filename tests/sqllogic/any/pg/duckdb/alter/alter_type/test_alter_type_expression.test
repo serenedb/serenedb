@@ -1,0 +1,17 @@
+# description: Test ALTER TABLE ALTER TYPE with expression
+
+statement ok
+CREATE TABLE test(i INTEGER, j INTEGER)
+
+statement ok
+INSERT INTO test VALUES (1, 1), (2, 2)
+
+statement ok
+ALTER TABLE test ALTER i TYPE BIGINT USING i+100
+
+query rowsort
+SELECT * FROM test
+----
+i	j
+101	1
+102	2

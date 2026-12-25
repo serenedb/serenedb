@@ -1,0 +1,54 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.append_retry_schema_conflict;
+
+statement ok
+create table my_datalake.default_${__DATABASE__}.append_retry_schema_conflict (a int);
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.append_retry_schema_conflict values (0);
+
+connection con1
+statement ok
+begin
+
+connection con2
+statement ok
+begin
+
+connection con1
+statement ok
+insert into my_datalake.default_${__DATABASE__}.append_retry_schema_conflict values (1);
+
+connection con2
+statement ok
+alter table my_datalake.default_${__DATABASE__}.append_retry_schema_conflict add column b int;
+
+connection con2
+statement ok
+commit
+
+connection con1
+statement error
+commit
+----
+<REGEX>:.*changed incompatibly while retrying commit.*
+
+
+query
+select a, b from my_datalake.default_${__DATABASE__}.append_retry_schema_conflict order by a;
+----
+0	NULL

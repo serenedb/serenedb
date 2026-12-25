@@ -17,19 +17,13 @@ CREATE TABLE iamkay
 
 skipif postgres
 query
-EXPLAIN
+EXPLAIN (FORMAT compact)
 INSERT INTO iamkay DEFAULT VALUES;
 ----
 QUERY PLAN
-╭─ INSERT ────────────────────╮
-╰──────────────┬──────────────╯
-╭─ PROJECTION ─┴──────────────╮
-│ Projections: NULL::INTEGER, │
-│              NULL::INTEGER  │
-│ ~1 row                      │
-╰──────────────┬──────────────╯
-╭─ DUMMY_SCAN ─┴──────────────╮
-╰─────────────────────────────╯
+INSERT
+  PROJECTION (est=1) Projections: NULL::INTEGER, NULL::INTEGER
+    DUMMY_SCAN
 
 
 statement ok

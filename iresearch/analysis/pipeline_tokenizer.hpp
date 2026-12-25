@@ -20,7 +20,7 @@
 
 #pragma once
 
-#include <duckdb/storage/arena_allocator.hpp>
+#include <iresearch/storage/arena_allocator.hpp>
 #include <limits>
 #include <memory>
 #include <span>
@@ -40,15 +40,18 @@ class SharedObjectCache;
 namespace irs::analysis {
 
 struct TokenStage;
-struct TokenizerConfig;
+struct TokenizerOptions;
 
 class PipelineTokenizer final : public Tokenizer, private util::Noncopyable {
  public:
-  struct Options {
-    using Owner = PipelineTokenizer;
-    std::vector<std::unique_ptr<TokenizerConfig>> children;
-  };
-  static Tokenizer::ptr Make(Options opts, duckdb::SharedObjectCache& cache);
+  using Options = ChildOptions<PipelineTokenizer, TokenizerOptions>;
+  static Tokenizer::ptr Make(const Options& options, const MakeContext& ctx);
+  static TokenizerOptions Bind(Options def, const duckdb::LogicalType& input,
+                               BindContext& ctx);
+  static TokenTraits ResolveTraits(const Options& options);
+  static void AppendStage(
+    std::vector<std::unique_ptr<TokenizerOptions>>& stages,
+    std::unique_ptr<TokenizerOptions> stage);
 
   static constexpr std::string_view type_name() noexcept { return "pipeline"; }
 
@@ -57,8 +60,6 @@ class PipelineTokenizer final : public Tokenizer, private util::Noncopyable {
   TypeInfo::type_id type() const noexcept final {
     return irs::Type<PipelineTokenizer>::id();
   }
-
-  TokenTraits Traits() const noexcept final { return _traits; }
 
   BlockTraits WantedBlockTraits() const noexcept final {
     return _wanted_traits;
@@ -85,6 +86,7 @@ class PipelineTokenizer final : public Tokenizer, private util::Noncopyable {
     for (auto& sub : _pipeline) {
       sub->Unbind();
     }
+    DiscardLinks();
   }
 
   size_t MemoryUsage() const noexcept final {
@@ -152,7 +154,7 @@ class PipelineTokenizer final : public Tokenizer, private util::Noncopyable {
     IRS_FORCE_INLINE void BindValue(duckdb::string_t value) noexcept {
       _value = value;
       _data = nullptr;
-      _open_doc = doc_limits::invalid();
+      _open_doc = doc_limits::kInvalid;
     }
 
     void SetAscii(bool ascii) noexcept { _ascii = ascii; }
@@ -165,7 +167,7 @@ class PipelineTokenizer final : public Tokenizer, private util::Noncopyable {
       _sel = fmt.sel;
       _data = data;
       _first_doc = first_doc;
-      _open_doc = doc_limits::invalid();
+      _open_doc = doc_limits::kInvalid;
     }
 
     size_t ScratchBytes() const noexcept {
@@ -219,7 +221,8 @@ class PipelineTokenizer final : public Tokenizer, private util::Noncopyable {
 
     IRS_FORCE_INLINE void OpenSource(doc_id_t doc) {
       if (_data) {
-        _value = _data[_sel->get_index(doc - _first_doc)];
+        _value =
+          _data[_sel->get_index(static_cast<uint32_t>(doc - _first_doc))];
       }
       if (_brackets) {
         _out->BeginValue(doc, static_cast<uint32_t>(_value.GetSize()));
@@ -243,7 +246,7 @@ class PipelineTokenizer final : public Tokenizer, private util::Noncopyable {
       if (_brackets) {
         _out->EndValue();
       }
-      _open_doc = doc_limits::invalid();
+      _open_doc = doc_limits::kInvalid;
     }
 
     std::span<TokenStage* const> _filters;
@@ -264,7 +267,7 @@ class PipelineTokenizer final : public Tokenizer, private util::Noncopyable {
     Rebase _rebase;
     duckdb::ArenaAllocator _arena{duckdb::Allocator::DefaultAllocator()};
     TokenLayout _out_layout{};
-    doc_id_t _open_doc = 0;
+    doc_id_t _open_doc = doc_limits::kInvalid;
     uint32_t _cur_parent = 0;
     uint32_t _parent_inc = 0;
     uint32_t _scan = 0;
@@ -280,10 +283,10 @@ class PipelineTokenizer final : public Tokenizer, private util::Noncopyable {
   };
 
   void BindLinks(TokenSink& sink, TokenLayout layout, bool column);
+  IRS_NO_INLINE void DiscardLinks() noexcept;
 
   std::vector<Tokenizer::ptr> _pipeline;
   Tokenizer* _front = nullptr;
-  TokenTraits _traits;
   BlockTraits _wanted_traits{};
   // Whether any non-front child reads the ascii block fact: only then is a
   // mixed block worth refining per value.
@@ -297,13 +300,5 @@ class PipelineTokenizer final : public Tokenizer, private util::Noncopyable {
   TokenLayout _bound_layout{};
   bool _bound_column = false;
 };
-
-inline auto SerdeFields(PipelineTokenizer::Options& options) {
-  return std::tie(options.children);
-}
-
-inline auto SerdeFields(const PipelineTokenizer::Options& options) {
-  return std::tie(options.children);
-}
 
 }  // namespace irs::analysis

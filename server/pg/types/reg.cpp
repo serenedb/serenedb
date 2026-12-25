@@ -20,36 +20,40 @@
 
 #include "pg/types/reg.h"
 
-#include <duckdb/common/vector/vector_iterator.hpp>
-#include <duckdb/common/vector_operations/unary_executor.hpp>
-#include <duckdb/function/cast/default_casts.hpp>
+#include <iresearch/common/vector/vector_iterator.hpp>
+#include <iresearch/common/vector_operations/unary_executor.hpp>
+#include <iresearch/function/cast/default_casts.hpp>
+#include <iresearch/pg/types/cast.hpp>
+#include <iresearch/pg/types/logical.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <optional>
 #include <string_view>
 
 #include "pg/catalog/functions/pg_catalog/regproc.h"
 #include "pg/catalog/utils/session.h"
-#include "pg/types/cast.h"
-#include "pg/types/logical.h"
+
+using irs::pg::RegKind;
 
 namespace sdb::pg {
 namespace {
 
-struct RegInputState final : InputState {
-  explicit RegInputState(duckdb::ClientContext* context)
-    : session{MakeSession(context)} {}
+struct RegInputState final : irs::pg::InputState {
+  explicit RegInputState(duckdb::CastLocalStateParameters& parameters)
+    : session{MakeSession(parameters.context.get(), parameters.bound_role,
+                          parameters.search_path)} {}
 
   Session session;
 };
 
-duckdb::unique_ptr<duckdb::FunctionLocalState> InitRegInput(
+std::unique_ptr<duckdb::FunctionLocalState> InitRegInput(
   duckdb::CastLocalStateParameters& parameters) {
-  return duckdb::make_uniq<RegInputState>(parameters.context.get());
+  return std::make_unique<RegInputState>(parameters);
 }
 
-duckdb::unique_ptr<duckdb::FunctionLocalState> InitRegCast(
+std::unique_ptr<duckdb::FunctionLocalState> InitRegCast(
   duckdb::CastLocalStateParameters& parameters) {
-  return duckdb::make_uniq<SessionState>(parameters.context.get());
+  return std::make_unique<SessionState>(
+    parameters.context.get(), parameters.bound_role, parameters.search_path);
 }
 
 template<RegKind Kind>
@@ -62,9 +66,8 @@ bool TextToReg(duckdb::Vector& source, duckdb::Vector& result,
   duckdb::UnaryExecutor::Execute<duckdb::string_t, int64_t>(
     source, result, count,
     [&](duckdb::string_t text) -> std::optional<int64_t> {
-      if (const auto oid =
-            RegIn(session, Kind, {text.GetData(), text.GetSize()},
-                  params.error_message ? &error : nullptr)) {
+      if (const auto oid = RegIn(session, Kind, text.AsView(),
+                                 params.error_message ? &error : nullptr)) {
         return static_cast<int64_t>(*oid);
       }
       InputError(std::move(error), params);
@@ -81,6 +84,7 @@ bool RegToText(duckdb::Vector& source, duckdb::Vector& result,
   auto src = source.Values<int64_t>();
   auto* dst_data = duckdb::FlatVector::GetDataMutable<duckdb::string_t>(result);
   auto& dst_validity = duckdb::FlatVector::ValidityMutable(result);
+  auto& heap = duckdb::StringVector::GetStringHeap(result);
   for (duckdb::idx_t i = 0; i < count; i++) {
     auto value = src[i];
     if (!value.IsValid()) {
@@ -89,8 +93,7 @@ bool RegToText(duckdb::Vector& source, duckdb::Vector& result,
     }
     const auto text =
       RegOut(session, Kind, static_cast<uint64_t>(value.GetValue()));
-    dst_data[i] =
-      duckdb::StringVector::AddString(result, text.data(), text.size());
+    dst_data[i] = heap.AddString(text.data(), text.size());
   }
   return true;
 }
@@ -98,32 +101,32 @@ bool RegToText(duckdb::Vector& source, duckdb::Vector& result,
 template<RegKind Kind>
 void RegisterRegCasts(duckdb::CastFunctionSet& casts,
                       const duckdb::LogicalType& reg) {
-  RegisterTextInput(casts, reg, TextToReg<Kind>, InitRegInput);
+  irs::pg::RegisterTextInput(casts, reg, TextToReg<Kind>, InitRegInput);
   casts.RegisterCastFunction(
     reg, duckdb::LogicalType::VARCHAR,
     duckdb::BoundCastInfo(RegToText<Kind>, nullptr, InitRegCast), 50);
   casts.RegisterCastFunction(
-    OID(), reg, duckdb::BoundCastInfo(duckdb::DefaultCasts::ReinterpretCast),
-    1);
+    irs::pg::OID(), reg,
+    duckdb::BoundCastInfo(duckdb::DefaultCasts::ReinterpretCast), 1);
   casts.RegisterCastFunction(
-    reg, OID(), duckdb::BoundCastInfo(duckdb::DefaultCasts::ReinterpretCast),
-    1);
+    reg, irs::pg::OID(),
+    duckdb::BoundCastInfo(duckdb::DefaultCasts::ReinterpretCast), 1);
 }
 
 }  // namespace
 
 void RegisterRegTypes(duckdb::CastFunctionSet& casts) {
-  RegisterRegCasts<RegKind::Proc>(casts, REGPROC());
-  RegisterRegCasts<RegKind::Procedure>(casts, REGPROCEDURE());
-  RegisterRegCasts<RegKind::Oper>(casts, REGOPER());
-  RegisterRegCasts<RegKind::Operator>(casts, REGOPERATOR());
-  RegisterRegCasts<RegKind::Class>(casts, REGCLASS());
-  RegisterRegCasts<RegKind::Type>(casts, REGTYPE());
-  RegisterRegCasts<RegKind::Collation>(casts, REGCOLLATION());
-  RegisterRegCasts<RegKind::Config>(casts, REGCONFIG());
-  RegisterRegCasts<RegKind::Dictionary>(casts, REGDICTIONARY());
-  RegisterRegCasts<RegKind::Role>(casts, REGROLE());
-  RegisterRegCasts<RegKind::Namespace>(casts, REGNAMESPACE());
+  RegisterRegCasts<RegKind::Proc>(casts, irs::pg::REGPROC());
+  RegisterRegCasts<RegKind::Procedure>(casts, irs::pg::REGPROCEDURE());
+  RegisterRegCasts<RegKind::Oper>(casts, irs::pg::REGOPER());
+  RegisterRegCasts<RegKind::Operator>(casts, irs::pg::REGOPERATOR());
+  RegisterRegCasts<RegKind::Class>(casts, irs::pg::REGCLASS());
+  RegisterRegCasts<RegKind::Type>(casts, irs::pg::REGTYPE());
+  RegisterRegCasts<RegKind::Collation>(casts, irs::pg::REGCOLLATION());
+  RegisterRegCasts<RegKind::Config>(casts, irs::pg::REGCONFIG());
+  RegisterRegCasts<RegKind::Dictionary>(casts, irs::pg::REGDICTIONARY());
+  RegisterRegCasts<RegKind::Role>(casts, irs::pg::REGROLE());
+  RegisterRegCasts<RegKind::Namespace>(casts, irs::pg::REGNAMESPACE());
 }
 
 }  // namespace sdb::pg

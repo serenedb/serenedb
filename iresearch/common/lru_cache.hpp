@@ -1,0 +1,107 @@
+//===----------------------------------------------------------------------===//
+//                         DuckDB
+//
+// duckdb/common/lru_cache.hpp
+//
+//
+//===----------------------------------------------------------------------===//
+
+#pragma once
+
+#include "iresearch/common/assert.hpp"
+#include "iresearch/common/typedefs.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+
+#include <iterator>
+#include <list>
+#include <memory>
+#include <utility>
+
+namespace duckdb {
+
+template <typename Key, typename Val, typename KeyView = Key>
+class SharedLruCache final {
+	struct Entry {
+		Key key;
+		std::shared_ptr<Val> value;
+		idx_t weight;
+	};
+
+public:
+	using Entries = std::list<Entry>;
+
+	SharedLruCache() = default;
+	SharedLruCache(const SharedLruCache &) = delete;
+	SharedLruCache &operator=(const SharedLruCache &) = delete;
+
+	std::shared_ptr<Val> Get(const KeyView &key) {
+		const auto it = entries.find(key);
+		if (it == entries.end()) {
+			return nullptr;
+		}
+		lru.splice(lru.begin(), lru, it->second);
+		return it->second->value;
+	}
+
+	static Entries Prepare(Key key, std::shared_ptr<Val> value, idx_t weight) {
+		Entries pending;
+		pending.emplace_front(std::move(key), std::move(value), weight);
+		return pending;
+	}
+
+	idx_t Put(Entries &pending) {
+		D_ASSERT(pending.size() == 1);
+		auto &incoming = pending.front();
+		const auto [it, inserted] = entries.try_emplace(incoming.key, pending.begin());
+		if (inserted) {
+			lru.splice(lru.begin(), pending);
+			return 0;
+		}
+		auto &entry = *it->second;
+		entry.value.swap(incoming.value);
+		std::swap(entry.weight, incoming.weight);
+		lru.splice(lru.begin(), lru, it->second);
+		return incoming.weight;
+	}
+
+	idx_t Delete(const KeyView &key, Entries &removed) {
+		const auto it = entries.find(key);
+		if (it == entries.end()) {
+			return 0;
+		}
+		removed.splice(removed.end(), lru, it->second);
+		entries.erase(it);
+		return removed.back().weight;
+	}
+
+	idx_t EvictOldest(idx_t weight, Entries &removed, size_t keep = 0, bool skip_used = false) {
+		idx_t freed = 0;
+		auto next = lru.end();
+		while (next != lru.begin() && lru.size() > keep && freed < weight) {
+			const auto oldest = std::prev(next);
+			if (skip_used && oldest->value.use_count() > 1) {
+				next = oldest;
+				continue;
+			}
+			freed += oldest->weight;
+			entries.erase(oldest->key);
+			removed.splice(removed.end(), lru, oldest);
+		}
+		return freed;
+	}
+
+	void Clear(Entries &removed) {
+		entries.clear();
+		removed.splice(removed.end(), lru);
+	}
+
+	size_t Size() const {
+		return entries.size();
+	}
+
+private:
+	Entries lru;
+	irs::containers::FlatHashMap<KeyView, typename Entries::iterator> entries;
+};
+
+} // namespace duckdb

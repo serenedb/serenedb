@@ -1,0 +1,10 @@
+show-column-names false
+
+control substitution on
+
+# description: Strings in fixed length binary arrays
+
+query
+SELECT data FROM parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/fixed.parquet')
+----
+\\x000102030405060708090a0b0c0d0e0f

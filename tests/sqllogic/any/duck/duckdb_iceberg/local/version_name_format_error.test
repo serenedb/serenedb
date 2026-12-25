@@ -1,0 +1,6 @@
+show-column-names false
+
+control substitution on
+
+statement error 'version_name_format' has to contain two occurrences of '%s' in it, found 1
+select * from iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/iceberg/lineitem_iceberg', version_name_format='%s') limit 10

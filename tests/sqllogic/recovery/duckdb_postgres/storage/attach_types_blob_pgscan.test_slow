@@ -1,0 +1,47 @@
+control substitution on
+
+# description: Test inserting/querying blobs
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pg_admin_${__DATABASE__} (TYPE POSTGRES);
+
+statement ok
+CALL postgres_execute('pg_admin_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__} TEMPLATE postgresscanner', use_transaction = false);
+
+statement ok
+DETACH pg_admin_${__DATABASE__};
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES)
+
+foreach plain FALSE TRUE
+
+statement ok
+SET pg_use_text_protocol = ${plain}
+
+statement ok
+CREATE OR REPLACE TABLE s.blobs(b BLOB);
+
+# PostgreSQL bytea takes one hex prefix for a whole value and octal escapes for NULs embedded in text.
+statement ok
+INSERT INTO s.blobs VALUES ('\x000000');
+
+statement ok
+INSERT INTO s.blobs VALUES (NULL);
+
+statement ok
+INSERT INTO s.blobs VALUES ('thisisalongstring\000\000withnullbytes');
+
+# Order by raw bytes and check the full hex output so embedded NULs cannot truncate the value.
+query
+SELECT * FROM s.blobs ORDER BY b NULLS FIRST
+----
+b
+NULL
+\\x000000
+\\x746869736973616c6f6e67737472696e670000776974686e756c6c6279746573
+
+endloop
+
+statement ok
+RESET pg_use_text_protocol

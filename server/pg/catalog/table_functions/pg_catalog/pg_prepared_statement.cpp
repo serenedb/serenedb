@@ -18,32 +18,34 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <duckdb/main/client_context.hpp>
-#include <duckdb/main/client_context_state.hpp>
-#include <duckdb/main/client_data.hpp>
-#include <duckdb/main/prepared_statement_data.hpp>
-#include <duckdb/parser/sql_statement.hpp>
+#include <iresearch/main/client_context.hpp>
+#include <iresearch/main/client_context_state.hpp>
+#include <iresearch/main/client_data.hpp>
+#include <iresearch/main/prepared_statement_data.hpp>
+#include <iresearch/parser/sql_statement.hpp>
+#include <iresearch/pg/types/mapping.hpp>
 #include <optional>
 #include <string>
 #include <vector>
 
 #include "pg/catalog/engine/system_table.h"
 #include "pg/catalog/tables/tables.h"
-#include "pg/types/mapping.h"
+
+using irs::pg::Type2Oid;
 
 namespace sdb::pg {
 namespace {
 
 struct PreparedStatement {
   std::string name;
-  duckdb::shared_ptr<duckdb::PreparedStatementEntry> entry;
+  std::shared_ptr<duckdb::PreparedStatementEntry> entry;
   std::vector<uint32_t> parameter_types;
   std::optional<std::vector<uint32_t>> result_types;
 };
 
 std::vector<uint32_t> ParameterTypes(duckdb::PreparedStatementData& data) {
   const auto& parameters = data.unbound_statement->named_param_map;
-  std::vector<uint32_t> oids(parameters.size(), kUnknown);
+  std::vector<uint32_t> oids(parameters.size(), irs::pg::kUnknown);
   for (const auto& [identifier, index] : parameters) {
     if (index < 1 || index > oids.size()) {
       continue;

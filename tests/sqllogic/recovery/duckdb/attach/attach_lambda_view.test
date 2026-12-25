@@ -1,0 +1,39 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test lambdas in attached databases
+
+foreach i 2 3
+
+statement ok
+CREATE DATABASE version_1_${i}_0;
+
+statement ok
+CREATE TABLE version_1_${i}_0.lists(l integer[], initial integer);
+
+statement ok
+INSERT INTO version_1_${i}_0.lists VALUES ([1], -1), ([1, 2, 3], -2), (NULL, -3), ([-1, NULL, 2], -3);
+
+statement ok
+CREATE VIEW version_1_${i}_0.reduced_lists AS
+	SELECT list_reduce(l, LAMBDA x, y : x + y, initial) AS r FROM version_1_${i}_0.lists;
+
+query rowsort
+FROM version_1_${i}_0.reduced_lists;
+----
+0
+4
+NULL
+NULL
+
+query rowsort
+FROM version_1_${i}_0.reduced_lists;
+----
+0
+4
+NULL
+NULL
+
+endloop

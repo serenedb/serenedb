@@ -1,0 +1,13 @@
+show-column-names false
+
+control substitution on
+
+# description: Test for issue 15211
+
+statement ok
+set threads=1
+
+query
+select count(*) FROM read_csv(['${TEST_RESOURCES}/duckdb/data/csv/drug_exposure.csv', '${TEST_RESOURCES}/duckdb/data/csv/drug_exposure.csv','${TEST_RESOURCES}/duckdb/data/csv/drug_exposure.csv', '${TEST_RESOURCES}/duckdb/data/csv/drug_exposure.csv','${TEST_RESOURCES}/duckdb/data/csv/drug_exposure.csv', '${TEST_RESOURCES}/duckdb/data/csv/drug_exposure.csv','${TEST_RESOURCES}/duckdb/data/csv/drug_exposure.csv', '${TEST_RESOURCES}/duckdb/data/csv/drug_exposure.csv','${TEST_RESOURCES}/duckdb/data/csv/drug_exposure.csv'], buffer_size = 500)
+----
+37017

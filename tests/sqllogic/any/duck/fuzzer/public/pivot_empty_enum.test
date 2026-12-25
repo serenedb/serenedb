@@ -1,0 +1,9 @@
+show-column-names false
+
+# description: Test pivot with an empty enum
+
+statement ok
+CREATE TABLE t1 (c01 INT);
+
+statement error ENUM type is incomplete
+PIVOT_WIDER t1 ON c01 IN ENUM;

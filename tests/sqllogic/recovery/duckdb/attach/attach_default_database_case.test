@@ -1,0 +1,43 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test that detaching the default database works correctly with different cases
+
+statement ok
+CREATE DATABASE MyDB;
+
+statement ok
+USE MyDB;
+
+# serened folds the unquoted name MyDB to lower case, as PostgreSQL does
+query
+SELECT current_database()
+----
+mydb
+
+# Detaching with different case should be blocked (it's the default database)
+# serened refuses to drop the database the session switched to with USE, as the docs of DROP DATABASE say
+statement error
+DROP DATABASE MyDB;
+----
+db error: ERROR: cannot drop the currently open database
+
+
+# Detaching with exact case should also be blocked
+# serened's DETACH refuses a database CREATE DATABASE made, as the docs of DETACH say
+statement error
+DETACH MyDB;
+----
+db error: ERROR: cannot detach database "mydb", use DROP DATABASE
+
+
+# Switch back to the original default
+statement ok
+USE ${__DATABASE__};
+
+# Now detaching with different case should work
+# DROP DATABASE removes a database CREATE DATABASE made, as the docs of DETACH say
+statement ok
+DROP DATABASE mydb;

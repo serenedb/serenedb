@@ -1,0 +1,16 @@
+show-column-names false
+
+# description: Get list of collations
+
+onlyif duckdb
+statement ok
+PRAGMA collations
+
+skipif duckdb
+statement ok
+SELECT collname FROM pg_collation
+
+statement error
+SET collations=3
+----
+<REGEX>:.*unrecognized configuration parameter.*

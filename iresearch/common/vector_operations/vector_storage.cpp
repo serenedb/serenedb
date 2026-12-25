@@ -1,0 +1,79 @@
+#include "iresearch/common/vector/flat_vector.hpp"
+#include "iresearch/common/exception.hpp"
+#include "iresearch/common/types/null_value.hpp"
+#include "iresearch/common/uhugeint.hpp"
+#include "iresearch/common/vector_operations/vector_operations.hpp"
+
+namespace duckdb {
+
+namespace {
+template <class T>
+
+void CopyToStorageLoop(const Vector &source, data_ptr_t target) {
+	for (auto entry : source.Values<T>()) {
+		Store<T>(entry.IsValid() ? entry.GetValue() : NullValue<T>(), target + entry.GetIndex() * sizeof(T));
+	}
+}
+
+template <class T>
+void ReadFromStorageLoop(data_ptr_t source, idx_t count, Vector &result) {
+	auto result_data = FlatVector::Writer<T>(result, count);
+	for (idx_t i = 0; i < count; i++) {
+		result_data.WriteValue(Load<T>(source + i * sizeof(T)));
+	}
+}
+
+} // namespace
+
+void VectorOperations::WriteToStorage(const Vector &source, data_ptr_t target) {
+	if (source.size() == 0) {
+		return;
+	}
+
+	switch (source.GetType().InternalType()) {
+	case PhysicalType::BOOL:
+	case PhysicalType::INT8:
+		CopyToStorageLoop<int8_t>(source, target);
+		break;
+	case PhysicalType::INT16:
+		CopyToStorageLoop<int16_t>(source, target);
+		break;
+	case PhysicalType::INT32:
+		CopyToStorageLoop<int32_t>(source, target);
+		break;
+	case PhysicalType::INT64:
+		CopyToStorageLoop<int64_t>(source, target);
+		break;
+	case PhysicalType::UINT8:
+		CopyToStorageLoop<uint8_t>(source, target);
+		break;
+	case PhysicalType::UINT16:
+		CopyToStorageLoop<uint16_t>(source, target);
+		break;
+	case PhysicalType::UINT32:
+		CopyToStorageLoop<uint32_t>(source, target);
+		break;
+	case PhysicalType::UINT64:
+		CopyToStorageLoop<uint64_t>(source, target);
+		break;
+	case PhysicalType::INT128:
+		CopyToStorageLoop<hugeint_t>(source, target);
+		break;
+	case PhysicalType::UINT128:
+		CopyToStorageLoop<uhugeint_t>(source, target);
+		break;
+	case PhysicalType::FLOAT:
+		CopyToStorageLoop<float>(source, target);
+		break;
+	case PhysicalType::DOUBLE:
+		CopyToStorageLoop<double>(source, target);
+		break;
+	case PhysicalType::INTERVAL:
+		CopyToStorageLoop<interval_t>(source, target);
+		break;
+	default:
+		throw NotImplementedException("Unimplemented type for WriteToStorage");
+	}
+}
+
+} // namespace duckdb

@@ -1,0 +1,31 @@
+show-column-names false
+
+control substitution on
+
+# description: read_ndjson finds the end of a stream that ends on a read piece, and a range whose first piece lies inside one record
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+SET threads = 1;
+
+statement ok
+COPY (SELECT encode(repeat('{"a":1}' || chr(10), 1048575) || '{"a":12}')) TO '${__TEST_DIR__}/read_pieces_end.ndjson.gz' (FORMAT BLOB, COMPRESSION 'GZIP');
+
+query
+SELECT count(*), sum(a) FROM read_ndjson('${__TEST_DIR__}/read_pieces_end.ndjson.gz', columns = {'a': 'BIGINT'})
+----
+1048576	1048587
+
+statement ok
+SET threads = 2;
+
+statement ok
+COPY (SELECT encode(repeat('{"a":1}' || chr(10), 1048451) || '{"a":2,"s":"' || repeat('x', 8390000) || '"}' || chr(10) || repeat('{"a":3}' || chr(10), 100))) TO '${__TEST_DIR__}/read_pieces_long.ndjson' (FORMAT BLOB);
+
+query
+SELECT count(*), sum(a), max(length(s)) FROM read_ndjson('${__TEST_DIR__}/read_pieces_long.ndjson', columns = {'a': 'BIGINT', 's': 'VARCHAR'})
+----
+1048552	1048753	8390000

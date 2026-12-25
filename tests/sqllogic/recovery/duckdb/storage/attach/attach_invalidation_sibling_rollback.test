@@ -1,0 +1,57 @@
+show-column-names false
+control comparemode duckdb
+
+# description: A rollback of a transaction that touched an invalidated database fails
+
+connection con1
+statement ok
+CREATE DATABASE a;
+
+connection con1
+statement ok
+CREATE DATABASE b;
+
+connection con1
+statement ok
+CREATE TABLE a.tbl(i INTEGER);
+
+connection con1
+statement ok
+INSERT INTO a.tbl VALUES (1);
+
+connection con1
+statement ok
+CREATE TABLE b.tbl(i INTEGER);
+
+connection con1
+statement ok
+BEGIN;
+
+connection con1
+statement ok
+SELECT COUNT(*) FROM a.tbl;
+
+connection con1
+statement ok
+INSERT INTO b.tbl VALUES (99);
+
+onlyif duckdb
+connection con2
+statement ok
+SET auto_checkpoint_skip_wal_threshold=9999999999;
+
+# serened never checkpoints at a commit: it does in the background once the WAL reaches max_wal_size (docs/reference/sql/statements/checkpoint.md)
+connection con2
+statement ok
+INSERT INTO a.tbl SELECT range FROM range(10000);
+
+# as above, so a stays valid
+connection con2
+statement ok
+SELECT COUNT(*) FROM a.tbl;
+
+# con1 touched the invalidated "a", so its rollback fails
+# as above
+connection con1
+statement ok
+ROLLBACK;

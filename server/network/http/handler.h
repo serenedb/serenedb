@@ -20,10 +20,9 @@
 
 #pragma once
 
-#include <duckdb/common/shared_ptr.hpp>
-#include <duckdb/common/unique_ptr.hpp>
-#include <duckdb/main/query_result.hpp>
+#include <iresearch/main/query_result.hpp>
 #include <magic_enum/magic_enum.hpp>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <yaclib/async/future.hpp>
@@ -40,6 +39,7 @@ namespace duckdb {
 
 class Connection;
 class PreparedStatement;
+class SQLStatement;
 
 }  // namespace duckdb
 namespace sdb::network {
@@ -69,6 +69,11 @@ constexpr size_t PreparedSlotCapacity(PreparedSlotId slot) noexcept {
 
 using PreparedCache = query::PreparedCache<std::string>;
 
+enum class SessionScope : uint8_t {
+  Connection,
+  Request,
+};
+
 // Session-scoped services a handler may need; implemented by the session and
 // valid for the duration of one Handle call (on the session's duckdb task).
 class RequestContext {
@@ -84,17 +89,17 @@ class RequestContext {
   // scheduler worker is returned to the pool (other sessions + this query's
   // own parallel sub-tasks keep progressing). `writes` arms the storage
   // transaction. The result may carry an error (check HasError()).
-  virtual yaclib::Task<duckdb::unique_ptr<duckdb::QueryResult>> RunQuery(
+  virtual yaclib::Task<std::unique_ptr<duckdb::QueryResult>> RunQuery(
     std::string_view sql, bool writes) = 0;
   // RunQuery for a statement prepared on Connection(), with no parameters.
-  virtual yaclib::Task<duckdb::unique_ptr<duckdb::QueryResult>> RunPrepared(
+  virtual yaclib::Task<std::unique_ptr<duckdb::QueryResult>> RunPrepared(
     duckdb::PreparedStatement& statement) = 0;
+  virtual yaclib::Task<std::unique_ptr<duckdb::QueryResult>> RunStatement(
+    std::unique_ptr<duckdb::SQLStatement> statement) = 0;
   // A per-session slot for a statement prepared on Connection(); a handler
   // prepares into it once and re-executes it on later requests.
   virtual PreparedCache& PreparedSlot(PreparedSlotId slot) = 0;
   virtual std::string_view Schema() const = 0;
-  // Authenticated user; empty = trust/anonymous.
-  virtual std::string_view User() const = 0;
 };
 
 // Runs on the session's duckdb task (NOT an io thread): handlers may drive

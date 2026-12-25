@@ -1,0 +1,42 @@
+show-column-names false
+
+# description: DISTINCT aggregations, without GROUP BY
+
+# force parallelism of the queries
+# Few amount of rows, not partitioned
+
+statement ok
+create table tbl as select i%100 as few, i%100000 as many from range(1000000) tbl(i);
+
+query
+select count(distinct few) from tbl;
+----
+100
+
+# Large amount of rows, partitioned
+
+query
+select count(distinct many) from tbl;
+----
+100000
+
+# Mixed few and large amount of rows
+
+query
+select count(distinct few), count(distinct many) from tbl;
+----
+100	100000
+
+# Mixed, different order
+
+query
+select count(distinct many), count(distinct few) from tbl;
+----
+100000	100
+
+# Mixed, with non-distinct inbetween
+
+query
+select count(distinct many), count(few), count(distinct few) from tbl;
+----
+100000	1000000	100

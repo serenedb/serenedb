@@ -1,0 +1,11 @@
+show-column-names false
+
+control substitution on
+
+# description: Test copy statement
+
+statement ok
+CREATE TABLE test (a INTEGER, b INTEGER, c VARCHAR(10));
+
+statement count 5000
+COPY test FROM '${TEST_RESOURCES}/duckdb/data/csv/test/test.csv';

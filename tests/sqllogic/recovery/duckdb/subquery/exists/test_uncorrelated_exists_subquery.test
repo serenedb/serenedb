@@ -1,0 +1,115 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Test uncorrelated exists subqueries
+
+statement ok
+SET default_null_order='nulls_first';
+
+statement ok
+CREATE TABLE integers(i INTEGER)
+
+statement ok
+INSERT INTO integers VALUES (1), (2), (3), (NULL)
+
+# uncorrelated EXISTS
+query
+SELECT * FROM integers WHERE EXISTS(SELECT 1) ORDER BY i
+----
+NULL
+1
+2
+3
+
+query
+SELECT * FROM integers WHERE EXISTS(SELECT * FROM integers) ORDER BY i
+----
+NULL
+1
+2
+3
+
+query
+SELECT * FROM integers WHERE NOT EXISTS(SELECT * FROM integers) ORDER BY i
+----
+
+query
+SELECT * FROM integers WHERE EXISTS(SELECT NULL) ORDER BY i
+----
+NULL
+1
+2
+3
+
+# exists in SELECT clause
+query
+SELECT EXISTS(SELECT * FROM integers)
+----
+t
+
+query
+SELECT EXISTS(SELECT * FROM integers WHERE i>10)
+----
+f
+
+# multiple exists
+query
+SELECT EXISTS(SELECT * FROM integers), EXISTS(SELECT * FROM integers)
+----
+t	t
+
+# exists used in operations
+query
+SELECT EXISTS(SELECT * FROM integers) AND EXISTS(SELECT * FROM integers)
+----
+t
+
+# nested EXISTS
+query
+SELECT EXISTS(SELECT EXISTS(SELECT * FROM integers))
+----
+t
+
+# uncorrelated IN
+query
+SELECT * FROM integers WHERE 1 IN (SELECT 1) ORDER BY i
+----
+NULL
+1
+2
+3
+
+query
+SELECT * FROM integers WHERE 1 IN (SELECT * FROM integers) ORDER BY i
+----
+NULL
+1
+2
+3
+
+query
+SELECT * FROM integers WHERE 1 IN (SELECT NULL::INTEGER) ORDER BY i
+----
+
+# scalar NULL results
+query rowsort
+SELECT 1 IN (SELECT NULL::INTEGER) FROM integers
+----
+NULL
+NULL
+NULL
+NULL
+
+query rowsort
+SELECT NULL IN (SELECT * FROM integers) FROM integers
+----
+NULL
+NULL
+NULL
+NULL
+
+# add aggregations after the subquery
+query
+SELECT SUM(i) FROM integers WHERE 1 IN (SELECT * FROM integers)
+----
+6

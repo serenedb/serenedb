@@ -28,26 +28,13 @@ COPY (
 ) TO 's3://${MINIO_BUCKET}/${__DATABASE__}_pages.parquet' (FORMAT parquet);
 
 query
-EXPLAIN SELECT id, k, body FROM read_parquet('s3://${MINIO_BUCKET}/${__DATABASE__}_pages.parquet') ORDER BY k, id LIMIT 3;
+EXPLAIN (FORMAT compact) SELECT id, k, body FROM read_parquet('s3://${MINIO_BUCKET}/${__DATABASE__}_pages.parquet') ORDER BY k, id LIMIT 3;
 ----
 QUERY PLAN
-╭─ LOOKUP_JOIN ─────────────────────╮
-│ Key: file_index, file_row_number  │
-│ ~3 rows                           │
-╰─────────────────┬─────────────────╯
-                  ├─────────────────────────────────╮
-╭─ TOP_N ─────────┴─────────────────╮  ╭─ READ_PARQUET ─────────╮
-│ Top: 3                            │  │ Function: READ_PARQUET │
-│ Order By: k ASC, id ASC           │  │ Projections: body      │
-│ ~3 rows                           │  │ ~3 rows                │
-╰─────────────────┬─────────────────╯  ╰────────────────────────╯
-╭─ READ_PARQUET ──┴─────────────────╮
-│ Function: READ_PARQUET            │
-│ Projections: id, k                │
-│ Column Filter:                    │
-│ optional: Dynamic Filter (k <= ?) │
-│ ~20,000 rows                      │
-╰───────────────────────────────────╯
+LOOKUP_JOIN (est=3) Key: file_index, file_row_number
+  TOP_N (est=3) Top: 3; Order By: k ASC, id ASC
+    READ_PARQUET (est=20000) Function: READ_PARQUET; Projections: id, k; Column Filter: optional: Dynamic Filter (k <= ?)
+  READ_PARQUET (est=3) Function: READ_PARQUET; Projections: body
 
 query
 SELECT id, k, body = array_to_string(list_transform(range(16), lambda x: md5(id::VARCHAR || '-' || x::VARCHAR)), '') AS body_ok

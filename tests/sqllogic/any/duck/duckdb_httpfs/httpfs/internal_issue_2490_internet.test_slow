@@ -1,0 +1,10 @@
+show-column-names false
+
+# description: Internal issue 2490 - Wrong URL encoding leads to 404 for redirects with httplib v0.14.3
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+FROM 'https://github.com/duckdb/duckdb-data/releases/download/v1.0/us+er+da+ta.parquet' LIMIT 1;

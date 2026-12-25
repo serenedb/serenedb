@@ -1,0 +1,25 @@
+show-column-names false
+
+# description: Test sparse row IDs for duplicate keys when merging.
+
+statement ok
+CREATE TABLE tbl1 (i INT);
+
+loop i 0 8
+
+statement ok
+INSERT INTO tbl1 SELECT range FROM range(50000);
+
+statement ok
+DELETE FROM tbl1 WHERE i > 4;
+
+endloop
+
+# Parallel index construction.
+statement ok
+CREATE INDEX idx ON tbl1(i);
+
+query
+SELECT COUNT(i) FROM tbl1 WHERE i = 1;
+----
+8

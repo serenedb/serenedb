@@ -1,0 +1,22 @@
+show-column-names false
+
+# description: A unique index built while an older transaction still sees a deleted duplicate
+
+statement ok
+CREATE TABLE tbl (id INTEGER, payload VARCHAR);
+
+statement ok
+INSERT INTO tbl VALUES (1, 'first'), (2, 'second'), (1, 'duplicate');
+
+connection old
+statement ok
+BEGIN;
+
+connection old
+query
+SELECT count(*) FROM tbl;
+----
+3
+
+statement ok
+DELETE FROM tbl WHERE payload = 'duplicate';

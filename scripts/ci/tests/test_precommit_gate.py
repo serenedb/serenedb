@@ -38,12 +38,10 @@ def step_script(name):
     return "\n".join(body) + "\n"
 
 
-def test_one_gitlink_check_runs_before_the_hooks_and_the_family_checks_around_them():
+def test_one_gitlink_check_runs_before_the_hooks():
     gitlinks = step_index("check_submodule_pointers.py --reachable --rev HEAD --base HEAD^1")
-    fetch = step_index("duckdb_family.sh fetch HEAD^1")
     hooks = step_index("name: Run the hooks")
-    check = step_index("duckdb_family.sh check HEAD^1")
-    assert gitlinks < fetch < hooks < check
+    assert gitlinks < hooks
     assert "".join(step_lines()).count("check_submodule_pointers.py") == 1
 
 
@@ -75,7 +73,7 @@ def gate(tmp_path):
     return run
 
 
-PENDING = ("third_party/duckdb: gitlink 1234 is pending: head of open serenedb/duckdb#211 "
+PENDING = ("third_party/re2: gitlink 1234 is pending: head of open serenedb/re2#211 "
            "into v2026.10.06")
 
 
@@ -83,10 +81,10 @@ def test_a_gitlink_at_an_open_fork_pr_head_posts_a_pending_status(gate):
     rc, log = gate(3, PENDING)
     assert rc == 0
     assert "-f state=pending" in log
-    assert "Waiting for serenedb/duckdb#211" in log
+    assert "Waiting for serenedb/re2#211" in log
 
 
-WIP_PENDING = ("third_party/duckdb_httpfs: gitlink 5678 is pending: head of serenedb/duckdb-httpfs "
+WIP_PENDING = ("third_party/zstd: gitlink 5678 is pending: head of serenedb/zstd "
                "v2026.11.15-wip")
 
 
@@ -94,7 +92,7 @@ def test_a_gitlink_at_a_wip_branch_head_posts_a_pending_status_naming_the_branch
     rc, log = gate(3, f"{PENDING}\n{WIP_PENDING}")
     assert rc == 0
     assert "-f state=pending" in log
-    assert "description=Waiting for serenedb/duckdb#211 serenedb/duckdb-httpfs v2026.11.15-wip -f" in log
+    assert "description=Waiting for serenedb/re2#211 serenedb/zstd v2026.11.15-wip -f" in log
 
 
 def test_a_pending_gitlink_from_a_forked_pr_fails_the_job(gate):
@@ -104,7 +102,7 @@ def test_a_pending_gitlink_from_a_forked_pr_fails_the_job(gate):
 
 
 def test_a_gitlink_off_every_version_branch_fails_without_a_status(gate):
-    rc, log = gate(1, "third_party/duckdb: gitlink 1234 not reachable from any version branch")
+    rc, log = gate(1, "third_party/re2: gitlink 1234 not reachable from any version branch")
     assert rc == 1
     assert log == ""
 

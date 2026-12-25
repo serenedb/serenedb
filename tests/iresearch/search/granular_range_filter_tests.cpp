@@ -23,8 +23,8 @@
 
 #include <iresearch/index/doc_removal.hpp>
 #include <iresearch/search/filters/granular_range_filter.hpp>
-#include <iresearch/store/store_utils.hpp>
 #include <iresearch/utils/index_utils.hpp>
+#include <limits>
 #include <random>
 
 #include "filter_test_case_base.hpp"
@@ -65,12 +65,6 @@ inline irs::field_id FieldIdForName(std::string_view name) {
 
 void SetGranularTerm(irs::bstring& boundary, irs::bytes_view value) {
   boundary.assign(value);
-}
-
-template<typename T>
-irs::bstring NumericTerm(T value) {
-  irs::byte_type buf[irs::numeric_utils::kNumericTermMaxSize];
-  return irs::bstring{irs::numeric_utils::EncodeNumericTerm(buf, value)};
 }
 
 class GranularFloatField : public tests::FloatField {};
@@ -126,7 +120,7 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
         auto f_value = data.as_number<float>();
         auto& field = (doc.indexed.end() - 1).as<tests::FloatField>();
         field.Name(name);
-        field.id = fid;
+        field.id = tests::TypedFieldId<float>(fid);
         field.value(f_value);
       }
 
@@ -136,7 +130,7 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
         const auto li_value = data.as_number<int64_t>();
         auto& field = (doc.indexed.end() - 1).as<tests::LongField>();
         field.Name(name);
-        field.id = fid;
+        field.id = tests::TypedFieldId<int64_t>(fid);
         field.value(li_value);
       }
 
@@ -146,7 +140,7 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
         auto l_value = data.as_number<int32_t>();
         auto& field = (doc.indexed.end() - 1).as<tests::IntField>();
         field.Name(name);
-        field.id = fid;
+        field.id = tests::TypedFieldId<int32_t>(fid);
         field.value(l_value);
       }
     }
@@ -166,8 +160,6 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
 
     auto& segment = (rdr)[0];
 
-    MaxMemoryCounter counter;
-
     // without boost
     {
       irs::ByGranularRange q;
@@ -179,19 +171,16 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
       q.mutable_options()->range.min_type = irs::BoundType::Inclusive;
       q.mutable_options()->range.max_type = irs::BoundType::Inclusive;
 
-      tests::PreparedFilter prepared{q, irs::SubReader::empty(), nullptr,
-                                     counter};
+      tests::PreparedFilter prepared{q, irs::SegmentView::Empty()};
       ASSERT_TRUE(irs::QueryBuilder::IsEmpty(*prepared.Query(0)));
       ASSERT_EQ(irs::kNoBoost, prepared.Query(0)->Boost());
     }
-    EXPECT_EQ(counter.current, 0);
-    counter.Reset();
 
     // with boost
     {
       irs::score_t boost = 1.5f;
       irs::ByGranularRange q;
-      *q.mutable_field_id() = kValue;
+      *q.mutable_field_id() = tests::TypedFieldId<int32_t>(kValue);
       irs::SetGranularNumericTerm(q.mutable_options()->range.min, int32_t{1});
       irs::SetGranularNumericTerm(q.mutable_options()->range.max,
                                   int32_t{10000});
@@ -219,7 +208,7 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
     // from numeric_token_stream)
     {
       irs::ByGranularRange query;
-      *query.mutable_field_id() = kValue;
+      *query.mutable_field_id() = tests::TypedFieldId<int32_t>(kValue);
       irs::SetGranularNumericTerm(query.mutable_options()->range.min,
                                   INT32_C(0));
       irs::SetGranularNumericTerm(query.mutable_options()->range.max,
@@ -229,7 +218,7 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
 
       tests::PreparedFilter prepared{query, rdr};
 
-      std::vector<irs::doc_id_t> expected{1, 2, 3};
+      std::vector<irs::doc_id_t> expected{0, 1, 2};
       std::vector<irs::doc_id_t> actual;
 
       for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
@@ -246,7 +235,7 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
     // value from numeric_token_stream)
     {
       irs::ByGranularRange query;
-      *query.mutable_field_id() = kValue;
+      *query.mutable_field_id() = tests::TypedFieldId<int32_t>(kValue);
       irs::SetGranularNumericTerm(query.mutable_options()->range.min,
                                   INT32_C(-1000));
       irs::SetGranularNumericTerm(query.mutable_options()->range.max,
@@ -256,7 +245,7 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
 
       tests::PreparedFilter prepared{query, rdr};
 
-      std::vector<irs::doc_id_t> expected{1, 2, 3, 11, 12};
+      std::vector<irs::doc_id_t> expected{0, 1, 2, 10, 11};
       std::vector<irs::doc_id_t> actual;
 
       for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
@@ -282,7 +271,7 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
 
       tests::PreparedFilter prepared{query, rdr};
 
-      std::vector<irs::doc_id_t> expected{1, 2, 3, 4, 5, 6, 7, 10, 11, 12};
+      std::vector<irs::doc_id_t> expected{0, 1, 2, 3, 4, 5, 6, 9, 10, 11};
       std::vector<irs::doc_id_t> actual;
 
       for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
@@ -301,14 +290,15 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
       *query.mutable_field_id() = kValue;
       irs::SetGranularNumericTerm(query.mutable_options()->range.min,
                                   double(100));
-      SetGranularTerm(query.mutable_options()->range.max,
-                      NumericTerm(std::numeric_limits<double>::infinity()));
+      SetGranularTerm(
+        query.mutable_options()->range.max,
+        tests::NumericTerm(std::numeric_limits<double>::infinity()));
       query.mutable_options()->range.min_type = irs::BoundType::Exclusive;
       query.mutable_options()->range.max_type = irs::BoundType::Inclusive;
 
       tests::PreparedFilter prepared{query, rdr};
 
-      std::vector<irs::doc_id_t> expected{3, 4, 5, 6, 7, 8};
+      std::vector<irs::doc_id_t> expected{2, 3, 4, 5, 6, 7};
       std::vector<irs::doc_id_t> actual;
 
       for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
@@ -331,7 +321,7 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
 
       tests::PreparedFilter prepared{query, rdr};
 
-      std::vector<irs::doc_id_t> expected{2, 3, 4, 5, 6, 7, 8};
+      std::vector<irs::doc_id_t> expected{1, 2, 3, 4, 5, 6, 7};
       std::vector<irs::doc_id_t> actual;
 
       for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
@@ -354,7 +344,7 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
 
       tests::PreparedFilter prepared{query, rdr};
 
-      std::vector<irs::doc_id_t> expected{8};
+      std::vector<irs::doc_id_t> expected{7};
       std::vector<irs::doc_id_t> actual;
 
       for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
@@ -371,8 +361,9 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
     {
       irs::ByGranularRange query;
       *query.mutable_field_id() = kValue;
-      SetGranularTerm(query.mutable_options()->range.min,
-                      NumericTerm(-std::numeric_limits<double>::infinity()));
+      SetGranularTerm(
+        query.mutable_options()->range.min,
+        tests::NumericTerm(-std::numeric_limits<double>::infinity()));
       irs::SetGranularNumericTerm(query.mutable_options()->range.max,
                                   double(10000.123));
       query.mutable_options()->range.min_type = irs::BoundType::Inclusive;
@@ -380,7 +371,7 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
 
       tests::PreparedFilter prepared{query, rdr};
 
-      std::vector<irs::doc_id_t> expected{1, 2, 3, 4, 9, 10, 11, 12};
+      std::vector<irs::doc_id_t> expected{0, 1, 2, 3, 8, 9, 10, 11};
       std::vector<irs::doc_id_t> actual;
 
       for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
@@ -403,7 +394,7 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
 
       tests::PreparedFilter prepared{query, rdr};
 
-      std::vector<irs::doc_id_t> expected{1, 2, 3, 4, 5, 9, 10, 11, 12};
+      std::vector<irs::doc_id_t> expected{0, 1, 2, 3, 4, 8, 9, 10, 11};
       std::vector<irs::doc_id_t> actual;
 
       for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
@@ -423,8 +414,7 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
 
       tests::PreparedFilter prepared{query, rdr};
 
-      std::vector<irs::doc_id_t> expected{1, 2, 3, 4,  5,  6,
-                                          7, 8, 9, 10, 11, 12};
+      std::vector<irs::doc_id_t> expected{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11};
       std::vector<irs::doc_id_t> actual;
 
       for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
@@ -460,7 +450,7 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
         irs::numeric_utils::EncodeNumericTerm(max_stream_buf, INT64_C(7));
 
       irs::ByGranularRange query;
-      *query.mutable_field_id() = kSeq;
+      *query.mutable_field_id() = tests::TypedFieldId<int64_t>(kSeq);
       SetGranularTerm(query.mutable_options()->range.min, min_term);
       SetGranularTerm(query.mutable_options()->range.max, max_term);
       query.mutable_options()->range.min_type = irs::BoundType::Inclusive;
@@ -468,7 +458,7 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
 
       tests::PreparedFilter prepared{query, rdr};
 
-      std::vector<irs::doc_id_t> expected{8};
+      std::vector<irs::doc_id_t> expected{7};
       std::vector<irs::doc_id_t> actual;
 
       for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
@@ -492,7 +482,7 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
         irs::numeric_utils::EncodeNumericTerm(max_stream_buf, INT64_C(7));
 
       irs::ByGranularRange query;
-      *query.mutable_field_id() = kSeq;
+      *query.mutable_field_id() = tests::TypedFieldId<int64_t>(kSeq);
       SetGranularTerm(query.mutable_options()->range.min, min_term);
       SetGranularTerm(query.mutable_options()->range.max, max_term);
       query.mutable_options()->range.min_type = irs::BoundType::Inclusive;
@@ -500,7 +490,7 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
 
       tests::PreparedFilter prepared{query, rdr};
 
-      std::vector<irs::doc_id_t> expected{2, 3, 4, 5, 6, 7, 8};
+      std::vector<irs::doc_id_t> expected{1, 2, 3, 4, 5, 6, 7};
       std::vector<irs::doc_id_t> actual;
 
       for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
@@ -517,7 +507,7 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
     // segment)
     {
       irs::ByGranularRange query;
-      *query.mutable_field_id() = kSeq;
+      *query.mutable_field_id() = tests::TypedFieldId<int64_t>(kSeq);
       irs::SetGranularNumericTerm(query.mutable_options()->range.min,
                                   INT64_C(31));
       irs::SetGranularNumericTerm(query.mutable_options()->range.max,
@@ -527,7 +517,7 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
 
       tests::PreparedFilter prepared{query, rdr};
 
-      std::vector<irs::doc_id_t> expected{32};
+      std::vector<irs::doc_id_t> expected{31};
       std::vector<irs::doc_id_t> actual;
 
       for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
@@ -547,16 +537,16 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
         irs::numeric_utils::EncodeNumericTerm(min_stream_buf, INT64_C(28));
 
       irs::ByGranularRange query;
-      *query.mutable_field_id() = kSeq;
+      *query.mutable_field_id() = tests::TypedFieldId<int64_t>(kSeq);
       SetGranularTerm(query.mutable_options()->range.min, min_term);
       SetGranularTerm(query.mutable_options()->range.max,
-                      NumericTerm(std::numeric_limits<int64_t>::max()));
+                      tests::NumericTerm(std::numeric_limits<int64_t>::max()));
       query.mutable_options()->range.min_type = irs::BoundType::Exclusive;
       query.mutable_options()->range.max_type = irs::BoundType::Inclusive;
 
       tests::PreparedFilter prepared{query, rdr};
 
-      std::vector<irs::doc_id_t> expected{30, 31, 32};
+      std::vector<irs::doc_id_t> expected{29, 30, 31};
       std::vector<irs::doc_id_t> actual;
 
       for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
@@ -576,16 +566,16 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
         irs::numeric_utils::EncodeNumericTerm(min_stream_buf, INT64_C(31));
 
       irs::ByGranularRange query;
-      *query.mutable_field_id() = kSeq;
+      *query.mutable_field_id() = tests::TypedFieldId<int64_t>(kSeq);
       SetGranularTerm(query.mutable_options()->range.min, min_term);
       SetGranularTerm(query.mutable_options()->range.max,
-                      NumericTerm(std::numeric_limits<int64_t>::max()));
+                      tests::NumericTerm(std::numeric_limits<int64_t>::max()));
       query.mutable_options()->range.min_type = irs::BoundType::Inclusive;
       query.mutable_options()->range.max_type = irs::BoundType::Inclusive;
 
       tests::PreparedFilter prepared{query, rdr};
 
-      std::vector<irs::doc_id_t> expected{32};
+      std::vector<irs::doc_id_t> expected{31};
       std::vector<irs::doc_id_t> actual;
 
       for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
@@ -605,16 +595,16 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
         irs::numeric_utils::EncodeNumericTerm(max_stream_buf, INT64_C(5));
 
       irs::ByGranularRange query;
-      *query.mutable_field_id() = kSeq;
+      *query.mutable_field_id() = tests::TypedFieldId<int64_t>(kSeq);
       SetGranularTerm(query.mutable_options()->range.min,
-                      NumericTerm(std::numeric_limits<int64_t>::min()));
+                      tests::NumericTerm(std::numeric_limits<int64_t>::min()));
       SetGranularTerm(query.mutable_options()->range.max, max_term);
       query.mutable_options()->range.min_type = irs::BoundType::Inclusive;
       query.mutable_options()->range.max_type = irs::BoundType::Inclusive;
 
       tests::PreparedFilter prepared{query, rdr};
 
-      std::vector<irs::doc_id_t> expected{1, 2, 3, 4, 5, 6};
+      std::vector<irs::doc_id_t> expected{0, 1, 2, 3, 4, 5};
       std::vector<irs::doc_id_t> actual;
 
       for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
@@ -638,7 +628,7 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
         irs::numeric_utils::EncodeNumericTerm(max_stream_buf, INT32_C(7));
 
       irs::ByGranularRange query;
-      *query.mutable_field_id() = kSeq;
+      *query.mutable_field_id() = tests::TypedFieldId<int32_t>(kSeq);
       SetGranularTerm(query.mutable_options()->range.min, min_term);
       SetGranularTerm(query.mutable_options()->range.max, max_term);
       query.mutable_options()->range.min_type = irs::BoundType::Inclusive;
@@ -646,7 +636,7 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
 
       tests::PreparedFilter prepared{query, rdr};
 
-      std::vector<irs::doc_id_t> expected{8};
+      std::vector<irs::doc_id_t> expected{7};
       std::vector<irs::doc_id_t> actual;
 
       for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
@@ -670,7 +660,7 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
         irs::numeric_utils::EncodeNumericTerm(max_stream_buf, INT32_C(7));
 
       irs::ByGranularRange query;
-      *query.mutable_field_id() = kSeq;
+      *query.mutable_field_id() = tests::TypedFieldId<int32_t>(kSeq);
       SetGranularTerm(query.mutable_options()->range.min, min_term);
       SetGranularTerm(query.mutable_options()->range.max, max_term);
       query.mutable_options()->range.min_type = irs::BoundType::Inclusive;
@@ -678,7 +668,7 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
 
       tests::PreparedFilter prepared{query, rdr};
 
-      std::vector<irs::doc_id_t> expected{2, 3, 4, 5, 6, 7, 8};
+      std::vector<irs::doc_id_t> expected{1, 2, 3, 4, 5, 6, 7};
       std::vector<irs::doc_id_t> actual;
 
       for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
@@ -695,7 +685,7 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
     // segment)
     {
       irs::ByGranularRange query;
-      *query.mutable_field_id() = kSeq;
+      *query.mutable_field_id() = tests::TypedFieldId<int32_t>(kSeq);
       irs::SetGranularNumericTerm(query.mutable_options()->range.min,
                                   INT32_C(31));
       irs::SetGranularNumericTerm(query.mutable_options()->range.max,
@@ -705,7 +695,7 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
 
       tests::PreparedFilter prepared{query, rdr};
 
-      std::vector<irs::doc_id_t> expected{32};
+      std::vector<irs::doc_id_t> expected{31};
       std::vector<irs::doc_id_t> actual;
 
       for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
@@ -725,16 +715,16 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
         irs::numeric_utils::EncodeNumericTerm(min_stream_buf, INT32_C(28));
 
       irs::ByGranularRange query;
-      *query.mutable_field_id() = kSeq;
+      *query.mutable_field_id() = tests::TypedFieldId<int32_t>(kSeq);
       SetGranularTerm(query.mutable_options()->range.min, min_term);
       SetGranularTerm(query.mutable_options()->range.max,
-                      NumericTerm(std::numeric_limits<int32_t>::max()));
+                      tests::NumericTerm(std::numeric_limits<int32_t>::max()));
       query.mutable_options()->range.min_type = irs::BoundType::Exclusive;
       query.mutable_options()->range.max_type = irs::BoundType::Inclusive;
 
       tests::PreparedFilter prepared{query, rdr};
 
-      std::vector<irs::doc_id_t> expected{30, 31, 32};
+      std::vector<irs::doc_id_t> expected{29, 30, 31};
       std::vector<irs::doc_id_t> actual;
 
       for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
@@ -754,16 +744,16 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
         irs::numeric_utils::EncodeNumericTerm(min_stream_buf, INT32_C(31));
 
       irs::ByGranularRange query;
-      *query.mutable_field_id() = kSeq;
+      *query.mutable_field_id() = tests::TypedFieldId<int32_t>(kSeq);
       SetGranularTerm(query.mutable_options()->range.min, min_term);
       SetGranularTerm(query.mutable_options()->range.max,
-                      NumericTerm(std::numeric_limits<int32_t>::max()));
+                      tests::NumericTerm(std::numeric_limits<int32_t>::max()));
       query.mutable_options()->range.min_type = irs::BoundType::Inclusive;
       query.mutable_options()->range.max_type = irs::BoundType::Inclusive;
 
       tests::PreparedFilter prepared{query, rdr};
 
-      std::vector<irs::doc_id_t> expected{32};
+      std::vector<irs::doc_id_t> expected{31};
       std::vector<irs::doc_id_t> actual;
 
       for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
@@ -783,16 +773,16 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
         irs::numeric_utils::EncodeNumericTerm(max_stream_buf, INT32_C(5));
 
       irs::ByGranularRange query;
-      *query.mutable_field_id() = kSeq;
+      *query.mutable_field_id() = tests::TypedFieldId<int32_t>(kSeq);
       SetGranularTerm(query.mutable_options()->range.min,
-                      NumericTerm(std::numeric_limits<int32_t>::min()));
+                      tests::NumericTerm(std::numeric_limits<int32_t>::min()));
       SetGranularTerm(query.mutable_options()->range.max, max_term);
       query.mutable_options()->range.min_type = irs::BoundType::Inclusive;
       query.mutable_options()->range.max_type = irs::BoundType::Inclusive;
 
       tests::PreparedFilter prepared{query, rdr};
 
-      std::vector<irs::doc_id_t> expected{1, 2, 3, 4, 5, 6};
+      std::vector<irs::doc_id_t> expected{0, 1, 2, 3, 4, 5};
       std::vector<irs::doc_id_t> actual;
 
       for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
@@ -816,7 +806,7 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
         irs::numeric_utils::EncodeNumericTerm(max_stream_buf, (float)123.f);
 
       irs::ByGranularRange query;
-      *query.mutable_field_id() = kValue;
+      *query.mutable_field_id() = tests::TypedFieldId<float>(kValue);
       SetGranularTerm(query.mutable_options()->range.min, min_term);
       SetGranularTerm(query.mutable_options()->range.max, max_term);
       query.mutable_options()->range.min_type = irs::BoundType::Inclusive;
@@ -824,7 +814,7 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
 
       tests::PreparedFilter prepared{query, rdr};
 
-      std::vector<irs::doc_id_t> expected{3, 8};
+      std::vector<irs::doc_id_t> expected{2, 7};
       std::vector<irs::doc_id_t> actual;
 
       for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
@@ -848,7 +838,7 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
         irs::numeric_utils::EncodeNumericTerm(max_stream_buf, (float)123.f);
 
       irs::ByGranularRange query;
-      *query.mutable_field_id() = kValue;
+      *query.mutable_field_id() = tests::TypedFieldId<float>(kValue);
       SetGranularTerm(query.mutable_options()->range.min, min_term);
       SetGranularTerm(query.mutable_options()->range.max, max_term);
       query.mutable_options()->range.min_type = irs::BoundType::Inclusive;
@@ -856,7 +846,7 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
 
       tests::PreparedFilter prepared{query, rdr};
 
-      std::vector<irs::doc_id_t> expected{1, 2, 5, 7, 9, 10, 12};
+      std::vector<irs::doc_id_t> expected{0, 1, 4, 6, 8, 9, 11};
       std::vector<irs::doc_id_t> actual;
 
       for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
@@ -873,7 +863,7 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
     // segment)
     {
       irs::ByGranularRange query;
-      *query.mutable_field_id() = kSeq;
+      *query.mutable_field_id() = tests::TypedFieldId<float>(kSeq);
       irs::SetGranularNumericTerm(query.mutable_options()->range.min,
                                   float(31));
       irs::SetGranularNumericTerm(query.mutable_options()->range.max,
@@ -883,7 +873,7 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
 
       tests::PreparedFilter prepared{query, rdr};
 
-      std::vector<irs::doc_id_t> expected{32};
+      std::vector<irs::doc_id_t> expected{31};
       std::vector<irs::doc_id_t> actual;
 
       for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
@@ -903,16 +893,17 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
         irs::numeric_utils::EncodeNumericTerm(max_stream_buf, (float)90.565f);
 
       irs::ByGranularRange query;
-      *query.mutable_field_id() = kValue;
-      SetGranularTerm(query.mutable_options()->range.min,
-                      NumericTerm(-std::numeric_limits<float>::infinity()));
+      *query.mutable_field_id() = tests::TypedFieldId<float>(kValue);
+      SetGranularTerm(
+        query.mutable_options()->range.min,
+        tests::NumericTerm(-std::numeric_limits<float>::infinity()));
       SetGranularTerm(query.mutable_options()->range.max, max_term);
       query.mutable_options()->range.min_type = irs::BoundType::Inclusive;
       query.mutable_options()->range.max_type = irs::BoundType::Exclusive;
 
       tests::PreparedFilter prepared{query, rdr};
 
-      std::vector<irs::doc_id_t> expected{4, 11, 13, 14, 15, 16, 17};
+      std::vector<irs::doc_id_t> expected{3, 10, 12, 13, 14, 15, 16};
       std::vector<irs::doc_id_t> actual;
 
       for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
@@ -932,16 +923,17 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
         irs::numeric_utils::EncodeNumericTerm(min_stream_buf, (float)90.565f);
 
       irs::ByGranularRange query;
-      *query.mutable_field_id() = kValue;
+      *query.mutable_field_id() = tests::TypedFieldId<float>(kValue);
       SetGranularTerm(query.mutable_options()->range.min, min_term);
-      SetGranularTerm(query.mutable_options()->range.max,
-                      NumericTerm(std::numeric_limits<float>::infinity()));
+      SetGranularTerm(
+        query.mutable_options()->range.max,
+        tests::NumericTerm(std::numeric_limits<float>::infinity()));
       query.mutable_options()->range.min_type = irs::BoundType::Exclusive;
       query.mutable_options()->range.max_type = irs::BoundType::Inclusive;
 
       tests::PreparedFilter prepared{query, rdr};
 
-      std::vector<irs::doc_id_t> expected{1, 2, 3, 5, 6, 7, 8, 9, 10, 12};
+      std::vector<irs::doc_id_t> expected{0, 1, 2, 4, 5, 6, 7, 8, 9, 11};
       std::vector<irs::doc_id_t> actual;
 
       for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
@@ -961,16 +953,17 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
         irs::numeric_utils::EncodeNumericTerm(min_stream_buf, float(31));
 
       irs::ByGranularRange query;
-      *query.mutable_field_id() = kSeq;
+      *query.mutable_field_id() = tests::TypedFieldId<float>(kSeq);
       SetGranularTerm(query.mutable_options()->range.min, min_term);
-      SetGranularTerm(query.mutable_options()->range.max,
-                      NumericTerm(std::numeric_limits<float>::infinity()));
+      SetGranularTerm(
+        query.mutable_options()->range.max,
+        tests::NumericTerm(std::numeric_limits<float>::infinity()));
       query.mutable_options()->range.min_type = irs::BoundType::Inclusive;
       query.mutable_options()->range.max_type = irs::BoundType::Inclusive;
 
       tests::PreparedFilter prepared{query, rdr};
 
-      std::vector<irs::doc_id_t> expected{32};
+      std::vector<irs::doc_id_t> expected{31};
       std::vector<irs::doc_id_t> actual;
 
       for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
@@ -1001,7 +994,7 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
 
       tests::PreparedFilter prepared{query, rdr};
 
-      std::vector<irs::doc_id_t> expected{3, 8};
+      std::vector<irs::doc_id_t> expected{2, 7};
       std::vector<irs::doc_id_t> actual;
 
       for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
@@ -1032,7 +1025,7 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
 
       tests::PreparedFilter prepared{query, rdr};
 
-      std::vector<irs::doc_id_t> expected{4, 11, 13, 14, 15, 16, 17};
+      std::vector<irs::doc_id_t> expected{3, 10, 12, 13, 14, 15, 16};
       std::vector<irs::doc_id_t> actual;
 
       for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
@@ -1059,7 +1052,7 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
 
       tests::PreparedFilter prepared{query, rdr};
 
-      std::vector<irs::doc_id_t> expected{32};
+      std::vector<irs::doc_id_t> expected{31};
       std::vector<irs::doc_id_t> actual;
 
       for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
@@ -1080,15 +1073,16 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
 
       irs::ByGranularRange query;
       *query.mutable_field_id() = kValue;
-      SetGranularTerm(query.mutable_options()->range.min,
-                      NumericTerm(-std::numeric_limits<double>::infinity()));
+      SetGranularTerm(
+        query.mutable_options()->range.min,
+        tests::NumericTerm(-std::numeric_limits<double>::infinity()));
       SetGranularTerm(query.mutable_options()->range.max, max_term);
       query.mutable_options()->range.min_type = irs::BoundType::Exclusive;
       query.mutable_options()->range.max_type = irs::BoundType::Exclusive;
 
       tests::PreparedFilter prepared{query, rdr};
 
-      std::vector<irs::doc_id_t> expected{14, 15, 17};
+      std::vector<irs::doc_id_t> expected{13, 14, 16};
       std::vector<irs::doc_id_t> actual;
 
       for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
@@ -1110,14 +1104,15 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
       irs::ByGranularRange query;
       *query.mutable_field_id() = kValue;
       SetGranularTerm(query.mutable_options()->range.min, min_term);
-      SetGranularTerm(query.mutable_options()->range.max,
-                      NumericTerm(std::numeric_limits<double>::infinity()));
+      SetGranularTerm(
+        query.mutable_options()->range.max,
+        tests::NumericTerm(std::numeric_limits<double>::infinity()));
       query.mutable_options()->range.min_type = irs::BoundType::Exclusive;
       query.mutable_options()->range.max_type = irs::BoundType::Inclusive;
 
       tests::PreparedFilter prepared{query, rdr};
 
-      std::vector<irs::doc_id_t> expected{1, 2, 3, 5, 6, 7, 8, 9, 10, 12, 13};
+      std::vector<irs::doc_id_t> expected{0, 1, 2, 4, 5, 6, 7, 8, 9, 11, 12};
       std::vector<irs::doc_id_t> actual;
 
       for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
@@ -1139,14 +1134,15 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
       irs::ByGranularRange query;
       *query.mutable_field_id() = kSeq;
       SetGranularTerm(query.mutable_options()->range.min, min_term);
-      SetGranularTerm(query.mutable_options()->range.max,
-                      NumericTerm(std::numeric_limits<double>::infinity()));
+      SetGranularTerm(
+        query.mutable_options()->range.max,
+        tests::NumericTerm(std::numeric_limits<double>::infinity()));
       query.mutable_options()->range.min_type = irs::BoundType::Inclusive;
       query.mutable_options()->range.max_type = irs::BoundType::Inclusive;
 
       tests::PreparedFilter prepared{query, rdr};
 
-      std::vector<irs::doc_id_t> expected{32};
+      std::vector<irs::doc_id_t> expected{31};
       std::vector<irs::doc_id_t> actual;
 
       for (size_t i = 0; [[maybe_unused]] const auto& sub : rdr) {
@@ -1273,9 +1269,9 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
         for (const auto v : rows[pk][3]) {
           add.template operator()<tests::DoubleField>(3, v);
         }
-        ASSERT_TRUE(Insert(*writer, doc.indexed.begin(), doc.indexed.end()));
+        ASSERT_TRUE(Insert(writer, doc.indexed.begin(), doc.indexed.end()));
       }
-      writer->RefreshCommit();
+      dir().Commit(writer);
     }
 
     std::vector<bool> live(kRows, true);
@@ -1283,15 +1279,14 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
       auto reader = open_reader();
       std::vector<std::vector<int64_t>> pks;
       for (const auto& segment : reader) {
-        auto& map =
-          pks.emplace_back(segment.docs_count() + irs::doc_limits::min(), -1);
+        auto& map = pks.emplace_back(segment.Docs(), -1);
         for (const auto id : kFields) {
-          const auto* numeric = segment.field(id, irs::NumericLayout::kNumbers);
+          const auto* numeric = segment.Field(id, irs::NumericLayout::kNumbers);
           ASSERT_NE(nullptr, numeric);
           ASSERT_TRUE(irs::IsSubsetOf(irs::IndexFeatures::Ranges,
                                       numeric->meta().index_features));
         }
-        const auto* terms = segment.field(kPk, irs::NumericLayout::kNumbers);
+        const auto* terms = segment.Field(kPk, irs::NumericLayout::kNumbers);
         ASSERT_NE(nullptr, terms);
         auto it = terms->iterator();
         while (it->next()) {
@@ -1361,7 +1356,7 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
         tests::PreparedFilter prepared{query, reader};
         std::vector<int64_t> actual;
         for (size_t i = 0; i != reader.size(); ++i) {
-          const auto* mask = reader[i].docs_mask();
+          const auto* mask = reader[i].Deleted();
           auto docs = prepared.Execute(i);
           while (!irs::doc_limits::eof(docs->Next())) {
             if (!(mask && mask->Contains(docs->Value()))) {
@@ -1384,11 +1379,11 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
                                   int64_t{4000});
       removal.mutable_options()->range.min_type = irs::BoundType::Inclusive;
       removal.mutable_options()->range.max_type = irs::BoundType::Exclusive;
-      const auto snapshot = writer->GetSnapshot();
+      const auto snapshot = dir().Read();
       tests::PreparedFilter prepared{removal, snapshot};
       irs::DocRemovalBuilder builder;
       for (uint32_t i = 0; i != snapshot.size(); ++i) {
-        const auto* mask = snapshot[i].docs_mask();
+        const auto* mask = snapshot[i].Deleted();
         auto docs = prepared.Execute(i);
         while (!irs::doc_limits::eof(docs->Next())) {
           if (!(mask && mask->Contains(docs->Value()))) {
@@ -1396,16 +1391,16 @@ class GranularRangeFilterTestCase : public tests::FilterTestCaseBase {
           }
         }
       }
-      tests::Remove(*writer, std::move(builder).Finish(snapshot));
+      dir().Remove(*std::move(builder).Finish(snapshot));
     }
-    writer->RefreshCommit();
+    dir().Commit(writer);
     for (size_t pk = 3000; pk != 4000; ++pk) {
       live[pk] = false;
     }
     check(2);
-    ASSERT_TRUE(writer->Compact(
-      irs::index_utils::MakePolicy(irs::index_utils::CompactionCount())));
-    writer->RefreshCommit();
+    dir().Merge(
+      irs::index_utils::MakePolicy(irs::index_utils::CompactionCount()));
+    dir().Commit(writer);
     ASSERT_EQ(1, open_reader().size());
     check(2);
   }
@@ -1519,7 +1514,7 @@ TEST(by_granular_range_test, boost) {
     q.mutable_options()->range.min_type = irs::BoundType::Inclusive;
     q.mutable_options()->range.max_type = irs::BoundType::Inclusive;
 
-    tests::PreparedFilter prepared{q, irs::SubReader::empty()};
+    tests::PreparedFilter prepared{q, irs::SegmentView::Empty()};
     ASSERT_TRUE(irs::QueryBuilder::IsEmpty(*prepared.Query(0)));
     ASSERT_EQ(irs::kNoBoost, prepared.Query(0)->Boost());
   }
@@ -1539,7 +1534,7 @@ TEST(by_granular_range_test, boost) {
     q.mutable_options()->range.max_type = irs::BoundType::Inclusive;
     q.SetBoost(boost);
 
-    tests::PreparedFilter prepared{q, irs::SubReader::empty()};
+    tests::PreparedFilter prepared{q, irs::SegmentView::Empty()};
     ASSERT_TRUE(irs::QueryBuilder::IsEmpty(*prepared.Query(0)));
     ASSERT_EQ(irs::kNoBoost, prepared.Query(0)->Boost());
   }
@@ -1578,7 +1573,6 @@ TEST_P(GranularRangeFilterTestCase, by_range_order) {
   // name = (..;..) test collector call count for field/term/finish
   {
     Docs docs{};
-    Costs costs{docs.size()};
 
     size_t finish_count = 0;
     size_t field_docs = 0;
@@ -1599,10 +1593,12 @@ TEST_P(GranularRangeFilterTestCase, by_range_order) {
 
     irs::ByGranularRange q;
     *q.mutable_field_id() = kInvalidField;
-    SetGranularTerm(q.mutable_options()->range.min,
-                    NumericTerm(-std::numeric_limits<double>::infinity()));
-    SetGranularTerm(q.mutable_options()->range.max,
-                    NumericTerm(std::numeric_limits<double>::infinity()));
+    SetGranularTerm(
+      q.mutable_options()->range.min,
+      tests::NumericTerm(-std::numeric_limits<double>::infinity()));
+    SetGranularTerm(
+      q.mutable_options()->range.max,
+      tests::NumericTerm(std::numeric_limits<double>::infinity()));
     q.mutable_options()->range.min_type = irs::BoundType::Exclusive;
     q.mutable_options()->range.max_type = irs::BoundType::Exclusive;
 
@@ -1615,8 +1611,7 @@ TEST_P(GranularRangeFilterTestCase, by_range_order) {
 
   // value = (..;..) test collector call count for field/term/finish
   {
-    Docs docs{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17};
-    Costs costs{docs.size()};
+    Docs docs{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16};
 
     size_t finish_count = 0;
     uint64_t finish_docs_with_field = 0;
@@ -1638,10 +1633,12 @@ TEST_P(GranularRangeFilterTestCase, by_range_order) {
 
     irs::ByGranularRange q;
     *q.mutable_field_id() = kValue;
-    SetGranularTerm(q.mutable_options()->range.min,
-                    NumericTerm(-std::numeric_limits<double>::infinity()));
-    SetGranularTerm(q.mutable_options()->range.max,
-                    NumericTerm(std::numeric_limits<double>::infinity()));
+    SetGranularTerm(
+      q.mutable_options()->range.min,
+      tests::NumericTerm(-std::numeric_limits<double>::infinity()));
+    SetGranularTerm(
+      q.mutable_options()->range.max,
+      tests::NumericTerm(std::numeric_limits<double>::infinity()));
     q.mutable_options()->range.min_type = irs::BoundType::Exclusive;
     q.mutable_options()->range.max_type = irs::BoundType::Exclusive;
 
@@ -1654,17 +1651,18 @@ TEST_P(GranularRangeFilterTestCase, by_range_order) {
 
   // value = (..;..)
   {
-    Docs docs{1, 5, 7, 9, 10, 3, 4, 8, 11, 2, 6, 12, 13, 14, 15, 16, 17};
-    Costs costs{docs.size()};
+    Docs docs{0, 4, 6, 8, 9, 2, 3, 7, 10, 1, 5, 11, 12, 13, 14, 15, 16};
     std::array<irs::Scorer::ptr, 1> order{
       std::make_unique<tests::sort::FrequencySort>()};
 
     irs::ByGranularRange q;
     *q.mutable_field_id() = kValue;
-    SetGranularTerm(q.mutable_options()->range.min,
-                    NumericTerm(-std::numeric_limits<double>::infinity()));
-    SetGranularTerm(q.mutable_options()->range.max,
-                    NumericTerm(std::numeric_limits<double>::infinity()));
+    SetGranularTerm(
+      q.mutable_options()->range.min,
+      tests::NumericTerm(-std::numeric_limits<double>::infinity()));
+    SetGranularTerm(
+      q.mutable_options()->range.max,
+      tests::NumericTerm(std::numeric_limits<double>::infinity()));
     q.mutable_options()->range.min_type = irs::BoundType::Exclusive;
     q.mutable_options()->range.max_type = irs::BoundType::Exclusive;
 
@@ -1674,8 +1672,7 @@ TEST_P(GranularRangeFilterTestCase, by_range_order) {
 
   // value = (..;100)
   {
-    Docs docs{4, 11, 12, 13, 14, 15, 16, 17};
-    Costs costs{docs.size()};
+    Docs docs{3, 10, 11, 12, 13, 14, 15, 16};
     irs::byte_type max_stream_buf[irs::numeric_utils::kNumericTermMaxSize];
     const auto max_term =
       irs::numeric_utils::EncodeNumericTerm(max_stream_buf, (double)100.);
@@ -1685,8 +1682,9 @@ TEST_P(GranularRangeFilterTestCase, by_range_order) {
 
     irs::ByGranularRange q;
     *q.mutable_field_id() = kValue;
-    SetGranularTerm(q.mutable_options()->range.min,
-                    NumericTerm(-std::numeric_limits<double>::infinity()));
+    SetGranularTerm(
+      q.mutable_options()->range.min,
+      tests::NumericTerm(-std::numeric_limits<double>::infinity()));
     SetGranularTerm(q.mutable_options()->range.max, max_term);
     q.mutable_options()->range.min_type = irs::BoundType::Exclusive;
     q.mutable_options()->range.max_type = irs::BoundType::Exclusive;
@@ -1699,8 +1697,6 @@ TEST_P(GranularRangeFilterTestCase, by_range_order) {
 TEST_P(GranularRangeFilterTestCase, by_range_order_multiple_sorts) {
   {
     auto writer = open_writer(tests::kOmCreate);
-    ASSERT_NE(nullptr, writer);
-
     // add segment
     index().emplace_back();
     auto& segment = index().back();
@@ -1717,7 +1713,7 @@ TEST_P(GranularRangeFilterTestCase, by_range_order_multiple_sorts) {
          ]";
 
       tests::JsonDocGenerator gen(data, &ByRangeJsonFieldFactory);
-      write_segment(*writer, segment, gen);
+      write_segment(writer, segment, gen);
     }
 
     // add segment
@@ -1725,23 +1721,19 @@ TEST_P(GranularRangeFilterTestCase, by_range_order_multiple_sorts) {
       tests::JsonDocGenerator gen(resource("simple_sequential.json"),
                                   &ByRangeJsonFieldFactory);
 
-      write_segment(*writer, segment, gen);
+      write_segment(writer, segment, gen);
     }
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
+    dir().Commit(writer);
   }
 
   auto rdr = open_reader();
 
   // value = [...;...)
   const int seed = -6;
-  for (int begin = seed, end = begin + int(rdr.docs_count()); begin != end;
-       ++begin) {
+  for (int begin = seed, end = begin + int(rdr.Docs()); begin != end; ++begin) {
     Docs docs;
     docs.resize(size_t(end - begin));
-    std::iota(docs.begin(), docs.end(),
-              size_t(begin - seed + irs::doc_limits::min()));
-    Costs costs{docs.size()};
+    std::iota(docs.begin(), docs.end(), begin - seed);
 
     std::array<irs::Scorer::ptr, 1> order{
       std::make_unique<tests::sort::FrequencySort>()};
@@ -1798,19 +1790,18 @@ TEST_P(GranularRangeFilterTestCase, by_range_numeric_sequence) {
       }
     });
 
-  auto store_key = [](irs::IndexWriter::Document& doc,
+  auto store_key = [](irs::SegmentWriter::Batch& doc,
                       const tests::Document& src) {
     const auto* key =
       dynamic_cast<const tests::StringField*>(src.indexed.get_by_id(kKey));
     ASSERT_NE(nullptr, key);
-    auto* cs = doc.GetColWriter();
+    auto* cs = doc.Columns();
     ASSERT_NE(nullptr, cs);
     irs::tests::StoreFieldAt(*cs, kKey, doc.DocId(), *key);
   };
-  add_segment(gen, tests::kOmCreate, irs::tests::DefaultWriterOptions(),
-              store_key);
+  add_segment(gen, tests::kOmCreate, tests::IndexOptions{}, store_key);
 
-  auto reader = open_reader(irs::tests::DefaultReaderOptions());
+  auto reader = open_reader();
   ASSERT_EQ(1, reader.size());
   auto& segment = reader[0];
 
@@ -1838,8 +1829,9 @@ TEST_P(GranularRangeFilterTestCase, by_range_numeric_sequence) {
 
     irs::ByGranularRange query;
     *query.mutable_field_id() = kA;
-    SetGranularTerm(query.mutable_options()->range.min,
-                    NumericTerm(-std::numeric_limits<double>::infinity()));
+    SetGranularTerm(
+      query.mutable_options()->range.min,
+      tests::NumericTerm(-std::numeric_limits<double>::infinity()));
     irs::SetGranularNumericTerm(query.mutable_options()->range.max, 30.);
     query.mutable_options()->range.min_type = irs::BoundType::Exclusive;
     query.mutable_options()->range.max_type = irs::BoundType::Exclusive;
@@ -1856,8 +1848,8 @@ TEST_P(GranularRangeFilterTestCase, by_range_numeric_sequence) {
     while (!irs::doc_limits::eof(docs->Next())) {
       const auto doc = docs->Value();
       const auto bytes = values.Get(doc);
-      irs::BytesViewInput in;
-      in.reset(bytes);
+      duckdb::MemoryReader in;
+      in = duckdb::MemoryReader{bytes};
       actual.emplace(irs::ReadString<std::string>(in));
     }
     ASSERT_EQ(expected, actual);
@@ -1902,8 +1894,8 @@ TEST_P(GranularRangeFilterTestCase, by_range_numeric_sequence) {
     while (!irs::doc_limits::eof(docs->Next())) {
       const auto doc = docs->Value();
       const auto bytes = values.Get(doc);
-      irs::BytesViewInput in;
-      in.reset(bytes);
+      duckdb::MemoryReader in;
+      in = duckdb::MemoryReader{bytes};
       actual.emplace(irs::ReadString<std::string>(in));
     }
     ASSERT_EQ(expected, actual);
@@ -1934,8 +1926,9 @@ TEST_P(GranularRangeFilterTestCase, by_range_numeric_sequence) {
     irs::ByGranularRange query;
     *query.mutable_field_id() = kA;
     irs::SetGranularNumericTerm(query.mutable_options()->range.min, 30.);
-    SetGranularTerm(query.mutable_options()->range.max,
-                    NumericTerm(std::numeric_limits<double>::infinity()));
+    SetGranularTerm(
+      query.mutable_options()->range.max,
+      tests::NumericTerm(std::numeric_limits<double>::infinity()));
     query.mutable_options()->range.min_type = irs::BoundType::Exclusive;
     query.mutable_options()->range.max_type = irs::BoundType::Exclusive;
 
@@ -1951,8 +1944,8 @@ TEST_P(GranularRangeFilterTestCase, by_range_numeric_sequence) {
     while (!irs::doc_limits::eof(docs->Next())) {
       const auto doc = docs->Value();
       const auto bytes = values.Get(doc);
-      irs::BytesViewInput in;
-      in.reset(bytes);
+      duckdb::MemoryReader in;
+      in = duckdb::MemoryReader{bytes};
       actual.emplace(irs::ReadString<std::string>(in));
     }
     ASSERT_EQ(expected, actual);
@@ -1997,15 +1990,15 @@ TEST_P(GranularRangeFilterTestCase, by_range_numeric_sequence) {
     while (!irs::doc_limits::eof(docs->Next())) {
       const auto doc = docs->Value();
       const auto bytes = values.Get(doc);
-      irs::BytesViewInput in;
-      in.reset(bytes);
+      duckdb::MemoryReader in;
+      in = duckdb::MemoryReader{bytes};
       actual.emplace(irs::ReadString<std::string>(in));
     }
     ASSERT_EQ(expected, actual);
   }
 }
 
-static constexpr auto kTestDirs = tests::GetDirectories<tests::kTypesDefault>();
+static constexpr auto kTestDirs = tests::kDirParams;
 
 INSTANTIATE_TEST_SUITE_P(granular_range_filter_test,
                          GranularRangeFilterTestCase,

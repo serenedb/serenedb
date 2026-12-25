@@ -1,0 +1,33 @@
+show-column-names false
+control comparemode duckdb
+
+# description: ADD COLUMN preserves and enforces PRIMARY KEY constraints
+
+statement ok
+CREATE TABLE t(a INTEGER);
+
+statement ok
+ALTER TABLE t ADD COLUMN b INTEGER PRIMARY KEY;
+
+statement ok
+INSERT INTO t VALUES (1, 42);
+
+statement ok
+CREATE TABLE both_constraints(a INTEGER);
+
+statement ok
+ALTER TABLE both_constraints ADD COLUMN b INTEGER UNIQUE PRIMARY KEY;
+
+statement ok
+INSERT INTO both_constraints VALUES (1, 42);
+
+# DUCKDB_ERROR: <REGEX>:.*violates primary key constraint.*
+statement error
+INSERT INTO both_constraints VALUES (2, 42);
+
+
+statement error Adding columns with deferrable PRIMARY KEY constraints is not supported yet
+ALTER TABLE both_constraints ADD COLUMN c INTEGER PRIMARY KEY DEFERRED
+
+statement error Adding a PRIMARY KEY column with IF NOT EXISTS is not supported
+ALTER TABLE both_constraints ADD COLUMN IF NOT EXISTS d INTEGER PRIMARY KEY

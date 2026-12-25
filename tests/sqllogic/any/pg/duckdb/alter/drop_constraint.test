@@ -1,0 +1,12 @@
+# serened words this error as DuckDB does
+statement error
+ALTER TABLE t DROP CONSTRAINT pk;
+----
+<REGEX>:.*(relation "t" does not exist|Table with name t does not exist!).*
+
+
+# serened words this error as DuckDB does
+statement error
+ALTER TABLE t DROP CONSTRAINT IF EXISTS pk CASCADE;
+----
+<REGEX>:.*(relation "t" does not exist|Table with name t does not exist!).*

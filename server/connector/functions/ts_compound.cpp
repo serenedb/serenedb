@@ -18,8 +18,9 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <duckdb/planner/expression/bound_cast_expression.hpp>
 #include <iresearch/analysis/token_attributes.hpp>
+#include <iresearch/planner/expression/bound_cast_expression.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/string.hpp>
@@ -39,7 +40,7 @@ void FromCompound(BoolTarget parent, const FilterContext& ctx,
   auto extract =
     [](const duckdb::Expression& arg, std::string_view label,
        std::vector<const duckdb::Expression*>& out,
-       std::vector<duckdb::unique_ptr<duckdb::Expression>>& synthesised) {
+       std::vector<std::unique_ptr<duckdb::Expression>>& synthesised) {
       // NULL bucket-arg -> empty bucket regardless of declared type.
       if (const auto* val = TryGetConstant(arg); val && val->IsNull()) {
         return;
@@ -60,9 +61,11 @@ void FromCompound(BoolTarget parent, const FilterContext& ctx,
           return;
         }
         const auto& children = ListOrArrayChildren(val);
+        irs::containers::ReserveMore(out, children.size());
+        irs::containers::ReserveMore(synthesised, children.size());
         for (const auto& child_val : children) {
           synthesised.push_back(
-            duckdb::make_uniq<duckdb::BoundConstantExpression>(child_val));
+            std::make_unique<duckdb::BoundConstantExpression>(child_val));
           out.push_back(synthesised.back().get());
         }
         return;
@@ -92,7 +95,7 @@ void FromCompound(BoolTarget parent, const FilterContext& ctx,
     };
 
   std::vector<const duckdb::Expression*> must, must_not, should;
-  std::vector<duckdb::unique_ptr<duckdb::Expression>> synthesised;
+  std::vector<std::unique_ptr<duckdb::Expression>> synthesised;
   extract(*func.GetChildren()[0], "must", must, synthesised);
   extract(*func.GetChildren()[1], "must_not", must_not, synthesised);
   extract(*func.GetChildren()[2], "should", should, synthesised);

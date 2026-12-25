@@ -1,0 +1,1133 @@
+# description: Test ART prefix edge cases
+
+statement ok
+CREATE TABLE integers(i BIGINT)
+
+statement ok
+CREATE INDEX i_index ON integers(i)
+
+# a bunch of values with different prefixes
+statement ok
+INSERT INTO integers VALUES (9312908412824241)
+
+query
+SELECT COUNT(*) FROM integers WHERE i = 9312908412824241
+----
+count
+1
+
+query
+SELECT COUNT(*) FROM integers
+----
+count
+1
+
+query
+SELECT COUNT(*) FROM integers WHERE i < 9223372036854775808
+----
+count
+1
+
+query
+SELECT COUNT(*) FROM integers WHERE i >= 0
+----
+count
+1
+
+query
+SELECT COUNT(*) FROM integers WHERE i < 0
+----
+count
+0
+
+statement ok
+INSERT INTO integers VALUES (-2092042498432234)
+
+query
+SELECT COUNT(*) FROM integers WHERE i = 9312908412824241
+----
+count
+1
+
+query
+SELECT COUNT(*) FROM integers WHERE i = -2092042498432234
+----
+count
+1
+
+query
+SELECT COUNT(*) FROM integers
+----
+count
+2
+
+query
+SELECT COUNT(*) FROM integers WHERE i < 9223372036854775808
+----
+count
+2
+
+query
+SELECT COUNT(*) FROM integers WHERE i >= 0
+----
+count
+1
+
+query
+SELECT COUNT(*) FROM integers WHERE i < 0
+----
+count
+1
+
+statement ok
+INSERT INTO integers VALUES (1)
+
+query
+SELECT COUNT(*) FROM integers WHERE i = 9312908412824241
+----
+count
+1
+
+query
+SELECT COUNT(*) FROM integers WHERE i = -2092042498432234
+----
+count
+1
+
+query
+SELECT COUNT(*) FROM integers WHERE i = 1
+----
+count
+1
+
+query
+SELECT COUNT(*) FROM integers
+----
+count
+3
+
+query
+SELECT COUNT(*) FROM integers WHERE i < 9223372036854775808
+----
+count
+3
+
+query
+SELECT COUNT(*) FROM integers WHERE i >= 0
+----
+count
+2
+
+query
+SELECT COUNT(*) FROM integers WHERE i < 0
+----
+count
+1
+
+statement ok
+INSERT INTO integers VALUES (-100)
+
+query
+SELECT COUNT(*) FROM integers WHERE i = 9312908412824241
+----
+count
+1
+
+query
+SELECT COUNT(*) FROM integers WHERE i = -2092042498432234
+----
+count
+1
+
+query
+SELECT COUNT(*) FROM integers WHERE i = 1
+----
+count
+1
+
+query
+SELECT COUNT(*) FROM integers WHERE i = -100
+----
+count
+1
+
+query
+SELECT COUNT(*) FROM integers
+----
+count
+4
+
+query
+SELECT COUNT(*) FROM integers WHERE i < 9223372036854775808
+----
+count
+4
+
+query
+SELECT COUNT(*) FROM integers WHERE i >= 0
+----
+count
+2
+
+query
+SELECT COUNT(*) FROM integers WHERE i < 0
+----
+count
+2
+
+statement ok
+INSERT INTO integers VALUES (0)
+
+query
+SELECT COUNT(*) FROM integers WHERE i = 9312908412824241
+----
+count
+1
+
+query
+SELECT COUNT(*) FROM integers WHERE i = -2092042498432234
+----
+count
+1
+
+query
+SELECT COUNT(*) FROM integers WHERE i = 1
+----
+count
+1
+
+query
+SELECT COUNT(*) FROM integers WHERE i = -100
+----
+count
+1
+
+query
+SELECT COUNT(*) FROM integers WHERE i = 0
+----
+count
+1
+
+query
+SELECT COUNT(*) FROM integers
+----
+count
+5
+
+query
+SELECT COUNT(*) FROM integers WHERE i < 9223372036854775808
+----
+count
+5
+
+query
+SELECT COUNT(*) FROM integers WHERE i >= 0
+----
+count
+3
+
+query
+SELECT COUNT(*) FROM integers WHERE i < 0
+----
+count
+2
+
+statement ok
+INSERT INTO integers VALUES (-598538523852390852)
+
+query
+SELECT COUNT(*) FROM integers WHERE i = 9312908412824241
+----
+count
+1
+
+query
+SELECT COUNT(*) FROM integers WHERE i = -2092042498432234
+----
+count
+1
+
+query
+SELECT COUNT(*) FROM integers WHERE i = 1
+----
+count
+1
+
+query
+SELECT COUNT(*) FROM integers WHERE i = -100
+----
+count
+1
+
+query
+SELECT COUNT(*) FROM integers WHERE i = 0
+----
+count
+1
+
+query
+SELECT COUNT(*) FROM integers WHERE i = -598538523852390852
+----
+count
+1
+
+query
+SELECT COUNT(*) FROM integers
+----
+count
+6
+
+query
+SELECT COUNT(*) FROM integers WHERE i < 9223372036854775808
+----
+count
+6
+
+query
+SELECT COUNT(*) FROM integers WHERE i >= 0
+----
+count
+3
+
+query
+SELECT COUNT(*) FROM integers WHERE i < 0
+----
+count
+3
+
+statement ok
+INSERT INTO integers VALUES (4298421)
+
+query
+SELECT COUNT(*) FROM integers WHERE i = 9312908412824241
+----
+count
+1
+
+query
+SELECT COUNT(*) FROM integers WHERE i = -2092042498432234
+----
+count
+1
+
+query
+SELECT COUNT(*) FROM integers WHERE i = 1
+----
+count
+1
+
+query
+SELECT COUNT(*) FROM integers WHERE i = -100
+----
+count
+1
+
+query
+SELECT COUNT(*) FROM integers WHERE i = 0
+----
+count
+1
+
+query
+SELECT COUNT(*) FROM integers WHERE i = -598538523852390852
+----
+count
+1
+
+query
+SELECT COUNT(*) FROM integers WHERE i = 4298421
+----
+count
+1
+
+query
+SELECT COUNT(*) FROM integers
+----
+count
+7
+
+query
+SELECT COUNT(*) FROM integers WHERE i < 9223372036854775808
+----
+count
+7
+
+query
+SELECT COUNT(*) FROM integers WHERE i >= 0
+----
+count
+4
+
+query
+SELECT COUNT(*) FROM integers WHERE i < 0
+----
+count
+3
+
+statement ok
+INSERT INTO integers VALUES (-498249)
+
+query
+SELECT COUNT(*) FROM integers WHERE i = 9312908412824241
+----
+count
+1
+
+query
+SELECT COUNT(*) FROM integers WHERE i = -2092042498432234
+----
+count
+1
+
+query
+SELECT COUNT(*) FROM integers WHERE i = 1
+----
+count
+1
+
+query
+SELECT COUNT(*) FROM integers WHERE i = -100
+----
+count
+1
+
+query
+SELECT COUNT(*) FROM integers WHERE i = 0
+----
+count
+1
+
+query
+SELECT COUNT(*) FROM integers WHERE i = -598538523852390852
+----
+count
+1
+
+query
+SELECT COUNT(*) FROM integers WHERE i = 4298421
+----
+count
+1
+
+query
+SELECT COUNT(*) FROM integers WHERE i = -498249
+----
+count
+1
+
+query
+SELECT COUNT(*) FROM integers
+----
+count
+8
+
+query
+SELECT COUNT(*) FROM integers WHERE i < 9223372036854775808
+----
+count
+8
+
+query
+SELECT COUNT(*) FROM integers WHERE i >= 0
+----
+count
+4
+
+query
+SELECT COUNT(*) FROM integers WHERE i < 0
+----
+count
+4
+
+statement ok
+INSERT INTO integers VALUES (9312908412824240)
+
+query
+SELECT COUNT(*) FROM integers WHERE i = 9312908412824241
+----
+count
+1
+
+query
+SELECT COUNT(*) FROM integers WHERE i = -2092042498432234
+----
+count
+1
+
+query
+SELECT COUNT(*) FROM integers WHERE i = 1
+----
+count
+1
+
+query
+SELECT COUNT(*) FROM integers WHERE i = -100
+----
+count
+1
+
+query
+SELECT COUNT(*) FROM integers WHERE i = 0
+----
+count
+1
+
+query
+SELECT COUNT(*) FROM integers WHERE i = -598538523852390852
+----
+count
+1
+
+query
+SELECT COUNT(*) FROM integers WHERE i = 4298421
+----
+count
+1
+
+query
+SELECT COUNT(*) FROM integers WHERE i = -498249
+----
+count
+1
+
+query
+SELECT COUNT(*) FROM integers WHERE i = 9312908412824240
+----
+count
+1
+
+query
+SELECT COUNT(*) FROM integers
+----
+count
+9
+
+query
+SELECT COUNT(*) FROM integers WHERE i < 9223372036854775808
+----
+count
+9
+
+query
+SELECT COUNT(*) FROM integers WHERE i >= 0
+----
+count
+5
+
+query
+SELECT COUNT(*) FROM integers WHERE i < 0
+----
+count
+4
+
+statement ok
+INSERT INTO integers VALUES (-2092042498432235)
+
+query
+SELECT COUNT(*) FROM integers WHERE i = 9312908412824241
+----
+count
+1
+
+query
+SELECT COUNT(*) FROM integers WHERE i = -2092042498432234
+----
+count
+1
+
+query
+SELECT COUNT(*) FROM integers WHERE i = 1
+----
+count
+1
+
+query
+SELECT COUNT(*) FROM integers WHERE i = -100
+----
+count
+1
+
+query
+SELECT COUNT(*) FROM integers WHERE i = 0
+----
+count
+1
+
+query
+SELECT COUNT(*) FROM integers WHERE i = -598538523852390852
+----
+count
+1
+
+query
+SELECT COUNT(*) FROM integers WHERE i = 4298421
+----
+count
+1
+
+query
+SELECT COUNT(*) FROM integers WHERE i = -498249
+----
+count
+1
+
+query
+SELECT COUNT(*) FROM integers WHERE i = 9312908412824240
+----
+count
+1
+
+query
+SELECT COUNT(*) FROM integers WHERE i = -2092042498432235
+----
+count
+1
+
+query
+SELECT COUNT(*) FROM integers
+----
+count
+10
+
+query
+SELECT COUNT(*) FROM integers WHERE i < 9223372036854775808
+----
+count
+10
+
+query
+SELECT COUNT(*) FROM integers WHERE i >= 0
+----
+count
+5
+
+query
+SELECT COUNT(*) FROM integers WHERE i < 0
+----
+count
+5
+
+statement ok
+INSERT INTO integers VALUES (2)
+
+query
+SELECT COUNT(*) FROM integers WHERE i = 9312908412824241
+----
+count
+1
+
+query
+SELECT COUNT(*) FROM integers WHERE i = -2092042498432234
+----
+count
+1
+
+query
+SELECT COUNT(*) FROM integers WHERE i = 1
+----
+count
+1
+
+query
+SELECT COUNT(*) FROM integers WHERE i = -100
+----
+count
+1
+
+query
+SELECT COUNT(*) FROM integers WHERE i = 0
+----
+count
+1
+
+query
+SELECT COUNT(*) FROM integers WHERE i = -598538523852390852
+----
+count
+1
+
+query
+SELECT COUNT(*) FROM integers WHERE i = 4298421
+----
+count
+1
+
+query
+SELECT COUNT(*) FROM integers WHERE i = -498249
+----
+count
+1
+
+query
+SELECT COUNT(*) FROM integers WHERE i = 9312908412824240
+----
+count
+1
+
+query
+SELECT COUNT(*) FROM integers WHERE i = -2092042498432235
+----
+count
+1
+
+query
+SELECT COUNT(*) FROM integers WHERE i = 2
+----
+count
+1
+
+query
+SELECT COUNT(*) FROM integers
+----
+count
+11
+
+query
+SELECT COUNT(*) FROM integers WHERE i < 9223372036854775808
+----
+count
+11
+
+query
+SELECT COUNT(*) FROM integers WHERE i >= 0
+----
+count
+6
+
+query
+SELECT COUNT(*) FROM integers WHERE i < 0
+----
+count
+5
+
+statement ok
+INSERT INTO integers VALUES (-101)
+
+query
+SELECT COUNT(*) FROM integers WHERE i = 9312908412824241
+----
+count
+1
+
+query
+SELECT COUNT(*) FROM integers WHERE i = -2092042498432234
+----
+count
+1
+
+query
+SELECT COUNT(*) FROM integers WHERE i = 1
+----
+count
+1
+
+query
+SELECT COUNT(*) FROM integers WHERE i = -100
+----
+count
+1
+
+query
+SELECT COUNT(*) FROM integers WHERE i = 0
+----
+count
+1
+
+query
+SELECT COUNT(*) FROM integers WHERE i = -598538523852390852
+----
+count
+1
+
+query
+SELECT COUNT(*) FROM integers WHERE i = 4298421
+----
+count
+1
+
+query
+SELECT COUNT(*) FROM integers WHERE i = -498249
+----
+count
+1
+
+query
+SELECT COUNT(*) FROM integers WHERE i = 9312908412824240
+----
+count
+1
+
+query
+SELECT COUNT(*) FROM integers WHERE i = -2092042498432235
+----
+count
+1
+
+query
+SELECT COUNT(*) FROM integers WHERE i = 2
+----
+count
+1
+
+query
+SELECT COUNT(*) FROM integers WHERE i = -101
+----
+count
+1
+
+query
+SELECT COUNT(*) FROM integers
+----
+count
+12
+
+query
+SELECT COUNT(*) FROM integers WHERE i < 9223372036854775808
+----
+count
+12
+
+query
+SELECT COUNT(*) FROM integers WHERE i >= 0
+----
+count
+6
+
+query
+SELECT COUNT(*) FROM integers WHERE i < 0
+----
+count
+6
+
+statement ok
+INSERT INTO integers VALUES (-598538523852390853)
+
+query
+SELECT COUNT(*) FROM integers WHERE i = 9312908412824241
+----
+count
+1
+
+query
+SELECT COUNT(*) FROM integers WHERE i = -2092042498432234
+----
+count
+1
+
+query
+SELECT COUNT(*) FROM integers WHERE i = 1
+----
+count
+1
+
+query
+SELECT COUNT(*) FROM integers WHERE i = -100
+----
+count
+1
+
+query
+SELECT COUNT(*) FROM integers WHERE i = 0
+----
+count
+1
+
+query
+SELECT COUNT(*) FROM integers WHERE i = -598538523852390852
+----
+count
+1
+
+query
+SELECT COUNT(*) FROM integers WHERE i = 4298421
+----
+count
+1
+
+query
+SELECT COUNT(*) FROM integers WHERE i = -498249
+----
+count
+1
+
+query
+SELECT COUNT(*) FROM integers WHERE i = 9312908412824240
+----
+count
+1
+
+query
+SELECT COUNT(*) FROM integers WHERE i = -2092042498432235
+----
+count
+1
+
+query
+SELECT COUNT(*) FROM integers WHERE i = 2
+----
+count
+1
+
+query
+SELECT COUNT(*) FROM integers WHERE i = -101
+----
+count
+1
+
+query
+SELECT COUNT(*) FROM integers WHERE i = -598538523852390853
+----
+count
+1
+
+query
+SELECT COUNT(*) FROM integers
+----
+count
+13
+
+query
+SELECT COUNT(*) FROM integers WHERE i < 9223372036854775808
+----
+count
+13
+
+query
+SELECT COUNT(*) FROM integers WHERE i >= 0
+----
+count
+6
+
+query
+SELECT COUNT(*) FROM integers WHERE i < 0
+----
+count
+7
+
+statement ok
+INSERT INTO integers VALUES (4298422)
+
+query
+SELECT COUNT(*) FROM integers WHERE i = 9312908412824241
+----
+count
+1
+
+query
+SELECT COUNT(*) FROM integers WHERE i = -2092042498432234
+----
+count
+1
+
+query
+SELECT COUNT(*) FROM integers WHERE i = 1
+----
+count
+1
+
+query
+SELECT COUNT(*) FROM integers WHERE i = -100
+----
+count
+1
+
+query
+SELECT COUNT(*) FROM integers WHERE i = 0
+----
+count
+1
+
+query
+SELECT COUNT(*) FROM integers WHERE i = -598538523852390852
+----
+count
+1
+
+query
+SELECT COUNT(*) FROM integers WHERE i = 4298421
+----
+count
+1
+
+query
+SELECT COUNT(*) FROM integers WHERE i = -498249
+----
+count
+1
+
+query
+SELECT COUNT(*) FROM integers WHERE i = 9312908412824240
+----
+count
+1
+
+query
+SELECT COUNT(*) FROM integers WHERE i = -2092042498432235
+----
+count
+1
+
+query
+SELECT COUNT(*) FROM integers WHERE i = 2
+----
+count
+1
+
+query
+SELECT COUNT(*) FROM integers WHERE i = -101
+----
+count
+1
+
+query
+SELECT COUNT(*) FROM integers WHERE i = -598538523852390853
+----
+count
+1
+
+query
+SELECT COUNT(*) FROM integers WHERE i = 4298422
+----
+count
+1
+
+query
+SELECT COUNT(*) FROM integers
+----
+count
+14
+
+query
+SELECT COUNT(*) FROM integers WHERE i < 9223372036854775808
+----
+count
+14
+
+query
+SELECT COUNT(*) FROM integers WHERE i >= 0
+----
+count
+7
+
+query
+SELECT COUNT(*) FROM integers WHERE i < 0
+----
+count
+7
+
+statement ok
+INSERT INTO integers VALUES (-498261)
+
+query
+SELECT COUNT(*) FROM integers WHERE i = 9312908412824241
+----
+count
+1
+
+query
+SELECT COUNT(*) FROM integers WHERE i = -2092042498432234
+----
+count
+1
+
+query
+SELECT COUNT(*) FROM integers WHERE i = 1
+----
+count
+1
+
+query
+SELECT COUNT(*) FROM integers WHERE i = -100
+----
+count
+1
+
+query
+SELECT COUNT(*) FROM integers WHERE i = 0
+----
+count
+1
+
+query
+SELECT COUNT(*) FROM integers WHERE i = -598538523852390852
+----
+count
+1
+
+query
+SELECT COUNT(*) FROM integers WHERE i = 4298421
+----
+count
+1
+
+query
+SELECT COUNT(*) FROM integers WHERE i = -498249
+----
+count
+1
+
+query
+SELECT COUNT(*) FROM integers WHERE i = 9312908412824240
+----
+count
+1
+
+query
+SELECT COUNT(*) FROM integers WHERE i = -2092042498432235
+----
+count
+1
+
+query
+SELECT COUNT(*) FROM integers WHERE i = 2
+----
+count
+1
+
+query
+SELECT COUNT(*) FROM integers WHERE i = -101
+----
+count
+1
+
+query
+SELECT COUNT(*) FROM integers WHERE i = -598538523852390853
+----
+count
+1
+
+query
+SELECT COUNT(*) FROM integers WHERE i = 4298422
+----
+count
+1
+
+query
+SELECT COUNT(*) FROM integers WHERE i = -498261
+----
+count
+1
+
+query
+SELECT COUNT(*) FROM integers
+----
+count
+15
+
+query
+SELECT COUNT(*) FROM integers WHERE i < 9223372036854775808
+----
+count
+15
+
+query
+SELECT COUNT(*) FROM integers WHERE i >= 0
+----
+count
+7
+
+query
+SELECT COUNT(*) FROM integers WHERE i < 0
+----
+count
+8

@@ -1,0 +1,30 @@
+show-column-names false
+
+# description: regex filter push test
+
+statement ok
+CREATE TABLE regex(s STRING)
+
+statement ok
+INSERT INTO regex VALUES ('asdf'), ('xxxx'), ('aaaa')
+
+query
+SELECT s FROM regex WHERE REGEXP_MATCHES(s, 'as(c|d|e)f')
+----
+asdf
+
+query rowsort
+SELECT s FROM regex WHERE NOT REGEXP_MATCHES(s, 'as(c|d|e)f')
+----
+aaaa
+xxxx
+
+query
+SELECT s FROM regex WHERE REGEXP_MATCHES(s, 'as(c|d|e)f') AND s = 'asdf'
+----
+asdf
+
+query
+SELECT s FROM regex WHERE REGEXP_MATCHES(s, 'as(c|d|e)f') AND REGEXP_MATCHES(s, 'as[a-z]f')
+----
+asdf

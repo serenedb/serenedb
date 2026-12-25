@@ -1,0 +1,90 @@
+show-column-names false
+
+# description: Date parts that cannot be represented in a non-Gregorian calendar throw a conversion error
+
+statement ok
+SET Calendar='chinese';
+
+statement error Unable to extract calendar part
+SELECT era(TIMESTAMPTZ '294247-01-10 04:00:54.775806+00');
+
+statement error Unable to extract calendar part
+SELECT year(TIMESTAMPTZ '294247-01-10 04:00:54.775806+00');
+
+statement error Unable to extract calendar part
+SELECT month(TIMESTAMPTZ '294247-01-10 04:00:54.775806+00');
+
+statement error Unable to extract calendar part
+SELECT day(TIMESTAMPTZ '294247-01-10 04:00:54.775806+00');
+
+statement error Unable to extract calendar part
+SELECT decade(TIMESTAMPTZ '294247-01-10 04:00:54.775806+00');
+
+statement error Unable to extract calendar part
+SELECT century(TIMESTAMPTZ '294247-01-10 04:00:54.775806+00');
+
+statement error Unable to extract calendar part
+SELECT millennium(TIMESTAMPTZ '294247-01-10 04:00:54.775806+00');
+
+statement error Unable to extract calendar part
+SELECT microsecond(TIMESTAMPTZ '294247-01-10 04:00:54.775806+00');
+
+statement error Unable to extract calendar part
+SELECT millisecond(TIMESTAMPTZ '294247-01-10 04:00:54.775806+00');
+
+statement error Unable to extract calendar part
+SELECT second(TIMESTAMPTZ '294247-01-10 04:00:54.775806+00');
+
+statement error Unable to extract calendar part
+SELECT minute(TIMESTAMPTZ '294247-01-10 04:00:54.775806+00');
+
+statement error Unable to extract calendar part
+SELECT hour(TIMESTAMPTZ '294247-01-10 04:00:54.775806+00');
+
+statement error Unable to extract calendar part
+SELECT dayofweek(TIMESTAMPTZ '294247-01-10 04:00:54.775806+00');
+
+statement error Unable to extract calendar part
+SELECT isodow(TIMESTAMPTZ '294247-01-10 04:00:54.775806+00');
+
+statement error Unable to extract calendar part
+SELECT week(TIMESTAMPTZ '294247-01-10 04:00:54.775806+00');
+
+statement error Unable to extract calendar part
+SELECT dayofyear(TIMESTAMPTZ '294247-01-10 04:00:54.775806+00');
+
+statement error Unable to extract calendar part
+SELECT quarter(TIMESTAMPTZ '294247-01-10 04:00:54.775806+00');
+
+statement error Unable to extract calendar part
+SELECT isoyear(TIMESTAMPTZ '294247-01-10 04:00:54.775806+00');
+
+statement error Unable to extract calendar part
+SELECT timezone(TIMESTAMPTZ '294247-01-10 04:00:54.775806+00');
+
+statement error Unable to extract calendar part
+SELECT julian(TIMESTAMPTZ '294247-01-10 04:00:54.775806+00');
+
+statement error Unable to extract calendar part
+SELECT yearweek(TIMESTAMPTZ '294247-01-10 04:00:54.775806+00');
+
+statement error Unable to extract calendar part
+SELECT dayofmonth(TIMESTAMPTZ '294247-01-10 04:00:54.775806+00');
+
+statement error Unable to extract calendar part
+SELECT weekday(TIMESTAMPTZ '294247-01-10 04:00:54.775806+00');
+
+statement error Unable to extract calendar part
+SELECT weekofyear(TIMESTAMPTZ '294247-01-10 04:00:54.775806+00');
+
+statement error Unable to extract calendar part
+SELECT monthname(TIMESTAMPTZ '294247-01-10 04:00:54.775806+00');
+
+statement error Unable to extract calendar part
+SELECT dayname(TIMESTAMPTZ '294247-01-10 04:00:54.775806+00');
+
+# the error is recoverable
+query
+SELECT year(TIMESTAMPTZ '2024-01-10 04:00:00+00') > 0;
+----
+t

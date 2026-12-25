@@ -1,0 +1,87 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Test bignum implicit cast
+
+# a BIGNUM can't be sent to a client yet (https://github.com/serenedb/serenedb/issues/2960), so the query reads it as text
+query
+SELECT (-(1::BIGNUM))::TEXT
+----
+-1
+
+# as above
+query
+SELECT (-(0::BIGNUM))::TEXT
+----
+0
+
+# as above
+query
+SELECT (-(-0::BIGNUM))::TEXT
+----
+0
+
+# as above
+query
+SELECT (-(NULL::BIGNUM))::TEXT
+----
+NULL
+
+# as above
+query
+SELECT (-('99999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999'::BIGNUM))::TEXT
+----
+-99999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999
+
+# as above
+query
+SELECT (10::bignum - 7::bignum)::TEXT
+----
+3
+
+statement ok
+create table T (a bignum, b bignum);
+
+statement ok
+insert into T values (0,0), (NULL, 10), (10, NULL), (100, -10), (-10, 100), (888, 271);
+
+# as above
+query rowsort
+SELECT (a-b)::TEXT,a::TEXT,b::TEXT FROM T
+----
+-110	-10	100
+0	0	0
+110	100	-10
+617	888	271
+NULL	10	NULL
+NULL	NULL	10
+
+# as above
+query
+SELECT (('99999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999'::BIGNUM) - ('1'::BIGNUM))::TEXT
+----
+99999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999998
+
+# Perform a substraction that increases the value
+# as above
+query
+SELECT (('1'::BIGNUM) - (-'9999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999'::BIGNUM))::TEXT
+----
+10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+
+# Test fuzzer issue on substract
+# as above
+query rowsort
+SELECT "-"(c1, c2)::TEXT FROM test_vector_types(CAST(NULL AS BIGNUM), CAST(NULL AS BIGNUM)) AS test_vector_types(c1, c2)
+----
+0
+0
+0
+0
+0
+0
+0
+0
+NULL
+NULL
+NULL

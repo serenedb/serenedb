@@ -1,0 +1,10 @@
+show-column-names false
+
+# description: Test duckdb_keywords function
+
+statement ok
+CREATE TABLE register (destroy INTEGER, resources INTEGER)
+
+query
+SELECT destroy, resources FROM register
+----

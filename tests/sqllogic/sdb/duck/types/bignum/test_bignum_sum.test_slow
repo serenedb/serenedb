@@ -1,0 +1,59 @@
+control substitution on
+
+statement ok
+COPY (
+    SELECT 4200000000000000000 + 14 * i + i % 3 AS UserID FROM range(300000) t(i)
+) TO '${__TEST_DIR__}/hits.parquet' (FORMAT PARQUET);
+
+# description: Test TPC-H Bignum Sum
+
+query
+SELECT sum((CASE WHEN hits.UserId % 2 = 0 THEN -hits.UserId ELSE hits.UserId END)::BIGNUM)::TEXT AS res
+FROM '${__TEST_DIR__}/hits.parquet';
+----
+res
+-420000000000209999400000
+
+query
+SELECT sum(res + res2 + res2 + res2)::TEXT FROM (
+    SELECT sum((CASE WHEN hits.UserId % 7 = 0 THEN -hits.UserId ELSE hits.UserId END)::BIGNUM) AS res,
+           sum((CASE WHEN hits.UserId % 7 = 0 THEN hits.UserId ELSE -hits.UserId END)::BIGNUM) AS res2
+    FROM '${__TEST_DIR__}/hits.parquet'
+), range(10000);
+----
+sum
+-8400000000004200048000000000
+
+mode skip https://github.com/serenedb/serenedb/issues/4180
+
+
+query
+select sum((case when hits.UserId%2=0 then -hits.UserId else hits.UserId end)::BIGNUM)::TEXT AS res from '${TEST_RESOURCES}/duckdb/data/parquet/hits.parquet';
+----
+401709002105338393903791
+
+query
+select sum(res + res2 + res2 + res2) from (
+  select sum((case when hits.UserId%7=0 then -hits.UserId else hits.UserId end)::BIGNUM) AS res, sum((case when hits.UserId%7=0 then hits.UserId else -hits.UserId end)::BIGNUM) AS res2 from '/Users/holanda/Desktop/hits.parquet'
+  ), range(10000);
+----
+-3606109359585005662547309500000
+
+mode unskip
+
+statement ok
+CALL dbgen(sf=1)
+
+# a BIGNUM can't be sent to a client yet (https://github.com/serenedb/serenedb/issues/2960), so the query reads it as text
+query
+select sum(l_orderkey::bignum)::TEXT as l_orderkey from lineitem
+----
+l_orderkey
+18005322964949
+
+# as above
+query
+select sum((select sum(l_orderkey::bignum) from lineitem))::TEXT from lineitem;
+----
+sum
+108053814257096413035

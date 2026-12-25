@@ -1,0 +1,119 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test storage with a unicode filename
+
+# load the DB from disk
+# create a database and insert values
+statement ok
+CREATE TABLE test (a INTEGER, b INTEGER);
+
+statement ok
+INSERT INTO test VALUES (11, 22), (13, 22), (12, 21), (NULL, NULL)
+
+statement ok
+CREATE TABLE test2 (a INTEGER);
+
+statement ok
+INSERT INTO test2 VALUES (13), (12), (11)
+
+query
+SELECT * FROM test ORDER BY a
+----
+11	22
+12	21
+13	22
+NULL	NULL
+
+query
+SELECT * FROM test2 ORDER BY a
+----
+11
+12
+13
+
+loop i 0 10
+
+statement ok
+CHECKPOINT;
+
+query
+SELECT * FROM test ORDER BY a
+----
+11	22
+12	21
+13	22
+NULL	NULL
+
+query
+SELECT * FROM test2 ORDER BY a
+----
+11
+12
+13
+
+endloop
+
+# verify that the tables are still there after a restart
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT * FROM test ORDER BY a
+----
+11	22
+12	21
+13	22
+NULL	NULL
+
+query
+SELECT * FROM test2 ORDER BY a
+----
+11
+12
+13
+
+# append a row
+statement ok
+INSERT INTO test VALUES (14, 23)
+
+query
+SELECT * FROM test ORDER BY a
+----
+11	22
+12	21
+13	22
+14	23
+NULL	NULL
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT * FROM test ORDER BY a
+----
+11	22
+12	21
+13	22
+14	23
+NULL	NULL
+
+statement ok
+DROP TABLE test
+
+statement ok
+DROP TABLE test2

@@ -1,0 +1,48 @@
+statement ok
+CREATE TABLE items(id INTEGER, name VARCHAR)
+
+statement ok
+INSERT INTO items VALUES (1, 'apple'), (2, 'banana'), (3, 'cherry')
+
+query
+SELECT id, name FROM items ORDER BY id
+----
+id	name
+1	<REGEX>:a.*e
+2	<!REGEX>:.*e.*
+3	<REGEX>:ch[a-z]+
+
+statement error
+SELECT * FROM missing_items
+----
+<REGEX>:.*Table with name missing_items does not exist.*
+
+
+query error
+SELECT name FROM items WHERE id = 'x'
+----
+<!REGEX>:.*Table with name.*
+
+
+query
+SELECT id, name FROM items ORDER BY id
+----
+<FILE>:items.csv
+
+query nosort total
+SELECT sum(id) AS s FROM items
+----
+s
+6
+
+query nosort total
+SELECT 6 AS s
+----
+
+reset label total
+
+query nosort total
+SELECT count(*) AS s FROM items
+----
+s
+3

@@ -103,6 +103,12 @@ ALTER INDEX opt_default SET (segment_memory_max = 1 + 1);
 db error: ERROR: syntax error at or near "+"
 
 
+statement error
+ALTER INDEX opt_default SET (segment_memory_max = big);
+----
+db error: ERROR: Alter index option must be a constant value
+
+
 # Unknown WITH options are rejected at CREATE, not silently ignored.
 statement error
 CREATE INDEX opt_typo ON opt_t USING inverted(label) WITH (segment_memory_maxx = 1);
@@ -213,3 +219,29 @@ count
 
 statement ok
 DROP TABLE opt_t CASCADE;
+
+
+control substitution on
+
+
+statement ok
+COPY (SELECT i AS id, md5(i::text) AS label FROM range(10000) t(i)) TO '${__TEST_DIR__}/opt_docs_max.parquet';
+
+
+statement ok
+CREATE VIEW opt_v AS SELECT * FROM read_parquet('${__TEST_DIR__}/opt_docs_max.parquet');
+
+
+statement ok
+CREATE INDEX opt_v_idx ON opt_v USING inverted(label) WITH (segment_docs_max = 3000000000);
+
+
+query
+SELECT value FROM sdb_metrics WHERE metric = 'num_segments' AND relation_id = (SELECT oid FROM pg_class WHERE relname = 'opt_v_idx');
+----
+value
+1
+
+
+statement ok
+DROP VIEW opt_v CASCADE;

@@ -41,7 +41,7 @@ SELECT indexname, indexdef FROM pg_indexes WHERE tablename = 'pit' ORDER BY inde
 indexname	indexdef
 pit_amt_idx	CREATE INDEX pit_amt_idx ON public.pit USING inverted (amt)
 pit_amt_uidx	CREATE UNIQUE INDEX pit_amt_uidx ON public.pit USING inverted (amt)
-pit_mix_idx	CREATE INDEX pit_mix_idx ON public.pit USING inverted (id, u, m, d)
+pit_mix_idx	CREATE INDEX pit_mix_idx ON public.pit USING inverted (id, u, m plain (), d)
 
 
 query
@@ -67,9 +67,9 @@ id	d
 
 
 statement error
-CREATE INDEX pit_inv ON pit USING inverted (amt);
+CREATE INDEX pit_inv ON pit USING inverted (m);
 ----
-db error: ERROR: Column 'amt' has unsupported type DECIMAL(10,2) and can not be indexed
+db error: ERROR: Column 'm' has unsupported type pit_mood and can not be indexed
 
 
 statement ok

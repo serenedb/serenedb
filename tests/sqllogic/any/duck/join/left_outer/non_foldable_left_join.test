@@ -1,0 +1,6 @@
+show-column-names false
+
+# description: Left Outer join with non-foldable filter on RHS
+
+statement ok
+select * from range(1) tbl(i) left join range(2) tbl2(j) on (i=j) where j+random()<0;

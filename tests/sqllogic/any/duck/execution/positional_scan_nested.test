@@ -1,0 +1,25 @@
+show-column-names false
+
+# description: Test nested positional scans over table functions
+
+query rowsort
+SELECT *
+FROM range(2) a(i)
+POSITIONAL JOIN range(3) b(j)
+POSITIONAL JOIN range(4) c(k)
+----
+0	0	0
+1	1	1
+NULL	2	2
+NULL	NULL	3
+
+query rowsort
+SELECT *
+FROM range(4) a(i)
+POSITIONAL JOIN range(2) b(j)
+POSITIONAL JOIN range(3) c(k)
+----
+0	0	0
+1	1	1
+2	NULL	2
+3	NULL	NULL

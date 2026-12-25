@@ -20,10 +20,10 @@
 
 #include "connector/functions/encode_key.h"
 
-#include <duckdb/common/types/data_chunk.hpp>
-#include <duckdb/common/types/vector.hpp>
-#include <duckdb/function/scalar_function.hpp>
-#include <duckdb/main/extension/extension_loader.hpp>
+#include <iresearch/common/types/data_chunk.hpp>
+#include <iresearch/common/types/vector.hpp>
+#include <iresearch/function/built_in_functions.hpp>
+#include <iresearch/function/scalar_function.hpp>
 
 #include "connector/constraint_keys.h"
 
@@ -39,7 +39,7 @@ void EncodeKeyFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
 }  // namespace
 
 void RegisterKeyEncodingFunctions(duckdb::DatabaseInstance& db) {
-  duckdb::ExtensionLoader loader{db, "serenedb"};
+  duckdb::BuiltinFunctions loader{db};
   duckdb::ScalarFunction func{"sdb_encode_key",
                               {duckdb::LogicalType::ANY},
                               duckdb::LogicalType::BLOB,
@@ -48,7 +48,7 @@ void RegisterKeyEncodingFunctions(duckdb::DatabaseInstance& db) {
     .AddArgs("args", duckdb::LogicalType::ANY)
     .AddKwargs("kwargs", duckdb::LogicalType::ANY);
   func.SetNullHandling(duckdb::FunctionNullHandling::SPECIAL_HANDLING);
-  loader.RegisterFunction(func);
+  loader.AddFunction(func);
 }
 
 }  // namespace sdb::connector

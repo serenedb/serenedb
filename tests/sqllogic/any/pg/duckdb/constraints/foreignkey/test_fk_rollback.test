@@ -1,0 +1,71 @@
+# description: FOREIGN KEY and rollback
+
+statement ok
+CREATE TABLE pk_integers(i INTEGER PRIMARY KEY)
+
+statement ok
+INSERT INTO pk_integers VALUES (1);
+
+statement ok
+BEGIN TRANSACTION
+
+statement ok
+CREATE TABLE fk_integers(j INTEGER, FOREIGN KEY (j) REFERENCES pk_integers(i))
+
+# can't delete the primary table because of dependency
+statement error
+DROP TABLE pk_integers
+----
+db error: ERROR: cannot drop table pk_integers because other objects depend on it
+DETAIL: constraint fk_integers_j_fkey on table fk_integers depends on table pk_integers
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+statement ok
+ROLLBACK
+
+# can delete the primary table because no exist dependency
+statement ok
+DROP TABLE pk_integers
+
+statement ok
+CREATE TABLE pk_integers(i INTEGER PRIMARY KEY)
+
+statement ok
+INSERT INTO pk_integers VALUES (1), (2);
+
+statement ok
+CREATE TABLE fk_integers(j INTEGER, FOREIGN KEY (j) REFERENCES pk_integers(i))
+
+statement ok
+INSERT INTO fk_integers VALUES (2);
+
+statement ok
+BEGIN TRANSACTION
+
+statement ok
+DROP TABLE fk_integers
+
+statement ok
+ROLLBACK
+
+statement error
+DELETE FROM pk_integers WHERE i=2;
+----
+db error: ERROR: update or delete on table "pk_integers" violates foreign key constraint "fk_integers_j_fkey" on table "fk_integers"
+DETAIL: Key (i)=(2) is still referenced from table "fk_integers".
+
+
+statement error
+INSERT INTO fk_integers VALUES (3);
+----
+db error: ERROR: insert or update on table "fk_integers" violates foreign key constraint "fk_integers_j_fkey"
+DETAIL: Key (j)=(3) is not present in table "pk_integers".
+
+
+statement error
+DROP TABLE pk_integers
+----
+db error: ERROR: cannot drop table pk_integers because other objects depend on it
+DETAIL: constraint fk_integers_j_fkey on table fk_integers depends on table pk_integers
+HINT: Use DROP ... CASCADE to drop the dependent objects too.

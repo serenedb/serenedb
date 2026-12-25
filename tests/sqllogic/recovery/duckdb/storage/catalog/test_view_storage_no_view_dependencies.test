@@ -1,0 +1,87 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Create and drop a view over different runs
+
+# load the DB from disk
+# create a schema and view
+statement ok
+CREATE SCHEMA test;
+
+statement ok
+CREATE TABLE test.t (a INTEGER, b INTEGER);
+
+statement ok
+CREATE VIEW test.v AS SELECT * FROM test.t;
+
+# read the info from the view
+query rowsort
+DESCRIBE test.v
+----
+a	INTEGER	YES	NULL	NULL	NULL
+b	INTEGER	YES	NULL	NULL	NULL
+
+# drop the table the view is based on
+# serened tracks a view as a dependent of its table, so the drop fails (docs/reference/sql/statements/drop.md)
+statement error
+DROP TABLE test.t
+----
+db error: ERROR: cannot drop table test.t because other objects depend on it
+DETAIL: view test.v depends on table test.t
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+# querying the view fails
+# as above, so the view still reads the table
+statement ok
+SELECT * FROM test.v
+
+loop i 0 2
+
+# restart the system
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+# as above
+statement ok
+SELECT * FROM test.v
+
+# after recreating the table, we can query the view again
+# as above, so the table is still there
+statement error
+CREATE TABLE test.t (a INTEGER, b INTEGER);
+----
+db error: ERROR: relation "t" already exists
+
+
+statement ok
+SELECT * FROM test.t
+
+statement ok
+SELECT * FROM test.v
+
+query rowsort
+DESCRIBE test.v
+----
+a	INTEGER	YES	NULL	NULL	NULL
+b	INTEGER	YES	NULL	NULL	NULL
+
+# drop the table again
+# as above
+statement error
+DROP TABLE test.t
+----
+db error: ERROR: cannot drop table test.t because other objects depend on it
+DETAIL: view test.v depends on table test.t
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+endloop

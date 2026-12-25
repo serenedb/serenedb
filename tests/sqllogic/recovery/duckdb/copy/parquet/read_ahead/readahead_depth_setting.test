@@ -1,0 +1,34 @@
+show-column-names false
+control comparemode duckdb
+
+# description: read_ahead_depth accepts -1 (automatic), 0 (disabled) or a positive value, anything else throws
+
+statement ok
+SET read_ahead_depth=-1
+
+statement ok
+SET read_ahead_depth=0
+
+statement ok
+SET read_ahead_depth=1099511627776
+
+statement ok
+SET read_ahead_depth=42
+
+statement error
+SET read_ahead_depth=-2
+----
+<REGEX>:.*read_ahead_depth must be.*
+
+
+statement error
+SET read_ahead_depth=-1099511627776
+----
+<REGEX>:.*read_ahead_depth must be.*
+
+
+# a rejected value must not be applied
+query
+SELECT current_setting('read_ahead_depth')
+----
+42

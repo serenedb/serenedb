@@ -1,0 +1,6 @@
+#include "iresearch/common/exception/binder_exception.hpp"
+#include "iresearch/common/exception/catalog_exception.hpp"
+#include "iresearch/common/exception/conversion_exception.hpp"
+#include "iresearch/common/exception/http_exception.hpp"
+#include "iresearch/common/exception/parser_exception.hpp"
+#include "iresearch/common/exception/transaction_exception.hpp"

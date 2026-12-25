@@ -18,10 +18,10 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <duckdb/common/vector_operations/unary_executor.hpp>
-#include <duckdb/execution/expression_executor_state.hpp>
-#include <duckdb/planner/expression/bound_function_expression.hpp>
 #include <iresearch/analysis/text/term_view.hpp>
+#include <iresearch/common/vector_operations/unary_executor.hpp>
+#include <iresearch/execution/expression_executor_state.hpp>
+#include <iresearch/planner/expression/bound_function_expression.hpp>
 #include <iresearch/search/filters/wildcard_ngram_filter.hpp>
 #include <iresearch/utils/down_cast.hpp>
 #include <memory>
@@ -34,18 +34,9 @@ namespace {
 
 using WildcardCheckBind = SharedCheckBind<re2::RE2>;
 
-re2::RE2::Options ThreadOwned(re2::RE2::Options options) {
-  options.set_thread_safe(false);
-  return options;
-}
-
 struct WildcardCheckState final : duckdb::FunctionLocalState {
   explicit WildcardCheckState(const re2::RE2& shared)
-    : owned{shared.FullMatchWithoutEngine()
-              ? nullptr
-              : std::make_unique<const re2::RE2>(
-                  shared.pattern(), ThreadOwned(shared.options()))},
-      matcher{owned ? *owned : shared} {}
+    : owned{irs::OwnedFullMatcher(shared)}, matcher{owned ? *owned : shared} {}
 
   std::unique_ptr<const re2::RE2> owned;
   const re2::RE2& matcher;
@@ -58,7 +49,7 @@ void CheckWildcard(duckdb::DataChunk& args, duckdb::ExpressionState& state,
                           .matcher;
   duckdb::UnaryExecutor::Execute<duckdb::string_t, bool>(
     args.data[0], result, args.size(), [&](duckdb::string_t terms) {
-      return irs::MatchStoredTerms(matcher, irs::AsBytesView(terms));
+      return irs::MatchStoredTerms(matcher, terms.AsBytesView());
     });
 }
 
@@ -66,7 +57,7 @@ void CheckWildcard(duckdb::DataChunk& args, duckdb::ExpressionState& state,
 
 DeferredCheck MakeWildcardCheck(const irs::Filter& source, irs::field_id column,
                                 const duckdb::LogicalType& type) {
-  auto bind = duckdb::make_uniq<WildcardCheckBind>(
+  auto bind = std::make_unique<WildcardCheckBind>(
     irs::utils::downCast<irs::ByWildcardNGram>(source).options().matcher);
   return Split(source, column, type, "sdb_wildcard_check", CheckWildcard,
                std::move(bind), InitCheck<WildcardCheckState, re2::RE2>);

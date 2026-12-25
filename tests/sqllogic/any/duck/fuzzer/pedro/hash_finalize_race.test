@@ -1,0 +1,16 @@
+show-column-names false
+
+# description: Issue #4694: Race condition at HashJoinFinalizeEvent
+
+statement ok
+CREATE SEQUENCE t4;
+
+loop i 0 10
+
+statement error
+SELECT 1 FROM ((SELECT 2) INTERSECT (SELECT 2)) t2(c3) WHERE "currval"('t4') = EXISTS (SELECT 2);
+----
+<REGEX>:.*currval.*not yet defined.*
+
+
+endloop

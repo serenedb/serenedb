@@ -40,14 +40,13 @@ template<typename Result, typename Make>
 Result ResolvePostingDocs(const detail::PostingClause& posting, Make&& make) {
   const auto& meta = posting.state.cookie;
   SDB_ASSERT(meta.docs_count != 0);
-  if (meta.docs_count == 1) {
-    return make.template operator()<SinglePostingDocs>(doc_limits::min() +
-                                                       meta.doc_delta);
+  if (IsInline(meta)) {
+    return make.template operator()<InlinePostingDocs>(meta);
   }
   SDB_ASSERT(posting.state.reader != nullptr);
   const auto& own = *posting.state.reader;
-  const auto& doc = *detail::DocOf(own);
-  return detail::ResolveInput(doc, [&]<typename Input> -> Result {
+  const auto* const doc = detail::DocOf(own);
+  return Resolve(detail::DocOf(own), [&]<typename Input> -> Result {
     return make.template operator()<detail::PostingLead<Input>>(
       meta, doc, detail::LayoutOf(own), detail::BoundsOf(own));
   });

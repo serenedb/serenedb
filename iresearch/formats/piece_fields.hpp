@@ -30,7 +30,6 @@
 #include "iresearch/formats/field_sink.hpp"
 #include "iresearch/formats/posting/reader.hpp"
 #include "iresearch/formats/posting/writer.hpp"
-#include "iresearch/formats/reader_state.hpp"
 #include "iresearch/formats/term_reader.hpp"
 #include "iresearch/index/field_meta.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
@@ -38,19 +37,21 @@
 
 namespace irs {
 
-class PieceFields;
+class SegmentReader;
 
 class PieceTermReader final : public TermReader {
  public:
-  PieceTermReader(const PieceFields& owner, FieldMeta meta,
+  PieceTermReader(const SegmentReader& owner, FieldMeta meta,
                   uint32_t width) noexcept;
 
-  void Add(bytes_view term, const PostingMeta& meta);
+  void Add(bytes_view term, const PostingRecord& record);
   void Seal(uint64_t docs, uint64_t total_freq);
 
   SeekTermIterator::ptr iterator() const final;
   SeekTermIterator::ptr iterator(const RegexpAcceptor& a) const final;
   SeekTermIterator::ptr iterator(const LevenshteinAcceptor& a) const final;
+  SeekTermIterator::ptr iterator(
+    const LevenshteinPrefixAcceptor& a) const final;
   SeekTermIterator::ptr iterator(const RegexpConjunction& a) const final;
   SeekTermIterator::ptr iterator(const FuzzyConjunction& a) const final;
 
@@ -58,10 +59,9 @@ class PieceTermReader final : public TermReader {
   void LookupBatch(size_t count, TermAt term, FoundTerm found) const final;
   void ReadDocs(bytes_view term, Acceptor acceptor) const final;
   void ReadDocs(const PostingMeta& meta, Acceptor acceptor) const final;
-  void VisitRange(bytes_view from, bytes_view to,
-                  RangeVisitor visit) const final;
+  bool CoverRange(bytes_view from, bytes_view to,
+                  TermVisitor visit) const final;
 
-  std::unique_ptr<IndexInput> ReopenPayload() const final;
   PostingsHandles Handles() const noexcept final;
 
   const FieldMeta& meta() const noexcept final { return _meta; }
@@ -72,75 +72,49 @@ class PieceTermReader final : public TermReader {
   void SampleTerms(
     uint64_t bytes,
     absl::FunctionRef<void(std::span<const bytes_view>)> visit) const final;
+  void SampleKeys(uint64_t step, uint64_t offset,
+                  absl::FunctionRef<void(bytes_view, bytes_view, uint64_t)>
+                    visit) const final;
   bool HasScoreBounds() const noexcept final { return false; }
-  Attribute* GetMutable(TypeInfo::type_id type) noexcept final;
+  uint64_t total_term_freq() const noexcept final {
+    return _meta.dict.member == DictMember::Strings ? _total_term_freq : 0;
+  }
 
   bytes_view TermOf(size_t i) const noexcept {
     const auto& entry = _entries[i];
     return bytes_view{_terms}.substr(entry.begin, entry.size);
   }
   const PostingMeta& MetaAt(size_t i) const noexcept {
-    return _entries[i].meta;
+    return _entries[i].record.meta;
+  }
+  const PostingPositions& PositionsAt(size_t i) const noexcept {
+    return _entries[i].record.pos;
   }
   size_t LowerBound(bytes_view term) const noexcept;
   size_t Find(bytes_view term) const noexcept;
 
-  TermPostings::ptr PostingsOf(IndexFeatures features, const PostingMeta& meta,
-                               TermPostings::ptr reuse) const;
-
   size_t Bytes() const noexcept {
-    return _terms.capacity() + _inline.capacity() +
-           _entries.capacity() * sizeof(Entry);
+    return _terms.capacity() + _entries.capacity() * sizeof(Entry);
   }
 
  private:
   struct Entry {
     uint32_t begin = 0;
     uint32_t size = 0;
-    uint32_t inline_at = 0;
-    PostingMeta meta;
+    PostingRecord record;
   };
 
-  const PieceFields* _owner;
+  const SegmentReader* _owner;
   FieldMeta _meta;
   bstring _terms;
-  bstring _inline;
   std::vector<Entry> _entries;
   uint64_t _docs = 0;
-  FreqAttr _freq;
-};
-
-class PieceFields final {
- public:
-  PieceFields() = default;
-  PieceFields(const PieceFields&) = delete;
-  PieceFields& operator=(const PieceFields&) = delete;
-
-  std::span<const TermReader* const> fields(field_id id) const;
-  std::span<const field_id> field_ids() const noexcept { return _ids; }
-  const PostingsReader& Postings() const noexcept { return _pr; }
-
-  PieceTermReader& Add(FieldMeta meta, uint32_t width);
-  void Seal(PieceTermReader& reader, uint64_t docs, uint64_t total_freq);
-  void Open(const ReaderState& state, IndexFeatures features);
-  size_t Bytes() const noexcept;
-
- private:
-  struct Members {
-    uint32_t first = 0;
-    uint32_t count = 0;
-  };
-
-  PostingsReader _pr;
-  std::deque<PieceTermReader> _readers;
-  std::vector<const TermReader*> _dicts;
-  containers::FlatHashMap<field_id, Members> _by_id;
-  std::vector<field_id> _ids;
+  uint64_t _total_term_freq = 0;
 };
 
 class PieceFieldWriter final : public FieldSink {
  public:
-  PieceFieldWriter(PieceFields& fields, bool compaction) noexcept
+  PieceFieldWriter(SegmentReader& fields, bool compaction) noexcept
     : _fields{&fields}, _compaction{compaction} {}
 
   void prepare(const FlushState& state, uint64_t keyed_dicts) final;
@@ -150,17 +124,14 @@ class PieceFieldWriter final : public FieldSink {
   void WriteSlot(field_id id, DictRef dict, TermPostings& docs) final;
   void end() final;
 
-  IndexFeatures Features() const noexcept { return _features; }
-
   PostingsInputs TakePostings() noexcept { return _pw.TakeInputs(); }
 
  private:
   PieceTermReader& BeginSlot(field_id id, DictRef dict);
-  void EndSlot(PieceTermReader& field, const PostingMeta& posting);
+  void EndSlot(PieceTermReader& field, const PostingRecord& posting);
 
   PostingsWriter _pw;
-  PieceFields* _fields;
-  IndexFeatures _features = IndexFeatures::None;
+  SegmentReader* _fields;
   const bool _compaction;
 };
 

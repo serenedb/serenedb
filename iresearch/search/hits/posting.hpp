@@ -27,7 +27,7 @@
 #include <utility>
 
 #include "iresearch/formats/posting_meta.hpp"
-#include "iresearch/index/index_reader.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/column_collector.hpp"
 #include "iresearch/search/detail/exclude_block.hpp"
 #include "iresearch/search/detail/posting_batch.hpp"
@@ -35,7 +35,6 @@
 #include "iresearch/search/lead/posting_scored.hpp"
 #include "iresearch/search/scorers/score_args.hpp"
 #include "iresearch/search/scorers/score_function.hpp"
-#include "iresearch/store/data_input.hpp"
 #include "iresearch/utils/empty.hpp"
 #include "iresearch/utils/lower_bound.hpp"
 #include "iresearch/utils/type_limits.hpp"
@@ -50,12 +49,12 @@ class BoostTerm {
   BoostTerm(BoostTerm&&) = delete;
   BoostTerm& operator=(BoostTerm&&) = delete;
 
-  void Prepare(const PostingMeta& meta, const IndexInput& doc_in,
-               const SubReader& segment, const TermReader& field,
+  void Prepare(const PostingMeta& meta, const duckdb::InputFile* doc_in,
+               const SegmentView& segment, const TermReader& field,
                const irs::detail::ScoreArgs& args) {
     _leaf.Prepare(meta, doc_in, segment, field, args);
     _score = _leaf.PrepareScore();
-    _doc = doc_limits::invalid();
+    _doc = doc_limits::kInvalid;
   }
 
   void Apply(const doc_id_t* IRS_RESTRICT docs, score_t* IRS_RESTRICT scores,
@@ -74,7 +73,8 @@ class BoostTerm {
           break;
         }
       }
-      at = static_cast<uint32_t>(std::lower_bound(docs + at, docs + len, doc) -
+      at = static_cast<uint32_t>(LeafLowerBound<doc_limits::kBlockSize>(
+                                   docs, docs + len, docs + at, doc) -
                                  docs);
       if (docs[at] != doc) {
         continue;
@@ -109,7 +109,7 @@ class BoostTerm {
 
   ColumnArgsFetcher& _fetcher;
   irs::detail::PostingLeadScored<InputType> _leaf;
-  doc_id_t _doc = doc_limits::invalid();
+  doc_id_t _doc = doc_limits::kInvalid;
   ScoreFunction _score;
   ABSL_CACHELINE_ALIGNED doc_id_t _cand[kScoreBlock];
   ABSL_CACHELINE_ALIGNED score_t _boosts[kScoreBlock];
@@ -141,11 +141,11 @@ class Posting : public Root, public irs::detail::PostingBatch<InputType, true> {
   Posting(Posting&&) = delete;
   Posting& operator=(Posting&&) = delete;
 
-  void Prepare(const PostingMeta& meta, const IndexInput& doc_in,
-               const SubReader& segment, const TermReader& field,
+  void Prepare(const PostingMeta& meta, const duckdb::InputFile* doc_in,
+               const SegmentView& segment, const TermReader& field,
                const irs::detail::ScoreArgs& args, IndexFeatures layout,
                bool bounds) {
-    SDB_ASSERT(meta.docs_count > 1, "a single document has its own root");
+    SDB_ASSERT(!IsInline(meta));
     this->OpenList(meta, doc_in, layout, bounds);
     this->MakeScore(segment, field, args);
   }
@@ -184,18 +184,14 @@ class Posting : public Root, public irs::detail::PostingBatch<InputType, true> {
       auto* const out = scores + emitted;
       auto kept = Fill(dest, out, len);
       if (kept != 0 && dest[0] < min) [[unlikely]] {
-        const auto below = static_cast<uint32_t>(
-          std::lower_bound(dest, dest + kept, min) - dest);
-        kept -= below;
-        std::copy_n(dest + below, kept, dest);
-        std::copy_n(out + below, kept, out);
+        kept = DropBelow(dest, out, kept, min);
       }
       if (kept == 0 || dest[kept - 1] < max) [[likely]] {
         emitted += kept;
         continue;
       }
       const auto stop = static_cast<uint32_t>(
-        LeafLowerBound<kBlock>(dest, kept, dest, max) - dest);
+        LeafLowerBound<kBlock>(dest, dest + kept, max) - dest);
       _len = kept - stop;
       _at = 0;
       std::copy_n(dest + stop, _len, _block.data());
@@ -205,11 +201,22 @@ class Posting : public Root, public irs::detail::PostingBatch<InputType, true> {
     return emitted;
   }
 
+  IRS_NO_INLINE static uint32_t DropBelow(doc_id_t* IRS_RESTRICT docs,
+                                          score_t* IRS_RESTRICT scores,
+                                          uint32_t len, doc_id_t min) noexcept {
+    const auto below = static_cast<uint32_t>(
+      LeafLowerBound<kBlock>(docs, docs + len, min) - docs);
+    len -= below;
+    std::copy_n(docs + below, len, docs);
+    std::copy_n(scores + below, len, scores);
+    return len;
+  }
+
   IRS_FORCE_INLINE uint32_t Fill(doc_id_t* IRS_RESTRICT dest,
                                  score_t* IRS_RESTRICT out, uint32_t len) {
-    ReadDocs(dest, len);
+    const auto bits = ReadDocs(dest, len);
     if (len == kBlock) {
-      ScoreBlock(dest, out);
+      ScoreBlock(dest, out, bits);
     } else {
       ScoreTail(dest, out, len);
     }
@@ -232,9 +239,7 @@ class Posting : public Root, public irs::detail::PostingBatch<InputType, true> {
     const auto* first = begin + _at;
     const auto* last = begin + _len;
     if (*first < min) [[unlikely]] {
-      do {
-        ++first;
-      } while (first != last && *first < min);
+      first = ScanNotBelow(first, last, min);
       if (first == last) [[unlikely]] {
         _at = _len;
         return 0;

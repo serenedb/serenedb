@@ -23,6 +23,7 @@
 #include <algorithm>
 #include <bit>
 #include <cstdint>
+#include <span>
 #include <type_traits>
 #include <utility>
 
@@ -30,15 +31,58 @@
 #include "iresearch/index/docs_mask/chunks.hpp"
 #include "iresearch/index/docs_mask/kernels.hpp"
 #include "iresearch/index/document_mask.hpp"
-#include "iresearch/index/index_reader.hpp"
+#include "iresearch/index/segment_view.hpp"
+#include "iresearch/search/detail/window.hpp"
 #include "iresearch/types.hpp"
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/bit_utils.hpp"
+#include "iresearch/utils/dispatch.hpp"
 #include "iresearch/utils/shared.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs {
 
-template<typename Make>
+struct DocsMaskOf {
+  const DocumentMask* mask = nullptr;
+  bool single = true;
+};
+
+struct DocsMaskAxis : EnumAxis<MaskKind> {
+  static MaskKind Of(const DocsMaskOf& of) noexcept {
+    if (of.mask == nullptr || of.mask->Empty()) {
+      return MaskKind::Runs;
+    }
+    return of.single ? of.mask->Kind() : docs_mask::Plural(of.mask->Kind());
+  }
+
+  template<typename F>
+  IRS_FORCE_INLINE static decltype(auto) Dispatch(MaskKind kind, F&& f) {
+    switch (kind) {
+      case MaskKind::Bitsets:
+        return f.template operator()<MaskKind::Bitsets>();
+      case MaskKind::Arrays:
+        return f.template operator()<MaskKind::Arrays>();
+      case MaskKind::Runs:
+        return f.template operator()<MaskKind::Runs>();
+      case MaskKind::Bitset:
+        return f.template operator()<MaskKind::Bitset>();
+      case MaskKind::Array:
+        return f.template operator()<MaskKind::Array>();
+      case MaskKind::Run:
+        return f.template operator()<MaskKind::Run>();
+      case MaskKind::Mixed:
+        break;
+    }
+    return f.template operator()<MaskKind::Mixed>();
+  }
+};
+
+template<>
+struct AxisFor<DocsMaskOf> {
+  using Type = DocsMaskAxis;
+};
+
+template<typename P = NoPins, typename Make>
 decltype(auto) ResolveDocsMask(const DocumentMask* mask, Make&& make,
                                bool single = true);
 
@@ -49,7 +93,7 @@ template<MaskKind K>
 class DocsMask final : public docs_mask::Chunked<DocsMask<K>, K> {
   using Base = docs_mask::Chunked<DocsMask<K>, K>;
 
-  template<typename Make>
+  template<typename P, typename Make>
   friend decltype(auto) ResolveDocsMask(const DocumentMask* mask, Make&& make,
                                         bool single);
   friend DocsMask<MaskKind::Mixed> MakeGenericDocsMask(
@@ -116,7 +160,9 @@ class DocsMask<K> final : public docs_mask::Chunked<DocsMask<K>, K> {
   using Base = docs_mask::Chunked<DocsMask<K>, K>;
   using Base::_layout;
 
-  template<typename Make>
+  static constexpr uint32_t kEnd = doc_limits::kEOF;
+
+  template<typename P, typename Make>
   friend decltype(auto) ResolveDocsMask(const DocumentMask* mask, Make&& make,
                                         bool single);
   friend DocsMask<MaskKind::Mixed> MakeGenericDocsMask(
@@ -128,12 +174,10 @@ class DocsMask<K> final : public docs_mask::Chunked<DocsMask<K>, K> {
   using Base::Remove;
 
   IRS_FORCE_INLINE bool Test(doc_id_t doc) noexcept {
-    doc_id_t offset = doc - _base;
-    if (offset >= _limit) [[unlikely]] {
+    if (Offset(doc) >= _limit) [[unlikely]] {
       Rebase(doc);
-      offset = doc - _base;
     }
-    return Bit(_words, offset);
+    return Bit(_words, Offset(doc));
   }
 
   IRS_NO_INLINE uint32_t FilterBlock(doc_id_t* IRS_RESTRICT docs,
@@ -189,38 +233,34 @@ class DocsMask<K> final : public docs_mask::Chunked<DocsMask<K>, K> {
 
   IRS_FORCE_INLINE doc_id_t Probe(doc_id_t doc) const noexcept {
     const auto begin = _layout.Begin();
-    const doc_id_t offset = doc - begin;
+    const uint32_t offset = doc - begin;
     const auto chunk = offset >> docs_mask::kChunkShift;
     if (chunk >= _layout.Count()) [[unlikely]] {
-      return doc < begin ? begin : doc_limits::eof();
+      return doc < begin ? begin : doc_limits::kEOF;
     }
     const auto low = offset & docs_mask::kChunkLow;
-    const auto rest =
-      _layout.At(chunk).Words()[low / 64] & (~uint64_t{0} << (low % 64));
-    const auto found =
-      uint64_t{doc} - low % 64 + static_cast<uint64_t>(std::countr_zero(rest));
-    return static_cast<doc_id_t>(std::min<uint64_t>(found, doc_limits::eof()));
+    const auto rest = _layout.At(chunk).Words()[low / 64] & HeadMask(low);
+    const uint32_t found = doc - low % 64 + std::countr_zero(rest);
+    return std::min(found, kEnd);
   }
 
   IRS_FORCE_INLINE doc_id_t NextLive(doc_id_t doc) const noexcept {
-    const auto begin = _layout.Begin();
-    uint64_t at = doc;
-    while (at < doc_limits::eof()) {
+    const uint32_t begin = _layout.Begin();
+    uint32_t at = doc;
+    while (at < kEnd) {
       const auto offset = at - begin;
       if (at < begin || (offset >> docs_mask::kChunkShift) >= _layout.Count()) {
-        return static_cast<doc_id_t>(at);
+        return at;
       }
-      const auto low = static_cast<uint32_t>(offset & docs_mask::kChunkLow);
+      const auto low = offset & docs_mask::kChunkLow;
       const auto live =
-        _layout.At(static_cast<uint32_t>(offset >> docs_mask::kChunkShift))
-          .NextUnset(low);
+        _layout.At(offset >> docs_mask::kChunkShift).NextUnset(low);
       at += live - low;
       if (live != docs_mask::kChunkDocs) {
-        return at < doc_limits::eof() ? static_cast<doc_id_t>(at)
-                                      : doc_limits::eof();
+        return std::min(at, kEnd);
       }
     }
-    return doc_limits::eof();
+    return doc_limits::kEOF;
   }
 
   void Remove(doc_id_t min, doc_id_t max,
@@ -230,78 +270,75 @@ class DocsMask<K> final : public docs_mask::Chunked<DocsMask<K>, K> {
 
  private:
   explicit DocsMask(const DocumentMask* mask) noexcept : Base{mask} {
-    Rebase(doc_limits::min());
+    Rebase(doc_limits::kMin);
   }
 
   IRS_FORCE_INLINE static bool Bit(const uint64_t* words,
-                                   doc_id_t offset) noexcept {
+                                   uint32_t offset) noexcept {
     return ((words[offset / 64] >> (offset % 64)) & 1) != 0;
   }
 
+  IRS_FORCE_INLINE uint32_t Offset(doc_id_t doc) const noexcept {
+    return doc - _base;
+  }
+
   IRS_FORCE_INLINE bool PinBlock(doc_id_t first, doc_id_t last) noexcept {
-    if (first - _base >= _limit) {
+    if (Offset(first) >= _limit) {
       Rebase(first);
     }
-    return last - _base < _limit;
+    return Offset(last) < _limit;
   }
 
   IRS_NO_INLINE void Rebase(doc_id_t doc) noexcept {
     _base = doc & ~docs_mask::kChunkLow;
-    _limit = static_cast<doc_id_t>(docs_mask::kChunkDocs);
+    _limit = docs_mask::kChunkDocs;
     const auto begin = _layout.Begin();
-    const doc_id_t offset = doc - begin;
+    const uint32_t offset = doc - begin;
     const auto chunk = offset >> docs_mask::kChunkShift;
     _words = doc >= begin && chunk < _layout.Count() ? _layout.At(chunk).Words()
                                                      : docs_mask::kNoWords;
   }
 
   doc_id_t _base = 0;
-  doc_id_t _limit = 0;
+  uint32_t _limit = 0;
   const uint64_t* _words = docs_mask::kNoWords;
 };
 
 using GenericDocsMask = DocsMask<MaskKind::Mixed>;
 
-template<typename Make>
+template<typename P, typename Make>
 decltype(auto) ResolveDocsMask(const DocumentMask* mask, Make&& make,
                                bool single) {
-  if (mask == nullptr || mask->Empty()) {
-    return make(DocsMask<MaskKind::Runs>{nullptr});
-  }
-  switch (single ? mask->Kind() : docs_mask::Plural(mask->Kind())) {
-    case MaskKind::Bitsets:
-      return make(DocsMask<MaskKind::Bitsets>{mask});
-    case MaskKind::Arrays:
-      return make(DocsMask<MaskKind::Arrays>{mask});
-    case MaskKind::Runs:
-      return make(DocsMask<MaskKind::Runs>{mask});
-    case MaskKind::Bitset:
-      return make(DocsMask<MaskKind::Bitset>{mask});
-    case MaskKind::Array:
-      return make(DocsMask<MaskKind::Array>{mask});
-    case MaskKind::Run:
-      return make(DocsMask<MaskKind::Run>{mask});
-    case MaskKind::Mixed:
-      break;
-  }
-  return make(DocsMask<MaskKind::Mixed>{mask});
+  const auto* live = mask == nullptr || mask->Empty() ? nullptr : mask;
+  return ResolveKey<DocsMaskAxis, P>(
+    DocsMaskOf{mask, single},
+    [&]<MaskKind K> -> decltype(auto) { return make(DocsMask<K>{live}); });
 }
 
-template<typename Make>
-decltype(auto) ResolveDocsMask(const SubReader& segment, Make&& make) {
-  return ResolveDocsMask(segment.docs_mask(), std::forward<Make>(make));
+template<typename P = NoPins, typename Make>
+decltype(auto) ResolveDocsMask(const SegmentView& segment, Make&& make) {
+  return ResolveDocsMask<P>(segment.Deleted(), std::forward<Make>(make));
 }
 
 inline GenericDocsMask MakeGenericDocsMask(const DocumentMask* mask) noexcept {
   return GenericDocsMask{mask};
 }
 
-inline GenericDocsMask MakeGenericDocsMask(const SubReader& segment) noexcept {
-  return MakeGenericDocsMask(segment.docs_mask());
+inline GenericDocsMask MakeGenericDocsMask(
+  const SegmentView& segment) noexcept {
+  return MakeGenericDocsMask(segment.Deleted());
 }
 
-inline doc_id_t LiveEnd(const SubReader& segment) noexcept {
-  return static_cast<doc_id_t>(doc_limits::min() + segment.docs_count());
+template<typename Visit>
+void VisitLive(GenericDocsMask& mask, doc_id_t begin, doc_id_t end,
+               Visit&& visit) {
+  SlackBuf<uint32_t, detail::kWindowDocs, doc_limits::kDocsSlack> live;
+  for (auto window = begin; window < end;) {
+    const auto count = std::min<doc_id_t>(end - window, detail::kWindowDocs);
+    const auto alive = mask.FillLive(window, count, live.data());
+    visit(window, std::span<const uint32_t>{live.data(), alive});
+    window += count;
+  }
 }
 
 }  // namespace irs

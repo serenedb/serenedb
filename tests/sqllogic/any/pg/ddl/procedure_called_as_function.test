@@ -1,0 +1,21 @@
+statement ok
+DROP PROCEDURE IF EXISTS pcaf_p();
+
+
+statement ok
+CREATE PROCEDURE pcaf_p() LANGUAGE sql AS 'SELECT 1';
+
+
+statement error
+SELECT pcaf_p();
+----
+db error: ERROR: pcaf_p() is a procedure
+HINT: To call a procedure, use CALL.
+
+
+statement ok
+CALL pcaf_p();
+
+
+statement ok
+DROP PROCEDURE pcaf_p();

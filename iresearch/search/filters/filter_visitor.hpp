@@ -29,7 +29,7 @@
 
 namespace irs {
 
-struct SubReader;
+class SegmentView;
 struct TermReader;
 
 template<typename Terms>
@@ -53,7 +53,7 @@ void VisitTerms(Terms& terms, Visitor& visitor) {
 struct FilterVisitor {
   virtual ~FilterVisitor() = default;
 
-  virtual void Prepare(const SubReader& segment, const TermReader& field,
+  virtual void Prepare(const SegmentView& segment, const TermReader& field,
                        TermIterator& terms) = 0;
 
   virtual bool Visit(score_t boost) = 0;

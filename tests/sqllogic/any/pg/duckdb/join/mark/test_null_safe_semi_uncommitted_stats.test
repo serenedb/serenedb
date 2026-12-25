@@ -1,0 +1,67 @@
+# description: Issue #25266 - IS NOT DISTINCT FROM semi-join must not be degraded to '=' while the transaction holds uncommitted appends
+
+statement ok
+CREATE TABLE a(x INTEGER);
+
+statement ok
+INSERT INTO a VALUES (1), (NULL);
+
+# b.y currently has no NULLs: its committed statistics claim NOT NULL
+statement ok
+CREATE TABLE b(y INTEGER);
+
+statement ok
+INSERT INTO b VALUES (1);
+
+statement ok
+BEGIN;
+
+# same transaction, earlier statement: b becomes {1, NULL}, but the statistics snapshot
+# taken now does not see this row
+statement ok
+INSERT INTO b VALUES (NULL);
+
+# a.x = NULL should match b.y = NULL under IS NOT DISTINCT FROM, so both rows of a pass
+query
+SELECT count(*) FROM a WHERE EXISTS (SELECT 1 FROM b WHERE a.x IS NOT DISTINCT FROM b.y);
+----
+count
+2
+
+statement ok
+COMMIT;
+
+# the same query is correct after the append is committed (statistics are up to date)
+query
+SELECT count(*) FROM a WHERE EXISTS (SELECT 1 FROM b WHERE a.x IS NOT DISTINCT FROM b.y);
+----
+count
+2
+
+# empty committed table + uncommitted NULL-only append: the committed statistics hold no
+# rows, so 'no NULLs' there is a default, not an observation - the NOT-NULL proof rests
+# entirely on the merged transaction-local statistics in this case
+statement ok
+CREATE TABLE c(k INTEGER);
+
+statement ok
+BEGIN;
+
+statement ok
+INSERT INTO c VALUES (NULL);
+
+# uncommitted append updated to NULL: the update statistics must invalidate the NOT-NULL proof
+statement ok
+CREATE TABLE u(x INTEGER);
+
+statement ok
+INSERT INTO u VALUES (1), (NULL);
+
+statement ok
+CREATE TABLE v(y INTEGER);
+
+statement ok
+INSERT INTO v VALUES (1);
+
+statement ok
+BEGIN;

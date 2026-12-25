@@ -21,12 +21,13 @@
 #include "multi_delimited_tokenizer.hpp"
 
 #include "iresearch/analysis/text/delim/split.hpp"
+#include "iresearch/analysis/typed_tokenizer_impl.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace irs::analysis {
 
-Tokenizer::ptr MultiDelimitedTokenizer::Make(
-  MultiDelimitedTokenizer::Options opts) {
+Tokenizer::ptr MultiDelimitedTokenizer::Make(const Options& opts,
+                                             const MakeContext& /*ctx*/) {
   for (size_t i = 0; i < opts.delimiters.size(); ++i) {
     const bytes_view view{opts.delimiters[i]};
     if (view.empty()) {
@@ -44,7 +45,9 @@ Tokenizer::ptr MultiDelimitedTokenizer::Make(
     }
   }
   return delim::Make<MultiDelimitedTokenizer>(
-    delim::FinderFor(std::move(opts.delimiters)));
+    opts.delimiters.empty()
+      ? delim::DelimitersFinder{delim::NoDelimFinder{}}
+      : delim::FinderFor<delim::DelimitersFinder>(opts.delimiters));
 }
 
 }  // namespace irs::analysis

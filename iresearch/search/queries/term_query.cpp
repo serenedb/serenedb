@@ -22,21 +22,23 @@
 
 #include "term_query.hpp"
 
+#include <memory>
 #include <utility>
 
-#include "iresearch/index/index_reader.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/queries/prepared_state_visitor.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
-#include "iresearch/utils/memory.hpp"
 
 namespace irs {
 
-TermQuery::TermQuery(const SubReader& segment, const TermReader* reader,
+TermQuery::TermQuery(const SegmentView& segment, const TermReader* reader,
                      const PostingMeta& cookie, score_t boost,
-                     detail::StatsRecord stats)
+                     detail::StatsRecord stats, bool range_posting,
+                     const PostingPositions& positions)
   : QueryBuilderImpl{segment, cookie.docs_count, QueryKind::Term},
-    _state{reader, cookie},
-    _boost{boost} {
+    _state{reader, cookie, positions},
+    _boost{boost},
+    _range_posting{range_posting} {
   SDB_ASSERT(reader != nullptr);
   SDB_ASSERT(cookie.docs_count != 0);
   _estimate_min = cookie.docs_count;
@@ -47,16 +49,16 @@ void TermQuery::Visit(PreparedStateVisitor& visitor, score_t boost) const {
   visitor.Visit(_state, boost * _boost);
 }
 
-QueryBuilder::ptr MakeTermQuery(IResourceManager& memory,
-                                const SubReader& segment,
+QueryBuilder::ptr MakeTermQuery(const SegmentView& segment,
                                 const TermReader* reader,
                                 const PostingMeta& meta, score_t boost,
-                                detail::StatsRecord stats) {
+                                detail::StatsRecord stats, bool range_posting,
+                                const PostingPositions& positions) {
   if (meta.docs_count == 0) {
     return QueryBuilder::Empty();
   }
-  return memory::make_tracked<TermQuery>(memory, segment, reader, meta, boost,
-                                         stats);
+  return std::make_unique<TermQuery>(segment, reader, meta, boost, stats,
+                                     range_posting, positions);
 }
 
 }  // namespace irs

@@ -5,10 +5,6 @@ control substitution on
 
 
 statement ok
-SET GLOBAL checkpoint_threshold = '1GB';
-
-
-statement ok
 CREATE TEXT SEARCH DICTIONARY lr_dict AS
     split_text() | normalize_tokens('en_US.UTF-8', accent := false)
     WITH (frequency, position);

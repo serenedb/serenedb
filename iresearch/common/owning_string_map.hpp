@@ -1,0 +1,144 @@
+//===----------------------------------------------------------------------===//
+//                         DuckDB
+//
+// duckdb/common/owning_string_map.hpp
+//
+//
+//===----------------------------------------------------------------------===//
+
+#pragma once
+
+#include <absl/cleanup/cleanup.h>
+
+#include <cstring>
+#include <map>
+#include <utility>
+
+#include "iresearch/common/allocator.hpp"
+#include "iresearch/common/common.hpp"
+#include "iresearch/common/string_map_set.hpp"
+
+namespace duckdb {
+
+//! The owning string map is equivalent to string_map_t, except that it manages
+//! ownership of all data using the provided allocator
+template<class VALUE_TYPE, class STRING_MAP_TYPE = string_map_t<VALUE_TYPE>>
+class OwningStringMap {
+ public:
+  using size_type = typename STRING_MAP_TYPE::size_type;
+  using key_type = typename STRING_MAP_TYPE::key_type;
+  using mapped_type = typename STRING_MAP_TYPE::mapped_type;
+  using value_type = typename STRING_MAP_TYPE::value_type;
+  using iterator = typename STRING_MAP_TYPE::iterator;
+  using const_iterator = typename STRING_MAP_TYPE::const_iterator;
+
+ public:
+  explicit OwningStringMap(AllocatorBase& allocator) : allocator(allocator) {}
+  OwningStringMap(const OwningStringMap&) = delete;
+  OwningStringMap& operator=(const OwningStringMap&) = delete;
+  ~OwningStringMap() { Destroy(); }
+
+  std::pair<iterator, bool> insert(
+    value_type entry) {  // NOLINT: match std style
+    return emplace(std::move(entry));
+  }
+  std::pair<iterator, bool> emplace(
+    value_type&& entry) {  // NOLINT: match std style
+    return TryEmplace(entry.first, std::move(entry.second));
+  }
+  size_type erase(const key_type& k) {  // NOLINT: match std style
+    auto entry = map.find(k);
+    if (entry == map.end()) {
+      return 0;
+    }
+    string_t erase_string = entry->first;
+    map.erase(entry);
+    DestroyString(erase_string);
+    return 1;
+  }
+
+  void clear() {  // NOLINT: match std style
+    Destroy();
+  }
+
+  size_type size() const noexcept {  // NOLINT: match std style
+    return map.size();
+  }
+
+  bool empty() const noexcept {  // NOLINT: match std style
+    return map.empty();
+  }
+  iterator begin() noexcept {  // NOLINT: match std style
+    return map.begin();
+  }
+  const_iterator begin() const noexcept {  // NOLINT: match std style
+    return map.begin();
+  }
+  iterator end() noexcept {  // NOLINT: match std style
+    return map.end();
+  }
+  const_iterator end() const noexcept {  // NOLINT: match std style
+    return map.end();
+  }
+  iterator find(const key_type& k) {  // NOLINT: match std style
+    return map.find(k);
+  }
+  const_iterator find(const key_type& k) const {  // NOLINT: match std style
+    return map.find(k);
+  }
+
+  mapped_type& operator[](const key_type& key) {
+    return TryEmplace(key).first->second;
+  }
+
+ private:
+  inline string_t CopyString(string_t input_str) {
+    D_ASSERT(!input_str.IsInlined());
+    // if the string is not inlined we need to allocate space for it
+    auto input_str_size = UnsafeNumericCast<uint32_t>(input_str.GetSize());
+    auto string_memory = allocator.AllocateData(input_str_size);
+    // copy over the string
+    memcpy(string_memory, input_str.GetData(), input_str_size);
+    // now return the final string_t
+    return string_t(char_ptr_cast(string_memory), input_str_size);
+  }
+
+  template<typename... Args>
+  std::pair<iterator, bool> TryEmplace(const key_type& key, Args&&... args) {
+    if (key.IsInlined()) {
+      return map.try_emplace(key, std::forward<Args>(args)...);
+    }
+    if (auto it = map.find(key); it != map.end()) {
+      return {it, false};
+    }
+    const auto owned = CopyString(key);
+    absl::Cleanup release = [&] { DestroyString(owned); };
+    auto result = map.try_emplace(owned, std::forward<Args>(args)...);
+    D_ASSERT(result.second);
+    std::move(release).Cancel();
+    return result;
+  }
+
+  void DestroyString(const string_t& str) const {
+    if (str.IsInlined()) {
+      return;
+    }
+    allocator.FreeData(data_ptr_cast(str.GetDataWriteable()), str.GetSize());
+  }
+
+  void Destroy() {
+    for (const auto& str : map) {
+      DestroyString(str.first);
+    }
+    map.clear();
+  }
+
+ private:
+  AllocatorBase& allocator;
+  STRING_MAP_TYPE map;
+};
+
+template<class T>
+using OrderedOwningStringMap = OwningStringMap<T, std::map<string_t, T>>;
+
+}  // namespace duckdb

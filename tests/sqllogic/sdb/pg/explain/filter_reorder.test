@@ -18,23 +18,12 @@ SET filter_reorder = 'safe';
 
 
 query
-EXPLAIN SELECT a FROM filter_reorder_t WHERE a <> b AND s::INTEGER <> a AND s || b::TEXT <> reverse(s) AND b <> c AND a::TINYINT <> d AND c <> d;
+EXPLAIN (FORMAT compact) SELECT a FROM filter_reorder_t WHERE a <> b AND s::INTEGER <> a AND s || b::TEXT <> reverse(s) AND b <> c AND a::TINYINT <> d AND c <> d;
 ----
 QUERY PLAN
-╭─ PROJECTION ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
-│ Projections: #0                                                                                                                                               │
-│ ~200 rows                                                                                                                                                     │
-╰───────────────────────────────────────────────────────────────────────────────┬───────────────────────────────────────────────────────────────────────────────╯
-╭─ FILTER ──────────────────────────────────────────────────────────────────────┴───────────────────────────────────────────────────────────────────────────────╮
-│ Expression:                                                                                                                                                   │
-│ (a != b) AND (CAST(s AS INTEGER) != a) AND (b != c) AND ((s || CAST(b AS VARCHAR)) != reverse(s)) AND (CAST(CAST(a AS TINYINT) AS INTEGER) != d) AND (c != d) │
-│ ~200 rows                                                                                                                                                     │
-╰───────────────────────────────────────────────────────────────────────────────┬───────────────────────────────────────────────────────────────────────────────╯
-╭─ IRESEARCH_SCAN ──────────────────────────────────────────────────────────────┴───────────────────────────────────────────────────────────────────────────────╮
-│ Table: filter_reorder_t                                                                                                                                       │
-│ Projections: a, b, s, c, d                                                                                                                                    │
-│ ~1,000 rows                                                                                                                                                   │
-╰───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+PROJECTION (est=200) Projections: #0
+  FILTER (est=200) Expression: ((a != b) AND (CAST(s AS INTEGER) != a) AND (b != c) AND ((s || CAST(b AS VARCHAR)) != reverse(s)) AND (CAST(CAST(a AS TINYINT) AS INTEGER) != d) AND (c != d))
+    IRESEARCH_SCAN (est=1000) Table: filter_reorder_t; Projections: a, b, s, c, d
 
 
 statement ok
@@ -42,23 +31,12 @@ SET filter_reorder = 'never';
 
 
 query
-EXPLAIN SELECT a FROM filter_reorder_t WHERE a <> b AND s::INTEGER <> a AND s || b::TEXT <> reverse(s) AND b <> c AND a::TINYINT <> d AND c <> d;
+EXPLAIN (FORMAT compact) SELECT a FROM filter_reorder_t WHERE a <> b AND s::INTEGER <> a AND s || b::TEXT <> reverse(s) AND b <> c AND a::TINYINT <> d AND c <> d;
 ----
 QUERY PLAN
-╭─ PROJECTION ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
-│ Projections: #0                                                                                                                                               │
-│ ~200 rows                                                                                                                                                     │
-╰───────────────────────────────────────────────────────────────────────────────┬───────────────────────────────────────────────────────────────────────────────╯
-╭─ FILTER ──────────────────────────────────────────────────────────────────────┴───────────────────────────────────────────────────────────────────────────────╮
-│ Expression:                                                                                                                                                   │
-│ (a != b) AND (CAST(s AS INTEGER) != a) AND ((s || CAST(b AS VARCHAR)) != reverse(s)) AND (b != c) AND (CAST(CAST(a AS TINYINT) AS INTEGER) != d) AND (c != d) │
-│ ~200 rows                                                                                                                                                     │
-╰───────────────────────────────────────────────────────────────────────────────┬───────────────────────────────────────────────────────────────────────────────╯
-╭─ IRESEARCH_SCAN ──────────────────────────────────────────────────────────────┴───────────────────────────────────────────────────────────────────────────────╮
-│ Table: filter_reorder_t                                                                                                                                       │
-│ Projections: a, b, s, c, d                                                                                                                                    │
-│ ~1,000 rows                                                                                                                                                   │
-╰───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+PROJECTION (est=200) Projections: #0
+  FILTER (est=200) Expression: ((a != b) AND (CAST(s AS INTEGER) != a) AND ((s || CAST(b AS VARCHAR)) != reverse(s)) AND (b != c) AND (CAST(CAST(a AS TINYINT) AS INTEGER) != d) AND (c != d))
+    IRESEARCH_SCAN (est=1000) Table: filter_reorder_t; Projections: a, b, s, c, d
 
 
 statement ok
@@ -66,23 +44,12 @@ SET filter_reorder = 'fast';
 
 
 query
-EXPLAIN SELECT a FROM filter_reorder_t WHERE a <> b AND s::INTEGER <> a AND s || b::TEXT <> reverse(s) AND b <> c AND a::TINYINT <> d AND c <> d;
+EXPLAIN (FORMAT compact) SELECT a FROM filter_reorder_t WHERE a <> b AND s::INTEGER <> a AND s || b::TEXT <> reverse(s) AND b <> c AND a::TINYINT <> d AND c <> d;
 ----
 QUERY PLAN
-╭─ PROJECTION ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
-│ Projections: #0                                                                                                                                               │
-│ ~200 rows                                                                                                                                                     │
-╰───────────────────────────────────────────────────────────────────────────────┬───────────────────────────────────────────────────────────────────────────────╯
-╭─ FILTER ──────────────────────────────────────────────────────────────────────┴───────────────────────────────────────────────────────────────────────────────╮
-│ Expression:                                                                                                                                                   │
-│ (a != b) AND (b != c) AND (c != d) AND (CAST(s AS INTEGER) != a) AND ((s || CAST(b AS VARCHAR)) != reverse(s)) AND (CAST(CAST(a AS TINYINT) AS INTEGER) != d) │
-│ ~200 rows                                                                                                                                                     │
-╰───────────────────────────────────────────────────────────────────────────────┬───────────────────────────────────────────────────────────────────────────────╯
-╭─ IRESEARCH_SCAN ──────────────────────────────────────────────────────────────┴───────────────────────────────────────────────────────────────────────────────╮
-│ Table: filter_reorder_t                                                                                                                                       │
-│ Projections: a, b, s, c, d                                                                                                                                    │
-│ ~1,000 rows                                                                                                                                                   │
-╰───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+PROJECTION (est=200) Projections: #0
+  FILTER (est=200) Expression: ((a != b) AND (b != c) AND (c != d) AND (CAST(s AS INTEGER) != a) AND ((s || CAST(b AS VARCHAR)) != reverse(s)) AND (CAST(CAST(a AS TINYINT) AS INTEGER) != d))
+    IRESEARCH_SCAN (est=1000) Table: filter_reorder_t; Projections: a, b, s, c, d
 
 
 statement ok
@@ -90,23 +57,12 @@ SET filter_reorder = 'always';
 
 
 query
-EXPLAIN SELECT a FROM filter_reorder_t WHERE a <> b AND s::INTEGER <> a AND s || b::TEXT <> reverse(s) AND b <> c AND a::TINYINT <> d AND c <> d;
+EXPLAIN (FORMAT compact) SELECT a FROM filter_reorder_t WHERE a <> b AND s::INTEGER <> a AND s || b::TEXT <> reverse(s) AND b <> c AND a::TINYINT <> d AND c <> d;
 ----
 QUERY PLAN
-╭─ PROJECTION ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
-│ Projections: #0                                                                                                                                               │
-│ ~200 rows                                                                                                                                                     │
-╰───────────────────────────────────────────────────────────────────────────────┬───────────────────────────────────────────────────────────────────────────────╯
-╭─ FILTER ──────────────────────────────────────────────────────────────────────┴───────────────────────────────────────────────────────────────────────────────╮
-│ Expression:                                                                                                                                                   │
-│ (a != b) AND (b != c) AND (c != d) AND (CAST(CAST(a AS TINYINT) AS INTEGER) != d) AND (CAST(s AS INTEGER) != a) AND ((s || CAST(b AS VARCHAR)) != reverse(s)) │
-│ ~200 rows                                                                                                                                                     │
-╰───────────────────────────────────────────────────────────────────────────────┬───────────────────────────────────────────────────────────────────────────────╯
-╭─ IRESEARCH_SCAN ──────────────────────────────────────────────────────────────┴───────────────────────────────────────────────────────────────────────────────╮
-│ Table: filter_reorder_t                                                                                                                                       │
-│ Projections: a, b, s, c, d                                                                                                                                    │
-│ ~1,000 rows                                                                                                                                                   │
-╰───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+PROJECTION (est=200) Projections: #0
+  FILTER (est=200) Expression: ((a != b) AND (b != c) AND (c != d) AND (CAST(CAST(a AS TINYINT) AS INTEGER) != d) AND (CAST(s AS INTEGER) != a) AND ((s || CAST(b AS VARCHAR)) != reverse(s)))
+    IRESEARCH_SCAN (est=1000) Table: filter_reorder_t; Projections: a, b, s, c, d
 
 
 statement error
@@ -216,23 +172,12 @@ SET filter_reorder = 'never';
 
 
 query
-EXPLAIN SELECT a FROM filter_reorder_t WHERE s || b::TEXT <> reverse(s) AND s LIKE b::TEXT AND a <> b;
+EXPLAIN (FORMAT compact) SELECT a FROM filter_reorder_t WHERE s || b::TEXT <> reverse(s) AND s LIKE b::TEXT AND a <> b;
 ----
 QUERY PLAN
-╭─ PROJECTION ─────────────────────────────────────────────────────────────────────────╮
-│ Projections: #2                                                                      │
-│ ~200 rows                                                                            │
-╰───────────────────────────────────────────┬──────────────────────────────────────────╯
-╭─ FILTER ──────────────────────────────────┴──────────────────────────────────────────╮
-│ Expression:                                                                          │
-│ ((s || CAST(b AS VARCHAR)) != reverse(s)) AND (s ~~ CAST(b AS VARCHAR)) AND (a != b) │
-│ ~200 rows                                                                            │
-╰───────────────────────────────────────────┬──────────────────────────────────────────╯
-╭─ IRESEARCH_SCAN ──────────────────────────┴──────────────────────────────────────────╮
-│ Table: filter_reorder_t                                                              │
-│ Projections: s, b, a                                                                 │
-│ ~1,000 rows                                                                          │
-╰──────────────────────────────────────────────────────────────────────────────────────╯
+PROJECTION (est=200) Projections: #2
+  FILTER (est=200) Expression: (((s || CAST(b AS VARCHAR)) != reverse(s)) AND (s ~~ CAST(b AS VARCHAR)) AND (a != b))
+    IRESEARCH_SCAN (est=1000) Table: filter_reorder_t; Projections: s, b, a
 
 
 statement ok
@@ -240,23 +185,12 @@ SET filter_reorder = 'FAST';
 
 
 query
-EXPLAIN SELECT a FROM filter_reorder_t WHERE s::INTEGER <> a AND s || b::TEXT <> reverse(s) AND a <> b;
+EXPLAIN (FORMAT compact) SELECT a FROM filter_reorder_t WHERE s::INTEGER <> a AND s || b::TEXT <> reverse(s) AND a <> b;
 ----
 QUERY PLAN
-╭─ PROJECTION ─────────────────────────────────────────────────────────────────────────╮
-│ Projections: #1                                                                      │
-│ ~200 rows                                                                            │
-╰───────────────────────────────────────────┬──────────────────────────────────────────╯
-╭─ FILTER ──────────────────────────────────┴──────────────────────────────────────────╮
-│ Expression:                                                                          │
-│ (a != b) AND (CAST(s AS INTEGER) != a) AND ((s || CAST(b AS VARCHAR)) != reverse(s)) │
-│ ~200 rows                                                                            │
-╰───────────────────────────────────────────┬──────────────────────────────────────────╯
-╭─ IRESEARCH_SCAN ──────────────────────────┴──────────────────────────────────────────╮
-│ Table: filter_reorder_t                                                              │
-│ Projections: s, a, b                                                                 │
-│ ~1,000 rows                                                                          │
-╰──────────────────────────────────────────────────────────────────────────────────────╯
+PROJECTION (est=200) Projections: #1
+  FILTER (est=200) Expression: ((a != b) AND (CAST(s AS INTEGER) != a) AND ((s || CAST(b AS VARCHAR)) != reverse(s)))
+    IRESEARCH_SCAN (est=1000) Table: filter_reorder_t; Projections: s, a, b
 
 
 query

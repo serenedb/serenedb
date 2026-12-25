@@ -1,0 +1,50 @@
+show-column-names false
+
+control substitution on
+
+# description: Test storage of constant columns with various types
+
+# load the DB from disk
+foreach type tinyint smallint integer bigint hugeint utinyint usmallint uinteger ubigint uhugeint float double decimal(4,1) decimal(8,1) decimal(12,1) decimal(18,1)
+
+statement ok
+CREATE TABLE a AS SELECT 1::${type} i FROM range(1000000)
+
+statement ok
+DROP TABLE a
+
+endloop
+
+# interval
+statement ok
+CREATE TABLE a AS SELECT interval 1 year i FROM range(1000000)
+
+query
+SELECT MIN(i), MAX(i), COUNT(*), COUNT(i) FROM a
+----
+1 year	1 year	1000000	1000000
+
+query
+SELECT MIN(i), MAX(i), COUNT(*), COUNT(i) FROM a WHERE i=interval 1 year
+----
+1 year	1 year	1000000	1000000
+
+statement ok
+DROP TABLE a
+
+# bool
+statement ok
+CREATE TABLE a AS SELECT false i FROM range(1000000)
+
+query
+SELECT MIN(i), MAX(i), COUNT(*), COUNT(i) FROM a
+----
+f	f	1000000	1000000
+
+query
+SELECT MIN(i), MAX(i), COUNT(*), COUNT(i) FROM a WHERE not i
+----
+f	f	1000000	1000000
+
+statement ok
+DROP TABLE a

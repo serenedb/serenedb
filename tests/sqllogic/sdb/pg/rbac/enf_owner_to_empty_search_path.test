@@ -1,0 +1,185 @@
+
+statement ok
+DROP ROLE IF EXISTS repro_owner_ie_intruder;
+
+
+statement ok
+CREATE ROLE repro_owner_ie_intruder;
+
+
+statement ok
+CREATE TABLE repro_owner_ie_secret (id INT);
+
+
+statement ok
+INSERT INTO repro_owner_ie_secret VALUES (42);
+
+
+statement ok
+CREATE VIEW repro_owner_ie_view AS SELECT id FROM repro_owner_ie_secret;
+
+
+statement ok
+CREATE INDEX repro_owner_ie_idx ON repro_owner_ie_secret (id);
+
+
+statement ok
+CREATE SEQUENCE repro_owner_ie_seq;
+
+
+statement ok
+CREATE TYPE repro_owner_ie_type AS ENUM ('pudge');
+
+
+statement ok
+SET ROLE repro_owner_ie_intruder;
+
+
+statement ok
+SET search_path = '';
+
+
+statement ok
+ALTER TABLE IF EXISTS repro_owner_ie_secret RENAME TO repro_owner_ie_renamed;
+
+
+statement ok
+ALTER TABLE IF EXISTS repro_owner_ie_secret ADD COLUMN c INT;
+
+
+statement ok
+ALTER TABLE IF EXISTS repro_owner_ie_secret ALTER COLUMN id SET DEFAULT 42;
+
+
+statement ok
+ALTER SEQUENCE IF EXISTS repro_owner_ie_seq RESTART WITH 1000;
+
+
+statement ok
+ALTER VIEW IF EXISTS repro_owner_ie_view RENAME TO repro_owner_ie_view_renamed;
+
+
+statement ok
+ALTER INDEX IF EXISTS repro_owner_ie_idx RENAME TO repro_owner_ie_idx_renamed;
+
+
+statement ok
+DROP VIEW IF EXISTS repro_owner_ie_view;
+
+
+statement ok
+DROP INDEX IF EXISTS repro_owner_ie_idx;
+
+
+statement ok
+DROP SEQUENCE IF EXISTS repro_owner_ie_seq;
+
+
+statement ok
+DROP TYPE IF EXISTS repro_owner_ie_type;
+
+
+statement ok
+DROP TABLE IF EXISTS repro_owner_ie_secret;
+
+
+statement ok
+RESET search_path;
+
+
+statement ok
+RESET ROLE;
+
+
+query
+SELECT relname, relkind FROM pg_class WHERE relname LIKE 'repro_owner_ie%' ORDER BY relname;
+----
+relname	relkind
+repro_owner_ie_idx	i
+repro_owner_ie_secret	r
+repro_owner_ie_seq	S
+repro_owner_ie_view	v
+
+
+query
+SELECT attname, pg_get_expr(adbin, adrelid) AS default_value
+FROM pg_attribute LEFT JOIN pg_attrdef ON adrelid = attrelid AND adnum = attnum
+WHERE attrelid = 'repro_owner_ie_secret'::regclass AND attnum > 0 ORDER BY attnum;
+----
+attname	default_value
+id	NULL
+
+
+query
+SELECT nextval('repro_owner_ie_seq') AS next, (SELECT count(*) FROM pg_type WHERE typname = 'repro_owner_ie_type') AS types;
+----
+next	types
+1	1
+
+
+statement ok
+SET ROLE repro_owner_ie_intruder;
+
+
+statement ok
+SET search_path = '';
+
+
+statement ok
+ALTER TABLE IF EXISTS repro_owner_ie_secret OWNER TO repro_owner_ie_intruder;
+
+
+statement ok
+RESET search_path;
+
+
+statement error
+SELECT id FROM repro_owner_ie_secret;
+----
+db error: ERROR: Table with name repro_owner_ie_secret does not exist!<slt:ignore>
+
+
+statement ok
+SET search_path = '';
+
+
+statement error
+DROP TABLE repro_owner_ie_secret;
+----
+db error: ERROR: Table with name repro_owner_ie_secret does not exist!<slt:ignore>
+
+
+statement ok
+RESET search_path;
+
+
+statement ok
+RESET ROLE;
+
+
+query
+SELECT pg_get_userbyid(relowner) AS owner, (SELECT count(*) FROM repro_owner_ie_secret) AS n
+FROM pg_class WHERE relname = 'repro_owner_ie_secret';
+----
+owner	n
+postgres	1
+
+
+statement ok
+DROP VIEW repro_owner_ie_view;
+
+
+statement ok
+DROP SEQUENCE repro_owner_ie_seq;
+
+
+statement ok
+DROP TYPE repro_owner_ie_type;
+
+
+statement ok
+DROP TABLE repro_owner_ie_secret;
+
+
+statement ok
+DROP ROLE repro_owner_ie_intruder;

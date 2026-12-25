@@ -1,0 +1,13 @@
+show-column-names false
+
+# description: Test if Json can parse bool
+
+query
+SELECT json_extract('{"key": true}', '$.key')::BOOLEAN
+----
+t
+
+query
+SELECT json_extract('{"key": false}', '$.key')::BOOLEAN
+----
+f

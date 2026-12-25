@@ -30,9 +30,11 @@
 #include <array>
 #include <system_error>
 
-#include "iresearch/formats/column/col_reader.hpp"
-#include "iresearch/formats/index/idx_reader.hpp"
+#include "iresearch/formats/column/segment_norms.hpp"
+#include "iresearch/formats/index/index_meta.hpp"
 #include "iresearch/formats/posting/writer.hpp"
+#include "iresearch/index/segment_meta.hpp"
+#include "iresearch/index/segment_reader.hpp"
 #include "iresearch/utils/shared.hpp"
 
 namespace irs {
@@ -44,33 +46,36 @@ struct SegmentFileKind {
 };
 
 constexpr std::array kSegmentFileKinds{
+  SegmentFileKind{kSegFile, kSegExt},
   SegmentFileKind{kColFile, kFormatExt},
   SegmentFileKind{kIdxFile, kIdxFormatExt},
   SegmentFileKind{kDocFile, PostingsWriter::kDocExt},
   SegmentFileKind{kPosFile, PostingsWriter::kPosExt},
   SegmentFileKind{kPayFile, PostingsWriter::kPayExt},
+  SegmentFileKind{kNrmFile, kNormExt},
 };
+
+static_assert([] {
+  for (size_t i = 0; i != kSegmentFileKinds.size(); ++i) {
+    if (KindIndex(kSegmentFileKinds[i].kind) != i) {
+      return false;
+    }
+  }
+  return kSegmentFileKinds.size() == kFileKinds;
+}());
 
 }  // namespace
 
-uint8_t SegmentFileKinds(std::span<const std::string> files) noexcept {
-  uint8_t kinds = 0;
-  for (std::string_view file : files) {
-    const auto dot = file.rfind('.');
-    if (dot == std::string_view::npos) {
-      continue;
-    }
-    const auto ext = file.substr(dot + 1);
-    for (const auto& [kind, known] : kSegmentFileKinds) {
-      if (ext == known) {
-        kinds |= kind;
-      }
-    }
+uint64_t SegmentBytes(const SegmentFileSizes& files) noexcept {
+  uint64_t bytes = 0;
+  for (const auto size : files) {
+    bytes += size;
   }
-  return kinds;
+  return bytes;
 }
 
-std::vector<std::string> SegmentFiles(std::string_view segment, uint8_t kinds) {
+std::vector<std::string> SegmentFileNames(std::string_view segment,
+                                          uint8_t kinds) {
   std::vector<std::string> files;
   for (const auto& [kind, ext] : kSegmentFileKinds) {
     if ((kinds & kind) != 0) {
@@ -80,12 +85,24 @@ std::vector<std::string> SegmentFiles(std::string_view segment, uint8_t kinds) {
   return files;
 }
 
+std::vector<std::string> SegmentFileNames(const SegmentFiles& files) {
+  std::vector<std::string> names;
+  for (const auto& [kind, ext] : kSegmentFileKinds) {
+    if ((files.kinds & kind) != 0) {
+      names.push_back(FileName(FileName(files.Id(kind)), ext));
+    }
+  }
+  return names;
+}
+
 std::string FileName(uint64_t id) { return absl::StrFormat("%016x", id); }
 
-void FileName(std::string& result, std::string_view name,
-              std::string_view ext) {
-  result.clear();
-  absl::StrAppend(&result, name, ".", ext);
+std::string FileName(std::string_view name, std::string_view ext) {
+  return absl::StrCat(name, ".", ext);
+}
+
+std::string FileName(std::string_view name, uint8_t kind) {
+  return FileName(name, kSegmentFileKinds[KindIndex(kind)].ext);
 }
 
 bool ParseSegmentId(std::string_view name, uint64_t& id) noexcept {

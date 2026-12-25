@@ -18,8 +18,10 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <memory>
+
 #include "iresearch/formats/posting_meta.hpp"
-#include "iresearch/index/index_reader.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/bitset_of.hpp"
 #include "iresearch/search/detail/collect.hpp"
 #include "iresearch/search/detail/fill_posting_scored.hpp"
@@ -32,10 +34,9 @@
 
 namespace irs::fill {
 
-Node::ptr MakeAllScored(const SubReader& segment, ScoreMergeType merge,
+Node::ptr MakeAllScored(const SegmentView& segment, ScoreMergeType merge,
                         score_t score) {
-  return memory::make_managed<Impl<ConstantScored<AllDocs>>>(merge, score,
-                                                             segment);
+  return std::make_unique<Impl<ConstantScored<AllDocs>>>(merge, score, segment);
 }
 
 }  // namespace irs::fill

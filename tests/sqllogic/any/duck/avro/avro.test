@@ -1,0 +1,186 @@
+show-column-names false
+
+control substitution on
+
+# description: test avro extension
+
+# usual suspect, the userdata1 file
+query rowsort
+select column_name, column_type from (DESCRIBE FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/userdata1.avro'));
+----
+birthdate	VARCHAR
+cc	BIGINT
+comments	VARCHAR
+country	VARCHAR
+email	VARCHAR
+first_name	VARCHAR
+gender	VARCHAR
+id	BIGINT
+ip_address	VARCHAR
+last_name	VARCHAR
+registration_dttm	VARCHAR
+salary	DOUBLE
+title	VARCHAR
+
+query
+FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/userdata1.avro') SELECT COUNT(*)
+----
+1000
+
+query
+FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/userdata1.avro') SELECT first_name, cc, salary ORDER BY registration_dttm LIMIT 10;
+----
+Lillian	201713786459078	282503.77
+Chris	5602220700741429	NULL
+Nicholas	3575506969751259	192076.79
+Johnny	5602239825516409	169429.76
+Bruce	NULL	118244.57
+Heather	NULL	164117.18
+Larry	3531208154739438	139177.38
+Roy	3589146577885209	262816.87
+James	3589416270039051	211553.57
+Sean	NULL	NULL
+
+# usual suspect, the userdata1 file, this time with a filename arg
+query rowsort
+select column_name, column_type from (DESCRIBE FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/userdata1.avro', filename=true));
+----
+birthdate	VARCHAR
+cc	BIGINT
+comments	VARCHAR
+country	VARCHAR
+email	VARCHAR
+filename	VARCHAR
+first_name	VARCHAR
+gender	VARCHAR
+id	BIGINT
+ip_address	VARCHAR
+last_name	VARCHAR
+registration_dttm	VARCHAR
+salary	DOUBLE
+title	VARCHAR
+
+query
+FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/userdata1.avro', filename=true) SELECT first_name, cc, salary, filename ORDER BY registration_dttm LIMIT 10;
+----
+Lillian	201713786459078	282503.77	<slt:ignore>data/avro/userdata1.avro
+Chris	5602220700741429	NULL	<slt:ignore>data/avro/userdata1.avro
+Nicholas	3575506969751259	192076.79	<slt:ignore>data/avro/userdata1.avro
+Johnny	5602239825516409	169429.76	<slt:ignore>data/avro/userdata1.avro
+Bruce	NULL	118244.57	<slt:ignore>data/avro/userdata1.avro
+Heather	NULL	164117.18	<slt:ignore>data/avro/userdata1.avro
+Larry	3531208154739438	139177.38	<slt:ignore>data/avro/userdata1.avro
+Roy	3589146577885209	262816.87	<slt:ignore>data/avro/userdata1.avro
+James	3589416270039051	211553.57	<slt:ignore>data/avro/userdata1.avro
+Sean	NULL	NULL	<slt:ignore>data/avro/userdata1.avro
+
+# with filename wildcard
+query
+FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/userdata*.avro', filename=true) SELECT filename[11:], count(*), max(salary) GROUP BY filename ORDER BY filename;
+----
+<slt:ignore>data/avro/userdata1.avro	1000	286592.99
+<slt:ignore>data/avro/userdata2.avro	998	286587.01
+<slt:ignore>data/avro/userdata3.avro	1000	286735.82
+<slt:ignore>data/avro/userdata4.avro	1000	286147.64
+<slt:ignore>data/avro/userdata5.avro	1000	286384.03
+
+query rowsort
+select column_name, column_type from (DESCRIBE FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/users.avro'));
+----
+favorite_color	VARCHAR
+favorite_number	INTEGER
+name	VARCHAR
+
+statement error schema mismatch in glob
+from read_avro(['${TEST_RESOURCES}/duckdb/data/avro/userdata1.avro', '${TEST_RESOURCES}/duckdb/data/avro/users.avro'])
+
+# example from readme
+query rowsort
+FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/users.avro')
+----
+Alyssa	256	NULL
+Ben	7	red
+
+query
+select column_name, column_type from (DESCRIBE FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/single-union.avro'));
+----
+single_union	INTEGER
+
+# example from readme
+query
+FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/single-union.avro')
+----
+42
+
+query
+select column_name, column_type from (DESCRIBE FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/null_first.avro'));
+----
+null_first	INTEGER
+
+# example from readme
+query rowsort
+FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/null_first.avro')
+----
+42
+NULL
+
+query
+select column_name, column_type from (DESCRIBE FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/null_last.avro'));
+----
+null_last	INTEGER
+
+# example from readme
+query rowsort
+FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/null_last.avro')
+----
+42
+NULL
+
+query rowsort
+select column_name, column_type from (DESCRIBE FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/primitive_types.avro'));
+----
+boolean	BOOLEAN
+bytes	BLOB
+double	DOUBLE
+float	FLOAT
+int	INTEGER
+long	BIGINT
+null	"NULL"
+string	VARCHAR
+
+# iceberg yay
+query rowsort
+select column_name, column_type from (DESCRIBE FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/4551fe85-feb8-43ec-8408-730e593c8b12-m0.avro'));
+----
+data_file	STRUCT(file_path VARCHAR, file_format VARCHAR, "partition" "NULL", record_count BIGINT, file_size_in_bytes BIGINT, block_size_in_bytes BIGINT, file_ordinal INTEGER, sort_columns INTEGER[], column_sizes MAP(INTEGER, BIGINT), value_counts MAP(INTEGER, BIGINT), null_value_counts MAP(INTEGER, BIGINT), lower_bounds MAP(INTEGER, BLOB), upper_bounds MAP(INTEGER, BLOB), key_metadata BLOB, split_offsets BIGINT[])
+snapshot_id	BIGINT
+status	INTEGER
+
+# usual suspect, the userdata1 file, this time with a wildcard
+query rowsort
+select column_name, column_type from (DESCRIBE FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/userdata1*.avro'));
+----
+birthdate	VARCHAR
+cc	BIGINT
+comments	VARCHAR
+country	VARCHAR
+email	VARCHAR
+first_name	VARCHAR
+gender	VARCHAR
+id	BIGINT
+ip_address	VARCHAR
+last_name	VARCHAR
+registration_dttm	VARCHAR
+salary	DOUBLE
+title	VARCHAR
+
+# union by name
+query
+FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/union-name-*.avro', filename=true, union_by_name=true) order by one;
+----
+10	2	s30	<slt:ignore>data/avro/union-name-1.avro
+11	2.1	s31	<slt:ignore>data/avro/union-name-1.avro
+12	2.2	s32	<slt:ignore>data/avro/union-name-2.avro
+13	2.3	s33	<slt:ignore>data/avro/union-name-2.avro
+14	2.4	s34	<slt:ignore>data/avro/union-name-3.avro
+15	2.5	s35	<slt:ignore>data/avro/union-name-3.avro

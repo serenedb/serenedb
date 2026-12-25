@@ -1,0 +1,16 @@
+# description: Test GROUPING sets with many groups to trigger radix partitioning
+
+statement ok
+CREATE TABLE integers AS SELECT i, i::VARCHAR j FROM generate_series(0, 1000000, 1) tbl(i);
+
+query
+SELECT COUNT(*) FROM (SELECT * FROM integers GROUP BY CUBE (i, j)) tbl;
+----
+count
+3000004
+
+query
+SELECT COUNT(*) FROM (SELECT * FROM integers GROUP BY ROLLUP (i, j)) tbl;
+----
+count
+2000003

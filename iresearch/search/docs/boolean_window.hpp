@@ -33,6 +33,7 @@
 #include "iresearch/search/docs/emit.hpp"
 #include "iresearch/search/docs/root.hpp"
 #include "iresearch/utils/empty.hpp"
+#include "iresearch/utils/lower_bound.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs::docs {
@@ -64,7 +65,7 @@ class BooleanWindow : public Root,
           return 0;
         }
         if (*found >= begin) [[likely]] {
-          const auto n = detail::CopyBelow8(found, end, out);
+          const auto n = detail::CopyBelow<8>(found, end, out);
           if (n < std::min(left, 8U)) [[likely]] {
             _at = at + n;
             return n;
@@ -96,7 +97,7 @@ class BooleanWindow : public Root,
     if (_emit.Pending()) {
       return _emit.Next();
     }
-    return _spent ? doc_limits::eof() : _min;
+    return _spent ? doc_limits::kEOF : _min;
   }
 
   IRS_FORCE_INLINE bool DrainFound(doc_id_t* IRS_RESTRICT out, uint32_t& n,
@@ -107,10 +108,10 @@ class BooleanWindow : public Root,
       auto at = _at;
       if (at != size && found[at] < begin) [[unlikely]] {
         at = static_cast<uint32_t>(
-          std::lower_bound(found + at, found + size, begin) - found);
+          ScanNotBelow(found + at, found + size, begin) - found);
       }
       auto copied =
-        std::min(detail::CopyBelow16(found + at, end, out + n), size - at);
+        std::min(detail::CopyBelow<16>(found + at, end, out + n), size - at);
       if (copied == 16) [[unlikely]] {
         copied +=
           detail::CopyBelow(found + at + 16, found + size, end, out + n + 16);
@@ -156,7 +157,7 @@ class BooleanWindow : public Root,
           return n;
         }
         if (_lead.Batches()) {
-          const auto rest = _lead.Rest(doc_limits::eof());
+          const auto rest = _lead.Rest(doc_limits::kEOF);
           _at = 0;
           _size = KeepBatch(rest.data(), static_cast<uint32_t>(rest.size()),
                             _found.data());
@@ -164,11 +165,13 @@ class BooleanWindow : public Root,
           continue;
         }
       }
-      SDB_ASSERT(_min <= doc_limits::eof() - detail::kWindowDocs);
-      const doc_id_t max = _min + detail::kWindowDocs;
+      SDB_ASSERT(_min <= doc_limits::kEOF - detail::kWindowDocs);
+      const auto from = detail::WindowStart(_min);
+      const doc_id_t max = from + detail::kWindowDocs;
       auto* const words = _mask.data();
-      const auto next = FillClauses(_min, max, words);
-      _emit.Opened(_min, max, words);
+      const auto next = FillClauses(from, max, words);
+      words[0] &= HeadMask(_min);
+      _emit.Opened(from, max, words);
       if (doc_limits::eof(next)) {
         _spent = true;
       } else {
@@ -184,7 +187,7 @@ class BooleanWindow : public Root,
                                              doc_limits::kDocsSlack>> _found{};
   uint32_t _at = 0;
   uint32_t _size = 0;
-  doc_id_t _min = doc_limits::min();
+  doc_id_t _min = doc_limits::kMin;
   bool _spent = false;
 };
 

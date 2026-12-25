@@ -1,0 +1,42 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test medium storage with string compression(> vector size)
+
+foreach compression fsst dictionary dict_fsst
+
+# simple dictionary compressed column with few values
+statement ok
+CREATE TABLE test (a VARCHAR);
+
+statement ok
+INSERT INTO test SELECT (i%500)::VARCHAR FROM range(0, 10000) tbl(i);
+
+query
+SELECT SUM(a::INT), MIN(a::INT), MAX(a::INT), COUNT(*) FROM test
+----
+2495000	0	499	10000
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT SUM(a::INT), MIN(a::INT), MAX(a::INT), COUNT(*) FROM test
+----
+2495000	0	499	10000
+
+statement ok
+CHECKPOINT
+
+statement ok
+DROP TABLE test;
+
+endloop

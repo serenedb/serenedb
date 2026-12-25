@@ -1,0 +1,47 @@
+statement ok
+CREATE TEXT SEARCH DICTIONARY swf_d AS split_text() WITH (frequency, position, norm);
+
+
+statement ok
+CREATE TABLE swf (id INT PRIMARY KEY, body TEXT);
+
+
+statement ok
+CREATE INDEX swf_idx ON swf USING inverted (id, body swf_d);
+
+
+statement ok
+INSERT INTO swf VALUES (1, 'dot zzz'), (2, 'zzz'), (3, 'dot');
+
+
+query
+SELECT id, BM25(swf_idx.tableoid) AS s FROM swf_idx WHERE body @@ 'dot' AND 1 = 0 ORDER BY id;
+----
+id	s
+
+
+query
+SELECT id FROM swf_idx WHERE body @@ 'dot' AND (NULL::INT IS NOT NULL AND id = NULL::INT)
+ORDER BY BM25(swf_idx.tableoid) DESC LIMIT 10;
+----
+id
+
+
+query
+SELECT id, BM25(swf_idx.tableoid) AS s FROM swf_idx WHERE FALSE;
+----
+id	s
+
+
+query
+SELECT id, ts_explain(swf_idx.tableoid) AS e FROM swf_idx WHERE body @@ 'dot' AND NOT TRUE;
+----
+id	e
+
+
+query
+SELECT id, BM25(swf_idx.tableoid) > 0 AS scored FROM swf_idx WHERE body @@ 'dot' ORDER BY id;
+----
+id	scored
+1	t
+3	t

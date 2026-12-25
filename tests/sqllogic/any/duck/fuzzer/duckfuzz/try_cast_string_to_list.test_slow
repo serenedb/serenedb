@@ -1,0 +1,16 @@
+show-column-names false
+
+# description: Fuzzyduck issue #2696
+
+statement ok
+call dbgen(sf=0.1);
+
+query
+SELECT DISTINCT TRY_CAST(c_name AS TIMESTAMP[]) FROM customer USING SAMPLE 63.0% (Reservoir);
+----
+NULL
+
+query
+SELECT DISTINCT TRY_CAST(c_name AS TIMESTAMP[3]) FROM customer USING SAMPLE 63.0% (Reservoir);
+----
+NULL

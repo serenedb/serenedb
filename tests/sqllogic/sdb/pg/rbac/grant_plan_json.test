@@ -1,0 +1,29 @@
+statement ok
+CREATE SCHEMA gpj_s;
+
+statement ok
+CREATE ROLE gpj_r;
+
+query
+SELECT json_serialize_plan('GRANT USAGE ON SCHEMA gpj_s TO gpj_r')::JSON->'plans'->0->'info'->>'privileges' AS privileges;
+----
+privileges
+Usage
+
+query
+SELECT json_serialize_plan('GRANT CREATE ON SCHEMA gpj_s TO gpj_r')::JSON->'plans'->0->'info'->>'privileges' AS privileges;
+----
+privileges
+Create
+
+query
+SELECT json_serialize_plan('GRANT USAGE, CREATE ON SCHEMA gpj_s TO gpj_r')::JSON->>'error_message' AS error_message;
+----
+error_message
+Enum value: unrecognized enum value "768" for enum "AclMode"
+
+statement ok
+DROP ROLE gpj_r;
+
+statement ok
+DROP SCHEMA gpj_s;

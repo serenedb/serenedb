@@ -20,9 +20,9 @@
 
 #include <absl/strings/str_join.h>
 
-#include <duckdb/planner/expression/bound_cast_expression.hpp>
 #include <iresearch/analysis/token_attributes.hpp>
 #include <iresearch/analysis/wildcard_tokenizer.hpp>
+#include <iresearch/planner/expression/bound_cast_expression.hpp>
 #include <iresearch/search/filters/regexp_filter.hpp>
 #include <iresearch/search/filters/wildcard_ngram_filter.hpp>
 #include <iresearch/utils/down_cast.hpp>
@@ -90,8 +90,7 @@ void FromRegexp(BoolTarget parent, const FilterContext& ctx,
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
                     ERR_MSG("ts_regexp field is not VARCHAR"));
   }
-  const bool bytes =
-    column_info.logical_type.id() == duckdb::LogicalTypeId::BLOB;
+  const bool bytes = ComparesBytes(column_info, func);
   if (column_info.tokenizer.analyzer->type() ==
       irs::Type<irs::analysis::WildcardTokenizer>::id()) {
     auto& rf = AddMaybeNegated<irs::ByWildcardNGram>(parent, ctx, column_info);

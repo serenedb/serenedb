@@ -108,68 +108,36 @@ pk
 # (not a brute-force fallback). top-K ⇒ IRESEARCH_SCAN with a VECTOR_KNN
 # Filter node, distance < radius ⇒ IRESEARCH_SCAN with a VECTOR_RANGE node.
 query
-EXPLAIN SELECT pk FROM m_vec_ivf_st
+EXPLAIN (FORMAT compact) SELECT pk FROM m_vec_ivf_st
   ORDER BY emb <-> [1.0::FLOAT, 0.0::FLOAT, 0.0::FLOAT]::FLOAT[3] LIMIT 1;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ──────────────────╮
-│ Index: m_vec_ivf_st               │
-│ Lookup: search                    │
-│ Score: l2_distance(emb, FLOAT[3]) │
-│ Top: 1                            │
-│ Projections: pk                   │
-│ ~3 rows                           │
-╰───────────────────────────────────╯
+IRESEARCH_SCAN (est=3) Index: m_vec_ivf_st; Lookup: search; Score: l2_distance(emb, FLOAT[3]); Top: 1; Projections: pk
 
 query
-EXPLAIN SELECT pk FROM m_vec_ivf_expr_ns
+EXPLAIN (FORMAT compact) SELECT pk FROM m_vec_ivf_expr_ns
   ORDER BY (emb) <-> [1.0::FLOAT, 0.0::FLOAT, 0.0::FLOAT]::FLOAT[3] LIMIT 1;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ──────────────────╮
-│ Index: m_vec_ivf_expr_ns          │
-│ Lookup: search                    │
-│ Score: l2_distance(emb, FLOAT[3]) │
-│ Top: 1                            │
-│ Projections: pk                   │
-│ ~3 rows                           │
-╰───────────────────────────────────╯
+IRESEARCH_SCAN (est=3) Index: m_vec_ivf_expr_ns; Lookup: search; Score: l2_distance(emb, FLOAT[3]); Top: 1; Projections: pk
 
 query
-EXPLAIN SELECT pk FROM m_vec_ivf_st
+EXPLAIN (FORMAT compact) SELECT pk FROM m_vec_ivf_st
   WHERE emb <-> [1.0::FLOAT, 0.0::FLOAT, 0.0::FLOAT]::FLOAT[3] < 1.5;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ────╮
-│ Index: m_vec_ivf_st │
-│ Lookup: search      │
-│ Index Filter:       │
-│ ╭─ Vector Range ─╮  │
-│ │ Field: emb     │  │
-│ │ Metric: l2     │  │
-│ │ Radius: < 1.5  │  │
-│ ╰────────────────╯  │
-│ Projections: pk     │
-│ ~3 rows             │
-╰─────────────────────╯
+IRESEARCH_SCAN (est=3) Index: m_vec_ivf_st; Lookup: search; Projections: pk
+  Index Filter:
+    Vector Range {Field: emb; Metric: l2; Radius: < 1.5}
 
 query
-EXPLAIN SELECT pk FROM m_vec_ivf_expr_ns
+EXPLAIN (FORMAT compact) SELECT pk FROM m_vec_ivf_expr_ns
   WHERE (emb) <-> [1.0::FLOAT, 0.0::FLOAT, 0.0::FLOAT]::FLOAT[3] < 1.5;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ─────────╮
-│ Index: m_vec_ivf_expr_ns │
-│ Lookup: search           │
-│ Index Filter:            │
-│ ╭─ Vector Range ─╮       │
-│ │ Field: emb     │       │
-│ │ Metric: l2     │       │
-│ │ Radius: < 1.5  │       │
-│ ╰────────────────╯       │
-│ Projections: pk          │
-│ ~3 rows                  │
-╰──────────────────────────╯
+IRESEARCH_SCAN (est=3) Index: m_vec_ivf_expr_ns; Lookup: search; Projections: pk
+  Index Filter:
+    Vector Range {Field: emb; Metric: l2; Radius: < 1.5}
 
 query
 SELECT pk FROM m_vec_floats_expr_ns

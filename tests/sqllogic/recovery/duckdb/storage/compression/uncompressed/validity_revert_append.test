@@ -1,0 +1,50 @@
+show-column-names false
+control comparemode duckdb
+
+# description: A reverted append restores the validity bits of the rows it wrote
+
+statement ok
+CREATE TABLE inside_word(v INTEGER);
+
+statement ok
+INSERT INTO inside_word SELECT CASE WHEN x % 3 = 0 THEN NULL ELSE x END FROM range(100) r(x);
+
+statement ok
+CREATE TABLE word_aligned(v INTEGER);
+
+statement ok
+INSERT INTO word_aligned SELECT CASE WHEN x % 3 = 0 THEN NULL ELSE x END FROM range(128) r(x);
+
+statement ok
+SET debug_force_commit_failure=true;
+
+statement ok
+BEGIN
+
+statement ok
+INSERT INTO inside_word SELECT NULL FROM range(1000);
+
+statement ok
+INSERT INTO word_aligned SELECT NULL FROM range(1000);
+
+statement error Forced commit failure
+COMMIT
+
+statement ok
+SET debug_force_commit_failure=false;
+
+statement ok
+INSERT INTO inside_word SELECT x FROM range(1000) r(x);
+
+statement ok
+INSERT INTO word_aligned SELECT x FROM range(1000) r(x);
+
+query
+SELECT count(*), count(v) FROM inside_word;
+----
+1100	1066
+
+query
+SELECT count(*), count(v) FROM word_aligned;
+----
+1128	1085

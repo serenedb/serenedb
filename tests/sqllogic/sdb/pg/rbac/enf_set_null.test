@@ -1,0 +1,80 @@
+control substitution on
+
+statement ok
+DROP ROLE IF EXISTS esn_plain;
+
+
+statement ok
+CREATE ROLE esn_plain;
+
+
+statement ok
+SET ROLE esn_plain;
+
+
+statement error
+SET TimeZone = NULL;
+----
+db error: ERROR: timezone setting cannot be NULL
+
+
+statement error
+SET TimeZone = current_setting('esn.missing', true);
+----
+db error: ERROR: timezone setting cannot be NULL
+
+
+statement error
+SET search_path = NULL;
+----
+db error: ERROR: search_path setting cannot be NULL
+
+
+query
+SELECT current_setting('TimeZone') AS zone;
+----
+zone
+Etc/UTC
+
+
+statement ok
+RESET ROLE;
+
+
+statement error
+SET sdb_stack_trace_timeout = NULL;
+----
+db error: ERROR: sdb_stack_trace_timeout setting cannot be NULL
+
+
+statement ok
+CREATE DATABASE esn_other_${__DATABASE__};
+
+
+statement ok
+USE esn_other_${__DATABASE__};
+
+
+statement error
+SET TimeZone = NULL;
+----
+db error: ERROR: timezone setting cannot be NULL
+
+
+statement ok
+USE ${__DATABASE__};
+
+
+statement ok
+DROP DATABASE esn_other_${__DATABASE__};
+
+
+query
+SELECT current_setting('TimeZone') AS zone;
+----
+zone
+Etc/UTC
+
+
+statement ok
+DROP ROLE esn_plain;

@@ -1,0 +1,59 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test optimistic writes and primary key
+
+# load the DB from disk
+statement ok
+CREATE TABLE test (a INTEGER PRIMARY KEY);
+
+statement ok
+BEGIN TRANSACTION
+
+statement ok
+INSERT INTO test SELECT * FROM range(1000000)
+
+query
+SELECT * FROM test WHERE a=242773
+----
+242773
+
+statement ok
+COMMIT
+
+query
+SELECT * FROM test WHERE a=242773
+----
+242773
+
+query
+SELECT SUM(a) FROM test
+----
+499999500000
+
+statement error
+INSERT INTO test VALUES (42)
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT * FROM test WHERE a=242773
+----
+242773
+
+query
+SELECT SUM(a) FROM test
+----
+499999500000
+
+statement error
+INSERT INTO test VALUES (42)

@@ -1,0 +1,14 @@
+# description: Test aggregation in WHERE
+
+statement ok
+CREATE TABLE integers(a INTEGER, b INTEGER)
+
+statement ok
+INSERT INTO integers VALUES (2, 12)
+
+# aggregates in WHERE are not allowed
+# serened words this error as DuckDB does
+statement error
+SELECT * FROM integers WHERE SUM(a)>10
+----
+<REGEX>:.*(aggregate functions are not allowed in WHERE|WHERE clause cannot contain aggregates!).*

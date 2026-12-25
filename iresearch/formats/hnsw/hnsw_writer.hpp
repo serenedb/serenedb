@@ -26,54 +26,48 @@
 #include <string>
 #include <vector>
 
-#include "iresearch/formats/ann_writer.hpp"
+#include "iresearch/formats/column/merge.hpp"
 #include "iresearch/formats/hnsw/hnsw_bases.hpp"
 #include "iresearch/formats/hnsw/hnsw_graph.hpp"
 #include "iresearch/formats/ivf/quantizer.hpp"
+#include "iresearch/index/column_info.hpp"
+#include "iresearch/types.hpp"
+#include "iresearch/utils/parallel_for.hpp"
 
 namespace irs {
 
 class ColumnReader;
+class IndexWriter;
 class ReadContext;
 
-class HnswWriter final : public AnnWriter {
+class HnswWriter final {
  public:
-  HnswWriter(AnnInfo info, HnswBases* bases);
-  ~HnswWriter() final;
+  HnswWriter(AnnInfo info, HnswBases& bases);
+  ~HnswWriter();
 
-  AnnKind Kind() const noexcept final { return AnnKind::Hnsw; }
+  void Compute(const ColumnReader& col, ReadContext& ctx,
+               std::span<const MergeSource> donors, const Workers& workers);
 
-  bool Empty() const noexcept final { return _graph.Empty(); }
-
-  void SetMergeSources(std::span<const MergeSource> sources) noexcept final {
-    _merge_sources = sources;
-  }
-
-  yaclib::Task<> Compute(const ColumnReader& col, ReadContext& ctx,
-                         const AnnBuildEnv* env) final;
-
-  void Flush() final;
+  void Flush(IndexWriter& index, const Workers& workers);
 
  private:
   std::shared_ptr<const QuantizerStats> SerializeStats();
 
   std::shared_ptr<const QuantizerStats> EncodeRotated(
     std::span<const float> vectors, std::span<const uint8_t> valid,
-    const AnnBuildEnv* env);
+    const Workers& workers);
 
   bool TrainQuantizer(const ColumnReader& col, ReadContext& ctx, bool normalize,
-                      std::vector<float>& batch_buf, const AnnBuildEnv* env);
+                      std::vector<float>& batch_buf, const Workers& workers);
 
   AnnInfo _info;
-  HnswBases* _bases;
-  std::span<const MergeSource> _merge_sources;
+  HnswBases& _bases;
   HnswGraphWriter _graph;
   std::vector<float> _vectors;
   std::vector<float> _rotation;
   std::vector<float> _norms;
   std::vector<float> _tails;
   bstring _codes;
-  bstring _stats_blob;
   std::unique_ptr<QuantizerWriter> _qw;
   std::vector<float> _centroid;
   uint32_t _d = 0;

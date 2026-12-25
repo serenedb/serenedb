@@ -1,0 +1,76 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Type refinement checks typed columns in place and decodes a column as text only from the batch where its check fails, wherever the sample's batches and windows split
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+COPY (SELECT
+    CASE WHEN i = 3100 THEN '1.5' ELSE i::VARCHAR END AS late_double,
+    CASE WHEN i = 3600 THEN 'x' ELSE (DATE '1998-01-01' + i::INTEGER)::VARCHAR END AS late_text,
+    CASE WHEN i = 3900 THEN 'maybe' ELSE (i % 2 = 0)::VARCHAR END AS late_flag,
+    CASE WHEN i % 5 = 0 THEN '' ELSE i::VARCHAR END AS gaps,
+    CASE WHEN i % 3 = 0 THEN '"' || i::VARCHAR || '"' ELSE i::VARCHAR END AS quoted,
+    repeat('w', 150 + i % 50) AS wide
+  FROM range(4200) t(i)) TO '${__TEST_DIR__}/refine.csv' (HEADER, QUOTE '');
+
+query rowsort
+SELECT column_name, column_type FROM (DESCRIBE SELECT * FROM read_csv('${__TEST_DIR__}/refine.csv'));
+----
+gaps	BIGINT
+late_double	DOUBLE
+late_flag	VARCHAR
+late_text	VARCHAR
+quoted	BIGINT
+wide	VARCHAR
+
+query rowsort
+SELECT column_name, column_type FROM (DESCRIBE SELECT * FROM read_csv('${__TEST_DIR__}/refine.csv', buffer_size = 65536, max_line_size = 4096));
+----
+gaps	BIGINT
+late_double	DOUBLE
+late_flag	VARCHAR
+late_text	VARCHAR
+quoted	BIGINT
+wide	VARCHAR
+
+query rowsort
+SELECT column_name, column_type FROM (DESCRIBE SELECT * FROM read_csv('${__TEST_DIR__}/refine.csv', names = ['late_double', 'late_text', 'late_flag', 'gaps', 'quoted', 'wide'], force_not_null = ['gaps', 'quoted']));
+----
+gaps	VARCHAR
+late_double	DOUBLE
+late_flag	VARCHAR
+late_text	VARCHAR
+quoted	BIGINT
+wide	VARCHAR
+
+statement ok
+COPY (SELECT encode(string_agg(i::VARCHAR || ',text' || i::VARCHAR || chr(10), '' ORDER BY i) || '2500,te') || from_hex('FF')::BLOB || encode('xt' || chr(10) || string_agg((i + 2501)::VARCHAR || ',text' || chr(10), '' ORDER BY i)) FROM range(2500) t(i)) TO '${__TEST_DIR__}/refine_utf8_text.csv' (FORMAT blob);
+
+statement ok
+COPY (SELECT encode(string_agg(i::VARCHAR || ',text' || i::VARCHAR || chr(10), '' ORDER BY i) || '25') || from_hex('FF')::BLOB || encode('00,text' || chr(10) || string_agg((i + 2501)::VARCHAR || ',text' || chr(10), '' ORDER BY i)) FROM range(2500) t(i)) TO '${__TEST_DIR__}/refine_utf8_number.csv' (FORMAT blob);
+
+statement error Original Line: 2500,te
+SELECT count(*) FROM read_csv('${__TEST_DIR__}/refine_utf8_text.csv');
+
+statement error
+SELECT count(*) FROM read_csv('${__TEST_DIR__}/refine_utf8_number.csv');
+----
+<slt:ignore>Invalid unicode (byte sequence mismatch) detected<slt:ignore>
+
+
+query
+SELECT count(*) FROM read_csv('${__TEST_DIR__}/refine_utf8_text.csv', ignore_errors = true);
+----
+5001
+
+query rowsort
+SELECT column_name, column_type FROM (DESCRIBE SELECT * FROM read_csv('${__TEST_DIR__}/refine_utf8_number.csv', ignore_errors = true));
+----
+column0	BIGINT
+column1	VARCHAR

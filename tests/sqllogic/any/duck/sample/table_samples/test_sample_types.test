@@ -1,0 +1,84 @@
+# description: Test sampling of larger relations
+
+# test valid sampling types (for now only integral types)
+
+statement ok
+create table string_samples as select range::Varchar a from range(204800);
+
+query
+select count(*) AS count from (select * from string_samples using sample reservoir(2048 rows) repeatable(42)) sampled where a::BIGINT between 0 and 204799;
+----
+count
+2048
+
+statement ok
+create table struct_samples as select {'key1': 'quack-a-lack', 'key2': range} a from range(204800);
+
+query
+select count(*) AS count from (select * from struct_samples using sample reservoir(2048 rows) repeatable(42)) sampled where a.key1 = 'quack-a-lack' and a.key2 between 0 and 204799;
+----
+count
+2048
+
+statement ok
+create table blob_samples as select from_hex('AAABAC')::BLOB a from range(204800);
+
+query
+select count(*) AS count from (select * from blob_samples using sample reservoir(2048 rows) repeatable(42)) sampled where a = from_hex('AAABAC');
+----
+count
+2048
+
+statement ok
+create table integral_samples as select range::BIGINT a, range::DOUBLE b, range::FLOAT c, range::HUGEINT d, INTERVAL 1 YEAR e from range(204800);
+
+query
+select count(*) AS count from (select * from integral_samples using sample reservoir(2048 rows) repeatable(42)) sampled where a NOT null;
+----
+count
+2048
+
+query
+select count(*) AS count from (select * from integral_samples using sample reservoir(2048 rows) repeatable(42)) sampled where b NOT null;
+----
+count
+2048
+
+query
+select count(*) AS count from (select * from integral_samples using sample reservoir(2048 rows) repeatable(42)) sampled where c NOT null;
+----
+count
+2048
+
+query
+select count(*) AS count from (select * from integral_samples using sample reservoir(2048 rows) repeatable(42)) sampled where d NOT null;
+----
+count
+2048
+
+query
+select count(*) AS count from (select * from integral_samples using sample reservoir(2048 rows) repeatable(42)) sampled where e = INTERVAL 1 YEAR;
+----
+count
+2048
+
+statement ok
+CREATE or replace TABLE t1 as select range a, [1, a, 2] b, a::VARCHAR || 'ducktastic' c, get_current_timestamp() d from range(1000000);
+
+query
+select count(*) AS count from (select * from t1 using sample reservoir(2048 rows) repeatable(42)) sampled where b = [1, a, 2];
+----
+count
+2048
+
+query
+select count(*) AS count from (select * from t1 using sample reservoir(2048 rows) repeatable(42)) sampled where c = a::VARCHAR || 'ducktastic';
+----
+count
+2048
+
+query
+select count(*) AS count from (select * from t1 using sample reservoir(2048 rows) repeatable(42)) sampled where d is not null;
+----
+count
+2048

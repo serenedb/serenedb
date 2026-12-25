@@ -20,7 +20,9 @@
 
 #include "automaton_filter.hpp"
 
-#include "iresearch/index/index_reader.hpp"
+#include <memory>
+
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/multiterm_collector.hpp"
 #include "iresearch/search/filters/all_filter.hpp"
 #include "iresearch/search/filters/filter_visitor.hpp"
@@ -36,7 +38,7 @@ AutomatonOptions::AutomatonOptions(bytes_view pattern,
   : pattern{pattern}, source{std::move(source)}, kind{PatternKind::Fused} {}
 
 field_visitor AutomatonFilter::visitor(TermAcceptorSource::ptr source) {
-  return [source = std::move(source)](const SubReader& segment,
+  return [source = std::move(source)](const SegmentView& segment,
                                       const TermReader& field,
                                       FilterVisitor& visitor) {
     auto terms = source->Iterator(field);
@@ -50,15 +52,15 @@ field_visitor AutomatonFilter::visitor(TermAcceptorSource::ptr source) {
 }
 
 QueryBuilder::ptr AutomatonFilter::PrepareSegment(
-  const SubReader& segment, const PrepareContext& ctx) const {
+  const SegmentView& segment, const PrepareContext& ctx) const {
   SDB_ASSERT(options().source);
-  const auto* reader = segment.field(field_id(), dict());
+  const auto* reader = segment.Field(field_id(), dict());
   if (!reader) {
     return QueryBuilder::Empty();
   }
 
-  auto query = memory::make_tracked<MultiTermQuery>(
-    ctx.memory, segment, ctx.memory, ctx.boost * GetBoost(), options().merge);
+  auto query = std::make_unique<MultiTermQuery>(segment, ctx.boost * GetBoost(),
+                                                options().merge);
   MultiTermVisitor mtv{ctx, query->State(), *reader};
   auto terms = options().source->Iterator(*reader);
   SDB_ASSERT(terms);

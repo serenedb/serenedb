@@ -1,0 +1,63 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Row-group pruning using interval min/max statistics
+
+statement ok
+CREATE DATABASE memory_db;
+
+statement ok
+CREATE DATABASE db WITH (ROW_GROUP_SIZE = 2048);
+
+statement ok
+USE db;
+
+statement ok
+CREATE TABLE intervals AS
+    SELECT range * INTERVAL '1 day' AS iv, range::BIGINT AS i
+    FROM range(6144);
+
+statement ok
+USE memory_db;
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+statement ok
+USE db;
+
+query
+SELECT count(*) FROM intervals WHERE iv > INTERVAL '5000 days';
+----
+1143
+
+# Older storage versions omit interval min/max so old DuckDB versions can still read the file.
+statement ok
+CREATE DATABASE compat WITH (ROW_GROUP_SIZE = 2048);
+
+statement ok
+CREATE TABLE compat.intervals AS
+    SELECT range * INTERVAL '1 day' AS iv, range::BIGINT AS i
+    FROM range(6144);
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT count(*) FROM compat.intervals WHERE iv > INTERVAL '5000 days';
+----
+1143

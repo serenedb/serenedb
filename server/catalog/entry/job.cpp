@@ -20,10 +20,10 @@
 
 #include "catalog/entry/job.h"
 
-#include <duckdb/catalog/catalog_entry/schema_catalog_entry.hpp>
-#include <duckdb/catalog/duck_catalog.hpp>
-#include <duckdb/main/client_context.hpp>
-#include <duckdb/parser/parsed_data/alter_job_info.hpp>
+#include <iresearch/catalog/catalog_entry/schema_catalog_entry.hpp>
+#include <iresearch/main/client_context.hpp>
+#include <iresearch/parser/parsed_data/alter_job_info.hpp>
+#include <iresearch/parser/parsed_data/alter_table_info.hpp>
 #include <utility>
 
 #include "catalog/catalog.h"
@@ -43,37 +43,46 @@ JobCatalogEntry::JobCatalogEntry(duckdb::Catalog& catalog,
     _suspended{info.suspended},
     _body{duckdb::CreateJobInfo::CopyBody(info.body)},
     _state{std::move(state)} {
+  temporary = info.temporary;
   comment = info.comment;
   tags = info.tags;
   dependencies = info.dependencies;
   permissions = info.permissions;
 }
 
-duckdb::unique_ptr<duckdb::CreateInfo> JobCatalogEntry::GetInfo() const {
-  auto info = duckdb::make_uniq<duckdb::CreateJobInfo>();
+std::unique_ptr<duckdb::CreateInfo> JobCatalogEntry::GetInfo() const {
+  auto info = std::make_unique<duckdb::CreateJobInfo>();
   info->SetQualifiedName(GetQualifiedName(name));
   info->schedule = _schedule;
   info->suspended = _suspended;
   info->body = duckdb::CreateJobInfo::CopyBody(_body);
+  info->temporary = temporary;
   info->comment = comment;
   info->tags = tags;
   info->dependencies = dependencies;
   return std::move(info);
 }
 
-duckdb::unique_ptr<duckdb::CatalogEntry> JobCatalogEntry::Copy(
+std::unique_ptr<duckdb::CatalogEntry> JobCatalogEntry::Copy(
   duckdb::ClientContext& context) const {
   auto info = GetInfo();
-  return duckdb::make_uniq<JobCatalogEntry>(catalog, ParentSchema(context),
-                                            info->Cast<duckdb::CreateJobInfo>(),
-                                            _state);
+  return std::make_unique<JobCatalogEntry>(catalog, ParentSchema(context),
+                                           info->Cast<duckdb::CreateJobInfo>(),
+                                           _state);
 }
 
-duckdb::unique_ptr<duckdb::CatalogEntry> JobCatalogEntry::AlterEntry(
+std::unique_ptr<duckdb::CatalogEntry> JobCatalogEntry::AlterEntry(
   duckdb::ClientContext& context, duckdb::AlterInfo& info) {
   ScheduleAtCommit(context);
   if (info.type == duckdb::AlterType::CHANGE_OWNERSHIP) {
     return Copy(context);
+  }
+  if (info.type == duckdb::AlterType::REPLACE_DEFINITION) {
+    return std::make_unique<JobCatalogEntry>(
+      catalog, ParentSchema(context),
+      info.Cast<duckdb::ReplaceDefinitionInfo>()
+        .definition->Cast<duckdb::CreateJobInfo>(),
+      _state);
   }
   if (info.type != duckdb::AlterType::ALTER_JOB) {
     return duckdb::StandardEntry::AlterEntry(context, info);
@@ -95,8 +104,8 @@ duckdb::unique_ptr<duckdb::CatalogEntry> JobCatalogEntry::AlterEntry(
     case duckdb::AlterJobType::RENAME:
       return duckdb::StandardEntry::AlterEntry(context, info);
   }
-  return duckdb::make_uniq<JobCatalogEntry>(catalog, ParentSchema(context),
-                                            next, _state);
+  return std::make_unique<JobCatalogEntry>(catalog, ParentSchema(context), next,
+                                           _state);
 }
 
 void JobCatalogEntry::ScheduleAtCommit(duckdb::ClientContext& context) const {
@@ -116,8 +125,10 @@ void JobCatalogEntry::ScheduleAtCommit(duckdb::ClientContext& context) const {
 }
 
 void JobCatalogEntry::OnDrop() {
+  std::shared_ptr<duckdb::AttachedDatabase> temporary;
   absl::MutexLock lock{&_state->mutex};
   _state->dropped = true;
+  temporary = std::move(_state->temporary);
   for (const auto& context : _state->contexts) {
     context->Interrupt();
   }

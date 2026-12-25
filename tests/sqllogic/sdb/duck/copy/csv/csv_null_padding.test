@@ -1,0 +1,72 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test nullpadding setting
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+# null padding with a header
+query rowsort
+FROM read_csv_auto('${TEST_RESOURCES}/duckdb/data/csv/nullpadding_header.csv', null_padding=True, comment = '')
+----
+1	a	alice	NULL
+2	b	bob	NULL
+one	two	three	four
+
+# without null padding we can only read one column
+query rowsort
+FROM read_csv_auto('${TEST_RESOURCES}/duckdb/data/csv/nullpadding_header.csv', null_padding=False, header = 0)
+----
+# this file has a bunch of gunk at the top
+1,a,alice
+2,b,bob
+one,two,three,four
+
+query rowsort
+FROM read_csv_auto('${TEST_RESOURCES}/duckdb/data/csv/nullpadding_header.csv', null_padding=False, skip=1, header = 0, comment = '')
+----
+1,a,alice
+2,b,bob
+one,two,three,four
+
+query rowsort
+FROM read_csv_auto('${TEST_RESOURCES}/duckdb/data/csv/nullpadding_header.csv', null_padding=False, skip=2)
+----
+1	a	alice
+2	b	bob
+
+query rowsort
+FROM read_csv_auto('${TEST_RESOURCES}/duckdb/data/csv/blank_line.csv', null_padding=True)
+----
+1
+11
+2
+3
+4
+5
+6
+7
+8
+9
+NULL
+
+statement ok
+COPY (SELECT CASE WHEN i % 3 = 0 THEN i || ',a' || i ELSE i || ',a' || i || ',b' || i END FROM range(300) t(i)) TO '${__TEST_DIR__}/short_thirds.csv' (HEADER false, QUOTE '');
+
+query
+SELECT count(*), count(b), count(c), min(a), max(a) FROM read_csv('${__TEST_DIR__}/short_thirds.csv', null_padding = true, columns = {'a': 'INTEGER', 'b': 'VARCHAR', 'c': 'VARCHAR'});
+----
+300	300	200	0	299
+
+query
+SELECT * FROM read_csv('${__TEST_DIR__}/short_thirds.csv', null_padding = true, columns = {'a': 'INTEGER', 'b': 'VARCHAR', 'c': 'VARCHAR'}) ORDER BY a LIMIT 2;
+----
+0	a0	NULL
+1	a1	b1
+
+statement error
+SELECT * FROM read_csv('${__TEST_DIR__}/short_thirds.csv', columns = {'a': 'INTEGER', 'b': 'VARCHAR', 'c': 'VARCHAR'});

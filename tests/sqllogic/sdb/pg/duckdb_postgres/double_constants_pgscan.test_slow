@@ -1,0 +1,78 @@
+control substitution on
+
+# A double filter pushed into a PostgreSQL scan keeps the sign of infinities and of zero.
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS pgd_${__DATABASE__} (TYPE postgres);
+
+statement ok
+CALL postgres_execute('pgd_${__DATABASE__}', 'DROP SCHEMA IF EXISTS s${__DATABASE__}_d CASCADE');
+
+statement ok
+CALL postgres_execute('pgd_${__DATABASE__}', 'CREATE SCHEMA s${__DATABASE__}_d');
+
+statement ok
+CALL postgres_execute('pgd_${__DATABASE__}', 'CREATE TABLE s${__DATABASE__}_d.t (id INT, d FLOAT8)');
+
+statement ok
+CALL postgres_execute('pgd_${__DATABASE__}', 'INSERT INTO s${__DATABASE__}_d.t VALUES (1, ''-infinity''), (2, 0), (3, ''infinity''), (4, ''-0''), (5, ''NaN''), (6, 1.5), (7, -1.5)');
+
+query
+SELECT id FROM pgd_${__DATABASE__}.s${__DATABASE__}_d.t WHERE d = '-infinity'::float8 ORDER BY id;
+----
+id
+1
+
+query
+SELECT id FROM pgd_${__DATABASE__}.s${__DATABASE__}_d.t WHERE d > '-infinity'::float8 ORDER BY id;
+----
+id
+2
+3
+4
+5
+6
+7
+
+query
+SELECT id FROM pgd_${__DATABASE__}.s${__DATABASE__}_d.t WHERE d < 'infinity'::float8 ORDER BY id;
+----
+id
+1
+2
+4
+6
+7
+
+query
+SELECT id FROM pgd_${__DATABASE__}.s${__DATABASE__}_d.t WHERE d IN ('-infinity'::float8, 0) ORDER BY id;
+----
+id
+1
+2
+4
+
+query
+SELECT id FROM pgd_${__DATABASE__}.s${__DATABASE__}_d.t WHERE d = '-0'::float8 ORDER BY id;
+----
+id
+2
+4
+
+query
+SELECT id FROM pgd_${__DATABASE__}.s${__DATABASE__}_d.t WHERE d = 'infinity'::float8 ORDER BY id;
+----
+id
+3
+
+query
+SELECT id FROM pgd_${__DATABASE__}.s${__DATABASE__}_d.t WHERE d = 'NaN'::float8 ORDER BY id;
+----
+id
+5
+
+statement ok
+CALL postgres_execute('pgd_${__DATABASE__}', 'DROP SCHEMA s${__DATABASE__}_d CASCADE');
+
+statement ok
+DETACH pgd_${__DATABASE__};

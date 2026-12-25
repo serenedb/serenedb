@@ -725,6 +725,13 @@ a	b
 
 
 query
+SELECT quote_ident('') AS empty, quote_ident('1') AS digit, quote_ident('_') AS underscore;
+----
+empty	digit	underscore
+""	"1"	_
+
+
+query
 SELECT quote_ident('normal_ident');
 ----
 quote_ident
@@ -808,6 +815,26 @@ SELECT format('%2$s %1$s', 'one', 'two');
 ----
 format
 two one
+
+
+query
+SELECT format('Testing %3$s, %2$s, %s', 'one', 'two', 'three');
+----
+format
+Testing three, two, three
+
+
+query
+SELECT format('%2$s %s %1$s %s', 'one', 'two', 'three');
+----
+format
+two three one two
+
+
+statement error
+SELECT format('%0$s', 'one');
+----
+db error: ERROR: format specifies argument 0, but arguments are numbered from 1
 
 
 query
@@ -901,23 +928,104 @@ format
 100% done
 
 
-# PostgreSQL format() does not support '*' for dynamic width (unlike C printf).
-# '*' is treated as an unknown type specifier and produces an error.
-
-onlyif serenedb
-statement error
+statement error (too few arguments for format\(\)|invalid input syntax for type integer)
 SELECT format('%*s', 'foo');
-----
-db error: ERROR: unrecognized format() type specifier "*"
 
 
-onlyif serenedb
-statement error
-SELECT format('%*s', 5, 'foo');
-
-
-onlyif serenedb
 statement error
 SELECT format('hello %q world', 'x');
 ----
 db error: ERROR: unrecognized format() type specifier "q"
+HINT: For a single "%" use "%%".
+
+
+query
+SELECT E'dat\U00000061' AS data, E'\u00e9' AS e_acute, E'\uD83D\uDE00' AS pair, E'\U0001F600' AS long_form,
+       E'\uD83D\U0000DE00' AS mixed_pair;
+----
+data	e_acute	pair	long_form	mixed_pair
+data	é	😀	😀	😀
+
+
+# an octal escape takes up to three digits and a hexadecimal one up to two
+query
+SELECT E'\1\2\3\4\5\6\7'::bytea AS one_digit, E'\18\29\3g\4 \5-'::bytea AS then_text, E'\x4g\xg'::bytea AS hexadecimal;
+----
+one_digit	then_text	hexadecimal
+\\x01020304050607	\\x0138023903670420052d	\\x04677867
+
+
+statement error invalid Unicode escape
+SELECT E'\u00e';
+
+
+statement error invalid Unicode escape
+SELECT E'\u00zz';
+
+
+statement error invalid Unicode surrogate pair
+SELECT E'\uD83D';
+
+
+statement error invalid Unicode surrogate pair
+SELECT E'\uD83Dxyz';
+
+
+statement error invalid Unicode surrogate pair
+SELECT E'\uD83D\x41';
+
+
+statement error invalid Unicode surrogate pair
+SELECT E'\uD83D\u0041';
+
+
+statement error invalid Unicode surrogate pair
+SELECT E'\uD83D\uE000';
+
+
+statement error invalid Unicode surrogate pair
+SELECT E'\uDE00';
+
+
+statement error invalid Unicode escape value
+SELECT E'\U00110000';
+
+
+statement error invalid Unicode escape value
+SELECT E'\u0000';
+
+
+# length, left and right count the characters of a short non-ASCII string
+
+query
+SELECT s, length(s) AS chars, octet_length(s) AS bytes, left(s, -1) AS but_last, right(s, 2) AS last_two, right(s, -1) AS but_first
+FROM (VALUES (1, 'hello'), (2, 'hé'), (3, 'héllo'), (4, '日本'), (5, 'héllo wörl'), (6, 'héllo wörld')) t(i, s)
+ORDER BY i;
+----
+s	chars	bytes	but_last	last_two	but_first
+hello	5	5	hell	lo	ello
+hé	2	3	h	hé	é
+héllo	5	6	héll	lo	éllo
+日本	2	6	日	日本	本
+héllo wörl	10	12	héllo wör	rl	éllo wörl
+héllo wörld	11	13	héllo wörl	ld	éllo wörld
+
+
+query
+SELECT i FROM (VALUES (1, 'hello'), (2, 'hé'), (3, 'héllo'), (4, 'héllo wörld')) t(i, s)
+WHERE left(s, 2) = 'hé' ORDER BY i;
+----
+i
+2
+3
+4
+
+
+query
+SELECT i FROM (VALUES (1, 'hello'), (2, 'hé'), (3, 'héllo'), (4, 'héllo wörld')) t(i, s)
+WHERE substring(s, 1, 2) = 'hé' ORDER BY i;
+----
+i
+2
+3
+4

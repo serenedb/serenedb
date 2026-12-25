@@ -51,6 +51,7 @@
 #include <iresearch/utils/type_limits.hpp>
 
 #include "filter_test_case_base.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "tests_shared.hpp"
 
 namespace {
@@ -163,23 +164,6 @@ struct CompoundSort final : irs::ScorerBase<CompoundSort, void> {
   mutable size_t current = 0;
 };
 
-struct SegmentReaderMock final : irs::SubReader {
-  explicit SegmentReaderMock(uint64_t docs_count) noexcept {
-    _meta.docs_count = docs_count;
-    _meta.live_docs_count = docs_count;
-  }
-  uint64_t CountMappedMemory() const final { return 0; }
-  const irs::SegmentInfo& Meta() const final { return _meta; }
-  const irs::DocumentMask* docs_mask() const final { return nullptr; }
-  irs::lead::Node::ptr docs_iterator() const final { return {}; }
-  std::span<const irs::TermReader* const> fields(irs::field_id) const final {
-    return {};
-  }
-  std::span<const irs::field_id> field_ids() const final { return {}; }
-  irs::NormReader::ptr norms(irs::field_id) const final { return nullptr; }
-  irs::SegmentInfo _meta;
-};
-
 class DocList {
  public:
   using DocidsT = std::vector<irs::doc_id_t>;
@@ -190,7 +174,7 @@ class DocList {
 
   irs::doc_id_t Next() noexcept {
     if (_next == _docs.size()) {
-      return _doc = irs::doc_limits::eof();
+      return _doc = irs::doc_limits::kEOF;
     }
     return _doc = _docs[_next++];
   }
@@ -228,7 +212,7 @@ class DocList {
  private:
   DocidsT _docs;
   size_t _next = 0;
-  irs::doc_id_t _doc = irs::doc_limits::invalid();
+  irs::doc_id_t _doc = irs::doc_limits::kInvalid;
 };
 
 struct NoAttrs : irs::AttributeProvider {
@@ -251,7 +235,7 @@ class LeadDocs : public irs::lead::Node {
 
 class LeadScored : public irs::lead::Node {
  public:
-  LeadScored(DocList::DocidsT docs, const irs::SubReader& segment,
+  LeadScored(DocList::DocidsT docs, const irs::SegmentView& segment,
              const irs::detail::ScoredCtx& ctx, irs::score_t boost,
              const irs::byte_type* stats) noexcept
     : _list{std::move(docs)},
@@ -280,7 +264,7 @@ class LeadScored : public irs::lead::Node {
  private:
   DocList _list;
   NoAttrs _attrs;
-  const irs::SubReader& _segment;
+  const irs::SegmentView& _segment;
   irs::detail::ScoredCtx _ctx;
   irs::score_t _boost;
   const irs::byte_type* _stats;
@@ -298,7 +282,7 @@ class ProbeDocs : public irs::probe::Node {
 
 class ProbeScored : public irs::probe::Node {
  public:
-  ProbeScored(DocList::DocidsT docs, const irs::SubReader& segment,
+  ProbeScored(DocList::DocidsT docs, const irs::SegmentView& segment,
               const irs::detail::ScoredCtx& ctx, irs::score_t boost,
               const irs::byte_type* stats) noexcept
     : _list{std::move(docs)},
@@ -325,7 +309,7 @@ class ProbeScored : public irs::probe::Node {
  private:
   DocList _list;
   NoAttrs _attrs;
-  const irs::SubReader& _segment;
+  const irs::SegmentView& _segment;
   irs::detail::ScoredCtx _ctx;
   irs::score_t _boost;
   const irs::byte_type* _stats;
@@ -362,7 +346,7 @@ class FillDocs : public irs::fill::Node {
 
 class FillScored : public irs::fill::Node {
  public:
-  FillScored(DocList::DocidsT docs, const irs::SubReader& segment,
+  FillScored(DocList::DocidsT docs, const irs::SegmentView& segment,
              const irs::detail::ScoredCtx& ctx, irs::score_t boost,
              const irs::byte_type* stats, irs::ScoreMergeType merge) noexcept
     : _list{std::move(docs)},
@@ -386,7 +370,7 @@ class FillScored : public irs::fill::Node {
       .boost = _boost,
     });
     const auto value = score.Score();
-    irs::ResolveMergeType(_merge, [&]<irs::ScoreMergeType Merge> {
+    irs::Resolve(_merge, [&]<irs::ScoreMergeType Merge> {
       for (size_t w = 0; w != words; ++w) {
         auto word = _own[w];
         mask[w] |= word;
@@ -406,7 +390,7 @@ class FillScored : public irs::fill::Node {
   irs::detail::Scratch _own{};
   DocList _list;
   NoAttrs _attrs;
-  const irs::SubReader& _segment;
+  const irs::SegmentView& _segment;
   irs::detail::ScoredCtx _ctx;
   irs::score_t _boost;
   const irs::byte_type* _stats;
@@ -441,7 +425,7 @@ class DocsRoot : public irs::docs::Root {
 
 class ScoredRoot : public irs::hits::Root {
  public:
-  ScoredRoot(DocList::DocidsT docs, const irs::SubReader& segment,
+  ScoredRoot(DocList::DocidsT docs, const irs::SegmentView& segment,
              const irs::hits::Context& ctx, irs::score_t boost,
              const irs::byte_type* stats) noexcept
     : _list{std::move(docs)},
@@ -472,7 +456,7 @@ class ScoredRoot : public irs::hits::Root {
  private:
   DocList _list;
   NoAttrs _attrs;
-  const irs::SubReader& _segment;
+  const irs::SegmentView& _segment;
   irs::hits::Context _ctx;
   irs::score_t _boost;
   const irs::byte_type* _stats;
@@ -480,11 +464,11 @@ class ScoredRoot : public irs::hits::Root {
 
 struct Boosted : public irs::FilterWithType<Boosted> {
   struct Prepared : irs::QueryBuilder {
-    Prepared(const irs::SubReader& segment, DocList::DocidsT docs,
+    Prepared(const irs::SegmentView& segment, DocList::DocidsT docs,
              irs::score_t boost)
       : QueryBuilder{segment,
                      static_cast<uint32_t>(
-                       std::min<uint64_t>(docs.size(), segment.docs_count())),
+                       std::min<uint64_t>(docs.size(), segment.Docs())),
                      irs::QueryKind::Other},
         docs{std::move(docs)},
         _boost{boost} {}
@@ -495,18 +479,18 @@ struct Boosted : public irs::FilterWithType<Boosted> {
 
     irs::count::Root::ptr PlanCount(const irs::count::Context&) const final {
       Boosted::gExecuteCount++;
-      return irs::memory::make_managed<CountRoot>(docs.size());
+      return std::make_unique<CountRoot>(docs.size());
     }
 
     irs::docs::Root::ptr PlanDocs(const irs::docs::Context&) const final {
       Boosted::gExecuteCount++;
-      return irs::memory::make_managed<DocsRoot>(docs);
+      return std::make_unique<DocsRoot>(docs);
     }
 
     irs::hits::Root::ptr PlanScored(const irs::hits::Context& ctx) const final {
       Boosted::gExecuteCount++;
-      return irs::memory::make_managed<ScoredRoot>(docs, Segment(), ctx, _boost,
-                                                   Stats().stats);
+      return std::make_unique<ScoredRoot>(docs, Segment(), ctx, _boost,
+                                          Stats().stats);
     }
 
     irs::top::Root::ptr PlanTop(const irs::top::Context&) const final {
@@ -517,30 +501,30 @@ struct Boosted : public irs::FilterWithType<Boosted> {
       const irs::detail::ScoredCtx& ctx) const final {
       Boosted::gExecuteCount++;
       if (!Scores()) {
-        return irs::memory::make_managed<LeadDocs>(docs);
+        return std::make_unique<LeadDocs>(docs);
       }
-      return irs::memory::make_managed<LeadScored>(docs, Segment(), ctx, _boost,
-                                                   Stats().stats);
+      return std::make_unique<LeadScored>(docs, Segment(), ctx, _boost,
+                                          Stats().stats);
     }
 
     irs::probe::Node::ptr PlanProbe(const irs::detail::ScoredCtx& ctx,
                                     uint64_t) const final {
       Boosted::gExecuteCount++;
       if (!Scores()) {
-        return irs::memory::make_managed<ProbeDocs>(docs);
+        return std::make_unique<ProbeDocs>(docs);
       }
-      return irs::memory::make_managed<ProbeScored>(docs, Segment(), ctx,
-                                                    _boost, Stats().stats);
+      return std::make_unique<ProbeScored>(docs, Segment(), ctx, _boost,
+                                           Stats().stats);
     }
 
     irs::fill::Node::ptr PlanFill(const irs::detail::ScoredCtx& ctx,
                                   irs::ScoreMergeType merge) const final {
       Boosted::gExecuteCount++;
       if (!Scores()) {
-        return irs::memory::make_managed<FillDocs>(docs);
+        return std::make_unique<FillDocs>(docs);
       }
-      return irs::memory::make_managed<FillScored>(docs, Segment(), ctx, _boost,
-                                                   Stats().stats, merge);
+      return std::make_unique<FillScored>(docs, Segment(), ctx, _boost,
+                                          Stats().stats, merge);
     }
 
     DocList::DocidsT docs;
@@ -550,9 +534,10 @@ struct Boosted : public irs::FilterWithType<Boosted> {
   };
 
   irs::QueryBuilder::ptr PrepareSegment(
-    const irs::SubReader& segment, const irs::PrepareContext& ctx) const final {
-    auto query = irs::memory::make_managed<Boosted::Prepared>(
-      segment, docs, ctx.boost * GetBoost());
+    const irs::SegmentView& segment,
+    const irs::PrepareContext& ctx) const final {
+    auto query = std::make_unique<Boosted::Prepared>(segment, docs,
+                                                     ctx.boost * GetBoost());
     query->SetStats(ctx.Record());
     return query;
   }
@@ -580,7 +565,8 @@ struct SeekDoc {
 
 struct Unestimated : public irs::FilterWithType<Unestimated> {
   struct Prepared : public irs::QueryBuilder {
-    explicit Prepared(const irs::SubReader& segment) : QueryBuilder{segment} {}
+    explicit Prepared(const irs::SegmentView& segment)
+      : QueryBuilder{segment} {}
 
     void Visit(irs::PreparedStateVisitor&, irs::score_t) const final {}
 
@@ -601,34 +587,33 @@ struct Unestimated : public irs::FilterWithType<Unestimated> {
     irs::lead::Node::ptr PlanLead(
       const irs::detail::ScoredCtx& ctx) const final {
       if (!Scores()) {
-        return irs::memory::make_managed<LeadDocs>(DocList::DocidsT{});
+        return std::make_unique<LeadDocs>(DocList::DocidsT{});
       }
-      return irs::memory::make_managed<LeadScored>(
-        DocList::DocidsT{}, Segment(), ctx, irs::kNoBoost, Stats().stats);
+      return std::make_unique<LeadScored>(DocList::DocidsT{}, Segment(), ctx,
+                                          irs::kNoBoost, Stats().stats);
     }
     irs::probe::Node::ptr PlanProbe(const irs::detail::ScoredCtx& ctx,
                                     uint64_t) const final {
       if (!Scores()) {
-        return irs::memory::make_managed<ProbeDocs>(DocList::DocidsT{});
+        return std::make_unique<ProbeDocs>(DocList::DocidsT{});
       }
-      return irs::memory::make_managed<ProbeScored>(
-        DocList::DocidsT{}, Segment(), ctx, irs::kNoBoost, Stats().stats);
+      return std::make_unique<ProbeScored>(DocList::DocidsT{}, Segment(), ctx,
+                                           irs::kNoBoost, Stats().stats);
     }
     irs::fill::Node::ptr PlanFill(const irs::detail::ScoredCtx& ctx,
                                   irs::ScoreMergeType merge) const final {
       if (!Scores()) {
-        return irs::memory::make_managed<FillDocs>(DocList::DocidsT{});
+        return std::make_unique<FillDocs>(DocList::DocidsT{});
       }
-      return irs::memory::make_managed<FillScored>(
-        DocList::DocidsT{}, Segment(), ctx, irs::kNoBoost, Stats().stats,
-        merge);
+      return std::make_unique<FillScored>(DocList::DocidsT{}, Segment(), ctx,
+                                          irs::kNoBoost, Stats().stats, merge);
     }
   };
 
   irs::QueryBuilder::ptr PrepareSegment(
-    const irs::SubReader& segment,
+    const irs::SegmentView& segment,
     const irs::PrepareContext& /*ctx*/) const final {
-    return irs::memory::make_managed<Unestimated::Prepared>(segment);
+    return std::make_unique<Unestimated::Prepared>(segment);
   }
 
   bool equals(const irs::Filter& rhs) const noexcept final {
@@ -638,11 +623,11 @@ struct Unestimated : public irs::FilterWithType<Unestimated> {
 
 struct Estimated : public irs::FilterWithType<Estimated> {
   struct Prepared : public irs::QueryBuilder {
-    Prepared(const irs::SubReader& segment, uint32_t est, uint32_t est_min,
+    Prepared(const irs::SegmentView& segment, uint32_t est, uint32_t est_min,
              bool* evaluated)
       : QueryBuilder{
           segment,
-          static_cast<uint32_t>(std::min<uint64_t>(est, segment.docs_count())),
+          static_cast<uint32_t>(std::min<uint64_t>(est, segment.Docs())),
           irs::QueryKind::Other} {
       _estimate_min = std::min(est_min, _estimate_max);
       *evaluated = true;
@@ -667,35 +652,34 @@ struct Estimated : public irs::FilterWithType<Estimated> {
     irs::lead::Node::ptr PlanLead(
       const irs::detail::ScoredCtx& ctx) const final {
       if (!Scores()) {
-        return irs::memory::make_managed<LeadDocs>(DocList::DocidsT{});
+        return std::make_unique<LeadDocs>(DocList::DocidsT{});
       }
-      return irs::memory::make_managed<LeadScored>(
-        DocList::DocidsT{}, Segment(), ctx, irs::kNoBoost, Stats().stats);
+      return std::make_unique<LeadScored>(DocList::DocidsT{}, Segment(), ctx,
+                                          irs::kNoBoost, Stats().stats);
     }
     irs::probe::Node::ptr PlanProbe(const irs::detail::ScoredCtx& ctx,
                                     uint64_t) const final {
       if (!Scores()) {
-        return irs::memory::make_managed<ProbeDocs>(DocList::DocidsT{});
+        return std::make_unique<ProbeDocs>(DocList::DocidsT{});
       }
-      return irs::memory::make_managed<ProbeScored>(
-        DocList::DocidsT{}, Segment(), ctx, irs::kNoBoost, Stats().stats);
+      return std::make_unique<ProbeScored>(DocList::DocidsT{}, Segment(), ctx,
+                                           irs::kNoBoost, Stats().stats);
     }
     irs::fill::Node::ptr PlanFill(const irs::detail::ScoredCtx& ctx,
                                   irs::ScoreMergeType merge) const final {
       if (!Scores()) {
-        return irs::memory::make_managed<FillDocs>(DocList::DocidsT{});
+        return std::make_unique<FillDocs>(DocList::DocidsT{});
       }
-      return irs::memory::make_managed<FillScored>(
-        DocList::DocidsT{}, Segment(), ctx, irs::kNoBoost, Stats().stats,
-        merge);
+      return std::make_unique<FillScored>(DocList::DocidsT{}, Segment(), ctx,
+                                          irs::kNoBoost, Stats().stats, merge);
     }
   };
 
   irs::QueryBuilder::ptr PrepareSegment(
-    const irs::SubReader& segment,
+    const irs::SegmentView& segment,
     const irs::PrepareContext& /*ctx*/) const final {
-    return irs::memory::make_managed<Estimated::Prepared>(segment, est, est_min,
-                                                          &evaluated);
+    return std::make_unique<Estimated::Prepared>(segment, est, est_min,
+                                                 &evaluated);
   }
 
   bool equals(const irs::Filter& rhs) const noexcept final {
@@ -779,7 +763,7 @@ TEST(boolean_query_boost, hierarchy) {
     const irs::score_t value = 5;
 
     tests::sort::Boost sort;
-    detail::SegmentReaderMock segment{8};
+    tests::EmptySegment segment{8};
 
     irs::BooleanFilter root;
     root.SetBoost(value);
@@ -833,7 +817,7 @@ TEST(boolean_query_boost, hierarchy) {
     const irs::score_t value = 5;
 
     tests::sort::Boost sort;
-    detail::SegmentReaderMock segment{8};
+    tests::EmptySegment segment{8};
 
     irs::BooleanFilter root;
     root.SetBoost(value);
@@ -899,7 +883,7 @@ TEST(boolean_query_boost, hierarchy) {
     const irs::score_t value = 5;
 
     tests::sort::Boost sort;
-    detail::SegmentReaderMock segment{8};
+    tests::EmptySegment segment{8};
 
     irs::BooleanFilter root;
     root.SetBoost(value);
@@ -962,7 +946,7 @@ TEST(boolean_query_boost, and_filter) {
     const irs::score_t value = 5;
 
     tests::sort::Boost sort;
-    detail::SegmentReaderMock segment{8};
+    tests::EmptySegment segment{8};
 
     irs::BooleanFilter root;
     AddDocs(root, irs::Occur::Must, {1}, value);
@@ -987,7 +971,7 @@ TEST(boolean_query_boost, and_filter) {
     const irs::score_t value = 5;
 
     tests::sort::Boost sort;
-    detail::SegmentReaderMock segment{8};
+    tests::EmptySegment segment{8};
 
     irs::BooleanFilter root;
     AddDocs(root, irs::Occur::Must, {1}, value);
@@ -1013,7 +997,7 @@ TEST(boolean_query_boost, and_filter) {
     const irs::score_t value = 5;
 
     tests::sort::Boost sort;
-    detail::SegmentReaderMock segment{8};
+    tests::EmptySegment segment{8};
 
     irs::BooleanFilter root;
     AddDocs(root, irs::Occur::Must, {1}, value);
@@ -1042,7 +1026,7 @@ TEST(boolean_query_boost, and_filter) {
     const irs::score_t value = 5;
 
     tests::sort::Boost sort;
-    detail::SegmentReaderMock segment{8};
+    tests::EmptySegment segment{8};
 
     irs::BooleanFilter root;
     root.SetBoost(value);
@@ -1071,7 +1055,7 @@ TEST(boolean_query_boost, and_filter) {
     const irs::score_t value = 5;
 
     tests::sort::Boost sort;
-    detail::SegmentReaderMock segment{8};
+    tests::EmptySegment segment{8};
 
     irs::BooleanFilter root;
     AddDocs(root, irs::Occur::Must, {1}, value);
@@ -1097,7 +1081,7 @@ TEST(boolean_query_boost, and_filter) {
   // unboosted root & several unboosted subqueries
   {
     tests::sort::Boost sort;
-    detail::SegmentReaderMock segment{8};
+    tests::EmptySegment segment{8};
 
     irs::BooleanFilter root;
     AddDocs(root, irs::Occur::Must, {1}, 0.f);
@@ -1126,7 +1110,7 @@ TEST(boolean_query_boost, or_filter) {
     const irs::score_t value = 5;
 
     tests::sort::Boost sort;
-    detail::SegmentReaderMock segment{8};
+    tests::EmptySegment segment{8};
 
     irs::BooleanFilter root;
     AddDocs(root, irs::Occur::Should, {1}, value);
@@ -1152,7 +1136,7 @@ TEST(boolean_query_boost, or_filter) {
     const irs::score_t value = 5;
 
     tests::sort::Boost sort;
-    detail::SegmentReaderMock segment{8};
+    tests::EmptySegment segment{8};
 
     irs::BooleanFilter root;
     root.SetBoost(value);
@@ -1179,7 +1163,7 @@ TEST(boolean_query_boost, or_filter) {
     const irs::score_t value = 5;
 
     tests::sort::Boost sort;
-    detail::SegmentReaderMock segment{8};
+    tests::EmptySegment segment{8};
 
     irs::BooleanFilter root;
     root.SetBoost(value);
@@ -1215,7 +1199,7 @@ TEST(boolean_query_boost, or_filter) {
   // unboosted root & several unboosted subqueries
   {
     tests::sort::Boost sort;
-    detail::SegmentReaderMock segment{8};
+    tests::EmptySegment segment{8};
 
     irs::BooleanFilter root;
     AddDocs(root, irs::Occur::Should, {1}, 0.f);
@@ -1237,8 +1221,6 @@ TEST(boolean_query_boost, or_filter) {
 }
 
 TEST(boolean_query_estimation, or_filter) {
-  MaxMemoryCounter counter;
-
   // estimated subqueries
   {
     irs::BooleanFilter root;
@@ -1255,8 +1237,8 @@ TEST(boolean_query_estimation, or_filter) {
     add(100);
     AsDisjunction(root);
 
-    detail::SegmentReaderMock segment_reader{1000};
-    tests::PreparedFilter prep{root, segment_reader, nullptr, counter};
+    tests::EmptySegment segment_reader{1000};
+    tests::PreparedFilter prep{root, segment_reader};
 
     for (auto* est_query : estimated) {
       ASSERT_TRUE(est_query->evaluated);
@@ -1264,9 +1246,6 @@ TEST(boolean_query_estimation, or_filter) {
 
     ASSERT_EQ(531, prep.Estimate(0));
   }
-  EXPECT_EQ(counter.current, 0);
-  EXPECT_GT(counter.max, 0);
-  counter.Reset();
 
   // unestimated subqueries
   {
@@ -1277,7 +1256,7 @@ TEST(boolean_query_estimation, or_filter) {
     AddChild<detail::Unestimated>(root, irs::Occur::Should);
     AsDisjunction(root);
 
-    detail::SegmentReaderMock segment_reader{1000};
+    tests::EmptySegment segment_reader{1000};
     tests::PreparedFilter prep{root, segment_reader};
     ASSERT_EQ(1000, prep.Estimate(0));
   }
@@ -1301,7 +1280,7 @@ TEST(boolean_query_estimation, or_filter) {
     AddChild<detail::Unestimated>(root, irs::Occur::Should);
     AsDisjunction(root);
 
-    detail::SegmentReaderMock segment_reader{1000};
+    tests::EmptySegment segment_reader{1000};
     tests::PreparedFilter prep{root, segment_reader};
 
     for (auto* est_query : estimated) {
@@ -1350,7 +1329,7 @@ TEST(boolean_query_estimation, or_filter) {
 
     auto optimized = tests::Optimized(std::move(root), sort);
 
-    detail::SegmentReaderMock segment_reader{1000};
+    tests::EmptySegment segment_reader{1000};
     tests::PreparedFilter prep{*optimized, segment_reader, sort};
 
     ASSERT_EQ(1000, prep.Estimate(0));
@@ -1384,7 +1363,7 @@ TEST(boolean_query_estimation, and_filter) {
     add(1);
     add(100);
 
-    detail::SegmentReaderMock segment_reader{1000};
+    tests::EmptySegment segment_reader{1000};
     tests::PreparedFilter prep{root, segment_reader};
 
     for (auto* est_query : estimated) {
@@ -1402,7 +1381,7 @@ TEST(boolean_query_estimation, and_filter) {
     AddChild<detail::Unestimated>(root, irs::Occur::Must);
     AddChild<detail::Unestimated>(root, irs::Occur::Must);
 
-    detail::SegmentReaderMock segment_reader{1000};
+    tests::EmptySegment segment_reader{1000};
     tests::PreparedFilter prep{root, segment_reader};
 
     ASSERT_EQ(1000, prep.Estimate(0));
@@ -1426,7 +1405,7 @@ TEST(boolean_query_estimation, and_filter) {
     add(100);
     AddChild<detail::Unestimated>(root, irs::Occur::Must);
 
-    detail::SegmentReaderMock segment_reader{1000};
+    tests::EmptySegment segment_reader{1000};
     tests::PreparedFilter prep{root, segment_reader};
 
     for (auto* est_query : estimated) {
@@ -1457,7 +1436,7 @@ TEST(boolean_query_estimation, and_filter) {
     AddChild<detail::Estimated>(root, irs::Occur::MustNot).est = 0;
     AddChild<detail::Unestimated>(root, irs::Occur::Must);
 
-    detail::SegmentReaderMock segment_reader{1000};
+    tests::EmptySegment segment_reader{1000};
     auto optimized = tests::Optimized(std::move(root));
     tests::PreparedFilter prep{*optimized, segment_reader};
 
@@ -1477,7 +1456,7 @@ TEST(boolean_query_estimation, and_filter) {
 }
 
 TEST(boolean_query_estimation, bounds_and_matches) {
-  detail::SegmentReaderMock segment_reader{1000};
+  tests::EmptySegment segment_reader{1000};
   const auto add = [](irs::BooleanFilter& root, irs::Occur occur,
                       uint32_t est) {
     auto& node = AddChild<detail::Estimated>(root, occur);
@@ -1552,7 +1531,7 @@ TEST(boolean_query_estimation, bounds_and_matches) {
 }
 
 TEST(boolean_disjunction, next) {
-  detail::SegmentReaderMock segment{2048};
+  tests::EmptySegment segment{2048};
 
   const std::vector<std::vector<std::vector<irs::doc_id_t>>> cases{
     {{1, 2, 5, 7, 9, 11, 45}, {1, 5, 6, 12, 29}},
@@ -1579,20 +1558,20 @@ TEST(boolean_disjunction, next) {
 }
 
 TEST(boolean_disjunction, seek) {
-  detail::SegmentReaderMock segment{2048};
+  tests::EmptySegment segment{2048};
 
   {
     const std::vector<std::vector<irs::doc_id_t>> docs{{1, 2, 5, 7, 9, 11, 45},
                                                        {1, 5, 6, 12, 29}};
     const std::vector<detail::SeekDoc> expected{
-      {irs::doc_limits::invalid(), irs::doc_limits::invalid()},
+      {irs::doc_limits::kInvalid, irs::doc_limits::kInvalid},
       {1, 1},
       {2, 2},
       {5, 5},
       {8, 9},
       {13, 29},
       {45, 45},
-      {57, irs::doc_limits::eof()}};
+      {57, irs::doc_limits::kEOF}};
 
     auto root = MakeBucket(docs, irs::Occur::Should);
     AsDisjunction(root);
@@ -1610,10 +1589,10 @@ TEST(boolean_disjunction, seek) {
     const std::vector<std::vector<irs::doc_id_t>> docs{{1, 2, 5, 7, 9, 11, 45},
                                                        {1, 5, 6, 12, 29}};
     const std::vector<detail::SeekDoc> expected{
-      {irs::doc_limits::invalid(), irs::doc_limits::invalid()},
-      {100000, irs::doc_limits::eof()},
-      {9, irs::doc_limits::eof()},
-      {12, irs::doc_limits::eof()}};
+      {irs::doc_limits::kInvalid, irs::doc_limits::kInvalid},
+      {100000, irs::doc_limits::kEOF},
+      {9, irs::doc_limits::kEOF},
+      {12, irs::doc_limits::kEOF}};
 
     auto root = MakeBucket(docs, irs::Occur::Should);
     AsDisjunction(root);
@@ -1631,9 +1610,9 @@ TEST(boolean_disjunction, seek) {
   {
     const std::vector<std::vector<irs::doc_id_t>> docs{{}, {}};
     const std::vector<detail::SeekDoc> expected{
-      {irs::doc_limits::invalid(), irs::doc_limits::invalid()},
-      {6, irs::doc_limits::eof()},
-      {irs::doc_limits::invalid(), irs::doc_limits::eof()}};
+      {irs::doc_limits::kInvalid, irs::doc_limits::kInvalid},
+      {6, irs::doc_limits::kEOF},
+      {irs::doc_limits::kInvalid, irs::doc_limits::kEOF}};
 
     auto root = MakeBucket(docs, irs::Occur::Should);
     AsDisjunction(root);
@@ -1649,7 +1628,7 @@ TEST(boolean_disjunction, seek) {
 }
 
 TEST(boolean_disjunction, seek_next) {
-  detail::SegmentReaderMock segment{2048};
+  tests::EmptySegment segment{2048};
 
   const std::vector<std::vector<irs::doc_id_t>> docs{
     {1, 2, 5, 7, 9, 11, 45}, {1, 5, 6, 12, 29}, {1, 5, 6, 12, 29}};
@@ -1675,7 +1654,7 @@ TEST(boolean_disjunction, scored) {
   const irs::score_t value = 5;
 
   tests::sort::Boost sort;
-  detail::SegmentReaderMock segment{2048};
+  tests::EmptySegment segment{2048};
 
   irs::BooleanFilter root;
   AddDocs(root, irs::Occur::Should, {1, 2, 5, 7, 9, 11, 45}, value);
@@ -1700,7 +1679,7 @@ TEST(boolean_disjunction, scored) {
 }
 
 TEST(boolean_min_match, next) {
-  detail::SegmentReaderMock segment{2048};
+  tests::EmptySegment segment{2048};
 
   const std::vector<std::vector<irs::doc_id_t>> docs{
     {1, 2, 5, 7, 9, 11, 45},
@@ -1721,19 +1700,19 @@ TEST(boolean_min_match, next) {
 }
 
 TEST(boolean_min_match, seek) {
-  detail::SegmentReaderMock segment{2048};
+  tests::EmptySegment segment{2048};
 
   const std::vector<std::vector<irs::doc_id_t>> docs{
     {1, 2, 5, 7, 9, 11, 45}, {1, 5, 6, 12, 29}, {1, 5, 6, 12, 29}};
 
   const std::vector<detail::SeekDoc> expected{
-    {irs::doc_limits::invalid(), irs::doc_limits::invalid()},
+    {irs::doc_limits::kInvalid, irs::doc_limits::kInvalid},
     {1, 1},
     {2, 5},
     {6, 6},
     {7, 12},
     {29, 29},
-    {30, irs::doc_limits::eof()}};
+    {30, irs::doc_limits::kEOF}};
 
   auto root = MakeBucket(docs, irs::Occur::Should);
   root.SetMinShouldMatch(2);
@@ -1748,7 +1727,7 @@ TEST(boolean_min_match, seek) {
 }
 
 TEST(boolean_min_match, threshold_above_clause_count) {
-  detail::SegmentReaderMock segment{2048};
+  tests::EmptySegment segment{2048};
 
   const std::vector<std::vector<irs::doc_id_t>> docs{{1, 2, 5}, {1, 5}};
 
@@ -1768,7 +1747,7 @@ TEST(boolean_min_match, threshold_above_clause_count) {
 }
 
 TEST(boolean_conjunction, next) {
-  detail::SegmentReaderMock segment{2048};
+  tests::EmptySegment segment{2048};
 
   const std::vector<std::vector<std::vector<irs::doc_id_t>>> cases{
     {{1, 5, 6},
@@ -1797,19 +1776,19 @@ TEST(boolean_conjunction, next) {
 }
 
 TEST(boolean_conjunction, seek) {
-  detail::SegmentReaderMock segment{2048};
+  tests::EmptySegment segment{2048};
 
   const std::vector<std::vector<irs::doc_id_t>> docs{
     {1, 2, 5, 7, 9, 11, 45}, {1, 5, 6, 12, 29, 45}, {1, 5, 6, 12, 29, 45}};
 
   const std::vector<detail::SeekDoc> expected{
-    {irs::doc_limits::invalid(), irs::doc_limits::invalid()},
+    {irs::doc_limits::kInvalid, irs::doc_limits::kInvalid},
     {1, 1},
     {2, 5},
     {5, 5},
     {6, 45},
     {45, 45},
-    {46, irs::doc_limits::eof()}};
+    {46, irs::doc_limits::kEOF}};
 
   auto root = MakeBucket(docs, irs::Occur::Must);
 
@@ -1823,7 +1802,7 @@ TEST(boolean_conjunction, seek) {
 }
 
 TEST(boolean_conjunction, seek_next) {
-  detail::SegmentReaderMock segment{2048};
+  tests::EmptySegment segment{2048};
 
   const std::vector<std::vector<irs::doc_id_t>> docs{{1, 2, 5, 7, 9, 11, 45},
                                                      {1, 5, 6, 9, 12, 29, 45}};
@@ -1844,7 +1823,7 @@ TEST(boolean_conjunction, scored) {
   const irs::score_t value = 5;
 
   tests::sort::Boost sort;
-  detail::SegmentReaderMock segment{2048};
+  tests::EmptySegment segment{2048};
 
   irs::BooleanFilter root;
   AddDocs(root, irs::Occur::Must, {1, 2, 5, 7}, value);
@@ -1868,7 +1847,7 @@ TEST(boolean_conjunction, scored) {
 
 TEST(boolean_conjunction, max_merge_is_the_same_in_lead_and_fill) {
   tests::sort::Boost sort;
-  detail::SegmentReaderMock segment{2048};
+  tests::EmptySegment segment{2048};
 
   const auto check = [&](
                        const irs::BooleanFilter& root,
@@ -1891,7 +1870,7 @@ TEST(boolean_conjunction, max_merge_is_the_same_in_lead_and_fill) {
     auto node = prep.Query(0)->PlanFill(
       {.scorer = &sort, .fetcher = &fill_fetcher}, irs::ScoreMergeType::Sum);
     ASSERT_TRUE(bool(node));
-    const auto min = irs::doc_limits::min();
+    const auto min = irs::doc_limits::kMin;
     std::vector<uint64_t> mask(irs::detail::kWindowWords);
     std::vector<irs::score_t> scores(irs::detail::kWindowDocs);
     node->Fill(min, min + irs::detail::kWindowDocs, mask.data(), scores.data());
@@ -1925,7 +1904,7 @@ TEST(boolean_conjunction, max_merge_is_the_same_in_lead_and_fill) {
 
 TEST(boolean_exclusion, optional_scores_are_the_same_in_lead_and_probe) {
   tests::sort::Boost sort;
-  detail::SegmentReaderMock segment{2048};
+  tests::EmptySegment segment{2048};
 
   irs::BooleanFilter root;
   AddDocs(root, irs::Occur::Must, {1, 5, 7, 9}, 2);
@@ -1952,7 +1931,7 @@ TEST(boolean_exclusion, optional_scores_are_the_same_in_lead_and_probe) {
     prep.Query(0)->PlanProbe({.scorer = &sort, .fetcher = &probe_fetcher}, 16);
   ASSERT_TRUE(bool(node));
   const auto probe_score = node->PrepareScore();
-  for (irs::doc_id_t doc = irs::doc_limits::min(); doc != 16; ++doc) {
+  for (irs::doc_id_t doc = irs::doc_limits::kMin; doc != 16; ++doc) {
     if (node->Probe(doc) != doc) {
       continue;
     }
@@ -1964,7 +1943,7 @@ TEST(boolean_exclusion, optional_scores_are_the_same_in_lead_and_probe) {
 }
 
 TEST(boolean_exclusion, next) {
-  detail::SegmentReaderMock segment{2048};
+  tests::EmptySegment segment{2048};
 
   struct Case {
     std::vector<irs::doc_id_t> included;
@@ -1995,7 +1974,7 @@ TEST(boolean_exclusion, next) {
 }
 
 TEST(boolean_exclusion, seek) {
-  detail::SegmentReaderMock segment{2048};
+  tests::EmptySegment segment{2048};
 
   // 2, 7, 9, 11, 45
   const std::vector<irs::doc_id_t> included{1, 2, 5, 7, 9, 11, 29, 45};
@@ -2003,14 +1982,14 @@ TEST(boolean_exclusion, seek) {
 
   {
     const std::vector<detail::SeekDoc> expected{
-      {irs::doc_limits::invalid(), irs::doc_limits::invalid()},
+      {irs::doc_limits::kInvalid, irs::doc_limits::kInvalid},
       {1, 2},
       {5, 7},
-      {irs::doc_limits::invalid(), 7},
+      {irs::doc_limits::kInvalid, 7},
       {9, 9},
       {45, 45},
       {43, 45},
-      {57, irs::doc_limits::eof()}};
+      {57, irs::doc_limits::kEOF}};
 
     irs::BooleanFilter root;
     AddDocs(root, irs::Occur::Must, included);
@@ -2027,13 +2006,13 @@ TEST(boolean_exclusion, seek) {
 
   {
     const std::vector<detail::SeekDoc> expected{
-      {irs::doc_limits::invalid(), irs::doc_limits::invalid()},
-      {100000, irs::doc_limits::eof()},
-      {9, irs::doc_limits::eof()},
-      {12, irs::doc_limits::eof()},
-      {13, irs::doc_limits::eof()},
-      {45, irs::doc_limits::eof()},
-      {57, irs::doc_limits::eof()}};
+      {irs::doc_limits::kInvalid, irs::doc_limits::kInvalid},
+      {100000, irs::doc_limits::kEOF},
+      {9, irs::doc_limits::kEOF},
+      {12, irs::doc_limits::kEOF},
+      {13, irs::doc_limits::kEOF},
+      {45, irs::doc_limits::kEOF},
+      {57, irs::doc_limits::kEOF}};
 
     irs::BooleanFilter root;
     AddDocs(root, irs::Occur::Must, included);
@@ -2050,12 +2029,12 @@ TEST(boolean_exclusion, seek) {
 
   {
     const std::vector<detail::SeekDoc> expected{
-      {irs::doc_limits::invalid(), irs::doc_limits::invalid()},
+      {irs::doc_limits::kInvalid, irs::doc_limits::kInvalid},
       {7, 7},
       {11, 11},
-      {irs::doc_limits::invalid(), 11},
+      {irs::doc_limits::kInvalid, 11},
       {45, 45},
-      {57, irs::doc_limits::eof()}};
+      {57, irs::doc_limits::kEOF}};
 
     irs::BooleanFilter root;
     AddDocs(root, irs::Occur::Must, included);
@@ -2361,9 +2340,9 @@ TEST(BooleanFilter_test, optimize_all_filters) {
 
     tests::sort::Boost sort{};
     tests::PreparedFilter prepared{*tests::Optimized(std::move(root), &sort),
-                                   irs::SubReader::empty(), &sort};
+                                   irs::SegmentView::Empty(), &sort};
     const irs::All all;
-    tests::PreparedFilter all_prepared{all, irs::SubReader::empty()};
+    tests::PreparedFilter all_prepared{all, irs::SegmentView::Empty()};
     ASSERT_EQ(typeid(all_prepared.Query(0)), typeid(prepared.Query(0)));
     ASSERT_EQ(5.f, prepared.Query(0)->Boost());
   }
@@ -2373,9 +2352,9 @@ TEST(BooleanFilter_test, optimize_all_filters) {
     AddChild<irs::All>(root, irs::Occur::Must).SetBoost(5.f);
 
     tests::PreparedFilter prepared{*tests::Optimized(std::move(root)),
-                                   irs::SubReader::empty()};
+                                   irs::SegmentView::Empty()};
     const irs::All all;
-    tests::PreparedFilter all_prepared{all, irs::SubReader::empty()};
+    tests::PreparedFilter all_prepared{all, irs::SegmentView::Empty()};
     ASSERT_EQ(typeid(all_prepared.Query(0)), typeid(prepared.Query(0)));
     ASSERT_EQ(irs::kNoBoost, prepared.Query(0)->Boost());
   }
@@ -2426,7 +2405,7 @@ TEST(BooleanFilter_test, optimize_all_filters) {
 
 TEST(BooleanFilter_test, not_boosted) {
   tests::sort::Boost sort;
-  detail::SegmentReaderMock segment{8};
+  tests::EmptySegment segment{8};
 
   irs::BooleanFilter root;
   AddDocs(root, irs::Occur::Must, {1}, 5.f);
@@ -2462,7 +2441,7 @@ TEST(BooleanFilter_test, optimize_all_unscored) {
   irs::Filter::ptr filter = std::move(root);
   irs::Optimize(filter);
 
-  detail::SegmentReaderMock segment{8};
+  tests::EmptySegment segment{8};
   tests::PreparedFilter prep{*filter, segment};
 
   prep.Execute(0);
@@ -2482,7 +2461,7 @@ TEST(BooleanFilter_test, optimize_all_scored) {
   AddChild<irs::Empty>(*root, irs::Occur::Should);
   AsDisjunction(*root);
   tests::sort::Boost sort{};
-  detail::SegmentReaderMock segment{8};
+  tests::EmptySegment segment{8};
   tests::PreparedFilter prep{*root, segment, &sort};
 
   irs::ColumnArgsFetcher fetcher;
@@ -2501,7 +2480,7 @@ TEST(BooleanFilter_test, optimize_only_all_boosted) {
 
   irs::Filter::ptr f = std::move(root);
   irs::Optimize(f, {.scored = true});
-  tests::PreparedFilter prep{*f, irs::SubReader::empty(), &sort};
+  tests::PreparedFilter prep{*f, irs::SegmentView::Empty(), &sort};
 
   irs::ColumnArgsFetcher fetcher;
   prep.ExecuteScored(0, fetcher);
@@ -2518,7 +2497,7 @@ TEST(BooleanFilter_test, optimize_only_all_boosted) {
 
 TEST(BooleanFilter_test, boosted_not) {
   tests::sort::Boost sort{};
-  detail::SegmentReaderMock segment{8};
+  tests::EmptySegment segment{8};
 
   auto root = std::make_unique<irs::BooleanFilter>();
   {
@@ -2733,6 +2712,20 @@ irs::ByPrefix& AddPrefix(irs::BooleanFilter& root, irs::Occur occur,
   return prefix;
 }
 
+irs::ByEditDistance& AddFuzzy(irs::BooleanFilter& root, irs::Occur occur,
+                              std::string_view term, uint8_t distance,
+                              bool starts_with, size_t max_terms) {
+  auto& fuzzy = AddChild<irs::ByEditDistance>(root, occur);
+  *fuzzy.mutable_field_id() = kFieldTestField;
+  auto& options = *fuzzy.mutable_options();
+  options.term = irs::bstring{irs::ViewCast<irs::byte_type>(term)};
+  options.max_distance = distance;
+  options.with_transpositions = true;
+  options.starts_with = starts_with;
+  options.max_terms = max_terms;
+  return fuzzy;
+}
+
 irs::bstring OnlyTerm(const irs::BooleanFilter& node) {
   std::vector<irs::bstring> found;
   for (const auto occur : {irs::Occur::Must, irs::Occur::Should}) {
@@ -2788,7 +2781,7 @@ TEST(CrossSubsume_test, excluded_prefixes_keep_the_wider) {
                                     .term);
 }
 
-TEST(CrossSubsume_test, required_prefix_drops_an_optional_term) {
+TEST(CrossSubsume_test, required_prefix_keeps_optional_terms) {
   auto root = std::make_unique<irs::BooleanFilter>();
   AddPrefix(*root, irs::Occur::Must, kFieldTestField, "ab");
   AddTerm(*root, irs::Occur::Should, kFieldTestField, "abc");
@@ -2799,8 +2792,9 @@ TEST(CrossSubsume_test, required_prefix_drops_an_optional_term) {
   irs::Optimize(filter, {});
 
   ASSERT_EQ(irs::Type<irs::BooleanFilter>::id(), filter->type());
-  EXPECT_EQ(irs::bstring{B("zzz")},
-            OnlyTerm(irs::utils::downCast<irs::BooleanFilter>(*filter)));
+  const auto& node = irs::utils::downCast<irs::BooleanFilter>(*filter);
+  EXPECT_EQ(2, node.Terms(irs::Occur::Should).size());
+  EXPECT_EQ(1, node.Filters(irs::Occur::Must).size());
 }
 
 TEST(AndSubsume_test, required_term_drops_a_wider_prefix) {
@@ -2977,6 +2971,399 @@ TEST(OrSubsume_test, equal_optional_prefixes_keep_one) {
   ASSERT_EQ(irs::Type<irs::ByPrefix>::id(), filter->type());
   EXPECT_EQ(irs::bstring{B("ab")},
             irs::utils::downCast<irs::ByPrefix>(*filter).options().term);
+}
+
+size_t OptionalFilters(irs::Filter::ptr& filter) {
+  if (filter->type() != irs::Type<irs::BooleanFilter>::id()) {
+    return 1;
+  }
+  return irs::utils::downCast<irs::BooleanFilter>(*filter)
+    .Filters(irs::Occur::Should)
+    .size();
+}
+
+TEST(OrSubsume_test, uncapped_fuzzy_prefix_drops_a_prefix_of_its_text) {
+  auto root = std::make_unique<irs::BooleanFilter>();
+  AddPrefix(*root, irs::Occur::Should, kFieldTestField, "runing");
+  AddFuzzy(*root, irs::Occur::Should, "runin", 1, true, 0);
+  root->SetMinShouldMatch(1);
+
+  irs::Filter::ptr filter = std::move(root);
+  irs::Optimize(filter, {});
+
+  ASSERT_EQ(irs::Type<irs::LevenshteinAutomatonFilter>::id(), filter->type());
+  EXPECT_TRUE(irs::utils::downCast<irs::LevenshteinAutomatonFilter>(*filter)
+                .options()
+                .starts_with);
+}
+
+TEST(OrSubsume_test, capped_fuzzy_prefix_keeps_the_prefix) {
+  auto root = std::make_unique<irs::BooleanFilter>();
+  AddPrefix(*root, irs::Occur::Should, kFieldTestField, "runing");
+  AddFuzzy(*root, irs::Occur::Should, "runin", 1, true, 50);
+  root->SetMinShouldMatch(1);
+
+  irs::Filter::ptr filter = std::move(root);
+  irs::Optimize(filter, {});
+
+  EXPECT_EQ(2, OptionalFilters(filter));
+}
+
+TEST(OrSubsume_test, fuzzy_prefix_keeps_a_wider_prefix) {
+  auto root = std::make_unique<irs::BooleanFilter>();
+  AddPrefix(*root, irs::Occur::Should, kFieldTestField, "run");
+  AddFuzzy(*root, irs::Occur::Should, "runin", 1, true, 0);
+  root->SetMinShouldMatch(1);
+
+  irs::Filter::ptr filter = std::move(root);
+  irs::Optimize(filter, {});
+
+  EXPECT_EQ(2, OptionalFilters(filter));
+}
+
+TEST(OrSubsume_test, whole_term_fuzzy_keeps_a_prefix) {
+  auto root = std::make_unique<irs::BooleanFilter>();
+  AddPrefix(*root, irs::Occur::Should, kFieldTestField, "runin");
+  AddFuzzy(*root, irs::Occur::Should, "runin", 1, false, 0);
+  root->SetMinShouldMatch(1);
+
+  irs::Filter::ptr filter = std::move(root);
+  irs::Optimize(filter, {});
+
+  EXPECT_EQ(2, OptionalFilters(filter));
+}
+
+TEST(OrSubsume_test, uncapped_fuzzy_prefix_drops_terms_at_distance_zero) {
+  auto root = std::make_unique<irs::BooleanFilter>();
+  for (const auto term : {"runin", "runing", "ruin"}) {
+    AddTerm(*root, irs::Occur::Should, kFieldTestField, term);
+  }
+  AddFuzzy(*root, irs::Occur::Should, "runin", 1, true, 0);
+  root->SetMinShouldMatch(1);
+
+  irs::Filter::ptr filter = std::move(root);
+  irs::Optimize(filter, {});
+
+  ASSERT_EQ(irs::Type<irs::BooleanFilter>::id(), filter->type());
+  EXPECT_EQ(irs::bstring{B("ruin")},
+            OnlyTerm(irs::utils::downCast<irs::BooleanFilter>(*filter)));
+}
+
+TEST(OrSubsume_test, uncapped_whole_term_fuzzy_drops_only_its_text) {
+  auto root = std::make_unique<irs::BooleanFilter>();
+  for (const auto term : {"runin", "runing"}) {
+    AddTerm(*root, irs::Occur::Should, kFieldTestField, term);
+  }
+  AddFuzzy(*root, irs::Occur::Should, "runin", 1, false, 0);
+  root->SetMinShouldMatch(1);
+
+  irs::Filter::ptr filter = std::move(root);
+  irs::Optimize(filter, {});
+
+  ASSERT_EQ(irs::Type<irs::BooleanFilter>::id(), filter->type());
+  EXPECT_EQ(irs::bstring{B("runing")},
+            OnlyTerm(irs::utils::downCast<irs::BooleanFilter>(*filter)));
+}
+
+TEST(OrSubsume_test, uncapped_fuzzy_covers_terms_under_its_literal_prefix) {
+  auto root = std::make_unique<irs::BooleanFilter>();
+  for (const auto term : {"runing", "rxning"}) {
+    AddTerm(*root, irs::Occur::Should, kFieldTestField, term);
+  }
+  auto& options =
+    *AddFuzzy(*root, irs::Occur::Should, "nin", 1, true, 0).mutable_options();
+  options.prefix = irs::bstring{B("ru")};
+  root->SetMinShouldMatch(1);
+
+  irs::Filter::ptr filter = std::move(root);
+  irs::Optimize(filter, {});
+
+  ASSERT_EQ(irs::Type<irs::BooleanFilter>::id(), filter->type());
+  EXPECT_EQ(irs::bstring{B("rxning")},
+            OnlyTerm(irs::utils::downCast<irs::BooleanFilter>(*filter)));
+}
+
+TEST(OrSubsume_test, uncapped_fuzzy_prefix_drops_a_narrower_fuzzy) {
+  auto root = std::make_unique<irs::BooleanFilter>();
+  AddFuzzy(*root, irs::Occur::Should, "runin", 1, false, 50);
+  AddFuzzy(*root, irs::Occur::Should, "runin", 2, true, 0);
+  root->SetMinShouldMatch(1);
+
+  irs::Filter::ptr filter = std::move(root);
+  irs::Optimize(filter, {});
+
+  ASSERT_EQ(irs::Type<irs::LevenshteinAutomatonFilter>::id(), filter->type());
+  const auto& options =
+    irs::utils::downCast<irs::LevenshteinAutomatonFilter>(*filter).options();
+  EXPECT_TRUE(options.starts_with);
+  EXPECT_EQ(3, options.no_distance);
+}
+
+TEST(OrSubsume_test, uncapped_fuzzy_keeps_a_fuzzy_it_does_not_cover) {
+  const auto kept = [](bool wider_starts_with, auto&& narrow) {
+    auto root = std::make_unique<irs::BooleanFilter>();
+    narrow(*AddFuzzy(*root, irs::Occur::Should, "runin", 1, false, 0)
+              .mutable_options());
+    AddFuzzy(*root, irs::Occur::Should, "runin", 2, wider_starts_with, 0);
+    root->SetMinShouldMatch(1);
+    irs::Filter::ptr filter = std::move(root);
+    irs::Optimize(filter, {});
+    return OptionalFilters(filter);
+  };
+  EXPECT_EQ(2, kept(true, [](irs::ByEditDistanceOptions& options) {
+              options.term = irs::bstring{B("runix")};
+            }));
+  EXPECT_EQ(2, kept(true, [](irs::ByEditDistanceOptions& options) {
+              options.prefix = irs::bstring{B("x")};
+            }));
+  EXPECT_EQ(2, kept(true, [](irs::ByEditDistanceOptions& options) {
+              options.provider = &irs::DefaultPDP;
+            }));
+  EXPECT_EQ(2, kept(true, [](irs::ByEditDistanceOptions& options) {
+              options.with_transpositions = false;
+            }));
+  EXPECT_EQ(2, kept(true, [](irs::ByEditDistanceOptions& options) {
+              options.max_distance = 3;
+            }));
+  EXPECT_EQ(2, kept(false, [](irs::ByEditDistanceOptions& options) {
+              options.starts_with = true;
+            }));
+}
+
+TEST(OrSubsume_test, equal_uncapped_fuzzies_keep_one) {
+  auto root = std::make_unique<irs::BooleanFilter>();
+  AddFuzzy(*root, irs::Occur::Should, "runin", 1, true, 0);
+  AddFuzzy(*root, irs::Occur::Should, "runin", 1, true, 0)
+    .mutable_options()
+    ->merge = irs::ScoreMergeType::Sum;
+  root->SetMinShouldMatch(1);
+
+  irs::Filter::ptr filter = std::move(root);
+  irs::Optimize(filter, {});
+
+  EXPECT_EQ(irs::Type<irs::LevenshteinAutomatonFilter>::id(), filter->type());
+}
+
+TEST(OrSubsume_test, uncapped_fuzzy_keeps_what_another_field_or_dict_holds) {
+  auto root = std::make_unique<irs::BooleanFilter>();
+  AddPrefix(*root, irs::Occur::Should, kFieldName, "runing");
+  *AddPrefix(*root, irs::Occur::Should, kFieldTestField, "runing")
+     .mutable_dict() = irs::DictRef{.member = irs::DictMember::Numbers};
+  AddRange(*root, irs::Occur::Should, kFieldTestField);
+  Append<irs::ByWildcard>(*root, irs::Occur::Should, kFieldTestField,
+                          "runin_%");
+  AddFuzzy(*root, irs::Occur::Should, "runin", 1, true, 0);
+  root->SetMinShouldMatch(1);
+
+  irs::Filter::ptr filter = std::move(root);
+  irs::Optimize(filter, {});
+
+  EXPECT_EQ(5, OptionalFilters(filter));
+}
+
+TEST(OrSubsume_test, uncapped_whole_term_fuzzy_drops_a_narrower_one) {
+  auto root = std::make_unique<irs::BooleanFilter>();
+  AddFuzzy(*root, irs::Occur::Should, "runin", 1, false, 50);
+  AddFuzzy(*root, irs::Occur::Should, "runin", 2, false, 0);
+  root->SetMinShouldMatch(1);
+
+  irs::Filter::ptr filter = std::move(root);
+  irs::Optimize(filter, {});
+
+  ASSERT_EQ(irs::Type<irs::LevenshteinAutomatonFilter>::id(), filter->type());
+  const auto& options =
+    irs::utils::downCast<irs::LevenshteinAutomatonFilter>(*filter).options();
+  EXPECT_FALSE(options.starts_with);
+  EXPECT_EQ(3, options.no_distance);
+}
+
+TEST(CrossSubsume_test, excluded_uncapped_fuzzy_kills_a_required_term) {
+  auto root = std::make_unique<irs::BooleanFilter>();
+  AddTerm(*root, irs::Occur::Must, kFieldTestField, "running");
+  AddFuzzy(*root, irs::Occur::MustNot, "runn", 1, true, 0);
+
+  irs::Filter::ptr filter = std::move(root);
+  irs::Optimize(filter, {});
+
+  EXPECT_EQ(irs::Type<irs::Empty>::id(), filter->type());
+}
+
+TEST(AndSubsume_test, required_term_drops_an_uncapped_fuzzy_that_accepts_it) {
+  auto root = std::make_unique<irs::BooleanFilter>();
+  AddTerm(*root, irs::Occur::Must, kFieldTestField, "running");
+  AddFuzzy(*root, irs::Occur::Must, "runn", 1, true, 0);
+
+  irs::Filter::ptr filter = std::move(root);
+  irs::Optimize(filter, {});
+
+  EXPECT_EQ(irs::Type<irs::ByTerm>::id(), filter->type());
+}
+
+TEST(AndSubsume_test, required_prefix_drops_an_uncapped_fuzzy_prefix_over_it) {
+  auto root = std::make_unique<irs::BooleanFilter>();
+  AddPrefix(*root, irs::Occur::Must, kFieldTestField, "runing");
+  AddFuzzy(*root, irs::Occur::Must, "runin", 1, true, 0);
+
+  irs::Filter::ptr filter = std::move(root);
+  irs::Optimize(filter, {});
+
+  ASSERT_EQ(irs::Type<irs::ByPrefix>::id(), filter->type());
+  EXPECT_EQ(irs::bstring{B("runing")},
+            irs::utils::downCast<irs::ByPrefix>(*filter).options().term);
+}
+
+TEST(AndSubsume_test, required_prefix_keeps_a_capped_fuzzy_prefix) {
+  auto root = std::make_unique<irs::BooleanFilter>();
+  AddPrefix(*root, irs::Occur::Must, kFieldTestField, "runing");
+  AddFuzzy(*root, irs::Occur::Must, "runin", 1, true, 50);
+
+  irs::Filter::ptr filter = std::move(root);
+  irs::Optimize(filter, {});
+
+  ASSERT_EQ(irs::Type<irs::BooleanFilter>::id(), filter->type());
+  EXPECT_EQ(2, irs::utils::downCast<irs::BooleanFilter>(*filter).Size(
+                 irs::Occur::Must));
+}
+
+TEST(AndSubsume_test, required_fuzzy_under_a_prefix_drops_the_prefix) {
+  auto root = std::make_unique<irs::BooleanFilter>();
+  AddPrefix(*root, irs::Occur::Must, kFieldTestField, "ru");
+  AddFuzzy(*root, irs::Occur::Must, "nin", 1, false, 50)
+    .mutable_options()
+    ->prefix = irs::bstring{B("run")};
+
+  irs::Filter::ptr filter = std::move(root);
+  irs::Optimize(filter, {});
+
+  EXPECT_EQ(irs::Type<irs::LevenshteinAutomatonFilter>::id(), filter->type());
+}
+
+TEST(AndSubsume_test, required_fuzzies_keep_the_narrower) {
+  auto root = std::make_unique<irs::BooleanFilter>();
+  AddFuzzy(*root, irs::Occur::Must, "runin", 2, true, 0);
+  AddFuzzy(*root, irs::Occur::Must, "runin", 1, false, 50);
+
+  irs::Filter::ptr filter = std::move(root);
+  irs::Optimize(filter, {});
+
+  ASSERT_EQ(irs::Type<irs::LevenshteinAutomatonFilter>::id(), filter->type());
+  const auto& options =
+    irs::utils::downCast<irs::LevenshteinAutomatonFilter>(*filter).options();
+  EXPECT_FALSE(options.starts_with);
+  EXPECT_EQ(2, options.no_distance);
+}
+
+TEST(AndSubsume_test, equal_required_uncapped_fuzzies_keep_one) {
+  auto root = std::make_unique<irs::BooleanFilter>();
+  AddFuzzy(*root, irs::Occur::Must, "runin", 1, true, 0);
+  AddFuzzy(*root, irs::Occur::Must, "runin", 1, true, 0)
+    .mutable_options()
+    ->merge = irs::ScoreMergeType::Sum;
+
+  irs::Filter::ptr filter = std::move(root);
+  irs::Optimize(filter, {});
+
+  EXPECT_EQ(irs::Type<irs::LevenshteinAutomatonFilter>::id(), filter->type());
+}
+
+TEST(OrSubsume_test, optional_prefix_drops_a_fuzzy_under_it) {
+  auto root = std::make_unique<irs::BooleanFilter>();
+  AddPrefix(*root, irs::Occur::Should, kFieldTestField, "ru");
+  AddFuzzy(*root, irs::Occur::Should, "nin", 1, false, 50)
+    .mutable_options()
+    ->prefix = irs::bstring{B("run")};
+  root->SetMinShouldMatch(1);
+
+  irs::Filter::ptr filter = std::move(root);
+  irs::Optimize(filter, {});
+
+  ASSERT_EQ(irs::Type<irs::ByPrefix>::id(), filter->type());
+  EXPECT_EQ(irs::bstring{B("ru")},
+            irs::utils::downCast<irs::ByPrefix>(*filter).options().term);
+}
+
+TEST(OrSubsume_test, optional_prefix_keeps_a_fuzzy_beyond_it) {
+  auto root = std::make_unique<irs::BooleanFilter>();
+  AddPrefix(*root, irs::Occur::Should, kFieldTestField, "run");
+  AddFuzzy(*root, irs::Occur::Should, "nin", 1, false, 50)
+    .mutable_options()
+    ->prefix = irs::bstring{B("ru")};
+  root->SetMinShouldMatch(1);
+
+  irs::Filter::ptr filter = std::move(root);
+  irs::Optimize(filter, {});
+
+  EXPECT_EQ(2, OptionalFilters(filter));
+}
+
+TEST(CrossSubsume_test, excluded_uncapped_fuzzy_kills_a_required_prefix) {
+  auto root = std::make_unique<irs::BooleanFilter>();
+  AddPrefix(*root, irs::Occur::Must, kFieldTestField, "runing");
+  AddFuzzy(*root, irs::Occur::MustNot, "runin", 1, true, 0);
+
+  irs::Filter::ptr filter = std::move(root);
+  irs::Optimize(filter, {});
+
+  EXPECT_EQ(irs::Type<irs::Empty>::id(), filter->type());
+}
+
+TEST(CrossSubsume_test, excluded_capped_fuzzy_keeps_a_required_prefix) {
+  auto root = std::make_unique<irs::BooleanFilter>();
+  AddPrefix(*root, irs::Occur::Must, kFieldTestField, "runing");
+  AddFuzzy(*root, irs::Occur::MustNot, "runin", 1, true, 50);
+
+  irs::Filter::ptr filter = std::move(root);
+  irs::Optimize(filter, {});
+
+  ASSERT_EQ(irs::Type<irs::BooleanFilter>::id(), filter->type());
+  const auto& node = irs::utils::downCast<irs::BooleanFilter>(*filter);
+  EXPECT_EQ(1, node.Size(irs::Occur::Must));
+  EXPECT_EQ(1, node.Size(irs::Occur::MustNot));
+}
+
+TEST(CrossSubsume_test, excluded_prefix_kills_a_required_fuzzy_under_it) {
+  auto root = std::make_unique<irs::BooleanFilter>();
+  AddFuzzy(*root, irs::Occur::Must, "nin", 1, false, 50)
+    .mutable_options()
+    ->prefix = irs::bstring{B("run")};
+  AddPrefix(*root, irs::Occur::MustNot, kFieldTestField, "ru");
+
+  irs::Filter::ptr filter = std::move(root);
+  irs::Optimize(filter, {});
+
+  EXPECT_EQ(irs::Type<irs::Empty>::id(), filter->type());
+}
+
+TEST(CrossSubsume_test, excluded_uncapped_fuzzy_drops_an_optional_prefix) {
+  auto root = std::make_unique<irs::BooleanFilter>();
+  AddPrefix(*root, irs::Occur::Should, kFieldTestField, "runing");
+  AddTerm(*root, irs::Occur::Should, kFieldTestField, "zzz");
+  root->SetMinShouldMatch(1);
+  AddFuzzy(*root, irs::Occur::MustNot, "runin", 1, true, 0);
+
+  irs::Filter::ptr filter = std::move(root);
+  irs::Optimize(filter, {});
+
+  ASSERT_EQ(irs::Type<irs::BooleanFilter>::id(), filter->type());
+  const auto& node = irs::utils::downCast<irs::BooleanFilter>(*filter);
+  EXPECT_EQ(0, node.Filters(irs::Occur::Should).size());
+  EXPECT_EQ(irs::bstring{B("zzz")}, OnlyTerm(node));
+}
+
+TEST(CrossSubsume_test, excluded_uncapped_fuzzy_drops_an_excluded_prefix) {
+  auto root = std::make_unique<irs::BooleanFilter>();
+  AddTerm(*root, irs::Occur::Must, kFieldTestField, "zzz");
+  AddFuzzy(*root, irs::Occur::MustNot, "runin", 1, true, 0);
+  AddPrefix(*root, irs::Occur::MustNot, kFieldTestField, "runing");
+
+  irs::Filter::ptr filter = std::move(root);
+  irs::Optimize(filter, {});
+
+  ASSERT_EQ(irs::Type<irs::BooleanFilter>::id(), filter->type());
+  const auto& node = irs::utils::downCast<irs::BooleanFilter>(*filter);
+  ASSERT_EQ(1, node.Filters(irs::Occur::MustNot).size());
+  EXPECT_EQ(irs::Type<irs::LevenshteinAutomatonFilter>::id(),
+            node.Filters(irs::Occur::MustNot).front()->type());
 }
 
 TEST(AndRangeMerge_test, merges_two_lower_bounds) {
@@ -3411,10 +3798,11 @@ TEST(OrAcceptorFusion_test, scored_requires_uniform_boosts) {
                                           kFieldTestField, prefix);
       child.SetBoost(2.f);
       child.SetScorer(&tfidf);
-      child.mutable_options()->merge = irs::ScoreMergeType::Sum;
+      child.mutable_options()->merge = irs::ScoreMergeType::Max;
     }
     root->SetBoost(3.f);
     AsDisjunction(*root);
+    root->SetMergeType(irs::ScoreMergeType::Max);
 
     irs::Filter::ptr filter = std::move(root);
     irs::Optimize(filter, {.scored = true, .fuse_seekable_acceptors = true});
@@ -3423,6 +3811,25 @@ TEST(OrAcceptorFusion_test, scored_requires_uniform_boosts) {
     ASSERT_NE(nullptr, fused);
     EXPECT_EQ(6.f, fused->GetBoost());
   }
+}
+
+TEST(OrAcceptorFusion_test, scored_sum_patterns_stay_clauses) {
+  irs::TFIDF tfidf;
+  auto root = std::make_unique<irs::BooleanFilter>();
+  for (const auto* prefix : {"ax", "ban"}) {
+    auto& child =
+      Append<irs::ByPrefix>(*root, irs::Occur::Should, kFieldTestField, prefix);
+    child.SetScorer(&tfidf);
+    child.mutable_options()->merge = irs::ScoreMergeType::Sum;
+  }
+  AsDisjunction(*root);
+
+  irs::Filter::ptr filter = std::move(root);
+  irs::Optimize(filter, {.scored = true, .fuse_seekable_acceptors = true});
+
+  ASSERT_EQ(irs::Type<irs::BooleanFilter>::id(), filter->type());
+  EXPECT_EQ(2, irs::utils::downCast<irs::BooleanFilter>(*filter).Size(
+                 irs::Occur::Should));
 }
 
 TEST(OrAcceptorFusion_test, scored_constants_stay_clauses) {
@@ -3683,6 +4090,28 @@ TEST(AndAcceptorFusion_test, joins_every_pattern_and_a_fuzzy_one) {
   EXPECT_FALSE(FusedAccepts(*fused, "senctiones"));
 }
 
+TEST(AndAcceptorFusion_test, joins_a_fuzzy_one_that_compares_bytes) {
+  auto root = std::make_unique<irs::BooleanFilter>();
+  Append<irs::ByWildcard>(*root, irs::Occur::Must, kFieldTestField, "%a%")
+    .mutable_options()
+    ->bytes = true;
+  auto& fuzzy = Append<irs::ByEditDistance>(*root, irs::Occur::Must,
+                                            kFieldTestField, "a\xC3\xA9");
+  fuzzy.mutable_options()->max_distance = 1;
+  fuzzy.mutable_options()->bytes = true;
+
+  irs::Filter::ptr filter = std::move(root);
+  irs::Optimize(filter, {.fuse_acceptor_intersections = true});
+
+  const auto* fused = FusedOf(filter);
+  ASSERT_NE(nullptr, fused);
+  EXPECT_EQ(irs::bstring{B("%a%&a\xC3\xA9~")}, fused->options().pattern);
+  EXPECT_TRUE(FusedAccepts(*fused, "a\xC3"));
+  EXPECT_TRUE(FusedAccepts(*fused, "a\xC3\xA8"));
+  EXPECT_FALSE(FusedAccepts(*fused, "ae"));
+  EXPECT_FALSE(FusedAccepts(*fused, "\xC3\xA9"));
+}
+
 TEST(AndAcceptorFusion_test, literal_set_drives) {
   auto root = std::make_unique<irs::BooleanFilter>();
   Append<irs::ByWildcard>(*root, irs::Occur::Must, kFieldTestField, "%le");
@@ -3897,29 +4326,26 @@ TEST_P(BooleanFilterTestCase, or_sequential_multiple_segments) {
     auto writer = open_writer();
 
     ASSERT_TRUE(
-      Insert(*writer, doc1->indexed.begin(), doc1->indexed.end()));  // A
+      Insert(writer, doc1->indexed.begin(), doc1->indexed.end()));  // A
     ASSERT_TRUE(
-      Insert(*writer, doc2->indexed.begin(), doc2->indexed.end()));  // B
+      Insert(writer, doc2->indexed.begin(), doc2->indexed.end()));  // B
     ASSERT_TRUE(
-      Insert(*writer, doc3->indexed.begin(), doc3->indexed.end()));  // C
+      Insert(writer, doc3->indexed.begin(), doc3->indexed.end()));  // C
     ASSERT_TRUE(
-      Insert(*writer, doc4->indexed.begin(), doc4->indexed.end()));  // D
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
+      Insert(writer, doc4->indexed.begin(), doc4->indexed.end()));  // D
+    dir().Commit(writer);
     ASSERT_TRUE(
-      Insert(*writer, doc5->indexed.begin(), doc5->indexed.end()));  // E
+      Insert(writer, doc5->indexed.begin(), doc5->indexed.end()));  // E
     ASSERT_TRUE(
-      Insert(*writer, doc6->indexed.begin(), doc6->indexed.end()));  // F
+      Insert(writer, doc6->indexed.begin(), doc6->indexed.end()));  // F
     ASSERT_TRUE(
-      Insert(*writer, doc7->indexed.begin(), doc7->indexed.end()));  // G
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
+      Insert(writer, doc7->indexed.begin(), doc7->indexed.end()));  // G
+    dir().Commit(writer);
     ASSERT_TRUE(
-      Insert(*writer, doc8->indexed.begin(), doc8->indexed.end()));  // H
+      Insert(writer, doc8->indexed.begin(), doc8->indexed.end()));  // H
     ASSERT_TRUE(
-      Insert(*writer, doc9->indexed.begin(), doc9->indexed.end()));  // I
-    writer->RefreshCommit();
-    AssertSnapshotEquality(*writer);
+      Insert(writer, doc9->indexed.begin(), doc9->indexed.end()));  // I
+    dir().Commit(writer);
   }
 
   auto rdr = open_reader();
@@ -3934,21 +4360,21 @@ TEST_P(BooleanFilterTestCase, or_sequential_multiple_segments) {
     {
       auto docs = prep.Execute(0);
       ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-      ASSERT_EQ(2, docs->Value());
+      ASSERT_EQ(1, docs->Value());
       ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
     }
 
     {
       auto docs = prep.Execute(1);
       ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-      ASSERT_EQ(2, docs->Value());
+      ASSERT_EQ(1, docs->Value());
       ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
     }
 
     {
       auto docs = prep.Execute(2);
       ASSERT_TRUE(!irs::doc_limits::eof(docs->Next()));
-      ASSERT_EQ(2, docs->Value());
+      ASSERT_EQ(1, docs->Value());
       ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
     }
   }
@@ -3969,7 +4395,7 @@ TEST_P(BooleanFilterTestCase, or_sequential) {
     AddTerm(root, irs::Occur::Should, kFieldName, "V");  // 22
     AsDisjunction(root);
 
-    CheckQuery(*tests::Optimized(std::move(root)), Docs{22}, rdr);
+    CheckQuery(*tests::Optimized(std::move(root)), Docs{21}, rdr);
   }
 
   // name=W OR name=Z
@@ -3979,7 +4405,7 @@ TEST_P(BooleanFilterTestCase, or_sequential) {
     AddTerm(root, irs::Occur::Should, kFieldName, "C");  // 3
     AsDisjunction(root);
 
-    CheckQuery(*tests::Optimized(std::move(root)), Docs{3, 23}, rdr);
+    CheckQuery(*tests::Optimized(std::move(root)), Docs{2, 22}, rdr);
   }
 
   // name=A OR name=Q OR name=Z
@@ -3990,7 +4416,7 @@ TEST_P(BooleanFilterTestCase, or_sequential) {
     AddTerm(root, irs::Occur::Should, kFieldName, "Z");  // 26
     AsDisjunction(root);
 
-    CheckQuery(*tests::Optimized(std::move(root)), Docs{1, 17, 26}, rdr);
+    CheckQuery(*tests::Optimized(std::move(root)), Docs{0, 16, 25}, rdr);
   }
 
   // name=A OR name=Q OR same!=xyz
@@ -4004,7 +4430,7 @@ TEST_P(BooleanFilterTestCase, or_sequential) {
     }
     AsDisjunction(root);
 
-    CheckQuery(*tests::Optimized(std::move(root)), Docs{1, 17}, rdr);
+    CheckQuery(*tests::Optimized(std::move(root)), Docs{0, 16}, rdr);
   }
 
   // (name=A OR name=Q) OR same!=xyz
@@ -4022,7 +4448,7 @@ TEST_P(BooleanFilterTestCase, or_sequential) {
     }
     AsDisjunction(root);
 
-    CheckQuery(*tests::Optimized(std::move(root)), Docs{1, 17}, rdr);
+    CheckQuery(*tests::Optimized(std::move(root)), Docs{0, 16}, rdr);
   }
 
   // name=A OR name=Q OR name=Z OR same=invalid_term OR invalid_field=V
@@ -4035,7 +4461,7 @@ TEST_P(BooleanFilterTestCase, or_sequential) {
     AddTerm(root, irs::Occur::Should, kFieldInvalid, "V");
     AsDisjunction(root);
 
-    CheckQuery(*tests::Optimized(std::move(root)), Docs{1, 17, 26}, rdr);
+    CheckQuery(*tests::Optimized(std::move(root)), Docs{0, 16, 25}, rdr);
   }
 
   // search : all terms
@@ -4050,8 +4476,8 @@ TEST_P(BooleanFilterTestCase, or_sequential) {
 
     CheckQuery(
       *tests::Optimized(std::move(root)),
-      Docs{1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14, 15, 16,
-           17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32},
+      Docs{0,  1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14, 15,
+           16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31},
       rdr);
   }
 
@@ -4075,7 +4501,7 @@ TEST_P(BooleanFilterTestCase, or_sequential) {
     AddChild<irs::Empty>(root, irs::Occur::Should);
     AsDisjunction(root);
 
-    CheckQuery(*tests::Optimized(std::move(root)), Docs{1}, rdr);
+    CheckQuery(*tests::Optimized(std::move(root)), Docs{0}, rdr);
   }
 
   // A sub-node holding nothing but a negation has no include side, so it
@@ -4106,8 +4532,8 @@ TEST_P(BooleanFilterTestCase, or_sequential) {
 
     CheckQuery(
       *tests::Optimized(std::move(root)),
-      Docs{2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14, 15, 16, 17,
-           18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32},
+      Docs{1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14, 15, 16,
+           17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31},
       rdr);
   }
 
@@ -4133,7 +4559,7 @@ TEST_P(BooleanFilterTestCase, or_sequential) {
     AddChild<irs::All>(root, irs::Occur::Should);
     AddTerm(root, irs::Occur::Should, kFieldDuplicated, "abcd");
     root.SetMinShouldMatch(5);
-    CheckQuery(*tests::Optimized(std::move(root)), Docs{1}, rdr);
+    CheckQuery(*tests::Optimized(std::move(root)), Docs{0}, rdr);
   }
 
   // optimization should adjust min_match same but with score to check scored
@@ -4147,7 +4573,7 @@ TEST_P(BooleanFilterTestCase, or_sequential) {
     AddTerm(root, irs::Occur::Should, kFieldDuplicated, "abcd");
     root.SetMinShouldMatch(5);
     irs::Scorer::ptr sort{std::make_unique<sort::CustomSort>()};
-    CheckQuery(*tests::Optimized(std::move(root)), std::span{&sort, 1}, Docs{1},
+    CheckQuery(*tests::Optimized(std::move(root)), std::span{&sort, 1}, Docs{0},
                rdr);
   }
 
@@ -4165,8 +4591,8 @@ TEST_P(BooleanFilterTestCase, or_sequential) {
     root.SetMinShouldMatch(3);
     CheckQuery(
       *tests::Optimized(std::move(root)),
-      Docs{1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14, 15, 16,
-           17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32},
+      Docs{0,  1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14, 15,
+           16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31},
       rdr);
   }
 
@@ -4182,9 +4608,9 @@ TEST_P(BooleanFilterTestCase, or_sequential) {
     root.SetMinShouldMatch(3);
     irs::Scorer::ptr sort{std::make_unique<sort::CustomSort>()};
 
-    Docs expected{1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11,
-                  12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22,
-                  23, 24, 25, 26, 27, 28, 29, 30, 31, 32};
+    Docs expected{0,  1,  2,  3,  4,  5,  6,  7,  8,  9,  10,
+                  11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21,
+                  22, 23, 24, 25, 26, 27, 28, 29, 30, 31};
 
     CheckQuery(*tests::Optimized(std::move(root)), std::span{&sort, 1},
                expected, rdr);
@@ -4208,7 +4634,7 @@ TEST_P(BooleanFilterTestCase, and_schemas) {
     gens.emplace_back(new tests::JsonDocGenerator(
       resource("NorthwndEdges.json"), &tests::GenericJsonFieldFactory));
 
-    add_segments(*writer, gens);
+    add_segments(writer, gens);
   }
 
   auto rdr = open_reader();
@@ -4237,7 +4663,7 @@ TEST_P(BooleanFilterTestCase, and_sequential) {
     irs::BooleanFilter root;
     AddTerm(root, irs::Occur::Must, kFieldName, "V");  // 22
 
-    CheckQuery(*tests::Optimized(std::move(root)), Docs{22}, rdr);
+    CheckQuery(*tests::Optimized(std::move(root)), Docs{21}, rdr);
   }
 
   // duplicated=abcd AND same=xyz
@@ -4246,7 +4672,7 @@ TEST_P(BooleanFilterTestCase, and_sequential) {
     AddTerm(root, irs::Occur::Must, kFieldDuplicated,
             "abcd");                                     // 1,5,11,21,27,31
     AddTerm(root, irs::Occur::Must, kFieldSame, "xyz");  // 1..32
-    CheckQuery(*tests::Optimized(std::move(root)), Docs{1, 5, 11, 21, 27, 31},
+    CheckQuery(*tests::Optimized(std::move(root)), Docs{0, 4, 10, 20, 26, 30},
                rdr);
   }
 
@@ -4256,7 +4682,7 @@ TEST_P(BooleanFilterTestCase, and_sequential) {
     AddTerm(root, irs::Occur::Must, kFieldDuplicated, "abcd");
     AddTerm(root, irs::Occur::Must, kFieldSame, "xyz");
     AddTerm(root, irs::Occur::Must, kFieldName, "A");  // 1
-    CheckQuery(*tests::Optimized(std::move(root)), Docs{1}, rdr);
+    CheckQuery(*tests::Optimized(std::move(root)), Docs{0}, rdr);
   }
 
   // duplicated=abcd AND same=xyz AND name=B
@@ -4293,9 +4719,9 @@ TEST_P(BooleanFilterTestCase, not_standalone_sequential_ordered) {
   {
     const auto column_name = kFieldDuplicated;
 
-    std::vector<irs::doc_id_t> expected = {2,  3,  4,  6,  7,  8,  9,  10, 12,
-                                           13, 14, 15, 16, 17, 18, 19, 20, 22,
-                                           23, 24, 25, 26, 28, 29, 30, 32};
+    std::vector<irs::doc_id_t> expected = {1,  2,  3,  5,  6,  7,  8,  9,  11,
+                                           12, 13, 14, 15, 16, 17, 18, 19, 21,
+                                           22, 23, 24, 25, 27, 28, 29, 31};
 
     irs::BooleanFilter not_node;
     AddTerm(not_node, irs::Occur::MustNot, column_name, "abcd");
@@ -4389,9 +4815,9 @@ TEST_P(BooleanFilterTestCase, not_sequential_ordered) {
   {
     const auto column_name = kFieldDuplicated;
 
-    std::vector<irs::doc_id_t> expected = {2,  3,  4,  6,  7,  8,  9,  10, 12,
-                                           13, 14, 15, 16, 17, 18, 19, 20, 22,
-                                           23, 24, 25, 26, 28, 29, 30, 32};
+    std::vector<irs::doc_id_t> expected = {1,  2,  3,  5,  6,  7,  8,  9,  11,
+                                           12, 13, 14, 15, 16, 17, 18, 19, 21,
+                                           22, 23, 24, 25, 27, 28, 29, 31};
 
     irs::BooleanFilter root;
     {
@@ -4516,7 +4942,7 @@ TEST_P(BooleanFilterTestCase, not_sequential) {
       AsComplement(inner);
       AsComplement(outer);
     }
-    CheckQuery(*tests::Optimized(std::move(root)), Docs{1}, rdr);
+    CheckQuery(*tests::Optimized(std::move(root)), Docs{0}, rdr);
   }
 
   // Lucene `+duplicated=abcd +(-(-(-(-(-name=A)))))`
@@ -4550,7 +4976,7 @@ TEST_P(BooleanFilterTestCase, not_sequential) {
       AddTerm(*node, irs::Occur::MustNot, kFieldName, "A");
       AsComplement(*node);
     }
-    CheckQuery(*tests::Optimized(std::move(root)), Docs{5, 11, 21, 27, 31},
+    CheckQuery(*tests::Optimized(std::move(root)), Docs{4, 10, 20, 26, 30},
                rdr);
   }
 
@@ -4573,8 +4999,8 @@ TEST_P(BooleanFilterTestCase, not_sequential) {
       AsDisjunction(root);
       CheckQuery(
         *tests::Optimized(std::move(root)),
-        Docs{1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14, 15, 16,
-             17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32},
+        Docs{0,  1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14, 15,
+             16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31},
         rdr);
     }
   }
@@ -4585,7 +5011,7 @@ TEST_P(BooleanFilterTestCase, not_sequential) {
       irs::BooleanFilter root;
       AddTerm(root, irs::Occur::Must, kFieldDuplicated, "abcd");
       AddTerm(root, irs::Occur::MustNot, kFieldName, "A");
-      CheckQuery(*tests::Optimized(std::move(root)), Docs{5, 11, 21, 27, 31},
+      CheckQuery(*tests::Optimized(std::move(root)), Docs{4, 10, 20, 26, 30},
                  rdr);
     }
 
@@ -4599,7 +5025,7 @@ TEST_P(BooleanFilterTestCase, not_sequential) {
         AddTerm(sub, irs::Occur::MustNot, kFieldName, "A");
       }
       AsDisjunction(root);
-      CheckQuery(*tests::Optimized(std::move(root)), Docs{1, 5, 11, 21, 27, 31},
+      CheckQuery(*tests::Optimized(std::move(root)), Docs{0, 4, 10, 20, 26, 30},
                  rdr);
     }
 
@@ -4615,8 +5041,8 @@ TEST_P(BooleanFilterTestCase, not_sequential) {
       AsDisjunction(root);
       CheckQuery(
         *tests::Optimized(std::move(root)),
-        Docs{1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14, 15, 16,
-             17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32},
+        Docs{0,  1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14, 15,
+             16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31},
         rdr);
     }
   }
@@ -4629,7 +5055,7 @@ TEST_P(BooleanFilterTestCase, not_sequential) {
       AddTerm(root, irs::Occur::MustNot, kFieldName, "A");
       AddTerm(root, irs::Occur::MustNot, kFieldName, "A");
       ASSERT_EQ(1, root.Size(irs::Occur::MustNot));
-      CheckQuery(*tests::Optimized(std::move(root)), Docs{5, 11, 21, 27, 31},
+      CheckQuery(*tests::Optimized(std::move(root)), Docs{4, 10, 20, 26, 30},
                  rdr);
     }
 
@@ -4646,7 +5072,7 @@ TEST_P(BooleanFilterTestCase, not_sequential) {
         AddTerm(sub, irs::Occur::MustNot, kFieldName, "A");
       }
       AsDisjunction(root);
-      CheckQuery(*tests::Optimized(std::move(root)), Docs{1, 5, 11, 21, 27, 31},
+      CheckQuery(*tests::Optimized(std::move(root)), Docs{0, 4, 10, 20, 26, 30},
                  rdr);
     }
 
@@ -4667,8 +5093,8 @@ TEST_P(BooleanFilterTestCase, not_sequential) {
       AsDisjunction(root);
       CheckQuery(
         *tests::Optimized(std::move(root)),
-        Docs{1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14, 15, 16,
-             17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32},
+        Docs{0,  1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14, 15,
+             16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31},
         rdr);
     }
   }
@@ -4680,7 +5106,7 @@ TEST_P(BooleanFilterTestCase, not_sequential) {
       AddTerm(root, irs::Occur::Must, kFieldDuplicated, "abcd");
       AddTerm(root, irs::Occur::MustNot, kFieldName, "A");
       AddTerm(root, irs::Occur::MustNot, kFieldName, "E");
-      CheckQuery(*tests::Optimized(std::move(root)), Docs{11, 21, 27, 31}, rdr);
+      CheckQuery(*tests::Optimized(std::move(root)), Docs{10, 20, 26, 30}, rdr);
     }
 
     // Lucene: both optional negations are nothing
@@ -4696,7 +5122,7 @@ TEST_P(BooleanFilterTestCase, not_sequential) {
         AddTerm(sub, irs::Occur::MustNot, kFieldPrefix, "abcd");
       }
       AsDisjunction(root);
-      CheckQuery(*tests::Optimized(std::move(root)), Docs{1, 5, 11, 21, 27, 31},
+      CheckQuery(*tests::Optimized(std::move(root)), Docs{0, 4, 10, 20, 26, 30},
                  rdr);
     }
 
@@ -4717,8 +5143,8 @@ TEST_P(BooleanFilterTestCase, not_sequential) {
       AsDisjunction(root);
       CheckQuery(
         *tests::Optimized(std::move(root)),
-        Docs{1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14, 15, 16,
-             17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32},
+        Docs{0,  1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14, 15,
+             16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31},
         rdr);
     }
   }
@@ -4757,8 +5183,8 @@ TEST_P(BooleanFilterTestCase, not_and_conjunction_regression) {
 
   irs::Filter::ptr optimized = tests::Optimized(std::move(root));
   CheckQuery(*optimized,
-             Docs{2,  3,  4,  6,  7,  8,  9,  10, 12, 13, 14, 15, 16,
-                  17, 18, 19, 20, 22, 23, 24, 25, 26, 28, 29, 30, 32},
+             Docs{1,  2,  3,  5,  6,  7,  8,  9,  11, 12, 13, 14, 15,
+                  16, 17, 18, 19, 21, 22, 23, 24, 25, 27, 28, 29, 31},
              rdr);
 
   tests::PreparedFilter prepared{*optimized, rdr};
@@ -4823,8 +5249,8 @@ TEST_P(BooleanFilterTestCase, not_standalone_sequential) {
 
     CheckQuery(
       *tests::Optimized(std::move(not_node)),
-      Docs{1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14, 15, 16,
-           17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32},
+      Docs{0,  1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14, 15,
+           16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31},
       rdr);
   }
 
@@ -4847,7 +5273,7 @@ TEST_P(BooleanFilterTestCase, not_standalone_sequential) {
     AsComplement(inner);
     AsComplement(not_node);
 
-    CheckQuery(*tests::Optimized(std::move(not_node)), Docs{1}, rdr);
+    CheckQuery(*tests::Optimized(std::move(not_node)), Docs{0}, rdr);
   }
 
   // Lucene `-(-(-(-(-name=A))))`
@@ -4878,8 +5304,8 @@ TEST_P(BooleanFilterTestCase, not_standalone_sequential) {
 
     CheckQuery(
       *tests::Optimized(std::move(not_node)),
-      Docs{2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14, 15, 16, 17,
-           18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32},
+      Docs{1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14, 15, 16,
+           17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31},
       rdr);
   }
 }
@@ -4924,9 +5350,9 @@ TEST_P(BooleanFilterTestCase, exclusion_all_docs_in_optional_bucket) {
   AddTerm(root, irs::Occur::MustNot, kFieldName, "A");
   root.SetMinShouldMatch(1);
 
-  const Docs expected{2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12,
-                      13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23,
-                      24, 25, 26, 27, 28, 29, 30, 31, 32};
+  const Docs expected{1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11,
+                      12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22,
+                      23, 24, 25, 26, 27, 28, 29, 30, 31};
   CheckQuery(*tests::Optimized(std::move(root)), expected, rdr);
 
   // Scored, the all-docs clause is kept rather than erased, so the same node
@@ -4966,15 +5392,15 @@ TEST_P(BooleanFilterTestCase, exclusion_sequential) {
     AsComplement(root);
     CheckQuery(
       *tests::Optimized(std::move(root)),
-      Docs{2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14, 15, 16, 17,
-           18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32},
+      Docs{1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14, 15, 16,
+           17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31},
       rdr);
   }
 
   {
     irs::BooleanFilter root;
     AddTerm(root, irs::Occur::Must, kFieldDuplicated, "abcd");
-    CheckQuery(*tests::Optimized(std::move(root)), Docs{1, 5, 11, 21, 27, 31},
+    CheckQuery(*tests::Optimized(std::move(root)), Docs{0, 4, 10, 20, 26, 30},
                rdr);
   }
 
@@ -4982,7 +5408,7 @@ TEST_P(BooleanFilterTestCase, exclusion_sequential) {
     irs::BooleanFilter root;
     AddTerm(root, irs::Occur::Must, kFieldDuplicated, "abcd");
     AddTerm(root, irs::Occur::MustNot, kFieldName, "A");
-    CheckQuery(*tests::Optimized(std::move(root)), Docs{5, 11, 21, 27, 31},
+    CheckQuery(*tests::Optimized(std::move(root)), Docs{4, 10, 20, 26, 30},
                rdr);
   }
 
@@ -4991,7 +5417,7 @@ TEST_P(BooleanFilterTestCase, exclusion_sequential) {
     AddTerm(root, irs::Occur::Must, kFieldDuplicated, "abcd");
     AddTerm(root, irs::Occur::MustNot, kFieldName, "A");
     AddTerm(root, irs::Occur::MustNot, kFieldName, "E");
-    CheckQuery(*tests::Optimized(std::move(root)), Docs{11, 21, 27, 31}, rdr);
+    CheckQuery(*tests::Optimized(std::move(root)), Docs{10, 20, 26, 30}, rdr);
   }
 
   // Lucene `-(-name=A)`
@@ -5012,7 +5438,7 @@ TEST_P(BooleanFilterTestCase, exclusion_sequential) {
     AddTerm(inner, irs::Occur::MustNot, kFieldName, "A");
     AsComplement(inner);
     AsComplement(root);
-    CheckQuery(*tests::Optimized(std::move(root)), Docs{1}, rdr);
+    CheckQuery(*tests::Optimized(std::move(root)), Docs{0}, rdr);
   }
 
   {
@@ -5021,8 +5447,8 @@ TEST_P(BooleanFilterTestCase, exclusion_sequential) {
     AddTerm(root, irs::Occur::MustNot, kFieldName, "A");
     CheckQuery(
       *tests::Optimized(std::move(root)),
-      Docs{2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14, 15, 16, 17,
-           18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32},
+      Docs{1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14, 15, 16,
+           17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31},
       rdr);
   }
 
@@ -5033,7 +5459,7 @@ TEST_P(BooleanFilterTestCase, exclusion_sequential) {
     AddTerm(root, irs::Occur::Must, kFieldDuplicated, "abcd");
     auto& inner = AddBool(root, irs::Occur::MustNot);
     AddTerm(inner, irs::Occur::MustNot, kFieldName, "A");
-    CheckQuery(*tests::Optimized(std::move(root)), Docs{1, 5, 11, 21, 27, 31},
+    CheckQuery(*tests::Optimized(std::move(root)), Docs{0, 4, 10, 20, 26, 30},
                rdr);
   }
 
@@ -5044,7 +5470,7 @@ TEST_P(BooleanFilterTestCase, exclusion_sequential) {
     auto& inner = AddBool(root, irs::Occur::MustNot);
     AddTerm(inner, irs::Occur::MustNot, kFieldName, "A");
     AsComplement(inner);
-    CheckQuery(*tests::Optimized(std::move(root)), Docs{1}, rdr);
+    CheckQuery(*tests::Optimized(std::move(root)), Docs{0}, rdr);
   }
 }
 
@@ -5079,7 +5505,7 @@ TEST_P(BooleanFilterTestCase, mixed) {
       AsDisjunction(root);
 
       CheckQuery(*tests::Optimized(std::move(root)),
-                 Docs{1, 2, 3, 5, 8, 11, 14, 17, 19, 21, 24, 27, 31}, rdr);
+                 Docs{0, 1, 2, 4, 7, 10, 13, 16, 18, 20, 23, 26, 30}, rdr);
     }
 
     // ((same=xyz AND duplicated=abcd) OR (same=xyz AND duplicated=vczc)) AND
@@ -5109,7 +5535,7 @@ TEST_P(BooleanFilterTestCase, mixed) {
         AsDisjunction(child);
       }
 
-      CheckQuery(*tests::Optimized(std::move(root)), Docs{24}, rdr);
+      CheckQuery(*tests::Optimized(std::move(root)), Docs{23}, rdr);
     }
 
     // ((same=xyz AND duplicated=abcd) OR (name=A or name=C or NAME=P or
@@ -5165,7 +5591,7 @@ TEST_P(BooleanFilterTestCase, mixed) {
       AsDisjunction(root);
 
       CheckQuery(*tests::Optimized(std::move(root)),
-                 Docs{1, 2, 3, 5, 8, 11, 14, 16, 17, 19, 21, 24, 27, 31}, rdr);
+                 Docs{0, 1, 2, 4, 7, 10, 13, 15, 16, 18, 20, 23, 26, 30}, rdr);
     }
 
     {
@@ -5191,8 +5617,8 @@ TEST_P(BooleanFilterTestCase, mixed) {
 
       CheckQuery(
         *tests::Optimized(std::move(root)),
-        Docs{1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14, 15, 16,
-             17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32},
+        Docs{0,  1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14, 15,
+             16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31},
         rdr);
     }
 
@@ -5223,7 +5649,7 @@ TEST_P(BooleanFilterTestCase, mixed) {
       AsDisjunction(root);
 
       CheckQuery(*tests::Optimized(std::move(root)),
-                 Docs{1, 2, 3, 5, 8, 11, 14, 17, 19, 21, 24, 27, 31}, rdr);
+                 Docs{0, 1, 2, 4, 7, 10, 13, 16, 18, 20, 23, 26, 30}, rdr);
     }
   }
 }
@@ -5264,8 +5690,8 @@ TEST_P(BooleanFilterTestCase, mixed_ordered) {
     ASSERT_NE(nullptr, prepared.Query(0));
 
     std::vector<irs::doc_id_t> expected_docs{
-      1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14, 15,
-      16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 29, 30, 31, 32};
+      0,  1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14,
+      15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 28, 29, 30, 31};
 
     auto expected_doc = expected_docs.begin();
     for (size_t i = 0, n = prepared.size(); i < n; ++i) {
@@ -5286,7 +5712,8 @@ TEST_P(BooleanFilterTestCase, mixed_ordered) {
       }
 
       ASSERT_EQ(expected_docs.end(), expected_doc);
-      ASSERT_TRUE(irs::irstd::AllEqual(scores.begin(), scores.end()));
+      ASSERT_EQ(scores.end(),
+                absl::c_adjacent_find(scores, std::not_equal_to{}));
     }
   }
 }
@@ -5301,8 +5728,7 @@ TEST_P(BooleanFilterTestCase, and_or_no_collector) {
 
   const auto collect = [&](const irs::Filter& filter,
                            PreparedFilter::CollectMode mode) {
-    PreparedFilter prepared{filter,  rdr, nullptr, irs::IResourceManager::gNoop,
-                            nullptr, mode};
+    PreparedFilter prepared{filter, rdr, nullptr, nullptr, mode};
     Docs docs;
     for (size_t i = 0, n = prepared.size(); i < n; ++i) {
       auto it = prepared.Execute(i);
@@ -5400,7 +5826,7 @@ TEST_P(BooleanFilterTestCase, nested_or_dissolves_unless_scored_merge_differs) {
 namespace {
 
 std::vector<irs::doc_id_t> CollectDocs(const irs::Filter& filter,
-                                       const irs::IndexReader& index,
+                                       std::span<const irs::SegmentView> index,
                                        const irs::Scorer* scorer) {
   PreparedFilter prepared{filter, index, scorer};
   irs::ColumnArgsFetcher fetcher;
@@ -5492,7 +5918,7 @@ TEST_P(BooleanFilterTestCase, excluded_only_child_is_discarded) {
   EXPECT_TRUE(CollectDocs(root, rdr, nullptr).empty());
 }
 
-static constexpr auto kTestDirs = tests::GetDirectories<tests::kTypesDefault>();
+static constexpr auto kTestDirs = tests::kDirParams;
 
 INSTANTIATE_TEST_SUITE_P(boolean_filter_test, BooleanFilterTestCase,
                          ::testing::Combine(::testing::ValuesIn(kTestDirs)),

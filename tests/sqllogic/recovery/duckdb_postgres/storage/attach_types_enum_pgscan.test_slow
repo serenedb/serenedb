@@ -1,0 +1,143 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test inserting/querying enums
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pg_admin_${__DATABASE__} (TYPE POSTGRES);
+
+statement ok
+CALL postgres_execute('pg_admin_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__} TEMPLATE postgresscanner', use_transaction = false);
+
+statement ok
+DETACH pg_admin_${__DATABASE__};
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES)
+
+statement ok
+USE s;
+
+foreach plain FALSE TRUE
+
+statement ok
+SET pg_use_text_protocol = ${plain}
+
+statement ok
+DROP TABLE IF EXISTS enums
+
+statement ok
+DROP TYPE IF EXISTS mood
+
+statement ok
+CREATE TYPE mood AS ENUM ('sad', 'ok', 'happy');
+
+query rowsort
+SELECT UNNEST(enum_range(NULL::MOOD))
+----
+happy
+ok
+sad
+
+statement ok
+CREATE OR REPLACE TABLE enums(e MOOD);
+
+statement ok
+INSERT INTO enums VALUES ('sad');
+
+statement ok
+INSERT INTO enums VALUES ('happy');
+
+statement error Could not convert
+INSERT INTO enums VALUES ('xxx')
+
+statement ok
+INSERT INTO enums VALUES (NULL);
+
+query rowsort
+SELECT * FROM enums
+----
+NULL
+happy
+sad
+
+query
+SELECT * FROM enums WHERE e = 'sad'
+----
+sad
+
+query
+SELECT * FROM enums WHERE e IN ('sad', 'happy') ORDER BY e
+----
+sad
+happy
+
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN SELECT * FROM enums WHERE e IN ('sad', 'happy')
+----
+physical_plan	<REGEX>:.*FILTER.*e IN \('sad', 'happy'\).*POSTGRES_SCAN.*
+
+endloop
+
+statement ok
+RESET pg_use_text_protocol 
+
+# reconnect
+statement ok
+CREATE DATABASE x;
+
+statement ok
+USE x
+
+statement ok
+DETACH s
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES)
+
+statement ok
+USE s;
+
+foreach plain FALSE TRUE
+
+statement ok
+SET pg_use_text_protocol = ${plain}
+
+query rowsort
+SELECT UNNEST(enum_range(NULL::MOOD))
+----
+happy
+ok
+sad
+
+statement ok
+CREATE OR REPLACE TABLE enums(e MOOD);
+
+statement ok
+INSERT INTO enums VALUES ('sad');
+
+statement ok
+INSERT INTO enums VALUES ('happy');
+
+statement ok
+INSERT INTO enums VALUES (NULL);
+
+query rowsort
+SELECT * FROM enums
+----
+NULL
+happy
+sad
+
+statement error Enums in Postgres must be named
+CREATE OR REPLACE TABLE enums(e ENUM('sad', 'happy'));
+
+endloop
+
+statement ok
+RESET pg_use_text_protocol 

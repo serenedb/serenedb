@@ -21,8 +21,8 @@
 #include <absl/algorithm/container.h>
 #include <absl/status/status.h>
 
-#include <duckdb/planner/expression/bound_cast_expression.hpp>
 #include <iresearch/analysis/token_sinks.hpp>
+#include <iresearch/planner/expression/bound_cast_expression.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/string.hpp>
@@ -47,7 +47,9 @@ void BuildFtsTerm(BoolTarget parent, const FilterContext& ctx,
   };
   // SetupTermClause declines for unsupported column types (it is shared with
   // the speculative comparison path); under ts_* syntax that is a user error.
-  if (auto s = SetupTermClause(clause, column_info, value); !s.ok()) {
+  const auto exact = ExactColumnValue(column_info.logical_type, value);
+  SDB_ASSERT(exact);
+  if (auto s = SetupTermClause(clause, column_info, *exact); !s.ok()) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG(s.message()),
       ERR_HINT("The value's type must match the column's indexed type."));
@@ -94,7 +96,7 @@ void AppendTokenGroups(std::span<const duckdb::string_t> terms,
     auto& group = groups.emplace_back();
     group.reserve(end - i);
     for (size_t k = i; k < end; ++k) {
-      group.emplace_back(irs::AsBytesView(terms[k]));
+      group.emplace_back(terms[k].AsBytesView());
     }
     std::sort(group.begin(), group.end());
     group.erase(std::unique(group.begin(), group.end()), group.end());

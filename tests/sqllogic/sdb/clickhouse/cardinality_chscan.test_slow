@@ -9,26 +9,16 @@ statement ok
 ATTACH 'host=${CHHOST} port=${CHPORT} database=chtest' AS chcard (TYPE clickhouse);
 
 query
-EXPLAIN SELECT id FROM chcard.chtest.vedernikoff;
+EXPLAIN (FORMAT compact) SELECT id FROM chcard.chtest.vedernikoff;
 ----
 QUERY PLAN
-╭─ CLICKHOUSE_SCAN_PUSHDOWN ─────────╮
-│ Function: CLICKHOUSE_SCAN_PUSHDOWN │
-│ Table: chtest.vedernikoff          │
-│ Projections: id                    │
-│ ~6 rows                            │
-╰────────────────────────────────────╯
+CLICKHOUSE_SCAN_PUSHDOWN (est=6) Function: CLICKHOUSE_SCAN_PUSHDOWN; Table: chtest.vedernikoff; Projections: id
 
 query
-EXPLAIN SELECT id FROM chcard.chtest.widgets;
+EXPLAIN (FORMAT compact) SELECT id FROM chcard.chtest.widgets;
 ----
 QUERY PLAN
-╭─ CLICKHOUSE_SCAN_PUSHDOWN ─────────╮
-│ Function: CLICKHOUSE_SCAN_PUSHDOWN │
-│ Table: chtest.widgets              │
-│ Projections: id                    │
-│ ~5 rows                            │
-╰────────────────────────────────────╯
+CLICKHOUSE_SCAN_PUSHDOWN (est=5) Function: CLICKHOUSE_SCAN_PUSHDOWN; Table: chtest.widgets; Projections: id
 
 statement ok
 DETACH chcard;

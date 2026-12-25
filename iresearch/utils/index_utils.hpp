@@ -23,9 +23,22 @@
 
 #pragma once
 
-#include "iresearch/index/index_meta.hpp"
-#include "iresearch/index/index_writer.hpp"
+#include <functional>
+#include <span>
+#include <vector>
 
+#include "iresearch/index/segment_view.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
+
+namespace irs {
+
+using Compaction = std::vector<const SegmentView*>;
+using CompactingSegments = containers::FlatHashSet<uint64_t>;
+using CompactionPolicy =
+  std::function<void(Compaction& candidates, std::span<const SegmentView> index,
+                     const CompactingSegments& compacting)>;
+
+}  // namespace irs
 namespace irs::index_utils {
 
 // merge segment if:
@@ -81,7 +94,9 @@ struct CompactionTier {
   // filter out candidates with score less than min_score
   double min_score = 0.;
   double min_singleton_removals = 0.;
+  double min_singleton_deletes = 1.;
   double max_largest_share = 1.;
+  double large_segment_share = 0.5;
 };
 
 CompactionPolicy MakePolicy(const CompactionTier& options);

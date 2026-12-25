@@ -1,0 +1,90 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: Test inserting NULL values into temporal partition columns (year, month, day, hour)
+
+statement ok
+create schema if not exists my_datalake.default_${__DATABASE__};
+
+# ---- Year transform with NULLs ----
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.test_null_year;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.test_null_year (id int, ts TIMESTAMP)
+PARTITIONED BY (year(ts));
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.test_null_year
+select range, case when range % 3 = 0 then NULL else make_timestamp(2020 + (range % 4), 6, 15, 12, 0, 0) end
+from range(30);
+
+statement ok
+create table local_null_year as
+select range as id, case when range % 3 = 0 then NULL else make_timestamp(2020 + (range % 4), 6, 15, 12, 0, 0) end as ts
+from range(30);
+
+query nosort year_result
+select * from local_null_year order by id;
+----
+
+query nosort year_result
+select * from my_datalake.default_${__DATABASE__}.test_null_year order by id;
+----
+
+query
+select count(*) from my_datalake.default_${__DATABASE__}.test_null_year where ts is null;
+----
+10
+
+query
+select count(*) from my_datalake.default_${__DATABASE__}.test_null_year where ts is not null;
+----
+20
+
+# ---- Day transform with NULLs ----
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.test_null_day;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.test_null_day (id int, dt DATE)
+PARTITIONED BY (day(dt));
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.test_null_day
+select range, case when range % 5 = 0 then NULL else ('2020-01-01'::DATE + interval (range) day)::DATE end
+from range(25);
+
+statement ok
+create table local_null_day as
+select range as id, case when range % 5 = 0 then NULL else ('2020-01-01'::DATE + interval (range) day)::DATE end as dt
+from range(25);
+
+query nosort day_result
+select * from local_null_day order by id;
+----
+
+query nosort day_result
+select * from my_datalake.default_${__DATABASE__}.test_null_day order by id;
+----
+
+query
+select count(*) from my_datalake.default_${__DATABASE__}.test_null_day where dt is null;
+----
+5
+
+query
+select count(*) from my_datalake.default_${__DATABASE__}.test_null_day where dt is not null;
+----
+20

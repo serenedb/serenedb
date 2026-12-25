@@ -1,0 +1,149 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Test case insensitive operations
+
+statement ok
+SET default_null_order='nulls_first';
+
+loop i 0 2
+
+statement ok
+CREATE TABLE INTEGERS(I INTEGER);
+
+statement ok
+INSERT INTO integers (i) VALUES (1), (2), (3), (NULL);
+
+query
+SELECT integers.i FROM integers ORDER BY i;
+----
+NULL
+1
+2
+3
+
+# serened matches a quoted column name exactly, as PostgreSQL does
+statement error
+SELECT integers.i AS i FROM integers GROUP BY I ORDER BY "integers"."I";
+----
+db error: ERROR: Table "integers" does not have a column named "I"
+Candidate bindings: "i"
+
+
+# serened matches the quoted "zzz" and "INTEGERS" to names of another case, where PostgreSQL refuses them, so the
+# record gives DuckDB's rows: https://github.com/serenedb/serenedb/issues/3729
+query
+SELECT integers.i AS "ZZZ" FROM integers GROUP BY "zzz" ORDER BY "INTEGERS"."i";
+----
+NULL
+1
+2
+3
+
+# as above
+query
+WITH "CTE"("ZZZ") AS (
+	SELECT integers.i AS "ZZZ" FROM integers GROUP BY "zzz"
+)
+SELECT * FROM cte ORDER BY zZz;
+----
+NULL
+1
+2
+3
+
+statement error
+WITH "CTE"("ZZZ") AS (
+	SELECT integers.i AS "ZZZ" FROM integers GROUP BY "zzz"
+),
+	"cte" AS (SELECT 42)
+
+statement count 4
+UPDATE integers SET i=integers.i+1
+
+query
+SELECT i FROM integers ORDER BY integers.i;
+----
+NULL
+2
+3
+4
+
+statement count 1
+DELETE FROM integers WHERE i IS NULL;
+
+query
+SELECT i FROM integers ORDER BY integers.i;
+----
+2
+3
+4
+
+statement ok
+ALTER TABLE integers ADD COLUMN J INTEGER;
+
+query
+SELECT i, j FROM integers ORDER BY integers.i;
+----
+2	NULL
+3	NULL
+4	NULL
+
+statement count 3
+UPDATE integers SET j=integers.i;
+
+statement ok
+ALTER TABLE integers DROP COLUMN i;
+
+query
+SELECT j FROM integers ORDER BY integers.j;
+----
+2
+3
+4
+
+query
+SELECT tbl.k FROM (SELECT j FROM integers) TBL(K) ORDER BY K;
+----
+2
+3
+4
+
+statement ok
+DROP TABLE integers;
+
+# structs
+statement ok
+CREATE TABLE STRUCTS(S ROW(I ROW(K INTEGER)));
+
+statement ok
+INSERT INTO structs VALUES ({'i': {'k': 42}});
+
+# serened matches a quoted column name exactly, as PostgreSQL does, and the column is s
+statement error
+SELECT structs.S.i.K, "STRUCTS"."S"."I"."K", "structs"."s"."i"."k" FROM structs
+----
+db error: ERROR: Table "structs" does not have a column named "S"
+Candidate bindings: "s"
+
+
+# as above
+statement error
+SELECT "STRUCTS"."S"."I"."K" FROM structs GROUP BY "STRUCTS"."S"."I"."K"
+----
+db error: ERROR: Table "structs" does not have a column named "S"
+Candidate bindings: "s"
+
+
+query
+SELECT structs.S.i.K FROM structs GROUP BY structs.S.i.K
+----
+42
+
+statement ok
+DROP TABLE structs;
+
+statement ok
+SET preserve_identifier_case='lowercase';
+
+endloop

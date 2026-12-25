@@ -1,0 +1,21 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Test transforming a prefix to v1.0.0 storage with CHECKPOINT after INSERT
+
+statement ok
+CREATE DATABASE db;
+
+statement ok
+CREATE TABLE db.data AS
+SELECT
+    i AS id,
+    md5(i::text) AS col_a,
+    md5((i * 2)::text) AS col_b
+FROM generate_series(1, 50000) AS t(i);
+
+statement ok
+CREATE INDEX idx_data ON db.data (col_a, col_b);
+
+statement ok
+CHECKPOINT db;

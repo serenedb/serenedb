@@ -1,0 +1,36 @@
+show-column-names false
+
+control substitution on
+
+foreach type FLOAT
+
+query
+SELECT array_distance([1, 2, 3]::${type}[3], [1, 2, 3]::${type}[3]);
+----
+0
+
+statement ok
+CREATE OR REPLACE TABLE arrays (l ${type}[3]);
+
+statement ok
+INSERT INTO arrays VALUES ([1, 2, 3]), ([1, 2, 4]), ([7, 8, 9]), ([-1, -2, -3]), (NULL);
+
+query rowsort
+SELECT array_distance(l, [1, 2, 3]::${type}[3]) FROM arrays;
+----
+0
+1
+10.392304
+7.483315
+NULL
+
+statement error left argument can not contain NULL values
+SELECT array_distance([1, NULL, 3]::${type}[3], [1, 2, 3]::${type}[3]);
+
+statement error right argument can not contain NULL values
+SELECT array_distance([1, 2, 3]::${type}[3], [1, NULL, 3]::${type}[3]);
+
+statement error array_distance: Array arguments must be of the same size
+SELECT array_distance([1, 2, 3]::${type}[3], [1, 2, 3, 4]::${type}[4]);
+
+endloop

@@ -19,6 +19,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <algorithm>
+#include <memory>
 #include <span>
 #include <utility>
 #include <vector>
@@ -39,7 +40,7 @@ namespace {
 
 class HnswHits : public Root {
  public:
-  HnswHits(std::vector<ScoreDoc>&& hits, const SubReader& segment,
+  HnswHits(std::vector<ScoreDoc>&& hits, const SegmentView& segment,
            ColumnArgsFetcher& fetcher, const irs::detail::ScoreArgs& args)
     : _hits{hits.size(),
             [&](ScoreDoc& slot, size_t i) noexcept { slot = hits[i]; }},
@@ -90,8 +91,8 @@ Root::ptr Family::Make(const HnswQuery& query, const Context& ctx) {
                                     .stats = record.stats,
                                     .fetcher = &ctx.fetcher,
                                     .boost = query.Boost()};
-  return memory::make_managed<HnswHits>(query.RunSearch(), query.Segment(),
-                                        ctx.fetcher, args);
+  return std::make_unique<HnswHits>(query.RunSearch(), query.Segment(),
+                                    ctx.fetcher, args);
 }
 
 }  // namespace irs::hits

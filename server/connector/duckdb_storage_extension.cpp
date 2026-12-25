@@ -20,11 +20,12 @@
 
 #include "connector/duckdb_storage_extension.h"
 
-#include <duckdb/main/attached_database.hpp>
-#include <duckdb/main/config.hpp>
-#include <duckdb/parser/parsed_data/attach_info.hpp>
-#include <duckdb/planner/planner_extension.hpp>
-#include <duckdb/storage/storage_extension.hpp>
+#include <iresearch/main/attached_database.hpp>
+#include <iresearch/main/builtins.hpp>
+#include <iresearch/main/config.hpp>
+#include <iresearch/parser/parsed_data/attach_info.hpp>
+#include <iresearch/planner/planner_pass.hpp>
+#include <iresearch/storage/storage_extension.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <memory>
@@ -41,10 +42,10 @@
 namespace sdb::connector {
 namespace {
 
-duckdb::unique_ptr<duckdb::Catalog> AttachSereneDB(
+std::unique_ptr<duckdb::Catalog> AttachSereneDB(
   duckdb::optional_ptr<duckdb::StorageExtensionInfo>,
   duckdb::ClientContext& context, duckdb::AttachedDatabase& db,
-  const duckdb::string&, duckdb::AttachInfo& info,
+  const std::string&, duckdb::AttachInfo& info,
   duckdb::AttachOptions& options) {
   if (options.access_mode != duckdb::AccessMode::READ_ONLY) {
     THROW_SQL_ERROR(
@@ -52,7 +53,8 @@ duckdb::unique_ptr<duckdb::Catalog> AttachSereneDB(
       ERR_MSG("cannot attach \"", info.path,
               "\" as a SereneDB database: a SereneDB database is created "
               "with CREATE DATABASE"),
-      ERR_HINT("Attach the data directory of another server with READ_ONLY."));
+      ERR_HINT(
+        "Attach the server directory of another server with READ_ONLY."));
   }
   return catalog::AttachForeignDatabase(context, db, info, options);
 }
@@ -71,21 +73,25 @@ std::vector<std::shared_ptr<search::Store>> InvertedStorages(
   return storages;
 }
 
-void RegisterSereneDBStorage(duckdb::DBConfig& config) {
-  auto extension = duckdb::make_shared_ptr<duckdb::StorageExtension>();
-  extension->attach = AttachSereneDB;
-  extension->create_transaction_manager = catalog::CreateTransactionManager;
-  duckdb::StorageExtension::Register(config, "serenedb", std::move(extension));
-}
-
-void RegisterSereneDBOptimizers(duckdb::DatabaseInstance& db) {
-  duckdb::PlannerExtension::Register(
-    duckdb::DBConfig::GetConfig(db),
-    duckdb::PlannerExtension{
-      .post_bind_function = &optimizer::WrapVariantOutputs,
-      .get_sql_value_function = &pg::SystemUserValueFunction,
-    });
-  optimizer::RegisterIResearchPlanOptimizer(db);
-}
-
 }  // namespace sdb::connector
+
+duckdb::StorageExtension& duckdb::SereneDBStorage() {
+  static auto storage = [] {
+    duckdb::StorageExtension result;
+    result.attach = sdb::connector::AttachSereneDB;
+    result.create_transaction_manager = sdb::catalog::CreateTransactionManager;
+    return result;
+  }();
+  return storage;
+}
+
+void duckdb::WrapVariantResults(duckdb::PlannerPassInput& input,
+                                duckdb::BoundStatement& statement) {
+  sdb::optimizer::WrapVariantOutputs(input, statement);
+}
+
+duckdb::GetSQLValueFunctionReturnType duckdb::BindSystemUser(
+  duckdb::PlannerPassInput& input, const std::string& column_name,
+  std::unique_ptr<duckdb::ParsedExpression>& result) {
+  return sdb::pg::SystemUserValueFunction(input, column_name, result);
+}

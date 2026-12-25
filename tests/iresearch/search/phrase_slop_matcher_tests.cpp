@@ -94,7 +94,7 @@ struct OffsetMatch {
 
 template<typename PhraseQueryT>
 std::vector<OffsetMatch> CollectOffsets(const tests::PreparedFilter& prepared,
-                                        const irs::DirectoryReader& rdr) {
+                                        const tests::Reader& rdr) {
   std::vector<OffsetMatch> out;
   size_t i = 0;
   for (auto sub = rdr.begin(); sub != rdr.end(); ++sub, ++i) {
@@ -468,8 +468,7 @@ TEST_P(PhraseSlopMatcherTestCase, set_slot_stats_keep_terms_apart) {
     set.terms.emplace(Term("ref"));
     set.terms.emplace(Term("reo"));
 
-    tests::PreparedFilter prepared{
-      q, rdr, &sort, irs::IResourceManager::gNoop, nullptr, mode};
+    tests::PreparedFilter prepared{q, rdr, &sort, nullptr, mode};
 
     EXPECT_EQ(expected, collected)
       << "mode " << static_cast<int>(mode)
@@ -548,8 +547,7 @@ TEST_P(PhraseSlopMatcherTestCase, variadic_slot_stats_merge_by_term) {
     q.mutable_options()->push_back<irs::ByTermOptions>().term = Term("aa");
     q.mutable_options()->push_back<irs::ByPrefixOptions>().term = Term("re");
 
-    tests::PreparedFilter prepared{
-      q, rdr, &sort, irs::IResourceManager::gNoop, nullptr, mode};
+    tests::PreparedFilter prepared{q, rdr, &sort, nullptr, mode};
 
     EXPECT_EQ(expected, collected)
       << "mode " << static_cast<int>(mode)
@@ -557,7 +555,7 @@ TEST_P(PhraseSlopMatcherTestCase, variadic_slot_stats_merge_by_term) {
   }
 }
 
-static constexpr auto kTestDirs = tests::GetDirectories<tests::kTypesDefault>();
+static constexpr auto kTestDirs = tests::kDirParams;
 
 INSTANTIATE_TEST_SUITE_P(phrase_slop_matcher_test, PhraseSlopMatcherTestCase,
                          ::testing::Combine(::testing::ValuesIn(kTestDirs)),

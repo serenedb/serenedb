@@ -31,45 +31,35 @@
 #include "iresearch/analysis/numeric_terms.hpp"
 #include "iresearch/analysis/token_batch.hpp"
 #include "iresearch/analysis/tokenizer.hpp"
-#include "iresearch/formats/column/col_writer.hpp"
 #include "iresearch/formats/column/norm_writer.hpp"
+#include "iresearch/formats/column/norms_writer.hpp"
 #include "iresearch/formats/field_sink.hpp"
+#include "iresearch/formats/flush_state.hpp"
 #include "iresearch/index/column_info.hpp"
 #include "iresearch/index/field_meta.hpp"
+#include "iresearch/index/flush_order.hpp"
 #include "iresearch/index/inverter/posting_log.hpp"
 #include "iresearch/index/inverter/term_dictionary.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/empty.hpp"
 #include "iresearch/utils/noncopyable.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs {
 
-struct FlushState;
-struct BasicTermReader;
-
-namespace term_dict {
-
-class FieldWriter;
-}
-
-struct InverterMemory {
-  duckdb::Allocator& allocator;
-  IResourceManager& rm;
-};
-
 class FieldInverter : util::Noncopyable {
  public:
   using TermIds = std::span<uint32_t, TokenBatch::kCapacity>;
 
   FieldInverter(field_id id, duckdb::ArenaAllocator& arena, TermIds term_ids,
-                IResourceManager& rm, IndexFeatures index_features,
-                ColWriter* col_writer, const IndexFieldOptions* field_options)
+                IndexFeatures index_features, SegmentNormsWriter* norms,
+                const IndexFieldOptions* field_options)
     : _term_ids{term_ids},
-      _dict{arena, rm},
-      _log{MakePostingLog(arena, rm, LayoutFromFeatures(index_features))},
+      _dict{arena},
+      _log{MakePostingLog(arena, LayoutFromFeatures(index_features))},
       _meta{id, index_features} {
-    if (!col_writer || !IsSubsetOf(IndexFeatures::Norm, index_features)) {
+    if (!norms || !IsSubsetOf(IndexFeatures::Norm, index_features)) {
       return;
     }
     SDB_ENSURE(field_options,
@@ -77,7 +67,7 @@ class FieldInverter : util::Noncopyable {
     const auto norm_id = field_options->GetNormColumnId(id);
     SDB_ENSURE(field_limits::valid(norm_id),
                "GetNormColumnId must return a valid id for field ", id);
-    _col_writer = col_writer;
+    _norms = norms;
     _norm_row_group_size = field_options->row_group_size;
     _meta.norm = norm_id;
   }
@@ -218,8 +208,7 @@ class FieldInverter : util::Noncopyable {
       const auto* ids = ResolveTerms(batch.terms, batch.count);
       uint32_t tok = 0;
       for (const auto& run : runs) {
-        const auto e =
-          _dict_base + static_cast<uint32_t>(run.doc - doc_limits::min());
+        const uint32_t e = _dict_base + run.doc;
         SDB_ASSERT(e < _dict_base + _dict_size);
         if (e != _fill_entry) {
           SDB_ASSERT(_fill_entry == kNoEntry || e > _fill_entry);
@@ -309,9 +298,7 @@ class FieldInverter : util::Noncopyable {
       const uint32_t* pos = nullptr;
       uint32_t len = n;
       if (_dense_pos) {
-        if (last_pos + n < last_pos || last_pos + n >= pos_limits::eof())
-          [[unlikely]] {
-          _error = "the tokenizer produced invalid token positions";
+        if (!CheckLastPos(uint64_t{last_pos} + n)) [[unlikely]] {
           return false;
         }
       } else {
@@ -322,8 +309,11 @@ class FieldInverter : util::Noncopyable {
           monotonic &= pos[i] >= pos[i - 1];
           len += pos[i] != pos[i - 1];
         }
-        if (!monotonic || pos[n - 1] >= pos_limits::eof()) [[unlikely]] {
+        if (!monotonic) [[unlikely]] {
           _error = "the tokenizer produced invalid token positions";
+          return false;
+        }
+        if (!CheckLastPos(pos[n - 1])) [[unlikely]] {
           return false;
         }
       }
@@ -351,7 +341,7 @@ class FieldInverter : util::Noncopyable {
 
   template<typename Log>
   IRS_FORCE_INLINE bool PushRef(Log& log, doc_id_t id, uint32_t e) {
-    SDB_ASSERT(id < doc_limits::eof());
+    SDB_ASSERT(!doc_limits::eof(id));
     Reset<Log::kLayout>(id);
     const auto& entry = log.Entries()[e];
     if (entry.count == 0) {
@@ -397,7 +387,7 @@ class FieldInverter : util::Noncopyable {
   IRS_FORCE_INLINE bool PushDoc(Log& log, doc_id_t id, TokenBatch& batch,
                                 uint32_t base, uint32_t n, const uint32_t* ids,
                                 bool value_start) {
-    SDB_ASSERT(id < doc_limits::eof());
+    SDB_ASSERT(!doc_limits::eof(id));
     SDB_ASSERT(base + n <= batch.count);
     if constexpr (Log::kLayout == TokenLayout::Terms) {
       return PushDocTerms(log, id, ids, n);
@@ -461,17 +451,24 @@ class FieldInverter : util::Noncopyable {
     uint32_t len;
   };
 
+  bool CheckLastPos(uint64_t last_pos) const {
+    if (last_pos > pos_limits::max()) [[unlikely]] {
+      _error = absl::StrCat("the document has more than ", pos_limits::max(),
+                            " token positions");
+      return false;
+    }
+    return true;
+  }
+
   IRS_FORCE_INLINE PosRun ValidatePos(const TokenBatch& batch, uint32_t base,
                                       uint32_t count) const {
     const auto* pos_arr = batch.pos + base;
     const uint32_t pos_base = PosBase();
     if (_dense_pos) {
-      const uint32_t last_pos = pos_base + count;
-      if (last_pos < pos_base || last_pos >= pos_limits::eof()) [[unlikely]] {
-        _error = "the tokenizer produced invalid token positions";
+      if (!CheckLastPos(uint64_t{pos_base} + count)) [[unlikely]] {
         return {pos_limits::eof(), 0};
       }
-      return {last_pos, count};
+      return {pos_base + count, count};
     }
     const uint32_t first_pos = pos_base + pos_arr[0];
     bool monotonic =
@@ -481,13 +478,14 @@ class FieldInverter : util::Noncopyable {
       monotonic &= pos_arr[i] >= pos_arr[i - 1];
       len += pos_arr[i] != pos_arr[i - 1];
     }
-    const uint32_t last_pos = pos_base + pos_arr[count - 1];
-    if (!monotonic || last_pos < pos_base || last_pos >= pos_limits::eof())
-      [[unlikely]] {
+    if (!monotonic) [[unlikely]] {
       _error = "the tokenizer produced invalid token positions";
       return {pos_limits::eof(), 0};
     }
-    return {last_pos, len};
+    if (!CheckLastPos(uint64_t{pos_base} + pos_arr[count - 1])) [[unlikely]] {
+      return {pos_limits::eof(), 0};
+    }
+    return {pos_base + pos_arr[count - 1], len};
   }
 
   IRS_FORCE_INLINE bool ValidateOffs(const TokenBatch& batch, uint32_t base,
@@ -559,7 +557,7 @@ class FieldInverter : util::Noncopyable {
       const auto n = values.size();
       auto* const ids = ResolveTerms(values.data(), n);
       if constexpr (LogT::kLayout == TokenLayout::Terms) {
-        if (!_col_writer) {
+        if (!_norms) {
           CaptureKeywordTerms(log, ids, n, doc_at);
           return true;
         }
@@ -604,11 +602,19 @@ class FieldInverter : util::Noncopyable {
     SDB_ASSERT(Layout() == TokenLayout::Terms);
     auto& log = *std::get_if<PostingLog<TokenLayout::Terms>>(&_log);
     duckdb::string_t terms[kMaxValues];
+    [[maybe_unused]] utils::Need<
+      !kInlineNumericTerm<P>,
+      std::array<byte_type, kMaxValues * numeric_utils::kNumericTermSize<P>>>
+      keys;
     for (size_t base = 0; base < n;) {
       const auto m =
         static_cast<uint32_t>(std::min<size_t>(kMaxValues, n - base));
-      AppendNumericTermsBlock<P>(terms, m,
-                                 [&](size_t j) { return value_at(base + j); });
+      const auto at = [&](size_t j) { return value_at(base + j); };
+      if constexpr (kInlineNumericTerm<P>) {
+        AppendNumericTermsBlock<P>(terms, m, at);
+      } else {
+        AppendNumericTermsBlock<P>(terms, m, at, keys.data());
+      }
       auto* const ids = ResolveTerms(terms, m);
       for (uint32_t k = 0; k < m; ++k) {
         if (!PushDocTerms(log, doc_at(base + k), ids + k, 1)) [[unlikely]] {
@@ -624,10 +630,10 @@ class FieldInverter : util::Noncopyable {
   IRS_FORCE_INLINE void CaptureKeywordTerms(Log& log, const uint32_t* ids,
                                             size_t n, DocAt doc_at) {
     static_assert(Log::kLayout == TokenLayout::Terms);
-    SDB_ASSERT(!_col_writer);
+    SDB_ASSERT(!_norms);
     for (size_t j = 0; j < n; ++j) {
       const doc_id_t doc = doc_at(j);
-      SDB_ASSERT(doc < doc_limits::eof());
+      SDB_ASSERT(!doc_limits::eof(doc));
       SDB_ASSERT(doc >= _state.last_doc);
       log.PushOne(doc, ids[j]);
     }
@@ -638,7 +644,7 @@ class FieldInverter : util::Noncopyable {
   template<typename Log>
   bool PushKeyword(Log& log, doc_id_t id, uint32_t value_size,
                    uint32_t term_id) {
-    SDB_ASSERT(id < doc_limits::eof());
+    SDB_ASSERT(!doc_limits::eof(id));
 
     Reset<Log::kLayout>(id);
 
@@ -651,9 +657,7 @@ class FieldInverter : util::Noncopyable {
       ++_state.stats.len;
     } else {
       const uint32_t pos = _state.last_pos + 1;
-      if (pos >= pos_limits::eof()) [[unlikely]] {
-        _error = absl::StrCat("the document has more than ",
-                              pos_limits::eof() - 1, " token positions");
+      if (!CheckLastPos(pos)) [[unlikely]] {
         return false;
       }
       if constexpr (Log::kLayout == TokenLayout::TermsPos) {
@@ -677,20 +681,18 @@ class FieldInverter : util::Noncopyable {
   }
 
   void FinalizeNorm() {
-    if (!_col_writer || !doc_limits::valid(_state.last_doc)) {
+    if (!_norms || !doc_limits::valid(_state.last_doc)) {
       return;
     }
     if (!_norm_writer) {
-      _norm_writer =
-        &_col_writer->OpenNormColumn(_meta.norm, _norm_row_group_size);
+      _norm_writer = &_norms->Open(_meta.norm, _norm_row_group_size);
     }
-    _norm_writer->Append(
-      static_cast<uint64_t>(_state.last_doc) - doc_limits::min(),
-      _state.stats.len);
+    _norm_writer->Append(static_cast<uint32_t>(_state.last_doc),
+                         _state.stats.len);
   }
 
   struct DocState {
-    doc_id_t last_doc{doc_limits::invalid()};
+    doc_id_t last_doc{doc_limits::kInvalid};
     FieldStats stats;
     uint32_t last_pos{0};
     uint32_t offs{0};
@@ -734,7 +736,7 @@ class FieldInverter : util::Noncopyable {
   TermIds _term_ids;
   TermDictionary _dict;
   PostingLogVariant _log;
-  ColWriter* _col_writer = nullptr;
+  SegmentNormsWriter* _norms = nullptr;
   NormColumnWriter* _norm_writer = nullptr;
   uint32_t _norm_row_group_size = 0;
   FieldMeta _meta;
@@ -754,9 +756,8 @@ struct TermMember {
   uint32_t last_terms = 0;
 };
 
-using TermMembers = std::deque<TermMember, ManagedTypedAllocator<TermMember>>;
-using DocMembers = std::deque<ManagedVector<doc_id_t>,
-                              ManagedTypedAllocator<ManagedVector<doc_id_t>>>;
+using TermMembers = std::deque<TermMember>;
+using DocMembers = std::deque<std::vector<doc_id_t>>;
 
 inline constexpr size_t kTermMembers = 2;
 inline constexpr size_t kDocMembers = kDictMembers - kTermMembers;
@@ -815,14 +816,14 @@ class MemberDocs {
   }
 
  private:
-  static void PushTo(ManagedVector<doc_id_t>& docs, doc_id_t doc) {
+  static void PushTo(std::vector<doc_id_t>& docs, doc_id_t doc) {
     SDB_ASSERT(docs.empty() || docs.back() <= doc);
     if (docs.empty() || docs.back() != doc) {
       docs.push_back(doc);
     }
   }
 
-  ManagedVector<doc_id_t>& Docs(DictMember member) const noexcept {
+  std::vector<doc_id_t>& Docs(DictMember member) const noexcept {
     SDB_ASSERT(Contains({.layout = _layout, .member = member}));
     return (*_docs)[_first + DocIndex(member)];
   }
@@ -834,18 +835,14 @@ class MemberDocs {
 
 class FieldsInverter : util::Noncopyable {
  public:
-  explicit FieldsInverter(InverterMemory mem)
-    : _mem{mem},
-      _arena{mem.allocator},
-      _fields{ManagedTypedAllocator<FieldInverter>{mem.rm}},
-      _terms{ManagedTypedAllocator<TermMember>{mem.rm}},
-      _docs{ManagedTypedAllocator<ManagedVector<doc_id_t>>{mem.rm}} {}
+  explicit FieldsInverter(duckdb::Allocator& allocator)
+    : _allocator{allocator}, _arena{allocator} {}
 
-  void SetColWriter(ColWriter* w) noexcept { _col_writer = w; }
+  void SetNormsWriter(SegmentNormsWriter* w) noexcept { _norms = w; }
   void SetFieldOptions(const IndexFieldOptions* field_options) noexcept {
     _field_options = field_options;
   }
-  duckdb::Allocator& Allocator() const noexcept { return _mem.allocator; }
+  duckdb::Allocator& Allocator() const noexcept { return _allocator; }
 
   FieldInverter* Emplace(field_id id, DictRef dict,
                          IndexFeatures index_features) {
@@ -855,9 +852,8 @@ class FieldsInverter : util::Noncopyable {
       return member.field;
     }
 
-    auto& field =
-      _fields.emplace_back(id, _arena, _term_ids, _mem.rm, index_features,
-                           _col_writer, _field_options);
+    auto& field = _fields.emplace_back(id, _arena, _term_ids, index_features,
+                                       _norms, _field_options);
     member.field = &field;
     if (member.last_terms) {
       field.ReserveTerms(member.last_terms);
@@ -875,8 +871,7 @@ class FieldsInverter : util::Noncopyable {
     }
   }
 
-  void Flush(FieldSink& fw, FlushState& state,
-             std::span<const BasicTermReader* const> extra);
+  void Flush(FieldSink& fw, FlushState& state, const DocOrder& order);
 
   size_t MemoryActive() const noexcept {
     return _arena.SizeInBytes() + FieldsMemory();
@@ -885,6 +880,8 @@ class FieldsInverter : util::Noncopyable {
   size_t MemoryReserved() const noexcept {
     return _arena.AllocationSize() + FieldsMemory();
   }
+
+  uint64_t ReorderBytes() const noexcept;
 
   void Reset() noexcept {
     for (auto& member : _terms) {
@@ -896,7 +893,7 @@ class FieldsInverter : util::Noncopyable {
       }
     }
     for (auto& docs : _docs) {
-      docs = ManagedVector<doc_id_t>{docs.get_allocator()};
+      docs = std::vector<doc_id_t>{};
     }
     _fields.clear();
     _arena.Reset();
@@ -917,7 +914,7 @@ class FieldsInverter : util::Noncopyable {
       entry = {.terms = _terms.size(), .docs = _docs.size(), .layout = layout};
       _terms.resize(_terms.size() + kTermMembers);
       for (size_t n = kDocMembers; n != 0; --n) {
-        _docs.emplace_back(ManagedTypedAllocator<doc_id_t>{_mem.rm});
+        _docs.emplace_back();
       }
     }
     SDB_ENSURE(entry.layout == layout, "term dictionary: field ", id,
@@ -937,14 +934,14 @@ class FieldsInverter : util::Noncopyable {
     return size;
   }
 
-  InverterMemory _mem;
+  duckdb::Allocator& _allocator;
   duckdb::ArenaAllocator _arena;
   std::array<uint32_t, TokenBatch::kCapacity> _term_ids;
-  std::deque<FieldInverter, ManagedTypedAllocator<FieldInverter>> _fields;
+  std::deque<FieldInverter> _fields;
   TermMembers _terms;
   DocMembers _docs;
   FieldsMap _fields_map;
-  ColWriter* _col_writer = nullptr;
+  SegmentNormsWriter* _norms = nullptr;
   const IndexFieldOptions* _field_options = nullptr;
 };
 

@@ -1,0 +1,29 @@
+show-column-names false
+
+control substitution on
+
+# description: Test cycling inserts into the ART.
+
+statement ok
+CREATE TABLE integers (i INTEGER);
+
+statement ok
+CREATE INDEX i_index ON integers(i);
+
+# Insert duplicates and test the count.
+
+loop i 0 10
+
+statement ok
+INSERT INTO integers SELECT range FROM range(100);
+
+loop j 0 40
+
+query
+SELECT COUNT(*) = ${i} + 1 FROM integers WHERE i = ${j};
+----
+t
+
+endloop
+
+endloop

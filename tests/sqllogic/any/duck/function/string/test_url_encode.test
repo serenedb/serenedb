@@ -1,0 +1,49 @@
+show-column-names false
+
+# description: Test url_encode/url_decode
+
+query
+SELECT url_encode(''), url_decode('')
+----
+(empty)	(empty)
+
+query
+SELECT url_encode(NULL), url_decode(NULL)
+----
+NULL	NULL
+
+query
+SELECT url_decode(url_encode('http://www.google.com/this is a long url'))
+----
+http://www.google.com/this is a long url
+
+# verify round trips
+query
+SELECT COUNT(*) from range(1000) t(n) WHERE url_decode(url_encode(chr(n::INT))) = chr(n::INT)
+----
+1000
+
+# partial escapes and invalid escapes are included as literals
+query
+SELECT url_decode('%'), url_decode('%5'), url_decode('%X'), url_decode('%%')
+----
+%	%5	%X	%%
+
+# check invalid UTF8
+statement error decoded value is invalid UTF8
+select url_decode('%FF%FF%FF');
+
+# invalid UTF8 through TRY() on a dictionary-encoded column must not crash
+statement ok
+CREATE TABLE t24268 AS SELECT '%c0' AS c FROM range(4096);
+
+statement ok
+CHECKPOINT;
+
+query
+SELECT COUNT(*) FROM t24268 WHERE TRY(url_decode(c)) IS NULL
+----
+4096
+
+statement error decoded value is invalid UTF8
+SELECT url_decode(c) FROM t24268

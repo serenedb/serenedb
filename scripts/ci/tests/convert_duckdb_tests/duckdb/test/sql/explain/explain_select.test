@@ -1,0 +1,8 @@
+# name: test/sql/explain/explain_select.test
+# description: Query plans are serened's own
+# group: [explain]
+
+query II
+EXPLAIN SELECT 1
+----
+physical_plan	<REGEX>:.*PROJECTION.*

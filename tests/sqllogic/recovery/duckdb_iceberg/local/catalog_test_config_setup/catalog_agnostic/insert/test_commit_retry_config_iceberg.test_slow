@@ -1,0 +1,69 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: commit.retry.* table properties are accepted and a normal commit still succeeds
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.retry_tbl;
+
+# Set the full commit.retry.* family. These must be accepted and a non-conflicting commit must still
+# succeed normally (the retry loop runs the first attempt and breaks on success).
+statement ok
+create table my_datalake.default_${__DATABASE__}.retry_tbl (
+	id INTEGER,
+	data VARCHAR
+) WITH (
+	'commit.retry.num-retries' = '5',
+	'commit.retry.min-wait-ms' = '50',
+	'commit.retry.max-wait-ms' = '5000',
+	'commit.retry.total-timeout-ms' = '60000'
+);
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.retry_tbl values (1, 'a'), (2, 'b');
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.retry_tbl values (3, 'c');
+
+query
+select id, data from my_datalake.default_${__DATABASE__}.retry_tbl order by id;
+----
+1	a
+2	b
+3	c
+
+# num-retries = 0 means "single attempt, no retries"; a normal commit must still succeed.
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.retry_zero;
+
+statement ok
+create table my_datalake.default_${__DATABASE__}.retry_zero (
+	id INTEGER
+) WITH (
+	'commit.retry.num-retries' = '0'
+);
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.retry_zero values (1), (2), (3);
+
+query
+select count(*) from my_datalake.default_${__DATABASE__}.retry_zero;
+----
+3
+
+statement ok
+drop table my_datalake.default_${__DATABASE__}.retry_tbl;
+
+statement ok
+drop table my_datalake.default_${__DATABASE__}.retry_zero;

@@ -1,0 +1,11 @@
+show-column-names false
+
+control substitution on
+
+# description: Test CSV Sample works for Gabor's timings csv file
+
+statement ok
+CREATE OR REPLACE TABLE timings(tool string, sf float, day string, batch_type string, q string, parameters string, time float);
+
+statement count 1095
+COPY timings FROM '${TEST_RESOURCES}/duckdb/data/csv/timings.csv' (HEADER, DELIMITER '|')

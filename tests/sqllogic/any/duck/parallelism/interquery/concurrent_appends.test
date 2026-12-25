@@ -1,0 +1,18 @@
+show-column-names false
+
+# description: Test concurrent small appends to persistent storage
+
+statement ok
+CREATE TABLE integers(i INTEGER)
+
+concurrentloop threadid 0 20
+
+statement ok
+INSERT INTO integers SELECT * FROM range(100);
+
+endloop
+
+query
+SELECT COUNT(*), SUM(i) FROM integers
+----
+2000	99000

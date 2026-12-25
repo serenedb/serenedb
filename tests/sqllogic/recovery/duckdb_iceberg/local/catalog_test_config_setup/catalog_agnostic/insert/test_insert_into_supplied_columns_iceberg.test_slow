@@ -1,0 +1,55 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: Test ducklake updates
+
+statement ok
+CALL enable_logging('HTTP');
+
+statement ok
+set logging_level='debug'
+
+statement ok
+DROP TABLE IF EXISTS my_datalake.default_${__DATABASE__}.test;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.test(a VARCHAR, b BOOLEAN, c INTEGER);
+
+statement ok
+BEGIN
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.test(b, a) VALUES (true, 'test');
+
+query
+SELECT * FROM my_datalake.default_${__DATABASE__}.test;
+----
+test	t	NULL
+
+statement ok
+ABORT
+
+statement ok
+BEGIN
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.test(a, c) VALUES ('test', 42);
+
+query
+SELECT * FROM my_datalake.default_${__DATABASE__}.test;
+----
+test	NULL	42
+
+statement ok
+ABORT

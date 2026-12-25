@@ -1,0 +1,64 @@
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+statement ok
+set enable_logging=true
+
+statement ok
+set logging_level='debug'
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.geometry_type;
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.geometry_list;
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.geometry_in_struct;
+
+statement ok
+create table my_datalake.default_${__DATABASE__}.geometry_type (goe_type GEOMETRY) with ('format-version'='3');
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.geometry_type VALUES ('POINT(1 2)'::GEOMETRY), ('LINESTRING Z (5 5 5, 10 10 10)'::GEOMETRY);
+
+# Geometry reaches the client as WKB. The cast prints it as DuckDB does.
+query rowsort
+select goe_type::VARCHAR from my_datalake.default_${__DATABASE__}.geometry_type;
+----
+goe_type
+LINESTRING Z (5 5 5, 10 10 10)
+POINT (1 2)
+
+statement ok
+create table my_datalake.default_${__DATABASE__}.geometry_list (geo_type_list GEOMETRY[]) with ('format-version'='3');
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.geometry_list VALUES (ARRAY['POINT(1 2)'::GEOMETRY, 'LINESTRING(0 0, 1 1)'::GEOMETRY]);
+
+query
+select geo_type_list::VARCHAR[] from my_datalake.default_${__DATABASE__}.geometry_list;
+----
+geo_type_list
+{"POINT (1 2)","LINESTRING (0 0, 1 1)"}
+
+statement ok
+create table my_datalake.default_${__DATABASE__}.geometry_in_struct (geo_struct STRUCT(label VARCHAR, geom GEOMETRY)) with ('format-version'='3');
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.geometry_in_struct VALUES ({'label': 'point', 'geom': 'POINT(1 2)'::GEOMETRY}), ({'label': 'line', 'geom': 'LINESTRING(0 0, 1 1)'::GEOMETRY});
+
+query rowsort
+select geo_struct::STRUCT(label VARCHAR, geom VARCHAR) from my_datalake.default_${__DATABASE__}.geometry_in_struct;
+----
+geo_struct
+(line,"LINESTRING (0 0, 1 1)")
+(point,"POINT (1 2)")

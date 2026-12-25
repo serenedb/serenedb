@@ -1,0 +1,54 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Test union type
+
+statement ok
+CREATE TABLE tbl(u UNION(i INTEGER, f FLOAT));
+
+statement ok
+INSERT INTO tbl VALUES (1::INTEGER);
+
+query
+SELECT * from tbl;
+----
+1
+
+statement ok
+INSERT INTO tbl VALUES (2.0::FLOAT);
+
+query rowsort
+SELECT * FROM tbl;
+----
+1
+2
+
+query rowsort
+SELECT u.i FROM tbl;
+----
+1
+NULL
+
+query rowsort
+SELECT union_tag(u) FROM tbl;
+----
+f
+i
+
+# Test range insert
+statement ok
+INSERT INTO tbl SELECT i from range(10) tbl(i);
+
+# Test union default value
+statement ok
+CREATE TABLE tbl2(k VARCHAR, u UNION(num INTEGER, str VARCHAR) DEFAULT 'not set');
+
+statement ok
+INSERT INTO tbl2(k) VALUES ('a'), ('b'), ('c');
+
+query rowsort
+SELECT u FROM tbl2;
+----
+not set
+not set
+not set

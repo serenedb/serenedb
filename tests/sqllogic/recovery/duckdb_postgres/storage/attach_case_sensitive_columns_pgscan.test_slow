@@ -1,0 +1,53 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test for table with names that differ only in case
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pg_admin_${__DATABASE__} (TYPE POSTGRES);
+
+statement ok
+CALL postgres_execute('pg_admin_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__} TEMPLATE postgresscanner', use_transaction = false);
+
+statement ok
+DETACH pg_admin_${__DATABASE__};
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES)
+
+query
+SELECT * FROM s.tbl_with_case_sensitive_columns
+----
+42	84
+
+query
+SELECT MyColumn, "MyColumn_1" FROM s.tbl_with_case_sensitive_columns
+----
+42	84
+
+statement ok
+BEGIN
+
+statement ok
+DELETE FROM s.tbl_with_case_sensitive_columns
+
+statement ok
+INSERT INTO s.tbl_with_case_sensitive_columns (MyColumn, "MyColumn_1") VALUES (42, 43);
+
+statement ok
+COMMIT
+
+query
+SELECT MyColumn, "MyColumn_1" FROM s.tbl_with_case_sensitive_columns
+----
+42	43
+
+statement ok
+UPDATE s.tbl_with_case_sensitive_columns SET "MyColumn_1"=84
+
+query
+SELECT MyColumn, "MyColumn_1" FROM s.tbl_with_case_sensitive_columns
+----
+42	84

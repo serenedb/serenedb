@@ -23,9 +23,7 @@
 #include <roaring/roaring64.h>
 
 #include <cstdint>
-#include <duckdb/common/open_file_info.hpp>
-#include <duckdb/common/shared_ptr.hpp>
-#include <duckdb/common/unordered_map.hpp>
+#include <iresearch/common/open_file_info.hpp>
 #include <iresearch/search/filters/filter.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
@@ -38,6 +36,7 @@
 #include <vector>
 
 #include "connector/view_fast_path.h"
+#include "iresearch/utils/containers/node_hash_map.hpp"
 
 namespace duckdb {
 
@@ -93,7 +92,7 @@ void FillFileIdentity(duckdb::ClientContext& context,
                       const duckdb::OpenFileInfo& file,
                       search::FileManifestEntry& entry);
 
-duckdb::vector<duckdb::OpenFileInfo> ListSourceFiles(
+std::vector<duckdb::OpenFileInfo> ListSourceFiles(
   const duckdb::MultiFileList& list);
 
 search::FileManifest CaptureManifest(duckdb::ClientContext& context,
@@ -118,10 +117,10 @@ struct FileDiff {
 
 struct Source {
   ViewFastPath fast_path;
-  duckdb::unique_ptr<duckdb::FunctionData> bind;
+  std::unique_ptr<duckdb::FunctionData> bind;
   duckdb::MultiFileList* list = nullptr;
   duckdb::IcebergMultiFileList* iceberg_list = nullptr;
-  duckdb::vector<duckdb::OpenFileInfo> files;
+  std::vector<duckdb::OpenFileInfo> files;
   int64_t version = 0;
 };
 
@@ -139,8 +138,9 @@ class IcebergObserve {
 
   struct DeleteMask {
     uint64_t file_id;
-    duckdb::shared_ptr<const roaring::api::roaring64_bitmap_t> rows;
-    duckdb::shared_ptr<const duckdb::unordered_map<int32_t, roaring::Roaring>>
+    std::shared_ptr<const roaring::api::roaring64_bitmap_t> rows;
+    std::shared_ptr<
+      const irs::containers::NodeHashMap<int32_t, roaring::Roaring>>
       dv;
   };
 
@@ -154,8 +154,7 @@ class IcebergObserve {
 
   duckdb::IcebergMultiFileList& List() const noexcept { return _list; }
 
-  const duckdb::vector<duckdb::MultiFileColumnDefinition>& GlobalColumns()
-    const;
+  const std::vector<duckdb::MultiFileColumnDefinition>& GlobalColumns() const;
 
   std::vector<DeleteMask> del_masks;
 

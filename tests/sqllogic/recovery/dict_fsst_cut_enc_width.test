@@ -16,10 +16,6 @@ statement ok
 CREATE DATABASE dfw;
 
 
-statement ok
-ATTACH '${__TEST_DIR__}/dfw_width_native.db' AS dfwn (TYPE duckdb);
-
-
 # one width step, taken late: short all-unique values, then a single long one near the boundary
 statement ok
 CREATE TABLE dfw.one_step AS
@@ -64,28 +60,7 @@ CREATE TABLE dfw.width_and_flip AS
 
 
 statement ok
-CREATE TABLE dfwn.one_step AS
-  SELECT ord, CASE WHEN ord = 33000 THEN repeat('L', 160) ELSE substr(md5(ord::VARCHAR),1,12) END AS s
-  FROM range(34600) t(ord) ORDER BY ord;
-
-
-statement ok
-CREATE TABLE dfwn.staircase AS
-  SELECT ord,
-         CASE WHEN ord = 20000 THEN repeat('a', 130)
-              WHEN ord = 24000 THEN repeat('b', 260)
-              WHEN ord = 28000 THEN repeat('c', 520)
-              WHEN ord = 32000 THEN repeat('d', 1040)
-              ELSE substr(md5(ord::VARCHAR),1,12) END AS s
-  FROM range(34600) t(ord) ORDER BY ord;
-
-
-statement ok
 CHECKPOINT dfw;
-
-
-statement ok
-CHECKPOINT dfwn;
 
 
 query
@@ -94,13 +69,9 @@ UNION ALL SELECT 'own_staircase', count(*), bool_and(s = CASE WHEN ord = 20000 T
 UNION ALL SELECT 'own_wide_first', count(*), bool_and(s = CASE WHEN ord = 0 THEN repeat('L',160) ELSE substr(md5(ord::VARCHAR),1,12) END) FROM dfw.wide_first
 UNION ALL SELECT 'own_growing', count(*), bool_and(s = repeat('x', 8 + (ord // 400))||substr(md5(ord::VARCHAR),1,12)) FROM dfw.growing
 UNION ALL SELECT 'own_width_and_flip', count(*), bool_and(s = CASE WHEN ord = 32000 THEN repeat('L',160) WHEN ord >= 33000 THEN substr(md5('0'),1,12) ELSE substr(md5(ord::VARCHAR),1,12) END) FROM dfw.width_and_flip
-UNION ALL SELECT 'nat_one_step', count(*), bool_and(s = CASE WHEN ord = 33000 THEN repeat('L',160) ELSE substr(md5(ord::VARCHAR),1,12) END) FROM dfwn.one_step
-UNION ALL SELECT 'nat_staircase', count(*), bool_and(s = CASE WHEN ord = 20000 THEN repeat('a',130) WHEN ord = 24000 THEN repeat('b',260) WHEN ord = 28000 THEN repeat('c',520) WHEN ord = 32000 THEN repeat('d',1040) ELSE substr(md5(ord::VARCHAR),1,12) END) FROM dfwn.staircase
 ORDER BY shape;
 ----
 shape	n	rows_match
-nat_one_step	34600	t
-nat_staircase	34600	t
 own_growing	20000	t
 own_one_step	34600	t
 own_staircase	34600	t
@@ -112,16 +83,11 @@ own_width_and_flip	34600	t
 # read back at the new width rather than truncated to the old one
 query
 SELECT (SELECT max(length(s)) FROM dfw.one_step) AS own_max_len,
-       (SELECT max(length(s)) FROM dfw.staircase) AS own_staircase_max,
-       (SELECT max(length(s)) FROM dfwn.staircase) AS nat_staircase_max;
+       (SELECT max(length(s)) FROM dfw.staircase) AS own_staircase_max;
 ----
-own_max_len	own_staircase_max	nat_staircase_max
-160	1040	1040
+own_max_len	own_staircase_max
+160	1040
 
 
 statement ok
 DROP DATABASE dfw;
-
-
-statement ok
-DETACH dfwn;

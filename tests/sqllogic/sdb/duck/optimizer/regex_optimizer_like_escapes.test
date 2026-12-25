@@ -1,0 +1,71 @@
+show-column-names false
+control comparemode duckdb
+
+# description: A regex rewritten to LIKE escapes the characters LIKE reads as special, a backslash included
+
+statement ok
+CREATE TABLE t AS SELECT * FROM (VALUES ('C:\Windows\System32'), ('C:Windows'), ('a\xyz'), ('a%'), ('a%b'), ('axb'), ('a_c'), ('abc')) t(s);
+
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN ANALYZE SELECT regexp_matches(s, '^C:\\Windows'), regexp_matches(s, '^a\\'), regexp_matches(s, '^a%'), regexp_matches(s, '^a_c$'), regexp_matches(s, '\\.*System', 's'), s FROM t
+----
+analyzed_plan	<REGEX>:.*"~~"\(s, 'C:\\\\Windows%'\).*"~~"\(s, 'a\\\\%'\).*"~~"\(s, 'a\\%%'\).*"~~"\(s, 'a\\_c'\).*"~~"\(s, '%\\\\%System%'\).*
+
+query
+SELECT s, regexp_matches(s, '^C:\\Windows'), regexp_matches(s, '^a\\') FROM t ORDER BY s
+----
+C:Windows	f	f
+C:\\Windows\\System32	t	f
+a%	f	f
+a%b	f	f
+a\\xyz	f	t
+a_c	f	f
+abc	f	f
+axb	f	f
+
+query
+SELECT s, regexp_matches(s, '^a%'), regexp_matches(s, '^a_c$'), regexp_matches(s, '\\.*System', 's') FROM t ORDER BY s
+----
+C:Windows	f	f	f
+C:\\Windows\\System32	f	f	t
+a%	t	f	f
+a%b	t	f	f
+a\\xyz	f	f	f
+a_c	f	t	f
+abc	f	f	f
+axb	f	f	f
+
+# a filter pushes the LIKE's literal prefix into the scan, read with the same escapes
+query
+EXPLAIN SELECT s FROM t WHERE regexp_matches(s, '^C:\\Windows')
+----
+physical_plan	<REGEX>:.*s >= 'C:\\Windows'.*s < 'C:\\Windowt'.*
+
+query
+SELECT s FROM t WHERE regexp_matches(s, '^C:\\Windows')
+----
+C:\\Windows\\System32
+
+query
+EXPLAIN SELECT s FROM t WHERE regexp_matches(s, '^a%')
+----
+physical_plan	<REGEX>:.*s >= 'a%'.*
+
+query
+SELECT s FROM t WHERE regexp_matches(s, '^a%') ORDER BY s
+----
+a%
+a%b
+
+query
+EXPLAIN SELECT s FROM t WHERE regexp_matches(s, '^a_c$')
+----
+physical_plan	<REGEX>:.*s = 'a_c'.*
+
+query
+SELECT s FROM t WHERE regexp_matches(s, '^a_c$')
+----
+a_c

@@ -19,11 +19,10 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <benchmark/benchmark.h>
-#include <sys/mman.h>
-#include <unistd.h>
 
 #include <array>
 #include <iresearch/formats/posting/block_codec.hpp>
+#include <iresearch/formats/posting/block_encode.hpp>
 #include <iresearch/formats/posting/block_io.hpp>
 #include <iresearch/formats/posting/common.hpp>
 #include <iresearch/search/detail/bitset_build.hpp>
@@ -32,63 +31,40 @@
 #include <utility>
 #include <vector>
 
+#include "guarded_memory.hpp"
+
 namespace {
 
 namespace bc = irs::block_codec;
 
 using Codec = bc::BlockCodec;
+using Encoder = bc::BlockEncoder;
+using tests::GuardedMemory;
 
 constexpr uint32_t kBlock = bc::kBlock;
 constexpr uint32_t kSlack = 64;
 constexpr uint32_t kListDocs = 1024 * kBlock;
 
-class Guarded {
- public:
-  explicit Guarded(size_t size) {
-    const auto page = static_cast<size_t>(sysconf(_SC_PAGESIZE));
-    _size = (size + page - 1) / page * page + page;
-    _base =
-      static_cast<irs::byte_type*>(mmap(nullptr, _size, PROT_READ | PROT_WRITE,
-                                        MAP_PRIVATE | MAP_ANONYMOUS, -1, 0));
-    SDB_VERIFY(_base != MAP_FAILED, "mmap");
-    _end = _base + _size - page;
-    SDB_VERIFY(mprotect(_end, page, PROT_NONE) == 0, "mprotect");
-  }
-
-  ~Guarded() { munmap(_base, _size); }
-
-  irs::byte_type* Bytes(size_t size) { return _end - size; }
-
-  uint32_t* Values(size_t count) {
-    return reinterpret_cast<uint32_t*>(_end - count * sizeof(uint32_t));
-  }
-
- private:
-  irs::byte_type* _base;
-  irs::byte_type* _end;
-  size_t _size;
-};
-
 struct Guards {
-  Guarded encoded{bc::kMaxBlockBytes};
-  Guarded in{bc::kMaxBlockBytes + bc::kInSlack};
-  Guarded out{(kBlock + bc::kOutSlack) * sizeof(uint32_t)};
+  GuardedMemory encoded{bc::kMaxBlockBytes};
+  GuardedMemory in{bc::kMaxBlockBytes + bc::kInSlack};
+  GuardedMemory out{(kBlock + bc::kOutSlack) * sizeof(uint32_t)};
 };
 
 void CheckDocsBlock(Guards& guards, const std::vector<irs::doc_id_t>& docs,
                     irs::doc_id_t prev, const bc::EncodeOptions& options) {
   const auto len = static_cast<uint32_t>(docs.size());
   const bool full = len == kBlock;
-  auto* encoded = guards.encoded.Bytes(bc::kMaxBlockBytes);
+  auto* encoded = guards.encoded.Last(bc::kMaxBlockBytes);
   const auto size =
-    full ? Codec::EncodeDeltaBlock(docs.data(), prev, encoded, options)
-         : Codec::EncodeDeltaTail(docs.data(), len, prev, encoded, options);
+    full ? Encoder::EncodeDeltaBlock(docs.data(), prev, encoded, options)
+         : Encoder::EncodeDeltaTail(docs.data(), len, prev, encoded, options);
   SDB_VERIFY(size == (full ? Codec::DeltaBlockSize(encoded)
                            : Codec::DeltaTailSize(encoded, len)),
              "docs size, len ", len);
-  auto* in = guards.in.Bytes(size + bc::kInSlack);
+  auto* in = guards.in.Last(size + bc::kInSlack);
   std::memcpy(in, encoded, size);
-  auto* out = guards.out.Values(len + bc::kOutSlack);
+  auto* out = guards.out.Last<irs::doc_id_t>(len + bc::kOutSlack);
   const auto* end = full ? Codec::DecodeDeltaBlock(in, prev, out)
                          : Codec::DecodeDeltaTail(in, len, prev, out);
   SDB_VERIFY(end == in + size, "docs end, len ", len, " token ",
@@ -107,16 +83,16 @@ void CheckValuesBlock(Guards& guards, const std::vector<uint32_t>& values,
                       const bc::EncodeOptions& options) {
   const auto len = static_cast<uint32_t>(values.size());
   const bool full = len == kBlock;
-  auto* encoded = guards.encoded.Bytes(bc::kMaxBlockBytes);
+  auto* encoded = guards.encoded.Last(bc::kMaxBlockBytes);
   const auto size =
-    full ? Codec::EncodeValuesBlock(values.data(), encoded, options)
-         : Codec::EncodeValuesTail(values.data(), len, encoded, options);
+    full ? Encoder::EncodeValuesBlock(values.data(), encoded, options)
+         : Encoder::EncodeValuesTail(values.data(), len, encoded, options);
   SDB_VERIFY(size == (full ? Codec::ValuesBlockSize(encoded)
                            : Codec::ValuesTailSize(encoded, len)),
              "values size, len ", len);
-  auto* in = guards.in.Bytes(size + bc::kInSlack);
+  auto* in = guards.in.Last(size + bc::kInSlack);
   std::memcpy(in, encoded, size);
-  auto* out = guards.out.Values(len + bc::kOutSlack);
+  auto* out = guards.out.Last<uint32_t>(len + bc::kOutSlack);
   const auto* end = full ? Codec::DecodeValuesBlock(in, out)
                          : Codec::DecodeValuesTail(in, len, out);
   SDB_VERIFY(end == in + size, "values end, len ", len, " token ",
@@ -206,12 +182,13 @@ uint64_t SelfCheck() {
   }
   for (const auto& options : CheckedOptions()) {
     for (uint32_t len = 1; len <= kBlock; ++len) {
-      for (const irs::doc_id_t prev : {0U, 1000U, 50'000'000U}) {
+      for (const irs::doc_id_t prev :
+           {irs::doc_limits::kInvalid, 0, 1000, 50'000'000}) {
         for (const uint32_t max_gap : {1U, 2U, 3U, 64U, 70'000U}) {
           for (const uint32_t outliers : {0U, 1U, 5U}) {
             for (const uint32_t outlier_gap : {3'000'000U, 2'000'000'000U}) {
-              if (uint64_t{prev} + uint64_t{len} * max_gap +
-                    uint64_t{outliers} * outlier_gap >
+              if (int64_t{prev} + int64_t{len} * max_gap +
+                    int64_t{outliers} * outlier_gap >
                   std::numeric_limits<int32_t>::max()) {
                 continue;
               }
@@ -425,7 +402,7 @@ irs::bstring EncodeDocs(const std::vector<irs::doc_id_t>& docs) {
     const auto* first = docs.data() + b * kBlock;
     prev = ListPrev(b, prev);
     bytes.append(block.data(),
-                 Codec::EncodeDeltaBlock(first, prev, block.data()));
+                 Encoder::EncodeDeltaBlock(first, prev, block.data()));
     prev = first[kBlock - 1];
   }
   bytes.append(kSlack, 0);
@@ -454,8 +431,8 @@ irs::bstring EncodeValues(const std::vector<uint32_t>& values,
     for (uint32_t i = 0; i != kBlock; ++i) {
       stored[i] = values[b * kBlock + i] - Add;
     }
-    bytes.append(block.data(), Codec::EncodeValuesBlock(stored.data(),
-                                                        block.data(), options));
+    bytes.append(block.data(), Encoder::EncodeValuesBlock(
+                                 stored.data(), block.data(), options));
   }
   bytes.append(kSlack, 0);
   const auto* p = bytes.data();
@@ -644,7 +621,7 @@ void BmEncodeDocs(benchmark::State& state) {
     for (uint32_t b = 0; b != kEncodeValues / kBlock; ++b) {
       const auto* first = docs.data() + b * kBlock;
       benchmark::DoNotOptimize(
-        Codec::EncodeDeltaBlock(first, prev, out.data()));
+        Encoder::EncodeDeltaBlock(first, prev, out.data()));
       prev = first[kBlock - 1];
     }
   }
@@ -657,7 +634,7 @@ void EncodeValueBlocks(benchmark::State& state,
   std::vector<irs::byte_type> out(bc::kMaxBlockBytes + kSlack);
   for (auto _ : state) {
     for (uint32_t b = 0; b != kEncodeValues / kBlock; ++b) {
-      benchmark::DoNotOptimize(Codec::EncodeValuesBlock(
+      benchmark::DoNotOptimize(Encoder::EncodeValuesBlock(
         values.data() + b * kBlock, out.data(), options));
     }
   }
@@ -712,8 +689,11 @@ void DecodeTailDocs(benchmark::State& state) {
   irs::bstring bytes;
   std::array<irs::byte_type, bc::kMaxBlockBytes> block;
   for (uint32_t t = 0; t != kTails; ++t) {
-    bytes.append(block.data(), Codec::EncodeDeltaTail(docs.data() + t * len,
-                                                      len, 0, block.data()));
+    bytes.append(
+      block.data(),
+      Encoder::EncodeDeltaTail(
+        reinterpret_cast<const irs::doc_id_t*>(docs.data()) + t * len, len, 0,
+        block.data()));
   }
   const auto size = bytes.size();
   bytes.append(kSlack, 0);
@@ -756,8 +736,8 @@ void BmTailValues(benchmark::State& state) {
   irs::bstring bytes;
   std::array<irs::byte_type, bc::kMaxBlockBytes> block;
   for (uint32_t t = 0; t != kTails; ++t) {
-    bytes.append(block.data(), Codec::EncodeValuesTail(values.data() + t * len,
-                                                       len, block.data()));
+    bytes.append(block.data(), Encoder::EncodeValuesTail(
+                                 values.data() + t * len, len, block.data()));
   }
   const auto size = bytes.size();
   bytes.append(kSlack, 0);
@@ -786,8 +766,9 @@ void BmEncodeTailDocs(benchmark::State& state) {
   std::array<irs::byte_type, bc::kMaxBlockBytes> block;
   for (auto _ : state) {
     for (uint32_t t = 0; t != kTails; ++t) {
-      benchmark::DoNotOptimize(
-        Codec::EncodeDeltaTail(docs.data() + t * len, len, 0, block.data()));
+      benchmark::DoNotOptimize(Encoder::EncodeDeltaTail(
+        reinterpret_cast<const irs::doc_id_t*>(docs.data()) + t * len, len, 0,
+        block.data()));
     }
   }
   state.SetItemsProcessed(state.iterations() * kTails * len);
@@ -801,7 +782,7 @@ void BmEncodeTailValues(benchmark::State& state) {
   for (auto _ : state) {
     for (uint32_t t = 0; t != kTails; ++t) {
       benchmark::DoNotOptimize(
-        Codec::EncodeValuesTail(values.data() + t * len, len, block.data()));
+        Encoder::EncodeValuesTail(values.data() + t * len, len, block.data()));
     }
   }
   state.SetItemsProcessed(state.iterations() * kTails * len);
@@ -864,8 +845,8 @@ const irs::bstring& CachedBias(GapShape shape, uint32_t mean_x10) {
   std::array<irs::byte_type, bc::kMaxBlockBytes> block;
   irs::doc_id_t prev = 0;
   for (uint32_t b = 0; b != kBiasDocs / kBlock; ++b) {
-    bytes.append(block.data(), Codec::EncodeDeltaBlock(docs.data() + b * kBlock,
-                                                       prev, block.data()));
+    bytes.append(block.data(), Encoder::EncodeDeltaBlock(
+                                 docs.data() + b * kBlock, prev, block.data()));
     prev = docs[b * kBlock + kBlock - 1];
   }
   bytes.append(kSlack, 0);
@@ -917,11 +898,11 @@ void BmBiasSink(benchmark::State& state) {
   irs::detail::HoleBuf holes;
   irs::DocsBuf buf;
   for (auto _ : state) {
-    irs::BytesViewInput in{
+    duckdb::MemoryReader in{
       irs::bytes_view{encoded.data(), encoded.size() - kSlack}};
     Sink sink{words.data()};
     irs::detail::ReadPosting(meta, in, nullptr, holes.data, buf.data(), false,
-                             false, sink);
+                             sink);
     benchmark::DoNotOptimize(words.data());
     benchmark::ClobberMemory();
   }

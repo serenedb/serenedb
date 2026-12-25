@@ -1,0 +1,43 @@
+show-column-names false
+
+# description: Test large deletions with transactions
+
+connection con1
+statement ok
+CREATE TABLE a AS SELECT * FROM range(1000000) t1(i);
+
+connection con2
+statement ok
+BEGIN TRANSACTION
+
+connection con2
+query
+SELECT COUNT(*) FROM a
+----
+1000000
+
+connection con1
+statement count 500000
+DELETE FROM a WHERE i%2=0
+
+connection con1
+query
+SELECT COUNT(*) FROM a
+----
+500000
+
+connection con2
+query
+SELECT COUNT(*) FROM a
+----
+1000000
+
+connection con2
+statement ok
+COMMIT
+
+connection con2
+query
+SELECT COUNT(*) FROM a
+----
+500000

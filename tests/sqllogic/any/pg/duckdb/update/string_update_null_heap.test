@@ -1,0 +1,17 @@
+# description: VARCHAR update where a leading row turns NULL and a trailing row gets a heap string
+
+statement ok
+CREATE TABLE test (id INTEGER, s VARCHAR);
+
+statement ok
+INSERT INTO test VALUES (1, 'a'), (2, 'b');
+
+statement ok
+UPDATE test SET s=CASE WHEN id=1 THEN NULL ELSE 'cccccccccccccccccccc' END;
+
+query
+SELECT * FROM test ORDER BY id;
+----
+id	s
+1	NULL
+2	cccccccccccccccccccc

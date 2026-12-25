@@ -1,0 +1,59 @@
+//===----------------------------------------------------------------------===//
+//                         DuckDB
+//
+// duckdb/parser/expression/lambda_expression.hpp
+//
+//
+//===----------------------------------------------------------------------===//
+
+#pragma once
+
+#include "iresearch/utils/containers/node_hash_set.hpp"
+#include <vector>
+#include "iresearch/parser/expression/columnref_expression.hpp"
+#include "iresearch/parser/parsed_expression.hpp"
+
+namespace duckdb {
+
+class LambdaExpression : public ParsedExpression {
+public:
+	static constexpr const ExpressionClass TYPE = ExpressionClass::LAMBDA;
+
+public:
+	LambdaExpression(std::vector<std::string> named_parameters_p, std::unique_ptr<ParsedExpression> expr);
+
+public:
+	const ParsedExpression &Left() const {
+		return *lhs;
+	}
+	std::unique_ptr<ParsedExpression> &LeftMutable() {
+		return lhs;
+	}
+	const ParsedExpression &Right() const {
+		return *expr;
+	}
+	std::unique_ptr<ParsedExpression> &RightMutable() {
+		return expr;
+	}
+
+	std::vector<std::reference_wrapper<const ColumnRefExpression>> ExtractColumnRefExpressions() const;
+	identifier_set_t ParameterNames() const;
+	//! Returns true, if the column_name is a lambda parameter name
+	static bool IsLambdaParameter(const std::vector<identifier_set_t> &lambda_params, const Identifier &column_name);
+
+	std::string ToString() const override;
+	bool Equals(const ParsedExpression &other) const override;
+	std::unique_ptr<ParsedExpression> Copy() const override;
+
+	void Serialize(Serializer &serializer) const override;
+	static std::unique_ptr<ParsedExpression> Deserialize(Deserializer &deserializer);
+
+private:
+	std::unique_ptr<ParsedExpression> lhs;
+	std::unique_ptr<ParsedExpression> expr;
+
+private:
+	LambdaExpression();
+};
+
+} // namespace duckdb

@@ -1,0 +1,6 @@
+show-column-names false
+
+# description: Test access mode setting
+
+statement error Cannot change access_mode setting while database is running
+SET access_mode='read_only'

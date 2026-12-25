@@ -20,8 +20,8 @@
 
 #pragma once
 
-#include <duckdb/function/table_function.hpp>
-#include <duckdb/main/database.hpp>
+#include <iresearch/function/table_function.hpp>
+#include <iresearch/main/database.hpp>
 
 #include "catalog/entry/system_table.h"
 #include "pg/catalog/engine/system_table.h"
@@ -36,8 +36,8 @@ struct SystemTableBindData final : duckdb::FunctionData {
     : SystemTableBindData{entry.Table(),
                           entry.catalog.Cast<catalog::BaseCatalog>(), &entry} {}
 
-  duckdb::unique_ptr<duckdb::FunctionData> Copy() const final {
-    return duckdb::make_uniq<SystemTableBindData>(*this);
+  std::unique_ptr<duckdb::FunctionData> Copy() const final {
+    return std::make_unique<SystemTableBindData>(*this);
   }
 
   bool Equals(const duckdb::FunctionData& other) const final {
@@ -55,7 +55,7 @@ struct SystemTableBindData final : duckdb::FunctionData {
 
 duckdb::TableFunction BindSystemTableScan(
   catalog::SystemTableEntry& entry,
-  duckdb::unique_ptr<duckdb::FunctionData>& bind_data);
+  std::unique_ptr<duckdb::FunctionData>& bind_data);
 
 void RegisterSystemTableScanFunction(duckdb::DatabaseInstance& db);
 

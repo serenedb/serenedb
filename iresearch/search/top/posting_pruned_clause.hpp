@@ -40,12 +40,11 @@ class PostingPrunedClause : public PrunedProbeBase<InputType> {
   using Base::_left_in_list;
   using Base::_needs_reposition;
   using Base::_provider;
-  using Base::_recipe;
   using Base::_walk;
   using Base::DecodeLazyFreqs;
   using Base::Matches;
-  using Base::Members;
   using Base::ReadFill;
+  using Base::Tests;
 
  public:
   using Base::AdvanceBlock;
@@ -54,28 +53,30 @@ class PostingPrunedClause : public PrunedProbeBase<InputType> {
 
   PostingPrunedClause() = default;
 
-  void Prepare(const PostingMeta& meta, const IndexInput& doc_in,
-               IndexFeatures layout, const SubReader& segment,
+  void Prepare(const PostingMeta& meta, const duckdb::InputFile* doc_in,
+               IndexFeatures layout, const SegmentView& segment,
                const TermReader& field, const detail::ScoreArgs& args) {
-    _leaf.Single();
     _lazy = nullptr;
     if (Base::PrepareCommon(meta, doc_in, layout, segment, field, args)) {
-      _doc = doc_limits::min() + meta.doc_delta;
-      _last = _doc;
+      _leaf.Inline(meta.docs_count, detail::InlineKindOf(meta));
+      _doc = meta.first;
+    } else {
+      _leaf.Inline(1, block_io::FillLeaf::Kind::DocsTail);
     }
   }
 
-  PostingPrunedClause(const PostingMeta& meta, const IndexInput& doc_in,
-                      IndexFeatures layout, const SubReader& segment,
+  PostingPrunedClause(const PostingMeta& meta, const duckdb::InputFile* doc_in,
+                      IndexFeatures layout, const SegmentView& segment,
                       const TermReader& field, const detail::ScoreArgs& args) {
     Prepare(meta, doc_in, layout, segment, field, args);
   }
 
   ScoreFunction PrepareScore() {
-    SDB_ASSERT(_recipe.segment != nullptr && _recipe.field != nullptr);
+    const auto& recipe = _provider.recipe;
+    SDB_ASSERT(recipe.segment != nullptr && recipe.field != nullptr);
     _provider.freq.value = _gather;
-    return irs::detail::PrepareScore(_recipe.args, *_recipe.segment,
-                                     _recipe.field->meta(), _provider);
+    return irs::detail::PrepareScore(recipe.args, *recipe.segment,
+                                     recipe.field->meta(), _provider);
   }
 
   IRS_FORCE_INLINE void FetchScoreArgs(uint32_t slot) noexcept {
@@ -90,9 +91,10 @@ class PostingPrunedClause : public PrunedProbeBase<InputType> {
     if (last < _doc) {
       return 0;
     }
-    if (n > 2 &&
-        uint64_t{last - docs[0]} * _leaf.Len() <
-          uint64_t{n - 2} * irs::detail::kProbeSteps * (_last - _base)) {
+    const uint32_t spread = last - docs[0];
+    const uint32_t span = this->LeafSpan();
+    if (n > 2 && uint64_t{spread} * _leaf.Len() <
+                   uint64_t{n - 2} * irs::detail::kProbeSteps * span) {
       return Merge(docs, n, freqs);
     }
     ScoreMask hits = 0;
@@ -115,14 +117,14 @@ class PostingPrunedClause : public PrunedProbeBase<InputType> {
   uint32_t Keep(doc_id_t* IRS_RESTRICT docs, score_t* IRS_RESTRICT scores,
                 uint32_t n) {
     uint32_t kept = 0;
-    Members(docs, n,
-            [&](uint32_t i, doc_id_t doc, bool hit, uint32_t freq)
-              IRS_FORCE_INLINE {
-                docs[kept] = doc;
-                scores[kept] = scores[i];
-                _gather[kept] = freq;
-                kept += static_cast<uint32_t>(hit);
-              });
+    Tests(docs, n,
+          [&](uint32_t i, doc_id_t doc, bool hit, uint32_t freq)
+            IRS_FORCE_INLINE {
+              docs[kept] = doc;
+              scores[kept] = scores[i];
+              _gather[kept] = freq;
+              kept += static_cast<uint32_t>(hit);
+            });
     return kept;
   }
 
@@ -146,7 +148,7 @@ class PostingPrunedClause : public PrunedProbeBase<InputType> {
                                 uint32_t* IRS_RESTRICT freqs) {
     doc_id_t targets[kScoreBlock];
     std::fill(std::copy_n(docs, n, targets), std::end(targets),
-              doc_limits::eof());
+              doc_limits::kEOF);
     ScoreMask hits = 0;
     Matches(targets, n, [&](uint32_t i, uint32_t freq) IRS_FORCE_INLINE {
       freqs[i] = freq;
@@ -157,10 +159,10 @@ class PostingPrunedClause : public PrunedProbeBase<InputType> {
 
   IRS_NO_INLINE doc_id_t ProbeSlow(doc_id_t target) {
     if (!_needs_reposition) [[likely]] {
-      if (const auto span = _last - _base;
-          target - _last <= span || target <= _walk.UpperBound()) [[likely]] {
+      if (const auto span = this->LeafSpan();
+          target - span <= _last || target <= _walk.UpperBound()) [[likely]] {
         if (_left_in_list == 0) [[unlikely]] {
-          return _doc = doc_limits::eof();
+          return _doc = doc_limits::kEOF;
         }
         ReadFill(_last);
         if (target <= _last) [[likely]] {
@@ -171,14 +173,14 @@ class PostingPrunedClause : public PrunedProbeBase<InputType> {
     AdvanceBlock(target);
     if (_needs_reposition) {
       if (_left_in_list == 0) [[unlikely]] {
-        return _doc = doc_limits::eof();
+        return _doc = doc_limits::kEOF;
       }
       Base::Reposition();
-      ReadFill(_doc);
+      ReadFill(_doc, true);
     }
     while (_last < target) {
       if (_left_in_list == 0) [[unlikely]] {
-        return _doc = doc_limits::eof();
+        return _doc = doc_limits::kEOF;
       }
       ReadFill(_last);
     }

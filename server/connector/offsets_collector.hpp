@@ -20,7 +20,7 @@
 
 #pragma once
 
-#include <duckdb/common/types.hpp>
+#include <iresearch/common/types.hpp>
 #include <iresearch/search/offsets/make.hpp>
 #include <iresearch/search/offsets/root.hpp>
 #include <iresearch/search/queries/prepared_state_visitor.hpp>
@@ -34,14 +34,19 @@
 namespace irs {
 
 class NGramSimilarityQuery;
-struct SubReader;
+class SegmentView;
 struct TermReader;
 
 }  // namespace irs
 namespace sdb::connector {
 
+struct TermEntry {
+  const irs::PostingMeta* cookie;
+  const irs::PostingPositions* positions;
+};
+
 struct FilterEntry {
-  std::variant<const irs::PostingMeta*, const irs::FixedPhraseQuery*,
+  std::variant<TermEntry, const irs::FixedPhraseQuery*,
                const irs::VariadicPhraseQuery*,
                const irs::NGramSimilarityQuery*>
     filter;

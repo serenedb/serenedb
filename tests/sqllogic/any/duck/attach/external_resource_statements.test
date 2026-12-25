@@ -1,0 +1,70 @@
+show-column-names false
+
+# description: CREATE/REGISTER/DESTROY/SHOW EXTERNAL RESOURCE — parse + bind behavior (no recipe needed)
+
+# CREATE / REGISTER of an unregistered type parse and bind, then fail at provisioning with a clear error.
+statement error
+CREATE EXTERNAL RESOURCE 'aws:ec2:quack' AS x (SPOT, REGION 'eu-west-1');
+----
+<REGEX>:.*unknown resource type.*
+
+
+statement error
+REGISTER EXTERNAL RESOURCE 'aws:ec2:quack' AS x FROM {'id': 'i-123'};
+----
+<REGEX>:.*unknown resource type.*
+
+
+# DESTROY of an unregistered name errors.
+statement error
+DESTROY EXTERNAL RESOURCE nope;
+----
+<REGEX>:.*not registered.*
+
+
+# ATTACH and CONNECT take a registered resource or make one for the session.
+statement error no external resource named "nope" is registered
+ATTACH TO EXTERNAL RESOURCE nope AS r (READ_ONLY true);
+
+statement error unknown resource type "aws:ec2:quack"
+ATTACH TO NEW TEMPORARY EXTERNAL RESOURCE 'aws:ec2:quack' (SPOT, REGION 'eu-west-1') AS r (READ_ONLY true);
+
+statement error no external resource named "nope" is registered
+CONNECT TO EXTERNAL RESOURCE nope (READ_ONLY true);
+
+statement error unknown resource type "aws:ec2:quack"
+CONNECT TO NEW TEMPORARY EXTERNAL RESOURCE 'aws:ec2:quack' (REGION 'eu-west-1');
+
+# without an alias in between, a second option list could be the resource's or the connection's
+statement error the option list belongs to the resource, so the connection cannot take one of its own
+CONNECT TO NEW TEMPORARY EXTERNAL RESOURCE 'aws:ec2:quack' (REGION 'eu-west-1') (READ_ONLY true);
+
+
+# SHOW lists the (locally registered) resources — empty here, so it just succeeds.
+statement ok
+SHOW EXTERNAL RESOURCES;
+
+# SHOW ALL (the discovery union) desugars to duckdb_external_resources(discover := true); the discover
+# parameter and the list-callback union land in the external-resource discovery part, so skip it here.
+statement ok
+SHOW ALL EXTERNAL RESOURCES;
+
+# The grammar requires the pieces: DESTROY needs a name, REGISTER needs a handle. These are parser errors.
+statement error
+DESTROY EXTERNAL RESOURCE;
+----
+<REGEX>:.*(syntax error|Parser).*
+
+
+statement error
+REGISTER EXTERNAL RESOURCE 'aws:ec2:quack' AS x;
+----
+<REGEX>:.*(syntax error|Parser).*
+
+
+# Regression: the new SHOW form does not shadow existing SHOW ALL TABLES.
+statement ok
+CREATE TABLE t(i INTEGER);
+
+statement ok
+SHOW ALL TABLES;

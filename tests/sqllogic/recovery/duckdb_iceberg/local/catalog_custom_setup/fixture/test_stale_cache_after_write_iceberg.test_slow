@@ -1,0 +1,249 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test that metadata cache is invalidated after writes
+
+statement ok
+CREATE SECRET (
+    TYPE S3,
+    KEY_ID '${MINIO_ACCESS_KEY}',
+    SECRET '${MINIO_SECRET_KEY}',
+    ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',
+    URL_STYLE 'path',
+    USE_SSL 0
+);
+
+statement ok
+ATTACH '' AS my_datalake (
+    TYPE ICEBERG,
+    CLIENT_ID 'admin',
+    CLIENT_SECRET 'password',
+    URI '${ICEBERG_REST_URL}',
+    MAX_TABLE_STALENESS '5 minutes'
+);
+
+statement ok
+CREATE SCHEMA IF NOT EXISTS my_datalake.default_${__DATABASE__};
+
+statement ok
+DROP TABLE IF EXISTS my_datalake.default_${__DATABASE__}.cache_test;
+
+statement ok
+DROP TABLE IF EXISTS my_datalake.default_${__DATABASE__}.cache_test_renamed;
+
+statement ok
+DROP TABLE IF EXISTS my_datalake.default_${__DATABASE__}.merge_source;
+
+statement ok
+DROP TABLE IF EXISTS my_datalake.default_${__DATABASE__}.cache_txn_old;
+
+statement ok
+DROP TABLE IF EXISTS my_datalake.default_${__DATABASE__}.cache_txn_new;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.cache_test (a INTEGER, b VARCHAR);
+
+# INSERT
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.cache_test VALUES (1, 'first'), (2, 'second');
+
+query
+SELECT * FROM my_datalake.default_${__DATABASE__}.cache_test ORDER BY a;
+----
+1	first
+2	second
+
+# UPDATE
+statement ok
+UPDATE my_datalake.default_${__DATABASE__}.cache_test SET b = 'updated' WHERE a = 1;
+
+query
+SELECT * FROM my_datalake.default_${__DATABASE__}.cache_test ORDER BY a;
+----
+1	updated
+2	second
+
+# DELETE
+statement ok
+DELETE FROM my_datalake.default_${__DATABASE__}.cache_test WHERE a = 2;
+
+query
+SELECT * FROM my_datalake.default_${__DATABASE__}.cache_test;
+----
+1	updated
+
+# MERGE
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.cache_test VALUES (3, 'target');
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.merge_source (a INTEGER, b VARCHAR);
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.merge_source VALUES (3, 'merged'), (4, 'new');
+
+statement ok
+MERGE INTO my_datalake.default_${__DATABASE__}.cache_test AS t
+USING my_datalake.default_${__DATABASE__}.merge_source AS s
+ON t.a = s.a
+WHEN MATCHED THEN UPDATE SET b = s.b
+WHEN NOT MATCHED THEN INSERT VALUES (s.a, s.b);
+
+query
+SELECT * FROM my_datalake.default_${__DATABASE__}.cache_test ORDER BY a;
+----
+1	updated
+3	merged
+4	new
+
+# ALTER TABLE
+statement ok
+ALTER TABLE my_datalake.default_${__DATABASE__}.cache_test ADD COLUMN c INTEGER;
+
+query
+SELECT * FROM my_datalake.default_${__DATABASE__}.cache_test ORDER BY a;
+----
+1	updated	NULL
+3	merged	NULL
+4	new	NULL
+
+# MULTI-TABLE COMMIT (uses POST /transactions/commit)
+statement ok
+DROP TABLE IF EXISTS my_datalake.default_${__DATABASE__}.multi_a;
+
+statement ok
+DROP TABLE IF EXISTS my_datalake.default_${__DATABASE__}.multi_b;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.multi_a (x INTEGER);
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.multi_b (y INTEGER);
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.multi_a VALUES (10);
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.multi_b VALUES (20);
+
+statement ok
+BEGIN TRANSACTION;
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.multi_a VALUES (11);
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.multi_b VALUES (21);
+
+statement ok
+COMMIT;
+
+query
+SELECT * FROM my_datalake.default_${__DATABASE__}.multi_a ORDER BY x;
+----
+10
+11
+
+query
+SELECT * FROM my_datalake.default_${__DATABASE__}.multi_b ORDER BY y;
+----
+20
+21
+
+statement ok
+DROP TABLE my_datalake.default_${__DATABASE__}.multi_a;
+
+statement ok
+DROP TABLE my_datalake.default_${__DATABASE__}.multi_b;
+
+# RENAME TABLE
+statement ok
+ALTER TABLE my_datalake.default_${__DATABASE__}.cache_test RENAME TO cache_test_renamed;
+
+query
+SELECT * FROM my_datalake.default_${__DATABASE__}.cache_test_renamed ORDER BY a;
+----
+1	updated	NULL
+3	merged	NULL
+4	new	NULL
+
+statement error
+SELECT * FROM my_datalake.default_${__DATABASE__}.cache_test;
+
+# RENAME TABLE ROLLBACK / TRANSACTION ISOLATION
+statement ok
+DROP TABLE IF EXISTS my_datalake.default_${__DATABASE__}.cache_txn_old;
+
+statement ok
+DROP TABLE IF EXISTS my_datalake.default_${__DATABASE__}.cache_txn_new;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.cache_txn_old (id INTEGER);
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.cache_txn_old VALUES (42);
+
+query
+SELECT * FROM my_datalake.default_${__DATABASE__}.cache_txn_old;
+----
+42
+
+connection con1
+statement ok
+BEGIN;
+
+connection con2
+statement ok
+BEGIN;
+
+connection con1
+statement ok
+ALTER TABLE my_datalake.default_${__DATABASE__}.cache_txn_old RENAME TO cache_txn_new;
+
+connection con1
+query
+SELECT * FROM my_datalake.default_${__DATABASE__}.cache_txn_new;
+----
+42
+
+connection con1
+statement error
+SELECT * FROM my_datalake.default_${__DATABASE__}.cache_txn_old;
+
+connection con2
+query
+SELECT * FROM my_datalake.default_${__DATABASE__}.cache_txn_old;
+----
+42
+
+connection con2
+statement error
+SELECT * FROM my_datalake.default_${__DATABASE__}.cache_txn_new;
+
+connection con1
+statement ok
+ROLLBACK;
+
+connection con2
+statement ok
+COMMIT;
+
+query
+SELECT * FROM my_datalake.default_${__DATABASE__}.cache_txn_old;
+----
+42
+
+statement error
+SELECT * FROM my_datalake.default_${__DATABASE__}.cache_txn_new;
+
+# Cleanup
+statement ok
+DROP TABLE my_datalake.default_${__DATABASE__}.cache_test_renamed;
+
+statement ok
+DROP TABLE my_datalake.default_${__DATABASE__}.merge_source;
+
+statement ok
+DROP TABLE my_datalake.default_${__DATABASE__}.cache_txn_old;

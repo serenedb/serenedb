@@ -1,0 +1,69 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: Test schema changes are prohibited when the active sort order depends on the column
+
+statement ok
+CREATE SCHEMA IF NOT EXISTS my_datalake.default_${__DATABASE__};
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.test_set_sorted_by_drop_column;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.test_set_sorted_by_drop_column (
+	a INTEGER,
+	b INTEGER
+);
+
+statement ok
+ALTER TABLE my_datalake.default_${__DATABASE__}.test_set_sorted_by_drop_column SET SORTED BY (a DESC NULLS FIRST);
+
+statement error
+ALTER TABLE my_datalake.default_${__DATABASE__}.test_set_sorted_by_drop_column DROP COLUMN a;
+----
+<REGEX>:.*sort order.*a.*
+
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.test_set_sorted_by_rename_column;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.test_set_sorted_by_rename_column (
+	a INTEGER,
+	b INTEGER
+);
+
+statement ok
+ALTER TABLE my_datalake.default_${__DATABASE__}.test_set_sorted_by_rename_column SET SORTED BY (a DESC NULLS FIRST);
+
+# Rename is allowed because sort specs target source-id, which doesn't change through a rename
+statement ok
+ALTER TABLE my_datalake.default_${__DATABASE__}.test_set_sorted_by_rename_column RENAME COLUMN a TO a_new;
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.test_set_sorted_by_alter_type;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.test_set_sorted_by_alter_type (
+	a INTEGER,
+	b INTEGER
+);
+
+statement ok
+ALTER TABLE my_datalake.default_${__DATABASE__}.test_set_sorted_by_alter_type SET SORTED BY (a DESC NULLS FIRST);
+
+statement error
+ALTER TABLE my_datalake.default_${__DATABASE__}.test_set_sorted_by_alter_type ALTER a TYPE BIGINT;
+----
+<REGEX>:.*sort order.*a.*

@@ -1,0 +1,11 @@
+show-column-names false
+
+# description: Test MERGE INTO via UPSERT with an invalid column
+
+statement ok
+CREATE TABLE v0 (v1 INTEGER PRIMARY KEY);
+
+statement error
+INSERT INTO v0(x) VALUES (2) ON CONFLICT DO NOTHING;
+----
+<REGEX>:.*does not have a column with name.*

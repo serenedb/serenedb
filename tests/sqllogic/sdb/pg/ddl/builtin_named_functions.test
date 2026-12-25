@@ -1,0 +1,172 @@
+statement ok
+CREATE TABLE bnf_t (x BIGINT);
+
+
+statement ok
+INSERT INTO bnf_t VALUES (10), (20), (5);
+
+
+statement ok
+CREATE FUNCTION fsum(x bigint) RETURNS bigint LANGUAGE sql AS 'SELECT sum(x)';
+
+
+statement ok
+CREATE FUNCTION median(x bigint) RETURNS bigint LANGUAGE sql RETURN x * 100;
+
+
+statement ok
+CREATE FUNCTION hash(x text) RETURNS text LANGUAGE sql RETURN 'h:' || x;
+
+
+statement ok
+CREATE FUNCTION lower(x text) RETURNS text LANGUAGE sql RETURN 'shadow';
+
+
+statement ok
+CREATE MACRO upper(x) AS 'shadow';
+
+
+statement ok
+CREATE FUNCTION abs(x text) RETURNS text LANGUAGE sql RETURN 'abs:' || x;
+
+
+query
+SELECT x, fsum(x) AS f, median(x) AS m FROM bnf_t ORDER BY x;
+----
+x	f	m
+5	5	500
+10	10	1000
+20	20	2000
+
+
+query
+SELECT hash('a') AS h, lower('ABC') AS l, upper('abc') AS u, abs('t') AS a, abs(-3) AS n;
+----
+h	l	u	a	n
+h:a	abc	ABC	abs:t	3
+
+
+query
+SELECT public.lower('ABC') AS l, public.upper('abc') AS u;
+----
+l	u
+shadow	shadow
+
+
+statement ok
+CREATE VIEW bnf_v AS SELECT x, median(x) AS m, abs(-x) AS a FROM bnf_t;
+
+
+query
+SELECT x, m, a FROM bnf_v ORDER BY x;
+----
+x	m	a
+5	500	5
+10	1000	10
+20	2000	20
+
+
+statement ok
+COMMENT ON FUNCTION fsum(bigint) IS 'own fsum';
+
+
+statement ok
+GRANT EXECUTE ON FUNCTION median(bigint) TO PUBLIC;
+
+
+statement ok
+ALTER FUNCTION hash(text) RENAME TO bnf_hash;
+
+
+query
+SELECT obj_description('public.fsum(bigint)'::regprocedure, 'pg_proc') AS comment, bnf_hash('a') AS h;
+----
+comment	h
+own fsum	h:a
+
+
+statement ok
+ALTER FUNCTION bnf_hash(text) RENAME TO hash;
+
+
+statement error
+DROP FUNCTION fsum;
+----
+db error: ERROR: function name "fsum" is not unique
+HINT: Specify the argument list to select the function unambiguously.
+
+
+statement error
+DROP FUNCTION lower(text);
+----
+db error: ERROR: Cannot drop internal catalog entry "lower"!
+
+
+statement ok
+CREATE FUNCTION read_text(x int) RETURNS TABLE (n int) LANGUAGE sql AS 'SELECT x + 1';
+
+
+query
+SELECT n FROM read_text(41);
+----
+n
+42
+
+
+statement ok
+DROP FUNCTION read_text(int);
+
+
+statement ok
+CREATE VIEW bnf_types AS SELECT DISTINCT typeof(x) AS t FROM bnf_t;
+
+
+statement ok
+CREATE FUNCTION typeof(x bigint) RETURNS text LANGUAGE sql RETURN 'user';
+
+
+query
+SELECT (SELECT t FROM bnf_types) AS stored, (SELECT DISTINCT typeof(x) FROM bnf_t) AS called;
+----
+stored	called
+BIGINT	user
+
+
+statement ok
+DROP VIEW bnf_types;
+
+
+statement ok
+DROP VIEW bnf_v;
+
+
+statement ok
+DROP TABLE bnf_t;
+
+
+statement ok
+DROP FUNCTION public.fsum(bigint);
+
+
+statement ok
+DROP FUNCTION public.median(bigint);
+
+
+statement ok
+DROP FUNCTION public.hash(text);
+
+
+statement ok
+DROP FUNCTION public.lower(text);
+
+
+statement ok
+DROP MACRO public.upper;
+
+
+statement ok
+DROP FUNCTION public.abs(text);
+
+
+statement ok
+DROP FUNCTION public.typeof(bigint);

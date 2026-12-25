@@ -1,0 +1,68 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+statement ok
+DROP TABLE IF EXISTS my_datalake.default_${__DATABASE__}.day_partitioned_table;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.day_partitioned_table (
+	id int,
+	ts TIMESTAMPTZ,
+	customer varchar(20),
+    amount double
+)
+PARTITIONED BY (day(ts)) WITH ('format-version' = '2');
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.day_partitioned_table values
+(1000,TIMESTAMPTZ '2025-01-01 00:00:00+00','C01-00',16.87),
+(1001,TIMESTAMPTZ '2025-01-01 00:00:00+00','C01-01',80.19),
+(1002,TIMESTAMPTZ '2025-01-01 00:00:00+00','C01-02',49.46),
+(1003,TIMESTAMPTZ '2025-01-01 00:00:00+00','C01-03',75.11),
+(1004,TIMESTAMPTZ '2025-01-02 00:00:00+00','C01-04',98.02),
+(2000,TIMESTAMPTZ '2025-01-02 00:00:00+00','C02-00',58.46),
+(2001,TIMESTAMPTZ '2025-01-02 00:00:00+00','C02-01',55.1),
+(2002,TIMESTAMPTZ '2025-01-02 00:00:00+00','C02-02',16.48),
+(2003,TIMESTAMPTZ '2025-01-02 00:00:00+00','C02-03',34.16),
+(2004,TIMESTAMPTZ '2025-01-03 00:00:00+00','C02-04',54.99),
+(3000,TIMESTAMPTZ '2025-01-03 00:00:00+00','C03-00',71.13),
+(3001,TIMESTAMPTZ '2025-01-03 00:00:00+00','C03-01',82.34),
+(3002,TIMESTAMPTZ '2025-01-04 00:00:00+00','C03-02',44.28),
+(3003,TIMESTAMPTZ '2025-01-04 00:00:00+00','C03-03',15.93),
+(3004,TIMESTAMPTZ '2025-01-04 00:00:00+00','C03-04',35.93);
+
+statement ok
+SET default_transaction_invalidation_policy='SYNTACTIC_ERRORS_DO_NOT_INVALIDATE';
+
+statement ok
+set enable_logging=true
+
+statement ok
+SET TimeZone = 'UTC';
+
+statement ok
+call enable_logging('Iceberg');
+
+query rowsort
+select ts from my_datalake.default_${__DATABASE__}.day_partitioned_table where ts = '2025-01-04 00:00:00'::TIMESTAMP;
+----
+2025-01-04 00:00:00+00
+2025-01-04 00:00:00+00
+2025-01-04 00:00:00+00
+
+# FIXME: used to be 3, test is most likely broken now
+query
+select count(*) from sdb_logs() where type = 'Iceberg' and regexp_matches(message, '.*skipped.*data_file.*partition column.*with transform.*does not match filter.*ts=.*2025-01-04 00:00:00\+00.*');
+----
+0

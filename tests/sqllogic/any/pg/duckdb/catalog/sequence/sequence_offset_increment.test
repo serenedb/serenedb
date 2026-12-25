@@ -1,0 +1,16 @@
+# description: Issue #9252: Sequences defined with offset and custom increment always start with 1 instead of using the offset
+
+statement ok
+create sequence xx start 100 increment by 2;
+
+query
+SELECT nextval('xx')
+----
+nextval
+100
+
+query
+SELECT nextval('xx')
+----
+nextval
+102

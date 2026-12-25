@@ -1,0 +1,11 @@
+# description: Foreign key type mismatch
+
+# foreign key type mismatch on self-referencing fk constraint
+statement error incompatible types
+CREATE TABLE t0 (c2 INT CONSTRAINT k0 UNIQUE, c0 DECIMAL, CONSTRAINT k1 FOREIGN KEY (c0) REFERENCES t0 (c2));
+
+statement ok
+CREATE TABLE t0 (c2 INT CONSTRAINT k0 UNIQUE);
+
+statement error incompatible types
+CREATE TABLE t1 (c0 DECIMAL, CONSTRAINT k1 FOREIGN KEY (c0) REFERENCES t0 (c2));

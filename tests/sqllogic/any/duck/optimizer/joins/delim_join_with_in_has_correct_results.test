@@ -1,0 +1,24 @@
+show-column-names false
+
+# description: An IN expression should return false when the IN list is empty
+
+statement ok
+create table t as FROM  VALUES (4), (NULL)  t(t0);
+
+statement ok
+create table u as FROM VALUES (NULL), (NULL) t(u0);
+
+query rowsort
+SELECT
+	t0,
+	t0 IN (
+		SELECT
+			u0
+		FROM u
+		WHERE
+			t0 = 4
+	)
+FROM t;
+----
+4	NULL
+NULL	f

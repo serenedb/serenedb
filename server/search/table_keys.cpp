@@ -23,10 +23,12 @@
 #include <absl/algorithm/container.h>
 
 #include <bitset>
-#include <duckdb/common/vector_size.hpp>
-#include <duckdb/parser/constraints/foreign_key_constraint.hpp>
-#include <duckdb/parser/constraints/unique_constraint.hpp>
+#include <iresearch/common/vector_size.hpp>
+#include <iresearch/formats/posting/reader.hpp>
 #include <iresearch/index/docs_mask/docs_mask.hpp>
+#include <iresearch/parser/constraints/foreign_key_constraint.hpp>
+#include <iresearch/parser/constraints/unique_constraint.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/type_limits.hpp>
 #include <numeric>
 
@@ -48,9 +50,9 @@ std::string_view Chars(irs::bytes_view term) noexcept {
   return {reinterpret_cast<const char*>(term.data()), term.size()};
 }
 
-const irs::TermReader* KeyField(const irs::SubReader& sub,
+const irs::TermReader* KeyField(const irs::SegmentView& sub,
                                 irs::field_id field) {
-  for (const auto* reader : sub.fields(field)) {
+  for (const auto* reader : sub.Fields(field)) {
     if (reader->meta().dict == connector::kConstraintKeyDict) {
       return reader;
     }
@@ -163,10 +165,15 @@ TableKeys ResolveTableKeys(const catalog::SearchTableEntry& table,
     spec.referenced_table = parent->oid;
     spec.referenced_field = referenced->oid;
     const auto& parent_columns = parent->GetColumns();
-    duckdb::vector<duckdb::LogicalType> own_types;
-    for (const auto index :
-         referenced->Cast<duckdb::UniqueConstraint>().GetLogicalIndexes(
-           parent_columns)) {
+    const auto indexes =
+      referenced->Cast<duckdb::UniqueConstraint>().GetLogicalIndexes(
+        parent_columns);
+    spec.key.columns.reserve(indexes.size());
+    spec.names.reserve(indexes.size());
+    spec.types.reserve(indexes.size());
+    std::vector<duckdb::LogicalType> own_types;
+    own_types.reserve(indexes.size());
+    for (const auto index : indexes) {
       const auto& parent_column = parent_columns.GetColumn(index);
       const auto at =
         absl::c_find_if(fk.pk_columns,
@@ -265,6 +272,7 @@ KeySpec UniqueIndexKey(const catalog::SearchTableEntry& table,
   if (absl::c_any_of(parts, [](const UniqueIndexPart& part) {
         return !part.expression.empty();
       })) {
+    irs::containers::ReserveMore(spec.key.expressions, parts.size());
     for (const auto& part : parts) {
       spec.key.expressions.push_back(part.expression);
     }
@@ -309,12 +317,16 @@ std::vector<irs::field_id> ConflictArbiters(
   const catalog::SearchTableEntry& table,
   std::span<const connector::ColumnId> target,
   duckdb::CatalogTransaction transaction) {
+  const auto within = [](std::span<const connector::ColumnId> columns,
+                         std::span<const connector::ColumnId> of) {
+    return absl::c_all_of(columns, [&](connector::ColumnId column) {
+      return absl::c_linear_search(of, column);
+    });
+  };
   const auto arbitrates = [&](const catalog::ConstraintKey& key) {
     return target.empty() ||
-           (key.expressions.empty() && key.columns.size() == target.size() &&
-            absl::c_all_of(key.columns, [&](connector::ColumnId column) {
-              return absl::c_linear_search(target, column);
-            }));
+           (key.expressions.empty() && within(key.columns, target) &&
+            within(target, key.columns));
   };
   std::vector<irs::field_id> arbiters;
   const auto& specs = table.KeySpecs();
@@ -337,27 +349,35 @@ std::vector<irs::field_id> ConflictArbiters(
 }
 
 void KeyProbe::Add(const Segment& segment) {
-  if (const auto* field = KeyField(*segment.sub, _field)) {
-    _segments.push_back({.unit = segment.unit,
-                         .field = field,
-                         .masks = {.deleted = segment.sub->docs_mask(),
-                                   .removed = segment.removed}});
+  if (const auto* field = KeyField(segment.sub, _field)) {
+    _segments.push_back({
+      .id = segment.id,
+      .field = field,
+      .masks =
+        {
+          .deleted = segment.sub.Deleted(),
+          .removed = segment.removed,
+        },
+    });
   }
 }
 
-void KeyProbe::AddLive(const LiveUnits& live, const LiveUnits* since) {
-  AddLive(live, [&](uint64_t unit) { return since && since->Find(unit); });
+void KeyProbe::AddLive(const LiveSegments& live, const LiveSegments* since) {
+  AddLive(live, [&](uint64_t id) { return since && since->Find(id); });
 }
 
-void KeyProbe::AddLive(const LiveUnits& live,
-                       absl::FunctionRef<bool(uint64_t unit)> skip) {
-  for (const auto& unit : live.Units()) {
-    if (skip(unit.unit->id)) {
+void KeyProbe::AddLive(const LiveSegments& live,
+                       absl::FunctionRef<bool(uint64_t id)> skip) {
+  live.State()->Open();
+  for (const auto& live_segment : live.Segments()) {
+    if (skip(live_segment.segment->Id())) {
       continue;
     }
-    Add(Segment{.unit = unit.unit->id,
-                .sub = unit.unit->reader.get(),
-                .removed = unit.removed});
+    Add(Segment{
+      .id = live_segment.segment->Id(),
+      .sub = *live_segment.segment,
+      .removed = live_segment.removed,
+    });
   }
 }
 
@@ -369,7 +389,7 @@ void KeyProbe::ForEach(std::string_view key,
       if (source.masks.Contains(doc)) {
         return true;
       }
-      more = visit({.unit = source.unit, .doc = doc});
+      more = visit({.segment = source.id, .doc = doc});
       return more;
     });
     if (!more) {
@@ -378,11 +398,10 @@ void KeyProbe::ForEach(std::string_view key,
   }
   for (const auto& hot : _hots) {
     hot.keys->ForEach(_field, key, [&](irs::doc_id_t doc) {
-      const auto row = doc - irs::doc_limits::min();
-      if (row >= hot.docs || (hot.removed && hot.removed->Contains(doc))) {
+      if (doc >= hot.docs || (hot.removed && hot.removed->Contains(doc))) {
         return true;
       }
-      more = visit({.unit = hot.unit, .doc = doc});
+      more = visit({.segment = hot.id, .doc = doc});
       return more;
     });
     if (!more) {
@@ -405,13 +424,14 @@ void KeyProbe::ForEachSorted(
     }
     source.field->LookupBatch(
       rest.size(), [&](size_t i) { return Bytes(keys[rest[i]]); },
-      [&](size_t i, const irs::PostingMeta& meta) {
+      [&](size_t i, const irs::PostingMeta& meta,
+          irs::TermReader::PositionsOf) {
         source.field->ReadDocs(meta, [&](irs::doc_id_t doc) {
           if (source.masks.Contains(doc)) {
             return true;
           }
           found[rest[i]] = true;
-          visit(rest[i], {.unit = source.unit, .doc = doc});
+          visit(rest[i], {.segment = source.id, .doc = doc});
           return false;
         });
       });
@@ -436,14 +456,14 @@ void ForEachSegmentKey(
     std::unique_ptr<const irs::DocumentMask> merged;
     const irs::DocumentMask* gone = nullptr;
     irs::SeekTermIterator::ptr terms;
-    irs::TermPostings::ptr postings;
+    irs::PostingsCursor::ptr postings;
   };
   std::vector<Cursor> cursors;
   cursors.reserve(segments.size());
   std::vector<size_t> heap;
   heap.reserve(segments.size());
   for (const auto& segment : segments) {
-    const auto* reader = KeyField(*segment.sub, field);
+    const auto* reader = KeyField(segment.sub, field);
     if (!reader) {
       continue;
     }
@@ -455,8 +475,8 @@ void ForEachSegmentKey(
       range.from.empty()
         ? terms->next()
         : terms->seek_ge(Bytes(range.from)) != irs::SeekResult::End;
-    if (positioned) {
-      const auto* deleted = segment.sub->docs_mask();
+    if (positioned && (range.to.empty() || Chars(terms->value()) < range.to)) {
+      const auto* deleted = segment.sub.Deleted();
       std::unique_ptr<const irs::DocumentMask> merged;
       if (deleted && segment.removed) {
         irs::DocumentMaskBuilder gone{*deleted};
@@ -466,9 +486,12 @@ void ForEachSegmentKey(
       }
       const auto* gone =
         merged ? merged.get() : (deleted ? deleted : segment.removed);
+      auto postings = irs::OpenPostings(*reader, irs::IndexFeatures::None);
       heap.push_back(cursors.size());
-      cursors.push_back(
-        {.merged = std::move(merged), .gone = gone, .terms = std::move(terms)});
+      cursors.push_back({.merged = std::move(merged),
+                         .gone = gone,
+                         .terms = std::move(terms),
+                         .postings = std::move(postings)});
     }
   }
   const auto later = [&](size_t lhs, size_t rhs) {
@@ -492,8 +515,7 @@ void ForEachSegmentKey(
     size_t rows = 0;
     for (const auto i : at) {
       auto& cursor = cursors[i];
-      cursor.postings = cursor.terms->ReusePostings(irs::IndexFeatures::None,
-                                                    std::move(cursor.postings));
+      cursor.postings->Reset(cursor.terms->cookie(), {});
       auto gone = irs::MakeGenericDocsMask(cursor.gone);
       while (const auto n = cursor.postings->NextDocs(docs, nullptr)) {
         rows += n - gone.CountMasked(docs, n);
@@ -515,7 +537,7 @@ uint64_t SegmentKeyCount(std::span<const KeyProbe::Segment> segments,
                          irs::field_id field) {
   uint64_t count = 0;
   for (const auto& segment : segments) {
-    if (const auto* reader = KeyField(*segment.sub, field)) {
+    if (const auto* reader = KeyField(segment.sub, field)) {
       count += reader->size();
     }
   }
@@ -532,13 +554,14 @@ std::vector<std::string> SplitSegmentKeys(
   std::vector<std::string> samples;
   samples.reserve(wanted * 2);
   for (const auto& segment : segments) {
-    const auto* reader = KeyField(*segment.sub, field);
+    const auto* reader = KeyField(segment.sub, field);
     if (!reader || reader->size() == 0) {
       continue;
     }
     const auto share = std::max<uint64_t>(1, wanted * reader->size() / total);
     reader->SampleTerms(share * kSampleRunBytes,
                         [&](std::span<const irs::bytes_view> run) {
+                          irs::containers::ReserveMore(samples, run.size());
                           for (const auto term : run) {
                             samples.emplace_back(Chars(term));
                           }
@@ -548,7 +571,7 @@ std::vector<std::string> SplitSegmentKeys(
     const auto share = std::max<uint64_t>(1, wanted * keys.size() / total);
     const auto stride = std::max<uint64_t>(1, keys.size() / share);
     for (size_t i = 0; i < keys.size(); i += stride) {
-      samples.emplace_back(KeyView(keys[i]));
+      samples.emplace_back(keys[i].AsView());
     }
   }
   absl::c_sort(samples);

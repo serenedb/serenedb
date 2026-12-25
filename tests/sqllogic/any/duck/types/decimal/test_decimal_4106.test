@@ -1,0 +1,22 @@
+show-column-names false
+
+# description: Test #4106: INTEGER values mixed with DECIMAL do not grow the DECIMAL width/scale properly
+
+# From values list
+statement ok
+CREATE TABLE from_values AS VALUES (1000000), (10.0000000005);
+
+query rowsort
+SELECT * FROM from_values;
+----
+10.0000000005
+1000000.0000000000
+
+# From list
+statement ok
+CREATE TABLE from_list AS SELECT [1000000, 10.0000000005];
+
+query
+SELECT * FROM from_list;
+----
+{1000000.0000000000,10.0000000005}

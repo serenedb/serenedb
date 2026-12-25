@@ -1,0 +1,17 @@
+show-column-names false
+
+# description: Test union casts
+
+statement ok
+CREATE TABLE t1 (i UNION(a INT));
+
+statement ok
+INSERT INTO t1 VALUES (1),(2),(3);
+
+# Make sure that the value ends up in the right union member
+query rowsort
+SELECT (i::UNION(a INT, b UNION(a INT))).a FROM t1;
+----
+1
+2
+3

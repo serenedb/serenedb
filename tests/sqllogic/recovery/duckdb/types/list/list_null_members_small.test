@@ -1,0 +1,45 @@
+show-column-names false
+control comparemode duckdb
+
+# description: LIST comparison semantics with NULLs
+
+statement ok
+SET default_null_order='nulls_first';
+
+# Integer lists with NULLs in various positions
+statement ok
+CREATE VIEW list_int AS
+SELECT * FROM VALUES (
+	([1]),
+	([NULL])
+) tbl(a, b);
+
+query
+SELECT tbl.a, tbl.b,
+	tbl.a < tbl.b, tbl.a <= tbl.b,
+	tbl.a = tbl.b, tbl.a <> tbl.b,
+	tbl.a > tbl.b, tbl.a >= tbl.b,
+	tbl.a IS NOT DISTINCT FROM tbl.b, tbl.a IS DISTINCT FROM tbl.b
+FROM list_int tbl
+----
+{1}	{NULL}	t	t	f	t	f	f	f	t
+
+query
+SELECT [NULL,1.0] = [2,1.0];
+----
+f
+
+query
+SELECT [NULL,1.0] <> [2,1.0];
+----
+t
+
+query
+SELECT [NULL,1.0] = [2,3.0];
+----
+f
+
+query
+SELECT [NULL,1.0] <> [2,3.0];
+----
+t

@@ -1,0 +1,16 @@
+# description: Issue 19504 - Regression due to optimization in 1.4.0
+
+query
+SELECT query,
+       (WITH t AS MATERIALIZED (SELECT query)
+         SELECT *
+         FROM (VALUES ('cat')) AS _(x)
+         WHERE x IN (SELECT * FROM t)
+       ) AS broken
+FROM   (VALUES ('cat'), ('dog'), ('duck')) AS queries(query)
+ORDER BY query;
+----
+query	broken
+cat	cat
+dog	NULL
+duck	NULL

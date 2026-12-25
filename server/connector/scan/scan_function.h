@@ -24,11 +24,11 @@
 #include <absl/functional/function_ref.h>
 
 #include <algorithm>
-#include <duckdb.hpp>
-#include <duckdb/common/explain_value.hpp>
-#include <duckdb/function/table_function.hpp>
-#include <duckdb/storage/table/row_group_reorderer.hpp>
-#include <iresearch/index/index_reader.hpp>
+#include <iresearch/common/explain_value.hpp>
+#include <iresearch/duckdb.hpp>
+#include <iresearch/function/table_function.hpp>
+#include <iresearch/index/segment_view.hpp>
+#include <iresearch/storage/table/row_group_reorderer.hpp>
 #include <span>
 #include <vector>
 
@@ -43,10 +43,10 @@ duckdb::TableFunction CreateIResearchScanFunction();
 
 void RegisterIResearchScanFunction(duckdb::DatabaseInstance& db);
 
-duckdb::unique_ptr<duckdb::GlobalTableFunctionState> IResearchScanInitGlobal(
+std::unique_ptr<duckdb::GlobalTableFunctionState> IResearchScanInitGlobal(
   duckdb::ClientContext& context, duckdb::TableFunctionInitInput& input);
 
-duckdb::unique_ptr<duckdb::LocalTableFunctionState> IResearchScanInitLocal(
+std::unique_ptr<duckdb::LocalTableFunctionState> IResearchScanInitLocal(
   duckdb::ExecutionContext& context, duckdb::TableFunctionInitInput& input,
   duckdb::GlobalTableFunctionState* global_state);
 
@@ -62,7 +62,7 @@ double IResearchScanProgress(duckdb::ClientContext& context,
 
 void IResearchSetScanOrder(
   duckdb::ClientContext& context,
-  duckdb::unique_ptr<duckdb::RowGroupOrderOptions> options,
+  std::unique_ptr<duckdb::RowGroupOrderOptions> options,
   duckdb::optional_ptr<duckdb::FunctionData> bind_data);
 
 bool IResearchConsumeTopN(duckdb::ClientContext& context,
@@ -90,11 +90,11 @@ bool IResearchPushdownExpression(duckdb::ClientContext& context,
                                  const duckdb::LogicalGet& get,
                                  duckdb::Expression& expr);
 
-duckdb::unique_ptr<duckdb::BaseStatistics> IResearchScanStatistics(
+std::unique_ptr<duckdb::BaseStatistics> IResearchScanStatistics(
   duckdb::ClientContext& context,
   duckdb::TableFunctionGetStatisticsInput& input);
 
-duckdb::vector<duckdb::PartitionStatistics> IResearchScanPartitionStats(
+std::vector<duckdb::PartitionStatistics> IResearchScanPartitionStats(
   duckdb::ClientContext& context, duckdb::GetPartitionStatsInput& input);
 
 struct ScanRowGroup {
@@ -106,7 +106,7 @@ struct ScanRowGroup {
 
 struct SegmentRowGroups {
   SegmentRowGroups() = default;
-  SegmentRowGroups(const irs::SubReader& segment, uint64_t row_group_size);
+  SegmentRowGroups(const irs::SegmentView& segment, uint64_t row_group_size);
 
   uint32_t Count() const noexcept {
     return starts.empty() ? static_cast<uint32_t>(std::max<uint64_t>(
@@ -131,12 +131,15 @@ struct SegmentRowGroups {
   uint64_t docs = 0;
 };
 
+uint64_t DeletedRows(const irs::SegmentView& segment, uint64_t begin,
+                     uint64_t end);
+
 void SelectScannedRowGroups(const ScanBindData& bind,
-                            const irs::IndexReader& reader, bool order_prunes,
-                            bool limit_prunes,
+                            std::span<const irs::SegmentView> reader,
+                            bool order_prunes, bool limit_prunes,
                             absl::FunctionRef<void(ScanRowGroup)> scan);
 
-duckdb::vector<duckdb::column_t> IResearchGetRowIdColumns(
+std::vector<duckdb::column_t> IResearchGetRowIdColumns(
   duckdb::ClientContext& context,
   duckdb::optional_ptr<duckdb::FunctionData> bind_data);
 
@@ -147,9 +150,9 @@ bool IResearchSupportsLookup(duckdb::ClientContext& context,
 duckdb::TableFunction IResearchGetLookupFunction(
   duckdb::ClientContext& context, const duckdb::LogicalGet& source);
 
-duckdb::unique_ptr<duckdb::LogicalGet> IResearchGetLookupSource(
+std::unique_ptr<duckdb::LogicalGet> IResearchGetLookupSource(
   duckdb::ClientContext& context, const duckdb::LogicalGet& get,
-  const duckdb::vector<duckdb::ProjectionIndex>& columns,
+  const std::vector<duckdb::ProjectionIndex>& columns,
   duckdb::TableIndex table_index);
 
 }  // namespace sdb::connector

@@ -1,0 +1,26 @@
+show-column-names false
+
+# description: Test out of range double -> float casts
+
+statement error
+select 1e308::float;
+
+query
+select '1e308'::float;
+----
+Infinity
+
+query
+select '1e310'::double;
+----
+Infinity
+
+query
+select '-1e308'::float;
+----
+-Infinity
+
+query
+select '-1e310'::double;
+----
+-Infinity

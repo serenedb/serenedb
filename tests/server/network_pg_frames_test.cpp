@@ -21,15 +21,15 @@
 #include <absl/base/internal/endian.h>
 #include <gtest/gtest.h>
 
-#include <duckdb/common/types.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
+#include <iresearch/common/types.hpp>
+#include <iresearch/pg/protocol.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <string>
 #include <vector>
 
 #include "network/pg/wire_frames.h"
-#include "pg/protocol.h"
 #include "server/utils/message_buffer.h"
 
 using namespace sdb;
@@ -40,7 +40,7 @@ namespace {
 std::string Flatten(message::SequenceView view) {
   std::string out;
   for (const auto buffer : view) {
-    out.append(static_cast<const char*>(buffer.data()), buffer.size());
+    out.append(reinterpret_cast<const char*>(buffer.data()), buffer.size());
   }
   return out;
 }
@@ -72,8 +72,8 @@ TEST(NetworkPgFrames, RowDescriptionSingleInt) {
   message::Buffer buf{256, 4096};
   const std::vector<duckdb::LogicalType> types{duckdb::LogicalType::INTEGER};
   const std::vector<duckdb::Identifier> names{"answer"};
-  const std::vector<sdb::pg::VarFormat> formats{};
-  auto connection = irs::DuckDBEngine::Instance().CreateConnection();
+  const std::vector<irs::pg::VarFormat> formats{};
+  auto connection = irs::Runtime::Get().CreateConnection();
   WriteRowDescription(buf, *connection->context, types, names, formats);
   const std::string bytes = Flatten(buf.Written());
   ASSERT_GE(bytes.size(), 7u);

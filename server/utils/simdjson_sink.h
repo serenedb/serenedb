@@ -25,6 +25,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <magic_enum/magic_enum.hpp>
@@ -33,33 +34,64 @@
 #include <type_traits>
 #include <utility>
 
+#include "server/utils/json_builder.h"
+
 namespace sdb::utils {
 
+class JsonParser {
+ public:
+  JsonParser() = default;
+  JsonParser(const JsonParser&) = delete;
+  JsonParser& operator=(const JsonParser&) = delete;
+
+  simdjson::error_code Parse(std::string_view text) {
+    _copy.resize_and_overwrite(
+      text.size() + simdjson::SIMDJSON_PADDING, [&](char* data, size_t size) {
+        std::memcpy(data, text.data(), text.size());
+        std::memset(data + text.size(), ' ', simdjson::SIMDJSON_PADDING);
+        return size;
+      });
+    return Parse(std::string_view{_copy.data(), text.size()}, _copy.size());
+  }
+
+  simdjson::error_code Parse(std::string_view text, size_t capacity) {
+    SDB_ASSERT(capacity >= text.size() + simdjson::SIMDJSON_PADDING);
+    return _parser.iterate(text, capacity).get(_doc);
+  }
+
+  simdjson::ondemand::document& Document() noexcept { return _doc; }
+
+ private:
+  simdjson::ondemand::parser _parser;
+  std::string _copy;
+  simdjson::ondemand::document _doc;
+};
+
 class JsonSink {
-  using StringBuilder = simdjson::builder::string_builder;
+  using StringBuilder = sdb::utils::JsonBuilder;
 
  public:
   explicit JsonSink(StringBuilder& sb) : _sb{&sb} {}
 
-  void OnObjectBegin() { _sb->start_object(); }
-  void OnObjectEnd() { _sb->end_object(); }
+  void OnObjectBegin() { _sb->StartObject(); }
+  void OnObjectEnd() { _sb->EndObject(); }
 
-  void OnListBegin() { _sb->start_array(); }
-  void OnListEnd() { _sb->end_array(); }
+  void OnListBegin() { _sb->StartArray(); }
+  void OnListEnd() { _sb->EndArray(); }
 
   void OnPropertyBegin(std::string_view tag) {
-    _sb->escape_and_append_with_quotes(tag);
-    _sb->append_colon();
+    _sb->AppendQuoted(tag);
+    _sb->Colon();
   }
 
-  void OnSeparator() { _sb->append_comma(); }
+  void OnSeparator() { _sb->Comma(); }
 
-  void WriteValue(bool v) { _sb->append_raw(v ? "true" : "false"); }
-  void WriteValue(int64_t v) { _sb->append(v); }
-  void WriteValue(uint64_t v) { _sb->append(v); }
-  void WriteValue(double v) { _sb->append(v); }
-  void WriteValue(std::string_view v) { _sb->escape_and_append_with_quotes(v); }
-  void WriteNull() { _sb->append_null(); }
+  void WriteValue(bool v) { _sb->AppendRaw(v ? "true" : "false"); }
+  void WriteValue(int64_t v) { _sb->Append(v); }
+  void WriteValue(uint64_t v) { _sb->Append(v); }
+  void WriteValue(double v) { _sb->Append(v); }
+  void WriteValue(std::string_view v) { _sb->AppendQuoted(v); }
+  void WriteNull() { _sb->Null(); }
 
  private:
   StringBuilder* _sb;

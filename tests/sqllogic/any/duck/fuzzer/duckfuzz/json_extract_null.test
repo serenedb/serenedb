@@ -1,0 +1,8 @@
+show-column-names false
+
+# description: JSON Extract NULL
+
+query
+SELECT json_extract('hello world', CAST(NULL AS json)) AS c1
+----
+NULL

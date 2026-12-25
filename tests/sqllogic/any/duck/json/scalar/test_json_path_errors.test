@@ -1,0 +1,43 @@
+show-column-names false
+
+# description: Path functions report a malformed document where they read through it, with and without json_strict_paths, and json() reports one it cannot copy
+
+# the value a path reaches is checked whole, whatever the function returns from it
+statement error Malformed JSON
+SELECT json_extract('{"a": 1.2.3}', '$.a')
+
+statement error Malformed JSON
+SELECT json_extract('{"a": "c\q"}', '$.a')
+
+statement error Malformed JSON
+SELECT json_extract('{"a": nul}', '$.a')
+
+statement error Malformed JSON
+SELECT json_extract_string('{"a": nul}', '$.a')
+
+statement error Malformed JSON
+SELECT json_extract('{"a": {"b": tru}}', '$.a')
+
+statement error Malformed JSON
+SELECT json_exists('{"a": fals}', '$.a')
+
+statement error Malformed JSON
+SELECT json_type('{"a": fals}', '$.a')
+
+statement error Malformed JSON
+SELECT json_type('{"a": 1.}', '$.a')
+
+statement error Malformed JSON
+SELECT json_type('{"a": nul}', '$.a')
+
+statement error Malformed JSON
+SELECT json_array_length('{"a": [1, tru]}', '$.a')
+
+statement error Malformed JSON
+SELECT json_keys('{"a": {"b": "c\q"}}', '$.a')
+
+# an integer that does not fit in 64 bits is valid JSON
+query
+SELECT json_extract('{"a": 123456789012345678901234567890}', '$.a'), json_type('{"a": 123456789012345678901234567890}', '$.a'), json_extract('{"a": [123456789012345678901234567890]}', '$.a')
+----
+123456789012345678901234567890	DOUBLE	[123456789012345678901234567890]

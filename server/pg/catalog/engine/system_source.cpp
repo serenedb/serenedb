@@ -22,10 +22,7 @@
 #include <absl/container/inlined_vector.h>
 #include <absl/strings/str_cat.h>
 
-#include <duckdb/catalog/catalog_entry/duck_schema_entry.hpp>
-#include <duckdb/catalog/catalog_entry/schema_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_set.hpp>
-#include <duckdb/catalog/duck_catalog.hpp>
+#include <iresearch/catalog/catalog_entry/schema_catalog_entry.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <limits>
 
@@ -36,6 +33,8 @@
 #include "pg/catalog/engine/system_table.h"
 #include "pg/catalog/oids.h"
 #include "pg/catalog/utils/lookup.h"
+
+using irs::pg::kSystemNamespaces;
 
 namespace sdb::pg {
 namespace {
@@ -138,7 +137,8 @@ SystemEntries SystemScan::Resolve(const CatalogSource& source) const {
     }
     switch (index.lookup) {
       case SystemLookup::Kind: {
-        const bool chars = _table.Sql().columns[index.column].type == kChar;
+        const bool chars =
+          _table.Sql().columns[index.column].type == irs::pg::kChar;
         for (const auto type : source.types) {
           if (absl::c_none_of(index.kinds, [&](const SystemKindTypes& kind) {
                 return absl::c_linear_search(kind.types, type) &&
@@ -434,6 +434,9 @@ std::vector<duckdb::SchemaCatalogEntry*> SystemScan::Schemas(
 duckdb::optional_ptr<duckdb::CatalogEntry> SystemScan::FindOwned(
   duckdb::idx_t oid, SystemSchemas system) const {
   if (system == SystemSchemas::Visit) {
+    if (const auto relation = SystemRuleRelation(oid)) {
+      oid = relation;
+    }
     if (const auto* schema = FindSystemObject(kSystemNamespaces, oid)) {
       return FindSchema(schema->name, system).get();
     }
@@ -452,13 +455,12 @@ duckdb::optional_ptr<duckdb::CatalogEntry> SystemScan::FindOwned(
       return member(view->schema, view->name);
     }
   }
-  if (oid & kRowTypeOidBit) {
-    oid = RowTypeRelation(oid);
-  }
   auto owner = FindOwner(oid);
   if (!owner) {
-    owner = FindOwner(TypeElementOid(oid));
-    if (owner && owner->type != duckdb::CatalogType::TYPE_ENTRY) {
+    const auto element = irs::pg::TypeElementOid(oid);
+    owner = FindOwner(element);
+    if (owner && owner->type != duckdb::CatalogType::TYPE_ENTRY &&
+        RowTypeOid(*owner) != element) {
       return nullptr;
     }
   }
@@ -494,8 +496,10 @@ void SystemScan::VisitNamed(
     }
   }
   if (wanted.test(std::to_underlying(SCHEMA_ENTRY))) {
-    if (auto schema = FindSchema(name, entries.keys.source->schemas)) {
-      visit(*schema);
+    for (auto* schema : entries.schemas) {
+      if (schema->name == identifier) {
+        visit(*schema);
+      }
     }
   }
   if (wanted.test(std::to_underlying(TYPE_ENTRY)) && name.starts_with('_')) {

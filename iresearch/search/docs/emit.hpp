@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <cstdint>
 
 #include "iresearch/search/detail/window.hpp"
@@ -48,8 +49,8 @@ class Emit {
     if (begin <= _base) {
       return;
     }
-    const uint64_t off = begin - _base;
-    const auto word = static_cast<uint32_t>(off / detail::kWindowBits);
+    const uint32_t off = begin - _base;
+    const auto word = off / detail::kWindowBits;
     if (word >= _words_end) {
       for (; _word != _words_end; ++_word) {
         _words[_word] = 0;
@@ -68,17 +69,14 @@ class Emit {
 
   IRS_FORCE_INLINE void Drain(doc_id_t* IRS_RESTRICT out, uint32_t& n,
                               doc_id_t end) noexcept {
-    const uint64_t avail = end > _base ? end - _base : 0;
-    const auto limit = static_cast<uint32_t>(
-      std::min<uint64_t>(_words_end, avail / detail::kWindowBits));
-    for (; _word != limit; ++_word) {
-      const auto word = _words[_word];
-      if (word == 0) {
-        continue;
-      }
-      _words[_word] = 0;
-      const auto base = _base + _word * detail::kWindowBits;
-      n = static_cast<uint32_t>(MaterializeWord(base, word, out + n) - out);
+    const uint32_t avail = end > _base ? end - _base : 0;
+    const auto limit =
+      std::min<uint32_t>(_words_end, avail / detail::kWindowBits);
+    if (_word < limit) {
+      n = static_cast<uint32_t>(
+        MaterializeRange<true>(Next(), _words + _word, limit - _word, out + n) -
+        out);
+      _word = limit;
     }
     if (_word == _words_end) {
       return;

@@ -25,8 +25,8 @@
 
 #include <atomic>
 #include <cstdint>
-#include <duckdb/catalog/catalog_entry.hpp>
-#include <duckdb/parser/parsed_data/create_replication_origin_info.hpp>
+#include <iresearch/catalog/catalog_entry.hpp>
+#include <iresearch/parser/parsed_data/create_replication_origin_info.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <memory>
 #include <optional>
@@ -77,8 +77,8 @@ class ReplicationOriginEntry final : public ReplicationLsnEntry {
   ReplicationOriginEntry(duckdb::Catalog& catalog,
                          duckdb::CreateReplicationOriginInfo& info);
 
-  duckdb::unique_ptr<duckdb::CreateInfo> GetInfo() const final;
-  duckdb::unique_ptr<duckdb::CatalogEntry> Copy(
+  std::unique_ptr<duckdb::CreateInfo> GetInfo() const final;
+  std::unique_ptr<duckdb::CatalogEntry> Copy(
     duckdb::ClientContext& context) const final;
 };
 

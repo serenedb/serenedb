@@ -21,23 +21,28 @@
 #pragma once
 
 #include <cstdint>
+#include <memory>
 
 #include "iresearch/search/scorers/score_function.hpp"
+#include "iresearch/search/scorers/score_provider.hpp"
 #include "iresearch/types.hpp"
-#include "iresearch/utils/memory.hpp"
 #include "iresearch/utils/shared.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs::probe {
 
-struct Node : memory::Managed {
-  using ptr = memory::managed_ptr<Node>;
+struct Node {
+  using ptr = std::unique_ptr<Node>;
+
+  virtual ~Node() = default;
 
   virtual doc_id_t Probe(doc_id_t target) = 0;
 
   virtual void FetchScoreArgs(uint32_t) {}
 
   virtual ScoreFunction PrepareScore() { return ScoreFunction::Default(); }
+
+  virtual const detail::ScoreInputs* Inputs() const { return nullptr; }
 };
 
 }  // namespace irs::probe

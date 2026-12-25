@@ -1,0 +1,86 @@
+show-column-names false
+
+# description: Test argument ordering for CUME_DIST
+
+query
+SELECT 
+	i,
+	(i * 29) % 11 AS outside,
+	i // 2 AS inside,
+	cume_dist(ORDER BY inside DESC) OVER w AS cd,
+FROM range(10) tbl(i)
+WINDOW w AS (
+	ORDER BY outside
+)
+ORDER BY inside DESC, i
+----
+8	1	4	0.5
+9	8	4	0.25
+6	9	3	0.4444444444444444
+7	5	3	0.4
+4	6	2	0.6666666666666666
+5	2	2	0.6666666666666666
+2	3	1	0.75
+3	10	1	0.8
+0	0	0	1
+1	7	0	1
+
+# Test moving frame with identical orderings
+query
+SELECT 
+	i,
+	i // 2 AS inside,
+	cume_dist(ORDER BY i // 2) OVER w AS cd,
+FROM range(10) tbl(i)
+WINDOW w AS (
+	ORDER BY i // 2
+	ROWS BETWEEN 3 PRECEDING AND 3 FOLLOWING
+)
+ORDER BY 1;
+----
+0	0	0.5
+1	0	0.4
+2	1	0.6666666666666666
+3	1	0.5714285714285714
+4	2	0.7142857142857143
+5	2	0.5714285714285714
+6	3	0.7142857142857143
+7	3	0.6666666666666666
+8	4	1
+9	4	1
+
+# Test future peer
+query
+WITH t(id) AS (
+  VALUES (1), (2), (3)
+)
+SELECT
+  id,
+  CUME_DIST(ORDER BY id) OVER (
+    ORDER BY id
+    ROWS BETWEEN 2 FOLLOWING AND 2 FOLLOWING
+  ) AS actual,
+  0.0 AS expected
+FROM t
+ORDER BY id;
+----
+1	0	0.0
+2	0	0.0
+3	0	0.0
+
+# Argument ordering that is only a prefix of the window ordering must not split peers
+query
+SELECT
+	id,
+	k,
+	cume_dist(ORDER BY k) OVER w AS cd,
+FROM (VALUES (1, 1), (2, 1), (3, 2)) tbl(id, k)
+WINDOW w AS (
+	ORDER BY k, id
+	ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING
+)
+ORDER BY id
+----
+1	1	0.6666666666666666
+2	1	0.6666666666666666
+3	2	1

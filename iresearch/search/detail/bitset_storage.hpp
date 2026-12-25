@@ -36,22 +36,22 @@ class BitsetStorage {
  public:
   static constexpr auto kBits = BitsRequired<uint64_t>();
   static constexpr auto kWordShift = std::countr_zero(kBits);
-  static constexpr doc_id_t kMin = doc_limits::min();
 
   static constexpr doc_id_t WindowMin(doc_id_t doc) noexcept {
-    return doc - (doc - kMin) % kWindowDocs;
+    static_assert(std::has_single_bit(static_cast<uint32_t>(kWindowDocs)));
+    return doc & ~(kWindowDocs - 1);
   }
 
   BitsetStorage() = default;
 
   explicit BitsetStorage(doc_id_t docs_count)
-    : _end{kMin + docs_count},
+    : _end{docs_count},
       _words{static_cast<uint32_t>((docs_count + (kBits - 1)) / kBits)},
       _alloc{_words + kWindowDocs / kBits + 1},
       _bits{std::make_unique<uint64_t[]>(_alloc + 1)} {}
 
   BitsetStorage(doc_id_t docs_count, memory::AllocateOnlyTag)
-    : _end{kMin + docs_count},
+    : _end{docs_count},
       _words{static_cast<uint32_t>((docs_count + (kBits - 1)) / kBits)},
       _alloc{_words + kWindowDocs / kBits + 1},
       _bits{std::make_unique_for_overwrite<uint64_t[]>(_alloc + 1)} {
@@ -68,9 +68,8 @@ class BitsetStorage {
 
   void Trim() noexcept {
     auto* const words = Words();
-    const auto used = _end - kMin;
-    if (const auto tail = used % kBits; tail != 0) {
-      words[used / kBits] &= ~uint64_t{0} >> (kBits - tail);
+    if (const auto tail = _end % kBits; tail != 0) {
+      words[_end / kBits] &= ~uint64_t{0} >> (kBits - tail);
     }
     std::fill(words + _words, words + _alloc, uint64_t{0});
   }
@@ -82,35 +81,18 @@ class BitsetStorage {
   std::unique_ptr<uint64_t[]> _bits;
 };
 
-inline uint64_t CountBits(const BitsetStorage& set) noexcept {
-  const auto* const words = set.Words();
-  uint64_t total = 0;
-  for (uint32_t i = 0, n = set.WordCount(); i != n; ++i) {
-    total += static_cast<uint64_t>(std::popcount(words[i]));
-  }
-  return total;
-}
-
 inline doc_id_t NextBit(const BitsetStorage& set, doc_id_t from) noexcept {
   constexpr auto kBits = BitsetStorage::kBits;
   SDB_ASSERT(doc_limits::valid(from));
   if (from >= set.End()) {
-    return doc_limits::eof();
+    return doc_limits::kEOF;
   }
-  const auto* const bits = set.Words();
   const auto count = set.WordCount();
-  const auto offset = from - BitsetStorage::kMin;
-  auto word = static_cast<uint32_t>(offset / kBits);
-  auto rest = bits[word] & (~uint64_t{0} << (offset % kBits));
-  while (rest == 0) {
-    if (++word == count) {
-      return doc_limits::eof();
-    }
-    rest = bits[word];
+  const auto at = NextSetBit(set.Words(), from, count);
+  if (at == count * kBits) {
+    return doc_limits::kEOF;
   }
-  return BitsetStorage::kMin +
-         static_cast<doc_id_t>(size_t{word} * kBits +
-                               static_cast<size_t>(std::countr_zero(rest)));
+  return at;
 }
 
 template<typename Apply>
@@ -118,10 +100,12 @@ IRS_FORCE_INLINE void ApplyWindow(const BitsetStorage& set, doc_id_t min,
                                   doc_id_t max, uint64_t* IRS_RESTRICT mask,
                                   Apply&& apply) noexcept {
   constexpr auto kBits = BitsetStorage::kBits;
+  SDB_ASSERT(min < max);
   const auto stop = std::min(max, set.End());
-  SDB_ASSERT(min < stop);
+  if (min >= stop) {
+    return;
+  }
   const auto* const bits = set.Words();
-  const auto base = min - BitsetStorage::kMin;
   const auto at = [&](size_t offset) IRS_FORCE_INLINE {
     const auto word = offset / kBits;
     const auto shift = offset % kBits;
@@ -133,6 +117,7 @@ IRS_FORCE_INLINE void ApplyWindow(const BitsetStorage& set, doc_id_t min,
   };
   const uint32_t len = stop - min;
   const uint32_t full = len / kBits;
+  const uint32_t base = min;
   for (uint32_t w = 0; w != full; ++w) {
     apply(mask[w], at(base + size_t{w} * kBits));
   }
@@ -156,83 +141,24 @@ inline void AndNotWindow(const BitsetStorage& set, doc_id_t min, doc_id_t max,
                 IRS_FORCE_INLINE { word &= ~bits; });
 }
 
-template<typename Word, typename Apply>
-IRS_FORCE_INLINE void ApplyShifted(Word* IRS_RESTRICT dst, uint64_t begin,
-                                   const UnalignedWord* IRS_RESTRICT src,
-                                   uint32_t words, Apply&& apply) noexcept {
-  constexpr auto kBits = BitsetStorage::kBits;
-  SDB_ASSERT(words != 0);
-  dst += begin >> BitsetStorage::kWordShift;
-  const auto shift = static_cast<uint32_t>(begin & (kBits - 1));
-  if (shift == 0) {
-    for (uint32_t i = 0; i != words; ++i) {
-      apply(dst[i], src[i]);
-    }
-    return;
-  }
-  uint64_t carry = 0;
-  for (uint32_t i = 0; i != words; ++i) {
-    const uint64_t word = src[i];
-    apply(dst[i], (word << shift) | carry);
-    carry = word >> (kBits - shift);
-  }
-  apply(dst[words], carry);
-}
-
-inline IRS_FORCE_INLINE void OrBlock(uint64_t* IRS_RESTRICT dst, uint64_t begin,
-                                     const UnalignedWord* IRS_RESTRICT src,
-                                     uint32_t words) noexcept {
-  ApplyShifted(dst, begin, src, words,
-               [](uint64_t& word, uint64_t bits)
-                 IRS_FORCE_INLINE { word |= bits; });
-}
-
-inline IRS_FORCE_INLINE void ClearBlock(uint64_t* IRS_RESTRICT dst,
-                                        uint64_t begin,
-                                        const UnalignedWord* IRS_RESTRICT src,
-                                        uint32_t words) noexcept {
-  ApplyShifted(dst, begin, src, words,
-               [](uint64_t& word, uint64_t bits)
-                 IRS_FORCE_INLINE { word &= ~bits; });
-}
-
-inline IRS_FORCE_INLINE uint64_t
-CountBlock(const uint64_t* IRS_RESTRICT dst, uint64_t begin,
-           const UnalignedWord* IRS_RESTRICT src, uint32_t words) noexcept {
-  uint64_t total = 0;
-  ApplyShifted(dst, begin, src, words,
-               [&](uint64_t word, uint64_t bits) IRS_FORCE_INLINE {
-                 total += static_cast<uint64_t>(std::popcount(word & bits));
-               });
-  return total;
-}
-
 inline IRS_FORCE_INLINE void RetainBlock(uint64_t* IRS_RESTRICT dst,
-                                         uint64_t begin,
+                                         uint64_t begin, uint64_t first,
                                          const UnalignedWord* IRS_RESTRICT src,
                                          uint32_t words,
                                          uint64_t last) noexcept {
   constexpr auto kBits = BitsetStorage::kBits;
   SDB_ASSERT(words != 0);
-  SDB_ASSERT(last >= begin);
-  const auto shift = static_cast<uint32_t>(begin & (kBits - 1));
+  SDB_ASSERT(begin % kBits == 0);
+  SDB_ASSERT(begin <= first && first - begin < kBits);
+  SDB_ASSERT(last >= first);
   auto* const base = dst + (begin >> BitsetStorage::kWordShift);
-  const auto stop = static_cast<uint32_t>((last >> BitsetStorage::kWordShift) -
-                                          (begin >> BitsetStorage::kWordShift));
+  const uint32_t stop = (last - begin) >> BitsetStorage::kWordShift;
   const auto top = last & (kBits - 1);
   const uint64_t above =
     top == kBits - 1 ? uint64_t{0} : (~uint64_t{0} << (top + 1));
-  uint64_t keep = (uint64_t{1} << shift) - 1;
-  uint64_t carry = 0;
+  uint64_t keep = (uint64_t{1} << (first - begin)) - 1;
   for (uint32_t i = 0; i <= stop; ++i) {
-    const auto word = i < words ? src[i] : uint64_t{0};
-    uint64_t mask;
-    if (shift == 0) {
-      mask = word;
-    } else {
-      mask = (word << shift) | carry;
-      carry = word >> (kBits - shift);
-    }
+    uint64_t mask = i < words ? src[i] : uint64_t{0};
     mask |= keep;
     keep = 0;
     if (i == stop) {

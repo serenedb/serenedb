@@ -47,21 +47,26 @@ struct TermAcceptor {
 
 class ByTerm : public FilterWithField<ByTermOptions> {
  public:
-  QueryBuilder::ptr PrepareSegment(const SubReader& segment,
+  QueryBuilder::ptr PrepareSegment(const SegmentView& segment,
                                    const PrepareContext& ctx) const final {
     auto sub_ctx = ctx;
     sub_ctx.boost *= GetBoost();
-    return PrepareSegment(segment, sub_ctx, segment.field(field_id(), dict()),
+    return PrepareSegment(segment, sub_ctx, segment.Field(field_id(), dict()),
                           options().term);
   }
-  static QueryBuilder::ptr PrepareSegment(const SubReader& segment,
+  static QueryBuilder::ptr PrepareSegment(const SegmentView& segment,
                                           const PrepareContext& ctx,
                                           const TermReader* reader,
                                           const bytes_view term);
 
+  bool Prefetch(const SegmentView& segment) const final;
+
   PrepareCollector::ptr MakeCollectorImpl(const Scorer* scorer,
                                           StatsArena& stats,
                                           uint32_t threads) const final;
+
+  void ExplainStats(const PrepareCollector* collector,
+                    explain::StatsIndex& out) const final;
 
   TermPredicate::ptr CompileTermPredicate() const final;
 

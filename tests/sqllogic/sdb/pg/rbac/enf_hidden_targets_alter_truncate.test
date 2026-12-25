@@ -1,0 +1,96 @@
+control substitution on
+
+statement ok
+DROP TABLE IF EXISTS hta_child;
+
+
+statement ok
+DROP TABLE IF EXISTS hta_parent;
+
+
+statement ok
+DROP TABLESPACE IF EXISTS hta_ts_${__DATABASE__};
+
+
+statement ok
+DROP ROLE IF EXISTS hta_owner;
+
+
+statement ok
+DROP ROLE IF EXISTS hta_child_owner;
+
+
+statement ok
+CREATE ROLE hta_owner LOGIN PASSWORD 'hta_pw';
+
+
+statement ok
+CREATE ROLE hta_child_owner LOGIN PASSWORD 'hta_pw';
+
+
+statement ok
+GRANT CREATE ON SCHEMA public TO hta_owner, hta_child_owner;
+
+
+connection c_owner user=hta_owner password=hta_pw
+statement ok
+CREATE TABLE hta_parent (id INTEGER PRIMARY KEY);
+
+
+connection c_owner user=hta_owner password=hta_pw
+statement ok
+GRANT REFERENCES ON hta_parent TO hta_child_owner;
+
+
+connection c_child user=hta_child_owner password=hta_pw
+statement ok
+CREATE TABLE hta_child (parent_id INTEGER REFERENCES hta_parent (id));
+
+
+connection c_owner user=hta_owner password=hta_pw
+statement error
+TRUNCATE hta_parent;
+----
+db error: ERROR: cannot truncate a table referenced in a foreign key constraint
+DETAIL: Another table references "hta_parent".
+
+
+statement ok
+CREATE TABLESPACE hta_ts_${__DATABASE__} LOCATION '${__TEST_DIR__}';
+
+
+connection c_owner user=hta_owner password=hta_pw
+statement error
+ALTER TABLESPACE hta_ts_${__DATABASE__} RENAME TO hta_ts_renamed_${__DATABASE__};
+----
+db error: ERROR: must be owner of tablespace hta_ts_<slt:ignore>
+
+
+statement error
+ALTER FUNCTION abs(INTEGER) IMMUTABLE;
+----
+db error: ERROR: permission denied for function abs
+
+
+statement ok
+DROP TABLESPACE hta_ts_${__DATABASE__};
+
+
+statement ok
+DROP TABLE hta_child;
+
+
+statement ok
+DROP TABLE hta_parent;
+
+
+statement ok
+REVOKE CREATE ON SCHEMA public FROM hta_owner, hta_child_owner;
+
+
+statement ok
+DROP ROLE hta_owner;
+
+
+statement ok
+DROP ROLE hta_child_owner;

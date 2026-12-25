@@ -1,0 +1,29 @@
+show-column-names false
+
+onlyif duckdb
+statement ok
+LOAD spatial
+
+query
+select ST_Point2DFromWKB(ST_AsWKB(ST_Point(1, 2)));
+----
+(1,2)
+
+query
+SELECT ST_Linestring2DFromWKB(ST_AsWKB(ST_GeomFromText('LINESTRING(0 0, 1 1, 2 2)')));
+----
+{"(0,0)","(1,1)","(2,2)"}
+
+query
+SELECT ST_Polygon2DFromWKB(ST_AsWKB(ST_GeomFromText('POLYGON((0 0, 1 0, 1 1, 0 1, 0 0))')));
+----
+{{"(0,0)","(1,0)","(1,1)","(0,1)","(0,0)"}}
+
+statement error Could not parse WKB input: Unexpected trailing data after WKB geometry
+SELECT ST_Point2DFromWKB(ST_AsWKB(ST_Point(1, 2)) || ST_AsWKB(ST_Point(9, 9)));
+
+statement error Could not parse WKB input: Unexpected trailing data after WKB geometry
+SELECT ST_LineString2DFromWKB(ST_AsWKB(ST_GeomFromText('LINESTRING(0 0, 1 1)')) || ST_AsWKB(ST_Point(9, 9)));
+
+statement error Could not parse WKB input: Unexpected trailing data after WKB geometry
+SELECT ST_Polygon2DFromWKB(ST_AsWKB(ST_GeomFromText('POLYGON((0 0, 1 0, 1 1, 0 0))')) || ST_AsWKB(ST_Point(9, 9)));

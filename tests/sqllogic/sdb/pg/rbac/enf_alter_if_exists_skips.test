@@ -1,0 +1,70 @@
+statement ok
+DROP SCHEMA IF EXISTS aies_hidden CASCADE;
+
+
+statement ok
+DROP SCHEMA IF EXISTS aies_target CASCADE;
+
+
+statement ok
+DROP ROLE IF EXISTS aies_user;
+
+
+statement ok
+CREATE ROLE aies_user LOGIN PASSWORD 'aies_pw';
+
+
+statement ok
+CREATE SCHEMA aies_hidden;
+
+
+statement ok
+CREATE SCHEMA aies_target;
+
+
+statement ok
+GRANT CREATE ON SCHEMA aies_target TO aies_user;
+
+
+statement ok
+ALTER SCHEMA IF EXISTS aies_missing OWNER TO aies_user;
+
+
+statement ok
+ALTER SCHEMA IF EXISTS aies_missing RENAME TO aies_renamed;
+
+
+statement ok
+ALTER FUNCTION IF EXISTS aies_missing_f(integer) SET SCHEMA aies_target;
+
+
+connection c_aies user=aies_user password=aies_pw
+statement ok
+ALTER SCHEMA IF EXISTS aies_hidden RENAME TO aies_renamed;
+
+
+connection c_aies user=aies_user password=aies_pw
+statement error
+ALTER SCHEMA aies_hidden RENAME TO aies_renamed;
+----
+db error: ERROR: Schema with name aies_hidden does not exist!
+
+
+query
+SELECT nspname FROM pg_namespace WHERE nspname LIKE 'aies%' ORDER BY nspname;
+----
+nspname
+aies_hidden
+aies_target
+
+
+statement ok
+DROP SCHEMA aies_hidden;
+
+
+statement ok
+DROP SCHEMA aies_target;
+
+
+statement ok
+DROP ROLE aies_user;

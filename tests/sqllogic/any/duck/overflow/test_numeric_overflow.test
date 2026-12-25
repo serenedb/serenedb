@@ -1,0 +1,81 @@
+show-column-names false
+
+# description: Test handling of overflows in float/double
+
+query
+SELECT 1e1000
+----
+Infinity
+
+# overflow on cast from double to real results in an error
+statement error
+SELECT 1e308::REAL
+
+# except we can cast inf -> inf
+query
+SELECT 1e1000::REAL
+----
+Infinity
+
+# test string casts
+query
+SELECT '1e1000'::DOUBLE
+----
+Infinity
+
+query
+SELECT '1e100'::REAL
+----
+Infinity
+
+# overflow in SUM/AVG overflow
+query
+SELECT SUM(i) FROM (VALUES (1e308), (1e308)) tbl(i)
+----
+Infinity
+
+query
+SELECT AVG(i) FROM (VALUES (1e308), (1e308)) tbl(i)
+----
+Infinity
+
+# overflow in arithmetic as well
+query
+SELECT 1e308+1e308
+----
+Infinity
+
+query
+SELECT 1e308*2
+----
+Infinity
+
+query
+SELECT -1e308-1e308
+----
+-Infinity
+
+query
+SELECT 1e308/0.1
+----
+Infinity
+
+query
+SELECT 2e38::REAL+2e38::REAL
+----
+Infinity
+
+query
+SELECT 2e38::REAL*2
+----
+Infinity
+
+query
+SELECT -2e38::REAL-2e38::REAL
+----
+-Infinity
+
+query
+SELECT 2e38::REAL/0.1::REAL
+----
+Infinity

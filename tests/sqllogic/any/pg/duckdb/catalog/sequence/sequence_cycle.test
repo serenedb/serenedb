@@ -1,0 +1,30 @@
+# description: Test Sequences with cycles
+
+statement ok
+create sequence minseq INCREMENT BY -1 MINVALUE -5 MAXVALUE 5 CYCLE;
+
+query rowsort
+SELECT nextval('minseq') from generate_series(0,20);
+----
+nextval
+-1
+-1
+-2
+-2
+-3
+-3
+-4
+-4
+-5
+0
+0
+1
+1
+2
+2
+3
+3
+4
+4
+5
+5

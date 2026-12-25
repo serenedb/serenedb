@@ -18,19 +18,26 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
 #include <algorithm>
 #include <bit>
+#include <initializer_list>
 #include <iresearch/search/count/root.hpp>
+#include <iresearch/search/detail/bitset_of.hpp>
+#include <iresearch/search/detail/resolve.hpp>
 #include <iresearch/search/detail/table_filter.hpp>
 #include <iresearch/search/detail/window.hpp>
 #include <iresearch/search/docs/root.hpp>
 #include <iresearch/search/filters/boolean_filter.hpp>
 #include <iresearch/search/filters/phrase_filter.hpp>
 #include <iresearch/search/filters/prefix_filter.hpp>
+#include <iresearch/search/lead/disjoint_disjunction.hpp>
+#include <iresearch/search/lead/posting_docs.hpp>
 #include <iresearch/search/queries/docs_mask_query.hpp>
+#include <iresearch/utils/dispatch.hpp>
 #include <iterator>
 #include <memory>
 #include <span>
@@ -44,6 +51,33 @@
 namespace {
 
 using irs::doc_id_t;
+
+inline constexpr doc_id_t kWikiDocs = 5032104;
+
+bool FoldsTerms(std::initializer_list<uint64_t> docs, doc_id_t docs_count) {
+  return irs::detail::FoldBeatsWindow(
+    docs.size(), [&](size_t i) { return docs.begin()[i]; }, docs_count);
+}
+
+TEST(window_fold_gate, terms_past_a_common_pair_fold) {
+  ASSERT_TRUE(FoldsTerms({258684, 365705, 958296}, kWikiDocs));
+  ASSERT_TRUE(FoldsTerms({247007, 292201, 339062}, kWikiDocs));
+  ASSERT_TRUE(FoldsTerms({937980, 1090688, 1102152, 3095701}, kWikiDocs));
+  ASSERT_TRUE(FoldsTerms({19386, 838199, 2386371}, kWikiDocs));
+  ASSERT_TRUE(FoldsTerms({49379, 130044, 2348057}, kWikiDocs));
+}
+
+TEST(window_fold_gate, terms_past_a_rare_pair_stay_in_windows) {
+  ASSERT_FALSE(FoldsTerms({573, 74913, 4168066}, kWikiDocs));
+  ASSERT_FALSE(FoldsTerms({13279, 78091, 3798108, 4168066}, kWikiDocs));
+  ASSERT_FALSE(FoldsTerms({24294, 179335, 511666}, kWikiDocs));
+  ASSERT_FALSE(FoldsTerms({16575, 281919, 4168066}, kWikiDocs));
+}
+
+TEST(window_fold_gate, a_pair_alone_stays_in_windows) {
+  ASSERT_FALSE(FoldsTerms({258684, 958296}, kWikiDocs));
+  ASSERT_FALSE(FoldsTerms({2386371, 4168066}, kWikiDocs));
+}
 
 inline constexpr irs::field_id kBodyId = 1;
 inline constexpr doc_id_t kDocs = 150000;
@@ -75,16 +109,22 @@ inline constexpr Spec kSpecs[]{
   {"rare", [](doc_id_t i) { return Chance(5, i, 1); }},
   {"single", [](doc_id_t i) { return i == 77777; }},
   {"holes", [](doc_id_t i) { return i >= 50000 && i < 60000 && i % 37 != 0; }},
+  {"gap", [](doc_id_t i) { return i == 1000 || (i >= 50000 && i < 60000); }},
   {"cluster",
    [](doc_id_t i) {
      return i >= 100000 && i < 110000 ? Chance(6, i, 500) : Chance(6, i, 5);
    }},
+  {"common", [](doc_id_t i) { return Chance(8, i, 150); }},
+  {"patchy",
+   [](doc_id_t i) { return i < 120000 ? Chance(9, i, 170) : Chance(9, i, 2); }},
 };
 
 bool HasExpansion(doc_id_t i) { return Chance(7, i, 300); }
 
+bool HasTag(doc_id_t i) { return i % 9973 == 0; }
+
 std::string ExpansionTerm(doc_id_t i) {
-  return absl::StrCat("pfx", Mix(uint64_t{i} * 31 + 7) % 200);
+  return absl::StrCat("pfx", Mix(i * 31ull + 7) % 200);
 }
 
 bool Has(std::string_view term, doc_id_t i) {
@@ -214,10 +254,13 @@ class BooleanWindowTest : public tests::IndexTestBase {
       if (HasExpansion(i)) {
         absl::StrAppend(&text, " ", ExpansionTerm(i));
       }
+      if (HasTag(i)) {
+        absl::StrAppend(&text, " tag", i % 7);
+      }
       body->value(text);
-      ASSERT_TRUE(Insert(*writer, doc));
+      ASSERT_TRUE(Insert(writer, doc));
     }
-    writer->RefreshCommit();
+    dir().Commit(writer);
   }
 
   void Check(const Shape& shape) {
@@ -261,7 +304,7 @@ class BooleanWindowTest : public tests::IndexTestBase {
           absl::c_none_of(shape.must_not, has) &&
           absl::c_none_of(shape.must_not_phrases, has) &&
           absl::c_none_of(shape.must_not_prefixes, expands)) {
-        expected.push_back(irs::doc_limits::min() + i);
+        expected.push_back(i);
       }
     }
 
@@ -270,21 +313,28 @@ class BooleanWindowTest : public tests::IndexTestBase {
     const auto& segment = reader[0];
     auto query = irs::PrepareMasked(filter, segment, {});
     ASSERT_NE(nullptr, query);
-    const auto end = irs::doc_limits::min() + kDocs;
+    const auto end = kDocs;
 
     {
       auto count = query->PlanCount({});
       ASSERT_NE(nullptr, count);
       ASSERT_EQ(expected.size(),
-                count->Run(irs::doc_limits::min(), irs::doc_limits::eof()) +
+                count->Run(irs::doc_limits::kMin, irs::doc_limits::kEOF) +
                   count->Finish());
     }
     {
       auto split = query->PlanCount({.partial = true});
       ASSERT_NE(nullptr, split);
-      constexpr doc_id_t kBounds[]{
-        irs::doc_limits::min(), 777, 10001, 30001, 54321, 65536, 100003, 109999,
-        irs::doc_limits::eof()};
+      constexpr doc_id_t kBounds[]{irs::doc_limits::kMin,
+                                   777,
+                                   10001,
+                                   11281,
+                                   30001,
+                                   54321,
+                                   65536,
+                                   100003,
+                                   109999,
+                                   irs::doc_limits::kEOF};
       uint64_t parts = 0;
       for (size_t i = 1; i != std::size(kBounds); ++i) {
         parts += split->Run(kBounds[i - 1], kBounds[i]);
@@ -295,13 +345,13 @@ class BooleanWindowTest : public tests::IndexTestBase {
       auto fine = query->PlanCount({.partial = true});
       ASSERT_NE(nullptr, fine);
       uint64_t pieces = 0;
-      doc_id_t from = irs::doc_limits::min();
+      doc_id_t from = irs::doc_limits::kMin;
       for (doc_id_t step = 1; from < end; step = step * 7 % 5003 + 1) {
         const auto to = std::min<doc_id_t>(from + step, end);
         pieces += fine->Run(from, to);
         from = to;
       }
-      pieces += fine->Run(end, irs::doc_limits::eof()) + fine->Finish();
+      pieces += fine->Run(end, irs::doc_limits::kEOF) + fine->Finish();
       ASSERT_EQ(expected.size(), pieces);
     }
     {
@@ -309,7 +359,7 @@ class BooleanWindowTest : public tests::IndexTestBase {
       uint64_t ranged = 0;
       std::vector<doc_id_t> actual;
       std::vector<doc_id_t> buf(kSpan + irs::doc_limits::kDocsSlack);
-      for (doc_id_t from = irs::doc_limits::min(); from < end; from += kSpan) {
+      for (doc_id_t from = irs::doc_limits::kMin; from < end; from += kSpan) {
         const auto to = std::min<doc_id_t>(from + kSpan, end);
         auto count = query->PlanCount({.span = kSpan, .partial = true});
         ASSERT_NE(nullptr, count);
@@ -327,7 +377,7 @@ class BooleanWindowTest : public tests::IndexTestBase {
       auto narrowed = query->PlanCount({.table = &table});
       ASSERT_NE(nullptr, narrowed);
       ASSERT_EQ(absl::c_count_if(expected, Visible),
-                narrowed->Run(irs::doc_limits::min(), irs::doc_limits::eof()) +
+                narrowed->Run(irs::doc_limits::kMin, irs::doc_limits::kEOF) +
                   narrowed->Finish());
     }
     for (const doc_id_t window : {doc_id_t{3000}, doc_id_t{211}}) {
@@ -335,7 +385,7 @@ class BooleanWindowTest : public tests::IndexTestBase {
       ASSERT_NE(nullptr, docs);
       std::vector<doc_id_t> buf(window + irs::doc_limits::kDocsSlack);
       std::vector<doc_id_t> actual;
-      for (doc_id_t min = irs::doc_limits::min(); min < end; min += window) {
+      for (doc_id_t min = irs::doc_limits::kMin; min < end; min += window) {
         const auto n = docs->Run(min, std::min(min + window, end), buf.data());
         actual.insert(actual.end(), buf.begin(), buf.begin() + n);
       }
@@ -356,12 +406,22 @@ TEST_P(BooleanWindowTest, conjunctions_across_block_kinds) {
          {{"holes", "sparse"}, {}},
          {{"holes", "dense"}, {}},
          {{"holes", "run"}, {}},
+         {{"half", "run"}, {}},
+         {{"half", "holes"}, {}},
+         {{"half", "holes", "run"}, {}},
+         {{"gap", "run"}, {}},
+         {{"gap", "half", "run"}, {}},
+         {{"run"}, {}},
+         {{"holes"}, {}},
          {{"single", "half"}, {}},
          {{"single", "rare"}, {}},
          {{"rare", "sparse"}, {}},
          {{"mid", "dense", "half"}, {}},
          {{"sparse", "mid", "dense", "half"}, {}},
          {{"rare", "mid", "run"}, {}},
+         {{"mid", "common", "half"}, {}},
+         {{"mid", "patchy", "dense"}, {}},
+         {{"sparse", "common", "patchy"}, {}},
        }) {
     Check(shape);
   }
@@ -390,6 +450,9 @@ TEST_P(BooleanWindowTest, exclusions) {
          {{"run"}, {"holes", "rare"}},
          {{"sparse", "dense"}, {"run", "holes"}},
          {{"mid", "half"}, {"sparse"}},
+         {{"mid", "dense", "half"}, {"sparse"}},
+         {{"sparse", "mid", "dense"}, {"run", "holes"}},
+         {{"rare", "mid", "dense"}, {"half"}},
        }) {
     Check(shape);
   }
@@ -424,6 +487,26 @@ TEST_P(BooleanWindowTest, phrase_exclusions) {
   }
 }
 
+TEST_P(BooleanWindowTest, sparse_prefixes_walk_their_documents) {
+  Build();
+  auto reader = open_reader();
+  ASSERT_EQ(1, reader.size());
+  auto query = irs::PrepareMasked(*PrefixOf("tag"), reader[0], {});
+  ASSERT_NE(nullptr, query);
+  std::vector<doc_id_t> expected;
+  for (doc_id_t i = 0; i != kDocs; ++i) {
+    if (HasTag(i)) {
+      expected.push_back(i);
+    }
+  }
+  const auto end = kDocs;
+  auto docs = query->PlanDocs({});
+  ASSERT_NE(nullptr, docs);
+  std::vector<doc_id_t> buf(end + irs::doc_limits::kDocsSlack);
+  const auto n = docs->Run(irs::doc_limits::kMin, end, buf.data());
+  ASSERT_EQ(expected, std::vector<doc_id_t>(buf.begin(), buf.begin() + n));
+}
+
 TEST_P(BooleanWindowTest, conjunctions_of_unions) {
   Build();
   for (const auto& shape : std::vector<Shape>{
@@ -449,9 +532,7 @@ TEST_P(BooleanWindowTest, sifting_leaves_the_next_window_intact) {
   auto filter = PhraseOf(phrase);
   auto query = irs::PrepareMasked(*filter, reader[0], {});
   ASSERT_NE(nullptr, query);
-  const auto member = [&](doc_id_t doc) {
-    return Has(phrase, doc - irs::doc_limits::min());
-  };
+  const auto member = [&](doc_id_t doc) { return Has(phrase, doc); };
   const auto batch = [](doc_id_t from, doc_id_t to, doc_id_t step) {
     std::vector<doc_id_t> docs;
     for (auto doc = from; doc < to; doc += step) {
@@ -463,7 +544,7 @@ TEST_P(BooleanWindowTest, sifting_leaves_the_next_window_intact) {
     SCOPED_TRACE(keep);
     auto node = query->PlanFill({}, irs::ScoreMergeType::Noop);
     ASSERT_NE(nullptr, node);
-    doc_id_t from = irs::doc_limits::min();
+    doc_id_t from = irs::doc_limits::kMin;
     for (const doc_id_t step : {7, 3, 11}) {
       auto docs = batch(from, from + 20000, step);
       const auto last = docs.back();
@@ -492,9 +573,74 @@ TEST_P(BooleanWindowTest, sifting_leaves_the_next_window_intact) {
   }
 }
 
-INSTANTIATE_TEST_SUITE_P(boolean_window_test, BooleanWindowTest,
-                         ::testing::Combine(::testing::Values(
-                           &tests::Directory<&tests::MemoryDirectory>)),
-                         BooleanWindowTest::to_string);
+TEST_P(BooleanWindowTest, union_merges_every_block_kind) {
+  Build();
+  auto reader = open_reader();
+  ASSERT_EQ(1, reader.size());
+  const auto* field = reader[0].Field(kBodyId);
+  ASSERT_NE(nullptr, field);
+  const auto* doc = irs::detail::DocOf(*field);
+  ASSERT_NE(nullptr, doc);
+  std::vector<std::string_view> all;
+  for (const auto& spec : kSpecs) {
+    all.push_back(spec.term);
+  }
+  for (const auto& terms : std::vector<std::vector<std::string_view>>{
+         {"run", "holes", "gap"},
+         {"dense", "half"},
+         {"rare", "single", "gap"},
+         {"sparse", "cluster", "mid"},
+         all,
+       }) {
+    SCOPED_TRACE(absl::StrJoin(terms, " "));
+    std::vector<irs::PostingMeta> metas;
+    std::vector<doc_id_t> expected;
+    for (const auto term : terms) {
+      auto it = field->iterator();
+      ASSERT_TRUE(it && it->seek(irs::ViewCast<irs::byte_type>(term)));
+      metas.push_back(it->cookie());
+    }
+    for (doc_id_t i = 0; i != kDocs; ++i) {
+      if (absl::c_any_of(terms, [&](auto term) { return Has(term, i); })) {
+        expected.push_back(i);
+      }
+    }
+    irs::Resolve(doc, [&]<typename Input> {
+      using Leaf = irs::detail::PostingLead<Input>;
+      const auto make = [&] {
+        return std::make_unique<irs::lead::DisjointDisjunction<Leaf>>(
+          metas.size(), [&](Leaf& leaf, size_t i) {
+            leaf.Prepare(
+              metas[i], doc, irs::detail::LayoutOf(*field),
+              metas[i].docs_count != 1 && irs::detail::BoundsOf(*field));
+          });
+      };
+      for (const doc_id_t window : {1, 7, 4096}) {
+        auto docs = make();
+        std::vector<doc_id_t> buf(window);
+        std::vector<doc_id_t> actual;
+        const auto end = kDocs;
+        for (auto min = irs::doc_limits::kMin; min < end; min += window) {
+          const auto n =
+            irs::lead::GatherAll(*docs, min, min + window, buf.data());
+          actual.insert(actual.end(), buf.begin(), buf.begin() + n);
+        }
+        ASSERT_EQ(expected, actual) << window;
+      }
+      auto docs = make();
+      for (doc_id_t target = 1; target < kDocs; target += 1 + target % 5003) {
+        const auto it = absl::c_lower_bound(expected, target);
+        ASSERT_EQ(it == expected.end() ? irs::doc_limits::kEOF : *it,
+                  docs->Seek(target))
+          << target;
+      }
+    });
+  }
+}
+
+INSTANTIATE_TEST_SUITE_P(
+  boolean_window_test, BooleanWindowTest,
+  ::testing::Combine(::testing::Values(tests::kMemoryDirParam)),
+  BooleanWindowTest::to_string);
 
 }  // namespace

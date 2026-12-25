@@ -1,0 +1,139 @@
+show-column-names false
+
+# With string converison
+query
+SELECT '1_2.1_2E1_0'::DOUBLE
+----
+121200000000
+
+# We cant have multiple underscores, in that case it gets interpreted as the column name
+query
+SELECT 1__2
+----
+1
+
+query
+SELECT 1_000_000
+----
+1000000
+
+query
+SELECT '1000_000_000'::INT
+----
+1000000000
+
+statement error Could not convert string '1000__000__000' to INT32
+SELECT '1000__000__000'::INT
+
+# Floats
+statement error
+SELECT '1__2.1__2'::FLOAT
+----
+<slt:ignore>Could not convert string '1__2.1__2' to FLOAT<slt:ignore>
+
+
+query
+SELECT '12.1_2'::FLOAT
+----
+12.12
+
+query
+SELECT '1_2.12'::FLOAT
+----
+12.12
+
+query
+SELECT '12.1_2e2'::FLOAT
+----
+1212
+
+# Large reals > 19 digits
+query
+SELECT 1_000_000_000_000_000_000_000::DOUBLE
+----
+1e+21
+
+query
+SELECT .000_000_000_000_000_000_000_123::DOUBLE
+----
+1.23e-22
+
+query
+SELECT 1_000_000_000_000_000_000_000.5::DOUBLE
+----
+1e+21
+
+query
+SELECT '1_000_000_000.000_000_000_5'::DOUBLE
+----
+1000000000
+
+# Cant start with an underscore
+statement error Could not convert string '_1_000_000_000_000_000_000_000' to DOUBLE
+SELECT '_1_000_000_000_000_000_000_000'::DOUBLE == 1e+21
+
+statement error
+SELECT '._000_000_000_000_000_000_000_123'::DOUBLE == 123e-23
+----
+<slt:ignore>Could not convert string '._000_000_000_000_000_000_000_123' to DOUBLE<slt:ignore>
+
+
+# Cant end with an underscore
+statement error Could not convert string '1_000_000_000_000_000_000_000_' to DOUBLE
+SELECT '1_000_000_000_000_000_000_000_'::DOUBLE == 1e+21
+
+statement error
+SELECT '.000_000_000_000_000_000_000_123_'::DOUBLE == 123e-23
+----
+<slt:ignore>Could not convert string '.000_000_000_000_000_000_000_123_' to DOUBLE<slt:ignore>
+
+
+# Exponents
+statement error Could not convert string '20e10_' to FLOAT
+select '20e10_'::FLOAT
+
+statement error Could not convert string '20e_10' to FLOAT
+select '20e_10'::FLOAT
+
+statement error Could not convert string '20e10_' to INT64
+select '20e10_'::BIGINT
+
+statement error Could not convert string '20e_10' to INT64
+select '20e_10'::BIGINT
+
+query
+SELECT 12e1_0::BIGINT == 12e10::BIGINT
+----
+t
+
+statement error Could not convert string '12e10_' to INT64
+SELECT '12e10_'::BIGINT == 12e10::BIGINT
+
+statement error Could not convert string '_12e10::BIGINT' to INT64
+SELECT '_12e10::BIGINT' == 12e10::BIGINT
+
+# Test decimals keep their width
+query
+SELECT typeof(10.00), typeof(10.0_0), typeof(1_0.00), typeof(1_0.0_0);
+----
+DECIMAL(4,2)	DECIMAL(4,2)	DECIMAL(4,2)	DECIMAL(4,2)
+
+query
+select 1_2e1_0::FLOAT
+----
+1.2e+11
+
+query
+select '1_2e1_0'::FLOAT
+----
+1.2e+11
+
+query
+select 1_2e1_0::BIGINT
+----
+120000000000
+
+query
+select '1_2e1_0'::BIGINT
+----
+120000000000

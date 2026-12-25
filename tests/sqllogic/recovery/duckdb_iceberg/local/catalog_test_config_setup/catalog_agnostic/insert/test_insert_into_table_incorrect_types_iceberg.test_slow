@@ -1,0 +1,157 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: test integration with iceberg catalog read
+
+statement ok
+CALL enable_logging('HTTP');
+
+statement ok
+set logging_level='debug';
+
+statement ok
+create schema if not exists my_datalake.default_${__DATABASE__};
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.test;
+
+# we can create a table with invalid iceberg types, but they get converted to valid iceberg types.
+statement error
+create table my_datalake.default_${__DATABASE__}.test (int_col UTINYINT, long_col UINT32, string_col varchar);
+----
+<REGEX>:.*Column type UTINYINT is not a valid Iceberg Type.*
+
+
+statement ok
+create table my_datalake.default_${__DATABASE__}.test (int_col INT, long_col LONG, string_col varchar);
+
+query rowsort
+select column_name, column_type from (describe from my_datalake.default_${__DATABASE__}.test);
+----
+int_col	INTEGER
+long_col	BIGINT
+string_col	VARCHAR
+
+# try inserting uint32 into integer column
+statement error
+insert into my_datalake.default_${__DATABASE__}.test values (4294967295::UINT32, null, null);
+----
+<REGEX>:.*out of range for the destination type INT32.*
+
+
+# insert a tinytint
+statement ok
+insert into my_datalake.default_${__DATABASE__}.test values (8::TINYINT, null, null);
+
+# Start transaction to keep necessary credentials in scope
+statement ok
+begin
+
+# there is only 1 datafile right now, set it as a variable.
+statement ok
+set variable data_file = (select file_path  from iceberg_metadata('my_datalake.default_${__DATABASE__}.test') limit 1);
+
+# verify file is a parquet file
+query
+select count(*) from (select getvariable('data_file') file_name where file_name like '%.parquet');
+----
+1
+
+# query the column_type of the parquet file, make sure it is integer and not tinyint.
+query
+select column_type from (describe (from read_parquet(getvariable('data_file')))) where column_name = 'int_col';
+----
+INTEGER
+
+statement ok
+commit
+
+# add another line where 343 is auto cast to varchar
+statement ok
+insert into my_datalake.default_${__DATABASE__}.test values (null, null, 343);
+
+# Start transaction to keep necessary credentials in scope
+statement ok
+begin
+
+# get the second data file
+statement ok
+set variable data_file_2 = (select file_path from iceberg_metadata('my_datalake.default_${__DATABASE__}.test') where manifest_sequence_number = 2);
+
+# query the column_type of the parquet file, make sure it is varchar and not int.
+query
+select column_type from (describe (from read_parquet(getvariable('data_file_2')))) where column_name = 'string_col';
+----
+VARCHAR
+
+statement ok
+commit
+
+# add another line where 4294967295 is auto cast to BIGINT
+statement ok
+insert into my_datalake.default_${__DATABASE__}.test values (null, 4294967295::UINT32, null);
+
+# Start transaction to keep necessary credentials in scope
+statement ok
+begin
+
+# get the third data file
+statement ok
+set variable data_file_3 = (select file_path from iceberg_metadata('my_datalake.default_${__DATABASE__}.test') where manifest_sequence_number = 3);
+
+# query the column_type of the parquet file, make sure it is BIGINT and not UINT32
+query
+select column_type from (describe (from read_parquet(getvariable('data_file_3')))) where column_name = 'long_col';
+----
+BIGINT
+
+statement ok
+commit
+
+query
+select * from my_datalake.default_${__DATABASE__}.test order by all;
+----
+8	NULL	NULL
+NULL	4294967295	NULL
+NULL	NULL	343
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.test_upcasting;
+
+statement ok
+create table my_datalake.default_${__DATABASE__}.test_upcasting (int_col int, long_col BIGINT);
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.test_upcasting select usmallint, usmallint from test_all_types();
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.test_upcasting select utinyint, utinyint from test_all_types();
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.test_upcasting select tinyint, tinyint from test_all_types();
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.test_upcasting select smallint, smallint from test_all_types();
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.test_upcasting select NULL, uint from test_all_types();
+
+statement error
+insert into my_datalake.default_${__DATABASE__}.test_upcasting select NULL, ubigint from test_all_types();
+----
+<REGEX>:.*out of range for the destination type INT64.*

@@ -1,0 +1,107 @@
+show-column-names false
+
+# description: Single PRIMARY KEY constraint
+
+statement ok
+CREATE TABLE integers(i INTEGER PRIMARY KEY, j INTEGER)
+
+# insert two conflicting pairs at the same time
+onlyif duckdb
+statement error
+INSERT INTO integers VALUES (3, 4), (3, 5)
+----
+<REGEX>:.*constraint violation.*
+
+
+# DUCKDB_ERROR: <REGEX>:.*constraint violation.*
+skipif duckdb
+statement error
+INSERT INTO integers VALUES (3, 4), (3, 5)
+
+
+# insert unique values
+statement ok
+INSERT INTO integers VALUES (3, 4), (2, 5)
+
+query rowsort
+SELECT * FROM integers
+----
+2	5
+3	4
+
+# insert a duplicate value as part of a chain of values
+onlyif duckdb
+statement error
+INSERT INTO integers VALUES (6, 6), (3, 4);
+----
+<REGEX>:.*violates primary key constraint.*
+
+
+# DUCKDB_ERROR: <REGEX>:.*violates primary key constraint.*
+skipif duckdb
+statement error
+INSERT INTO integers VALUES (6, 6), (3, 4);
+
+
+# now insert just the first value
+statement ok
+INSERT INTO integers VALUES (6, 6);
+
+query rowsort
+SELECT * FROM integers
+----
+2	5
+3	4
+6	6
+
+# insert NULL value in PRIMARY KEY is not allowed
+statement error
+INSERT INTO integers VALUES (NULL, 4);
+----
+<REGEX>:.*constraint failed.*
+
+
+# update NULL is also not allowed
+statement error
+UPDATE integers SET i=NULL;
+----
+<REGEX>:.*constraint failed.*
+
+
+# insert the same value from multiple connections
+# NOTE: this tests current behavior
+# this can potentially change in the future
+statement ok
+BEGIN TRANSACTION
+
+connection con2
+statement ok
+BEGIN TRANSACTION
+
+# insert from first connection succeeds
+statement ok
+INSERT INTO integers VALUES (7, 8);
+
+# insert from second connection also succeeds
+connection con2
+statement ok
+INSERT INTO integers VALUES (7, 33);
+
+# now committing the first transaction works
+statement ok
+COMMIT
+
+# but the second transaction results in a conflict
+onlyif duckdb
+connection con2
+statement error
+COMMIT
+----
+<REGEX>:.*constraint violation.*
+
+
+# DUCKDB_ERROR: <REGEX>:.*constraint violation.*
+skipif duckdb
+connection con2
+statement error
+COMMIT

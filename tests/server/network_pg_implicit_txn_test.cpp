@@ -20,8 +20,8 @@
 
 #include <gtest/gtest.h>
 
-#include <duckdb/main/connection.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
+#include <iresearch/main/connection.hpp>
+#include <iresearch/runtime/runtime.hpp>
 
 #include "network/pg/protocol_state.h"
 
@@ -33,8 +33,8 @@ namespace {
 // TransactionContext (the connection is destroyed at scope end, rolling back
 // anything still open).
 struct Conn {
-  decltype(irs::DuckDBEngine::Instance().CreateConnection()) handle =
-    irs::DuckDBEngine::Instance().CreateConnection();
+  decltype(irs::Runtime::Get().CreateConnection()) handle =
+    irs::Runtime::Get().CreateConnection();
   duckdb::TransactionContext& txn() { return handle->context->transaction; }
 };
 
@@ -98,6 +98,26 @@ TEST(NetworkPgImplicitTxn, CommitResolvesTheBlock) {
   EXPECT_FALSE(state.Commit().has_value());  // nullopt = success
   EXPECT_FALSE(state.OpenedByUs());          // open bit cleared first
   EXPECT_TRUE(c.txn().IsAutoCommit());       // autocommit restored
+}
+
+TEST(NetworkPgImplicitTxn, AnErrorRollsOurBlockBackOrAbortsTheUsers) {
+  Conn ours;
+  ImplicitTxnState implicit{ours.txn()};
+  EXPECT_FALSE(implicit.RollbackOrAbort());
+  implicit.Arm();
+  ours.handle->Query("SELECT 1");
+  EXPECT_TRUE(implicit.RollbackOrAbort());
+  EXPECT_FALSE(implicit.OpenedByUs());
+  EXPECT_TRUE(ours.txn().IsAutoCommit());
+
+  Conn users;
+  users.handle->Query("BEGIN");
+  ImplicitTxnState user_block{users.txn()};
+  user_block.Arm();
+  EXPECT_FALSE(user_block.RollbackOrAbort());
+  ASSERT_TRUE(users.txn().HasActiveTransaction());
+  EXPECT_TRUE(
+    duckdb::ValidChecker::IsInvalidated(users.txn().ActiveTransaction()));
 }
 
 TEST(NetworkPgImplicitTxn, RollbackResolvesTheBlock) {

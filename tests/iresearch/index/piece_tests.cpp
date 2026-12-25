@@ -19,28 +19,42 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
 
+#include <algorithm>
 #include <array>
-#include <duckdb/storage/storage_info.hpp>
 #include <iresearch/analysis/token_attributes.hpp>
 #include <iresearch/analysis/token_batch.hpp>
 #include <iresearch/analysis/tokenizer.hpp>
+#include <iresearch/analysis/typed_tokenizer_impl.hpp>
+#include <iresearch/common/vector/immutable_strings.hpp>
+#include <iresearch/formats/column/hot_column_reader.hpp>
 #include <iresearch/formats/column/norm_reader.hpp>
 #include <iresearch/formats/column/read_context.hpp>
-#include <iresearch/index/index_writer.hpp>
-#include <iresearch/index/segment_reader.hpp>
-#include <iresearch/index/segment_reader_impl.hpp>
-#include <iresearch/store/memory_directory.hpp>
-#include <iresearch/utils/async.hpp>
+#include <iresearch/formats/posting/reader.hpp>
+#include <iresearch/index/doc_removal.hpp>
+#include <iresearch/index/merge_writer.hpp>
+#include <iresearch/index/segment_session.hpp>
+#include <iresearch/index/segment_view.hpp>
+#include <iresearch/runtime/runtime.hpp>
+#include <iresearch/storage/storage_info.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/levenshtein_acceptor.hpp>
 #include <iresearch/utils/levenshtein_utils.hpp>
+#include <numeric>
+#include <random>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
 
 #include "formats/column/test_cs_helpers.hpp"
+#include "index/merge/support/parallel_merge.hpp"
+#include "index/merge/support/segment_dump.hpp"
+#include "index/merge/support/segment_gen.hpp"
+#include "index_dir.hpp"
 #include "insert_field.hpp"
-#include "test_index_writer.hpp"
+#include "mock_tokenizer.hpp"
 #include "tests_shared.hpp"
 #include "token_sink_utils.hpp"
 
@@ -55,7 +69,9 @@ struct ReplayToken {
   uint32_t offs_end;
 };
 
-class ReplayStream final : public analysis::TypedTokenizer<ReplayStream> {
+class ReplayStream final
+  : public ::tests::MockTokenizer<
+      ReplayStream, irs::TokenTraits{.explicit_pos = true, .offsets = true}> {
  public:
   static constexpr std::string_view type_name() noexcept {
     return "ReplayStream";
@@ -63,13 +79,6 @@ class ReplayStream final : public analysis::TypedTokenizer<ReplayStream> {
 
   void Reset(const std::vector<ReplayToken>* tokens) noexcept {
     _tokens = tokens;
-  }
-
-  irs::TokenTraits Traits() const noexcept final {
-    return {
-      .explicit_pos = true,
-      .offsets = true,
-    };
   }
 
   template<TokenLayout Layout>
@@ -104,6 +113,7 @@ struct ReplayField {
 constexpr field_id kText = 1;
 constexpr field_id kKeyword = 2;
 constexpr field_id kFreqOnly = 3;
+constexpr field_id kKey = 10;
 constexpr auto kTextFeatures = IndexFeatures::Freq | IndexFeatures::Pos |
                                IndexFeatures::Offs | IndexFeatures::Norm;
 constexpr auto kKeywordFeatures = IndexFeatures::Freq | IndexFeatures::Pos;
@@ -126,13 +136,17 @@ std::vector<ReplayToken> MakeDocTokens(uint32_t seed, size_t count) {
   return tokens;
 }
 
-void InsertDocs(IndexWriter::Transaction& trx, uint32_t docs,
-                uint32_t first = 0) {
+void InsertDocs(SegmentSession& trx, uint32_t docs, uint32_t first = 0,
+                std::span<const int64_t> keys = {}) {
   ReplayStream text;
   ReplayStream keyword;
   ReplayStream freq;
   for (uint32_t d = first; d < first + docs; ++d) {
     auto doc = trx.Insert();
+    if (!keys.empty()) {
+      ::tests::merge::WriteValue(doc, kKey, duckdb::LogicalType::BIGINT,
+                                 duckdb::Value::BIGINT(keys[d]));
+    }
     const auto text_tokens = MakeDocTokens(d, 3 + d % 40);
     text.Reset(&text_tokens);
     ASSERT_TRUE(
@@ -207,22 +221,20 @@ void ExpectSameField(const TermReader& expected, const TermReader& actual) {
   EXPECT_EQ(expected.meta().norm, actual.meta().norm);
   EXPECT_EQ(expected.meta().dict, actual.meta().dict);
   EXPECT_EQ(expected.key_width, actual.key_width);
-  const auto* expected_freq = irs::get<FreqAttr>(expected);
-  const auto* actual_freq = irs::get<FreqAttr>(actual);
-  ASSERT_EQ(expected_freq == nullptr, actual_freq == nullptr);
-  if (expected_freq) {
-    EXPECT_EQ(expected_freq->value, actual_freq->value);
-  }
+  EXPECT_EQ(expected.total_term_freq(), actual.total_term_freq());
   const auto features = expected.meta().index_features;
   auto e = expected.iterator();
   auto a = actual.iterator();
+  auto ep = OpenPostings(expected, features);
+  auto ap = OpenPostings(actual, features);
   while (e->next()) {
     ASSERT_TRUE(a->next());
     ASSERT_EQ(e->value(), a->value());
     EXPECT_EQ(e->cookie().docs_count, a->cookie().docs_count);
     EXPECT_EQ(e->cookie().freq, a->cookie().freq);
-    EXPECT_EQ(ReadPostings(*e->postings(features), features),
-              ReadPostings(*a->postings(features), features));
+    ep->Reset(e->cookie(), e->positions());
+    ap->Reset(a->cookie(), a->positions());
+    EXPECT_EQ(ReadPostings(*ep, features), ReadPostings(*ap, features));
     EXPECT_EQ(expected.Lookup(e->value()).docs_count,
               actual.Lookup(e->value()).docs_count);
     std::vector<doc_id_t> expected_docs;
@@ -243,29 +255,29 @@ void ExpectSameField(const TermReader& expected, const TermReader& actual) {
     actual.Lookup(ViewCast<byte_type>(std::string_view{"absent"})).docs_count);
 }
 
-void ExpectSameSegment(const SubReader& expected, const SubReader& actual) {
-  EXPECT_EQ(expected.docs_count(), actual.docs_count());
-  EXPECT_EQ(expected.live_docs_count(), actual.live_docs_count());
-  const auto expected_ids = expected.field_ids();
-  const auto actual_ids = actual.field_ids();
+void ExpectSameSegment(const SegmentView& expected, const SegmentView& actual) {
+  EXPECT_EQ(expected.Docs(), actual.Docs());
+  EXPECT_EQ(expected.LiveDocs(), actual.LiveDocs());
+  const auto expected_ids = expected.FieldIds();
+  const auto actual_ids = actual.FieldIds();
   ASSERT_EQ(std::vector<field_id>(expected_ids.begin(), expected_ids.end()),
             std::vector<field_id>(actual_ids.begin(), actual_ids.end()));
   for (const auto id : expected_ids) {
-    const auto expected_fields = expected.fields(id);
-    const auto actual_fields = actual.fields(id);
+    const auto expected_fields = expected.Fields(id);
+    const auto actual_fields = actual.Fields(id);
     ASSERT_EQ(expected_fields.size(), actual_fields.size());
     for (size_t i = 0; i != expected_fields.size(); ++i) {
       ExpectSameField(*expected_fields[i], *actual_fields[i]);
     }
   }
-  const auto norm = expected.fields(kText).front()->meta().norm;
+  const auto norm = expected.Fields(kText).front()->meta().norm;
   ASSERT_TRUE(field_limits::valid(norm));
-  auto expected_norms = expected.norms(norm);
-  auto actual_norms = actual.norms(norm);
+  auto expected_norms = expected.Norms(norm);
+  auto actual_norms = actual.Norms(norm);
   ASSERT_NE(nullptr, expected_norms);
   ASSERT_NE(nullptr, actual_norms);
-  for (doc_id_t doc = doc_limits::min();
-       doc != doc_limits::min() + expected.docs_count(); ++doc) {
+  for (doc_id_t doc = doc_limits::kMin, end = expected.Docs(); doc != end;
+       ++doc) {
     EXPECT_EQ(expected_norms->Get(doc), actual_norms->Get(doc));
   }
 }
@@ -274,165 +286,327 @@ TEST(PieceTest, WrittenPiecesReadLikeFlushedSegment) {
   constexpr uint32_t kDocs = 300;
   constexpr uint32_t kPieceDocs = 100;
 
-  MemoryDirectory flushed_dir;
-  auto flushed_writer = ::tests::IndexWriter::Make(
-    flushed_dir, ::tests::kOmCreate, irs::tests::DefaultWriterOptions());
+  ::tests::IndexDir flushed_dir{irs::Runtime::Get().Db(),
+                                TestEnv::MemoryRoot()};
   {
-    auto trx = flushed_writer->GetBatch();
-    InsertDocs(trx.Native(), kDocs);
-    ASSERT_TRUE(trx.Commit());
+    auto flushed_writer = flushed_dir.Session();
+    InsertDocs(flushed_writer, kDocs);
+    flushed_dir.Commit(flushed_writer);
   }
-  ASSERT_TRUE(flushed_writer->RefreshCommit());
-  const auto flushed = flushed_writer->GetSnapshot();
+  const auto flushed = flushed_dir.Read();
   ASSERT_EQ(1, flushed.size());
 
-  MemoryDirectory piece_dir;
-  auto piece_writer =
-    IndexWriter::Make(piece_dir, irs::tests::DefaultWriterOptions());
-  std::vector<SegmentReader> pieces;
+  ::tests::IndexDir piece_dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
+  std::vector<WrittenSegment> pieces;
   for (uint32_t first = 0; first != kDocs; first += kPieceDocs) {
-    auto trx = piece_writer->GetBatch();
-    trx.SetHot(0);
+    auto trx = piece_dir.Session();
+    trx.SetHot(first + 1);
     InsertDocs(trx, kPieceDocs, first);
-    auto piece = trx.SealPiece(first + 1);
+    auto piece = trx.Seal();
     trx.Abort();
-    ASSERT_NE(nullptr, piece);
-    pieces.emplace_back(std::move(piece));
+    ASSERT_NE(nullptr, piece.segment);
+    pieces.push_back(std::move(piece));
   }
-  size_t files = 0;
-  piece_dir.visit([&](std::string_view) {
-    ++files;
-    return true;
-  });
+  const auto files = piece_dir.Files().size();
   EXPECT_EQ(0, files);
 
-  DirectoryReader source{piece_dir, irs::tests::DefaultReaderOptions(),
-                         std::move(pieces), /*stats=*/false};
-  MemoryDirectory written_dir;
-  auto writer =
-    IndexWriter::Make(written_dir, irs::tests::DefaultWriterOptions());
-  auto written = GetBlocking(writer->WriteAsync(
-    std::move(source), writer->NextSegmentId(), nullptr, [] { return true; },
-    nullptr));
-  ASSERT_NE(nullptr, written.reader);
-  EXPECT_EQ(kDocs / kPieceDocs, written.maps.size());
-  ExpectSameSegment(flushed[0], *written.reader);
+  ::tests::Reader source;
+  source.Add(pieces);
+  ::tests::IndexDir written_dir{irs::Runtime::Get().Db(),
+                                TestEnv::MemoryRoot()};
+  const ::tests::IndexOptions options;
+  MergeWriter writer{written_dir.Directory(), options.Writer()};
+  writer.Reset(source);
+  const ::tests::merge::MergeSession session{1};
+  const auto written =
+    writer.Flush(session.Context(), NextSegmentId(written_dir.SegmentIds()),
+                 [] { return true; });
+  ASSERT_TRUE(written);
+  ASSERT_NE(nullptr, written->segment);
+  ExpectSameSegment(flushed[0], written->View());
+}
+
+TEST(PieceTest, SortedWriteOutPutsPiecesInKeyOrder) {
+  constexpr std::array<uint32_t, 4> kPieceDocs{1, 37, 100, 162};
+  constexpr uint32_t kDocs = 300;
+  std::vector<int64_t> keys(kDocs);
+  std::iota(keys.begin(), keys.end(), int64_t{0});
+  std::shuffle(keys.begin(), keys.end(), std::mt19937_64{3});
+  const auto make_options = [](bool sorted) {
+    ::tests::IndexOptions options;
+    if (sorted) {
+      options.sort =
+        std::make_shared<const std::vector<SortKey>>(std::vector<SortKey>{
+          {.column = kKey, .order = duckdb::OrderType::DESCENDING}});
+    }
+    return options;
+  };
+
+  const auto sorted_options = make_options(true);
+  const auto plain_options = make_options(false);
+  ::tests::IndexDir flushed_dir{Runtime::Get().Db(), TestEnv::MemoryRoot()};
+  {
+    auto trx = flushed_dir.Session(sorted_options);
+    InsertDocs(trx, kDocs, 0, keys);
+    flushed_dir.Commit(trx);
+  }
+  const auto flushed = flushed_dir.Read();
+  ASSERT_EQ(1, flushed.size());
+
+  ::tests::IndexDir piece_dir{Runtime::Get().Db(), TestEnv::MemoryRoot()};
+  std::vector<WrittenSegment> pieces;
+  uint32_t first = 0;
+  for (const auto docs : kPieceDocs) {
+    auto trx = piece_dir.Session(plain_options);
+    trx.SetHot(first + 1);
+    InsertDocs(trx, docs, first, keys);
+    auto piece = trx.Seal();
+    trx.Abort();
+    ASSERT_NE(nullptr, piece.segment);
+    pieces.push_back(std::move(piece));
+    first += docs;
+  }
+  ASSERT_EQ(kDocs, first);
+
+  ::tests::Reader source;
+  source.Add(pieces);
+  ::tests::IndexDir written_dir{Runtime::Get().Db(), TestEnv::MemoryRoot()};
+  const auto merge_options = make_options(true);
+  MergeWriter writer{written_dir.Directory(), merge_options.Writer()};
+  writer.Reset(source);
+  const ::tests::merge::MergeSession session{1};
+  const auto written = writer.Flush(
+    session.Context(), NextSegmentId(written_dir.SegmentIds()),
+    [] { return true; }, nullptr, /*presorted=*/false);
+  ASSERT_TRUE(written);
+  ASSERT_NE(nullptr, written->segment);
+  ExpectSameSegment(flushed[0], written->View());
+  const auto values = ::tests::merge::LiveValues(written->View(), kKey);
+  ASSERT_EQ(kDocs, values.size());
+  for (uint32_t row = 0; row != kDocs; ++row) {
+    ASSERT_EQ(int64_t{kDocs - 1 - row}, values[row].GetValue<int64_t>()) << row;
+  }
+  uint64_t mapped = 0;
+  first = 0;
+  for (size_t i = 0; i != kPieceDocs.size(); ++i) {
+    for (uint32_t row = 0; row != kPieceDocs[i]; ++row) {
+      ASSERT_EQ(kDocs - 1 - keys[first + row],
+                int64_t{writer[i].remap.Remap(row)})
+        << i << " " << row;
+      ++mapped;
+    }
+    first += kPieceDocs[i];
+  }
+  EXPECT_EQ(kDocs, mapped);
 }
 
 TEST(PieceTest, MergedPiecesReadLikeFlushedSegment) {
   constexpr std::array<uint32_t, 5> kPieceDocs{1, 1, 37, 100, 161};
   constexpr uint32_t kDocs = 300;
 
-  MemoryDirectory flushed_dir;
-  auto flushed_writer = ::tests::IndexWriter::Make(
-    flushed_dir, ::tests::kOmCreate, irs::tests::DefaultWriterOptions());
+  ::tests::IndexDir flushed_dir{irs::Runtime::Get().Db(),
+                                TestEnv::MemoryRoot()};
   {
-    auto trx = flushed_writer->GetBatch();
-    InsertDocs(trx.Native(), kDocs);
-    ASSERT_TRUE(trx.Commit());
+    auto flushed_writer = flushed_dir.Session();
+    InsertDocs(flushed_writer, kDocs);
+    flushed_dir.Commit(flushed_writer);
   }
-  ASSERT_TRUE(flushed_writer->RefreshCommit());
-  const auto flushed = flushed_writer->GetSnapshot();
+  const auto flushed = flushed_dir.Read();
   ASSERT_EQ(1, flushed.size());
 
-  MemoryDirectory piece_dir;
-  auto piece_writer =
-    IndexWriter::Make(piece_dir, irs::tests::DefaultWriterOptions());
-  std::vector<SegmentReader> pieces;
+  ::tests::IndexDir piece_dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
+  std::vector<WrittenSegment> pieces;
   uint32_t first = 0;
   for (const auto docs : kPieceDocs) {
-    auto trx = piece_writer->GetBatch();
-    trx.SetHot(0);
+    auto trx = piece_dir.Session();
+    trx.SetHot(first + 1);
     InsertDocs(trx, docs, first);
-    auto piece = trx.SealPiece(first + 1);
+    auto piece = trx.Seal();
     trx.Abort();
-    ASSERT_NE(nullptr, piece);
-    pieces.emplace_back(std::move(piece));
+    ASSERT_NE(nullptr, piece.segment);
+    pieces.push_back(std::move(piece));
     first += docs;
   }
   ASSERT_EQ(kDocs, first);
 
-  DirectoryReader source{piece_dir, irs::tests::DefaultReaderOptions(),
-                         std::move(pieces), /*stats=*/false};
-  MemoryDirectory merged_dir;
-  auto writer =
-    IndexWriter::Make(merged_dir, irs::tests::DefaultWriterOptions());
-  const auto merged =
-    writer->MergePieces(std::move(source), writer->NextSegmentId(), nullptr);
-  ASSERT_NE(nullptr, merged.reader);
-  EXPECT_EQ(kPieceDocs.size(), merged.maps.size());
-  ExpectSameSegment(flushed[0], *merged.reader);
-  size_t files = 0;
-  merged_dir.visit([&](std::string_view) {
-    ++files;
-    return true;
-  });
+  ::tests::Reader source;
+  source.Add(pieces);
+  ::tests::IndexDir merged_dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
+  const ::tests::IndexOptions options;
+  MergeWriter writer{merged_dir.Directory(), options.Writer()};
+  writer.Reset(source);
+  const auto merged = writer.FlushPiece(NextSegmentId(merged_dir.SegmentIds()));
+  ASSERT_NE(nullptr, merged.segment);
+  ExpectSameSegment(flushed[0], merged.View());
+  const auto files = merged_dir.Files().size();
   EXPECT_EQ(0, files);
+}
+
+TEST(PieceTest, PieceStringsAreSharedWhenScannedAndOwnedWhenMerged) {
+  constexpr field_id kLabel = 11;
+  constexpr std::array<uint32_t, 2> kPieceDocs{37, 100};
+  const auto label = [](uint32_t d) {
+    return absl::StrCat(std::string(40, 'x'), d);
+  };
+  ::tests::IndexDir piece_dir{Runtime::Get().Db(), TestEnv::MemoryRoot()};
+  std::vector<WrittenSegment> pieces;
+  uint64_t bytes = 0;
+  uint32_t first = 0;
+  for (const auto docs : kPieceDocs) {
+    auto trx = piece_dir.Session();
+    trx.SetHot(first + 1);
+    for (uint32_t d = first; d != first + docs; ++d) {
+      auto doc = trx.Insert();
+      ::tests::merge::WriteValue(doc, kLabel, duckdb::LogicalType::VARCHAR,
+                                 duckdb::Value{label(d)});
+      bytes += label(d).size();
+    }
+    auto piece = trx.Seal();
+    trx.Abort();
+    ASSERT_NE(nullptr, piece.segment);
+    const auto& columns = piece.segment->Reader();
+    const auto* column = columns.Column(kLabel);
+    ASSERT_NE(nullptr, column);
+    ReadContext ctx{columns};
+    auto state = column->InitScan(ctx);
+    duckdb::Vector values{duckdb::LogicalType::VARCHAR, STANDARD_VECTOR_SIZE};
+    column->Scan(state, values, docs);
+    const auto& heap = values.GetBufferRef()->GetAuxiliaryData();
+    ASSERT_TRUE(heap);
+    EXPECT_TRUE(duckdb::ImmutableStrings::Certified(*heap));
+    pieces.push_back(std::move(piece));
+    first += docs;
+  }
+
+  ::tests::Reader source;
+  source.Add(pieces);
+  ::tests::IndexDir merged_dir{Runtime::Get().Db(), TestEnv::MemoryRoot()};
+  const ::tests::IndexOptions options;
+  MergeWriter writer{merged_dir.Directory(), options.Writer()};
+  writer.Reset(source);
+  const auto merged = writer.FlushPiece(NextSegmentId(merged_dir.SegmentIds()));
+  ASSERT_NE(nullptr, merged.segment);
+  const auto* column = merged.segment->Reader().Column(kLabel);
+  ASSERT_NE(nullptr, column);
+  EXPECT_LE(bytes, utils::downCast<HotColumnReader>(*column).Bytes());
+}
+
+TEST(PieceTest, MergedChunksWithoutStringsAddNoHeapToScans) {
+  constexpr field_id kLabel = 11;
+  constexpr field_id kOther = 12;
+  constexpr uint32_t kLabeled = 10;
+  constexpr uint32_t kUnlabeled = 3 * STANDARD_VECTOR_SIZE;
+  ::tests::IndexDir piece_dir{Runtime::Get().Db(), TestEnv::MemoryRoot()};
+  std::vector<WrittenSegment> pieces;
+  {
+    auto trx = piece_dir.Session();
+    trx.SetHot(1);
+    for (uint32_t d = 0; d != kLabeled; ++d) {
+      auto doc = trx.Insert();
+      ::tests::merge::WriteValue(doc, kLabel, duckdb::LogicalType::VARCHAR,
+                                 duckdb::Value{absl::StrCat("x", d)});
+    }
+    auto piece = trx.Seal();
+    trx.Abort();
+    ASSERT_NE(nullptr, piece.segment);
+    pieces.push_back(std::move(piece));
+  }
+  {
+    auto trx = piece_dir.Session();
+    trx.SetHot(kLabeled + 1);
+    for (uint32_t d = 0; d != kUnlabeled; ++d) {
+      auto doc = trx.Insert();
+      ::tests::merge::WriteValue(doc, kOther, duckdb::LogicalType::BIGINT,
+                                 duckdb::Value::BIGINT(d));
+    }
+    auto piece = trx.Seal();
+    trx.Abort();
+    ASSERT_NE(nullptr, piece.segment);
+    ASSERT_EQ(nullptr, piece.segment->Reader().Column(kLabel));
+    pieces.push_back(std::move(piece));
+  }
+
+  ::tests::Reader source;
+  source.Add(pieces);
+  ::tests::IndexDir merged_dir{Runtime::Get().Db(), TestEnv::MemoryRoot()};
+  const ::tests::IndexOptions options;
+  MergeWriter writer{merged_dir.Directory(), options.Writer()};
+  writer.Reset(source);
+  const auto merged = writer.FlushPiece(NextSegmentId(merged_dir.SegmentIds()));
+  ASSERT_NE(nullptr, merged.segment);
+  const auto& columns = merged.segment->Reader();
+  const auto* column = columns.Column(kLabel);
+  ASSERT_NE(nullptr, column);
+  ReadContext ctx{columns};
+  auto state = column->InitScan(ctx);
+  duckdb::Vector labeled{duckdb::LogicalType::VARCHAR, STANDARD_VECTOR_SIZE};
+  column->Scan(state, labeled, STANDARD_VECTOR_SIZE);
+  EXPECT_TRUE(labeled.GetBufferRef()->GetAuxiliaryData());
+  duckdb::Vector nulls{duckdb::LogicalType::VARCHAR, STANDARD_VECTOR_SIZE};
+  column->Scan(state, nulls, STANDARD_VECTOR_SIZE);
+  EXPECT_FALSE(nulls.GetBufferRef()->GetAuxiliaryData());
+  EXPECT_FALSE(duckdb::FlatVector::Validity(nulls).RowIsValid(0));
 }
 
 TEST(PieceTest, SealedPieceReadsLikeFlushedSegment) {
   constexpr uint32_t kDocs = 300;
 
-  MemoryDirectory flushed_dir;
-  auto flushed_writer = ::tests::IndexWriter::Make(
-    flushed_dir, ::tests::kOmCreate, irs::tests::DefaultWriterOptions());
+  ::tests::IndexDir flushed_dir{irs::Runtime::Get().Db(),
+                                TestEnv::MemoryRoot()};
   {
-    auto trx = flushed_writer->GetBatch();
-    InsertDocs(trx.Native(), kDocs);
-    ASSERT_TRUE(trx.Commit());
+    auto flushed_writer = flushed_dir.Session();
+    InsertDocs(flushed_writer, kDocs);
+    flushed_dir.Commit(flushed_writer);
   }
-  ASSERT_TRUE(flushed_writer->RefreshCommit());
-  const auto flushed = flushed_writer->GetSnapshot();
+  const auto flushed = flushed_dir.Read();
   ASSERT_EQ(1, flushed.size());
   const auto& expected = flushed[0];
 
-  MemoryDirectory piece_dir;
-  auto piece_writer =
-    IndexWriter::Make(piece_dir, irs::tests::DefaultWriterOptions());
-  std::shared_ptr<const SegmentReaderImpl> piece;
+  ::tests::IndexDir piece_dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
+  WrittenSegment sealed;
   {
-    auto trx = piece_writer->GetBatch();
-    trx.SetHot(0);
+    auto trx = piece_dir.Session();
+    trx.SetHot(42);
     InsertDocs(trx, kDocs);
-    piece = trx.SealPiece(42);
+    sealed = trx.Seal();
     trx.Abort();
   }
-  ASSERT_NE(nullptr, piece);
+  ASSERT_NE(nullptr, sealed.segment);
+  const auto piece_view = sealed.View();
+  const auto* piece = &piece_view;
   EXPECT_EQ(42, piece->Id());
-  EXPECT_EQ(expected.docs_count(), piece->docs_count());
-  EXPECT_EQ(expected.live_docs_count(), piece->live_docs_count());
+  EXPECT_EQ(expected.Docs(), piece->Docs());
+  EXPECT_EQ(expected.LiveDocs(), piece->LiveDocs());
 
-  const auto expected_ids = expected.field_ids();
-  const auto actual_ids = piece->field_ids();
+  const auto expected_ids = expected.FieldIds();
+  const auto actual_ids = piece->FieldIds();
   ASSERT_EQ(std::vector<field_id>(expected_ids.begin(), expected_ids.end()),
             std::vector<field_id>(actual_ids.begin(), actual_ids.end()));
   for (const auto id : expected_ids) {
-    const auto expected_fields = expected.fields(id);
-    const auto actual_fields = piece->fields(id);
+    const auto expected_fields = expected.Fields(id);
+    const auto actual_fields = piece->Fields(id);
     ASSERT_EQ(expected_fields.size(), actual_fields.size());
     for (size_t i = 0; i != expected_fields.size(); ++i) {
       ExpectSameField(*expected_fields[i], *actual_fields[i]);
     }
   }
 
-  const auto norm = expected.fields(kText).front()->meta().norm;
+  const auto norm = expected.Fields(kText).front()->meta().norm;
   ASSERT_TRUE(field_limits::valid(norm));
-  auto expected_norms = expected.norms(norm);
-  auto actual_norms = piece->norms(norm);
+  auto expected_norms = expected.Norms(norm);
+  auto actual_norms = piece->Norms(norm);
   ASSERT_NE(nullptr, expected_norms);
   ASSERT_NE(nullptr, actual_norms);
-  for (doc_id_t doc = doc_limits::min(); doc != doc_limits::min() + kDocs;
-       ++doc) {
+  for (doc_id_t doc = doc_limits::kMin; doc != kDocs; ++doc) {
     EXPECT_EQ(expected_norms->Get(doc), actual_norms->Get(doc));
   }
 }
 
 TEST(PieceTest, AbortedPieceRemovesItsFiles) {
-  MemoryDirectory dir;
-  auto writer = IndexWriter::Make(dir, irs::tests::DefaultWriterOptions());
+  ::tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
   {
-    auto trx = writer->GetBatch();
-    trx.SetHot(0);
+    auto trx = dir.Session();
+    trx.SetHot(1);
     const std::vector<ReplayToken> short_doc = {{"word", 1, 0, 4}};
     const std::vector<ReplayToken> long_doc = {{"word", 1, 0, 4},
                                                {"more", 1, 5, 9}};
@@ -445,68 +619,59 @@ TEST(PieceTest, AbortedPieceRemovesItsFiles) {
     }
     trx.Abort();
   }
-  size_t files = 0;
-  dir.visit([&](std::string_view) {
-    ++files;
-    return true;
-  });
+  const auto files = dir.Files().size();
   EXPECT_EQ(0, files);
 }
 
 TEST(PieceTest, SealsSingleDocumentPieces) {
-  MemoryDirectory dir;
-  auto writer = IndexWriter::Make(dir, irs::tests::DefaultWriterOptions());
+  ::tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
   for (uint64_t id = 1; id != 4; ++id) {
-    auto trx = writer->GetBatch();
-    trx.SetHot(0);
+    auto trx = dir.Session();
+    trx.SetHot(id);
     InsertDocs(trx, 1);
-    const auto piece = trx.SealPiece(id);
+    const auto sealed = trx.Seal();
     trx.Abort();
-    ASSERT_NE(nullptr, piece);
-    EXPECT_EQ(id, piece->Id());
-    EXPECT_EQ(1, piece->docs_count());
-    const auto fields = piece->fields(kText);
+    ASSERT_NE(nullptr, sealed.segment);
+    const auto piece = sealed.View();
+    EXPECT_EQ(id, piece.Id());
+    EXPECT_EQ(1, piece.Docs());
+    const auto fields = piece.Fields(kText);
     ASSERT_EQ(1, fields.size());
     const auto norm = fields.front()->meta().norm;
-    auto norms = piece->norms(norm);
+    auto norms = piece.Norms(norm);
     ASSERT_NE(nullptr, norms);
-    EXPECT_EQ(3, norms->Get(doc_limits::min()));
-    const ReadContext context{*piece->GetColReader(), /*random_access=*/false};
+    EXPECT_EQ(3, norms->Get(doc_limits::kMin));
+    const ReadContext context{piece.Base().Reader(), /*random_access=*/false};
     EXPECT_EQ(DEFAULT_BLOCK_ALLOC_SIZE, context.GetBlockAllocSize());
   }
 }
 
 TEST(PieceTest, FuzzyWalksPublishTheirDistanceFromTheStart) {
   constexpr uint32_t kDocs = 50;
-  MemoryDirectory flushed_dir;
-  auto flushed_writer = ::tests::IndexWriter::Make(
-    flushed_dir, ::tests::kOmCreate, irs::tests::DefaultWriterOptions());
+  ::tests::IndexDir flushed_dir{irs::Runtime::Get().Db(),
+                                TestEnv::MemoryRoot()};
   {
-    auto trx = flushed_writer->GetBatch();
-    InsertDocs(trx.Native(), kDocs);
-    ASSERT_TRUE(trx.Commit());
+    auto flushed_writer = flushed_dir.Session();
+    InsertDocs(flushed_writer, kDocs);
+    flushed_dir.Commit(flushed_writer);
   }
-  ASSERT_TRUE(flushed_writer->RefreshCommit());
-  const auto flushed = flushed_writer->GetSnapshot();
+  const auto flushed = flushed_dir.Read();
   ASSERT_EQ(1, flushed.size());
 
-  MemoryDirectory piece_dir;
-  auto piece_writer =
-    IndexWriter::Make(piece_dir, irs::tests::DefaultWriterOptions());
-  auto trx = piece_writer->GetBatch();
-  trx.SetHot(0);
+  ::tests::IndexDir piece_dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
+  auto trx = piece_dir.Session();
+  trx.SetHot(9);
   InsertDocs(trx, kDocs);
-  const auto piece = trx.SealPiece(9);
+  const auto sealed = trx.Seal();
   trx.Abort();
-  ASSERT_NE(nullptr, piece);
+  ASSERT_NE(nullptr, sealed.segment);
+  const auto piece_view = sealed.View();
+  const auto* piece = &piece_view;
 
   const auto description = MakeParametricDescription(1, false);
-  const LevenshteinAcceptor fuzzy{
-    description, kEmptyStringView<byte_type>,
-    ViewCast<byte_type>(std::string_view{"cat1"})};
-  const auto walk = [&](const TermReader& field) {
+  const auto walk = [&](const TermReader& field, const auto& acceptor) {
     std::vector<std::pair<std::string, byte_type>> terms;
-    auto it = field.iterator(fuzzy);
+    auto it = field.iterator(acceptor);
     const auto* payload = irs::get<PayAttr>(*it);
     EXPECT_NE(nullptr, payload);
     if (!payload) {
@@ -518,21 +683,30 @@ TEST(PieceTest, FuzzyWalksPublishTheirDistanceFromTheStart) {
     }
     return terms;
   };
-  const auto expected = walk(*flushed[0].fields(kKeyword).front());
-  EXPECT_FALSE(expected.empty());
-  EXPECT_EQ(expected, walk(*piece->fields(kKeyword).front()));
+  for (const bool bytes : {false, true}) {
+    SCOPED_TRACE(testing::Message("bytes ") << bytes);
+    const auto fuzzy = MakeLevenshteinAcceptor(
+      description, kEmptyStringView<byte_type>,
+      ViewCast<byte_type>(std::string_view{"cat1"}), bytes);
+    const auto prefix = MakeLevenshteinPrefixAcceptor(fuzzy);
+    const auto expected = walk(*flushed[0].Fields(kKeyword).front(), *fuzzy);
+    EXPECT_FALSE(expected.empty());
+    EXPECT_EQ(expected, walk(*piece->Fields(kKeyword).front(), *fuzzy));
+    const auto starting = walk(*flushed[0].Fields(kKeyword).front(), *prefix);
+    EXPECT_FALSE(starting.empty());
+    EXPECT_EQ(starting, walk(*piece->Fields(kKeyword).front(), *prefix));
+  }
 }
 
 TEST(PieceTest, SeeksAndRangesFollowTheSortedTerms) {
-  MemoryDirectory dir;
-  auto writer = IndexWriter::Make(dir, irs::tests::DefaultWriterOptions());
-  auto trx = writer->GetBatch();
-  trx.SetHot(0);
+  ::tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
+  auto trx = dir.Session();
+  trx.SetHot(7);
   InsertDocs(trx, 50);
-  const auto piece = trx.SealPiece(7);
+  const auto sealed = trx.Seal();
   trx.Abort();
-  ASSERT_NE(nullptr, piece);
-  const auto fields = piece->fields(kKeyword);
+  ASSERT_NE(nullptr, sealed.segment);
+  const auto fields = sealed.View().Fields(kKeyword);
   ASSERT_EQ(1, fields.size());
   const auto& field = *fields.front();
   std::vector<std::string> terms;
@@ -556,26 +730,93 @@ TEST(PieceTest, SeeksAndRangesFollowTheSortedTerms) {
             it->seek_ge(ViewCast<byte_type>(std::string_view{"zzz"})));
   EXPECT_FALSE(it->seek(ViewCast<byte_type>(std::string_view{between})));
 
+  const auto from = ViewCast<byte_type>(std::string_view{terms[2]});
+  const auto to = ViewCast<byte_type>(std::string_view{terms[6]});
   std::vector<std::string> visited;
-  field.VisitRange(ViewCast<byte_type>(std::string_view{terms[2]}),
-                   ViewCast<byte_type>(std::string_view{terms[6]}),
-                   [&](bytes_view term, const PostingMeta& meta) {
-                     EXPECT_NE(0, meta.docs_count);
-                     visited.emplace_back(ViewCast<char>(term));
-                   });
+  EXPECT_FALSE(
+    field.CoverRange(from, to, [&](bytes_view term, const PostingMeta& meta) {
+      EXPECT_NE(0, meta.docs_count);
+      visited.emplace_back(ViewCast<char>(term));
+      return true;
+    }));
   EXPECT_EQ(std::vector<std::string>(terms.begin() + 2, terms.begin() + 6),
             visited);
+
+  std::vector<std::string> stopped;
+  EXPECT_FALSE(
+    field.CoverRange(from, to, [&](bytes_view term, const PostingMeta&) {
+      stopped.emplace_back(ViewCast<char>(term));
+      return stopped.size() < 2;
+    }));
+  EXPECT_EQ(std::vector<std::string>(terms.begin() + 2, terms.begin() + 4),
+            stopped);
 
   std::vector<size_t> found;
   const std::vector<std::string> probes{terms[1], "cat-none", terms[3]};
   field.LookupBatch(
     probes.size(),
     [&](size_t i) { return ViewCast<byte_type>(std::string_view{probes[i]}); },
-    [&](size_t i, const PostingMeta& meta) {
+    [&](size_t i, const PostingMeta& meta, TermReader::PositionsOf positions) {
       EXPECT_NE(0, meta.docs_count);
+      EXPECT_EQ(
+        field.LookupRecord(ViewCast<byte_type>(std::string_view{probes[i]}))
+          .pos,
+        positions());
       found.push_back(i);
     });
   EXPECT_EQ((std::vector<size_t>{0, 2}), found);
+}
+
+struct SampledKey {
+  std::string before;
+  std::string head;
+  uint64_t terms = 0;
+
+  bool operator==(const SampledKey&) const = default;
+};
+
+TEST(PieceTest, SampledKeysAreEvenlySpacedTerms) {
+  ::tests::IndexDir dir{Runtime::Get().Db(), TestEnv::MemoryRoot()};
+  auto trx = dir.Session();
+  trx.SetHot(7);
+  InsertDocs(trx, 50);
+  const auto sealed = trx.Seal();
+  trx.Abort();
+  ASSERT_NE(nullptr, sealed.segment);
+  const auto fields = sealed.View().Fields(kKeyword);
+  ASSERT_EQ(1, fields.size());
+  const auto& field = *fields.front();
+  std::vector<std::string> terms;
+  for (auto it = field.iterator(); it->next();) {
+    terms.emplace_back(ViewCast<char>(it->value()));
+  }
+  ASSERT_EQ(17, terms.size());
+  struct Sampling {
+    uint64_t step = 0;
+    uint64_t offset = 0;
+  };
+  const Sampling samplings[]{{1, 0}, {4, 1}, {5, 0}, {17, 3}, {40, 0}};
+  for (const auto& [step, offset] : samplings) {
+    SCOPED_TRACE(testing::Message("step ") << step << " offset " << offset);
+    std::vector<uint64_t> ranks{0};
+    for (auto rank = offset == 0 ? step : offset; rank < terms.size();
+         rank += step) {
+      ranks.push_back(rank);
+    }
+    std::vector<SampledKey> expected;
+    for (size_t i = 0; i != ranks.size(); ++i) {
+      const auto end = i + 1 == ranks.size() ? terms.size() : ranks[i + 1];
+      expected.emplace_back(ranks[i] == 0 ? std::string{} : terms[ranks[i] - 1],
+                            terms[ranks[i]], end - ranks[i]);
+    }
+    std::vector<SampledKey> sampled;
+    field.SampleKeys(
+      step, offset, [&](bytes_view before, bytes_view head, uint64_t weight) {
+        sampled.emplace_back(std::string{ViewCast<char>(before)},
+                             std::string{ViewCast<char>(head)}, weight);
+      });
+    EXPECT_EQ(expected, sampled);
+  }
 }
 
 }  // namespace

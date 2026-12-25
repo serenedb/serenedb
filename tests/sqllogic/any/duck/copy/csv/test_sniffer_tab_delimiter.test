@@ -1,0 +1,43 @@
+show-column-names false
+
+control substitution on
+
+# description: Test sniff_csv function with user set options
+
+query
+select columns from sniff_csv('${TEST_RESOURCES}/duckdb/data/csv/test_apple_financial.csv.gz', header = 1, skip=3, delim = '\t')
+----
+{"(\\"Transaction Date\\",DATE)","(\\"Settlement Date\\",DATE)","(\\"Apple Identifier\\",BIGINT)","(SKU,VARCHAR)","(Title,VARCHAR)","(\\"Developer Name\\",VARCHAR)","(\\"Product Type Identifier\\",VARCHAR)","(\\"Country of Sale\\",VARCHAR)","(Quantity,BIGINT)","(\\"Partner Share\\",DOUBLE)","(\\"Extended Partner Share\\",DOUBLE)","(\\"Partner Share Currency\\",VARCHAR)","(\\"Customer Price\\",DOUBLE)","(\\"Customer Currency\\",VARCHAR)","(\\"Sale or Return\\",VARCHAR)","(\\"Promo Code\\",VARCHAR)","(\\"Order Type\\",VARCHAR)","(Region,VARCHAR)"}
+
+query
+select columns from sniff_csv('${TEST_RESOURCES}/duckdb/data/csv/test_apple_financial.csv.gz', skip=3, delim = '\t')
+----
+{"(\\"Transaction Date\\",DATE)","(\\"Settlement Date\\",DATE)","(\\"Apple Identifier\\",BIGINT)","(SKU,VARCHAR)","(Title,VARCHAR)","(\\"Developer Name\\",VARCHAR)","(\\"Product Type Identifier\\",VARCHAR)","(\\"Country of Sale\\",VARCHAR)","(Quantity,BIGINT)","(\\"Partner Share\\",DOUBLE)","(\\"Extended Partner Share\\",DOUBLE)","(\\"Partner Share Currency\\",VARCHAR)","(\\"Customer Price\\",DOUBLE)","(\\"Customer Currency\\",VARCHAR)","(\\"Sale or Return\\",VARCHAR)","(\\"Promo Code\\",VARCHAR)","(\\"Order Type\\",VARCHAR)","(Region,VARCHAR)"}
+
+query
+select columns from sniff_csv('${TEST_RESOURCES}/duckdb/data/csv/test_apple_financial.csv.gz', skip=3)
+----
+{"(\\"Transaction Date\\",DATE)","(\\"Settlement Date\\",DATE)","(\\"Apple Identifier\\",BIGINT)","(SKU,VARCHAR)","(Title,VARCHAR)","(\\"Developer Name\\",VARCHAR)","(\\"Product Type Identifier\\",VARCHAR)","(\\"Country of Sale\\",VARCHAR)","(Quantity,BIGINT)","(\\"Partner Share\\",DOUBLE)","(\\"Extended Partner Share\\",DOUBLE)","(\\"Partner Share Currency\\",VARCHAR)","(\\"Customer Price\\",DOUBLE)","(\\"Customer Currency\\",VARCHAR)","(\\"Sale or Return\\",VARCHAR)","(\\"Promo Code\\",VARCHAR)","(\\"Order Type\\",VARCHAR)","(Region,VARCHAR)"}
+
+query
+select columns from sniff_csv('${TEST_RESOURCES}/duckdb/data/csv/test_apple_financial.csv.gz')
+----
+{"(\\"Transaction Date\\",DATE)","(\\"Settlement Date\\",DATE)","(\\"Apple Identifier\\",BIGINT)","(SKU,VARCHAR)","(Title,VARCHAR)","(\\"Developer Name\\",VARCHAR)","(\\"Product Type Identifier\\",VARCHAR)","(\\"Country of Sale\\",VARCHAR)","(Quantity,BIGINT)","(\\"Partner Share\\",DOUBLE)","(\\"Extended Partner Share\\",DOUBLE)","(\\"Partner Share Currency\\",VARCHAR)","(\\"Customer Price\\",DOUBLE)","(\\"Customer Currency\\",VARCHAR)","(\\"Sale or Return\\",VARCHAR)","(\\"Promo Code\\",VARCHAR)","(\\"Order Type\\",VARCHAR)","(Region,VARCHAR)"}
+
+query rowsort
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/test_apple_financial.csv.gz', header = 1, skip=3)
+----
+2024-06-14	2024-06-14	1435055555	monthly_full_subscription	Monthly Subscription	NULL	XXX	XX	2	99.99	99.99	XXD	99.99	XXD	S	NULL	NULL	NULL
+2024-06-19	2024-06-22	1435055555	monthly_full_subscription	Monthly Subscription	NULL	XXX	XX	1	99.99	99.99	XXD	99.99	XXD	S	NULL	NULL	NULL
+
+query rowsort
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/test_apple_financial.csv.gz',  skip=3)
+----
+2024-06-14	2024-06-14	1435055555	monthly_full_subscription	Monthly Subscription	NULL	XXX	XX	2	99.99	99.99	XXD	99.99	XXD	S	NULL	NULL	NULL
+2024-06-19	2024-06-22	1435055555	monthly_full_subscription	Monthly Subscription	NULL	XXX	XX	1	99.99	99.99	XXD	99.99	XXD	S	NULL	NULL	NULL
+
+query rowsort
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/test_apple_financial.csv.gz')
+----
+2024-06-14	2024-06-14	1435055555	monthly_full_subscription	Monthly Subscription	NULL	XXX	XX	2	99.99	99.99	XXD	99.99	XXD	S	NULL	NULL	NULL
+2024-06-19	2024-06-22	1435055555	monthly_full_subscription	Monthly Subscription	NULL	XXX	XX	1	99.99	99.99	XXD	99.99	XXD	S	NULL	NULL	NULL

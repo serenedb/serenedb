@@ -26,16 +26,17 @@
 #include <utility>
 
 #include "iresearch/analysis/token_attributes.hpp"
-#include "iresearch/index/index_reader.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/collectors.hpp"
 #include "iresearch/search/detail/term_iterator.hpp"
 #include "iresearch/search/filters/all_filter.hpp"
 #include "iresearch/search/filters/filter_visitor.hpp"
 #include "iresearch/search/queries/term_query.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace irs {
 
-QueryBuilder::ptr ByTerm::PrepareSegment(const SubReader& segment,
+QueryBuilder::ptr ByTerm::PrepareSegment(const SegmentView& segment,
                                          const PrepareContext& ctx,
                                          const TermReader* reader,
                                          const bytes_view term) {
@@ -49,19 +50,26 @@ QueryBuilder::ptr ByTerm::PrepareSegment(const SubReader& segment,
     SDB_ASSERT(collector->Size() == 1);
     collector->Field(ctx.thread).Collect(*reader);
   }
-  const auto meta = reader->Lookup(term);
+  const auto [meta, positions] =
+    ctx.needs_terms ? reader->LookupRecord(term)
+                    : PostingRecord{.meta = reader->Lookup(term)};
   if (meta.docs_count == 0) {
     return QueryBuilder::Empty();
   }
   if (collector) {
     collector->Term(ctx.thread, 0).Collect(meta);
-    return MakeTermQuery(ctx.memory, segment, reader, meta, ctx.boost,
-                         collector->Record(0));
+    return MakeTermQuery(segment, reader, meta, ctx.boost, collector->Record(0),
+                         false, positions);
   }
-  if (meta.docs_count == segment.docs_count() && !ctx.needs_terms) {
+  if (meta.docs_count == segment.Docs() && !ctx.needs_terms) {
     return MakeAllQuery(segment, ctx, kNoBoost);
   }
-  return MakeTermQuery(ctx.memory, segment, reader, meta, ctx.boost);
+  return MakeTermQuery(segment, reader, meta, ctx.boost, {}, false, positions);
+}
+
+bool ByTerm::Prefetch(const SegmentView& segment) const {
+  const auto* reader = segment.Field(field_id());
+  return reader && reader->Prefetch(options().term);
 }
 
 PrepareCollector::ptr ByTerm::MakeCollectorImpl(const Scorer* scorer,
@@ -70,12 +78,19 @@ PrepareCollector::ptr ByTerm::MakeCollectorImpl(const Scorer* scorer,
   return std::make_unique<ByTermsCollector>(scorer, 1, stats, threads);
 }
 
+void ByTerm::ExplainStats(const PrepareCollector* collector,
+                          explain::StatsIndex& out) const {
+  SDB_ASSERT(collector);
+  const bytes_view term = options().term;
+  collector->Describe(field_id(), [&](size_t) { return term; }, out);
+}
+
 TermPredicate::ptr ByTerm::CompileTermPredicate() const {
   return MakeTermPredicate(TermAcceptor{options().term});
 }
 
 TermIterator::ptr ByTerm::CompileTermIterator(const TermReader& reader) const {
-  return memory::make_managed<ByTermIterator>(reader, options().term);
+  return std::make_unique<ByTermIterator>(reader, options().term);
 }
 
 }  // namespace irs

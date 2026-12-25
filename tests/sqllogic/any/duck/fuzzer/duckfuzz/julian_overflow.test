@@ -1,0 +1,20 @@
+show-column-names false
+
+# description: Array slice underflow
+
+statement ok
+SELECT julian(c1) 
+FROM test_vector_types(CAST(NULL AS DATE)) AS test_vector_types(c1);
+
+# the query names DuckDB's default schema, main; serened's is public, as PostgreSQL's is, so the file creates main and the table in it
+statement ok
+CREATE SCHEMA IF NOT EXISTS main;
+
+statement ok
+create table main.all_types as 
+	select * exclude(small_enum, medium_enum, large_enum) 
+	from test_all_types();
+
+statement ok
+SELECT julian(CAST(ref_0.date AS DATE)) AS c1 
+FROM main.all_types AS ref_0

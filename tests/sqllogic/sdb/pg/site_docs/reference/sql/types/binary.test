@@ -1,0 +1,450 @@
+# DOCS_TEST: files
+
+# DOCS_TEST_RAW
+#| CREATE TABLE files (
+#|     name VARCHAR,
+#|     content BYTEA
+#| );
+#|
+#| INSERT INTO files VALUES
+#|     ('greeting.txt', 'Hello'),
+#|     ('logo.png', '\x89504e470d0a1a0a');
+#|
+#| SELECT
+#|     name,
+#|     content,
+#|     octet_length(content) AS bytes
+#| FROM files
+#| ORDER BY name;
+#| ----
+#| name	content	bytes
+#| greeting.txt	\x48656c6c6f	5
+#| logo.png	\x89504e470d0a1a0a	8
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE files (
+    name VARCHAR,
+    content BYTEA
+);
+
+statement ok
+INSERT INTO files VALUES
+    ('greeting.txt', 'Hello'),
+    ('logo.png', '\x89504e470d0a1a0a');
+
+query
+SELECT
+    name,
+    content,
+    octet_length(content) AS bytes
+FROM files
+ORDER BY name;
+----
+name	content	bytes
+greeting.txt	\\x48656c6c6f	5
+logo.png	\\x89504e470d0a1a0a	8
+
+# DOCS_TEST: no_length
+
+# DOCS_TEST_BODY
+
+statement error
+CREATE TABLE hashes (digest VARBINARY(32));
+----
+db error: ERROR: Type "varbinary" does not take any type parameters
+
+
+# DOCS_TEST: input
+
+# DOCS_TEST_RAW
+#| SELECT
+#|     '\x48 65 6C 6C 6F'::BYTEA AS hex,
+#|     'caf\303\251'::BYTEA AS escaped,
+#|     'café'::BYTEA AS text,
+#|     X'CAFE' AS literal;
+#| ----
+#| hex	escaped	text	literal
+#| \x48656c6c6f	\x636166c3a9	\x636166c3a9	\xcafe
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    '\x48 65 6C 6C 6F'::BYTEA AS hex,
+    'caf\303\251'::BYTEA AS escaped,
+    'café'::BYTEA AS text,
+    X'CAFE' AS literal;
+----
+hex	escaped	text	literal
+\\x48656c6c6f	\\x636166c3a9	\\x636166c3a9	\\xcafe
+
+# DOCS_TEST: input_odd
+
+# DOCS_TEST_BODY
+
+statement error
+SELECT '\x4'::BYTEA;
+----
+db error: ERROR: invalid hexadecimal data: odd number of digits
+
+
+# DOCS_TEST: input_digit
+
+# DOCS_TEST_BODY
+
+statement error
+SELECT '\xZZ'::BYTEA;
+----
+db error: ERROR: invalid hexadecimal digit: "Z"
+
+
+# DOCS_TEST: input_prefix
+
+# DOCS_TEST_BODY
+
+statement error
+SELECT '\xAA\xAB\xAC'::BYTEA;
+----
+db error: ERROR: invalid hexadecimal digit: "\"
+
+
+# DOCS_TEST: input_escape
+
+# DOCS_TEST_BODY
+
+statement error
+SELECT 'C:\temp'::BYTEA;
+----
+db error: ERROR: invalid input syntax for type bytea
+
+
+# DOCS_TEST: output_escape
+
+# DOCS_TEST_RAW
+#| SET bytea_output = 'escape';
+#|
+#| SELECT
+#|     '\x00ff5c41'::BYTEA AS bytes,
+#|     'café'::BYTEA AS text;
+#| ----
+#| bytes	text
+#| \000\377\\A	caf\303\251
+
+# DOCS_TEST_BODY
+
+statement ok
+SET bytea_output = 'escape';
+
+query
+SELECT
+    '\x00ff5c41'::BYTEA::TEXT AS bytes,
+    'café'::BYTEA::TEXT AS text;
+----
+bytes	text
+\\000\\377\\\\A	caf\\303\\251
+
+statement ok
+RESET bytea_output;
+
+# DOCS_TEST_END
+
+statement ok
+SET bytea_output = 'escape';
+
+query
+SELECT '\x417e7f80'::BYTEA::TEXT AS bytes;
+----
+bytes
+A~\\177\\200
+
+statement ok
+RESET bytea_output;
+
+# DOCS_TEST: to_text
+
+# DOCS_TEST_RAW
+#| SELECT
+#|     'Hello'::BYTEA::TEXT AS cast,
+#|     convert_from('Hello'::BYTEA, 'UTF8') AS decoded;
+#| ----
+#| cast	decoded
+#| \x48656c6c6f	Hello
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    'Hello'::BYTEA::TEXT AS cast,
+    convert_from('Hello'::BYTEA, 'UTF8') AS decoded;
+----
+cast	decoded
+\\x48656c6c6f	Hello
+
+# DOCS_TEST: encode
+
+# DOCS_TEST_RAW
+#| SELECT
+#|     encode('Hello'::BYTEA, 'base64') AS base64,
+#|     encode('Hello'::BYTEA, 'hex') AS hex,
+#|     decode('SGVsbG8=', 'base64') AS from_base64,
+#|     convert_to('Hello', 'UTF8') AS from_text;
+#| ----
+#| base64	hex	from_base64	from_text
+#| SGVsbG8=	48656c6c6f	\x48656c6c6f	\x48656c6c6f
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    encode('Hello'::BYTEA, 'base64') AS base64,
+    encode('Hello'::BYTEA, 'hex') AS hex,
+    decode('SGVsbG8=', 'base64') AS from_base64,
+    convert_to('Hello', 'UTF8') AS from_text;
+----
+base64	hex	from_base64	from_text
+SGVsbG8=	48656c6c6f	\\x48656c6c6f	\\x48656c6c6f
+
+# DOCS_TEST: order
+
+# DOCS_TEST_RAW
+#| SELECT b
+#| FROM (VALUES ('\x02'::BYTEA), ('\x0201'), ('\x01ff'), ('\xff'), ('')) AS t(b)
+#| ORDER BY b;
+#| ----
+#| b
+#| \x
+#| \x01ff
+#| \x02
+#| \x0201
+#| \xff
+
+# DOCS_TEST_BODY
+
+query
+SELECT b
+FROM (VALUES ('\x02'::BYTEA), ('\x0201'), ('\x01ff'), ('\xff'), ('')) AS t(b)
+ORDER BY b;
+----
+b
+\\x
+\\x01ff
+\\x02
+\\x0201
+\\xff
+
+# DOCS_TEST: bits
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE permissions (
+    role VARCHAR,
+    flags BIT
+);
+
+statement ok
+INSERT INTO permissions VALUES
+    ('reader', B'100'),
+    ('writer', '110'),
+    ('admin', 'x7');
+
+query
+SELECT
+    role,
+    flags,
+    length(flags) AS bits
+FROM permissions
+ORDER BY role;
+----
+role	flags	bits
+admin	0111	4
+reader	100	3
+writer	110	3
+
+# DOCS_TEST: bit_error
+
+# DOCS_TEST_BODY
+
+statement error
+SELECT '102'::BIT;
+----
+db error: ERROR: Invalid character encountered in string -> bit conversion: '2'
+
+
+# DOCS_TEST: bits_length
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE masks (
+    mask BIT(8)
+);
+
+statement ok
+INSERT INTO masks VALUES ('101'), ('1111000011');
+
+query
+SELECT mask, length(mask) AS bits
+FROM masks
+ORDER BY mask;
+----
+mask	bits
+101	3
+1111000011	10
+
+# DOCS_TEST_END
+
+query
+SELECT
+    length('101'::BIT VARYING(8)) AS bit_varying,
+    length('101'::BITSTRING(8)) AS bitstring,
+    length('1011'::BIT(3)) AS longer;
+----
+bit_varying	bitstring	longer
+3	3	4
+
+# DOCS_TEST: bits_length_error
+
+# DOCS_TEST_BODY
+
+statement error
+SELECT '101'::VARBIT(8);
+----
+db error: ERROR: Type "varbit" does not take any type parameters
+
+
+# DOCS_TEST: bits_size
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    octet_length(B'1') AS one_bit,
+    octet_length(B'11111111') AS eight_bits,
+    octet_length(B'111111111') AS nine_bits,
+    octet_length(repeat('1', 1000000)::BIT) AS million_bits;
+----
+one_bit	eight_bits	nine_bits	million_bits
+1	1	2	125000
+
+# DOCS_TEST: bitstring
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    bitstring('101', 8) AS padded,
+    bitstring(B'1', 4) AS from_bits;
+----
+padded	from_bits
+00000101	0001
+
+# DOCS_TEST_END
+
+statement error
+SELECT bitstring('101', 2);
+----
+db error: ERROR: Length must be equal or larger than input string
+
+
+# DOCS_TEST: bits_numbers
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    5::BIT AS from_integer,
+    5::TINYINT::BIT AS from_tinyint,
+    B'101'::INTEGER AS to_integer,
+    B'11111111'::TINYINT AS to_tinyint;
+----
+from_integer	from_tinyint	to_integer	to_tinyint
+00000000000000000000000000000101	00000101	5	-1
+
+# DOCS_TEST: bits_numbers_error
+
+# DOCS_TEST_BODY
+
+statement error
+SELECT B'111111111'::TINYINT;
+----
+db error: ERROR: Bitstring doesn't fit inside of INT8
+
+
+# DOCS_TEST: bits_float
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    1.5::REAL::BIT AS real_bits,
+    B'00111111110000000000000000000000'::REAL AS from_bits;
+----
+real_bits	from_bits
+00111111110000000000000000000000	1.5
+
+# DOCS_TEST_END
+
+query
+SELECT
+    1.5::DOUBLE::BIT AS double_bits,
+    B'0011111111111000000000000000000000000000000000000000000000000000'::DOUBLE AS from_bits;
+----
+double_bits	from_bits
+0011111111111000000000000000000000000000000000000000000000000000	1.5
+
+query
+SELECT
+    'xF'::BIT AS upper_digit,
+    'xf'::BIT AS lower_digit,
+    B'1111'::TINYINT AS short,
+    B'10000000'::TINYINT AS sign_bit;
+----
+upper_digit	lower_digit	short	sign_bit
+1111	1111	15	-128
+
+statement error
+SELECT 'X1F'::BIT;
+----
+db error: ERROR: Invalid character encountered in string -> bit conversion: 'X'
+
+
+# DOCS_TEST: bits_bytes
+
+# DOCS_TEST_RAW
+#| SELECT
+#|     '\x0f01'::BYTEA::BIT AS from_bytes,
+#|     B'101'::BYTEA AS to_bytes,
+#|     B'101'::TEXT AS to_text;
+#| ----
+#| from_bytes	to_bytes	to_text
+#| 0000111100000001	\x05	101
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    '\x0f01'::BYTEA::BIT AS from_bytes,
+    B'101'::BYTEA AS to_bytes,
+    B'101'::TEXT AS to_text;
+----
+from_bytes	to_bytes	to_text
+0000111100000001	\\x05	101
+
+# DOCS_TEST: bits_order
+
+# DOCS_TEST_BODY
+
+query
+SELECT b
+FROM (VALUES (B'1'), (B'01'), (B'100'), (B'0'), (B'11')) AS t(b)
+ORDER BY b;
+----
+b
+0
+01
+1
+100
+11

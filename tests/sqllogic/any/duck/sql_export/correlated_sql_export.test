@@ -1,0 +1,61 @@
+show-column-names false
+
+# description: SQL export preserves group-local NULL and empty-input MARK results
+
+statement ok
+CREATE TABLE l(id INTEGER,k DOUBLE,x INTEGER);
+
+statement ok
+INSERT INTO l VALUES (1,1,10),(2,1,20),(3,1,NULL),(4,2,20),(5,2,NULL),(6,3,NULL),(7,NULL,50),(8,1,10);
+
+statement ok
+CREATE TABLE r(k DOUBLE,y INTEGER);
+
+statement ok
+INSERT INTO r VALUES (1,10),(1,10),(1,NULL),(2,99),(NULL,NULL);
+
+query rowsort
+SELECT id,x=ANY(SELECT y FROM r WHERE r.k=l.k),x<>ALL(SELECT y FROM r WHERE r.k=l.k),x=ALL(SELECT y FROM r WHERE r.k=l.k) FROM l;
+----
+1	t	f	NULL
+2	NULL	NULL	f
+3	NULL	NULL	NULL
+4	f	t	f
+5	NULL	NULL	NULL
+6	f	t	t
+7	f	t	t
+8	t	f	NULL
+
+query rowsort
+SELECT id,x=ANY(SELECT y FROM r WHERE r.k IS NOT DISTINCT FROM l.k) FROM l;
+----
+1	t
+2	NULL
+3	NULL
+4	f
+5	NULL
+6	f
+7	NULL
+8	t
+
+query rowsort
+SELECT id FROM l WHERE x<>ALL(SELECT y FROM r WHERE r.k=l.k);
+----
+4
+6
+7
+
+statement ok
+DELETE FROM r;
+
+query rowsort
+SELECT id,x=ANY(SELECT y FROM r WHERE r.k=l.k),x=ALL(SELECT y FROM r WHERE r.k=l.k) FROM l;
+----
+1	f	t
+2	f	t
+3	f	t
+4	f	t
+5	f	t
+6	f	t
+7	f	t
+8	f	t

@@ -152,8 +152,9 @@ inline constexpr uint64_t kPhraseCandidateShare = 16;
 
 inline uint64_t ChildCandidates(const QueryBuilder& child) noexcept {
   const uint64_t docs = child.EstimateMax();
+  const uint64_t segment_docs = child.Segment().Docs();
   if (child.Kind() != QueryKind::Phrase ||
-      docs * kPhraseCandidateShare >= child.Segment().docs_count()) {
+      docs * kPhraseCandidateShare >= segment_docs) {
     return docs;
   }
   return std::max<uint64_t>(
@@ -181,6 +182,8 @@ inline Terms UniformityOf(const TermReader& field,
 inline constexpr uint32_t kBitplaneMaxMatch = 2;
 
 inline constexpr uint64_t kDensityThresholdInverse = 32;
+
+inline constexpr uint64_t kScoreFirstInverse = 256;
 
 inline constexpr uint64_t kBatchThresholdInverse = 4096;
 

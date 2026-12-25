@@ -1,0 +1,135 @@
+control substitution on
+
+# description: ENUM types used inside structs
+
+# FIXME: this test fails with the latest storage version due to the introduced dependencies
+# load the DB from disk
+statement ok
+CREATE TYPE mood AS ENUM (
+	'sad',
+	'ok',
+	'happy'
+);
+
+statement ok
+CREATE TABLE person (
+	id INTEGER,
+	c STRUCT(
+		name text,
+		current_mood mood
+    )
+);
+
+statement ok
+INSERT INTO person VALUES (
+	1,
+	ROW('Mark', 'happy')
+);
+
+query
+FROM person
+----
+id	c
+1	(Mark,happy)
+
+# FIXME: dependencies between enums and tables are currently disabled
+
+statement error
+DROP TYPE mood
+----
+db error: ERROR: cannot drop type mood because other objects depend on it
+DETAIL: column c of table person depends on type mood
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+FROM person
+----
+id	c
+1	(Mark,happy)
+
+# after dropping the column we can drop the type
+statement ok
+ALTER TABLE person DROP COLUMN c
+
+statement ok
+DROP TYPE mood
+
+statement ok
+CREATE TYPE mood AS ENUM ('sad', 'ok', 'happy');
+
+statement ok
+ALTER TABLE person ADD COLUMN c STRUCT(
+		name text,
+		current_mood mood
+    )
+
+# FIXME: dependencies between enums and tables are currently disabled
+
+# we cannot drop the type after adding it back
+statement error
+DROP TYPE mood
+----
+db error: ERROR: cannot drop type mood because other objects depend on it
+DETAIL: column c of table person depends on type mood
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+statement ok
+ALTER TABLE person DROP COLUMN c
+
+statement ok
+DROP TYPE mood
+
+statement ok
+CREATE TYPE mood AS ENUM ('sad', 'ok', 'happy');
+
+statement ok
+ALTER TABLE person ADD COLUMN c INT
+
+statement ok
+ALTER TABLE person ALTER c SET DATA TYPE STRUCT(
+		name text,
+		current_mood mood
+    )
+
+query
+FROM person
+----
+id	c
+1	NULL
+
+# FIXME: dependencies between enums and tables are currently disabled
+
+# we cannot drop the type after adding it using an alter type
+statement error
+DROP TYPE mood
+----
+db error: ERROR: cannot drop type mood because other objects depend on it
+DETAIL: column c of table person depends on type mood
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+statement ok
+UPDATE person SET c=ROW('Mark', 'happy')
+
+query
+FROM person
+----
+id	c
+1	(Mark,happy)
+
+statement ok
+DROP TABLE person
+
+statement ok
+DROP TYPE mood

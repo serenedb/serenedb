@@ -1,0 +1,49 @@
+# name: test/sql/types/loops.test
+# description: Loops, foreach, continue and skipped regions
+# group: [types]
+
+loop i 0 3
+
+query I
+SELECT {i} + 1 > 0
+----
+true
+
+endloop
+
+foreach type <integral> !hugeint !uhugeint
+
+query I
+SELECT 1::${type}
+----
+1
+
+endloop
+
+loop i 0 4
+
+onlyif i=2
+continue
+
+query I
+SELECT ${i} <> 2
+----
+true
+
+endloop
+
+mode skip
+
+query I
+SELECT 'never run'
+----
+x
+
+mode unskip
+
+concurrentloop i 0 2
+
+statement ok
+SELECT {i}
+
+endloop

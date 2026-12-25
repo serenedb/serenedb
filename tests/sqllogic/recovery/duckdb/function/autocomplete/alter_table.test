@@ -1,0 +1,26 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Test sql_auto_complete
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+CREATE TABLE my_table(first_column bigint);
+
+query
+SELECT suggestion, suggestion_start FROM sql_auto_complete('ALTER TABLE my_table DROP COLUMN fi') LIMIT 1;
+----
+first_column	33
+
+query
+SELECT suggestion, suggestion_start FROM sql_auto_complete('ALTER TABLE my_table ALTER COLUMN fi') LIMIT 1;
+----
+first_column	34
+
+query
+SELECT suggestion, suggestion_start FROM sql_auto_complete('ALTER TABLE my_table RENAME COLUMN fi') LIMIT 1;
+----
+first_column	35

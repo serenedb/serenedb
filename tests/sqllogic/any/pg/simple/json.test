@@ -241,3 +241,10 @@ SELECT json_strip_nulls('{"a":[1,null,{"b":null}]}'::json) AS nested, json_strip
 ----
 nested	scalar
 {"a":[1,null,{}]}	5
+
+
+query
+SELECT json_strip_nulls('{"a": 1 , "b": null , "c": "x y" , "d": [true , 2.5 , null ] }'::json) AS spaced, json_strip_nulls(' 7 '::json) AS scalar, json_strip_nulls(' "z" '::json) AS string;
+----
+spaced	scalar	string
+{"a":1,"c":"x y","d":[true,2.5,null]}	7	"z"

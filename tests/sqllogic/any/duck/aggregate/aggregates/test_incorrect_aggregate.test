@@ -1,0 +1,54 @@
+show-column-names false
+
+# description: Test incorrect usages of aggregates
+
+statement error No function matches the given name and argument types 'count
+SELECT COUNT(1, 2, 3)
+
+statement error aggregate function calls cannot be nested
+SELECT COUNT(COUNT(1))
+
+statement error No function matches the given name and argument types 'stddev_samp
+SELECT STDDEV_SAMP()
+
+statement error No function matches the given name and argument types 'stddev_samp
+SELECT STDDEV_SAMP(1, 2, 3)
+
+statement error aggregate function calls cannot be nested
+SELECT STDDEV_SAMP(STDDEV_SAMP(1))
+
+statement error No function matches the given name and argument types 'sum
+SELECT SUM()
+
+statement error No function matches the given name and argument types 'sum
+SELECT SUM(1, 2, 3)
+
+statement error aggregate function calls cannot be nested
+SELECT SUM(SUM(1))
+
+statement error No function matches the given name and argument types 'first
+SELECT FIRST()
+
+statement error No function matches the given name and argument types 'first
+SELECT FIRST(1, 2, 3)
+
+statement error aggregate function calls cannot be nested
+SELECT FIRST(FIRST(1))
+
+statement error No function matches the given name and argument types 'max
+SELECT MAX()
+
+statement error No function matches the given name and argument types 'max
+SELECT MAX(1, 2, 3)
+
+statement error aggregate function calls cannot be nested
+SELECT MAX(MAX(1))
+
+statement error No function matches the given name and argument types 'min
+SELECT MIN()
+
+statement error No function matches the given name and argument types 'min
+SELECT MIN(1, 2, 3)
+
+statement error aggregate function calls cannot be nested
+SELECT MIN(MIN(1))

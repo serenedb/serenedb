@@ -16,9 +16,8 @@ ROOT = Path(__file__).resolve().parents[2]
 ARTIFACT = "coverage-nightly"
 IGNORE = "-ignore-filename-regex=(^|/)(tests|build[^/]*|_deps)/|^third_party/.*/(test|testing)/"
 SOURCE = re.compile(r"\.(c|cc|cpp|cxx)$")
-DUCKDB_FAMILY = re.compile(r"^(duckdb_.*|database-connector)$")
-OWN = ("server", "iresearch", "duckdb")
-CATEGORIES = ("server", "iresearch", "duckdb", "re2", "other")
+OWN = ("server", "iresearch")
+CATEGORIES = ("server", "iresearch", "re2", "other")
 KINDS = ("lines", "functions", "branches")
 COUNTS = {"LH": ("lines", 0), "LF": ("lines", 1), "FNH": ("functions", 0), "FNF": ("functions", 1),
           "BRH": ("branches", 0), "BRF": ("branches", 1)}
@@ -44,16 +43,7 @@ def place(path):
     if parts[0] != "third_party" or len(parts) < 3 or "third_party" in parts[2:]:
         return None
     project, rest = parts[1], parts[2:]
-    if project == "duckdb":
-        if rest[0] == "extension" and len(rest) > 2:
-            return "duckdb", f"duckdb/extension/{rest[1]}", unwrap(rest[2:])
-        if rest[:2] == ["src", "include"]:
-            rest = rest[3:] if rest[2:3] == ["duckdb"] and len(rest) > 4 else ["main", rest[-1]]
-        elif rest[0] == "src":
-            rest = rest[1:]
-        return "duckdb", project, rest
-    category = "duckdb" if DUCKDB_FAMILY.match(project) else "re2" if project == "re2" else "other"
-    return category, project, unwrap(rest)
+    return "re2" if project == "re2" else "other", project, unwrap(rest)
 
 
 def locate(path):
@@ -358,8 +348,8 @@ def main():
     p.set_defaults(fn=cmd_render)
     p = sub.add_parser("show", help="the uncovered lines of a component, subdirectory or path, from the "
                                     "latest nightly of main")
-    p.add_argument("what", help="a component (duckdb/common), its subdirectory (duckdb/common/types) or "
-                                "a path prefix (third_party/duckdb/src/common)")
+    p.add_argument("what", help="a component (iresearch/common), its subdirectory (iresearch/common/types) "
+                                "or a path prefix (iresearch/execution/operator/join)")
     p.add_argument("--run", help="a nightly run id; the latest one by default")
     p.add_argument("--repo", default="serenedb/serenedb")
     p.add_argument("--limit", type=int, default=40, help="list at most this many files")

@@ -1,0 +1,65 @@
+# description: Test an ART containing a single value
+
+statement ok
+CREATE TABLE integers(i INTEGER)
+
+statement ok
+CREATE INDEX i_index ON integers(i)
+
+statement ok
+INSERT INTO integers VALUES (1)
+
+query
+SELECT * FROM integers WHERE i < 3
+----
+i
+1
+
+query
+SELECT * FROM integers WHERE i <= 1
+----
+i
+1
+
+query
+SELECT * FROM integers WHERE i > 0
+----
+i
+1
+
+query
+SELECT * FROM integers WHERE i >= 1
+----
+i
+1
+
+query
+SELECT * FROM integers WHERE i = 1
+----
+i
+1
+
+query
+SELECT * FROM integers WHERE i < 1
+----
+i
+
+query
+SELECT * FROM integers WHERE i <= 0
+----
+i
+
+query
+SELECT * FROM integers WHERE i > 1
+----
+i
+
+query
+SELECT * FROM integers WHERE i >= 2
+----
+i
+
+query
+SELECT * FROM integers WHERE i = 2
+----
+i

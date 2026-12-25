@@ -1,0 +1,68 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test inet ipv6 table storage
+
+#FIXME: The python sqllogic unittest runner doesnt free file handles quick enough to work
+#on the slow windows FS on our CI runners. When this is fixed, we can remove this line.
+# load the DB from disk
+statement ok
+CREATE TABLE tbl(id INTEGER, i INET);
+
+query rowsort
+DESCRIBE tbl
+----
+i	INET	YES	NULL	NULL	NULL
+id	INTEGER	YES	NULL	NULL	NULL
+
+statement ok
+CREATE VIEW iview AS SELECT INET '::1'
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+#FIXME: INET needs to be explicitly autoloaded on restart
+query rowsort
+DESCRIBE tbl
+----
+i	INET	YES	NULL	NULL	NULL
+id	INTEGER	YES	NULL	NULL	NULL
+
+statement ok
+INSERT INTO tbl VALUES (1, '::1'), (2, NULL), (3, '2266:25::12:0:ad12/96'), (4, '::/0')
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT i FROM tbl ORDER BY id
+----
+::1
+NULL
+2266:25::12:0:ad12/96
+::/0
+
+query
+SELECT i FROM tbl WHERE id%2=1 ORDER BY id
+----
+::1
+2266:25::12:0:ad12/96
+
+query
+SELECT * FROM iview
+----
+::1

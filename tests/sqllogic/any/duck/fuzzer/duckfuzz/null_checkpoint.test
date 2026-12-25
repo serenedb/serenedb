@@ -1,0 +1,13 @@
+show-column-names false
+
+# description: NULL checkpoint
+
+onlyif duckdb
+statement error Database cannot be NULL
+CALL checkpoint(NULL)
+
+skipif duckdb
+statement error
+CHECKPOINT NULL
+----
+db error: ERROR: syntax error at or near "NULL"

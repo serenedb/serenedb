@@ -42,19 +42,20 @@
 #include "iresearch/search/probe/impl.hpp"
 #include "iresearch/search/probe/leaves.hpp"
 #include "iresearch/search/probe/make.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 
 namespace irs::detail {
 
 inline LeadNode::ptr LeadOf(const PostingClause& posting,
                             const QueryBuilder* child,
-                            const SubReader& segment) {
+                            const SegmentView& segment) {
   return child == nullptr ? lead::MakePostingDocs(posting, segment)
                           : child->PlanLead({});
 }
 
 inline ProbeNode::ptr ProbeOf(const PostingClause& posting,
                               const QueryBuilder* child,
-                              const SubReader& segment,
+                              const SegmentView& segment,
                               uint64_t interrogations) {
   return child == nullptr ? probe::MakePostingDocs(posting, segment)
                           : child->PlanProbe({}, interrogations);
@@ -62,12 +63,12 @@ inline ProbeNode::ptr ProbeOf(const PostingClause& posting,
 
 inline FillNode::ptr FillOf(const PostingClause& posting,
                             const QueryBuilder* child,
-                            const SubReader& segment) {
+                            const SegmentView& segment) {
   return child == nullptr ? fill::MakePostingDocs(posting, segment)
                           : child->PlanFill({}, ScoreMergeType::Noop);
 }
 
-inline auto ProbeClauseOf(const SubReader& segment) noexcept {
+inline auto ProbeClauseOf(const SegmentView& segment) noexcept {
   return [&segment](const PostingClause& posting, const QueryBuilder* child,
                     uint64_t reach) {
     return ProbeOf(posting, child, segment, reach);
@@ -81,9 +82,9 @@ inline constexpr auto kPlanLeadDocs = [](const QueryBuilder& child) {
 template<typename Term>
 bool CollectFills(std::span<const Term> terms,
                   std::span<const QueryBuilder::ptr> filters,
-                  const TermReader* field, const SubReader& segment,
+                  const TermReader* field, const SegmentView& segment,
                   std::vector<FillNode::ptr>& nodes) {
-  nodes.reserve(nodes.size() + terms.size() + filters.size());
+  irs::containers::ReserveMore(nodes, terms.size() + filters.size());
   const auto take = [&](FillNode::ptr node) {
     if (!node) {
       return false;
@@ -104,9 +105,8 @@ bool CollectFills(std::span<const Term> terms,
 template<typename Term>
 uint64_t IncludeCandidates(std::span<const Term> terms,
                            std::span<const QueryBuilder::ptr> filters,
-                           const SubReader& segment) noexcept {
-  const auto docs_count = static_cast<doc_id_t>(segment.docs_count());
-  uint64_t candidates = docs_count;
+                           const SegmentView& segment) noexcept {
+  uint64_t candidates = segment.Docs();
   if (!terms.empty()) {
     candidates =
       std::min(candidates, uint64_t{CookieOf(terms.front()).docs_count});
@@ -120,8 +120,7 @@ uint64_t IncludeCandidates(std::span<const Term> terms,
 
 template<typename Term>
 uint64_t LeadCandidates(std::span<const Term> terms,
-                        std::span<const QueryBuilder::ptr> filters,
-                        doc_id_t docs_count) noexcept {
+                        std::span<const QueryBuilder::ptr> filters) noexcept {
   uint64_t candidates = 0;
   for (size_t i = 0; i != terms.size(); ++i) {
     candidates += CookieOf(terms[i]).docs_count;
@@ -135,14 +134,14 @@ uint64_t LeadCandidates(std::span<const Term> terms,
 
 template<typename Term>
 bool DenseConjunction(std::span<const Term> terms,
-                      doc_id_t segment_docs_count) noexcept {
+                      uint32_t segment_docs_count) noexcept {
   return terms.size() >= 2 && CookieOf(terms.front()).docs_count >=
                                 segment_docs_count / kDensityThresholdInverse;
 }
 
 template<typename Term>
 bool BatchedConjunction(std::span<const Term> terms,
-                        doc_id_t segment_docs_count) noexcept {
+                        uint32_t segment_docs_count) noexcept {
   return terms.size() >= 2 && absl::c_all_of(terms, [&](const Term& term) {
            return CookieOf(term).docs_count >=
                   segment_docs_count / kBatchThresholdInverse;
@@ -152,12 +151,12 @@ bool BatchedConjunction(std::span<const Term> terms,
 template<typename Term>
 bool WindowTerms(std::span<const Term> terms,
                  std::span<const QueryBuilder::ptr> filters,
-                 const TermReader* field, const IndexInput*& doc) {
+                 const TermReader* field, const duckdb::InputFile*& doc) {
   if (terms.empty() || !filters.empty()) {
     return false;
   }
   doc = DocOf(FieldOf(terms.front(), field));
-  return doc != nullptr;
+  return true;
 }
 
 }  // namespace irs::detail

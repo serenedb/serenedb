@@ -1,0 +1,127 @@
+show-column-names false
+
+# description: SELECT * LIKE
+
+statement ok
+CREATE TABLE integers(col1 INTEGER, col2 INTEGER, k INTEGER)
+
+statement ok
+INSERT INTO integers VALUES (1, 2, 3)
+
+query
+SELECT COLUMNS(lambda x: x LIKE 'col%') FROM integers
+----
+1	2
+
+query
+SELECT * LIKE 'col%' FROM integers
+----
+1	2
+
+# not like
+query
+SELECT * NOT LIKE 'col%' FROM integers
+----
+3
+
+# ilike
+query
+SELECT * ILIKE 'COL%' FROM integers
+----
+1	2
+
+# regex
+query
+SELECT * SIMILAR TO '.*col.*' FROM integers
+----
+1	2
+
+# exclude
+query
+SELECT * EXCLUDE (col1) SIMILAR TO '.*col.*' FROM integers
+----
+2
+
+# SIMILAR TO alias can use regex groups
+query
+SELECT c2, c1 FROM (
+SELECT * SIMILAR TO 'number(\d+)' AS 'c\1' FROM (SELECT 1 AS number1, 2 AS number2, 3 AS end)
+)
+----
+2	1
+
+# LIKE
+query
+SELECT val FROM (
+SELECT * NOT LIKE '%number%' AS val FROM (SELECT 1 AS number1, 2 AS number2, 3 AS end)
+)
+----
+3
+
+# ESCAPE
+query
+SELECT * LIKE '\_%' ESCAPE '\' AS val FROM (SELECT 1 AS number1, 2 AS _number2)
+----
+2
+
+query
+SELECT * NOT LIKE '\_%' ESCAPE '\' AS val FROM (SELECT 1 AS number1, 2 AS _number2)
+----
+1
+
+query
+SELECT * ILIKE '\_NUM%' ESCAPE '\' AS val FROM (SELECT 1 AS number1, 2 AS _number2)
+----
+2
+
+query
+SELECT * NOT ILIKE '\_NUM%' ESCAPE '\' AS val FROM (SELECT 1 AS number1, 2 AS _number2)
+----
+1
+
+# non-constant pattern
+statement error must be a constant
+SELECT * SIMILAR TO pattern FROM integers, (SELECT '.*col.*') t(pattern)
+
+# unsupported function
+statement error cannot be applied to a star expression
+SELECT * + 42 FROM integers
+
+# replace
+statement error Replace list cannot be combined with a filtering operation
+SELECT * REPLACE (col1 + 42 AS col1) SIMILAR TO '.*col.*' FROM integers
+
+# rename
+statement error Rename list cannot be combined with a filtering operation
+SELECT * RENAME (col1 AS other_) SIMILAR TO '.*col.*' FROM integers
+
+# Create two tables with overlapping column name
+statement ok
+CREATE TABLE t1(id INTEGER, col1 INTEGER, col2 INTEGER)
+
+statement ok
+INSERT INTO t1 VALUES (1, 10, 20)
+
+statement ok
+CREATE TABLE t2(name VARCHAR, category VARCHAR, col2 INTEGER)
+
+statement ok
+INSERT INTO t2 VALUES ('foo', 'bar', 30)
+
+# t1.* LIKE should only select from t1 table
+query
+SELECT t1.* LIKE 'col%' FROM t1, t2
+----
+10	20
+
+# t2.* LIKE should only select from t2 table
+query
+SELECT t2.* LIKE 'col%' FROM t1, t2
+----
+30
+
+# Combining both tables - each should only select from its own table
+query
+SELECT t1.* LIKE 'col%', t2.* LIKE 'col%' FROM t1, t2
+----
+10	20	30

@@ -1,0 +1,70 @@
+show-column-names false
+
+control substitution on
+
+# description: Test parquet files with incorrect converted type annotations
+
+statement error
+SELECT * FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/broken/broken_bigint.parquet';
+----
+<REGEX>:.*converted type.*
+
+
+statement error
+SELECT * FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/broken/broken_date.parquet';
+----
+<REGEX>:.*converted type.*
+
+
+statement error
+SELECT * FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/broken/broken_int.parquet';
+----
+<REGEX>:.*converted type.*
+
+
+statement error
+SELECT * FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/broken/broken_smallint.parquet';
+----
+<REGEX>:.*converted type.*
+
+
+statement error
+SELECT * FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/broken/broken_timestamp.parquet';
+----
+<REGEX>:.*converted type.*
+
+
+statement error
+SELECT * FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/broken/broken_timestamp_ms.parquet';
+----
+<REGEX>:.*converted type.*
+
+
+statement error
+SELECT * FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/broken/broken_tinyint.parquet';
+----
+<REGEX>:.*converted type.*
+
+
+statement error
+SELECT * FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/broken/broken_ubigint.parquet';
+----
+<REGEX>:.*converted type.*
+
+
+statement error
+SELECT * FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/broken/broken_uinteger.parquet';
+----
+<REGEX>:.*converted type.*
+
+
+statement error
+SELECT * FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/broken/broken_usmallint.parquet';
+----
+<REGEX>:.*converted type.*
+
+
+statement error
+SELECT * FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/broken/broken_utinyint.parquet';
+----
+<REGEX>:.*converted type.*

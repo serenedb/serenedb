@@ -1,0 +1,9 @@
+show-column-names false
+
+# description: Issue #4571: Duplicate table name at CTE in INSERT statement
+
+statement ok
+CREATE TABLE t0 (c0 INT AS (0), c1 INT, CHECK(c1 > 0));
+
+statement ok
+ALTER TABLE t0 DROP c0;

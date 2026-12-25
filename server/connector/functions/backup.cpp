@@ -22,13 +22,14 @@
 
 #include <absl/strings/str_cat.h>
 
-#include <duckdb/common/vector/struct_vector.hpp>
-#include <duckdb/common/vector_operations/unary_executor.hpp>
-#include <duckdb/function/scalar_function.hpp>
-#include <duckdb/function/table_function.hpp>
-#include <duckdb/main/client_context.hpp>
-#include <duckdb/main/client_context_state.hpp>
-#include <duckdb/main/extension/extension_loader.hpp>
+#include <iresearch/common/vector/struct_vector.hpp>
+#include <iresearch/common/vector_operations/unary_executor.hpp>
+#include <iresearch/function/built_in_functions.hpp>
+#include <iresearch/function/scalar_function.hpp>
+#include <iresearch/function/table_function.hpp>
+#include <iresearch/main/client_context.hpp>
+#include <iresearch/main/client_context_state.hpp>
+#include <iresearch/pg/types/logical.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -36,11 +37,9 @@
 #include <string_view>
 #include <utility>
 
-#include "auth/enforce.h"
 #include "backup/backup_label.h"
 #include "backup/backup_session.h"
 #include "pg/connection_context.h"
-#include "pg/types/logical.h"
 
 namespace sdb::connector {
 namespace {
@@ -53,7 +52,6 @@ void PgBackupStartFunction(duckdb::DataChunk& args,
                            duckdb::ExpressionState& state,
                            duckdb::Vector& result) {
   auto& context = state.GetContext();
-  auth::RequireSuperuser(context, kPgBackupStart);
   auto& conn = ConnectionContext::Get(context);
   if (!conn.GetSendBuffer()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
@@ -65,10 +63,16 @@ void PgBackupStartFunction(duckdb::DataChunk& args,
       out.WriteNull();
       continue;
     }
+    if (conn.backup_lease) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
+        ERR_MSG("a backup is already in progress in this session"));
+    }
     const auto& text = label.GetValue();
-    out.WriteValue(backup::BackupSession::Instance().Begin(
-      context, {&conn, conn.GetBackendPid()},
-      std::string_view{text.GetData(), text.GetSize()}, conn.Progress()));
+    auto started = backup::BackupSession::Instance().Begin(
+      context, conn.GetBackendPid(), text.AsView(), conn.Progress());
+    conn.backup_lease = std::move(started.lease);
+    out.WriteValue(started.start_lsn);
   }
 }
 
@@ -82,14 +86,15 @@ void PgWalfileNameFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
 
 void WriteFinishedBackups(duckdb::Vector& lsn, duckdb::Vector& labelfile,
                           duckdb::Vector& spcmapfile, duckdb::idx_t count,
-                          const void* ownership) {
+                          backup::BackupSession::Lease& lease) {
   auto lsn_out = duckdb::FlatVector::Writer<uint64_t>(lsn, count);
   auto label_out =
     duckdb::FlatVector::Writer<duckdb::string_t>(labelfile, count);
   auto map_out =
     duckdb::FlatVector::Writer<duckdb::string_t>(spcmapfile, count);
   for (duckdb::idx_t i = 0; i < count; ++i) {
-    const auto finished = backup::BackupSession::Instance().Finish(ownership);
+    const auto finished =
+      backup::BackupSession::Instance().Finish(std::move(lease));
     lsn_out.WriteValue(finished.lsn);
     label_out.WriteValue(
       duckdb::string_t{finished.label_file.data(),
@@ -102,32 +107,30 @@ void PgBackupStopFunction(duckdb::DataChunk& args,
                           duckdb::ExpressionState& state,
                           duckdb::Vector& result) {
   auto& context = state.GetContext();
-  auth::RequireSuperuser(context, kPgBackupStop);
   auto& entries = duckdb::StructVector::GetEntries(result);
   WriteFinishedBackups(entries[0], entries[1], entries[2], args.size(),
-                       &ConnectionContext::Get(context));
+                       ConnectionContext::Get(context).backup_lease);
 }
 
-duckdb::unique_ptr<duckdb::FunctionData> PgBackupStopBind(
-  duckdb::ClientContext& context, duckdb::TableFunctionBindInput&,
-  duckdb::vector<duckdb::LogicalType>& return_types,
-  duckdb::vector<duckdb::Identifier>& names) {
-  auth::RequireSuperuser(context, kPgBackupStop);
+std::unique_ptr<duckdb::FunctionData> PgBackupStopBind(
+  duckdb::ClientContext&, duckdb::TableFunctionBindInput&,
+  std::vector<duckdb::LogicalType>& return_types,
+  std::vector<duckdb::Identifier>& names) {
   names.emplace_back("lsn");
-  return_types.emplace_back(pg::PG_LSN());
+  return_types.emplace_back(irs::pg::PG_LSN());
   names.emplace_back("labelfile");
   return_types.emplace_back(duckdb::LogicalType::VARCHAR);
   names.emplace_back("spcmapfile");
   return_types.emplace_back(duckdb::LogicalType::VARCHAR);
-  return duckdb::make_uniq<duckdb::TableFunctionData>();
+  return std::make_unique<duckdb::TableFunctionData>();
 }
 
 struct PgBackupStopState final : duckdb::GlobalTableFunctionState {
   bool emitted = false;
 
-  static duckdb::unique_ptr<duckdb::GlobalTableFunctionState> Init(
+  static std::unique_ptr<duckdb::GlobalTableFunctionState> Init(
     duckdb::ClientContext&, duckdb::TableFunctionInitInput&) {
-    return duckdb::make_uniq<PgBackupStopState>();
+    return std::make_unique<PgBackupStopState>();
   }
 };
 
@@ -140,24 +143,25 @@ void PgBackupStopExecute(duckdb::ClientContext& context,
     return;
   }
   WriteFinishedBackups(output.data[0], output.data[1], output.data[2], 1,
-                       &ConnectionContext::Get(context));
+                       ConnectionContext::Get(context).backup_lease);
   output.SetCardinalityUnsafe(1);
 }
 
 }  // namespace
 
 void RegisterBackupFunctions(duckdb::DatabaseInstance& db) {
-  duckdb::ExtensionLoader loader{db, "serenedb"};
+  duckdb::BuiltinFunctions loader{db};
   duckdb::ScalarFunction start{duckdb::Identifier{kPgBackupStart},
                                {},
-                               pg::PG_LSN(),
+                               irs::pg::PG_LSN(),
                                PgBackupStartFunction};
   start.GetSignature()
     .AddParameter("label", duckdb::LogicalType::VARCHAR)
     .AddParameter("fast", duckdb::LogicalType::BOOLEAN,
                   duckdb::Value::BOOLEAN(false));
   start.SetVolatile();
-  loader.RegisterFunction(std::move(start));
+  start.required_capability = duckdb::RoleCapability::Superuser;
+  loader.AddFunction(std::move(start));
   duckdb::TableFunction stop{duckdb::Identifier{kPgBackupStop},
                              {},
                              PgBackupStopExecute,
@@ -166,9 +170,10 @@ void RegisterBackupFunctions(duckdb::DatabaseInstance& db) {
   stop.GetSignature().AddParameter("wait_for_archive",
                                    duckdb::LogicalType::BOOLEAN,
                                    duckdb::Value::BOOLEAN(true));
-  loader.RegisterFunction(std::move(stop));
+  stop.required_capability = duckdb::RoleCapability::Superuser;
+  loader.AddFunction(std::move(stop));
   const auto record =
-    duckdb::LogicalType::STRUCT({{"lsn", pg::PG_LSN()},
+    duckdb::LogicalType::STRUCT({{"lsn", irs::pg::PG_LSN()},
                                  {"labelfile", duckdb::LogicalType::VARCHAR},
                                  {"spcmapfile", duckdb::LogicalType::VARCHAR}});
   duckdb::ScalarFunction stop_record{
@@ -177,12 +182,12 @@ void RegisterBackupFunctions(duckdb::DatabaseInstance& db) {
                                           duckdb::LogicalType::BOOLEAN,
                                           duckdb::Value::BOOLEAN(true));
   stop_record.SetVolatile();
-  loader.RegisterFunction(std::move(stop_record));
-  loader.RegisterFunction(
-    duckdb::ScalarFunction{duckdb::Identifier{kPgWalfileName},
-                           {pg::PG_LSN()},
-                           duckdb::LogicalType::VARCHAR,
-                           PgWalfileNameFunction});
+  stop_record.required_capability = duckdb::RoleCapability::Superuser;
+  loader.AddFunction(std::move(stop_record));
+  loader.AddFunction(duckdb::ScalarFunction{duckdb::Identifier{kPgWalfileName},
+                                            {irs::pg::PG_LSN()},
+                                            duckdb::LogicalType::VARCHAR,
+                                            PgWalfileNameFunction});
 }
 
 }  // namespace sdb::connector

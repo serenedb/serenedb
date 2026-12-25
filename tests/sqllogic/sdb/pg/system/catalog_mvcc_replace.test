@@ -68,7 +68,7 @@ query
 SELECT definition FROM pg_views WHERE viewname = 'cmr_v'
 ----
 definition
-SELECT a FROM cmr_vt WHERE (a = 1);
+SELECT a FROM public.cmr_vt WHERE (a = 1);
 
 
 connection s3
@@ -111,7 +111,7 @@ query
 SELECT definition FROM pg_views WHERE viewname = 'cmr_v'
 ----
 definition
-SELECT a FROM cmr_vt WHERE (a = 1);
+SELECT a FROM public.cmr_vt WHERE (a = 1);
 
 
 connection s3
@@ -165,7 +165,7 @@ query
 SELECT definition FROM pg_views WHERE viewname = 'cmr_v'
 ----
 definition
-SELECT a FROM cmr_vt WHERE (a = 2);
+SELECT a FROM public.cmr_vt WHERE (a = 2);
 
 
 # --- a pending replacement holds the view against every other writer ---
@@ -3772,7 +3772,7 @@ query
 SELECT sql FROM sdb_triggers() WHERE trigger_name = 'cmr_tr'
 ----
 sql
-CREATE TRIGGER cmr_tr AFTER INSERT ON cmr_tt FOR EACH ROW INSERT INTO cmr_ta (VALUES ('v2', "new".a));
+CREATE TRIGGER cmr_tr AFTER INSERT ON cmr_tt FOR EACH ROW INSERT INTO public.cmr_ta (VALUES ('v2', "new".a));
 
 
 connection s2
@@ -3780,7 +3780,7 @@ query
 SELECT sql FROM sdb_triggers() WHERE trigger_name = 'cmr_tr'
 ----
 sql
-CREATE TRIGGER cmr_tr AFTER INSERT ON cmr_tt FOR EACH ROW INSERT INTO cmr_ta (VALUES ('v1', "new".a));
+CREATE TRIGGER cmr_tr AFTER INSERT ON cmr_tt FOR EACH ROW INSERT INTO public.cmr_ta (VALUES ('v1', "new".a));
 
 
 connection s2
@@ -4088,7 +4088,7 @@ query
 SELECT sql FROM sdb_triggers() WHERE trigger_name = 'cmr_tr'
 ----
 sql
-CREATE TRIGGER cmr_tr AFTER INSERT ON cmr_tt FOR EACH ROW INSERT INTO cmr_ta (VALUES ('v1', "new".a));
+CREATE TRIGGER cmr_tr AFTER INSERT ON cmr_tt FOR EACH ROW INSERT INTO public.cmr_ta (VALUES ('v1', "new".a));
 
 
 statement ok
@@ -4129,7 +4129,7 @@ query
 SELECT sql FROM sdb_triggers() WHERE trigger_name = 'cmr_tr'
 ----
 sql
-CREATE TRIGGER cmr_tr AFTER INSERT ON cmr_tt FOR EACH ROW INSERT INTO cmr_ta (VALUES ('v1', "new".a));
+CREATE TRIGGER cmr_tr AFTER INSERT ON cmr_tt FOR EACH ROW INSERT INTO public.cmr_ta (VALUES ('v1', "new".a));
 
 
 # --- two new triggers from two sessions: a name is held, other names are not ---

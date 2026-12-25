@@ -22,18 +22,14 @@
 #include <absl/base/config.h>
 #include <pthread.h>
 
+#include <csignal>
 #include <cstddef>
 #include <iresearch/search/filters/filter_optimizer.hpp>
-#include <iresearch/utils/cpu_features.hpp>
 
 #include "app/command.h"
-#include "server/utils/asio_ns.h"
-
-extern "C" void json_object_seed(size_t seed);
+#include "server/utils/init.h"
 
 namespace {
-
-const boost::asio::ssl::detail::openssl_init<true> kSslInit{};
 
 void SetLargeThreadStackSize() {
 #if defined(__GLIBC__) &&                  \
@@ -51,9 +47,9 @@ void SetLargeThreadStackSize() {
 }  // namespace
 
 int main(int argc, char* argv[]) {
-  irs::CheckCpuFeatures(argv[0]);
+  std::signal(SIGPIPE, SIG_IGN);
+  sdb::app::ReserveFileDescriptors();
   SetLargeThreadStackSize();
-  json_object_seed(0);
   irs::InitOptimizeRules();
   return sdb::app::RunCommand(argc, argv);
 }

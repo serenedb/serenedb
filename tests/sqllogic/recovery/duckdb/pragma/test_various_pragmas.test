@@ -1,0 +1,34 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Test various PRAGMA functions
+
+statement ok
+PRAGMA verify_parallelism
+
+statement ok
+PRAGMA disable_verify_parallelism
+
+statement ok
+SET explain_output='all'
+
+statement error
+SET explain_output='unknown'
+----
+<REGEX>:.*unrecognized value.*
+
+
+statement ok
+PRAGMA enable_progress_bar
+
+statement ok
+PRAGMA disable_progress_bar
+
+statement ok
+PRAGMA enable_print_progress_bar
+
+statement ok
+PRAGMA disable_print_progress_bar
+
+statement error explain_output setting cannot be NULL
+SET explain_output =null;

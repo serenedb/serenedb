@@ -19,6 +19,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <gtest/gtest.h>
+#include <util/utf.h>
 
 #include <iresearch/analysis/text/case/case.hpp>
 #include <iresearch/utils/utf8_utils.hpp>
@@ -29,8 +30,12 @@
 
 namespace {
 
+using irs::analysis::casing::CaseConvertTermViewAscii;
+using irs::analysis::casing::CaseConvertTermViewUtf8;
 using irs::analysis::casing::CaseConvertUtf8;
 using irs::analysis::casing::CaseConvertUtf8Bound;
+using irs::analysis::casing::kCasedLeads;
+using irs::analysis::classify::HasLead;
 
 template<bool ToLower>
 std::string Reference(std::string_view in) {
@@ -40,15 +45,15 @@ std::string Reference(std::string_view in) {
   while (it != end) {
     const auto* start = it;
     uint32_t cp = irs::utf8_utils::ToChar32(it, end);
-    if (cp == irs::utf8_utils::kInvalidChar32) {
-      out.push_back(static_cast<char>(*start));
+    if (cp > re2::Runemax) {
+      out.append(reinterpret_cast<const char*>(start),
+                 static_cast<size_t>(it - start));
       continue;
     }
-    cp = ToLower ? irs::utf8_utils::CharToLowerSimple(cp)
-                 : irs::utf8_utils::CharToUpperSimple(cp);
-    irs::byte_type buf[irs::utf8_utils::kMaxCharSize];
-    const auto n = irs::utf8_utils::FromChar32(cp, buf);
-    out.append(reinterpret_cast<const char*>(buf), n);
+    const re2::Rune rune = ToLower ? irs::utf8_utils::CharToLowerSimple(cp)
+                                   : irs::utf8_utils::CharToUpperSimple(cp);
+    char buf[re2::UTFmax];
+    out.append(buf, re2::runetochar(buf, &rune));
   }
   return out;
 }
@@ -66,6 +71,56 @@ std::string Convert(std::string_view in) {
 void Check(std::string_view in) {
   ASSERT_EQ(Reference<true>(in), Convert<true>(in)) << in;
   ASSERT_EQ(Reference<false>(in), Convert<false>(in)) << in;
+}
+
+std::string Encode(re2::Rune cp) {
+  char buf[re2::UTFmax];
+  return {buf, static_cast<size_t>(re2::runetochar(buf, &cp))};
+}
+
+template<bool ToLower>
+bool KeepsEveryLength(std::string_view in) {
+  const auto* it = reinterpret_cast<const irs::byte_type*>(in.data());
+  const auto* end = it + in.size();
+  while (it != end) {
+    const auto* start = it;
+    const uint32_t cp = irs::utf8_utils::ToChar32(it, end);
+    const auto mapped = ToLower ? irs::utf8_utils::CharToLowerSimple(cp)
+                                : irs::utf8_utils::CharToUpperSimple(cp);
+    if (it - start > 3 ||
+        Encode(mapped).size() != static_cast<size_t>(it - start)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+template<bool ToLower>
+void CheckInlined(std::string_view in) {
+  const auto want = Reference<ToLower>(in);
+  const auto check = [&](const duckdb::string_t& got) {
+    const duckdb::string_t rebuilt{want};
+    ASSERT_EQ(0, std::memcmp(&got, &rebuilt, sizeof got))
+      << in << " " << got.AsView();
+  };
+  const duckdb::string_t text{in};
+  if (!HasLead(text, kCasedLeads<ToLower>)) {
+    check(CaseConvertTermViewAscii<ToLower>(text));
+  }
+  if (irs::utf8_utils::IsAscii(in.data(), in.size())) {
+    return;
+  }
+  duckdb::string_t converted;
+  if (CaseConvertTermViewUtf8<ToLower>(text, converted)) {
+    check(converted);
+  } else {
+    ASSERT_FALSE(KeepsEveryLength<ToLower>(in)) << in;
+  }
+}
+
+void CheckInlined(std::string_view in) {
+  CheckInlined<true>(in);
+  CheckInlined<false>(in);
 }
 
 const std::vector<std::string_view> kPieces{
@@ -88,9 +143,34 @@ const std::vector<std::string_view> kPieces{
   "\xD1\xBF",
   "\xCE\xA9",
   "\xCF\x89",
+  "\xCE\x91",
+  "\xCE\x86",
+  "\xCE\x90",
+  "\xCE\xA0",
+  "\xCE\xA2",
+  "\xCE\xAB",
+  "\xCE\xAC",
+  "\xCE\xB0",
+  "\xCE\xB1",
+  "\xCF\x82",
+  "\xCF\x8F",
+  "\xCF\x90",
+  "\xCE",
+  "\xCF",
   "\xD0\x94",
   "\xD1\x84",
+  "\xCC\x81",
+  "\xCD\x85",
+  "\xCD\xAF",
+  "\xCD\xB0",
+  "\xCD\xBF",
+  "\xCC",
   "\xD4\xB1",
+  "\xE4\xB8\x80",
+  "\xEA\xB0\x80",
+  "\xE2\x80\x9C",
+  "\xE0\x80\x80",
+  "\xED\xA0\x80",
   "\xE1\x83\x90",
   "\xE1\x8E\xA0",
   "\xEA\xAD\xB0",
@@ -160,13 +240,50 @@ TEST(case_convert_utf8_test, past_the_code_points_keeps_all_its_bytes) {
 }
 
 TEST(case_convert_utf8_test, every_two_byte_codepoint_at_block_offsets) {
-  for (uint32_t cp = 0; cp < 0x800; ++cp) {
-    irs::byte_type buf[irs::utf8_utils::kMaxCharSize];
-    const auto len = irs::utf8_utils::FromChar32(cp, buf);
-    const std::string c{reinterpret_cast<const char*>(buf), len};
+  for (re2::Rune cp = 0; cp < 0x800; ++cp) {
+    char buf[re2::UTFmax];
+    const std::string c(buf, re2::runetochar(buf, &cp));
     for (const size_t pad : {0, 1, 29, 30, 31, 32, 61, 62, 63}) {
       Check(std::string(pad, 'a') + c + "Zz" + c + std::string(pad % 7, 'Q'));
     }
+  }
+}
+
+TEST(case_convert_utf8_test, every_codepoint_in_an_inlined_string) {
+  for (re2::Rune cp = 0; cp <= re2::Runemax; cp += cp < 0x20000 ? 1 : 0xFFF) {
+    if (cp >= 0xD800 && cp < 0xE000) {
+      continue;
+    }
+    const auto c = Encode(cp);
+    const size_t room = duckdb::string_t::INLINE_LENGTH - c.size();
+    for (size_t pad = 0; pad <= room; pad += cp < 0x800 ? 1 : room) {
+      CheckInlined(std::string(pad, 'k') + c);
+      CheckInlined(std::string(pad, 'K') + c + std::string(room - pad, 'q'));
+      ASSERT_FALSE(HasFailure()) << cp << " " << pad;
+    }
+  }
+}
+
+TEST(case_convert_utf8_test, random_inlined_mixes_match_reference) {
+  std::vector<std::string_view> pieces;
+  for (const auto piece : kPieces) {
+    if (irs::utf8_utils::IsValid(piece.data(), piece.size())) {
+      pieces.push_back(piece);
+    }
+  }
+  std::mt19937 rng{7};
+  for (size_t iteration = 0; iteration < 200000; ++iteration) {
+    std::string in;
+    for (;;) {
+      const auto piece = pieces[rng() % pieces.size()];
+      if (rng() % 8 == 0 ||
+          in.size() + piece.size() > duckdb::string_t::INLINE_LENGTH) {
+        break;
+      }
+      in += piece;
+    }
+    CheckInlined(in);
+    ASSERT_FALSE(HasFailure());
   }
 }
 

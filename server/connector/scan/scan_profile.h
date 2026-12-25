@@ -20,12 +20,14 @@
 
 #pragma once
 
+#include <algorithm>
 #include <atomic>
 #include <cstdint>
-#include <duckdb/common/explain_value.hpp>
-#include <duckdb/common/time_point.hpp>
-#include <duckdb/main/profiler/profiling_node.hpp>
+#include <iresearch/common/explain_value.hpp>
+#include <iresearch/common/fault_points.hpp>
+#include <iresearch/common/time_point.hpp>
 #include <iresearch/index/index_source.hpp>
+#include <iresearch/main/profiler/profiling_node.hpp>
 #include <iresearch/search/filters/query_profile.hpp>
 #include <memory>
 #include <string>
@@ -36,7 +38,9 @@
 namespace sdb::connector {
 
 inline uint64_t ElapsedTicks(int64_t start) noexcept {
-  return static_cast<uint64_t>(duckdb::TimePoint::Now() - start);
+  auto ticks = duckdb::TimePoint::Now() - start;
+  SDB_IF_FAILURE("profile_zero_ticks") { ticks = 0; }
+  return static_cast<uint64_t>(std::max<int64_t>(ticks, 1));
 }
 
 struct ScanChecks {

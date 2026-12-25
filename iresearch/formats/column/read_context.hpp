@@ -20,29 +20,32 @@
 
 #pragma once
 
-#include <duckdb/common/memory_mapped_file.hpp>
-#include <duckdb/storage/checkpoint/string_checkpoint_state.hpp>
+#include <atomic>
+#include <iresearch/common/memory_mapped_file.hpp>
+#include <iresearch/common/types/string_type.hpp>
+#include <iresearch/common/types/vector.hpp>
+#include <iresearch/main/database.hpp>
+#include <iresearch/storage/external_file_cache/input_file_reader.hpp>
+#include <iresearch/storage/object_cache.hpp>
+#include <memory>
+#include <string>
 #include <vector>
 
 #include "iresearch/formats/column/internal/block_manager.hpp"
-#include "iresearch/store/data_input.hpp"
+#include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
-namespace duckdb {
-
-class DatabaseInstance;
-
-}  // namespace duckdb
 namespace irs {
 
-class ColReader;
+class SegmentReader;
 
-class ReadContext final : public BlockManager,
-                          public duckdb::OverflowStringReader,
-                          public duckdb::ColumnStreamReader {
+bool StreamsFrames(const duckdb::LogicalType& type);
+
+class ReadContext final : public BlockManager {
  public:
-  explicit ReadContext(duckdb::DatabaseInstance& db) noexcept;
-  explicit ReadContext(const ColReader& reader, bool random_access = false);
-  ReadContext(duckdb::DatabaseInstance& db, IndexInput::ptr in);
+  explicit ReadContext(duckdb::DatabaseInstance& db);
+  explicit ReadContext(const SegmentReader& reader, bool random_access = false);
+  ReadContext(duckdb::DatabaseInstance& db, const duckdb::InputFile* file);
   ~ReadContext() final;
 
   ReadContext(const ReadContext&) = delete;
@@ -50,53 +53,76 @@ class ReadContext final : public BlockManager,
   ReadContext(ReadContext&&) = delete;
   ReadContext& operator=(ReadContext&&) = delete;
 
-  void Reset(const ColReader& reader);
+  void Reset(const SegmentReader& reader);
 
-  IndexInput& In() noexcept { return *_in; }
-  const IndexInput& In() const noexcept { return *_in; }
-  bool HasIn() const noexcept { return _in != nullptr; }
+  const duckdb::InputFile* File() const noexcept { return _in.File().get(); }
   bool RandomAccess() const noexcept { return _random_access; }
+  bool ReadAhead() const noexcept { return _read_ahead; }
+  void SetReadAhead(bool read_ahead) noexcept { _read_ahead = read_ahead; }
+  bool MergeRead() const noexcept { return _merge_read; }
+  void SetMergeRead(bool merge_read) noexcept { _merge_read = merge_read; }
+  const duckdb::GlobalObjectCache::Handle& Cache() const noexcept {
+    return _cache;
+  }
+  void SetCache(duckdb::GlobalObjectCache::Handle cache) noexcept {
+    _cache = std::move(cache);
+  }
+  bool Streams() const noexcept { return _merge_read && _streams; }
+  void SetStreams(bool streams) noexcept { _streams = streams; }
 
   duckdb::string_t ReadString(duckdb::Vector& result, duckdb::block_id_t block,
-                              int32_t offset) final;
+                              int32_t offset);
 
   duckdb::const_data_ptr_t TryReadStable(duckdb::idx_t position,
-                                         duckdb::idx_t size) final;
+                                         duckdb::idx_t size);
   void Read(duckdb::idx_t position, duckdb::data_ptr_t target,
-            duckdb::idx_t size) final;
+            duckdb::idx_t size);
 
-  duckdb::shared_ptr<duckdb::BlockHandle> RegisterColBlock(uint64_t offset,
-                                                           uint64_t size);
+  struct CacheSlot {
+    uint64_t cache_id = 0;
+    uint64_t file_offset = 0;
+    std::atomic<bool>* touched = nullptr;
+    duckdb::GlobalObjectCache::Handle cache;
+    bool streams = false;
+  };
 
-  duckdb::unique_ptr<duckdb::Block> CreateBlock(
+  std::shared_ptr<duckdb::BlockHandle> RegisterColBlock(uint64_t offset,
+                                                        uint64_t size);
+
+  std::unique_ptr<duckdb::Block> CreateBlock(
     duckdb::block_id_t block_id, duckdb::FileBuffer* source_buffer) final;
 
   void Read(duckdb::QueryContext context, duckdb::Block& block) final;
   void ReadBlocks(duckdb::QueryContext context, duckdb::FileBuffer& buffer,
                   duckdb::block_id_t start_block,
                   duckdb::idx_t block_count) final;
-  void UnregisterBlock(duckdb::block_id_t id) final;
-
-  duckdb::block_id_t GetFreeBlockId() final;
-  duckdb::block_id_t PeekFreeBlockId() final;
-  void Write(duckdb::FileBuffer& block, duckdb::block_id_t block_id) final;
-  void Write(duckdb::QueryContext context, duckdb::FileBuffer& block,
-             duckdb::block_id_t block_id) final;
-  bool IsRootBlock(duckdb::MetaBlockPointer root) final;
-  duckdb::idx_t GetMetaBlock() final;
-  void WriteHeader(duckdb::QueryContext context,
-                   duckdb::DatabaseHeader header) final;
-  duckdb::idx_t TotalBlocks() final;
 
  private:
-  void ResetMapping();
+  void ResetFile(const duckdb::InputFile* file);
   bool Maps(uint64_t offset, uint64_t size) const noexcept;
+  bool Wraps(uint64_t offset, uint64_t size) const noexcept;
 
-  IndexInput::ptr _in;
-  duckdb::unique_ptr<duckdb::MemoryMappedFile> _mapping;
-  std::vector<std::pair<uint64_t, uint64_t>> _ranges;
+  duckdb::InputFileReader _in;
+  duckdb::MemoryMappedFile* _mapping = nullptr;
+  containers::FlatHashMap<uint64_t, uint64_t> _sizes;
   bool _random_access = false;
-  size_t _live_handles = 0;
+  bool _read_ahead = true;
+  bool _merge_read = false;
+  duckdb::GlobalObjectCache::Handle _cache;
+  bool _streams = false;
 };
+
+std::shared_ptr<ReadContext> MergeReadContext(
+  const SegmentReader& reader, const duckdb::GlobalObjectCache::Scope* cache,
+  bool streams = false);
+
+inline bool Touched(const ReadContext::CacheSlot& slot) noexcept {
+  return slot.touched->load(std::memory_order_relaxed);
+}
+
+inline bool SecondTouch(const ReadContext::CacheSlot& slot) noexcept {
+  return Touched(slot) ||
+         slot.touched->exchange(true, std::memory_order_relaxed);
+}
 
 }  // namespace irs

@@ -1,0 +1,21 @@
+# description: A refused DROP lists the dependents in a stable order
+
+statement ok
+CREATE SEQUENCE seq
+
+statement ok
+CREATE TABLE t3 (a INTEGER DEFAULT nextval('seq'))
+
+statement ok
+CREATE TABLE t1 (a INTEGER DEFAULT nextval('seq'))
+
+statement ok
+CREATE TABLE t2 (a INTEGER DEFAULT nextval('seq'))
+
+statement error
+DROP SEQUENCE seq
+----
+<slt:ignore>table t3 depends on sequence seq
+default value for column a of table t1 depends on sequence seq
+default value for column a of table t2 depends on sequence seq
+HINT: Use DROP ... CASCADE to drop the dependent objects too.<slt:ignore>

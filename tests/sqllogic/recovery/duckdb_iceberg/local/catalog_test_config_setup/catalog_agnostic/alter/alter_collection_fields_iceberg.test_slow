@@ -1,0 +1,58 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: Collection fields cannot be renamed or dropped, but their struct children can
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.collection_fields(s STRUCT(m MAP(STRUCT(a INTEGER, b INTEGER), STRUCT(a INTEGER, b INTEGER)), l STRUCT(a INTEGER, b INTEGER)[]));
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.collection_fields VALUES ({'m': MAP {ROW(1, 2): ROW(3, 4)}, 'l': [ROW(5, 6)]});
+
+foreach field m.key m.value l.element
+
+statement error can only rename fields inside a struct
+ALTER TABLE my_datalake.default_${__DATABASE__}.collection_fields RENAME COLUMN s.${field} TO other;
+
+statement error it's not a struct
+ALTER TABLE my_datalake.default_${__DATABASE__}.collection_fields DROP COLUMN s.${field};
+
+statement error it's not a struct
+ALTER TABLE my_datalake.default_${__DATABASE__}.collection_fields DROP COLUMN IF EXISTS s.${field};
+
+# The rejected changes must leave the table usable.
+query
+SELECT s FROM my_datalake.default_${__DATABASE__}.collection_fields;
+----
+("{""(\\\\""(1,2)\\\\"",\\\\""(3,4)\\\\"")""}","{""(5,6)""}")
+
+endloop
+
+foreach field m.key m.value l.element
+
+statement ok
+ALTER TABLE my_datalake.default_${__DATABASE__}.collection_fields RENAME COLUMN s.${field}.a TO renamed;
+
+statement ok
+ALTER TABLE my_datalake.default_${__DATABASE__}.collection_fields DROP COLUMN s.${field}.b;
+
+endloop
+
+query
+SELECT s FROM my_datalake.default_${__DATABASE__}.collection_fields;
+----
+("{""(\\\\""(1)\\\\"",\\\\""(3)\\\\"")""}","{(5)}")
+
+statement ok
+DROP TABLE my_datalake.default_${__DATABASE__}.collection_fields;

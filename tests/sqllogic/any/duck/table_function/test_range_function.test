@@ -1,0 +1,240 @@
+show-column-names false
+
+# description: Test range functions
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+query rowsort
+SELECT * FROM range(0, 10, 1)
+----
+0
+1
+2
+3
+4
+5
+6
+7
+8
+9
+
+query rowsort
+CALL range(10)
+----
+0
+1
+2
+3
+4
+5
+6
+7
+8
+9
+
+# generate_series is similar to range, but has inclusive bounds (for postgres compatibility)
+query rowsort
+SELECT * FROM generate_series(0, 10, 1)
+----
+0
+1
+10
+2
+3
+4
+5
+6
+7
+8
+9
+
+query
+SELECT * FROM range(10, 0, -1) ORDER BY 1 ASC
+----
+1
+2
+3
+4
+5
+6
+7
+8
+9
+10
+
+query
+SELECT * FROM generate_series(10, 0, -1) ORDER BY 1 ASC
+----
+0
+1
+2
+3
+4
+5
+6
+7
+8
+9
+10
+
+# Descending cardinality must not cause LIMIT to be removed.
+query rowsort
+SELECT * FROM generate_series(5, 1, -1) LIMIT 4;
+----
+2
+3
+4
+5
+
+query rowsort
+SELECT * FROM range(0, -5, -1)
+----
+-1
+-2
+-3
+-4
+0
+
+statement error
+SELECT * FROM range(0, 10, 0)
+
+query
+SELECT * FROM range(0, 10, -1)
+----
+
+query
+SELECT * FROM range(10, 0, 1)
+----
+
+# overloads
+# only one parameter defaults to start=0, interval=1
+query rowsort
+SELECT * FROM range(10)
+----
+0
+1
+2
+3
+4
+5
+6
+7
+8
+9
+
+# two parameters defaults to interval=1
+query rowsort
+SELECT * FROM range(0, 10)
+----
+0
+1
+2
+3
+4
+5
+6
+7
+8
+9
+
+query
+SELECT EXISTS(SELECT * FROM range(10))
+----
+t
+
+query
+SELECT EXISTS(SELECT * FROM range(0))
+----
+f
+
+query
+SELECT * FROM range(10) t1(j) WHERE j=3
+----
+3
+
+statement error
+SELECT * FROM range('hello')
+
+statement error
+SELECT * FROM range(10, 'hello')
+
+statement error
+SELECT * FROM range(10, 10, 'hello')
+
+# range with big numbers
+query rowsort
+select * from generate_series(-2305843009213693951, 2305843009213693951, 2305843009213693951)
+----
+-2305843009213693951
+0
+2305843009213693951
+
+query rowsort
+select * from generate_series(2305843009213693951, -2305843009213693951, -2305843009213693951)
+----
+-2305843009213693951
+0
+2305843009213693951
+
+query
+select * from generate_series(0, 10, 9223372036854775807);
+----
+0
+
+query rowsort
+select * from generate_series(0, 9223372036854775807, 9223372036854775807);
+----
+0
+9223372036854775807
+
+query rowsort
+select * from generate_series(0, -9223372036854775807, -9223372036854775807);
+----
+-9223372036854775807
+0
+
+query rowsort
+select * from generate_series(-9223372036854775808, 9223372036854775807, 9223372036854775807);
+----
+-1
+-9223372036854775808
+9223372036854775806
+
+query rowsort
+select * from generate_series(-9223372036854775807, -9223372036854775808, -1);
+----
+-9223372036854775807
+-9223372036854775808
+
+query rowsort
+select * from generate_series(-9223372036854775808, 9223372036854775807, 9223372036854775807);
+----
+-1
+-9223372036854775808
+9223372036854775806
+
+query rowsort
+select * from generate_series(0, -9223372036854775808, -9223372036854775808);
+----
+-9223372036854775808
+0
+
+query rowsort
+select * from generate_series(0, 9223372036854775807, 9223372036854775807);
+----
+0
+9223372036854775807
+
+query
+select * from generate_series(0, 10, 9223372036854775807);
+----
+0
+
+query rowsort
+select * FROM generate_series(1, 3, 1) AS _(x), generate_series(x, 2, 1) AS __(y);
+----
+1	1
+1	2
+2	2

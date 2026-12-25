@@ -1,0 +1,85 @@
+show-column-names false
+
+statement ok
+CREATE MACRO f(x := NULL) AS x+1;
+
+query
+SELECT f();
+----
+NULL
+
+query
+SELECT f(x := 41)
+----
+42
+
+query
+SELECT f(x := (SELECT 41));
+----
+42
+
+query
+select f(x:=(select 1 a));
+----
+2
+
+query
+select f(x:=a) from (select 41) t(a);
+----
+42
+
+statement ok
+create table t as select 41 a;
+
+query
+select f(x:=a) from t;
+----
+42
+
+statement error Default value for parameter "b" cannot contain column names
+create macro my_macro1(a, b := a) as a + b;
+
+statement ok
+create table integers (a integer);
+
+# this used to be allowed but is no longer (and for good reason)
+statement error Default value for parameter "a" cannot contain column names
+create macro my_macro2(a := i) as (
+	select min(a) from integers
+)
+
+statement ok
+drop table integers;
+
+statement ok
+Create table t1 (a int, b int);
+
+statement ok
+Create table t2 (c int, d int);
+
+statement ok
+CREATE OR REPLACE MACRO eq(x := NULL, y := NULL) AS x = y
+
+statement ok
+INSERT INTO t1 VALUES (1, 1), (1, 2), (2, 2), (3, 4);
+
+statement ok
+INSERT INTO t2 VALUES (4, 1), (2, 10), (6, 2), (2, 6);
+
+statement ok
+SELECT * FROM t1 as t1_alias inner join (select * from t2) as t2_alias ON (eq(x := t1_alias.a, y := t2_alias.c))
+
+# no default parameters with incorrect names
+statement error
+SELECT * FROM t1 as t1_alias inner join (select * from t2) as t2_alias ON (eq(a := t1_alias.a, c := t2_alias.c))
+
+statement ok
+CREATE MACRO scaled_sum(x, d := 1, e := 10) AS x + d * e
+
+statement ok
+CREATE MACRO scaled_by(x) AS scaled_sum(x, e := x)
+
+query
+SELECT scaled_by(5), scaled_sum(5, e := i), scaled_sum(5, e := t.i), scaled_sum(5, e := s.a) FROM (VALUES (2, {'a': 3})) t(i, s)
+----
+10	7	7	8

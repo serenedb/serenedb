@@ -72,6 +72,7 @@ statement error
 SELECT count(format(fmt, 'x')) FROM sif_args;
 ----
 db error: ERROR: unrecognized format() type specifier "z"
+HINT: For a single "%" use "%%".
 
 
 statement ok

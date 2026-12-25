@@ -1,0 +1,116 @@
+show-column-names false
+
+# description: Test the columns expression with list comprehension
+
+statement ok
+CREATE TABLE integers AS SELECT 42 i, 84 j UNION ALL SELECT 13, 14
+
+query rowsort
+SELECT COLUMNS([x for x in *]) FROM integers
+----
+13	14
+42	84
+
+query rowsort
+SELECT COLUMNS([x for x in (*) if x <> 'i']) FROM integers
+----
+14
+84
+
+# short-hand, allow directly specifying the lambda
+query rowsort
+SELECT COLUMNS(lambda x: x <> 'i') FROM integers
+----
+14
+84
+
+query rowsort
+SELECT COLUMNS([x for x in (*) if x SIMILAR TO 'i']) FROM integers
+----
+13
+42
+
+query rowsort
+SELECT COLUMNS(['i', 'i']) FROM integers
+----
+13
+42
+
+query rowsort
+SELECT COLUMNS(list_concat(['i'], ['i'])) FROM integers
+----
+13
+42
+
+# star with exclude
+query rowsort
+SELECT COLUMNS([x for x in (* EXCLUDE (i))]) FROM integers
+----
+14
+84
+
+# multiple columns that are the same works
+query rowsort
+SELECT COLUMNS(['i']) + COLUMNS(['i']) FROM integers
+----
+26
+84
+
+# columns must be returned as strings
+statement error COLUMNS expression can only contain lambda parameters
+SELECT COLUMNS([i, j]) FROM integers
+
+# nested columns
+statement error COLUMNS expression is not allowed inside another COLUMNS expression
+SELECT COLUMNS([x for x in COLUMNS(*)]) FROM integers
+
+statement error COLUMNS expression is not allowed inside another COLUMNS expression
+SELECT COLUMNS(COLUMNS(*)) FROM integers
+
+statement error cannot be applied to a star expression
+SELECT * + 42 FROM integers
+
+# empty lambda
+statement error resulted in an empty set of columns
+SELECT COLUMNS([x for x in (*) if x = 'k']) FROM integers
+
+# columns that are not found
+statement error not found in the FROM clause
+SELECT COLUMNS(['k']) FROM integers
+
+# COLUMNS and joins
+query rowsort
+SELECT COLUMNS([x for x in (*) if x LIKE 'i']) FROM integers i1 JOIN integers i2 USING (i)
+----
+13
+42
+
+query rowsort
+SELECT COLUMNS([x for x in (*) if x LIKE 'i']) FROM integers i1 JOIN integers i2 ON (i1.i=i2.i)
+----
+13	13
+42	42
+
+# wrong parameter type
+statement error VARCHAR argument
+SELECT COLUMNS([43]) FROM integers
+
+statement error VARCHAR argument
+SELECT COLUMNS([NULL]) FROM integers
+
+statement error empty set of columns
+SELECT COLUMNS([]::VARCHAR[]) FROM integers
+
+statement error empty set of columns
+SELECT COLUMNS(NULL::VARCHAR[]) FROM integers
+
+statement error does not support NULL
+SELECT COLUMNS(NULL::VARCHAR) FROM integers
+
+# different columns
+statement error Multiple different STAR/COLUMNS in the same expression are not supported
+SELECT COLUMNS(['i']) + COLUMNS(['j']) FROM integers
+
+# star with replace
+statement error only allowed as the root element
+SELECT COLUMNS([x for x in (* REPLACE (i AS i))]) FROM integers

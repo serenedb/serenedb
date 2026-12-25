@@ -1,0 +1,51 @@
+statement ok
+SET threads = 1;
+
+
+statement ok
+CREATE TABLE variant_partial_insert (id BIGINT PRIMARY KEY, va VARIANT);
+
+
+statement ok
+INSERT INTO variant_partial_insert SELECT i, i::DOUBLE::VARIANT FROM range(0, 10000) r(i) WHERE i % 3 <> 0;
+
+
+query
+SELECT count(*) AS n, count(*) FILTER (WHERE va::DOUBLE = id) AS own, sum(va::DOUBLE)::BIGINT AS total
+FROM variant_partial_insert;
+----
+n	own	total
+6666	6666	33326667
+
+
+statement ok
+CREATE TABLE variant_partial_update (id BIGINT PRIMARY KEY, va VARIANT) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO variant_partial_update SELECT i, i::VARIANT FROM range(0, 2049) r(i);
+
+
+statement ok
+INSERT INTO variant_partial_update SELECT i, i::VARIANT FROM range(2049, 4098) r(i);
+
+
+statement ok
+UPDATE variant_partial_update SET va = (id + 100)::VARIANT;
+
+
+query
+SELECT count(*) AS n, count(*) FILTER (WHERE va::BIGINT = id + 100) AS own, min(va::BIGINT) AS lo,
+       max(va::BIGINT) AS hi
+FROM variant_partial_update;
+----
+n	own	lo	hi
+4098	4098	100	4197
+
+
+statement ok
+DROP TABLE variant_partial_update;
+
+
+statement ok
+DROP TABLE variant_partial_insert;

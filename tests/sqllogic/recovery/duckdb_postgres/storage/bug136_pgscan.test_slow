@@ -1,0 +1,45 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Issue #136 - Inconsistent results from querying postgres numeric columns
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pg_admin_${__DATABASE__} (TYPE POSTGRES);
+
+statement ok
+CALL postgres_execute('pg_admin_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__} TEMPLATE postgresscanner', use_transaction = false);
+
+statement ok
+DETACH pg_admin_${__DATABASE__};
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES)
+
+statement ok
+USE s;
+
+query
+SELECT * FROM public_amounts ORDER BY id
+----
+1	0.6700000000
+2	0.0670000000
+3	0.0067000000
+4	0.0006700000
+5	0.0000670000
+6	0.0000067000
+7	0.0000006700
+8	0.0000000670
+9	0.0000000067
+10	0.0000000007
+11	0.0000000001
+12	0.0000000000
+13	0.0000000000
+14	0.0000000000
+15	0.0000000000
+16	0.0000000000
+17	0.0000000000
+18	0.0000000000
+19	0.0000000000
+20	0.0000000000

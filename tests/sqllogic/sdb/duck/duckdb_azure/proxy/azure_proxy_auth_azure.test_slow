@@ -1,0 +1,46 @@
+control substitution on
+
+# description: test azure extension with a proxy requiring an authentication
+
+# SET GLOBAL gives each wire protocol a private server. A cache hit could hide the wrong password.
+include proxy.inc
+
+statement ok
+SET GLOBAL enable_external_file_cache = false;
+
+foreach prefix azure:// az://
+
+statement ok
+SET azure_storage_connection_string = regexp_replace('${AZURITE_CONNECTION_STRING}', 'BlobEndpoint=http://[^/]+', 'BlobEndpoint=http://auth.azurite.invalid');
+
+statement ok
+SET azure_http_proxy = getvariable('proxy_url');
+
+statement ok
+SET azure_proxy_user_name = 'john';
+
+statement ok
+SET azure_proxy_password = 'doe';
+
+query
+SELECT count(*) FROM '${prefix}testing-private/l.csv';
+----
+count
+60175
+
+endloop
+
+# The proxy must reject bad credentials with 407 before Azurite sees the request.
+statement ok
+SET azure_proxy_password = 'wrong';
+
+statement error
+SELECT count(*) FROM 'az://testing-private/l.csv';
+----
+<slt:ignore>407<slt:ignore>
+
+
+system ok
+rm '$__TEST_DIR__/proxy.url'
+
+wait

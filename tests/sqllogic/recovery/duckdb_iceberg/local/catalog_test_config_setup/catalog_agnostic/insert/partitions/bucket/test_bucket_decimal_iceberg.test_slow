@@ -1,0 +1,78 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: Insert into a bucket-partitioned DECIMAL table and verify round-trip
+
+statement ok
+create schema if not exists my_datalake.default_${__DATABASE__};
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.test_bucket_decimal;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.test_bucket_decimal (id int, amount decimal(10, 2), label varchar)
+PARTITIONED BY (bucket(4, amount));
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.test_bucket_decimal values
+    (1,  10.00, 'ten'),
+    (2,  20.00, 'twenty'),
+    (3,  30.00, 'thirty'),
+    (4,  40.00, 'forty'),
+    (5,  50.00, 'fifty'),
+    (6,  60.00, 'sixty'),
+    (7,  70.00, 'seventy'),
+    (8,  80.00, 'eighty'),
+    (9,  90.00, 'ninety'),
+    (10, 100.00, 'hundred'),
+    (11, NULL,   'null_row');
+
+query
+select count(*) from my_datalake.default_${__DATABASE__}.test_bucket_decimal;
+----
+11
+
+query
+select id, amount, label from my_datalake.default_${__DATABASE__}.test_bucket_decimal order by id;
+----
+1	10.00	ten
+2	20.00	twenty
+3	30.00	thirty
+4	40.00	forty
+5	50.00	fifty
+6	60.00	sixty
+7	70.00	seventy
+8	80.00	eighty
+9	90.00	ninety
+10	100.00	hundred
+11	NULL	null_row
+
+# Verify negative decimals are bucketed correctly
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.test_bucket_decimal_neg;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.test_bucket_decimal_neg (id int, amount decimal(10, 2))
+PARTITIONED BY (bucket(4, amount));
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.test_bucket_decimal_neg values
+    (1, -1.50),
+    (2, -10.00),
+    (3, -99.99);
+
+query
+select count(*) from my_datalake.default_${__DATABASE__}.test_bucket_decimal_neg;
+----
+3

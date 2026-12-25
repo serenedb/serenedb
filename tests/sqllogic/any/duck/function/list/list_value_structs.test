@@ -1,0 +1,107 @@
+show-column-names false
+
+# description: Test the list_value function
+
+query
+SELECT list_value({'a': 1, 'b': 'a'}, {'a': 2, 'b': 'b'});
+----
+{"(1,a)","(2,b)"}
+
+query
+SELECT list_value(NULL, {'a': 1, 'b': 'a'}, {'a': 2, 'b': 'b'});
+----
+{NULL,"(1,a)","(2,b)"}
+
+query
+SELECT list_value(NULL, {'a': 1, 'b': 'a'}, {'a': 2, 'b': 'b'}, NULL, {'a': 3, 'b': 'c'});
+----
+{NULL,"(1,a)","(2,b)",NULL,"(3,c)"}
+
+query
+SELECT list_value({'a': 1, 'b': 'a'}, {'a': 2, 'b': 'b'}, {'a': NULL, 'b': 'c'});
+----
+{"(1,a)","(2,b)","(,c)"}
+
+statement ok
+CREATE TABLE tbl (s struct(a int, b varchar));
+
+statement ok
+INSERT INTO tbl VALUES ({'a': 1, 'b': 'hello'}), ({'a': 42, 'b': 'world'});
+
+query rowsort
+SELECT list_value(s, s, s) AS res FROM tbl;
+----
+{"(1,hello)","(1,hello)","(1,hello)"}
+{"(42,world)","(42,world)","(42,world)"}
+
+statement ok
+DROP TABLE tbl;
+
+statement ok
+CREATE TABLE tbl (s1 struct(a int, b varchar), s2 struct(a int, b varchar), s3 struct(a int, b varchar));
+
+statement ok
+INSERT INTO tbl VALUES ({'a': 1, 'b': 'a'}, {'a': 2, 'b': 'b'}, {'a': 3, 'b': 'c'});
+
+statement ok
+INSERT INTO tbl VALUES ({'a': 4, 'b': 'd'}, NULL, {'a': 6, 'b': 'f'});
+
+statement ok
+INSERT INTO tbl VALUES ({'a': 7, 'b': 'g'}, {'a': 8, 'b': NULL}, {'a': 9, 'b': 'i'});
+
+statement ok
+INSERT INTO tbl VALUES (NULL, NULL, NULL);
+
+statement ok
+INSERT INTO tbl VALUES (NULL, {'a': 10, 'b': 'j'}, NULL);
+
+query rowsort
+SELECT list_value(s1, s2, s3) AS res FROM tbl;
+----
+{"(1,a)","(2,b)","(3,c)"}
+{"(4,d)",NULL,"(6,f)"}
+{"(7,g)","(8,)","(9,i)"}
+{NULL,"(10,j)",NULL}
+{NULL,NULL,NULL}
+
+statement ok
+DROP TABLE tbl;
+
+statement ok
+CREATE TABLE mixed_structs (s struct(a int[], b varchar, c int, d varchar[], e struct(a int, b varchar)));
+
+statement ok
+INSERT INTO mixed_structs VALUES (ROW([1, 2, 3], 'a', 1, ['a', 'b'], ROW(1, 'a')))
+
+statement ok
+INSERT INTO mixed_structs VALUES (ROW([4, 5], NULL, 2, ['c', 'd'], ROW(2, NULL)))
+
+statement ok
+INSERT INTO mixed_structs VALUES (NULL)
+
+statement ok
+INSERT INTO mixed_structs VALUES (ROW(NULL, 'e', 3, ['e', 'f'], ROW(3, 'c')))
+
+statement ok
+INSERT INTO mixed_structs VALUES (ROW([7, 8], 'g', 4, ['g', 'h'], ROW(4, 'd')))
+
+statement ok
+INSERT INTO mixed_structs VALUES (ROW(NULL, NULL, 5, ['i', 'j'], ROW(5, 'e')))
+
+query rowsort
+SELECT list_value(s, s, s, s) AS res FROM mixed_structs;
+----
+{"(,,5,\\"{i,j}\\",\\"(5,e)\\")","(,,5,\\"{i,j}\\",\\"(5,e)\\")","(,,5,\\"{i,j}\\",\\"(5,e)\\")","(,,5,\\"{i,j}\\",\\"(5,e)\\")"}
+{"(,e,3,\\"{e,f}\\",\\"(3,c)\\")","(,e,3,\\"{e,f}\\",\\"(3,c)\\")","(,e,3,\\"{e,f}\\",\\"(3,c)\\")","(,e,3,\\"{e,f}\\",\\"(3,c)\\")"}
+{"(\\"{1,2,3}\\",a,1,\\"{a,b}\\",\\"(1,a)\\")","(\\"{1,2,3}\\",a,1,\\"{a,b}\\",\\"(1,a)\\")","(\\"{1,2,3}\\",a,1,\\"{a,b}\\",\\"(1,a)\\")","(\\"{1,2,3}\\",a,1,\\"{a,b}\\",\\"(1,a)\\")"}
+{"(\\"{4,5}\\",,2,\\"{c,d}\\",\\"(2,)\\")","(\\"{4,5}\\",,2,\\"{c,d}\\",\\"(2,)\\")","(\\"{4,5}\\",,2,\\"{c,d}\\",\\"(2,)\\")","(\\"{4,5}\\",,2,\\"{c,d}\\",\\"(2,)\\")"}
+{"(\\"{7,8}\\",g,4,\\"{g,h}\\",\\"(4,d)\\")","(\\"{7,8}\\",g,4,\\"{g,h}\\",\\"(4,d)\\")","(\\"{7,8}\\",g,4,\\"{g,h}\\",\\"(4,d)\\")","(\\"{7,8}\\",g,4,\\"{g,h}\\",\\"(4,d)\\")"}
+{NULL,NULL,NULL,NULL}
+
+# struct with array
+query
+SELECT list_value(ROW(ARRAY_VALUE(1,2,3), ARRAY_VALUE('a','b','c')), 
+				  ROW(ARRAY_VALUE(4,5,6), ARRAY_VALUE('d','e','f')), 
+				  ROW(ARRAY_VALUE(7,8,9), ARRAY_VALUE('g','h','i')));
+----
+{"(\\"{1,2,3}\\",\\"{a,b,c}\\")","(\\"{4,5,6}\\",\\"{d,e,f}\\")","(\\"{7,8,9}\\",\\"{g,h,i}\\")"}

@@ -55,23 +55,6 @@ null_sub_array	fixed_size	fixed_size_nested	variant	variants	maps
 36	32	40	5	32	40
 
 
-statement ok
-CREATE SERVER sif_server FOREIGN DATA WRAPPER duckdb_fdw OPTIONS (path ':memory:');
-
-
-query
-SELECT obj_description(oid, 'pg_foreign_server') AS described, obj_description(oid) AS one_arg,
-       col_description(oid, 0) AS column_zero
-FROM pg_foreign_server WHERE srvname = 'sif_server';
-----
-described	one_arg	column_zero
-NULL	NULL	NULL
-
-
-statement ok
-DROP SERVER sif_server;
-
-
 query
 SELECT pg_basetype((-5)::regtype) AS negative;
 ----

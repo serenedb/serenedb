@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <iresearch/pg/types/mapping.hpp>
 #include <optional>
 #include <ranges>
 #include <span>
@@ -28,7 +29,7 @@
 #include "pg/catalog/engine/builtin_functions.h"
 #include "pg/catalog/engine/system_table.h"
 #include "pg/catalog/oids.h"
-#include "pg/types/mapping.h"
+#include "pg/catalog/utils/types.h"
 
 namespace sdb::pg {
 
@@ -39,6 +40,14 @@ template<typename T>
 std::optional<T> NonEmpty(T value) {
   return std::ranges::empty(value) ? std::nullopt
                                    : std::optional<T>{std::move(value)};
+}
+
+inline const std::string* CommentText(const duckdb::Value& comment) {
+  if (comment.IsNull()) {
+    return nullptr;
+  }
+  const auto& text = duckdb::StringValue::Get(comment);
+  return text.empty() ? nullptr : &text;
 }
 
 template<const auto& Rows>

@@ -1,0 +1,42 @@
+show-column-names false
+
+# description: NEAREST BY join clause - error handling
+
+statement ok
+CREATE TABLE u(e FLOAT[3]);
+
+statement ok
+CREATE TABLE p(e FLOAT[3]);
+
+# Only INNER and LEFT [OUTER] are supported
+statement error NEAREST BY only supports INNER and LEFT OUTER joins, not RIGHT
+SELECT 1 FROM u q RIGHT JOIN p t NEAREST 1 BY DISTANCE array_distance(q.e, t.e)
+
+statement error NEAREST BY only supports INNER and LEFT OUTER joins, not FULL
+SELECT 1 FROM u q FULL OUTER JOIN p t NEAREST 1 BY DISTANCE array_distance(q.e, t.e)
+
+statement error NEAREST BY only supports INNER and LEFT OUTER joins, not SEMI
+SELECT 1 FROM u q SEMI JOIN p t NEAREST 1 BY DISTANCE array_distance(q.e, t.e)
+
+statement error NEAREST BY only supports INNER and LEFT OUTER joins, not ANTI
+SELECT 1 FROM u q ANTI JOIN p t NEAREST 1 BY DISTANCE array_distance(q.e, t.e)
+
+# num_results must be a positive integer literal
+statement error NEAREST expects a positive integer literal, got "0"
+SELECT 1 FROM u q JOIN p t NEAREST 0 BY DISTANCE array_distance(q.e, t.e)
+
+statement error
+SELECT 1 FROM u q JOIN p t NEAREST 1.5 BY DISTANCE array_distance(q.e, t.e)
+----
+<slt:ignore>NEAREST expects a positive integer literal, got "1.5"<slt:ignore>
+
+
+statement error syntax error
+SELECT 1 FROM u q JOIN p t NEAREST -1 BY DISTANCE array_distance(q.e, t.e)
+
+# BY and DISTANCE/SIMILARITY are mandatory
+statement error syntax error
+SELECT 1 FROM u q JOIN p t NEAREST 1 array_distance(q.e, t.e)
+
+statement error syntax error
+SELECT 1 FROM u q JOIN p t NEAREST 1 BY array_distance(q.e, t.e)

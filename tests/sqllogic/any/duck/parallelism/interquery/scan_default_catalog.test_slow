@@ -1,0 +1,14 @@
+show-column-names false
+
+# description: Test initialization and scanning of default catalog
+
+concurrentloop threadid 0 10
+
+loop x 0 10
+
+statement ok
+SELECT * FROM pg_class
+
+endloop
+
+endloop

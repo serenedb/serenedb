@@ -28,7 +28,8 @@
 #include <iresearch/search/filters/query_profile.hpp>
 #include <iresearch/search/lead/node.hpp>
 #include <iresearch/search/probe/node.hpp>
-#include <iresearch/utils/memory.hpp>
+#include <iresearch/search/scorers/all_docs_score.hpp>
+#include <iresearch/search/scorers/score_provider.hpp>
 #include <iresearch/utils/type_limits.hpp>
 #include <typeinfo>
 #include <utility>
@@ -84,14 +85,23 @@ class FakeFill : public irs::fill::Node {
 
 class FakeLead : public irs::lead::Node {
  public:
-  irs::doc_id_t Next() final { return irs::doc_limits::eof(); }
+  irs::doc_id_t Next() final { return irs::doc_limits::kEOF; }
 
-  irs::doc_id_t Seek(irs::doc_id_t) final { return irs::doc_limits::eof(); }
+  irs::doc_id_t Seek(irs::doc_id_t) final { return irs::doc_limits::kEOF; }
 };
 
 class FakeProbe : public irs::probe::Node {
  public:
   irs::doc_id_t Probe(irs::doc_id_t target) final { return target; }
+};
+
+class InputsProbe : public irs::probe::Node {
+ public:
+  irs::doc_id_t Probe(irs::doc_id_t target) final { return target; }
+
+  const irs::detail::ScoreInputs* Inputs() const final { return &inputs; }
+
+  irs::detail::FreqProvider<irs::detail::ScoreInputs> inputs;
 };
 
 class EvenDocs final : public irs::detail::TableFilter {
@@ -142,7 +152,7 @@ void CheckHandOff() {
   const irs::All child;
   const std::array<const irs::Filter*, 3> filters{&root, &parent, &child};
   irs::QueryProfile profile{filters, true};
-  auto node = irs::memory::make_managed<Fake>();
+  auto node = std::make_unique<Fake>();
   const auto* raw = node.get();
 
   auto planned = profile.Wrap(profile.Wrap(std::move(node), 2), 1);
@@ -220,7 +230,7 @@ TEST(query_profile, fill_counts_documents_it_marks) {
   const irs::All part;
   const std::array<const irs::Filter*, 2> filters{&root, &part};
   irs::QueryProfile profile{filters, true};
-  auto node = profile.Wrap(irs::memory::make_managed<FakeFill>(), 1);
+  auto node = profile.Wrap(std::make_unique<FakeFill>(), 1);
 
   std::array<uint64_t, 2> mask{};
   std::array<irs::score_t, 128> scores{};
@@ -251,7 +261,7 @@ TEST(query_profile, root_is_not_wrapped) {
   const irs::All root;
   const std::array<const irs::Filter*, 1> filters{&root};
   irs::QueryProfile profile{filters, true};
-  auto fill = irs::memory::make_managed<FakeFill>();
+  auto fill = std::make_unique<FakeFill>();
   const auto* raw = fill.get();
   EXPECT_EQ(raw, profile.Wrap(std::move(fill), 0).get());
   EXPECT_TRUE(profile.Slots().empty());
@@ -263,21 +273,33 @@ TEST(query_profile, handed_off_plan_belongs_to_the_filter_returning_it) {
   CheckHandOff<FakeProbe>();
 }
 
+TEST(query_profile, a_profiled_probe_reports_the_score_inputs_of_its_node) {
+  const irs::All root;
+  const irs::All part;
+  const std::array<const irs::Filter*, 2> filters{&root, &part};
+  irs::QueryProfile profile{filters, true};
+  auto node = std::make_unique<InputsProbe>();
+  const auto* raw = node.get();
+  const auto planned = profile.Wrap(irs::probe::Node::ptr{std::move(node)}, 1);
+  ASSERT_NE(raw, planned.get());
+  EXPECT_EQ(&raw->inputs, planned->Inputs());
+  EXPECT_FALSE(FakeProbe{}.Inputs());
+}
+
 TEST(query_profile, roots_are_profiled_without_nested_parts) {
   const irs::All root;
   const irs::All part;
   const std::array<const irs::Filter*, 2> filters{&root, &part};
   irs::QueryProfile profile{filters, false};
-  auto fill = irs::memory::make_managed<FakeFill>();
+  auto fill = std::make_unique<FakeFill>();
   const auto* raw = fill.get();
   EXPECT_EQ(raw, profile.Wrap(std::move(fill), 1).get());
-  auto inner = irs::memory::make_managed<FakeFill>();
+  auto inner = std::make_unique<FakeFill>();
   const auto* raw_inner = inner.get();
   EXPECT_EQ(raw_inner, profile.WrapRoot(std::move(inner), 1, 5, {}).get());
   EXPECT_TRUE(profile.Slots().empty());
 
-  auto planned =
-    profile.WrapRoot(irs::memory::make_managed<FakeFill>(), 0, 7, {});
+  auto planned = profile.WrapRoot(std::make_unique<FakeFill>(), 0, 7, {});
   std::array<uint64_t, 2> mask{};
   EXPECT_EQ(129, planned->FillOr(1, 129, mask.data()));
   EXPECT_EQ(nullptr, planned->Folded());
@@ -351,8 +373,8 @@ TEST(query_profile, a_root_owns_the_checks_it_runs) {
   irs::QueryProfile::OwnedChecks owned;
   owned.table = profile.WrapTableChecks(table);
   owned.columns = profile.WrapColumnChecks(columns);
-  auto planned = profile.WrapRoot(irs::memory::make_managed<FakeFill>(), 0, 0,
-                                  std::move(owned));
+  auto planned =
+    profile.WrapRoot(std::make_unique<FakeFill>(), 0, 0, std::move(owned));
   std::array<irs::doc_id_t, 1> docs{2};
   EXPECT_EQ(1, table->Narrow(docs.data(), nullptr, 1));
   std::array<irs::doc_id_t, 2> more{2, 3};

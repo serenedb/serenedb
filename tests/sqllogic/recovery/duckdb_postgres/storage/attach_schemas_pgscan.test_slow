@@ -1,0 +1,56 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test schema creation/dropping/multi-schema support
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pg_admin_${__DATABASE__} (TYPE POSTGRES);
+
+statement ok
+CALL postgres_execute('pg_admin_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__} TEMPLATE postgresscanner', use_transaction = false);
+
+statement ok
+DETACH pg_admin_${__DATABASE__};
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES)
+
+statement ok
+USE s;
+
+statement ok
+DROP SCHEMA IF EXISTS test_schema CASCADE
+
+statement ok
+CREATE OR REPLACE SCHEMA test_schema;
+
+statement ok
+DROP SCHEMA test_schema
+
+statement error does not exist
+DROP SCHEMA test_schema;
+
+statement ok
+DROP SCHEMA IF EXISTS test_schema
+
+statement ok
+CREATE SCHEMA test_schema;
+
+statement ok
+CREATE TABLE test_schema.test_table(i INTEGER);
+
+statement ok
+INSERT INTO test_schema.test_table VALUES (42);
+
+query
+SELECT * FROM test_schema.test_table
+----
+42
+
+statement error CASCADE
+DROP SCHEMA test_schema
+
+statement ok
+DROP SCHEMA test_schema CASCADE

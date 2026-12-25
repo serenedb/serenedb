@@ -1,0 +1,114 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: An append that sees the checkpoint before the table is snapshotted starts a row group the checkpoint leaves alone
+
+statement ok
+CREATE TABLE test (i INTEGER, s VARCHAR);
+
+statement ok
+INSERT INTO test SELECT i, 'str' || i FROM range(50000) t(i);
+
+statement ok
+CHECKPOINT
+
+# a reader that needs the state from before the insert below, so that this is a concurrent checkpoint
+connection reader
+statement ok
+BEGIN TRANSACTION
+
+connection reader
+query
+SELECT COUNT(*) FROM test
+----
+50000
+
+statement ok
+INSERT INTO test VALUES (-1, 'pre')
+
+# the checkpoint parks after it became active, before it collects any table, and again after it collected the tables,
+# before it writes them
+statement ok
+SET sdb_faults = 'pause_checkpoint';
+
+statement ok
+SET sdb_faults = 'pause_cover_after_collect';
+
+connection checkpointer
+statement async ok
+CHECKPOINT
+
+statement ok retry 40 backoff 250ms
+SET sdb_faults = '-pause_checkpoint:parked';
+
+# during the first pause: the append sees the active checkpoint and starts a new row group
+statement ok
+INSERT INTO test SELECT i, 'first' FROM range(100000, 101000) t(i)
+
+statement ok
+SET sdb_faults = 'pause_checkpoint:release';
+
+statement ok retry 40 backoff 250ms
+SET sdb_faults = '-pause_cover_after_collect:parked';
+
+# during the second pause: the append goes into that row group, which the checkpoint must not be writing
+statement ok
+INSERT INTO test SELECT i, 'second' FROM range(110000, 111000) t(i)
+
+statement ok
+SET sdb_faults = 'pause_cover_after_collect:release';
+
+wait
+
+connection reader
+statement ok
+ROLLBACK
+
+query
+SELECT COUNT(*), COUNT(*) FILTER (WHERE s = 'first'), COUNT(*) FILTER (WHERE s = 'second') FROM test
+----
+52001	1000	1000
+
+query
+SELECT SUM(i), COUNT(*) = COUNT(DISTINCT rowid) FROM test
+----
+1460973999	t
+
+# WAL replay of the two appends
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT COUNT(*), COUNT(*) FILTER (WHERE s = 'first'), COUNT(*) FILTER (WHERE s = 'second') FROM test
+----
+52001	1000	1000
+
+query
+SELECT SUM(i), COUNT(*) = COUNT(DISTINCT rowid) FROM test
+----
+1460973999	t
+
+statement ok
+CHECKPOINT
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT SUM(i), COUNT(*) = COUNT(DISTINCT rowid) FROM test
+----
+1460973999	t

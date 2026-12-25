@@ -25,11 +25,12 @@
 #include <algorithm>
 #include <cstring>
 #include <memory>
+#include <utility>
 #include <vector>
 
 #include "iresearch/formats/posting_meta.hpp"
-#include "iresearch/index/index_reader.hpp"
 #include "iresearch/index/iterators.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/collectors.hpp"
 #include "iresearch/search/filters/filter.hpp"
 #include "iresearch/search/filters/filter_visitor.hpp"
@@ -47,6 +48,7 @@ class MultiTermCollector final : public FieldPrepareCollector {
  public:
   MultiTermCollector(const Scorer* scorer, StatsArena& stats, uint32_t threads)
     : FieldPrepareCollector{scorer, stats, threads, 0, false},
+      _arena{stats},
       _slot{StatsSlot(scorer)},
       _threads(threads) {}
 
@@ -62,10 +64,7 @@ class MultiTermCollector final : public FieldPrepareCollector {
     return it->second.stats;
   }
 
-  void Finish(StatsArena&) final {
-    if (_scorer == nullptr) {
-      return;
-    }
+  void Finish(StatsArena& stats) final {
     const auto field = _counters.TotalField();
     struct Merged {
       TermCollector counter;
@@ -82,9 +81,27 @@ class MultiTermCollector final : public FieldPrepareCollector {
     }
     for (auto& [term, one] : merged) {
       auto* const first = one.slots.front();
-      _scorer->collect(first, &field, &one.counter);
+      _scorer->collect(first, &field, &one.counter, stats);
       for (size_t i = 1; i != one.slots.size(); ++i) {
         std::memcpy(one.slots[i], first, _slot);
+      }
+    }
+  }
+
+  void Describe(field_id field, TermAt term,
+                explain::StatsIndex& out) const final;
+
+  template<typename Visitor>
+  void VisitTerms(Visitor&& visitor) const {
+    TermMap<TermCollector> merged;
+    for (const auto& own : _threads) {
+      for (const auto& [term, slot] : own.terms) {
+        Accumulate(merged[term], slot.counter);
+      }
+    }
+    for (const auto& own : _threads) {
+      for (const auto& [term, slot] : own.terms) {
+        visitor(bytes_view{term}, merged.find(term)->second, slot.stats);
       }
     }
   }
@@ -99,21 +116,20 @@ class MultiTermCollector final : public FieldPrepareCollector {
 
   struct Thread {
     TermMap<Slot> terms;
-    std::vector<std::unique_ptr<byte_type[]>> chunks;
-    size_t used = 0;
+    byte_type* chunk = nullptr;
+    size_t left = 0;
   };
 
   byte_type* Allocate(Thread& own) {
-    if (own.used == own.chunks.size() * kChunkSlots) {
-      own.chunks.emplace_back(
-        std::make_unique<byte_type[]>(_slot * kChunkSlots));
+    if (own.left == 0) {
+      own.chunk = _arena.Allocate(_slot * kChunkSlots);
+      own.left = kChunkSlots;
     }
-    auto* const slot =
-      own.chunks.back().get() + (own.used % kChunkSlots) * _slot;
-    ++own.used;
-    return slot;
+    --own.left;
+    return std::exchange(own.chunk, own.chunk + _slot);
   }
 
+  StatsArena& _arena;
   size_t _slot;
   containers::Fixed<Thread> _threads;
 };
@@ -129,17 +145,20 @@ class BlendedTermsCollector final : public FieldPrepareCollector {
     _threads[thread].try_emplace(term).first->second.Collect(meta);
   }
 
-  void Finish(StatsArena&) final {
-    if (_scorer == nullptr) {
-      return;
-    }
+  void Finish(StatsArena& stats) final {
     const auto field = _counters.TotalField();
+    const auto blended = Blended();
+    _scorer->collect(const_cast<byte_type*>(_stats), &field, &blended, stats);
+  }
+
+  void Describe(field_id field, TermAt term,
+                explain::StatsIndex& out) const final;
+
+  TermCollector Blended() const {
     Terms merged;
-    for (auto& terms : _threads) {
-      for (auto& [term, counter] : terms) {
-        auto& one = merged[term];
-        one.docs_with_term += counter.docs_with_term;
-        one.total_term_freq += counter.total_term_freq;
+    for (const auto& terms : _threads) {
+      for (const auto& [term, counter] : terms) {
+        Accumulate(merged[term], counter);
       }
     }
     TermCollector blended;
@@ -148,7 +167,7 @@ class BlendedTermsCollector final : public FieldPrepareCollector {
         std::max(blended.docs_with_term, counter.docs_with_term);
       blended.total_term_freq += counter.total_term_freq;
     }
-    _scorer->collect(const_cast<byte_type*>(_stats), &field, &blended);
+    return blended;
   }
 
  private:
@@ -161,7 +180,7 @@ class MultiTermVisitor : util::Noncopyable {
  public:
   MultiTermVisitor(const PrepareContext& ctx, MultiTermState& state,
                    const TermReader& field)
-    : _state{state}, _thread{ctx.thread} {
+    : _state{state}, _thread{ctx.thread}, _positions{ctx.needs_terms} {
     _state.Prepare(&field);
     if (ctx.collector == nullptr) {
       return;
@@ -175,12 +194,17 @@ class MultiTermVisitor : util::Noncopyable {
     _collector->Field(_thread).Collect(field);
   }
 
-  void Visit(bytes_view term, const PostingMeta& meta, score_t boost) {
+  void Visit(bytes_view term, const PostingMeta& meta, score_t boost,
+             TermReader::PositionsOf positions) {
     const byte_type* stats = _stats;
     if (_collector != nullptr) {
       stats = _collector->Collect(_thread, term, meta);
     }
-    _state.Push(meta, boost, stats);
+    if (_positions) {
+      _state.Push(meta, positions(), boost, stats);
+    } else {
+      _state.Push(meta, boost, stats);
+    }
   }
 
  private:
@@ -188,12 +212,14 @@ class MultiTermVisitor : util::Noncopyable {
   MultiTermCollector* _collector = nullptr;
   const byte_type* _stats = nullptr;
   uint32_t _thread;
+  bool _positions;
 };
 
 template<typename Terms>
 void VisitTerms(Terms& terms, MultiTermVisitor& visitor) {
   do {
-    visitor.Visit(terms.value(), terms.cookie(), BoostOf(terms));
+    visitor.Visit(terms.value(), terms.cookie(), BoostOf(terms),
+                  [&] { return terms.positions(); });
   } while (terms.next());
 }
 

@@ -1,0 +1,46 @@
+show-column-names false
+
+control substitution on
+
+query
+SELECT list_inner_product([], []);
+----
+0
+
+foreach type FLOAT DOUBLE
+
+query
+SELECT list_inner_product([1, 1, 1]::${type}[], [1, 1, 1]::${type}[]);
+----
+3
+
+statement ok
+CREATE OR REPLACE TABLE lists (l ${type}[]);
+
+statement ok
+INSERT INTO lists VALUES ([1, 2, 3]), ([1, 2, 4]), ([7, 8, 9]), ([-1, -2, -3]), (NULL);
+
+query rowsort
+SELECT list_inner_product(l, [1, 2, 3]) FROM lists;
+----
+-14
+14
+17
+50
+NULL
+
+statement error left argument can not contain NULL values
+SELECT list_inner_product([1, NULL, 3]::${type}[], [1, 2, 3]::${type}[]);
+
+statement error right argument can not contain NULL values
+SELECT list_inner_product([1, 2, 3]::${type}[], [1, NULL, 3]::${type}[]);
+
+statement error list_inner_product: list dimensions must be equal, got left length '3' and right length '4'
+SELECT list_inner_product([1, 2, 3]::${type}[], [1, 2, 3, 4]::${type}[]);
+
+query
+SELECT list_negative_inner_product([1,2,3]::${type}[], [1,2,3]::${type}[]) = -list_inner_product([1,2,3]::${type}[], [1,2,3]::${type}[]);
+----
+t
+
+endloop

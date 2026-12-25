@@ -155,7 +155,6 @@ TEST(by_regexp_test, equal) {
 }
 
 TEST(by_regexp_test, boost) {
-  MaxMemoryCounter counter;
   {
     irs::ByRegexp q = MakeFilter("field", "bar.*");
     ASSERT_EQ(irs::kNoBoost, OptimizedMove(std::move(q))->GetBoost());
@@ -167,47 +166,40 @@ TEST(by_regexp_test, boost) {
     auto lowered = OptimizedMove(std::move(q));
     ASSERT_EQ(boost, lowered->GetBoost());
 
-    tests::PreparedFilter prepared{*lowered, irs::SubReader::empty(), nullptr,
-                                   counter};
+    tests::PreparedFilter prepared{*lowered, irs::SegmentView::Empty()};
     ASSERT_TRUE(irs::QueryBuilder::IsEmpty(*prepared.Query(0)));
     ASSERT_EQ(irs::kNoBoost, prepared.Query(0)->Boost());
   }
-  EXPECT_EQ(counter.current, 0);
-  counter.Reset();
 }
 
 TEST(by_regexp_test, type_of_prepared_query) {
-  MaxMemoryCounter counter;
   {
     tests::PreparedFilter lhs{MakeFilter<irs::ByTerm>("foo", "bar"),
-                              irs::SubReader::empty(), nullptr, counter};
+                              irs::SegmentView::Empty()};
     tests::PreparedFilter rhs{*OptimizedMove(MakeFilter("foo", "bar")),
-                              irs::SubReader::empty(), nullptr, counter};
+                              irs::SegmentView::Empty()};
     auto& lhs_ref = *lhs.Query(0);
     auto& rhs_ref = *rhs.Query(0);
     ASSERT_EQ(typeid(lhs_ref), typeid(rhs_ref));
   }
-  counter.Reset();
   {
     tests::PreparedFilter lhs{MakeFilter<irs::ByPrefix>("foo", "bar"),
-                              irs::SubReader::empty(), nullptr, counter};
+                              irs::SegmentView::Empty()};
     tests::PreparedFilter rhs{*OptimizedMove(MakeFilter("foo", "bar.*")),
-                              irs::SubReader::empty(), nullptr, counter};
+                              irs::SegmentView::Empty()};
     auto& lhs_ref = *lhs.Query(0);
     auto& rhs_ref = *rhs.Query(0);
     ASSERT_EQ(typeid(lhs_ref), typeid(rhs_ref));
   }
-  counter.Reset();
   {
     tests::PreparedFilter lhs{MakeFilter<irs::ByTerm>("foo", ""),
-                              irs::SubReader::empty(), nullptr, counter};
+                              irs::SegmentView::Empty()};
     tests::PreparedFilter rhs{*OptimizedMove(MakeFilter("foo", "")),
-                              irs::SubReader::empty(), nullptr, counter};
+                              irs::SegmentView::Empty()};
     auto& lhs_ref = *lhs.Query(0);
     auto& rhs_ref = *rhs.Query(0);
     ASSERT_EQ(typeid(lhs_ref), typeid(rhs_ref));
   }
-  counter.Reset();
 }
 
 // Parametrized tests
@@ -261,11 +253,12 @@ TEST_P(RegexpFilterTestCase, term_a_block_is_named_by) {
 
   auto rdr = open_reader();
 
-  const Docs both{1, irs::doc_id_t(terms.size())};  // hello, hellp
+  const irs::doc_id_t last = terms.size() - 1;
+  const Docs both{0, last};  // hello, hellp
   CheckQuery(*MakeRegexp("name", "hell."), both, Costs{both.size()}, rdr);
-  CheckQuery(*MakeRegexp("name", "hel(l|p)o"), Docs{1}, Costs{1}, rdr);
-  CheckQuery(*MakeRegexp("name", "(hello)"), Docs{1}, Costs{1}, rdr);
-  CheckQuery(*MakeRegexp("name", "hel[l]o"), Docs{1}, Costs{1}, rdr);
+  CheckQuery(*MakeRegexp("name", "hel(l|p)o"), Docs{0}, Costs{1}, rdr);
+  CheckQuery(*MakeRegexp("name", "(hello)"), Docs{0}, Costs{1}, rdr);
+  CheckQuery(*MakeRegexp("name", "hel[l]o"), Docs{0}, Costs{1}, rdr);
 }
 
 // Basic patterns
@@ -278,7 +271,7 @@ TEST_P(RegexpFilterTestCase, by_regexp_foo_dot_star_bar) {
   }
   auto rdr = open_reader();
   CheckQuery(*MakeRegexp("term", "foo.*bar"),
-             Docs{1, 2, 3, 4, 5, 6, 7, 8, 14, 16, 20}, Costs{11}, rdr);
+             Docs{0, 1, 2, 3, 4, 5, 6, 7, 13, 15, 19}, Costs{11}, rdr);
 }
 
 TEST_P(RegexpFilterTestCase, by_regexp_foo_star_bar) {
@@ -288,7 +281,7 @@ TEST_P(RegexpFilterTestCase, by_regexp_foo_star_bar) {
     add_segment(gen);
   }
   auto rdr = open_reader();
-  CheckQuery(*MakeRegexp("term", "foo*bar"), Docs{1, 15, 16}, Costs{3}, rdr);
+  CheckQuery(*MakeRegexp("term", "foo*bar"), Docs{0, 14, 15}, Costs{3}, rdr);
 }
 
 TEST_P(RegexpFilterTestCase, by_regexp_suffix) {
@@ -299,8 +292,8 @@ TEST_P(RegexpFilterTestCase, by_regexp_suffix) {
   }
   auto rdr = open_reader();
   CheckQuery(*MakeRegexp("term", ".*bar"),
-             Docs{1, 2, 3, 4, 5, 6, 7, 8, 10, 12, 14, 15, 16, 17, 20},
-             Costs{15}, rdr);
+             Docs{0, 1, 2, 3, 4, 5, 6, 7, 9, 11, 13, 14, 15, 16, 19}, Costs{15},
+             rdr);
 }
 
 TEST_P(RegexpFilterTestCase, by_regexp_prefix) {
@@ -311,7 +304,7 @@ TEST_P(RegexpFilterTestCase, by_regexp_prefix) {
   }
   auto rdr = open_reader();
   CheckQuery(*MakeRegexp("term", "foo.*"),
-             Docs{1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 13, 14, 16, 18, 20}, Costs{15},
+             Docs{0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 12, 13, 15, 17, 19}, Costs{15},
              rdr);
 }
 
@@ -324,7 +317,7 @@ TEST_P(RegexpFilterTestCase, by_regexp_optional_colou_r) {
     add_segment(gen);
   }
   auto rdr = open_reader();
-  CheckQuery(*MakeRegexp("opt", "colou?r"), Docs{1, 2}, Costs{2}, rdr);
+  CheckQuery(*MakeRegexp("opt", "colou?r"), Docs{0, 1}, Costs{2}, rdr);
 }
 
 TEST_P(RegexpFilterTestCase, by_regexp_optional_gra_y) {
@@ -334,7 +327,7 @@ TEST_P(RegexpFilterTestCase, by_regexp_optional_gra_y) {
     add_segment(gen);
   }
   auto rdr = open_reader();
-  CheckQuery(*MakeRegexp("opt", "gra?y"), Docs{8, 12}, Costs{2}, rdr);
+  CheckQuery(*MakeRegexp("opt", "gra?y"), Docs{7, 11}, Costs{2}, rdr);
 }
 
 TEST_P(RegexpFilterTestCase, by_regexp_optional_multiple) {
@@ -344,7 +337,7 @@ TEST_P(RegexpFilterTestCase, by_regexp_optional_multiple) {
     add_segment(gen);
   }
   auto rdr = open_reader();
-  CheckQuery(*MakeRegexp("opt", "a?bb?"), Docs{18}, Costs{1}, rdr);
+  CheckQuery(*MakeRegexp("opt", "a?bb?"), Docs{17}, Costs{1}, rdr);
 }
 
 // Plus +
@@ -356,7 +349,7 @@ TEST_P(RegexpFilterTestCase, by_regexp_plus_fo_bar) {
     add_segment(gen);
   }
   auto rdr = open_reader();
-  CheckQuery(*MakeRegexp("plus", "fo+bar"), Docs{1, 2, 3, 8}, Costs{4}, rdr);
+  CheckQuery(*MakeRegexp("plus", "fo+bar"), Docs{0, 1, 2, 7}, Costs{4}, rdr);
 }
 
 TEST_P(RegexpFilterTestCase, by_regexp_plus_f_bar) {
@@ -366,7 +359,7 @@ TEST_P(RegexpFilterTestCase, by_regexp_plus_f_bar) {
     add_segment(gen);
   }
   auto rdr = open_reader();
-  CheckQuery(*MakeRegexp("plus", "f+bar"), Docs{4, 11, 15}, Costs{3}, rdr);
+  CheckQuery(*MakeRegexp("plus", "f+bar"), Docs{3, 10, 14}, Costs{3}, rdr);
 }
 
 // Alternation |
@@ -379,7 +372,7 @@ TEST_P(RegexpFilterTestCase, by_regexp_alternation_two) {
   }
   auto rdr = open_reader();
   CheckQuery(*MakeRegexp("alt", "cat|dog"),
-             Docs{1, 2, 4, 6, 8, 10, 11, 14, 15, 17, 18, 20}, Costs{12}, rdr);
+             Docs{0, 1, 3, 5, 7, 9, 10, 13, 14, 16, 17, 19}, Costs{12}, rdr);
 }
 
 TEST_P(RegexpFilterTestCase, by_regexp_alternation_three) {
@@ -390,7 +383,7 @@ TEST_P(RegexpFilterTestCase, by_regexp_alternation_three) {
   }
   auto rdr = open_reader();
   CheckQuery(*MakeRegexp("alt", "cat|dog|bird"),
-             Docs{1, 2, 3, 4, 6, 7, 8, 10, 11, 12, 14, 15, 16, 17, 18, 20},
+             Docs{0, 1, 2, 3, 5, 6, 7, 9, 10, 11, 13, 14, 15, 16, 17, 19},
              Costs{16}, rdr);
 }
 
@@ -401,7 +394,7 @@ TEST_P(RegexpFilterTestCase, by_regexp_alternation_single) {
     add_segment(gen);
   }
   auto rdr = open_reader();
-  CheckQuery(*MakeRegexp("alt", "mouse"), Docs{9}, Costs{1}, rdr);
+  CheckQuery(*MakeRegexp("alt", "mouse"), Docs{8}, Costs{1}, rdr);
 }
 
 // Char classes [...]
@@ -414,7 +407,7 @@ TEST_P(RegexpFilterTestCase, by_regexp_char_class_lower_digits) {
   }
   auto rdr = open_reader();
   CheckQuery(*MakeRegexp("class", "[a-z]+[0-9]+"),
-             Docs{1, 2, 4, 8, 10, 12, 14, 16, 18, 20}, Costs{10}, rdr);
+             Docs{0, 1, 3, 7, 9, 11, 13, 15, 17, 19}, Costs{10}, rdr);
 }
 
 TEST_P(RegexpFilterTestCase, by_regexp_char_class_upper_digits) {
@@ -425,7 +418,7 @@ TEST_P(RegexpFilterTestCase, by_regexp_char_class_upper_digits) {
   }
   auto rdr = open_reader();
   CheckQuery(*MakeRegexp("class", "[A-Z]+[0-9]+"),
-             Docs{3, 7, 9, 11, 13, 15, 17, 19}, Costs{8}, rdr);
+             Docs{2, 6, 8, 10, 12, 14, 16, 18}, Costs{8}, rdr);
 }
 
 TEST_P(RegexpFilterTestCase, by_regexp_char_class_digits_letters) {
@@ -435,7 +428,7 @@ TEST_P(RegexpFilterTestCase, by_regexp_char_class_digits_letters) {
     add_segment(gen);
   }
   auto rdr = open_reader();
-  CheckQuery(*MakeRegexp("class", "[0-9]+[a-z]+"), Docs{5, 6}, Costs{2}, rdr);
+  CheckQuery(*MakeRegexp("class", "[0-9]+[a-z]+"), Docs{4, 5}, Costs{2}, rdr);
 }
 
 TEST_P(RegexpFilterTestCase, by_regexp_negation_char_class) {
@@ -446,7 +439,7 @@ TEST_P(RegexpFilterTestCase, by_regexp_negation_char_class) {
   }
   auto rdr = open_reader();
   CheckQuery(*MakeRegexp("class", "[^a-z]+[0-9]+"),
-             Docs{3, 7, 9, 11, 13, 15, 17, 19}, Costs{8}, rdr);
+             Docs{2, 6, 8, 10, 12, 14, 16, 18}, Costs{8}, rdr);
 }
 
 // Dot
@@ -458,7 +451,7 @@ TEST_P(RegexpFilterTestCase, by_regexp_dot_single) {
     add_segment(gen);
   }
   auto rdr = open_reader();
-  CheckQuery(*MakeRegexp("term", "foo.bar"), Docs{14, 20}, Costs{2}, rdr);
+  CheckQuery(*MakeRegexp("term", "foo.bar"), Docs{13, 19}, Costs{2}, rdr);
 }
 
 TEST_P(RegexpFilterTestCase, by_regexp_dot_multiple) {
@@ -468,7 +461,7 @@ TEST_P(RegexpFilterTestCase, by_regexp_dot_multiple) {
     add_segment(gen);
   }
   auto rdr = open_reader();
-  CheckQuery(*MakeRegexp("term", "foo...bar"), Docs{2, 3, 4, 6, 7}, Costs{5},
+  CheckQuery(*MakeRegexp("term", "foo...bar"), Docs{1, 2, 3, 5, 6}, Costs{5},
              rdr);
 }
 
@@ -482,7 +475,7 @@ TEST_P(RegexpFilterTestCase, by_regexp_combined_group_quantifier) {
   }
   auto rdr = open_reader();
   CheckQuery(*MakeRegexp("term", "(foo|fo).*bar"),
-             Docs{1, 2, 3, 4, 5, 6, 7, 8, 14, 15, 16, 20}, Costs{12}, rdr);
+             Docs{0, 1, 2, 3, 4, 5, 6, 7, 13, 14, 15, 19}, Costs{12}, rdr);
 }
 
 TEST_P(RegexpFilterTestCase, by_regexp_combined_optional_star) {
@@ -493,7 +486,7 @@ TEST_P(RegexpFilterTestCase, by_regexp_combined_optional_star) {
   }
   auto rdr = open_reader();
   CheckQuery(*MakeRegexp("term", "foo?.*bar"),
-             Docs{1, 2, 3, 4, 5, 6, 7, 8, 14, 15, 16, 20}, Costs{12}, rdr);
+             Docs{0, 1, 2, 3, 4, 5, 6, 7, 13, 14, 15, 19}, Costs{12}, rdr);
 }
 
 // Edge cases
@@ -527,8 +520,8 @@ TEST_P(RegexpFilterTestCase, by_regexp_exact_match) {
     add_segment(gen);
   }
   auto rdr = open_reader();
-  CheckQuery(*MakeRegexp("term", "foobar"), Docs{1}, Costs{1}, rdr);
-  CheckQuery(*MakeRegexp("term", "foo"), Docs{9}, Costs{1}, rdr);
+  CheckQuery(*MakeRegexp("term", "foobar"), Docs{0}, Costs{1}, rdr);
+  CheckQuery(*MakeRegexp("term", "foo"), Docs{8}, Costs{1}, rdr);
 }
 
 // Scoring
@@ -541,7 +534,7 @@ TEST_P(RegexpFilterTestCase, by_regexp_scoring_custom_sort) {
   }
   auto rdr = open_reader();
   {
-    Docs docs{1, 4, 9, 16, 21, 24, 26, 29, 31, 32};
+    Docs docs{0, 3, 8, 15, 20, 23, 25, 28, 30, 31};
     size_t finish_count = 0;
     uint64_t finish_docs_with_field = 0;
     uint64_t finish_docs_with_term = 0;
@@ -576,13 +569,13 @@ TEST_P(RegexpFilterTestCase, by_regexp_scoring_frequency_sort) {
     std::array<irs::Scorer::ptr, 1> order{
       std::make_unique<tests::sort::FrequencySort>()};
     CheckQuery(*MakeRegexp("prefix", ".*", order.front().get()), order,
-               Docs{31, 32, 1, 4, 9, 16, 21, 24, 26, 29}, rdr);
+               Docs{30, 31, 0, 3, 8, 15, 20, 23, 25, 28}, rdr);
   }
   {
     std::array<irs::Scorer::ptr, 1> order{
       std::make_unique<tests::sort::FrequencySort>()};
     CheckQuery(*MakeRegexp("prefix", "a.*", order.front().get()), order,
-               Docs{31, 32, 1, 4, 16, 21, 26, 29}, rdr);
+               Docs{30, 31, 0, 3, 15, 20, 25, 28}, rdr);
   }
 }
 
@@ -594,7 +587,7 @@ TEST_P(RegexpFilterTestCase, by_regexp_scoring_complex_custom_sort) {
   }
   auto rdr = open_reader();
   {
-    Docs docs{1, 4, 9, 21, 26, 31, 32};
+    Docs docs{0, 3, 8, 20, 25, 30, 31};
     size_t finish_count = 0, field_docs = 0;
     std::array<irs::Scorer::ptr, 1> order{
       std::make_unique<tests::sort::CustomSort>()};
@@ -623,8 +616,7 @@ TEST_P(RegexpFilterTestCase, by_regexp_scoring_complex_frequency_sort) {
   auto rdr = open_reader();
   // ".*c.*" is Complex -> exercises the full parser + scoring pipeline
   {
-    Docs docs{31, 32, 1, 4, 9, 21, 26};
-    Costs costs{docs.size()};
+    Docs docs{30, 31, 0, 3, 8, 20, 25};
     std::array<irs::Scorer::ptr, 1> order{
       std::make_unique<tests::sort::FrequencySort>()};
     CheckQuery(*MakeRegexp("prefix", ".*c.*", order.front().get()), order, docs,
@@ -633,7 +625,6 @@ TEST_P(RegexpFilterTestCase, by_regexp_scoring_complex_frequency_sort) {
 }
 
 TEST_P(RegexpFilterTestCase, by_regexp_scoring_complex_with_boost) {
-  MaxMemoryCounter counter;
   {
     tests::JsonDocGenerator gen(resource("simple_sequential.json"),
                                 &tests::GenericJsonFieldFactory);
@@ -645,12 +636,10 @@ TEST_P(RegexpFilterTestCase, by_regexp_scoring_complex_with_boost) {
     irs::score_t boost = 2.5f;
     auto q = MakeFilter("prefix", ".*c.*");
     q.SetBoost(boost);
-    tests::PreparedFilter prepared{*OptimizedMove(std::move(q)), rdr, nullptr,
-                                   counter};
+    tests::PreparedFilter prepared{*OptimizedMove(std::move(q)), rdr};
     ASSERT_NE(nullptr, prepared.Query(0));
     ASSERT_EQ(boost, prepared.Query(0)->Boost());
   }
-  counter.Reset();
 }
 
 // Match all / match nothing
@@ -664,7 +653,7 @@ TEST_P(RegexpFilterTestCase, by_regexp_match_all) {
   auto rdr = open_reader();
   Docs all;
   for (size_t i = 0; i < 32; ++i) {
-    all.push_back(irs::doc_id_t((irs::doc_limits::min)() + i));
+    all.push_back(i);
   }
   Costs all_costs{all.size()};
   CheckQuery(*MakeRegexp("same", ".*"), all, all_costs, rdr);
@@ -691,27 +680,27 @@ TEST_P(RegexpFilterTestCase, by_regexp_wildcard_equivalent_patterns) {
     add_segment(gen);
   }
   auto rdr = open_reader();
-  CheckQuery(*MakeRegexp("duplicated", "v.z.*"), Docs{2, 3, 8, 14, 17, 19, 24},
+  CheckQuery(*MakeRegexp("duplicated", "v.z.*"), Docs{1, 2, 7, 13, 16, 18, 23},
              Costs{7}, rdr);
-  CheckQuery(*MakeRegexp("duplicated", "v.*c"), Docs{2, 3, 8, 14, 17, 19, 24},
+  CheckQuery(*MakeRegexp("duplicated", "v.*c"), Docs{1, 2, 7, 13, 16, 18, 23},
              Costs{7}, rdr);
-  CheckQuery(*MakeRegexp("duplicated", ".*c"), Docs{2, 3, 8, 14, 17, 19, 24},
+  CheckQuery(*MakeRegexp("duplicated", ".*c"), Docs{1, 2, 7, 13, 16, 18, 23},
              Costs{7}, rdr);
-  CheckQuery(*MakeRegexp("duplicated", ".*.c"), Docs{2, 3, 8, 14, 17, 19, 24},
+  CheckQuery(*MakeRegexp("duplicated", ".*.c"), Docs{1, 2, 7, 13, 16, 18, 23},
              Costs{7}, rdr);
-  CheckQuery(*MakeRegexp("duplicated", "a.*"), Docs{1, 5, 11, 21, 27, 31},
+  CheckQuery(*MakeRegexp("duplicated", "a.*"), Docs{0, 4, 10, 20, 26, 30},
              Costs{6}, rdr);
-  CheckQuery(*MakeRegexp("duplicated", "vcz.*"), Docs{2, 3, 8, 14, 17, 19, 24},
+  CheckQuery(*MakeRegexp("duplicated", "vcz.*"), Docs{1, 2, 7, 13, 16, 18, 23},
              Costs{7}, rdr);
-  CheckQuery(*MakeRegexp("prefix", ".*c.*"), Docs{1, 4, 9, 21, 26, 31, 32},
+  CheckQuery(*MakeRegexp("prefix", ".*c.*"), Docs{0, 3, 8, 20, 25, 30, 31},
              Costs{7}, rdr);
-  CheckQuery(*MakeRegexp("prefix", "abc.*"), Docs{1, 4, 21, 26, 31, 32},
+  CheckQuery(*MakeRegexp("prefix", "abc.*"), Docs{0, 3, 20, 25, 30, 31},
              Costs{6}, rdr);
-  CheckQuery(*MakeRegexp("prefix", "a.*d.*"), Docs{1, 4, 16, 26}, Costs{4},
+  CheckQuery(*MakeRegexp("prefix", "a.*d.*"), Docs{0, 3, 15, 25}, Costs{4},
              rdr);
-  CheckQuery(*MakeRegexp("prefix", "b.*"), Docs{9, 24}, Costs{2}, rdr);
-  CheckQuery(*MakeRegexp("prefix", "bateradsfsfasdf"), Docs{24}, Costs{1}, rdr);
-  CheckQuery(*MakeRegexp("name", "!.*"), Docs{28}, Costs{1}, rdr);
+  CheckQuery(*MakeRegexp("prefix", "b.*"), Docs{8, 23}, Costs{2}, rdr);
+  CheckQuery(*MakeRegexp("prefix", "bateradsfsfasdf"), Docs{23}, Costs{1}, rdr);
+  CheckQuery(*MakeRegexp("name", "!.*"), Docs{27}, Costs{1}, rdr);
 }
 
 // UTF-8
@@ -723,17 +712,17 @@ TEST_P(RegexpFilterTestCase, by_regexp_utf8_execution) {
     add_segment(gen);
   }
   auto rdr = open_reader();
-  CheckQuery(*MakeRegexp("utf8", "\xD0\xBF.*"), Docs{1, 3}, Costs{2}, rdr);
-  CheckQuery(*MakeRegexp("utf8", ".*\xD0\xB9"), Docs{1, 26}, Costs{2}, rdr);
-  CheckQuery(*MakeRegexp("utf8", "\xD0\xB2.*\xD0\xB9"), Docs{26}, Costs{1},
+  CheckQuery(*MakeRegexp("utf8", "\xD0\xBF.*"), Docs{0, 2}, Costs{2}, rdr);
+  CheckQuery(*MakeRegexp("utf8", ".*\xD0\xB9"), Docs{0, 25}, Costs{2}, rdr);
+  CheckQuery(*MakeRegexp("utf8", "\xD0\xB2.*\xD0\xB9"), Docs{25}, Costs{1},
              rdr);
-  CheckQuery(*MakeRegexp("utf8", ".*\xD0\xBB\xD0\xBE\xD1\x82"), Docs{2, 3},
+  CheckQuery(*MakeRegexp("utf8", ".*\xD0\xBB\xD0\xBE\xD1\x82"), Docs{1, 2},
              Costs{2}, rdr);
-  CheckQuery(*MakeRegexp("utf8", "\xD0\xBF.."), Docs{1}, Costs{1}, rdr);
+  CheckQuery(*MakeRegexp("utf8", "\xD0\xBF.."), Docs{0}, Costs{1}, rdr);
   CheckQuery(
     *MakeRegexp("utf8", "\xD0\xBF\xD1\x83\xD0\xB9|\xD0\xB2\xD0\xB8\xD0\xB9"),
-    Docs{1, 26}, Costs{2}, rdr);
-  CheckQuery(*MakeRegexp("utf8", ".*"), Docs{1, 2, 3, 14, 17, 24, 26}, Costs{7},
+    Docs{0, 25}, Costs{2}, rdr);
+  CheckQuery(*MakeRegexp("utf8", ".*"), Docs{0, 1, 2, 13, 16, 23, 25}, Costs{7},
              rdr);
   CheckQuery(*MakeRegexp("utf8", "\xD1\x8F.*"), Docs{}, Costs{0}, rdr);
 }
@@ -747,14 +736,14 @@ TEST_P(RegexpFilterTestCase, by_regexp_cross_validation) {
     add_segment(gen);
   }
   auto rdr = open_reader();
-  CheckQuery(*MakeRegexp("term", "foobar"), Docs{1}, Costs{1}, rdr);
-  CheckQuery(MakeFilter<irs::ByTerm>("term", "foobar"), Docs{1}, Costs{1}, rdr);
-  Docs prefix_expected{1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 13, 14, 16, 18, 20};
+  CheckQuery(*MakeRegexp("term", "foobar"), Docs{0}, Costs{1}, rdr);
+  CheckQuery(MakeFilter<irs::ByTerm>("term", "foobar"), Docs{0}, Costs{1}, rdr);
+  Docs prefix_expected{0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 12, 13, 15, 17, 19};
   CheckQuery(*MakeRegexp("term", "foo.*"), prefix_expected, Costs{15}, rdr);
   CheckQuery(MakeFilter<irs::ByPrefix>("term", "foo"), prefix_expected,
              Costs{15}, rdr);
   Docs all_expected;
-  for (irs::doc_id_t i = 1; i <= 20; ++i) {
+  for (irs::doc_id_t i = 0; i < 20; ++i) {
     all_expected.push_back(i);
   }
   CheckQuery(*MakeRegexp("term", ".*"), all_expected, Costs{20}, rdr);
@@ -780,15 +769,12 @@ TEST_P(RegexpFilterTestCase, by_regexp_invalid_pattern_execution) {
 // Filter reuse
 
 TEST_P(RegexpFilterTestCase, by_regexp_filter_reuse) {
-  MaxMemoryCounter counter;
   auto q = OptimizedMove(MakeFilter("same", ".*"));
   {
-    tests::PreparedFilter prepared{*q, irs::SubReader::empty(), nullptr,
-                                   counter};
+    tests::PreparedFilter prepared{*q, irs::SegmentView::Empty()};
     ASSERT_NE(nullptr, prepared.Query(0));
     ASSERT_EQ(irs::kNoBoost, prepared.Query(0)->Boost());
   }
-  counter.Reset();
   {
     tests::JsonDocGenerator gen(resource("simple_sequential.json"),
                                 &tests::GenericJsonFieldFactory);
@@ -798,7 +784,7 @@ TEST_P(RegexpFilterTestCase, by_regexp_filter_reuse) {
   {
     Docs all;
     for (size_t i = 0; i < 32; ++i) {
-      all.push_back(irs::doc_id_t((irs::doc_limits::min)() + i));
+      all.push_back(i);
     }
     CheckQuery(*q, all, Costs{32}, rdr);
   }
@@ -813,7 +799,7 @@ TEST_P(RegexpFilterTestCase, by_regexp_anchoring) {
     add_segment(gen);
   }
   auto rdr = open_reader();
-  CheckQuery(*MakeRegexp("term", "^foobar$"), Docs{1}, Costs{1}, rdr);
+  CheckQuery(*MakeRegexp("term", "^foobar$"), Docs{0}, Costs{1}, rdr);
   {
     auto q = MakeFilter("term", "^foo");
     tests::PreparedFilter prepared{*OptimizedMove(std::move(q)), rdr};
@@ -842,8 +828,8 @@ TEST_P(RegexpFilterTestCase, by_regexp_case_sensitivity) {
   auto rdr = open_reader();
   CheckQuery(*MakeRegexp("class", "[a-z]+"), Docs{}, Costs{0}, rdr);
   CheckQuery(*MakeRegexp("class", "[A-Z]+"), Docs{}, Costs{0}, rdr);
-  CheckQuery(*MakeRegexp("class", "abc123"), Docs{1}, Costs{1}, rdr);
-  CheckQuery(*MakeRegexp("class", "ABC123"), Docs{3}, Costs{1}, rdr);
+  CheckQuery(*MakeRegexp("class", "abc123"), Docs{0}, Costs{1}, rdr);
+  CheckQuery(*MakeRegexp("class", "ABC123"), Docs{2}, Costs{1}, rdr);
 }
 
 // Greedy quantifiers
@@ -855,10 +841,10 @@ TEST_P(RegexpFilterTestCase, by_regexp_greedy_quantifiers) {
     add_segment(gen);
   }
   auto rdr = open_reader();
-  CheckQuery(*MakeRegexp("term", ".*bar.*bar.*"), Docs{4, 5}, Costs{2}, rdr);
+  CheckQuery(*MakeRegexp("term", ".*bar.*bar.*"), Docs{3, 4}, Costs{2}, rdr);
   CheckQuery(
     *MakeRegexp("term", ".*oo.*"),
-    Docs{1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 13, 14, 16, 17, 18, 19, 20},
+    Docs{0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 13, 15, 16, 17, 18, 19},
     Costs{18}, rdr);
 }
 
@@ -906,17 +892,17 @@ TEST_P(RegexpFilterTestCase, by_regexp_metacharacters_in_data) {
     add_segment(gen);
   }
   auto rdr = open_reader();
-  CheckQuery(*MakeRegexp("meta", "a\\.b"), Docs{1}, Costs{1}, rdr);
-  CheckQuery(*MakeRegexp("meta", "a.b"), Docs{1, 2, 4, 5, 7, 8, 10, 11},
+  CheckQuery(*MakeRegexp("meta", "a\\.b"), Docs{0}, Costs{1}, rdr);
+  CheckQuery(*MakeRegexp("meta", "a.b"), Docs{0, 1, 3, 4, 6, 7, 9, 10},
              Costs{8}, rdr);
-  CheckQuery(*MakeRegexp("meta", "a\\*b"), Docs{2}, Costs{1}, rdr);
-  CheckQuery(*MakeRegexp("meta", "\\(foo\\)"), Docs{3}, Costs{1}, rdr);
-  CheckQuery(*MakeRegexp("meta", "a\\+b"), Docs{4}, Costs{1}, rdr);
-  CheckQuery(*MakeRegexp("meta", "a\\?b"), Docs{5}, Costs{1}, rdr);
-  CheckQuery(*MakeRegexp("meta", "\\[x\\]"), Docs{6}, Costs{1}, rdr);
-  CheckQuery(*MakeRegexp("meta", "a\\|b"), Docs{7}, Costs{1}, rdr);
-  CheckQuery(*MakeRegexp("meta", "a\\\\b"), Docs{8}, Costs{1}, rdr);
-  CheckQuery(*MakeRegexp("meta", "a..b"), Docs{12}, Costs{1}, rdr);
+  CheckQuery(*MakeRegexp("meta", "a\\*b"), Docs{1}, Costs{1}, rdr);
+  CheckQuery(*MakeRegexp("meta", "\\(foo\\)"), Docs{2}, Costs{1}, rdr);
+  CheckQuery(*MakeRegexp("meta", "a\\+b"), Docs{3}, Costs{1}, rdr);
+  CheckQuery(*MakeRegexp("meta", "a\\?b"), Docs{4}, Costs{1}, rdr);
+  CheckQuery(*MakeRegexp("meta", "\\[x\\]"), Docs{5}, Costs{1}, rdr);
+  CheckQuery(*MakeRegexp("meta", "a\\|b"), Docs{6}, Costs{1}, rdr);
+  CheckQuery(*MakeRegexp("meta", "a\\\\b"), Docs{7}, Costs{1}, rdr);
+  CheckQuery(*MakeRegexp("meta", "a..b"), Docs{11}, Costs{1}, rdr);
 }
 
 // Whitespace
@@ -933,7 +919,7 @@ TEST_P(RegexpFilterTestCase, by_regexp_whitespace_in_terms) {
     tests::PreparedFilter prepared{*OptimizedMove(std::move(q)), rdr};
     ASSERT_NE(nullptr, prepared.Query(0));
   }
-  CheckQuery(*MakeRegexp("ws", "a b"), Docs{3}, Costs{1}, rdr);
+  CheckQuery(*MakeRegexp("ws", "a b"), Docs{2}, Costs{1}, rdr);
 }
 
 // Long terms
@@ -945,13 +931,13 @@ TEST_P(RegexpFilterTestCase, by_regexp_long_terms) {
     add_segment(gen);
   }
   auto rdr = open_reader();
-  CheckQuery(*MakeRegexp("long", ".*"), Docs{1, 2, 3, 4, 5, 6, 7, 8, 9, 10},
+  CheckQuery(*MakeRegexp("long", ".*"), Docs{0, 1, 2, 3, 4, 5, 6, 7, 8, 9},
              Costs{10}, rdr);
   {
     std::string p(1000, 'a');
-    CheckQuery(*MakeRegexp("long", p), Docs{1}, Costs{1}, rdr);
+    CheckQuery(*MakeRegexp("long", p), Docs{0}, Costs{1}, rdr);
   }
-  CheckQuery(*MakeRegexp("long", "a.*"), Docs{1, 7, 10}, Costs{3}, rdr);
+  CheckQuery(*MakeRegexp("long", "a.*"), Docs{0, 6, 9}, Costs{3}, rdr);
 }
 
 // Boolean queries
@@ -969,13 +955,13 @@ TEST_P(RegexpFilterTestCase, by_regexp_boolean_queries) {
     d.Add(MakeRegexpPtr(kAltId, "dog"), irs::Occur::Should);
     d.SetMinShouldMatch(1);
     CheckQuery(*OptimizedMove(std::move(d)),
-               Docs{1, 2, 4, 6, 8, 10, 11, 14, 15, 17, 18, 20}, rdr);
+               Docs{0, 1, 3, 5, 7, 9, 10, 13, 14, 16, 17, 19}, rdr);
   }
   {
     irs::BooleanFilter c;
     c.Add(MakeRegexpPtr(kTermId, "foo.*"), irs::Occur::Must);
     c.Add(MakeRegexpPtr(kAltId, "cat"), irs::Occur::Must);
-    CheckQuery(*OptimizedMove(std::move(c)), Docs{1, 4, 8, 14, 20}, rdr);
+    CheckQuery(*OptimizedMove(std::move(c)), Docs{0, 3, 7, 13, 19}, rdr);
   }
   {
     irs::BooleanFilter d;
@@ -985,7 +971,7 @@ TEST_P(RegexpFilterTestCase, by_regexp_boolean_queries) {
                             std::string_view("bar"))}},
           irs::Occur::Should);
     d.SetMinShouldMatch(1);
-    CheckQuery(*OptimizedMove(std::move(d)), Docs{1, 10}, rdr);
+    CheckQuery(*OptimizedMove(std::move(d)), Docs{0, 9}, rdr);
   }
 }
 
@@ -1001,20 +987,20 @@ TEST_P(RegexpFilterTestCase, by_regexp_determinism) {
   auto q = OptimizedMove(MakeFilter("term", "foo.*bar"));
   Docs run1, run2;
   {
-    tests::PreparedFilter p{*q, rdr, nullptr, irs::IResourceManager::gNoop};
+    tests::PreparedFilter p{*q, rdr};
     for (size_t i = 0; [[maybe_unused]] auto& s : rdr) {
       auto d = p.Execute(i);
-      while (d->Next() != irs::doc_limits::eof()) {
+      while (!irs::doc_limits::eof(d->Next())) {
         run1.push_back(d->Value());
       }
       ++i;
     }
   }
   {
-    tests::PreparedFilter p{*q, rdr, nullptr, irs::IResourceManager::gNoop};
+    tests::PreparedFilter p{*q, rdr};
     for (size_t i = 0; [[maybe_unused]] auto& s : rdr) {
       auto d = p.Execute(i);
-      while (d->Next() != irs::doc_limits::eof()) {
+      while (!irs::doc_limits::eof(d->Next())) {
         run2.push_back(d->Value());
       }
       ++i;
@@ -1031,19 +1017,19 @@ TEST_P(RegexpFilterTestCase, by_regexp_two_segments) {
   {
     tests::JsonDocGenerator gen(resource("simple_sequential.json"),
                                 &tests::GenericJsonFieldFactory);
-    add_segment(*writer, gen);
+    add_segment(writer, gen);
   }
   {
     tests::JsonDocGenerator gen(resource("regexp_test_data.json"),
                                 &tests::GenericJsonFieldFactory);
-    add_segment(*writer, gen);
+    add_segment(writer, gen);
   }
   auto rdr = open_reader();
   ASSERT_EQ(2, rdr.size());
   {
     Docs all;
     for (size_t i = 0; i < 32; ++i) {
-      all.push_back(irs::doc_id_t((irs::doc_limits::min)() + i));
+      all.push_back(i);
     }
     CheckQuery(*MakeRegexp("same", ".*"), all, rdr);
   }
@@ -1057,34 +1043,34 @@ TEST_P(RegexpFilterTestCase, by_regexp_compaction) {
   {
     tests::JsonDocGenerator gen(resource("simple_sequential.json"),
                                 &tests::GenericJsonFieldFactory);
-    add_segment(*writer, gen);
+    add_segment(writer, gen);
   }
   {
     tests::JsonDocGenerator gen(resource("regexp_test_data.json"),
                                 &tests::GenericJsonFieldFactory);
-    add_segment(*writer, gen);
+    add_segment(writer, gen);
   }
   {
     auto rdr = open_reader();
     ASSERT_EQ(2, rdr.size());
     Docs all;
     for (size_t i = 0; i < 32; ++i) {
-      all.push_back(irs::doc_id_t((irs::doc_limits::min)() + i));
+      all.push_back(i);
     }
     CheckQuery(*MakeRegexp("same", ".*"), all, rdr);
   }
-  ASSERT_TRUE(writer->Compact(
-    irs::index_utils::MakePolicy(irs::index_utils::CompactionCount())));
-  writer->RefreshCommit();
+  dir().Merge(
+    irs::index_utils::MakePolicy(irs::index_utils::CompactionCount()));
+  dir().Commit(writer);
   {
     auto rdr = open_reader();
     ASSERT_EQ(1, rdr.size());
     Docs result;
     auto q = OptimizedMove(MakeFilter("same", ".*"));
-    tests::PreparedFilter p{*q, rdr, nullptr, irs::IResourceManager::gNoop};
+    tests::PreparedFilter p{*q, rdr};
     for (size_t i = 0; [[maybe_unused]] auto& s : rdr) {
       auto d = p.Execute(i);
-      while (d->Next() != irs::doc_limits::eof()) {
+      while (!irs::doc_limits::eof(d->Next())) {
         result.push_back(d->Value());
       }
       ++i;
@@ -1103,7 +1089,7 @@ TEST_P(RegexpFilterTestCase, by_regexp_concurrent_readers) {
   }
   auto rdr1 = open_reader();
   auto rdr2 = open_reader();
-  Docs expected{1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 13, 14, 16, 18, 20};
+  Docs expected{0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 12, 13, 15, 17, 19};
   CheckQuery(*MakeRegexp("term", "foo.*"), expected, Costs{15}, rdr1);
   CheckQuery(*MakeRegexp("term", "foo.*"), expected, Costs{15}, rdr2);
 }
@@ -1118,7 +1104,7 @@ TEST_P(RegexpFilterTestCase, by_regexp_visit_literal) {
   }
   auto index = open_reader();
   auto& segment = index[0];
-  const auto* reader = segment.field(kPrefixId);
+  const auto* reader = segment.Field(kPrefixId);
   ASSERT_NE(nullptr, reader);
   {
     auto term = irs::ViewCast<irs::byte_type>(std::string_view("abc"));
@@ -1140,7 +1126,7 @@ TEST_P(RegexpFilterTestCase, by_regexp_visit_prefix) {
   }
   auto index = open_reader();
   auto& segment = index[0];
-  const auto* reader = segment.field(kPrefixId);
+  const auto* reader = segment.Field(kPrefixId);
   {
     auto p = irs::ViewCast<irs::byte_type>(std::string_view("ab.*"));
     tests::EmptyFilterVisitor v;
@@ -1160,7 +1146,7 @@ TEST_P(RegexpFilterTestCase, by_regexp_visit_wildcard_like) {
   }
   auto index = open_reader();
   auto& segment = index[0];
-  const auto* reader = segment.field(kPrefixId);
+  const auto* reader = segment.Field(kPrefixId);
   {
     auto p = irs::ViewCast<irs::byte_type>(std::string_view("a.c.*"));
     tests::EmptyFilterVisitor v;
@@ -1190,9 +1176,9 @@ TEST_P(RegexpFilterTestCase, by_regexp_counted_quantifiers) {
     add_segment(gen);
   }
   auto rdr = open_reader();
-  CheckQuery(*MakeRegexp("term", "fo{2}bar"), Docs{1}, Costs{1}, rdr);
-  CheckQuery(*MakeRegexp("term", "fo{1,3}bar"), Docs{1, 15}, Costs{2}, rdr);
-  CheckQuery(*MakeRegexp("term", "fo{2,}bar"), Docs{1, 16}, Costs{2}, rdr);
+  CheckQuery(*MakeRegexp("term", "fo{2}bar"), Docs{0}, Costs{1}, rdr);
+  CheckQuery(*MakeRegexp("term", "fo{1,3}bar"), Docs{0, 14}, Costs{2}, rdr);
+  CheckQuery(*MakeRegexp("term", "fo{2,}bar"), Docs{0, 15}, Costs{2}, rdr);
   {
     auto q = MakeFilter("term", ".{6}");
     tests::PreparedFilter prepared{*OptimizedMove(std::move(q)), rdr};
@@ -1237,7 +1223,7 @@ TEST_P(RegexpFilterTestCase, by_regexp_perl_classes) {
   }
   {
     Docs docs;
-    for (irs::doc_id_t i = 1; i <= 20; ++i) {
+    for (irs::doc_id_t i = 0; i < 20; ++i) {
       docs.push_back(i);
     }
     CheckQuery(*MakeRegexp("class", "\\w+"), docs, Costs{20}, rdr);
@@ -1259,7 +1245,7 @@ TEST_P(RegexpFilterTestCase, by_regexp_perl_classes) {
   }
   {
     Docs docs;
-    for (irs::doc_id_t i = 1; i <= 20; ++i) {
+    for (irs::doc_id_t i = 0; i < 20; ++i) {
       docs.push_back(i);
     }
     CheckQuery(*MakeRegexp("class", "\\S+"), docs, Costs{20}, rdr);
@@ -1275,7 +1261,7 @@ TEST_P(RegexpFilterTestCase, by_regexp_word_boundary) {
     add_segment(gen);
   }
   auto rdr = open_reader();
-  CheckQuery(*MakeRegexp("term", "\\bfoo\\b"), Docs{9}, Costs{1}, rdr);
+  CheckQuery(*MakeRegexp("term", "\\bfoo\\b"), Docs{8}, Costs{1}, rdr);
   {
     auto q = MakeFilter("term", "\\Bfoo");
     tests::PreparedFilter prepared{*OptimizedMove(std::move(q)), rdr};
@@ -1334,9 +1320,9 @@ TEST_P(RegexpFilterTestCase, by_regexp_literal_quoting) {
     add_segment(gen);
   }
   auto rdr = open_reader();
-  CheckQuery(*MakeRegexp("meta", "\\Q(foo)\\E"), Docs{3}, Costs{1}, rdr);
-  CheckQuery(*MakeRegexp("meta", "\\Qa.b\\E"), Docs{1}, Costs{1}, rdr);
-  CheckQuery(*MakeRegexp("meta", "\\Qa*b\\E"), Docs{2}, Costs{1}, rdr);
+  CheckQuery(*MakeRegexp("meta", "\\Q(foo)\\E"), Docs{2}, Costs{1}, rdr);
+  CheckQuery(*MakeRegexp("meta", "\\Qa.b\\E"), Docs{0}, Costs{1}, rdr);
+  CheckQuery(*MakeRegexp("meta", "\\Qa*b\\E"), Docs{1}, Costs{1}, rdr);
 }
 
 // Perl-extension: named captures (?P<n>...)
@@ -1348,9 +1334,9 @@ TEST_P(RegexpFilterTestCase, by_regexp_named_captures) {
     add_segment(gen);
   }
   auto rdr = open_reader();
-  CheckQuery(*MakeRegexp("term", "(?P<prefix>foo)bar"), Docs{1}, Costs{1}, rdr);
+  CheckQuery(*MakeRegexp("term", "(?P<prefix>foo)bar"), Docs{0}, Costs{1}, rdr);
   CheckQuery(*MakeRegexp("term", "(?P<a>foo|fo).*bar"),
-             Docs{1, 2, 3, 4, 5, 6, 7, 8, 14, 15, 16, 20}, Costs{12}, rdr);
+             Docs{0, 1, 2, 3, 4, 5, 6, 7, 13, 14, 15, 19}, Costs{12}, rdr);
 }
 
 // Perl-extension: empty alternation branch
@@ -1362,7 +1348,7 @@ TEST_P(RegexpFilterTestCase, by_regexp_empty_alternation_branch) {
     add_segment(gen);
   }
   auto rdr = open_reader();
-  CheckQuery(*MakeRegexp("term", "(|foo)bar"), Docs{1, 10}, Costs{2}, rdr);
+  CheckQuery(*MakeRegexp("term", "(|foo)bar"), Docs{0, 9}, Costs{2}, rdr);
   {
     auto q = MakeFilter("term", "a|");
     tests::PreparedFilter prepared{*OptimizedMove(std::move(q)), rdr};
@@ -1525,7 +1511,7 @@ TEST_P(RegexpFilterTestCase,
   }
   auto rdr = open_reader();
   Docs expected;
-  for (irs::doc_id_t i = 1; i <= 20; ++i) {
+  for (irs::doc_id_t i = 0; i < 20; ++i) {
     expected.push_back(i);
   }
   CheckQuery(*MakeRegexp("class", "\\w+"), expected, Costs{20}, rdr);
@@ -1562,11 +1548,10 @@ TEST_P(RegexpFilterTestCase, by_regexp_syntax_posix_accepts_posix_class) {
 
   auto collect = [&](const irs::Filter& q) {
     Docs out;
-    tests::PreparedFilter prepared{q, rdr, nullptr,
-                                   irs::IResourceManager::gNoop};
+    tests::PreparedFilter prepared{q, rdr};
     for (size_t i = 0; [[maybe_unused]] auto& s : rdr) {
       auto d = prepared.Execute(i);
-      while (d->Next() != irs::doc_limits::eof()) {
+      while (!irs::doc_limits::eof(d->Next())) {
         out.push_back(d->Value());
       }
       ++i;
@@ -1602,11 +1587,10 @@ TEST_P(RegexpFilterTestCase, by_regexp_syntax_fast_paths_are_agnostic) {
                  irs::RegexpSyntax syntax) {
     auto q = OptimizedMove(MakeFilter(field, pattern, syntax));
     Docs out;
-    tests::PreparedFilter prepared{*q, rdr, nullptr,
-                                   irs::IResourceManager::gNoop};
+    tests::PreparedFilter prepared{*q, rdr};
     for (size_t i = 0; [[maybe_unused]] auto& s : rdr) {
       auto d = prepared.Execute(i);
-      while (d->Next() != irs::doc_limits::eof()) {
+      while (!irs::doc_limits::eof(d->Next())) {
         out.push_back(d->Value());
       }
       ++i;
@@ -1659,7 +1643,7 @@ TEST_P(RegexpFilterTestCase, by_regexp_visit_with_syntax) {
   }
   auto index = open_reader();
   auto& segment = index[0];
-  const auto* reader = segment.field(kPrefixId);
+  const auto* reader = segment.Field(kPrefixId);
   ASSERT_NE(nullptr, reader);
 
   auto p = irs::ViewCast<irs::byte_type>(std::string_view("\\d+"));
@@ -1674,7 +1658,7 @@ TEST_P(RegexpFilterTestCase, by_regexp_visit_with_syntax) {
                irs::SqlException);
 }
 
-static constexpr auto kTestDirs = tests::GetDirectories<tests::kTypesDefault>();
+static constexpr auto kTestDirs = tests::kDirParams;
 
 INSTANTIATE_TEST_SUITE_P(regexp_filter_test, RegexpFilterTestCase,
                          ::testing::Combine(::testing::ValuesIn(kTestDirs)),

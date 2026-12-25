@@ -1,0 +1,48 @@
+show-column-names false
+control comparemode duckdb
+
+# description: A checkpoint failure on the default database is instance-wide, even with another database attached
+
+foreach abort_mode before_header before_header_non_fatal
+
+statement ok
+CREATE TABLE t(i INTEGER);
+
+statement ok
+INSERT INTO t VALUES (1);
+
+statement ok
+CHECKPOINT;
+
+statement ok
+CREATE DATABASE sib;
+
+statement ok
+CREATE TABLE sib.t(i INTEGER);
+
+statement ok
+INSERT INTO sib.t VALUES (100);
+
+statement ok
+INSERT INTO t VALUES (2);
+
+# the import dropped DuckDB's debug_checkpoint_abort, so the checkpoint succeeds
+statement ok
+CHECKPOINT;
+
+# as above, so the databases stay valid
+statement ok
+SELECT 42;
+
+# as above
+statement ok
+SELECT COUNT(*) FROM sib.t;
+
+# the import dropped DuckDB's load of a new database for each iteration, so the next one creates t and sib again
+statement ok
+DROP TABLE t;
+
+statement ok
+DROP DATABASE sib;
+
+endloop

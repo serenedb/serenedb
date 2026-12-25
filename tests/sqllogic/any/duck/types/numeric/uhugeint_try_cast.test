@@ -1,0 +1,179 @@
+show-column-names false
+
+# description: Unsigned Hugeint try cast
+
+# integer casts
+statement ok
+CREATE TABLE uhugeints AS SELECT i::UHUGEINT i FROM (VALUES (0::UHUGEINT), (1::UHUGEINT), ('340282366920938463463374607431768211455'::UHUGEINT)) tbl(i)
+
+# -> signed
+statement error
+SELECT i::TINYINT FROM uhugeints
+
+statement error
+SELECT i::SMALLINT FROM uhugeints
+
+statement error
+SELECT i::INTEGER FROM uhugeints
+
+statement error
+SELECT i::BIGINT FROM uhugeints
+
+query
+SELECT TRY_CAST(i AS TINYINT) FROM uhugeints ORDER BY i
+----
+0
+1
+NULL
+
+query
+SELECT TRY_CAST(i AS SMALLINT) FROM uhugeints ORDER BY i
+----
+0
+1
+NULL
+
+query
+SELECT TRY_CAST(i AS INTEGER) FROM uhugeints ORDER BY i
+----
+0
+1
+NULL
+
+query
+SELECT TRY_CAST(i AS BIGINT) FROM uhugeints ORDER BY i
+----
+0
+1
+NULL
+
+# -> unsigned
+statement error
+SELECT i::UTINYINT FROM uhugeints ORDER BY i
+
+query
+SELECT TRY_CAST(i AS UTINYINT) FROM uhugeints ORDER BY i
+----
+0
+1
+NULL
+
+statement error
+SELECT i::USMALLINT FROM uhugeints ORDER BY i
+
+query
+SELECT TRY_CAST(i AS USMALLINT) FROM uhugeints ORDER BY i
+----
+0
+1
+NULL
+
+statement error
+SELECT i::UINTEGER FROM uhugeints ORDER BY i
+
+query
+SELECT TRY_CAST(i AS UINTEGER) FROM uhugeints ORDER BY i
+----
+0
+1
+NULL
+
+statement error
+SELECT i::UBIGINT FROM uhugeints ORDER BY i
+
+query
+SELECT TRY_CAST(i AS UBIGINT) FROM uhugeints ORDER BY i
+----
+0
+1
+NULL
+
+# -> float
+query
+SELECT i::FLOAT FROM uhugeints ORDER BY i
+----
+0
+1
+Infinity
+
+query
+SELECT i::DOUBLE FROM uhugeints ORDER BY i
+----
+0
+1
+3.402823669209385e+38
+
+# -> bool
+query
+SELECT i::BOOL FROM uhugeints ORDER BY i
+----
+f
+t
+t
+
+# -> varchar
+query
+SELECT i::VARCHAR FROM uhugeints ORDER BY i
+----
+0
+1
+340282366920938463463374607431768211455
+
+# from string casts
+statement ok
+CREATE TABLE strings AS SELECT * FROM (VALUES ('   '), ('blablabla'), ('-1000000000000000000000000000000000000000'), ('0'), ('1'), ('340282366920938463463374607431768211455'), ('1000000000000000000000000000000000000000')) tbl(s)
+
+statement error
+SELECT s::UHUGEINT FROM strings
+
+query rowsort
+SELECT TRY_CAST(s AS UHUGEINT) FROM strings
+----
+0
+1
+340282366920938463463374607431768211455
+NULL
+NULL
+NULL
+NULL
+
+# -> decimal casts
+statement error
+SELECT i::DECIMAL(3,0)::UHUGEINT FROM uhugeints ORDER BY i
+
+statement error
+SELECT i::DECIMAL(9,0)::UHUGEINT FROM uhugeints ORDER BY i
+
+statement error
+SELECT i::DECIMAL(18,0)::UHUGEINT FROM uhugeints ORDER BY i
+
+statement error
+SELECT i::DECIMAL(38,0)::UHUGEINT FROM uhugeints ORDER BY i
+
+query
+SELECT TRY_CAST(i AS DECIMAL(3,0))::UHUGEINT FROM uhugeints ORDER BY i
+----
+0
+1
+NULL
+
+query
+SELECT TRY_CAST(i AS DECIMAL(9,0))::UHUGEINT FROM uhugeints ORDER BY i
+----
+0
+1
+NULL
+
+query
+SELECT TRY_CAST(i AS DECIMAL(18,0))::UHUGEINT FROM uhugeints ORDER BY i
+----
+0
+1
+NULL
+
+query
+SELECT TRY_CAST(i AS DECIMAL(38,0))::UHUGEINT FROM uhugeints ORDER BY i
+----
+0
+1
+NULL

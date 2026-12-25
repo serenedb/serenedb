@@ -1,0 +1,84 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Round trip of TIME_NS data
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+# Insertion
+statement ok
+CREATE TABLE times(tns TIME_NS)
+
+statement ok
+INSERT INTO times VALUES 
+	('00:00:00'), 
+	('00:01:20'), 
+	('10:21:00.0'), 
+	('10:21:00.1'), 
+	('10:21:00.9'), 
+	('16:04:22.01'), 
+	('16:04:22.12'), 
+	('16:04:22.97'), 
+	('20:08:10.001'), 
+	('20:08:10.123'), 
+	('20:08:10.998'), 
+	('03:45:47.0001'), 
+	('03:45:47.1234'), 
+	('03:45:47.9999'), 
+	('02:27:19.00001'), 
+	('02:27:19.12345'), 
+	('02:27:19.99899'), 
+	('09:01:54.000001'), 
+	('09:01:54.123456'), 
+	('09:01:54.999978'), 
+	('23:35:57.0000001'), 
+	('23:35:57.1234567'), 
+	('23:35:57.9999999'), 
+	('13:00:00.00000001'), 
+	('13:00:00.12345678'), 
+	('13:00:00.99999989'), 
+	('23:59:59.000000001'), 
+	('23:59:59.123456789'), 
+	('23:59:59.999999999'), 
+	('24:00:00.000000000'), 
+	(NULL)
+
+statement ok
+copy times to '${__TEST_DIR__}/time_ns.parquet' (PARQUET_VERSION V2);
+
+# Combine TIME(MICROS) and TIME(NANOS) files without losing precision
+statement ok
+COPY (SELECT '12:34:56.123456'::TIME AS t)
+TO '${__TEST_DIR__}/time_micro.parquet' (FORMAT PARQUET);
+
+statement ok
+COPY (SELECT '12:34:56.123456789'::TIME_NS AS t)
+TO '${__TEST_DIR__}/time_nano.parquet' (FORMAT PARQUET);
+
+# Row-group pruning via TIME_NS min/max statistics.
+statement ok
+COPY (SELECT (TIME '00:00:00' + INTERVAL (i) SECOND)::TIME_NS AS t FROM range(6144) tbl(i))
+TO '${__TEST_DIR__}/time_ns_pruning.parquet' (FORMAT PARQUET, ROW_GROUP_SIZE 2048);
+
+# Row group max values are 00:34:07, 01:08:15, 01:42:23 -- only the last can satisfy the predicate.
+query
+SELECT count(*) FROM '${__TEST_DIR__}/time_ns_pruning.parquet' WHERE t >= TIME_NS '01:30:00';
+----
+744
+
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN ANALYZE SELECT count(*) FROM '${__TEST_DIR__}/time_ns_pruning.parquet' WHERE t > TIME_NS '23:59:59.999999999';
+----
+analyzed_plan	<REGEX>:.*EMPTY_RESULT.*
+
+query
+SELECT count(*) FROM '${__TEST_DIR__}/time_ns_pruning.parquet' WHERE t > TIME_NS '23:59:59.999999999';
+----
+0

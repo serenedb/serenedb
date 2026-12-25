@@ -1,0 +1,21 @@
+# description: Issue 4753: Exists and ANY correlated subquery produce incorrect result
+
+statement ok
+CREATE TABLE t (x INT);
+
+statement ok
+INSERT INTO t VALUES (1), (2);
+
+query rowsort
+SELECT NULL = ANY(SELECT sum(x) FROM t t2 WHERE t1.x > 2) FROM t t1;
+----
+?column?
+NULL
+NULL
+
+query rowsort
+SELECT EXISTS(SELECT sum(x) FROM t t2 WHERE t1.x > 2) FROM t t1;
+----
+exists
+t
+t

@@ -149,7 +149,8 @@ db error: ERROR: Column 'arr_j' uses a geo analyzer; must be JSON (GeoJSON) or G
 statement error
 CREATE INDEX g21_gp_expr_g_crs84 ON g21_t USING inverted(pk, (g_crs84) geopoint_dict);
 ----
-db error: ERROR: Column 'g_crs84' is GEOMETRY but the analyzer is geopoint; geopoint's latitude/longitude paths are JSON-only -- use a geojson analyzer for GEOMETRY columns
+db error: ERROR: Column 'g_crs84': encode_geopoint: takes JSON text, not GEOMETRY('OGC:CRS84')
+HINT: Use encode_geojson for GEOMETRY values.
 
 
 # (n) Expression-source scalar VARCHAR: geo-tokenizer rejection.

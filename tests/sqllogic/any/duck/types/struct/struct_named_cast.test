@@ -1,0 +1,31 @@
+show-column-names false
+
+# description: Test struct named casts
+
+query
+SELECT {'a': 42, 'b': 84}::STRUCT(b INT, a INT)
+----
+(84,42)
+
+# nested
+query
+SELECT {'a': ['1', '2', '3'], 'b': 84}::STRUCT(b INT, a INT[])
+----
+(84,"{1,2,3}")
+
+# case insensitivity
+query
+SELECT {'a': ['1', '2', '3'], 'b': 84}::STRUCT(b INT, A INT[])
+----
+(84,"{1,2,3}")
+
+query
+SELECT {'a': ['1', '2', '3'], 'b': 84}::STRUCT(b INT, c INT[])
+----
+(84,)
+
+# unnamed struct cast
+query
+SELECT ROW(42, 84)::STRUCT(a INT, b INT)
+----
+(42,84)

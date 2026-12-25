@@ -1,0 +1,32 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Test the duckdb_available_metrics() table function
+
+# Verify the function exists and returns the expected columns.
+query
+SELECT metric_name, metric_type, description, unit
+FROM sdb_available_metrics()
+WHERE metric_name = 'query.cpu_time';
+----
+query.cpu_time	double	CPU time spent on the query	seconds
+
+query
+SELECT count(*) FROM sdb_available_metrics() WHERE metric_name = 'optimizer.' OR metric_name = '';
+----
+0
+
+query
+SELECT metric_name FROM sdb_available_metrics()
+WHERE metric_name IN ('optimizer.expression_rewriter', 'optimizer.materialized_cte', 'optimizer.search_call_rewrite', 'optimizer.clickhouse_pushdown')
+ORDER BY metric_name;
+----
+optimizer.clickhouse_pushdown
+optimizer.expression_rewriter
+optimizer.materialized_cte
+optimizer.search_call_rewrite
+
+query
+SELECT name FROM sdb_optimizers() WHERE concat('optimizer.', name) NOT IN (SELECT metric_name FROM sdb_available_metrics());
+----
+window_rewriter

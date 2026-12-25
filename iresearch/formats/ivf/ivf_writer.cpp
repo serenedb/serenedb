@@ -20,31 +20,31 @@
 
 #include "iresearch/formats/ivf/ivf_writer.hpp"
 
+#include <absl/random/internal/pcg_engine.h>
 #include <absl/random/random.h>
 
 #include <algorithm>
 #include <cstring>
-#include <duckdb/common/types/vector.hpp>
-#include <duckdb/common/vector/array_vector.hpp>
-#include <pcg_random.hpp>
+#include <iresearch/common/serializer/write_stream.hpp>
+#include <iresearch/common/types/vector.hpp>
+#include <iresearch/common/vector/array_vector.hpp>
 #include <span>
 #include <utility>
-#include <yaclib/async/make.hpp>
 
 #include "iresearch/analysis/token_attributes.hpp"
 #include "iresearch/formats/column/col_writer.hpp"
 #include "iresearch/formats/column/column_reader.hpp"
 #include "iresearch/formats/column/internal/gather_arms.hpp"
 #include "iresearch/formats/column/read_context.hpp"
-#include "iresearch/formats/index/idx_writer.hpp"
+#include "iresearch/formats/index/index_writer.hpp"
 #include "iresearch/formats/ivf/centroids.hpp"
 #include "iresearch/formats/ivf/clustering.hpp"
 #include "iresearch/formats/ivf/ivf_reader.hpp"
 #include "iresearch/formats/ivf/quantizer.hpp"
+#include "iresearch/index/column_extract.hpp"
 #include "iresearch/index/index_features.hpp"
-#include "iresearch/store/data_output.hpp"
 #include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/memory.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
@@ -54,15 +54,6 @@ namespace {
 constexpr uint32_t kDefaultClusterIters = 25;
 constexpr uint64_t kMinCentroidTrainSample = 256;
 constexpr uint32_t kTrainSeed = 0x51ED270Bu;
-
-struct DocRowView {
-  const doc_id_t* docs;
-  size_t n;
-  size_t size() const noexcept { return n; }
-  uint64_t operator[](size_t i) const noexcept {
-    return static_cast<uint64_t>(docs[i]) - doc_limits::min();
-  }
-};
 
 }  // namespace
 
@@ -96,7 +87,7 @@ BuiltIvf IvfBuilder::Compute(const ColumnReader& vector_column,
 
   std::vector<float> train;
   size_t train_seen = 0;
-  pcg32 train_rng{kTrainSeed};
+  absl::random_internal::pcg32_oneseq_engine train_rng{kTrainSeed};
 
   std::vector<uint32_t> doc_cluster;
   doc_cluster.reserve(rows);
@@ -167,8 +158,7 @@ BuiltIvf IvfBuilder::Compute(const ColumnReader& vector_column,
                          if (!mask.RowIsValid(k)) {
                            continue;
                          }
-                         valid_rows.push_back(static_cast<doc_id_t>(
-                           first + k + doc_limits::min()));
+                         valid_rows.push_back(first + k);
                          const float* v = p + static_cast<size_t>(k) * d;
                          gather.insert(gather.end(), v, v + d);
                          if (++gathered >= STANDARD_VECTOR_SIZE) {
@@ -178,6 +168,9 @@ BuiltIvf IvfBuilder::Compute(const ColumnReader& vector_column,
                      });
     flush();
     SDB_ASSERT(doc_cluster.size() == valid_rows.size());
+  }
+  if (valid_rows.empty()) {
+    return result;
   }
 
   if (sample_train && train_seen != 0) {
@@ -230,15 +223,13 @@ class IvfTermIterator final : public TermOnlyIterator {
       return false;
     }
     _cur = _next++;
-    return true;
-  }
-
-  TermPostings::ptr postings(IndexFeatures /*features*/) const final {
     const doc_id_t* p = _cluster_docs.data() + _cluster_offsets[_cur];
     const size_t len = _cluster_offsets[_cur + 1] - _cluster_offsets[_cur];
     _doc_itr.Reset({p, len});
-    return memory::to_managed<TermPostings>(_doc_itr);
+    return true;
   }
+
+  TermPostings& postings() noexcept final { return _doc_itr; }
 
   Attribute* GetMutable(TypeInfo::type_id) noexcept final { return nullptr; }
 
@@ -287,9 +278,9 @@ class IvfTermIterator final : public TermOnlyIterator {
   std::span<const uint64_t> _cluster_offsets;
   size_t _count;
   std::vector<byte_type> _terms;
+  DocIter _doc_itr;
   size_t _cur = 0;
   size_t _next = 0;
-  mutable DocIter _doc_itr;
 };
 
 IvfTermReader::IvfTermReader(
@@ -308,19 +299,17 @@ IvfTermReader::IvfTermReader(
     _cluster_centroids{cluster_centroids},
     _normalize{normalize},
     _count{cluster_offsets.empty() ? 0 : cluster_offsets.size() - 1},
-    _meta{postings_id, IndexFeatures::Vec} {
+    _meta{postings_id, IndexFeatures::Vec},
+    _it{std::make_unique<IvfTermIterator>(_cluster_docs, _cluster_offsets)} {
   SDB_ASSERT(qw->BlockSetting().record_size != 0);
   key_width = kCentroidTermWidth;
 }
 
 IvfTermReader::~IvfTermReader() = default;
 
-TermOnlyIterator::ptr IvfTermReader::iterator() const {
-  _it = std::make_unique<IvfTermIterator>(_cluster_docs, _cluster_offsets);
-  return memory::to_managed<TermOnlyIterator>(*_it);
-}
+TermOnlyIterator& IvfTermReader::iterator() const { return *_it; }
 
-void IvfTermReader::WriteTermPayload(IndexOutput& out,
+void IvfTermReader::WriteTermPayload(duckdb::WriteStream& out,
                                      std::span<const doc_id_t> docs) {
   SDB_ASSERT(_qw && _vectors && _vectors->Child() && _ctx);
   const size_t cluster = _term_idx++;
@@ -340,7 +329,7 @@ void IvfTermReader::WriteTermPayload(IndexOutput& out,
   for (size_t b = 0; b < n;) {
     const auto m = std::min<size_t>(STANDARD_VECTOR_SIZE, n - b);
     auto& out_vec = scratch.Reset();
-    column_internal::GatherRows(*_vectors, scan, DocRowView{docs.data() + b, m},
+    column_internal::GatherRows(*_vectors, scan, DocRows{{docs.data() + b, m}},
                                 out_vec, /*out_offset=*/0,
                                 /*whole_output=*/true);
     float* vecs = duckdb::FlatVector::GetDataMutable<float>(
@@ -353,15 +342,12 @@ void IvfTermReader::WriteTermPayload(IndexOutput& out,
   }
 }
 
-void IvfTermReader::Finish(IndexOutput& out) {
+void IvfTermReader::Finish(duckdb::WriteStream& out) {
   SDB_ASSERT(_qw);
   _qw->Finish(out);
 }
 
-yaclib::Task<> IvfWriter::Compute(const ColumnReader& col, ReadContext& ctx,
-                                  const AnnBuildEnv* /*env*/) {
-  SDB_ASSERT(_idx != nullptr,
-             "IvfWriter::Compute: SetIdxWriter must be called first");
+void IvfWriter::Compute(const ColumnReader& col, ReadContext& ctx) {
   const auto d = static_cast<uint32_t>(col.ArraySize());
   auto qw = MakeQuantizerWriter(
     _info.quant, d, EffectiveQuantMetric(_info.metric), kDefaultClusterIters);
@@ -369,33 +355,25 @@ yaclib::Task<> IvfWriter::Compute(const ColumnReader& col, ReadContext& ctx,
   IvfBuilder builder{_info};
   auto built = builder.Compute(col, ctx, qw.get());
   if (built.empty) {
-    co_return {};
+    return;
   }
   _result = Result{.qw = std::move(qw), .data = std::move(built)};
   _built = true;
-  co_return {};
 }
 
-void IvfWriter::Flush() {
+void IvfWriter::Flush(IndexWriter& index) {
   if (!_built) {
     return;
   }
-  auto& out = _idx->BlocksOut();
-  const auto tree_span = _result.data.centroids.Serialize(out);
-  const uint64_t stats_offset = out.Position();
+  auto& out = index.BlocksOut();
+  auto meta = _result.data.centroids.Serialize(out);
+  meta.stats = out.Position();
   _result.qw->Serialize(out);
-  const uint64_t stats_byte_size = out.Position() - stats_offset;
-  _idx->AddIvf(_info.index_id, IvfCentroidMeta{
-                                 .tree_offset = tree_span.offset,
-                                 .tree_byte_size = tree_span.byte_size,
-                                 .stats_offset = stats_offset,
-                                 .stats_byte_size = stats_byte_size,
-                                 .root_byte_size = tree_span.root_byte_size,
-                               });
+  index.AddIvf(_info.index_id, meta);
 }
 
-const BasicTermReader* IvfWriter::ClusterReader(ReadContext& ctx,
-                                                const ColReader& col_reader) {
+const BasicTermReader* IvfWriter::ClusterReader(
+  ReadContext& ctx, const SegmentReader& col_reader) {
   if (!_built) {
     return nullptr;
   }

@@ -1,0 +1,12 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Test pg_database function
+
+query rowsort pg_dbase
+SELECT * FROM pg_database
+----
+
+query rowsort pg_dbase
+SELECT * FROM pg_catalog.pg_database
+----

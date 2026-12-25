@@ -1,0 +1,20 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Tests rolling back after an attach and then attaching the same file with a different block size.
+
+statement ok
+BEGIN TRANSACTION;
+
+statement ok
+CREATE DATABASE rollback WITH (BLOCK_SIZE = 16384);
+
+statement ok
+CREATE TABLE rollback.tbl AS SELECT range AS i FROM range(100);
+
+statement ok
+ROLLBACK;
+
+# serened's ROLLBACK above removed the database it created, so the name is free again (sdb/pg/ddl/create_database_uncommitted_visibility.test)
+statement ok
+CREATE DATABASE rollback WITH (BLOCK_SIZE = 262144);

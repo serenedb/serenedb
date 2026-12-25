@@ -1,0 +1,14 @@
+show-column-names false
+
+# description: Error in prepared statement
+
+statement ok
+PREPARE v1 AS SELECT ?::VARCHAR::INT
+
+statement error
+EXECUTE v1('hello')
+
+query
+EXECUTE v1('3')
+----
+3

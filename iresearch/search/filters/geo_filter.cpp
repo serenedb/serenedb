@@ -26,14 +26,14 @@
 #include <s2/s2earth.h>
 #include <s2/s2point_region.h>
 
-#include <duckdb/common/types/vector.hpp>
-#include <duckdb/common/vector/flat_vector.hpp>
+#include <iresearch/common/types/vector.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
 
-#include "iresearch/formats/column/col_reader.hpp"
 #include "iresearch/formats/column/column_reader.hpp"
 #include "iresearch/formats/column/read_context.hpp"
 #include "iresearch/index/field_meta.hpp"
-#include "iresearch/index/index_reader.hpp"
+#include "iresearch/index/segment_reader.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/collectors.hpp"
 #include "iresearch/search/detail/geo_parsers.hpp"
 #include "iresearch/search/detail/geo_terms.hpp"
@@ -48,11 +48,11 @@
 #include "iresearch/search/scorers/score_function.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
 #include "iresearch/types.hpp"
+#include "iresearch/utils/dispatch.hpp"
 #include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/geo/geo_params.hpp"
 #include "iresearch/utils/log.hpp"
-#include "iresearch/utils/memory.hpp"
-#include "iresearch/utils/misc.hpp"
+#include "iresearch/utils/math_utils.hpp"
 
 namespace irs {
 namespace {
@@ -61,7 +61,7 @@ using namespace irs::geo;
 
 constexpr auto kSingletonCapEps = 2 * std::numeric_limits<double>::epsilon();
 
-QueryBuilder::ptr MatchAll(const SubReader& segment,
+QueryBuilder::ptr MatchAll(const SegmentView& segment,
                            const PrepareContext& ctx) {
   return irs::All{}.PrepareSegment(segment, ctx);
 }
@@ -83,7 +83,7 @@ GeoPlan Cells(std::vector<std::string> terms, GeoAcceptor acceptor) {
           .acceptor = acceptor};
 }
 
-QueryBuilder::ptr PrepareCells(const SubReader& segment,
+QueryBuilder::ptr PrepareCells(const SegmentView& segment,
                                const PrepareContext& ctx,
                                std::span<const std::string> geo_terms,
                                const TermReader* reader) {
@@ -103,8 +103,8 @@ QueryBuilder::ptr PrepareCells(const SubReader& segment,
     return QueryBuilder::Empty();
   }
 
-  auto query = memory::make_tracked<MultiTermQuery>(
-    ctx.memory, segment, ctx.memory, kNoBoost, ScoreMergeType::Noop);
+  auto query =
+    std::make_unique<MultiTermQuery>(segment, kNoBoost, ScoreMergeType::Noop);
   auto& state = query->State();
   state.Prepare(reader);
   for (const auto term : sorted_terms) {
@@ -120,9 +120,9 @@ QueryBuilder::ptr PrepareCells(const SubReader& segment,
   return MultiTermQuery::Finish(std::move(query), cells);
 }
 
-QueryBuilder::ptr MakeQuery(const SubReader& segment, const PrepareContext& ctx,
-                            const TermReader* reader, score_t boost,
-                            const GeoFilterOptionsBase& options,
+QueryBuilder::ptr MakeQuery(const SegmentView& segment,
+                            const PrepareContext& ctx, const TermReader* reader,
+                            score_t boost, const GeoFilterOptionsBase& options,
                             const GeoPlan& plan) {
   if (plan.kind != GeoPlan::Kind::Cells) {
     return QueryBuilder::Empty();
@@ -133,21 +133,20 @@ QueryBuilder::ptr MakeQuery(const SubReader& segment, const PrepareContext& ctx,
   }
   const auto store_field_id = options.store_field_id;
   if (!field_limits::valid(store_field_id)) {
-    auto query = memory::make_tracked<ApproxQuery>(ctx.memory, segment,
-                                                   std::move(cells), boost);
+    auto query =
+      std::make_unique<ApproxQuery>(segment, std::move(cells), boost);
     query->SetStats(ctx.Record());
     return query;
   }
-  const auto* col_reader = segment.GetColReader();
-  if (!col_reader || !col_reader->Column(store_field_id)) {
+  if (!segment.Column(store_field_id)) {
     return QueryBuilder::Empty();
   }
   return std::visit(
     [&]<typename Parser, typename Acceptor>(
       Parser&& parser, const Acceptor& acceptor) -> QueryBuilder::ptr {
-      auto query = memory::make_tracked<GeoQuery<Parser, Acceptor>>(
-        ctx.memory, segment, std::move(cells), store_field_id,
-        std::move(parser), Acceptor{acceptor}, boost);
+      auto query = std::make_unique<GeoQuery<Parser, Acceptor>>(
+        segment, std::move(cells), store_field_id, std::move(parser),
+        Acceptor{acceptor}, boost);
       query->SetStats(ctx.Record());
       return query;
     },
@@ -297,8 +296,8 @@ GeoPlan PlanInterval(const GeoDistanceFilterOptions& options) {
   auto terms =
     irs::geo_terms::QueryTerms(options.options, ring, options.prefix);
 
-  return ResolveBool(min_incl, [&]<bool MinIncl>() {
-    return ResolveBool(max_incl, [&]<bool MaxIncl>() {
+  return Resolve(min_incl, [&]<bool MinIncl>() {
+    return Resolve(max_incl, [&]<bool MaxIncl>() {
       return Cells(std::move(terms), GeoDistanceRangeAcceptor<MinIncl, MaxIncl>{
                                        min_bound, max_bound});
     });
@@ -376,9 +375,9 @@ std::shared_ptr<const GeoPlan> PlanGeo(
                       : std::make_shared<const GeoPlan>(PlanDistance(options));
 }
 
-QueryBuilder::ptr GeoFilter::PrepareSegment(const SubReader& segment,
+QueryBuilder::ptr GeoFilter::PrepareSegment(const SegmentView& segment,
                                             const PrepareContext& ctx) const {
-  return MakeQuery(segment, ctx, segment.field(field_id(), dict()),
+  return MakeQuery(segment, ctx, segment.Field(field_id(), dict()),
                    ctx.boost * GetBoost(), options(), *PlanGeo(options()));
 }
 
@@ -389,7 +388,7 @@ PrepareCollector::ptr GeoFilter::MakeCollectorImpl(const Scorer* scorer,
 }
 
 QueryBuilder::ptr GeoDistanceFilter::PrepareSegment(
-  const SubReader& segment, const PrepareContext& ctx) const {
+  const SegmentView& segment, const PrepareContext& ctx) const {
   auto sub_ctx = ctx;
   sub_ctx.Boost(GetBoost());
   const auto plan = PlanGeo(options());
@@ -400,7 +399,7 @@ QueryBuilder::ptr GeoDistanceFilter::PrepareSegment(
       return ExcludeCentre(*this).PrepareSegment(segment, sub_ctx);
     case GeoPlan::Kind::Empty:
     case GeoPlan::Kind::Cells:
-      return MakeQuery(segment, sub_ctx, segment.field(field_id(), dict()),
+      return MakeQuery(segment, sub_ctx, segment.Field(field_id(), dict()),
                        sub_ctx.boost, options(), *plan);
   }
   SDB_ASSERT(false);

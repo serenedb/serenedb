@@ -1,0 +1,73 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Test USE statements in the PEG transformer
+
+statement ok
+CREATE DATABASE trampoline_use_catalog;
+
+statement ok
+CREATE DATABASE "my""db";
+
+query
+SELECT 1;
+----
+1
+
+# serened has no schema main: its default schema is public, as in PostgreSQL
+statement error
+USE main
+----
+db error: ERROR: SET schema: No catalog + schema named "main" found.
+
+
+# serened has no schema main: its default schema is public, as in PostgreSQL
+statement error
+USE MAIN
+----
+db error: ERROR: SET schema: No catalog + schema named "main" found.
+
+
+# serened has no schema main: its default schema is public, as in PostgreSQL
+statement error
+USE "main"
+----
+db error: ERROR: SET schema: No catalog + schema named "main" found.
+
+
+# serened has no schema main: its default schema is public, as in PostgreSQL
+statement error
+USE trampoline_use_catalog.main
+----
+db error: ERROR: SET schema: No catalog + schema named "trampoline_use_catalog.main" found.
+
+
+# serened has no schema main: its default schema is public, as in PostgreSQL
+statement error
+USE "trampoline_use_catalog"."main"
+----
+db error: ERROR: SET schema: No catalog + schema named "trampoline_use_catalog.main" found.
+
+
+statement ok
+USE "my""db"
+
+statement error SET schema cannot be set to internal schema "temp"
+USE temp
+
+statement error
+USE main.temp
+----
+<slt:ignore>SET schema: No catalog + schema named "main.temp" found.<slt:ignore>
+
+
+statement error
+USE main.extra
+----
+<slt:ignore>SET schema: No catalog + schema named "main.extra" found.<slt:ignore>
+
+
+statement error
+USE main.main.extra
+----
+<slt:ignore>Expected "USE database" or "USE database.schema"<slt:ignore>

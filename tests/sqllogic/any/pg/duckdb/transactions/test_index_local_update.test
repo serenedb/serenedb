@@ -1,0 +1,84 @@
+# description: Test index with transaction local updates
+
+statement ok
+CREATE TABLE integers(i INTEGER PRIMARY KEY)
+
+statement ok
+INSERT INTO integers VALUES (1), (2), (3)
+
+statement ok
+BEGIN TRANSACTION
+
+statement error
+INSERT INTO integers VALUES (3)
+----
+db error: ERROR: duplicate key value violates unique constraint "integers_pkey"
+DETAIL: Key (i)=(3) already exists.
+
+
+statement ok
+ROLLBACK
+
+# Inserting a non-conflicting value succeeds, but we cannot update it to a conflicting value.
+
+statement ok
+BEGIN TRANSACTION
+
+statement ok
+INSERT INTO integers VALUES (4)
+
+query
+SELECT COUNT(*) FROM integers
+----
+count
+4
+
+statement error
+UPDATE integers SET i = 3 WHERE i = 4
+----
+db error: ERROR: duplicate key value violates unique constraint "integers_pkey"
+DETAIL: Key (i)=(3) already exists.
+
+
+statement ok
+ROLLBACK
+
+# Inserting a non-conflicting value succeeds, and updating it to another non-conflicting value is possible.
+
+statement ok
+BEGIN TRANSACTION
+
+statement ok
+INSERT INTO integers VALUES (4)
+
+query
+SELECT COUNT(*) FROM integers
+----
+count
+4
+
+statement ok
+UPDATE integers SET i = 5 WHERE i = 4
+
+query
+SELECT i FROM integers WHERE i = 5
+----
+i
+5
+
+query
+SELECT i FROM integers WHERE i = 4
+----
+i
+
+statement ok
+COMMIT
+
+query
+SELECT i FROM integers ORDER BY i
+----
+i
+1
+2
+3
+5

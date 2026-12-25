@@ -21,9 +21,10 @@
 #pragma once
 
 #include <cstdint>
+#include <memory>
 #include <utility>
 
-#include "iresearch/index/index_reader.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/collect.hpp"
 #include "iresearch/search/detail/plan.hpp"
 #include "iresearch/search/detail/scored_context.hpp"
@@ -38,7 +39,6 @@
 #include "iresearch/search/scorers/score_args.hpp"
 #include "iresearch/search/scorers/score_policy.hpp"
 #include "iresearch/utils/empty.hpp"
-#include "iresearch/utils/memory.hpp"
 
 namespace irs::lead {
 
@@ -63,18 +63,18 @@ struct Family {
 
   template<typename Node, typename... Args>
   static Result Docs(const DocsContext&, Args&&... args) {
-    return memory::make_managed<Impl<Node>>(std::forward<Args>(args)...);
+    return std::make_unique<Impl<Node>>(std::forward<Args>(args)...);
   }
 
   template<typename Node, typename... Args>
   static Result Constant(const ScoredContext&, score_t value, Args&&... args) {
-    return memory::make_managed<ConstantScoredImpl<Node>>(
+    return std::make_unique<ConstantScoredImpl<Node>>(
       value, std::forward<Args>(args)...);
   }
 
   template<typename Node, typename... Args>
   static Result Scored(const ScoredContext&, Args&&... args) {
-    return memory::make_managed<Impl<Node>>(std::forward<Args>(args)...);
+    return std::make_unique<Impl<Node>>(std::forward<Args>(args)...);
   }
 
   static constexpr bool kRoot = false;
@@ -94,8 +94,8 @@ struct Family {
   static Result MakeWindow(const Ctx&, ScoreMergeType, Score score,
                            Args&&... args) {
     using Window = BooleanWindow<Lead, Others, Optional, Excludes, Score>;
-    return memory::make_managed<Impl<Window>>(
-      std::piecewise_construct, std::forward<Args>(args)..., score);
+    return std::make_unique<Impl<Window>>(std::piecewise_construct,
+                                          std::forward<Args>(args)..., score);
   }
 
   template<typename Lead, typename Probes, typename Optional, typename Excludes,
@@ -103,8 +103,8 @@ struct Family {
   static Result MakeSparse(const Ctx&, ScoreMergeType, Score score,
                            Args&&... args) {
     using Sparse = BooleanSparse<Lead, Probes, Optional, Excludes, Score>;
-    return memory::make_managed<Impl<Sparse>>(
-      std::piecewise_construct, std::forward<Args>(args)..., score);
+    return std::make_unique<Impl<Sparse>>(std::piecewise_construct,
+                                          std::forward<Args>(args)..., score);
   }
 
   static Result PlanChild(const QueryBuilder& child, const DocsContext&,
@@ -118,29 +118,29 @@ struct Family {
   }
 
   static Result MakePosting(const detail::PostingClause& posting,
-                            const SubReader& segment, const DocsContext&,
+                            const SegmentView& segment, const DocsContext&,
                             ScoreMergeType) {
     return detail::LeadOf(posting, nullptr, segment);
   }
 
   static Result MakePosting(const detail::PostingClause& posting,
-                            const SubReader& segment, const ScoredContext& ctx,
-                            ScoreMergeType) {
+                            const SegmentView& segment,
+                            const ScoredContext& ctx, ScoreMergeType) {
     return MakePostingScored(posting, segment,
                              {.segment = &segment, .fetcher = ctx.fetcher});
   }
 
-  static Result MakeAll(const SubReader& segment, const DocsContext&,
+  static Result MakeAll(const SegmentView& segment, const DocsContext&,
                         ScoreMergeType, score_t) {
     return MakeAllDocs(segment);
   }
 
-  static Result MakeAll(const SubReader& segment, const ScoredContext&,
+  static Result MakeAll(const SegmentView& segment, const ScoredContext&,
                         ScoreMergeType, score_t absorbed) {
     return MakeAllScored(segment, absorbed);
   }
 
-  static Result MakeLiveDocs(const SubReader& segment);
+  static Result MakeLiveDocs(const SegmentView& segment);
 
   static detail::TableFilter* BitsetTable(const DocsContext&) noexcept {
     return nullptr;

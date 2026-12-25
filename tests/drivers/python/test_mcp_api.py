@@ -1,6 +1,6 @@
 """MCP (Model Context Protocol) endpoint tests.
 
-Exercises the stateless Streamable HTTP transport at /_mcp: JSON-RPC
+Exercises the stateless Streamable HTTP transport at /mcp: JSON-RPC
 initialize, tools/list and the documentation tools over the embedded docs.
 Skipped wholesale when no HTTP endpoint is configured (SDB_DRV_HTTP_PORT).
 """
@@ -19,12 +19,7 @@ HOST = os.environ.get("SDB_DRV_HOST", "localhost")
 PORT = int(os.environ.get("SDB_DRV_HTTP_PORT", "9200"))
 USER = os.environ.get("SDB_DRV_USER", "postgres")
 PASSWORD = os.environ.get("SDB_DRV_PASSWORD", "")
-TOKEN = os.environ.get("SDB_DRV_HTTP_TOKEN", "")
-AUTH = (
-    f"Bearer {TOKEN}"
-    if TOKEN
-    else "Basic " + base64.b64encode(f"{USER}:{PASSWORD}".encode()).decode()
-)
+AUTH = "Basic " + base64.b64encode(f"{USER}:{PASSWORD}".encode()).decode()
 
 
 def _reachable() -> bool:
@@ -47,16 +42,16 @@ def conn():
     c.close()
 
 
-def post(conn, payload, raw: str | None = None):
+def post(conn, payload, raw: str | None = None, auth: str = AUTH):
     body = raw if raw is not None else json.dumps(payload)
     conn.request(
         "POST",
-        "/_mcp",
+        "/mcp",
         body=body,
         headers={
             "Content-Type": "application/json",
             "Accept": "application/json, text/event-stream",
-            "Authorization": AUTH,
+            "Authorization": auth,
         },
     )
     response = conn.getresponse()
@@ -82,7 +77,7 @@ def call_tool(conn, name, arguments):
 
 
 def test_get_is_method_not_allowed(conn):
-    conn.request("GET", "/_mcp", headers={"Authorization": AUTH})
+    conn.request("GET", "/mcp", headers={"Authorization": AUTH})
     response = conn.getresponse()
     body = json.loads(response.read())
     assert response.status == 405
@@ -177,7 +172,7 @@ def test_search_docs(conn):
     )
     assert not is_error
     assert text.startswith("[1] ")
-    assert "path: sql/indexes/inverted/" in text
+    assert "path: search/" in text
     assert text.count("\npath: ") == 3
     assert " - " in text.split("\n")[0]
 
@@ -194,11 +189,11 @@ def test_search_docs_no_results(conn):
 
 def test_read_doc_title_row_is_whole_page(conn):
     text, is_error = call_tool(
-        conn, "read_doc", {"path": "sql/functions/search/scoring.md#Relevance_Scoring"}
+        conn, "read_doc", {"path": "reference/sql/functions/search/scoring.md#Relevance_Scoring"}
     )
     assert not is_error
     assert text.startswith(
-        "path: sql/functions/search/scoring.md#Relevance_Scoring\n\n# Relevance Scoring\n"
+        "path: reference/sql/functions/search/scoring.md#Relevance_Scoring\n\n# Relevance Scoring\n"
     )
     assert "\n## Scorer Functions\n" in text and "\n## Quick start\n" in text
     assert "import " not in text and "<SqlLogicTest" not in text
@@ -208,11 +203,11 @@ def test_read_doc_heading_row(conn):
     text, is_error = call_tool(
         conn,
         "read_doc",
-        {"path": "sql/functions/search/scoring.md#Relevance_Scoring#Scorer_Functions"},
+        {"path": "reference/sql/functions/search/scoring.md#Relevance_Scoring#Scorer_Functions"},
     )
     assert not is_error
     assert text.startswith(
-        "path: sql/functions/search/scoring.md#Relevance_Scoring#Scorer_Functions\n"
+        "path: reference/sql/functions/search/scoring.md#Relevance_Scoring#Scorer_Functions\n"
         "in: Relevance Scoring\n\n## Scorer Functions\n"
     )
     assert "BM25" in text
@@ -220,27 +215,27 @@ def test_read_doc_heading_row(conn):
 
 
 def test_read_doc_whole_page_doc(conn):
-    text, is_error = call_tool(conn, "read_doc", {"path": "cookbook/search/autocomplete.md"})
+    text, is_error = call_tool(conn, "read_doc", {"path": "search/recipes/results/autocomplete.md"})
     assert not is_error
-    assert text.startswith("path: cookbook/search/autocomplete.md\n\n# Autocomplete\n")
+    assert text.startswith("path: search/recipes/results/autocomplete.md\n\n# Autocomplete in SQL: prefix and typo search\n")
 
 
 def test_read_doc_page_path_opens_its_title_row(conn):
-    text, is_error = call_tool(conn, "read_doc", {"path": "sql/functions/search/scoring.md"})
+    text, is_error = call_tool(conn, "read_doc", {"path": "reference/sql/functions/search/scoring.md"})
     assert not is_error
-    assert text.startswith("path: sql/functions/search/scoring.md#Relevance_Scoring\n")
+    assert text.startswith("path: reference/sql/functions/search/scoring.md#Relevance_Scoring\n")
 
 
 def test_read_doc_follows_anchors_and_relative_links(conn):
-    for path in ("sql/functions/search/full-text.md#ts_levenshtein",
+    for path in ("reference/sql/functions/search/full-text.md#ts_levenshtein",
                  "./full-text.md#ts_levenshtein"):
         text, is_error = call_tool(conn, "read_doc", {"path": path})
         assert not is_error, text
         first = text.split("\n", 1)[0]
-        assert first.startswith("path: sql/functions/search/full-text.md#"), first
+        assert first.startswith("path: reference/sql/functions/search/full-text.md#"), first
         assert "ts_levenshtein(" in first
     text, is_error = call_tool(
-        conn, "read_doc", {"path": "sql/indexes/inverted/maintenance.md#session-settings"})
+        conn, "read_doc", {"path": "search/visibility-and-maintenance.md#session-settings"})
     assert not is_error and text.split("\n", 1)[0].endswith("#Session_settings")
 
 
@@ -249,25 +244,34 @@ def test_read_doc_opens_site_urls_and_paths_without_extension(conn):
                  "sql/indexes#index-types"):
         text, is_error = call_tool(conn, "read_doc", {"path": path})
         assert not is_error, text
-        assert text.startswith("path: sql/indexes/index.md#Indexes#Index_Types\n"), text
+        assert text.startswith("path: search/inverted-index.md#Index_types_and_CREATE_INDEX#Index_Types\n"), text
     text, is_error = call_tool(
         conn, "read_doc", {"path": "https://duckdb.org/docs/sql/indexes"})
     assert is_error
 
 
+def test_read_doc_opens_a_moved_page_by_its_old_path(conn):
+    for path in ("https://serenedb.com/docs/clients/langchain-serenedb/filtering#filter-structure",
+                 "clients/langchain-serenedb/filtering.md#filter-structure"):
+        text, is_error = call_tool(conn, "read_doc", {"path": path})
+        assert not is_error, text
+        assert text.startswith(
+            "path: integrations/langchain/filtering.md#Metadata_Filtering#Filter_structure\n"), text
+
+
 def test_read_doc_rewrites_links_to_paths_it_accepts(conn):
     text, is_error = call_tool(
-        conn, "read_doc", {"path": "sql/functions/search/full-text.md#ts_levenshtein"})
+        conn, "read_doc", {"path": "reference/sql/functions/search/full-text.md#ts_levenshtein"})
     assert not is_error
-    assert "](sql/indexes/inverted/maintenance.md#session-settings)" in text
+    assert "](search/visibility-and-maintenance.md#session-settings)" in text
     assert "](../" not in text and "](./" not in text
 
 
 def test_read_doc_cuts_a_long_page_and_lists_its_sections(conn):
-    text, is_error = call_tool(conn, "read_doc", {"path": "configuration/overview.md"})
+    text, is_error = call_tool(conn, "read_doc", {"path": "reference/settings.md"})
     assert not is_error
     assert "(Cut at " in text
-    assert "\nconfiguration/overview.md#Configuration#" in text
+    assert "\nreference/settings.md#Settings:_SET,_SHOW_and_every_SereneDB_setting#" in text
 
 
 def test_read_doc_unknown_path(conn):
@@ -277,18 +281,18 @@ def test_read_doc_unknown_path(conn):
 
 def test_read_doc_unknown_heading_falls_back_to_its_section(conn):
     text, is_error = call_tool(
-        conn, "read_doc", {"path": "sql/functions/search/scoring.md#Relevance_Scoring#Nope"}
+        conn, "read_doc", {"path": "reference/sql/functions/search/scoring.md#Relevance_Scoring#Nope"}
     )
     assert not is_error
-    assert text.startswith("path: sql/functions/search/scoring.md#Relevance_Scoring\n")
+    assert text.startswith("path: reference/sql/functions/search/scoring.md#Relevance_Scoring\n")
 
 
 def test_list_docs(conn):
-    text, is_error = call_tool(conn, "list_docs", {"prefix": "sql/functions/search/"})
+    text, is_error = call_tool(conn, "list_docs", {"prefix": "reference/sql/functions/search/"})
     assert not is_error
     lines = text.split("\n")
-    assert all(line.startswith("sql/functions/search/") for line in lines)
-    assert "sql/functions/search/scoring.md#Relevance_Scoring - Relevance Scoring" in lines
+    assert all(line.startswith("reference/sql/functions/search/") for line in lines)
+    assert "reference/sql/functions/search/scoring.md#Relevance_Scoring - Relevance Scoring" in lines
     assert not any("#Relevance_Scoring#" in line for line in lines)
     everything, _ = call_tool(conn, "list_docs", {})
     assert len(everything.split("\n")) > len(lines)
@@ -296,12 +300,12 @@ def test_list_docs(conn):
 
 def test_list_docs_sections(conn):
     text, is_error = call_tool(
-        conn, "list_docs", {"prefix": "sql/functions/search/scoring.md"}
+        conn, "list_docs", {"prefix": "reference/sql/functions/search/scoring.md"}
     )
     assert not is_error
     lines = text.split("\n")
-    assert lines[0] == "sql/functions/search/scoring.md#Relevance_Scoring - Relevance Scoring"
-    assert "sql/functions/search/scoring.md#Relevance_Scoring#Scorer_Functions - Scorer Functions (Relevance Scoring)" in lines
+    assert lines[0] == "reference/sql/functions/search/scoring.md#Relevance_Scoring - Relevance Scoring"
+    assert "reference/sql/functions/search/scoring.md#Relevance_Scoring#Scorer_Functions - Scorer Functions (Relevance Scoring)" in lines
     assert len(lines) > 5
 
 
@@ -337,7 +341,7 @@ def test_describe_object(conn):
     assert not is_error
     assert text.startswith("ts_phrase(")
     assert "(function)" in text.split("\n")[0]
-    assert "path: sql/functions/search/full-text.md#" in text
+    assert "path: reference/sql/functions/search/full-text.md#" in text
 
 
 def test_describe_object_reports_every_kind(conn):
@@ -365,29 +369,29 @@ def test_describe_object_unknown_lists_the_pages_mentioning_it(conn):
     text, is_error = call_tool(conn, "describe_object", {"name": "to_tsvector"})
     assert is_error
     assert "The documentation mentions it here" in text
-    assert "\n  compatibility/" in text
+    assert "\n  reference/postgresql-compatibility/" in text
 
 
 def test_describe_object_reports_what_only_the_server_knows(conn):
-    text, is_error = call_tool(conn, "describe_object", {"name": "pg_backend_pid"})
+    text, is_error = call_tool(conn, "describe_object", {"name": "pg_postmaster_start_time"})
     assert not is_error
     assert "The server has it, undocumented:" in text
-    assert "pg_backend_pid() -> INTEGER (scalar)" in text
+    assert "pg_postmaster_start_time() -> TIMESTAMP WITH TIME ZONE (scalar)" in text
     text, is_error = call_tool(conn, "describe_object", {"name": "date_trunc()"})
     assert not is_error and text.startswith("date_trunc(")
 
 
 def test_describe_object_reads_macros_the_docs_miss(conn):
-    text, is_error = call_tool(conn, "describe_object", {"name": "pg_size_pretty"})
+    text, is_error = call_tool(conn, "describe_object", {"name": "pg_get_expr"})
     assert not is_error
     assert "The server has it, undocumented:" in text
-    assert "pg_size_pretty(bytes) (macro)" in text
+    assert "pg_get_expr(node_text, rel_oid) (macro)" in text
 
 
 def test_describe_object_prints_the_summary_of_a_table_row(conn):
     text, is_error = call_tool(conn, "describe_object", {"name": "max_memory"})
     assert not is_error
-    assert text.startswith("max_memory (setting)\npath: configuration/overview.md#")
+    assert text.startswith("max_memory (setting)\npath: reference/settings.md#")
     assert "The maximum memory of the system" in text
     assert "configuration options that can be used" not in text
 
@@ -410,6 +414,56 @@ def test_check_sql_refuses_what_it_would_run(conn):
     for sql in ("SELECT 1; SELECT 2", "EXPLAIN ANALYZE SELECT 1"):
         text, is_error = call_tool(conn, "check_sql", {"sql": sql})
         assert is_error and text.startswith("check_sql:"), text
+
+
+def test_check_sql_never_runs_the_statement(conn):
+    import psycopg
+    from spec_loader import conn_kwargs
+
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as pg:
+        pg.execute("DROP TABLE IF EXISTS drv_mcp_kept")
+        pg.execute("CREATE TABLE drv_mcp_kept (a INT)")
+        pg.execute("INSERT INTO drv_mcp_kept VALUES (1)")
+        try:
+            for sql in ("ANALYZE DELETE FROM drv_mcp_kept",
+                        "(ANALYZE) DELETE FROM drv_mcp_kept",
+                        "analyze verbose DELETE FROM drv_mcp_kept"):
+                text, _ = call_tool(conn, "check_sql", {"sql": sql})
+                assert text.startswith("Invalid: Parser Error"), (sql, text)
+            kept = pg.execute("SELECT count(*) FROM drv_mcp_kept").fetchone()[0]
+            assert kept == 1
+        finally:
+            pg.execute("DROP TABLE drv_mcp_kept")
+
+
+def test_tools_report_a_session_that_cannot_open(conn):
+    import psycopg
+    from spec_loader import conn_kwargs
+
+    role, password = "drv_mcp_no_session", "drv-mcp-no-session-pw"
+    auth = "Basic " + base64.b64encode(f"{role}:{password}".encode()).decode()
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as pg:
+        pg.execute(f"DROP ROLE IF EXISTS {role}")
+        pg.execute(
+            f"CREATE ROLE {role} LOGIN PASSWORD '{password}' CONNECTION LIMIT 0")
+        try:
+            for name, arguments in (
+                ("check_sql", {"sql": "SELECT 1"}),
+                ("read_doc", {"path": "search/recipes/results/autocomplete.md"}),
+            ):
+                response, body = post(
+                    conn,
+                    {"jsonrpc": "2.0", "id": 7, "method": "tools/call",
+                     "params": {"name": name, "arguments": arguments}},
+                    auth=auth,
+                )
+                assert response.status == 200, body
+                result = body["result"]
+                assert result["isError"], result
+                assert result["content"][0]["text"].startswith(
+                    f"{name} failed: "), result
+        finally:
+            pg.execute(f"DROP ROLE {role}")
 
 
 def test_search_docs_reads_questions_and_pasted_errors(conn):

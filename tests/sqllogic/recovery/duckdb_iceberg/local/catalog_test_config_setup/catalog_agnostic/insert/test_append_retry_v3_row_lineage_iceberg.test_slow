@@ -1,0 +1,89 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+statement ok
+create schema if not exists my_datalake.default_${__DATABASE__};
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.append_retry_v3_row_lineage;
+
+statement ok
+create table my_datalake.default_${__DATABASE__}.append_retry_v3_row_lineage (
+	id int,
+	payload varchar
+) WITH (
+	'format-version' = 3
+);
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.append_retry_v3_row_lineage values
+	(0, 'base');
+
+connection con1
+statement ok
+begin
+
+connection con2
+statement ok
+begin
+
+connection con1
+statement ok
+insert into my_datalake.default_${__DATABASE__}.append_retry_v3_row_lineage values
+	(1, 'one');
+
+connection con2
+statement ok
+insert into my_datalake.default_${__DATABASE__}.append_retry_v3_row_lineage values
+	(2, 'two');
+
+connection con1
+statement ok
+commit
+
+connection con2
+statement ok
+commit
+
+# Start transaction to keep necessary credentials in scope
+statement ok
+begin
+
+statement ok
+SET VARIABLE append_retry_manifest = (
+	SELECT manifest_path FROM iceberg_metadata('my_datalake.default_${__DATABASE__}.append_retry_v3_row_lineage')
+	ORDER BY manifest_sequence_number DESC LIMIT 1
+);
+
+query
+SELECT
+	first_row_id IS NULL,
+	referenced_data_file IS NULL,
+	content_offset IS NULL,
+	content_size_in_bytes IS NULL
+FROM (SELECT unnest(data_file) FROM read_avro(getvariable('append_retry_manifest')));
+----
+t	t	t	t
+
+query
+select _last_updated_sequence_number, _row_id, id, payload
+from my_datalake.default_${__DATABASE__}.append_retry_v3_row_lineage
+order by _row_id;
+----
+1	0	0	base
+2	1	1	one
+3	2	2	two
+
+statement ok
+commit

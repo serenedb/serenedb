@@ -22,9 +22,11 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
-#include <duckdb/common/multi_file/multi_file_reader.hpp>
-#include <duckdb/common/string_util.hpp>
-#include <duckdb/planner/filter/expression_filter.hpp>
+#include <iresearch/common/multi_file/multi_file_reader.hpp>
+#include <iresearch/common/string_util.hpp>
+#include <iresearch/pg/types/logical.hpp>
+#include <iresearch/planner/filter/expression_filter.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
 #include <ranges>
 #include <span>
 #include <string_view>
@@ -36,7 +38,6 @@
 #include "connector/scan/scan_state.h"
 #include "connector/search_filter_printer.hpp"
 #include "connector/term_dict.h"
-#include "pg/types/logical.h"
 #include "search/scorer_options.h"
 
 namespace sdb::connector {
@@ -44,8 +45,8 @@ namespace {
 
 void AppendTypeSuffix(std::string& name, const duckdb::LogicalType& type) {
   using enum duckdb::LogicalTypeId;
-  if (pg::IsInetOrCidr(type)) {
-    name += pg::IsCidr(type) ? "(cidr)" : "(inet)";
+  if (irs::pg::IsInetOrCidr(type)) {
+    name += irs::pg::IsCidr(type) ? "(cidr)" : "(inet)";
     return;
   }
   switch (type.id()) {
@@ -238,7 +239,7 @@ struct ProjectionEntry {
 
 std::string ProjectionDisplayName(const ScanBindData& bind,
                                   const duckdb::ColumnIndex& column_index,
-                                  const duckdb::vector<std::string>& names) {
+                                  const std::vector<std::string>& names) {
   const auto col_id = column_index.GetPrimaryIndex();
   if (col_id < names.size()) {
     if (column_index.IsPushdownExtract() && column_index.HasChildren() &&
@@ -301,6 +302,7 @@ bool ProjectionIsVirtual(const ScanBindData& bind,
   }
   const auto catalog_col_id = bind.columns.ids[col_id];
   return catalog_col_id == kInvertedIndexScoreId ||
+         catalog_col_id == kInvertedIndexExplainId ||
          catalog_col_id == kInvertedIndexOffsetsId ||
          catalog_col_id == kInvertedIndexTermId ||
          catalog_col_id == kInvertedIndexTermRawId ||
@@ -411,6 +413,7 @@ duckdb::ExplainNode TableFilterNode(std::span<const DeferredCheck> checks,
     return node_of(checks.front());
   }
   duckdb::ExplainNode node{"And"};
+  irs::containers::ReserveMore(node.children, checks.size());
   for (const auto& check : checks) {
     node.children.push_back(node_of(check));
   }
@@ -418,6 +421,11 @@ duckdb::ExplainNode TableFilterNode(std::span<const DeferredCheck> checks,
 }
 
 }  // namespace
+
+duckdb::LogicalType ScanBindData::FieldType(ColumnId col_id,
+                                            irs::DictRef dict) const {
+  return MakeFieldTypeResolver(*this)(col_id, dict);
+}
 
 void ScanBindData::AppendSummary(
   duckdb::InsertionOrderPreservingMap<duckdb::ExplainValue>& out) const {
@@ -666,14 +674,16 @@ ScanChecks ColumnChecks(const ScanGlobalState& g) {
                   bind.DisplayColumnName(cf.field), *cf.filter);
   };
   ScanChecks checks;
+  irs::containers::ReserveMore(checks.nodes, g.col_filters.size());
   for (const auto& cf : g.col_filters) {
     checks.nodes.push_back(check_of(cf));
   }
+  irs::containers::ReserveMore(checks.duals, g.dual_filters.size());
   for (const auto& cf : g.dual_filters) {
     checks.duals.push_back(check_of(cf));
   }
   checks.duals_on_rows = !checks.duals.empty() && !g.vector_scorer &&
-                         absl::c_any_of(*g.reader, RowsOnlySegment);
+                         absl::c_any_of(g.reader, RowsOnlySegment);
   if (!g.pushed_filters) {
     return checks;
   }

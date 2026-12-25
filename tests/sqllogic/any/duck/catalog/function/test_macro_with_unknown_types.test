@@ -1,0 +1,14 @@
+show-column-names false
+
+# description: Test MACRO binding with unknown parameter types.
+
+statement ok
+CREATE TEMP MACRO m1(x, y) AS (
+    SELECT list_has_all(x, y) AND list_has_all(y, x)
+);
+
+# the temporary macro is named with temp: serened, as PostgreSQL, finds a temporary function only by a qualified name
+query
+SELECT temp.m1([1, 2], [1, 2]);
+----
+t

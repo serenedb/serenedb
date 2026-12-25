@@ -1,0 +1,27 @@
+show-column-names false
+
+control substitution on
+
+# description: Test regression where leading NULLs corrupt min statistics in ALP and ALPRD
+
+foreach compression alp alprd
+
+foreach type DOUBLE FLOAT
+
+statement ok
+CREATE OR REPLACE TABLE t(x ${type});
+
+statement ok
+INSERT INTO t VALUES (NULL), (42.5);
+
+statement ok
+CHECKPOINT;
+
+query
+SELECT MIN(x) FROM t;
+----
+42.5
+
+endloop
+
+endloop

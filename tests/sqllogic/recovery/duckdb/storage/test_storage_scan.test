@@ -1,0 +1,114 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test scanning of persisted storage
+
+# load the DB from disk
+statement ok
+CREATE TABLE test (a INTEGER);
+
+statement ok
+INSERT INTO test VALUES (11), (12), (13), (14), (15), (NULL)
+
+# perform read-only scans a few times
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT * FROM test ORDER BY a
+----
+11
+12
+13
+14
+15
+NULL
+
+# now perform a deletion
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT * FROM test ORDER BY a
+----
+11
+12
+13
+14
+15
+NULL
+
+statement ok
+DELETE FROM test WHERE a=12
+
+query
+SELECT * FROM test ORDER BY a
+----
+11
+13
+14
+15
+NULL
+
+# reload and perform another deletion
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT * FROM test ORDER BY a
+----
+11
+13
+14
+15
+NULL
+
+statement ok
+DELETE FROM test WHERE a=13
+
+query
+SELECT * FROM test ORDER BY a
+----
+11
+14
+15
+NULL
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT * FROM test ORDER BY a
+----
+11
+14
+15
+NULL

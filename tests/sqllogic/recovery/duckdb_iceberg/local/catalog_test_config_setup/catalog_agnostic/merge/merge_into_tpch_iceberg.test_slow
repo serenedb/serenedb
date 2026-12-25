@@ -1,0 +1,73 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: Test merge into with TPC-H SF1
+
+# Do not ignore 'HTTP' error messages!
+statement ok
+set enable_logging=true
+
+statement ok
+set logging_level='debug'
+
+statement ok
+CALL dbgen(sf=1);
+
+statement ok
+DROP TABLE IF EXISTS my_datalake.default_${__DATABASE__}.random_lineitem;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.random_lineitem AS FROM lineitem LIMIT 0;
+
+# create lineitem but with a random subset of the rows
+statement ok
+MERGE INTO my_datalake.default_${__DATABASE__}.random_lineitem USING lineitem USING (l_orderkey, l_linenumber)
+WHEN NOT MATCHED AND random() < 0.2 THEN INSERT
+
+# insert a bunch of rows with unchanged values
+statement ok
+MERGE INTO my_datalake.default_${__DATABASE__}.random_lineitem USING (SELECT * REPLACE (l_orderkey + 10000000 AS l_orderkey) FROM lineitem) USING (l_orderkey, l_linenumber)
+WHEN MATCHED THEN ERROR
+WHEN NOT MATCHED AND random() < 0.2 THEN INSERT
+
+# randomly update a bunch of rows
+statement ok
+MERGE INTO my_datalake.default_${__DATABASE__}.random_lineitem USING lineitem USING (l_orderkey, l_linenumber)
+WHEN MATCHED AND random() < 0.1 THEN UPDATE SET l_discount = random()
+
+# run two merges that should fully equalize the tables
+statement ok
+MERGE INTO my_datalake.default_${__DATABASE__}.random_lineitem USING lineitem USING (l_orderkey, l_linenumber)
+WHEN MATCHED THEN UPDATE
+
+statement ok
+MERGE INTO my_datalake.default_${__DATABASE__}.random_lineitem USING lineitem USING (l_orderkey, l_linenumber)
+WHEN NOT MATCHED BY TARGET THEN INSERT
+WHEN NOT MATCHED BY SOURCE THEN DELETE
+
+# both tables should now be identical - despite all the random stuff we did
+query
+FROM lineitem EXCEPT FROM my_datalake.default_${__DATABASE__}.random_lineitem
+----
+
+query
+FROM my_datalake.default_${__DATABASE__}.random_lineitem EXCEPT FROM lineitem
+----
+
+statement ok
+DROP TABLE my_datalake.default_${__DATABASE__}.random_lineitem

@@ -1,0 +1,74 @@
+show-column-names false
+
+control substitution on
+
+# description: Read newline-delimited GeoJSON Features and bare geometries
+
+# Newline-delimited Features: the geometry and the Feature's "id" stay top-level, properties become columns
+query
+SELECT id, ST_AsText(geometry), name FROM read_json('${TEST_RESOURCES}/duckdb/data/json/geojson/features.geojsonl') ORDER BY id;
+----
+1	POINT (1 2)	alpha
+2	MULTIPOINT (3 4, 5 6)	beta
+3	NULL	gamma
+
+# The Feature's own members come first and claim their names
+query rowsort
+SELECT column_name, column_type
+FROM (DESCRIBE SELECT * FROM read_json('${TEST_RESOURCES}/duckdb/data/json/geojson/features.geojsonl'));
+----
+geometry	GEOMETRY
+id	BIGINT
+name	VARCHAR
+
+# Newline-delimited bare geometries produce a single GEOMETRY column
+query
+SELECT column_name, column_type
+FROM (DESCRIBE SELECT * FROM read_json('${TEST_RESOURCES}/duckdb/data/json/geojson/geometries.geojsonl'));
+----
+geometry	GEOMETRY
+
+query rowsort
+SELECT ST_AsText(geometry) FROM read_json('${TEST_RESOURCES}/duckdb/data/json/geojson/geometries.geojsonl');
+----
+GEOMETRYCOLLECTION (POINT (7 8))
+LINESTRING (0 0, 1 1)
+POINT (1 2)
+
+# A GEOMETRY column requested explicitly accepts GeoJSON with no option at all, because a JSON object is
+# never valid WKT
+query rowsort
+SELECT ST_AsText(geometry) FROM read_json('${TEST_RESOURCES}/duckdb/data/json/geojson/geometries.geojsonl', geojson=false, records='false', columns={geometry: 'GEOMETRY'});
+----
+GEOMETRYCOLLECTION (POINT (7 8))
+LINESTRING (0 0, 1 1)
+POINT (1 2)
+
+query rowsort
+SELECT id, ST_AsText(loc), tag FROM read_json('${TEST_RESOURCES}/duckdb/data/json/geojson/nested.ndjson', geojson=false, columns={id: 'INTEGER', loc: 'GEOMETRY', tag: 'VARCHAR'});
+----
+1	POINT (1 2)	x
+2	POLYGON ((0 0, 1 0, 1 1, 0 0))	y
+
+# The same file read as plain JSON is just a record of type/coordinates/geometries
+query rowsort
+SELECT column_name, column_type
+FROM (DESCRIBE SELECT * FROM read_json('${TEST_RESOURCES}/duckdb/data/json/geojson/geometries.geojsonl', geojson=false));
+----
+coordinates	JSON[]
+geometries	STRUCT("type" VARCHAR, coordinates DOUBLE[])[]
+type	VARCHAR
+
+# read_ndjson honors the option too
+query rowsort
+SELECT ST_AsText(geometry) FROM read_ndjson('${TEST_RESOURCES}/duckdb/data/json/geojson/geometries.geojsonl', geojson=true);
+----
+GEOMETRYCOLLECTION (POINT (7 8))
+LINESTRING (0 0, 1 1)
+POINT (1 2)
+
+# Reading Features and bare geometries with a glob picks a consistent schema per file group
+query
+SELECT count(*) FROM read_json('${TEST_RESOURCES}/duckdb/data/json/geojson/features.geojsonl');
+----
+3

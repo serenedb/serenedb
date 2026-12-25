@@ -21,65 +21,42 @@
 #pragma once
 
 #include <iresearch/utils/assert.hpp>
+#include <memory>
 
 #include "iresearch/formats/format_utils.hpp"
 #include "iresearch/formats/posting/common.hpp"
 #include "iresearch/formats/posting/stream.hpp"
 #include "iresearch/formats/posting/writer.hpp"
-#include "iresearch/formats/reader_state.hpp"
 #include "iresearch/formats/term_reader.hpp"
-#include "iresearch/index/file_names.hpp"
-#include "iresearch/index/index_meta.hpp"
-#include "iresearch/store/directory.hpp"
-#include "iresearch/store/store_utils.hpp"
+#include "iresearch/utils/bytes_utils.hpp"
 
 namespace irs {
-
-inline void PrepareInput(std::string& str, IndexInput::ptr& in, IOAdvice advice,
-                         const ReaderState& state, std::string_view ext) {
-  SDB_ASSERT(!in);
-  irs::FileName(str, state.meta->name, ext);
-  in = state.dir->open(str, advice);
-
-  format_utils::ReadFooter(*in, str);
-}
 
 inline constexpr IndexFeatures kPos = IndexFeatures::Freq | IndexFeatures::Pos;
 
 class PostingsReader final {
  public:
   PostingsHandles Handles() const noexcept {
-    return {.doc = _doc_in.get(), .pos = _pos_in.get(), .pay = _pay_in.get()};
+    return {
+      .doc = _doc_file.get(), .pos = _pos_file.get(), .pay = _pay_file.get()};
   }
 
-  uint64_t CountMappedMemory() const {
-    uint64_t bytes = 0;
-    if (_doc_in != nullptr) {
-      bytes += _doc_in->CountMappedMemory();
-    }
-    if (_pos_in != nullptr) {
-      bytes += _pos_in->CountMappedMemory();
-    }
-    if (_pay_in != nullptr) {
-      bytes += _pay_in->CountMappedMemory();
-    }
-    return bytes;
+  void Open(PostingsInputs inputs) noexcept {
+    _doc_file = std::move(inputs.doc);
+    _pos_file = std::move(inputs.pos);
+    _pay_file = std::move(inputs.pay);
   }
-
-  // features - the set of features available for segment
-  void prepare(const ReaderState& state, IndexFeatures features);
 
   static size_t decode(const byte_type* in, IndexFeatures field_features,
-                       PostingMeta& state);
+                       bool bounds, PostingRecord& state);
 
-  TermPostings::ptr Postings(IndexFeatures field_features,
-                             IndexFeatures required_features,
-                             const PostingMeta& meta, bool has_score_bounds,
-                             TermPostings::ptr reuse = {}) const;
+  static PostingsCursor::ptr Open(PostingsHandles handles,
+                                  IndexFeatures field_features,
+                                  IndexFeatures required_features);
 
-  std::unique_ptr<IndexInput> ReopenPayload() const {
-    return _pay_in ? _pay_in->Reopen() : nullptr;
-  }
+  static void ForEachDoc(PostingsHandles handles, IndexFeatures field_features,
+                         const PostingMeta& meta,
+                         TermReader::Acceptor acceptor);
 
  private:
   template<typename FieldTraits, typename Factory>
@@ -89,104 +66,78 @@ class PostingsReader final {
   static auto IteratorImpl(IndexFeatures field_features,
                            IndexFeatures required_features, Factory&& factory);
 
-  IndexInput::ptr _doc_in;
-  IndexInput::ptr _pos_in;
-  IndexInput::ptr _pay_in;
+  std::shared_ptr<duckdb::InputFile> _doc_file;
+  std::shared_ptr<duckdb::InputFile> _pos_file;
+  std::shared_ptr<duckdb::InputFile> _pay_file;
 };
 
-inline void PostingsReader::prepare(const ReaderState& state,
-                                    IndexFeatures features) {
-  std::string buf;
-
-  const bool needs_pay =
-    IndexFeatures::None !=
-    (features & (IndexFeatures::Offs | IndexFeatures::Vec));
-
-  if (state.postings) {
-    _doc_in = std::move(state.postings->doc);
-    SDB_ASSERT(_doc_in);
-    if (IndexFeatures::None != (features & IndexFeatures::Pos)) {
-      _pos_in = std::move(state.postings->pos);
-      SDB_ASSERT(_pos_in);
-    }
-    if (needs_pay) {
-      _pay_in = std::move(state.postings->pay);
-      SDB_ASSERT(_pay_in);
-    }
-    return;
-  }
-
-  // prepare document input
-  PrepareInput(buf, _doc_in, IOAdvice::RANDOM, state, PostingsWriter::kDocExt);
-
-  if (IndexFeatures::None != (features & IndexFeatures::Pos)) {
-    PrepareInput(buf, _pos_in, IOAdvice::RANDOM, state,
-                 PostingsWriter::kPosExt);
-  }
-
-  if (needs_pay) {
-    PrepareInput(buf, _pay_in, IOAdvice::RANDOM, state,
-                 PostingsWriter::kPayExt);
-  }
-}
-
-inline IRS_FORCE_INLINE size_t PostingsReader::decode(
-  const byte_type* in, IndexFeatures features, PostingMeta& posting_meta) {
+inline size_t PostingsReader::decode(const byte_type* in,
+                                     IndexFeatures features, bool bounds,
+                                     PostingRecord& record) {
   const auto* p = in;
 
   SDB_ASSERT(IndexFeatures::None == (features & IndexFeatures::Vec) ||
              IndexFeatures::None ==
                (features & (IndexFeatures::Pos | IndexFeatures::Offs)));
 
-  const uint64_t next = uint64_t{posting_meta.pos_offset} + posting_meta.freq;
+  record = {};
+  auto& posting_meta = record.meta;
+  auto& pos = record.pos;
+  const bool has_freq = IsSubsetOf(IndexFeatures::Freq, features);
   const auto head = vread<uint64_t>(p);
   const bool single = (head & 1) != 0;
-  const bool follows = (head & 4) != 0;
+  const auto payload = head >> RecordPayloadShift(has_freq);
   if (single) {
     posting_meta.docs_count = 1;
-    posting_meta.doc_delta = static_cast<uint32_t>(head >> 3);
+    posting_meta.first = payload;
+    posting_meta.last = posting_meta.first;
   } else {
-    posting_meta.docs_count = static_cast<uint32_t>(head >> 4);
+    posting_meta.docs_count = static_cast<uint32_t>(payload);
   }
-  if (IndexFeatures::None != (features & IndexFeatures::Freq)) {
+  if (has_freq) {
     posting_meta.freq =
       posting_meta.docs_count + ((head & 2) != 0 ? 0 : 1 + vread<uint32_t>(p));
   }
 
-  if (!single && (head & 8) != 0) {
-    const auto size = *p++;
-    SDB_ASSERT(size != 0 && size <= PostingMeta::kInlineBytes);
-    posting_meta.inline_size = size;
-  } else {
-    posting_meta.inline_size = 0;
-    if (!single) {
-      posting_meta.doc_start += vread<uint64_t>(p);
+  if (!single) {
+    posting_meta.first = vread<uint32_t>(p);
+    posting_meta.last =
+      posting_meta.first + vread<uint32_t>(p) + (posting_meta.docs_count - 1);
+    if (bounds) {
+      posting_meta.best_freq = vread<uint32_t>(p);
+      posting_meta.best_norm = vread<uint32_t>(p);
+    }
+    switch (ShapeOf(posting_meta)) {
+      case PostingShape::Stream:
+        posting_meta.doc_start = vread<uint64_t>(p);
+        break;
+      case PostingShape::Pair:
+        posting_meta.index = posting_meta.freq > 2 ? 1 + vread<uint32_t>(p)
+                                                   : posting_meta.freq / 2;
+        break;
+      default:
+        break;
     }
   }
-  if (IndexFeatures::None != (features & IndexFeatures::Pos)) {
-    if (!follows || next >= PosGroup::kPositions) {
-      posting_meta.pos_start += vread<uint64_t>(p);
-      if (IndexFeatures::None != (features & IndexFeatures::Offs)) {
-        posting_meta.pay_start += vread<uint64_t>(p);
+  if (IsSubsetOf(IndexFeatures::Pos, features)) {
+    pos.pos_start = vread<uint64_t>(p);
+    if (IsSubsetOf(IndexFeatures::Offs, features)) {
+      pos.pay_start = vread<uint64_t>(p);
+    }
+    pos.pos_offset = vread<uint32_t>(p);
+    if (pos_limits::kBlockSize < posting_meta.freq) {
+      pos.pos_extent = vread<uint32_t>(p);
+      if (IsSubsetOf(IndexFeatures::Offs, features)) {
+        pos.pay_extent = vread<uint32_t>(p);
       }
     }
-    posting_meta.pos_offset = static_cast<uint16_t>(
-      follows ? next % PosGroup::kPositions : vread<uint32_t>(p));
-  } else if (IndexFeatures::None != (features & IndexFeatures::Vec)) {
-    posting_meta.pay_start += vread<uint64_t>(p);
-    posting_meta.pos_offset = static_cast<uint16_t>(vread<uint32_t>(p));
+  } else if (IsSubsetOf(IndexFeatures::Vec, features)) {
+    pos.pay_start = vread<uint64_t>(p);
+    pos.pos_offset = vread<uint32_t>(p);
   }
 
   if (doc_limits::kBlockSize < posting_meta.docs_count) {
-    posting_meta.doc_delta = vread<uint32_t>(p);
-  }
-
-  if (IndexFeatures::None != (features & IndexFeatures::Pos) &&
-      pos_limits::kBlockSize < posting_meta.freq) {
-    posting_meta.pos_extent = vread<uint32_t>(p);
-    if (IndexFeatures::None != (features & IndexFeatures::Offs)) {
-      posting_meta.pay_extent = vread<uint32_t>(p);
-    }
+    posting_meta.index = vread<uint32_t>(p);
   }
 
   SDB_ASSERT(p >= in);
@@ -256,37 +207,68 @@ auto PostingsReader::IteratorImpl(IndexFeatures field_features,
   }
 }
 
-auto ResolveInputType(DataInput::Type type, auto&& f) {
-  if (type == DataInput::Type::BytesViewInput) {
-    return f.template operator()<BytesViewInput>();
-  } else {
-    return f.template operator()<IndexInput>();
-  }
-}
-
-inline TermPostings::ptr PostingsReader::Postings(
-  IndexFeatures field_features, IndexFeatures required_features,
-  const PostingMeta& meta, bool has_score_bounds,
-  TermPostings::ptr reuse) const {
-  if (meta.docs_count == 0) {
-    return TermPostings::empty();
-  }
-
+inline PostingsCursor::ptr PostingsReader::Open(
+  PostingsHandles handles, IndexFeatures field_features,
+  IndexFeatures required_features) {
   return IteratorImpl(
     field_features, required_features,
-    [&]<typename IteratorTraits, typename FieldTraits> -> TermPostings::ptr {
-      return ResolveInputType(
-        _doc_in->GetType(), [&]<typename InputType> -> TermPostings::ptr {
-          using Stream = PostingsStream<IteratorTraits, FieldTraits, InputType>;
-          if (!reuse) {
-            reuse = memory::make_managed<Stream>();
-          }
-          SDB_ASSERT(dynamic_cast<Stream*>(reuse.get()) != nullptr);
-          static_cast<Stream&>(*reuse).Prepare(meta, *_doc_in, _pos_in.get(),
-                                               _pay_in.get(), has_score_bounds);
-          return std::move(reuse);
+    [&]<typename IteratorTraits, typename FieldTraits> -> PostingsCursor::ptr {
+      return Resolve(
+        handles.doc, [&]<typename InputType> -> PostingsCursor::ptr {
+          return std::make_unique<
+            PostingsStream<IteratorTraits, FieldTraits, InputType>>(
+            handles.doc, handles.pos, handles.pay);
         });
     });
+}
+
+inline void PostingsReader::ForEachDoc(PostingsHandles handles,
+                                       IndexFeatures field_features,
+                                       const PostingMeta& meta,
+                                       TermReader::Acceptor acceptor) {
+  IteratorImpl(
+    field_features, IndexFeatures::None,
+    [&]<typename IteratorTraits, typename FieldTraits> {
+      Resolve(handles.doc, [&]<typename InputType> {
+        PostingsStream<IteratorTraits, FieldTraits, InputType> stream{
+          handles.doc, handles.pos, handles.pay};
+        stream.Reset(meta, {});
+        doc_id_t docs[doc_limits::kBlockSize];
+        while (const auto n = stream.NextDocs(docs, nullptr)) {
+          for (uint32_t i = 0; i != n; ++i) {
+            SDB_ASSERT(doc_limits::valid(docs[i]));
+            if (!acceptor(docs[i])) {
+              return;
+            }
+          }
+        }
+      });
+    });
+}
+
+inline PostingsCursor::ptr OpenPostings(const TermReader& reader,
+                                        IndexFeatures required) {
+  return PostingsReader::Open(reader.Handles(), reader.meta().index_features,
+                              required);
+}
+
+inline void ReadPostingDocs(const TermReader& field, const PostingMeta& meta,
+                            TermReader::Acceptor acceptor) {
+  if (meta.docs_count == 0) {
+    return;
+  }
+  if (IsInline(meta)) {
+    const auto span = InlineSpan::Of(meta);
+    for (auto doc = span.first; !doc_limits::eof(doc);
+         doc = span.Seek(doc + 1)) {
+      if (!acceptor(doc)) {
+        return;
+      }
+    }
+    return;
+  }
+  PostingsReader::ForEachDoc(field.Handles(), field.meta().index_features, meta,
+                             acceptor);
 }
 
 }  // namespace irs

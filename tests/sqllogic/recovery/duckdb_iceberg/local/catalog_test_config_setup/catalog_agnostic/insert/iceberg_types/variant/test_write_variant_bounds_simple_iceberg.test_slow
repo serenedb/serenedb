@@ -1,0 +1,26 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: writing lower/upper bounds for shredded VARIANT columns into the manifest
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.variant_bounds_tbl;
+
+statement ok
+create table my_datalake.default_${__DATABASE__}.variant_bounds_tbl WITH ('format-version'='3') as from values
+({'age': 20, 'name': 'Alice'}::VARIANT),
+({'age': 30, 'name': 'Bob'}::VARIANT),
+({'age': 40, 'name': 'Jerry'}::VARIANT),
+({'age': 50, 'name': 'Dylan'}::VARIANT),
+({'age': 60, 'name': 'Zack'}::VARIANT) t(variant_col);

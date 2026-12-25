@@ -1,0 +1,18 @@
+show-column-names false
+
+# description: Test forcing RLE as the compression scheme
+
+statement ok
+CREATE TABLE test_rle (a BIGINT);
+
+statement ok
+INSERT INTO test_rle SELECT 3::BIGINT FROM range(0, 65535) UNION ALL SELECT 4::BIGINT FROM range(100000);
+
+statement ok
+CHECKPOINT
+
+query rowsort
+SELECT a, COUNT(*) FROM test_rle GROUP BY ALL
+----
+3	65535
+4	100000

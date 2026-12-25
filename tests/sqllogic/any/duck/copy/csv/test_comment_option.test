@@ -1,0 +1,139 @@
+show-column-names false
+
+control substitution on
+
+# description: Test that the comment option of csv reading works properly
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+# Test comment and skip option
+query rowsort
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/comments/17226.csv', comment='#', all_varchar=True, skip=0, ignore_errors=True)
+----
+1	2	3
+4	5	6
+
+# Comment must be different than quote and delimiter options
+statement error COMMENT must not appear in the DELIMITER specification and vice versa
+FROM  read_csv('${TEST_RESOURCES}/duckdb/data/csv/comments/mixed_options.csv', delim = ',', comment = ',', auto_detect = false, columns= {'a':'integer'})
+
+statement error COMMENT must not appear in the QUOTE specification and vice versa
+FROM  read_csv('${TEST_RESOURCES}/duckdb/data/csv/comments/mixed_options.csv', quote = ',', comment = ',', escape = '', delim = ';', auto_detect = false, columns= {'a':'integer'})
+
+query rowsort
+FROM '${TEST_RESOURCES}/duckdb/data/csv/comments/simple.csv';
+----
+1	3
+6	7
+
+query rowsort
+FROM '${TEST_RESOURCES}/duckdb/data/csv/comments/simple_comma.csv';
+----
+, I'm a csv file
+, This is also a baddy
+, You better skip me
+1;3
+6;7
+a;b
+
+query rowsort
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/comments/simple_comma.csv', comment = ',');
+----
+1	3
+6	7
+
+# Lets try over a vector size
+query rowsort
+FROM '${TEST_RESOURCES}/duckdb/data/csv/comments/big.csv' limit 5;
+----
+1	3
+1	3
+1	3
+6	7
+6	7
+
+# Check commented data-points are not in the data
+query
+FROM '${TEST_RESOURCES}/duckdb/data/csv/comments/big.csv' where  a = 20
+----
+
+query
+SELECT count(*) FROM '${TEST_RESOURCES}/duckdb/data/csv/comments/big.csv'
+----
+1448
+
+# Test empty spaces
+query rowsort
+FROM '${TEST_RESOURCES}/duckdb/data/csv/comments/empty_space.csv';
+----
+1	3
+1	3
+1	3
+1	3
+
+# Lets try with a buffer limit
+
+loop buffer_size 30 35
+
+query rowsort
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/comments/simple.csv', buffer_size = ${buffer_size}) limit 5;
+----
+1	3
+6	7
+
+endloop
+
+# Test that fully commented lines are ignored by the parameter header but not by skiprows.
+query
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/comments/simple.csv', skip = 2);
+----
+6	7
+
+# Test we can detect comments and skip rows at the same time
+query rowsort
+FROM '${TEST_RESOURCES}/duckdb/data/csv/comments/invalid_rows.csv';
+----
+1	3
+6	7
+
+query
+select SkipRows, Comment FROM sniff_csv('${TEST_RESOURCES}/duckdb/data/csv/comments/invalid_rows.csv');
+----
+2	#
+
+# Test ignore errors
+statement error Expected Number of Columns: 2 Found: 1
+select count(*) FROM '${TEST_RESOURCES}/duckdb/data/csv/comments/error.csv';
+
+query
+select count(*) FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/comments/error.csv', ignore_errors = true);
+----
+2726
+
+query
+select count(*) FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/comments/error.csv', ignore_errors = true, comment = '#');
+----
+2726
+
+query
+select comment, columns from sniff_csv('${TEST_RESOURCES}/duckdb/data/csv/comments/error.csv', ignore_errors = true);
+----
+#	{"(a,BIGINT)","(b,BIGINT)"}
+
+query
+select comment, columns from sniff_csv('${TEST_RESOURCES}/duckdb/data/csv/comments/error.csv', ignore_errors = true);
+----
+#	{"(a,BIGINT)","(b,BIGINT)"}
+
+# Test set skip row
+loop i 0 2
+
+query rowsort
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/comments/simple.csv',skip=${i});
+----
+1	3
+6	7
+
+endloop

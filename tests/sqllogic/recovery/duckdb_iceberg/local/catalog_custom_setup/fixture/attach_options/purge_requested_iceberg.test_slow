@@ -1,0 +1,77 @@
+control substitution on
+
+# description: test purge requested attach option
+
+# Do not ignore 'HTTP' error messages!
+statement ok
+CREATE SECRET (
+    TYPE S3,
+    KEY_ID '${MINIO_ACCESS_KEY}',
+    SECRET '${MINIO_SECRET_KEY}',
+    ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',
+    URL_STYLE 'path',
+    USE_SSL 0
+);
+
+statement ok
+ATTACH '' AS my_datalake (
+    TYPE ICEBERG,
+    CLIENT_ID 'admin',
+    CLIENT_SECRET 'password',
+    URI '${ICEBERG_REST_URL}',
+    purge_requested True
+);
+
+# Each recovery database needs its own namespace in the empty REST catalog.
+statement ok
+CREATE SCHEMA my_datalake.default_${__DATABASE__};
+
+# The default server log is not queryable through sdb_logs_parsed().
+statement ok
+call enable_logging('http', storage='memory');
+
+statement ok
+create table my_datalake.default_${__DATABASE__}.test_purge_table as select range a from range(100);
+
+statement ok
+CALL truncate_sdb_logs()
+
+# purgeRequested = true from attach option.
+statement ok
+drop table my_datalake.default_${__DATABASE__}.test_purge_table;
+
+query
+SELECT request.url = '${ICEBERG_REST_URL}/v1/namespaces/default_${__DATABASE__}/tables/test_purge_table?purgeRequested=true'
+FROM sdb_logs_parsed('HTTP') WHERE request.type = 'DELETE';
+----
+?column?
+t
+
+statement ok
+DETACH my_datalake;
+
+statement ok
+ATTACH '' AS my_datalake (
+    TYPE ICEBERG,
+    CLIENT_ID 'admin',
+    CLIENT_SECRET 'password',
+    URI '${ICEBERG_REST_URL}',
+    purge_requested false
+);
+
+statement ok
+create table my_datalake.default_${__DATABASE__}.test_purge_table as select range a from range(100);
+
+statement ok
+CALL truncate_sdb_logs()
+
+# purgeRequested = false from attach option.
+statement ok
+drop table my_datalake.default_${__DATABASE__}.test_purge_table;
+
+query
+SELECT request.url = '${ICEBERG_REST_URL}/v1/namespaces/default_${__DATABASE__}/tables/test_purge_table?purgeRequested=false'
+FROM sdb_logs_parsed('HTTP') WHERE request.type = 'DELETE';
+----
+?column?
+t

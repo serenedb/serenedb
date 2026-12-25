@@ -1,0 +1,19 @@
+control substitution on
+
+# description: Test copy statement with default values
+
+# load CSV file into a table
+statement ok
+CREATE TABLE test (a INTEGER, b VARCHAR DEFAULT('hello'), c INTEGER DEFAULT(3+4));
+
+statement count 5000
+COPY test (a) FROM '${TEST_RESOURCES}/duckdb/data/csv/test/test_default.csv';
+
+statement count 5000
+COPY test (c) FROM '${TEST_RESOURCES}/duckdb/data/csv/test/test_default.csv';
+
+query
+SELECT COUNT(a), COUNT(b), COUNT(c), MIN(LENGTH(b)), MAX(LENGTH(b)), SUM(a), SUM(c) FROM test;
+----
+count	count	count	min	max	sum	sum
+5000	10000	10000	5	5	12497500	12532500

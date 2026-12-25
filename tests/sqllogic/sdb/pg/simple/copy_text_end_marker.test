@@ -1,6 +1,10 @@
 control substitution on
 
 statement ok
+SET threads = 4;
+
+
+statement ok
 CREATE TABLE marker (id INT, v TEXT);
 
 
@@ -66,7 +70,7 @@ COPY (SELECT ('2' || chr(9) || 'seven' || chr(10) || '\\.')::BLOB)
 TO '${__TEST_DIR__}/marker_at_end.dat' (FORMAT BLOB);
 
 
-statement count 1
+statement error end-of-copy marker is not alone on its line
 COPY marker FROM '${__TEST_DIR__}/marker_at_end.dat';
 
 
@@ -93,7 +97,6 @@ SELECT id, v FROM marker ORDER BY id;
 ----
 id	v
 1	six
-2	seven
 3	\\.
 
 
@@ -106,6 +109,23 @@ statement error
 COPY marker FROM '${__TEST_DIR__}/marker_then_data.dat';
 ----
 db error: ERROR: end-of-copy marker is followed by data
+
+
+# A COPY with WHERE reads its rows one chunk at a time and fails on data after the marker alike.
+
+statement error
+COPY marker FROM '${__TEST_DIR__}/marker_then_data.dat' WHERE id > 0;
+----
+db error: ERROR: end-of-copy marker is followed by data
+
+
+statement ok
+COPY (SELECT ('\\.' || chr(10))::BLOB)
+TO '${__TEST_DIR__}/marker_only.dat' (FORMAT BLOB);
+
+
+statement count 0
+COPY marker FROM '${__TEST_DIR__}/marker_only.dat' WHERE id > 0;
 
 
 statement ok
@@ -156,7 +176,7 @@ query
 SELECT count(*) AS n FROM marker;
 ----
 n
-3
+2
 
 
 statement ok
@@ -325,3 +345,84 @@ statement error
 COPY marker FROM '${__TEST_DIR__}/marker_data_in_next_range.dat';
 ----
 db error: ERROR: end-of-copy marker is followed by data
+
+
+statement ok
+SET threads = 1;
+
+
+statement count 2097151
+COPY marker FROM '${__TEST_DIR__}/marker_data_in_next_range.dat';
+
+
+statement ok
+COPY (SELECT (repeat('7' || chr(9) || 'x' || chr(10), 262142) || '7' || chr(9) || 'xx' || chr(10) || '\\.' || chr(10) || repeat('8' || chr(9) || 'y' || chr(10), 1000))::BLOB)
+TO '${__TEST_DIR__}/marker_at_range_end.dat' (FORMAT BLOB);
+
+
+statement count 262143
+COPY marker FROM '${__TEST_DIR__}/marker_at_range_end.dat';
+
+
+statement ok
+COPY (SELECT ('1' || chr(9) || 'six' || chr(10) || '\\.' || chr(10) || repeat(chr(10), 2200000) || '2' || chr(9) || 'seven' || chr(10))::BLOB)
+TO '${__TEST_DIR__}/marker_next_batch.dat.gz' (FORMAT BLOB);
+
+
+statement count 1
+COPY marker FROM '${__TEST_DIR__}/marker_next_batch.dat.gz';
+
+
+statement count 1
+COPY marker FROM '${__TEST_DIR__}/marker_then_data.dat';
+
+
+statement count 1
+COPY marker FROM '${__TEST_DIR__}/marker_then_data.dat' WHERE id > 0;
+
+
+statement count 1
+COPY marker FROM '${__TEST_DIR__}/marker_then_data.dat.gz';
+
+
+statement count 1
+COPY marker FROM '${__TEST_DIR__}/marker_late_data.dat.gz';
+
+
+statement ok
+SET threads = 4;
+
+
+statement ok
+COPY (SELECT ('abc' || chr(9) || 'x' || chr(10) || '\\.' || chr(10) || '2' || chr(9) || 'y' || chr(10))::BLOB)
+TO '${__TEST_DIR__}/marker_after_bad_row.dat' (FORMAT BLOB);
+
+
+statement error
+COPY marker FROM '${__TEST_DIR__}/marker_after_bad_row.dat';
+----
+db error: ERROR: invalid input syntax for type integer: "abc"
+
+
+statement ok
+COPY (
+  SELECT string_agg(
+    CASE WHEN i = 65540 THEN '\\.'
+         ELSE CASE WHEN i = 65530 THEN 'xxxxxxx' ELSE lpad(i::text, 7, '0') END || chr(9) || 'abcdefg' END || chr(10),
+    '' ORDER BY i)::BLOB
+  FROM generate_series(0, 262143) AS s(i)
+) TO '${__TEST_DIR__}/marker_after_bad_range.dat' (FORMAT BLOB);
+
+
+statement ok
+SET threads = 4;
+
+
+statement error
+COPY marker FROM '${__TEST_DIR__}/marker_after_bad_range.dat';
+----
+db error: ERROR: invalid input syntax for type integer: "xxxxxxx"
+
+
+statement ok
+RESET threads;

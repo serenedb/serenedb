@@ -20,7 +20,7 @@
 
 #pragma once
 
-#include <duckdb/common/types/string_type.hpp>
+#include <iresearch/common/types/string_type.hpp>
 #include <string_view>
 
 #include "iresearch/analysis/text/case/case.hpp"
@@ -51,7 +51,7 @@ class CaseRuns {
     const Offs offs{static_cast<uint32_t>(begin), static_cast<uint32_t>(end)};
     const uint32_t n = offs.end - offs.start;
     if constexpr (KeepNonAscii) {
-      if (!classify::IsAsciiValue(_base + offs.start, n)) {
+      if (!utf8_utils::IsAscii(_base + offs.start, n)) {
         _sink.EmitCaseConvertedUtf8<Layout, C == Case::Lower>(
           std::string_view{_base + offs.start, n}, offs);
         return;
@@ -88,7 +88,8 @@ template<TokenLayout Layout, Case C, bool KeepNonAscii,
          typename Progress = classify::NoProgress>
 IRS_NO_INLINE void SplitByNonAlphaFill(duckdb::string_t raw, TokenSink& sink,
                                        Progress progress = {}) {
-  const char* const base = raw.GetData();
+  classify::Block inlined;
+  const char* const base = classify::BlockData(raw, inlined);
   const size_t size = raw.GetSize();
   const char* const limit = base + size;
   const auto* const bytes = reinterpret_cast<const byte_type*>(base);
@@ -134,7 +135,8 @@ template<TokenLayout Layout, Case C, bool KnownAscii,
          typename Progress = classify::NoProgress>
 void SplitByNonSpaceFill(duckdb::string_t raw, TokenSink& sink,
                          Progress progress = {}) {
-  const char* const base = raw.GetData();
+  classify::Block inlined;
+  const char* const base = classify::BlockData(raw, inlined);
   const auto* const bytes = reinterpret_cast<const byte_type*>(base);
   const size_t size = raw.GetSize();
   if constexpr (C == Case::None) {
@@ -165,14 +167,15 @@ void SplitByNonAlnumFill(duckdb::string_t raw, TokenSink& sink,
   if constexpr (KnownAscii && !Letters) {
     SplitByNonAlphaFill<Layout, C, false>(raw, sink, progress);
   } else {
-    const char* const base = raw.GetData();
+    classify::Block inlined;
+    const char* const base = classify::BlockData(raw, inlined);
     const char* const limit = base + raw.GetSize();
     const auto emit = [&](size_t begin, size_t end) IRS_FORCE_INLINE {
       const Offs offs{static_cast<uint32_t>(begin), static_cast<uint32_t>(end)};
       const uint32_t n = offs.end - offs.start;
       if constexpr (C == Case::None) {
         sink.EmitSlice<Layout>(base, limit, offs);
-      } else if (KnownAscii || classify::IsAsciiValue(base + offs.start, n)) {
+      } else if (KnownAscii || utf8_utils::IsAscii(base + offs.start, n)) {
         sink.EmitSliceCaseConverted<Layout, C == Case::Lower>(base, limit,
                                                               offs);
       } else {

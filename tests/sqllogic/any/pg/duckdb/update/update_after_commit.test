@@ -1,0 +1,25 @@
+# description: Issue #6651 - Crash When Updating after Commit
+
+statement ok
+CREATE TABLE a (b int);
+
+statement ok
+BEGIN;
+
+statement ok
+INSERT INTO a VALUES (1);
+
+statement ok
+UPDATE a SET b = b + 10;
+
+statement ok
+COMMIT;
+
+statement ok
+UPDATE a SET b = b + 10;
+
+query
+SELECT * FROM a
+----
+b
+21

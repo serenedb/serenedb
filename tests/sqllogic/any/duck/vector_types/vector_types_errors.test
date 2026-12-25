@@ -1,0 +1,9 @@
+show-column-names false
+
+# description: Test unsupported inputs for test_vector_types
+
+statement error Unimplemented type for test_vector_types
+FROM test_vector_types(NULL::VARIANT);
+
+statement error Unimplemented type for test_vector_types
+FROM test_vector_types({a: 1, b: 2}::VARIANT);

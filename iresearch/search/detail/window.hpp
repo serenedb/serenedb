@@ -36,7 +36,7 @@
 namespace irs::detail {
 
 inline constexpr size_t kWindowWords = 64;
-inline constexpr doc_id_t kWindowBits = BitsRequired<uint64_t>();
+inline constexpr uint32_t kWindowBits = BitsRequired<uint64_t>();
 inline constexpr doc_id_t kWindowDocs = kWindowWords * kWindowBits;
 inline constexpr uint32_t kSparseInverse = BitsRequired<doc_id_t>();
 inline constexpr uint32_t kSparseWindow = kWindowDocs / kSparseInverse;
@@ -45,7 +45,7 @@ inline constexpr uint64_t kProbeSteps =
   std::countr_zero(doc_limits::kBlockSize) + 2;
 inline constexpr uint32_t kProbeWindow = kWindowDocs / kProbeSteps;
 
-static_assert(kWindowDocs < doc_limits::eof());
+static_assert(kWindowDocs <= doc_limits::kHeadroom);
 
 struct ABSL_CACHELINE_ALIGNED Scratch {
   uint64_t words[kWindowWords];
@@ -63,6 +63,10 @@ struct ABSL_CACHELINE_ALIGNED Scratch {
 template<typename T>
 using WindowBuf = SlackBuf<T, kWindowDocs, 0>;
 
+IRS_FORCE_INLINE constexpr doc_id_t WindowStart(doc_id_t doc) noexcept {
+  return doc & ~(kWindowBits - 1);
+}
+
 IRS_FORCE_INLINE constexpr size_t WindowWords(doc_id_t min,
                                               doc_id_t max) noexcept {
   SDB_ASSERT(min < max);
@@ -72,11 +76,10 @@ IRS_FORCE_INLINE constexpr size_t WindowWords(doc_id_t min,
 
 IRS_FORCE_INLINE constexpr bool NextWindow(doc_id_t min, doc_id_t next,
                                            doc_id_t& target) noexcept {
-  const auto after = min + kWindowDocs;
-  if (after < min) {
+  if (min > doc_limits::kEOF - kWindowDocs) {
     return false;
   }
-  target = std::max(next, after);
+  target = std::max(next, min + kWindowDocs);
   return true;
 }
 
@@ -117,20 +120,17 @@ inline IRS_FORCE_INLINE void Clear(uint64_t* IRS_RESTRICT dst,
 inline void ClearScored(uint64_t* IRS_RESTRICT words,
                         score_t* IRS_RESTRICT window) noexcept {
   for (uint32_t w = 0; w != kWindowWords; ++w) {
-    auto word = words[w];
-    words[w] = 0;
     const auto base = w * kWindowBits;
-    while (word != 0) {
-      window[base + std::countr_zero(word)] = 0;
-      word = PopBit(word);
-    }
+    ForEachSetBit(
+      words[w], [&](uint32_t bit) IRS_FORCE_INLINE { window[base + bit] = 0; });
+    words[w] = 0;
   }
 }
 
 inline doc_id_t FindSet(const uint64_t* IRS_RESTRICT mask,
                         doc_id_t offset) noexcept {
   auto word = offset / kWindowBits;
-  auto bits = mask[word] & (~uint64_t{0} << (offset % kWindowBits));
+  auto bits = mask[word] & HeadMask(offset);
   for (;;) {
     if (bits != 0) {
       return static_cast<doc_id_t>(word * kWindowBits + std::countr_zero(bits));
@@ -140,15 +140,6 @@ inline doc_id_t FindSet(const uint64_t* IRS_RESTRICT mask,
     }
     bits = mask[word];
   }
-}
-
-inline IRS_FORCE_INLINE uint32_t Cardinality(const uint64_t* IRS_RESTRICT src,
-                                             size_t words) noexcept {
-  uint32_t card = 0;
-  for (size_t w = 0; w != words; ++w) {
-    card += static_cast<uint32_t>(std::popcount(src[w]));
-  }
-  return card;
 }
 
 inline IRS_FORCE_INLINE uint32_t CountAndClear(uint64_t* IRS_RESTRICT dst,
@@ -169,14 +160,12 @@ inline uint32_t TakeDocs(doc_id_t min, uint64_t* IRS_RESTRICT words,
     live |= static_cast<uint64_t>(words[w] != 0) << w;
   }
   uint32_t n = 0;
-  for (; live != 0; live = PopBit(live)) {
-    const auto w = static_cast<uint32_t>(std::countr_zero(live));
+  ForEachSetBit(live, [&](uint32_t w) IRS_FORCE_INLINE {
     const auto base = min + w * kWindowBits;
-    for (auto word = words[w]; word != 0; word = PopBit(word)) {
-      out[n++] = base + static_cast<doc_id_t>(std::countr_zero(word));
-    }
+    ForEachSetBit(
+      words[w], [&](uint32_t bit) IRS_FORCE_INLINE { out[n++] = base + bit; });
     words[w] = 0;
-  }
+  });
   return n;
 }
 
@@ -220,16 +209,16 @@ inline IRS_FORCE_INLINE void And(uint64_t* IRS_RESTRICT dst,
   }
 }
 
-inline IRS_FORCE_INLINE uint32_t FoldAnd(uint64_t* IRS_RESTRICT dst,
+inline IRS_FORCE_INLINE uint32_t AndLive(uint64_t* IRS_RESTRICT dst,
                                          const uint64_t* IRS_RESTRICT src,
                                          size_t words) noexcept {
-  uint32_t card = 0;
+  uint32_t live = 0;
   for (size_t w = 0; w != words; ++w) {
     const auto word = dst[w] & src[w];
     dst[w] = word;
-    card += static_cast<uint32_t>(std::popcount(word));
+    live += static_cast<uint32_t>(word != 0);
   }
-  return card;
+  return live;
 }
 
 inline IRS_FORCE_INLINE uint32_t FoldAndNot(uint64_t* IRS_RESTRICT dst,
@@ -245,36 +234,17 @@ inline IRS_FORCE_INLINE uint32_t FoldAndNot(uint64_t* IRS_RESTRICT dst,
 }
 
 inline IRS_FORCE_INLINE uint64_t WordAt(const UnalignedWord* IRS_RESTRICT src,
-                                        uint32_t count, int64_t at) noexcept {
-  const int64_t idx = at >> 6;
-  const auto shift = static_cast<uint32_t>(at & 63);
-  const auto word = [&](int64_t i) noexcept -> uint64_t {
-    return i >= 0 && i < static_cast<int64_t>(count)
-             ? src[static_cast<size_t>(i)]
-             : uint64_t{0};
+                                        uint32_t count, int32_t at) noexcept {
+  const uint32_t idx = at >> 6;
+  const uint32_t shift = at & 63;
+  const auto word = [&](uint32_t i) noexcept -> uint64_t {
+    return i < count ? src[i] : uint64_t{0};
   };
   const auto lo = word(idx);
   if (shift == 0) {
     return lo;
   }
   return (lo >> shift) | (word(idx + 1) << (kWindowBits - shift));
-}
-
-inline IRS_FORCE_INLINE void ClearInclusive(uint64_t* IRS_RESTRICT words,
-                                            uint64_t lo, uint64_t hi) noexcept {
-  const auto first = static_cast<uint32_t>(lo / kWindowBits);
-  const auto last = static_cast<uint32_t>(hi / kWindowBits);
-  const uint64_t head = ~uint64_t{0} << (lo % kWindowBits);
-  const uint64_t tail = ~uint64_t{0} >> (kWindowBits - 1 - hi % kWindowBits);
-  if (first == last) {
-    words[first] &= ~(head & tail);
-    return;
-  }
-  words[first] &= ~head;
-  for (auto i = first + 1; i != last; ++i) {
-    words[i] = 0;
-  }
-  words[last] &= ~tail;
 }
 
 inline IRS_FORCE_INLINE void FoldCarry(uint64_t* IRS_RESTRICT planes,

@@ -1,0 +1,71 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: COPY TO a compressed CSV or JSON file from many threads, in and out of order
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+SET threads=8;
+
+statement ok
+CREATE TABLE pieces AS SELECT i, 'row ' || i || repeat('x', i % 50) AS s FROM range(400000) t(i);
+
+foreach compression gzip zstd
+
+statement ok
+SET preserve_insertion_order=false;
+
+statement ok
+COPY pieces TO '${__TEST_DIR__}/pieces_${compression}.csv' (FORMAT csv, HEADER, COMPRESSION ${compression});
+
+query
+SELECT count(*), sum(i), count(DISTINCT s) FROM read_csv('${__TEST_DIR__}/pieces_${compression}.csv', compression='${compression}', header=true)
+----
+400000	79999800000	400000
+
+query
+SELECT count(*) FROM (FROM pieces EXCEPT ALL FROM read_csv('${__TEST_DIR__}/pieces_${compression}.csv', compression='${compression}', header=true))
+----
+0
+
+statement ok
+COPY pieces TO '${__TEST_DIR__}/pieces_${compression}.ndjson' (FORMAT json, COMPRESSION ${compression});
+
+query
+SELECT count(*), sum(i) FROM read_ndjson('${__TEST_DIR__}/pieces_${compression}.ndjson', compression='${compression}', columns={'i': 'BIGINT', 's': 'VARCHAR'})
+----
+400000	79999800000
+
+statement ok
+SET preserve_insertion_order=true;
+
+statement ok
+COPY (FROM pieces ORDER BY i DESC) TO '${__TEST_DIR__}/pieces_ordered_${compression}.csv' (FORMAT csv, HEADER false, COMPRESSION ${compression});
+
+query
+SELECT count(*), count(*) FILTER (WHERE previous <> i + 1) FROM (SELECT i, lag(i) OVER (ORDER BY file_row_number) AS previous FROM read_csv('${__TEST_DIR__}/pieces_ordered_${compression}.csv', compression='${compression}', header=false, file_row_number=true, columns={'i': 'BIGINT', 's': 'VARCHAR'}))
+----
+400000	0
+
+statement ok
+COPY (FROM pieces ORDER BY i) TO '${__TEST_DIR__}/pieces_${compression}.json' (FORMAT json, ARRAY true, COMPRESSION ${compression});
+
+query
+SELECT count(*), sum(i), min(i) FROM read_json('${__TEST_DIR__}/pieces_${compression}.json', compression='${compression}', format='array', columns={'i': 'BIGINT', 's': 'VARCHAR'})
+----
+400000	79999800000	0
+
+statement ok
+COPY (FROM pieces WHERE i < 0) TO '${__TEST_DIR__}/pieces_empty_${compression}.csv' (FORMAT csv, HEADER, COMPRESSION ${compression});
+
+query
+SELECT count(*), sum(i) FROM read_csv('${__TEST_DIR__}/pieces_empty_${compression}.csv', compression='${compression}', header=true, columns={'i': 'BIGINT', 's': 'VARCHAR'})
+----
+0	NULL
+
+endloop

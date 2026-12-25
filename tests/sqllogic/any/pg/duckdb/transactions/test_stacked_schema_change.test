@@ -1,0 +1,67 @@
+# description: Stacked schema changes
+
+statement ok
+CREATE TABLE a(i INTEGER)
+
+statement ok
+INSERT INTO a VALUES (44)
+
+query
+SELECT i FROM a
+----
+i
+44
+
+statement ok
+BEGIN TRANSACTION
+
+statement ok
+DROP TABLE a
+
+statement ok
+CREATE TABLE a(i INTEGER)
+
+statement ok
+INSERT INTO a VALUES (45)
+
+query
+SELECT i FROM a
+----
+i
+45
+
+statement ok
+ROLLBACK
+
+query
+SELECT i FROM a
+----
+i
+44
+
+statement ok
+BEGIN TRANSACTION
+
+statement ok
+DROP TABLE a
+
+statement ok
+CREATE TABLE a(i INTEGER)
+
+statement ok
+INSERT INTO a VALUES (46)
+
+query
+SELECT i FROM a
+----
+i
+46
+
+statement ok
+COMMIT
+
+query
+SELECT i FROM a
+----
+i
+46

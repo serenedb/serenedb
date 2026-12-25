@@ -1,0 +1,29 @@
+show-column-names false
+
+# description: Qualify clause binder error
+
+query
+SELECT c0, count(c0) over () AS count_window FROM (SELECT 1) t0(c0) GROUP BY c0 QUALIFY count_window;
+----
+1	1
+
+query
+SELECT * FROM (SELECT 1) t0(c0) GROUP BY c0 QUALIFY count(c0) OVER ();
+----
+1
+
+statement error Combining QUALIFY with GROUP BY ALL is not supported yet
+SELECT * FROM (SELECT 1) t0(c0) GROUP BY ALL QUALIFY count(c0) OVER ();
+
+statement error Cannot mix aggregates with non-aggregated columns
+SELECT 1 FROM (SELECT 2) t0(c0) QUALIFY (c0, dense_rank() OVER(), mode(0));
+
+query
+SELECT 1 FROM (SELECT 2) t0(c0) QUALIFY (count(sum(42)) OVER());
+----
+1
+
+query
+SELECT 1 FROM (SELECT 2) t0(c0) QUALIFY (count(sum(c0)) OVER());
+----
+1

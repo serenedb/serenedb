@@ -81,7 +81,7 @@ class DocsMaskBase {
   }
 
   IRS_FORCE_INLINE doc_id_t NextLive(doc_id_t doc) noexcept {
-    if (doc - _from < _gap) [[likely]] {
+    if (const uint32_t offset = doc - _from; offset < _gap) [[likely]] {
       return doc;
     }
     while (!doc_limits::eof(doc) && SpanProbe(doc) == doc) {
@@ -116,12 +116,11 @@ class DocsMaskBase {
     uint64_t dead[detail::kWindowWords];
     const auto count = DeadWords<false>(min, max, dead);
     for (size_t w = 0; w != count; ++w) {
-      auto cleared = words[w] & dead[w];
+      const auto cleared = words[w] & dead[w];
       words[w] &= ~dead[w];
-      while (cleared != 0) {
-        scores[w * 64 + static_cast<size_t>(std::countr_zero(cleared))] = reset;
-        cleared &= cleared - 1;
-      }
+      ForEachSetBit(cleared, [&](uint32_t bit) IRS_FORCE_INLINE {
+        scores[w * 64 + bit] = reset;
+      });
     }
   }
 
@@ -132,8 +131,8 @@ class DocsMaskBase {
     std::fill_n(dead, count, uint64_t{0});
     Self().template Apply<false>(min, max, dead);
     if constexpr (kPadTail) {
-      if (const auto rest = (max - min) % 64; rest != 0) {
-        dead[count - 1] |= ~uint64_t{0} << rest;
+      if (const uint32_t span = max - min; span % 64 != 0) {
+        dead[count - 1] |= HeadMask(span);
       }
     }
     return count;
@@ -141,7 +140,7 @@ class DocsMaskBase {
 
  private:
   IRS_FORCE_INLINE doc_id_t SpanProbe(doc_id_t doc) noexcept {
-    const doc_id_t offset = doc - _from;
+    const uint32_t offset = doc - _from;
     if (offset < _gap) {
       return _lo;
     }
@@ -173,8 +172,8 @@ class DocsMaskBase {
   doc_id_t _from = 0;
   doc_id_t _lo = 0;
   doc_id_t _hi = 0;
-  doc_id_t _gap = 0;
-  doc_id_t _span = 0;
+  uint32_t _gap = 0;
+  uint32_t _span = 0;
 };
 
 }  // namespace irs

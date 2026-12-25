@@ -1,0 +1,64 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Local files of every format are read in place or from the file, never kept by the external file cache, unless cache_local_files reads them like remote ones
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+onlyif duckdb
+statement ok
+LOAD arrow
+
+statement ok
+COPY (SELECT i, i::VARCHAR || '-row' AS s FROM range(200000) t(i)) TO '${__TEST_DIR__}/local_big.csv' (HEADER);
+
+statement ok
+COPY (SELECT i, i::VARCHAR || '-row' AS s FROM range(1000) t(i)) TO '${__TEST_DIR__}/local_small.csv' (HEADER);
+
+statement ok
+COPY (SELECT i, i::VARCHAR || '-row' AS s FROM range(200000) t(i)) TO '${__TEST_DIR__}/local_big.parquet';
+
+statement ok
+COPY (SELECT i, i::VARCHAR || '-row' AS s FROM range(200000) t(i)) TO '${__TEST_DIR__}/local_big.arrow' (FORMAT ARROW);
+
+statement ok
+COPY (SELECT i, i::VARCHAR || '-row' AS s FROM range(200000) t(i)) TO '${__TEST_DIR__}/local_big.json';
+
+statement ok
+COPY (SELECT i, i::VARCHAR || '-row' AS s FROM range(200000) t(i)) TO '${__TEST_DIR__}/local_big.avro' (FORMAT AVRO);
+
+foreach file local_big.csv local_small.csv local_big.parquet local_big.arrow local_big.json local_big.avro
+
+query
+SELECT count(*) > 0 FROM '${__TEST_DIR__}/${file}';
+----
+true
+
+endloop
+
+query
+SELECT count(*) FROM sdb_external_file_cache();
+----
+0
+
+statement ok
+SET cache_local_files = true;
+
+query
+SELECT count(*), sum(i) FROM read_avro('${__TEST_DIR__}/local_big.avro');
+----
+200000	19999900000
+
+query
+SELECT count(*) > 0 FROM sdb_external_file_cache() WHERE path LIKE '%local_big.avro';
+----
+t
+
+query
+SELECT count(*), sum(i) FROM read_avro('${__TEST_DIR__}/local_big.avro');
+----
+200000	19999900000

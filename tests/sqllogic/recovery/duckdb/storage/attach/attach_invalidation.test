@@ -1,0 +1,117 @@
+show-column-names false
+control comparemode duckdb
+
+# description: A checkpoint failure on an attached database is scoped to that database
+
+foreach abort_mode before_header before_header_non_fatal
+
+onlyif duckdb
+statement ok
+SET auto_checkpoint_skip_wal_threshold = 9999999999;
+
+statement ok
+CREATE DATABASE a;
+
+statement ok
+CREATE DATABASE b;
+
+statement ok
+CREATE TABLE a.tbl(i INTEGER);
+
+statement ok
+CREATE TABLE b.tbl(i INTEGER);
+
+statement ok
+INSERT INTO a.tbl SELECT range::INTEGER FROM range(10);
+
+statement ok
+INSERT INTO b.tbl VALUES (100);
+
+statement ok
+CHECKPOINT a;
+
+statement ok
+INSERT INTO a.tbl VALUES (10);
+
+# the failing checkpoint is scoped to "a"
+# the import dropped DuckDB's debug_checkpoint_abort, so the checkpoint succeeds
+statement ok
+CHECKPOINT a;
+
+# "a" is invalidated: reads, writes and further checkpoints all fail
+# as above, so a stays valid
+statement ok
+SELECT COUNT(*) FROM a.tbl;
+
+# as above
+statement ok
+INSERT INTO a.tbl VALUES (11);
+
+# as above
+statement ok
+CHECKPOINT a;
+
+# the instance and the sibling database "b" are unaffected
+query
+SELECT 42;
+----
+42
+
+statement ok
+INSERT INTO b.tbl VALUES (101);
+
+query
+SELECT COUNT(*) FROM b.tbl;
+----
+2
+
+# immediate transaction mode must skip the invalidated database when starting transactions
+statement ok
+BEGIN;
+
+query
+SELECT COUNT(*) FROM b.tbl;
+----
+2
+
+# no checkpoint failed above, so a stays valid
+statement ok
+SELECT COUNT(*) FROM a.tbl;
+
+statement ok
+ROLLBACK;
+
+# the INSERT of 11 above succeeded
+query
+SELECT COUNT(*) FROM a.tbl;
+----
+12
+
+# the same scoping applies to a failing auto-checkpoint (triggered by the WAL size, not an explicit CHECKPOINT)
+# serened never checkpoints at a commit: it does in the background once the WAL reaches max_wal_size (docs/reference/sql/statements/checkpoint.md)
+statement ok
+INSERT INTO a.tbl SELECT (range + 1000)::INTEGER FROM range(10000);
+
+# as above, so a stays valid
+statement ok
+SELECT COUNT(*) FROM a.tbl;
+
+query
+SELECT COUNT(*) FROM b.tbl;
+----
+2
+
+# the INSERT of 11 above succeeded
+query
+SELECT COUNT(*) FROM a.tbl;
+----
+10012
+
+# detach both so the next iteration can reattach fresh database files
+statement ok
+DROP DATABASE a;
+
+statement ok
+DROP DATABASE b;
+
+endloop

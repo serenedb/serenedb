@@ -1,0 +1,53 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Issue 3821: Setting default_collation=NOCASE modifies values of GROUP BY queries
+
+# one INSERT fills t, as t_schema below, so its rows keep their order: a UNION ALL's branches can arrive in any order in
+# serened (https://github.com/serenedb/serenedb/issues/2105), and the groups below show their first row
+statement ok
+CREATE TABLE t(x VARCHAR);
+
+statement ok
+INSERT INTO t VALUES ('hello'), ('WORLD'), ('WoRlD');
+
+# 3 groups because no collation
+query rowsort
+SELECT x FROM t GROUP BY 1;
+----
+WORLD
+WoRlD
+hello
+
+query rowsort
+SELECT x COLLATE NOCASE FROM t GROUP BY 1;
+----
+WORLD
+hello
+
+query
+SELECT COUNT(*) FROM t GROUP BY x COLLATE NOCASE ORDER BY ALL;
+----
+1
+2
+
+statement ok
+CREATE TABLE t_schema(x VARCHAR COLLATE NOCASE);
+
+statement ok
+INSERT INTO t_schema VALUES ('hello'), ('WORLD'), ('WoRlD');
+
+query rowsort
+SELECT x FROM t_schema GROUP BY x;
+----
+WORLD
+hello
+
+statement ok
+SET default_collation=NOCASE;
+
+query rowsort
+SELECT x FROM t GROUP BY 1;
+----
+WORLD
+hello

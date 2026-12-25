@@ -1,1 +1,1 @@
-target_sources(sereneserver PRIVATE process.cpp)
+target_sources(sereneserver PRIVATE embedded.cpp process.cpp)

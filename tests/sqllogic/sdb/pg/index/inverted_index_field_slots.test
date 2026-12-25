@@ -49,20 +49,12 @@ id
 6
 
 query
-EXPLAIN SELECT id FROM slots_idx WHERE b IS NULL;
+EXPLAIN (FORMAT compact) SELECT id FROM slots_idx WHERE b IS NULL;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───╮
-│ Index: slots_idx   │
-│ Lookup: search     │
-│ Index Filter:      │
-│ ╭─ Term ─────────╮ │
-│ │ Field: b(null) │ │
-│ │ Value:         │ │
-│ ╰────────────────╯ │
-│ Projections: id    │
-│ ~1 row             │
-╰────────────────────╯
+IRESEARCH_SCAN (est=1) Index: slots_idx; Lookup: search; Projections: id
+  Index Filter:
+    Term {Field: b(null); Value: }
 
 query
 SELECT id FROM slots_idx WHERE b = true ORDER BY id;
@@ -73,20 +65,12 @@ id
 7
 
 query
-EXPLAIN SELECT id FROM slots_idx WHERE b = true;
+EXPLAIN (FORMAT compact) SELECT id FROM slots_idx WHERE b = true;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───╮
-│ Index: slots_idx   │
-│ Lookup: search     │
-│ Index Filter:      │
-│ ╭─ Term ─────────╮ │
-│ │ Field: b(bool) │ │
-│ │ Value: true    │ │
-│ ╰────────────────╯ │
-│ Projections: id    │
-│ ~1 row             │
-╰────────────────────╯
+IRESEARCH_SCAN (est=1) Index: slots_idx; Lookup: search; Projections: id
+  Index Filter:
+    Term {Field: b(bool); Value: true}
 
 query
 SELECT id FROM slots_idx WHERE b <> true ORDER BY id;
@@ -103,23 +87,14 @@ id
 5
 
 query
-EXPLAIN SELECT id FROM slots_idx WHERE b <> true;
+EXPLAIN (FORMAT compact) SELECT id FROM slots_idx WHERE b <> true;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───────────────────────╮
-│ Index: slots_idx                       │
-│ Lookup: search                         │
-│ Index Filter:                          │
-│ ╭─ Not ──────────╮                     │
-│ ╰────────┬───────╯                     │
-│          ├───────────────────╮         │
-│ ╭─ Terms ┴───────╮  ╭─ Terms ┴───────╮ │
-│ │ Field: b(bool) │  │ Field: b(null) │ │
-│ │ Values: true   │  ╰────────────────╯ │
-│ ╰────────────────╯                     │
-│ Projections: id                        │
-│ ~1 row                                 │
-╰────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: slots_idx; Lookup: search; Projections: id
+  Index Filter:
+    Not
+      Terms {Field: b(bool); Values: true}
+      Terms {Field: b(null)}
 
 query
 SELECT id FROM slots_idx WHERE b > false ORDER BY id;
@@ -130,20 +105,12 @@ id
 7
 
 query
-EXPLAIN SELECT id FROM slots_idx WHERE b > false;
+EXPLAIN (FORMAT compact) SELECT id FROM slots_idx WHERE b > false;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───╮
-│ Index: slots_idx   │
-│ Lookup: search     │
-│ Index Filter:      │
-│ ╭─ Term ─────────╮ │
-│ │ Field: b(bool) │ │
-│ │ Value: true    │ │
-│ ╰────────────────╯ │
-│ Projections: id    │
-│ ~1 row             │
-╰────────────────────╯
+IRESEARCH_SCAN (est=1) Index: slots_idx; Lookup: search; Projections: id
+  Index Filter:
+    Term {Field: b(bool); Value: true}
 
 query
 SELECT id FROM slots_idx WHERE b IN (false, true) ORDER BY id;
@@ -156,23 +123,14 @@ id
 7
 
 query
-EXPLAIN SELECT id FROM slots_idx WHERE b IN (false, true);
+EXPLAIN (FORMAT compact) SELECT id FROM slots_idx WHERE b IN (false, true);
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───────────────────────╮
-│ Index: slots_idx                       │
-│ Lookup: search                         │
-│ Index Filter:                          │
-│ ╭─ Or ───────────╮                     │
-│ ╰────────┬───────╯                     │
-│          ├───────────────────╮         │
-│ ╭─ Terms ┴───────╮  ╭─ Terms ┴───────╮ │
-│ │ Field: b(bool) │  │ Field: b(bool) │ │
-│ │ Values: false  │  │ Values: true   │ │
-│ ╰────────────────╯  ╰────────────────╯ │
-│ Projections: id                        │
-│ ~1 row                                 │
-╰────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: slots_idx; Lookup: search; Projections: id
+  Index Filter:
+    Or
+      Terms {Field: b(bool); Values: false}
+      Terms {Field: b(bool); Values: true}
 
 query
 SELECT id FROM slots_idx WHERE n IS NULL ORDER BY id;
@@ -190,20 +148,12 @@ id
 5
 
 query
-EXPLAIN SELECT id FROM slots_idx WHERE n BETWEEN 15 AND 55;
+EXPLAIN (FORMAT compact) SELECT id FROM slots_idx WHERE n BETWEEN 15 AND 55;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ──────╮
-│ Index: slots_idx      │
-│ Lookup: search        │
-│ Index Filter:         │
-│ ╭─ Granular Range ──╮ │
-│ │ Field: n(numeric) │ │
-│ │ Range: >=15, <=55 │ │
-│ ╰───────────────────╯ │
-│ Projections: id       │
-│ ~1 row                │
-╰───────────────────────╯
+IRESEARCH_SCAN (est=1) Index: slots_idx; Lookup: search; Projections: id
+  Index Filter:
+    Granular Range {Field: n(numeric); Range: >=15, <=55}
 
 query
 SELECT id FROM slots_idx WHERE n IN (10, 60) ORDER BY id;
@@ -236,23 +186,14 @@ id
 7
 
 query
-EXPLAIN SELECT id FROM slots_idx WHERE NOT (s = 'apple');
+EXPLAIN (FORMAT compact) SELECT id FROM slots_idx WHERE NOT (s = 'apple');
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ─────────────────────────╮
-│ Index: slots_idx                         │
-│ Lookup: search                           │
-│ Index Filter:                            │
-│ ╭─ Not ────────────╮                     │
-│ ╰─────────┬────────╯                     │
-│           ├────────────────────╮         │
-│ ╭─ Terms ─┴────────╮  ╭─ Terms ┴───────╮ │
-│ │ Field: s(string) │  │ Field: s(null) │ │
-│ │ Values: 'apple'  │  ╰────────────────╯ │
-│ ╰──────────────────╯                     │
-│ Projections: id                          │
-│ ~1 row                                   │
-╰──────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: slots_idx; Lookup: search; Projections: id
+  Index Filter:
+    Not
+      Terms {Field: s(string); Values: 'apple'}
+      Terms {Field: s(null)}
 
 query
 SELECT id FROM slots_idx WHERE s IS NOT NULL AND b IS NULL ORDER BY id;
@@ -454,23 +395,15 @@ id
 4
 
 query
-EXPLAIN SELECT id FROM slot_json_idx WHERE NOT ((content->'val')::double = 42);
+EXPLAIN (FORMAT compact) SELECT id FROM slot_json_idx WHERE NOT ((content->'val')::double = 42);
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
-│ Index: slot_json_idx                                                                                                        │
-│ Lookup: search                                                                                                              │
-│ Index Filter:                                                                                                               │
-│ ╭─ Not ────────────────────────────────╮                                                                                    │
-│ ╰───────────────────┬──────────────────╯                                                                                    │
-│                     ├───────────────────────────────────────┬─────────────────────────────────────────╮                     │
-│ ╭─ Terms ───────────┴──────────────────╮  ╭─ Terms ─────────┴─────────────────╮  ╭─ Terms ────────────┴───────────────────╮ │
-│ │ Field: ("content" -> 'val')(numeric) │  │ Field: ("content" -> 'val')(null) │  │ Field: ("content" -> 'val')(json null) │ │
-│ │ Values: 42                           │  ╰───────────────────────────────────╯  ╰────────────────────────────────────────╯ │
-│ ╰──────────────────────────────────────╯                                                                                    │
-│ Projections: id                                                                                                             │
-│ ~1 row                                                                                                                      │
-╰─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: slot_json_idx; Lookup: search; Projections: id
+  Index Filter:
+    Not
+      Terms {Field: "(\\"content\\" -> 'val')(numeric)"; Values: 42}
+      Terms {Field: "(\\"content\\" -> 'val')(null)"}
+      Terms {Field: "(\\"content\\" -> 'val')(json null)"}
 
 query
 SELECT id FROM slot_json_idx WHERE (content->'val')::double IS NULL ORDER BY id;
@@ -487,22 +420,14 @@ id
 3
 
 query
-EXPLAIN SELECT id FROM slot_json_idx WHERE (content->'val')::double IS NULL;
+EXPLAIN (FORMAT compact) SELECT id FROM slot_json_idx WHERE (content->'val')::double IS NULL;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ──────────────────────────────────────────────────────────────────╮
-│ Index: slot_json_idx                                                              │
-│ Lookup: search                                                                    │
-│ Index Filter:                                                                     │
-│ ╭─ Or ──────────────────────────────╮                                             │
-│ ╰─────────────────┬─────────────────╯                                             │
-│                   ├─────────────────────────────────────────╮                     │
-│ ╭─ Terms ─────────┴─────────────────╮  ╭─ Terms ────────────┴───────────────────╮ │
-│ │ Field: ("content" -> 'val')(null) │  │ Field: ("content" -> 'val')(json null) │ │
-│ ╰───────────────────────────────────╯  ╰────────────────────────────────────────╯ │
-│ Projections: id                                                                   │
-│ ~1 row                                                                            │
-╰───────────────────────────────────────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: slot_json_idx; Lookup: search; Projections: id
+  Index Filter:
+    Or
+      Terms {Field: "(\\"content\\" -> 'val')(null)"}
+      Terms {Field: "(\\"content\\" -> 'val')(json null)"}
 
 query
 SELECT id FROM slot_json_idx WHERE (content->'val')::double IS NOT NULL ORDER BY id;

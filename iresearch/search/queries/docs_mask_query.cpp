@@ -20,36 +20,34 @@
 
 #include "iresearch/search/queries/docs_mask_query.hpp"
 
+#include <memory>
 #include <utility>
 
 #include "iresearch/index/docs_mask/docs_mask.hpp"
-#include "iresearch/index/index_meta.hpp"
-#include "iresearch/index/index_reader.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/fill/impl.hpp"
 #include "iresearch/search/filters/all_filter.hpp"
 #include "iresearch/search/probe/impl.hpp"
 #include "iresearch/search/queries/boolean_query.hpp"
 #include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/memory.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace irs {
 namespace {
 
-uint32_t MaskedCount(const SubReader& segment) noexcept {
-  const auto& meta = segment.Meta();
-  SDB_ASSERT(meta.live_docs_count <= meta.docs_count);
-  return meta.docs_count - meta.live_docs_count;
+uint32_t MaskedCount(const SegmentView& segment) noexcept {
+  return segment.Docs() - segment.LiveDocs();
 }
 
 class MaskQuery : public QueryBuilder {
  public:
-  MaskQuery(const SubReader& segment, uint32_t masked) noexcept
+  MaskQuery(const SegmentView& segment, uint32_t masked) noexcept
     : QueryBuilder{segment, masked, QueryKind::DocsMask} {}
 
   probe::Node::ptr PlanProbe(const detail::ScoredCtx&, uint64_t) const final {
     return ResolveDocsMask(
       _segment, [&]<DocsMaskType Mask>(Mask docs_mask) -> probe::Node::ptr {
-        return memory::make_managed<probe::Impl<Mask>>(std::move(docs_mask));
+        return std::make_unique<probe::Impl<Mask>>(std::move(docs_mask));
       });
   }
 
@@ -57,7 +55,7 @@ class MaskQuery : public QueryBuilder {
                            ScoreMergeType) const final {
     return ResolveDocsMask(
       _segment, [&]<DocsMaskType Mask>(Mask docs_mask) -> fill::Node::ptr {
-        return memory::make_managed<fill::Impl<Mask>>(std::move(docs_mask));
+        return std::make_unique<fill::Impl<Mask>>(std::move(docs_mask));
       });
   }
 
@@ -75,7 +73,7 @@ class MaskQuery : public QueryBuilder {
 }  // namespace
 
 QueryBuilder::ptr WithDocsMask(QueryBuilder::ptr query,
-                               const SubReader& segment,
+                               const SegmentView& segment,
                                const PrepareContext& ctx) {
   const auto masked = MaskedCount(segment);
   if (!query || masked == 0 || QueryBuilder::IsEmpty(*query) ||
@@ -83,17 +81,16 @@ QueryBuilder::ptr WithDocsMask(QueryBuilder::ptr query,
     return query;
   }
 
-  auto mask = memory::make_tracked<MaskQuery>(ctx.memory, segment, masked);
+  auto mask = std::make_unique<MaskQuery>(segment, masked);
   auto* const profile = query->Profile();
   const auto node = query->ProfileNode();
   QueryBuilder::ptr result;
   if (ctx.collector != nullptr && query->Kind() == QueryKind::Boolean) {
     const auto& nested = irs::utils::downCast<BooleanQuery>(*query);
     const auto stats = nested.Stats();
-    BooleanBuilder builder{
-      segment,        ctx.memory,         nested.DeclaredMinShouldMatch(),
-      nested.Boost(), nested.MergeType(), ctx.collector,
-      ctx.needs_terms};
+    BooleanBuilder builder{segment,        nested.DeclaredMinShouldMatch(),
+                           nested.Boost(), nested.MergeType(),
+                           ctx.collector,  ctx.needs_terms};
     builder.Inherit(nested);
     builder.Add(std::move(mask), Occur::MustNot);
     result = builder.Finish();
@@ -101,9 +98,9 @@ QueryBuilder::ptr WithDocsMask(QueryBuilder::ptr query,
       const_cast<QueryBuilder&>(*result).SetStats(stats);
     }
   } else {
-    BooleanBuilder builder{segment,        ctx.memory,          0,
-                           kNoBoost,       ScoreMergeType::Sum, ctx.collector,
-                           ctx.needs_terms};
+    BooleanBuilder builder{segment,       0,
+                           kNoBoost,      ScoreMergeType::Sum,
+                           ctx.collector, ctx.needs_terms};
     builder.Add(std::move(query), Occur::Must);
     builder.Add(std::move(mask), Occur::MustNot);
     result = builder.Finish();

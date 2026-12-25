@@ -1,0 +1,104 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Streaming window functions
+
+statement ok
+SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
+
+statement ok
+SET explain_output = PHYSICAL_ONLY;
+
+# Test all data types
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN
+SELECT 
+	lag(COLUMNS(*), 1) OVER (), 
+	lead(COLUMNS(*), -1) OVER()
+FROM test_all_types()
+----
+physical_plan	<REGEX>:.*STREAMING_WINDOW.*
+
+# serened can't send a BIGNUM to a client yet: https://github.com/serenedb/serenedb/issues/2960
+statement error
+SELECT 
+	lag(COLUMNS(*), 1) OVER (), 
+	lead(COLUMNS(*), -1) OVER()
+FROM test_all_types()
+----
+db error: ERROR: Type 'BIGNUM' is not supported
+
+
+query
+EXPLAIN
+SELECT 
+	lag(COLUMNS(*), -1) OVER(), 
+	lead(COLUMNS(*), 1) OVER()
+FROM test_all_types()
+----
+physical_plan	<REGEX>:.*STREAMING_WINDOW.*
+
+# serened can't send a BIGNUM to a client yet: https://github.com/serenedb/serenedb/issues/2960
+statement error
+SELECT 
+	lag(COLUMNS(*), -1) OVER(), 
+	lead(COLUMNS(*), 1) OVER()
+FROM test_all_types()
+----
+db error: ERROR: Type 'BIGNUM' is not supported
+
+
+# Test round trip for all types
+statement ok
+create table all_types as from test_all_types()
+
+foreach col bool tinyint smallint int bigint hugeint uhugeint utinyint usmallint uint ubigint date time timestamp timestamp_s timestamp_ms timestamp_ns time_tz timestamp_tz float double dec_4_1 dec_9_4 dec_18_6 dec38_10 uuid interval varchar blob bit small_enum medium_enum large_enum int_array double_array date_array timestamp_array timestamptz_array varchar_array nested_int_array struct struct_of_arrays array_of_structs map union fixed_int_array fixed_varchar_array fixed_nested_int_array fixed_nested_varchar_array fixed_struct_array struct_of_fixed_array fixed_array_of_int_list list_of_fixed_int_array
+
+query
+EXPLAIN
+SELECT lead(lag, -1) over () IS NOT DISTINCT FROM lag(lead, 1) over ()
+FROM (
+	SELECT lag("${col}", 1) OVER () AS lag, lead("${col}", -1) OVER () AS lead 
+	FROM test_all_types()
+)
+QUALIFY row_number() over ()==2;
+----
+physical_plan	<REGEX>:.*STREAMING_WINDOW.*
+
+query
+SELECT lead(lag, -1) over () IS NOT DISTINCT FROM lag(lead, 1) over ()
+FROM (
+	SELECT lag("${col}", 1) OVER () AS lag, lead("${col}", -1) OVER () AS lead 
+	FROM test_all_types()
+)
+QUALIFY row_number() over ()==2;
+----
+t
+
+query
+EXPLAIN
+SELECT lead(lag, 1) over () IS NOT DISTINCT FROM lag(lead, -1) over ()
+FROM (
+	SELECT lag("${col}", -1) OVER () AS lag, lead("${col}", 1) OVER () AS lead 
+	FROM test_all_types()
+)
+QUALIFY row_number() over ()==2;
+----
+physical_plan	<REGEX>:.*STREAMING_WINDOW.*
+
+query
+SELECT lead(lag, 1) over () IS NOT DISTINCT FROM lag(lead, -1) over ()
+FROM (
+	SELECT lag("${col}", -1) OVER () AS lag, lead("${col}", 1) OVER () AS lead 
+	FROM test_all_types()
+)
+QUALIFY row_number() over ()==2;
+----
+t
+
+endloop

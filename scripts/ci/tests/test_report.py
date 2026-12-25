@@ -52,8 +52,8 @@ def test_the_history_keeps_the_newest_runs():
 
 def test_run_options_name_the_ticked_boxes():
     assert report.run_options({"LOCATION": "all", "EVERYTHING": True, "CORPUS": False,
-                               "DUCKDB_SANITIZERS": "true", "PR_SHA": "abc"}) == (
-        "duckdb sanitizers, everything, all architectures")
+                               "IRESEARCH_SANITIZERS": "true", "PR_SHA": "abc"}) == (
+        "everything, iresearch sanitizers, all architectures")
     assert report.run_options({"LOCATION": "linux-amd64", "BUGFIX": False}) == "default"
     assert report.run_options({"LOCATION": "dev-only", "CORPUS": True}) == "corpus, dev only"
     assert report.run_options({"LOCATION": "linux-amd64", "BUILD_CONFIG": '{"FLAKY_RUNS": 3}'}) == (
@@ -85,12 +85,77 @@ def test_a_failed_job_finds_its_arm64_and_check_results():
     assert "- ❌ **tsan**: failure before any test result" in body
 
 
-def test_the_coverage_comes_from_the_coverage_job_or_the_dev_results_and_never_a_test_summary(tmp_path):
-    results = tmp_path / "results" / "results-dev-linux-amd64"
-    (results / "test-dev-1of1").mkdir(parents=True)
-    (results / "test-dev-1of1" / "summary.txt").write_text("dev/x86_64 shard 1/1: 9 passed")
-    (results / "coverage-dev").mkdir()
-    (results / "coverage-dev" / "summary.txt").write_text("coverage dev/x86_64: 90% lines")
-    (results / "coverage-dev" / "coverage.json").write_text('{"uncovered": [{"kind": "line"}]}')
-    found = report.load_coverage("", str(tmp_path / "results"))
-    assert found == [{"summary": "coverage dev/x86_64: 90% lines", "uncovered": [{"kind": "line"}]}]
+def test_the_benchmarks_stay_out_of_the_verdict_and_the_status_of_the_tests(tmp_path, monkeypatch):
+    shards = [shard("perf"), shard("bench")]
+    needs = {"perf": {"result": "success"}, "bench": {"result": "failure"}}
+    body, summary = report.build_report(shards, [unit("perf", "passed"), unit("bench", "failed")],
+                                        needs, "https://example.com/runs/1")
+    assert summary["verdict"] == "✅ · benchmarks ❌"
+    assert "- ❌ **bench/x86_64**: 0 passed, 1 failed" in body
+    assert report.statuses(needs) == {"tests": "success", "bench": "failure"}
+    needs = {"perf": {"result": "failure"}, "bench": {"result": "success"}}
+    _, summary = report.build_report(shards, [unit("perf", "failed"), unit("bench", "passed")],
+                                     needs, "https://example.com/runs/1")
+    assert summary["verdict"] == "❌ 1 failed"
+    assert report.statuses(needs) == {"tests": "failure", "bench": "success"}
+    assert report.statuses({"prepare": {"result": "cancelled"}, "bench": {"result": "skipped"}}) == (
+        {"tests": "failure", "bench": "failure"})
+    _, summary = report.build_report([], [], {"bench": {"result": "failure"}}, "https://example.com/runs/1")
+    assert summary["verdict"] == "✅ · benchmarks ❌"
+
+    (tmp_path / "results").mkdir()
+    outputs = tmp_path / "outputs"
+    outputs.write_text("earlier=1\n")
+    monkeypatch.setenv("NEEDS", '{"dev": {"result": "success"}, "bench": {"result": "failure"}}')
+    monkeypatch.delenv("PR_NUMBER", raising=False)
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+    monkeypatch.setattr(sys, "argv", ["report.py", "--results", str(tmp_path / "results"),
+                                      "--status", str(outputs), "--out", str(tmp_path / "report.md")])
+    report.main()
+    assert outputs.read_text() == "earlier=1\ntests=success\nbench=failure\n"
+
+
+def test_the_coverage_comes_from_the_coverage_job_and_never_a_test_summary(tmp_path, monkeypatch):
+    shard = tmp_path / "results" / "results-dev-linux-amd64-1of4" / "test-dev-1of4"
+    shard.mkdir(parents=True)
+    (shard / "summary.txt").write_text("dev/x86_64 shard 1/4: 9 passed")
+    job = tmp_path / "coverage" / "coverage-dev-linux-amd64" / "coverage-dev"
+    job.mkdir(parents=True)
+    (job / "summary.txt").write_text("coverage dev/x86_64: 90% lines")
+    (job / "coverage.json").write_text('{"uncovered": [{"kind": "line", "file": "a.cpp", "line": 7}]}')
+    monkeypatch.setenv("NEEDS", '{"dev": {"result": "success"}}')
+    monkeypatch.delenv("PR_NUMBER", raising=False)
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+    monkeypatch.setattr(sys, "argv", ["report.py", "--results", str(tmp_path / "results"), "--coverage",
+                                      str(tmp_path / "coverage"), "--out", str(tmp_path / "report.md")])
+    report.main()
+    text = (tmp_path / "report.md").read_text()
+    assert "coverage dev/x86_64: 90% lines" in text and "`a.cpp:7`" in text and "9 passed" not in text
+
+
+GITHUB_COMMENT_LIMIT = 65536
+
+
+def coverage_report(files):
+    summary = ("coverage dev/x86_64: lines 1/2, functions 1/2, branches 1/2, MC/DC 1/2\nuncovered: "
+               + "  ".join(f"src/file_{i}.cpp:{i}-{i + 5},{i + 9}" for i in range(files)))
+    coverage = [{"summary": summary, "uncovered": []}]
+    body, data = report.build_report([shard("dev")], [unit("dev", "passed")], {}, "https://example.com/runs/1",
+                                     coverage)
+    return summary, body, data
+
+
+def test_a_change_with_too_many_uncovered_files_lists_the_first_and_counts_the_rest():
+    summary, body, data = coverage_report(20000)
+    comment = report.render_comment(body, report.updated_history("", entry("1", "✅")))
+    assert len(summary) > GITHUB_COMMENT_LIMIT and len(comment) < GITHUB_COMMENT_LIMIT
+    line = next(line for line in body.splitlines() if line.startswith("uncovered: "))
+    shown = line.split("  ... and ")[0][len("uncovered: "):].split("  ")
+    assert shown[0] == "src/file_0.cpp:0-5,9" and len(line) <= report.UNCOVERED_CHARS + 100
+    assert line.endswith(f"  ... and {20000 - len(shown)} more files (full list: the run's report artifact)")
+    assert data["coverage"][0]["summary"] == summary
+
+
+def test_a_change_with_few_uncovered_files_lists_them_all():
+    summary, body, _ = coverage_report(3)
+    assert f"```\n{summary}\n```" in body

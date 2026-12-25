@@ -1,0 +1,34 @@
+show-column-names false
+
+# description: Issue #4696: Alter table transaction conflict
+
+statement ok
+CREATE TABLE t4 (c0 DATE, c3 VARCHAR(10));
+
+connection con1
+statement ok
+BEGIN TRANSACTION
+
+connection con1
+statement ok
+ALTER TABLE t4 ADD c1 BLOB;
+
+onlyif duckdb
+statement error
+CREATE INDEX i3 ON t4 (c3);
+----
+<REGEX>:.*cannot add.*index.*table.*altered.*
+
+
+# DUCKDB_ERROR: <REGEX>:.*cannot add.*index.*table.*altered.*
+skipif duckdb
+statement error
+CREATE INDEX i3 ON t4 (c3);
+
+
+connection con1
+statement ok
+COMMIT;
+
+statement ok
+CHECKPOINT

@@ -54,24 +54,13 @@ CREATE MACRO shapes_same(q, k) AS TABLE
 
 
 query
-EXPLAIN SELECT BM25(shapes_idx.tableoid) AS s FROM shapes_idx WHERE body @@ to_tsquery('rare OR mid') ORDER BY s DESC LIMIT 10;
+EXPLAIN (FORMAT compact) SELECT BM25(shapes_idx.tableoid) AS s FROM shapes_idx WHERE body @@ to_tsquery('rare OR mid') ORDER BY s DESC LIMIT 10;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ──────────────────────╮
-│ Index: shapes_idx                     │
-│ Lookup: search                        │
-│ Index Filter:                         │
-│ ╭─ Or ──────────────────╮             │
-│ ╰───────────┬───────────╯             │
-│ ╭─ Terms ───┴───────────╮             │
-│ │ Field: body(string)   │             │
-│ │ Values: 'mid', 'rare' │             │
-│ ╰───────────────────────╯             │
-│ Score: bm25(k1=1.2, b=0.75)           │
-│ Top: 10, optimized                    │
-│ Projections: sdb_inverted_index_score │
-│ ~12,000 rows                          │
-╰───────────────────────────────────────╯
+IRESEARCH_SCAN (est=12000) Index: shapes_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Top: 10, optimized; Projections: sdb_inverted_index_score
+  Index Filter:
+    Or
+      Terms {Field: body(string); Values: 'mid', 'rare'}
 
 
 query

@@ -1,0 +1,80 @@
+show-column-names false
+
+query
+SELECT struct_concat({'a': 1}, {'b': NULL}, NULL::STRUCT(k INT), struct_pack( x := 'foobar'));;
+----
+(1,,,foobar)
+
+statement ok
+CREATE TABLE t1 AS SELECT {'i': i, 'j': i + i % 2} as s FROM generate_series(1, 15) AS t(i);
+
+# Test mixed flat and constant arguments
+query rowsort
+SELECT struct_concat({'a': 2, 'b': NULL}, s) FROM t1;
+----
+(2,,1,2)
+(2,,10,10)
+(2,,11,12)
+(2,,12,12)
+(2,,13,14)
+(2,,14,14)
+(2,,15,16)
+(2,,2,2)
+(2,,3,4)
+(2,,4,4)
+(2,,5,6)
+(2,,6,6)
+(2,,7,8)
+(2,,8,8)
+(2,,9,10)
+
+# Test dictionary vector concatenation
+query rowsort
+SELECT struct_concat(s, {'a': 2, 'b': NULL}) FROM t1 WHERE s.i % 2 = 0;
+----
+(10,10,2,)
+(12,12,2,)
+(14,14,2,)
+(2,2,2,)
+(4,4,2,)
+(6,6,2,)
+(8,8,2,)
+
+statement error struct_concat: At least one argument is required
+SELECT struct_concat();
+
+statement error struct_concat: Argument at position "2" is not a STRUCT
+SELECT struct_concat(NULL::STRUCT(k INT), 'not a struct');
+
+statement error struct_concat: Arguments contain duplicate STRUCT entry "a"
+SELECT struct_concat({'a': 'first struct'}, {'a': 'second struct'});
+
+statement error struct_concat: Arguments contain case-insensitive duplicate STRUCT entry "A" and "a"
+SELECT struct_concat({'a': 'first struct'}, {'A': 'second struct'});
+
+statement error struct_concat: Argument at position "2" is not a STRUCT
+SELECT struct_concat({'a': 1}, NULL);
+
+statement error struct_concat: Cannot mix named and unnamed STRUCTs
+SELECT struct_concat({'a': 'named struct'}, row(10));
+
+query
+SELECT struct_concat(row('a'), row('b'));
+----
+(a,b)
+
+statement ok
+PREPARE v1 AS SELECT struct_concat({'a': 1}, ?);
+
+query
+EXECUTE v1({'b': 42});
+----
+(1,42)
+
+statement ok
+PREPARE v2 AS SELECT struct_concat({'a': ?}, {'b': 42});
+
+query
+EXECUTE v2(1);
+----
+(1,42)

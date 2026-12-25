@@ -1,0 +1,151 @@
+show-column-names false
+
+# description: Test range functions with lateral functions
+
+query
+SELECT * FROM range(1, NULL, 1);
+----
+
+query
+SELECT * FROM (SELECT NULL a), range(a);
+----
+
+query
+SELECT * FROM (SELECT NULL a), range(timestamp '2010-01-01', a, null);
+----
+
+query
+SELECT * FROM range(3) t(i), range(i) t2(j) ORDER BY i, j;
+----
+1	0
+2	0
+2	1
+
+query
+SELECT * FROM range(4) t(i), range(i) t2(j), range(j) t3(k) ORDER BY i, j, k;
+----
+2	1	0
+3	1	0
+3	2	0
+3	2	1
+
+query
+SELECT * FROM generate_series(0,2) t(i), generate_series(0,i) t2(j), generate_series(0,j) t3(k) ORDER BY i, j, k;
+----
+0	0	0
+1	0	0
+1	1	0
+1	1	1
+2	0	0
+2	1	0
+2	1	1
+2	2	0
+2	2	1
+2	2	2
+
+query
+SELECT i, j, l, str FROM (SELECT ARRAY['null'], NULL, 'null' UNION ALL SELECT ARRAY['five'], 5, 'five' UNION ALL SELECT ARRAY['two'], 2, 'two') t(l, i, str), generate_series(0,i-1) t2(j) order by i, j
+----
+2	0	{two}	two
+2	1	{two}	two
+5	0	{five}	five
+5	1	{five}	five
+5	2	{five}	five
+5	3	{five}	five
+5	4	{five}	five
+
+query
+SELECT * FROM (SELECT 42 WHERE 42>84) t(i), range(i) t2(j)
+----
+
+statement error No function matches the given name and argument types
+SELECT * FROM (SELECT '5'::VARCHAR) t(str), range(str) t2(j)
+
+statement ok
+PREPARE v1 AS SELECT * FROM range(?);
+
+query rowsort
+EXECUTE v1(5)
+----
+0
+1
+2
+3
+4
+
+query
+SELECT * FROM (SELECT 3, 1, -1 UNION ALL SELECT 1, 3, 2) t(s, e, increment), range(s, e, increment) t2(j) ORDER BY s, j
+----
+1	3	2	1
+3	1	-1	2
+3	1	-1	3
+
+query
+SELECT * FROM (SELECT DATE '2000-01-01', DATE '2000-10-1', INTERVAL '3' MONTHS) t(s, e, increment), range(s, e, increment) t2(j) ORDER BY s, j
+----
+2000-01-01	2000-10-01	3 mons	2000-01-01 00:00:00
+2000-01-01	2000-10-01	3 mons	2000-04-01 00:00:00
+2000-01-01	2000-10-01	3 mons	2000-07-01 00:00:00
+
+query
+SELECT * FROM (SELECT DATE '2000-01-01', DATE '2000-10-1', INTERVAL '3' MONTHS) t(s, e, increment), generate_series(s, e, increment) t2(j) ORDER BY s, j
+----
+2000-01-01	2000-10-01	3 mons	2000-01-01 00:00:00
+2000-01-01	2000-10-01	3 mons	2000-04-01 00:00:00
+2000-01-01	2000-10-01	3 mons	2000-07-01 00:00:00
+2000-01-01	2000-10-01	3 mons	2000-10-01 00:00:00
+
+query
+SELECT * FROM (SELECT DATE '2000-01-01', DATE '2000-10-1', NULL) t(s, e, increment), generate_series(s, e, increment) t2(j) ORDER BY s, j
+----
+
+# many rows
+query
+select count(*) from (values (1), (10), (100), (1000), (10000)) t(a), range(a);
+----
+11111
+
+query
+SELECT s, i, d, h, j FROM (VALUES ('a string longer than twelve bytes', 2, 1.5, 10::HUGEINT), (NULL, 1, NULL, NULL), ('short', 3, 2.5, 30::HUGEINT), ('another string longer than twelve', 0, 3.5, 40::HUGEINT)) t(s, i, d, h), range(i + 0 * (coalesce(length(s), 0) + coalesce(d, 0)::INTEGER + coalesce(h, 0)::INTEGER)) t2(j) ORDER BY i, j
+----
+NULL	1	NULL	NULL	0
+a string longer than twelve bytes	2	1.5	10	0
+a string longer than twelve bytes	2	1.5	10	1
+short	3	2.5	30	0
+short	3	2.5	30	1
+short	3	2.5	30	2
+
+query
+SELECT s, j FROM (SELECT 'a constant string longer than twelve' AS s, 2 AS i) t, range(t.i + 0 * length(t.s)) t2(j) ORDER BY j
+----
+a constant string longer than twelve	0
+a constant string longer than twelve	1
+
+statement ok
+CREATE TABLE lateral_strings AS SELECT 'string number ' || x || ' is longer than twelve' AS s, x % 3 AS i FROM range(3000) r(x)
+
+query
+SELECT count(*), count(DISTINCT s), sum(length(s)), sum(j) FROM (SELECT * FROM lateral_strings WHERE i > 0) t, range(t.i + 0 * length(t.s)) t2(j)
+----
+3000	2000	118893	1000
+
+statement ok
+SET TimeZone='UTC'
+
+query
+SELECT * FROM (SELECT TIMESTAMPTZ '2000-01-01', TIMESTAMPTZ '2000-10-1', INTERVAL '3' MONTHS) t(s, e, increment), range(s, e, increment) t2(j) ORDER BY s, j
+----
+2000-01-01 00:00:00+00	2000-10-01 00:00:00+00	3 mons	2000-01-01 00:00:00+00
+2000-01-01 00:00:00+00	2000-10-01 00:00:00+00	3 mons	2000-04-01 00:00:00+00
+2000-01-01 00:00:00+00	2000-10-01 00:00:00+00	3 mons	2000-07-01 00:00:00+00
+
+query
+SELECT * FROM (SELECT TIMESTAMPTZ '2000-01-01', TIMESTAMPTZ '2000-10-1', NULL) t(s, e, increment), range(s, e, increment) t2(j) ORDER BY s, j
+----
+
+query
+SELECT * FROM (SELECT TIMESTAMPTZ '2000-01-01', TIMESTAMPTZ '2000-10-1', NULL UNION ALL SELECT TIMESTAMPTZ '2000-10-01', TIMESTAMPTZ '2000-01-1', INTERVAL '-3 months') t(s, e, increment), range(s, e, increment) t2(j) ORDER BY s, j
+----
+2000-10-01 00:00:00+00	2000-01-01 00:00:00+00	-3 mons	2000-04-01 00:00:00+00
+2000-10-01 00:00:00+00	2000-01-01 00:00:00+00	-3 mons	2000-07-01 00:00:00+00
+2000-10-01 00:00:00+00	2000-01-01 00:00:00+00	-3 mons	2000-10-01 00:00:00+00

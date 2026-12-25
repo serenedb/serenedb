@@ -33,33 +33,31 @@ namespace irs::term_dict {
 
 class SingleTermReader final : public TermReader {
  public:
-  SingleTermReader(FieldReader& owner, const FieldHead& head);
+  SingleTermReader(SegmentReader& owner, FieldHead&& head);
 
   SeekTermIterator::ptr iterator() const final;
   SeekTermIterator::ptr iterator(const RegexpAcceptor& a) const final;
   SeekTermIterator::ptr iterator(const LevenshteinAcceptor& a) const final;
+  SeekTermIterator::ptr iterator(
+    const LevenshteinPrefixAcceptor& a) const final;
   SeekTermIterator::ptr iterator(const RegexpConjunction& a) const final;
   SeekTermIterator::ptr iterator(const FuzzyConjunction& a) const final;
 
   PostingMeta Lookup(bytes_view term) const final {
-    return term == min() ? _single : PostingMeta{};
+    return term == min() ? _single.meta : PostingMeta{};
   }
   void LookupBatch(size_t count, TermAt term, FoundTerm found) const final;
-  void ReadDocs(bytes_view term, Acceptor acceptor) const final {
-    ReadPostingDocs(*this, Lookup(term), acceptor);
-  }
-  void ReadDocs(const PostingMeta& meta, Acceptor acceptor) const final {
-    ReadPostingDocs(*this, meta, acceptor);
-  }
-  void VisitRange(bytes_view from, bytes_view to,
-                  RangeVisitor visit) const final;
+  void ReadDocs(bytes_view term, Acceptor acceptor) const final;
+  void ReadDocs(const PostingMeta& meta, Acceptor acceptor) const final;
+  bool CoverRange(bytes_view from, bytes_view to,
+                  TermVisitor visit) const final;
 
-  std::unique_ptr<IndexInput> ReopenPayload() const final;
   PostingsHandles Handles() const noexcept final;
 
   const FieldMeta& meta() const noexcept final { return _meta; }
   size_t size() const noexcept final { return 1; }
-  uint64_t docs_count() const noexcept final { return _single.docs_count; }
+  uint64_t docs_count() const noexcept final { return _single.meta.docs_count; }
+  uint64_t total_term_freq() const noexcept final { return _total_term_freq; }
   bytes_view min() const noexcept final { return _term; }
   bytes_view max() const noexcept final { return _term; }
   void SampleTerms(
@@ -68,19 +66,24 @@ class SingleTermReader final : public TermReader {
     const auto term = min();
     visit({&term, 1});
   }
+  void SampleKeys(uint64_t, uint64_t,
+                  absl::FunctionRef<void(bytes_view, bytes_view, uint64_t)>
+                    visit) const final {
+    visit({}, min(), 1);
+  }
   bool HasScoreBounds() const noexcept final { return _has_score_bounds; }
-  Attribute* GetMutable(TypeInfo::type_id type) noexcept final;
 
-  TermPostings::ptr PostingsOf(IndexFeatures features, const PostingMeta& meta,
-                               TermPostings::ptr reuse) const;
-  const PostingMeta& SingleMeta() const noexcept { return _single; }
+  const PostingMeta& SingleMeta() const noexcept { return _single.meta; }
+  const PostingPositions& SinglePositions() const noexcept {
+    return _single.pos;
+  }
 
  private:
-  const FieldReader* _owner;
+  const SegmentReader* _owner;
   FieldMeta _meta;
-  PostingMeta _single;
+  PostingRecord _single;
   bstring _term;
-  FreqAttr _freq;
+  uint64_t _total_term_freq;
   bool _has_score_bounds;
 };
 

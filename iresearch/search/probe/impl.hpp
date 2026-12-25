@@ -28,7 +28,6 @@
 #include "iresearch/search/probe/node.hpp"
 #include "iresearch/search/scorers/score_args.hpp"
 #include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/memory.hpp"
 #include "iresearch/utils/shared.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
@@ -55,6 +54,14 @@ class Impl : public Node {
       return _leaf.PrepareScore();
     } else {
       return ScoreFunction::Default();
+    }
+  }
+
+  const detail::ScoreInputs* Inputs() const final {
+    if constexpr (requires(const L& leaf) { leaf.Inputs(); }) {
+      return _leaf.Inputs();
+    } else {
+      return nullptr;
     }
   }
 

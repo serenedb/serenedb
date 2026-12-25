@@ -30,9 +30,7 @@
 #include "iresearch/formats/posting/iterator_pos.hpp"
 #include "iresearch/formats/posting_meta.hpp"
 #include "iresearch/index/iterators.hpp"
-#include "iresearch/store/data_input.hpp"
 #include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/empty.hpp"
 #include "iresearch/utils/shared.hpp"
 #include "iresearch/utils/type_limits.hpp"
@@ -40,58 +38,54 @@
 namespace irs {
 
 template<typename IteratorTraits, typename FieldTraits, typename InputType>
-class PostingsStream : public TermPostings {
+class PostingsStream : public PostingsCursor {
   static_assert((IteratorTraits::Features() & FieldTraits::Features()) ==
                 IteratorTraits::Features());
 
  public:
-  PostingsStream() noexcept {}
+  PostingsStream(const duckdb::InputFile* doc_in,
+                 const duckdb::InputFile* pos_in,
+                 const duckdb::InputFile* pay_in)
+    : _doc_in{doc_in}, _pos_in{pos_in}, _pay_in{pay_in} {
+    if (_doc_in) {
+      _file_in = InputType{*_doc_in};
+      _file_in.ReadAheadUntil(_doc_in->GetSize(),
+                              duckdb::ReadAheadSteps::SCANNING);
+    }
+  }
 
-  void Prepare(const PostingMeta& meta, const IndexInput& doc_in,
-               const IndexInput* pos_in, const IndexInput* pay_in,
-               bool has_score_bounds) {
-    SDB_ASSERT(meta.docs_count != 0);
-
-    _max_in_leaf = doc_limits::invalid();
+  void Reset(const PostingMeta& meta, const PostingPositions& positions) final {
+    _max_in_leaf = meta.first - 1;
     _left_in_leaf = 0;
     _left_in_list = 0;
-    if (meta.docs_count == 1) {
-      const auto doc = doc_limits::min() + meta.doc_delta;
-      *(std::end(_docs) - 1) = doc;
+    if (meta.docs_count == 0) {
+      return;
+    }
+    if (IsInline(meta)) {
       if constexpr (IteratorTraits::Frequency()) {
-        *(std::end(_freqs) - 1) = meta.freq;
-      }
-      _left_in_leaf = 1;
-      _max_in_leaf = doc;
-    } else {
-      if (meta.inline_size != 0) {
-        _inline_in.reset(meta.Inline());
-        _doc_in = &_inline_in;
+        _left_in_leaf =
+          InlineDocs<true>(meta, std::end(_docs), std::end(_freqs));
       } else {
-        if (!_file_in) {
-          _file_in = doc_in.Reopen();
-          SDB_ASSERT(_file_in);
-        }
-        _file_in->Seek(meta.doc_start);
-        _doc_in = _file_in.get();
+        _left_in_leaf = InlineDocs<false>(meta, std::end(_docs), nullptr);
       }
-
-      auto& in = In();
-      PrefetchDocs(in, meta);
-      if (meta.docs_count <= doc_limits::kBlockSize) {
-        SkipScoreBounds(has_score_bounds, in);
-      }
+      _max_in_leaf = meta.last;
+    } else {
+      SDB_ASSERT(_doc_in);
+      _file_in.Seek(meta.doc_start);
+      PrefetchDocs(*_doc_in, meta);
       _left_in_list = meta.docs_count;
     }
 
     if constexpr (IteratorTraits::Position()) {
       const DocState state{
-        .pos_in = pos_in,
-        .pay_in = pay_in,
-        .term_state = &meta,
+        .pos_in = _pos_in,
+        .pay_in = _pay_in,
+        .positions = &positions,
+        .freq = meta.freq,
         .enc_buf = _enc_buf,
+        .scan = true,
       };
-      _pos.template Prepare<InputType>(state);
+      _pos.Prepare(state);
     }
   }
 
@@ -129,11 +123,9 @@ class PostingsStream : public TermPostings {
   }
 
  private:
-  using Position = PositionImpl<IteratorTraits>;
+  using Position = PositionImpl<IteratorTraits, InputType>;
 
-  IRS_FORCE_INLINE InputType& In() const noexcept {
-    return irs::utils::downCast<InputType>(*_doc_in);
-  }
+  IRS_FORCE_INLINE InputType& In() noexcept { return _file_in; }
 
   void ReadLeaf(doc_id_t prev) {
     auto& in = In();
@@ -169,11 +161,12 @@ class PostingsStream : public TermPostings {
     IteratorTraits::Frequency(),
     SlackBuf<uint32_t, doc_limits::kBlockSize, block_codec::kOutSlack>> _freqs;
   DocsBuf _docs;
-  IndexInput::ptr _file_in;
-  BytesViewInput _inline_in;
-  IndexInput* _doc_in = nullptr;
+  const duckdb::InputFile* _doc_in;
+  const duckdb::InputFile* _pos_in;
+  const duckdb::InputFile* _pay_in;
+  InputType _file_in;
   [[no_unique_address]] utils::Need<IteratorTraits::Position(), Position> _pos;
-  doc_id_t _max_in_leaf = doc_limits::invalid();
+  doc_id_t _max_in_leaf = doc_limits::kInvalid;
   uint32_t _left_in_leaf = 0;
   uint32_t _left_in_list = 0;
 };

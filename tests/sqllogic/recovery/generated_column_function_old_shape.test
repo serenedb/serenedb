@@ -1,0 +1,59 @@
+control substitution on
+
+statement ok
+CREATE FUNCTION gcos_fg(x INT) RETURNS INT LANGUAGE sql IMMUTABLE AS 'SELECT x + 1';
+
+
+statement ok
+SET sdb_faults = 'generated_column_unchecked';
+
+
+statement ok
+CREATE TABLE gcos_g (a INT, b INT GENERATED ALWAYS AS (gcos_fg(a)) VIRTUAL);
+
+
+statement ok
+RESET sdb_faults;
+
+
+statement ok
+INSERT INTO gcos_g (a) VALUES (1);
+
+
+statement ok
+SET sdb_faults = 'crash_on_packet';
+
+
+statement error connection closed
+SELECT 1;
+
+
+connection after_crash
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+CREATE ROLE gcos_bob;
+
+
+connection after_crash
+statement ok
+GRANT SELECT ON gcos_g TO gcos_bob;
+
+
+connection after_crash
+statement ok
+ALTER TABLE gcos_g ADD COLUMN c INT;
+
+
+connection after_crash
+query
+SELECT a, b, c FROM gcos_g;
+----
+a	b	c
+1	2	NULL
+
+
+connection after_crash
+statement error
+CREATE TABLE gcos_new (a INT, b INT GENERATED ALWAYS AS (gcos_fg(a)) VIRTUAL);
+----
+db error: ERROR: generation expression uses user-defined function
+DETAIL: Virtual generated columns that make use of user-defined functions are not yet supported.

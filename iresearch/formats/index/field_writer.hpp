@@ -20,9 +20,6 @@
 
 #pragma once
 
-#include <fsst.h>
-
-#include <array>
 #include <cstdint>
 #include <limits>
 #include <memory>
@@ -33,44 +30,18 @@
 #include "iresearch/formats/basic_term_reader.hpp"
 #include "iresearch/formats/field_sink.hpp"
 #include "iresearch/formats/flush_state.hpp"
-#include "iresearch/formats/index/idx_writer.hpp"
+#include "iresearch/formats/index/term_dict_assembler.hpp"
+#include "iresearch/formats/index/term_dict_block_writer.hpp"
 #include "iresearch/formats/index/term_dict_format.hpp"
+#include "iresearch/formats/index/term_dict_index.hpp"
 #include "iresearch/formats/index/term_dict_meta.hpp"
+#include "iresearch/formats/index/term_dict_part.hpp"
 #include "iresearch/formats/index/term_dict_ranges.hpp"
+#include "iresearch/formats/index/term_dict_records.hpp"
 #include "iresearch/formats/posting/writer.hpp"
 #include "iresearch/index/field_meta.hpp"
 
 namespace irs::term_dict {
-
-struct FsstEncoderDelete {
-  void operator()(duckdb_fsst_encoder_t* encoder) const noexcept;
-};
-
-using FsstEncoder = std::unique_ptr<duckdb_fsst_encoder_t, FsstEncoderDelete>;
-
-struct VarColumns {
-  std::vector<uint32_t> lcps;
-  std::vector<uint32_t> lens;
-  bstring suffixes;
-  std::vector<uint16_t> restarts;
-  uint32_t max = 0;
-};
-
-struct BlockBuilder {
-  bstring keys;
-  std::vector<uint32_t> ends;
-  bstring records;
-  std::vector<uint16_t> record_starts;
-  VarColumns raw;
-  VarColumns coded;
-  uint64_t size = 0;
-  uint64_t coded_size = std::numeric_limits<uint64_t>::max();
-  uint32_t width = 0;
-  uint32_t prefix = 0;
-  uint32_t head_skip = 0;
-  BlockKind kind = BlockKind::Var;
-  bool all_coded = true;
-};
 
 class FieldWriter final : public FieldSink {
  public:
@@ -79,66 +50,195 @@ class FieldWriter final : public FieldSink {
   FieldWriter(const FieldWriter&) = delete;
   FieldWriter& operator=(const FieldWriter&) = delete;
 
-  void SetIdxWriter(IdxWriter& idx) noexcept { _idx = &idx; }
   void prepare(const FlushState& state, uint64_t keyed_dicts) final;
-  void write(DictRef dict, const BasicTermReader& reader) final;
+  void write(DictRef dict, const BasicTermReader& reader) final {
+    Start(dict, reader);
+    Drain();
+  }
   void WriteSlot(field_id id, DictRef dict,
                  std::span<const doc_id_t> docs) final;
-  void WriteSlot(field_id id, DictRef dict, TermPostings& docs) final;
-  void end() final;
+  void WriteSlot(field_id id, DictRef dict, TermPostings& docs) final {
+    StartSlot(id, dict, docs);
+    Drain();
+  }
+  void end() final {
+    StartEnd();
+    Drain();
+  }
 
+  void Start(DictRef dict, const BasicTermReader& reader);
+  void StartSlot(field_id id, DictRef dict, TermPostings& docs);
+  void StartSplit(DictRef dict, const BasicTermReader& reader,
+                  const DictFsst& fsst, const SplitDocs& docs);
+  void StartAppend(DictPart& part);
+  void StartEndSplit();
+  void StartEnd();
+  bool Step(uint64_t budget);
+
+  uint32_t OrdinalWidth() const noexcept { return _ordinal_bytes; }
   PostingsInputs TakePostings() noexcept { return _pw.TakeInputs(); }
 
  private:
+  enum class Phase : uint8_t {
+    Idle,
+    Terms,
+    Levels,
+    Slot,
+    Append,
+    SplitEnd,
+    Sections,
+    Indexes,
+  };
+
+  enum class Job : uint8_t {
+    Terms,
+    Slot,
+    Split,
+    Append,
+    EndSplit,
+  };
+
+  struct Queued {
+    Job job = Job::Terms;
+    DictRef dict;
+    const BasicTermReader* reader = nullptr;
+    TermPostings* slot = nullptr;
+    DictPart* part = nullptr;
+    const DictFsst* fsst = nullptr;
+    const SplitDocs* docs = nullptr;
+    field_id id = field_limits::invalid();
+  };
+
+  void Drain() {
+    while (Step(kNoBudget)) {
+    }
+  }
+  void QueueClustersBefore(field_id id, DictMember member);
+  void BeginQueued(const Queued& queued);
+  void BeginTerms(DictRef dict, const BasicTermReader& reader);
+  bool StepTerms(uint64_t& budget);
+  void EndTerms();
+  void BeginLevel();
+  bool StepLevels(uint64_t& budget);
+  bool StepSlot(uint64_t& budget);
+  void BeginSplit(DictRef dict, const BasicTermReader& reader,
+                  const DictFsst& fsst, const SplitDocs& docs);
+  void BeginAppend(DictPart& part);
+  bool StepAppend(uint64_t& budget);
+  bool StepSplitEnd(uint64_t& budget);
+  void WriteSplitBlock(DictPart::Block& block);
+  void EndSplit();
+  bool StepSections(uint64_t& budget);
+  void BeginIndexes();
+  bool StepIndexes(uint64_t& budget);
+  void EndIndexes();
+  void AddTerm(bytes_view term, const PostingRecord& record);
   void Begin(field_id id, DictRef dict) noexcept;
+  void BeginDict(DictRef dict, const BasicTermReader& reader,
+                 const FieldProperties& props, uint64_t precomputed_docs_count);
+  void EndDict();
   void BeginSlot(field_id id, DictRef dict);
-  void EndSlot(field_id id, const PostingMeta& meta);
-  void SampleFsst(const BasicTermReader& reader);
-  void TrainFsst();
-  bytes_view EncodeSuffix(bytes_view suffix);
-  void Add(bytes_view term, const PostingMeta& meta);
-  void Commit(bytes_view term, const PostingMeta& meta);
-  bool Append(bytes_view term, const PostingMeta& meta);
-  bool AppendFixedKey(bytes_view key, uint64_t records);
-  bool AppendVarKey(bytes_view key, uint64_t records);
-  void AppendVarColumns(uint32_t index, bytes_view key);
-  void Seal();
+  void EndSlot(field_id id, const PostingRecord& posting);
+  bool OwnsBlock() const noexcept;
+  void Add(bytes_view term, const PostingRecord& record);
+  void Commit(bytes_view term, const PostingRecord& record);
+  void AssignOrdinal();
+  void FeedIndex(const BlockBuilder& block);
   void Cut();
-  void WriteBlock();
+  duckdb::WriteStream& Out();
+  void WriteBlock(const BlockBuilder& block, const BlockRecords& records,
+                  uint64_t size);
   void EndField(field_id id, const FieldProperties& props, uint64_t total_freq,
-                uint64_t first_inline);
+                uint64_t docs_sum);
+  void EndKeyed(FieldHead& head);
+  void SetBounds(FieldHead& head, bytes_view last_key, uint32_t last_block,
+                 uint32_t last_entry);
   void ResetField() noexcept;
   void Reset() noexcept;
 
+  struct Totals {
+    uint64_t docs = 0;
+    uint64_t docs_sum = 0;
+    uint64_t total_freq = 0;
+    bool has_score_bounds = false;
+  };
+
+  FieldHead& AddHead(field_id id, const FieldProperties& props,
+                     const Totals& totals);
+
+  struct TermsJob {
+    const BasicTermReader* reader = nullptr;
+    FieldProperties props;
+    TermCursor cursor;
+  };
+
+  struct LevelsJob {
+    size_t level = 0;
+    uint32_t entry = 0;
+  };
+
+  struct SlotJob {
+    TermPostings* docs = nullptr;
+    PostingRecord record;
+    field_id id = field_limits::invalid();
+  };
+
+  struct SplitJob {
+    const DictFsst* fsst = nullptr;
+    const SplitDocs* docs = nullptr;
+    FieldProperties props;
+    field_id id = field_limits::invalid();
+    uint64_t doc_count = 0;
+    uint64_t total_freq = 0;
+    uint64_t docs_sum = 0;
+    std::vector<DictPart::Block> pending;
+    uint32_t last_entry = 0;
+    bool fsst_used = false;
+    DictPart* part = nullptr;
+    PostingsBases shift;
+    size_t stream = 0;
+    uint64_t copied = 0;
+    size_t block = 0;
+    size_t word = 0;
+    bstring copy;
+  };
+
+  struct IndexesJob {
+    bstring prefix;
+    uint64_t blocks_end = 0;
+    size_t head = 0;
+    size_t level = 0;
+    size_t gated = 0;
+    uint32_t ordinal = 0;
+  };
+
+  std::vector<Queued> _queue;
+  size_t _queued = 0;
+  Phase _phase = Phase::Idle;
+  bool _ending = false;
+  bool _index_pending = false;
+  TermsJob _job;
+  LevelsJob _levels;
+  SlotJob _slot;
+  SplitJob _split;
+  IndexesJob _indexes;
   PostingsWriter _pw;
-  RecordOutput _record;
-  BlockBuilder _block;
+  BlockAssembler _assembler;
   RangeWriter _ranges;
-  bstring _inline;
-  FsstEncoder _fsst;
-  std::string _fsst_table;
-  bstring _samples;
-  std::vector<size_t> _sample_lengths;
-  bstring _coded;
   std::vector<SpanningBlock> _spans;
-  std::string _separators;
-  bstring _separator;
-  bstring _last;
-  std::string _inline_starts;
-  bstring _range_regions;
   std::vector<FieldHead> _heads;
-  std::vector<uint32_t> _prefixes;
+  DictIndexBuilder _index;
   bstring _key_prefix;
-  bstring _min;
-  PostingMeta _single;
-  std::array<byte_type, PostingMeta::kInlineBytes> _single_inline{};
-  IdxWriter* _idx = nullptr;
-  IndexOutput* _out = nullptr;
+  DictTerms _terms;
+  bstring _last;
+  Separators _separators;
+  std::vector<DictSections> _sections;
+  std::vector<const BasicTermReader*> _clusters;
+  size_t _next_cluster = 0;
+  IndexWriter* _idx = nullptr;
+  duckdb::WriteStream* _out = nullptr;
   uint64_t _docs = 0;
-  uint64_t _terms = 0;
   uint64_t _first_page = 0;
-  uint64_t _inline_start = 0;
-  uint64_t _inline_last = 0;
   uint32_t _blocks = 0;
   uint32_t _width = 0;
   uint32_t _ordinal = 0;
@@ -148,8 +248,6 @@ class FieldWriter final : public FieldSink {
   uint32_t _first_block = 0;
   uint32_t _first_entry = 0;
   uint32_t _first_record = 0;
-  bool _encode = true;
-  bool _group_inline = false;
   const bool _compaction;
 };
 

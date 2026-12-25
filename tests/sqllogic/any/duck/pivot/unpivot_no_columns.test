@@ -1,0 +1,9 @@
+show-column-names false
+
+# description: Test UNPIVOT without columns
+
+statement ok
+create table integers(i integer);
+
+statement error UNPIVOT clause must unpivot on at least one column
+unpivot integers on columns(* exclude (i));

@@ -1,0 +1,29 @@
+show-column-names false
+
+control substitution on
+
+# description: Test that we reclaim the storage after adding and dropping a PK.
+
+loop i 0 10
+
+statement ok
+CREATE TABLE tbl${i} AS SELECT range AS i FROM range(500000)
+
+statement ok
+ALTER TABLE tbl${i} ADD PRIMARY KEY (i);
+
+query
+SELECT i FROM tbl${i} WHERE i = 500;
+----
+500
+
+statement ok
+CHECKPOINT;
+
+statement ok
+DROP TABLE tbl${i};
+
+statement ok
+CHECKPOINT;
+
+endloop

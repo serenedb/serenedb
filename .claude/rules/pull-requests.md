@@ -12,10 +12,10 @@
 
 ## Forks
 
-Every submodule under `third_party/` is our fork, except the upstream ones `scripts/check_submodule_pointers.py` excludes (`cmocka`, `yaclib`); the in-tree directories there are ordinary serenedb code.
+Every submodule under `third_party/` is our fork, except the upstream ones `scripts/check_submodule_pointers.py` excludes (`cmocka`, `postgres`, `yaclib`); the in-tree directories there are ordinary serenedb code.
 
 - A fork change is a PR into the fork's current version branch (`vYYYY.MM.DD`, the one main's gitlink is on), and the serenedb PR points the gitlink at that PR's head: CI builds both together. Until the fork PR lands, the PR's `pre-commit` job reports the gitlink as pending with a pending `pre-commit` status, which blocks the merge; `scripts/check_submodule_pointers.py` runs the same check locally (exit 3: pending).
-- An upstream update rebases our commits onto the new upstream head, never a merge, dropping the ones upstream now covers, and pushes them to `vYYYY.MM.DD-wip`, dated after the current version branch: it cannot fast-forward that branch, so it has no fork PR. The serenedb PR points the gitlink at the `-wip` head, its `pre-commit` status stays pending, and `scripts/land.sh` turns the branch into `vYYYY.MM.DD` when the PR lands.
+- An upstream update rebases our commits onto the new upstream head, never a merge, dropping the ones upstream now covers (a commit that leaves files out is made again, and `llvm-project` imports instead: [third_party/README.md](../../third_party/README.md), "Updating"), and pushes them to `vYYYY.MM.DD-wip`, dated after the current version branch: it cannot fast-forward that branch, so it has no fork PR. The serenedb PR points the gitlink at the `-wip` head, its `pre-commit` status stays pending, and `scripts/land.sh` turns the branch into `vYYYY.MM.DD`, the fork's new default branch, when the PR lands.
 - Headers a dependency's configure generates are regenerated on every update by running that configure, never ported by hand: `third_party/jemalloc-cmake/README.md`.
 - Fork PRs land by fast-forward, so their commits, with the hashes CI built, are the fork history reviewers keep: one concern per commit, complete across every path it spans, a conventional subject with a scope (`fix(planner): ...`), every message final.
 - A fix to lines one of our fork commits introduced is a `fixup! <that commit's subject>` commit, found by blaming those lines, so the next update folds it into its commit.

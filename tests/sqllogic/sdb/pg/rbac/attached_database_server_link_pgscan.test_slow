@@ -1,0 +1,69 @@
+control substitution on
+
+statement ok
+DROP SERVER IF EXISTS asl_s;
+
+
+statement ok
+DROP ROLE IF EXISTS asl_alice;
+
+
+statement ok
+CREATE SERVER asl_s FOREIGN DATA WRAPPER postgres_fdw
+  OPTIONS (host '${PGHOST}', port '${PGPORT}', database 'postgres', user '${PGUSER}');
+
+
+statement ok
+CREATE ROLE asl_alice LOGIN PASSWORD 'asl_pw';
+
+
+statement ok
+GRANT USAGE ON FOREIGN SERVER asl_s TO asl_alice;
+
+
+statement ok
+DETACH asl_s;
+
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS asl_s (TYPE postgres);
+
+
+statement ok
+DROP SCHEMA IF EXISTS asl_s.asl_link_${__DATABASE__} CASCADE;
+
+
+statement ok
+CREATE SCHEMA asl_s.asl_link_${__DATABASE__};
+
+
+statement ok
+CREATE TABLE asl_s.asl_link_${__DATABASE__}.secret AS SELECT 42 AS x;
+
+
+connection c_alice user=asl_alice password=asl_pw
+statement error Table with name "asl_s\.asl_link_\w+\.secret" does not exist because schema "asl_s\.asl_link_\w+" does not exist\.
+SELECT x FROM asl_s.asl_link_${__DATABASE__}.secret;
+
+
+statement ok
+DROP SERVER asl_s;
+
+
+query
+SELECT x FROM asl_s.asl_link_${__DATABASE__}.secret;
+----
+x
+42
+
+
+statement ok
+DROP SCHEMA asl_s.asl_link_${__DATABASE__} CASCADE;
+
+
+statement ok
+DETACH asl_s;
+
+
+statement ok
+DROP ROLE asl_alice;

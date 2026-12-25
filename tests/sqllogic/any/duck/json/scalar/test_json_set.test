@@ -1,0 +1,425 @@
+show-column-names false
+
+# description: Test JSON set (set value at path, create if missing, overwrite if exists)
+
+# Basic: add new key to object
+query
+SELECT json_set('{"a":1}', '$.b', '2')
+----
+{"a":1,"b":2}
+
+# Overwrite existing key
+query
+SELECT json_set('{"a":1}', '$.a', '99')
+----
+{"a":99}
+
+# JSON Pointer syntax works too
+query
+SELECT json_set('{"a":1}', '/b', '2')
+----
+{"a":1,"b":2}
+
+# Nested path: set inside nested object
+query
+SELECT json_set('{"a":{"x":1}}', '$.a.y', '2')
+----
+{"a":{"x":1,"y":2}}
+
+# Nested path: overwrite inside nested object
+query
+SELECT json_set('{"a":{"x":1}}', '$.a.x', '99')
+----
+{"a":{"x":99}}
+
+# Create intermediate parents
+query
+SELECT json_set('{}', '$.a.b.c', '1')
+----
+{"a":{"b":{"c":1}}}
+
+# Array index: overwrite element
+query
+SELECT json_set('[1,2,3]', '$[1]', '99')
+----
+[1,99,3]
+
+# Array append with JSON Pointer /- syntax
+query
+SELECT json_set('[1,2]', '/-', '3')
+----
+[1,2,3]
+
+# Set inside object in array
+query
+SELECT json_set('[{"a":1}]', '$[0].b', '2')
+----
+[{"a":1,"b":2}]
+
+# Set different value types
+query
+SELECT json_set('{}', '$.s', '"hello"')
+----
+{"s":"hello"}
+
+query
+SELECT json_set('{}', '$.b', 'true')
+----
+{"b":true}
+
+query
+SELECT json_set('{}', '$.n', 'null')
+----
+{"n":null}
+
+query
+SELECT json_set('{}', '$.arr', '[1,2,3]')
+----
+{"arr":[1,2,3]}
+
+query
+SELECT json_set('{}', '$.obj', '{"x":1}')
+----
+{"obj":{"x":1}}
+
+# Overwrite with different type (number to object)
+query
+SELECT json_set('{"a":1}', '$.a', '{"nested":true}')
+----
+{"a":{"nested":true}}
+
+# Overwrite with different type (object to scalar)
+query
+SELECT json_set('{"a":{"x":1}}', '$.a', '42')
+----
+{"a":42}
+
+# Deeply nested set
+query
+SELECT json_set('{"a":{"b":{"c":1}}}', '$.a.b.c', '99')
+----
+{"a":{"b":{"c":99}}}
+
+# Set on nested array path with JSON Pointer
+query
+SELECT json_set('{"a":[1,[2,3],4]}', '/a/1/0', '99')
+----
+{"a":[1,[99,3],4]}
+
+# NULL handling: NULL in any argument produces NULL
+query
+SELECT json_set(NULL, '$.a', '1')
+----
+NULL
+
+query
+SELECT json_set('{"a":1}', NULL, '1')
+----
+NULL
+
+query
+SELECT json_set('{"a":1}', '$.a', NULL)
+----
+NULL
+
+# Empty object
+query
+SELECT json_set('{}', '$.a', '1')
+----
+{"a":1}
+
+# Set preserves existing keys
+query
+SELECT json_set('{"a":1,"b":2,"c":3}', '$.b', '99')
+----
+{"a":1,"b":99,"c":3}
+
+# Bare key name (treated as top-level key)
+query
+SELECT json_set('{"a":1}', 'b', '2')
+----
+{"a":1,"b":2}
+
+# Explicit ::JSON cast also works
+query
+SELECT json_set('{"a":1}', '$.b', '2'::JSON)
+----
+{"a":1,"b":2}
+
+# Constant vector test
+query rowsort
+SELECT json_set('{"a":1}', '$.b', '2') FROM range(3)
+----
+{"a":1,"b":2}
+{"a":1,"b":2}
+{"a":1,"b":2}
+
+# Table-based test
+statement ok
+CREATE TABLE entities (id INTEGER, data JSON, path VARCHAR, val JSON);
+
+statement ok
+INSERT INTO entities VALUES
+    (1, '{"a":1}', '$.b', '2'),
+    (2, '{"x":{"y":1}}', '$.x.z', '3'),
+    (3, '{"arr":[1,2]}', '/arr/-', '3');
+
+query
+SELECT id, json_set(data, path, val) FROM entities ORDER BY id
+----
+1	{"a":1,"b":2}
+2	{"x":{"y":1,"z":3}}
+3	{"arr":[1,2,3]}
+
+# Real-world: add relationship to entity
+query
+SELECT json_set(
+    '{"typeName":"Column","attributes":{"name":"col1","dataType":"VARCHAR"}}',
+    '$.attributes.table',
+    '{"typeName":"Table","uniqueAttributes":{"qualifiedName":"t1"}}'
+)
+----
+{"typeName":"Column","attributes":{"name":"col1","dataType":"VARCHAR","table":{"typeName":"Table","uniqueAttributes":{"qualifiedName":"t1"}}}}
+
+# Composability: set then normalize
+query
+SELECT json_normalize(json_set('{"z":1}', '$.a', '2'))
+----
+{"a":2,"z":1}
+
+# Quoted key with an escaped quote addresses the key a"b, not its sibling
+query
+SELECT json_set('{"a\"b":1,"a\\":2}', '$."a\"b"', '9')
+----
+{"a\\"b":9,"a\\\\":2}
+
+# Quoted key with an escaped backslash addresses the key a\
+query
+SELECT json_set('{"a\\":1,"b":2}', '$."a\\"', '9')
+----
+{"a\\\\":9,"b":2}
+
+# Empty quoted keys are not valid JSONPath, same as json_extract
+statement error JSON path error
+SELECT json_set('{"":1,"a":2}', '$.""', '9')
+
+# The empty string key is addressable with a JSON Pointer
+query
+SELECT json_set('{"":1,"a":2}', '/', '9')
+----
+{"":9,"a":2}
+
+# Quoted key containing a tilde
+query
+SELECT json_set('{"a~b":1}', '$."a~b"', '9')
+----
+{"a~b":9}
+
+# Unicode key
+query
+SELECT json_set('{}', '$.日本', '1')
+----
+{"日本":1}
+
+# Set at the root replaces the whole document
+query
+SELECT json_set('{"a":1}', '$', '{"b":2}')
+----
+{"b":2}
+
+# [#-1] addresses the last array element
+query
+SELECT json_set('[1,2]', '$[#-1]', '9')
+----
+[1,9]
+
+# [#-1] works below the top level
+query
+SELECT json_set('{"log":[{"v":1},{"v":2}]}', '$.log[#-1].v', '9')
+----
+{"log":[{"v":1},{"v":9}]}
+
+# Chained reverse indexes
+query
+SELECT json_set('[[1,2],[3,4]]', '$[#-1][#-1]', '9')
+----
+[[1,2],[3,9]]
+
+# [#-0] is the array length, so set appends
+query
+SELECT json_set('[1,2]', '$[#-0]', '9')
+----
+[1,2,9]
+
+# Setting at an index equal to the length also appends
+query
+SELECT json_set('[1,2]', '$[2]', '9')
+----
+[1,2,9]
+
+# Reverse index beyond the array length is a no-op
+query
+SELECT json_set('[1,2]', '$[#-5]', '9')
+----
+[1,2]
+
+# Reverse index into an empty array is a no-op
+query
+SELECT json_set('[]', '$[#-1]', '9')
+----
+[]
+
+# Reverse index into something that is not an array is a no-op
+query
+SELECT json_set('{"a":{"x":1}}', '$.a[#-1]', '9')
+----
+{"a":{"x":1}}
+
+# Negative indexes count from the back, same as json_extract
+query
+SELECT json_set('[1,2]', '$[-1]', '9')
+----
+[1,9]
+
+# Setting a key inside a null root is a no-op
+query
+SELECT json_set('null', '$.a', '1')
+----
+null
+
+# Setting a key inside a scalar root is a no-op
+query
+SELECT json_set('1', '$.a', '2')
+----
+1
+
+# Setting below a scalar does not replace it
+query
+SELECT json_set('{"a":1}', '$.a.b', '2')
+----
+{"a":1}
+
+# [#] is the array length, so set appends
+query
+SELECT json_set('[1,2]', '$[#]', '3')
+----
+[1,2,3]
+
+# [#-] without digits is not a valid path
+statement error JSON path error
+SELECT json_set('[1,2]', '$[#-]', '9')
+
+# A reverse offset too large to represent is not a valid path
+statement error JSON path error
+SELECT json_set('[1,2]', '$[#-18446744073709551617]', '9')
+
+# Malformed paths raise an error rather than falling through to the root
+statement error JSON path error
+SELECT json_set('{"a":1}', '$not_a_path', '2')
+
+# Constant modification path errors remain catchable by TRY
+query
+SELECT TRY(json_set('{}', '$not_a_path', '1'))
+----
+NULL
+
+query
+SELECT TRY(json_set('{"a":1}', '$.a[*]', '1'))
+----
+NULL
+
+# Wildcards are not supported in modification functions
+statement error not supported
+SELECT json_set('{"a":[1,2]}', '$.a[*]', '9')
+
+# A missing array leg is created
+query
+SELECT json_set('{}', '$.a[0]', '1')
+----
+{"a":[1]}
+
+# Created containers nest further
+query
+SELECT json_set('{}', '$.a[0].b', '1')
+----
+{"a":[{"b":1}]}
+
+# Only index 0 is valid in a newly created array
+query
+SELECT json_set('{}', '$.a[2]', '1')
+----
+{}
+
+# Append also creates a missing array leg
+query
+SELECT json_set('{}', '$.a[#]', '1')
+----
+{"a":[1]}
+
+# An array leg does not convert an object root
+query
+SELECT json_set('{}', '$[0]', '1')
+----
+{}
+
+# An array leg does not replace a scalar
+query
+SELECT json_set('{"a":1}', '$.a[0]', '2')
+----
+{"a":1}
+
+# Creation below an appended element of an existing array
+query
+SELECT json_set('{"a":[0]}', '$.a[1].b', '5')
+----
+{"a":[0,{"b":5}]}
+
+# Creation below an append leg of an existing array
+query
+SELECT json_set('[]', '$[#].b', '5')
+----
+[{"b":5}]
+
+# Chained numeric indexes
+query
+SELECT json_set('{"a":[[1]]}', '$.a[0][0]', '9')
+----
+{"a":[[9]]}
+
+# Quoted key containing a dot creates containers too
+query
+SELECT json_set('{}', '$."a.b".c', '1')
+----
+{"a.b":{"c":1}}
+
+# A huge but representable index is out of range, not an error
+query
+SELECT json_set('[1,2]', '$[9999999999999999999]', '9')
+----
+[1,2]
+
+# Unterminated array index is not a valid path
+statement error JSON path error
+SELECT json_set('[1,2]', '$[1', '9')
+
+# The empty path is the JSON Pointer for the whole document, like $
+query
+SELECT json_set('{"a":1}', '', '2')
+----
+2
+
+# Vectorized execution with NULLs mixed in
+query rowsort
+SELECT json_set(d, '$.a', '1') FROM (VALUES ('{"x":1}'), (NULL), ('{}')) t(d)
+----
+NULL
+{"a":1}
+{"x":1,"a":1}
+
+# Malformed document
+statement error Malformed JSON
+SELECT json_set('{bad', '$.a', '1')
+
+# Malformed value
+statement error Malformed JSON
+SELECT json_set('{}', '$.a', '{bad')

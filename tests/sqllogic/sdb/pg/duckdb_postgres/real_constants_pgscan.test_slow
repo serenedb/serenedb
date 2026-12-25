@@ -1,0 +1,96 @@
+control substitution on
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS pgr_${__DATABASE__} (TYPE postgres);
+
+statement ok
+CALL postgres_execute('pgr_${__DATABASE__}', 'DROP SCHEMA IF EXISTS s${__DATABASE__}_r CASCADE');
+
+statement ok
+CALL postgres_execute('pgr_${__DATABASE__}', 'CREATE SCHEMA s${__DATABASE__}_r');
+
+statement ok
+CALL postgres_execute('pgr_${__DATABASE__}', 'CREATE TABLE s${__DATABASE__}_r.t (id INT, r REAL)');
+
+statement ok
+CALL postgres_execute('pgr_${__DATABASE__}', 'INSERT INTO s${__DATABASE__}_r.t VALUES (1, 0.1), (2, 0.5), (3, 1.5), (4, ''-0''), (5, ''NaN''), (6, ''-infinity''), (7, ''infinity''), (8, 0)');
+
+query
+SELECT id FROM pgr_${__DATABASE__}.s${__DATABASE__}_r.t WHERE r = 0.1::real ORDER BY id;
+----
+id
+1
+
+query
+SELECT id FROM pgr_${__DATABASE__}.s${__DATABASE__}_r.t WHERE r > 0.1::real ORDER BY id;
+----
+id
+2
+3
+5
+7
+
+query
+SELECT id FROM pgr_${__DATABASE__}.s${__DATABASE__}_r.t WHERE r <= 0.1::real ORDER BY id;
+----
+id
+1
+4
+6
+8
+
+query
+SELECT id FROM pgr_${__DATABASE__}.s${__DATABASE__}_r.t WHERE r <> 0.1::real ORDER BY id;
+----
+id
+2
+3
+4
+5
+6
+7
+8
+
+query
+SELECT id FROM pgr_${__DATABASE__}.s${__DATABASE__}_r.t WHERE r = '0.1' ORDER BY id;
+----
+id
+1
+
+query
+SELECT id FROM pgr_${__DATABASE__}.s${__DATABASE__}_r.t WHERE r IN (0.1::real, 0.5::real) ORDER BY id;
+----
+id
+1
+2
+
+query
+SELECT id FROM pgr_${__DATABASE__}.s${__DATABASE__}_r.t WHERE r = '-0'::real ORDER BY id;
+----
+id
+4
+8
+
+query
+SELECT id FROM pgr_${__DATABASE__}.s${__DATABASE__}_r.t WHERE r = 'NaN'::real ORDER BY id;
+----
+id
+5
+
+query
+SELECT id FROM pgr_${__DATABASE__}.s${__DATABASE__}_r.t WHERE r = '-infinity'::real ORDER BY id;
+----
+id
+6
+
+query
+SELECT id FROM pgr_${__DATABASE__}.s${__DATABASE__}_r.t WHERE r > 'infinity'::real ORDER BY id;
+----
+id
+5
+
+statement ok
+CALL postgres_execute('pgr_${__DATABASE__}', 'DROP SCHEMA s${__DATABASE__}_r CASCADE');
+
+statement ok
+DETACH pgr_${__DATABASE__};

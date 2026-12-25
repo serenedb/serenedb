@@ -28,6 +28,8 @@
 #include <span>
 #include <utility>
 
+#include "iresearch/utils/type_limits.hpp"
+
 namespace irs {
 namespace {
 
@@ -214,16 +216,16 @@ std::vector<PhraseWordStat> PhraseWordStats(const ByPhraseOptions& phrase,
   return words;
 }
 
-std::vector<PhraseWordStat> PhraseWordStats(const ByPhraseOptions& phrase,
-                                            const IndexReader& index,
-                                            field_id field, DictRef dict) {
+std::vector<PhraseWordStat> PhraseWordStats(
+  const ByPhraseOptions& phrase, std::span<const SegmentView> segments,
+  field_id field, DictRef dict) {
   std::vector<PhraseWordStat> words;
   if (!IsAnchored(phrase)) {
     return words;
   }
   words.resize(WordCount(phrase));
-  for (const auto& segment : index) {
-    if (const auto* reader = segment.field(field, dict)) {
+  for (const auto& segment : segments) {
+    if (const auto* reader = segment.Field(field, dict)) {
       AddWordStats(phrase, *reader, words);
     }
   }
@@ -262,8 +264,12 @@ bool HasPatternParts(const ByPhraseOptions& phrase) noexcept {
 CompiledPhrase::CompiledPhrase(const ByPhraseOptions& phrase,
                                std::vector<std::vector<bstring>> expanded,
                                std::span<const PhraseWordStat> words)
-  : slop{.max = phrase.slop()} {
+  : slop{.max = phrase.slop()},
+    open{absl::c_any_of(phrase, [](const auto& info) {
+      return pos_limits::IsOpenGap(info.offs_max);
+    })} {
   SDB_ASSERT(!expanded.empty() || IsStandalone(phrase));
+  SDB_ASSERT(!open || slop.max == 0);
   const auto n = static_cast<uint32_t>(WordCount(phrase));
   slots.resize(n);
   std::vector<uint32_t> term_slots;
@@ -329,6 +335,10 @@ CompiledPhrase::CompiledPhrase(const ByPhraseOptions& phrase,
     }
   }
 
+  compare_words =
+    n <= kMaxComparedSlots && pattern_slots.empty() &&
+    absl::c_all_of(slots, [](const auto& slot) { return slot.word; });
+
   if (!IsAnchored(phrase)) {
     if (slop.max != 0 && n > 1) {
       LayoutSlop(*this);
@@ -342,7 +352,7 @@ CompiledPhrase::CompiledPhrase(const ByPhraseOptions& phrase,
 bool AcceptsTerm(const CompiledPhrase& phrase, const CompiledPhrase::Slot& slot,
                  const duckdb::string_t& term) {
   if (slot.pattern) {
-    return slot.pattern->Accepts(AsBytesView(term));
+    return slot.pattern->Accepts(term.AsBytesView());
   }
   const auto* found = phrase.accept.Find(term);
   return found &&

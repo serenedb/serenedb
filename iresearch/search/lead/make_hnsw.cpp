@@ -18,6 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <memory>
 #include <utility>
 #include <vector>
 
@@ -36,7 +37,7 @@ namespace {
 
 class HnswHits : public Node {
  public:
-  HnswHits(std::vector<ScoreDoc>&& hits, const SubReader& segment,
+  HnswHits(std::vector<ScoreDoc>&& hits, const SegmentView& segment,
            const detail::ScoreArgs& args)
     : _hits{hits.size(),
             [&](ScoreDoc& slot, size_t i) noexcept { slot = hits[i]; }} {
@@ -49,7 +50,7 @@ class HnswHits : public Node {
 
   doc_id_t Next() final {
     if (_pos == _hits.size()) {
-      return _doc = doc_limits::eof();
+      return _doc = doc_limits::kEOF;
     }
     return _doc = _hits[_pos++].doc;
   }
@@ -77,7 +78,7 @@ class HnswHits : public Node {
   ScoreFunction _score;
   score_t _block[kScoreBlock];
   size_t _pos = 0;
-  doc_id_t _doc = doc_limits::invalid();
+  doc_id_t _doc = doc_limits::kInvalid;
 };
 
 }  // namespace
@@ -88,8 +89,7 @@ Node::ptr Family::Make(const HnswQuery& query, const detail::ScoredCtx& ctx) {
                                .stats = record.stats,
                                .fetcher = ctx.fetcher,
                                .boost = query.Boost()};
-  return memory::make_managed<HnswHits>(query.RunSearch(), query.Segment(),
-                                        args);
+  return std::make_unique<HnswHits>(query.RunSearch(), query.Segment(), args);
 }
 
 }  // namespace irs::lead

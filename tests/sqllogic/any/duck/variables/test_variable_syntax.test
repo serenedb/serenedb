@@ -1,0 +1,292 @@
+show-column-names false
+
+# description: Test $variable syntax as shorthand for getvariable()
+
+statement ok
+SET VARIABLE animal = 'duck'
+
+skipif pg-wire-extended
+query
+SELECT $animal
+----
+duck
+
+# over the extended protocol a $name is a parameter the client must bind; the runner binds none
+onlyif pg-wire-extended
+query error
+SELECT $animal
+----
+expected 1 parameters but got 0
+
+
+# $variable and getvariable() return the same value
+skipif pg-wire-extended
+query
+SELECT $animal = getvariable('animal')
+----
+t
+
+# over the extended protocol a $name is a parameter the client must bind; the runner binds none
+onlyif pg-wire-extended
+query error
+SELECT $animal = getvariable('animal')
+----
+expected 1 parameters but got 0
+
+
+statement ok
+SET VARIABLE x = 42
+
+skipif pg-wire-extended
+query
+SELECT $x + 1
+----
+43
+
+# over the extended protocol a $name is a parameter the client must bind; the runner binds none
+onlyif pg-wire-extended
+query error
+SELECT $x + 1
+----
+expected 1 parameters but got 0
+
+
+statement ok
+SET VARIABLE greeting = 'hello'
+
+skipif pg-wire-extended
+query
+SELECT $x, $greeting
+----
+42	hello
+
+# over the extended protocol a $name is a parameter the client must bind; the runner binds none
+onlyif pg-wire-extended
+query error
+SELECT $x, $greeting
+----
+expected 2 parameters but got 0
+
+
+statement ok
+SET VARIABLE animal = 'goose'
+
+skipif pg-wire-extended
+query
+SELECT $animal
+----
+goose
+
+# over the extended protocol a $name is a parameter the client must bind; the runner binds none
+onlyif pg-wire-extended
+query error
+SELECT $animal
+----
+expected 1 parameters but got 0
+
+
+# RESET clears the variable — $variable should fail without a value
+statement ok
+RESET VARIABLE animal
+
+skipif pg-wire-extended
+statement error Values were not provided
+SELECT $animal
+
+# over the extended protocol a $name is a parameter the client must bind; the runner binds none
+onlyif pg-wire-extended
+statement error
+SELECT $animal
+----
+expected 1 parameters but got 0
+
+
+# $variable with non-existent variable gives a clear error
+skipif pg-wire-extended
+statement error Values were not provided
+SELECT $does_not_exist
+
+# over the extended protocol a $name is a parameter the client must bind; the runner binds none
+onlyif pg-wire-extended
+statement error
+SELECT $does_not_exist
+----
+expected 1 parameters but got 0
+
+
+# PREPARE with $param — variable serves as default value
+statement ok
+SET VARIABLE multiplier = 10
+
+statement ok
+PREPARE stmt_default AS SELECT $multiplier * $x AS result
+
+query
+EXECUTE stmt_default
+----
+420
+
+# EXECUTE with explicit params — named params take precedence over variables
+query
+EXECUTE stmt_default(multiplier := 2, x := 5)
+----
+10
+
+# EXECUTE with one explicit param, one from variable
+query
+EXECUTE stmt_default(multiplier := 3)
+----
+126
+
+# EXECUTE with other param explicitly set, the remaining comes from variable
+query
+EXECUTE stmt_default(x := 1)
+----
+10
+
+# Variables with numeric names should not satisfy positional parameters
+statement ok
+SET VARIABLE "1" = 5
+
+statement ok
+PREPARE stmt_positional_auto AS SELECT ?
+
+onlyif duckdb
+statement error
+EXECUTE stmt_positional_auto
+----
+Invalid Input Error: Values were not provided for the following parameters: 1
+
+
+# DUCKDB_ERROR: Invalid Input Error: Values were not provided for the following parameters: 1
+skipif duckdb
+statement error
+EXECUTE stmt_positional_auto
+
+
+query
+EXECUTE stmt_positional_auto(7)
+----
+7
+
+statement ok
+PREPARE stmt_positional_numbered AS SELECT $1
+
+onlyif duckdb
+statement error
+EXECUTE stmt_positional_numbered
+----
+Invalid Input Error: Values were not provided for the following parameters: 1
+
+
+# DUCKDB_ERROR: Invalid Input Error: Values were not provided for the following parameters: 1
+skipif duckdb
+statement error
+EXECUTE stmt_positional_numbered
+
+
+query
+EXECUTE stmt_positional_numbered(8)
+----
+8
+
+# Named parameters containing digits still use user variables
+statement ok
+SET VARIABLE a1 = 9
+
+statement ok
+PREPARE stmt_named_digit AS SELECT $a1
+
+query
+EXECUTE stmt_named_digit
+----
+9
+
+# Change variable, re-execute without params — picks up new value
+statement ok
+SET VARIABLE multiplier = 100
+
+query
+EXECUTE stmt_default
+----
+4200
+
+# named params override even after variable was changed
+query
+EXECUTE stmt_default(multiplier := 1, x := 1)
+----
+1
+
+# $variable syntax in WHERE clause
+statement ok
+CREATE TABLE t (i INTEGER)
+
+statement ok
+INSERT INTO t VALUES (1), (2), (3), (4), (5)
+
+statement ok
+SET VARIABLE threshold = 3
+
+skipif pg-wire-extended
+query
+SELECT i FROM t WHERE i > $threshold ORDER BY i
+----
+4
+5
+
+# over the extended protocol a $name is a parameter the client must bind; the runner binds none
+onlyif pg-wire-extended
+query error
+SELECT i FROM t WHERE i > $threshold ORDER BY i
+----
+expected 1 parameters but got 0
+
+
+skipif pg-wire-extended
+query
+SELECT count(*) FROM t WHERE i <= $threshold
+----
+3
+
+# over the extended protocol a $name is a parameter the client must bind; the runner binds none
+onlyif pg-wire-extended
+query error
+SELECT count(*) FROM t WHERE i <= $threshold
+----
+expected 1 parameters but got 0
+
+
+# PREPARE using $variable in WHERE
+statement ok
+PREPARE filter_stmt AS SELECT i FROM t WHERE i > $threshold ORDER BY i
+
+query rowsort
+EXECUTE filter_stmt
+----
+4
+5
+
+query rowsort
+EXECUTE filter_stmt(threshold := 1)
+----
+2
+3
+4
+5
+
+statement ok
+SET VARIABLE limit_val = 2
+
+skipif pg-wire-extended
+query
+SELECT i FROM t ORDER BY i LIMIT $limit_val
+----
+1
+2
+
+# over the extended protocol a $name is a parameter the client must bind; the runner binds none
+onlyif pg-wire-extended
+query error
+SELECT i FROM t ORDER BY i LIMIT $limit_val
+----
+expected 1 parameters but got 0

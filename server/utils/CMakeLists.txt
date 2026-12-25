@@ -54,37 +54,23 @@ foreach(_sdb_variable IN LISTS _sdb_cache_variables)
 endforeach()
 configure_file(build_options.h.in build_options.h NEWLINE_STYLE UNIX @ONLY)
 
-find_package(Git QUIET)
-add_custom_target(
-    serene_build_commit
-    COMMAND
-        ${CMAKE_COMMAND} -DGIT_EXECUTABLE=${GIT_EXECUTABLE}
-        -DSOURCE_DIR=${serenedb_SOURCE_DIR}
-        -DOUTPUT=${CMAKE_CURRENT_BINARY_DIR}/build_commit.h -P
-        ${serenedb_SOURCE_DIR}/cmake/BuildCommit.cmake
-    BYPRODUCTS ${CMAKE_CURRENT_BINARY_DIR}/build_commit.h
-    VERBATIM
-)
-
 add_library(
     serene
     STATIC
     build_info.cpp
     ${CMAKE_CURRENT_BINARY_DIR}/credits.cpp
     drain_gate.cpp
-    file_utils.cpp
-    files.cpp
+    frame_stream.cpp
     init.cpp
     lifecycle.cpp
     lockfile.cpp
-    message_buffer.cpp
-    message_sequence_view.cpp
     metrics.cpp
-    number_of_cores.cpp
-    registry.cpp
     signals.cpp
+    stack_trace.cpp
     striped_counters.cpp
+    unique_id.cpp
 )
 add_dependencies(serene serene_build_commit)
 
 target_link_libraries(serene PUBLIC iresearch boost_boost simdjson)
+target_link_libraries(serene PRIVATE unwind-headers)

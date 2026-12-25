@@ -1,0 +1,40 @@
+show-column-names false
+
+control substitution on
+
+# description: Test concurrent reads while renaming
+
+statement ok
+CREATE OR REPLACE TABLE integers(i INTEGER)
+
+statement ok
+INSERT INTO integers SELECT * FROM range(10000);
+
+concurrentloop threadid 0 20
+
+loop i 0 20
+
+onlyif threadid=0
+statement ok
+ALTER TABLE integers RENAME TO integers_${i}
+
+onlyif threadid=0
+statement ok
+ALTER TABLE integers_${i} RENAME TO integers
+
+endloop
+
+loop i 0 20
+
+skipif threadid=0
+statement maybe does not exist
+SELECT * FROM integers
+
+endloop
+
+endloop
+
+query
+SELECT COUNT(*), SUM(i) FROM integers
+----
+10000	49995000

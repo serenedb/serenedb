@@ -1,0 +1,9 @@
+# description: Test select empty table
+
+statement ok
+CREATE TABLE integers(i INTEGER)
+
+query
+SELECT * FROM integers
+----
+i

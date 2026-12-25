@@ -1,0 +1,26 @@
+show-column-names false
+
+control substitution on
+
+# description: Read a Parquet file from a parameter
+
+statement ok
+PREPARE v1 AS SELECT * FROM parquet_scan($1) ORDER BY 1
+
+query rowsort
+EXECUTE v1('${TEST_RESOURCES}/duckdb/data/parquet-testing/arrow/alltypes_plain.parquet')
+----
+0	t	0	0	0	0	0	0	\\x30312f30312f3039	\\x30	2009-01-01 00:00:00
+1	f	1	1	1	10	1.1	10.1	\\x30312f30312f3039	\\x31	2009-01-01 00:01:00
+2	t	0	0	0	0	0	0	\\x30322f30312f3039	\\x30	2009-02-01 00:00:00
+3	f	1	1	1	10	1.1	10.1	\\x30322f30312f3039	\\x31	2009-02-01 00:01:00
+4	t	0	0	0	0	0	0	\\x30332f30312f3039	\\x30	2009-03-01 00:00:00
+5	f	1	1	1	10	1.1	10.1	\\x30332f30312f3039	\\x31	2009-03-01 00:01:00
+6	t	0	0	0	0	0	0	\\x30342f30312f3039	\\x30	2009-04-01 00:00:00
+7	f	1	1	1	10	1.1	10.1	\\x30342f30312f3039	\\x31	2009-04-01 00:01:00
+
+query rowsort
+EXECUTE v1('${TEST_RESOURCES}/duckdb/data/parquet-testing/pandas-date.parquet')
+----
+1921-12-24
+2021-01-12

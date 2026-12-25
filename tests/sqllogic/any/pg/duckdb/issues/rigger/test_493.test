@@ -1,0 +1,8 @@
+# description: Issue 493
+
+# SIMILAR TO results in an 'Unknown error -1'
+query
+SELECT '' SIMILAR TO '';
+----
+?column?
+t

@@ -21,15 +21,16 @@
 #pragma once
 
 #include <absl/base/thread_annotations.h>
+#include <absl/container/inlined_vector.h>
 #include <absl/functional/function_ref.h>
 #include <absl/synchronization/mutex.h>
 
 #include <cstdint>
-#include <duckdb/catalog/catalog_entry.hpp>
-#include <duckdb/catalog/catalog_transaction.hpp>
-#include <duckdb/catalog/default/default_generator.hpp>
-#include <duckdb/common/identifier.hpp>
-#include <duckdb/main/attached_database.hpp>
+#include <iresearch/catalog/catalog_entry.hpp>
+#include <iresearch/catalog/catalog_transaction.hpp>
+#include <iresearch/catalog/default/default_generator.hpp>
+#include <iresearch/common/identifier.hpp>
+#include <iresearch/main/attached_database.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <memory>
 #include <span>
@@ -52,6 +53,9 @@ class OidIndex;
 void ForEachSubject(const duckdb::CatalogEntry& version,
                     absl::FunctionRef<void(duckdb::idx_t)> visit);
 
+void ForEachRoleReference(const duckdb::CatalogEntry& entry,
+                          absl::FunctionRef<void(duckdb::idx_t)> visit);
+
 struct DroppedSubject {
   duckdb::idx_t oid = 0;
   std::string_view name;
@@ -63,30 +67,48 @@ struct DroppedSubject {
 struct Dependent {
   duckdb::idx_t oid = 0;
   OidIndex* index = nullptr;
-  duckdb::weak_ptr<duckdb::AttachedDatabase> database;
+  std::weak_ptr<duckdb::AttachedDatabase> database;
 };
 
 class DependentIndex final {
  public:
-  void Add(duckdb::idx_t subject, duckdb::idx_t dependent, OidIndex& index);
+  struct Subject {
+    duckdb::idx_t oid = 0;
+    const OidIndex* home = nullptr;
+    std::string_view catalog;
+  };
 
-  void Remove(duckdb::idx_t subject, duckdb::idx_t dependent, OidIndex& index);
+  void Add(const Subject& subject, duckdb::idx_t dependent, OidIndex& index);
 
-  std::vector<Dependent> Of(duckdb::idx_t subject);
+  void Remove(const Subject& subject, duckdb::idx_t dependent, OidIndex& index);
+
+  absl::InlinedVector<Dependent, 8> Of(duckdb::idx_t subject,
+                                       const OidIndex& home,
+                                       std::string_view catalog);
+
+  absl::InlinedVector<Dependent, 8> NamedOf(std::string_view catalog,
+                                            duckdb::idx_t subject);
 
   void Forget(const OidIndex& index);
 
  private:
   struct Versions {
-    duckdb::weak_ptr<duckdb::AttachedDatabase> database;
+    std::weak_ptr<duckdb::AttachedDatabase> database;
     uint32_t count = 0;
   };
 
+  using Dependents =
+    irs::containers::FlatHashMap<std::pair<duckdb::idx_t, OidIndex*>, Versions>;
+
+  Dependents* Find(const Subject& subject) ABSL_SHARED_LOCKS_REQUIRED(_mutex);
+
   absl::Mutex _mutex;
-  irs::containers::FlatHashMap<
-    duckdb::idx_t,
-    irs::containers::FlatHashMap<std::pair<duckdb::idx_t, OidIndex*>, Versions>>
+  irs::containers::FlatHashMap<std::pair<duckdb::idx_t, const OidIndex*>,
+                               Dependents>
     _dependents ABSL_GUARDED_BY(_mutex);
+  irs::containers::FlatHashMap<
+    std::string, irs::containers::FlatHashMap<duckdb::idx_t, Dependents>>
+    _named ABSL_GUARDED_BY(_mutex);
 };
 
 class OidIndex {
@@ -97,7 +119,7 @@ class OidIndex {
 
   ~OidIndex() { _dependents->Forget(*this); }
 
-  duckdb::weak_ptr<duckdb::AttachedDatabase> Database() const;
+  std::weak_ptr<duckdb::AttachedDatabase> Database() const;
 
   const std::shared_ptr<DependentIndex>& SharedDependents() const noexcept {
     return _dependents;
@@ -111,9 +133,11 @@ class OidIndex {
   void Forget(const EntrySet& set,
               std::span<duckdb::CatalogEntry* const> versions);
 
+  using Owners = absl::InlinedVector<duckdb::idx_t, 1>;
+
   void Alias(std::span<const duckdb::idx_t> oids, duckdb::idx_t owner);
 
-  duckdb::idx_t Owner(duckdb::idx_t oid);
+  Owners OwnersOf(duckdb::idx_t oid);
 
   duckdb::optional_ptr<duckdb::CatalogEntry> Find(
     duckdb::CatalogTransaction transaction, duckdb::idx_t oid);
@@ -143,6 +167,8 @@ class OidIndex {
   void CheckLive(const duckdb::SnapshotView& view, duckdb::idx_t oid,
                  bool columns);
 
+  void CheckExists(duckdb::transaction_t own, duckdb::idx_t oid);
+
   void CheckDropped(const duckdb::SnapshotView& view,
                     const DroppedSubject& dropped);
 
@@ -156,6 +182,10 @@ class OidIndex {
     duckdb::idx_t oid,
     absl::FunctionRef<void(EntrySet&, const duckdb::Identifier&)> visit);
 
+  void VisitSettled(
+    duckdb::transaction_t own, duckdb::idx_t oid,
+    absl::FunctionRef<void(EntrySet&, const duckdb::Identifier&)> visit);
+
   void Erase(duckdb::idx_t oid, const EntrySet& set,
              const duckdb::Identifier& name)
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
@@ -164,7 +194,7 @@ class OidIndex {
   irs::containers::FlatHashMap<duckdb::idx_t, std::vector<Slot>> _slots
     ABSL_GUARDED_BY(_mutex);
   absl::Mutex _owners_mutex;
-  irs::containers::FlatHashMap<duckdb::idx_t, duckdb::idx_t> _owners
+  irs::containers::FlatHashMap<duckdb::idx_t, Owners> _owners
     ABSL_GUARDED_BY(_owners_mutex);
   duckdb::AttachedDatabase& _database;
   std::shared_ptr<DependentIndex> _dependents;
@@ -183,7 +213,7 @@ class EntrySet {
 
   duckdb::idx_t Owner() const noexcept { return _owner; }
 
-  void SetDefaults(duckdb::unique_ptr<duckdb::DefaultGenerator> defaults) {
+  void SetDefaults(std::unique_ptr<duckdb::DefaultGenerator> defaults) {
     _defaults = std::move(defaults);
   }
 
@@ -206,18 +236,17 @@ class EntrySet {
                          const duckdb::Identifier& name);
 
   bool Create(duckdb::CatalogTransaction transaction,
-              duckdb::unique_ptr<duckdb::CatalogEntry> entry);
+              std::unique_ptr<duckdb::CatalogEntry> entry);
 
   void Alter(duckdb::CatalogTransaction transaction,
-             duckdb::unique_ptr<duckdb::CatalogEntry> entry, std::string alter);
+             std::unique_ptr<duckdb::CatalogEntry> entry, std::string alter);
 
   bool Rename(duckdb::CatalogTransaction transaction,
               const duckdb::Identifier& name,
-              duckdb::unique_ptr<duckdb::CatalogEntry> entry,
-              std::string alter);
+              std::unique_ptr<duckdb::CatalogEntry> entry, std::string alter);
   bool Move(duckdb::CatalogTransaction transaction,
             const duckdb::Identifier& name, EntrySet& target,
-            duckdb::unique_ptr<duckdb::CatalogEntry> entry,
+            std::unique_ptr<duckdb::CatalogEntry> entry,
             std::string alter) ABSL_NO_THREAD_SAFETY_ANALYSIS;
 
   bool Drop(duckdb::CatalogTransaction transaction,
@@ -232,7 +261,7 @@ class EntrySet {
 
   void Undo(duckdb::CatalogEntry& version, ChangeKind kind);
 
-  duckdb::unique_ptr<duckdb::CatalogEntry> Trim(duckdb::CatalogEntry& version);
+  std::unique_ptr<duckdb::CatalogEntry> Trim(duckdb::CatalogEntry& version);
 
   void CreateDefaults(duckdb::CatalogTransaction transaction);
 
@@ -244,6 +273,12 @@ class EntrySet {
                         const duckdb::Identifier& name, duckdb::idx_t oid,
                         duckdb::idx_t part, bool columns);
 
+  bool Settles(duckdb::transaction_t own, const duckdb::Identifier& name,
+               duckdb::idx_t oid);
+
+  void CheckSubjectExists(duckdb::transaction_t own,
+                          const duckdb::Identifier& name, duckdb::idx_t oid);
+
   void CheckNoLaterDependent(const duckdb::SnapshotView& view,
                              const duckdb::Identifier& name, duckdb::idx_t oid,
                              const DroppedSubject& dropped,
@@ -251,12 +286,12 @@ class EntrySet {
 
  private:
   duckdb::CatalogEntry& Push(duckdb::CatalogTransaction transaction,
-                             duckdb::unique_ptr<duckdb::CatalogEntry> entry,
+                             std::unique_ptr<duckdb::CatalogEntry> entry,
                              ChangeKind kind, std::string alter)
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
 
   duckdb::CatalogEntry* PushNew(duckdb::CatalogTransaction transaction,
-                                duckdb::unique_ptr<duckdb::CatalogEntry>& entry,
+                                std::unique_ptr<duckdb::CatalogEntry>& entry,
                                 ChangeKind kind, std::string alter)
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
 
@@ -277,9 +312,9 @@ class EntrySet {
   OidIndex& _oids;
   const duckdb::idx_t _owner;
   const bool _members;
-  duckdb::unique_ptr<duckdb::DefaultGenerator> _defaults;
+  std::unique_ptr<duckdb::DefaultGenerator> _defaults;
   absl::Mutex _mutex;
-  duckdb::identifier_tree_t<duckdb::unique_ptr<duckdb::CatalogEntry>> _entries
+  duckdb::identifier_tree_t<std::unique_ptr<duckdb::CatalogEntry>> _entries
     ABSL_GUARDED_BY(_mutex);
 };
 

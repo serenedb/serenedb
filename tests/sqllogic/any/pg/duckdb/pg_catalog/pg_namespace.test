@@ -1,0 +1,34 @@
+# description: Test pg_namespace function
+
+query
+SELECT COUNT(*) FROM pg_namespace WHERE nspname='myschema'
+----
+count
+0
+
+statement ok
+CREATE SCHEMA myschema
+
+query
+SELECT COUNT(*) FROM pg_namespace WHERE nspname='myschema'
+----
+count
+1
+
+# oid of an entry does not change even after adding new entries
+query rowsort pgmyschema
+SELECT * FROM pg_namespace WHERE nspname='myschema'
+----
+
+statement ok
+CREATE SCHEMA bla
+
+statement ok
+CREATE SCHEMA test
+
+statement ok
+CREATE SCHEMA myschema33
+
+query rowsort pgmyschema
+SELECT * FROM pg_namespace WHERE nspname='myschema'
+----

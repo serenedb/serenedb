@@ -1,0 +1,98 @@
+show-column-names false
+
+control substitution on
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+#------------------------------------------------------------------------------
+# Test reading geoparquet when conversion is disabled
+#------------------------------------------------------------------------------
+query rowsort
+SELECT col, st_astext(geometry) FROM '${TEST_RESOURCES}/duckdb/data/geoparquet/data-point-encoding_wkb.parquet'
+----
+0	POINT (30 10)
+1	POINT EMPTY
+2	NULL
+3	POINT (40 40)
+
+statement ok
+SET enable_geoparquet_conversion = false;
+
+query rowsort
+SELECT col, geometry FROM '${TEST_RESOURCES}/duckdb/data/geoparquet/data-point-encoding_wkb.parquet'
+----
+0	\\x01010000000000000000003e400000000000002440
+1	\\x0101000000000000000000f87f000000000000f87f
+2	NULL
+3	\\x010100000000000000000044400000000000004440
+
+#------------------------------------------------------------------------------
+# Test writing geoparquet when conversion is disabled
+#------------------------------------------------------------------------------
+statement ok
+SET enable_geoparquet_conversion = true;
+
+statement ok
+COPY (SELECT col, geometry::GEOMETRY as geometry FROM '${TEST_RESOURCES}/duckdb/data/geoparquet/data-point-wkt.csv')
+TO '${__TEST_DIR__}/data-point-out-enabled.parquet' (FORMAT PARQUET)
+
+query rowsort
+SELECT col, st_astext(geometry) FROM '${__TEST_DIR__}/data-point-out-enabled.parquet'
+----
+0	POINT (30 10)
+1	POINT EMPTY
+2	NULL
+3	POINT (40 40)
+
+# Check that we wrote GeoParquet metadata to the footer
+query
+SELECT (decode(value)) as col
+FROM parquet_kv_metadata('${__TEST_DIR__}/data-point-out-enabled.parquet');
+----
+{"version":"1.0.0","primary_column":"geometry","columns":{"geometry":{"encoding":"WKB","geometry_types":["Point"],"bbox":[30.0,10.0,40.0,40.0]}}}
+
+# Now disable conversion
+
+statement ok
+SET enable_geoparquet_conversion = false;
+
+statement ok
+COPY (SELECT col, geometry::GEOMETRY as geometry FROM '${TEST_RESOURCES}/duckdb/data/geoparquet/data-point-wkt.csv')
+TO '${__TEST_DIR__}/data-point-out-disabled.parquet' (FORMAT PARQUET)
+
+# TODO: The bytes may differ because this is serialized GEOMETRY, not WKB
+# This depends on if we optimize the GEOMETRY storage or not
+query rowsort
+SELECT col, geometry FROM '${__TEST_DIR__}/data-point-out-disabled.parquet'
+----
+0	\\x01010000000000000000003e400000000000002440
+1	\\x0101000000000000000000f87f000000000000f87f
+2	NULL
+3	\\x010100000000000000000044400000000000004440
+
+# Check that we didnt write any GeoParquet metadata to the footer
+query
+SELECT (decode(value)) as col
+FROM parquet_kv_metadata('${__TEST_DIR__}/data-point-out-disabled.parquet');
+----
+
+# Now also do the same but when writing WKB directly
+
+statement ok
+COPY (SELECT col, ST_AsWKB(geometry::GEOMETRY) as geometry FROM '${TEST_RESOURCES}/duckdb/data/geoparquet/data-point-wkt.csv')
+TO '${__TEST_DIR__}/data-point-out-disabled-wkb.parquet' (FORMAT PARQUET)
+
+query rowsort
+SELECT col, geometry FROM '${__TEST_DIR__}/data-point-out-disabled-wkb.parquet'
+----
+0	\\x01010000000000000000003e400000000000002440
+1	\\x0101000000000000000000f87f000000000000f87f
+2	NULL
+3	\\x010100000000000000000044400000000000004440
+
+query
+SELECT (decode(value)) as col
+FROM parquet_kv_metadata('${__TEST_DIR__}/data-point-out-disabled-wkb.parquet');
+----

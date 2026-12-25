@@ -1,0 +1,45 @@
+control substitution on
+
+statement ok
+CREATE DOMAIN dsf_pos AS int4 CHECK (VALUE > 0)
+
+statement ok
+CREATE TABLE dsf_t (id int, v dsf_pos)
+
+statement ok
+INSERT INTO dsf_t VALUES (1, 5)
+
+statement ok
+CHECKPOINT;
+
+connection holder
+query
+SELECT pg_backup_start('dsf') IS NOT NULL AS started;
+----
+started
+t
+
+system ok
+rm -rf $__TEST_DIR__/dsf_snap && mkdir -p $__TEST_DIR__/dsf_snap && cp -r ${SDB_DATADIR}/snapshot ${SDB_DATADIR}/wal ${SDB_DATADIR}/segments ${SDB_DATADIR}/PG_VERSION $__TEST_DIR__/dsf_snap/
+
+connection holder
+statement ok
+SELECT * FROM pg_backup_stop();
+
+statement ok
+ALTER DOMAIN dsf_pos ADD CONSTRAINT dsf_pos_small CHECK (VALUE < 10) NOT VALID
+
+statement ok
+CREATE SERVER dsf_snap FOREIGN DATA WRAPPER serenedb_fdw
+  OPTIONS (path '${__TEST_DIR__}/dsf_snap', database '${__DATABASE__}');
+
+query
+SELECT id, v, v + 1 AS w FROM dsf_snap.public.dsf_t
+----
+id	v	w
+1	5	6
+
+statement error
+SELECT 50::dsf_pos
+----
+db error: ERROR: value for domain dsf_pos violates check constraint "dsf_pos_small"

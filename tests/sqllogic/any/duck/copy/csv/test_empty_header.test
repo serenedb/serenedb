@@ -1,0 +1,15 @@
+show-column-names false
+
+control substitution on
+
+# description: Test CSV Sniffer header detection over files with an empty header
+
+loop i 1 5
+
+query
+select columns[1].name,columns[2].name,columns[3].name,columns[4].name,columns[5].name
+from sniff_csv('${TEST_RESOURCES}/duckdb/data/csv/headers/empty_${i}.csv')
+----
+a	b	c	column3	e
+
+endloop

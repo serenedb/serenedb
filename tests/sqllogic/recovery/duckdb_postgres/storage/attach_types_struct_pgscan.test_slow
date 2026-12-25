@@ -1,0 +1,161 @@
+control substitution on
+
+# description: Test inserting/querying structs
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pg_admin_${__DATABASE__} (TYPE POSTGRES);
+
+statement ok
+CALL postgres_execute('pg_admin_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__} TEMPLATE postgresscanner', use_transaction = false);
+
+statement ok
+DETACH pg_admin_${__DATABASE__};
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES)
+
+statement ok
+USE s
+
+# create a composite type and use it in a table directly
+statement ok
+DROP TABLE IF EXISTS my_composite_tbl
+
+statement ok
+DROP TYPE IF EXISTS my_composite_type
+
+statement ok
+CREATE TYPE my_composite_type AS STRUCT(
+	id INT,
+	name VARCHAR
+);
+
+statement ok
+CREATE OR REPLACE TABLE my_composite_tbl(
+	c my_composite_type
+);
+
+statement ok
+INSERT INTO my_composite_tbl VALUES ({'id': 42, 'name': 'test 123'});
+
+statement ok
+INSERT INTO my_composite_tbl VALUES ({'id': 43, 'name': ')'});
+
+statement ok
+INSERT INTO my_composite_tbl VALUES (ROW(100, 'xxx'));
+
+# Order by numeric ID so the composite and its projected fields agree even for three-digit IDs.
+query
+SELECT * FROM my_composite_tbl ORDER BY c.id
+----
+c
+(42,"test 123")
+(43,")")
+(100,xxx)
+
+query
+SELECT c.id, c.name FROM my_composite_tbl ORDER BY c.id
+----
+id	name
+42	test 123
+43	)
+100	xxx
+
+# use an existing composite type
+# The scanner maps unconstrained NUMERIC to DECIMAL(38,10), including prices inside composites.
+query
+SELECT * FROM on_hand
+----
+item	count
+("fuzzy dice",42,1.9900000000)	1000
+
+query
+SELECT item.name, item.supplier_id, item.price, count FROM on_hand
+----
+name	supplier_id	price	count
+fuzzy dice	42	1.9900000000	1000
+
+statement ok
+BEGIN
+
+statement ok
+DELETE FROM on_hand
+
+statement ok
+INSERT INTO on_hand VALUES ({'name': 'fuzzy dice', 'supplier_id': 42, 'price': 1.99}, 1000);
+
+statement ok
+COMMIT
+
+query
+SELECT item.name, item.supplier_id, item.price, count FROM on_hand
+----
+name	supplier_id	price	count
+fuzzy dice	42	1.9900000000	1000
+
+# we cannot use an unnamed STRUCT as a table
+# The error must identify the unnamed type and explain how to declare a named one.
+statement error
+CREATE TABLE unsupported_tbl_def(
+	c STRUCT(id INT)
+);
+----
+db error: ERROR: Composite types in Postgres must be named - unnamed composite types are not supported. Use CREATE TYPE to create a named composite type.
+
+
+# composite type containing a list of varchars deep town
+statement ok
+DROP TABLE IF EXISTS my_composite_tbl
+
+statement ok
+DROP TYPE IF EXISTS my_composite_type
+
+statement ok
+DROP TYPE IF EXISTS my_inner_composite_type
+
+statement ok
+CREATE TYPE my_inner_composite_type as STRUCT(
+	id INT,
+	names varchar[]
+);
+
+statement ok
+CREATE TYPE my_composite_type AS STRUCT(
+	id INT,
+	children my_inner_composite_type[]
+);
+
+statement ok
+CREATE OR REPLACE TABLE my_composite_tbl(
+	c my_composite_type
+);
+
+statement ok
+INSERT INTO my_composite_tbl VALUES ({'id': 42, 'children': [{'id': 43, 'names': ['a', 'b']}]});
+
+statement ok
+INSERT INTO my_composite_tbl VALUES ({'id': 10, 'children': [{'id': 20, 'names': ['a', '', '''{}[]()";,\n\\', 'b']}, {'id': 30, 'names': ['(', '""""""""""""', ')']}]});
+
+statement ok
+INSERT INTO my_composite_tbl VALUES (
+	{
+		'id': 10,
+		'children': [
+			{'id': 20, 'names': ['a', 'b']},
+			{'id': 30, 'names': null},
+			{'id': 40, 'names': ['}', '"', null]},
+			{'id': 50, 'names': ['', 'a', ')']},
+			{'id': null, 'names': null}
+		]
+	}
+)
+;
+
+# PostgreSQL composite and array text each add quoting. Child count breaks the tie between the two rows with ID 10.
+query
+SELECT * FROM my_composite_tbl ORDER BY c.id, length(c.children)
+----
+c
+(10,"{""(20,\\\\""{a,\\\\""\\\\""\\\\""\\\\"",\\\\""\\\\""'{}[]()\\\\\\\\\\\\\\\\\\\\""\\\\"";,\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\n\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\""\\\\"",b}\\\\"")"",""(30,\\\\""{(,\\\\""\\\\""\\\\\\\\\\\\\\\\\\\\""\\\\""\\\\\\\\\\\\\\\\\\\\""\\\\""\\\\\\\\\\\\\\\\\\\\""\\\\""\\\\\\\\\\\\\\\\\\\\""\\\\""\\\\\\\\\\\\\\\\\\\\""\\\\""\\\\\\\\\\\\\\\\\\\\""\\\\""\\\\\\\\\\\\\\\\\\\\""\\\\""\\\\\\\\\\\\\\\\\\\\""\\\\""\\\\\\\\\\\\\\\\\\\\""\\\\""\\\\\\\\\\\\\\\\\\\\""\\\\""\\\\\\\\\\\\\\\\\\\\""\\\\""\\\\\\\\\\\\\\\\\\\\""\\\\""\\\\""\\\\"",)}\\\\"")""}")
+(10,"{""(20,\\\\""{a,b}\\\\"")"",""(30,)"",""(40,\\\\""{\\\\""\\\\""}\\\\""\\\\"",\\\\""\\\\""\\\\\\\\\\\\\\\\\\\\""\\\\""\\\\""\\\\"",NULL}\\\\"")"",""(50,\\\\""{\\\\""\\\\""\\\\""\\\\"",a,)}\\\\"")"",""(,)""}")
+(42,"{""(43,\\\\""{a,b}\\\\"")""}")

@@ -19,6 +19,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <algorithm>
+#include <memory>
 #include <span>
 #include <utility>
 #include <vector>
@@ -38,7 +39,7 @@ namespace {
 class HnswHits : public Root {
  public:
   HnswHits(std::vector<ScoreDoc>&& hits, std::vector<score_t>&& spreads,
-           const SubReader& segment, ColumnArgsFetcher& fetcher,
+           const SegmentView& segment, ColumnArgsFetcher& fetcher,
            irs::detail::TableFilter* table, const irs::detail::ScoreArgs& args)
     : _hits{std::move(hits)},
       _spreads{std::move(spreads)},
@@ -106,8 +107,8 @@ ann::Root::ptr HnswQuery::PlanAnn(const ann::Context& ctx) const {
                                .stats = record.stats,
                                .fetcher = &ctx.fetcher,
                                .boost = Boost()};
-  return memory::make_managed<ann::HnswHits>(
-    std::move(hits), std::move(spreads), Segment(), ctx.fetcher, narrow, args);
+  return std::make_unique<ann::HnswHits>(std::move(hits), std::move(spreads),
+                                         Segment(), ctx.fetcher, narrow, args);
 }
 
 }  // namespace irs

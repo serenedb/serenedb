@@ -1,0 +1,123 @@
+show-column-names false
+
+# description: Test operator precedence
+
+# basic arithmetic precedence
+query
+SELECT 2*3+1
+----
+7
+
+query
+SELECT 1+2*3
+----
+7
+
+# ** precedence (issue 3561)
+query
+SELECT 2^2 + 1;
+----
+5
+
+query
+SELECT 2**2 + 1;
+----
+5
+
+query
+SELECT 1+2**2;
+----
+5
+
+query
+SELECT 1+2^2;
+----
+5
+
+query
+SELECT 2**4 / 2;
+----
+8
+
+query
+SELECT 2**(4 / 2);
+----
+4
+
+query
+SELECT 16/2**4;
+----
+1
+
+query
+SELECT (16/2)**4;
+----
+4096
+
+query
+SELECT 2**3**2;
+----
+64
+
+query
+SELECT 2^3**2;
+----
+64
+
+query
+SELECT 2**3^2;
+----
+64
+
+# prefix bitwise NOT binds below arithmetic and above bitwise operators
+query
+SELECT ~1 + 2;
+----
+-4
+
+query
+SELECT ~1 * 2;
+----
+-3
+
+query
+SELECT ~(1 + 2);
+----
+-4
+
+query
+SELECT (~1) + 2;
+----
+0
+
+query
+SELECT ~1 & 3;
+----
+2
+
+query
+SELECT ~1 | 3;
+----
+-1
+
+query
+SELECT 5 & ~1 + 2;
+----
+4
+
+query
+SELECT ~ ~1 + 2;
+----
+3
+
+# exponentiation produces DOUBLE, which bitwise NOT cannot accept
+statement error
+SELECT ~2 ^ 2;
+----
+<slt:ignore>No function matches the given name and argument types '~(DOUBLE)'. You might need to add explicit type casts.<slt:ignore>
+
+
+query
+SELECT (~2) ^ 2;
+----
+9

@@ -1,0 +1,137 @@
+show-column-names false
+
+# description: Test boolean auto casts
+
+# boolean <-> integer
+query
+SELECT true=1;
+----
+t
+
+query
+SELECT true=0;
+----
+f
+
+query
+SELECT false=0;
+----
+t
+
+query
+SELECT false=1;
+----
+f
+
+query
+SELECT 1=true;
+----
+t
+
+query
+SELECT 0=true;
+----
+f
+
+query
+SELECT 0=false;
+----
+t
+
+query
+SELECT 1=false;
+----
+f
+
+# boolean <-> string
+query
+SELECT true='1';
+----
+t
+
+query
+SELECT true='1'::VARCHAR;
+----
+t
+
+query
+SELECT true='0';
+----
+f
+
+query
+SELECT false='0';
+----
+t
+
+query
+SELECT false='1';
+----
+f
+
+query
+SELECT true='true';
+----
+t
+
+query
+SELECT true='false';
+----
+f
+
+query
+SELECT false='false';
+----
+t
+
+query
+SELECT false='true';
+----
+f
+
+query
+SELECT '1'=true;
+----
+t
+
+query
+SELECT '0'=true;
+----
+f
+
+query
+SELECT '0'=false;
+----
+t
+
+query
+SELECT '1'=false;
+----
+f
+
+query
+SELECT true='true';
+----
+t
+
+query
+SELECT true='false';
+----
+f
+
+query
+SELECT false='false';
+----
+t
+
+query
+SELECT false='true';
+----
+f
+
+# failed to auto cast
+statement error
+SELECT false='unknownbool';
+
+statement error
+SELECT 'unknownbool'=false;

@@ -1,0 +1,165 @@
+show-column-names false
+
+# description: Test struct cast
+
+# constant casts
+query
+SELECT {'i': 1, 'j': 2}::ROW(i BIGINT, j VARCHAR);
+----
+(1,2)
+
+query
+SELECT {'i': NULL, 'j': 'hello'}::ROW(i BIGINT, j VARCHAR);
+----
+(,hello)
+
+query
+SELECT {'i': NULL, 'j': NULL}::ROW(i BIGINT, j VARCHAR);
+----
+(,)
+
+query
+SELECT NULL::ROW(i BIGINT, j VARCHAR);
+----
+NULL
+
+# cast and extract
+query
+SELECT ({'i': NULL, 'j': NULL}::ROW(i BIGINT, j VARCHAR))['i'];
+----
+NULL
+
+query
+SELECT ({'i': NULL, 'j': NULL})['i']
+----
+NULL
+
+query
+SELECT (NULL::ROW(i BIGINT, j VARCHAR))['i'];
+----
+NULL
+
+# nested struct casts
+query
+SELECT {'i': 1, 'j': {'a': 2, 'b': 3}}::ROW(i BIGINT, j ROW(a BIGINT, b VARCHAR));
+----
+(1,"(2,3)")
+
+query
+SELECT {'i': 1, 'j': {'a': NULL, 'b': 3}}::ROW(i BIGINT, j ROW(a BIGINT, b VARCHAR));
+----
+(1,"(,3)")
+
+query
+SELECT {'i': 1, 'j': {'a': 2, 'b': NULL}}::ROW(i BIGINT, j ROW(a BIGINT, b VARCHAR));
+----
+(1,"(2,)")
+
+query
+SELECT {'i': 1, 'j': NULL}::ROW(i BIGINT, j ROW(a BIGINT, b VARCHAR));
+----
+(1,)
+
+# cast and extract
+query
+SELECT ({'i': 1, 'j': NULL}::ROW(i BIGINT, j ROW(a BIGINT, b VARCHAR)))['j']['a'];
+----
+NULL
+
+query
+SELECT NULL::ROW(i BIGINT, j ROW(a BIGINT, b VARCHAR));
+----
+NULL
+
+# now the same but non-constant
+statement ok
+CREATE TABLE structs(s ROW(i INTEGER, j INTEGER))
+
+statement ok
+INSERT INTO structs VALUES ({'i': 1, 'j': 2}), ({'i': NULL, 'j': 2}), ({'i': 1, 'j': NULL}), (NULL)
+
+query rowsort
+SELECT s::ROW(i BIGINT, j VARCHAR) FROM structs
+----
+(,2)
+(1,)
+(1,2)
+NULL
+
+# nested struct
+statement ok
+CREATE TABLE nested_structs(s ROW(i INTEGER, j ROW(a INTEGER, b INTEGER)))
+
+statement ok
+INSERT INTO nested_structs VALUES
+({'i': 1, 'j': {'a': 2, 'b': 3}}),
+({'i': 1, 'j': {'a': NULL, 'b': 3}}),
+({'i': 1, 'j': {'a': 2, 'b': NULL}}),
+({'i': 1, 'j': NULL}),
+(NULL)
+
+query rowsort
+SELECT s::ROW(i BIGINT, j ROW(a BIGINT, b VARCHAR)) FROM nested_structs
+----
+(1,"(,3)")
+(1,"(2,)")
+(1,"(2,3)")
+(1,)
+NULL
+
+# Issue #12939, NULL used to be case-sensitive
+# Testing all permutations for fun
+query rowsort
+SELECT col::STRUCT(duck INT)
+FROM VALUES
+    ('{"duck": null}'),
+    ('{"duck": nulL}'),
+    ('{"duck": nuLl}'),
+    ('{"duck": nuLL}'),
+    ('{"duck": nUll}'),
+    ('{"duck": nUlL}'),
+    ('{"duck": nULl}'),
+    ('{"duck": nULL}'),
+    ('{"duck": Null}'),
+    ('{"duck": NulL}'),
+    ('{"duck": NuLl}'),
+    ('{"duck": NuLL}'),
+    ('{"duck": NUll}'),
+    ('{"duck": NUlL}'),
+    ('{"duck": NULl}'),
+    ('{"duck": NULL}'),
+AS tab(col)
+----
+()
+()
+()
+()
+()
+()
+()
+()
+()
+()
+()
+()
+()
+()
+()
+()
+
+# Allow missing / additional STRUCT fields.
+
+query
+SELECT {'i': 42, 'j': 84}::STRUCT(i INT) AS result;
+----
+(42)
+
+query
+SELECT {'i': 42}::STRUCT(i INT, j INT) AS result;
+----
+(42,)
+
+query
+SELECT {'a': 7, 'i': 42, 'j': 84, 'k': 42}::STRUCT(m INT, k INT, l INT) AS result;
+----
+(,42,)

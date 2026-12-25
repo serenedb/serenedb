@@ -20,7 +20,7 @@
 
 #pragma once
 
-#include <duckdb/function/cast/cast_function_set.hpp>
+#include <iresearch/function/cast/cast_function_set.hpp>
 
 namespace sdb::pg {
 

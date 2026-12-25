@@ -1,0 +1,38 @@
+show-column-names false
+
+control substitution on
+
+# description: Test aggregates on NaN values
+
+foreach type FLOAT DOUBLE
+
+query
+SELECT SUM('inf'::${type}), SUM('-inf'::${type}), SUM('nan'::${type})
+----
+Infinity	-Infinity	NaN
+
+query
+SELECT MIN('inf'::${type}), MIN('-inf'::${type}), MIN('nan'::${type})
+----
+Infinity	-Infinity	NaN
+
+query
+SELECT MAX('inf'::${type}), MAX('-inf'::${type}), MAX('nan'::${type})
+----
+Infinity	-Infinity	NaN
+
+statement ok
+create table floats(f ${type});
+
+statement ok
+insert into floats values ('inf'), ('-inf'), ('nan');
+
+query
+SELECT MIN(f), MAX(f) FROM floats
+----
+-Infinity	NaN
+
+statement ok
+DROP TABLE floats
+
+endloop

@@ -1,0 +1,20 @@
+show-column-names false
+
+# Array try cast
+query rowsort
+SELECT TRY_CAST(test_vector AS INT[2]) AS a FROM test_vector_types(NULL::INTEGER[])
+----
+NULL
+NULL
+NULL
+NULL
+NULL
+NULL
+{-2147483648,2147483647}
+{-2147483648,2147483647}
+{-2147483648,2147483647}
+{-2147483648,2147483647}
+{3,5}
+
+statement error Cannot cast list with length 0 to array with length 2
+SELECT CAST(test_vector AS INT[2]) AS a FROM test_vector_types(NULL::INTEGER[])

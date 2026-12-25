@@ -1,0 +1,62 @@
+statement ok
+CREATE TEXT SEARCH DICTIONARY ws_wild AS
+    generate_wildcard_ngrams(expand_solr_synonyms('cafe => café'), 3)
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY ws_wild_kw AS
+    generate_wildcard_ngrams(keyword() | expand_solr_synonyms('cafe => café'), 3)
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY ws_wild_words AS
+    generate_wildcard_ngrams(split_text() | expand_solr_synonyms('cafe => café'), 3)
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY ws_plain AS expand_solr_synonyms('cafe => café')
+
+statement ok
+CREATE TABLE ws_t (id INTEGER PRIMARY KEY, v VARCHAR, k VARCHAR, w VARCHAR, p VARCHAR)
+
+statement ok
+INSERT INTO ws_t VALUES (1, 'cafe', 'cafe', 'the cafe', 'cafe'), (2, 'bar', 'bar', 'the bar', 'bar')
+
+statement ok
+CREATE INDEX ws_idx ON ws_t USING inverted (id, v ws_wild, k ws_wild_kw, w ws_wild_words, p ws_plain)
+
+# An ASCII value whose synonym is not ASCII is cut into the synonym's
+# character grams, as patterns are, after any stage that keeps it whole.
+
+query
+SELECT id FROM ws_t WHERE p @@ ts_like('%afé%') ORDER BY id
+----
+id
+1
+
+query
+SELECT id FROM ws_t WHERE v @@ ts_like('%afé%') ORDER BY id
+----
+id
+1
+
+query
+SELECT id FROM ws_t WHERE k @@ ts_like('%afé%') ORDER BY id
+----
+id
+1
+
+query
+SELECT id FROM ws_t WHERE w @@ ts_like('%afé%') ORDER BY id
+----
+id
+1
+
+query
+SELECT id FROM ws_t WHERE v @@ ts_regexp('.*fé') ORDER BY id
+----
+id
+1
+
+query
+SELECT id FROM ws_t WHERE NOT (v @@ ts_like('%afé%')) ORDER BY id
+----
+id
+2

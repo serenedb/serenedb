@@ -1,0 +1,129 @@
+control substitution on
+
+statement ok
+CREATE TYPE lexize_mood AS ENUM ('happy', 'sad');
+
+
+statement ok
+CREATE SCHEMA lexize_other;
+
+
+statement ok
+CREATE TYPE lexize_other.lexize_mood AS ENUM ('ok', 'fine');
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY lexize_upper AS split_text(case := 'upper');
+
+
+statement ok
+CREATE TABLE lexize_typed (id INTEGER PRIMARY KEY, body VARCHAR);
+
+
+statement ok
+CREATE INDEX lexize_typed_idx ON lexize_typed USING inverted (id, (ts_lexize((lambda x: (x::lexize_mood)::text), body)));
+
+
+statement ok
+CREATE TABLE lexize_named (id INTEGER PRIMARY KEY, body VARCHAR);
+
+
+statement ok
+CREATE INDEX lexize_named_idx ON lexize_named USING inverted (id, (ts_lexize('lexize_upper', body)));
+
+
+statement ok
+CREATE TABLE lexize_filtered (id INTEGER PRIMARY KEY, body VARCHAR);
+
+
+statement ok
+CREATE INDEX lexize_filtered_idx ON lexize_filtered USING inverted (id, (ts_lexize(split_text() | filter_tokens(lambda x: TRY_CAST(x AS lexize_mood) IS NOT NULL), body)));
+
+
+statement ok
+CREATE TABLE lexize_per_row (id INTEGER PRIMARY KEY, dictionary VARCHAR, body VARCHAR);
+
+
+statement error Function "ts_lexize" is not immutable
+CREATE INDEX lexize_per_row_idx ON lexize_per_row USING inverted (id, (ts_lexize(dictionary, body)));
+
+
+statement ok
+INSERT INTO lexize_typed VALUES (1, 'happy');
+
+
+statement ok
+INSERT INTO lexize_named VALUES (1, 'a b');
+
+
+statement ok
+INSERT INTO lexize_filtered VALUES (1, 'happy dog');
+
+
+statement ok
+SET search_path = lexize_other, public;
+
+
+statement ok
+INSERT INTO lexize_typed VALUES (3, 'sad');
+
+
+statement ok
+INSERT INTO lexize_filtered VALUES (3, 'sad ok');
+
+
+statement error Could not convert string 'ok' to
+INSERT INTO lexize_typed VALUES (4, 'ok');
+
+
+statement ok
+RESET search_path;
+
+
+statement ok
+SET sdb_faults = 'crash_on_packet';
+
+
+statement error connection closed
+SELECT 1;
+
+
+connection after_crash
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+INSERT INTO lexize_typed VALUES (2, 'sad');
+
+
+connection after_crash
+statement ok
+INSERT INTO lexize_named VALUES (2, 'c d');
+
+
+connection after_crash
+query
+SELECT id FROM lexize_typed WHERE ts_lexize((lambda x: (x::lexize_mood)::text), body) @@ 'sad' ORDER BY id;
+----
+id
+2
+3
+
+
+connection after_crash
+query
+SELECT id FROM lexize_named WHERE ts_lexize('lexize_upper', body) @@ 'C' ORDER BY id;
+----
+id
+2
+
+
+connection after_crash
+statement ok
+INSERT INTO lexize_filtered VALUES (2, 'sad cat');
+
+
+connection after_crash
+query
+SELECT id FROM lexize_filtered WHERE ts_lexize(split_text() | filter_tokens(lambda x: TRY_CAST(x AS lexize_mood) IS NOT NULL), body) @@ 'sad' ORDER BY id;
+----
+id
+2
+3

@@ -1,0 +1,37 @@
+show-column-names false
+
+statement ok
+CREATE TABLE tbl AS SELECT
+	{
+		'a': i,
+		'b': NULL::VARCHAR
+	} col
+FROM range(5000) t(i)
+union all
+select
+	{
+		'a': 10000,
+		'b': 'hello'
+	}
+
+# Now force a different compression method, that doesn't cover the validity
+statement ok
+CREATE OR REPLACE TABLE tbl AS SELECT
+	{
+		'a': i,
+		'b': NULL::VARCHAR
+	} col
+FROM range(5000) t(i)
+union all
+select
+	{
+		'a': 10000,
+		'b': 'hello'
+	} FROM range(2)
+
+query
+SELECT col FROM tbl ORDER BY col.a DESC LIMIT 3;
+----
+(10000,hello)
+(10000,hello)
+(4999,)

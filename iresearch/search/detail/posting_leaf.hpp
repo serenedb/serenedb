@@ -20,10 +20,17 @@
 
 #pragma once
 
+#include <absl/base/internal/endian.h>
+
 #include <algorithm>
+#include <bit>
 #include <cstring>
 #include <memory>
 #include <span>
+
+#ifdef __AVX2__
+#include <immintrin.h>
+#endif
 
 #include "iresearch/analysis/token_attributes.hpp"
 #include "iresearch/formats/posting/block_index.hpp"
@@ -31,22 +38,29 @@
 #include "iresearch/formats/posting/common.hpp"
 #include "iresearch/formats/posting/doc_input.hpp"
 #include "iresearch/formats/posting_meta.hpp"
-#include "iresearch/index/index_reader.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/column_collector.hpp"
 #include "iresearch/search/detail/enc_buf.hpp"
 #include "iresearch/search/detail/landings.hpp"
+#include "iresearch/search/detail/window.hpp"
 #include "iresearch/search/scorers/score_args.hpp"
 #include "iresearch/search/scorers/score_provider.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
-#include "iresearch/store/data_input.hpp"
 #include "iresearch/utils/attribute_provider.hpp"
-#include "iresearch/utils/down_cast.hpp"
+#include "iresearch/utils/bit_utils.hpp"
+#include "iresearch/utils/cpu_features.hpp"
 #include "iresearch/utils/empty.hpp"
 #include "iresearch/utils/lower_bound.hpp"
 #include "iresearch/utils/shared.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs::detail {
+
+constexpr block_io::FillLeaf::Kind InlineKindOf(
+  const PostingMeta& meta) noexcept {
+  using enum block_io::FillLeaf::Kind;
+  return ShapeOf(meta) == PostingShape::Range ? Run : DocsTail;
+}
 
 enum class LeafReads : uint8_t {
   Grows,
@@ -116,14 +130,27 @@ struct FreqLen {
   uint32_t value = 0;
 };
 
+struct DocSpan {
+  doc_id_t first;
+  doc_id_t last;
+};
+
+struct BlockRun {
+  uint32_t first;
+  uint32_t last;
+};
+
+inline constexpr size_t kMostSpans = 2 * BlockIndex::kRun;
+
 struct LeafScore {
   ColumnArgsFetcher* fetcher = nullptr;
   ScoreFunction score;
-  doc_id_t next_last = doc_limits::invalid();
+  doc_id_t next_last = doc_limits::kInvalid;
+  PostingBits bits;
 };
 
 struct LeafCursor {
-  doc_id_t base = 0;
+  doc_id_t base = doc_limits::kInvalid;
 };
 
 template<ScoreMergeType MergeType, bool Counts>
@@ -132,7 +159,7 @@ IRS_FORCE_INLINE void AddDoc(doc_id_t doc, score_t score, doc_id_t min,
                              uint64_t* IRS_RESTRICT mask,
                              score_t* IRS_RESTRICT window) noexcept {
   static constexpr auto kBits = BitsRequired<uint64_t>();
-  const size_t offset = doc - min;
+  const uint32_t offset = doc - min;
   if constexpr (Counts) {
     ++counts[offset];
   }
@@ -173,6 +200,65 @@ IRS_FORCE_INLINE const doc_id_t* AddUntil(
   return begin;
 }
 
+#ifdef __AVX2__
+template<ScoreMergeType MergeType>
+IRS_TARGET_AVX512 void MergeBits(const byte_type* IRS_RESTRICT words,
+                                 uint32_t count,
+                                 const score_t* IRS_RESTRICT scores,
+                                 score_t* IRS_RESTRICT window) noexcept {
+  constexpr uint32_t kLanes = sizeof(__m512) / sizeof(score_t);
+  for (uint32_t w = 0; w != count; ++w) {
+    const auto word = absl::little_endian::Load64(words + w * sizeof(uint64_t));
+    for (uint32_t shift = 0; shift != BitsRequired<uint64_t>();
+         shift += kLanes, window += kLanes) {
+      const auto live = static_cast<__mmask16>(word >> shift);
+      const uint32_t n = std::popcount(live);
+      const auto args = _mm512_maskz_expand_ps(
+        live, _mm512_maskz_loadu_ps(
+                static_cast<__mmask16>(_bzhi_u32(0xFFFF, n)), scores));
+      auto bucket = _mm512_loadu_ps(window);
+      if constexpr (MergeType == ScoreMergeType::Sum) {
+        bucket = _mm512_mask_add_ps(bucket, live, bucket, args);
+      } else {
+        static_assert(MergeType == ScoreMergeType::Max);
+        bucket = _mm512_mask_max_ps(bucket, live, bucket, args);
+      }
+      _mm512_storeu_ps(window, bucket);
+      scores += n;
+    }
+  }
+}
+#endif
+
+template<ScoreMergeType MergeType>
+IRS_FORCE_INLINE bool AddBits(const doc_id_t* docs,
+                              const score_t* IRS_RESTRICT scores, doc_id_t min,
+                              PostingBits bits, uint64_t* IRS_RESTRICT mask,
+                              score_t* IRS_RESTRICT window) noexcept {
+  if (bits.count == 0 || bits.origin < min) {
+    return false;
+  }
+  const uint32_t at = bits.origin - min;
+  if (at / kWindowBits + bits.count + (at % kWindowBits != 0 ? 1 : 0) >
+      kWindowWords) {
+    return false;
+  }
+  OrBlock(mask, at, reinterpret_cast<const UnalignedWord*>(bits.words),
+          bits.count);
+#ifdef __AVX2__
+  if (HasAvx512()) {
+    MergeBits<MergeType>(bits.words, bits.count, scores, window + at);
+    return true;
+  }
+#endif
+  VisitDocs<doc_limits::kBlockSize>(
+    doc_limits::kBlockSize, [&](uint32_t i) IRS_FORCE_INLINE {
+      const uint32_t offset = docs[i] - min;
+      irs::Merge<MergeType>(window[offset], scores[i]);
+    });
+  return true;
+}
+
 template<typename InputType, LeafShape Shape>
 class PostingLeaf {
  public:
@@ -188,7 +274,7 @@ class PostingLeaf {
   IRS_FORCE_INLINE doc_id_t Next() {
     if (_left_in_leaf == 0) [[unlikely]] {
       if (_left_in_list == 0) [[unlikely]] {
-        return _doc = doc_limits::eof();
+        return _doc = doc_limits::kEOF;
       }
       ReadLeafDelta(_last);
     }
@@ -205,7 +291,7 @@ class PostingLeaf {
 
     if (_last < target && !ReadToDelta(target)) [[unlikely]] {
       _left_in_leaf = 0;
-      return _doc = doc_limits::eof();
+      return _doc = doc_limits::kEOF;
     }
 
     if (_left_in_list != 0) [[likely]] {
@@ -226,20 +312,26 @@ class PostingLeaf {
 
     if (_last < target && !ReadToDelta(target)) [[unlikely]] {
       _left_in_leaf = 0;
-      return _doc = doc_limits::eof();
+      return _doc = doc_limits::kEOF;
     }
 
     return Scan(target);
   }
 
+  const ScoreInputs* Inputs() const noexcept
+    requires(Shape.defer && Shape.gather)
+  {
+    return &_provider;
+  }
+
  protected:
-  static constexpr bool kEnc = Shape.enc || !InputType::kVolatileAlways;
+  static constexpr bool kEnc = Shape.enc || !InputType::CONTIGUOUS;
+  static constexpr bool kLandings = Shape.cursor && !Shape.delta;
   static constexpr uint32_t kBlock = doc_limits::kBlockSize;
   static constexpr auto kBits = BitsRequired<uint64_t>();
+  static constexpr doc_id_t kHintDocs = doc_id_t{1} << 16;
 
-  IRS_FORCE_INLINE InputType& In() const noexcept {
-    return irs::utils::downCast<InputType>(*_in);
-  }
+  IRS_FORCE_INLINE InputType& In() noexcept { return _in; }
 
   IRS_FORCE_INLINE uint32_t* Enc() noexcept {
     if constexpr (kEnc) {
@@ -279,19 +371,33 @@ class PostingLeaf {
     return block_io::StableBitset<InputType>(leaf, _docs.begin());
   }
 
-  void OpenInput(const PostingMeta& meta, const IndexInput& doc_in,
-                 bool bounds) {
-    _in = OpenDocInput(meta, doc_in);
-    auto& in = In();
+  void OpenInput(const PostingMeta& meta, const duckdb::InputFile& doc_in,
+                 bool scans = false) {
+    _in = OpenDocInput<InputType>(meta, doc_in,
+                                  scans ? duckdb::ReadAheadSteps::SCANNING
+                                  : Shape.reads == LeafReads::Grows
+                                    ? duckdb::ReadAheadSteps::SKIPPING
+                                    : duckdb::ReadAheadSteps::NONE);
     if constexpr (Shape.reads == LeafReads::Whole) {
-      PrefetchDocs(in, meta);
-    } else if constexpr (Shape.reads == LeafReads::Grows) {
-      _hint.Arm(meta);
+      PrefetchDocs(doc_in, meta);
+      _hinted_end = 0;
     }
-    if (meta.docs_count <= kBlock) {
-      SkipScoreBounds(bounds, in);
-    }
+    _before = meta.first - 1;
+    _last = doc_limits::kInvalid;
     _left_in_list = meta.docs_count;
+  }
+
+  IRS_FORCE_INLINE doc_id_t BaseOf(doc_id_t prev) const noexcept {
+    return doc_limits::valid(prev) ? prev : _before;
+  }
+
+  IRS_FORCE_INLINE doc_id_t LeafSpanFrom(doc_id_t base) const noexcept {
+    return _last - (base == _before ? doc_limits::kInvalid : base);
+  }
+
+  IRS_FORCE_INLINE doc_id_t LeafSpan() const noexcept {
+    static_assert(Shape.cursor);
+    return LeafSpanFrom(_cursor.base);
   }
 
   void ArmWalk(const PostingMeta& meta, IndexFeatures layout, bool bounds) {
@@ -300,44 +406,61 @@ class PostingLeaf {
     }
   }
 
-  bool OpenList(const PostingMeta& meta, const IndexInput& doc_in,
-                IndexFeatures layout, bool bounds) {
+  bool OpenList(const PostingMeta& meta, const duckdb::InputFile* doc_in,
+                IndexFeatures layout, bool bounds, bool scans = false) {
     SDB_ASSERT(meta.docs_count != 0);
-    if (meta.docs_count == 1) {
+    if (IsInline(meta)) {
       return false;
     }
-    OpenInput(meta, doc_in, bounds);
+    OpenInput(meta, *doc_in, scans);
     ArmWalk(meta, layout, bounds);
     return true;
   }
 
   IRS_FORCE_INLINE bool Armed() const noexcept { return _walk.Armed(); }
 
-  IRS_FORCE_INLINE BlockCursor& Walk() noexcept { return _walk; }
+  IRS_FORCE_INLINE BlockCursor<InputType>& Walk() noexcept { return _walk; }
+
+  IRS_FORCE_INLINE BlockLanding SeekLanding() {
+    return _walk.template SeekLanding<Shape.freqs>(_in);
+  }
 
   IRS_NO_INLINE void Land(doc_id_t min) {
     auto& walk = Walk();
-    const auto left = walk.Seek(min, *_in);
+    const auto left = walk.Seek(min, _in);
     _left_in_leaf = 0;
     _left_in_list = left;
     if (left == 0) [[unlikely]] {
-      _doc = doc_limits::eof();
+      _doc = doc_limits::kEOF;
       return;
     }
-    const auto landing = walk.Landing();
-    In().Seek(landing.doc_ptr);
-    _last = landing.doc;
+    _last = SeekLanding().doc;
   }
 
   IRS_FORCE_INLINE bool Start(doc_id_t min, doc_id_t max) {
     if (_doc >= max) {
       return false;
     }
-    if (min > _last + doc_limits::kBlockSize && Armed()) [[unlikely]] {
+    if (min - _last > static_cast<doc_id_t>(doc_limits::kBlockSize) && Armed())
+      [[unlikely]] {
       Land(min);
-      return !doc_limits::eof(_doc);
+      if (doc_limits::eof(_doc)) {
+        return false;
+      }
+    }
+    if constexpr (Shape.reads == LeafReads::Whole) {
+      if (max > _hinted_end - kHintDocs / 2 && Armed() && !_walk.Pending())
+        [[unlikely]] {
+        HintFrom(std::max(min, _hinted_end), max);
+      }
     }
     return true;
+  }
+
+  IRS_NO_INLINE void HintFrom(doc_id_t from, doc_id_t max) {
+    _hinted_end = max + std::min(kHintDocs, doc_limits::kEOF - max);
+    const DocSpan span{.first = from, .last = _hinted_end - 1};
+    HintSpans({&span, 1});
   }
 
   IRS_FORCE_INLINE void SetFreqLen(bool has_freq) noexcept {
@@ -345,18 +468,27 @@ class PostingLeaf {
     _freq_len.value = has_freq ? kBlock : 0;
   }
 
-  IRS_FORCE_INLINE doc_id_t SetSingle(const PostingMeta& meta) noexcept {
-    const auto doc = doc_limits::min() + meta.doc_delta;
-    *(std::end(_docs) - 1) = doc;
+  IRS_FORCE_INLINE doc_id_t SetInline(const PostingMeta& meta) noexcept {
+    static_assert(Shape.docs);
     if constexpr (Shape.freqs) {
-      *(std::end(_freqs.data) - 1) = meta.freq;
+      _left_in_leaf =
+        InlineDocs<true>(meta, std::end(_docs), std::end(_freqs.data));
+    } else {
+      _left_in_leaf = InlineDocs<false>(meta, std::end(_docs), nullptr);
     }
-    _last = doc;
-    _left_in_leaf = 1;
-    return doc;
+    _before = meta.first - 1;
+    if constexpr (Shape.cursor) {
+      _cursor.base = _before;
+    }
+    if constexpr (Shape.scored) {
+      _score.bits = {};
+    }
+    _last = meta.last;
+    _left_in_list = 0;
+    return meta.first;
   }
 
-  void MakeScore(const SubReader& segment, const TermReader& field,
+  void MakeScore(const SegmentView& segment, const TermReader& field,
                  const ScoreArgs& args) {
     static_assert(Shape.scored && Shape.freqs);
     _score.fetcher = args.fetcher;
@@ -364,20 +496,19 @@ class PostingLeaf {
     _score.score = PrepareScore(args, segment, field.meta(), _provider);
   }
 
-  IRS_FORCE_INLINE void SetRecipe(const SubReader& segment,
+  IRS_FORCE_INLINE void SetRecipe(const SegmentView& segment,
                                   const TermReader& field,
                                   const ScoreArgs& args) noexcept {
     static_assert(Shape.defer);
-    _recipe.segment = &segment;
-    _recipe.field = &field;
-    _recipe.args = args;
+    _provider.recipe = {.segment = &segment, .field = &field, .args = args};
   }
 
   ScoreFunction MakeDeferredScore() {
     static_assert(Shape.defer && Shape.gather);
     _provider.freq.value = _gather.data;
-    SDB_ASSERT(_recipe.segment != nullptr && _recipe.field != nullptr);
-    return PrepareScore(_recipe.args, *_recipe.segment, _recipe.field->meta(),
+    const auto& recipe = _provider.recipe;
+    SDB_ASSERT(recipe.segment != nullptr && recipe.field != nullptr);
+    return PrepareScore(recipe.args, *recipe.segment, recipe.field->meta(),
                         _provider);
   }
 
@@ -399,20 +530,22 @@ class PostingLeaf {
 
   void ReadLeafDelta(doc_id_t prev) {
     static_assert(Shape.delta);
+    prev = BaseOf(prev);
     if constexpr (Shape.cursor) {
       _cursor.base = prev;
     }
     auto& in = In();
     if constexpr (Shape.reads == LeafReads::Grows) {
-      _hint.Advance(in, in.Position());
+      in.Advance();
     }
     if (_left_in_list >= kBlock) [[likely]] {
-      block_io::ReadBlockDelta(in, Enc(), _docs, prev);
+      const auto bits = block_io::ReadBlockDelta(in, Enc(), _docs, prev);
       _left_in_leaf = kBlock;
       _left_in_list -= kBlock;
       TakeFreqs(kBlock);
       if constexpr (Shape.scored) {
         _score.next_last = NextLast();
+        _score.bits = bits;
       }
     } else {
       const auto tail = _left_in_list;
@@ -420,6 +553,9 @@ class PostingLeaf {
       _left_in_leaf = tail;
       _left_in_list = 0;
       TakeFreqs(tail);
+      if constexpr (Shape.scored) {
+        _score.bits = {};
+      }
     }
     _last = *(std::end(_docs) - 1);
   }
@@ -428,7 +564,8 @@ class PostingLeaf {
   bool ReadLeafBelow(uint32_t len, doc_id_t min) {
     static_assert(Shape.scored && Shape.freqs && Shape.enc);
     auto& in = In();
-    block_io::ReadTailDelta(len, in, _enc.data, _docs, _last);
+    _score.bits =
+      block_io::ReadTailDelta(len, in, _enc.data, _docs, BaseOf(_last));
     _last = *(std::cend(_docs) - 1);
     if (_last < min) {
       block_io::SkipTail(len, in);
@@ -444,7 +581,7 @@ class PostingLeaf {
 
   IRS_FORCE_INLINE doc_id_t NextLast() const noexcept {
     if (_left_in_list == 0 || !_walk.Armed() || _walk.Pending()) {
-      return doc_limits::invalid();
+      return doc_limits::kInvalid;
     }
     return _walk.Index().Last(_walk.NextBlock(_left_in_list));
   }
@@ -454,7 +591,7 @@ class PostingLeaf {
     const auto* const docs = _docs + offset;
     if (len == kBlock) {
       FetchAndScorePostingBlock(*_score.fetcher, _score.score, docs, Scores(),
-                                _score.next_last);
+                                _score.next_last, _score.bits);
       return;
     }
     _provider.freq.value = _freqs.data + offset;
@@ -524,15 +661,13 @@ class PostingLeaf {
       if (_left_in_list == 0) [[unlikely]] {
         return false;
       }
-      const auto landing = _walk.Landing();
-      In().Seek(landing.doc_ptr);
-      read(landing.doc);
+      ReadLanded(read);
       return true;
     }
-    const auto span = _last - _cursor.base;
-    const bool avoid_seek = target - _last <= span ||
+    const auto span = LeafSpan();
+    const bool avoid_seek = target - span <= _last ||
                             target <= _walk.UpperBound() ||
-                            target <= doc_limits::min();
+                            target <= doc_limits::kMin;
 
     if (avoid_seek) [[unlikely]] {
       if (_left_in_list == 0) [[unlikely]] {
@@ -547,38 +682,117 @@ class PostingLeaf {
       }
     }
 
-    _left_in_list = _walk.Seek(target, *_in);
+    _left_in_list = _walk.Seek(target, _in);
     if (_left_in_list == 0) [[unlikely]] {
       return false;
     }
-    const auto landing = _walk.Landing();
-    In().Seek(landing.doc_ptr);
-    read(landing.doc);
+    ReadLanded(read);
     return target <= _last;
   }
 
+  template<typename Read>
+  IRS_FORCE_INLINE void ReadLanded(Read&& read) {
+    const auto landing = SeekLanding();
+    if constexpr (kLandings) {
+      _landed = true;
+    }
+    read(landing.doc);
+  }
+
   IRS_FORCE_INLINE bool ReadToDelta(doc_id_t target) {
-    return SeekToLeaf(
-      target, [this](doc_id_t prev) IRS_FORCE_INLINE { ReadLeafDelta(prev); });
+    return SeekToLeaf(target, [this](doc_id_t prev) IRS_FORCE_INLINE {
+      if constexpr (InputType::CONTIGUOUS) {
+        if (prev != _last) [[unlikely]] {
+          In().Landed();
+        }
+      }
+      ReadLeafDelta(prev);
+    });
   }
 
   uint32_t Landings(const doc_id_t* in, uint32_t n, uint32_t* blocks) {
     static_assert(Shape.cursor);
     if (!_walk.Armed() || _walk.Pending() || n < 2 || in[n - 1] <= _last ||
-        (in[n - 1] - in[0]) / (n - 1) <= _last - _cursor.base) {
+        (in[n - 1] - in[0]) / (n - 1) <= static_cast<uint32_t>(LeafSpan())) {
       return 0;
     }
     const auto block = _walk.NextBlock(_left_in_list);
-    return PlanLandings(
+    const auto landings = PlanLandings(
       _walk.Index(),
       {.block = block, .next = block, .upper = _last, .cap = kBlock}, in, n,
       blocks, [&](uint32_t landed) IRS_FORCE_INLINE {
-        if constexpr (InputType::kVolatileAlways) {
-          const auto* const at = In().At(_walk.BlockStart(landed));
+        if constexpr (InputType::CONTIGUOUS) {
+          const auto* const at = In().Data() + _walk.BlockStart(landed);
           __builtin_prefetch(at, 0, 2);
           __builtin_prefetch(at + ABSL_CACHELINE_SIZE, 0, 2);
         }
       });
+    if (landings != 0 && !InMemory(blocks[landings - 1])) {
+      HintBlocks({blocks, landings});
+    }
+    return landings;
+  }
+
+  void HintSpans(std::span<const DocSpan> spans) {
+    BlockRun runs[kMostSpans];
+    if (const auto count = RunsToHint(spans, runs); count != 0) {
+      HintRuns({runs, count});
+    }
+  }
+
+  uint32_t RunsToHint(std::span<const DocSpan> spans, BlockRun* runs) {
+    SDB_ASSERT(!spans.empty() && spans.size() <= kMostSpans);
+    if (spans.back().last <= _last || _left_in_list == 0 || !_walk.Armed()) {
+      return 0;
+    }
+    return ArmedRunsToHint(spans, runs);
+  }
+
+  IRS_NO_INLINE uint32_t ArmedRunsToHint(std::span<const DocSpan> spans,
+                                         BlockRun* runs) {
+    const auto& index = _walk.Loaded(In());
+    const auto n = index.Size();
+    auto block = _walk.NextBlock(_left_in_list);
+    if (InMemory(std::min(index.Find(block, spans.back().last), n - 1))) {
+      return 0;
+    }
+    uint32_t count = 0;
+    for (const auto& span : spans) {
+      if (span.last <= _last) {
+        continue;
+      }
+      const auto first = index.Find(block, std::max(span.first, _last + 1));
+      if (first == n) {
+        break;
+      }
+      block = std::min(index.Find(first, span.last), n - 1);
+      runs[count++] = {.first = first, .last = block};
+    }
+    return count;
+  }
+
+  IRS_NO_INLINE void HintRuns(std::span<const BlockRun> runs) {
+    SDB_ASSERT(runs.size() <= kBlock);
+    duckdb::FileRange ranges[kBlock];
+    for (size_t i = 0; i != runs.size(); ++i) {
+      const auto start = _walk.BlockStart(runs[i].first);
+      ranges[i] = {.offset = start,
+                   .size = _walk.BlockEnd(runs[i].last) - start};
+    }
+    In().File()->Hint(std::span{ranges, runs.size()});
+  }
+
+  bool InMemory(uint32_t block) {
+    const auto start = _walk.BlockStart(block);
+    return In().File()->IsResident(start, _walk.BlockEnd(block) - start);
+  }
+
+  IRS_NO_INLINE void HintBlocks(std::span<const uint32_t> blocks) {
+    BlockRun runs[kBlock];
+    for (size_t i = 0; i != blocks.size(); ++i) {
+      runs[i] = {.first = blocks[i], .last = blocks[i]};
+    }
+    HintRuns({runs, blocks.size()});
   }
 
   template<typename Read>
@@ -589,9 +803,7 @@ class PostingLeaf {
       return;
     }
     _left_in_list = _walk.MoveTo(block);
-    const auto landing = _walk.Landing();
-    In().Seek(landing.doc_ptr);
-    read(landing.doc);
+    ReadLanded(read);
   }
 
   struct FillRead {
@@ -602,14 +814,25 @@ class PostingLeaf {
 
   IRS_FORCE_INLINE FillRead ReadLeafFill(doc_id_t prev) {
     static_assert(Shape.cursor && !Shape.delta);
+    prev = BaseOf(prev);
     auto& in = In();
-    _hint.Advance(in, in.Position());
+    in.Advance();
     const auto len = std::min(_left_in_list, kBlock);
-    const auto leaf =
-      block_io::ReadTailForFill(len, in, Enc(), Holes(), _docs, prev);
+    const bool landed = std::exchange(_landed, false);
+    const auto leaf = block_io::ReadTailForFill(
+      len, in, Enc(), Holes(), _docs, prev,
+      landed ? _walk.UpperBound() : doc_limits::kInvalid);
     _left_in_list -= len;
     const auto* const bitset = StableBitset(leaf);
-    TakeFreqs(len);
+    if constexpr (!Shape.freqs) {
+      if (landed) {
+        in.Seek(_walk.BlockEnd(_walk.Block()));
+      } else {
+        SkipFreqs(len);
+      }
+    } else {
+      TakeFreqs(len);
+    }
     _cursor.base = prev;
     _last = leaf.max;
     return {.leaf = leaf, .bitset = bitset, .len = len};
@@ -620,20 +843,23 @@ class PostingLeaf {
   [[no_unique_address]] utils::Need<Shape.freqs, FreqBuf> _freqs;
   [[no_unique_address]] utils::Need<Shape.gather, GatherBuf> _gather;
   [[no_unique_address]] utils::Need<Shape.docs, DocsBuf> _docs;
-  IndexInput::ptr _in;
-  doc_id_t _doc = doc_limits::invalid();
-  doc_id_t _last = doc_limits::invalid();
+  InputType _in;
+  doc_id_t _doc = doc_limits::kInvalid;
+  doc_id_t _last = doc_limits::kInvalid;
+  doc_id_t _before = doc_limits::kInvalid;
   uint32_t _left_in_leaf = 0;
   uint32_t _left_in_list = 0;
   [[no_unique_address]] utils::Need<!Shape.freqs, FreqLen> _freq_len;
   [[no_unique_address]] utils::Need<Shape.scored, LeafScore> _score;
-  [[no_unique_address]] utils::Need<Shape.scored || Shape.defer, LeafProvider>
+  [[no_unique_address]] utils::Need<
+    Shape.scored || Shape.defer,
+    std::conditional_t<Shape.defer, FreqProvider<ScoreInputs>, LeafProvider>>
     _provider;
-  [[no_unique_address]] utils::Need<Shape.defer, LeafRecipe> _recipe;
   [[no_unique_address]] utils::Need<Shape.cursor, LeafCursor> _cursor;
-  [[no_unique_address]] utils::Need<Shape.reads == LeafReads::Grows,
-                                    GrowingHint> _hint;
-  BlockCursor _walk;
+  [[no_unique_address]] utils::Need<Shape.reads == LeafReads::Whole, doc_id_t>
+    _hinted_end{};
+  BlockCursor<InputType> _walk;
+  [[no_unique_address]] utils::Need<kLandings, bool> _landed{};
 };
 
 }  // namespace irs::detail

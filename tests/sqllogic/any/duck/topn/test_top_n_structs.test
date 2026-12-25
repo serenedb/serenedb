@@ -1,0 +1,52 @@
+show-column-names false
+
+# description: Test Top N with structs
+
+statement ok
+CREATE TABLE tbl AS SELECT {'i': i} l FROM range(1000) tbl(i) UNION ALL SELECT NULL l FROM range(3)
+
+loop i 0 2
+
+query
+SELECT l FROM tbl ORDER BY l NULLS FIRST LIMIT 5
+----
+NULL
+NULL
+NULL
+(0)
+(1)
+
+query
+SELECT l FROM tbl ORDER BY l NULLS LAST LIMIT 5
+----
+(0)
+(1)
+(2)
+(3)
+(4)
+
+query
+SELECT l FROM tbl ORDER BY l DESC NULLS FIRST LIMIT 5
+----
+NULL
+NULL
+NULL
+(999)
+(998)
+
+query
+SELECT l FROM tbl ORDER BY l DESC NULLS LAST LIMIT 5
+----
+(999)
+(998)
+(997)
+(996)
+(995)
+
+statement ok
+DROP TABLE tbl
+
+statement ok
+CREATE TABLE tbl AS SELECT NULL l FROM range(3) UNION ALL SELECT {'i': i} l FROM range(1000) tbl(i)
+
+endloop

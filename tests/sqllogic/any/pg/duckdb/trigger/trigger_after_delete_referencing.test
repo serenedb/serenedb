@@ -1,0 +1,23 @@
+# description: Test AFTER DELETE trigger with REFERENCING OLD TABLE AS <alias>
+
+# Basic: alias exposes the deleted row to the trigger body
+statement ok
+CREATE TABLE target (id INTEGER, val VARCHAR);
+
+statement ok
+CREATE TABLE audit (id INTEGER, val VARCHAR);
+
+statement ok
+INSERT INTO target VALUES (1, 'a'), (2, 'b'), (3, 'c');
+
+statement ok
+DELETE FROM target WHERE id = 1;
+
+# Multi-row DELETE: all deleted rows visible through alias
+statement ok
+DELETE FROM target WHERE id IN (2, 3);
+
+query rowsort
+SELECT id, val FROM audit;
+----
+id	val

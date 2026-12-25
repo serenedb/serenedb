@@ -1,0 +1,8 @@
+show-column-names false
+
+control substitution on
+
+# description: Test internal issue 4794 - AFL++ issue: internal exception due to format string json key
+
+statement error
+FROM read_json('${TEST_RESOURCES}/duckdb/data/json/format_string_key.json');

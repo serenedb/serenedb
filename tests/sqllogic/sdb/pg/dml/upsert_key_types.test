@@ -23,16 +23,11 @@ INSERT INTO ukt_s VALUES (1, 1);
 
 
 query
-EXPLAIN INSERT OR REPLACE INTO ukt_s VALUES (1, 2) RETURNING k, a;
+EXPLAIN (FORMAT compact) INSERT OR REPLACE INTO ukt_s VALUES (1, 2) RETURNING k, a;
 ----
 QUERY PLAN
-╭─ INSERT ─────────────╮
-│ On Conflict: REPLACE │
-│ Patched Columns: a   │
-╰───────────┬──────────╯
-╭─ COLUMN_DATA_SCAN ───╮
-│ ~1 row               │
-╰──────────────────────╯
+INSERT On Conflict: REPLACE; Patched Columns: a
+  COLUMN_DATA_SCAN (est=1)
 
 
 query ?? rowsort
@@ -60,21 +55,12 @@ k	a
 
 
 query
-EXPLAIN INSERT OR REPLACE INTO ukt_s VALUES (1, 5) RETURNING k + 1 AS next, a * 2 AS twice;
+EXPLAIN (FORMAT compact) INSERT OR REPLACE INTO ukt_s VALUES (1, 5) RETURNING k + 1 AS next, a * 2 AS twice;
 ----
 QUERY PLAN
-╭─ PROJECTION ─────────╮
-│ Projections: next,   │
-│              twice   │
-│ ~1 row               │
-╰───────────┬──────────╯
-╭─ INSERT ──┴──────────╮
-│ On Conflict: REPLACE │
-│ Patched Columns: a   │
-╰───────────┬──────────╯
-╭─ COLUMN_DATA_SCAN ───╮
-│ ~1 row               │
-╰──────────────────────╯
+PROJECTION (est=1) Projections: next, twice
+  INSERT On Conflict: REPLACE; Patched Columns: a
+    COLUMN_DATA_SCAN (est=1)
 
 
 query
@@ -120,3 +106,31 @@ SELECT k, a FROM ukt_n WHERE k = 'a';
 ----
 k	a
 A	1
+
+
+statement ok
+INSERT INTO ukt_n VALUES ('b', 2);
+
+
+statement count 0
+INSERT INTO ukt_n SELECT 'B', 3 ON CONFLICT DO NOTHING;
+
+
+statement count 0
+INSERT INTO ukt_n SELECT 'B', 4 ON CONFLICT (k) DO NOTHING;
+
+
+statement count 0
+INSERT OR IGNORE INTO ukt_n SELECT 'B', 5;
+
+
+statement count 1
+INSERT OR REPLACE INTO ukt_n SELECT 'B', 6;
+
+
+query
+SELECT k, a FROM ukt_n ORDER BY k;
+----
+k	a
+A	1
+b	6

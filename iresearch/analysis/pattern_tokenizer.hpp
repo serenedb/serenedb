@@ -23,7 +23,7 @@
 #include <string>
 #include <string_view>
 
-#include "iresearch/analysis/text/delim/finders.hpp"
+#include "iresearch/utils/noncopyable.hpp"
 #include "tokenizer.hpp"
 
 namespace irs::analysis {
@@ -40,8 +40,10 @@ class PatternTokenizer : private util::Noncopyable {
   static constexpr std::string_view type_name() noexcept {
     return "split_by_pattern";
   }
-  static Tokenizer::ptr Make(Options opts);
-  static delim::Finder Detect(std::string_view pattern, int group = -1);
+  static constexpr TokenTraits kTraits{.offsets = true, .stable = true};
+  static Tokenizer::ptr Make(const Options& opts, const MakeContext& ctx);
+  static duckdb::LogicalTypeId ResolveTermType(
+    const Options& options, const duckdb::LogicalType& input);
 };
 
 }  // namespace irs::analysis

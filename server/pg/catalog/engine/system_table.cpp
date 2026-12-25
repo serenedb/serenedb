@@ -24,20 +24,67 @@
 
 #include <algorithm>
 #include <compare>
-#include <duckdb/catalog/duck_catalog.hpp>
-#include <duckdb/common/vector/string_vector.hpp>
-#include <duckdb/planner/table_filter_set.hpp>
+#include <iresearch/catalog/catalog_entry/schema_catalog_entry.hpp>
+#include <iresearch/catalog/permissions.hpp>
+#include <iresearch/catalog/privileges.hpp>
+#include <iresearch/catalog/schema_info.hpp>
+#include <iresearch/common/types/hash.hpp>
+#include <iresearch/common/vector/string_vector.hpp>
+#include <iresearch/pg/types/mapping.hpp>
+#include <iresearch/planner/table_filter_set.hpp>
 #include <iresearch/utils/assert.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
 
+#include "catalog/cluster.h"
 #include "connector/column_id.h"
 #include "pg/catalog/builtin/builtin.h"
 #include "pg/catalog/engine/registry.h"
 #include "pg/catalog/engine/scan_function.h"
 #include "pg/catalog/utils/acl.h"
 #include "pg/connection_context.h"
-#include "pg/types/mapping.h"
 
 namespace sdb::pg {
+namespace {
+
+constexpr uint64_t kPublicBit = uint64_t{1} << 63;
+
+uint64_t RoleBit(duckdb::idx_t role) {
+  return role == duckdb::ACL_ID_PUBLIC
+           ? kPublicBit
+           : uint64_t{1} << (duckdb::Hash(uint64_t{role}) % 63);
+}
+
+}  // namespace
+
+uint64_t VisibilityBits(const duckdb::CatalogEntry& entry) {
+  uint64_t bits = 0;
+  duckdb::ForEachSeer(entry, [&](duckdb::idx_t seer) {
+    bits |= RoleBit(seer);
+    return false;
+  });
+  if ((bits & kPublicBit) || !entry.ParentSchemaOid()) {
+    return bits;
+  }
+  const auto& schema_info =
+    entry.type == duckdb::CatalogType::SCHEMA_ENTRY
+      ? *entry.Cast<duckdb::SchemaCatalogEntry>().GetSchemaInfo()->parent
+      : *entry.Cast<duckdb::StandardEntry>().schema_info;
+  const auto schema = schema_info.versions->GetCommitted();
+  return schema ? bits | RoleBit(schema->permissions.owner) : bits;
+}
+
+uint64_t ViewerBits(const duckdb::RoleAccess& role) {
+  if (role.is_superuser ||
+      role.PredefinedRoleModes(duckdb::CatalogType::TABLE_ENTRY) !=
+        duckdb::AclMode::NoRights) {
+    return kVisibleToAll;
+  }
+  auto bits = kPublicBit | RoleBit(role.role);
+  for (const auto member : role.closure) {
+    bits |= RoleBit(member);
+  }
+  return bits;
+}
 
 duckdb::LogicalType SystemColumnType(int32_t oid) {
   const auto& type = *FindBuiltinType(oid);
@@ -80,6 +127,12 @@ bool SystemTable::DefaultsHold(uint64_t provided) const {
 std::strong_ordering operator<=>(const SystemConcatText& text,
                                  std::string_view other) {
   for (const auto part : text.parts) {
+    if (part.empty()) {
+      continue;
+    }
+    if (other.empty()) {
+      return std::strong_ordering::greater;
+    }
     const auto common = std::min(part.size(), other.size());
     if (const auto order = part.substr(0, common) <=> other.substr(0, common);
         order != 0) {
@@ -96,6 +149,7 @@ std::strong_ordering operator<=>(const SystemConcatText& text,
 
 duckdb::LogicalType SystemRowType(const SystemSql& sql) {
   duckdb::child_list_t<duckdb::LogicalType> children;
+  children.reserve(sql.columns.size());
   for (const auto& column : sql.columns) {
     children.emplace_back(duckdb::Identifier{column.name},
                           SystemColumnType(column.type));
@@ -108,11 +162,14 @@ SystemScan::SystemScan(duckdb::ClientContext& context,
   : _context{context},
     _database{input.bind_data->Cast<SystemTableBindData>().catalog},
     _transaction{_database.GetCatalogTransaction(context)},
-    _table{input.bind_data->Cast<SystemTableBindData>().table} {
+    _table{input.bind_data->Cast<SystemTableBindData>().table},
+    _role{duckdb::Role(context, input.bound_role)},
+    _retriever{context, _role},
+    _viewer{ViewerBits(_role)} {
   const auto& ids = input.column_ids;
   if (input.filters) {
     for (const auto& entry : *input.filters) {
-      Compile(ids[entry.GetIndex()], entry.Filter());
+      Compile(ids[entry.GetIndex()], entry.Filter(), input.bound_role);
     }
   }
   const auto& projection = input.projection_ids;
@@ -133,8 +190,9 @@ SystemScan::SystemScan(duckdb::ClientContext& context,
       }
       _slots[column] = place;
       _needed |= uint64_t{1} << column;
-      if (!_roles && _table.Sql().columns[column].type == kAclitemArray) {
-        _roles = auth::RolesOf(&context);
+      if (!_roles &&
+          _table.Sql().columns[column].type == irs::pg::kAclitemArray) {
+        _roles = catalog::RolesOf(&context);
       }
     }
   }
@@ -152,12 +210,28 @@ bool SystemScan::Declared(uint64_t provided) const {
 
 SystemScan::~SystemScan() = default;
 
+bool SystemScan::ShowsColumn(const duckdb::CatalogEntry& relation,
+                             std::span<const duckdb::LogicalIndex> column) {
+  constexpr auto kAnyColumnPrivilege =
+    duckdb::ACL_COLUMN_PRIVILEGES | duckdb::AclMode::Any;
+  if (&relation != _columns_of) {
+    _columns_of = &relation;
+    _all_columns =
+      duckdb::Check<duckdb::AclMode::Own>(_context, _role, relation) ||
+      duckdb::Check<kAnyColumnPrivilege>(_context, _role, relation);
+  }
+  return _all_columns ||
+         duckdb::Check<kAnyColumnPrivilege>(
+           _context, _role, duckdb::PrivilegeTarget::Columns(relation, column));
+}
+
 void SystemScan::Begin(duckdb::DataChunk& output) {
   output.Reset();
   _row = 0;
   _full = false;
   _vectors.clear();
   output.SetChildCardinality(STANDARD_VECTOR_SIZE);
+  irs::containers::ReserveMore(_vectors, output.data.size());
   for (auto& vector : output.data) {
     _vectors.emplace_back(&vector, duckdb::FlatVector::GetDataMutable(vector),
                           &duckdb::FlatVector::ValidityMutable(vector));
@@ -178,8 +252,7 @@ void SystemScan::PutText(const SystemVector& target, duckdb::idx_t row,
                          std::string_view value) {
   auto* data = Cells<duckdb::string_t>(target);
   if (value.size() <= duckdb::string_t::INLINE_LENGTH) {
-    data[row] =
-      duckdb::string_t{value.data(), static_cast<uint32_t>(value.size())};
+    data[row] = duckdb::string_t{value};
     return;
   }
   data[row] = duckdb::StringVector::AddStringOrBlob(*target.vector,

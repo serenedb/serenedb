@@ -1,0 +1,28 @@
+# description: Test TIMESTAMP WITH TIME ZONE common operations
+
+# Cast from string
+query
+select timestamptz '2021-11-15 02:30:00';
+----
+timestamptz
+2021-11-15 02:30:00+00
+
+# Cast from TIMESTAMP
+query
+select '2021-11-15 02:30:00'::TIMESTAMP::TIMESTAMPTZ;
+----
+timestamptz
+2021-11-15 02:30:00+00
+
+# No casting to DATE or TIME
+
+foreach datatype DATE TIME
+
+endloop
+
+# 19th century offset with seconds resolution
+query
+SELECT '1880-05-15T12:00:00+00:50:20'::TIMESTAMPTZ;
+----
+timestamptz
+1880-05-15 11:09:40+00

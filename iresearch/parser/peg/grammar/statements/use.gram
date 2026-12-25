@@ -1,0 +1,6 @@
+UseStatement <- 'USE' UseTarget
+
+UseTarget <- UseTargetCatalogSchema / UseTargetName
+UseTargetName <- SchemaName / CatalogName / StringLiteral
+UseTargetCatalogSchema <- CatalogName '.' ReservedSchemaName DotIdentifier*
+DotIdentifier <- '.' Identifier

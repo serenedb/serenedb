@@ -1,0 +1,27 @@
+show-column-names false
+
+# description: IF EXISTS skips every step of an ADD COLUMN that runs as several statements when the table is missing
+
+statement ok
+ALTER TABLE IF EXISTS missing ADD COLUMN n INTEGER NOT NULL DEFAULT 1
+
+statement ok
+ALTER TABLE IF EXISTS missing ADD COLUMN u INTEGER UNIQUE
+
+statement ok
+CREATE TABLE present(i INTEGER)
+
+statement ok
+INSERT INTO present VALUES (1), (2)
+
+statement ok
+ALTER TABLE IF EXISTS present ADD COLUMN r DOUBLE DEFAULT random()
+
+statement ok
+ALTER TABLE IF EXISTS present ADD COLUMN n INTEGER NOT NULL DEFAULT 1
+
+query
+SELECT i, r IS NOT NULL, n FROM present ORDER BY i
+----
+1	t	1
+2	t	1

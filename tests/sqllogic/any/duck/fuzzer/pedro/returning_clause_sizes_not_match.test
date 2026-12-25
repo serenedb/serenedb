@@ -1,0 +1,79 @@
+show-column-names false
+
+statement ok
+CREATE TABLE test (x INT, y AS(x + 100));
+
+query rowsort
+INSERT INTO test VALUES (1), (2) RETURNING *;
+----
+1	101
+2	102
+
+query rowsort
+SELECT test FROM test
+----
+(1,101)
+(2,102)
+
+query rowsort
+INSERT INTO test VALUES (1), (2) RETURNING *, *;
+----
+1	101	1	101
+2	102	2	102
+
+query rowsort
+DELETE FROM test WHERE x=2 RETURNING *;
+----
+2	102
+2	102
+
+query rowsort
+UPDATE test SET x=0 WHERE x = 1 RETURNING *;
+----
+0	100
+0	100
+
+statement error
+INSERT INTO test VALUES(1) RETURNING y.y;
+----
+<REGEX>:.*Cannot extract field.*from expression.*
+
+
+statement error
+INSERT INTO test VALUES(1) RETURNING y.*;
+----
+<REGEX>:.*Cannot extract field.*from expression.*
+
+
+query
+INSERT INTO test VALUES(1) RETURNING test;
+----
+(1,101)
+
+query
+INSERT INTO test VALUES(1) RETURNING test.y;
+----
+101
+
+query
+INSERT INTO test VALUES(1) RETURNING {'i' : x, 'j' : y};
+----
+(1,101)
+
+query rowsort
+INSERT INTO test VALUES (1), (2) RETURNING y;
+----
+101
+102
+
+query rowsort
+INSERT INTO test VALUES (1), (2) RETURNING y, y, y, x;
+----
+101	101	101	1
+102	102	102	2
+
+query rowsort
+INSERT INTO test VALUES (1), (2) RETURNING y + y, x + y;
+----
+202	102
+204	104

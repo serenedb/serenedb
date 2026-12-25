@@ -1,0 +1,53 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Test expression statement
+
+query
+1 + 1; 
+----
+2
+
+query
+[1,2,3][1];
+----
+1
+
+statement ok
+CREATE TABLE foo (i integer); 
+
+statement ok
+INSERT INTO foo values (1), (2), (3);
+
+query rowsort
+foo; 
+----
+1
+2
+3
+
+query
+('hello world').replace(' ', '_');
+----
+hello_world
+
+# Aliases also work
+statement ok
+bar: 1 + 1
+
+# Multiple epressions
+query
+foo: 1 + 1, bar: ('hello world').replace(' ', '_'), [1,2,3][1] as list_element;
+----
+2	hello_world	1
+
+# Don't allow implicit aliases to avoid confusion, see next test case 
+statement error syntax error
+1 + 1 foo
+
+statement error syntax error
+selec 42
+
+# DUCKDB_ERROR: Table with name SEL does not exist!
+statement error
+SEL 

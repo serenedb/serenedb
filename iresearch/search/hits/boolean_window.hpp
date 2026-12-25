@@ -73,8 +73,8 @@ class BooleanWindow
   uint32_t Run(doc_id_t begin, doc_id_t end, doc_id_t* IRS_RESTRICT out,
                score_t* IRS_RESTRICT scores) final {
     if (begin > _min) {
-      const uint64_t off = begin - _min;
-      const auto skip = static_cast<uint32_t>(off / BitsRequired<uint64_t>());
+      const uint32_t off = begin - _min;
+      const auto skip = off / BitsRequired<uint64_t>();
       if (skip >= _words_end) {
         for (; _word != _words_end; ++_word) {
           Drop(_word, _mask[_word], BitsRequired<uint64_t>());
@@ -88,7 +88,7 @@ class BooleanWindow
         if (_word == skip) {
           if (const auto bit = off % BitsRequired<uint64_t>(); bit != 0) {
             const auto dropped = _mask[skip] & ((uint64_t{1} << bit) - 1);
-            Drop(skip, dropped, static_cast<uint32_t>(bit));
+            Drop(skip, dropped, bit);
             _mask[skip] ^= dropped;
           }
         }
@@ -101,16 +101,28 @@ class BooleanWindow
     for (;;) {
       const score_t* IRS_RESTRICT const window = _window;
       const auto min = _min;
-      const uint64_t avail = end > min ? end - min : 0;
-      const auto limit = static_cast<uint32_t>(
-        std::min<uint64_t>(_words_end, avail / BitsRequired<uint64_t>()));
-      for (; _word != limit; ++_word) {
-        const auto base = _word * BitsRequired<uint64_t>();
-        const auto word = _mask[_word];
-        if (word == 0) {
-          continue;
+      const uint32_t avail = end > min ? end - min : 0;
+      const auto limit =
+        std::min<uint32_t>(_words_end, avail / BitsRequired<uint64_t>());
+      if (_word < limit) {
+        const auto from = _word;
+        const auto live = LiveWordMask(_mask + from, limit - from);
+        const uint32_t live_words = std::popcount(live);
+        if (4 * live_words >= 3 * (limit - from)) {
+          for (; _word != limit; ++_word) {
+            if (const auto word = _mask[_word]; word != 0) {
+              Emit(out, scores, n, window, min,
+                   _word * BitsRequired<uint64_t>(), word);
+            }
+          }
+        } else {
+          ForEachSetBit(live, [&](uint32_t w) IRS_FORCE_INLINE {
+            _word = from + w;
+            Emit(out, scores, n, window, min, _word * BitsRequired<uint64_t>(),
+                 _mask[_word]);
+          });
+          _word = limit;
         }
-        Emit(out, scores, n, window, min, base, word);
       }
       if (_word != _words_end) {
         const auto tail = avail % BitsRequired<uint64_t>();
@@ -128,8 +140,7 @@ class BooleanWindow
               return static_cast<uint32_t*>(nullptr);
             }
           }();
-          while (word != 0) {
-            const auto bit = static_cast<uint32_t>(std::countr_zero(word));
+          ForEachSetBit(word, [&](uint32_t bit) IRS_FORCE_INLINE {
             const auto offset = base + bit;
             bool take = true;
             if constexpr (kTally) {
@@ -144,8 +155,7 @@ class BooleanWindow
             if constexpr (kTally || kResets) {
               _window[offset] = _constant;
             }
-            word = PopBit(word);
-          }
+          });
         }
         return n;
       }
@@ -192,14 +202,12 @@ class BooleanWindow
         std::fill_n(_window + base, width, _constant);
         return;
       }
-      do {
-        const auto bit = static_cast<uint32_t>(std::countr_zero(bits));
+      ForEachSetBit(bits, [&](uint32_t bit) IRS_FORCE_INLINE {
         if constexpr (kTally) {
           _optional.Counts()[base + bit] = 0;
         }
         _window[base + bit] = _constant;
-        bits = PopBit(bits);
-      } while (bits != 0);
+      });
     }
   }
 
@@ -214,71 +222,66 @@ class BooleanWindow
       if (std::popcount(word) >= irs::detail::kDenseWord) {
         const auto answer = irs::detail::TallyAnswer(counts, min_match);
         std::fill_n(counts, BitsRequired<uint64_t>(), uint32_t{0});
-        const auto first = n;
-        n = static_cast<uint32_t>(
-          MaterializeWord(min + static_cast<doc_id_t>(base), answer, out + n) -
-          out);
-        const auto full = first + ((n - first) & ~uint32_t{7});
-        for (auto i = first; i != full; i += 8) {
-          for (uint32_t j = 0; j != 8; ++j) {
-            scores[i + j] = window[out[i + j] - min];
-          }
-        }
-        for (auto i = full; i != n; ++i) {
-          scores[i] = window[out[i] - min];
-        }
+        n = EmitDense(out, scores, n, window, min, base, answer);
         std::fill_n(_window + base, BitsRequired<uint64_t>(), _constant);
         return;
       }
-      while (word != 0) {
-        const auto bit = static_cast<uint32_t>(std::countr_zero(word));
+      ForEachSetBit(word, [&](uint32_t bit) IRS_FORCE_INLINE {
         const auto offset = base + bit;
         if (counts[bit] >= min_match) {
-          out[n] = min + static_cast<doc_id_t>(offset);
+          out[n] = min + offset;
           scores[n] = _window[offset];
           ++n;
         }
         counts[bit] = 0;
         _window[offset] = _constant;
-        word = PopBit(word);
-      }
+      });
       return;
     }
     if (std::popcount(word) < kSparseWord) {
-      while (word != 0) {
-        const auto offset =
-          base + static_cast<uint32_t>(std::countr_zero(word));
-        out[n] = min + static_cast<doc_id_t>(offset);
+      ForEachSetBit(word, [&](uint32_t bit) IRS_FORCE_INLINE {
+        const auto offset = base + bit;
+        out[n] = min + offset;
         scores[n] = _window[offset];
         if constexpr (kResets) {
           _window[offset] = _constant;
         }
         ++n;
-        word = PopBit(word);
-      }
+      });
       return;
     }
-    const auto first = n;
-    n = static_cast<uint32_t>(
-      MaterializeWord(min + static_cast<doc_id_t>(base), word, out + n) - out);
-    const auto full = first + ((n - first) & ~uint32_t{7});
-    for (auto i = first; i != full; i += 8) {
-      for (uint32_t j = 0; j != 8; ++j) {
-        scores[i + j] = window[out[i + j] - min];
-      }
-    }
-    for (auto i = full; i != n; ++i) {
-      scores[i] = window[out[i] - min];
-    }
+    n = EmitDense(out, scores, n, window, min, base, word);
     if constexpr (kResets) {
       std::fill_n(_window + base, BitsRequired<uint64_t>(), _constant);
     }
   }
 
+  IRS_FORCE_INLINE static uint32_t EmitDense(doc_id_t* IRS_RESTRICT out,
+                                             score_t* IRS_RESTRICT scores,
+                                             uint32_t n,
+                                             const score_t* IRS_RESTRICT window,
+                                             doc_id_t min, uint32_t base,
+                                             uint64_t word) noexcept {
+    const auto first = n;
+    n = MaterializeWord(min + base, word, out + n) - out;
+    const auto full = first + ((n - first) & ~uint32_t{7});
+    for (auto i = first; i != full; i += 8) {
+      for (uint32_t j = 0; j != 8; ++j) {
+        const uint32_t offset = out[i + j] - min;
+        scores[i + j] = window[offset];
+      }
+    }
+    for (auto i = full; i != n; ++i) {
+      const uint32_t offset = out[i] - min;
+      scores[i] = window[offset];
+    }
+    return n;
+  }
+
   ABSL_CACHELINE_ALIGNED uint64_t _mask[irs::detail::kWindowWords]{};
   ABSL_CACHELINE_ALIGNED score_t _window[irs::detail::kWindowDocs];
   doc_id_t _min = 0;
-  doc_id_t _next = doc_limits::min();
+  doc_id_t _next = doc_limits::kMin;
   uint32_t _word = 0;
   uint32_t _words_end = 0;
   score_t _constant;

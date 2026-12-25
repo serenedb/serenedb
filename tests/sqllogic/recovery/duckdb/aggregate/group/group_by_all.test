@@ -1,0 +1,121 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Test GROUP BY ALL
+
+statement ok
+SET default_null_order='nulls_first';
+
+statement ok
+CREATE TABLE integers(g integer, i integer);
+
+statement ok
+INSERT INTO integers values (0, 1), (0, 2), (1, 3), (1, NULL);
+
+query
+SELECT g, SUM(i) FROM integers GROUP BY ALL ORDER BY 1
+----
+0	3
+1	3
+
+query
+SELECT SUM(i), g FROM integers GROUP BY ALL ORDER BY 2
+----
+3	0
+3	1
+
+# we can also use the star syntax
+query
+SELECT g, SUM(i) FROM integers GROUP BY * ORDER BY 1
+----
+0	3
+1	3
+
+query
+SELECT g, SUM(i) FROM integers GROUP BY 1 ORDER BY ALL
+----
+0	3
+1	3
+
+query
+SELECT g, SUM(i) FROM integers GROUP BY 1 ORDER BY *
+----
+0	3
+1	3
+
+# multiple aggregates
+query
+SELECT g, SUM(i), COUNT(*), COUNT(i), SUM(g) FROM integers GROUP BY ALL ORDER BY 1
+----
+0	3	2	2	0
+1	3	2	1	2
+
+# complex groups: here we group by the entire calculation
+query
+SELECT i%2, SUM(i), SUM(g) FROM integers GROUP BY ALL ORDER BY 1
+----
+NULL	NULL	1
+0	2	0
+1	4	1
+
+# i.e. we group like this
+query
+SELECT i%2, SUM(i), SUM(g) FROM integers GROUP BY 1 ORDER BY 1
+----
+NULL	NULL	1
+0	2	0
+1	4	1
+
+# NOT like this
+query
+SELECT i%2, SUM(i), SUM(g) FROM integers GROUP BY i ORDER BY 1 NULLS FIRST, 2
+----
+NULL	NULL	1
+0	2	0
+1	1	0
+1	3	1
+
+# we can do this with multiple columns in the group too
+query
+SELECT (g+i)%2, SUM(i), SUM(g) FROM integers GROUP BY ALL ORDER BY 1 NULLS FIRST
+----
+NULL	NULL	1
+0	5	1
+1	1	0
+
+query
+SELECT (g+i)%2, SUM(i), SUM(g) FROM integers GROUP BY 1 ORDER BY 1 NULLS FIRST
+----
+NULL	NULL	1
+0	5	1
+1	1	0
+
+query
+SELECT (g+i)%2, SUM(i), SUM(g) FROM integers GROUP BY g, i ORDER BY 1 NULLS FIRST, 2
+----
+NULL	NULL	1
+0	2	0
+0	3	1
+1	1	0
+
+# we CANNOT mix aggregates and groups
+statement error
+SELECT (g+i)%2 + SUM(i), SUM(i), SUM(g) FROM integers GROUP BY ALL ORDER BY 1
+
+# multiple groups
+
+query
+SELECT g, i, g%2, SUM(i), SUM(g) FROM integers GROUP BY 1, 2, 3 ORDER BY 1, 2, 3, 4
+----
+0	1	0	1	0
+0	2	0	2	0
+1	NULL	1	NULL	1
+1	3	1	3	1
+
+query
+SELECT g, i, g%2, SUM(i), SUM(g) FROM integers GROUP BY ALL ORDER BY 1, 2 NULLS FIRST, 3, 4
+----
+0	1	0	1	0
+0	2	0	2	0
+1	NULL	1	NULL	1
+1	3	1	3	1

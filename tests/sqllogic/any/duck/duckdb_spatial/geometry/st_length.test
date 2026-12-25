@@ -1,0 +1,58 @@
+show-column-names false
+
+# Test ST_Length
+onlyif duckdb
+statement ok
+LOAD spatial
+
+# GEOMETRY
+statement ok
+CREATE TABLE t1 (geom GEOMETRY);
+
+statement ok
+INSERT INTO t1 VALUES
+	(ST_GeomFromText('LINESTRING(0 0, 0 1, 0 2, 0 3, 1 3, 2 3)')),
+	(ST_GeomFromText('LINESTRING EMPTY')),
+	(ST_GeomFromText('MULTILINESTRING EMPTY')),
+	(ST_GeomFromText('MULTILINESTRING( (0 0, 0 1, 0 2, 0 3, 1 3, 2 3), (0 0, 0 1, 0 2, 0 3, 1 3, 2 3) )')),
+	(NULL),
+	(ST_GeomFromText('POINT(0 0)')),
+	(ST_GeomFromText('MULTIPOINT(0 0, 1 1)')),
+	(ST_GeomFromText('POLYGON((0 0, 1 0, 1 1, 0 1, 0 0))')),
+	(ST_GeomFromText('MULTIPOLYGON EMPTY')),
+	(ST_GeomFromText('MULTIPOLYGON(((0 0, 1 0, 1 1, 0 1, 0 0)))')),
+	(ST_GeomFromText('MULTIPOLYGON(((0 0, 1 0, 1 1, 0 1, 0 0)),((0 0, 1 0, 1 1, 0 1, 0 0)))')),
+	(ST_GeomFromText('GEOMETRYCOLLECTION(POINT(0 0), LINESTRING(0 0, 0 1, 0 2, 0 3, 1 3, 2 3))')),
+
+query rowsort
+SELECT ST_Length(geom) FROM t1;
+----
+0
+0
+0
+0
+0
+0
+0
+0
+10
+5
+5
+NULL
+
+# LINESTRING_2D
+statement ok
+CREATE TABLE t2 (geom LINESTRING_2D);
+
+statement ok
+INSERT INTO t2 VALUES
+	(ST_GeomFromText('LINESTRING(0 0, 0 1, 0 2, 0 3, 1 3, 2 3)')),
+	(ST_GeomFromText('LINESTRING EMPTY')),
+	(NULL);
+
+query rowsort
+SELECT ST_Length(geom) FROM t2;
+----
+0
+5
+NULL

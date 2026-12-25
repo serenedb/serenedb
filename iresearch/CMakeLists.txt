@@ -23,38 +23,73 @@ endif()
 
 add_library(iresearch STATIC parser/lucene_lexer.cpp parser/lucene_parser.cpp)
 
+add_library(duckdb_deps INTERFACE)
+target_include_directories(
+    duckdb_deps
+    INTERFACE
+        ${CMAKE_SOURCE_DIR}
+        ${CMAKE_BINARY_DIR}
+        ${CMAKE_SOURCE_DIR}/third_party/postgres-cmake
+)
+target_include_directories(
+    duckdb_deps
+    SYSTEM
+    INTERFACE
+        ${CMAKE_SOURCE_DIR}/third_party/concurrentqueue
+        ${CMAKE_SOURCE_DIR}/third_party/magic_enum
+        ${CMAKE_SOURCE_DIR}/third_party/pdqsort
+        ${CMAKE_SOURCE_DIR}/third_party/ska_sort
+        ${CMAKE_SOURCE_DIR}/third_party/tdigest
+        ${CMAKE_SOURCE_DIR}/third_party/vergesort
+)
+target_compile_definitions(duckdb_deps INTERFACE MAGIC_ENUM_RANGE_MAX=255)
+target_link_libraries(
+    duckdb_deps
+    INTERFACE
+        absl::crc32c
+        absl::node_hash_map
+        absl::node_hash_set
+        absl::strings
+        absl::synchronization
+        ada::ada
+        brotlidec
+        brotlienc
+        FastFloat::fast_float
+        fmt::fmt
+        lz4_static
+        OpenSSL::Crypto
+        re2::re2
+        simdjson
+        simdutf
+        snappy
+        ZLIB::ZLIB
+        zstd::zstd
+)
+link_libraries(duckdb_deps)
+
+include(Codegen)
+sdb_add_codegen()
+add_dependencies(duckdb_deps sdb_codegen)
+
 add_subdirectory(analysis)
 add_subdirectory(formats)
 add_subdirectory(index)
 add_subdirectory(search)
 add_subdirectory(store)
 add_subdirectory(utils)
+add_subdirectory(network)
+add_subdirectory(http)
+add_subdirectory(pg)
+add_subdirectory(cloud)
+add_subdirectory(runtime)
 
 target_include_directories(
     iresearch
-    PUBLIC ${CMAKE_SOURCE_DIR} ${CMAKE_BINARY_DIR}
-)
-target_include_directories(
-    iresearch
-    SYSTEM
-    PRIVATE ${CMAKE_SOURCE_DIR}/third_party/duckdb/third_party/fastpforlib
     PUBLIC
-        ${CMAKE_SOURCE_DIR}/third_party/duckdb/third_party/fsst
-        ${CMAKE_SOURCE_DIR}/third_party/stringzilla/include
-        ${CMAKE_SOURCE_DIR}/third_party/magic_enum
+        ${CMAKE_SOURCE_DIR}
+        ${CMAKE_BINARY_DIR}
+        ${CMAKE_SOURCE_DIR}/third_party/postgres-cmake
 )
-
-if(ARCH_AMD64)
-    target_compile_definitions(
-        iresearch
-        PUBLIC SZ_USE_HASWELL=1 SZ_USE_SKYLAKE=1 SZ_USE_ICELAKE=1
-    )
-elseif(ARCH_AARCH64)
-    target_compile_definitions(
-        iresearch
-        PUBLIC SZ_USE_NEON=1 SZ_USE_SVE=1 SZ_USE_SVE2=1
-    )
-endif()
 
 target_link_libraries(
     iresearch
@@ -78,8 +113,7 @@ target_link_libraries(
         zstd::zstd
         boost_boost
         simdjson
-        sse2neon
-        pcg
+        simdutf
         re2
         roaring::roaring
         duckdb_static
@@ -87,10 +121,43 @@ target_link_libraries(
         absl::failure_signal_handler
         absl::stacktrace
         absl::symbolize
-        simdutf
+        lz4_static
 )
 
+add_subdirectory(optimizer)
+add_subdirectory(planner)
+add_subdirectory(parser)
+add_subdirectory(function)
+add_subdirectory(catalog)
+add_subdirectory(common)
+add_subdirectory(logging)
+add_subdirectory(execution)
+add_subdirectory(main)
+add_subdirectory(parallel)
+add_subdirectory(storage)
+add_subdirectory(transaction)
+
+add_library(duckdb_static STATIC ${ALL_OBJECT_FILES})
+target_link_libraries(duckdb_static PUBLIC duckdb_deps)
+unset(ALL_OBJECT_FILES)
+
+add_subdirectory(icu)
+target_link_libraries(duckdb_static PUBLIC icu_extension)
+
 if(IRESEARCH_BENCH)
+    add_library(
+        json_serializer
+        STATIC
+        json/json_common.cpp
+        json/json_serializer.cpp
+        json/json_deserializer.cpp
+    )
+    target_link_libraries(json_serializer PUBLIC duckdb_static)
+    target_link_libraries(
+        iresearch
+        PUBLIC json_serializer OpenSSL::Crypto OpenSSL::SSL
+        PRIVATE llhttp
+    )
     target_compile_definitions(
         iresearch
         PUBLIC IRESEARCH_NO_GEO IRESEARCH_NO_VECTOR
@@ -98,14 +165,47 @@ if(IRESEARCH_BENCH)
     return()
 endif()
 
-target_include_directories(
-    iresearch
-    SYSTEM
-    PUBLIC
-        ${CMAKE_SOURCE_DIR}/third_party/duckdb/extension/core_functions/include
+set(extensions core_functions parquet)
+add_subdirectory(core_functions)
+add_subdirectory(parquet)
+if(SDB_TPC_EXTENSIONS)
+    list(APPEND extensions tpch tpcds)
+    add_subdirectory(tpch)
+    add_subdirectory(tpcds)
+endif()
+list(
+    APPEND extensions
+    json
+    httpfs
+    avro
+    iceberg
+    postgres_scanner
+    autocomplete
+    icu
+    inet
+    spatial
+    markdown
+    clickhouse_scanner
+    arrow
 )
+add_subdirectory(json)
+add_subdirectory(httpfs)
+add_subdirectory(avro)
+add_subdirectory(iceberg)
+add_subdirectory(database_connector)
+add_subdirectory(postgres)
+add_subdirectory(autocomplete)
+add_subdirectory(inet)
+add_subdirectory(spatial)
+add_subdirectory(markdown)
+add_subdirectory(clickhouse)
+add_subdirectory(arrow)
+add_subdirectory(shell)
+list(TRANSFORM extensions APPEND _extension)
+target_link_libraries(duckdb_static PUBLIC ${extensions})
+
 target_link_libraries(
     iresearch
-    PUBLIC OpenSSL::Crypto OpenSSL::SSL fasttext-static faiss s2
-    PRIVATE lz4_static stemmer-static
+    PUBLIC OpenSSL::Crypto OpenSSL::SSL s2 sdb::blas
+    PRIVATE stemmer-static llhttp
 )

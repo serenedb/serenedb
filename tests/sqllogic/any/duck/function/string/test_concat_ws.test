@@ -1,0 +1,262 @@
+show-column-names false
+
+# description: CONCAT_WS test
+
+statement ok
+CREATE TABLE strings(a STRING, b STRING)
+
+statement ok
+INSERT INTO strings VALUES ('Hello', 'World'), ('HuLlD', NULL), ('MotörHead','RÄcks')
+
+query rowsort
+select CONCAT_WS(',',a, 'SUFFIX') FROM strings
+----
+Hello,SUFFIX
+HuLlD,SUFFIX
+MotörHead,SUFFIX
+
+query rowsort
+select CONCAT_WS('@','PREFIX', b) FROM strings
+----
+PREFIX
+PREFIX@RÄcks
+PREFIX@World
+
+query rowsort
+select CONCAT_WS('$',a, b) FROM strings
+----
+Hello$World
+HuLlD
+MotörHead$RÄcks
+
+query rowsort
+select CONCAT_WS(a, b, 'SUFFIX') FROM strings
+----
+RÄcksMotörHeadSUFFIX
+SUFFIX
+WorldHelloSUFFIX
+
+query rowsort
+select CONCAT_WS(a, b, b) FROM strings
+----
+(empty)
+RÄcksMotörHeadRÄcks
+WorldHelloWorld
+
+query
+select CONCAT_WS('@','1', '2', '3', '4', '5', '6', '7', '8', '9')
+----
+1@2@3@4@5@6@7@8@9
+
+query
+select CONCAT_WS(b, '[', ']') FROM strings ORDER BY a
+----
+[World]
+NULL
+[RÄcks]
+
+# filters
+query rowsort
+select CONCAT_WS(',', a, 'SUFFIX') FROM strings WHERE a != 'Hello'
+----
+HuLlD,SUFFIX
+MotörHead,SUFFIX
+
+# concat WS needs at least two parameters
+statement error
+select CONCAT_WS()
+
+statement error
+select CONCAT_WS(',')
+
+# one entry: just returns the entry
+query
+select CONCAT_WS(',', 'hello')
+----
+hello
+
+# NULL in separator results in null
+query
+select CONCAT_WS(NULL, 'hello')
+----
+NULL
+
+# NULL in data results in empty string
+query
+select CONCAT_WS(',', NULL)
+----
+(empty)
+
+# NULL separator returns in entire column being NULL
+query rowsort
+select CONCAT_WS(NULL, b, 'SUFFIX') FROM strings
+----
+NULL
+NULL
+NULL
+
+# NULL in separator is just ignored
+query rowsort
+select CONCAT_WS(',', NULL, 'SUFFIX') FROM strings
+----
+SUFFIX
+SUFFIX
+SUFFIX
+
+# empty strings still get split up by the separator
+query
+select CONCAT_WS(',', '', '')
+----
+,
+
+query
+select CONCAT_WS(',', '', '', '')
+----
+,,
+
+# but NULLs do not
+query
+select CONCAT_WS(',', NULL, NULL)
+----
+(empty)
+
+query
+select CONCAT_WS(',', NULL, NULL, NULL)
+----
+(empty)
+
+query
+select CONCAT_WS(',', NULL, NULL, 'hello')
+----
+hello
+
+# now test for non-constant separators
+query
+select CONCAT_WS(a, '', NULL, '') FROM strings ORDER BY a
+----
+Hello
+HuLlD
+MotörHead
+
+query
+select CONCAT_WS(a, NULL, '', '') FROM strings ORDER BY a;
+----
+Hello
+HuLlD
+MotörHead
+
+# now non-constant separator with a mix of constant and non-constant strings to concatenate
+query
+select CONCAT_WS(a, NULL, b, '') FROM strings ORDER BY a
+----
+WorldHello
+(empty)
+RÄcksMotörHead
+
+# list 
+
+query
+select CONCAT_WS(',', ['a', 'b', 'c'])
+----
+a,b,c
+
+# list argument with scalar
+
+query
+select CONCAT_WS(',', ['a', 'b'], 'c')
+----
+a,b,c
+
+# scalar with list argument
+
+query
+select CONCAT_WS(',', 'a', ['b', 'c'])
+----
+a,b,c
+
+# multiple list arguments
+
+query
+select CONCAT_WS(',', ['a', 'b'], ['c', 'd'])
+----
+a,b,c,d
+
+# NULL list elements
+
+query
+select CONCAT_WS(',', ['a', NULL, 'b'])
+----
+a,b
+
+# empty list
+
+query
+select CONCAT_WS(',', [])
+----
+(empty)
+
+# empty string in list
+
+query
+select CONCAT_WS(',', ['a', ''])
+----
+a,
+
+# non-VARCHAR list
+
+query
+select CONCAT_WS(',', [1, 2, 3])
+----
+1,2,3
+
+# mixed list and scalar types
+
+query
+select CONCAT_WS(',', ['a', 'b'], 5)
+----
+a,b,5
+
+# nested lists are not supported
+
+statement error
+select CONCAT_WS(',', [['a', 'b'], ['c']])
+
+query
+select CONCAT_WS(',', NULL::VARCHAR[], 'a')
+----
+a
+
+query
+select CONCAT_WS(NULL, ['a', 'b'])
+----
+NULL
+
+query
+select CONCAT_WS(',', [NULL, NULL])
+----
+(empty)
+
+query
+select CONCAT_WS(',', [], 'a', ['b','c'])
+----
+a,b,c
+
+statement ok
+CREATE TABLE lists(sep VARCHAR, l VARCHAR[]);
+
+statement ok
+INSERT INTO lists VALUES (',', ['a','b']), (';', ['x']), ('-', []), (',', NULL), (',', ['p','q','r']);
+
+query
+SELECT CONCAT_WS(sep, l) FROM lists ORDER BY rowid
+----
+a,b
+x
+(empty)
+(empty)
+p,q,r
+
+query
+select CONCAT_WS(',', NULL::VARCHAR[], ['c', 'd'])
+----
+c,d

@@ -1,0 +1,11 @@
+show-column-names false
+
+control substitution on
+
+# description: Test enum converted type
+
+query rowsort
+select * from '${TEST_RESOURCES}/duckdb/data/parquet-testing/enum.parquet';
+----
+\\x31	\\x30	\\x7431	test_span	1612550512340953	500000	{"(service_name,STRING,test_service,f,0,0,\\"\\\\\\\\x\\")","(http_method,STRING,POST,f,0,0,\\"\\\\\\\\x\\")","(method,STRING,callbacks.flannel,f,0,0,\\"\\\\\\\\x\\")","(boolean,BOOL,\\"\\",t,0,0,\\"\\\\\\\\x\\")","(int,INT64,\\"\\",f,1000,1001.2,\\"\\\\\\\\x\\")","(float,FLOAT64,\\"\\",f,1000,1001.2,\\"\\\\\\\\x\\")","(binary,BINARY,ignored,f,0,0,\\"\\\\\\\\x62696e61727954616756616c7565\\")","(type,STRING,msg_type,f,0,0,\\"\\\\\\\\x\\")"}
+\\x32	\\x31	\\x7431	test_span	1612550512340954	500001	{"(service_name,STRING,test_service,f,0,0,\\"\\\\\\\\x\\")","(http_method,STRING,POST,f,0,0,\\"\\\\\\\\x\\")","(method,STRING,callbacks.flannel,f,0,0,\\"\\\\\\\\x\\")","(boolean,BOOL,\\"\\",t,0,0,\\"\\\\\\\\x\\")","(int,INT64,\\"\\",f,1000,1001.2,\\"\\\\\\\\x\\")","(float,FLOAT64,\\"\\",f,1000,1001.2,\\"\\\\\\\\x\\")","(binary,BINARY,ignored,f,0,0,\\"\\\\\\\\x62696e61727954616756616c7565\\")","(type,STRING,msg_type,f,0,0,\\"\\\\\\\\x\\")"}

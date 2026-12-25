@@ -19,12 +19,30 @@ SERENED_BIN = os.environ.get(
 )
 FAULT_INJECTION = os.environ.get("SDB_FAULT_INJECTION", "1") != "0"
 
+SHELL_AGENT_MARKERS = (
+    "AI_AGENT",
+    "AGENT",
+    "CLAUDECODE",
+    "CODEX_CI",
+    "CODEX_SANDBOX",
+    "CODEX_THREAD_ID",
+    "CURSOR_AGENT",
+    "GEMINI_CLI",
+    "COPILOT_AGENT",
+    "COPILOT_CLI",
+    "COPILOT_AGENT_SESSION_ID",
+    "SDB_AGENT_MODE",
+)
+for name in SHELL_AGENT_MARKERS:
+    os.environ.pop(name, None)
 
-def _own_server(tmp_dir: Path):
+
+def _own_server(tmp_dir: Path, extra_args=()):
     if not (Path(SERENED_BIN).is_file() and os.access(SERENED_BIN, os.X_OK)):
         pytest.skip(f"serened binary not found or not executable: {SERENED_BIN}")
     server = Serened(SERENED_BIN, datadir_root=str(tmp_dir),
-                     log_path=str(tmp_dir / "serened.log"))
+                     log_path=str(tmp_dir / "serened.log"),
+                     extra_args=extra_args)
     try:
         server.start()
         with pytest.MonkeyPatch.context() as env:
@@ -38,6 +56,11 @@ def _own_server(tmp_dir: Path):
 @pytest.fixture()
 def own_server(tmp_path):
     yield from _own_server(tmp_path)
+
+
+@pytest.fixture()
+def own_server_two_io_threads(tmp_path):
+    yield from _own_server(tmp_path, ["--io_threads=2"])
 
 
 @pytest.fixture(scope="module")

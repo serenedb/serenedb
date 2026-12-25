@@ -1,0 +1,11 @@
+show-column-names false
+
+# description: Issue #4827: Parsed statement differs from original result
+
+query
+SELECT 1 WHERE (1 IS DISTINCT FROM 1) > ANY(SELECT 2);
+----
+
+query
+SELECT 1 WHERE (1 IS DISTINCT FROM 1) IS NULL;
+----

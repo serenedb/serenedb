@@ -18,6 +18,8 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <memory>
+
 #include "iresearch/search/docs/family.hpp"
 #include "iresearch/search/docs/plan.hpp"
 #include "iresearch/search/docs/posting.hpp"
@@ -28,18 +30,17 @@
 namespace irs::docs {
 
 Root::ptr Family::MakePosting(const detail::PostingClause& posting,
-                              const SubReader&, const Context&,
+                              const SegmentView&, const Context&,
                               ScoreMergeType) {
   const auto& meta = posting.state.cookie;
   SDB_ASSERT(meta.docs_count != 0);
-  if (meta.docs_count == 1) {
-    return memory::make_managed<SinglePosting>(doc_limits::min() +
-                                               meta.doc_delta);
+  if (IsInline(meta)) {
+    return std::make_unique<InlinePosting>(meta);
   }
   const auto& own = *posting.state.reader;
-  const auto& in = *detail::DocOf(own);
-  return detail::ResolveInput(in, [&]<typename Input> -> Root::ptr {
-    auto root = memory::make_managed<Posting<Input>>();
+  const auto* const in = detail::DocOf(own);
+  return Resolve(detail::DocOf(own), [&]<typename Input> -> Root::ptr {
+    auto root = std::make_unique<Posting<Input>>();
     root->Prepare(meta, in, detail::LayoutOf(own), detail::BoundsOf(own),
                   detail::FreqOf(own));
     return root;

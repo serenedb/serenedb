@@ -1,0 +1,61 @@
+control substitution on
+
+statement ok
+CREATE TABLE rsco_calls (id INT);
+
+
+statement ok
+SET sdb_faults = 'routine_signature_clash_unchecked';
+
+
+statement ok
+CREATE FUNCTION rsco_k() RETURNS INT LANGUAGE sql AS 'SELECT 1';
+
+
+statement ok
+CREATE PROCEDURE rsco_k() LANGUAGE sql AS 'INSERT INTO rsco_calls VALUES (2)';
+
+
+statement ok
+RESET sdb_faults;
+
+
+statement ok
+SET sdb_faults = 'crash_on_packet';
+
+
+statement error connection closed
+SELECT 1;
+
+
+connection after_crash
+query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT rsco_k() AS k;
+----
+k
+1
+
+
+connection after_crash
+statement ok
+CALL rsco_k();
+
+
+connection after_crash
+query
+SELECT id FROM rsco_calls;
+----
+id
+2
+
+
+connection after_crash
+statement ok
+CREATE FUNCTION rsco_fresh() RETURNS INT LANGUAGE sql AS 'SELECT 1';
+
+
+connection after_crash
+statement error
+CREATE PROCEDURE rsco_fresh() LANGUAGE sql AS 'SELECT 1';
+----
+db error: ERROR: function rsco_fresh() already exists in schema "public"

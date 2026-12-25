@@ -89,6 +89,377 @@ db error: ERROR: Failed to commit: Could not commit DROP of "cids_s3" because a 
 
 
 statement ok
+CREATE SCHEMA cids_s4;
+
+
+connection a
+statement ok
+BEGIN;
+
+
+connection a
+statement ok
+CREATE TABLE cids_s4.t (x INT);
+
+
+connection b
+statement ok
+DROP SCHEMA cids_s4 CASCADE;
+
+
+connection a
+statement ok
+DROP TABLE cids_s4.t;
+
+
+connection a
+statement error
+COMMIT;
+----
+db error: ERROR: Failed to commit: Could not commit creation of dependency, subject "cids_s4" has been deleted
+
+
+statement ok
+CREATE SCHEMA cids_s5;
+
+
+connection a
+statement ok
+BEGIN;
+
+
+connection a
+statement ok
+CREATE TABLE cids_s5.t (x INT);
+
+
+connection a
+statement ok
+ALTER TABLE cids_s5.t RENAME TO u;
+
+
+connection b
+statement ok
+DROP SCHEMA cids_s5 CASCADE;
+
+
+connection a
+statement error
+COMMIT;
+----
+db error: ERROR: Failed to commit: Could not commit creation of dependency, subject "cids_s5" has been deleted
+
+
+statement ok
+CREATE TABLE cids_t (x INT);
+
+
+statement ok
+CREATE TABLE cids_audit (x INT);
+
+
+connection a
+statement ok
+BEGIN;
+
+
+connection a
+statement ok
+CREATE TRIGGER cids_trg AFTER INSERT ON cids_t FOR EACH ROW INSERT INTO cids_audit VALUES (NEW.x);
+
+
+connection b
+statement ok
+DROP TABLE cids_t;
+
+
+connection a
+statement ok
+DROP TRIGGER cids_trg ON cids_t;
+
+
+connection a
+statement error
+COMMIT;
+----
+db error: ERROR: Failed to commit: Could not commit creation of dependency, subject "cids_t" has been deleted
+
+
+statement ok
+CREATE SCHEMA cids_s8;
+
+
+connection a
+statement ok
+BEGIN;
+
+
+connection a
+statement ok
+CREATE TABLE cids_s8.t (x INT);
+
+
+connection b
+statement ok
+DROP SCHEMA cids_s8 CASCADE;
+
+
+connection c
+statement ok
+BEGIN;
+
+
+connection c
+statement ok
+CREATE SCHEMA cids_s8;
+
+
+connection a
+statement ok
+DROP TABLE cids_s8.t;
+
+
+connection a
+statement error
+COMMIT;
+----
+db error: ERROR: Failed to commit: Could not commit creation of dependency, subject "cids_s8" has been deleted
+
+
+connection c
+statement ok
+ROLLBACK;
+
+
+statement ok
+CREATE SCHEMA cids_s6;
+
+
+statement ok
+CREATE TABLE cids_s6.t (x INT);
+
+
+connection a
+statement ok
+BEGIN;
+
+
+connection a
+statement ok
+CREATE TABLE cids_other (x INT);
+
+
+connection b
+statement ok
+ALTER SCHEMA cids_s6 RENAME TO cids_s7;
+
+
+connection a
+statement ok
+DROP TABLE cids_s6.t;
+
+
+connection a
+statement ok
+COMMIT;
+
+
+statement ok
+CREATE TABLE cids_dep_t (x INT);
+
+
+connection a
+statement ok
+BEGIN;
+
+
+connection a
+statement ok
+CREATE VIEW cids_dep_v AS SELECT x FROM cids_dep_t;
+
+
+connection b
+statement ok
+DROP TABLE cids_dep_t;
+
+
+connection c
+statement ok
+BEGIN;
+
+
+connection c
+statement ok
+CREATE TABLE cids_dep_t (y INT);
+
+
+connection a
+statement error
+COMMIT;
+----
+db error: ERROR: Failed to commit: Could not commit creation of dependency, subject "cids_dep_t" has been deleted
+
+
+connection c
+statement ok
+ROLLBACK;
+
+
+statement ok
+CREATE TABLE cids_key_p (id INT PRIMARY KEY);
+
+
+connection a
+statement ok
+BEGIN;
+
+
+connection a
+statement ok
+CREATE TABLE cids_key_c (pid INT REFERENCES cids_key_p (id));
+
+
+connection b
+statement ok
+ALTER TABLE cids_key_p DROP CONSTRAINT cids_key_p_pkey;
+
+
+connection c
+statement ok
+BEGIN;
+
+
+connection c
+statement ok
+ALTER TABLE cids_key_p ADD COLUMN w INT;
+
+
+connection a
+statement error
+COMMIT;
+----
+db error: ERROR: Failed to commit: Could not commit creation of dependency, constraint "cids_key_p_pkey" of "cids_key_p" was changed by another transaction
+
+
+connection c
+statement ok
+ROLLBACK;
+
+
+statement ok
+CREATE TABLE cids_ren_t (x INT);
+
+
+connection a
+statement ok
+BEGIN;
+
+
+connection a
+statement ok
+CREATE VIEW cids_ren_v AS SELECT x FROM cids_ren_t;
+
+
+connection b
+statement ok
+ALTER TABLE cids_ren_t RENAME TO cids_ren_u;
+
+
+connection c
+statement ok
+BEGIN;
+
+
+connection c
+statement ok
+ALTER TABLE cids_ren_u ADD COLUMN w INT;
+
+
+connection a
+statement error
+COMMIT;
+----
+db error: ERROR: Failed to commit: Could not commit creation of dependency, a subject was renamed to "cids_ren_u" by another transaction
+
+
+connection c
+statement ok
+ROLLBACK;
+
+
+statement ok
+CREATE TABLE cids_own_audit (x INT);
+
+
+statement ok
+CREATE TABLE cids_own_t (x INT);
+
+
+statement ok
+CREATE SCHEMA cids_own_s;
+
+
+statement ok
+CREATE TABLE cids_own_s.t (x INT);
+
+
+statement ok
+CREATE TABLE cids_own_r (x INT);
+
+
+statement ok
+BEGIN;
+
+
+statement ok
+CREATE TRIGGER cids_own_trg AFTER INSERT ON cids_own_t FOR EACH ROW INSERT INTO cids_own_audit VALUES (NEW.x);
+
+
+statement ok
+DROP TABLE cids_own_t;
+
+
+statement ok
+COMMIT;
+
+
+statement ok
+BEGIN;
+
+
+statement ok
+CREATE TRIGGER cids_own_trg AFTER INSERT ON cids_own_s.t FOR EACH ROW INSERT INTO cids_own_audit VALUES (NEW.x);
+
+
+statement ok
+DROP SCHEMA cids_own_s CASCADE;
+
+
+statement ok
+COMMIT;
+
+
+statement ok
+BEGIN;
+
+
+statement ok
+CREATE TRIGGER cids_own_trg AFTER INSERT ON cids_own_r FOR EACH ROW INSERT INTO cids_own_audit VALUES (NEW.x);
+
+
+statement ok
+DROP TABLE cids_own_r;
+
+
+statement ok
+CREATE TABLE cids_own_r (y INT);
+
+
+statement ok
+COMMIT;
+
+
+statement ok
 SET sdb_faults = 'shutdown_on_packet';
 
 
@@ -102,6 +473,7 @@ SELECT nspname FROM pg_namespace WHERE nspname LIKE 'cids_%' ORDER BY nspname;
 ----
 nspname
 cids_s3
+cids_s7
 
 
 connection after_restart

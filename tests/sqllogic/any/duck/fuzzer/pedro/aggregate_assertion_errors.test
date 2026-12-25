@@ -1,0 +1,31 @@
+show-column-names false
+
+# description: Various aggregate assertion errors
+
+query
+SELECT reservoir_quantile(1, 1 ORDER BY 1);
+----
+1
+
+statement ok
+CREATE TABLE t1 (c0 INT);
+
+query
+SELECT entropy(1 ORDER BY 1) FROM t1;
+----
+0
+
+query
+SELECT approx_count_distinct(1 ORDER BY 1) FROM t1;
+----
+0
+
+query
+SELECT count(c0 ORDER BY 0) FROM (SELECT 2 EXCEPT SELECT 2) c0;
+----
+0
+
+query
+SELECT mode((c0, 0)) FROM (SELECT 1 c0), (SELECT 2);
+----
+(1,0)

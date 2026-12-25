@@ -1,0 +1,110 @@
+# Creating an Elasticsearch index needs CREATE on schema es, not USAGE: a text
+# field's dictionary is found whatever the creating role may look up.
+
+statement ok
+DROP ROLE IF EXISTS eswu_creator;
+
+
+statement ok
+DROP ROLE IF EXISTS eswu_caller;
+
+
+statement ok
+CREATE ROLE eswu_creator;
+
+
+statement ok
+CREATE ROLE eswu_caller;
+
+
+query
+SELECT acknowledged FROM es_create_index('eswu_seed', '{"mappings":{"properties":{"title":{"type":"text"}}}}');
+----
+acknowledged
+t
+
+
+statement ok
+GRANT CREATE ON SCHEMA es TO eswu_creator;
+
+
+statement ok
+SET ROLE eswu_creator;
+
+
+query
+SELECT acknowledged FROM es_create_index('eswu_docs', '{"mappings":{"properties":{"title":{"type":"text"}}}}');
+----
+acknowledged
+t
+
+
+statement ok
+RESET ROLE;
+
+
+statement ok
+CREATE FUNCTION eswu_create() RETURNS TABLE (acknowledged boolean) LANGUAGE sql SECURITY DEFINER
+AS $$ SELECT * FROM es_create_index('eswu_more', '{"mappings":{"properties":{"title":{"type":"text"}}}}') $$;
+
+
+statement ok
+GRANT EXECUTE ON FUNCTION eswu_create() TO eswu_caller;
+
+
+statement ok
+SET ROLE eswu_caller;
+
+
+query
+SELECT acknowledged FROM eswu_create();
+----
+acknowledged
+t
+
+
+statement ok
+RESET ROLE;
+
+
+statement count 1
+INSERT INTO es.eswu_docs SELECT * FROM es_doc('eswu_docs', '1', '{"title":"Hello World"}');
+
+
+statement count 1
+INSERT INTO es.eswu_more SELECT * FROM es_doc('eswu_more', '1', '{"title":"Hello Again"}');
+
+
+statement ok
+CALL es_refresh('eswu_docs');
+
+
+statement ok
+CALL es_refresh('eswu_more');
+
+
+query
+SELECT
+  (SELECT count(*) FROM es."eswu_docs$text"
+   WHERE "title" @@ ts_tokenize('HELLO')) AS docs,
+  (SELECT count(*) FROM es."eswu_more$text"
+   WHERE "title" @@ ts_tokenize('HELLO')) AS more;
+----
+docs	more
+1	1
+
+
+statement ok
+DROP FUNCTION eswu_create();
+
+
+statement ok
+DROP SCHEMA es CASCADE;
+
+
+statement ok
+DROP ROLE eswu_creator;
+
+
+statement ok
+DROP ROLE eswu_caller;

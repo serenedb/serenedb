@@ -1,0 +1,93 @@
+control substitution on
+
+# description: test iceberg extension
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+# Before we load the extension, this will fail
+statement error
+SELECT * FROM ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/iceberg/lineitem_iceberg');
+
+# Define the iceberg table
+
+statement ok
+CREATE DATABASE my_datalake;
+
+statement ok
+create schema my_datalake.default;
+
+statement ok
+create view my_datalake.default.pyspark_iceberg_table_v1 as select * from ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/generated/iceberg/spark-local/default/pyspark_iceberg_table_v1', allow_moved_paths=true);
+
+query
+SELECT typeof(l_orderkey_bool) FROM my_datalake.default.pyspark_iceberg_table_v1 LIMIT 1;
+----
+typeof
+BOOLEAN
+
+query
+SELECT typeof(l_partkey_int) FROM my_datalake.default.pyspark_iceberg_table_v1 LIMIT 1;
+----
+typeof
+INTEGER
+
+query
+SELECT typeof(l_suppkey_long) FROM my_datalake.default.pyspark_iceberg_table_v1 LIMIT 1;
+----
+typeof
+BIGINT
+
+query
+SELECT typeof(l_extendedprice_float) FROM my_datalake.default.pyspark_iceberg_table_v1 LIMIT 1;
+----
+typeof
+FLOAT
+
+query
+SELECT typeof(l_extendedprice_double) FROM my_datalake.default.pyspark_iceberg_table_v1 LIMIT 1;
+----
+typeof
+DOUBLE
+
+query
+SELECT typeof(l_extendedprice_dec9_2) FROM my_datalake.default.pyspark_iceberg_table_v1 LIMIT 1;
+----
+typeof
+DECIMAL(9,2)
+
+query
+SELECT typeof(l_shipdate_date) FROM my_datalake.default.pyspark_iceberg_table_v1 LIMIT 1;
+----
+typeof
+DATE
+
+# query I
+# SELECT typeof(l_partkey_time) FROM my_datalake.default.pyspark_iceberg_table_v1 LIMIT 1;
+# ----
+# INTEGER
+
+query
+SELECT typeof(l_commitdate_timestamp) FROM my_datalake.default.pyspark_iceberg_table_v1 LIMIT 1;
+----
+typeof
+TIMESTAMP
+
+query
+SELECT typeof(l_commitdate_timestamp_tz) FROM my_datalake.default.pyspark_iceberg_table_v1 LIMIT 1;
+----
+typeof
+TIMESTAMP WITH TIME ZONE
+
+query
+SELECT typeof(l_comment_string) FROM my_datalake.default.pyspark_iceberg_table_v1 LIMIT 1;
+----
+typeof
+VARCHAR
+
+query
+SELECT typeof(l_comment_blob) FROM my_datalake.default.pyspark_iceberg_table_v1 LIMIT 1;
+----
+typeof
+BLOB

@@ -1,0 +1,32 @@
+show-column-names false
+
+# description: Integer null update checkpoint
+
+statement ok
+CREATE TABLE t(i int, j int);
+
+# Insert >= 1024 NULLs
+statement ok
+INSERT INTO t SELECT ii, NULL FROM range(1024) tbl(ii);
+
+query
+select COUNT(j), MIN(j), MAX(j) from t;
+----
+0	NULL	NULL
+
+# checkpoint to trigger the issue
+statement ok
+CHECKPOINT;
+
+query
+select COUNT(j), MIN(j), MAX(j) from t;
+----
+0	NULL	NULL
+
+statement ok
+UPDATE t SET j = 1;
+
+query
+select COUNT(j), MIN(j), MAX(j) from t;
+----
+1024	1	1

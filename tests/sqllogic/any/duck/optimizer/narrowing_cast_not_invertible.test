@@ -1,0 +1,45 @@
+show-column-names false
+
+# description: A narrowing cast must not be peeled off a comparison during pushdown
+
+statement ok
+CREATE TABLE t(a INTEGER);
+
+statement ok
+INSERT INTO t VALUES (51),(127),(128),(200),(300),(-200);
+
+# UTINYINT reaches 255, so 128 and 200 survive but 300 and -200 do not
+
+query
+SELECT list(a ORDER BY a) FROM t WHERE TRY_CAST(a AS UTINYINT) > 50;
+----
+{51,127,128,200}
+
+# SMALLINT holds every value here, so nothing is filtered by the cast
+
+query
+SELECT list(a ORDER BY a) FROM t WHERE TRY_CAST(a AS SMALLINT) > 50;
+----
+{51,127,128,200,300}
+
+# the IN rewrite goes through the same invertibility check
+
+query
+SELECT list(a ORDER BY a) FROM t WHERE TRY_CAST(a AS TINYINT) IN (51, 127, 128);
+----
+{51,127}
+
+# the optimized and unoptimized answers must agree
+
+statement ok
+PRAGMA disable_optimizer;
+
+query
+SELECT list(a ORDER BY a) FROM t WHERE TRY_CAST(a AS TINYINT) > 50;
+----
+{51,127}
+
+query
+SELECT list(a ORDER BY a) FROM t WHERE TRY_CAST(a AS UTINYINT) > 50;
+----
+{51,127,128,200}

@@ -15,26 +15,15 @@ import report  # noqa: E402
     ("server/auth/auth.cpp", ("server", "server", "server/auth", "")),
     ("server/serened_static_extension_loader.c", ("server", "server", "server", "")),
     ("iresearch/search/top/top_scorer.cpp", ("iresearch", "iresearch", "iresearch/search", "top")),
-    ("third_party/duckdb/src/common/types/vector.cpp", ("duckdb", "duckdb", "duckdb/common", "types")),
-    ("third_party/duckdb/src/include/duckdb/common/types/vector.hpp",
-     ("duckdb", "duckdb", "duckdb/common", "types")),
-    ("third_party/duckdb/src/include/duckdb/common/helper.hpp", ("duckdb", "duckdb", "duckdb/common", "")),
-    ("third_party/duckdb/src/include/duckdb.h", ("duckdb", "duckdb", "duckdb/main", "")),
-    ("third_party/duckdb/tools/shell/shell.cpp", ("duckdb", "duckdb", "duckdb/tools", "shell")),
-    ("third_party/duckdb/extension/parquet/include/writer/primitive_column_writer.hpp",
-     ("duckdb", "duckdb/extension/parquet", "duckdb/extension/parquet", "writer")),
-    ("third_party/duckdb/extension/parquet/parquet_reader.cpp",
-     ("duckdb", "duckdb/extension/parquet", "duckdb/extension/parquet", "")),
-    ("third_party/duckdb_iceberg/src/include/rest_catalog/objects/table.hpp",
-     ("duckdb", "duckdb_iceberg", "duckdb_iceberg", "rest_catalog")),
-    ("third_party/duckdb_clickhouse/src/clickhouse_connection.cpp",
-     ("duckdb", "duckdb_clickhouse", "duckdb_clickhouse", "")),
-    ("third_party/database-connector/src/connector.cpp",
-     ("duckdb", "database-connector", "database-connector", "")),
+    ("iresearch/common/types/vector.cpp", ("iresearch", "iresearch", "iresearch/common", "types")),
+    ("iresearch/common/helper.hpp", ("iresearch", "iresearch", "iresearch/common", "")),
+    ("iresearch/duckdb.h", ("iresearch", "iresearch", "iresearch", "")),
+    ("iresearch/parquet/writer/primitive_column_writer.hpp",
+     ("iresearch", "iresearch", "iresearch/parquet", "writer")),
     ("third_party/re2/re2/re2.cc", ("re2", "re2", "re2", "re2")),
     ("third_party/croaring/src/roaring.c", ("other", "croaring", "croaring", "")),
-    ("third_party/duckdb/third_party/fmt/format.cc", None),
-    ("third_party/duckdb_spatial/src/third_party/shapelib/shpopen.cpp", None),
+    ("third_party/croaring/include/roaring/roaring.h", ("other", "croaring", "croaring", "roaring")),
+    ("third_party/re2/third_party/fmt/format.cc", None),
     ("generated/otel/schema_sql.h", None),
 ])
 def test_components_follow_each_projects_layout(path, where):
@@ -49,25 +38,24 @@ def record(path, hit, found):
 def test_the_report_counts_the_projects_built_with_coverage_without_what_they_vendor():
     text = "".join([
         record("server/connector/scan/scan.cpp", 3, 4),
-        record("third_party/duckdb/src/common/types/vector.cpp", 1, 2),
-        record("third_party/duckdb/src/include/duckdb/common/types/vector.hpp", 2, 2),
-        record("third_party/duckdb/third_party/fmt/format.cc", 0, 9),
+        record("iresearch/common/types/vector.cpp", 1, 2),
+        record("iresearch/common/types/vector.hpp", 2, 2),
+        record("third_party/re2/third_party/fmt/format.cc", 0, 9),
         record("third_party/curl/include/curl/curl.h", 0, 5),
         record("third_party/re2/re2/re2.cc", 5, 10),
     ])
     written = []
     components = nightly.collect(text, written.append)
-    assert sorted(components) == ["duckdb/common", "re2", "server/connector"]
-    common = components["duckdb/common"]
-    assert common["category"] == "duckdb"
+    assert sorted(components) == ["iresearch/common", "re2", "server/connector"]
+    common = components["iresearch/common"]
+    assert common["category"] == "iresearch"
     assert common["lines"] == [3, 4]
     assert common["subdirs"]["types"]["lines"] == [3, 4]
     assert common["functions"] == [2, 4]
     assert common["branches"] == [2, 4]
     files = [line[3:].strip() for line in written if line.startswith("SF:")]
-    assert files == ["server/connector/scan/scan.cpp", "third_party/duckdb/src/common/types/vector.cpp",
-                     "third_party/duckdb/src/include/duckdb/common/types/vector.hpp",
-                     "third_party/re2/re2/re2.cc"]
+    assert files == ["server/connector/scan/scan.cpp", "iresearch/common/types/vector.cpp",
+                     "iresearch/common/types/vector.hpp", "third_party/re2/re2/re2.cc"]
     assert written.count("end_of_record\n") == 4
 
 
@@ -84,17 +72,17 @@ def test_a_large_component_lists_its_large_subdirectories_and_the_rest_together(
     big = nightly.SPLIT_LINES
     part = nightly.SUBDIR_LINES
     components = {
-        "duckdb/common": {"category": "duckdb", **counts(big - 100, big), "subdirs": {
+        "iresearch/common": {"category": "iresearch", **counts(big - 100, big), "subdirs": {
             "types": counts(part - 50, part), "adbc": counts(0, big - part - 10), "enums": counts(5, 9),
             "": counts(1, 1)}},
-        "duckdb/storage": {"category": "duckdb", **counts(big - 1, big), "subdirs": {
+        "iresearch/storage": {"category": "iresearch", **counts(big - 1, big), "subdirs": {
             "": counts(big - 1, big)}},
         "re2": {"category": "re2", **counts(5, 10), "subdirs": {"re2": counts(5, 10)}},
     }
     keys = [key for key, _, _, _ in nightly.rows(meta(components))]
-    assert keys == ["*", "[duckdb]", "duckdb/common", "duckdb/common/adbc", "duckdb/common/types",
-                    "duckdb/common (rest)", "duckdb/storage", "[re2]"]
-    rest = {key: c for key, _, c, _ in nightly.rows(meta(components))}["duckdb/common (rest)"]
+    assert keys == ["*", "[iresearch]", "iresearch/common", "iresearch/common/adbc", "iresearch/common/types",
+                    "iresearch/common (rest)", "iresearch/storage", "[re2]"]
+    rest = {key: c for key, _, c, _ in nightly.rows(meta(components))}["iresearch/common (rest)"]
     assert rest["lines"] == [6, 10]
 
 
@@ -133,19 +121,18 @@ def test_the_last_nightly_is_the_newest_run_of_main_but_this_one():
 
 def test_show_finds_a_component_its_subdirectory_or_a_path():
     text = "".join([
-        record("third_party/duckdb/src/common/types/vector.cpp", 1, 2),
-        record("third_party/duckdb/src/include/duckdb/common/types/vector.hpp", 2, 2),
-        record("third_party/duckdb/src/storage/table/row_group.cpp", 0, 2),
+        record("iresearch/common/types/vector.cpp", 1, 2),
+        record("iresearch/common/types/vector.hpp", 2, 2),
+        record("iresearch/execution/operator/join/physical_hash_join.cpp", 0, 2),
     ])
     lines = text.splitlines(keepends=True)
-    assert sorted(nightly.gaps(lines, "duckdb/common")) == [
-        "third_party/duckdb/src/common/types/vector.cpp",
-        "third_party/duckdb/src/include/duckdb/common/types/vector.hpp"]
-    assert sorted(nightly.gaps(lines, "duckdb/common/types")) == sorted(nightly.gaps(lines, "duckdb/common"))
-    found = nightly.gaps(lines, "third_party/duckdb/src/storage")
-    assert found == {"third_party/duckdb/src/storage/table/row_group.cpp":
+    assert sorted(nightly.gaps(lines, "iresearch/common")) == [
+        "iresearch/common/types/vector.cpp", "iresearch/common/types/vector.hpp"]
+    assert sorted(nightly.gaps(lines, "iresearch/common/types")) == sorted(nightly.gaps(lines, "iresearch/common"))
+    found = nightly.gaps(lines, "iresearch/execution/operator/join")
+    assert found == {"iresearch/execution/operator/join/physical_hash_join.cpp":
                      {"lines": [0, 2], "missed": [1, 2], "branches": 0}}
-    assert nightly.gaps(lines, "third_party/duckdb/src/stor") == {}
+    assert nightly.gaps(lines, "iresearch/execution/operator/jo") == {}
 
 
 def test_the_nightly_coverage_is_part_of_the_report():

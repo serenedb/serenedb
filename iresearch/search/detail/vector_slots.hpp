@@ -23,6 +23,7 @@
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <iresearch/storage/external_file_cache/input_file_reader.hpp>
 #include <limits>
 #include <memory>
 #include <span>
@@ -31,12 +32,12 @@
 #include <vector>
 
 #include "iresearch/analysis/token_attributes.hpp"
-#include "iresearch/formats/column/col_reader.hpp"
 #include "iresearch/formats/ivf/ivf_reader.hpp"
 #include "iresearch/formats/ivf/quantizer.hpp"
 #include "iresearch/formats/posting_meta.hpp"
 #include "iresearch/formats/term_reader.hpp"
-#include "iresearch/index/index_reader.hpp"
+#include "iresearch/index/segment_reader.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/column_collector.hpp"
 #include "iresearch/search/detail/resolve.hpp"
 #include "iresearch/search/detail/scored_context.hpp"
@@ -47,56 +48,71 @@
 #include "iresearch/search/scorers/score_args.hpp"
 #include "iresearch/search/scorers/score_function.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
-#include "iresearch/store/data_input.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/attribute_provider.hpp"
 #include "iresearch/utils/bit_utils.hpp"
 #include "iresearch/utils/containers/fixed.hpp"
 #include "iresearch/utils/empty.hpp"
-#include "iresearch/utils/file_utils_ext.hpp"
-#include "iresearch/utils/memory.hpp"
-#include "iresearch/utils/misc.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs::detail {
 
 class VectorBlockReader {
  public:
-  VectorBlockReader(IndexInput::ptr&& in,
+  VectorBlockReader(const duckdb::InputFile& file,
                     const PayloadBlockSetting& setting) noexcept
-    : _in{std::move(in)},
+    : _in{file},
       _record_size{setting.record_size},
       _alignment{setting.alignment} {
-    SDB_ASSERT(_in);
     SDB_ASSERT(std::has_single_bit(_alignment));
     SDB_ASSERT(_alignment <= __STDCPP_DEFAULT_NEW_ALIGNMENT__);
   }
 
   void Reset(uint64_t base_offset) noexcept { _base = base_offset; }
 
-  std::span<const byte_type> Read(size_t index, size_t count) {
+  void ReadAheadUntil(uint64_t records) {
+    _in.ReadAheadUntil(_base + records * _record_size);
+  }
+
+  std::span<const byte_type> Read(size_t index, size_t count, size_t group) {
     const uint64_t offset = _base + static_cast<uint64_t>(index) * _record_size;
-    const size_t bytes = count * size_t{_record_size};
-    if (const byte_type* p = _in->ReadVolatile(offset, bytes)) {
-      SDB_ASSERT(reinterpret_cast<uintptr_t>(p) % _alignment == 0);
-      return {p, bytes};
+    size_t bytes = count * size_t{_record_size};
+    _in.Seek(offset);
+    const auto* view = _in.Peek(bytes);
+    if (!view) {
+      bytes = std::min(count, group) * size_t{_record_size};
+      view = _in.Peek(bytes);
+      if (view) {
+        bytes = _in.Available() / bytes * bytes;
+      } else {
+        _pin = _in.Pin(offset, bytes);
+        view = _pin.Ptr();
+      }
     }
-    _buf.resize(bytes);
-    _in->ReadData(offset, _buf.data(), bytes);
-    return _buf;
+    SDB_ASSERT(reinterpret_cast<uintptr_t>(view) % _alignment == 0);
+    return {view, bytes};
+  }
+
+  uint32_t Records(std::span<const byte_type> block) const noexcept {
+    return static_cast<uint32_t>(block.size() / _record_size);
   }
 
  private:
-  IndexInput::ptr _in;
-  std::vector<byte_type> _buf;
+  duckdb::InputFileReader _in;
+  duckdb::FilePin _pin;
   uint64_t _base = 0;
   uint32_t _record_size;
   uint32_t _alignment;
 };
 
+inline bool MayHaveNullRows(const ColumnReader& column) {
+  return (column.HasValidity() || column.InMemory()) &&
+         column.MergedStatistics().CanHaveNull();
+}
+
 struct RawRecipe {
   const ColumnReader* column = nullptr;
-  const ColReader* reader = nullptr;
+  const SegmentReader* reader = nullptr;
   std::span<const float> query;
   uint32_t d = 0;
   VectorMetric metric = VectorMetric::L2Sqr;
@@ -106,7 +122,7 @@ struct RawRecipe {
 class RawVectorReader {
  public:
   RawVectorReader(const ColumnReader& vector_column,
-                  const ColReader& col_reader, uint32_t d)
+                  const SegmentReader& col_reader, uint32_t d)
     : _read_ctx{col_reader, true},
       _vreader{vector_column, _read_ctx},
       _column{&vector_column},
@@ -142,7 +158,7 @@ class RawVectorReader {
         size_t got = 0;
         const auto* base = ReadSome(docs[i], run, got);
         SDB_ASSERT(got != 0 && got <= run);
-        const size_t stride = static_cast<size_t>(_d) * sizeof(float);
+        const size_t stride = _d * sizeof(float);
         constexpr size_t kAhead = 2;
         for (size_t k = 0; k < got; ++k) {
           if (k + kAhead < got) {
@@ -169,26 +185,27 @@ class RawVectorReader {
   }
 
   template<int Locality = 3>
-  const byte_type* PrefetchRow(doc_id_t doc) noexcept {
+  const byte_type* PrefetchRow(uint32_t doc) noexcept {
     if (_in_memory) {
       return nullptr;
     }
     const auto* child = _column->Child();
-    const uint64_t elem = (static_cast<uint64_t>(doc) - doc_limits::min()) * _d;
+    const uint64_t elem = doc * _d;
     const auto w = child->Locate(elem, _win);
     const auto& blocks = child->DataBlocks();
     if (w.block >= blocks.size()) {
       return nullptr;
     }
     const auto& m = blocks[w.block];
-    const uint64_t span = static_cast<uint64_t>(_d) * sizeof(float);
+    const uint64_t span = _d * sizeof(float);
+    SDB_ASSERT(elem >= w.begin && elem < w.end);
     if (m.codec->type != duckdb::CompressionType::COMPRESSION_UNCOMPRESSED ||
-        elem < w.begin || elem + _d > w.end) {
+        elem + _d > w.end) {
       return nullptr;
     }
     const uint64_t off = m.file_offset + (elem - w.begin) * sizeof(float);
-    if (_read_ctx.HasIn()) {
-      file_utils::Hint(_read_ctx.In(), off, span);
+    if (const auto* file = _read_ctx.File()) {
+      file->Hint(off, span);
     }
     const auto* q = _read_ctx.TryReadStable(off, span);
     if (!q) {
@@ -201,38 +218,36 @@ class RawVectorReader {
   }
 
   void PromoteRow(const byte_type* row) const noexcept {
-    const uint64_t span = static_cast<uint64_t>(_d) * sizeof(float);
+    const uint64_t span = _d * sizeof(float);
     for (uint64_t o = 0; o < span; o += 64) {
       __builtin_prefetch(reinterpret_cast<const char*>(row) + o, 0, 3);
     }
   }
 
  private:
-  void HintRun(doc_id_t first, size_t count) noexcept {
-    if (_in_memory || !_read_ctx.HasIn()) {
+  void HintRun(uint32_t first, size_t count) noexcept {
+    const auto* file = _read_ctx.File();
+    if (_in_memory || !file) {
       return;
     }
     const auto* child = _column->Child();
-    const uint64_t elem =
-      (static_cast<uint64_t>(first) - doc_limits::min()) * _d;
+    const uint64_t elem = first * _d;
     const auto w = child->Locate(elem, _win);
     const auto& blocks = child->DataBlocks();
     if (w.block >= blocks.size()) {
       return;
     }
     const auto& m = blocks[w.block];
-    const uint64_t end =
-      std::min<uint64_t>(elem + static_cast<uint64_t>(count) * _d, w.end);
-    if (m.codec->type != duckdb::CompressionType::COMPRESSION_UNCOMPRESSED ||
-        elem < w.begin || end <= elem) {
+    SDB_ASSERT(elem >= w.begin && elem < w.end && count != 0);
+    if (m.codec->type != duckdb::CompressionType::COMPRESSION_UNCOMPRESSED) {
       return;
     }
-    file_utils::Hint(_read_ctx.In(),
-                     m.file_offset + (elem - w.begin) * sizeof(float),
-                     (end - elem) * sizeof(float));
+    const uint64_t end = std::min<uint64_t>(elem + count * _d, w.end);
+    file->Hint(m.file_offset + (elem - w.begin) * sizeof(float),
+               (end - elem) * sizeof(float));
   }
 
-  const byte_type* ReadSome(doc_id_t first, size_t count, size_t& got) {
+  const byte_type* ReadSome(uint32_t first, size_t count, size_t& got) {
     if (_in_memory) {
       got = count;
       return reinterpret_cast<const byte_type*>(
@@ -240,15 +255,14 @@ class RawVectorReader {
     }
     const auto* child = _column->Child();
     SDB_ASSERT(child);
-    const uint64_t elem =
-      (static_cast<uint64_t>(first) - doc_limits::min()) * _d;
+    const uint64_t elem = first * _d;
     _win = child->Locate(elem, _win);
     const auto window = _win;
     const auto& blocks = child->DataBlocks();
     const auto& meta = blocks[window.block];
-    if (meta.codec->type == duckdb::CompressionType::COMPRESSION_UNCOMPRESSED &&
-        elem >= window.begin && elem < window.end) {
-      const uint64_t want = elem + static_cast<uint64_t>(count) * _d;
+    SDB_ASSERT(elem >= window.begin && elem < window.end);
+    if (meta.codec->type == duckdb::CompressionType::COMPRESSION_UNCOMPRESSED) {
+      const uint64_t want = elem + count * _d;
       uint64_t end = window.end;
       for (auto w = window; end < want;) {
         const auto next = child->Locate(end, w);
@@ -266,7 +280,7 @@ class RawVectorReader {
         w = next;
         _win = next;
       }
-      const auto fit = static_cast<size_t>((end - elem) / _d);
+      const size_t fit = (end - elem) / _d;
       if (fit != 0) {
         got = std::min(count, fit);
         const size_t bytes = got * _d * sizeof(float);
@@ -297,7 +311,7 @@ class RawVectorReader {
   std::vector<byte_type> _buf;
   VectorDistanceFn _dist = nullptr;
   std::vector<float> _query;
-  uint32_t _d;
+  uint64_t _d;
   bool _in_memory;
 };
 
@@ -325,7 +339,7 @@ class VectorCluster {
  public:
   static constexpr uint32_t kRun = doc_limits::kBlockSize;
 
-  VectorCluster(const PostingMeta& meta, const IndexInput& doc_in,
+  VectorCluster(const PostingMeta& meta, const duckdb::InputFile* doc_in,
                 std::unique_ptr<QuantizerReader>&& quantizer,
                 VectorBlockReader&& payload, uint32_t lane)
     : _quantizer{std::move(quantizer)},
@@ -339,6 +353,7 @@ class VectorCluster {
     SDB_ASSERT(_lane < std::max<uint32_t>(1, _setting.group_size));
     _end = _lane + _total;
     _records = static_cast<uint32_t>(_setting.RecordCount(_end));
+    _pay.ReadAheadUntil(_records);
     _list.Prepare(meta, doc_in, IndexFeatures::None, false);
   }
 
@@ -361,7 +376,7 @@ class VectorCluster {
         if (doc < min) {
           continue;
         }
-        const auto offset = doc - min;
+        const uint32_t offset = doc - min;
         SetBit(mask[offset / detail::kWindowBits],
                offset % detail::kWindowBits);
         window[offset] = _dist[_pos];
@@ -370,7 +385,7 @@ class VectorCluster {
         }
       }
       if (!Refill()) {
-        return doc_limits::eof();
+        return doc_limits::kEOF;
       }
     }
   }
@@ -451,7 +466,7 @@ class VectorCluster {
       const uint32_t gs = _setting.group_size;
       const uint32_t first = lane / gs * gs;
       const uint32_t records = GroupRecords(first);
-      ScoreBlock(_pay.Read(first, records), records, _cache.data(),
+      ScoreBlock(_pay.Read(first, records, gs), records, _cache.data(),
                  _cache.data() + gs);
       _cached_first = first;
       _cached_end = first + std::min<uint32_t>(records, _end - first);
@@ -476,18 +491,21 @@ class VectorCluster {
       err += take;
       len -= take;
     }
-    if (const uint32_t full = len / gs * gs; full != 0) {
-      ScoreBlock(_pay.Read(lane, full), full, out, err);
-      lane += full;
-      out += full;
-      err += full;
-      len -= full;
+    for (uint32_t full = len / gs * gs; full != 0;) {
+      const auto block = _pay.Read(lane, full, gs);
+      const uint32_t records = _pay.Records(block);
+      ScoreBlock(block, records, out, err);
+      lane += records;
+      out += records;
+      err += records;
+      len -= records;
+      full -= records;
     }
     if (len == 0) {
       return;
     }
     if (const uint32_t records = GroupRecords(lane); records == len) {
-      ScoreBlock(_pay.Read(lane, records), records, out, err);
+      ScoreBlock(_pay.Read(lane, records, gs), records, out, err);
       return;
     }
     ServeGroup(lane, len, out, err);
@@ -528,6 +546,9 @@ class VectorClusters {
   VectorClusters& operator=(VectorClusters&&) = delete;
 
   doc_id_t Next(doc_id_t doc) {
+    if (doc_limits::eof(doc)) [[unlikely]] {
+      return doc;
+    }
     const auto target = doc + 1;
     return target <= _doc ? _doc : From(target);
   }
@@ -536,9 +557,9 @@ class VectorClusters {
     return target <= _doc ? _doc : From(target);
   }
 
-  score_t Distance() const noexcept { return _window[_doc - _min]; }
+  score_t Distance() const noexcept { return _window[Offset()]; }
 
-  score_t Error() const noexcept { return _errors[_doc - _min]; }
+  score_t Error() const noexcept { return _errors[Offset()]; }
 
   void SetThreshold(score_t threshold) noexcept {
     for (auto& cluster : _clusters) {
@@ -557,14 +578,16 @@ class VectorClusters {
   Cluster& operator[](size_t i) noexcept { return _clusters[i]; }
 
  private:
+  uint32_t Offset() const noexcept { return _doc - _min; }
+
   doc_id_t From(doc_id_t target) {
     if (doc_limits::eof(target)) {
-      return _doc = doc_limits::eof();
+      return _doc = doc_limits::kEOF;
     }
     for (;;) {
       if (!_filled || target >= _min + detail::kWindowDocs) {
         if (_live == 0) {
-          return _doc = doc_limits::eof();
+          return _doc = doc_limits::kEOF;
         }
         Refill(target);
       }
@@ -573,7 +596,7 @@ class VectorClusters {
         return _doc = _min + found;
       }
       if (_live == 0 || !detail::NextWindow(_min, _next, target)) {
-        return _doc = doc_limits::eof();
+        return _doc = doc_limits::kEOF;
       }
     }
   }
@@ -582,7 +605,7 @@ class VectorClusters {
     detail::ClearScored(_mask.data(), _window);
     _min = target;
     _filled = true;
-    _next = doc_limits::eof();
+    _next = doc_limits::kEOF;
     size_t live = 0;
     for (size_t i = 0; i != _live; ++i) {
       const auto slot = _order[i];
@@ -604,8 +627,8 @@ class VectorClusters {
   containers::Fixed<uint32_t> _order;
   size_t _live;
   doc_id_t _min = 0;
-  doc_id_t _next = doc_limits::eof();
-  doc_id_t _doc = doc_limits::invalid();
+  doc_id_t _next = doc_limits::kEOF;
+  doc_id_t _doc = doc_limits::kInvalid;
   bool _filled = false;
 };
 

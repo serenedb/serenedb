@@ -22,16 +22,18 @@
 #include <benchmark/benchmark.h>
 
 #include <atomic>
-#include <duckdb.hpp>
-#include <duckdb/storage/buffer/buffer_pool.hpp>
-#include <duckdb/storage/buffer/buffer_pool_reservation.hpp>
-#include <duckdb/storage/buffer_manager.hpp>
 #include <iresearch/analysis/keyword_tokenizer.hpp>
 #include <iresearch/analysis/tokenizer.hpp>
+#include <iresearch/duckdb.hpp>
+#include <iresearch/storage/buffer/buffer_pool.hpp>
+#include <iresearch/storage/buffer/buffer_pool_reservation.hpp>
 #include <iresearch/utils/object_pool.hpp>
 #include <memory>
+#include <type_traits>
 #include <utility>
 #include <vector>
+
+#include "test_resources.hpp"
 
 namespace {
 
@@ -40,13 +42,6 @@ using irs::analysis::Tokenizer;
 constexpr size_t kBytesPerInstance = 8 << 10;
 constexpr size_t kMaxIdle = 256;
 
-duckdb::BufferPool& Pool() {
-  static duckdb::DuckDB gDb{nullptr};
-  static duckdb::BufferPool& gPool =
-    duckdb::BufferManager::GetBufferManager(*gDb.instance).GetBufferPool();
-  return gPool;
-}
-
 Tokenizer::ptr MakeTokenizer() {
   return std::make_unique<irs::KeywordTokenizer>();
 }
@@ -54,10 +49,6 @@ Tokenizer::ptr MakeTokenizer() {
 template<bool Accounting>
 class MutexPool {
  public:
-  explicit MutexPool(duckdb::BufferPool& pool)
-    : _reservation{std::make_unique<duckdb::TempBufferPoolReservation>(
-        duckdb::MemoryTag::OBJECT_CACHE, pool, 0)} {}
-
   Tokenizer::ptr Acquire() {
     absl::MutexLock lock{&_m};
     if (_idle.empty()) {
@@ -67,7 +58,7 @@ class MutexPool {
     _bytes -= _idle.back().second;
     _idle.pop_back();
     if constexpr (Accounting) {
-      _reservation->Resize(_bytes);
+      _reservation.Resize(_bytes);
     }
     return tokenizer;
   }
@@ -79,7 +70,7 @@ class MutexPool {
     }
     _bytes += kBytesPerInstance;
     if constexpr (Accounting) {
-      _reservation->Resize(_bytes);
+      _reservation.Resize(_bytes);
     }
     _idle.emplace_back(std::move(tokenizer), kBytesPerInstance);
   }
@@ -88,15 +79,13 @@ class MutexPool {
   absl::Mutex _m;
   std::vector<std::pair<Tokenizer::ptr, size_t>> _idle ABSL_GUARDED_BY(_m);
   size_t _bytes ABSL_GUARDED_BY(_m) = 0;
-  std::unique_ptr<duckdb::TempBufferPoolReservation> _reservation
-    ABSL_GUARDED_BY(_m);
+  duckdb::BufferPoolReservation _reservation ABSL_GUARDED_BY(_m){
+    duckdb::BufferAllocator::Get().Budget(), duckdb::MemoryTag::OBJECT_CACHE};
 };
 
 template<bool Accounting>
 class LockFreePool {
  public:
-  explicit LockFreePool(duckdb::BufferPool& pool) : _pool{pool} {}
-
   ~LockFreePool() {
     while (auto* node = _idle.pop()) {
       node->value.tokenizer.reset();
@@ -105,8 +94,9 @@ class LockFreePool {
     while (auto* node = _spare.pop()) {
       delete node;
     }
-    _pool.UpdateUsedMemory(duckdb::MemoryTag::OBJECT_CACHE,
-                           -static_cast<int64_t>(_bytes.load()));
+    if constexpr (Accounting) {
+      _account.Free(_bytes.load());
+    }
   }
 
   Tokenizer::ptr Acquire() {
@@ -120,8 +110,7 @@ class LockFreePool {
     _count.fetch_sub(1, std::memory_order_relaxed);
     if constexpr (Accounting) {
       _bytes.fetch_sub(bytes, std::memory_order_relaxed);
-      _pool.UpdateUsedMemory(duckdb::MemoryTag::OBJECT_CACHE,
-                             -static_cast<int64_t>(bytes));
+      _account.Free(bytes);
     }
     return tokenizer;
   }
@@ -139,8 +128,7 @@ class LockFreePool {
     node->value.bytes = kBytesPerInstance;
     if constexpr (Accounting) {
       _bytes.fetch_add(kBytesPerInstance, std::memory_order_relaxed);
-      _pool.UpdateUsedMemory(duckdb::MemoryTag::OBJECT_CACHE,
-                             kBytesPerInstance);
+      _account.Overdraw(kBytesPerInstance);
     }
     _idle.push(*node);
   }
@@ -152,17 +140,35 @@ class LockFreePool {
   };
   using Stack = irs::ConcurrentStack<Parked>;
 
-  duckdb::BufferPool& _pool;
+  duckdb::SharedBudget& _account = duckdb::BufferPool::Get().Root();
   Stack _idle;
   Stack _spare;
   std::atomic<size_t> _count{0};
   std::atomic<size_t> _bytes{0};
 };
 
+struct Pools {
+  duckdb::DuckDB db = tests::NewInstance();
+  MutexPool<true> mutex;
+  LockFreePool<true> lockfree;
+  MutexPool<false> mutex_noacct;
+  LockFreePool<false> lockfree_noacct;
+};
+
+constinit std::unique_ptr<Pools> gPools;
+
 template<typename PoolT>
 PoolT& SharedPool() {
-  static PoolT gPool{Pool()};
-  return gPool;
+  if constexpr (std::is_same_v<PoolT, MutexPool<true>>) {
+    return gPools->mutex;
+  } else if constexpr (std::is_same_v<PoolT, LockFreePool<true>>) {
+    return gPools->lockfree;
+  } else if constexpr (std::is_same_v<PoolT, MutexPool<false>>) {
+    return gPools->mutex_noacct;
+  } else {
+    static_assert(std::is_same_v<PoolT, LockFreePool<false>>);
+    return gPools->lockfree_noacct;
+  }
 }
 
 IRS_FORCE_INLINE void Spin(size_t rounds) {
@@ -214,3 +220,13 @@ BENCHMARK(BM_LeaseRelease<LockFreePool<true>, 128>)
   ->Name("lockfree_work")
   ->ThreadRange(1, 32)
   ->UseRealTime();
+
+static int Main(int argc, char** argv) {
+  gPools = std::make_unique<Pools>();
+  const int rc = sdb::bench::RunBenchmarks(argc, argv);
+  gPools.reset();
+  return rc;
+}
+
+[[maybe_unused]] static const bool kMain =
+  sdb::bench::AddMain(SDB_BENCH_MODULE, &Main);

@@ -1,0 +1,13 @@
+show-column-names false
+
+# description: Test MAP functionality in lambda functions
+
+statement ok
+CREATE TABLE i AS SELECT str_split('my yay', ' ') AS l, range AS i FROM range(3);
+
+query rowsort
+SELECT list_transform(l, lambda x: {'map1': MAP {x::VARCHAR:1::VARCHAR, 'b'::VARCHAR: x::VARCHAR}}) FROM i;
+----
+{"(\\"{\\"\\"(my,1)\\"\\",\\"\\"(b,my)\\"\\"}\\")","(\\"{\\"\\"(yay,1)\\"\\",\\"\\"(b,yay)\\"\\"}\\")"}
+{"(\\"{\\"\\"(my,1)\\"\\",\\"\\"(b,my)\\"\\"}\\")","(\\"{\\"\\"(yay,1)\\"\\",\\"\\"(b,yay)\\"\\"}\\")"}
+{"(\\"{\\"\\"(my,1)\\"\\",\\"\\"(b,my)\\"\\"}\\")","(\\"{\\"\\"(yay,1)\\"\\",\\"\\"(b,yay)\\"\\"}\\")"}

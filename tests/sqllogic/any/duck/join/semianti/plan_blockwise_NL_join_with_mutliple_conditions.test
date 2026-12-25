@@ -1,0 +1,38 @@
+show-column-names false
+
+# description: Test anti ijoin results
+
+statement ok
+SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
+
+statement ok
+create table t1 as select * from values (1, 2), (2, 4), (3, 8), (6, 25), (1, 25) t(a, b);
+
+statement ok
+create table t2 as select * from values (4), (5) t(b);
+
+statement ok
+CREATE TABLE flattened ("start" varchar, "end" varchar);
+
+statement ok
+insert into flattened values ('2023-03-15T00:00:00Z', '2023-03-20T00:00:00Z');
+
+statement ok
+create table input_table as select * from VALUES
+('1', '2023-03-14T00:00:00Z', 2),
+('2', '2023-03-15T00:00:00Z', 4),
+('3', '2023-03-16T00:00:00Z', 7),
+('4', '2023-03-17T00:00:00Z', 3),
+('5', '2023-03-18T00:00:00Z', 2),
+('6', '2023-03-19T23:59:59Z', 4),
+('7', '2023-03-20T00:00:00Z', 7),
+('8', '2023-03-21T00:00:00Z', 3) t(user_id, timestamp, value);
+
+query rowsort
+SELECT * FROM input_table
+ANTI JOIN flattened
+ON input_table."timestamp" >= flattened.start AND input_table."timestamp" <  flattened.end;
+----
+1	2023-03-14T00:00:00Z	2
+7	2023-03-20T00:00:00Z	7
+8	2023-03-21T00:00:00Z	3

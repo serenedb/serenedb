@@ -1,0 +1,85 @@
+statement ok
+CREATE ROLE srms_viewer;
+
+
+statement ok
+CREATE TABLE srms_granted (srms_secret_a int, srms_secret_b int);
+
+
+statement ok
+CREATE TABLE srms_hidden (srms_secret_c int);
+
+
+statement ok
+GRANT SELECT (srms_secret_a) ON srms_granted TO srms_viewer;
+
+
+connection reader
+statement ok
+SET ROLE srms_viewer;
+
+
+connection default
+statement ok
+SET sdb_faults = 'pause_set_role';
+
+
+connection reader
+query async
+SELECT max(set_config('role', 'srms_viewer', false)) AS role_set, count(*) FILTER (WHERE attname LIKE 'srms_secret%') AS secret_columns FROM pg_attribute;
+----
+role_set	secret_columns
+srms_viewer	2
+
+
+connection default
+statement ok retry 40 backoff 250ms
+SET sdb_faults = '-pause_set_role:parked';
+
+
+connection changer
+statement ok
+CREATE ROLE srms_other;
+
+
+connection changer
+statement ok
+SELECT 1;
+
+
+connection default
+statement ok
+SET sdb_faults = 'pause_set_role:release';
+
+
+wait
+
+
+connection reader
+query
+SELECT attname FROM pg_attribute WHERE attname LIKE 'srms_secret%' ORDER BY attname;
+----
+attname
+srms_secret_a
+srms_secret_b
+
+
+connection reader
+statement ok
+RESET ROLE;
+
+
+statement ok
+DROP TABLE srms_granted;
+
+
+statement ok
+DROP TABLE srms_hidden;
+
+
+statement ok
+DROP ROLE srms_other;
+
+
+statement ok
+DROP ROLE srms_viewer;

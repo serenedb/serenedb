@@ -1,0 +1,93 @@
+control substitution on
+
+statement ok
+CREATE TABLE crn (v TEXT);
+
+
+statement ok
+CREATE TABLE crn_int (v INTEGER);
+
+
+statement count 1
+COPY (SELECT '\x6100620a'::BYTEA) TO '${__TEST_DIR__}/crn_small.txt' (FORMAT blob, COMPRESSION 'none');
+
+
+statement error
+COPY crn FROM '${__TEST_DIR__}/crn_small.txt';
+----
+db error: ERROR: invalid byte sequence for encoding "UTF8": 0x00
+
+
+statement error
+COPY crn FROM '${__TEST_DIR__}/crn_small.txt' (FORMAT csv);
+----
+db error: ERROR: invalid byte sequence for encoding "UTF8": 0x00
+
+
+statement count 1
+COPY (SELECT '\x3132003334c3a90a'::BYTEA) TO '${__TEST_DIR__}/crn_int.txt' (FORMAT blob, COMPRESSION 'none');
+
+
+statement error
+COPY crn_int FROM '${__TEST_DIR__}/crn_int.txt';
+----
+db error: ERROR: invalid byte sequence for encoding "UTF8": 0x00
+
+
+statement count 1
+COPY (
+  SELECT (SELECT string_agg(i::TEXT, E'\n' ORDER BY i) || E'\n' FROM generate_series(1, 100000) g(i))::BYTEA
+         || '\x3132330062340a'::BYTEA
+         || (SELECT string_agg(i::TEXT, E'\n' ORDER BY i) || E'\n' FROM generate_series(1, 100000) g(i))::BYTEA
+) TO '${__TEST_DIR__}/crn_big.txt' (FORMAT blob, COMPRESSION 'none');
+
+
+statement error
+COPY crn FROM '${__TEST_DIR__}/crn_big.txt';
+----
+db error: ERROR: invalid byte sequence for encoding "UTF8": 0x00
+
+
+statement error
+COPY crn_int FROM '${__TEST_DIR__}/crn_big.txt';
+----
+db error: ERROR: invalid byte sequence for encoding "UTF8": 0x00
+
+
+statement count 1
+COPY (SELECT '\x5047434f50590aff0d0a0000000000000000000001000000026f6b000100000003610062ffff'::BYTEA)
+TO '${__TEST_DIR__}/crn.bin' (FORMAT blob, COMPRESSION 'none');
+
+
+statement error
+COPY crn FROM '${__TEST_DIR__}/crn.bin' (FORMAT binary);
+----
+db error: ERROR: invalid byte sequence for encoding "UTF8": 0x00
+
+
+query
+SELECT count(*) AS n FROM crn;
+----
+n
+0
+
+
+statement ok
+CREATE TABLE crn_later (i INTEGER, s TEXT);
+
+
+statement count 1
+COPY (SELECT '\x3109ff0a3209615c74620a315c3036323309c3a90a'::BYTEA) TO '${__TEST_DIR__}/crn_later.txt' (FORMAT blob, COMPRESSION 'none');
+
+
+statement error
+COPY crn_later FROM '${__TEST_DIR__}/crn_later.txt';
+----
+db error: ERROR: invalid byte sequence for encoding "UTF8": 0xff
+
+
+query
+SELECT count(*) AS n FROM crn_later;
+----
+n
+0

@@ -1,0 +1,36 @@
+show-column-names false
+
+onlyif duckdb
+statement ok
+LOAD spatial
+
+# We trust that GEOS knows what it's doing, so we're not interested in testing this too much,
+# just make sure that ST_IsValid doesnt crash for known corner cases
+
+# LineStrings with only one point are not valid, but can't be constructed in GEOS
+query
+SELECT ST_IsValid([{'x': 10, 'y': 2}]::LINESTRING_2D)
+----
+f
+
+query
+SELECT ST_IsValid([{'x': 1, 'y': 1}, {'x': 5, 'y': 5}]::LINESTRING_2D)
+----
+t
+
+# How about polygons with less than 4 points in a ring?
+query
+SELECT ST_IsValid([[{'x': 2, 'y': 2}, {'x': 5, 'y': 5}]]::POLYGON_2D)
+----
+f
+
+query
+SELECT ST_IsValid([[{'x': 2, 'y': 2}, {'x': 5, 'y': 5}, {'x': 2, 'y': 2}]]::POLYGON_2D)
+----
+f
+
+# Empty points
+query
+SELECT ST_IsValid(ST_GeomFromText('POINT EMPTY'))
+----
+t

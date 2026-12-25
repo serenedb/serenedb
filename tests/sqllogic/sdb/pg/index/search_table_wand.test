@@ -34,20 +34,10 @@ id
 # The scan carries the score + top-k with WAND pruning engaged (Top: k,
 # optimized), and the filter names the real column.
 query
-EXPLAIN SELECT id FROM w_idx WHERE body @@ ts_phrase('fox')
+EXPLAIN (FORMAT compact) SELECT id FROM w_idx WHERE body @@ ts_phrase('fox')
 ORDER BY BM25(w_idx.tableoid) DESC LIMIT 2;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ────────────╮
-│ Index: w_idx                │
-│ Lookup: search              │
-│ Index Filter:               │
-│ ╭─ Term ──────────────╮     │
-│ │ Field: body(string) │     │
-│ │ Value: fox          │     │
-│ ╰─────────────────────╯     │
-│ Score: bm25(k1=1.2, b=0.75) │
-│ Top: 2, optimized           │
-│ Projections: id             │
-│ ~1 row                      │
-╰─────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: w_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Top: 2, optimized; Projections: id
+  Index Filter:
+    Term {Field: body(string); Value: fox}

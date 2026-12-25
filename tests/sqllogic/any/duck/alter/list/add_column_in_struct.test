@@ -1,0 +1,66 @@
+show-column-names false
+
+# description: Test adding fields to a STRUCT.
+
+query rowsort
+WITH cte AS (
+	SELECT a::STRUCT(i INTEGER, j INTEGER)[] a FROM
+	VALUES ([ROW(1, 1)]), ([ROW(2, 2)]) t(a)
+)
+SELECT remap_struct(
+	a,
+	NULL::STRUCT(i INTEGER, j INTEGER, k INTEGER)[],
+	{'list': ('list', {'i': 'i', 'j': 'j'})},
+	{'list': {'k': NULL::INTEGER}}
+) FROM cte;
+----
+{"(1,1,)"}
+{"(2,2,)"}
+
+statement ok
+CREATE TABLE test(s STRUCT(i INTEGER, j INTEGER)[])
+
+statement ok
+INSERT INTO test VALUES ([ROW(1, 1)]), ([ROW(2, 2)])
+
+# Add a field to a STRUCT.
+
+statement ok
+ALTER TABLE test ADD COLUMN s.element.k INTEGER
+
+query rowsort
+SELECT * FROM test;
+----
+{"(1,1,)"}
+{"(2,2,)"}
+
+statement ok
+DROP TABLE test;
+
+statement ok
+CREATE TABLE test(
+	s STRUCT(
+		a STRUCT(i INTEGER, j INTEGER)[]
+	)
+)
+
+statement ok
+INSERT INTO test VALUES (ROW([ROW(1, 1)])), (ROW([ROW(2, 2)]))
+
+# Add another (one more nesting level) STRUCT field.
+
+statement ok
+ALTER TABLE test ADD COLUMN s.a.element.k INTEGER
+
+query rowsort
+SELECT * FROM test;
+----
+("{""(1,1,)""}")
+("{""(2,2,)""}")
+
+# Try to add an element to the list.
+
+statement error
+ALTER TABLE test ADD COLUMN s.a.not_element INTEGER
+----
+<REGEX>:.*Column "a" is not a struct - ALTER TABLE can only add fields to structs.*

@@ -1,0 +1,7 @@
+# description: Issue #9459 - Dropping schema with double quote in name fails
+
+statement ok
+create schema """cursed_schema";
+
+statement ok
+drop schema """cursed_schema";

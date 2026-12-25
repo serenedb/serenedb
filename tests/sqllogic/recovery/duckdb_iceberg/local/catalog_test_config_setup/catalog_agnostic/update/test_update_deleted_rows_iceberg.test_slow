@@ -1,0 +1,50 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: Test iceberg deletes
+
+statement ok
+CALL enable_logging('HTTP');
+
+statement ok
+set logging_level='debug'
+
+statement ok
+create schema if not exists my_datalake.default_${__DATABASE__};
+
+statement ok
+DROP TABLE IF EXISTS my_datalake.default_${__DATABASE__}.test;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.test AS SELECT range id FROM range(50000);
+
+statement ok
+begin;
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.test select range id from range(50000, 100000);
+
+statement ok
+delete from my_datalake.default_${__DATABASE__}.test where id % 10 = 0;
+
+statement ok
+Update my_datalake.default_${__DATABASE__}.test set id = 9999999999 where id % 10 = 0;
+
+statement ok
+commit;
+
+query
+select count(*) from my_datalake.default_${__DATABASE__}.test where id = 9999999999;
+----
+0

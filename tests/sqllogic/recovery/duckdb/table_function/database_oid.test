@@ -1,0 +1,16 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Issue #5836: Test database oid
+
+statement ok
+CREATE TEMP TABLE x (x INT);
+
+statement ok
+CREATE TABLE x (x INT);
+
+# Every database of the server holds internal catalog tables, which the count leaves out.
+query
+SELECT COUNT(DISTINCT database_oid) FROM sdb_tables() WHERE NOT internal;
+----
+2

@@ -1,0 +1,26 @@
+show-column-names false
+
+control substitution on
+
+# description: Test copy statement with quoted newline
+
+# CSV file with newlines enclosed by quotes
+statement ok
+CREATE TABLE test (a VARCHAR, b INTEGER);
+
+statement count 2
+COPY test FROM '${TEST_RESOURCES}/duckdb/data/csv/test/quoted_newline.csv' (DELIMITER ',', AUTO_DETECT 0);
+
+query
+SELECT SUM(b) FROM test;
+----
+11
+
+query
+SELECT string_split_regex(a, '[\r\n]+') FROM test ORDER BY a;
+----
+{hello,world}
+{"what,"," brings, you here"," , today"}
+
+statement ok
+DROP TABLE test;

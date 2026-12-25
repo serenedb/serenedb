@@ -1,0 +1,24 @@
+show-column-names false
+
+# description: Issue 544
+
+# SELECT on view with text constant in ORDER BY crashes
+statement ok
+CREATE TABLE t0(c0 INT);
+
+statement ok
+INSERT INTO t0(c0) VALUES (0);
+
+statement ok
+CREATE VIEW v0(c0) AS SELECT 1 FROM t0;
+
+statement error ORDER BY non-integer literal has no effect
+SELECT * FROM v0 ORDER BY 'a';
+
+statement ok
+SET order_by_non_integer_literal=true
+
+query
+SELECT * FROM v0 ORDER BY 'a';
+----
+1

@@ -1,0 +1,205 @@
+show-column-names false
+
+# description: NULL handling in uncorrelated multi-column MARK joins
+
+# The NULL refinement must run when every build row is filtered from the hash table.
+query
+SELECT *
+FROM (VALUES (0, 0), (1, 0)) outer_tab(f1, f2)
+WHERE (f1, f2) NOT IN (
+	SELECT * FROM (VALUES (0, NULL::INT)) inner_tab(c1, c2)
+)
+ORDER BY ALL
+----
+1	0
+
+# Keep a relevant NULL row beyond a vector boundary.
+statement ok
+CREATE TABLE mark_join_rhs AS SELECT i::INT AS a, i::INT AS b FROM range(3000) t(i);
+
+statement ok
+INSERT INTO mark_join_rhs VALUES (NULL, 7);
+
+query
+SELECT row(4000, 7) IN (SELECT a, b FROM mark_join_rhs),
+       row(4000, 7) NOT IN (SELECT a, b FROM mark_join_rhs)
+----
+NULL	NULL
+
+query
+SELECT row(NULL::INT, 4001) IN (SELECT a, b FROM mark_join_rhs),
+       row(NULL::INT, 4001) NOT IN (SELECT a, b FROM mark_join_rhs)
+----
+f	t
+
+# Nested equality must treat nested NULLs as values.
+query
+SELECT row([1, NULL::INT], 0) IN (
+	SELECT * FROM (VALUES ([1, 2], 0)) rhs(a, b)
+)
+----
+f
+
+query
+SELECT row([1, NULL::INT], 0) IN (
+	SELECT * FROM (VALUES ([1, NULL::INT], 0)) rhs(a, b)
+)
+----
+t
+
+# A nested build NULL requires refinement for a non-NULL probe.
+query
+SELECT row([1, 2], 0) IN (
+	SELECT * FROM (VALUES ([1, NULL::INT], 0)) rhs(a, b)
+)
+----
+f
+
+# Build-side nested NULL tracking covers the supported nested physical types.
+query
+SELECT row(array_value(1, 2), 0) IN (
+	       SELECT * FROM (VALUES (array_value(1, NULL::INT), 0)) rhs(a, b)
+       ),
+       row(map([1, 2], [1, 2]), 0) IN (
+	       SELECT * FROM (VALUES (map([1, 2], [1, NULL::INT]), 0)) rhs(a, b)
+       ),
+       row({'a': 1, 'b': 2}, 0) IN (
+	       SELECT * FROM (VALUES ({'a': 1, 'b': NULL::INT}, 0)) rhs(a, b)
+       ),
+       row(union_value(num := 1)::UNION(num INT, str VARCHAR), 0) IN (
+	       SELECT *
+	       FROM (VALUES (union_value(num := NULL::INT)::UNION(num INT, str VARCHAR), 0)) rhs(a, b)
+       )
+----
+f	f	f	NULL
+
+query
+SELECT row(array_value(1, NULL::INT), 0) IN (
+	SELECT * FROM (VALUES (array_value(1, 2), 0)) rhs(a, b)
+)
+----
+f
+
+query
+SELECT row(map([1, 2], [1, NULL::INT]), 0) IN (
+	SELECT * FROM (VALUES (map([1, 2], [1, 2]), 0)) rhs(a, b)
+)
+----
+f
+
+query
+SELECT row({'a': 1, 'b': NULL::INT}, 0) IN (
+	SELECT * FROM (VALUES ({'a': 1, 'b': 2}, 0)) rhs(a, b)
+)
+----
+f
+
+query
+SELECT row(union_value(num := NULL::INT)::UNION(num INT, str VARCHAR), 0) IN (
+	SELECT * FROM (VALUES (union_value(num := 1)::UNION(num INT, str VARCHAR), 0)) rhs(a, b)
+)
+----
+NULL
+
+# A decisive nested mismatch still produces FALSE.
+query
+SELECT row([9, NULL::INT], 0) IN (
+	SELECT * FROM (VALUES ([1, 2], 0)) rhs(a, b)
+)
+----
+f
+
+# Clean nested keys cannot produce UNKNOWN and do not require refinement.
+query
+SELECT count(*)
+FROM range(10000) lhs(i)
+WHERE row(list_value(i), 0::INT) NOT IN (
+	SELECT list_value((i + 100000)::BIGINT), 0::INT
+	FROM range(10000) rhs(i)
+)
+----
+10000
+
+# Exact matches do not scan the refinement collection when the RHS also contains NULL.
+query
+SELECT count(*), count(marker), count_if(marker)
+FROM (
+	SELECT row(i, 0::INT) IN (
+		SELECT a, b
+		FROM (
+			SELECT i::BIGINT AS a, 0::INT AS b FROM range(100000) rhs(i)
+			UNION ALL
+			SELECT NULL::BIGINT, 0::INT
+		)
+	) AS marker
+	FROM range(100000) lhs(i)
+)
+----
+100000	100000	100000
+
+# A subquery can expose the complete row as one tuple-valued column.
+query
+SELECT row(1, 2) = ANY (
+	SELECT s FROM (VALUES (row(1, NULL::INT))) rhs(s)
+)
+----
+f
+
+# A tuple-valued condition must continue after UNKNOWN to find a later mismatch.
+query
+SELECT row(NULL::INT, 3) = ANY (
+	SELECT s FROM (VALUES (row(1, 2))) rhs(s)
+)
+----
+f
+
+query
+SELECT row(NULL::INT, 2) = ANY (
+	SELECT s FROM (VALUES (row(1, 2))) rhs(s)
+)
+----
+f
+
+# Exercise the specialized external empty-hash and nested refinement paths.
+query
+SELECT *
+FROM (VALUES (0, 0), (1, 0)) outer_tab(f1, f2)
+WHERE (f1, f2) NOT IN (
+	SELECT * FROM (VALUES (0, NULL::INT)) inner_tab(c1, c2)
+)
+ORDER BY ALL
+----
+1	0
+
+query
+SELECT row([1, NULL::INT], 0) IN (
+	SELECT * FROM (VALUES ([1, 2], 0)) rhs(a, b)
+)
+----
+f
+
+# Rebuild the MARK state across recursive CTE iterations.
+query
+WITH RECURSIVE r(i, j) AS (
+	VALUES (0, 0)
+	UNION ALL
+	SELECT outer_r.i + 1, 0
+	FROM r outer_r
+	WHERE outer_r.i < 3
+	  AND row(outer_r.i + 1, 0) NOT IN (
+		  SELECT inner_r.i, NULL::INT FROM r inner_r
+	  )
+)
+SELECT * FROM r ORDER BY i
+----
+0	0
+1	0
+2	0
+3	0
+
+# Multi-column correlated MARK joins remain deliberately unsupported.
+statement error not yet supported
+SELECT a, row(a, b) IN (
+    SELECT x, y FROM (VALUES (1, 1), (2, 2)) rhs(x, y) WHERE x = a
+)
+FROM (VALUES (1, 1), (2, 3)) lhs(a, b);

@@ -1,0 +1,136 @@
+control substitution on
+
+# This recovery test runs only on SereneDB, which supports the insertion order setting.
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+# The range probe is only visible to sdb_logs_parsed with in-memory logging.
+statement ok
+CALL enable_logging('HTTP', storage='memory');
+
+statement ok
+CALL dbgen(sf=1);
+
+# The reader expects a header. Without one it would discard the first data row.
+statement ok
+COPY lineitem TO '${__TEST_DIR__}/lineitem.csv' (FORMAT CSV, HEADER true);
+
+statement ok
+DROP TABLE lineitem;
+
+# The runner supplies no Python HTTP server. This local server ignores Range, forcing a full download.
+system async ok
+cd '$__TEST_DIR__' && python3 - <<'PY'
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from os import environ
+from pathlib import Path
+from time import monotonic
+class Handler(SimpleHTTPRequestHandler):
+    def do_GET(self):
+        with Path("downloads.txt").open("a") as log:
+            print("range" if "Range" in self.headers else "full", file=log)
+        super().do_GET()
+with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+    url = Path("lineitem.url")
+    url.write_text(f"http://127.0.0.1:{server.server_port}/lineitem.csv")
+    server.timeout = 0.1
+    deadline = monotonic() + 60 * float(environ["SDB_SLOWDOWN"])
+    while url.exists() and monotonic() < deadline:
+        server.handle_request()
+PY
+
+system ok retry 40 backoff 250ms
+test -s '$__TEST_DIR__/lineitem.url'
+
+statement ok
+SET VARIABLE lineitem_url = (SELECT content FROM read_text('${__TEST_DIR__}/lineitem.url'));
+
+statement ok
+CREATE TEMP TABLE range_requests_before AS
+SELECT count(*) AS count
+FROM sdb_logs_parsed('HTTP')
+WHERE request.type='GET' AND request.headers['Range'] IS NOT NULL;
+
+statement ok
+CREATE VIEW lineitem AS
+SELECT * FROM read_csv(getvariable('lineitem_url'), auto_detect=false, header=true, columns={
+    'l_orderkey': 'BIGINT',
+    'l_partkey': 'BIGINT',
+    'l_suppkey': 'BIGINT',
+    'l_linenumber': 'BIGINT',
+    'l_quantity': 'DECIMAL(15,2)',
+    'l_extendedprice': 'DECIMAL(15,2)',
+    'l_discount': 'DECIMAL(15,2)',
+    'l_tax': 'DECIMAL(15,2)',
+    'l_returnflag': 'VARCHAR',
+    'l_linestatus': 'VARCHAR',
+    'l_shipdate': 'DATE',
+    'l_commitdate': 'DATE',
+    'l_receiptdate': 'DATE',
+    'l_shipinstruct': 'VARCHAR',
+    'l_shipmode': 'VARCHAR',
+    'l_comment': 'VARCHAR'
+});
+
+# Binding the explicitly typed CSV does not read its contents.
+query
+SELECT count(*) - (SELECT count FROM range_requests_before)
+FROM sdb_logs_parsed('HTTP')
+WHERE request.type='GET' AND request.headers['Range'] IS NOT NULL;
+----
+?column?
+0
+
+# The two DECIMAL inputs give four fractional digits in the SF1 reference revenue.
+query
+PRAGMA tpch(6);
+----
+revenue
+123141078.2283
+
+# A discarded response body used to hide a probe from the client log. The server
+# must receive one range request followed by one full download, even with concurrent readers.
+query
+SELECT content = E'range\nfull\n' FROM read_text('${__TEST_DIR__}/downloads.txt');
+----
+?column?
+t
+
+# Concurrent readers share one range-capability probe for the path.
+query
+SELECT count(*) - (SELECT count FROM range_requests_before)
+FROM sdb_logs_parsed('HTTP')
+WHERE request.type='GET' AND request.headers['Range'] IS NOT NULL;
+----
+?column?
+1
+
+# Require actual requests with SereneDB's advertised User-Agent so an empty log cannot pass.
+query
+SELECT count(*) > 0, count(*) FILTER (
+    WHERE request.headers['User-Agent'] IS NULL
+       OR NOT starts_with(request.headers['User-Agent'], (SELECT user_agent FROM pragma_user_agent()))
+)
+FROM sdb_logs_parsed('HTTP')
+----
+?column?	count
+t	0
+
+statement ok
+SET auto_fallback_to_full_download=false;
+
+# Do not reuse the full download for the negative check below.
+statement ok
+SET enable_external_file_cache=false;
+
+# With fallback off, the full response must trigger the range length error.
+statement error
+PRAGMA tpch(6);
+----
+db error: ERROR: Content-Length from server mismatches requested range, server may not support range requests. You can try to resolve this by enabling `SET force_download=true`
+
+
+system ok
+rm '$__TEST_DIR__/lineitem.url'
+
+wait

@@ -1,0 +1,91 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+statement ok
+create schema if not exists my_datalake.default_${__DATABASE__};
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.test_triple_partition;
+
+# Three partition columns: identity, year, and identity
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.test_triple_partition (
+	id int,
+	region varchar,
+	ts TIMESTAMP,
+	status int
+)
+PARTITIONED BY (
+	region,
+	year(ts),
+	status
+);
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.test_triple_partition select
+	range,
+	case range % 2 when 0 then 'US' else 'EU' end,
+	make_timestamp(2020 + (range % 3), 6, 15, 12, 0, 0),
+	range % 2
+from range(24);
+
+statement ok
+create table local_triple as select
+	range as id,
+	case range % 2 when 0 then 'US' else 'EU' end as region,
+	make_timestamp(2020 + (range % 3), 6, 15, 12, 0, 0) as ts,
+	range % 2 as status
+from range(24);
+
+query nosort expected_result
+select * from local_triple order by id;
+----
+
+query nosort expected_result
+select * from my_datalake.default_${__DATABASE__}.test_triple_partition order by id;
+----
+
+query
+select count(*) from my_datalake.default_${__DATABASE__}.test_triple_partition;
+----
+24
+
+# Filter on just one partition column
+query
+select count(*) from my_datalake.default_${__DATABASE__}.test_triple_partition where region = 'US';
+----
+12
+
+# Verify the status is 0 for all these rows
+query rowsort
+select status from my_datalake.default_${__DATABASE__}.test_triple_partition where region = 'US';
+----
+0
+0
+0
+0
+0
+0
+0
+0
+0
+0
+0
+0
+
+# Filter on two partition columns
+query
+select count(*) from my_datalake.default_${__DATABASE__}.test_triple_partition where region = 'US' and status = 0;
+----
+12

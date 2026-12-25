@@ -1,0 +1,43 @@
+show-column-names false
+
+# description: SQL export preserves descending quantiles, signed zero and result types
+
+query
+SELECT quantile_cont(x, 0.0 ORDER BY x DESC) FROM (VALUES (1), (2), (2), (NULL)) t(x)
+----
+2
+
+query
+SELECT quantile_disc(x, 0.0 ORDER BY x DESC) FROM (VALUES (1), (2), (2), (NULL)) t(x)
+----
+2
+
+query
+SELECT quantile_cont(x, [0.0] ORDER BY x DESC) FROM (VALUES (1), (2), (2), (NULL)) t(x)
+----
+{2}
+
+query
+SELECT quantile_disc(x, [0.0] ORDER BY x DESC) FROM (VALUES (1), (2), (2), (NULL)) t(x)
+----
+{2}
+
+query
+SELECT quantile_cont(x, 0.5 ORDER BY x DESC) FROM (VALUES (1), (2), (2), (NULL)) t(x)
+----
+2
+
+query
+SELECT quantile_disc(x, 0.0 ORDER BY x ASC) FROM (VALUES (1), (2), (2), (NULL)) t(x)
+----
+1
+
+query
+SELECT quantile_cont(x, 0.0 ORDER BY x DESC) FROM (VALUES (1), (2), (2), (NULL)) t(x) WHERE x > 10
+----
+NULL
+
+query
+SELECT typeof(quantile_cont(x, 0.0 ORDER BY x DESC)), typeof(quantile_disc(x, 0.0 ORDER BY x DESC)), typeof(quantile_cont(x, [0.0] ORDER BY x DESC)), typeof(quantile_disc(x, [0.0] ORDER BY x DESC)) FROM (VALUES (1), (2), (2), (NULL)) t(x)
+----
+DOUBLE	INTEGER	DOUBLE[]	INTEGER[]

@@ -1,0 +1,370 @@
+show-column-names false
+
+# description: Test error handling and edge cases for markdown extraction functions
+
+onlyif duckdb
+statement ok
+LOAD markdown
+
+#===================================================================
+# Test 1: Invalid Parameter Types
+#===================================================================
+
+# Test non-string types that should fail
+statement error
+SELECT md_extract_code_blocks(42);
+
+statement error
+SELECT md_extract_links(3.14);
+
+statement error
+SELECT md_extract_images(true);
+
+statement error
+SELECT md_extract_table_rows([1, 2, 3]);
+
+statement error
+SELECT md_extract_tables_json({'key': 'value'});
+
+# Test with DATE type
+statement error
+SELECT md_extract_code_blocks(DATE '2023-01-01');
+
+# Test with TIMESTAMP type
+statement error
+SELECT md_extract_links(TIMESTAMP '2023-01-01 12:00:00');
+
+#===================================================================
+# Test 2: Invalid Parameter Counts
+#===================================================================
+
+# Test no parameters
+statement error
+SELECT md_extract_code_blocks();
+
+statement error
+SELECT md_extract_links();
+
+statement error
+SELECT md_extract_images();
+
+statement error
+SELECT md_extract_table_rows();
+
+statement error
+SELECT md_extract_tables_json();
+
+# Test too many parameters
+statement error
+SELECT md_extract_code_blocks('markdown', 'extra');
+
+statement error
+SELECT md_extract_links('markdown', 'extra', 'another');
+
+statement error
+SELECT md_extract_images('markdown', 123);
+
+statement error
+SELECT md_extract_table_rows('markdown', true);
+
+statement error
+SELECT md_extract_tables_json('markdown', NULL);
+
+#===================================================================
+# Test 3: Invalid Named Parameters (should not exist)
+#===================================================================
+
+# Test that named parameters are not supported
+statement error
+SELECT md_extract_code_blocks('markdown', language => 'python');
+
+statement error
+SELECT md_extract_links('markdown', include_anchors => true);
+
+statement error
+SELECT md_extract_images('markdown', include_titles => false);
+
+statement error
+SELECT md_extract_table_rows('markdown', format => 'json');
+
+statement error
+SELECT md_extract_tables_json('markdown', pretty => true);
+
+#===================================================================
+# Test 4: Boundary Value Testing
+#===================================================================
+
+# Test extremely long input (should handle gracefully)
+query
+SELECT len(md_extract_code_blocks(repeat('a', 100000))) >= 0;
+----
+t
+
+# Test input with only whitespace
+query
+SELECT len(md_extract_code_blocks('   \n\t\r   '));
+----
+0
+
+# Test input with only special characters
+query
+SELECT len(md_extract_links('!@#$%^&*()_+-={}[]|\\:";''<>?,./'));
+----
+0
+
+# Test input with control characters
+query
+SELECT len(md_extract_images('\x00\x01\x02\x03\x04\x05'));
+----
+0
+
+# Test input with unicode surrogate pairs
+query
+SELECT len(md_extract_table_rows('𝕳𝖊𝖑𝖑𝖔 𝖂𝖔𝖗𝖑𝖉'));
+----
+0
+
+#===================================================================
+# Test 5: Malformed Markdown Edge Cases
+#===================================================================
+
+# Test unclosed code blocks
+query
+SELECT len(md_extract_code_blocks(E'```python\nprint("hello")\n# No closing fence'));
+----
+1
+
+# Test nested code blocks (invalid)
+query
+SELECT len(md_extract_code_blocks(E'```outer\n```inner\ncode\n```\n```'));
+----
+2
+
+# Test code block with only opening fence
+query
+SELECT len(md_extract_code_blocks('```'));
+----
+1
+
+# Test link with missing closing bracket
+query
+SELECT len(md_extract_links('[Missing bracket(http://example.com)'));
+----
+0
+
+# Test link with missing opening bracket
+query
+SELECT len(md_extract_links('Missing bracket](http://example.com)'));
+----
+0
+
+# Test image with malformed syntax
+query
+SELECT len(md_extract_images('![Alt text(image.jpg)'));
+----
+0
+
+# Test table with mismatched columns.
+#
+# CHANGED in #21 (6 -> 0): the GFM spec requires the delimiter row to have the
+# same number of cells as the header row -- "if not, a table will not be
+# recognized". Three header cells against two delimiter cells is therefore not
+# a table, and GitHub renders it as a paragraph. The retired hand-rolled
+# scanner never looked at the delimiter row's cell count and reported a table
+# anyway. This is the parser becoming correct, not a test being relaxed.
+query
+SELECT len(md_extract_table_rows(E'| A | B | C |\n|---|---|\n| 1 | 2 | 3 |'));
+----
+0
+
+# The same table with a matching delimiter row is still a table.
+query
+SELECT len(md_extract_table_rows(E'| A | B | C |\n|---|---|---|\n| 1 | 2 | 3 |'));
+----
+6
+
+# Test table with no data rows
+query
+SELECT len(md_extract_table_rows(E'| Header |\n|--------|'));
+----
+1
+
+#===================================================================
+# Test 6: Memory and Performance Edge Cases
+#===================================================================
+
+# Test deeply nested quotes
+query
+SELECT len(md_extract_links(repeat('> ', 1000) || '[Deep link](http://example.com)'));
+----
+1
+
+# Test many small code blocks
+query
+SELECT len(md_extract_code_blocks(repeat(E'```\na\n```\n', 100)));
+----
+100
+
+# Test wide table (reduced size for Windows regex compatibility)
+query
+SELECT len(md_extract_table_rows('|' || repeat(' Col |', 20) || E'\n|' || repeat('-----|', 20) || E'\n|' || repeat(' Val |', 20)));
+----
+40
+
+# Test empty table cells
+query
+SELECT len(md_extract_table_rows(E'| A |  | C |\n|---|---|---|\n|   | B |   |'));
+----
+6
+
+#===================================================================
+# Test 7: Character Encoding Edge Cases
+#===================================================================
+
+# Test binary data (should handle gracefully)
+query
+SELECT len(md_extract_code_blocks('\xFF\xFE\x00\x00')) >= 0;
+----
+t
+
+# Test mixed encodings
+query
+SELECT len(md_extract_links('ASCII and émojis 🚀 and [link](http://example.com)'));
+----
+1
+
+# Test RTL languages
+query
+SELECT len(md_extract_images('![صورة](image.jpg "صورة جميلة")'));
+----
+1
+
+# Test combining characters
+query
+SELECT len(md_extract_code_blocks(E'```\ncafé vs cafe\\u0301\n```'));
+----
+1
+
+#===================================================================
+# Test 8: State and Isolation Testing
+#===================================================================
+
+# Test that functions don't interfere with each other
+query
+SELECT 
+  len(md_extract_code_blocks(E'```python\ntest\n```')) as code_count,
+  len(md_extract_links('[link](http://example.com)')) as link_count,
+  len(md_extract_images('![img](image.jpg)')) as image_count
+;
+----
+1	1	1
+
+# Test multiple calls with different inputs
+query
+SELECT 
+  len(md_extract_code_blocks('')) +
+  len(md_extract_code_blocks(E'```test\ncode\n```')) +
+  len(md_extract_code_blocks(E'```another\nmore\n```'));
+----
+2
+
+# Test interleaved function calls
+query
+SELECT 
+  t1.result + t2.result + t3.result
+FROM 
+  (SELECT len(md_extract_links('[a](http://a.com)')) as result) t1,
+  (SELECT len(md_extract_images('![b](b.jpg)')) as result) t2,
+  (SELECT len(md_extract_table_rows(E'|c|\n|-|\n|d|')) as result) t3;
+----
+4
+
+#===================================================================
+# Test 9: NULL and Missing Data Handling
+#===================================================================
+
+# Test NULL propagation
+query
+SELECT md_extract_code_blocks(NULL) IS NULL;
+----
+t
+
+query
+SELECT md_extract_links(NULL) IS NULL;
+----
+t
+
+query
+SELECT md_extract_images(NULL) IS NULL;
+----
+t
+
+query
+SELECT md_extract_table_rows(NULL) IS NULL;
+----
+t
+
+query
+SELECT md_extract_tables_json(NULL) IS NULL;
+----
+t
+
+# Test NULL in UNION
+query
+SELECT count(*)
+FROM (
+  SELECT md_extract_code_blocks(E'```test\ncode\n```') as result
+  UNION ALL
+  SELECT md_extract_code_blocks(NULL) as result
+) t
+WHERE t.result IS NOT NULL;
+----
+1
+
+# Test COALESCE with NULLs
+query
+SELECT len(COALESCE(md_extract_links(NULL), md_extract_links('[]'))) = 0;
+----
+t
+
+#===================================================================
+# Test 10: Transaction and Concurrency Edge Cases
+#===================================================================
+
+# Test in transaction context (basic)
+statement ok
+BEGIN TRANSACTION;
+
+query
+SELECT len(md_extract_code_blocks(E'```test\ncode\n```'));
+----
+1
+
+statement ok
+ROLLBACK;
+
+# Test with CTEs
+query
+WITH test_data AS (
+  SELECT E'```python\nprint("test")\n```' as markdown_content
+)
+SELECT len(md_extract_code_blocks(markdown_content))
+FROM test_data;
+----
+1
+
+# Test with window functions
+query rowsort
+SELECT 
+  content,
+  len(md_extract_links(content)) as link_count,
+  sum(len(md_extract_links(content))) OVER () as total_links
+FROM (VALUES 
+  ('[Link1](http://a.com)'),
+  ('[Link2](http://b.com)'),
+  ('No links here')
+) as docs(content);
+----
+No links here	0	2
+[Link1](http://a.com)	1	2
+[Link2](http://b.com)	1	2

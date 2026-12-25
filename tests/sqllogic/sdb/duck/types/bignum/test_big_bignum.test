@@ -1,0 +1,19 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Test queries over big bignums
+
+statement ok
+create table t as select concat('1', repeat('0', i))::bignum as a from range(0,100) tbl(i)
+
+# a BIGNUM can't be sent to a client yet (https://github.com/serenedb/serenedb/issues/2960), so the query reads it as text
+query
+select sum(a)::TEXT from t
+----
+1111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111
+
+# as above
+query
+select sum(a)::TEXT from t where a < 10000000
+----
+1111111

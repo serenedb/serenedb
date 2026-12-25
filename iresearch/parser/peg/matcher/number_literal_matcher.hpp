@@ -1,0 +1,51 @@
+#pragma once
+
+#include <absl/algorithm/container.h>
+
+#include "iresearch/parser/peg/tokenizer/tokenizer.hpp"
+#include "iresearch/parser/peg/matcher.hpp"
+
+namespace duckdb {
+
+class NumberLiteralMatcher : public AtomicMatcher {
+public:
+	static constexpr MatcherType TYPE = MatcherType::NUMBER_LITERAL;
+
+public:
+	NumberLiteralMatcher() : AtomicMatcher(TYPE) {
+	}
+
+	bool CanStartWith(const GrammarSymbol &symbol) const override {
+		return symbol.token_class == TokenClass::NUMBER;
+	}
+
+	ParseResult *MatchAtomic(MatchState &state) const override {
+		const auto text = state.tokens[state.position].text;
+		if (!IsNumberLiteral(text)) {
+			return nullptr;
+		}
+		state.Consume(TokenType::NUMBER_LITERAL);
+		return state.MakeResult<NumberParseResult>(text);
+	}
+
+	SuggestionType AddSuggestionInternal(MatchState &state) const override {
+		return SuggestionType::MANDATORY;
+	}
+
+	std::string ToString() const override {
+		return "NUMBER_LITERAL";
+	}
+
+private:
+	static bool IsNumberLiteral(std::string_view text) {
+		if (text.size() >= 2 && text[0] == '0' && Tokenizer::CharacterIsIntegerPrefix(text[1])) {
+			return Tokenizer::PrefixedIntegerLength(text) == text.size();
+		}
+		if (absl::c_count_if(text, Tokenizer::CharacterIsScientific) > 1) {
+			throw ParserException("Already found scientific notation");
+		}
+		return true;
+	}
+};
+
+} // namespace duckdb

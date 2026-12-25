@@ -1,0 +1,8 @@
+# description: Test List Zip with no arguments.
+
+# https://github.com/duckdb/duckdb-fuzzer/issues/1361
+statement error
+SELECT array_zip() AS c0;
+
+statement error
+SELECT list_zip()

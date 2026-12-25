@@ -1,0 +1,17 @@
+# description: Test ALTER TABLE DROP COLUMN: standard drop column
+
+statement ok
+CREATE TABLE test(i INTEGER, j INTEGER)
+
+statement ok
+INSERT INTO test VALUES (1, 1), (2, 2)
+
+statement ok
+ALTER TABLE test DROP COLUMN j
+
+query rowsort
+SELECT * FROM test
+----
+i
+1
+2

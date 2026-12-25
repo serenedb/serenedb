@@ -1,0 +1,36 @@
+show-column-names false
+
+# description: Test array extract on unnamed structs
+
+statement error cannot be used on an unnamed struct
+SELECT (ROW(42, 84))['element']
+
+query
+SELECT (ROW(42, 84))[1]
+----
+42
+
+query
+SELECT (ROW(42, 84))[2]
+----
+84
+
+query
+SELECT UNNEST(ROW(42, 84))
+----
+42	84
+
+statement error out of range
+SELECT (ROW(42, 84))[0]
+
+statement error out of range
+SELECT (ROW(42, 84))[9999]
+
+statement error out of range
+SELECT (ROW(42, 84))[-1]
+
+statement error out of range
+SELECT (ROW(42, 84))[9223372036854775807]
+
+statement error out of range
+SELECT (ROW(42, 84))[(-9223372036854775808)::BIGINT]

@@ -1,0 +1,58 @@
+show-column-names false
+
+# description: Test basic comparison statements
+
+# = and == are the same
+query
+SELECT 1 == 1, 1 = 1, 1 == 0, 1 = 0, 1 == NULL
+----
+t	t	f	f	NULL
+
+# != and <> are the same
+query
+SELECT 1 <> 1, 1 != 1, 1 <> 0, 1 != 0, 1 <> NULL
+----
+f	f	t	t	NULL
+
+# chained comparisons are not supported; combine separate comparisons with AND
+statement error Chained comparisons are not supported, use AND to combine comparisons
+SELECT 1 = 1 = 1;
+
+statement error Chained comparisons are not supported, use AND to combine comparisons
+SELECT 1 < 2 < 3;
+
+statement error Chained comparisons are not supported, use AND to combine comparisons
+SELECT 1 IS DISTINCT FROM 2 IS DISTINCT FROM 3;
+
+query
+SELECT 1 < 2 AND 2 < 3
+----
+t
+
+# Test auto casting of comparison statements
+# string <> number comparisons should result in the string being cast to a number
+statement error
+select ('abc' between 20 and True);
+
+statement error
+select 'abc' > 10
+
+statement error
+select 20.0 = 'abc'
+
+# 1000 > 20
+query
+select '1000' > 20
+----
+t
+
+# ... but '1000' < '20'!
+query
+select '1000' > '20'
+----
+f
+
+query
+select ('abc' between '20' and 'true');
+----
+t

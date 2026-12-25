@@ -11,30 +11,13 @@ statement ok
 SET TimeZone = 'Europe/Berlin';
 
 query
-EXPLAIN SELECT time_bucket(INTERVAL '1 hour', ts) AS b, count(*) AS c FROM tb GROUP BY 1;
+EXPLAIN (FORMAT compact) SELECT time_bucket(INTERVAL '1 hour', ts) AS b, count(*) AS c FROM tb GROUP BY 1;
 ----
 QUERY PLAN
-╭─ PROJECTION ───────────────────────────────────────╮
-│ Projections:                                       │
-│ __internal_date_trunc_unbucket(#0, 3600000000, 0), │
-│ #1                                                 │
-│ ~750 rows                                          │
-╰──────────────────────────┬─────────────────────────╯
-╭─ PERFECT_HASH_GROUP_BY ──┴─────────────────────────╮
-│ Groups: #0                                         │
-│ Aggregates: count_star()                           │
-│ ~750 rows                                          │
-╰──────────────────────────┬─────────────────────────╯
-╭─ PROJECTION ─────────────┴─────────────────────────╮
-│ Projections:                                       │
-│ __internal_date_trunc_bucket(ts, 3600000000, 0)    │
-│ ~1,501 rows                                        │
-╰──────────────────────────┬─────────────────────────╯
-╭─ IRESEARCH_SCAN ─────────┴─────────────────────────╮
-│ Table: tb                                          │
-│ Projections: ts                                    │
-│ ~1,501 rows                                        │
-╰────────────────────────────────────────────────────╯
+PROJECTION (est=750) Projections: __internal_date_trunc_unbucket(#0, 3600000000, 0), #1
+  PERFECT_HASH_GROUP_BY (est=750) Groups: #0; Aggregates: count_star()
+    PROJECTION (est=1501) Projections: __internal_date_trunc_bucket(ts, 3600000000, 0)
+      IRESEARCH_SCAN (est=1501) Table: tb; Projections: ts
 
 query
 SELECT coalesce(time_bucket(INTERVAL '7 days', ts)::VARCHAR, 'null') AS b, count(*) AS c, sum(v) AS s FROM tb GROUP BY 1 ORDER BY 1;
@@ -145,56 +128,22 @@ b	c
 2025-09-28 04:30:00+02	1
 
 query
-EXPLAIN SELECT time_bucket(INTERVAL '1 day', tstz, 'Europe/Berlin') AS b, count(*) AS c FROM tb GROUP BY 1;
+EXPLAIN (FORMAT compact) SELECT time_bucket(INTERVAL '1 day', tstz, 'Europe/Berlin') AS b, count(*) AS c FROM tb GROUP BY 1;
 ----
 QUERY PLAN
-╭─ PROJECTION ──────────────────────────────────────────────────────────────────────────────────────────────────────────╮
-│ Projections:                                                                                                          │
-│ time_bucket('1 day'::INTERVAL, __internal_icu_date_trunc_unbucket('time_bucket_day', #0, 1, 10959), 'Europe/Berlin'), │
-│ #1                                                                                                                    │
-│ ~750 rows                                                                                                             │
-╰───────────────────────────────────────────────────────────┬───────────────────────────────────────────────────────────╯
-╭─ PERFECT_HASH_GROUP_BY ───────────────────────────────────┴───────────────────────────────────────────────────────────╮
-│ Groups: #0                                                                                                            │
-│ Aggregates: count_star()                                                                                              │
-│ ~750 rows                                                                                                             │
-╰───────────────────────────────────────────────────────────┬───────────────────────────────────────────────────────────╯
-╭─ PROJECTION ──────────────────────────────────────────────┴───────────────────────────────────────────────────────────╮
-│ Projections:                                                                                                          │
-│ __internal_icu_date_trunc_bucket('time_bucket_day', tstz, 1, 10959)                                                   │
-│ ~1,501 rows                                                                                                           │
-╰───────────────────────────────────────────────────────────┬───────────────────────────────────────────────────────────╯
-╭─ IRESEARCH_SCAN ──────────────────────────────────────────┴───────────────────────────────────────────────────────────╮
-│ Table: tb                                                                                                             │
-│ Projections: tstz                                                                                                     │
-│ ~1,501 rows                                                                                                           │
-╰───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+PROJECTION (est=750) Projections: time_bucket('1 day'::INTERVAL, __internal_icu_date_trunc_unbucket('time_bucket_day', #0, 1, 10959), 'Europe/Berlin'), #1
+  PERFECT_HASH_GROUP_BY (est=750) Groups: #0; Aggregates: count_star()
+    PROJECTION (est=1501) Projections: __internal_icu_date_trunc_bucket('time_bucket_day', tstz, 1, 10959)
+      IRESEARCH_SCAN (est=1501) Table: tb; Projections: tstz
 
 query
-EXPLAIN SELECT tstz::DATE AS d, count(*) AS c FROM tb GROUP BY 1;
+EXPLAIN (FORMAT compact) SELECT tstz::DATE AS d, count(*) AS c FROM tb GROUP BY 1;
 ----
 QUERY PLAN
-╭─ PROJECTION ─────────────────────────────────────────────────╮
-│ Projections:                                                 │
-│ CAST(__internal_icu_date_trunc_unbucket('day', #0) AS DATE), │
-│ #1                                                           │
-│ ~750 rows                                                    │
-╰───────────────────────────────┬──────────────────────────────╯
-╭─ PERFECT_HASH_GROUP_BY ───────┴──────────────────────────────╮
-│ Groups: #0                                                   │
-│ Aggregates: count_star()                                     │
-│ ~750 rows                                                    │
-╰───────────────────────────────┬──────────────────────────────╯
-╭─ PROJECTION ──────────────────┴──────────────────────────────╮
-│ Projections:                                                 │
-│ __internal_icu_date_trunc_bucket('day', tstz)                │
-│ ~1,501 rows                                                  │
-╰───────────────────────────────┬──────────────────────────────╯
-╭─ IRESEARCH_SCAN ──────────────┴──────────────────────────────╮
-│ Table: tb                                                    │
-│ Projections: tstz                                            │
-│ ~1,501 rows                                                  │
-╰──────────────────────────────────────────────────────────────╯
+PROJECTION (est=750) Projections: CAST(__internal_icu_date_trunc_unbucket('day', #0) AS DATE), #1
+  PERFECT_HASH_GROUP_BY (est=750) Groups: #0; Aggregates: count_star()
+    PROJECTION (est=1501) Projections: __internal_icu_date_trunc_bucket('day', tstz)
+      IRESEARCH_SCAN (est=1501) Table: tb; Projections: tstz
 
 query
 SELECT coalesce((tstz::DATE)::VARCHAR, 'null') AS d, count(*) AS c FROM tb WHERE tstz >= '2025-10-24 22:00:00+00' AND tstz < '2025-10-27 23:00:00+00' OR tstz IS NULL GROUP BY 1 ORDER BY 1;

@@ -110,7 +110,6 @@ BENCHMARK_CAPTURE(BM_StreamedResponse, zstd, "zstd")
   ->Arg(1 << 20);
 BENCHMARK_CAPTURE(BM_StreamedResponse, br, "br")->Arg(64 << 10)->Arg(1 << 20);
 BENCHMARK_CAPTURE(BM_StreamedResponse, lz4, "lz4")->Arg(64 << 10)->Arg(1 << 20);
-BENCHMARK_CAPTURE(BM_StreamedResponse, zxc, "zxc")->Arg(64 << 10)->Arg(1 << 20);
 BENCHMARK_CAPTURE(BM_StreamedResponse, snappy, "snappy")
   ->Arg(64 << 10)
   ->Arg(1 << 20);

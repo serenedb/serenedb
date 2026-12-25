@@ -57,20 +57,12 @@ id
 1
 
 query
-EXPLAIN SELECT id FROM lep_plain_idx WHERE msg LIKE '50\%%';
+EXPLAIN (FORMAT compact) SELECT id FROM lep_plain_idx WHERE msg LIKE '50\%%';
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───────╮
-│ Index: lep_plain_idx   │
-│ Lookup: search         │
-│ Index Filter:          │
-│ ╭─ Starts With ──────╮ │
-│ │ Field: msg(string) │ │
-│ │ Prefix: 50%        │ │
-│ ╰────────────────────╯ │
-│ Projections: id        │
-│ ~1 row                 │
-╰────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: lep_plain_idx; Lookup: search; Projections: id
+  Index Filter:
+    Starts With {Field: msg(string); Prefix: 50%}
 
 query
 SELECT id FROM lep_plain_idx WHERE msg @@ ts_like('50\%%') ORDER BY id
@@ -147,16 +139,10 @@ SELECT id FROM lep_trail_idx WHERE msg LIKE 'zz\'
 id
 
 query
-EXPLAIN SELECT id FROM lep_trail_idx WHERE msg LIKE 'zz\'
+EXPLAIN (FORMAT compact) SELECT id FROM lep_trail_idx WHERE msg LIKE 'zz\'
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ────────────╮
-│ Index: lep_trail_idx        │
-│ Lookup: search              │
-│ Projections: id             │
-│ Column Filter: msg ~~ 'zz\\' │
-│ ~1 row                      │
-╰─────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: lep_trail_idx; Lookup: search; Projections: id; Column Filter: (msg ~~ 'zz\\')
 
 query
 SELECT id FROM lep_trail_idx WHERE msg LIKE 'ab\\' ORDER BY id

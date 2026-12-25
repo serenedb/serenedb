@@ -1,0 +1,55 @@
+# description: Test ART VARCHAR keys.
+
+statement ok
+CREATE TABLE strings(i varchar);
+
+statement ok
+CREATE INDEX i_index ON strings(i);
+
+statement ok
+INSERT INTO strings VALUES ('test'), ('test1'), ('vest1'), ('somesuperbigstring'), ('somesuperbigstring1'),
+	('somesuperbigstring2'), ('somesuperbigstring'), ('maybesomesuperbigstring'),
+	('maybesomesuperbigstringmaybesomesuperbigstringmaybesomesuperbigstringmaybesomesuperbigstringmaybesomesuperbigstringmaybesomesuperbigstringmaybesomesuperbigstring'),
+	('maybesomesuperbigstringmaybesomesuperbigstringmaybesomesuperbigstringmaybesomesuperbigstringmaybesomesuperbigstringmaybesomesuperbigstringmaybesomesuperbigstring2');
+
+query
+SELECT COUNT(i) FROM strings WHERE i = 'test';
+----
+count
+1
+
+query
+SELECT COUNT(i) FROM strings WHERE i = 'somesuperbigstring';
+----
+count
+2
+
+query
+SELECT COUNT(i) FROM strings WHERE i = 'maybesomesuperbigstringmaybesomesuperbigstringmaybesomesuperbigstringmaybesomesuperbigstringmaybesomesuperbigstringmaybesomesuperbigstringmaybesomesuperbigstring';
+----
+count
+1
+
+query
+SELECT COUNT(i) FROM strings WHERE i = 'maybesomesuperbigstringmaybesomesuperbigstringmaybesomesuperbigstringmaybesomesuperbigstringmaybesomesuperbigstringmaybesomesuperbigstringmaybesomesuperbigstring2';
+----
+count
+1
+
+query
+SELECT COUNT(i) FROM strings WHERE i >= 'somesuperbigstring' and i <='somesuperbigstringz';
+----
+count
+4
+
+query
+SELECT COUNT(i) FROM strings WHERE i = 'somesuperthisdoesnotexist';
+----
+count
+0
+
+statement ok
+DROP INDEX i_index;
+
+statement ok
+DROP TABLE strings;

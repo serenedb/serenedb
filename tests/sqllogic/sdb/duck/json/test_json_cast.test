@@ -1,0 +1,59 @@
+show-column-names false
+control comparemode duckdb
+
+query
+SELECT '1010'::BIT(4)::JSON::BIT(4)
+----
+1010
+
+# serened computes a BIGNUM but can't send it to a client: https://github.com/serenedb/serenedb/issues/2960
+statement error
+SELECT 123456789012345678901234567890123456789012345678901234567890::BIGNUM::JSON::BIGNUM
+----
+db error: ERROR: Type 'BIGNUM' is not supported
+
+
+# Enums need to be converted to valid JSON too
+statement ok
+CREATE TYPE mood AS ENUM ('sad', 'ok', 'happy');
+
+query
+SELECT 'sad'::mood::JSON
+----
+"sad"
+
+query
+SELECT 'sad'::mood::JSON::mood;
+----
+sad
+
+query
+SELECT 1::UNION(a INTEGER, b VARCHAR)::JSON::UNION(a INTEGER, b VARCHAR)
+----
+1
+
+query
+SELECT [1]::INT[1]::JSON::INT[1]
+----
+{1}
+
+# serened prints a VARIANT as JSON, so a string comes back in double quotes (docs/reference/sql/types/variant.md)
+query
+SELECT 'foo'::VARIANT::JSON::VARIANT
+----
+"foo"
+
+# serened reads an array literal of JSON values into JSON[], as DuckDB's own test expects, and prints the list as PostgreSQL prints an array
+query
+SELECT TRY_CAST(v AS JSON[]) FROM (VALUES ('{}')) t(v)
+----
+{}
+
+# as above
+query rowsort
+SELECT TRY_CAST(v AS JSON[]) FROM (VALUES ('{"[1]",NULL,"{\"a\": 2}"}'), ('{"[1]","x"}'), ('{1,2'), (' {7} ')) t(v)
+----
+NULL
+NULL
+{7}
+{[1],NULL,"{\\"a\\": 2}"}

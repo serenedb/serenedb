@@ -1,0 +1,47 @@
+show-column-names false
+
+# description: Type mismatch in map concat
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+CREATE TABLE mytable(i INT)
+
+## https://github.com/duckdb/duckdb-fuzzer/issues/3244
+statement ok
+SELECT
+    (
+        SELECT
+            (
+                SELECT (SELECT ref_2.i)
+                FROM mytable AS ref_2
+            )
+        WHERE
+            (
+                SELECT subq_0.i AS c1
+            )
+    )
+FROM mytable AS subq_0
+
+# the query names DuckDB's default schema, main; serened's is public, as PostgreSQL's is, so the file creates main and the table in it
+statement ok
+CREATE SCHEMA IF NOT EXISTS main;
+
+statement ok
+create table main.all_types as select * exclude(small_enum, medium_enum, large_enum) from test_all_types() limit 0;
+
+# https://github.com/duckdb/duckdb-fuzzer/issues/3124
+statement ok
+SELECT
+NULL
+FROM main.all_types AS ref_0
+WHERE
+EXISTS(
+	SELECT EXISTS(
+		  SELECT NULL
+		  FROM main.all_types AS ref_3
+		  WHERE EXISTS(SELECT NULL WHERE ref_3."varchar")
+	)
+	FROM (SELECT NULL WHERE EXISTS(SELECT NULL WHERE ref_0."varchar")))

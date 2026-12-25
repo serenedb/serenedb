@@ -1,0 +1,43 @@
+# description: SQLancer bug found with statistics not being properly updated on empty strings
+
+statement ok
+BEGIN TRANSACTION;
+
+statement ok
+CREATE TABLE t0(c0 VARCHAR NOT NULL DEFAULT(-1981039679), c1 TIMESTAMP);;
+
+statement ok
+INSERT INTO t0 VALUES('',NULL);
+
+statement ok
+COMMIT;
+
+query
+select ''>'!9t';
+----
+?column?
+f
+
+query
+select ''<='!9t';
+----
+?column?
+t
+
+query
+SELECT ((t0.c0)>('!9t')) FROM t0;
+----
+?column?
+f
+
+query
+SELECT COUNT(*) FROM t0 WHERE ((t0.c0)>('!9t'));
+----
+count
+0
+
+query
+SELECT COUNT(*) FROM t0 WHERE NOT((t0.c0)>('!9t'));
+----
+count
+1

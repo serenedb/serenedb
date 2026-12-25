@@ -1,0 +1,6 @@
+show-column-names false
+
+# description: PEG should accept (currently rejects): Parser Error: Enum transform failed: could not find mapping for 'SeqMinOrMax'
+
+statement ok
+CREATE OR REPLACE SEQUENCE t1 NO MINVALUE

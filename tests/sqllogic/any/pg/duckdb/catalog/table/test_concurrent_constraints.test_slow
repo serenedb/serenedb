@@ -1,0 +1,16 @@
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+CREATE TABLE tbl_constraints(pk INT PRIMARY KEY, u INT UNIQUE, s INT CHECK (s > 42), d INT CHECK (d + 1 < 42));
+
+concurrentloop threadid 0 100
+
+# the row is read as text: its conbin is a pg_node_tree, which the runner can't decode over the extended protocol
+statement ok
+SELECT c.oid,c::TEXT,t.relname as tabrelname, case when c.contype='c' then substring(pg_get_constraintdef(c.oid), 7) else null end consrc_copy
+      FROM pg_catalog.pg_constraint c
+      INNER JOIN pg_catalog.pg_class t ON t.oid=c.conrelid limit 5;
+
+endloop

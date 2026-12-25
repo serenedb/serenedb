@@ -19,74 +19,73 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <algorithm>
-#include <duckdb/common/fault_points.hpp>
-#include <iresearch/index/index_reader.hpp>
+#include <iresearch/common/fault_points.hpp>
+#include <iresearch/index/segment_view.hpp>
 #include <iresearch/search/docs/make.hpp>
 #include <iresearch/search/hits/make.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
-#include <limits>
 
+#include "connector/column_id.h"
 #include "connector/scan/scan_plan.h"
 #include "connector/scan/scan_state.h"
-#include "connector/search_pk_lookup.h"
 
 namespace sdb::connector {
 namespace {
 
-bool Resumes(const ScanGlobalState& g, const StreamLocalState& l) noexcept {
-  return l.root_seg == l.unit.seg && g.RowsOf(l.unit).begin >= l.stop_row;
+template<bool Scored>
+bool Resumes(const ScanGlobalState& g,
+             const StreamLocalState<Scored>& l) noexcept {
+  return l.hit_batcher->Bound(l.unit.seg) &&
+         g.RowsOf(l.unit).begin >= l.stop_row;
 }
 
-void StartUnit(ScanGlobalState& g, StreamLocalState& l) {
+template<bool Scored>
+void StartUnit(ScanGlobalState& g, StreamLocalState<Scored>& l) {
   const auto seg_idx = l.unit.seg;
-  const auto& seg = (*g.reader)[seg_idx];
+  const auto& seg = g.reader[seg_idx];
   const bool resume = Resumes(g, l);
   const auto rows = g.RowsOf(l.unit);
   l.next_row = rows.begin;
   l.stop_row = rows.end;
   l.unit_done = false;
   l.started = true;
-  if (resume) {
+  if (!resume) {
+    if (g.needs_lookup && !seg.Column(kGeneratedPKId)) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("inverted-index segment has no stored PK column but the "
+                "query needs to map hits back to source rows"));
+    }
+    SDB_ASSERT(l.hit_batcher->Empty());
+    l.hit_batcher->BeginSegment(seg_idx, seg, g.client_context,
+                                &l.filter_states, l.seg_cls.active);
+  } else if (!g.remote) {
     l.unit_done = !l.root;
     return;
   }
-  if (g.needs_lookup && !SegmentPkColumn(*g.reader, seg_idx).second) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INTERNAL_ERROR),
-      ERR_MSG("inverted-index segment has no stored PK column but the query "
-              "needs to map hits back to source rows"));
-  }
-  SDB_ASSERT(l.hit_batcher->Empty());
-  l.hit_batcher->BeginSegment(seg_idx, seg.GetColReader(), g.client_context,
-                              &l.filter_states, l.seg_cls.active);
   const auto& seg_query = EnsureSegmentQuery(g, &l, seg_idx);
   if (irs::QueryBuilder::IsEmpty(seg_query)) {
-    l.root.reset();
-    l.root_seg = seg_idx;
+    l.ReleasePlans();
     l.unit_done = true;
     return;
   }
   const auto span = g.UnitSpan(l.unit);
-  l.scored = g.ScanScore();
-  if (l.scored) {
+  if constexpr (Scored) {
     SDB_ENSURE(g.scorer_obj != nullptr,
                "a scan that emits a score has a scorer to compute it with");
     l.score_fetcher.Clear();
-    auto root = irs::hits::MakeRoot(
+    l.root = irs::hits::MakeRoot(
       seg_query,
       {.scorer = *g.scorer_obj, .fetcher = l.score_fetcher, .span = span});
-    EnsurePlanned(root != nullptr);
-    l.root = std::move(root);
   } else {
-    auto root = irs::docs::MakeRoot(seg_query, {.span = span});
-    EnsurePlanned(root != nullptr);
-    l.root = std::move(root);
+    l.root = irs::docs::MakeRoot(seg_query, {.span = span});
   }
-  l.root_seg = seg_idx;
+  EnsurePlanned(l.root != nullptr);
 }
 
-uint64_t SampledRow(const ScanGlobalState& g, StreamLocalState& l,
+template<bool Scored>
+uint64_t SampledRow(const ScanGlobalState& g, StreamLocalState<Scored>& l,
                     uint64_t row) {
   while (row < l.stop_row) {
     const auto vector = row / STANDARD_VECTOR_SIZE;
@@ -103,17 +102,23 @@ uint64_t SampledRow(const ScanGlobalState& g, StreamLocalState& l,
   return row;
 }
 
-duckdb::idx_t KeepSampledHits(const ScanGlobalState& g, StreamLocalState& l,
-                              duckdb::idx_t n) {
+template<bool Scored>
+duckdb::idx_t KeepSampledHits(const ScanGlobalState& g,
+                              StreamLocalState<Scored>& l, duckdb::idx_t n) {
   auto& batcher = *l.hit_batcher;
   auto* docs = batcher.WindowHead();
-  auto* scores = l.scored ? batcher.ScoreHead() : nullptr;
   duckdb::idx_t kept = 0;
+  const auto& segment = g.reader[l.unit.seg];
+  uint64_t row = 0;
+  auto position = g.segments[l.unit.seg].first_row;
   for (duckdb::idx_t i = 0; i != n; ++i) {
-    if (g.sampling.KeepsRow(docs[i] - irs::doc_limits::min())) {
+    const uint64_t next = docs[i];
+    position += next - row - DeletedRows(segment, row, next);
+    row = next;
+    if (g.sampling.KeepsRow(position)) {
       docs[kept] = docs[i];
-      if (scores) {
-        scores[kept] = scores[i];
+      if constexpr (Scored) {
+        batcher.ScoreHead()[kept] = batcher.ScoreHead()[i];
       }
       ++kept;
     }
@@ -121,7 +126,8 @@ duckdb::idx_t KeepSampledHits(const ScanGlobalState& g, StreamLocalState& l,
   return kept;
 }
 
-void PushHits(const ScanGlobalState& g, StreamLocalState& l) {
+template<bool Scored>
+void PushHits(ScanGlobalState& g, StreamLocalState<Scored>& l) {
   auto& batcher = *l.hit_batcher;
   const auto& sampling = g.sampling;
   const bool sample_vectors =
@@ -146,6 +152,9 @@ void PushHits(const ScanGlobalState& g, StreamLocalState& l) {
       l.unit_done = true;
       return;
     }
+    if (row >= l.ahead_check) [[unlikely]] {
+      MoveReadAhead(g, l, row);
+    }
     const auto span = batcher.OpenWindow(row);
     if (span == 0) {
       l.next_row = row;
@@ -156,15 +165,16 @@ void PushHits(const ScanGlobalState& g, StreamLocalState& l) {
         ? std::min<uint64_t>(
             l.stop_row, (row / STANDARD_VECTOR_SIZE + 1) * STANDARD_VECTOR_SIZE)
         : l.stop_row;
-    const auto width =
-      static_cast<irs::doc_id_t>(std::min<uint64_t>(span, end - row));
-    const auto min = irs::doc_limits::min() + static_cast<irs::doc_id_t>(row);
-    const auto max = min + width;
-    auto n = l.scored
-               ? irs::utils::downCast<irs::hits::Root>(l.root.get())
-                   ->Run(min, max, batcher.WindowHead(), batcher.ScoreHead())
-               : irs::utils::downCast<irs::docs::Root>(l.root.get())
-                   ->Run(min, max, batcher.WindowHead());
+    const uint32_t width = std::min<uint64_t>(span, end - row);
+    const irs::doc_id_t min = row;
+    const irs::doc_id_t max = min + width;
+    auto n = [&] {
+      if constexpr (Scored) {
+        return l.root->Run(min, max, batcher.WindowHead(), batcher.ScoreHead());
+      } else {
+        return l.root->Run(min, max, batcher.WindowHead());
+      }
+    }();
     if (sample_rows) {
       n = KeepSampledHits(g, l, n);
     }
@@ -173,8 +183,9 @@ void PushHits(const ScanGlobalState& g, StreamLocalState& l) {
   }
 }
 
+template<bool Scored>
 duckdb::idx_t EmitChunk(duckdb::ClientContext& ctx, ScanGlobalState& g,
-                        StreamLocalState& l, duckdb::DataChunk& output,
+                        StreamLocalState<Scored>& l, duckdb::DataChunk& output,
                         bool flush) {
   auto& batcher = *l.hit_batcher;
   for (;;) {
@@ -203,8 +214,9 @@ duckdb::idx_t EmitChunk(duckdb::ClientContext& ctx, ScanGlobalState& g,
   }
 }
 
+template<bool Scored>
 bool Deliver(duckdb::ClientContext& ctx, ScanGlobalState& g,
-             StreamLocalState& l, duckdb::DataChunk& output,
+             StreamLocalState<Scored>& l, duckdb::DataChunk& output,
              duckdb::idx_t added) {
   SDB_ASSERT(added <= STANDARD_VECTOR_SIZE);
   const auto kept = FinalizeBatch(ctx, g, l, output, added);
@@ -218,9 +230,10 @@ bool Deliver(duckdb::ClientContext& ctx, ScanGlobalState& g,
 
 }  // namespace
 
+template<bool Scored>
 void RunStreamScan(duckdb::ClientContext& ctx,
                    duckdb::TableFunctionInput& input, ScanGlobalState& g,
-                   StreamLocalState& l, duckdb::DataChunk& output) {
+                   StreamLocalState<Scored>& l, duckdb::DataChunk& output) {
   if (!RunPrepareStage(input, g, l)) {
     return;
   }
@@ -260,5 +273,13 @@ void RunStreamScan(duckdb::ClientContext& ctx,
   }
   output.SetChildCardinality(0);
 }
+
+template void RunStreamScan<false>(duckdb::ClientContext&,
+                                   duckdb::TableFunctionInput&,
+                                   ScanGlobalState&, StreamLocalState<false>&,
+                                   duckdb::DataChunk&);
+template void RunStreamScan<true>(duckdb::ClientContext&,
+                                  duckdb::TableFunctionInput&, ScanGlobalState&,
+                                  StreamLocalState<true>&, duckdb::DataChunk&);
 
 }  // namespace sdb::connector

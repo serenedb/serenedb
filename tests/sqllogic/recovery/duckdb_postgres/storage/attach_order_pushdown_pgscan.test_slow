@@ -1,0 +1,171 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test ORDER BY pushdown over an attached Postgres table
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pg_admin_${__DATABASE__} (TYPE POSTGRES);
+
+statement ok
+CALL postgres_execute('pg_admin_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__} TEMPLATE postgresscanner', use_transaction = false);
+
+statement ok
+DETACH pg_admin_${__DATABASE__};
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s1 (TYPE POSTGRES);
+
+statement ok
+DROP TABLE IF EXISTS s1.order_test;
+
+statement ok
+CALL postgres_execute('s1', 'CREATE TABLE order_test (id INT NOT NULL PRIMARY KEY, val INT, name TEXT)');
+
+statement ok
+CALL pg_clear_cache();
+
+statement ok
+INSERT INTO s1.order_test VALUES
+    (1, 10, 'alice'),
+    (2, 20, 'bob'),
+    (3, NULL, 'carol'),
+    (4, 30, 'dave'),
+    (5, 15, 'eve'),
+    (6, NULL, 'frank'),
+    (7, 25, 'grace'),
+    (8, 5, 'heidi'),
+    (9, 35, 'ivan'),
+    (10, 20, 'judy');
+
+# ASC with NULLS LAST (DuckDB default) + LIMIT
+query
+SELECT * FROM s1.order_test ORDER BY val, id LIMIT 5;
+----
+8	5	heidi
+1	10	alice
+5	15	eve
+2	20	bob
+10	20	judy
+
+# DESC + LIMIT
+query
+SELECT * FROM s1.order_test ORDER BY val DESC LIMIT 3;
+----
+9	35	ivan
+4	30	dave
+7	25	grace
+
+# TopN with OFFSET
+query
+SELECT * FROM s1.order_test ORDER BY val, id LIMIT 3 OFFSET 2;
+----
+5	15	eve
+2	20	bob
+10	20	judy
+
+# Standalone ORDER BY
+
+query
+SELECT * FROM s1.order_test ORDER BY val, id;
+----
+8	5	heidi
+1	10	alice
+5	15	eve
+2	20	bob
+10	20	judy
+7	25	grace
+4	30	dave
+9	35	ivan
+3	NULL	carol
+6	NULL	frank
+
+# Composition with WHERE filter
+
+query
+SELECT * FROM s1.order_test WHERE val > 15 ORDER BY val DESC LIMIT 3;
+----
+9	35	ivan
+4	30	dave
+7	25	grace
+
+# Multi-column ORDER BY with filter
+query
+SELECT * FROM s1.order_test WHERE val IS NOT NULL ORDER BY val DESC, name ASC LIMIT 4;
+----
+9	35	ivan
+4	30	dave
+7	25	grace
+2	20	bob
+
+# Standalone ORDER BY with filter
+query
+SELECT * FROM s1.order_test WHERE val IS NOT NULL ORDER BY val, id;
+----
+8	5	heidi
+1	10	alice
+5	15	eve
+2	20	bob
+10	20	judy
+7	25	grace
+4	30	dave
+9	35	ivan
+
+# Projection pushdown: ORDER BY on column not in SELECT
+
+# Sort by column not in output
+query
+SELECT name FROM s1.order_test ORDER BY val, id;
+----
+heidi
+alice
+eve
+bob
+judy
+grace
+dave
+ivan
+carol
+frank
+
+# Sort by column not in output with LIMIT
+query
+SELECT name FROM s1.order_test ORDER BY val DESC LIMIT 3;
+----
+ivan
+dave
+grace
+
+# Sort by one column, output different column
+query
+SELECT id FROM s1.order_test ORDER BY name;
+----
+1
+2
+3
+4
+5
+6
+7
+8
+9
+10
+
+# WHERE + ORDER BY on non-output column + LIMIT
+query
+SELECT name FROM s1.order_test WHERE val IS NOT NULL ORDER BY val LIMIT 3;
+----
+heidi
+alice
+eve
+
+# Output multiple columns, sort by non-output column
+query
+SELECT id, name FROM s1.order_test ORDER BY val, id LIMIT 5;
+----
+8	heidi
+1	alice
+5	eve
+2	bob
+10	judy

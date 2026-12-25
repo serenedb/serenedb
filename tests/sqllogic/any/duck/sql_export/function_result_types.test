@@ -1,0 +1,53 @@
+show-column-names false
+
+# description: SQL export preserves function signatures, result types and scalar errors
+
+statement ok
+CREATE TABLE strings(s VARCHAR);
+
+statement ok
+DELETE FROM strings;
+
+query rowsort
+SELECT
+	(SELECT s FROM strings) COLLATE nocase,
+	(SELECT s FROM strings) COLLATE nocase = 'xxx';
+----
+NULL	NULL
+
+statement ok
+DELETE FROM strings;
+
+statement ok
+INSERT INTO strings VALUES ('XXX');
+
+query rowsort
+SELECT
+	(SELECT s FROM strings) COLLATE nocase,
+	(SELECT s FROM strings) COLLATE nocase = 'xxx';
+----
+XXX	t
+
+statement ok
+DELETE FROM strings;
+
+statement ok
+INSERT INTO strings VALUES (NULL);
+
+query rowsort
+SELECT
+	(SELECT s FROM strings) COLLATE nocase,
+	(SELECT s FROM strings) COLLATE nocase = 'xxx';
+----
+NULL	NULL
+
+statement ok
+INSERT INTO strings VALUES ('a');
+
+statement error More than one row returned
+SELECT (SELECT s FROM strings) COLLATE nocase;
+
+query
+SELECT quantile_cont(x, [0.0] ORDER BY x DESC), quantile_disc(x, [0.0] ORDER BY x DESC) FROM (VALUES (1), (2), (2), (NULL)) t(x);
+----
+{2}	{2}

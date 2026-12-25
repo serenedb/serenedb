@@ -1,0 +1,99 @@
+show-column-names false
+
+# description: test a chain of table creates and renames in a transaction, followed by a commit
+
+connection con1
+statement ok
+CREATE TABLE entry(i INTEGER);
+
+connection con1
+statement ok
+INSERT INTO entry VALUES (1)
+
+connection con2
+query
+SELECT * FROM entry
+----
+1
+
+connection con1
+statement ok
+BEGIN TRANSACTION;
+
+connection con1
+statement ok
+ALTER TABLE entry RENAME TO entry2;
+
+connection con1
+statement ok
+CREATE TABLE entry(j INTEGER);
+
+connection con1
+statement ok
+INSERT INTO entry VALUES (2)
+
+connection con1
+statement ok
+ALTER TABLE entry2 RENAME TO entry3;
+
+connection con1
+statement ok
+ALTER TABLE entry RENAME TO entry2;
+
+connection con1
+statement ok
+CREATE TABLE entry(k INTEGER);
+
+connection con1
+statement ok
+ALTER TABLE entry3 RENAME TO entry4;
+
+connection con1
+statement ok
+ALTER TABLE entry2 RENAME TO entry3;
+
+connection con1
+statement ok
+ALTER TABLE entry RENAME TO entry2;
+
+connection con2
+query
+SELECT * FROM entry
+----
+1
+
+connection con2
+statement error
+SELECT * FROM entry2
+
+connection con2
+statement error
+SELECT * FROM entry3
+
+connection con2
+statement error
+SELECT * FROM entry4
+
+connection con1
+statement ok
+COMMIT
+
+connection con2
+statement error
+SELECT * FROM entry
+
+connection con2
+query
+SELECT * FROM entry4
+----
+1
+
+connection con2
+query
+SELECT * FROM entry3
+----
+2
+
+connection con2
+statement ok
+SELECT * FROM entry2

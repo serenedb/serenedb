@@ -20,14 +20,15 @@
 
 #pragma once
 
-#include <absl/random/random.h>
+#include <absl/base/internal/endian.h>
 #include <absl/synchronization/mutex.h>
 
+#include <array>
 #include <atomic>
 #include <cstdint>
-#include <duckdb/common/fault_points.hpp>
-#include <duckdb/common/shared_ptr.hpp>
-#include <duckdb/main/client_context.hpp>
+#include <iresearch/common/fault_points.hpp>
+#include <iresearch/main/client_context.hpp>
+#include <iresearch/pg/scram.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <memory>
 #include <utility>
@@ -62,7 +63,7 @@ struct CancelToken {
   // Cancel()) on a locked shared_ptr, so a session mid-teardown is kept alive
   // for the call and a torn-down one is skipped.
   void Terminate() {
-    duckdb::shared_ptr<TransportBase> locked;
+    std::shared_ptr<TransportBase> locked;
     {
       absl::MutexLock lock{&mu};
       if (ctx) {
@@ -83,7 +84,7 @@ struct CancelToken {
   absl::Mutex mu;
   duckdb::ClientContext* ctx = nullptr;
   std::atomic<duckdb::idx_t> role = 0;
-  duckdb::weak_ptr<TransportBase> session;
+  std::weak_ptr<TransportBase> session;
 };
 
 // Process-wide registry mapping a connection's pid to its CancelToken.
@@ -94,34 +95,33 @@ struct CancelToken {
 class CancelRegistry {
  public:
   uint64_t Register(std::shared_ptr<CancelToken> token) {
-    bool terminating;
-    uint64_t key;
-    {
+    bool terminating = false;
+    uint64_t key = 0;
+    for (bool first = true; key == 0; first = false) {
+      std::array<uint8_t, sizeof(uint64_t)> entropy;
+      SDB_IF_FAILURE("cancel_key_random_fails") { return 0; }
+      if (!irs::pg::RandomBytes(entropy)) {
+        return 0;
+      }
+      // The high 32 bits are the "pid" reported by pg_backend_pid() and sent
+      // in BackendKeyData; PG pids are positive int32, so keep that half in
+      // [1, INT32_MAX]. The low 32 bits stay the full-entropy secret.
+      uint32_t pid = absl::big_endian::Load32(entropy.data()) & 0x7fffffffu;
+      if (pid == 0) {
+        pid = 1;
+      }
+      const uint32_t secret = absl::big_endian::Load32(entropy.data() + 4);
       absl::MutexLock lock{&_mu};
-      bool first = true;
-      for (;;) {
-        // The high 32 bits are the "pid" reported by pg_backend_pid() and sent
-        // in BackendKeyData; PG pids are positive int32, so keep that half in
-        // [1, INT32_MAX]. The low 32 bits stay the full-entropy secret.
-        const uint64_t entropy = absl::Uniform<uint64_t>(_gen);
-        uint32_t pid = static_cast<uint32_t>(entropy >> 32) & 0x7fffffffu;
-        if (pid == 0) {
-          pid = 1;
-        }
-        SDB_IF_FAILURE("cancel_registry_reuse_pid") {
-          if (first && !_tokens.empty()) {
-            pid = _tokens.begin()->first;
-          }
-        }
-        first = false;
-        const auto secret = static_cast<uint32_t>(entropy);
-        if (_tokens.try_emplace(pid, Entry{.secret = secret, .token = token})
-              .second) {
-          key = (static_cast<uint64_t>(pid) << 32) | secret;
-          break;
+      SDB_IF_FAILURE("cancel_registry_reuse_pid") {
+        if (first && !_tokens.empty()) {
+          pid = _tokens.begin()->first;
         }
       }
-      terminating = _terminating;
+      if (_tokens.try_emplace(pid, Entry{.secret = secret, .token = token})
+            .second) {
+        key = (static_cast<uint64_t>(pid) << 32) | secret;
+        terminating = _terminating;
+      }
     }
     if (terminating) {
       // Server shutdown already broadcast: this session raced past it.
@@ -197,7 +197,6 @@ class CancelRegistry {
 
   absl::Mutex _mu;
   Tokens _tokens ABSL_GUARDED_BY(_mu);
-  absl::BitGen _gen;
   bool _terminating = false;
 };
 

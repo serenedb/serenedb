@@ -1,0 +1,29 @@
+show-column-names false
+
+# 10000 is the radix_limit
+
+# Many distinct grouping values + many distinct aggregate inputs
+
+# Create the tables
+
+statement ok
+create table all_valid as select i%81982 as value, i%20000 as groups from range(200000) tbl(i);
+
+statement ok
+create table with_nulls as select CASE WHEN i%2343=0 THEN NULL ELSE i%63423 END as value, i%20000 as groups from range(200000) tbl(i);
+
+statement ok
+create table mostly_nulls as select CASE WHEN i%7=0 THEN i ELSE NULL END as value, i%20000 as groups from range(200000) tbl(i);
+
+# Only many distinct grouping values
+
+statement ok
+create table all_distinct as select 1 as value, i as groups from range(200000) tbl(i);
+
+query nosort q1
+select sum(distinct value), count(distinct value), avg(distinct value), sum(distinct value) as sum_distinct_again from all_distinct group by groups order by groups;
+----
+
+query nosort q1
+select sum(value), count(value), avg(value), sum(value) as sum_all_again from all_distinct group by groups order by groups;
+----

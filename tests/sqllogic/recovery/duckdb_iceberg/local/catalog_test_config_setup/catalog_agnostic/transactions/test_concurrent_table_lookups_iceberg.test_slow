@@ -1,0 +1,50 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+statement ok
+DROP TABLE IF EXISTS my_datalake.default_${__DATABASE__}.concurrent_lookup_a;
+
+statement ok
+DROP TABLE IF EXISTS my_datalake.default_${__DATABASE__}.concurrent_lookup_b;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.concurrent_lookup_a AS SELECT range AS i FROM range(10);
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.concurrent_lookup_b AS SELECT range AS i FROM range(20);
+
+concurrentloop i 0 16
+
+query
+SELECT count(*) FROM my_datalake.default_${__DATABASE__}.concurrent_lookup_a;
+----
+10
+
+query
+SELECT count(*) FROM my_datalake.default_${__DATABASE__}.concurrent_lookup_b;
+----
+20
+
+query
+SELECT sum(i) FROM my_datalake.default_${__DATABASE__}.concurrent_lookup_a;
+----
+45
+
+endloop
+
+statement ok
+DROP TABLE my_datalake.default_${__DATABASE__}.concurrent_lookup_a;
+
+statement ok
+DROP TABLE my_datalake.default_${__DATABASE__}.concurrent_lookup_b;

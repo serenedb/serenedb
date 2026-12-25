@@ -23,10 +23,12 @@
 #include <optional>
 
 #include "iresearch/analysis/token_attributes.hpp"
-#include "iresearch/index/index_reader.hpp"
+#include "iresearch/formats/posting/common.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/column_collector.hpp"
 #include "iresearch/search/detail/resolve.hpp"
 #include "iresearch/search/detail/scored_context.hpp"
+#include "iresearch/search/queries/term_state.hpp"
 #include "iresearch/search/scorers/score_args.hpp"
 #include "iresearch/search/scorers/score_provider.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
@@ -44,34 +46,29 @@ inline AttributeProvider& NoAttributes() noexcept {
 
 inline const FieldMeta& NoField() noexcept { return FieldMeta::kEmpty; }
 
-inline bool AllDocsConstant(const ScoreArgs& args) noexcept {
-  return args.stats == nullptr || !ScoresPerDoc(args.scorer);
-}
-
-inline ScoreFunction AllDocsScorer(const SubReader& segment,
-                                   const ScoreArgs& args) {
-  SDB_ASSERT(args.stats != nullptr);
-  return PrepareScore(args, segment, NoField(), NoAttributes());
-}
-
-inline score_t AllDocsScore(const SubReader& segment, const ScoreArgs& args) {
-  SDB_ASSERT(args.scorer != nullptr);
-  if (args.stats == nullptr) {
+inline score_t AllDocsScore(const SegmentView& segment,
+                            const AllDocsClause& clause,
+                            ColumnArgsFetcher* fetcher) {
+  const auto& record = clause.stats;
+  if (record.stats == nullptr) {
     return 0;
   }
-  return AllDocsScorer(segment, args).Score();
+  return PrepareScore({.scorer = record.scorer,
+                       .stats = record.stats,
+                       .fetcher = fetcher,
+                       .boost = clause.boost},
+                      segment, NoField(), NoAttributes())
+    .Score();
 }
 
 template<typename Query>
 score_t AllDocsScoreOf(const Query& query, const ScoredCtx& ctx) {
-  const auto record = query.Stats(ctx);
-  return AllDocsScore(query.Segment(), ScoreArgs{.scorer = record.scorer,
-                                                 .stats = record.stats,
-                                                 .fetcher = ctx.fetcher,
-                                                 .boost = query.Boost()});
+  return AllDocsScore(query.Segment(),
+                      {.boost = query.Boost(), .stats = query.Stats(ctx)},
+                      ctx.fetcher);
 }
 
-inline score_t ConstantTermScore(const SubReader& segment,
+inline score_t ConstantTermScore(const SegmentView& segment,
                                  const TermReader& field,
                                  const ScoreArgs& args) {
   LeafProvider provider;
@@ -80,7 +77,7 @@ inline score_t ConstantTermScore(const SubReader& segment,
   return PrepareScore(args, segment, field.meta(), provider).Score();
 }
 
-inline std::optional<score_t> ConstantOf(const SubReader& segment,
+inline std::optional<score_t> ConstantOf(const SegmentView& segment,
                                          const TermReader& field,
                                          const ScoreArgs& args) {
   if (args.scorer == nullptr || args.stats == nullptr) {
@@ -106,7 +103,7 @@ inline std::optional<score_t> ConstantOf(const SubReader& segment,
   return std::nullopt;
 }
 
-inline std::optional<score_t> ConstantOf(const SubReader& segment,
+inline std::optional<score_t> ConstantOf(const SegmentView& segment,
                                          const TermReader& field,
                                          const ScoreArgs& args,
                                          bool row_scaled) {
@@ -116,8 +113,8 @@ inline std::optional<score_t> ConstantOf(const SubReader& segment,
   return ConstantOf(segment, field, args);
 }
 
-inline score_t ConstantTermOf(const SubReader& segment, const TermReader& field,
-                              const ScoreArgs& args) {
+inline score_t ConstantTermOf(const SegmentView& segment,
+                              const TermReader& field, const ScoreArgs& args) {
   if (args.scorer == nullptr || args.stats == nullptr) {
     return 0;
   }
@@ -134,9 +131,9 @@ inline score_t ConstantTermOf(const SubReader& segment, const TermReader& field,
   return ConstantTermScore(segment, field, args);
 }
 
-inline score_t SingleDocScore(const SubReader& segment, const TermReader& field,
-                              doc_id_t doc, uint32_t freq,
-                              const ScoreArgs& args) {
+inline score_t SingleDocScore(const SegmentView& segment,
+                              const TermReader& field, doc_id_t doc,
+                              uint32_t freq, const ScoreArgs& args) {
   if (args.stats == nullptr) {
     return 0;
   }
@@ -149,6 +146,21 @@ inline score_t SingleDocScore(const SubReader& segment, const TermReader& field,
   auto score = PrepareScore(args, segment, field.meta(), provider);
   args.fetcher->Fetch(doc);
   return score.Score();
+}
+
+inline uint32_t InlineScores(const SegmentView& segment,
+                             const TermReader& field, const PostingMeta& meta,
+                             const ScoreArgs& args, doc_id_t* IRS_RESTRICT docs,
+                             score_t* IRS_RESTRICT scores) {
+  SDB_ASSERT(args.stats);
+  uint32_t freqs[doc_limits::kBlockSize];
+  const auto n =
+    InlineDocs<true>(meta, docs + meta.docs_count, freqs + meta.docs_count);
+  LeafProvider provider;
+  provider.freq.value = freqs;
+  const auto score = PrepareScore(args, segment, field.meta(), provider);
+  FetchAndScore(*args.fetcher, score, docs, scores, n);
+  return n;
 }
 
 }  // namespace irs::detail

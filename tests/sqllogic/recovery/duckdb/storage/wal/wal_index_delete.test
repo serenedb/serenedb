@@ -1,0 +1,56 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test index delete replays.
+
+onlyif duckdb
+statement ok
+SET index_scan_max_count = 1;
+
+statement ok
+CREATE TABLE tbl(a INTEGER, b VARCHAR, c DOUBLE, d TIMESTAMP);
+
+statement ok
+CREATE INDEX idx_ab ON tbl(a, b);
+
+statement ok
+CREATE INDEX idx_a ON tbl(a);
+
+statement ok
+INSERT INTO tbl SELECT range, 'value_' || range, range * 1.5, '2023-01-01 10:00:00'::TIMESTAMP + INTERVAL (range) DAY FROM range(10);
+
+statement ok
+DELETE FROM tbl WHERE a % 5 = 0;
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT a, b, c, d FROM tbl WHERE (a) = 1;
+----
+1	value_1	1.5	2023-01-02 10:00:00
+
+query
+SELECT a, b, c, d FROM tbl WHERE (a) = 5;
+----
+
+statement ok
+INSERT INTO tbl VALUES (5, 'value_5', 7.5, '2023-01-06 10:00:00');
+
+query
+SELECT a, b, c, d FROM tbl WHERE (a) = 5;
+----
+5	value_5	7.5	2023-01-06 10:00:00
+
+query
+SELECT COUNT(*) FROM tbl where (a) = 2;
+----
+1

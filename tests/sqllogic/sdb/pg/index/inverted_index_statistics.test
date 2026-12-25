@@ -34,36 +34,20 @@ CREATE INDEX vedernikoff_idx ON vedernikoff
 
 # min=-7 / max=10 over 3 rows cannot overflow int64 -> sum_no_overflow.
 query
-EXPLAIN SELECT SUM(small) FROM vedernikoff_idx;
+EXPLAIN (FORMAT compact) SELECT SUM(small) FROM vedernikoff_idx;
 ----
 QUERY PLAN
-╭─ UNGROUPED_AGGREGATE ───────────╮
-│ Aggregates: sum_no_overflow(#0) │
-│ ~1 row                          │
-╰────────────────┬────────────────╯
-╭─ IRESEARCH_SCAN ────────────────╮
-│ Index: vedernikoff_idx          │
-│ Lookup: search                  │
-│ Projections: small              │
-│ ~3 rows                         │
-╰─────────────────────────────────╯
+UNGROUPED_AGGREGATE (est=1) Aggregates: sum_no_overflow(#0)
+  IRESEARCH_SCAN (est=3) Index: vedernikoff_idx; Lookup: search; Projections: small
 
 
 # Three rows of 2^62 can overflow int64 -> the rewrite must not fire.
 query
-EXPLAIN SELECT SUM(big) FROM vedernikoff_idx;
+EXPLAIN (FORMAT compact) SELECT SUM(big) FROM vedernikoff_idx;
 ----
 QUERY PLAN
-╭─ UNGROUPED_AGGREGATE ──╮
-│ Aggregates: sum(#0)    │
-│ ~1 row                 │
-╰────────────┬───────────╯
-╭─ IRESEARCH_SCAN ───────╮
-│ Index: vedernikoff_idx │
-│ Lookup: search         │
-│ Projections: big       │
-│ ~3 rows                │
-╰────────────────────────╯
+UNGROUPED_AGGREGATE (est=1) Aggregates: sum(#0)
+  IRESEARCH_SCAN (est=3) Index: vedernikoff_idx; Lookup: search; Projections: big
 
 
 query

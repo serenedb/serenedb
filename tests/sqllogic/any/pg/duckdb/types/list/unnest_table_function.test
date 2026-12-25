@@ -1,0 +1,68 @@
+# description: Test UNNEST in a table function
+
+# string
+query rowsort
+SELECT i FROM UNNEST(ARRAY[NULL, 'hello', 'world', 'bleorkbaejkoreijgaiorjgare']) AS tbl(i);
+----
+i
+NULL
+bleorkbaejkoreijgaiorjgare
+hello
+world
+
+# null
+query
+SELECT i FROM UNNEST(NULL::INT[]) AS tbl(i);
+----
+i
+
+# FIXME: NULL without cast (should this work?)
+statement error
+SELECT i FROM UNNEST(NULL) AS tbl(i);
+
+# not a list
+statement error
+SELECT i FROM UNNEST(1) AS tbl(i);
+
+# issue 7927
+
+statement ok
+CREATE TABLE tbl AS
+SELECT * FROM (VALUES
+	('a', array[4, 5, 5], array[5, 7]),
+	('b', array[2, 3], array[1, 2, 3, 4]),
+	('c', array[2, 3], array[4])
+) t(k, a,b);
+
+# aliases
+query rowsort
+SELECT unnest FROM UNNEST(ARRAY[1,2,3]);
+----
+unnest
+1
+2
+3
+
+query rowsort
+SELECT a FROM UNNEST(ARRAY[1,2,3]) t(a);
+----
+a
+1
+2
+3
+
+query rowsort
+SELECT unnest FROM (SELECT ARRAY[1,2,3] AS x), UNNEST(x);
+----
+unnest
+1
+2
+3
+
+query rowsort
+SELECT b FROM (SELECT ARRAY[1,2,3] AS x), UNNEST(x) t(b);
+----
+b
+1
+2
+3

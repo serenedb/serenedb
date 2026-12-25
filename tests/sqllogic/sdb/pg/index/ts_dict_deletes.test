@@ -51,67 +51,25 @@ cherry	1	1
 date	1	1
 
 query
-EXPLAIN SELECT unnest(ts_dict_agg(cat)) AS term,
+EXPLAIN (FORMAT compact) SELECT unnest(ts_dict_agg(cat)) AS term,
                unnest(ts_dict_count(cat)) AS docs
 FROM dd_idx ORDER BY term
 ----
 QUERY PLAN
-╭─ ORDER_BY ──────────────────────────────────────────╮
-│ Order By: term ASC                                  │
-│ ~1 row                                              │
-╰──────────────────────────┬──────────────────────────╯
-╭─ PROJECTION ─────────────┴──────────────────────────╮
-│ Projections:                                        │
-│ sdb_inverted_index_term$cat,                        │
-│ CAST(sdb_inverted_index_term_count$cat AS INTEGER)  │
-│ ~1 row                                              │
-╰──────────────────────────┬──────────────────────────╯
-╭─ HASH_GROUP_BY ──────────┴──────────────────────────╮
-│ Groups: #0                                          │
-│ Aggregates: sum(#1)                                 │
-│ ~1 row                                              │
-╰──────────────────────────┬──────────────────────────╯
-╭─ IRESEARCH_SCAN ─────────┴──────────────────────────╮
-│ Index: dd_idx                                       │
-│ Lookup: search                                      │
-│ TsDict: cat                                         │
-│ Projections:                                        │
-│ sdb_inverted_index_term$cat,                        │
-│ sdb_inverted_index_term_count$cat                   │
-│ ~3 rows                                             │
-╰─────────────────────────────────────────────────────╯
+ORDER_BY (est=1) Order By: term ASC
+  PROJECTION (est=1) Projections: term, CAST(sdb_inverted_index_term_count$cat AS INTEGER)
+    HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
+      IRESEARCH_SCAN (est=3) Index: dd_idx; Lookup: search; TsDict: cat; Projections: sdb_inverted_index_term$cat, sdb_inverted_index_term_count$cat
 
 query
-EXPLAIN SELECT list_sort(array_agg(DISTINCT cat)) FROM dd_idx
+EXPLAIN (FORMAT compact) SELECT list_sort(array_agg(DISTINCT cat)) FROM dd_idx
 ----
 QUERY PLAN
-╭─ PROJECTION ─────────────────────────────╮
-│ Projections:                             │
-│ list_sort(array_agg(DISTINCT cat))       │
-│ ~1 row                                   │
-╰─────────────────────┬────────────────────╯
-╭─ UNGROUPED_AGGREGATE ────────────────────╮
-│ Aggregates:                              │
-│ list(#0) FILTER (WHERE #1) Filter: #1    │
-│ ~1 row                                   │
-╰─────────────────────┬────────────────────╯
-╭─ PROJECTION ────────┴────────────────────╮
-│ Projections:                             │
-│ sdb_inverted_index_term$cat,             │
-│ sdb_inverted_index_term$cat IS NOT NULL  │
-│ ~1 row                                   │
-╰─────────────────────┬────────────────────╯
-╭─ HASH_GROUP_BY ─────┴────────────────────╮
-│ Groups: #0                               │
-│ ~1 row                                   │
-╰─────────────────────┬────────────────────╯
-╭─ IRESEARCH_SCAN ────┴────────────────────╮
-│ Index: dd_idx                            │
-│ Lookup: search                           │
-│ TsDict: cat                              │
-│ Projections: sdb_inverted_index_term$cat │
-│ ~3 rows                                  │
-╰──────────────────────────────────────────╯
+PROJECTION (est=1) Projections: list_sort(array_agg(DISTINCT cat))
+  UNGROUPED_AGGREGATE (est=1) Aggregates: list(#0) FILTER (WHERE #1) Filter: #1
+    PROJECTION (est=1) Projections: sdb_inverted_index_term$cat, (sdb_inverted_index_term$cat IS NOT NULL)
+      HASH_GROUP_BY (est=1) Groups: #0
+        IRESEARCH_SCAN (est=3) Index: dd_idx; Lookup: search; TsDict: cat; Projections: sdb_inverted_index_term$cat
 
 # 'blue' and 'date' live only in row 4: after its deletion they must not be
 # enumerated even though the segment still holds them (mask only, not

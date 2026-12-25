@@ -1,0 +1,41 @@
+#pragma once
+
+#include <absl/strings/str_cat.h>
+
+#include "iresearch/parser/peg/matcher.hpp"
+#include <string>
+
+namespace duckdb {
+
+class KeywordMatcher : public Matcher {
+public:
+	static constexpr MatcherType TYPE = MatcherType::KEYWORD;
+
+public:
+	KeywordMatcher(std::string keyword_p, const KeywordInfo &info, uint16_t symbol)
+	    : Matcher(TYPE), keyword(std::move(keyword_p)), info(info), symbol(symbol) {
+	}
+
+	SuggestionType AddSuggestionInternal(MatchState &state) const override {
+		AutoCompleteCandidate candidate(keyword, SuggestionState::SUGGEST_KEYWORD, info.score_bonus,
+		                                CandidateType::KEYWORD);
+		candidate.extra_char = info.extra_char;
+		state.suggestions->emplace_back(std::move(candidate));
+		return SuggestionType::MANDATORY;
+	}
+
+	std::string ToString() const override {
+		return absl::StrCat("'", keyword, "'");
+	}
+
+	uint16_t Symbol() const {
+		return symbol;
+	}
+
+private:
+	const std::string keyword;
+	const KeywordInfo info;
+	const uint16_t symbol;
+};
+
+} // namespace duckdb

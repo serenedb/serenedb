@@ -1,0 +1,355 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: Test iceberg_bucket scalar function against Iceberg spec hash vectors
+
+# Spec: https://iceberg.apache.org/spec/#appendix-b-32-bit-hash-requirements
+
+# ---- NULL handling ----
+# Iceberg spec: all transforms return null for null input
+
+query
+SELECT iceberg_bucket(16, NULL::INTEGER);
+----
+NULL
+
+query
+SELECT iceberg_bucket(16, NULL::BIGINT);
+----
+NULL
+
+query
+SELECT iceberg_bucket(16, NULL::VARCHAR);
+----
+NULL
+
+query
+SELECT iceberg_bucket(16, NULL::BLOB);
+----
+NULL
+
+query
+SELECT iceberg_bucket(16, NULL::DATE);
+----
+NULL
+
+query
+SELECT iceberg_bucket(16, NULL::TIME);
+----
+NULL
+
+query
+SELECT iceberg_bucket(16, NULL::TIMESTAMP);
+----
+NULL
+
+query
+SELECT iceberg_bucket(16, NULL::TIMESTAMPTZ);
+----
+NULL
+
+query
+SELECT iceberg_bucket(16, NULL::TIMESTAMP_NS);
+----
+NULL
+
+query
+SELECT iceberg_bucket(16, NULL::TIMESTAMPTZ_NS);
+----
+NULL
+
+query
+SELECT iceberg_bucket(16, NULL::UUID);
+----
+NULL
+
+# DECIMAL dispatches to a separate kernel per physical width, so each width
+# needs its own null coverage: (4,2) is INT16, (9,2) INT32, (18,2) INT64, (38,2) INT128.
+
+query
+SELECT iceberg_bucket(16, NULL::DECIMAL(4,2));
+----
+NULL
+
+query
+SELECT iceberg_bucket(16, NULL::DECIMAL(9,2));
+----
+NULL
+
+query
+SELECT iceberg_bucket(16, NULL::DECIMAL(18,2));
+----
+NULL
+
+query
+SELECT iceberg_bucket(16, NULL::DECIMAL(38,2));
+----
+NULL
+
+# ---- Return type is always INTEGER ----
+
+query
+SELECT typeof(iceberg_bucket(16, 42::INTEGER));
+----
+INTEGER
+
+query
+SELECT typeof(iceberg_bucket(16, 42::BIGINT));
+----
+INTEGER
+
+query
+SELECT typeof(iceberg_bucket(16, 'hello'));
+----
+INTEGER
+
+query
+SELECT typeof(iceberg_bucket(16, from_hex('0102')::BLOB));
+----
+INTEGER
+
+query
+SELECT typeof(iceberg_bucket(16, '2023-01-01'::DATE));
+----
+INTEGER
+
+query
+SELECT typeof(iceberg_bucket(16, '22:31:08'::TIME));
+----
+INTEGER
+
+query
+SELECT typeof(iceberg_bucket(16, '2023-01-01'::TIMESTAMP));
+----
+INTEGER
+
+query
+SELECT typeof(iceberg_bucket(16, '2023-01-01'::TIMESTAMPTZ));
+----
+INTEGER
+
+query
+SELECT typeof(iceberg_bucket(16, '2023-01-01 00:00:00.123456789'::TIMESTAMP_NS));
+----
+INTEGER
+
+query
+SELECT typeof(iceberg_bucket(16, '2023-01-01 00:00:00.123456789+00'::TIMESTAMPTZ_NS));
+----
+INTEGER
+
+query
+SELECT typeof(iceberg_bucket(16, 'f79c3e09-677c-4bbd-a479-3f349cb785e7'::UUID));
+----
+INTEGER
+
+query
+SELECT typeof(iceberg_bucket(16, 14.20::DECIMAL(9,2)));
+----
+INTEGER
+
+# ---- Spec test vectors ----
+# Every value tabulated in the spec appendix linked above. num_buckets = INT32 max
+# exposes the sign-discarded hash itself, since the masked hash cannot exceed it.
+
+# int: hash(34) = 2017239379
+query
+SELECT iceberg_bucket(2147483647, 34::INTEGER);
+----
+2017239379
+
+# long: hash(34L) = 2017239379. Spec note 1 requires int and long hash results to
+# be identical for all integer values.
+query
+SELECT iceberg_bucket(2147483647, 34::BIGINT);
+----
+2017239379
+
+# decimal: hash(14.20) = -500754589  =>  1646729059
+# The hash covers the unscaled value only, so every physical width must agree.
+query
+SELECT
+	iceberg_bucket(2147483647, 14.20::DECIMAL(4,2)),
+	iceberg_bucket(2147483647, 14.20::DECIMAL(9,2)),
+	iceberg_bucket(2147483647, 14.20::DECIMAL(18,2)),
+	iceberg_bucket(2147483647, 14.20::DECIMAL(38,2));
+----
+1646729059	1646729059	1646729059	1646729059
+
+# date: hash(2017-11-16) = hash(17486L) = -653330422  =>  1494153226
+query
+SELECT iceberg_bucket(2147483647, '2017-11-16'::DATE);
+----
+1494153226
+
+# time: hash(22:31:08) = hash(81068000000L) = -662762989  =>  1484720659
+query
+SELECT iceberg_bucket(2147483647, '22:31:08'::TIME);
+----
+1484720659
+
+# timestamp: hash(2017-11-16T22:31:08) = -2047944441  =>  99539207
+# timestamp: hash(2017-11-16T22:31:08.000001) = -1207196810  =>  940286838
+query
+SELECT
+	iceberg_bucket(2147483647, '2017-11-16T22:31:08'::TIMESTAMP),
+	iceberg_bucket(2147483647, '2017-11-16T22:31:08.000001'::TIMESTAMP);
+----
+99539207	940286838
+
+# timestamptz: the same instants as the two timestamp vectors above
+query
+SELECT
+	iceberg_bucket(2147483647, '2017-11-16T14:31:08-08:00'::TIMESTAMPTZ),
+	iceberg_bucket(2147483647, '2017-11-16T14:31:08.000001-08:00'::TIMESTAMPTZ);
+----
+99539207	940286838
+
+# timestamp_ns: hash(2017-11-16T22:31:08) = -2047944441  =>  99539207
+# timestamp_ns: hash(2017-11-16T22:31:08.000001001) = -1207196810  =>  940286838
+query
+SELECT
+	iceberg_bucket(2147483647, '2017-11-16T22:31:08'::TIMESTAMP_NS),
+	iceberg_bucket(2147483647, '2017-11-16T22:31:08.000001001'::TIMESTAMP_NS);
+----
+99539207	940286838
+
+# timestamptz_ns: the same instants as the two timestamp_ns vectors above
+query
+SELECT
+	iceberg_bucket(2147483647, '2017-11-16T14:31:08-08:00'::TIMESTAMPTZ_NS),
+	iceberg_bucket(2147483647, '2017-11-16T14:31:08.000001001-08:00'::TIMESTAMPTZ_NS);
+----
+99539207	940286838
+
+# string: hash("iceberg") = 1210000089
+query
+SELECT iceberg_bucket(2147483647, 'iceberg');
+----
+1210000089
+
+# uuid: hash(f79c3e09-677c-4bbd-a479-3f349cb785e7) = 1488055340
+query
+SELECT iceberg_bucket(2147483647, 'f79c3e09-677c-4bbd-a479-3f349cb785e7'::UUID);
+----
+1488055340
+
+# binary: hash(00 01 02 03) = -188683207  =>  1958800441
+# The spec lists the same vector for fixed(L), which also maps to BLOB here.
+query
+SELECT iceberg_bucket(2147483647, from_hex('00010203')::BLOB);
+----
+1958800441
+
+# ---- Nanosecond conversion floors toward negative infinity ----
+# Spec note 3 gives no rounding direction and the tabulated vectors cannot show one:
+# 1001ns is 1us under floor, truncation and rounding alike. A pre-epoch value separates
+# them, and Iceberg's DateTimeUtil.nanosToMicros uses Math.floorDiv:
+#   floor -> -2us => 709407621, truncation or rounding -> -1us => 1651860712
+
+query
+SELECT
+	iceberg_bucket(2147483647, '1969-12-31T23:59:59.999998999'::TIMESTAMP_NS),
+	iceberg_bucket(2147483647, '1969-12-31T15:59:59.999998999-08:00'::TIMESTAMPTZ_NS);
+----
+709407621	709407621
+
+# ---- DECIMAL: negative unscaled values ----
+# The minimum big-endian form strips leading 0xFF for negatives and 0x00 for positives,
+# so 14.20 above does not exercise this path. -1420 becomes fa 74. hash = 667775751
+
+query
+SELECT
+	iceberg_bucket(2147483647, -14.20::DECIMAL(4,2)),
+	iceberg_bucket(2147483647, -14.20::DECIMAL(9,2)),
+	iceberg_bucket(2147483647, -14.20::DECIMAL(18,2)),
+	iceberg_bucket(2147483647, -14.20::DECIMAL(38,2));
+----
+667775751	667775751	667775751	667775751
+
+# ---- Non-bucketable types are rejected ----
+# The spec does not define bucketing for boolean, float, or double.
+
+statement error
+SELECT iceberg_bucket(16, true);
+----
+<REGEX>:.*No function matches.*
+
+
+statement error
+SELECT iceberg_bucket(16, 1.0::FLOAT);
+----
+<REGEX>:.*No function matches.*
+
+
+statement error
+SELECT iceberg_bucket(16, 1.0::DOUBLE);
+----
+<REGEX>:.*No function matches.*
+
+
+# ---- Result is always in range [0, num_buckets) ----
+
+query
+SELECT bool_and(iceberg_bucket(16, range) BETWEEN 0 AND 15)
+FROM range(1000);
+----
+t
+
+query
+SELECT bool_and(iceberg_bucket(4, range) BETWEEN 0 AND 3)
+FROM range(1000);
+----
+t
+
+query
+SELECT bool_and(iceberg_bucket(7, range) BETWEEN 0 AND 6)
+FROM range(1000);
+----
+t
+
+# ---- num_buckets must be a positive integer ----
+
+statement error
+SELECT iceberg_bucket(0, 1000);
+----
+<REGEX>:.*modulo must be a positive integer.*
+
+
+statement error
+SELECT iceberg_bucket(n, 1000) FROM (VALUES (0)) t(n);
+----
+<REGEX>:.*modulo must be a positive integer.*
+
+
+statement error
+SELECT iceberg_bucket(n, 'iceberg') FROM (VALUES (-3)) t(n);
+----
+<REGEX>:.*modulo must be a positive integer.*
+
+
+query
+SELECT TRY(iceberg_bucket(('x' || '')::INTEGER, 1000));
+----
+NULL
+
+query
+SELECT TRY(iceberg_bucket(('x' || '')::INTEGER, 1.5::DECIMAL(4, 1)));
+----
+NULL
+
+statement error
+SELECT iceberg_bucket(('x' || '')::INTEGER, 1000);
+----
+<REGEX>:.*Could not convert string 'x' to INT32.*

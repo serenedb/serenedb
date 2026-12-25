@@ -1,0 +1,172 @@
+control substitution on
+
+# description: Test inserting/querying timestamp
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pg_admin_${__DATABASE__} (TYPE POSTGRES);
+
+statement ok
+CALL postgres_execute('pg_admin_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__} TEMPLATE postgresscanner', use_transaction = false);
+
+statement ok
+DETACH pg_admin_${__DATABASE__};
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES)
+
+statement ok
+USE s;
+
+foreach plain FALSE TRUE
+
+statement ok
+SET pg_use_text_protocol = ${plain}
+
+statement ok
+CREATE OR REPLACE TABLE timestamps(t TIMESTAMP);
+
+statement ok
+INSERT INTO timestamps VALUES (TIMESTAMP '2000-01-01 00:00:00');
+
+statement ok
+INSERT INTO timestamps VALUES (NULL);
+
+statement ok
+INSERT INTO timestamps VALUES (TIMESTAMP '1980-01-01 23:59:59.123456');
+
+# Use chronological order for all timestamp precisions and keep NULL last.
+query
+SELECT * FROM timestamps ORDER BY t NULLS LAST
+----
+t
+1980-01-01 23:59:59.123456
+2000-01-01 00:00:00
+NULL
+
+# postgres timestamp limits
+# Both write protocols must reject the out-of-range timestamp at the PostgreSQL boundary.
+statement error timestamp out of range
+INSERT INTO timestamps VALUES (TIMESTAMP '4714-11-22 (BC) 23:59:59');
+
+statement ok
+INSERT INTO timestamps VALUES (TIMESTAMP '4714-11-24 (BC) 00:00:00');
+
+statement ok
+INSERT INTO timestamps VALUES (TIMESTAMP '294247-01-10 04:00:54.775806');
+
+statement ok
+INSERT INTO timestamps VALUES (TIMESTAMP 'infinity');
+
+statement ok
+INSERT INTO timestamps VALUES (TIMESTAMP '-infinity');
+
+# Both read protocols must preserve the BC timestamp and return lowercase infinities after either write protocol.
+foreach read_protocol FALSE TRUE
+
+statement ok
+SET pg_use_text_protocol = ${read_protocol}
+
+query
+SELECT * FROM timestamps ORDER BY t NULLS LAST
+----
+t
+-infinity
+4714-11-24 00:00:00 BC
+1980-01-01 23:59:59.123456
+2000-01-01 00:00:00
+294247-01-10 04:00:54.775806
+infinity
+NULL
+
+endloop
+
+statement ok
+SET pg_use_text_protocol = ${plain}
+
+# timestamptz
+# A PostgreSQL table also names a composite type. A distinct table name keeps TIMESTAMPTZ literals unambiguous.
+statement ok
+CREATE OR REPLACE TABLE timestamps_tz(t TIMESTAMPTZ);
+
+statement ok
+INSERT INTO timestamps_tz VALUES (TIMESTAMPTZ '2000-01-01 00:00:00');
+
+statement ok
+INSERT INTO timestamps_tz VALUES (NULL);
+
+statement ok
+INSERT INTO timestamps_tz VALUES (TIMESTAMPTZ '1980-01-01 23:59:59.123456');
+
+query
+SELECT * FROM timestamps_tz ORDER BY t NULLS LAST
+----
+t
+1980-01-01 23:59:59.123456+00
+2000-01-01 00:00:00+00
+NULL
+
+# timestamp_ms
+statement ok
+CREATE OR REPLACE TABLE timestamp_tbl(t TIMESTAMP_MS);
+
+statement ok
+INSERT INTO timestamp_tbl VALUES ('2000-01-01 00:00:00'::TIMESTAMP_MS);
+
+statement ok
+INSERT INTO timestamp_tbl VALUES (NULL);
+
+statement ok
+INSERT INTO timestamp_tbl VALUES ('1980-01-01 23:59:59.123456'::TIMESTAMP_MS);
+
+query
+SELECT * FROM timestamp_tbl ORDER BY t NULLS LAST
+----
+t
+1980-01-01 23:59:59.123
+2000-01-01 00:00:00
+NULL
+
+statement ok
+CREATE OR REPLACE TABLE timestamp_tbl(t TIMESTAMP_S);
+
+statement ok
+INSERT INTO timestamp_tbl VALUES ('2000-01-01 00:00:00'::TIMESTAMP_S);
+
+statement ok
+INSERT INTO timestamp_tbl VALUES (NULL);
+
+statement ok
+INSERT INTO timestamp_tbl VALUES ('1980-01-01 23:59:59.123456'::TIMESTAMP_S);
+
+query
+SELECT * FROM timestamp_tbl ORDER BY t NULLS LAST
+----
+t
+1980-01-01 23:59:59
+2000-01-01 00:00:00
+NULL
+
+statement ok
+CREATE OR REPLACE TABLE timestamp_tbl(t TIMESTAMP_NS);
+
+statement ok
+INSERT INTO timestamp_tbl VALUES ('2000-01-01 00:00:00'::TIMESTAMP_NS);
+
+statement ok
+INSERT INTO timestamp_tbl VALUES (NULL);
+
+statement ok
+INSERT INTO timestamp_tbl VALUES ('1980-01-01 23:59:59.123456'::TIMESTAMP_NS);
+
+query
+SELECT * FROM timestamp_tbl ORDER BY t NULLS LAST
+----
+t
+1980-01-01 23:59:59.123456
+2000-01-01 00:00:00
+NULL
+
+endloop
+
+statement ok
+RESET pg_use_text_protocol

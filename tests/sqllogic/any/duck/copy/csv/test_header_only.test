@@ -1,0 +1,102 @@
+show-column-names false
+
+control substitution on
+
+# description: Test CSV Parser on an header only CSV file
+
+query
+SELECT columns from sniff_csv('${TEST_RESOURCES}/duckdb/data/csv/header_only.csv', header=True, ignore_errors=True)
+----
+{"(abs_file_name,VARCHAR)"}
+
+query
+SELECT abs_file_name FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/header_only.csv', header=True, ignore_errors=True)
+----
+
+query
+SELECT REGEXP_MATCHES(abs_file_name, 'foo')
+  FROM ( SELECT abs_file_name FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/header_only.csv', header=True, ignore_errors=True))
+----
+
+query
+SELECT REGEXP_MATCHES(abs_file_name, 'foo')
+  FROM ( SELECT abs_file_name FROM read_csv(['${TEST_RESOURCES}/duckdb/data/csv/header_only.csv','${TEST_RESOURCES}/duckdb/data/csv/header_only.csv'], header=True, ignore_errors=True))
+----
+
+statement error
+SELECT REGEXP_MATCHES(abs_file_name, 'foo')
+  FROM ( SELECT abs_file_name FROM read_csv(['${TEST_RESOURCES}/duckdb/data/csv/header_only.csv','${TEST_RESOURCES}/duckdb/data/csv/bool.csv','${TEST_RESOURCES}/duckdb/data/csv/header_only.csv'], header=True, ignore_errors=True))
+----
+<slt:ignore>No function matches the given name and argument types 'regexp_matches(BOOLEAN, STRING_LITERAL)'. You might need to add explicit type casts.<slt:ignore>
+
+
+# Try to replace column type
+query
+SELECT columns from sniff_csv('${TEST_RESOURCES}/duckdb/data/csv/header_only.csv', types = ['INTEGER'])
+----
+{"(abs_file_name,INTEGER)"}
+
+query
+SELECT columns from sniff_csv('${TEST_RESOURCES}/duckdb/data/csv/header_only.csv', types = {'abs_file_name':'INTEGER'})
+----
+{"(abs_file_name,INTEGER)"}
+
+statement ok
+CREATE TABLE T AS from read_csv('${TEST_RESOURCES}/duckdb/data/csv/header_only.csv',types = ['INTEGER'])
+
+query
+DESCRIBE T
+----
+abs_file_name	INTEGER	YES	NULL	NULL	NULL
+
+statement ok
+CREATE OR REPLACE TABLE T AS from read_csv('${TEST_RESOURCES}/duckdb/data/csv/header_only.csv', types = {'abs_file_name':'INTEGER'})
+
+query
+DESCRIBE T
+----
+abs_file_name	INTEGER	YES	NULL	NULL	NULL
+
+# Now with two columns
+query
+SELECT columns from sniff_csv('${TEST_RESOURCES}/duckdb/data/csv/header_only_2.csv', types = ['INTEGER'])
+----
+{"(foo,INTEGER)","(bar,VARCHAR)"}
+
+query
+SELECT columns from sniff_csv('${TEST_RESOURCES}/duckdb/data/csv/header_only_2.csv', types = {'foo':'INTEGER'})
+----
+{"(foo,INTEGER)","(bar,VARCHAR)"}
+
+# This is clearly wrong
+query
+SELECT columns from sniff_csv('${TEST_RESOURCES}/duckdb/data/csv/header_only_2.csv', types = {'bar':'INTEGER'})
+----
+{"(foo,VARCHAR)","(bar,INTEGER)"}
+
+statement ok
+CREATE OR REPLACE TABLE T AS from read_csv('${TEST_RESOURCES}/duckdb/data/csv/header_only_2.csv', types = ['INTEGER'])
+
+query rowsort
+DESCRIBE T
+----
+bar	VARCHAR	YES	NULL	NULL	NULL
+foo	INTEGER	YES	NULL	NULL	NULL
+
+statement ok
+CREATE OR REPLACE TABLE T AS from read_csv('${TEST_RESOURCES}/duckdb/data/csv/header_only_2.csv', types = {'foo':'INTEGER'})
+
+query rowsort
+DESCRIBE T
+----
+bar	VARCHAR	YES	NULL	NULL	NULL
+foo	INTEGER	YES	NULL	NULL	NULL
+
+statement ok
+CREATE OR REPLACE TABLE T AS from read_csv('${TEST_RESOURCES}/duckdb/data/csv/header_only_2.csv', types = {'bar':'INTEGER'})
+
+query rowsort
+DESCRIBE T
+----
+bar	INTEGER	YES	NULL	NULL	NULL
+foo	VARCHAR	YES	NULL	NULL	NULL

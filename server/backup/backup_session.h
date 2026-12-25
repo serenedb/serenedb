@@ -23,65 +23,67 @@
 #include <absl/synchronization/mutex.h>
 
 #include <cstdint>
-#include <duckdb/common/shared_ptr.hpp>
-#include <duckdb/common/typedefs.hpp>
-#include <duckdb/common/unique_ptr.hpp>
-#include <duckdb/main/attached_database.hpp>
-#include <duckdb/main/client_context.hpp>
-#include <filesystem>
+#include <iresearch/main/client_context.hpp>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include "pg/progress_registry.h"
-#include "utils/drain_gate.h"
 
 namespace sdb::backup {
 
-inline constexpr std::string_view kBackupDir = "backup";
-
-struct StoreCut {
-  duckdb::idx_t oid = 0;
-};
-
 struct Cut {
-  std::filesystem::path log_link;
-  uint64_t log_size = 0;
-  std::vector<StoreCut> stores;
+  std::string snapshot;
 };
 
-struct BackupOwner {
-  const void* session = nullptr;
-  int32_t pid = 0;
+struct CreatedBackup {
+  uint64_t start_lsn = 0;
+  std::string label_file;
 };
+
+CreatedBackup CreateBackup(duckdb::ClientContext& context,
+                           std::string_view name,
+                           pg::ProgressMetrics& progress);
+void DropBackup(std::string_view name);
+std::vector<std::string> Backups();
 
 struct FinishedBackup {
   uint64_t lsn = 0;
   std::string label_file;
 };
 
+struct StartedBackup;
+
 class BackupSession final {
+  struct Aborter {
+    void operator()(BackupSession* session) const noexcept { session->Abort(); }
+  };
+
  public:
+  using Lease = std::unique_ptr<BackupSession, Aborter>;
+
   static BackupSession& Instance();
 
-  uint64_t Begin(duckdb::ClientContext& context, BackupOwner owner,
-                 std::string_view label, pg::ProgressMetrics& progress);
-  FinishedBackup Finish(const void* session);
-  void AbortIfOwnedBy(const void* session) noexcept;
+  StartedBackup Begin(duckdb::ClientContext& context, int32_t pid,
+                      std::string_view label, pg::ProgressMetrics& progress);
+  FinishedBackup Finish(Lease lease);
   void End() noexcept;
 
  private:
+  void Abort() noexcept;
   void Stop() noexcept ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
 
   absl::Mutex _mutex;
   bool _active ABSL_GUARDED_BY(_mutex) = false;
-  utils::DrainGate::Closed _checkpoints ABSL_GUARDED_BY(_mutex);
-  utils::DrainGate::Closed _maintenance ABSL_GUARDED_BY(_mutex);
-  std::vector<duckdb::shared_ptr<duckdb::AttachedDatabase>> _pins
-    ABSL_GUARDED_BY(_mutex);
-  std::filesystem::path _backup_dir ABSL_GUARDED_BY(_mutex);
-  BackupOwner _owner ABSL_GUARDED_BY(_mutex);
+  std::string _name ABSL_GUARDED_BY(_mutex);
+  int32_t _owner_pid ABSL_GUARDED_BY(_mutex) = 0;
   std::string _label_file ABSL_GUARDED_BY(_mutex);
+};
+
+struct StartedBackup {
+  BackupSession::Lease lease;
+  uint64_t start_lsn = 0;
 };
 
 }  // namespace sdb::backup

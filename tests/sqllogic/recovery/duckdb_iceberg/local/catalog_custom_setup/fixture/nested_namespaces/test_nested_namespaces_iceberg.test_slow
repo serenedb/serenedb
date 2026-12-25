@@ -1,0 +1,82 @@
+control substitution on
+
+# Do not ignore 'HTTP' error messages!
+statement ok
+set enable_logging=true
+
+statement ok
+set logging_level='debug'
+
+statement ok
+CREATE SECRET (
+    TYPE S3,
+    KEY_ID '${MINIO_ACCESS_KEY}',
+    SECRET '${MINIO_SECRET_KEY}',
+    ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',
+    URL_STYLE 'path',
+    USE_SSL 0
+);
+
+# Seed the upstream rows separately so the first lookup resolves a cold nested namespace.
+statement ok
+ATTACH '' AS seed (TYPE ICEBERG, URI '${ICEBERG_REST_URL}', AUTHORIZATION_TYPE 'none', SUPPORT_NESTED_NAMESPACES true);
+
+statement ok
+CREATE SCHEMA seed."level1_${__DATABASE__}.level2.level3";
+
+statement ok
+CREATE TABLE seed."level1_${__DATABASE__}.level2.level3".nested_namespaces AS
+SELECT * FROM (VALUES ('some', 1, 'data'), ('more', 2, 'data'), ('yet', 3, 'more data')) t(a, b, c);
+
+statement ok
+DETACH seed;
+
+statement ok
+ATTACH '' AS my_datalake (
+    TYPE ICEBERG,
+    CLIENT_ID 'admin',
+    CLIENT_SECRET 'password',
+    URI '${ICEBERG_REST_URL}',
+    SUPPORT_NESTED_NAMESPACES true
+);
+
+query rowsort
+select * from my_datalake."level1_${__DATABASE__}.level2.level3".nested_namespaces
+----
+a	b	c
+more	2	data
+some	1	data
+yet	3	more data
+
+statement ok
+drop table if exists my_datalake."my_${__DATABASE__}.nested.namespace".table1;
+
+statement ok
+drop schema if exists my_datalake."my_${__DATABASE__}.nested.namespace";
+
+statement ok
+create schema my_datalake."my_${__DATABASE__}.nested.namespace";
+
+statement ok
+create table my_datalake."my_${__DATABASE__}.nested.namespace".table1 as select range a from range(10);
+
+query rowsort
+select * from my_datalake."my_${__DATABASE__}.nested.namespace".table1;
+----
+a
+0
+1
+2
+3
+4
+5
+6
+7
+8
+9
+
+statement ok
+drop table my_datalake."my_${__DATABASE__}.nested.namespace".table1;
+
+statement ok
+drop schema my_datalake."my_${__DATABASE__}.nested.namespace";

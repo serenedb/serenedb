@@ -20,14 +20,14 @@
 
 #pragma once
 
-#include <duckdb/catalog/catalog_entry/table_catalog_entry.hpp>
-#include <duckdb/common/types.hpp>
-#include <duckdb/common/types/data_chunk.hpp>
-#include <duckdb/function/table_function.hpp>
-#include <duckdb/planner/filter/expression_filter.hpp>
-#include <duckdb/planner/operator/logical_get.hpp>
-#include <duckdb/planner/table_filter_set.hpp>
-#include <duckdb/planner/table_filter_state.hpp>
+#include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
+#include <iresearch/common/types.hpp>
+#include <iresearch/common/types/data_chunk.hpp>
+#include <iresearch/function/table_function.hpp>
+#include <iresearch/planner/filter/expression_filter.hpp>
+#include <iresearch/planner/operator/logical_get.hpp>
+#include <iresearch/planner/table_filter_set.hpp>
+#include <iresearch/planner/table_filter_state.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <memory>
 #include <optional>
@@ -59,13 +59,13 @@ class NativeIndexSource final : public ViewIndexSourceBase {
   struct FileConstant {
     duckdb::idx_t column;
     std::optional<std::string> partition;
-    duckdb::unique_ptr<duckdb::ExpressionFilter> filter;
+    std::unique_ptr<duckdb::ExpressionFilter> filter;
   };
 
   struct RowNumber {
     duckdb::idx_t column;
-    duckdb::unique_ptr<duckdb::ExpressionFilter> filter;
-    duckdb::unique_ptr<duckdb::TableFilterState> filter_state;
+    std::unique_ptr<duckdb::ExpressionFilter> filter;
+    std::unique_ptr<duckdb::TableFilterState> filter_state;
   };
 
   struct FileConstants {
@@ -77,7 +77,7 @@ class NativeIndexSource final : public ViewIndexSourceBase {
                  duckdb::TableCatalogEntry& table,
                  std::span<const duckdb::idx_t> projected_columns,
                  std::span<const duckdb::LogicalType> projected_types,
-                 std::span<const ColumnId> bind_column_ids, bool by_id);
+                 std::span<const ColumnId> bind_column_ids);
   void BindFiles(duckdb::ClientContext& context,
                  const search::FileManifest* file_manifest,
                  std::span<const duckdb::idx_t> projected_columns,
@@ -97,14 +97,14 @@ class NativeIndexSource final : public ViewIndexSourceBase {
                       duckdb::idx_t count);
   void FillDerivedColumns(duckdb::ClientContext& context, duckdb::idx_t rows);
 
-  duckdb::unique_ptr<duckdb::LogicalGet> _source;
+  std::unique_ptr<duckdb::LogicalGet> _source;
   duckdb::TableFunction _lookup;
-  duckdb::unique_ptr<duckdb::GlobalTableFunctionState> _global;
-  duckdb::unique_ptr<duckdb::LocalTableFunctionState> _local;
+  std::unique_ptr<duckdb::GlobalTableFunctionState> _global;
+  std::unique_ptr<duckdb::LocalTableFunctionState> _local;
   // Lookup-column filters forwarded to the underlying reader (parquet row-group
   // pruning + native FilterSelection); the lookup scan compacts to survivors.
   // Null when none.
-  duckdb::unique_ptr<duckdb::TableFilterSet> _pushed_filters;
+  std::unique_ptr<duckdb::TableFilterSet> _pushed_filters;
   bool _by_file = false;
   bool _no_files = false;
   std::vector<duckdb::idx_t> _lookup_columns;

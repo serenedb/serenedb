@@ -1,0 +1,34 @@
+# description: test table sampl[e errors
+
+statement ok
+create table t1 as select range a from range(204800);
+
+statement ok
+create view v1 as select * from t1;
+
+skipif duckdb
+query
+SELECT count(*), count(DISTINCT a) FROM v1 USING SAMPLE reservoir(2048 ROWS) REPEATABLE (42);
+----
+count	count
+2048	2048
+
+onlyif duckdb
+statement error
+select * from duckdb_table_sample('v1');
+----
+<REGEX>:.*v1 is not an table.*
+
+
+onlyif duckdb
+statement error
+select * from duckdb_table_sample('a');
+----
+<REGEX>:.*Table.*does not exist.*
+
+
+skipif duckdb
+statement error
+SELECT * FROM a USING SAMPLE reservoir(2048 ROWS);
+----
+<REGEX>:.*Table.*does not exist.*

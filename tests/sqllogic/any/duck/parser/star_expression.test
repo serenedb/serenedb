@@ -1,0 +1,52 @@
+show-column-names false
+
+# description: Test star expression in different places
+
+statement ok
+CREATE TABLE integers AS SELECT 42 i, 84 j UNION ALL SELECT 13, 14
+
+statement error
+SELECT * FROM integers WHERE *
+----
+<slt:ignore>Use COLUMNS(*) instead<slt:ignore>
+
+
+statement error
+SELECT * FROM integers WHERE * IS NOT NULL
+----
+<slt:ignore>Use COLUMNS(*) instead<slt:ignore>
+
+
+query
+SELECT * FROM integers WHERE COLUMNS(*) IS NULL ORDER BY ALL
+----
+
+statement error not supported
+SELECT * FROM integers GROUP BY COLUMNS(*)
+
+statement error not supported
+SELECT * FROM integers GROUP BY * + 42
+
+statement error not supported
+SELECT * FROM integers GROUP BY i HAVING * > 42
+
+statement error not supported
+SELECT * FROM integers GROUP BY i HAVING COLUMNS(*)>42
+
+query
+SELECT * FROM integers ORDER BY *, *
+----
+13	14
+42	84
+
+statement error cannot be applied to a star expression
+SELECT * FROM integers ORDER BY * + 42
+
+statement error not supported
+INSERT INTO integers VALUES (*, *)
+
+statement error not supported
+VALUES (*)
+
+statement error not supported
+FROM read_csv(*, *);

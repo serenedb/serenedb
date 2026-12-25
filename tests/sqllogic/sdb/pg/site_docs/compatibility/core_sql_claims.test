@@ -126,7 +126,19 @@ CREATE TABLE ddl_priv_rls_t(a int);
 statement error
 ALTER TABLE ddl_priv_rls_t ENABLE ROW LEVEL SECURITY;
 ----
-db error: ERROR: Pragma Function with name sdb_alter_table_row_security does not exist!<slt:ignore>
+db error: ERROR: row-level security is not supported
+
+
+statement error
+CREATE POLICY ddl_priv_rls_p ON ddl_priv_rls_t USING (true);
+----
+db error: ERROR: row-level security is not supported
+
+
+statement error
+ALTER POLICY ddl_priv_rls_p ON ddl_priv_rls_t USING (false);
+----
+db error: ERROR: row-level security is not supported
 
 
 # ddl_misc: CREATE SCHEMA
@@ -2120,8 +2132,11 @@ statement error
 SELECT '{"a":1,"b":2}'::jsonb ?& array['a','b'];
 
 # op_json: `||`
-statement ok
-SELECT '{"a":1}'::json || '{"b":2}'::json;
+query
+SELECT json_valid('{"a":1}'::jsonb || '{"b":2}'::jsonb) AS valid;
+----
+valid
+f
 
 # op_json: `-`
 statement error

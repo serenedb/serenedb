@@ -1,0 +1,24 @@
+show-column-names false
+
+control substitution on
+
+# Always shred
+statement ok
+create table bluesky (col VARIANT)
+
+statement ok
+insert into bluesky from read_ndjson_objects('${TEST_RESOURCES}/duckdb/data/json/bluesky.json.gz')
+
+statement ok
+checkpoint
+
+query
+SELECT STRING_AGG(CASE WHEN v=j THEN NULL ELSE CONCAT('v: ', v, '
+j: ', j) END, '
+')
+FROM (
+	SELECT variant_normalize(col)::JSON AS v, variant_normalize(json::VARIANT)::JSON AS j
+	FROM bluesky POSITIONAL JOIN read_ndjson_objects('${TEST_RESOURCES}/duckdb/data/json/bluesky.json.gz')
+)
+----
+NULL

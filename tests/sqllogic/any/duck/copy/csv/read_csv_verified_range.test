@@ -1,0 +1,25 @@
+show-column-names false
+
+control substitution on
+
+# description: a range lexed before the ranges ahead of it confirm its start finishes its last row once they do, even when that row breaks a quoting rule an unconfirmed range refuses
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+SET threads = 4
+
+statement ok
+COPY (SELECT encode(repeat('aaaa,bbbb,c' || chr(10), 174760) || 'aaaa,"' || repeat('x', 40) || chr(10) || repeat('y', 20) || '",ab"cd' || chr(10) || repeat('aaaa,bbbb,c' || chr(10), 5000))) TO '${__TEST_DIR__}/verified_range.csv' (FORMAT BLOB);
+
+query
+SELECT count(*) FROM read_csv('${__TEST_DIR__}/verified_range.csv', header = false, strict_mode = false, auto_detect = false, columns = {'a': 'VARCHAR', 'b': 'VARCHAR', 'c': 'VARCHAR'}, delim = ',', quote = '"', escape = '"', new_line = '\n')
+----
+179761
+
+query
+SELECT count(*), length(max(b)), max(c) FILTER (WHERE c <> 'c') FROM read_csv('${__TEST_DIR__}/verified_range.csv', header = false, strict_mode = false, auto_detect = false, columns = {'a': 'VARCHAR', 'b': 'VARCHAR', 'c': 'VARCHAR'}, delim = ',', quote = '"', escape = '"', new_line = '\n')
+----
+179761	61	ab"cd

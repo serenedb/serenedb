@@ -1,0 +1,38 @@
+show-column-names false
+
+# description: ALTER TYPE with multi column references
+
+statement ok
+CREATE TABLE test AS SELECT {'t': 42} t
+
+query
+SELECT * FROM test
+----
+(42)
+
+statement ok
+ALTER TABLE test ALTER t TYPE ROW(t VARCHAR) USING {'t': concat('hello', (test.t.t + 42)::varchar)}
+
+query
+SELECT * FROM test
+----
+(hello84)
+
+statement ok
+DROP TABLE test;
+
+statement ok
+CREATE TABLE test AS SELECT {'t': 42} t
+
+query
+SELECT * FROM test
+----
+(42)
+
+statement ok
+ALTER TABLE test ALTER t TYPE ROW(t VARCHAR) USING {'t': concat('hello', (t.t + 42)::varchar)}
+
+query
+SELECT * FROM test
+----
+(hello84)

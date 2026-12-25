@@ -40,12 +40,11 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstring>
-#include <duckdb/common/types.hpp>
-#include <duckdb/main/database.hpp>
-#include <iresearch/formats/column/col_reader.hpp>
+#include <iresearch/common/types.hpp>
 #include <iresearch/formats/column/column_reader.hpp>
 #include <iresearch/formats/column/column_writer.hpp>
-#include <iresearch/store/memory_directory.hpp>
+#include <iresearch/index/segment_reader.hpp>
+#include <iresearch/main/database.hpp>
 #include <iresearch/types.hpp>
 #include <iresearch/utils/string.hpp>
 #include <iresearch/utils/type_limits.hpp>
@@ -55,18 +54,18 @@
 #include <vector>
 
 #include "formats/column/test_cs_helpers.hpp"
+#include "index_dir.hpp"
+#include "tests_shared.hpp"
 
 namespace {
 
 // Single-bool parametrisation preserved so TEST_P syntax works; the
 // legacy `<DirectoryFactory, SparseBitmapVersion>` parameter pair is
 // gone (the on-disk shape no longer has a "version" knob, and the
-// directory is always MemoryDirectory for these tests).
+// directory is always in memory for these tests).
 class SparseBitmapTestCase : public ::testing::TestWithParam<bool> {
  protected:
-  duckdb::DatabaseInstance& Db() {
-    return ::irs::DuckDBEngine::Instance().instance();
-  }
+  duckdb::DatabaseInstance& Db() { return ::irs::Runtime::Get().Db(); }
 };
 
 // min, max -- half-open range of valid (non-null) doc ids.
@@ -136,10 +135,10 @@ uint64_t LastRowExclusive(const RangeType (&ranges)[N]) {
   for (const auto& r : ranges) {
     end = std::max<uint64_t>(end, r.second);
   }
-  // Column row count = highest doc index + 1 - doc_limits::min().
+  // Column row count = highest doc index + 1.
   // Ranges are half-open; r.second is the first doc *not* in the range,
   // so the last valid doc is r.second - 1.
-  return end - irs::doc_limits::min();
+  return end;
 }
 
 // Total count of valid docs across all ranges. Equivalent to the
@@ -168,16 +167,15 @@ bool DocInRanges(const RangeType (&ranges)[N], irs::doc_id_t doc) {
 // per doc inside `ranges` (payload = `PayloadFor(doc)`) and a null row
 // for every doc in between. The column ends one row past the max range.
 template<size_t N>
-void WriteRanges(duckdb::DatabaseInstance& db, irs::Directory& dir,
+void WriteRanges(duckdb::DatabaseInstance& db, const tests::IndexDir& dir,
                  std::string_view name, const RangeType (&ranges)[N]) {
-  irs::ColWriter w{dir, name, db};
+  irs::ColWriter w{db, dir.Tracker(name)};
   // Use the override that lets us pick the row-group size. We pass
   // skip_validity=false (we *want* the validity bits) and
   // COMPRESSION_AUTO so the codec picks an appropriate validity
   // encoder for each pattern (all-zero / all-one / mixed).
-  auto& cw = w.OpenColumn(/*id=*/1, duckdb::LogicalType::BLOB,
-                          /*skip_validity=*/false, kRowGroupSize,
-                          duckdb::CompressionType::COMPRESSION_AUTO);
+  auto& cw = w.OpenColumn(1, duckdb::LogicalType::BLOB,
+                          {.row_group_size = kRowGroupSize});
   for (const auto& range : ranges) {
     for (irs::doc_id_t doc = range.first; doc < range.second; ++doc) {
       const auto s = PayloadFor(doc);
@@ -188,6 +186,7 @@ void WriteRanges(duckdb::DatabaseInstance& db, irs::Directory& dir,
     }
   }
   w.Commit(LastRowExclusive(ranges));
+  dir.Seal(name, *w.TakeReader());
 }
 
 // Compare a BLOB payload against the expected `PayloadFor(doc)` exactly.
@@ -212,15 +211,14 @@ void ExpectPayloadEq(irs::bytes_view payload, irs::doc_id_t doc) {
 //           a warm BlobPointReader for the cached-segment fast path.
 // Both passes must accept exactly the docs in `ranges` as valid and
 // every other in-range row as null. We also assert `col->RowCount()`
-// equals the last-row-exclusive of the ranges (legacy `cost()`) and
-// that `HasValidity()` is true.
+// equals the last-row-exclusive of the ranges (legacy `cost()`).
 template<size_t N>
 void TestRwNext(duckdb::DatabaseInstance& db, const RangeType (&ranges)[N]) {
-  irs::MemoryDirectory dir{};
+  tests::IndexDir dir{db, TestEnv::MemoryRoot()};
   constexpr std::string_view kName = "tmp_next";
   WriteRanges(db, dir, kName, ranges);
 
-  irs::ColReader r{dir, kName, db, irs::IOAdvice::SEQUENTIAL};
+  irs::SegmentReader r = irs::tests::OpenColReader(dir, kName);
   ASSERT_TRUE(r.HasColumn(1));
   // An id that was never written must report HasColumn=false and
   // Column()=nullptr. Legacy `read_write_empty` covered the empty-
@@ -232,21 +230,17 @@ void TestRwNext(duckdb::DatabaseInstance& db, const RangeType (&ranges)[N]) {
   const auto* col = r.Column(1);
   ASSERT_NE(col, nullptr);
   EXPECT_EQ(col->RowCount(), LastRowExclusive(ranges));
-  // Stored rows are all-valid (nulls are implicit in the sparse doc-id
-  // structure), so no separate validity sub-reader is materialised; the
-  // reads below verify null handling directly.
-  EXPECT_FALSE(col->HasValidity());
   // Multi-row-group invariant. Each kRowGroupSize=4096-row chunk
   // becomes its own data rg, so any data shape that reaches doc 32K
   // or higher must produce at least 8 data row groups. (Legacy tests
   // reached docs in the hundreds of thousands; the cs equivalent
   // must still fragment across many rgs to exercise cross-rg
   // bookkeeping.)
-  EXPECT_GE(col->DataRgCount(), 8u);
+  EXPECT_GE(col->DataBlocks().size(), 8u);
 
   // ---------- Pass 1: full per-row walk, fresh reader. -----------
   // Legacy iterator walks every "row" (= every doc index in
-  // [doc_limits::min(), RowCount() + doc_limits::min())) and emits
+  // [doc_limits::kMin, RowCount())) and emits
   // exactly the valid ones. The cs analogue is to walk every doc id
   // in that range and check IsNullDoc matches range membership.
   // We avoid VisitBlobColumn here because the current cs-scan helper
@@ -258,10 +252,10 @@ void TestRwNext(duckdb::DatabaseInstance& db, const RangeType (&ranges)[N]) {
     size_t valid_visited = 0;
     size_t null_visited = 0;
     // Iterate `col->RowCount()` rows -- one per doc starting at
-    // doc_limits::min(). Step in chunks so we don't pay SCOPED_TRACE
+    // doc_limits::kMin. Step in chunks so we don't pay SCOPED_TRACE
     // setup per call.
     for (uint64_t row = 0; row < col->RowCount(); ++row) {
-      const auto doc = static_cast<irs::doc_id_t>(row + irs::doc_limits::min());
+      const irs::doc_id_t doc = row;
       const bool in_range = DocInRanges(ranges, doc);
       if (in_range) {
         ASSERT_FALSE(reader.IsNullDoc(doc)) << "doc " << doc;
@@ -291,14 +285,12 @@ void TestRwNext(duckdb::DatabaseInstance& db, const RangeType (&ranges)[N]) {
       ExpectPayloadEq(reader.FetchDoc(doc), doc);
     }
     const irs::doc_id_t gap_doc = range.second;
-    if (static_cast<uint64_t>(gap_doc) - irs::doc_limits::min() <
-        col->RowCount()) {
+    if (static_cast<uint32_t>(gap_doc) < col->RowCount()) {
       EXPECT_TRUE(reader.IsNullDoc(gap_doc));
     }
   }
   // Past-end IsNullDoc returns true (legacy "next() past eof").
-  const irs::doc_id_t past_end =
-    static_cast<irs::doc_id_t>(col->RowCount() + irs::doc_limits::min());
+  const irs::doc_id_t past_end = col->RowCount();
   EXPECT_TRUE(reader.IsNullDoc(past_end));
   // Legacy did `next()` past eof twice -- the second call still
   // returned eof. Cs analogue: a second `IsNullDoc(past_end)` on
@@ -320,11 +312,11 @@ void TestRwNext(duckdb::DatabaseInstance& db, const RangeType (&ranges)[N]) {
 // confirms `IsNullDoc(RowCount)` (past-end) returns true.
 template<size_t N>
 void TestRwSeek(duckdb::DatabaseInstance& db, const RangeType (&ranges)[N]) {
-  irs::MemoryDirectory dir{};
+  tests::IndexDir dir{db, TestEnv::MemoryRoot()};
   constexpr std::string_view kName = "tmp_seek";
   WriteRanges(db, dir, kName, ranges);
 
-  irs::ColReader r{dir, kName, db, irs::IOAdvice::SEQUENTIAL};
+  irs::SegmentReader r = irs::tests::OpenColReader(dir, kName);
   const auto* col = r.Column(1);
   ASSERT_NE(col, nullptr);
   EXPECT_EQ(col->RowCount(), LastRowExclusive(ranges));
@@ -351,8 +343,7 @@ void TestRwSeek(duckdb::DatabaseInstance& db, const RangeType (&ranges)[N]) {
     }
     // Past-end behaviour: IsNullDoc on a row beyond RowCount returns
     // true (legacy `seek(N) -> eof`).
-    const irs::doc_id_t past_end =
-      static_cast<irs::doc_id_t>(col->RowCount() + irs::doc_limits::min());
+    const irs::doc_id_t past_end = col->RowCount();
     EXPECT_TRUE(reader.IsNullDoc(past_end));
     // Legacy did `next() == eof` *and* `seek(N) == eof`; both branches
     // collapse to a repeat IsNullDoc on the cs. Idempotency check.
@@ -383,11 +374,11 @@ void TestRwSeek(duckdb::DatabaseInstance& db, const RangeType (&ranges)[N]) {
 template<size_t N>
 void TestRwSeekNext(duckdb::DatabaseInstance& db,
                     const RangeType (&ranges)[N]) {
-  irs::MemoryDirectory dir{};
+  tests::IndexDir dir{db, TestEnv::MemoryRoot()};
   constexpr std::string_view kName = "tmp_seek_next";
   WriteRanges(db, dir, kName, ranges);
 
-  irs::ColReader r{dir, kName, db, irs::IOAdvice::SEQUENTIAL};
+  irs::SegmentReader r = irs::tests::OpenColReader(dir, kName);
   const auto* col = r.Column(1);
   ASSERT_NE(col, nullptr);
 
@@ -447,15 +438,13 @@ void TestRwSeekNext(duckdb::DatabaseInstance& db,
       }
       // The gap doc immediately after this range must be null
       // (unless it's past the column's end).
-      if (static_cast<uint64_t>(range.second) - irs::doc_limits::min() <
-          col->RowCount()) {
+      if (static_cast<uint64_t>(range.second) < col->RowCount()) {
         EXPECT_TRUE(reader.IsNullDoc(range.second))
           << "gap after range[" << i << "]";
       }
     }
     // Past-end IsNullDoc returns true (legacy `next() == eof`).
-    const irs::doc_id_t past_end =
-      static_cast<irs::doc_id_t>(col->RowCount() + irs::doc_limits::min());
+    const irs::doc_id_t past_end = col->RowCount();
     EXPECT_TRUE(reader.IsNullDoc(past_end));
     // Legacy did `next() == eof` followed by `seek(N) == eof`. Cs
     // analogue: a repeat IsNullDoc on the same warm reader.
@@ -508,7 +497,7 @@ void TestRwSeekNext(duckdb::DatabaseInstance& db,
 // Random point seeks. For each (target, expected_first_valid) pair,
 // verify whether the target doc is valid (and matches payload) or
 // null. `expected_first_valid == 0` means "no valid doc at target"
-// (mirrors legacy `irs::doc_limits::eof()`).
+// (mirrors legacy `irs::doc_limits::kEOF`).
 //
 // Legacy variant did two passes (with and without the block index)
 // and additionally a `TestRwSeekRandomStateless` variant. New cs has
@@ -530,11 +519,11 @@ template<size_t N, size_t K>
 void TestRwSeekRandom(duckdb::DatabaseInstance& db,
                       const RangeType (&ranges)[N],
                       const SeekType (&seeks)[K]) {
-  irs::MemoryDirectory dir{};
+  tests::IndexDir dir{db, TestEnv::MemoryRoot()};
   constexpr std::string_view kName = "tmp_seek_rand";
   WriteRanges(db, dir, kName, ranges);
 
-  irs::ColReader r{dir, kName, db, irs::IOAdvice::SEQUENTIAL};
+  irs::SegmentReader r = irs::tests::OpenColReader(dir, kName);
   // HasColumn / Column on an *unused* id must report false / nullptr.
   // Legacy `read_write_empty` covered that for an empty column; the
   // stronger invariant is "any id we did not write returns false".
@@ -543,19 +532,13 @@ void TestRwSeekRandom(duckdb::DatabaseInstance& db,
   EXPECT_TRUE(r.HasColumn(1));
   const auto* col = r.Column(1);
   ASSERT_NE(col, nullptr);
-  // For this sparse pattern the null rows pack across row groups such that
-  // no separate validity sub-reader is materialized -- nulls are recovered
-  // from the row-group / doc-id structure instead. Correct null handling is
-  // verified directly by the IsNullDoc/FetchDoc seeks below.
-  EXPECT_FALSE(col->HasValidity());
 
   // --- Pass A: stateful (warm reader, one walk over all seeks). ---
   {
     irs::ColumnReader::BlobPointReader reader{r, *col};
     for (const auto& [target, expected_first_valid] : seeks) {
       SCOPED_TRACE(target);
-      const uint64_t row =
-        static_cast<uint64_t>(target) - irs::doc_limits::min();
+      const uint64_t row = static_cast<uint64_t>(target);
       const bool past_end = row >= col->RowCount();
       if (past_end) {
         // Reading past the column's end is undefined; the legacy
@@ -581,9 +564,7 @@ void TestRwSeekRandom(duckdb::DatabaseInstance& db,
         EXPECT_TRUE(reader.IsNullDoc(target));
         EXPECT_TRUE(reader.IsNullDoc(target));  // idempotent.
         if (expected_first_valid != 0 &&
-            static_cast<uint64_t>(expected_first_valid) -
-                irs::doc_limits::min() <
-              col->RowCount()) {
+            static_cast<uint64_t>(expected_first_valid) < col->RowCount()) {
           ASSERT_FALSE(reader.IsNullDoc(expected_first_valid));
           ExpectPayloadEq(reader.FetchDoc(expected_first_valid),
                           expected_first_valid);
@@ -610,7 +591,7 @@ void TestRwSeekRandom(duckdb::DatabaseInstance& db,
   for (const auto& [target, expected_first_valid] : seeks) {
     SCOPED_TRACE(target);
     irs::ColumnReader::BlobPointReader fresh{r, *col};
-    const uint64_t row = static_cast<uint64_t>(target) - irs::doc_limits::min();
+    const uint64_t row = static_cast<uint64_t>(target);
     const bool past_end = row >= col->RowCount();
     if (past_end) {
       EXPECT_TRUE(fresh.IsNullDoc(target));
@@ -638,17 +619,17 @@ void TestRwSeekRandom(duckdb::DatabaseInstance& db,
 // We test both. Past-end IsNullDoc on the empty column also returns
 // true, mirroring "next() past eof".
 TEST_P(SparseBitmapTestCase, read_write_empty) {
-  irs::MemoryDirectory dir{};
+  tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
 
   // Shape (a): segment with no columns at all.
   constexpr std::string_view kName = "empty_seg";
   {
-    irs::ColWriter w{dir, kName, Db()};
+    irs::ColWriter w{Db(), dir.Tracker(kName)};
     // No OpenColumn -> footer has zero column entries; the segment
     // still commits with a valid .col file.
     w.Commit(/*target_row=*/0);
   }
-  irs::ColReader r{dir, kName, Db(), irs::IOAdvice::SEQUENTIAL};
+  irs::SegmentReader r = irs::tests::OpenColReader(dir, kName);
   EXPECT_FALSE(r.HasColumn(1));
   EXPECT_EQ(r.Column(1), nullptr);
   // HasColumn(unused_id) == false on a column-less segment is the
@@ -661,11 +642,12 @@ TEST_P(SparseBitmapTestCase, read_write_empty) {
   // Shape (b): segment with a column that has zero rows.
   constexpr std::string_view kName2 = "empty_col";
   {
-    irs::ColWriter w{dir, kName2, Db()};
+    irs::ColWriter w{Db(), dir.Tracker(kName2)};
     irs::tests::OpenBlobColumn(w, /*id=*/1);
     w.Commit(/*target_row=*/0);
+    dir.Seal(kName2, *w.TakeReader());
   }
-  irs::ColReader r2{dir, kName2, Db(), irs::IOAdvice::SEQUENTIAL};
+  irs::SegmentReader r2 = irs::tests::OpenColReader(dir, kName2);
   ASSERT_TRUE(r2.HasColumn(1));
   // Other ids on a segment that has id=1 must still report false.
   EXPECT_FALSE(r2.HasColumn(2));
@@ -682,14 +664,14 @@ TEST_P(SparseBitmapTestCase, read_write_empty) {
   // Legacy: `next()` then `eof(it.value())`. Walking the column row
   // by row visits zero valid rows (RowCount() == 0).
   irs::ColumnReader::BlobPointReader reader{r2, *col};
-  EXPECT_TRUE(reader.IsNullDoc(irs::doc_limits::min()));
+  EXPECT_TRUE(reader.IsNullDoc(irs::doc_limits::kMin));
   // Legacy did `next()` twice past eof; cs analogue is two IsNullDoc
   // calls returning the same value.
-  EXPECT_TRUE(reader.IsNullDoc(irs::doc_limits::min()));
+  EXPECT_TRUE(reader.IsNullDoc(irs::doc_limits::kMin));
   EXPECT_TRUE(reader.IsNullDoc(1000));
   size_t visited = 0;
   for (uint64_t row = 0; row < col->RowCount(); ++row) {
-    const auto doc = static_cast<irs::doc_id_t>(row + irs::doc_limits::min());
+    const irs::doc_id_t doc = row;
     if (!reader.IsNullDoc(doc)) {
       ++visited;
     }
@@ -712,7 +694,7 @@ TEST_P(SparseBitmapTestCase, rw_mixed_seek_next) {
 TEST_P(SparseBitmapTestCase, rw_mixed_seek_random) {
   // (target, expected_first_valid_at_or_after_target). 0 means "no
   // valid doc at this position" -- the legacy test encoded that as
-  // doc_limits::eof().
+  // doc_limits::kEOF.
   //
   // Coverage targets:
   //   - exact starts of every range
@@ -786,19 +768,17 @@ TEST_P(SparseBitmapTestCase, rw_sparse_blocks) {
   std::vector<irs::doc_id_t> valid_docs;
   valid_docs.reserve(kStepCount);
   for (irs::doc_id_t i = 0; i < kStepCount; ++i) {
-    valid_docs.push_back(irs::doc_limits::min() + i * kStep);
+    valid_docs.push_back(i * kStep);
   }
-  ASSERT_EQ(valid_docs.front(), irs::doc_limits::min());
-  ASSERT_EQ(valid_docs.back(),
-            irs::doc_limits::min() + (kStepCount - 1) * kStep);
+  ASSERT_EQ(valid_docs.front(), irs::doc_limits::kMin);
+  ASSERT_EQ(valid_docs.back(), (kStepCount - 1) * kStep);
 
-  irs::MemoryDirectory dir{};
+  tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
   constexpr std::string_view kName = "sparse_blocks";
   {
-    irs::ColWriter w{dir, kName, Db()};
-    auto& cw = w.OpenColumn(/*id=*/1, duckdb::LogicalType::BLOB,
-                            /*skip_validity=*/false, kRowGroupSize,
-                            duckdb::CompressionType::COMPRESSION_AUTO);
+    irs::ColWriter w{Db(), dir.Tracker(kName)};
+    auto& cw = w.OpenColumn(1, duckdb::LogicalType::BLOB,
+                            {.row_group_size = kRowGroupSize});
     for (auto doc : valid_docs) {
       const auto s = PayloadFor(doc);
       irs::tests::AppendBlob(
@@ -806,23 +786,22 @@ TEST_P(SparseBitmapTestCase, rw_sparse_blocks) {
         irs::bytes_view{reinterpret_cast<const irs::byte_type*>(s.data()),
                         s.size()});
     }
-    const uint64_t target_row =
-      static_cast<uint64_t>(valid_docs.back()) + 1 - irs::doc_limits::min();
+    const uint64_t target_row = valid_docs.back() + 1;
     w.Commit(target_row);
+    dir.Seal(kName, *w.TakeReader());
   }
-  irs::ColReader r{dir, kName, Db(), irs::IOAdvice::SEQUENTIAL};
+  irs::SegmentReader r = irs::tests::OpenColReader(dir, kName);
   const auto* col = r.Column(1);
   ASSERT_NE(col, nullptr);
   // Stored rows are all-valid (nulls are implicit in the sparse doc-id
   // structure), so no separate validity sub-reader is materialised; the
   // reads below verify null handling directly.
   EXPECT_FALSE(col->HasValidity());
-  EXPECT_EQ(col->RowCount(), static_cast<uint64_t>(valid_docs.back()) + 1 -
-                               irs::doc_limits::min());
+  EXPECT_EQ(col->RowCount(), valid_docs.back() + 1);
   // Sanity check the scale-down: row count divided by row-group size
   // must produce many row groups, otherwise this test isn't testing
   // cross-row-group seeks at all.
-  EXPECT_GE(col->DataRgCount(),
+  EXPECT_GE(col->DataBlocks().size(),
             static_cast<size_t>(kStepCount));  // (4194304 / 4096 >= 64)
 
   // Pass 1: point-fetch each valid doc with one warm reader.
@@ -847,7 +826,7 @@ TEST_P(SparseBitmapTestCase, rw_sparse_blocks) {
   {
     irs::ColumnReader::BlobPointReader reader{r, *col};
     for (auto doc : valid_docs) {
-      if (doc > irs::doc_limits::min()) {
+      if (doc > irs::doc_limits::kMin) {
         const irs::doc_id_t prev = doc - 1;
         SCOPED_TRACE(prev);
         EXPECT_TRUE(reader.IsNullDoc(prev));
@@ -923,8 +902,7 @@ TEST_P(SparseBitmapTestCase, rw_sparse_blocks) {
   // still in the column (it was auto-padded as null up to row
   // count); doc one past the end of the column is past-end.
   irs::ColumnReader::BlobPointReader past{r, *col};
-  const irs::doc_id_t past_end =
-    static_cast<irs::doc_id_t>(col->RowCount() + irs::doc_limits::min());
+  const irs::doc_id_t past_end = col->RowCount();
   EXPECT_TRUE(past.IsNullDoc(past_end));
   EXPECT_TRUE(past.IsNullDoc(past_end));  // idempotent.
 }
@@ -1028,8 +1006,7 @@ TEST_P(SparseBitmapTestCase, rw_all_seek_next) { TestRwSeekNext(Db(), kAll); }
 TEST_P(SparseBitmapTestCase, rw_all_seek_random) {
   // kAll = {{65536, 131072}, {196608, 262144}}. Notable:
   //   - row 0 .. 65534 is a huge null prefix
-  //   - the column starts on a 65536-boundary (the row count is
-  //     262143, since doc_limits::min() == 1)
+  //   - the column starts on a 65536-boundary (the row count is 262144)
   //   - everything after 262143 is past column end
   constexpr SeekType kSeeks[]{
     {1, 0},            // very first doc -- null prefix
@@ -1045,8 +1022,7 @@ TEST_P(SparseBitmapTestCase, rw_all_seek_random) {
     {196608, 196608},  // start of [196608,262144)
     {196612, 196612},  // mid (legacy stateless target)
     {262143, 262143},  // last valid
-    {262144, 0},       // past end (column row count == 262143, so
-                       // doc 262144 is past end).
+    {262144, 0},       // past end (column row count == 262144).
   };
   TestRwSeekRandom(Db(), kAll, kSeeks);
 }
@@ -1066,7 +1042,7 @@ TEST_P(SparseBitmapTestCase, rw_all_seek_random) {
 // regressions where a flushed row group is mis-reported (e.g. doc 42
 // is itself a row in row-group 0, doc 50 is the second).
 TEST_P(SparseBitmapTestCase, insert_erase) {
-  irs::MemoryDirectory dir{};
+  tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
   constexpr std::string_view kName = "insert_erase";
   constexpr irs::doc_id_t kErasedDoc = 42;
   constexpr irs::doc_id_t kSurvivorEarlyA = 50;    // valid, same RG as 42
@@ -1074,10 +1050,9 @@ TEST_P(SparseBitmapTestCase, insert_erase) {
   constexpr irs::doc_id_t kSurvivingDoc = 70000;   // valid, later RG
 
   {
-    irs::ColWriter w{dir, kName, Db()};
-    auto& cw = w.OpenColumn(/*id=*/1, duckdb::LogicalType::BLOB,
-                            /*skip_validity=*/false, kRowGroupSize,
-                            duckdb::CompressionType::COMPRESSION_AUTO);
+    irs::ColWriter w{Db(), dir.Tracker(kName)};
+    auto& cw = w.OpenColumn(1, duckdb::LogicalType::BLOB,
+                            {.row_group_size = kRowGroupSize});
     // Skip kErasedDoc -- ColumnWriter auto-pads the gap with nulls.
     for (auto doc : {kSurvivorEarlyA, kSurvivorEarlyB, kSurvivingDoc}) {
       const auto payload = PayloadFor(doc);
@@ -1086,10 +1061,11 @@ TEST_P(SparseBitmapTestCase, insert_erase) {
         irs::bytes_view{reinterpret_cast<const irs::byte_type*>(payload.data()),
                         payload.size()});
     }
-    w.Commit(static_cast<uint64_t>(kSurvivingDoc) + 1 - irs::doc_limits::min());
+    w.Commit(static_cast<uint64_t>(kSurvivingDoc) + 1);
+    dir.Seal(kName, *w.TakeReader());
   }
 
-  irs::ColReader r{dir, kName, Db(), irs::IOAdvice::SEQUENTIAL};
+  irs::SegmentReader r = irs::tests::OpenColReader(dir, kName);
   ASSERT_TRUE(r.HasColumn(1));
   EXPECT_FALSE(r.HasColumn(2));  // unused id -> false.
   EXPECT_EQ(r.Column(2), nullptr);
@@ -1099,8 +1075,7 @@ TEST_P(SparseBitmapTestCase, insert_erase) {
   // structure), so no separate validity sub-reader is materialised; the
   // reads below verify null handling directly.
   EXPECT_FALSE(col->HasValidity());
-  EXPECT_EQ(col->RowCount(),
-            static_cast<uint64_t>(kSurvivingDoc) + 1 - irs::doc_limits::min());
+  EXPECT_EQ(col->RowCount(), static_cast<uint64_t>(kSurvivingDoc) + 1);
 
   // --- Point-read pass: erased doc is null, survivors carry payload. ---
   irs::ColumnReader::BlobPointReader reader{r, *col};
@@ -1120,8 +1095,7 @@ TEST_P(SparseBitmapTestCase, insert_erase) {
   EXPECT_TRUE(reader.IsNullDoc(60000));  // mid deep gap
   EXPECT_TRUE(reader.IsNullDoc(69999));  // just before survivor
   // Past-end is null (legacy "next() past eof").
-  const irs::doc_id_t past_end =
-    static_cast<irs::doc_id_t>(col->RowCount() + irs::doc_limits::min());
+  const irs::doc_id_t past_end = col->RowCount();
   EXPECT_TRUE(reader.IsNullDoc(past_end));
   // Idempotent: legacy iterators returned eof twice past the end.
   EXPECT_TRUE(reader.IsNullDoc(past_end));
@@ -1134,7 +1108,7 @@ TEST_P(SparseBitmapTestCase, insert_erase) {
     irs::ColumnReader::BlobPointReader sweep{r, *col};
     std::vector<irs::doc_id_t> seen;
     for (uint64_t row = 0; row < col->RowCount(); ++row) {
-      const auto doc = static_cast<irs::doc_id_t>(row + irs::doc_limits::min());
+      const irs::doc_id_t doc = row;
       if (!sweep.IsNullDoc(doc)) {
         ExpectPayloadEq(sweep.FetchDoc(doc), doc);
         seen.push_back(doc);

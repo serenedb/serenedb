@@ -1,0 +1,41 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test large inserts in a single transaction
+
+# load the DB from disk
+statement ok
+BEGIN TRANSACTION
+
+statement ok
+CREATE TABLE test (a INTEGER, b INTEGER);
+
+statement ok
+INSERT INTO test SELECT a, b FROM (VALUES (11, 22), (13, 22), (12, 21)) tbl1(a,b), repeat(0, 100000) tbl2(c)
+
+statement ok
+COMMIT
+
+statement ok
+DELETE FROM test WHERE a=12
+
+query
+SELECT SUM(a), SUM(b), COUNT(*) FROM test
+----
+2400000	4400000	200000
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT SUM(a), SUM(b), COUNT(*) FROM test
+----
+2400000	4400000	200000

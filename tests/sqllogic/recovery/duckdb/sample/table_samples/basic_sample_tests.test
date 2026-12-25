@@ -1,0 +1,105 @@
+control substitution on
+
+# currently require fixed vector size since the "randomness" of the sample depends on
+# the vector size. If the vector size decreases, the randomness of the sample decreases
+# This is especially noticeable for small tables and their samples
+query
+select count(*) from range(100000) using sample (10000);
+----
+count
+10000
+
+query
+select count(*) from range(100) using sample (10);
+----
+count
+10
+
+query
+select count(*) from range(205000) using sample (10000);
+----
+count
+10000
+
+statement ok
+create table t1 as select range a from range(204800);
+
+statement ok
+select * from t1 using sample reservoir(2048 rows) repeatable (42);
+
+statement ok
+create or replace table t1 as select range a from range(1000);
+
+query
+select avg(a) > 200, avg(a) < 800 from t1 using sample reservoir(1%) repeatable (42);
+----
+?column?	?column?
+t	t
+
+statement ok
+create or replace table t1 as select range a from range(204800);
+
+statement ok
+create view sampled as
+from (select a from t1 order by a) ordered using sample reservoir(2048 rows) repeatable (42);
+
+# average is not skewed
+query
+select count(*), avg(a) > (0.2*204800), avg(a) < (0.8*204800) from sampled;
+----
+count	?column?	?column?
+2048	t	t
+
+query nosort halves
+select count(*) filter (where range < 102400), count(*) filter (where range > 102400)
+from range(204800) using sample reservoir(2048 rows) repeatable (42);
+----
+
+query nosort halves
+select count(*) filter (where a < 102400), count(*) filter (where a > 102400) from sampled;
+----
+
+query
+select count(*) from t1 using sample (200000);
+----
+count
+200000
+
+statement ok
+create or replace table materialized_range as select * from range(100);
+
+statement ok
+create or replace table integers_1 as (select range b from materialized_range);
+
+statement ok
+create table saved_sample as from integers_1 using sample reservoir(1%) repeatable (42);
+
+query nosort sample_rows
+select b from saved_sample;
+----
+
+query
+select count(b) from saved_sample where b in (select * from materialized_range);
+----
+count
+1
+
+# sample exists after restart
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query nosort sample_rows
+select b from saved_sample;
+----
+
+query
+select count(b) from saved_sample where b in (select * from materialized_range);
+----
+count
+1

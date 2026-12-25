@@ -1,0 +1,139 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: Regression for nested default struct values during UPDATE
+
+# Struct nested within another struct within another struct
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.nested_nested_tbl;
+
+statement ok
+SET GLOBAL __iceberg_unsafe_struct_null_default_interp = '{}';
+
+statement ok
+create table my_datalake.default_${__DATABASE__}.nested_nested_tbl(
+	id INTEGER,
+	col STRUCT(
+		a VARCHAR,
+		b STRUCT(
+			v1 BIGINT,
+			v2 STRUCT(
+				f1 VARCHAR,
+				f2 VARCHAR,
+				f3 VARCHAR
+			),
+			v3 BIGINT
+		),
+		e BOOLEAN
+	) DEFAULT {
+		'a': 'test',
+		'b': {
+			'v1': 1000,
+			'v2': {
+				'f1': 'alpha',
+				'f3': 'gamma'
+			},
+			'v3': -500
+		},
+		'e': NULL
+	},
+	col2 INTEGER
+) WITH (
+	'format-version'= 3
+);
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.nested_nested_tbl values
+	(1, {'a': 'seed', 'b': {'v1': 0, 'v2': {'f1': 'seed', 'f2': 'seed', 'f3': 'seed'}, 'v3': 0}, 'e': false}, 12),
+	(2, {'a': 'seed', 'b': {'v1': 0, 'v2': {'f1': 'seed', 'f2': 'seed', 'f3': 'seed'}, 'v3': 0}, 'e': false}, 24),
+	(3, {'a': 'seed', 'b': {'v1': 0, 'v2': {'f1': 'seed', 'f2': 'seed', 'f3': 'seed'}, 'v3': 0}, 'e': false}, 36);
+
+# col.b.in: -
+# col.b.default: {}
+# col.b.v2.f1.default: alpha
+# col.b.v2.f2.default: -
+# col.b.v2.f3.default: gamma
+# col.b.v2.result: {'f1': alpha, 'f2': NULL, 'f3': gamma}
+statement ok
+UPDATE my_datalake.default_${__DATABASE__}.nested_nested_tbl
+	SET col = {
+		'b': {
+			'v2': {
+				'f3': NULL
+			}
+		}
+	},
+	col2 = 12
+WHERE id = 1;
+
+query
+select * from my_datalake.default_${__DATABASE__}.nested_nested_tbl where id = 1;
+----
+1	(test,"(1000,""(alpha,,)"",-500)",)	12
+
+# Only supply b.v2.f2, which has no default; f1 and f3 retain their defaults
+
+# col.b.in: {'v2': {'f2': 'world'}}
+# col.b.default: {}
+# col.b.v2.f1.default: alpha
+# col.b.v2.f2.default: -
+# col.b.v2.f3.default: gamma
+# col.b.v2.result: {'f1': alpha, 'f2': world, 'f3': gamma}
+statement ok
+UPDATE my_datalake.default_${__DATABASE__}.nested_nested_tbl
+	SET col = {
+		'b': {
+			'v2': {
+				'f2': 'world'
+			}
+		}
+	},
+	col2 = 24
+WHERE id = 2;
+
+query
+select * from my_datalake.default_${__DATABASE__}.nested_nested_tbl where id = 2;
+----
+2	(test,"(1000,""(alpha,world,gamma)"",-500)",)	24
+
+# Supply all three inner fields, fully overriding all defaults in v2
+
+# col.b.in: {'v2': {'f1': 'foo', 'f2': 'bar', 'f3': 'baz'}}
+# col.b.default: {}
+# col.b.v2.f1.default: alpha
+# col.b.v2.f2.default: -
+# col.b.v2.f3.default: gamma
+# col.b.v2.result: {'f1': foo, 'f2': bar, 'f3': baz}
+statement ok
+UPDATE my_datalake.default_${__DATABASE__}.nested_nested_tbl
+	SET col = {
+		'b': {
+			'v2': {
+				'f1': 'foo',
+				'f2': 'bar',
+				'f3': 'baz'
+			}
+		}
+	},
+	col2 = 36
+WHERE id = 3;
+
+query
+select * from my_datalake.default_${__DATABASE__}.nested_nested_tbl where id = 3;
+----
+3	(test,"(1000,""(foo,bar,baz)"",-500)",)	36
+
+statement ok
+RESET __iceberg_unsafe_struct_null_default_interp;

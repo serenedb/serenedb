@@ -40,37 +40,17 @@ statement ok
 CREATE INDEX ljch_idx ON ljch_v USING inverted (body ljch_words, n) INCLUDE (n);
 
 query
-EXPLAIN SELECT title, n FROM ljch_idx WHERE body @@ ts_phrase('fox') ORDER BY BM25(ljch_idx.tableoid) ASC LIMIT 5;
+EXPLAIN (FORMAT compact) SELECT title, n FROM ljch_idx WHERE body @@ ts_phrase('fox') ORDER BY BM25(ljch_idx.tableoid) ASC LIMIT 5;
 ----
 QUERY PLAN
-╭─ LOOKUP_JOIN ───────────────────────────────────────────╮
-│ Key: id                                                 │
-│ ~5 rows                                                 │
-╰────────────────────────────┬────────────────────────────╯
-                             ├──────────────────────────────────────────╮
-╭─ LOOKUP_JOIN ──────────────┴────────────────────────────╮  ╭─ INDEX_SOURCE ─────╮
-│ Key: iresearch_pk                                       │  │ Projections: title │
-│ ~5 rows                                                 │  │ ~5 rows            │
-╰────────────────────────────┬────────────────────────────╯  ╰────────────────────╯
-                             ├─────────────────────────────────────────╮
-╭─ TOP_N ────────────────────┴────────────────────────────╮  ╭─ IRESEARCH_SCAN ─╮
-│ Top: 5                                                  │  │ Index: ljch_idx  │
-│ Order By: #0 ASC                                        │  │ Projections: n,  │
-│ ~5 rows                                                 │  │              pk  │
-╰────────────────────────────┬────────────────────────────╯  │ ~5 rows          │
-╭─ IRESEARCH_SCAN ───────────┴────────────────────────────╮  ╰──────────────────╯
-│ Index: ljch_idx                                         │
-│ Index Filter:                                           │
-│ ╭─ Term ──────────────╮                                 │
-│ │ Field: body(string) │                                 │
-│ │ Value: fox          │                                 │
-│ ╰─────────────────────╯                                 │
-│ Column Filter:                                          │
-│ optional: Dynamic Filter (sdb_inverted_index_score < ?) │
-│ Score: bm25(k1=1.2, b=0.75)                             │
-│ Projections: sdb_inverted_index_score, iresearch_pk     │
-│ ~600 rows                                               │
-╰─────────────────────────────────────────────────────────╯
+LOOKUP_JOIN (est=5) Key: id
+  LOOKUP_JOIN (est=5) Key: iresearch_pk
+    TOP_N (est=5) Top: 5; Order By: #0 ASC
+      IRESEARCH_SCAN (est=600) Index: ljch_idx; Column Filter: optional: Dynamic Filter (sdb_inverted_index_score < ?); Score: bm25(k1=1.2, b=0.75); Projections: sdb_inverted_index_score, iresearch_pk
+        Index Filter:
+          Term {Field: body(string); Value: fox}
+    IRESEARCH_SCAN (est=5) Index: ljch_idx; Projections: n, pk
+  INDEX_SOURCE (est=5) Projections: title
 
 query
 SELECT count(*), count(*) FILTER (WHERE title = 'title-' || n // 10 || '-long-enough-to-not-inline' AND body = 'red fox pad' || n // 10)
@@ -128,37 +108,17 @@ statement ok
 CREATE INDEX ljd_idx ON ljd_v USING inverted (body ljch_words, n) INCLUDE (n);
 
 query
-EXPLAIN SELECT k, title, n FROM ljd_idx WHERE body @@ ts_phrase('fox') ORDER BY BM25(ljd_idx.tableoid) ASC LIMIT 5;
+EXPLAIN (FORMAT compact) SELECT k, title, n FROM ljd_idx WHERE body @@ ts_phrase('fox') ORDER BY BM25(ljd_idx.tableoid) ASC LIMIT 5;
 ----
 QUERY PLAN
-╭─ LOOKUP_JOIN ───────────────────────────────────────────╮
-│ Key: k                                                  │
-│ ~5 rows                                                 │
-╰────────────────────────────┬────────────────────────────╯
-                             ├───────────────────────────────────────────────────────╮
-╭─ LOOKUP_JOIN ──────────────┴────────────────────────────╮               ╭─ INDEX_SOURCE ──────╮
-│ Key: iresearch_pk                                       │               │ Projections: k,     │
-│ ~5 rows                                                 │               │              title  │
-╰────────────────────────────┬────────────────────────────╯               │ ~5 rows             │
-                             ├─────────────────────────────────────────╮  ╰─────────────────────╯
-╭─ TOP_N ────────────────────┴────────────────────────────╮  ╭─ IRESEARCH_SCAN ─╮
-│ Top: 5                                                  │  │ Index: ljd_idx   │
-│ Order By: #0 ASC                                        │  │ Projections: n,  │
-│ ~5 rows                                                 │  │              pk  │
-╰────────────────────────────┬────────────────────────────╯  │ ~5 rows          │
-╭─ IRESEARCH_SCAN ───────────┴────────────────────────────╮  ╰──────────────────╯
-│ Index: ljd_idx                                          │
-│ Index Filter:                                           │
-│ ╭─ Term ──────────────╮                                 │
-│ │ Field: body(string) │                                 │
-│ │ Value: fox          │                                 │
-│ ╰─────────────────────╯                                 │
-│ Column Filter:                                          │
-│ optional: Dynamic Filter (sdb_inverted_index_score < ?) │
-│ Score: bm25(k1=1.2, b=0.75)                             │
-│ Projections: sdb_inverted_index_score, iresearch_pk     │
-│ ~600 rows                                               │
-╰─────────────────────────────────────────────────────────╯
+LOOKUP_JOIN (est=5) Key: k
+  LOOKUP_JOIN (est=5) Key: iresearch_pk
+    TOP_N (est=5) Top: 5; Order By: #0 ASC
+      IRESEARCH_SCAN (est=600) Index: ljd_idx; Column Filter: optional: Dynamic Filter (sdb_inverted_index_score < ?); Score: bm25(k1=1.2, b=0.75); Projections: sdb_inverted_index_score, iresearch_pk
+        Index Filter:
+          Term {Field: body(string); Value: fox}
+    IRESEARCH_SCAN (est=5) Index: ljd_idx; Projections: n, pk
+  INDEX_SOURCE (est=5) Projections: k, title
 
 query
 SELECT count(*), count(*) FILTER (WHERE title = 'title-' || n // 10 || '-long-enough-to-not-inline' AND floor(abs(k) / 1000000000000000000000000)::BIGINT = n // 10)

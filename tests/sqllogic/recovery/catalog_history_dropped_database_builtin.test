@@ -1,0 +1,154 @@
+control substitution on
+
+statement ok
+CREATE ROLE chdb_keep;
+
+
+statement ok
+CREATE ROLE chdb_gone;
+
+
+statement ok
+CREATE DATABASE chdb_dropped;
+
+
+statement ok
+CREATE DATABASE chdb_alive;
+
+
+statement ok
+CREATE DATABASE chdb_noschema;
+
+
+statement ok
+GRANT CREATE ON SCHEMA chdb_dropped.public TO chdb_keep;
+
+
+statement ok
+GRANT USAGE ON SCHEMA chdb_dropped.public TO chdb_gone;
+
+
+statement ok
+GRANT CREATE ON SCHEMA chdb_alive.public TO chdb_keep;
+
+
+statement ok
+DROP SCHEMA chdb_noschema.public;
+
+
+statement ok
+BEGIN;
+
+
+statement ok
+CREATE SEQUENCE chdb_dropped.public.chdb_seq;
+
+
+query
+SELECT nextval('chdb_dropped.public.chdb_seq');
+----
+nextval
+1
+
+statement ok
+DROP SEQUENCE chdb_dropped.public.chdb_seq;
+
+
+statement ok
+COMMIT;
+
+
+statement ok
+BEGIN;
+
+
+statement ok
+CREATE TABLE chdb_dropped.public.chdb_serial (id serial);
+
+
+statement ok
+DROP TABLE chdb_dropped.public.chdb_serial;
+
+
+statement ok
+CREATE SCHEMA chdb_dropped.chdb_schema;
+
+
+statement ok
+CREATE SEQUENCE chdb_dropped.chdb_schema.chdb_seq;
+
+
+statement ok
+DROP SCHEMA chdb_dropped.chdb_schema CASCADE;
+
+
+statement ok
+COMMIT;
+
+
+statement ok
+REVOKE USAGE ON SCHEMA chdb_dropped.public FROM chdb_gone;
+
+
+statement ok
+DROP ROLE chdb_gone;
+
+
+statement ok
+GRANT CREATE ON DATABASE postgres TO chdb_keep;
+
+
+statement ok
+DROP DATABASE chdb_dropped;
+
+
+statement ok
+DROP DATABASE chdb_noschema;
+
+
+statement ok
+CHECKPOINT;
+
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+
+statement error connection closed
+SELECT 1;
+
+
+query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT rolname FROM pg_roles WHERE rolname LIKE 'chdb\_%' ORDER BY rolname;
+----
+rolname
+chdb_keep
+
+query
+SELECT datname FROM pg_database WHERE datname LIKE 'chdb\_%' ORDER BY datname;
+----
+datname
+chdb_alive
+
+query
+SELECT nspacl::text LIKE '%chdb_keep=C/%' AS granted FROM chdb_alive.pg_catalog.pg_namespace WHERE nspname = 'public';
+----
+granted
+t
+
+query
+SELECT datacl::text LIKE '%chdb_keep=C/%' AS granted FROM pg_database WHERE datname = 'postgres';
+----
+granted
+t
+
+statement ok
+REVOKE CREATE ON DATABASE postgres FROM chdb_keep;
+
+
+statement ok
+DROP DATABASE chdb_alive;
+
+
+statement ok
+DROP ROLE chdb_keep;

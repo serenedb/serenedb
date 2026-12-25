@@ -21,33 +21,21 @@
 #pragma once
 
 #include <cstdint>
-#include <duckdb/common/constants.hpp>
-#include <duckdb/function/macro_function.hpp>
+#include <iresearch/common/constants.hpp>
+#include <iresearch/function/macro_function.hpp>
 #include <iresearch/utils/assert.hpp>
+#include <iresearch/utils/pg/errcodes.hpp>
 #include <string>
 #include <string_view>
 
 namespace sdb::pg {
 
-static constexpr size_t kSqlStateSize = 5;
-
-// Unpack MAKE_SQLSTATE code.
-template<typename T>
-void UnpackSqlState(T& buf, int sql_state) {
-  if constexpr (requires { std::size(buf); }) {
-    SDB_ASSERT(std::size(buf) >= kSqlStateSize);
-  }
-
-  for (size_t i = 0; i < 5; i++) {
-    buf[i] = (sql_state & 0x3F) + '0';
-    sql_state >>= 6;
-  }
-}
-
 bool RequiresQuotes(std::string_view ident);
 
 std::string QuoteIdentifier(std::string_view ident);
 std::string QuoteLiteral(std::string_view value);
+
+int32_t ParseInt4(std::string_view text);
 
 std::string MacroBody(const duckdb::MacroFunction& macro);
 

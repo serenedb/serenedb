@@ -1,0 +1,61 @@
+show-column-names false
+
+control substitution on
+
+# description: COPY ... (FORMAT ICEBERG) fails instead of silently replacing an existing table
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+COPY (SELECT range::INTEGER AS id FROM range(3)) TO '${__TEST_DIR__}/copy_existing' (FORMAT ICEBERG);
+
+statement error an Iceberg table already exists at this location
+COPY (SELECT 42 AS id) TO '${__TEST_DIR__}/copy_existing' (FORMAT ICEBERG);
+
+# The failed COPY left the table as it was, and wrote no files
+query
+SELECT id FROM iceberg_scan('${__TEST_DIR__}/copy_existing') ORDER BY id
+----
+0
+1
+2
+
+query
+SELECT
+	count(*) FILTER (WHERE file LIKE '%.metadata.json'),
+	count(*) FILTER (WHERE file LIKE '%.parquet'),
+	count(*) FILTER (WHERE file LIKE '%.avro')
+FROM glob('${__TEST_DIR__}/copy_existing/**')
+----
+1	1	2
+
+# A table without rows is still a table
+statement ok
+COPY (SELECT 1 AS id WHERE false) TO '${__TEST_DIR__}/copy_existing_empty' (FORMAT ICEBERG);
+
+statement error an Iceberg table already exists at this location
+COPY (SELECT 1 AS id) TO '${__TEST_DIR__}/copy_existing_empty' (FORMAT ICEBERG);
+
+# Two COPYs that create the same table at the same time: exactly one commits, the other fails and removes its files
+concurrentloop i 0 2
+
+statement maybe an Iceberg table already exists at this location
+COPY (SELECT range AS id FROM range(100000)) TO '${__TEST_DIR__}/copy_concurrent' (FORMAT ICEBERG);
+
+endloop
+
+query
+SELECT
+	count(*) FILTER (WHERE file LIKE '%.metadata.json'),
+	count(*) FILTER (WHERE file LIKE '%.parquet'),
+	count(*) FILTER (WHERE file LIKE '%.avro')
+FROM glob('${__TEST_DIR__}/copy_concurrent/**')
+----
+1	1	2
+
+query
+SELECT count(*) FROM iceberg_scan('${__TEST_DIR__}/copy_concurrent')
+----
+100000

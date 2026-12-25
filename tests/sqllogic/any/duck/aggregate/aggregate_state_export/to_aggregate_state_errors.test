@@ -1,0 +1,39 @@
+show-column-names false
+
+# description: Validate malformed signatures and ordered aggregate state metadata
+
+statement error signature cannot contain NULL values
+SELECT to_aggregate_state(0::HUGEINT, 'sum', [NULL]);
+
+statement error signature must be a list of types
+SELECT to_aggregate_state(0::HUGEINT, 'sum', [42]);
+
+statement error ordered aggregate state must have at least one ORDER BY key
+SELECT to_aggregate_state([{'v0': 1}], 'list', ['INTEGER'], NULL, NULL);
+
+statement error ORDER BY argument must be a list
+SELECT to_aggregate_state([{'v0': 1}], 'list', ['INTEGER'], NULL, 42);
+
+statement error each ORDER BY entry must be a
+SELECT to_aggregate_state(
+    [{'v0': 1}], 'list', ['INTEGER'], NULL,
+    [NULL::STRUCT("column" UINTEGER, "order" VARCHAR)]
+);
+
+statement error each ORDER BY entry must have a non-NULL
+SELECT to_aggregate_state(
+    [{'v0': 1}], 'list', ['INTEGER'], NULL,
+    [{'column': NULL::UINTEGER, 'order': 'ASC NULLS LAST'}]
+);
+
+statement error each ORDER BY entry must have a non-NULL
+SELECT to_aggregate_state(
+    [{'v0': 1}], 'list', ['INTEGER'], NULL,
+    [{'column': 0::UINTEGER, 'order': NULL::VARCHAR}]
+);
+
+statement error ordered aggregate state value must be a LIST of STRUCTs
+SELECT to_aggregate_state(
+    [1, 2], 'list', ['INTEGER'], NULL,
+    [{'column': 0::UINTEGER, 'order': 'ASC NULLS LAST'}]
+);

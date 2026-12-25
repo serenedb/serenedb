@@ -94,6 +94,47 @@ id
 6
 
 
+# Excluding the adjacent rows of 'business' and the two rows of 'aws'.
+query
+SELECT id FROM mm_idx WHERE NOT edu @@ 'business' ORDER BY id;
+----
+id
+1
+2
+
+
+query
+SELECT id FROM mm_idx WHERE NOT skills @@ 'aws' AND NOT edu @@ 'computer' ORDER BY id;
+----
+id
+3
+5
+6
+
+
+query
+SELECT count(*) AS n, min(id) AS lo, max(id) AS hi FROM (
+  SELECT id FROM mm_idx WHERE NOT edu @@ 'business'
+  ORDER BY BM25(mm_idx.tableoid) DESC LIMIT 10
+) t;
+----
+n	lo	hi
+2	1	2
+
+
+# Three of four terms; 'python' (two rows) and 'business' (adjacent rows) keep
+# their rows in the term record.
+query
+SELECT id FROM mm_idx
+WHERE (skills @@ 'gcp' OR skills @@ 'python' OR edu @@ 'business' OR title @@ 'data')::min_match(3)
+ORDER BY id;
+----
+id
+1
+5
+6
+
+
 query
 SELECT id FROM mm_idx
 WHERE ((skills @@ 'gcp' OR skills @@ 'python')::min_match(1)
@@ -994,9 +1035,12 @@ id
 4
 
 
-query error negated group over nullable columns mixes index-only search predicates
+statement error
 SELECT id FROM nm_idx
 WHERE NOT ((skills @@ 'gcp' OR bonus IS NULL)::min_match(2) OR tenure <= 10);
+----
+db error: ERROR: NOT on a ::min_match(K) group is not supported
+HINT: Fewer than K of n branches is at least n-K+1 of their negations: (NOT a OR NOT b OR ...)::min_match(n-K+1).
 
 
 query error ::min_match used on a predicate the inverted index could not claim

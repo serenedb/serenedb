@@ -1,0 +1,46 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# Array
+# serened sends a VARIANT to the client as JSON
+query
+from '${TEST_RESOURCES}/duckdb/data/parquet-testing/variant_shredded_array1.parquet';
+----
+1	[["string","iceberg"],["apple","banana"]]
+
+# Array
+# as above
+query
+from '${TEST_RESOURCES}/duckdb/data/parquet-testing/variant_shredded_array2.parquet';
+----
+1	[{"a":123456789,"c":"string"},{"a":123456789,"c":"string"}]
+
+# Array
+# as above
+query
+from '${TEST_RESOURCES}/duckdb/data/parquet-testing/variant_shredded_array3.parquet';
+----
+1	["iceberg","string"]
+
+# Object
+# as above
+query
+from '${TEST_RESOURCES}/duckdb/data/parquet-testing/variant_shredded_object1.parquet';
+----
+1	{"a":123456789,"c":"string"}
+
+# Object
+# as above
+query
+from '${TEST_RESOURCES}/duckdb/data/parquet-testing/variant_shredded_object2.parquet';
+----
+1	{"a":null,"d":"iceberg"}
+
+# Object
+# as above
+query
+from '${TEST_RESOURCES}/duckdb/data/parquet-testing/variant_shredded_object3.parquet';
+----
+1	{"a":123456789,"c":["string","iceberg"]}

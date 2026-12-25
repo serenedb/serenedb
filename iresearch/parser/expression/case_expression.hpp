@@ -1,0 +1,82 @@
+//===----------------------------------------------------------------------===//
+//                         DuckDB
+//
+// duckdb/parser/expression/case_expression.hpp
+//
+//
+//===----------------------------------------------------------------------===//
+
+#pragma once
+
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
+#include "iresearch/parser/parsed_expression.hpp"
+#include <vector>
+
+namespace duckdb {
+
+struct CaseCheck {
+	std::unique_ptr<ParsedExpression> when_expr;
+	std::unique_ptr<ParsedExpression> then_expr;
+
+	void Serialize(Serializer &serializer) const;
+	static CaseCheck Deserialize(Deserializer &deserializer);
+};
+
+//! The CaseExpression represents a CASE expression in the query
+class CaseExpression : public ParsedExpression {
+public:
+	static constexpr const ExpressionClass TYPE = ExpressionClass::CASE;
+
+public:
+	DUCKDB_API CaseExpression();
+
+public:
+	const std::vector<CaseCheck> &CaseChecks() const {
+		return case_checks;
+	}
+	const ParsedExpression &Else() const {
+		return *else_expr;
+	}
+	std::vector<CaseCheck> &CaseChecksMutable() {
+		return case_checks;
+	}
+	std::unique_ptr<ParsedExpression> &ElseMutable() {
+		return else_expr;
+	}
+	const std::unique_ptr<ParsedExpression> &Operand() const {
+		return operand;
+	}
+	std::unique_ptr<ParsedExpression> &OperandMutable() {
+		return operand;
+	}
+
+public:
+	std::string ToString() const override;
+
+	bool Equals(const ParsedExpression &other) const override;
+
+	std::unique_ptr<ParsedExpression> Copy() const override;
+
+	void Serialize(Serializer &serializer) const override;
+	static std::unique_ptr<ParsedExpression> Deserialize(Deserializer &deserializer);
+
+public:
+	template <class T, class BASE>
+	static std::string ToString(const T &entry, optional_ptr<const BASE> operand = nullptr) {
+		return absl::StrCat("CASE ", operand ? operand->ToString() : "",
+		                    absl::StrJoin(entry.CaseChecks(), "",
+		                                  [](std::string *out, const auto &check) {
+			                                  absl::StrAppend(out, " WHEN (", check.when_expr->ToString(), ") THEN (",
+			                                                  check.then_expr->ToString(), ")");
+		                                  }),
+		                    " ELSE ", entry.Else().ToString(), " END");
+	}
+
+private:
+	std::vector<CaseCheck> case_checks;
+	std::unique_ptr<ParsedExpression> else_expr;
+	std::unique_ptr<ParsedExpression> operand;
+};
+} // namespace duckdb

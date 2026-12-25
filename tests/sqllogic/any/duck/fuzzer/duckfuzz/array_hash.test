@@ -1,0 +1,31 @@
+show-column-names false
+
+statement ok
+SET threads = 1
+
+# the query names DuckDB's default schema, main; serened's is public, as PostgreSQL's is, so the file creates main and the table in it
+statement ok
+CREATE SCHEMA IF NOT EXISTS main;
+
+# Duckfuzz Issue #1434
+# Caused by not calculating the correct number of child elements when hashing a constant array vector.
+statement ok
+create table main.all_types as select * exclude(small_enum, medium_enum, large_enum) from test_all_types();
+
+# PostgreSQL's binary array format, which the extended protocol sends, has no NULL sub-array: read the inner arrays as text
+query rowsort
+SELECT subq_0.c2::TEXT[] AS c4
+FROM (
+	SELECT ref_1.fixed_nested_int_array AS c2
+	FROM main.all_types AS ref_0
+	LEFT JOIN main.all_types
+		AS ref_1
+		ON ((ref_0."varchar" !~~* ref_1."varchar"))
+	) AS subq_0
+RIGHT JOIN main.all_types
+	AS ref_2
+	ON ((subq_0.c2 IS NOT DISTINCT FROM ref_2.fixed_nested_int_array))
+----
+NULL
+{"[4, 5, 6]","[NULL, 2, 3]","[4, 5, 6]"}
+{"[NULL, 2, 3]",NULL,"[NULL, 2, 3]"}

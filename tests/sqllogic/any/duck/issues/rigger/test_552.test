@@ -1,0 +1,14 @@
+show-column-names false
+
+# description: Issue 552
+
+# RIGHT JOIN results in Assertion `filter->expressions.size() == 1'
+statement ok
+CREATE TABLE t0(c0 INT);
+
+statement ok
+CREATE TABLE t1(c0 INT);
+
+query
+SELECT * FROM t0 RIGHT JOIN t1 ON 0 WHERE t0.c0 OR t1.c0 BETWEEN t0.c0 AND 1;
+----

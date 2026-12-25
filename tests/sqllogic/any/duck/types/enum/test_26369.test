@@ -1,0 +1,30 @@
+show-column-names false
+
+# description: Constant inference must ignore bounds of empty statistics, e.g. of an empty ENUM column (#26369)
+
+statement ok
+CREATE TYPE mood AS ENUM();
+
+statement ok
+CREATE TABLE t (m mood);
+
+query
+PIVOT t ON m USING count(*) GROUP BY rowid;
+----
+
+query
+SELECT m::VARCHAR FROM t;
+----
+
+statement ok
+INSERT INTO t VALUES (NULL);
+
+query
+SELECT m::VARCHAR FROM t;
+----
+NULL
+
+query
+PIVOT t ON m USING count(*) GROUP BY rowid;
+----
+0

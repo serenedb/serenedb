@@ -1,0 +1,12 @@
+show-column-names false
+
+# description: Segfault when restarting a system with current time in a check constraint
+
+onlyif duckdb
+statement error Table does not contain column "CURRENT_TIME"
+CREATE TABLE t0 (c1 INT, CHECK (CURRENT_TIME >= TIME '00:00:00'));
+
+# DUCKDB_ERROR: Table does not contain column "CURRENT_TIME"
+skipif duckdb
+statement error
+CREATE TABLE t0 (c1 INT, CHECK (CURRENT_TIME >= TIME '00:00:00'));

@@ -1,0 +1,406 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: SQL export qualifies optimizer-produced calls despite search-path shadowing
+
+statement ok
+CREATE SCHEMA shadow;
+
+statement ok
+CREATE MACRO shadow.prefix(a,b) AS false;
+
+statement ok
+CREATE MACRO shadow.suffix(a,b) AS false;
+
+statement ok
+CREATE MACRO shadow.contains(a,b) AS false;
+
+statement ok
+CREATE MACRO shadow.count(a) AS 999::BIGINT;
+
+statement ok
+SET search_path = shadow, main;
+
+foreach serializer false true
+
+foreach optimizer disable_optimizer enable_optimizer
+
+statement ok
+PRAGMA ${optimizer};
+
+query rowsort
+SELECT s LIKE 'a%' FROM (VALUES ('abc'),('cab'),(NULL)) v(s);
+----
+NULL
+f
+t
+
+endloop
+
+statement ok
+SET explain_output_format = 'CLI'
+
+# serened prints a built-in function's name alone: pg_catalog comes first on its search path, as in PostgreSQL
+query
+EXPLAIN (SQL) SELECT s LIKE 'a%' FROM (VALUES ('abc'),('cab'),(NULL)) v(s);
+----
+sql	<REGEX>:.*[ (]prefix[(].*
+
+# serened's functions are in pg_catalog, as PostgreSQL's are, and it has no catalog system or schema main
+query rowsort
+SELECT pg_catalog.prefix(s, 'a') FROM (VALUES ('abc'),('cab'),(NULL)) v(s);
+----
+NULL
+f
+t
+
+# pg_catalog comes first on serened's search path, as in PostgreSQL, so the macro shadow.prefix doesn't hide the built-in
+query rowsort
+SELECT prefix(s, 'a') FROM (VALUES ('abc'),('cab'),(NULL)) v(s);
+----
+NULL
+f
+t
+
+foreach optimizer disable_optimizer enable_optimizer
+
+statement ok
+PRAGMA ${optimizer};
+
+query rowsort
+SELECT s LIKE '%a' FROM (VALUES ('bca'),('abc'),(NULL)) v(s);
+----
+NULL
+f
+t
+
+endloop
+
+# serened prints a built-in function's name alone: pg_catalog comes first on its search path, as in PostgreSQL
+query
+EXPLAIN (SQL) SELECT s LIKE '%a' FROM (VALUES ('bca'),('abc'),(NULL)) v(s);
+----
+sql	<REGEX>:.*[ (]suffix[(].*
+
+# serened's functions are in pg_catalog, as PostgreSQL's are, and it has no catalog system or schema main
+query rowsort
+SELECT pg_catalog.suffix(s, 'a') FROM (VALUES ('bca'),('abc'),(NULL)) v(s);
+----
+NULL
+f
+t
+
+# pg_catalog comes first on serened's search path, as in PostgreSQL, so the macro shadow.suffix doesn't hide the built-in
+query rowsort
+SELECT suffix(s, 'a') FROM (VALUES ('bca'),('abc'),(NULL)) v(s);
+----
+NULL
+f
+t
+
+foreach optimizer disable_optimizer enable_optimizer
+
+statement ok
+PRAGMA ${optimizer};
+
+query rowsort
+SELECT s LIKE '%a%' FROM (VALUES ('abc'),('bbb'),(NULL)) v(s);
+----
+NULL
+f
+t
+
+endloop
+
+# serened prints a built-in function's name alone: pg_catalog comes first on its search path, as in PostgreSQL
+query
+EXPLAIN (SQL) SELECT s LIKE '%a%' FROM (VALUES ('abc'),('bbb'),(NULL)) v(s);
+----
+sql	<REGEX>:.*[ (]contains[(].*
+
+# serened's functions are in pg_catalog, as PostgreSQL's are, and it has no catalog system or schema main
+query rowsort
+SELECT pg_catalog.contains(s, 'a') FROM (VALUES ('abc'),('bbb'),(NULL)) v(s);
+----
+NULL
+f
+t
+
+# pg_catalog comes first on serened's search path, as in PostgreSQL, so the macro shadow.contains doesn't hide the built-in
+query rowsort
+SELECT contains(s, 'a') FROM (VALUES ('abc'),('bbb'),(NULL)) v(s);
+----
+NULL
+f
+t
+
+foreach optimizer disable_optimizer enable_optimizer
+
+statement ok
+PRAGMA ${optimizer};
+
+query rowsort
+SELECT avg(i) FROM (VALUES (1),(2),(NULL)) v(i);
+----
+1.5
+
+endloop
+
+# serened prints a built-in function's name alone: pg_catalog comes first on its search path, as in PostgreSQL
+query
+EXPLAIN (SQL) SELECT avg(i) FROM (VALUES (1),(2),(NULL)) v(i);
+----
+sql	<REGEX>:.*[ (]count[(].*
+
+# serened's functions are in pg_catalog, as PostgreSQL's are, and it has no catalog system or schema main
+query rowsort
+SELECT pg_catalog.count(i) FROM (VALUES (1),(2),(NULL)) v(i);
+----
+2
+
+# pg_catalog comes first on serened's search path, as in PostgreSQL, so the macro shadow.count doesn't hide the built-in
+query rowsort
+SELECT count(i) FROM (VALUES (1),(2),(NULL)) v(i);
+----
+2
+
+endloop
+
+statement ok
+SET search_path='main';
+
+foreach optimizer disable_optimizer enable_optimizer
+
+statement ok
+PRAGMA ${optimizer};
+
+query rowsort
+SELECT avg(i) FROM (VALUES (1),(2),(NULL)) t(i);
+----
+1.5
+
+endloop
+
+# serened prints a built-in function's name alone: pg_catalog comes first on its search path, as in PostgreSQL
+query
+EXPLAIN (SQL) SELECT avg(i) FROM (VALUES (1),(2),(NULL)) t(i);
+----
+sql	<REGEX>:.*[ (]sum[(].*
+
+# serened prints a built-in function's name alone: pg_catalog comes first on its search path, as in PostgreSQL
+query
+EXPLAIN (SQL) SELECT avg(i) FROM (VALUES (1),(2),(NULL)) t(i);
+----
+sql	<REGEX>:.*[ (]count[(].*
+
+# serened prints a built-in function's name alone: pg_catalog comes first on its search path, as in PostgreSQL
+query
+EXPLAIN (SQL) SELECT avg(i) FROM (VALUES (1),(2),(NULL)) t(i);
+----
+sql	<REGEX>:.*[ (]"/"[(].*
+
+foreach optimizer disable_optimizer enable_optimizer
+
+statement ok
+PRAGMA ${optimizer};
+
+query rowsort
+SELECT sum(i + 1) FROM (VALUES (1),(2),(NULL)) t(i);
+----
+5
+
+endloop
+
+# serened prints a built-in function's name alone: pg_catalog comes first on its search path, as in PostgreSQL
+query
+EXPLAIN (SQL) SELECT sum(i + 1) FROM (VALUES (1),(2),(NULL)) t(i);
+----
+sql	<REGEX>:.*[ (]sum[(].*
+
+# serened prints a built-in function's name alone: pg_catalog comes first on its search path, as in PostgreSQL
+query
+EXPLAIN (SQL) SELECT sum(i + 1) FROM (VALUES (1),(2),(NULL)) t(i);
+----
+sql	<REGEX>:.*[ (]count[(].*
+
+foreach optimizer disable_optimizer enable_optimizer
+
+statement ok
+PRAGMA ${optimizer};
+
+query rowsort
+SELECT count(i) FROM (VALUES (1),(2),(NULL)) t(i);
+----
+2
+
+endloop
+
+# serened prints a built-in function's name alone: pg_catalog comes first on its search path, as in PostgreSQL
+query
+EXPLAIN (SQL) SELECT count(i) FROM (VALUES (1),(2),(NULL)) t(i);
+----
+sql	<REGEX>:.*[ (]count[(].*
+
+foreach optimizer disable_optimizer enable_optimizer
+
+statement ok
+PRAGMA ${optimizer};
+
+query rowsort
+SELECT count(*) FROM (VALUES (1),(2)) t(i);
+----
+2
+
+endloop
+
+# serened prints a built-in function's name alone: pg_catalog comes first on its search path, as in PostgreSQL
+query
+EXPLAIN (SQL) SELECT count(*) FROM (VALUES (1),(2)) t(i);
+----
+sql	<REGEX>:.*[ (]count_star[(].*
+
+foreach optimizer disable_optimizer enable_optimizer
+
+statement ok
+PRAGMA ${optimizer};
+
+query rowsort
+SELECT sum(i), avg(i), count(DISTINCT i) FROM (VALUES (1),(2),(2),(NULL)) t(i);
+----
+5	1.6666666666666667	2
+
+endloop
+
+# serened prints a built-in function's name alone: pg_catalog comes first on its search path, as in PostgreSQL
+query
+EXPLAIN (SQL) SELECT sum(i), avg(i), count(DISTINCT i) FROM (VALUES (1),(2),(2),(NULL)) t(i);
+----
+sql	<REGEX>:.*[ (]sum[(].*
+
+# serened prints a built-in function's name alone: pg_catalog comes first on its search path, as in PostgreSQL
+query
+EXPLAIN (SQL) SELECT sum(i), avg(i), count(DISTINCT i) FROM (VALUES (1),(2),(2),(NULL)) t(i);
+----
+sql	<REGEX>:.*[ (]count[(].*
+
+# serened prints a built-in function's name alone: pg_catalog comes first on its search path, as in PostgreSQL
+query
+EXPLAIN (SQL) SELECT sum(i), avg(i), count(DISTINCT i) FROM (VALUES (1),(2),(2),(NULL)) t(i);
+----
+sql	<REGEX>:.*[ (]"/"[(].*
+
+foreach optimizer disable_optimizer enable_optimizer
+
+statement ok
+PRAGMA ${optimizer};
+
+query rowsort
+SELECT s FROM (VALUES ('abc'),('cab'),('bca'),(NULL)) t(s) WHERE s LIKE 'a%';
+----
+abc
+
+endloop
+
+# serened prints a built-in function's name alone: pg_catalog comes first on its search path, as in PostgreSQL
+query
+EXPLAIN (SQL) SELECT s FROM (VALUES ('abc'),('cab'),('bca'),(NULL)) t(s) WHERE s LIKE 'a%';
+----
+sql	<REGEX>:.*[ (]prefix[(].*
+
+foreach optimizer disable_optimizer enable_optimizer
+
+statement ok
+PRAGMA ${optimizer};
+
+query rowsort
+SELECT s FROM (VALUES ('abc'),('cab'),('bca'),(NULL)) t(s) WHERE s LIKE '%a';
+----
+bca
+
+endloop
+
+# serened prints a built-in function's name alone: pg_catalog comes first on its search path, as in PostgreSQL
+query
+EXPLAIN (SQL) SELECT s FROM (VALUES ('abc'),('cab'),('bca'),(NULL)) t(s) WHERE s LIKE '%a';
+----
+sql	<REGEX>:.*[ (]suffix[(].*
+
+foreach optimizer disable_optimizer enable_optimizer
+
+statement ok
+PRAGMA ${optimizer};
+
+query rowsort
+SELECT s FROM (VALUES ('abc'),('cab'),('bca'),(NULL)) t(s) WHERE s LIKE '%a%';
+----
+abc
+bca
+cab
+
+endloop
+
+# serened prints a built-in function's name alone: pg_catalog comes first on its search path, as in PostgreSQL
+query
+EXPLAIN (SQL) SELECT s FROM (VALUES ('abc'),('cab'),('bca'),(NULL)) t(s) WHERE s LIKE '%a%';
+----
+sql	<REGEX>:.*[ (]contains[(].*
+
+foreach optimizer disable_optimizer enable_optimizer
+
+statement ok
+PRAGMA ${optimizer};
+
+query rowsort
+SELECT s FROM (VALUES ('abc'),('cab'),('bca'),(NULL)) t(s) WHERE s NOT LIKE 'a%';
+----
+bca
+cab
+
+endloop
+
+# serened prints a built-in function's name alone: pg_catalog comes first on its search path, as in PostgreSQL
+query
+EXPLAIN (SQL) SELECT s FROM (VALUES ('abc'),('cab'),('bca'),(NULL)) t(s) WHERE s NOT LIKE 'a%';
+----
+sql	<REGEX>:.*[ (]prefix[(].*
+
+query
+SELECT histogram(i) FROM (VALUES (1), (2), (2)) t(i);
+----
+{"(1,1)","(2,2)"}
+
+# serened prints a built-in function's name alone: pg_catalog comes first on its search path, as in PostgreSQL
+query
+EXPLAIN (SQL) SELECT histogram(i) FROM (VALUES (1), (2), (2)) t(i);
+----
+sql	<REGEX>:.*[ (]list[(].*
+
+query
+SELECT entropy(i) FROM (VALUES (1), (2), (2)) t(i);
+----
+0.9182958340544894
+
+# serened prints a built-in function's name alone: pg_catalog comes first on its search path, as in PostgreSQL
+query
+EXPLAIN (SQL) SELECT entropy(i) FROM (VALUES (1), (2), (2)) t(i);
+----
+sql	<REGEX>:.*[ (]sum[(].*
+
+# serened prints a built-in function's name alone: pg_catalog comes first on its search path, as in PostgreSQL
+query
+EXPLAIN (SQL) SELECT entropy(i) FROM (VALUES (1), (2), (2)) t(i);
+----
+sql	<REGEX>:.*[ (]log2[(].*
+
+query
+SELECT mode(i) FROM (VALUES (1), (2), (2)) t(i);
+----
+2
+
+# serened prints a built-in function's name alone: pg_catalog comes first on its search path, as in PostgreSQL
+query
+EXPLAIN (SQL) SELECT mode(i) FROM (VALUES (1), (2), (2)) t(i);
+----
+sql	<REGEX>:.*[ (]arg_max[(].*

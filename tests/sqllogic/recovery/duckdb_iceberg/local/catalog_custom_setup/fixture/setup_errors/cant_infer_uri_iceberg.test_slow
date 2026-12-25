@@ -1,0 +1,40 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: test combinations of create secret and attah
+
+# Do not ignore 'HTTP' error messages!
+# Test catalog secret and storage secret
+statement ok
+set enable_logging=true
+
+statement ok
+set logging_level='debug'
+
+statement ok
+CREATE SECRET storage_secret(
+	TYPE S3,
+	KEY_ID '${MINIO_ACCESS_KEY}',
+	SECRET '${MINIO_SECRET_KEY}',
+	ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',
+	URL_STYLE 'path',
+	USE_SSL 0
+);
+
+# Secret is created with a direct OAUTH2_SERVER_URI, but has no catalog 'uri'
+statement ok
+CREATE SECRET iceberg_secret (
+	TYPE ICEBERG,
+	CLIENT_ID 'admin',
+	CLIENT_SECRET 'password',
+	OAUTH2_SERVER_URI '${ICEBERG_REST_URL}/v1/oauth/tokens'
+);
+
+# Attach without a catalog 'uri' will try to infer it from the secret
+statement error No 'uri' was given to attach, and no 'uri' could be retrieved from the ICEBERG secret!
+ATTACH '' AS my_datalake (
+	TYPE ICEBERG,
+	SECRET iceberg_secret
+);

@@ -32,8 +32,8 @@
 #include <string>
 #include <vector>
 
-#include "duckdb/common/types/blob.hpp"
-#include "duckdb/common/types/string_type.hpp"
+#include "iresearch/common/types/blob.hpp"
+#include "iresearch/common/types/string_type.hpp"
 
 namespace {
 

@@ -154,20 +154,15 @@ TEST(by_terms_test, equal) {
 class TermsFilterTestCase : public tests::FilterTestCaseBase {};
 
 TEST_P(TermsFilterTestCase, boost) {
-  MaxMemoryCounter counter;
-
   // no boost
   {
     irs::BooleanFilter q =
       MakeFilter(kFieldId, {{"bar", 0.5f}, {"baz", 0.25f}});
 
-    tests::PreparedFilter prepared{q, irs::SubReader::empty(), nullptr,
-                                   counter};
+    tests::PreparedFilter prepared{q, irs::SegmentView::Empty()};
     ASSERT_TRUE(irs::QueryBuilder::IsEmpty(*prepared.Query(0)));
     ASSERT_EQ(irs::kNoBoost, prepared.Query(0)->Boost());
   }
-  EXPECT_EQ(counter.current, 0);
-  counter.Reset();
 
   // with boost
   {
@@ -180,13 +175,10 @@ TEST_P(TermsFilterTestCase, boost) {
 
     // A segment without the field matches nothing, and nothing carries no
     // boost -- so the boost is only observable where the field exists.
-    tests::PreparedFilter prepared{q, irs::SubReader::empty(), nullptr,
-                                   counter};
+    tests::PreparedFilter prepared{q, irs::SegmentView::Empty()};
     ASSERT_TRUE(irs::QueryBuilder::IsEmpty(*prepared.Query(0)));
     ASSERT_EQ(irs::kNoBoost, prepared.Query(0)->Boost());
   }
-  EXPECT_EQ(counter.current, 0);
-  counter.Reset();
 
   // with boost
   {
@@ -203,12 +195,9 @@ TEST_P(TermsFilterTestCase, boost) {
       MakeFilter(kDuplicatedId, {{"abcd", 0.5f}, {"vczc", 0.25f}});
     q.SetBoost(boost);
 
-    tests::PreparedFilter prepared{q, rdr, nullptr, counter};
+    tests::PreparedFilter prepared{q, rdr};
     ASSERT_EQ(boost, prepared.Query(0)->Boost());
   }
-  EXPECT_EQ(counter.current, 0);
-  EXPECT_GT(counter.max, 0);
-  counter.Reset();
 }
 
 TEST_P(TermsFilterTestCase, simple_sequential_order) {
@@ -224,8 +213,7 @@ TEST_P(TermsFilterTestCase, simple_sequential_order) {
 
   // empty prefix test collector call count for field/term/finish
   {
-    const Docs docs{1, 21, 31, 32};
-    Costs costs{docs.size()};
+    const Docs docs{0, 20, 30, 31};
     size_t finish_count = 0;
     uint64_t finish_docs_with_field = 0;
     uint64_t finish_docs_with_term = 0;
@@ -254,8 +242,7 @@ TEST_P(TermsFilterTestCase, simple_sequential_order) {
 
   // check boost
   {
-    const Docs docs{21, 31, 32, 1};
-    const Costs costs{docs.size()};
+    const Docs docs{20, 30, 31, 0};
     const auto filter = MakeFilter(
       kPrefixId, {{"abcd", 0.5f}, {"abcd", 1.f}, {"abc", 1.f}, {"abcy", 1.f}});
 
@@ -265,8 +252,7 @@ TEST_P(TermsFilterTestCase, simple_sequential_order) {
 
   // check negative boost
   {
-    const Docs docs{21, 31, 32, 1};
-    const Costs costs{docs.size()};
+    const Docs docs{20, 30, 31, 0};
 
     const auto filter = MakeFilter(
       kPrefixId,
@@ -315,7 +301,7 @@ TEST_P(TermsFilterTestCase, simple_sequential) {
   // match all
   {
     Docs result(32);
-    std::iota(std::begin(result), std::end(result), irs::doc_limits::min());
+    std::iota(std::begin(result), std::end(result), irs::doc_limits::kMin);
     Costs costs{result.size()};
     const auto options = MakeOptions({{"xyz", irs::kNoBoost}});
     CheckQuery(*tests::Optimized(MakeFilter(kSameId, options)), result, costs,
@@ -323,7 +309,7 @@ TEST_P(TermsFilterTestCase, simple_sequential) {
 
     // test visit
     tests::EmptyFilterVisitor visitor;
-    const auto* reader = segment.field(kSameId);
+    const auto* reader = segment.Field(kSameId);
     ASSERT_NE(nullptr, reader);
     tests::VisitTermSet(segment, *reader, SortedTerms(options), visitor);
     ASSERT_EQ(1, visitor.prepare_calls_counter());
@@ -336,7 +322,7 @@ TEST_P(TermsFilterTestCase, simple_sequential) {
   // match all
   {
     Docs result(32);
-    std::iota(std::begin(result), std::end(result), irs::doc_limits::min());
+    std::iota(std::begin(result), std::end(result), irs::doc_limits::kMin);
     Costs costs{result.size()};
     const auto options = MakeOptions({{"invalid", irs::kNoBoost}}, 0);
     CheckQuery(*tests::Optimized(MakeFilter(kSameId, options)), result, costs,
@@ -344,7 +330,7 @@ TEST_P(TermsFilterTestCase, simple_sequential) {
 
     // test visit
     tests::EmptyFilterVisitor visitor;
-    const auto* reader = segment.field(kSameId);
+    const auto* reader = segment.Field(kSameId);
     ASSERT_NE(nullptr, reader);
     tests::VisitTermSet(segment, *reader, SortedTerms(options), visitor);
     ASSERT_EQ(1, visitor.prepare_calls_counter());
@@ -356,7 +342,7 @@ TEST_P(TermsFilterTestCase, simple_sequential) {
   // match all
   {
     Docs result(32);
-    std::iota(std::begin(result), std::end(result), irs::doc_limits::min());
+    std::iota(std::begin(result), std::end(result), irs::doc_limits::kMin);
     Costs costs{result.size()};
     const auto options =
       MakeOptions({{"xyz", irs::kNoBoost}, {"invalid_term", irs::kNoBoost}});
@@ -365,7 +351,7 @@ TEST_P(TermsFilterTestCase, simple_sequential) {
 
     // test visit
     tests::EmptyFilterVisitor visitor;
-    const auto* reader = segment.field(kSameId);
+    const auto* reader = segment.Field(kSameId);
     ASSERT_NE(nullptr, reader);
     tests::VisitTermSet(segment, *reader, SortedTerms(options), visitor);
     ASSERT_EQ(1, visitor.prepare_calls_counter());
@@ -377,7 +363,7 @@ TEST_P(TermsFilterTestCase, simple_sequential) {
 
   // match something
   {
-    const Docs result{1, 21, 31, 32};
+    const Docs result{0, 20, 30, 31};
     const Costs costs{result.size()};
     const auto options = MakeOptions({{"abcd", irs::kNoBoost},
                                       {"abc", irs::kNoBoost},
@@ -387,7 +373,7 @@ TEST_P(TermsFilterTestCase, simple_sequential) {
 
     // test visit
     tests::EmptyFilterVisitor visitor;
-    const auto* reader = segment.field(kPrefixId);
+    const auto* reader = segment.Field(kPrefixId);
     ASSERT_NE(nullptr, reader);
     tests::VisitTermSet(segment, *reader, SortedTerms(options), visitor);
     ASSERT_EQ(1, visitor.prepare_calls_counter());
@@ -401,7 +387,7 @@ TEST_P(TermsFilterTestCase, simple_sequential) {
 
   // duplicate terms are not allowed
   {
-    const Docs result{1, 21, 31, 32};
+    const Docs result{0, 20, 30, 31};
     const Costs costs{result.size()};
     const auto options = MakeOptions({{"abcd", irs::kNoBoost},
                                       {"abcd", irs::kNoBoost},
@@ -412,7 +398,7 @@ TEST_P(TermsFilterTestCase, simple_sequential) {
 
     // test visit
     tests::EmptyFilterVisitor visitor;
-    const auto* reader = segment.field(kPrefixId);
+    const auto* reader = segment.Field(kPrefixId);
     ASSERT_NE(nullptr, reader);
     tests::VisitTermSet(segment, *reader, SortedTerms(options), visitor);
     ASSERT_EQ(1, visitor.prepare_calls_counter());
@@ -426,7 +412,7 @@ TEST_P(TermsFilterTestCase, simple_sequential) {
 
   // test non existing term
   {
-    const Docs result{1, 21, 31, 32};
+    const Docs result{0, 20, 30, 31};
     const Costs costs{result.size()};
     const auto options = MakeOptions({{"abcd", irs::kNoBoost},
                                       {"invalid_term", irs::kNoBoost},
@@ -437,7 +423,7 @@ TEST_P(TermsFilterTestCase, simple_sequential) {
 
     // test visit
     tests::EmptyFilterVisitor visitor;
-    const auto* reader = segment.field(kPrefixId);
+    const auto* reader = segment.Field(kPrefixId);
     ASSERT_NE(nullptr, reader);
     tests::VisitTermSet(segment, *reader, SortedTerms(options), visitor);
     ASSERT_EQ(1, visitor.prepare_calls_counter());
@@ -482,30 +468,30 @@ TEST_P(TermsFilterTestCase, min_match) {
   {
     tests::JsonDocGenerator gen{resource("AdventureWorks2014.json"),
                                 &tests::GenericJsonFieldFactory};
-    add_segment(*writer, gen);
+    add_segment(writer, gen);
   }
   {
     tests::JsonDocGenerator gen{resource("AdventureWorks2014Edges.json"),
                                 &tests::GenericJsonFieldFactory};
-    add_segment(*writer, gen);
+    add_segment(writer, gen);
   }
   {
     tests::JsonDocGenerator gen{resource("Northwnd.json"),
                                 &tests::GenericJsonFieldFactory};
-    add_segment(*writer, gen);
+    add_segment(writer, gen);
   }
   {
     tests::JsonDocGenerator gen{resource("NorthwndEdges.json"),
                                 &tests::GenericJsonFieldFactory};
-    add_segment(*writer, gen);
+    add_segment(writer, gen);
   }
 
   auto rdr = open_reader();
   ASSERT_EQ(4, rdr.size());
 
   {
-    const Docs result{4,  5,  6,  7,  19, 20, 21, 22, 25, 27, 28, 29,
-                      30, 34, 38, 46, 52, 53, 57, 62, 65, 69, 70};
+    const Docs result{3,  4,  5,  6,  18, 19, 20, 21, 24, 26, 27, 28,
+                      29, 33, 37, 45, 51, 52, 56, 61, 64, 68, 69};
     const Costs costs{25, 0, 0, 0};
     const auto filter = MakeFilter(
       kFieldsSchemaId, {{"BusinessEntityID", 1.f}, {"StartDate", 1.f}}, 1);
@@ -513,7 +499,7 @@ TEST_P(TermsFilterTestCase, min_match) {
   }
 
   {
-    const Docs result{21, 57};
+    const Docs result{20, 56};
     // FIXME(gnusi): fix estimation, it's not accurate
     const Costs costs{7, 0, 0, 0};
     const auto filter = MakeFilter(
@@ -522,7 +508,7 @@ TEST_P(TermsFilterTestCase, min_match) {
   }
 
   {
-    const Docs result{21, 57};
+    const Docs result{20, 56};
     // FIXME(gnusi): fix estimation, it's not accurate
     const Costs costs{7, 0, 0, 0};
     const auto filter = MakeFilter(
@@ -557,7 +543,7 @@ TEST_P(TermsFilterTestCase, min_match) {
   {
     ScoredDocs result(71);
     for (irs::doc_id_t i = 0; auto& [doc, scores] : result) {
-      doc = ++i;
+      doc = i++;
       scores = {0.f};
     }
     for (const auto doc : {4,  5,  6,  7,  19, 20, 21, 22, 25, 27, 28, 29,
@@ -568,7 +554,6 @@ TEST_P(TermsFilterTestCase, min_match) {
       result[doc - 1].second = {2.f};
     }
 
-    const Costs costs{25, 0, 0, 0};
     size_t finish_count = 0;
     uint64_t finish_docs_with_field = 0;
     uint64_t finish_docs_with_term = 0;
@@ -600,7 +585,8 @@ TEST_P(TermsFilterTestCase, min_match) {
                  MakeFilter(kFieldsSchemaId,
                             {{"BusinessEntityID", 1.f}, {"StartDate", 1.f}}, 0),
                  impl.get()),
-               std::span{&impl, 1}, result, rdr[0]);
+               std::span{&impl, 1}, result, std::span{&rdr[0], 1});
+
     // The two terms, and nothing for the clause that says what matches: it
     // is unscored, and an unscored node has no statistics to collect.
     ASSERT_EQ(2, finish_count);
@@ -639,7 +625,7 @@ TEST_P(TermsFilterTestCase, compile_term_iterator_matches_predicate) {
   add_segment(gen);
   auto rdr = open_reader();
   ASSERT_EQ(1, rdr.size());
-  const auto* reader = rdr[0].field(kDuplicatedId);
+  const auto* reader = rdr[0].Field(kDuplicatedId);
   ASSERT_NE(nullptr, reader);
 
   const auto check = [&](const irs::Filter& filter, bool expect_nonempty) {
@@ -698,7 +684,7 @@ TEST_P(TermsFilterTestCase, levenshtein_iterator_boosts) {
   add_segment(gen);
   auto rdr = open_reader();
   ASSERT_EQ(1, rdr.size());
-  const auto* reader = rdr[0].field(kDuplicatedId);
+  const auto* reader = rdr[0].Field(kDuplicatedId);
   ASSERT_NE(nullptr, reader);
 
   irs::ByEditDistanceOptions options;
@@ -731,7 +717,7 @@ TEST_P(TermsFilterTestCase, levenshtein_iterator_boosts) {
   EXPECT_TRUE(exact_scored_highest);
 }
 
-static constexpr auto kTestDirs = tests::GetDirectories<tests::kTypesDefault>();
+static constexpr auto kTestDirs = tests::kDirParams;
 
 INSTANTIATE_TEST_SUITE_P(terms_filter_test, TermsFilterTestCase,
                          ::testing::Combine(::testing::ValuesIn(kTestDirs)),

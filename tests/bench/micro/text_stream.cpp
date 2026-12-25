@@ -28,6 +28,7 @@
 #include <random>
 
 #include "bench_token_sink.h"
+#include "test_resources.hpp"
 
 namespace {
 
@@ -159,7 +160,7 @@ TextTokenizer::Options DefaultOpts() {
 
 void RunCorpus(benchmark::State& state, const std::string& data,
                TextTokenizer::Options opts) {
-  auto stream = TextTokenizer::Make(std::move(opts));
+  auto stream = TextTokenizer::Make(std::move(opts), tests::MakeCtx());
   bench::DrainSink sink;
   const duckdb::string_t value{data.data(), static_cast<uint32_t>(data.size())};
   for (auto _ : state) {
@@ -273,7 +274,7 @@ void BmTextShortValues(benchmark::State& state) {
     values.emplace_back(base.data() + i * 37 % (base.size() - n),
                         static_cast<uint32_t>(n));
   }
-  auto stream = TextTokenizer::Make(DefaultOpts());
+  auto stream = TextTokenizer::Make(DefaultOpts(), tests::MakeCtx());
   bench::DrainSink sink;
   size_t i = 0;
   for (auto _ : state) {
@@ -285,7 +286,7 @@ void BmTextShortValues(benchmark::State& state) {
 }
 
 void BmTextAnalyzer(benchmark::State& state) {
-  auto stream = TextTokenizer::Make(DefaultOpts());
+  auto stream = TextTokenizer::Make(DefaultOpts(), tests::MakeCtx());
   const duckdb::string_t str{"QUICK BROWN FOX JUMPS OVER THE LAZY DOG"};
   bench::DrainSink sink;
   for (auto _ : state) {

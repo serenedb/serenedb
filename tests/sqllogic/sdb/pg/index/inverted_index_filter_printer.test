@@ -19,133 +19,106 @@ INSERT INTO bigfilter VALUES
 
 
 query
-EXPLAIN SELECT id FROM bigfilter_idx
+EXPLAIN (FORMAT compact) SELECT id FROM bigfilter_idx
 WHERE (a = 1 OR b = 2 OR c = 3)
   AND (a = 4 OR b = 5)
   AND (a = 7 OR c = 8 OR b = 9 OR a = 10)
   AND t @@ ts_phrase('alpha');
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
-│ Index: bigfilter_idx                                                                                                                                                                                         │
-│ Lookup: search                                                                                                                                                                                               │
-│ Index Filter:                                                                                                                                                                                                │
-│ ╭─ And ────────────╮                                                                                                                                                                                         │
-│ ╰─────────┬────────╯                                                                                                                                                                                         │
-│           ├─────────────────────┬────────────────────────────────────────────────────────────────────┬─────────────────────────────────────────────╮                                                         │
-│ ╭─ Terms ─┴────────╮  ╭─ Or ────┴─────────╮                                                ╭─ Or ────┴─────────╮                         ╭─ Or ────┴─────────╮                                               │
-│ │ Field: t(string) │  ╰─────────┬─────────╯                                                ╰─────────┬─────────╯                         ╰─────────┬─────────╯                                               │
-│ │ Values: 'alpha'  │            ├──────────────────────┬──────────────────────╮                      ├──────────────────────╮                      ├──────────────────────┬──────────────────────╮           │
-│ ╰──────────────────╯  ╭─ Terms ─┴─────────╮  ╭─ Terms ─┴─────────╮  ╭─ Terms ─┴─────────╮  ╭─ Terms ─┴─────────╮  ╭─ Terms ─┴─────────╮  ╭─ Terms ─┴─────────╮  ╭─ Terms ─┴─────────╮  ╭─ Terms ─┴─────────╮ │
-│                       │ Field: a(numeric) │  │ Field: b(numeric) │  │ Field: c(numeric) │  │ Field: a(numeric) │  │ Field: b(numeric) │  │ Field: a(numeric) │  │ Field: b(numeric) │  │ Field: c(numeric) │ │
-│                       │ Values: 1         │  │ Values: 2         │  │ Values: 3         │  │ Values: 4         │  │ Values: 5         │  │ Values: 7, 10     │  │ Values: 9         │  │ Values: 8         │ │
-│                       ╰───────────────────╯  ╰───────────────────╯  ╰───────────────────╯  ╰───────────────────╯  ╰───────────────────╯  ╰───────────────────╯  ╰───────────────────╯  ╰───────────────────╯ │
-│ Projections: id                                                                                                                                                                                              │
-│ ~1 row                                                                                                                                                                                                       │
-╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: bigfilter_idx; Lookup: search; Projections: id
+  Index Filter:
+    And
+      Terms {Field: t(string); Values: 'alpha'}
+      Or
+        Terms {Field: a(numeric); Values: 1}
+        Terms {Field: b(numeric); Values: 2}
+        Terms {Field: c(numeric); Values: 3}
+      Or
+        Terms {Field: a(numeric); Values: 4}
+        Terms {Field: b(numeric); Values: 5}
+      Or
+        Terms {Field: a(numeric); Values: 7, 10}
+        Terms {Field: b(numeric); Values: 9}
+        Terms {Field: c(numeric); Values: 8}
 
 
 query
-EXPLAIN SELECT id FROM bigfilter_idx
+EXPLAIN (FORMAT compact) SELECT id FROM bigfilter_idx
 WHERE a = 1
    OR (b = 2 AND (c = 3 OR (a = 4 AND (b = 5 OR (c = 6 AND a = 7)))));
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
-│ Index: bigfilter_idx                                                                                                                                            │
-│ Lookup: search                                                                                                                                                  │
-│ Index Filter:                                                                                                                                                   │
-│ ╭─ Or ──────────────╮                                                                                                                                           │
-│ ╰─────────┬─────────╯                                                                                                                                           │
-│           ├──────────────────────╮                                                                                                                              │
-│ ╭─ Terms ─┴─────────╮  ╭─ And ───┴─────────╮                                                                                                                    │
-│ │ Field: a(numeric) │  ╰─────────┬─────────╯                                                                                                                    │
-│ │ Values: 1         │            ├──────────────────────╮                                                                                                       │
-│ ╰───────────────────╯  ╭─ Terms ─┴─────────╮  ╭─ Or ────┴─────────╮                                                                                             │
-│                        │ Field: b(numeric) │  ╰─────────┬─────────╯                                                                                             │
-│                        │ Values: 2         │            ├──────────────────────╮                                                                                │
-│                        ╰───────────────────╯  ╭─ Terms ─┴─────────╮  ╭─ And ───┴─────────╮                                                                      │
-│                                               │ Field: c(numeric) │  ╰─────────┬─────────╯                                                                      │
-│                                               │ Values: 3         │            ├──────────────────────╮                                                         │
-│                                               ╰───────────────────╯  ╭─ Terms ─┴─────────╮  ╭─ Or ────┴─────────╮                                               │
-│                                                                      │ Field: a(numeric) │  ╰─────────┬─────────╯                                               │
-│                                                                      │ Values: 4         │            ├──────────────────────╮                                  │
-│                                                                      ╰───────────────────╯  ╭─ Terms ─┴─────────╮  ╭─ And ───┴─────────╮                        │
-│                                                                                             │ Field: b(numeric) │  ╰─────────┬─────────╯                        │
-│                                                                                             │ Values: 5         │            ├──────────────────────╮           │
-│                                                                                             ╰───────────────────╯  ╭─ Terms ─┴─────────╮  ╭─ Terms ─┴─────────╮ │
-│                                                                                                                    │ Field: a(numeric) │  │ Field: c(numeric) │ │
-│                                                                                                                    │ Values: 7         │  │ Values: 6         │ │
-│                                                                                                                    ╰───────────────────╯  ╰───────────────────╯ │
-│ Projections: id                                                                                                                                                 │
-│ ~1 row                                                                                                                                                          │
-╰─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: bigfilter_idx; Lookup: search; Projections: id
+  Index Filter:
+    Or
+      Terms {Field: a(numeric); Values: 1}
+      And
+        Terms {Field: b(numeric); Values: 2}
+        Or
+          Terms {Field: c(numeric); Values: 3}
+          And
+            Terms {Field: a(numeric); Values: 4}
+            Or
+              Terms {Field: b(numeric); Values: 5}
+              And
+                Terms {Field: a(numeric); Values: 7}
+                Terms {Field: c(numeric); Values: 6}
 
 
 query
-EXPLAIN SELECT id FROM bigfilter_idx
+EXPLAIN (FORMAT compact) SELECT id FROM bigfilter_idx
 WHERE (a = 1 OR b = 2 OR c = 3 OR a = 4 OR b = 5)
   AND NOT (c = 6 OR a = 7 OR b = 8)
   AND t @@ ts_phrase('beta');
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
-│ Index: bigfilter_idx                                                                                                                                                                                                       │
-│ Lookup: search                                                                                                                                                                                                             │
-│ Index Filter:                                                                                                                                                                                                              │
-│ ╭─ Bool ───────────╮                                                                                                                                                                                                       │
-│ ╰─────────┬────────╯                                                                                                                                                                                                       │
-│           ├──────────────────────────────────────────────────────────────────────────────────────────╮                                                                                                                     │
-│ ╭─ Must ──┴────────╮                                                                       ╭─ Must Not ────────╮                                                                                                           │
-│ ╰─────────┬────────╯                                                                       ╰─────────┬─────────╯                                                                                                           │
-│           ├─────────────────────╮                                                                    ├─────────────────────┬────────────────────┬─────────────────────┬────────────────────┬─────────────────────╮         │
-│ ╭─ Terms ─┴────────╮  ╭─ Or ────┴─────────╮                                                ╭─ Terms ─┴─────────╮  ╭─ Terms ┴───────╮  ╭─ Terms ─┴─────────╮  ╭─ Terms ┴───────╮  ╭─ Terms ─┴─────────╮  ╭─ Terms ┴───────╮ │
-│ │ Field: t(string) │  ╰─────────┬─────────╯                                                │ Field: a(numeric) │  │ Field: a(null) │  │ Field: b(numeric) │  │ Field: b(null) │  │ Field: c(numeric) │  │ Field: c(null) │ │
-│ │ Values: 'beta'   │            ├──────────────────────┬──────────────────────╮            │ Values: 7         │  ╰────────────────╯  │ Values: 8         │  ╰────────────────╯  │ Values: 6         │  ╰────────────────╯ │
-│ ╰──────────────────╯  ╭─ Terms ─┴─────────╮  ╭─ Terms ─┴─────────╮  ╭─ Terms ─┴─────────╮  ╰───────────────────╯                      ╰───────────────────╯                      ╰───────────────────╯                     │
-│                       │ Field: a(numeric) │  │ Field: b(numeric) │  │ Field: c(numeric) │                                                                                                                                  │
-│                       │ Values: 1, 4      │  │ Values: 2, 5      │  │ Values: 3         │                                                                                                                                  │
-│                       ╰───────────────────╯  ╰───────────────────╯  ╰───────────────────╯                                                                                                                                  │
-│ Projections: id                                                                                                                                                                                                            │
-│ ~1 row                                                                                                                                                                                                                     │
-╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: bigfilter_idx; Lookup: search; Projections: id
+  Index Filter:
+    Bool
+      Must
+        Terms {Field: t(string); Values: 'beta'}
+        Or
+          Terms {Field: a(numeric); Values: 1, 4}
+          Terms {Field: b(numeric); Values: 2, 5}
+          Terms {Field: c(numeric); Values: 3}
+      Must Not
+        Terms {Field: a(numeric); Values: 7}
+        Terms {Field: a(null)}
+        Terms {Field: b(numeric); Values: 8}
+        Terms {Field: b(null)}
+        Terms {Field: c(numeric); Values: 6}
+        Terms {Field: c(null)}
 
 
 query
-EXPLAIN SELECT id FROM bigfilter_idx
+EXPLAIN (FORMAT compact) SELECT id FROM bigfilter_idx
 WHERE (a > 0 AND a < 100)
   AND ((b = 1 OR c = 2) OR (t @@ ts_phrase('gamma') AND a = 5))
   AND c IN (3, 6, 9, 12)
   AND NOT b = 99;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
-│ Index: bigfilter_idx                                                                                                                                           │
-│ Lookup: search                                                                                                                                                 │
-│ Index Filter:                                                                                                                                                  │
-│ ╭─ Bool ────────────╮                                                                                                                                          │
-│ ╰─────────┬─────────╯                                                                                                                                          │
-│           ├────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮                               │
-│ ╭─ Must ──┴─────────╮                                                                                                ╭─ Must Not ────────╮                     │
-│ ╰─────────┬─────────╯                                                                                                ╰─────────┬─────────╯                     │
-│           ├────────────────────────────────────────────────────────────────────┬───────────────────────╮                       ├─────────────────────╮         │
-│ ╭─ Or ────┴─────────╮                                                ╭─ Granular Range ──╮  ╭─ Or ─────┴──────────╮  ╭─ Terms ─┴─────────╮  ╭─ Terms ┴───────╮ │
-│ ╰─────────┬─────────╯                                                │ Field: a(numeric) │  ╰──────────┬──────────╯  │ Field: b(numeric) │  │ Field: b(null) │ │
-│           ├──────────────────────┬──────────────────────╮            │ Range: >0, <100   │  ╭─ Terms ──┴──────────╮  │ Values: 99        │  ╰────────────────╯ │
-│ ╭─ Terms ─┴─────────╮  ╭─ Terms ─┴─────────╮  ╭─ And ───┴─────────╮  ╰───────────────────╯  │ Field: c(numeric)   │  ╰───────────────────╯                     │
-│ │ Field: b(numeric) │  │ Field: c(numeric) │  ╰─────────┬─────────╯                         │ Values: 3, 6, 9, 12 │                                            │
-│ │ Values: 1         │  │ Values: 2         │            ├──────────────────────╮            ╰─────────────────────╯                                            │
-│ ╰───────────────────╯  ╰───────────────────╯  ╭─ Terms ─┴─────────╮  ╭─ Terms ─┴────────╮                                                                      │
-│                                               │ Field: a(numeric) │  │ Field: t(string) │                                                                      │
-│                                               │ Values: 5         │  │ Values: 'gamma'  │                                                                      │
-│                                               ╰───────────────────╯  ╰──────────────────╯                                                                      │
-│ Projections: id                                                                                                                                                │
-│ ~1 row                                                                                                                                                         │
-╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: bigfilter_idx; Lookup: search; Projections: id
+  Index Filter:
+    Bool
+      Must
+        Or
+          Terms {Field: b(numeric); Values: 1}
+          Terms {Field: c(numeric); Values: 2}
+          And
+            Terms {Field: a(numeric); Values: 5}
+            Terms {Field: t(string); Values: 'gamma'}
+        Granular Range {Field: a(numeric); Range: >0, <100}
+        Or
+          Terms {Field: c(numeric); Values: 3, 6, 9, 12}
+      Must Not
+        Terms {Field: b(numeric); Values: 99}
+        Terms {Field: b(null)}
 
 
 query
-EXPLAIN SELECT id FROM bigfilter_idx
+EXPLAIN (FORMAT compact) SELECT id FROM bigfilter_idx
 WHERE a = 1
   AND b = 2
   AND c = 3
@@ -156,55 +129,39 @@ WHERE a = 1
   AND NOT (a = 7 OR b = 8);
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
-│ Index: bigfilter_idx                                                                                                                                           │
-│ Lookup: search                                                                                                                                                 │
-│ Index Filter:                                                                                                                                                  │
-│ ╭─ And ─────────────╮                                                                                                                                          │
-│ ╰─────────┬─────────╯                                                                                                                                          │
-│           ├──────────────────────┬──────────────────────┬──────────────────────┬─────────────────────╮                                                         │
-│ ╭─ Terms ─┴─────────╮  ╭─ Terms ─┴─────────╮  ╭─ Terms ─┴─────────╮  ╭─ Terms ─┴────────╮  ╭─ Or ────┴─────────╮                                               │
-│ │ Field: a(numeric) │  │ Field: b(numeric) │  │ Field: c(numeric) │  │ Field: t(string) │  ╰─────────┬─────────╯                                               │
-│ │ Values: 1         │  │ Values: 2         │  │ Values: 3         │  │ Values: 'delta'  │            ├──────────────────────┬──────────────────────╮           │
-│ ╰───────────────────╯  ╰───────────────────╯  ╰───────────────────╯  ╰──────────────────╯  ╭─ Terms ─┴─────────╮  ╭─ Terms ─┴─────────╮  ╭─ Terms ─┴─────────╮ │
-│                                                                                            │ Field: a(numeric) │  │ Field: b(numeric) │  │ Field: c(numeric) │ │
-│                                                                                            │ Values: 4         │  │ Values: 5         │  │ Values: 6         │ │
-│                                                                                            ╰───────────────────╯  ╰───────────────────╯  ╰───────────────────╯ │
-│ Projections: id                                                                                                                                                │
-│ ~1 row                                                                                                                                                         │
-╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: bigfilter_idx; Lookup: search; Projections: id
+  Index Filter:
+    And
+      Terms {Field: a(numeric); Values: 1}
+      Terms {Field: b(numeric); Values: 2}
+      Terms {Field: c(numeric); Values: 3}
+      Terms {Field: t(string); Values: 'delta'}
+      Or
+        Terms {Field: a(numeric); Values: 4}
+        Terms {Field: b(numeric); Values: 5}
+        Terms {Field: c(numeric); Values: 6}
 
 
 # Or-intersection anchoring: every branch of the positive disjunction
 # requires a posting from `a`, so the negation needs no a(null) marker
 # exclude -- NOT (a = 7) claims as a bare term exclusion.
 query
-EXPLAIN SELECT id FROM bigfilter_idx
+EXPLAIN (FORMAT compact) SELECT id FROM bigfilter_idx
 WHERE (a < 10 OR a > 20)
   AND NOT (a = 7)
   AND t @@ ts_phrase('beta');
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ────────────────────────────────────────────────────────────────╮
-│ Index: bigfilter_idx                                                            │
-│ Lookup: search                                                                  │
-│ Index Filter:                                                                   │
-│ ╭─ Bool ───────────╮                                                            │
-│ ╰─────────┬────────╯                                                            │
-│           ├─────────────────────────────────────────────────────────╮           │
-│ ╭─ Must ──┴────────╮                                      ╭─ Must Not ────────╮ │
-│ ╰─────────┬────────╯                                      ╰─────────┬─────────╯ │
-│           ├─────────────────────╮                         ╭─ Terms ─┴─────────╮ │
-│ ╭─ Terms ─┴────────╮  ╭─ Or ────┴─────────╮               │ Field: a(numeric) │ │
-│ │ Field: t(string) │  ╰─────────┬─────────╯               │ Values: 7         │ │
-│ │ Values: 'beta'   │            ├──────────────────────╮  ╰───────────────────╯ │
-│ ╰──────────────────╯  ╭─ Granular Range ──╮  ╭─ Granular Range ──╮              │
-│                       │ Field: a(numeric) │  │ Field: a(numeric) │              │
-│                       │ Range: <10        │  │ Range: >20        │              │
-│                       ╰───────────────────╯  ╰───────────────────╯              │
-│ Projections: id                                                                 │
-│ ~1 row                                                                          │
-╰─────────────────────────────────────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: bigfilter_idx; Lookup: search; Projections: id
+  Index Filter:
+    Bool
+      Must
+        Terms {Field: t(string); Values: 'beta'}
+        Or
+          Granular Range {Field: a(numeric); Range: <10}
+          Granular Range {Field: a(numeric); Range: >20}
+      Must Not
+        Terms {Field: a(numeric); Values: 7}
 
 
 query I
@@ -229,8 +186,7 @@ id
 
 
 query
-EXPLAIN SELECT id FROM bigfilter_idx WHERE NOT (a <= 7 OR a > 2)
+EXPLAIN (FORMAT compact) SELECT id FROM bigfilter_idx WHERE NOT (a <= 7 OR a > 2)
 ----
 QUERY PLAN
-╭─ EMPTY_RESULT ─╮
-╰────────────────╯
+EMPTY_RESULT

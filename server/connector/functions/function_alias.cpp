@@ -20,13 +20,13 @@
 
 #include "connector/functions/function_alias.h"
 
-#include <duckdb/catalog/catalog_entry/scalar_function_catalog_entry.hpp>
-#include <duckdb/parser/parsed_data/create_scalar_function_info.hpp>
+#include <iresearch/catalog/catalog_entry/scalar_function_catalog_entry.hpp>
+#include <iresearch/parser/parsed_data/create_scalar_function_info.hpp>
 #include <utility>
 
 namespace sdb::connector {
 
-void RegisterScalarAlias(duckdb::ExtensionLoader& loader,
+void RegisterScalarAlias(duckdb::BuiltinFunctions& loader,
                          std::string_view source_name, std::string_view alias) {
   auto& source = loader.GetFunction(duckdb::Identifier{source_name});
   auto functions = source.functions;
@@ -36,7 +36,7 @@ void RegisterScalarAlias(duckdb::ExtensionLoader& loader,
   info.descriptions = source.descriptions;
   info.alias_of = source.name;
   info.on_conflict = duckdb::OnCreateConflict::IGNORE_ON_CONFLICT;
-  loader.RegisterFunction(std::move(info));
+  loader.AddFunction(std::move(info));
 }
 
 }  // namespace sdb::connector

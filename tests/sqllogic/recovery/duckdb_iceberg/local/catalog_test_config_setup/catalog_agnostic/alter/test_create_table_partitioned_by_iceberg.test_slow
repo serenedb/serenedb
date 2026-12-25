@@ -1,0 +1,127 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+statement ok
+CALL enable_logging(level='warning');
+
+statement ok
+SET warnings_as_errors = True;
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.test_create_table_partitioned_by;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.test_create_table_partitioned_by (a int, b int)
+PARTITIONED BY (a);
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.test_create_table_partitioned_by values (1, 2);
+
+statement ok
+Alter table my_datalake.default_${__DATABASE__}.test_create_table_partitioned_by SET PARTITIONED BY (b);
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.test_create_table_partitioned_by values (11, 20);
+
+query
+select * from my_datalake.default_${__DATABASE__}.test_create_table_partitioned_by order by all;
+----
+1	2
+11	20
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.test_create_table_partitioned_by;
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.alter_table_partitioned_date_transform;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.alter_table_partitioned_date_transform AS (FROM values
+(1, '2020-10-10'::DATE),
+(2, '2021-09-09'::DATE),
+(3, '2022-08-08'::DATE) t(a, date));
+
+statement ok
+Alter table my_datalake.default_${__DATABASE__}.alter_table_partitioned_date_transform SET PARTITIONED BY (day(date));
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.alter_table_partitioned_date_transform values (11, '2023-07-07'::DATE);
+
+query
+select * from my_datalake.default_${__DATABASE__}.alter_table_partitioned_date_transform order by all;
+----
+1	2020-10-10
+2	2021-09-09
+3	2022-08-08
+11	2023-07-07
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.alter_table_partitioned_date_transform;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.alter_table_partitioned_date_transform AS (FROM values
+(1, '2020-10-10'::DATE),
+(2, '2021-09-09'::DATE),
+(3, '2022-08-08'::DATE) t(a, date));
+
+statement ok
+Alter table my_datalake.default_${__DATABASE__}.alter_table_partitioned_date_transform SET PARTITIONED BY (month(date));
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.alter_table_partitioned_date_transform values (11, '2023-07-07'::DATE);
+
+query
+select * from my_datalake.default_${__DATABASE__}.alter_table_partitioned_date_transform order by all;
+----
+1	2020-10-10
+2	2021-09-09
+3	2022-08-08
+11	2023-07-07
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.alter_table_partitioned_date_transform;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.alter_table_partitioned_date_transform AS (FROM values
+(1, '2020-10-10'::DATE),
+(2, '2021-09-09'::DATE),
+(3, '2022-08-08'::DATE) t(a, date));
+
+statement ok
+Alter table my_datalake.default_${__DATABASE__}.alter_table_partitioned_date_transform SET PARTITIONED BY (year(date));
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.alter_table_partitioned_date_transform values (11, '2023-07-07'::DATE);
+
+query
+select * from my_datalake.default_${__DATABASE__}.alter_table_partitioned_date_transform order by all;
+----
+1	2020-10-10
+2	2021-09-09
+3	2022-08-08
+11	2023-07-07
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.alter_table_partitioned_date_transform;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.alter_table_partitioned_date_transform AS (FROM values
+(1, '2020-10-10'::DATE),
+(2, '2021-09-09'::DATE),
+(3, '2022-08-08'::DATE) t(a, date));
+
+statement error
+Alter table my_datalake.default_${__DATABASE__}.alter_table_partitioned_date_transform SET PARTITIONED BY (invalid(date));
+----
+<REGEX>:.*Unrecognized transform.*

@@ -39,32 +39,18 @@ SET sdb_ivf_search_nprobe = 256;
 # --- both columns reach the ANN scan with the right per-column metric/dims ----
 
 query
-EXPLAIN SELECT pk FROM mv_ivf
+EXPLAIN (FORMAT compact) SELECT pk FROM mv_ivf
   ORDER BY a <-> [90,0,0]::FLOAT[3] LIMIT 2;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ────────────────╮
-│ Index: mv_ivf                   │
-│ Lookup: search                  │
-│ Score: l2_distance(a, FLOAT[3]) │
-│ Top: 2                          │
-│ Projections: pk                 │
-│ ~4 rows                         │
-╰─────────────────────────────────╯
+IRESEARCH_SCAN (est=4) Index: mv_ivf; Lookup: search; Score: l2_distance(a, FLOAT[3]); Top: 2; Projections: pk
 
 query
-EXPLAIN SELECT pk FROM mv_ivf
+EXPLAIN (FORMAT compact) SELECT pk FROM mv_ivf
   ORDER BY b <=> [1,0,0,0]::FLOAT[4] LIMIT 2;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ────────────────────╮
-│ Index: mv_ivf                       │
-│ Lookup: search                      │
-│ Score: cosine_distance(b, FLOAT[4]) │
-│ Top: 2                              │
-│ Projections: pk                     │
-│ ~4 rows                             │
-╰─────────────────────────────────────╯
+IRESEARCH_SCAN (est=4) Index: mv_ivf; Lookup: search; Score: cosine_distance(b, FLOAT[4]); Top: 2; Projections: pk
 
 # --- kNN on each column, by index name and via base-table rewrite ------------
 

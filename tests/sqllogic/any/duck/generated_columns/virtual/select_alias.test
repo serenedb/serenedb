@@ -1,0 +1,39 @@
+show-column-names false
+
+control substitution on
+
+statement ok
+CREATE TABLE tbl (
+	price INTEGER,
+	amount_sold INTEGER,
+	total_profit AS (price * amount_sold),
+	order_id BIGINT,
+	y as (order_id + total_profit - amount_sold)
+);
+
+foreach table_alias tbl t2 y order_id total_profit amount_sold price "a.b.c"
+
+# Alias all columns
+query rowsort scrambled
+select * from tbl ${table_alias}(y, order_id, total_profit, amount_sold, price);
+----
+
+query rowsort scrambled
+select * from tbl ${table_alias};
+----
+
+# Alias as completely different things
+query rowsort scrambled
+select * from tbl ${table_alias}(a, b, c, d, e);
+----
+
+query rowsort swapped
+select a, b from tbl ${table_alias}(e, c, b, d, a);
+----
+
+query rowsort swapped
+select y, amount_sold from tbl;
+----
+
+#table_alias
+endloop

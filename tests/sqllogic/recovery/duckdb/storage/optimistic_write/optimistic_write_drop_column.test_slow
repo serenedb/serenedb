@@ -1,0 +1,98 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test optimistic write with drop column in transaction-local storage
+
+statement ok
+CREATE TABLE test (a INTEGER, b INTEGER, c INTEGER);
+
+statement ok
+BEGIN TRANSACTION
+
+statement ok
+INSERT INTO test SELECT i, i + 1, i + 2 FROM range(1000000) tbl(i)
+
+statement ok
+ALTER TABLE test DROP COLUMN c
+
+statement ok
+COMMIT
+
+query
+SELECT SUM(a), SUM(b) FROM test
+----
+499999500000	500000500000
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT SUM(a), SUM(b) FROM test
+----
+499999500000	500000500000
+
+statement ok
+BEGIN TRANSACTION
+
+statement ok
+INSERT INTO test SELECT i, i FROM range(1000000) t(i)
+
+statement ok
+ALTER TABLE test DROP COLUMN b
+
+statement ok
+ROLLBACK
+
+query
+SELECT SUM(a), SUM(b) FROM test
+----
+499999500000	500000500000
+
+# Ensure that we reclaim space correctly.
+
+statement ok
+CHECKPOINT
+
+loop i 0 10
+
+statement ok
+DROP TABLE test
+
+statement ok
+CREATE TABLE test (a INTEGER, b INTEGER, c INTEGER);
+
+statement ok
+BEGIN TRANSACTION
+
+statement ok
+INSERT INTO test SELECT i, i + 1, i + 2 FROM range(1000000) tbl(i)
+
+statement ok
+ALTER TABLE test DROP COLUMN c
+
+statement ok
+COMMIT
+
+query
+SELECT SUM(a), SUM(b) FROM test
+----
+499999500000	500000500000
+
+statement ok
+CHECKPOINT
+
+statement ok
+CHECKPOINT;
+
+statement ok
+CHECKPOINT;
+
+endloop

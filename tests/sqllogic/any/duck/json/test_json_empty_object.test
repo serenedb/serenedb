@@ -1,0 +1,65 @@
+show-column-names false
+
+control substitution on
+
+# description: Test empty objects in JSON (DuckDB cannot have empty STRUCT)
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+# returns JSON instead of {}
+query
+select json_structure('{}')
+----
+"JSON"
+
+statement error Empty object in JSON structure
+select json_transform('{}', '{}')
+
+# create a JSON file with an empty struct
+statement ok
+copy (select '{"a": {}}') to '${__TEST_DIR__}/my.json' (FORMAT CSV, quote '', header 0)
+
+# auto-detection should not give back an empty struct
+query
+select typeof(a) from '${__TEST_DIR__}/my.json'
+----
+MAP(VARCHAR, JSON)
+
+# can't force it to have an empty struct
+onlyif duckdb
+statement error
+select * from read_json('${__TEST_DIR__}/my.json', columns={a: 'STRUCT()'})
+----
+<slt:ignore>Value "STRUCT()" can not be converted to a DuckDB Type.<slt:ignore>
+
+
+# DUCKDB_ERROR: <slt:ignore>Value "STRUCT()" can not be converted to a DuckDB Type.<slt:ignore>
+skipif duckdb
+statement error
+select * from read_json('${__TEST_DIR__}/my.json', columns={a: 'STRUCT()'})
+
+
+# test issue 6443
+statement ok
+copy (select unnest(['{"c1":"val11","c2":{"k1":"val11","k2":{}}}','{"c1":"val21","c2":{"k1":"val21","k2":{}}}'])) to '${__TEST_DIR__}/data.ndjson' (FORMAT CSV, quote '', header 0)
+
+statement ok
+CREATE OR REPLACE TABLE tbl AS SELECT * FROM read_ndjson_auto('${__TEST_DIR__}/data.ndjson');
+
+# no empty struct here either
+query rowsort
+select typeof(c1), typeof(c2) from tbl;
+----
+VARCHAR	STRUCT(k1 VARCHAR, k2 MAP(VARCHAR, JSON))
+VARCHAR	STRUCT(k1 VARCHAR, k2 MAP(VARCHAR, JSON))
+
+statement ok
+copy tbl to '${__TEST_DIR__}/data.parquet';
+
+query rowsort
+select * from '${__TEST_DIR__}/data.parquet';
+----
+val11	(val11,{})
+val21	(val21,{})

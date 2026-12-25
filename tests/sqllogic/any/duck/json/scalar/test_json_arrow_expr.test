@@ -1,0 +1,23 @@
+show-column-names false
+
+# description: Test subquery binding of partially bound arrow expressions
+
+statement ok
+CREATE TABLE testjson AS SELECT JSON '{ "key" : "value" }' AS example;
+
+query
+SELECT (SELECT (example)->k AS v FROM (SELECT 'key' AS k) keys)
+FROM testjson;
+----
+"value"
+
+query
+SELECT (SELECT json_extract(example, k) AS v FROM (SELECT 'key' AS k) keys)
+FROM testjson;
+----
+"value"
+
+query
+SELECT (SELECT (JSON '{ "key" : "value" }')->k AS v FROM (SELECT 'key' AS k) keys);
+----
+"value"

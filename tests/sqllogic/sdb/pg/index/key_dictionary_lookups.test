@@ -7,20 +7,12 @@ INSERT INTO kdl_uuid VALUES ('00000000-0000-0000-0000-000000000001', 1), ('00000
 
 
 query
-EXPLAIN SELECT v FROM kdl_uuid WHERE id = '00000000-0000-0000-0000-000000000002';
+EXPLAIN (FORMAT compact) SELECT v FROM kdl_uuid WHERE id = '00000000-0000-0000-0000-000000000002';
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ─────────────────────────╮
-│ Table: kdl_uuid                          │
-│ Index Filter:                            │
-│ ╭─ Term ───────────────────────────────╮ │
-│ │ Field: id(key)                       │ │
-│ │ Value:                               │ │
-│ │ 00000000-0000-0000-0000-000000000002 │ │
-│ ╰──────────────────────────────────────╯ │
-│ Projections: v                           │
-│ ~1 row                                   │
-╰──────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Table: kdl_uuid; Projections: v
+  Index Filter:
+    Term {Field: id(numeric); Value: 00000000-0000-0000-0000-000000000002}
 
 
 query
@@ -31,22 +23,13 @@ v
 
 
 query
-EXPLAIN SELECT v FROM kdl_uuid WHERE id IN ('00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000003');
+EXPLAIN (FORMAT compact) SELECT v FROM kdl_uuid WHERE id IN ('00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000003');
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───────────────────────────────────────────────────────────────╮
-│ Table: kdl_uuid                                                                │
-│ Index Filter:                                                                  │
-│ ╭─ Or ───────────────────────────────────────────────────────────────────────╮ │
-│ ╰──────────────────────────────────────┬─────────────────────────────────────╯ │
-│ ╭─ Terms ──────────────────────────────┴─────────────────────────────────────╮ │
-│ │ Field: id(key)                                                             │ │
-│ │ Values:                                                                    │ │
-│ │ 00000000-0000-0000-0000-000000000001, 00000000-0000-0000-0000-000000000003 │ │
-│ ╰────────────────────────────────────────────────────────────────────────────╯ │
-│ Projections: v                                                                 │
-│ ~2 rows                                                                        │
-╰────────────────────────────────────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=2) Table: kdl_uuid; Projections: v
+  Index Filter:
+    Or
+      Terms {Field: id(numeric); Values: 00000000-0000-0000-0000-000000000001, 00000000-0000-0000-0000-000000000003}
 
 
 query
@@ -128,19 +111,12 @@ INSERT INTO kdl_enum VALUES ('happy', 1), ('sad', 2), ('ok', 3);
 
 
 query
-EXPLAIN SELECT v FROM kdl_enum WHERE m = 'sad';
+EXPLAIN (FORMAT compact) SELECT v FROM kdl_enum WHERE m = 'sad';
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ──╮
-│ Table: kdl_enum   │
-│ Index Filter:     │
-│ ╭─ Term ────────╮ │
-│ │ Field: m(key) │ │
-│ │ Value: sad    │ │
-│ ╰───────────────╯ │
-│ Projections: v    │
-│ ~1 row            │
-╰───────────────────╯
+IRESEARCH_SCAN (est=1) Table: kdl_enum; Projections: v
+  Index Filter:
+    Term {Field: m(key); Value: sad}
 
 
 query
@@ -160,19 +136,12 @@ INSERT INTO kdl_dec VALUES (1.50, 1), (2.25, 2);
 
 
 query
-EXPLAIN SELECT v FROM kdl_dec WHERE d = 2.25;
+EXPLAIN (FORMAT compact) SELECT v FROM kdl_dec WHERE d = 2.25;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ──╮
-│ Table: kdl_dec    │
-│ Index Filter:     │
-│ ╭─ Term ────────╮ │
-│ │ Field: d(key) │ │
-│ │ Value: 2.25   │ │
-│ ╰───────────────╯ │
-│ Projections: v    │
-│ ~1 row            │
-╰───────────────────╯
+IRESEARCH_SCAN (est=1) Table: kdl_dec; Projections: v
+  Index Filter:
+    Term {Field: d(numeric); Value: 2.25}
 
 
 query
@@ -198,20 +167,12 @@ INSERT INTO kdl_unique VALUES (1, '00000000-0000-0000-0000-000000000001'), (2, N
 
 
 query
-EXPLAIN SELECT n FROM kdl_unique WHERE u = '00000000-0000-0000-0000-000000000001';
+EXPLAIN (FORMAT compact) SELECT n FROM kdl_unique WHERE u = '00000000-0000-0000-0000-000000000001';
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ─────────────────────────╮
-│ Table: kdl_unique                        │
-│ Index Filter:                            │
-│ ╭─ Term ───────────────────────────────╮ │
-│ │ Field: u(key)                        │ │
-│ │ Value:                               │ │
-│ │ 00000000-0000-0000-0000-000000000001 │ │
-│ ╰──────────────────────────────────────╯ │
-│ Projections: n                           │
-│ ~1 row                                   │
-╰──────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Table: kdl_unique; Projections: n
+  Index Filter:
+    Term {Field: u(key); Value: 00000000-0000-0000-0000-000000000001}
 
 
 query
@@ -222,16 +183,10 @@ n
 
 
 query
-EXPLAIN SELECT n FROM kdl_unique WHERE u <> '00000000-0000-0000-0000-000000000001';
+EXPLAIN (FORMAT compact) SELECT n FROM kdl_unique WHERE u <> '00000000-0000-0000-0000-000000000001';
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ──────────────────────────────────╮
-│ Table: kdl_unique                                 │
-│ Projections: n                                    │
-│ Column Filter:                                    │
-│ u != '00000000-0000-0000-0000-000000000001'::UUID │
-│ ~1 row                                            │
-╰───────────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Table: kdl_unique; Projections: n; Column Filter: (u != '00000000-0000-0000-0000-000000000001'::UUID)
 
 
 query
@@ -268,35 +223,21 @@ INSERT INTO kdl_parent VALUES (1000, NULL, NULL);
 
 
 query
-EXPLAIN SELECT b FROM kdl_parent WHERE a = 5;
+EXPLAIN (FORMAT compact) SELECT b FROM kdl_parent WHERE a = 5;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ──────╮
-│ Table: kdl_parent     │
-│ Index Filter:         │
-│ ╭─ Term ────────────╮ │
-│ │ Field: a(numeric) │ │
-│ │ Value: 5          │ │
-│ ╰───────────────────╯ │
-│ Projections: b        │
-│ ~1 row                │
-╰───────────────────────╯
+IRESEARCH_SCAN (est=1) Table: kdl_parent; Projections: b
+  Index Filter:
+    Term {Field: a(numeric); Value: 5}
 
 
 query
-EXPLAIN SELECT a FROM kdl_parent WHERE b = 50;
+EXPLAIN (FORMAT compact) SELECT a FROM kdl_parent WHERE b = 50;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ──╮
-│ Table: kdl_parent │
-│ Index Filter:     │
-│ ╭─ Term ────────╮ │
-│ │ Field: b(key) │ │
-│ │ Value: 50     │ │
-│ ╰───────────────╯ │
-│ Projections: a    │
-│ ~1 row            │
-╰───────────────────╯
+IRESEARCH_SCAN (est=1) Table: kdl_parent; Projections: a
+  Index Filter:
+    Term {Field: b(key); Value: 50}
 
 
 query
@@ -307,21 +248,13 @@ a
 
 
 query
-EXPLAIN SELECT a FROM kdl_parent WHERE s IN ('s3', 's4');
+EXPLAIN (FORMAT compact) SELECT a FROM kdl_parent WHERE s IN ('s3', 's4');
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───────╮
-│ Table: kdl_parent      │
-│ Index Filter:          │
-│ ╭─ Or ───────────────╮ │
-│ ╰──────────┬─────────╯ │
-│ ╭─ Terms ──┴─────────╮ │
-│ │ Field: s(key)      │ │
-│ │ Values: 's3', 's4' │ │
-│ ╰────────────────────╯ │
-│ Projections: a         │
-│ ~2 rows                │
-╰────────────────────────╯
+IRESEARCH_SCAN (est=2) Table: kdl_parent; Projections: a
+  Index Filter:
+    Or
+      Terms {Field: s(key); Values: 's3', 's4'}
 
 
 query
@@ -366,19 +299,12 @@ INSERT INTO kdl_child VALUES (100, NULL, NULL);
 
 
 query
-EXPLAIN SELECT c FROM kdl_child WHERE pa = 3;
+EXPLAIN (FORMAT compact) SELECT c FROM kdl_child WHERE pa = 3;
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───╮
-│ Table: kdl_child   │
-│ Index Filter:      │
-│ ╭─ Term ─────────╮ │
-│ │ Field: pa(key) │ │
-│ │ Value: 3       │ │
-│ ╰────────────────╯ │
-│ Projections: c     │
-│ ~10 rows           │
-╰────────────────────╯
+IRESEARCH_SCAN (est=10) Table: kdl_child; Projections: c
+  Index Filter:
+    Term {Field: pa(key); Value: 3}
 
 
 query

@@ -1,0 +1,60 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test row-group pruning after WAL replay of NULL updates
+
+statement ok
+CREATE TABLE test AS SELECT i::BIGINT AS a FROM range(2048) tbl(i);
+
+statement ok
+CREATE TABLE distinct_test AS SELECT 1::BIGINT AS a FROM range(2048);
+
+statement ok
+CHECKPOINT;
+
+statement ok
+UPDATE test SET a = NULL WHERE a = 3;
+
+statement ok
+UPDATE distinct_test SET a = NULL WHERE rowid = 3;
+
+query
+SELECT count(*) FROM test WHERE a IS NULL;
+----
+1
+
+query
+SELECT count(*) FROM distinct_test WHERE a IS DISTINCT FROM 1;
+----
+1
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT count(*) FROM test WHERE a IS NULL;
+----
+1
+
+query
+SELECT count(*) FROM test WHERE CASE WHEN a IS NULL THEN true ELSE false END;
+----
+1
+
+query
+SELECT count(*) FROM distinct_test WHERE a IS DISTINCT FROM 1;
+----
+1
+
+query
+SELECT count(*) FROM distinct_test WHERE CASE WHEN a IS DISTINCT FROM 1 THEN true ELSE false END;
+----
+1

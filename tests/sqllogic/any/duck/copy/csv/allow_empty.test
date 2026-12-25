@@ -1,0 +1,40 @@
+show-column-names false
+
+control substitution on
+
+# description: Test allow_empty for CSV reads
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement error No files found that match the pattern
+SELECT * FROM read_csv('${__TEST_DIR__}/allow_empty_missing.csv');
+
+query
+SELECT column_name, column_type
+FROM (DESCRIBE SELECT * FROM read_csv('${__TEST_DIR__}/allow_empty_missing.csv', allow_empty = true));
+----
+empty	BOOLEAN
+
+query
+SELECT count(*) FROM read_csv('${__TEST_DIR__}/allow_empty_missing.csv', allow_empty = true);
+----
+0
+
+statement ok
+CREATE TABLE allow_empty_source(id INTEGER, payload VARCHAR);
+
+statement ok
+INSERT INTO allow_empty_source VALUES (1, 'first row'), (2, 'second row');
+
+statement ok
+COPY allow_empty_source TO '${__TEST_DIR__}/allow_empty.csv' (FORMAT CSV, HEADER TRUE);
+
+query
+SELECT *
+FROM read_csv('${__TEST_DIR__}/allow_empty.csv', header = true, columns = {'id': 'INTEGER', 'payload': 'VARCHAR'}, allow_empty = true)
+ORDER BY id;
+----
+1	first row
+2	second row

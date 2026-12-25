@@ -1,0 +1,30 @@
+show-column-names false
+
+control substitution on
+
+statement error
+SELECT * FROM read_parquet('${TEST_RESOURCES}/duckdb/data/parquet-testing/variant_malicious.parquet');
+----
+<slt:ignore>Data corruption detected, read of length_in_bytes (1) would exceed buffer capacity<slt:ignore>
+
+
+statement error Corrupted VARIANT 'metadata' buffer, the next dictionary offset is smaller than the last offset
+SELECT variant_bytes_to_variant(from_hex('0102C8050A0000000000')::BLOB);
+
+# Invalid UTF-8 in a short string is corrupted input, not an internal error
+statement error Can't decode Variant short-string, string isn't valid UTF8
+SELECT variant_bytes_to_variant(from_hex('01000005FF')::BLOB);
+
+# Decimal scale exceeding the maximum DECIMAL width
+statement error Corrupted VARIANT 'value' buffer, decimal scale 255 exceeds the maximum of 38
+SELECT variant_bytes_to_variant(from_hex('01000020FF05000000')::BLOB);
+
+statement error Corrupted VARIANT 'value' buffer, decimal scale 39 exceeds the maximum of 38
+SELECT variant_bytes_to_variant(from_hex('01000024270500000000000000')::BLOB);
+
+# DECIMAL16 value outside of the DECIMAL(38) range
+statement error Corrupted VARIANT 'value' buffer, DECIMAL16 value exceeds the maximum width of 38
+SELECT variant_bytes_to_variant(from_hex('0100002800FFFFFFFFFFFFFFFFFFFFFFFFFFFFFF7F')::BLOB);
+
+statement error Corrupted VARIANT 'value' buffer, DECIMAL16 value exceeds the maximum width of 38
+SELECT variant_bytes_to_variant(from_hex('010000282601000000000000000000000000000080')::BLOB);

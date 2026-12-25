@@ -1,0 +1,10 @@
+control substitution on
+
+query
+select * from ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/generated/iceberg/spark-local/default/schema_evolve_struct_in_map', allow_moved_paths=true) order by all;
+----
+preferences
+{"(fifth,\\"(Hello,9223372036854775807)\\")"}
+{"(first,\\"(Alice,43)\\")","(second,\\"(Bob,35)\\")"}
+{"(sixth,\\"(Duck,5)\\")"}
+{"(third,\\"(\\"\\"Ancient Being\\"\\",9223372036854775807)\\")","(fourth,\\"(\\"\\"Bobby Droptables\\"\\",2147483649)\\")"}

@@ -1,0 +1,87 @@
+show-column-names false
+
+onlyif duckdb
+statement ok
+LOAD spatial
+
+# Polygon and POLYGON_2D
+query
+WITH poly(p) AS (SELECT ST_GeomFromText('POLYGON((0 0, 0 1, 1 1, 1 0, 0 0))'))
+SELECT ST_Perimeter(p), ST_Perimeter(p::POLYGON_2D) FROM poly;
+----
+4	4
+
+query
+WITH poly(p) AS (SELECT ST_GeomFromText('POLYGON((-1 -1, -1 0, 0 0, 0 -1, -1 -1))'))
+SELECT ST_Perimeter(p), ST_Perimeter(p::POLYGON_2D) FROM poly;
+----
+4	4
+
+query
+WITH poly(p) AS (SELECT ST_GeomFromText('POLYGON((0 0, 0 1, 1 1, 1 0, 0 0), (0.25 0.25, 0.25 0.75, 0.75 0.75, 0.75 0.25, 0.25 0.25))'))
+SELECT ST_Perimeter(p), ST_Perimeter(p::POLYGON_2D) FROM poly;
+----
+6	6
+
+query
+SELECT ST_Perimeter(ST_GeomFromText('POLYGON EMPTY'));
+----
+0
+
+# MultiPolygons
+query
+SELECT ST_Perimeter(ST_GeomFromText('MULTIPOLYGON(((0 0, 0 1, 1 1, 1 0, 0 0)), ((0.25 0.25, 0.25 0.75, 0.75 0.75, 0.75 0.25, 0.25 0.25)))'))
+----
+6
+
+query
+SELECT ST_Perimeter(ST_GeomFromText('MULTIPOLYGON(((0 0, 0 1, 1 1, 1 0, 0 0)), ((0.25 0.25, 0.25 0.75, 0.75 0.75, 0.75 0.25, 0.25 0.25)), ((-1 -1, -1 0, 0 0, 0 -1, -1 -1)))'))
+----
+10
+
+query
+SELECT ST_Perimeter(ST_GeomFromText('MULTIPOLYGON EMPTY'));
+----
+0
+
+query
+SELECT ST_Perimeter(ST_GeomFromText('MULTIPOLYGON(EMPTY, ((0 0, 0 1, 1 1, 1 0, 0 0)))'))
+----
+4
+
+# GeometryCollections
+query
+SELECT ST_Perimeter(ST_GeomFromText('GEOMETRYCOLLECTION(POLYGON((0 0, 0 1, 1 1, 1 0, 0 0)), POLYGON((0.25 0.25, 0.25 0.75, 0.75 0.75, 0.75 0.25, 0.25 0.25)))'))
+----
+6
+
+query
+SELECT ST_Perimeter(ST_GeomFromText('GEOMETRYCOLLECTION EMPTY'))
+----
+0
+
+# BOX_2D
+query
+SELECT ST_Perimeter({min_x: 0, min_y: 0, max_x: 1, max_y: 1}::BOX_2D);
+----
+4
+
+query
+SELECT ST_Perimeter({min_x: -1, min_y: -1, max_x: 0, max_y: 0}::BOX_2D);
+----
+4
+
+query
+SELECT ST_Perimeter({min_x: 0, min_y: 0, max_x: 1, max_y: 2}::BOX_2D);
+----
+6
+
+query
+SELECT ST_Perimeter({min_x: -1, min_y: -2, max_x: 0, max_y: 0}::BOX_2D);
+----
+6
+
+query
+SELECT ST_Perimeter({min_x: 0, min_y: 0, max_x: 0, max_y: 0}::BOX_2D);
+----
+0

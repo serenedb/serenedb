@@ -7,7 +7,7 @@ services:
     labels: *owner
     user: "${DOCKER_UID:-1000}:${DOCKER_GID:-1000}"
     tmpfs:
-      - /var/lib/serenedb
+      - "/var/lib/serenedb:uid=${DOCKER_UID:-1000},gid=${DOCKER_GID:-1000},mode=0700"
       - /var/log/serenedb
     volumes:
       - "${WORKSPACE}:/workspace:ro"

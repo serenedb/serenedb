@@ -1,0 +1,61 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test inserting/querying numeric values
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pg_admin_${__DATABASE__} (TYPE POSTGRES);
+
+statement ok
+CALL postgres_execute('pg_admin_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__} TEMPLATE postgresscanner', use_transaction = false);
+
+statement ok
+DETACH pg_admin_${__DATABASE__};
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES)
+
+foreach type TINYINT SMALLINT INTEGER BIGINT HUGEINT UTINYINT USMALLINT UINTEGER UBIGINT FLOAT DOUBLE
+
+statement ok
+CREATE OR REPLACE TABLE s.numerics(i ${type});
+
+statement ok
+INSERT INTO s.numerics VALUES (0);
+
+statement ok
+INSERT INTO s.numerics VALUES (NULL);
+
+statement ok
+INSERT INTO s.numerics VALUES (1);
+
+query rowsort
+SELECT * FROM s.numerics
+----
+0
+1
+NULL
+
+endloop
+
+# boolean
+statement ok
+CREATE OR REPLACE TABLE s.booleans(i BOOLEAN);
+
+statement ok
+INSERT INTO s.booleans VALUES (false);
+
+statement ok
+INSERT INTO s.booleans VALUES (true);
+
+statement ok
+INSERT INTO s.booleans VALUES (NULL);
+
+query rowsort
+SELECT * FROM s.booleans
+----
+NULL
+f
+t

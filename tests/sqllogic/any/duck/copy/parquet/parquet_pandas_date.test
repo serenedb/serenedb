@@ -1,0 +1,11 @@
+show-column-names false
+
+control substitution on
+
+# description: Test loading a timestamp column from an arrow-parquet generated file
+
+query
+select * from parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/pandas-date.parquet') order by 1
+----
+1921-12-24
+2021-01-12

@@ -1,0 +1,59 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: Test concurrent inserts to a newly created table with no snapshots
+
+statement ok
+DROP TABLE IF EXISTS my_datalake.default_${__DATABASE__}.concurrent_new_table_test;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.concurrent_new_table_test (id INTEGER, name VARCHAR);
+
+# con1 starts a transaction and inserts
+connection con1
+statement ok
+begin
+
+connection con1
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.concurrent_new_table_test VALUES (1, 'con1');
+
+# con2 starts a transaction and inserts
+connection con2
+statement ok
+begin
+
+connection con2
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.concurrent_new_table_test VALUES (2, 'con2');
+
+# con2 commits first
+connection con2
+statement ok
+commit
+
+# con1 refreshes and retries against the snapshot con2 created
+connection con1
+statement ok
+commit
+
+# both rows are committed
+query
+SELECT * FROM my_datalake.default_${__DATABASE__}.concurrent_new_table_test ORDER BY id;
+----
+1	con1
+2	con2
+
+statement ok
+DROP TABLE my_datalake.default_${__DATABASE__}.concurrent_new_table_test;

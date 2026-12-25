@@ -1,0 +1,26 @@
+show-column-names false
+
+# description: TOML (+++) frontmatter is recognised, preserved verbatim, and re-fenced as TOML
+
+onlyif duckdb
+statement ok
+LOAD markdown
+
+# The raw extractor sees it
+query
+SELECT md_extract_frontmatter(e'+++\ntitle = "Hugo"\n+++\n\nBody.\n');
+----
+title = "Hugo"
+
+# The line-split key/value reader follows the fence: `=` for TOML, `:` for YAML
+query
+SELECT md_extract_metadata(e'+++\ntitle = "Hugo"\n+++\n\nB.\n')['title'],
+       md_extract_metadata(e'---\ntitle: Yaml\n---\n\nB.\n')['title'];
+----
+Hugo	Yaml
+
+# An unterminated TOML fence is not frontmatter, and must not eat the document
+query
+SELECT md_extract_frontmatter(e'+++\ntitle = "Hugo"\n\nBody.\n') IS NULL;
+----
+t

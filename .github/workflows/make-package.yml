@@ -46,7 +46,7 @@ on:
         required: false
         default: false
       PUSH_IMAGE:
-        description: "Push the Docker image under <version>-<arch> once it passed its RTA, for the release to join the architectures"
+        description: "Push the Docker image under <version>-<arch> once its RTA passed or was forgiven (RTA=test), for the release to join the architectures"
         type: boolean
         required: false
         default: false
@@ -80,6 +80,7 @@ env:
   CARGO_TARGET_CACHE: /mnt/data/.cargo-target-sqllogic
   CARGO_HOME_CACHE: /mnt/data/.cargo-home-sqllogic
   SDB_STORE_HOST: ${{ secrets.SDB_STORE_HOST }}
+  SDB_STORE_S3: ${{ secrets.SDB_STORE_S3 }}
 
 jobs:
   package:
@@ -93,15 +94,27 @@ jobs:
       - lan
     permissions:
       contents: read
+      id-token: write
 
     steps:
-      - name: Reap containers left on this runner
+      - name: AWS credentials for the store
+        if: env.SDB_STORE_S3 != ''
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739
+        with:
+          role-to-assume: ${{ secrets.SDB_STORE_S3_ROLE }}
+          aws-region: eu-central-1
+          role-duration-seconds: 43200
+          mask-aws-account-id: true
+
+      - name: Reap the containers and git locks left on this runner
         run: |
           echo "SDB_DOCKER_OWNER=ci-${RUNNER_NAME}" >> "$GITHUB_ENV"
           filter="label=serenedb.owner=ci-${RUNNER_NAME}"
           docker ps -a --filter "$filter" --format '{{.Names}}' | xargs -r docker rm -fv || true
           docker network ls --filter "$filter" --format '{{.Name}}' | xargs -r docker network rm || true
           docker volume ls --filter "$filter" --format '{{.Name}}' | xargs -r docker volume rm || true
+          [ ! -d .git ] || find .git -name '*.lock' -type f -delete
+          docker run --rm --label "serenedb.owner=ci-${RUNNER_NAME}" -v "$PWD:/w" alpine:3.22 rm -rf /w/out
 
       - name: Set build flags
         run: |
@@ -212,7 +225,7 @@ jobs:
 
       - name: Push the image
         id: docker_push
-        if: inputs.PUSH_IMAGE && steps.docker_image.outcome == 'success' && steps.docker_rta.outcome != 'failure'
+        if: inputs.PUSH_IMAGE && steps.docker_image.outcome == 'success'
         env:
           IMAGE: ${{ steps.docker_image.outputs.image }}
           DOCKER_USERNAME: serenedb

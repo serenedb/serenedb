@@ -1,0 +1,306 @@
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: test create table as
+
+statement ok
+CALL enable_logging('HTTP');
+
+statement ok
+set logging_level='debug'
+
+statement ok
+use my_datalake.default_${__DATABASE__};
+
+statement ok
+DROP TABLE if exists all_types_table_primitives_2;
+
+statement ok
+DROP TABLE if exists nested_types_2;
+
+statement ok
+DROP TABLE if exists fixed_array_table_as_list;
+
+# explain create table as works
+statement ok
+EXPLAIN create table should_not_exist as select range a from range(10);
+
+# table does not exist
+statement error
+select * from should_not_exist;
+----
+<REGEX>:.*does not exist.*
+
+
+# create primitive type table from test all types
+statement ok
+create table all_types_table_primitives_2 as select
+bool,
+int,
+bigint,
+date,
+time,
+timestamp,
+timestamp_tz,
+float,
+double,
+dec_4_1,
+dec_9_4,
+dec_18_6,
+dec38_10,
+uuid,
+varchar,
+blob from test_all_types();
+
+query rowsort res_1
+select * from all_types_table_primitives_2;
+----
+
+query rowsort res_1
+select
+bool,
+int,
+bigint,
+date,
+time,
+timestamp,
+timestamp_tz,
+float,
+double,
+dec_4_1,
+dec_9_4,
+dec_18_6,
+dec38_10,
+uuid,
+varchar,
+blob from test_all_types();
+----
+
+statement ok
+drop table if exists nested_types_2;
+
+# create nested types table from test all types
+statement ok
+create table nested_types_2 as select
+int_array,
+double_array,
+array_filter(date_array, lambda x: (x != 'infinity' and x != '-infinity')),
+array_filter(timestamp_array, lambda x: (x != 'infinity' and x != '-infinity')),
+array_filter(timestamptz_array, lambda x: (x != 'infinity' and x != '-infinity')),
+varchar_array,
+nested_int_array,
+struct,
+struct_of_arrays,
+array_of_structs,
+map from test_all_types();
+
+query rowsort res2
+select * from nested_types_2;
+----
+
+query rowsort res2
+select int_array,
+double_array,
+array_filter(date_array, lambda x: (x != 'infinity' and x != '-infinity')),
+array_filter(timestamp_array, lambda x: (x != 'infinity' and x != '-infinity')),
+array_filter(timestamptz_array, lambda x: (x != 'infinity' and x != '-infinity')),
+varchar_array,
+nested_int_array,
+struct,
+struct_of_arrays,
+array_of_structs,
+map from test_all_types();
+----
+
+# fixed length array types will be supported later
+# They can be supported if cast to list
+statement error
+create table fixed_array_table as select
+fixed_int_array,
+fixed_varchar_array,
+fixed_nested_int_array,
+fixed_nested_varchar_array,
+fixed_struct_array,
+struct_of_fixed_array,
+list_of_fixed_int_array from test_all_types();
+----
+<REGEX>:.*Please cast to LIST.*
+
+
+statement ok
+drop table if exists fixed_array_table_as_list;
+
+# casting to list works
+statement ok
+create table fixed_array_table_as_list as select
+fixed_int_array::INTEGER[] fixed_int_array,
+fixed_varchar_array::VARCHAR[] fixed_varchar_array,
+fixed_nested_int_array::INTEGER[][] fixed_nested_int_array,
+fixed_nested_varchar_array::VARCHAR[] fixed_nested_varchar_array,
+fixed_struct_array::STRUCT(a VARCHAR, b VARCHAR)[] fixed_struct_array,
+struct_of_fixed_array::STRUCT(a VARCHAR, b VARCHAR[]) struct_of_fixed_array,
+list_of_fixed_int_array::INTEGER[][] list_of_fixed_int_array,
+fixed_array_of_int_list::INTEGER[][] fixed_array_of_int_list from test_all_types();
+
+query rowsort res3
+select
+fixed_int_array::INTEGER[] fixed_int_array,
+fixed_varchar_array::VARCHAR[] fixed_varchar_array,
+fixed_nested_int_array::INTEGER[][] fixed_nested_int_array,
+fixed_nested_varchar_array::VARCHAR[] fixed_nested_varchar_array,
+fixed_struct_array::STRUCT(a VARCHAR, b VARCHAR)[] fixed_struct_array,
+struct_of_fixed_array::STRUCT(a VARCHAR, b VARCHAR[]) struct_of_fixed_array,
+list_of_fixed_int_array::INTEGER[][] list_of_fixed_int_array,
+fixed_array_of_int_list::INTEGER[][] from test_all_types();
+----
+
+query rowsort res3
+select * from fixed_array_table_as_list;
+----
+
+# DUCKDB_ERROR: <REGEX>:.*Invalid Input.*Column type BIT is not a valid Iceberg Type.*
+statement error
+create table bit_table as select bit from test_all_types();
+
+
+statement ok
+DROP TABLE IF EXISTS hugeint_table;
+
+statement ok
+CREATE TABLE hugeint_table AS SELECT 42::HUGEINT AS hugeint_col;
+
+query
+SELECT hugeint_col FROM hugeint_table;
+----
+42
+
+statement ok
+DROP TABLE IF EXISTS hugeint_sum_table;
+
+statement ok
+CREATE TABLE hugeint_sum_table AS SELECT SUM(range)::HUGEINT AS total FROM range(100);
+
+query
+SELECT total FROM hugeint_sum_table;
+----
+4950
+
+statement ok
+DROP TABLE IF EXISTS hugeint_edge_cases;
+
+statement ok
+CREATE TABLE hugeint_edge_cases AS SELECT * FROM (VALUES
+    (0::HUGEINT),
+    (-1::HUGEINT),
+    (1::HUGEINT),
+    (9999999999999999999::HUGEINT),
+    (-9999999999999999999::HUGEINT),
+    (17014118346046923173168730371588410572),
+    (-17014118346046923173168730371588410572)
+) t(val);
+
+query
+SELECT val FROM hugeint_edge_cases ORDER BY val;
+----
+-17014118346046923173168730371588410572
+-9999999999999999999
+-1
+0
+1
+9999999999999999999
+17014118346046923173168730371588410572
+
+query
+select column_type from (DESCRIBE hugeint_edge_cases);
+----
+DECIMAL(38,0)
+
+statement ok
+DROP TABLE IF EXISTS hugeint_ops;
+
+statement ok
+CREATE TABLE hugeint_ops AS SELECT
+    (1000000000000000000::HUGEINT * 1000000000000000000::HUGEINT) AS multiply_result,
+    (17014118346046923173168730371588410572::HUGEINT - 17014118346046923173168730371588410571::HUGEINT) AS subtract_result,
+    (5000000000000000000::HUGEINT + 5000000000000000000::HUGEINT) AS add_result;
+
+query
+SELECT * FROM hugeint_ops;
+----
+1000000000000000000000000000000000000	1	10000000000000000000
+
+statement ok
+DROP TABLE IF EXISTS hugeint_ops;
+
+statement ok
+DROP TABLE IF EXISTS hugeint_agg;
+
+statement ok
+CREATE TABLE hugeint_agg AS
+    SELECT SUM(val) AS total FROM (
+        VALUES (1000000000000000000::HUGEINT), (2000000000000000000::HUGEINT), (3000000000000000000::HUGEINT)
+    ) t(val);
+
+query
+SELECT total FROM hugeint_agg;
+----
+6000000000000000000
+
+statement ok
+DROP TABLE IF EXISTS hugeint_insert_test;
+
+statement ok
+CREATE TABLE hugeint_insert_test (val HUGEINT);
+
+statement ok
+INSERT INTO hugeint_insert_test VALUES (100000000000000000::HUGEINT);
+
+statement ok
+INSERT INTO hugeint_insert_test VALUES (200000000000000000::HUGEINT);
+
+query
+SELECT SUM(val) FROM hugeint_insert_test;
+----
+300000000000000000
+
+statement ok
+DROP TABLE IF EXISTS hugeint_agg;
+
+statement ok
+DROP TABLE IF EXISTS hugeint_insert_test;
+
+statement ok
+DROP TABLE IF EXISTS hugeint_nested;
+
+# Nested HUGEINT (inside LIST/STRUCT) must be cast recursively to the stored DECIMAL(38,0).
+statement ok
+CREATE TABLE hugeint_nested AS
+    SELECT [i::HUGEINT] AS lst, {'x': i::HUGEINT} AS strct FROM range(3) t(i);
+
+query
+SELECT column_name, column_type FROM (DESCRIBE hugeint_nested) ORDER BY column_name;
+----
+lst	DECIMAL(38,0)[]
+strct	STRUCT(x DECIMAL(38,0))
+
+query
+SELECT lst[1], strct.x FROM hugeint_nested ORDER BY lst[1];
+----
+0	0
+1	1
+2	2
+
+statement ok
+DROP TABLE IF EXISTS hugeint_nested;

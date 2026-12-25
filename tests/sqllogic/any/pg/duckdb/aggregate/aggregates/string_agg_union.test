@@ -1,0 +1,27 @@
+# description: Issue #2591: string_agg only returns final row if there is no Group By clause
+
+query
+WITH my_data as (
+        SELECT 'text1'::varchar(1000) as my_column union all
+        SELECT 'text1'::varchar(1000) as my_column union all
+        SELECT 'text1'::varchar(1000) as my_column
+    )
+        SELECT string_agg(my_column,', ') as my_string_agg
+        FROM my_data
+----
+my_string_agg
+text1, text1, text1
+
+query
+WITH my_data as (
+        SELECT 1 as dummy,  'text1'::varchar(1000) as my_column union all
+        SELECT 1 as dummy,  'text1'::varchar(1000) as my_column union all
+        SELECT 1 as dummy,  'text1'::varchar(1000) as my_column
+    )
+        SELECT string_agg(my_column,', ') as my_string_agg
+        FROM my_data
+        GROUP BY
+            dummy
+----
+my_string_agg
+text1, text1, text1

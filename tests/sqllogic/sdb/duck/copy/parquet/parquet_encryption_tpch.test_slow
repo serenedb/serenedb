@@ -1,0 +1,103 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test Parquet encryption for TPC-H
+
+statement ok
+CALL dbgen(sf=1)
+
+statement ok
+PRAGMA add_parquet_key('key128', '0123456789112345')
+
+statement ok
+EXPORT DATABASE '${__TEST_DIR__}/tpch_encrypted' (FORMAT 'parquet', ENCRYPTION_CONFIG {footer_key: 'key128'})
+
+# DuckDB's test opens a new database here, which the import left out: drop the tables the import creates
+statement ok
+DROP TABLE customer, lineitem, nation, orders, part, partsupp, region, supplier
+
+# re-add key upon loading the DB again
+statement ok
+PRAGMA add_parquet_key('key128', '0123456789112345')
+
+statement ok
+IMPORT DATABASE '${__TEST_DIR__}/tpch_encrypted'
+
+loop i 1 9
+
+query
+PRAGMA tpch(${i})
+----
+<FILE>:${TEST_RESOURCES}/duckdb/extension/tpch/dbgen/answers/sf1/q0${i}.csv
+
+endloop
+
+loop i 10 23
+
+query
+PRAGMA tpch(${i})
+----
+<FILE>:${TEST_RESOURCES}/duckdb/extension/tpch/dbgen/answers/sf1/q${i}.csv
+
+endloop
+
+# now again without importing the DB, just with views, so we can test projection/filter pushdown
+# DuckDB's test opens a new database here too: drop the imported tables, whose names the views take
+statement ok
+DROP TABLE customer, lineitem, nation, orders, part, partsupp, region, supplier
+
+# re-add key upon loading the DB again
+statement ok
+PRAGMA add_parquet_key('key128', '0123456789112345')
+
+# serened names an exported table's file <schema>_<table> (docs/reference/sql/statements/export-import-database.md)
+statement ok
+CREATE VIEW lineitem AS SELECT * FROM read_parquet('${__TEST_DIR__}/tpch_encrypted/public_lineitem.parquet', encryption_config={footer_key: 'key128'});
+
+# as above
+statement ok
+CREATE VIEW orders AS SELECT * FROM read_parquet('${__TEST_DIR__}/tpch_encrypted/public_orders.parquet', encryption_config={footer_key: 'key128'});
+
+# as above
+statement ok
+CREATE VIEW partsupp AS SELECT * FROM read_parquet('${__TEST_DIR__}/tpch_encrypted/public_partsupp.parquet', encryption_config={footer_key: 'key128'});
+
+# as above
+statement ok
+CREATE VIEW part AS SELECT * FROM read_parquet('${__TEST_DIR__}/tpch_encrypted/public_part.parquet', encryption_config={footer_key: 'key128'});
+
+# as above
+statement ok
+CREATE VIEW customer AS SELECT * FROM read_parquet('${__TEST_DIR__}/tpch_encrypted/public_customer.parquet', encryption_config={footer_key: 'key128'});
+
+# as above
+statement ok
+CREATE VIEW supplier AS SELECT * FROM read_parquet('${__TEST_DIR__}/tpch_encrypted/public_supplier.parquet', encryption_config={footer_key: 'key128'});
+
+# as above
+statement ok
+CREATE VIEW nation AS SELECT * FROM read_parquet('${__TEST_DIR__}/tpch_encrypted/public_nation.parquet', encryption_config={footer_key: 'key128'});
+
+# as above
+statement ok
+CREATE VIEW region AS SELECT * FROM read_parquet('${__TEST_DIR__}/tpch_encrypted/public_region.parquet', encryption_config={footer_key: 'key128'});
+
+loop i 1 9
+
+query
+PRAGMA tpch(${i})
+----
+<FILE>:${TEST_RESOURCES}/duckdb/extension/tpch/dbgen/answers/sf1/q0${i}.csv
+
+endloop
+
+loop i 10 23
+
+query
+PRAGMA tpch(${i})
+----
+<FILE>:${TEST_RESOURCES}/duckdb/extension/tpch/dbgen/answers/sf1/q${i}.csv
+
+endloop

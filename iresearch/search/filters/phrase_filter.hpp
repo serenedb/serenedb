@@ -22,7 +22,10 @@
 
 #pragma once
 
+#include <absl/algorithm/container.h>
+
 #include <functional>
+#include <limits>
 #include <memory>
 #include <set>
 #include <variant>
@@ -38,6 +41,7 @@
 #include "iresearch/search/filters/term_filter.hpp"
 #include "iresearch/search/filters/wildcard_filter.hpp"
 #include "iresearch/utils/levenshtein_default_pdp.hpp"
+#include "iresearch/utils/type_limits.hpp"
 
 namespace irs {
 
@@ -77,6 +81,13 @@ class ByPhraseOptions {
 
     bool operator==(const PhrasePartInfo& other) const = default;
   };
+
+  static constexpr PosAttr::value_t kMaxSlop =
+    std::numeric_limits<uint16_t>::max();
+
+  static PosAttr::value_t WidthOf(const PhrasePartInfo& info) noexcept {
+    return pos_limits::IsOpenGap(info.offs_max) ? info.offs_min : info.offs_max;
+  }
 
   static SlotKind KindOf(const PhrasePart& part) noexcept {
     if (std::holds_alternative<ByTermOptions>(part) ||
@@ -144,6 +155,13 @@ class ByPhraseOptions {
 
   size_t size() const noexcept { return _phrase.size(); }
 
+  void CheckWidth() const;
+
+  bool HasIntervals() const noexcept {
+    return absl::c_any_of(
+      _phrase, [](const auto& info) { return info.offs_min != info.offs_max; });
+  }
+
   auto begin() const noexcept { return _phrase.begin(); }
 
   auto end() const noexcept { return _phrase.end(); }
@@ -189,12 +207,20 @@ class ByPhraseOptions {
 
 class ByPhrase : public FilterWithField<ByPhraseOptions> {
  public:
-  QueryBuilder::ptr PrepareSegment(const SubReader& segment,
+  QueryBuilder::ptr PrepareSegment(const SegmentView& segment,
                                    const PrepareContext& ctx) const final;
+
+  bool Prefetch(const SegmentView& segment) const final;
 
   PrepareCollector::ptr MakeCollectorImpl(const Scorer* scorer,
                                           StatsArena& stats,
                                           uint32_t threads) const final;
+
+  void ExplainStats(const PrepareCollector* collector,
+                    explain::StatsIndex& out) const final;
+
+  void ExplainTerms(const SegmentView& segment,
+                    explain::TermNames& out) const final;
 };
 
 Filter::ptr PartFilter(field_id field, DictRef dict,

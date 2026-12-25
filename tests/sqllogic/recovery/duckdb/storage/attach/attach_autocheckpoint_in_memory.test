@@ -1,0 +1,33 @@
+show-column-names false
+control comparemode duckdb
+
+# description: A failing autocheckpoint on an in-memory database invalidates it and its data is unrecoverable
+
+onlyif duckdb
+statement ok
+SET auto_checkpoint_skip_wal_threshold = 9999999999;
+
+statement ok
+CREATE DATABASE m;
+
+statement ok
+CREATE TABLE m.tbl(i INTEGER);
+
+# serened never checkpoints at a commit: it does in the background once the WAL reaches max_wal_size (docs/reference/sql/statements/checkpoint.md)
+statement ok
+INSERT INTO m.tbl SELECT range::INTEGER FROM range(10);
+
+# as above, so m stays valid
+statement ok
+SELECT COUNT(*) FROM m.tbl;
+
+statement ok
+DROP DATABASE m;
+
+statement ok
+CREATE DATABASE m;
+
+statement error
+SELECT COUNT(*) FROM m.tbl;
+----
+<REGEX>:.*Table with name tbl does not exist.*

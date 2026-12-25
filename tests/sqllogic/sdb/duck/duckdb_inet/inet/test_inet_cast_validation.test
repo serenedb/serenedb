@@ -1,0 +1,60 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Casts from JSON, VARIANT and ROW to INET validate the value like the STRUCT cast
+
+statement error
+SELECT '{"ip_type": 3, "address": 5, "mask": 32}'::JSON::INET
+----
+<slt:ignore>Invalid INET value: ip_type must be 1 (IPv4) or 2 (IPv6)<slt:ignore>
+
+
+query
+SELECT '{"ip_type": 1, "address": null, "mask": 32}'::JSON::INET, ROW(1, NULL, 32)::INET, {'ip_type': 1, 'address': 5, 'mask': NULL}::VARIANT::INET
+----
+NULL	NULL	NULL
+
+statement error
+SELECT {'ip_type': 3, 'address': 5, 'mask': 32}::VARIANT::INET
+----
+<slt:ignore>Invalid INET value: ip_type must be 1 (IPv4) or 2 (IPv6)<slt:ignore>
+
+
+statement error Invalid INET value: the IPv4 mask exceeds 32
+SELECT ROW(1, 5, 33)::INET
+
+query
+SELECT '{"ip_type": 1, "address": 5, "mask": 32}'::JSON::INET, {'ip_type': 1, 'address': 5, 'mask': 8}::VARIANT::INET, ROW(1, 5, 24)::INET, '{"ip_type": 2, "address": 1, "mask": 128}'::JSON::INET = {'ip_type': 2, 'address': 1, 'mask': 128}::INET
+----
+0.0.0.5	0.0.0.5/8	0.0.0.5/24	t
+
+query
+SELECT TRY_CAST('{"ip_type": 3, "address": 5, "mask": 32}'::JSON AS INET), TRY_CAST({'ip_type': 1, 'address': 5, 'mask': 40}::VARIANT AS INET), TRY_CAST(ROW(9, 5, 32) AS INET)
+----
+NULL	NULL	NULL
+
+query rowsort
+SELECT TRY_CAST(j::JSON AS INET) FROM (VALUES ('{"ip_type": 1, "address": 5, "mask": 32}'), ('{"ip_type": 9, "address": 5, "mask": 32}'), (NULL)) t(j)
+----
+0.0.0.5
+NULL
+NULL
+
+statement ok
+CREATE TABLE fields (id INTEGER, s STRUCT(ip_type INTEGER, address BIGINT, mask INTEGER))
+
+statement ok
+INSERT INTO fields VALUES (1, {'ip_type': 1, 'address': 5, 'mask': 32}), (2, {'ip_type': 9, 'address': 5, 'mask': 32}), (3, NULL), (4, {'ip_type': 1, 'address': 6, 'mask': 40})
+
+query
+SELECT id, s IS NULL, TRY_CAST(s AS INET), s FROM fields ORDER BY id
+----
+1	f	0.0.0.5	(1,5,32)
+2	f	NULL	(9,5,32)
+3	t	NULL	NULL
+4	f	NULL	(1,6,40)
+
+query
+SELECT {'ip_type': 1::UTINYINT, 'address': 5::HUGEINT, 'mask': 32::USMALLINT}::INET, 'ffff::1'::INET::STRUCT(ip_type UTINYINT, address HUGEINT, mask USMALLINT)::INET, variant_extract({'a': 'ffff::1'::INET}::VARIANT, 'a')::INET
+----
+0.0.0.5	ffff::1	ffff::1

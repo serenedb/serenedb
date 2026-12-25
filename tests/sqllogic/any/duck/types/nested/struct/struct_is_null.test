@@ -1,0 +1,14 @@
+show-column-names false
+
+# description: Test structs with IS NULL
+
+statement ok
+create table tbl (data struct(str varchar)[]);
+
+statement ok
+insert into tbl (data) values ([struct_pack(str := 'value')]), (null), (null), (null);
+
+query
+select data[1].str as str from tbl where str is not null;
+----
+value

@@ -4,6 +4,9 @@ statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 RESET sdb_faults;
 
 statement ok
+SET sdb_faults = 'search_log_plain';
+
+statement ok
 CREATE TABLE wos (id BIGINT, v TEXT) WITH (compaction_interval = 0);
 
 statement ok
@@ -63,7 +66,7 @@ wait
 
 connection default
 query
-SELECT count(*) AS files FROM glob('${SDB_DATADIR:-/nonexistent-datadir}/engine_v1/wal/*.log');
+SELECT count(*) AS files FROM glob('${SDB_DATADIR:-/nonexistent-datadir}/wal/[0-9a-f]*');
 ----
 files
 1

@@ -1,0 +1,85 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: Reject unsupported CREATE TABLE constraints instead of silently ignoring them
+
+statement ok
+USE my_datalake.default_${__DATABASE__};
+
+statement ok
+DROP TABLE IF EXISTS unsupported_create;
+
+# Column CHECK
+statement error Only NOT NULL constraints are supported for Iceberg tables
+CREATE TABLE unsupported_create (i INTEGER CHECK (i > 0));
+
+# Table CHECK
+statement error Only NOT NULL constraints are supported for Iceberg tables
+CREATE TABLE unsupported_create (i INTEGER, j INTEGER, CHECK (i < j));
+
+# Column UNIQUE
+statement error Only NOT NULL constraints are supported for Iceberg tables
+CREATE TABLE unsupported_create (i INTEGER UNIQUE);
+
+# Table UNIQUE
+statement error Only NOT NULL constraints are supported for Iceberg tables
+CREATE TABLE unsupported_create (i INTEGER, j INTEGER, UNIQUE (i, j));
+
+# Column PRIMARY KEY
+statement error Only NOT NULL constraints are supported for Iceberg tables
+CREATE TABLE unsupported_create (i INTEGER PRIMARY KEY);
+
+# Table PRIMARY KEY
+statement error Only NOT NULL constraints are supported for Iceberg tables
+CREATE TABLE unsupported_create (i INTEGER, j INTEGER, PRIMARY KEY (i, j));
+
+# Column REFERENCES (self-reference allows binding without an existing primary-key table)
+statement error Only NOT NULL constraints are supported for Iceberg tables
+CREATE TABLE unsupported_create (i INTEGER REFERENCES unsupported_create(i), UNIQUE (i));
+
+# Table FOREIGN KEY
+statement error Only NOT NULL constraints are supported for Iceberg tables
+CREATE TABLE unsupported_create (i INTEGER, j INTEGER, FOREIGN KEY (j) REFERENCES unsupported_create(i), UNIQUE (i));
+
+# Composite FOREIGN KEY
+statement error Only NOT NULL constraints are supported for Iceberg tables
+CREATE TABLE unsupported_create (i INTEGER, j INTEGER, k INTEGER, l INTEGER, FOREIGN KEY (k, l) REFERENCES unsupported_create(i, j), UNIQUE (i, j));
+
+# Named constraint
+statement error Only NOT NULL constraints are supported for Iceberg tables
+CREATE TABLE unsupported_create (i INTEGER, CONSTRAINT positive CHECK (i > 0));
+
+# Rejected CREATE statements must not leave a table behind.
+query
+SELECT count(*) FROM sdb_tables() WHERE database_name = 'my_datalake' AND schema_name = 'default' AND table_name = 'unsupported_create';
+----
+0
+
+# Validate before CREATE OR REPLACE can drop an existing table.
+statement ok
+CREATE TABLE unsupported_create (i INTEGER);
+
+statement ok
+INSERT INTO unsupported_create VALUES (42);
+
+statement error Only NOT NULL constraints are supported for Iceberg tables
+CREATE OR REPLACE TABLE unsupported_create (i INTEGER CHECK (i > 0));
+
+query
+SELECT * FROM unsupported_create;
+----
+42
+
+statement ok
+DROP TABLE unsupported_create;

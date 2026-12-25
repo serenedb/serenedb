@@ -1,0 +1,86 @@
+statement ok
+CREATE TABLE atou (id INT PRIMARY KEY, a INT, b BIGINT) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO atou SELECT i, i, i * 10 FROM range(0, 1000) g(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) atou;
+
+
+statement ok
+BEGIN;
+
+
+statement ok
+UPDATE atou SET b = b + 1;
+
+
+statement ok
+ALTER TABLE atou ALTER COLUMN b TYPE DOUBLE;
+
+
+query
+SELECT sum(b)::BIGINT AS s FROM atou;
+----
+s
+4996000
+
+
+statement ok
+COMMIT;
+
+
+query
+SELECT sum(b)::BIGINT AS s, count(*) AS n FROM atou;
+----
+s	n
+4996000	1000
+
+
+statement ok
+BEGIN;
+
+
+statement ok
+UPDATE atou SET a = a + 1000 WHERE id < 10;
+
+
+statement ok
+ALTER TABLE atou ALTER COLUMN b TYPE BIGINT USING a;
+
+
+statement ok
+COMMIT;
+
+
+query
+SELECT sum(a) AS a, sum(b) AS b, count(*) FILTER (WHERE a <> b) AS differ FROM atou;
+----
+a	b	differ
+509500	509500	0
+
+
+statement ok
+BEGIN;
+
+
+statement ok
+UPDATE atou SET a = a + 1;
+
+
+statement ok
+ALTER TABLE atou ALTER COLUMN b TYPE DOUBLE;
+
+
+statement ok
+COMMIT;
+
+
+query
+SELECT sum(a) AS a, sum(b)::BIGINT AS b FROM atou;
+----
+a	b
+510500	509500

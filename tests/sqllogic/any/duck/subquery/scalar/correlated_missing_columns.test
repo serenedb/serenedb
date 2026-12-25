@@ -1,0 +1,36 @@
+show-column-names false
+
+# description: Test correlated missing columns
+
+statement ok
+CALL dbgen(sf=0);
+
+# verify that we can grab missing columns from either the correlated subquery or the outer (uncorrelated) subquery
+statement error l_linestatus
+SELECT (SELECT l_linestat FROM orders) FROM lineitem
+
+statement error l_returnflag
+SELECT (SELECT l_returnfla FROM orders) FROM lineitem
+
+statement error o_totalprice
+SELECT (SELECT o_totalp FROM orders) FROM lineitem
+
+# column exists in outer query but is used in an aggregate
+statement error cannot contain aggregates
+SELECT * FROM lineitem WHERE (SELECT SUM(l_orderkey) > 0)
+
+# prefer missing column over unsupported
+# where clause
+statement error o_orderkey
+SELECT * FROM lineitem WHERE (SELECT SUM(o_orderke) FROM orders)
+
+statement error o_orderkey
+SELECT * FROM lineitem WHERE (SELECT SUM(o_orderke) OVER () FROM orders)
+
+# group by
+statement error o_orderkey
+SELECT * FROM lineitem GROUP BY (SELECT SUM(o_orderke) OVER () FROM orders)
+
+# limit
+statement error o_orderkey
+SELECT * FROM lineitem LIMIT (SELECT SUM(o_orderke) FROM orders LIMIT 1)

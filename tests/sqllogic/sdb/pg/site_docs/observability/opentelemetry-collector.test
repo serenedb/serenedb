@@ -1,0 +1,82 @@
+include ../../otel/schema.inc
+
+# DOCS_TEST: collector_role
+
+statement ok
+DROP ROLE IF EXISTS otel_collector;
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE ROLE otel_collector LOGIN PASSWORD 'a-strong-password';
+
+statement ok
+GRANT INSERT ON otel_logs, otel_traces, otel_metrics_gauge, otel_metrics_sum,
+    otel_metrics_histogram, otel_metrics_exponential_histogram, otel_metrics_summary
+    TO otel_collector;
+
+# DOCS_TEST_END
+
+connection collector user=otel_collector password=a-strong-password
+statement count 2
+INSERT INTO otel_logs SELECT * FROM otel_parse_logs('{"resourceLogs":[{"resource":{"attributes":[{"key":"service.name","value":{"stringValue":"checkout"}}]},"scopeLogs":[{"scope":{},"logRecords":[{"timeUnixNano":"1788868810000000000","severityNumber":17,"severityText":"ERROR","body":{"stringValue":"payment gateway timed out"}},{"timeUnixNano":"1788868811000000000","severityNumber":9,"severityText":"INFO","body":{"stringValue":"order placed"}}]}]}]}');
+
+connection collector user=otel_collector password=a-strong-password
+statement count 2
+INSERT INTO otel_traces SELECT * FROM otel_parse_traces('{"resourceSpans":[{"resource":{"attributes":[{"key":"service.name","value":{"stringValue":"checkout"}}]},"scopeSpans":[{"scope":{},"spans":[{"traceId":"0af7651916cd43dd8448eb211c80319c","spanId":"b7ad6b7169203331","name":"POST /checkout","kind":2,"startTimeUnixNano":"1788868808000000000","endTimeUnixNano":"1788868810000000000"},{"traceId":"0af7651916cd43dd8448eb211c80319c","spanId":"c1ad6b7169203332","parentSpanId":"b7ad6b7169203331","name":"charge card","kind":3,"startTimeUnixNano":"1788868809000000000","endTimeUnixNano":"1788868809500000000"}]}]}]}');
+
+connection collector user=otel_collector password=a-strong-password
+statement count 2
+INSERT INTO otel_metrics_gauge SELECT * FROM otel_parse_metrics_gauge('{"resourceMetrics":[{"resource":{"attributes":[{"key":"service.name","value":{"stringValue":"checkout"}}]},"scopeMetrics":[{"scope":{},"metrics":[{"name":"process.memory.usage","unit":"By","gauge":{"dataPoints":[{"timeUnixNano":"1788868800000000000","asInt":"1048576"},{"timeUnixNano":"1788868860000000000","asInt":"2097152"}]}},{"name":"http.server.request.count","unit":"{request}","sum":{"aggregationTemporality":2,"isMonotonic":true,"dataPoints":[{"startTimeUnixNano":"1788865200000000000","timeUnixNano":"1788868860000000000","asInt":"42"}]}},{"name":"http.server.request.duration","unit":"s","histogram":{"aggregationTemporality":2,"dataPoints":[{"startTimeUnixNano":"1788865200000000000","timeUnixNano":"1788868860000000000","count":"3","sum":0.75,"bucketCounts":["1","2"],"explicitBounds":[0.25]}]}}]}]}]}');
+
+connection collector user=otel_collector password=a-strong-password
+statement count 1
+INSERT INTO otel_metrics_sum SELECT * FROM otel_parse_metrics_sum('{"resourceMetrics":[{"resource":{"attributes":[{"key":"service.name","value":{"stringValue":"checkout"}}]},"scopeMetrics":[{"scope":{},"metrics":[{"name":"process.memory.usage","unit":"By","gauge":{"dataPoints":[{"timeUnixNano":"1788868800000000000","asInt":"1048576"},{"timeUnixNano":"1788868860000000000","asInt":"2097152"}]}},{"name":"http.server.request.count","unit":"{request}","sum":{"aggregationTemporality":2,"isMonotonic":true,"dataPoints":[{"startTimeUnixNano":"1788865200000000000","timeUnixNano":"1788868860000000000","asInt":"42"}]}},{"name":"http.server.request.duration","unit":"s","histogram":{"aggregationTemporality":2,"dataPoints":[{"startTimeUnixNano":"1788865200000000000","timeUnixNano":"1788868860000000000","count":"3","sum":0.75,"bucketCounts":["1","2"],"explicitBounds":[0.25]}]}}]}]}]}');
+
+connection collector user=otel_collector password=a-strong-password
+statement count 1
+INSERT INTO otel_metrics_histogram SELECT * FROM otel_parse_metrics_histogram('{"resourceMetrics":[{"resource":{"attributes":[{"key":"service.name","value":{"stringValue":"checkout"}}]},"scopeMetrics":[{"scope":{},"metrics":[{"name":"process.memory.usage","unit":"By","gauge":{"dataPoints":[{"timeUnixNano":"1788868800000000000","asInt":"1048576"},{"timeUnixNano":"1788868860000000000","asInt":"2097152"}]}},{"name":"http.server.request.count","unit":"{request}","sum":{"aggregationTemporality":2,"isMonotonic":true,"dataPoints":[{"startTimeUnixNano":"1788865200000000000","timeUnixNano":"1788868860000000000","asInt":"42"}]}},{"name":"http.server.request.duration","unit":"s","histogram":{"aggregationTemporality":2,"dataPoints":[{"startTimeUnixNano":"1788865200000000000","timeUnixNano":"1788868860000000000","count":"3","sum":0.75,"bucketCounts":["1","2"],"explicitBounds":[0.25]}]}}]}]}]}');
+
+# DOCS_TEST: check_arrival
+
+# DOCS_TEST_BODY
+
+query
+SELECT 'otel_logs' AS table_name, count(*) AS row_count, max("timestamp") AS newest
+FROM otel_logs
+UNION ALL
+SELECT 'otel_traces', count(*), max("timestamp")
+FROM otel_traces
+UNION ALL
+SELECT 'otel_metrics_gauge', count(*), max("timestamp")
+FROM otel_metrics_gauge
+UNION ALL
+SELECT 'otel_metrics_sum', count(*), max("timestamp")
+FROM otel_metrics_sum
+UNION ALL
+SELECT 'otel_metrics_histogram', count(*), max("timestamp")
+FROM otel_metrics_histogram
+UNION ALL
+SELECT 'otel_metrics_exponential_histogram', count(*), max("timestamp")
+FROM otel_metrics_exponential_histogram
+UNION ALL
+SELECT 'otel_metrics_summary', count(*), max("timestamp")
+FROM otel_metrics_summary
+ORDER BY table_name;
+----
+table_name	row_count	newest
+otel_logs	2	2026-09-08 12:00:11
+otel_metrics_exponential_histogram	0	NULL
+otel_metrics_gauge	2	2026-09-08 12:01:00
+otel_metrics_histogram	1	2026-09-08 12:01:00
+otel_metrics_sum	1	2026-09-08 12:01:00
+otel_metrics_summary	0	NULL
+otel_traces	2	2026-09-08 12:00:09
+
+# DOCS_TEST_END
+
+statement ok
+DROP OWNED BY otel_collector;
+
+statement ok
+DROP ROLE otel_collector;

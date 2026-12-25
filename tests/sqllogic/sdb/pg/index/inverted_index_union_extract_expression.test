@@ -58,21 +58,13 @@ id
 
 # The filter is served from the index as a Term over the extracted field.
 query
-EXPLAIN SELECT id FROM union_ext_str_idx
+EXPLAIN (FORMAT compact) SELECT id FROM union_ext_str_idx
   WHERE union_extract(u, 'str') @@ ts_phrase('banana');
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ───────────────────────────╮
-│ Index: union_ext_str_idx                   │
-│ Lookup: search                             │
-│ Index Filter:                              │
-│ ╭─ Term ─────────────────────────────────╮ │
-│ │ Field: union_extract(u, 'str')(string) │ │
-│ │ Value: banana                          │ │
-│ ╰────────────────────────────────────────╯ │
-│ Projections: id                            │
-│ ~1 row                                     │
-╰────────────────────────────────────────────╯
+IRESEARCH_SCAN (est=1) Index: union_ext_str_idx; Lookup: search; Projections: id
+  Index Filter:
+    Term {Field: union_extract(u, 'str')(string); Value: banana}
 
 
 # Equality on the integer member.

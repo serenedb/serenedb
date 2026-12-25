@@ -1,0 +1,19 @@
+show-column-names false
+
+control substitution on
+
+foreach type FLOAT DOUBLE
+
+statement ok
+CREATE OR REPLACE TABLE arrays (l ${type}[3]);
+
+statement ok
+INSERT INTO arrays VALUES ([1, 2, 3]), ([4, 5, 6]), ([7, 8, 9]), ([-1, -2, -3]), (NULL);
+
+endloop
+
+# the product of the squared norms does not overflow FLOAT
+query
+SELECT array_cosine_similarity([1e18, 1e18]::FLOAT[2], [1e18, 0]::FLOAT[2]), array_cosine_distance([1e18, 1e18]::FLOAT[2], [1e18, 1e18]::FLOAT[2]);
+----
+0.70710677	0

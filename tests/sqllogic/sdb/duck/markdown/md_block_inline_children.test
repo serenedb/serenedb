@@ -1,0 +1,96 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Elements whose content is a run of kind='inline' children
+
+onlyif duckdb
+statement ok
+LOAD markdown
+
+# =============================================================================
+# An element with no content of its own carries it as kind='inline' children at
+# level+1. The writer walked the list flat, so it rendered the marker's empty
+# content and then the children as a separate run: a paragraph became a blank
+# line followed by its own text, and a bold with a nested child rendered as
+# '****Doc' -- the wrapper closed around nothing.
+# =============================================================================
+
+# A paragraph's inline children are its text, not a following run
+query
+SELECT md_blocks_to_md(parse_markdown_to_md_blocks('Hello **world**.')) = E'Hello **world**.\n\n';
+----
+t
+
+# A nested inline container wraps its children, not the empty string
+query
+SELECT md_blocks_to_md([{kind: 'block', element_type: 'paragraph', content: NULL, level: 1, encoding: 'text', attributes: MAP{}, element_order: 0}, {kind: 'inline', element_type: 'text', content: 'My', level: 2, encoding: 'text', attributes: MAP{}, element_order: 1}, {kind: 'inline', element_type: 'space', content: NULL, level: 2, encoding: 'text', attributes: MAP{}, element_order: 2}, {kind: 'inline', element_type: 'bold', content: NULL, level: 2, encoding: 'text', attributes: MAP{}, element_order: 3}, {kind: 'inline', element_type: 'text', content: 'Doc', level: 3, encoding: 'text', attributes: MAP{}, element_order: 4}]) = E'My **Doc**\n\n';
+----
+t
+
+# Emphasis nested inside emphasis
+query
+SELECT md_blocks_to_md([{kind: 'block', element_type: 'paragraph', content: NULL, level: 1, encoding: 'text', attributes: MAP{}, element_order: 0}, {kind: 'inline', element_type: 'bold', content: NULL, level: 2, encoding: 'text', attributes: MAP{}, element_order: 1}, {kind: 'inline', element_type: 'italic', content: NULL, level: 3, encoding: 'text', attributes: MAP{}, element_order: 2}, {kind: 'inline', element_type: 'text', content: 'x', level: 4, encoding: 'text', attributes: MAP{}, element_order: 3}]) = E'***x***\n\n';
+----
+t
+
+# A link's label comes from its children
+query
+SELECT md_blocks_to_md([{kind: 'block', element_type: 'paragraph', content: NULL, level: 1, encoding: 'text', attributes: MAP{}, element_order: 0}, {kind: 'inline', element_type: 'link', content: NULL, level: 2, encoding: 'text', attributes: MAP{'href': 'http://e.com'}, element_order: 1}, {kind: 'inline', element_type: 'text', content: 'here', level: 3, encoding: 'text', attributes: MAP{}, element_order: 2}]) = E'[here](http://e.com)\n\n';
+----
+t
+
+# A heading's inline children are its title. `level` is nesting DEPTH, so a
+# top-level element is at depth 1 and records NULL; its children are at 2.
+query
+SELECT md_blocks_to_md([{kind: 'block', element_type: 'heading', content: NULL, level: NULL, encoding: 'text', attributes: MAP{'heading_level': '2'}, element_order: 0}, {kind: 'inline', element_type: 'text', content: 'Title', level: 2, encoding: 'text', attributes: MAP{}, element_order: 1}]) = E'## Title\n\n';
+----
+t
+
+# Blocks and inlines are on separate level scales. The spec's Level Field
+# Semantics puts a top-level INLINE at level 1, while a top-level block records
+# NULL -- so a level-1 inline after a NULL block is that block's content, not a
+# sibling. The builders emit this shape (MEASURED 2026-08-31, md_block_utils
+# spec 6.1). panduck reported the same of its four readers; that is
+# RELAYED 2026-08-31 and was never verified here. The Pandoc
+# path emits the same run at level 2. Both have to read.
+query
+SELECT md_blocks_to_md([{kind: 'block', element_type: 'paragraph', content: NULL, level: NULL, encoding: 'text', attributes: MAP{}, element_order: 0}, {kind: 'inline', element_type: 'text', content: 'a ', level: 1, encoding: 'text', attributes: MAP{}, element_order: 1}, {kind: 'inline', element_type: 'bold', content: NULL, level: 1, encoding: 'text', attributes: MAP{}, element_order: 2}, {kind: 'inline', element_type: 'text', content: 'b', level: 2, encoding: 'text', attributes: MAP{}, element_order: 3}]) = E'a **b**\n\n';
+----
+t
+
+# The same document in the Pandoc path's convention, one level deeper
+query
+SELECT md_blocks_to_md([{kind: 'block', element_type: 'paragraph', content: NULL, level: NULL, encoding: 'text', attributes: MAP{}, element_order: 0}, {kind: 'inline', element_type: 'text', content: 'a ', level: 2, encoding: 'text', attributes: MAP{}, element_order: 1}, {kind: 'inline', element_type: 'bold', content: NULL, level: 2, encoding: 'text', attributes: MAP{}, element_order: 2}, {kind: 'inline', element_type: 'text', content: 'b', level: 3, encoding: 'text', attributes: MAP{}, element_order: 3}]) = E'a **b**\n\n';
+----
+t
+
+# A spec-conformant heading, its title at inline level 1
+query
+SELECT md_blocks_to_md([{kind: 'block', element_type: 'heading', content: NULL, level: NULL, encoding: 'text', attributes: MAP{'heading_level': '2'}, element_order: 0}, {kind: 'inline', element_type: 'text', content: 'Title', level: 1, encoding: 'text', attributes: MAP{}, element_order: 1}]) = E'## Title\n\n';
+----
+t
+
+# A formatted top-level paragraph does not reach across into the metadata that
+# follows it: its scope ends at the value marker, which sits at level 1.
+query
+SELECT md_blocks_to_md([{kind: 'block', element_type: 'paragraph', content: NULL, level: NULL, encoding: 'text', attributes: MAP{}, element_order: 0}, {kind: 'inline', element_type: 'text', content: 'Hi', level: 2, encoding: 'text', attributes: MAP{}, element_order: 1}, {kind: 'value', element_type: 'inlines', content: NULL, level: 1, encoding: 'text', attributes: MAP{'key': 'title'}, element_order: 2}, {kind: 'inline', element_type: 'text', content: 'T', level: 2, encoding: 'text', attributes: MAP{}, element_order: 3}]) = E'---\ntitle: "T"\n---\n\nHi\n\n';
+----
+t
+
+# A figure's image reaches the document without a blank paragraph before it
+query
+SELECT md_blocks_to_md([{kind: 'block', element_type: 'figure', content: NULL, level: NULL, encoding: 'text', attributes: MAP{'id': 'fig1'}, element_order: 0}, {kind: 'block', element_type: 'paragraph', content: NULL, level: 2, encoding: 'text', attributes: MAP{}, element_order: 1}, {kind: 'inline', element_type: 'image', content: 'alt', level: 3, encoding: 'text', attributes: MAP{'src': 'a.png'}, element_order: 2}, {kind: 'block', element_type: 'caption', content: NULL, level: 2, encoding: 'text', attributes: MAP{}, element_order: 3}, {kind: 'block', element_type: 'paragraph', content: 'Fig one.', level: 3, encoding: 'text', attributes: MAP{}, element_order: 4}]) = E'![alt](a.png)\n\n*Fig one.*\n\n';
+----
+t
+
+# An element that has its own content keeps it; children do not override it
+query
+SELECT md_blocks_to_md([{kind: 'block', element_type: 'paragraph', content: 'flat', level: 1, encoding: 'text', attributes: MAP{}, element_order: 0}, {kind: 'inline', element_type: 'text', content: 'child', level: 2, encoding: 'text', attributes: MAP{}, element_order: 1}]) LIKE 'flat%';
+----
+t
+
+# Metadata values built from nested inlines render as one scalar
+query
+SELECT md_blocks_to_md([{kind: 'value', element_type: 'inlines', content: NULL, level: 1, encoding: 'text', attributes: MAP{'key': 'title'}, element_order: 0}, {kind: 'inline', element_type: 'text', content: 'My', level: 2, encoding: 'text', attributes: MAP{}, element_order: 1}, {kind: 'inline', element_type: 'space', content: NULL, level: 2, encoding: 'text', attributes: MAP{}, element_order: 2}, {kind: 'inline', element_type: 'bold', content: NULL, level: 2, encoding: 'text', attributes: MAP{}, element_order: 3}, {kind: 'inline', element_type: 'text', content: 'Doc', level: 3, encoding: 'text', attributes: MAP{}, element_order: 4}]) = E'---\ntitle: "My **Doc**"\n---\n\n';
+----
+t

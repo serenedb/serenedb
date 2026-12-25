@@ -22,6 +22,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <memory>
 #include <utility>
 
 #include "iresearch/search/detail/plan.hpp"
@@ -75,10 +76,10 @@ struct Family : detail::RootFamily<Context> {
   }
 
   static Result MakePosting(const detail::PostingClause& posting,
-                            const SubReader& segment, const Context& ctx,
+                            const SegmentView& segment, const Context& ctx,
                             ScoreMergeType);
 
-  static Result MakeAll(const SubReader& segment, const Context& ctx,
+  static Result MakeAll(const SegmentView& segment, const Context& ctx,
                         ScoreMergeType, score_t score);
 
   static detail::TableFilter* BitsetTable(const Context&) noexcept {
@@ -94,7 +95,7 @@ struct Family : detail::RootFamily<Context> {
   static Result Make(const ExactVectorQuery& query, const Context& ctx);
 
   static Result Make(const EmptyQueryBuilder&, const Context&) {
-    return memory::make_managed<Empty>();
+    return std::make_unique<Empty>();
   }
 };
 

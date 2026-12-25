@@ -1,0 +1,152 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: Test delete from iceberg tables partitioned by year, month, day, and hour transforms
+
+statement ok
+CALL enable_logging('HTTP');
+
+statement ok
+set logging_level='debug'
+
+# ---- YEAR transform ----
+
+statement ok
+DROP TABLE IF EXISTS my_datalake.default_${__DATABASE__}.test_delete_year;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.test_delete_year (id INT, ts TIMESTAMP, val VARCHAR)
+PARTITIONED BY (year(ts));
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.test_delete_year VALUES
+    (1, '2020-06-15 12:00:00'::TIMESTAMP, 'a'),
+    (2, '2020-09-01 00:00:00'::TIMESTAMP, 'b'),
+    (3, '2021-03-10 08:00:00'::TIMESTAMP, 'c'),
+    (4, '2022-11-20 15:30:00'::TIMESTAMP, 'd');
+
+query
+SELECT id, ts, val FROM my_datalake.default_${__DATABASE__}.test_delete_year ORDER BY id;
+----
+1	2020-06-15 12:00:00	a
+2	2020-09-01 00:00:00	b
+3	2021-03-10 08:00:00	c
+4	2022-11-20 15:30:00	d
+
+statement ok
+DELETE FROM my_datalake.default_${__DATABASE__}.test_delete_year WHERE ts < '2021-01-01'::TIMESTAMP;
+
+query
+SELECT id, ts, val FROM my_datalake.default_${__DATABASE__}.test_delete_year ORDER BY id;
+----
+3	2021-03-10 08:00:00	c
+4	2022-11-20 15:30:00	d
+
+statement ok
+DROP TABLE my_datalake.default_${__DATABASE__}.test_delete_year;
+
+# ---- MONTH transform ----
+
+statement ok
+DROP TABLE IF EXISTS my_datalake.default_${__DATABASE__}.test_delete_month;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.test_delete_month (id INT, ts TIMESTAMP, val VARCHAR)
+PARTITIONED BY (month(ts));
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.test_delete_month VALUES
+    (1, '2021-01-15 00:00:00'::TIMESTAMP, 'a'),
+    (2, '2021-01-28 12:00:00'::TIMESTAMP, 'b'),
+    (3, '2021-03-05 09:00:00'::TIMESTAMP, 'c'),
+    (4, '2022-01-10 18:00:00'::TIMESTAMP, 'd');
+
+statement ok
+DELETE FROM my_datalake.default_${__DATABASE__}.test_delete_month
+WHERE ts >= '2021-01-01'::TIMESTAMP AND ts < '2021-02-01'::TIMESTAMP;
+
+query
+SELECT id, ts, val FROM my_datalake.default_${__DATABASE__}.test_delete_month ORDER BY id;
+----
+3	2021-03-05 09:00:00	c
+4	2022-01-10 18:00:00	d
+
+statement ok
+DROP TABLE my_datalake.default_${__DATABASE__}.test_delete_month;
+
+# ---- DAY transform ----
+
+statement ok
+DROP TABLE IF EXISTS my_datalake.default_${__DATABASE__}.test_delete_day;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.test_delete_day (id INT, dt DATE, val VARCHAR)
+PARTITIONED BY (day(dt));
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.test_delete_day VALUES
+    (1, '2021-05-01'::DATE, 'a'),
+    (2, '2021-05-01'::DATE, 'b'),
+    (3, '2021-05-02'::DATE, 'c'),
+    (4, '2021-05-03'::DATE, 'd');
+
+statement ok
+DELETE FROM my_datalake.default_${__DATABASE__}.test_delete_day WHERE dt = '2021-05-01'::DATE;
+
+query
+SELECT id, dt, val FROM my_datalake.default_${__DATABASE__}.test_delete_day ORDER BY id;
+----
+3	2021-05-02	c
+4	2021-05-03	d
+
+# Delete across multiple day partitions
+statement ok
+DELETE FROM my_datalake.default_${__DATABASE__}.test_delete_day WHERE dt >= '2021-05-02'::DATE;
+
+query
+SELECT COUNT(*) FROM my_datalake.default_${__DATABASE__}.test_delete_day;
+----
+0
+
+statement ok
+DROP TABLE my_datalake.default_${__DATABASE__}.test_delete_day;
+
+# ---- HOUR transform ----
+
+statement ok
+DROP TABLE IF EXISTS my_datalake.default_${__DATABASE__}.test_delete_hour;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.test_delete_hour (id INT, ts TIMESTAMP, val VARCHAR)
+PARTITIONED BY (hour(ts));
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.test_delete_hour VALUES
+    (1, '2021-05-01 10:00:00'::TIMESTAMP, 'a'),
+    (2, '2021-05-01 10:30:00'::TIMESTAMP, 'b'),
+    (3, '2021-05-01 11:00:00'::TIMESTAMP, 'c'),
+    (4, '2021-05-01 12:00:00'::TIMESTAMP, 'd');
+
+statement ok
+DELETE FROM my_datalake.default_${__DATABASE__}.test_delete_hour
+WHERE ts >= '2021-05-01 10:00:00'::TIMESTAMP AND ts < '2021-05-01 11:00:00'::TIMESTAMP;
+
+query
+SELECT id, ts, val FROM my_datalake.default_${__DATABASE__}.test_delete_hour ORDER BY id;
+----
+3	2021-05-01 11:00:00	c
+4	2021-05-01 12:00:00	d
+
+statement ok
+DROP TABLE my_datalake.default_${__DATABASE__}.test_delete_hour;

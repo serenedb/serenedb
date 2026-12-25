@@ -1,0 +1,6 @@
+show-column-names false
+
+# description: Test analyze and vacuum statements in peg parser
+
+statement ok
+CALL check_peg_parser($TEST_PEG_PARSER$ALTER TABLE tbl SET SORTED BY (i DESC NULLS FIRST)$TEST_PEG_PARSER$);

@@ -1,0 +1,33 @@
+control substitution on
+
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS cdaa_${__DATABASE__} (TYPE postgres);
+
+
+statement error
+CREATE DATABASE cdaa_${__DATABASE__};
+----
+db error: ERROR: database "cdaa_<slt:ignore>" already exists
+
+
+statement ok
+CREATE DATABASE IF NOT EXISTS cdaa_${__DATABASE__};
+
+
+query
+SELECT count(*) > 0 AS reachable FROM cdaa_${__DATABASE__}.pg_catalog.pg_namespace;
+----
+reachable
+t
+
+
+query
+SELECT count(*) AS n FROM pg_database WHERE datname = 'cdaa_${__DATABASE__}';
+----
+n
+0
+
+
+statement ok
+DETACH cdaa_${__DATABASE__};

@@ -20,7 +20,7 @@
 
 #pragma once
 
-#include <duckdb/storage/shared_object_cache.hpp>
+#include <iresearch/storage/shared_object_cache.hpp>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -68,13 +68,7 @@ class SolrSynonymsTokenizer final
   // Members are listed in lifetime order: text must outlive lines,
   // lines must outlive the synonyms map.
   struct State : duckdb::ObjectCacheEntry {
-    static constexpr std::string_view ObjectType() {
-      return "solr_synonyms_state";
-    }
-
-    std::string GetObjectType() final { return std::string{ObjectType()}; }
-
-    duckdb::optional_idx GetEstimatedCacheMemory() const final {
+    duckdb::idx_t GetEstimatedCacheMemory() const final {
       return text.size() + lines.capacity() * sizeof(SynonymsLine) +
              synonyms.MemoryBytes();
     }
@@ -89,7 +83,13 @@ class SolrSynonymsTokenizer final
     // Inline synonyms file content (Solr format).
     std::string synonyms_text;
   };
-  static Tokenizer::ptr Make(Options opts, duckdb::SharedObjectCache& cache);
+
+  static constexpr TokenTraits kTraits{
+    .explicit_pos = true,
+    .offsets = true,
+    .stable = true,
+  };
+  static Tokenizer::ptr Make(const Options& opts, const MakeContext& ctx);
 
   static constexpr std::string_view type_name() noexcept {
     return "expand_solr_synonyms";
@@ -97,24 +97,18 @@ class SolrSynonymsTokenizer final
 
   static SynonymsLines ParseSynonymsLines(std::string_view input);
   static SynonymsMap Parse(const SynonymsLines& lines);
-  static duckdb::unique_ptr<State> MakeState(std::string text);
+  static std::unique_ptr<State> MakeState(std::string text);
 
-  explicit SolrSynonymsTokenizer(
-    duckdb::shared_ptr<const State> state) noexcept;
-
-  TokenTraits Traits() const noexcept final {
-    return {
-      .explicit_pos = true,
-      .offsets = true,
-      .stable = true,
-    };
-  }
+  explicit SolrSynonymsTokenizer(std::shared_ptr<const State> state) noexcept;
 
   template<TokenLayout Layout, typename Sink>
   IRS_FORCE_INLINE bool DoFill(const duckdb::string_t& value, Sink& sink);
 
  private:
-  duckdb::shared_ptr<const State> _state;
+  std::shared_ptr<const State> _state;
 };
+
+extern template class TypedTokenizer<SolrSynonymsTokenizer>;
+extern template struct TypedTokenExpander<SolrSynonymsTokenizer>;
 
 }  // namespace irs::analysis

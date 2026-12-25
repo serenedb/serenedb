@@ -21,7 +21,7 @@
 #include <absl/numeric/int128.h>
 
 #include <climits>
-#include <duckdb/inet/inet_ipaddress.hpp>
+#include <iresearch/inet/inet_ipaddress.hpp>
 #include <random>
 #include <string_view>
 #include <utility>

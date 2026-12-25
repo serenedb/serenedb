@@ -1,0 +1,173 @@
+statement ok
+CREATE TABLE rcn_pages (id int, "og:title" text, "og:image" text);
+
+
+statement ok
+INSERT INTO rcn_pages VALUES (1, 'Home', 'home.png');
+
+
+statement ok
+CREATE TABLE rcn_tags (id int, v text);
+
+
+statement ok
+INSERT INTO rcn_tags VALUES (1, 'start');
+
+
+query
+SELECT * FROM rcn_pages;
+----
+id	og:title	og:image
+1	Home	home.png
+
+
+query
+SELECT 1 AS "a:b", 2 AS ":x", 3 AS "a:1", 4 AS "a:b:c";
+----
+a:b	:x	a:1	a:b:c
+1	2	3	4
+
+
+query
+SELECT * FROM (SELECT 1 AS a, 2 AS a) s;
+----
+a	a
+1	2
+
+
+query
+SELECT s.* FROM (SELECT 1 AS a, 2 AS a) s;
+----
+a	a
+1	2
+
+
+query
+SELECT * FROM (SELECT * FROM (SELECT 1 AS a, 2 AS a) s) t;
+----
+a	a
+1	2
+
+
+query
+SELECT * FROM (SELECT 1 AS a, 2 AS a, 3 AS "a:1") s;
+----
+a	a	a:1
+1	2	3
+
+
+query
+SELECT "a:1" FROM (SELECT 1 AS a, 2 AS a, 3 AS "a:1") s;
+----
+a:1
+3
+
+
+query
+SELECT x FROM (SELECT * FROM (SELECT 1 AS a, 2 AS a) s) q(x);
+----
+x
+1
+
+
+query
+WITH c AS (SELECT 1 AS a, 2 AS a) SELECT * FROM c;
+----
+a	a
+1	2
+
+
+query
+WITH c(a, a) AS (SELECT 1, 2) SELECT * FROM c;
+----
+a	a
+1	2
+
+
+query
+WITH RECURSIVE r(a, a) AS (SELECT 1, 2 UNION ALL SELECT 3, 4 FROM r WHERE false) SELECT * FROM r;
+----
+a	a
+1	2
+
+
+query
+SELECT * FROM (SELECT 1 AS a, 2 AS a UNION ALL SELECT 3, 4) u ORDER BY 1;
+----
+a	a
+1	2
+3	4
+
+
+query
+SELECT * FROM (VALUES (1, 2)) v(a, a);
+----
+a	a
+1	2
+
+
+query
+SELECT * FROM rcn_pages AS p(a, a);
+----
+a	a	og:image
+1	Home	home.png
+
+
+query
+SELECT * FROM rcn_pages JOIN rcn_tags ON rcn_pages.id = rcn_tags.id;
+----
+id	og:title	og:image	id	v
+1	Home	home.png	1	start
+
+
+query
+SELECT * FROM (SELECT * FROM rcn_pages JOIN rcn_tags ON rcn_pages.id = rcn_tags.id) sub;
+----
+id	og:title	og:image	id	v
+1	Home	home.png	1	start
+
+
+query
+WITH j AS (SELECT * FROM rcn_pages JOIN rcn_tags ON rcn_pages.id = rcn_tags.id) SELECT * FROM j;
+----
+id	og:title	og:image	id	v
+1	Home	home.png	1	start
+
+
+statement ok
+CREATE VIEW rcn_view AS SELECT "og:title" AS "t:1", v FROM rcn_pages JOIN rcn_tags USING (id);
+
+
+query
+SELECT * FROM rcn_view;
+----
+t:1	v
+Home	start
+
+
+onlyif postgres
+statement error
+SELECT * FROM (SELECT 1 AS a, 2 AS a) s ORDER BY a;
+----
+db error: ERROR: ORDER BY "a" is ambiguous
+
+
+skipif postgres
+query
+SELECT * FROM (SELECT 1 AS a, 20 AS a UNION ALL SELECT 2, 10) s ORDER BY a;
+----
+a	a
+1	20
+2	10
+
+
+statement ok
+DROP VIEW rcn_view;
+
+
+statement ok
+DROP TABLE rcn_tags;
+
+
+statement ok
+DROP TABLE rcn_pages;

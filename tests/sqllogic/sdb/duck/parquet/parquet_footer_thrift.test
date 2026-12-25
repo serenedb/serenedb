@@ -1,0 +1,19 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Footers are decoded from the bytes they were read into: fields of any thrift type the reader does not know are skipped, malformed footers are refused within their bytes (files from test/parquet/generate_footer_test_files.py)
+
+# the footer lacks the stop of its struct - the footer length and the magic after it are not read as its fields
+statement error Invalid Thrift: a value runs past the end of its bytes
+SELECT * FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/broken/footer_truncated.parquet'
+
+statement error Invalid Thrift: a varint is longer than ten bytes
+SELECT * FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/broken/footer_varint_too_long.parquet'
+
+statement error Invalid Thrift: a value is longer than the bytes left
+SELECT * FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/broken/footer_negative_string_size.parquet'
+
+statement error Invalid Thrift: a list claims more elements than its bytes hold
+SELECT * FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/broken/footer_negative_list_size.parquet'

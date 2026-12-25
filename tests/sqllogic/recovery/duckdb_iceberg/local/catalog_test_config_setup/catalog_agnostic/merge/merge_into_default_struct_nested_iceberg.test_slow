@@ -1,0 +1,184 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: Regression for nested default struct values during MERGE INTO
+
+statement ok
+set enable_logging=true
+
+statement ok
+set logging_level='debug'
+
+statement ok
+set disable_parquet_prefetching = true;
+
+statement ok
+DROP TABLE IF EXISTS my_datalake.default_${__DATABASE__}.nested_nested_tbl;
+
+statement ok
+SET GLOBAL __iceberg_unsafe_struct_null_default_interp = '{}';
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.nested_nested_tbl(
+	id INTEGER,
+	col STRUCT(
+		a VARCHAR,
+		b STRUCT(
+			v1 BIGINT,
+			v2 STRUCT(
+				f1 VARCHAR,
+				f2 VARCHAR,
+				f3 VARCHAR
+			),
+			v3 BIGINT
+		),
+		e BOOLEAN
+	) DEFAULT {
+		'a': 'test',
+		'b': {
+			'v1': 1000,
+			'v2': {
+				'f1': 'alpha',
+				'f3': 'gamma'
+			},
+			'v3': -500
+		},
+		'e': NULL
+	},
+	col2 INTEGER
+) WITH (
+	'format-version'= 3
+);
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.nested_nested_tbl values
+	(1, {
+		'a': 'seed',
+		'b': {
+			'v1': 0,
+			'v2': {
+				'f1': 'seed',
+				'f2': 'seed',
+				'f3': 'seed'
+			},
+			'v3': 0
+		},
+		'e': false
+	}, 12),
+	(2, {
+		'a': 'seed',
+		'b': {
+			'v1': 0,
+			'v2': {
+				'f1': 'seed',
+				'f2': 'seed',
+				'f3': 'seed'
+			},
+			'v3': 0
+		},
+		'e': false
+	}, 24),
+	(3, {
+		'a': 'seed',
+		'b': {
+			'v1': 0,
+			'v2': {
+				'f1': 'seed',
+				'f2': 'seed',
+				'f3': 'seed'
+			},
+			'v3': 0
+		},
+		'e': false
+	}, 36);
+
+statement count 2
+MERGE INTO my_datalake.default_${__DATABASE__}.nested_nested_tbl AS t USING (
+	VALUES
+		(1, {'b': {'v2': {'f3': NULL}}}, 12),
+		(4, {'b': {'v2': {'f3': NULL}}}, 48)
+) AS s(id, col, col2) ON t.id = s.id
+WHEN MATCHED THEN UPDATE SET col = s.col, col2 = s.col2
+WHEN NOT MATCHED THEN INSERT VALUES (s.id, s.col, s.col2)
+
+query
+select * from my_datalake.default_${__DATABASE__}.nested_nested_tbl where id = 1;
+----
+1	(test,"(1000,""(alpha,,)"",-500)",)	12
+
+query
+select * from my_datalake.default_${__DATABASE__}.nested_nested_tbl where id = 4;
+----
+4	(test,"(1000,""(alpha,,)"",-500)",)	48
+
+# Only supply b.v2.f2, which has no default; f1 and f3 retain their defaults
+
+statement count 2
+MERGE INTO my_datalake.default_${__DATABASE__}.nested_nested_tbl AS t USING (
+	VALUES
+		(2, {'b': {'v2': {'f2': 'world'}}}, 24),
+		(5, {'b': {'v2': {'f2': 'world'}}}, 60)
+) AS s(id, col, col2) ON t.id = s.id
+WHEN MATCHED THEN UPDATE SET col = s.col, col2 = s.col2
+WHEN NOT MATCHED THEN INSERT VALUES (s.id, s.col, s.col2)
+
+query
+select * from my_datalake.default_${__DATABASE__}.nested_nested_tbl where id = 2;
+----
+2	(test,"(1000,""(alpha,world,gamma)"",-500)",)	24
+
+query
+select * from my_datalake.default_${__DATABASE__}.nested_nested_tbl where id = 5;
+----
+5	(test,"(1000,""(alpha,world,gamma)"",-500)",)	60
+
+# Supply all three inner fields, fully overriding all defaults in v2
+
+statement count 2
+MERGE INTO my_datalake.default_${__DATABASE__}.nested_nested_tbl AS t USING (
+	VALUES
+		(3, {
+			'b': {
+				'v2': {
+					'f1': 'foo',
+					'f2': 'bar',
+					'f3': 'baz'
+				}
+			}
+		}, 36),
+		(6, {
+			'b': {
+				'v2': {
+					'f1': 'foo',
+					'f2': 'bar',
+					'f3': 'baz'
+				}
+			}
+		}, 72)
+) AS s(id, col, col2) ON t.id = s.id
+WHEN MATCHED THEN UPDATE SET col = s.col, col2 = s.col2
+WHEN NOT MATCHED THEN INSERT VALUES (s.id, s.col, s.col2)
+
+query
+select * from my_datalake.default_${__DATABASE__}.nested_nested_tbl where id = 3;
+----
+3	(test,"(1000,""(foo,bar,baz)"",-500)",)	36
+
+query
+select * from my_datalake.default_${__DATABASE__}.nested_nested_tbl where id = 6;
+----
+6	(test,"(1000,""(foo,bar,baz)"",-500)",)	72
+
+statement ok
+RESET __iceberg_unsafe_struct_null_default_interp;

@@ -1,0 +1,33 @@
+show-column-names false
+
+# Single UNIQUE CONSTRAINT
+statement ok
+create table tbl(
+	a int unique,
+	b int
+);
+
+statement ok
+create index non_unique on tbl(a, b);
+
+statement ok
+insert or replace into tbl values(1, 2);
+
+statement ok
+insert or replace into tbl values(1, 2);
+
+query
+select * from tbl;
+----
+1	2
+
+# Multiple UNIQUE CONSTRAINTs
+statement ok
+create table multiple_unique(
+	a int unique,
+	b int unique,
+	c int
+);
+
+statement error Conflict target has to be provided for a DO UPDATE operation when the table has multiple UNIQUE/PRIMARY KEY constraints
+insert or replace into multiple_unique values(1, 2, 3);

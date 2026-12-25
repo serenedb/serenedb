@@ -1,0 +1,90 @@
+show-column-names false
+control comparemode duckdb
+
+# description: A filter over a projection input or a group that can throw is not evaluated on rows a join below removes
+
+statement ok
+CREATE TABLE big (id BIGINT);
+
+statement ok
+INSERT INTO big VALUES (3), (9223372036854775807);
+
+statement ok
+CREATE TABLE keep_big (id BIGINT);
+
+statement ok
+INSERT INTO keep_big VALUES (3);
+
+query
+SELECT count(*) FROM (SELECT b.id * b.id AS square FROM big b JOIN keep_big k ON b.id = k.id) q WHERE square = 9;
+----
+1
+
+query
+SELECT count(*) FROM (SELECT b.id * b.id AS square FROM big b JOIN keep_big k ON b.id = k.id GROUP BY b.id * b.id) q
+WHERE square = 9;
+----
+1
+
+# The overflow still raises on a row the join keeps
+statement ok
+INSERT INTO keep_big VALUES (9223372036854775807);
+
+statement ok
+DELETE FROM keep_big WHERE id <> 3;
+
+# A predicate the expression rules make infallible is still pushed into the scan
+query
+SELECT count(*) FROM (SELECT b.id + 1 AS next_id FROM big b JOIN keep_big k ON b.id = k.id) q WHERE next_id = 4;
+----
+1
+
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN SELECT count(*) FROM (SELECT b.id + 1 AS next_id FROM big b JOIN keep_big k ON b.id = k.id) q WHERE next_id = 4;
+----
+physical_plan	<REGEX>:(?s).*Column Filter: id = 3.*
+
+query
+SELECT count(*) FROM (SELECT b.id + 1 AS next_id FROM big b JOIN keep_big k ON b.id = k.id GROUP BY b.id + 1) q
+WHERE next_id = 4;
+----
+1
+
+query
+EXPLAIN SELECT count(*) FROM (SELECT b.id + 1 AS next_id FROM big b JOIN keep_big k ON b.id = k.id GROUP BY b.id + 1) q
+WHERE next_id = 4;
+----
+physical_plan	<REGEX>:(?s).*Column Filter: id = 3.*
+
+# Keep runtime join filters from removing the invalid row before the cast
+statement ok
+SET disabled_optimizers = 'join_filter_pushdown';
+
+statement ok
+CREATE TABLE cast_source (id INTEGER, s VARCHAR);
+
+statement ok
+INSERT INTO cast_source VALUES (1, '20'), (2, 'oops');
+
+statement ok
+CREATE TABLE keep_ids (id INTEGER);
+
+statement ok
+INSERT INTO keep_ids VALUES (1);
+
+query
+SELECT l.id, l.age
+FROM (SELECT s.id, s.s::INTEGER AS age FROM cast_source s JOIN keep_ids k ON s.id = k.id) l
+WHERE l.age <= 25 ORDER BY 1, 2;
+----
+1	20
+
+query
+SELECT l.age, count(*)
+FROM (SELECT s.s::INTEGER AS age FROM cast_source s JOIN keep_ids k ON s.id = k.id GROUP BY s.s::INTEGER) l
+WHERE l.age <= 25 GROUP BY 1;
+----
+20	1

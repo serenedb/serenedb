@@ -1,0 +1,25 @@
+# description: Test order of UNION statements
+
+statement ok
+create table t (i int);
+
+statement ok
+insert into t values (1),(2),(3),(4),(4);
+
+query
+select i from t union select 1 where false order by 1;
+----
+i
+1
+2
+3
+4
+
+query
+select i from t except select 1 where false order by 1;
+----
+i
+1
+2
+3
+4

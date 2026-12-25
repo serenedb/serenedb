@@ -1,0 +1,95 @@
+//===----------------------------------------------------------------------===//
+//                         DuckDB
+//
+// postgres_connection.hpp
+//
+//
+//===----------------------------------------------------------------------===//
+
+#pragma once
+
+#include "iresearch/postgres/postgres_utils.hpp"
+#include "iresearch/main/client_context.hpp"
+#include "iresearch/postgres/postgres_parameters.hpp"
+#include "iresearch/postgres/postgres_result.hpp"
+#include <memory>
+
+#include <chrono>
+
+namespace duckdb {
+struct PostgresBinaryReader;
+class PostgresSchemaEntry;
+class PostgresTableEntry;
+class PostgresStatement;
+class PostgresResult;
+struct IndexInfo;
+
+struct OwnedPostgresConnection {
+	irs::pg::Connection connection;
+	absl::Mutex connection_lock;
+};
+
+class PostgresConnection {
+public:
+	explicit PostgresConnection(std::shared_ptr<OwnedPostgresConnection> connection = nullptr);
+	~PostgresConnection();
+	// disable copy constructors
+	PostgresConnection(const PostgresConnection &other) = delete;
+	PostgresConnection &operator=(const PostgresConnection &) = delete;
+	//! enable move constructors
+	PostgresConnection(PostgresConnection &&other) noexcept;
+	PostgresConnection &operator=(PostgresConnection &&) noexcept;
+
+public:
+	static PostgresConnection Open(const std::string &dsn, const std::string &attach_path);
+	void Execute(optional_ptr<ClientContext> context, const std::string &query,
+	             const PostgresParameters &params = PostgresParameters());
+	std::unique_ptr<PostgresResult> TryQuery(optional_ptr<ClientContext> context, const std::string &query,
+	                                    optional_ptr<std::string> error_message = nullptr,
+	                                    const PostgresParameters &params = PostgresParameters(), int result_format = 0);
+	std::unique_ptr<PostgresResult> Query(optional_ptr<ClientContext> context, const std::string &query,
+	                                 const PostgresParameters &params = PostgresParameters(), int result_format = 0);
+
+	//! Submits a set of queries to be executed in the connection.
+	std::vector<std::unique_ptr<PostgresResult>> ExecuteQueries(ClientContext &context, const std::string &queries);
+
+	PostgresVersion GetPostgresVersion(ClientContext &context);
+
+	void BeginCopyTo(ClientContext &context, PostgresCopyState &state, PostgresCopyFormat format,
+	                 std::string_view quoted_target);
+	void CopyChunk(ClientContext &context, PostgresCopyState &state, DataChunk &chunk);
+	void FinishCopyTo(PostgresCopyState &state);
+
+	void BeginCopyFrom(ClientContext &context, const std::string &query);
+
+	bool IsOpen();
+	void Close();
+	bool PingServer(const std::string &health_check_query);
+	void Reset(const std::string &health_check_query);
+
+	std::shared_ptr<OwnedPostgresConnection> GetConnection() {
+		return connection;
+	}
+	std::string GetDSN() {
+		return dsn;
+	}
+
+	irs::pg::Connection &GetConn() {
+		if (!connection) {
+			throw InternalException("PostgresConnection::GetConn - no connection available");
+		}
+		return connection->connection;
+	}
+
+	static void LogQuery(optional_ptr<ClientContext> context, const std::string &query,
+	                     std::chrono::steady_clock::time_point start);
+
+private:
+	bool Run(optional_ptr<ClientContext> context, const std::string &query, const PostgresParameters &params,
+	         int result_format, irs::pg::Result &result);
+
+	std::shared_ptr<OwnedPostgresConnection> connection;
+	std::string dsn;
+};
+
+} // namespace duckdb

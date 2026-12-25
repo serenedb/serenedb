@@ -1,0 +1,54 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test that will use the BitpackingMode::CONSTANT_DELTA compression mode
+
+# This test defaults to another compression function for smaller block sizes,
+# because the bitpacking groups no longer fit the blocks.
+foreach bitpacking_mode delta_for for constant_delta constant
+
+foreach type int8 int16 int32 int64 uint8 uint16 uint32 uint64 hugeint decimal(4,1) decimal(8,1) decimal(12,1) decimal(18,1)
+
+statement ok
+CREATE TABLE test (c ${type});
+
+statement ok
+INSERT INTO test SELECT 2+i*2::${type} FROM range(0,5) tbl(i);
+
+statement ok
+checkpoint
+
+query rowsort
+SELECT * FROM test;
+----
+10
+2
+4
+6
+8
+
+statement ok
+DROP TABLE test
+
+endloop
+
+statement ok
+CREATE TABLE test (c INT64);
+
+statement ok
+INSERT INTO test SELECT i from range(0,130000) tbl(i);
+
+statement ok
+checkpoint
+
+query
+SELECT avg(c) FROM test;
+----
+64999.5
+
+statement ok
+DROP TABLE test
+
+endloop

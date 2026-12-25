@@ -18,25 +18,14 @@ INSERT INTO t2 VALUES (1, 'foo'), (2, 'bar'), (4, 'baz');
 
 
 query
-EXPLAIN SELECT * FROM t1 NATURAL JOIN t2;
+EXPLAIN (FORMAT compact) SELECT * FROM t1 NATURAL JOIN t2;
 ----
 QUERY PLAN
-╭─ HASH_JOIN ─────────╮
-│ Join Type: INNER    │
-│ Conditions: id = id │
-│ ~3 rows             │
-╰──────────┬──────────╯
-           ├──────────────────────────╮
-╭─ IRESEARCH_SCAN ────╮  ╭─ IRESEARCH_SCAN ───────╮
-│ Table: t1           │  │ Table: t2              │
-│ Projections: id, v1 │  │ Index Filter:          │
-│ ~3 rows             │  │ ╭─ Granular Range ───╮ │
-╰─────────────────────╯  │ │ Field: id(numeric) │ │
-                         │ │ Range: <=3         │ │
-                         │ ╰────────────────────╯ │
-                         │ Projections: id, v2    │
-                         │ ~3 rows                │
-                         ╰────────────────────────╯
+HASH_JOIN (est=3) Join Type: INNER; Conditions: id = id
+  IRESEARCH_SCAN (est=3) Table: t1; Projections: id, v1
+  IRESEARCH_SCAN (est=3) Table: t2; Projections: id, v2
+    Index Filter:
+      Granular Range {Field: id(numeric); Range: <=3}
 
 
 query ??? rowsort

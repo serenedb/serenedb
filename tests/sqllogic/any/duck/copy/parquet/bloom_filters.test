@@ -1,0 +1,699 @@
+show-column-names false
+
+control substitution on
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+copy (select
+    (r1.range*10)::BIGINT r,
+    r::smallint r_int16,
+    r::integer r_int32,
+    r::double r_double,
+    r::float r_float,
+    'string_' || r::VARCHAR r_string,
+    ('blob_' || r::VARCHAR)::BLOB r_blob
+from range(100) r1, range(1000) order by r) to '${__TEST_DIR__}/bloom1.parquet' (format parquet, ROW_GROUP_SIZE 10000, dictionary_size_limit 1000);
+
+# we don't check the actual offsets since they might change due to filters being moved around
+query
+select column_id, BOOL_AND(bloom_filter_offset > 4), BOOL_AND(bloom_filter_length > 1)  from parquet_metadata('${__TEST_DIR__}/bloom1.parquet') group by column_id order by column_id;
+----
+0	t	t
+1	t	t
+2	t	t
+3	t	t
+4	t	t
+5	t	t
+6	t	t
+
+# this value is not in the domain but within min/max
+query
+SELECT BOOL_AND(bloom_filter_excludes) FROM parquet_bloom_probe('${__TEST_DIR__}/bloom1.parquet', 'r', '201');
+----
+t
+
+# Idempotent greatest calls are reduced to the column, enabling Bloom filter row group pruning
+# IS NOT DISTINCT FROM a non-NULL constant can use the same Bloom filter probe as equality
+# Equal inclusive bounds are reduced to equality, enabling Bloom filter pruning
+# Idempotent least calls are reduced to the column, enabling Bloom filter row group pruning
+statement ok
+COPY (
+	SELECT
+		CASE WHEN i = 0 THEN NULL ELSE ((i % 100) * 2)::INTEGER END AS r,
+		i::BIGINT AS payload
+	FROM range(20480) t(i)
+) TO '${__TEST_DIR__}/bloom_in.parquet' (
+	FORMAT PARQUET,
+	ROW_GROUP_SIZE 2048,
+	WRITE_BLOOM_FILTER TRUE
+);
+
+# Optional OR filters should also use the bloom filter
+# A row group cannot be pruned when any IN value might be present
+query
+SELECT count(*)
+FROM read_parquet('${__TEST_DIR__}/bloom_in.parquet')
+WHERE r IN (100, 103);
+----
+205
+
+# this value is outside min/max
+query
+SELECT BOOL_AND(bloom_filter_excludes) FROM parquet_bloom_probe('${__TEST_DIR__}/bloom1.parquet', 'r', '112121212');
+----
+t
+
+statement ok
+COPY (
+    SELECT
+        [v, v + 2] AS list_value,
+        [[[v, v + 2]]] AS deep_list,
+        {
+            'level_1': {'level_2': {'value': v}}
+        } AS struct_value,
+        i::BIGINT AS payload
+    FROM (
+        SELECT i, ((i % 100) * 2)::INTEGER AS v
+        FROM range(20480) t(i)
+    ) data
+) TO '${__TEST_DIR__}/bloom_list.parquet' (
+    FORMAT PARQUET,
+    ROW_GROUP_SIZE 2048,
+    DICTIONARY_SIZE_LIMIT 1000,
+    WRITE_BLOOM_FILTER TRUE
+);
+
+statement ok
+COPY (
+    SELECT
+        printf('00000000-0000-0000-0000-%012d', (i % 100) * 2)::UUID AS u,
+        i::BIGINT AS payload
+    FROM range(20480) t(i)
+) TO '${__TEST_DIR__}/bloom_uuid.parquet' (
+    FORMAT PARQUET,
+    ROW_GROUP_SIZE 2048,
+    DICTIONARY_SIZE_LIMIT 1000,
+    WRITE_BLOOM_FILTER TRUE
+);
+
+# A projected list still uses its primitive leaf Bloom filter
+query
+SELECT count(*)
+FROM read_parquet('${__TEST_DIR__}/bloom_list.parquet')
+WHERE list_value[1] = 101;
+----
+0
+
+# Explicit list_extract follows the same leaf
+query
+SELECT count(*)
+FROM read_parquet('${__TEST_DIR__}/bloom_list.parquet')
+WHERE list_extract(list_value, 1) = 101;
+----
+0
+
+# IN filters over projected lists still use the primitive leaf Bloom filter
+query
+SELECT count(*)
+FROM read_parquet('${__TEST_DIR__}/bloom_list.parquet')
+WHERE list_value[1] IN (101, 103);
+----
+0
+
+# NULL candidates do not block Bloom pruning for the non-NULL candidates
+query
+SELECT count(*)
+FROM read_parquet('${__TEST_DIR__}/bloom_list.parquet')
+WHERE list_value[1] IN (101, NULL);
+----
+0
+
+# Deeply nested lists
+query
+SELECT count(*)
+FROM read_parquet('${__TEST_DIR__}/bloom_list.parquet')
+WHERE deep_list[1][1][1] = 101;
+----
+0
+
+# Deeply nested structs
+query
+SELECT count(*)
+FROM read_parquet('${__TEST_DIR__}/bloom_list.parquet')
+WHERE struct_value.level_1.level_2.value = 101;
+----
+0
+
+# IS NOT DISTINCT FROM with a non-NULL constant follows the same leaf
+query
+SELECT count(*)
+FROM read_parquet('${__TEST_DIR__}/bloom_list.parquet')
+WHERE struct_value.level_1.level_2.value IS NOT DISTINCT FROM 101;
+----
+0
+
+# IN filters over deeply nested structs follow the same leaf
+query
+SELECT count(*)
+FROM read_parquet('${__TEST_DIR__}/bloom_list.parquet')
+WHERE struct_value.level_1.level_2.value IN (101, 103);
+----
+0
+
+# A possible deep-list leaf match must retain its row groups
+query
+SELECT count(deep_list)
+FROM read_parquet('${__TEST_DIR__}/bloom_list.parquet')
+WHERE deep_list[1][1][1] = 100;
+----
+205
+
+# A match in a non-first list element must not be pruned
+query
+SELECT count(list_value)
+FROM read_parquet('${__TEST_DIR__}/bloom_list.parquet')
+WHERE list_value[2] = 102;
+----
+205
+
+# The UUID is absent from every row group but falls within every min/max range
+query
+SELECT BOOL_AND(bloom_filter_excludes)
+FROM parquet_bloom_probe(
+    '${__TEST_DIR__}/bloom_uuid.parquet',
+    'u',
+    '00000000-0000-0000-0000-000000000101'
+);
+----
+t
+
+query
+SELECT count(*)
+FROM read_parquet('${__TEST_DIR__}/bloom_uuid.parquet')
+WHERE u = '00000000-0000-0000-0000-000000000101'::UUID;
+----
+0
+
+statement ok
+CREATE MACRO assert_bloom_filter_hit(file, col, val) AS TABLE
+    SELECT COUNT(*) > 0 AND COUNT(*) < MAX(row_group_id+1) FROM parquet_bloom_probe(file, col, val) WHERE NOT bloom_filter_excludes;
+
+# this in-domain should only be in a subset of row groups since its ordered
+query
+FROM assert_bloom_filter_hit('${__TEST_DIR__}/bloom1.parquet', 'r', '200');
+----
+t
+
+# same dance but with probe not being a string
+query
+FROM assert_bloom_filter_hit('${__TEST_DIR__}/bloom1.parquet', 'r', 200);
+----
+t
+
+# non-existent file
+statement error No files found
+FROM assert_bloom_filter_hit('${__TEST_DIR__}/bloom10000.parquet', 'r', '200');
+
+# non-existent column
+statement error Column r2 not found
+FROM assert_bloom_filter_hit('${__TEST_DIR__}/bloom1.parquet', 'r2', '200');
+
+# NULL colname
+statement error Can't have NULL parameters
+FROM assert_bloom_filter_hit('${__TEST_DIR__}/bloom1.parquet', NULL, '200');
+
+# NULL probe
+statement error Can't have NULL parameters
+FROM assert_bloom_filter_hit('${__TEST_DIR__}/bloom1.parquet', 'r', NULL);
+
+statement error Failed to cast value
+FROM assert_bloom_filter_hit('${__TEST_DIR__}/bloom1.parquet', 'r', 'a');
+
+# more types
+
+query
+FROM assert_bloom_filter_hit('${__TEST_DIR__}/bloom1.parquet', 'r_int16', 200);
+----
+t
+
+query
+FROM assert_bloom_filter_hit('${__TEST_DIR__}/bloom1.parquet', 'r_int32', 200);
+----
+t
+
+query
+FROM assert_bloom_filter_hit('${__TEST_DIR__}/bloom1.parquet', 'r_float', 200);
+----
+t
+
+query
+FROM assert_bloom_filter_hit('${__TEST_DIR__}/bloom1.parquet', 'r_double', 200);
+----
+t
+
+query
+FROM assert_bloom_filter_hit('${__TEST_DIR__}/bloom1.parquet', 'r_string', 'string_200');
+----
+t
+
+query
+FROM assert_bloom_filter_hit('${__TEST_DIR__}/bloom1.parquet', 'r_blob', 'blob_200'::BLOB);
+----
+t
+
+# BLOB bloom filters must hash the raw bytes rather than the escaped display string
+statement ok
+COPY (SELECT from_hex('FF')::BLOB AS b FROM range(10))
+TO '${__TEST_DIR__}/bloom_blob.parquet' (FORMAT PARQUET, WRITE_BLOOM_FILTER TRUE, DICTIONARY_SIZE_LIMIT 1000);
+
+query
+SELECT bool_and(b = from_hex('FF')::BLOB) FROM '${__TEST_DIR__}/bloom_blob.parquet';
+----
+t
+
+query
+SELECT count(*) FROM '${__TEST_DIR__}/bloom_blob.parquet' WHERE b = from_hex('FF')::BLOB;
+----
+10
+
+query
+SELECT bloom_filter_excludes
+FROM parquet_bloom_probe('${__TEST_DIR__}/bloom_blob.parquet', 'b', from_hex('FF')::BLOB);
+----
+f
+
+query
+SELECT bloom_filter_excludes
+FROM parquet_bloom_probe('${__TEST_DIR__}/bloom_blob.parquet', 'b', from_hex('FE')::BLOB);
+----
+t
+
+# Temporal bloom filters use the encoded Parquet value, including the timestamp unit
+statement ok
+COPY (
+    SELECT
+        (DATE '2000-01-01' + (2 * (i % 2048))::INTEGER)::DATE AS dt,
+        (TIMESTAMP '2000-01-01' + (2 * (i % 2048)) * INTERVAL 1 SECOND)::TIMESTAMP_S AS ts_sec,
+        (TIMESTAMP '2000-01-01' + (2 * (i % 2048)) * INTERVAL 1 SECOND)::TIMESTAMP AS ts,
+        (TIMESTAMP '2000-01-01' + (2 * (i % 2048)) * INTERVAL 1 SECOND)::TIMESTAMP_MS AS ts_ms,
+        (TIMESTAMP '2000-01-01' + (2 * (i % 2048)) * INTERVAL 1 SECOND)::TIMESTAMP_NS AS ts_ns,
+        (TIMESTAMP '2000-01-01' + (2 * (i % 2048)) * INTERVAL 1 SECOND)::TIMESTAMPTZ AS ts_tz,
+        (TIMESTAMP '2000-01-01' +
+         (2 * (i % 2048)) * INTERVAL 1 SECOND)::TIMESTAMPTZ_NS AS ts_tz_ns,
+        (TIME '00:00:00' + (2 * (i % 2048)) * INTERVAL 1 SECOND)::TIME AS tm,
+        (TIME '00:00:00' + (2 * (i % 2048)) * INTERVAL 1 SECOND)::TIME_NS AS tm_ns,
+        (TIMETZ '12:00:00+02' + (2 * (i % 2048)) * INTERVAL 1 SECOND)::TIMETZ AS tm_tz
+    FROM range(8192) t(i)
+) TO '${__TEST_DIR__}/bloom_temporal.parquet' (
+    FORMAT PARQUET,
+    ROW_GROUP_SIZE 2048,
+    DICTIONARY_SIZE_LIMIT 4096,
+    BLOOM_FILTER_FALSE_POSITIVE_RATIO 0.0001
+);
+
+query
+SELECT column_id, bool_and(bloom_filter_offset IS NOT NULL), bool_and(bloom_filter_length IS NOT NULL)
+FROM parquet_metadata('${__TEST_DIR__}/bloom_temporal.parquet')
+GROUP BY column_id
+ORDER BY column_id;
+----
+0	t	t
+1	t	t
+2	t	t
+3	t	t
+4	t	t
+5	t	t
+6	t	t
+7	t	t
+8	t	t
+9	t	t
+
+# Verify the DuckDB logical types and physical Parquet timestamp units under test
+query
+SELECT name, type,
+       coalesce(contains(logical_type, 'MILLIS=MilliSeconds()'), false),
+       coalesce(contains(logical_type, 'MICROS=MicroSeconds()'), false),
+       coalesce(contains(logical_type, 'NANOS=NanoSeconds()'), false),
+       duckdb_type
+FROM parquet_schema('${__TEST_DIR__}/bloom_temporal.parquet')
+WHERE type IS NOT NULL
+ORDER BY name;
+----
+dt	INT32	f	f	f	DATE
+tm	INT64	f	t	f	TIME
+tm_ns	INT64	f	f	t	TIME_NS
+tm_tz	INT64	f	t	f	TIME WITH TIME ZONE
+ts	INT64	f	t	f	TIMESTAMP
+ts_ms	INT64	t	f	f	TIMESTAMP
+ts_ns	INT64	f	f	t	TIMESTAMP_NS
+ts_sec	INT64	f	t	f	TIMESTAMP
+ts_tz	INT64	f	t	f	TIMESTAMP WITH TIME ZONE
+ts_tz_ns	INT64	f	f	t	TIMESTAMPTZ_NS
+
+query
+SELECT bool_and(bloom_filter_excludes)
+FROM parquet_bloom_probe('${__TEST_DIR__}/bloom_temporal.parquet', 'dt', DATE '2000-01-01' + 1001);
+----
+t
+
+query
+SELECT bool_and(bloom_filter_excludes)
+FROM parquet_bloom_probe('${__TEST_DIR__}/bloom_temporal.parquet', 'ts_sec',
+                         TIMESTAMP '2000-01-01' + INTERVAL 1001 SECOND);
+----
+t
+
+query
+SELECT bool_and(bloom_filter_excludes)
+FROM parquet_bloom_probe('${__TEST_DIR__}/bloom_temporal.parquet', 'ts',
+                         TIMESTAMP '2000-01-01' + INTERVAL 1001 SECOND);
+----
+t
+
+query
+SELECT bool_and(bloom_filter_excludes)
+FROM parquet_bloom_probe('${__TEST_DIR__}/bloom_temporal.parquet', 'ts_ms',
+                         TIMESTAMP '2000-01-01' + INTERVAL 1001 SECOND);
+----
+t
+
+query
+SELECT bool_and(bloom_filter_excludes)
+FROM parquet_bloom_probe('${__TEST_DIR__}/bloom_temporal.parquet', 'ts_ns',
+                         TIMESTAMP_NS '2000-01-01' + INTERVAL 1001 SECOND);
+----
+t
+
+query
+SELECT bool_and(bloom_filter_excludes)
+FROM parquet_bloom_probe('${__TEST_DIR__}/bloom_temporal.parquet', 'ts_tz',
+                         (TIMESTAMP '2000-01-01' + INTERVAL 1001 SECOND)::TIMESTAMPTZ);
+----
+t
+
+query
+SELECT bool_and(bloom_filter_excludes)
+FROM parquet_bloom_probe('${__TEST_DIR__}/bloom_temporal.parquet', 'ts_tz_ns',
+                         TIMESTAMPTZ_NS '2000-01-01 00:16:41+00');
+----
+t
+
+query
+SELECT bool_and(bloom_filter_excludes)
+FROM parquet_bloom_probe('${__TEST_DIR__}/bloom_temporal.parquet', 'tm', TIME '00:16:41');
+----
+t
+
+query
+SELECT bool_and(bloom_filter_excludes)
+FROM parquet_bloom_probe('${__TEST_DIR__}/bloom_temporal.parquet', 'tm_ns', TIME_NS '00:16:41');
+----
+t
+
+# Parquet normalizes TIME WITH TIME ZONE to UTC before hashing
+query
+SELECT bool_or(bloom_filter_excludes)
+FROM parquet_bloom_probe('${__TEST_DIR__}/bloom_temporal.parquet', 'tm_tz', TIMETZ '12:00:00+02');
+----
+f
+
+query
+SELECT bool_and(bloom_filter_excludes)
+FROM parquet_bloom_probe('${__TEST_DIR__}/bloom_temporal.parquet', 'tm_tz', TIMETZ '12:16:41+02');
+----
+t
+
+# Infinite timestamp sentinels are preserved in Parquet regardless of the timestamp unit
+statement ok
+COPY (
+	SELECT CASE
+		WHEN i = 0 THEN 'infinity'::TIMESTAMP_MS
+		WHEN i = 1 THEN '-infinity'::TIMESTAMP_MS
+		ELSE (TIMESTAMP '2000-01-01' + i * INTERVAL 1 MILLISECOND)::TIMESTAMP_MS
+	END AS ts
+	FROM range(2048) range_table(i)
+)
+TO '${__TEST_DIR__}/timestamp_ms_infinity_bloom.parquet' (
+	FORMAT parquet,
+	ROW_GROUP_SIZE 2048,
+	DICTIONARY_SIZE_LIMIT 4096,
+	BLOOM_FILTER_FALSE_POSITIVE_RATIO 0.0001
+)
+
+query
+SELECT count(*)
+FROM read_parquet('${__TEST_DIR__}/timestamp_ms_infinity_bloom.parquet')
+WHERE ts = 'infinity'::TIMESTAMP
+----
+1
+
+query
+SELECT count(*)
+FROM read_parquet('${__TEST_DIR__}/timestamp_ms_infinity_bloom.parquet')
+WHERE ts = '-infinity'::TIMESTAMP
+----
+1
+
+# Computed expressions do not operate in the raw column's bloom filter domain
+query
+SELECT count(*) FROM '${__TEST_DIR__}/bloom_blob.parquet' WHERE to_hex(b) = 'FF';
+----
+10
+
+query
+SELECT count(*)
+FROM '${__TEST_DIR__}/bloom_blob.parquet' lhs
+JOIN '${__TEST_DIR__}/bloom_blob.parquet' rhs ON lhs.b = rhs.b;
+----
+100
+
+# some tests for dictionary_size_limit
+
+# no bloom filter, dict limit too low
+statement ok
+copy (select (r1.range*10)::BIGINT r,
+from range(100) r1, range(100) order by r) to '${__TEST_DIR__}/bloom2.parquet' (format parquet, ROW_GROUP_SIZE 10000, dictionary_size_limit 10);
+
+query
+select row_group_id, bloom_filter_offset IS NOT NULL, bloom_filter_length IS NOT NULL from parquet_metadata('${__TEST_DIR__}/bloom2.parquet') order by row_group_id;
+----
+0	f	f
+
+# no bloom filter - disabled explicitly
+statement ok
+copy (select (r1.range*10)::BIGINT r,
+from range(100) r1, range(100) order by r) to '${__TEST_DIR__}/disable_bloom_filter.parquet' (format parquet, ROW_GROUP_SIZE 10000, write_bloom_filter false);
+
+query
+select row_group_id, bloom_filter_offset IS NOT NULL, bloom_filter_length IS NOT NULL from parquet_metadata('${__TEST_DIR__}/disable_bloom_filter.parquet') order by row_group_id;
+----
+0	f	f
+
+# still no bloom filter, limit off-by-one
+statement ok
+copy (select (r1.range*10)::BIGINT r,
+from range(100) r1, range(100) order by r) to '${__TEST_DIR__}/bloom3.parquet' (format parquet, ROW_GROUP_SIZE 10000, dictionary_size_limit 99);
+
+query
+select row_group_id, bloom_filter_offset  IS NOT NULL, bloom_filter_length  IS NOT NULL  from parquet_metadata('${__TEST_DIR__}/bloom3.parquet') order by row_group_id;
+----
+0	f	f
+
+# should have a filter here!
+statement ok
+copy (select (r1.range*10)::BIGINT r,
+from range(100) r1, range(100) order by r) to '${__TEST_DIR__}/bloom4.parquet' (format parquet, ROW_GROUP_SIZE 10000, dictionary_size_limit 100);
+
+query
+select row_group_id, bloom_filter_offset IS NOT NULL, bloom_filter_length  IS NOT NULL  from parquet_metadata('${__TEST_DIR__}/bloom4.parquet') order by row_group_id;
+----
+0	t	t
+
+# should have a filter here, too
+statement ok
+copy (select (r1.range*10)::BIGINT r,
+from range(100) r1, range(100) order by r) to '${__TEST_DIR__}/bloom5.parquet' (format parquet, ROW_GROUP_SIZE 10000, dictionary_size_limit 1000);
+
+query
+select row_group_id, bloom_filter_offset IS NOT NULL, bloom_filter_length  IS NOT NULL  from parquet_metadata('${__TEST_DIR__}/bloom5.parquet') order by row_group_id;
+----
+0	t	t
+
+# lets mess with the false positive ratio and measue bf size
+
+# the default 0.01
+statement ok
+copy (select (r1.range*10)::BIGINT r,
+from range(100) r1, range(100) order by r) to '${__TEST_DIR__}/bloom6.parquet' (format parquet, ROW_GROUP_SIZE 10000, dictionary_size_limit 1000, bloom_filter_false_positive_ratio 0.01);
+
+query
+select row_group_id, bloom_filter_length from parquet_metadata('${__TEST_DIR__}/bloom6.parquet') order by row_group_id;
+----
+0	144
+
+# higher prob: 0.5 should lead to a smaller filter
+statement ok
+copy (select (r1.range*10)::BIGINT r,
+from range(100) r1, range(100) order by r) to '${__TEST_DIR__}/bloom7.parquet' (format parquet, ROW_GROUP_SIZE 10000, dictionary_size_limit 1000, bloom_filter_false_positive_ratio 0.5);
+
+query
+select row_group_id, bloom_filter_length from parquet_metadata('${__TEST_DIR__}/bloom7.parquet') order by row_group_id;
+----
+0	80
+
+# lower prob: 0.001 should lead to a bigger filter
+statement ok
+copy (select (r1.range*10)::BIGINT r,
+from range(100) r1, range(100) order by r) to '${__TEST_DIR__}/bloom8.parquet' (format parquet, ROW_GROUP_SIZE 10000, dictionary_size_limit 1000, bloom_filter_false_positive_ratio 0.001);
+
+query
+select row_group_id, bloom_filter_length from parquet_metadata('${__TEST_DIR__}/bloom8.parquet') order by row_group_id;
+----
+0	272
+
+# even lower prob: 0.0001 should lead to an even bigger filter
+statement ok
+copy (select (r1.range*10)::BIGINT r,
+from range(100) r1, range(100) order by r) to '${__TEST_DIR__}/bloom8.parquet' (format parquet, ROW_GROUP_SIZE 10000, dictionary_size_limit 1000, bloom_filter_false_positive_ratio 0.0001);
+
+query
+select row_group_id, bloom_filter_length from parquet_metadata('${__TEST_DIR__}/bloom8.parquet') order by row_group_id;
+----
+0	528
+
+# some error cases for the new parameters
+
+statement error dictionary_size_limit must be greater than 0
+copy (select (r1.range*10)::BIGINT r,
+from range(100) r1, range(100) order by r) to '${__TEST_DIR__}/bloom8.parquet' (format parquet, ROW_GROUP_SIZE 10000, dictionary_size_limit -1, bloom_filter_false_positive_ratio 0.0001);
+
+statement error bloom_filter_false_positive_ratio must be greater than 0
+copy (select (r1.range*10)::BIGINT r,
+from range(100) r1, range(100) order by r) to '${__TEST_DIR__}/bloom8.parquet' (format parquet, ROW_GROUP_SIZE 10000, dictionary_size_limit 1000, bloom_filter_false_positive_ratio 0);
+
+# some tests for string_dictionary_page_size_limit
+
+# no bloom filter, limit too low
+statement ok
+copy (select (r1.range*10)::VARCHAR r,
+from range(100) r1, range(100) order by r) to '${__TEST_DIR__}/bloom9.parquet' (format parquet, ROW_GROUP_SIZE 10000, string_dictionary_page_size_limit 10);
+
+query
+select row_group_id, bloom_filter_offset IS NOT NULL, bloom_filter_length IS NOT NULL from parquet_metadata('${__TEST_DIR__}/bloom9.parquet') order by row_group_id;
+----
+0	f	f
+
+# big enough
+statement ok
+copy (select (r1.range*10)::VARCHAR r,
+from range(100) r1, range(100) order by r) to '${__TEST_DIR__}/bloom9.parquet' (format parquet, ROW_GROUP_SIZE 10000, string_dictionary_page_size_limit 100000);
+
+query
+select row_group_id, bloom_filter_offset IS NOT NULL, bloom_filter_length IS NOT NULL from parquet_metadata('${__TEST_DIR__}/bloom9.parquet') order by row_group_id;
+----
+0	t	t
+
+# test some repeated large strings (with default parquet_version v1)
+# this should give PLAIN_DICTIONARY dictionary
+statement ok
+copy (select repeat('abc', 500_000) || (range % 10) s from range(100)) to '${__TEST_DIR__}/my.parquet';
+
+query
+select encodings from parquet_metadata('${__TEST_DIR__}/my.parquet');
+----
+PLAIN_DICTIONARY
+
+# test some repeated large strings with parquet_version v2
+# this should give RLE_DICTIONARY dictionary
+statement ok
+copy (select repeat('abc', 500_000) || (range % 10) s from range(100)) to '${__TEST_DIR__}/my.parquet' (parquet_version v2);
+
+query
+select encodings from parquet_metadata('${__TEST_DIR__}/my.parquet');
+----
+RLE_DICTIONARY
+
+# this cannot do any dictionaries because the strings exceed the limit
+statement ok
+copy (select repeat('abc', 500_000) || (range % 10) s from range(100)) to '${__TEST_DIR__}/my.parquet' (STRING_DICTIONARY_PAGE_SIZE_LIMIT 4_000_000);
+
+query
+select encodings in ('PLAIN_DICTIONARY', 'RLE_DICTIONARY') from parquet_metadata('${__TEST_DIR__}/my.parquet');
+----
+f
+
+statement ok
+COPY (
+	SELECT CASE
+		WHEN i < 2048 THEN (-1.0::DOUBLE / 'Infinity'::DOUBLE)
+		WHEN i % 2 = 0 THEN -1.0::DOUBLE
+		ELSE 1.0::DOUBLE
+	END AS x
+	FROM range(4096) t(i)
+	ORDER BY i
+) TO '${__TEST_DIR__}/bloom_ndf_signed_zero.parquet' (
+	FORMAT PARQUET,
+	ROW_GROUP_SIZE 2048,
+	WRITE_BLOOM_FILTER TRUE,
+	DICTIONARY_SIZE_LIMIT 1000
+);
+
+# the rows are read, not counted: a count of the signed zeros would come from the statistics of their row group, which
+# the Bloom filter then is not asked about
+query
+SELECT count(*)
+FROM read_parquet('${__TEST_DIR__}/bloom_ndf_signed_zero.parquet')
+WHERE x IS NOT DISTINCT FROM 0.0;
+----
+2048
+
+query
+SELECT count(*)
+FROM read_parquet('${__TEST_DIR__}/bloom_ndf_signed_zero.parquet')
+WHERE x IS NOT DISTINCT FROM -0.0;
+----
+2048
+
+statement ok
+COPY (
+	SELECT CASE
+		WHEN i < 2048 THEN '-NaN'::DOUBLE
+		WHEN i % 2 = 0 THEN -1.0::DOUBLE
+		ELSE 1.0::DOUBLE
+	END AS x
+	FROM range(4096) t(i)
+	ORDER BY i
+) TO '${__TEST_DIR__}/bloom_nan.parquet' (
+	FORMAT PARQUET,
+	ROW_GROUP_SIZE 2048,
+	WRITE_BLOOM_FILTER TRUE,
+	DICTIONARY_SIZE_LIMIT 1000
+);
+
+query
+SELECT count(*)
+FROM read_parquet('${__TEST_DIR__}/bloom_nan.parquet')
+WHERE x = 'NaN'::DOUBLE;
+----
+2048
+
+query
+SELECT count(*)
+FROM read_parquet('${__TEST_DIR__}/bloom_nan.parquet')
+WHERE x IS NOT DISTINCT FROM 'NaN'::DOUBLE;
+----
+2048
+
+# Division by one and the lossless INTEGER-to-DOUBLE cast must expose the Bloom probe.
+query
+SELECT sum(payload) FROM read_parquet('${__TEST_DIR__}/bloom_in.parquet') WHERE r / 1 = 101;
+----
+NULL
+
+query
+SELECT count(*) FROM read_parquet('${__TEST_DIR__}/bloom_in.parquet') WHERE r / 1 = 100;
+----
+205

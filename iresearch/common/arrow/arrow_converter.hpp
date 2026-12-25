@@ -1,0 +1,43 @@
+//===----------------------------------------------------------------------===//
+//                         DuckDB
+//
+// duckdb/common/arrow/arrow_converter.hpp
+//
+//
+//===----------------------------------------------------------------------===//
+
+#pragma once
+
+#include "iresearch/common/types/data_chunk.hpp"
+#include "iresearch/common/arrow/arrow.hpp"
+#include "iresearch/main/client_properties.hpp"
+#include <list>
+
+namespace duckdb {
+class ArrowTypeExtensionData;
+struct DBConfig;
+struct ArrowConverter {
+	DUCKDB_API static void ToArrowSchema(ArrowSchema *out_schema, const std::vector<LogicalType> &types,
+	                                     const std::vector<std::string> &names, ClientProperties &options);
+};
+
+//===--------------------------------------------------------------------===//
+// Arrow Schema
+//===--------------------------------------------------------------------===//
+struct DuckDBArrowSchemaHolder {
+	// unused in children
+	std::vector<ArrowSchema> children;
+	// unused in children
+	std::vector<ArrowSchema *> children_ptrs;
+	//! used for nested structures
+	std::list<std::vector<ArrowSchema>> nested_children;
+	std::list<std::vector<ArrowSchema *>> nested_children_ptr;
+	//! This holds strings created to represent decimal types
+	std::vector<std::unique_ptr<char[]>> owned_type_names;
+	std::vector<std::unique_ptr<char[]>> owned_column_names;
+	//! This holds any values created for metadata info
+	std::vector<std::unique_ptr<char[]>> metadata_info;
+	std::vector<std::unique_ptr<char[]>> extension_format;
+};
+
+} // namespace duckdb

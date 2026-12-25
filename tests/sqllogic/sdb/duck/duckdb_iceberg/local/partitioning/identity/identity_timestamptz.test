@@ -1,0 +1,30 @@
+control substitution on
+
+# Relocated paths need the table directory as their base. Pin the original metadata file by version.
+
+statement ok
+SET Calendar='gregorian';
+
+statement ok
+SET TimeZone='Europe/Amsterdam';
+
+query
+SELECT snapshot_id FROM iceberg_snapshots('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/partition_timestamptz/default.db/partition_timestamptz/metadata/00001-ffeadb58-2a9e-46ba-8b4f-f363f05de68c.metadata.json');
+----
+snapshot_id
+1930660809162697972
+
+query rowsort
+select * from ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/partition_timestamptz/default.db/partition_timestamptz',
+    version = '00001-ffeadb58-2a9e-46ba-8b4f-f363f05de68c', allow_moved_paths = true);
+----
+partition_col	user_id	event_type
+2023-05-15 16:30:45+02	12345	click
+2023-08-22 11:15:20+02	67890	purchase
+
+query
+select user_id from ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/partition_timestamptz/default.db/partition_timestamptz',
+    version = '00001-ffeadb58-2a9e-46ba-8b4f-f363f05de68c', allow_moved_paths = true) WHERE partition_col = '2023-05-15T16:30:45+02';
+----
+user_id
+12345

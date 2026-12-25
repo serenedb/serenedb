@@ -3,35 +3,25 @@ SET profiling_renderer_settings = {'deterministic': true};
 
 
 query
-EXPLAIN SELECT x FROM generate_series(1, 10000) AS t1(x);
+EXPLAIN (FORMAT compact) SELECT x FROM generate_series(1, 10000) AS t1(x);
 ----
 QUERY PLAN
-╭─ GENERATE_SERIES ─────────╮
-│ Function: GENERATE_SERIES │
-│ ~10,000 rows              │
-╰───────────────────────────╯
+GENERATE_SERIES (est=10000) Function: GENERATE_SERIES
 
 
 query
-EXPLAIN ANALYZE SELECT x FROM generate_series(1, 10000) AS t1(x);
+EXPLAIN (ANALYZE, FORMAT compact) SELECT x FROM generate_series(1, 10000) AS t1(x);
 ----
 QUERY PLAN
-╭─ Summary ───────────╮
-│ Total Time: 0.0000s │
-╰─────────────────────╯
-╭─ TABLE_SCAN ──────────────╮
-│ Function: GENERATE_SERIES │
-│ 10,000 rows           0µs │
-╰───────────────────────────╯
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    TABLE_SCAN (est=10000, rows=10000, time=0.000000s) Function: GENERATE_SERIES
 
 
 query
-EXPLAIN SELECT 1;
+EXPLAIN (FORMAT compact) SELECT 1;
 ----
 QUERY PLAN
-╭─ PROJECTION ───╮
-│ Projections: 1 │
-│ ~1 row         │
-╰────────┬───────╯
-╭─ DUMMY_SCAN ───╮
-╰────────────────╯
+PROJECTION (est=1) Projections: 1
+  DUMMY_SCAN

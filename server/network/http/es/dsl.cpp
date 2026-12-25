@@ -31,6 +31,7 @@
 
 #include "network/http/common.h"
 #include "network/http/es/common.h"
+#include "server/utils/simdjson_sink.h"
 
 namespace sdb::network::http::es {
 namespace {
@@ -379,6 +380,7 @@ Clause TranslateBool(JsonValue value, const FieldTypes& fields) {
 
   Clause out;
   std::vector<std::string> parts;
+  parts.reserve(must.size() + must_not.size() + (should.empty() ? 0 : 1));
   for (auto& clause : must) {
     out.uses_match |= clause.uses_match;
     parts.push_back(absl::StrCat("(", clause.sql, ")"));
@@ -393,6 +395,7 @@ Clause TranslateBool(JsonValue value, const FieldTypes& fields) {
     bool any_match = false;
     bool any_filter = false;
     std::vector<std::string> options;
+    options.reserve(should.size());
     for (auto& clause : should) {
       (clause.uses_match ? any_match : any_filter) = true;
       out.uses_match |= clause.uses_match;
@@ -598,14 +601,12 @@ template<typename F>
 bool ParseBody(std::string_view body, HttpResponseWriter& writer, F&& fill) {
   try {
     if (!body.empty()) {
-      simdjson::padded_string padded{body};
-      simdjson::ondemand::parser parser;
-      simdjson::ondemand::document doc;
-      if (parser.iterate(padded).get(doc) != simdjson::SUCCESS) {
+      utils::JsonParser json;
+      if (json.Parse(body) != simdjson::SUCCESS) {
         Fail("request body must be JSON", "parsing_exception");
       }
       JsonObject object;
-      if (doc.get_object().get(object) != simdjson::SUCCESS) {
+      if (json.Document().get_object().get(object) != simdjson::SUCCESS) {
         Fail("request body must be a JSON object", "parsing_exception");
       }
       fill(object);
@@ -620,18 +621,48 @@ bool ParseBody(std::string_view body, HttpResponseWriter& writer, F&& fill) {
   }
 }
 
+bool ParseQueryBody(std::string_view body, const FieldTypes& fields,
+                    SearchRequest& out, HttpResponseWriter& writer,
+                    bool required) {
+  bool given = false;
+  const bool ok = ParseBody(body, writer, [&](JsonObject& object) {
+    for (auto entry : object) {
+      const auto key = Key(entry);
+      if (key != "query") {
+        Fail(absl::StrCat("request does not support [", key, "]"),
+             "parsing_exception");
+      }
+      auto clause = TranslateQuery(Value(entry), fields);
+      out.where = std::move(clause.sql);
+      out.uses_match = clause.uses_match;
+      given = true;
+    }
+  });
+  if (!ok) {
+    return false;
+  }
+  if (required && !given) {
+    WriteError(writer, HttpStatus::BadRequest,
+               "action_request_validation_exception",
+               "Validation Failed: 1: query is missing;");
+    return false;
+  }
+  if (out.where == "TRUE") {
+    out.where.clear();
+  }
+  return true;
+}
+
 }  // namespace
 
 bool ParseFieldTypes(std::string_view mappings_json, FieldTypes& out) {
   try {
-    simdjson::padded_string padded{mappings_json};
-    simdjson::ondemand::parser parser;
-    simdjson::ondemand::document doc;
-    if (parser.iterate(padded).get(doc) != simdjson::SUCCESS) {
+    utils::JsonParser json;
+    if (json.Parse(mappings_json) != simdjson::SUCCESS) {
       return false;
     }
     simdjson::ondemand::object root;
-    if (doc.get_object().get(root) != simdjson::SUCCESS) {
+    if (json.Document().get_object().get(root) != simdjson::SUCCESS) {
       return false;
     }
     for (auto section : root) {
@@ -690,12 +721,10 @@ bool ParseSearchBody(std::string_view body, const FieldTypes& fields,
           Fail("malformed query");
         }
         out.query_raw = raw;
-        simdjson::padded_string padded{out.query_raw};
-        simdjson::ondemand::parser parser;
-        simdjson::ondemand::document doc;
+        utils::JsonParser json;
         JsonValue query;
-        if (parser.iterate(padded).get(doc) != simdjson::SUCCESS ||
-            doc.get_value().get(query) != simdjson::SUCCESS) {
+        if (json.Parse(out.query_raw) != simdjson::SUCCESS ||
+            json.Document().get_value().get(query) != simdjson::SUCCESS) {
           Fail("malformed query");
         }
         auto clause = TranslateQuery(query, fields);
@@ -719,6 +748,12 @@ bool ParseSearchBody(std::string_view body, const FieldTypes& fields,
         out.include_source = include;
       } else if (key == "track_total_hits") {
         // Totals are exact; the tracking hint has nothing to change.
+      } else if (key == "explain") {
+        bool explain = false;
+        if (Value(entry).get_bool().get(explain) != simdjson::SUCCESS) {
+          Fail("[explain] must be a boolean");
+        }
+        out.explain = explain;
       } else {
         Fail(
           absl::StrCat("request parameter [", key, "] is not supported yet"));
@@ -753,12 +788,10 @@ bool TranslateStoredQuery(std::string_view query_json, const FieldTypes& fields,
     return true;
   }
   try {
-    simdjson::padded_string padded{query_json};
-    simdjson::ondemand::parser parser;
-    simdjson::ondemand::document doc;
+    utils::JsonParser json;
     JsonValue query;
-    if (parser.iterate(padded).get(doc) != simdjson::SUCCESS ||
-        doc.get_value().get(query) != simdjson::SUCCESS) {
+    if (json.Parse(query_json) != simdjson::SUCCESS ||
+        json.Document().get_value().get(query) != simdjson::SUCCESS) {
       Fail("malformed scroll id", "search_context_missing_exception");
     }
     auto clause = TranslateQuery(query, fields);
@@ -778,22 +811,12 @@ bool TranslateStoredQuery(std::string_view query_json, const FieldTypes& fields,
 
 bool ParseCountBody(std::string_view body, const FieldTypes& fields,
                     SearchRequest& out, HttpResponseWriter& writer) {
-  const bool ok = ParseBody(body, writer, [&](JsonObject& object) {
-    for (auto entry : object) {
-      const auto key = Key(entry);
-      if (key != "query") {
-        Fail(absl::StrCat("request does not support [", key, "]"),
-             "parsing_exception");
-      }
-      auto clause = TranslateQuery(Value(entry), fields);
-      out.where = std::move(clause.sql);
-      out.uses_match = clause.uses_match;
-    }
-  });
-  if (ok && out.where == "TRUE") {
-    out.where.clear();
-  }
-  return ok;
+  return ParseQueryBody(body, fields, out, writer, false);
+}
+
+bool ParseExplainBody(std::string_view body, const FieldTypes& fields,
+                      SearchRequest& out, HttpResponseWriter& writer) {
+  return ParseQueryBody(body, fields, out, writer, true);
 }
 
 }  // namespace sdb::network::http::es

@@ -1,0 +1,38 @@
+control substitution on
+
+statement ok
+DROP SERVER IF EXISTS gaos_srv;
+
+
+statement ok
+DROP ROLE IF EXISTS gaos_r;
+
+
+statement ok
+CREATE ROLE gaos_r;
+
+
+statement ok
+CREATE SERVER gaos_srv FOREIGN DATA WRAPPER postgres_fdw
+  OPTIONS (host '${PGHOST}', port '${PGPORT}', database 'postgres', user '${PGUSER}');
+
+
+statement ok
+GRANT USAGE ON FOREIGN SERVER gaos_srv TO gaos_r;
+
+
+query
+SELECT array_to_string(pg_get_acl('pg_foreign_server'::regclass, oid, 0), ',') AS acl,
+       pg_get_acl('pg_foreign_server'::regclass, oid, 0) IS NOT DISTINCT FROM srvacl AS same
+FROM pg_foreign_server WHERE srvname = 'gaos_srv';
+----
+acl	same
+postgres=U/postgres,gaos_r=U/postgres	t
+
+
+statement ok
+DROP SERVER gaos_srv;
+
+
+statement ok
+DROP ROLE gaos_r;

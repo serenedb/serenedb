@@ -177,6 +177,33 @@ statement ok
 DROP TEXT SEARCH DICTIONARY mh_words;
 
 
+# --- An indexed expression may tokenize with a tokenizer value, also for rows
+# written after the index ---
+
+statement ok
+CREATE INDEX mh_value_idx ON mh_docs USING inverted(id, (minhash(ts_lexize(split_text(case := 'lower'), body), 16)));
+
+statement ok
+INSERT INTO mh_docs VALUES (6, 'Quick Brown owl');
+
+query
+SELECT id FROM mh_value_idx
+WHERE minhash(ts_lexize(split_text(case := 'lower'), body), 16)
+      @@ ts_any(ts_tokenize(minhash(ts_lexize(split_text(case := 'lower'), 'Quick Brown'), 16), 'keyword'), 2)
+ORDER BY id;
+----
+id
+1
+2
+6
+
+statement ok
+DELETE FROM mh_docs WHERE id = 6;
+
+statement ok
+DROP INDEX mh_value_idx;
+
+
 # --- The index follows inserts and deletes ---
 
 statement ok

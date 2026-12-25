@@ -1,0 +1,13 @@
+statement ok
+CREATE MACRO mda_add(a, b := 5) AS (SELECT a + b)
+
+
+statement ok
+CREATE MACRO mda_scale(a := 2) AS (SELECT a * 10)
+
+
+query
+SELECT mda_add(1) AS d, mda_add(1, b := 2) AS e, mda_scale() AS s;
+----
+d	e	s
+6	3	20

@@ -20,10 +20,10 @@
 
 #pragma once
 
-#include <duckdb/common/error_data.hpp>
-#include <duckdb/main/connection.hpp>
-#include <duckdb/main/prepared_statement.hpp>
 #include <exception>
+#include <iresearch/common/error_data.hpp>
+#include <iresearch/main/connection.hpp>
+#include <iresearch/main/prepared_statement.hpp>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -40,12 +40,13 @@ struct CachedStatement {
 
 inline CachedStatement PrepareCached(RequestContext& ctx, PreparedSlotId slot,
                                      std::string_view sql) {
-  auto& cache = ctx.PreparedSlot(slot);
-  if (auto* statement = cache.Find(sql)) {
-    return {.statement = statement};
-  }
   try {
-    auto statement = ctx.Connection().Prepare(sql);
+    auto& connection = ctx.Connection();
+    auto& cache = ctx.PreparedSlot(slot);
+    if (auto* statement = cache.Find(sql)) {
+      return {.statement = statement};
+    }
+    auto statement = connection.Prepare(sql);
     if (statement->HasError()) {
       return {.error = statement->GetErrorObject()};
     }

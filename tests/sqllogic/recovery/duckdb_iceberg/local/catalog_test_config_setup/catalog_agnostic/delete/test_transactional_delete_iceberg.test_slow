@@ -1,0 +1,166 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+statement ok
+CALL enable_logging(level='warning');
+
+statement ok
+SET warnings_as_errors = True;
+
+statement ok
+set iceberg_use_metadata_log = true;
+
+statement ok
+set enable_logging=true
+
+statement ok
+set logging_level='debug'
+
+# Perform an INSERT and COMMIT it so table has a snapshot id other transactions can find
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.multi_transaction_insert;
+
+# 'snapshot' isolation opts this table into re-applying a DELETE over concurrent appends;
+# the Iceberg default ('serializable') aborts such a commit instead.
+statement ok
+create table my_datalake.default_${__DATABASE__}.multi_transaction_insert (
+	a int,
+	b int
+) WITH ('write.delete.isolation-level' = 'snapshot');
+
+# Insert base values
+statement ok
+insert into my_datalake.default_${__DATABASE__}.multi_transaction_insert VALUES
+	(0, 0),
+	(1, 0),
+	(2, 0),
+	(3, 0),
+;
+
+connection con1
+statement ok
+begin
+
+connection con2
+statement ok
+begin
+
+# Insert 2,2
+connection con2
+statement ok
+insert into my_datalake.default_${__DATABASE__}.multi_transaction_insert VALUES
+	(2, 2);
+
+connection con2
+statement ok
+commit
+
+# con1 doesn't see 2,2 yet
+connection con1
+query
+select * from my_datalake.default_${__DATABASE__}.multi_transaction_insert order by all;
+----
+0	0
+1	0
+2	0
+3	0
+
+# The delete is evaluated against con1's transaction snapshot, where no rows match.
+# The newer catalog head must not cause an eager client-side write-write conflict.
+connection con1
+statement ok
+DELETE FROM my_datalake.default_${__DATABASE__}.multi_transaction_insert WHERE b = 2;
+
+connection con1
+statement ok
+commit;
+
+# con1's DELETE was a no-op; con2's committed row remains.
+query
+select * from my_datalake.default_${__DATABASE__}.multi_transaction_insert order by all
+----
+0	0
+1	0
+2	0
+2	2
+3	0
+
+# Now perform a delete that would match both for the "unseen" data, added by con2, and existing data, that con1 *can* see
+
+connection con1
+statement ok
+begin
+
+connection con2
+statement ok
+begin
+
+connection con2
+statement ok
+insert into my_datalake.default_${__DATABASE__}.multi_transaction_insert VALUES
+	(4, 1),
+	(3, 3);
+
+connection con2
+statement ok
+commit
+
+# con1 doesn't see the new data yet
+connection con1
+query
+select * from my_datalake.default_${__DATABASE__}.multi_transaction_insert order by all;
+----
+0	0
+1	0
+2	0
+2	2
+3	0
+
+# The delete is evaluated against con1's transaction snapshot, where only 1 row matches.
+# The newer catalog head must not cause an eager client-side write-write conflict.
+# But the delete shouldn't hit the "unseen" data
+connection con1
+statement ok
+DELETE FROM my_datalake.default_${__DATABASE__}.multi_transaction_insert WHERE a = 3;
+
+# con1 doesn't see the new data yet
+connection con1
+query
+select * from my_datalake.default_${__DATABASE__}.multi_transaction_insert order by all;
+----
+0	0
+1	0
+2	0
+2	2
+
+# con2's concurrent commit was an append that did not touch the data con1's
+# delete targets, so con1's commit is retried against the refreshed tip and
+# succeeds (previously the snapshot change failed the commit outright).
+connection con1
+statement ok
+commit;
+
+# con1's DELETE removed the (3,0) row it saw. con2's appended rows remain,
+# including its own (3,3): a concurrently-appended matching row is not removed
+# under 'snapshot' isolation; the delete only applies to the data it scanned.
+# (Under 'serializable' the commit would abort instead — see test_serializable_delete.test.)
+query
+select * from my_datalake.default_${__DATABASE__}.multi_transaction_insert order by all
+----
+0	0
+1	0
+2	0
+2	2
+3	3
+4	1

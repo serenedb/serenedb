@@ -1,0 +1,60 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+statement ok
+set iceberg_use_metadata_log = true;
+
+statement ok
+CALL enable_logging(level='warning');
+
+statement ok
+CREATE SCHEMA IF NOT EXISTS my_datalake.default_${__DATABASE__};
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.my_table;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.my_table (a int NOT NULL);
+
+connection con1
+statement ok
+BEGIN;
+
+connection con2
+statement ok
+BEGIN;
+
+connection con1
+statement ok
+ALTER TABLE my_datalake.default_${__DATABASE__}.my_table ALTER COLUMN a DROP NOT NULL;
+
+# con2 continues to use the NOT NULL constraint from its transaction-start schema
+connection con1
+statement ok
+COMMIT;
+
+query
+SELECT log_level, message FROM sdb_logs
+----
+
+connection con2
+statement error
+INSERT INTO my_datalake.default_${__DATABASE__}.my_table VALUES (NULL);
+----
+<slt:ignore>NOT NULL constraint failed: my_table.a<slt:ignore>
+
+
+query
+SELECT log_level, message FROM sdb_logs
+----

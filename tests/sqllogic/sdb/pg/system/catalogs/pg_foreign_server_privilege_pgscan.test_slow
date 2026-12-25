@@ -1,0 +1,36 @@
+control substitution on
+
+statement ok
+DROP SERVER IF EXISTS chopas_srv;
+
+
+statement ok
+DROP ROLE IF EXISTS chopas_hook;
+
+
+statement ok
+CREATE ROLE chopas_hook LOGIN PASSWORD 'chopas_pw';
+
+
+statement ok
+CREATE SERVER chopas_srv FOREIGN DATA WRAPPER postgres_fdw
+  OPTIONS (host '${PGHOST}', port '${PGPORT}', database 'postgres', user '${PGUSER}');
+
+
+query
+SELECT has_server_privilege('chopas_srv', 'USAGE') AS by_name, has_server_privilege(oid, 'USAGE') AS by_oid,
+       has_server_privilege('chopas_hook', oid, 'USAGE') AS hook_by_oid,
+       has_server_privilege('chopas_hook', 'chopas_srv', 'USAGE') AS hook_by_name,
+       has_server_privilege('chopas_hook', 'pg_class'::regclass::oid, 'USAGE') AS not_a_server
+FROM pg_foreign_server WHERE srvname = 'chopas_srv';
+----
+by_name	by_oid	hook_by_oid	hook_by_name	not_a_server
+t	t	f	f	NULL
+
+
+statement ok
+DROP SERVER chopas_srv;
+
+
+statement ok
+DROP ROLE chopas_hook;

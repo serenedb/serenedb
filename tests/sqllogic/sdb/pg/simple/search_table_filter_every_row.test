@@ -1,0 +1,223 @@
+statement ok
+CREATE TABLE fer (
+  id BIGINT,
+  key BIGINT,
+  k TEXT USING COMPRESSION dict_fsst,
+  b TEXT USING COMPRESSION dict_fsst,
+  w HUGEINT USING COMPRESSION dict,
+  n TEXT USING COMPRESSION fsst,
+  pad TEXT USING COMPRESSION uncompressed,
+  x INTEGER,
+  y INTEGER,
+  tags TEXT[],
+  st STRUCT(a INTEGER, b TEXT))
+WITH (compaction_interval = 0, row_group_size = 2048);
+
+
+statement ok
+INSERT INTO fer SELECT i,
+  CASE WHEN i >= 20480 THEN 7 ELSE i % 3 END,
+  'k-' || (i % 50),
+  'b-' || (i % 20),
+  (i % 30)::HUGEINT * 100000000000000000000,
+  CASE WHEN i % 7 = 0 THEN NULL ELSE 'n' || i END,
+  CASE WHEN i % 11 = 0 THEN NULL
+       ELSE md5(i::TEXT) || md5((i + 1)::TEXT) || md5((i + 2)::TEXT) || md5((i + 3)::TEXT) || md5((i + 4)::TEXT) ||
+            md5((i + 5)::TEXT) || md5((i + 6)::TEXT) || md5((i + 7)::TEXT) || md5((i + 8)::TEXT) || md5((i + 9)::TEXT) END,
+  i % 10,
+  i % 7,
+  ['t' || (i % 5), 't' || (i % 3)],
+  {'a': i % 4, 'b': 's' || (i % 6)}
+FROM range(20520) t(i);
+
+
+statement ok
+SET threads = 1
+
+
+statement ok
+CREATE TABLE fed (id BIGINT, a BIGINT) WITH (compaction_interval = 0, row_group_size = 2048);
+
+
+statement ok
+INSERT INTO fed SELECT i, CASE WHEN i = 1 OR i >= 2048 THEN i ELSE -1 END FROM range(2088) t(i);
+
+
+query
+SELECT
+  (SELECT {'c': count(*), 's': sum(id)} FROM fer WHERE k = 'k-7') =
+    (SELECT {'c': count(*), 's': sum(i)} FROM range(20520) t(i) WHERE i % 50 = 7) AS text_dict,
+  (SELECT {'c': count(*), 's': sum(id), 'w': sum(w)} FROM fer WHERE w = 700000000000000000000) =
+    (SELECT {'c': count(*), 's': sum(i), 'w': sum((i % 30)::HUGEINT * 100000000000000000000)} FROM range(20520) t(i)
+     WHERE i % 30 = 7) AS wide_dict,
+  (SELECT {'c': count(*), 's': sum(id)} FROM fer WHERE n IS NULL) =
+    (SELECT {'c': count(*), 's': sum(i)} FROM range(20520) t(i) WHERE i % 7 = 0) AS is_null,
+  (SELECT {'c': count(*), 's': sum(id)} FROM fer WHERE pad IS NOT NULL) =
+    (SELECT {'c': count(*), 's': sum(i)} FROM range(20520) t(i) WHERE i % 11 <> 0) AS not_null,
+  (SELECT {'c': count(*), 's': sum(id)} FROM fer WHERE x + y = 5) =
+    (SELECT {'c': count(*), 's': sum(i)} FROM range(20520) t(i) WHERE i % 10 + i % 7 = 5) AS rows,
+  (SELECT {'c': count(*), 's': sum(id)} FROM fer WHERE list_contains(tags, 't2')) =
+    (SELECT {'c': count(*), 's': sum(i)} FROM range(20520) t(i) WHERE i % 5 = 2 OR i % 3 = 2) AS list,
+  (SELECT {'c': count(*), 's': sum(id)} FROM fer WHERE st.a = 3) =
+    (SELECT {'c': count(*), 's': sum(i)} FROM range(20520) t(i) WHERE i % 4 = 3) AS struct;
+----
+text_dict	wide_dict	is_null	not_null	rows	list	struct
+t	t	t	t	t	t	t
+
+
+statement ok
+VACUUM (FLUSH_TABLE) fer;
+
+
+statement ok
+VACUUM (FLUSH_TABLE) fed;
+
+
+query
+SELECT column_name, string_agg(DISTINCT compression, ',' ORDER BY compression) AS compression,
+  max(count) < 2048 AS split_row_groups
+FROM pragma_storage_info('fer')
+WHERE column_name IN ('k', 'b', 'w', 'n', 'pad') AND segment_type <> 'VALIDITY'
+GROUP BY column_name ORDER BY column_name;
+----
+column_name	compression	split_row_groups
+b	DICT_FSST	f
+k	DICT_FSST	f
+n	FSST	f
+pad	Uncompressed	t
+w	DICT,Uncompressed	f
+
+
+query
+SELECT
+  (SELECT {'c': count(*), 's': sum(id)} FROM fer WHERE k = 'k-7') =
+    (SELECT {'c': count(*), 's': sum(i)} FROM range(20520) t(i) WHERE i % 50 = 7) AS text_dict,
+  (SELECT {'c': count(*), 'v': count(b), 's': sum(substr(b, 3)::INTEGER)} FROM fer WHERE b <> 'b-10x') =
+    (SELECT {'c': count(*), 'v': count(*), 's': sum(i % 20)} FROM range(20520) t(i)) AS every_entry,
+  (SELECT {'c': count(*), 's': sum(id), 'w': sum(w)} FROM fer WHERE w = 700000000000000000000) =
+    (SELECT {'c': count(*), 's': sum(i), 'w': sum((i % 30)::HUGEINT * 100000000000000000000)} FROM range(20520) t(i)
+     WHERE i % 30 = 7) AS wide_dict,
+  (SELECT {'c': count(*), 's': sum(id)} FROM fer WHERE n IS NULL) =
+    (SELECT {'c': count(*), 's': sum(i)} FROM range(20520) t(i) WHERE i % 7 = 0) AS is_null,
+  (SELECT {'c': count(*), 's': sum(id)} FROM fer WHERE pad IS NOT NULL) =
+    (SELECT {'c': count(*), 's': sum(i)} FROM range(20520) t(i) WHERE i % 11 <> 0) AS not_null,
+  (SELECT {'c': count(*), 's': sum(id)} FROM fer WHERE x + y = 5) =
+    (SELECT {'c': count(*), 's': sum(i)} FROM range(20520) t(i) WHERE i % 10 + i % 7 = 5) AS rows,
+  (SELECT {'c': count(*), 's': sum(id)} FROM fer WHERE list_contains(tags, 't2')) =
+    (SELECT {'c': count(*), 's': sum(i)} FROM range(20520) t(i) WHERE i % 5 = 2 OR i % 3 = 2) AS list,
+  (SELECT {'c': count(*), 's': sum(id)} FROM fer WHERE st.a = 3) =
+    (SELECT {'c': count(*), 's': sum(i)} FROM range(20520) t(i) WHERE i % 4 = 3) AS struct;
+----
+text_dict	every_entry	wide_dict	is_null	not_null	rows	list	struct
+t	t	t	t	t	t	t	t
+
+
+query
+SELECT
+  (SELECT {'c': count(*), 's': sum(id), 'w': sum(w)} FROM fer WHERE w <> 5) =
+    (SELECT {'c': count(*), 's': sum(i), 'w': sum((i % 30)::HUGEINT * 100000000000000000000)}
+     FROM range(20520) t(i)) AS wide_every_entry,
+  (SELECT count(*) FROM fer WHERE w = 5) = 0 AS wide_no_entry;
+----
+wide_every_entry	wide_no_entry
+t	t
+
+
+statement ok
+CREATE TABLE fen (id BIGINT, v TEXT USING COMPRESSION fsst) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO fen SELECT i, CASE WHEN i < 100 THEN NULL ELSE 'v' || i END FROM range(10240) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) fen;
+
+
+query
+SELECT
+  (SELECT {'c': count(*), 's': sum(id)} FROM fen WHERE v IS NULL) =
+    (SELECT {'c': count(*), 's': sum(i)} FROM range(10240) t(i) WHERE i < 100) AS is_null,
+  (SELECT {'c': count(*), 's': sum(id)} FROM fen WHERE v IS NOT NULL) =
+    (SELECT {'c': count(*), 's': sum(i)} FROM range(10240) t(i) WHERE i >= 100) AS not_null;
+----
+is_null	not_null
+t	t
+
+
+query
+SELECT
+  (SELECT {'c': count(*), 's': sum(id), 'k': sum(key)} FROM fer WHERE key >= 1) =
+    (SELECT {'c': count(*), 's': sum(i), 'k': sum(CASE WHEN i >= 20480 THEN 7 ELSE i % 3 END)} FROM range(20520) t(i)
+     WHERE i >= 20480 OR i % 3 >= 1) AS tail_window,
+  (SELECT {'c': count(*), 's': sum(id), 'k': sum(key)} FROM fer WHERE key >= 0) =
+    (SELECT {'c': count(*), 's': sum(i), 'k': sum(CASE WHEN i >= 20480 THEN 7 ELSE i % 3 END)} FROM range(20520) t(i))
+    AS every_window;
+----
+tail_window	every_window
+t	t
+
+
+statement ok
+DELETE FROM fed WHERE id = 2000;
+
+
+query
+SELECT (SELECT {'c': count(*), 's': sum(a)} FROM fed WHERE a >= 0) =
+  (SELECT {'c': count(*), 's': sum(i)} FROM range(2088) t(i) WHERE i = 1 OR i >= 2048) AS proven_tail;
+----
+proven_tail
+t
+
+
+statement ok
+UPDATE fed SET a = a + 100000 WHERE id = 2049;
+
+
+query
+SELECT (SELECT {'c': count(*), 's': sum(a)} FROM fed WHERE a >= 0) =
+  (SELECT {'c': count(*), 's': sum(i) + 100000} FROM range(2088) t(i) WHERE i = 1 OR i >= 2048) AS patched_tail;
+----
+patched_tail
+t
+
+
+statement ok
+UPDATE fed SET a = a + 1 WHERE a >= 0;
+
+
+query
+SELECT (SELECT {'c': count(*), 's': sum(a)} FROM fed WHERE a >= 0) =
+  (SELECT {'c': count(*), 's': sum(i + 1) + 100000} FROM range(2088) t(i) WHERE i = 1 OR i >= 2048) AS updated_tail;
+----
+updated_tail
+t
+
+
+statement ok
+DELETE FROM fer WHERE key >= 1 AND id >= 20000;
+
+
+statement ok
+DELETE FROM fer WHERE id % 13 = 0;
+
+
+query
+SELECT
+  (SELECT {'c': count(*), 's': sum(id)} FROM fer) =
+    (SELECT {'c': count(*), 's': sum(i)} FROM range(20520) t(i)
+     WHERE i % 13 <> 0 AND NOT (i >= 20000 AND (i >= 20480 OR i % 3 >= 1))) AS deleted,
+  (SELECT {'c': count(*), 's': sum(id)} FROM fer WHERE k = 'k-7') =
+    (SELECT {'c': count(*), 's': sum(i)} FROM range(20520) t(i)
+     WHERE i % 50 = 7 AND i % 13 <> 0 AND NOT (i >= 20000 AND (i >= 20480 OR i % 3 >= 1))) AS live_text_dict,
+  (SELECT {'c': count(*), 's': sum(id)} FROM fer WHERE n IS NULL) =
+    (SELECT {'c': count(*), 's': sum(i)} FROM range(20520) t(i)
+     WHERE i % 7 = 0 AND i % 13 <> 0 AND NOT (i >= 20000 AND (i >= 20480 OR i % 3 >= 1))) AS live_is_null;
+----
+deleted	live_text_dict	live_is_null
+t	t	t
+
+
+statement ok
+RESET threads

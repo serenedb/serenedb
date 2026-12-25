@@ -1,0 +1,10 @@
+show-column-names false
+
+control substitution on
+
+# description: Issue #3205: skip in struct column reader
+
+query
+SELECT my_map['A'], * FROM parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/struct_skip_test.parquet') where filter == '0'
+----
+NULL	{"(A,)"}	0

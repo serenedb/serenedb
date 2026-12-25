@@ -1,0 +1,169 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: max_files_to_rewrite caps how many eligible files are compacted
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.rewrite_max_files;
+
+statement ok
+create table my_datalake.default_${__DATABASE__}.rewrite_max_files (id INTEGER, payload VARCHAR);
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.rewrite_max_files values (1, 'a1'), (2, 'b1');
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.rewrite_max_files values (3, 'a2'), (4, 'b2');
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.rewrite_max_files values (5, 'a3'), (6, 'b3');
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.rewrite_max_files values (7, 'a4'), (8, 'b4');
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.rewrite_max_files values (9, 'a5'), (10, 'b5');
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.rewrite_max_files values (11, 'a6'), (12, 'b6');
+
+query
+select count(*)
+from iceberg_metadata('my_datalake.default_${__DATABASE__}.rewrite_max_files')
+where content = 'DATA' and status <> 'DELETED';
+----
+6
+
+# Six eligible files, but only rewrite three of them.
+query
+call iceberg_rewrite_data_files(
+	'my_datalake.default_${__DATABASE__}.rewrite_max_files',
+	min_input_files => 5,
+	max_files_to_rewrite => 3
+);
+----
+3	1	<REGEX>:[1-9][0-9]*
+
+# One new file plus the three untouched originals.
+query
+select count(*)
+from iceberg_metadata('my_datalake.default_${__DATABASE__}.rewrite_max_files')
+where content = 'DATA' and status <> 'DELETED';
+----
+4
+
+query
+select count(*)
+from iceberg_metadata('my_datalake.default_${__DATABASE__}.rewrite_max_files')
+where content = 'DATA' and status = 'DELETED';
+----
+3
+
+query
+select count(*) from my_datalake.default_${__DATABASE__}.rewrite_max_files;
+----
+12
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.rewrite_max_files;
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.rewrite_max_files_part;
+
+statement ok
+create table my_datalake.default_${__DATABASE__}.rewrite_max_files_part (id INTEGER, category VARCHAR, payload VARCHAR)
+partitioned by (category);
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.rewrite_max_files_part values (1, 'a', 'a1'), (2, 'b', 'b1');
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.rewrite_max_files_part values (3, 'a', 'a2'), (4, 'b', 'b2');
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.rewrite_max_files_part values (5, 'a', 'a3'), (6, 'b', 'b3');
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.rewrite_max_files_part values (7, 'a', 'a4'), (8, 'b', 'b4');
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.rewrite_max_files_part values (9, 'a', 'a5'), (10, 'b', 'b5');
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.rewrite_max_files_part values (11, 'a', 'a6'), (12, 'b', 'b6');
+
+query
+select count(*)
+from iceberg_metadata('my_datalake.default_${__DATABASE__}.rewrite_max_files_part')
+where content = 'DATA' and status <> 'DELETED';
+----
+12
+
+# Both partitions qualify (6 >= min_input_files). The global cap of 3 is filled
+# from the first partition key (category=a), leaving category=b untouched.
+query
+call iceberg_rewrite_data_files(
+	'my_datalake.default_${__DATABASE__}.rewrite_max_files_part',
+	min_input_files => 5,
+	max_files_to_rewrite => 3
+);
+----
+3	1	<REGEX>:[1-9][0-9]*
+
+query
+select count(*)
+from iceberg_metadata('my_datalake.default_${__DATABASE__}.rewrite_max_files_part')
+where content = 'DATA' and status <> 'DELETED';
+----
+10
+
+query
+select count(*)
+from iceberg_metadata('my_datalake.default_${__DATABASE__}.rewrite_max_files_part')
+where content = 'DATA' and status <> 'DELETED'
+  and file_path like '%/category=a/%';
+----
+4
+
+query
+select count(*)
+from iceberg_metadata('my_datalake.default_${__DATABASE__}.rewrite_max_files_part')
+where content = 'DATA' and status <> 'DELETED'
+  and file_path like '%/category=b/%';
+----
+6
+
+query
+select count(*) from my_datalake.default_${__DATABASE__}.rewrite_max_files_part;
+----
+12
+
+query
+select id, category, payload from my_datalake.default_${__DATABASE__}.rewrite_max_files_part order by id;
+----
+1	a	a1
+2	b	b1
+3	a	a2
+4	b	b2
+5	a	a3
+6	b	b3
+7	a	a4
+8	b	b4
+9	a	a5
+10	b	b5
+11	a	a6
+12	b	b6
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.rewrite_max_files_part;

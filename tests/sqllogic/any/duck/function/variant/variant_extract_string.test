@@ -1,0 +1,276 @@
+show-column-names false
+
+control substitution on
+
+statement ok
+CREATE MACRO struct_cast_data() AS TABLE (
+	SELECT {'a': [
+		{
+			'b': 'hello',
+			'c': NULL,
+			'a': '1970/03/15'::DATE
+		},
+		{
+			'b': NULL,
+			'c': True,
+			'a': '2020/11/03'::DATE
+		}
+	]}::VARIANT AS a
+	UNION ALL
+	SELECT {'a': [
+		{
+			'b': 'this is a long string',
+			'c': False,
+			'a': '1953/9/16'::DATE
+		}
+	],
+	'b': 42,
+	'c': {
+	    'd': 'world'
+	}}::VARIANT
+);
+
+statement error
+select variant_extract_string('{"a": 1, "b": {"c": 12, "d": 10}}');
+----
+<slt:ignore>No function matches the given name and argument types 'variant_extract_string(STRING_LITERAL)'.<slt:ignore>
+
+
+# Empty path supplied
+
+query rowsort
+select variant_extract_string(a, '') from struct_cast_data();
+----
+{"a":[{"a":"1953-09-16","b":"this is a long string","c":false}],"b":42,"c":{"d":"world"}}
+{"a":[{"a":"1970-03-15","b":"hello","c":null},{"a":"2020-11-03","b":null,"c":true}]}
+
+query rowsort
+select variant_extract_string(a, []) from struct_cast_data();
+----
+{}
+{}
+
+query rowsort
+select variant_extract_string(a, ['']) from struct_cast_data();
+----
+{"{\\"a\\":[{\\"a\\":\\"1953-09-16\\",\\"b\\":\\"this is a long string\\",\\"c\\":false}],\\"b\\":42,\\"c\\":{\\"d\\":\\"world\\"}}"}
+{"{\\"a\\":[{\\"a\\":\\"1970-03-15\\",\\"b\\":\\"hello\\",\\"c\\":null},{\\"a\\":\\"2020-11-03\\",\\"b\\":null,\\"c\\":true}]}"}
+
+# Single path supplied
+
+query rowsort
+select variant_extract_string(a, 'c') from struct_cast_data();
+----
+NULL
+{"d":"world"}
+
+query rowsort
+select variant_extract_string(a, ['c']) from struct_cast_data();
+----
+{"{\\"d\\":\\"world\\"}"}
+{NULL}
+
+# Multiple paths supplied
+
+query rowsort
+select variant_extract_string(a, ['b', 'c']) from struct_cast_data();
+----
+{42,"{\\"d\\":\\"world\\"}"}
+{NULL,NULL}
+
+# Empty object
+
+query
+select variant_extract_string('{}'::VARIANT, '');
+----
+{}
+
+# Arrays
+
+query
+select variant_extract_string(['duck', 'goose']::VARIANT, '');
+----
+["duck","goose"]
+
+query
+select variant_extract_string({'a': 1, 'b': ['duck', 'goose']}::VARIANT, 'b');
+----
+["duck","goose"]
+
+# FIXME: map type is currently casted into a shape inconsistent with respect to JSON
+
+query
+select variant_extract_string(MAP {'a': 1, 'b': 2}::VARIANT, 'a');
+----
+NULL
+
+# Primitive values
+
+query rowsort
+SELECT variant_extract_string(float::VARIANT, '')::FLOAT = float,
+       variant_extract_string(double::VARIANT, '')::DOUBLE = double
+FROM test_all_types()
+WHERE bool IS NOT NULL;
+----
+t	t
+t	t
+
+# Nested values requiring quotes
+
+query
+SELECT variant_extract_string({'uuid': uuid}::VARIANT, '')
+FROM test_all_types()
+WHERE bool = false;
+----
+{"uuid":"00000000-0000-0000-0000-000000000000"}
+
+query
+SELECT variant_extract_string({'blob': blob}::VARIANT, '')
+FROM test_all_types()
+WHERE bool = false;
+----
+{"blob":"thisisalongblob\\\\x00withnullbytes"}
+
+query
+SELECT variant_extract_string({'bit': bit}::VARIANT, '')
+FROM test_all_types()
+WHERE bool = false;
+----
+{"bit":"0010001001011100010101011010111"}
+
+query
+SELECT variant_extract_string({'interval': interval}::VARIANT, '')
+FROM test_all_types()
+WHERE bool = false;
+----
+{"interval":"00:00:00"}
+
+query
+SELECT variant_extract_string({'timestamp': timestamp}::VARIANT, '')
+FROM test_all_types()
+WHERE bool = false;
+----
+{"timestamp":"290309-12-22 (BC) 00:00:00"}
+
+query
+SELECT variant_extract_string({'timestamp_tz': timestamp_tz}::VARIANT, '')
+FROM test_all_types()
+WHERE bool = false;
+----
+{"timestamp_tz":"290309-12-22 (BC) 00:00:00+00"}
+
+query
+SELECT variant_extract_string({'geometry': geometry}::VARIANT, '')
+FROM test_all_types()
+WHERE bool = false;
+----
+{"geometry":"POINT EMPTY"}
+
+# Escape Sequences
+
+foreach val 34 92 8 12 10 13 9 1
+
+query
+SELECT variant_extract_string(chr(${val})::VARIANT, '') == chr(${val})
+----
+t
+
+endloop
+
+query
+SELECT variant_extract_string(
+	[chr(34), chr(92), chr(8), chr(12), chr(10), chr(13), chr(9), chr(1), '🦆']::VARIANT,
+	''
+);
+----
+["\\"","\\\\","\\b","\\f","\\n","\\r","\\t","\\u0001","🦆"]
+
+# NULL returns NULL
+
+query
+select variant_extract_string(NULL::VARIANT, '');
+----
+NULL
+
+query
+select variant_extract_string(NULL, '');
+----
+NULL
+
+query
+select variant_extract_string(NULL::VARIANT, 'a');
+----
+NULL
+
+query rowsort
+select variant_extract_string(j, 'a') from (values ({'a': {'x': 1}}::VARIANT), (NULL::VARIANT)) t(j);
+----
+NULL
+{"x":1}
+
+query rowsort
+select variant_extract_string(j, ['a', 'b']) from (values ({'a': {'x': 1}}::VARIANT), (NULL::VARIANT)) t(j);
+----
+NULL
+{"{\\"x\\":1}",NULL}
+
+# VARIANT_NULL
+
+query
+select variant_extract_string({'a': 1, 'b': null}::VARIANT, 'b');
+----
+NULL
+
+# Supplied path does not exist in variant
+
+query
+select variant_extract_string('{}'::VARIANT, 'a');
+----
+NULL
+
+query
+select variant_extract_string({'a': 1, 'b': {'c': 12, 'd': 10}}::VARIANT, 'q');
+----
+NULL
+
+# NULL path returns NULL
+
+query
+select variant_extract_string({'a': 1}::VARIANT, NULL);
+----
+NULL
+
+# FIXME: Support for JSONPath and JSONPointer
+
+query
+select variant_extract_string({'a': 1, 'b': {'c': {'d': 12}}}::VARIANT, '$.b.c');
+----
+NULL
+
+# Incorrect parameters
+
+statement error
+select variant_extract_string({'a': 1}::VARIANT);
+----
+<REGEX>:.*No function matches the given name and argument types 'variant_extract_string\(VARIANT\)'.*
+
+
+statement error
+select variant_extract_string({'a': 1}::VARIANT, [1]);
+----
+<REGEX>:.*No function matches the given name and argument types 'variant_extract_string\(VARIANT, INTEGER\[\]\)'.*
+
+
+statement error 'variant_extract_string' does not accept NULL paths
+select variant_extract_string({'a': 1}::VARIANT, [NULL]);
+
+statement error 'variant_extract_string' does not accept NULL paths
+select variant_extract_string({'a': 1}::VARIANT, [NULL::VARCHAR]);
+
+statement error 'variant_extract_string' does not accept NULL paths
+select variant_extract_string({'c': 1}::VARIANT, ['c', NULL]::VARCHAR[]);
+
+query
+select variant_extract_string({'c': 1}::VARIANT, []::VARCHAR[]);
+----
+{}

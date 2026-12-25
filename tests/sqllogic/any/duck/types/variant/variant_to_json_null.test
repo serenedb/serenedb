@@ -1,0 +1,64 @@
+show-column-names false
+
+# description: Casting a VARIANT to JSON must keep a SQL NULL row a SQL NULL
+
+# a SQL NULL row used to render as the JSON token `null`, a four-character non-NULL string
+
+query rowsort
+SELECT (v::VARIANT::JSON) IS NULL, (v::VARIANT::JSON)::VARCHAR FROM (VALUES (NULL::INTEGER), (7)) t(v);
+----
+f	7
+t	NULL
+
+query rowsort
+SELECT to_json(v::VARIANT) IS NULL FROM (VALUES (NULL::INTEGER), (7)) t(v);
+----
+f
+t
+
+# count() and coalesce() see it as NULL, which was the user-visible symptom
+
+query
+SELECT count(j) FROM (SELECT (v::VARIANT::JSON) AS j FROM (VALUES (NULL::INTEGER)) t(v));
+----
+0
+
+query
+SELECT coalesce(j::VARCHAR, 'fallback') FROM (SELECT (v::VARIANT::JSON) AS j FROM (VALUES (NULL::INTEGER)) t(v));
+----
+fallback
+
+# nulls nested inside a value are still JSON tokens, not SQL NULL
+
+query
+SELECT ('{"a":null,"b":1}'::JSON::VARIANT::JSON)::VARCHAR;
+----
+{"a":null,"b":1}
+
+query
+SELECT ('[1,null,3]'::JSON::VARIANT::JSON)::VARCHAR;
+----
+[1,null,3]
+
+query
+SELECT ('{"a":{"b":[null]}}'::JSON::VARIANT::JSON)::VARCHAR;
+----
+{"a":{"b":[null]}}
+
+query
+SELECT ({'a': NULL::INTEGER, 'b': 1}::VARIANT::JSON)::VARCHAR;
+----
+{"a":null,"b":1}
+
+query
+SELECT ([1, NULL, 3]::VARIANT::JSON)::VARCHAR;
+----
+[1,null,3]
+
+# other casts from VARIANT were already correct and stay so
+
+query rowsort
+SELECT (v::VARIANT::VARCHAR) IS NULL FROM (VALUES (NULL::INTEGER), (7)) t(v);
+----
+f
+t

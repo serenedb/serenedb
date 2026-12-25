@@ -1,0 +1,57 @@
+show-column-names false
+
+# description: Test storage with Bitpacking inside lists
+
+# This test defaults to another compression function for smaller block sizes,
+# because the bitpacking groups no longer fit the blocks.
+foreach bitpacking_mode delta_for for constant_delta constant
+
+statement ok
+CREATE TABLE test (id INTEGER, l INTEGER[]);
+
+statement ok
+INSERT INTO test SELECT i, case when (i//1000)%2=0 then [1, 1, 1] else [2, 2] end FROM range(200000) tbl(i)
+
+# full unnest
+query
+SELECT COUNT(*), SUM(i) FROM (SELECT UNNEST(l) FROM test) tbl(i)
+----
+500000	700000
+
+# filters/skips
+query
+SELECT COUNT(*), SUM(i) FROM (SELECT UNNEST(l) FROM test WHERE id>=5000 AND id<6000) tbl(i)
+----
+2000	4000
+
+# zonemaps
+query
+SELECT COUNT(*), SUM(i) FROM (SELECT UNNEST(l) FROM test WHERE id>=150000 AND id<160000) tbl(i)
+----
+25000	35000
+
+statement ok
+CREATE INDEX i_index ON test(id)
+
+# index lookup in lists
+query
+SELECT * FROM test WHERE id=150001
+----
+150001	{1,1,1}
+
+# large lists
+statement ok
+CREATE TABLE test_large_list AS SELECT i%100 AS id, LIST(-i) AS list FROM range(0,100000) tbl(i) GROUP BY id;
+
+query
+SELECT COUNT(*), SUM(i) FROM (SELECT UNNEST(list) FROM test_large_list) tbl(i)
+----
+100000	-4999950000
+
+statement ok
+drop table test_large_list
+
+statement ok
+drop table test
+
+endloop

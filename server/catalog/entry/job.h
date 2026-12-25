@@ -20,11 +20,11 @@
 
 #pragma once
 
-#include <duckdb/catalog/job_schedule.hpp>
-#include <duckdb/catalog/standard_entry.hpp>
-#include <duckdb/parser/parsed_data/create_job_info.hpp>
-#include <duckdb/parser/sql_statement.hpp>
 #include <functional>
+#include <iresearch/catalog/job_schedule.hpp>
+#include <iresearch/catalog/standard_entry.hpp>
+#include <iresearch/parser/parsed_data/create_job_info.hpp>
+#include <iresearch/parser/sql_statement.hpp>
 #include <memory>
 #include <string>
 
@@ -47,7 +47,7 @@ class JobCatalogEntry final : public duckdb::StandardEntry {
 
   const duckdb::JobSchedule& Schedule() const noexcept { return _schedule; }
   bool Suspended() const noexcept { return _suspended; }
-  const duckdb::vector<duckdb::unique_ptr<duckdb::SQLStatement>>& Body()
+  const std::vector<std::unique_ptr<duckdb::SQLStatement>>& Body()
     const noexcept {
     return _body;
   }
@@ -56,17 +56,17 @@ class JobCatalogEntry final : public duckdb::StandardEntry {
   void ScheduleAtCommit(duckdb::ClientContext& context) const;
   void OnDrop() final;
 
-  duckdb::unique_ptr<duckdb::CatalogEntry> Copy(
+  std::unique_ptr<duckdb::CatalogEntry> Copy(
     duckdb::ClientContext& context) const final;
-  duckdb::unique_ptr<duckdb::CatalogEntry> AlterEntry(
+  std::unique_ptr<duckdb::CatalogEntry> AlterEntry(
     duckdb::ClientContext& context, duckdb::AlterInfo& info) final;
-  duckdb::unique_ptr<duckdb::CreateInfo> GetInfo() const final;
+  std::unique_ptr<duckdb::CreateInfo> GetInfo() const final;
   std::string ToSQL() const final { return GetInfo()->ToString(); }
 
  private:
   duckdb::JobSchedule _schedule;
   bool _suspended;
-  duckdb::vector<duckdb::unique_ptr<duckdb::SQLStatement>> _body;
+  std::vector<std::unique_ptr<duckdb::SQLStatement>> _body;
   std::shared_ptr<JobState> _state;
 };
 

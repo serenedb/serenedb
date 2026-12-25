@@ -1,0 +1,61 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: test that SHOW ALL TABLES does not deadlock when views exist in the catalog
+
+statement ok
+create schema if not exists my_datalake.default_${__DATABASE__};
+
+statement ok
+use my_datalake.default_${__DATABASE__};
+
+# Clean up from previous runs
+statement ok
+drop view if exists deadlock_test_view;
+
+statement ok
+drop table if exists deadlock_test_table;
+
+# Create a table with data and a view
+statement ok
+create table deadlock_test_table (id int, name varchar);
+
+statement ok
+insert into deadlock_test_table values (1, 'alice'), (2, 'bob');
+
+statement ok
+create view deadlock_test_view as select id, name from deadlock_test_table where id > 0;
+
+# Restarting reruns the selected catalog's on_init and clears the view cache.
+# Views remain in the REST catalog, so scanning must load them again.
+statement ok
+use my_datalake.default_${__DATABASE__};
+
+# This is the critical test: triggers ScanViews on a fresh catalog attachment
+# where views exist but are not cached — hits the GetViewEntry path inside ScanViews
+statement ok
+SHOW ALL TABLES;
+
+# Direct query on the view through the fresh attachment should also work
+query
+select count(*) from deadlock_test_view;
+----
+2
+
+# Clean up
+statement ok
+drop view deadlock_test_view;
+
+statement ok
+drop table deadlock_test_table;

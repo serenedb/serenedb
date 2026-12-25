@@ -1,0 +1,51 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Concurrent pg_clear_cache() vs duckdb_tables()/duckdb_indexes() UAF stress repro (run under ASAN)
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pg_admin_${__DATABASE__} (TYPE POSTGRES);
+
+statement ok
+CALL postgres_execute('pg_admin_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__} TEMPLATE postgresscanner', use_transaction = false);
+
+statement ok
+DETACH pg_admin_${__DATABASE__};
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES)
+
+statement ok
+USE s
+
+statement ok
+DROP TABLE IF EXISTS scan_stress_tbl
+
+statement ok
+CREATE TABLE scan_stress_tbl (i INTEGER)
+
+statement ok
+INSERT INTO scan_stress_tbl VALUES (1)
+
+concurrentloop i 0 200
+
+statement maybe .*
+CALL pg_clear_cache();
+
+statement maybe .*
+SELECT * FROM sdb_tables();
+
+statement maybe .*
+SELECT * FROM sdb_indexes();
+
+statement maybe .*
+SELECT * FROM scan_stress_tbl;
+
+endloop
+
+query
+SELECT * FROM scan_stress_tbl
+----
+1

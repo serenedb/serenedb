@@ -1,0 +1,67 @@
+control substitution on
+
+# description: Test sampling of larger relations
+
+# required when testing table samples. See basic_sample_test.test
+statement ok
+create table t1 as select 1 a from range(200000);
+
+loop i 1 4801
+
+statement ok
+INSERT INTO t1 VALUES(${i} + 1);
+
+endloop
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+statement ok
+CREATE VIEW sampled AS
+FROM (SELECT a FROM t1 ORDER BY a) ordered USING SAMPLE reservoir(1%) REPEATABLE (42);
+
+query
+SELECT count(*), count(*) FILTER (WHERE a > 1) FROM sampled;
+----
+count	count
+2048	48
+
+loop i 4801 4805
+
+statement ok
+INSERT INTO t1 VALUES(${i} + 1);
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT count(*), count(*) FILTER (WHERE a > 1) FROM sampled;
+----
+count	count
+2048	48
+
+endloop
+
+query
+SELECT count(*), max(a) FROM t1;
+----
+count	max
+204804	4805
+
+query
+SELECT count(*) FROM (SELECT (floor(range/200000))::INT a FROM range(204800) USING SAMPLE reservoir(1%) REPEATABLE (42)) t1 WHERE a >= 1;
+----
+count
+48

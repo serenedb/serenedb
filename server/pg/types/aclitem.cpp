@@ -20,31 +20,30 @@
 
 #include "pg/types/aclitem.h"
 
-#include <duckdb/common/vector_operations/unary_executor.hpp>
+#include <iresearch/common/vector_operations/unary_executor.hpp>
+#include <iresearch/pg/types/cast.hpp>
+#include <iresearch/pg/types/logical.hpp>
 #include <iresearch/utils/assert.hpp>
-#include <memory>
 #include <optional>
 #include <string>
 
-#include "auth/role_closure.h"
+#include "catalog/cluster.h"
 #include "connector/common.h"
 #include "pg/catalog/utils/acl.h"
-#include "pg/types/cast.h"
-#include "pg/types/logical.h"
 
 namespace sdb::pg {
 namespace {
 
-struct AclitemInputState final : InputState {
+struct AclitemInputState final : irs::pg::InputState {
   explicit AclitemInputState(duckdb::ClientContext* context)
-    : roles{auth::RolesOf(context)} {}
+    : roles{catalog::RolesOf(context)} {}
 
-  std::shared_ptr<const auth::RoleGraph> roles;
+  std::shared_ptr<const duckdb::SecuritySnapshot> roles;
 };
 
-duckdb::unique_ptr<duckdb::FunctionLocalState> InitAclitemInput(
+std::unique_ptr<duckdb::FunctionLocalState> InitAclitemInput(
   duckdb::CastLocalStateParameters& parameters) {
-  return duckdb::make_uniq<AclitemInputState>(parameters.context.get());
+  return std::make_unique<AclitemInputState>(parameters.context.get());
 }
 
 bool TextToAclitem(duckdb::Vector& source, duckdb::Vector& result,
@@ -53,19 +52,19 @@ bool TextToAclitem(duckdb::Vector& source, duckdb::Vector& result,
   SDB_ASSERT(roles);
   bool converted = true;
   std::string text;
+  auto& heap = duckdb::StringVector::GetStringHeap(result);
   duckdb::UnaryExecutor::Execute<duckdb::string_t, duckdb::string_t>(
     source, result, count,
     [&](duckdb::string_t input) -> std::optional<duckdb::string_t> {
       duckdb::AclItem item{};
-      if (auto error =
-            ParseAcl(connector::AsView(input), *roles, false, item)) {
+      if (auto error = ParseAcl(input.AsView(), *roles, false, item)) {
         InputError(std::move(*error), parameters);
         converted = false;
         return std::nullopt;
       }
       text.clear();
       AppendAcl(text, item, *roles);
-      return duckdb::StringVector::AddString(result, text);
+      return heap.AddString(text);
     });
   return converted;
 }
@@ -73,7 +72,8 @@ bool TextToAclitem(duckdb::Vector& source, duckdb::Vector& result,
 }  // namespace
 
 void RegisterAclitem(duckdb::CastFunctionSet& casts) {
-  RegisterTextInput(casts, ACLITEM(), TextToAclitem, InitAclitemInput);
+  irs::pg::RegisterTextInput(casts, irs::pg::ACLITEM(), TextToAclitem,
+                             InitAclitemInput);
 }
 
 }  // namespace sdb::pg

@@ -1,0 +1,27 @@
+show-column-names false
+
+control substitution on
+
+# description: Test the time type is sniffed
+
+query
+from read_csv('${TEST_RESOURCES}/duckdb/data/csv/auto/invalid_time.csv', header = 0)
+----
+12:0
+
+query rowsort
+from '${TEST_RESOURCES}/duckdb/data/csv/auto/time.csv'
+----
+05:40:00
+17:45:00
+21:30:00
+
+query
+from '${TEST_RESOURCES}/duckdb/data/csv/auto/various_time_formats.csv'
+----
+12:	12:0	12:00:00	12:0:	12:00:
+
+query
+select columns from sniff_csv('${TEST_RESOURCES}/duckdb/data/csv/auto/various_time_formats.csv')
+----
+{"(column0,VARCHAR)","(column1,VARCHAR)","(column2,TIME)","(column3,VARCHAR)","(column4,VARCHAR)"}

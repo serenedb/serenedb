@@ -1,0 +1,40 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test IF (NOT) EXISTS
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pg_admin_${__DATABASE__} (TYPE POSTGRES);
+
+statement ok
+CALL postgres_execute('pg_admin_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__} TEMPLATE postgresscanner', use_transaction = false);
+
+statement ok
+DETACH pg_admin_${__DATABASE__};
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES)
+
+# create a table
+statement ok
+DROP TABLE IF EXISTS s.test_tbl
+
+statement ok
+CREATE TABLE s.test_tbl(i INT, j INT)
+
+# detach and reload the postgres connection
+statement ok
+DETACH s
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES)
+
+# CREATE TABLE IF NOT EXISTS
+statement ok
+CREATE TABLE IF NOT EXISTS s.test_tbl(k INT)
+
+# followed by querying the old schema
+statement ok
+SELECT i, j FROM s.test_tbl

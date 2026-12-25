@@ -22,15 +22,13 @@
 
 #include <algorithm>
 #include <cstdlib>
-#include <duckdb/common/allocator.hpp>
+#include <iresearch/common/allocator.hpp>
 #include <stdexcept>
 #include <utility>
 #include <vector>
 
-#include "iresearch/index/directory_reader.hpp"
-#include "iresearch/index/index_reader.hpp"
-#include "iresearch/index/index_reader_options.hpp"
 #include "iresearch/index/norm.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/column_collector.hpp"
 #include "iresearch/search/filters/boolean_filter.hpp"
 #include "iresearch/search/filters/filter.hpp"
@@ -45,9 +43,10 @@
 
 namespace irs {
 
-inline uint64_t ExecuteTopK(const DirectoryReader& reader, const Filter& filter,
-                            const Scorer& scorer, size_t k, bool score_prune,
-                            std::span<ScoreDoc> hits) {
+inline uint64_t ExecuteTopK(
+  std::span<const SegmentView> reader, const Filter& filter,
+  const Scorer& scorer, size_t k, bool score_prune, std::span<ScoreDoc> hits,
+  score_t seed = std::numeric_limits<score_t>::lowest(), bool seeding = false) {
   SDB_ASSERT(k == hits.size());
 
   auto& allocator = duckdb::Allocator::DefaultAllocator();
@@ -61,14 +60,13 @@ inline uint64_t ExecuteTopK(const DirectoryReader& reader, const Filter& filter,
   }
   collector_tree.Finish();
 
-  std::atomic<score_t> score_threshold{std::numeric_limits<score_t>::lowest()};
+  std::atomic<score_t> score_threshold{seed};
   LoserScoreCollector collector{score_threshold, hits};
   ColumnArgsFetcher fetcher;
-  uint32_t seg_idx = 0;
-  for ([[maybe_unused]] auto& segment : reader) {
+  for (uint32_t seg_idx = 0; seg_idx != queries.size(); ++seg_idx) {
     fetcher.Clear();
     auto& query = queries[seg_idx];
-    collector.SetSegment(seg_idx++);
+    collector.SetSegment(seg_idx);
     if (!query) {
       continue;
     }
@@ -77,12 +75,13 @@ inline uint64_t ExecuteTopK(const DirectoryReader& reader, const Filter& filter,
                                         .fetcher = fetcher,
                                         .prune = score_prune,
                                         .bounds = true,
+                                        .seeding = seeding,
                                         .k = static_cast<uint32_t>(k),
                                       });
     if (!plan) {
       continue;
     }
-    plan->Run(doc_limits::min(), doc_limits::eof(), collector);
+    plan->Run(doc_limits::kMin, doc_limits::kEOF, collector);
   }
 
   collector.SortHits();

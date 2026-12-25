@@ -18,6 +18,7 @@ target_sources(
         string.cpp
         minhash.cpp
         search.cpp
+        stack_trace.cpp
         tokenizer_functions.cpp
         ts_anyall.cpp
         ts_between.cpp
@@ -47,5 +48,5 @@ target_sources(
 
 target_link_libraries(
     sereneserver
-    PRIVATE libcmark-gfm-extensions_static libcmark-gfm_static _libxml2
+    PRIVATE libcmark-gfm-extensions_static libcmark-gfm_static
 )

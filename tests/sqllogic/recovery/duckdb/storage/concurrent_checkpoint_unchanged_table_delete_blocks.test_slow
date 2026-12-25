@@ -1,0 +1,110 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: A delete committed while a checkpoint reuses its table's metadata keeps the persisted delete blocks
+
+# small blocks and one large row group: the persisted deletes below span several metadata blocks that hold
+# nothing else
+statement ok
+CREATE DATABASE db WITH (BLOCK_SIZE = 16384, ROW_GROUP_SIZE = 1048576);
+
+statement ok
+CREATE TABLE db.test AS SELECT i, 'str' || i AS s FROM range(400000) t(i)
+
+statement ok
+CREATE SEQUENCE db.marker
+
+statement ok
+CHECKPOINT db
+
+# half of every vector deleted, persisted by this checkpoint as full bitmasks
+statement ok
+DELETE FROM db.test WHERE i % 2 = 0
+
+statement ok
+CHECKPOINT db
+
+query
+SELECT COUNT(*) FROM db.test
+----
+200000
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+concurrentloop threadid 0 2
+
+# a delete that commits during the pause: it lies above the checkpoint's bound and must not touch the persisted blocks
+onlyif threadid=1
+statement ok
+BEGIN TRANSACTION
+
+onlyif threadid=1
+query
+SELECT COUNT(*) FROM db.test
+----
+200000
+
+onlyif threadid=1
+statement ok
+DELETE FROM db.test WHERE i % 4 = 1
+
+sleep 1000ms
+
+# a commit after the transaction's snapshot, so that the checkpoint is concurrent instead of waiting for the
+# transaction; it writes no table, so that the checkpoint pauses only for the table under test
+onlyif threadid=0
+statement ok
+SELECT nextval('db.marker')
+
+onlyif threadid=0
+statement ok
+CHECKPOINT db
+
+sleep 2000ms
+
+onlyif threadid=1
+statement ok
+COMMIT
+
+endloop
+
+query
+SELECT COUNT(*) FROM db.test
+----
+100000
+
+# an append of two full row groups, written to free blocks before the commit: a delete block the checkpoint freed while
+# the reused metadata still referenced it is overwritten here
+statement ok
+CREATE TABLE db.filler (i BIGINT, j BIGINT)
+
+statement ok
+INSERT INTO db.filler SELECT range, range FROM range(2100000)
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT COUNT(*) FROM db.test
+----
+100000
+
+query
+SELECT COUNT(*) FROM db.filler
+----
+2100000

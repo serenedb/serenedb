@@ -36,7 +36,6 @@
 #include <iresearch/search/scorers/bm25.hpp>
 #include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/levenshtein_default_pdp.hpp>
-#include <iresearch/utils/misc.hpp>
 #include <iresearch/utils/utf8_utils.hpp>
 #include <map>
 #include <span>
@@ -49,6 +48,7 @@
 #include "test_resources.hpp"
 #include "tests_shared.hpp"
 #include "text_chain.hpp"
+#include "utils/edit_distance.hpp"
 
 namespace {
 
@@ -123,6 +123,8 @@ TEST(by_edit_distance_test, options) {
   ASSERT_EQ(0, opts.max_distance);
   ASSERT_EQ(0, opts.max_terms);
   ASSERT_FALSE(opts.with_transpositions);
+  ASSERT_FALSE(opts.starts_with);
+  ASSERT_FALSE(opts.bytes);
   ASSERT_TRUE(opts.term.empty());
 }
 
@@ -143,6 +145,22 @@ TEST(by_edit_distance_test, equal) {
   ASSERT_NE(q, MakeFilter("field", "bar", 2, 0, true));
   ASSERT_NE(q, MakeFilter("field", "bar", 1, 1024, true));
   ASSERT_NE(q, MakeFilter("field", "bar", 1, 0, false));
+  ASSERT_NE(q, MakeFilter("field", "bar", 1, 0, true, "foo"));
+  {
+    auto rhs = MakeFilter("field", "bar", 1, 0, true);
+    rhs.mutable_options()->starts_with = true;
+    ASSERT_NE(q, rhs);
+  }
+  {
+    auto rhs = MakeFilter("field", "bar", 1, 0, true);
+    rhs.mutable_options()->bytes = true;
+    ASSERT_NE(q, rhs);
+  }
+  {
+    auto rhs = MakeFilter("field", "bar", 1, 0, true);
+    rhs.mutable_options()->merge = irs::ScoreMergeType::Sum;
+    ASSERT_NE(q, rhs);
+  }
   {
     irs::ByPrefix rhs;
     *rhs.mutable_field_id() = kFieldId;
@@ -152,9 +170,86 @@ TEST(by_edit_distance_test, equal) {
   }
 }
 
-TEST(by_edit_distance_test, boost) {
-  MaxMemoryCounter counter;
+TEST(levenshtein_automaton_filter_test, equal) {
+  const irs::LevenshteinAutomatonOptions base{
+    irs::DefaultPDP(1, true),
+    nullptr,
+    true,
+    false,
+    false,
+    irs::ViewCast<irs::byte_type>(std::string_view{"b"}),
+    irs::ViewCast<irs::byte_type>(std::string_view{"ar"}),
+    0};
+  ASSERT_TRUE(base == base);
+  const auto differs = [&](auto&& change) {
+    auto rhs = base;
+    change(rhs);
+    return !(base == rhs);
+  };
+  EXPECT_TRUE(differs([](auto& o) { o.target += irs::byte_type{'x'}; }));
+  EXPECT_TRUE(differs([](auto& o) { ++o.utf8_target_size; }));
+  EXPECT_TRUE(differs([](auto& o) { ++o.no_distance; }));
+  EXPECT_TRUE(differs([](auto& o) { o.with_transpositions = false; }));
+  EXPECT_TRUE(differs([](auto& o) { o.starts_with = true; }));
+  EXPECT_TRUE(differs([](auto& o) { o.bytes = true; }));
+  EXPECT_TRUE(differs([](auto& o) { o.with_ties = true; }));
+  EXPECT_TRUE(differs([](auto& o) { o.max_terms = 7; }));
+  EXPECT_TRUE(differs([](auto& o) { o.merge = irs::ScoreMergeType::Sum; }));
+}
 
+TEST(levenshtein_automaton_filter_test, no_acceptor_no_predicate) {
+  const irs::LevenshteinAutomatonFilter filter;
+  ASSERT_EQ(nullptr, filter.CompileTermPredicate());
+}
+
+TEST(by_edit_distance_test, starts_with_lowering) {
+  auto opts = MakeFilter("field", "ar", 0, 0, true, "b").options();
+  {
+    const auto lowered =
+      irs::LowerLevenshtein(kFieldId, {}, opts, irs::kNoBoost);
+    ASSERT_NE(nullptr, lowered);
+    ASSERT_EQ(irs::Type<irs::ByTerm>::id(), lowered->type());
+    ASSERT_EQ(irs::ViewCast<irs::byte_type>(std::string_view{"bar"}),
+              irs::utils::downCast<irs::ByTerm>(*lowered).options().term);
+  }
+  opts.starts_with = true;
+  {
+    const auto lowered =
+      irs::LowerLevenshtein(kFieldId, {}, opts, irs::kNoBoost);
+    ASSERT_NE(nullptr, lowered);
+    ASSERT_EQ(irs::Type<irs::ByPrefix>::id(), lowered->type());
+    ASSERT_EQ(irs::ViewCast<irs::byte_type>(std::string_view{"bar"}),
+              irs::utils::downCast<irs::ByPrefix>(*lowered).options().term);
+  }
+  {
+    auto filter = MakeFilter("field", "ar", 0, 0, true, "b");
+    *filter.mutable_options() = opts;
+    const auto lowered = Lower(std::move(filter));
+    ASSERT_EQ(irs::Type<irs::ByPrefix>::id(), lowered->type());
+  }
+  opts.max_distance = 1;
+  const auto lowered = irs::LowerLevenshtein(kFieldId, {}, opts, irs::kNoBoost);
+  ASSERT_NE(nullptr, lowered);
+  ASSERT_EQ(irs::Type<irs::LevenshteinAutomatonFilter>::id(), lowered->type());
+  const auto& automaton =
+    irs::utils::downCast<irs::LevenshteinAutomatonFilter>(*lowered).options();
+  ASSERT_TRUE(automaton.starts_with);
+  ASSERT_EQ(irs::ViewCast<irs::byte_type>(std::string_view{"bar"}),
+            irs::bytes_view{automaton.target});
+  const auto predicate = lowered->CompileTermPredicate();
+  ASSERT_NE(nullptr, predicate);
+  for (const std::string_view term :
+       {"bar", "barn", "bard", "baz", "bazaar", "ba"}) {
+    EXPECT_TRUE(predicate->Accepts(irs::ViewCast<irs::byte_type>(term)))
+      << term;
+  }
+  for (const std::string_view term : {"bzz", "car", "b"}) {
+    EXPECT_FALSE(predicate->Accepts(irs::ViewCast<irs::byte_type>(term)))
+      << term;
+  }
+}
+
+TEST(by_edit_distance_test, boost) {
   // no boost
   {
     irs::ByEditDistance q;
@@ -181,13 +276,10 @@ TEST(by_edit_distance_test, boost) {
 
     // a segment without the field matches nothing, and nothing carries no
     // boost -- so the boost is only observable where the field exists
-    tests::PreparedFilter prepared{*lowered, irs::SubReader::empty(), nullptr,
-                                   counter};
+    tests::PreparedFilter prepared{*lowered, irs::SegmentView::Empty()};
     ASSERT_TRUE(irs::QueryBuilder::IsEmpty(*prepared.Query(0)));
     ASSERT_EQ(irs::kNoBoost, prepared.Query(0)->Boost());
   }
-  EXPECT_EQ(counter.current, 0);
-  counter.Reset();
 }
 
 TEST(by_edit_distance_test, type_of_lowered_filter) {
@@ -206,14 +298,13 @@ TEST_P(ByEditDistanceTestCase, test_order) {
     add_segment(gen);
   }
 
-  auto rdr = open_reader(irs::tests::DefaultReaderOptions());
+  auto rdr = open_reader();
 
   // empty query
   CheckQuery(*Lower({}), Docs{}, Costs{0}, rdr);
 
   {
-    Docs docs{28, 29};
-    Costs costs{docs.size()};
+    Docs docs{27, 28};
 
     size_t finish_count = 0;
     uint64_t finish_docs_with_field = 0;
@@ -240,8 +331,7 @@ TEST_P(ByEditDistanceTestCase, test_order) {
   }
 
   {
-    Docs docs{28, 29};
-    Costs costs{docs.size()};
+    Docs docs{27, 28};
 
     size_t finish_count = 0;
     uint64_t finish_docs_with_field = 0;
@@ -268,8 +358,7 @@ TEST_P(ByEditDistanceTestCase, test_order) {
   }
 
   {
-    Docs docs{28};
-    Costs costs{docs.size()};
+    Docs docs{27};
 
     size_t finish_count = 0;
     uint64_t finish_docs_with_field = 0;
@@ -304,7 +393,7 @@ TEST_P(ByEditDistanceTestCase, test_filter) {
     add_segment(gen);
   }
 
-  auto rdr = open_reader(irs::tests::DefaultReaderOptions());
+  auto rdr = open_reader();
 
   // empty query
   CheckQuery(*Lower({}), Docs{}, Costs{0}, rdr);
@@ -314,128 +403,128 @@ TEST_P(ByEditDistanceTestCase, test_filter) {
   /// Levenshtein and Damerau-Levenshtein with prefix
   //////////////////////////////////////////////////////////////////////////////
   // distance 0 (term query)
-  CheckQuery(*MakeLevenshtein("title", "", 0, 1024, false, "aaaw"), Docs{32},
+  CheckQuery(*MakeLevenshtein("title", "", 0, 1024, false, "aaaw"), Docs{31},
              Costs{1}, rdr);
-  CheckQuery(*MakeLevenshtein("title", "w", 0, 1024, false, "aaa"), Docs{32},
+  CheckQuery(*MakeLevenshtein("title", "w", 0, 1024, false, "aaa"), Docs{31},
              Costs{1}, rdr);
-  CheckQuery(*MakeLevenshtein("title", "w", 0, 1024, true, "aaa"), Docs{32},
+  CheckQuery(*MakeLevenshtein("title", "w", 0, 1024, true, "aaa"), Docs{31},
              Costs{1}, rdr);
   CheckQuery(*MakeLevenshtein("title", "", 0, 1024, false, ""), Docs{},
              Costs{0}, rdr);
   // distance 1
   CheckQuery(*MakeLevenshtein("title", "aa", 1, 1024, false, "aaabbba"),
-             Docs{9, 10}, Costs{2}, rdr);
-  CheckQuery(*MakeLevenshtein("title", "", 1, 1024, false, ""), Docs{28, 29},
+             Docs{8, 9}, Costs{2}, rdr);
+  CheckQuery(*MakeLevenshtein("title", "", 1, 1024, false, ""), Docs{27, 28},
              Costs{2}, rdr);
   // distance 2
-  CheckQuery(*MakeLevenshtein("title", "ca", 2, 1024, false, "b"), Docs{29, 30},
+  CheckQuery(*MakeLevenshtein("title", "ca", 2, 1024, false, "b"), Docs{28, 29},
              Costs{2}, rdr);
   CheckQuery(*MakeLevenshtein("title", "aa", 2, 1024, false, "aa"),
-             Docs{5, 7, 13, 16, 19, 27, 32}, Costs{7}, rdr);
+             Docs{4, 6, 12, 15, 18, 26, 31}, Costs{7}, rdr);
   // distance 3
   CheckQuery(*MakeLevenshtein("title", "", 3, 1024, false, "aaa"),
-             Docs{5, 7, 13, 16, 19, 32}, Costs{6}, rdr);
+             Docs{4, 6, 12, 15, 18, 31}, Costs{6}, rdr);
   CheckQuery(*MakeLevenshtein("title", "", 3, 1024, true, "aaa"),
-             Docs{5, 7, 13, 16, 19, 32}, Costs{6}, rdr);
+             Docs{4, 6, 12, 15, 18, 31}, Costs{6}, rdr);
 
   //////////////////////////////////////////////////////////////////////////////
   /// Levenshtein
   //////////////////////////////////////////////////////////////////////////////
 
   // distance 0 (term query)
-  CheckQuery(*MakeLevenshtein("title", "aa", 0, 1024), Docs{27}, Costs{1}, rdr);
-  CheckQuery(*MakeLevenshtein("title", "aa", 0, 0), Docs{27}, Costs{1}, rdr);
-  CheckQuery(*MakeLevenshtein("title", "aa", 0, 10), Docs{27}, Costs{1}, rdr);
-  CheckQuery(*MakeLevenshtein("title", "aa", 0, 0), Docs{27}, Costs{1}, rdr);
-  CheckQuery(*MakeLevenshtein("title", "ababab", 0, 10), Docs{17}, Costs{1},
+  CheckQuery(*MakeLevenshtein("title", "aa", 0, 1024), Docs{26}, Costs{1}, rdr);
+  CheckQuery(*MakeLevenshtein("title", "aa", 0, 0), Docs{26}, Costs{1}, rdr);
+  CheckQuery(*MakeLevenshtein("title", "aa", 0, 10), Docs{26}, Costs{1}, rdr);
+  CheckQuery(*MakeLevenshtein("title", "aa", 0, 0), Docs{26}, Costs{1}, rdr);
+  CheckQuery(*MakeLevenshtein("title", "ababab", 0, 10), Docs{16}, Costs{1},
              rdr);
-  CheckQuery(*MakeLevenshtein("title", "ababab", 0, 0), Docs{17}, Costs{1},
+  CheckQuery(*MakeLevenshtein("title", "ababab", 0, 0), Docs{16}, Costs{1},
              rdr);
 
   // distance 1
-  CheckQuery(*MakeLevenshtein("title", "", 1, 1024), Docs{28, 29}, Costs{2},
+  CheckQuery(*MakeLevenshtein("title", "", 1, 1024), Docs{27, 28}, Costs{2},
              rdr);
-  CheckQuery(*MakeLevenshtein("title", "", 1, 0), Docs{28, 29}, Costs{2}, rdr);
-  CheckQuery(*MakeLevenshtein("title", "", 1, 1), Docs{28}, Costs{1}, rdr);
-  CheckQuery(*MakeLevenshtein("title", "aa", 1, 1024), Docs{27, 28}, Costs{2},
+  CheckQuery(*MakeLevenshtein("title", "", 1, 0), Docs{27, 28}, Costs{2}, rdr);
+  CheckQuery(*MakeLevenshtein("title", "", 1, 1), Docs{27}, Costs{1}, rdr);
+  CheckQuery(*MakeLevenshtein("title", "aa", 1, 1024), Docs{26, 27}, Costs{2},
              rdr);
-  CheckQuery(*MakeLevenshtein("title", "aa", 1, 0), Docs{27, 28}, Costs{2},
+  CheckQuery(*MakeLevenshtein("title", "aa", 1, 0), Docs{26, 27}, Costs{2},
              rdr);
-  CheckQuery(*MakeLevenshtein("title", "ababab", 1, 1024), Docs{17}, Costs{1},
+  CheckQuery(*MakeLevenshtein("title", "ababab", 1, 1024), Docs{16}, Costs{1},
              rdr);
-  CheckQuery(*MakeLevenshtein("title", "ababab", 0, 1024), Docs{17}, Costs{1},
+  CheckQuery(*MakeLevenshtein("title", "ababab", 0, 1024), Docs{16}, Costs{1},
              rdr);
 
   // distance 2
-  CheckQuery(*MakeLevenshtein("title", "", 2, 1024), Docs{27, 28, 29}, Costs{3},
+  CheckQuery(*MakeLevenshtein("title", "", 2, 1024), Docs{26, 27, 28}, Costs{3},
              rdr);
-  CheckQuery(*MakeLevenshtein("title", "", 2, 0), Docs{27, 28, 29}, Costs{3},
+  CheckQuery(*MakeLevenshtein("title", "", 2, 0), Docs{26, 27, 28}, Costs{3},
              rdr);
-  CheckQuery(*MakeLevenshtein("title", "", 2, 1), Docs{28}, Costs{1}, rdr);
-  CheckQuery(*MakeLevenshtein("title", "", 2, 2), Docs{28, 29}, Costs{2}, rdr);
-  CheckQuery(*MakeLevenshtein("title", "aa", 2, 1024), Docs{27, 28, 29, 30, 32},
+  CheckQuery(*MakeLevenshtein("title", "", 2, 1), Docs{27}, Costs{1}, rdr);
+  CheckQuery(*MakeLevenshtein("title", "", 2, 2), Docs{27, 28}, Costs{2}, rdr);
+  CheckQuery(*MakeLevenshtein("title", "aa", 2, 1024), Docs{26, 27, 28, 29, 31},
              Costs{5}, rdr);
-  CheckQuery(*MakeLevenshtein("title", "aa", 2, 0), Docs{27, 28, 29, 30, 32},
+  CheckQuery(*MakeLevenshtein("title", "aa", 2, 0), Docs{26, 27, 28, 29, 31},
              Costs{5}, rdr);
-  CheckQuery(*MakeLevenshtein("title", "ababab", 2, 1024), Docs{17}, Costs{1},
+  CheckQuery(*MakeLevenshtein("title", "ababab", 2, 1024), Docs{16}, Costs{1},
              rdr);
-  CheckQuery(*MakeLevenshtein("title", "ababab", 2, 0), Docs{17}, Costs{1},
+  CheckQuery(*MakeLevenshtein("title", "ababab", 2, 0), Docs{16}, Costs{1},
              rdr);
 
   // distance 3
-  CheckQuery(*MakeLevenshtein("title", "", 3, 1024), Docs{27, 28, 29, 30, 31},
+  CheckQuery(*MakeLevenshtein("title", "", 3, 1024), Docs{26, 27, 28, 29, 30},
              Costs{5}, rdr);
-  CheckQuery(*MakeLevenshtein("title", "", 3, 0), Docs{27, 28, 29, 30, 31},
+  CheckQuery(*MakeLevenshtein("title", "", 3, 0), Docs{26, 27, 28, 29, 30},
              Costs{5}, rdr);
   CheckQuery(*MakeLevenshtein("title", "aaaa", 3, 10),
              Docs{
-               5,
-               7,
-               13,
+               4,
+               6,
+               12,
+               15,
                16,
                17,
                18,
-               19,
-               21,
+               20,
+               26,
                27,
-               28,
-               30,
-               32,
+               29,
+               31,
              },
              Costs{12}, rdr);
   CheckQuery(*MakeLevenshtein("title", "aaaa", 3, 0),
              Docs{
-               5,
-               7,
-               13,
+               4,
+               6,
+               12,
+               15,
                16,
                17,
                18,
-               19,
-               21,
+               20,
+               26,
                27,
-               28,
-               30,
-               32,
+               29,
+               31,
              },
              Costs{12}, rdr);
   CheckQuery(*MakeLevenshtein("title", "ababab", 3, 1024),
-             Docs{3, 5, 7, 13, 14, 15, 16, 17, 32}, Costs{9}, rdr);
+             Docs{2, 4, 6, 12, 13, 14, 15, 16, 31}, Costs{9}, rdr);
   CheckQuery(*MakeLevenshtein("title", "ababab", 3, 0),
-             Docs{3, 5, 7, 13, 14, 15, 16, 17, 32}, Costs{9}, rdr);
+             Docs{2, 4, 6, 12, 13, 14, 15, 16, 31}, Costs{9}, rdr);
 
   // distance 4
   CheckQuery(*MakeLevenshtein("title", "", 4, 1024),
-             Docs{27, 28, 29, 30, 31, 32}, Costs{6}, rdr);
-  CheckQuery(*MakeLevenshtein("title", "", 4, 0), Docs{27, 28, 29, 30, 31, 32},
+             Docs{26, 27, 28, 29, 30, 31}, Costs{6}, rdr);
+  CheckQuery(*MakeLevenshtein("title", "", 4, 0), Docs{26, 27, 28, 29, 30, 31},
              Costs{6}, rdr);
   CheckQuery(
     *MakeLevenshtein("title", "ababab", 4, 1024),
-    Docs{3, 4, 5, 6, 7, 10, 13, 14, 15, 16, 17, 18, 19, 21, 27, 30, 32, 34},
+    Docs{2, 3, 4, 5, 6, 9, 12, 13, 14, 15, 16, 17, 18, 20, 26, 29, 31, 33},
     Costs{18}, rdr);
   CheckQuery(
     *MakeLevenshtein("title", "ababab", 4, 0),
-    Docs{3, 4, 5, 6, 7, 10, 13, 14, 15, 16, 17, 18, 19, 21, 27, 30, 32, 34},
+    Docs{2, 3, 4, 5, 6, 9, 12, 13, 14, 15, 16, 17, 18, 20, 26, 29, 31, 33},
     Costs{18}, rdr);
 
   // default provider doesn't support Levenshtein distances > 4
@@ -449,48 +538,48 @@ TEST_P(ByEditDistanceTestCase, test_filter) {
   //////////////////////////////////////////////////////////////////////////////
 
   // distance 0 (term query)
-  CheckQuery(*MakeLevenshtein("title", "aa", 0, 1024, true), Docs{27}, Costs{1},
+  CheckQuery(*MakeLevenshtein("title", "aa", 0, 1024, true), Docs{26}, Costs{1},
              rdr);
-  CheckQuery(*MakeLevenshtein("title", "aa", 0, 0, true), Docs{27}, Costs{1},
+  CheckQuery(*MakeLevenshtein("title", "aa", 0, 0, true), Docs{26}, Costs{1},
              rdr);
-  CheckQuery(*MakeLevenshtein("title", "ababab", 0, 1024, true), Docs{17},
+  CheckQuery(*MakeLevenshtein("title", "ababab", 0, 1024, true), Docs{16},
              Costs{1}, rdr);
-  CheckQuery(*MakeLevenshtein("title", "ababab", 0, 0, true), Docs{17},
+  CheckQuery(*MakeLevenshtein("title", "ababab", 0, 0, true), Docs{16},
              Costs{1}, rdr);
 
   // distance 1
-  CheckQuery(*MakeLevenshtein("title", "", 1, 1024, true), Docs{28, 29},
+  CheckQuery(*MakeLevenshtein("title", "", 1, 1024, true), Docs{27, 28},
              Costs{2}, rdr);
-  CheckQuery(*MakeLevenshtein("title", "", 1, 0, true), Docs{28, 29}, Costs{2},
+  CheckQuery(*MakeLevenshtein("title", "", 1, 0, true), Docs{27, 28}, Costs{2},
              rdr);
-  CheckQuery(*MakeLevenshtein("title", "aa", 1, 1024, true), Docs{27, 28},
+  CheckQuery(*MakeLevenshtein("title", "aa", 1, 1024, true), Docs{26, 27},
              Costs{2}, rdr);
-  CheckQuery(*MakeLevenshtein("title", "aa", 1, 0, true), Docs{27, 28},
+  CheckQuery(*MakeLevenshtein("title", "aa", 1, 0, true), Docs{26, 27},
              Costs{2}, rdr);
-  CheckQuery(*MakeLevenshtein("title", "ababab", 1, 1024, true), Docs{17},
+  CheckQuery(*MakeLevenshtein("title", "ababab", 1, 1024, true), Docs{16},
              Costs{1}, rdr);
-  CheckQuery(*MakeLevenshtein("title", "ababab", 1, 0, true), Docs{17},
+  CheckQuery(*MakeLevenshtein("title", "ababab", 1, 0, true), Docs{16},
              Costs{1}, rdr);
 
   // distance 2
   CheckQuery(*MakeLevenshtein("title", "aa", 2, 1024, true),
-             Docs{27, 28, 29, 30, 32}, Costs{5}, rdr);
+             Docs{26, 27, 28, 29, 31}, Costs{5}, rdr);
   CheckQuery(*MakeLevenshtein("title", "aa", 2, 0, true),
-             Docs{27, 28, 29, 30, 32}, Costs{5}, rdr);
-  CheckQuery(*MakeLevenshtein("title", "ababab", 2, 1024, true), Docs{17, 18},
+             Docs{26, 27, 28, 29, 31}, Costs{5}, rdr);
+  CheckQuery(*MakeLevenshtein("title", "ababab", 2, 1024, true), Docs{16, 17},
              Costs{2}, rdr);
-  CheckQuery(*MakeLevenshtein("title", "ababab", 2, 0, true), Docs{17, 18},
+  CheckQuery(*MakeLevenshtein("title", "ababab", 2, 0, true), Docs{16, 17},
              Costs{2}, rdr);
 
   // distance 3
   CheckQuery(*MakeLevenshtein("title", "", 3, 1024, true),
-             Docs{27, 28, 29, 30, 31}, Costs{5}, rdr);
+             Docs{26, 27, 28, 29, 30}, Costs{5}, rdr);
   CheckQuery(*MakeLevenshtein("title", "", 3, 0, true),
-             Docs{27, 28, 29, 30, 31}, Costs{5}, rdr);
+             Docs{26, 27, 28, 29, 30}, Costs{5}, rdr);
   CheckQuery(*MakeLevenshtein("title", "ababab", 3, 1024, true),
-             Docs{3, 5, 7, 13, 14, 15, 16, 17, 18, 32}, Costs{10}, rdr);
+             Docs{2, 4, 6, 12, 13, 14, 15, 16, 17, 31}, Costs{10}, rdr);
   CheckQuery(*MakeLevenshtein("title", "ababab", 3, 0, true),
-             Docs{3, 5, 7, 13, 14, 15, 16, 17, 18, 32}, Costs{10}, rdr);
+             Docs{2, 4, 6, 12, 13, 14, 15, 16, 17, 31}, Costs{10}, rdr);
 
   // default provider doesn't support Damerau-Levenshtein distances > 3
   CheckQuery(*MakeLevenshtein("title", "", 4, 1024, true), Docs{}, Costs{0},
@@ -519,7 +608,7 @@ TEST_P(ByEditDistanceTestCase, bm25) {
         irs::IndexFeatures::Freq | irs::IndexFeatures::Norm;
     }
 
-    bool Write(irs::DataOutput&) const noexcept final { return true; }
+    bool Write(duckdb::WriteStream&) const noexcept final { return true; }
 
     irs::analysis::Tokenizer& GetTokens() const final { return *_analyzer; }
 
@@ -542,7 +631,7 @@ TEST_P(ByEditDistanceTestCase, bm25) {
         }
       });
 
-    auto opts = irs::tests::DefaultWriterOptions();
+    auto opts = tests::IndexOptions{};
 
     add_segment(gen, tests::kOmCreate, std::move(opts));
   }
@@ -550,10 +639,9 @@ TEST_P(ByEditDistanceTestCase, bm25) {
   std::array<irs::Scorer::ptr, 1> order{irs::BM25::Make(irs::BM25::Options{})};
   ASSERT_NE(nullptr, order.front());
 
-  auto index = open_reader(irs::tests::DefaultReaderOptions());
+  auto index = open_reader();
   ASSERT_EQ(1, index.size());
 
-  MaxMemoryCounter counter;
   irs::ColumnArgsFetcher fetcher;
 
   {
@@ -568,8 +656,7 @@ TEST_P(ByEditDistanceTestCase, bm25) {
     irs::Filter::ptr lowered =
       std::make_unique<irs::ByEditDistance>(std::move(filter));
     irs::Optimize(lowered, {.scored = true});
-    tests::PreparedFilter prepared{*lowered, index, order.front().get(),
-                                   counter};
+    tests::PreparedFilter prepared{*lowered, index, order.front().get()};
     ASSERT_NE(nullptr, prepared.Query(0));
 
     auto docs = prepared.ExecuteScored(0, fetcher);
@@ -579,10 +666,10 @@ TEST_P(ByEditDistanceTestCase, bm25) {
     ASSERT_FALSE(score.IsDefault());
 
     constexpr std::pair<float, irs::doc_id_t> kExpectedDocs[]{
-      {3.1589780f, 261},
-      {4.7384672f, 272},
-      {3.9487224f, 273},
-      {3.1589780f, 289},
+      {3.1589780f, 260},
+      {4.7384672f, 271},
+      {3.9487224f, 272},
+      {3.1589780f, 288},
     };
 
     auto expected_doc = std::begin(kExpectedDocs);
@@ -598,9 +685,6 @@ TEST_P(ByEditDistanceTestCase, bm25) {
 
     ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
   }
-  EXPECT_EQ(counter.current, 0);
-  EXPECT_GT(counter.max, 0);
-  counter.Reset();
 
   {
     irs::ByEditDistance filter;
@@ -614,8 +698,7 @@ TEST_P(ByEditDistanceTestCase, bm25) {
     irs::Filter::ptr lowered =
       std::make_unique<irs::ByEditDistance>(std::move(filter));
     irs::Optimize(lowered, {.scored = true});
-    tests::PreparedFilter prepared{*lowered, index, order.front().get(),
-                                   counter};
+    tests::PreparedFilter prepared{*lowered, index, order.front().get()};
     ASSERT_NE(nullptr, prepared.Query(0));
 
     fetcher.Clear();
@@ -627,8 +710,8 @@ TEST_P(ByEditDistanceTestCase, bm25) {
     ASSERT_FALSE(score.IsDefault());
 
     constexpr std::pair<float, irs::doc_id_t> kExpectedDocs[]{
-      {4.7384672f, 272},
-      {3.9487224f, 273},
+      {4.7384672f, 271},
+      {3.9487224f, 272},
     };
 
     auto expected_doc = std::begin(kExpectedDocs);
@@ -642,9 +725,6 @@ TEST_P(ByEditDistanceTestCase, bm25) {
       ++expected_doc;
     }
   }
-  EXPECT_EQ(counter.current, 0);
-  EXPECT_GT(counter.max, 0);
-  counter.Reset();
 
   // with prefix
   {
@@ -660,8 +740,7 @@ TEST_P(ByEditDistanceTestCase, bm25) {
     irs::Filter::ptr lowered =
       std::make_unique<irs::ByEditDistance>(std::move(filter));
     irs::Optimize(lowered, {.scored = true});
-    tests::PreparedFilter prepared{*lowered, index, order.front().get(),
-                                   counter};
+    tests::PreparedFilter prepared{*lowered, index, order.front().get()};
     ASSERT_NE(nullptr, prepared.Query(0));
 
     fetcher.Clear();
@@ -673,8 +752,8 @@ TEST_P(ByEditDistanceTestCase, bm25) {
     ASSERT_FALSE(score.IsDefault());
 
     constexpr std::pair<float, irs::doc_id_t> kExpectedDocs[]{
-      {4.7384672f, 272},
-      {3.9487224f, 273},
+      {4.7384672f, 271},
+      {3.9487224f, 272},
     };
 
     auto expected_doc = std::begin(kExpectedDocs);
@@ -691,9 +770,6 @@ TEST_P(ByEditDistanceTestCase, bm25) {
 
     ASSERT_FALSE(!irs::doc_limits::eof(docs->Next()));
   }
-  EXPECT_EQ(counter.current, 0);
-  EXPECT_GT(counter.max, 0);
-  counter.Reset();
 
   {
     irs::ByEditDistance filter;
@@ -707,8 +783,7 @@ TEST_P(ByEditDistanceTestCase, bm25) {
     irs::Filter::ptr lowered =
       std::make_unique<irs::ByEditDistance>(std::move(filter));
     irs::Optimize(lowered, {.scored = true});
-    tests::PreparedFilter prepared{*lowered, index, order.front().get(),
-                                   counter};
+    tests::PreparedFilter prepared{*lowered, index, order.front().get()};
     ASSERT_NE(nullptr, prepared.Query(0));
 
     fetcher.Clear();
@@ -720,11 +795,11 @@ TEST_P(ByEditDistanceTestCase, bm25) {
     ASSERT_FALSE(score.IsDefault());
 
     constexpr std::pair<float, irs::doc_id_t> kExpectedDocs[]{
-      {4.2365541f, 265},   {3.5304618f, 264},   {3.5304618f, 3054},
-      {3.5304618f, 3069},  {3.0130219f, 46355}, {3.0130219f, 46356},
-      {3.0130219f, 46357}, {2.8243694f, 263},   {2.8243694f, 3062},
-      {2.5108514f, 46353}, {2.5108514f, 46354}, {2.0086813f, 46350},
-      {2.0086813f, 46351}, {2.0086813f, 46352},
+      {4.2365541f, 264},   {3.5304618f, 263},   {3.5304618f, 3053},
+      {3.5304618f, 3068},  {3.0130219f, 46354}, {3.0130219f, 46355},
+      {3.0130219f, 46356}, {2.8243694f, 262},   {2.8243694f, 3061},
+      {2.5108514f, 46352}, {2.5108514f, 46353}, {2.0086813f, 46349},
+      {2.0086813f, 46350}, {2.0086813f, 46351},
     };
 
     std::vector<std::pair<float, irs::doc_id_t>> actual_docs;
@@ -758,9 +833,6 @@ TEST_P(ByEditDistanceTestCase, bm25) {
       ++expected_doc;
     }
   }
-  EXPECT_EQ(counter.current, 0);
-  EXPECT_GT(counter.max, 0);
-  counter.Reset();
 
   {
     irs::ByEditDistance filter;
@@ -774,8 +846,7 @@ TEST_P(ByEditDistanceTestCase, bm25) {
     irs::Filter::ptr lowered =
       std::make_unique<irs::ByEditDistance>(std::move(filter));
     irs::Optimize(lowered, {.scored = true});
-    tests::PreparedFilter prepared{*lowered, index, order.front().get(),
-                                   counter};
+    tests::PreparedFilter prepared{*lowered, index, order.front().get()};
     ASSERT_NE(nullptr, prepared.Query(0));
 
     fetcher.Clear();
@@ -787,9 +858,9 @@ TEST_P(ByEditDistanceTestCase, bm25) {
     ASSERT_FALSE(score.IsDefault());
 
     constexpr std::pair<float, irs::doc_id_t> kExpectedDocs[]{
-      {1.7405479f, 275},
+      {1.7405479f, 274},
+      {1.2378716f, 46375},
       {1.2378716f, 46376},
-      {1.2378716f, 46377},
     };
 
     std::vector<std::pair<float, irs::doc_id_t>> actual_docs;
@@ -824,9 +895,6 @@ TEST_P(ByEditDistanceTestCase, bm25) {
       ++expected_doc;
     }
   }
-  EXPECT_EQ(counter.current, 0);
-  EXPECT_GT(counter.max, 0);
-  counter.Reset();
 
   // with prefix
   {
@@ -842,8 +910,7 @@ TEST_P(ByEditDistanceTestCase, bm25) {
     irs::Filter::ptr lowered =
       std::make_unique<irs::ByEditDistance>(std::move(filter));
     irs::Optimize(lowered, {.scored = true});
-    tests::PreparedFilter prepared{*lowered, index, order.front().get(),
-                                   counter};
+    tests::PreparedFilter prepared{*lowered, index, order.front().get()};
     ASSERT_NE(nullptr, prepared.Query(0));
 
     fetcher.Clear();
@@ -855,9 +922,9 @@ TEST_P(ByEditDistanceTestCase, bm25) {
     ASSERT_FALSE(score.IsDefault());
 
     constexpr std::pair<float, irs::doc_id_t> kExpectedDocs[]{
-      {1.7405479f, 275},
+      {1.7405479f, 274},
+      {1.2378716f, 46375},
       {1.2378716f, 46376},
-      {1.2378716f, 46377},
     };
 
     std::vector<std::pair<float, irs::doc_id_t>> actual_docs;
@@ -892,9 +959,6 @@ TEST_P(ByEditDistanceTestCase, bm25) {
       ++expected_doc;
     }
   }
-  EXPECT_EQ(counter.current, 0);
-  EXPECT_GT(counter.max, 0);
-  counter.Reset();
 }
 
 TEST_P(ByEditDistanceTestCase, visit) {
@@ -906,11 +970,11 @@ TEST_P(ByEditDistanceTestCase, visit) {
   }
   const irs::field_id field = kPrefixId;
   // read segment
-  auto index = open_reader(irs::tests::DefaultReaderOptions());
+  auto index = open_reader();
   ASSERT_EQ(1, index.size());
   auto& segment = index[0];
   // get term dictionary for field
-  const auto* reader = segment.field(field);
+  const auto* reader = segment.Field(field);
   ASSERT_NE(nullptr, reader);
 
   {
@@ -1084,20 +1148,20 @@ TEST_P(ByEditDistanceTestCase, fuse_prefix) {
                                 &tests::GenericJsonFieldFactory);
     add_segment(gen);
   }
-  auto rdr = open_reader(irs::tests::DefaultReaderOptions());
+  auto rdr = open_reader();
 
   {
     irs::BooleanFilter root;
     AppendPrefix(root, "title", "aa");
     AppendEditDistance(root, MakeFilter("title", "aaaa", 2, 1024));
     CheckQuery(*tests::Optimized(std::move(root)),
-               Docs{5, 7, 13, 16, 19, 27, 32}, rdr);
+               Docs{4, 6, 12, 15, 18, 26, 31}, rdr);
   }
   {
     irs::BooleanFilter root;
     AppendPrefix(root, "title", "aaa");
     AppendEditDistance(root, MakeFilter("title", "aaaw", 0, 1024));
-    CheckQuery(*tests::Optimized(std::move(root)), Docs{32}, rdr);
+    CheckQuery(*tests::Optimized(std::move(root)), Docs{31}, rdr);
   }
 }
 
@@ -1107,16 +1171,15 @@ TEST_P(ByEditDistanceTestCase, blends_document_frequency) {
                                 &tests::GenericJsonFieldFactory);
     add_segment(gen);
   }
-  auto rdr = open_reader(irs::tests::DefaultReaderOptions());
+  auto rdr = open_reader();
   ASSERT_EQ(1, rdr.size());
 
   auto scorer = irs::BM25::Make(irs::BM25::Options{});
-  MaxMemoryCounter counter;
   irs::ColumnArgsFetcher fetcher;
 
   const auto scores_of = [&](const irs::Filter& filter) {
     std::map<irs::doc_id_t, irs::score_t> scores;
-    tests::PreparedFilter prepared{filter, rdr, scorer.get(), counter};
+    tests::PreparedFilter prepared{filter, rdr, scorer.get()};
     fetcher.Clear();
     auto docs = prepared.ExecuteScored(0, fetcher);
     auto score = docs->PrepareScore();
@@ -1274,9 +1337,10 @@ TEST_P(ByEditDistanceTestCase, top_terms_are_the_ranked_oracle) {
             continue;
           }
           const auto length = std::min(CodePoints(term).size(), size);
+          const irs::doc_id_t doc = i;
           ranked.push_back({1.f - static_cast<irs::score_t>(edits) /
                                     static_cast<irs::score_t>(length),
-                            term, static_cast<irs::doc_id_t>(i + 1)});
+                            term, doc});
         }
         absl::c_sort(ranked, [](const Ranked& lhs, const Ranked& rhs) {
           if (lhs.similarity != rhs.similarity) {
@@ -1318,7 +1382,7 @@ TEST_P(ByEditDistanceTestCase, top_terms_are_the_ranked_oracle) {
               ->with_ties = with_ties;
             CheckQuery(*filter, expected, rdr);
 
-            const auto* field = rdr[0].field(kTitleId);
+            const auto* field = rdr[0].Field(kTitleId);
             ASSERT_NE(nullptr, field);
             auto cursor = filter->CompileTermIterator(*field);
             ASSERT_NE(nullptr, cursor);
@@ -1342,7 +1406,7 @@ TEST_P(ByEditDistanceTestCase, max_merge_is_kept_whole_in_a_sum_parent) {
                                 &tests::GenericJsonFieldFactory);
     add_segment(gen);
   }
-  auto rdr = open_reader(irs::tests::DefaultReaderOptions());
+  auto rdr = open_reader();
   auto scorer = irs::BM25::Make(irs::BM25::Options{});
 
   const auto make = [](irs::ScoreMergeType merge) {
@@ -1376,7 +1440,7 @@ TEST_P(ByEditDistanceTestCase, max_merge_is_kept_whole_in_a_sum_parent) {
   EXPECT_EQ(flat, should_of(*make(irs::ScoreMergeType::Sum), nullptr));
 }
 
-static constexpr auto kTestDirs = tests::GetDirectories<tests::kTypesDefault>();
+static constexpr auto kTestDirs = tests::kDirParams;
 
 INSTANTIATE_TEST_SUITE_P(by_edit_distance_test, ByEditDistanceTestCase,
                          ::testing::Combine(::testing::ValuesIn(kTestDirs)),

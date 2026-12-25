@@ -16,7 +16,6 @@ def reachable_op_kinds(scenario, iterations=PROBE_ITERATIONS, seed=1, env=None):
         kinds.add(op.kind)
         state.note_created(op)
         state.note_rows(op)
-        state.note_attachment(op)
         state.note_dropped(op)
     return kinds
 

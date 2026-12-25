@@ -1,0 +1,15 @@
+show-column-names false
+
+statement ok
+create or replace table tbl (
+	a integer primary key DEFAULT 5,
+	b integer
+);
+
+statement ok
+insert into tbl DEFAULT VALUES;
+
+query
+FROM tbl
+----
+5	NULL

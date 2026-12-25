@@ -1,0 +1,12 @@
+show-column-names false
+
+control substitution on
+
+hash-threshold 1
+
+# description: Parquet file with gzip compression
+
+query
+select * from parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/lineitem-top10000.gzip.parquet')
+----
+160000 values hashing to c426ed43edd8e3facc674fa960099e12

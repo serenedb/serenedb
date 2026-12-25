@@ -21,7 +21,7 @@
 #pragma once
 
 #include <cstdint>
-#include <duckdb/common/typedefs.hpp>
+#include <iresearch/common/typedefs.hpp>
 #include <string>
 
 namespace sdb::replication {

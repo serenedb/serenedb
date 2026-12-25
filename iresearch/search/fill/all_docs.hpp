@@ -20,10 +20,12 @@
 
 #pragma once
 
+#include <roaring/bitset_util.h>
+
 #include <algorithm>
 
 #include "iresearch/formats/posting/common.hpp"
-#include "iresearch/index/index_reader.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/window.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
 #include "iresearch/utils/bit_utils.hpp"
@@ -33,8 +35,8 @@ namespace irs::fill {
 
 class AllDocs {
  public:
-  explicit AllDocs(const SubReader& segment) noexcept
-    : _last{static_cast<doc_id_t>(segment.docs_count())} {}
+  explicit AllDocs(const SegmentView& segment) noexcept
+    : _last{static_cast<doc_id_t>(segment.Docs()) - 1} {}
 
   doc_id_t FillOr(doc_id_t min, doc_id_t max, uint64_t* IRS_RESTRICT mask) {
     return FillOrImpl(min, max, mask, [](doc_id_t, doc_id_t) noexcept {});
@@ -44,7 +46,7 @@ class AllDocs {
   doc_id_t FillMerge(doc_id_t min, doc_id_t max, uint64_t* IRS_RESTRICT mask,
                      score_t* IRS_RESTRICT scores, score_t constant) {
     return FillOrImpl(min, max, mask,
-                      [=](doc_id_t begin, doc_id_t end) IRS_FORCE_INLINE {
+                      [=](uint32_t begin, uint32_t end) IRS_FORCE_INLINE {
                         for (auto i = begin; i != end; ++i) {
                           Merge<M>(scores[i], constant);
                         }
@@ -55,10 +57,10 @@ class AllDocs {
     doc_id_t begin = 0;
     doc_id_t end = 0;
     if (!Span(min, max, begin, end)) {
-      return doc_limits::eof();
+      return doc_limits::kEOF;
     }
-    detail::ClearInclusive(mask, begin - min, end - min - 1);
-    return end > _last ? doc_limits::eof() : end;
+    roaring::internal::bitset_reset_range(mask, begin - min, end - min);
+    return end > _last ? doc_limits::kEOF : end;
   }
 
  private:
@@ -68,11 +70,11 @@ class AllDocs {
     doc_id_t begin = 0;
     doc_id_t end = 0;
     if (!Span(min, max, begin, end)) {
-      return doc_limits::eof();
+      return doc_limits::kEOF;
     }
-    SetBitRange(mask, begin - min, end - min);
+    roaring::internal::bitset_set_range(mask, begin - min, end - min);
     write(begin - min, end - min);
-    return end > _last ? doc_limits::eof() : end;
+    return end > _last ? doc_limits::kEOF : end;
   }
 
   bool Span(doc_id_t min, doc_id_t max, doc_id_t& begin,

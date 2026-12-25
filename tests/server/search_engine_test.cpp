@@ -18,29 +18,101 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/algorithm/container.h>
+#include <absl/cleanup/cleanup.h>
+#include <absl/synchronization/mutex.h>
 #include <gtest/gtest.h>
 
-#include "runtime/runtime.h"
+#include <algorithm>
+#include <iresearch/main/client_context.hpp>
+#include <iresearch/main/connection.hpp>
+#include <iresearch/parallel/task_scheduler.hpp>
+#include <iresearch/runtime/runtime.hpp>
+#include <thread>
+#include <vector>
+
 #include "search/engine.h"
 
 namespace sdb::search {
 namespace {
 
-TEST(SearchEngineTest, ManualCompactionKeepsAnnWorkersWhenEverySlotIsBusy) {
-  Runtime runtime{1};
+TEST(SearchEngineTest, SnapshotsRunOnAtMostTheCompactionThreads) {
+  auto& runtime = irs::Runtime::Get();
   SearchEngine engine{runtime};
-  int held = 0;
-  while (engine.TryAcquireCompaction()) {
-    ++held;
-  }
-  ASSERT_EQ(held, SearchEngine::MaxConcurrentCompactions());
+  auto connection = irs::Runtime::Get().CreateConnection();
+  absl::Cleanup reset = [&] {
+    connection->Query("RESET GLOBAL compaction_threads");
+  };
+  const auto threads_of_snapshot = [&] {
+    absl::Mutex mutex;
+    std::vector<std::thread::id> threads;
+    engine.ParallelSnapshot(64, [&](size_t) {
+      absl::MutexLock lock{&mutex};
+      threads.push_back(std::this_thread::get_id());
+    });
+    EXPECT_EQ(threads.size(), 64U);
+    absl::c_sort(threads);
+    return std::ranges::unique(threads).begin() - threads.begin();
+  };
+
+  ASSERT_FALSE(
+    connection->Query("SET GLOBAL compaction_threads = 1")->HasError());
+  EXPECT_EQ(threads_of_snapshot(), 1);
+  ASSERT_FALSE(
+    connection->Query("SET GLOBAL compaction_threads = 2")->HasError());
+  EXPECT_LE(threads_of_snapshot(), 2);
+}
+
+TEST(SearchEngineTest, MergesAreRefusedOnceTheEngineStops) {
+  auto& runtime = irs::Runtime::Get();
+  SearchEngine engine{runtime};
+  ASSERT_TRUE(engine.EnterMerge());
+  engine.LeaveMerge();
+  engine.Stop();
+  EXPECT_FALSE(engine.EnterMerge());
+}
+
+TEST(SearchEngineTest, MergeContextsStartEveryLeaseClean) {
+  auto& runtime = irs::Runtime::Get();
+  SearchEngine engine{runtime};
+  auto& scheduler =
+    duckdb::TaskScheduler::GetScheduler(irs::Runtime::Get().Db());
+  auto session = scheduler.CreateAccount(duckdb::SchedulerClass::FOREGROUND);
+  const duckdb::ClientContext* leased = nullptr;
   {
-    const ManualCompactionSlot slot;
-    EXPECT_TRUE(slot.AnnEnv());
+    const MergeContexts::Lease merge{engine.Merges(),
+                                     {.account = session, .threads = 1}};
+    leased = &*merge;
+    EXPECT_EQ((*merge).GetSchedulerAccount(), session);
+    EXPECT_EQ(duckdb::TaskScheduler::QueryThreads(*merge), 1U);
+    (*merge).Interrupt();
   }
-  for (; held != 0; --held) {
-    engine.ReleaseCompaction();
-  }
+  EXPECT_EQ(session.use_count(), 1);
+  const auto background = engine.BackgroundMerges();
+  const MergeContexts::Lease merge{engine.Merges(), background};
+  EXPECT_EQ(&*merge, leased);
+  EXPECT_FALSE((*merge).InterruptPending());
+  EXPECT_EQ((*merge).GetSchedulerAccount(), background.account);
+  EXPECT_EQ(duckdb::TaskScheduler::QueryThreads(*merge),
+            std::max<duckdb::idx_t>(1, scheduler.NumberOfThreads() / 2));
+}
+
+TEST(SearchEngineTest, BackgroundMergesRunOnTheCompactionThreads) {
+  auto& runtime = irs::Runtime::Get();
+  SearchEngine engine{runtime};
+  auto& scheduler =
+    duckdb::TaskScheduler::GetScheduler(irs::Runtime::Get().Db());
+  auto connection = irs::Runtime::Get().CreateConnection();
+  ASSERT_FALSE(
+    connection->Query("SET GLOBAL compaction_threads = 3")->HasError());
+  absl::Cleanup reset = [&] {
+    connection->Query("RESET GLOBAL compaction_threads");
+  };
+  const auto background = engine.BackgroundMerges();
+  EXPECT_EQ(background.threads, 3U);
+  const MergeContexts::Lease merge{engine.Merges(), background};
+  EXPECT_EQ(duckdb::TaskScheduler::QueryThreads(*merge),
+            std::min<duckdb::idx_t>(3, scheduler.NumberOfThreads()));
 }
 
 }  // namespace

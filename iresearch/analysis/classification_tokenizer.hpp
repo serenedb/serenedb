@@ -20,25 +20,16 @@
 
 #pragma once
 
+#include "iresearch/analysis/fast_text/model.hpp"
 #include "iresearch/analysis/tokenizer.hpp"
 
-namespace fasttext {
-
-class FastText;
-
-}  // namespace fasttext
-namespace duckdb {
-
-class SharedObjectCache;
-
-}  // namespace duckdb
 namespace irs::analysis {
 
 class ClassificationTokenizer final
   : public TypedTokenizer<ClassificationTokenizer>,
     private util::Noncopyable {
  public:
-  using model_ptr = duckdb::shared_ptr<const fasttext::FastText>;
+  using model_ptr = std::shared_ptr<const fast_text::Model>;
 
   struct Options {
     using Owner = ClassificationTokenizer;
@@ -51,26 +42,27 @@ class ClassificationTokenizer final
     return "classify_text";
   }
 
-  static ptr Make(Options opts, duckdb::SharedObjectCache& cache);
+  static constexpr TokenTraits kTraits{
+    .explicit_pos = true,
+    .offsets = true,
+  };
+  static constexpr auto kTermType = duckdb::LogicalTypeId::VARCHAR;
+  static ptr Make(const Options& opts, const MakeContext& ctx);
 
   explicit ClassificationTokenizer(const Options& options,
                                    model_ptr model) noexcept;
-
-  TokenTraits Traits() const noexcept final {
-    return {
-      .explicit_pos = true,
-      .offsets = true,
-    };
-  }
 
   template<TokenLayout Layout>
   bool DoFill(duckdb::string_t value, TokenSink& sink);
 
  private:
   model_ptr _model;
-  std::vector<std::pair<float, std::string>> _predictions;
+  fast_text::Model::Scratch _scratch;
+  std::vector<fast_text::Prediction> _predictions;
   double _threshold;
   int32_t _top_k;
 };
+
+extern template class TypedTokenizer<ClassificationTokenizer>;
 
 }  // namespace irs::analysis

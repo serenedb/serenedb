@@ -1,0 +1,188 @@
+show-column-names false
+
+# description: Test LEAST/GREATEST
+
+# scalar usage
+query
+SELECT LEAST(1)
+----
+1
+
+query
+SELECT LEAST('hello world')
+----
+hello world
+
+query
+SELECT LEAST(1, 3)
+----
+1
+
+query
+SELECT LEAST(1, 3, 0)
+----
+0
+
+query
+SELECT LEAST(1, 3, 0, 2, 7, 8, 10, 11, -100, 30)
+----
+-100
+
+query
+SELECT LEAST(1, 3, 0, 2, 7, 8, 10, 11, -100, 30, NULL)
+----
+-100
+
+query
+SELECT LEAST(NULL, 3, 0, 2, 7, 8, 10, 11, -100, 30, 1)
+----
+-100
+
+query
+SELECT GREATEST(NULL, 1.0::FLOAT)
+----
+1
+
+# double
+query
+SELECT LEAST(1.0, 10.0)
+----
+1.0
+
+# strings
+query
+SELECT LEAST('hello', 'world')
+----
+hello
+
+query
+SELECT LEAST('hello', 'world', 'blabla', 'tree')
+----
+blabla
+
+query
+SELECT LEAST('hello', 'world', 'blabla', 'tree')
+----
+blabla
+
+# dates
+query
+SELECT LEAST(DATE '1992-01-01', DATE '1994-02-02', DATE '1991-01-01')
+----
+1991-01-01
+
+query
+SELECT LEAST(DATE '1992-01-01', DATE '1994-02-02', DATE '1991-01-01', NULL)
+----
+1991-01-01
+
+query
+SELECT LEAST(DATE '1992-01-01', DATE '1994-02-02', DATE '1991-01-01', DATE 'infinity', DATE '-infinity')
+----
+-infinity
+
+query
+SELECT GREATEST(DATE '1992-01-01', DATE '1994-02-02', DATE '1991-01-01', DATE 'infinity', DATE '-infinity')
+----
+infinity
+
+# timestamps
+query
+SELECT LEAST(TIMESTAMP '1992-01-01 13:45:21.890123', TIMESTAMP '1994-02-02 05:43:21', TIMESTAMP '1991-01-01 01:23:45')
+----
+1991-01-01 01:23:45
+
+query
+SELECT LEAST(TIMESTAMP '1992-01-01 13:45:21.890123', TIMESTAMP '1994-02-02 05:43:21', TIMESTAMP '1991-01-01 01:23:45', NULL)
+----
+1991-01-01 01:23:45
+
+query
+SELECT LEAST(TIMESTAMP '1992-01-01 13:45:21.890123', TIMESTAMP '1994-02-02 05:43:21', TIMESTAMP '1991-01-01 01:23:45', TIMESTAMP 'infinity', TIMESTAMP '-infinity')
+----
+-infinity
+
+query
+SELECT GREATEST(TIMESTAMP '1992-01-01 13:45:21.890123', TIMESTAMP '1994-02-02 05:43:21', TIMESTAMP '1991-01-01 01:23:45', TIMESTAMP 'infinity', TIMESTAMP '-infinity')
+----
+infinity
+
+# test mix of types
+statement error Cannot combine types
+SELECT LEAST(DATE '1992-01-01', 'hello', 123)
+
+# tables
+statement ok
+CREATE TABLE t1(i INTEGER, j INTEGER);
+
+statement ok
+INSERT INTO t1 VALUES (1, NULL), (2, 1), (3, 7);
+
+query
+SELECT LEAST(i, j), GREATEST(i, j) FROM t1 ORDER BY i;
+----
+1	1
+1	2
+3	7
+
+query
+SELECT LEAST(i, i + 1, j), GREATEST(i, i - 1, j) FROM t1 ORDER BY i;
+----
+1	1
+1	2
+3	7
+
+query
+SELECT LEAST(i, 800, i + 1, 1000, j), GREATEST(i, -1000, i - 1, -700, j, -800) FROM t1 ORDER BY i;
+----
+1	1
+1	2
+3	7
+
+query
+SELECT LEAST(i, 800, i + 1, 1000, j, NULL), GREATEST(i, -1000, i - 1, -700, j, -800) FROM t1 ORDER BY i;
+----
+1	1
+1	2
+3	7
+
+# selection vectors
+query
+SELECT LEAST(i, j), GREATEST(i, j) FROM t1 WHERE j IS NOT NULL ORDER BY i;
+----
+1	2
+3	7
+
+# row ids
+query
+SELECT LEAST(rowid + 10, i, j), GREATEST(i, rowid + 4, j) FROM t1 WHERE j IS NOT NULL ORDER BY i;
+----
+1	5
+3	7
+
+# generated strings
+query rowsort
+SELECT LEAST(REPEAT(i::VARCHAR, 20), j::VARCHAR) FROM t1;
+----
+1
+11111111111111111111
+33333333333333333333
+
+query
+SELECT greatest(CAST(52392441565678.308 AS DECIMAL(17,3)), CAST(52392441565678.308 AS DECIMAL(17,3)));
+----
+52392441565678.308
+
+# Volatile expressions must still be evaluated twice
+statement ok
+CREATE SEQUENCE least_greatest_sequence;
+
+query
+SELECT greatest(nextval('least_greatest_sequence'), nextval('least_greatest_sequence'));
+----
+2
+
+query
+SELECT least(nextval('least_greatest_sequence'), nextval('least_greatest_sequence'));
+----
+3

@@ -1,0 +1,7 @@
+# description: Recursive CTE error
+
+statement ok
+CREATE TABLE t0 (c0 INT);
+
+statement ok
+SELECT regr_count(1,1) FROM t0;

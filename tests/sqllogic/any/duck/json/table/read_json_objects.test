@@ -1,0 +1,244 @@
+show-column-names false
+
+control substitution on
+
+# description: Read ndjson files
+
+# we cannot check the error output for the specific byte, because on Windows the \n are replaced with \r\n
+# therefore, the byte count is different. So, we cut off the error message here
+statement error Malformed JSON
+select * from read_json_objects('${TEST_RESOURCES}/duckdb/data/json/unterminated_quotes.ndjson')
+
+# now it should work!
+query rowsort
+SELECT * FROM read_csv('${TEST_RESOURCES}/duckdb/data/json/example_n.ndjson', columns={'json': 'JSON'}, delim=NULL, header=0, quote=NULL, escape=NULL, auto_detect = false)
+----
+{"id":1,"name":"O Brother, Where Art Thou?"}
+{"id":2,"name":"Home for the Holidays"}
+{"id":3,"name":"The Firm"}
+{"id":4,"name":"Broadcast News"}
+{"id":5,"name":"Raising Arizona"}
+
+# example_n is with regular \n newlines
+query rowsort
+SELECT * FROM read_ndjson_objects('${TEST_RESOURCES}/duckdb/data/json/example_n.ndjson')
+----
+{"id":1,"name":"O Brother, Where Art Thou?"}
+{"id":2,"name":"Home for the Holidays"}
+{"id":3,"name":"The Firm"}
+{"id":4,"name":"Broadcast News"}
+{"id":5,"name":"Raising Arizona"}
+
+# this one does not have the 'records' param
+statement error Invalid named parameter
+SELECT * FROM read_ndjson_objects('${TEST_RESOURCES}/duckdb/data/json/example_n.ndjson', records='false')
+
+query rowsort
+SELECT * FROM read_ndjson_objects('${TEST_RESOURCES}/duckdb/data/json/example_n.ndjson')
+----
+{"id":1,"name":"O Brother, Where Art Thou?"}
+{"id":2,"name":"Home for the Holidays"}
+{"id":3,"name":"The Firm"}
+{"id":4,"name":"Broadcast News"}
+{"id":5,"name":"Raising Arizona"}
+
+# we can auto-detect that it's newline-delimited
+query rowsort
+SELECT * FROM read_json_objects('${TEST_RESOURCES}/duckdb/data/json/example_n.ndjson', format='auto')
+----
+{"id":1,"name":"O Brother, Where Art Thou?"}
+{"id":2,"name":"Home for the Holidays"}
+{"id":3,"name":"The Firm"}
+{"id":4,"name":"Broadcast News"}
+{"id":5,"name":"Raising Arizona"}
+
+# example_r is with \r newlines - works with unstructured
+query rowsort
+SELECT * FROM read_json_objects('${TEST_RESOURCES}/duckdb/data/json/example_r.ndjson', format='unstructured')
+----
+{"id":1,"name":"O Brother, Where Art Thou?"}
+{"id":2,"name":"Home for the Holidays"}
+{"id":3,"name":"The Firm"}
+{"id":4,"name":"Broadcast News"}
+{"id":5,"name":"Raising Arizona"}
+
+# we can detect that it's not newline-delimited
+query rowsort
+SELECT * FROM read_json_objects('${TEST_RESOURCES}/duckdb/data/json/example_r.ndjson', format='auto')
+----
+{"id":1,"name":"O Brother, Where Art Thou?"}
+{"id":2,"name":"Home for the Holidays"}
+{"id":3,"name":"The Firm"}
+{"id":4,"name":"Broadcast News"}
+{"id":5,"name":"Raising Arizona"}
+
+# \r newlines are NOT valid according to ndjson spec - this does not work, all a single line
+statement error
+SELECT * FROM read_ndjson_objects('${TEST_RESOURCES}/duckdb/data/json/example_r.ndjson')
+----
+<slt:ignore>Malformed JSON in file "<slt:ignore>/json/example_r.ndjson"<slt:ignore>
+
+
+# example_rn is with \r\n newlines
+query rowsort
+SELECT * FROM read_ndjson_objects('${TEST_RESOURCES}/duckdb/data/json/example_rn.ndjson')
+----
+{"id":1,"name":"O Brother, Where Art Thou?"}
+{"id":2,"name":"Home for the Holidays"}
+{"id":3,"name":"The Firm"}
+{"id":4,"name":"Broadcast News"}
+{"id":5,"name":"Raising Arizona"}
+
+query rowsort
+SELECT * FROM read_ndjson_objects('${TEST_RESOURCES}/duckdb/data/json/example_rn.ndjson')
+----
+{"id":1,"name":"O Brother, Where Art Thou?"}
+{"id":2,"name":"Home for the Holidays"}
+{"id":3,"name":"The Firm"}
+{"id":4,"name":"Broadcast News"}
+{"id":5,"name":"Raising Arizona"}
+
+# same but gzipped
+query rowsort
+SELECT * FROM read_ndjson_objects('${TEST_RESOURCES}/duckdb/data/json/example_rn.ndjson.gz')
+----
+{"id":1,"name":"O Brother, Where Art Thou?"}
+{"id":2,"name":"Home for the Holidays"}
+{"id":3,"name":"The Firm"}
+{"id":4,"name":"Broadcast News"}
+{"id":5,"name":"Raising Arizona"}
+
+query rowsort
+SELECT * FROM read_json_objects('${TEST_RESOURCES}/duckdb/data/json/example_rn.ndjson.gz', format='nd')
+----
+{"id":1,"name":"O Brother, Where Art Thou?"}
+{"id":2,"name":"Home for the Holidays"}
+{"id":3,"name":"The Firm"}
+{"id":4,"name":"Broadcast News"}
+{"id":5,"name":"Raising Arizona"}
+
+# multi-file scan
+query
+SELECT count(*) from read_json_objects(['${TEST_RESOURCES}/duckdb/data/json/example_n.ndjson', '${TEST_RESOURCES}/duckdb/data/json/example_r.ndjson', '${TEST_RESOURCES}/duckdb/data/json/example_rn.ndjson'], format='auto')
+----
+15
+
+query
+SELECT count(*) from read_ndjson_objects(['${TEST_RESOURCES}/duckdb/data/json/example_n.ndjson', '${TEST_RESOURCES}/duckdb/data/json/example_rn.ndjson'])
+----
+10
+
+# globbing
+query
+SELECT count(*) from read_json_objects('${TEST_RESOURCES}/duckdb/data/json/example_*.ndjson', format='auto')
+----
+15
+
+query
+SELECT count(*) from read_ndjson_objects('${TEST_RESOURCES}/duckdb/data/json/example_*n.ndjson')
+----
+10
+
+# empty file
+query
+select * from read_json_objects('${TEST_RESOURCES}/duckdb/data/json/empty.ndjson')
+----
+
+query
+select * from read_ndjson_objects('${TEST_RESOURCES}/duckdb/data/json/empty.ndjson')
+----
+
+# invalid json stuff
+statement error
+select * from read_json_objects('${TEST_RESOURCES}/duckdb/data/json/unterminated_quotes.ndjson', format='nd')
+----
+<slt:ignore>Malformed JSON in file "<slt:ignore>/json/unterminated_quotes.ndjson"<slt:ignore>
+
+
+statement error
+select * from read_ndjson_objects('${TEST_RESOURCES}/duckdb/data/json/unterminated_quotes.ndjson')
+----
+<slt:ignore>Malformed JSON in file "<slt:ignore>/json/unterminated_quotes.ndjson"<slt:ignore>
+
+
+# we can auto-detect and ignore the error (becomes NULL)
+query rowsort
+select * from read_json_objects('${TEST_RESOURCES}/duckdb/data/json/unterminated_quotes.ndjson', format='auto', ignore_errors=true)
+----
+NULL
+{"id":1,"name":"O Brother, Where Art Thou?"}
+{"id":2,"name":"Home for the Holidays"}
+{"id":4,"name":"Broadcast News"}
+{"id":5,"name":"Raising Arizona"}
+
+# multiple values per line (works for read_json_objects)
+query rowsort
+select * from read_json_objects('${TEST_RESOURCES}/duckdb/data/json/multiple_objects_per_line.ndjson', format='unstructured')
+----
+{"id":1,"name":"O Brother, Where Art Thou?"}
+{"id":2,"name":"Home for the Holidays"}
+{"id":3,"name":"The Firm"}
+{"id":4,"name":"Broadcast News"}
+{"id":5,"name":"Raising Arizona"}
+
+# does not work for read_ndjson_objects
+statement error
+select * from read_ndjson_objects('${TEST_RESOURCES}/duckdb/data/json/multiple_objects_per_line.ndjson')
+----
+<slt:ignore>Malformed JSON in file "<slt:ignore>/json/multiple_objects_per_line.ndjson"<slt:ignore>
+
+
+# what if we try to read a CSV?
+statement error Malformed JSON
+select * from read_json_objects('${TEST_RESOURCES}/duckdb/data/csv/tpcds_14.csv')
+
+statement error
+select * from read_ndjson_objects('${TEST_RESOURCES}/duckdb/data/csv/tpcds_14.csv')
+----
+<slt:ignore>Malformed JSON in file "<slt:ignore>/csv/tpcds_14.csv"<slt:ignore>
+
+
+# how about parquet?
+statement error Malformed JSON
+select * from read_json_objects('${TEST_RESOURCES}/duckdb/data/parquet-testing/blob.parquet')
+
+statement error
+select * from read_ndjson_objects('${TEST_RESOURCES}/duckdb/data/parquet-testing/blob.parquet')
+----
+<slt:ignore>Malformed JSON in file "<slt:ignore>/parquet-testing/blob.parquet"<slt:ignore>
+
+
+# we can also read the objects from a JSON array (not newline-delimited)
+query rowsort
+select * from read_json_objects('${TEST_RESOURCES}/duckdb/data/json/top_level_array.json')
+----
+{"conclusion":"cancelled"}
+{"conclusion":"cancelled"}
+
+# and auto-detect it
+query rowsort
+select * from read_json_objects('${TEST_RESOURCES}/duckdb/data/json/top_level_array.json', format='auto')
+----
+{"conclusion":"cancelled"}
+{"conclusion":"cancelled"}
+
+# the file only has one line, so if we read this as ndjson, we just get the array
+query
+select * from read_json_objects('${TEST_RESOURCES}/duckdb/data/json/top_level_array.json', format='nd')
+----
+[{"conclusion":"cancelled"}, {"conclusion":"cancelled"}]
+
+# trailing content after an otherwise valid document makes the line invalid JSON
+statement error
+select * from read_ndjson_objects('${TEST_RESOURCES}/duckdb/data/json/trailing_content.ndjson')
+----
+<slt:ignore>Malformed JSON in file "<slt:ignore>/json/trailing_content.ndjson"<slt:ignore>
+
+
+# with ignore_errors the invalid line becomes NULL
+query rowsort
+select * from read_ndjson_objects('${TEST_RESOURCES}/duckdb/data/json/trailing_content.ndjson', ignore_errors=true)
+----
+NULL
+{"a":1}
+{"a":3}

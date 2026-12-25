@@ -20,12 +20,16 @@
 
 #include "network/http/auth.h"
 
-#include <absl/strings/ascii.h>
+#include <absl/algorithm/container.h>
 #include <absl/strings/match.h>
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_split.h>
+#include <absl/strings/strip.h>
 
-#include <iresearch/utils/static_strings.hpp>
+#include <utility>
+#include <yaclib/coro/coro.hpp>
 
-#include "network/http/common.h"
+#include "utils/json_builder.h"
 
 namespace sdb::network::http {
 namespace {
@@ -47,136 +51,80 @@ bool TakeScheme(std::string_view& header, std::string_view scheme) {
 
 }  // namespace
 
-AuthResult HttpAuthenticator::Authenticate(
-  std::string_view authorization_header, bool is_loopback) const {
-  if (!Enabled()) {
-    // Unconfigured server: trust a local (loopback/unix) client, but never
-    // blanket-trust a remote HTTP peer.
-    return is_loopback ? AuthResult{}
-                       : AuthResult{.status = HttpStatus::Unauthorized};
+std::string DecodeAuthorization(std::string_view authorization) {
+  if (!TakeScheme(authorization, "Basic") &&
+      !TakeScheme(authorization, "ApiKey") &&
+      !TakeScheme(authorization, "Bearer")) {
+    return {};
   }
-  std::string_view header = authorization_header;
-  if (header.empty()) {
-    return {.status = HttpStatus::Unauthorized};
-  }
-  if (TakeScheme(header, "Basic")) {
-    return Basic(header, is_loopback);
-  }
-  if (TakeScheme(header, "ApiKey")) {
-    return ApiKey(header);
-  }
-  if (TakeScheme(header, "Bearer")) {
-    return Bearer(header);
-  }
-  return {.status = HttpStatus::Unauthorized};
+  return irs::pg::Base64Decode(authorization).value_or(std::string{});
 }
 
-AuthResult HttpAuthenticator::Basic(std::string_view payload,
-                                    bool is_loopback) const {
-  const auto decoded = network::Base64Decode(payload);
-  if (!decoded) {
-    return {.status = HttpStatus::Unauthorized};
+std::string_view BareBearerToken(std::string_view authorization) {
+  if (!TakeScheme(authorization, "Bearer") ||
+      absl::c_count(authorization, '.') != 2) {
+    return {};
   }
-  const std::string_view pair = *decoded;
-  const auto colon = pair.find(':');
-  if (colon == std::string_view::npos) {
-    return {.status = HttpStatus::Unauthorized};
-  }
-  const std::string_view user = pair.substr(0, colon);
-  const std::string_view password = pair.substr(colon + 1);
+  return authorization;
+}
 
-  const auto credential = _credentials->LookupCredential(user);
-  if (!credential) {
-    // Same trust semantics as the pg session: a user without a configured
-    // credential is not challenged -- but ONLY over a local (loopback/unix)
-    // connection. A remote peer to a passwordless role is refused, so the
-    // loopback convenience never extends to the network.
-    if (is_loopback) {
-      return {.context = {.user = std::string{user}}};
+Refusal Refuse(const pg::hba::Rule& token_rule, const HttpRequest& request,
+               bool https) {
+  constexpr std::string_view kMetadata =
+    "/.well-known/oauth-protected-resource";
+  Refusal refusal{
+    .body = std::string{kUnauthorizedBody},
+    .headers = std::string{kBasicChallenge},
+  };
+  if (token_rule.method != pg::hba::Method::Oauth) {
+    absl::StrAppend(&refusal.headers,
+                    "WWW-Authenticate: Bearer realm=\"serenedb\"\r\n");
+    return refusal;
+  }
+  const auto& oauth = token_rule.oauth;
+  const auto path = request.target.substr(0, request.target.find('?'));
+  const auto origin = absl::StrCat(https ? "https://" : "http://",
+                                   request.Header(HttpHeader::Host));
+  if (std::string_view resource = path;
+      request.method == HttpMethod::Get &&
+      absl::ConsumePrefix(&resource, kMetadata) &&
+      (resource.empty() || resource.front() == '/')) {
+    utils::JsonBuilder json;
+    json.AppendRaw(R"({"resource":)");
+    json.AppendQuoted(absl::StrCat(origin, resource));
+    json.AppendRaw(R"(,"authorization_servers":[)");
+    json.AppendQuoted(oauth.issuer);
+    json.AppendRaw(R"(],"scopes_supported":[)");
+    for (bool first = true; const std::string_view scope : absl::StrSplit(
+                              oauth.scope, ' ', absl::SkipEmpty())) {
+      if (!std::exchange(first, false)) {
+        json.AppendRaw(',');
+      }
+      json.AppendQuoted(scope);
     }
-    return {.status = HttpStatus::Unauthorized};
+    json.AppendRaw(R"(],"bearer_methods_supported":["header"]})");
+    return {.status = HttpStatus::Ok, .body = std::string{json.View()}};
   }
-  if (credential->cleartext) {
-    const auto& expected = *credential->cleartext;
-    if (password.size() == expected.size() &&
-        network::ConstantTimeEqual(
-          {reinterpret_cast<const uint8_t*>(password.data()), password.size()},
-          {reinterpret_cast<const uint8_t*>(expected.data()),
-           expected.size()})) {
-      return {.context = {.user = std::string{user}}};
-    }
-    return {.status = HttpStatus::Unauthorized};
-  }
-  if (credential->scram &&
-      network::VerifyCleartextAgainstScram(*credential->scram, password)) {
-    return {.context = {.user = std::string{user}}};
-  }
-  return {.status = HttpStatus::Unauthorized};
+  absl::StrAppend(&refusal.headers,
+                  "WWW-Authenticate: Bearer realm=\"serenedb\", scope=\"",
+                  oauth.scope, "\", resource_metadata=\"", origin, kMetadata,
+                  path == "/" ? std::string_view{""} : path, "\"\r\n");
+  return refusal;
 }
 
-AuthResult HttpAuthenticator::ApiKey(std::string_view payload) const {
-  if (_api_keys == nullptr) {
-    return {.status = HttpStatus::Unauthorized};
-  }
-  const auto decoded = network::Base64Decode(payload);
-  if (!decoded) {
-    return {.status = HttpStatus::Unauthorized};
-  }
-  const std::string_view pair = *decoded;
-  const auto colon = pair.find(':');
-  if (colon == std::string_view::npos) {
-    return {.status = HttpStatus::Unauthorized};
-  }
-  auto context =
-    _api_keys->Validate(pair.substr(0, colon), pair.substr(colon + 1));
-  if (!context) {
-    return {.status = HttpStatus::Unauthorized};
-  }
-  return {.context = std::move(*context)};
-}
-
-AuthResult HttpAuthenticator::Bearer(std::string_view payload) const {
-  if (_bearer == nullptr) {
-    return {.status = HttpStatus::Unauthorized};
-  }
-  auto context = _bearer->Validate(payload);
-  if (!context) {
-    return {.status = HttpStatus::Unauthorized};
-  }
-  return {.context = std::move(*context)};
-}
-
-namespace {
-
-bool SecureEquals(std::string_view a, std::string_view b) {
-  // Content compare is constant time; length short-circuits (same as the
-  // Basic-password path) so the secret length can leak via timing -- fine
-  // for a static flag credential.
-  return network::ConstantTimeEqual(
-    {reinterpret_cast<const uint8_t*>(a.data()), a.size()},
-    {reinterpret_cast<const uint8_t*>(b.data()), b.size()});
-}
-
-}  // namespace
-
-std::optional<AuthContext> FlagApiKeyValidator::Validate(
-  std::string_view id, std::string_view key) const {
-  // Evaluate both halves (no &&-short-circuit) so a right id + wrong key
-  // takes the same time as a wrong id.
-  const bool id_ok = SecureEquals(id, _id);
-  const bool key_ok = SecureEquals(key, _key);
-  if (id_ok && key_ok) {
-    return AuthContext{.user = std::string{irs::StaticStrings::kDefaultUser}};
-  }
-  return std::nullopt;
-}
-
-std::optional<AuthContext> FlagBearerValidator::Validate(
-  std::string_view token) const {
-  if (SecureEquals(token, _token)) {
-    return AuthContext{.user = std::string{irs::StaticStrings::kDefaultUser}};
-  }
-  return std::nullopt;
+yaclib::Task<pg::LoginStatus> HeaderSecrets::Prove(pg::hba::Method method,
+                                                   bool) {
+  const auto credential = _credentials.LookupCredential(_user);
+  const bool usable =
+    credential && (method != pg::hba::Method::Scram || credential->scram);
+  const auto verify = [&](const Credential& stored) {
+    return VerifyCleartext(stored, _user, _password);
+  };
+  const bool matches = usable
+                         ? verify(*credential)
+                         : verify({.scram = _credentials.MockScram(_user)});
+  const bool ok = usable && matches;
+  co_return ok ? pg::LoginStatus::kOk : pg::LoginStatus::kFailed;
 }
 
 }  // namespace sdb::network::http

@@ -1,0 +1,307 @@
+show-column-names false
+
+control substitution on
+
+# description: Test the AGGREGATE_STATE type name with get_state_type callback
+
+foreach type DOUBLE INTEGER BIGINT SMALLINT HUGEINT
+
+# avg() has the new get_state_type callback
+query
+SELECT typeof(avg(1.0::${type}) EXPORT_STATE);
+----
+AGGREGATE_STATE
+
+# Works in a table
+# (Forward compatability tests are covered because of this statement) 
+statement ok
+CREATE TABLE t1_${type} AS SELECT avg(range::${type}) EXPORT_STATE as state FROM range(10);
+
+# Test reading from the table
+# We cannot run in force storage mode, as this configuration still uses the old serialization version
+query
+SELECT column_type FROM (DESCRIBE t1_${type}) WHERE column_name = 'state';
+----
+AGGREGATE_STATE
+
+# Test combine and finalize
+query
+SELECT finalize(combine(state, state)) FROM t1_${type};
+----
+4.5
+
+# Test that state typing is independent of input expressions
+statement ok
+INSERT INTO t1_${type} SELECT avg((range::${type} + 10.0)::${type}) EXPORT_STATE FROM range(10);
+
+query
+SELECT finalize(state) FROM t1_${type} ORDER BY 1;
+----
+4.5
+14.5
+
+# Test combine with multiple states
+query
+SELECT finalize(combine(state, state)) FROM t1_${type} ORDER BY 1;
+----
+4.5
+14.5
+
+endloop
+
+# count() now has the new get_state_type callback
+query
+SELECT typeof(count(1) EXPORT_STATE);
+----
+AGGREGATE_STATE
+
+# count(INT) (as opted-in) is still serialized correctly
+statement ok
+CREATE TABLE t2_count_int AS SELECT count(range::INT) EXPORT_STATE as state FROM range(10);
+
+# bit_xor is now opted-in to optional state
+query
+SELECT typeof(bit_xor(1::BIGINT) EXPORT_STATE);
+----
+AGGREGATE_STATE
+
+# skewness is now opted-in to struct-based state
+query
+SELECT typeof(skewness(1) EXPORT_STATE);
+----
+AGGREGATE_STATE
+
+# approx_count_distinct exports its sketch (the precision and the registers)
+query
+SELECT typeof(approx_count_distinct(1) EXPORT_STATE);
+----
+AGGREGATE_STATE
+
+# aggregate functions that are not opted-in cannot export their state
+statement error does not have a state type callback
+SELECT typeof(histogram(1) EXPORT_STATE);
+
+# Test with interval type
+query
+SELECT typeof(avg(INTERVAL '1 day' ) EXPORT_STATE);
+----
+AGGREGATE_STATE
+
+# Test with TIMESTAMP type
+query
+SELECT typeof(avg(TIMESTAMP '2020-01-01 00:00:00' ) EXPORT_STATE);
+----
+AGGREGATE_STATE
+
+# Test with TIMESTAMP WITH TIME ZONE type
+query
+SELECT typeof(avg(TIMESTAMPTZ '2020-01-01 00:00:00+00' ) EXPORT_STATE);
+----
+AGGREGATE_STATE
+
+# Test with TIME type
+query
+SELECT typeof(avg(TIME '12:00:00' ) EXPORT_STATE);
+----
+AGGREGATE_STATE
+
+# Test with TIME WITH TIME ZONE type
+query
+SELECT typeof(avg(TIMETZ '12:00:00+00' ) EXPORT_STATE);
+----
+AGGREGATE_STATE
+
+# Test with DECIMAL type
+query
+SELECT typeof(avg(1.2) EXPORT_STATE);
+----
+AGGREGATE_STATE
+
+# Casting to struct should work
+query
+SELECT (avg(42) export_state)::struct(count ubigint, "value" integer);
+----
+(1,42)
+
+# Casting to struct that should be casted to a different struct should also work
+query
+SELECT (avg(42) export_state)::struct(count ubigint, "value" double);
+----
+(1,42)
+
+# Casting count state to underlying type should work
+query
+SELECT (count(42) export_state)::bigint;
+----
+1
+
+# Casting count(*) state to underlying type should also work
+query
+SELECT (count(*) export_state)::bigint;
+----
+1
+
+# first() now has the new get_state_type callback
+query
+SELECT typeof(first(42) EXPORT_STATE);
+----
+AGGREGATE_STATE
+
+# last() now has the new get_state_type callback
+query
+SELECT typeof(last(42) EXPORT_STATE);
+----
+AGGREGATE_STATE
+
+# any_value() now has the new get_state_type callback
+query
+SELECT typeof(any_value(42) EXPORT_STATE);
+----
+AGGREGATE_STATE
+
+# Casting first state to struct should work
+query
+SELECT (first(42) export_state)::struct("value" integer);
+----
+(42)
+
+# Casting last state to struct should work
+query
+SELECT (last(42) export_state)::struct("value" integer);
+----
+(42)
+
+# Casting any_value state to struct should work
+query
+SELECT (any_value(42) export_state)::struct("value" integer);
+----
+(42)
+
+# product() has the new get_state_type callback
+query
+SELECT typeof(product(1.0::DOUBLE) EXPORT_STATE);
+----
+AGGREGATE_STATE
+
+# Works in a table
+statement ok
+CREATE TABLE t3_product AS SELECT product(range::DOUBLE) EXPORT_STATE as state FROM range(1, 6);
+
+# Test reading from the table
+query
+SELECT column_type FROM (DESCRIBE t3_product) WHERE column_name = 'state';
+----
+AGGREGATE_STATE
+
+# Test combine and finalize
+query
+SELECT finalize(combine(state, state)) FROM t3_product;
+----
+14400
+
+# Test that state typing is independent of input expressions
+statement ok
+INSERT INTO t3_product SELECT product((range::DOUBLE + 10.0)::DOUBLE) EXPORT_STATE FROM range(1, 6);
+
+query
+SELECT finalize(state) FROM t3_product ORDER BY 1;
+----
+120
+360360
+
+# Test combine with multiple states
+query
+SELECT finalize(combine(state, state)) FROM t3_product ORDER BY 1;
+----
+14400
+129859329600
+
+# Casting product state to double should work (product uses OptionalStateType<double>)
+query
+SELECT (product(2.0) export_state)::double;
+----
+2
+
+# Test product with empty result (should be NULL when no rows)
+query
+SELECT finalize(product(1.0::DOUBLE) EXPORT_STATE) IS NULL FROM (SELECT 1 WHERE FALSE);
+----
+t
+
+# Regression aggregates now have struct-based state export
+# regr_count
+query
+SELECT typeof(regr_count(1.0, 2.0) EXPORT_STATE);
+----
+AGGREGATE_STATE
+
+# regr_avgx, regr_avgy
+query
+SELECT typeof(regr_avgx(1.0, 2.0) EXPORT_STATE);
+----
+AGGREGATE_STATE
+
+query
+SELECT typeof(regr_avgy(1.0, 2.0) EXPORT_STATE);
+----
+AGGREGATE_STATE
+
+# regr_slope
+query
+SELECT typeof(regr_slope(1.0, 2.0) EXPORT_STATE);
+----
+AGGREGATE_STATE
+
+# regr_intercept
+query
+SELECT typeof(regr_intercept(1.0, 2.0) EXPORT_STATE);
+----
+AGGREGATE_STATE
+
+# regr_r2
+query
+SELECT typeof(regr_r2(1.0, 2.0) EXPORT_STATE);
+----
+AGGREGATE_STATE
+
+# regr_sxx, regr_syy
+query
+SELECT typeof(regr_sxx(1.0, 2.0) EXPORT_STATE);
+----
+AGGREGATE_STATE
+
+query
+SELECT typeof(regr_syy(1.0, 2.0) EXPORT_STATE);
+----
+AGGREGATE_STATE
+
+# regr_sxy
+query
+SELECT typeof(regr_sxy(1.0, 2.0) EXPORT_STATE);
+----
+AGGREGATE_STATE
+
+# regr_count: create table, describe, combine and finalize
+statement ok
+CREATE TABLE t_regr_count AS SELECT regr_count(range::DOUBLE, range::DOUBLE + 1) EXPORT_STATE as state FROM range(10);
+
+query
+SELECT column_type FROM (DESCRIBE t_regr_count) WHERE column_name = 'state';
+----
+AGGREGATE_STATE
+
+query
+SELECT finalize(combine(state, state)) FROM t_regr_count;
+----
+20
+
+# Casting regression state to struct should work
+query
+SELECT (regr_count(1.0, 2.0) export_state)::ubigint;
+----
+1
+
+query
+SELECT (regr_avgx(1.0, 2.0) export_state)::struct(sum double, count ubigint);
+----
+(2,1)

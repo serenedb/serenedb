@@ -1,0 +1,93 @@
+show-column-names false
+
+control substitution on
+
+# description: Substring test with UTF8
+
+statement ok
+CREATE TABLE strings(s VARCHAR);
+
+statement ok
+INSERT INTO strings VALUES ('twoñthree₡four🦆end')
+
+query
+SELECT substring(s from 1 for 7) FROM strings
+----
+twoñthr
+
+query
+SELECT substring(s from 10 for 7) FROM strings
+----
+₡four🦆e
+
+query
+SELECT substring(s from 15 for 7) FROM strings
+----
+🦆end
+
+foreach FUN substr substring_grapheme
+
+# negative lengths and offsets
+query
+SELECT ${FUN}(s, -4, 4) FROM strings
+----
+🦆end
+
+query
+SELECT ${FUN}(s, -1, -4) FROM strings
+----
+r🦆en
+
+query
+SELECT ${FUN}(s, 0, -4) FROM strings
+----
+(empty)
+
+query
+SELECT ${FUN}(s, 0, 5) FROM strings
+----
+twoñ
+
+query
+SELECT ${FUN}(s, 5, -5) FROM strings
+----
+twoñ
+
+# length is optional
+query
+SELECT ${FUN}(s, 5) FROM strings
+----
+three₡four🦆end
+
+# ASCII prefix in front of a non-ASCII suffix: the byte-slice path may only be taken while
+# the code points that determine the result are ASCII
+query
+SELECT ${FUN}(s, 1, 3) FROM strings
+----
+two
+
+query
+SELECT ${FUN}(s, 2, 3) FROM strings
+----
+woñ
+
+# very large negative offset with a small positive length: the requested window is
+# entirely before the start of the string, so the result should be empty
+query
+SELECT ${FUN}(s, -12345678, 12) FROM strings
+----
+(empty)
+
+query
+SELECT ${FUN}(s, -2147483648, 2) FROM strings
+----
+(empty)
+
+endloop
+
+# negative offset past the start of a multi-byte string: the byte-based window overlaps the
+# string, but the grapheme-based window might not
+query
+SELECT substring_grapheme('ääääää', -10, 2), substring_grapheme('ääääää', -10, 5), substring_grapheme('ääääää', -10, 6)
+----
+(empty)	ä	ää

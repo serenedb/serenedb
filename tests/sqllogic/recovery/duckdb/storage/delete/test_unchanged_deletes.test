@@ -1,0 +1,43 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test reloading unchanged deletes
+
+# load the DB from disk
+statement ok
+CREATE TABLE integers AS FROM range(4) t(i)
+
+statement count 2
+DELETE FROM integers WHERE i%2=0
+
+query
+SELECT COUNT(*) FROM integers
+----
+2
+
+statement ok
+CREATE TABLE integers2(i int);
+
+# repeatedly add elements and checkpoint
+loop i 0 10
+
+query
+SELECT COUNT(*) FROM integers
+----
+2
+
+statement ok
+INSERT INTO integers2 VALUES (${i});
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+endloop

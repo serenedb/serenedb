@@ -1,0 +1,89 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: test the iceberg_default_format_version setting used when creating a table without an explicit format-version
+
+# default value is 2
+query
+SELECT current_setting('iceberg_default_format_version');
+----
+2
+
+# setting it to 1 is not implemented
+statement error
+set iceberg_default_format_version=1;
+----
+<REGEX>:.*format-version 1.*
+
+
+# setting it to 4+ is an invalid configuration
+statement error
+set iceberg_default_format_version=4;
+----
+<REGEX>:.*iceberg_default_format_version.*
+
+
+# negative values are rejected by the UBIGINT type coercion
+statement error
+set iceberg_default_format_version=-1;
+
+statement ok
+CREATE SCHEMA IF NOT EXISTS my_datalake.default_${__DATABASE__};
+
+statement ok
+use my_datalake.default_${__DATABASE__};
+
+# with the default (2), a table created without a format-version property is v2
+statement ok
+drop table if exists default_format_version_tbl;
+
+statement ok
+create table default_format_version_tbl (a int);
+
+query
+SELECT metadata."format-version"::INT FROM iceberg_load_table_response('my_datalake.default_${__DATABASE__}.default_format_version_tbl');
+----
+2
+
+# set the default to 3 and confirm a new table without an explicit format-version is v3
+statement ok
+set iceberg_default_format_version=3;
+
+query
+SELECT current_setting('iceberg_default_format_version');
+----
+3
+
+statement ok
+drop table if exists default_format_version_tbl;
+
+statement ok
+create table default_format_version_tbl (a int);
+
+query
+SELECT metadata."format-version"::INT FROM iceberg_load_table_response('my_datalake.default_${__DATABASE__}.default_format_version_tbl');
+----
+3
+
+# an explicit format-version property still overrides the default
+statement ok
+drop table if exists explicit_format_version_tbl;
+
+statement ok
+create table explicit_format_version_tbl (a int) WITH ('format-version'='2');
+
+query
+SELECT metadata."format-version"::INT FROM iceberg_load_table_response('my_datalake.default_${__DATABASE__}.explicit_format_version_tbl');
+----
+2

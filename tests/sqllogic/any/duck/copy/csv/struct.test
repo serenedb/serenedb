@@ -1,0 +1,10 @@
+show-column-names false
+
+control substitution on
+
+# description: Verify that we can sniff a struct string properly
+
+query
+FROM '${TEST_RESOURCES}/duckdb/data/csv/struct.csv'
+----
+{'a': 1, 'b': 2}

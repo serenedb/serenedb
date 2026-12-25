@@ -27,6 +27,7 @@
 
 #include "iresearch/analysis/text/classify/block_masks.hpp"
 #include "iresearch/analysis/token_batch.hpp"
+#include "iresearch/analysis/typed_tokenizer_impl.hpp"
 #include "iresearch/utils/shared.hpp"
 
 namespace irs::analysis {
@@ -111,12 +112,14 @@ IRS_FORCE_INLINE void EmitToken(TokenSink& sink, const byte_type* base,
 }  // namespace
 
 DelimitedTokenizer::DelimitedTokenizer(std::string_view delimiter)
-  : _delim(ViewCast<byte_type>(delimiter)),
+  : TypedTokenizer{kTraits},
+    _delim(ViewCast<byte_type>(delimiter)),
     _mode(delimiter.empty()       ? Mode::Chars
           : delimiter.size() == 1 ? Mode::Single
                                   : Mode::Multi) {}
 
-Tokenizer::ptr DelimitedTokenizer::Make(Options opts) {
+Tokenizer::ptr DelimitedTokenizer::Make(const Options& opts,
+                                        const MakeContext& /*ctx*/) {
   return std::make_unique<DelimitedTokenizer>(opts.delimiter);
 }
 

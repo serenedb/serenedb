@@ -96,11 +96,11 @@ class BooleanWindow
     requires kBounded
   {
     if (doc_limits::eof(target)) {
-      return doc_limits::eof();
+      return doc_limits::kEOF;
     }
     if (!_filled || target >= _min + detail::kWindowDocs) {
       if (_spent) {
-        return doc_limits::eof();
+        return doc_limits::kEOF;
       }
       this->Refill(target);
     }
@@ -120,7 +120,7 @@ class BooleanWindow
     requires kScored
   {
     SDB_ASSERT(slot < kScoreBlock);
-    const auto offset = _doc - _min;
+    const uint32_t offset = _doc - _min;
     _gathered[slot] =
       offset < detail::kWindowDocs ? _window[offset] : score_t{0};
   }
@@ -131,12 +131,10 @@ class BooleanWindow
       if constexpr (kBounded) {
         score_t top = 0;
         for (uint32_t w = 0; w != detail::kWindowWords; ++w) {
-          auto word = words[w];
           const auto base = w * detail::kWindowBits;
-          while (word != 0) {
-            top = std::max(top, _window[base + std::countr_zero(word)]);
-            word = PopBit(word);
-          }
+          ForEachSetBit(words[w], [&](uint32_t bit) IRS_FORCE_INLINE {
+            top = std::max(top, _window[base + bit]);
+          });
         }
         _max = top;
       }

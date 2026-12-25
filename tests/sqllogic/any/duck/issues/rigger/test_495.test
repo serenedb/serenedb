@@ -1,0 +1,34 @@
+show-column-names false
+
+# description: Issue 495
+
+# Comparison on UNIQUE NUMERIC column causes a query to omit a row in the result set
+statement ok
+CREATE TABLE t0(c0 DOUBLE UNIQUE);
+
+statement ok
+INSERT INTO t0(c0) VALUES (1163404482), (0), (488566);
+
+query
+SELECT * FROM t0 WHERE c0 > 0.1 ORDER BY 1;
+----
+488566
+1163404482
+
+query
+SELECT * FROM t0 WHERE c0 >= 0.1 ORDER BY 1;
+----
+488566
+1163404482
+
+query
+SELECT * FROM t0 WHERE 0.1 < c0 ORDER BY 1;
+----
+488566
+1163404482
+
+query
+SELECT * FROM t0 WHERE 0.1 <= c0 ORDER BY 1;
+----
+488566
+1163404482

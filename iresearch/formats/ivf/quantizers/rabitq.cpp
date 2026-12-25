@@ -18,15 +18,522 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <faiss/MetricType.h>
-#include <faiss/impl/RaBitQUtils.h>
-#include <faiss/impl/RaBitQuantizerMultiBit.h>
+#include <absl/algorithm/container.h>
+
+#include <cmath>
+#include <limits>
+#include <queue>
+#include <span>
 
 #include "iresearch/formats/ivf/quantizers/common.hpp"
 #include "iresearch/index/vector_distance.hpp"
+#include "iresearch/index/vector_kernels.hpp"
+
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wpsabi"
 
 namespace irs::quantizers {
 namespace {
+
+struct [[gnu::packed]] SignBitFactors {
+  float or_minus_c_l2sqr = 0;
+  float dp_multiplier = 0;
+};
+
+struct [[gnu::packed]] SignBitFactorsWithError : SignBitFactors {
+  float f_error = 0;
+};
+
+struct [[gnu::packed]] ExtraBitsFactors {
+  float f_add_ex = 0;
+  float f_rescale_ex = 0;
+};
+
+static_assert(sizeof(SignBitFactors) == 8);
+static_assert(sizeof(SignBitFactorsWithError) == 12);
+static_assert(sizeof(ExtraBitsFactors) == 8);
+
+struct QueryFactors {
+  float c1 = 0;
+  float c2 = 0;
+  float c34 = 0;
+  float qr_to_c_l2sqr = 0;
+  float qr_norm_l2sqr = 0;
+  float q_dot_c = 0;
+  float g_error = 0;
+};
+
+constexpr uint8_t kRaBitQMaxCode = 255;
+
+size_t PerVectorStorage(size_t nb_bits, size_t d) noexcept {
+  const size_t ex_bits = nb_bits - 1;
+  if (ex_bits == 0) {
+    return sizeof(SignBitFactors);
+  }
+  return sizeof(SignBitFactorsWithError) + sizeof(ExtraBitsFactors) +
+         (d * ex_bits + 7) / 8;
+}
+
+SignBitFactorsWithError VectorFactors(const float* x, size_t d,
+                                      const float* centroid, bool l2,
+                                      bool compute_error) {
+  float norm_l2sqr = 0.0f;
+  float or_l2sqr = 0.0f;
+  float dp_oo = 0.0f;
+  for (size_t j = 0; j < d; j++) {
+    const float x_val = x[j];
+    const float or_minus_c = x_val - centroid[j];
+    const float or_minus_c_sq = or_minus_c * or_minus_c;
+    norm_l2sqr += or_minus_c_sq;
+    or_l2sqr += x_val * x_val;
+    const bool xb = or_minus_c > 0.0f;
+    dp_oo += xb ? or_minus_c : -or_minus_c;
+  }
+  constexpr float kEpsilon = std::numeric_limits<float>::epsilon();
+  constexpr float kConstEpsilon = 1.9f;
+  SDB_ASSERT(d > 1);
+  const float inv_d_sqrt = 1.0f / std::sqrt(static_cast<float>(d));
+  const float sqrt_norm_l2 = std::sqrt(norm_l2sqr);
+  const float inv_norm_l2 = norm_l2sqr < kEpsilon ? 1.0f : 1.0f / sqrt_norm_l2;
+  const float normalized_dp = dp_oo * inv_norm_l2 * inv_d_sqrt;
+  const float inv_dp_oo =
+    std::abs(normalized_dp) < kEpsilon ? 1.0f : 1.0f / normalized_dp;
+  SignBitFactorsWithError factors;
+  factors.or_minus_c_l2sqr = l2 ? norm_l2sqr : norm_l2sqr - or_l2sqr;
+  factors.dp_multiplier = inv_dp_oo * sqrt_norm_l2;
+  if (compute_error) {
+    const float xu_cb_norm_sqr = static_cast<float>(d) * 0.25f;
+    const float ip_resi_xucb = 0.5f * dp_oo;
+    float tmp_error = 0.0f;
+    if (std::abs(ip_resi_xucb) > kEpsilon) {
+      const float ratio_sq =
+        (norm_l2sqr * xu_cb_norm_sqr) / (ip_resi_xucb * ip_resi_xucb);
+      if (ratio_sq > 1.0f) {
+        tmp_error = sqrt_norm_l2 * kConstEpsilon *
+                    std::sqrt((ratio_sq - 1.0f) / static_cast<float>(d - 1));
+      }
+    }
+    factors.f_error = l2 ? 2.0f * tmp_error : 1.0f * tmp_error;
+  }
+  return factors;
+}
+
+constexpr float kTightStart[9] = {0.0f,  0.15f, 0.20f, 0.52f, 0.59f,
+                                  0.71f, 0.75f, 0.77f, 0.81f};
+
+constexpr double kExEps = 1e-5;
+
+struct NextStep {
+  float t;
+  size_t dim;
+};
+
+float OptimalScaling(const float* o_abs, size_t d, size_t nb_bits) {
+  const size_t ex_bits = nb_bits - 1;
+  constexpr int kNEnum = 10;
+  const int max_code = (1 << ex_bits) - 1;
+  const float max_o = *absl::c_max_element(std::span{o_abs, d});
+  const float t_end = static_cast<float>(max_code + kNEnum) / max_o;
+  const float t_start = t_end * kTightStart[ex_bits];
+  std::vector<float> inv_o_abs(d);
+  for (size_t i = 0; i < d; ++i) {
+    inv_o_abs[i] = 1.0f / o_abs[i];
+  }
+  std::vector<int> cur_o_bar(d);
+  float sqr_denominator = static_cast<float>(d) * 0.25f;
+  float numerator = 0.0f;
+  for (size_t i = 0; i < d; ++i) {
+    const int cur = static_cast<int>((t_start * o_abs[i]) + kExEps);
+    cur_o_bar[i] = cur;
+    sqr_denominator += static_cast<float>(cur * cur + cur);
+    numerator += (cur + 0.5f) * o_abs[i];
+  }
+  float inv_sqrt_denom = 1.0f / std::sqrt(sqr_denominator);
+  const auto later = [](const NextStep& a, const NextStep& b) {
+    return b.t < a.t || (!(a.t < b.t) && b.dim < a.dim);
+  };
+  std::vector<NextStep> storage;
+  storage.reserve(d);
+  std::priority_queue<NextStep, std::vector<NextStep>, decltype(later)> next_t(
+    later, std::move(storage));
+  for (size_t i = 0; i < d; ++i) {
+    const float t_next = static_cast<float>(cur_o_bar[i] + 1) * inv_o_abs[i];
+    if (t_next < t_end) {
+      next_t.push({t_next, i});
+    }
+  }
+  float max_ip = 0.0f;
+  float t = 0.0f;
+  while (!next_t.empty()) {
+    const float cur_t = next_t.top().t;
+    const size_t update_id = next_t.top().dim;
+    next_t.pop();
+    cur_o_bar[update_id]++;
+    const int update_o_bar = cur_o_bar[update_id];
+    const float delta = 2.0f * update_o_bar;
+    sqr_denominator += delta;
+    numerator += o_abs[update_id];
+    const float old_denom = sqr_denominator - delta;
+    inv_sqrt_denom =
+      inv_sqrt_denom * (1.0f - 0.5f * delta / (old_denom + delta * 0.5f));
+    const float cur_ip = numerator * inv_sqrt_denom;
+    if (cur_ip > max_ip) {
+      max_ip = cur_ip;
+      t = cur_t;
+    }
+    if (update_o_bar < max_code) {
+      const float t_next =
+        static_cast<float>(update_o_bar + 1) * inv_o_abs[update_id];
+      if (t_next < t_end) {
+        next_t.push({t_next, update_id});
+      }
+    }
+  }
+  return t;
+}
+
+void QuantizeExBits(const float* residual, size_t d, size_t nb_bits,
+                    uint8_t* ex_code, ExtraBitsFactors& ex_factors, bool l2,
+                    const float* centroid) {
+  const size_t ex_bits = nb_bits - 1;
+  const float norm_sqr = NormL2Sqr(residual, d);
+  const float norm = std::sqrt(norm_sqr);
+  if (norm < 1e-10f) {
+    std::memset(ex_code, 0, (d * ex_bits + 7) / 8);
+    ex_factors.f_add_ex = 0.0f;
+    ex_factors.f_rescale_ex = 0.0f;
+    return;
+  }
+  std::vector<float> o_abs(d);
+  for (size_t i = 0; i < d; i++) {
+    const float normalized = residual[i] / norm;
+    o_abs[i] = std::abs(normalized);
+  }
+  const float t = OptimalScaling(o_abs.data(), d, nb_bits);
+  std::vector<int> tmp_code(d);
+  double ipnorm = 0;
+  const int max_code = (1 << ex_bits) - 1;
+  for (size_t i = 0; i < d; i++) {
+    tmp_code[i] = std::min(static_cast<int>(t * o_abs[i] + kExEps), max_code);
+    ipnorm += (tmp_code[i] + 0.5) * o_abs[i];
+  }
+  for (size_t i = 0; i < d; i++) {
+    if (residual[i] <= 0) {
+      tmp_code[i] = (~tmp_code[i]) & max_code;
+    }
+  }
+  std::memset(ex_code, 0, (d * ex_bits + 7) / 8);
+  size_t bit_pos = 0;
+  for (size_t i = 0; i < d; i++) {
+    for (size_t bit = 0; bit < ex_bits; bit++) {
+      if ((tmp_code[i] & (1 << bit)) != 0) {
+        ex_code[bit_pos / 8] =
+          static_cast<uint8_t>(ex_code[bit_pos / 8] | (1 << (bit_pos % 8)));
+      }
+      bit_pos++;
+    }
+  }
+  const auto ipnorm_inv = static_cast<float>(1.0 / ipnorm);
+  if (l2) {
+    ex_factors.f_add_ex = norm * norm;
+    ex_factors.f_rescale_ex = ipnorm_inv * -2.0f * norm;
+  } else {
+    ex_factors.f_add_ex = InnerProduct(residual, centroid, d);
+    ex_factors.f_rescale_ex = ipnorm_inv * norm;
+  }
+}
+
+uint8_t RoundClampedByte(float x, uint8_t max_code) noexcept {
+  if (!(x > 0.0f)) {
+    return 0;
+  }
+  if (x >= max_code) {
+    return max_code;
+  }
+  return static_cast<uint8_t>(static_cast<int>(x + 0.5f));
+}
+
+template<size_t W>
+IRS_FORCE_INLINE size_t QuantizeQueryLanes(const float* rq, size_t d,
+                                           float v_min, float inv_delta,
+                                           uint8_t* qq, size_t& sum) noexcept {
+  using F = simd::Vec<float, W>;
+  using I = simd::Vec<int32_t, W>;
+  const F shift = F{} + v_min * inv_delta;
+  const F scale = F{} + inv_delta;
+  size_t i = 0;
+  for (; i + W <= d; i += W) {
+    F scaled = __builtin_elementwise_fma(simd::Load<F>(rq + i), scale, -shift);
+    scaled = scaled > 0.f ? scaled : F{};
+    scaled = scaled < 255.f ? scaled : F{} + 255.f;
+    const I rounded = __builtin_convertvector(scaled + 0.5f, I);
+    for (size_t k = 0; k < W; ++k) {
+      qq[i + k] = static_cast<uint8_t>(rounded[k]);
+      sum += static_cast<size_t>(rounded[k]);
+    }
+  }
+  return i;
+}
+
+#if defined(__x86_64__)
+IRS_TARGET_AVX512 size_t QuantizeQuery512(const float* rq, size_t d,
+                                          float v_min, float inv_delta,
+                                          uint8_t* qq, size_t& sum) noexcept {
+  return QuantizeQueryLanes<16>(rq, d, v_min, inv_delta, qq, sum);
+}
+#endif
+
+size_t QuantizeQuery(const float* rq, size_t d, float v_min, float inv_delta,
+                     uint8_t* qq, size_t& sum) noexcept {
+#if defined(__x86_64__)
+  if (HasAvx512()) {
+    return QuantizeQuery512(rq, d, v_min, inv_delta, qq, sum);
+  }
+#endif
+  return QuantizeQueryLanes<8>(rq, d, v_min, inv_delta, qq, sum);
+}
+
+QueryFactors ComputeQueryFactors(const float* rq, size_t d, bool l2,
+                                 std::vector<uint8_t>& qq) {
+  QueryFactors qf;
+  qf.qr_to_c_l2sqr = NormL2Sqr(rq, d);
+  qf.g_error = std::sqrt(qf.qr_to_c_l2sqr);
+  const float inv_d_sqrt = 1.0f / std::sqrt(static_cast<float>(d));
+  float v_min = rq[0];
+  float v_max = rq[0];
+  for (size_t i = 1; i < d; i++) {
+    v_min = std::min(v_min, rq[i]);
+    v_max = std::max(v_max, rq[i]);
+  }
+  const float delta = (v_max - v_min) / kRaBitQMaxCode;
+  qq.resize(d);
+  size_t sum_qq = 0;
+  if (delta <= 0.0f) {
+    std::memset(qq.data(), 0, d);
+  } else {
+    const float inv_delta = 1.0f / delta;
+    size_t i = QuantizeQuery(rq, d, v_min, inv_delta, qq.data(), sum_qq);
+    for (; i < d; i++) {
+      const uint8_t v =
+        RoundClampedByte((rq[i] - v_min) * inv_delta, kRaBitQMaxCode);
+      qq[i] = v;
+      sum_qq += v;
+    }
+  }
+  qf.c1 = 2 * delta * inv_d_sqrt;
+  qf.c2 = 2 * v_min * inv_d_sqrt;
+  qf.c34 = inv_d_sqrt * (delta * sum_qq + d * v_min);
+  if (!l2) {
+    qf.qr_norm_l2sqr = qf.qr_to_c_l2sqr;
+  }
+  return qf;
+}
+
+float Adjusted1Bit(float normalized, const SignBitFactors& fac,
+                   const QueryFactors& qf) noexcept {
+  const float final_dot = normalized - qf.c34;
+  float adjusted =
+    fac.or_minus_c_l2sqr + qf.qr_to_c_l2sqr - 2 * fac.dp_multiplier * final_dot;
+  if (qf.qr_norm_l2sqr != 0.0f) {
+    adjusted = -0.5f * (adjusted - qf.qr_norm_l2sqr);
+  } else {
+    adjusted = std::max(0.0f, adjusted);
+  }
+  return adjusted;
+}
+
+bool ShouldRefine(float est, float f_error, float g_error, float threshold,
+                  bool similarity) noexcept {
+  const float error_adjustment = f_error * g_error;
+  if (similarity) {
+    const float upper = est + error_adjustment;
+    return upper > threshold;
+  }
+  const float lower = std::max(0.0f, est - error_adjustment);
+  return lower < threshold;
+}
+
+float IpScalar(const uint8_t* sign_bits, const uint8_t* ex_code,
+               const float* rq, size_t start, size_t d, size_t ex_bits,
+               float cb) noexcept {
+  float result = 0.0f;
+  if (ex_bits == 8) {
+    for (size_t i = start; i < d; ++i) {
+      const int sb = (sign_bits[i / 8] >> (i % 8)) & 1;
+      result += rq[i] * (static_cast<float>((sb << 8) + ex_code[i]) + cb);
+    }
+    return result;
+  }
+  const uint32_t code_mask = (1U << ex_bits) - 1;
+  for (size_t i = start; i < d; i++) {
+    const int sb = (sign_bits[i / 8] >> (i % 8)) & 1;
+    const size_t bit_pos = i * ex_bits;
+    const size_t byte_idx = bit_pos / 8;
+    const size_t bit_offset = bit_pos % 8;
+    uint32_t raw = ex_code[byte_idx];
+    if (bit_offset + ex_bits > 8) {
+      raw |= uint32_t{ex_code[byte_idx + 1]} << 8;
+    }
+    const auto ex_val = static_cast<int>((raw >> bit_offset) & code_mask);
+    result += rq[i] * (static_cast<float>((sb << ex_bits) + ex_val) + cb);
+  }
+  return result;
+}
+
+template<size_t W>
+IRS_FORCE_INLINE simd::Vec<int32_t, W> BitsOf(const uint8_t* bits,
+                                              int32_t value) noexcept {
+  using I = simd::Vec<int32_t, W>;
+  using Word = std::conditional_t<W == 8, uint8_t, uint16_t>;
+  const I bit = (I{} + 1) << simd::Iota<I>();
+  Word word;
+  std::memcpy(&word, bits, sizeof(word));
+  return (((I{} + word) & bit) != 0) & value;
+}
+
+template<size_t W>
+IRS_FORCE_INLINE simd::Vec<float, W> Reconstruct(const uint8_t* sign_bits,
+                                                 const uint8_t* ex_code,
+                                                 size_t i, size_t ex_bits,
+                                                 float cb) noexcept {
+  using I = simd::Vec<int32_t, W>;
+  I codes;
+  if (ex_bits == 8) {
+    codes = __builtin_convertvector(
+      simd::Load<simd::Vec<uint8_t, W>>(ex_code + i), I);
+  } else if (ex_bits == 1) {
+    codes = BitsOf<W>(ex_code + i / 8, 1);
+  } else {
+    using U64 = simd::Vec<uint64_t, 8>;
+    using I8 = simd::Vec<int32_t, 8>;
+    const U64 shift = simd::Iota<U64>() * ex_bits;
+    const U64 mask = U64{} + ((uint64_t{1} << ex_bits) - 1);
+    I8 parts[W / 8];
+    for (size_t g = 0; g < W / 8; ++g) {
+      uint64_t word;
+      std::memcpy(&word, ex_code + (i / 8 + g) * ex_bits, sizeof(word));
+      parts[g] = __builtin_convertvector(((U64{} + word) >> shift) & mask, I8);
+    }
+    if constexpr (W == 8) {
+      codes = parts[0];
+    } else {
+      codes = simd::Join(parts[0], parts[1]);
+    }
+  }
+  const I signs = BitsOf<W>(sign_bits + i / 8, int32_t{1} << ex_bits);
+  return __builtin_convertvector(codes + signs, simd::Vec<float, W>) + cb;
+}
+
+template<size_t W>
+IRS_FORCE_INLINE simd::Vec<float, W> Low8(simd::Vec<float, 8> v) noexcept {
+  if constexpr (W == 8) {
+    return v;
+  } else {
+    return simd::Join(v, simd::Vec<float, 8>{});
+  }
+}
+
+#if defined(__x86_64__)
+IRS_FORCE_INLINE float MultibitIpWide(const uint8_t* sign_bits,
+                                      const uint8_t* ex_code, const float* rq,
+                                      size_t d, size_t ex_bits,
+                                      float cb) noexcept {
+  using F = simd::Vec<float, 16>;
+  F acc{};
+  size_t i = 0;
+  for (; i + 16 <= d; i += 16) {
+    acc = __builtin_elementwise_fma(
+      simd::Load<F>(rq + i),
+      Reconstruct<16>(sign_bits, ex_code, i, ex_bits, cb), acc);
+  }
+  if (ex_bits >= 2 && ex_bits <= 7 && i + 8 <= d) {
+    acc = __builtin_elementwise_fma(
+      Low8<16>(simd::Load<simd::Vec<float, 8>>(rq + i)),
+      Low8<16>(Reconstruct<8>(sign_bits, ex_code, i, ex_bits, cb)), acc);
+    i += 8;
+  }
+  float result = simd::ReduceAdd(acc);
+  result += IpScalar(sign_bits, ex_code, rq, i, d, ex_bits, cb);
+  return result;
+}
+
+IRS_TARGET_AVX512 float MultibitIp512(const uint8_t* sign_bits,
+                                      const uint8_t* ex_code, const float* rq,
+                                      size_t d, size_t ex_bits,
+                                      float cb) noexcept {
+  return MultibitIpWide(sign_bits, ex_code, rq, d, ex_bits, cb);
+}
+#endif
+
+float MultibitIp(const uint8_t* sign_bits, const uint8_t* ex_code,
+                 const float* rq, size_t d, size_t ex_bits, float cb) noexcept {
+#if defined(__x86_64__)
+  if (HasAvx512()) {
+    return MultibitIp512(sign_bits, ex_code, rq, d, ex_bits, cb);
+  }
+#endif
+  using F = simd::Vec<float, 8>;
+  if (ex_bits == 8) {
+    F acc0{};
+    F acc1{};
+    size_t i = 0;
+    const auto step = [&](F& acc, size_t at) IRS_FORCE_INLINE {
+      acc = __builtin_elementwise_fma(
+        simd::Load<F>(rq + at),
+        Reconstruct<8>(sign_bits, ex_code, at, ex_bits, cb), acc);
+    };
+    for (; i + 32 <= d; i += 32) {
+      step(acc0, i);
+      step(acc1, i + 8);
+      step(acc0, i + 16);
+      step(acc1, i + 24);
+    }
+    for (; i + 8 <= d; i += 8) {
+      step(acc0, i);
+    }
+    return simd::ReduceAddPairs(acc0 + acc1) +
+           IpScalar(sign_bits, ex_code, rq, i, d, ex_bits, cb);
+  }
+  F acc{};
+  size_t i = 0;
+  for (; i + 8 <= d; i += 8) {
+    acc = __builtin_elementwise_fma(
+      simd::Load<F>(rq + i), Reconstruct<8>(sign_bits, ex_code, i, ex_bits, cb),
+      acc);
+  }
+  float result = simd::ReduceAddPairs(acc);
+  result += IpScalar(sign_bits, ex_code, rq, i, d, ex_bits, cb);
+  return result;
+}
+
+float FullMultibitDistance(const uint8_t* sign_bits, const uint8_t* ex_code,
+                           const ExtraBitsFactors& ex_fac, const float* rq,
+                           float qr_base, size_t d, size_t ex_bits,
+                           bool l2) noexcept {
+  const float cb = -(static_cast<float>(1 << ex_bits) - 0.5f);
+  const float ex_ip = MultibitIp(sign_bits, ex_code, rq, d, ex_bits, cb);
+  float dist = qr_base + ex_fac.f_add_ex + ex_fac.f_rescale_ex * ex_ip;
+  if (l2) {
+    dist = std::max(0.0f, dist);
+  }
+  return dist;
+}
+
+void UnpackSignBits(const uint8_t* block, size_t nsq, size_t offset,
+                    uint8_t* out) noexcept {
+  const bool nibble_high = offset > 15;
+  const size_t vid = offset & 15;
+  const size_t in_group = vid < 8 ? vid << 1 : ((vid - 8) << 1) + 1;
+  SDB_ASSERT(nsq % 2 == 0);
+  for (size_t k = 0; k < nsq / 2; k++) {
+    const size_t base = k * kFastScanBbs;
+    const uint8_t raw_even = block[base + in_group];
+    const uint8_t raw_odd = block[base + in_group + 16];
+    const uint8_t nib0 = nibble_high ? (raw_even >> 4) : (raw_even & 0xF);
+    const uint8_t nib1 = nibble_high ? (raw_odd >> 4) : (raw_odd & 0xF);
+    out[k] = static_cast<uint8_t>(nib0 | (nib1 << 4));
+  }
+}
 
 constexpr size_t SignBytes(uint32_t rotated_d) noexcept {
   return (static_cast<size_t>(rotated_d) + 7) / 8;
@@ -56,9 +563,6 @@ struct RaBitQStatsHeader {
   uint32_t nb_bits;
   uint32_t d;
 };
-
-constexpr uint8_t kRaBitQQueryBits = 8;
-constexpr bool kRaBitQCentered = false;
 
 struct RaBitQLayout {
   uint32_t d = 0;
@@ -107,8 +611,7 @@ RaBitQLayout MakeRaBitQLayout(uint32_t d, uint32_t nb_bits,
   l.nsq = static_cast<uint32_t>(FastScanNsq(l.m));
   l.row_code_bytes = (l.m + 1) / 2;
   l.group_code_bytes = static_cast<uint32_t>(kFastScanBbs) * l.nsq / 2;
-  l.storage = static_cast<uint32_t>(
-    faiss::rabitq_utils::compute_per_vector_storage_size(nb_bits, l.rd));
+  l.storage = static_cast<uint32_t>(PerVectorStorage(nb_bits, l.rd));
   l.ex_code_size = (l.rd * l.ex_bits + 7) / 8;
   l.row_major = row_major;
   l.record_size = (row_major ? l.row_code_bytes : l.nsq / 2) + l.storage +
@@ -149,7 +652,7 @@ class RaBitQuantizerWriter final : public QuantizerWriter {
     return _lay.BlockSetting();
   }
 
-  void Encode(IndexOutput& out, const float* vecs, size_t n) final {
+  void Encode(duckdb::WriteStream& out, const float* vecs, size_t n) final {
     SDB_ASSERT(_centroid.size() == _lay.rd);
     for (size_t i = 0; i < n; ++i) {
       const float* vec = vecs + i * size_t{_lay.d};
@@ -187,7 +690,7 @@ class RaBitQuantizerWriter final : public QuantizerWriter {
     return clone;
   }
 
-  void Finish(IndexOutput& out) final {
+  void Finish(duckdb::WriteStream& out) final {
     if (!_lay.row_major && _lane != 0) {
       WriteGroup(out, _lane);
     }
@@ -197,10 +700,10 @@ class RaBitQuantizerWriter final : public QuantizerWriter {
     return _lay.row_major ? 0U : static_cast<uint32_t>(_lane);
   }
 
-  void Serialize(DataOutput& out) const final {
+  void Serialize(duckdb::WriteStream& out) const final {
     const auto packed = PackSigns(_signs);
-    out.WriteU64(sizeof(RaBitQStatsHeader) + packed.size());
-    WritePod(out, RaBitQStatsHeader{_lay.nb_bits, _lay.d});
+    out.Write<uint64_t>(sizeof(RaBitQStatsHeader) + packed.size());
+    out.Write(RaBitQStatsHeader{_lay.nb_bits, _lay.d});
     out.WriteData(packed.data(), packed.size());
   }
 
@@ -209,9 +712,7 @@ class RaBitQuantizerWriter final : public QuantizerWriter {
   }
 
  private:
-  static constexpr faiss::MetricType kMetric =
-    M == VectorMetric::L2Sqr ? faiss::MetricType::METRIC_L2
-                             : faiss::MetricType::METRIC_INNER_PRODUCT;
+  static constexpr bool kL2 = M == VectorMetric::L2Sqr;
 
   template<typename SetNib>
   float EncodeVector(const float* vec, uint8_t* aux, float* norm_out,
@@ -232,23 +733,17 @@ class RaBitQuantizerWriter final : public QuantizerWriter {
       }
       set(sq, nib);
     }
-    const faiss::rabitq_utils::SignBitFactorsWithError f =
-      faiss::rabitq_utils::compute_vector_factors(
-        _rotated.data(), _lay.rd, _centroid.data(), kMetric,
-        /*compute_error=*/_lay.ex_bits > 0);
+    const SignBitFactorsWithError f = VectorFactors(
+      _rotated.data(), _lay.rd, _centroid.data(), kL2, _lay.ex_bits > 0);
     if (_lay.ex_bits == 0) {
-      std::memcpy(aux, &f, sizeof(faiss::rabitq_utils::SignBitFactors));
+      std::memcpy(aux, &f, sizeof(SignBitFactors));
     } else {
-      std::memcpy(aux, &f,
-                  sizeof(faiss::rabitq_utils::SignBitFactorsWithError));
-      uint8_t* ex_code =
-        aux + sizeof(faiss::rabitq_utils::SignBitFactorsWithError);
-      faiss::rabitq_utils::ExtraBitsFactors ex;
-      faiss::rabitq_multibit::quantize_ex_bits(_residual.data(), _lay.rd,
-                                               _lay.nb_bits, ex_code, ex,
-                                               kMetric, _centroid.data());
-      std::memcpy(ex_code + _lay.ex_code_size, &ex,
-                  sizeof(faiss::rabitq_utils::ExtraBitsFactors));
+      std::memcpy(aux, &f, sizeof(SignBitFactorsWithError));
+      uint8_t* ex_code = aux + sizeof(SignBitFactorsWithError);
+      ExtraBitsFactors ex;
+      QuantizeExBits(_residual.data(), _lay.rd, _lay.nb_bits, ex_code, ex, kL2,
+                     _centroid.data());
+      std::memcpy(ex_code + _lay.ex_code_size, &ex, sizeof(ExtraBitsFactors));
     }
     if (norm_out) {
       float sum = 0.f;
@@ -261,12 +756,10 @@ class RaBitQuantizerWriter final : public QuantizerWriter {
   }
 
   void EncodeGrouped(const float* vec, size_t lane) {
-    _cs[lane] =
-      EncodeVector(vec, _aux.data() + lane * size_t{_lay.storage}, nullptr,
-                   [this, lane](uint32_t sq, uint8_t nib) {
-                     faiss::pq4_set_packed_element(
-                       _packed.data(), nib, kFastScanBbs, _lay.nsq, lane, sq);
-                   });
+    _cs[lane] = EncodeVector(vec, _aux.data() + lane * size_t{_lay.storage},
+                             nullptr, [this, lane](uint32_t sq, uint8_t nib) {
+                               SetPackedNibble(_packed.data(), nib, lane, sq);
+                             });
   }
 
   void PackRecord(byte_type* dst, const float* vec) {
@@ -280,7 +773,7 @@ class RaBitQuantizerWriter final : public QuantizerWriter {
     std::memcpy(dst + _lay.RowNormOffset(), &norm, sizeof(float));
   }
 
-  void WriteGroup(IndexOutput& out, size_t count) {
+  void WriteGroup(duckdb::WriteStream& out, size_t count) {
     const size_t storage = _lay.storage;
     std::memset(_aux.data() + count * storage, 0,
                 (kFastScanBbs - count) * storage);
@@ -351,20 +844,14 @@ class RaBitQuantizerCodebook final : public QuantizerCodebook {
 
   void Rekey(std::span<const float> query) {
     _query.assign(query.begin(), query.end());
-    static_assert(!kRaBitQCentered);
     const size_t rd = _stats->RotDim();
     _rotated_query.resize(rd);
     RotateInto(_stats->Signs().data(), _query.data(), _rotated_query.data(),
                _stats->SrcDim(), static_cast<uint32_t>(rd));
 
-    std::vector<float> tmp_q;
     std::vector<uint8_t> qq;
-    _qf = faiss::rabitq_utils::compute_query_factors(
-      _rotated_query.data(), rd, /*centroid=*/nullptr, kRaBitQQueryBits,
-      kRaBitQCentered,
-      M == VectorMetric::L2Sqr ? faiss::MetricType::METRIC_L2
-                               : faiss::MetricType::METRIC_INNER_PRODUCT,
-      tmp_q, qq);
+    _qf = ComputeQueryFactors(_rotated_query.data(), rd,
+                              M == VectorMetric::L2Sqr, qq);
 
     const size_t m = rd / kFastScanBits;
     std::vector<float> lut(m * kFastScanKsub);
@@ -401,16 +888,14 @@ class RaBitQuantizerCodebook final : public QuantizerCodebook {
   uint32_t RotDim() const noexcept { return _stats->RotDim(); }
   uint32_t NbBits() const noexcept { return _stats->NbBits(); }
   const RaBitQLayout& Layout() const noexcept { return _stats->Layout(); }
-  const faiss::rabitq_utils::QueryFactorsData& QueryFactors() const noexcept {
-    return _qf;
-  }
+  const QueryFactors& Factors() const noexcept { return _qf; }
   const FastScanLut& Lut() const noexcept { return _lut; }
 
  private:
   std::shared_ptr<const RaBitQuantizerStats<M>> _stats;
   std::vector<float> _query;
   std::vector<float> _rotated_query;
-  faiss::rabitq_utils::QueryFactorsData _qf;
+  QueryFactors _qf;
   FastScanLut _lut;
 };
 
@@ -477,10 +962,10 @@ class RaBitQuantizerReader final : public QuantizerReader {
     RotateInto(_cb->Signs().data(), centroid, _rot_centroid.data(), _lay.d,
                static_cast<uint32_t>(_rd));
 
-    _qf = _cur->QueryFactors();
-    _qf.qr_to_c_L2sqr =
+    _qf = _cur->Factors();
+    _qf.qr_to_c_l2sqr =
       -ComputeDistance<VectorMetric::L2Sqr>(query.data(), centroid, d);
-    _qf.g_error = std::sqrt(_qf.qr_to_c_L2sqr);
+    _qf.g_error = std::sqrt(_qf.qr_to_c_l2sqr);
     if constexpr (M == VectorMetric::InnerProduct) {
       _qf.q_dot_c =
         ComputeDistance<VectorMetric::InnerProduct>(query.data(), centroid, d);
@@ -544,12 +1029,9 @@ class RaBitQuantizerReader final : public QuantizerReader {
       if (_lay.ex_bits > 0) {
         Errors([&](size_t i) { return aux + i * storage; }, n, errors + first);
       } else {
-        SDB_ASSERT(storage == sizeof(faiss::rabitq_utils::SignBitFactors));
-        Errors(
-          [&](size_t i) {
-            return aux + i * sizeof(faiss::rabitq_utils::SignBitFactors);
-          },
-          n, errors + first);
+        SDB_ASSERT(storage == sizeof(SignBitFactors));
+        Errors([&](size_t i) { return aux + i * sizeof(SignBitFactors); }, n,
+               errors + first);
       }
     }
   }
@@ -591,8 +1073,7 @@ class RaBitQuantizerReader final : public QuantizerReader {
         std::ldexp(_qf.g_error / kBoundSigmas, -static_cast<int>(_lay.ex_bits));
       for (size_t i = 0; i < n; ++i) {
         const auto* fe =
-          reinterpret_cast<const faiss::rabitq_utils::SignBitFactorsWithError*>(
-            aux_of(i));
+          reinterpret_cast<const SignBitFactorsWithError*>(aux_of(i));
         errors[i] = scale * fe->f_error;
       }
       return;
@@ -601,7 +1082,7 @@ class RaBitQuantizerReader final : public QuantizerReader {
                        std::sqrt(std::max(1.f, static_cast<float>(_rd) - 1.f));
     const float sign = unit * std::sqrt(1.f - kSignDot * kSignDot);
     for (size_t i = 0; i < n; ++i) {
-      faiss::rabitq_utils::SignBitFactors fac;
+      SignBitFactors fac;
       std::memcpy(&fac, aux_of(i), sizeof(fac));
       const float dp = fac.dp_multiplier;
       const float spread = sign * std::abs(dp);
@@ -627,9 +1108,7 @@ class RaBitQuantizerReader final : public QuantizerReader {
     ScoreLanes(
       codes, [aux, storage](size_t i) { return aux + i * storage; },
       [this, codes](size_t i) {
-        faiss::rabitq_utils::unpack_sign_bits_from_packed(
-          codes, kFastScanBbs, _lay.nsq, i, _lay.group_code_bytes,
-          _sign_bits.data());
+        UnpackSignBits(codes, _lay.nsq, i, _sign_bits.data());
         return const_cast<const uint8_t*>(_sign_bits.data());
       },
       cs, kFastScanBbs, mt, out);
@@ -653,14 +1132,11 @@ class RaBitQuantizerReader final : public QuantizerReader {
   void ScoreLanes(const byte_type* packed, Aux aux, Signs signs,
                   const float* cs, size_t count, float mt, score_t* out) {
     const FastScanLut& lut = _cur->Lut();
-    faiss::accumulate_to_mem(1, kFastScanBbs, static_cast<int>(_lay.nsq),
-                             packed, lut.Packed(), _accu.data());
+    AccumulateFastScan(packed, lut.Packed(), _lay.nsq, _accu.data());
     for (size_t i = 0; i < count; ++i) {
       const float normalized = lut.Decode(_accu[i]) - cs[i];
-      const auto* fac =
-        reinterpret_cast<const faiss::rabitq_utils::SignBitFactors*>(aux(i));
-      out[i] = faiss::rabitq_utils::compute_1bit_adjusted_distance(
-        normalized, *fac, _qf, kRaBitQCentered, kRaBitQQueryBits, _rd);
+      const auto* fac = reinterpret_cast<const SignBitFactors*>(aux(i));
+      out[i] = Adjusted1Bit(normalized, *fac, _qf);
     }
     if (_lay.ex_bits > 0) {
       Refine(aux, signs, count, mt, out);
@@ -676,26 +1152,20 @@ class RaBitQuantizerReader final : public QuantizerReader {
   void Refine(Aux aux, Signs signs, size_t count, float threshold,
               score_t* out) {
     const float qr_base =
-      M == VectorMetric::L2Sqr ? _qf.qr_to_c_L2sqr : _qf.q_dot_c;
+      M == VectorMetric::L2Sqr ? _qf.qr_to_c_l2sqr : _qf.q_dot_c;
     for (size_t i = 0; i < count; ++i) {
       const byte_type* rec = aux(i);
-      const auto* fe =
-        reinterpret_cast<const faiss::rabitq_utils::SignBitFactorsWithError*>(
-          rec);
-      if (!faiss::rabitq_utils::should_refine_candidate(
-            out[i], fe->f_error, _qf.g_error, threshold,
-            M != VectorMetric::L2Sqr)) {
+      const auto* fe = reinterpret_cast<const SignBitFactorsWithError*>(rec);
+      if (!ShouldRefine(out[i], fe->f_error, _qf.g_error, threshold,
+                        M != VectorMetric::L2Sqr)) {
         continue;
       }
-      const uint8_t* ex_code =
-        rec + sizeof(faiss::rabitq_utils::SignBitFactorsWithError);
+      const uint8_t* ex_code = rec + sizeof(SignBitFactorsWithError);
       const auto* ex_fac =
-        reinterpret_cast<const faiss::rabitq_utils::ExtraBitsFactors*>(
-          ex_code + _lay.ex_code_size);
-      out[i] = faiss::rabitq_utils::compute_full_multibit_distance(
-        signs(i), ex_code, *ex_fac, _q_res.data(), qr_base, _rd, _lay.ex_bits,
-        M == VectorMetric::L2Sqr ? faiss::MetricType::METRIC_L2
-                                 : faiss::MetricType::METRIC_INNER_PRODUCT);
+        reinterpret_cast<const ExtraBitsFactors*>(ex_code + _lay.ex_code_size);
+      out[i] =
+        FullMultibitDistance(signs(i), ex_code, *ex_fac, _q_res.data(), qr_base,
+                             _rd, _lay.ex_bits, M == VectorMetric::L2Sqr);
     }
   }
 
@@ -705,7 +1175,7 @@ class RaBitQuantizerReader final : public QuantizerReader {
   RaBitQLayout _lay;
   size_t _rd;
   const float* _cluster = nullptr;
-  faiss::rabitq_utils::QueryFactorsData _qf;
+  QueryFactors _qf;
   std::vector<float> _rot_centroid;
   std::vector<float> _q_res;
   std::vector<uint8_t> _sign_bits;
@@ -744,3 +1214,5 @@ std::shared_ptr<const QuantizerStats> MakeRaBitQStats(
 }
 
 }  // namespace irs::quantizers
+
+#pragma clang diagnostic pop

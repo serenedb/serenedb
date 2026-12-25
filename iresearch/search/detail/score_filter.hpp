@@ -26,67 +26,52 @@
 #include "iresearch/search/scorers/scorer.hpp"
 #include "iresearch/utils/bit_utils.hpp"
 #include "iresearch/utils/shared.hpp"
+#include "iresearch/utils/simd.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs::detail {
 
-#ifdef __AVX2__
 template<bool Freqs>
 IRS_FORCE_INLINE void PackKept(doc_id_t* IRS_RESTRICT docs,
                                [[maybe_unused]] uint32_t* IRS_RESTRICT freqs,
                                score_t* IRS_RESTRICT scores, uint32_t at,
-                               __m256 values, __m256 keep,
+                               simd::F32x8 values, uint32_t mask,
                                uint32_t& out) noexcept {
-  const auto mask = static_cast<uint32_t>(_mm256_movemask_ps(keep));
-  const auto control = LeftPackControl(mask);
-  const auto ids =
-    _mm256_loadu_si256(reinterpret_cast<const __m256i*>(docs + at));
-  _mm256_storeu_si256(reinterpret_cast<__m256i*>(docs + out),
-                      _mm256_permutevar8x32_epi32(ids, control));
+  CompressStore(docs + out, simd::Load<simd::I32x8>(docs + at), mask);
   if constexpr (Freqs) {
-    const auto counts =
-      _mm256_loadu_si256(reinterpret_cast<const __m256i*>(freqs + at));
-    _mm256_storeu_si256(reinterpret_cast<__m256i*>(freqs + out),
-                        _mm256_permutevar8x32_epi32(counts, control));
+    CompressStore(freqs + out, simd::Load<simd::U32x8>(freqs + at), mask);
   }
-  _mm256_storeu_ps(scores + out, _mm256_permutevar8x32_ps(values, control));
-  out += static_cast<uint32_t>(std::popcount(mask));
+  out += CompressStore(scores + out, values, mask);
 }
-#endif
 
 template<bool Freqs>
-IRS_FORCE_INLINE uint32_t FilterScoresImpl(
+IRS_FORCE_INLINE uint32_t FilterScoresPortable(
   doc_id_t* IRS_RESTRICT docs, [[maybe_unused]] uint32_t* IRS_RESTRICT freqs,
   score_t* IRS_RESTRICT scores, uint32_t len, score_t bound) noexcept {
   uint32_t out = 0;
   uint32_t i = 0;
-
-#ifdef __AVX2__
-  const auto edge = _mm256_set1_ps(bound);
   for (; i + 32 <= len; i += 32) {
-    const auto v0 = _mm256_loadu_ps(scores + i);
-    const auto v1 = _mm256_loadu_ps(scores + i + 8);
-    const auto v2 = _mm256_loadu_ps(scores + i + 16);
-    const auto v3 = _mm256_loadu_ps(scores + i + 24);
-    const auto k0 = _mm256_cmp_ps(v0, edge, _CMP_GT_OQ);
-    const auto k1 = _mm256_cmp_ps(v1, edge, _CMP_GT_OQ);
-    const auto k2 = _mm256_cmp_ps(v2, edge, _CMP_GT_OQ);
-    const auto k3 = _mm256_cmp_ps(v3, edge, _CMP_GT_OQ);
-    if (_mm256_movemask_ps(
-          _mm256_or_ps(_mm256_or_ps(k0, k1), _mm256_or_ps(k2, k3))) == 0) {
+    const auto v0 = simd::Load<simd::F32x8>(scores + i);
+    const auto v1 = simd::Load<simd::F32x8>(scores + i + 8);
+    const auto v2 = simd::Load<simd::F32x8>(scores + i + 16);
+    const auto v3 = simd::Load<simd::F32x8>(scores + i + 24);
+    const auto k0 = v0 > bound;
+    const auto k1 = v1 > bound;
+    const auto k2 = v2 > bound;
+    const auto k3 = v3 > bound;
+    if (simd::MoveMask(k0 | k1 | k2 | k3) == 0) {
       continue;
     }
-    PackKept<Freqs>(docs, freqs, scores, i, v0, k0, out);
-    PackKept<Freqs>(docs, freqs, scores, i + 8, v1, k1, out);
-    PackKept<Freqs>(docs, freqs, scores, i + 16, v2, k2, out);
-    PackKept<Freqs>(docs, freqs, scores, i + 24, v3, k3, out);
+    PackKept<Freqs>(docs, freqs, scores, i, v0, simd::MoveMask(k0), out);
+    PackKept<Freqs>(docs, freqs, scores, i + 8, v1, simd::MoveMask(k1), out);
+    PackKept<Freqs>(docs, freqs, scores, i + 16, v2, simd::MoveMask(k2), out);
+    PackKept<Freqs>(docs, freqs, scores, i + 24, v3, simd::MoveMask(k3), out);
   }
   for (; i + 8 <= len; i += 8) {
-    const auto values = _mm256_loadu_ps(scores + i);
+    const auto values = simd::Load<simd::F32x8>(scores + i);
     PackKept<Freqs>(docs, freqs, scores, i, values,
-                    _mm256_cmp_ps(values, edge, _CMP_GT_OQ), out);
+                    simd::MoveMask(values > bound), out);
   }
-#endif
 
   for (; i != len; ++i) {
     const auto score = scores[i];
@@ -98,6 +83,71 @@ IRS_FORCE_INLINE uint32_t FilterScoresImpl(
     out += static_cast<uint32_t>(score > bound);
   }
   return out;
+}
+
+#if defined(__aarch64__)
+template<bool Freqs>
+IRS_TARGET_SVE IRS_FORCE_INLINE void PackKept(
+  doc_id_t* IRS_RESTRICT docs, [[maybe_unused]] uint32_t* IRS_RESTRICT freqs,
+  score_t* IRS_RESTRICT scores, uint64_t at, svfloat32_t values, svbool_t keep,
+  svbool_t live, uint64_t& out) noexcept {
+  CompressStore(docs + out, svld1(live, docs + at), keep);
+  if constexpr (Freqs) {
+    CompressStore(freqs + out, svld1(live, freqs + at), keep);
+  }
+  out += CompressStore(scores + out, values, keep);
+}
+
+template<bool Freqs>
+IRS_TARGET_SVE inline uint32_t FilterScoresSve(doc_id_t* IRS_RESTRICT docs,
+                                               uint32_t* IRS_RESTRICT freqs,
+                                               score_t* IRS_RESTRICT scores,
+                                               uint32_t len,
+                                               score_t bound) noexcept {
+  const svbool_t all = svptrue_b32();
+  const uint64_t step = svcntw();
+  uint64_t out = 0;
+  uint64_t i = 0;
+  for (; i + 4 * step <= len; i += 4 * step) {
+    const auto v0 = svld1_vnum(all, scores + i, 0);
+    const auto v1 = svld1_vnum(all, scores + i, 1);
+    const auto v2 = svld1_vnum(all, scores + i, 2);
+    const auto v3 = svld1_vnum(all, scores + i, 3);
+    const auto k0 = svcmpgt(all, v0, bound);
+    const auto k1 = svcmpgt(all, v1, bound);
+    const auto k2 = svcmpgt(all, v2, bound);
+    const auto k3 = svcmpgt(all, v3, bound);
+    if (!svptest_any(
+          all, svorr_z(all, svorr_z(all, k0, k1), svorr_z(all, k2, k3)))) {
+      continue;
+    }
+    PackKept<Freqs>(docs, freqs, scores, i, v0, k0, all, out);
+    PackKept<Freqs>(docs, freqs, scores, i + step, v1, k1, all, out);
+    PackKept<Freqs>(docs, freqs, scores, i + 2 * step, v2, k2, all, out);
+    PackKept<Freqs>(docs, freqs, scores, i + 3 * step, v3, k3, all, out);
+  }
+  for (; i < len; i += step) {
+    const auto live = svwhilelt_b32(i, uint64_t{len});
+    const auto values = svld1(live, scores + i);
+    PackKept<Freqs>(docs, freqs, scores, i, values,
+                    svcmpgt(live, values, bound), live, out);
+  }
+  return static_cast<uint32_t>(out);
+}
+#endif
+
+template<bool Freqs>
+IRS_FORCE_INLINE uint32_t FilterScoresImpl(doc_id_t* IRS_RESTRICT docs,
+                                           uint32_t* IRS_RESTRICT freqs,
+                                           score_t* IRS_RESTRICT scores,
+                                           uint32_t len,
+                                           score_t bound) noexcept {
+#if defined(__aarch64__)
+  if (HasSve()) {
+    return FilterScoresSve<Freqs>(docs, freqs, scores, len, bound);
+  }
+#endif
+  return FilterScoresPortable<Freqs>(docs, freqs, scores, len, bound);
 }
 
 inline IRS_FORCE_INLINE uint32_t FilterScores(doc_id_t* IRS_RESTRICT docs,
@@ -115,38 +165,139 @@ inline IRS_FORCE_INLINE uint32_t FilterScores(doc_id_t* IRS_RESTRICT docs,
   return FilterScoresImpl<true>(docs, freqs, scores, len, bound);
 }
 
-inline IRS_FORCE_INLINE uint32_t FilterFreqs(
+inline IRS_FORCE_INLINE uint32_t FilterFreqsPortable(
   const doc_id_t* IRS_RESTRICT docs, const uint32_t* IRS_RESTRICT freqs,
   uint32_t len, uint32_t least, doc_id_t* IRS_RESTRICT kept_docs,
   uint32_t* IRS_RESTRICT kept_freqs) noexcept {
   uint32_t out = 0;
   uint32_t i = 0;
-#ifdef __AVX2__
-  const auto edge = _mm256_set1_epi32(static_cast<int>(least - 1));
+  const auto edge = static_cast<int32_t>(least - 1);
   for (; i + 8 <= len; i += 8) {
-    const auto values =
-      _mm256_loadu_si256(reinterpret_cast<const __m256i*>(freqs + i));
-    const auto mask = static_cast<uint32_t>(_mm256_movemask_ps(
-      _mm256_castsi256_ps(_mm256_cmpgt_epi32(values, edge))));
+    const auto values = simd::Load<simd::I32x8>(freqs + i);
+    const uint32_t mask = simd::MoveMask(values > edge);
     if (mask == 0) {
       continue;
     }
-    const auto control = LeftPackControl(mask);
-    const auto ids =
-      _mm256_loadu_si256(reinterpret_cast<const __m256i*>(docs + i));
-    _mm256_storeu_si256(reinterpret_cast<__m256i*>(kept_docs + out),
-                        _mm256_permutevar8x32_epi32(ids, control));
-    _mm256_storeu_si256(reinterpret_cast<__m256i*>(kept_freqs + out),
-                        _mm256_permutevar8x32_epi32(values, control));
-    out += static_cast<uint32_t>(std::popcount(mask));
+    CompressStore(kept_docs + out, simd::Load<simd::I32x8>(docs + i), mask);
+    out +=
+      CompressStore(kept_freqs + out, std::bit_cast<simd::U32x8>(values), mask);
   }
-#endif
   for (; i != len; ++i) {
     kept_docs[out] = docs[i];
     kept_freqs[out] = freqs[i];
     out += static_cast<uint32_t>(freqs[i] >= least);
   }
   return out;
+}
+
+#if defined(__aarch64__)
+IRS_TARGET_SVE inline uint32_t FilterFreqsSve(
+  const doc_id_t* IRS_RESTRICT docs, const uint32_t* IRS_RESTRICT freqs,
+  uint32_t len, uint32_t least, doc_id_t* IRS_RESTRICT kept_docs,
+  uint32_t* IRS_RESTRICT kept_freqs) noexcept {
+  const uint64_t step = svcntw();
+  uint64_t out = 0;
+  for (uint64_t i = 0; i < len; i += step) {
+    const auto live = svwhilelt_b32(i, uint64_t{len});
+    const auto values = svld1(live, freqs + i);
+    const auto keep = svcmpge(live, values, least);
+    CompressStore(kept_docs + out, svld1(live, docs + i), keep);
+    out += CompressStore(kept_freqs + out, values, keep);
+  }
+  return static_cast<uint32_t>(out);
+}
+#endif
+
+inline IRS_FORCE_INLINE uint32_t FilterFreqs(
+  const doc_id_t* IRS_RESTRICT docs, const uint32_t* IRS_RESTRICT freqs,
+  uint32_t len, uint32_t least, doc_id_t* IRS_RESTRICT kept_docs,
+  uint32_t* IRS_RESTRICT kept_freqs) noexcept {
+#if defined(__aarch64__)
+  if (HasSve()) {
+    return FilterFreqsSve(docs, freqs, len, least, kept_docs, kept_freqs);
+  }
+#endif
+  return FilterFreqsPortable(docs, freqs, len, least, kept_docs, kept_freqs);
+}
+
+template<bool Errors>
+IRS_FORCE_INLINE uint32_t FilterSpreadPortable(
+  const doc_id_t* IRS_RESTRICT docs, const score_t* IRS_RESTRICT scores,
+  [[maybe_unused]] const score_t* IRS_RESTRICT errors,
+  [[maybe_unused]] score_t width, score_t floor, uint32_t len,
+  doc_id_t* IRS_RESTRICT kept_docs, score_t* IRS_RESTRICT kept_scores,
+  score_t* IRS_RESTRICT kept_spread) noexcept {
+  uint32_t out = 0;
+  uint32_t i = 0;
+  for (; i + 8 <= len; i += 8) {
+    const auto score = simd::Load<simd::F32x8>(scores + i);
+    simd::F32x8 spread{};
+    if constexpr (Errors) {
+      spread = simd::Load<simd::F32x8>(errors + i) * width;
+    }
+    const uint32_t mask = simd::MoveMask(~(score + spread < floor));
+    if (mask == 0) {
+      continue;
+    }
+    CompressStore(kept_docs + out, simd::Load<simd::I32x8>(docs + i), mask);
+    CompressStore(kept_scores + out, score, mask);
+    out += CompressStore(kept_spread + out, spread, mask);
+  }
+  for (; i != len; ++i) {
+    score_t spread = 0.f;
+    if constexpr (Errors) {
+      spread = width * errors[i];
+    }
+    kept_docs[out] = docs[i];
+    kept_scores[out] = scores[i];
+    kept_spread[out] = spread;
+    out += static_cast<uint32_t>(!(scores[i] + spread < floor));
+  }
+  return out;
+}
+
+#if defined(__aarch64__)
+template<bool Errors>
+IRS_TARGET_SVE inline uint32_t FilterSpreadSve(
+  const doc_id_t* IRS_RESTRICT docs, const score_t* IRS_RESTRICT scores,
+  [[maybe_unused]] const score_t* IRS_RESTRICT errors,
+  [[maybe_unused]] score_t width, score_t floor, uint32_t len,
+  doc_id_t* IRS_RESTRICT kept_docs, score_t* IRS_RESTRICT kept_scores,
+  score_t* IRS_RESTRICT kept_spread) noexcept {
+  const uint64_t step = svcntw();
+  uint64_t out = 0;
+  for (uint64_t i = 0; i < len; i += step) {
+    const auto live = svwhilelt_b32(i, uint64_t{len});
+    const auto score = svld1(live, scores + i);
+    auto spread = svdup_f32(0.f);
+    if constexpr (Errors) {
+      spread = svmul_x(live, svld1(live, errors + i), width);
+    }
+    const auto keep =
+      svnot_z(live, svcmplt(live, svadd_x(live, score, spread), floor));
+    CompressStore(kept_docs + out, svld1(live, docs + i), keep);
+    CompressStore(kept_scores + out, score, keep);
+    out += CompressStore(kept_spread + out, spread, keep);
+  }
+  return static_cast<uint32_t>(out);
+}
+#endif
+
+template<bool Errors>
+IRS_FORCE_INLINE uint32_t FilterSpread(
+  const doc_id_t* IRS_RESTRICT docs, const score_t* IRS_RESTRICT scores,
+  const score_t* IRS_RESTRICT errors, score_t width, score_t floor,
+  uint32_t len, doc_id_t* IRS_RESTRICT kept_docs,
+  score_t* IRS_RESTRICT kept_scores,
+  score_t* IRS_RESTRICT kept_spread) noexcept {
+#if defined(__aarch64__)
+  if (HasSve()) {
+    return FilterSpreadSve<Errors>(docs, scores, errors, width, floor, len,
+                                   kept_docs, kept_scores, kept_spread);
+  }
+#endif
+  return FilterSpreadPortable<Errors>(docs, scores, errors, width, floor, len,
+                                      kept_docs, kept_scores, kept_spread);
 }
 
 template<typename Docs, typename Scores>

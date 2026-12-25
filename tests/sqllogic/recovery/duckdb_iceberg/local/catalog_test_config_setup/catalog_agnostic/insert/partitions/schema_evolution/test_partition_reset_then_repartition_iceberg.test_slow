@@ -1,0 +1,82 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: Test RESET PARTITIONED BY (unpartition), then repartition and insert
+
+statement ok
+create schema if not exists my_datalake.default_${__DATABASE__};
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.test_reset_repartition;
+
+# Start partitioned by a
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.test_reset_repartition (a int, b int)
+PARTITIONED BY (a);
+
+# Insert with partition by a
+statement ok
+insert into my_datalake.default_${__DATABASE__}.test_reset_repartition
+select range % 3, range from range(15);
+
+query
+select count(*) from my_datalake.default_${__DATABASE__}.test_reset_repartition;
+----
+15
+
+# Reset partitioning (make unpartitioned)
+statement ok
+ALTER TABLE my_datalake.default_${__DATABASE__}.test_reset_repartition RESET PARTITIONED BY;
+
+# Insert into unpartitioned table
+statement ok
+insert into my_datalake.default_${__DATABASE__}.test_reset_repartition
+select range % 3, 100 + range from range(15);
+
+query
+select count(*) from my_datalake.default_${__DATABASE__}.test_reset_repartition;
+----
+30
+
+# Re-partition by b
+statement ok
+ALTER TABLE my_datalake.default_${__DATABASE__}.test_reset_repartition SET PARTITIONED BY (b);
+
+# Insert with partition by b
+statement ok
+insert into my_datalake.default_${__DATABASE__}.test_reset_repartition
+select range % 3, 200 + range from range(15);
+
+# Total: 15 + 15 + 15 = 45
+query
+select count(*) from my_datalake.default_${__DATABASE__}.test_reset_repartition;
+----
+45
+
+# Verify data
+statement ok
+create table local_reset_repart as
+select range % 3 as a, range as b from range(15)
+union all
+select range % 3, 100 + range from range(15)
+union all
+select range % 3, 200 + range from range(15);
+
+query nosort expected_result
+select * from local_reset_repart order by b;
+----
+
+query nosort expected_result
+select * from my_datalake.default_${__DATABASE__}.test_reset_repartition order by b;
+----

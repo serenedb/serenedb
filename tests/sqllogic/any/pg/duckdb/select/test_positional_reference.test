@@ -1,0 +1,6 @@
+# description: Positional reference
+
+# as do negative numbers
+# PostgreSQL has no range() and fails there; serened has it and fails at #, which has no prefix form for an integer
+statement error (function range\(integer\) does not exist|No function matches the given name and argument types '#\(INTEGER_LITERAL\)')
+SELECT #-1 FROM range(1)

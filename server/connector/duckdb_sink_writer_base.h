@@ -20,8 +20,8 @@
 
 #pragma once
 
-#include <duckdb.hpp>
-#include <duckdb/common/types/data_chunk.hpp>
+#include <iresearch/common/types/data_chunk.hpp>
+#include <iresearch/duckdb.hpp>
 #include <iresearch/types.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/type_limits.hpp>

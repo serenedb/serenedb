@@ -1,0 +1,30 @@
+show-column-names false
+
+control substitution on
+
+# description: Test reading CSV files where the file list comes from a table
+
+statement ok
+CREATE TABLE globbed_files AS FROM glob('${TEST_RESOURCES}/duckdb/data/csv/glob/a?/*.csv');
+
+statement ok
+SET VARIABLE csv_files=(SELECT LIST(file ORDER BY file) FROM globbed_files)
+
+query
+SELECT [parse_path(x)[-2:] for x in getvariable('csv_files')]
+----
+{{a1,a1.csv},{a2,a2.csv},{a3,b1.csv}}
+
+# simple globbing
+query
+SELECT * FROM read_csv(getvariable('csv_files')) ORDER BY 1
+----
+2019-06-05
+2019-06-15
+2019-06-25
+2019-07-05
+2019-07-15
+2019-07-25
+2019-08-05
+2019-08-15
+2019-08-25

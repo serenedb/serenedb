@@ -29,6 +29,7 @@
 #include <unordered_set>
 
 #include "doc_generator.hpp"
+#include "index_dir.hpp"
 
 namespace tests {
 
@@ -111,6 +112,8 @@ struct Field : public irs::FieldMeta {
   uint64_t total_doc_freq() const;
 
   irs::SeekTermIterator::ptr iterator() const;
+  irs::TermPostings::ptr postings(irs::bytes_view term,
+                                  irs::IndexFeatures features) const;
 
   std::vector<FeatureInfo> feature_infos;
   std::set<Term> terms;
@@ -184,7 +187,7 @@ class IndexSegment : irs::util::Noncopyable {
   IndexSegment(const IndexSegment& rhs) noexcept = delete;
   IndexSegment& operator=(const IndexSegment& rhs) noexcept = delete;
 
-  irs::doc_id_t doc() const noexcept { return _count + irs::doc_limits::min(); }
+  irs::doc_id_t doc() const noexcept { return _count; }
 
   void insert_indexed(const Ifield& field);
   void insert_stored(const Ifield& field);
@@ -235,12 +238,12 @@ void IndexSegment::insert(IndexedFieldIterator indexed_begin,
 
 using index_t = std::vector<IndexSegment>;
 
-void AssertIndex(const irs::IndexReader& actual_index,
+void AssertIndex(std::span<const irs::SegmentView> actual_index,
                  const index_t& expected_index, irs::IndexFeatures features,
                  size_t skip = 0,
                  const irs::RegexpAcceptor* acceptor = nullptr);
 
-void AssertIndex(const irs::Directory& dir, const index_t& index,
+void AssertIndex(const IndexDir& dir, const index_t& index,
                  irs::IndexFeatures features, size_t skip = 0,
                  const irs::RegexpAcceptor* acceptor = nullptr);
 

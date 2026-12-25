@@ -1,0 +1,11 @@
+show-column-names false
+
+# description: Issue 6276: Spurious additional parameter required in prepared statement
+
+statement ok
+PREPARE v1 AS SELECT CASE ? WHEN ? THEN ? WHEN ? THEN ? ELSE ? END AS x
+
+query
+EXECUTE V1(1, 2, 3, 4, 5, 6);
+----
+6

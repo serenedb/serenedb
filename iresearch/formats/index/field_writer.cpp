@@ -21,322 +21,35 @@
 #include "iresearch/formats/index/field_writer.hpp"
 
 #include <absl/algorithm/container.h>
-#include <absl/strings/str_cat.h>
 
 #include <algorithm>
 #include <cstring>
-#include <iterator>
-#include <limits>
+#include <iresearch/common/fault_points.hpp>
+#include <iresearch/storage/external_file_cache/input_file_reader.hpp>
 #include <span>
-#include <vector>
+#include <utility>
 
-#include "iresearch/formats/index/term_dict_root.hpp"
-#include "iresearch/store/store_utils.hpp"
+#include "iresearch/formats/index/index_writer.hpp"
+#include "iresearch/formats/posting/block_index.hpp"
 #include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/bytes_output.hpp"
-#include "iresearch/utils/bytes_utils.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
-#include "iresearch/utils/string_utils.hpp"
 
 namespace irs::term_dict {
-namespace {
 
-constexpr uint64_t kFsstSampleBytes = 32 << 10;
-constexpr size_t kFsstMinSamples = 64;
-constexpr uint64_t kFsstMinMeanSuffix = 2;
-constexpr uint64_t kFsstMaxMeanSuffix = 16;
-constexpr uint64_t kFsstMinRatioPct = 115;
-constexpr byte_type kZeros[kPage]{};
-
-uint64_t VSize(uint64_t value) noexcept {
-  return bytes_io<uint64_t, sizeof(uint64_t)>::vsize(value);
-}
-
-uint64_t VarBytes(uint64_t count, uint64_t head_skip, uint32_t max,
-                  uint64_t suffixes, uint64_t records) noexcept {
-  const uint64_t restarts = (count + kRestartInterval - 1) / kRestartInterval;
-  return 2 + VSize(count) + VSize(restarts) + VSize(suffixes) +
-         VSize(head_skip) + (kVarRestart + kHeadBytes) * restarts +
-         kRecordOffset * RecordGroups(count) +
-         count * (2 * uint64_t{ColumnWidth(max)} + 2) + suffixes + records +
-         kSlack;
-}
-
-uint64_t FixedBytes(uint64_t count, uint64_t records, uint64_t width,
-                    uint64_t prefix) noexcept {
-  const uint64_t stride = width - prefix;
-  const uint64_t groups = RecordGroups(count);
-  return 1 + VSize(count) + VSize(groups) + VSize(stride) + VSize(prefix) +
-         prefix + (kRecordOffset + kHeadBytes) * groups + count * stride +
-         records + kSlack;
-}
-
-bytes_view KeyAt(const BlockBuilder& block, size_t i) noexcept {
-  const uint32_t begin = i == 0 ? 0 : block.ends[i - 1];
-  return {block.keys.data() + begin, block.ends[i] - begin};
-}
-
-struct VarEntry {
-  bytes_view suffix;
-  size_t lcp;
-  uint32_t head_skip;
-  bool restart;
-};
-
-VarEntry VarEntryAt(const BlockBuilder& block, uint32_t index,
-                    bytes_view key) noexcept {
-  const bool restart = index % kRestartInterval == 0;
-  const size_t lcp =
-    restart ? 0 : CommonPrefixLength(KeyAt(block, index - 1), key);
-  uint32_t head_skip = block.head_skip;
-  if (restart) {
-    head_skip = static_cast<uint32_t>(
-      index == 0 ? key.size() : CommonPrefixLength(KeyAt(block, 0), key));
-  }
-  return {
-    .suffix = key.substr(lcp),
-    .lcp = lcp,
-    .head_skip = head_skip,
-    .restart = restart,
-  };
-}
-
-void Clear(VarColumns& columns) noexcept {
-  columns.lcps.clear();
-  columns.lens.clear();
-  columns.suffixes.clear();
-  columns.restarts.clear();
-  columns.max = 0;
-}
-
-void Clear(BlockBuilder& block) noexcept {
-  block.keys.clear();
-  block.ends.clear();
-  block.records.clear();
-  block.record_starts.clear();
-  Clear(block.raw);
-  Clear(block.coded);
-  block.size = 0;
-  block.coded_size = std::numeric_limits<uint64_t>::max();
-  block.width = 0;
-  block.prefix = 0;
-  block.head_skip = 0;
-  block.kind = BlockKind::Var;
-  block.all_coded = true;
-}
-
-std::vector<unsigned char*> SampleStarts(bstring& arena,
-                                         std::span<const size_t> lengths) {
-  std::vector<unsigned char*> starts(lengths.size());
-  auto* start = arena.data();
-  for (size_t i = 0; i != lengths.size(); ++i) {
-    starts[i] = start;
-    start += lengths[i];
-  }
-  return starts;
-}
-
-bool Compresses(duckdb_fsst_encoder_t* encoder, bstring& arena,
-                std::vector<size_t>& lengths, uint64_t table_size) {
-  auto starts = SampleStarts(arena, lengths);
-  const uint64_t raw = arena.size();
-  bstring out(7 + 2 * raw, 0);
-  std::vector<size_t> out_lengths(lengths.size());
-  std::vector<unsigned char*> out_starts(lengths.size());
-  const size_t done = duckdb_fsst_compress(
-    encoder, lengths.size(), lengths.data(), starts.data(), out.size(),
-    out.data(), out_lengths.data(), out_starts.data());
-  const uint64_t coded = absl::c_accumulate(out_lengths, uint64_t{0});
-  return done == lengths.size() &&
-         raw * 100 >= coded * kFsstMinRatioPct + table_size * 100;
-}
-
-uint32_t ColumnMax(const VarColumns& columns, size_t lcp, size_t len) noexcept {
-  return std::max(
-    {columns.max, static_cast<uint32_t>(lcp), static_cast<uint32_t>(len)});
-}
-
-void AppendEntry(VarColumns& columns, bool restart, size_t lcp,
-                 bytes_view suffix) {
-  if (restart) {
-    columns.restarts.push_back(static_cast<uint16_t>(columns.suffixes.size()));
-  }
-  columns.max = ColumnMax(columns, lcp, suffix.size());
-  columns.lcps.push_back(static_cast<uint32_t>(lcp));
-  columns.lens.push_back(static_cast<uint32_t>(suffix.size()));
-  columns.suffixes.append(suffix);
-}
-
-void WriteColumn(DataOutput& out, std::span<const uint32_t> values,
-                 uint32_t width) {
-  for (const auto value : values) {
-    switch (width) {
-      case 1:
-        out.WriteByte(static_cast<byte_type>(value));
-        break;
-      case 2:
-        out.WriteU16(static_cast<uint16_t>(value));
-        break;
-      default:
-        out.WriteU32(value);
-        break;
-    }
-  }
-}
-
-void WriteHeads(DataOutput& out, const BlockBuilder& block, size_t step,
-                size_t skip) {
-  for (size_t i = 0; i < block.ends.size(); i += step) {
-    out.WriteU32(static_cast<uint32_t>(HeadAt(KeyAt(block, i), skip) >> 32));
-  }
-}
-
-uint64_t SerializedSize(const BlockBuilder& block) noexcept {
-  return block.kind == BlockKind::VarFsst ? block.coded_size : block.size;
-}
-
-void Serialize(const BlockBuilder& block, DataOutput& out) {
-  const auto count = static_cast<uint32_t>(block.ends.size());
-  SDB_ASSERT(block.record_starts.size() == RecordGroups(count));
-  out.WriteByte(static_cast<byte_type>(block.kind));
-  out.WriteV32(count);
-  const bool coded = block.kind == BlockKind::VarFsst;
-  if (block.kind != BlockKind::FixedStride) {
-    const auto& columns = coded ? block.coded : block.raw;
-    const uint32_t width = ColumnWidth(columns.max);
-    out.WriteV32(static_cast<uint32_t>(columns.restarts.size()));
-    out.WriteByte(static_cast<byte_type>(width));
-    out.WriteV64(columns.suffixes.size());
-    out.WriteV32(block.head_skip);
-    for (const auto restart : columns.restarts) {
-      out.WriteU16(restart);
-    }
-    WriteHeads(out, block, kRestartInterval, block.head_skip);
-    for (const auto start : block.record_starts) {
-      out.WriteU16(start);
-    }
-    WriteColumn(out, columns.lcps, width);
-    WriteColumn(out, columns.lens, width);
-    for (uint32_t i = 0; i != count; ++i) {
-      const auto key = KeyAt(block, i);
-      out.WriteByte(key.empty() ? 0 : key.back());
-    }
-    for (uint32_t i = 0; i != count; ++i) {
-      const auto lcp = columns.lcps[i];
-      out.WriteByte(lcp == 0 ? 0 : KeyAt(block, i)[lcp - 1]);
-    }
-    out.WriteData(columns.suffixes.data(), columns.suffixes.size());
-  } else {
-    const uint32_t stride = block.width - block.prefix;
-    out.WriteV32(static_cast<uint32_t>(block.record_starts.size()));
-    out.WriteV32(stride);
-    out.WriteV32(block.prefix);
-    out.WriteData(block.keys.data(), block.prefix);
-    for (const auto start : block.record_starts) {
-      out.WriteU16(start);
-    }
-    WriteHeads(out, block, kRecordInterval, block.prefix);
-    for (size_t i = 0; i != count; ++i) {
-      out.WriteData(KeyAt(block, i).data() + block.prefix, stride);
-    }
-  }
-  out.WriteData(block.records.data(), block.records.size());
-  out.WriteData(kZeros, kSlack);
-}
-
-}  // namespace
-
-void RecordOutput::WriteDirect(const byte_type*, size_t) {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
-                  ERR_MSG("term dictionary: posting record exceeds ",
-                          kMaxRecordBytes, " bytes"));
-}
-
-void FsstEncoderDelete::operator()(
-  duckdb_fsst_encoder_t* encoder) const noexcept {
-  duckdb_fsst_destroy(encoder);
-}
-
-void FieldWriter::SampleFsst(const BasicTermReader& reader) {
-  reader.SampleTerms(kFsstSampleBytes, [&](std::span<const bytes_view> run) {
-    for (size_t i = 1; i < run.size(); ++i) {
-      const auto suffix = run[i].substr(CommonPrefixLength(run[i - 1], run[i]));
-      if (!suffix.empty()) {
-        _samples.append(suffix);
-        _sample_lengths.push_back(suffix.size());
-      }
-    }
-  });
-  const bool enough = _sample_lengths.size() >= kFsstMinSamples;
-  if (_fsst) {
-    _encode = !enough || Compresses(_fsst.get(), _samples, _sample_lengths, 0);
-    _samples.clear();
-    _sample_lengths.clear();
-    return;
-  }
-  if (!enough) {
-    return;
-  }
-  TrainFsst();
-  _samples.clear();
-  _sample_lengths.clear();
-  auto& block = _block;
-  if (!_fsst || block.kind != BlockKind::Var || block.ends.empty()) {
-    return;
-  }
-  block.all_coded = true;
-  Clear(block.raw);
-  Clear(block.coded);
-  const auto count = static_cast<uint32_t>(block.ends.size());
-  for (uint32_t i = 0; i != count; ++i) {
-    AppendVarColumns(i, KeyAt(block, i));
-  }
-  block.coded_size =
-    VarBytes(count, block.head_skip, block.coded.max,
-             block.coded.suffixes.size(), block.records.size());
-}
-
-void FieldWriter::TrainFsst() {
-  auto& arena = _samples;
-  auto& lengths = _sample_lengths;
-  const uint64_t raw = arena.size();
-  if (raw < kFsstMinMeanSuffix * lengths.size() ||
-      raw > kFsstMaxMeanSuffix * lengths.size()) {
-    return;
-  }
-  auto starts = SampleStarts(arena, lengths);
-  FsstEncoder encoder{
-    duckdb_fsst_create(lengths.size(), lengths.data(), starts.data(), 0)};
-  if (!encoder) {
-    return;
-  }
-  unsigned char table[FSST_MAXHEADER];
-  const auto table_size = duckdb_fsst_export(encoder.get(), table);
-  if (!Compresses(encoder.get(), arena, lengths, table_size)) {
-    return;
-  }
-  _fsst = std::move(encoder);
-  _fsst_table.assign(reinterpret_cast<const char*>(table), table_size);
-}
-
-bytes_view FieldWriter::EncodeSuffix(bytes_view suffix) {
-  if (suffix.empty()) {
-    return {};
-  }
-  size_t length = suffix.size();
-  auto* input = const_cast<unsigned char*>(suffix.data());
-  utils::StrResizeAmortized(_coded, 7 + 2 * length);
-  size_t out_length = 0;
-  unsigned char* out = nullptr;
-  const size_t done =
-    duckdb_fsst_compress(_fsst.get(), 1, &length, &input, _coded.size(),
-                         _coded.data(), &out_length, &out);
-  SDB_ASSERT(done == 1);
-  return {out, out_length};
+bool FieldWriter::OwnsBlock() const noexcept {
+  return _first_block != kNoBlock &&
+         (_first_block != _blocks || _first_entry == 0);
 }
 
 void FieldWriter::prepare(const FlushState& state, uint64_t keyed_dicts) {
-  SDB_ASSERT(_idx);
+  SDB_ASSERT(state.index);
+  _clusters.assign(state.clusters.begin(), state.clusters.end());
+  absl::c_sort(_clusters,
+               [](const BasicTermReader* lhs, const BasicTermReader* rhs) {
+                 return lhs->id() < rhs->id();
+               });
+  _next_cluster = 0;
+  keyed_dicts += _clusters.size();
   if (keyed_dicts > OrdinalLimit(kMaxOrdinalBytes)) [[unlikely]] {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
                     ERR_MSG("term dictionary: ", keyed_dicts,
@@ -344,10 +57,335 @@ void FieldWriter::prepare(const FlushState& state, uint64_t keyed_dicts) {
                             OrdinalLimit(kMaxOrdinalBytes)));
   }
   Reset();
+  _idx = state.index;
   _docs = state.doc_count;
   _ordinal_bytes = OrdinalBytes(keyed_dicts);
-  _out = &_idx->BlocksOut();
-  _pw.Prepare(state);
+  _out = nullptr;
+  auto features = state;
+  for (const auto* cluster : _clusters) {
+    features.index_features |= cluster->properties().index_features;
+  }
+  _pw.Prepare(features);
+}
+
+void FieldWriter::QueueClustersBefore(field_id id, DictMember member) {
+  for (; _next_cluster != _clusters.size(); ++_next_cluster) {
+    const auto cluster = _clusters[_next_cluster]->id();
+    if (cluster > id || (cluster == id && member == DictMember::Strings)) {
+      return;
+    }
+    _queue.push_back(
+      {.dict = StringLayout::kStrings, .reader = _clusters[_next_cluster]});
+  }
+}
+
+void FieldWriter::Start(DictRef dict, const BasicTermReader& reader) {
+  SDB_ASSERT(_phase == Phase::Idle && !_ending);
+  const auto id = reader.id();
+  QueueClustersBefore(id, dict.member);
+  if (_next_cluster != _clusters.size() &&
+      _clusters[_next_cluster]->id() == id && dict == StringLayout::kStrings) {
+    _queue.push_back({.dict = dict, .reader = _clusters[_next_cluster++]});
+    return;
+  }
+  _queue.push_back({.dict = dict, .reader = &reader});
+}
+
+void FieldWriter::StartSlot(field_id id, DictRef dict, TermPostings& docs) {
+  SDB_ASSERT(_phase == Phase::Idle && !_ending);
+  QueueClustersBefore(id, dict.member);
+  _queue.push_back({.job = Job::Slot, .dict = dict, .slot = &docs, .id = id});
+}
+
+void FieldWriter::StartSplit(DictRef dict, const BasicTermReader& reader,
+                             const DictFsst& fsst, const SplitDocs& docs) {
+  SDB_ASSERT(_phase == Phase::Idle && !_ending);
+  SDB_ASSERT(IsTermMember(dict.member));
+  QueueClustersBefore(reader.id(), dict.member);
+  SDB_ASSERT(_next_cluster == _clusters.size() ||
+             _clusters[_next_cluster]->id() != reader.id() ||
+             dict != StringLayout::kStrings);
+  _queue.push_back({.job = Job::Split,
+                    .dict = dict,
+                    .reader = &reader,
+                    .fsst = &fsst,
+                    .docs = &docs});
+}
+
+void FieldWriter::StartAppend(DictPart& part) {
+  SDB_ASSERT(_phase == Phase::Idle && !_ending);
+  _queue.push_back({.job = Job::Append, .part = &part});
+}
+
+void FieldWriter::StartEndSplit() {
+  SDB_ASSERT(_phase == Phase::Idle && !_ending);
+  _queue.push_back({.job = Job::EndSplit});
+}
+
+void FieldWriter::StartEnd() {
+  SDB_ASSERT(_phase == Phase::Idle && !_ending);
+  for (; _next_cluster != _clusters.size(); ++_next_cluster) {
+    _queue.push_back(
+      {.dict = StringLayout::kStrings, .reader = _clusters[_next_cluster]});
+  }
+  _ending = true;
+}
+
+bool FieldWriter::Step(uint64_t budget) {
+  for (;;) {
+    switch (_phase) {
+      case Phase::Idle:
+        if (_queued != _queue.size()) {
+          BeginQueued(_queue[_queued++]);
+          continue;
+        }
+        _queue.clear();
+        _queued = 0;
+        if (!_ending) {
+          return false;
+        }
+        BeginIndexes();
+        continue;
+      case Phase::Terms:
+        if (!StepTerms(budget)) {
+          return true;
+        }
+        continue;
+      case Phase::Levels:
+        if (!StepLevels(budget)) {
+          return true;
+        }
+        continue;
+      case Phase::Slot:
+        if (!StepSlot(budget)) {
+          return true;
+        }
+        continue;
+      case Phase::Append:
+        if (!StepAppend(budget)) {
+          return true;
+        }
+        continue;
+      case Phase::SplitEnd:
+        if (!StepSplitEnd(budget)) {
+          return true;
+        }
+        continue;
+      case Phase::Sections:
+        if (!StepSections(budget)) {
+          return true;
+        }
+        continue;
+      case Phase::Indexes:
+        if (!StepIndexes(budget)) {
+          return true;
+        }
+        EndIndexes();
+        return false;
+    }
+  }
+}
+
+void FieldWriter::BeginQueued(const Queued& queued) {
+  switch (queued.job) {
+    case Job::Terms:
+      BeginTerms(queued.dict, *queued.reader);
+      return;
+    case Job::Slot:
+      BeginSlot(queued.id, queued.dict);
+      _slot = {.docs = queued.slot, .id = queued.id};
+      _pw.OpenTerm(_slot.record);
+      _phase = Phase::Slot;
+      return;
+    case Job::Split:
+      BeginSplit(queued.dict, *queued.reader, *queued.fsst, *queued.docs);
+      return;
+    case Job::Append:
+      BeginAppend(*queued.part);
+      return;
+    case Job::EndSplit:
+      _split.word = 0;
+      _split.doc_count = 0;
+      _phase = Phase::SplitEnd;
+      return;
+  }
+  SDB_UNREACHABLE();
+}
+
+bool FieldWriter::StepSplitEnd(uint64_t& budget) {
+  if (!_split.docs->Count(_split.word, _split.doc_count, budget)) {
+    return false;
+  }
+  EndSplit();
+  return true;
+}
+
+void FieldWriter::BeginSplit(DictRef dict, const BasicTermReader& reader,
+                             const DictFsst& fsst, const SplitDocs& docs) {
+  const auto props = reader.properties();
+  BeginDict(dict, reader, props, docs.PrecomputedDocsCount());
+  _pw.SealGroups();
+  Cut();
+  _key_prefix.clear();
+  _split = {.fsst = &fsst, .docs = &docs, .props = props, .id = reader.id()};
+}
+
+void FieldWriter::BeginAppend(DictPart& part) {
+  if (part.Sizes().doc != 0) {
+    auto& doc = _pw.Output(kDocFile);
+    for (auto pad = BlockIndex::Pad(_pw.Bases().doc); pad != 0; --pad) {
+      doc.Write<byte_type>(0);
+    }
+  }
+  const auto bases = _pw.Bases();
+  _split.part = &part;
+  _split.shift = {
+    .doc = bases.doc - kPartBase,
+    .pos = bases.pos - kPartBase,
+    .pay = bases.pay - kPartBase,
+  };
+  _split.stream = 0;
+  _split.copied = 0;
+  _split.block = 0;
+  _phase = Phase::Append;
+}
+
+bool FieldWriter::StepAppend(uint64_t& budget) {
+  constexpr uint64_t kCopyUnitBytes = 16;
+  constexpr uint64_t kCopyChunk = 64 << 10;
+  constexpr uint8_t kStreams[]{kDocFile, kPosFile, kPayFile};
+  auto& part = *_split.part;
+  const uint64_t sizes[]{part.Sizes().doc, part.Sizes().pos, part.Sizes().pay};
+  const duckdb::InputFile* files[]{
+    part.Inputs().doc.get(), part.Inputs().pos.get(), part.Inputs().pay.get()};
+  while (_split.stream != std::size(kStreams)) {
+    const auto size = sizes[_split.stream];
+    if (_split.copied == size) {
+      ++_split.stream;
+      _split.copied = 0;
+      continue;
+    }
+    if (budget == 0) {
+      return false;
+    }
+    SDB_ASSERT(files[_split.stream]);
+    duckdb::InputFileReader in{*files[_split.stream]};
+    in.Seek(_split.copied);
+    auto& out = _pw.Output(kStreams[_split.stream]);
+    while (budget != 0 && _split.copied != size) {
+      const uint64_t room = budget < kCopyChunk / kCopyUnitBytes
+                              ? budget * kCopyUnitBytes
+                              : kCopyChunk;
+      const uint64_t take = std::min(room, size - _split.copied);
+      _split.copy.resize(take);
+      in.ReadData(_split.copy.data(), take);
+      out.WriteData(_split.copy.data(), take);
+      _split.copied += take;
+      budget -= std::min(budget, (take + kCopyUnitBytes - 1) / kCopyUnitBytes);
+    }
+  }
+  const auto& totals = part.Stats();
+  const auto& terms = part.Terms();
+  auto& blocks = part.Blocks();
+  if (_key_prefix.empty() && _terms.count + terms.count > 1) {
+    AssignOrdinal();
+    SDB_ASSERT(_split.pending.size() <= 1);
+    for (auto& pending : _split.pending) {
+      WriteSplitBlock(pending);
+    }
+    _split.pending.clear();
+  }
+  while (_split.block != blocks.size()) {
+    if (budget == 0) {
+      return false;
+    }
+    auto& block = blocks[_split.block++];
+    block.records.Rebase(_split.shift);
+    budget -= std::min<uint64_t>(budget, block.keys.ends.size());
+    if (_key_prefix.empty()) {
+      _split.pending.push_back(std::move(block));
+      continue;
+    }
+    WriteSplitBlock(block);
+  }
+  if (terms.count != 0 && _terms.count == 0) {
+    _terms.min.assign(terms.min);
+    _terms.single = terms.single;
+    _terms.single.meta.doc_start += _split.shift.doc + kPartBase;
+    _terms.single.pos.pos_start += _split.shift.pos + kPartBase;
+    _terms.single.pos.pay_start += _split.shift.pay + kPartBase;
+  }
+  _terms.count += terms.count;
+  _split.total_freq += totals.total_freq;
+  _split.docs_sum += totals.docs_sum;
+  _split.fsst_used |= totals.fsst_used;
+  _split.part = nullptr;
+  _phase = Phase::Idle;
+  return true;
+}
+
+void FieldWriter::WriteSplitBlock(DictPart::Block& block) {
+  auto& built = block.keys;
+  SDB_ASSERT(!built.ends.empty());
+  SDB_ASSERT(
+    _key_prefix.size() <=
+    (built.kind == BlockKind::FixedStride ? built.prefix : built.head_skip));
+  const auto last = static_cast<uint32_t>(built.ends.size() - 1);
+  const auto set_ordinal = [&](uint32_t i) {
+    const uint32_t begin = i == 0 ? 0 : built.ends[i - 1];
+    absl::c_copy(_key_prefix, built.keys.begin() + begin);
+  };
+  set_ordinal(0);
+  set_ordinal(last);
+  if (_first_block == kNoBlock) {
+    _first_block = _blocks;
+    _first_entry = 0;
+    _first_record = 0;
+  }
+  FeedIndex(built);
+  WriteBlock(built, block.records,
+             block.size - block.records_bytes + block.records.Bytes());
+  _split.last_entry = last;
+}
+
+void FieldWriter::EndSplit() {
+  const auto stats = _pw.EndField();
+  if (_terms.count != 0) {
+    auto& head = AddHead(_split.id, _split.props,
+                         {
+                           .docs = _split.doc_count,
+                           .docs_sum = _split.docs_sum,
+                           .total_freq = _split.total_freq,
+                           .has_score_bounds = stats.has_score_bounds,
+                         });
+    if (_terms.count != 1) {
+      SDB_ASSERT(_split.pending.empty() && !_key_prefix.empty());
+      if (_split.fsst_used) {
+        head.fsst_table = _split.fsst->table;
+      }
+      SetBounds(head, _last, _blocks - 1, _split.last_entry);
+    }
+  }
+  _split = {};
+  EndDict();
+}
+
+bool FieldWriter::StepSlot(uint64_t& budget) {
+  if (!_pw.WriteDocs(*_slot.docs, _slot.record, {}, budget)) {
+    return false;
+  }
+  _pw.CloseTerm(_slot.record);
+  EndSlot(_slot.id, _slot.record);
+  _slot = {};
+  _phase = Phase::Idle;
+  return true;
+}
+
+duckdb::WriteStream& FieldWriter::Out() {
+  if (!_out) {
+    _out = &_idx->BlocksOut();
+  }
+  return *_out;
 }
 
 void FieldWriter::Begin(field_id id, DictRef dict) noexcept {
@@ -361,404 +399,355 @@ void FieldWriter::Begin(field_id id, DictRef dict) noexcept {
 
 void FieldWriter::WriteSlot(field_id id, DictRef dict,
                             std::span<const doc_id_t> docs) {
+  SDB_ASSERT(_phase == Phase::Idle && !_ending);
+  QueueClustersBefore(id, dict.member);
+  Drain();
   BeginSlot(id, dict);
-  PostingMeta meta;
+  PostingRecord record;
   _pw.WritePostings(
-    PostingRows{.span = {.docs = docs.data(), .count = docs.size()}}, meta);
-  EndSlot(id, meta);
-}
-
-void FieldWriter::WriteSlot(field_id id, DictRef dict, TermPostings& docs) {
-  BeginSlot(id, dict);
-  PostingMeta meta;
-  _pw.Write(docs, meta);
-  EndSlot(id, meta);
+    PostingRows{.span = {.docs = docs.data(), .count = docs.size()}}, record);
+  EndSlot(id, record);
 }
 
 void FieldWriter::BeginSlot(field_id id, DictRef dict) {
   SDB_ASSERT(!IsTermMember(dict.member));
   Begin(id, dict);
-  _pw.SetTermPayloadWriter(nullptr);
-  _pw.BeginField({});
+  BeginPostings(_pw, {}, nullptr, 0);
 }
 
-void FieldWriter::EndSlot(field_id id, const PostingMeta& meta) {
-  std::string record_inline{ViewCast<char>(meta.Inline())};
-  _pw.EndField();
-  if (meta.docs_count == 0) {
+void FieldWriter::EndSlot(field_id id, const PostingRecord& posting) {
+  [[maybe_unused]] const auto stats = _pw.EndField();
+  SDB_ASSERT(!stats.has_score_bounds);
+  if (posting.meta.docs_count == 0) {
     return;
   }
-  _record.Clear();
-  _pw.Encode(_record, meta);
-  _heads.push_back({
+  auto& head = _heads.emplace_back(FieldHead{
     .id = id,
     .layout = _dict.layout,
     .member = _dict.member,
     .term_count = 1,
-    .doc_count = meta.docs_count,
-    .record = std::string{ViewCast<char>(_record.View())},
-    .record_inline = std::move(record_inline),
+    .doc_count = posting.meta.docs_count,
   });
+  RecordOutput record{head.record};
+  _pw.Encode(record, posting, false);
+  head.record.size = record.Size();
 }
 
-void FieldWriter::write(DictRef dict, const BasicTermReader& reader) {
-  const auto id = reader.id();
+void FieldWriter::BeginDict(DictRef dict, const BasicTermReader& reader,
+                            const FieldProperties& props,
+                            uint64_t precomputed_docs_count) {
   SDB_ASSERT(IsTermMember(dict.member));
-  Begin(id, dict);
-  const auto props = reader.properties();
-  _pw.SetTermPayloadWriter(reader.PayloadWriter());
-  _pw.BeginField(props);
-  _group_inline = false;
+  SDB_ASSERT(_terms.count == 0 && _first_block == kNoBlock);
+  Begin(reader.id(), dict);
+  BeginPostings(_pw, props, reader.PayloadWriter(), precomputed_docs_count);
   _width = reader.key_width <= kMaxStride ? reader.key_width : 0;
-  if (_width == 0) {
-    SampleFsst(reader);
-  }
+  _index.Reset(GatesTerms(_dict.member, _width));
+}
+
+void FieldWriter::EndDict() {
+  ResetField();
+  _phase = _index_pending ? Phase::Sections : Phase::Idle;
+}
+
+void FieldWriter::BeginTerms(DictRef dict, const BasicTermReader& reader) {
+  const auto props = reader.properties();
+  BeginDict(dict, reader, props, reader.PrecomputedDocsCount());
   if (IsSubsetOf(IndexFeatures::Ranges, props.index_features) && _width != 0) {
     SDB_ASSERT(!IsSubsetOf(IndexFeatures::Pos, props.index_features));
     _ranges.Begin(_pw, _docs);
   }
-
-  const uint64_t first_inline = _inline.size();
-  uint64_t total_freq = 0;
-  const bool freq_exists =
-    IndexFeatures::None != (props.index_features & IndexFeatures::Freq);
-
-  const auto consume = [&](bytes_view term, const PostingMeta& meta) {
-    if (freq_exists) {
-      total_freq += meta.freq;
-    }
-    if (meta.docs_count == 0) {
-      return;
-    }
-    if (!freq_exists) {
-      total_freq += meta.docs_count;
-    }
-    Add(term, meta);
-    if (_ranges.Active()) {
-      _ranges.Add(term, meta);
-    }
+  _job = {
+    .reader = &reader,
+    .props = props,
+    .cursor = StartTerms(_assembler, _pw, reader, props, _width, nullptr,
+                         _ranges.Tee()),
   };
-
-  auto terms = reader.iterator();
-  SDB_ASSERT(terms);
-
-  const auto tee = _ranges.Tee();
-  if (_compaction) {
-    while (terms->next()) {
-      PostingMeta meta;
-      auto postings = terms->postings(props.index_features);
-      _pw.Write(*postings, meta, tee);
-      consume(terms->value(), meta);
-    }
-  } else {
-    constexpr size_t kTermBatch = 128;
-    bytes_view term_batch[kTermBatch];
-    PostingRows posting_batch[kTermBatch];
-    while (const size_t n = terms->NextTermsWithPostings(
-             term_batch, posting_batch, props.index_features)) {
-      for (size_t i = 0; i != n; ++i) {
-        PostingMeta meta;
-        _pw.WritePostings(posting_batch[i], meta, tee);
-        consume(term_batch[i], meta);
-      }
-    }
-  }
-
-  EndField(id, props, total_freq, first_inline);
-  ResetField();
+  _phase = Phase::Terms;
 }
 
-void FieldWriter::Add(bytes_view term, const PostingMeta& meta) {
-  if (_width == 0) {
-    const auto prefix = TermPrefix(term);
-    if (_prefixes.empty() || _prefixes.back() != prefix) {
-      _prefixes.push_back(prefix);
+void FieldWriter::AddTerm(bytes_view term, const PostingRecord& record) {
+  Add(term, record);
+  if (_ranges.Active()) {
+    _ranges.Add(term, record.meta);
+  }
+}
+
+bool FieldWriter::StepTerms(uint64_t& budget) {
+  auto& cursor = _job.cursor;
+  const auto add = [&](bytes_view term, const PostingRecord& record) {
+    AddTerm(term, record);
+  };
+  if (_compaction) {
+    if (!cursor.Step(_pw, budget, add)) {
+      return false;
+    }
+    EndTerms();
+    return true;
+  }
+  constexpr size_t kTermBatch = 128;
+  bytes_view term_batch[kTermBatch];
+  PostingRows posting_batch[kTermBatch];
+  while (const size_t n = cursor.terms->NextTermsWithPostings(
+           term_batch, posting_batch, cursor.features)) {
+    for (size_t i = 0; i != n; ++i) {
+      PostingRecord record;
+      _pw.WritePostings(posting_batch[i], record, cursor.tee);
+      cursor.Consume(term_batch[i], record, add);
     }
   }
-  if (_terms++ == 0) {
-    _min.assign(term);
-    _single = meta;
-    if (meta.inline_size != 0) {
-      std::memcpy(_single_inline.data(), meta.inline_data, meta.inline_size);
-      _single.inline_data = _single_inline.data();
-    }
+  EndTerms();
+  return true;
+}
+
+void FieldWriter::EndTerms() {
+  EndField(_job.reader->id(), _job.props, _job.cursor.total_freq,
+           _job.cursor.docs_sum);
+  _job = {};
+  if (_assembler.encoder.Coded()) {
+    Cut();
+  }
+  _assembler.records.Close();
+  if (_ranges.Active() && _ranges.Height() != 0) {
+    auto& head = _heads.back();
+    SDB_ASSERT(head.term_count > 1 && head.levels.empty());
+    SDB_ASSERT(!_index_pending);
+    head.levels.reserve(_ranges.Height());
+    _levels = {};
+    BeginLevel();
+    _phase = Phase::Levels;
     return;
   }
-  if (_terms == 2) {
-    SDB_ENSURE(_ordinal < OrdinalLimit(_ordinal_bytes),
-               "term dictionary: more keyed dictionaries than ",
-               OrdinalLimit(_ordinal_bytes));
-    _key_prefix.clear();
-    AppendOrdinal(_key_prefix, _ordinal++, _ordinal_bytes);
-    Commit(_min, _single);
-  }
-  Commit(term, meta);
+  EndDict();
 }
 
-void FieldWriter::Commit(bytes_view term, const PostingMeta& meta) {
-  if (!Append(term, meta)) {
-    Cut();
-    Append(term, meta);
+bool FieldWriter::StepSections(uint64_t& budget) {
+  if (budget == 0) {
+    return false;
   }
-  _inline.append(meta.Inline());
+  --budget;
+  _sections.push_back(_index.Finish());
+  _index_pending = false;
+  _phase = Phase::Idle;
+  return true;
+}
+
+void FieldWriter::BeginLevel() {
+  ClearTerms(_terms);
+  _first_block = kNoBlock;
+  _index.Reset(GatesTerms(_dict.member, _width));
+  const auto& head = _heads.back();
+  _assembler.records.Start(head.features, head.text.has_score_bounds);
+}
+
+bool FieldWriter::StepLevels(uint64_t& budget) {
+  while (budget != 0) {
+    const uint32_t count = _ranges.Count(_levels.level);
+    if (_levels.entry != count) {
+      const auto entry = _ranges.At(_levels.level, _levels.entry++);
+      Add(entry.key, PostingRecord{.meta = entry.meta});
+      --budget;
+      continue;
+    }
+    SDB_ASSERT(_terms.count == count && count > 1);
+    auto& head = _heads.back();
+    auto& dict = head.levels.emplace_back();
+    dict.id = head.id;
+    dict.layout = head.layout;
+    dict.member = head.member;
+    dict.features = head.features;
+    dict.term_count = count;
+    dict.doc_count = head.doc_count;
+    dict.width = head.width;
+    dict.min = _terms.min;
+    EndKeyed(dict);
+    _assembler.records.Close();
+    if (++_levels.level == _ranges.Height()) {
+      _levels = {};
+      EndDict();
+      return true;
+    }
+    _levels.entry = 0;
+    BeginLevel();
+  }
+  return false;
+}
+
+void FieldWriter::Add(bytes_view term, const PostingRecord& record) {
+  if (CountTerm(_terms, term, record)) {
+    return;
+  }
+  if (_terms.count == 2) {
+    AssignOrdinal();
+    Commit(_terms.min, _terms.single);
+  }
+  Commit(term, record);
+}
+
+void FieldWriter::AssignOrdinal() {
+  SDB_ENSURE(_ordinal < OrdinalLimit(_ordinal_bytes),
+             "term dictionary: more keyed dictionaries than ",
+             OrdinalLimit(_ordinal_bytes));
+  _key_prefix.clear();
+  AppendOrdinal(_key_prefix, _ordinal++, _ordinal_bytes);
+}
+
+void FieldWriter::Commit(bytes_view term, const PostingRecord& record) {
+  AppendOrCut(
+    _assembler, _key_prefix, term, record, [&] { return OwnsBlock(); },
+    [&] {
+      if (_first_block != kNoBlock) {
+        FeedIndex(_assembler.encoder.Block());
+      }
+      Cut();
+    });
   if (_first_block == kNoBlock) {
     _first_block = _blocks;
-    _first_entry = static_cast<uint32_t>(_block.ends.size() - 1);
-    _first_record =
-      static_cast<uint32_t>(_block.records.size() - _record.View().size());
+    _first_entry = _assembler.encoder.Count() - 1;
+    _first_record = static_cast<uint32_t>(_assembler.records.Bytes());
   }
 }
 
-bool FieldWriter::Append(bytes_view term, const PostingMeta& meta) {
-  auto& block = _block;
-  const bool record_start = block.ends.size() % kRecordInterval == 0;
-  if (record_start) {
-    _pw.BeginBlock();
-    _group_inline = false;
-  }
-  _record.Clear();
-  _pw.Encode(_record, meta);
-  if (meta.inline_size != 0 && !_group_inline) {
-    _record.WriteV64(_inline.size());
-    _group_inline = true;
-  }
-  const auto record = _record.View();
-  const uint64_t records = block.records.size() + record.size();
-  const auto at = block.keys.size();
-  block.keys.append(_key_prefix);
-  block.keys.append(term);
-  const auto key = bytes_view{block.keys}.substr(at);
-  const bool fixed =
-    _width != 0 &&
-    (block.ends.empty() ||
-     (block.kind == BlockKind::FixedStride && block.width == key.size()));
-  if (!(fixed ? AppendFixedKey(key, records) : AppendVarKey(key, records))) {
-    block.keys.resize(at);
-    return false;
-  }
-  if (record_start) {
-    block.record_starts.push_back(static_cast<uint16_t>(block.records.size()));
-  }
-  block.records.append(record);
-  block.ends.push_back(static_cast<uint32_t>(block.keys.size()));
-  return true;
-}
-
-bool FieldWriter::AppendFixedKey(bytes_view key, uint64_t records) {
-  auto& block = _block;
-  const auto count = static_cast<uint32_t>(block.ends.size());
-  const auto width = static_cast<uint32_t>(key.size());
-  const auto prefix =
-    count == 0
-      ? width
-      : static_cast<uint32_t>(CommonPrefixLength(KeyAt(block, 0), key));
-  const uint64_t size = FixedBytes(count + 1, records, width, prefix);
-  if (count != 0 && size > kPage) {
-    return false;
-  }
-  block.size = size;
-  block.width = width;
-  block.prefix = prefix;
-  block.kind = BlockKind::FixedStride;
-  return true;
-}
-
-void FieldWriter::AppendVarColumns(uint32_t index, bytes_view key) {
-  auto& block = _block;
-  const auto entry = VarEntryAt(block, index, key);
-  block.head_skip = entry.head_skip;
-  AppendEntry(block.raw, entry.restart, entry.lcp, entry.suffix);
-  if (_fsst && _encode && block.all_coded) {
-    AppendEntry(block.coded, entry.restart, entry.lcp,
-                entry.restart ? entry.suffix : EncodeSuffix(entry.suffix));
-  }
-}
-
-bool FieldWriter::AppendVarKey(bytes_view key, uint64_t records) {
-  auto& block = _block;
-  const auto count = static_cast<uint32_t>(block.ends.size());
-  const bool converts = block.kind == BlockKind::FixedStride;
-  if (converts) {
-    for (uint32_t i = 0; i != count; ++i) {
-      AppendVarColumns(i, KeyAt(block, i));
-    }
-  }
-  const auto entry = VarEntryAt(block, count, key);
-  const auto size_with = [&](const VarColumns& columns, size_t suffix_size) {
-    return VarBytes(count + 1, entry.head_skip,
-                    ColumnMax(columns, entry.lcp, suffix_size),
-                    columns.suffixes.size() + suffix_size, records);
-  };
-  const uint64_t size = size_with(block.raw, entry.suffix.size());
-  const bool encode = _fsst && _encode && block.all_coded;
-  bytes_view coded;
-  uint64_t coded_size = std::numeric_limits<uint64_t>::max();
-  if (encode) {
-    coded = entry.restart ? entry.suffix : EncodeSuffix(entry.suffix);
-    coded_size = size_with(block.coded, coded.size());
-  }
-  if (count != 0 && std::min(size, coded_size) > kPage) {
-    if (converts) {
-      Clear(block.raw);
-      Clear(block.coded);
-      block.head_skip = 0;
-    }
-    return false;
-  }
-  block.kind = BlockKind::Var;
-  AppendEntry(block.raw, entry.restart, entry.lcp, entry.suffix);
-  if (encode) {
-    AppendEntry(block.coded, entry.restart, entry.lcp, coded);
-    block.coded_size = coded_size;
-  } else if (block.all_coded) {
-    block.all_coded = false;
-    Clear(block.coded);
-    block.coded_size = std::numeric_limits<uint64_t>::max();
-  }
-  block.size = size;
-  block.head_skip = entry.head_skip;
-  return true;
-}
-
-void FieldWriter::Seal() {
-  if (_block.kind == BlockKind::Var && _block.coded_size < _block.size) {
-    _block.kind = BlockKind::VarFsst;
-  }
+void FieldWriter::FeedIndex(const BlockBuilder& block) {
+  const auto prefix = _key_prefix.size();
+  const auto first = _first_block == _blocks ? _first_entry : 0;
+  _index.Add(static_cast<uint32_t>(block.ends.size()) - first, [&](uint32_t i) {
+    return KeyAt(block, first + i).substr(prefix);
+  });
 }
 
 void FieldWriter::Cut() {
-  if (_block.ends.empty()) {
-    return;
-  }
-  Seal();
-  const auto first = KeyAt(_block, 0);
-  if (_blocks != 0) {
-    const auto separator =
-      first.substr(0, CommonPrefixLength(bytes_view{_last}, first) + 1);
-    const auto shared = CommonPrefixLength(bytes_view{_separator}, separator);
-    StringOutput out{_separators};
-    out.WriteV32(static_cast<uint32_t>(shared));
-    WriteStr(out, separator.substr(shared));
-    _separator.assign(separator);
-  }
-  WriteBlock();
-  StringOutput{_inline_starts}.WriteV64(_inline_start - _inline_last);
-  _inline_last = _inline_start;
-  _inline_start = _inline.size();
-  _last.assign(KeyAt(_block, _block.ends.size() - 1));
-  Clear(_block);
+  SealBlock(_assembler,
+            [&](const BlockBuilder& block, const BlockRecords& records,
+                uint64_t size, uint64_t) { WriteBlock(block, records, size); });
 }
 
-void FieldWriter::WriteBlock() {
-  const uint64_t position = _out->Position();
+void FieldWriter::WriteBlock(const BlockBuilder& block,
+                             const BlockRecords& records, uint64_t size) {
+  const auto first = KeyAt(block, 0);
+  if (_blocks != 0) {
+    _separators.arena.append(
+      first.substr(0, CommonPrefixLength(bytes_view{_last}, first) + 1));
+    _separators.offsets.push_back(
+      static_cast<uint32_t>(_separators.arena.size()));
+  }
+  _last.assign(KeyAt(block, block.ends.size() - 1));
+  auto& out = Out();
+  const uint64_t position = out.Position();
   const uint64_t pad = (kPage - position % kPage) % kPage;
-  _out->WriteData(kZeros, pad);
+  for (uint64_t i = 0; i != pad; ++i) {
+    out.Write<byte_type>(0);
+  }
   if (_blocks == 0) {
     _first_page = (position + pad) / kPage;
   }
-  const uint64_t size = SerializedSize(_block);
   const auto pages = static_cast<uint32_t>((size + kPage - 1) / kPage);
   if (pages != 1) {
     _spans.push_back({.block = _blocks, .extra = pages - 1});
   }
-  Serialize(_block, *_out);
-  SDB_ASSERT(_out->Position() == position + pad + size);
+  SerializeBlock(block, records, out);
+  SDB_ENSURE(out.Position() == position + pad + size,
+             "term dictionary: block of ", out.Position() - position - pad,
+             " bytes, sized as ", size);
   ++_blocks;
 }
 
 void FieldWriter::EndField(field_id id, const FieldProperties& props,
-                           uint64_t total_freq, uint64_t first_inline) {
+                           uint64_t total_freq, uint64_t docs_sum) {
   if (_ranges.Active()) {
-    _ranges.Finish(_terms);
+    _ranges.Finish(_terms.count);
   }
   const auto stats = _pw.EndField();
-  if (_terms == 0) {
+  if (_terms.count == 0) {
     return;
   }
+  auto& head = AddHead(id, props,
+                       {
+                         .docs = stats.docs_count,
+                         .docs_sum = docs_sum,
+                         .total_freq = total_freq,
+                         .has_score_bounds = stats.has_score_bounds,
+                       });
+  if (_terms.count == 1) {
+    return;
+  }
+  head.fsst_table = _assembler.encoder.TakeFsstTable();
+  EndKeyed(head);
+}
 
+FieldHead& FieldWriter::AddHead(field_id id, const FieldProperties& props,
+                                const Totals& totals) {
   auto& head = _heads.emplace_back();
   head.id = id;
   head.layout = _dict.layout;
   head.member = _dict.member;
   head.features = props.index_features;
-  head.term_count = _terms;
-  head.doc_count = stats.docs_count;
-  const bool text = _dict.member == DictMember::Strings;
-  if (text) {
-    head.text.total_freq = total_freq;
+  head.term_count = _terms.count;
+  head.doc_count = totals.docs;
+  head.single_valued = totals.docs_sum == totals.docs;
+  if (_dict.member == DictMember::Strings) {
+    head.text.total_freq = totals.total_freq;
+    SDB_IF_FAILURE("irs::term_dict::TotalTermFreqPast32Bits") {
+      head.text.total_freq += uint64_t{1} << 32;
+    }
     head.text.norm = props.norm;
-    head.text.has_score_bounds = stats.has_score_bounds;
+    head.text.has_score_bounds = totals.has_score_bounds;
   }
   head.width = _width;
-  head.min = ViewCast<char>(bytes_view{_min});
-  if (_terms == 1) {
-    _record.Clear();
-    _pw.Encode(_record, _single);
-    head.record = ViewCast<char>(_record.View());
-    head.record_inline = ViewCast<char>(_single.Inline());
-    return;
+  head.min = _terms.min;
+  if (_terms.count == 1) {
+    RecordOutput record{head.record};
+    _pw.Encode(record, _terms.single, head.text.has_score_bounds);
+    head.record.size = record.Size();
   }
-  const auto max =
-    KeyAt(_block, _block.ends.size() - 1).substr(_key_prefix.size());
-  head.max = ViewCast<char>(max);
+  return head;
+}
+
+void FieldWriter::EndKeyed(FieldHead& head) {
+  if (_first_block != _blocks) {
+    FeedIndex(_assembler.encoder.Block());
+  }
+  const uint32_t last = _assembler.encoder.Count() - 1;
+  SetBounds(head, _assembler.encoder.Key(last), _blocks, last);
+}
+
+void FieldWriter::SetBounds(FieldHead& head, bytes_view last_key,
+                            uint32_t last_block, uint32_t last_entry) {
+  head.max = last_key.substr(_key_prefix.size());
   head.first_block = _first_block;
   head.first_entry = _first_entry;
   head.first_record = _first_record;
-  head.last_block = _blocks;
-  head.last_entry = static_cast<uint32_t>(_block.ends.size() - 1);
-  if (_first_block == _blocks) {
-    head.inline_base = first_inline;
-    head.inline_size = _inline.size() - first_inline;
-  } else if (text && _width == 0) {
-    auto out = std::back_inserter(head.text.prefixes);
-    uint32_t last = 0;
-    for (const auto prefix : _prefixes) {
-      WriteVarint(prefix - last, out);
-      last = prefix;
-    }
-  }
-  if (_ranges.Active()) {
-    const auto prefix = CommonPrefixLength(bytes_view{_min}, max);
-    const auto offset = _range_regions.size();
-    auto& ranges = head.ranges;
-    _ranges.Write(_range_regions, prefix, ranges.counts);
-    if (!ranges.counts.empty()) {
-      SDB_ASSERT(_dict.member == DictMember::Numbers);
-      ranges.offset = offset;
-      ranges.size = _range_regions.size() - offset;
-      ranges.prefix = static_cast<uint32_t>(prefix);
-    }
-    SDB_ASSERT(!ranges.counts.empty() || _range_regions.size() == offset);
-  }
+  head.last_block = last_block;
+  head.last_entry = last_entry;
+  _index_pending = _first_block != last_block && _index.Gated();
 }
 
 void FieldWriter::ResetField() noexcept {
   _ranges.Clear();
-  _prefixes.clear();
-  _min.clear();
-  _terms = 0;
+  ClearTerms(_terms);
   _first_block = kNoBlock;
-  _encode = true;
+  _assembler.encoder.EndField();
 }
 
 void FieldWriter::Reset() noexcept {
+  _queue.clear();
+  _queued = 0;
+  _phase = Phase::Idle;
+  _ending = false;
+  _index_pending = false;
+  _job = {};
+  _levels = {};
+  _slot = {};
+  _split = {};
+  _indexes = {};
   ResetField();
-  Clear(_block);
-  _fsst.reset();
-  _fsst_table.clear();
-  _samples.clear();
-  _sample_lengths.clear();
-  _inline.clear();
+  _assembler.encoder.Reset();
+  _assembler.records.Clear();
   _spans.clear();
-  _separators.clear();
-  _separator.clear();
-  _last.clear();
-  _inline_starts.clear();
-  _range_regions.clear();
   _heads.clear();
+  _last.clear();
+  _separators = {};
+  _sections.clear();
   _first_page = 0;
-  _inline_start = 0;
-  _inline_last = 0;
   _blocks = 0;
   _ordinal = 0;
   _ordinal_bytes = 1;
@@ -766,27 +755,60 @@ void FieldWriter::Reset() noexcept {
   _dict = {};
 }
 
-void FieldWriter::end() {
+void FieldWriter::BeginIndexes() {
+  _clusters.clear();
   Cut();
   _pw.End();
+  _indexes = {};
   if (!_heads.empty()) {
-    auto& out = *_out;
+    _indexes.blocks_end = _out ? _out->Position() : 0;
+  }
+  _phase = Phase::Indexes;
+}
+
+bool FieldWriter::StepIndexes(uint64_t& budget) {
+  while (_indexes.head != _heads.size()) {
+    auto& head = _heads[_indexes.head];
+    if (head.term_count == 1) {
+      ++_indexes.head;
+      continue;
+    }
+    if (budget == 0) {
+      return false;
+    }
+    auto& dict = _indexes.level == 0 ? head : head.levels[_indexes.level - 1];
+    auto& prefix = _indexes.prefix;
+    prefix.clear();
+    AppendOrdinal(prefix, _indexes.ordinal++, _ordinal_bytes);
+    if (const uint32_t blocks = dict.last_block - dict.first_block + 1;
+        blocks != 1) {
+      DictSections sections;
+      if (GatesTerms(dict.member, dict.width)) {
+        sections = std::move(_sections[_indexes.gated++]);
+      }
+      dict.index =
+        BuildTrie(dict, prefix, blocks, _separators, std::move(sections));
+      budget -= std::min<uint64_t>(budget, blocks);
+    }
+    if (_indexes.level++ == head.levels.size()) {
+      _indexes.level = 0;
+      ++_indexes.head;
+    }
+  }
+  return true;
+}
+
+void FieldWriter::EndIndexes() {
+  if (!_heads.empty()) {
+    SDB_ASSERT(_indexes.gated == _sections.size());
     TermsMeta terms{
       .blocks = _blocks,
       .first_page = _first_page,
       .spans = std::move(_spans),
-      .separators = std::move(_separators),
-      .fsst_table = std::move(_fsst_table),
-      .inline_offset = out.Position(),
-      .inline_size = _inline.size(),
-      .ranges_size = _range_regions.size(),
+      .blocks_end = _indexes.blocks_end,
       .fields = std::move(_heads),
-      .inline_starts =
-        _inline.empty() ? std::string{} : std::move(_inline_starts),
       .ordinal_bytes = _ordinal_bytes,
     };
-    out.WriteData(_inline.data(), _inline.size());
-    out.WriteData(_range_regions.data(), _range_regions.size());
     _idx->SetTerms(std::move(terms));
   }
   Reset();

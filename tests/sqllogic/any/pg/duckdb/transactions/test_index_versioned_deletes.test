@@ -1,0 +1,169 @@
+# description: Test index with versioned data from deletes
+
+connection con1
+statement ok
+CREATE TABLE integers(i INTEGER PRIMARY KEY)
+
+connection con1
+statement ok
+INSERT INTO integers VALUES (1), (2), (3)
+
+# local delete
+connection con1
+statement ok
+BEGIN TRANSACTION
+
+# "1" exists for both transactions
+connection con1
+query
+SELECT i FROM integers WHERE i=1
+----
+i
+1
+
+connection con2
+query
+SELECT i FROM integers WHERE i=1
+----
+i
+1
+
+connection con1
+statement ok
+DELETE FROM integers WHERE i=1
+
+# "1" only exists for con2
+connection con1
+query
+SELECT i FROM integers WHERE i=1
+----
+i
+
+connection con2
+query
+SELECT i FROM integers WHERE i=1
+----
+i
+1
+
+# rollback
+connection con1
+statement ok
+DELETE FROM integers WHERE i=1
+
+connection con1
+statement ok
+ROLLBACK
+
+connection con1
+query
+SELECT i FROM integers WHERE i=1
+----
+i
+1
+
+connection con2
+query
+SELECT i FROM integers WHERE i=1
+----
+i
+1
+
+# local update of primary key column
+connection con1
+statement ok
+BEGIN TRANSACTION
+
+# 1 => 4
+connection con1
+statement ok
+UPDATE integers SET i=4 WHERE i=1
+
+connection con1
+query
+SELECT i FROM integers WHERE i=1
+----
+i
+
+connection con2
+query
+SELECT i FROM integers WHERE i=1
+----
+i
+1
+
+connection con1
+query
+SELECT i FROM integers WHERE i=4
+----
+i
+4
+
+connection con2
+query
+SELECT i FROM integers WHERE i=4
+----
+i
+
+# delete 4
+connection con1
+statement ok
+DELETE FROM integers WHERE i=4
+
+connection con1
+query
+SELECT i FROM integers WHERE i=1
+----
+i
+
+connection con2
+query
+SELECT i FROM integers WHERE i=1
+----
+i
+1
+
+connection con1
+query
+SELECT i FROM integers WHERE i=4
+----
+i
+
+connection con2
+query
+SELECT i FROM integers WHERE i=4
+----
+i
+
+# commit
+connection con1
+statement ok
+COMMIT
+
+connection con1
+query
+SELECT i FROM integers WHERE i=1
+----
+i
+
+connection con2
+query
+SELECT i FROM integers WHERE i=1
+----
+i
+
+connection con1
+query
+SELECT i FROM integers ORDER BY i
+----
+i
+2
+3
+
+connection con2
+query
+SELECT i FROM integers ORDER BY i
+----
+i
+2
+3

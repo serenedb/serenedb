@@ -1,0 +1,70 @@
+control substitution on
+
+statement ok
+DROP SERVER IF EXISTS rdxs_srv;
+
+
+statement ok
+DROP ROLE IF EXISTS rdxs_carol, rdxs_super, rdxs_super2;
+
+
+statement ok
+CREATE ROLE rdxs_carol;
+
+
+statement ok
+CREATE ROLE rdxs_super SUPERUSER;
+
+
+statement ok
+CREATE ROLE rdxs_super2 SUPERUSER;
+
+
+statement ok
+CREATE SERVER rdxs_srv FOREIGN DATA WRAPPER postgres_fdw
+  OPTIONS (host '${PGHOST}', port '${PGPORT}', database 'postgres', user '${PGUSER}');
+
+
+statement ok
+ALTER SERVER rdxs_srv OWNER TO rdxs_super;
+
+
+statement ok
+GRANT USAGE ON FOREIGN SERVER rdxs_srv TO rdxs_carol;
+
+
+statement ok
+REASSIGN OWNED BY rdxs_super TO rdxs_super2;
+
+
+query
+SELECT srvowner::regrole::text AS server FROM pg_foreign_server WHERE srvname = 'rdxs_srv';
+----
+server
+rdxs_super2
+
+
+statement ok
+DROP OWNED BY rdxs_carol;
+
+
+query
+SELECT has_server_privilege('rdxs_carol', 'rdxs_srv', 'USAGE') AS server;
+----
+server
+f
+
+
+statement ok
+DROP OWNED BY rdxs_super2;
+
+
+query
+SELECT count(*) AS servers FROM pg_foreign_server WHERE srvname = 'rdxs_srv';
+----
+servers
+0
+
+
+statement ok
+DROP ROLE rdxs_carol, rdxs_super, rdxs_super2;

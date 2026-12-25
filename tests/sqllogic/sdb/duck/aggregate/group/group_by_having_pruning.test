@@ -1,0 +1,158 @@
+show-column-names false
+control comparemode duckdb
+
+# description: a GROUP BY under HAVING sum(x) or max(x) above a constant, or min(x) below one, shows the condition and returns the same groups as the same filter computed by a window: for integer, double and nullable columns, for a sum over values that can be negative, and for a prepared statement after negative values arrive, at one and four threads; a condition of the wrong direction, on a double sum, on a hugeint or a string extreme, or on avg shows none
+
+statement ok
+SET threads = 1
+
+statement ok
+CREATE TABLE having_rows AS
+SELECT k, v, -v AS neg, (v * 0.5)::DOUBLE AS d, CASE WHEN k % 3 != 0 THEN v END AS n, v - 2 AS signed
+FROM (
+	SELECT j AS k, x::INTEGER AS v FROM range(40) h(j), range(24000) r(x) WHERE x < 20000 + j * 100
+	UNION ALL
+	SELECT 1000 + i AS k, (i % 1000)::INTEGER AS v FROM range(300000) r(i)
+)
+
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN SELECT k, sum(v) FROM having_rows GROUP BY k HAVING sum(v) >= 263000000
+----
+physical_plan	<REGEX>:.*Having: sum[a-z_]*\([^)]*\) >= 263000000.*
+
+query
+EXPLAIN SELECT k, max(v) FROM having_rows GROUP BY k HAVING max(v) > 22900
+----
+physical_plan	<REGEX>:.*Having: max\([^)]*\) > 22900.*
+
+query
+EXPLAIN SELECT k, min(neg) FROM having_rows GROUP BY k HAVING min(neg) < -22900
+----
+physical_plan	<REGEX>:.*Having: min\([^)]*\) < -22900.*
+
+query
+EXPLAIN SELECT k, max(d) FROM having_rows GROUP BY k HAVING max(d) >= 11450
+----
+physical_plan	<REGEX>:.*Having: max\([^)]*\) >= 11450.*
+
+query
+EXPLAIN SELECT k, min(neg) FROM having_rows GROUP BY k HAVING min(neg) > -5
+----
+physical_plan	<!REGEX>:.*Having:.*
+
+query
+EXPLAIN SELECT k, max(v) FROM having_rows GROUP BY k HAVING max(v) < 5
+----
+physical_plan	<!REGEX>:.*Having:.*
+
+query
+EXPLAIN SELECT k, sum(d) FROM having_rows GROUP BY k HAVING sum(d) > 5
+----
+physical_plan	<!REGEX>:.*Having:.*
+
+query
+EXPLAIN SELECT k, max(v::HUGEINT) FROM having_rows GROUP BY k HAVING max(v::HUGEINT) > 5
+----
+physical_plan	<!REGEX>:.*Having:.*
+
+query
+EXPLAIN SELECT k, max(v::VARCHAR) FROM having_rows GROUP BY k HAVING max(v::VARCHAR) > '5'
+----
+physical_plan	<!REGEX>:.*Having:.*
+
+query
+EXPLAIN SELECT k, sum(v) FROM having_rows GROUP BY k HAVING sum(v) > -5
+----
+physical_plan	<!REGEX>:.*Having:.*
+
+control substitution on
+
+foreach threads 1 4
+
+statement ok
+SET threads = ${threads}
+
+query nosort having_sum
+SELECT k, sum(v) AS s FROM having_rows GROUP BY k HAVING sum(v) >= 263000000 ORDER BY k
+----
+
+query nosort having_sum
+SELECT DISTINCT k, sum(v) OVER (PARTITION BY k) AS s FROM having_rows QUALIFY s >= 263000000 ORDER BY k
+----
+
+query nosort having_max
+SELECT k, max(v) AS m FROM having_rows GROUP BY k HAVING max(v) > 22900 ORDER BY k
+----
+
+query nosort having_max
+SELECT DISTINCT k, max(v) OVER (PARTITION BY k) AS m FROM having_rows QUALIFY m > 22900 ORDER BY k
+----
+
+query nosort having_min
+SELECT k, min(neg) AS m FROM having_rows GROUP BY k HAVING min(neg) < -22900 ORDER BY k
+----
+
+query nosort having_min
+SELECT DISTINCT k, min(neg) OVER (PARTITION BY k) AS m FROM having_rows QUALIFY m < -22900 ORDER BY k
+----
+
+query nosort having_double
+SELECT k, max(d) AS m FROM having_rows GROUP BY k HAVING max(d) >= 11450 ORDER BY k
+----
+
+query nosort having_double
+SELECT DISTINCT k, max(d) OVER (PARTITION BY k) AS m FROM having_rows QUALIFY m >= 11450 ORDER BY k
+----
+
+query nosort having_null
+SELECT k, max(n) AS m FROM having_rows GROUP BY k HAVING max(n) > 22900 ORDER BY k
+----
+
+query nosort having_null
+SELECT DISTINCT k, max(n) OVER (PARTITION BY k) AS m FROM having_rows QUALIFY m > 22900 ORDER BY k
+----
+
+query nosort having_signed
+SELECT k, sum(signed) AS s FROM having_rows GROUP BY k HAVING sum(signed) >= 263000000 ORDER BY k
+----
+
+query nosort having_signed
+SELECT DISTINCT k, sum(signed) OVER (PARTITION BY k) AS s FROM having_rows QUALIFY s >= 263000000 ORDER BY k
+----
+
+endloop
+
+control substitution off
+
+query
+SELECT count(*), min(k), max(k) FROM (SELECT k FROM having_rows GROUP BY k HAVING max(v) > 22900)
+----
+10	30	39
+
+statement ok
+CREATE TABLE changing AS
+SELECT j AS k, 1 AS v FROM range(40) h(j), range(24000) r(x) WHERE x < 20000 + j * 100
+UNION ALL
+SELECT 1000 + i AS k, 1 AS v FROM range(300000) r(i)
+
+statement ok
+PREPARE above AS SELECT count(*), min(k) FROM (SELECT k FROM changing GROUP BY k HAVING sum(v) >= 21900)
+
+query
+EXECUTE above
+----
+21	19
+
+statement ok
+INSERT INTO changing SELECT 39 - j, -23000 FROM range(20) r(j)
+
+query
+EXECUTE above
+----
+1	19
+
+statement ok
+DEALLOCATE above

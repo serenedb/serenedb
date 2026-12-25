@@ -1,0 +1,116 @@
+# CREATE INDEX over a big segment, which the build cuts between threads and
+# rewrites, next to small ones, which keep their column files: every row is
+# found once, deletes and patches stay.
+
+statement ok
+CREATE TABLE ckt (id INT PRIMARY KEY, body TEXT, n INT)
+  WITH (compaction_interval = 0, row_group_size = 2048)
+
+statement ok
+INSERT INTO ckt SELECT i, 'w' || (i % 5)::TEXT || ' all', i FROM range(0, 30000) t(i)
+
+statement ok
+VACUUM (FLUSH_TABLE) ckt
+
+statement ok
+INSERT INTO ckt SELECT i, 'w' || (i % 5)::TEXT || ' all', i FROM range(30000, 31000) t(i)
+
+statement ok
+VACUUM (FLUSH_TABLE) ckt
+
+statement ok
+INSERT INTO ckt SELECT i, 'w' || (i % 5)::TEXT || ' all', i FROM range(31000, 31500) t(i)
+
+statement ok
+VACUUM (FLUSH_TABLE) ckt
+
+statement ok
+DELETE FROM ckt WHERE id % 9 = 0
+
+statement ok
+UPDATE ckt SET n = n * 2 WHERE id % 13 = 0
+
+query
+SELECT count(*) AS rows, sum(n) AS n FROM ckt WHERE id % 5 = 2
+----
+rows	n
+5600	94973005
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY ckt_words AS split_text(case := 'lower')
+
+statement ok
+CREATE INDEX ckt_body ON ckt USING inverted(body ckt_words)
+
+query
+SELECT count(*) AS rows, sum(n) AS n FROM ckt WHERE body @@ 'w2'
+----
+rows	n
+5600	94973005
+
+query
+SELECT count(*) AS rows FROM ckt WHERE body @@ 'all'
+----
+rows
+28000
+
+query
+SELECT id, n FROM ckt WHERE body @@ 'w2' AND id >= 31000 ORDER BY id LIMIT 3
+----
+id	n
+31002	31002
+31007	31007
+31012	31012
+
+# An index asking for distinct values of a column the segments hold no sketch
+# for: the segments are written again, so the estimate covers them.
+statement ok
+CREATE TABLE ckd (id BIGINT, v BIGINT) WITH (compaction_interval = 0)
+
+statement ok
+INSERT INTO ckd SELECT i, i % 7 FROM range(0, 100) t(i)
+
+statement ok
+VACUUM (FLUSH_TABLE) ckd
+
+statement ok
+INSERT INTO ckd SELECT i, i % 11 FROM range(100, 200) t(i)
+
+statement ok
+VACUUM (FLUSH_TABLE) ckd
+
+query
+SELECT stats(v)::VARCHAR NOT LIKE '%approx_unique%' AS none FROM ckd LIMIT 1
+----
+none
+t
+
+statement ok
+CREATE INDEX ckd_idx ON ckd USING inverted (id)
+  INCLUDE (v included (distinct = 'exact'))
+
+statement ok
+CREATE TABLE ckr (id BIGINT, v BIGINT) WITH (compaction_interval = 0)
+
+statement ok
+CREATE INDEX ckr_idx ON ckr USING inverted (id)
+  INCLUDE (v included (distinct = 'exact'))
+
+statement ok
+INSERT INTO ckr SELECT i, i % 7 FROM range(0, 100) t(i)
+
+statement ok
+VACUUM (FLUSH_TABLE) ckr
+
+statement ok
+INSERT INTO ckr SELECT i, i % 11 FROM range(100, 200) t(i)
+
+statement ok
+VACUUM (FLUSH_TABLE) ckr
+
+query
+SELECT (SELECT (stats(v)).approx_unique::BIGINT FROM ckd LIMIT 1) AS rebuilt,
+       (SELECT (stats(v)).approx_unique::BIGINT FROM ckr LIMIT 1) AS written
+----
+rebuilt	written
+12	12

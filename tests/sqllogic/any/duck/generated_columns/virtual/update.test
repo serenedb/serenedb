@@ -1,0 +1,57 @@
+show-column-names false
+
+# description: Test that all types of update statements work
+
+statement ok
+CREATE TABLE test (
+    foo INTEGER,
+    bar INTEGER GENERATED ALWAYS AS (foo+1) VIRTUAL,
+    foobar INTEGER DEFAULT 5
+);
+
+statement ok
+INSERT INTO test VALUES (5, DEFAULT)
+
+statement ok
+INSERT INTO test VALUES (10, 3);
+
+query rowsort
+SELECT * FROM test;
+----
+10	11	3
+5	6	5
+
+# Cant UPDATE a generated column
+statement error Cant update column "bar" because it is a generated column!
+UPDATE test SET bar = 5
+
+statement error Multiple assignments to same column "foo"
+UPDATE test SET foo = 1, foo = 2;
+
+# Correctly formatted UPDATE statements work
+statement ok
+UPDATE test SET foo=3;
+
+query rowsort
+SELECT * FROM test;
+----
+3	4	3
+3	4	5
+
+statement ok
+UPDATE test SET foo=9001 WHERE (foobar == 3);
+
+query rowsort
+SELECT * FROM test;
+----
+3	4	5
+9001	9002	3
+
+statement ok
+UPDATE test SET foo=0 WHERE (bar < 9000);
+
+query rowsort
+SELECT * FROM test;
+----
+0	1	5
+9001	9002	3

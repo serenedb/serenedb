@@ -25,7 +25,7 @@
 #include <utility>
 #include <vector>
 
-#include "iresearch/index/index_reader.hpp"
+#include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/bitset_of.hpp"
 #include "iresearch/search/detail/boolean_builder.hpp"
 #include "iresearch/search/detail/make.hpp"
@@ -46,8 +46,9 @@ inline constexpr bool kProbePlan =
 template<typename Family, typename Ctx>
 typename Family::Result MakeQuery(const TermQuery& query, const Ctx& ctx) {
   if constexpr (kScoredPlan<Family, Ctx>) {
-    const PostingClause posting{query.State(), query.Boost(),
-                                query.Stats(Family::Scoring(ctx))};
+    const PostingClause posting{.state = query.State(),
+                                .boost = query.Boost(),
+                                .stats = query.Stats(Family::Scoring(ctx))};
     return Family::MakePosting(posting, query.Segment(), ctx,
                                MergeOf(query, ctx));
   } else {
@@ -102,20 +103,16 @@ typename Family::Result MakeConstantBitset(
   const TermReader& field, const Ctx& ctx) {
   using Result = typename Family::Result;
   const auto* const doc = DocOf(field);
-  const auto docs_count = static_cast<doc_id_t>(query.Segment().docs_count());
-  if (!doc) {
-    return {};
-  }
+  const auto docs_count = static_cast<doc_id_t>(query.Segment().Docs());
   if constexpr (kProbePlan<Family>) {
-    if (!TakeProbeBitset(terms, *doc, docs_count,
-                         Family::Interrogations(ctx))) {
+    if (!TakeProbeBitset(terms, doc, docs_count, Family::Interrogations(ctx))) {
       return {};
     }
-  } else if (!TakeBitset<Result>(terms, *doc, docs_count)) {
+  } else if (!TakeBitset<Result>(terms, doc, docs_count)) {
     return {};
   }
   return MakeConstantBitsetNode<Result>(
-    DisjunctionBuckets(terms, &field), *doc, docs_count,
+    DisjunctionBuckets(terms, &field), doc, docs_count,
     AllDocsScoreOf(query, Family::Scoring(ctx)));
 }
 
@@ -182,8 +179,8 @@ typename Family::Result MakeQuery(const MultiTermQuery& query, const Ctx& ctx) {
                                     ScoredCtx{});
     } else {
       return builder::MakeDisjunctionOfTerms<Family>(
-        terms, field, *DocOf(*field),
-        static_cast<doc_id_t>(segment.docs_count()), ctx);
+        terms, field, DocOf(*field), static_cast<doc_id_t>(segment.Docs()),
+        ctx);
     }
   }
 }

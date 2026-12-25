@@ -1,0 +1,16 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Test pg_namespace function
+
+statement ok
+CREATE SCHEMA myschema
+
+# can query through the "pg_catalog" namespace
+query rowsort pgnamespace
+SELECT * FROM pg_namespace
+----
+
+query rowsort pgnamespace
+SELECT * FROM pg_catalog.pg_namespace
+----

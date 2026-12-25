@@ -1,0 +1,13 @@
+show-column-names false
+
+control substitution on
+
+# description: Test Export function that is not null
+
+query rowsort
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/extra_delimiters.csv', strict_mode = false, columns={'a':'VARCHAR','b':'VARCHAR','c':'VARCHAR'}, auto_detect = false, delim = ',', header = true)
+----
+1	2	3
+1	2	3
+1	2	3
+1	2	3

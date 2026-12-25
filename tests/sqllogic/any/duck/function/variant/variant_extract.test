@@ -1,0 +1,6 @@
+show-column-names false
+
+query
+select variant_extract({'a': 1234}::VARIANT, 'a')::VARCHAR;
+----
+1234

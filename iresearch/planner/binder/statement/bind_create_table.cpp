@@ -1209,6 +1209,7 @@ std::unique_ptr<BoundCreateTableInfo> Binder::BindCreateTableInfo(std::unique_pt
 				}
 			}
 			ColumnList new_columns(false);
+			new_columns.Reserve(target_col_names.size());
 			for (idx_t i = 0; i < target_col_names.size(); i++) {
 				new_columns.AddColumn(ColumnDefinition(Identifier(target_col_names[i]), sql_types[i]));
 			}
@@ -1216,6 +1217,8 @@ std::unique_ptr<BoundCreateTableInfo> Binder::BindCreateTableInfo(std::unique_pt
 		} else {
 			identifier_set_t taken(names.begin(), names.end(), 0, IdentifierHashFunction(true), IdentifierEquality(true));
 			identifier_set_t used(0, IdentifierHashFunction(true), IdentifierEquality(true));
+			used.reserve(names.size());
+			base.columns.Reserve(names.size());
 			for (idx_t i = 0; i < names.size(); i++) {
 				auto name = names[i];
 				for (idx_t n = 1; !used.insert(name).second; n++) {

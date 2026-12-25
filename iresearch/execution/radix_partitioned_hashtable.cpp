@@ -1482,8 +1482,7 @@ idx_t RadixPartitionedHashTable::MaxThreads(GlobalSinkState &sink_p) const {
 			filled++;
 		}
 	}
-	const auto max_threads =
-	    filled <= 1 ? idx_t(1) : std::min<idx_t>(TaskScheduler::QueryThreads(sink.context), sink.partitions.size());
+	const auto max_threads = std::clamp<idx_t>(filled, 1, TaskScheduler::QueryThreads(sink.context));
 	sink.temporary_memory_state->SetRemainingSizeAndUpdateReservation(
 	    sink.context, sink.stored_allocators_size + max_threads * sink.max_partition_size);
 

@@ -10,6 +10,7 @@
 
 #include <absl/base/attributes.h>
 #include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
 namespace duckdb {
@@ -156,7 +157,7 @@ bool CSVSniffer::DetectHeaderWithSetColumn(ClientContext &context, std::vector<H
 		if (best_header_row[i].IsNull()) {
 			return false;
 		}
-		if (best_header_row[i].value != (*set_columns.names)[i]) {
+		if (!absl::EqualsIgnoreCase(best_header_row[i].value, (*set_columns.names)[i])) {
 			mismatch = i;
 			has_header = false;
 			break;

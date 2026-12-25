@@ -1,10 +1,10 @@
 #include "iresearch/formats/text_rows.hpp"
 
-#include "iresearch/common/limits.hpp"
 #include "iresearch/common/numeric_utils.hpp"
 
 #include <absl/base/internal/endian.h>
 #include <cstring>
+#include <limits>
 
 namespace duckdb {
 
@@ -94,7 +94,7 @@ TextColumn TextListColumn::Bind(const UnifiedVectorFormat &lists_p, const TextCo
 void TextListColumn::SizeLists(const TextColumn &column, idx_t begin, idx_t count, uint32_t *sizes) {
 	auto &self = *static_cast<TextListColumn *>(const_cast<void *>(column.state));
 	const VectorRows rows(*self.lists);
-	idx_t lo = NumericLimits<idx_t>::Maximum();
+	idx_t lo = std::numeric_limits<idx_t>::max();
 	idx_t hi = 0;
 	for (idx_t i = 0; i < count; i++) {
 		const auto idx = rows.Index(begin + i);
@@ -313,7 +313,7 @@ void WriteFieldLengths(char **cursors, idx_t rows, const uint32_t *sizes, const 
                        idx_t begin) {
 	const VectorRows validity(framed);
 	for (idx_t i = 0; i < rows; i++) {
-		const auto length = validity.Valid(validity.Index(begin + i)) ? sizes[i] : NumericLimits<uint32_t>::Maximum();
+		const auto length = validity.Valid(validity.Index(begin + i)) ? sizes[i] : std::numeric_limits<uint32_t>::max();
 		absl::big_endian::Store32(cursors[i], length);
 		cursors[i] += TextRows::FIELD_LENGTH_BYTES;
 	}

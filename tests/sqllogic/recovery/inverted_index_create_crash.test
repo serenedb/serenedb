@@ -7,7 +7,8 @@ CREATE TEXT SEARCH DICTIONARY cc_dict AS
     WITH (frequency, position);
 
 statement ok
-CREATE TABLE cc_t(a INTEGER PRIMARY KEY, b TEXT);
+CREATE TABLE cc_t(a INTEGER PRIMARY KEY, b TEXT)
+  WITH (compaction_interval = 0);
 
 statement ok
 INSERT INTO cc_t VALUES (1, 'alpha bravo charlie'), (2, 'delta echo foxtrot');

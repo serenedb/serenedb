@@ -725,6 +725,20 @@ a	b
 
 
 query
+SELECT quote_ident('columns') AS a, quote_ident('range') AS b, quote_ident('new') AS c, quote_ident('between') AS d, quote_ident('greatest') AS e;
+----
+a	b	c	d	e
+columns	range	new	"between"	"greatest"
+
+
+query
+SELECT 'information_schema.columns'::regclass::text AS relation;
+----
+relation
+information_schema.columns
+
+
+query
 SELECT quote_ident('') AS empty, quote_ident('1') AS digit, quote_ident('_') AS underscore;
 ----
 empty	digit	underscore

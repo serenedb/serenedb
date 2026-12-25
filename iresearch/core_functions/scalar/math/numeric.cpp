@@ -1,5 +1,4 @@
 #include "iresearch/common/operator/decimal_cast_operators.hpp"
-#include "iresearch/common/likely.hpp"
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/common/operator/abs.hpp"
 #include "iresearch/common/operator/multiply.hpp"
@@ -15,6 +14,7 @@
 
 #include <cmath>
 #include <cstdint>
+#include <numbers>
 #include <type_traits>
 
 namespace duckdb {
@@ -1558,7 +1558,7 @@ ScalarFunction Log2Fun::GetFunction() {
 //===--------------------------------------------------------------------===//
 static void PiFunction(DataChunk &args, ExpressionState &state, Vector &result) {
 	D_ASSERT(args.ColumnCount() == 0);
-	Value pi_value = Value::DOUBLE(PI);
+	Value pi_value = Value::DOUBLE(std::numbers::pi);
 	result.Reference(pi_value, count_t(args.size()));
 }
 
@@ -1573,7 +1573,7 @@ namespace {
 struct DegreesOperator {
 	template <class TA, class TR>
 	static inline TR Operation(TA left) {
-		return left * (180 / PI);
+		return left * (180 / std::numbers::pi);
 	}
 };
 } // namespace
@@ -1593,7 +1593,7 @@ namespace {
 struct RadiansOperator {
 	template <class TA, class TR>
 	static inline TR Operation(TA left) {
-		return left * (PI / 180);
+		return left * (std::numbers::pi / 180);
 	}
 };
 } // namespace
@@ -1773,7 +1773,7 @@ template <class OP>
 struct NoInfiniteDoubleWrapper {
 	template <class INPUT_TYPE, class RESULT_TYPE>
 	static RESULT_TYPE Operation(INPUT_TYPE input) {
-		if (DUCKDB_UNLIKELY(!Value::IsFinite(input))) {
+		if (!Value::IsFinite(input)) [[unlikely]] {
 			if (Value::IsNan(input)) {
 				return input;
 			}
@@ -2082,13 +2082,13 @@ template <class OP>
 struct NoInfiniteNoZeroDoubleWrapper {
 	template <class INPUT_TYPE, class RESULT_TYPE>
 	static RESULT_TYPE Operation(INPUT_TYPE input) {
-		if (DUCKDB_UNLIKELY(!Value::IsFinite(input))) {
+		if (!Value::IsFinite(input)) [[unlikely]] {
 			if (Value::IsNan(input)) {
 				return input;
 			}
 			throw OutOfRangeException("input value %lf is out of range for numeric function", input);
 		}
-		if (DUCKDB_UNLIKELY((double)input == 0.0 || (double)input == -0.0)) {
+		if ((double)input == 0.0 || (double)input == -0.0) [[unlikely]] {
 			throw OutOfRangeException("input value %lf is out of range for numeric function cotangent", input);
 		}
 		return OP::template Operation<INPUT_TYPE, RESULT_TYPE>(input);

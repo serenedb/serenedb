@@ -123,7 +123,7 @@ ScanReadAhead::ScanReadAhead(ClientContext &context, idx_t read_ahead_depth_p, i
 	if (memory_governor) {
 		memory_governor->UpdateReservation(std::max<idx_t>(min_job_bytes, 1));
 	}
-	backlog_budget = memory_governor ? memory_governor->BackpressureBudget() : NumericLimits<idx_t>::Maximum();
+	backlog_budget = memory_governor ? memory_governor->BackpressureBudget() : std::numeric_limits<idx_t>::max();
 	executor = std::make_shared<TaskExecutor>(context, TaskSchedulerType::ASYNC);
 }
 
@@ -146,7 +146,7 @@ std::unique_ptr<ScanReadAhead> ScanReadAhead::Create(ClientContext &context, idx
 	}
 	if (configured_depth < 0) {
 		// automatic mode, unlimited depth, the backlog is bounded by a temp-memory reservation instead
-		return std::make_unique<ScanReadAhead>(context, NumericLimits<idx_t>::Maximum(), min_job_bytes,
+		return std::make_unique<ScanReadAhead>(context, std::numeric_limits<idx_t>::max(), min_job_bytes,
 		                                       std::make_unique<ManagedAsyncMemoryGovernor>(context));
 	}
 	return std::make_unique<ScanReadAhead>(context, NumericCast<idx_t>(configured_depth), min_job_bytes, nullptr);

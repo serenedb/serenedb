@@ -19,5 +19,15 @@ statement error
 ALTER VIEW x ADD COLUMN i INTEGER
 
 # Multiple alter per statement not supported yet
+onlyif duckdb
 statement error Only one ALTER command per statement is supported
 ALTER TABLE i ADD COLUMN j INT, ADD COLUMN k INT
+
+# SereneDB takes several, as PostgreSQL does
+skipif duckdb
+statement error relation "i" does not exist
+ALTER TABLE i ADD COLUMN j INT, ADD COLUMN k INT
+
+skipif duckdb
+statement ok
+ALTER TABLE test ADD COLUMN k INT, ADD COLUMN l INT

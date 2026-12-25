@@ -178,7 +178,7 @@ void VariantShredding::WriteTypedObjectValues(UnifiedVariantVectorData &variant,
 
 	//! Collect the nested data for the objects
 	const auto owned_nested_data = std::make_unique_for_overwrite<VariantNestedData[]>(count);
-	array_ptr nested_data(owned_nested_data.get(), count);
+	std::span nested_data(owned_nested_data.get(), count);
 
 	for (idx_t i = 0; i < count; i++) {
 		auto row = sel[i];

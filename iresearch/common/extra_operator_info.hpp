@@ -16,6 +16,7 @@
 #include <optional>
 #include "iresearch/planner/expression.hpp"
 #include "iresearch/parser/parsed_data/sample_options.hpp"
+#include "iresearch/utils/copy_of.hpp"
 
 namespace duckdb {
 
@@ -44,6 +45,18 @@ public:
 	optional_idx filtered_files;
 	//! Sample options that have been pushed down into the table scan
 	std::unique_ptr<SampleOptions> sample_options;
+
+	ExtraOperatorInfo Copy() const {
+		ExtraOperatorInfo copy;
+		copy.file_filters = file_filters;
+		if (file_filter_expressions) {
+			copy.file_filter_expressions = irs::utils::CopyOf(*file_filter_expressions);
+		}
+		copy.total_files = total_files;
+		copy.filtered_files = filtered_files;
+		copy.sample_options = irs::utils::CopyOf(sample_options);
+		return copy;
+	}
 
 	void Serialize(Serializer &serializer) const;
 	static ExtraOperatorInfo Deserialize(Deserializer &deserializer);

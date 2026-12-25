@@ -27,6 +27,7 @@
 #include <iresearch/analysis/tokenizer.hpp>
 #include <iresearch/index/segment_session.hpp>
 #include <iresearch/index/segment_view.hpp>
+#include <iresearch/runtime/runtime.hpp>
 
 #include "assert_format.hpp"
 #include "doc_generator.hpp"
@@ -57,11 +58,9 @@ constexpr OpenMode& operator|=(OpenMode& lhs, OpenMode rhs) noexcept {
   return lhs = lhs | rhs;
 }
 
-duckdb::FileSystem& DatabaseFileSystem();
-
 struct BlockingFileSystem : HookFileSystem {
   explicit BlockingFileSystem(const std::string& blocker)
-    : HookFileSystem{DatabaseFileSystem()}, blocker(blocker) {}
+    : HookFileSystem{irs::Runtime::Get().Files()}, blocker(blocker) {}
 
   void OnCreated(std::string_view name) final {
     if (name == blocker) {
@@ -94,7 +93,7 @@ struct CallbackFileSystem : HookFileSystem {
   using AfterCallback = std::function<void()>;
 
   explicit CallbackFileSystem(AfterCallback&& p)
-    : HookFileSystem{DatabaseFileSystem()}, after(std::move(p)) {}
+    : HookFileSystem{irs::Runtime::Get().Files()}, after(std::move(p)) {}
 
   void OnCreated(std::string_view) final { after(); }
 

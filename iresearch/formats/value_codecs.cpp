@@ -4,7 +4,7 @@
 #include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/common/vector/string_vector.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
-#include "iresearch/main/config.hpp"
+#include "iresearch/pg/pg_value_decoder.hpp"
 
 #include <absl/strings/match.h>
 
@@ -65,12 +65,7 @@ std::unique_ptr<ValueDecoder> MakeValueDecoder(ClientContext &context, const Log
 	if (rendering == ValueRendering::NATIVE) {
 		return std::make_unique<CastDecoder>(context);
 	}
-	auto create = DBConfig::GetConfig(context).create_postgres_decoder;
-	if (!create) {
-		throw InvalidInputException("The postgres rendering needs PostgreSQL's input functions, which this database "
-		                            "does not provide");
-	}
-	return create(context, type);
+	return irs::pg::MakePostgresDecoder(context, type);
 }
 
 } // namespace duckdb

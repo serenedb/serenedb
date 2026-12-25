@@ -241,16 +241,14 @@ class InfoColumns final : public SystemTableScan<kInfoColumnsSql> {
       return std::string_view{row.column->Generated() ? "ALWAYS" : "NEVER"};
     }),
     Col<"generation_expression">([](const auto& row) {
-      return row.column->Generated()
-               ? std::optional{DefinitionText(
-                   row.column->GeneratedExpression().ToString())}
-               : std::nullopt;
+      return row.column->Generated() ? std::optional{DefinitionText(
+                                         row.column->GeneratedExpression())}
+                                     : std::nullopt;
     }),
     Col<"column_default">([](const auto& row) {
       return row.column->Generated() || !HasDefault(*row.column)
                ? std::nullopt
-               : std::optional{
-                   DefinitionText(row.column->DefaultValue().ToString())};
+               : std::optional{DefinitionText(row.column->DefaultValue())};
     }));
 
   static constexpr auto kViewColumn = Shape<kSql, const InfoColumn>(

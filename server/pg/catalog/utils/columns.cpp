@@ -281,7 +281,7 @@ std::string ExpressionText(const duckdb::CatalogEntry& relation,
     auto& names = ref.ColumnNamesMutable();
     names.erase(names.begin(), names.begin() + column);
   });
-  return DefinitionText(copy->ToString());
+  return DefinitionText(*copy);
 }
 
 namespace {
@@ -314,7 +314,7 @@ void PrintValueAsKeyword(
 std::string DomainCheckText(const duckdb::ParsedExpression& expression) {
   auto copy = expression.Copy();
   PrintValueAsKeyword(copy);
-  return DefinitionText(copy->ToString());
+  return DefinitionText(*copy);
 }
 
 const duckdb::TableCatalogEntry& TriggerTable(

@@ -570,8 +570,7 @@ std::string Arguments(const Session& session,
     }
     if (const auto* value =
           defaults ? ParameterDefault(macro, name) : nullptr) {
-      parts.emplace_back(
-        absl::StrCat("DEFAULT ", DefinitionText(value->ToString())));
+      parts.emplace_back(absl::StrCat("DEFAULT ", DefinitionText(*value)));
     }
     arguments.emplace_back(absl::StrJoin(parts, " "));
     ++i;
@@ -724,7 +723,7 @@ Definition FunctionArgDefault(const Session& session, int64_t oid,
   if (!value) {
     return std::nullopt;
   }
-  return DefinitionText(value->ToString());
+  return DefinitionText(*value);
 }
 
 template<typename Builder>

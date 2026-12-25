@@ -43,7 +43,7 @@ optional_ptr<const FunctionExpression> SimilarToPattern(const ParsedExpression &
 std::string OperatorAsWritten(const FunctionExpression &call) {
 	auto &name = call.FunctionName();
 	auto &arguments = call.GetArguments();
-	if (arguments.size() < 2 || !absl::ascii_isalpha(name.GetIdentifierName().front())) {
+	if (arguments.size() < 2) {
 		return {};
 	}
 	const auto right = std::span(arguments).subspan(1);
@@ -141,7 +141,7 @@ std::unique_ptr<FunctionExpression> FunctionExpression::Builtin(const Identifier
 }
 
 std::string FunctionExpression::ToString() const {
-	if (is_operator || from_operator) {
+	if ((is_operator || from_operator) && absl::ascii_isalpha(FunctionName().GetIdentifierName().front())) {
 		if (auto written = OperatorAsWritten(*this); !written.empty()) {
 			return written;
 		}
@@ -168,16 +168,30 @@ std::string FunctionExpression::ToString() const {
 		                    has_characters ? " " : "", "FROM ", arguments[0].ToString(), ")");
 	}
 	// standard function call - render the full qualification, the schema path can be nested (e.g. s1.s2.s3.my_macro)
-	const bool ordered = order_bys && !order_bys->orders.empty();
+	auto result = builtin ? std::string() : qualified_name.QualificationToString();
 	const bool count_star = arguments.empty() && FunctionName() == "count_star";
-	return absl::StrCat(builtin ? std::string() : qualified_name.QualificationToString(),
-	                    count_star ? "count" : SQLIdentifier::ToString(qualified_name.Name()), "(",
-	                    distinct ? "DISTINCT " : "", count_star ? "*" : "",
-	                    absl::StrJoin(arguments, ", ", ToStringFormatter()),
-	                    ordered && arguments.empty() ? ") WITHIN GROUP (" : "", ordered ? " ORDER BY " : "",
-	                    ordered ? absl::StrJoin(order_bys->orders, ", ", ToStringFormatter()) : std::string(), ")",
-	                    filter ? " FILTER (WHERE " : "", filter ? filter->ToString() : std::string(), filter ? ")" : "",
-	                    export_state ? " EXPORT_STATE" : "");
+	if (count_star) {
+		result += "count(*";
+	} else {
+		absl::StrAppend(&result, SQLIdentifier::ToString(qualified_name.Name()), "(", distinct ? "DISTINCT " : "");
+	}
+	std::string_view separator;
+	for (auto &argument : arguments) {
+		absl::StrAppend(&result, separator, argument.ToString());
+		separator = ", ";
+	}
+	if (order_bys && !order_bys->orders.empty()) {
+		absl::StrAppend(&result, arguments.empty() ? ") WITHIN GROUP (" : "", " ORDER BY ",
+		                absl::StrJoin(order_bys->orders, ", ", ToStringFormatter()));
+	}
+	result += ')';
+	if (filter) {
+		absl::StrAppend(&result, " FILTER (WHERE ", filter->ToString(), ")");
+	}
+	if (export_state) {
+		result += " EXPORT_STATE";
+	}
+	return result;
 }
 
 void FunctionExpression::Verify() const {

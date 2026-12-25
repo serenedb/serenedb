@@ -373,11 +373,10 @@ std::string PostgresColumnsToSQL(const ColumnList &columns, const std::vector<st
 		                    not_null && !is_single_key_pk && !is_multi_key_pk ? " NOT NULL" : "",
 		                    is_single_key_pk ? " PRIMARY KEY" : "", is_unique ? " UNIQUE" : "");
 		    if (column.Generated()) {
-			    absl::StrAppend(out, " GENERATED ALWAYS AS(",
-			                    irs::pg::DefinitionText(column.GeneratedExpression().ToString()), ")",
+			    absl::StrAppend(out, " GENERATED ALWAYS AS(", irs::pg::DefinitionText(column.GeneratedExpression()), ")",
 			                    column.Category() == TableColumnType::GENERATED_STORED ? " STORED" : "");
 		    } else if (column.HasDefaultValue()) {
-			    absl::StrAppend(out, " DEFAULT(", irs::pg::DefinitionText(column.DefaultValue().ToString()), ")");
+			    absl::StrAppend(out, " DEFAULT(", irs::pg::DefinitionText(column.DefaultValue()), ")");
 		    }
 	    });
 	// print any extra constraints that still need to be printed

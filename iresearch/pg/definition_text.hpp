@@ -21,6 +21,9 @@
 #pragma once
 
 #include <string>
+#include <utility>
+
+#include "iresearch/parser/parsed_expression.hpp"
 
 namespace irs::pg {
 
@@ -31,6 +34,14 @@ inline std::string DefinitionText(std::string printed) {
     DivideAsPostgres(printed);
   }
   return printed;
+}
+
+inline std::string DefinitionText(const duckdb::ParsedExpression& expression) {
+  auto printed = expression.ToString();
+  if (expression.GetExpressionClass() == duckdb::ExpressionClass::CONSTANT) {
+    return printed;
+  }
+  return DefinitionText(std::move(printed));
 }
 
 }  // namespace irs::pg

@@ -719,7 +719,11 @@ bool ICUToTimeTZ::CastFromTime(Vector &source, Vector &result, idx_t count, Cast
 	}
 
 	UnaryExecutor::Execute<SOURCE, dtime_tz_t>(source, result, count, [&](SOURCE input) {
-		return dtime_tz_t(Cast::Operation<SOURCE, dtime_t>(input), offset);
+		if constexpr (std::is_same_v<SOURCE, dtime_t>) {
+			return dtime_tz_t(input, offset);
+		} else {
+			return dtime_tz_t(Cast::Operation<SOURCE, dtime_t>(input), offset);
+		}
 	});
 	return true;
 }

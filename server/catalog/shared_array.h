@@ -23,6 +23,7 @@
 #include <array>
 #include <bit>
 #include <cstdint>
+#include <iresearch/utils/assert.hpp>
 #include <memory>
 #include <utility>
 
@@ -55,6 +56,7 @@ class SharedArray final {
   }
 
   void Put(Oid oid, Value value) {
+    SDB_ASSERT(value);
     if (!_root) {
       _root = std::make_shared<Leaf>();
       _bits = kBits;

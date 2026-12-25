@@ -98,28 +98,15 @@ SettingInfo PEGTransformerFactory::TransformResetAll(
   return result;
 }
 
-// SetTransactionIsolation <- 'TRANSACTION' 'ISOLATION' 'LEVEL' IsolationLevel
-// Maps to PG's SET TRANSACTION ISOLATION LEVEL ...; we forward the parsed level
-// into serenedb's existing "transaction_isolation" client setting, whose
-// SetLocal callback enforces "must be inside a transaction".
-std::unique_ptr<SetStatement>
-PEGTransformerFactory::TransformSetTransactionIsolation(PEGTransformer &transformer,
-                                                        const TransactionIsolationLevel &isolation_level) {
-	return std::make_unique<SetVariableStatement>("transaction_isolation",
-	                                       ConstantExpression::String(std::string(magic_enum::enum_name(isolation_level))),
-	                                       SetScope::AUTOMATIC);
+std::unique_ptr<SetStatement> PEGTransformerFactory::TransformSetTransaction(
+  PEGTransformer&, const TransactionInfo& modes) {
+  return std::make_unique<SetTransactionStatement>(modes, SetScope::LOCAL);
 }
 
-// SetSessionCharacteristics <- 'SESSION' 'CHARACTERISTICS' 'AS' 'TRANSACTION' 'ISOLATION' 'LEVEL' IsolationLevel
-// Maps to PG's SET SESSION CHARACTERISTICS AS TRANSACTION ISOLATION LEVEL ...;
-// forwarded into serenedb's "default_transaction_isolation" setting, which is
-// what BEGIN reads as the default for new transactions.
 std::unique_ptr<SetStatement>
-PEGTransformerFactory::TransformSetSessionCharacteristics(PEGTransformer &transformer,
-                                                          const TransactionIsolationLevel &isolation_level) {
-	return std::make_unique<SetVariableStatement>("default_transaction_isolation",
-	                                       ConstantExpression::String(std::string(magic_enum::enum_name(isolation_level))),
-	                                       SetScope::AUTOMATIC);
+PEGTransformerFactory::TransformSetSessionCharacteristics(
+  PEGTransformer&, const TransactionInfo& modes) {
+  return std::make_unique<SetTransactionStatement>(modes, SetScope::SESSION);
 }
 
 // SetAssignment <- VariableAssign VariableList

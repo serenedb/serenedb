@@ -152,7 +152,7 @@ public:
 	void KeepArguments(std::vector<std::unique_ptr<ParsedExpression>> &arguments);
 	std::unique_ptr<ParsedExpression> DefaultArgument(const sdb::catalog::Object &function, const ParsedExpression &value,
 	                                                  const LogicalType &type);
-	static std::unique_ptr<TableRef> LiftArguments(const Identifier &alias, idx_t positional, const DummyBinding &binding,
+	static std::unique_ptr<SubqueryRef> LiftArguments(const Identifier &alias, idx_t positional, const DummyBinding &binding,
 	                                               std::vector<std::unique_ptr<ParsedExpression>> &arguments,
 	                                               std::vector<FunctionArgument> &call_arguments);
 	void ShareAliasReferences(std::unique_ptr<ParsedExpression> &expr, SelectBindState &bind_state);

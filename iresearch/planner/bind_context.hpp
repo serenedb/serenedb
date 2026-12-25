@@ -170,6 +170,7 @@ class BindContext {
 
  private:
   auto Meant(const QualifiedNameView& table) const;
+  const QualifiedName& NameOf(const Binding& table) const;
 
   struct RowMark {
     TableIndex table;

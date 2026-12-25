@@ -22,29 +22,19 @@
 
 #include <absl/strings/str_cat.h>
 
-#include <utility>
-
 #include "catalog/session.h"
-#include "iresearch/execution/physical_plan_generator.hpp"
 #include "iresearch/main/settings.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 
 namespace duckdb {
 
-PhysicalSet::PhysicalSet(PhysicalPlan& physical_plan, std::string_view name,
-                         Value value, SetScope scope,
-                         idx_t estimated_cardinality)
-  : PhysicalOperator{physical_plan, TYPE, {LogicalType::BOOLEAN},
-                     estimated_cardinality},
-    _name{physical_plan.ArenaRef().MakeString(name)},
-    _value{std::move(value)},
-    _scope{scope} {}
-
 SourceResultType PhysicalSet::GetDataInternal(ExecutionContext& context,
                                               DataChunk&,
                                               OperatorSourceInput&) const {
-  WarnOutsideTransaction(context.client, _scope, "SET LOCAL");
-  Settings::Change(context.client, _name.AsView(), _scope, _value);
+  WarnOutsideTransaction(context.client, _scope, _statement);
+  for (const auto& [name, value] : _values) {
+    Settings::Change(context.client, name.GetIdentifierName(), _scope, value);
+  }
   return SourceResultType::FINISHED;
 }
 

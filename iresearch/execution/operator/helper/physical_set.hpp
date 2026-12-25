@@ -20,13 +20,15 @@
 
 #pragma once
 
+#include <absl/container/inlined_vector.h>
+
 #include <string_view>
+#include <utility>
 
 #include "iresearch/common/enums/set_scope.hpp"
-#include "iresearch/common/types/string_type.hpp"
-#include "iresearch/common/types/value.hpp"
 #include "iresearch/execution/physical_operator.hpp"
 #include "iresearch/main/client_context.hpp"
+#include "iresearch/planner/operator/logical_set.hpp"
 
 namespace duckdb {
 
@@ -34,8 +36,14 @@ class PhysicalSet final : public PhysicalOperator {
  public:
   static constexpr auto TYPE = PhysicalOperatorType::SET;
 
-  PhysicalSet(PhysicalPlan& physical_plan, std::string_view name, Value value,
-              SetScope scope, idx_t estimated_cardinality);
+  PhysicalSet(PhysicalPlan& physical_plan,
+              absl::InlinedVector<SettingValue, 1> values, SetScope scope,
+              std::string_view statement, idx_t estimated_cardinality)
+    : PhysicalOperator{physical_plan, TYPE, {LogicalType::BOOLEAN},
+                       estimated_cardinality},
+      _values{std::move(values)},
+      _statement{statement},
+      _scope{scope} {}
 
   bool IsSource() const final { return true; }
   SourceResultType GetDataInternal(ExecutionContext& context, DataChunk& chunk,
@@ -45,8 +53,8 @@ class PhysicalSet final : public PhysicalOperator {
                                      std::string_view statement);
 
  private:
-  string_t _name;
-  Value _value;
+  absl::InlinedVector<SettingValue, 1> _values;
+  std::string_view _statement;
   SetScope _scope;
 };
 

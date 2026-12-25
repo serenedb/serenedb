@@ -297,5 +297,164 @@ RESET transaction_deferrable;
 db error: ERROR: parameter "transaction_deferrable" cannot be reset
 
 
+# Modes come as a list, with commas or without, in any order; the last one of a kind counts.
+statement ok
+START TRANSACTION ISOLATION LEVEL READ COMMITTED, READ ONLY, DEFERRABLE;
+
+
+query
+SELECT current_setting('transaction_isolation') AS isolation,
+       current_setting('transaction_read_only') AS read_only,
+       current_setting('transaction_deferrable') AS deferrable;
+----
+isolation	read_only	deferrable
+read committed	on	on
+
+
+statement ok
+COMMIT;
+
+
+statement ok
+BEGIN DEFERRABLE READ ONLY, READ WRITE ISOLATION LEVEL READ COMMITTED;
+
+
+query
+SELECT current_setting('transaction_isolation') AS isolation,
+       current_setting('transaction_read_only') AS read_only,
+       current_setting('transaction_deferrable') AS deferrable;
+----
+isolation	read_only	deferrable
+read committed	off	on
+
+
+statement ok
+COMMIT;
+
+
+statement ok
+BEGIN;
+
+
+statement ok
+SET TRANSACTION ISOLATION LEVEL READ COMMITTED, READ ONLY;
+
+
+query
+SELECT current_setting('transaction_isolation') AS isolation,
+       current_setting('transaction_read_only') AS read_only,
+       current_setting('transaction_deferrable') AS deferrable;
+----
+isolation	read_only	deferrable
+read committed	on	off
+
+
+statement error
+INSERT INTO tm_t VALUES (2);
+----
+db error: ERROR: cannot execute INSERT in a read-only transaction
+
+
+statement ok
+ROLLBACK;
+
+
+statement ok
+BEGIN READ ONLY;
+
+
+statement ok
+SET TRANSACTION READ WRITE, NOT DEFERRABLE;
+
+
+statement ok
+INSERT INTO tm_t VALUES (2);
+
+
+statement error
+SET TRANSACTION READ ONLY, DEFERRABLE;
+----
+db error: ERROR: SET TRANSACTION [NOT] DEFERRABLE must be called before any query
+
+
+statement ok
+ROLLBACK;
+
+
+# Outside of a transaction block it changes nothing.
+statement ok
+SET TRANSACTION READ ONLY;
+
+
+query
+SHOW transaction_read_only;
+----
+transaction_read_only
+off
+
+
+statement ok
+SET SESSION CHARACTERISTICS AS TRANSACTION READ ONLY, ISOLATION LEVEL READ COMMITTED DEFERRABLE;
+
+
+query
+SELECT current_setting('default_transaction_isolation') AS isolation,
+       current_setting('default_transaction_read_only') AS read_only,
+       current_setting('default_transaction_deferrable') AS deferrable;
+----
+isolation	read_only	deferrable
+read committed	on	on
+
+
+statement ok
+BEGIN READ WRITE;
+
+
+query
+SELECT current_setting('transaction_isolation') AS isolation,
+       current_setting('transaction_read_only') AS read_only,
+       current_setting('transaction_deferrable') AS deferrable;
+----
+isolation	read_only	deferrable
+read committed	off	on
+
+
+# It goes with the transaction that ran it.
+statement ok
+SET SESSION CHARACTERISTICS AS TRANSACTION READ WRITE NOT DEFERRABLE;
+
+
+statement ok
+ROLLBACK;
+
+
+query
+SELECT current_setting('default_transaction_read_only') AS read_only,
+       current_setting('default_transaction_deferrable') AS deferrable;
+----
+read_only	deferrable
+on	on
+
+
+statement ok
+SET SESSION CHARACTERISTICS AS TRANSACTION READ WRITE, NOT DEFERRABLE;
+
+
+statement ok
+RESET default_transaction_isolation;
+
+
+statement error syntax error at or near ";"
+BEGIN READ ONLY,;
+
+
+statement error syntax error at or near ","
+BEGIN , READ ONLY;
+
+
+statement error syntax error at or near ";"
+SET TRANSACTION;
+
+
 statement ok
 DROP TABLE tm_t;

@@ -24,6 +24,12 @@ To start a transaction, run:
 
 <SqlLogicTest id="reference/sql/statements/transactions/example_001" />
 
+`BEGIN` takes the modes of the transaction, separated by commas or spaces: its [isolation level](#isolation-level), and `READ ONLY` or `READ WRITE`. A read-only transaction refuses every change:
+
+<SqlLogicTest id="reference/sql/statements/transactions/example_006" />
+
+`SET TRANSACTION` takes the same modes for a transaction that has begun but hasn't run a query, and `SET SESSION CHARACTERISTICS AS TRANSACTION` for the later transactions of the session. `DEFERRABLE` is accepted and changes nothing.
+
 ### Committing a Transaction
 
 You can commit a transaction to make it visible to other transactions and to write it to persistent storage (if using SereneDB in persistent mode).

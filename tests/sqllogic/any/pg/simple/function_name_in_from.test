@@ -86,6 +86,10 @@ statement error (table name "fnf_table" specified more than once|Ambiguous refer
 SELECT fnf_table.x FROM fnf_table(1), fnf_table(2);
 
 
+statement error (table name "fnf_table" specified more than once|Ambiguous reference to table "fnf_table")
+SELECT x FROM fnf_table(1), fnf_table(2);
+
+
 statement error (invalid reference to FROM-clause entry for table "fnf_table"|Referenced table "public.fnf_table" not found)
 SELECT public.fnf_table.x FROM fnf_table(1);
 

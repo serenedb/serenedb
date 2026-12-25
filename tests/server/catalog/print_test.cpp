@@ -610,6 +610,7 @@ TEST_F(PrintTest, RolesAndTheirRights) {
 TEST_F(PrintTest, ATriggerNamesTheColumnsOfToday) {
   TriggerDefinition trigger;
   trigger.events = {duckdb::TriggerEventType::UPDATE_EVENT};
+  trigger.for_each = duckdb::TriggerForEach::ROW;
   trigger.columns = {kId};
   trigger.new_table = "fresh";
   trigger.body = Select(Listed(ColumnRef({"new", "id"})), nullptr);
@@ -617,7 +618,7 @@ TEST_F(PrintTest, ATriggerNamesTheColumnsOfToday) {
   Put(Make(kOrders, kPublicSchemaOid, "orders", Orders("number")));
   EXPECT_EQ(Create(Make(Stored(61), kOrders, "audit", std::move(trigger))),
             "CREATE TRIGGER audit AFTER UPDATE OF number ON public.orders "
-            "REFERENCING NEW TABLE AS fresh FOR EACH STATEMENT SELECT "
+            "REFERENCING NEW TABLE AS fresh FOR EACH ROW SELECT "
             "new.number AS id");
 }
 
@@ -682,11 +683,16 @@ TEST_F(PrintTest, ARenamedColumn) {
 
 TEST_F(PrintTest, AStarMeansTheColumnsOfNow) {
   const auto star = [] { return std::make_unique<duckdb::StarExpression>(); };
-  const auto plain = ViewOver(Listed(star()), FromOrders(), true);
+  const auto orders = [&] {
+    auto table = FromOrders();
+    table->seen.starred = true;
+    return table;
+  };
+  const auto plain = ViewOver(Listed(star()), orders(), true);
   const auto marked =
-    ViewOver(Listed(star(), ColumnRef({"id"}, kId)), FromOrders(), true);
+    ViewOver(Listed(star(), ColumnRef({"id"}, kId)), orders(), true);
   const auto unmarked =
-    ViewOver(Listed(star(), ColumnRef({"id"})), FromOrders(), true);
+    ViewOver(Listed(star(), ColumnRef({"id"})), orders(), true);
   Put(Make(kOrders, kPublicSchemaOid, "orders", Orders("number")));
   EXPECT_EQ(QueryOf(plain), "SELECT * FROM public.orders");
   EXPECT_EQ(QueryOf(marked), "SELECT *, number AS id FROM public.orders");

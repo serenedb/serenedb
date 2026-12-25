@@ -328,6 +328,12 @@ auto BindContext::Meant(const QualifiedNameView& table) const {
   };
 }
 
+const QualifiedName& BindContext::NameOf(const Binding& table) const {
+  return !table.function.empty() && Meant(table.function)(table)
+           ? table.function
+           : table.GetBindingAlias();
+}
+
 std::unique_ptr<ParsedExpression> MergedColumn(const UsingColumnSet& set) {
   if (!set.primary.table.empty()) {
     return ColumnRefExpression::Resolved(set.primary.name, set.primary.table);
@@ -366,8 +372,8 @@ optional_ptr<Binding> BindContext::GetMatchingBinding(
     if (is_known(*result)) {
       continue;
     }
-    const auto& first = result->GetBindingAlias();
-    const auto& second = binding->GetBindingAlias();
+    const auto& first = NameOf(*result);
+    const auto& second = NameOf(*binding);
     if (first == second && !first.empty()) {
       ThrowAmbiguous(first);
     }
@@ -562,7 +568,7 @@ ErrorData BindContext::NotFound(const QualifiedNameView& table) const {
   std::vector<std::string> candidates;
   candidates.reserve(bindings_list.size());
   for (const auto& binding : bindings_list) {
-    candidates.push_back(NameLike(table, binding->KnownAs()));
+    candidates.push_back(NameLike(table, NameOf(*binding)));
   }
   const auto name = NameLike(table, table);
   return ErrorData(
@@ -862,9 +868,6 @@ std::vector<StarColumn> BindContext::ColumnsOfStar(const StarExpression& star) {
       binder.NoteStar(table);
     }
     const auto& alias = table.GetBindingAlias();
-    const auto& known_as =
-      !table.function.empty() && Meant(table.function)(table) ? table.function
-                                                              : alias;
     const auto& names = table.GetColumnNames();
     const auto* relation =
       star.SkipsGenerated() && table.GetBindingType() == BindingType::TABLE
@@ -875,7 +878,7 @@ std::vector<StarColumn> BindContext::ColumnsOfStar(const StarExpression& star) {
           !(relation && relation->columns[i].generated)) {
         items.push_back({
           .table = alias,
-          .known_as = known_as,
+          .known_as = NameOf(table),
           .column = names[i],
           .binding = &table,
           .position = i,

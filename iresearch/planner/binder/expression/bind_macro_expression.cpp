@@ -223,8 +223,8 @@ void ShiftCorrelation(Expression &expr, idx_t levels) {
 	ExpressionIterator::EnumerateChildren(expr, [&](Expression &child) { ShiftCorrelation(child, levels); });
 }
 
-std::unique_ptr<TableRef> ValuesTable(const Identifier &alias, const std::vector<Identifier> &names,
-                                 std::vector<std::unique_ptr<ParsedExpression>> values) {
+std::unique_ptr<SubqueryRef> ValuesTable(const Identifier &alias, const std::vector<Identifier> &names,
+                                         std::vector<std::unique_ptr<ParsedExpression>> values) {
 	auto node = std::make_unique<SelectNode>();
 	node->from_table = std::make_unique<EmptyTableRef>();
 	node->select_list.reserve(values.size());
@@ -247,6 +247,32 @@ std::unique_ptr<ParsedExpression> CallOverArgumentValues(const Identifier &alias
 	auto subquery = std::make_unique<SubqueryExpression>();
 	subquery->GetSubqueryTypeMutable() = SubqueryType::SCALAR;
 	subquery->SubqueryMutable() = std::make_unique<SelectStatement>(std::move(node));
+	subquery->SetPerCall();
+	return std::move(subquery);
+}
+
+std::unique_ptr<ParsedExpression> RowOfCall(const Object &function, idx_t positional, const DummyBinding &binding,
+                                            std::vector<std::unique_ptr<ParsedExpression>> &arguments) {
+	std::vector<FunctionArgument> passed;
+	passed.reserve(arguments.size());
+	for (idx_t i = 0; i < arguments.size(); i++) {
+		if (i < positional) {
+			passed.emplace_back(std::move(arguments[i]));
+		} else {
+			passed.emplace_back(binding.GetColumnNames()[i], std::move(arguments[i]));
+		}
+	}
+	auto call = std::make_unique<FunctionExpression>(Identifier(function.header.name), std::move(passed));
+	call->reference.oid = function.header.oid;
+	const Identifier alias("0_row");
+	auto row = std::make_unique<TableFunctionRef>();
+	row->function = std::move(call);
+	row->alias = alias;
+	row->in_select_list = true;
+	auto subquery = std::make_unique<SubqueryExpression>();
+	subquery->GetSubqueryTypeMutable() = SubqueryType::SCALAR;
+	subquery->SubqueryMutable() = std::make_unique<SelectStatement>(
+	    SelectNode::Of(std::make_unique<ColumnRefExpression>(alias), std::move(row)));
 	subquery->SetPerCall();
 	return std::move(subquery);
 }
@@ -1174,10 +1200,10 @@ void ExpressionBinder::KeepArguments(std::vector<std::unique_ptr<ParsedExpressio
 	}
 }
 
-std::unique_ptr<TableRef> ExpressionBinder::LiftArguments(const Identifier &alias, idx_t positional,
-                                                          const DummyBinding &binding,
-                                                          std::vector<std::unique_ptr<ParsedExpression>> &arguments,
-                                                          std::vector<FunctionArgument> &call_arguments) {
+std::unique_ptr<SubqueryRef> ExpressionBinder::LiftArguments(const Identifier &alias, idx_t positional,
+                                                             const DummyBinding &binding,
+                                                             std::vector<std::unique_ptr<ParsedExpression>> &arguments,
+                                                             std::vector<FunctionArgument> &call_arguments) {
 	auto &names = binding.GetColumnNames();
 	std::vector<Identifier> value_names;
 	std::vector<std::unique_ptr<ParsedExpression>> values;
@@ -1586,10 +1612,14 @@ UnfoldedRoutine ExpressionBinder::UnfoldMacroExpression(FunctionExpression &func
 		auto values = BindSubqueryBodyArguments(*use, *new_macro_binding, positional_arguments, scans, prebound, depth);
 		result.own_names = own_scope || !use->is_macro;
 		if (result.own_names && NeedCaller(*this, scope, positional_arguments)) {
+			result.scope = nullptr;
+			if (RoutineBody::Of(routine).writes) {
+				expr = RowOfCall(routine, call.positional, *new_macro_binding, positional_arguments);
+				return result;
+			}
 			const Identifier alias(
 			    absl::StrCat(DummyBinding::VALUES_NAME, binder.global_binder_state->shared_macro_arguments++));
 			expr = CallOverArgumentValues(alias, routine, call.positional, *new_macro_binding, positional_arguments);
-			result.scope = nullptr;
 			return result;
 		}
 		if (use->query_body || absl::c_linear_search(values, true)) {

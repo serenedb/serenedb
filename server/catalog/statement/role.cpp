@@ -207,10 +207,7 @@ void GrantMembership(Change& change, const MembershipChange& membership) {
   const auto after = change.After();
   const auto* access = after.Stored().Roles().Find(role);
   if (role == member || (access && access->BelongsTo(member))) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_GRANT_OPERATION),
-                    ERR_MSG("role \"", membership.role.header.name,
-                            "\" is a member of role \"",
-                            membership.member.header.name, "\""));
+    ThrowMemberOf(membership.role.header.name, membership.member.header.name);
   }
   const auto granted = MembershipsIn(change, role);
   if (membership.admin.value_or(false) &&
@@ -388,7 +385,18 @@ void ThrowRoleDropped(Oid role) {
                   ERR_MSG("role ", role, " was concurrently dropped"));
 }
 
+void ThrowMemberOf(std::string_view role, std::string_view member) {
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_INVALID_GRANT_OPERATION),
+    ERR_MSG("role \"", role, "\" is a member of role \"", member, "\""));
+}
+
 void CheckAdminOf(const Change& change, const Object& role, RoleUse use) {
+  if (use == RoleUse::Grant && role.header.oid == kDatabaseOwner) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG("role \"", role.header.name,
+                            "\" cannot have explicit members"));
+  }
   const auto& caller = change.Role();
   if (caller.superuser) {
     return;
@@ -639,11 +647,6 @@ Oid GrantorOfMembership(const Change& change, const Object& role,
 
 void ChangeMembership(Change& change, const MembershipChange& membership) {
   if (!membership.revoke) {
-    if (membership.role.header.oid == kDatabaseOwner) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-                      ERR_MSG("role \"", membership.role.header.name,
-                              "\" cannot have explicit members"));
-    }
     if (membership.member.header.oid == kDatabaseOwner) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                       ERR_MSG("role \"", membership.member.header.name,

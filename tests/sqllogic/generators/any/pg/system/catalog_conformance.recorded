@@ -4636,6 +4636,12 @@ b1122532f619df7b
 	conname	conpfeqop	conppeqop	conffeqop	consrc_copy
 	orders_amount_check	NULL	NULL	NULL	((amount >= 0))
 	orders_status_check	NULL	NULL	NULL	((status IN ('new', 'paid', 'shipped')))
+9aa2e05d135a0f8a
+	oid	oid	nspname	nspowner	nspacl	description
+	app	app	app	postgres	conf_reader=U/postgres,postgres=UC/postgres	NULL
+	information_schema	information_schema	information_schema	postgres	=U/postgres,postgres=UC/postgres	NULL
+	pg_catalog	pg_catalog	pg_catalog	postgres	=U/postgres,postgres=UC/postgres	NULL
+	public	public	public	pg_database_owner	=U/pg_database_owner,pg_database_owner=UC/pg_database_owner	NULL
 0cb2675500083f80
 	oid	oid	relname	relnamespace	reltype	reloftype	relowner	relam	reltablespace	relhasindex	relisshared	relpersistence	relkind	relnatts	relchecks	relhasrules	relhastriggers	relhassubclass	relrowsecurity	relforcerowsecurity	relispopulated	relreplident	relispartition	relrewrite	relacl	reloptions	relpartbound	description	partition_expr	partition_key
 	app.all_types	app.all_types	all_types	app	app.all_types	0	postgres	2	0	t	f	p	r	22	0	f	f	f	f	f	t	d	f	0	NULL	NULL	f	NULL	NULL	NULL
@@ -4709,6 +4715,12 @@ d1b39136327906b8
 	current_database	json_tab	app	table
 	current_database	order_totals	app	view
 	current_database	unique_tab	app	table
+06d5299e533fb7fb
+	nspname
+	app
+	information_schema
+	pg_catalog
+	public
 2994e9fbcb6bbb42
 	referenced_schema	referenced_name	dependent_schema	dependent_name
 	app	order_totals	public	orders
@@ -4784,6 +4796,19 @@ be47dd728bdaa699
 	customers	t	Customer master
 	order_items	t	NULL
 	orders	t	NULL
+4549634c6d6ca890
+	table_schema	table_name	table_type	is_insertable_into
+	app	all_types	BASE TABLE	YES
+	app	child_tab	BASE TABLE	YES
+	public	customers	BASE TABLE	YES
+	app	json_tab	BASE TABLE	YES
+	public	order_items	BASE TABLE	YES
+	app	order_totals	VIEW	NO
+	public	orders	BASE TABLE	YES
+	app	unique_tab	BASE TABLE	YES
+50ace87fef43239a
+	table_schema	table_name	table_type	is_insertable_into
+	public	active_customers	VIEW	YES
 599f6ddaa2f821d6
 	table_schema	table_name	table_type	is_insertable_into
 	public	active_customers	VIEW	NO
@@ -5108,6 +5133,10 @@ ed65b0ead1589c45
 e192e495a42260d5
 	did	datname	datallowconn	serverencoding	cancreate	datistemplate
 	current_database	current_database	t	UTF8	t	f
+1a95228a6c6d6678
+	oid	name	can_create	has_usage	description
+	app	app	t	t	NULL
+	public	public	t	t	NULL
 ae3168a64942f4b2
 	oid	name	triggercount	has_enable_triggers	is_partitioned	schema	schema_id	is_partition	description	rlspolicy	forcerlspolicy
 	customers	customers	0	0	f	public	public	f	Customer master	f	f
@@ -6395,6 +6424,10 @@ b5557b68dbb58603
 	public	orders_amount_desc_idx	index	postgres	orders
 	public	orders_customer_idx	index	postgres	orders
 	public	orders_pkey	index	postgres	orders
+235aca057642f316
+	Name	Owner
+	app	postgres
+	public	pg_database_owner
 49b8b0fb0ff7e10c
 	Schema	Name	Type	Access privileges	Column privileges	Policies
 	public	active_customers	view	NULL	(empty)	(empty)
@@ -6590,6 +6623,12 @@ ef0c30dd41b568c9
 af1a8c6cac6fd5db
 	n
 	7
+6a14ce6ebf92c9bc
+	n
+	14
+68355ac6c88ecd5b
+	n
+	28
 2f95df3d9356b2a5
 	n
 	0

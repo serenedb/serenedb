@@ -52,14 +52,10 @@ std::unique_ptr<CreateInfo> PEGTransformerFactory::TransformCreateIndexStmt(
   std::optional<ParsedOptions> options,
   const std::optional<Identifier>& tablespace,
   std::optional<std::unique_ptr<ParsedExpression>> predicate) {
-  if (!name) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_SYNTAX_ERROR),
-      ERR_MSG(
-        "Please provide an index name, e.g., CREATE INDEX my_name ..."));
-  }
   auto info = std::make_unique<CreateIndexInfo>();
-  info->name = *name;
+  if (name) {
+    info->name = *name;
+  }
   if (if_not_exists) {
     info->on_conflict = OnCreateConflict::IGNORE_ON_CONFLICT;
   }

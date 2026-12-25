@@ -597,7 +597,7 @@ Session state, and the settings PostgreSQL clients read or set when they connect
 | `check_function_bodies` | Whether `CREATE FUNCTION` and `CREATE PROCEDURE` check a body that is given as a string: that it parses, and that the tables, columns and functions it uses exist. Off, the errors come when the function is called. | `BOOLEAN` | `SESSION` | `user` | `on` |
 | `checkpoint_timeout` | Kept for PostgreSQL clients that read it. It has no effect and cannot be changed; snapshots follow `max_wal_size`. | `INTEGER` | read-only | `internal` | `300` |
 | `client_encoding` | The character set encoding of the client. Only `UTF8` is supported. | `VARCHAR` | `SESSION` | `user` | `UTF8` |
-| `client_min_messages` | Accepted for PostgreSQL compatibility. Another value gives a warning, and the messages sent to the client stay the same. | `VARCHAR` | `SESSION` | `user` | `notice` |
+| `client_min_messages` | The lowest level of the messages that are sent to the client: `notice`, or `warning` and `error` for fewer. The levels below `notice` (`debug5` to `debug1`, `log`, `info`) are accepted for PostgreSQL compatibility and add nothing. | `VARCHAR` | `SESSION` | `user` | `notice` |
 | `data_directory` | The server directory. | `VARCHAR` | read-only | `internal` | the directory the server was started with |
 | `DateStyle` | Accepted for PostgreSQL clients, which often set it when they connect. Dates and times print in ISO format, such as `2024-03-01`, whatever the value. | `VARCHAR` | `SESSION` | `user` | `ISO, MDY` |
 | `default_table_access_method` | Accepted for PostgreSQL compatibility. Another value gives a warning that it is not enforced. | `VARCHAR` | `SESSION` | `user` | `heap` |

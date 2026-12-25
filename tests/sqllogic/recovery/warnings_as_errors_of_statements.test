@@ -46,9 +46,9 @@ db error: ERROR: SET LOCAL can only be used in transaction blocks
 
 
 statement error
-SET client_min_messages = 'error';
+SET lock_timeout = '5s';
 ----
-db error: ERROR: parameter "client_min_messages" is accepted for compatibility but is not enforced by serened
+db error: ERROR: parameter "lock_timeout" is accepted for compatibility but is not enforced by serened
 
 
 statement ok

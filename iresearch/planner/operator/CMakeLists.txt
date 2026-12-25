@@ -34,7 +34,6 @@ add_library_unity(
   logical_materialized_cte.cpp
   logical_sample.cpp
   logical_secure_view.cpp
-  logical_set.cpp
   logical_reset.cpp
   logical_set_operation.cpp
   logical_top_n.cpp

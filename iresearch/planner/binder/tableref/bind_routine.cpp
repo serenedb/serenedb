@@ -35,10 +35,12 @@
 #include "iresearch/parser/expression/constant_expression.hpp"
 #include "iresearch/parser/expression/function_expression.hpp"
 #include "iresearch/parser/expression/star_expression.hpp"
+#include "iresearch/parser/expression/subquery_expression.hpp"
 #include "iresearch/parser/expression/window_expression.hpp"
 #include "iresearch/parser/parsed_expression_iterator.hpp"
 #include "iresearch/parser/query_node/select_node.hpp"
 #include "iresearch/parser/statement/select_statement.hpp"
+#include "iresearch/parser/tableref/basetableref.hpp"
 #include "iresearch/parser/tableref/emptytableref.hpp"
 #include "iresearch/parser/tableref/joinref.hpp"
 #include "iresearch/parser/tableref/subqueryref.hpp"
@@ -48,6 +50,7 @@
 #include "iresearch/planner/definition_recorder.hpp"
 #include "iresearch/planner/expression_binder.hpp"
 #include "iresearch/planner/macro_arguments.hpp"
+#include "iresearch/planner/operator/logical_materialized_cte.hpp"
 #include "iresearch/planner/operator/logical_secure_view.hpp"
 #include "iresearch/planner/routine.hpp"
 #include "iresearch/planner/routine_body.hpp"
@@ -78,6 +81,21 @@ std::unique_ptr<QueryNode> RowsBeside(std::unique_ptr<TableRef> values,
   join->left_per_outer_row = in_select_list;
   return SelectNode::Of(std::make_unique<StarExpression>(alias),
                         std::move(join));
+}
+
+void ReadFrom(const SubqueryRef& values,
+              std::vector<std::unique_ptr<ParsedExpression>>& arguments) {
+  const auto& columns =
+    values.subquery->node->Cast<SelectNode>().select_list;
+  for (size_t i = 0; i < arguments.size(); ++i) {
+    auto value = std::make_unique<SubqueryExpression>();
+    value->GetSubqueryTypeMutable() = SubqueryType::SCALAR;
+    value->SubqueryMutable() =
+      std::make_unique<SelectStatement>(SelectNode::Of(
+        std::make_unique<ColumnRefExpression>(columns[i]->GetAlias()),
+        std::make_unique<BaseTableRef>(QualifiedName{values.alias})));
+    arguments[i] = std::move(value);
+  }
 }
 
 std::unique_ptr<QueryNode> OneRowOf(std::unique_ptr<QueryNode> rows) {
@@ -213,6 +231,8 @@ UnfoldedQuery Binder::UnfoldRoutine(
   Call(function, call.node);
 
   auto& body_scope = ScopeOf(function);
+  const auto& body = RoutineBody::Of(function);
+  UnfoldedQuery result{.function = &function, .scope = body_scope};
   auto& arguments = chosen.arguments;
   const auto parameters = BindParameters(function, arguments);
   ExpressionBinder binder{*this, context};
@@ -228,18 +248,22 @@ UnfoldedQuery Binder::UnfoldRoutine(
       std::vector<FunctionArgument> passed;
       auto lifted = ExpressionBinder::LiftArguments(
         values, chosen.positional, *parameters, arguments, passed);
-      auto inner =
-        std::make_unique<FunctionExpression>(name, std::move(passed));
-      inner->reference.oid = function.header.oid;
-      auto rows = std::make_unique<TableFunctionRef>();
-      rows->function = std::move(inner);
-      rows->alias = name;
-      rows->in_select_list = ref.in_select_list;
-      return {
-        .function = &function,
-        .node = RowsBeside(std::move(lifted), std::move(rows), name,
-                           ref.in_select_list),
-      };
+      if (!body.writes) {
+        auto inner =
+          std::make_unique<FunctionExpression>(name, std::move(passed));
+        inner->reference.oid = function.header.oid;
+        auto rows = std::make_unique<TableFunctionRef>();
+        rows->function = std::move(inner);
+        rows->alias = name;
+        rows->in_select_list = ref.in_select_list;
+        return {
+          .function = &function,
+          .node = RowsBeside(std::move(lifted), std::move(rows), name,
+                             ref.in_select_list),
+        };
+      }
+      ReadFrom(*lifted, arguments);
+      result.values = std::move(lifted);
     }
   }
 
@@ -248,8 +272,6 @@ UnfoldedQuery Binder::UnfoldRoutine(
   if (HasEnclosingScope()) {
     caller = GetInnermostScope();
   }
-  const auto& body = RoutineBody::Of(function);
-  UnfoldedQuery result{.function = &function, .scope = body_scope};
   auto& node = result.node;
   std::unique_ptr<TableRef> values;
   if (body.query) {
@@ -282,7 +304,7 @@ UnfoldedQuery Binder::UnfoldRoutine(
       return result;
     }
   }
-  if (!IsMacro(definition)) {
+  if (!IsMacro(definition) && !result.values) {
     binder.KeepArguments(arguments);
   }
   PlaceArguments(binder, *node, caller);
@@ -317,6 +339,16 @@ BoundStatement Binder::BindRoutine(TableFunctionRef& ref,
 
   const auto child = CreateBinder(context, this);
   child->alias = ref.alias.empty() ? Identifier{"unnamed_query"} : ref.alias;
+  BoundStatement values;
+  TableIndex values_index;
+  if (const auto& given = unfolded.values) {
+    const auto outside = CreateBinder(context, this);
+    values = outside->BindNode(*given->subquery->node);
+    MoveCorrelatedExpressions(*outside);
+    values_index = GenerateTableIndex();
+    child->bind_context.AddCTEBinding(values_index, given->alias, values.names,
+                                      values.types);
+  }
   auto query = [&] {
     if (!unfolded.scope) {
       child->allow_procedure_call = allow_procedure_call;
@@ -336,6 +368,11 @@ BoundStatement Binder::BindRoutine(TableFunctionRef& ref,
       ReadsAsAnother(*unfolded.scope)) {
     query.plan = std::make_unique<LogicalSecureView>(function.header.name,
                                                      std::move(query.plan));
+  }
+  if (const auto& given = unfolded.values) {
+    query.plan = std::make_unique<LogicalMaterializedCTE>(
+      given->alias, values_index, values.types.size(), std::move(values.plan),
+      std::move(query.plan), CTEMaterialize::CTE_MATERIALIZE_ALWAYS);
   }
   Identifier column;
   if (!returns_row) {

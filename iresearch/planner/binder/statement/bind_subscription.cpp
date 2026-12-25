@@ -264,8 +264,7 @@ void SetOptions(SubscriptionDefinition& definition,
   definition.failover = options.failover.value_or(definition.failover);
 }
 
-void RequireConnection(const RoleAccess& role, std::string_view connection,
-                       bool must_use_password) {
+void CheckServerFiles(const RoleAccess& role, std::string_view connection) {
   if (irs::pg::NamesServerFiles(connection) &&
       !Check(role, RoleCapability::ReadServerFiles)) {
     THROW_SQL_ERROR(
@@ -274,16 +273,22 @@ void RequireConnection(const RoleAccess& role, std::string_view connection,
       ERR_DETAIL("Only roles with privileges of the \"pg_read_server_files\" "
                  "role may use the passfile, service and SSL file options."));
   }
-  const auto parsed = [&] {
+}
+
+void CheckConnection(std::string_view connection, bool must_use_password) {
+  const auto options = [&] {
     try {
-      return irs::pg::ParseConnInfo(connection, false);
+      return irs::pg::ConnInfoValues(connection);
     } catch (const irs::SqlException& ex) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_SYNTAX_ERROR),
         ERR_MSG("invalid connection string syntax: ", ex.message()));
     }
   }();
-  if (must_use_password && parsed.password.empty()) {
+  if (must_use_password &&
+      absl::c_none_of(options, [](const irs::pg::ConnInfoValue& option) {
+        return option.name == "password" && !option.value.empty();
+      })) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_S_R_E_PROHIBITED_SQL_STATEMENT_ATTEMPTED),
                     ERR_MSG("password is required"),
                     ERR_DETAIL("Non-superuser subscriptions must set a "
@@ -574,6 +579,7 @@ void AlterSlotFailover(ClientContext& context, const Object& subscription) {
 
 struct NewSubscription {
   Object object;
+  bool must_use_password = true;
   bool connect = true;
   bool enabled = true;
   bool create_slot = true;
@@ -639,6 +645,8 @@ void Subscribe(ClientContext& context, const NewSubscription& created) {
   {
     Change change{context};
     CheckNewNames(change.View(), subscription);
+    CheckConnection(subscription.As<SubscriptionDefinition>().connection,
+                    created.must_use_password);
     if (created.connect) {
       auto definition = std::make_shared<SubscriptionDefinition>(
         subscription.As<SubscriptionDefinition>());
@@ -850,10 +858,9 @@ BoundStatement BindCreateSubscription(Binder& binder,
   RequireDistinct(info.publications);
   auto options = ParseOptions(info.options, kCreateOptions);
   const bool password_required = options.password_required.value_or(true);
-  RequirePassword(role, password_required);
-  RequireConnection(role, info.connection,
-                    password_required && !role.superuser);
   CheckCreateOptions(options);
+  RequirePassword(role, password_required);
+  CheckServerFiles(role, info.connection);
   auto definition = std::make_shared<SubscriptionDefinition>();
   definition->connection = info.connection;
   definition->publications = info.publications;
@@ -868,6 +875,7 @@ BoundStatement BindCreateSubscription(Binder& binder,
                             std::string{info.name.name}),
         .definition = std::move(definition),
       },
+    .must_use_password = password_required && !role.superuser,
     .connect = options.connect.value_or(true),
     .enabled = options.enabled.value_or(true),
     .create_slot = options.create_slot.value_or(true),
@@ -911,10 +919,10 @@ BoundStatement BindAlterSubscription(Binder& binder,
   }();
   if (info.action == SetConnection) {
     const auto* owner = binder.View().Role(subscription.header.owner, 0);
-    RequireConnection(
-      role, info.connection,
-      subscription.As<SubscriptionDefinition>().password_required &&
-        !(owner && owner->superuser));
+    CheckServerFiles(role, info.connection);
+    CheckConnection(info.connection,
+                    subscription.As<SubscriptionDefinition>().password_required &&
+                      !(owner && owner->superuser));
   } else if (info.action == SetOptions) {
     RequirePassword(role, options.password_required.value_or(true));
   } else if (info.action == Skip && !role.superuser) {

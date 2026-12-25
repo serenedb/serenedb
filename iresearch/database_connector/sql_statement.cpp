@@ -600,8 +600,11 @@ class StatementWriter final {
         index.on_conflict == duckdb::OnCreateConflict::IGNORE_ON_CONFLICT
           ? "IF NOT EXISTS "
           : "");
-    Name(index.name.name);
-    Add(" ON ");
+    if (!index.name.empty()) {
+      Name(index.name.name);
+      Add(" ");
+    }
+    Add("ON ");
     Relation(index.relation);
     if (!index.method.empty()) {
       Add(" USING ");

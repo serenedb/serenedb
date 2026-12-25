@@ -127,15 +127,6 @@ irs::containers::FlatHashSet<duckdb::PhysicalType> LeafTypes(
   return leaves;
 }
 
-template<typename Taken>
-std::string FirstFree(std::string_view stem, Taken&& taken) {
-  std::string name{stem};
-  for (uint32_t suffix = 1; taken(name); ++suffix) {
-    name = absl::StrCat(stem, suffix);
-  }
-  return name;
-}
-
 void RenameIn(StoredExpression& tree, Oid column, std::string_view name) {
   if (!tree || !Reads(*tree, column)) {
     return;

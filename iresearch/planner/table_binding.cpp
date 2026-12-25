@@ -276,7 +276,7 @@ void Binding::SetBoundColumnAlias(ColumnRefExpression& colref,
 ErrorData Binding::ColumnNotFoundError(const Identifier& column_name) const {
   return ErrorData(
     ExceptionType::BINDER,
-    absl::StrCat("Values list ", SQLQuotedIdentifier::ToString(GetAlias()),
+    absl::StrCat("Values list ", SQLQuotedIdentifier::ToString(KnownAs().name),
                  " does not have a column named ",
                  SQLQuotedIdentifier::ToString(column_name)));
 }
@@ -473,7 +473,7 @@ ErrorData TableBinding::ColumnNotFoundError(
   const Identifier& column_name) const {
   return ErrorData(
     ExceptionType::BINDER,
-    absl::StrCat("Table ", SQLQuotedIdentifier::ToString(GetAlias()),
+    absl::StrCat("Table ", SQLQuotedIdentifier::ToString(KnownAs().name),
                  " does not have a column named ",
                  SQLQuotedIdentifier::ToString(column_name),
                  StringUtil::CandidatesErrorMessage(

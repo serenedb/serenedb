@@ -20,6 +20,8 @@
 
 #pragma once
 
+#include <absl/strings/str_cat.h>
+
 #include <cstdint>
 #include <iresearch/common/enums/compression_type.hpp>
 #include <iresearch/common/types.hpp>
@@ -49,6 +51,15 @@ const Constraint& ConstraintOfIndex(const Object& table, Oid index);
 void CheckColumnIsNew(const Object& table, std::string_view name);
 void CheckCodec(std::string_view column, const duckdb::LogicalType& type,
                 duckdb::CompressionType codec, uint32_t level);
+
+template<typename Taken>
+std::string FirstFree(std::string_view stem, Taken&& taken) {
+  std::string name{stem};
+  for (uint32_t suffix = 1; taken(name); ++suffix) {
+    name = absl::StrCat(stem, suffix);
+  }
+  return name;
+}
 
 std::string FreeRelationName(const Change& change, Oid schema,
                              std::string_view stem);

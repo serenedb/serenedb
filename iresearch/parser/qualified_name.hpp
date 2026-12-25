@@ -70,6 +70,8 @@ struct QualifiedName {
   static std::optional<QualifiedName> TryParse(std::string_view text);
   static std::optional<std::vector<Identifier>> SplitParts(
     std::string_view text);
+  static std::optional<std::vector<Identifier>> SplitParts(
+    std::string_view text, idx_t& pos, char end);
 
   bool empty() const noexcept { return name.empty(); }
   bool IsQualified() const noexcept {

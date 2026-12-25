@@ -43,6 +43,7 @@ struct RoutineBody {
   std::unique_ptr<ParsedExpression> expression;
   std::unique_ptr<QueryNode> query;
   bool from_query = false;
+  bool writes = false;
 };
 
 bool GivesFields(const sdb::catalog::FunctionDefinition& function,

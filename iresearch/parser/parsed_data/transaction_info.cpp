@@ -29,7 +29,11 @@ std::string TransactionInfo::ToString() const {
   if (type != TransactionType::BEGIN_TRANSACTION) {
     return type == TransactionType::COMMIT ? "COMMIT;" : "ROLLBACK;";
   }
-  auto sql = std::string{"BEGIN"};
+  return absl::StrCat("BEGIN", ModesToString(), ";");
+}
+
+std::string TransactionInfo::ModesToString() const {
+  std::string sql;
   if (isolation_level !=
       TransactionIsolationLevel::TRANSACTION_DEFAULT_ISOLATION) {
     absl::StrAppend(
@@ -45,7 +49,7 @@ std::string TransactionInfo::ToString() const {
   if (deferrable) {
     absl::StrAppend(&sql, *deferrable ? " DEFERRABLE" : " NOT DEFERRABLE");
   }
-  return absl::StrCat(sql, ";");
+  return sql;
 }
 
 }  // namespace duckdb

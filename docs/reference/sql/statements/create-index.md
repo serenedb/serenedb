@@ -29,6 +29,10 @@ Build an index `s_idx` over `revenue`, which may hold the same value in several 
 
 <SqlLogicTest id="reference/sql/statements/create-index/example_002" />
 
+Without a name, the index is called after the table and its columns, here `films_title_idx`:
+
+<SqlLogicTest id="reference/sql/statements/create-index/example_008" />
+
 Skip the build when an index of that name exists:
 
 <SqlLogicTest id="reference/sql/statements/create-index/example_003" />
@@ -71,7 +75,7 @@ An `include_spec` is a stored-only column with an optional compression codec:
 | :----------- | :---------- |
 | `CONCURRENTLY` | Accepted for compatibility with PostgreSQL and changes nothing: a build never blocks writes to the table, see [Concurrent changes](#concurrent-changes). Optional. |
 | `UNIQUE`     | Rejects repeated values: the build fails with `could not create unique index "<name>"` when the table already holds a repeated key, and an `INSERT` or `UPDATE` that would repeat a key fails with `duplicate key value violates unique constraint "<name>"`. |
-| `name`       | The name of the new index. |
+| `name`       | The name of the new index. Optional: the default is made of the table, the columns and `idx`, joined by `_`. |
 | `table`      | The table the index is built on. |
 | `column`     | A column of the table to index. |
 | `expression` | An expression over one or more columns of the table, as in the example above; see [Column specification](#column-specification). It cannot use a temporary function, type or dictionary, unless the table or view is temporary too. |

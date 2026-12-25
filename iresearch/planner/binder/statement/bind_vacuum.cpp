@@ -40,6 +40,7 @@
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
+#include "pg/catalog/utils/lookup.h"
 #include "pg/connection_context.h"
 #include "pg/progress_registry.h"
 #include "search/store.h"
@@ -79,6 +80,13 @@ std::string_view VerbOf(const VacuumOptions& options) noexcept {
       break;
   }
   return options.vacuum ? "vacuum" : "analyze";
+}
+
+bool MayMaintain(const Binder& binder, const Object& relation, Oid place) {
+  const auto& view = binder.View();
+  const auto& role = binder.CheckAs();
+  return Check(view, role, relation, AclMode::Maintain) ||
+         (place != 0 && Check(view, role, view.Get(place), AclMode::Own));
 }
 
 void CheckArgument(const VacuumInfo& info) {
@@ -159,8 +167,8 @@ class StoresToMaintain final {
     return *found.object;
   }
 
-  bool MayMaintain(const Object& object, std::string_view name) {
-    if (Check(_view, _binder.CheckAs(), object, AclMode::Maintain)) {
+  bool TakesPart(const Object& object, std::string_view name) {
+    if (MayMaintain(_binder, object, _view.PlaceOf(object))) {
       return true;
     }
     _result.warnings.push_back(absl::StrCat("permission denied to ",
@@ -188,13 +196,13 @@ class StoresToMaintain final {
         stores.push_back(index.header.oid);
       });
     }
-    if (stores.size() != before && !MayMaintain(relation, name)) {
+    if (stores.size() != before && !TakesPart(relation, name)) {
       stores.resize(before);
     }
   }
 
   void AddIndex(const Object& holder, std::string_view name) {
-    if (!MayMaintain(holder, name)) {
+    if (!TakesPart(holder, name)) {
       return;
     }
     const auto& relation = holder.header.kind == Kind::Index
@@ -311,21 +319,32 @@ std::string CheckTarget(Binder& binder, const VacuumInfo& info) {
     return {};
   }
   const auto found = binder.GetLookup().GetRelation(Asked{.name = info.target});
-  const auto* local = std::get_if<sdb::catalog::LocalRelation>(&found);
-  if (!local) {
+  if (std::holds_alternative<sdb::catalog::RemoteRelation>(found)) {
     return {};
   }
-  const auto& relation = *local->object;
+  const auto* local = std::get_if<sdb::catalog::LocalRelation>(&found);
+  const auto* system = std::get_if<sdb::catalog::SystemRelation>(&found);
+  const auto& relation = local ? *local->object : *system->object;
+  const auto* sql =
+    system ? &sdb::pg::SystemTableOf(relation)->Sql() : nullptr;
+  const bool is_table =
+    sql ? sql->relkind == 'r'
+        : relation.header.kind == Kind::Table && local->part == 0;
   const auto verb = VerbOf(info.options);
-  if (relation.header.kind != Kind::Table || local->part != 0) {
+  if (!is_table) {
     return absl::StrCat("skipping \"", info.target.name, "\" --- cannot ", verb,
                         " non-tables or special system tables");
   }
-  if (!Check(binder.View(), binder.CheckAs(), relation, AclMode::Maintain)) {
+  const auto place = local         ? binder.View().PlaceOf(relation)
+                     : sql->shared ? 0
+                                   : system->place;
+  if (!MayMaintain(binder, relation, place)) {
     return absl::StrCat("permission denied to ", verb, " \"",
                         relation.header.name, "\", skipping it");
   }
-  CheckColumns(relation, info.columns);
+  if (local) {
+    CheckColumns(relation, info.columns);
+  }
   return {};
 }
 

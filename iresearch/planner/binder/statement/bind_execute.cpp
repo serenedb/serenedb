@@ -21,6 +21,7 @@
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
 
+#include <limits>
 #include <memory>
 #include <utility>
 #include <vector>
@@ -37,6 +38,7 @@
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
+#include "iresearch/planner/expression/bound_parameter_expression.hpp"
 #include "iresearch/planner/expression_binder/constant_binder.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/logical_operator_visitor.hpp"
@@ -71,9 +73,8 @@ bool FixesResultTypes(const PreparedStatementData& prepared,
   return prepared.properties.bound_all_parameters &&
          absl::c_all_of(prepared.value_map, [&](const auto& parameter) {
            const auto given = arguments.find(parameter.first);
-           return given == arguments.end() ||
-                  given->second.GetValue().type() ==
-                    parameter.second->return_type;
+           return given == arguments.end() || given->second.GetValue().type() ==
+                                                parameter.second->return_type;
          });
 }
 
@@ -119,8 +120,7 @@ bool KeepsItsType(const LogicalType& parameter) {
 
 bool IsAssigned(const LogicalType& from, const LogicalType& to) {
   if (from.id() == LogicalTypeId::LIST && to.id() == LogicalTypeId::LIST) {
-    return IsAssigned(ListType::GetChildType(from),
-                      ListType::GetChildType(to));
+    return IsAssigned(ListType::GetChildType(from), ListType::GetChildType(to));
   }
   return (from.IsNumeric() && to.IsNumeric()) ||
          (from.IsTemporal() && to.IsTemporal()) ||
@@ -133,20 +133,22 @@ bool HasCast(ClientContext& context, const LogicalType& from,
   return !CastFunctionSet::Get().GetCastFunction(from, to, input).IsNullCast();
 }
 
-bool HasFailingCast(LogicalOperator& plan) {
-  bool fails = absl::c_any_of(
-    plan.children, [](const auto& child) { return HasFailingCast(*child); });
+size_t CountFailingCasts(LogicalOperator& plan) {
+  size_t count = 0;
+  for (const auto& child : plan.children) {
+    count += CountFailingCasts(*child);
+  }
   LogicalOperatorVisitor::EnumerateExpressions(
     plan, [&](std::unique_ptr<Expression>* root) {
       ExpressionIterator::EnumerateExpression(
         *root, [&](std::unique_ptr<Expression>& expression) {
-          fails |= BoundCastExpression::IsCast(*expression) &&
+          count += BoundCastExpression::IsCast(*expression) &&
                    BoundCastExpression::GetBoundCast(
                      expression->Cast<BoundFunctionExpression>())
                      .IsNullCast();
         });
     });
-  return fails;
+  return count;
 }
 
 void Convert(Binder& binder, const Identifier& name, LogicalType type,
@@ -263,8 +265,8 @@ BoundStatement Binder::Bind(ExecuteStatement& statement) {
       planner.parameter_data = *given;
     }
     planner.parameter_type_hints = stored->parameter_type_hints;
-    auto planned = planner.PrepareSQLStatement(
-      stored->unbound_statement->Copy(), keep);
+    auto planned =
+      planner.PrepareSQLStatement(stored->unbound_statement->Copy(), keep);
     if (!given && !planned->properties.bound_all_parameters) {
       return false;
     }
@@ -285,13 +287,25 @@ BoundStatement Binder::Bind(ExecuteStatement& statement) {
     is_custom = !replaces_plan;
   }
   if (is_custom) {
+    const auto lacks_cast =
+      absl::c_find_if(refused, [](const RefusedArgument& argument) {
+        return !argument.has_cast;
+      });
+    auto failing_casts = std::numeric_limits<size_t>::max();
     try {
+      if (lacks_cast != refused.end() && plan_again(nullptr, false)) {
+        failing_casts = CountFailingCasts(*plan);
+      }
       plan_again(&arguments, false);
     } catch (const std::exception&) {
       if (!refused.empty()) {
         refused.front().error.Throw();
       }
       throw;
+    }
+    if (lacks_cast != refused.end() &&
+        CountFailingCasts(*plan) > failing_casts) {
+      lacks_cast->error.Throw();
     }
     for (const auto& argument : refused) {
       const auto parameter = prepared->value_map.find(argument.name);
@@ -300,8 +314,7 @@ BoundStatement Binder::Bind(ExecuteStatement& statement) {
         parameter->second->return_type == argument.wanted;
       if (is_wanted_still ||
           (stored->properties.bound_all_parameters &&
-           !HaveSameColumns(*stored, *prepared)) ||
-          (!argument.has_cast && HasFailingCast(*plan))) {
+           !HaveSameColumns(*stored, *prepared))) {
         argument.error.Throw();
       }
     }

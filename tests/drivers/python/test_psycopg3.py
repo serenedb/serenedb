@@ -1204,6 +1204,33 @@ def test_set_local_outside_a_transaction_block_warns_25p01():
         c.close()
 
 
+def test_client_min_messages_chooses_the_notices():
+    c = psycopg.connect(**conn_kwargs(), autocommit=True)
+    seen: list[tuple] = []
+    c.add_notice_handler(lambda d: seen.append((d.severity, d.message_primary)))
+    skipped = ("NOTICE", 'table "cmm_missing" does not exist, skipping')
+    warned = ("WARNING", "there is no transaction in progress")
+    try:
+        for level, expected in (("notice", [skipped, warned]), ("debug1", [skipped, warned]),
+                                ("warning", [warned]), ("error", [])):
+            c.execute(f"SET client_min_messages = {level}")
+            seen.clear()
+            c.execute("DROP TABLE IF EXISTS cmm_missing")
+            c.execute("COMMIT")
+            assert seen == expected, (level, seen)
+        c.execute("RESET client_min_messages")
+        c.execute("BEGIN")
+        c.execute("SET LOCAL client_min_messages = error")
+        seen.clear()
+        c.execute("DROP TABLE IF EXISTS cmm_missing")
+        assert seen == [], seen
+        c.execute("COMMIT")
+        c.execute("DROP TABLE IF EXISTS cmm_missing")
+        assert seen == [skipped], seen
+    finally:
+        c.close()
+
+
 def test_engine_warning_reaches_the_client_as_a_notice():
     c = psycopg.connect(**conn_kwargs(), autocommit=True)
     diags: list[tuple] = []
@@ -1340,6 +1367,52 @@ def test_analyze_without_maintain_warns_and_skips():
         ], notices
     finally:
         admin.execute(f"DROP TABLE IF EXISTS {table}")
+        admin.execute(f"DROP ROLE IF EXISTS {role}")
+        admin.close()
+
+
+def test_owner_of_a_database_may_vacuum_what_is_in_it():
+    suffix = os.getpid()
+    role = f"vac_owner_{suffix}"
+    database = f"vac_owner_db_{suffix}"
+    admin = psycopg.connect(**conn_kwargs(), autocommit=True)
+    try:
+        admin.execute(f"CREATE ROLE {role} LOGIN PASSWORD 'vac_owner_pw'")
+        admin.execute(f"CREATE DATABASE {database} OWNER {role}")
+        with psycopg.connect(**{**conn_kwargs(), "dbname": database}, autocommit=True) as c:
+            c.execute("CREATE TABLE of_other (a integer)")
+            c.execute("CREATE VIEW v AS SELECT 1 AS a")
+        own = {**conn_kwargs(), "user": role, "password": "vac_owner_pw"}
+        statements = [
+            "VACUUM pg_catalog.pg_class",
+            "ANALYZE pg_catalog.pg_class",
+            "VACUUM pg_catalog.pg_authid",
+            "VACUUM information_schema.tables",
+        ]
+
+        def warnings_of(dbname, *more):
+            notices: list[str] = []
+            with psycopg.connect(**{**own, "dbname": dbname}, autocommit=True) as c:
+                c.add_notice_handler(lambda d: notices.append(d.message_primary))
+                for statement in [*more, *statements]:
+                    c.execute(statement)
+            return notices
+
+        shared = 'permission denied to vacuum "pg_authid", skipping it'
+        view = 'skipping "tables" --- cannot vacuum non-tables or special system tables'
+        assert warnings_of(database, "VACUUM of_other", "ANALYZE of_other", "VACUUM v") == [
+            'skipping "v" --- cannot vacuum non-tables or special system tables',
+            shared,
+            view,
+        ]
+        assert warnings_of(conn_kwargs()["dbname"]) == [
+            'permission denied to vacuum "pg_class", skipping it',
+            'permission denied to analyze "pg_class", skipping it',
+            shared,
+            view,
+        ]
+    finally:
+        admin.execute(f"DROP DATABASE IF EXISTS {database}")
         admin.execute(f"DROP ROLE IF EXISTS {role}")
         admin.close()
 

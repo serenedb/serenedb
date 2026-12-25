@@ -229,6 +229,20 @@ std::unique_ptr<ParsedExpression> UnlessNull(
   return checked;
 }
 
+bool Writes(const QueryNode& body) {
+  switch (body.type) {
+    case QueryNodeType::INSERT_QUERY_NODE:
+    case QueryNodeType::UPDATE_QUERY_NODE:
+    case QueryNodeType::DELETE_QUERY_NODE:
+    case QueryNodeType::MERGE_QUERY_NODE:
+      return true;
+    default:
+      return absl::c_any_of(body.cte_map.map, [](const auto& cte) {
+        return Writes(*cte.second->query_node);
+      });
+  }
+}
+
 }  // namespace
 
 RoutineBody::RoutineBody(const FunctionDefinition& definition) {
@@ -258,6 +272,7 @@ RoutineBody::RoutineBody(const FunctionDefinition& definition) {
 
   const auto names = InputNamesOf(definition);
   if (query) {
+    writes = Writes(*query);
     ParsedExpressionIterator::EnumerateQueryNodeChildren(
       *query, [&](std::unique_ptr<ParsedExpression>& child) {
         NameParameters(child, names);

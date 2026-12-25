@@ -116,8 +116,13 @@ QualifiedName QualifiedName::SchemaFromParts(std::vector<Identifier> parts) {
 
 std::optional<std::vector<Identifier>> QualifiedName::SplitParts(
   std::string_view text) {
-  std::vector<Identifier> parts;
   idx_t pos = 0;
+  return SplitParts(text, pos, '\0');
+}
+
+std::optional<std::vector<Identifier>> QualifiedName::SplitParts(
+  std::string_view text, idx_t& pos, char end) {
+  std::vector<Identifier> parts;
   const auto skip_spaces = [&] {
     while (pos < text.size() && absl::ascii_isspace(text[pos])) {
       ++pos;
@@ -132,7 +137,7 @@ std::optional<std::vector<Identifier>> QualifiedName::SplitParts(
       }
     } else {
       const auto start = pos;
-      while (pos < text.size() && text[pos] != '.' && text[pos] != '"' &&
+      while (pos < text.size() && text[pos] != '.' && text[pos] != end &&
              !absl::ascii_isspace(text[pos])) {
         ++pos;
       }
@@ -143,7 +148,7 @@ std::optional<std::vector<Identifier>> QualifiedName::SplitParts(
     }
     parts.emplace_back(std::move(part));
     skip_spaces();
-    if (pos == text.size()) {
+    if (pos == text.size() || text[pos] == end) {
       return parts;
     }
     if (text[pos] != '.' || parts.back().empty()) {

@@ -29,24 +29,17 @@
 #include <iresearch/parser/qualified_name.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
-#include <utility>
+#include <span>
 
 #include "pg/sql_utils.h"
 
 namespace sdb::catalog {
 namespace {
 
-PathEntry EntryOf(std::string_view written, std::string_view text) {
-  auto parts = duckdb::QualifiedName::SplitParts(written);
-  if (!parts || parts->size() > 2) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-      ERR_MSG("invalid value for parameter \"search_path\": \"", text, "\""),
-      ERR_DETAIL("List syntax is invalid."));
-  }
-  PathEntry entry{.schema = std::string{parts->back()}};
-  if (parts->size() == 2) {
-    entry.place = std::string{parts->front()};
+PathEntry EntryOf(std::span<const duckdb::Identifier> parts) {
+  PathEntry entry{.schema = std::string{parts.back()}};
+  if (parts.size() == 2) {
+    entry.place = std::string{parts.front()};
   } else if (entry.schema == kUserSchema) {
     entry.type = PathEntry::Type::User;
   } else if (entry.schema == kTemporarySchema) {
@@ -68,18 +61,21 @@ SearchPath ParseSearchPath(std::string_view text) {
   if (absl::StripAsciiWhitespace(text).empty()) {
     return path;
   }
-  size_t start = 0;
-  bool quoted = false;
-  for (size_t pos = 0; pos != text.size(); ++pos) {
-    if (text[pos] == '"') {
-      quoted = !quoted;
-    } else if (text[pos] == ',' && !quoted) {
-      path.entries.push_back(EntryOf(text.substr(start, pos - start), text));
-      start = pos + 1;
+  duckdb::idx_t pos = 0;
+  while (true) {
+    const auto parts = duckdb::QualifiedName::SplitParts(text, pos, ',');
+    if (!parts || parts->size() > 2) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("invalid value for parameter \"search_path\": \"", text, "\""),
+        ERR_DETAIL("List syntax is invalid."));
     }
+    path.entries.push_back(EntryOf(*parts));
+    if (pos == text.size()) {
+      return path;
+    }
+    ++pos;
   }
-  path.entries.push_back(EntryOf(text.substr(start), text));
-  return path;
 }
 
 std::string ToString(const SearchPath& path) {

@@ -24,6 +24,18 @@ CREATE UNIQUE INDEX films_id_idx ON films (id);
 statement ok
 CREATE INDEX s_idx ON films (revenue);
 
+# DOCS_TEST: example_008
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE INDEX ON films (title);
+
+# DOCS_TEST_END
+
+statement ok
+DROP INDEX films_title_idx;
+
 # DOCS_TEST: example_003
 
 # DOCS_TEST_BODY

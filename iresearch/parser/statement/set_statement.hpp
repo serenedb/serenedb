@@ -27,6 +27,7 @@
 #include "iresearch/common/enums/set_scope.hpp"
 #include "iresearch/common/enums/set_type.hpp"
 #include "iresearch/common/identifier.hpp"
+#include "iresearch/parser/parsed_data/transaction_info.hpp"
 #include "iresearch/parser/parsed_expression.hpp"
 #include "iresearch/parser/sql_statement.hpp"
 
@@ -64,6 +65,20 @@ class SetVariableStatement final : public SetStatement {
   std::string ToString() const final;
 
   std::unique_ptr<ParsedExpression> value;
+};
+
+class SetTransactionStatement final : public SetStatement {
+ public:
+  SetTransactionStatement(const TransactionInfo& modes, SetScope scope)
+    : SetStatement{{}, scope, SetType::TRANSACTION}, modes{modes} {}
+  SetTransactionStatement(const SetTransactionStatement&) = default;
+
+  std::unique_ptr<SQLStatement> Copy() const final {
+    return std::make_unique<SetTransactionStatement>(*this);
+  }
+  std::string ToString() const final;
+
+  TransactionInfo modes;
 };
 
 class ResetVariableStatement final : public SetStatement {

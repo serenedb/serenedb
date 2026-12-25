@@ -67,6 +67,13 @@ std::string SetVariableStatement::ToString() const {
     ";");
 }
 
+std::string SetTransactionStatement::ToString() const {
+  return absl::StrCat(scope == SetScope::LOCAL
+                        ? "SET TRANSACTION"
+                        : "SET SESSION CHARACTERISTICS AS TRANSACTION",
+                      modes.ModesToString(), ";");
+}
+
 std::string ResetVariableStatement::ToString() const {
   return absl::StrCat("RESET ", PrefixOf(scope),
                       name.empty() ? "ALL" : SQLIdentifier::ToString(name),

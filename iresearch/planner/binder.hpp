@@ -286,6 +286,7 @@ struct UnfoldedQuery {
   const sdb::catalog::Object* function = nullptr;
   optional_ptr<BodyScope> scope;
   std::unique_ptr<QueryNode> node;
+  std::unique_ptr<SubqueryRef> values;
 };
 
 struct ViewOutput {
@@ -712,6 +713,7 @@ class Binder : public std::enable_shared_from_this<Binder> {
   BoundStatement Bind(CallStatement& stmt);
   BoundStatement Bind(SetStatement& stmt);
   BoundStatement Bind(SetVariableStatement& stmt);
+  BoundStatement Bind(SetTransactionStatement& statement);
   BoundStatement Bind(ResetVariableStatement& stmt);
   BoundStatement Bind(LogicalPlanStatement& stmt);
   BoundStatement Bind(CreateStatement& stmt);

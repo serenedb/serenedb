@@ -44,6 +44,19 @@ enum class PasswordEncryption : uint8_t {
   ScramSha256,
 };
 
+enum class MessageLevel : uint8_t {
+  Debug5,
+  Debug4,
+  Debug3,
+  Debug2,
+  Debug1,
+  Log,
+  Info,
+  Notice,
+  Warning,
+  Error,
+};
+
 enum class Rendering : uint8_t {
   Postgres,
   Duckdb,

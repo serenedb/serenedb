@@ -50,6 +50,7 @@ enum class TransactionIsolationLevel : uint8_t {
 
 struct TransactionInfo {
   std::string ToString() const;
+  std::string ModesToString() const;
 
   TransactionType type = TransactionType::INVALID;
   TransactionModifierType modifier =

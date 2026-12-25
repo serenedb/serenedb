@@ -5,10 +5,17 @@ show-column-names false
 statement ok
 CREATE TABLE integers(i integer, j integer, k BOOLEAN)
 
+onlyif duckdb
 statement error
 CREATE INDEX ON integers(i)
 ----
 <REGEX>:.*provide an index name.*
+
+
+# The index gets a name, as in PostgreSQL.
+skipif duckdb
+statement ok
+CREATE INDEX ON integers(i)
 
 
 statement error

@@ -43,6 +43,7 @@ enum class RoleUse : uint8_t {
 };
 
 [[noreturn]] void ThrowRoleDropped(Oid role);
+[[noreturn]] void ThrowMemberOf(std::string_view role, std::string_view member);
 
 void CheckAdminOf(const Change& change, const Object& role, RoleUse use);
 void CheckNotReserved(const Object& role, std::string_view detail);

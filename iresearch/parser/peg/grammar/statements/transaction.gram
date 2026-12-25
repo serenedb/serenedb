@@ -1,11 +1,14 @@
 TransactionStatement <- BeginTransaction / RollbackTransaction / CommitTransaction
 
-BeginTransaction <- StartOrBegin Transaction? IsolationLevelClause? ReadOrWrite? DeferrableClause?
+BeginTransaction <- StartOrBegin Transaction? TransactionModes?
 RollbackTransaction <- AbortOrRollback Transaction? ChainClause?
 CommitTransaction <- CommitOrEnd Transaction? ChainClause?
 
 StartOrBegin <- 'START' / 'BEGIN'
 Transaction <- 'WORK' / 'TRANSACTION'
+TransactionModes <- TransactionMode NextTransactionMode*
+NextTransactionMode <- ','? TransactionMode
+TransactionMode <- IsolationLevelClause / ReadOrWrite / DeferrableClause
 ReadOrWrite <- 'READ' ReadOnlyOrReadWrite
 ReadOnlyOrReadWrite <- ReadOnly / ReadWrite
 ReadOnly <- 'ONLY'

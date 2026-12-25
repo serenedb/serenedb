@@ -980,12 +980,9 @@ void TransactionIsolationSetting::SetLocal(ClientContext& context,
                                            const Value& input, SetScope) {
   const auto level =
     EnumFromString<TransactionIsolationLevel>(StringValue::Get(input));
-  if (!context.Session().InTransactionBlock()) {
-    context.WarnUser("SET TRANSACTION can only be used in transaction blocks",
-                     ERRCODE_NO_ACTIVE_SQL_TRANSACTION);
-    return;
+  if (context.Session().InTransactionBlock()) {
+    context.SetIsolation(ClientContext::SupportedIsolation(level));
   }
-  context.SetIsolation(ClientContext::SupportedIsolation(level));
 }
 
 void TransactionIsolationSetting::ResetLocal(ClientContext&, SetScope) {

@@ -37,6 +37,7 @@
 #include "catalog/statement/alter.h"
 #include "catalog/statement/describe.h"
 #include "catalog/statement/index.h"
+#include "catalog/statement/table.h"
 #include "catalog/transaction.h"
 #include "connector/file_manifest.h"
 #include "connector/index_form.h"
@@ -175,6 +176,21 @@ class IndexBuilder final {
     }
   }
 
+  std::string AutomaticName(const CreateIndexInfo& info) const {
+    std::vector<std::string> names;
+    names.reserve(info.keys.size() + info.included.size());
+    for (const auto* keys : {&info.keys, &info.included}) {
+      for (const auto& key : *keys) {
+        names.push_back(sdb::catalog::FirstFree(
+          NameOf(*key.expression), [&](std::string_view name) {
+            return absl::c_linear_search(names, name);
+          }));
+      }
+    }
+    return absl::StrCat(_relation.header.name, "_", absl::StrJoin(names, "_"),
+                        "_idx");
+  }
+
   void AddKey(const ParsedIndexKey& parsed) {
     auto element = Take(*parsed.expression);
     if (parsed.options && IsIncluded(parsed)) {
@@ -304,6 +320,19 @@ class IndexBuilder final {
     }
     _definition.used.append_range(stored.used);
     return stored;
+  }
+
+  std::string NameOf(const ParsedExpression& key) const {
+    const auto* column = AsColumn(key);
+    if (column && !column->IsQualified()) {
+      const auto match =
+        _by_name.Find(column->GetColumnName(), column->CaseOfPart(0));
+      if (match) {
+        return std::string{_columns[match.position].name};
+      }
+    }
+    auto name = key.GetColumnName();
+    return name == BaseExpression::ANONYMOUS_COLUMN_NAME ? "expr" : name;
   }
 
   IndexableColumn* Find(Oid oid, std::string_view name) {
@@ -463,6 +492,10 @@ NewObject MakeIndex(Binder& binder, const CreateIndexInfo& info,
                   without_tablespace);
   definition->unique = info.unique;
   IndexBuilder builder{binder, relation, index, *definition, plain};
+  if (index.header.name.empty()) {
+    index.header.name = sdb::catalog::FreeRelationName(
+      change, relation.header.parent, builder.AutomaticName(info));
+  }
   for (const auto& key : info.keys) {
     builder.AddKey(key);
   }
@@ -649,6 +682,13 @@ BoundStatement BindCreateIndex(Binder& binder, CreateIndexInfo& info) {
                     ERR_MSG("cannot create index on relation \"",
                             relation.header.name, "\""),
                     ERR_DETAIL(sdb::catalog::NotSupportedFor(kind)));
+  }
+  if (info.name.empty() &&
+      info.on_conflict != OnCreateConflict::ERROR_ON_CONFLICT) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_SYNTAX_ERROR),
+      ERR_MSG("CREATE INDEX with IF NOT EXISTS or OR REPLACE needs the name of "
+              "the index"));
   }
   const auto& view = binder.View();
   Check(view, binder.CheckAs(), view.Get(relation.header.parent),

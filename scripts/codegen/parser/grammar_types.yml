@@ -139,7 +139,7 @@ SetStatement:
     - SetSchema
     - SetTimeZone
     - StandardAssignment
-    - SetTransactionIsolation
+    - SetTransaction
     - SetSessionCharacteristics
     - SetRole
     - SetSessionAuthorization
@@ -1627,9 +1627,6 @@ Bool:
     - PrecedingOrFollowing
     - JobConcurrent
     - JobSuspended
-    - Deferrable
-    - NotDeferrable
-    - DeferrableClause
     - IfExists
     - IncludeOrExcludeNulls
     - AnalyzeVerbose
@@ -1679,21 +1676,27 @@ LogicalTypeList:
     - FuncArgSignature
     - TypeList
 
-TransactionModifierType:
-  type: "TransactionModifierType"
+TransactionInfo:
+  type: "TransactionInfo"
   by_value: false
   rules:
-    - ReadOnly
-    - ReadWrite
+    - TransactionModes
+    - NextTransactionMode
+    - TransactionMode
+    - IsolationLevelClause
     - ReadOrWrite
     - ReadOnlyOrReadWrite
+    - ReadOnly
+    - ReadWrite
+    - DeferrableClause
+    - Deferrable
+    - NotDeferrable
 
 TransactionIsolationLevel:
   type: "TransactionIsolationLevel"
   by_value: false
   rules:
     - IsolationLevel
-    - IsolationLevelClause
     - ReadCommitted
     - ReadUncommitted
     - RepeatableRead

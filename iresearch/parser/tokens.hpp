@@ -41,6 +41,7 @@ class ReindexStatement;
 class ResetVariableStatement;
 class SelectStatement;
 class SetStatement;
+class SetTransactionStatement;
 class SetVariableStatement;
 class TransactionStatement;
 class TruncateStatement;

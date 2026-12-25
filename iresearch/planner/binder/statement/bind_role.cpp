@@ -196,6 +196,13 @@ BoundStatement BindCreateRole(Binder& binder, CreateRoleInfo& info) {
   if (auto skipped = SkipExisting(binder, kCommand, info, 0)) {
     return *std::move(skipped);
   }
+  for (const auto* roles : {&info.in_roles, &info.members, &info.admins}) {
+    for (const auto& role : *roles) {
+      if (role.name == info.name.name) {
+        sdb::catalog::ThrowMemberOf(role.name, role.name);
+      }
+    }
+  }
   for (const auto& spec : info.in_roles) {
     CheckAdminOf(checked, *FindRole(binder, spec), RoleUse::Grant);
   }

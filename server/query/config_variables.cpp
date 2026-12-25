@@ -320,6 +320,14 @@ void OneOfEnum(duckdb::ClientContext&, duckdb::SetScope, duckdb::Value& value) {
   RequireOneOf(std::string_view{Name}, magic_enum::enum_names<E>(), value);
 }
 
+void ClientMinMessages(duckdb::ClientContext& context, duckdb::SetScope scope,
+                       duckdb::Value& value) {
+  if (absl::EqualsIgnoreCase(value.ToString(), "debug")) {
+    value = duckdb::Value{"debug2"};
+  }
+  OneOfEnum<MessageLevel, "client_min_messages">(context, scope, value);
+}
+
 template<irs::utils::detail::FixedString Name>
 void NoOverwrite(duckdb::ClientContext& ctx, duckdb::SetScope,
                  duckdb::Value& value) {
@@ -1664,7 +1672,10 @@ constexpr NamedVariable kSettings[] = {
       LogicalTypeId::VARCHAR,
       "Sets the message levels that are sent to the client.",
       [] { return duckdb::Value{"notice"}; },
-      NoOverwrite<"client_min_messages">,
+      ClientMinMessages,
+      nullptr,
+      duckdb::SetScope::AUTOMATIC,
+      duckdb::SettingNumber<MessageLevel>,
     },
   },
   {

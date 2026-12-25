@@ -27,8 +27,7 @@ DatabaseManager::DatabaseManager(DatabaseInstance &db)
 	system = std::make_shared<AttachedDatabase>(db);
 }
 
-DatabaseManager::~DatabaseManager() {
-}
+DatabaseManager::~DatabaseManager() = default;
 
 idx_t DatabaseManager::NextSystemOid(idx_t count) {
 	auto oid = next_system_oid.fetch_add(count, std::memory_order_relaxed);

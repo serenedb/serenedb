@@ -1,4 +1,3 @@
-#include "iresearch/common/limits.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
 #include "iresearch/function/cast/cast_function_set.hpp"
 #include "iresearch/main/config.hpp"

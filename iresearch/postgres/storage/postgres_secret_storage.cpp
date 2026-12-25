@@ -108,8 +108,7 @@ PostgresSecretStorage::PostgresSecretStorage(const std::string &storage_name, st
 	persistent = true;
 }
 
-PostgresSecretStorage::~PostgresSecretStorage() {
-}
+PostgresSecretStorage::~PostgresSecretStorage() = default;
 
 optional_ptr<PostgresCatalog> PostgresSecretStorage::GetPostgresCatalog(ClientContext &context) {
 	auto &db_manager = DatabaseManager::Get(context);

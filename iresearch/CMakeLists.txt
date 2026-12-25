@@ -141,8 +141,12 @@ add_library(duckdb_static STATIC ${ALL_OBJECT_FILES})
 target_link_libraries(duckdb_static PUBLIC duckdb_deps)
 unset(ALL_OBJECT_FILES)
 
+add_subdirectory(core_functions)
 add_subdirectory(icu)
-target_link_libraries(duckdb_static PUBLIC icu_extension)
+target_link_libraries(
+    duckdb_static
+    PUBLIC core_functions_extension icu_extension
+)
 
 if(IRESEARCH_BENCH)
     add_library(
@@ -165,8 +169,7 @@ if(IRESEARCH_BENCH)
     return()
 endif()
 
-set(extensions core_functions parquet)
-add_subdirectory(core_functions)
+set(extensions parquet)
 add_subdirectory(parquet)
 if(SDB_TPC_EXTENSIONS)
     list(APPEND extensions tpch tpcds)
@@ -181,7 +184,6 @@ list(
     iceberg
     postgres_scanner
     autocomplete
-    icu
     inet
     spatial
     markdown

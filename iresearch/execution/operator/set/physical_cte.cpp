@@ -166,8 +166,7 @@ PhysicalCTE::PhysicalCTE(PhysicalPlan &physical_plan, Identifier ctename, TableI
 	children.push_back(bottom);
 }
 
-PhysicalCTE::~PhysicalCTE() {
-}
+PhysicalCTE::~PhysicalCTE() = default;
 
 //===--------------------------------------------------------------------===//
 // Sink

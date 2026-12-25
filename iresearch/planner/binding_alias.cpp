@@ -96,8 +96,4 @@ bool BindingAlias::MatchesQualification(const Identifier &other_catalog,
 	       std::ranges::equal(other_schema_path, schema_path.last(other_schema_path.size()));
 }
 
-bool BindingAlias::operator==(const BindingAlias &other) const {
-	return catalog == other.catalog && qualified_name == other.qualified_name;
-}
-
 } // namespace duckdb

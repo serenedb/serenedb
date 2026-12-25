@@ -9,9 +9,7 @@ CheckpointStatement::CheckpointStatement(bool force, Identifier database_p)
     : SQLStatement(StatementType::CHECKPOINT_STATEMENT), force(force), database(std::move(database_p)) {
 }
 
-CheckpointStatement::CheckpointStatement(const CheckpointStatement &other)
-    : SQLStatement(other), force(other.force), database(other.database) {
-}
+CheckpointStatement::CheckpointStatement(const CheckpointStatement &other) = default;
 
 std::unique_ptr<SQLStatement> CheckpointStatement::Copy() const {
 	return std::unique_ptr<CheckpointStatement>(new CheckpointStatement(*this));

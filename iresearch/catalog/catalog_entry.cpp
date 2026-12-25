@@ -39,8 +39,7 @@ CatalogEntry::CatalogEntry(CatalogType type, Catalog &catalog, Identifier name_p
     : CatalogEntry(type, std::move(name_p), AssignOid(catalog, oid)) {
 }
 
-CatalogEntry::~CatalogEntry() {
-}
+CatalogEntry::~CatalogEntry() = default;
 
 void CatalogEntry::SetAsRoot(optional_ptr<CatalogTransaction> transaction, optional_ptr<CatalogEntry> previous) {
 }
@@ -196,8 +195,7 @@ InCatalogEntry::InCatalogEntry(CatalogType type, Catalog &catalog, Identifier na
     : CatalogEntry(type, catalog, std::move(name), oid), catalog(catalog) {
 }
 
-InCatalogEntry::~InCatalogEntry() {
-}
+InCatalogEntry::~InCatalogEntry() = default;
 
 void InCatalogEntry::Verify(Catalog &catalog_p) {
 	D_ASSERT(&catalog_p == &catalog);

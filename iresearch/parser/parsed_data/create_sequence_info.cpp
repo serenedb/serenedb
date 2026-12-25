@@ -8,7 +8,7 @@ namespace duckdb {
 
 CreateSequenceInfo::CreateSequenceInfo()
     : CreateInfo(CatalogType::SEQUENCE_ENTRY, Identifier::InvalidSchema()), usage_count(0), increment(1), min_value(1),
-      max_value(NumericLimits<int64_t>::Maximum()), start_value(1), cycle(false), cache(1) {
+      max_value(std::numeric_limits<int64_t>::max()), start_value(1), cycle(false), cache(1) {
 }
 
 std::unique_ptr<CreateInfo> CreateSequenceInfo::Copy() const {

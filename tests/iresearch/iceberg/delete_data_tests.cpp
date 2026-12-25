@@ -18,13 +18,13 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/base/internal/endian.h>
 #include <absl/strings/escaping.h>
 #include <absl/strings/str_cat.h>
 #include <zlib.h>
 
 #include <atomic>
 #include <cstdint>
-#include <iresearch/common/bswap.hpp>
 #include <iresearch/iceberg/core/deletes/iceberg_delete_data.hpp>
 #include <iresearch/iceberg/core/deletes/iceberg_deletion_vector.hpp>
 #include <memory>
@@ -154,8 +154,7 @@ std::string WrittenVector(const std::set<uint64_t>& rows) {
 
 std::string BigEndian(uint32_t value) {
   std::string bytes(sizeof(value), '\0');
-  duckdb::Store<uint32_t>(duckdb::BSwap(value),
-                          reinterpret_cast<duckdb::data_t*>(bytes.data()));
+  absl::big_endian::Store32(bytes.data(), value);
   return bytes;
 }
 

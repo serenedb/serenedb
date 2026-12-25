@@ -28,10 +28,6 @@ class Deserializer; // Forward declare
 typedef uint16_t field_id_t;
 const field_id_t MESSAGE_TERMINATOR_FIELD_ID = 0xFFFF;
 
-// Backport to c++11
-template <class...>
-using void_t = void;
-
 // NOLINTBEGIN: match STL case
 // Check for anything implementing a `void Serialize(Serializer &Serializer)` method
 template <typename T, typename = T>

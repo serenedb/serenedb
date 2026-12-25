@@ -12,8 +12,7 @@ LogicalConnect::LogicalConnect(std::unique_ptr<ParseInfo> info_p)
       info(irs::utils::downCast<ConnectInfo>(std::move(info_p))) {
 }
 
-LogicalConnect::~LogicalConnect() {
-}
+LogicalConnect::~LogicalConnect() = default;
 
 idx_t LogicalConnect::EstimateCardinality(ClientContext &context) {
 	return 1;

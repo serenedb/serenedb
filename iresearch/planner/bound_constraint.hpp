@@ -17,8 +17,7 @@ namespace duckdb {
 class BoundConstraint {
 public:
 	explicit BoundConstraint(ConstraintType type) : type(type) {};
-	virtual ~BoundConstraint() {
-	}
+	virtual ~BoundConstraint() = default;
 
 	ConstraintType type;
 

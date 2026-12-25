@@ -1,0 +1,149 @@
+# Where an outer join finds no row, everything that is read from the missing row is NULL
+
+statement ok
+CREATE TABLE missing_row_a (id INT)
+
+statement ok
+CREATE TABLE missing_row_p (id INT PRIMARY KEY, v INT, g INT GENERATED ALWAYS AS (coalesce(v, 0) + 1) VIRTUAL, h INT GENERATED ALWAYS AS (id * 10) VIRTUAL)
+
+statement ok
+CREATE TABLE missing_row_q (id INT, v INT)
+
+statement ok
+CREATE TABLE missing_row_u (id INT, j TEXT)
+
+statement ok
+INSERT INTO missing_row_a VALUES (1), (2)
+
+statement ok
+INSERT INTO missing_row_p (id, v) VALUES (2, NULL), (5, 50)
+
+statement ok
+INSERT INTO missing_row_q VALUES (2, NULL), (NULL, NULL)
+
+statement ok
+INSERT INTO missing_row_u VALUES (1, 'x'), (2, 'x')
+
+query
+SELECT a.id, q, q IS DISTINCT FROM NULL AS found, to_json(q) AS json, coalesce(to_json(q)::TEXT, 'none') AS json_or_none, num_nonnulls(q) AS n
+FROM missing_row_a a LEFT JOIN missing_row_q q ON a.id = q.id ORDER BY a.id
+----
+id	q	found	json	json_or_none	n
+1	NULL	f	NULL	none	0
+2	(2,)	t	{"id":2,"v":null}	{"id":2,"v":null}	1
+
+query
+SELECT count(*) AS all_rows, count(q) AS by_name, count(q.*) AS by_star, count(DISTINCT q) AS different, array_agg(q ORDER BY a.id, q.id) AS rows
+FROM missing_row_a a FULL JOIN missing_row_q q ON a.id = q.id
+----
+all_rows	by_name	by_star	different	rows
+3	2	2	2	{NULL,"(2,)","(,)"}
+
+query
+SELECT count(s) AS by_name, count(s.*) AS by_star FROM missing_row_a a LEFT JOIN (SELECT NULL::INT AS x) s ON true
+----
+by_name	by_star
+2	2
+
+query
+SELECT count(s) AS by_name, count(s.*) AS by_star FROM missing_row_a a FULL JOIN (SELECT id, v FROM missing_row_q) s ON a.id = s.id
+----
+by_name	by_star
+2	2
+
+query
+SELECT count(s.*) AS s_rows FROM missing_row_a a FULL JOIN (VALUES (NULL::INT), (7)) s(x) ON a.id = s.x
+----
+s_rows
+2
+
+query
+WITH s AS MATERIALIZED (SELECT v FROM missing_row_q) SELECT count(s.*) AS s_rows, count(r.*) AS r_rows FROM s FULL JOIN s r ON s.v = r.v
+----
+s_rows	r_rows
+2	2
+
+query
+SELECT a.id, (SELECT to_json(q)) AS in_a_subquery, l.j AS in_a_lateral_join
+FROM missing_row_a a LEFT JOIN missing_row_q q ON a.id = q.id, LATERAL (SELECT to_json(q) AS j) l ORDER BY a.id
+----
+id	in_a_subquery	in_a_lateral_join
+1	NULL	NULL
+2	{"id":2,"v":null}	{"id":2,"v":null}
+
+query
+SELECT a.id, count(s.*) AS s_rows
+FROM missing_row_a a LEFT JOIN LATERAL (SELECT NULL::INT AS n FROM missing_row_p p WHERE p.id = a.id) s ON true
+GROUP BY a.id ORDER BY a.id
+----
+id	s_rows
+1	0
+2	1
+
+query
+SELECT a.id, r, count(r.*) OVER () AS r_rows
+FROM missing_row_a a LEFT JOIN (missing_row_q q LEFT JOIN (SELECT NULL::INT AS n, 2 AS k) r ON q.id = r.k) ON a.id = q.id ORDER BY a.id
+----
+id	r	r_rows
+1	NULL	1
+2	(,2)	1
+
+query
+SELECT q, count(*) AS n FROM missing_row_a a LEFT JOIN missing_row_q q ON a.id = q.id GROUP BY q ORDER BY q IS DISTINCT FROM NULL
+----
+q	n
+NULL	1
+(2,)	1
+
+query
+SELECT p.id, to_json(p) IS NULL AS missing, count(p) OVER () AS by_name, count(p.*) OVER () AS by_star
+FROM missing_row_a a FULL JOIN (SELECT id, v FROM missing_row_p) p ON a.id = p.id
+GROUP BY p.id, p.v, p ORDER BY p.id NULLS LAST
+----
+id	missing	by_name	by_star
+2	f	2	2
+5	f	2	2
+NULL	t	2	2
+
+query
+SELECT a.id FROM missing_row_a a LEFT JOIN missing_row_q q ON a.id = q.id WHERE q IS DISTINCT FROM NULL
+----
+id
+2
+
+query
+SELECT a.id, p.id AS p_id, p.g, p.h, (p).g AS g_of_row, p.xmin IS NULL AS no_xmin, p.ctid IS NULL AS no_ctid, p.tableoid IS NULL AS no_tableoid
+FROM missing_row_a a LEFT JOIN missing_row_p p ON a.id = p.id ORDER BY a.id
+----
+id	p_id	g	h	g_of_row	no_xmin	no_ctid	no_tableoid
+1	NULL	NULL	NULL	NULL	t	t	t
+2	2	1	20	1	f	f	f
+
+query
+SELECT a.id FROM missing_row_a a LEFT JOIN missing_row_p p ON a.id = p.id WHERE p.g IS NULL
+----
+id
+1
+
+query
+SELECT count(p.g) AS g, count(p.xmin) AS xmins, sum(p.g) AS total FROM missing_row_a a FULL JOIN missing_row_p p ON a.id = p.id
+----
+g	xmins	total
+2	2	52
+
+query
+SELECT p.g, count(*) AS n FROM missing_row_a a LEFT JOIN missing_row_p p ON a.id = p.id GROUP BY p.g ORDER BY p.g NULLS LAST
+----
+g	n
+1	1
+NULL	1
+
+statement ok
+UPDATE missing_row_u u SET j = to_json(q)::TEXT FROM missing_row_a a LEFT JOIN missing_row_q q ON a.id = q.id WHERE u.id = a.id
+
+query
+SELECT id, j FROM missing_row_u ORDER BY id
+----
+id	j
+1	NULL
+2	{"id":2,"v":null}

@@ -197,6 +197,8 @@ The name of a table or of a subquery stands for its whole row, as in `to_json(or
 
 <SqlLogicTest id="reference/sql/functions/json/rows" />
 
+Where an outer join finds no row of `orders`, `to_json(orders)` is `NULL`.
+
 PostgreSQL also accepts `to_json(orders.*)`, which fails in SereneDB with `STAR expression is only allowed as the root element of an expression`.
 
 ### Build a JSON object with json_object {#json-object}

@@ -57,7 +57,7 @@ def build(tmp_path, stubs, vendor="Amazon EC2", **env):
     full = {k: v for k, v in os.environ.items() if k not in ("SDB_STORE_S3", "SDB_DOCKER_OWNER", "GITHUB_OUTPUT")}
     full.update(PATH=f"{bin_dir}:{os.environ['PATH']}", DOCKER_LOG=str(log), WORKSPACE=str(workspace),
                 CCACHE_HOST_DIR=str(tmp_path / "data" / ".ccache"), CCACHE_HOST_CONF=str(tmp_path / "ccache.conf"),
-                CCACHE_HOST_VENDOR=str(tmp_path / "sys_vendor"),
+                CCACHE_HOST_VENDOR=str(tmp_path / "sys_vendor"), CI_HOST_SLICE=str(tmp_path / "ci.slice"),
                 CARGO_HOME_CACHE=str(tmp_path / "cargo-home"), CARGO_TARGET_CACHE=str(tmp_path / "cargo-target"),
                 SDB_BUNDLE_CACHE=str(tmp_path / "bundles"), SDB_MACHINE_LOCKS=str(tmp_path / "locks"), **env)
     res = subprocess.run(["bash", str(SCRIPTS / "build_bundle.sh"), "dev", "--suite", "sdb"], env=full,
@@ -85,12 +85,19 @@ def test_a_build_on_our_own_machine_never_asks_s3(tmp_path):
     assert "CCACHE_REMOTE_STORAGE=http://192.0.2.2:8641 read-only" in compile["args"]
 
 
+def test_a_build_on_a_machine_people_work_on_takes_the_cpu_they_leave(tmp_path):
+    (tmp_path / "ci.slice").touch()
+    [compile] = build(tmp_path, {"docker": DOCKER_STUB, "python3": CI_STUB}, vendor="Supermicro")
+    assert compile["args"][compile["args"].index("--cgroup-parent") + 1] == "ci.slice"
+
+
 def test_a_build_on_an_aws_vm_compiles_beside_a_signer_of_its_own_and_removes_it(tmp_path):
     signer, compile, removed = build(tmp_path, {"docker": DOCKER_STUB, "python3": CI_STUB},
                                      SDB_STORE_S3="s3://some-bucket?region=eu-central-1", SDB_DOCKER_OWNER="ci-box-1")
     assert signer["args"][:5] == ["run", "-d", "--rm", "--label", "serenedb.owner=ci-box-1"]
     assert signer["args"][signer["args"].index("--host") + 1] == "some-bucket.s3.eu-central-1.amazonaws.com"
     assert compile["args"][compile["args"].index("--network") + 1] == "container:signer-id"
+    assert "--cgroup-parent" not in compile["args"]
     assert "CCACHE_REMOTE_STORAGE=http://127.0.0.1:8641/ccache @operation-timeout=60000" in compile["args"]
     assert removed["args"] == ["rm", "-f", "signer-id"]
 

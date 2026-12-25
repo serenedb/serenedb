@@ -3,6 +3,7 @@
 CCACHE_PORT=8641
 CCACHE_CONF=/usr/local/etc/ccache.conf
 CCACHE_CACHE=/mnt/data/.ccache
+CI_SLICE=/etc/systemd/system/ci.slice
 
 on_aws() {
 	[[ "$(cat "${CCACHE_HOST_VENDOR:-/sys/class/dmi/id/sys_vendor}" 2>/dev/null)" == "Amazon EC2" ]]
@@ -37,4 +38,11 @@ ccache_container() {
 		remotes+=("$CCACHE_S3_REMOTE")
 	fi
 	CCACHE_ARGS+=(-e "CCACHE_REMOTE_STORAGE=${remotes[*]}")
+}
+
+ci_slice() {
+	SLICE_ARGS=()
+	if [[ -f "${CI_HOST_SLICE:-$CI_SLICE}" ]]; then
+		SLICE_ARGS=(--cgroup-parent "${CI_SLICE##*/}")
+	fi
 }

@@ -37,6 +37,7 @@
 #include <iresearch/main/database.hpp>
 #include <iresearch/main/secret/secret_manager.hpp>
 #include <iresearch/main/settings.hpp>
+#include <iresearch/utils/read_file.hpp>
 
 namespace irs::httpfs {
 namespace {
@@ -443,7 +444,7 @@ std::unique_ptr<duckdb::BaseSecret> CreateHfFromConfig(
 }
 
 std::optional<std::string> FirstLine(const std::string& path) {
-  auto content = cloud::ReadFile(path);
+  auto content = ReadFile(path);
   if (!content) {
     return std::nullopt;
   }

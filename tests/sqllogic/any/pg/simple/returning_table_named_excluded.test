@@ -1,0 +1,43 @@
+statement ok
+CREATE TABLE rtne_t (k INT PRIMARY KEY, v INT);
+
+
+statement ok
+INSERT INTO rtne_t VALUES (1, 1), (2, 2);
+
+
+query
+UPDATE rtne_t AS excluded SET v = v + 10 WHERE k = 1 RETURNING excluded.v;
+----
+v
+11
+
+
+query
+DELETE FROM rtne_t AS excluded WHERE k = 1 RETURNING excluded.k;
+----
+k
+1
+
+
+statement ok
+CREATE TABLE excluded (v INT);
+
+
+query
+INSERT INTO excluded VALUES (7) RETURNING excluded.v;
+----
+v
+7
+
+
+statement error (Referenced table "excluded" not found|invalid reference to FROM-clause entry for table "excluded")
+INSERT INTO rtne_t VALUES (2, 5) ON CONFLICT (k) DO UPDATE SET v = excluded.v RETURNING excluded.v;
+
+
+statement ok
+DROP TABLE excluded;
+
+
+statement ok
+DROP TABLE rtne_t;

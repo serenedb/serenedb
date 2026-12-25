@@ -43,7 +43,7 @@ struct RelationChecks {
 //! A Binding represents a binding to a table, table-producing function or subquery with a specified table index.
 struct Binding {
 	Binding(BindingType binding_type, BindingAlias alias, std::vector<LogicalType> types, std::vector<Identifier> names,
-	        TableIndex index, bool case_sensitive = false);
+	        TableIndex index, bool case_sensitive = true);
 	virtual ~Binding() = default;
 
 public:
@@ -93,6 +93,7 @@ public:
 
 protected:
 	void Initialize();
+	optional_ptr<const std::pair<const Identifier, column_t>> FindColumn(const Identifier &column_name) const;
 	//! Set the alias of the column reference to the name under which the column is registered in this binding
 	void SetBoundColumnAlias(ColumnRefExpression &colref);
 
@@ -110,6 +111,7 @@ protected:
 	std::vector<Identifier> display_names;
 	//! Name -> index for the names
 	identifier_map_t<column_t> name_map;
+	identifier_map_t<column_t> exact_name_map {0, IdentifierHashFunction(true), IdentifierEquality(true)};
 	//! Whether rows of this binding can be NULL-extended by an outer join
 	bool null_extended = false;
 
@@ -123,7 +125,7 @@ public:
 
 public:
 	EntryBinding(BindingAlias alias, std::vector<LogicalType> types, std::vector<Identifier> names, TableIndex index,
-	             StandardEntry &entry);
+	             StandardEntry &entry, bool case_sensitive = true);
 	StandardEntry &entry;
 
 public:
@@ -139,7 +141,8 @@ public:
 public:
 	TableBinding(BindingAlias alias, std::vector<LogicalType> types, std::vector<Identifier> names,
 	             std::vector<ColumnIndex> &bound_column_ids, optional_ptr<StandardEntry> entry, TableIndex index,
-	             virtual_column_map_t virtual_columns, std::vector<column_t> row_id_columns = {});
+	             virtual_column_map_t virtual_columns, std::vector<column_t> row_id_columns = {},
+	             bool case_sensitive = true);
 
 	//! A reference to the set of bound column ids
 	std::vector<ColumnIndex> &bound_column_ids;
@@ -219,8 +222,9 @@ public:
 	static constexpr const BindingType TYPE = BindingType::CTE;
 
 public:
-	CTEBinding(BindingAlias alias, std::vector<LogicalType> types, std::vector<Identifier> names, TableIndex index, CTEType type);
-	CTEBinding(BindingAlias alias, std::shared_ptr<CTEBindState> bind_state, TableIndex index);
+	CTEBinding(BindingAlias alias, std::vector<LogicalType> types, std::vector<Identifier> names, TableIndex index, CTEType type,
+	           bool case_sensitive = true);
+	CTEBinding(BindingAlias alias, std::shared_ptr<CTEBindState> bind_state, TableIndex index, bool case_sensitive = true);
 
 public:
 	bool CanBeReferenced() const;

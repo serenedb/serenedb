@@ -32,6 +32,11 @@ struct DateTruncFast {
 	struct FiniteOperator {
 		template <class INPUT_TYPE, class RESULT_TYPE>
 		static inline RESULT_TYPE Operation(INPUT_TYPE input) {
+			if constexpr (std::is_same_v<INPUT_TYPE, timestamp_t>) {
+				if (DateTrunc::IsFiniteAfterFirstDay(input)) [[likely]] {
+					return OP::template Operation<INPUT_TYPE, RESULT_TYPE>(input);
+				}
+			}
 			if (DUCKDB_UNLIKELY(!Value::IsFinite(input))) {
 				return Cast::template Operation<INPUT_TYPE, RESULT_TYPE>(input);
 			}

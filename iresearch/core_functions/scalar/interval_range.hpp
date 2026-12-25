@@ -31,13 +31,14 @@ uint64_t CountRangeSteps(T value, const T end, const interval_t step, Expression
 template <typename T, typename Add>
 uint64_t IntervalRangeLength(T start, T end, interval_t step, bool inclusive_bound, ExpressionState &state, Add &&add) {
 	constexpr interval_t ZERO {0, 0, 0};
-	if (step == ZERO) {
+	const bool is_positive = step > ZERO;
+	if (!is_positive && !(step < ZERO)) {
 		return 0;
 	}
 	if (!start.IsFinite() || !end.IsFinite()) {
 		throw InvalidInputException("Interval infinite bounds not supported");
 	}
-	if (step > ZERO) {
+	if (is_positive) {
 		return inclusive_bound ? CountRangeSteps<std::less_equal<T>>(start, end, step, state, add)
 		                       : CountRangeSteps<std::less<T>>(start, end, step, state, add);
 	}

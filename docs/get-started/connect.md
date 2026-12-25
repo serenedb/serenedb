@@ -32,6 +32,8 @@ serened ./data --listen 'postgres://127.0.0.1:7890,postgres:///tmp?port=7890'
 psql -h /tmp -p 7890 -U postgres
 ```
 
+On Linux a name that starts with `@` instead of a directory makes an abstract socket, which leaves no file behind: `postgres:///@sdb?port=7890` is what `psql -h @sdb -p 7890` connects to.
+
 The `serenedb` binary has a client of its own, [`serenedb psql`](../reference/cli/serenedb-psql.md), which takes the same connection flags as `psql`.
 
 ## Connection strings

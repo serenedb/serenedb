@@ -1,32 +1,41 @@
-import datetime as dt
+import re
 import sys
 from pathlib import Path
+
+import pytest
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path[:0] = [str(ROOT / "scripts" / "ci")]
 
 import rerun_lost  # noqa: E402
 
-NOW = dt.datetime(2026, 12, 23, 22, 0, tzinfo=dt.timezone.utc)
 LOST = "The self-hosted runner lost communication with the server. Verify the machine is running and has a healthy network connection."
 SHUTDOWN = "The runner has received a shutdown signal. This can happen when the runner service is stopped."
 FAILED_TEST = "Process completed with exit code 1."
+WORKFLOWS = ROOT / ".github" / "workflows"
 
 
-def run(rid, branch="pr-branch", attempt=1, conclusion="failure", status="completed", created="2026-12-23T20:00:00Z"):
-    return {"id": rid, "head_branch": branch, "run_attempt": attempt, "conclusion": conclusion, "status": status,
-            "created_at": created, "html_url": f"https://github.com/o/r/actions/runs/{rid}"}
+def run(rid, workflow="build-manual.yml", branch="pr-branch", attempt=1, conclusion="failure", status="completed",
+        created="2026-12-23T20:00:00Z"):
+    return {"id": rid, "path": f".github/workflows/{workflow}", "head_branch": branch, "run_attempt": attempt,
+            "conclusion": conclusion, "status": status, "created_at": created,
+            "html_url": f"https://github.com/o/r/actions/runs/{rid}"}
 
 
 def job(jid, runner, conclusion="failure"):
     return {"id": jid, "runner_name": runner, "conclusion": conclusion}
 
 
-def api_of(runs, jobs, notes):
+def api_of(states, jobs, notes, branch_runs=()):
     def api(path):
+        if re.fullmatch(r"repos/o/r/actions/runs/\d+", path):
+            got = states[int(path.rsplit("/", 1)[1])]
+            return got.pop(0) if len(got) > 1 else got[0]
         if "/actions/workflows/" in path:
             workflow = path.split("/actions/workflows/")[1].split("/")[0]
-            return {"workflow_runs": runs.get(workflow, []) if "page=1" in path else []}
+            branch = re.search(r"branch=([^&]*)", path).group(1)
+            return {"workflow_runs": [r for r in branch_runs
+                                      if r["path"].endswith(workflow) and r["head_branch"] == branch]}
         if path.split("?")[0].endswith("/jobs"):
             rid = int(path.split("/actions/runs/")[1].split("/")[0])
             return {"jobs": jobs.get(rid, []) if "page=1" in path else []}
@@ -35,53 +44,69 @@ def api_of(runs, jobs, notes):
     return api
 
 
-def plan(runs, jobs, notes):
-    return [a[:2] for a in rerun_lost.plan("o/r", NOW, api_of(runs, jobs, notes))]
+def plan(target, jobs, notes, branch_runs=(), attempt=1):
+    return rerun_lost.plan("o/r", target["id"], attempt, api_of({target["id"]: [target]}, jobs, notes, branch_runs),
+                           sleep=lambda s: None)[1]
 
 
 def test_a_run_that_failed_only_by_losing_aws_vms_reruns_its_failed_jobs():
     jobs = {1: [job(11, "aws-bench-i-0abc"), job(12, "aws-bench-i-0def"), job(13, "aws-bench-i-0123", "success")]}
-    assert plan({"bench-cloud-manual.yml": [run(1)]}, jobs, {11: [LOST], 12: [SHUTDOWN]}) == [("rerun-failed-jobs", 1)]
+    assert plan(run(1, "bench-cloud-manual.yml"), jobs, {11: [LOST], 12: [SHUTDOWN]}) == ("rerun-failed-jobs", 1)
 
 
 def test_a_lost_vm_beside_a_real_failure_reruns_only_the_lost_job():
     jobs = {1: [job(11, "aws-i-0abc"), job(12, "aws-i-0def")]}
-    assert plan({"build-manual.yml": [run(1)]}, jobs, {11: [FAILED_TEST], 12: [LOST]}) == [("rerun-job", 12)]
+    assert plan(run(1), jobs, {11: [FAILED_TEST], 12: [LOST]}) == ("rerun-job", 12)
 
 
 def test_a_real_failure_or_a_lost_runner_off_aws_is_left_alone():
-    jobs = {1: [job(11, "aws-i-0abc")], 2: [job(21, "ranetka-1")]}
-    runs = {"build-manual.yml": [run(1, "a"), run(2, "b")]}
-    assert plan(runs, jobs, {11: [FAILED_TEST], 21: [LOST]}) == []
+    assert plan(run(1), {1: [job(11, "aws-i-0abc")]}, {11: [FAILED_TEST]}) is None
+    assert plan(run(2), {2: [job(21, "ranetka-1")]}, {21: [LOST]}) is None
 
 
 def test_a_run_gets_at_most_five_reruns():
-    jobs = {1: [job(11, "aws-i-0abc")], 2: [job(21, "aws-i-0def")]}
-    runs = {"bench-cloud-manual.yml": [run(1, attempt=5), run(2, attempt=6)]}
-    assert plan(runs, jobs, {11: [LOST], 21: [LOST]}) == [("rerun-failed-jobs", 1)]
+    assert plan(run(1, attempt=5), {1: [job(11, "aws-i-0abc")]}, {11: [LOST]}, attempt=5) == ("rerun-failed-jobs", 1)
+    assert plan(run(2, attempt=6), {2: [job(21, "aws-i-0abc")]}, {21: [LOST]}, attempt=6) is None
 
 
 def test_a_run_of_a_branch_a_newer_run_replaced_is_left_alone_but_benchmark_runs_are_not_replaced():
-    jobs = {1: [job(11, "aws-i-0abc")], 3: [job(31, "aws-bench-i-0abc")]}
-    newer = run(2, conclusion="success", created="2026-12-23T21:00:00Z")
-    runs = {"build-manual.yml": [run(1), newer], "bench-cloud-manual.yml": [run(3, "main"),
-                                                                           run(4, "main", conclusion="success",
-                                                                               created="2026-12-23T21:00:00Z")]}
-    assert plan(runs, jobs, {11: [LOST], 31: [LOST]}) == [("rerun-failed-jobs", 3)]
+    newer = [run(2, conclusion="success", created="2026-12-23T21:00:00Z"),
+             run(4, "bench-cloud-manual.yml", "main", conclusion="success", created="2026-12-23T21:00:00Z")]
+    jobs = {1: [job(11, "aws-i-0abc")], 3: [job(31, "aws-bench-i-0abc")], 5: [job(51, "aws-i-0abc")]}
+    notes = {11: [LOST], 31: [LOST], 51: [LOST]}
+    assert plan(run(1), jobs, notes, newer) is None
+    assert plan(run(3, "bench-cloud-manual.yml", "main"), jobs, notes, newer) == ("rerun-failed-jobs", 3)
+    assert plan(run(5, branch="other"), jobs, notes, newer) == ("rerun-failed-jobs", 5)
 
 
-def test_a_run_that_still_runs_or_succeeded_is_left_alone():
+def test_a_run_that_succeeded_or_of_another_workflow_is_left_alone():
     jobs = {1: [job(11, "aws-i-0abc")], 2: [job(21, "aws-i-0abc")]}
-    runs = {"jobs-schedule.yml": [run(1, "main", status="in_progress", conclusion=None),
-                                  run(2, "other", conclusion="success")]}
-    assert plan(runs, jobs, {11: [LOST], 21: [LOST]}) == []
+    assert plan(run(1, conclusion="success"), jobs, {11: [LOST]}) is None
+    assert plan(run(2, "release.yml"), jobs, {21: [LOST]}) is None
+
+
+def test_the_run_is_judged_once_its_attempt_finished_and_not_after_someone_reran_it():
+    slept = []
+    states = {1: [run(1, status="in_progress", conclusion=None), run(1, status="in_progress", conclusion=None), run(1)],
+              2: [run(2, attempt=2, status="queued", conclusion=None)]}
+    api = api_of(states, {1: [job(11, "aws-i-0abc")], 2: [job(21, "aws-i-0abc")]}, {11: [LOST], 21: [LOST]})
+    assert rerun_lost.plan("o/r", 1, 1, api, sleep=slept.append)[1] == ("rerun-failed-jobs", 1)
+    assert slept == [rerun_lost.POLL] * 2
+    assert rerun_lost.plan("o/r", 2, 1, api, sleep=slept.append)[1] is None
+    assert len(slept) == 2
+
+
+def test_an_attempt_that_never_finishes_fails_the_job():
+    api = api_of({1: [run(1, status="in_progress", conclusion=None)]}, {}, {})
+    with pytest.raises(SystemExit, match="attempt 1 of run 1 did not finish in 10 minutes"):
+        rerun_lost.plan("o/r", 1, 1, api, sleep=lambda s: None)
 
 
 def test_the_command_reruns_what_the_plan_found_and_a_dry_run_only_prints(monkeypatch, capsys):
     calls = []
+    states = {1: [run(1, "bench-cloud-manual.yml", "main")], 2: [run(2)], 3: [run(3, conclusion="success")]}
     jobs = {1: [job(11, "aws-bench-i-0abc")], 2: [job(21, "aws-i-0abc"), job(22, "aws-i-0def")]}
-    runs = {"bench-cloud-manual.yml": [run(1, "main")], "build-manual.yml": [run(2)]}
-    read = api_of(runs, jobs, {11: [LOST], 21: [FAILED_TEST], 22: [LOST]})
+    read = api_of(states, jobs, {11: [LOST], 21: [FAILED_TEST], 22: [LOST]})
 
     def gh(path, method="GET"):
         if method == "POST":
@@ -90,9 +115,41 @@ def test_the_command_reruns_what_the_plan_found_and_a_dry_run_only_prints(monkey
         return read(path)
 
     monkeypatch.setattr(rerun_lost, "gh", gh)
-    monkeypatch.setattr(rerun_lost.dt, "datetime", type("Now", (dt.datetime,), {"now": staticmethod(lambda tz=None: NOW)}))
-    assert rerun_lost.main(["--repo", "o/r", "--dry-run"]) == 0
+    assert rerun_lost.main(["--repo", "o/r", "--run", "2", "--attempt", "1", "--dry-run"]) == 0
     assert calls == []
-    assert "rerun-job 22 of https://github.com/o/r/actions/runs/2 (attempt 1)" in capsys.readouterr().out
-    assert rerun_lost.main(["--repo", "o/r"]) == 0
-    assert sorted(calls) == ["repos/o/r/actions/jobs/22/rerun", "repos/o/r/actions/runs/1/rerun-failed-jobs"]
+    assert capsys.readouterr().out == "rerun-job 22 of attempt 1 of https://github.com/o/r/actions/runs/2\n"
+    for rid in (1, 2, 3):
+        assert rerun_lost.main(["--repo", "o/r", "--run", str(rid), "--attempt", "1"]) == 0
+    assert calls == ["repos/o/r/actions/runs/1/rerun-failed-jobs", "repos/o/r/actions/jobs/22/rerun"]
+    assert capsys.readouterr().out.splitlines()[-1] == (
+        "attempt 1 of https://github.com/o/r/actions/runs/3: nothing to rerun (now attempt 1, success)")
+
+
+def jobs_of(text):
+    body = text.split("\njobs:\n", 1)[1]
+    return {name: block for name, block in re.findall(r"^  ([\w-]+):\n(.*?)(?=^  [\w-]+:\n|\Z)", body, re.M | re.S)}
+
+
+def needs_of(block):
+    found = re.search(r"^    needs: (\[[^\]]*\]|\S+)$", block, re.M)
+    return set(re.findall(r"[\w-]+", found.group(1))) if found else set()
+
+
+def test_every_watched_workflow_hands_a_failed_run_to_rerun_lost_after_all_its_jobs():
+    inputs = re.search(r"workflow_dispatch:\n    inputs:\n(.*?)\n\S", (WORKFLOWS / "rerun-lost.yml").read_text(), re.S)
+    assert re.findall(r"^      (\w+):$", inputs.group(1), re.M) == ["run", "attempt"]
+    for workflow in rerun_lost.WORKFLOWS:
+        jobs = jobs_of((WORKFLOWS / workflow).read_text())
+        handing = [name for name, block in jobs.items() if "gh workflow run rerun-lost.yml" in block]
+        assert len(handing) == 1, workflow
+        block = jobs[handing[0]]
+        assert "    if: failure()\n" in block and "      actions: write\n" in block, workflow
+        assert ('gh workflow run rerun-lost.yml --repo "$GITHUB_REPOSITORY" -f run="$GITHUB_RUN_ID" '
+                '-f attempt="$GITHUB_RUN_ATTEMPT"') in block, workflow
+        after, todo = set(), list(needs_of(block))
+        while todo:
+            name = todo.pop()
+            if name not in after:
+                after.add(name)
+                todo.extend(needs_of(jobs[name]))
+        assert after == set(jobs) - {handing[0]}, workflow

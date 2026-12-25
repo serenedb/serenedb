@@ -65,7 +65,6 @@ private:
 private:
 	ClientContext &context;
 	std::string_view sql;
-	std::vector<char> stripped;
 	//! Parser instance kept alive across Peek calls so its PEG matcher / transformer caches
 	//! stay warm. Constructed lazily on the first Peek.
 	std::unique_ptr<Parser> parser;

@@ -20,6 +20,8 @@
 
 #include <absl/algorithm/container.h>
 
+#include <iterator>
+
 #include "iresearch/common/types/hugeint.hpp"
 #include "iresearch/execution/perfect_hash_budget.hpp"
 #include "iresearch/optimizer/bucket_composition.hpp"
@@ -242,18 +244,22 @@ std::vector<std::vector<std::unique_ptr<BucketRewrite>>> CollectCandidates(Clien
 		if (coordinate_rewrites[group_idx]) {
 			candidates[group_idx].push_back(std::move(coordinate_rewrites[group_idx]));
 		}
-		if (auto hooked = GetHookedBucketRewrite(context, group)) {
-			const bool cheap_date = RewriteInput(group, *hooked).GetReturnType().id() == LogicalTypeId::DATE &&
-			                        group.GetReturnType().IsTemporal();
-			if (!cheap_date) {
-				candidates[group_idx].push_back(std::move(hooked));
-			}
-		}
+		std::vector<std::unique_ptr<BucketRewrite>> composites;
 		if (!dense_already) {
-			for (auto &composite : CompositeBucketRewrites(context, group)) {
-				candidates[group_idx].push_back(std::move(composite));
+			composites = CompositeBucketRewrites(context, group);
+		}
+		if (auto hooked = GetHookedBucketRewrite(context, group)) {
+			const auto &input = RewriteInput(group, *hooked);
+			const bool cheap_date =
+			    input.GetReturnType().id() == LogicalTypeId::DATE && group.GetReturnType().IsTemporal();
+			if (!cheap_date) {
+				const auto same_input = absl::c_find_if(composites, [&](const std::unique_ptr<BucketRewrite> &composite) {
+					return &RewriteInput(group, *composite) == &input;
+				});
+				composites.insert(same_input, std::move(hooked));
 			}
 		}
+		absl::c_move(composites, std::back_inserter(candidates[group_idx]));
 	}
 	return candidates;
 }

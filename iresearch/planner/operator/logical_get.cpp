@@ -330,6 +330,29 @@ void LogicalGet::SetPartitionsToScan(std::vector<idx_t> partition_indices) {
 	function.set_partitions_to_scan(std::move(partition_indices), bind_data.get());
 }
 
+bool LogicalGet::FiltersBeforeLimit() {
+	for (auto &entry : table_filters) {
+		auto pushdown = TableFilterPushdown::Reject;
+		if (function.supports_pushdown_filter && bind_data) {
+			const auto column_id = GetColumnIndex(entry.GetIndex()).GetPrimaryIndex();
+			pushdown = function.supports_pushdown_filter(*bind_data, column_id, entry.Filter());
+		}
+		switch (pushdown) {
+		case TableFilterPushdown::BeforeLimit:
+		case TableFilterPushdown::Drop:
+			break;
+		case TableFilterPushdown::Reject:
+			if (!ExpressionFilter::IsOptionalFilter(entry.Filter())) {
+				return false;
+			}
+			break;
+		case TableFilterPushdown::AfterLimit:
+			return false;
+		}
+	}
+	return true;
+}
+
 void LogicalGet::Serialize(Serializer &serializer) const {
 	if (bind_info) {
 		throw NotImplementedException("Cannot serialize a table function with process-local bind input");

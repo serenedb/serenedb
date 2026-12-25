@@ -157,8 +157,6 @@ protected:
 	                           FileBuffer &buffer) final;
 	//! The bytes the copies blocks keep may take in temporary files
 	idx_t CopyLimit();
-	//! Whether the temporary directory is set and the configuration does not disable its file system
-	bool TemporaryDirectoryReachable();
 	//! Whether blocks may keep copies in the temporary directory: it is reachable, which a copy is never worth failing
 	//! a read or an eviction over, and external_file_cache_spill is on
 	bool CopiesAllowed();

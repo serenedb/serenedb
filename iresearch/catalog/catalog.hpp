@@ -17,7 +17,6 @@
 #include "iresearch/common/atomic.hpp"
 #include "iresearch/common/enums/catalog_lookup_behavior.hpp"
 #include "iresearch/common/enums/on_entry_not_found.hpp"
-#include "iresearch/common/enums/sql_compatibility.hpp"
 #include "iresearch/common/error_data.hpp"
 #include "iresearch/common/exception/catalog_exception.hpp"
 #include <map>
@@ -157,12 +156,8 @@ public:
 	DUCKDB_API const AttachedDatabase &GetAttached() const;
 	DUCKDB_API DatabaseInstance &GetDatabase();
 
-	virtual SqlCompatibility Compatibility() const {
-		return SqlCompatibility::DUCK;
-	}
-	DUCKDB_API static SqlCompatibility DefaultCompatibility(ClientContext &context);
-	bool IsCaseSensitive() const {
-		return Compatibility() == SqlCompatibility::POSTGRES;
+	virtual bool IsSereneDBCatalog() const {
+		return false;
 	}
 
 	virtual bool LogsSequences() const {

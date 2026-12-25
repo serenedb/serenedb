@@ -162,13 +162,9 @@ std::string OrderBy(const SearchRequest& spec, bool several) {
   return sql;
 }
 
-bool Varies(const SearchRequest& spec) {
-  return spec.ranks || !spec.score_sql.empty();
-}
-
 bool AnyVaries(const std::vector<SearchTarget>& targets) {
   return absl::c_any_of(
-    targets, [](const SearchTarget& target) { return Varies(target.spec); });
+    targets, [](const SearchTarget& target) { return target.spec.varies; });
 }
 
 // The indices' hits can differ in the constant part of the score alone.
@@ -184,18 +180,20 @@ std::string Both(std::string_view where, std::string_view filter) {
                        : absl::StrCat("(", where, ") AND (", filter, ")");
 }
 
-// The query of a statement that needs no scores.
-std::string UnscoredWhere(const SearchRequest& spec) {
-  return spec.has_min_score ? spec.where : UnboostedSql(spec.where);
+// The query of a statement that asks for no scores but those of a min_score.
+std::string Where(const SearchRequest& spec) {
+  return spec.has_min_score              ? RankedSql(spec.where)
+         : spec.uses_match || spec.ranks ? spec.where
+                                         : ScannedSql(spec.where);
 }
 
 std::string From(const SearchTarget& target) {
-  return From(target, {UnscoredWhere(target.spec)});
+  return From(target, {Where(target.spec)});
 }
 
 // The documents of a missing or filter aggregation.
 std::string CountedBy(const SearchTarget& target, const Aggregation& agg) {
-  const auto where = UnscoredWhere(target.spec);
+  const auto where = Where(target.spec);
   if (agg.kind == Aggregation::Kind::kMissing) {
     return Both(where, absl::StrCat(agg.column, " IS NULL"));
   }
@@ -412,7 +410,7 @@ bool IndexReader::RestartsIfReplaced(duckdb::idx_t oid) {
 std::string SearchRelation(const SearchTarget& target) {
   return absl::StrCat(
     "\"es\".",
-    SqlIdentifier(target.spec.uses_match
+    SqlIdentifier(target.spec.uses_match || target.spec.ranks
                     ? absl::StrCat(target.index, connector::kEsTextIndexSuffix)
                     : target.index));
 }
@@ -433,9 +431,9 @@ bool ApplyFilters(SearchTarget& target, HttpResponseWriter& writer) {
     target.spec.where = kMatchNone;
     target.spec.optional.clear();
     target.spec.score_sql.clear();
-    target.spec.score_groups.clear();
-    target.spec.total.reset();
     target.spec.ranks = false;
+    target.spec.varies = false;
+    target.spec.best.clear();
     target.spec.uses_match = false;
   }
   if (where == kMatchNone || absl::c_any_of(filters, [](const Filter& filter) {
@@ -443,18 +441,25 @@ bool ApplyFilters(SearchTarget& target, HttpResponseWriter& writer) {
       })) {
     return true;
   }
-  const auto any = AnyFilterSql(
-    filters, target.spec.ranks,
-    [&](const Filter& filter) { return FilterSql(target, filter); });
-  where = Both(where, any);
-  for (auto& group : target.spec.score_groups) {
-    group.where = Both(group.where, any);
+  const auto any = [&](auto sql) {
+    return absl::StrJoin(filters, " OR ",
+                         [&](std::string* out, const Filter& filter) {
+                           absl::StrAppend(out, "(", sql(filter), ")");
+                         });
+  };
+  if (absl::c_all_of(filters, &Filter::indexed)) {
+    where = Both(where, HiddenSql(any([](const Filter& filter) {
+                   return std::string_view{filter.where};
+                 })));
+    target.spec.uses_match |= absl::c_any_of(filters, &Filter::uses_match);
+  } else {
+    where = Both(where, ColumnsSql(any([&](const Filter& filter) {
+                   return FilterSql(target, filter);
+                 })));
   }
-  target.spec.total.reset();
   return true;
 }
 
-// A filter doesn't score, and a full-text clause next to the query's would.
 std::string FilterSql(const SearchTarget& target, const Filter& filter) {
   return filter.uses_match
            ? absl::StrCat("\"_id\" IN (SELECT \"_id\" FROM \"es\".",
@@ -542,27 +547,33 @@ bool RanksByScore(const std::vector<SearchTarget>& targets) {
          (AnyVaries(targets) || ConstantsDiffer(targets));
 }
 
-bool Explains(const std::vector<SearchTarget>& targets) {
-  return targets.front().spec.explain && AnyVaries(targets);
+bool ReadsScores(const std::vector<SearchTarget>& targets) {
+  return targets.front().spec.sort_fields.empty() &&
+         (RanksByScore(targets) ||
+          absl::c_any_of(targets, [](const SearchTarget& target) {
+            return target.spec.ranks;
+          }));
 }
 
-bool ReadsByGroup(const std::vector<SearchTarget>& targets) {
-  return targets.size() == 1 && !targets.front().spec.score_groups.empty() &&
-         RanksByScore(targets) && !Explains(targets);
+bool Explains(const std::vector<SearchTarget>& targets) {
+  return targets.front().spec.explain &&
+         absl::c_any_of(targets, [](const SearchTarget& target) {
+           return target.spec.ranks || target.spec.varies;
+         });
 }
 
 RankedRows RowsToRank(const std::vector<SearchTarget>& targets) {
   const auto& spec = targets.front().spec;
-  if (spec.size > 0 && RanksByScore(targets)) {
+  if (spec.size > 0 && ReadsScores(targets)) {
     return {.limit = spec.from + spec.size, .skipped = spec.from};
   }
   return {.offset = spec.from, .limit = spec.size};
 }
 
-std::string GroupSql(const SearchTarget& target, const ScoreGroup& group,
-                     int64_t limit) {
-  return absl::StrCat("SELECT \"_id\"", From(target, {group.where}), " LIMIT ",
-                      limit);
+std::string_view BestHits(const std::vector<SearchTarget>& targets) {
+  return targets.size() == 1 && RanksByScore(targets)
+           ? std::string_view{targets.front().spec.best}
+           : std::string_view{};
 }
 
 // Query-then-fetch, like ES: rank by score/sort WITHOUT projecting _source
@@ -570,30 +581,31 @@ std::string GroupSql(const SearchTarget& target, const ScoreGroup& group,
 // stored doc for EVERY match before the limit prunes -- seconds for a common
 // term). _source is fetched for the final page only.
 std::string RankSql(const std::vector<SearchTarget>& targets,
-                    const RankedRows& rows) {
+                    const RankedRows& rows, std::string_view only) {
   const bool several = targets.size() > 1;
   // Relevance order: real BM25 over the index scan (pushes TopK down);
   // explicit field sorts render null scores like ES. A score all hits share
   // needs no order.
   const bool relevance = RanksByScore(targets);
   const bool explains = Explains(targets);
+  const bool scores = ReadsScores(targets);
+  const bool asks = scores || absl::c_any_of(targets.front().spec.sort_fields,
+                                             [](const SortField& field) {
+                                               return field.is_score;
+                                             });
   const auto rank = [&](const SearchTarget& target) {
     const auto& spec = target.spec;
     auto sql = absl::StrCat("SELECT \"_id\"", SortColumns(targets, target));
     if (explains) {
       absl::StrAppend(&sql, ", ", ExplanationColumns(spec));
-    } else if (relevance) {
+    } else if (scores) {
       absl::StrAppend(&sql, ", ", TotalScoreSql(spec.ranks, spec.score_sql),
                       " AS \"_score\"");
     }
-    const bool scores =
-      relevance || explains ||
-      absl::c_any_of(spec.sort_fields,
-                     [](const SortField& field) { return field.is_score; });
     absl::StrAppend(
-      &sql, From(target,
-                 {scores ? spec.where : UnscoredWhere(spec),
-                  scores ? std::string_view{spec.optional} : "", spec.after}));
+      &sql, From(target, {asks ? RankedSql(spec.where) : Where(spec),
+                          asks ? RankedSql(spec.optional) : "", spec.after,
+                          RankedSql(only)}));
     if (relevance) {
       absl::StrAppend(&sql, " ORDER BY \"_score\" DESC, \"_id\"");
     } else {
@@ -680,7 +692,7 @@ AggregationSource AggregationInput(const std::vector<SearchTarget>& targets,
   }
   if (targets.size() == 1) {
     return {absl::StrCat(SearchRelation(targets.front()), " AS t"),
-            UnscoredWhere(targets.front().spec), column,
+            Where(targets.front().spec), column,
             TypeIn(targets.front(), field)};
   }
   const auto common = FindColumn(targets, field);

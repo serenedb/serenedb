@@ -154,7 +154,7 @@ Every field is in the [inverted index](../search/index.md) of its index, so a qu
 ```
 
 - Writes are faster and the index is smaller without the field. Queries, sorts and aggregations on it still work and give the same documents, but a query reads the whole column. In a ranked query, every match of a `keyword` or `boolean` field without the index scores `1.0`, as in Elasticsearch.
-- A `text` field with `"index": false` cannot be searched.
+- A `text` field with `"index": false`, or another field with both `"index": false` and `"doc_values": false`, cannot be searched. A query on it fails with `400`, `exists` finds nothing, and a query string without `fields` skips it.
 - `doc_values` is kept and returned. Every field has a column to sort and aggregate by, also with `"doc_values": false`.
 - `index` and `doc_values` cannot change for a field that exists.
 - `norms: false` on a `text` field leaves out the length of its values, so it doesn't count in the score. It cannot change for a field that exists; Elasticsearch lets you turn norms off later.
@@ -716,7 +716,7 @@ The path can name several indices, as in `/articles,notes/_search`:
 | Key | Accepts |
 |---|---|
 | `query` | the clauses below; without it every document matches |
-| `size`, `from` | integers, `10` and `0` by default; `from + size` is at most 10000 |
+| `size`, `from` | integers, `10` and `0` by default; `from + size` is at most 10000, or the `max_result_window` in the settings of the index |
 | `sort`, `search_after` | see [Sorting and paging](#sorting-and-paging) |
 | `_source` | the fields to return; see [Choosing fields](#choosing-fields) |
 | `fields`, `docvalue_fields`, `stored_fields` | see [Values of single fields](#values-of-single-fields) |
@@ -764,7 +764,7 @@ A scroll counts every match, and so does `rest_total_hits_as_int=true`. Both ref
 | `prefix` | `{"<field>": "te"}` or `{"<field>": {"value": "te", "case_insensitive": true}}` | on a `keyword` field, values that start with the text; on a `text` field, documents with a term that does |
 | `wildcard` | `{"<field>": "t?s*"}` or `{"<field>": {"value": "t?s*", "case_insensitive": true}}` | the same for a whole value or term, where `?` stands for one character, `*` for any number of them and `\` takes the next character literally |
 | `regexp` | `{"<field>": "te.*"}` or `{"<field>": {"value": "te.*", "flags": "ALL", "case_insensitive": true}}` | the same for a [regular expression](#regular-expressions) |
-| `fuzzy` | `{"<field>": "tset"}` or `{"<field>": {"value": "tset", "fuzziness": 1}}`, with `transpositions` | documents with a term of a `text` field that is close to the text; see [Fuzziness](#fuzziness) |
+| `fuzzy` | `{"<field>": "tset"}` or `{"<field>": {"value": "tset", "fuzziness": 1}}`, with `transpositions` | documents with a term of a `text` or `keyword` field that is close to the text; see [Fuzziness](#fuzziness) |
 | `multi_match` | `{"query": "text", "fields": ["<field>", "<field>^2"]}`, with `type`, `operator` and `fuzziness` | what `match` finds in any of the fields; see [Several fields](#several-fields) |
 | `query_string` | `{"query": "title:search AND views:>100"}` | what a query in the [Lucene syntax](#lucene-syntax) describes |
 | `simple_query_string` | `{"query": "search + engine*", "fields": ["title"]}` | the same for a [simple query](#simple-queries), which has no syntax errors |
@@ -799,7 +799,7 @@ A clause on a `text` field, other than `exists`, is a full-text clause. The rest
 - A closer term scores higher. All terms of a word score by the rarity of the most frequent of them.
 - When two words of a `match` stand for the same term, its score can differ slightly from Elasticsearch, where it depends on the running node.
 - `fuzzy` does not analyze the text, so on a `text` field a capital letter counts as an edit.
-- `fuzziness` on a field other than `text` fails with `400`.
+- `fuzziness` needs a `text` or `keyword` field with an index. On a subfield, on a field with `ignore_above` or a `normalizer`, and on every other field it fails with `400`. So does a scored clause with `fuzziness` on a field with a `similarity`.
 
 ### Regular expressions
 
@@ -930,7 +930,7 @@ curl -s -u postgres: http://127.0.0.1:9200/articles/_search \
 - Dates sort by the millisecond when another field follows them.
 - Sorting by a `text` field fails with `400 illegal_argument_exception`. Sort by its `keyword` subfield.
 - Sorting by a field that is not in the mapping fails with `400 query_shard_exception`. Other sort parameters, such as `missing`, fail with `400`.
-- `from` and `size` reach at most 10000 hits deep. Use `search_after` or a [scroll](#scroll) to read further.
+- `from` and `size` reach at most 10000 hits deep, or as deep as the `max_result_window` in the settings of the index. Use `search_after` or a [scroll](#scroll) to read further.
 - `search_after` takes the `sort` values of the last hit of a page, one per field, and returns the hits behind it. Hits with exactly these values are skipped, so end `sort` with a field that is different in every document. `hits.total` and the aggregations still cover every match.
 - `search_after` requires a `sort`, cannot be used with `from`, in a scroll or on a `text` field, and fails with `400` otherwise.
 

@@ -20,8 +20,6 @@
 
 #pragma once
 
-#include <absl/functional/function_ref.h>
-
 #include <cstdint>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
@@ -59,10 +57,18 @@ struct FieldType {
   std::string format;
   bool store = false;
   std::string dictionary;  // of a text field
-  bool indexed = false;
+  // For the text of a query and of a phrase, empty = as the one before.
+  std::string search_dictionary;
+  std::string quote_dictionary;
+  std::string normalization;  // of a keyword
+  bool indexed = false;       // by the inverted index
+  bool doc_values = true;
+  bool positions = true;
+  std::string scorer;  // of its similarity, as SQL; empty = the default BM25
 };
 
 struct FieldTypes : irs::containers::NodeHashMap<std::string, FieldType> {
+  // Elasticsearch caps from + size.
   int64_t max_result_window = 10000;
 };
 
@@ -74,7 +80,7 @@ bool ParseFieldTypes(std::string_view mappings_json, FieldTypes& out);
 struct Filter {
   std::string where;
   bool uses_match = false;
-  bool indexed = false;  // the index would score it, though it is over columns
+  bool indexed = false;
 };
 
 // One aggregation request; sub-aggregations are not supported.
@@ -151,21 +157,8 @@ using LookupRows = std::vector<std::vector<std::string>>;
 // Statements whose rows a translation needs. A parse that finds one missing
 // adds it to wanted: run them and parse again.
 struct Lookups {
-  // A keyword term that adds its rarity to the score.
-  struct Term {
-    std::string column;
-    std::string sql;
-  };
-
   irs::containers::FlatHashMap<std::string, LookupRows> found;
   irs::containers::FlatHashSet<std::string> wanted;
-  std::vector<Term> terms;
-};
-
-// The hits that share a score.
-struct ScoreGroup {
-  std::string where;
-  double score = 0;
 };
 
 // A parsed _search/_count request body, translated to SQL fragments. Full-text
@@ -180,11 +173,12 @@ struct SearchRequest {
   std::string optional;
   // The score of a hit is BM25 where ranks is set, plus score, plus the SQL.
   std::string score_sql;
+  // Holds for all documents with the highest possible score and no other;
+  // empty = not known.
+  std::string best;
   double score = 1;
-  // All hits by score, best first, where conditions can tell them apart.
-  std::vector<ScoreGroup> score_groups;
-  std::optional<int64_t> total;  // of the hits, where it is known
   bool ranks = false;
+  bool varies = false;  // the score, between the hits
   bool has_min_score = false;
   std::string after;  // search_after as a predicate, empty = none
   // The raw "query" JSON, byte-exact; a scroll id carries it so every page
@@ -238,14 +232,20 @@ std::string QueryError(std::string_view query, std::string_view mappings);
 
 // The score of a row of the relation, called t.
 std::string TotalScoreSql(bool ranks, std::string_view score);
-
-// Any of the filters, without a part in the score of a query that ranks.
-std::string AnyFilterSql(std::span<const Filter> filters, bool ranks,
-                         absl::FunctionRef<std::string(const Filter&)> sql);
 std::string WholeScoreSql(const SearchRequest& request);
 
-// A query without the boosts of its full-text clauses.
-std::string UnboostedSql(std::string_view where);
+// A query for a statement that asks for scores: what tells the index how to
+// score each clause becomes code.
+std::string RankedSql(std::string_view sql);
+
+// A query that only filters, without the index where the column is faster.
+std::string ScannedSql(std::string_view sql);
+
+// A condition that the index answers without scoring it.
+std::string HiddenSql(std::string_view sql);
+
+// A condition that the index can't answer whole and must not score in part.
+std::string ColumnsSql(std::string_view sql);
 
 // Parses a _count body: only {"query": {...}} (or nothing) is legal; fills
 // where/uses_match. On failure writes the error envelope and returns false.

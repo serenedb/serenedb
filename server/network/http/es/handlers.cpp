@@ -1534,38 +1534,20 @@ yaclib::Task<> Search(RequestContext& ctx, const HttpRequest& request,
 
   const auto ranked = RowsToRank(targets);
   std::unique_ptr<duckdb::QueryResult> result;
-  std::vector<ColumnTexts> id_columns;
-  std::vector<std::string_view> ids;
-  const auto add_ids = [&](duckdb::QueryResult& rows) {
-    const auto& column = id_columns.emplace_back(rows, 0, CellText::kSqlText);
-    for (size_t row = 0; row < column.size(); ++row) {
-      ids.push_back(column[row]);
-    }
-  };
-  std::vector<float> scores;
-  const bool by_group = ReadsByGroup(targets);
-  if (by_group) {
-    id_columns.reserve(spec.score_groups.size());
-    for (const auto& group : spec.score_groups) {
-      const auto left = ranked.limit - static_cast<int64_t>(ids.size());
-      if (left == 0) {
-        break;
-      }
-      const auto rows =
-        co_await reader.Run(GroupSql(targets.front(), group, left), index);
-      if (!rows) {
-        co_return {};
-      }
-      add_ids(*rows);
-      scores.resize(ids.size(), static_cast<float>(group.score));
-    }
-  } else {
-    result = co_await reader.Run(RankSql(targets, ranked), index);
+  const auto best = BestHits(targets);
+  if (!best.empty()) {
+    result = co_await reader.Run(RankSql(targets, ranked, best), index);
     if (!result) {
       co_return {};
     }
-    add_ids(*result);
   }
+  if (!result || static_cast<int64_t>(result->RowCount()) < ranked.limit) {
+    result = co_await reader.Run(RankSql(targets, ranked, {}), index);
+    if (!result) {
+      co_return {};
+    }
+  }
+  const ColumnTexts ids{*result, 0, CellText::kSqlText};
   const auto returned = static_cast<int64_t>(ids.size());
   const auto ordinals =
     targets.size() == 1
@@ -1607,15 +1589,11 @@ yaclib::Task<> Search(RequestContext& ctx, const HttpRequest& request,
   const bool past_end = returned == 0 && ranked.offset > 0 && spec.size > 0;
   if ((!spec.after.empty() || returned == ranked.limit || past_end) &&
       (past_end || total <= up_to)) {
-    if (targets.size() == 1 && spec.total) {
-      total = *spec.total;
-    } else {
-      auto count_result = co_await reader.Run(CountSql(targets), index);
-      if (!count_result) {
-        co_return {};
-      }
-      total = ColumnValues<int64_t>(*count_result, 0).front();
+    auto count_result = co_await reader.Run(CountSql(targets), index);
+    if (!count_result) {
+      co_return {};
     }
+    total = ColumnValues<int64_t>(*count_result, 0).front();
   }
 
   // Field sorts render null scores like ES.
@@ -1626,7 +1604,8 @@ yaclib::Task<> Search(RequestContext& ctx, const HttpRequest& request,
   const duckdb::idx_t sort_base = 1;
   const duckdb::idx_t score_column = sort_base + spec.sort_fields.size();
   const duckdb::idx_t explanation_column = score_column + 1;
-  if (!by_group && (explains || RanksByScore(targets))) {
+  std::vector<float> scores;
+  if (explains || ReadsScores(targets)) {
     scores = ColumnValues<float>(*result, score_column);
   }
   scores.resize(returned);
@@ -2155,8 +2134,8 @@ class ExplainHandler final : public HttpHandler {
     const auto sql = absl::StrCat(
       "SELECT m.* FROM \"es\".", SqlIdentifier(index),
       " AS d LEFT JOIN (SELECT ", ExplanationColumns(spec),
-      From(target,
-           {absl::StrCat("\"_id\" = ", key), spec.where, spec.optional}),
+      From(target, {absl::StrCat("\"_id\" = ", key), RankedSql(spec.where),
+                    RankedSql(spec.optional)}),
       ") AS m ON TRUE WHERE d.\"_id\" = ", key);
     auto result = co_await reader.Run(sql, index);
     if (!result ||

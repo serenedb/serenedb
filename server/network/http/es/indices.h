@@ -139,9 +139,11 @@ std::vector<const SearchTarget*> Matching(
 bool RefusesTogether(const std::vector<SearchTarget>& targets,
                      HttpResponseWriter& writer);
 
-// Whether the statement orders by a score, which otherwise all hits share, and
-// whether it explains one. Either has the score follow the sort columns.
+// Whether the statement orders by a score, which otherwise all hits share,
+// whether it reads the scores, and whether it explains them. The last two have
+// the score follow the sort columns.
 bool RanksByScore(const std::vector<SearchTarget>& targets);
+bool ReadsScores(const std::vector<SearchTarget>& targets);
 bool Explains(const std::vector<SearchTarget>& targets);
 
 // The rows a ranking statement returns. A page of scored hits is read from the
@@ -154,13 +156,12 @@ struct RankedRows {
 
 RankedRows RowsToRank(const std::vector<SearchTarget>& targets);
 
-// Whether the ranking takes a statement for each group of hits, best first,
-// until there are enough.
-bool ReadsByGroup(const std::vector<SearchTarget>& targets);
-std::string GroupSql(const SearchTarget& target, const ScoreGroup& group,
-                     int64_t limit);
+// only = a condition on the hits.
 std::string RankSql(const std::vector<SearchTarget>& targets,
-                    const RankedRows& rows);
+                    const RankedRows& rows, std::string_view only);
+
+// A condition whose hits, if they fill the page, are the page; empty = none.
+std::string_view BestHits(const std::vector<SearchTarget>& targets);
 std::string CountSql(const std::vector<SearchTarget>& targets);
 
 // The filter as a condition for either relation of the index.

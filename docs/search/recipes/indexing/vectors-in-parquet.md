@@ -103,7 +103,7 @@ Ticket 4 now appears in the results: the vector branch brings it in, although it
 
 ## Folders of files and S3
 
-A view can read a glob of Parquet files, on local disk or in S3, and the index covers all of them. With an [S3 secret](../../../data/object-storage/credentials.md) for the bucket:
+A view can read a glob of Parquet files, on local disk or in S3, and the index covers all of them. With a [persistent S3 secret](../../../data/object-storage/credentials.md#persistent-secrets) for the bucket:
 
 <SqlLogicTest id="search/recipes/indexing/vectors-in-parquet/glob_view" />
 

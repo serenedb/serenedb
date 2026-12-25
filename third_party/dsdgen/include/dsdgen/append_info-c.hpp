@@ -1,18 +1,13 @@
 #pragma once
 
-#include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
-#include "iresearch/main/connection.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/common/exception.hpp"
 #include "iresearch/common/types/data_chunk.hpp"
 #include "iresearch/common/types/date.hpp"
-#include "iresearch/parser/column_definition.hpp"
-#include "iresearch/parser/parsed_data/create_table_info.hpp"
-#include "iresearch/parser/constraints/not_null_constraint.hpp"
-#include "iresearch/catalog/catalog.hpp"
+#include "iresearch/main/client_context.hpp"
+#include "iresearch/tpch/tpc_tables.hpp"
 
-#include <memory>
 #include <cstdint>
+#include <optional>
+#include <vector>
 
 namespace tpcds {
 
@@ -41,13 +36,10 @@ enum class TPCDSAppendType : uint8_t {
 };
 
 struct tpcds_append_information {
-	tpcds_append_information(duckdb::ClientContext &context_p, duckdb::TableCatalogEntry &table,
-	                         duckdb::TableAppend &append);
+	tpcds_append_information(duckdb::ClientContext &context, duckdb::TpcTable &table, int table_id);
 
-	duckdb::ClientContext &context;
-	std::unique_ptr<duckdb::TableAppendSink> sink;
+	std::optional<duckdb::TpcRows> sink;
 	duckdb::DataChunk chunk;
-	std::vector<duckdb::LogicalType> types;
 	std::vector<TPCDSAppendType> append_types;
 	std::vector<uint8_t> decimal_scales;
 	duckdb::idx_t row = 0;
@@ -61,7 +53,7 @@ struct tpcds_append_information {
 	void EndRow();
 	void FlushChunk();
 	void Close();
-	void Combine(duckdb::TableAppend &append);
+	void Combine();
 	duckdb::Vector &NextColumn();
 	TPCDSAppendType ActiveAppendType() const;
 	uint8_t ActiveDecimalScale() const;

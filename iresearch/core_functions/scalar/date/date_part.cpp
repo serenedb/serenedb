@@ -5,7 +5,7 @@
 #include "iresearch/core_functions/scalar/zoned_date_functions.hpp"
 #include "iresearch/core_functions/scalar/zoned_timestamp.hpp"
 #include "iresearch/function/scalar/date_bucket_rewrite.hpp"
-#include "iresearch/common/case_insensitive_map.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include <absl/strings/ascii.h>
 #include <magic_enum/magic_enum.hpp>
 #include "iresearch/common/enums/date_part_specifier.hpp"
@@ -2623,7 +2623,7 @@ std::vector<DatePartSpecifier> BindDatePartStruct(BindScalarFunctionInput &input
 	// collect names and deconflict, construct return type
 	auto parts_list = input.GetConstant(0);
 
-	case_insensitive_set_t name_collision_set;
+	irs::containers::FlatHashSet<std::string> names;
 	child_list_t<LogicalType> struct_children;
 	std::vector<DatePartSpecifier> part_codes;
 	if (parts_list.type().id() == LogicalTypeId::LIST) {
@@ -2637,10 +2637,9 @@ std::vector<DatePartSpecifier> BindDatePartStruct(BindScalarFunctionInput &input
 			}
 			const auto part_name = part_value.ToString();
 			const auto part_code = GetDateTypePartSpecifier(part_name, arguments[1]->GetReturnType());
-			if (name_collision_set.find(part_name) != name_collision_set.end()) {
+			if (!names.insert(part_name).second) {
 				throw BinderException("Duplicate struct entry name \"%s\" in %s", part_name, bound_function.GetName());
 			}
-			name_collision_set.insert(part_name);
 			part_codes.emplace_back(part_code);
 			const auto part_type = IsBigintDatepart(part_code) ? LogicalType::BIGINT : LogicalType::DOUBLE;
 			struct_children.emplace_back(std::make_pair(part_name, part_type));
@@ -2944,13 +2943,11 @@ ScalarFunctionSet JulianDayFun::GetFunctions() {
 //! call has one argument and must be rendered under the replacement's own name
 static std::unique_ptr<ParsedExpression> DatePartUnbind(FunctionUnbindInput &input) {
 	auto &function = input.expression.Function();
-	if (input.children.size() == 1) {
-		return std::make_unique<FunctionExpression>(function.GetQualifiedName(), std::move(input.children));
-	}
-	if (input.children.size() != 2) {
+	if (input.children.size() != 1 && input.children.size() != 2) {
 		return nullptr;
 	}
-	return std::make_unique<FunctionExpression>(function.GetDefinition()->GetQualifiedName(), std::move(input.children));
+	return FunctionExpression::Builtin(input.children.size() == 1 ? function.GetName() : function.GetDefinition()->name,
+	                                   std::move(input.children));
 }
 
 // Names the "part,ts" pair shared by date_part's per-type overloads.

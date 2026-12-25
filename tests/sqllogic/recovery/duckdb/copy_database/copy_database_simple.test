@@ -7,10 +7,10 @@ statement ok
 CREATE DATABASE db1;
 
 statement ok
-CREATE TABLE db1.test(a INTEGER, b INTEGER, c VARCHAR(10));
+CREATE TABLE db1.public.test(a INTEGER, b INTEGER, c VARCHAR(10));
 
 statement ok
-INSERT INTO db1.test VALUES (42, 88, 'hello');
+INSERT INTO db1.public.test VALUES (42, 88, 'hello');
 
 statement ok
 CREATE DATABASE db2;
@@ -19,7 +19,7 @@ statement ok
 COPY FROM DATABASE db1 TO db2
 
 query
-SELECT * FROM db2.test;
+SELECT * FROM db2.public.test;
 ----
 42	88	hello
 

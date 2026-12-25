@@ -18,7 +18,7 @@ CALL disable_profiling();
 query
 SELECT CURRENT_SETTING('enable_profiling');
 ----
-NULL
+(empty)
 
 #########################################################################################################################
 #            enable_profiling()	without args

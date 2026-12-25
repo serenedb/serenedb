@@ -31,31 +31,25 @@ void ScopeToOwnTypes(duckdb::SimpleFunction& function) {
   auto& signature = function.GetSignature();
   SDB_ASSERT(absl::c_any_of(
     signature.GetParameters(),
-    [](const auto& parameter) { return parameter.GetType().HasAlias(); }));
+    [](const auto& parameter) { return parameter.GetType().IsNamed(); }));
   signature.SetTypeScoped();
 }
 
 }  // namespace
 
-void RegisterFunctions(duckdb::DatabaseInstance& db, Functions functions) {
-  duckdb::BuiltinFunctions loader{db};
+void RegisterFunctions(duckdb::BuiltinFunctions& builtins,
+                       Functions functions) {
   for (auto& [_, set] : functions.scalars) {
-    if (loader.TryGetFunction(set.name)) {
+    if (builtins.FindFunction(set.name)) {
       set.ApplyToFunctions(ScopeToOwnTypes);
-      loader.AddFunctionOverload(std::move(set));
-    } else {
-      loader.AddFunction(std::move(set));
     }
+    builtins.AddFunction(std::move(set));
   }
   for (auto& [_, set] : functions.aggregates) {
-    if (loader.TryGetAggregateFunction(set.name)) {
+    if (builtins.FindAggregate(set.name)) {
       set.ApplyToFunctions(ScopeToOwnTypes);
-      for (const auto& function : set.functions) {
-        loader.AddFunctionOverload(*function);
-      }
-    } else {
-      loader.AddFunction(std::move(set));
     }
+    builtins.AddFunction(std::move(set));
   }
 }
 

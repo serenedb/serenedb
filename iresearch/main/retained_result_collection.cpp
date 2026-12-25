@@ -5,6 +5,7 @@
 #include "iresearch/common/types/column/column_data_collection.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
+#include "iresearch/runtime/runtime.hpp"
 
 namespace duckdb {
 
@@ -19,7 +20,7 @@ ChunkRetainedCollection::ChunkRetainedCollection(ClientContext &context, const s
 	switch (memory_type) {
 	case QueryResultMemoryType::IN_MEMORY:
 		if (batch_ordered) {
-			batched = std::make_unique<BatchedDataCollection>(context, types);
+			batched = std::make_unique<BatchedDataCollection>(types);
 		} else {
 			collection = std::make_unique<ColumnDataCollection>(Allocator::DefaultAllocator(), types);
 		}
@@ -27,13 +28,9 @@ ChunkRetainedCollection::ChunkRetainedCollection(ClientContext &context, const s
 	case QueryResultMemoryType::BUFFER_MANAGED:
 		// The database's buffer manager, because the result can outlive the ClientContext
 		if (batch_ordered) {
-			batched =
-			    std::make_unique<BatchedDataCollection>(context, types, ColumnDataAllocatorType::BUFFER_MANAGER_ALLOCATOR,
-			                                     ColumnDataCollectionLifetime::THROW_ERROR_AFTER_DATABASE_CLOSES);
+			batched = std::make_unique<BatchedDataCollection>(types, &irs::Runtime::Get().Buffers());
 		} else {
-			collection =
-			    std::make_unique<ColumnDataCollection>(BufferManager::GetBufferManager(*context.db), types,
-			                                    ColumnDataCollectionLifetime::THROW_ERROR_AFTER_DATABASE_CLOSES);
+			collection = std::make_unique<ColumnDataCollection>(irs::Runtime::Get().Buffers(), types);
 		}
 		break;
 	default:
@@ -86,6 +83,11 @@ idx_t ChunkRetainedCollection::Count() const {
 ColumnDataCollection &ChunkRetainedCollection::Get() {
 	D_ASSERT(collection);
 	return *collection;
+}
+
+std::unique_ptr<ColumnDataCollection> ChunkRetainedCollection::Take() {
+	D_ASSERT(collection);
+	return std::move(collection);
 }
 
 std::unique_ptr<DataChunk> ChunkRetainedCollection::FetchRaw() {

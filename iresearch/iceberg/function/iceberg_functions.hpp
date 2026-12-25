@@ -1,42 +1,43 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// iceberg_functions.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
-#include "iresearch/parser/parsed_data/create_copy_function_info.hpp"
-#include "iresearch/parser/parsed_data/create_scalar_function_info.hpp"
-#include "iresearch/parser/parsed_data/create_table_function_info.hpp"
+#include "iresearch/function/built_in_functions.hpp"
 
 namespace duckdb {
-class BuiltinFunctions;
 
-class IcebergFunctions {
-public:
-	static std::vector<TableFunctionSet> GetTableFunctions(BuiltinFunctions &loader);
-	static std::vector<ScalarFunctionSet> GetScalarFunctions();
-	static TableFunctionSet GetIcebergDeletesScanFunction(ClientContext &context);
+void AddIcebergScan(BuiltinFunctions& loader);
+void AddIcebergScanPlan(BuiltinFunctions& loader);
+void AddIcebergScanTasks(BuiltinFunctions& loader);
+void AddIcebergSnapshots(BuiltinFunctions& loader);
+void AddIcebergMetadata(BuiltinFunctions& loader);
+void AddIcebergColumnStats(BuiltinFunctions& loader);
+void AddIcebergPartitionStats(BuiltinFunctions& loader);
+void AddIcebergProperties(BuiltinFunctions& loader);
+void AddIcebergAnswers(BuiltinFunctions& loader);
+void AddIcebergRewriteDataFiles(BuiltinFunctions& loader);
+void AddIcebergRollback(BuiltinFunctions& loader);
+void AddIcebergTransforms(BuiltinFunctions& loader);
+void AddIcebergCopy(BuiltinFunctions& loader);
 
-private:
-	static ScalarFunctionSet GetIcebergBucketFunction();
-	static ScalarFunctionSet GetIcebergTruncateFunction();
+void RegisterIcebergFunctions(BuiltinFunctions& loader);
 
-	static TableFunctionSet GetIcebergScanPlanFunction();
-	static TableFunctionSet GetIcebergScanTasksFunction();
-	static TableFunctionSet GetIcebergSnapshotsFunction();
-	static TableFunctionSet GetIcebergScanFunction(BuiltinFunctions &loader);
-	static TableFunctionSet GetIcebergMetadataFunction();
-	static TableFunctionSet GetIcebergLoadTableResponseFunction();
-	static TableFunctionSet GetIcebergViewMetadataFunction();
-	static TableFunctionSet GetIcebergColumnStatsFunction();
-	static TableFunctionSet GetIcebergPartitionStatsFunction();
-	static void AddPropertiesFunctions(std::vector<TableFunctionSet> &functions);
-	static TableFunctionSet GetIcebergRewriteDataFilesFunction();
-	static TableFunctionSet GetIcebergRollbackToSnapshotFunction();
-};
-
-} // namespace duckdb
+}  // namespace duckdb

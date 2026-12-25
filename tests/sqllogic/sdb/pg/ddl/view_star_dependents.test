@@ -1,0 +1,183 @@
+# A view with a star has the columns of the day when it was made or replaced. They are the same objects when the star is
+# replaced by a list and back, so what uses them stays.
+
+statement ok
+DROP ROLE IF EXISTS vsd_reader;
+
+
+statement ok
+CREATE ROLE vsd_reader;
+
+
+statement ok
+CREATE TABLE vsd_t (a INTEGER, b INTEGER);
+
+
+statement ok
+INSERT INTO vsd_t VALUES (1, 2);
+
+
+statement ok
+CREATE VIEW vsd_v AS SELECT * FROM vsd_t;
+
+
+statement ok
+CREATE VIEW vsd_w AS SELECT b FROM vsd_v;
+
+
+statement ok
+CREATE INDEX vsd_i ON vsd_v USING inverted (a, b) INCLUDE (a, b);
+
+
+statement ok
+GRANT SELECT (a) ON vsd_v TO vsd_reader;
+
+
+statement ok
+CREATE OR REPLACE VIEW vsd_v AS SELECT a, b FROM vsd_t;
+
+
+query
+SELECT b FROM vsd_w;
+----
+b
+2
+
+
+query
+SELECT has_column_privilege('vsd_reader', 'vsd_v', 'a', 'SELECT') AS a, has_column_privilege('vsd_reader', 'vsd_v', 'b', 'SELECT') AS b;
+----
+a	b
+t	f
+
+
+statement ok
+REINDEX INDEX vsd_i;
+
+
+query
+SELECT a, b FROM vsd_i;
+----
+a	b
+1	2
+
+
+statement ok
+CREATE OR REPLACE VIEW vsd_v AS SELECT * FROM vsd_t;
+
+
+statement ok
+ALTER TABLE vsd_t ADD COLUMN c INTEGER DEFAULT 3;
+
+
+query
+SELECT * FROM vsd_v;
+----
+a	b
+1	2
+
+
+statement ok
+CREATE OR REPLACE VIEW vsd_v AS SELECT * FROM vsd_t;
+
+
+query
+SELECT * FROM vsd_v;
+----
+a	b	c
+1	2	3
+
+
+statement ok
+REINDEX INDEX vsd_i;
+
+
+query
+SELECT a, b FROM vsd_i;
+----
+a	b
+1	2
+
+
+query
+SELECT b FROM vsd_w;
+----
+b
+2
+
+
+query
+SELECT has_column_privilege('vsd_reader', 'vsd_v', 'a', 'SELECT') AS a, has_column_privilege('vsd_reader', 'vsd_v', 'c', 'SELECT') AS c;
+----
+a	c
+t	f
+
+
+statement error cannot drop column b of table vsd_t because other objects depend on it
+ALTER TABLE vsd_t DROP COLUMN b;
+
+
+statement error
+ALTER TABLE vsd_t DROP COLUMN c;
+----
+db error: ERROR: cannot drop column c of table vsd_t because other objects depend on it
+DETAIL: view vsd_v depends on column c of table vsd_t
+view vsd_w depends on view vsd_v
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+statement ok
+DROP TABLE vsd_t CASCADE;
+
+
+statement ok
+DROP ROLE vsd_reader;
+
+
+# The star of a struct gives its fields.
+statement ok
+CREATE TABLE vsd_s (id INTEGER, s STRUCT(x INTEGER, y TEXT));
+
+
+statement ok
+INSERT INTO vsd_s VALUES (1, {'x': 2, 'y': 'two'});
+
+
+statement ok
+CREATE VIEW vsd_fields AS SELECT id, s.* FROM vsd_s;
+
+
+query
+SELECT * FROM vsd_fields;
+----
+id	x	y
+1	2	two
+
+
+statement ok
+ALTER TABLE vsd_s RENAME COLUMN s TO t;
+
+
+query
+SELECT * FROM vsd_fields;
+----
+id	x	y
+1	2	two
+
+
+# Another field is another type of the column. The view keeps its columns.
+statement ok
+ALTER TABLE vsd_s ADD COLUMN t.z INTEGER;
+
+
+query
+SELECT * FROM vsd_fields;
+----
+id	x	y
+1	2	two
+
+
+statement error
+ALTER TABLE vsd_s DROP COLUMN t.y;
+----
+db error: ERROR: cannot alter table "vsd_s" because view vsd_fields does not fit it any more<slt:ignore>

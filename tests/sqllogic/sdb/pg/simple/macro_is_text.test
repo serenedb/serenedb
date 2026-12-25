@@ -1,0 +1,636 @@
+# A macro is its text. What it names is looked up at every call, with the path of
+# the caller, as in a function with a text body. So the macro holds nothing that
+# it names, and a call finds what the names mean at that moment.
+
+statement ok
+CREATE TABLE mit_t (a INT, b INT);
+
+
+statement ok
+INSERT INTO mit_t VALUES (1, 10), (2, 20);
+
+
+statement ok
+CREATE MACRO mit_rows() AS TABLE SELECT * FROM mit_t;
+
+
+statement ok
+CREATE MACRO mit_sum(x) AS (SELECT sum(a) + x FROM mit_t);
+
+
+query
+SELECT r.*, mit_sum(1) AS s FROM mit_rows() r ORDER BY a;
+----
+a	b	s
+1	10	4
+2	20	4
+
+
+statement ok
+ALTER TABLE mit_t ADD COLUMN c INT DEFAULT 7;
+
+
+query
+SELECT * FROM mit_rows() ORDER BY a;
+----
+a	b	c
+1	10	7
+2	20	7
+
+
+statement ok
+ALTER TABLE mit_t RENAME COLUMN a TO z;
+
+
+query
+SELECT * FROM mit_rows() ORDER BY z;
+----
+z	b	c
+1	10	7
+2	20	7
+
+
+statement error
+SELECT mit_sum(1);
+----
+db error: ERROR: Referenced column "a" not found in FROM clause!<slt:ignore>
+
+
+statement ok
+ALTER TABLE mit_t RENAME TO mit_old;
+
+
+statement error
+SELECT * FROM mit_rows();
+----
+db error: ERROR: relation "mit_t" does not exist<slt:ignore>
+
+
+statement ok
+CREATE TABLE mit_t (a BIGINT);
+
+
+statement ok
+INSERT INTO mit_t VALUES (100);
+
+
+query
+SELECT *, mit_sum(1) AS s FROM mit_rows();
+----
+a	s
+100	101
+
+
+statement ok
+DROP TABLE mit_t;
+
+
+statement ok
+DROP TABLE mit_old CASCADE;
+
+
+query
+SELECT count(*) AS macros FROM pg_proc WHERE proname IN ('mit_rows', 'mit_sum');
+----
+macros
+2
+
+
+# It is the same for everything that a body can name.
+
+statement ok
+CREATE SEQUENCE mit_ids;
+
+
+statement ok
+CREATE TYPE mit_mood AS ENUM ('sad', 'ok');
+
+
+statement ok
+CREATE VIEW mit_five AS SELECT 5 AS five;
+
+
+statement ok
+CREATE FUNCTION mit_next(x INT) RETURNS INT LANGUAGE sql AS 'SELECT x + 1';
+
+
+statement ok
+CREATE MACRO mit_twice(x) AS x * 2;
+
+
+statement ok
+CREATE MACRO mit_all(x) AS (SELECT five + mit_next(x) + mit_twice(x) + nextval('mit_ids') FROM mit_five WHERE 'ok'::mit_mood > 'sad');
+
+
+query
+SELECT mit_all(10) AS v;
+----
+v
+37
+
+
+statement ok
+DROP SEQUENCE mit_ids;
+
+
+statement ok
+DROP TYPE mit_mood;
+
+
+statement ok
+DROP VIEW mit_five;
+
+
+statement ok
+DROP FUNCTION mit_next;
+
+
+statement ok
+DROP MACRO mit_twice;
+
+
+statement error
+SELECT mit_all(10);
+----
+db error: ERROR: relation "mit_five" does not exist<slt:ignore>
+
+
+statement ok
+CREATE SEQUENCE mit_ids START 1000;
+
+
+statement ok
+CREATE TYPE mit_mood AS ENUM ('sad', 'fine', 'ok');
+
+
+statement ok
+CREATE TABLE mit_five AS SELECT 50 AS five;
+
+
+statement ok
+CREATE MACRO mit_next(x) AS x + 2;
+
+
+statement ok
+CREATE FUNCTION mit_twice(x INT) RETURNS INT LANGUAGE sql AS 'SELECT x * 3';
+
+
+query
+SELECT mit_all(10) AS v;
+----
+v
+1092
+
+
+# Only the types and the defaults of its parameters are no text.
+
+statement ok
+CREATE MACRO mit_typed(m mit_mood) AS m::text;
+
+
+statement ok
+CREATE MACRO mit_counted(n BIGINT := nextval('mit_ids')) AS n;
+
+
+statement error
+DROP TYPE mit_mood;
+----
+db error: ERROR: cannot drop type mit_mood because other objects depend on it
+DETAIL: function mit_typed(mit_mood) depends on type mit_mood
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+statement error
+DROP SEQUENCE mit_ids;
+----
+db error: ERROR: cannot drop sequence mit_ids because other objects depend on it
+DETAIL: function mit_counted(bigint) depends on sequence mit_ids
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+# What calls a macro refers to it, and not to what stands in its text.
+
+statement ok
+CREATE TABLE mit_caller (g INT, v INT);
+
+
+statement ok
+INSERT INTO mit_caller VALUES (1, 10), (1, 20), (2, 30);
+
+
+statement ok
+CREATE MACRO mit_inner(x) AS x + 1;
+
+
+statement ok
+CREATE MACRO mit_outer(x INT) AS mit_inner(mit_inner(x));
+
+
+statement ok
+CREATE VIEW mit_view AS SELECT v, mit_outer(v) AS o FROM mit_caller;
+
+
+statement error
+DROP MACRO mit_outer;
+----
+db error: ERROR: cannot drop function mit_outer(integer) because other objects depend on it
+DETAIL: view mit_view depends on function mit_outer(integer)
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+statement ok
+DROP MACRO mit_inner;
+
+
+statement error
+SELECT * FROM mit_view;
+----
+db error: ERROR: function "mit_inner" does not exist<slt:ignore>
+
+
+statement ok
+CREATE MACRO mit_inner(x) AS x * 2;
+
+
+query
+SELECT * FROM mit_view ORDER BY v;
+----
+v	o
+10	40
+20	80
+30	120
+
+
+statement ok
+CREATE OR REPLACE MACRO mit_inner(x) AS x - 1;
+
+
+query
+SELECT * FROM mit_view ORDER BY v;
+----
+v	o
+10	8
+20	18
+30	28
+
+
+# The path is the caller's, or the one that the macro sets.
+
+statement ok
+CREATE SCHEMA mit_a;
+
+
+statement ok
+CREATE SCHEMA mit_b;
+
+
+statement ok
+CREATE TABLE mit_a.place AS SELECT 'a' AS name;
+
+
+statement ok
+CREATE TABLE mit_b.place AS SELECT 'b' AS name, 1 AS extra;
+
+
+statement ok
+SET search_path = mit_a, public;
+
+
+statement ok
+CREATE MACRO public.mit_where() AS (SELECT name FROM place);
+
+
+statement ok
+CREATE MACRO public.mit_there() AS TABLE SELECT * FROM place;
+
+
+statement ok
+CREATE MACRO public.mit_pinned() SET search_path = mit_a AS (SELECT name FROM place);
+
+
+query
+SELECT mit_where() AS scalar, mit_pinned() AS pinned, * FROM mit_there();
+----
+scalar	pinned	name
+a	a	a
+
+
+statement ok
+SET search_path = mit_b, public;
+
+
+query
+SELECT mit_where() AS scalar, mit_pinned() AS pinned, * FROM mit_there();
+----
+scalar	pinned	name	extra
+b	a	b	1
+
+
+statement ok
+RESET search_path;
+
+
+statement error
+SELECT mit_where();
+----
+db error: ERROR: relation "place" does not exist<slt:ignore>
+
+
+query
+SELECT mit_pinned() AS pinned;
+----
+pinned
+a
+
+
+# The text stays as it was written.
+
+statement ok
+CREATE MACRO Mit_Text(X, "Y" := 2) AS X /* as written */ + "Y";
+
+
+query
+SELECT pg_get_functiondef(oid) AS def, prosrc FROM pg_proc WHERE proname = 'mit_text';
+----
+def	prosrc
+CREATE MACRO public.mit_text (x, "Y" := 2) AS X /* as written */ + "Y"\n	X /* as written */ + "Y"
+
+
+query
+SELECT mit_text(1) AS left_out, mit_text(1, 5) AS given, mit_text(1, "Y" := 6) AS named;
+----
+left_out	given	named
+3	6	7
+
+
+# The definitions of one statement can call each other.
+
+statement ok
+CREATE MACRO mit_over(a) AS mit_over(a, 10), (a, b) AS a + b;
+
+
+query
+SELECT mit_over(1) AS one, mit_over(1, 2) AS two;
+----
+one	two
+11	3
+
+
+# CREATE MACRO checks the text, as CREATE FUNCTION does.
+
+statement error
+CREATE MACRO mit_checked() AS (SELECT later FROM mit_later);
+----
+db error: ERROR: relation "mit_later" does not exist<slt:ignore>
+
+
+statement ok
+SET check_function_bodies = off;
+
+
+statement ok
+CREATE MACRO mit_checked() AS (SELECT later FROM mit_later);
+
+
+statement ok
+CREATE MACRO mit_checked_rows() AS TABLE SELECT * FROM mit_later;
+
+
+statement error
+CREATE MACRO mit_not_sql() AS (SELECT later FROM);
+----
+db error: ERROR: syntax error at or near ")"<slt:ignore>
+
+
+statement ok
+RESET check_function_bodies;
+
+
+statement ok
+CREATE TABLE mit_later AS SELECT 3 AS later;
+
+
+query
+SELECT mit_checked() AS v, * FROM mit_checked_rows();
+----
+v	later
+3	3
+
+
+# The text sees nothing of the query that calls it.
+
+statement error
+CREATE MACRO mit_column(x) AS x + v;
+----
+db error: ERROR: Referenced column "v" was not found because the FROM clause is missing
+
+
+statement error
+CREATE MACRO mit_table(x) AS x + mit_caller.v;
+----
+db error: ERROR: Referenced table "mit_caller" not found!
+
+
+statement error
+CREATE MACRO mit_count() AS count(mit_caller.*);
+----
+db error: ERROR: Referenced table "mit_caller" not found!
+
+
+statement error
+CREATE MACRO mit_position(x) AS x + #1;
+----
+db error: ERROR: Positional reference 1 out of range<slt:ignore>
+
+
+statement ok
+SET check_function_bodies = off;
+
+
+statement ok
+CREATE MACRO mit_column(x) AS abs(x) + v;
+
+
+statement ok
+CREATE MACRO mit_table(x) AS x + mit_caller.v;
+
+
+statement ok
+CREATE MACRO mit_count() AS count(mit_caller.*);
+
+
+statement ok
+CREATE MACRO mit_position(x) AS x + #1;
+
+
+statement ok
+CREATE MACRO mit_nested(x) AS (SELECT x + v);
+
+
+statement ok
+CREATE MACRO mit_listed() AS TABLE SELECT v;
+
+
+statement ok
+RESET check_function_bodies;
+
+
+statement error
+SELECT mit_column(1) FROM mit_caller;
+----
+db error: ERROR: Referenced column "v" was not found because the FROM clause is missing
+
+
+statement error
+SELECT g + 1 AS v, mit_column(1) FROM (SELECT g FROM mit_caller) s;
+----
+db error: ERROR: Referenced column "v" was not found because the FROM clause is missing
+
+
+statement error
+SELECT mit_table(1) FROM mit_caller;
+----
+db error: ERROR: Referenced table "mit_caller" not found!
+
+
+statement error
+SELECT mit_count() FROM mit_caller;
+----
+db error: ERROR: Referenced table "mit_caller" not found!
+
+
+statement error
+SELECT mit_position(1) FROM mit_caller;
+----
+db error: ERROR: Positional reference 1 out of range<slt:ignore>
+
+
+statement error
+SELECT mit_nested(1) FROM mit_caller;
+----
+db error: ERROR: Referenced column "v" <slt:ignore>
+
+
+statement error
+SELECT * FROM mit_caller, LATERAL mit_listed();
+----
+db error: ERROR: Referenced column "v" <slt:ignore>
+
+
+# Its arguments belong to that query. They may be what a function can't take.
+
+statement ok
+CREATE MACRO mit_mean(x) AS sum(x) // count(x);
+
+
+statement ok
+CREATE MACRO mit_total(x) AS sum(x);
+
+
+statement ok
+CREATE MACRO mit_number() AS count(*);
+
+
+query
+SELECT g, mit_mean(v) AS mean, mit_total(v + 1) AS total, mit_total(v) FILTER (WHERE v > 10) AS filtered, mit_number() AS n FROM mit_caller GROUP BY g ORDER BY g;
+----
+g	mean	total	filtered	n
+1	15	32	20	2
+2	30	31	30	1
+
+
+query
+SELECT g, v, mit_total(v) OVER (PARTITION BY g ORDER BY v) AS running FROM mit_caller ORDER BY g, v;
+----
+g	v	running
+1	10	10
+1	20	30
+2	30	30
+
+
+statement ok
+CREATE MACRO mit_apply(l, f) AS list_transform(l, f);
+
+
+query
+SELECT v, mit_apply([1, 2], lambda e: e + v) AS added FROM mit_caller ORDER BY v;
+----
+v	added
+10	{11,12}
+20	{21,22}
+30	{31,32}
+
+
+statement ok
+CREATE MACRO mit_groups(f) AS TABLE SELECT list_transform([v], f) AS k, count(*) AS n FROM mit_caller GROUP BY list_transform([v], f);
+
+
+query
+SELECT * FROM mit_groups(lambda e: e // 20) ORDER BY k;
+----
+k	n
+{0}	1
+{1}	2
+
+
+statement ok
+CREATE MACRO mit_square(x) AS x * x;
+
+
+query
+SELECT mit_square((SELECT max(v) FROM mit_caller)) AS of_query, mit_square(max(v)) AS of_aggregate FROM mit_caller;
+----
+of_query	of_aggregate
+900	900
+
+
+statement ok
+CREATE MACRO mit_same(x) AS x = x;
+
+
+statement ok
+CREATE MACRO mit_same_rows(x) AS TABLE SELECT x = x AS same;
+
+
+query
+SELECT mit_same(random()) AS scalar, same FROM mit_same_rows(random());
+----
+scalar	same
+t	t
+
+
+# An argument means the columns of the calling query, and without them those of
+# the text.
+
+statement ok
+CREATE MACRO mit_values(p) AS TABLE SELECT DISTINCT p AS r FROM mit_caller;
+
+
+query
+SELECT * FROM mit_values(abs(v) // 20) ORDER BY r;
+----
+r
+0
+1
+
+
+query
+SELECT c.v, m.r FROM (SELECT 7 AS v) c, LATERAL mit_values(abs(v)) m;
+----
+v	r
+7	7
+
+
+# The name of the macro reaches a parameter that a column hides, in any case.
+
+statement ok
+CREATE MACRO "Mit_Hidden"(v) AS TABLE SELECT g, v AS from_table, mit_hidden.v AS given FROM mit_caller;
+
+
+query
+SELECT * FROM "Mit_Hidden"(5) ORDER BY from_table;
+----
+g	from_table	given
+1	10	5
+1	20	5
+2	30	5

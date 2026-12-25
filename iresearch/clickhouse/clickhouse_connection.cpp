@@ -583,9 +583,9 @@ bool ClickHouseResult::Next(DataChunk& out) {
 ClickHouseArrowWriter::ClickHouseArrowWriter(
   ClientContext& context, std::vector<LogicalType> types,
   const std::vector<Identifier>& names, ClickHouseCompression compression)
-  : _serializer{WriterProperties(context), BufferAllocator::Get(context),
-                ext_arrow::ArrowIpcCompressionOptions{
-                  .type = WriterCodec(compression)}},
+  : _serializer{
+      WriterProperties(context), BufferAllocator::Get(context),
+      ext_arrow::ArrowIpcCompressionOptions{.type = WriterCodec(compression)}},
     _end{ArrowIpcEncoder::EndOfStream()} {
   auto properties = WriterProperties(context);
   auto schema = ext_arrow::CreateArrowIpcSchema(types, names, properties);

@@ -17,7 +17,7 @@ SELECT (SELECT 42)
 42
 
 statement ok
-PRAGMA explain_output='optimized_only'
+SET explain_output='optimized_only'
 
 statement ok
 SET explain_output_format = 'CLI'

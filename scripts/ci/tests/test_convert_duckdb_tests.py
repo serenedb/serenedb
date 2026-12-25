@@ -646,6 +646,21 @@ def test_duckdbs_system_functions_are_sereneds(conv, tmp_path, duck, sdb):
     assert [o.sql for o in out.records if o.kind == "statement"] == [sdb]
 
 
+@pytest.mark.parametrize("call, source, sdb", [
+    ("CALL enable_logging('PhysicalOperator');", "duckdb_logs_parsed('PhysicalOperator')",
+     "CALL enable_logging('PhysicalOperator', storage='memory');"),
+    ("CALL enable_logging()", "duckdb_logs", "CALL enable_logging(storage='memory')"),
+    ("CALL enable_logging(level='DEBUG')", "duckdb_log_contexts()",
+     "CALL enable_logging(level='DEBUG', storage='memory')"),
+    ("CALL enable_logging(storage='stdout')", "duckdb_logs", "CALL enable_logging(storage='stdout')"),
+    ("CALL enable_logging(storage_path='a.csv')", "duckdb_logs", "CALL enable_logging(storage_path='a.csv')"),
+    ("CALL enable_logging('QueryLog')", "range(1)", "CALL enable_logging('QueryLog')"),
+])
+def test_the_log_a_file_reads_stays_in_memory(conv, tmp_path, call, source, sdb):
+    out = convert_text(conv, tmp_path, f"statement ok\n{call}\n\nquery I\nSELECT count(*) > 0 FROM {source}\n----\ntrue\n")
+    assert sql_of(conv, out)[0] == sql_of(conv, out, duck=True)[0] == sdb
+
+
 @pytest.mark.parametrize("record, header", [
     ("query I\nSELECT i FROM t\n----\n2\n1\n", "query rowsort"),
     ("query I nosort\nSELECT i FROM t\n----\n2\n1\n", "query rowsort"),
@@ -826,6 +841,73 @@ def test_after_a_restart_our_database_is_still_there(conv, tmp_path):
                                  "SELECT 1;", "SELECT 1"]
     assert sql_of(conv, out, duck=True) == ["ATTACH '${__TEST_DIR__}/f.db' AS db1",
                                             "ATTACH '${__TEST_DIR__}/f.db' AS db1", "SELECT 1"]
+
+
+SESSION = """load __TEST_DIR__/s.db
+
+statement ok
+ATTACH '__TEST_DIR__/f.db' AS db1
+
+statement ok
+SET threads=1;
+
+statement ok
+SET VARIABLE initial_database = current_database();
+
+statement ok
+SET disabled_optimizers='join_order';
+
+statement ok
+SET threads=2;
+
+statement ok
+RESET disabled_optimizers;
+
+statement ok
+SET debug_verify_blocks=true
+
+query I con1
+SELECT i FROM range(3) t(i) LIMIT 1
+----
+0
+
+statement ok con1
+SET threads=4;
+
+foreach v 1 2
+
+statement ok
+SET VARIABLE v = {v};
+
+endloop
+
+RESTART
+
+query I con1
+SELECT i FROM range(3) t(i) LIMIT 1
+----
+0
+
+query I
+SELECT getvariable('initial_database') = current_database()
+----
+true
+"""
+
+
+@pytest.mark.parametrize("restart, kept", [
+    ("restart", ["SET VARIABLE initial_database = current_database();", "SET threads=2;"]),
+    ("statement ok\nDETACH db1\n\nstatement ok\nSET VARIABLE p = 'db1';\n\nstatement ok\nATTACH '__TEST_DIR__/f.db' AS db1",
+     ["SET VARIABLE initial_database = current_database();", "SET threads=2;"]),
+    ("reconnect", []),
+])
+def test_a_restart_keeps_the_settings_and_variables_the_session_set_before_it(conv, tmp_path, restart, kept):
+    out = convert_text(conv, tmp_path, SESSION.replace("RESTART", restart))
+    retry = next(i for i, o in enumerate(out.records) if o.header.startswith("statement ok retry"))
+    assert [(o.connection, o.sql) for o in out.records[retry + 1:] if o.kind == "statement"] == [
+        (None, conv.KEEP_ORDER), *((None, sql) for sql in kept), ("con1", conv.KEEP_ORDER)]
+    duck = conv.reference_text(out.records, "duck")[0]
+    assert duck.count("SET threads=2;") == duck.count("initial_database = current_database();") == 1
 
 
 def test_duckdbs_default_catalog_and_schema_are_ours(conv, tmp_path):
@@ -1012,12 +1094,36 @@ def test_a_file_of_nothing_but_test_settings_tests_them(conv, tmp_path):
                                                                      "PRAGMA disable_verify_parallelism"]
 
 
-@pytest.mark.parametrize("sql", ["PRAGMA threads=1", "SET threads TO 4", "SET worker_threads=2", "RESET threads"])
+@pytest.mark.parametrize("sql", ["SET threads=1", "SET threads TO 4", "SET worker_threads=2", "RESET threads"])
 def test_a_thread_count_the_test_sets_is_kept_and_a_verification_mode_dropped(conv, tmp_path, sql):
     out = convert_text(conv, tmp_path, f"statement ok\n{sql}\n\nstatement ok\nPRAGMA verify_parallelism\n\n"
                                        "query I\nSELECT 1\n----\n1\n")
     assert [o.sql for o in out.records if o.kind == "statement"] == [sql]
     assert not out.isolated
+
+
+@pytest.mark.parametrize("sql,converted", [
+    ("SET debug_force_external=true", "SET sdb_faults = 'force_external'"),
+    ("PRAGMA debug_force_external='true';", "SET sdb_faults = 'force_external';"),
+    ("SET debug_force_external TO false", "RESET sdb_faults"),
+    ("RESET debug_force_external;", "RESET sdb_faults;"),
+])
+def test_a_forced_spill_arms_the_fault_point_on_a_server_of_its_own(conv, tmp_path, sql, converted):
+    out = convert_text(conv, tmp_path, f"statement ok\n{sql}\n\nquery I\nSELECT 1\n----\n1\n")
+    assert [o.sql for o in out.records if o.kind == "statement"] == [converted]
+    assert out.isolated
+
+
+@pytest.mark.parametrize("sql,converted", [
+    ("PRAGMA explain_output = OPTIMIZED_ONLY;", "SET explain_output = OPTIMIZED_ONLY;"),
+    ("pragma threads=1", "SET threads=1"),
+    ("PRAGMA enable_profiling", "PRAGMA enable_profiling"),
+    ("PRAGMA json_execute_serialized_sql(json_serialize_sql('SELECT 1 = 1'))",
+     "PRAGMA json_execute_serialized_sql(json_serialize_sql('SELECT 1 = 1'))"),
+])
+def test_a_pragma_that_assigns_a_setting_becomes_set(conv, tmp_path, sql, converted):
+    out = convert_text(conv, tmp_path, f"statement ok\n{sql}\n\nquery I\nSELECT 1\n----\n1\n")
+    assert [o.sql for o in out.records if o.kind == "statement"] == [converted]
 
 
 def test_an_echoed_input_in_a_long_error_is_cut_to_its_ends(conv):

@@ -299,7 +299,7 @@ bool SparseNGramTokenizer::FillBytes(duckdb::string_t raw, TokenSink& sink) {
              .units = size};
   if constexpr (Detect) {
     if (size > kBatch) {
-      if (!classify::IsAsciiValue(raw.GetData(), size)) {
+      if (!utf8_utils::IsAscii(raw.GetData(), size)) {
         return false;
       }
     } else if (size >= window) {

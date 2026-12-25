@@ -265,6 +265,8 @@ public:
 		return "FileLogStorage";
 	}
 
+	static void VerifyPath(const std::string &path);
+
 	/// Implement LogStorage interface
 
 	//! Truncates the csv files

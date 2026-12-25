@@ -27,6 +27,8 @@ static LogicalType TransformStringToUnboundType(std::string_view str, ClientCont
 	ColumnList column_list;
 	try {
 		column_list = Parser(context).ParseColumnList(absl::StrCat("dummy ", str));
+	} catch (const OutOfMemoryException &) {
+		throw;
 	} catch (const std::runtime_error &e) {
 		const std::vector<std::string> suggested_types {"BIGINT",
 		                                      "INT8",

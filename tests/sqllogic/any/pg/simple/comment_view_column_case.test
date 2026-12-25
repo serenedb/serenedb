@@ -1,0 +1,36 @@
+statement ok
+CREATE VIEW comment_case AS SELECT 1 AS "Total";
+
+
+statement error
+COMMENT ON COLUMN comment_case.total IS 'x';
+----
+db error: ERROR: <slt:ignore>total<slt:ignore>
+
+
+statement ok
+CREATE VIEW comment_case_pair ("A", a) AS SELECT 1, 2;
+
+
+statement ok
+COMMENT ON COLUMN comment_case_pair.a IS 'lower';
+
+
+statement ok
+COMMENT ON COLUMN comment_case_pair."A" IS 'upper';
+
+
+query
+SELECT c.relname, a.attnum, col_description(a.attrelid, a.attnum) AS comment
+FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid
+WHERE c.relname LIKE 'comment_case%' AND a.attnum > 0
+ORDER BY c.relname, a.attnum;
+----
+relname	attnum	comment
+comment_case	1	NULL
+comment_case_pair	1	upper
+comment_case_pair	2	lower
+
+
+statement ok
+DROP VIEW comment_case, comment_case_pair;

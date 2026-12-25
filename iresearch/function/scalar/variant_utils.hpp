@@ -11,6 +11,7 @@
 #include "iresearch/function/scalar_function.hpp"
 #include "iresearch/function/function_set.hpp"
 #include "iresearch/function/built_in_functions.hpp"
+#include "iresearch/common/serializer/encoding_util.hpp"
 #include "iresearch/common/types/variant.hpp"
 #include "iresearch/common/owning_string_map.hpp"
 
@@ -115,6 +116,28 @@ struct VariantPathSelection {
 
 struct VariantUtils {
 	DUCKDB_API static bool IsNestedType(const UnifiedVariantVectorData &variant, idx_t row, uint32_t value_index);
+	static VariantDecimalData DecodeDecimalData(const_data_ptr_t value) {
+		uint32_t width;
+		value += EncodingUtil::DecodeUnsignedLEB128(value, width);
+		uint32_t scale;
+		value += EncodingUtil::DecodeUnsignedLEB128(value, scale);
+		return VariantDecimalData(width, scale, value);
+	}
+	static VariantNestedData DecodeNestedData(const_data_ptr_t value) {
+		VariantNestedData result;
+		value += EncodingUtil::DecodeUnsignedLEB128(value, result.child_count);
+		if (result.child_count) {
+			EncodingUtil::DecodeUnsignedLEB128(value, result.children_idx);
+		} else {
+			result.children_idx = 0;
+		}
+		return result;
+	}
+	static string_t DecodeStringData(const_data_ptr_t value) {
+		uint32_t length;
+		value += EncodingUtil::DecodeUnsignedLEB128(value, length);
+		return string_t(const_char_ptr_cast(value), length);
+	}
 	DUCKDB_API static VariantDecimalData DecodeDecimalData(const UnifiedVariantVectorData &variant, idx_t row,
 	                                                       uint32_t value_index);
 	DUCKDB_API static VariantNestedData DecodeNestedData(const UnifiedVariantVectorData &variant, idx_t row,

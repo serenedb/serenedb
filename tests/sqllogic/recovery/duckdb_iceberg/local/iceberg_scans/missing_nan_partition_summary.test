@@ -1,7 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3056
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 # description: Missing or NULL manifest contains_nan must not prune NaN partitions
@@ -10,8 +6,9 @@ skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+# sdb_logs can read the in-memory log. SereneDB sends logs to stdout by default.
 statement ok
-CALL enable_logging('Iceberg');
+CALL enable_logging('Iceberg', storage='memory');
 
 foreach type FLOAT DOUBLE
 
@@ -235,6 +232,7 @@ query
 SELECT count(*) = CASE WHEN '${flag}' = 'false' THEN 0 ELSE 2 END
 FROM iceberg_scan('${__TEST_DIR__}/nan_${type}_${flag}.metadata.json') WHERE x = ${nan}::${type};
 ----
+?column?
 t
 
 endloop
@@ -245,6 +243,7 @@ query
 SELECT count(*) = CASE WHEN '${flag}' = 'false' THEN 0 ELSE 2 END
 FROM iceberg_scan('${__TEST_DIR__}/nan_${type}_${flag}.metadata.json') WHERE x ${op} 5;
 ----
+?column?
 t
 
 endloop
@@ -254,12 +253,14 @@ query
 SELECT (count(*) > 0) = ('${flag}' = 'false')
 FROM sdb_logs() WHERE type = 'Iceberg' AND message LIKE '%skipped ''manifest_file''%';
 ----
+?column?
 t
 
 query
 SELECT contains_nan IS NOT DISTINCT FROM CASE WHEN '${flag}' IN ('NULL', 'absent') THEN NULL ELSE '${flag}' = 'true' END
 FROM iceberg_partition_stats('${__TEST_DIR__}/nan_${type}_${flag}.metadata.json');
 ----
+?column?
 t
 
 endloop

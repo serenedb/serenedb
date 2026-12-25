@@ -108,7 +108,7 @@ idx_t ColumnReader::FileOffset() const {
 			                            "dictionary page offset (%lld)",
 			                            reader.GetFileName(), chunk->meta_data.dictionary_page_offset);
 		}
-		min_offset = MinValue<idx_t>(min_offset, NumericCast<idx_t>(chunk->meta_data.dictionary_page_offset));
+		min_offset = std::min<idx_t>(min_offset, NumericCast<idx_t>(chunk->meta_data.dictionary_page_offset));
 	}
 	if (chunk->meta_data.__isset.index_page_offset) {
 		if (chunk->meta_data.index_page_offset < 0) {
@@ -116,14 +116,14 @@ idx_t ColumnReader::FileOffset() const {
 			                            "index page offset (%lld)",
 			                            reader.GetFileName(), chunk->meta_data.index_page_offset);
 		}
-		min_offset = MinValue<idx_t>(min_offset, NumericCast<idx_t>(chunk->meta_data.index_page_offset));
+		min_offset = std::min<idx_t>(min_offset, NumericCast<idx_t>(chunk->meta_data.index_page_offset));
 	}
 	if (chunk->meta_data.data_page_offset < 0) {
 		throw InvalidInputException("Failed to read file \"%s\": metadata is corrupt. Column has invalid "
 		                            "data page offset (%lld)",
 		                            reader.GetFileName(), chunk->meta_data.data_page_offset);
 	}
-	min_offset = MinValue<idx_t>(min_offset, NumericCast<idx_t>(chunk->meta_data.data_page_offset));
+	min_offset = std::min<idx_t>(min_offset, NumericCast<idx_t>(chunk->meta_data.data_page_offset));
 
 	return min_offset;
 }
@@ -305,7 +305,7 @@ void ColumnReader::PrepareRead(optional_ptr<const TableFilter> filter, optional_
 		// No prefetch yet, prefetch the full header in one go (so thrift won't read byte-by-byte from storage)
 		// 256 bytes should cover almost all headers (unless it's a V2 header with really LONG string statistics)
 		static constexpr idx_t ASSUMED_HEADER_SIZE = 256;
-		const auto prefetch_size = MinValue(trans.GetSize() - trans.GetLocation(), ASSUMED_HEADER_SIZE);
+		const auto prefetch_size = std::min(trans.GetSize() - trans.GetLocation(), ASSUMED_HEADER_SIZE);
 		trans.Prefetch(trans.GetLocation(), prefetch_size);
 		Read(page_hdr);
 		trans.ClearPrefetch();
@@ -613,7 +613,7 @@ idx_t ColumnReader::ReadPageHeaders(idx_t max_read, optional_ptr<const TableFilt
 		PrepareRead(filter, filter_state, rows_to_skip);
 		page_ordinal++;
 	}
-	return MinValue<idx_t>(MinValue<idx_t>(max_read, page_rows_available), STANDARD_VECTOR_SIZE);
+	return std::min<idx_t>(std::min<idx_t>(max_read, page_rows_available), STANDARD_VECTOR_SIZE);
 }
 
 bool ColumnReader::PrepareRead(idx_t read_now, data_ptr_t define_out, data_ptr_t repeat_out, idx_t result_offset) {

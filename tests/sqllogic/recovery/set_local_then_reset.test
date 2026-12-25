@@ -26,6 +26,13 @@ statement ok
 SET LOCAL async_threads TO DEFAULT;
 
 
+query
+SELECT current_setting('threads') AS threads, current_setting('async_threads') AS async_threads;
+----
+threads	async_threads
+4	6
+
+
 statement ok
 RESET ALL;
 
@@ -70,3 +77,57 @@ SELECT current_setting('threads') AS threads, current_setting('async_threads') A
 ----
 threads	async_threads
 4	6
+
+
+statement ok
+BEGIN;
+
+
+statement ok
+SET LOCAL threads = 4;
+
+
+statement ok
+SET SESSION "Threads" = 4;
+
+
+statement ok
+SET LOCAL async_threads = 6;
+
+
+statement ok
+SET SESSION async_threads TO DEFAULT;
+
+
+statement ok
+SET LOCAL threads = 1;
+
+
+statement ok
+SET LOCAL async_threads = 2;
+
+
+query
+SELECT current_setting('threads') AS threads, current_setting('async_threads') AS async_threads;
+----
+threads	async_threads
+1	2
+
+
+statement ok
+COMMIT;
+
+
+statement ok
+SET GLOBAL threads = 5;
+
+
+statement ok
+SET GLOBAL async_threads = 7;
+
+
+query
+SELECT current_setting('threads') AS threads, current_setting('async_threads') AS async_threads;
+----
+threads	async_threads
+4	7

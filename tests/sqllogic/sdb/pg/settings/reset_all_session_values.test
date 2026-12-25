@@ -71,6 +71,46 @@ x
 
 
 statement ok
+SET SESSION default_order = 'desc';
+
+
+statement ok
+BEGIN;
+
+
+statement ok
+RESET LOCAL ALL;
+
+
+statement ok
+RESET ALL;
+
+
+statement ok
+SET LOCAL default_order = 'desc';
+
+
+query
+SELECT x FROM (VALUES (1), (2)) t(x) ORDER BY x;
+----
+x
+2
+1
+
+
+statement ok
+COMMIT;
+
+
+query
+SELECT x FROM (VALUES (1), (2)) t(x) ORDER BY x;
+----
+x
+1
+2
+
+
+statement ok
 CREATE ROLE rasv_alias LOGIN PASSWORD 'rasv';
 
 

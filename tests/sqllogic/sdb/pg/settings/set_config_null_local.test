@@ -46,4 +46,26 @@ statement_timeout
 
 
 statement ok
-RESET statement_timeout;
+BEGIN;
+
+
+statement ok
+RESET LOCAL statement_timeout;
+
+
+query
+SELECT set_config('Statement_Timeout', NULL, false) AS v;
+----
+v
+0
+
+
+statement ok
+COMMIT;
+
+
+query
+SELECT current_setting('statement_timeout') AS timeout, current_setting('max_execution_time') AS millis;
+----
+timeout	millis
+0	0

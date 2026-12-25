@@ -400,8 +400,11 @@ statement error schema "shop" does not exist
 CREATE TABLE shop.other (id INT);
 
 
-statement error relation "orders" does not exist
+statement error
 ALTER TABLE "Shop".orders ADD COLUMN x INT;
+----
+db error: ERROR: relation "Shop.orders" does not exist
+HINT: Did you mean "Shop"."Orders"?
 
 
 statement ok
@@ -412,8 +415,10 @@ statement error type "shop.mood" does not exist
 CREATE TABLE moods (m shop.mood);
 
 
-statement error function "shop.twice" does not exist
+statement error
 DROP FUNCTION shop.twice(INT);
+----
+db error: ERROR: function shop.twice(integer) does not exist
 
 
 statement error does not exist

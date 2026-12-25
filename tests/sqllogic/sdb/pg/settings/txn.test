@@ -256,7 +256,7 @@ ROLLBACK;
 
 
 query
-SELECT current_setting('enable_optimizer') AS optimizer, current_setting('enable_profiling') IS NULL AS no_profiling;
+SELECT current_setting('enable_optimizer') AS optimizer, current_setting('enable_profiling') = '' AS no_profiling;
 ----
 optimizer	no_profiling
 on	t

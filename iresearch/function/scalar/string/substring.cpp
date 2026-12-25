@@ -207,21 +207,11 @@ string_t SubstringGrapheme(Vector &result, const string_t &input, int64_t offset
 		return SubstringEmptyString(result);
 	}
 
-	idx_t ascii_start = 0;
-	idx_t ascii_end = input_size;
 	if (offset < 0) {
-		ascii_start = UnsafeNumericCast<idx_t>(std::max<int64_t>(start - 1, 0));
-	} else {
-		ascii_end = std::min<idx_t>(UnsafeNumericCast<idx_t>(end + 1), input_size);
-	}
-	if (irs::utf8_utils::IsAscii(input_data + ascii_start, ascii_end - ascii_start)) {
-		// all characters are ascii, we can just slice the substring
-		return SubstringSlice(input_data, start, end - start);
-	}
-	// if the characters are not ascii, we need to scan grapheme clusters
-	// first figure out which direction we need to scan
-	// offset = 0 case is taken care of in SubstringStartEnd
-	if (offset < 0) {
+		const auto ascii_start = UnsafeNumericCast<idx_t>(std::max<int64_t>(start - 1, 0));
+		if (irs::utf8_utils::IsAscii(input_data + ascii_start, input_size - ascii_start)) {
+			return SubstringSlice(input_data, start, end - start);
+		}
 		// negative offset, this case is more difficult
 		// we first need to count the number of characters in the string
 		idx_t num_characters = irs::utf8_utils::CountGraphemes(input_data, input_size);
@@ -229,6 +219,8 @@ string_t SubstringGrapheme(Vector &result, const string_t &input, int64_t offset
 		if (!SubstringASCIIBounds(UnsafeNumericCast<int64_t>(num_characters), offset, length, start, end)) {
 			return SubstringEmptyString(result);
 		}
+	} else if (irs::utf8_utils::IsAscii(input_data, std::min<idx_t>(UnsafeNumericCast<idx_t>(end + 1), input_size))) {
+		return SubstringSlice(input_data, start, end - start);
 	}
 
 	// now scan the graphemes of the string to find the positions of the start and end characters

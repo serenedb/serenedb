@@ -37,5 +37,7 @@ private:
 	static std::string EncodeBlob(const QueryWriter::Config &config, std::string_view val);
 };
 
+std::string_view TrimStatement(std::string_view sql);
+
 } // namespace query
 } // namespace dbconnector

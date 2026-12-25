@@ -1,0 +1,139 @@
+# Groups of a column whose rows come as entries of a dictionary, as one value or in runs, against the same groups
+# computed row by row: repeat('', n) makes the lengths depend on another column.
+statement ok
+CREATE TABLE gbl (
+  id BIGINT PRIMARY KEY,
+  n INTEGER,
+  d TEXT USING COMPRESSION dict_fsst,
+  c TEXT,
+  r TEXT USING COMPRESSION dict_fsst
+) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO gbl
+SELECT i, (i * 7919) % 1000,
+       CASE WHEN i % 11 <> 0 THEN repeat('é', ((i * 48271) % 37)::INT) || ((i * 48271) % 500) END,
+       CASE WHEN i < 150000 THEN 'same' END,
+       CASE WHEN i // 5000 % 7 <> 0 THEN repeat('x', (i // 5000 % 29)::INT) END
+FROM range(300000) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) gbl;
+
+
+# A developer build compresses the columns of every aggregate: the plan is pinned without it.
+statement ok
+SET disabled_optimizers = 'compressed_materialization';
+
+
+query
+EXPLAIN (FORMAT compact) SELECT octet_length(d) AS bytes, count(*) AS rows FROM gbl GROUP BY 1;
+----
+QUERY PLAN
+PERFECT_HASH_GROUP_BY (est=150000) Groups: #0; Aggregates: count_star()
+  IRESEARCH_SCAN (est=300000) Table: gbl; Projections: octet_length(d)
+
+
+statement ok
+RESET disabled_optimizers;
+
+
+query
+WITH entries AS (SELECT octet_length(d) AS l, count(*) AS c FROM gbl GROUP BY 1),
+     rows AS (SELECT octet_length(d || repeat('', n)) AS l, count(*) AS c FROM gbl GROUP BY 1)
+SELECT (SELECT count(*) FROM entries) AS groups,
+       (SELECT count(*) FROM (FROM entries EXCEPT ALL FROM rows)) + (SELECT count(*) FROM (FROM rows EXCEPT ALL FROM entries)) AS mismatches;
+----
+groups	mismatches
+76	0
+
+
+query
+WITH entries AS (SELECT length(d) AS l, count(*) AS c, sum(n) AS s, avg(n) AS a, min(n) AS lo, max(id) AS hi FROM gbl GROUP BY 1),
+     rows AS (SELECT length(d || repeat('', n)) AS l, count(*) AS c, sum(n) AS s, avg(n) AS a, min(n) AS lo, max(id) AS hi FROM gbl GROUP BY 1)
+SELECT (SELECT count(*) FROM entries) AS groups,
+       (SELECT count(*) FROM (FROM entries EXCEPT ALL FROM rows)) + (SELECT count(*) FROM (FROM rows EXCEPT ALL FROM entries)) AS mismatches;
+----
+groups	mismatches
+40	0
+
+
+query
+WITH entries AS (SELECT length(d) AS l, count(*) FILTER (WHERE n % 2 = 0) AS even, sum(n) AS s, string_agg(DISTINCT (n % 3)::TEXT, ',' ORDER BY (n % 3)::TEXT) AS thirds FROM gbl GROUP BY 1),
+     rows AS (SELECT length(d || repeat('', n)) AS l, count(*) FILTER (WHERE n % 2 = 0) AS even, sum(n) AS s, string_agg(DISTINCT (n % 3)::TEXT, ',' ORDER BY (n % 3)::TEXT) AS thirds FROM gbl GROUP BY 1)
+SELECT (SELECT count(*) FROM entries) AS groups,
+       (SELECT count(*) FROM (FROM entries EXCEPT ALL FROM rows)) + (SELECT count(*) FROM (FROM rows EXCEPT ALL FROM entries)) AS mismatches;
+----
+groups	mismatches
+40	0
+
+
+query
+WITH entries AS (SELECT octet_length(d) AS l, count(*) AS c, sum(n) AS s FROM gbl WHERE n % 100 = 7 GROUP BY 1),
+     rows AS (SELECT octet_length(d || repeat('', n)) AS l, count(*) AS c, sum(n) AS s FROM gbl WHERE n % 100 = 7 GROUP BY 1)
+SELECT (SELECT count(*) FROM entries) AS groups,
+       (SELECT count(*) FROM (FROM entries EXCEPT ALL FROM rows)) + (SELECT count(*) FROM (FROM rows EXCEPT ALL FROM entries)) AS mismatches;
+----
+groups	mismatches
+75	0
+
+
+query
+SELECT length(c) AS characters, count(*) AS rows, sum(n) AS s, count(*) FILTER (WHERE n < 10) AS few, min(id) AS lo, max(id) AS hi
+FROM gbl GROUP BY 1 ORDER BY 1 NULLS LAST;
+----
+characters	rows	s	few	lo	hi
+4	150000	74925000	1500	0	149999
+NULL	150000	74925000	1500	150000	299999
+
+
+query
+SELECT octet_length(c) AS bytes, count(*) AS rows FROM gbl GROUP BY 1 ORDER BY 1 NULLS LAST;
+----
+bytes	rows
+4	150000
+NULL	150000
+
+
+query
+WITH entries AS (SELECT length(r) AS l, count(*) AS c, sum(n) AS s, avg(n) AS a, count(*) FILTER (WHERE n < 10) AS few FROM gbl GROUP BY 1),
+     rows AS (SELECT length(r || repeat('', n)) AS l, count(*) AS c, sum(n) AS s, avg(n) AS a, count(*) FILTER (WHERE n < 10) AS few FROM gbl GROUP BY 1)
+SELECT (SELECT count(*) FROM entries) AS groups,
+       (SELECT count(*) FROM (FROM entries EXCEPT ALL FROM rows)) + (SELECT count(*) FROM (FROM rows EXCEPT ALL FROM entries)) AS mismatches;
+----
+groups	mismatches
+30	0
+
+
+query
+WITH entries AS (SELECT length(r) AS l, octet_length(c) AS b, count(*) AS c, sum(n) AS s FROM gbl GROUP BY 1, 2),
+     rows AS (SELECT length(r || repeat('', n)) AS l, octet_length(c || repeat('', n)) AS b, count(*) AS c, sum(n) AS s FROM gbl GROUP BY 1, 2)
+SELECT (SELECT count(*) FROM entries) AS groups,
+       (SELECT count(*) FROM (FROM entries EXCEPT ALL FROM rows)) + (SELECT count(*) FROM (FROM rows EXCEPT ALL FROM entries)) AS mismatches;
+----
+groups	mismatches
+52	0
+
+
+query
+SELECT count(DISTINCT length(d)) AS characters, count(DISTINCT octet_length(d)) AS bytes, count(DISTINCT length(c)) AS same, count(DISTINCT length(r)) AS runs FROM gbl;
+----
+characters	bytes	same	runs
+39	75	1	29
+
+
+# two scans feed one table of groups, each with dictionaries of its own
+query
+WITH entries AS (SELECT l, count(*) AS c, sum(n) AS s FROM (SELECT length(d) AS l, n FROM gbl UNION ALL SELECT octet_length(d) AS l, n FROM gbl) GROUP BY 1),
+     rows AS (SELECT l, count(*) AS c, sum(n) AS s FROM (SELECT length(d || repeat('', n)) AS l, n FROM gbl UNION ALL SELECT octet_length(d || repeat('', n)) AS l, n FROM gbl) GROUP BY 1)
+SELECT (SELECT count(*) FROM entries) AS groups,
+       (SELECT count(*) FROM (FROM entries EXCEPT ALL FROM rows)) + (SELECT count(*) FROM (FROM rows EXCEPT ALL FROM entries)) AS mismatches;
+----
+groups	mismatches
+76	0
+
+
+statement ok
+DROP TABLE gbl;

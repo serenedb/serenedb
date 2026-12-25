@@ -70,14 +70,21 @@ protected:
 
 	ClusteredAggrState clustered_state;
 
+	std::string dictionary_id;
+	std::vector<uintptr_t> dictionary_groups;
+	std::vector<uintptr_t> dictionary_addresses;
+
 private:
-	//! Try adding a chunk using the clustered aggregation path. Returns false if not applicable.
-	bool AddChunkClustered(uintptr_t *address_data, DataChunk &payload);
-	data_ptr_t SetGroup(idx_t group, idx_t &new_count) {
+	bool FindStates(DataChunk &groups, ClusteredAggr &clustered);
+	bool FindDictionaryStates(const Vector &group);
+	void FindGroupIds(DataChunk &groups, idx_t count);
+	void FindGroupStates(idx_t count);
+	uintptr_t FindState(idx_t group, data_ptr_t *new_states, idx_t &new_count);
+	data_ptr_t SetGroup(idx_t group, data_ptr_t *new_states, idx_t &new_count) {
 		const auto state = data + group * tuple_size;
 		if (!group_is_set[group]) {
 			group_is_set[group] = true;
-			FlatVector::GetDataMutable<data_ptr_t>(new_state_addresses)[new_count++] = state;
+			new_states[new_count++] = state;
 		}
 		return state;
 	}

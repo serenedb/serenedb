@@ -21,8 +21,6 @@
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/column_binding_map.hpp"
 
-#include <absl/algorithm/container.h>
-
 namespace duckdb {
 
 TopN::TopN(ClientContext &context_p) : context(context_p) {
@@ -87,7 +85,8 @@ static bool KeepsFirstGroups(ClientContext &context, LogicalLimit &limit) {
 	while (order->type == LogicalOperatorType::LOGICAL_PROJECTION) {
 		order = order->children[0].get();
 	}
-	if (!total.IsValid() || order->type != LogicalOperatorType::LOGICAL_ORDER_BY) {
+	if (!total.IsValid() || total.GetIndex() > GroupedAggregateData::MAXIMUM_UNPARTITIONED_GROUPS ||
+	    order->type != LogicalOperatorType::LOGICAL_ORDER_BY) {
 		return false;
 	}
 	auto aggregate = GroupLimitAggregate(*order);

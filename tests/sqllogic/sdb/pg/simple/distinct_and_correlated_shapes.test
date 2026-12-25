@@ -576,3 +576,34 @@ k	same
 
 statement ok
 DROP TABLE narrow_keys;
+
+
+# Fields that are read from the first struct of a group in a random order come from one row.
+
+statement ok
+CREATE TABLE random_firsts AS SELECT (i % 200)::INT AS k, {'a': i::INT, 'b': i::INT, 'c': 'x' || i} AS s FROM range(20000) r(i);
+
+
+query
+SELECT count(*) AS n FROM (SELECT k, (f).a AS a, (f).b AS b FROM (SELECT k, first(s ORDER BY random()) AS f FROM random_firsts GROUP BY k) q) z WHERE a <> b;
+----
+n
+0
+
+
+query
+SELECT count(*) AS n FROM (SELECT k, (f).a AS a, (f).b AS b FROM (SELECT k, first(s ORDER BY k) FILTER (WHERE random() < 0.02) AS f FROM random_firsts GROUP BY k) q) z WHERE a IS DISTINCT FROM b;
+----
+n
+0
+
+
+query
+SELECT count(*) AS n FROM (SELECT DISTINCT ON (k) k, (s).a AS a, (s).b AS b FROM random_firsts ORDER BY k, random()) z WHERE a <> b;
+----
+n
+0
+
+
+statement ok
+DROP TABLE random_firsts;

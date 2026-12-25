@@ -1245,7 +1245,7 @@ static optional_ptr<const Expression> CarriedColumn(const Expression &expr) {
 	const auto &name = aggregate.Function().GetName();
 	const bool carries_column = name == FirstFun::Name || name == "arg_min_nulls_last" ||
 	                            name == "arg_max_nulls_last" || name == "arg_min_null" || name == "arg_max_null";
-	if (!carries_column || aggregate.IsDistinct() ||
+	if (!carries_column || aggregate.IsDistinct() || aggregate.IsVolatile() ||
 	    aggregate.GetChildren()[0]->GetExpressionType() != ExpressionType::BOUND_COLUMN_REF) {
 		return nullptr;
 	}

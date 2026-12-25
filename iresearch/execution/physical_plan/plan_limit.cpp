@@ -72,10 +72,9 @@ static optional_idx GetLimit(BoundLimitNode &limit_val, BoundLimitNode &offset_v
 }
 
 static bool BoundBeatsHashing(ClientContext &context, const idx_t limit, const idx_t rows) {
-	static constexpr idx_t ROWS_PER_GROUP = 128;
-	static constexpr idx_t ROWS_PER_GROUP_OF_THREAD = 32;
+	static constexpr idx_t ROWS_PER_GROUP = 32;
 	return limit <= STANDARD_VECTOR_SIZE ||
-	       limit <= rows / (ROWS_PER_GROUP + ROWS_PER_GROUP_OF_THREAD * TaskScheduler::QueryThreads(context));
+	       limit <= rows / (ROWS_PER_GROUP * (TaskScheduler::QueryThreads(context) + 1));
 }
 
 static void TrySetGroupLimit(ClientContext &context, PhysicalOperator &plan, idx_t limit) {

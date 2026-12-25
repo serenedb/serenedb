@@ -70,6 +70,7 @@ class SlotLimit {
 
  private:
   static constexpr size_t kWordBits = 64;
+  static constexpr size_t kRanksPerBlock = 256;
 
   bool NullsFirst() const {
     return _key.order.null_type == duckdb::OrderByNullType::NULLS_FIRST;
@@ -94,6 +95,7 @@ class SlotLimit {
   const std::shared_ptr<duckdb::DynamicFilterData> _filter;
   const std::unique_ptr<std::atomic<uint64_t>[]> _found;
   const std::unique_ptr<std::atomic<uint32_t>[]> _groups_at;
+  const std::unique_ptr<std::atomic<uint32_t>[]> _groups_in_block;
   ABSL_CACHELINE_ALIGNED std::atomic<size_t> _last;
   ABSL_CACHELINE_ALIGNED std::atomic<size_t> _groups{0};
   std::atomic<size_t> _groups_at_next_look;
@@ -300,7 +302,7 @@ class GroupBoundFilter {
                 size_t count, duckdb::SelectionVector& sel);
   void Keep(const duckdb::TupleDataCollection& groups,
             std::vector<duckdb::data_ptr_t>& rows);
-  bool KeepsMost(const duckdb::GroupedAggregateHashTable& table);
+  double KeptPart(const duckdb::GroupedAggregateHashTable& table);
   std::vector<duckdb::data_ptr_t> RowsOf(
     duckdb::GroupedAggregateHashTable& table);
 
@@ -312,7 +314,7 @@ class GroupBoundFilter {
 };
 
 std::vector<duckdb::data_ptr_t> FirstRows(
-  duckdb::Allocator& allocator, const GroupBound& bound,
+  duckdb::ClientContext& context, const GroupBound& bound,
   const duckdb::TupleDataCollection& groups,
   std::span<duckdb::data_ptr_t> rows);
 
@@ -350,7 +352,7 @@ class BoundedGroups {
   std::string Finish(duckdb::GroupedAggregateHashTable& table);
   std::vector<duckdb::data_ptr_t> RowsOf(
     duckdb::GroupedAggregateHashTable& table);
-  bool KeepsMost(duckdb::GroupedAggregateHashTable& table);
+  double KeptPart(duckdb::GroupedAggregateHashTable& table);
   std::vector<duckdb::data_ptr_t> BestRows(
     duckdb::GroupedAggregateHashTable& table);
   void MovedTo(std::span<const duckdb::data_ptr_t> best_rows);

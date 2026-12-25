@@ -115,7 +115,8 @@ std::span<const ordering::WordRow> BatchSorter::RowsOfFirstGroups(
 }
 
 SortedBatch BatchSorter::Sort(const duckdb::DataChunk& rows, size_t begin,
-                              size_t quantiles) {
+                              size_t quantiles,
+                              ordering::StopCheck check_stop) {
   const auto loaded = Load(rows, begin);
   ordering::WordRow* const items = loaded.data();
   size_t count = loaded.size();
@@ -133,7 +134,8 @@ SortedBatch BatchSorter::Sort(const duckdb::DataChunk& rows, size_t begin,
     count = _limit;
   }
   const auto sorted =
-    is_in_order ? std::span{items, count} : _items.Sort(count, keys);
+    is_in_order ? std::span{items, count}
+                : _items.Sort(count, keys, check_stop);
   batch.rows.reserve(count);
   for (const ordering::WordRow& item : sorted) {
     batch.rows.push_back(static_cast<duckdb::sel_t>(item.row));

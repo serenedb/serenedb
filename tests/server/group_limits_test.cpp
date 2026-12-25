@@ -100,8 +100,8 @@ TEST(SlotLimitTest, ReachesTheKeysOfTheFirstGroupsInOrder) {
   constexpr int32_t kLeast = -20;
   Rng rng{5};
   for (size_t round = 0; round != 400; ++round) {
-    const size_t bits = 1 + rng() % 9;
-    const size_t shift = rng() % 6;
+    const size_t bits = 1 + rng() % 12;
+    const size_t shift = rng() % 4;
     const size_t above = rng() % 3;
     const size_t slots = size_t{1} << (above + bits + shift);
     const bool falls = rng() % 2 != 0;
@@ -868,7 +868,7 @@ TEST(BoundedGroupsTest, OneThreadKnowsTheRowsOfItsBestGroups) {
         continue;
       }
       groups.ReadNewGroups(table);
-      ASSERT_FALSE(groups.KeepsMost(table));
+      ASSERT_LE(groups.KeptPart(table), 0.5);
       auto best = groups.BestRows(table);
       ASSERT_EQ(kLimit, best.size());
       duckdb::TupleDataChunkState moved;
@@ -1065,7 +1065,7 @@ TEST(BoundedGroupsTest, FirstRowsOfGroupsWithTiesInTheFirstKey) {
       rows.resize(table.GroupRows(rows.data(), rows.size()));
       irs::GroupBoundFilter{allocator, bound}.Keep(collection, rows);
       EXPECT_LT(rows.size(), table.Count());
-      auto first = irs::FirstRows(allocator, bound, collection, rows);
+      auto first = irs::FirstRows(context, bound, collection, rows);
       ASSERT_EQ(limit, first.size());
       const auto found = ValuesOf(collection, std::move(first), 1);
       EXPECT_TRUE(std::equal(found.begin(), found.end(), wanted.begin()));

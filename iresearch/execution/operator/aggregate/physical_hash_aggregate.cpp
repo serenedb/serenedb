@@ -1128,10 +1128,11 @@ void PhysicalHashAggregate::LocalSourceFinished(ExecutionContext &, GlobalSource
                                                 LocalSourceState &lstate_p) const {
 	auto &gstate = gstate_p.Cast<HashAggregateGlobalSourceState>();
 	auto &lstate = lstate_p.Cast<HashAggregateLocalSourceState>();
-	if (!std::exchange(lstate.is_reading, false) || gstate.reading_threads.fetch_sub(1) != 1) {
+	if (!std::exchange(lstate.is_reading, false)) {
 		return;
 	}
-	if (gstate.state_index.load() < groupings.size() && !gstate.enough_rows.load()) {
+	const auto is_done = gstate.enough_rows.load() || gstate.state_index.load() >= groupings.size();
+	if (gstate.reading_threads.fetch_sub(1) != 1 || !is_done) {
 		return;
 	}
 	auto &sink = sink_state->Cast<HashAggregateGlobalSinkState>();

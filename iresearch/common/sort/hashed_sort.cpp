@@ -8,6 +8,7 @@
 #include "iresearch/common/types/hyperloglog.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/parallel/thread_context.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/math_utils.hpp"
 
 #include <absl/algorithm/container.h>

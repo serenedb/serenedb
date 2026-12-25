@@ -96,7 +96,8 @@ class BatchSorter {
       _keys{columns.KeyTypes(), columns.KeyModifiers(), columns.KeyRanges()} {}
 
   SortedBatch Sort(const duckdb::DataChunk& rows, size_t begin,
-                   size_t quantiles);
+                   size_t quantiles,
+                   ordering::StopCheck check_stop = ordering::kNeverStops);
   std::span<const ordering::WordRow> RowsOfFirstGroups(
     const duckdb::DataChunk& rows);
 

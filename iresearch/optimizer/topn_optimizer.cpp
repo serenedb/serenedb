@@ -357,13 +357,47 @@ std::shared_ptr<DynamicFilterData> TopN::PushDynamicFilterIntoScans(const std::v
 	return filter_data;
 }
 
+static bool KeepsFewRows(ClientContext &context, LogicalTopN &topn) {
+	static constexpr idx_t FEW_ROWS = 5000;
+	static constexpr double FEW_OF_ALL = 0.007;
+	const auto kept = topn.limit + topn.offset;
+	const auto rows = topn.children[0]->EstimateCardinality(context);
+	return kept <= FEW_ROWS || static_cast<double>(kept) <= FEW_OF_ALL * static_cast<double>(rows);
+}
+
+static bool ComputesNarrowerRows(const LogicalProjection &proj) {
+	static constexpr idx_t WIDE = NumericLimits<uint32_t>::Maximum();
+	column_binding_set_t carried;
+	for (auto &expr : proj.expressions) {
+		if (expr->GetExpressionType() == ExpressionType::BOUND_COLUMN_REF) {
+			carried.insert(expr->Cast<BoundColumnRefExpression>().Binding());
+		}
+	}
+	idx_t input_width = 0;
+	idx_t result_width = 0;
+	for (auto &expr : proj.expressions) {
+		if (expr->GetExpressionType() == ExpressionType::BOUND_COLUMN_REF) {
+			continue;
+		}
+		result_width += GetTypeIdSize(expr->GetReturnType().InternalType());
+		ExpressionIterator::VisitExpression<BoundColumnRefExpression>(*expr, [&](const BoundColumnRefExpression &input) {
+			if (carried.insert(input.Binding()).second) {
+				const auto type = input.GetReturnType().InternalType();
+				input_width += TypeIsConstantSize(type) ? GetTypeIdSize(type) : WIDE;
+			}
+		});
+	}
+	return result_width < input_width;
+}
+
 // Lift the TopN's child projection above the TopN so its computed expressions run
 // on the K survivors instead of every input row. Only fires when every sort key is
 // a plain passthrough (col-ref) output of the projection, so the TopN can sort the
 // projection's child directly. The projection is handed to `projections` so the
 // reconstruction loop rebuilds it above the TopN, alongside the ones it collected
 // from between LIMIT and ORDER BY. Returns true if it lifted.
-static bool LiftProjectionThroughTopN(LogicalTopN &topn, std::vector<std::unique_ptr<LogicalOperator>> &projections) {
+static bool LiftProjectionThroughTopN(ClientContext &context, LogicalTopN &topn,
+                                      std::vector<std::unique_ptr<LogicalOperator>> &projections) {
 	auto &proj = topn.children[0]->Cast<LogicalProjection>();
 
 	for (auto &order : topn.orders) {
@@ -386,6 +420,9 @@ static bool LiftProjectionThroughTopN(LogicalTopN &topn, std::vector<std::unique
 	}
 	if (!has_computed) {
 		return false; // nothing to defer past the limit
+	}
+	if (!KeepsFewRows(context, topn) && ComputesNarrowerRows(proj)) {
+		return false;
 	}
 
 	// Sort on the projection's inputs directly (the col-refs the keys passed through).
@@ -484,7 +521,7 @@ std::unique_ptr<LogicalOperator> TopN::Optimize(std::unique_ptr<LogicalOperator>
 		// of what LimitPushdown already does for a bare LIMIT). It joins the
 		// collected projections and is rebuilt above the TopN by the loop below.
 		if (op->children[0]->type == LogicalOperatorType::LOGICAL_PROJECTION) {
-			LiftProjectionThroughTopN(op->Cast<LogicalTopN>(), projections);
+			LiftProjectionThroughTopN(context, op->Cast<LogicalTopN>(), projections);
 		}
 
 		// reconstruct all projection nodes above limit operator

@@ -100,6 +100,8 @@ public:
 private:
 	std::unique_ptr<GroupedAggregateHashTable> CreateTable() const;
 	void MakeRoom();
+	void Clean();
+	void DropGroups();
 	void MoveRows(std::vector<data_ptr_t> &rows);
 
 	ClientContext &context;
@@ -107,6 +109,7 @@ private:
 	const irs::GroupBound &bound;
 	irs::BoundedGroups bounded;
 	std::unique_ptr<GroupedAggregateHashTable> table;
+	idx_t lookups = 0;
 };
 
 GroupTopNRun::GroupTopNRun(ClientContext &context_p, const GroupTopNTable &top_n_p, irs::GroupBound &bound_p)
@@ -126,18 +129,40 @@ void GroupTopNRun::Sink(DataChunk &groups, DataChunk &payload, const std::vector
 	if (count == 0) {
 		return;
 	}
-	if (bound.boundary.Key().HasValue() && table->Count() + count > table->ResizeThreshold()) {
-		MakeRoom();
+	if (bound.boundary.Key().HasValue()) {
+		if (table->Count() + count > table->ResizeThreshold()) {
+			MakeRoom();
+		} else {
+			Clean();
+		}
 	}
+	lookups += count;
 	bounded.AddTo(*table, groups, payload, filter, count);
 }
 
 void GroupTopNRun::MakeRoom() {
 	bounded.ReadNewGroups(*table);
-	if (bounded.KeepsMost(*table)) {
+	if (bounded.KeptPart(*table) > 0.5) {
 		table->Resize(2 * table->Capacity());
+	} else {
+		DropGroups();
+	}
+}
+
+void GroupTopNRun::Clean() {
+	static constexpr idx_t LOOKUPS_PER_GROUP = 4;
+	static constexpr idx_t SLOTS_PER_GROUP = 3;
+	if (lookups < LOOKUPS_PER_GROUP * table->Count() || SLOTS_PER_GROUP * table->Count() < table->Capacity()) {
 		return;
 	}
+	lookups = 0;
+	bounded.ReadNewGroups(*table);
+	if (bounded.KeptPart(*table) < 0.75) {
+		DropGroups();
+	}
+}
+
+void GroupTopNRun::DropGroups() {
 	auto best = bounded.BestRows(*table);
 	if (table->GetMaterializedCount() < 2 * table->Capacity()) {
 		table->KeepRows(best.data(), best.size());
@@ -378,7 +403,7 @@ void GroupTopNGlobalSinkState::Sort(ClientContext &context, const GroupTopNTable
 			rows.insert(rows.end(), part.rows.begin(), part.rows.end());
 		}
 	}
-	rows = irs::FirstRows(BufferAllocator::Get(context), bound, runs[0]->Groups(), rows);
+	rows = irs::FirstRows(context, bound, runs[0]->Groups(), rows);
 	rows.erase(rows.begin(), rows.begin() + std::min<idx_t>(top_n.Offset(), rows.size()));
 	row_count = rows.size();
 	parts.clear();

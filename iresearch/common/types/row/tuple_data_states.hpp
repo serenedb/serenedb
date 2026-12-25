@@ -9,7 +9,6 @@
 #pragma once
 
 #include <absl/synchronization/mutex.h>
-#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/types/vector.hpp"
 #include "iresearch/common/types/vector_cache.hpp"
@@ -75,14 +74,6 @@ public:
 	}
 
 	void clear() {
-		handles.clear();
-	}
-
-	void acquire_handles(std::vector<BufferHandle> &pins) {
-		irs::containers::ReserveMore(pins, handles.size());
-		for (auto &handle : handles) {
-			pins.emplace_back(std::move(handle.second));
-		}
 		handles.clear();
 	}
 

@@ -72,3 +72,35 @@ has_all	incomplete
 endloop
 
 endloop
+
+statement ok
+CREATE TABLE tagged AS
+SELECT i, i % 100 AS id, CASE i // 100 % 5 WHEN 0 THEN NULL WHEN 1 THEN [] WHEN 2 THEN [NULL] WHEN 3 THEN [1] ELSE [1, NULL] END AS tags
+FROM range(50000) t(i);
+
+statement ok
+CREATE TABLE tagged_backwards AS
+SELECT * FROM tagged ORDER BY i DESC;
+
+foreach threads 1 4
+
+statement ok
+SET threads = ${threads};
+
+foreach limit 1 2 3 4 5 6 7 8 9 10 50 120 211
+
+query
+SELECT (count(*) = ${limit})::INTEGER AS has_all, min(c) AS fewest, max(c) AS most
+FROM (
+  SELECT id * 3 AS n, tags, count(*) AS c
+  FROM (FROM tagged UNION ALL FROM tagged_backwards) both_inputs
+  GROUP BY n, tags
+  LIMIT ${limit}
+) found;
+----
+has_all	fewest	most
+1	200	200
+
+endloop
+
+endloop

@@ -1,8 +1,8 @@
 #include "iresearch/parser/qualified_name.hpp"
 
-#include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 #include "iresearch/parser/parsed_data/parse_info.hpp"
+#include "iresearch/parser/parser_options.hpp"
 #include "iresearch/common/exception/parser_exception.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/types/hash.hpp"
@@ -84,11 +84,7 @@ ComponentsError ParseComponentsInto(std::string_view input, IdentifierCaseMode m
 				}
 				entry += input[idx];
 			}
-			if (mode == IdentifierCaseMode::LOWERCASE) {
-				entry = absl::AsciiStrToLower(entry);
-			} else if (mode == IdentifierCaseMode::UPPERCASE) {
-				entry = absl::AsciiStrToUpper(entry);
-			}
+			entry = FoldIdentifier(entry, mode);
 		}
 		result.emplace_back(std::move(entry));
 		if (idx < input.size()) {

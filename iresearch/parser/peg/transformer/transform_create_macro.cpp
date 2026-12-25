@@ -149,9 +149,9 @@ static bool ApplyReturnsClause(PEGTransformer &transformer, ParseResult &returns
 	auto &columns =
 	    PEGTransformerFactory::ExtractResultFromParens(returned.Cast<ListParseResult>().Child<ListParseResult>(1));
 	for (auto &column : PEGTransformerFactory::ExtractParseResultsFromList(columns)) {
-		auto entry = transformer.Transform<std::pair<Identifier, LogicalType>>(column);
-		macro_function.return_names.push_back(entry.first.GetIdentifierName());
-		macro_function.return_types.push_back(std::move(entry.second));
+		auto [name, type] = transformer.Transform<std::pair<Identifier, std::unique_ptr<ParsedExpression>>>(column);
+		macro_function.return_names.push_back(name.GetIdentifierName());
+		macro_function.return_types.push_back(PEGTransformerFactory::TransformType(transformer, std::move(type)));
 	}
 	return true;
 }

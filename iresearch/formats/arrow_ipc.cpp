@@ -505,7 +505,7 @@ ArrowIpcMessage ArrowIpcMessage::Parse(const_data_ptr_t metadata, idx_t size) {
 		if (!header.Exists()) {
 			ThrowIpc("a dictionary batch has no data");
 		}
-		DUCKDB_EXPLICIT_FALLTHROUGH;
+		[[fallthrough]];
 	case ArrowIpcMessageType::RECORD_BATCH: {
 		result.length = header.Scalar<int64_t>(BATCH_LENGTH, 0);
 		if (result.length < 0) {
@@ -787,7 +787,7 @@ std::shared_ptr<ArrowArrayWrapper> AppendDictionary(const ArrowIpcField &field, 
 	                                                     static_cast<const DecodedArrayData *>(tail.private_data)};
 	const std::array<idx_t, 2> lengths {static_cast<idx_t>(head.length), static_cast<idx_t>(tail.length)};
 	const auto add = [&](idx_t size) {
-		auto buffer = allocator.Allocate(MaxValue<idx_t>(size, 1));
+		auto buffer = allocator.Allocate(std::max<idx_t>(size, 1));
 		const auto pointer = buffer.get();
 		data->owned.push_back(std::move(buffer));
 		data->buffers.push_back(pointer);
@@ -980,7 +980,7 @@ void ArrowIpcDecoder::Decode(const ArrowIpcMessage &message, const ArrowIpcBody 
 				if (uncompressed > (int64_t(1) << 40)) {
 					ThrowIpc("a buffer's uncompressed length is too large");
 				}
-				auto target = allocator.Allocate(MaxValue<idx_t>(static_cast<idx_t>(uncompressed), 1));
+				auto target = allocator.Allocate(std::max<idx_t>(static_cast<idx_t>(uncompressed), 1));
 				std::string error;
 				if (!decompressor->TryDecompress(ArrowIpcBlockCodec(message.codec), pointer, size, target.get(),
 				                                 static_cast<idx_t>(uncompressed), error)) {
@@ -1013,11 +1013,10 @@ void ArrowIpcDecoder::Decode(const ArrowIpcMessage &message, const ArrowIpcBody 
 	const auto length = node.length;
 	if (HasValidity(field.layout)) {
 		read_buffer(0);
-		if (data->sizes.back() == 0) {
-			if (node.null_count > 0) {
-				ThrowIpc("a field with nulls has no validity bitmap");
-			}
+		if (node.null_count == 0) {
 			data->buffers.back() = nullptr;
+		} else if (data->sizes.back() == 0) {
+			ThrowIpc("a field with nulls has no validity bitmap");
 		} else if (data->sizes.back() < BitmapBytes(length)) {
 			ThrowIpc("a validity bitmap is smaller than its field");
 		}
@@ -1537,7 +1536,7 @@ int64_t ArrowIpcDecoder::CountedLength(const ArrowIpcMessage &message, const Arr
 		int64_t uncompressed;
 		memcpy(&uncompressed, body.data + span.offset, sizeof(uncompressed));
 		return uncompressed == -1 ? static_cast<idx_t>(span.length) - sizeof(int64_t)
-		                          : static_cast<idx_t>(MaxValue<int64_t>(uncompressed, 0));
+		                          : static_cast<idx_t>(std::max<int64_t>(uncompressed, 0));
 	};
 	const auto require = [&](idx_t index, int64_t count, int64_t width) {
 		if (buffer_size(index) < static_cast<idx_t>(CheckedProduct(count, width))) {
@@ -1545,7 +1544,7 @@ int64_t ArrowIpcDecoder::CountedLength(const ArrowIpcMessage &message, const Arr
 		}
 	};
 	const idx_t first = HasValidity(field.layout) ? 1 : 0;
-	if (first && buffer_size(0) > 0 && buffer_size(0) < BitmapBytes(length)) {
+	if (first && node.null_count != 0 && buffer_size(0) > 0 && buffer_size(0) < BitmapBytes(length)) {
 		ThrowIpc("a record batch claims more rows than its buffers hold");
 	}
 	switch (field.layout) {
@@ -1956,7 +1955,7 @@ void ArrowIpcEncoder::CollectField(const ArrowArray &array, idx_t field_index, A
 		throw InternalException("Arrow IPC output takes arrays without an offset");
 	}
 	const auto length = array.length;
-	out.nodes.push_back({length, MaxValue<int64_t>(array.null_count, 0)});
+	out.nodes.push_back({length, std::max<int64_t>(array.null_count, 0)});
 	idx_t buffer = 0;
 	const auto add = [&](idx_t size, bool validity) {
 		const auto data = static_cast<const_data_ptr_t>(array.buffers[buffer++]);

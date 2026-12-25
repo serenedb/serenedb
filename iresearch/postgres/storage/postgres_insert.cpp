@@ -24,15 +24,20 @@
 namespace duckdb {
 
 PostgresInsert::PostgresInsert(PhysicalPlan &physical_plan, PostgresCatalog &pg_catalog, ClientContext &context,
-                               LogicalOperator &op, TableCatalogEntry &table)
+                               LogicalOperator &op, TableCatalogEntry &table, std::vector<PhysicalIndex> columns_p)
     : PhysicalOperator(physical_plan, PhysicalOperatorType::EXTENSION, op.types, 1), table(&table), schema(nullptr),
-      use_plain_inserts(UsePlainInserts(pg_catalog, context)) {
+      columns(std::move(columns_p)), use_plain_inserts(columns.empty() || UsePlainInserts(pg_catalog, context)) {
 }
 
 PostgresInsert::PostgresInsert(PhysicalPlan &physical_plan, PostgresCatalog &pg_catalog, ClientContext &context,
                                LogicalOperator &op, SchemaCatalogEntry &schema, std::unique_ptr<BoundCreateTableInfo> info)
     : PhysicalOperator(physical_plan, PhysicalOperatorType::EXTENSION, op.types, 1), table(nullptr), schema(&schema),
       info(std::move(info)), use_plain_inserts(UsePlainInserts(pg_catalog, context)) {
+	auto &created = this->info->Base().columns;
+	columns.reserve(created.PhysicalColumnCount());
+	for (auto &column : created.Physical()) {
+		columns.push_back(column.Physical());
+	}
 }
 
 //===--------------------------------------------------------------------===//
@@ -40,9 +45,10 @@ PostgresInsert::PostgresInsert(PhysicalPlan &physical_plan, PostgresCatalog &pg_
 //===--------------------------------------------------------------------===//
 class PostgresInsertCopyGlobalState : public GlobalSinkState {
 public:
-	explicit PostgresInsertCopyGlobalState(ClientContext &context, PostgresTableEntry &table, PostgresCopyFormat format)
+	PostgresInsertCopyGlobalState(PostgresTableEntry &table, PostgresCopyFormat format,
+	                              std::span<const PhysicalIndex> columns)
 	    : table(table), insert_count(0), format(format) {
-		copy_state.remote_types = table.GetRemoteTypes();
+		copy_state.remote_types = table.GetRemoteTypes(columns);
 	}
 
 	PostgresTableEntry &table;
@@ -90,27 +96,20 @@ public:
 	}
 };
 
-std::unique_ptr<GlobalSinkState> PostgresInsert::GetGlobalSinkStateCopy(ClientContext &context) const {
-	optional_ptr<PostgresTableEntry> insert_table;
-	if (!table) {
-		auto &schema_ref = *schema.get_mutable();
-		insert_table =
-		    &schema_ref.CreateTable(schema_ref.GetCatalogTransaction(context), *info)->Cast<PostgresTableEntry>();
-	} else {
-		insert_table = &table.get_mutable()->Cast<PostgresTableEntry>();
+static std::string InsertTarget(const PostgresTableEntry &table, std::span<const PhysicalIndex> columns) {
+	auto target = absl::StrCat(PostgresUtils::WriteIdentifier(table.ParentSchemaName().GetIdentifierName()), ".",
+	                           PostgresUtils::WriteIdentifier(table.name.GetIdentifierName()));
+	if (!columns.empty() && columns.size() != table.GetColumns().LogicalColumnCount()) {
+		for (idx_t i = 0; i < columns.size(); ++i) {
+			absl::StrAppend(&target, i ? ", " : " (",
+			                PostgresUtils::WriteIdentifier(table.postgres_names[columns[i].index]));
+		}
+		target.push_back(')');
 	}
-	auto &transaction = PostgresTransaction::Get(context, insert_table->catalog);
-	auto &connection = transaction.GetConnection();
-	auto format = insert_table->GetCopyFormat(context);
-	return std::make_unique<PostgresInsertCopyGlobalState>(context, *insert_table, format);
+	return target;
 }
 
-static std::string GetBaseInsertQuery(const PostgresTableEntry &table) {
-	return absl::StrCat("INSERT INTO ", PostgresUtils::WriteIdentifier(table.ParentSchemaName().GetIdentifierName()),
-	                    ".", PostgresUtils::WriteIdentifier(table.name.GetIdentifierName()), "  VALUES ");
-}
-
-std::unique_ptr<GlobalSinkState> PostgresInsert::GetGlobalSinkStatePlain(ClientContext &context) const {
+std::unique_ptr<GlobalSinkState> PostgresInsert::GetGlobalSinkState(ClientContext &context) const {
 	PostgresTableEntry *insert_table;
 	if (!table) {
 		auto &schema_ref = *schema.get_mutable();
@@ -119,9 +118,14 @@ std::unique_ptr<GlobalSinkState> PostgresInsert::GetGlobalSinkStatePlain(ClientC
 	} else {
 		insert_table = &table.get_mutable()->Cast<PostgresTableEntry>();
 	}
+	if (!use_plain_inserts) {
+		PostgresTransaction::Get(context, insert_table->catalog).GetConnection();
+		return std::make_unique<PostgresInsertCopyGlobalState>(*insert_table, insert_table->GetCopyFormat(context),
+		                                                       columns);
+	}
 	auto result = std::make_unique<PostgresInsertPlainGlobalState>(*insert_table);
-	result->base_insert_query = GetBaseInsertQuery(*insert_table);
-	return std::move(result);
+	result->base_insert_query = absl::StrCat("INSERT INTO ", InsertTarget(*insert_table, columns), " VALUES ");
+	return result;
 }
 
 //===--------------------------------------------------------------------===//
@@ -133,9 +137,7 @@ SinkResultType PostgresInsert::SinkCopy(ExecutionContext &context, DataChunk &ch
 	auto &connection = transaction.GetConnection();
 	if (!gstate.copy_is_active) {
 		// copy hasn't started yet
-		connection.BeginCopyTo(context.client, gstate.copy_state, gstate.format,
-		                       gstate.table.ParentSchemaName().GetIdentifierName(),
-		                       gstate.table.name.GetIdentifierName(), {});
+		connection.BeginCopyTo(context.client, gstate.copy_state, gstate.format, InsertTarget(gstate.table, columns));
 		gstate.copy_is_active = true;
 	}
 	connection.CopyChunk(context.client, gstate.copy_state, chunk);
@@ -151,16 +153,24 @@ SinkResultType PostgresInsert::SinkPlain(ExecutionContext &context, DataChunk &c
 	static constexpr const idx_t INSERT_FLUSH_SIZE = 8000;
 
 	auto &gstate = input.global_state.Cast<PostgresInsertPlainGlobalState>();
-	if (!gstate.serializer) {
-		gstate.serialization = std::make_unique<irs::pg::SerializationContext>();
-		irs::pg::FillContext(context.client, *gstate.serialization);
-		irs::pg::SetCopyCsv(*gstate.serialization, ',', '\'', '\'', "NULL", "", false);
-		const std::vector<irs::pg::VarFormat> formats(chunk.ColumnCount(), irs::pg::VarFormat::CopyCsvQuoted);
-		gstate.serializer =
-		    std::make_unique<irs::pg::ChunkSerializer>(chunk.GetTypes(), formats, *gstate.serialization);
+	if (columns.empty()) {
+		message::Writer writer(gstate.values);
+		for (idx_t i = 0; i < chunk.size(); ++i) {
+			writer.Write("(DEFAULT),");
+		}
+		writer.Commit(false);
+	} else {
+		if (!gstate.serializer) {
+			gstate.serialization = std::make_unique<irs::pg::SerializationContext>();
+			irs::pg::FillContext(context.client, *gstate.serialization);
+			irs::pg::SetCopyCsv(*gstate.serialization, ',', '\'', '\'', "NULL", "", false);
+			const std::vector<irs::pg::VarFormat> formats(chunk.ColumnCount(), irs::pg::VarFormat::CopyCsvQuoted);
+			gstate.serializer =
+			    std::make_unique<irs::pg::ChunkSerializer>(chunk.GetTypes(), formats, *gstate.serialization);
+		}
+		gstate.serializer->Write(gstate.values, *gstate.serialization, chunk, 0, chunk.size(),
+		                         {.delimited = true, .before = "(", .after = "),"});
 	}
-	gstate.serializer->Write(gstate.values, *gstate.serialization, chunk, 0, chunk.size(),
-	                         {.delimited = true, .before = "(", .after = "),"});
 	gstate.insert_count += chunk.size();
 	if (gstate.Pending() >= INSERT_FLUSH_SIZE) {
 		auto &transaction = PostgresTransaction::Get(context.client, gstate.table.catalog);
@@ -181,7 +191,7 @@ SinkFinalizeType PostgresInsert::FinalizeCopy(Pipeline &pipeline, Event &event, 
 	// update the approx_num_pages - approximately 8 bytes per column per row
 	idx_t bytes_per_page = 8192;
 	idx_t bytes_per_row = gstate.table.GetColumns().LogicalColumnCount() * 8;
-	idx_t rows_per_page = MaxValue<idx_t>(1, bytes_per_page / bytes_per_row);
+	idx_t rows_per_page = std::max<idx_t>(1, bytes_per_page / bytes_per_row);
 	gstate.table.approx_num_pages.fetch_add(gstate.insert_count / rows_per_page, std::memory_order_acq_rel);
 	return SinkFinalizeType::READY;
 }
@@ -310,7 +320,7 @@ PhysicalOperator &PostgresCatalog::PlanInsert(ClientContext &context, PhysicalPl
 	D_ASSERT(plan);
 	MaterializePostgresScans(*plan);
 
-	auto &insert = planner.Make<PostgresInsert>(*this, context, op, op.table);
+	auto &insert = planner.Make<PostgresInsert>(*this, context, op, op.table, std::move(op.columns));
 	insert.children.push_back(*plan);
 	return insert;
 }

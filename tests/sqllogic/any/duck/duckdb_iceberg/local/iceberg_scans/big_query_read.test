@@ -1,0 +1,45 @@
+control substitution on
+
+# FIXME: the checked in avro file is missing field-ids, which the MultiFileReader doesn't forgive.
+
+statement error
+select * from iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/big_query_error', allow_moved_paths=true);
+----
+<REGEX>:.*Field "key" \(field id 119\) is missing from the file schema and has no default expression.*
+
+
+system ok
+cp -R "$TEST_RESOURCES/duckdb_iceberg/data/persistent/big_query_error" '$__TEST_DIR__/big_query_error'
+
+statement ok
+COPY (
+    SELECT status, struct_update(data_file, file_path := replace(data_file.file_path, 'data/persistent/', '')) AS data_file
+    FROM read_avro('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/big_query_error/metadata/24f5f399-c7ec-488d-a9d3-f0aceb454be2-4830b289af0338e2-f-00000-of-00001.avro')
+) TO '${__TEST_DIR__}/big_query_error/metadata/24f5f399-c7ec-488d-a9d3-f0aceb454be2-4830b289af0338e2-f-00000-of-00001.avro' (
+    FORMAT AVRO,
+    ROOT_NAME 'manifest_entry',
+    METADATA {'schema-id': 0, 'partition-spec-id': 0, 'format-version': 2, 'content': 'data'},
+    FIELD_IDS {
+        'status': 0,
+        'data_file': {
+            '__duckdb_field_id': 2,
+            'content': 134,
+            'file_path': 100,
+            'file_format': 101,
+            'partition': {'__duckdb_field_id': 102},
+            'record_count': 103,
+            'file_size_in_bytes': 104,
+            'value_counts': {'__duckdb_field_id': 109, 'key': 119, 'value': 120},
+            'null_value_counts': {'__duckdb_field_id': 110, 'key': 121, 'value': 122},
+            'lower_bounds': {'__duckdb_field_id': 125, 'key': 126, 'value': 127},
+            'upper_bounds': {'__duckdb_field_id': 128, 'key': 129, 'value': 130}
+        }
+    }
+);
+
+query
+SELECT * FROM iceberg_scan('${__TEST_DIR__}/big_query_error', allow_moved_paths=true) ORDER BY id;
+----
+id	name	created_at
+1	Alice	2024-01-01 10:00:00
+2	Bob	2024-02-01 11:30:00

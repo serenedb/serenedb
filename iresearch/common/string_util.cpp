@@ -8,9 +8,11 @@
 #include "iresearch/common/helper.hpp"
 #include "iresearch/common/exception/parser_exception.hpp"
 #include "iresearch/common/random_engine.hpp"
+#include "iresearch/common/swar.hpp"
 #include "fast_float/fast_float.h"
-#include "jaro_winkler.hpp"
-#include "utf8proc_wrapper.hpp"
+#include "iresearch/analysis/text/case/case.hpp"
+#include "iresearch/utils/jaro_winkler.hpp"
+#include "iresearch/utils/utf8_utils.hpp"
 #include "iresearch/common/types/string_type.hpp"
 #include "iresearch/common/operator/cast_operators.hpp"
 
@@ -367,12 +369,27 @@ std::string StringUtil::Title(std::string_view str) {
 	return copy;
 }
 
+template <bool LOWER>
+static bool IsFolded(std::string_view str) {
+	using Bytes = irs::simd::U8x16;
+	const auto is_folded = [](const Bytes &bytes) {
+		return !irs::simd::AnyLane(irs::analysis::casing::CaseConvertAscii<LOWER>(bytes) != bytes);
+	};
+	while (str.size() > SwarEnds::MAX_TEXT_SIZE) {
+		if (!is_folded(irs::simd::Load<Bytes>(str.data()))) {
+			return false;
+		}
+		str.remove_prefix(sizeof(Bytes));
+	}
+	return is_folded(std::bit_cast<Bytes>(SwarEnds(str)));
+}
+
 bool StringUtil::IsLower(std::string_view str) {
-	return absl::c_none_of(str, absl::ascii_isupper);
+	return IsFolded<true>(str);
 }
 
 bool StringUtil::IsUpper(std::string_view str) {
-	return absl::c_none_of(str, absl::ascii_islower);
+	return IsFolded<false>(str);
 }
 
 bool StringUtil::CILessThan(std::string_view s1, std::string_view s2) {
@@ -420,7 +437,7 @@ std::vector<std::string> StringUtil::TopNStrings(std::vector<std::pair<std::stri
 	});
 	std::vector<std::string> result;
 	result.push_back(scores[0].first);
-	for (idx_t i = 1; i < MinValue<idx_t>(scores.size(), n); i++) {
+	for (idx_t i = 1; i < std::min<idx_t>(scores.size(), n); i++) {
 		if (scores[i].second < threshold) {
 			break;
 		}
@@ -498,8 +515,8 @@ idx_t StringUtil::LevenshteinDistance(std::string_view s1_p, std::string_view s2
 			idx_t adjacent_score2 = array.Score(i, j - 1) + 1;
 			idx_t adjacent_score3 = array.Score(i - 1, j - 1) + equal;
 
-			idx_t t = MinValue<idx_t>(adjacent_score1, adjacent_score2);
-			array.Score(i, j) = MinValue<idx_t>(t, adjacent_score3);
+			idx_t t = std::min<idx_t>(adjacent_score1, adjacent_score2);
+			array.Score(i, j) = std::min<idx_t>(t, adjacent_score3);
 		}
 	}
 	return array.Score(len1, len2);
@@ -510,8 +527,7 @@ idx_t StringUtil::SimilarityScore(std::string_view s1, std::string_view s2) {
 }
 
 double StringUtil::SimilarityRating(std::string_view s1, std::string_view s2) {
-	return duckdb_jaro_winkler::jaro_winkler_similarity(s1.data(), s1.data() + s1.size(), s2.data(),
-	                                                    s2.data() + s2.size());
+	return irs::JaroWinklerSimilarity(s1, s2);
 }
 
 std::vector<std::string> StringUtil::TopNLevenshtein(const std::vector<std::string> &strings, std::string_view target, idx_t n,
@@ -777,7 +793,7 @@ idx_t StringUtil::URLDecodeSize(const char *input, idx_t input_size, bool plus_t
 void StringUtil::URLDecodeBuffer(const char *input, idx_t input_size, char *output, bool plus_to_space) {
 	char *output_start = output;
 	URLDecodeInternal<URLEncodeWrite>(input, input_size, output, plus_to_space);
-	if (!Utf8Proc::IsValid(output_start, NumericCast<idx_t>(output - output_start))) {
+	if (!irs::utf8_utils::IsValid(output_start, NumericCast<idx_t>(output - output_start))) {
 		throw InvalidInputException("Failed to decode string \"%s\" using URL decoding - decoded value is invalid UTF8",
 		                            std::string_view(input, input_size));
 	}

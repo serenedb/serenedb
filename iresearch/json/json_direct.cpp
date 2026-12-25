@@ -34,7 +34,7 @@ namespace ondemand = simdjson::ondemand;
 namespace {
 
 void InvalidateRows(ValidityMask &validity, idx_t from, idx_t capacity) {
-	const idx_t aligned = MinValue(AlignValue<idx_t, ValidityMask::BITS_PER_VALUE>(from), capacity);
+	const idx_t aligned = std::min(AlignValue<idx_t, ValidityMask::BITS_PER_VALUE>(from), capacity);
 	for (idx_t row = from; row < aligned; row++) {
 		validity.SetInvalid(row);
 	}
@@ -421,7 +421,7 @@ void JsonDirectDecoder::Refresh(idx_t id, idx_t from, idx_t capacity) {
 void JsonDirectDecoder::Grow(idx_t id) {
 	auto &node = nodes[id];
 	auto &state = states[id];
-	ListVector::Reserve(*state.target, MaxValue<idx_t>(2 * state.list_capacity, STANDARD_VECTOR_SIZE));
+	ListVector::Reserve(*state.target, std::max<idx_t>(2 * state.list_capacity, STANDARD_VECTOR_SIZE));
 	const idx_t from = state.list_capacity;
 	state.list_capacity = ListVector::GetListCapacity(*state.target);
 	Refresh(node.child, from, state.list_capacity);
@@ -1368,7 +1368,7 @@ bool JsonDirectDecoder::FinishGeometry(idx_t id, idx_t count) {
 				state.validity->SetValid(i);
 				continue;
 			}
-		} catch (std::exception &ex) {
+		} catch (const InvalidInputException &ex) {
 			ErrorData error_data(ex);
 			error = error_data.RawMessage();
 		}

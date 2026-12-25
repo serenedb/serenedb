@@ -1,8 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3056
-
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 statement ok
@@ -37,6 +32,7 @@ from range(500) t(i);
 query
 select count(*), sum(id) from my_datalake.default_${__DATABASE__}.compress_default;
 ----
+count	sum
 500	124750
 
 # More inserts (more manifests) still read back correctly under the default compressing codec.
@@ -49,6 +45,7 @@ from range(500, 1000) t(i);
 query
 select count(*), sum(id) from my_datalake.default_${__DATABASE__}.compress_default;
 ----
+count	sum
 1000	499500
 
 # Start transaction to keep necessary credentials in scope
@@ -65,15 +62,18 @@ SET VARIABLE manifest_default = (
 	ORDER BY manifest_sequence_number DESC LIMIT 1
 );
 
+# A BLOB cast to VARCHAR yields hex. Search for the codec bytes in the original 60-byte Avro header.
 query
-SELECT position('deflate' IN (content[1:60]::VARCHAR)) > 0, position('null' IN (content[1:60]::VARCHAR)) = 0
+SELECT position('deflate'::BLOB IN content[1:60]) > 0, position('null'::BLOB IN content[1:60]) = 0
 FROM read_blob(getvariable('manifest_default'));
 ----
+?column?	?column?
 t	t
 
 query
 SELECT count(*) > 0 FROM read_avro(getvariable('manifest_default'));
 ----
+?column?
 t
 
 statement ok
@@ -103,6 +103,7 @@ from range(300) t(i);
 query
 select count(*) from my_datalake.default_${__DATABASE__}.compress_deflate;
 ----
+count
 300
 
 statement ok
@@ -129,6 +130,7 @@ from range(300) t(i);
 query
 select count(*) from my_datalake.default_${__DATABASE__}.compress_none;
 ----
+count
 300
 
 # Start transaction to keep necessary credentials in scope
@@ -144,9 +146,10 @@ SET VARIABLE manifest_none = (
 );
 
 query
-SELECT position('deflate' IN (content[1:60]::VARCHAR)) = 0, position('null' IN (content[1:60]::VARCHAR)) > 0
+SELECT position('deflate'::BLOB IN content[1:60]) = 0, position('null'::BLOB IN content[1:60]) > 0
 FROM read_blob(getvariable('manifest_none'));
 ----
+?column?	?column?
 t	t
 
 statement ok
@@ -174,6 +177,7 @@ from range(300) t(i);
 query
 select count(*) from my_datalake.default_${__DATABASE__}.compress_gzip;
 ----
+count
 300
 
 statement ok
@@ -239,12 +243,14 @@ SELECT
   (SELECT count(*) FROM (SELECT unnest(map_keys(lower_bounds)) FROM (SELECT unnest(data_file) FROM read_avro(getvariable('manifest_bounds'))))),
   (SELECT count(*) FROM (SELECT unnest(map_keys(upper_bounds)) FROM (SELECT unnest(data_file) FROM read_avro(getvariable('manifest_bounds')))));
 ----
+count	count
 2	2
 
 # Record counts survive too.
 query
 SELECT record_count FROM (SELECT unnest(data_file) FROM read_avro(getvariable('manifest_bounds')));
 ----
+record_count
 200
 
 statement ok

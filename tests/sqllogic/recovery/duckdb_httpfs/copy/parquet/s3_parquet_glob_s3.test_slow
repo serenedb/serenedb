@@ -1,7 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3055
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 # description: Test basic globbing of parquet files over s3
@@ -61,8 +57,9 @@ statement ok
 COPY vals FROM 's3://test-bucket/${__DATABASE__}/parquet_glob_s3/glob/t[0-9].parquet' (FORMAT PARQUET);
 
 query
-SELECT * FROM vals ORDER BY 1, 2
+SELECT i, decode(j) FROM vals ORDER BY 1, 2
 ----
+i	decode
 1	a
 2	b
 
@@ -83,31 +80,37 @@ SET s3_url_style='${urlstyle}'
 query
 select count(*) from parquet_scan('s3://test-bucket/${__DATABASE__}/parquet_glob_s3/glob/t[0-9].parquet')
 ----
+count
 2
 
 query
 select count(*) from parquet_scan('s3://test-bucket/${__DATABASE__}/parquet_glob_s3/glob/*')
 ----
+count
 2
 
 query
 select count(*) from parquet_scan('s3://test-bucket/${__DATABASE__}/parquet_glob_s3/glob/*.parquet')
 ----
+count
 2
 
 query
 select count(*) from parquet_scan('s3://test-bucket/${__DATABASE__}/parquet_glob_s3/g*/*.parquet')
 ----
+count
 3
 
 query
 select count(*) from parquet_scan('s3://test-bucket/${__DATABASE__}/parquet_glob_s3/g*/t1.parquet')
 ----
+count
 2
 
 query
 select count(*) from parquet_scan('s3://test-bucket/${__DATABASE__}/parquet_glob_s3/with*/*.parquet')
 ----
+count
 2
 
 # schema mismatch in parquet glob
@@ -116,26 +119,30 @@ select count(*) from parquet_scan('s3://test-bucket/${__DATABASE__}/parquet_glob
 
 # parallel testing
 statement ok
-PRAGMA threads=4
+SET threads=4
 
 query
 select count(*) from parquet_scan('s3://test-bucket/${__DATABASE__}/parquet_glob_s3/glob/*')
 ----
+count
 2
 
 query
 select count(*) from parquet_scan('s3://test-bucket/${__DATABASE__}/parquet_glob_s3/glob/*.parquet')
 ----
+count
 2
 
 query
 select count(*) from parquet_scan('s3://test-bucket/${__DATABASE__}/parquet_glob_s3/g*/*.parquet')
 ----
+count
 3
 
 query
 select count(*) from parquet_scan('s3://test-bucket/${__DATABASE__}/parquet_glob_s3/g*/t1.parquet')
 ----
+count
 2
 
 # Question marks are literal characters, not single-character glob wildcards
@@ -178,6 +185,7 @@ COPY vals TO 's3://test-bucket/${__DATABASE__}/the_horror/?.*[1-0]parquetta??' (
 query
 select count(*) from parquet_scan('s3://test-bucket/${__DATABASE__}/the_horror/?.*[1-0]parquetta??');
 ----
+count
 2
 
 statement ok
@@ -188,6 +196,9 @@ RESET s3_enable_deprecated_url_parameters;
 
 endloop
 
+statement ok
+CALL enable_logging('HTTP', storage='memory');
+
 # S3 glob gives us information necessary to skip HEAD requests
 statement ok
 SET explain_output_format = 'CLI'
@@ -195,7 +206,17 @@ SET explain_output_format = 'CLI'
 query
 EXPLAIN ANALYZE SELECT COUNT(*) FROM 's3://test-bucket/${__DATABASE__}/parquet_glob_s3/g*/*.parquet';
 ----
-analyzed_plan	<REGEX>:.*HTTP Stats.*\#HEAD\: 0.*GET\: 4.*PUT\: 0.*\#POST\: 0.*
+explain_key	explain_value
+analyzed_plan	<REGEX>:.*HTTP Stats.*\#HEAD\: 0.*GET\: 3.*PUT\: 0.*\#POST\: 0.*
+
+query
+SELECT request.type, count(*) FROM sdb_logs_parsed('HTTP') GROUP BY 1 ORDER BY 1;
+----
+type	count
+GET	4
+
+statement ok
+CALL truncate_sdb_logs();
 
 statement ok
 SET s3_allow_recursive_globbing = false;
@@ -204,7 +225,17 @@ SET s3_allow_recursive_globbing = false;
 query
 EXPLAIN ANALYZE SELECT COUNT(*) FROM 's3://test-bucket/${__DATABASE__}/parquet_glob_s3/g*/*.parquet';
 ----
-analyzed_plan	<REGEX>:.*HTTP Stats.*\#HEAD\: 0.*GET\: 4.*PUT\: 0.*\#POST\: 0.*
+explain_key	explain_value
+analyzed_plan	<REGEX>:.*HTTP Stats.*\#HEAD\: 0.*GET\: 3.*PUT\: 0.*\#POST\: 0.*
+
+query
+SELECT request.type, count(*) FROM sdb_logs_parsed('HTTP') GROUP BY 1 ORDER BY 1;
+----
+type	count
+GET	4
+
+statement ok
+CALL truncate_sdb_logs();
 
 statement ok
 SET s3_allow_recursive_globbing = true;
@@ -218,6 +249,7 @@ SET VARIABLE file_list = (SELECT LIST(file) FROM GLOB('s3://test-bucket/${__DATA
 query
 EXPLAIN ANALYZE SELECT COUNT(*) FROM read_parquet(getvariable('file_list'));
 ----
+explain_key	explain_value
 analyzed_plan	<REGEX>:.*HTTP Stats.*\#HEAD\: 3.*GET\: 3.*PUT\: 0.*\#POST\: 0.*
 
 statement ok
@@ -227,10 +259,12 @@ SET enable_http_metadata_cache=true;
 query
 EXPLAIN ANALYZE SELECT COUNT(*) FROM read_parquet(getvariable('file_list'));
 ----
+explain_key	explain_value
 analyzed_plan	<REGEX>:.*HTTP Stats.*\#HEAD\: 3.*GET\: 3.*PUT\: 0.*\#POST\: 0.*
 
 # now head request count should be 0
 query
 EXPLAIN ANALYZE SELECT COUNT(*) FROM read_parquet(getvariable('file_list'));
 ----
+explain_key	explain_value
 analyzed_plan	<REGEX>:.*HTTP Stats.*\#HEAD\: 0.*GET\: 3.*PUT\: 0.*\#POST\: 0.*

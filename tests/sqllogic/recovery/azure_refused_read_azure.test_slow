@@ -1,0 +1,52 @@
+control substitution on
+
+statement ok
+SET GLOBAL http_retries = 0;
+
+statement ok
+SET VARIABLE wrong_key = regexp_replace('${AZURITE_CONNECTION_STRING}', 'AccountKey=[^;]+', 'AccountKey=d3Jvbmc=');
+
+statement ok
+SET VARIABLE unreachable = regexp_replace('${AZURITE_CONNECTION_STRING}', 'BlobEndpoint=http://[^/]+', 'BlobEndpoint=http://127.0.0.1:9');
+
+statement ok
+CREATE SECRET right_key (TYPE azure, CONNECTION_STRING '${AZURITE_CONNECTION_STRING}', SCOPE 'az://testing-private/');
+
+query
+SELECT count(*) AS files FROM read_text('az://testing-private/l.csv');
+----
+files
+1
+
+query
+SELECT count(*) AS files FROM read_text('az://testing-private/${__DATABASE__}_missing.csv');
+----
+files
+0
+
+statement ok
+DROP SECRET right_key;
+
+statement ok
+CREATE SECRET refused (TYPE azure, CONNECTION_STRING (getvariable('wrong_key')), SCOPE 'az://testing-private/');
+
+foreach source read_text('az://testing-private/l.csv') read_blob('az://testing-private/l.csv') glob('az://testing-private/l.csv') read_csv('az://testing-private/l.csv')
+
+statement error
+SELECT count(*) FROM ${source};
+----
+<slt:ignore>reading 'az://testing-private/l.csv' (HTTP 403 <slt:ignore>
+
+
+endloop
+
+statement ok
+DROP SECRET refused;
+
+statement ok
+CREATE SECRET unreachable (TYPE azure, CONNECTION_STRING (getvariable('unreachable')), SCOPE 'az://testing-private/');
+
+statement error
+SELECT count(*) FROM read_text('az://testing-private/l.csv');
+----
+<slt:ignore>Failed to connect to 127.0.0.1 port 9<slt:ignore>

@@ -11,7 +11,7 @@
 #include "iresearch/main/client_data.hpp"
 #include "iresearch/catalog/catalog_search_path.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
-#include "utf8proc_wrapper.hpp"
+#include "iresearch/utils/utf8_utils.hpp"
 
 namespace duckdb_shell {
 
@@ -230,8 +230,8 @@ std::string Prompt::HandleSetting(ShellState &state, const PromptComponent &comp
 	auto &con = GetConnection(state);
 	auto &context = *con.context;
 	if (component.literal == "memory_limit") {
-		auto &config = duckdb::DBConfig::GetConfig(context);
-		return StringUtil::BytesToHumanReadableString(config.options.maximum_memory, 1000);
+		auto &buffer_manager = duckdb::BufferManager::GetBufferManager(context);
+		return StringUtil::BytesToHumanReadableString(buffer_manager.GetMaxMemory(), 1000);
 	}
 	if (component.literal == "memory_usage") {
 		auto &buffer_manager = duckdb::BufferManager::GetBufferManager(context);
@@ -338,7 +338,7 @@ std::string Prompt::HandleText(ShellState &state, const std::string &text, idx_t
 	idx_t start_pos = 0;
 	std::string truncated_text;
 	for (idx_t i = 1; i <= text.size(); i++) {
-		if (i < text.size() && duckdb::Utf8Proc::IsContinuation(text[i])) {
+		if (i < text.size() && irs::utf8_utils::IsContinuation(text[i])) {
 			// not a character - we cannot partially render at this position
 			continue;
 		}

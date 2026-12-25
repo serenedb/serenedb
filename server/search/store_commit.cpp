@@ -55,9 +55,22 @@ namespace {
 
 using Entries = std::vector<std::shared_ptr<const StoreEntry>>;
 
-size_t PieceTier(uint32_t docs) noexcept {
+// Small writes come in numbers, and each of them copies the list of pieces and
+// looks its rows up in all of them: a merge must not hold them up for long.
+uint64_t FillRows(uint64_t row_group_size, const StoreEntry* newest) noexcept {
+  const auto fill = std::min<uint64_t>(row_group_size, DEFAULT_ROW_GROUP_SIZE);
+  return newest && newest->Docs() < fill / kSmallPieceShare ? fill / 2 : fill;
+}
+
+// A merge compresses the rows of a full row group. Smaller pieces wait in one
+// tier until they fill it, so their rows are not copied in between.
+size_t PieceTier(uint64_t docs, uint64_t fill) noexcept {
   SDB_ASSERT(docs != 0);
-  return (std::bit_width(docs) - 1) / kPieceTierBits;
+  const auto tier = [](uint64_t n) {
+    return static_cast<size_t>(std::bit_width(n) - 1) / kPieceTierBits;
+  };
+  return docs < fill ? std::min(tier(docs), kPieceFillTier)
+                     : kPieceFillTier + 1 + tier(docs / fill);
 }
 
 bool Adjacent(const StoreEntry& lhs, const StoreEntry& rhs) noexcept {
@@ -70,23 +83,31 @@ bool Mergeable(const StoreEntry& piece) noexcept {
 
 class PieceRuns {
  public:
+  explicit PieceRuns(uint64_t fill) noexcept : _fill{fill} {}
+
   bool Next(const StoreEntry& piece) noexcept {
     const auto* previous = std::exchange(_previous, &piece);
     if (!previous || !Adjacent(*previous, piece) || !Mergeable(*previous) ||
         !Mergeable(piece)) {
       _same = 1;
+      _docs = piece.Docs();
       return false;
     }
-    const auto tier = PieceTier(piece.Docs());
-    const auto before = PieceTier(previous->Docs());
+    const auto tier = PieceTier(piece.Docs(), _fill);
+    const auto before = PieceTier(previous->Docs(), _fill);
     if (tier > before) {
       return true;
     }
     _same = tier == before ? _same + 1 : 1;
-    return _same == kPieceFanIn;
+    _docs = tier == before ? _docs + piece.Docs() : piece.Docs();
+    return tier == kPieceFillTier ? _docs >= _fill : _same == kPieceFanIn;
   }
 
+  uint32_t Same() const noexcept { return _same; }
+
  private:
+  uint64_t _fill;
+  uint64_t _docs = 0;
   const StoreEntry* _previous = nullptr;
   uint32_t _same = 0;
 };
@@ -713,9 +734,11 @@ void Store::CountPieces(const StoreVersion& state) noexcept {
   uint64_t bytes = 0;
   uint64_t dirty = 0;
   irs::SortFootprint sort_footprint;
-  PieceRuns runs;
+  const auto& entries = state.entries;
+  PieceRuns runs{
+    FillRows(RowGroupSize(), entries.empty() ? nullptr : entries.back().get())};
   bool run = false;
-  for (const auto& entry : state.entries) {
+  for (const auto& entry : entries) {
     uint64_t inline_bytes = entry->deleted_bytes;
     if (entry->patches) {
       for (const auto& patch : entry->patches->Fields()) {
@@ -908,21 +931,23 @@ Store::Memory Store::InMemory() const {
 
 std::vector<std::shared_ptr<const StoreEntry>> Store::MergeRun() const {
   auto pieces = InMemory().pieces;
-  PieceRuns runs;
+  const auto fill =
+    FillRows(RowGroupSize(), pieces.empty() ? nullptr : pieces.back().get());
+  PieceRuns runs{fill};
   for (size_t i = 0; i < pieces.size(); ++i) {
     if (!runs.Next(*pieces[i])) {
       continue;
     }
-    const auto tier = PieceTier(pieces[i]->Docs());
+    const auto tier = PieceTier(pieces[i]->Docs(), fill);
     size_t begin = 0;
-    if (tier > PieceTier(pieces[i - 1]->Docs())) {
+    if (tier > PieceTier(pieces[i - 1]->Docs(), fill)) {
       begin = i - 1;
       while (begin != 0 && Adjacent(*pieces[begin - 1], *pieces[begin]) &&
-             PieceTier(pieces[begin - 1]->Docs()) < tier) {
+             PieceTier(pieces[begin - 1]->Docs(), fill) < tier) {
         --begin;
       }
     } else {
-      begin = i + 1 - kPieceFanIn;
+      begin = i + 1 - runs.Same();
     }
     uint64_t docs = 0;
     for (size_t j = begin; j <= i; ++j) {
@@ -936,7 +961,8 @@ std::vector<std::shared_ptr<const StoreEntry>> Store::MergeRun() const {
     }
     auto end = i + 1;
     for (; end != pieces.size() && Adjacent(*pieces[end - 1], *pieces[end]) &&
-           Mergeable(*pieces[end]) && PieceTier(pieces[end]->Docs()) <= tier &&
+           Mergeable(*pieces[end]) &&
+           PieceTier(pieces[end]->Docs(), fill) <= tier &&
            docs + pieces[end]->Docs() <= irs::doc_limits::kMaxDocs;
          ++end) {
       docs += pieces[end]->Docs();

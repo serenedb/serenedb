@@ -49,6 +49,8 @@ inline constexpr Tick kAllApplied = std::numeric_limits<Tick>::max();
 
 inline constexpr uint32_t kPieceTierBits = 3;
 inline constexpr uint32_t kPieceFanIn = uint32_t{1} << kPieceTierBits;
+inline constexpr size_t kPieceFillTier = 4;
+inline constexpr uint64_t kSmallPieceShare = 256;
 
 constexpr uint64_t OwnRowsId(uint64_t generation) noexcept {
   return std::numeric_limits<uint64_t>::max() - generation;

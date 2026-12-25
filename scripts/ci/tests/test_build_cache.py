@@ -1,5 +1,6 @@
 import os
 import re
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -13,6 +14,12 @@ STUBS = {
     "docker": "exit 1",
     "df": 'echo Avail; echo "$FREE"',
     "ccache": 'printf "cache_size_kibibyte\\t%d\\n" $((USED * 1024 * 1024))',
+}
+HOST_STUBS = {
+    "ssh": '[[ "$1" != -t ]] || shift; host=$1; shift; if [[ "$*" == "uname -m" ]]; then '
+           'if [[ "$host" == 192.0.2.9 ]]; then echo aarch64; else echo x86_64; fi; '
+           'else exec "$LOGIN_SHELL" -c "$*"; fi',
+    "sudo": '[[ -x "$1" ]] && echo "$*" >>"$SUDO_LOG"; exit "$SUDO_EXIT"',
 }
 
 
@@ -103,6 +110,38 @@ def test_wrong_arguments_print_the_usage(setup, args):
     res = setup(*args)
     assert res.returncode == 2
     assert "usage: sudo" in res.stderr
+
+
+def set_up_hosts(tmp_path, shell, *args, sudo_exit=0):
+    if not shutil.which(shell):
+        pytest.skip(f"no {shell} here")
+    for name, body in HOST_STUBS.items():
+        (tmp_path / name).write_text(f"#!/bin/bash\n{body}\n")
+        (tmp_path / name).chmod(0o755)
+    remote = tmp_path / "remote"
+    remote.mkdir()
+    log = tmp_path / "sudo.log"
+    log.touch()
+    env = dict(os.environ, PATH=f"{tmp_path}:{os.environ['PATH']}", TMPDIR=str(remote), LOGIN_SHELL=shell,
+               SUDO_LOG=str(log), SUDO_EXIT=str(sudo_exit))
+    res = subprocess.run([str(CI.parent / "setup_dev_toolchain.sh"), *args], env=env, capture_output=True, text=True)
+    assert not list(remote.iterdir()), "a machine keeps the scripts"
+    return res, [line.split()[1:] for line in log.read_text().splitlines()]
+
+
+@pytest.mark.parametrize("shell", ["bash", "zsh", "fish"])
+def test_one_command_sets_up_every_machine_with_the_peers_of_its_architecture(tmp_path, shell):
+    res, ran = set_up_hosts(tmp_path, shell, "--yes", "--force", "--hosts", "192.0.2.1,192.0.2.9,192.0.2.2")
+    assert res.returncode == 0, res.stderr
+    amd64 = ["--peers", "192.0.2.1,192.0.2.2", "--yes", "--force"]
+    assert ran == [amd64, ["--peers", "192.0.2.9", "--yes", "--force"], amd64]
+
+
+@pytest.mark.parametrize("shell", ["bash", "zsh", "fish"])
+def test_a_machine_that_fails_stops_the_ones_after_it(tmp_path, shell):
+    res, ran = set_up_hosts(tmp_path, shell, "--hosts", "192.0.2.1,192.0.2.2", sudo_exit=3)
+    assert res.returncode == 3
+    assert ran == [["--peers", "192.0.2.1,192.0.2.2"]]
 
 
 def test_an_aws_vm_makes_the_cache_dir_for_builds_of_branches_whose_script_does_not():

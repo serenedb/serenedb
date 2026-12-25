@@ -1,4 +1,5 @@
 SetStatement <- 'SET' SetAssignmentOrTimeZone
+VariableAssignment <- '$' Identifier ':=' Expression
 SetAssignmentOrTimeZone <- SetSessionCharacteristics / SetScopedSessionAuthorization / SetSessionAuthorization / SetTransactionIsolation / SetRole / SetSchema / StandardAssignment / SetTimeZone
 
 ResetStatement <- 'RESET' ResetTarget

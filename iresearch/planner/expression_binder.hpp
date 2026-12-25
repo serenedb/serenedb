@@ -170,7 +170,7 @@ public:
 	static void QualifyColumnNames(HavingBinder &having_binder, std::unique_ptr<ParsedExpression> &expr);
 
 	static constexpr const char *LAMBDA_SYNTAX_HINT = "Write a lambda as \"lambda x: x + 1\".";
-	static void RejectArrowLambda(const ParsedExpression &expr);
+	static void RejectArrowLambda(const ParsedExpression &expr, bool takes_value = true);
 	//! Whether the expression is a lambda, or a list literal holding one at any depth
 	static bool HoldsLambda(const ParsedExpression &expr);
 
@@ -249,10 +249,6 @@ public:
 	//! Recursively replaces macro parameters with the provided input parameters.
 	void ReplaceMacroParameters(std::unique_ptr<ParsedExpression> &expr, std::vector<identifier_set_t> &lambda_params,
 	                            optional_ptr<MacroCall> call = nullptr, bool in_query = false);
-	//! Enables special-handling of lambda parameters during macro replacement by tracking them in the lambda_params
-	//! vector.
-	void ReplaceMacroParametersInLambda(FunctionExpression &function, std::vector<identifier_set_t> &lambda_params,
-	                                    optional_ptr<MacroCall> call, bool in_query);
 	ColumnResolution ResolveMacroParameter(ColumnRefExpression &colref);
 	std::unique_ptr<ParsedExpression> MacroParameterArgument(const ColumnRefExpression &colref);
 

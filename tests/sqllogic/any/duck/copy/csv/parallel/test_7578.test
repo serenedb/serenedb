@@ -25,7 +25,7 @@ transaction_id	team_id	direction	amount	account_id	transaction_date	recorded_dat
 # FIXME: this fails randomly
 
 statement ok
-pragma threads=2
+SET threads=2
 
 query nosort transactions
 select *

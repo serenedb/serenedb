@@ -4150,7 +4150,7 @@ bool wkb_reader::try_parse(geometry &out, const char *buf_ptr, const char *end_p
 	end = end_ptr;
 
 	error = wkb_reader_error::OK;
-	stack_depth = 0;
+	stack.clear();
 
 	le = false;
 	type_id = 0;
@@ -4231,13 +4231,6 @@ bool wkb_reader::try_parse(geometry &out, const char *buf_ptr, const char *end_p
 		case geometry_type::MULTI_LINESTRING:
 		case geometry_type::MULTI_POLYGON:
 		case geometry_type::GEOMETRY_COLLECTION: {
-
-			// Check stack depth
-			if (stack_depth >= MAX_STACK_DEPTH) {
-				error = wkb_reader_error::RECURSION_LIMIT;
-				return false;
-			}
-
 			// Read the count
 			uint32_t count;
 			if (!read_u32(count)) {
@@ -4248,7 +4241,7 @@ bool wkb_reader::try_parse(geometry &out, const char *buf_ptr, const char *end_p
 				break;
 			}
 
-			stack_buf[stack_depth++] = count;
+			stack.push_back(count);
 
 			// Make a new child
 			const auto part_mem = alloc.alloc(sizeof(geometry));
@@ -4271,7 +4264,7 @@ bool wkb_reader::try_parse(geometry &out, const char *buf_ptr, const char *end_p
 		while (true) {
 			const auto parent = geom->get_parent();
 
-			if (stack_depth == 0) {
+			if (stack.empty()) {
 				D_ASSERT(!parent);
 				if (pos == end) {
 					return true;
@@ -4300,9 +4293,7 @@ bool wkb_reader::try_parse(geometry &out, const char *buf_ptr, const char *end_p
 			}
 
 			// Check if we are done with the current part
-			stack_buf[stack_depth - 1]--;
-
-			if (stack_buf[stack_depth - 1] > 0) {
+			if (--stack.back() > 0) {
 				// There are still more parts to read
 				// Create a new part and append it to the parent
 				const auto part_mem = alloc.alloc(sizeof(geometry));
@@ -4317,7 +4308,7 @@ bool wkb_reader::try_parse(geometry &out, const char *buf_ptr, const char *end_p
 
 			// Go upwards
 			geom = parent;
-			stack_depth--;
+			stack.pop_back();
 		}
 	}
 }
@@ -4331,7 +4322,7 @@ bool wkb_reader::try_parse_stats(extent_xy &out_extent, size_t &out_vertex_count
 	end = end_ptr;
 
 	error = wkb_reader_error::OK;
-	stack_depth = 0;
+	stack.clear();
 
 	le = false;
 	type_id = 0;
@@ -4474,12 +4465,6 @@ bool wkb_reader::try_parse_stats(extent_xy &out_extent, size_t &out_vertex_count
 		case geometry_type::MULTI_LINESTRING:
 		case geometry_type::MULTI_POLYGON:
 		case geometry_type::GEOMETRY_COLLECTION: {
-			// Check stack depth
-			if (stack_depth >= MAX_STACK_DEPTH) {
-				error = wkb_reader_error::RECURSION_LIMIT;
-				return false;
-			}
-
 			// Read the count
 			uint32_t count;
 			if (!read_u32(count)) {
@@ -4490,7 +4475,7 @@ bool wkb_reader::try_parse_stats(extent_xy &out_extent, size_t &out_vertex_count
 			}
 
 			// Push the count to the stack, go downwards and continue
-			stack_buf[stack_depth++] = count;
+			stack.push_back(count);
 			continue;
 		}
 		default:
@@ -4499,7 +4484,7 @@ bool wkb_reader::try_parse_stats(extent_xy &out_extent, size_t &out_vertex_count
 		}
 
 		while (true) {
-			if (stack_depth == 0) {
+			if (stack.empty()) {
 				if (pos != end) {
 					error = wkb_reader_error::TRAILING_DATA;
 					return false;
@@ -4509,16 +4494,13 @@ bool wkb_reader::try_parse_stats(extent_xy &out_extent, size_t &out_vertex_count
 				return true;
 			}
 
-			// Decrement current remaining count
-			stack_buf[stack_depth - 1]--;
-
 			// Are there still more parts to read, then break out and continue
-			if (stack_buf[stack_depth - 1] > 0) {
+			if (--stack.back() > 0) {
 				break;
 			}
 
 			// Otherwise, go upwards
-			stack_depth--;
+			stack.pop_back();
 		}
 	}
 }
@@ -4536,12 +4518,6 @@ const char *wkb_reader::get_error_message() const {
 	}
 	case wkb_reader_error::TRAILING_DATA: {
 		return "Unexpected trailing data after WKB geometry";
-	}
-	case wkb_reader_error::RECURSION_LIMIT: {
-		const auto msg = absl::StrCat("Recursion limit '", MAX_STACK_DEPTH, "' reached");
-		auto msg_buf = static_cast<char *>(alloc.alloc(msg.size() + 1));
-		memcpy(msg_buf, msg.c_str(), msg.size() + 1);
-		return msg_buf;
 	}
 	case wkb_reader_error::UNSUPPORTED_TYPE: {
 		// Try to fish out the type anyway

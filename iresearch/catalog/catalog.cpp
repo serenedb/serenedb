@@ -114,11 +114,6 @@ optional_ptr<Catalog> Catalog::GetCatalogEntry(ClientContext &context, const Ide
 	return GetCatalogEntry(entry_retriever, catalog_name);
 }
 
-SqlCompatibility Catalog::DefaultCompatibility(ClientContext &context) {
-	auto database = DatabaseManager::Get(context).GetDatabase(context, DatabaseManager::TryGetDefaultDatabase(context));
-	return database ? database->GetCatalog().Compatibility() : SqlCompatibility::DUCK;
-}
-
 Catalog &Catalog::GetCatalog(CatalogEntryRetriever &retriever, const Identifier &catalog_name) {
 	auto catalog = Catalog::GetCatalogEntry(retriever, catalog_name);
 	if (!catalog) {
@@ -625,7 +620,7 @@ bool Catalog::CheckAmbiguousCatalogOrSchema(ClientContext &context, const Identi
 }
 
 static idx_t ListingRank(Catalog &catalog) {
-	return catalog.Compatibility() == SqlCompatibility::POSTGRES ? 0 : 1;
+	return catalog.IsSereneDBCatalog() ? 0 : 1;
 }
 
 static void LogSkippedListing(ClientContext &context, std::string_view what, const std::exception &ex) {
@@ -649,7 +644,7 @@ std::vector<SimilarCatalogEntry> Catalog::SimilarEntriesInSchemas(ClientContext 
 		SimilarCatalogEntry entry;
 		try {
 			auto transaction = schema.catalog.GetCatalogTransaction(context);
-			entry = schema.GetSimilarEntry(transaction, lookup_info);
+			entry = schema.GetSimilarEntry(transaction, lookup_info, results.empty() ? 0 : results[0].score);
 		} catch (const InterruptException &) {
 			throw;
 		} catch (const std::exception &) {
@@ -663,14 +658,11 @@ std::vector<SimilarCatalogEntry> Catalog::SimilarEntriesInSchemas(ClientContext 
 			// no similar entry found
 			continue;
 		}
-		if (results.empty() || results[0].score <= entry.score) {
-			if (!results.empty() && results[0].score < entry.score) {
-				results.clear();
-			}
-
-			results.push_back(entry);
-			results.back().schema = &schema;
+		if (!results.empty() && results[0].score < entry.score) {
+			results.clear();
 		}
+		results.push_back(entry);
+		results.back().schema = &schema;
 	}
 	return results;
 }
@@ -1174,8 +1166,7 @@ CatalogEntryLookup Catalog::TryLookupEntry(CatalogEntryRetriever &retriever, con
 		}
 		if (result.schema) {
 			schemas.insert(*result.schema);
-			if (lookup_info.GetCatalogType() == CatalogType::TABLE_ENTRY &&
-			    lookup.catalog.Compatibility() == SqlCompatibility::POSTGRES) {
+			if (lookup_info.GetCatalogType() == CatalogType::TABLE_ENTRY && lookup.catalog.IsSereneDBCatalog()) {
 				auto index = result.schema->LookupEntry(
 				    transaction,
 				    EntryLookupInfo(CatalogType::INDEX_ENTRY, QualifiedName(lookup_info.GetEntryIdentifier())));

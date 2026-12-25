@@ -5,7 +5,7 @@ control substitution on
 # description: Statistics propagation prunes non-null COUNT arguments from scans
 
 statement ok
-PRAGMA explain_output = PHYSICAL_ONLY;
+SET explain_output = PHYSICAL_ONLY;
 
 statement ok
 CREATE TABLE events(user_id INTEGER NOT NULL, session_id INTEGER, device_type VARCHAR, event_type VARCHAR);

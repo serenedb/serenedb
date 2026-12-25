@@ -33,7 +33,6 @@
 #include <iresearch/search/scorers/scorer.hpp>
 #include <iresearch/storage/storage_info.hpp>
 #include <iresearch/utils/assert.hpp>
-#include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <limits>
 #include <magic_enum/magic_enum.hpp>
 #include <map>
@@ -221,7 +220,7 @@ struct ViewSpec {
 
 struct PushedOutput {
   irs::ScanColumn output;
-  std::string expression;
+  std::string name;
 
   bool operator==(const PushedOutput&) const = default;
 };
@@ -229,11 +228,10 @@ struct PushedOutput {
 struct ScanColumns {
   std::vector<ColumnId> ids;
   std::vector<duckdb::LogicalType> types;
-  irs::containers::FlatHashMap<duckdb::idx_t, PushedOutput> pushed;
+  std::vector<PushedOutput> pushed;
 
   irs::ScanColumn Output(duckdb::idx_t column) const {
-    const auto it = pushed.find(column);
-    return it != pushed.end() ? it->second.output : irs::ScanColumn{};
+    return column < pushed.size() ? pushed[column].output : irs::ScanColumn{};
   }
 };
 

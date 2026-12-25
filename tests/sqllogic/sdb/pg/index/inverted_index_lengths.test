@@ -87,7 +87,7 @@ EXPLAIN (FORMAT compact) SELECT sum(octet_length(lower(body))) AS lower_bytes FR
 ----
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: sum_no_overflow(#0)
-  IRESEARCH_SCAN (est=4) Index: ibl_lower_idx; Lookup: search; Projections: octet_length(#[0.0])
+  IRESEARCH_SCAN (est=4) Index: ibl_lower_idx; Lookup: search; Projections: octet_length(lower(body))
 
 
 query

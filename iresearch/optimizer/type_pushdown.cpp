@@ -5,6 +5,7 @@
 #include "iresearch/common/typedefs.hpp"
 #include "iresearch/common/types.hpp"
 #include <memory>
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/function/builtin_function_lookup.hpp"
 #include "iresearch/function/scalar/string_functions.hpp"
@@ -20,6 +21,7 @@
 #include "iresearch/planner/operator/logical_projection.hpp"
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
+#include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/filter/expression_filter.hpp"
@@ -39,6 +41,27 @@
 
 namespace duckdb {
 
+namespace {
+
+bool TakesPushdown(const LogicalGet &get, bool casts) {
+	return casts ? get.function.TakesPushedCasts() : get.function.projection_expression_pushdown != nullptr;
+}
+
+void EmptinessAsLength(ClientContext &context, std::unique_ptr<Expression> &expr) {
+	const auto emptiness = ExpressionFilter::GetLengthComparison(*expr);
+	if (!emptiness || !emptiness->IsEmptiness() ||
+	    emptiness->function.input->GetExpressionClass() != ExpressionClass::BOUND_REF) {
+		return;
+	}
+	std::vector<std::unique_ptr<Expression>> arguments;
+	arguments.push_back(emptiness->function.input->Copy());
+	expr = BoundComparisonExpression::Create(
+	    emptiness->comparison, BindBuiltinScalarFunction(context, OctetLengthFun::Name, std::move(arguments)),
+	    std::make_unique<BoundConstantExpression>(Value::BIGINT(emptiness->constant)));
+}
+
+} // namespace
+
 // A passthrough projection only forwards its child columns, e.g. a VIEW's
 // "SELECT col".
 static bool IsPassthrough(const LogicalProjection &projection) {
@@ -51,10 +74,6 @@ static bool IsPassthrough(const LogicalProjection &projection) {
 		}
 	}
 	return true;
-}
-
-static bool TakesPushdown(const LogicalGet &get, bool casts) {
-	return casts ? get.function.TakesPushedCasts() : get.function.projection_expression_pushdown != nullptr;
 }
 
 void FindGetsAndProjections(LogicalOperator &op, Analyses &analyses, Projections &projections, bool casts,
@@ -207,7 +226,7 @@ std::unique_ptr<Expression> CastCollect::VisitReplace(BoundFunctionExpression &e
 		// Only a top-level projection cast starts a candidate.
 		if (top_level_casts.count(&expr)) {
 			col_to_cast.emplace(binding->column_index, &expr);
-			binding->analysis.every_row.insert(binding->column_index);
+			binding->analysis.worth_pushing.insert(binding->column_index);
 		}
 	} else if (it->second == nullptr || it->second->GetReturnType() != expr.GetReturnType() ||
 	           BoundCastExpression::IsTryCast(it->second->Cast<BoundFunctionExpression>()) !=
@@ -283,59 +302,15 @@ bool CanPushdownColumn(const GetAnalysis &analysis, ProjectionIndex idx) {
 	return it != analysis.col_to_expr.end() && it->second != nullptr;
 }
 
-static void ReferencesToColumns(std::unique_ptr<Expression> &expr, const std::vector<ProjectionIndex> &columns,
-                                TableIndex table_index) {
-	if (expr->GetExpressionClass() == ExpressionClass::BOUND_REF) {
-		auto &reference = expr->Cast<BoundReferenceExpression>();
-		D_ASSERT(reference.Index() < columns.size());
-		expr = std::make_unique<BoundColumnRefExpression>(reference.GetReturnType(),
-		                                           ColumnBinding(table_index, columns[reference.Index()]));
-		return;
-	}
-	ExpressionIterator::EnumerateChildren(
-	    *expr, [&](std::unique_ptr<Expression> &child) { ReferencesToColumns(child, columns, table_index); });
-}
-
-static void ColumnsToReferences(std::unique_ptr<Expression> &expr, const std::vector<ProjectionIndex> &columns,
-                                TableIndex table_index) {
-	if (expr->GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF) {
-		auto &column = expr->Cast<BoundColumnRefExpression>();
-		const auto binding = column.Binding();
-		D_ASSERT(binding.table_index == table_index);
-		const auto position = std::find(columns.begin(), columns.end(), binding.column_index);
-		D_ASSERT(position != columns.end());
-		expr =
-		    std::make_unique<BoundReferenceExpression>(column.GetReturnType(), NumericCast<idx_t>(position - columns.begin()));
-		return;
-	}
-	ExpressionIterator::EnumerateChildren(
-	    *expr, [&](std::unique_ptr<Expression> &child) { ColumnsToReferences(child, columns, table_index); });
-}
-
-static void EmptinessAsLength(ClientContext &context, std::unique_ptr<Expression> &expr) {
-	const auto emptiness = ExpressionFilter::GetLengthComparison(*expr);
-	if (!emptiness || !emptiness->IsEmptiness() ||
-	    emptiness->function.input->GetExpressionClass() != ExpressionClass::BOUND_REF) {
-		return;
-	}
-	std::vector<std::unique_ptr<Expression>> arguments;
-	arguments.push_back(emptiness->function.input->Copy());
-	expr = BoundComparisonExpression::Create(
-	    emptiness->comparison, BindBuiltinScalarFunction(context, OctetLengthFun::Name, std::move(arguments)),
-	    std::make_unique<BoundConstantExpression>(Value::BIGINT(emptiness->constant)));
-}
-
-static bool OnlyFiltersRead(const LogicalGet &get, ProjectionIndex column_index) {
-	auto &projection_ids = get.projection_ids;
-	return !projection_ids.empty() &&
-	       std::find(projection_ids.begin(), projection_ids.end(), column_index) == projection_ids.end();
-}
-
 void CollectGetFilters(LogicalOperatorVisitor &collect, GetAnalysis &analysis, ClientContext &context, bool casts) {
 	auto &get = analysis.get;
+	if (!get.table_filters.HasFilters()) {
+		return;
+	}
+	const irs::containers::FlatHashSet<ProjectionIndex> projected(get.projection_ids.begin(), get.projection_ids.end());
 	const auto add = [&](ExpressionFilter &filter, std::vector<ProjectionIndex> columns) {
 		for (auto column : columns) {
-			if (!OnlyFiltersRead(get, column)) {
+			if (projected.empty() || projected.contains(column)) {
 				analysis.col_to_expr.try_emplace(column, nullptr);
 			}
 		}
@@ -343,7 +318,12 @@ void CollectGetFilters(LogicalOperatorVisitor &collect, GetAnalysis &analysis, C
 		if (!casts) {
 			EmptinessAsLength(context, expr);
 		}
-		ReferencesToColumns(expr, columns, get.table_index);
+		ExpressionIterator::VisitExpressionMutable<BoundReferenceExpression>(
+		    expr, [&](BoundReferenceExpression &reference, std::unique_ptr<Expression> &child) {
+			    child = std::make_unique<BoundColumnRefExpression>(
+			        reference.GetAlias(), reference.GetReturnType(),
+			        ColumnBinding(get.table_index, columns[reference.Index()]));
+		    });
 		collect.VisitExpression(&expr);
 		analysis.filters.push_back(GetFilter {filter, std::move(columns), std::move(expr)});
 	};
@@ -358,22 +338,28 @@ void CollectGetFilters(LogicalOperatorVisitor &collect, GetAnalysis &analysis, C
 
 void ReplaceGetFilters(LogicalOperatorVisitor &replace, GetAnalysis &analysis) {
 	for (auto &filter : analysis.filters) {
-		if (std::any_of(filter.columns.begin(), filter.columns.end(),
-		                [&](ProjectionIndex column) { return CanPushdownColumn(analysis, column); })) {
-			replace.VisitExpression(&filter.expr);
-			ColumnsToReferences(filter.expr, filter.columns, analysis.get.table_index);
-			filter.filter.expr = std::move(filter.expr);
+		if (absl::c_none_of(filter.columns, [&](auto column) { return CanPushdownColumn(analysis, column); })) {
+			continue;
 		}
+		replace.VisitExpression(&filter.expr);
+		ExpressionIterator::VisitExpressionMutable<BoundColumnRefExpression>(
+		    filter.expr, [&](BoundColumnRefExpression &column, std::unique_ptr<Expression> &child) {
+			    const auto position = absl::c_find(filter.columns, column.Binding().column_index);
+			    D_ASSERT(position != filter.columns.end());
+			    child = std::make_unique<BoundReferenceExpression>(column.GetAlias(), column.GetReturnType(),
+			                                                       NumericCast<idx_t>(position - filter.columns.begin()));
+		    });
+		filter.filter.expr = std::move(filter.expr);
 	}
+}
+
+std::string PushedColumnName(const Expression &expr, const Identifier &column) {
+	auto pushed = expr.Copy();
+	pushed->Cast<BoundFunctionExpression>().GetChildrenMutable()[0]->SetAlias(column);
+	return pushed->ToString();
 }
 
 idx_t GetAnalysis::StorageIndex(ProjectionIndex idx) const {
 	return get.GetColumnIds()[idx].GetPrimaryIndex();
-}
-
-bool GetAnalysis::ListedOnce(ProjectionIndex idx) const {
-	return absl::c_count_if(get.GetColumnIds(), [column = StorageIndex(idx)](const auto &listed) {
-		       return listed.GetPrimaryIndex() == column;
-	       }) == 1;
 }
 } // namespace duckdb

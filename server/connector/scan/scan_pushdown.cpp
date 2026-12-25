@@ -19,6 +19,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <iresearch/optimizer/column_lifetime_analyzer.hpp>
+#include <iresearch/optimizer/type_pushdown.hpp>
 #include <iresearch/planner/expression/bound_conjunction_expression.hpp>
 #include <iresearch/planner/filter/expression_filter.hpp>
 #include <iresearch/planner/operator/logical_get.hpp>
@@ -183,10 +184,16 @@ bool IResearchPushdownProjectionExpression(
   }
   const auto bind_column = column.GetPrimaryIndex();
   auto& columns = bind.columns;
-  return bind_column < columns.ids.size() &&
-         bind.relation.Reads(columns.ids[bind_column]) &&
-         columns.pushed.try_emplace(bind_column, *output, input.expr.ToString())
-           .second;
+  if (bind_column >= columns.ids.size() ||
+      !bind.relation.Reads(columns.ids[bind_column])) {
+    return false;
+  }
+  SDB_ASSERT(!columns.Output(bind_column).Derived());
+  columns.pushed.resize(columns.ids.size());
+  columns.pushed[bind_column] = {
+    .output = *output,
+    .name = duckdb::PushedColumnName(input.expr, input.get.names[bind_column])};
+  return true;
 }
 
 }  // namespace sdb::connector

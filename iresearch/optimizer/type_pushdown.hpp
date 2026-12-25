@@ -11,6 +11,7 @@
 #include "iresearch/common/projection_index.hpp"
 #include <memory>
 #include <vector>
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/node_hash_set.hpp"
 #include "iresearch/planner/expression.hpp"
 #include "iresearch/planner/filter/expression_filter.hpp"
@@ -34,11 +35,10 @@ struct GetAnalysis {
 	 * or without expression in the query plan.
 	 */
 	irs::containers::NodeHashMap<ProjectionIndex, const Expression *> col_to_expr;
-	irs::containers::NodeHashSet<ProjectionIndex> every_row;
+	irs::containers::NodeHashSet<ProjectionIndex> worth_pushing;
 	std::vector<GetFilter> filters;
 
 	idx_t StorageIndex(ProjectionIndex idx) const;
-	bool ListedOnce(ProjectionIndex idx) const;
 };
 
 using Analyses = irs::containers::NodeHashMap<TableIndex, GetAnalysis>;
@@ -120,6 +120,7 @@ std::optional<GetBinding> Resolve(ColumnBinding binding, Analyses &analyses, con
 
 void CollectGetFilters(LogicalOperatorVisitor &collect, GetAnalysis &analysis, ClientContext &context, bool casts);
 void ReplaceGetFilters(LogicalOperatorVisitor &replace, GetAnalysis &analysis);
+std::string PushedColumnName(const Expression &expr, const Identifier &column);
 
 template <class Collect, class Replace>
 std::unique_ptr<LogicalOperator> PushdownOptimize(ClientContext &context, std::unique_ptr<LogicalOperator> op) {
@@ -139,23 +140,36 @@ std::unique_ptr<LogicalOperator> PushdownOptimize(ClientContext &context, std::u
 
 	bool any_pushed = false;
 	for (auto &[_, analysis] : analyses) {
+		auto &get = analysis.get;
+		irs::containers::FlatHashMap<idx_t, idx_t> listed;
+		bool pushed = false;
 		for (auto &[column_index, expr] : analysis.col_to_expr) {
 			if (expr == nullptr) { // Conflict for column
 				continue;
 			}
-			TableFunctionProjectionExpressionInput input {analysis.get, *expr, column_index};
-			if (analysis.every_row.contains(column_index) && analysis.ListedOnce(column_index) &&
-			    analysis.get.function.projection_expression_pushdown(context, input)) {
-				analysis.get.has_pushed_projection = true;
-				analysis.get.returned_types[analysis.StorageIndex(column_index)] = expr->GetReturnType();
-				if (!analysis.get.types.empty()) {
-					analysis.get.ResolveOperatorTypes();
+			if (listed.empty()) {
+				for (auto &column : get.GetColumnIds()) {
+					listed[column.GetPrimaryIndex()]++;
 				}
-				any_pushed = true;
+			}
+			const auto storage_index = analysis.StorageIndex(column_index);
+			TableFunctionProjectionExpressionInput input {get, *expr, column_index};
+			if (analysis.worth_pushing.contains(column_index) && listed[storage_index] == 1 &&
+			    get.function.projection_expression_pushdown(context, input)) {
+				get.has_pushed_projection = true;
+				get.returned_types[storage_index] = expr->GetReturnType();
+				if (!Collect::CASTS && !get.function.projection_pushdown_keeps_filters) {
+					get.names[storage_index] = Identifier(PushedColumnName(*expr, get.names[storage_index]));
+				}
+				pushed = true;
 			} else { // failed to push down expression, can't replace it
 				expr = nullptr;
 			}
 		}
+		if (pushed && !get.types.empty()) {
+			get.ResolveOperatorTypes();
+		}
+		any_pushed |= pushed;
 	}
 
 	if (any_pushed) {

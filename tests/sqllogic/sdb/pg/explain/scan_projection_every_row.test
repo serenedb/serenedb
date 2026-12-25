@@ -200,6 +200,30 @@ UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
 
 
 query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM ser a ASOF JOIN ser_few b ON length(a.d) = length(b.k) + 6 AND a.i >= b.i;
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  ASOF_JOIN (est=20000) Join Type: INNER; Conditions: length(d) = (length(k) + 6), i >= i
+    IRESEARCH_SCAN (est=20000) Table: ser; Projections: length(d), i
+    IRESEARCH_SCAN (est=600) Table: ser_few; Projections: length(k), i; Column Filter: (i <= 19999)
+
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM ser a ASOF JOIN ser_few b ON a.i >= b.i AND length(a.d) + length(b.k) > 14;
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  PROJECTION (est=20000) Projections: #1, #2, #3, #4
+    HASH_GROUP_BY (est=20000) Groups: #4; Aggregates: "\\"first\\"(#2), \\"first\\"(#3), arg_max_null(#0, #5), arg_max_null(#1, #5)"
+      PROJECTION (est=20000) Projections: #0, #1, #2, #3, #4, i
+        NESTED_LOOP_JOIN (est=20000) Join Type: INNER; Conditions: i <= i, ((length(d) + length(k)) > 14)
+          IRESEARCH_SCAN (est=600) Table: ser_few; Projections: i, k; Column Filter: (i <= 19999)
+          STREAMING_WINDOW (est=20000) Projections: row_number
+            IRESEARCH_SCAN (est=20000) Table: ser; Projections: i, d
+
+
+query
 EXPLAIN (FORMAT compact) SELECT left(d, 5), i IN (SELECT i FROM ser_few) FROM ser;
 ----
 QUERY PLAN
@@ -264,6 +288,16 @@ FROM (SELECT left(a.d || '', 9) AS s, length(b.d || '') AS c FROM ser a FULL JOI
 ----
 rows	slices	lengths	characters
 35000	18181	18181	215273
+
+
+query
+SELECT (SELECT count(*) FROM ser a ASOF JOIN ser_few b ON length(a.d) = length(b.k) + 6 AND a.i >= b.i)
+     = (SELECT count(*) FROM ser a ASOF JOIN ser_few b ON length(a.d || '') = length(b.k || '') + 6 AND a.i >= b.i) AS asof_key,
+       (SELECT count(*) FROM ser a ASOF JOIN ser_few b ON a.i >= b.i AND length(a.d) + length(b.k) > 14)
+     = (SELECT count(*) FROM ser a ASOF JOIN ser_few b ON a.i >= b.i AND length(a.d || '') + length(b.k || '') > 14) AS asof_residual;
+----
+asof_key	asof_residual
+t	t
 
 
 query

@@ -21,11 +21,11 @@ struct ScalarFnCollect final : LogicalOperatorVisitor {
 
 	ScalarFnCollect(Analyses &analyses, const Projections &projections);
 	void VisitOperator(LogicalOperator &op) override;
-	std::unique_ptr<Expression> VisitReplace(BoundCaseExpression &expr, std::unique_ptr<Expression> *ptr) override;
+	std::unique_ptr<Expression> VisitReplace(BoundCaseExpression &expr, std::unique_ptr<Expression> *ptr) final;
 	std::unique_ptr<Expression> VisitReplace(BoundColumnRefExpression &expr, std::unique_ptr<Expression> *ptr) override;
-	std::unique_ptr<Expression> VisitReplace(BoundConjunctionExpression &expr, std::unique_ptr<Expression> *ptr) override;
+	std::unique_ptr<Expression> VisitReplace(BoundConjunctionExpression &expr, std::unique_ptr<Expression> *ptr) final;
 	std::unique_ptr<Expression> VisitReplace(BoundFunctionExpression &expr, std::unique_ptr<Expression> *ptr) override;
-	std::unique_ptr<Expression> VisitReplace(BoundOperatorExpression &expr, std::unique_ptr<Expression> *ptr) override;
+	std::unique_ptr<Expression> VisitReplace(BoundOperatorExpression &expr, std::unique_ptr<Expression> *ptr) final;
 	std::unique_ptr<Expression> VisitBranches(std::unique_ptr<Expression> *ptr);
 };
 
@@ -39,7 +39,7 @@ struct ScalarFnReplace final : LogicalOperatorVisitor {
 	const Projections &projections;
 
 	ScalarFnReplace(Analyses &analyses, const Projections &aliases);
-	void VisitOperator(LogicalOperator &op) override;
+	void VisitOperator(LogicalOperator &op) final;
 	std::unique_ptr<Expression> VisitReplace(BoundColumnRefExpression &expr, std::unique_ptr<Expression> *ptr) override;
 	std::unique_ptr<Expression> VisitReplace(BoundFunctionExpression &expr, std::unique_ptr<Expression> *ptr) override;
 };

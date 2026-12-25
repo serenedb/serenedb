@@ -14,7 +14,10 @@
 #include <absl/algorithm/container.h>
 
 namespace duckdb {
-static bool PassesEveryRow(const LogicalOperator &op, const LogicalGet &get) {
+
+namespace {
+
+bool PassesEveryRow(const LogicalOperator &op, const LogicalGet &get) {
 	switch (op.type) {
 	case LogicalOperatorType::LOGICAL_GET:
 		return &op == &get;
@@ -36,7 +39,7 @@ static bool PassesEveryRow(const LogicalOperator &op, const LogicalGet &get) {
 	}
 }
 
-static bool ReadsSomeRows(const LogicalOperator &op) {
+bool ReadsSomeRows(const LogicalOperator &op) {
 	switch (op.type) {
 	case LogicalOperatorType::LOGICAL_FILTER:
 		return op.expressions.size() > 1;
@@ -49,6 +52,8 @@ static bool ReadsSomeRows(const LogicalOperator &op) {
 		return false;
 	}
 }
+
+} // namespace
 
 void ScalarFnCollect::VisitOperator(LogicalOperator &op) {
 	VisitOperatorChildren(op);
@@ -110,19 +115,18 @@ std::unique_ptr<Expression> ScalarFnCollect::VisitReplace(BoundFunctionExpressio
 	if (!binding) {
 		return nullptr;
 	}
-	auto &[get, col_to_expr, every_row, _] = binding->analysis;
+	auto &[get, col_to_expr, worth_pushing, _] = binding->analysis;
 	if (function->kind == ExpressionFilter::ColumnFunction::Kind::BYTE_LENGTH ||
 	    (!some_rows &&
 	     absl::c_any_of(reader->children, [&](const auto &child) { return PassesEveryRow(*child, get); }))) {
-		every_row.insert(binding->column_index);
+		worth_pushing.insert(binding->column_index);
 	}
 
 	if (auto it = col_to_expr.find(binding->column_index); it == col_to_expr.end()) {
 		// This is the first time we see the column used by a single function.
 		col_to_expr.emplace(binding->column_index, &expr);
-	} else if (it->second == nullptr || !it->second->Equals(expr)) {
-		// Either column is used with different function in "expr" or
-		// there already is a conflict.
+	} else if (it->second && !ExpressionFilter::GetColumnFunction(*it->second)->Computes(*function)) {
+		// Column is used with different function in "expr"
 		it->second = nullptr;
 	}
 

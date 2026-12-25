@@ -813,6 +813,18 @@ void ScanSerialize(duckdb::Serializer& serializer,
                        [&](auto& list, duckdb::idx_t i) {
                          list.WriteElement(bind.columns.ids[i]);
                        });
+  serializer.WriteList(
+    105, "pushed", bind.columns.pushed.size(),
+    [&](auto& list, duckdb::idx_t i) {
+      const auto& [output, name] = bind.columns.pushed[i];
+      list.WriteObject([&](auto& object) {
+        object.WriteProperty(
+          100, "output", std::string{magic_enum::enum_name(output.Output())});
+        object.WriteProperty(101, "skip", output.Args().skip);
+        object.WriteProperty(102, "take", output.Args().take);
+        object.WriteProperty(103, "name", name);
+      });
+    });
 }
 
 std::unique_ptr<duckdb::FunctionData> ScanDeserialize(
@@ -827,10 +839,24 @@ std::unique_ptr<duckdb::FunctionData> ScanDeserialize(
   deserializer.ReadList(104, "columns", [&](auto& list, duckdb::idx_t) {
     columns.push_back(list.template ReadElement<ColumnId>());
   });
+  std::vector<PushedOutput> pushed;
+  deserializer.ReadList(105, "pushed", [&](auto& list, duckdb::idx_t) {
+    list.ReadObject([&](auto& object) {
+      const auto output = magic_enum::enum_cast<irs::ColumnOutput>(
+        object.template ReadProperty<std::string>(100, "output"));
+      SDB_ASSERT(output);
+      const auto skip = object.template ReadProperty<uint32_t>(101, "skip");
+      const auto take = object.template ReadProperty<uint32_t>(102, "take");
+      pushed.push_back(
+        {.output = irs::ScanColumn{*output, skip, take},
+         .name = object.template ReadProperty<std::string>(103, "name")});
+    });
+  });
   SDB_ASSERT(kind);
   auto bind =
     RebindScan(deserializer.Get<duckdb::ClientContext&>(), catalog, oid, *kind);
   SDB_ASSERT(bind->columns.ids == columns);
+  bind->columns.pushed = std::move(pushed);
   return bind;
 }
 

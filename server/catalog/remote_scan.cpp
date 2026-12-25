@@ -37,12 +37,15 @@
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/optimizer/column_lifetime_analyzer.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
+#include <iresearch/parser/peg/compiled_grammar.hpp>
+#include <iresearch/parser/peg/tokenizer/highlight_tokenizer.hpp>
 #include <iresearch/planner/binder.hpp>
 #include <iresearch/planner/filter/expression_filter.hpp>
 #include <iresearch/planner/operator/logical_get.hpp>
 #include <iresearch/storage/statistics/node_statistics.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include <ranges>
 #include <utility>
 
 #include "catalog/builtin.h"
@@ -405,15 +408,27 @@ bool Flag(const duckdb::TableFunctionBindInput& input, std::string_view name,
            : duckdb::BooleanValue::Get(it->second);
 }
 
-std::string StatementOf(const duckdb::Value& value) {
-  auto text = duckdb::StringValue::Get(value);
-  for (;;) {
-    absl::StripTrailingAsciiWhitespace(&text);
-    if (!text.ends_with(';')) {
-      return text;
-    }
-    text.pop_back();
+std::string_view StatementOf(std::string_view text,
+                             const remote::SqlDialect& dialect) {
+  text = text.substr(0, text.find_last_not_of(" \t\n\v\f\r;") + 1);
+  if (dialect.escape != remote::Escape::Double ||
+      (!text.contains(';') &&
+       (text.empty() || absl::ascii_isascii(text.back())))) {
+    return text;
   }
+  std::vector<duckdb::MatcherToken> tokens;
+  duckdb::HighlightTokenizerBehavior behavior{text, tokens};
+  duckdb::CompiledGrammar::Base().GetTokenizer().TokenizeInput(behavior);
+  for (const auto& token :
+       tokens | std::views::reverse | std::views::drop(1)) {
+    if (token.type == duckdb::TokenType::TERMINATOR ||
+        (token.type == duckdb::TokenType::COMMENT &&
+         token.token_class != duckdb::TokenClass::UNTERMINATED)) {
+      continue;
+    }
+    return text.substr(0, token.offset + token.text.size());
+  }
+  return {};
 }
 
 std::vector<duckdb::Value> ParametersOf(
@@ -531,7 +546,8 @@ std::unique_ptr<duckdb::FunctionData> BindQuery(
                    : nullptr;
   const auto& server =
     unnamed ? *unnamed : NamedServer(*input.binder, info.kind, name);
-  auto text = StatementOf(input.inputs[1]);
+  std::string text{StatementOf(duckdb::StringValue::Get(input.inputs[1]),
+                               *info.kind.dialect)};
   RemoteQuery query{
     .parameters = ParametersOf(input),
     .in_transaction = Flag(input, "use_transaction", true),

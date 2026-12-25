@@ -15,7 +15,7 @@ statement ok
 INSERT INTO nullable VALUES (1, 10), (NULL, 20);
 
 statement ok
-PRAGMA explain_output = OPTIMIZED_ONLY
+SET explain_output = OPTIMIZED_ONLY
 
 # the cardinality of the definition reaches the reference, which is what lets sum() prove it cannot
 # overflow an int64 and switch to sum_no_overflow. The plan assertions for that rewrite live in

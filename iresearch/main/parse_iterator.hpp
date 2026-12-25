@@ -59,7 +59,7 @@ public:
 	DUCKDB_API ClientContext &GetClientContext();
 
 private:
-	//! Tokenize the full input once (grammar-free); no-op if already tokenized.
+	//! Tokenize the full input once; no-op if already tokenized.
 	void EnsureTokenized();
 
 private:

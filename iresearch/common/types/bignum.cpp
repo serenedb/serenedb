@@ -6,6 +6,7 @@
 #include "iresearch/common/typedefs.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/base/internal/endian.h>
 #include <absl/strings/ascii.h>
 
 #include <cmath>
@@ -389,12 +390,20 @@ struct BignumDigits {
 		return static_cast<uint8_t>(is_negative ? ~byte : byte);
 	}
 
-	uint64_t Read(size_t from, size_t to) const {
-		uint64_t result = 0;
-		for (size_t i = from; i < to; i++) {
-			result = result << 8 | Digit(bytes[i]);
+	uint64_t Read(size_t from, size_t size) const {
+		constexpr auto HALF = sizeof(uint32_t);
+		const auto *data = bytes.data() + from;
+		const uint64_t sign = is_negative ? ~uint64_t(0) : 0;
+		auto result = sign;
+		if (size >= HALF) {
+			result = result << 32 | absl::big_endian::Load32(data);
+			result = result << ((size - HALF) * 8) | absl::big_endian::Load32(data + size - HALF);
+		} else {
+			for (size_t i = 0; i < size; i++) {
+				result = result << 8 | static_cast<uint8_t>(data[i]);
+			}
 		}
-		return result;
+		return result ^ sign;
 	}
 
 	std::string_view bytes;
@@ -409,8 +418,8 @@ bool Bignum::BignumToMagnitude(const bignum_t &blob, uhugeint_t &magnitude, bool
 	if (size > sizeof(uhugeint_t)) {
 		return false;
 	}
-	const auto lower = size > sizeof(uint64_t) ? size - sizeof(uint64_t) : 0;
-	magnitude = uhugeint_t(digits.Read(0, lower), digits.Read(lower, size));
+	const auto lower = std::min(size, sizeof(uint64_t));
+	magnitude = uhugeint_t(digits.Read(0, size - lower), digits.Read(size - lower, lower));
 	is_negative = digits.is_negative;
 	return true;
 }

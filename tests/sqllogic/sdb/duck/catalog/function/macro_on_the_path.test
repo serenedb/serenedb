@@ -83,3 +83,14 @@ query
 SELECT map_values(histogram(n, [1, 2])) FROM range(3) t(n);
 ----
 {2,1}
+
+statement ok
+CREATE TABLE mp_rows AS SELECT n FROM range(3) t(n);
+
+query
+SELECT sum(count)::int FROM histogram('mp_rows', n);
+----
+3
+
+statement ok
+DROP TABLE mp_rows;

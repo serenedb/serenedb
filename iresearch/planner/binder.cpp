@@ -499,14 +499,6 @@ FoundFunctions Binder::FindFunctions(
         {.name = name, .location = location, .any_case = any_case}, arguments),
       add);
   }
-  if (const auto* builtin =
-        result.function ? result.function : result.table_function) {
-    auto& before = result.before_builtin;
-    while (before != 0 && result.routines[before - 1]->header.parent ==
-                            builtin->header.parent) {
-      --before;
-    }
-  }
   return result;
 }
 

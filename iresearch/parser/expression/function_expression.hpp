@@ -81,19 +81,19 @@ public:
 	static constexpr const ExpressionClass TYPE = ExpressionClass::FUNCTION;
 
 public:
-	DUCKDB_API FunctionExpression(const QualifiedName &function_name, std::vector<std::unique_ptr<ParsedExpression>> children,
+	DUCKDB_API FunctionExpression(QualifiedName function_name, std::vector<std::unique_ptr<ParsedExpression>> children,
 	                              std::unique_ptr<ParsedExpression> filter = nullptr,
 	                              std::unique_ptr<OrderModifier> order_bys = nullptr, bool distinct = false,
 	                              bool is_operator = false, bool export_state = false);
-	DUCKDB_API FunctionExpression(const Identifier &function_name, std::vector<std::unique_ptr<ParsedExpression>> children,
+	DUCKDB_API FunctionExpression(Identifier function_name, std::vector<std::unique_ptr<ParsedExpression>> children,
 	                              std::unique_ptr<ParsedExpression> filter = nullptr,
 	                              std::unique_ptr<OrderModifier> order_bys = nullptr, bool distinct = false,
 	                              bool is_operator = false, bool export_state = false);
-	DUCKDB_API FunctionExpression(const QualifiedName &function_name, std::vector<FunctionArgument> children,
+	DUCKDB_API FunctionExpression(QualifiedName function_name, std::vector<FunctionArgument> children,
 	                              std::unique_ptr<ParsedExpression> filter = nullptr,
 	                              std::unique_ptr<OrderModifier> order_bys = nullptr, bool distinct = false,
 	                              bool is_operator = false, bool export_state = false);
-	DUCKDB_API FunctionExpression(const Identifier &function_name, std::vector<FunctionArgument> children,
+	DUCKDB_API FunctionExpression(Identifier function_name, std::vector<FunctionArgument> children,
 	                              std::unique_ptr<ParsedExpression> filter = nullptr,
 	                              std::unique_ptr<OrderModifier> order_bys = nullptr, bool distinct = false,
 	                              bool is_operator = false, bool export_state = false);

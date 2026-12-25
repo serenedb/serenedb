@@ -855,16 +855,16 @@ PEGTransformerFactory::TransformResetOptions(PEGTransformer &transformer,
 }
 
 std::unique_ptr<ColumnRefExpression> PEGTransformerFactory::TransformNestedColumnName(
-    PEGTransformer &transformer, const std::optional<std::vector<Identifier>> &identifier_dot, const Identifier &column_name) {
+    PEGTransformer &transformer, std::optional<std::vector<Identifier>> identifier_dot, Identifier column_name) {
 	std::vector<Identifier> column_names;
 	if (identifier_dot) {
-		column_names = *identifier_dot;
+		column_names = std::move(*identifier_dot);
 	}
-	column_names.push_back(column_name);
-	return std::make_unique<ColumnRefExpression>(column_names);
+	column_names.push_back(std::move(column_name));
+	return std::make_unique<ColumnRefExpression>(std::move(column_names));
 }
 
-Identifier PEGTransformerFactory::TransformIdentifierDot(PEGTransformer &transformer, const Identifier &identifier) {
+Identifier PEGTransformerFactory::TransformIdentifierDot(PEGTransformer &transformer, Identifier identifier) {
 	return identifier;
 }
 

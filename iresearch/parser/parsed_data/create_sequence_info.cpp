@@ -2,11 +2,13 @@
 
 #include <absl/strings/str_cat.h>
 
+#include "iresearch/common/sql_identifier.hpp"
+
 namespace duckdb {
 
 CreateSequenceInfo::CreateSequenceInfo()
     : CreateInfo(CatalogType::SEQUENCE_ENTRY, Identifier::InvalidSchema()), usage_count(0), increment(1), min_value(1),
-      max_value(NumericLimits<int64_t>::Maximum()), start_value(1), cycle(false), cache(1) {
+      max_value(std::numeric_limits<int64_t>::max()), start_value(1), cycle(false), cache(1) {
 }
 
 std::unique_ptr<CreateInfo> CreateSequenceInfo::Copy() const {
@@ -34,7 +36,9 @@ std::string CreateSequenceInfo::ToString() const {
 	                    on_conflict == OnCreateConflict::IGNORE_ON_CONFLICT ? " IF NOT EXISTS " : "",
 	                    QualifiedNameToString(), " INCREMENT BY ", increment, " MINVALUE ", min_value, " MAXVALUE ",
 	                    max_value, " START ", start_value, has_cache ? absl::StrCat(" CACHE ", cache) : "",
-	                    cycle ? " CYCLE;" : " NO CYCLE;");
+	                    cycle ? " CYCLE" : " NO CYCLE",
+	                    owned_by.empty() ? "" : absl::StrCat(" OWNED BY ", IdentifierPathToSQL(owned_by)),
+	                    ";");
 }
 
 } // namespace duckdb

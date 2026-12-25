@@ -20,7 +20,6 @@
 
 #pragma once
 
-#include "iresearch/common/limits.hpp"
 #include "iresearch/common/operator/coarsen_timestamp.hpp"
 #include "iresearch/common/operator/date_trunc_operators.hpp"
 #include "iresearch/common/types/interval.hpp"
@@ -29,6 +28,8 @@
 #include "iresearch/common/vector_operations/unary_executor.hpp"
 #include "iresearch/storage/statistics/numeric_stats.hpp"
 #include "iresearch/icu/icu-zone-lut.hpp"
+
+#include <limits>
 
 namespace duckdb {
 
@@ -95,8 +96,8 @@ struct ICUZoneCasts {
 			return false;
 		}
 		const int64_t wall = instant.value + offset;
-		const int64_t micros = wall - DateTrunc::FloorDiv(wall, Interval::MICROS_PER_DAY) * Interval::MICROS_PER_DAY;
-		result = dtime_tz_t(dtime_t(micros), UnsafeNumericCast<int32_t>(offset_seconds));
+		result = dtime_tz_t(dtime_t(DateTrunc::FloorMod(wall, Interval::MICROS_PER_DAY)),
+		                    UnsafeNumericCast<int32_t>(offset_seconds));
 		return true;
 	}
 
@@ -118,19 +119,15 @@ struct ICUZoneCasts {
 	template <class DST>
 	static constexpr bool IS_TIME = std::is_same<DST, dtime_t>::value || std::is_same<DST, dtime_ns_t>::value;
 
-	static inline int64_t TimeOfDay(int64_t value, int64_t day) {
-		const auto time = value % day;
-		return time < 0 ? time + day : time;
-	}
-
 	template <class SRC, class DST>
 	static inline DST Shift(int64_t value, int64_t shift) {
 		using NAIVE = timestamp_base_t<SRC::PRECISION, false>;
 		const NAIVE naive(value + shift);
 		if constexpr (std::is_same<DST, dtime_ns_t>::value && std::is_same<NAIVE, timestamp_ns_t>::value) {
-			return DST(TimeOfDay(naive.value, Interval::NANOS_PER_DAY));
+			return DST(DateTrunc::FloorMod(naive.value, Interval::NANOS_PER_DAY));
 		} else if constexpr (IS_TIME<DST>) {
-			const auto micros = TimeOfDay(Shift<SRC, timestamp_t>(value, shift).value, Interval::MICROS_PER_DAY);
+			const auto micros =
+			    DateTrunc::FloorMod(Shift<SRC, timestamp_t>(value, shift).value, Interval::MICROS_PER_DAY);
 			return DST(micros * (DST::PRECISION / dtime_t::PRECISION));
 		} else if constexpr (std::is_same<NAIVE, DST>::value) {
 			return naive;
@@ -154,9 +151,9 @@ struct ICUZoneCasts {
 		constexpr int64_t widening =
 		    !IS_TIME<DST> && DST::PRECISION > SRC::PRECISION ? DST::PRECISION / SRC::PRECISION : 1;
 		const auto shift = FixedShift<SRC>(lut);
-		const auto limit = (NumericLimits<int64_t>::Maximum() - 1) / widening;
-		return NumericStats::GetMin<int64_t>(stats) >= -limit - MinValue<int64_t>(shift, 0) &&
-		       NumericStats::GetMax<int64_t>(stats) <= limit - MaxValue<int64_t>(shift, 0);
+		const auto limit = (std::numeric_limits<int64_t>::max() - 1) / widening;
+		return NumericStats::GetMin<int64_t>(stats) >= -limit - std::min<int64_t>(shift, 0) &&
+		       NumericStats::GetMax<int64_t>(stats) <= limit - std::max<int64_t>(shift, 0);
 	}
 
 	template <class SRC, class DST>

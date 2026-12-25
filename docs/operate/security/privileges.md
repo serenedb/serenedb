@@ -1,7 +1,8 @@
 ---
 redirect_from:
     - /docs/security/privileges
-title: Privileges
+title: "Privileges: grant and revoke access"
+sidebar_label: Privileges
 description: "Grant and revoke privileges on tables, schemas and functions in SereneDB. Restrict access by column, transfer ownership and use predefined roles."
 sidebar_position: 4
 split: headings
@@ -45,7 +46,9 @@ Each overload of a function or procedure has its own owner and privileges: `GRAN
 
 A statement's table and column privileges are checked once it is fully analyzed, so a statement that also names a column or table that does not exist reports that error rather than the missing privilege.
 
-`USAGE` on a schema is needed to use any object in it: a role with `SELECT` on `s.t` but no `USAGE` on `s` gets `permission denied for schema s`. As in PostgreSQL, `public` grants `USAGE` to everyone, and a view reads its sources with its owner's privileges, so reading through a view needs `USAGE` only on the view's own schema, and so does describing its columns. The expressions a table stores, its column defaults, `CHECK` constraints, generated columns and index expressions, need no `USAGE` on the schemas they name from a role that inserts or updates rows; that role still needs `USAGE` or `UPDATE` on a sequence a default advances and `EXECUTE` on the functions they call. Index expressions run when a row is inserted or an update changes a column an index uses, so only those writes need `EXECUTE` on the functions in them.
+`USAGE` on a schema is needed to use any object in it: a role with `SELECT` on `s.t` but neither `USAGE` nor `CREATE` on `s` gets the error that schema `s` does not exist, where PostgreSQL reports `permission denied for schema s`. With `CREATE` alone, SereneDB reports that too. As in PostgreSQL, `public` grants `USAGE` to everyone, and a view reads its sources with its owner's privileges, so reading through a view needs `USAGE` only on the view's own schema, and so does describing its columns. The expressions a table stores, its column defaults, `CHECK` constraints, generated columns and index expressions, need no `USAGE` on the schemas they name from a role that inserts or updates rows; that role still needs `USAGE` or `UPDATE` on a sequence a default advances and `EXECUTE` on the functions they call. Index expressions run when a row is inserted or an update changes a column an index uses, so only those writes need `EXECUTE` on the functions in them.
+
+[`CREATE SCHEMA`](../../reference/sql/statements/create-schema.md) shows how to create a schema and grant `USAGE` on it.
 
 `USAGE` on a [foreign server](../../reference/sql/statements/create-server.md#privileges) is checked whenever a query reads through it, in any database. Creating a server needs `USAGE` on its foreign-data wrapper in the database the session is connected to, which only superusers hold until one grants it with `GRANT USAGE ON FOREIGN DATA WRAPPER`. Such a grant lets the role create `postgres_fdw` servers that connect wherever their options point, with a password of their own and no secrets or server files; the [rules for servers owned by roles without `SUPERUSER`](../../reference/sql/statements/create-server.md#servers-owned-by-roles-without-superuser) list what such a server may set.
 
@@ -179,7 +182,7 @@ A function reads with the [secrets](../../data/object-storage/credentials.md#who
 These require a superuser, whatever privileges a role holds:
 
 - `ATTACH` (except the form `CREATE DATABASE` runs), `DETACH`, `CONNECT`, `COPY FROM DATABASE`, `EXPORT DATABASE`, `CREATE SECRET`, `DROP SECRET`, the external resource statements, and the pragma `add_parquet_key`. `CHECKPOINT`, `FORCE CHECKPOINT` and the functions `checkpoint` and `force_checkpoint` also run for members of `pg_checkpoint`.
-- The functions `enable_logging`, `disable_logging`, `truncate_sdb_logs`, `sdb_logs`, `sdb_log_contexts`, `sdb_secrets`, `which_secret`, `sdb_databases`, `sdb_temporary_files`, `sdb_external_file_cache`, `pragma_storage_info`, `pragma_database_size`, `json_serialize_plan`, `dbgen`, `dsdgen`, `iceberg_to_ducklake`, `iceberg_load_table_response`, the external resource functions, and the database connector functions that take a connection or run SQL on another server (`postgres_query`, `postgres_execute`, `postgres_scan`, `postgres_attach`, `clickhouse_query`, `clickhouse_execute`, `clickhouse_scan` and their relatives), together with the `sdb_*` names of these functions. The check is made against the role running the query, also when the function is called inside a view.
+- The functions `enable_logging`, `disable_logging`, `truncate_sdb_logs`, `sdb_logs`, `sdb_log_contexts`, `sdb_secrets`, `which_secret`, `sdb_databases`, `sdb_temporary_files`, `sdb_external_file_cache`, `pragma_storage_info`, `pragma_database_size`, `json_serialize_plan`, `dbgen`, `dsdgen`, `iceberg_load_table_response`, the external resource functions, and the database connector functions that take a connection or run SQL on another server (`postgres_query`, `postgres_execute`, `postgres_scan`, `postgres_attach`, `clickhouse_query`, `clickhouse_execute`, `clickhouse_scan` and their relatives), together with the `sdb_*` names of these functions. The check is made against the role running the query, also when the function is called inside a view.
 - The functions that list catalog objects, such as `sdb_tables()`, `sdb_columns()` and `sdb_schemas()`, and the statements that read them: `SHOW TABLES`, `SHOW SCHEMAS` and `SHOW DATABASES`. Other roles find the objects they may see in `pg_catalog` and [`information_schema`](../../reference/system-catalogs/information-schema.md).
 - Using an AI secret other than the server-wide default named by `sdb_ai_text_default_secret`, `sdb_ai_embedding_default_secret` or `sdb_ai_system_one_default_secret`.
 

@@ -26,7 +26,7 @@ VectorStructBuffer::VectorStructBuffer(std::vector<Vector> children_p, capacity_
 
 VectorStructBuffer::VectorStructBuffer(VectorStructBuffer &other, const SelectionVector &sel, count_t count)
     : VectorBuffer(VectorType::FLAT_VECTOR, VectorBufferType::STRUCT_BUFFER, count),
-      capacity(MaxValue<idx_t>(count, STANDARD_VECTOR_SIZE)) {
+      capacity(std::max<idx_t>(count, STANDARD_VECTOR_SIZE)) {
 	auto &other_vector = other.children;
 	for (auto &child_vector : other_vector) {
 		children.emplace_back(child_vector, sel, count);
@@ -57,8 +57,7 @@ void VectorStructBuffer::PrepareChildrenForSetConstant() {
 	}
 }
 
-VectorStructBuffer::~VectorStructBuffer() {
-}
+VectorStructBuffer::~VectorStructBuffer() = default;
 
 void VectorStructBuffer::SetVectorSize(idx_t new_size) {
 	VectorBuffer::SetVectorSize(new_size);
@@ -143,29 +142,29 @@ void VectorStructBuffer::VerifyInternal(const LogicalType &type, const Selection
 	}
 }
 
-buffer_ptr<VectorBuffer> VectorStructBuffer::SliceInternal(const LogicalType &type, idx_t offset, idx_t end) {
+std::shared_ptr<VectorBuffer> VectorStructBuffer::SliceInternal(const LogicalType &type, idx_t offset, idx_t end) {
 	std::vector<Vector> result_children;
 	for (idx_t i = 0; i < children.size(); i++) {
 		result_children.emplace_back(children[i], offset, end);
 	}
 	auto count = count_t(end - offset);
-	auto result = make_buffer<VectorStructBuffer>(std::move(result_children), capacity_t(count));
+	auto result = std::make_shared<VectorStructBuffer>(std::move(result_children), capacity_t(count));
 	result->GetValidityMask().Slice(validity, offset, count);
 	result->SetVectorSize(count);
 	return result;
 }
 
-buffer_ptr<VectorBuffer> VectorStructBuffer::SliceInternal(const LogicalType &type, const SelectionVector &sel,
+std::shared_ptr<VectorBuffer> VectorStructBuffer::SliceInternal(const LogicalType &type, const SelectionVector &sel,
                                                            idx_t count) {
-	return make_buffer<VectorStructBuffer>(*this, sel, count_t(count));
+	return std::make_shared<VectorStructBuffer>(*this, sel, count_t(count));
 }
 
-buffer_ptr<VectorBuffer> VectorStructBuffer::ConstantSliceInternal(const LogicalType &type, count_t count) {
+std::shared_ptr<VectorBuffer> VectorStructBuffer::ConstantSliceInternal(const LogicalType &type, count_t count) {
 	std::vector<Vector> result_children;
 	for (idx_t i = 0; i < children.size(); i++) {
 		result_children.emplace_back(children[i], *ConstantVector::ZeroSelectionVector(), count);
 	}
-	auto result = make_buffer<VectorStructBuffer>(std::move(result_children), capacity_t(1ULL));
+	auto result = std::make_shared<VectorStructBuffer>(std::move(result_children), capacity_t(1ULL));
 	result->GetValidityMask().Set(0, validity.RowIsValid(0));
 	result->SetVectorType(VectorType::CONSTANT_VECTOR);
 	result->SetVectorSize(count);
@@ -259,7 +258,7 @@ void VectorStructBuffer::CopyInternal(const Vector &source, const SelectionVecto
 	}
 }
 
-buffer_ptr<VectorBuffer> VectorStructBuffer::Flatten(const LogicalType &type) const {
+std::shared_ptr<VectorBuffer> VectorStructBuffer::Flatten(const LogicalType &type) const {
 	if (GetVectorType() == VectorType::FLAT_VECTOR) {
 		for (auto &child : children) {
 			child.Flatten();
@@ -269,7 +268,7 @@ buffer_ptr<VectorBuffer> VectorStructBuffer::Flatten(const LogicalType &type) co
 	return FlattenSlice(type, *FlatVector::IncrementalSelectionVector(), Size());
 }
 
-buffer_ptr<VectorBuffer> VectorStructBuffer::FlattenSliceInternal(const LogicalType &type, const SelectionVector &sel,
+std::shared_ptr<VectorBuffer> VectorStructBuffer::FlattenSliceInternal(const LogicalType &type, const SelectionVector &sel,
                                                                   idx_t count) const {
 	// create a new flat struct buffer
 	// flatten each child using the same sel
@@ -278,7 +277,7 @@ buffer_ptr<VectorBuffer> VectorStructBuffer::FlattenSliceInternal(const LogicalT
 		result_children.emplace_back(Vector::Ref(children[i]));
 		result_children[i].Flatten(sel, count);
 	}
-	auto result = make_buffer<VectorStructBuffer>(std::move(result_children), capacity_t(count));
+	auto result = std::make_shared<VectorStructBuffer>(std::move(result_children), capacity_t(count));
 	// copy validity using sel
 	auto &result_validity = result->GetValidityMask();
 	result_validity.CopySel(validity, sel, 0, 0, count);

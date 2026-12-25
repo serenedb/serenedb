@@ -12,6 +12,8 @@
 #include "iresearch/planner/expression.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
+#include <bit>
+
 namespace duckdb {
 
 namespace {
@@ -81,7 +83,7 @@ struct FirstStringStateBase {
 	//! Whether the state has been set (i.e. we have seen a row)
 	bool is_set;
 	//! The size of the arena allocation for a non-inlined string value - not part of the exported state.
-	//! Must be wide enough for NextPowerOfTwo(MAX_STRING_SIZE), which does not fit in a uint32_t.
+	//! Must be wide enough for std::bit_ceil(MAX_STRING_SIZE), which does not fit in a uint32_t.
 	idx_t alloc_size;
 
 	void Assign(string_t input, AggregateInputData &input_data) {
@@ -94,7 +96,7 @@ struct FirstStringStateBase {
 			if (alloc_size >= len) {
 				ptr = value.GetDataWriteable();
 			} else {
-				alloc_size = NextPowerOfTwo(len);
+				alloc_size = std::bit_ceil(len);
 				ptr = char_ptr_cast(input_data.allocator.Allocate(alloc_size));
 			}
 			memcpy(ptr, input.GetData(), len);
@@ -288,7 +290,7 @@ struct FirstFunctionString : FirstFunctionStringBase<LAST, SKIP_NULLS> {
 		if (!state.is_set || !state.value_is_valid) {
 			finalize_data.ReturnNull();
 		} else {
-			target = StringVector::AddStringOrBlob(finalize_data.result, state.value);
+			target = StringVector::CopyBlob(finalize_data.result, state.value);
 		}
 	}
 };

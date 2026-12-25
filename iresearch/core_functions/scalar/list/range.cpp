@@ -28,8 +28,8 @@ struct NumericRangeInfo {
 		if (start_value < end_value && increment_value < 0) {
 			return 0;
 		}
-		hugeint_t total_diff = AbsValue(hugeint_t(end_value) - hugeint_t(start_value));
-		hugeint_t increment = AbsValue(hugeint_t(increment_value));
+		hugeint_t total_diff = Hugeint::Abs(hugeint_t(end_value) - hugeint_t(start_value));
+		hugeint_t increment = Hugeint::Abs(hugeint_t(increment_value));
 		hugeint_t total_values = total_diff / increment;
 		if (total_diff % increment == 0) {
 			if (inclusive_bound) {
@@ -38,7 +38,7 @@ struct NumericRangeInfo {
 		} else {
 			total_values += 1;
 		}
-		if (total_values > NumericLimits<uint32_t>::Maximum()) {
+		if (total_values > std::numeric_limits<uint32_t>::max()) {
 			throw InvalidInputException("Lists larger than 2^32 elements are not supported");
 		}
 		return Hugeint::Cast<uint64_t>(total_values);
@@ -84,7 +84,7 @@ struct TimestampRangeInfo {
 			while (inclusive_bound ? start_value >= end_value : start_value > end_value) {
 				start_value = Interval::Add(start_value, increment_value);
 				total_values++;
-				if (total_values > NumericLimits<uint32_t>::Maximum()) {
+				if (total_values > std::numeric_limits<uint32_t>::max()) {
 					throw InvalidInputException("Lists larger than 2^32 elements are not supported");
 				}
 			}
@@ -93,7 +93,7 @@ struct TimestampRangeInfo {
 			while (inclusive_bound ? start_value <= end_value : start_value < end_value) {
 				start_value = Interval::Add(start_value, increment_value);
 				total_values++;
-				if (total_values > NumericLimits<uint32_t>::Maximum()) {
+				if (total_values > std::numeric_limits<uint32_t>::max()) {
 					throw InvalidInputException("Lists larger than 2^32 elements are not supported");
 				}
 			}

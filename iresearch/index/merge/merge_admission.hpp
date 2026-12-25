@@ -29,8 +29,6 @@
 #include <iresearch/main/database.hpp>
 #include <iresearch/storage/object_cache.hpp>
 #include <memory>
-#include <string>
-#include <string_view>
 
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 
@@ -51,15 +49,9 @@ class MergeWaker {
 
 class MergeAdmission final : public duckdb::ObjectCacheEntry {
  public:
-  static constexpr std::string_view ObjectType() {
-    return "sdb_merge_admission";
-  }
-
   static std::shared_ptr<MergeAdmission> Get(duckdb::DatabaseInstance& db);
 
-  std::string GetObjectType() final { return std::string{ObjectType()}; }
-
-  duckdb::optional_idx GetEstimatedCacheMemory() const final { return 0u; }
+  duckdb::idx_t GetEstimatedCacheMemory() const final { return 0u; }
 
   [[nodiscard]] bool Admit(const std::shared_ptr<MergeWaker>& waker, bool fits);
   void Park(const std::shared_ptr<MergeWaker>& waker);

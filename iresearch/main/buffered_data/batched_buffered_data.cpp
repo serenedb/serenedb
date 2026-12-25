@@ -18,12 +18,12 @@ bool BatchedBufferedData::AppendOrBlock(std::unique_ptr<ResultUnit> unit, idx_t 
 	absl::MutexLock lock(glock);
 	D_ASSERT(batch != DConstants::INVALID_INDEX);
 	D_ASSERT(batch >= min_batch);
-	max_seen_unit_bytes = MaxValue<idx_t>(max_seen_unit_bytes, unit_data_size);
+	max_seen_unit_bytes = std::max<idx_t>(max_seen_unit_bytes, unit_data_size);
 	if (ShouldBlockBatch(lock, batch, unit_data_size)) {
 		// Park holding the finished unit. Restart selection deposits it at wake time
 		parked_bytes += unit_data_size;
 		peak_streaming_bytes =
-		    MaxValue<idx_t>(peak_streaming_bytes, read_queue_byte_count + buffer_byte_count + parked_bytes);
+		    std::max<idx_t>(peak_streaming_bytes, read_queue_byte_count + buffer_byte_count + parked_bytes);
 		auto entry = blocked_sinks.emplace(batch, BlockedSink {blocked_sink, std::move(unit)});
 		(void)entry;
 		D_ASSERT(entry.second);
@@ -47,9 +47,9 @@ bool BatchedBufferedData::AppendOrBlock(std::unique_ptr<ResultUnit> unit, idx_t 
 		in_progress_batch.units.push_back(std::move(unit));
 		buffer_byte_count += unit_data_size;
 	}
-	peak_buffered_bytes = MaxValue<idx_t>(peak_buffered_bytes, read_queue_byte_count + buffer_byte_count);
+	peak_buffered_bytes = std::max<idx_t>(peak_buffered_bytes, read_queue_byte_count + buffer_byte_count);
 	peak_streaming_bytes =
-	    MaxValue<idx_t>(peak_streaming_bytes, read_queue_byte_count + buffer_byte_count + parked_bytes);
+	    std::max<idx_t>(peak_streaming_bytes, read_queue_byte_count + buffer_byte_count + parked_bytes);
 	return false;
 }
 
@@ -67,9 +67,9 @@ bool BatchedBufferedData::ShouldBlockBatch(absl::MutexLock &lock, idx_t batch,
 	}
 	// Read-ahead batches leave the minimum batch a reserve: the largest unit seen, capped at half the
 	// budget so one oversized unit cannot serialize read-ahead for the rest of the query
-	const idx_t reserve = MaxValue<idx_t>(MinValue<idx_t>(max_seen_unit_bytes, total_buffer_size / 2),
-	                                      MaxValue<idx_t>(total_buffer_size / 8, 1));
-	const idx_t threshold = MaxValue<idx_t>(total_buffer_size - reserve, 1);
+	const idx_t reserve = std::max<idx_t>(std::min<idx_t>(max_seen_unit_bytes, total_buffer_size / 2),
+	                                      std::max<idx_t>(total_buffer_size / 8, 1));
+	const idx_t threshold = std::max<idx_t>(total_buffer_size - reserve, 1);
 	return total + incoming_bytes > threshold;
 }
 
@@ -115,9 +115,9 @@ void BatchedBufferedData::DepositParked(absl::MutexLock &lock, idx_t batch, Bloc
 		in_progress_batch.units.push_back(std::move(sink.pending_unit));
 		buffer_byte_count += pending_bytes;
 	}
-	peak_buffered_bytes = MaxValue<idx_t>(peak_buffered_bytes, read_queue_byte_count + buffer_byte_count);
+	peak_buffered_bytes = std::max<idx_t>(peak_buffered_bytes, read_queue_byte_count + buffer_byte_count);
 	peak_streaming_bytes =
-	    MaxValue<idx_t>(peak_streaming_bytes, read_queue_byte_count + buffer_byte_count + parked_bytes);
+	    std::max<idx_t>(peak_streaming_bytes, read_queue_byte_count + buffer_byte_count + parked_bytes);
 }
 
 void BatchedBufferedData::InvokeUnblocks(const std::vector<std::pair<idx_t, BlockedSink>> &to_unblock) {
@@ -186,7 +186,7 @@ void BatchedBufferedData::UpdateMinBatchIndex(idx_t min_batch_index) {
 		absl::MutexLock lock(glock);
 
 		auto old_min_batch = min_batch;
-		auto new_min_batch = MaxValue(old_min_batch, min_batch_index);
+		auto new_min_batch = std::max(old_min_batch, min_batch_index);
 		if (new_min_batch == min_batch) {
 			// No change, early out
 			return;

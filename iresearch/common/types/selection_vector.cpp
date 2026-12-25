@@ -2,7 +2,7 @@
 
 #include "iresearch/common/printer.hpp"
 #include <string>
-#include "iresearch/common/algorithm.hpp"
+#include <algorithm>
 #include "iresearch/common/bit_utils.hpp"
 #include "iresearch/utils/bit_utils.hpp"
 #include "iresearch/utils/dispatch.hpp"
@@ -16,7 +16,7 @@
 namespace duckdb {
 
 SelectionData::SelectionData(idx_t count) {
-	owned_data = Allocator::DefaultAllocator().Allocate(MaxValue<idx_t>(count, 1) * sizeof(sel_t));
+	owned_data = Allocator::DefaultAllocator().Allocate(std::max<idx_t>(count, 1) * sizeof(sel_t));
 #ifdef DEBUG
 	auto data_ptr = reinterpret_cast<sel_t *>(owned_data.get());
 	for (idx_t i = 0; i < count; i++) {
@@ -77,27 +77,18 @@ idx_t SelectMatches(const bool *matches, const sel_t *selection, const idx_t cou
 } // namespace
 
 idx_t SelectionVector::SelectFromBoolean(const bool *matches, optional_ptr<const SelectionVector> match_sel,
-                                         idx_t count, std::optional<array_ptr<sel_t>> true_sel,
-                                         std::optional<array_ptr<sel_t>> false_sel, idx_t offset) {
-	if (true_sel && DUCKDB_UNLIKELY(count > true_sel->size())) {
-		ThrowArrayPtrSubArrayOutOfBounds(0, count, true_sel->size());
-	}
-	if (false_sel && DUCKDB_UNLIKELY(count > false_sel->size())) {
-		ThrowArrayPtrSubArrayOutOfBounds(0, count, false_sel->size());
-	}
-	const auto indexed = match_sel && match_sel->IsSet();
-	if (indexed && DUCKDB_UNLIKELY(count > match_sel->Capacity())) {
-		ThrowArrayPtrSubArrayOutOfBounds(0, count, match_sel->Capacity());
-	}
+                                         idx_t count, std::span<sel_t> true_sel, std::span<sel_t> false_sel,
+                                         idx_t offset) {
 	if (count == 0) {
 		return 0;
 	}
-	if (DUCKDB_UNLIKELY(!true_sel && !false_sel)) {
-		throw InternalException("SelectFromBoolean requires at least one output selection");
-	}
-	auto true_result = true_sel ? true_sel->data() : nullptr;
-	auto false_result = false_sel ? false_sel->data() : nullptr;
-	const auto selection = indexed ? match_sel->data() : nullptr;
+	const auto true_result = true_sel.data();
+	const auto false_result = false_sel.data();
+	const auto selection = match_sel ? match_sel->data() : nullptr;
+	D_ASSERT(true_result || false_result);
+	D_ASSERT(!true_result || count <= true_sel.size());
+	D_ASSERT(!false_result || count <= false_sel.size());
+	D_ASSERT(!selection || count <= match_sel->Capacity());
 	return irs::Resolve(selection, [&]<bool MAPPED> {
 		return irs::Resolve(true_result, [&]<bool HAS_TRUE> {
 			return irs::Resolve(false_result, [&]<bool HAS_FALSE> {
@@ -115,8 +106,8 @@ void SelectionVector::Sort(idx_t count) {
 
 // LCOV_EXCL_STOP
 
-buffer_ptr<SelectionData> SelectionVector::Slice(const SelectionVector &sel, idx_t count) const {
-	auto data = make_buffer<SelectionData>(count);
+std::shared_ptr<SelectionData> SelectionVector::Slice(const SelectionVector &sel, idx_t count) const {
+	auto data = std::make_shared<SelectionData>(count);
 	auto result_ptr = reinterpret_cast<sel_t *>(data->owned_data.get());
 	// for every element, we perform result[i] = target[new[i]]
 	for (idx_t i = 0; i < count; i++) {
@@ -152,8 +143,7 @@ idx_t SelectMaskRows(const uint64_t *mask, idx_t count, sel_t *result, const sel
 	const auto write_word = [&](uint64_t bits, idx_t word) {
 		if (UnsafeNumericCast<idx_t>(std::popcount(bits)) <= SPARSE_ROWS) {
 			for (; bits != 0; bits &= bits - 1) {
-				result[result_count++] =
-				    row_of(UnsafeNumericCast<sel_t>(word * 64 + CountZeros<uint64_t>::Trailing(bits)));
+				result[result_count++] = row_of(UnsafeNumericCast<sel_t>(word * 64 + std::countr_zero(bits)));
 			}
 			return;
 		}

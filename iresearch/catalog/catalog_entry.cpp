@@ -29,7 +29,7 @@ idx_t CatalogEntry::AssignPostgresOid(Catalog &catalog, bool internal, idx_t oid
 	if (oid) {
 		return manager.ClaimOid(oid);
 	}
-	if (internal || catalog.Compatibility() != SqlCompatibility::POSTGRES) {
+	if (internal || !catalog.IsSereneDBCatalog()) {
 		return 0;
 	}
 	return manager.NextOid(count) + count - 1;
@@ -39,8 +39,7 @@ CatalogEntry::CatalogEntry(CatalogType type, Catalog &catalog, Identifier name_p
     : CatalogEntry(type, std::move(name_p), AssignOid(catalog, oid)) {
 }
 
-CatalogEntry::~CatalogEntry() {
-}
+CatalogEntry::~CatalogEntry() = default;
 
 void CatalogEntry::SetAsRoot(optional_ptr<CatalogTransaction> transaction, optional_ptr<CatalogEntry> previous) {
 }
@@ -196,18 +195,13 @@ InCatalogEntry::InCatalogEntry(CatalogType type, Catalog &catalog, Identifier na
     : CatalogEntry(type, catalog, std::move(name), oid), catalog(catalog) {
 }
 
-InCatalogEntry::~InCatalogEntry() {
-}
+InCatalogEntry::~InCatalogEntry() = default;
 
 void InCatalogEntry::Verify(Catalog &catalog_p) {
 	D_ASSERT(&catalog_p == &catalog);
 }
 
 QualifiedName InCatalogEntry::Qualify(std::vector<Identifier> schema_path, const Identifier &entry_name) const {
-	auto result = QualifiedName::FromCatalogSchema(catalog.GetName(), std::move(schema_path), entry_name);
-	if (catalog.Compatibility() == SqlCompatibility::DUCK) {
-		result.HideMainSchema();
-	}
-	return result;
+	return QualifiedName::FromCatalogSchema(catalog.GetName(), std::move(schema_path), entry_name);
 }
 } // namespace duckdb

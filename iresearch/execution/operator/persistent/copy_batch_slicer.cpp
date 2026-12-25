@@ -35,8 +35,7 @@ CopyBatchSlicer::CopyBatchSlicer(const std::vector<LogicalType> &types, const op
 	TupleDataCollection::InitializeChunkState(*row_bytes_state, types, layout.GetVariableColumns());
 }
 
-CopyBatchSlicer::~CopyBatchSlicer() {
-}
+CopyBatchSlicer::~CopyBatchSlicer() = default;
 
 const Vector &CopyBatchSlicer::ComputeRowSizes(DataChunk &chunk) {
 	D_ASSERT(row_bytes_state);
@@ -66,7 +65,7 @@ idx_t CopyBatchSlicer::RowsThatFit(idx_t count, idx_t offset, idx_t budget) cons
 			return remaining;
 		}
 		const auto fits = budget / fixed_row_bytes + (budget % fixed_row_bytes != 0);
-		return MaxValue<idx_t>(MinValue(remaining, fits), 1);
+		return std::max<idx_t>(std::min(remaining, fits), 1);
 	}
 	auto row_sizes = row_bytes_state->heap_sizes.Values<idx_t>();
 	idx_t total = 0;

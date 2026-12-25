@@ -384,7 +384,8 @@ ClickHouseExchange::ClickHouseExchange(optional_ptr<ClientContext> context,
     Fail(_reader.Finish());
   }
   if (const auto status = _reader.GetHead().status; status != 200) {
-    std::string text(kErrorLimit, '\0');
+    std::string text;
+    text.resize_and_overwrite(kErrorLimit, [](char*, size_t n) { return n; });
     text.resize(ReadUpTo(text));
     Fail(text.empty() ? absl::StrCat("HTTP status ", status) : text);
   }
@@ -562,7 +563,7 @@ bool ClickHouseResult::Next(DataChunk& out) {
       return false;
     }
   }
-  const auto count = MinValue<idx_t>(
+  const auto count = std::min<idx_t>(
     STANDARD_VECTOR_SIZE,
     static_cast<idx_t>(_state.chunk->arrow_array.length) - _state.chunk_offset);
   if (_cast) {
@@ -582,9 +583,9 @@ bool ClickHouseResult::Next(DataChunk& out) {
 ClickHouseArrowWriter::ClickHouseArrowWriter(
   ClientContext& context, std::vector<LogicalType> types,
   const std::vector<Identifier>& names, ClickHouseCompression compression)
-  : _serializer{WriterProperties(context), BufferAllocator::Get(context),
-                ext_arrow::ArrowIpcCompressionOptions{
-                  .type = WriterCodec(compression)}},
+  : _serializer{
+      WriterProperties(context), BufferAllocator::Get(context),
+      ext_arrow::ArrowIpcCompressionOptions{.type = WriterCodec(compression)}},
     _end{ArrowIpcEncoder::EndOfStream()} {
   auto properties = WriterProperties(context);
   auto schema = ext_arrow::CreateArrowIpcSchema(types, names, properties);

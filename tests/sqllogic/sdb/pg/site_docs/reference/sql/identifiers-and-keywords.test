@@ -116,8 +116,16 @@ table_name	column_name
 
 # DOCS_TEST_BODY
 
-query
+statement error
 SELECT total
+FROM (SELECT 42 AS "Total");
+----
+db error: ERROR: Referenced column "total" not found in FROM clause!
+Candidate bindings: "Total"
+
+
+query
+SELECT "Total"
 FROM (SELECT 42 AS "Total");
 ----
 Total
@@ -207,6 +215,12 @@ statement error
 SELECT 1 join;
 ----
 db error: ERROR: syntax error at or near "join"
+
+
+statement error
+SELECT 1 day;
+----
+db error: ERROR: syntax error at or near "day"
 
 
 # DOCS_TEST: long_names

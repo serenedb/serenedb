@@ -2,7 +2,8 @@
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/types/null_value.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
-#include "iresearch/common/algorithm.hpp"
+#include <algorithm>
+#include <bit>
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/common/serializer/serializer.hpp"
@@ -61,10 +62,10 @@ struct StringAggFunction {
 		char *target_data;
 		if (new_size > state.alloc_size && new_size > string_t::INLINE_LENGTH) {
 			// need to (re-)allocate space
-			if (new_size > NumericLimits<uint32_t>::Maximum()) {
+			if (new_size > std::numeric_limits<uint32_t>::max()) {
 				throw ObjectSizeException("string_agg string size exceeds maximum string size");
 			}
-			state.alloc_size = MinValue<idx_t>(NextPowerOfTwo(new_size), string_t::MAX_STRING_SIZE);
+			state.alloc_size = std::min<idx_t>(std::bit_ceil(new_size), string_t::MAX_STRING_SIZE);
 			target_data = char_ptr_cast(allocator.Allocate(state.alloc_size));
 			if (current_size > 0) {
 				// copy over the current data

@@ -25,8 +25,7 @@ IcebergScanPlanner::IcebergScanPlanner(std::shared_ptr<IcebergScanPlanState> sha
     : shared_state(std::move(shared_state_p)), context(shared_state->context), fs(shared_state->fs) {
 }
 
-IcebergScanPlanner::~IcebergScanPlanner() {
-}
+IcebergScanPlanner::~IcebergScanPlanner() = default;
 
 std::unique_ptr<IcebergScanPlanner> IcebergScanPlanner::CreateView(IcebergTableFilters filters) const {
 	std::unique_ptr<RowGroupOrderOptions> filtered_scan_order;
@@ -209,12 +208,8 @@ IcebergScanPlanner::GetDataFile(idx_t file_id, absl::MutexLock &guard) const {
 		     data_view_cursor.current_batch_offset++) {
 			auto &manifest_entry = batch.entries[data_view_cursor.current_batch_offset];
 			auto &data_file = manifest_entry.data_file;
-			auto entry_path = data_file.file_path;
-			if (GetOptions().allow_moved_paths) {
-				entry_path = IcebergUtils::GetFullPath(GetPath(), entry_path, fs);
-			}
 			IcebergPartition partition {manifest_file.partition_spec_id, data_file.partition_info};
-			shared_state->data_file_partitions[entry_path] = partition;
+			shared_state->data_file_partitions[GetOpenPath(data_file.file_path)] = partition;
 			shared_state->data_file_partitions[data_file.file_path] = std::move(partition);
 			auto bound_entry = bound_manifest.BindEntry(manifest_entry);
 			if (manifest_entry.status == IcebergManifestEntryStatusType::DELETED) {
@@ -269,13 +264,19 @@ void IcebergScanPlanner::EnsureScanOrderApplied(absl::MutexLock &guard) const {
 	}
 }
 
+std::string IcebergScanPlanner::GetOpenPath(std::string recorded_path) const {
+	if (!GetOptions().allow_moved_paths) {
+		return recorded_path;
+	}
+	return IcebergUtils::GetFullPath(GetPath(), GetMetadata().location, recorded_path);
+}
+
 IcebergDataFileDescriptor IcebergScanPlanner::CreateDataFileDescriptor(const BoundIcebergManifestEntry &entry) const {
 	auto &file = entry.entry.data_file;
 	auto &manifest = data_manifests[entry.manifest_file_idx].entry.file;
 	IcebergDataFileDescriptor task;
 	task.original_file_path = file.file_path;
-	task.file_path =
-	    GetOptions().allow_moved_paths ? IcebergUtils::GetFullPath(GetPath(), file.file_path, fs) : file.file_path;
+	task.file_path = GetOpenPath(file.file_path);
 	task.file_format = file.file_format;
 	task.file_size_in_bytes = file.file_size_in_bytes;
 	task.record_count = file.record_count;
@@ -414,6 +415,7 @@ IcebergScanPlanner::ResolveApplicableDeleteFiles(const BoundIcebergManifestEntry
 		    IcebergDeletePlanner::DeleteEntryAppliesToDataFile(delete_context, delete_file.manifest_idx, delete_entry,
 		                                                       data_manifest_entry, partition_values)) {
 			auto &applicable = result.emplace_back(delete_entry.data_file);
+			applicable.file_path = GetOpenPath(std::move(applicable.file_path));
 			applicable.sequence_number = delete_entry.GetSequenceNumber(delete_manifest.file);
 		}
 	}

@@ -28,7 +28,7 @@ struct MultiFileOptions {
 	bool hive_types_autocast = true;
 	bool allow_empty = false;
 	//! The maximum number of files that are opened to determine the schema - the schemas of the sampled files are
-	//! combined into one. NumericLimits<idx_t>::Maximum() samples every file
+	//! combined into one. std::numeric_limits<idx_t>::max() samples every file
 	idx_t maximum_sample_files = 1;
 	//! Whether the schemas of the sampled files are combined into a union of their columns - files are then allowed
 	//! to be missing columns of the combined schema, the way they are with union_by_name. This is how the schemas of

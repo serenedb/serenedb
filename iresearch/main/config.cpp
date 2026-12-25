@@ -1,7 +1,6 @@
 #include "iresearch/main/config.hpp"
 #include "iresearch/main/builtins.hpp"
 
-#include "iresearch/common/cgroups.hpp"
 #include "iresearch/common/file_system.hpp"
 #include "iresearch/common/operator/cast_operators.hpp"
 #include "iresearch/common/operator/multiply.hpp"
@@ -14,6 +13,8 @@
 #include "iresearch/common/path.hpp"
 
 #include "iresearch/common/thread.hpp"
+#include "iresearch/utils/cgroup.hpp"
+#include "iresearch/utils/number_of_cores.hpp"
 
 #include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
@@ -376,15 +377,14 @@ TypeManager &DBConfig::GetTypeManager() {
 	return *type_manager;
 }
 
-void DBConfig::SetDefaultMaxMemory() {
-	auto memory = GetSystemAvailableMemory(*file_system);
+idx_t DBConfig::DefaultMaxMemory() {
+	const auto memory = GetSystemAvailableMemory();
 	if (memory == DBConfigOptions().maximum_memory) {
 		// If GetSystemAvailableMemory returned the default, use it as is
-		options.maximum_memory = memory;
-	} else {
-		// Otherwise, use 80% of the available memory
-		options.maximum_memory = memory * 8 / 10;
+		return memory;
 	}
+	// Otherwise, use 80% of the available memory
+	return memory * 8 / 10;
 }
 
 void DBConfig::SetDefaultTempDirectory() {
@@ -419,41 +419,25 @@ void DBConfig::CheckLock(const Identifier &name) {
 	throw InvalidInputException("Cannot change configuration option %s - the configuration has been locked", name);
 }
 
-idx_t DBConfig::GetSystemMaxThreads(FileSystem &fs) {
-	idx_t physical_cores = std::thread::hardware_concurrency();
-#ifdef __linux__
-	if (const char *slurm_cpus = getenv("SLURM_CPUS_ON_NODE")) {
-		idx_t slurm_threads;
-		if (TryCast::Operation<string_t, idx_t>(string_t(slurm_cpus), slurm_threads)) {
-			return MaxValue<idx_t>(slurm_threads, 1);
-		}
-	}
-	return MaxValue<idx_t>(CGroups::GetCPULimit(fs, physical_cores), 1);
-#else
-	return MaxValue<idx_t>(physical_cores, 1);
-#endif
-}
-
-idx_t DBConfig::GetSystemMaxAsyncThreads(FileSystem &fs) {
-	return MinValue<idx_t>(4 * GetSystemMaxThreads(fs), 256);
+idx_t DBConfig::GetSystemMaxAsyncThreads() {
+	return std::min<idx_t>(4 * irs::CountLogicalCores(), 256);
 }
 
 idx_t DBConfig::GetHTTPPoolCapacity(int64_t async_threads) const {
 	if (options.http_client_pool_capacity != DConstants::INVALID_INDEX) {
 		return options.http_client_pool_capacity;
 	}
-	auto &fs = *file_system;
-	auto capacity = MinValue<idx_t>(MaxValue<idx_t>(2 * GetSystemMaxThreads(fs), 16), 256);
-	capacity = MaxValue<idx_t>(capacity, async_threads < 0 ? GetSystemMaxAsyncThreads(fs)
+	auto capacity = std::clamp<idx_t>(2 * irs::CountLogicalCores(), 16, 256);
+	capacity = std::max<idx_t>(capacity, async_threads < 0 ? GetSystemMaxAsyncThreads()
 	                                                       : NumericCast<idx_t>(async_threads));
 	struct rlimit limit;
 	if (getrlimit(RLIMIT_NOFILE, &limit) == 0 && limit.rlim_cur != RLIM_INFINITY) {
-		capacity = MinValue<idx_t>(capacity, MaxValue<idx_t>(limit.rlim_cur / 8, 1));
+		capacity = std::min<idx_t>(capacity, std::max<idx_t>(limit.rlim_cur / 8, 1));
 	}
 	return capacity;
 }
 
-idx_t DBConfig::GetSystemAvailableMemory(FileSystem &fs) {
+idx_t DBConfig::GetSystemAvailableMemory() {
 	// System memory detection
 	auto memory = FileSystem::GetAvailableMemory();
 	auto available_memory = memory.IsValid() ? memory.GetIndex() : DBConfigOptions().maximum_memory;
@@ -471,16 +455,13 @@ idx_t DBConfig::GetSystemAvailableMemory(FileSystem &fs) {
 	} else if (slurm_mem_per_cpu) {
 		auto mem_per_cpu = ParseMemoryLimitSlurm(slurm_mem_per_cpu);
 		if (mem_per_cpu.IsValid()) {
-			idx_t num_threads = GetSystemMaxThreads(fs);
-			return mem_per_cpu.GetIndex() * num_threads;
+			return mem_per_cpu.GetIndex() * irs::CountLogicalCores();
 		}
 	}
 
 	// Check cgroup memory limit
-	auto cgroup_memory_limit = CGroups::GetMemoryLimit(fs);
-	if (cgroup_memory_limit.IsValid()) {
-		auto cgroup_memory_limit_value = cgroup_memory_limit.GetIndex();
-		return std::min(cgroup_memory_limit_value, available_memory);
+	if (const auto limit = irs::CgroupMemoryLimit()) {
+		return std::min<idx_t>(limit, available_memory);
 	}
 #endif
 
@@ -500,7 +481,7 @@ std::vector<CompressionType> DBConfig::GetDisabledCompressionMethods() const {
 idx_t DBConfig::ParseMemoryLimit(const std::string &arg) {
 	if (arg[0] == '-' || arg == "null" || arg == "none") {
 		// infinite
-		return NumericLimits<idx_t>::Maximum();
+		return std::numeric_limits<idx_t>::max();
 	}
 
 	idx_t result;
@@ -550,17 +531,17 @@ optional_idx DBConfig::ParseMemoryLimitSlurm(const std::string &arg) {
 		return optional_idx();
 	}
 	if (limit < 0) {
-		return static_cast<idx_t>(NumericLimits<int64_t>::Maximum());
+		return static_cast<idx_t>(std::numeric_limits<int64_t>::max());
 	}
 	idx_t actual_limit;
 	// double(idx_max) rounds up to 2^64, so equality already means the product is not representable
-	if (limit >= static_cast<double>(NumericLimits<idx_t>::Maximum()) / static_cast<double>(multiplier)) {
-		actual_limit = NumericLimits<idx_t>::Maximum();
+	if (limit >= static_cast<double>(std::numeric_limits<idx_t>::max()) / static_cast<double>(multiplier)) {
+		actual_limit = std::numeric_limits<idx_t>::max();
 	} else {
 		actual_limit = LossyNumericCast<idx_t>(static_cast<double>(multiplier) * limit);
 	}
-	if (actual_limit == NumericLimits<idx_t>::Maximum()) {
-		return static_cast<idx_t>(NumericLimits<int64_t>::Maximum());
+	if (actual_limit == std::numeric_limits<idx_t>::max()) {
+		return static_cast<idx_t>(std::numeric_limits<int64_t>::max());
 	}
 	return actual_limit;
 }

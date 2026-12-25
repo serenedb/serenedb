@@ -49,7 +49,6 @@ iceberg_scan_tasks
 iceberg_schema_properties
 iceberg_snapshots
 iceberg_table_properties
-iceberg_to_ducklake
 iceberg_view_metadata
 icu_calendar_names
 iresearch_scan

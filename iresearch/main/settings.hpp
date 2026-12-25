@@ -14,13 +14,7 @@
 #include "iresearch/common/enums/access_mode.hpp"
 #include "iresearch/common/enums/arrow_format_version.hpp"
 #include "iresearch/common/enums/cache_validation_mode.hpp"
-#include "iresearch/common/enums/checkpoint_abort.hpp"
 #include "iresearch/common/enums/compression_type.hpp"
-#include "iresearch/common/enums/debug_order_verification.hpp"
-#include "iresearch/common/enums/debug_progress_verification.hpp"
-#include "iresearch/common/enums/debug_statement_verification.hpp"
-#include "iresearch/common/enums/debug_vector_verification.hpp"
-#include "iresearch/common/enums/dialect_compatibility_mode.hpp"
 #include "iresearch/common/enums/file_sync_mode.hpp"
 #include "iresearch/common/enums/filter_reorder.hpp"
 #include "iresearch/common/enums/identifier_case_mode.hpp"
@@ -29,9 +23,7 @@
 #include "iresearch/common/enums/output_type.hpp"
 #include "iresearch/common/enums/storage_block_prefetch.hpp"
 #include "iresearch/common/enums/thread_pin_mode.hpp"
-#include "iresearch/common/enums/window_aggregation_mode.hpp"
 #include <optional>
-#include "iresearch/execution/physical_table_scan_enum.hpp"
 #include "iresearch/parser/parsed_data/transaction_info.hpp"
 
 namespace duckdb {

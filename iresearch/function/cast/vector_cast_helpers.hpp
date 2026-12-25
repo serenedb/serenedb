@@ -13,7 +13,6 @@
 #include "iresearch/common/vector_operations/general_cast.hpp"
 #include "iresearch/common/operator/decimal_cast_operators.hpp"
 #include "iresearch/common/types/cast_helpers.hpp"
-#include "iresearch/common/likely.hpp"
 #include "iresearch/common/case_insensitive_map.hpp"
 #include "iresearch/common/string_map_set.hpp"
 #include "iresearch/function/cast/nested_to_varchar_cast.hpp"
@@ -53,7 +52,7 @@ struct VectorTryCastOperator {
 	template <class INPUT_TYPE, class RESULT_TYPE>
 	static RESULT_TYPE Operation(INPUT_TYPE input, ValidityMask &mask, idx_t idx, VectorTryCastData &data) {
 		RESULT_TYPE output;
-		if (DUCKDB_LIKELY(OP::template Operation<INPUT_TYPE, RESULT_TYPE>(input, output))) {
+		if (OP::template Operation<INPUT_TYPE, RESULT_TYPE>(input, output)) [[likely]] {
 			return output;
 		}
 		return VectorTryCastFailure<RESULT_TYPE>(input, mask, idx, data);
@@ -65,7 +64,7 @@ struct VectorTryCastStrictOperator {
 	template <class INPUT_TYPE, class RESULT_TYPE>
 	static RESULT_TYPE Operation(INPUT_TYPE input, ValidityMask &mask, idx_t idx, VectorTryCastData &data) {
 		RESULT_TYPE output;
-		if (DUCKDB_LIKELY(OP::template Operation<INPUT_TYPE, RESULT_TYPE>(input, output, data.parameters.strict))) {
+		if (OP::template Operation<INPUT_TYPE, RESULT_TYPE>(input, output, data.parameters.strict)) [[likely]] {
 			return output;
 		}
 		return VectorTryCastFailure<RESULT_TYPE>(input, mask, idx, data);
@@ -77,7 +76,7 @@ struct VectorTryCastErrorOperator {
 	template <class INPUT_TYPE, class RESULT_TYPE>
 	static RESULT_TYPE Operation(INPUT_TYPE input, ValidityMask &mask, idx_t idx, VectorTryCastData &data) {
 		RESULT_TYPE output;
-		if (DUCKDB_LIKELY(OP::template Operation<INPUT_TYPE, RESULT_TYPE>(input, output, data.parameters))) {
+		if (OP::template Operation<INPUT_TYPE, RESULT_TYPE>(input, output, data.parameters)) [[likely]] {
 			return output;
 		}
 		return VectorTryCastFailure<RESULT_TYPE>(input, mask, idx, data);
@@ -89,8 +88,7 @@ struct VectorTryCastStringOperator {
 	template <class INPUT_TYPE, class RESULT_TYPE>
 	static RESULT_TYPE Operation(INPUT_TYPE input, ValidityMask &mask, idx_t idx, VectorTryCastData &data) {
 		RESULT_TYPE output;
-		if (DUCKDB_LIKELY(
-		        OP::template Operation<INPUT_TYPE, RESULT_TYPE>(input, output, data.result, data.parameters))) {
+		if (OP::template Operation<INPUT_TYPE, RESULT_TYPE>(input, output, data.result, data.parameters)) [[likely]] {
 			return output;
 		}
 		return VectorTryCastStringFailure<RESULT_TYPE>(input, mask, idx, data);
@@ -174,7 +172,7 @@ struct IntegerToDecimalOperator {
 	template <class INPUT_TYPE, class RESULT_TYPE>
 	static RESULT_TYPE Operation(INPUT_TYPE input, ValidityMask &mask, idx_t idx,
 	                             IntegerToDecimalData<Native<RESULT_TYPE>> &data) {
-		if (DUCKDB_LIKELY(Fits(input, data.limit))) {
+		if (Fits(input, data.limit)) [[likely]] {
 			return Scale<RESULT_TYPE>(input, data.factor);
 		}
 		return IntegerToDecimalFailure<RESULT_TYPE>(input, mask, idx, data.cast_data);

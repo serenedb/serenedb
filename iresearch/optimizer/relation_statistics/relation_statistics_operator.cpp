@@ -44,7 +44,7 @@ static idx_t JoinCardinality(LogicalComparisonJoin &join, const RelationStats &l
 	case JoinType::MARK:
 		return left.cardinality;
 	default:
-		return MaxValue(left.cardinality, right.cardinality);
+		return std::max(left.cardinality, right.cardinality);
 	}
 }
 
@@ -111,7 +111,7 @@ static std::optional<RelationStats> ExtractComparisonJoinStats(LogicalComparison
 			mark_result.columns.emplace_back(binding, column->distinct_count, column->name);
 		} else if (binding.table_index == join.mark_index) {
 			mark_result.columns.emplace_back(
-			    binding, DistinctCount(MinValue<idx_t>(cardinality, 3), DistinctCountSource::CARDINALITY),
+			    binding, DistinctCount(std::min<idx_t>(cardinality, 3), DistinctCountSource::CARDINALITY),
 			    Identifier("mark"));
 		} else {
 			return {};
@@ -129,7 +129,7 @@ static std::optional<RelationStats> ExtractCrossProductStats(LogicalOperator &op
 	idx_t cardinality;
 	if (!TryMultiplyOperator::Operation(child_stats[0].get().cardinality, child_stats[1].get().cardinality,
 	                                    cardinality)) {
-		cardinality = NumericLimits<idx_t>::Maximum();
+		cardinality = std::numeric_limits<idx_t>::max();
 	}
 	return ProjectChildStats(op, child_stats, cardinality);
 }
@@ -188,7 +188,7 @@ RelationStatisticsHelper::ExtractOperatorStats(LogicalOperator &op, ClientContex
 		}
 		auto cardinality = child_stats[0].get().cardinality;
 		if (cardinality > 0) {
-			cardinality = MaxValue<idx_t>(LossyNumericCast<idx_t>(double(cardinality) * DEFAULT_SELECTIVITY), 1);
+			cardinality = std::max<idx_t>(LossyNumericCast<idx_t>(double(cardinality) * DEFAULT_SELECTIVITY), 1);
 		}
 		return ProjectChildStats(op, child_stats, cardinality);
 	}
@@ -201,7 +201,7 @@ RelationStatisticsHelper::ExtractOperatorStats(LogicalOperator &op, ClientContex
 		auto cardinality = child_stats[0].get().cardinality;
 		auto &limit = op.Cast<LogicalLimit>();
 		if (limit.limit_val.Type() == LimitNodeType::CONSTANT_VALUE) {
-			cardinality = MinValue(cardinality, limit.limit_val.GetConstantValue());
+			cardinality = std::min(cardinality, limit.limit_val.GetConstantValue());
 		}
 		return ProjectChildStats(op, child_stats, cardinality);
 	}

@@ -17,7 +17,7 @@ uint64_t PrefetchCostModel::GetColumnGapSize() const {
 	if (column_gap_size >= static_cast<double>(GAP_MAX)) {
 		return GAP_MAX;
 	}
-	return MaxValue<uint64_t>(GAP_MIN, static_cast<uint64_t>(column_gap_size));
+	return std::max<uint64_t>(GAP_MIN, static_cast<uint64_t>(column_gap_size));
 }
 
 void PrefetchCostModelState::RefineFromEstimate(const NetworkThroughputEstimate &estimate) {

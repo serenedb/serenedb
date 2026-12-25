@@ -1,4 +1,4 @@
-#include "iresearch/common/algorithm.hpp"
+#include <algorithm>
 #include "iresearch/common/types/blob.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
@@ -12,7 +12,7 @@
 
 namespace duckdb {
 
-static const int64_t SUPPORTED_UPPER_BOUND = NumericLimits<uint32_t>::Maximum();
+static const int64_t SUPPORTED_UPPER_BOUND = std::numeric_limits<uint32_t>::max();
 static const int64_t SUPPORTED_LOWER_BOUND = -SUPPORTED_UPPER_BOUND - 1;
 
 static inline void AssertInSupportedRange(idx_t input_size, int64_t offset, int64_t length) {
@@ -88,8 +88,8 @@ static bool SubstringASCIIBounds(int64_t input_size, int64_t offset, int64_t len
 		start += cast_input_size;
 		end += cast_input_size;
 	}
-	start = MaxValue<int64_t>(0, MinValue<int64_t>(cast_input_size, start));
-	end = MaxValue<int64_t>(0, MinValue<int64_t>(cast_input_size, end));
+	start = std::max<int64_t>(0, std::min<int64_t>(cast_input_size, start));
+	end = std::max<int64_t>(0, std::min<int64_t>(cast_input_size, end));
 	return start < end;
 }
 
@@ -116,7 +116,7 @@ string_t SubstringUnicode(Vector &result, const string_t &input, int64_t offset,
 		// the result only depends on the first offset-1+max(length,0) code points; if those bytes are
 		// ASCII, code points and bytes coincide and we can slice directly
 		const auto needed =
-		    MinValue<int64_t>(UnsafeNumericCast<int64_t>(input_size), offset - 1 + MaxValue<int64_t>(length, 0));
+		    std::min<int64_t>(UnsafeNumericCast<int64_t>(input_size), offset - 1 + std::max<int64_t>(length, 0));
 		if (irs::utf8_utils::IsAscii(input_data, UnsafeNumericCast<idx_t>(needed))) {
 			return SubstringASCII(result, input, offset, length);
 		}
@@ -170,7 +170,7 @@ string_t SubstringUnicode(Vector &result, const string_t &input, int64_t offset,
 		end_pos = input_size;
 
 		// we express start and end as unicode codepoints from the front
-		start = MaxValue<int64_t>(0, start);
+		start = std::max<int64_t>(0, start);
 
 		int64_t current_character = 0;
 		for (idx_t i = 0; i < input_size; i++) {
@@ -209,7 +209,7 @@ string_t SubstringGrapheme(Vector &result, const string_t &input, int64_t offset
 
 	// now check if all the characters between 0 and end are ascii characters
 	// note that we scan one further to check for a potential combining diacritics (e.g. i + diacritic is ï)
-	idx_t ascii_end = MinValue<idx_t>(UnsafeNumericCast<idx_t>(end + 1), input_size);
+	idx_t ascii_end = std::min<idx_t>(UnsafeNumericCast<idx_t>(end + 1), input_size);
 	if (irs::utf8_utils::IsAscii(input_data, ascii_end)) {
 		// all characters are ascii, we can just slice the substring
 		return SubstringSlice(input_data, start, end - start);
@@ -277,7 +277,7 @@ void SubstringFunction(DataChunk &args, ExpressionState &state, Vector &result) 
 	} else {
 		BinaryExecutor::Execute<string_t, int64_t, string_t>(
 		    input_vector, offset_vector, result, [&](const string_t &input_string, int64_t offset) {
-			    return OP::Substring(result, input_string, offset, NumericLimits<uint32_t>::Maximum());
+			    return OP::Substring(result, input_string, offset, std::numeric_limits<uint32_t>::max());
 		    });
 	}
 	StringVector::AddHeapReference(result, input_vector);
@@ -297,7 +297,7 @@ void SubstringFunctionASCII(DataChunk &args, ExpressionState &state, Vector &res
 	} else {
 		BinaryExecutor::Execute<string_t, int64_t, string_t>(
 		    input_vector, offset_vector, result, [&](const string_t &input_string, int64_t offset) {
-			    return SubstringASCII(result, input_string, offset, NumericLimits<uint32_t>::Maximum());
+			    return SubstringASCII(result, input_string, offset, std::numeric_limits<uint32_t>::max());
 		    });
 	}
 	StringVector::AddHeapReference(result, input_vector);
@@ -328,7 +328,7 @@ std::unique_ptr<FunctionData> SubstringBind(BindScalarFunctionInput &input) {
 		return nullptr;
 	}
 	auto offset_value = offset->DefaultCastAs(LogicalType::BIGINT).GetValue<int64_t>();
-	int64_t length_value = NumericLimits<uint32_t>::Maximum();
+	int64_t length_value = std::numeric_limits<uint32_t>::max();
 	if (input.GetArguments().size() == 3) {
 		auto length = input.TryGetConstant(2);
 		if (!length || length->IsNull()) {
@@ -366,7 +366,7 @@ bool TryGetSubstringStatsParameters(BoundFunctionExpression &expr, SubstringStat
 	}
 	if (children.size() == 3) {
 		int64_t length = 0;
-		if (!TryGetConstantInt64(*children[2], length) || length <= 0 || length > NumericLimits<uint32_t>::Maximum()) {
+		if (!TryGetConstantInt64(*children[2], length) || length <= 0 || length > std::numeric_limits<uint32_t>::max()) {
 			return false;
 		}
 		result.character_count = NumericCast<idx_t>(length);
@@ -400,13 +400,13 @@ std::unique_ptr<BaseStatistics> SubstringStatsFromSharedPrefix(FunctionStatistic
 	if (has_parameters && parameters.character_count.IsValid()) {
 		auto bytes_per_character = StringStats::CanContainUnicode(input.child_stats[0]) ? 4 : 1;
 		auto character_count = parameters.character_count.GetIndex();
-		if (character_count <= NumericLimits<uint32_t>::Maximum() / bytes_per_character) {
+		if (character_count <= std::numeric_limits<uint32_t>::max() / bytes_per_character) {
 			max_output_length = character_count * bytes_per_character;
 		}
 	}
 	if (StringStats::HasMaxStringLength(input.child_stats[0])) {
 		auto input_max = StringStats::MaxStringLength(input.child_stats[0]);
-		max_output_length = max_output_length.IsValid() ? MinValue<idx_t>(max_output_length.GetIndex(), input_max)
+		max_output_length = max_output_length.IsValid() ? std::min<idx_t>(max_output_length.GetIndex(), input_max)
 		                                                : optional_idx(input_max);
 	}
 	if (!result && max_output_length.IsValid()) {

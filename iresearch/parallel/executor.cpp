@@ -10,7 +10,7 @@
 #include "iresearch/main/buffered_data/buffered_data.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/client_data.hpp"
-#include "iresearch/main/settings.hpp"
+#include "iresearch/common/fault_points.hpp"
 #include "iresearch/parallel/meta_pipeline.hpp"
 #include "iresearch/parallel/pipeline_complete_event.hpp"
 #include "iresearch/parallel/pipeline_event.hpp"
@@ -29,17 +29,18 @@
 
 #include <algorithm>
 #include <chrono>
+#include <thread>
 
 namespace duckdb {
 
 Executor::DriverScope::DriverScope(Executor &executor_p) : executor(executor_p) {
 	absl::MutexLock slot_lock(executor.inline_task_lock);
-	executor.drivers.push_back(ThreadUtil::GetThreadId());
+	executor.drivers.push_back(std::this_thread::get_id());
 }
 
 Executor::DriverScope::~DriverScope() {
 	absl::MutexLock slot_lock(executor.inline_task_lock);
-	auto entry = std::find(executor.drivers.rbegin(), executor.drivers.rend(), ThreadUtil::GetThreadId());
+	auto entry = std::find(executor.drivers.rbegin(), executor.drivers.rend(), std::this_thread::get_id());
 	D_ASSERT(entry != executor.drivers.rend());
 	executor.drivers.erase(std::next(entry).base());
 }
@@ -53,7 +54,7 @@ bool Executor::TrySubmitInlineTask(const std::shared_ptr<Task> &task_p) {
 		if (inline_task) {
 			return false;
 		}
-		if (absl::c_linear_search(drivers, ThreadUtil::GetThreadId())) {
+		if (absl::c_linear_search(drivers, std::this_thread::get_id())) {
 			inline_task = task_p;
 			// The slot bypasses ConcurrentQueue::Enqueue, which normally stamps the
 			// token (the ProcessPartial reschedule path reads it).
@@ -138,7 +139,7 @@ void Executor::ScheduleEventsInternal(ScheduleEventData &event_data) {
 	D_ASSERT(events.empty());
 
 	auto schedule = BuildPipelineSchedule(event_data.meta_pipelines);
-	if (schedule->HasCycle()) {
+	if (schedule->HasCycle(PipelineScheduleGraph::SCHEDULED)) {
 		throw InternalException("Cyclic dependency in pipeline schedule");
 	}
 	if (event_data.initial_schedule && recursive_ctes.empty()) {
@@ -293,10 +294,12 @@ void Executor::InitializeInternal(PhysicalOperator &plan) {
 		this->producer = scheduler.CreateProducer(driver_only ? scheduler.CreateAccount(SchedulerClass::DRIVER)
 		                                                      : context.GetSchedulerAccount());
 
-		auto verify_progress = Settings::Get<DebugVerifyProgressSetting>(context);
+		const auto verify_progress = SDB_FAILURE_ARMED("verify_progress")       ? DebugProgressVerification::ERROR
+		                             : SDB_FAILURE_ARMED("verify_progress_log") ? DebugProgressVerification::LOG
+		                                                                        : DebugProgressVerification::NONE;
 		if (verify_progress != DebugProgressVerification::NONE) {
-			progress_verifier = std::make_unique<ProgressVerifier>(context, verify_progress,
-			                                                Settings::Get<DebugVerifyProgressIgnoreSetting>(context));
+			progress_verifier = std::make_unique<ProgressVerifier>(
+			    context, verify_progress, SDB_FAILURE_VALUE("verify_progress_ignore").value_or(""));
 		}
 
 		// build and ready the pipelines
@@ -307,7 +310,7 @@ void Executor::InitializeInternal(PhysicalOperator &plan) {
 		// Resolve graph-dependent input modes after every pipeline and dependency has been constructed.
 		std::vector<std::shared_ptr<MetaPipeline>> to_schedule;
 		root_pipeline->GetMetaPipelines(to_schedule, true, true);
-		state.ResolveExternalInputs(to_schedule);
+		state.ResolveExternalInputs(to_schedule, recursive_ctes.empty());
 
 		profiler->Initialize(plan);
 		root_pipeline->Ready();

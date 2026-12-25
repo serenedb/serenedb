@@ -85,38 +85,38 @@ void Linenoise::Format() {
 	RefreshLine();
 }
 
-CompletionType Linenoise::GetCompletionType(const char *type) {
-	if (StringUtil::Equals(type, "keyword")) {
+CompletionType Linenoise::GetCompletionType(std::string_view type) {
+	if (type == "keyword") {
 		return CompletionType::KEYWORD;
 	}
-	if (StringUtil::Equals(type, "catalog")) {
+	if (type == "catalog") {
 		return CompletionType::CATALOG_NAME;
 	}
-	if (StringUtil::Equals(type, "schema")) {
+	if (type == "schema") {
 		return CompletionType::SCHEMA_NAME;
 	}
-	if (StringUtil::Equals(type, "table")) {
+	if (type == "table") {
 		return CompletionType::TABLE_NAME;
 	}
-	if (StringUtil::Equals(type, "column")) {
+	if (type == "column") {
 		return CompletionType::COLUMN_NAME;
 	}
-	if (StringUtil::Equals(type, "type")) {
+	if (type == "type") {
 		return CompletionType::TYPE_NAME;
 	}
-	if (StringUtil::Equals(type, "file_name")) {
+	if (type == "file_name") {
 		return CompletionType::FILE_NAME;
 	}
-	if (StringUtil::Equals(type, "directory")) {
+	if (type == "directory") {
 		return CompletionType::DIRECTORY_NAME;
 	}
-	if (StringUtil::Equals(type, "scalar_function")) {
+	if (type == "scalar_function") {
 		return CompletionType::SCALAR_FUNCTION;
 	}
-	if (StringUtil::Equals(type, "table_function")) {
+	if (type == "table_function") {
 		return CompletionType::TABLE_FUNCTION;
 	}
-	if (StringUtil::Equals(type, "setting")) {
+	if (type == "setting") {
 		return CompletionType::SETTING_NAME;
 	}
 	return CompletionType::UNKNOWN;
@@ -154,7 +154,7 @@ static bool NarrowsCompletion(char c) {
 
 static size_t CopyCompletionToBuffer(char *buf, size_t buflen, std::string_view completion) {
 	if (buflen) {
-		const auto copied = MinValue<size_t>(completion.size(), buflen - 1);
+		const auto copied = std::min<size_t>(completion.size(), buflen - 1);
 		memcpy(buf, completion.data(), copied);
 		buf[copied] = '\0';
 	}
@@ -191,11 +191,11 @@ bool Linenoise::CompleteLine(KeyPress &next_key) {
 			// only consider the completed part - the text after the cursor is shared by all completions
 			idx_t common_len = first.size();
 			for (auto &completion : completions) {
-				common_len = MinValue<idx_t>(common_len, completion.cursor_pos);
+				common_len = std::min<idx_t>(common_len, completion.cursor_pos);
 			}
 			for (idx_t i = 1; i < completions.size(); i++) {
 				auto &other = completions[i].completion;
-				idx_t min_len = MinValue<idx_t>(common_len, other.size());
+				idx_t min_len = std::min<idx_t>(common_len, other.size());
 				idx_t j;
 				for (j = 0; j < min_len; j++) {
 					if (first[j] != other[j]) {
@@ -206,8 +206,8 @@ bool Linenoise::CompleteLine(KeyPress &next_key) {
 			}
 			if (common_len > (idx_t)pos) {
 				// there is a common prefix longer than the input before the cursor - apply it
-				const auto prefix_len = MinValue<idx_t>(common_len, buflen - 1);
-				const auto suffix_len = MinValue<idx_t>(len - pos, buflen - 1 - prefix_len);
+				const auto prefix_len = std::min<idx_t>(common_len, buflen - 1);
+				const auto suffix_len = std::min<idx_t>(len - pos, buflen - 1 - prefix_len);
 				memmove(buf + prefix_len, buf + pos, suffix_len);
 				memcpy(buf, first.data(), prefix_len);
 				len = prefix_len + suffix_len;
@@ -320,7 +320,7 @@ bool Linenoise::CompleteLine(KeyPress &next_key) {
 						    key_press.sequence == EscapeSequence::UP || key_press.sequence == EscapeSequence::DOWN;
 						const bool forward =
 						    key_press.sequence == EscapeSequence::DOWN || key_press.sequence == EscapeSequence::RIGHT;
-						const idx_t step = vertical ? MaxValue<idx_t>(completion_columns, 1) : 1;
+						const idx_t step = vertical ? std::max<idx_t>(completion_columns, 1) : 1;
 						if (!completion_idx.IsValid()) {
 							completion_idx = 0;
 						} else if (forward && completion_idx.GetIndex() + step < completions.size()) {
@@ -330,7 +330,7 @@ bool Linenoise::CompleteLine(KeyPress &next_key) {
 						}
 						break;
 					}
-					DUCKDB_EXPLICIT_FALLTHROUGH;
+					[[fallthrough]];
 				default:
 					next_key = key_press;
 					accept_completion = true;
@@ -375,8 +375,8 @@ bool Linenoise::CompleteLine(KeyPress &next_key) {
 			}
 			/* Update buffer and return */
 			const auto nwritten =
-			    MinValue<size_t>(CopyCompletionToBuffer(buf, buflen, accepted_completion.completion), buflen - 1);
-			pos = MinValue<idx_t>(accepted_completion.cursor_pos, nwritten);
+			    std::min<size_t>(CopyCompletionToBuffer(buf, buflen, accepted_completion.completion), buflen - 1);
+			pos = std::min<idx_t>(accepted_completion.cursor_pos, nwritten);
 			len = nwritten;
 		}
 	}

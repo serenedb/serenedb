@@ -4,6 +4,7 @@
 #include "iresearch/icu/datetime/grego.hpp"
 
 #include <cmath>
+#include <numbers>
 
 namespace duckdb {
 namespace datetime {
@@ -63,7 +64,7 @@ int64_t IslamicCivilCalendar::HandleComputeMonthStart(int32_t eyear, int32_t mon
 	// not handle, so they are moved into range first
 	if (month > 11) {
 		const auto years = int64_t(eyear) + month / 12;
-		if (years > NumericLimits<int32_t>::Maximum() || years < NumericLimits<int32_t>::Minimum()) {
+		if (years > std::numeric_limits<int32_t>::max() || years < std::numeric_limits<int32_t>::min()) {
 			Fail();
 			return 0;
 		}
@@ -72,7 +73,7 @@ int64_t IslamicCivilCalendar::HandleComputeMonthStart(int32_t eyear, int32_t mon
 	} else if (month < 0) {
 		month++;
 		const auto years = int64_t(eyear) + month / 12 - 1;
-		if (years > NumericLimits<int32_t>::Maximum() || years < NumericLimits<int32_t>::Minimum()) {
+		if (years > std::numeric_limits<int32_t>::max() || years < std::numeric_limits<int32_t>::min()) {
 			Fail();
 			return 0;
 		}
@@ -105,12 +106,12 @@ void IslamicCivilCalendar::HandleComputeFields(int32_t julian_day) {
 	const auto days = int64_t(julian_day) - GetEpoch();
 	const auto year = FloorDiv::Divide(30 * days + 10646, int64_t(10631));
 	auto month = int32_t(std::ceil((double(days) - 29 - double(YearStart(int32_t(year)))) / 29.5));
-	month = MinValue(month, 11);
+	month = std::min(month, 11);
 
 	const auto dom = (days - MonthStart(int32_t(year), month)) + 1;
 	const auto doy = (days - MonthStart(int32_t(year), 0)) + 1;
-	if (dom > NumericLimits<int32_t>::Maximum() || dom < NumericLimits<int32_t>::Minimum() ||
-	    doy > NumericLimits<int32_t>::Maximum() || doy < NumericLimits<int32_t>::Minimum()) {
+	if (dom > std::numeric_limits<int32_t>::max() || dom < std::numeric_limits<int32_t>::min() ||
+	    doy > std::numeric_limits<int32_t>::max() || doy < std::numeric_limits<int32_t>::min()) {
 		Fail();
 		return;
 	}
@@ -136,7 +137,7 @@ static int64_t ComputeTrueMonthStart(int32_t month);
 //! before the new moon and positive after it
 static double MoonAge(double millis) {
 	Astronomer astronomer(millis);
-	auto age = astronomer.GetMoonAge() * 180 / 3.14159265358979323846;
+	auto age = astronomer.GetMoonAge() * 180 / std::numbers::pi;
 	if (age > 180) {
 		age -= 360;
 	}
@@ -227,8 +228,8 @@ void IslamicCalendar::HandleComputeFields(int32_t julian_day) {
 	month = ((month % 12) + 12) % 12;
 	const auto dom = (days - MonthStart(year, month)) + 1;
 	const auto doy = (days - MonthStart(year, 0)) + 1;
-	if (dom > NumericLimits<int32_t>::Maximum() || dom < NumericLimits<int32_t>::Minimum() ||
-	    doy > NumericLimits<int32_t>::Maximum() || doy < NumericLimits<int32_t>::Minimum()) {
+	if (dom > std::numeric_limits<int32_t>::max() || dom < std::numeric_limits<int32_t>::min() ||
+	    doy > std::numeric_limits<int32_t>::max() || doy < std::numeric_limits<int32_t>::min()) {
 		Fail();
 		return;
 	}

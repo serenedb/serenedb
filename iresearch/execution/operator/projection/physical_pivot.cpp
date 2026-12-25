@@ -25,7 +25,7 @@ PhysicalPivot::PhysicalPivot(PhysicalPlan &physical_plan, std::vector<LogicalTyp
 		auto &aggr = aggr_expr->Cast<BoundAggregateExpression>();
 		// for each aggregate, initialize an empty aggregate state and finalize it immediately
 		AggregateStateInput state_input(aggr.Function(), aggr.BindInfo().get());
-		auto state = std::make_unique<data_t[]>(aggr.Function().GetStateSizeCallback()(state_input));
+		auto state = std::make_unique_for_overwrite<data_t[]>(aggr.Function().GetStateSizeCallback()(state_input));
 		data_ptr_t state_ptr = state.get();
 		aggr.Function().GetStateInitCallback()(state_input, &state_ptr, 1);
 		Vector state_vector(Value::POINTER(CastPointerToValue(state.get())), count_t(1));
@@ -98,7 +98,7 @@ OperatorResultType PhysicalPivot::Execute(ExecutionContext &context, DataChunk &
 	}
 	std::vector<idx_t> next(column_start.begin(), column_start.end() - 1);
 	std::vector<idx_t> target_rows(column_start.back());
-	SelectionVector sources(MaxValue<idx_t>(column_start.back(), 1));
+	SelectionVector sources(std::max<idx_t>(column_start.back(), 1));
 	for (auto &match : matches) {
 		for (idx_t aggr = 0; aggr < aggregate_count; aggr++) {
 			auto pivot_value_lists = FlatVector::GetData<list_entry_t>(input.data[bound_pivot.group_count + aggr]);

@@ -1,5 +1,4 @@
 #include "iresearch/catalog/catalog.hpp"
-#include "iresearch/common/enums/sql_compatibility.hpp"
 #include "iresearch/function/scalar/row_comparison.hpp"
 #include "iresearch/parser/expression/comparison_expression.hpp"
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
@@ -110,11 +109,11 @@ bool BoundComparisonExpression::TryBindComparison(ClientContext &context, const 
 				result_type = res;
 				return true;
 			}
-			max_width = MaxValue<uint8_t>(width, max_width);
-			max_scale = MaxValue<uint8_t>(scale, max_scale);
-			max_width_over_scale = MaxValue<uint8_t>(width - scale, max_width_over_scale);
+			max_width = std::max<uint8_t>(width, max_width);
+			max_scale = std::max<uint8_t>(scale, max_scale);
+			max_width_over_scale = std::max<uint8_t>(width - scale, max_width_over_scale);
 		}
-		max_width = MaxValue<uint8_t>(max_scale + max_width_over_scale, max_width);
+		max_width = std::max<uint8_t>(max_scale + max_width_over_scale, max_width);
 		if (max_width > Decimal::MAX_WIDTH_DECIMAL) {
 			// target width does not fit in decimal: truncate the scale (if possible) to try and make it fit
 			max_width = Decimal::MAX_WIDTH_DECIMAL;
@@ -183,7 +182,7 @@ bool ExpressionBinder::PrepareComparison(ExpressionType comparison_type, std::un
 		                               right_sql_type.ToString(), " - an explicit cast is required"));
 		return false;
 	}
-	if (input_type.id() == LogicalTypeId::ENUM && left_sql_type.id() != right_sql_type.id() &&
+	if (input_type.id() == LogicalTypeId::ENUM && left_sql_type != right_sql_type &&
 	    (comparison_type == ExpressionType::COMPARE_DISTINCT_FROM ||
 	     comparison_type == ExpressionType::COMPARE_NOT_DISTINCT_FROM)) {
 		input_type = LogicalType::VARCHAR;
@@ -202,10 +201,9 @@ bool ExpressionBinder::PrepareComparison(ExpressionType comparison_type, std::un
 
 namespace {
 
-bool ComparesAsRow(ClientContext &context, const Expression &expr) {
+bool ComparesAsRow(const Expression &expr) {
 	return expr.GetExpressionClass() == ExpressionClass::BOUND_FUNCTION &&
-	       expr.Cast<BoundFunctionExpression>().Function().GetName() == "row" &&
-	       Catalog::DefaultCompatibility(context) == SqlCompatibility::POSTGRES;
+	       expr.Cast<BoundFunctionExpression>().Function().GetName() == "row";
 }
 
 bool IsRowComparison(ExpressionType type) {
@@ -248,7 +246,7 @@ std::unique_ptr<Expression> CreateRowComparison(ExpressionBinder &binder, Expres
 std::unique_ptr<Expression> ExpressionBinder::CreateBoundComparison(ExpressionType comparison_type,
                                                                std::unique_ptr<Expression> left,
                                                                std::unique_ptr<Expression> right, ErrorData &error) {
-	if (IsRowComparison(comparison_type) && ComparesAsRow(context, *left) && ComparesAsRow(context, *right)) {
+	if (IsRowComparison(comparison_type) && ComparesAsRow(*left) && ComparesAsRow(*right)) {
 		return CreateRowComparison(*this, comparison_type, left->Cast<BoundFunctionExpression>().GetChildrenMutable(),
 		                           right->Cast<BoundFunctionExpression>().GetChildrenMutable(), error);
 	}

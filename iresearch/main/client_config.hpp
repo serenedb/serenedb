@@ -98,37 +98,17 @@ public:
 	static ClientConfig &GetConfig(ClientContext &context);
 	static const ClientConfig &GetConfig(const ClientContext &context);
 
-	void SetUserVariable(const String &name, Value value);
-	bool GetUserVariable(const Identifier &name, Value &result);
-	bool GetUserVariable(const std::string &name, Value &result);
-	void ResetUserVariable(const String &name);
+	bool GetUserVariable(const auto &name, Value &result) const {
+		const auto entry = user_variables.find(name);
+		if (entry == user_variables.end()) {
+			return false;
+		}
+		result = entry->second;
+		return true;
+	}
 
 public:
 	void SetDefaultStreamingBufferSize();
-};
-
-struct ScopedConfigSetting {
-public:
-	using config_modify_func_t = std::function<void(ClientConfig &config)>;
-
-public:
-	explicit ScopedConfigSetting(ClientConfig &config, config_modify_func_t set_f = nullptr,
-	                             config_modify_func_t unset_f = nullptr)
-	    : config(config), set(std::move(set_f)), unset(std::move(unset_f)) {
-		if (set) {
-			set(config);
-		}
-	}
-	~ScopedConfigSetting() {
-		if (unset) {
-			unset(config);
-		}
-	}
-
-public:
-	ClientConfig &config;
-	config_modify_func_t set;
-	config_modify_func_t unset;
 };
 
 } // namespace duckdb

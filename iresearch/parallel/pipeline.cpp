@@ -1,7 +1,8 @@
 #include "iresearch/parallel/pipeline.hpp"
 #include "iresearch/parallel/pipeline_broadcast_exchange.hpp"
 
-#include "iresearch/common/algorithm.hpp"
+#include <algorithm>
+#include <numeric>
 #include "iresearch/common/printer.hpp"
 #include "iresearch/common/tree_renderer/text_tree_renderer.hpp"
 #include "iresearch/execution/executor.hpp"
@@ -19,6 +20,7 @@
 #include "iresearch/parallel/pipeline_schedule.hpp"
 #include "iresearch/parallel/progress_verifier.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
+#include "iresearch/common/fault_points.hpp"
 #include "iresearch/main/settings.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
 
@@ -92,7 +94,7 @@ bool Pipeline::GetProgress(ProgressData &progress) {
 
 void Pipeline::GetDetailedProgress(PipelineProgress &progress) {
 	D_ASSERT(source);
-	idx_t source_cardinality = MinValue<idx_t>(source->estimated_cardinality, 1ULL << 48ULL);
+	idx_t source_cardinality = std::min<idx_t>(source->estimated_cardinality, 1ULL << 48ULL);
 	if (source_cardinality < 1) {
 		source_cardinality = 1;
 	}
@@ -149,7 +151,7 @@ bool Pipeline::TryGetMaxThreads(idx_t &max_threads) {
 		}
 		absl::MutexLock guard(op.lock);
 		if (op.op_state) {
-			max_threads = MinValue<idx_t>(max_threads, op.op_state->MaxThreads(max_threads));
+			max_threads = std::min<idx_t>(max_threads, op.op_state->MaxThreads(max_threads));
 		}
 	}
 
@@ -376,7 +378,7 @@ void Pipeline::ResetSinkForReschedule(idx_t thread_count) {
 	NotifyProgressReset();
 	absl::MutexLock guard(sink->lock);
 	auto &client = GetClientContext();
-	auto allow_reuse = Settings::Get<EnableCachingOperatorsSetting>(client);
+	const auto allow_reuse = !SDB_FAILURE_ARMED("disable_caching_operators");
 	if (allow_reuse && sink->sink_state && sink->sink_state->SupportsReuse()) {
 		sink->sink_state->ResetForThreads(client, thread_count);
 		return;
@@ -416,7 +418,7 @@ void Pipeline::Reset() {
 
 void Pipeline::ResetOperatorsForReschedule(reference_set_t<PhysicalOperator> &reset_operators) {
 	auto &client = GetClientContext();
-	auto allow_reuse = Settings::Get<EnableCachingOperatorsSetting>(client);
+	const auto allow_reuse = !SDB_FAILURE_ARMED("disable_caching_operators");
 	for (auto &op_ref : operators) {
 		auto &op = op_ref.get();
 		if (!reset_operators.insert(op).second) {
@@ -433,7 +435,7 @@ void Pipeline::ResetOperatorsForReschedule(reference_set_t<PhysicalOperator> &re
 void Pipeline::ResetSourceForReschedule() {
 	NotifyProgressReset();
 	auto &client = GetClientContext();
-	auto allow_reuse = Settings::Get<EnableCachingOperatorsSetting>(client);
+	const auto allow_reuse = !SDB_FAILURE_ARMED("disable_caching_operators");
 	if (source && !source->IsSource()) {
 		throw InternalException("Source of pipeline does not have IsSource set");
 	}
@@ -672,6 +674,32 @@ void Pipeline::AddDataflowDependency(std::shared_ptr<Pipeline> &pipeline) {
 	pipeline->parents.push_back(std::weak_ptr<Pipeline>(shared_from_this()));
 }
 
+void Pipeline::RemoveDataflowDependency(const std::shared_ptr<Pipeline> &pipeline) {
+	D_ASSERT(pipeline);
+	bool found_dependency = false;
+	for (auto entry = dataflow_dependencies.begin(); entry != dataflow_dependencies.end(); entry++) {
+		auto dependency = entry->lock();
+		D_ASSERT(dependency);
+		if (RefersToSameObject(*dependency, *pipeline)) {
+			dataflow_dependencies.erase(entry);
+			found_dependency = true;
+			break;
+		}
+	}
+	if (!found_dependency) {
+		throw InternalException("Attempted to remove a missing pipeline dataflow dependency");
+	}
+	for (auto entry = pipeline->parents.begin(); entry != pipeline->parents.end(); entry++) {
+		auto parent = entry->lock();
+		D_ASSERT(parent);
+		if (RefersToSameObject(*parent, *this)) {
+			pipeline->parents.erase(entry);
+			return;
+		}
+	}
+	throw InternalException("Pipeline dataflow dependency had no matching parent");
+}
+
 std::vector<std::weak_ptr<Pipeline>> Pipeline::GetDependencies() const {
 	return dependencies;
 }
@@ -864,11 +892,27 @@ struct CTEPipelineSelection {
 	bool stream_serialized_candidates = false;
 };
 
+struct PipelineBufferedConsumerRecord {
+	PipelineBufferedConsumerRecord(Pipeline &pipeline_p, PhysicalOperator &materialized_source_p,
+	                               std::shared_ptr<Pipeline> cte_dependency_p, PhysicalCTE &cte_p, idx_t consumer_idx_p)
+	    : pipeline(pipeline_p), materialized_source(materialized_source_p), cte_dependency(std::move(cte_dependency_p)),
+	      cte(cte_p), consumer_idx(consumer_idx_p) {
+	}
+
+	std::reference_wrapper<Pipeline> pipeline;
+	std::reference_wrapper<PhysicalOperator> materialized_source;
+	std::shared_ptr<Pipeline> cte_dependency;
+	std::reference_wrapper<PhysicalCTE> cte;
+	idx_t consumer_idx;
+	bool demoted = false;
+};
+
 class PipelineBuildStateData {
 public:
 	std::vector<PipelineExternalInputCandidate> external_input_candidates;
 	std::vector<CTEPipelineSelection> cte_selections;
 	reference_map_t<PhysicalCTE, idx_t> cte_selection_map;
+	std::vector<PipelineBufferedConsumerRecord> buffered_consumers;
 };
 
 struct RemovedOptionalPipelineDependency {
@@ -904,23 +948,14 @@ static void RestoreOptionalDependencies(std::vector<RemovedOptionalPipelineDepen
 	dependencies.clear();
 }
 
-static idx_t SaturatingAdd(idx_t left, idx_t right) {
-	auto maximum = NumericLimits<idx_t>::Maximum();
-	return right > maximum - left ? maximum : left + right;
-}
-
 static idx_t EstimateMaterializationSize(const PhysicalCTE &cte) {
 	D_ASSERT(!cte.children.empty());
 	auto &producer = cte.children[0].get();
 	idx_t row_width = 0;
 	for (auto &type : producer.GetTypes()) {
-		row_width = SaturatingAdd(row_width, MaxValue<idx_t>(GetTypeIdSize(type.InternalType()), 1));
+		row_width = std::saturating_add(row_width, std::max<idx_t>(GetTypeIdSize(type.InternalType()), 1));
 	}
-	if (row_width == 0 || producer.estimated_cardinality == 0) {
-		return 0;
-	}
-	auto maximum = NumericLimits<idx_t>::Maximum();
-	return producer.estimated_cardinality > maximum / row_width ? maximum : producer.estimated_cardinality * row_width;
+	return std::saturating_mul(producer.estimated_cardinality, row_width);
 }
 
 static void SelectExternalInputCandidates(PipelineBuildStateData &data) {
@@ -1053,6 +1088,303 @@ void PipelineBuildState::AddExternalInputCandidate(Pipeline &pipeline, PhysicalO
 	                                             std::move(cte_dependency), cte, consumer_idx);
 }
 
+void PipelineBuildState::AddBufferedConsumer(Pipeline &pipeline, PhysicalOperator &materialized_source,
+                                             std::shared_ptr<Pipeline> cte_dependency, PhysicalCTE &cte,
+                                             idx_t consumer_idx) {
+	data->buffered_consumers.emplace_back(pipeline, materialized_source, std::move(cte_dependency), cte, consumer_idx);
+}
+
+static optional_ptr<PipelineBufferedConsumerRecord> FindExchangeStarvedBufferedConsumer(
+    PipelineBuildStateData &data, const PipelineSchedule &schedule,
+    std::vector<std::pair<std::reference_wrapper<Pipeline>, std::reference_wrapper<Pipeline>>> &optional_candidates) {
+	struct ExchangeLiveness {
+		std::vector<std::reference_wrapper<PipelineBufferedConsumerRecord>> records;
+		bool has_direct = false;
+		bool live = false;
+		bool finishes = false;
+	};
+	reference_map_t<PhysicalCTE, ExchangeLiveness> exchanges;
+	for (auto &record : data.buffered_consumers) {
+		if (!record.demoted) {
+			exchanges[record.cte.get()].records.push_back(record);
+		}
+	}
+	if (exchanges.empty()) {
+		return nullptr;
+	}
+	for (auto &entry : exchanges) {
+		auto &cte = entry.first.get();
+		D_ASSERT(cte.exchange);
+		entry.second.has_direct = cte.exchange->GetConsumerSummary().direct > 0;
+	}
+	for (auto &candidate : data.external_input_candidates) {
+		if (!candidate.UsesExternalInput()) {
+			continue;
+		}
+		auto entry = exchanges.find(candidate.cte.get());
+		if (entry != exchanges.end()) {
+			entry->second.has_direct = true;
+		}
+	}
+
+	auto stage_count = schedule.stages.size();
+	auto producing_exchange = [&](const PipelineScheduleStage &stage) -> optional_ptr<ExchangeLiveness> {
+		auto sink = stage.pipeline->GetSink();
+		if (!sink || sink->type != PhysicalOperatorType::CTE) {
+			return nullptr;
+		}
+		auto entry = exchanges.find(sink->Cast<PhysicalCTE>());
+		if (entry == exchanges.end()) {
+			return nullptr;
+		}
+		return &entry->second;
+	};
+	auto is_own_producer_eof = [&](const PipelineScheduleStage &stage, idx_t dependency) {
+		if (stage.type != PipelineScheduleStageType::EXECUTE) {
+			return false;
+		}
+		auto &target = schedule.stages[dependency];
+		if (target.type != PipelineScheduleStageType::FINISH) {
+			return false;
+		}
+		for (auto &dataflow : stage.pipeline->GetDataflowDependencies()) {
+			auto producer = dataflow.lock();
+			if (producer && RefersToSameObject(*producer, *target.pipeline)) {
+				return true;
+			}
+		}
+		return false;
+	};
+	reference_map_t<Pipeline, idx_t> execute_stages;
+	std::vector<optional_ptr<ExchangeLiveness>> stage_producing_exchange(stage_count, nullptr);
+	std::vector<std::pair<std::reference_wrapper<ExchangeLiveness>, idx_t>> producer_execute_stages;
+	for (idx_t stage_idx = 0; stage_idx < stage_count; stage_idx++) {
+		auto &stage = schedule.stages[stage_idx];
+		if (stage.type != PipelineScheduleStageType::EXECUTE) {
+			continue;
+		}
+		execute_stages.emplace(*stage.pipeline, stage_idx);
+		auto exchange = producing_exchange(stage);
+		stage_producing_exchange[stage_idx] = exchange;
+		if (exchange) {
+			producer_execute_stages.emplace_back(*exchange, stage_idx);
+		}
+	}
+	auto record_execute_stage = [&](const PipelineBufferedConsumerRecord &record) {
+		auto entry = execute_stages.find(record.pipeline.get());
+		return entry == execute_stages.end() ? optional_idx() : optional_idx(entry->second);
+	};
+
+	reference_map_t<Pipeline, std::reference_wrapper<ExchangeLiveness>> producer_pipeline_exchange;
+	for (auto &record : data.buffered_consumers) {
+		if (record.demoted) {
+			continue;
+		}
+		auto entry = exchanges.find(record.cte.get());
+		D_ASSERT(entry != exchanges.end());
+		producer_pipeline_exchange.emplace(*record.cte_dependency, entry->second);
+	}
+
+	std::vector<bool> stage_live(stage_count, false);
+	auto dependencies_live = [&](const PipelineScheduleStage &stage) {
+		for (auto dependency : stage.dependencies) {
+			if (!stage_live[dependency]) {
+				return false;
+			}
+		}
+		for (auto dependency : stage.analysis_dependencies) {
+			if (is_own_producer_eof(stage, dependency)) {
+				continue;
+			}
+			auto target_exchange = producing_exchange(schedule.stages[dependency]);
+			if (target_exchange) {
+				if (!target_exchange->finishes) {
+					return false;
+				}
+			} else if (!stage_live[dependency]) {
+				return false;
+			}
+		}
+		return true;
+	};
+	auto producers_startable = [&](const ExchangeLiveness &exchange) {
+		for (auto &entry : producer_execute_stages) {
+			if (&entry.first.get() != &exchange) {
+				continue;
+			}
+			auto &stage = schedule.stages[entry.second];
+			for (auto dependency : stage.dependencies) {
+				if (stage_live[dependency] || producing_exchange(schedule.stages[dependency]).get() == &exchange) {
+					continue;
+				}
+				return false;
+			}
+			for (auto dependency : stage.analysis_dependencies) {
+				if (stage_live[dependency] || is_own_producer_eof(stage, dependency)) {
+					continue;
+				}
+				auto target_exchange = producing_exchange(schedule.stages[dependency]);
+				if (target_exchange && (target_exchange->live || target_exchange.get() == &exchange)) {
+					continue;
+				}
+				return false;
+			}
+		}
+		return true;
+	};
+
+	bool changed = true;
+	while (changed) {
+		changed = false;
+		for (auto &entry : exchanges) {
+			auto &exchange = entry.second;
+			if (exchange.live) {
+				continue;
+			}
+			if (!producers_startable(exchange)) {
+				continue;
+			}
+			bool all_draining = true;
+			if (!exchange.has_direct) {
+				for (auto &record_ref : exchange.records) {
+					auto &record = record_ref.get();
+					auto execute_stage = record_execute_stage(record);
+					if (!execute_stage.IsValid()) {
+						continue;
+					}
+					if (!dependencies_live(schedule.stages[execute_stage.GetIndex()])) {
+						all_draining = false;
+						break;
+					}
+					auto consumer_sink_exchange = stage_producing_exchange[execute_stage.GetIndex()];
+					if (consumer_sink_exchange && !consumer_sink_exchange->live) {
+						all_draining = false;
+						break;
+					}
+				}
+			}
+			if (all_draining) {
+				exchange.live = true;
+				changed = true;
+			}
+		}
+		for (auto &entry : exchanges) {
+			auto &exchange = entry.second;
+			if (!exchange.live || exchange.finishes) {
+				continue;
+			}
+			bool inputs_finish = true;
+			for (auto &producer_entry : producer_execute_stages) {
+				if (&producer_entry.first.get() != &exchange) {
+					continue;
+				}
+				for (auto &dataflow : schedule.stages[producer_entry.second].pipeline->GetDataflowDependencies()) {
+					auto producer = dataflow.lock();
+					D_ASSERT(producer);
+					auto upstream = producer_pipeline_exchange.find(*producer);
+					if (upstream == producer_pipeline_exchange.end() || !upstream->second.get().finishes) {
+						inputs_finish = false;
+						break;
+					}
+				}
+				if (!inputs_finish) {
+					break;
+				}
+			}
+			if (inputs_finish) {
+				exchange.finishes = true;
+				changed = true;
+			}
+		}
+		for (idx_t stage_idx = 0; stage_idx < stage_count; stage_idx++) {
+			if (stage_live[stage_idx]) {
+				continue;
+			}
+			auto &stage = schedule.stages[stage_idx];
+			if (!dependencies_live(stage)) {
+				continue;
+			}
+			auto exchange = stage_producing_exchange[stage_idx];
+			if (exchange && !exchange->live) {
+				continue;
+			}
+			stage_live[stage_idx] = true;
+			changed = true;
+		}
+	}
+
+	std::vector<bool> walked(stage_count, false);
+	auto collect_gating_edges = [&](idx_t seed_stage) {
+		std::vector<idx_t> worklist {seed_stage};
+		while (!worklist.empty()) {
+			auto stage_idx = worklist.back();
+			worklist.pop_back();
+			if (walked[stage_idx]) {
+				continue;
+			}
+			walked[stage_idx] = true;
+			auto &stage = schedule.stages[stage_idx];
+			for (auto dependency : stage.dependencies) {
+				if (stage_live[dependency]) {
+					continue;
+				}
+				auto &target = schedule.stages[dependency];
+				if (stage.type == PipelineScheduleStageType::EXECUTE &&
+				    target.type == PipelineScheduleStageType::EXECUTE) {
+					optional_candidates.emplace_back(*stage.pipeline, *target.pipeline);
+				}
+				worklist.push_back(dependency);
+			}
+			for (auto dependency : stage.analysis_dependencies) {
+				if (is_own_producer_eof(stage, dependency)) {
+					continue;
+				}
+				auto target_exchange = producing_exchange(schedule.stages[dependency]);
+				if (!stage_live[dependency] || (target_exchange && !target_exchange->finishes)) {
+					worklist.push_back(dependency);
+				}
+			}
+		}
+	};
+	for (auto &record : data.buffered_consumers) {
+		if (record.demoted) {
+			continue;
+		}
+		auto entry = exchanges.find(record.cte.get());
+		if (entry == exchanges.end() || entry->second.live) {
+			continue;
+		}
+		auto execute_stage = record_execute_stage(record);
+		if (execute_stage.IsValid()) {
+			collect_gating_edges(execute_stage.GetIndex());
+		}
+		for (auto &producer_entry : producer_execute_stages) {
+			if (&producer_entry.first.get() == &entry->second) {
+				collect_gating_edges(producer_entry.second);
+			}
+		}
+	}
+
+	optional_ptr<PipelineBufferedConsumerRecord> fallback;
+	for (auto &record : data.buffered_consumers) {
+		if (record.demoted) {
+			continue;
+		}
+		auto entry = exchanges.find(record.cte.get());
+		if (entry == exchanges.end() || entry->second.live) {
+			continue;
+		}
+		auto execute_stage = record_execute_stage(record);
+		if (execute_stage.IsValid() && !dependencies_live(schedule.stages[execute_stage.GetIndex()])) {
+			return &record;
+		}
+		if (!fallback) {
+			fallback = &record;
+		}
+	}
+	return fallback;
+}
+
 void PipelineBuildState::AddCTEPipelineSelection(PhysicalCTE &cte, Pipeline &pipeline,
                                                  std::shared_ptr<Pipeline> cte_dependency, bool dependency_added) {
 	D_ASSERT(data->cte_selection_map.find(cte) == data->cte_selection_map.end());
@@ -1060,11 +1392,21 @@ void PipelineBuildState::AddCTEPipelineSelection(PhysicalCTE &cte, Pipeline &pip
 	data->cte_selections.emplace_back(cte, pipeline, std::move(cte_dependency), dependency_added);
 }
 
-void PipelineBuildState::ResolveExternalInputs(const std::vector<std::shared_ptr<MetaPipeline>> &meta_pipelines) {
-	if (data->external_input_candidates.empty()) {
+void PipelineBuildState::ResolveExternalInputs(const std::vector<std::shared_ptr<MetaPipeline>> &meta_pipelines,
+                                               bool schedule_runtime_filters) {
+	if (data->external_input_candidates.empty() && data->buffered_consumers.empty()) {
 		return;
 	}
-	SelectExternalInputCandidates(*data);
+	if (!data->external_input_candidates.empty()) {
+		SelectExternalInputCandidates(*data);
+	}
+	auto build_schedule = [&] {
+		auto schedule = BuildPipelineSchedule(meta_pipelines);
+		if (schedule_runtime_filters) {
+			AddRuntimeFilterDependencies(*schedule);
+		}
+		return schedule;
+	};
 	auto activate_candidate = [&](PipelineExternalInputCandidate &candidate) {
 		D_ASSERT(candidate.UsesExternalInput());
 		auto &pipeline = candidate.pipeline.get();
@@ -1103,12 +1445,43 @@ void PipelineBuildState::ResolveExternalInputs(const std::vector<std::shared_ptr
 		selection.fallback_dependency_active = false;
 	}
 
+	auto demote_buffered_consumer = [&](PipelineBufferedConsumerRecord &record) {
+		auto &pipeline = record.pipeline.get();
+		pipeline.RemoveDataflowDependency(record.cte_dependency);
+		SetPipelineSource(pipeline, record.materialized_source.get());
+		pipeline.AddDependency(record.cte_dependency);
+		record.cte.get().DemoteBufferedConsumer(record.consumer_idx);
+		record.demoted = true;
+		DUCKDB_LOG(pipeline.GetClientContext(), PhysicalOperatorLogType, record.cte.get(), "PhysicalCTE",
+		           "SelectConsumer",
+		           {{"consumer", absl::StrCat(record.consumer_idx)}, {"mode", "MATERIALIZED"}, {"reason", "GATED"}});
+	};
+
 	std::vector<RemovedOptionalPipelineDependency> removed_dependencies;
 	while (true) {
-		auto schedule = BuildPipelineSchedule(meta_pipelines);
+		auto schedule = build_schedule();
 		auto cycle = schedule->GetCycle();
 		if (cycle.empty()) {
-			break;
+			std::vector<std::pair<std::reference_wrapper<Pipeline>, std::reference_wrapper<Pipeline>>>
+			    optional_candidates;
+			auto starved = FindExchangeStarvedBufferedConsumer(*data, *schedule, optional_candidates);
+			if (!starved) {
+				break;
+			}
+			bool removed_optional = false;
+			for (auto &candidate : optional_candidates) {
+				if (MetaPipeline::RemoveOptionalDependency(candidate.first.get(), candidate.second.get())) {
+					removed_dependencies.emplace_back(candidate.first.get(), candidate.second.get());
+					removed_optional = true;
+					break;
+				}
+			}
+			if (removed_optional) {
+				continue;
+			}
+			demote_buffered_consumer(*starved);
+			RestoreOptionalDependencies(removed_dependencies);
+			continue;
 		}
 		if (RemoveOptionalDependencyInCycle(*schedule, cycle, removed_dependencies)) {
 			continue;
@@ -1119,6 +1492,19 @@ void PipelineBuildState::ResolveExternalInputs(const std::vector<std::shared_ptr
 		}
 		restore_materialized_candidate(*candidate);
 		RestoreOptionalDependencies(removed_dependencies);
+	}
+
+	for (idx_t removed_idx = removed_dependencies.size(); removed_idx > 0; removed_idx--) {
+		auto &removed = removed_dependencies[removed_idx - 1];
+		MetaPipeline::AddOptionalDependency(removed.pipeline, removed.dependency);
+		auto probe_schedule = build_schedule();
+		std::vector<std::pair<std::reference_wrapper<Pipeline>, std::reference_wrapper<Pipeline>>> probe_candidates;
+		if (!probe_schedule->HasCycle() &&
+		    !FindExchangeStarvedBufferedConsumer(*data, *probe_schedule, probe_candidates)) {
+			removed_dependencies.erase(removed_dependencies.begin() + NumericCast<int64_t>(removed_idx - 1));
+		} else {
+			MetaPipeline::RemoveOptionalDependency(removed.pipeline, removed.dependency);
+		}
 	}
 
 	for (auto &candidate : data->external_input_candidates) {
@@ -1142,7 +1528,7 @@ void PipelineBuildState::ResolveExternalInputs(const std::vector<std::shared_ptr
 	for (auto &selection : data->cte_selections) {
 		selection.cte.get().SetPipelineSelectionResolved();
 	}
-	D_ASSERT(!BuildPipelineSchedule(meta_pipelines)->HasCycle());
+	D_ASSERT(!build_schedule()->HasCycle());
 }
 
 } // namespace duckdb

@@ -16,8 +16,7 @@ AlterDatabaseInfo::AlterDatabaseInfo(AlterDatabaseType alter_database_type, Iden
       alter_database_type(alter_database_type) {
 }
 
-AlterDatabaseInfo::~AlterDatabaseInfo() {
-}
+AlterDatabaseInfo::~AlterDatabaseInfo() = default;
 
 CatalogType AlterDatabaseInfo::GetCatalogType() const {
 	return CatalogType::DATABASE_ENTRY;

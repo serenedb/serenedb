@@ -1,7 +1,7 @@
 #include "iresearch/parallel/task_scheduler_pool.hpp"
 
 #include "iresearch/parallel/task_scheduler.hpp"
-#include "iresearch/common/algorithm.hpp"
+#include <algorithm>
 #include "iresearch/main/database.hpp"
 #include "iresearch/main/settings.hpp"
 #include "iresearch/common/numeric_utils.hpp"
@@ -11,6 +11,7 @@
 
 #include <functional>
 #include <stdexcept>
+#include <thread>
 #include <type_traits>
 
 #if defined(_WIN32)
@@ -120,8 +121,7 @@ TaskSchedulerPool::TaskSchedulerPool(DatabaseInstance &db_p)
     : db(db_p), requested_thread_count(0), current_thread_count(1) {
 }
 
-TaskSchedulerPool::~TaskSchedulerPool() {
-}
+TaskSchedulerPool::~TaskSchedulerPool() = default;
 
 void TaskSchedulerPool::SetThreads(idx_t n) {
 	requested_thread_count = n;
@@ -355,9 +355,8 @@ void TaskSchedulerPool::RelaunchThreads(TaskScheduler &scheduler, bool destroy) 
 	}
 	current_thread_count = threads.size() + external_threads;
 	scheduler.SetTargetThreads(threads.size());
-	// on destroy the scheduler flushes once after every pool is joined
 	if (!destroy) {
-		BlockAllocator::Get(db).FlushAll();
+		BlockAllocator::Get().FlushAll();
 	}
 }
 

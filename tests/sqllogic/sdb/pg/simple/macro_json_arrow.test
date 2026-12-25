@@ -1,12 +1,8 @@
 hash-threshold 100
 
-# The JSON `->` operator parses as a single-arrow lambda, so inside a macro
-# body the parameter substitution used to treat `attrs->key` as a lambda with
-# parameter `attrs`, leaving the macro parameter unreplaced and failing the
-# bind with "This scalar function does not support lambdas!". A single-arrow
-# expression whose LHS names a macro parameter substitutes as a JSON extract;
-# keyword lambdas (`lambda x: ...`) keep lambda semantics, including when the
-# lambda parameter shadows a macro parameter.
+# A macro parameter on either side of the JSON `->` is substituted like in any
+# other expression. Lambdas (`lambda x: ...`) keep their own parameters, also
+# when one shadows a macro parameter.
 
 statement ok
 CREATE MACRO mja_type(attrs, key) AS json_type(attrs->key)
@@ -87,10 +83,12 @@ t
 statement error
 CREATE MACRO mja_arrow_shadow(v, l) AS list_transform(l, v -> v || 'q')
 ----
-db error: ERROR: Invalid lambda parameters<slt:ignore>! Parameters must be unqualified comma-separated names like x or (x, y).
+db error: ERROR: "->" is the JSON operator, not a lambda
+HINT: Write a lambda as "lambda x: x + 1".
 
 
 statement error
 CREATE MACRO mja_arrow_shadow(v, l) AS (SELECT list_transform(l, v -> v || 'q'))
 ----
-db error: ERROR: Invalid lambda parameters<slt:ignore>! Parameters must be unqualified comma-separated names like x or (x, y).
+db error: ERROR: "->" is the JSON operator, not a lambda
+HINT: Write a lambda as "lambda x: x + 1".

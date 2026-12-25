@@ -21,6 +21,7 @@
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
 #include "iresearch/main/settings.hpp"
 
+#include <absl/cleanup/cleanup.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
@@ -146,19 +147,6 @@ static void AddUnnestExpression(Binder &binder, BoundUnnestMap &unnests, idx_t c
 
 enum class StructUnnestHandling : uint8_t { ALLOW_ROOT, REJECT };
 
-class UnnestLevelGuard {
-public:
-	explicit UnnestLevelGuard(idx_t &unnest_level) : unnest_level(unnest_level) {
-		unnest_level++;
-	}
-	~UnnestLevelGuard() {
-		unnest_level--;
-	}
-
-private:
-	idx_t &unnest_level;
-};
-
 class UnnestBinder {
 public:
 	UnnestBinder(ExpressionBinder &expression_binder, Binder &binder, ClientContext &context, BoundUnnestMap &unnests,
@@ -242,7 +230,7 @@ BindResult UnnestBinder::Bind(FunctionExpression &function, idx_t depth, bool ro
 		}
 	}
 	idx_t max_depth = max_depth_opt.IsValid() ? max_depth_opt.GetIndex()
-	                  : recursive             ? NumericLimits<idx_t>::Maximum()
+	                  : recursive             ? std::numeric_limits<idx_t>::max()
 	                                          : 1;
 
 	auto outer_unnest_level = unnest_level;
@@ -260,7 +248,10 @@ BindResult UnnestBinder::Bind(FunctionExpression &function, idx_t depth, bool ro
 		for (idx_t i = 0; i < num_list_args; i++) {
 			std::unique_ptr<Expression> bound_child;
 			{
-				UnnestLevelGuard unnest_level_guard(unnest_level);
+				unnest_level++;
+				absl::Cleanup leave_level = [&] {
+					unnest_level--;
+				};
 				bound_child = expression_binder.BindChild(args[i].GetExpressionMutable(), depth, error);
 			}
 			if (error.HasError()) {
@@ -299,7 +290,10 @@ BindResult UnnestBinder::Bind(FunctionExpression &function, idx_t depth, bool ro
 	}
 
 	// Single-arg unnest: supports recursive, struct unnest, etc.
-	UnnestLevelGuard unnest_level_guard(unnest_level);
+	unnest_level++;
+	absl::Cleanup leave_level = [&] {
+		unnest_level--;
+	};
 	auto child = expression_binder.BindChild(args[0].GetExpressionMutable(), depth, error);
 	if (error.HasError()) {
 		return BindResult(std::move(error));

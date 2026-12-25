@@ -2,6 +2,7 @@
 
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/types/cast_helpers.hpp"
+#include "iresearch/common/types/civil_date.hpp"
 #include "iresearch/common/types/date.hpp"
 #include "iresearch/common/types/hugeint.hpp"
 #include "iresearch/common/types/interval.hpp"
@@ -462,14 +463,12 @@ bool Timestamp::TryFromDatetime(date_t date, dtime_tz_t timetz, timestamp_t &res
 }
 
 void Timestamp::Convert(timestamp_t timestamp, date_t &out_date, dtime_t &out_time) {
-	out_date = GetDate(timestamp);
-	int64_t days_micros;
-	if (!TryMultiplyOperator::Operation<int64_t, int64_t, int64_t>(out_date.days, Interval::MICROS_PER_DAY,
-	                                                               days_micros)) {
+	if (DUCKDB_UNLIKELY(!timestamp.IsFinite())) {
 		throw ConversionException("Date out of range in timestamp conversion");
 	}
-	out_time = dtime_t(timestamp.value - days_micros);
-	D_ASSERT(timestamp == Timestamp::FromDatetime(out_date, out_time));
+	int64_t days = 0;
+	SplitCivilDays<CIVIL_MICROS_PER_DAY>(timestamp.value, days, out_time.value);
+	out_date = date_t(static_cast<int32_t>(days));
 }
 
 void Timestamp::Convert(timestamp_ns_t input, date_t &out_date, dtime_t &out_time, int32_t &out_nanos) {

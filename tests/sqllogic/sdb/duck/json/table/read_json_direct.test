@@ -150,6 +150,6 @@ a
 a_1
 
 query
-SELECT a, A_2, a_1 FROM read_ndjson('${__TEST_DIR__}/case_duplicates.ndjson');
+SELECT a, "A_2", a_1 FROM read_ndjson('${__TEST_DIR__}/case_duplicates.ndjson');
 ----
 1	2	3

@@ -54,7 +54,7 @@ void MergeWaker::Detach() noexcept {
 std::shared_ptr<MergeAdmission> MergeAdmission::Get(
   duckdb::DatabaseInstance& db) {
   return db.GetSharedObjectCache().GetOrBuild<MergeAdmission>(
-    ObjectType(), [] { return std::make_unique<MergeAdmission>(); });
+    {}, [] { return std::make_unique<MergeAdmission>(); });
 }
 
 bool MergeAdmission::Admit(const std::shared_ptr<MergeWaker>& waker,

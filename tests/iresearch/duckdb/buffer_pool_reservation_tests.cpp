@@ -19,33 +19,29 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <iresearch/common/enums/memory_tag.hpp>
-#include <iresearch/main/database.hpp>
-#include <iresearch/storage/buffer/buffer_pool.hpp>
 #include <iresearch/storage/buffer/buffer_pool_reservation.hpp>
+#include <iresearch/storage/buffer/memory_budget.hpp>
 #include <utility>
 
-#include "test_resources.hpp"
 #include "tests_shared.hpp"
 
 TEST(BufferPoolReservationTest, MoveAssignmentReleasesOldReservation) {
-  // A fresh instance isolates the byte counts from other buffer pool users.
-  auto db = tests::NewInstance();
-  auto& pool = db.instance->GetBufferPool();
-  const auto baseline = pool.GetUsedMemory();
+  // A budget of its own isolates the byte counts from other buffer pool users.
+  duckdb::SharedBudget budget;
 
-  duckdb::BufferPoolReservation first{duckdb::MemoryTag::BASE_TABLE, pool};
+  duckdb::BufferPoolReservation first{&budget, duckdb::MemoryTag::BASE_TABLE};
   first.Resize(1000);
-  EXPECT_EQ(pool.GetUsedMemory(), baseline + 1000);
+  EXPECT_EQ(budget.Used(), 1000);
 
-  duckdb::BufferPoolReservation second{duckdb::MemoryTag::BASE_TABLE, pool};
+  duckdb::BufferPoolReservation second{&budget, duckdb::MemoryTag::BASE_TABLE};
   second.Resize(500);
-  EXPECT_EQ(pool.GetUsedMemory(), baseline + 1500);
+  EXPECT_EQ(budget.Used(), 1500);
 
   first = std::move(second);
-  EXPECT_EQ(first.size, 500);
-  EXPECT_EQ(second.size, 0);
-  EXPECT_EQ(pool.GetUsedMemory(), baseline + 500);
+  EXPECT_EQ(first.Size(), 500);
+  EXPECT_EQ(second.Size(), 0);
+  EXPECT_EQ(budget.Used(), 500);
 
   first.Resize(0);
-  EXPECT_EQ(pool.GetUsedMemory(), baseline);
+  EXPECT_EQ(budget.Used(), 0);
 }

@@ -380,9 +380,9 @@ bool TableFunctionFileReader::TryInitializeScan(ClientContext &context, GlobalTa
 			return false;
 		}
 	}
-	if (!same_reader || !file_list_idx.IsValid() || lstate.filter_file != file_list_idx.GetIndex()) {
+	if (const auto file_idx = file_list_idx.GetIndex(); !same_reader || lstate.filter_file != file_idx) {
 		lstate.scan_filter_order = filters ? &lstate.filter_order.InitializeAdaptiveFilter(context, *this) : nullptr;
-		lstate.filter_file = file_list_idx.IsValid() ? file_list_idx.GetIndex() : DConstants::INVALID_INDEX;
+		lstate.filter_file = file_idx;
 	}
 	return true;
 }

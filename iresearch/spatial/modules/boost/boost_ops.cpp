@@ -3,6 +3,7 @@
 #include <absl/algorithm/container.h>
 
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <cmath>
 #include <iterator>
@@ -544,52 +545,136 @@ void ForEachCluster(std::span<BoostPoint> points, const double tolerance, F &&vi
 	}
 }
 
-struct CommonPoints {
-	std::vector<BoostPoint> points;
+struct CommonArea {
+	double min_x;
+	double min_y;
+	double max_x;
+	double max_y;
 	double tolerance;
+
+	bool IsEmpty() const {
+		return min_x > max_x || min_y > max_y;
+	}
+
+	bool Contains(const BoostPoint &point) const {
+		return point.x() >= min_x && point.x() <= max_x && point.y() >= min_y && point.y() <= max_y;
+	}
 };
 
-CommonPoints PointsInCommon(const BoostSingle &lhs, const BoostSingle &rhs) {
+CommonArea GetCommonArea(const BoostSingle &lhs, const BoostSingle &rhs) {
 	constexpr auto kRounding = 0x1p-46;
 	const auto box_of = [](const BoostSingle &geom) {
 		return boost::variant2::visit([](const auto &part) { return bg::return_envelope<BoostBox>(part); }, geom);
 	};
 	const auto lhs_box = box_of(lhs);
 	const auto rhs_box = box_of(rhs);
-	auto min_x = std::max(lhs_box.min_corner().x(), rhs_box.min_corner().x());
-	auto min_y = std::max(lhs_box.min_corner().y(), rhs_box.min_corner().y());
-	auto max_x = std::min(lhs_box.max_corner().x(), rhs_box.max_corner().x());
-	auto max_y = std::min(lhs_box.max_corner().y(), rhs_box.max_corner().y());
+	const auto min_x = std::max(lhs_box.min_corner().x(), rhs_box.min_corner().x());
+	const auto min_y = std::max(lhs_box.min_corner().y(), rhs_box.min_corner().y());
+	const auto max_x = std::min(lhs_box.max_corner().x(), rhs_box.max_corner().x());
+	const auto max_y = std::min(lhs_box.max_corner().y(), rhs_box.max_corner().y());
 	const auto tolerance =
 	    std::max({std::abs(min_x), std::abs(min_y), std::abs(max_x), std::abs(max_y)}) * kRounding;
-	min_x -= tolerance;
-	min_y -= tolerance;
-	max_x += tolerance;
-	max_y += tolerance;
-
-	CommonPoints common {{}, tolerance};
-	if (!std::isfinite(tolerance) || min_x > max_x || min_y > max_y) {
-		return common;
-	}
-	const auto collect = [&](const auto &geom) {
-		bg::for_each_point(geom, [&](const BoostPoint &point) {
-			if (point.x() >= min_x && point.x() <= max_x && point.y() >= min_y && point.y() <= max_y) {
-				common.points.push_back(point);
-			}
-		});
-	};
-	boost::variant2::visit(collect, lhs);
-	boost::variant2::visit(collect, rhs);
-	return common;
+	return {min_x - tolerance, min_y - tolerance, max_x + tolerance, max_y + tolerance, tolerance};
 }
 
-std::vector<RoundedPoint> RoundedPoints(const BoostSingle &lhs, const BoostSingle &rhs) {
-	auto [points, tolerance] = PointsInCommon(lhs, rhs);
+class PointGrid {
+public:
+	explicit PointGrid(const CommonArea &area)
+	    : _origin(area.min_x - area.tolerance, area.min_y - area.tolerance),
+	      _cells_per_x(CellsPerUnit(area.max_x - area.min_x, area.tolerance)),
+	      _cells_per_y(CellsPerUnit(area.max_y - area.min_y, area.tolerance)),
+	      _reach_x(area.tolerance * _cells_per_x), _reach_y(area.tolerance * _cells_per_y) {
+	}
+
+	void Add(const BoostPoint &point) {
+		const auto x = X(point);
+		const auto y = Y(point);
+		const auto columns = Column(x - _reach_x) | Column(x + _reach_x);
+		_rows[static_cast<int>(y - _reach_y)] |= columns;
+		_rows[static_cast<int>(y + _reach_y)] |= columns;
+	}
+
+	bool HasNeighbor(const BoostPoint &point) const {
+		return (_rows[static_cast<int>(Y(point))] & Column(X(point))) != 0;
+	}
+
+private:
+	static constexpr int kCells = 64;
+
+	static double CellsPerUnit(const double extent, const double tolerance) {
+		const auto reach = 2 * tolerance;
+		return 1 / std::max({(extent + reach) / (kCells - 1), reach, std::numeric_limits<double>::min()});
+	}
+
+	static uint64_t Column(const double x) {
+		return uint64_t {1} << static_cast<int>(x);
+	}
+
+	double X(const BoostPoint &point) const {
+		return (point.x() - _origin.x()) * _cells_per_x;
+	}
+
+	double Y(const BoostPoint &point) const {
+		return (point.y() - _origin.y()) * _cells_per_y;
+	}
+
+	const BoostPoint _origin;
+	const double _cells_per_x;
+	const double _cells_per_y;
+	const double _reach_x;
+	const double _reach_y;
+	std::array<uint64_t, kCells> _rows {};
+};
+
+template <typename F>
+bool ForEachPointIn(const CommonArea &area, const BoostSingle &geom, F &&visit) {
+	bool found = false;
+	boost::variant2::visit(
+	    [&](const auto &part) {
+		    bg::for_each_point(part, [&](const BoostPoint &point) {
+			    if (area.Contains(point)) {
+				    found = true;
+				    visit(point);
+			    }
+		    });
+	    },
+	    geom);
+	return found;
+}
+
+std::vector<BoostPoint> NeighborPoints(const BoostSingle &lhs, const BoostSingle &rhs, const CommonArea &area) {
+	std::vector<BoostPoint> neighbors;
+	if (area.IsEmpty() || !std::isfinite(area.max_x - area.min_x + area.max_y - area.min_y)) {
+		return neighbors;
+	}
+	PointGrid rhs_grid(area);
+	if (!ForEachPointIn(area, rhs, [&](const BoostPoint &point) { rhs_grid.Add(point); })) {
+		return neighbors;
+	}
+	PointGrid lhs_grid(area);
+	ForEachPointIn(area, lhs, [&](const BoostPoint &point) {
+		if (rhs_grid.HasNeighbor(point)) {
+			lhs_grid.Add(point);
+			neighbors.push_back(point);
+		}
+	});
+	if (!neighbors.empty()) {
+		ForEachPointIn(area, rhs, [&](const BoostPoint &point) {
+			if (lhs_grid.HasNeighbor(point)) {
+				neighbors.push_back(point);
+			}
+		});
+	}
+	return neighbors;
+}
+
+std::vector<RoundedPoint> RoundedPoints(const BoostSingle &lhs, const BoostSingle &rhs, const CommonArea &area) {
+	auto points = NeighborPoints(lhs, rhs, area);
 	absl::c_sort(points, [](const BoostPoint &left, const BoostPoint &right) { return left.x() < right.x(); });
 	std::vector<RoundedPoint> rounded;
-	ForEachCluster<0>(points, tolerance, [&](std::span<BoostPoint> column) {
+	ForEachCluster<0>(points, area.tolerance, [&](std::span<BoostPoint> column) {
 		absl::c_sort(column, [](const BoostPoint &left, const BoostPoint &right) { return left.y() < right.y(); });
-		ForEachCluster<1>(column, tolerance, [&](std::span<BoostPoint> same) {
+		ForEachCluster<1>(column, area.tolerance, [&](std::span<BoostPoint> same) {
 			const BoostPoint to {RoundestCoordinate<0>(same), RoundestCoordinate<1>(same)};
 			for (const auto &from : same) {
 				if (ComparePoints(from, to) != 0) {
@@ -602,6 +687,17 @@ std::vector<RoundedPoint> RoundedPoints(const BoostSingle &lhs, const BoostSingl
 	return rounded;
 }
 
+BoostGeometry EmptyIntersection(const int dim) {
+	switch (dim) {
+	case 2:
+		return Collapse(BoostMultiPolygon {});
+	case 1:
+		return Collapse(BoostMultiLinestring {});
+	default:
+		return Collapse(BoostMultiPoint {});
+	}
+}
+
 BoostGeometry RunOverlay(const BoostOverlay op, const BoostSingle &lhs, const BoostSingle &rhs) {
 	const auto ldim = DimOf(lhs);
 	const auto rdim = DimOf(rhs);
@@ -610,26 +706,21 @@ BoostGeometry RunOverlay(const BoostOverlay op, const BoostSingle &lhs, const Bo
 	case BoostOverlay::INTERSECTION: {
 		// Two shapes of the same dimension can still meet in a lower one -- crossing lines share a point, polygons
 		// sharing an edge share a line -- so take the highest dimension that actually produced something.
-		// A zero-measure result means the shapes only meet in a lower dimension: Boost reports crossing lines as a
-		// zero-length linestring rather than as nothing, so measure is the test, not container size.
 		const auto top = std::min(ldim, rdim);
 		if (top == 2) {
 			auto areal = RunIntersection<2>(lhs, rhs);
-			if (bg::area(areal) > 0) {
+			if (!areal.empty()) {
 				return Collapse(std::move(areal));
 			}
 		}
 		if (top >= 1) {
 			auto linear = RunIntersection<1>(lhs, rhs);
-			if (bg::length(linear) > 0) {
+			if (!linear.empty()) {
 				return Collapse(std::move(linear));
 			}
 		}
 		auto pointwise = RunIntersection<0>(lhs, rhs);
-		if (!pointwise.empty() || top == 0) {
-			return Collapse(std::move(pointwise));
-		}
-		return top == 2 ? Collapse(BoostMultiPolygon {}) : Collapse(BoostMultiLinestring {});
+		return pointwise.empty() ? EmptyIntersection(top) : Collapse(std::move(pointwise));
 	}
 	case BoostOverlay::DIFFERENCE: {
 		if (rdim < ldim) {
@@ -675,7 +766,11 @@ BoostGeometry Overlay(const BoostOverlay op, const BoostGeometry &lhs_geom, cons
 	const auto &lhs = Only(lhs_geom);
 	const auto &rhs = Only(rhs_geom);
 
-	const auto rounded = RoundedPoints(lhs, rhs);
+	const auto area = GetCommonArea(lhs, rhs);
+	if (op == BoostOverlay::INTERSECTION && area.IsEmpty()) {
+		return EmptyIntersection(std::min(DimOf(lhs), DimOf(rhs)));
+	}
+	const auto rounded = RoundedPoints(lhs, rhs, area);
 	if (rounded.empty()) {
 		return RunOverlay(op, lhs, rhs);
 	}

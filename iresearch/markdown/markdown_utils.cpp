@@ -1284,7 +1284,13 @@ MarkdownTable ReadGfmTable(cmark_node *node, absl::FunctionRef<std::string(cmark
 constexpr std::string_view kBlanks = " \t";
 
 const ByteSet kLineEnds("\r\n");
+const ByteSet kAddressBreaks = [] {
+	ByteSet breaks(" \x7F");
+	breaks.AddRange('\0', '\x1F');
+	return breaks;
+}();
 const ByteSet kBrackets("[]");
+const ByteSet kParentheses("()");
 const ByteSet kLineStartMarkup(" \t0123456789#-=+|:[>~");
 const ByteSet kTextMarkup("\\`*_[]<&\r\n");
 const ByteSet kAddressMarkup("\\&\r\n");
@@ -1366,6 +1372,10 @@ idx_t JoinLines(std::string_view text, idx_t at, const char *begin, char *&out, 
 
 void AppendEscaped(std::string &out, std::string_view text, const ByteSet &markup) {
 	static constexpr std::string_view kAmpersand = "&amp;";
+	if (!markup.In(text)) {
+		out += text;
+		return;
+	}
 	const auto at = out.size();
 	out.resize_and_overwrite(at + kAmpersand.size() * text.size(), [&](char *data, size_t) {
 		const char *end = RewriteSpecials(data + at, text, markup, [&](char *&cursor, idx_t i) {
@@ -1385,6 +1395,9 @@ void AppendEscaped(std::string &out, std::string_view text, const ByteSet &marku
 }
 
 std::string MarkdownFence(std::string_view code, char mark, idx_t shortest) {
+	if (!code.contains(mark)) {
+		return std::string(shortest, mark);
+	}
 	idx_t longest_run = 0;
 	idx_t run = 0;
 	for (const char c : code) {
@@ -1396,9 +1409,8 @@ std::string MarkdownFence(std::string_view code, char mark, idx_t shortest) {
 
 std::string LabelAndTarget(std::string_view label, std::string_view address, std::string_view title) {
 	const bool enclosed = address.starts_with('<') || (address.empty() && !title.empty()) ||
-	                      !IsBalanced(address, '(', ')') || absl::c_any_of(address, [](char c) {
-		                      return absl::ascii_isspace(c) || absl::ascii_iscntrl(c);
-	                      });
+	                      kAddressBreaks.In(address) ||
+	                      (kParentheses.In(address) && !IsBalanced(address, '(', ')'));
 	std::string out = absl::StrCat("[", label, enclosed ? "](<" : "](");
 	AppendEscaped(out, address, enclosed ? kEnclosedAddressMarkup : kAddressMarkup);
 	if (enclosed) {

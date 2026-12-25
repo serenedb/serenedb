@@ -20,6 +20,8 @@
 
 #include "iresearch/formats/index/term_dict_reader.hpp"
 
+#include <absl/algorithm/container.h>
+
 #include <array>
 #include <span>
 #include <string_view>
@@ -393,7 +395,6 @@ void TermReaderImpl::LookupBatch(size_t count, TermAt term,
 
   containers::SmallVector<Run, kBatchTerms> runs;
   PrefixTrie::Finger finger;
-  bool resident = true;
   for (; i != count; ++i) {
     const auto value = term(i);
     SDB_ASSERT(i == 0 || term(i - 1) <= value);
@@ -410,12 +411,17 @@ void TermReaderImpl::LookupBatch(size_t count, TermAt term,
       continue;
     }
     runs.push_back({.block = block, .begin = at, .end = at + 1});
-    if (resident) {
-      const auto range = extent(block);
-      resident = in.IsResident(range.offset, range.size);
-    }
   }
-  if (!resident) {
+  if (runs.empty()) {
+    return;
+  }
+  const bool ahead = runs.size() > 1;
+  if (!ahead) {
+    HintBlock(runs.front().block);
+  } else if (!absl::c_all_of(runs, [&](const Run& run) {
+               const auto range = extent(run.block);
+               return in.IsResident(range.offset, range.size);
+             })) {
     hint(runs);
   }
 
@@ -429,7 +435,7 @@ void TermReaderImpl::LookupBatch(size_t count, TermAt term,
     return Find(view, padded.Assign(KeyPrefix(), term(j)), Fsst(), start);
   };
   for (const auto& run : runs) {
-    if (duckdb::PageResidency::Poll(kPage)) {
+    if (ahead && duckdb::PageResidency::Poll(kPage)) {
       hint({&run, runs.data() + runs.size()});
     }
     if (run.block != opened) {

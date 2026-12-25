@@ -109,7 +109,7 @@ struct StringAggFunction {
 		const auto texts = inputs[0].Values<string_t>();
 		const std::string_view sep = input.bind_data->Cast<StringAggBindData>().sep;
 		idx_t size = state.value.GetSize();
-		for (idx_t i = 0; i < count; ++i) {
+		for (idx_t i = 0; i < count && state.alloc_size == 0; ++i) {
 			size += texts[i].IsValid() ? sep.size() + texts[i].GetValueUnsafe().GetSize() : 0;
 		}
 		for (idx_t i = 0; i < count; ++i) {

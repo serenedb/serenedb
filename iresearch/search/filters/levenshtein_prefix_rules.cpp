@@ -23,7 +23,6 @@
 #include <array>
 #include <cstddef>
 #include <string_view>
-#include <utf8proc_wrapper.hpp>
 #include <vector>
 
 #include "iresearch/search/filters/boolean_filter.hpp"
@@ -32,6 +31,8 @@
 #include "iresearch/search/filters/levenshtein_filter.hpp"
 #include "iresearch/search/filters/prefix_filter.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/down_cast.hpp"
+#include "iresearch/utils/utf8_utils.hpp"
 
 namespace irs::optimizer {
 namespace {
@@ -47,7 +48,7 @@ struct LevenshteinPrefixFusionRule {
 bool SplitsCharacter(const ByEditDistanceOptions& opts, bytes_view target,
                      size_t cut) noexcept {
   return !opts.bytes && cut < target.size() &&
-         duckdb::Utf8Proc::IsContinuation(target[cut]);
+         irs::utf8_utils::IsContinuation(target[cut]);
 }
 
 struct PrefixEntry {

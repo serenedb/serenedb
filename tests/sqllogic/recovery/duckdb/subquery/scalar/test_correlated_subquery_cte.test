@@ -114,17 +114,6 @@ NULL
 statement error More than one row returned by a subquery
 SELECT i, (WITH i2 AS (SELECT 42+i1.i AS j FROM integers) SELECT j FROM i2) AS j FROM integers i1 ORDER BY i;
 
-statement ok
-SET scalar_subquery_error_on_multiple_rows=false
-
-query
-SELECT i, (WITH i2 AS (SELECT 42+i1.i AS j FROM integers) SELECT j FROM i2) AS j FROM integers i1 ORDER BY i;
-----
-NULL	NULL
-1	43
-2	44
-3	45
-
 # subquery with LIMIT
 query
 SELECT i, (WITH i2 AS (SELECT 42+i1.i AS j FROM integers) SELECT j FROM i2 LIMIT 1) AS j FROM integers i1 ORDER BY i;

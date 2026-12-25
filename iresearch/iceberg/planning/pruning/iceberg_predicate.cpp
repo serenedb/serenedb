@@ -23,12 +23,12 @@ public:
 	}
 
 public:
-	unique_ptr<Expression> VisitReplace(BoundReferenceExpression &expr, unique_ptr<Expression> *expr_ptr) override {
+	std::unique_ptr<Expression> VisitReplace(BoundReferenceExpression &expr, std::unique_ptr<Expression> *expr_ptr) override {
 		if (expr.Index() != 0) {
 			return nullptr;
 		}
 		auto &return_type = expr.GetReturnType();
-		return make_uniq<BoundConstantExpression>(val.DefaultCastAs(return_type, true));
+		return std::make_unique<BoundConstantExpression>(val.DefaultCastAs(return_type, true));
 	}
 
 public:
@@ -244,7 +244,7 @@ static bool IsVariantReference(const Expression &expr) {
 		return false;
 	}
 
-	reference<const Expression> current_expr(*variant_comparator_func.GetChildren()[0]);
+	std::reference_wrapper<const Expression> current_expr(*variant_comparator_func.GetChildren()[0]);
 	while (IsVariantExtract(current_expr)) {
 		auto &func = current_expr.get().Cast<BoundFunctionExpression>();
 		current_expr = *func.GetChildren()[0];
@@ -252,7 +252,7 @@ static bool IsVariantReference(const Expression &expr) {
 	return IsDirectReference(current_expr);
 }
 
-static bool MatchBoundsExpression(ClientContext &context, const unique_ptr<Expression> &expr_p,
+static bool MatchBoundsExpression(ClientContext &context, const std::unique_ptr<Expression> &expr_p,
                                   const IcebergPredicateStats &stats, const IcebergTransform &transform) {
 	auto &expr = *expr_p;
 	if (BoundComparisonExpression::IsComparison(expr)) {

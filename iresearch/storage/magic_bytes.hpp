@@ -25,7 +25,7 @@ enum class DataFileType : uint8_t {
 class MagicBytes {
 public:
 	//! Detect the file type at `path` from its magic bytes.
-	static DataFileType CheckMagicBytes(QueryContext context, FileSystem &fs, const string &path);
+	static DataFileType CheckMagicBytes(QueryContext context, FileSystem &fs, const std::string &path);
 };
 
 } // namespace duckdb

@@ -27,21 +27,21 @@ public:
 	StatementType statement_type;
 	StatementProperties properties;
 	PhysicalOperator &plan;
-	vector<Identifier> names;
+	std::vector<Identifier> names;
 
 public:
-	static unique_ptr<PhysicalOperator> GetResultCollector(ClientContext &context, PreparedStatementData &data);
+	static std::unique_ptr<PhysicalOperator> GetResultCollector(ClientContext &context, PreparedStatementData &data);
 
 public:
 	//! The final method used to fetch the query result from this operator
-	virtual unique_ptr<QueryResult> GetResult(GlobalSinkState &state) const = 0;
+	virtual std::unique_ptr<QueryResult> GetResult(GlobalSinkState &state) const = 0;
 
 	bool IsSink() const override {
 		return true;
 	}
 
 public:
-	vector<const_reference<PhysicalOperator>> GetChildren() const override;
+	std::vector<std::reference_wrapper<const PhysicalOperator>> GetChildren() const override;
 	void BuildPipelines(Pipeline &current, MetaPipeline &meta_pipeline) override;
 
 	bool IsSource() const override {

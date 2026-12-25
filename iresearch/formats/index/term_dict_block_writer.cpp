@@ -35,7 +35,7 @@
 #include "iresearch/formats/index/term_dict_key.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/bytes_utils.hpp"
-#include "iresearch/utils/string_utils.hpp"
+#include "iresearch/utils/default_init_allocator.hpp"
 
 namespace irs::term_dict {
 namespace {
@@ -64,7 +64,7 @@ uint64_t ColumnBytes(uint64_t count, const Shape& shape) noexcept {
   return count * (uint64_t{shape.lcp_width} + shape.len_width);
 }
 
-bool Packed(uint64_t count, const Shape& shape) noexcept {
+bool UsePacked(uint64_t count, const Shape& shape) noexcept {
   return HeaderBytes(count, shape) <= ColumnBytes(count, shape);
 }
 
@@ -229,11 +229,6 @@ uint64_t FixedBytes(uint64_t count, uint64_t records, uint64_t width,
          records + kSlack;
 }
 
-bytes_view KeyAt(const BlockBuilder& block, size_t i) noexcept {
-  const uint32_t begin = i == 0 ? 0 : block.ends[i - 1];
-  return {block.keys.data() + begin, block.ends[i] - begin};
-}
-
 uint32_t FixedWidth(const BlockBuilder& block) noexcept {
   SDB_ASSERT(block.kind == BlockKind::FixedStride);
   return static_cast<uint32_t>(KeyAt(block, 0).size());
@@ -282,30 +277,31 @@ void Clear(BlockBuilder& block) noexcept {
   block.kind = BlockKind::Var;
 }
 
-std::vector<unsigned char*> SampleStarts(bstring& arena,
-                                         std::span<const size_t> lengths) {
-  std::vector<unsigned char*> starts(lengths.size());
-  auto* start = arena.data();
-  for (size_t i = 0; i != lengths.size(); ++i) {
-    starts[i] = start;
-    start += lengths[i];
+std::vector<const byte_type*> SampleStarts(const bstring& arena,
+                                           std::span<const size_t> lengths) {
+  std::vector<const byte_type*> starts;
+  starts.reserve(lengths.size());
+  const auto* start = arena.data();
+  for (const size_t length : lengths) {
+    starts.push_back(start);
+    start += length;
   }
   return starts;
 }
 
-bool Compresses(duckdb_fsst_encoder_t* encoder, bstring& arena,
-                std::vector<size_t>& lengths, uint64_t table_size) {
+bool Compresses(const fsst::Encoder& encoder, const bstring& arena,
+                std::span<const size_t> lengths, uint64_t table_size) {
   auto starts = SampleStarts(arena, lengths);
   const uint64_t raw = arena.size();
-  bstring out(7 + 2 * raw, 0);
-  std::vector<size_t> out_lengths(lengths.size());
-  std::vector<unsigned char*> out_starts(lengths.size());
-  const size_t done = duckdb_fsst_compress(
-    encoder, lengths.size(), lengths.data(), starts.data(), out.size(),
-    out.data(), out_lengths.data(), out_starts.data());
+  ScratchVector<byte_type> out(7 + 2 * raw);
+  ScratchVector<size_t> out_lengths(lengths.size());
+  ScratchVector<byte_type*> out_starts(lengths.size());
+  const size_t done = fsst::Compress(encoder, lengths.size(), lengths.data(),
+                                     starts.data(), out.size(), out.data(),
+                                     out_lengths.data(), out_starts.data());
+  SDB_ASSERT(done == lengths.size());
   const uint64_t coded = absl::c_accumulate(out_lengths, uint64_t{0});
-  return done == lengths.size() &&
-         raw * 100 >= coded * kFsstMinRatioPct + table_size * 100;
+  return raw * 100 >= coded * kFsstMinRatioPct + table_size * 100;
 }
 
 void AppendEntry(VarColumns& columns, bool restart, size_t lcp,
@@ -433,8 +429,10 @@ void WriteEfKeys(duckdb::WriteStream& out, const BlockBuilder& block,
               [&](uint64_t i) { return value(i) & mask; });
 }
 
-void Serialize(const BlockBuilder& block, const BlockRecords& records,
-               duckdb::WriteStream& out) {
+}  // namespace
+
+void SerializeBlock(const BlockBuilder& block, const BlockRecords& records,
+                    duckdb::WriteStream& out) {
   const auto count = static_cast<uint32_t>(block.ends.size());
   out.Write<byte_type>(static_cast<byte_type>(block.kind));
   out.WriteVarint<uint32_t>(count);
@@ -443,7 +441,7 @@ void Serialize(const BlockBuilder& block, const BlockRecords& records,
     const auto& columns = block.columns;
     SDB_ASSERT(count <= std::numeric_limits<uint16_t>::max());
     const auto shape = ShapeOf(columns);
-    const bool packed = Packed(count, shape);
+    const bool packed = UsePacked(count, shape);
     const uint32_t len_bits = LenBits(columns.misfits);
     const uint32_t skip = block.head_skip;
     const auto restarts = std::span{columns.restarts};
@@ -514,48 +512,50 @@ void Serialize(const BlockBuilder& block, const BlockRecords& records,
   }
 }
 
-}  // namespace
-
-void FsstEncoderDelete::operator()(
-  duckdb_fsst_encoder_t* encoder) const noexcept {
-  duckdb_fsst_destroy(encoder);
-}
-
-duckdb_fsst_encoder_t* BlockEncoder::Encoder() {
+const fsst::Encoder* BlockEncoder::Encoder() {
   if (!_fsst.trained) {
     _fsst.trained = true;
-    TrainFsst();
+    if (_fsst.model) {
+      if (_fsst.model->encoder) {
+        _fsst.encoder = _fsst.model->encoder;
+        _fsst.table = _fsst.model->table;
+      }
+    } else {
+      auto trained = TrainDictFsst(*_fsst.reader);
+      _fsst.encoder = std::move(trained.encoder);
+      _fsst.table = std::move(trained.table);
+    }
   }
   return _fsst.encoder.get();
 }
 
-void BlockEncoder::TrainFsst() {
+DictFsst TrainDictFsst(const BasicTermReader& reader) {
   bstring arena;
   std::vector<size_t> lengths;
-  _fsst.reader->SampleTerms(
-    kFsstSampleBytes, [&](std::span<const bytes_view> run) {
-      for (size_t i = 1; i < run.size(); ++i) {
-        const auto suffix =
-          run[i].substr(CommonPrefixLength(run[i - 1], run[i]));
-        if (!suffix.empty()) {
-          arena.append(suffix);
-          lengths.push_back(suffix.size());
-        }
+  reader.SampleTerms(kFsstSampleBytes, [&](std::span<const bytes_view> run) {
+    for (size_t i = 1; i < run.size(); ++i) {
+      const auto suffix = run[i].substr(CommonPrefixLength(run[i - 1], run[i]));
+      if (!suffix.empty()) {
+        arena.append(suffix);
+        lengths.push_back(suffix.size());
       }
-    });
+    }
+  });
   if (lengths.empty()) {
-    return;
+    return {};
   }
   auto starts = SampleStarts(arena, lengths);
-  FsstEncoder encoder{
-    duckdb_fsst_create(lengths.size(), lengths.data(), starts.data(), 0)};
-  unsigned char table[FSST_MAXHEADER];
-  const auto table_size = duckdb_fsst_export(encoder.get(), table);
-  if (!Compresses(encoder.get(), arena, lengths, table_size)) {
-    return;
+  FsstEncoder encoder =
+    fsst::Train(lengths.size(), lengths.data(), starts.data());
+  uint8_t table[fsst::kMaxTableSize];
+  const auto table_size = fsst::Export(*encoder, table);
+  if (!Compresses(*encoder, arena, lengths, table_size)) {
+    return {};
   }
-  _fsst.encoder = std::move(encoder);
-  _fsst.table.assign(reinterpret_cast<const char*>(table), table_size);
+  return {
+    .encoder = std::move(encoder),
+    .table = std::string{reinterpret_cast<const char*>(table), table_size},
+  };
 }
 
 void BlockEncoder::EncodeEntries(VarColumns& columns, uint32_t from,
@@ -576,8 +576,7 @@ void BlockEncoder::EncodeEntries(VarColumns& columns, uint32_t from,
     }
     if (!entry.restart) {
       _scratch.lengths.push_back(entry.suffix.size());
-      _scratch.starts.push_back(
-        const_cast<unsigned char*>(entry.suffix.data()));
+      _scratch.starts.push_back(entry.suffix.data());
       raw += entry.suffix.size();
     }
   }
@@ -585,12 +584,14 @@ void BlockEncoder::EncodeEntries(VarColumns& columns, uint32_t from,
   _scratch.coded_lengths.resize(n);
   _scratch.coded_starts.resize(n);
   if (n != 0) {
-    utils::StrResizeAmortized(_scratch.coded, 7 * n + 2 * raw);
-    const size_t done = duckdb_fsst_compress(
-      _fsst.encoder.get(), n, _scratch.lengths.data(), _scratch.starts.data(),
-      _scratch.coded.size(), _scratch.coded.data(),
-      _scratch.coded_lengths.data(), _scratch.coded_starts.data());
-    SDB_ASSERT(done == n);
+    _scratch.coded.resize_and_overwrite(7 * n + 2 * raw, [&](byte_type* out,
+                                                             size_t size) {
+      const size_t done = fsst::Compress(
+        *_fsst.encoder, n, _scratch.lengths.data(), _scratch.starts.data(),
+        size, out, _scratch.coded_lengths.data(), _scratch.coded_starts.data());
+      SDB_ASSERT(done == n);
+      return size;
+    });
   }
   LowerTo(columns, base);
   size_t coded = 0;
@@ -620,21 +621,25 @@ void BlockEncoder::EncodeDeferred() {
 
 bytes_view BlockEncoder::EncodeSuffix(bytes_view suffix) {
   SDB_ASSERT(!suffix.empty());
-  size_t length = suffix.size();
-  auto* input = const_cast<unsigned char*>(suffix.data());
-  utils::StrResizeAmortized(_scratch.coded, 7 + 2 * length);
-  size_t out_length = 0;
-  unsigned char* out = nullptr;
-  const size_t done = duckdb_fsst_compress(
-    _fsst.encoder.get(), 1, &length, &input, _scratch.coded.size(),
-    _scratch.coded.data(), &out_length, &out);
-  SDB_ASSERT(done == 1);
-  return {out, out_length};
+  const size_t length = suffix.size();
+  _scratch.coded.resize_and_overwrite(
+    7 + 2 * length, [&](byte_type* coded, size_t) {
+      return fsst::CompressOne(*_fsst.encoder, suffix.data(), length, coded);
+    });
+  return _scratch.coded;
 }
 
 void BlockEncoder::StartField(const BasicTermReader& reader,
                               uint32_t width) noexcept {
   _fsst.reader = &reader;
+  _fsst.model = nullptr;
+  _fsst.trained = width != 0;
+  _width = width;
+}
+
+void BlockEncoder::StartField(const DictFsst& fsst, uint32_t width) noexcept {
+  _fsst.reader = nullptr;
+  _fsst.model = &fsst;
   _fsst.trained = width != 0;
   _width = width;
 }
@@ -794,11 +799,6 @@ uint64_t BlockEncoder::Seal(uint64_t records) {
                records, ShapeOf(block.columns));
   }
   return block.size;
-}
-
-void BlockEncoder::Serialize(duckdb::WriteStream& out,
-                             const BlockRecords& records) const {
-  term_dict::Serialize(_block, records, out);
 }
 
 void BlockEncoder::Reset() noexcept { Clear(_block); }

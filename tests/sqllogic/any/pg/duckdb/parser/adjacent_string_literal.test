@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3032
 # description: Test adjacent string literals separated by a newline
 
 query
@@ -31,6 +30,7 @@ SELECT 'one'
 ?column?
 onetwothree
 
+onlyif postgres
 query
 SELECT DATE '2020-'
 '01-01'::VARCHAR;
@@ -38,11 +38,30 @@ SELECT DATE '2020-'
 varchar
 2020-01-01
 
+# serened's VARCHAR is text, so the cast names its column text
+skipif postgres
+query
+SELECT DATE '2020-'
+'01-01'::VARCHAR;
+----
+text
+2020-01-01
+
+onlyif postgres
 query
 SELECT N'national'
 ' string';
 ----
 bpchar
+national string
+
+# N'...' is a plain string in serened, where PostgreSQL makes it a character(n)
+skipif postgres
+query
+SELECT N'national'
+' string';
+----
+text
 national string
 
 query
@@ -52,12 +71,22 @@ SELECT E'escape\n'
 ?column?
 t
 
+onlyif postgres
 query
 SELECT X'48656C6C6F'
 '20576F726C64'::VARCHAR;
 ----
 varchar
 0100100001100101011011000110110001101111001000000101011101101111011100100110110001100100
+
+# X'...' is a BYTEA in serened, where PostgreSQL reads a bit string
+skipif postgres
+query
+SELECT X'48656C6C6F'
+'20576F726C64'::VARCHAR;
+----
+text
+\\x48656c6c6f20576f726c64
 
 query
 SELECT B'1010'
@@ -71,6 +100,10 @@ SELECT 'same-line' 'whitespace';
 
 statement error syntax error at or near "'block comment'"
 SELECT 'same-line' /* comment */ 'block comment';
+
+statement error syntax error at or near "'b'"
+SELECT 'a'
+/* comment */ 'b';
 
 # A newline inside a dollar-quoted literal is not a separator between literals
 statement error syntax error at or near "'b'"

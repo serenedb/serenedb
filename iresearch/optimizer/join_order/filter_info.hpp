@@ -21,7 +21,7 @@ namespace duckdb {
 //! but is also eventually transformed into a query edge.
 class FilterInfo {
 public:
-	FilterInfo(unique_ptr<Expression> filter, JoinRelationSet &set, idx_t filter_index,
+	FilterInfo(std::unique_ptr<Expression> filter, JoinRelationSet &set, idx_t filter_index,
 	           JoinType join_type = JoinType::INNER);
 	~FilterInfo();
 
@@ -30,8 +30,8 @@ public:
 	void SetRightSet(optional_ptr<JoinRelationSet> right_set_new);
 
 public:
-	unique_ptr<Expression> filter;
-	reference<JoinRelationSet> set;
+	std::unique_ptr<Expression> filter;
+	std::reference_wrapper<JoinRelationSet> set;
 	idx_t filter_index;
 	JoinType join_type;
 	optional_ptr<JoinRelationSet> left_set;

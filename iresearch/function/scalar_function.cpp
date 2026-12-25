@@ -5,6 +5,7 @@
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/parser/parsed_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -12,12 +13,12 @@ const RoleAccess &BindScalarFunctionInput::Role() const {
 	return binder ? binder->Role() : duckdb::Role(GetClientContext());
 }
 
-unique_ptr<Expression> BucketRewrite::UnbucketCore(unique_ptr<Expression> bucket) const {
+std::unique_ptr<Expression> BucketRewrite::UnbucketCore(std::unique_ptr<Expression> bucket) const {
 	return Unbucket(std::move(bucket));
 }
 
 FunctionUnbindInput::FunctionUnbindInput(const BoundFunctionExpression &expression_p,
-                                         vector<unique_ptr<ParsedExpression>> children_p)
+                                         std::vector<std::unique_ptr<ParsedExpression>> children_p)
     : expression(expression_p), children(std::move(children_p)) {
 }
 
@@ -53,7 +54,7 @@ ScalarFunction::ScalarFunction(Identifier name, FunctionSignature sig, scalar_fu
 	SetFunctionCallback(std::move(function));
 }
 
-ScalarFunction::ScalarFunction(Identifier name, vector<LogicalType> arguments, LogicalType return_type,
+ScalarFunction::ScalarFunction(Identifier name, std::vector<LogicalType> arguments, LogicalType return_type,
                                scalar_function_t function, bind_scalar_function_t bind,
                                function_statistics_t statistics, init_local_state_t init_local_state,
                                LogicalType varargs, FunctionStability side_effects, FunctionNullHandling null_handling,
@@ -69,7 +70,7 @@ ScalarFunction::ScalarFunction(Identifier name, vector<LogicalType> arguments, L
 	callbacks.bind_lambda = bind_lambda;
 }
 
-ScalarFunction::ScalarFunction(vector<LogicalType> arguments, LogicalType return_type, scalar_function_t function,
+ScalarFunction::ScalarFunction(std::vector<LogicalType> arguments, LogicalType return_type, scalar_function_t function,
                                bind_scalar_function_t bind, function_statistics_t statistics,
                                init_local_state_t init_local_state, LogicalType varargs, FunctionStability side_effects,
                                FunctionNullHandling null_handling, bind_lambda_function_t bind_lambda)
@@ -111,8 +112,8 @@ void ScalarFunction::NopFunction(DataChunk &input, ExpressionState &state, Vecto
 	result.Reference(input.data[0]);
 }
 
-unique_ptr<BoundFunctionExpression> ScalarFunction::Bind(ClientContext &context,
-                                                         vector<unique_ptr<Expression>> arguments,
+std::unique_ptr<BoundFunctionExpression> ScalarFunction::Bind(ClientContext &context,
+                                                         std::vector<std::unique_ptr<Expression>> arguments,
                                                          optional_ptr<Binder> binder) const {
 	FunctionBinder func_binder(context);
 	auto expr = func_binder.BindScalarFunction(*this, std::move(arguments), binder);
@@ -121,15 +122,15 @@ unique_ptr<BoundFunctionExpression> ScalarFunction::Bind(ClientContext &context,
 		throw InvalidInputException("BindScalarFunction did not return a BoundFunctionExpression");
 	}
 
-	return unique_ptr_cast<Expression, BoundFunctionExpression>(std::move(expr));
+	return irs::utils::downCast<BoundFunctionExpression>(std::move(expr));
 }
 
 BoundScalarFunction::BoundScalarFunction(const ScalarFunction &function)
     // the function does not come from a function set - copy it into a definition of its own
-    : BoundScalarFunction(make_shared_ptr<ScalarFunction>(function)) {
+    : BoundScalarFunction(std::make_shared<ScalarFunction>(function)) {
 }
 
-BoundScalarFunction::BoundScalarFunction(shared_ptr<const ScalarFunction> function_p)
+BoundScalarFunction::BoundScalarFunction(std::shared_ptr<const ScalarFunction> function_p)
     : definition(std::move(function_p)) {
 	auto &function = *definition;
 	qualified_name = function.GetQualifiedName();

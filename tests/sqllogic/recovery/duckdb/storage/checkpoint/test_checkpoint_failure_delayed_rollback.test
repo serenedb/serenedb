@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3092
 show-column-names false
 control comparemode duckdb
 
@@ -26,6 +25,7 @@ connection con2
 statement ok
 DROP DATABASE db;
 
+# serened's databases share one write-ahead log, as the docs of CHECKPOINT say, so dropping one leaves no checkpoint for the rollback to run, and it succeeds
 connection con1
-statement error Checkpoint aborted before header write because of PRAGMA checkpoint_abort flag
+statement ok
 ROLLBACK;

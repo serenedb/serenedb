@@ -88,14 +88,14 @@ struct PreparedBatchData {
 };
 
 struct CopyFunctionBindInput {
-	explicit CopyFunctionBindInput(const CopyInfo &info_p, shared_ptr<CopyFunctionInfo> function_info = nullptr)
+	explicit CopyFunctionBindInput(const CopyInfo &info_p, std::shared_ptr<CopyFunctionInfo> function_info = nullptr)
 	    : info(info_p), function_info(std::move(function_info)) {
 	}
 
 	const CopyInfo &info;
-	shared_ptr<CopyFunctionInfo> function_info;
-	string file_extension;
-	vector<Identifier> query_names;
+	std::shared_ptr<CopyFunctionInfo> function_info;
+	std::string file_extension;
+	std::vector<Identifier> query_names;
 };
 
 struct CopyFromFunctionBindInput {
@@ -110,8 +110,8 @@ struct CopyFromFunctionBindInput {
 
 struct CopyToSelectInput {
 	ClientContext &context;
-	identifier_map_t<vector<Value>> &options;
-	vector<unique_ptr<Expression>> select_list;
+	identifier_map_t<std::vector<Value>> &options;
+	std::vector<std::unique_ptr<Expression>> select_list;
 	CopyToType copy_to_type;
 };
 
@@ -133,19 +133,19 @@ struct CopyOptionsInput {
 struct CopyToPropagateStatsInput {
 	ClientContext &context;
 	FunctionData &bind_data;
-	const vector<optional_ptr<BaseStatistics>> &column_stats;
+	const std::vector<optional_ptr<BaseStatistics>> &column_stats;
 };
 
 enum class CopyFunctionExecutionMode { REGULAR_COPY_TO_FILE, PARALLEL_COPY_TO_FILE, BATCH_COPY_TO_FILE };
 
 typedef BoundStatement (*copy_to_plan_t)(Binder &binder, CopyStatement &stmt);
 typedef void (*copy_options_t)(ClientContext &context, CopyOptionsInput &input);
-typedef unique_ptr<FunctionData> (*copy_to_bind_t)(ClientContext &context, CopyFunctionBindInput &input,
-                                                   const vector<Identifier> &names,
-                                                   const vector<LogicalType> &sql_types);
-typedef unique_ptr<LocalFunctionData> (*copy_to_initialize_local_t)(ExecutionContext &context, FunctionData &bind_data);
-typedef unique_ptr<GlobalFunctionData> (*copy_to_initialize_global_t)(ClientContext &context, FunctionData &bind_data,
-                                                                      const string &file_path);
+typedef std::unique_ptr<FunctionData> (*copy_to_bind_t)(ClientContext &context, CopyFunctionBindInput &input,
+                                                   const std::vector<Identifier> &names,
+                                                   const std::vector<LogicalType> &sql_types);
+typedef std::unique_ptr<LocalFunctionData> (*copy_to_initialize_local_t)(ExecutionContext &context, FunctionData &bind_data);
+typedef std::unique_ptr<GlobalFunctionData> (*copy_to_initialize_global_t)(ClientContext &context, FunctionData &bind_data,
+                                                                      const std::string &file_path);
 typedef void (*copy_to_sink_t)(ExecutionContext &context, FunctionData &bind_data, GlobalFunctionData &gstate,
                                LocalFunctionData &lstate, DataChunk &input);
 typedef void (*copy_to_combine_t)(ExecutionContext &context, FunctionData &bind_data, GlobalFunctionData &gstate,
@@ -155,17 +155,17 @@ typedef void (*copy_to_finalize_t)(ClientContext &context, FunctionData &bind_da
 typedef void (*copy_to_serialize_t)(Serializer &serializer, const FunctionData &bind_data,
                                     const CopyFunction &function);
 
-typedef unique_ptr<FunctionData> (*copy_to_deserialize_t)(Deserializer &deserializer, CopyFunction &function);
+typedef std::unique_ptr<FunctionData> (*copy_to_deserialize_t)(Deserializer &deserializer, CopyFunction &function);
 
-typedef unique_ptr<FunctionData> (*copy_from_bind_t)(ClientContext &context, CopyFromFunctionBindInput &info,
-                                                     vector<Identifier> &expected_names,
-                                                     vector<LogicalType> &expected_types);
+typedef std::unique_ptr<FunctionData> (*copy_from_bind_t)(ClientContext &context, CopyFromFunctionBindInput &info,
+                                                     std::vector<Identifier> &expected_names,
+                                                     std::vector<LogicalType> &expected_types);
 typedef CopyFunctionExecutionMode (*copy_to_execution_mode_t)(bool preserve_insertion_order, bool supports_batch_index,
                                                               const FunctionData &bind_data);
 
-typedef unique_ptr<PreparedBatchData> (*copy_prepare_batch_t)(ClientContext &context, FunctionData &bind_data,
+typedef std::unique_ptr<PreparedBatchData> (*copy_prepare_batch_t)(ClientContext &context, FunctionData &bind_data,
                                                               GlobalFunctionData &gstate,
-                                                              unique_ptr<ColumnDataCollection> collection);
+                                                              std::unique_ptr<ColumnDataCollection> collection);
 typedef void (*copy_flush_batch_t)(ClientContext &context, FunctionData &bind_data, GlobalFunctionData &gstate,
                                    PreparedBatchData &batch);
 
@@ -178,7 +178,7 @@ typedef optional_idx (*copy_desired_batch_size_t)(ClientContext &context, Functi
 typedef void (*copy_to_get_written_statistics_t)(ClientContext &context, FunctionData &bind_data,
                                                  GlobalFunctionData &gstate, CopyFunctionFileStatistics &statistics);
 
-typedef vector<unique_ptr<Expression>> (*copy_to_select_t)(CopyToSelectInput &input);
+typedef std::vector<std::unique_ptr<Expression>> (*copy_to_select_t)(CopyToSelectInput &input);
 
 typedef void (*copy_to_initialize_operator_t)(GlobalFunctionData &gstate, const PhysicalOperator &op);
 
@@ -189,8 +189,8 @@ enum class CopyFunctionReturnType : uint8_t {
 	CHANGED_ROWS_AND_FILE_LIST = 1,
 	WRITTEN_FILE_STATISTICS = 2
 };
-vector<Identifier> GetCopyFunctionReturnNames(CopyFunctionReturnType return_type);
-vector<LogicalType> GetCopyFunctionReturnLogicalTypes(CopyFunctionReturnType return_type);
+std::vector<Identifier> GetCopyFunctionReturnNames(CopyFunctionReturnType return_type);
+std::vector<LogicalType> GetCopyFunctionReturnLogicalTypes(CopyFunctionReturnType return_type);
 
 struct CopyFunctionFileStatistics {
 	idx_t row_count = 0;
@@ -272,12 +272,12 @@ public:
 	copy_from_bind_t copy_from_bind;
 	TableFunction copy_from_function;
 
-	string extension;
+	std::string extension;
 	bool writes_typed_columns = false;
 	bool parallel_sink = false;
 
 	//! Additional function info, passed to the bind
-	shared_ptr<CopyFunctionInfo> function_info;
+	std::shared_ptr<CopyFunctionInfo> function_info;
 };
 
 } // namespace duckdb

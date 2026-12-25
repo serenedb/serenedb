@@ -1,7 +1,7 @@
 #pragma once
 
 #include "iresearch/common/enums/set_scope.hpp"
-#include "iresearch/common/string.hpp"
+#include <string>
 
 #include "iresearch/common/identifier.hpp"
 namespace duckdb {

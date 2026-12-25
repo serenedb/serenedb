@@ -20,7 +20,7 @@ public:
 	static constexpr const PhysicalOperatorType TYPE = PhysicalOperatorType::LIMIT_PERCENT;
 
 public:
-	PhysicalLimitPercent(PhysicalPlan &physical_plan, vector<LogicalType> types, BoundLimitNode limit_val_p,
+	PhysicalLimitPercent(PhysicalPlan &physical_plan, std::vector<LogicalType> types, BoundLimitNode limit_val_p,
 	                     BoundLimitNode offset_val_p, idx_t estimated_cardinality);
 
 	BoundLimitNode limit_val;
@@ -33,7 +33,7 @@ public:
 
 public:
 	// Source interface
-	unique_ptr<GlobalSourceState> GetGlobalSourceState(ClientContext &context) const override;
+	std::unique_ptr<GlobalSourceState> GetGlobalSourceState(ClientContext &context) const override;
 	SourceResultType GetDataInternal(ExecutionContext &context, DataChunk &chunk,
 	                                 OperatorSourceInput &input) const override;
 
@@ -46,14 +46,14 @@ public:
 
 public:
 	// Sink Interface
-	unique_ptr<GlobalSinkState> GetGlobalSinkState(ClientContext &context) const override;
+	std::unique_ptr<GlobalSinkState> GetGlobalSinkState(ClientContext &context) const override;
 	SinkResultType Sink(ExecutionContext &context, DataChunk &chunk, OperatorSinkInput &input) const override;
 
 	bool IsSink() const override {
 		return true;
 	}
 
-	InsertionOrderPreservingMap<string> ParamsToString() const override;
+	InsertionOrderPreservingMap<std::string> ParamsToString() const override;
 };
 
 } // namespace duckdb

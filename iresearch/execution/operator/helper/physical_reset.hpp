@@ -10,6 +10,7 @@
 
 #include "iresearch/catalog/role_graph.hpp"
 #include "iresearch/common/enums/set_scope.hpp"
+#include "iresearch/common/types/string_type.hpp"
 #include "iresearch/execution/physical_operator.hpp"
 #include "iresearch/parser/parsed_data/vacuum_info.hpp"
 #include "iresearch/execution/physical_plan_generator.hpp"
@@ -17,7 +18,6 @@
 namespace duckdb {
 
 struct DBConfig;
-struct ExtensionOption;
 struct ConfigurationOption;
 
 //! PhysicalReset represents a RESET operation (e.g. RESET a = 42)
@@ -45,14 +45,12 @@ public:
 	                          optional_ptr<const RoleAccess> check_as = nullptr);
 
 public:
-	const String name;
+	const string_t name;
 	const SetScope scope;
 
 private:
 	static void ResetOption(ClientContext &context, DBConfig &config, const ConfigurationOption &option,
 	                        const char *name, SetScope effective_scope);
-	static void ResetExtensionVariable(ClientContext &context, DBConfig &config, const Identifier &name,
-	                                   ExtensionOption &extension_option, SetScope effective_scope);
 };
 
 } // namespace duckdb

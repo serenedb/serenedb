@@ -1,0 +1,63 @@
+control substitution on
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS rcda_${__DATABASE__} (TYPE postgres);
+
+
+statement ok
+CALL postgres_execute('rcda_${__DATABASE__}', 'CREATE DATABASE rcddb_${__DATABASE__}', use_transaction := false);
+
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=rcddb_${__DATABASE__} user=${PGUSER}' AS rcd_${__DATABASE__} (TYPE postgres);
+
+
+statement ok
+CALL postgres_execute('rcd_${__DATABASE__}', 'CREATE TABLE t (id integer PRIMARY KEY)');
+
+
+connection reader
+statement ok
+BEGIN;
+
+
+connection reader
+statement ok
+SELECT count(*) FROM sdb_indexes() WHERE database_name = 'rcd_${__DATABASE__}';
+
+
+connection writer
+statement ok
+BEGIN;
+
+
+connection writer
+statement ok
+INSERT INTO rcd_${__DATABASE__}.public.t VALUES (1);
+
+
+connection default
+statement ok
+CALL postgres_execute('rcda_${__DATABASE__}', 'DROP DATABASE rcddb_${__DATABASE__} WITH (FORCE)', use_transaction := false);
+
+
+connection reader
+statement ok
+COMMIT;
+
+
+connection writer
+statement error
+COMMIT;
+----
+db error: ERROR: Failed to execute query "COMMIT"<slt:ignore>
+
+
+connection default
+statement ok
+DETACH rcd_${__DATABASE__};
+
+
+connection default
+statement ok
+DETACH rcda_${__DATABASE__};

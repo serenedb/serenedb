@@ -1,6 +1,5 @@
 #include "iresearch/common/serializer/deserializer.hpp"
 #include "iresearch/common/serializer/serializer.hpp"
-#include "iresearch/common/smaller_binary.hpp"
 #include "iresearch/function/scalar/comparison_functions.hpp"
 #include "iresearch/function/scalar_function.hpp"
 #include "iresearch/parser/expression/between_expression.hpp"
@@ -18,8 +17,8 @@ struct BetweenFunctionData : public FunctionData {
 	bool upper_inclusive;
 
 public:
-	unique_ptr<FunctionData> Copy() const override {
-		return make_uniq<BetweenFunctionData>(lower_inclusive, upper_inclusive);
+	std::unique_ptr<FunctionData> Copy() const override {
+		return std::make_unique<BetweenFunctionData>(lower_inclusive, upper_inclusive);
 	};
 
 	bool Equals(const FunctionData &other_p) const override {
@@ -28,10 +27,8 @@ public:
 	}
 };
 
-#if !DUCKDB_SMALLER_BINARY(between_select)
 static bool TryBetweenExecute(const Vector &input, const Vector &lower, const Vector &upper, Vector &result,
                               bool lower_inclusive, bool upper_inclusive);
-#endif
 
 void BetweenFunction(DataChunk &args, ExpressionState &state, Vector &result) {
 	auto &between_expr = state.expr.Cast<BoundFunctionExpression>();
@@ -41,11 +38,9 @@ void BetweenFunction(DataChunk &args, ExpressionState &state, Vector &result) {
 	const auto &input = args.data[0];
 	const auto &lower = args.data[1];
 	const auto &upper = args.data[2];
-#if !DUCKDB_SMALLER_BINARY(between_select)
 	if (TryBetweenExecute(input, lower, upper, result, lower_inclusive, upper_inclusive)) {
 		return;
 	}
-#endif
 
 	Vector intermediate1(LogicalType::BOOLEAN);
 	Vector intermediate2(LogicalType::BOOLEAN);
@@ -66,7 +61,6 @@ void BetweenFunction(DataChunk &args, ExpressionState &state, Vector &result) {
 	VectorOperations::And(intermediate1, intermediate2, result);
 }
 
-#if !DUCKDB_SMALLER_BINARY(between_select)
 struct BothInclusiveBetweenOperator {
 	template <class T>
 	static inline bool Operation(T input, T lower, T upper) {
@@ -245,28 +239,27 @@ idx_t BetweenSelect(DataChunk &args, ExpressionState &state, optional_ptr<const 
 		return BetweenLoopTypeSwitch<ExclusiveBetweenOperator>(input, lower, upper, sel, count, true_sel, false_sel);
 	}
 }
-#endif
 
-unique_ptr<Expression> BoundBetweenExpression::Create(unique_ptr<Expression> input, unique_ptr<Expression> lower,
-                                                      unique_ptr<Expression> upper, bool lower_inclusive,
+std::unique_ptr<Expression> BoundBetweenExpression::Create(std::unique_ptr<Expression> input, std::unique_ptr<Expression> lower,
+                                                      std::unique_ptr<Expression> upper, bool lower_inclusive,
                                                       bool upper_inclusive) {
-	vector<unique_ptr<Expression>> children;
+	std::vector<std::unique_ptr<Expression>> children;
 	children.push_back(std::move(input));
 	children.push_back(std::move(lower));
 	children.push_back(std::move(upper));
 
-	auto function_data = make_uniq<BetweenFunctionData>(lower_inclusive, upper_inclusive);
+	auto function_data = std::make_unique<BetweenFunctionData>(lower_inclusive, upper_inclusive);
 
-	auto result = make_uniq<BoundFunctionExpression>(BoundScalarFunction(BetweenFun::GetFunction()),
+	auto result = std::make_unique<BoundFunctionExpression>(BoundScalarFunction(BetweenFun::GetFunction()),
 	                                                 std::move(children), std::move(function_data), false);
 	return std::move(result);
 }
 
-unique_ptr<FunctionData> BindBetweenFun(BindScalarFunctionInput &input) {
+std::unique_ptr<FunctionData> BindBetweenFun(BindScalarFunctionInput &input) {
 	throw InvalidInputException("Between function cannot be called directly");
 }
 
-string BetweenToString(FunctionToStringInput &input) {
+std::string BetweenToString(FunctionToStringInput &input) {
 	return BetweenExpression::ToString(*input.children[0], *input.children[1], *input.children[2]);
 }
 
@@ -281,10 +274,10 @@ void BetweenFunctionSerialize(Serializer &serializer, const optional_ptr<Functio
 	serializer.WriteProperty(101, "upper_inclusive", bind_data.upper_inclusive);
 }
 
-unique_ptr<FunctionData> BetweenFunctionDeserialize(Deserializer &deserializer, BoundScalarFunction &function) {
+std::unique_ptr<FunctionData> BetweenFunctionDeserialize(Deserializer &deserializer, BoundScalarFunction &function) {
 	auto lower_inclusive = deserializer.ReadProperty<bool>(100, "lower_inclusive");
 	auto upper_inclusive = deserializer.ReadProperty<bool>(101, "upper_inclusive");
-	return make_uniq<BetweenFunctionData>(lower_inclusive, upper_inclusive);
+	return std::make_unique<BetweenFunctionData>(lower_inclusive, upper_inclusive);
 }
 
 ScalarFunction BetweenFun::GetFunction() {
@@ -298,9 +291,7 @@ ScalarFunction BetweenFun::GetFunction() {
 	between_fun.SetGetExpressionTypeCallback(BetweenGetExpressionType);
 	between_fun.SetSerializeCallback(BetweenFunctionSerialize);
 	between_fun.SetDeserializeCallback(BetweenFunctionDeserialize);
-#if !DUCKDB_SMALLER_BINARY(between_select)
 	between_fun.SetSelectCallback(BetweenSelect);
-#endif
 	return between_fun;
 }
 
@@ -333,15 +324,15 @@ const Expression &BoundBetweenExpression::UpperBound(const BoundFunctionExpressi
 	return *between_expr.GetChildren()[2];
 }
 
-unique_ptr<Expression> &BoundBetweenExpression::InputMutable(BoundFunctionExpression &between_expr) {
+std::unique_ptr<Expression> &BoundBetweenExpression::InputMutable(BoundFunctionExpression &between_expr) {
 	return between_expr.GetChildrenMutable()[0];
 }
 
-unique_ptr<Expression> &BoundBetweenExpression::LowerBoundMutable(BoundFunctionExpression &between_expr) {
+std::unique_ptr<Expression> &BoundBetweenExpression::LowerBoundMutable(BoundFunctionExpression &between_expr) {
 	return between_expr.GetChildrenMutable()[1];
 }
 
-unique_ptr<Expression> &BoundBetweenExpression::UpperBoundMutable(BoundFunctionExpression &between_expr) {
+std::unique_ptr<Expression> &BoundBetweenExpression::UpperBoundMutable(BoundFunctionExpression &between_expr) {
 	return between_expr.GetChildrenMutable()[2];
 }
 

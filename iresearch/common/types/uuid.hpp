@@ -28,6 +28,7 @@ public:
 	}
 	//! Convert a hugeint object to a uuid style string
 	static void ToString(hugeint_t input, char *buf);
+	static void BytesToString(const uint8_t *bytes, char *buf);
 
 	//! Convert a uhugeint_t object to a uuid value
 	static hugeint_t FromUHugeint(uhugeint_t input);
@@ -45,10 +46,10 @@ public:
 	static void ToBlob(hugeint_t input, data_ptr_t output);
 
 	//! Convert a hugeint object to a uuid style string
-	static string ToString(hugeint_t input) {
+	static std::string ToString(hugeint_t input) {
 		char buff[STRING_SIZE];
 		ToString(input, buff);
-		return string(buff, STRING_SIZE);
+		return std::string(buff, STRING_SIZE);
 	}
 
 	static hugeint_t FromString(std::string_view str) {

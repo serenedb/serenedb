@@ -18,18 +18,18 @@ public:
 	    : scheduler(scheduler_p), token(scheduler_p.CreateProducer()), task_count(0), tasks_completed(0) {
 	}
 
-	virtual void AddTask(shared_ptr<Task> task) {
+	void AddTask(std::shared_ptr<Task> task) {
 		++task_count;
 		scheduler.ScheduleTask(*token, std::move(task));
 	}
 
-	virtual void FinishTask() const {
+	void FinishTask() const {
 		++tasks_completed;
 	}
 
 	virtual void Finish() {
 		while (tasks_completed < task_count) {
-			shared_ptr<Task> task;
+			std::shared_ptr<Task> task;
 			if (scheduler.GetTaskFromProducer(*token, task)) {
 				task->Execute();
 				task.reset();
@@ -39,9 +39,9 @@ public:
 
 private:
 	TaskScheduler &scheduler;
-	unique_ptr<ProducerToken> token;
+	std::unique_ptr<ProducerToken> token;
 	size_t task_count;
-	mutable atomic<size_t> tasks_completed;
+	mutable std::atomic<size_t> tasks_completed;
 };
 
 } // namespace duckdb

@@ -46,7 +46,7 @@
 namespace sdb::pg {
 namespace {
 
-duckdb::shared_ptr<duckdb::ViewColumnInfo> BoundColumns(
+std::shared_ptr<duckdb::ViewColumnInfo> BoundColumns(
   duckdb::ClientContext& context, duckdb::ViewCatalogEntry& view) {
   if (auto columns = view.GetColumnInfo()) {
     return columns;
@@ -60,13 +60,13 @@ duckdb::shared_ptr<duckdb::ViewColumnInfo> BoundColumns(
 
 }  // namespace
 
-duckdb::shared_ptr<duckdb::ViewColumnInfo> ViewColumns(
+std::shared_ptr<duckdb::ViewColumnInfo> ViewColumns(
   duckdb::ClientContext& context, duckdb::ViewCatalogEntry& view) {
   auto columns = BoundColumns(context, view);
   if (!columns || view.aliases.empty()) {
     return columns;
   }
-  auto aliased = duckdb::make_shared_ptr<duckdb::ViewColumnInfo>(*columns);
+  auto aliased = std::make_shared<duckdb::ViewColumnInfo>(*columns);
   for (size_t i = 0; i < aliased->names.size() && i < view.aliases.size();
        ++i) {
     aliased->names[i] = view.aliases[i];
@@ -130,6 +130,35 @@ std::vector<T> MapIndexExpressions(const duckdb::IndexCatalogEntry& index,
 
 }  // namespace
 
+const std::vector<std::unique_ptr<duckdb::Constraint>>* ConstraintsOf(
+  const duckdb::CatalogEntry& owner) {
+  if (owner.type == duckdb::CatalogType::TABLE_ENTRY) {
+    return &owner.Cast<duckdb::TableCatalogEntry>().GetConstraints();
+  }
+  if (owner.type == duckdb::CatalogType::TYPE_ENTRY) {
+    const auto& type = owner.Cast<duckdb::TypeCatalogEntry>();
+    return type.domain_info ? &type.domain_info->constraints : nullptr;
+  }
+  return nullptr;
+}
+
+std::optional<OwnedConstraint> FindConstraint(const Session& session,
+                                              uint64_t oid) {
+  auto owner = ShownOwner(session, oid);
+  const auto* constraints = owner ? ConstraintsOf(*owner) : nullptr;
+  if (!constraints) {
+    return std::nullopt;
+  }
+  const auto found = absl::c_find_if(
+    *constraints, [&](const std::unique_ptr<duckdb::Constraint>& constraint) {
+      return constraint->oid == oid && IsPgConstraint(constraint);
+    });
+  if (found == constraints->end()) {
+    return std::nullopt;
+  }
+  return OwnedConstraint{*owner, **found};
+}
+
 std::vector<const duckdb::ParsedExpression*> IndexExpressions(
   const duckdb::IndexCatalogEntry& index) {
   return MapIndexExpressions<const duckdb::ParsedExpression*>(
@@ -192,8 +221,8 @@ std::string IndexExpressionName(const duckdb::ParsedExpression& expression) {
 duckdb::LogicalType IndexExpressionType(
   duckdb::ClientContext& context, duckdb::CatalogEntry& relation,
   const duckdb::ParsedExpression& expression) {
-  duckdb::vector<duckdb::Identifier> names;
-  duckdb::vector<duckdb::LogicalType> types;
+  std::vector<duckdb::Identifier> names;
+  std::vector<duckdb::LogicalType> types;
   if (relation.type == duckdb::CatalogType::VIEW_ENTRY) {
     const auto columns =
       BoundColumns(context, relation.Cast<duckdb::ViewCatalogEntry>());
@@ -203,8 +232,11 @@ duckdb::LogicalType IndexExpressionType(
     names = columns->names;
     types = columns->types;
   } else {
-    for (const auto& column :
-         relation.Cast<duckdb::TableCatalogEntry>().GetColumns().Logical()) {
+    const auto& columns =
+      relation.Cast<duckdb::TableCatalogEntry>().GetColumns();
+    names.reserve(columns.LogicalColumnCount());
+    types.reserve(columns.LogicalColumnCount());
+    for (const auto& column : columns.Logical()) {
       names.push_back(column.Name());
       types.push_back(column.Type());
     }
@@ -246,6 +278,39 @@ std::string ExpressionText(const duckdb::CatalogEntry& relation,
     auto& names = ref.ColumnNamesMutable();
     names.erase(names.begin(), names.begin() + column);
   });
+  return copy->ToString();
+}
+
+namespace {
+
+class DomainValue final : public duckdb::ColumnRefExpression {
+ public:
+  using ColumnRefExpression::ColumnRefExpression;
+
+  std::string ToString() const final { return "VALUE"; }
+};
+
+void PrintValueAsKeyword(
+  std::unique_ptr<duckdb::ParsedExpression>& expression) {
+  if (expression->GetExpressionClass() == duckdb::ExpressionClass::COLUMN_REF) {
+    const auto& names =
+      expression->Cast<duckdb::ColumnRefExpression>().ColumnNames();
+    if (names.size() == 1 && names[0] == "value") {
+      expression = std::make_unique<DomainValue>(names[0]);
+    }
+    return;
+  }
+  duckdb::ParsedExpressionIterator::EnumerateChildren(
+    *expression, [](std::unique_ptr<duckdb::ParsedExpression>& child) {
+      PrintValueAsKeyword(child);
+    });
+}
+
+}  // namespace
+
+std::string DomainCheckText(const duckdb::ParsedExpression& expression) {
+  auto copy = expression.Copy();
+  PrintValueAsKeyword(copy);
   return copy->ToString();
 }
 
@@ -298,6 +363,7 @@ std::vector<std::string> RelationAttributeNames(const Session& session,
     const auto& type =
       relation.entry->Cast<duckdb::TypeCatalogEntry>().user_type;
     const bool tuple = type.id() == duckdb::LogicalTypeId::TUPLE;
+    names.reserve(duckdb::StructType::GetChildCount(type));
     for (duckdb::idx_t i = 0; i < duckdb::StructType::GetChildCount(type);
          ++i) {
       names.emplace_back(

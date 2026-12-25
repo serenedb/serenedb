@@ -4,9 +4,9 @@
 #include "iresearch/common/column_data_collection_render_interface.hpp"
 #include "iresearch/common/printer.hpp"
 #include "iresearch/common/string_util.hpp"
-#include "iresearch/common/to_string.hpp"
+#include <string>
 #include "iresearch/common/types/column/column_data_collection.hpp"
-#include "iresearch/common/vector.hpp"
+#include <vector>
 #include "iresearch/execution/executor.hpp"
 #include "iresearch/main/buffered_data/buffered_data.hpp"
 #include "iresearch/main/client_context.hpp"
@@ -14,10 +14,12 @@
 #include "iresearch/main/prepared_statement_data.hpp"
 #include "iresearch/main/retained_result_collection.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 BaseQueryResult::BaseQueryResult(StatementType statement_type, StatementProperties properties_p,
-                                 vector<LogicalType> types_p, vector<Identifier> names_p)
+                                 std::vector<LogicalType> types_p, std::vector<Identifier> names_p)
     : statement_type(statement_type), properties(std::move(properties_p)), types(std::move(types_p)),
       names(std::move(names_p)), success(true) {
 	D_ASSERT(types.size() == names.size());
@@ -31,12 +33,12 @@ BaseQueryResult::BaseQueryResult(ErrorData error) : success(false), error(std::m
 BaseQueryResult::~BaseQueryResult() {
 }
 
-void BaseQueryResult::ThrowError(const string &prepended_message) const {
+void BaseQueryResult::ThrowError(const std::string &prepended_message) const {
 	D_ASSERT(HasError());
 	error.Throw(prepended_message);
 }
 
-void BaseQueryResult::ThrowIfError(const string &prepended_message) const {
+void BaseQueryResult::ThrowIfError(const std::string &prepended_message) const {
 	if (HasError()) {
 		error.Throw(prepended_message);
 	}
@@ -77,20 +79,20 @@ const StatementProperties &BaseQueryResult::GetStatementProperties() const {
 	return properties;
 }
 
-const vector<LogicalType> &BaseQueryResult::GetTypes() const {
+const std::vector<LogicalType> &BaseQueryResult::GetTypes() const {
 	return types;
 }
 
-const vector<Identifier> &BaseQueryResult::GetNames() const {
+const std::vector<Identifier> &BaseQueryResult::GetNames() const {
 	return names;
 }
 
 //===--------------------------------------------------------------------===//
 // Construction
 //===--------------------------------------------------------------------===//
-QueryResult::QueryResult(shared_ptr<ClientContext> context_p, PreparedStatementData &statement,
-                         vector<LogicalType> types_p, ClientProperties client_properties_p,
-                         shared_ptr<BufferedData> buffer_p)
+QueryResult::QueryResult(std::shared_ptr<ClientContext> context_p, PreparedStatementData &statement,
+                         std::vector<LogicalType> types_p, ClientProperties client_properties_p,
+                         std::shared_ptr<BufferedData> buffer_p)
     : BaseQueryResult(statement.statement_type, statement.properties, std::move(types_p), statement.names),
       client_properties(std::move(client_properties_p)), context(std::move(context_p)), buffer(std::move(buffer_p)) {
 	if (buffer) {
@@ -102,17 +104,17 @@ QueryResult::QueryResult(shared_ptr<ClientContext> context_p, PreparedStatementD
 	}
 }
 
-QueryResult::QueryResult(StatementType statement_type, StatementProperties properties, vector<Identifier> names_p,
-                         unique_ptr<ColumnDataCollection> collection_p, ClientProperties client_properties_p)
+QueryResult::QueryResult(StatementType statement_type, StatementProperties properties, std::vector<Identifier> names_p,
+                         std::unique_ptr<ColumnDataCollection> collection_p, ClientProperties client_properties_p)
     : BaseQueryResult(statement_type, std::move(properties), collection_p->Types(), std::move(names_p)),
       client_properties(std::move(client_properties_p)), format(ChunkFormat::InMemory()),
-      collection(make_uniq<ChunkRetainedCollection>(std::move(collection_p))) {
+      collection(std::make_unique<ChunkRetainedCollection>(std::move(collection_p))) {
 	InitializeChunkFormatState();
 }
 
-QueryResult::QueryResult(StatementType statement_type, StatementProperties properties, vector<LogicalType> types_p,
-                         vector<Identifier> names_p, unique_ptr<RetainedResultCollection> collection_p,
-                         shared_ptr<ResultFormat> format_p, shared_ptr<ResultFormatGlobalState> format_state_p,
+QueryResult::QueryResult(StatementType statement_type, StatementProperties properties, std::vector<LogicalType> types_p,
+                         std::vector<Identifier> names_p, std::unique_ptr<RetainedResultCollection> collection_p,
+                         std::shared_ptr<ResultFormat> format_p, std::shared_ptr<ResultFormatGlobalState> format_state_p,
                          ClientProperties client_properties_p)
     : BaseQueryResult(statement_type, std::move(properties), std::move(types_p), std::move(names_p)),
       client_properties(std::move(client_properties_p)), format(std::move(format_p)),
@@ -122,7 +124,7 @@ QueryResult::QueryResult(StatementType statement_type, StatementProperties prope
 
 QueryResult::QueryResult(ErrorData error)
     : BaseQueryResult(std::move(error)),
-      client_properties("UTC", ArrowOffsetSize::REGULAR, false, false, false, ArrowFormatVersion::V1_0, nullptr),
+      client_properties("UTC", ArrowOffsetSize::REGULAR, false, false, ArrowFormatVersion::V1_0, nullptr),
       format(ChunkFormat::InMemory()) {
 	InitializeChunkFormatState();
 }
@@ -131,18 +133,18 @@ QueryResult::~QueryResult() {
 	Close();
 }
 
-void QueryResult::DeduplicateColumns(vector<string> &names, const string &separator) {
+void QueryResult::DeduplicateColumns(std::vector<std::string> &names, const std::string &separator) {
 	DeduplicateNames(
-	    names.size(), [&](idx_t i) -> const string & { return names[i]; },
-	    [&](idx_t i, string &&name) { names[i] = std::move(name); }, [](idx_t) { return true; }, separator);
+	    names.size(), [&](idx_t i) -> const std::string & { return names[i]; },
+	    [&](idx_t i, std::string &&name) { names[i] = std::move(name); }, [](idx_t) { return true; }, separator);
 }
 
-void QueryResult::DeduplicateColumns(vector<Identifier> &names,
+void QueryResult::DeduplicateColumns(std::vector<Identifier> &names,
                                      const std::function<bool(const Identifier &)> &can_rename,
-                                     const string &separator) {
+                                     const std::string &separator) {
 	DeduplicateNames(
-	    names.size(), [&](idx_t i) -> const string & { return names[i].GetIdentifierName(); },
-	    [&](idx_t i, string &&name) { names[i] = Identifier(std::move(name)); },
+	    names.size(), [&](idx_t i) -> const std::string & { return names[i].GetIdentifierName(); },
+	    [&](idx_t i, std::string &&name) { names[i] = Identifier(std::move(name)); },
 	    [&](idx_t i) { return !can_rename || can_rename(names[i]); }, separator);
 }
 
@@ -155,13 +157,12 @@ const Identifier &QueryResult::ColumnName(idx_t index) const {
 //===--------------------------------------------------------------------===//
 // Execution
 //===--------------------------------------------------------------------===//
-unique_ptr<ClientContextLock> QueryResult::LockContext() {
+std::unique_ptr<ClientContextLock> QueryResult::LockContext() {
 	if (!context) {
-		string error_str = "Attempting to execute an unsuccessful or closed query result";
-		if (HasError()) {
-			error_str += StringUtil::Format("\nError: %s", GetError());
-		}
-		throw InvalidInputException(error_str);
+		const bool has_error = HasError();
+		throw InvalidInputException(absl::StrCat("Attempting to execute an unsuccessful or closed query result",
+		                                         has_error ? "\nError: " : "",
+		                                         has_error ? GetError() : std::string_view {}));
 	}
 	return context->LockContext();
 }
@@ -175,11 +176,10 @@ bool QueryResult::IsOpenInternal(ClientContextLock &lock) {
 
 void QueryResult::CheckExecutableInternal(ClientContextLock &lock) {
 	if (!IsOpenInternal(lock)) {
-		string error_str = "Attempting to execute an unsuccessful or closed query result";
-		if (HasError()) {
-			error_str += StringUtil::Format("\nError: %s", GetError());
-		}
-		throw InvalidInputException(error_str);
+		const bool has_error = HasError();
+		throw InvalidInputException(absl::StrCat("Attempting to execute an unsuccessful or closed query result",
+		                                         has_error ? "\nError: " : "",
+		                                         has_error ? GetError() : std::string_view {}));
 	}
 }
 
@@ -198,6 +198,18 @@ QueryResultState QueryResult::ExecuteTask(std::function<void()> on_reschedule_ar
 	return context->ExecuteTaskInternal(*lock, *this, std::move(on_reschedule_arg));
 }
 
+void QueryResult::OnFinished(std::function<void()> on_finished) {
+	if (context) {
+		auto lock = LockContext();
+		if (IsOpenInternal(*lock)) {
+			on_finished = context->GetExecutor().SetOnFinished(std::move(on_finished));
+		}
+	}
+	if (on_finished) {
+		on_finished();
+	}
+}
+
 void QueryResult::Close() {
 	if (buffer) {
 		buffer->Close();
@@ -213,7 +225,7 @@ void QueryResult::Close() {
 	context.reset();
 }
 
-unique_ptr<QueryResult> QueryResult::TakeCollectorResult() {
+std::unique_ptr<QueryResult> QueryResult::TakeCollectorResult() {
 	if (buffer || HasError() || !context) {
 		return nullptr;
 	}
@@ -346,7 +358,7 @@ void QueryResult::HandleFetchFailure(ClientContextLock &lock, ErrorData error) {
 	context->CleanupInternal(lock, this, invalidate_query);
 }
 
-unique_ptr<DataChunk> QueryResult::FetchRaw() {
+std::unique_ptr<DataChunk> QueryResult::FetchRaw() {
 	Complete();
 	if (HasError()) {
 		throw InvalidInputException("Attempting to fetch from an unsuccessful query result\nError: %s", GetError());

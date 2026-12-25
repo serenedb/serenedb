@@ -3,7 +3,6 @@
 #include "iresearch/catalog/catalog.hpp"
 #include "iresearch/catalog/catalog_entry/aggregate_function_catalog_entry.hpp"
 #include "iresearch/common/owning_string_map.hpp"
-#include "iresearch/common/smaller_binary.hpp"
 #include "iresearch/common/string_map_set.hpp"
 #include "iresearch/common/types/sql_value_map.hpp"
 #include "iresearch/common/types/vector.hpp"
@@ -20,11 +19,11 @@
 namespace duckdb {
 
 namespace {
-static unique_ptr<BoundAggregateExpression> BindAggregate(ClientContext &context, const char *name,
-                                                          vector<unique_ptr<Expression>> children,
-                                                          unique_ptr<Expression> filter = nullptr) {
+static std::unique_ptr<BoundAggregateExpression> BindAggregate(ClientContext &context, const char *name,
+                                                          std::vector<std::unique_ptr<Expression>> children,
+                                                          std::unique_ptr<Expression> filter = nullptr) {
 	auto &entry = Catalog::GetBuiltinEntry<AggregateFunctionCatalogEntry>(context, Identifier(name));
-	vector<LogicalType> child_types;
+	std::vector<LogicalType> child_types;
 	for (auto &child : children) {
 		child_types.push_back(child->GetReturnType());
 	}
@@ -33,8 +32,8 @@ static unique_ptr<BoundAggregateExpression> BindAggregate(ClientContext &context
 	return function_binder.BindAggregateFunction(function, std::move(children), std::move(filter));
 }
 
-static unique_ptr<Expression> BindScalar(ClientContext &context, const char *name,
-                                         vector<unique_ptr<Expression>> children) {
+static std::unique_ptr<Expression> BindScalar(ClientContext &context, const char *name,
+                                         std::vector<std::unique_ptr<Expression>> children) {
 	FunctionBinder function_binder(context);
 	return function_binder.BindScalarFunction(Identifier::DefaultSchema(), name, std::move(children));
 }
@@ -200,7 +199,6 @@ AggregateFunction GetStringMapType(const LogicalType &type) {
 template <bool IS_ORDERED = true>
 AggregateFunction GetHistogramFunction(const LogicalType &type) {
 	switch (type.InternalType()) {
-#if !DUCKDB_SMALLER_BINARY(histogram_types)
 	case PhysicalType::BOOL:
 		return GetMapType<HistogramFunctor, bool, IS_ORDERED>(type);
 	case PhysicalType::UINT8:
@@ -225,7 +223,6 @@ AggregateFunction GetHistogramFunction(const LogicalType &type) {
 		return GetMapType<HistogramFunctor, double, IS_ORDERED>(type);
 	case PhysicalType::VARCHAR:
 		return GetStringMapType<HistogramStringFunctor, IS_ORDERED>(type);
-#endif
 	default:
 		return GetStringMapType<HistogramGenericFunctor, IS_ORDERED>(type);
 	}
@@ -234,36 +231,36 @@ AggregateFunction GetHistogramFunction(const LogicalType &type) {
 static FrequencyAggregateFinalizeResult FinalizeHistogramRewrite(FrequencyAggregateFinalizeInput &input) {
 	auto &context = input.rewrite_input.context;
 	auto frequency = BoundCastExpression::AddCastToType(context, std::move(input.frequency), LogicalType::UBIGINT);
-	vector<unique_ptr<Expression>> entry_children;
+	std::vector<std::unique_ptr<Expression>> entry_children;
 	entry_children.push_back(std::move(input.value));
 	entry_children.push_back(std::move(frequency));
 	auto entry = BindScalar(context, "row", std::move(entry_children));
 
-	vector<unique_ptr<Expression>> list_children;
+	std::vector<std::unique_ptr<Expression>> list_children;
 	list_children.push_back(std::move(entry));
 	auto list = BindAggregate(context, "list", std::move(list_children), std::move(input.filter));
 	auto list_type = list->GetReturnType();
 
 	FrequencyAggregateFinalizeResult result;
 	result.aggregates.push_back(std::move(list));
-	auto list_ref = make_uniq<BoundColumnRefExpression>(
+	auto list_ref = std::make_unique<BoundColumnRefExpression>(
 	    list_type, ColumnBinding(input.aggregate_index, ProjectionIndex(result.aggregates.size() - 1)));
-	vector<unique_ptr<Expression>> sort_children;
+	std::vector<std::unique_ptr<Expression>> sort_children;
 	sort_children.push_back(std::move(list_ref));
 	auto sorted_entries = BindScalar(context, "list_sort", std::move(sort_children));
-	vector<unique_ptr<Expression>> map_children;
+	std::vector<std::unique_ptr<Expression>> map_children;
 	map_children.push_back(std::move(sorted_entries));
 	result.result = BindScalar(context, "map_from_entries", std::move(map_children));
 	D_ASSERT(result.result->GetReturnType() == input.rewrite_input.aggregate.GetReturnType());
 	return result;
 }
 
-static unique_ptr<AggregateRewritePlan> RewriteHistogram(AggregateRewriteInput &input) {
+static std::unique_ptr<AggregateRewritePlan> RewriteHistogram(AggregateRewriteInput &input) {
 	return FrequencyAggregateRewrite::Create(input, true, false, FinalizeHistogramRewrite);
 }
 
 template <bool IS_ORDERED = true>
-unique_ptr<FunctionData> HistogramBindFunction(BindAggregateFunctionInput &input) {
+std::unique_ptr<FunctionData> HistogramBindFunction(BindAggregateFunctionInput &input) {
 	auto &function = input.GetBoundFunction();
 	auto &arguments = input.GetArguments();
 	D_ASSERT(arguments.size() == 1);
@@ -273,7 +270,7 @@ unique_ptr<FunctionData> HistogramBindFunction(BindAggregateFunctionInput &input
 	}
 	function.ReplaceImplementation(GetHistogramFunction<IS_ORDERED>(arguments[0]->GetReturnType()));
 	function.SetRewriteCallback(RewriteHistogram, AggregateRewritePolicy::MANDATORY);
-	return make_uniq<VariableReturnBindData>(function.GetReturnType());
+	return std::make_unique<VariableReturnBindData>(function.GetReturnType());
 }
 
 } // namespace

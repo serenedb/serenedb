@@ -40,12 +40,12 @@ Identifier StandardEntry::ParentSchemaName(CatalogTransaction transaction) const
 	return schema_info->Name(transaction.view);
 }
 
-vector<Identifier> StandardEntry::ParentSchemaPath(CatalogTransaction transaction) const {
+std::vector<Identifier> StandardEntry::ParentSchemaPath(CatalogTransaction transaction) const {
 	return schema_info->Path(transaction.view);
 }
 
 QualifiedName StandardEntry::GetQualifiedName(const Identifier &entry_name) const {
-	return QualifiedName::FromCatalogSchema(catalog.GetName(), schema_info->Path(), entry_name);
+	return Qualify(schema_info->Path(), entry_name);
 }
 
 } // namespace duckdb

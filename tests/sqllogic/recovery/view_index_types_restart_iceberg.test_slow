@@ -102,8 +102,13 @@ count
 0
 
 connection after_crash
+statement ok
+REINDEX INDEX vtyr_idx;
+
+
+connection after_crash
 query
-SELECT * FROM sdb_reindex('vtyr_idx');
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'vtyr_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 up_to_date	0	0	0	0
@@ -113,8 +118,13 @@ statement count 1
 INSERT INTO vtyr.${__DATABASE__}.t VALUES (5, TIMESTAMP '2026-05-06 07:08:09', 2.5, true, 'e', 'ещё одна строка');
 
 connection after_crash
+statement ok
+REINDEX INDEX vtyr_idx;
+
+
+connection after_crash
 query
-SELECT * FROM sdb_reindex('vtyr_idx');
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'vtyr_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 delta	1	0	0	0

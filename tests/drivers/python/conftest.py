@@ -37,11 +37,12 @@ for name in SHELL_AGENT_MARKERS:
     os.environ.pop(name, None)
 
 
-def _own_server(tmp_dir: Path):
+def _own_server(tmp_dir: Path, extra_args=()):
     if not (Path(SERENED_BIN).is_file() and os.access(SERENED_BIN, os.X_OK)):
         pytest.skip(f"serened binary not found or not executable: {SERENED_BIN}")
     server = Serened(SERENED_BIN, datadir_root=str(tmp_dir),
-                     log_path=str(tmp_dir / "serened.log"))
+                     log_path=str(tmp_dir / "serened.log"),
+                     extra_args=extra_args)
     try:
         server.start()
         with pytest.MonkeyPatch.context() as env:
@@ -55,6 +56,11 @@ def _own_server(tmp_dir: Path):
 @pytest.fixture()
 def own_server(tmp_path):
     yield from _own_server(tmp_path)
+
+
+@pytest.fixture()
+def own_server_two_io_threads(tmp_path):
+    yield from _own_server(tmp_path, ["--io_threads=2"])
 
 
 @pytest.fixture(scope="module")

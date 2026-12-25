@@ -11,6 +11,8 @@
 #include "iresearch/icu/datetime/calendar.hpp"
 #include "iresearch/common/string_util.hpp"
 
+#include <absl/strings/match.h>
+
 namespace duckdb {
 
 using datetime::Calendar;
@@ -48,12 +50,12 @@ using datetime::CAL_SUNDAY;
 //! The first month of the year, which is 0-based like all months
 static constexpr int32_t CAL_JANUARY = 0;
 
-using CalendarPtr = duckdb::unique_ptr<Calendar>;
+using CalendarPtr = std::unique_ptr<Calendar>;
 
 struct TZCalendar {
-	TZCalendar(Calendar &calendar_p, const string &cal_setting)
+	TZCalendar(Calendar &calendar_p, const std::string &cal_setting)
 	    : calendar(calendar_p.Copy()),
-	      is_gregorian(cal_setting.empty() || StringUtil::CIEquals(cal_setting, "gregorian")),
+	      is_gregorian(cal_setting.empty() || absl::EqualsIgnoreCase(cal_setting, "gregorian")),
 	      supports_intervals(calendar->GetMaximum(CAL_MONTH) < 12) { // 0-based
 	}
 

@@ -10,6 +10,7 @@
 
 #include "iresearch/parser/parsed_data/create_info.hpp"
 #include "iresearch/parser/constraint.hpp"
+#include "iresearch/parser/result_modifier.hpp"
 #include "iresearch/parser/statement/select_statement.hpp"
 #include "iresearch/parser/column_list.hpp"
 
@@ -33,26 +34,26 @@ struct CreateTableInfo : public CreateInfo {
 	//! List of columns of the table
 	ColumnList columns;
 	//! List of constraints on the table
-	vector<unique_ptr<Constraint>> constraints;
+	std::vector<std::unique_ptr<Constraint>> constraints;
 	//! CREATE TABLE as QUERY
-	unique_ptr<SelectStatement> query;
+	std::unique_ptr<SelectStatement> query;
 	//! Table Partition definitions
-	vector<unique_ptr<ParsedExpression>> partition_keys;
+	std::vector<std::unique_ptr<ParsedExpression>> partition_keys;
 	//! Table Sort definitions
-	vector<unique_ptr<ParsedExpression>> sort_keys;
+	std::vector<OrderByNode> sort_keys;
 	//! Extra Table options if any
-	case_insensitive_map_t<unique_ptr<ParsedExpression>> options;
-	vector<Identifier> serial_columns;
+	case_insensitive_map_t<std::unique_ptr<ParsedExpression>> options;
+	std::vector<Identifier> serial_columns;
 	idx_t row_type_oid = 0;
 
 public:
-	DUCKDB_API unique_ptr<CreateInfo> Copy() const override;
+	DUCKDB_API std::unique_ptr<CreateInfo> Copy() const override;
 
 	DUCKDB_API void Serialize(Serializer &serializer) const override;
-	DUCKDB_API static unique_ptr<CreateInfo> Deserialize(Deserializer &deserializer);
+	DUCKDB_API static std::unique_ptr<CreateInfo> Deserialize(Deserializer &deserializer);
 
-	string ExtraOptionsToString() const;
-	string ToString() const override;
+	std::string ExtraOptionsToString() const;
+	std::string ToString() const override;
 };
 
 } // namespace duckdb

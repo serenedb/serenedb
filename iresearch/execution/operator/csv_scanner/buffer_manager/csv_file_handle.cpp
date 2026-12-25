@@ -6,9 +6,11 @@
 #include "iresearch/execution/operator/csv_scanner/csv_reader_options.hpp"
 #include "iresearch/formats/copy_options.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
-CSVFileHandle::CSVFileHandle(ClientContext &context_p, unique_ptr<FileHandle> file_handle_p, const OpenFileInfo &file_p,
+CSVFileHandle::CSVFileHandle(ClientContext &context_p, std::unique_ptr<FileHandle> file_handle_p, const OpenFileInfo &file_p,
                              const CSVReaderOptions &options)
     : compression_type(options.compression), context(context_p), file_handle(std::move(file_handle_p)),
       encoder(context_p, options.encoding, options.buffer_size_option.GetValue()), file(file_p),
@@ -20,7 +22,7 @@ CSVFileHandle::CSVFileHandle(ClientContext &context_p, unique_ptr<FileHandle> fi
 	compression_type = file_handle->GetFileCompressionType();
 }
 
-unique_ptr<FileHandle> CSVFileHandle::OpenFileHandle(FileSystem &fs, Allocator &allocator, const OpenFileInfo &file,
+std::unique_ptr<FileHandle> CSVFileHandle::OpenFileHandle(FileSystem &fs, Allocator &allocator, const OpenFileInfo &file,
                                                      FileCompressionType compression, CachingMode caching_mode) {
 	FileOpenFlags flags = FileFlags::FILE_FLAGS_READ | FileFlags::FILE_FLAGS_PARALLEL_ACCESS | std::move(compression);
 	flags.SetCachingMode(caching_mode);
@@ -31,12 +33,12 @@ unique_ptr<FileHandle> CSVFileHandle::OpenFileHandle(FileSystem &fs, Allocator &
 	return file_handle;
 }
 
-unique_ptr<CSVFileHandle> CSVFileHandle::OpenFile(ClientContext &context, const OpenFileInfo &file,
+std::unique_ptr<CSVFileHandle> CSVFileHandle::OpenFile(ClientContext &context, const OpenFileInfo &file,
                                                   const CSVReaderOptions &options, CachingMode caching_mode) {
 	auto &fs = FileSystem::GetFileSystem(context);
 	auto &allocator = BufferAllocator::Get(context);
 	auto file_handle = OpenFileHandle(fs, allocator, file, options.compression, caching_mode);
-	return make_uniq<CSVFileHandle>(context, std::move(file_handle), file, options);
+	return std::make_unique<CSVFileHandle>(context, std::move(file_handle), file, options);
 }
 
 double CSVFileHandle::GetProgress() const {
@@ -86,7 +88,7 @@ idx_t CSVFileHandle::Read(void *buffer, idx_t nr_bytes) {
 	// the data that is written after opening the file. This can be useful, for example when reading a duckdb log file
 	// in csv format while logging is enabled
 	if (HasKnownBufferRanges()) {
-		nr_bytes = MinValue<idx_t>(nr_bytes, file_size - file_handle->SeekPosition());
+		nr_bytes = std::min<idx_t>(nr_bytes, file_size - file_handle->SeekPosition());
 	}
 
 	requested_bytes += nr_bytes;
@@ -105,8 +107,8 @@ idx_t CSVFileHandle::Read(void *buffer, idx_t nr_bytes) {
 			if (reason == error.ExtraInfo().end()) {
 				throw;
 			}
-			ThrowCopyError("22021", "invalid byte sequence for encoding \"" + CopyEncodingTitle(encoder.encoding_name) +
-			                            "\": " + reason->second);
+			ThrowCopyError("22021", absl::StrCat("invalid byte sequence for encoding \"",
+			                                     CopyEncodingTitle(encoder.encoding_name), "\": ", reason->second));
 		}
 	}
 	if (!finished) {

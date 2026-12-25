@@ -29,14 +29,14 @@ extern const idx_t JAPANESE_ERA_COUNT;
 //! the last year of an era are shorter than a whole year.
 class JapaneseCalendar : public GregorianCalendar {
 public:
-	explicit JapaneseCalendar(unique_ptr<TimeZone> zone) : GregorianCalendar(std::move(zone)) {
+	explicit JapaneseCalendar(std::unique_ptr<TimeZone> zone) : GregorianCalendar(std::move(zone)) {
 	}
 
 	const char *GetType() const override {
 		return "japanese";
 	}
-	unique_ptr<Calendar> Copy() const override {
-		return unique_ptr<Calendar>(new JapaneseCalendar(*this));
+	std::unique_ptr<Calendar> Copy() const override {
+		return std::unique_ptr<Calendar>(new JapaneseCalendar(*this));
 	}
 	int32_t GetActualMaximum(CalendarField field) override;
 

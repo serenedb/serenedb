@@ -46,11 +46,12 @@ public:
 	//! The aggregate function
 	const AggregateObject aggr;
 	//! Data pointer that contains a single state, shared by all the custom evaluators
-	vector<data_t> state;
+	std::vector<data_t> state;
 	//! Reused result state container for the window functions
 	Vector statef;
 	//! The frame boundaries, used for the window functions
 	SubFrames frames;
+	std::vector<SubFrames> batch_frames;
 };
 
 class WindowCustomAggregatorGlobalState : public WindowAggregatorGlobalState {
@@ -65,11 +66,12 @@ public:
 	//! Traditional packed filter mask for API
 	ValidityMask filter_packed;
 	//! Data pointer that contains a single local state, used for global custom window execution state
-	unique_ptr<LocalSinkState> glstate;
+	std::unique_ptr<LocalSinkState> glstate;
 	//! The argument data
 	CollectionPtr collection;
+	std::vector<column_t> input_ids;
 	//! Column global validity flags
-	vector<bool> all_valids;
+	std::vector<bool> all_valids;
 	//! Frame statistics
 	FrameStats stats;
 };
@@ -94,16 +96,16 @@ WindowCustomAggregatorLocalState::~WindowCustomAggregatorLocalState() {
 	}
 }
 
-unique_ptr<GlobalSinkState> WindowCustomAggregator::GetGlobalState(ClientContext &context, idx_t group_count,
+std::unique_ptr<GlobalSinkState> WindowCustomAggregator::GetGlobalState(ClientContext &context, idx_t group_count,
                                                                    const ValidityMask &) const {
-	return make_uniq<WindowCustomAggregatorGlobalState>(context, *this, group_count);
+	return std::make_unique<WindowCustomAggregatorGlobalState>(context, *this, group_count);
 }
 
 void WindowCustomAggregator::Finalize(ExecutionContext &context, CollectionPtr collection, const FrameStats &stats,
                                       OperatorSinkInput &sink) {
 	//	Single threaded Finalize for now
 	auto &gcsink = sink.global_state.Cast<WindowCustomAggregatorGlobalState>();
-	lock_guard<mutex> gestate_guard(gcsink.lock);
+	absl::MutexLock gestate_guard(gcsink.lock);
 	if (gcsink.finalized) {
 		return;
 	}
@@ -111,6 +113,7 @@ void WindowCustomAggregator::Finalize(ExecutionContext &context, CollectionPtr c
 	WindowAggregator::Finalize(context, collection, stats, sink);
 
 	gcsink.collection = collection;
+	gcsink.input_ids = collection->InputIds(child_idx);
 	auto inputs = collection->inputs.get();
 	const auto count = collection->size();
 	auto &all_valids = gcsink.all_valids;
@@ -124,7 +127,7 @@ void WindowCustomAggregator::Finalize(ExecutionContext &context, CollectionPtr c
 
 	if (aggr.function.HasWindowInitCallback()) {
 		auto &gcstate = gcsink.glstate->Cast<WindowCustomAggregatorLocalState>();
-		WindowPartitionInput partition(context, inputs, count, child_idx, all_valids, filter_packed, stats,
+		WindowPartitionInput partition(context, inputs, count, gcsink.input_ids, all_valids, filter_packed, stats,
 		                               sink.interrupt_state);
 
 		AggregateInputData aggr_input_data(aggr, gcstate.allocator);
@@ -134,9 +137,9 @@ void WindowCustomAggregator::Finalize(ExecutionContext &context, CollectionPtr c
 	++gcsink.finalized;
 }
 
-unique_ptr<LocalSinkState> WindowCustomAggregator::GetLocalState(ExecutionContext &context,
+std::unique_ptr<LocalSinkState> WindowCustomAggregator::GetLocalState(ExecutionContext &context,
                                                                  const GlobalSinkState &gstate) const {
-	return make_uniq<WindowCustomAggregatorLocalState>(context, aggr, exclude_mode);
+	return std::make_unique<WindowCustomAggregatorLocalState>(context, aggr, exclude_mode);
 }
 
 void WindowCustomAggregator::Evaluate(ExecutionContext &context, const DataChunk &bounds, Vector &result, idx_t count,
@@ -155,8 +158,8 @@ void WindowCustomAggregator::Evaluate(ExecutionContext &context, const DataChunk
 	auto &all_valids = gcsink.all_valids;
 	auto &filter_packed = gcsink.filter_packed;
 	auto &stats = gcsink.stats;
-	WindowPartitionInput partition(context, inputs, collection->size(), child_idx, all_valids, filter_packed, stats,
-	                               sink.interrupt_state);
+	WindowPartitionInput partition(context, inputs, collection->size(), gcsink.input_ids, all_valids, filter_packed,
+	                               stats, sink.interrupt_state);
 
 	// Batched window callback path: if the aggregate installs a batch callback,
 	// collect all `count` rows' subframes into a contiguous array and hand them
@@ -164,12 +167,14 @@ void WindowCustomAggregator::Evaluate(ExecutionContext &context, const DataChunk
 	// overhead (e.g., RPC extensions that would otherwise fire one call per
 	// output row).
 	if (aggr.function.HasWindowBatchCallback()) {
-		vector<SubFrames> all_frames;
-		all_frames.reserve(count);
-		EvaluateSubFrames(bounds, exclude_mode, count, row_idx, frames, [&](idx_t i) { all_frames.push_back(frames); });
+		auto &batch_frames = lcstate.batch_frames;
+		if (batch_frames.size() < count) {
+			batch_frames.resize(count);
+		}
+		EvaluateSubFrames(bounds, exclude_mode, count, row_idx, frames, [&](idx_t i) { batch_frames[i] = frames; });
 		AggregateInputData aggr_input_data(aggr, lcstate.allocator);
 		aggr.function.GetWindowBatchCallback()(aggr_input_data, partition, gstate_p, lcstate.state.data(),
-		                                       all_frames.data(), count, result, row_idx);
+		                                       batch_frames.data(), count, result, row_idx);
 		return;
 	}
 

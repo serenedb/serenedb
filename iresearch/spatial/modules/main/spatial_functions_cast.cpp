@@ -7,9 +7,11 @@
 #include "iresearch/common/error_data.hpp"
 #include "iresearch/common/operator/cast_operators.hpp"
 #include "iresearch/common/vector_operations/generic_executor.hpp"
-#include "iresearch/main/extension/extension_loader.hpp"
+#include "iresearch/function/built_in_functions.hpp"
 #include "iresearch/spatial/util/binary_reader.hpp"
 #include "iresearch/spatial/util/binary_writer.hpp"
+
+#include <absl/strings/str_cat.h>
 
 namespace duckdb {
 
@@ -28,7 +30,7 @@ public:
 	explicit LocalState(ClientContext &context) : arena(BufferAllocator::Get(context)), allocator(arena) {
 	}
 
-	static unique_ptr<FunctionLocalState> InitCast(CastLocalStateParameters &params);
+	static std::unique_ptr<FunctionLocalState> InitCast(CastLocalStateParameters &params);
 	static LocalState &ResetAndGet(CastParameters &params);
 
 	// De/Serialize geometries
@@ -47,8 +49,8 @@ private:
 	GeometryAllocator allocator;
 };
 
-unique_ptr<FunctionLocalState> LocalState::InitCast(CastLocalStateParameters &parameters) {
-	return make_uniq<LocalState>(*parameters.context);
+std::unique_ptr<FunctionLocalState> LocalState::InitCast(CastLocalStateParameters &parameters) {
+	return std::make_unique<LocalState>(*parameters.context);
 }
 
 LocalState &LocalState::ResetAndGet(CastParameters &state) {
@@ -92,7 +94,7 @@ struct GeometryCasts {
 		bool success = true;
 
 		UnaryExecutor::Execute<string_t, string_t>(
-		    source, result, count, [&](const string_t &wkb) -> optional<string_t> {
+		    source, result, count, [&](const string_t &wkb) -> std::optional<string_t> {
 			    const auto wkb_ptr = wkb.GetDataUnsafe();
 			    const auto wkb_len = wkb.GetSize();
 
@@ -105,7 +107,7 @@ struct GeometryCasts {
 					    success = false;
 					    HandleCastError::AssignError(error, params.error_message);
 				    }
-				    return nullopt;
+				    return std::nullopt;
 			    }
 
 			    return lstate.Serialize(result, geom);
@@ -117,11 +119,11 @@ struct GeometryCasts {
 	//------------------------------------------------------------------------------------------------------------------
 	// Register
 	//------------------------------------------------------------------------------------------------------------------
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		const auto geom_type = LogicalType::GEOMETRY();
 
 		// Geometry -> BLOB is explicitly castable
-		loader.RegisterCastFunction(geom_type, LogicalType::BLOB, DefaultCasts::ReinterpretCast);
+		loader.AddCastFunction(geom_type, LogicalType::BLOB, DefaultCasts::ReinterpretCast);
 	}
 };
 
@@ -317,35 +319,35 @@ struct PointCasts {
 	//------------------------------------------------------------------------------------------------------------------
 	// Register
 	//------------------------------------------------------------------------------------------------------------------
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		// POINT_2D -> VARCHAR
-		loader.RegisterCastFunction(GeoTypes::POINT_2D(), LogicalType::VARCHAR, BoundCastInfo(ToVarcharCast), 1);
+		loader.AddCastFunction(GeoTypes::POINT_2D(), LogicalType::VARCHAR, BoundCastInfo(ToVarcharCast), 1);
 		// POINT_3D -> VARCHAR
-		loader.RegisterCastFunction(GeoTypes::POINT_3D(), LogicalType::VARCHAR, BoundCastInfo(ToVarcharCast3D), 1);
+		loader.AddCastFunction(GeoTypes::POINT_3D(), LogicalType::VARCHAR, BoundCastInfo(ToVarcharCast3D), 1);
 		// POINT_2D -> GEOMETRY
-		loader.RegisterCastFunction(GeoTypes::POINT_2D(), LogicalType::GEOMETRY(),
+		loader.AddCastFunction(GeoTypes::POINT_2D(), LogicalType::GEOMETRY(),
 		                            BoundCastInfo(ToGeometryCast, nullptr, LocalState::InitCast), 1);
 		// POINT_3D -> GEOMETRY
-		loader.RegisterCastFunction(GeoTypes::POINT_3D(), LogicalType::GEOMETRY(),
+		loader.AddCastFunction(GeoTypes::POINT_3D(), LogicalType::GEOMETRY(),
 		                            BoundCastInfo(ToGeometryCast3D, nullptr, LocalState::InitCast), 1);
 		// GEOMETRY -> POINT_2D
-		loader.RegisterCastFunction(LogicalType::GEOMETRY(), GeoTypes::POINT_2D(),
+		loader.AddCastFunction(LogicalType::GEOMETRY(), GeoTypes::POINT_2D(),
 		                            BoundCastInfo(FromGeometryCast, nullptr, LocalState::InitCast), 1);
 		// GEOMETRY -> POINT_3D
-		loader.RegisterCastFunction(LogicalType::GEOMETRY(), GeoTypes::POINT_3D(),
+		loader.AddCastFunction(LogicalType::GEOMETRY(), GeoTypes::POINT_3D(),
 		                            BoundCastInfo(FromGeometryCast3D, nullptr, LocalState::InitCast), 1);
 		// POINT_3D -> POINT_2D
-		loader.RegisterCastFunction(GeoTypes::POINT_3D(), GeoTypes::POINT_2D(), ToPoint2DCast, 1);
+		loader.AddCastFunction(GeoTypes::POINT_3D(), GeoTypes::POINT_2D(), ToPoint2DCast, 1);
 
 		// POINT_4D -> VARCHAR
-		loader.RegisterCastFunction(GeoTypes::POINT_4D(), LogicalType::VARCHAR, BoundCastInfo(ToVarcharCast4D), 1);
+		loader.AddCastFunction(GeoTypes::POINT_4D(), LogicalType::VARCHAR, BoundCastInfo(ToVarcharCast4D), 1);
 		// POINT_4D -> POINT_2D
-		loader.RegisterCastFunction(GeoTypes::POINT_4D(), GeoTypes::POINT_2D(), ToPoint2DCast, 1);
+		loader.AddCastFunction(GeoTypes::POINT_4D(), GeoTypes::POINT_2D(), ToPoint2DCast, 1);
 		// POINT_4D -> GEOMETRY
-		loader.RegisterCastFunction(GeoTypes::POINT_4D(), LogicalType::GEOMETRY(),
+		loader.AddCastFunction(GeoTypes::POINT_4D(), LogicalType::GEOMETRY(),
 		                            BoundCastInfo(ToGeometryCast4D, nullptr, LocalState::InitCast), 1);
 		// GEOMETRY -> POINT_4D
-		loader.RegisterCastFunction(LogicalType::GEOMETRY(), GeoTypes::POINT_4D(),
+		loader.AddCastFunction(LogicalType::GEOMETRY(), GeoTypes::POINT_4D(),
 		                            BoundCastInfo(FromGeometryCast4D, nullptr, LocalState::InitCast), 1);
 	}
 };
@@ -443,7 +445,7 @@ struct LinestringCasts {
 			if (line.get_type() != sgl::geometry_type::LINESTRING) {
 				// TODO: Dont throw here, return NULL instead to allow TRY_CAST
 				throw ConversionException(
-				    StringUtil::Format("Cannot cast non-linestring GEOMETRY to LINESTRING_%s", HAS_Z ? "3D" : "2D"));
+				    absl::StrCat("Cannot cast non-linestring GEOMETRY to LINESTRING_", HAS_Z ? "3D" : "2D"));
 			}
 
 			const auto line_size = line.get_vertex_count();
@@ -532,25 +534,25 @@ struct LinestringCasts {
 	//------------------------------------------------------------------------------------------------------------------
 	// Register
 	//------------------------------------------------------------------------------------------------------------------
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		// LINESTRING_2D -> VARCHAR
-		loader.RegisterCastFunction(GeoTypes::LINESTRING_2D(), LogicalType::VARCHAR, BoundCastInfo(ToVarcharCast), 1);
+		loader.AddCastFunction(GeoTypes::LINESTRING_2D(), LogicalType::VARCHAR, BoundCastInfo(ToVarcharCast), 1);
 		// LINESTRING_3D -> VARCHAR
-		loader.RegisterCastFunction(GeoTypes::LINESTRING_3D(), LogicalType::VARCHAR, BoundCastInfo(ToVarcharCast3D), 1);
+		loader.AddCastFunction(GeoTypes::LINESTRING_3D(), LogicalType::VARCHAR, BoundCastInfo(ToVarcharCast3D), 1);
 		// LINESTRING_2D -> GEOMETRY
-		loader.RegisterCastFunction(GeoTypes::LINESTRING_2D(), LogicalType::GEOMETRY(),
+		loader.AddCastFunction(GeoTypes::LINESTRING_2D(), LogicalType::GEOMETRY(),
 		                            BoundCastInfo(ToGeometryCast, nullptr, LocalState::InitCast), 1);
 		// LINESTRING_3D -> GEOMETRY
-		loader.RegisterCastFunction(GeoTypes::LINESTRING_3D(), LogicalType::GEOMETRY(),
+		loader.AddCastFunction(GeoTypes::LINESTRING_3D(), LogicalType::GEOMETRY(),
 		                            BoundCastInfo(ToGeometryCast3D, nullptr, LocalState::InitCast), 1);
 		// GEOMETRY -> LINESTRING_2D
-		loader.RegisterCastFunction(LogicalType::GEOMETRY(), GeoTypes::LINESTRING_2D(),
+		loader.AddCastFunction(LogicalType::GEOMETRY(), GeoTypes::LINESTRING_2D(),
 		                            BoundCastInfo(FromGeometryCast, nullptr, LocalState::InitCast), 1);
 		// GEOMETRY -> LINESTRING_3D
-		loader.RegisterCastFunction(LogicalType::GEOMETRY(), GeoTypes::LINESTRING_3D(),
+		loader.AddCastFunction(LogicalType::GEOMETRY(), GeoTypes::LINESTRING_3D(),
 		                            BoundCastInfo(FromGeometryCast3D, nullptr, LocalState::InitCast), 1);
 		// LINESTRING_3D -> LINESTRING_2D
-		loader.RegisterCastFunction(GeoTypes::LINESTRING_3D(), GeoTypes::LINESTRING_2D(), ToLine2DCast, 1);
+		loader.AddCastFunction(GeoTypes::LINESTRING_3D(), GeoTypes::LINESTRING_2D(), ToLine2DCast, 1);
 	}
 };
 
@@ -665,7 +667,7 @@ struct PolygonCasts {
 			// TODO: Dont throw here, return NULL instead to allow TRY_CAST
 			if (poly.get_type() != sgl::geometry_type::POLYGON) {
 				throw ConversionException(
-				    StringUtil::Format("Cannot cast non-polygon GEOMETRY to POLYGON_%s", HAS_Z ? "3D" : "2D"));
+				    absl::StrCat("Cannot cast non-polygon GEOMETRY to POLYGON_", HAS_Z ? "3D" : "2D"));
 			}
 
 			const auto poly_size = poly.get_part_count();
@@ -797,25 +799,25 @@ struct PolygonCasts {
 	//------------------------------------------------------------------------------------------------------------------
 	// Register
 	//------------------------------------------------------------------------------------------------------------------
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		// POLYGON_2D -> VARCHAR
-		loader.RegisterCastFunction(GeoTypes::POLYGON_2D(), LogicalType::VARCHAR, BoundCastInfo(ToVarcharCast), 1);
+		loader.AddCastFunction(GeoTypes::POLYGON_2D(), LogicalType::VARCHAR, BoundCastInfo(ToVarcharCast), 1);
 		// POLYGON_3D -> VARCHAR
-		loader.RegisterCastFunction(GeoTypes::POLYGON_3D(), LogicalType::VARCHAR, BoundCastInfo(ToVarcharCast3D), 1);
+		loader.AddCastFunction(GeoTypes::POLYGON_3D(), LogicalType::VARCHAR, BoundCastInfo(ToVarcharCast3D), 1);
 		// POLYGON_2D -> GEOMETRY
-		loader.RegisterCastFunction(GeoTypes::POLYGON_2D(), LogicalType::GEOMETRY(),
+		loader.AddCastFunction(GeoTypes::POLYGON_2D(), LogicalType::GEOMETRY(),
 		                            BoundCastInfo(ToGeometryCast, nullptr, LocalState::InitCast), 1);
 		// POLYGON_3D -> GEOMETRY
-		loader.RegisterCastFunction(GeoTypes::POLYGON_3D(), LogicalType::GEOMETRY(),
+		loader.AddCastFunction(GeoTypes::POLYGON_3D(), LogicalType::GEOMETRY(),
 		                            BoundCastInfo(ToGeometryCast3D, nullptr, LocalState::InitCast), 1);
 		// GEOMETRY -> POLYGON_2D
-		loader.RegisterCastFunction(LogicalType::GEOMETRY(), GeoTypes::POLYGON_2D(),
+		loader.AddCastFunction(LogicalType::GEOMETRY(), GeoTypes::POLYGON_2D(),
 		                            BoundCastInfo(FromGeometryCast, nullptr, LocalState::InitCast), 1);
 		// GEOMETRY -> POLYGON_3D
-		loader.RegisterCastFunction(LogicalType::GEOMETRY(), GeoTypes::POLYGON_3D(),
+		loader.AddCastFunction(LogicalType::GEOMETRY(), GeoTypes::POLYGON_3D(),
 		                            BoundCastInfo(FromGeometryCast3D, nullptr, LocalState::InitCast), 1);
 		// POLYGON_3D -> POLYGON_2D
-		loader.RegisterCastFunction(GeoTypes::POLYGON_3D(), GeoTypes::POLYGON_2D(), ToPolygon2DCast, 1);
+		loader.AddCastFunction(GeoTypes::POLYGON_3D(), GeoTypes::POLYGON_2D(), ToPolygon2DCast, 1);
 	}
 };
 
@@ -881,16 +883,16 @@ struct BoxCasts {
 	//------------------------------------------------------------------------------------------------------------------
 	// Register
 	//------------------------------------------------------------------------------------------------------------------
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		// BOX_2D -> VARCHAR
-		loader.RegisterCastFunction(GeoTypes::BOX_2D(), LogicalType::VARCHAR, BoundCastInfo(ToVarcharCast), 1);
+		loader.AddCastFunction(GeoTypes::BOX_2D(), LogicalType::VARCHAR, BoundCastInfo(ToVarcharCast), 1);
 
 		// BOX_2D -> GEOMETRY
-		loader.RegisterCastFunction(GeoTypes::BOX_2D(), LogicalType::GEOMETRY(),
+		loader.AddCastFunction(GeoTypes::BOX_2D(), LogicalType::GEOMETRY(),
 		                            BoundCastInfo(ToGeometryCast2D, nullptr, LocalState::InitCast), 1);
 
 		// BOX_2F -> GEOMETRY
-		loader.RegisterCastFunction(GeoTypes::BOX_2DF(), LogicalType::GEOMETRY(),
+		loader.AddCastFunction(GeoTypes::BOX_2DF(), LogicalType::GEOMETRY(),
 		                            BoundCastInfo(ToGeometryCast2F, nullptr, LocalState::InitCast), 1);
 	}
 };
@@ -918,7 +920,7 @@ void CoreVectorOperations::Point2DToVarchar(Vector &source, Vector &result, idx_
 			return StringVector::AddString(result, "POINT EMPTY");
 		}
 
-		return StringVector::AddString(result, StringUtil::Format("POINT (%s)", MathUtil::format_coord(x, y)));
+		return StringVector::AddString(result, absl::StrCat("POINT (", MathUtil::format_coord(x, y), ")"));
 	});
 }
 
@@ -938,7 +940,7 @@ void CoreVectorOperations::Point3DToVarchar(Vector &source, Vector &result, idx_
 			return StringVector::AddString(result, "POINT EMPTY");
 		}
 
-		return StringVector::AddString(result, StringUtil::Format("POINT Z (%s)", MathUtil::format_coord(x, y, z)));
+		return StringVector::AddString(result, absl::StrCat("POINT Z (", MathUtil::format_coord(x, y, z), ")"));
 	});
 }
 
@@ -959,7 +961,7 @@ void CoreVectorOperations::Point4DToVarchar(Vector &source, Vector &result, idx_
 			return StringVector::AddString(result, "POINT EMPTY");
 		}
 
-		return StringVector::AddString(result, StringUtil::Format("POINT ZM (%s)", MathUtil::format_coord(x, y, z, m)));
+		return StringVector::AddString(result, absl::StrCat("POINT ZM (", MathUtil::format_coord(x, y, z, m), ")"));
 	});
 }
 
@@ -980,14 +982,11 @@ void CoreVectorOperations::LineString2DToVarchar(Vector &source, Vector &result,
 			return StringVector::AddString(result, "LINESTRING EMPTY");
 		}
 
-		string result_str = "LINESTRING (";
+		std::string result_str = "LINESTRING (";
 		for (idx_t i = offset; i < offset + length; i++) {
-			result_str += MathUtil::format_coord(x_data[i], y_data[i]);
-			if (i < offset + length - 1) {
-				result_str += ", ";
-			}
+			absl::StrAppend(&result_str, MathUtil::format_coord(x_data[i], y_data[i]),
+			                i < offset + length - 1 ? ", " : ")");
 		}
-		result_str += ")";
 		return StringVector::AddString(result, result_str);
 	});
 }
@@ -1010,14 +1009,11 @@ void CoreVectorOperations::LineString3DToVarchar(Vector &source, Vector &result,
 			return StringVector::AddString(result, "LINESTRING EMPTY");
 		}
 
-		string result_str = "LINESTRING Z (";
+		std::string result_str = "LINESTRING Z (";
 		for (idx_t i = offset; i < offset + length; i++) {
-			result_str += MathUtil::format_coord(x_data[i], y_data[i], z_data[i]);
-			if (i < offset + length - 1) {
-				result_str += ", ";
-			}
+			absl::StrAppend(&result_str, MathUtil::format_coord(x_data[i], y_data[i], z_data[i]),
+			                i < offset + length - 1 ? ", " : ")");
 		}
-		result_str += ")";
 		return StringVector::AddString(result, result_str);
 	});
 }
@@ -1042,24 +1038,18 @@ void CoreVectorOperations::Polygon2DToVarchar(Vector &source, Vector &result, id
 			return StringVector::AddString(result, "POLYGON EMPTY");
 		}
 
-		string result_str = "POLYGON (";
+		std::string result_str = "POLYGON (";
 		for (idx_t i = offset; i < offset + length; i++) {
 			auto ring_entry = ring_entries[i];
 			auto ring_offset = ring_entry.offset;
 			auto ring_length = ring_entry.length;
 			result_str += "(";
 			for (idx_t j = ring_offset; j < ring_offset + ring_length; j++) {
-				result_str += MathUtil::format_coord(x_data[j], y_data[j]);
-				if (j < ring_offset + ring_length - 1) {
-					result_str += ", ";
-				}
+				absl::StrAppend(&result_str, MathUtil::format_coord(x_data[j], y_data[j]),
+				                j < ring_offset + ring_length - 1 ? ", " : "");
 			}
-			result_str += ")";
-			if (i < offset + length - 1) {
-				result_str += ", ";
-			}
+			result_str += i < offset + length - 1 ? "), " : "))";
 		}
-		result_str += ")";
 		return StringVector::AddString(result, result_str);
 	});
 }
@@ -1085,24 +1075,18 @@ void CoreVectorOperations::Polygon3DToVarchar(Vector &source, Vector &result, id
 			return StringVector::AddString(result, "POLYGON EMPTY");
 		}
 
-		string result_str = "POLYGON Z (";
+		std::string result_str = "POLYGON Z (";
 		for (idx_t i = offset; i < offset + length; i++) {
 			auto ring_entry = ring_entries[i];
 			auto ring_offset = ring_entry.offset;
 			auto ring_length = ring_entry.length;
 			result_str += "(";
 			for (idx_t j = ring_offset; j < ring_offset + ring_length; j++) {
-				result_str += MathUtil::format_coord(x_data[j], y_data[j], z_data[j]);
-				if (j < ring_offset + ring_length - 1) {
-					result_str += ", ";
-				}
+				absl::StrAppend(&result_str, MathUtil::format_coord(x_data[j], y_data[j], z_data[j]),
+				                j < ring_offset + ring_length - 1 ? ", " : "");
 			}
-			result_str += ")";
-			if (i < offset + length - 1) {
-				result_str += ", ";
-			}
+			result_str += i < offset + length - 1 ? "), " : "))";
 		}
-		result_str += ")";
 		return StringVector::AddString(result, result_str);
 	});
 }
@@ -1114,9 +1098,8 @@ void CoreVectorOperations::Box2DToVarchar(Vector &source, Vector &result, idx_t 
 	using BOX_TYPE = StructTypeQuaternary<double, double, double, double>;
 	using VARCHAR_TYPE = PrimitiveType<string_t>;
 	GenericExecutor::ExecuteUnary<BOX_TYPE, VARCHAR_TYPE>(source, result, count, [&](BOX_TYPE &box) {
-		return StringVector::AddString(result,
-		                               StringUtil::Format("BOX(%s, %s)", MathUtil::format_coord(box.a_val, box.b_val),
-		                                                  MathUtil::format_coord(box.c_val, box.d_val)));
+		return StringVector::AddString(result, absl::StrCat("BOX(", MathUtil::format_coord(box.a_val, box.b_val), ", ",
+		                                                    MathUtil::format_coord(box.c_val, box.d_val), ")"));
 	});
 }
 
@@ -1124,7 +1107,7 @@ void CoreVectorOperations::Box2DToVarchar(Vector &source, Vector &result, idx_t 
 // Register
 //######################################################################################################################
 
-void RegisterSpatialCastFunctions(ExtensionLoader &loader) {
+void RegisterSpatialCastFunctions(BuiltinFunctions &loader) {
 	GeometryCasts::Register(loader);
 	PointCasts::Register(loader);
 	LinestringCasts::Register(loader);

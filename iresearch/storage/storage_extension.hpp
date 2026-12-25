@@ -26,10 +26,10 @@ struct StorageExtensionInfo {
 	}
 };
 
-typedef unique_ptr<Catalog> (*attach_function_t)(optional_ptr<StorageExtensionInfo> storage_info,
-                                                 ClientContext &context, AttachedDatabase &db, const string &name,
+typedef std::unique_ptr<Catalog> (*attach_function_t)(optional_ptr<StorageExtensionInfo> storage_info,
+                                                 ClientContext &context, AttachedDatabase &db, const std::string &name,
                                                  AttachInfo &info, AttachOptions &options);
-typedef unique_ptr<TransactionManager> (*create_transaction_manager_t)(optional_ptr<StorageExtensionInfo> storage_info,
+typedef std::unique_ptr<TransactionManager> (*create_transaction_manager_t)(optional_ptr<StorageExtensionInfo> storage_info,
                                                                        AttachedDatabase &db, Catalog &catalog);
 
 class StorageExtension {
@@ -38,17 +38,16 @@ public:
 	create_transaction_manager_t create_transaction_manager;
 
 	//! Additional info passed to the various storage functions
-	shared_ptr<StorageExtensionInfo> storage_info;
-	vector<string> user_options;
-	vector<string> password_options;
+	std::shared_ptr<StorageExtensionInfo> storage_info;
+	std::vector<std::string> user_options;
+	std::vector<std::string> password_options;
 	case_insensitive_map_t<Value> user_forced_options;
 
 	virtual ~StorageExtension() {
 	}
 
-	static string ApplyAlias(const string &type);
-	static optional_ptr<StorageExtension> Find(const DBConfig &config, const string &type);
-	static void Register(DBConfig &config, const string &extension_name, shared_ptr<StorageExtension> extension);
+	static std::string_view ApplyAlias(std::string_view type);
+	static optional_ptr<StorageExtension> Find(std::string_view type);
 };
 
 } // namespace duckdb

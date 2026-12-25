@@ -1,6 +1,6 @@
 #include "iresearch/postgres/storage/postgres_optimizer.hpp"
 
-#include <map>
+#include <string_view>
 
 #include "iresearch/planner/logical_operator.hpp"
 
@@ -15,11 +15,12 @@
 #include "iresearch/postgres/storage/postgres_schema_entry.hpp"
 #include "iresearch/postgres/storage/postgres_transaction.hpp"
 #include "iresearch/postgres/storage/postgres_catalog.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {
 
 struct PostgresOperators {
-	std::map<string, vector<reference<LogicalGet>>> scans;
+	irs::containers::FlatHashMap<std::string_view, std::vector<std::reference_wrapper<LogicalGet>>> scans;
 };
 
 static void GatherPostgresScans(LogicalOperator &op, PostgresOperators &result) {
@@ -63,7 +64,7 @@ static void DisableParallelLimit(LogicalOperator &op) {
 	}
 }
 
-void PostgresOptimizer::Optimize(OptimizerExtensionInput &input, unique_ptr<LogicalOperator> &plan) {
+void PostgresOptimizer::Optimize(OptimizerPassInput &input, std::unique_ptr<LogicalOperator> &plan) {
 	using namespace dbconnector;
 	// look at query plan and check if we can find LIMIT/OFFSET to pushdown
 	// OptimizePostgresScanLimitPushdown(plan);

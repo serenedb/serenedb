@@ -1,10 +1,11 @@
 #include "iresearch/formats/copy_encoding.hpp"
 
 #include "iresearch/common/exception.hpp"
-#include "iresearch/common/string_util.hpp"
 #include "iresearch/formats/copy_fields.hpp"
 #include "iresearch/formats/copy_options.hpp"
 #include "simdutf.h"
+
+#include <absl/strings/str_cat.h>
 
 #include <bit>
 
@@ -17,17 +18,18 @@ namespace {
 }
 
 [[noreturn]] void ThrowNotInLatin1(std::string_view utf8) {
-	const idx_t valid = Utf8Proc::ValidPrefixLength(utf8.data(), utf8.size());
+	const idx_t valid = irs::utf8_utils::ValidPrefixLength(utf8.data(), utf8.size());
 	for (idx_t at = 0; at < valid;) {
 		const auto lead = static_cast<uint8_t>(utf8[at]);
-		const idx_t length = Utf8Proc::ClassifyLead(lead).claimed;
+		const idx_t length = irs::utf8_utils::ClassifyLead(lead).claimed;
 		if (length > 2 || (length == 2 && lead > 0xC3)) {
-			string bytes;
+			std::string bytes;
 			for (idx_t i = at; i < at + length; i++) {
-				bytes += StringUtil::Format("%s0x%02x", i == at ? "" : " ", static_cast<uint8_t>(utf8[i]));
+				absl::StrAppend(&bytes, i == at ? "0x" : " 0x",
+				                absl::Hex(static_cast<uint8_t>(utf8[i]), absl::kZeroPad2));
 			}
-			ThrowCopyError("22P05", "character with byte sequence " + bytes +
-			                            " in encoding \"UTF8\" has no equivalent in encoding \"LATIN1\"");
+			ThrowCopyError("22P05", absl::StrCat("character with byte sequence ", bytes,
+			                                     " in encoding \"UTF8\" has no equivalent in encoding \"LATIN1\""));
 		}
 		at += length;
 	}
@@ -36,7 +38,7 @@ namespace {
 
 } // namespace
 
-std::optional<TextEncoding> CopyOutputEncoding(const string &name) {
+std::optional<TextEncoding> CopyOutputEncoding(const std::string &name) {
 	if (name == "utf-8") {
 		return std::nullopt;
 	}
@@ -61,10 +63,10 @@ std::optional<TextEncoding> CopyOutputEncoding(const string &name) {
 CopyEncoder::CopyEncoder(TextEncoding encoding_p) : encoding(encoding_p) {
 }
 
-void CopyEncoder::Encode(std::string_view input, string &out) {
+void CopyEncoder::Encode(std::string_view input, std::string &out) {
 	if (!carry.empty()) {
-		const idx_t length = Utf8Proc::ClassifyLead(static_cast<uint8_t>(carry[0])).claimed;
-		const idx_t take = MinValue<idx_t>(length - carry.size(), input.size());
+		const idx_t length = irs::utf8_utils::ClassifyLead(static_cast<uint8_t>(carry[0])).claimed;
+		const idx_t take = std::min<idx_t>(length - carry.size(), input.size());
 		carry.append(input.data(), take);
 		input.remove_prefix(take);
 		if (carry.size() < length) {
@@ -81,7 +83,7 @@ void CopyEncoder::Encode(std::string_view input, string &out) {
 	}
 }
 
-void CopyEncoder::EncodeComplete(std::string_view data, string &out) const {
+void CopyEncoder::EncodeComplete(std::string_view data, std::string &out) const {
 	const idx_t old = out.size();
 	switch (encoding) {
 	case TextEncoding::LATIN1: {

@@ -30,9 +30,9 @@
 
 namespace duckdb {
 
-BaseAppender::BaseAppender(Allocator &allocator_p, vector<LogicalType> types_p, const AppenderType type_p,
+BaseAppender::BaseAppender(Allocator &allocator_p, std::vector<LogicalType> types_p, const AppenderType type_p,
                            const idx_t flush_count_p)
-    : allocator(allocator_p), types(std::move(types_p)), collection(make_uniq<ColumnDataCollection>(allocator, types)),
+    : allocator(allocator_p), types(std::move(types_p)), collection(std::make_unique<ColumnDataCollection>(allocator, types)),
       column(0), appender_type(type_p), flush_count(flush_count_p) {
 	InitializeChunk();
 }
@@ -53,7 +53,7 @@ void BaseAppender::Destructor() {
 	}
 }
 
-const vector<LogicalType> &BaseAppender::GetActiveTypes() const {
+const std::vector<LogicalType> &BaseAppender::GetActiveTypes() const {
 	if (active_types.empty()) {
 		return types;
 	}

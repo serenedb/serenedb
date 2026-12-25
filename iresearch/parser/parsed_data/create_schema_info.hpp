@@ -18,7 +18,7 @@ struct CreateSchemaInfo : public CreateInfo {
 	CreateSchemaInfo();
 
 	//! Extra schema options if any
-	case_insensitive_map_t<unique_ptr<ParsedExpression>> options;
+	case_insensitive_map_t<std::unique_ptr<ParsedExpression>> options;
 	RoleSpec authorization;
 
 public:
@@ -30,16 +30,16 @@ public:
 	//! The catalog the schema is created in (empty if the path carries no catalog component)
 	const Identifier &SchemaCatalog() const;
 	//! The chain of parent schemas (outermost first); empty for a top-level schema
-	vector<Identifier> ParentSchemas() const;
+	std::vector<Identifier> ParentSchemas() const;
 	//! Whether this is a nested schema (i.e. it has at least one parent schema)
 	bool IsNested() const;
 
 public:
 	DUCKDB_API void Serialize(Serializer &serializer) const override;
-	DUCKDB_API static unique_ptr<CreateInfo> Deserialize(Deserializer &deserializer);
+	DUCKDB_API static std::unique_ptr<CreateInfo> Deserialize(Deserializer &deserializer);
 
-	unique_ptr<CreateInfo> Copy() const override;
-	string ToString() const override;
+	std::unique_ptr<CreateInfo> Copy() const override;
+	std::string ToString() const override;
 };
 
 } // namespace duckdb

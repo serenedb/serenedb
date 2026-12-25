@@ -42,7 +42,7 @@ bool IsSupported(const LogicalType &type) {
 	return IsInteger(type) || type.id() == LogicalTypeId::VARCHAR;
 }
 
-bool Compile(const string_t &format, DataChunk &args, bool printf_style, string &literals, vector<Piece> &pieces) {
+bool Compile(const string_t &format, DataChunk &args, bool printf_style, std::string &literals, std::vector<Piece> &pieces) {
 	auto data = format.GetData();
 	auto size = format.GetSize();
 	idx_t next_arg = 1;
@@ -134,13 +134,13 @@ bool SimplePrintf::TryExecute(DataChunk &args, Vector &result, bool printf_style
 	if (format_vector.GetVectorType() != VectorType::CONSTANT_VECTOR || ConstantVector::IsNull(format_vector)) {
 		return false;
 	}
-	string literals;
-	vector<Piece> pieces;
+	std::string literals;
+	std::vector<Piece> pieces;
 	if (!Compile(ConstantVector::GetData<string_t>(format_vector)[0], args, printf_style, literals, pieces)) {
 		return false;
 	}
 	const idx_t count = args.size();
-	vector<UnifiedVectorFormat> formats(args.ColumnCount());
+	std::vector<UnifiedVectorFormat> formats(args.ColumnCount());
 	for (idx_t col = 1; col < args.ColumnCount(); col++) {
 		args.data[col].ToUnifiedFormat(formats[col]);
 	}

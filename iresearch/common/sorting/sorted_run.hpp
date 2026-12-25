@@ -38,13 +38,13 @@ private:
 	DataChunk key;
 	DataChunk decoded_key;
 	TupleDataScanState payload_state;
-	vector<char> key_buffer;
+	std::vector<char> key_buffer;
 };
 
 class SortedRun {
 public:
 	SortedRun(ClientContext &context, const Sort &sort, bool is_index_sort);
-	unique_ptr<SortedRun> CreateRunForMaterialization() const;
+	std::unique_ptr<SortedRun> CreateRunForMaterialization() const;
 	~SortedRun();
 
 public:
@@ -60,16 +60,16 @@ public:
 	idx_t SizeInBytes() const;
 
 private:
-	mutex merger_global_state_lock;
-	unique_ptr<GlobalSourceState> merge_global_state;
+	absl::Mutex merger_global_state_lock;
+	std::unique_ptr<GlobalSourceState> merge_global_state;
 
 public:
 	ClientContext &context;
 	const Sort &sort;
 
 	//! Key and payload collections (and associated append states)
-	unique_ptr<TupleDataCollection> key_data;
-	unique_ptr<TupleDataCollection> payload_data;
+	std::unique_ptr<TupleDataCollection> key_data;
+	std::unique_ptr<TupleDataCollection> payload_data;
 	TupleDataAppendState key_append_state;
 	TupleDataAppendState payload_append_state;
 

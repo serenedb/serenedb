@@ -33,7 +33,7 @@ public:
 			idx_t nframes = 0;
 			if (exclude_mode == WindowExcludeMode::NO_OTHER) {
 				auto begin = begins[i];
-				auto end = MaxValue(ends[i], begin);
+				auto end = std::max(ends[i], begin);
 				frames[nframes++] = FrameBounds(begin, end);
 			} else {
 				//	The frame_exclusion option allows rows around the current row to be excluded from the frame,
@@ -57,26 +57,26 @@ public:
 
 				//	WindowExcludePart::LEFT
 				const auto frame_begin = begins[i];
-				const auto frame_end = MaxValue(ends[i], frame_begin);
+				const auto frame_end = std::max(ends[i], frame_begin);
 				auto begin = frame_begin;
 				auto end = (exclude_mode == WindowExcludeMode::CURRENT_ROW) ? cur_row : peer_begin[i];
-				end = MinValue(end, frame_end);
-				end = MaxValue(end, frame_begin);
+				end = std::min(end, frame_end);
+				end = std::max(end, frame_begin);
 				frames[nframes++] = FrameBounds(begin, end);
 
 				// with EXCLUDE TIES, in addition to the frame part right of the peer group's end,
 				// we also need to consider the current row
 				if (exclude_mode == WindowExcludeMode::TIES) {
-					begin = MinValue(MaxValue(cur_row, frame_begin), frame_end);
-					end = MaxValue(MinValue(cur_row + 1, frame_end), frame_begin);
+					begin = std::min(std::max(cur_row, frame_begin), frame_end);
+					end = std::max(std::min(cur_row + 1, frame_end), frame_begin);
 					frames[nframes++] = FrameBounds(begin, end);
 				}
 
 				//	WindowExcludePart::RIGHT
 				end = frame_end;
 				begin = (exclude_mode == WindowExcludeMode::CURRENT_ROW) ? (cur_row + 1) : peer_end[i];
-				begin = MaxValue(begin, frame_begin);
-				begin = MinValue(begin, frame_end);
+				begin = std::max(begin, frame_begin);
+				begin = std::min(begin, frame_end);
 				frames[nframes++] = FrameBounds(begin, end);
 			}
 
@@ -89,9 +89,9 @@ public:
 	virtual ~WindowAggregator();
 
 	//	Threading states
-	virtual unique_ptr<GlobalSinkState> GetGlobalState(ClientContext &client, idx_t group_count,
+	virtual std::unique_ptr<GlobalSinkState> GetGlobalState(ClientContext &client, idx_t group_count,
 	                                                   const ValidityMask &partition_mask) const;
-	virtual unique_ptr<LocalSinkState> GetLocalState(ExecutionContext &context,
+	virtual std::unique_ptr<LocalSinkState> GetLocalState(ExecutionContext &context,
 	                                                 const GlobalSinkState &gstate) const = 0;
 
 	//	Build
@@ -109,7 +109,7 @@ public:
 	//! A description of the aggregator
 	const AggregateObject aggr;
 	//! The argument types for the function
-	vector<LogicalType> arg_types;
+	std::vector<LogicalType> arg_types;
 	//! The result type of the window function
 	const LogicalType result_type;
 	//! The size of a single aggregate state
@@ -117,7 +117,7 @@ public:
 	//! The window exclusion clause
 	const WindowExcludeMode exclude_mode;
 	//! Partition collection column indices
-	vector<column_t> child_idx;
+	std::vector<column_t> child_idx;
 };
 
 class WindowAggregatorGlobalState : public GlobalSinkState {
@@ -134,7 +134,7 @@ public:
 	const WindowAggregator &aggregator;
 
 	//! Partition starts
-	vector<idx_t> partition_offsets;
+	std::vector<idx_t> partition_offsets;
 
 	//! The aggregate function
 	const AggregateObject aggr;
@@ -143,7 +143,7 @@ public:
 	ValidityArray filter_mask;
 
 	//! Lock for single threading
-	mutable mutex lock;
+	mutable absl::Mutex lock;
 
 	//! Count of local tasks
 	mutable std::atomic<idx_t> locals;
@@ -171,7 +171,7 @@ public:
 	ArenaAllocator allocator;
 
 	//! The state used for reading the collection
-	unique_ptr<WindowCursor> cursor;
+	std::unique_ptr<WindowCursor> cursor;
 };
 
 } // namespace duckdb

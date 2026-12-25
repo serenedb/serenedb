@@ -15,23 +15,23 @@ namespace duckdb {
 ConstantOrNullSimplification::ConstantOrNullSimplification(ClientContext &context_p) : context(context_p) {
 }
 
-static optional<bool> GetBooleanConstant(const Expression &expr) {
+static std::optional<bool> GetBooleanConstant(const Expression &expr) {
 	if (expr.GetExpressionClass() != ExpressionClass::BOUND_CONSTANT) {
-		return optional<bool>();
+		return std::optional<bool>();
 	}
 
 	auto &constant = expr.Cast<BoundConstantExpression>().GetValue();
 	if (constant.IsNull() || constant.type().id() != LogicalTypeId::BOOLEAN) {
-		return optional<bool>();
+		return std::optional<bool>();
 	}
 
 	return BooleanValue::Get(constant);
 }
 
-static optional<bool> GetConstantOrNullBoolean(Expression &expr) {
+static std::optional<bool> GetConstantOrNullBoolean(Expression &expr) {
 	if (expr.GetExpressionClass() != ExpressionClass::BOUND_FUNCTION ||
 	    expr.GetReturnType().id() != LogicalTypeId::BOOLEAN) {
-		return optional<bool>();
+		return std::optional<bool>();
 	}
 
 	auto &func = expr.Cast<BoundFunctionExpression>();
@@ -43,7 +43,7 @@ static optional<bool> GetConstantOrNullBoolean(Expression &expr) {
 		return false;
 	}
 
-	return optional<bool>();
+	return std::optional<bool>();
 }
 
 //! Whether every input that can still turn the result into NULL is provably NOT NULL.
@@ -79,11 +79,11 @@ static bool ConstantOrNullInputsAreVolatile(BoundFunctionExpression &func) {
 	return false;
 }
 
-unique_ptr<Expression> ConstantOrNullSimplification::SimplifyExpression(LogicalOperator &input,
-                                                                        unique_ptr<Expression> expr,
+std::unique_ptr<Expression> ConstantOrNullSimplification::SimplifyExpression(LogicalOperator &input,
+                                                                        std::unique_ptr<Expression> expr,
                                                                         NotNullExpressionAnalyzer &analyzer,
                                                                         bool allow_folding) {
-	ExpressionIterator::EnumerateChildren(*expr, [&](unique_ptr<Expression> &child) {
+	ExpressionIterator::EnumerateChildren(*expr, [&](std::unique_ptr<Expression> &child) {
 		child = SimplifyExpression(input, std::move(child), analyzer, allow_folding);
 	});
 
@@ -98,7 +98,7 @@ unique_ptr<Expression> ConstantOrNullSimplification::SimplifyExpression(LogicalO
 
 		auto &func = expr->Cast<BoundFunctionExpression>();
 		if (!ConstantOrNullInputsAreVolatile(func) && ConstantOrNullInputsAreNotNull(input, func, analyzer)) {
-			return make_uniq<BoundConstantExpression>(Value::BOOLEAN(value.value()));
+			return std::make_unique<BoundConstantExpression>(Value::BOOLEAN(value.value()));
 		}
 
 		return expr;
@@ -114,7 +114,7 @@ unique_ptr<Expression> ConstantOrNullSimplification::SimplifyExpression(LogicalO
 
 	auto value = GetBooleanConstant(*not_expr.GetChildren()[0]);
 	if (value.has_value()) {
-		return make_uniq<BoundConstantExpression>(Value::BOOLEAN(!value.value()));
+		return std::make_unique<BoundConstantExpression>(Value::BOOLEAN(!value.value()));
 	}
 
 	value = GetConstantOrNullBoolean(*not_expr.GetChildren()[0]);
@@ -126,9 +126,9 @@ unique_ptr<Expression> ConstantOrNullSimplification::SimplifyExpression(LogicalO
 	auto &func_children = func.GetChildrenMutable();
 	D_ASSERT(func_children.size() >= 2);
 
-	vector<unique_ptr<Expression>> children;
+	std::vector<std::unique_ptr<Expression>> children;
 	children.reserve(func_children.size());
-	children.push_back(make_uniq<BoundConstantExpression>(Value::BOOLEAN(!value.value())));
+	children.push_back(std::make_unique<BoundConstantExpression>(Value::BOOLEAN(!value.value())));
 	for (idx_t child_idx = 1; child_idx < func_children.size(); ++child_idx) {
 		children.push_back(std::move(func_children[child_idx]));
 	}
@@ -136,7 +136,7 @@ unique_ptr<Expression> ConstantOrNullSimplification::SimplifyExpression(LogicalO
 	return ExpressionRewriter::ConstantOrNull(this->context, std::move(children), Value::BOOLEAN(!value.value()));
 }
 
-unique_ptr<LogicalOperator> ConstantOrNullSimplification::OptimizeFilter(unique_ptr<LogicalOperator> op,
+std::unique_ptr<LogicalOperator> ConstantOrNullSimplification::OptimizeFilter(std::unique_ptr<LogicalOperator> op,
                                                                          bool plan_has_side_effects) {
 	auto &filter = op->Cast<LogicalFilter>();
 	if (filter.children.size() != 1) {
@@ -148,7 +148,7 @@ unique_ptr<LogicalOperator> ConstantOrNullSimplification::OptimizeFilter(unique_
 	const bool allow_folding = !plan_has_side_effects;
 
 	NotNullExpressionAnalyzer analyzer(context);
-	vector<unique_ptr<Expression>> remaining_expressions;
+	std::vector<std::unique_ptr<Expression>> remaining_expressions;
 	remaining_expressions.reserve(filter.expressions.size());
 	for (auto &expr : filter.expressions) {
 		expr = SimplifyExpression(*filter.children[0], std::move(expr), analyzer, allow_folding);
@@ -156,7 +156,7 @@ unique_ptr<LogicalOperator> ConstantOrNullSimplification::OptimizeFilter(unique_
 		if (!value.has_value()) {
 			remaining_expressions.push_back(std::move(expr));
 		} else if (!value.value()) {
-			return make_uniq<LogicalEmptyResult>(std::move(op));
+			return std::make_unique<LogicalEmptyResult>(std::move(op));
 		}
 	}
 
@@ -169,17 +169,17 @@ unique_ptr<LogicalOperator> ConstantOrNullSimplification::OptimizeFilter(unique_
 		return std::move(filter.children[0]);
 	}
 
-	remaining_expressions.push_back(make_uniq<BoundConstantExpression>(Value::BOOLEAN(true)));
+	remaining_expressions.push_back(std::make_unique<BoundConstantExpression>(Value::BOOLEAN(true)));
 	filter.expressions = std::move(remaining_expressions);
 	return op;
 }
 
-unique_ptr<LogicalOperator> ConstantOrNullSimplification::Optimize(unique_ptr<LogicalOperator> op) {
+std::unique_ptr<LogicalOperator> ConstantOrNullSimplification::Optimize(std::unique_ptr<LogicalOperator> op) {
 	const bool has_side_effects = op->HasSideEffects();
 	return OptimizeInternal(std::move(op), has_side_effects);
 }
 
-unique_ptr<LogicalOperator> ConstantOrNullSimplification::OptimizeInternal(unique_ptr<LogicalOperator> op,
+std::unique_ptr<LogicalOperator> ConstantOrNullSimplification::OptimizeInternal(std::unique_ptr<LogicalOperator> op,
                                                                            bool plan_has_side_effects) {
 	for (auto &child : op->children) {
 		child = OptimizeInternal(std::move(child), plan_has_side_effects);

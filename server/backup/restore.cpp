@@ -76,11 +76,12 @@ auto Fatally(const catalog::ServerDirectory& layout, Prepare&& prepare) {
 std::optional<BackupCopy> FindBackupCopy(
   duckdb::FileSystem& fs, const catalog::ServerDirectory& layout) {
   auto label_path = fs.JoinPath(layout.directory, kBackupLabelFile);
-  if (!fs.FileExists(label_path)) {
+  const auto text =
+    irs::TryReadWhole<std::string>(duckdb::QueryContext{}, fs, label_path);
+  if (!text) {
     return std::nullopt;
   }
-  auto label = ParseBackupLabel(
-    irs::ReadWhole<std::string>(duckdb::QueryContext{}, fs, label_path));
+  auto label = ParseBackupLabel(*text);
   if (!label.ok()) {
     Fail("cannot use", label_path, label.status().message());
   }

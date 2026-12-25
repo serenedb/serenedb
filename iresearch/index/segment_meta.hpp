@@ -50,7 +50,7 @@ struct SegmentMeta {
 };
 
 struct IndexInputs {
-  duckdb::shared_ptr<duckdb::InputFile> file;
+  std::shared_ptr<duckdb::InputFile> file;
   SegmentMeta meta;
   PostingsInputs postings;
   SegmentNorms norms;

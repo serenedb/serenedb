@@ -16,15 +16,15 @@ namespace duckdb {
 
 struct FunctionDescription {
 	//! Parameter types (if any)
-	vector<LogicalType> parameter_types;
+	std::vector<LogicalType> parameter_types;
 	//! Parameter names (if any)
-	vector<string> parameter_names;
+	std::vector<std::string> parameter_names;
 	//! The description (if any)
-	string description;
+	std::string description;
 	//! Examples (if any)
-	vector<string> examples;
+	std::vector<std::string> examples;
 	//! Categories (if any)
-	vector<string> categories;
+	std::vector<std::string> categories;
 };
 
 struct CreateFunctionInfo : public CreateInfo {
@@ -33,7 +33,7 @@ struct CreateFunctionInfo : public CreateInfo {
 	//! The function name of which this function is an alias
 	Identifier alias_of;
 	//! Function description
-	vector<FunctionDescription> descriptions;
+	std::vector<FunctionDescription> descriptions;
 	RoleCapability required_capability = RoleCapability::None;
 
 	const Identifier &GetFunctionName() const {

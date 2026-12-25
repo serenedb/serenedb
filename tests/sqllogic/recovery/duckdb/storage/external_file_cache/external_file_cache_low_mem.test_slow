@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3092
 show-column-names false
 control comparemode duckdb
 
@@ -21,8 +20,9 @@ foreach table customer lineitem nation orders part partsupp region supplier
 statement ok
 drop table ${table};
 
+# serened's EXPORT DATABASE names a table's file <schema>_<table> (docs/reference/sql/statements/export-import-database.md)
 statement ok
-CREATE VIEW ${table} AS FROM '${__TEST_DIR__}/efc_tpch_sf1/${table}.parquet';
+CREATE VIEW ${table} AS FROM '${__TEST_DIR__}/efc_tpch_sf1/public_${table}.parquet';
 
 endloop
 

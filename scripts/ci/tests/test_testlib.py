@@ -1,3 +1,4 @@
+import io
 import json
 import math
 import os
@@ -5,6 +6,7 @@ import subprocess
 import sys
 import threading
 import time
+from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -17,11 +19,11 @@ sys.path[:0] = [str(ROOT / "scripts" / "ci"), str(ROOT / "tests" / "drivers" / "
 import ci  # noqa: E402
 import generated  # noqa: E402
 import services  # noqa: E402
-from testlib import cli, proc, report, scheduler  # noqa: E402
-from testlib.scheduler import (FAILED, INTERRUPTED, PASSED, SKIPPED, Outcome, Result,  # noqa: E402
-                               Unit)
-from testlib.suites import Skip, drivers, fuzz, gtest, sqllogic  # noqa: E402
-from testlib.timing import Timing  # noqa: E402
+from testlib import cli, proc, report, scheduler, servers  # noqa: E402
+from testlib.scheduler import (CRASHED, FAILED, INTERRUPTED, PASSED, SKIPPED, Outcome,  # noqa: E402
+                               Result, Unit)
+from testlib.suites import Skip, drivers, fuzz, gtest, plan, sqllogic  # noqa: E402
+from testlib.timing import TYPICAL_MIN_UNITS, Timing  # noqa: E402
 
 
 def unit(uid, members=(), fixtures=(), cost=1.0, cpus=1):
@@ -183,13 +185,12 @@ def test_a_changed_test_source_picks_the_compiled_tests_it_defines(monkeypatch, 
 
 
 @pytest.mark.parametrize("config,args,targets", [
-    ("perf", [], "serenedb iresearch-examples serenedb-bench-micro search-benchmark-game"),
-    ("bench", [], "serenedb search-benchmark-game"),
-    ("dev", [], "serenedb iresearch-examples serenedb-bench-micro search-benchmark-game "
-                "croaring-tests iresearch-load-tests iresearch-tests re2-tests serenedb-tests"),
-    ("asan", ["--suite", "sqllogic", "--suite", "gtest", "--changed", "origin/main"],
-     "serenedb serenedb-tests"),
-    ("tsan", ["--suite", "gtest", "--suite", "re2", "--suite", "sqlsmith"], "serenedb re2-tests serenedb-tests"),
+    ("perf", [], "serenedb"),
+    ("bench", [], "serenedb"),
+    ("dev", [], "serenedb croaring-tests"),
+    ("asan", ["--suite", "sqllogic", "--suite", "gtest", "--changed", "origin/main"], "serenedb"),
+    ("tsan", ["--suite", "gtest", "--suite", "croaring", "--suite", "sqlsmith"],
+     "serenedb croaring-tests"),
 ])
 def test_a_build_makes_only_the_binaries_of_the_suites_it_tests(config, args, targets):
     script = 'source scripts/ci/config.sh && sdb_config "$@" && echo "${TARGETS[*]}"'
@@ -273,7 +274,7 @@ def test_an_untimed_gtest_runs_alone_and_timed_ones_batch(monkeypatch):
                           config=SimpleNamespace(slowdown=1.0),
                           build=SimpleNamespace(bin=lambda name: Path("/bin") / name), base_env={})
     monkeypatch.setattr(gtest, "list_tests", lambda *args: ["A.timed", "B.timed", "C.new", "D.new"])
-    units = gtest.GtestBinary(ctx, "b").units([])
+    units = gtest.GtestBinary(ctx, "b", "b-test").units([])
     assert [u.members for u in units] == [("gtest:b:A.timed", "gtest:b:B.timed"), ("gtest:b:C.new",),
                                           ("gtest:b:D.new",)]
 
@@ -289,7 +290,182 @@ def test_an_inference_test_waits_for_the_shared_model_server(monkeypatch, tmp_pa
     args = SimpleNamespace(server=None, corpus=False, fast=False, biglake=False, override=False)
     units = {u.id: u for u in sqllogic.sqllogic_units(ctx, args, [])}
     assert units["sqllogic:pg-wire-simple:sdb/a.test"].timeout == 180.0
-    assert units["sqllogic:pg-wire-simple:sdb/b_ollama.test_slow"].timeout == sqllogic.INFERENCE_TIMEOUT
+    model = units["sqllogic:pg-wire-simple:sdb/b_ollama.test_slow"]
+    assert model.timeout == sqllogic.INFERENCE_TIMEOUT
+    assert model.cpus == 1 + services.INFERENCE_CPUS
+
+
+@pytest.mark.parametrize(("service", "threads"), [("ollama", "LLAMA_ARG_THREADS"), ("kev", "OMP_NUM_THREADS")])
+def test_a_model_server_computes_on_its_reserved_cpus_ahead_of_the_tests(monkeypatch, service, threads):
+    calls = []
+
+    def docker(*args, **kwargs):
+        calls.append(args)
+        return SimpleNamespace(stdout=b"127.0.0.1:1\n", stderr=b"", returncode=0)
+
+    monkeypatch.setattr(services, "_docker", docker)
+    monkeypatch.setattr(services.urllib.request, "urlopen", lambda *args, **kwargs: io.BytesIO(b"{}"))
+    services.ServiceSet().start([service])
+    run = next(c for c in calls if c[0] == "run")
+    options = run[:next(i for i, a in enumerate(run) if a.startswith("serenedb/"))]
+    assert options[options.index("--cpu-shares") + 1] == "262144"
+    assert options[options.index("-e") + 1] == f"{threads}={services.INFERENCE_CPUS}"
+
+
+def test_a_file_that_changes_the_server_runs_on_a_server_of_its_own(monkeypatch, tmp_path):
+    base = tmp_path / "tests" / "sqllogic" / "sdb"
+    base.mkdir(parents=True)
+    for name, text in (("session.test", "statement ok\nSET threads = 1\n"),
+                       ("bootstrap.test", "statement ok\n${ICEBERG_BOOTSTRAP}\n"),
+                       ("named.test", "statement ok\nCREATE OR REPLACE PERSISTENT SECRET s (TYPE s3)\n"),
+                       ("unnamed.test", "statement error\n  create secret (TYPE s3)\n"),
+                       ("drop.test", "statement ok\nDROP TEMPORARY SECRET s\n"),
+                       ("set.test", "statement ok\nset global threads = 1\n"),
+                       ("reset.test", "statement ok\nRESET GLOBAL threads\n"),
+                       ("show.test", "query\nSHOW ALL;\n----\n")):
+        (base / name).write_text(text)
+    monkeypatch.setattr(sqllogic.subprocess, "run", lambda *args, **kwargs: None)
+    ctx = SimpleNamespace(root=tmp_path, timing=Timing({}), skips=[], timeout_floor=180.0,
+                          config=SimpleNamespace(slowdown=1.0))
+    args = SimpleNamespace(server=None, corpus=False, fast=False, biglake=False, override=False)
+    units = sqllogic.sqllogic_units(ctx, args, [])
+    assert {u.id.rsplit("/", 1)[1] for u in units if u.shared} == {"session.test", "bootstrap.test"}
+    assert {u.mem_gb for u in units if not u.shared} == {sqllogic.OWN_SERVER_MEM_GB}
+
+
+def test_a_file_that_reads_the_internet_runs_only_in_the_internet_suite(monkeypatch, tmp_path):
+    base = tmp_path / "tests" / "sqllogic"
+    for rel in ("sdb/local.test", "sdb/remote_internet.test_slow", "recovery/a_internet_s3.test_slow"):
+        (base / rel).parent.mkdir(parents=True, exist_ok=True)
+        (base / rel).write_text("statement ok\nSELECT 1\n")
+    monkeypatch.setattr(sqllogic.subprocess, "run", lambda *args, **kwargs: None)
+    ctx = SimpleNamespace(root=tmp_path, timing=Timing({}), skips=[], timeout_floor=180.0,
+                          config=SimpleNamespace(slowdown=1.0), build=SimpleNamespace(fault_injection=True))
+    args = SimpleNamespace(server=None, corpus=False, fast=False, biglake=False, override=False, test=None,
+                           exclude=None)
+
+    def files(suites):
+        return sorted({u.id.split(":")[-1] for u in cli.build_units(ctx, args, suites, [])})
+
+    assert files(["sqllogic", "recovery"]) == ["sdb/local.test"]
+    assert files(["internet"]) == ["recovery/a_internet_s3.test_slow", "sdb/remote_internet.test_slow"]
+    assert "internet" in cli.DEFAULT_SUITES
+
+
+def test_a_shared_server_takes_its_settings_once_it_answers(monkeypatch, tmp_path):
+    ctx = SimpleNamespace(build=SimpleNamespace(bin=lambda name: Path("/bin") / name,
+                                                sanitizer_env=lambda d: {}, coverage_env=lambda d: {}),
+                          root=tmp_path, out_dir=tmp_path, base_env={})
+    issued = []
+    monkeypatch.setattr(servers.proc, "spawn", lambda *args, **kwargs: SimpleNamespace(poll=lambda: None))
+    monkeypatch.setattr(servers.Server, "_wait_ready", lambda self: True)
+    monkeypatch.setattr(servers.Server, "_reserve_port", lambda self: 1)
+    monkeypatch.setattr(servers, "psql", lambda server, sql, timeout=60: issued.append(sql) or "")
+    server = servers.Server(ctx, tmp_path / "s", settings=sqllogic.SHARED_SERVER_SETTINGS)
+    server.start()
+    assert issued == ["SET GLOBAL fsync_mode = 'none'"]
+    monkeypatch.setattr(servers, "psql", lambda server, sql, timeout=60: None)
+    with pytest.raises(RuntimeError, match="did not take SET GLOBAL fsync_mode"):
+        server.start()
+
+
+
+@pytest.mark.parametrize("suite", ["sqllogic", "drivers"])
+def test_every_unit_a_shared_serened_dies_under_is_crashed_even_when_its_records_pass(monkeypatch, tmp_path, suite):
+    released = []
+    pool = SimpleNamespace(acquire=lambda: (0, 1), release=released.append,
+                           watch=lambda r, i: SimpleNamespace(host="127.0.0.1", port=1, ssl_port=None),
+                           crashed_during=lambda i, generation: "SIGSEGV in x")
+    r = SimpleNamespace(fixture=lambda name: pool, env={}, exec=lambda *args, **kwargs: None,
+                        outcome=lambda res: Outcome(PASSED, ""), log=tmp_path / "log.txt")
+    ctx = SimpleNamespace(root=tmp_path, config=SimpleNamespace(slowdown=1.0))
+    if suite == "sqllogic":
+        monkeypatch.setattr(sqllogic, "runner_binary", lambda ctx: "sqllogictest")
+        run = sqllogic._shared_run(ctx, SimpleNamespace(override=False), "sdb/a.test", "pg-wire-simple",
+                                   "servers", "serenedb")
+    else:
+        monkeypatch.setattr(drivers, "_run_lang", lambda *args: None)
+        run = drivers._driver_run(ctx, "python", False, "")
+    out = run(r)
+    assert (out.status, out.signature) == (CRASHED, "SIGSEGV in x")
+    assert released == [0]
+
+
+def test_a_test_waits_as_many_times_longer_as_its_build_runs_slower(monkeypatch, tmp_path):
+    argvs = []
+    pool = SimpleNamespace(acquire=lambda: (0, 1), release=lambda i: None,
+                           watch=lambda r, i: SimpleNamespace(host="127.0.0.1", port=1, ssl_port=None),
+                           crashed_during=lambda i, generation: None)
+    r = SimpleNamespace(fixture=lambda name: pool, env={}, exec=lambda argv, **kwargs: argvs.append(argv),
+                        outcome=lambda res: Outcome(PASSED, ""), log=tmp_path / "log.txt")
+    monkeypatch.setattr(sqllogic, "runner_binary", lambda ctx: "sqllogictest")
+    ctx = SimpleNamespace(root=tmp_path, config=SimpleNamespace(slowdown=8.0))
+    run = sqllogic._shared_run(ctx, SimpleNamespace(override=False), "sdb/a.test", "pg-wire-simple",
+                               "servers", "serenedb")
+    assert run(r).status == PASSED
+    assert argvs[0][argvs[0].index("--retry-scale") + 1] == "8"
+
+
+def test_a_shared_serened_crash_is_found_elsewhere_by_its_signature_and_a_test_by_its_name(monkeypatch, tmp_path):
+    rows = [{"unit": "server:servers:0", "suite": "server", "status": CRASHED, "attempt": 0,
+             "signature": "SIGSEGV in x"},
+            {"unit": "sqllogic:pg-wire-simple:sdb/a.test#1/2", "suite": "sqllogic", "status": FAILED,
+             "attempt": 0, "signature": "query result mismatch"}]
+    results = tmp_path / "results.jsonl"
+    results.write_text("".join(json.dumps(r) + "\n" for r in rows))
+    (tmp_path / "meta.json").write_text(json.dumps({"run": "9-1", "pr": "5"}))
+    monkeypatch.setattr(ci.store, "recent", lambda prefix, days: ["failures/2026-12-10/1-1.parquet"])
+    monkeypatch.setattr(ci.store, "fetch_all", lambda keys, work: [tmp_path / "1-1.parquet"])
+    queries = []
+
+    def shell(sql, work):
+        queries.append(sql)
+        return [{"key": "signature:SIGSEGV in x", "pr": "7", "runs": 1, "configs": "tsan", "last": "2026-12-10"},
+                {"key": "sqllogic:pg-wire-simple:sdb/a.test", "pr": "", "runs": 2, "configs": "dev",
+                 "last": "2026-12-09"}]
+
+    monkeypatch.setattr(ci.store, "shell", shell)
+    ci.cmd_elsewhere(SimpleNamespace(results=str(results), days=7))
+    assert "key IN ('signature:SIGSEGV in x', 'sqllogic:pg-wire-simple:sdb/a.test')" in queries[0]
+    assert [json.loads(line).get("elsewhere") for line in results.read_text().splitlines()] == [
+        "#7 (tsan, 1 run(s), last 2026-12-10)", "main (dev, 2 run(s), last 2026-12-09)"]
+
+def test_every_instance_of_a_service_keeps_its_log(monkeypatch, tmp_path):
+    monkeypatch.setattr(services, "_docker", lambda *args, **kwargs: SimpleNamespace(
+        stdout=f"log of {args[-1]}\n".encode() if args[0] == "logs" else b"", stderr=b"", returncode=0))
+    names = []
+    for _ in range(2):
+        s = services.ServiceSet(log_dir=tmp_path)
+        names.append(s.run("minio", "image"))
+        s.stop()
+    assert sorted(p.name for p in tmp_path.iterdir()) == sorted(f"{name}.log" for name in names)
+    assert [(tmp_path / f"{name}.log").read_text() for name in names] == [f"log of {name}\n" for name in names]
+
+
+def test_a_service_that_fails_to_start_goes_with_its_volatile_volume(monkeypatch, tmp_path):
+    calls = []
+
+    def docker(*args, **kwargs):
+        calls.append(args)
+        if args[0] == "run":
+            raise subprocess.CalledProcessError(125, ["docker", *args])
+        return SimpleNamespace(stdout=b"", stderr=b"", returncode=0)
+
+    monkeypatch.setattr(services, "_docker", docker)
+    monkeypatch.setenv("SDB_TEST_TMP_ROOT", str(tmp_path))
+    s = services.ServiceSet()
+    with pytest.raises(subprocess.CalledProcessError):
+        s.run("minio", "image", extra=s.volatile_volume("minio", "/data"))
+    (base,) = tmp_path.iterdir()
+    assert (base / "upper").stat().st_mode & 0o7777 == 0o1777
+    created = next(c for c in calls if c[:2] == ("volume", "create"))
+    assert created[-2] == f"o=lowerdir={base}/lower,upperdir={base}/upper,workdir={base}/work,volatile"
+    run = next(c for c in calls if c[0] == "run")
+    assert f"type=volume,src={s.name}-minio-data,dst=/data,volume-nocopy" in run
+    s.stop()
+    assert [c for c in calls if c[0] == "rm" or c[:2] == ("volume", "rm")] == [
+        ("rm", "-fv", f"{s.name}-minio"), ("volume", "rm", "-f", f"{s.name}-minio-data")]
+    assert not base.exists()
 
 
 def test_an_override_has_time_to_run_every_retry_of_its_file_to_the_end(monkeypatch, tmp_path):
@@ -310,6 +486,9 @@ def test_an_override_has_time_to_run_every_retry_of_its_file_to_the_end(monkeypa
     args.override = False
     assert [u.timeout for u in sqllogic.sqllogic_units(ctx, args, [])] == [180.0, 180.0]
     assert [u.timeout for u in sqllogic.recovery_units(ctx, args, [])] == [180.0]
+    ctx.config, ctx.timeout_floor, args.override = SimpleNamespace(slowdown=8.0), 900.0, True
+    assert [u.timeout for u in sqllogic.sqllogic_units(ctx, args, [])] == [900.0 + 8 * (4 * 0.25 + 2 * 1.5)]
+    assert [u.timeout for u in sqllogic.recovery_units(ctx, args, [])] == [900.0 + 8 * 60 * 0.5]
 
 
 def test_a_test_that_reads_the_test_resources_checks_them_out_first(monkeypatch, tmp_path):
@@ -326,32 +505,46 @@ def test_a_test_that_reads_the_test_resources_checks_them_out_first(monkeypatch,
     args = SimpleNamespace(server=None, corpus=False, fast=False, biglake=False, override=True)
     units = [*sqllogic.sqllogic_units(ctx, args, []), *sqllogic.recovery_units(ctx, args, []),
              *sqllogic.duck_units(ctx, args, []), *sqllogic.postgres_units(ctx, args, [])]
-    assert {u.id: "svc:resources" in u.fixtures for u in units} == {
+    assert {u.id: "svc:resources/duckdb" in u.fixtures for u in units} == {
         "sqllogic:pg-wire-simple:sdb/a.test": True, "sqllogic:pg-wire-simple:sdb/b.test": False,
         "recovery:recovery/c.test": True, "duck:duckdb:duck/d.test": True, "postgres:pg-wire-simple:pg/e.test": True}
     calls = []
-    monkeypatch.setattr(sqllogic.subprocess, "run", lambda cmd, **kwargs: calls.append(cmd))
-    sqllogic.fixture_factories(ctx, args)["svc:resources"](SimpleNamespace(out_dir=tmp_path)).start(ctx)
-    repo = sqllogic.services.REPO
-    assert calls == [["git", "-C", str(repo), "submodule", "update", "--init", "--checkout", "--depth=1",
-                      "tests/resources"],
-                     ["git", "-C", str(repo / "tests" / "resources"), "checkout-index", "--all", "--force",
-                      "--quiet"]]
+    monkeypatch.setattr(services, "check_out", lambda *args: calls.append(args))
+    sqllogic.fixture_factories(ctx, args)["svc:resources/duckdb"](SimpleNamespace(out_dir=tmp_path)).start(ctx)
+    assert calls == [(services.REPO, "tests/resources", "duckdb")]
 
 
 def test_a_python_driver_test_that_reads_the_test_resources_checks_them_out_first(monkeypatch, tmp_path):
     base = tmp_path / "tests" / "drivers" / "python"
     base.mkdir(parents=True)
-    (base / "test_reads.py").write_text("from shell_harness import TEST_RESOURCES\n")
-    (base / "test_plain.py").write_text("def test_x():\n    pass\n")
+    (base / "test_reads.py").write_text(
+        "f'{TEST_RESOURCES}/duckdb/a.csv {TEST_RESOURCES}/duckdb/b.csv {TEST_RESOURCES}/duckdb_spatial/c'\n")
+    (base / "test_plain.py").write_text("from shell_harness import TEST_RESOURCES  # noqa: F401\n")
     monkeypatch.setattr(drivers, "_python_files", lambda ctx: ["test_reads", "test_plain"])
     monkeypatch.setattr(drivers, "LANGS", ("python",))
     ctx = SimpleNamespace(root=tmp_path, timing=Timing({}), skips=[], timeout_floor=180.0,
                           config=SimpleNamespace(slowdown=1.0))
     units = drivers.driver_units(ctx, SimpleNamespace(), [])
     assert {u.id: u.fixtures for u in units if u.id.startswith("drivers:")} == {
-        "drivers:python:test_reads": ("driver-servers", "svc:resources"),
+        "drivers:python:test_reads": ("driver-servers", "svc:resources/duckdb", "svc:resources/duckdb_spatial"),
         "drivers:python:test_plain": ("driver-servers",)}
+
+
+@pytest.mark.parametrize("text", [
+    "SELECT * FROM '${TEST_RESOURCES}/duckdb/a.csv'", 'gzip -dc "$TEST_RESOURCES/duckdb/a.gz"',
+    "f'{TEST_RESOURCES}/duckdb/a.csv'", "'FROM ' + TEST_RESOURCES + \"/duckdb/a.csv'\"", "TEST_RESOURCES+f'/duckdb/{name}'",
+    "from shell_harness import ShellTest, TEST_RESOURCES, shell\nf'{TEST_RESOURCES}/duckdb/a.csv'"])
+def test_the_directory_a_test_reads_is_found_however_the_path_is_written(text):
+    assert services.resources_read_in("a.test", text) == ["resources/duckdb"]
+
+
+@pytest.mark.parametrize("text", [
+    "SET VARIABLE data = '${TEST_RESOURCES}'", 'cp -R "$TEST_RESOURCES" .', "f'{TEST_RESOURCES}/{name}'",
+    "TEST_RESOURCES + directory", "TEST_RESOURCES / 'duckdb'", "os.path.join(TEST_RESOURCES, 'duckdb')",
+    "f'{TEST_RESOURCES}/duckdb/a.csv' + TEST_RESOURCES + directory"])
+def test_a_path_that_hides_its_directory_is_refused(text):
+    with pytest.raises(ValueError, match="a.test: a test names the directory"):
+        services.resources_read_in("a.test", text)
 
 
 def test_only_the_changed_postgres_tests_run_beside_every_other_suite(monkeypatch, tmp_path):
@@ -411,7 +604,7 @@ def test_the_duck_suite_runs_every_duck_file_on_duckdb_with_bounded_threads(monk
                         outcome=lambda res: Outcome(PASSED, ""))
     assert units[0].run(r).status == PASSED
     assert calls == [(["slt", "duck/any/a.test", "--engine", "duckdb", "--jobs", "1", "--label", "duckdb",
-                       "--shutdown-timeout", "60"], sqllogic.THREADS, base)]
+                       "--shutdown-timeout", "60", "--retry-scale", "1"], sqllogic.THREADS, base)]
     monkeypatch.delenv("DUCKDB_LIB_DIR")
     with pytest.raises(SystemExit, match="DUCKDB_LIB_DIR"):
         sqllogic.duck_units(ctx, args, [])
@@ -494,7 +687,7 @@ def test_a_skip_is_reported_only_where_its_unit_would_have_run(monkeypatch, tmp_
     ("changed", "changed", "--postgres changed --duck changed --changed origin/main"),
     ("all", "changed", "--postgres all --duck changed --changed origin/main")])
 def test_select_suites_adds_the_reference_validation(capsys, postgres, duck, expected):
-    ci.cmd_select_suites(SimpleNamespace(corpus=False, pg_regress=False, everything=True, iresearch=False,
+    ci.cmd_select_suites(SimpleNamespace(corpus=False, pg_regress=False, es_regress=False, everything=True, iresearch=False,
                                          re2=False, croaring=False, sqlsmith=False, postgres=postgres,
                                          duck=duck))
     assert capsys.readouterr().out.strip() == expected
@@ -502,7 +695,7 @@ def test_select_suites_adds_the_reference_validation(capsys, postgres, duck, exp
 
 @pytest.mark.parametrize("croaring", [False, True])
 def test_select_suites_runs_the_croaring_tests_a_diff_opens(capsys, croaring):
-    ci.cmd_select_suites(SimpleNamespace(corpus=False, pg_regress=False, everything=False, iresearch=False,
+    ci.cmd_select_suites(SimpleNamespace(corpus=False, pg_regress=False, es_regress=False, everything=False, iresearch=False,
                                          re2=False, croaring=croaring, sqlsmith=False, postgres=None,
                                          duck=None))
     assert ("--suite croaring" in capsys.readouterr().out) is croaring
@@ -510,7 +703,7 @@ def test_select_suites_runs_the_croaring_tests_a_diff_opens(capsys, croaring):
 
 @pytest.mark.parametrize("sqlsmith", [False, True])
 def test_select_suites_fuzzes_with_sqlsmith_when_the_engine_changes(capsys, sqlsmith):
-    ci.cmd_select_suites(SimpleNamespace(corpus=False, pg_regress=False, everything=False, iresearch=False,
+    ci.cmd_select_suites(SimpleNamespace(corpus=False, pg_regress=False, es_regress=False, everything=False, iresearch=False,
                                          re2=False, croaring=False, sqlsmith=sqlsmith, postgres=None, duck=None))
     base = "--suite sqllogic --suite recovery --suite cancellation --suite gtest --suite drivers --suite stress"
     assert capsys.readouterr().out.strip() == base + (" --suite sqlsmith" if sqlsmith else "")
@@ -541,11 +734,25 @@ def test_croaring_tests_run_in_the_croaring_checkout_where_their_data_paths_lead
         build=SimpleNamespace(croaring_tests=True, bin=lambda name: tmp_path / "build" / "bin" / name),
         timing=Timing(), config=SimpleNamespace(slowdown=1.0), timeout_floor=180.0, skips=[])
     [unit] = gtest.croaring_units(ctx, None, [])
+    assert unit.fixtures == ("svc:resources/croaring",)
     calls = []
     r = SimpleNamespace(tmp=tmp_path / "tmp", outcome=lambda res: res,
                         exec=lambda argv, cwd: calls.append((argv, cwd)) or "ran")
     assert unit.run(r) == "ran"
     assert calls == [([str(tests / "format_portability_unit")], tmp_path / "src" / "third_party" / "croaring")]
+
+
+def test_the_iresearch_gtests_read_the_test_resources_the_run_checks_out(monkeypatch, tmp_path):
+    (tmp_path / "bin").mkdir()
+    (tmp_path / "bin" / "serenedb").write_text("")
+    ctx = SimpleNamespace(
+        root=tmp_path, build=SimpleNamespace(gtests=True, bin=lambda name: tmp_path / "bin" / name),
+        timing=Timing(), config=SimpleNamespace(slowdown=1.0), timeout_floor=180.0, skips=[], base_env={})
+    listed = []
+    monkeypatch.setattr(gtest, "list_tests", lambda command, args, env: listed.extend(args) or ["A.b"])
+    [unit] = gtest.iresearch_units(ctx, None, [])
+    assert listed[0] == f"--ires_resource_dir={tmp_path / 'tests' / 'resources' / 'iresearch'}"
+    assert unit.fixtures == ("svc:resources/iresearch",)
 
 
 def alive(pid):
@@ -574,7 +781,13 @@ def test_a_stuck_unit_dumps_and_kills_the_server_its_test_started_in_its_own_ses
     assert not alive(server)
 
 
-def test_a_single_shard_runs_in_the_build_job_and_more_go_to_test_jobs():
+def test_the_shard_count_follows_the_work_whatever_box_built_the_config():
+    count = partial(ci.shard_count, target_seconds=900.0, max_shards=64)
+    assert [count(work) for work in (25208.0, 125543.0, 170038.0, 213144.0)] == [1, 5, 6, 8]
+    assert count(0.0) == 1 and count(1e9) == 64
+
+
+def test_a_single_shard_runs_in_the_build_job_unless_test_jobs_run_every_shard(capsys):
     def shards(count, check=""):
         prefix = f"{check}-" if check else ""
         return [{"spec": f"{i}/{count}", "name": f"{prefix}{i}of{count}", "plan": f"p{check}",
@@ -585,6 +798,22 @@ def test_a_single_shard_runs_in_the_build_job_and_more_go_to_test_jobs():
     assert one["runs"]["biglake-1of1"] == {"spec": "1/1", "plan": "pbiglake", "check": "biglake"}
     three = ci.plan_runs(shards(3))
     assert not three["inline"] and three["names"] == ["1of3", "2of3", "3of3"]
+    ci.main(["runs", json.dumps(shards(1))])
+    ci.main(["runs", json.dumps(shards(1)), "--remote"])
+    assert [line for line in capsys.readouterr().out.splitlines() if line.startswith("remote=")] == [
+        "remote=false", "remote=true"]
+
+
+def test_a_unit_without_timings_costs_what_its_kind_takes_and_keeps_the_default_timeout():
+    slow = {f"recovery:recovery/r{i}.test_slow": 6.0 for i in range(TYPICAL_MIN_UNITS)}
+    few = {f"sqllogic:pg-wire-simple:sdb/s{i}.test": 0.5 for i in range(TYPICAL_MIN_UNITS - 1)}
+    ctx = SimpleNamespace(timing=Timing(slow | few, {"recovery:recovery/prior.test_slow": 30.0}),
+                          timeout_floor=900.0, config=SimpleNamespace(slowdown=12.0))
+    assert plan(ctx, "recovery:recovery/new.test_slow", 60.0) == (6.0, 7200.0)
+    assert plan(ctx, "recovery:recovery/new.test", 10.0) == (120.0, 1200.0)
+    assert plan(ctx, "sqllogic:pg-wire-simple:sdb/new.test", 2.0) == (24.0, 900.0)
+    assert plan(ctx, "recovery:recovery/prior.test_slow", 60.0) == (30.0, 900.0)
+    assert plan(ctx, "recovery:recovery/r0.test_slow", 60.0) == (6.0, 900.0)
 
 
 def test_timing_learns_main_or_a_calibration_pr():

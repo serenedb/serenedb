@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3064
 show-column-names false
 
 # description: Test cross-catalog dependencies in macros
@@ -9,7 +8,8 @@ CREATE MACRO my_first_macro() AS (84)
 statement ok
 CREATE TEMPORARY MACRO my_second_macro() AS my_first_macro() + 42;
 
+# the temporary macro is named with temp: serened, as PostgreSQL, finds a temporary function only by a qualified name
 query
-SELECT my_second_macro()
+SELECT temp.my_second_macro()
 ----
 126

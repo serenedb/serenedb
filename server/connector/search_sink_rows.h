@@ -50,7 +50,7 @@ struct SearchSinkTable {
   duckdb::Catalog* catalog = nullptr;
   duckdb::idx_t table_id = 0;
   std::vector<ColumnId> column_ids;
-  duckdb::vector<duckdb::LogicalType> types;
+  std::vector<duckdb::LogicalType> types;
   uint64_t buffer_bytes = 0;
   absl::Mutex pool_mutex;
   std::unique_ptr<duckdb::ColumnDataCollection> pool

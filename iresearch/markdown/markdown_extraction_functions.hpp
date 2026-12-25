@@ -21,7 +21,7 @@ public:
 	 *
 	 * @param loader The extension loader to register the functions with
 	 */
-	static void Register(ExtensionLoader &loader);
+	static void Register(BuiltinFunctions &loader);
 };
 
 } // namespace duckdb

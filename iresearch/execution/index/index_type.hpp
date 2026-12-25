@@ -9,9 +9,9 @@
 #pragma once
 
 #include "iresearch/common/typedefs.hpp"
-#include "iresearch/common/vector.hpp"
-#include "iresearch/common/unique_ptr.hpp"
-#include "iresearch/common/string.hpp"
+#include <vector>
+#include <memory>
+#include <string>
 #include "iresearch/common/types/value.hpp"
 #include "iresearch/common/case_insensitive_map.hpp"
 
@@ -42,10 +42,10 @@ struct PlanIndexInput {
 	LogicalCreateIndex &op;
 	PhysicalPlanGenerator &planner;
 	PhysicalOperator &table_scan;
-	shared_ptr<IndexTypeInfo> index_info;
+	std::shared_ptr<IndexTypeInfo> index_info;
 
 	PlanIndexInput(ClientContext &context_p, LogicalCreateIndex &op_p, PhysicalPlanGenerator &planner,
-	               PhysicalOperator &table_scan_p, shared_ptr<IndexTypeInfo> index_info_p = nullptr)
+	               PhysicalOperator &table_scan_p, std::shared_ptr<IndexTypeInfo> index_info_p = nullptr)
 	    : context(context_p), op(op_p), planner(planner), table_scan(table_scan_p),
 	      index_info(std::move(index_info_p)) {
 	}
@@ -57,10 +57,10 @@ typedef PhysicalOperator &(*index_build_plan_t)(PlanIndexInput &input);
 class IndexType {
 public:
 	// The name of the index type
-	string name;
+	std::string name;
 
 	//! Extra information for the index type
-	shared_ptr<IndexTypeInfo> index_info = nullptr;
+	std::shared_ptr<IndexTypeInfo> index_info = nullptr;
 
 	index_build_plan_t create_plan = nullptr;
 };

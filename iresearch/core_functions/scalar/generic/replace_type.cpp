@@ -8,7 +8,7 @@ static void ReplaceTypeFunction(DataChunk &, ExpressionState &, Vector &) {
 	throw InternalException("ReplaceTypeFunction function cannot be executed directly");
 }
 
-static unique_ptr<Expression> BindReplaceTypeFunction(FunctionBindExpressionInput &input) {
+static std::unique_ptr<Expression> BindReplaceTypeFunction(FunctionBindExpressionInput &input) {
 	const auto &from = input.children[1]->GetReturnType();
 	const auto &to = input.children[2]->GetReturnType();
 	if (from.id() == LogicalTypeId::UNKNOWN || to.id() == LogicalTypeId::UNKNOWN) {

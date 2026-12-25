@@ -1,0 +1,28 @@
+control substitution on
+
+statement ok
+COPY (SELECT 1 AS a) TO '${__TEST_DIR__}/build_identity.parquet' (FORMAT parquet);
+
+
+query
+SELECT m.created_by = 'SereneDB version ' || v.library_version || ' (build ' || v.source_id || ')' AS stamped
+FROM parquet_file_metadata('${__TEST_DIR__}/build_identity.parquet') m, pragma_version() v;
+----
+stamped
+t
+
+
+query
+SELECT strpos(version(), library_version) > 0 AS named, source_id <> '' AS has_commit, codename IS NULL AS no_codename
+FROM pragma_version();
+----
+named	has_commit	no_codename
+t	t	t
+
+
+query
+SELECT user_agent LIKE 'serenedb/' || (SELECT library_version FROM pragma_version()) || '(%' AS agent
+FROM pragma_user_agent();
+----
+agent
+t

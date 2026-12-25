@@ -30,7 +30,7 @@ static void StructInsertFunction(DataChunk &args, ExpressionState &state, Vector
 	}
 }
 
-static unique_ptr<FunctionData> StructInsertBind(BindScalarFunctionInput &input) {
+static std::unique_ptr<FunctionData> StructInsertBind(BindScalarFunctionInput &input) {
 	auto &bound_function = input.GetBoundFunction();
 	auto &arguments = input.GetArguments();
 	auto &names = *input.GetArgumentNames();
@@ -48,7 +48,7 @@ static unique_ptr<FunctionData> StructInsertBind(BindScalarFunctionInput &input)
 	for (idx_t i = 0; i < existing_children.size(); i++) {
 		auto &child = existing_children[i];
 		name_collision_set.insert(child.first);
-		new_children.push_back(make_pair(child.first, child.second));
+		new_children.push_back(std::make_pair(child.first, child.second));
 	}
 
 	// Loop through the fields that are inserted
@@ -57,14 +57,14 @@ static unique_ptr<FunctionData> StructInsertBind(BindScalarFunctionInput &input)
 			throw BinderException("Duplicate struct entry name \"%s\"", names[i]);
 		}
 		name_collision_set.insert(names[i]);
-		new_children.emplace_back(make_pair(names[i], arguments[i]->GetReturnType()));
+		new_children.emplace_back(std::make_pair(names[i], arguments[i]->GetReturnType()));
 	}
 
 	bound_function.SetReturnType(LogicalType::STRUCT(new_children));
-	return make_uniq<VariableReturnBindData>(bound_function.GetReturnType());
+	return std::make_unique<VariableReturnBindData>(bound_function.GetReturnType());
 }
 
-static unique_ptr<BaseStatistics> StructInsertStats(ClientContext &context, FunctionStatisticsInput &input) {
+static std::unique_ptr<BaseStatistics> StructInsertStats(ClientContext &context, FunctionStatisticsInput &input) {
 	auto &child_stats = input.child_stats;
 	auto &expr = input.expr;
 	auto new_stats = StructStats::CreateUnknown(expr.GetReturnType());
@@ -84,7 +84,7 @@ static unique_ptr<BaseStatistics> StructInsertStats(ClientContext &context, Func
 	return new_stats.ToUnique();
 }
 
-static unique_ptr<ParsedExpression> StructInsertUnbind(FunctionUnbindInput &input) {
+static std::unique_ptr<ParsedExpression> StructInsertUnbind(FunctionUnbindInput &input) {
 	auto &function = input.expression.Function();
 	auto &types = function.GetLogicalArguments();
 	auto &return_type = function.GetLogicalReturnType();
@@ -97,12 +97,12 @@ static unique_ptr<ParsedExpression> StructInsertUnbind(FunctionUnbindInput &inpu
 	if (return_children.size() != existing_count + types.size() - 1) {
 		return nullptr;
 	}
-	vector<FunctionArgument> arguments;
+	std::vector<FunctionArgument> arguments;
 	arguments.emplace_back(std::move(input.children[0]));
 	for (idx_t i = 1; i < input.children.size(); i++) {
 		arguments.emplace_back(return_children[existing_count + i - 1].first, std::move(input.children[i]));
 	}
-	return make_uniq<FunctionExpression>(function.GetDefinition()->GetQualifiedName(), std::move(arguments));
+	return std::make_unique<FunctionExpression>(function.GetDefinition()->GetQualifiedName(), std::move(arguments));
 }
 
 ScalarFunction StructInsertFun::GetFunction() {

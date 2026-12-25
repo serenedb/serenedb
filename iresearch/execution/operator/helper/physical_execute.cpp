@@ -5,13 +5,13 @@
 namespace duckdb {
 
 PhysicalExecute::PhysicalExecute(PhysicalPlan &physical_plan, PhysicalOperator &plan,
-                                 shared_ptr<PreparedStatementData> prepared, PreparedStatementEntry &statement,
+                                 std::shared_ptr<PreparedStatementData> prepared, PreparedStatementEntry &statement,
                                  bool custom_plan)
     : PhysicalOperator(physical_plan, PhysicalOperatorType::EXECUTE, plan.types, idx_t(-1)), plan(plan),
       prepared(std::move(prepared)), statement(statement), custom_plan(custom_plan) {
 }
 
-vector<const_reference<PhysicalOperator>> PhysicalExecute::GetChildren() const {
+std::vector<std::reference_wrapper<const PhysicalOperator>> PhysicalExecute::GetChildren() const {
 	return {plan};
 }
 

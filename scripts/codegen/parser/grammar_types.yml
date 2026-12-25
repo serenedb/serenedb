@@ -1,7 +1,7 @@
 # grammar_types.yml
 #
 # Maps grammar rules to their expected C++ return types, grouped by type category.
-# Used by scripts/parser/generate_transformer_trampoline.py to generate typed transformer wrappers.
+# Used by scripts/codegen/parser/generate_transformer.py to generate the typed transform of every rule.
 #
 # Structure:
 #   <CategoryName>:
@@ -16,48 +16,26 @@
 #     overrides:
 #       RuleName: "<C++ return type>"
 #
-# Rules handled by RegisterEnum() are NOT listed here.
-#
-# excluded_rules: rules intentionally skipped during auto-generation of Internal
-# wrappers. When encountered as children in auto-generated sequence rules they
-# are treated as skip elements UNLESS they also have a type entry, in which case
-# the type entry takes precedence and their value IS extracted. Keep this list
-# for syntax-only rules and temporary manual exceptions; matcher-provided rules
+# excluded_rules: rules without a transform of their own. A sequence rule skips
+# them as children. Keep this list for syntax-only rules and for rules whose
+# parse results a hand-written transform reads itself; matcher-provided rules
 # belong in matcher_rule_overrides instead.
-# Note: some entries (e.g. SingleArrowPair,
-# IntervalNumber, Program) also appear in type categories because
-# they are manually implemented and referenced as children by auto-generated
-# rules. The excluded status only suppresses Internal auto-generation.
 #
 # matcher_rule_overrides: named grammar rules that matcher.cpp replaces with a
 # specialized Matcher instead of constructing from the grammar rule body. The
 # transformer generator should treat only `identifier` and `reserved_identifier`
 # entries as direct IdentifierParseResult-producing rules.
 #
-# additional_transform_result_types: result types used by transformer infrastructure
-# rather than as the declared return type of a grammar rule.
-#
 # packrat_memoized_rules: named grammar rules that should use packrat
 # memoization in MatchParseResult. Keep this selective because cache lookup and
 # parse-result sharing are only worthwhile for rules with repeated backtracking.
 #
 # ---------------------------------------------------------------------------
-# unique_ptr<T> categories
+# std::unique_ptr<T> categories
 # ---------------------------------------------------------------------------
 
-additional_transform_result_types:
-  - "unique_ptr<TransformResultValue>"
-  - "vector<Identifier>"
-
-SQLStatementList:
-  type: "vector<unique_ptr<SQLStatement>>"
-  by_value: true
-  rules:
-    - Program
-
 SQLStatement:
-  type: "unique_ptr<SQLStatement>"
-  by_value: true
+  type: "std::unique_ptr<SQLStatement>"
   rules:
     - Statement
     - JobBody
@@ -94,6 +72,7 @@ SQLStatement:
     - CallStatement
     - CheckpointStatement
     - CommentStatement
+    - CommentDomainStatement
     - CommentRoutineStatement
     - ConnectStatement
     - CopyStatement
@@ -126,12 +105,11 @@ SQLStatement:
     - InsertStatement
     - MergeIntoStatement
     - PragmaStatement
-    - PragmaAssign
-    - PragmaFunction
     - PrepareStatement
     - ResetStatement
     - SelectStatement
     - SetStatement
+    - VariableAssignment
     - TransactionStatement
     - BeginTransaction
     - CommitTransaction
@@ -140,7 +118,6 @@ SQLStatement:
     - UpdateStatement
     - UseStatement
     - VacuumStatement
-    - PragmaAssignOrFunction
     - AttachToExternalResource
     - ConnectToExternalResource
     - ExternalResourceStatement
@@ -151,8 +128,7 @@ SQLStatement:
     - ReindexStatement
 
 SelectStatement:
-  type: "unique_ptr<SelectStatement>"
-  by_value: true
+  type: "std::unique_ptr<SelectStatement>"
   rules:
     - DescribeStatement
     - PivotStatement
@@ -170,8 +146,7 @@ SelectStatement:
     - TableStatement
 
 SetStatement:
-  type: "unique_ptr<SetStatement>"
-  by_value: true
+  type: "std::unique_ptr<SetStatement>"
   rules:
     - SetAssignmentOrTimeZone
     - SetSchema
@@ -184,10 +159,8 @@ SetStatement:
     - SetScopedSessionAuthorization
 
 QueryNode:
-  type: "unique_ptr<QueryNode>"
-  by_value: true
+  type: "std::unique_ptr<QueryNode>"
   rules:
-    - ShowDeprecatedSelect
     - DescribeSelect
     - ShowTables
     - ShowAllTables
@@ -197,8 +170,7 @@ QueryNode:
     - DescribeByName
 
 SelectNode:
-  type: "unique_ptr<SelectNode>"
-  by_value: true
+  type: "std::unique_ptr<SelectNode>"
   rules:
     - SelectFrom
     - SelectFromClause
@@ -206,15 +178,13 @@ SelectNode:
     - SelectClause
 
 SetOperationNode:
-  type: "unique_ptr<SetOperationNode>"
-  by_value: true
+  type: "std::unique_ptr<SetOperationNode>"
   rules:
     - SetopClause
     - SetIntersectClause
 
 CreateStatement:
-  type: "unique_ptr<CreateStatement>"
-  by_value: true
+  type: "std::unique_ptr<CreateStatement>"
   rules:
     - CreateSchemaStmt
     - CreateSecretStmt
@@ -227,10 +197,10 @@ CreateStatement:
     - CreateViewStmt
     - CreateTriggerStmt
     - CreateJobStmt
+    - CreateDomainStmt
 
 DropStatement:
-  type: "unique_ptr<DropStatement>"
-  by_value: true
+  type: "std::unique_ptr<DropStatement>"
   rules:
     - DropEntries
     - DropTable
@@ -244,10 +214,10 @@ DropStatement:
     - DropSecret
     - DropTrigger
     - DropJob
+    - DropDomain
 
 AlterInfo:
-  type: "unique_ptr<AlterInfo>"
-  by_value: true
+  type: "std::unique_ptr<AlterInfo>"
   rules:
     - AlterOptions
     - AlterSetSchemaStmt
@@ -271,10 +241,21 @@ AlterInfo:
     - AlterJobSuspend
     - AlterJobResume
     - AlterJobSetSchedule
+    - AlterDomainStmt
+    - AlterDomainAction
+    - DomainSetDefault
+    - DomainDropDefault
+    - DomainSetNotNull
+    - DomainDropNotNull
+    - DomainDropConstraint
+    - DomainRenameConstraint
+    - DomainRename
+    - DomainSetSchema
+    - AddDomainConstraint
+    - ValidateConstraint
 
 AlterTableInfo:
-  type: "unique_ptr<AlterTableInfo>"
-  by_value: true
+  type: "std::unique_ptr<AlterTableInfo>"
   rules:
     - AlterTableOptions
     - AlterIndexAlter
@@ -306,8 +287,7 @@ AlterTableInfo:
     - ResetOptions
 
 CreateTypeInfo:
-  type: "unique_ptr<CreateTypeInfo>"
-  by_value: true
+  type: "std::unique_ptr<CreateTypeInfo>"
   rules:
     - CreateType
     - CreateTypeComposite
@@ -316,8 +296,7 @@ CreateTypeInfo:
     - EnumStringLiteralList
 
 ConnectInfo:
-  type: "unique_ptr<ConnectInfo>"
-  by_value: true
+  type: "std::unique_ptr<ConnectInfo>"
   rules:
     - SessionTarget
     - LocalSessionTarget
@@ -325,8 +304,7 @@ ConnectInfo:
     - CatalogSessionTarget
 
 MacroFunction:
-  type: "unique_ptr<MacroFunction>"
-  by_value: true
+  type: "std::unique_ptr<MacroFunction>"
   rules:
     - MacroDefinition
     - MacroDefinitionBody
@@ -337,8 +315,7 @@ MacroFunction:
     - ScalarMacroDefinition
 
 OnConflictInfo:
-  type: "unique_ptr<OnConflictInfo>"
-  by_value: true
+  type: "std::unique_ptr<OnConflictInfo>"
   rules:
     - OnConflictClause
     - OnConflictAction
@@ -346,8 +323,7 @@ OnConflictInfo:
     - OnConflictNothing
 
 MergeIntoAction:
-  type: "unique_ptr<MergeIntoAction>"
-  by_value: true
+  type: "std::unique_ptr<MergeIntoAction>"
   rules:
     - MatchedClauseAction
     - UpdateMatchClause
@@ -364,18 +340,17 @@ MergeIntoAction:
     - InsertValuesList
 
 UpdateSetInfo:
-  type: "unique_ptr<UpdateSetInfo>"
-  by_value: true
+  type: "std::unique_ptr<UpdateSetInfo>"
   rules:
+    - UpdateSetClauseList
     - UpdateSetClause
     - UpdateSetTuple
-    - UpdateSetElementList
+    - UpdateSetElement
     - UpdateMatchSetClause
     - UpdateMatchSetInfo
 
 Constraint:
-  type: "unique_ptr<Constraint>"
-  by_value: true
+  type: "std::unique_ptr<Constraint>"
   rules:
     - TopLevelConstraint
     - TopLevelConstraintList
@@ -385,8 +360,7 @@ Constraint:
     - TopForeignKeyConstraint
 
 WindowExpression:
-  type: "unique_ptr<WindowExpression>"
-  by_value: true
+  type: "std::unique_ptr<WindowExpression>"
   rules:
     - OverClause
     - WindowFrame
@@ -400,7 +374,6 @@ WindowExpression:
 
 SetScope:
   type: "SetScope"
-  by_value: false
   rules:
     - LocalScope
     - GlobalScope
@@ -410,18 +383,17 @@ SetScope:
     - RoleScope
 
 SampleOptions:
-  type: "unique_ptr<SampleOptions>"
-  by_value: true
+  type: "std::unique_ptr<SampleOptions>"
   rules:
     - SampleClause
+    - SelectSampleClause
     - SampleEntry
     - SampleEntryFunction
     - SampleEntryCount
     - SampleCount
 
 ResultModifier:
-  type: "unique_ptr<ResultModifier>"
-  by_value: true
+  type: "std::unique_ptr<ResultModifier>"
   rules:
     - LimitOffset
     - OffsetLimitClause
@@ -431,21 +403,20 @@ ResultModifier:
     - FetchOnlyClause
 
 AtClause:
-  type: "unique_ptr<AtClause>"
-  by_value: true
+  type: "std::unique_ptr<AtClause>"
   rules:
     - AtClause
     - AtSpecifier
 
 Expression:
-  type: "unique_ptr<ParsedExpression>"
-  by_value: true
+  type: "std::unique_ptr<ParsedExpression>"
   rules:
     - Expression
+    - ExplainOptionValue
+    - ExplainBooleanKeyword
     - ColumnDefaultExpr
     - SingleExpression
     - BaseExpression
-    - LambdaArrowExpression
     - LogicalOrExpression
     - LogicalOrExpressionTail
     - ColDefOrExpr
@@ -472,6 +443,8 @@ Expression:
     - IsNullOperator
     - IsDistinctFromExpression
     - ComparisonExpression
+    - ComparisonOperand
+    - NotComparisonOperand
     - BetweenInLikeExpression
     - BetweenLikeOpExpression
     - InClause
@@ -492,10 +465,11 @@ Expression:
     - ExponentiationExpression
     - PostfixOperator
     - CollateExpression
-    - CollateExpressionTail
     - AtTimeZoneExpression
     - AtTimeZoneExpressionTail
+    - UnaryExpression
     - PrefixExpression
+    - PrefixedCustomExpression
     - ConstantLiteral
     - ColumnReference
     - Parameter
@@ -528,10 +502,7 @@ Expression:
     - DotStarOperator
     - SliceExpression
     - EndSliceBound
-    - EndSliceValue
-    - EndSliceMinus
     - StepSliceBound
-    - SingleArrowPair
     - StarExpression
     - SpecialFunctionExpression
     - CoalesceExpression
@@ -598,6 +569,7 @@ Expression:
     - DefArgStringLiteral
     - NoneLiteral
     - NumberLiteral
+    - TypeExpression
     - TypeVariations
     - TimeType
     - NumericType
@@ -616,12 +588,10 @@ Expression:
     - UnionType
     - BitType
     - IntervalType
-    - IntervalInterval
     - IntervalWithSpecifier
     - IntervalWithRangeSpecifier
     - IntervalWithSimpleSpecifier
     - IntervalWithoutSpecifier
-    - IntervalNumber
     - DecType
     - NumericModType
     - CopyFileName
@@ -653,8 +623,7 @@ Expression:
     - DefineElement
 
 ColumnRefExpression:
-  type: "unique_ptr<ColumnRefExpression>"
-  by_value: true
+  type: "std::unique_ptr<ColumnRefExpression>"
   rules:
     - NestedColumnName
     - NestedSchemaTableColumnName
@@ -663,8 +632,7 @@ ColumnRefExpression:
     - TableReservedColumnName
 
 TableRef:
-  type: "unique_ptr<TableRef>"
-  by_value: true
+  type: "std::unique_ptr<TableRef>"
   rules:
     - TableRef
     - FromClause
@@ -694,6 +662,8 @@ TableRef:
     - SubqueryReference
     - BaseTableRef
     - ParensTableRef
+    - JoinedTableRef
+    - JoinedTableRefChain
     - ValuesRef
     - MergeIntoUsingClause
     - UpdateTarget
@@ -706,8 +676,7 @@ TableRef:
     - MatchRecognizeBody
 
 BaseTableRef:
-  type: "unique_ptr<BaseTableRef>"
-  by_value: true
+  type: "std::unique_ptr<BaseTableRef>"
   rules:
     - BaseTableName
     - UnqualifiedBaseTableName
@@ -720,17 +689,19 @@ BaseTableRef:
     - SelectIntoClause
 
 # ---------------------------------------------------------------------------
-# vector<T> categories
+# std::vector<T> categories
 # ---------------------------------------------------------------------------
 
 ExpressionList:
-  type: "vector<unique_ptr<ParsedExpression>>"
-  by_value: true
+  type: "std::vector<std::unique_ptr<ParsedExpression>>"
   rules:
     - TypeModifiers
     - IndirectionList
     - BoundedListExpression
     - SliceBound
+    - SliceUpperBound
+    - MinusStepSliceBound
+    - EndStepSliceBound
     - TargetList
     - PragmaParameters
     - ReturningClause
@@ -752,7 +723,6 @@ ExpressionList:
     - OverlayParameters
     - OverlayExpressionList
     - PartitionOptions
-    - SortedOptions
     - PivotUsing
     - WindowClause
     - SetAssignment
@@ -762,8 +732,7 @@ ExpressionList:
     - DefineClause
 
 FunctionArgumentList:
-  type: "vector<FunctionArgument>"
-  by_value: true
+  type: "std::vector<FunctionArgument>"
   rules:
     - FunctionArgumentList
     - TableFunctionArguments
@@ -771,7 +740,6 @@ FunctionArgumentList:
 
 FunctionArgument:
   type: "FunctionArgument"
-  by_value: true
   rules:
     - FunctionArgument
     - NamedFunctionArgument
@@ -780,7 +748,6 @@ FunctionArgument:
 
 GroupByExpressionInfo:
   type: "GroupByExpressionInfo"
-  by_value: true
   rules:
     - GroupByExpression
     - GroupByBaseExpression
@@ -789,20 +756,17 @@ GroupByExpressionInfo:
     - GroupingSetsClause
 
 TableRefList:
-  type: "vector<unique_ptr<TableRef>>"
-  by_value: true
+  type: "std::vector<std::unique_ptr<TableRef>>"
   rules:
     - DeleteUsingClause
 
 ResultModifierList:
-  type: "vector<unique_ptr<ResultModifier>>"
-  by_value: true
+  type: "std::vector<std::unique_ptr<ResultModifier>>"
   rules:
     - ResultModifiers
 
 OrderByNodeList:
-  type: "vector<OrderByNode>"
-  by_value: true
+  type: "std::vector<OrderByNode>"
   rules:
     - OrderByClause
     - OrderByExpressions
@@ -810,16 +774,15 @@ OrderByNodeList:
     - OrderByAll
     - WithinGroupClause
     - GenericCopyOptionParenthesizedExpressionList
+    - SortedOptions
 
 MacroParameterList:
-  type: "vector<MacroParameter>"
-  by_value: true
+  type: "std::vector<MacroParameter>"
   rules:
     - MacroParameters
 
 StringList:
-  type: "vector<string>"
-  by_value: false
+  type: "std::vector<std::string>"
   rules:
     - ColumnIdList
     - InsertColumnList
@@ -828,7 +791,6 @@ StringList:
     - DottedIdentifier
     - CommentTarget
     - CommentStringLiteralIdentifier
-    - ColumnAliases
     - TriggerColumnList
     - StarSymbolColumnList
     - StarQualifierList
@@ -841,16 +803,14 @@ StringList:
     - BareNameList
 
 ExternalResourceOptionsPtr:
-  type: "unique_ptr<ExternalResourceOptions>"
-  by_value: true
+  type: "std::unique_ptr<ExternalResourceOptions>"
   rules:
     - ExternalResourceSource
     - ExternalResourceCreateClause
     - ExternalResourceReferenceClause
 
 GenericCopyOptionList:
-  type: "vector<GenericCopyOption>"
-  by_value: false
+  type: "std::vector<GenericCopyOption>"
   rules:
     - AttachOptions
     - ExternalResourceCreationOptions
@@ -862,23 +822,20 @@ GenericCopyOptionList:
     - ExplainOptionList
 
 WindowBoundaryExpressionList:
-  type: "vector<WindowBoundaryExpression>"
-  by_value: true
+  type: "std::vector<WindowBoundaryExpression>"
   rules:
     - FrameExtent
     - BetweenFrameExtent
     - SingleFrameExtent
 
 PivotColumnList:
-  type: "vector<PivotColumn>"
-  by_value: true
+  type: "std::vector<PivotColumn>"
   rules:
     - PivotColumnList
     - PivotOn
 
 PivotColumnEntryList:
-  type: "vector<PivotColumnEntry>"
-  by_value: true
+  type: "std::vector<PivotColumnEntry>"
   rules:
     - PivotTargetList
     - UnpivotTargetList
@@ -889,11 +846,11 @@ PivotColumnEntryList:
 
 QualifiedName:
   type: "QualifiedName"
-  by_value: false
   rules:
     - QualifiedSequenceName
     - SeqOwner
     - SeqOwnerNone
+    - SeqOwnerTable
     - IdentifierOrStringLiteral
     - QualifiedTypeName
     - TypeNameAsQualifiedName
@@ -909,22 +866,21 @@ QualifiedName:
     - SchemaReservedFunctionName
     - CatalogReservedSchemaFunctionName
     - QualifiedTableFunction
+    - CatalogReservedSchemaTableFunctionName
+    - TableFunctionNameAsQualifiedName
     - UseTarget
     - UseTargetCatalogSchema
-    - SchemaNameAsUseTarget
-    - CatalogNameAsUseTarget
+    - UseTargetName
     - CatalogReservedSchemaIdentifier
-    - SchemaReservedIdentifierOrStringLiteral
+    - SchemaReservedIdentifier
 
 OrderByNode:
   type: "OrderByNode"
-  by_value: true
   rules:
     - OrderByExpression
 
 GroupByNode:
   type: "GroupByNode"
-  by_value: true
   rules:
     - GroupByClause
     - GroupByExpressions
@@ -933,7 +889,6 @@ GroupByNode:
 
 LimitPercentResult:
   type: "LimitPercentResult"
-  by_value: true
   rules:
     - LimitClause
     - LimitValue
@@ -949,7 +904,6 @@ LimitPercentResult:
 
 DistinctClause:
   type: "DistinctClause"
-  by_value: true
   rules:
     - DistinctClause
     - DistinctOn
@@ -957,7 +911,6 @@ DistinctClause:
 
 TableAlias:
   type: "TableAlias"
-  by_value: false
   rules:
     - TableAlias
     - TableAliasAs
@@ -965,7 +918,6 @@ TableAlias:
 
 JoinPrefix:
   type: "JoinPrefix"
-  by_value: false
   rules:
     - JoinPrefix
     - CrossJoinPrefix
@@ -974,7 +926,6 @@ JoinPrefix:
 
 JoinQualifier:
   type: "JoinQualifier"
-  by_value: true
   rules:
     - JoinQualifier
     - OnClause
@@ -982,13 +933,11 @@ JoinQualifier:
 
 WindowFrame:
   type: "WindowFrame"
-  by_value: true
   rules:
     - FrameClause
 
 WindowExcludeMode:
   type: "WindowExcludeMode"
-  by_value: false
   rules:
     - WindowExcludeClause
     - WindowExcludeElement
@@ -999,7 +948,6 @@ WindowExcludeMode:
 
 WindowBoundaryExpression:
   type: "WindowBoundaryExpression"
-  by_value: true
   rules:
     - FrameBound
     - FrameUnbounded
@@ -1008,7 +956,6 @@ WindowBoundaryExpression:
 
 PivotColumn:
   type: "PivotColumn"
-  by_value: true
   rules:
     - PivotColumnEntry
     - PivotColumnSubquery
@@ -1021,13 +968,11 @@ PivotColumn:
 
 UnpivotNameValues:
   type: "UnpivotNameValues"
-  by_value: true
   rules:
     - IntoNameValues
 
 GenericCopyOption:
   type: "GenericCopyOption"
-  by_value: false
   rules:
     - GenericCopyOption
     - CopyGenericOption
@@ -1052,8 +997,7 @@ GenericCopyOption:
     - HeaderOption
 
 PartitionByColumnList:
-  type: "vector<string>"
-  by_value: false
+  type: "std::vector<std::string>"
   rules:
     - PartitionByColumnList
     - StarPartitionByColumnList
@@ -1062,18 +1006,14 @@ PartitionByColumnList:
 
 GenericCopyOptionValue:
   type: "GenericCopyOptionValue"
-  by_value: true
   rules:
     - GenericCopyOptionValue
     - GenericCopyOptionOrderList
-    - CopyFormatKeyword
-    - CopyBooleanKeyword
-    - CopyVerboseKeyword
     - GenericCopyOptionExpression
+    - GenericCopyOptionKeyword
 
 MacroParameter:
   type: "MacroParameter"
-  by_value: true
   rules:
     - MacroParameter
     - SimpleParameter
@@ -1084,7 +1024,6 @@ MacroParameter:
 
 ParameterMode:
   type: "char"
-  by_value: true
   rules:
     - FuncArgMode
     - InArgMode
@@ -1094,7 +1033,6 @@ ParameterMode:
 
 JobScheduleInfo:
   type: "JobScheduleInfo"
-  by_value: true
   rules:
     - JobSchedule
     - JobEvery
@@ -1102,7 +1040,6 @@ JobScheduleInfo:
 
 TriggerEventInfo:
   type: "TriggerEventInfo"
-  by_value: false
   rules:
     - TriggerEvent
     - TriggerEventInsert
@@ -1112,7 +1049,6 @@ TriggerEventInfo:
 
 TriggerTableReferencingInfo:
   type: "TriggerTableReferencingInfo"
-  by_value: false
   rules:
     - ReferencingClause
     - ReferencingItem
@@ -1121,7 +1057,6 @@ TriggerTableReferencingInfo:
 
 VacuumOptions:
   type: "VacuumOptions"
-  by_value: false
   rules:
     - VacuumOptions
     - VacuumLegacyOptions
@@ -1129,7 +1064,6 @@ VacuumOptions:
 
 SettingInfo:
   type: "SettingInfo"
-  by_value: false
   rules:
     - SetVariableOrSetting
     - SetSetting
@@ -1140,7 +1074,6 @@ SettingInfo:
 
 PartitionSortedOptions:
   type: "PartitionSortedOptions"
-  by_value: true
   rules:
     - PartitionSortedOptions
     - PartitionOptSortedOptions
@@ -1148,13 +1081,11 @@ PartitionSortedOptions:
 
 ColumnElements:
   type: "ColumnElements"
-  by_value: true
   rules:
     - CreateTableColumnList
 
 CreateTableDefinition:
   type: "CreateTableDefinition"
-  by_value: true
   rules:
     - CreateTableDefinition
     - CreateTableAs
@@ -1162,7 +1093,6 @@ CreateTableDefinition:
 
 CreateTableColumnElement:
   type: "CreateTableColumnElement"
-  by_value: true
   rules:
     - CreateTableColumnElement
     - CreateTableColumnDefinition
@@ -1173,8 +1103,7 @@ CreateTableColumnElement:
 # ---------------------------------------------------------------------------
 
 String:
-  type: "string"
-  by_value: false
+  type: "std::string"
   rules:
     - StringLiteral
     - DropOrSet
@@ -1209,6 +1138,7 @@ String:
     - QualifiedOperator
     - QualifiedOperatorContents
     - QuestionMarkOperator
+    - OtherOperator
     - ColIdDot
     - AnyOperatorLiteral
     - BitOperator
@@ -1246,30 +1176,22 @@ String:
     - SetDefaultKeyAction
     - SeqMinOrMax
     - OperatorLiteral
+    - CustomPrefixOperator
     - VacuumOption
     - OptAnalyze
     - OptFull
     - OptFreeze
     - OptVerbose
-    - ExplainOptionAnalyze
     - DropNullability
     - SetNullability
     - MinValue
     - MaxValue
-    - IntType
-    - IntegerType
-    - SmallintType
-    - BigintType
-    - RealType
-    - BooleanType
-    - DoubleType
     - UpdateSetColumnTarget
     - ReindexKind
     - ReindexConcurrently
 
 ConstraintCheckMode:
   type: "ConstraintCheckMode"
-  by_value: false
   rules:
     - ConstraintTiming
     - ImmediateConstraint
@@ -1277,7 +1199,6 @@ ConstraintCheckMode:
 
 Bool:
   type: "bool"
-  by_value: false
   rules:
     - TimeZone
     - WithOrWithout
@@ -1377,11 +1298,11 @@ Bool:
     - WithRule
     - WithoutRule
     - DropDatabaseForce
+    - NotValid
 
 
 Int64:
   type: "int64_t"
-  by_value: false
   rules:
     - ArrayBounds
     - ArrayKeywordWithBounds
@@ -1390,20 +1311,19 @@ Int64:
 
 LogicalType:
   type: "LogicalType"
-  by_value: false
   rules:
     - Type
     - SetofType
+    - FuncArgType
+    - UntypedFuncArg
 
 LogicalTypeList:
-  type: "vector<LogicalType>"
-  by_value: false
+  type: "std::vector<LogicalType>"
   rules:
     - TypeList
 
 TransactionModifierType:
   type: "TransactionModifierType"
-  by_value: false
   rules:
     - ReadOnly
     - ReadWrite
@@ -1412,7 +1332,6 @@ TransactionModifierType:
 
 TransactionIsolationLevel:
   type: "TransactionIsolationLevel"
-  by_value: false
   rules:
     - IsolationLevel
     - IsolationLevelClause
@@ -1422,18 +1341,16 @@ TransactionIsolationLevel:
     - Serializable
 
 # ---------------------------------------------------------------------------
-# Structs passed by value (contain move-only members like unique_ptr<T>)
+# Structs passed by value (contain move-only members like std::unique_ptr<T>)
 # ---------------------------------------------------------------------------
 
 AddColumnEntry:
   type: "AddColumnEntry"
-  by_value: true
   rules:
     - AddColumnEntry
 
 ColumnConstraintEntry:
   type: "ColumnConstraintEntry"
-  by_value: true
   rules:
     - ColumnConstraint
     - NamedColumnConstraint
@@ -1446,22 +1363,23 @@ ColumnConstraintEntry:
     - ForeignKeyConstraint
     - ColumnCollation
     - ColumnCompression
+    - DomainClause
+    - DomainConstraint
+    - NamedDomainConstraint
+    - DomainConstraintElement
 
 AnalyzeTarget:
   type: "AnalyzeTarget"
-  by_value: true
   rules:
     - AnalyzeTarget
 
 CommonTableExpressionMap:
   type: "CommonTableExpressionMap"
-  by_value: true
   rules:
     - WithClause
 
 CatalogType:
   type: "CatalogType"
-  by_value: false
   rules:
     - CommentOnType
     - CommentTable
@@ -1483,7 +1401,6 @@ CatalogType:
 
 Value:
   type: "Value"
-  by_value: false
   rules:
     - CommentValue
     - StringLiteralValue
@@ -1495,7 +1412,6 @@ Value:
 
 TriggerTiming:
   type: "TriggerTiming"
-  by_value: false
   rules:
     - TriggerBefore
     - TriggerAfter
@@ -1504,7 +1420,6 @@ TriggerTiming:
 
 TriggerForEach:
   type: "TriggerForEach"
-  by_value: false
   rules:
     - ForEachRow
     - ForEachStatement
@@ -1516,7 +1431,6 @@ TriggerForEach:
 
 DatePartSpecifier:
   type: "DatePartSpecifier"
-  by_value: false
   rules:
     - Interval
     - IntervalToInterval
@@ -1546,7 +1460,6 @@ DatePartSpecifier:
 
 CopyDatabaseType:
   type: "CopyDatabaseType"
-  by_value: false
   rules:
     - CopyDatabaseFlag
     - SchemaOrData
@@ -1555,15 +1468,20 @@ CopyDatabaseType:
 
 LogicalTypeId:
   type: "LogicalTypeId"
-  by_value: false
   rules:
     - TimeOrTimestamp
     - TimeTypeId
     - TimestampTypeId
+    - IntType
+    - IntegerType
+    - SmallintType
+    - BigintType
+    - RealType
+    - BooleanType
+    - DoubleType
 
 ShowType:
   type: "ShowType"
-  by_value: false
   rules:
     - ShowOrDescribe
     - DescribeOrSummarize
@@ -1576,7 +1494,6 @@ ShowType:
 
 SetOperationType:
   type: "SetOperationType"
-  by_value: false
   rules:
     - SetopType
     - SetopUnion
@@ -1584,7 +1501,6 @@ SetOperationType:
 
 JoinTypeValue:
   type: "JoinType"
-  by_value: false
   rules:
     - FullJoin
     - LeftJoin
@@ -1595,7 +1511,6 @@ JoinTypeValue:
 
 OrderTypeValue:
   type: "OrderType"
-  by_value: false
   rules:
     - DescendingOrder
     - AscendingOrder
@@ -1605,14 +1520,12 @@ OrderTypeValue:
 
 OrderByNullTypeValue:
   type: "OrderByNullType"
-  by_value: false
   rules:
     - NullsFirst
     - NullsLast
 
 ExpressionType:
   type: "ExpressionType"
-  by_value: false
   rules:
     - ComparisonOperator
     - IsDistinctFromOp
@@ -1625,16 +1538,17 @@ ExpressionType:
 
 SecretPersistType:
   type: "SecretPersistType"
-  by_value: false
   rules:
     - Temporary
     - Persistent
     - TempPersistent
     - TemporaryPersistent
+    - CreatePersistence
+    - LocalTemporary
+    - TempOrTemporary
 
 DiscardTarget:
   type: "DiscardTarget"
-  by_value: false
   rules:
     - DiscardTarget
     - DiscardAll
@@ -1644,7 +1558,6 @@ DiscardTarget:
 
 InsertColumnOrder:
   type: "InsertColumnOrder"
-  by_value: false
   rules:
     - ByNameOrPosition
     - InsertByNameOrder
@@ -1654,7 +1567,6 @@ InsertColumnOrder:
 
 OnConflictAction:
   type: "OnConflictAction"
-  by_value: false
   rules:
     - OrAction
     - InsertOrReplace
@@ -1662,7 +1574,6 @@ OnConflictAction:
 
 MergeActionCondition:
   type: "MergeActionCondition"
-  by_value: false
   rules:
     - BySourceOrTarget
     - BySource
@@ -1670,14 +1581,12 @@ MergeActionCondition:
 
 SampleIdx:
   type: "optional_idx"
-  by_value: false
   rules:
     - SampleSeed
     - RepeatableSample
 
 QualifiedColumnSet:
   type: "qualified_column_set_t"
-  by_value: false
   rules:
     - ExcludeList
     - ExcludeNames
@@ -1685,8 +1594,7 @@ QualifiedColumnSet:
     - ExcludeNameSingle
 
 QualifiedColumnMap:
-  type: "qualified_column_map_t<string>"
-  by_value: false
+  type: "qualified_column_map_t<std::string>"
   rules:
     - RenameList
     - RenameEntries
@@ -1695,30 +1603,26 @@ QualifiedColumnMap:
 
 QualifiedColumnName:
   type: "QualifiedColumnName"
-  by_value: false
   rules:
     - ExcludeName
     - ExcludeDottedName
     - ExcludeColumnName
 
 # ---------------------------------------------------------------------------
-# Structs / pairs passed by value (contain move-only members like unique_ptr<T>)
+# Structs / pairs passed by value (contain move-only members like std::unique_ptr<T>)
 # ---------------------------------------------------------------------------
 
 DescribeTarget:
   type: "DescribeTarget"
-  by_value: true
   rules:
     - DescribeTarget
     - DescribeBaseTableName
     - DescribeStringLiteral
     - ShowTarget
-    - ShowDeprecatedQualifiedTableName
     - ShowSettingName
 
 OnConflictExpressionTarget:
   type: "OnConflictExpressionTarget"
-  by_value: true
   rules:
     - OnConflictTarget
     - OnConflictExpressionTarget
@@ -1726,15 +1630,13 @@ OnConflictExpressionTarget:
 
 InsertValues:
   type: "InsertValues"
-  by_value: true
   rules:
     - InsertValues
     - SelectInsertValues
     - DefaultValues
 
 SequenceOptionEntry:
-  type: "pair<string, unique_ptr<SequenceOption>>"
-  by_value: true
+  type: "std::pair<std::string, std::unique_ptr<SequenceOption>>"
   rules:
     - SequenceOption
     - SeqSetCycle
@@ -1751,15 +1653,13 @@ SequenceOptionEntry:
     - SeqRestart
 
 SetOperationTail:
-  type: "pair<unique_ptr<SetOperationNode>, unique_ptr<SelectStatement>>"
-  by_value: true
+  type: "std::pair<std::unique_ptr<SetOperationNode>, std::unique_ptr<SelectStatement>>"
   rules:
     - SelectSetOpChainTail
     - IntersectChainTail
 
 RelOptionMap:
-  type: "case_insensitive_map_t<unique_ptr<ParsedExpression>>"
-  by_value: true
+  type: "case_insensitive_map_t<std::unique_ptr<ParsedExpression>>"
   rules:
     - WithList
     - WithOptionList
@@ -1772,8 +1672,7 @@ RelOptionMap:
     - ReplaceEntryList
 
 MergeMatchClause:
-  type: "pair<MergeActionCondition, unique_ptr<MergeIntoAction>>"
-  by_value: true
+  type: "std::pair<MergeActionCondition, std::unique_ptr<MergeIntoAction>>"
   rules:
     - MergeMatch
     - MatchedClause
@@ -1781,7 +1680,6 @@ MergeMatchClause:
 
 MethodArguments:
   type: "MethodArguments"
-  by_value: true
   rules:
     - FunctionExpressionArguments
     - FunctionExpressionArgumentList
@@ -1790,7 +1688,6 @@ MethodArguments:
 
 BinaryExpressionTail:
   type: "BinaryExpressionTail"
-  by_value: true
   rules:
     - BitwiseExpressionTail
     - MultiplicativeExpressionTail
@@ -1798,147 +1695,73 @@ BinaryExpressionTail:
 
 # ---------------------------------------------------------------------------
 # Overrides: rules with unique or complex return types that don't share a
-# category with other rules. Typically pair<>, map<>, or one-off structs.
+# category with other rules. Typically std::pair<>, std::map<>, or one-off structs.
 # ---------------------------------------------------------------------------
 
 overrides:
   # common.gram
-  ColIdType: "pair<Identifier, LogicalType>"
-  ColIdTypeList: "child_list_t<LogicalType>"
+  ColIdType: "std::pair<Identifier, std::unique_ptr<ParsedExpression>>"
+  ColIdTypeList: "std::vector<std::pair<Identifier, std::unique_ptr<ParsedExpression>>>"
   # create_database.gram
-  CreateDatabaseOptions:
-    type: "case_insensitive_map_t<Value>"
-    by_value: true
-  CreateDatabaseOption: "pair<string, Value>"
-  CreateDatabaseOwner: "pair<string, Value>"
-  DatabaseOption: "pair<string, Value>"
-  DatabaseConnectionLimit: "pair<string, Value>"
-  DatabaseAllowConnections: "pair<string, Value>"
+  CreateDatabaseOptions: "case_insensitive_map_t<Value>"
+  CreateDatabaseOption: "std::pair<std::string, Value>"
+  CreateDatabaseOwner: "std::pair<std::string, Value>"
+  DatabaseOption: "std::pair<std::string, Value>"
+  DatabaseConnectionLimit: "std::pair<std::string, Value>"
+  DatabaseAllowConnections: "std::pair<std::string, Value>"
   # create_index.gram
-  RelOption:
-    type: "pair<Identifier, unique_ptr<ParsedExpression>>"
-    by_value: true
-  IndexElement:
-    type: "IndexElementDefinition"
-    by_value: true
-  IndexOpclass:
-    type: "IndexOpclassDefinition"
-    by_value: true
-  IndexOpclassOptions:
-    type: "case_insensitive_map_t<Value>"
-    by_value: true
-  IndexOpclassOption: "pair<string, Value>"
-  IndexColumns:
-    type: "IndexColumnsDefinition"
-    by_value: true
-  IndexKeyColumns:
-    type: "IndexColumnsDefinition"
-    by_value: true
-  IncludeClause:
-    type: "IndexColumnsDefinition"
-    by_value: true
-  IncludedColumn:
-    type: "IncludedColumnDefinition"
-    by_value: true
+  RelOption: "std::pair<Identifier, std::unique_ptr<ParsedExpression>>"
+  IndexElement: "IndexElementDefinition"
+  IndexOpclass: "IndexOpclassDefinition"
+  IndexOpclassOptions: "case_insensitive_map_t<Value>"
+  IndexOpclassOption: "std::pair<std::string, Value>"
+  IndexColumns: "IndexColumnsDefinition"
+  IndexKeyColumns: "IndexColumnsDefinition"
+  IncludeClause: "IndexColumnsDefinition"
+  IncludedColumn: "IncludedColumnDefinition"
   # create_schema.gram
   SchemaAuthorization: "RoleSpec"
   # create_table.gram
-  ColumnDefinition:
-    type: "ConstraintColumnDefinition"
-    by_value: true
+  ColumnDefinition: "ConstraintColumnDefinition"
   KeyActions: "KeyActions"
   UpdateFirstKeyActions: "KeyActions"
   DeleteFirstKeyActions: "KeyActions"
-  GeneratedColumn:
-    type: "GeneratedColumnDefinition"
-    by_value: true
-  IdentifierList:
-    type: "ColumnList"
-    by_value: true
+  GeneratedColumn: "GeneratedColumnDefinition"
+  IdentifierList: "ColumnList"
+  ColumnAliases: "std::vector<Identifier>"
   # expression.gram
-  NotExpression:
-    type: "vector<bool>"
-    by_value: true
-  IsDistinctFromTail:
-    type: "IsDistinctFromTail"
-    by_value: true
-  ComparisonExpressionTail:
-    type: "ComparisonExpressionTail"
-    by_value: true
-  IsExpressionTail:
-    type: "IsExpressionTail"
-    by_value: true
-  IsExpressionContinuation:
-    type: "vector<IsExpressionTail>"
-    by_value: true
-  IsTestTail:
-    type: "IsExpressionTail"
-    by_value: true
-  IsDistinctTail:
-    type: "IsExpressionTail"
-    by_value: true
-  IsComparisonTail:
-    type: "IsExpressionTail"
-    by_value: true
-  IsOtherOperatorTail:
-    type: "IsExpressionTail"
-    by_value: true
-  BetweenLikeOp:
-    type: "BetweenInLikeOperator"
-    by_value: true
-  InPredicate:
-    type: "BetweenInLikeOperator"
-    by_value: true
-  OtherOperator:
-    type: "ParsedOperator"
-    by_value: true
-  AnyAllParsedOperator:
-    type: "ParsedOperator"
-    by_value: true
-  NamedOtherOperator:
-    type: "ParsedOperator"
-    by_value: true
-  OtherOperatorTail:
-    type: "OtherOperatorTail"
-    by_value: true
+  NotExpression: "std::vector<bool>"
+  IsDistinctFromTail: "IsDistinctFromTail"
+  ComparisonExpressionTail: "ComparisonExpressionTail"
+  IsExpressionContinuation: "IsExpressionContinuation"
+  PredicateTails: "PredicateTails"
+  OperandTails: "OperandTails"
+  CollateExpressionTail: "CollateExpressionTail"
+  BetweenLikeOp: "BetweenInLikeOperator"
+  InPredicate: "InPredicate"
+  OtherOperatorTail: "OtherOperatorTail"
+  AnyAllTail: "OtherOperatorTail"
+  AnyAllOperand: "OtherOperatorTail"
+  AnyAllSubquery: "OtherOperatorTail"
+  AnyAllList: "OtherOperatorTail"
+  OtherOperatorExpressionTail: "OtherOperatorTail"
   AdditiveExpressionTail:
     type: "BinaryExpressionTail"
-    by_value: true
     pass_location: true
-  AnyAllOperator: "pair<string, bool>"
-  CaseWhenThen:
-    type: "CaseCheck"
-    by_value: true
-  ReplaceEntry:
-    type: "pair<string, unique_ptr<ParsedExpression>>"
-    by_value: true
-  RenameEntry: "pair<QualifiedColumnName, string>"
-  CastArguments:
-    type: "CastArguments"
-    by_value: true
-  TrimArguments:
-    type: "TrimArguments"
-    by_value: true
+  AnyAllOperator: "std::pair<std::string, bool>"
+  CaseWhenThen: "CaseCheck"
+  ReplaceEntry: "std::pair<std::string, std::unique_ptr<ParsedExpression>>"
+  RenameEntry: "std::pair<QualifiedColumnName, std::string>"
+  CastArguments: "CastArguments"
+  TrimArguments: "TrimArguments"
   # select.gram
-  WithStatement:
-    type: "pair<Identifier, unique_ptr<CommonTableExpressionInfo>>"
-    by_value: true
-  JoinType:
-    type: "JoinType"
-    default_initializer: "INNER"
-  SampleProperties: "pair<SampleMethod, optional_idx>"
+  WithStatement: "std::pair<Identifier, std::unique_ptr<CommonTableExpressionInfo>>"
+  JoinType: "JoinType"
+  SampleProperties: "std::pair<SampleMethod, optional_idx>"
   SampleFunction: "SampleMethod"
   # select.gram (ordering)
-  DescOrAsc:
-    type: "OrderType"
-    default_initializer: "ORDER_DEFAULT"
-  NullsFirstOrLast:
-    type: "OrderByNullType"
-    default_initializer: "ORDER_DEFAULT"
-  # update.gram
-  UpdateSetElement:
-    type: "pair<string, unique_ptr<ParsedExpression>>"
-    by_value: true
+  DescOrAsc: "OrderType"
+  NullsFirstOrLast: "OrderByNullType"
 
 # ---------------------------------------------------------------------------
 # matcher.cpp rule overrides
@@ -1946,7 +1769,6 @@ overrides:
 
 IdentifierType:
   type: "Identifier"
-  by_value: false
   rules:
     - AnalyzeKeyword
     - ColId
@@ -1964,7 +1786,6 @@ IdentifierType:
     - NamedParameterName
     - IdentifierColId
     - CopyFileNameSuffix
-    - ReservedIdentifierOrStringLiteral
     - AttachAlias
     - TargetAlias
     - CollationName
@@ -2000,6 +1821,9 @@ matcher_rule_overrides:
   ReservedIdentifier:
     matcher: reserved_identifier
     suggestion: SUGGEST_VARIABLE
+  BareColLabel:
+    matcher: identifier
+    suggestion: SUGGEST_BARE_LABEL
   CatalogName:
     matcher: identifier
     suggestion: SUGGEST_CATALOG_NAME
@@ -2044,6 +1868,9 @@ matcher_rule_overrides:
   TableFunctionName:
     matcher: identifier
     suggestion: SUGGEST_TABLE_FUNCTION_NAME
+  ReservedTableFunctionName:
+    matcher: reserved_identifier
+    suggestion: SUGGEST_TABLE_FUNCTION_NAME
   TypeName:
     matcher: identifier
     suggestion: SUGGEST_TYPE_NAME
@@ -2072,14 +1899,13 @@ matcher_rule_overrides:
     allow_type_overlap: true
     matcher: all_operators
 
-# collapsible_rules: see ParsedGrammar::SetTransformProcess. Every rule below has a transformer that returns its
+# collapsible_rules: see ParsedGrammar::SetTransform. Every rule below has a transformer that returns its
 # operand unchanged when the rest of the rule matched nothing. Take a rule out of this list if that stops being
 # true. The flag is attached to the default transform, so an extension that replaces the transform of
 # one of these rules does not inherit it.
 collapsible_rules:
   - Expression
   - ColumnDefaultExpr
-  - LambdaArrowExpression
   - LogicalOrExpression
   - ColDefOrExpr
   - LogicalAndExpression
@@ -2106,14 +1932,11 @@ collapsible_rules:
 
 packrat_memoized_rules:
   - Expression
-  - Identifier
-  - ColId
-  - CatalogQualification
-  - SchemaQualification
-  - ReservedSchemaQualification
   - SelectParens
   - WithClause
   - TableRef
+  - ParensTableRef
+  - JoinedTableRef
 
 # ---------------------------------------------------------------------------
 # excluded_rules: no transformer stub generated, no semantic value extracted
@@ -2123,11 +1946,10 @@ packrat_memoized_rules:
 excluded_rules:
   # Syntax only: the 'EXTERNAL' 'RESOURCE' keyword pair, shared by every singular form.
   - ExternalResourceKeyword
+  - IndexConcurrently
   # Suggestion-only: exists so autocomplete offers the special SHOW forms as keywords; parsing of e.g.
   # "SHOW databases" resolves through ShowSettingName (the identifier), which the transformer special-cases.
   - ShowSpecialForm
-  - PivotStatement
-  - UnpivotStatement
   - TSDictionaryDefinition
   - TSDictionaryDefElement
   - TSDictionaryDefArg
@@ -2196,9 +2018,7 @@ excluded_rules:
   - ServerOptions
   - ServerOption
   - TablespaceOwner
-  - Program
   - TopLevelStatement
-  - Statement
   - "%whitespace"
   - List
   - Parens
@@ -2207,6 +2027,7 @@ excluded_rules:
   - ReturnsClause
   - ReturnsTable
   - ReturnsNull
+  - CalledOnNull
   - VolatilityKeyword
   - StrictClause
   - LanguageClause
@@ -2228,7 +2049,6 @@ excluded_rules:
   - PlainIdentifier
   - QuotedIdentifier
   - CharacterType
-  - IntervalNumber
   - AtTimeZoneOperator
   - PublicationFor
   - PublicationForAllTables
@@ -2256,18 +2076,9 @@ excluded_rules:
   - ValueOrValues
   - PivotKeyword
   - UnpivotKeyword
-  - Unique
   - RowOrStruct
   - SetData
-  - SelectStatementInternal
-  - SimpleSelect
-  - TableRef
-  - WithClause
-  - WindowDefinition
   - ExcludeOrExcept
-  # expression.gram rules kept manual during incremental transformer generation migration
-  - OverClause
-  - PrefixExpression
   - ShowSettingAlias
   - ChainClause
   - NoChain
@@ -2277,7 +2088,6 @@ excluded_rules:
 
 MatchRecognizeClauseEntry:
   type: "MatchRecognizeClause"
-  by_value: true
   rules:
     - MatchRecognizeClause
     - MRPartition
@@ -2291,12 +2101,10 @@ MatchRecognizeClauseEntry:
     - MRDefine
 MatchRecognizeSubset:
   type: "MatchRecognizeSubset"
-  by_value: true
   rules:
     - SubsetElement
 MatchRecognizeSubsetList:
-  type: "vector<MatchRecognizeSubset>"
-  by_value: true
+  type: "std::vector<MatchRecognizeSubset>"
   rules:
     - SubsetClause
 MeasureSemantics:
@@ -2318,7 +2126,6 @@ MatchRecognizeRows:
     - WithUnmatchedRows
 MatchRecognizeAfterMatchClause:
   type: "MatchRecognizeAfterMatchClause"
-  by_value: true
   rules:
     - AfterMatchSkip
     - AfterMatchSkipTarget

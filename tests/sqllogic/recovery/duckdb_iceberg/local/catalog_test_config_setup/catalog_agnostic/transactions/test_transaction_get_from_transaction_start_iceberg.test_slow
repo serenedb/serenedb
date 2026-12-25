@@ -1,8 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3056
-
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 statement ok
@@ -19,6 +14,10 @@ set enable_logging=true
 
 statement ok
 set logging_level='debug'
+
+# SereneDB reads the latest Iceberg metadata by default. Enable transaction-start snapshots for both connections.
+statement ok
+SET GLOBAL iceberg_use_metadata_log = true;
 
 # Perform an INSERT and COMMIT it
 statement ok
@@ -53,8 +52,17 @@ connection con1
 query
 select * from my_datalake.default_${__DATABASE__}.multi_transaction_read order by all;
 ----
+a	b
 0	0
 
 connection con1
 statement ok
 rollback
+
+# A new transaction must see the row that the older snapshot excluded.
+query
+select * from my_datalake.default_${__DATABASE__}.multi_transaction_read order by all;
+----
+a	b
+0	0
+2	2

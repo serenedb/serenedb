@@ -31,7 +31,6 @@
 #include <iresearch/common/vector/flat_vector.hpp>
 #include <iresearch/common/vector/string_vector.hpp>
 #include <limits>
-#include <numeric>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -51,6 +50,7 @@
 #include "iresearch/formats/column/codecs/text/string_tuning.hpp"
 #include "iresearch/formats/column/codecs/tuning.hpp"
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/system_compiler.hpp"
 
 namespace irs::codecs::text::onpair {
@@ -130,8 +130,8 @@ struct Scan : EntryScan {
     }
   }
 
-  template<typename Frames>
-  void DecodeFrame(Frames& s, uint32_t f, char* out) {
+  template<typename Frames, typename Visit>
+  void WalkFrame(Frames& s, uint32_t f, char* out, Visit&& visit) {
     const auto& m = s.frames[f];
     const auto tokens = TokenFrame(m, table.Bits());
     const auto* stream =
@@ -146,14 +146,25 @@ struct Scan : EntryScan {
       }
       const auto n =
         table.Decode(stream, token, count, out + off, m.raw_len - off);
-      const std::string_view v{out + off, n};
-      s.Keep(e, v);
+      visit(e, std::string_view{out + off, n});
       off += n;
       token += count;
     }
     if (off != m.raw_len) [[unlikely]] {
       ThrowCorrupted("text", "frame is inconsistent");
     }
+  }
+
+  template<typename Frames>
+  void DecodeFrame(Frames& s, uint32_t f, char* out) {
+    WalkFrame(s, f, out, [&](uint32_t e, std::string_view v) { s.Keep(e, v); });
+  }
+
+  template<typename Frames>
+  void Stream(Frames& s, uint32_t f, char* out, uint32_t* ends) {
+    WalkFrame(s, f, out, [&](uint32_t, std::string_view v) {
+      *ends++ = static_cast<uint32_t>(v.data() + v.size() - out);
+    });
   }
 
   template<typename Frames, typename Out>
@@ -425,7 +436,7 @@ void Codec::Train(std::span<const duckdb::string_t> entries, uint64_t raw) {
 
 void Codec::Finalize() {
   _order.resize(_tokens.size());
-  std::iota(_order.begin(), _order.end(), 0);
+  absl::c_iota(_order, 0);
   absl::c_stable_sort(
     _order, [&](uint32_t a, uint32_t b) { return _tokens[a] < _tokens[b]; });
   std::vector<std::string> sorted;
@@ -453,6 +464,7 @@ void Codec::Finalize() {
   }
   _chains.resize(n);
   _stack.clear();
+  irs::containers::ReserveMore(_stack, n);
   for (uint32_t t = 0; t < n; ++t) {
     const std::string_view token = _tokens[t];
     while (!_stack.empty() && !token.starts_with(_tokens[_stack.back()])) {

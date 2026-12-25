@@ -21,11 +21,11 @@ public:
 
 	explicit WindowSelfJoinOptimizer(Optimizer &optimizer);
 
-	unique_ptr<LogicalOperator> Optimize(unique_ptr<LogicalOperator> op);
+	std::unique_ptr<LogicalOperator> Optimize(std::unique_ptr<LogicalOperator> op);
 
 private:
 	bool CanOptimize(const BoundWindowExpression &w_expr, const BoundWindowExpression &w_expr0) const;
-	unique_ptr<LogicalOperator> OptimizeInternal(unique_ptr<LogicalOperator> op, ColumnBindingReplacer &replacer);
+	std::unique_ptr<LogicalOperator> OptimizeInternal(std::unique_ptr<LogicalOperator> op, ColumnBindingReplacer &replacer);
 
 	Optimizer &optimizer;
 	//! The parameters of the enclosing PREPARE, which copied parameter expressions must keep pointing to

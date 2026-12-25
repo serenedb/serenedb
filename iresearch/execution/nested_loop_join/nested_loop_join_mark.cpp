@@ -1,6 +1,7 @@
 #include "iresearch/common/operator/comparison_operators.hpp"
 #include "iresearch/common/vector/constant_vector.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
+#include "iresearch/common/types/interval.hpp"
 #include "iresearch/common/types/vector.hpp"
 #include "iresearch/common/uhugeint.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
@@ -73,39 +74,35 @@ static void MarkJoinNested(const Vector &left, const Vector &right, idx_t lcount
 			continue;
 		}
 		ConstantVector::Reference(left_reference, count_t(rcount), left, i, lcount);
-		idx_t count;
 		ValidityMask null_mask(rcount);
 		null_mask.SetAllValid(rcount);
-		switch (comparison_type) {
-		case ExpressionType::COMPARE_EQUAL:
-			count = VectorOperations::Equals(left_reference, right, nullptr, rcount, nullptr, nullptr, &null_mask);
-			break;
-		case ExpressionType::COMPARE_NOTEQUAL:
-			count = VectorOperations::NotEquals(left_reference, right, nullptr, rcount, nullptr, nullptr, &null_mask);
-			break;
-		case ExpressionType::COMPARE_LESSTHAN:
-			count = VectorOperations::LessThan(left_reference, right, nullptr, rcount, nullptr, nullptr, &null_mask);
-			break;
-		case ExpressionType::COMPARE_GREATERTHAN:
-			count = VectorOperations::GreaterThan(left_reference, right, nullptr, rcount, nullptr, nullptr, &null_mask);
-			break;
-		case ExpressionType::COMPARE_LESSTHANOREQUALTO:
-			count =
-			    VectorOperations::LessThanEquals(left_reference, right, nullptr, rcount, nullptr, nullptr, &null_mask);
-			break;
-		case ExpressionType::COMPARE_GREATERTHANOREQUALTO:
-			count = VectorOperations::GreaterThanEquals(left_reference, right, nullptr, rcount, nullptr, nullptr,
-			                                            &null_mask);
-			break;
-		case ExpressionType::COMPARE_DISTINCT_FROM:
-			count = VectorOperations::DistinctFrom(left_reference, right, nullptr, rcount, nullptr, nullptr);
-			break;
-		case ExpressionType::COMPARE_NOT_DISTINCT_FROM:
-			count = VectorOperations::NotDistinctFrom(left_reference, right, nullptr, rcount, nullptr, nullptr);
-			break;
-		default:
-			throw InternalException("Unsupported comparison type for MarkJoinNested");
-		}
+		const auto count = [&]() -> idx_t {
+			switch (comparison_type) {
+			case ExpressionType::COMPARE_EQUAL:
+				return VectorOperations::Equals(left_reference, right, nullptr, rcount, nullptr, nullptr, &null_mask);
+			case ExpressionType::COMPARE_NOTEQUAL:
+				return VectorOperations::NotEquals(left_reference, right, nullptr, rcount, nullptr, nullptr,
+				                                   &null_mask);
+			case ExpressionType::COMPARE_LESSTHAN:
+				return VectorOperations::LessThan(left_reference, right, nullptr, rcount, nullptr, nullptr,
+				                                  &null_mask);
+			case ExpressionType::COMPARE_GREATERTHAN:
+				return VectorOperations::GreaterThan(left_reference, right, nullptr, rcount, nullptr, nullptr,
+				                                     &null_mask);
+			case ExpressionType::COMPARE_LESSTHANOREQUALTO:
+				return VectorOperations::LessThanEquals(left_reference, right, nullptr, rcount, nullptr, nullptr,
+				                                        &null_mask);
+			case ExpressionType::COMPARE_GREATERTHANOREQUALTO:
+				return VectorOperations::GreaterThanEquals(left_reference, right, nullptr, rcount, nullptr, nullptr,
+				                                           &null_mask);
+			case ExpressionType::COMPARE_DISTINCT_FROM:
+				return VectorOperations::DistinctFrom(left_reference, right, nullptr, rcount, nullptr, nullptr);
+			case ExpressionType::COMPARE_NOT_DISTINCT_FROM:
+				return VectorOperations::NotDistinctFrom(left_reference, right, nullptr, rcount, nullptr, nullptr);
+			default:
+				throw InternalException("Unsupported comparison type for MarkJoinNested");
+			}
+		}();
 		if (count > 0) {
 			found_match[i] = true;
 		} else if (found_unknown && null_mask.CountValid(rcount) < rcount) {
@@ -142,6 +139,8 @@ static void MarkJoinSwitch(const Vector &left, const Vector &right, idx_t lcount
 		return TemplatedMarkJoin<float, OP>(left, right, lcount, rcount, found_match);
 	case PhysicalType::DOUBLE:
 		return TemplatedMarkJoin<double, OP>(left, right, lcount, rcount, found_match);
+	case PhysicalType::INTERVAL:
+		return TemplatedMarkJoin<interval_t, OP>(left, right, lcount, rcount, found_match);
 	case PhysicalType::VARCHAR:
 		return TemplatedMarkJoin<string_t, OP>(left, right, lcount, rcount, found_match);
 	default:
@@ -182,7 +181,7 @@ static void MarkJoinComparisonSwitch(const Vector &left, const Vector &right, id
 }
 
 void NestedLoopJoinMark::Perform(DataChunk &left, ColumnDataCollection &right, bool found_match[],
-                                 const vector<JoinCondition> &conditions, optional_ptr<bool> found_unknown) {
+                                 const std::vector<JoinCondition> &conditions, optional_ptr<bool> found_unknown) {
 	D_ASSERT(conditions.size() == 1);
 	// initialize a new temporary selection vector for the left chunk
 	// loop over all chunks in the RHS

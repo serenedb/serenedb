@@ -51,7 +51,9 @@
 #include "iresearch/main/settings.hpp"
 #include "iresearch/logging/logger.hpp"
 #include <absl/algorithm/container.h>
-#include <algorithm>
+#include <absl/strings/match.h>
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
 
 namespace duckdb {
 
@@ -159,7 +161,7 @@ SchemaCatalogEntry &Catalog::GetEntrySchema(NoCheckTag, CatalogTransaction trans
 		return GetSchema(transaction, name.Schema());
 	}
 	// nested entry ([catalog, schema_path..., name]): navigate the (nested) schema path
-	vector<Identifier> schema_path(path.begin() + 1, path.end() - 1);
+	std::vector<Identifier> schema_path(path.begin() + 1, path.end() - 1);
 	return *GetSchema(transaction, schema_path, OnEntryNotFound::THROW_EXCEPTION);
 }
 
@@ -170,7 +172,7 @@ optional_ptr<CatalogEntry> Catalog::CreateTable(ClientContext &context, BoundCre
 	return CreateTable(GetCatalogTransaction(context), info);
 }
 
-optional_ptr<CatalogEntry> Catalog::CreateTable(ClientContext &context, unique_ptr<CreateTableInfo> info) {
+optional_ptr<CatalogEntry> Catalog::CreateTable(ClientContext &context, std::unique_ptr<CreateTableInfo> info) {
 	auto binder = Binder::CreateBinder(context);
 	auto bound_info = binder->BindCreateTableInfo(std::move(info));
 	return CreateTable(context, *bound_info);
@@ -331,32 +333,32 @@ optional_ptr<CatalogEntry> Catalog::CreateCollation(CatalogTransaction transacti
 // Index
 //===--------------------------------------------------------------------===//
 
-unique_ptr<LogicalOperator> Catalog::BindCreateIndex(Binder &binder, CreateStatement &stmt, TableCatalogEntry &table,
-                                                     unique_ptr<LogicalOperator> plan) {
+std::unique_ptr<LogicalOperator> Catalog::BindCreateIndex(Binder &binder, CreateStatement &stmt, TableCatalogEntry &table,
+                                                     std::unique_ptr<LogicalOperator> plan) {
 	throw NotImplementedException("BindCreateIndex not supported by this catalog");
 }
 
-unique_ptr<LogicalOperator> Catalog::BindCreateViewIndex(Binder &binder, CreateStatement &stmt, ViewCatalogEntry &view,
-                                                         unique_ptr<LogicalOperator> plan) {
+std::unique_ptr<LogicalOperator> Catalog::BindCreateViewIndex(Binder &binder, CreateStatement &stmt, ViewCatalogEntry &view,
+                                                         std::unique_ptr<LogicalOperator> plan) {
 	throw BinderException("can only create an index on a base table");
 }
 
-unique_ptr<LogicalOperator> Catalog::BindAlterAddIndex(Binder &binder, TableCatalogEntry &table_entry,
-                                                       unique_ptr<LogicalOperator> plan,
-                                                       unique_ptr<CreateIndexInfo> create_info,
-                                                       unique_ptr<AlterTableInfo> alter_info) {
+std::unique_ptr<LogicalOperator> Catalog::BindAlterAddIndex(Binder &binder, TableCatalogEntry &table_entry,
+                                                       std::unique_ptr<LogicalOperator> plan,
+                                                       std::unique_ptr<CreateIndexInfo> create_info,
+                                                       std::unique_ptr<AlterTableInfo> alter_info) {
 	throw NotImplementedException("BindAlterAddIndex not supported by this catalog");
 }
 
-unique_ptr<TableRef> Catalog::RemoteExecute(ClientContext &context, unique_ptr<QueryNode> node) {
+std::unique_ptr<TableRef> Catalog::RemoteExecute(ClientContext &context, std::unique_ptr<QueryNode> node) {
 	throw NotImplementedException("RemoteExecute(QueryNode) not supported by this catalog");
 }
 
-unique_ptr<TableRef> Catalog::RemoteExecute(ClientContext &context, unique_ptr<SQLStatement> statement) {
+std::unique_ptr<TableRef> Catalog::RemoteExecute(ClientContext &context, std::unique_ptr<SQLStatement> statement) {
 	throw NotImplementedException("RemoteExecute(SQLStatement) not supported by this catalog");
 }
 
-unique_ptr<TableRef> Catalog::RemoteExecute(ClientContext &context, const string &sql) {
+std::unique_ptr<TableRef> Catalog::RemoteExecute(ClientContext &context, const std::string &sql) {
 	throw NotImplementedException("RemoteExecute(string) not supported by this catalog");
 }
 
@@ -382,6 +384,17 @@ void Catalog::DropTablespace(CatalogTransaction transaction, DropInfo &info) {
 
 optional_ptr<CatalogEntry> Catalog::CreateSubscription(CatalogTransaction transaction, CreateSubscriptionInfo &info) {
 	throw NotImplementedException("CREATE SUBSCRIPTION is not supported by a %s catalog", GetCatalogType());
+}
+
+void Catalog::Vacuum(ClientContext &context, const VacuumOptions &options, optional_ptr<CatalogEntry> target) {
+}
+
+void Catalog::Reindex(ClientContext &context, const QualifiedName &index) {
+	throw NotImplementedException("REINDEX is not supported by a %s catalog", GetCatalogType());
+}
+
+void Catalog::ExecuteJob(ClientContext &context, CatalogEntry &job) {
+	throw NotImplementedException("EXECUTE JOB is not supported by a %s catalog", GetCatalogType());
 }
 
 void Catalog::DropRole(CatalogTransaction transaction, const DropInfo &info) {
@@ -429,7 +442,7 @@ bool Catalog::SupportsPushdown(const SQLStatement &statement) {
 	return true;
 }
 
-string Catalog::GetConnectDisplay() {
+std::string Catalog::GetConnectDisplay() {
 	return GetAttached().GetName().GetIdentifierName();
 }
 
@@ -522,11 +535,6 @@ optional_ptr<SchemaCatalogEntry> Catalog::GetSchema(NoCheckTag, ClientContext &c
 	return FindSchema(retriever, schema_lookup, if_not_found).schema;
 }
 
-struct SchemaPathCandidateList {
-	vector<vector<Identifier>> candidates;
-	string parse_error;
-};
-
 optional_ptr<SchemaCatalogEntry>
 Catalog::LookupSchemaPath(CatalogTransaction transaction, const EntryLookupInfo &schema_lookup,
                           OnEntryNotFound if_not_found,
@@ -546,7 +554,7 @@ Catalog::LookupSchemaPath(CatalogTransaction transaction, const EntryLookupInfo 
 		}
 		if (!entry) {
 			if (if_not_found == OnEntryNotFound::THROW_EXCEPTION) {
-				throw CatalogException::MissingEntry(lookup, string());
+				throw CatalogException::MissingEntry(lookup, "");
 			}
 			return nullptr;
 		}
@@ -556,14 +564,14 @@ Catalog::LookupSchemaPath(CatalogTransaction transaction, const EntryLookupInfo 
 }
 
 optional_ptr<SchemaCatalogEntry> Catalog::GetSchema(NoCheckTag, ClientContext &context, const Identifier &catalog_name,
-                                                    const vector<Identifier> &schema_path,
+                                                    const std::vector<Identifier> &schema_path,
                                                     OnEntryNotFound if_not_found) {
 	CatalogEntryRetriever retriever(NoCheck, context);
 	return FindSchema(retriever, catalog_name, schema_path, if_not_found).schema;
 }
 
 CatalogEntryLookup Catalog::FindSchema(CatalogEntryRetriever &retriever, const Identifier &catalog_name,
-                                       const vector<Identifier> &schema_path, OnEntryNotFound if_not_found) {
+                                       const std::vector<Identifier> &schema_path, OnEntryNotFound if_not_found) {
 	D_ASSERT(!schema_path.empty());
 	auto found = FindSchema(
 	    retriever,
@@ -590,7 +598,7 @@ CatalogEntryLookup Catalog::FindSchema(CatalogEntryRetriever &retriever, const I
 }
 
 optional_ptr<SchemaCatalogEntry> Catalog::GetSchema(NoCheckTag, CatalogTransaction transaction,
-                                                    const vector<Identifier> &schema_path,
+                                                    const std::vector<Identifier> &schema_path,
                                                     OnEntryNotFound if_not_found) {
 	D_ASSERT(!schema_path.empty());
 	auto path = schema_path;
@@ -620,8 +628,8 @@ static idx_t ListingRank(Catalog &catalog) {
 	return catalog.Compatibility() == SqlCompatibility::POSTGRES ? 0 : 1;
 }
 
-static void LogSkippedListing(ClientContext &context, const string &what, const std::exception &ex) {
-	auto message = StringUtil::Format("catalog listing skipped %s: %s", what, ErrorData(ex).Message());
+static void LogSkippedListing(ClientContext &context, std::string_view what, const std::exception &ex) {
+	auto message = absl::StrCat("catalog listing skipped ", what, ": ", ErrorData(ex).Message());
 	if (!context.EmitWarning(message.c_str(), {})) {
 		DUCKDB_LOG_DEBUG(context, message);
 	}
@@ -630,9 +638,9 @@ static void LogSkippedListing(ClientContext &context, const string &what, const 
 //===--------------------------------------------------------------------===//
 // Lookup
 //===--------------------------------------------------------------------===//
-vector<SimilarCatalogEntry> Catalog::SimilarEntriesInSchemas(ClientContext &context, const EntryLookupInfo &lookup_info,
+std::vector<SimilarCatalogEntry> Catalog::SimilarEntriesInSchemas(ClientContext &context, const EntryLookupInfo &lookup_info,
                                                              const reference_set_t<SchemaCatalogEntry> &schemas) {
-	vector<SimilarCatalogEntry> results;
+	std::vector<SimilarCatalogEntry> results;
 	for (auto schema_ref : schemas) {
 		auto &schema = schema_ref.get();
 		if (!CatalogEntryRetriever(context).Shows(schema.catalog.GetAttached())) {
@@ -667,10 +675,10 @@ vector<SimilarCatalogEntry> Catalog::SimilarEntriesInSchemas(ClientContext &cont
 	return results;
 }
 
-vector<CatalogSearchEntry> GetCatalogEntries(CatalogEntryRetriever &retriever, const Identifier &catalog,
+std::vector<CatalogSearchEntry> GetCatalogEntries(CatalogEntryRetriever &retriever, const Identifier &catalog,
                                              const Identifier &schema, CatalogType lookup_type = CatalogType::INVALID) {
 	auto &context = retriever.GetContext();
-	vector<CatalogSearchEntry> entries;
+	std::vector<CatalogSearchEntry> entries;
 	auto &search_path = retriever.GetSearchPath();
 	if (IsInvalidCatalog(catalog) && IsInvalidSchema(schema)) {
 		// no catalog or schema provided - scan the entire search path.
@@ -777,21 +785,16 @@ bool IsScalarFunction(CatalogType type) {
 
 CatalogException Catalog::UnrecognizedConfigurationError(ClientContext &context, const Identifier &name) {
 	if (Settings::IsValidCustomName(name.GetIdentifierName())) {
-		return CatalogException::MissingEntry("configuration parameter", name, vector<Identifier>());
+		return CatalogException::MissingEntry("configuration parameter", name, std::vector<Identifier>());
 	}
 	// get a list of all options
 	const auto visible = [&](const Identifier &setting) {
 		return Settings::IsVisible(context, Role(context), setting);
 	};
-	vector<Identifier> potential_names;
+	std::vector<Identifier> potential_names;
 	for (auto &option : DBConfig::GetOptionNames()) {
 		if (visible(option)) {
 			potential_names.push_back(option);
-		}
-	}
-	for (auto &entry : DBConfig::GetConfig(context).GetExtensionSettings()) {
-		if (visible(entry.first)) {
-			potential_names.push_back(entry.first);
 		}
 	}
 	throw CatalogException::MissingEntry("configuration parameter", name, potential_names);
@@ -807,10 +810,10 @@ CatalogException Catalog::CreateMissingEntryException(CatalogEntryRetriever &ret
 	reference_set_t<SchemaCatalogEntry> unseen_schemas;
 	auto &db_manager = DatabaseManager::Get(context);
 	auto databases = db_manager.GetDatabases(context);
-	std::stable_sort(databases.begin(), databases.end(),
-	                 [](const shared_ptr<AttachedDatabase> &left, const shared_ptr<AttachedDatabase> &right) {
-		                 return ListingRank(left->GetCatalog()) < ListingRank(right->GetCatalog());
-	                 });
+	absl::c_stable_sort(databases,
+	                    [](const std::shared_ptr<AttachedDatabase> &left, const std::shared_ptr<AttachedDatabase> &right) {
+		                    return ListingRank(left->GetCatalog()) < ListingRank(right->GetCatalog());
+	                    });
 
 	auto default_database = retriever.DefaultCatalog();
 	identifier_set_t search_path_catalogs;
@@ -825,7 +828,7 @@ CatalogException Catalog::CreateMissingEntryException(CatalogEntryRetriever &ret
 		    !CatalogEntryRetriever(context).Shows(*database)) {
 			continue;
 		}
-		vector<reference<SchemaCatalogEntry>> current_schemas;
+		std::vector<std::reference_wrapper<SchemaCatalogEntry>> current_schemas;
 		try {
 			current_schemas = database->GetCatalog().GetSchemas(context);
 		} catch (const InterruptException &) {
@@ -845,15 +848,15 @@ CatalogException Catalog::CreateMissingEntryException(CatalogEntryRetriever &ret
 	// however, if there is an exact match in another schema, we will always show it
 	static constexpr const double UNSEEN_PENALTY = 0.2;
 	auto unseen_entries = SimilarEntriesInSchemas(context, lookup_info, unseen_schemas);
-	set<string> suggestions;
+	std::set<std::string> suggestions;
 
 	if (!unseen_entries.empty() && (unseen_entries[0].score == 1.0 || unseen_entries[0].score - UNSEEN_PENALTY >
 	                                                                      (entries.empty() ? 0.0 : entries[0].score))) {
 		// the closest matching entry requires qualification as it is not in the default search path
 		// check how to minimally qualify this entry
 		for (auto &unseen_entry : unseen_entries) {
-			auto catalog_name = unseen_entry.schema->catalog.GetName();
-			auto schema_name = unseen_entry.schema->name;
+			auto &catalog_name = unseen_entry.schema->catalog.GetName();
+			auto &schema_name = unseen_entry.schema->name;
 			bool qualify_database = true;
 			bool qualify_schema = true;
 			try {
@@ -864,8 +867,7 @@ CatalogException Catalog::CreateMissingEntryException(CatalogEntryRetriever &ret
 				qualify_database = true;
 				qualify_schema = true;
 			}
-			auto qualified_name = unseen_entry.GetQualifiedName(qualify_database, qualify_schema);
-			suggestions.insert(qualified_name);
+			suggestions.insert(unseen_entry.GetQualifiedName(qualify_database, qualify_schema));
 		}
 	} else if (!entries.empty()) {
 		for (auto &entry : entries) {
@@ -873,13 +875,13 @@ CatalogException Catalog::CreateMissingEntryException(CatalogEntryRetriever &ret
 		}
 	}
 
-	string did_you_mean;
+	std::string did_you_mean;
 	if (suggestions.size() > 2) {
-		string last = *suggestions.rbegin();
-		suggestions.erase(last);
-		did_you_mean = StringUtil::Join(suggestions, ", ") + ", or " + last;
+		auto last = std::prev(suggestions.end());
+		did_you_mean = absl::StrJoin(suggestions.begin(), last, ", ");
+		absl::StrAppend(&did_you_mean, ", or ", *last);
 	} else {
-		did_you_mean = StringUtil::Join(suggestions, " or ");
+		did_you_mean = absl::StrJoin(suggestions, " or ");
 	}
 
 	return CatalogException::MissingEntry(lookup_info, did_you_mean);
@@ -917,7 +919,7 @@ CatalogEntryLookup Catalog::TryLookupEntryInternal(CatalogTransaction transactio
 	}
 	// the (possibly nested) schema qualification is everything up to the entry name; LookupSchema resolves it
 	auto &full_path = lookup_info.GetQualifiedName().Path();
-	vector<Identifier> schema_path(full_path.begin(), full_path.end() - 1);
+	std::vector<Identifier> schema_path(full_path.begin(), full_path.end() - 1);
 	auto schema_lookup = EntryLookupInfo::SchemaLookup(lookup_info, std::move(schema_path));
 	auto schema_entry = LookupSchema(transaction, schema_lookup, OnEntryNotFound::RETURN_NULL);
 	if (!schema_entry) {
@@ -996,7 +998,7 @@ CatalogEntryLookup Catalog::TryLookupEntryAcrossCatalogs(CatalogEntryRetriever &
                                                          OnEntryNotFound if_not_found) {
 	auto &catalog = lookup_info.GetCatalog();
 	auto &schema = lookup_info.GetSchema();
-	vector<CatalogLookup> lookups;
+	std::vector<CatalogLookup> lookups;
 	auto &lookup_path = lookup_info.GetQualifiedName().Path();
 	if (lookup_path.size() > 3) {
 		// the entry is qualified with a nested schema path ([catalog, schema path..., name]) - this is unambiguous,
@@ -1015,7 +1017,7 @@ CatalogEntryLookup Catalog::TryLookupEntryAcrossCatalogs(CatalogEntryRetriever &
 	auto entries = GetCatalogEntries(retriever, catalog, schema, type);
 	const bool routine = IsScalarFunction(type) || IsTableFunction(type);
 	const bool skip_temporary = routine && catalog.empty() && schema.empty() && retriever.SkipsTemporaryRoutines();
-	vector<CatalogLookup> final_lookups;
+	std::vector<CatalogLookup> final_lookups;
 	lookups.reserve(entries.size());
 	for (auto &entry : entries) {
 		if (skip_temporary && entry.GetCatalog() == TEMP_CATALOG) {
@@ -1069,17 +1071,18 @@ CatalogEntryLookup Catalog::LookupEntry(CatalogEntryRetriever &retriever, const 
 }
 
 static void ThrowDefaultTableAmbiguityException(CatalogEntryLookup &base_lookup, CatalogEntryLookup &default_table,
-                                                const string &name) {
+                                                const std::string &name) {
 	auto entry_type = CatalogTypeToString(base_lookup.entry->type);
-	string fully_qualified_name_hint;
+	std::string fully_qualified_name_hint;
 	if (base_lookup.schema) {
-		fully_qualified_name_hint =
-		    StringUtil::Format(": '%s.%s.%s'", SQLIdentifier(base_lookup.schema->catalog.GetName()),
-		                       SQLIdentifier(base_lookup.schema->name), SQLIdentifier(base_lookup.entry->name));
+		fully_qualified_name_hint = absl::StrCat(": '", SQLIdentifier::ToString(base_lookup.schema->catalog.GetName()),
+		                                         ".", SQLIdentifier::ToString(base_lookup.schema->name), ".",
+		                                         SQLIdentifier::ToString(base_lookup.entry->name), "'");
 	}
-	string fully_qualified_catalog_name_hint =
-	    StringUtil::Format(": '%s.%s.%s'", SQLIdentifier(default_table.schema->catalog.GetName()),
-	                       SQLIdentifier(default_table.schema->name), SQLIdentifier(default_table.entry->name));
+	auto fully_qualified_catalog_name_hint =
+	    absl::StrCat(": '", SQLIdentifier::ToString(default_table.schema->catalog.GetName()), ".",
+	                 SQLIdentifier::ToString(default_table.schema->name), ".",
+	                 SQLIdentifier::ToString(default_table.entry->name), "'");
 	throw CatalogException(
 	    "Ambiguity detected for '%s': this could either refer to the '%s' '%s', or the "
 	    "attached catalog '%s' which has a default table. To avoid this error, either detach the catalog and "
@@ -1094,8 +1097,8 @@ static bool TakesPositionalArguments(const FunctionSignature &signature, idx_t c
 }
 
 template <class T>
-static bool AnyTakesPositionalArguments(const vector<shared_ptr<const T>> &functions, idx_t count) {
-	return absl::c_any_of(functions, [&](const shared_ptr<const T> &function) {
+static bool AnyTakesPositionalArguments(const std::vector<std::shared_ptr<const T>> &functions, idx_t count) {
+	return absl::c_any_of(functions, [&](const std::shared_ptr<const T> &function) {
 		return TakesPositionalArguments(function->GetSignature(), count);
 	});
 }
@@ -1114,7 +1117,7 @@ static bool TakesPositionalArguments(CatalogEntry &entry, idx_t count) {
 	case CatalogType::MACRO_ENTRY:
 	case CatalogType::TABLE_MACRO_ENTRY: {
 		auto &macros = entry.Cast<MacroCatalogEntry>().macros;
-		return absl::c_any_of(macros, [&](const unique_ptr<MacroFunction> &macro) {
+		return absl::c_any_of(macros, [&](const std::unique_ptr<MacroFunction> &macro) {
 			return count <= macro->parameters.size() &&
 			       count + macro->default_parameters.size() >= macro->parameters.size();
 		});
@@ -1124,7 +1127,7 @@ static bool TakesPositionalArguments(CatalogEntry &entry, idx_t count) {
 	}
 }
 
-CatalogEntryLookup Catalog::TryLookupEntry(CatalogEntryRetriever &retriever, const vector<CatalogLookup> &lookups,
+CatalogEntryLookup Catalog::TryLookupEntry(CatalogEntryRetriever &retriever, const std::vector<CatalogLookup> &lookups,
                                            const EntryLookupInfo &lookup_info, OnEntryNotFound if_not_found,
                                            bool allow_default_lookup) {
 	auto &context = retriever.GetContext();
@@ -1250,15 +1253,14 @@ CatalogEntryLookup Catalog::TryLookupEntry(CatalogEntryRetriever &retriever, con
 	if (schemas.empty() && !lookups.empty() && report_missing_schema) {
 		// the schema qualification is everything between the catalog and the entry name - for a nested schema this
 		// is more than one component
-		vector<string> schema_components;
+		std::string schema_name;
 		for (idx_t i = lookup_path.size() > 2 ? 1 : 0; i + 1 < lookup_path.size(); i++) {
 			if (!lookup_path[i].empty()) {
-				schema_components.push_back(lookup_path[i].GetIdentifierName());
+				absl::StrAppend(&schema_name, schema_name.empty() ? "" : ".", lookup_path[i].GetIdentifierName());
 			}
 		}
-		if (!schema_components.empty()) {
-			auto schema_name = StringUtil::Join(schema_components, ".");
-			string relation_name = schema_name + "." + lookup_info.GetEntryName();
+		if (!schema_name.empty()) {
+			auto relation_name = absl::StrCat(schema_name, ".", lookup_info.GetEntryName());
 			auto except =
 			    CatalogException(lookup_info.GetErrorContext(),
 			                     "%s with name \"%s\" does not exist because schema \"%s\" does not exist.",
@@ -1440,7 +1442,7 @@ CatalogEntryLookup Catalog::FindSchema(CatalogEntryRetriever &retriever, const E
 		auto result = catalog->GetSchema(retriever.GetContext(), schema_lookup, on_not_found);
 		if (result && !retriever.Shows(*result)) {
 			if (on_not_found == OnEntryNotFound::THROW_EXCEPTION) {
-				throw CatalogException::MissingEntry(schema_lookup, string());
+				throw CatalogException::MissingEntry(schema_lookup, "");
 			}
 			hidden = true;
 			continue;
@@ -1457,15 +1459,15 @@ CatalogEntryLookup Catalog::FindSchema(CatalogEntryRetriever &retriever, const E
 	return {nullptr, nullptr, ErrorData(), hidden};
 }
 
-vector<reference<SchemaCatalogEntry>> Catalog::GetSchemas(ClientContext &context) {
-	vector<reference<SchemaCatalogEntry>> schemas;
+std::vector<std::reference_wrapper<SchemaCatalogEntry>> Catalog::GetSchemas(ClientContext &context) {
+	std::vector<std::reference_wrapper<SchemaCatalogEntry>> schemas;
 	ScanSchemas(context, [&](SchemaCatalogEntry &entry) { schemas.push_back(entry); });
 	return schemas;
 }
 
-vector<reference<SchemaCatalogEntry>> Catalog::GetSchemas(CatalogEntryRetriever &retriever,
-                                                          const string &catalog_name) {
-	vector<reference<Catalog>> catalogs;
+std::vector<std::reference_wrapper<SchemaCatalogEntry>> Catalog::GetSchemas(CatalogEntryRetriever &retriever,
+                                                          const std::string &catalog_name) {
+	std::vector<std::reference_wrapper<Catalog>> catalogs;
 	if (IsInvalidCatalog(catalog_name)) {
 		reference_set_t<Catalog> inserted_catalogs;
 
@@ -1488,7 +1490,7 @@ vector<reference<SchemaCatalogEntry>> Catalog::GetSchemas(CatalogEntryRetriever 
 	} else {
 		catalogs.push_back(Catalog::GetCatalog(retriever, Identifier(catalog_name)));
 	}
-	vector<reference<SchemaCatalogEntry>> result;
+	std::vector<std::reference_wrapper<SchemaCatalogEntry>> result;
 	for (auto catalog : catalogs) {
 		auto schemas = catalog.get().GetSchemas(retriever.GetContext());
 		result.insert(result.end(), schemas.begin(), schemas.end());
@@ -1496,16 +1498,23 @@ vector<reference<SchemaCatalogEntry>> Catalog::GetSchemas(CatalogEntryRetriever 
 	return result;
 }
 
-vector<reference<SchemaCatalogEntry>> Catalog::GetSchemas(ClientContext &context, const string &catalog_name) {
+std::vector<std::reference_wrapper<SchemaCatalogEntry>> Catalog::GetSchemas(ClientContext &context, const std::string &catalog_name) {
 	CatalogEntryRetriever retriever(NoCheck, context);
 	return GetSchemas(retriever, catalog_name);
 }
 
-vector<reference<SchemaCatalogEntry>>
+static bool HoldsAny(Catalog &catalog, std::initializer_list<CatalogType> types) {
+	return types.size() == 0 || absl::c_any_of(types, [&](CatalogType type) {
+		       return catalog.CatalogTypeLookupRule(type) != CatalogLookupBehavior::NEVER_LOOKUP;
+	       });
+}
+
+std::vector<std::reference_wrapper<SchemaCatalogEntry>>
 Catalog::GetAllSchemas(const CatalogEntryRetriever &retriever, bool include_hidden,
-                       const std::function<bool(AttachedDatabase &)> &needs_database) {
+                       const std::function<bool(AttachedDatabase &)> &needs_database,
+                       std::initializer_list<CatalogType> listed) {
 	auto &context = retriever.GetContext();
-	vector<reference<SchemaCatalogEntry>> result;
+	std::vector<std::reference_wrapper<SchemaCatalogEntry>> result;
 
 	auto &meta_transaction = MetaTransaction::Get(context);
 	auto &databases = meta_transaction.GetStatementDatabases(context);
@@ -1522,14 +1531,18 @@ Catalog::GetAllSchemas(const CatalogEntryRetriever &retriever, bool include_hidd
 		// Pin the database for the meta transaction: the returned schema (and downstream entry) references
 		// outlive this scope, and a catalog whose scan path starts no transaction (e.g. snapshot-backed
 		// catalogs) would otherwise be destroyed by a concurrent DETACH/DROP DATABASE mid-statement.
-		vector<reference<SchemaCatalogEntry>> new_schemas;
+		std::vector<std::reference_wrapper<SchemaCatalogEntry>> new_schemas;
 		try {
 			auto &db = meta_transaction.UseDatabase(database);
+			if (!HoldsAny(db.GetCatalog(), listed)) {
+				continue;
+			}
 			new_schemas = db.GetCatalog().GetSchemas(context);
 		} catch (const InterruptException &) {
 			throw;
 		} catch (const std::exception &ex) {
-			LogSkippedListing(context, StringUtil::Format("database \"%s\"", database->GetName()), ex);
+			LogSkippedListing(context, absl::StrCat("database \"", SQLQuotedIdentifier::ToString(database->GetName()), "\""),
+			                  ex);
 			continue;
 		}
 		for (auto &schema : new_schemas) {
@@ -1539,23 +1552,22 @@ Catalog::GetAllSchemas(const CatalogEntryRetriever &retriever, bool include_hidd
 		}
 	}
 	SDB_PARK_ONCE_ON_FAILURE("catalog_all_schemas_listed");
-	sort(result.begin(), result.end(),
-	     [&](reference<SchemaCatalogEntry> left_p, reference<SchemaCatalogEntry> right_p) {
-		     auto &left = left_p.get();
-		     auto &right = right_p.get();
-		     auto left_rank = ListingRank(left.catalog);
-		     auto right_rank = ListingRank(right.catalog);
-		     if (left_rank != right_rank) {
-			     return left_rank < right_rank;
-		     }
-		     if (left.catalog.GetName() < right.catalog.GetName()) {
-			     return true;
-		     }
-		     if (left.catalog.GetName() == right.catalog.GetName()) {
-			     return left.name < right.name;
-		     }
-		     return false;
-	     });
+	absl::c_sort(result, [&](std::reference_wrapper<SchemaCatalogEntry> left_p, std::reference_wrapper<SchemaCatalogEntry> right_p) {
+		auto &left = left_p.get();
+		auto &right = right_p.get();
+		auto left_rank = ListingRank(left.catalog);
+		auto right_rank = ListingRank(right.catalog);
+		if (left_rank != right_rank) {
+			return left_rank < right_rank;
+		}
+		if (left.catalog.GetName() < right.catalog.GetName()) {
+			return true;
+		}
+		if (left.catalog.GetName() == right.catalog.GetName()) {
+			return left.name < right.name;
+		}
+		return false;
+	});
 
 	return result;
 }
@@ -1563,13 +1575,15 @@ Catalog::GetAllSchemas(const CatalogEntryRetriever &retriever, bool include_hidd
 void Catalog::ScanListedEntries(const CatalogEntryRetriever &retriever, SchemaCatalogEntry &schema, CatalogType type,
                                 const std::function<void(CatalogEntry &)> &callback) {
 	auto &context = retriever.GetContext();
-	vector<reference<CatalogEntry>> entries;
+	std::vector<std::reference_wrapper<CatalogEntry>> entries;
 	try {
 		schema.Scan(context, type, [&](CatalogEntry &entry) { entries.push_back(entry); });
 	} catch (const InterruptException &) {
 		throw;
 	} catch (const std::exception &ex) {
-		LogSkippedListing(context, StringUtil::Format("schema \"%s\".\"%s\"", schema.catalog.GetName(), schema.name),
+		LogSkippedListing(context,
+		                  absl::StrCat("schema \"", SQLQuotedIdentifier::ToString(schema.catalog.GetName()), "\".\"",
+		                               SQLQuotedIdentifier::ToString(schema.name), "\""),
 		                  ex);
 		return;
 	}
@@ -1584,17 +1598,18 @@ void Catalog::ScanListedEntries(const CatalogEntryRetriever &retriever, SchemaCa
 			throw;
 		} catch (const std::exception &ex) {
 			LogSkippedListing(context,
-			                  StringUtil::Format("entry \"%s\".\"%s\".\"%s\"", schema.catalog.GetName(), schema.name,
-			                                     entry.get().name),
+			                  absl::StrCat("entry \"", SQLQuotedIdentifier::ToString(schema.catalog.GetName()), "\".\"",
+			                               SQLQuotedIdentifier::ToString(schema.name), "\".\"",
+			                               SQLQuotedIdentifier::ToString(entry.get().name), "\""),
 			                  ex);
 		}
 	}
 }
 
-vector<reference<CatalogEntry>> Catalog::GetAllEntries(const CatalogEntryRetriever &retriever,
+std::vector<std::reference_wrapper<CatalogEntry>> Catalog::GetAllEntries(const CatalogEntryRetriever &retriever,
                                                        CatalogType catalog_type) {
-	vector<reference<CatalogEntry>> result;
-	auto schemas = GetAllSchemas(retriever);
+	std::vector<std::reference_wrapper<CatalogEntry>> result;
+	auto schemas = GetAllSchemas(retriever, false, nullptr, {catalog_type});
 	for (const auto &schema_ref : schemas) {
 		ScanListedEntries(retriever, schema_ref.get(), catalog_type,
 		                  [&](CatalogEntry &entry) { result.push_back(entry); });
@@ -1717,7 +1732,7 @@ void Catalog::ScanOwned(CatalogTransaction transaction, const std::function<void
 }
 
 void Catalog::DropEntries(ClientContext &context, const catalog_entry_vector_t &entries,
-                          catalog_entry_map_t<vector<DropInfo>> &drops) {
+                          catalog_entry_map_t<std::vector<DropInfo>> &drops) {
 	for (auto &entry : entries) {
 		for (auto &drop : drops[entry]) {
 			DropEntry(context, drop);
@@ -1730,30 +1745,27 @@ ErrorData Catalog::SupportsCreateTable(BoundCreateTableInfo &info) {
 	if (!base.partition_keys.empty()) {
 		return ErrorData(
 		    ExceptionType::CATALOG,
-		    StringUtil::Format("PARTITIONED BY is not supported for tables in a %s catalog", GetCatalogType()));
+		    absl::StrCat("PARTITIONED BY is not supported for tables in a ", GetCatalogType(), " catalog"));
 	}
 	if (!base.sort_keys.empty()) {
 		return ErrorData(ExceptionType::CATALOG,
-		                 StringUtil::Format("SORTED BY is not supported for tables in a %s catalog", GetCatalogType()));
+		                 absl::StrCat("SORTED BY is not supported for tables in a ", GetCatalogType(), " catalog"));
 	}
 	if (!base.options.empty()) {
-		return ErrorData(
-		    ExceptionType::CATALOG,
-		    StringUtil::Format("WITH clause is not supported for tables in a %s catalog", GetCatalogType()));
+		return ErrorData(ExceptionType::CATALOG,
+		                 absl::StrCat("WITH clause is not supported for tables in a ", GetCatalogType(), " catalog"));
 	}
 	if (!base.tablespace.empty()) {
-		return ErrorData(
-		    ExceptionType::CATALOG,
-		    StringUtil::Format("TABLESPACE is not supported for tables in a %s catalog", GetCatalogType()));
+		return ErrorData(ExceptionType::CATALOG,
+		                 absl::StrCat("TABLESPACE is not supported for tables in a ", GetCatalogType(), " catalog"));
 	}
 	return ErrorData();
 }
 
 ErrorData Catalog::SupportsCreateSchema(CreateSchemaInfo &info) {
 	if (!info.options.empty()) {
-		return ErrorData(
-		    ExceptionType::CATALOG,
-		    StringUtil::Format("WITH clause is not supported for schemas in a %s catalog", GetCatalogType()));
+		return ErrorData(ExceptionType::CATALOG,
+		                 absl::StrCat("WITH clause is not supported for schemas in a ", GetCatalogType(), " catalog"));
 	}
 	return ErrorData();
 }
@@ -1770,7 +1782,7 @@ void Catalog::AlterSchema(CatalogTransaction transaction, SchemaCatalogEntry &sc
 	}
 }
 
-optional<Identifier> Catalog::GetDefaultSchema() const {
+std::optional<Identifier> Catalog::GetDefaultSchema() const {
 	return Identifier(DEFAULT_SCHEMA);
 }
 
@@ -1827,12 +1839,10 @@ void Catalog::VerifyColumnCompression(ClientContext &context, const CreateTableI
 void Catalog::OnDetach(ClientContext &context) {
 }
 
-bool Catalog::HasConflictingAttachOptions(const string &path, const AttachOptions &options) {
-	auto const db_type = options.db_type.empty() ? "duckdb" : options.db_type;
-	// Normalize through the extension alias table so that equivalent forms
-	auto canonical_actual = StorageExtension::ApplyAlias(GetCatalogType());
-	auto canonical_requested = StorageExtension::ApplyAlias(db_type);
-	return GetDBPath() != path || !StringUtil::CIEquals(canonical_actual, canonical_requested);
+bool Catalog::HasConflictingAttachOptions(const std::string &path, const AttachOptions &options) {
+	const auto catalog_type = GetCatalogType();
+	return GetDBPath() != path || !absl::EqualsIgnoreCase(StorageExtension::ApplyAlias(catalog_type),
+	                                                      StorageExtension::ApplyAlias(options.db_type));
 }
 
 } // namespace duckdb

@@ -9,42 +9,28 @@
       {
         "id": 100,
         "name": "aliases",
-        "type": "vector<Identifier>"
-      },
-      {
-        "id": 101,
-        "name": "query",
-        "type": "SelectStatement*",
-        "version": "v2.0.0",
-        "status": "read_only",
-        "serialize_property": "GetQueryForSerialization(serializer)"
+        "type": "std::vector<Identifier>"
       },
       {
         "id": 102,
         "name": "materialized",
-        "type": "CTEMaterialize",
-        "serialize_property": "GetMaterializedForSerialization(serializer)"
+        "type": "CTEMaterialize"
       },
       {
         "id": 103,
         "name": "key_targets",
-        "type": "vector<ParsedExpression*>"
+        "type": "std::vector<ParsedExpression*>"
       },
       {
         "id": 104,
         "name": "payload_aggregates",
-        "type": "vector<ParsedExpression*>"
+        "type": "std::vector<ParsedExpression*>"
       },
       {
         "id": 105,
         "name": "query_node",
-        "type": "QueryNode*",
-        "version": "v2.0.0"
+        "type": "QueryNode*"
       }
-    ],
-    "constructor": [
-      "query",
-      "query_node"
     ]
   },
   {
@@ -189,17 +175,17 @@
       {
         "id": 101,
         "name": "type",
-        "type": "string"
+        "type": "std::string"
       },
       {
         "id": 102,
         "name": "name",
-        "type": "string"
+        "type": "std::string"
       },
       {
         "id": 103,
         "name": "params",
-        "type": "unordered_map<string, Value>"
+        "type": "irs::containers::NodeHashMap<std::string, Value>"
       },
       {
         "id": 104,
@@ -261,7 +247,7 @@
       {
         "id": 101,
         "name": "expression",
-        "type": "unique_ptr<ParsedExpression>"
+        "type": "std::unique_ptr<ParsedExpression>"
       }
     ],
     "constructor": [
@@ -316,8 +302,7 @@
   {
     "class": "BaseReservoirSampling",
     "includes": [
-      "iresearch/execution/reservoir_sample.hpp",
-      "iresearch/common/queue.hpp"
+      "iresearch/execution/reservoir_sample.hpp"
     ],
     "members": [
       {
@@ -359,7 +344,7 @@
       {
         "id": 100,
         "name": "base_reservoir_sample",
-        "type": "unique_ptr<BaseReservoirSampling>"
+        "type": "std::unique_ptr<BaseReservoirSampling>"
       },
       {
         "id": 101,
@@ -387,7 +372,7 @@
       {
         "id": 201,
         "name": "reservoir_chunk",
-        "type": "unique_ptr<ReservoirChunk>"
+        "type": "std::unique_ptr<ReservoirChunk>"
       }
     ],
     "constructor": [
@@ -425,12 +410,12 @@
       {
         "id": 100,
         "name": "name",
-        "type": "string"
+        "type": "std::string"
       },
       {
         "id": 101,
         "name": "members",
-        "type": "vector<string>"
+        "type": "std::vector<std::string>"
       }
     ],
     "pointer_type": "none"
@@ -444,22 +429,22 @@
       {
         "id": 100,
         "name": "partition_expressions",
-        "type": "vector<ParsedExpression*>"
+        "type": "std::vector<ParsedExpression*>"
       },
       {
         "id": 101,
         "name": "order_by_expressions",
-        "type": "vector<OrderByNode>"
+        "type": "std::vector<OrderByNode>"
       },
       {
         "id": 102,
         "name": "measures_expression_list",
-        "type": "vector<ParsedExpression*>"
+        "type": "std::vector<ParsedExpression*>"
       },
       {
         "id": 103,
         "name": "defines_expression_list",
-        "type": "vector<ParsedExpression*>"
+        "type": "std::vector<ParsedExpression*>"
       },
       {
         "id": 104,
@@ -474,7 +459,7 @@
       {
         "id": 106,
         "name": "after_match_variable",
-        "type": "string"
+        "type": "std::string"
       },
       {
         "id": 107,
@@ -484,7 +469,7 @@
       {
         "id": 108,
         "name": "subsets",
-        "type": "vector<MatchRecognizeSubset>"
+        "type": "std::vector<MatchRecognizeSubset>"
       },
       {
         "id": 109,
@@ -502,18 +487,17 @@
       {
         "id": 100,
         "name": "pivot_expressions",
-        "type": "vector<ParsedExpression*>"
+        "type": "std::vector<ParsedExpression*>"
       },
       {
         "id": 101,
         "name": "unpivot_names",
-        "type": "vector<Identifier>"
+        "type": "std::vector<Identifier>"
       },
       {
         "id": 102,
         "name": "entries",
-        "type": "vector<PivotColumnEntry>",
-        "serialize_property": "GetEntriesForSerialization(serializer)"
+        "type": "std::vector<PivotColumnEntry>"
       },
       {
         "id": 103,
@@ -529,7 +513,7 @@
       {
         "id": 100,
         "name": "values",
-        "type": "vector<Value>"
+        "type": "std::vector<Value>"
       },
       {
         "id": 101,
@@ -559,17 +543,17 @@
       {
         "id": 101,
         "name": "types",
-        "type": "vector<LogicalType>"
+        "type": "std::vector<LogicalType>"
       },
       {
         "id": 102,
         "name": "pivot_values",
-        "type": "vector<string>"
+        "type": "std::vector<std::string>"
       },
       {
         "id": 103,
         "name": "aggregates",
-        "type": "vector<Expression*>"
+        "type": "std::vector<Expression*>"
       }
     ],
     "pointer_type": "none"
@@ -614,12 +598,12 @@
       {
         "id": 106,
         "name": "tags",
-        "type": "InsertionOrderPreservingMap<string>"
+        "type": "InsertionOrderPreservingMap<std::string>"
       },
       {
         "id": 16484,
         "name": "acl",
-        "type": "vector<AclItem>"
+        "type": "std::vector<AclItem>"
       },
       {
         "id": 16485,
@@ -720,7 +704,7 @@
       {
         "id": 101,
         "name": "func_parameters",
-        "type": "vector<LogicalType>"
+        "type": "std::vector<LogicalType>"
       },
       {
         "id": 102,
@@ -779,7 +763,7 @@
       {
         "id": 102,
         "name": "acl",
-        "type": "vector<AclItem>"
+        "type": "std::vector<AclItem>"
       },
       {
         "id": 103,
@@ -808,13 +792,7 @@
       {
         "id": 101,
         "name": "acl",
-        "type": "vector<AclItem>"
-      },
-      {
-        "id": 102,
-        "name": "defaults",
-        "type": "vector<DefaultAcl>",
-        "status": "deleted"
+        "type": "std::vector<AclItem>"
       },
       {
         "id": 103,
@@ -839,12 +817,12 @@
       {
         "id": 101,
         "name": "acl",
-        "type": "vector<AclItem>"
+        "type": "std::vector<AclItem>"
       },
       {
         "id": 102,
         "name": "defaults",
-        "type": "vector<DefaultAcl>"
+        "type": "std::vector<DefaultAcl>"
       },
       {
         "id": 103,
@@ -869,7 +847,7 @@
       {
         "id": 101,
         "name": "acl",
-        "type": "vector<AclItem>"
+        "type": "std::vector<AclItem>"
       }
     ],
     "pointer_type": "none"
@@ -888,7 +866,7 @@
       {
         "id": 101,
         "name": "config",
-        "type": "vector<string>"
+        "type": "std::vector<std::string>"
       }
     ],
     "pointer_type": "none"
@@ -902,7 +880,7 @@
       {
         "id": 100,
         "name": "columns",
-        "type": "vector<ColumnDefinition>"
+        "type": "std::vector<ColumnDefinition>"
       },
       {
         "id": 16484,
@@ -1012,8 +990,13 @@
       },
       {
         "id": 16484,
-        "name": "serenedb_pragma_option",
-        "type": "string"
+        "name": "maintenance",
+        "type": "VacuumMaintenance"
+      },
+      {
+        "id": 16485,
+        "name": "scope",
+        "type": "VacuumScope"
       }
     ],
     "pointer_type": "none"
@@ -1028,13 +1011,13 @@
       {
         "id": 100,
         "name": "filters",
-        "type": "map<ProjectionIndex, TableFilter*>"
+        "type": "std::map<ProjectionIndex, TableFilter*>"
       },
       {
         "id": 101,
         "name": "multi_column_filters",
-        "type": "vector<TableFilter*>",
-        "default": "vector<unique_ptr<TableFilter>>()"
+        "type": "std::vector<TableFilter*>",
+        "default": "std::vector<std::unique_ptr<TableFilter>>()"
       }
     ],
     "pointer_type": "none"
@@ -1078,7 +1061,7 @@
       {
         "id": 106,
         "name": "filename_column",
-        "type": "string",
+        "type": "std::string",
         "default": "MultiFileOptions::DEFAULT_FILENAME_COLUMN"
       },
       {
@@ -1101,7 +1084,7 @@
       {
         "id": 110,
         "name": "schema",
-        "type": "vector<MultiFileColumnDefinition>"
+        "type": "std::vector<MultiFileColumnDefinition>"
       },
       {
         "id": 111,
@@ -1125,7 +1108,7 @@
       {
         "id": 101,
         "name": "hive_partitioning_indexes",
-        "type": "vector<HivePartitioningIndex>"
+        "type": "std::vector<HivePartitioningIndex>"
       },
       {
         "id": 102,
@@ -1141,7 +1124,7 @@
       {
         "id": 100,
         "name": "value",
-        "type": "string"
+        "type": "std::string"
       },
       {
         "id": 101,
@@ -1174,12 +1157,12 @@
       {
         "id": 102,
         "name": "children",
-        "type": "vector<MultiFileColumnDefinition>"
+        "type": "std::vector<MultiFileColumnDefinition>"
       },
       {
         "id": 103,
         "name": "default_expression",
-        "type": "unique_ptr<ParsedExpression>"
+        "type": "std::unique_ptr<ParsedExpression>"
       },
       {
         "id": 104,
@@ -1234,13 +1217,13 @@
       {
         "id": 102,
         "name": "null_str",
-        "type": "vector<string>",
+        "type": "std::vector<std::string>",
         "property": "options.null_str"
       },
       {
         "id": 103,
         "name": "compression",
-        "type": "string",
+        "type": "std::string",
         "serialize_property": "options.compression.ToString()",
         "deserialize_property": "options.compression"
       },
@@ -1265,7 +1248,7 @@
       {
         "id": 107,
         "name": "force_not_null",
-        "type": "vector<bool>",
+        "type": "std::vector<bool>",
         "property": "options.force_not_null"
       },
       {
@@ -1289,13 +1272,13 @@
       {
         "id": 111,
         "name": "file_path",
-        "type": "string",
+        "type": "std::string",
         "property": "options.file_path"
       },
       {
         "id": 112,
         "name": "decimal_separator",
-        "type": "string",
+        "type": "std::string",
         "property": "options.decimal_separator"
       },
       {
@@ -1305,12 +1288,6 @@
         "property": "options.null_padding"
       },
       {
-        "id": 114,
-        "name": "buffer_size",
-        "type": "idx_t",
-        "status": "deleted"
-      },
-      {
         "id": 115,
         "name": "file_options",
         "type": "MultiFileOptions"
@@ -1318,13 +1295,13 @@
       {
         "id": 116,
         "name": "force_quote",
-        "type": "vector<bool>",
+        "type": "std::vector<bool>",
         "property": "options.force_quote"
       },
       {
         "id": 117,
         "name": "rejects_table_name",
-        "type": "string",
+        "type": "std::string",
         "default": "\"reject_errors\"",
         "property": "options.rejects_table_name"
       },
@@ -1333,18 +1310,6 @@
         "name": "rejects_limit",
         "type": "idx_t",
         "property": "options.rejects_limit"
-      },
-      {
-        "id": 119,
-        "name": "rejects_recovery_columns",
-        "type": "vector<string>",
-        "status": "deleted"
-      },
-      {
-        "id": 120,
-        "name": "rejects_recovery_column_ids",
-        "type": "vector<idx_t>",
-        "status": "deleted"
       },
       {
         "id": 121,
@@ -1393,12 +1358,12 @@
         "id": 128,
         "name": "date_format",
         "property": "options.dialect_options.date_format",
-        "type": "map<LogicalTypeId, CSVOption<StrpTimeFormat>>"
+        "type": "std::map<LogicalTypeId, CSVOption<StrpTimeFormat>>"
       },
       {
         "id": 129,
         "name": "sniffer_user_mismatch_error",
-        "type": "string",
+        "type": "std::string",
         "property": "options.sniffer_user_mismatch_error"
       },
       {
@@ -1410,26 +1375,26 @@
       {
         "id": 131,
         "name": "was_type_manually_set",
-        "type": "vector<bool>",
+        "type": "std::vector<bool>",
         "property": "options.was_type_manually_set"
       },
       {
         "id": 132,
         "name": "rejects_scan_name",
-        "type": "CSVOption<string>",
+        "type": "CSVOption<std::string>",
         "default": "{\"reject_scans\"}",
         "property": "options.rejects_scan_name"
       },
       {
         "id": 133,
         "name": "name_list",
-        "type": "vector<Identifier>",
+        "type": "std::vector<Identifier>",
         "property": "options.name_list"
       },
       {
         "id": 134,
         "name": "sql_type_list",
-        "type": "vector<LogicalType>",
+        "type": "std::vector<LogicalType>",
         "property": "options.sql_type_list"
       },
       {
@@ -1461,7 +1426,7 @@
       {
         "id": 139,
         "name": "encoding",
-        "type": "string",
+        "type": "std::string",
         "property": "options.encoding"
       },
       {
@@ -1473,7 +1438,7 @@
       {
         "id": 141,
         "name": "multi_byte_delimiter",
-        "type": "CSVOption<string>",
+        "type": "CSVOption<std::string>",
         "serialize_property": "options.GetMultiByteDelimiter()",
         "deserialize_property": "options.multi_byte_delimiter"
       },
@@ -1506,7 +1471,7 @@
       {
         "id": 16530,
         "name": "force_null",
-        "type": "vector<bool>",
+        "type": "std::vector<bool>",
         "property": "options.force_null"
       },
       {
@@ -1539,7 +1504,7 @@
       {
         "id": 100,
         "name": "format_specifier",
-        "type": "string"
+        "type": "std::string"
       }
     ],
     "constructor": [
@@ -1556,27 +1521,27 @@
       {
         "id": 100,
         "name": "files",
-        "type": "vector<string>"
+        "type": "std::vector<std::string>"
       },
       {
         "id": 101,
         "name": "csv_types",
-        "type": "vector<LogicalType>"
+        "type": "std::vector<LogicalType>"
       },
       {
         "id": 102,
         "name": "csv_names",
-        "type": "vector<string>"
+        "type": "std::vector<std::string>"
       },
       {
         "id": 103,
         "name": "return_types",
-        "type": "vector<LogicalType>"
+        "type": "std::vector<LogicalType>"
       },
       {
         "id": 104,
         "name": "return_names",
-        "type": "vector<string>"
+        "type": "std::vector<std::string>"
       },
       {
         "id": 105,
@@ -1596,7 +1561,7 @@
       {
         "id": 108,
         "name": "column_info",
-        "type": "vector<ColumnInfo>"
+        "type": "std::vector<ColumnInfo>"
       }
     ],
     "pointer_type": "none"
@@ -1607,12 +1572,12 @@
       {
         "id": 100,
         "name": "names",
-        "type": "vector<string>"
+        "type": "std::vector<std::string>"
       },
       {
         "id": 101,
         "name": "types",
-        "type": "vector<LogicalType>"
+        "type": "std::vector<LogicalType>"
       }
     ],
     "pointer_type": "none"
@@ -1631,10 +1596,11 @@
       {
         "id": 101,
         "name": "text",
-        "type": "string"
+        "type": "std::string"
       }
     ],
-    "pointer_type": "none"
+    "pointer_type": "none",
+    "custom_implementation": true
   },
   {
     "class": "interval_t",
@@ -1734,12 +1700,12 @@
       {
         "id": 4,
         "name": "file_path",
-        "type": "string"
+        "type": "std::string"
       },
       {
         "id": 5,
         "name": "not_null_columns",
-        "type": "vector<Identifier>"
+        "type": "std::vector<Identifier>"
       },
       {
         "id": 6,
@@ -1777,7 +1743,7 @@
       {
         "id": 2,
         "name": "child_indexes",
-        "type": "vector<ColumnIndex>"
+        "type": "std::vector<ColumnIndex>"
       },
       {
         "id": 3,
@@ -1794,7 +1760,7 @@
       {
         "id": 5,
         "name": "field",
-        "type": "string",
+        "type": "std::string",
         "default": "\"\""
       },
       {
@@ -1838,7 +1804,7 @@
       {
         "id": 100,
         "name": "file_filters",
-        "type": "string"
+        "type": "std::string"
       },
       {
         "id": 101,
@@ -1853,12 +1819,12 @@
       {
         "id": 103,
         "name": "sample_options",
-        "type": "unique_ptr<SampleOptions>"
+        "type": "std::unique_ptr<SampleOptions>"
       },
       {
         "id": 104,
         "name": "file_filter_expressions",
-        "type": "optional<vector<unique_ptr<Expression>>>"
+        "type": "std::optional<std::vector<std::unique_ptr<Expression>>>"
       }
     ],
     "pointer_type": "none"
@@ -1947,7 +1913,7 @@
       {
         "id": 102,
         "name": "field",
-        "type": "string"
+        "type": "std::string"
       },
       {
         "id": 103,
@@ -1962,7 +1928,7 @@
       {
         "id": 105,
         "name": "child_indexes",
-        "type": "vector<StorageIndex>"
+        "type": "std::vector<StorageIndex>"
       }
     ],
     "pointer_type": "none"

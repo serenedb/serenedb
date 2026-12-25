@@ -31,9 +31,7 @@ namespace irs {
 namespace {
 
 std::string VersionName(duckdb::StorageVersion version) {
-  return duckdb::IsSereneDBStorageVersion(version)
-           ? absl::StrCat("sdb_v", duckdb::SereneDBVersionNumber(version))
-           : absl::StrCat(duckdb::StorageVersionToDisk(version));
+  return absl::StrCat("sdb_v", duckdb::StorageVersionToDisk(version));
 }
 
 }  // namespace

@@ -6,6 +6,7 @@ statement ok
 CREATE TABLE tbl ("Foo:Bar" INTEGER, "Foo:Baz" INTEGER, "Foo:Qux" INTEGER);
 
 query
-SELECT COLUMNS('(\w*):(\w*)') AS '\1\2' FROM tbl;
+SELECT COLUMNS('(\w*):(\w*)') AS '\1\2'
+FROM tbl;
 ----
 FooBar	FooBaz	FooQux

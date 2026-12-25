@@ -1,8 +1,12 @@
 #include "iresearch/parser/parsed_data/create_table_info.hpp"
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
 #include "iresearch/catalog/catalog_entry/schema_catalog_entry.hpp"
 #include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
 #include "iresearch/catalog/catalog.hpp"
+#include "iresearch/common/string_util.hpp"
 #include "iresearch/parser/constraints/not_null_constraint.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -17,8 +21,8 @@ CreateTableInfo::CreateTableInfo(SchemaCatalogEntry &schema, const Identifier &n
     : CreateTableInfo(schema.GetQualifiedName(name_p)) {
 }
 
-unique_ptr<CreateInfo> CreateTableInfo::Copy() const {
-	auto result = make_uniq<CreateTableInfo>(GetQualifiedName());
+std::unique_ptr<CreateInfo> CreateTableInfo::Copy() const {
+	auto result = std::make_unique<CreateTableInfo>(GetQualifiedName());
 	CopyProperties(*result);
 	result->columns = columns.Copy();
 	for (auto &constraint : constraints) {
@@ -28,7 +32,7 @@ unique_ptr<CreateInfo> CreateTableInfo::Copy() const {
 		result->partition_keys.push_back(partition->Copy());
 	}
 	for (auto &order : sort_keys) {
-		result->sort_keys.push_back(order->Copy());
+		result->sort_keys.emplace_back(order.type, order.null_order, order.expression->Copy());
 	}
 	result->serial_columns = serial_columns;
 	result->row_type_oid = row_type_oid;
@@ -36,54 +40,32 @@ unique_ptr<CreateInfo> CreateTableInfo::Copy() const {
 		result->options.emplace(option.first, option.second->Copy());
 	}
 	if (query) {
-		result->query = unique_ptr_cast<SQLStatement, SelectStatement>(query->Copy());
+		result->query = irs::utils::downCast<SelectStatement>(query->Copy());
 	}
 	return std::move(result);
 }
 
-string CreateTableInfo::ExtraOptionsToString() const {
-	string ret;
-	if (!partition_keys.empty()) {
-		ret += " PARTITIONED BY (";
-		for (auto &partition : partition_keys) {
-			ret += partition->ToString() + ",";
-		}
-		ret.pop_back();
-		ret += ")";
-	}
-	if (!sort_keys.empty()) {
-		ret += " SORTED BY (";
-		for (auto &order : sort_keys) {
-			ret += order->ToString() + ",";
-		}
-		ret.pop_back();
-		ret += ")";
-	}
-	if (!options.empty()) {
-		ret += " WITH (";
-		for (auto &entry : options) {
-			ret += "'" + entry.first + "'=" + entry.second->ToString() + ",";
-		}
-		ret.pop_back();
-		ret += ")";
-	}
-	return ret;
+std::string CreateTableInfo::ExtraOptionsToString() const {
+	auto options_sql = absl::StrJoin(options, ",", [](std::string *out, const auto &entry) {
+		absl::StrAppend(out, "'", entry.first, "'=", entry.second->ToString());
+	});
+	const bool partitioned = !partition_keys.empty();
+	const bool sorted = !sort_keys.empty();
+	const bool with_options = !options.empty();
+	return absl::StrCat(partitioned ? " PARTITIONED BY (" : "", absl::StrJoin(partition_keys, ",", ToStringFormatter()),
+	                    partitioned ? ")" : "", sorted ? " SORTED BY (" : "",
+	                    absl::StrJoin(sort_keys, ", ", ToStringFormatter()), sorted ? ")" : "",
+	                    with_options ? " WITH (" : "", options_sql, with_options ? ")" : "");
 }
 
-string CreateTableInfo::ToString() const {
-	string ret = GetCreatePrefix("TABLE");
-	ret += QualifiedNameToString();
-
-	if (query != nullptr) {
-		ret += TableCatalogEntry::ColumnNamesToSQL(columns);
-		ret += ExtraOptionsToString();
-		ret += " AS " + query->ToString();
-	} else {
-		ret += TableCatalogEntry::ColumnsToSQL(columns, constraints);
-		ret += ExtraOptionsToString();
-		ret += ";";
+std::string CreateTableInfo::ToString() const {
+	if (query) {
+		return absl::StrCat(GetCreatePrefix("TABLE"), QualifiedNameToString(),
+		                    TableCatalogEntry::ColumnNamesToSQL(columns), ExtraOptionsToString(), " AS ",
+		                    query->ToString());
 	}
-	return ret;
+	return absl::StrCat(GetCreatePrefix("TABLE"), QualifiedNameToString(),
+	                    TableCatalogEntry::ColumnsToSQL(columns, constraints), ExtraOptionsToString(), ";");
 }
 
 } // namespace duckdb

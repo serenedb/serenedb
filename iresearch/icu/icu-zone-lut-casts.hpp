@@ -155,12 +155,12 @@ struct ICUZoneCasts {
 		    !IS_TIME<DST> && DST::PRECISION > SRC::PRECISION ? DST::PRECISION / SRC::PRECISION : 1;
 		const auto shift = FixedShift<SRC>(lut);
 		const auto limit = (NumericLimits<int64_t>::Maximum() - 1) / widening;
-		return NumericStats::GetMin<int64_t>(stats) >= -limit - MinValue<int64_t>(shift, 0) &&
-		       NumericStats::GetMax<int64_t>(stats) <= limit - MaxValue<int64_t>(shift, 0);
+		return NumericStats::GetMin<int64_t>(stats) >= -limit - std::min<int64_t>(shift, 0) &&
+		       NumericStats::GetMax<int64_t>(stats) <= limit - std::max<int64_t>(shift, 0);
 	}
 
 	template <class SRC, class DST>
-	static unique_ptr<BaseStatistics> FixedShiftStatistics(const ZoneLUT &lut, const BaseStatistics &stats,
+	static std::unique_ptr<BaseStatistics> FixedShiftStatistics(const ZoneLUT &lut, const BaseStatistics &stats,
 	                                                       const LogicalType &target) {
 		if constexpr (IS_TIME<DST>) {
 			return nullptr;

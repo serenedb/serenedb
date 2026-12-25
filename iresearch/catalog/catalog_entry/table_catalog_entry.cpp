@@ -2,16 +2,17 @@
 
 #include "iresearch/catalog/catalog.hpp"
 #include "iresearch/catalog/catalog_entry/schema_catalog_entry.hpp"
+#include "iresearch/catalog/catalog_entry/type_catalog_entry.hpp"
 #include "iresearch/common/algorithm.hpp"
 #include "iresearch/common/types/column/column_data_collection.hpp"
 #include "iresearch/common/error_data.hpp"
 #include "iresearch/common/exception.hpp"
-#include "iresearch/common/enum_util.hpp"
+#include <magic_enum/magic_enum.hpp>
 #include "iresearch/common/logical_type_info.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/main/database.hpp"
-#include "iresearch/main/settings.hpp"
+#include "iresearch/common/fault_points.hpp"
 #include "iresearch/parser/constraints/list.hpp"
 #include "iresearch/parser/expression/cast_expression.hpp"
 #include "iresearch/parser/expression/columnref_expression.hpp"
@@ -29,7 +30,11 @@
 #include "iresearch/planner/column_binding.hpp"
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
 
-#include <sstream>
+#include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
+#include <ranges>
 
 namespace duckdb {
 
@@ -46,6 +51,11 @@ TableCatalogEntry::TableCatalogEntry(Catalog &catalog, SchemaCatalogEntry &schem
 	this->permissions = info.permissions;
 	for (auto &column : info.columns.Logical()) {
 		has_column_acls |= !column.Acl().empty();
+	}
+	for (auto &column : info.columns.Physical()) {
+		if (TypeCatalogEntry::ContainsDomain(column.Type())) {
+			domain_columns.push_back(column.Physical());
+		}
 	}
 }
 
@@ -78,7 +88,7 @@ LogicalIndex TableCatalogEntry::GetColumnIndex(Identifier &column_name, bool if_
 		if (if_exists) {
 			return entry;
 		}
-		vector<string> column_names;
+		std::vector<std::string> column_names;
 		for (auto &col : columns.Logical()) {
 			column_names.emplace_back(col.Name());
 		}
@@ -97,23 +107,23 @@ const ColumnDefinition &TableCatalogEntry::GetColumn(const Identifier &name) con
 	return GetColumns().GetColumn(name);
 }
 
-vector<LogicalType> TableCatalogEntry::GetTypes() const {
-	vector<LogicalType> types;
+std::vector<LogicalType> TableCatalogEntry::GetTypes() const {
+	std::vector<LogicalType> types;
 	for (auto &col : GetColumns().Physical()) {
 		types.push_back(col.Type());
 	}
 	return types;
 }
 
-unique_ptr<CreateInfo> TableCatalogEntry::GetInfo() const {
-	auto result = make_uniq<CreateTableInfo>();
+std::unique_ptr<CreateInfo> TableCatalogEntry::GetInfo() const {
+	auto result = std::make_unique<CreateTableInfo>();
 	// carry the full (possibly nested) schema path: [catalog, schema_path..., name]
 	result->SetQualifiedName(GetQualifiedName(name));
 	result->columns = GetColumns().Copy();
-	result->constraints.reserve(constraints.size());
+	result->constraints = constraints |
+	                      std::views::transform([](const std::unique_ptr<Constraint> &c) { return c->Copy(); }) |
+	                      std::ranges::to<std::vector<std::unique_ptr<Constraint>>>();
 	result->dependencies = dependencies;
-	std::for_each(constraints.begin(), constraints.end(),
-	              [&result](const unique_ptr<Constraint> &c) { result->constraints.emplace_back(c->Copy()); });
 	result->temporary = temporary;
 	result->internal = internal;
 	result->comment = comment;
@@ -122,17 +132,15 @@ unique_ptr<CreateInfo> TableCatalogEntry::GetInfo() const {
 	return std::move(result);
 }
 
-string TableCatalogEntry::ColumnsToSQL(const ColumnList &columns, const vector<unique_ptr<Constraint>> &constraints) {
-	duckdb::stringstream ss;
-
-	ss << "(";
+std::string TableCatalogEntry::ColumnsToSQL(const ColumnList &columns, const std::vector<std::unique_ptr<Constraint>> &constraints) {
+	std::string result = "(";
 
 	// find all columns that have NOT NULL specified, but are NOT primary key columns
 	logical_index_set_t not_null_columns;
-	logical_index_map_t<vector<ConstraintCheckMode>> unique_columns;
-	logical_index_map_t<vector<ConstraintCheckMode>> pk_columns;
+	logical_index_map_t<std::vector<ConstraintCheckMode>> unique_columns;
+	logical_index_map_t<std::vector<ConstraintCheckMode>> pk_columns;
 	identifier_set_t multi_key_pks;
-	vector<string> extra_constraints;
+	std::string extra_constraints;
 	for (auto &constraint : constraints) {
 		if (constraint->type == ConstraintType::NOT_NULL) {
 			auto &not_null = constraint->Cast<NotNullConstraint>();
@@ -154,86 +162,71 @@ string TableCatalogEntry::ColumnsToSQL(const ColumnList &columns, const vector<u
 						multi_key_pks.insert(col);
 					}
 				}
-				extra_constraints.push_back(constraint->ToString());
+				absl::StrAppend(&extra_constraints, ", ", constraint->ToString());
 			}
 		} else if (constraint->type == ConstraintType::FOREIGN_KEY) {
 			auto &fk = constraint->Cast<ForeignKeyConstraint>();
 			if (fk.info.type == ForeignKeyType::FK_TYPE_FOREIGN_KEY_TABLE ||
 			    fk.info.type == ForeignKeyType::FK_TYPE_SELF_REFERENCE_TABLE) {
-				extra_constraints.push_back(constraint->ToString());
+				absl::StrAppend(&extra_constraints, ", ", constraint->ToString());
 			}
 		} else {
-			extra_constraints.push_back(constraint->ToString());
+			absl::StrAppend(&extra_constraints, ", ", constraint->ToString());
 		}
 	}
 
 	for (auto &column : columns.Logical()) {
-		if (column.Oid() > 0) {
-			ss << ", ";
-		}
-		ss << column.ToSQLString();
+		absl::StrAppend(&result, column.Oid() > 0 ? ", " : "", column.ToSQLString());
 		bool not_null = not_null_columns.find(column.Logical()) != not_null_columns.end();
 		bool is_single_key_pk = pk_columns.find(column.Logical()) != pk_columns.end();
 		bool is_multi_key_pk = multi_key_pks.find(column.Name()) != multi_key_pks.end();
 		bool is_unique = unique_columns.find(column.Logical()) != unique_columns.end();
 		if (not_null && !is_single_key_pk && !is_multi_key_pk) {
 			// NOT NULL but not a primary key column
-			ss << " NOT NULL";
+			result += " NOT NULL";
 		}
 		if (is_single_key_pk) {
 			// single column pk: insert constraint here
 			for (auto check_mode : pk_columns.at(column.Logical())) {
-				ss << " PRIMARY KEY";
-				if (check_mode != ConstraintCheckMode::DEFAULT) {
-					ss << " " << EnumUtil::ToString(check_mode);
-				}
+				const bool has_mode = check_mode != ConstraintCheckMode::DEFAULT;
+				absl::StrAppend(&result, " PRIMARY KEY", has_mode ? " " : "",
+				                has_mode ? magic_enum::enum_name(check_mode) : std::string_view());
 			}
 		}
 		if (is_unique) {
 			// single column unique: insert constraint here
 			for (auto check_mode : unique_columns.at(column.Logical())) {
-				ss << " UNIQUE";
-				if (check_mode != ConstraintCheckMode::DEFAULT) {
-					ss << " " << EnumUtil::ToString(check_mode);
-				}
+				const bool has_mode = check_mode != ConstraintCheckMode::DEFAULT;
+				absl::StrAppend(&result, " UNIQUE", has_mode ? " " : "",
+				                has_mode ? magic_enum::enum_name(check_mode) : std::string_view());
 			}
 		}
 	}
 	// print any extra constraints that still need to be printed
-	for (auto &extra_constraint : extra_constraints) {
-		ss << ", ";
-		ss << extra_constraint;
-	}
-
-	ss << ")";
-	return ss.str();
+	absl::StrAppend(&result, extra_constraints, ")");
+	return result;
 }
 
-string TableCatalogEntry::ColumnNamesToSQL(const ColumnList &columns) {
+std::string TableCatalogEntry::ColumnNamesToSQL(const ColumnList &columns) {
 	if (columns.empty()) {
 		return "";
 	}
 
-	duckdb::stringstream ss;
-	ss << "(";
-
-	for (auto &column : columns.Logical()) {
-		if (column.Oid() > 0) {
-			ss << ", ";
-		}
-		ss << SQLIdentifier(column.Name()) << " ";
-	}
-	ss << ")";
-	return ss.str();
+	return absl::StrCat("(",
+	                    absl::StrJoin(columns.Logical(), ", ",
+	                                  [](std::string *out, const ColumnDefinition &column) {
+		                                  absl::StrAppend(out, SQLIdentifier::ToString(column.Name()), " ");
+	                                  }),
+	                    ")");
 }
 
-string TableCatalogEntry::ToSQL() const {
+std::string TableCatalogEntry::ToSQL() const {
 	auto create_info = GetInfo();
 	create_info->StripCatalogQualification();
 	return create_info->ToString();
 }
 
-TableFunction TableCatalogEntry::GetScanFunction(ClientContext &context, unique_ptr<FunctionData> &bind_data,
+TableFunction TableCatalogEntry::GetScanFunction(ClientContext &context, std::unique_ptr<FunctionData> &bind_data,
                                                  const EntryLookupInfo &lookup_info) {
 	return GetScanFunction(context, bind_data);
 }
@@ -242,12 +235,12 @@ const ColumnDefinition &TableCatalogEntry::GetColumn(LogicalIndex idx) const {
 	return GetColumns().GetColumn(idx);
 }
 
-const vector<unique_ptr<Constraint>> &TableCatalogEntry::GetConstraints() const {
+const std::vector<std::unique_ptr<Constraint>> &TableCatalogEntry::GetConstraints() const {
 	return constraints;
 }
 
 // LCOV_EXCL_START
-unique_ptr<TableAppend> TableCatalogEntry::BeginAppend(ClientContext &context) {
+std::unique_ptr<TableAppend> TableCatalogEntry::BeginAppend(ClientContext &context) {
 	throw InternalException("Calling BeginAppend on a TableCatalogEntry that does not support it");
 }
 // LCOV_EXCL_STOP
@@ -267,7 +260,8 @@ static void VerifyNotNullConstraint(const TableCatalogEntry &table, const Vector
 		return;
 	}
 
-	throw ConstraintException("NOT NULL constraint failed: %s.%s", SQLIdentifier(table.name), SQLIdentifier(col_name));
+	throw ConstraintException("NOT NULL constraint failed: %s.%s", SQLIdentifier::ToString(table.name),
+	                          SQLIdentifier::ToString(col_name));
 }
 
 // To avoid throwing an error at SELECT, instead this moves the error detection to INSERT
@@ -284,13 +278,13 @@ static void VerifyGeneratedExpressionSuccess(ClientContext &context, const Table
 	} catch (std::exception &ex) {
 		ErrorData error(ex);
 		throw ConstraintException("Incorrect value for generated column '%s %s AS (%s)' : %s",
-		                          SQLIdentifier(col.Name()), col.Type().ToString(),
+		                          SQLIdentifier::ToString(col.Name()), col.Type().ToString(),
 		                          col.GeneratedExpression().ToString(), error.RawMessage());
 	}
 }
 
 static void VerifyCheckConstraint(ClientContext &context, const TableCatalogEntry &table, Expression &expr,
-                                  DataChunk &chunk, const string &check_text) {
+                                  DataChunk &chunk, const std::string &check_text) {
 	ExpressionExecutor executor(context, expr);
 	Vector result(LogicalType::INTEGER);
 	try {
@@ -320,7 +314,7 @@ static void VerifyGeneratedColumns(ClientContext &context, const TableCatalogEnt
 	physical_index_set_t bound_columns;
 	CheckBinder generated_check_binder(*binder, context, table.name, table.GetColumns(), bound_columns);
 	for (auto &col : table.GetColumns().Logical()) {
-		if (!col.Generated()) {
+		if (col.Category() != TableColumnType::GENERATED_VIRTUAL) {
 			continue;
 		}
 		D_ASSERT(col.Type().id() != LogicalTypeId::ANY);
@@ -331,10 +325,25 @@ static void VerifyGeneratedColumns(ClientContext &context, const TableCatalogEnt
 	}
 }
 
+static void VerifyDomainColumns(ClientContext &context, const TableCatalogEntry &table, DataChunk &chunk,
+                                optional_ptr<const std::vector<PhysicalIndex>> assigned) {
+	for (auto index : table.domain_columns) {
+		if (assigned && !absl::c_contains(*assigned, index)) {
+			continue;
+		}
+		auto &type = table.GetColumns().GetColumn(index).Type();
+		Vector base(TypeCatalogEntry::StripDomains(type), chunk.size());
+		VectorOperations::Cast(context, chunk.data[index.index], base, chunk.size());
+		Vector checked(type, chunk.size());
+		VectorOperations::Cast(context, base, checked, chunk.size());
+	}
+}
+
 void TableCatalogEntry::VerifyRowConstraints(ClientContext &context, const TableCatalogEntry &table,
-                                             const vector<unique_ptr<BoundConstraint>> &bound_constraints,
-                                             DataChunk &chunk) {
+                                             const std::vector<std::unique_ptr<BoundConstraint>> &bound_constraints,
+                                             DataChunk &chunk, optional_ptr<const std::vector<PhysicalIndex>> assigned) {
 	VerifyGeneratedColumns(context, table, chunk);
+	VerifyDomainColumns(context, table, chunk, assigned);
 	for (auto &constraint : bound_constraints) {
 		if (constraint->type == ConstraintType::NOT_NULL || constraint->type == ConstraintType::CHECK) {
 			VerifyRowConstraint(context, table, *constraint, chunk);
@@ -376,14 +385,13 @@ static void BindMissingColumns(TableCatalogEntry &table, LogicalGet &get, Logica
 	if (found_column_count != bound_columns.size()) {
 		// columns that were required are not all part of the UPDATE
 		// add them to the scan and update set
-		vector<PhysicalIndex> missing;
+		std::vector<PhysicalIndex> missing;
 		for (auto &physical_id : bound_columns) {
 			if (found_columns.find(physical_id) == found_columns.end()) {
 				missing.push_back(physical_id);
 			}
 		}
-		std::sort(missing.begin(), missing.end(),
-		          [](PhysicalIndex left, PhysicalIndex right) { return left.index < right.index; });
+		absl::c_sort(missing, [](PhysicalIndex left, PhysicalIndex right) { return left.index < right.index; });
 		for (auto physical_id : missing) {
 			// column is not projected yet: project it by adding the clause "i=i" to the set of updated columns
 			auto &column = table.GetColumns().GetColumn(physical_id);
@@ -393,10 +401,10 @@ static void BindMissingColumns(TableCatalogEntry &table, LogicalGet &get, Logica
 				get_index = get.AddColumnId(column_id);
 			}
 			auto proj_ref =
-			    make_uniq<BoundColumnRefExpression>(column.Type(), ColumnBinding(get.table_index, get_index));
+			    std::make_unique<BoundColumnRefExpression>(column.Type(), ColumnBinding(get.table_index, get_index));
 			auto proj_index = ColumnBinding::PushExpression(proj.expressions, std::move(proj_ref));
 			update.expressions.push_back(
-			    make_uniq<BoundColumnRefExpression>(column.Type(), ColumnBinding(proj.table_index, proj_index)));
+			    std::make_unique<BoundColumnRefExpression>(column.Type(), ColumnBinding(proj.table_index, proj_index)));
 			update.columns.push_back(physical_id);
 		}
 	}
@@ -424,7 +432,7 @@ void TableCatalogEntry::InitializeColumnSegmentInfoScan(ColumnSegmentInfoScanSta
 }
 
 bool TableCatalogEntry::ScanColumnSegmentInfo(const QueryContext &context, ColumnSegmentInfoScanState &state,
-                                              vector<ColumnSegmentInfo> &result) {
+                                              std::vector<ColumnSegmentInfo> &result) {
 	return false;
 }
 
@@ -445,8 +453,7 @@ void TableCatalogEntry::BindUpdateConstraints(Binder &binder, LogicalGet &get, L
 	}
 	// for index updates we always turn any update into an insert and a delete
 	// we thus need all the columns to be available, hence we check if the update touches any index columns
-	const bool force_del_and_insert = Settings::Get<ForceUpdateToDelAndInsertSetting>(context);
-	update.update_is_del_and_insert = force_del_and_insert;
+	update.update_is_del_and_insert = SDB_FAILURE_ARMED("force_update_to_del_and_insert");
 	TableStorageInfo table_storage_info = GetStorageInfo(context);
 	for (auto index : table_storage_info.index_info) {
 		for (auto &column : update.columns) {
@@ -494,20 +501,20 @@ LogicalType TableCatalogEntry::GetExpectedTypeForInsert(const ColumnDefinition &
 	return column.Type();
 }
 
-unique_ptr<Expression> TableCatalogEntry::GetDefaultExpressionForColumn(ClientContext &context,
+std::unique_ptr<Expression> TableCatalogEntry::GetDefaultExpressionForColumn(ClientContext &context,
                                                                         const LogicalType &input_type,
                                                                         const LogicalType &result_type,
                                                                         ColumnBinding binding,
                                                                         const Expression &constant_value) const {
 	(void)context;
 	(void)constant_value;
-	return BoundCastExpression::AddCastToType(context, make_uniq<BoundColumnRefExpression>(input_type, binding),
+	return BoundCastExpression::AddCastToType(context, std::make_unique<BoundColumnRefExpression>(input_type, binding),
 	                                          result_type);
 }
 
 virtual_column_map_t TableCatalogEntry::GetVirtualColumns() const {
 	virtual_column_map_t virtual_columns;
-	virtual_columns.insert(make_pair(COLUMN_IDENTIFIER_ROW_ID, TableColumn("rowid", LogicalType::ROW_TYPE)));
+	virtual_columns.insert(std::make_pair(COLUMN_IDENTIFIER_ROW_ID, TableColumn("rowid", LogicalType::ROW_TYPE)));
 	return virtual_columns;
 }
 
@@ -522,8 +529,8 @@ void TableCatalogEntry::AddPostgresSystemColumns(virtual_column_map_t &virtual_c
 	virtual_columns.emplace(COLUMN_IDENTIFIER_CMAX, TableColumn("cmax", cid));
 }
 
-vector<idx_t> TableCatalogEntry::GetSubObjectOids() const {
-	vector<idx_t> oids;
+std::vector<idx_t> TableCatalogEntry::GetSubObjectOids() const {
+	std::vector<idx_t> oids;
 	if (row_type_oid) {
 		oids.push_back(row_type_oid);
 	}
@@ -550,15 +557,15 @@ std::string_view TableCatalogEntry::GetStorageLocation() const {
 	return {};
 }
 
-vector<column_t> TableCatalogEntry::GetRowIdColumns() const {
-	vector<column_t> result;
+std::vector<column_t> TableCatalogEntry::GetRowIdColumns() const {
+	std::vector<column_t> result;
 	result.push_back(COLUMN_IDENTIFIER_ROW_ID);
 	return result;
 }
 
-unique_ptr<RowIdSet> TableCatalogEntry::GetMatchedRowSet(ClientContext &context,
-                                                         vector<LogicalType> row_id_types) const {
-	return make_uniq<LockedRowIdSet>(context, std::move(row_id_types));
+std::unique_ptr<RowIdSet> TableCatalogEntry::GetMatchedRowSet(ClientContext &context,
+                                                         std::vector<LogicalType> row_id_types) const {
+	return std::make_unique<LockedRowIdSet>(context, std::move(row_id_types));
 }
 
 optional_ptr<CatalogEntry> TableCatalogEntry::CreateTrigger(CatalogTransaction transaction, CreateTriggerInfo &info) {
@@ -577,8 +584,8 @@ bool TableCatalogEntry::DropTrigger(CatalogTransaction transaction, const Identi
 	throw NotImplementedException("Triggers are not supported for this table type");
 }
 
-vector<reference<TableCatalogEntry>> TableCatalogEntry::ReferencingTables(ClientContext &context) {
-	vector<reference<TableCatalogEntry>> result;
+std::vector<std::reference_wrapper<TableCatalogEntry>> TableCatalogEntry::ReferencingTables(ClientContext &context) {
+	std::vector<std::reference_wrapper<TableCatalogEntry>> result;
 	for (auto &constraint : GetConstraints()) {
 		if (constraint->type != ConstraintType::FOREIGN_KEY) {
 			continue;
@@ -593,10 +600,10 @@ vector<reference<TableCatalogEntry>> TableCatalogEntry::ReferencingTables(Client
 	return result;
 }
 
-vector<const_reference<TriggerCatalogEntry>> TableCatalogEntry::GetTriggersForEvent(CatalogTransaction transaction,
+std::vector<std::reference_wrapper<const TriggerCatalogEntry>> TableCatalogEntry::GetTriggersForEvent(CatalogTransaction transaction,
                                                                                     TriggerEventType event_type,
                                                                                     TriggerForEach for_each) const {
-	vector<const_reference<TriggerCatalogEntry>> result;
+	std::vector<std::reference_wrapper<const TriggerCatalogEntry>> result;
 	ScanTriggers(transaction, [&](CatalogEntry &entry) {
 		auto &trigger = entry.Cast<TriggerCatalogEntry>();
 		if (trigger.event_type == event_type && trigger.for_each == for_each) {
@@ -606,11 +613,11 @@ vector<const_reference<TriggerCatalogEntry>> TableCatalogEntry::GetTriggersForEv
 	return result;
 }
 
-vector<const_reference<TriggerCatalogEntry>> TableCatalogEntry::GetTriggersForEvent(CatalogTransaction transaction,
+std::vector<std::reference_wrapper<const TriggerCatalogEntry>> TableCatalogEntry::GetTriggersForEvent(CatalogTransaction transaction,
                                                                                     TriggerTiming timing,
                                                                                     TriggerEventType event_type,
                                                                                     TriggerForEach for_each) const {
-	vector<const_reference<TriggerCatalogEntry>> result;
+	std::vector<std::reference_wrapper<const TriggerCatalogEntry>> result;
 	ScanTriggers(transaction, [&](CatalogEntry &entry) {
 		auto &trigger = entry.Cast<TriggerCatalogEntry>();
 		if (trigger.event_type == event_type && trigger.for_each == for_each && trigger.timing == timing) {
@@ -629,10 +636,11 @@ static void RenameExpression(ParsedExpression &root_expr, const RenameColumnInfo
 	});
 }
 
-void TableCatalogEntry::RenameColumn(ColumnList &columns, vector<unique_ptr<Constraint>> &constraints,
+void TableCatalogEntry::RenameColumn(ColumnList &columns, std::vector<std::unique_ptr<Constraint>> &constraints,
                                      const RenameColumnInfo &info) {
 	IdentifierEquality same(columns.IsCaseSensitive());
 	ColumnList renamed(false, columns.IsCaseSensitive());
+	renamed.Reserve(columns.LogicalColumnCount());
 	for (auto &col : columns.Logical()) {
 		auto copy = col.Copy();
 		if (same(col.Name(), info.old_name)) {
@@ -659,7 +667,7 @@ void TableCatalogEntry::RenameColumn(ColumnList &columns, vector<unique_ptr<Cons
 			break;
 		case ConstraintType::FOREIGN_KEY: {
 			auto &fk = constraint->Cast<ForeignKeyConstraint>();
-			vector<Identifier> fk_columns = fk.pk_columns;
+			std::vector<Identifier> fk_columns = fk.pk_columns;
 			if (fk.info.type == ForeignKeyType::FK_TYPE_FOREIGN_KEY_TABLE) {
 				fk_columns = fk.fk_columns;
 			} else if (fk.info.type == ForeignKeyType::FK_TYPE_SELF_REFERENCE_TABLE) {

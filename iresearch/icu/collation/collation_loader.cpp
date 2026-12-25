@@ -2,9 +2,9 @@
 
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/helper.hpp"
-#include "iresearch/common/mutex.hpp"
-#include "iresearch/common/unique_ptr.hpp"
-#include "iresearch/common/unordered_map.hpp"
+#include <absl/synchronization/mutex.h>
+#include <memory>
+#include "iresearch/utils/containers/node_hash_map.hpp"
 #include "zstd.h"
 
 namespace duckdb {
@@ -75,13 +75,13 @@ public:
 
 	//! Decompresses a unit, or returns it when it was decompressed before
 	const uint8_t *Load(uint32_t unit) {
-		lock_guard<mutex> guard(lock);
+		absl::MutexLock guard(lock);
 		auto entry = units.find(unit);
 		if (entry != units.end()) {
 			return entry->second.get();
 		}
 		auto &compressed = collation_units[unit];
-		auto data = unique_ptr<uint8_t[]>(new uint8_t[compressed.size]);
+		auto data = std::unique_ptr<uint8_t[]>(new uint8_t[compressed.size]);
 		auto size = duckdb_zstd::ZSTD_decompress_usingDDict(GetContext(), data.get(), compressed.size, compressed.data,
 		                                                    compressed.compressed_size, GetDict());
 		if (duckdb_zstd::ZSTD_isError(size) || size != compressed.size) {
@@ -114,8 +114,8 @@ private:
 	}
 
 private:
-	mutex lock;
-	unordered_map<uint32_t, unique_ptr<uint8_t[]>> units;
+	absl::Mutex lock;
+	irs::containers::NodeHashMap<uint32_t, std::unique_ptr<uint8_t[]>> units;
 	duckdb_zstd::ZSTD_DDict *dict = nullptr;
 	duckdb_zstd::ZSTD_DCtx *context = nullptr;
 };
@@ -169,16 +169,16 @@ const CollationNormalization &GetCollationNormalization() {
 }
 
 const CollationTailoring &GetCollationTailoring(uint32_t unit) {
-	static mutex lock;
-	static unordered_map<uint32_t, unique_ptr<CollationTailoring>> tailorings;
+	static absl::Mutex lock;
+	static irs::containers::NodeHashMap<uint32_t, std::unique_ptr<CollationTailoring>> tailorings;
 
-	lock_guard<mutex> guard(lock);
+	absl::MutexLock guard(lock);
 	auto entry = tailorings.find(unit);
 	if (entry != tailorings.end()) {
 		return *entry->second;
 	}
 	UnitReader reader(UnitCache::Get().Load(unit), collation_units[unit].size, TAILORING_ARRAY_COUNT);
-	auto tailoring = make_uniq<CollationTailoring>();
+	auto tailoring = std::make_unique<CollationTailoring>();
 	tailoring->table.trie_stage1 = nullptr;
 	tailoring->table.trie_stage2 = nullptr;
 	tailoring->table.ces = reader.Read<collation_element_t>();

@@ -17,7 +17,7 @@ static void TypeOfFunction(DataChunk &args, ExpressionState &state, Vector &resu
 	result.Reference(v, count_t(args.size()));
 }
 
-static unique_ptr<Expression> BindTypeOfFunctionExpression(FunctionBindExpressionInput &input) {
+static std::unique_ptr<Expression> BindTypeOfFunctionExpression(FunctionBindExpressionInput &input) {
 	auto &argument = *input.children[0];
 	auto &return_type = argument.GetReturnType();
 	if (return_type.id() == LogicalTypeId::UNKNOWN || return_type.id() == LogicalTypeId::SQLNULL ||
@@ -26,7 +26,7 @@ static unique_ptr<Expression> BindTypeOfFunctionExpression(FunctionBindExpressio
 		return nullptr;
 	}
 	// emit a constant expression
-	return make_uniq<BoundConstantExpression>(Value(return_type.ToString()));
+	return std::make_unique<BoundConstantExpression>(Value(return_type.ToString()));
 }
 
 ScalarFunction TypeOfFun::GetFunction() {
@@ -47,7 +47,7 @@ static void GetTypeFunction(DataChunk &args, ExpressionState &state, Vector &res
 	result.Reference(v, count_t(args.size()));
 }
 
-static unique_ptr<FunctionData> BindGetTypeFunction(BindScalarFunctionInput &input) {
+static std::unique_ptr<FunctionData> BindGetTypeFunction(BindScalarFunctionInput &input) {
 	auto &bound_function = input.GetBoundFunction();
 	auto &arguments = input.GetArguments();
 	if (arguments[0]->HasParameter()) {
@@ -57,14 +57,14 @@ static unique_ptr<FunctionData> BindGetTypeFunction(BindScalarFunctionInput &inp
 	return nullptr;
 }
 
-static unique_ptr<Expression> BindGetTypeFunctionExpression(FunctionBindExpressionInput &input) {
+static std::unique_ptr<Expression> BindGetTypeFunctionExpression(FunctionBindExpressionInput &input) {
 	auto &return_type = input.children[0]->GetReturnType();
 	if (return_type.id() == LogicalTypeId::UNKNOWN || return_type.id() == LogicalTypeId::SQLNULL) {
 		// parameter - unknown return type
 		return nullptr;
 	}
 	// emit a constant expression
-	return make_uniq<BoundConstantExpression>(Value::TYPE(return_type));
+	return std::make_unique<BoundConstantExpression>(Value::TYPE(return_type));
 }
 
 ScalarFunction GetTypeFun::GetFunction() {
@@ -82,12 +82,12 @@ static void MakeTypeFunction(DataChunk &args, ExpressionState &state, Vector &re
 	throw InvalidInputException("make_type function can only be used in constant expressions");
 }
 
-static unique_ptr<Expression> BindMakeTypeFunctionExpression(FunctionBindExpressionInput &input) {
-	vector<pair<string, Value>> args;
+static std::unique_ptr<Expression> BindMakeTypeFunctionExpression(FunctionBindExpressionInput &input) {
+	std::vector<std::pair<std::string, Value>> args;
 
 	// Evaluate all arguments to constant values
 	for (auto &child : input.children) {
-		string name = child->GetAlias().GetIdentifierName();
+		std::string name = child->GetAlias().GetIdentifierName();
 		if (!child->IsFoldable()) {
 			throw BinderException("make_type function arguments must be constant expressions");
 		}
@@ -103,7 +103,7 @@ static unique_ptr<Expression> BindMakeTypeFunctionExpression(FunctionBindExpress
 		throw BinderException("make_type function first argument must be the type name as VARCHAR");
 	}
 
-	vector<unique_ptr<ParsedExpression>> type_args;
+	std::vector<std::unique_ptr<ParsedExpression>> type_args;
 	for (idx_t i = 1; i < args.size(); i++) {
 		auto &arg = args[i];
 		auto result = ConstantExpression::FromValue(arg.second);
@@ -112,16 +112,16 @@ static unique_ptr<Expression> BindMakeTypeFunctionExpression(FunctionBindExpress
 		type_args.push_back(std::move(result));
 	}
 
-	auto type_name = args.front().second.GetValue<string>();
+	auto type_name = args.front().second.GetValue<std::string>();
 	auto qualified_name = QualifiedName::Parse(type_name);
 
 	auto unbound_type =
-	    LogicalType::UNBOUND(make_uniq<TypeExpression>(std::move(qualified_name), std::move(type_args)));
+	    LogicalType::UNBOUND(std::make_unique<TypeExpression>(std::move(qualified_name), std::move(type_args)));
 
 	// Bind the unbound type
 	auto binder = Binder::CreateBinder(input.context);
 	binder->BindLogicalType(unbound_type);
-	return make_uniq<BoundConstantExpression>(Value::TYPE(unbound_type));
+	return std::make_unique<BoundConstantExpression>(Value::TYPE(unbound_type));
 }
 
 ScalarFunction MakeTypeFun::GetFunction() {

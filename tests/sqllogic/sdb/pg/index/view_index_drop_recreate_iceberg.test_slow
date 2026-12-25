@@ -49,8 +49,12 @@ id
 2
 3
 
+statement ok
+REINDEX INDEX vdr_idx;
+
+
 query
-SELECT * FROM sdb_reindex('vdr_idx');
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'vdr_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 up_to_date	0	0	0	0
@@ -82,8 +86,12 @@ id	body
 3	lands after the restart
 4	after the restart too
 
+statement ok
+REINDEX INDEX vdr_idx;
+
+
 query
-SELECT * FROM sdb_reindex('vdr_idx');
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'vdr_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 up_to_date	0	0	0	0
@@ -144,8 +152,12 @@ pudge goes mid
 statement count 1
 INSERT INTO srv_${__DATABASE__}.${__DATABASE__}.vdr_t VALUES (5, 'restart number five');
 
+statement ok
+REINDEX INDEX vdr_idx;
+
+
 query
-SELECT * FROM sdb_reindex('vdr_idx');
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'vdr_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 delta	1	0	0	0

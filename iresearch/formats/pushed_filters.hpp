@@ -12,12 +12,13 @@
 #include "iresearch/common/types/selection_vector.hpp"
 #include "iresearch/execution/adaptive_filter.hpp"
 #include "iresearch/common/optional_ptr.hpp"
-#include "iresearch/common/unique_ptr.hpp"
-#include "iresearch/common/vector.hpp"
+#include <memory>
+#include <vector>
 #include "iresearch/planner/table_filter_state.hpp"
 #include "iresearch/formats/column/filter_selection.hpp"
 
-#include <algorithm>
+#include <absl/algorithm/container.h>
+
 #include <span>
 
 namespace duckdb {
@@ -42,7 +43,7 @@ public:
 		return columns[i];
 	}
 	bool Filters(idx_t column) const {
-		return std::find(columns.begin(), columns.end(), column) != columns.end();
+		return absl::c_linear_search(columns, column);
 	}
 
 	idx_t Apply(SelectionVector &selection, DataChunk &chunk, idx_t count, idx_t approved) {
@@ -168,15 +169,15 @@ private:
 
 	void SliceLevels(DataChunk &chunk, idx_t kept);
 
-	vector<idx_t> columns;
-	vector<unique_ptr<TableFilterState>> states;
+	std::vector<idx_t> columns;
+	std::vector<std::unique_ptr<TableFilterState>> states;
 	AdaptiveFilter &Order();
 
 	optional_ptr<const TableFilterSet> filter_set;
-	unique_ptr<AdaptiveFilter> own_order;
+	std::unique_ptr<AdaptiveFilter> own_order;
 	optional_ptr<AdaptiveFilter> order;
-	vector<idx_t> decoded;
-	vector<SelectionVector> levels;
+	std::vector<idx_t> decoded;
+	std::vector<SelectionVector> levels;
 	SelectionVector passed;
 	SelectionVector rows;
 };

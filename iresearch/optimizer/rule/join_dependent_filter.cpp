@@ -10,33 +10,33 @@ namespace duckdb {
 
 JoinDependentFilterRule::JoinDependentFilterRule(ExpressionRewriter &rewriter) : Rule(rewriter) {
 	// Match on a ConjunctionExpression that has at least two ConjunctionExpressions as children
-	auto op = make_uniq<ConjunctionExpressionMatcher>();
-	op->matchers.push_back(make_uniq<ConjunctionExpressionMatcher>());
+	auto op = std::make_unique<ConjunctionExpressionMatcher>();
+	op->matchers.push_back(std::make_unique<ConjunctionExpressionMatcher>());
 	op->policy = SetMatcher::Policy::SOME;
 	root = std::move(op);
 }
 
-static void GetTableIndices(const Expression &root_expr, unordered_set<TableIndex> &table_idxs) {
+static void GetTableIndices(const Expression &root_expr, irs::containers::NodeHashSet<TableIndex> &table_idxs) {
 	ExpressionIterator::VisitExpression<BoundColumnRefExpression>(
 	    root_expr, [&](const BoundColumnRefExpression &colref) { table_idxs.insert(colref.Binding().table_index); });
 }
 
 static inline bool ExpressionReferencesMultipleTables(const Expression &binding) {
-	unordered_set<TableIndex> table_idxs;
+	irs::containers::NodeHashSet<TableIndex> table_idxs;
 	GetTableIndices(binding, table_idxs);
 	return table_idxs.size() > 1;
 }
 
 static inline void
 ExtractConjunctedExpressions(Expression &expression,
-                             unordered_map<TableIndex, vector<unique_ptr<Expression>>> &expressions) {
+                             irs::containers::NodeHashMap<TableIndex, std::vector<std::unique_ptr<Expression>>> &expressions) {
 	if (expression.GetExpressionType() == ExpressionType::CONJUNCTION_AND) {
 		auto &conjunction = expression.Cast<BoundConjunctionExpression>();
 		for (auto &child : conjunction.GetChildren()) {
 			ExtractConjunctedExpressions(*child, expressions);
 		}
 	} else if (!expression.IsVolatile()) {
-		unordered_set<TableIndex> table_idxs;
+		irs::containers::NodeHashSet<TableIndex> table_idxs;
 		GetTableIndices(expression, table_idxs);
 		if (table_idxs.size() != 1) {
 			return; // Needs to reference exactly one table
@@ -46,7 +46,7 @@ ExtractConjunctedExpressions(Expression &expression,
 	}
 }
 
-unique_ptr<Expression> JoinDependentFilterRule::Apply(LogicalOperator &op, vector<reference<Expression>> &bindings,
+std::unique_ptr<Expression> JoinDependentFilterRule::Apply(LogicalOperator &op, std::vector<std::reference_wrapper<Expression>> &bindings,
                                                       bool &changes_made, bool is_root) {
 	// Only applies to top-level expressions
 	if (!is_root || !rewriter.DerivesFilters()) {
@@ -98,14 +98,14 @@ unique_ptr<Expression> JoinDependentFilterRule::Apply(LogicalOperator &op, vecto
 
 	// Extract all comparison expressions between column references and constants that are AND'ed together
 	auto conjuncted_expressions =
-	    make_uniq_array<unordered_map<TableIndex, vector<unique_ptr<Expression>>>>(children.size());
+	    std::make_unique<irs::containers::NodeHashMap<TableIndex, std::vector<std::unique_ptr<Expression>>>[]>(children.size());
 	for (idx_t child_idx = 0; child_idx < children.size(); child_idx++) {
 		ExtractConjunctedExpressions(*children[child_idx], conjuncted_expressions[child_idx]);
 	}
 
-	auto derived_filter = make_uniq<BoundConjunctionExpression>(ExpressionType::CONJUNCTION_AND);
+	auto derived_filter = std::make_unique<BoundConjunctionExpression>(ExpressionType::CONJUNCTION_AND);
 	for (auto &entry : conjuncted_expressions[0]) {
-		auto derived_entry_filter = make_uniq<BoundConjunctionExpression>(ExpressionType::CONJUNCTION_OR);
+		auto derived_entry_filter = std::make_unique<BoundConjunctionExpression>(ExpressionType::CONJUNCTION_OR);
 		derived_entry_filter->SetRewriteGuard(RewriteGuard::DERIVED);
 		derived_entry_filter->GetChildrenMutable().push_back(
 		    BoundConjunctionExpression::Create(ExpressionType::CONJUNCTION_AND, std::move(entry.second)));
@@ -134,7 +134,7 @@ unique_ptr<Expression> JoinDependentFilterRule::Apply(LogicalOperator &op, vecto
 	}
 
 	// Add the derived expression to the original expression with an AND
-	auto result = make_uniq_base<Expression, BoundConjunctionExpression>(ExpressionType::CONJUNCTION_AND);
+	std::unique_ptr<Expression> result = std::make_unique<BoundConjunctionExpression>(ExpressionType::CONJUNCTION_AND);
 	auto &result_conjunction = result->Cast<BoundConjunctionExpression>();
 	result_conjunction.GetChildrenMutable().push_back(conjunction.Copy());
 

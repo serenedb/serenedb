@@ -70,18 +70,18 @@ public:
 
 	//! Creates a calendar of the given type, or nullptr if the type is not known.
 	//! An empty type produces the default (Gregorian) calendar.
-	static unique_ptr<Calendar> TryCreate(const string &type, unique_ptr<TimeZone> zone);
+	static std::unique_ptr<Calendar> TryCreate(const std::string &type, std::unique_ptr<TimeZone> zone);
 	//! The names of all supported calendar systems, in lexicographic order
-	static const vector<string> &GetAvailableTypes();
+	static const std::vector<std::string> &GetAvailableTypes();
 	//! The current time, in milliseconds since 1970-01-01 UTC
 	static int64_t GetNow();
 
-	virtual unique_ptr<Calendar> Copy() const = 0;
+	virtual std::unique_ptr<Calendar> Copy() const = 0;
 	//! The name of the calendar system, e.g. "gregorian"
 	virtual const char *GetType() const = 0;
 
 	virtual const TimeZone &GetTimeZone() const = 0;
-	virtual void SetTimeZone(unique_ptr<TimeZone> zone) = 0;
+	virtual void SetTimeZone(std::unique_ptr<TimeZone> zone) = 0;
 	//! Whether the two calendars would produce the same results
 	virtual bool Equals(const Calendar &other) const = 0;
 
@@ -129,7 +129,7 @@ public:
 	const TimeZone &GetTimeZone() const override {
 		return *zone;
 	}
-	void SetTimeZone(unique_ptr<TimeZone> zone_p) override;
+	void SetTimeZone(std::unique_ptr<TimeZone> zone_p) override;
 	bool Equals(const Calendar &other) const override;
 
 	void SetTime(int64_t millis) override;
@@ -157,7 +157,7 @@ public:
 	void SetMinimalDaysInFirstWeek(int32_t days) override;
 
 protected:
-	explicit FieldCalendar(unique_ptr<TimeZone> zone);
+	explicit FieldCalendar(std::unique_ptr<TimeZone> zone);
 	FieldCalendar(const FieldCalendar &other);
 
 	//! The Julian day of the day before the first day of a month, in this calendar system.
@@ -241,7 +241,7 @@ protected:
 	//! Makes sure that both the time and the fields are up to date
 	void Complete();
 	//! A copy of this calendar that the field machinery can be used on
-	unique_ptr<FieldCalendar> CopyFields() const;
+	std::unique_ptr<FieldCalendar> CopyFields() const;
 
 	//! Tries to work out the difference from the average length of the field, which avoids the
 	//! search when the guess turns out to bracket the answer. Returns false if it does not.
@@ -305,7 +305,7 @@ protected:
 	int16_t gregorian_doy;
 
 private:
-	unique_ptr<TimeZone> zone;
+	std::unique_ptr<TimeZone> zone;
 	//! The instant the calendar is set to, valid if time_set
 	int64_t time;
 	int32_t fields[CAL_FIELD_COUNT];

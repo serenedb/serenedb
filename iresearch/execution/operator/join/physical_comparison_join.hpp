@@ -21,19 +21,19 @@ class LogicalGet;
 class PhysicalComparisonJoin : public PhysicalJoin {
 public:
 	PhysicalComparisonJoin(PhysicalPlan &physical_plan, LogicalOperator &op, PhysicalOperatorType type,
-	                       vector<JoinCondition> cond, JoinType join_type, idx_t estimated_cardinality);
+	                       std::vector<JoinCondition> cond, JoinType join_type, idx_t estimated_cardinality);
 
-	vector<JoinCondition> conditions;
+	std::vector<JoinCondition> conditions;
 	//! Non-comparison predicate for additional filtering (can be nullptr)
-	unique_ptr<Expression> predicate;
+	std::unique_ptr<Expression> predicate;
 	//! Scans where we should push generated filters into (if any)
-	unique_ptr<JoinFilterPushdownInfo> filter_pushdown;
+	std::unique_ptr<JoinFilterPushdownInfo> filter_pushdown;
 
 public:
-	InsertionOrderPreservingMap<string> ParamsToString() const override;
+	InsertionOrderPreservingMap<std::string> ParamsToString() const override;
 
 	//! Re-order join conditions so that equality predicates are first, followed by other predicates
-	static void ReorderConditions(vector<JoinCondition> &conditions);
+	static void ReorderConditions(std::vector<JoinCondition> &conditions);
 
 	//! Construct the join result of a join with an empty RHS
 	static void ConstructEmptyJoinResult(JoinType type, bool has_null, DataChunk &input, DataChunk &result);

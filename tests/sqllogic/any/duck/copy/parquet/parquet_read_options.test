@@ -21,7 +21,6 @@ COPY target FROM '${__TEST_DIR__}/read_options.parquet' (
     COMPRESSION 'zstd',
     BINARY_AS_STRING false,
     FILE_ROW_NUMBER false,
-    DEBUG_USE_OPENSSL false,
     CAN_HAVE_NAN true
 )
 

@@ -3,9 +3,9 @@
 #include "iresearch/common/vector/list_vector.hpp"
 #include "iresearch/common/vector/array_vector.hpp"
 #include "iresearch/common/vector/struct_vector.hpp"
-#include "iresearch/common/serializer/varint.hpp"
+#include "iresearch/function/scalar/variant_utils.hpp"
 
-#include <algorithm>
+#include <absl/algorithm/container.h>
 
 namespace duckdb {
 
@@ -25,30 +25,6 @@ static constexpr idx_t TYPE_ID_INDEX = 0;
 static constexpr idx_t BYTE_OFFSET_INDEX = 1;
 
 namespace {
-
-//! Decode the (length-prefixed) string payload of a value at the given byte offset in the blob
-string_t DecodeStringData(const string_t &blob, uint32_t byte_offset) {
-	auto ptr = const_data_ptr_cast(blob.GetData()) + byte_offset;
-	auto length = VarintDecode<uint32_t>(ptr);
-	return string_t(reinterpret_cast<const char *>(ptr), length);
-}
-
-//! Decode the (width, scale, value pointer) of a DECIMAL value at the given byte offset
-VariantDecimalData DecodeDecimalData(const string_t &blob, uint32_t byte_offset) {
-	auto ptr = const_data_ptr_cast(blob.GetData()) + byte_offset;
-	auto width = VarintDecode<uint32_t>(ptr);
-	auto scale = VarintDecode<uint32_t>(ptr);
-	return VariantDecimalData(width, scale, ptr);
-}
-
-//! Decode the (child_count, children_idx) of an OBJECT/ARRAY value at the given byte offset
-VariantNestedData DecodeNestedData(const string_t &blob, uint32_t byte_offset) {
-	auto ptr = const_data_ptr_cast(blob.GetData()) + byte_offset;
-	VariantNestedData result;
-	result.child_count = VarintDecode<uint32_t>(ptr);
-	result.children_idx = result.child_count ? VarintDecode<uint32_t>(ptr) : 0;
-	return result;
-}
 
 //! Whether the value at logical position 'index' of a shredded layer is valid (non-NULL)
 bool ShreddedIsValid(const ShreddedVariantIterator &node, idx_t index) {
@@ -135,6 +111,10 @@ uint32_t UnshreddedVariantIterator::GetByteOffset(idx_t row, idx_t value_index) 
 
 const string_t &UnshreddedVariantIterator::GetBlob(idx_t row) const {
 	return data[row].GetChildValue<DATA_INDEX>().GetValueUnsafe();
+}
+
+const_data_ptr_t UnshreddedVariantIterator::GetValueData(idx_t row, idx_t value_index) const {
+	return const_data_ptr_cast(GetBlob(row).GetData()) + GetByteOffset(row, value_index);
 }
 
 string_t UnshreddedVariantIterator::GetKey(idx_t row, idx_t key_index) const {
@@ -375,8 +355,7 @@ VariantLogicalType VariantNode::GetTypeId() const {
 //===--------------------------------------------------------------------===//
 const_data_ptr_t VariantNode::GetDataPointer() const {
 	if (kind == Kind::UNSHREDDED) {
-		auto &blob = state->unshredded.GetBlob(row);
-		return const_data_ptr_cast(blob.GetData()) + state->unshredded.GetByteOffset(row, value_index);
+		return state->unshredded.GetValueData(row, value_index);
 	}
 	D_ASSERT(kind == Kind::SHREDDED);
 	auto &content = *shredded_format;
@@ -390,7 +369,7 @@ idx_t VariantNode::BlobSize() const {
 
 string_t VariantNode::GetString() const {
 	if (kind == Kind::UNSHREDDED) {
-		return DecodeStringData(state->unshredded.GetBlob(row), state->unshredded.GetByteOffset(row, value_index));
+		return VariantUtils::DecodeStringData(state->unshredded.GetValueData(row, value_index));
 	}
 	D_ASSERT(kind == Kind::SHREDDED);
 	auto &content = *shredded_format;
@@ -399,7 +378,7 @@ string_t VariantNode::GetString() const {
 
 VariantDecimalData VariantNode::GetDecimal() const {
 	if (kind == Kind::UNSHREDDED) {
-		return DecodeDecimalData(state->unshredded.GetBlob(row), state->unshredded.GetByteOffset(row, value_index));
+		return VariantUtils::DecodeDecimalData(state->unshredded.GetValueData(row, value_index));
 	}
 	D_ASSERT(kind == Kind::SHREDDED);
 	auto &content = *shredded_format;
@@ -429,7 +408,7 @@ VariantArrayIterator::VariantArrayIterator(const VariantNode &array)
     : state(*array.state), row(array.row), shredded(array.kind == VariantNode::Kind::SHREDDED) {
 	if (!shredded) {
 		auto &unshredded = state.get().unshredded;
-		auto nested = DecodeNestedData(unshredded.GetBlob(row), unshredded.GetByteOffset(row, array.value_index));
+		auto nested = VariantUtils::DecodeNestedData(unshredded.GetValueData(row, array.value_index));
 		base = nested.children_idx;
 		length = nested.child_count;
 		return;
@@ -458,7 +437,7 @@ VariantObjectIterator::VariantObjectIterator(const VariantNode &object, VariantI
     : state(*object.state), row(object.row), order(order), shredded(object.kind == VariantNode::Kind::SHREDDED) {
 	auto &unshredded = state.get().unshredded;
 	if (!shredded) {
-		auto nested = DecodeNestedData(unshredded.GetBlob(row), unshredded.GetByteOffset(row, object.value_index));
+		auto nested = VariantUtils::DecodeNestedData(unshredded.GetValueData(row, object.value_index));
 		base = nested.children_idx;
 		raw_count = nested.child_count;
 	} else {
@@ -469,7 +448,7 @@ VariantObjectIterator::VariantObjectIterator(const VariantNode &object, VariantI
 		raw_count = typed_field_count;
 		if (object.overlay_value_index != 0) {
 			auto overlay_value_index = object.overlay_value_index - 1;
-			auto nested = DecodeNestedData(unshredded.GetBlob(row), unshredded.GetByteOffset(row, overlay_value_index));
+			auto nested = VariantUtils::DecodeNestedData(unshredded.GetValueData(row, overlay_value_index));
 			overlay_base = nested.children_idx;
 			raw_count += nested.child_count;
 		}
@@ -488,8 +467,8 @@ VariantObjectIterator::VariantObjectIterator(const VariantNode &object, VariantI
 		}
 		ordered_entries.push_back(entry);
 	}
-	std::sort(ordered_entries.begin(), ordered_entries.end(),
-	          [](const VariantObjectEntry &a, const VariantObjectEntry &b) { return a.key < b.key; });
+	absl::c_sort(ordered_entries,
+	             [](const VariantObjectEntry &a, const VariantObjectEntry &b) { return a.key < b.key; });
 }
 
 VariantObjectEntry VariantObjectIterator::RawEntry(idx_t raw_pos) const {

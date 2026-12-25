@@ -274,8 +274,8 @@ struct ScanBindData final : duckdb::FunctionData {
   std::optional<ViewSpec> view;
   bool share_payloads = false;
 
-  duckdb::unique_ptr<duckdb::FunctionData> Copy() const final {
-    return duckdb::make_uniq<ScanBindData>(*this);
+  std::unique_ptr<duckdb::FunctionData> Copy() const final {
+    return std::make_unique<ScanBindData>(*this);
   }
   bool Equals(const duckdb::FunctionData& other) const final;
   bool ReadsParametersAtExecution() const final;
@@ -318,17 +318,17 @@ struct ScanBindData final : duckdb::FunctionData {
     return view ? view->id : relation.table_entry->oid;
   }
   std::string_view RelationName() const;
-  duckdb::unique_ptr<duckdb::NodeStatistics> Cardinality(
+  std::unique_ptr<duckdb::NodeStatistics> Cardinality(
     duckdb::ClientContext& context) const;
 
   void AppendSummary(
     duckdb::InsertionOrderPreservingMap<duckdb::ExplainValue>& out) const;
 };
 
-duckdb::unique_ptr<duckdb::FunctionData> ScanBind(
+std::unique_ptr<duckdb::FunctionData> ScanBind(
   duckdb::ClientContext& context, duckdb::TableFunctionBindInput& input,
-  duckdb::vector<duckdb::LogicalType>& return_types,
-  duckdb::vector<duckdb::Identifier>& names);
+  std::vector<duckdb::LogicalType>& return_types,
+  std::vector<duckdb::Identifier>& names);
 
 inline bool IsSereneDBScan(const duckdb::LogicalGet& get) {
   return get.function.bind == &ScanBind;
@@ -338,12 +338,11 @@ void ShareScanPayloads(const duckdb::PhysicalOperator& write_input);
 
 duckdb::TableFunction BindSearchTableScan(
   duckdb::ClientContext& context, catalog::SearchTableEntry& entry,
-  duckdb::unique_ptr<duckdb::FunctionData>& bind_data);
+  std::unique_ptr<duckdb::FunctionData>& bind_data);
 
-duckdb::unique_ptr<ScanBindData> RebindScan(duckdb::ClientContext& context,
-                                            const duckdb::Identifier& catalog,
-                                            duckdb::idx_t oid,
-                                            ScanEntryKind kind);
+std::unique_ptr<ScanBindData> RebindScan(duckdb::ClientContext& context,
+                                         const duckdb::Identifier& catalog,
+                                         duckdb::idx_t oid, ScanEntryKind kind);
 
 bool LooksUpByPk(const ScanBindData& bind);
 
@@ -364,7 +363,7 @@ void RefreshVectorKnobs(VectorScorerOptions& vs,
 struct DeferredRowFilter {
   std::vector<ColumnId> columns;
   std::vector<duckdb::LogicalType> types;
-  duckdb::unique_ptr<duckdb::TableFilter> filter;
+  std::unique_ptr<duckdb::TableFilter> filter;
 };
 
 struct DeferredBuild {

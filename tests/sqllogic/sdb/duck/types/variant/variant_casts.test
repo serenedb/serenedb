@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3048
 show-column-names false
 control comparemode duckdb
 
@@ -9,15 +8,17 @@ control substitution on
 statement ok
 CREATE TABLE struct AS SELECT {'a': 42, 'b': 84} s
 
+# serened sends a VARIANT to the client as JSON, as its VARIANT docs show
 query
 select variant 'a'
 ----
-a
+"a"
 
+# as above
 query
 select s::VARIANT FROM struct
 ----
-(42,84)
+{"a":42,"b":84}
 
 query
 select (s::VARIANT).a FROM struct
@@ -29,10 +30,11 @@ select (s::VARIANT).a::BIGINT FROM struct
 ----
 42
 
+# as above
 query
 select [1, 2, 3, 4]::VARIANT
 ----
-{1,2,3,4}
+[1,2,3,4]
 
 # Casts from deeply nested VARIANTs enforce the traversal limit.
 foreach wrapper [v] {'x':v}

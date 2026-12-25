@@ -3,7 +3,7 @@
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/types/data_chunk.hpp"
-#include "iresearch/common/pair.hpp"
+#include <utility>
 #include "iresearch/function/scalar/nested_functions.hpp"
 
 namespace duckdb {
@@ -66,8 +66,6 @@ static void MapFunction(DataChunk &args, ExpressionState &, Vector &result) {
 
 	// the KEYs child vector
 	auto &keys_child_vector = ListVector::GetChildMutable(keys);
-	UnifiedVectorFormat keys_child_data;
-	keys_child_vector.ToUnifiedFormat(keys_child_data);
 
 	// a LIST vector, where each row contains a LIST of VALUES
 	UnifiedVectorFormat values_data;
@@ -76,8 +74,6 @@ static void MapFunction(DataChunk &args, ExpressionState &, Vector &result) {
 
 	// the VALUEs child vector
 	auto &values_child_vector = ListVector::GetChildMutable(values);
-	UnifiedVectorFormat values_child_data;
-	values_child_vector.ToUnifiedFormat(values_child_data);
 
 	// a LIST vector, where each row contains a MAP (LIST of STRUCTs)
 	auto result_entries = FlatVector::Writer<list_entry_t>(result, row_count);
@@ -119,12 +115,8 @@ static void MapFunction(DataChunk &args, ExpressionState &, Vector &result) {
 
 		MapVector::EvalMapInvalidReason(key_checker.CheckRow(row_idx));
 		for (idx_t child_idx = 0; child_idx < keys_entry.length; child_idx++) {
-			auto key_idx = keys_child_data.sel->get_index(keys_entry.offset + child_idx);
-			auto value_idx = values_child_data.sel->get_index(values_entry.offset + child_idx);
-
-			// set selection vectors
-			sel_keys.set_index(offset + child_idx, key_idx);
-			sel_values.set_index(offset + child_idx, value_idx);
+			sel_keys.set_index(offset + child_idx, keys_entry.offset + child_idx);
+			sel_values.set_index(offset + child_idx, values_entry.offset + child_idx);
 		}
 
 		// keys_entry and values_entry have the same length

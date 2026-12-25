@@ -186,7 +186,7 @@ class OptionsParser {
           .GetValue<std::string>();
       } else if constexpr (std::is_same_v<T, bool>) {
         if (v.type().id() == duckdb::LogicalTypeId::VARCHAR) {
-          auto s = duckdb::StringUtil::Lower(v.GetValue<std::string>());
+          auto s = absl::AsciiStrToLower(v.GetValue<std::string>());
           if (s == "true" || s == "t" || s == "on" || s == "1") {
             return true;
           }

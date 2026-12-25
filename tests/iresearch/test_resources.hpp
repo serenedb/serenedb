@@ -22,14 +22,12 @@
 
 #include <iresearch/analysis/tokenizer.hpp>
 #include <iresearch/duckdb.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/storage/shared_object_cache.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
 
 namespace tests {
 
-inline duckdb::DatabaseInstance& Database() {
-  return irs::DuckDBEngine::Instance().instance();
-}
+inline duckdb::DatabaseInstance& Database() { return irs::Runtime::Get().Db(); }
 
 inline duckdb::SharedObjectCache& Cache() {
   return Database().GetSharedObjectCache();
@@ -42,8 +40,15 @@ inline irs::analysis::MakeContext MakeCtx(
 
 duckdb::ClientContext& EngineContext();
 
+void CloseEngineContext();
+
 duckdb::DuckDB NewInstance(duckdb::DBConfig& config);
 
 duckdb::DuckDB NewInstance();
+
+void EvictFor(uint64_t bytes,
+              const duckdb::GlobalObjectCache::Handle& requester = {});
+
+void EvictEverything();
 
 }  // namespace tests

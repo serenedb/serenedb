@@ -4,26 +4,26 @@
 
 namespace duckdb {
 
-unique_ptr<BoundWindowExpression> WindowFunction::Bind(ClientContext &context) const {
-	vector<unique_ptr<Expression>> arguments;
+std::unique_ptr<BoundWindowExpression> WindowFunction::Bind(ClientContext &context) const {
+	std::vector<std::unique_ptr<Expression>> arguments;
 	return Bind(context, std::move(arguments));
 }
 
-unique_ptr<BoundWindowExpression> WindowFunction::Bind(ClientContext &context,
-                                                       vector<unique_ptr<Expression>> arguments) const {
+std::unique_ptr<BoundWindowExpression> WindowFunction::Bind(ClientContext &context,
+                                                       std::vector<std::unique_ptr<Expression>> arguments) const {
 	FunctionBinder func_binder(context);
-	vector<LogicalType> order_types;
-	vector<LogicalType> arg_order_types;
+	std::vector<LogicalType> order_types;
+	std::vector<LogicalType> arg_order_types;
 
 	return func_binder.BindWindowFunction(*this, std::move(arguments), order_types, arg_order_types);
 }
 
 BoundWindowFunction::BoundWindowFunction(const WindowFunction &base)
     // the function does not come from a function set - copy it into a definition of its own
-    : BoundWindowFunction(make_shared_ptr<WindowFunction>(base)) {
+    : BoundWindowFunction(std::make_shared<WindowFunction>(base)) {
 }
 
-BoundWindowFunction::BoundWindowFunction(shared_ptr<const WindowFunction> base_p)
+BoundWindowFunction::BoundWindowFunction(std::shared_ptr<const WindowFunction> base_p)
     : window_enum(base_p->window_enum), definition(std::move(base_p)) {
 	auto &base = *definition;
 	qualified_name = base.GetQualifiedName();
@@ -56,15 +56,15 @@ bool BoundWindowFunction::operator!=(const BoundWindowFunction &rhs) const {
 }
 
 BindWindowFunctionInput::BindWindowFunctionInput(ClientContext &context_p, BoundWindowFunction &bound_function_p,
-                                                 vector<unique_ptr<Expression>> &arguments_p,
-                                                 const vector<Identifier> &argument_names_p,
+                                                 std::vector<std::unique_ptr<Expression>> &arguments_p,
+                                                 const std::vector<Identifier> &argument_names_p,
                                                  OptionalOrderTypes order_types_p, OptionalOrderTypes arg_order_types_p)
     : BindFunctionInput(context_p, bound_function_p, arguments_p, &argument_names_p), bound_function(bound_function_p),
       order_types(order_types_p), arg_order_types(arg_order_types_p) {
 }
 
 BindWindowFunctionInput::BindWindowFunctionInput(ClientContext &context_p, BoundWindowFunction &bound_function_p,
-                                                 vector<unique_ptr<Expression>> &arguments_p,
+                                                 std::vector<std::unique_ptr<Expression>> &arguments_p,
                                                  OptionalOrderTypes order_types_p, OptionalOrderTypes arg_order_types_p)
     : BindFunctionInput(context_p, bound_function_p, arguments_p, nullptr), bound_function(bound_function_p),
       order_types(order_types_p), arg_order_types(arg_order_types_p) {

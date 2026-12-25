@@ -9,12 +9,12 @@
 #pragma once
 
 #include "iresearch/catalog/standard_entry.hpp"
-#include "iresearch/common/mutex.hpp"
+#include <absl/synchronization/mutex.h>
 #include "iresearch/parser/parsed_data/create_sequence_info.hpp"
 #include "iresearch/parser/parsed_data/alter_table_info.hpp"
 #include "iresearch/parser/parsed_data/alter_sequence_info.hpp"
-#include "iresearch/common/optional.hpp"
-#include "iresearch/common/unordered_map.hpp"
+#include <optional>
+#include "iresearch/utils/containers/node_hash_map.hpp"
 
 namespace duckdb {
 class SequenceCatalogEntry;
@@ -23,7 +23,7 @@ struct SequenceValue {
 	SequenceCatalogEntry *entry;
 	uint64_t usage_count;
 	int64_t counter;
-	optional<int64_t> last_value;
+	std::optional<int64_t> last_value;
 };
 
 struct SequenceSessionValue {
@@ -32,15 +32,15 @@ struct SequenceSessionValue {
 	int64_t increment = 0;
 	uint64_t usage_count = 0;
 	int64_t counter = 0;
-	optional<int64_t> block_last;
-	optional<int64_t> last;
+	std::optional<int64_t> block_last;
+	std::optional<int64_t> last;
 };
 
 struct SequenceSession {
 	static SequenceSession &Get(ClientContext &context);
 
-	mutex lock;
-	unordered_map<idx_t, SequenceSessionValue> values;
+	absl::Mutex lock;
+	irs::containers::NodeHashMap<idx_t, SequenceSessionValue> values;
 	optional_idx last_used;
 };
 
@@ -60,7 +60,7 @@ struct SequenceData {
 	//! The sequence counter
 	int64_t counter;
 	//! The most recently returned value
-	optional<int64_t> last_value;
+	std::optional<int64_t> last_value;
 	//! The increment value
 	int64_t increment;
 	//! The start_value of the sequence
@@ -77,12 +77,12 @@ struct SequenceData {
 struct SequenceState {
 	explicit SequenceState(const SequenceData &data);
 
-	mutable mutex lock;
-	mutex log_lock;
+	mutable absl::Mutex lock;
+	absl::Mutex log_lock;
 	SequenceData data;
 	uint64_t reserved_usage_count;
 	int64_t reserved_counter;
-	optional<int64_t> reserved_last_value;
+	std::optional<int64_t> reserved_last_value;
 	idx_t generation = 0;
 };
 
@@ -98,9 +98,9 @@ public:
 	~SequenceCatalogEntry() override;
 
 public:
-	unique_ptr<CatalogEntry> Copy(ClientContext &context) const override;
-	unique_ptr<CreateInfo> GetInfo() const override;
-	unique_ptr<CatalogEntry> AlterEntry(ClientContext &context, AlterInfo &info) override;
+	std::unique_ptr<CatalogEntry> Copy(ClientContext &context) const override;
+	std::unique_ptr<CreateInfo> GetInfo() const override;
+	std::unique_ptr<CatalogEntry> AlterEntry(ClientContext &context, AlterInfo &info) override;
 	void SetAsRoot(optional_ptr<CatalogTransaction> transaction, optional_ptr<CatalogEntry> previous) override;
 	void Rollback(CatalogEntry &prev_entry) override;
 
@@ -110,9 +110,9 @@ public:
 	void NextValues(SequenceSession &session, idx_t count, SequenceRuns &runs);
 	int64_t SetValue(SequenceSession &session, int64_t value, bool is_called);
 	int64_t SetValue(int64_t value, bool is_called);
-	void ReplayValue(uint64_t usage_count, int64_t counter, optional<int64_t> last_value);
+	void ReplayValue(uint64_t usage_count, int64_t counter, std::optional<int64_t> last_value);
 
-	string ToSQL() const override;
+	std::string ToSQL() const override;
 
 	optional_idx owner_column;
 
@@ -125,13 +125,13 @@ private:
 	void Fetch(SequenceSessionValue &cached, idx_t needed);
 	void FetchLocked(SequenceSessionValue &cached, idx_t needed);
 	void Cover(uint64_t usage_count);
-	void RaiseReserved(uint64_t usage_count, int64_t counter, optional<int64_t> last_value);
+	void RaiseReserved(uint64_t usage_count, int64_t counter, std::optional<int64_t> last_value);
 	void AppendReservation(const SequenceData &target);
 
 private:
-	shared_ptr<SequenceState> state;
+	std::shared_ptr<SequenceState> state;
 	idx_t generation = 0;
-	shared_ptr<SequenceState> replaced;
+	std::shared_ptr<SequenceState> replaced;
 	idx_t replaced_generation = 0;
 };
 } // namespace duckdb

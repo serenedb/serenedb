@@ -1,4 +1,8 @@
 #include "iresearch/postgres/storage/postgres_update.hpp"
+
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
 #include "iresearch/execution/physical_plan_generator.hpp"
@@ -15,9 +19,16 @@
 namespace duckdb {
 
 PostgresUpdate::PostgresUpdate(PhysicalPlan &physical_plan, LogicalOperator &op, TableCatalogEntry &table,
-                               vector<PhysicalIndex> columns_p, vector<unique_ptr<Expression>> expressions_p)
-    : PhysicalOperator(physical_plan, PhysicalOperatorType::EXTENSION, op.types, 1), table(table),
-      columns(std::move(columns_p)), expressions(std::move(expressions_p)) {
+                               std::vector<PhysicalIndex> columns_p, std::vector<std::unique_ptr<Expression>> expressions_p)
+    : PhysicalOperator(physical_plan, PhysicalOperatorType::EXTENSION, op.types, 1), table(table) {
+	for (idx_t i = 0; i < columns_p.size(); i++) {
+		if (expressions_p[i]->GetExpressionType() == ExpressionType::VALUE_DEFAULT) {
+			default_columns.push_back(columns_p[i]);
+			continue;
+		}
+		columns.push_back(columns_p[i]);
+		expressions.push_back(std::move(expressions_p[i]));
+	}
 }
 
 //===--------------------------------------------------------------------===//
@@ -31,9 +42,8 @@ public:
 	PostgresTableEntry &table;
 	PostgresCopyState copy_state;
 	DataChunk insert_chunk;
-	DataChunk varchar_chunk;
-	string update_sql;
-	string update_table_name;
+	std::string update_sql;
+	std::string update_table_name;
 	idx_t update_count;
 	bool copy_is_active = false;
 
@@ -46,59 +56,48 @@ public:
 	}
 };
 
-string CreateUpdateTable(const string &name, PostgresTableEntry &table, const vector<PhysicalIndex> &index) {
-	string result;
-	result = "CREATE LOCAL TEMPORARY TABLE " + PostgresUtils::QuotePostgresIdentifier(name);
-	result += "(";
-	for (idx_t i = 0; i < index.size(); i++) {
-		auto &column_name = table.postgres_names[index[i].index];
-		auto &col = table.GetColumn(LogicalIndex(index[i].index));
-		result += PostgresUtils::WriteIdentifier(column_name);
-		result += " ";
-		result += PostgresUtils::TypeToString(col.GetType());
-		result += ", ";
-	}
-	result += "__page_id_string VARCHAR) ON COMMIT DROP;";
-	return result;
+std::string CreateUpdateTable(const std::string &name, PostgresTableEntry &table, const std::vector<PhysicalIndex> &index) {
+	const auto columns = absl::StrJoin(index, "", [&](std::string *out, const PhysicalIndex &column) {
+		auto &column_name = table.postgres_names[column.index];
+		auto &col = table.GetColumn(LogicalIndex(column.index));
+		absl::StrAppend(out, PostgresUtils::WriteIdentifier(column_name), " ", PostgresUtils::TypeToString(col.Type()),
+		                ", ");
+	});
+	return absl::StrCat("CREATE LOCAL TEMPORARY TABLE ", PostgresUtils::QuotePostgresIdentifier(name), "(", columns,
+	                    "__page_id_string VARCHAR) ON COMMIT DROP;");
 }
 
-string GetUpdateSQL(const string &name, PostgresTableEntry &table, const vector<PhysicalIndex> &index) {
-	string result;
-	result = "UPDATE ";
-	result += PostgresUtils::WriteIdentifier(table.ParentSchemaName().GetIdentifierName()) + ".";
-	result += PostgresUtils::WriteIdentifier(table.name.GetIdentifierName());
-	result += " SET ";
-	for (idx_t i = 0; i < index.size(); i++) {
-		if (i > 0) {
-			result += ", ";
-		}
-		auto &column_name = table.postgres_names[index[i].index];
-		result += PostgresUtils::WriteIdentifier(column_name);
-		result += " = ";
-		result += PostgresUtils::WriteIdentifier(name);
-		result += ".";
-		result += PostgresUtils::WriteIdentifier(column_name);
-	}
-	result += " FROM " + PostgresUtils::QuotePostgresIdentifier(name);
-	result += " WHERE ";
-	result += PostgresUtils::WriteIdentifier(table.name.GetIdentifierName());
-	result += ".ctid=__page_id_string::TID";
-	return result;
+std::string GetUpdateSQL(const std::string &name, PostgresTableEntry &table, const std::vector<PhysicalIndex> &index,
+                         const std::vector<PhysicalIndex> &defaults) {
+	const auto quoted_name = PostgresUtils::WriteIdentifier(name);
+	const auto assignments = absl::StrJoin(index, ", ", [&](std::string *out, const PhysicalIndex &column) {
+		const auto quoted_column = PostgresUtils::WriteIdentifier(table.postgres_names[column.index]);
+		absl::StrAppend(out, quoted_column, " = ", quoted_name, ".", quoted_column);
+	});
+	const auto default_assignments = absl::StrJoin(defaults, ", ", [&](std::string *out, const PhysicalIndex &column) {
+		absl::StrAppend(out, PostgresUtils::WriteIdentifier(table.postgres_names[column.index]), " = DEFAULT");
+	});
+	return absl::StrCat("UPDATE ", PostgresUtils::WriteIdentifier(table.ParentSchemaName().GetIdentifierName()), ".",
+	                    PostgresUtils::WriteIdentifier(table.name.GetIdentifierName()), " SET ", assignments,
+	                    index.empty() || defaults.empty() ? "" : ", ", default_assignments, " FROM ",
+	                    PostgresUtils::QuotePostgresIdentifier(name), " WHERE ",
+	                    PostgresUtils::WriteIdentifier(table.name.GetIdentifierName()), ".ctid=__page_id_string::TID");
 }
 
-unique_ptr<GlobalSinkState> PostgresUpdate::GetGlobalSinkState(ClientContext &context) const {
+std::unique_ptr<GlobalSinkState> PostgresUpdate::GetGlobalSinkState(ClientContext &context) const {
 	auto &postgres_table = table.Cast<PostgresTableEntry>();
 
 	auto &transaction = PostgresTransaction::Get(context, postgres_table.catalog);
-	auto result = make_uniq<PostgresUpdateGlobalState>(postgres_table);
+	auto result = std::make_unique<PostgresUpdateGlobalState>(postgres_table);
 	auto &connection = transaction.GetConnection();
 	// create a temporary table to stream the update data into
-	result->update_table_name = "update_data_" + UUID::ToString(UUID::GenerateRandomUUID());
+	result->update_table_name = absl::StrCat("update_data_", UUID::ToString(UUID::GenerateRandomUUID()));
 	connection.Execute(context, CreateUpdateTable(result->update_table_name, postgres_table, columns));
 	// generate the final UPDATE sql
-	result->update_sql = GetUpdateSQL(result->update_table_name, postgres_table, columns);
+	result->update_sql = GetUpdateSQL(result->update_table_name, postgres_table, columns, default_columns);
 	// initialize the insertion chunk
-	vector<LogicalType> insert_types;
+	std::vector<LogicalType> insert_types;
+	insert_types.reserve(columns.size());
 	for (idx_t i = 0; i < columns.size(); i++) {
 		auto &col = table.GetColumn(LogicalIndex(columns[i].index));
 		insert_types.push_back(col.GetType());
@@ -117,11 +116,6 @@ SinkResultType PostgresUpdate::Sink(ExecutionContext &context, DataChunk &chunk,
 	chunk.Flatten();
 	// reference the data columns directly
 	for (idx_t i = 0; i < expressions.size(); i++) {
-		// Default expression, set to the default value of the column.
-		if (expressions[i]->GetExpressionType() == ExpressionType::VALUE_DEFAULT) {
-			throw BinderException("SET DEFAULT is not yet supported for updates of a Postgres table");
-		}
-
 		D_ASSERT(expressions[i]->GetExpressionType() == ExpressionType::BOUND_REF);
 		auto &binding = expressions[i]->Cast<BoundReferenceExpression>();
 		gstate.insert_chunk.data[i].Reference(chunk.data[binding.Index()]);
@@ -132,17 +126,14 @@ SinkResultType PostgresUpdate::Sink(ExecutionContext &context, DataChunk &chunk,
 	auto row_data = FlatVector::GetDataMutable<row_t>(row_identifiers);
 	auto varchar_data = FlatVector::GetDataMutable<string_t>(ctid_vector);
 
+	std::string ctid_string;
 	for (idx_t r = 0; r < chunk.size(); r++) {
 		// extract the ctid from the row id
 		auto row_in_page = row_data[r] & 0xFFFF;
 		auto page_index = row_data[r] >> 16;
 
-		string ctid_string;
-		ctid_string += "'(";
-		ctid_string += to_string(page_index);
-		ctid_string += ",";
-		ctid_string += to_string(row_in_page);
-		ctid_string += ")'";
+		ctid_string.clear();
+		absl::StrAppend(&ctid_string, "'(", page_index, ",", row_in_page, ")'");
 		varchar_data[r] = StringVector::AddString(ctid_vector, ctid_string);
 	}
 	gstate.insert_chunk.SetChildCardinality(chunk.size());
@@ -151,13 +142,11 @@ SinkResultType PostgresUpdate::Sink(ExecutionContext &context, DataChunk &chunk,
 	auto &connection = transaction.GetConnection();
 	if (!gstate.copy_is_active) {
 		// begin the COPY TO
-		string schema_name;
-		vector<string> column_names;
-		connection.BeginCopyTo(context.client, gstate.copy_state, PostgresCopyFormat::TEXT, schema_name,
-		                       gstate.update_table_name, column_names);
+		connection.BeginCopyTo(context.client, gstate.copy_state, PostgresCopyFormat::TEXT,
+		                       PostgresUtils::WriteIdentifier(gstate.update_table_name));
 		gstate.copy_is_active = true;
 	}
-	connection.CopyChunk(context.client, gstate.copy_state, gstate.insert_chunk, gstate.varchar_chunk);
+	connection.CopyChunk(context.client, gstate.copy_state, gstate.insert_chunk);
 	if (!keep_copy_alive) {
 		gstate.FinishCopyTo(connection);
 	}
@@ -194,12 +183,12 @@ SourceResultType PostgresUpdate::GetDataInternal(ExecutionContext &context, Data
 //===--------------------------------------------------------------------===//
 // Helpers
 //===--------------------------------------------------------------------===//
-string PostgresUpdate::GetName() const {
+std::string PostgresUpdate::GetName() const {
 	return "PG_UPDATE";
 }
 
-InsertionOrderPreservingMap<string> PostgresUpdate::ParamsToString() const {
-	InsertionOrderPreservingMap<string> result;
+InsertionOrderPreservingMap<std::string> PostgresUpdate::ParamsToString() const {
+	InsertionOrderPreservingMap<std::string> result;
 	result["Table Name"] = table.name.GetIdentifierName();
 	return result;
 }

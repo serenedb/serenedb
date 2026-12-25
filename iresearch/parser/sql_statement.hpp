@@ -30,22 +30,22 @@ public:
 
 	//! The statement type
 	StatementType type;
+	//! Whether the statement contains any anonymous (? or $N) parameters
+	bool has_anonymous_parameters = false;
 	//! The source location of the statement within the query string
 	QueryLocation stmt_location = QueryLocation(0, 0);
 	//! The map of named parameter to param index
 	identifier_map_t<idx_t> named_param_map;
-	//! Whether the statement contains any anonymous (? or $N) parameters
-	bool has_anonymous_parameters = false;
 	//! The query text that corresponds to this SQL statement
-	string query;
+	std::string query;
 
 protected:
 	SQLStatement(const SQLStatement &other) = default;
 
 public:
-	virtual string ToString() const = 0;
+	virtual std::string ToString() const = 0;
 	//! Create a copy of this SelectStatement
-	DUCKDB_API virtual unique_ptr<SQLStatement> Copy() const = 0;
+	DUCKDB_API virtual std::unique_ptr<SQLStatement> Copy() const = 0;
 
 public:
 public:

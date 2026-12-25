@@ -15,14 +15,14 @@ struct WindowSQLFrame {
 	optional_ptr<const Expression> order;
 	optional_ptr<const Expression> start;
 	optional_ptr<const Expression> end;
-	unique_ptr<Expression> start_literal;
-	unique_ptr<Expression> end_literal;
+	std::unique_ptr<Expression> start_literal;
+	std::unique_ptr<Expression> end_literal;
 };
 
-static optional<Value> NumericRangeLiteral(const ParsedExpression &literal) {
+static std::optional<Value> NumericRangeLiteral(const ParsedExpression &literal) {
 	if (literal.GetExpressionClass() == ExpressionClass::CONSTANT) {
 		auto value = literal.Cast<ConstantExpression>().GetLiteral().ToValue();
-		return value.type().IsNumeric() && !value.IsNull() ? optional<Value>(value) : optional<Value>();
+		return value.type().IsNumeric() && !value.IsNull() ? std::optional<Value>(value) : std::optional<Value>();
 	}
 	if (literal.GetExpressionClass() == ExpressionClass::CAST) {
 		auto &cast = literal.Cast<CastExpression>();
@@ -38,9 +38,9 @@ static optional<Value> NumericRangeLiteral(const ParsedExpression &literal) {
 //! The SQL offset of a RANGE frame endpoint: the retained literal when it still describes the endpoint,
 //! otherwise the live input the binder's endpoint arithmetic was derived from
 static optional_ptr<const Expression> RangeOffset(const BoundWindowExpression &expression, const WindowSQLFrame &frame,
-                                                  const unique_ptr<Expression> &endpoint, WindowBoundary boundary,
-                                                  const unique_ptr<Expression> &literal,
-                                                  const unique_ptr<WindowRangeBoundary> &origin) {
+                                                  const std::unique_ptr<Expression> &endpoint, WindowBoundary boundary,
+                                                  const std::unique_ptr<Expression> &literal,
+                                                  const std::unique_ptr<WindowRangeBoundary> &origin) {
 	const bool is_range_offset =
 	    boundary == WindowBoundary::EXPR_PRECEDING_RANGE || boundary == WindowBoundary::EXPR_FOLLOWING_RANGE;
 	if (!is_range_offset) {
@@ -91,9 +91,9 @@ static WindowSQLFrame ReconstructWindowFrame(const BoundWindowExpression &expres
 			frame.order = nullptr;
 		}
 	}
-	auto retained_offset = [&](const unique_ptr<ParsedExpression> &literal) -> unique_ptr<Expression> {
-		auto value = literal ? NumericRangeLiteral(*literal) : optional<Value>();
-		return value ? make_uniq<BoundConstantExpression>(*value) : nullptr;
+	auto retained_offset = [&](const std::unique_ptr<ParsedExpression> &literal) -> std::unique_ptr<Expression> {
+		auto value = literal ? NumericRangeLiteral(*literal) : std::optional<Value>();
+		return value ? std::make_unique<BoundConstantExpression>(*value) : nullptr;
 	};
 	frame.start_literal = retained_offset(expression.SQLRangeStart());
 	frame.end_literal = retained_offset(expression.SQLRangeEnd());
@@ -143,7 +143,7 @@ BoundExpressionSQLExportState::ExportWindowFunction(const BoundWindowExpression 
 		    path, "window_range_offset", "The RANGE endpoint does not retain its SQL offset and ordering operand")});
 	}
 
-	vector<ChildExpression> source_children;
+	std::vector<ChildExpression> source_children;
 	for (auto &partition : expression.Partitions()) {
 		source_children.emplace_back(partition.get());
 	}
@@ -165,13 +165,13 @@ BoundExpressionSQLExportState::ExportWindowFunction(const BoundWindowExpression 
 	for (auto &order : expression.ArgOrders()) {
 		source_children.emplace_back(order.expression.get());
 	}
-	vector<unique_ptr<ParsedExpression>> children;
-	vector<LogicalPlanVerificationIssue> issues;
+	std::vector<std::unique_ptr<ParsedExpression>> children;
+	std::vector<LogicalPlanVerificationIssue> issues;
 	ExportChildren(source_children, path, children, issues);
 	if (!issues.empty()) {
 		return BoundExpressionSQLExportResult::Failure(std::move(issues));
 	}
-	auto window = make_uniq<WindowExpression>(name->Catalog().GetIdentifierName(), name->Schema().GetIdentifierName(),
+	auto window = std::make_unique<WindowExpression>(name->Catalog().GetIdentifierName(), name->Schema().GetIdentifierName(),
 	                                          name->Name().GetIdentifierName());
 	window->SetQualifiedName(*name);
 	idx_t ordinal = 0;
@@ -214,7 +214,7 @@ BoundExpressionSQLExportState::ExportWindowFunction(const BoundWindowExpression 
 	window->WindowStartMutable() = expression.WindowStart();
 	window->WindowEndMutable() = expression.WindowEnd();
 	window->WindowExcludeMutable() = expression.WindowExclude();
-	unique_ptr<ParsedExpression> result = std::move(window);
+	std::unique_ptr<ParsedExpression> result = std::move(window);
 	if (SQLExportHelpers::IsSQLRepresentableType(expression.GetReturnType()) && definition->HasBindCallback() &&
 	    definition->GetReturnType() != expression.GetReturnType()) {
 		return RestoreResultType(expression.GetReturnType(), std::move(result), path);

@@ -20,18 +20,18 @@ public:
 	static constexpr const ConstraintType TYPE = ConstraintType::CHECK;
 
 public:
-	DUCKDB_API explicit CheckConstraint(unique_ptr<ParsedExpression> expression);
+	DUCKDB_API explicit CheckConstraint(std::unique_ptr<ParsedExpression> expression);
 
-	unique_ptr<ParsedExpression> expression;
+	std::unique_ptr<ParsedExpression> expression;
 
 public:
-	DUCKDB_API string ToString() const override;
+	DUCKDB_API std::string ToString() const override;
 
-	DUCKDB_API unique_ptr<Constraint> Copy() const override;
+	DUCKDB_API std::unique_ptr<Constraint> Copy() const override;
 	DUCKDB_API bool Equals(const Constraint &other) const override;
 
 	DUCKDB_API void Serialize(Serializer &serializer) const override;
-	DUCKDB_API static unique_ptr<Constraint> Deserialize(Deserializer &deserializer);
+	DUCKDB_API static std::unique_ptr<Constraint> Deserialize(Deserializer &deserializer);
 };
 
 } // namespace duckdb

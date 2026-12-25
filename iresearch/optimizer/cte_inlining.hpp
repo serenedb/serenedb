@@ -26,13 +26,13 @@ struct BoundParameterData;
 class CTEInlining {
 public:
 	explicit CTEInlining(Optimizer &optimizer);
-	unique_ptr<LogicalOperator> Optimize(unique_ptr<LogicalOperator> op);
+	std::unique_ptr<LogicalOperator> Optimize(std::unique_ptr<LogicalOperator> op);
 	static bool EndsInAggregateOrDistinct(const LogicalOperator &op);
 
 private:
 	struct CTEScan {
 		optional_ptr<LogicalOperator> op;
-		reference<unique_ptr<LogicalOperator>> slot;
+		std::reference_wrapper<std::unique_ptr<LogicalOperator>> slot;
 	};
 	struct SubtreeInfo {
 		bool has_side_effects = false;
@@ -43,23 +43,23 @@ private:
 		void Add(const SubtreeInfo &other, idx_t times = 1);
 	};
 
-	SubtreeInfo TryInlining(unique_ptr<LogicalOperator> &op, bool collect_volatility);
-	SubtreeInfo TryInliningCTE(unique_ptr<LogicalOperator> &op, const SubtreeInfo &definition, const SubtreeInfo &body,
+	SubtreeInfo TryInlining(std::unique_ptr<LogicalOperator> &op, bool collect_volatility);
+	SubtreeInfo TryInliningCTE(std::unique_ptr<LogicalOperator> &op, const SubtreeInfo &definition, const SubtreeInfo &body,
 	                           bool knows_volatility);
-	idx_t Inline(LogicalOperator &materialized_cte, const vector<idx_t> &scan_ids, bool requires_copy);
-	void RemoveCTE(unique_ptr<LogicalOperator> &op, bool definition_moved);
-	bool RegisterScans(unique_ptr<LogicalOperator> &op);
+	idx_t Inline(LogicalOperator &materialized_cte, const std::vector<idx_t> &scan_ids, bool requires_copy);
+	void RemoveCTE(std::unique_ptr<LogicalOperator> &op, bool definition_moved);
+	bool RegisterScans(std::unique_ptr<LogicalOperator> &op);
 	void UnregisterScans(LogicalOperator &op);
-	void MoveScan(unique_ptr<LogicalOperator> &slot);
+	void MoveScan(std::unique_ptr<LogicalOperator> &slot);
 
 private:
 	//! The optimizer
 	Optimizer &optimizer;
 
 	optional_ptr<bound_parameter_map_t> parameter_data;
-	vector<CTEScan> scans;
+	std::vector<CTEScan> scans;
 	absl::flat_hash_map<const LogicalOperator *, idx_t> scan_index;
-	absl::flat_hash_map<TableIndex, vector<idx_t>> cte_scans;
+	absl::flat_hash_map<TableIndex, std::vector<idx_t>> cte_scans;
 };
 
 class PreventInlining : public LogicalOperatorVisitor {
@@ -69,7 +69,7 @@ public:
 	void VisitOperator(LogicalOperator &op) override;
 	bool prevent_inlining;
 
-	void VisitExpression(unique_ptr<Expression> *expression) override;
+	void VisitExpression(std::unique_ptr<Expression> *expression) override;
 };
 
 } // namespace duckdb

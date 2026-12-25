@@ -1,0 +1,21 @@
+statement ok
+CREATE SCHEMA main;
+
+statement ok
+CREATE TABLE main.src (id INT);
+
+statement ok
+CREATE TABLE main.audit (id INT);
+
+statement ok
+CREATE TRIGGER record_insert AFTER INSERT ON main.src
+REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT
+INSERT INTO main.audit SELECT id FROM new_rows;
+
+query
+SELECT schema_name, table_name, position(' ON main.src ' IN sql) > 0 AS qualified
+FROM sdb_triggers()
+WHERE database_name = current_database() AND trigger_name = 'record_insert';
+----
+schema_name	table_name	qualified
+main	src	t

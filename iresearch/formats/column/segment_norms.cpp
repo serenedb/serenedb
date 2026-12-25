@@ -110,7 +110,7 @@ NormColumnSpec DeserializeNormColumn(duckdb::BinaryDeserializer& in,
   return spec;
 }
 
-SegmentNorms::SegmentNorms(duckdb::shared_ptr<duckdb::InputFile> file,
+SegmentNorms::SegmentNorms(std::shared_ptr<duckdb::InputFile> file,
                            std::span<const NormColumnSpec> specs)
   : _file{std::move(file)} {
   _columns.reserve(specs.size());

@@ -14,7 +14,7 @@ BaseManifestReader::~BaseManifestReader() {
 void BaseManifestReader::InitializeInternal() {
 	ThreadContext thread_context(scan.context);
 	ExecutionContext execution_context(scan.context, thread_context, nullptr);
-	TableFunctionInitInput input(scan.bind_data.get(), scan.GetColumnIds(), vector<idx_t>(), nullptr);
+	TableFunctionInitInput input(scan.bind_data.get(), scan.GetColumnIds(), std::vector<idx_t>(), nullptr);
 	local_state = scan.avro_scan->init_local(execution_context, input, scan.global_state.get());
 
 	scan.InitializeChunk(chunk);

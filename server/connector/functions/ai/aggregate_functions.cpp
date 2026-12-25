@@ -29,19 +29,20 @@
 #include <iresearch/common/vector/constant_vector.hpp>
 #include <iresearch/common/vector/flat_vector.hpp>
 #include <iresearch/function/aggregate_function.hpp>
-#include <iresearch/main/extension/extension_loader.hpp>
+#include <iresearch/function/built_in_functions.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
-#include <utf8proc_wrapper.hpp>
 #include <utility>
 #include <vector>
 
 #include "connector/functions/ai/chat.h"
 #include "connector/functions/ai/common.h"
+#include "iresearch/utils/utf8_utils.hpp"
 
 namespace sdb::connector::ai {
 namespace {
@@ -81,8 +82,8 @@ struct AggBindData final : public duckdb::FunctionData {
   std::string partial_system;
   size_t max_context = 0;
 
-  duckdb::unique_ptr<duckdb::FunctionData> Copy() const final {
-    return duckdb::make_uniq<AggBindData>(*this);
+  std::unique_ptr<duckdb::FunctionData> Copy() const final {
+    return std::make_unique<AggBindData>(*this);
   }
 
   bool Equals(const duckdb::FunctionData& other) const final {
@@ -158,7 +159,7 @@ std::string Prompt(bool summarize, bool partial,
                           *instruction, kFraming);
 }
 
-duckdb::unique_ptr<duckdb::FunctionData> AggBind(
+std::unique_ptr<duckdb::FunctionData> AggBind(
   duckdb::BindAggregateFunctionInput& input) {
   auto& context = input.GetClientContext();
   auto& fn = input.GetBoundFunction();
@@ -176,7 +177,7 @@ duckdb::unique_ptr<duckdb::FunctionData> AggBind(
     }
   }
 
-  auto bind = duckdb::make_uniq<AggBindData>(context);
+  auto bind = std::make_unique<AggBindData>(context);
   bind->chat = BindChat(input, input.Role().is_superuser, name,
                         summarize ? 1 : 2, 0.0, bind->endpoint);
   const auto max_context =
@@ -194,18 +195,18 @@ duckdb::unique_ptr<duckdb::FunctionData> AggBind(
   return bind;
 }
 
-duckdb::unique_ptr<duckdb::FunctionLocalState> AggInitLocal(
+std::unique_ptr<duckdb::FunctionLocalState> AggInitLocal(
   const duckdb::BoundAggregateFunction&,
   duckdb::optional_ptr<duckdb::FunctionData> bind_data) {
   const auto& bind = bind_data->Cast<AggBindData>();
-  return duckdb::make_uniq<AILocalState>(bind.context, bind.endpoint);
+  return std::make_unique<AILocalState>(bind.context, bind.endpoint);
 }
 
 using Part = std::vector<std::string_view>;
 
 size_t Utf8Cut(std::string_view text, size_t limit) {
   auto continues = [&](size_t i) {
-    return duckdb::Utf8Proc::IsContinuation(text[i]);
+    return irs::utf8_utils::IsContinuation(text[i]);
   };
   auto end = limit;
   while (end > 0 && continues(end)) {
@@ -288,6 +289,7 @@ class AggWork final : public AIWork {
       }
       auto parts = Pack(group.values, _bind.max_context);
       const bool final = parts.size() <= 1;
+      irs::containers::ReserveMore(_tasks, parts.size());
       for (auto& part : parts) {
         _tasks.push_back({
           .group = g,
@@ -419,7 +421,7 @@ void AggFinalize(duckdb::Vector& states,
 
 }  // namespace
 
-void RegisterAggregateFunctions(duckdb::ExtensionLoader& loader) {
+void RegisterAggregateFunctions(duckdb::BuiltinFunctions& loader) {
   for (const bool summarize : {false, true}) {
     duckdb::AggregateFunction fn{
       duckdb::Identifier{summarize ? "ai_summarize_agg" : "ai_agg"},
@@ -445,7 +447,7 @@ void RegisterAggregateFunctions(duckdb::ExtensionLoader& loader) {
     AddChatOptions(signature);
     AddOption(signature, "max_context_chars", duckdb::LogicalType::BIGINT);
     fn.SetInitLocalStateFinalizeCallback(AggInitLocal);
-    loader.RegisterFunction(fn);
+    loader.AddFunction(fn);
   }
 }
 

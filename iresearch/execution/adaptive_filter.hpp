@@ -12,8 +12,8 @@
 #include "iresearch/common/common.hpp"
 #include "iresearch/common/enums/filter_reorder.hpp"
 #include "iresearch/common/random_engine.hpp"
-#include "iresearch/common/shared_ptr.hpp"
-#include "iresearch/common/pair.hpp"
+#include <memory>
+#include <utility>
 #include "iresearch/common/time_point.hpp"
 
 namespace duckdb {
@@ -32,38 +32,42 @@ enum class AdaptiveFilterSource : uint8_t {
 class AdaptiveFilter {
 public:
 	AdaptiveFilter(const Expression &expr, FilterReorder reorder);
-	explicit AdaptiveFilter(const TableFilterSet &table_filters, vector<idx_t> filter_global_pos = {});
+	explicit AdaptiveFilter(const TableFilterSet &table_filters, std::vector<idx_t> filter_global_pos = {});
 	//! An identity permutation over an externally owned filter list.
 	explicit AdaptiveFilter(idx_t filter_count);
 
 public:
 	void AdaptRuntimeStatistics(double duration);
 
-	bool Remap(const TableFilterSet &new_filters, vector<idx_t> new_ids);
+	bool Remap(const TableFilterSet &new_filters, const std::vector<idx_t> &new_ids);
+
+	bool WasMeasured() const {
+		return !warmup || iteration_count != 0;
+	}
 
 	AdaptiveFilterState BeginFilter() const;
 	void EndFilter(AdaptiveFilterState state);
 
-	const vector<idx_t> &GetPermutation() const {
+	const std::vector<idx_t> &GetPermutation() const {
 		return permutation;
 	}
 
-	void SetLogger(shared_ptr<Logger> logger, string file_path = "",
-	               AdaptiveFilterSource source = AdaptiveFilterSource::INITIAL,
-	               const vector<idx_t> &filter_identities = {});
+	void SetLogger(std::shared_ptr<Logger> logger, std::string file_path = "",
+	               AdaptiveFilterSource source = AdaptiveFilterSource::INITIAL);
 
 private:
-	vector<pair<string, string>> BuildInitInfo(AdaptiveFilterSource source,
-	                                           const vector<idx_t> &filter_identities) const;
+	std::vector<std::pair<std::string, std::string>> BuildInitInfo(AdaptiveFilterSource source) const;
 	bool CanSwap(idx_t idx) const;
 
 private:
-	vector<idx_t> permutation;
-	vector<idx_t> swap_likeliness;
+	std::vector<idx_t> permutation;
+	std::vector<idx_t> swap_likeliness;
 	bool disable_permutations = false;
 	FilterReorder reorder = FilterReorder::ALWAYS;
-	vector<bool> can_throw;
-	vector<idx_t> filter_global_pos;
+	bool observe = false;
+	bool warmup = false;
+	std::vector<bool> can_throw;
+	std::vector<idx_t> filter_global_pos;
 	//! used for adaptive expression reordering
 	idx_t iteration_count = 0;
 	idx_t swap_idx = 0;
@@ -72,10 +76,8 @@ private:
 	idx_t execute_interval = 0;
 	double runtime_sum = 0;
 	double prev_mean = 0;
-	bool observe = false;
-	bool warmup = false;
 	RandomEngine generator;
-	shared_ptr<Logger> logger;
-	string log_file_path;
+	std::shared_ptr<Logger> logger;
+	std::string log_file_path;
 };
 } // namespace duckdb

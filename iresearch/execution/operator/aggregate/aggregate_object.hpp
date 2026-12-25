@@ -17,10 +17,10 @@ class BoundAggregateExpression;
 class BoundWindowExpression;
 
 struct FunctionDataWrapper {
-	explicit FunctionDataWrapper(unique_ptr<FunctionData> function_data_p) : function_data(std::move(function_data_p)) {
+	explicit FunctionDataWrapper(std::unique_ptr<FunctionData> function_data_p) : function_data(std::move(function_data_p)) {
 	}
 
-	unique_ptr<FunctionData> function_data;
+	std::unique_ptr<FunctionData> function_data;
 };
 
 struct AggregateObject { // NOLINT: work-around bug in clang-tidy
@@ -35,7 +35,7 @@ struct AggregateObject { // NOLINT: work-around bug in clang-tidy
 	}
 
 	BoundAggregateFunction function;
-	shared_ptr<FunctionDataWrapper> bind_data_wrapper;
+	std::shared_ptr<FunctionDataWrapper> bind_data_wrapper;
 	idx_t child_count;
 	idx_t payload_size;
 	AggregateType aggr_type;
@@ -46,12 +46,12 @@ public:
 	bool IsDistinct() const {
 		return aggr_type == AggregateType::DISTINCT;
 	}
-	static vector<AggregateObject> CreateAggregateObjects(const vector<BoundAggregateExpression *> &bindings);
+	static std::vector<AggregateObject> CreateAggregateObjects(const std::vector<BoundAggregateExpression *> &bindings);
 };
 
 struct AggregateFilterData {
 	AggregateFilterData(ClientContext &context, const Expression &filter_expr,
-	                    const vector<LogicalType> &payload_types);
+	                    const std::vector<LogicalType> &payload_types);
 
 	idx_t ApplyFilter(DataChunk &payload);
 
@@ -63,11 +63,11 @@ struct AggregateFilterData {
 struct AggregateFilterDataSet {
 	AggregateFilterDataSet();
 
-	vector<unique_ptr<AggregateFilterData>> filter_data;
+	std::vector<std::unique_ptr<AggregateFilterData>> filter_data;
 
 public:
-	void Initialize(ClientContext &context, const vector<AggregateObject> &aggregates,
-	                const vector<LogicalType> &payload_types);
+	void Initialize(ClientContext &context, const std::vector<AggregateObject> &aggregates,
+	                const std::vector<LogicalType> &payload_types);
 
 	AggregateFilterData &GetFilterData(idx_t aggr_idx);
 };

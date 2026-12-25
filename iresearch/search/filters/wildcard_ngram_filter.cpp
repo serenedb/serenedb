@@ -28,7 +28,6 @@
 
 #include <iresearch/common/types/vector.hpp>
 #include <iresearch/common/vector/flat_vector.hpp>
-#include <utf8proc_wrapper.hpp>
 
 #include "iresearch/analysis/token_attributes.hpp"
 #include "iresearch/analysis/token_sinks.hpp"
@@ -71,16 +70,16 @@ QueryBuilder::ptr Wrap(const SegmentView& segment, const PrepareContext& ctx,
     return QueryBuilder::Empty();
   }
   if (!matcher || !field_limits::valid(store_field_id)) {
-    auto query = memory::make_tracked<ApproxQuery>(ctx.memory, segment,
-                                                   std::move(approx), boost);
+    auto query =
+      std::make_unique<ApproxQuery>(segment, std::move(approx), boost);
     query->SetStats(ctx.Record());
     return query;
   }
   if (!segment.Column(store_field_id)) {
     return QueryBuilder::Empty();
   }
-  auto query = memory::make_tracked<WildcardNGramQuery>(
-    ctx.memory, segment, matcher, std::move(approx), store_field_id, boost);
+  auto query = std::make_unique<WildcardNGramQuery>(
+    segment, matcher, std::move(approx), store_field_id, boost);
   query->SetStats(ctx.Record());
   return query;
 }
@@ -134,7 +133,7 @@ Literal WholeCharacters(Literal literal) {
   auto body = literal.bytes.substr(
     head, literal.bytes.size() - head - size_t{literal.end});
   size_t cut = 0;
-  while (cut != body.size() && duckdb::Utf8Proc::IsContinuation(body[cut])) {
+  while (cut != body.size() && irs::utf8_utils::IsContinuation(body[cut])) {
     ++cut;
   }
   body.remove_prefix(cut);
@@ -252,9 +251,8 @@ class GramQueryPreparer {
 
   BooleanBuilder MakeBuilder(uint32_t min_should_match) const {
     return {
-      _segment,         _ctx.memory,         min_should_match,
-      _sub_ctx.boost,   ScoreMergeType::Sum, nullptr,
-      _ctx.needs_terms,
+      _segment, min_should_match, _sub_ctx.boost, ScoreMergeType::Sum,
+      nullptr,  _ctx.needs_terms,
     };
   }
 
@@ -281,6 +279,15 @@ bool MatchStoredTerms(const re2::RE2& matcher, bytes_view terms) {
     begin += size + 1;
   }
   return false;
+}
+
+std::unique_ptr<const re2::RE2> OwnedFullMatcher(const re2::RE2& shared) {
+  if (shared.FullMatchWithoutEngine()) {
+    return nullptr;
+  }
+  auto options = shared.options();
+  options.set_thread_safe(false);
+  return std::make_unique<const re2::RE2>(shared.pattern(), options);
 }
 
 PrepareCollector::ptr ByWildcardNGram::MakeCollectorImpl(const Scorer* scorer,

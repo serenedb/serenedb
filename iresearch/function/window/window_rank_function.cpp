@@ -29,7 +29,7 @@ public:
 			const auto optimize = Settings::Get<EnableOptimizerSetting>(client);
 			const auto shared = BoundWindowExpression::GetSharedOrders(orders, arg_orders);
 			if (!optimize || shared != arg_orders.size() || arg_orders.size() != orders.size()) {
-				token_tree = make_uniq<WindowTokenTree>(client, arg_orders, executor.arg_order_idx, payload_count);
+				token_tree = std::make_unique<WindowTokenTree>(client, arg_orders, executor.arg_order_idx, payload_count);
 			}
 		}
 	}
@@ -38,7 +38,7 @@ public:
 	bool use_framing = false;
 
 	//! The token tree for ORDER BY arguments
-	unique_ptr<WindowTokenTree> token_tree;
+	std::unique_ptr<WindowTokenTree> token_tree;
 };
 
 //===--------------------------------------------------------------------===//
@@ -70,7 +70,7 @@ public:
 	//! The corresponding global peer state
 	const WindowPeerGlobalState &gpstate;
 	//! The optional sorting state for secondary sorts
-	unique_ptr<LocalSinkState> local_tree;
+	std::unique_ptr<LocalSinkState> local_tree;
 };
 
 void WindowPeerLocalState::Sinker(ExecutionContext &context, DataChunk &sink_chunk, DataChunk &coll_chunk,
@@ -126,7 +126,7 @@ struct WindowPeerExecutor : public WindowExecutor {
 	//! Blocking APIs
 	static void GetSharing(WindowExecutor &executor, WindowSharedExpressions &shared);
 
-	static unique_ptr<GlobalSinkState> GetGlobal(ClientContext &client, const WindowExecutor &executor,
+	static std::unique_ptr<GlobalSinkState> GetGlobal(ClientContext &client, const WindowExecutor &executor,
 	                                             const idx_t payload_count, const ValidityMask &partition_mask,
 	                                             const ValidityMask &order_mask);
 
@@ -147,10 +147,10 @@ void WindowPeerExecutor::GetSharing(WindowExecutor &executor, WindowSharedExpres
 		arg_order_idx.emplace_back(shared.RegisterSink(order.expression));
 	}
 }
-unique_ptr<GlobalSinkState> WindowPeerExecutor::GetGlobal(ClientContext &client, const WindowExecutor &executor,
+std::unique_ptr<GlobalSinkState> WindowPeerExecutor::GetGlobal(ClientContext &client, const WindowExecutor &executor,
                                                           const idx_t payload_count, const ValidityMask &partition_mask,
                                                           const ValidityMask &order_mask) {
-	return make_uniq<WindowPeerGlobalState>(client, executor, payload_count, partition_mask, order_mask);
+	return std::make_unique<WindowPeerGlobalState>(client, executor, payload_count, partition_mask, order_mask);
 }
 
 //===--------------------------------------------------------------------===//
@@ -160,15 +160,15 @@ struct WindowRankExecutor : public WindowPeerExecutor {
 	//! Blocking APIs
 	static void GetBounds(WindowBoundsSet &required, const BoundWindowExpression &wexpr);
 
-	static unique_ptr<LocalSinkState> GetLocal(ExecutionContext &context, const GlobalSinkState &gstate);
+	static std::unique_ptr<LocalSinkState> GetLocal(ExecutionContext &context, const GlobalSinkState &gstate);
 
 	static void GetData(ExecutionContext &context, DataChunk &eval_chunk, DataChunk &bounds, Vector &result,
 	                    idx_t row_idx, OperatorSinkInput &sink);
 
 	//! Streaming APIs
-	static unique_ptr<WindowExecutorStreamingState> GetStreamingState(ClientContext &client, DataChunk &input,
+	static std::unique_ptr<WindowExecutorStreamingState> GetStreamingState(ClientContext &client, DataChunk &input,
 	                                                                  const BoundWindowExpression &wexpr) {
-		return make_uniq<WindowPeerStreamingState>(Value((int64_t)1));
+		return std::make_unique<WindowPeerStreamingState>(Value((int64_t)1));
 	}
 };
 
@@ -202,8 +202,8 @@ WindowFunction RankFun::GetFunction() {
 	return fun;
 }
 
-unique_ptr<LocalSinkState> WindowRankExecutor::GetLocal(ExecutionContext &context, const GlobalSinkState &gstate) {
-	return make_uniq<WindowRankLocalState>(context, gstate.Cast<WindowPeerGlobalState>());
+std::unique_ptr<LocalSinkState> WindowRankExecutor::GetLocal(ExecutionContext &context, const GlobalSinkState &gstate) {
+	return std::make_unique<WindowRankLocalState>(context, gstate.Cast<WindowPeerGlobalState>());
 }
 
 void WindowRankExecutor::GetData(ExecutionContext &context, DataChunk &eval_chunk, DataChunk &bounds, Vector &result,
@@ -225,7 +225,7 @@ void WindowRankExecutor::GetData(ExecutionContext &context, DataChunk &eval_chun
 			auto peer_begin = FlatVector::GetData<const idx_t>(bounds.data[PEER_BEGIN]);
 			for (idx_t i = 0; i < count; ++i, ++row_idx) {
 				//	Clamp peer to the frame
-				const auto frame_peer_begin = MaxValue(frame_begin[i], peer_begin[i]);
+				const auto frame_peer_begin = std::max(frame_begin[i], peer_begin[i]);
 				rdata.WriteValue(UnsafeNumericCast<int64_t>((frame_peer_begin - frame_begin[i]) + 1));
 			}
 		}
@@ -251,15 +251,15 @@ struct WindowDenseRankExecutor : public WindowPeerExecutor {
 	//! Blocking APIs
 	static void GetBounds(WindowBoundsSet &required, const BoundWindowExpression &wexpr);
 
-	static unique_ptr<LocalSinkState> GetLocal(ExecutionContext &context, const GlobalSinkState &gstate);
+	static std::unique_ptr<LocalSinkState> GetLocal(ExecutionContext &context, const GlobalSinkState &gstate);
 
 	static void GetData(ExecutionContext &context, DataChunk &eval_chunk, DataChunk &bounds, Vector &result,
 	                    idx_t row_idx, OperatorSinkInput &sink);
 
 	//! Streaming APIs
-	static unique_ptr<WindowExecutorStreamingState> GetStreamingState(ClientContext &client, DataChunk &input,
+	static std::unique_ptr<WindowExecutorStreamingState> GetStreamingState(ClientContext &client, DataChunk &input,
 	                                                                  const BoundWindowExpression &wexpr) {
-		return make_uniq<WindowPeerStreamingState>(Value((int64_t)1));
+		return std::make_unique<WindowPeerStreamingState>(Value((int64_t)1));
 	}
 };
 
@@ -286,8 +286,8 @@ WindowFunction DenseRankFun::GetFunction() {
 	return fun;
 }
 
-unique_ptr<LocalSinkState> WindowDenseRankExecutor::GetLocal(ExecutionContext &context, const GlobalSinkState &gstate) {
-	return make_uniq<WindowDenseRankLocalState>(context, gstate.Cast<WindowPeerGlobalState>());
+std::unique_ptr<LocalSinkState> WindowDenseRankExecutor::GetLocal(ExecutionContext &context, const GlobalSinkState &gstate) {
+	return std::make_unique<WindowDenseRankLocalState>(context, gstate.Cast<WindowPeerGlobalState>());
 }
 
 void WindowDenseRankExecutor::GetData(ExecutionContext &context, DataChunk &eval_chunk, DataChunk &bounds,
@@ -362,15 +362,15 @@ struct WindowPercentRankExecutor : public WindowPeerExecutor {
 	//! Blocking APIs
 	static void GetBounds(WindowBoundsSet &required, const BoundWindowExpression &wexpr);
 
-	static unique_ptr<LocalSinkState> GetLocal(ExecutionContext &context, const GlobalSinkState &gstate);
+	static std::unique_ptr<LocalSinkState> GetLocal(ExecutionContext &context, const GlobalSinkState &gstate);
 
 	static void GetData(ExecutionContext &context, DataChunk &eval_chunk, DataChunk &bounds, Vector &result,
 	                    idx_t row_idx, OperatorSinkInput &sink);
 
 	//! Streaming APIs
-	static unique_ptr<WindowExecutorStreamingState> GetStreamingState(ClientContext &client, DataChunk &input,
+	static std::unique_ptr<WindowExecutorStreamingState> GetStreamingState(ClientContext &client, DataChunk &input,
 	                                                                  const BoundWindowExpression &wexpr) {
-		return make_uniq<WindowPeerStreamingState>(Value((double)0));
+		return std::make_unique<WindowPeerStreamingState>(Value((double)0));
 	}
 };
 
@@ -405,9 +405,9 @@ WindowFunction PercentRankFun::GetFunction() {
 	return fun;
 }
 
-unique_ptr<LocalSinkState> WindowPercentRankExecutor::GetLocal(ExecutionContext &context,
+std::unique_ptr<LocalSinkState> WindowPercentRankExecutor::GetLocal(ExecutionContext &context,
                                                                const GlobalSinkState &gstate) {
-	return make_uniq<WindowPercentRankLocalState>(context, gstate.Cast<WindowPeerGlobalState>());
+	return std::make_unique<WindowPercentRankLocalState>(context, gstate.Cast<WindowPeerGlobalState>());
 }
 
 static inline double PercentRank(const idx_t begin, const idx_t end, const uint64_t rank) {
@@ -431,7 +431,7 @@ void WindowPercentRankExecutor::GetData(ExecutionContext &context, DataChunk &ev
 		if (gpeer.token_tree) {
 			for (idx_t i = 0; i < count; ++i, ++row_idx) {
 				const auto begin = frame_begin[i];
-				const auto end = MaxValue(frame_end[i], begin);
+				const auto end = std::max(frame_end[i], begin);
 				const auto rank = gpeer.token_tree->Rank(begin, end, row_idx);
 				rdata.WriteValue(PercentRank(begin, end, rank));
 			}
@@ -440,8 +440,8 @@ void WindowPercentRankExecutor::GetData(ExecutionContext &context, DataChunk &ev
 			auto peer_begin = FlatVector::GetData<const idx_t>(bounds.data[PEER_BEGIN]);
 			for (idx_t i = 0; i < count; ++i, ++row_idx) {
 				const auto begin = frame_begin[i];
-				const auto end = MaxValue(frame_end[i], begin);
-				const auto frame_peer_begin = MaxValue(begin, peer_begin[i]);
+				const auto end = std::max(frame_end[i], begin);
+				const auto frame_peer_begin = std::max(begin, peer_begin[i]);
 				lpeer.rank = (frame_peer_begin - begin) + 1;
 				rdata.WriteValue(PercentRank(begin, end, lpeer.rank));
 			}
@@ -468,7 +468,7 @@ void WindowPercentRankExecutor::GetData(ExecutionContext &context, DataChunk &ev
 struct WindowCumeDistExecutor : public WindowPeerExecutor {
 	static void GetBounds(WindowBoundsSet &required, const BoundWindowExpression &wexpr);
 
-	static unique_ptr<LocalSinkState> GetLocal(ExecutionContext &context, const GlobalSinkState &gstate);
+	static std::unique_ptr<LocalSinkState> GetLocal(ExecutionContext &context, const GlobalSinkState &gstate);
 
 	static void GetData(ExecutionContext &context, DataChunk &eval_chunk, DataChunk &bounds, Vector &result,
 	                    idx_t row_idx, OperatorSinkInput &sink);
@@ -502,8 +502,8 @@ WindowFunction CumeDistFun::GetFunction() {
 	return fun;
 }
 
-unique_ptr<LocalSinkState> WindowCumeDistExecutor::GetLocal(ExecutionContext &context, const GlobalSinkState &gstate) {
-	return make_uniq<WindowCumeDistLocalState>(context, gstate.Cast<WindowPeerGlobalState>());
+std::unique_ptr<LocalSinkState> WindowCumeDistExecutor::GetLocal(ExecutionContext &context, const GlobalSinkState &gstate) {
+	return std::make_unique<WindowCumeDistLocalState>(context, gstate.Cast<WindowPeerGlobalState>());
 }
 
 static inline double CumeDist(const idx_t begin, const idx_t end, const idx_t peer_end) {
@@ -511,7 +511,7 @@ static inline double CumeDist(const idx_t begin, const idx_t end, const idx_t pe
 		return 0;
 	}
 	const auto denom = static_cast<double>(NumericCast<int64_t>(end - begin));
-	const auto num_begin = MaxValue(peer_end, begin);
+	const auto num_begin = std::max(peer_end, begin);
 	const auto num = static_cast<double>(num_begin - begin);
 	return num / denom;
 }
@@ -528,7 +528,7 @@ void WindowCumeDistExecutor::GetData(ExecutionContext &context, DataChunk &eval_
 		if (gpeer.token_tree) {
 			for (idx_t i = 0; i < count; ++i, ++row_idx) {
 				const auto begin = frame_begin[i];
-				const auto end = MaxValue(frame_end[i], begin);
+				const auto end = std::max(frame_end[i], begin);
 				const auto peer_end = gpeer.token_tree->PeerEnd(begin, end, row_idx);
 				rdata.WriteValue(CumeDist(begin, end, peer_end));
 			}
@@ -536,9 +536,9 @@ void WindowCumeDistExecutor::GetData(ExecutionContext &context, DataChunk &eval_
 			auto peer_end = FlatVector::GetData<const idx_t>(bounds.data[PEER_END]);
 			for (idx_t i = 0; i < count; ++i, ++row_idx) {
 				const auto begin = frame_begin[i];
-				const auto end = MaxValue(frame_end[i], begin);
+				const auto end = std::max(frame_end[i], begin);
 				//	Clamp the peer end to the frame
-				const auto frame_peer_end = MinValue(peer_end[i], end);
+				const auto frame_peer_end = std::min(peer_end[i], end);
 				rdata.WriteValue(CumeDist(begin, end, frame_peer_end));
 			}
 		}

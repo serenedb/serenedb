@@ -2,7 +2,9 @@
 
 #include "iresearch/common/file_system.hpp"
 #include "iresearch/main/client_context.hpp"
+#include "iresearch/parallel/task_scheduler.hpp"
 
+#include <absl/algorithm/container.h>
 #include <algorithm>
 
 namespace duckdb {
@@ -17,7 +19,7 @@ CopyOutputLifecycle::~CopyOutputLifecycle() {
 	}
 }
 
-CopyOutputOwnership CopyOutputLifecycle::GetOwnership(const string &path) const {
+CopyOutputOwnership CopyOutputLifecycle::GetOwnership(const std::string &path) const {
 	auto &fs = FileSystem::GetFileSystem(context);
 	if (fs.TryFileExists(path) != FileExistence::MISSING ||
 	    (!FileSystem::IsRemoteFile(path) && fs.TryDirectoryExists(path) != FileExistence::MISSING) || fs.IsPipe(path)) {
@@ -27,10 +29,10 @@ CopyOutputOwnership CopyOutputLifecycle::GetOwnership(const string &path) const 
 }
 
 void CopyOutputLifecycle::Cleanup() {
-	vector<string> files_to_remove;
-	vector<string> directories_to_remove;
+	std::vector<std::string> files_to_remove;
+	std::vector<std::string> directories_to_remove;
 	{
-		annotated_lock_guard<annotated_mutex> guard(lock);
+		absl::MutexLock guard(lock);
 		if (successful) {
 			return;
 		}
@@ -42,6 +44,7 @@ void CopyOutputLifecycle::Cleanup() {
 		directories_to_remove = std::move(created_directories);
 	}
 
+	TaskScheduler::InterruptScope held;
 	auto &fs = FileSystem::GetFileSystem(context);
 	if (!files_to_remove.empty()) {
 		try {
@@ -56,14 +59,13 @@ void CopyOutputLifecycle::Cleanup() {
 		}
 	}
 
-	std::sort(directories_to_remove.begin(), directories_to_remove.end(), [](const string &left, const string &right) {
+	absl::c_sort(directories_to_remove, [](const std::string &left, const std::string &right) {
 		if (left.size() != right.size()) {
 			return left.size() > right.size();
 		}
 		return left < right;
 	});
-	directories_to_remove.erase(std::unique(directories_to_remove.begin(), directories_to_remove.end()),
-	                            directories_to_remove.end());
+	directories_to_remove.erase(std::ranges::unique(directories_to_remove).begin(), directories_to_remove.end());
 	for (auto &directory : directories_to_remove) {
 		try {
 			fs.RemoveDirectoryExtended(directory, {RemoveDirectoryMode::SINGLE});
@@ -72,19 +74,19 @@ void CopyOutputLifecycle::Cleanup() {
 	}
 }
 
-void CopyOutputLifecycle::RegisterFile(string path) {
+void CopyOutputLifecycle::RegisterFile(std::string path) {
 	auto ownership = GetOwnership(path);
-	annotated_lock_guard<annotated_mutex> guard(lock);
+	absl::MutexLock guard(lock);
 	files.push_back({std::move(path), ownership});
 }
 
-void CopyOutputLifecycle::RegisterCreatedDirectory(string path) {
-	annotated_lock_guard<annotated_mutex> guard(lock);
+void CopyOutputLifecycle::RegisterCreatedDirectory(std::string path) {
+	absl::MutexLock guard(lock);
 	created_directories.push_back(std::move(path));
 }
 
 void CopyOutputLifecycle::MarkSuccessful() noexcept {
-	annotated_lock_guard<annotated_mutex> guard(lock);
+	absl::MutexLock guard(lock);
 	successful = true;
 }
 

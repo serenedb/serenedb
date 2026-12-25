@@ -2,13 +2,15 @@
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/parser/parsed_data/create_job_info.hpp"
+#include "iresearch/parser/statement/execute_job_statement.hpp"
 #include "iresearch/parser/statement/explain_statement.hpp"
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/planner/expression_binder/constant_binder.hpp"
+#include "iresearch/planner/operator/logical_execute_job.hpp"
 
 namespace duckdb {
 
-static Value FoldJobInterval(Binder &binder, ClientContext &context, unique_ptr<ParsedExpression> &expr) {
+static Value FoldJobInterval(Binder &binder, ClientContext &context, std::unique_ptr<ParsedExpression> &expr) {
 	ConstantBinder constant_binder(binder, context, "job schedule");
 	auto bound = constant_binder.Bind(expr);
 	if (bound->HasParameter()) {
@@ -21,7 +23,7 @@ static Value FoldJobInterval(Binder &binder, ClientContext &context, unique_ptr<
 	return value.DefaultCastAs(LogicalType::INTERVAL);
 }
 
-void Binder::BindJobSchedule(JobSchedule &schedule, unique_ptr<JobScheduleInfo> &parsed_schedule) {
+void Binder::BindJobSchedule(JobSchedule &schedule, std::unique_ptr<JobScheduleInfo> &parsed_schedule) {
 	if (!parsed_schedule) {
 		return;
 	}
@@ -58,6 +60,21 @@ SchemaCatalogEntry &Binder::BindCreateJobInfo(CreateJobInfo &info) {
 		info.SetBody(info.body[0]->ToString());
 	}
 	return schema;
+}
+
+BoundStatement Binder::Bind(ExecuteJobStatement &stmt) {
+	auto job = entry_retriever.GetEntry(AclMode::Own, EntryLookupInfo(CatalogType::JOB_ENTRY, BindTableName(stmt.job)),
+	                                    OnEntryNotFound::THROW_EXCEPTION);
+
+	BoundStatement result;
+	result.names = {"Success"};
+	result.types = {LogicalType::BOOLEAN};
+	result.plan = std::make_unique<LogicalExecuteJob>(*job);
+
+	auto &properties = GetStatementProperties();
+	properties.result_eagerness = ResultEagerness::FORCED;
+	properties.return_type = StatementReturnType::NOTHING;
+	return result;
 }
 
 } // namespace duckdb

@@ -7,7 +7,7 @@ ColumnDataCollectionWrapper::ColumnDataCollectionWrapper(const ColumnDataCollect
     : collection(collection) {
 }
 
-const vector<LogicalType> &ColumnDataCollectionWrapper::Types() const {
+const std::vector<LogicalType> &ColumnDataCollectionWrapper::Types() const {
 	return collection.Types();
 }
 

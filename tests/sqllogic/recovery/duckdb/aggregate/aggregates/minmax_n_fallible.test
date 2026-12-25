@@ -1,0 +1,88 @@
+show-column-names false
+control comparemode duckdb
+
+# description: N-variant min/max aggregates validate n at runtime and must be registered as fallible
+
+statement ok
+CREATE TABLE vals(v INTEGER, g INTEGER);
+
+statement ok
+INSERT INTO vals VALUES (1, 1), (2, 1), (3, 2);
+
+# the runtime n validation raises as a regular error in plain aggregation
+
+statement error Invalid input for MIN/MAX: n value must be > 0
+SELECT min(v, 0) FROM vals;
+
+statement error Invalid input for MIN/MAX: n value must be > 0
+SELECT max(v, -1) FROM vals;
+
+statement error Invalid input for arg_min/arg_max: n value must be > 0
+SELECT arg_min(v, v, 0) FROM vals;
+
+statement error Invalid input for arg_min/arg_max: n value must be > 0
+SELECT arg_max(v, v, g - g) FROM vals;
+
+statement error Invalid input for arg_min/arg_max: n value cannot be NULL
+SELECT min_by(v, v, NULL) FROM vals;
+
+statement error Invalid input for approx_top_k: k value must be > 0
+SELECT approx_top_k(v, 0) FROM vals;
+
+# the degenerate CURRENT ROW frame scalarizes the aggregate into a window scalar function that
+# copies the aggregate's properties - the error must stay a regular error instead of becoming an
+# internal "not marked as fallible" error
+
+statement error Invalid input for MIN/MAX: n value must be > 0
+SELECT min(v, 0) OVER (ROWS BETWEEN CURRENT ROW AND CURRENT ROW) FROM vals;
+
+statement error Invalid input for arg_min/arg_max: n value must be > 0
+SELECT arg_min(v, v, 0) OVER (ROWS BETWEEN CURRENT ROW AND CURRENT ROW) FROM vals;
+
+statement error Invalid input for approx_top_k: k value must be > 0
+SELECT approx_top_k(v, 0) OVER (ROWS BETWEEN CURRENT ROW AND CURRENT ROW) FROM vals;
+
+# a fallible error mode blocks whole-dictionary execution of the scalarized aggregate, which would
+# evaluate unselected dictionary entries
+
+statement ok
+SET sdb_faults = 'verify_vector_dictionary_expression';
+
+query rowsort
+SELECT min(v, 2) OVER (ROWS BETWEEN CURRENT ROW AND CURRENT ROW) FROM vals;
+----
+{1}
+{2}
+{3}
+
+query rowsort
+SELECT arg_max(v, v, 1) OVER (ROWS BETWEEN CURRENT ROW AND CURRENT ROW) FROM vals;
+----
+{1}
+{2}
+{3}
+
+query rowsort
+SELECT approx_top_k(v, 1) OVER (ROWS BETWEEN CURRENT ROW AND CURRENT ROW) FROM vals;
+----
+{1}
+{2}
+{3}
+
+statement error Invalid input for MIN/MAX: n value must be > 0
+SELECT max(v, 0) OVER (ROWS BETWEEN CURRENT ROW AND CURRENT ROW) FROM vals;
+
+statement ok
+SET sdb_faults = '-verify_vector_dictionary_expression';
+
+# valid n values keep working in all positions
+
+query
+SELECT min(v, 2), arg_max(v, v, 2) FROM vals;
+----
+{1,2}	{3,2}
+
+query
+SELECT list_sort(approx_top_k(v, 2)) FROM (VALUES (1), (1), (2)) t(v);
+----
+{1,2}

@@ -4,14 +4,16 @@
 #include "iresearch/execution/operator/csv_scanner/sniffer/csv_sniffer.hpp"
 #include "iresearch/function/table/read_csv.hpp"
 
+#include <absl/algorithm/container.h>
+
 namespace duckdb {
 
 CSVFileScan::CSVFileScan(ClientContext &context, const OpenFileInfo &file_p, CSVReaderOptions options_p,
-                         const MultiFileOptions &file_options, const vector<Identifier> &names,
-                         const vector<LogicalType> &types, CSVSchema &file_schema, bool per_file_single_threaded,
-                         shared_ptr<CSVBufferManager> buffer_manager_p, bool fixed_schema)
+                         const MultiFileOptions &file_options, const std::vector<Identifier> &names,
+                         const std::vector<LogicalType> &types, CSVSchema &file_schema, bool per_file_single_threaded,
+                         std::shared_ptr<CSVBufferManager> buffer_manager_p, bool fixed_schema)
     : file(file_p), buffer_manager(std::move(buffer_manager_p)),
-      error_handler(make_shared_ptr<CSVErrorHandler>(options_p.ignore_errors.GetValue(), options_p.RejectTolerance())),
+      error_handler(std::make_shared<CSVErrorHandler>(options_p.ignore_errors.GetValue(), options_p.RejectTolerance())),
       options(std::move(options_p)) {
 	// Initialize Buffer Manager
 	if (!buffer_manager) {
@@ -43,10 +45,10 @@ CSVFileScan::CSVFileScan(ClientContext &context, const OpenFileInfo &file_p, CSV
 		options.dialect_options.state_machine_options.new_line =
 		    CSVSniffer::DetectNewLineDelimiter(*buffer_manager, options);
 	}
-	state_machine = make_shared_ptr<CSVStateMachine>(options);
+	state_machine = std::make_shared<CSVStateMachine>(options);
 }
 
-void CSVFileScan::SetNamesAndTypes(const vector<Identifier> &names_p, const vector<LogicalType> &types_p) {
+void CSVFileScan::SetNamesAndTypes(const std::vector<Identifier> &names_p, const std::vector<LogicalType> &types_p) {
 	names = IdentifiersToStrings(names_p);
 	types = types_p;
 	columns = MultiFileColumnDefinition::ColumnsFromNamesAndTypes(names_p, types);
@@ -93,18 +95,18 @@ void CSVFileScan::InitializeFileNamesTypes() {
 	}
 
 	// We sort the types on the order of the parsed chunk
-	std::sort(projection_ids.begin(), projection_ids.end());
-	vector<LogicalType> sorted_types;
+	absl::c_sort(projection_ids);
+	std::vector<LogicalType> sorted_types;
 	for (idx_t i = 0; i < projection_ids.size(); ++i) {
 		sorted_types.push_back(file_types[projection_ids[i].second]);
 	}
 	file_types = sorted_types;
 }
 
-const vector<string> &CSVFileScan::GetNames() {
+const std::vector<std::string> &CSVFileScan::GetNames() {
 	return names;
 }
-const vector<LogicalType> &CSVFileScan::GetTypes() {
+const std::vector<LogicalType> &CSVFileScan::GetTypes() {
 	return types;
 }
 
@@ -139,12 +141,12 @@ double CSVFileScan::GetProgressInFile(ClientContext &context) {
 		auto decompressed_bytes = file_handle.UncompressedBytesRead();
 		double parsed_fraction = 0;
 		if (decompressed_bytes > 0) {
-			parsed_fraction = MinValue<double>(static_cast<double>(bytes_read.load(std::memory_order_relaxed)) /
-			                                       static_cast<double>(decompressed_bytes),
-			                                   1.0);
+			parsed_fraction = std::min<double>(1.0,
+			                                   static_cast<double>(bytes_read.load(std::memory_order_relaxed)) /
+			                                       static_cast<double>(decompressed_bytes));
 		}
 		auto progress = compressed_progress.Update(
-		    ProgressData {MinValue<double>(decompressed_fraction, 1.0) * parsed_fraction, 1.0, false});
+		    ProgressData {std::min<double>(1.0, decompressed_fraction) * parsed_fraction, 1.0, false});
 		return progress.done * 100.0;
 	}
 	return static_cast<double>(bytes_read.load(std::memory_order_relaxed)) / static_cast<double>(file_size) * 100.0;

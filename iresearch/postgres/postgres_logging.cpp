@@ -2,7 +2,6 @@
 #include "iresearch/logging/file_system_logger.hpp"
 #include "iresearch/logging/log_type.hpp"
 #include "iresearch/common/file_opener.hpp"
-#include "iresearch/common/http_util.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/database.hpp"
 #include "iresearch/execution/physical_operator.hpp"
@@ -15,7 +14,7 @@ constexpr LogLevel PostgresQueryLogType::LEVEL;
 //===--------------------------------------------------------------------===//
 // PostgresQueryLogType
 //===--------------------------------------------------------------------===//
-string PostgresQueryLogType::ConstructLogMessage(const string &str, int64_t duration) {
+std::string PostgresQueryLogType::ConstructLogMessage(const std::string &str, int64_t duration) {
 	child_list_t<Value> child_list = {
 	    {"query", str},
 	    {"duration_ms", duration},

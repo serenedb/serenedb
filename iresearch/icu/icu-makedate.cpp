@@ -4,7 +4,7 @@
 #include "iresearch/common/types/date.hpp"
 #include "iresearch/common/types/timestamp.hpp"
 #include "iresearch/common/vector_operations/variadic_executor.hpp"
-#include "iresearch/main/extension/extension_loader.hpp"
+#include "iresearch/function/built_in_functions.hpp"
 #include "iresearch/main/settings.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/icu/icu-bucket.hpp"
@@ -78,7 +78,7 @@ bool ICUMakeDate::CastNsToDate(Vector &source, Vector &result, idx_t count, Cast
 	return true;
 }
 
-static unique_ptr<ICUDateFunc::CastData> BindCastToDateData(BindCastInput &input) {
+static std::unique_ptr<ICUDateFunc::CastData> BindCastToDateData(BindCastInput &input) {
 	if (!input.context) {
 		throw InternalException("Missing context for TIMESTAMPTZ to DATE cast.");
 	}
@@ -86,7 +86,7 @@ static unique_ptr<ICUDateFunc::CastData> BindCastToDateData(BindCastInput &input
 		throw BinderException("Casting from TIMESTAMP WITH TIME ZONE to DATE without an explicit time zone "
 		                      "has been disabled  - use \"AT TIME ZONE ...\"");
 	}
-	return make_uniq<ICUDateFunc::CastData>(make_uniq<ICUDateFunc::BindData>(*input.context));
+	return std::make_unique<ICUDateFunc::CastData>(std::make_unique<ICUDateFunc::BindData>(*input.context));
 }
 
 BoundCastInfo ICUMakeDate::BindCastToDate(BindCastInput &input, const LogicalType &source, const LogicalType &target) {
@@ -100,9 +100,9 @@ BoundCastInfo ICUMakeDate::BindCastNsToDate(BindCastInput &input, const LogicalT
 	return BoundCastInfo(CastNsToDate, BindCastToDateData(input));
 }
 
-void ICUMakeDate::AddCasts(ExtensionLoader &loader) {
-	loader.RegisterCastFunction(LogicalType::TIMESTAMP_TZ, LogicalType::DATE, BindCastToDate);
-	loader.RegisterCastFunction(LogicalType::TIMESTAMP_TZ_NS, LogicalType::DATE, BindCastNsToDate);
+void ICUMakeDate::AddCasts(BuiltinFunctions &loader) {
+	loader.AddCastFunction(LogicalType::TIMESTAMP_TZ, LogicalType::DATE, BindCastToDate);
+	loader.AddCastFunction(LogicalType::TIMESTAMP_TZ_NS, LogicalType::DATE, BindCastNsToDate);
 }
 
 struct ICUMakeTimestampTZFunc : public ICUDateFunc {
@@ -205,7 +205,7 @@ struct ICUMakeTimestampTZFunc : public ICUDateFunc {
 		return function;
 	}
 
-	static void AddFunction(const Identifier &name, ExtensionLoader &loader) {
+	static void AddFunction(const Identifier &name, BuiltinFunctions &loader) {
 		ScalarFunctionSet set {name};
 		set.AddFunction(GetSenaryFunction<int64_t>(LogicalType::BIGINT));
 		set.AddFunction(GetSeptenaryFunction<int64_t>(LogicalType::BIGINT));
@@ -213,11 +213,11 @@ struct ICUMakeTimestampTZFunc : public ICUDateFunc {
 		function.GetSignature().AddParameter("micros", LogicalType::BIGINT);
 		function.SetFallible();
 		set.AddFunction(function);
-		loader.RegisterFunction(set);
+		loader.AddFunction(set);
 	}
 };
 
-void RegisterICUMakeDateFunctions(ExtensionLoader &loader) {
+void RegisterICUMakeDateFunctions(BuiltinFunctions &loader) {
 	ICUMakeTimestampTZFunc::AddFunction("make_timestamptz", loader);
 	ICUMakeDate::AddCasts(loader);
 }

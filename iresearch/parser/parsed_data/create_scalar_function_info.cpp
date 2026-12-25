@@ -1,5 +1,6 @@
 #include "iresearch/parser/parsed_data/create_scalar_function_info.hpp"
 #include "iresearch/parser/parsed_data/alter_scalar_function_info.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -22,19 +23,19 @@ CreateScalarFunctionInfo::CreateScalarFunctionInfo(ScalarFunctionSet set)
 	internal = true;
 }
 
-unique_ptr<CreateInfo> CreateScalarFunctionInfo::Copy() const {
+std::unique_ptr<CreateInfo> CreateScalarFunctionInfo::Copy() const {
 	ScalarFunctionSet set {GetFunctionName()};
 	set.functions = functions.functions;
 	set.no_match_error = functions.no_match_error;
-	auto result = make_uniq<CreateScalarFunctionInfo>(std::move(set));
+	auto result = std::make_unique<CreateScalarFunctionInfo>(std::move(set));
 	CopyFunctionProperties(*result);
 	return std::move(result);
 }
 
-unique_ptr<AlterInfo> CreateScalarFunctionInfo::GetAlterInfo() const {
-	return make_uniq_base<AlterInfo, AddScalarFunctionOverloadInfo>(
+std::unique_ptr<AlterInfo> CreateScalarFunctionInfo::GetAlterInfo() const {
+	return std::make_unique<AddScalarFunctionOverloadInfo>(
 	    AlterEntryData(GetQualifiedName(), OnEntryNotFound::RETURN_NULL),
-	    unique_ptr_cast<CreateInfo, CreateScalarFunctionInfo>(Copy()));
+	    irs::utils::downCast<CreateScalarFunctionInfo>(Copy()));
 }
 
 } // namespace duckdb

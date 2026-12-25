@@ -24,8 +24,8 @@
 #include <iresearch/analysis/tokenizer_pool.hpp>
 #include <iresearch/common/serializer/deserializer.hpp>
 #include <iresearch/common/types/value.hpp>
+#include <iresearch/function/built_in_functions.hpp>
 #include <iresearch/function/scalar_function.hpp>
-#include <iresearch/main/extension/extension_loader.hpp>
 #include <iresearch/parser/parsed_expression.hpp>
 #include <string>
 #include <string_view>
@@ -48,16 +48,16 @@ irs::analysis::BoundTokenizerOptions BindOptions(
   const duckdb::LogicalType& input,
   duckdb::optional_ptr<const duckdb::SchemaCatalogEntry> schema = nullptr);
 
-duckdb::shared_ptr<irs::analysis::TokenizerPool> BindDictionaryForCall(
+std::shared_ptr<irs::analysis::TokenizerPool> BindDictionaryForCall(
   duckdb::ClientContext& context, duckdb::BoundScalarFunction& fn,
   const catalog::TokenizerCatalogEntry& dictionary,
   const duckdb::LogicalType& input);
 
-duckdb::unique_ptr<duckdb::FunctionData> BindDictionaryLexize(
+std::unique_ptr<duckdb::FunctionData> BindDictionaryLexize(
   duckdb::ClientContext& context, duckdb::BoundScalarFunction& fn,
   const catalog::TokenizerCatalogEntry& dictionary);
 
-duckdb::unique_ptr<duckdb::FunctionData> DeserializeLexize(
+std::unique_ptr<duckdb::FunctionData> DeserializeLexize(
   duckdb::Deserializer& deserializer, duckdb::BoundScalarFunction& fn);
 
 struct CompiledTokenizer {
@@ -68,8 +68,8 @@ struct CompiledTokenizer {
 CompiledTokenizer CompileTokenizerDefinition(
   duckdb::ClientContext& context, const duckdb::Identifier& catalog,
   std::string_view definition,
-  duckdb::unique_ptr<duckdb::ParsedExpression> parsed);
+  std::unique_ptr<duckdb::ParsedExpression> parsed);
 
-void RegisterTokenizerFunctions(duckdb::ExtensionLoader& loader);
+void RegisterTokenizerFunctions(duckdb::BuiltinFunctions& loader);
 
 }  // namespace sdb::connector

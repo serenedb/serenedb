@@ -50,14 +50,20 @@ struct GeoDoc {
 inline std::vector<GeoDoc> ParseGeoDocs(std::string_view json) {
   std::string buffer{json};
   buffer.append(simdjson::SIMDJSON_PADDING, '\0');
-  simdjson::padded_string_view padded_view{buffer.data(), json.size(),
-                                           buffer.size()};
-  simdjson::dom::parser parser;
+  simdjson::ondemand::parser parser;
+  auto document =
+    parser.iterate(buffer.data(), json.size(), buffer.size()).value();
   std::vector<GeoDoc> docs;
-  for (auto element : parser.parse(padded_view.data(), json.size())) {
+  for (auto element : document.get_array()) {
     GeoDoc doc;
-    doc.name = std::string{std::string_view{element["name"]}};
-    doc.geometry = simdjson::to_string(element["geometry"]);
+    for (auto field : element.get_object()) {
+      const std::string_view key = field.unescaped_key().value();
+      if (key == "name") {
+        doc.name = std::string{field.value().get_string().value()};
+      } else if (key == "geometry") {
+        doc.geometry = std::string{field.value().raw_json().value()};
+      }
+    }
     docs.emplace_back(std::move(doc));
   }
   return docs;

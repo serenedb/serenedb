@@ -18,14 +18,14 @@
 #include "iresearch/common/file_open_flags.hpp"
 #include "iresearch/common/memory_mapped_file.hpp"
 #include "iresearch/common/open_file_info.hpp"
-#include "iresearch/common/optional.hpp"
+#include <optional>
 #include "iresearch/common/optional_idx.hpp"
 #include "iresearch/common/optional_ptr.hpp"
-#include "iresearch/common/string.hpp"
+#include <string>
 #include "iresearch/common/types/value.hpp"
 #include "iresearch/common/path.hpp"
-#include "iresearch/common/unordered_map.hpp"
-#include "iresearch/common/vector.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
+#include <vector>
 
 #include <functional>
 #include <span>
@@ -64,6 +64,7 @@ enum class RemoveDirectoryMode : uint8_t {
 struct CreateDirectoryOptions {
 	CreateDirectoryMode mode = CreateDirectoryMode::SINGLE;
 	bool sync = false;
+	bool owner_only = false;
 };
 
 struct RemoveDirectoryOptions {
@@ -111,13 +112,23 @@ struct FileMetadata {
 	optional_idx file_id;
 	//! Optional: tag that uniquely identifies the version of the file (e.g., HTTP ETag).
 	//! Empty if the storage backend does not provide one.
-	string version_tag;
+	std::string version_tag;
 	//! Time until which (inclusive) cached data may be served without revalidation.
 	//! Unset means the backend provides no freshness information; infinities mean always valid/invalid.
-	optional<timestamp_t> cache_valid_until;
+	std::optional<timestamp_t> cache_valid_until;
 
 	// A key-value pair of the extended file metadata, which could store any attributes.
-	unordered_map<string, Value> extended_file_info;
+	irs::containers::NodeHashMap<std::string, Value> extended_file_info;
+};
+
+//! What the writer of a file knows of it once it is closed: a reader told this opens the file without asking its
+//! filesystem for it
+struct WrittenFile {
+	idx_t size = 0;
+	std::string_view version_tag;
+	//! The version was read back from a record of the write instead of being told by the file's filesystem: the file
+	//! may have been stored again since, with the same bytes, so the first read of it is what confirms the tag
+	bool recorded = false;
 };
 
 //! Bytes after the end of a file written from start to end, which its writer fills in place
@@ -139,8 +150,9 @@ public:
 	//! Appends [nr_bytes] bytes of the caller's, after a commit, when the writer takes them that way at least as
 	//! cheaply as through its windows. Returns false, having written nothing, when they have to go through a window
 	DUCKDB_API virtual bool Append(const_data_ptr_t data, idx_t nr_bytes) = 0;
-	//! Finishes the file at the bytes committed
-	DUCKDB_API virtual void Close() = 0;
+	//! Finishes the file at the bytes committed. Returns the version tag its filesystem gave the file, empty when it
+	//! gave none
+	DUCKDB_API virtual std::string Close() = 0;
 	//! Drops the file and the bytes committed
 	DUCKDB_API virtual void Abort() noexcept = 0;
 };
@@ -195,7 +207,7 @@ public:
 		written += size;
 		while (size > 0) {
 			auto &target = targets[index];
-			const auto chunk = MinValue(size, target.size - offset);
+			const auto chunk = std::min(size, target.size - offset);
 			if (target.data && index >= told) {
 				memcpy(target.data + offset, data, chunk);
 			}
@@ -249,7 +261,7 @@ struct NetworkThroughputEstimate {
 
 struct FileHandle {
 public:
-	DUCKDB_API FileHandle(FileSystem &file_system, string path, FileOpenFlags flags);
+	DUCKDB_API FileHandle(FileSystem &file_system, std::string path, FileOpenFlags flags);
 	FileHandle(const FileHandle &) = delete;
 	DUCKDB_API virtual ~FileHandle();
 
@@ -263,6 +275,7 @@ public:
 	// File offset will not be changed.
 	DUCKDB_API void Read(void *buffer, idx_t nr_bytes, idx_t location);
 	DUCKDB_API void Read(QueryContext context, void *buffer, idx_t nr_bytes, idx_t location);
+	DUCKDB_API bool TryReadWithoutWaiting(QueryContext context, void *buffer, idx_t nr_bytes, idx_t location);
 	DUCKDB_API void ReadInPlace(QueryContext context, idx_t nr_bytes, idx_t location);
 	DUCKDB_API void Write(QueryContext context, void *buffer, idx_t nr_bytes, idx_t location);
 	DUCKDB_API void Seek(idx_t location);
@@ -274,8 +287,8 @@ public:
 	DUCKDB_API void Truncate(int64_t new_size);
 	//! Abandon an incomplete write without publishing any buffered or staged data.
 	DUCKDB_API void AbortWrite();
-	DUCKDB_API string ReadLine();
-	DUCKDB_API string ReadLine(QueryContext context);
+	DUCKDB_API std::string ReadLine();
+	DUCKDB_API std::string ReadLine(QueryContext context);
 	DUCKDB_API virtual idx_t GetProgress();
 	DUCKDB_API virtual FileCompressionType GetFileCompressionType();
 
@@ -295,7 +308,7 @@ public:
 	//! Closes the file handle.
 	DUCKDB_API virtual void Close() = 0;
 
-	string GetPath() const {
+	std::string GetPath() const {
 		return path;
 	}
 
@@ -316,10 +329,10 @@ public:
 
 public:
 	FileSystem &file_system;
-	string path;
+	std::string path;
 	FileOpenFlags flags;
 
-	shared_ptr<Logger> logger;
+	std::shared_ptr<Logger> logger;
 	//! Whether reads/writes through this handle are counted in the query's I/O metrics. Set to false for
 	//! wrapper handles (e.g. compressed files) that delegate the real on-disk I/O to a child handle, so that
 	//! the bytes are attributed to the child handle (the actual disk I/O) and not double-counted.
@@ -335,34 +348,38 @@ public:
 	DUCKDB_API static FileSystem &GetFileSystem(DatabaseInstance &db);
 	DUCKDB_API static FileSystem &GetLocal(DatabaseInstance &db);
 
-	DUCKDB_API virtual unique_ptr<FileHandle> OpenFile(const string &path, FileOpenFlags flags,
+	DUCKDB_API virtual std::unique_ptr<FileHandle> OpenFile(const std::string &path, FileOpenFlags flags,
 	                                                   optional_ptr<FileOpener> opener = nullptr);
-	DUCKDB_API unique_ptr<FileHandle> OpenFile(const OpenFileInfo &path, const FileOpenFlags &flags,
+	DUCKDB_API std::unique_ptr<FileHandle> OpenFile(const OpenFileInfo &path, const FileOpenFlags &flags,
 	                                           optional_ptr<FileOpener> opener = nullptr);
 
 	//! Open a memory-mapped view of [path]. Throws if not supported by this filesystem.
-	DUCKDB_API virtual unique_ptr<MemoryMappedFile> MemoryMapFile(const OpenFileInfo &path, FileOpenFlags flags,
+	DUCKDB_API virtual std::unique_ptr<MemoryMappedFile> MemoryMapFile(const OpenFileInfo &path, FileOpenFlags flags,
 	                                                              const MMapOptions &options,
 	                                                              optional_ptr<FileOpener> opener = nullptr);
 	//! [path] as a file of cache blocks, which a reader pins, when this filesystem reads the file through the
-	//! external file cache; null for a file it reads any other way, such as by mapping it
-	DUCKDB_API virtual shared_ptr<InputFile> OpenBlockFile(const string &path);
+	//! external file cache; null for a file it reads any other way, such as by mapping it. [written] is what the
+	//! file's writer knew of it
+	DUCKDB_API virtual std::shared_ptr<InputFile> OpenBlockFile(const std::string &path,
+	                                                       optional_ptr<const WrittenFile> written = nullptr);
 	//! Opens [path] to be read from memory: in cache blocks when this filesystem reads it through the external
 	//! file cache, mapped otherwise, with [access] as the way the mapping is read
-	DUCKDB_API shared_ptr<InputFile> OpenInputFile(const string &path,
-	                                               MappedFileAccess access = MappedFileAccess::NORMAL);
+	DUCKDB_API std::shared_ptr<InputFile> OpenInputFile(const std::string &path,
+	                                               MappedFileAccess access = MappedFileAccess::NORMAL,
+	                                               optional_ptr<const WrittenFile> written = nullptr);
 	//! A writer of a new file at [path], replacing any file there, that fills the file in place. A filesystem that
 	//! reads [path] through the external file cache keeps the blocks written there for the file's readers
-	DUCKDB_API virtual unique_ptr<FileWriter> OpenFileWriter(const string &path,
+	DUCKDB_API virtual std::unique_ptr<FileWriter> OpenFileWriter(const std::string &path,
 	                                                         optional_ptr<FileOpener> opener = nullptr);
 	//! Copies each closed file at [paths] this filesystem keeps in cache blocks into one buffer-managed allocation,
 	//! which spills only while nothing maps it; readers that pinned its blocks keep them until they close. Either all
 	//! of these files are copied or, when one fails, none. Any other file stays as it is
-	DUCKDB_API virtual void Compact(const vector<string> &paths);
+	DUCKDB_API virtual void Compact(const std::vector<std::string> &paths);
 
 	//! Read exactly nr_bytes from the specified location in the file. Fails if nr_bytes could not be read. This is
 	//! equivalent to calling SetFilePointer(location) followed by calling Read().
 	DUCKDB_API virtual void Read(FileHandle &handle, void *buffer, int64_t nr_bytes, idx_t location);
+	DUCKDB_API virtual bool TryReadWithoutWaiting(FileHandle &handle, void *buffer, idx_t nr_bytes, idx_t location);
 	DUCKDB_API virtual void ReadInPlace(FileHandle &handle, idx_t nr_bytes, idx_t location);
 	//! Reads the consecutive bytes at [location] into [targets] in order, as one read, skipping the bytes of a target
 	//! without data. Fails if they could not all be read.
@@ -375,7 +392,7 @@ public:
 	//! equivalent to calling SetFilePointer(location) followed by calling Write().
 	DUCKDB_API virtual void Write(FileHandle &handle, void *buffer, int64_t nr_bytes, idx_t location);
 	DUCKDB_API virtual void WriteHeld(FileHandle &handle, data_ptr_t buffer, idx_t nr_bytes, idx_t location,
-	                                  uint32_t crc32c, unique_ptr<FileWriteHold> hold);
+	                                  uint32_t crc32c, std::unique_ptr<FileWriteHold> hold);
 	//! Read nr_bytes from the specified file into the buffer, moving the file pointer forward by nr_bytes. Returns the
 	//! amount of bytes read.
 	DUCKDB_API virtual int64_t Read(FileHandle &handle, void *buffer, int64_t nr_bytes);
@@ -391,65 +408,65 @@ public:
 	DUCKDB_API virtual timestamp_t GetLastModifiedTime(FileHandle &handle);
 	//! Returns a tag that uniquely identifies the version of the file,
 	//! used for checking cache invalidation for CachingFileSystem httpfs files
-	DUCKDB_API virtual string GetVersionTag(FileHandle &handle);
+	DUCKDB_API virtual std::string GetVersionTag(FileHandle &handle);
 	//! Returns the current cache freshness deadline, if provided by the file system
-	DUCKDB_API virtual optional<timestamp_t> GetCacheValidUntil(FileHandle &handle);
+	DUCKDB_API virtual std::optional<timestamp_t> GetCacheValidUntil(FileHandle &handle);
 	//! Returns the file type of the attached handle
 	DUCKDB_API virtual FileType GetFileType(FileHandle &handle);
 	//! Returns the file stats of the attached handle.
 	DUCKDB_API virtual FileMetadata Stats(FileHandle &handle);
 	//! Returns the stats of a file, or nullopt if the file does not exist.
-	DUCKDB_API virtual optional<FileMetadata> GetStatsIfExists(const OpenFileInfo &file,
+	DUCKDB_API virtual std::optional<FileMetadata> GetStatsIfExists(const OpenFileInfo &file,
 	                                                           optional_ptr<FileOpener> opener = nullptr);
 	//! Truncate a file to a maximum size of new_size, new_size should be smaller than or equal to the current size of
 	//! the file
 	DUCKDB_API virtual void Truncate(FileHandle &handle, int64_t new_size);
 
 	//! Check if a directory exists
-	DUCKDB_API virtual FileExistence TryDirectoryExists(const string &directory,
+	DUCKDB_API virtual FileExistence TryDirectoryExists(const std::string &directory,
 	                                                    optional_ptr<FileOpener> opener = nullptr,
 	                                                    optional_ptr<ErrorData> error = nullptr);
-	DUCKDB_API bool DirectoryExists(const string &directory, optional_ptr<FileOpener> opener = nullptr);
+	DUCKDB_API bool DirectoryExists(const std::string &directory, optional_ptr<FileOpener> opener = nullptr);
 	//! Create a directory if it does not exist
-	DUCKDB_API virtual void CreateDirectory(const string &directory, optional_ptr<FileOpener> opener = nullptr);
+	DUCKDB_API virtual void CreateDirectory(const std::string &directory, optional_ptr<FileOpener> opener = nullptr);
 	//! Create one directory or a directory tree. Returns whether this call is known to have created the target.
-	DUCKDB_API virtual bool CreateDirectoryExtended(const string &directory, const CreateDirectoryOptions &options,
+	DUCKDB_API virtual bool CreateDirectoryExtended(const std::string &directory, const CreateDirectoryOptions &options,
 	                                                optional_ptr<FileOpener> opener = nullptr);
 	//! Helper function that uses DirectoryExists and CreateDirectory to ensure all directories in path are created
-	DUCKDB_API virtual void CreateDirectoriesRecursive(const string &path, optional_ptr<FileOpener> opener = nullptr);
+	DUCKDB_API virtual void CreateDirectoriesRecursive(const std::string &path, optional_ptr<FileOpener> opener = nullptr);
 	//! Recursively remove a directory and all files in it
-	DUCKDB_API virtual void RemoveDirectory(const string &directory, optional_ptr<FileOpener> opener = nullptr);
+	DUCKDB_API virtual void RemoveDirectory(const std::string &directory, optional_ptr<FileOpener> opener = nullptr);
 	//! Remove an empty directory or a directory tree. Returns whether the target was removed.
-	DUCKDB_API virtual bool RemoveDirectoryExtended(const string &directory, const RemoveDirectoryOptions &options,
+	DUCKDB_API virtual bool RemoveDirectoryExtended(const std::string &directory, const RemoveDirectoryOptions &options,
 	                                                optional_ptr<FileOpener> opener = nullptr);
 
 	//! List files in a directory, invoking the callback method for each one with (filename, is_dir)
-	DUCKDB_API virtual bool ListFiles(const string &directory,
-	                                  const std::function<void(const string &, bool)> &callback,
+	DUCKDB_API virtual bool ListFiles(const std::string &directory,
+	                                  const std::function<void(const std::string &, bool)> &callback,
 	                                  FileOpener *opener = nullptr);
-	DUCKDB_API bool ListFiles(const string &directory, const std::function<void(OpenFileInfo &info)> &callback,
+	DUCKDB_API bool ListFiles(const std::string &directory, const std::function<void(OpenFileInfo &info)> &callback,
 	                          optional_ptr<FileOpener> opener = nullptr,
 	                          const ListFilesOptions &options = ListFilesOptions());
 
 	//! Move a file from source path to the target, as an atomic action
-	DUCKDB_API virtual void MoveFile(const string &source, const string &target,
+	DUCKDB_API virtual void MoveFile(const std::string &source, const std::string &target,
 	                                 optional_ptr<FileOpener> opener = nullptr);
-	DUCKDB_API virtual void CopyFile(const string &source, const string &target,
+	DUCKDB_API virtual void CopyFile(const std::string &source, const std::string &target,
 	                                 optional_ptr<FileOpener> opener = nullptr);
 	//! Check if a file exists
-	DUCKDB_API virtual FileExistence TryFileExists(const string &filename, optional_ptr<FileOpener> opener = nullptr,
+	DUCKDB_API virtual FileExistence TryFileExists(const std::string &filename, optional_ptr<FileOpener> opener = nullptr,
 	                                               optional_ptr<ErrorData> error = nullptr);
-	DUCKDB_API bool FileExists(const string &filename, optional_ptr<FileOpener> opener = nullptr);
+	DUCKDB_API bool FileExists(const std::string &filename, optional_ptr<FileOpener> opener = nullptr);
 	DUCKDB_API static FileExistence ClassifyExistenceFailure(const std::exception &ex, optional_ptr<ErrorData> error);
 	//! Check if path is a pipe or character device
-	DUCKDB_API virtual bool IsPipe(const string &filename, optional_ptr<FileOpener> opener = nullptr);
+	DUCKDB_API virtual bool IsPipe(const std::string &filename, optional_ptr<FileOpener> opener = nullptr);
 	//! Remove a file from disk
-	DUCKDB_API virtual void RemoveFile(const string &filename, optional_ptr<FileOpener> opener = nullptr);
+	DUCKDB_API virtual void RemoveFile(const std::string &filename, optional_ptr<FileOpener> opener = nullptr);
 	//! Remove a file from disk if it exists - if it does not exist, return false
-	DUCKDB_API virtual bool TryRemoveFile(const string &filename, optional_ptr<FileOpener> opener = nullptr);
+	DUCKDB_API virtual bool TryRemoveFile(const std::string &filename, optional_ptr<FileOpener> opener = nullptr);
 	//! Remove multiple files from disk - does not error if any file does not exist. A file that cannot be removed
 	//! does not keep the others: its failure is thrown once all were tried
-	DUCKDB_API virtual void RemoveFiles(const vector<string> &filenames, optional_ptr<FileOpener> opener = nullptr);
+	DUCKDB_API virtual void RemoveFiles(const std::vector<std::string> &filenames, optional_ptr<FileOpener> opener = nullptr);
 	//! Sync a file handle to disk
 	DUCKDB_API virtual void FileSync(FileHandle &handle);
 	DUCKDB_API virtual FileSyncParallelism SyncParallelism(FileHandle &handle);
@@ -457,77 +474,77 @@ public:
 	DUCKDB_API virtual void HintWriteback(FileHandle &handle, idx_t location, idx_t nr_bytes);
 	//! Makes the names of the files created, moved or removed in [directory] durable; a filesystem without
 	//! directory entries has nothing to sync
-	DUCKDB_API virtual void SyncDirectory(const string &directory, optional_ptr<FileOpener> opener = nullptr);
+	DUCKDB_API virtual void SyncDirectory(const std::string &directory, optional_ptr<FileOpener> opener = nullptr);
 	//! Makes the bytes of the closed files at [paths] durable. A local file system starts writing all of them back
 	//! before it waits for any, so their blocks are allocated in one journal transaction
-	DUCKDB_API virtual void SyncFiles(const vector<string> &paths, optional_ptr<FileOpener> opener = nullptr);
+	DUCKDB_API virtual void SyncFiles(const std::vector<std::string> &paths, optional_ptr<FileOpener> opener = nullptr);
 	//! Abandon an incomplete write represented by this file handle.
 	DUCKDB_API virtual void AbortFileWrite(FileHandle &handle);
 	//! Gets the working directory
-	DUCKDB_API static string GetWorkingDirectory();
+	DUCKDB_API static std::string GetWorkingDirectory();
 	//! Gets the users home directory
-	DUCKDB_API static string GetHomeDirectory(optional_ptr<FileOpener> opener);
+	DUCKDB_API static std::string GetHomeDirectory(optional_ptr<FileOpener> opener);
 	//! Gets the users home directory
-	DUCKDB_API virtual string GetHomeDirectory();
+	DUCKDB_API virtual std::string GetHomeDirectory();
 	//! Expands a given path, including e.g. expanding the home directory of the user
-	DUCKDB_API static string ExpandPath(const string &path, optional_ptr<FileOpener> opener);
+	DUCKDB_API static std::string ExpandPath(const std::string &path, optional_ptr<FileOpener> opener);
 	//! Expands a given path, including e.g. expanding the home directory of the user
-	DUCKDB_API virtual string ExpandPath(const string &path);
+	DUCKDB_API virtual std::string ExpandPath(const std::string &path);
 	//! Returns the system-available memory in bytes. Returns DConstants::INVALID_INDEX if the system function fails.
 	DUCKDB_API static optional_idx GetAvailableMemory();
 	//! Returns the space available on the disk. Returns DConstants::INVALID_INDEX if the information was not available.
-	DUCKDB_API static optional_idx GetAvailableDiskSpace(const string &path);
+	DUCKDB_API static optional_idx GetAvailableDiskSpace(const std::string &path);
 	//! Path separator for path
-	DUCKDB_API virtual string PathSeparator(const string &path);
+	DUCKDB_API virtual std::string PathSeparator(const std::string &path);
 	//! Checks if path is is an absolute path
-	DUCKDB_API virtual bool IsPathAbsolute(const string &path);
+	DUCKDB_API virtual bool IsPathAbsolute(const std::string &path);
 	//! Join two paths together. A name joined onto a path that is normalized already is not parsed
-	DUCKDB_API static string JoinPath(std::string_view a, std::string_view path);
+	DUCKDB_API static std::string JoinPath(std::string_view a, std::string_view path);
 	// Join N paths together
 	template <typename... ARGS>
-	static string JoinPath(std::string_view a, std::string_view b, ARGS... args) {
+	static std::string JoinPath(std::string_view a, std::string_view b, ARGS... args) {
 		return JoinPath(JoinPath(a, b), args...);
 	}
 	//! Convert separators in a path to the local separators (e.g. convert "/" into \\ on windows)
-	DUCKDB_API string ConvertSeparators(const string &path);
+	DUCKDB_API std::string ConvertSeparators(const std::string &path);
 	//! Extract the base name of a file (e.g. if the input is lib/example.dll the base name is 'example')
-	DUCKDB_API string ExtractBaseName(const string &path);
+	DUCKDB_API std::string ExtractBaseName(const std::string &path);
 	//! Extract the extension of a file (e.g. if the input is lib/example.dll the extension is 'dll')
-	DUCKDB_API string ExtractExtension(const string &path);
+	DUCKDB_API std::string ExtractExtension(const std::string &path);
 	//! Extract the name of a file (e.g if the input is lib/example.dll the name is 'example.dll')
-	DUCKDB_API string ExtractName(const string &path);
+	DUCKDB_API std::string ExtractName(const std::string &path);
 
 	//! Returns the value of an environment variable - or the empty string if it is not set
-	DUCKDB_API static string GetEnvVariable(const string &name);
+	DUCKDB_API static std::string GetEnvVariable(const std::string &name);
 
 	//! Whether there is a glob in the string
-	DUCKDB_API static bool HasGlob(const string &str);
+	DUCKDB_API static bool HasGlob(const std::string &str);
 	//! Runs a glob on the file system, returning a list of matching files
-	DUCKDB_API virtual vector<OpenFileInfo> Glob(const string &path, FileOpener *opener = nullptr);
-	DUCKDB_API unique_ptr<MultiFileList> Glob(const string &path, const FileGlobInput &input,
+	DUCKDB_API virtual std::vector<OpenFileInfo> Glob(const std::string &path, FileOpener *opener = nullptr);
+	DUCKDB_API std::unique_ptr<MultiFileList> Glob(const std::string &path, const FileGlobInput &input,
 	                                          optional_ptr<FileOpener> opener);
-	DUCKDB_API unique_ptr<MultiFileList> GlobFileList(const string &path,
+	DUCKDB_API std::unique_ptr<MultiFileList> GlobFileList(const std::string &path,
 	                                                  const FileGlobInput &input = FileGlobOptions::DISALLOW_EMPTY);
-	DUCKDB_API vector<OpenFileInfo> GlobFiles(const string &pattern,
+	DUCKDB_API std::vector<OpenFileInfo> GlobFiles(const std::string &pattern,
 	                                          const FileGlobInput &input = FileGlobOptions::DISALLOW_EMPTY);
 
 	//! registers a sub-file system to handle certain file name prefixes, e.g. http:// etc.
-	DUCKDB_API virtual void RegisterSubSystem(unique_ptr<FileSystem> sub_fs);
+	DUCKDB_API virtual void RegisterSubSystem(std::unique_ptr<FileSystem> sub_fs);
 	//! Register a compression filesystem (both built-in and provided by extensions), keyed by its compression type
-	DUCKDB_API virtual void RegisterCompressionFilesystem(unique_ptr<CompressedFileSystem> fs);
+	DUCKDB_API virtual void RegisterCompressionFilesystem(std::unique_ptr<CompressedFileSystem> fs);
 
 	//! Unregister a sub-filesystem by name
-	DUCKDB_API virtual void UnregisterSubSystem(const string &name);
+	DUCKDB_API virtual void UnregisterSubSystem(const std::string &name);
 
 	// !Extract a sub-filesystem by name, with ownership transferred, return nullptr if not registered or the subsystem
 	// has been disabled.
-	DUCKDB_API virtual unique_ptr<FileSystem> ExtractSubSystem(const string &name);
+	DUCKDB_API virtual std::unique_ptr<FileSystem> ExtractSubSystem(const std::string &name);
 
 	//! List registered sub-filesystems, including builtin ones
-	DUCKDB_API virtual vector<string> ListSubSystems();
+	DUCKDB_API virtual std::vector<std::string> ListSubSystems();
 
 	//! Whether or not a sub-system can handle a specific file path
-	DUCKDB_API virtual bool CanHandleFile(const string &fpath);
+	DUCKDB_API virtual bool CanHandleFile(const std::string &fpath);
 
 	//! Set the file pointer of a file handle to a specified location. Reads and writes will happen from this location
 	DUCKDB_API virtual void Seek(FileHandle &handle, idx_t location);
@@ -549,13 +566,13 @@ public:
 	//! Used for file systems
 	DUCKDB_API virtual bool TryGetNetworkThroughput(FileHandle &handle, NetworkThroughputEstimate &result);
 
-	DUCKDB_API virtual unique_ptr<FileHandle> OpenCompressedFile(QueryContext context, unique_ptr<FileHandle> handle,
+	DUCKDB_API virtual std::unique_ptr<FileHandle> OpenCompressedFile(QueryContext context, std::unique_ptr<FileHandle> handle,
 	                                                             bool write);
 	DUCKDB_API virtual optional_ptr<CompressedFileSystem>
-	GetCompressedFileSystem(const FileCompressionType &compression, const string &path);
+	GetCompressedFileSystem(const FileCompressionType &compression, const std::string &path);
 
 	//! Create a LocalFileSystem.
-	DUCKDB_API static unique_ptr<FileSystem> CreateLocal();
+	DUCKDB_API static std::unique_ptr<FileSystem> CreateLocal();
 
 	//! Whether this is a LocalFileSystem instance.
 	DUCKDB_API virtual bool IsLocalFileSystem() const;
@@ -564,31 +581,31 @@ public:
 	DUCKDB_API virtual std::string GetName() const = 0;
 
 	//! Whether or not a file is remote or local, based only on file path
-	DUCKDB_API static bool IsRemoteFile(const string &path);
+	DUCKDB_API static bool IsRemoteFile(const std::string &path);
 
-	DUCKDB_API virtual void SetDisabledFileSystems(const vector<string> &names);
-	DUCKDB_API virtual bool SubSystemIsDisabled(const string &name);
+	DUCKDB_API virtual void SetDisabledFileSystems(const std::vector<std::string> &names);
+	DUCKDB_API virtual bool SubSystemIsDisabled(const std::string &name);
 	//! Check if the filesystem that would handle this path is disabled
-	DUCKDB_API virtual bool IsDisabledForPath(const string &path);
+	DUCKDB_API virtual bool IsDisabledForPath(const std::string &path);
 
 	DUCKDB_API static bool IsDirectory(const OpenFileInfo &info);
 
 	//! Canonicalize a path
-	DUCKDB_API virtual string CanonicalizePath(const string &path, optional_ptr<FileOpener> opener = nullptr);
+	DUCKDB_API virtual std::string CanonicalizePath(const std::string &path, optional_ptr<FileOpener> opener = nullptr);
 
 protected:
-	DUCKDB_API virtual unique_ptr<FileHandle> OpenFileExtended(const OpenFileInfo &path, FileOpenFlags flags,
+	DUCKDB_API virtual std::unique_ptr<FileHandle> OpenFileExtended(const OpenFileInfo &path, FileOpenFlags flags,
 	                                                           optional_ptr<FileOpener> opener);
 	DUCKDB_API virtual bool SupportsOpenFileExtended() const;
 
-	DUCKDB_API virtual bool ListFilesExtended(const string &directory,
+	DUCKDB_API virtual bool ListFilesExtended(const std::string &directory,
 	                                          const std::function<void(OpenFileInfo &info)> &callback,
 	                                          optional_ptr<FileOpener> opener, const ListFilesOptions &options);
 	DUCKDB_API virtual bool SupportsListFilesExtended() const;
-	DUCKDB_API bool WalkFiles(const string &directory, const std::function<void(OpenFileInfo &info)> &callback,
+	DUCKDB_API bool WalkFiles(const std::string &directory, const std::function<void(OpenFileInfo &info)> &callback,
 	                          optional_ptr<FileOpener> opener, const ListFilesOptions &options);
 
-	DUCKDB_API virtual unique_ptr<MultiFileList> GlobFilesExtended(const string &path, const FileGlobInput &input,
+	DUCKDB_API virtual std::unique_ptr<MultiFileList> GlobFilesExtended(const std::string &path, const FileGlobInput &input,
 	                                                               optional_ptr<FileOpener> opener = nullptr);
 	DUCKDB_API virtual bool SupportsGlobExtended() const;
 

@@ -21,7 +21,7 @@ static idx_t FixedRowBytes(const LogicalType &type) {
 	return result;
 }
 
-CopyBatchSlicer::CopyBatchSlicer(const vector<LogicalType> &types, const optional_idx &batch_size_bytes_p)
+CopyBatchSlicer::CopyBatchSlicer(const std::vector<LogicalType> &types, const optional_idx &batch_size_bytes_p)
     : batch_size_bytes(batch_size_bytes_p) {
 	if (!batch_size_bytes.IsValid()) {
 		return;
@@ -31,7 +31,7 @@ CopyBatchSlicer::CopyBatchSlicer(const vector<LogicalType> &types, const optiona
 		fixed_row_bytes += FixedRowBytes(type);
 	}
 	partial.InitializeEmpty(types);
-	row_bytes_state = make_uniq<TupleDataChunkState>();
+	row_bytes_state = std::make_unique<TupleDataChunkState>();
 	TupleDataCollection::InitializeChunkState(*row_bytes_state, types, layout.GetVariableColumns());
 }
 
@@ -66,7 +66,7 @@ idx_t CopyBatchSlicer::RowsThatFit(idx_t count, idx_t offset, idx_t budget) cons
 			return remaining;
 		}
 		const auto fits = budget / fixed_row_bytes + (budget % fixed_row_bytes != 0);
-		return MaxValue<idx_t>(MinValue(remaining, fits), 1);
+		return std::max<idx_t>(std::min(remaining, fits), 1);
 	}
 	auto row_sizes = row_bytes_state->heap_sizes.Values<idx_t>();
 	idx_t total = 0;

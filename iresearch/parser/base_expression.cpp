@@ -14,12 +14,14 @@
 #include "iresearch/parser/expression/window_expression.hpp"
 #include "iresearch/parser/query_node/select_node.hpp"
 
+#include <absl/strings/ascii.h>
+
 namespace duckdb {
 
 // Port of PostgreSQL's FigureColnameInternal.
 // Returns: 0 = no name found, 1 = weak name (type cast), 2 = strong name.
 // Caller uses "?column?" as fallback when strength is 0.
-static int FigureColnameInternal(const BaseExpression &expr, string &name) {
+static int FigureColnameInternal(const BaseExpression &expr, std::string &name) {
 	switch (expr.GetExpressionClass()) {
 	case ExpressionClass::COLUMN_REF: {
 		auto &column_ref = expr.Cast<ColumnRefExpression>();
@@ -33,7 +35,7 @@ static int FigureColnameInternal(const BaseExpression &expr, string &name) {
 			// don't produce column names
 			return 0;
 		}
-		name = StringUtil::Lower(function.FunctionName().GetIdentifierName());
+		name = absl::AsciiStrToLower(function.FunctionName().GetIdentifierName());
 		if (name == "count_star") {
 			name = "count";
 		} else if (name == "trim") {
@@ -45,7 +47,7 @@ static int FigureColnameInternal(const BaseExpression &expr, string &name) {
 		auto &cast = expr.Cast<CastExpression>();
 		int strength = FigureColnameInternal(cast.Child(), name);
 		if (strength <= 1) {
-			name = StringUtil::Lower(cast.TargetType().ToString());
+			name = absl::AsciiStrToLower(cast.TargetType().ToString());
 			while (name.ends_with("[]")) {
 				name = name.substr(0, name.size() - 2);
 			}
@@ -102,7 +104,7 @@ static int FigureColnameInternal(const BaseExpression &expr, string &name) {
 				if (select.select_list.size() == 1) {
 					auto &target = *select.select_list[0];
 					if (!target.GetAlias().empty()) {
-						name = StringUtil::Lower(target.GetAlias().GetIdentifierName());
+						name = target.GetAlias().GetIdentifierName();
 						return 2;
 					}
 					return FigureColnameInternal(target, name);
@@ -134,6 +136,7 @@ static int FigureColnameInternal(const BaseExpression &expr, string &name) {
 		// which uses the last string field name (if any) or falls back to
 		// the source expression's name.
 		case ExpressionType::ARRAY_EXTRACT:
+		case ExpressionType::ARRAY_SLICE:
 			if (!op.GetChildren().empty()) {
 				return FigureColnameInternal(*op.GetChildren()[0], name);
 			}
@@ -144,7 +147,7 @@ static int FigureColnameInternal(const BaseExpression &expr, string &name) {
 			    op.GetChildren()[1]->GetExpressionClass() == ExpressionClass::CONSTANT) {
 				auto &literal = op.GetChildren()[1]->Cast<ConstantExpression>().GetLiteral();
 				if (literal.kind == LiteralKind::STRING) {
-					name = StringUtil::Lower(literal.text);
+					name = absl::AsciiStrToLower(literal.text);
 					return 2;
 				}
 			}
@@ -155,7 +158,7 @@ static int FigureColnameInternal(const BaseExpression &expr, string &name) {
 	}
 	case ExpressionClass::WINDOW: {
 		auto &window = expr.Cast<WindowExpression>();
-		name = StringUtil::Lower(window.FunctionName().GetIdentifierName());
+		name = absl::AsciiStrToLower(window.FunctionName().GetIdentifierName());
 		return 2;
 	}
 	default:
@@ -174,11 +177,11 @@ Identifier BaseExpression::GetName() const {
 
 // PG-compatible target-list column naming (FigureColname in parse_target.c).
 // Used when computing SELECT and RETURNING result column headers.
-string BaseExpression::GetColumnName() const {
+std::string BaseExpression::GetColumnName() const {
 	if (!GetAlias().empty()) {
 		return GetAlias().GetIdentifierName();
 	}
-	string name;
+	std::string name;
 	if (FigureColnameInternal(*this, name) > 0) {
 		return name;
 	}

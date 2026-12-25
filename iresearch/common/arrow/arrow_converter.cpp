@@ -7,20 +7,24 @@
 #include "iresearch/common/types/interval.hpp"
 #include "iresearch/common/types/sel_cache.hpp"
 #include "iresearch/common/types/vector_cache.hpp"
-#include "iresearch/common/unordered_map.hpp"
-#include "iresearch/common/vector.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
+#include <vector>
 #include "iresearch/main/config.hpp"
 
 #include "iresearch/common/arrow/arrow_appender.hpp"
 #include "iresearch/common/arrow/schema_metadata.hpp"
 #include "iresearch/main/client_context.hpp"
+
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
+#include <ranges>
+
 namespace duckdb {
 
-unsafe_unique_array<char> AddName(const string &name) {
-	auto name_ptr = make_unsafe_uniq_array<char>(name.size() + 1);
-	for (size_t i = 0; i < name.size(); i++) {
-		name_ptr[i] = name[i];
-	}
+std::unique_ptr<char[]> AddName(std::string_view name) {
+	auto name_ptr = std::make_unique_for_overwrite<char[]>(name.size() + 1);
+	name.copy(name_ptr.get(), name.size());
 	name_ptr[name.size()] = '\0';
 	return name_ptr;
 }
@@ -36,7 +40,7 @@ static void ReleaseDuckDBArrowSchema(ArrowSchema *schema) {
 	delete holder;
 }
 
-void InitializeChild(ArrowSchema &child, DuckDBArrowSchemaHolder &root_holder, const string &name = "") {
+void InitializeChild(ArrowSchema &child, DuckDBArrowSchemaHolder &root_holder, std::string_view name = {}) {
 	//! Child is cleaned up by parent
 	child.private_data = nullptr;
 	child.release = ReleaseDuckDBArrowSchema;
@@ -71,8 +75,7 @@ void SetArrowStructFormat(DuckDBArrowSchemaHolder &root_holder, ArrowSchema &chi
 	child.children = child_types.empty() ? nullptr : &root_holder.nested_children_ptr.back()[0];
 	for (size_t type_idx = 0; type_idx < child_types.size(); type_idx++) {
 		InitializeChild(*child.children[type_idx], root_holder);
-		auto child_name = child_types[type_idx].first.GetIdentifierName();
-		root_holder.owned_type_names.push_back(AddName(child_name));
+		root_holder.owned_type_names.push_back(AddName(child_types[type_idx].first.GetIdentifierName()));
 		child.children[type_idx]->name = root_holder.owned_type_names.back().get();
 		SetArrowFormat(root_holder, *child.children[type_idx], child_types[type_idx].second, options, context);
 	}
@@ -99,9 +102,8 @@ void SetArrowMapFormat(DuckDBArrowSchemaHolder &root_holder, ArrowSchema &child,
 
 bool SetArrowExtension(DuckDBArrowSchemaHolder &root_holder, ArrowSchema &child, const LogicalType &type,
                        ClientContext &context) {
-	auto &config = DBConfig::GetConfig(context);
-	if (config.HasArrowExtension(type)) {
-		auto arrow_extension = config.GetArrowExtension(type);
+	if (HasArrowExtension(type)) {
+		auto arrow_extension = GetArrowExtension(type);
 		arrow_extension.PopulateArrowSchema(root_holder, child, type, context, arrow_extension);
 		return true;
 	}
@@ -178,15 +180,10 @@ void SetArrowFormat(DuckDBArrowSchemaHolder &root_holder, ArrowSchema &child, co
 		break;
 	}
 	case LogicalTypeId::VARCHAR:
-		if (options.produce_arrow_string_view && options.arrow_output_version >= ArrowFormatVersion::V1_4) {
-			// List views are only introduced in arrow format v1.4
-			child.format = "vu";
+		if (options.arrow_offset_size == ArrowOffsetSize::LARGE) {
+			child.format = "U";
 		} else {
-			if (options.arrow_offset_size == ArrowOffsetSize::LARGE) {
-				child.format = "U";
-			} else {
-				child.format = "u";
-			}
+			child.format = "u";
 		}
 		break;
 	case LogicalTypeId::DATE:
@@ -210,14 +207,12 @@ void SetArrowFormat(DuckDBArrowSchemaHolder &root_holder, ArrowSchema &child, co
 		child.format = "tsu:";
 		break;
 	case LogicalTypeId::TIMESTAMP_TZ: {
-		string format = "tsu:" + options.time_zone;
-		root_holder.owned_type_names.push_back(AddName(format));
+		root_holder.owned_type_names.push_back(AddName(absl::StrCat("tsu:", options.time_zone)));
 		child.format = root_holder.owned_type_names.back().get();
 		break;
 	}
 	case LogicalTypeId::TIMESTAMP_TZ_NS: {
-		string format = "tsn:" + options.time_zone;
-		root_holder.owned_type_names.push_back(AddName(format));
+		root_holder.owned_type_names.push_back(AddName(absl::StrCat("tsn:", options.time_zone)));
 		child.format = root_holder.owned_type_names.back().get();
 		break;
 	}
@@ -251,13 +246,12 @@ void SetArrowFormat(DuckDBArrowSchemaHolder &root_holder, ArrowSchema &child, co
 				bit_width = 128;
 				break;
 			default:
-				throw NotImplementedException("Unsupported internal type For DUCKDB Decimal -> Arrow ");
+				throw NotImplementedException("Unsupported internal type for a DECIMAL converted to Arrow");
 			}
 		}
 
 		type.GetDecimalProperties(width, scale);
-		string format = "d:" + to_string(width) + "," + to_string(scale) + "," + to_string(bit_width);
-		root_holder.owned_type_names.push_back(AddName(format));
+		root_holder.owned_type_names.push_back(AddName(absl::StrCat("d:", width, ",", scale, ",", bit_width)));
 		child.format = root_holder.owned_type_names.back().get();
 		break;
 	}
@@ -325,8 +319,7 @@ void SetArrowFormat(DuckDBArrowSchemaHolder &root_holder, ArrowSchema &child, co
 	case LogicalTypeId::ARRAY: {
 		auto array_size = ArrayType::GetSize(type);
 		auto &child_type = ArrayType::GetChildType(type);
-		auto format = "+w:" + to_string(array_size);
-		root_holder.owned_type_names.push_back(AddName(format));
+		root_holder.owned_type_names.push_back(AddName(absl::StrCat("+w:", array_size)));
 		child.format = root_holder.owned_type_names.back().get();
 
 		child.n_children = 1;
@@ -344,8 +337,6 @@ void SetArrowFormat(DuckDBArrowSchemaHolder &root_holder, ArrowSchema &child, co
 		break;
 	}
 	case LogicalTypeId::UNION: {
-		std::string format = "+us:";
-
 		auto &child_types = UnionType::CopyMemberTypes(type);
 		child.n_children = NumericCast<int64_t>(child_types.size());
 		root_holder.nested_children.emplace_back();
@@ -363,13 +354,10 @@ void SetArrowFormat(DuckDBArrowSchemaHolder &root_holder, ArrowSchema &child, co
 
 			child.children[type_idx]->name = root_holder.owned_type_names.back().get();
 			SetArrowFormat(root_holder, *child.children[type_idx], child_types[type_idx].second, options, context);
-
-			format += to_string(type_idx) + ",";
 		}
 
-		format.pop_back();
-
-		root_holder.owned_type_names.push_back(AddName(format));
+		root_holder.owned_type_names.push_back(
+		    AddName(absl::StrCat("+us:", absl::StrJoin(std::views::iota(size_t {0}, child_types.size()), ","))));
 		child.format = root_holder.owned_type_names.back().get();
 
 		break;
@@ -409,13 +397,13 @@ void SetArrowFormat(DuckDBArrowSchemaHolder &root_holder, ArrowSchema &child, co
 	}
 }
 
-void ArrowConverter::ToArrowSchema(ArrowSchema *out_schema, const vector<LogicalType> &types,
-                                   const vector<string> &names, ClientProperties &options) {
+void ArrowConverter::ToArrowSchema(ArrowSchema *out_schema, const std::vector<LogicalType> &types,
+                                   const std::vector<std::string> &names, ClientProperties &options) {
 	D_ASSERT(out_schema);
 	D_ASSERT(types.size() == names.size());
 	const idx_t column_count = types.size();
 	// Allocate as unique_ptr first to clean-up properly on error
-	auto root_holder = make_uniq<DuckDBArrowSchemaHolder>();
+	auto root_holder = std::make_unique<DuckDBArrowSchemaHolder>();
 
 	// Allocate the children
 	root_holder->children.resize(column_count);

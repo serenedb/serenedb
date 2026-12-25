@@ -5,7 +5,7 @@ namespace duckdb {
 
 CSVSequentialBufferManager::CSVSequentialBufferManager(ClientContext &context_p, const CSVReaderOptions &options,
                                                        const OpenFileInfo &file_p, bool per_file_single_threaded_p,
-                                                       unique_ptr<CSVFileHandle> file_handle_p)
+                                                       std::unique_ptr<CSVFileHandle> file_handle_p)
     : CSVBufferManager(context_p, options, file_p, per_file_single_threaded_p, std::move(file_handle_p)) {
 	is_pipe = file_handle->IsPipe();
 	Initialize();
@@ -17,23 +17,23 @@ void CSVSequentialBufferManager::Initialize() {
 	}
 }
 
-shared_ptr<CSVBufferHandle> CSVSequentialBufferManager::GetBuffer(const idx_t pos) {
+std::shared_ptr<CSVBufferHandle> CSVSequentialBufferManager::GetBuffer(const idx_t pos) {
 	{
-		lock_guard<mutex> parallel_lock(main_mutex);
+		absl::MutexLock parallel_lock(main_mutex);
 		if (pos < cached_buffers.size() && cached_buffers[pos]) {
-			shared_ptr<CSVBufferHandle> pinned;
+			std::shared_ptr<CSVBufferHandle> pinned;
 			if (cached_buffers[pos]->TryPin(pinned)) {
 				UnpinPrevious(pos);
 				return pinned;
 			}
 		}
 	}
-	lock_guard<mutex> read_guard(read_lock);
+	absl::MutexLock read_guard(read_lock);
 	while (true) {
-		shared_ptr<CSVBuffer> previous;
-		shared_ptr<CSVBuffer> recycled;
+		std::shared_ptr<CSVBuffer> previous;
+		std::shared_ptr<CSVBuffer> recycled;
 		{
-			lock_guard<mutex> parallel_lock(main_mutex);
+			absl::MutexLock parallel_lock(main_mutex);
 			if (pos == 0 && done && cached_buffers.empty()) {
 				if (is_pipe) {
 					throw InvalidInputException("Recursive CTEs are not allowed when using piped csv files");
@@ -53,13 +53,13 @@ shared_ptr<CSVBufferHandle> CSVSequentialBufferManager::GetBuffer(const idx_t po
 				recycled = std::move(spare);
 			}
 		}
-		shared_ptr<CSVBuffer> next;
+		std::shared_ptr<CSVBuffer> next;
 		if (!previous) {
-			next = make_shared_ptr<CSVBuffer>(context, buffer_size, *file_handle, global_csv_pos);
+			next = std::make_shared<CSVBuffer>(context, buffer_size, *file_handle, global_csv_pos);
 		} else if (!previous->IsCSVFileLastBuffer()) {
 			next = previous->Next(*file_handle, buffer_size, std::move(recycled));
 		}
-		lock_guard<mutex> parallel_lock(main_mutex);
+		absl::MutexLock parallel_lock(main_mutex);
 		if (next) {
 			last_buffer = next;
 			cached_buffers.emplace_back(std::move(next));
@@ -73,15 +73,15 @@ shared_ptr<CSVBufferHandle> CSVSequentialBufferManager::GetBuffer(const idx_t po
 	}
 }
 
-shared_ptr<CSVBufferHandle> CSVSequentialBufferManager::CachedBuffer(const idx_t pos) {
-	lock_guard<mutex> parallel_lock(main_mutex);
+std::shared_ptr<CSVBufferHandle> CSVSequentialBufferManager::CachedBuffer(const idx_t pos) {
+	absl::MutexLock parallel_lock(main_mutex);
 	if (pos >= cached_buffers.size() || !cached_buffers[pos]) {
 		return nullptr;
 	}
 	return PinCached(pos);
 }
 
-shared_ptr<CSVBufferHandle> CSVSequentialBufferManager::PinCached(const idx_t pos) {
+std::shared_ptr<CSVBufferHandle> CSVSequentialBufferManager::PinCached(const idx_t pos) {
 	UnpinPrevious(pos);
 	return cached_buffers[pos]->Pin(*file_handle);
 }
@@ -91,11 +91,11 @@ idx_t CSVSequentialBufferManager::ReadInOrder(char *data, idx_t count, idx_t off
 	if (read == count) {
 		return read;
 	}
-	lock_guard<mutex> read_guard(read_lock);
+	absl::MutexLock read_guard(read_lock);
 	const idx_t target = offset + read;
 	idx_t position;
 	{
-		lock_guard<mutex> parallel_lock(main_mutex);
+		absl::MutexLock parallel_lock(main_mutex);
 		if (last_buffer && last_buffer->IsCSVFileLastBuffer()) {
 			MarkDone(*last_buffer);
 		}
@@ -114,10 +114,10 @@ idx_t CSVSequentialBufferManager::ReadInOrder(char *data, idx_t count, idx_t off
 	data_t skipped[SKIP_BYTES];
 	while (read < count) {
 		const bool skipping = position < target;
-		const idx_t got = skipping ? file_handle->Read(skipped, MinValue<idx_t>(SKIP_BYTES, target - position))
+		const idx_t got = skipping ? file_handle->Read(skipped, std::min<idx_t>(SKIP_BYTES, target - position))
 		                           : file_handle->Read(data + read, count - read);
 		if (got == 0) {
-			lock_guard<mutex> parallel_lock(main_mutex);
+			absl::MutexLock parallel_lock(main_mutex);
 			done = true;
 			known_end = position;
 			break;
@@ -137,7 +137,7 @@ void CSVSequentialBufferManager::MarkDone(const CSVBuffer &last) {
 }
 
 optional_idx CSVSequentialBufferManager::KnownEnd() {
-	lock_guard<mutex> parallel_lock(main_mutex);
+	absl::MutexLock parallel_lock(main_mutex);
 	return known_end;
 }
 
@@ -152,7 +152,7 @@ void CSVSequentialBufferManager::UnpinPrevious(const idx_t pos) {
 }
 
 void CSVSequentialBufferManager::ResetBuffer(const idx_t buffer_idx) {
-	lock_guard<mutex> parallel_lock(main_mutex);
+	absl::MutexLock parallel_lock(main_mutex);
 	if (buffer_idx >= cached_buffers.size()) {
 		// Nothing to reset
 		return;
@@ -183,7 +183,7 @@ void CSVSequentialBufferManager::ResetFrom(idx_t buffer_idx) {
 	}
 }
 
-void CSVSequentialBufferManager::Recycle(shared_ptr<CSVBuffer> &buffer) {
+void CSVSequentialBufferManager::Recycle(std::shared_ptr<CSVBuffer> &buffer) {
 	if (!spare && buffer.use_count() == 1 && buffer->Reusable()) {
 		spare = std::move(buffer);
 	}

@@ -23,15 +23,15 @@ public:
 public:
 	CopyStatement();
 
-	unique_ptr<CopyInfo> info;
+	std::unique_ptr<CopyInfo> info;
 
-	string ToString() const override;
+	std::string ToString() const override;
 
 protected:
 	CopyStatement(const CopyStatement &other);
 
 public:
-	DUCKDB_API unique_ptr<SQLStatement> Copy() const override;
+	DUCKDB_API std::unique_ptr<SQLStatement> Copy() const override;
 
 private:
 };

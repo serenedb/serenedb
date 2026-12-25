@@ -21,14 +21,14 @@ public:
 public:
 	AlterStatement();
 
-	unique_ptr<AlterInfo> info;
+	std::unique_ptr<AlterInfo> info;
 
 protected:
 	AlterStatement(const AlterStatement &other);
 
 public:
-	unique_ptr<SQLStatement> Copy() const override;
-	string ToString() const override;
+	std::unique_ptr<SQLStatement> Copy() const override;
+	std::string ToString() const override;
 };
 
 } // namespace duckdb

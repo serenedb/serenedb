@@ -8,8 +8,8 @@
 
 #pragma once
 
-#include "iresearch/common/unordered_map.hpp"
-#include "iresearch/common/unordered_set.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/containers/node_hash_set.hpp"
 #include "iresearch/common/reference_map.hpp"
 #include "iresearch/optimizer/join_order/cardinality_estimator.hpp"
 #include "iresearch/optimizer/join_order/join_relation_set.hpp"
@@ -26,8 +26,8 @@ class JoinOrderOptimizer;
 class FilterInfo;
 
 struct JoinOrderExtraction {
-	vector<unique_ptr<FilterInfo>> filters;
-	vector<unique_ptr<JoinOrderOperator>> join_operators;
+	std::vector<std::unique_ptr<FilterInfo>> filters;
+	std::vector<std::unique_ptr<JoinOrderOperator>> join_operators;
 };
 
 //! Represents a single relation and any metadata accompanying that relation
@@ -49,16 +49,16 @@ public:
 	idx_t NumRelations();
 
 	bool ExtractJoinRelations(JoinOrderOptimizer &optimizer, LogicalOperator &input_op,
-	                          vector<reference<LogicalOperator>> &filter_operators,
+	                          std::vector<std::reference_wrapper<LogicalOperator>> &filter_operators,
 	                          optional_ptr<LogicalOperator> parent = nullptr);
 
 	//! for each join filter in the logical plan op, extract the relations that are referred to on
 	//! both sides of the join filter, along with the tables & indexes.
-	JoinOrderExtraction ExtractEdges(LogicalOperator &op, vector<reference<LogicalOperator>> &filter_operators,
+	JoinOrderExtraction ExtractEdges(LogicalOperator &op, std::vector<std::reference_wrapper<LogicalOperator>> &filter_operators,
 	                                 JoinRelationSetManager &set_manager);
 
 	//! Extract the set of relations referred to inside an expression
-	bool ExtractBindings(const Expression &expression, unordered_set<RelationIndex> &bindings);
+	bool ExtractBindings(const Expression &expression, irs::containers::NodeHashSet<RelationIndex> &bindings);
 	bool TryNormalizeBinding(ColumnBinding binding, ColumnBinding &normalized) const;
 	bool HasCompleteStats() const;
 	bool AddRelation(LogicalOperator &op, optional_ptr<LogicalOperator> parent, const RelationStats &stats);
@@ -66,25 +66,28 @@ public:
 	bool AddRelationWithChildren(JoinOrderOptimizer &optimizer, LogicalOperator &op, LogicalOperator &input_op,
 	                             optional_ptr<LogicalOperator> parent, RelationStats &child_stats,
 	                             optional_ptr<LogicalOperator> limit_op,
-	                             vector<reference<LogicalOperator>> &datasource_filters);
-	vector<unique_ptr<SingleJoinRelation>> GetRelations();
+	                             std::vector<std::reference_wrapper<LogicalOperator>> &datasource_filters);
+	std::vector<std::unique_ptr<SingleJoinRelation>> GetRelations();
 
-	const vector<RelationStats> GetRelationStats();
+	const std::vector<RelationStats> GetRelationStats();
 	//! A mapping of base table index -> index into relations array (relation number)
-	unordered_map<TableIndex, RelationIndex> relation_mapping;
+	irs::containers::NodeHashMap<TableIndex, RelationIndex> relation_mapping;
 
 private:
+	bool ExtractRelations(JoinOrderOptimizer &optimizer, LogicalOperator &input_op,
+	                      std::vector<std::reference_wrapper<LogicalOperator>> &filter_operators,
+	                      optional_ptr<LogicalOperator> parent, ChildSelections &selections);
 	optional_ptr<JoinRelationSet> GetJoinRelations(column_binding_set_t &column_bindings,
 	                                               JoinRelationSetManager &set_manager);
 	void GetColumnBindingsFromExpression(const Expression &expression, column_binding_set_t &column_bindings);
 	void GetColumnBindingsFromOperator(LogicalOperator &op, column_binding_set_t &column_bindings);
 	void RegisterRelationBindings(LogicalOperator &op, RelationIndex relation_id, const RelationStats &stats);
-	optional<RelationStats> AlignStatsWithRelationRoot(LogicalOperator &op, const RelationStats &stats);
+	std::optional<RelationStats> AlignStatsWithRelationRoot(LogicalOperator &op, const RelationStats &stats);
 
 private:
 	ClientContext &context;
 	//! Set of all relations considered in the join optimizer
-	vector<unique_ptr<SingleJoinRelation>> relations;
+	std::vector<std::unique_ptr<SingleJoinRelation>> relations;
 	reference_map_t<LogicalOperator, RelationIndex> operator_relations;
 	column_binding_map_t<ColumnBinding> normalized_bindings;
 	bool stats_complete = true;

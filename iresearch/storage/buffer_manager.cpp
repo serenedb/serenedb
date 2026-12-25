@@ -34,28 +34,20 @@ idx_t BufferManager::GetAllocSize(const idx_t alloc_size) {
 
 // Virtual functions.
 
-shared_ptr<BlockHandle> BufferManager::RegisterTransientMemory(const idx_t size, BlockManager &block_manager) {
+std::shared_ptr<BlockHandle> BufferManager::RegisterTransientMemory(const idx_t size, BlockManager &block_manager) {
 	throw NotImplementedException("This type of BufferManager can not create 'transient-memory' blocks");
 }
 
-shared_ptr<BlockHandle> BufferManager::RegisterSmallMemory(const idx_t size) {
+std::shared_ptr<BlockHandle> BufferManager::RegisterSmallMemory(const idx_t size) {
 	return RegisterSmallMemory(MemoryTag::BASE_TABLE, size);
 }
 
-shared_ptr<BlockHandle> BufferManager::RegisterSmallMemory(MemoryTag tag, const idx_t size) {
+std::shared_ptr<BlockHandle> BufferManager::RegisterSmallMemory(MemoryTag tag, const idx_t size) {
 	throw NotImplementedException("This type of BufferManager can not create 'small-memory' blocks");
 }
 
 Allocator &BufferManager::GetBufferAllocator() {
 	throw NotImplementedException("This type of BufferManager does not have an Allocator");
-}
-
-void BufferManager::ReserveMemory(idx_t size) {
-	throw NotImplementedException("This type of BufferManager can not reserve memory");
-}
-
-void BufferManager::FreeReservedMemory(idx_t size) {
-	throw NotImplementedException("This type of BufferManager can not free reserved memory");
 }
 
 void BufferManager::SetMemoryLimit(idx_t limit) {
@@ -66,15 +58,11 @@ void BufferManager::SetSwapLimit(optional_idx limit) {
 	throw NotImplementedException("This type of BufferManager can not set a swap limit");
 }
 
-vector<TemporaryFileInformation> BufferManager::GetTemporaryFiles() {
+std::vector<TemporaryFileInformation> BufferManager::GetTemporaryFiles() {
 	throw InternalException("This type of BufferManager does not allow temporary files");
 }
 
-const string &BufferManager::GetTemporaryDirectory() const {
-	throw InternalException("This type of BufferManager does not allow a temporary directory");
-}
-
-void BufferManager::SetTemporaryDirectory(const string &new_dir) {
+void BufferManager::SetTemporaryDirectory(const std::string &new_dir) {
 	throw NotImplementedException("This type of BufferManager can not set a temporary directory");
 }
 
@@ -82,8 +70,8 @@ bool BufferManager::HasTemporaryDirectory() const {
 	return false;
 }
 
-unique_ptr<FileBuffer> BufferManager::ConstructManagedBuffer(idx_t size, idx_t block_header_size,
-                                                             unique_ptr<FileBuffer> &&, FileBufferType type) {
+std::unique_ptr<FileBuffer> BufferManager::ConstructManagedBuffer(idx_t size, idx_t block_header_size,
+                                                             std::unique_ptr<FileBuffer> &&, FileBufferType type) {
 	throw NotImplementedException("This type of BufferManager can not construct managed buffers");
 }
 
@@ -104,10 +92,10 @@ BufferHandle BufferManager::Allocate(QueryContext context, MemoryTag tag, BlockM
 	return Allocate(tag, block_manager, can_destroy);
 }
 
-vector<unique_ptr<AsyncTask>> BufferManager::CreatePrefetchTasks(QueryContext context,
-                                                                 vector<shared_ptr<BlockHandle>> &handles) {
+std::vector<std::unique_ptr<AsyncTask>> BufferManager::CreatePrefetchTasks(QueryContext context,
+                                                                 std::vector<std::shared_ptr<BlockHandle>> &handles) {
 	Prefetch(context, handles);
-	return vector<unique_ptr<AsyncTask>>();
+	return std::vector<std::unique_ptr<AsyncTask>>();
 }
 
 void BufferManager::WriteTemporaryBuffer(QueryContext context, MemoryTag tag, block_id_t block_id, FileBuffer &buffer,
@@ -115,8 +103,8 @@ void BufferManager::WriteTemporaryBuffer(QueryContext context, MemoryTag tag, bl
 	throw NotImplementedException("This type of BufferManager does not support 'WriteTemporaryBuffer");
 }
 
-unique_ptr<FileBuffer> BufferManager::ReadTemporaryBuffer(QueryContext context, MemoryTag tag, BlockHandle &block,
-                                                          unique_ptr<FileBuffer> buffer) {
+std::unique_ptr<FileBuffer> BufferManager::ReadTemporaryBuffer(QueryContext context, MemoryTag tag, BlockHandle &block,
+                                                          std::unique_ptr<FileBuffer> buffer) {
 	throw NotImplementedException("This type of BufferManager does not support 'ReadTemporaryBuffer");
 }
 

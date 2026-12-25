@@ -35,7 +35,9 @@
 #include <iresearch/duckdb.hpp>
 #include <iresearch/index/segment_view.hpp>
 #include <iresearch/inet/inet_ipaddress.hpp>
-#include <iresearch/optimizer/optimizer_extension.hpp>
+#include <iresearch/optimizer/optimizer.hpp>
+#include <iresearch/parser/parser.hpp>
+#include <iresearch/pg/types/logical.hpp>
 #include <iresearch/planner/expression/bound_columnref_expression.hpp>
 #include <iresearch/planner/expression/bound_conjunction_expression.hpp>
 #include <iresearch/planner/expression_iterator.hpp>
@@ -43,6 +45,7 @@
 #include <iresearch/planner/logical_operator.hpp>
 #include <iresearch/planner/operator/logical_filter.hpp>
 #include <iresearch/planner/operator/logical_get.hpp>
+#include <iresearch/planner/planner.hpp>
 #include <iresearch/search/filters/all_filter.hpp>
 #include <iresearch/search/filters/boolean_filter.hpp>
 #include <iresearch/search/filters/geo_filter.hpp>
@@ -75,7 +78,6 @@
 #include "connector/scan/scan_function.h"
 #include "connector/search_filter_builder.hpp"
 #include "gtest/gtest.h"
-#include "pg/types/logical.h"
 #include "query/config.h"
 
 namespace {
@@ -92,25 +94,19 @@ using sdb::connector::SearchColumnInfo;
 constexpr connector::ColumnId kTestTokenizerColumnId =
   connector::ColumnId{connector::kMaxRealColumnIdValue + 4};
 
-// ---------------------------------------------------------------------------
-// Plan capture: the production MakeSearchFilter runs from an OptimizerExtension
-// hook (iresearch_plan.cpp), which fires AFTER DuckDB's built-in optimizers but
-// BEFORE ColumnBindingResolver converts BoundColumnRefExpression into
-// BoundReferenceExpression. The test stands in for that hook: it snapshots a
-// deep copy of the plan at exactly the same point, so MakeSearchFilter here
-// sees the same expression shape it would in production.
-// ---------------------------------------------------------------------------
-thread_local duckdb::unique_ptr<duckdb::LogicalOperator> tlCapturedPlan;
-
-void CaptureOptimizer(duckdb::OptimizerExtensionInput& input,
-                      duckdb::unique_ptr<duckdb::LogicalOperator>& plan) {
-  tlCapturedPlan = plan->Copy(input.context);
+std::unique_ptr<duckdb::LogicalOperator> OptimizedPlan(
+  duckdb::ClientContext& context, std::string_view sql) {
+  duckdb::Parser parser{context};
+  parser.ParseQuery(sql);
+  std::unique_ptr<duckdb::LogicalOperator> plan;
+  context.RunFunctionInTransaction([&] {
+    duckdb::Planner planner{context};
+    planner.CreatePlan(std::move(parser.statements[0]));
+    duckdb::Optimizer optimizer{*planner.binder, context};
+    plan = optimizer.Optimize(std::move(planner.plan));
+  });
+  return plan;
 }
-
-class CapturePlanOptimizer : public duckdb::OptimizerExtension {
- public:
-  CapturePlanOptimizer() { optimize_function = CaptureOptimizer; }
-};
 
 // Walks to the first LogicalFilter directly (or through a chain of
 // LogicalFilter/LogicalProjection) above a LogicalGet, mirroring
@@ -701,7 +697,6 @@ class SearchFilterBuilderTest : public ::testing::Test {
     // as extra AND siblings ((a=10 AND b=t) OR (a=20 AND b=d) also becomes
     // a IN {10,20} AND b IN {t,d}) which would change the filter shape.
     opts.insert(duckdb::OptimizerType::FILTER_PULLUP);
-    duckdb::OptimizerExtension::Register(db_config, CapturePlanOptimizer());
     duckdb::Connection conn{*gDb};
     auto result = conn.Query("CREATE DATABASE filters");
     ASSERT_FALSE(result->HasError()) << result->GetError();
@@ -749,22 +744,20 @@ class SearchFilterBuilderTest : public ::testing::Test {
       << "CREATE TABLE failed: " << create_res->GetError()
       << " (SQL: " << create_sql << ")";
 
-    tlCapturedPlan.reset();
     _conn.BeginTransaction();
     absl::Cleanup rollback = [&] { _conn.Rollback(); };
-    // ExtractPlan may throw duckdb::Exception on binding errors. We want
-    // those surfaced into the test result, not swallowed.
+    std::unique_ptr<duckdb::LogicalOperator> plan;
     try {
-      (void)_conn.ExtractPlan(sql);
+      plan = OptimizedPlan(*_conn.context, sql);
     } catch (const std::exception& e) {
       if (must_succeed) {
-        FAIL() << "ExtractPlan threw: " << e.what();
+        FAIL() << "planning threw: " << e.what();
       }
       return;
     }
-    ASSERT_TRUE(tlCapturedPlan) << "optimizer hook did not fire";
+    ASSERT_TRUE(plan);
 
-    auto [filter_op, get_op] = FindFilterAndGet(*tlCapturedPlan);
+    auto [filter_op, get_op] = FindFilterAndGet(*plan);
     if (!filter_op || !get_op) {
       if (must_succeed) {
         FAIL() << "No LogicalFilter above LogicalGet in plan for: " << sql;
@@ -818,7 +811,7 @@ class SearchFilterBuilderTest : public ::testing::Test {
         _mutate_filter(*expr);
       }
       irs::BooleanFilter node;
-      std::span<const duckdb::unique_ptr<duckdb::Expression>> single{&expr, 1};
+      std::span<const std::unique_ptr<duckdb::Expression>> single{&expr, 1};
       try {
         // Pass the test connection's ClientContext through so the
         // filter builder's named-analyzer resolver runs with a real
@@ -1277,7 +1270,7 @@ void AddInetTerm(BoolTarget target, irs::bstring term) {
 }
 
 std::vector<ColumnSpec> InetColumns() {
-  return {{.id = 1, .type = sdb::pg::INET(), .name = "ip"}};
+  return {{.id = 1, .type = irs::pg::INET(), .name = "ip"}};
 }
 
 constexpr auto kIncl = irs::BoundType::Inclusive;
@@ -2321,6 +2314,145 @@ TEST_F(SearchFilterBuilderTest, test_PhraseGapRangeMinExceedsMaxError) {
     "SELECT * FROM foo WHERE category @@ ts_phrase('quick', ARRAY[3,1], 'fox')",
     columns, false, SegmentationAnalyzerProvider,
     "ts_phrase interval gap must satisfy 0 <= min <= max, got [3, 1]");
+}
+
+TEST_F(SearchFilterBuilderTest, test_PhraseOpenGap) {
+  std::vector<ColumnSpec> columns{
+    {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "category"}};
+  irs::BooleanFilter expected;
+  auto& phrase = AddChild<irs::ByPhrase>(expected);
+  *phrase.mutable_field_id() = ExpectedFieldId(1);
+  phrase.mutable_options()->push_back<irs::ByTermOptions>().term =
+    irs::ViewCast<irs::byte_type>(std::string_view{"a"});
+  phrase.mutable_options()
+    ->push_back<irs::ByTermOptions>(1, irs::pos_limits::kOpenGap)
+    .term = irs::ViewCast<irs::byte_type>(std::string_view{"b"});
+  AssertFilter(
+    expected,
+    "SELECT * FROM foo WHERE category @@ ts_phrase('a', [0, NULL], 'b')",
+    columns, true, SegmentationAnalyzerProvider);
+}
+
+TEST_F(SearchFilterBuilderTest, test_PhraseOpenGapMin) {
+  std::vector<ColumnSpec> columns{
+    {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "category"}};
+  irs::BooleanFilter expected;
+  auto& phrase = AddChild<irs::ByPhrase>(expected);
+  *phrase.mutable_field_id() = ExpectedFieldId(1);
+  phrase.mutable_options()->push_back<irs::ByTermOptions>().term =
+    irs::ViewCast<irs::byte_type>(std::string_view{"a"});
+  phrase.mutable_options()
+    ->push_back<irs::ByTermOptions>(3, irs::pos_limits::kOpenGap)
+    .term = irs::ViewCast<irs::byte_type>(std::string_view{"b"});
+  AssertFilter(
+    expected,
+    "SELECT * FROM foo WHERE category @@ ts_phrase('a', [2, NULL], 'b')",
+    columns, true, SegmentationAnalyzerProvider);
+}
+
+TEST_F(SearchFilterBuilderTest, test_PhraseSeqOpenGap) {
+  std::vector<ColumnSpec> columns{
+    {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "category"}};
+  irs::BooleanFilter expected;
+  auto& phrase = AddChild<irs::ByPhrase>(expected);
+  *phrase.mutable_field_id() = ExpectedFieldId(1);
+  phrase.mutable_options()->push_back<irs::ByTermOptions>(0, 0).term =
+    irs::ViewCast<irs::byte_type>(std::string_view{"a"});
+  phrase.mutable_options()
+    ->push_back<irs::ByTermOptions>(1, irs::pos_limits::kOpenGap)
+    .term = irs::ViewCast<irs::byte_type>(std::string_view{"b"});
+  AssertFilter(expected,
+               "SELECT * FROM foo WHERE category @@ ('a'::TSQUERY ## [0, NULL] "
+               "## 'b'::TSQUERY)",
+               columns, true, SegmentationAnalyzerProvider);
+}
+
+TEST_F(SearchFilterBuilderTest, test_PhraseOpenGapNullMinError) {
+  std::vector<ColumnSpec> columns{
+    {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "category"}};
+  AssertFilter(irs::BooleanFilter{},
+               "SELECT * FROM foo WHERE category @@ "
+               "ts_phrase('a', [NULL, 3], 'b')",
+               columns, false, SegmentationAnalyzerProvider,
+               "ts_phrase gap must be a non-null non-negative integer");
+}
+
+TEST_F(SearchFilterBuilderTest, test_PhraseGapTooLargeError) {
+  std::vector<ColumnSpec> columns{
+    {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "category"}};
+  for (const auto* where :
+       {"ts_phrase('a', 4294967296, 'b')", "ts_phrase('a', 2147483647, 'b')",
+        "ts_phrase('a', [0, 2147483647], 'b')",
+        "ts_phrase('a', [4294967296, NULL], 'b')",
+        "ts_phrase('a', [2147483647, NULL], 'b')",
+        "('a'::TSQUERY ## [4294967296, NULL] ## 'b'::TSQUERY)"}) {
+    SCOPED_TRACE(where);
+    AssertFilter(irs::BooleanFilter{},
+                 absl::StrCat("SELECT * FROM foo WHERE category @@ ", where),
+                 columns, false, SegmentationAnalyzerProvider, "gap too large");
+  }
+}
+
+TEST_F(SearchFilterBuilderTest, test_PhraseGapAtTheLimit) {
+  std::vector<ColumnSpec> columns{
+    {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "category"}};
+  irs::BooleanFilter expected;
+  auto& phrase = AddChild<irs::ByPhrase>(expected);
+  *phrase.mutable_field_id() = ExpectedFieldId(1);
+  phrase.mutable_options()->push_back<irs::ByTermOptions>().term =
+    irs::ViewCast<irs::byte_type>(std::string_view{"a"});
+  phrase.mutable_options()
+    ->push_back<irs::ByTermOptions>(2147483647, irs::pos_limits::kOpenGap)
+    .term = irs::ViewCast<irs::byte_type>(std::string_view{"b"});
+  AssertFilter(expected,
+               "SELECT * FROM foo WHERE category @@ "
+               "ts_phrase('a', [2147483646, NULL], 'b')",
+               columns, true, SegmentationAnalyzerProvider);
+}
+
+TEST_F(SearchFilterBuilderTest, test_PhraseTooWideError) {
+  std::vector<ColumnSpec> columns{
+    {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "category"}};
+  for (const auto* where :
+       {"ts_phrase('a', 2147483646, 'b', 0, 'c')",
+        "ts_phrase('a', [0, 1073741823], 'b', [0, 1073741823], 'c')"}) {
+    SCOPED_TRACE(where);
+    AssertFilter(irs::BooleanFilter{},
+                 absl::StrCat("SELECT * FROM foo WHERE category @@ ", where),
+                 columns, false, SegmentationAnalyzerProvider,
+                 "phrase is too wide");
+  }
+}
+
+TEST_F(SearchFilterBuilderTest, test_TsqueryPhraseDistanceTooLargeError) {
+  std::vector<ColumnSpec> columns{
+    {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "category"}};
+  AssertFilter(irs::BooleanFilter{},
+               "SELECT * FROM foo WHERE category @@ "
+               "tsquery_phrase(ts_phrase('a'), ts_phrase('b'), 2147483648)",
+               columns, false, SegmentationAnalyzerProvider,
+               "tsquery_phrase distance too large");
+}
+
+TEST_F(SearchFilterBuilderTest, test_PhraseScalarNullGapMatchesNothing) {
+  std::vector<ColumnSpec> columns{
+    {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "category"}};
+  irs::BooleanFilter expected;
+  AddChild<irs::Empty>(expected);
+  AssertFilter(expected,
+               "SELECT * FROM foo WHERE category @@ "
+               "ts_phrase('a', NULL, 'b')",
+               columns, true, SegmentationAnalyzerProvider);
+}
+
+TEST_F(SearchFilterBuilderTest, test_PhraseOpenGapWithSlopError) {
+  std::vector<ColumnSpec> columns{
+    {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "category"}};
+  AssertFilter(irs::BooleanFilter{},
+               "SELECT * FROM foo WHERE category @@ "
+               "ts_phrase('a', [0, NULL], 'b', slop := 2)",
+               columns, false, SegmentationAnalyzerProvider,
+               "incompatible with interval gaps");
 }
 
 TEST_F(SearchFilterBuilderTest, test_PhraseGap_DateTimestampRejected) {

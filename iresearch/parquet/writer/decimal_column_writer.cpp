@@ -27,10 +27,10 @@ public:
 	hugeint_t max;
 
 public:
-	string GetStats(hugeint_t &input) {
+	std::string GetStats(hugeint_t &input) {
 		data_t buffer[16];
 		Decimal::EncodeBigEndian(input, sizeof(hugeint_t), buffer);
-		return string(const_char_ptr_cast(buffer), 16);
+		return std::string(const_char_ptr_cast(buffer), 16);
 	}
 
 	bool HasStats() override {
@@ -46,27 +46,27 @@ public:
 		}
 	}
 
-	string GetMin() override {
+	std::string GetMin() override {
 		return GetMinValue();
 	}
-	string GetMax() override {
+	std::string GetMax() override {
 		return GetMaxValue();
 	}
-	string GetMinValue() override {
-		return HasStats() ? GetStats(min) : string();
+	std::string GetMinValue() override {
+		return HasStats() ? GetStats(min) : std::string();
 	}
-	string GetMaxValue() override {
-		return HasStats() ? GetStats(max) : string();
+	std::string GetMaxValue() override {
+		return HasStats() ? GetStats(max) : std::string();
 	}
 };
 
 FixedDecimalColumnWriter::FixedDecimalColumnWriter(ParquetWriter &writer, ParquetColumnSchema &&column_schema,
-                                                   vector<Identifier> schema_path_p)
+                                                   std::vector<Identifier> schema_path_p)
     : PrimitiveColumnWriter(writer, std::move(column_schema), std::move(schema_path_p)) {
 }
 
-unique_ptr<ColumnWriterStatistics> FixedDecimalColumnWriter::InitializeStatsState() {
-	return make_uniq<FixedDecimalStatistics>();
+std::unique_ptr<ColumnWriterStatistics> FixedDecimalColumnWriter::InitializeStatsState() {
+	return std::make_unique<FixedDecimalStatistics>();
 }
 
 void FixedDecimalColumnWriter::WriteVector(WriteStream &temp_writer, ColumnWriterStatistics *stats_p,

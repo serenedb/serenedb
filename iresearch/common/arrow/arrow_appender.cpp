@@ -1,8 +1,8 @@
 #include "iresearch/common/arrow/arrow_appender.hpp"
 #include "iresearch/common/arrow/arrow_type_extension.hpp"
 #include "iresearch/common/arrow/arrow_buffer.hpp"
-#include "iresearch/common/vector.hpp"
-#include "iresearch/common/array.hpp"
+#include <vector>
+#include <array>
 #include "iresearch/common/types/interval.hpp"
 #include "iresearch/common/types/uuid.hpp"
 #include "iresearch/function/table/arrow.hpp"
@@ -17,15 +17,15 @@ namespace duckdb {
 // ArrowAppender
 //===--------------------------------------------------------------------===//
 
-ArrowAppender::ArrowAppender(vector<LogicalType> types_p, const idx_t initial_capacity, ClientProperties options,
-                             unordered_map<idx_t, const shared_ptr<ArrowTypeExtensionData>> extension_type_cast)
+ArrowAppender::ArrowAppender(std::vector<LogicalType> types_p, const idx_t initial_capacity, ClientProperties options,
+                             irs::containers::NodeHashMap<idx_t, const std::shared_ptr<ArrowTypeExtensionData>> extension_type_cast)
     : types(std::move(types_p)), options(options) {
 	for (idx_t i = 0; i < types.size(); i++) {
 		// Pass any explicit per-column extension override through to InitializeChild; when none
 		// is supplied it auto-resolves the extension (and applies the bitshift_boolean gate) so
 		// children of nested types pick up the same extension SetArrowFormat uses for the schema.
 		auto extension_it = extension_type_cast.find(i);
-		shared_ptr<ArrowTypeExtensionData> extension =
+		std::shared_ptr<ArrowTypeExtensionData> extension =
 		    extension_it != extension_type_cast.end() ? extension_it->second : nullptr;
 		root_data.push_back(InitializeChild(types[i], initial_capacity, options, extension));
 	}
@@ -48,8 +48,8 @@ idx_t ArrowAppender::RowCount() const {
 	return row_count;
 }
 
-vector<idx_t> ArrowAppender::AuxSizes() const {
-	vector<idx_t> sizes;
+std::vector<idx_t> ArrowAppender::AuxSizes() const {
+	std::vector<idx_t> sizes;
 	sizes.reserve(root_data.size());
 	for (auto &data : root_data) {
 		sizes.push_back(data->GetAuxBuffer().size());
@@ -57,7 +57,7 @@ vector<idx_t> ArrowAppender::AuxSizes() const {
 	return sizes;
 }
 
-void ArrowAppender::ReserveAux(const vector<idx_t> &sizes) {
+void ArrowAppender::ReserveAux(const std::vector<idx_t> &sizes) {
 	for (idx_t i = 0; i < sizes.size() && i < root_data.size(); i++) {
 		root_data[i]->GetAuxBuffer().reserve(sizes[i]);
 	}
@@ -87,8 +87,8 @@ void ArrowAppender::ReleaseArray(ArrowArray *array) {
 //===--------------------------------------------------------------------===//
 // Finalize Arrow Child
 //===--------------------------------------------------------------------===//
-ArrowArray *ArrowAppender::FinalizeChild(const LogicalType &type, unique_ptr<ArrowAppendData> append_data_p) {
-	auto result = make_uniq<ArrowArray>();
+ArrowArray *ArrowAppender::FinalizeChild(const LogicalType &type, std::unique_ptr<ArrowAppendData> append_data_p) {
+	auto result = std::make_unique<ArrowArray>();
 
 	auto &append_data = *append_data_p;
 	result->private_data = append_data_p.release();
@@ -122,7 +122,7 @@ ArrowArray *ArrowAppender::FinalizeChild(const LogicalType &type, unique_ptr<Arr
 //! Returns the underlying arrow array
 ArrowArray ArrowAppender::Finalize() {
 	D_ASSERT(root_data.size() == types.size());
-	auto root_holder = make_uniq<ArrowAppendData>(options);
+	auto root_holder = std::make_unique<ArrowAppendData>(options);
 
 	ArrowArray result;
 	AddChildren(*root_holder, types.size());
@@ -266,8 +266,7 @@ static void InitializeFunctionPointers(ArrowAppendData &append_data, const Logic
 	case LogicalTypeId::BLOB:
 	case LogicalTypeId::BIT:
 	case LogicalTypeId::BIGNUM:
-		if ((append_data.options.produce_arrow_string_view || type.id() != LogicalTypeId::VARCHAR) &&
-		    append_data.options.arrow_output_version >= ArrowFormatVersion::V1_4) {
+		if (type.id() != LogicalTypeId::VARCHAR && append_data.options.arrow_output_version >= ArrowFormatVersion::V1_4) {
 			InitializeAppenderForType<ArrowVarcharToStringViewData>(append_data);
 		} else {
 			if (append_data.options.arrow_offset_size == ArrowOffsetSize::LARGE) {
@@ -331,24 +330,21 @@ static void InitializeFunctionPointers(ArrowAppendData &append_data, const Logic
 	}
 }
 
-unique_ptr<ArrowAppendData> ArrowAppender::InitializeChild(const LogicalType &type, const idx_t capacity,
+std::unique_ptr<ArrowAppendData> ArrowAppender::InitializeChild(const LogicalType &type, const idx_t capacity,
                                                            ClientProperties &options,
-                                                           const shared_ptr<ArrowTypeExtensionData> &extension_type) {
-	auto result = make_uniq<ArrowAppendData>(options);
+                                                           const std::shared_ptr<ArrowTypeExtensionData> &extension_type) {
+	auto result = std::make_unique<ArrowAppendData>(options);
 
 	// Resolve the effective extension. An explicit override (from the top-level appender) wins.
 	// Otherwise auto-resolve from DBConfig so nested children use the same extension SetArrowFormat
 	// declares in the schema. BOOLEAN stays plain bit-packed when arrow_lossless_conversion is off
 	// (the bitshift_boolean gate), applied here so it holds at every nesting level.
-	shared_ptr<ArrowTypeExtensionData> effective_extension = extension_type;
+	std::shared_ptr<ArrowTypeExtensionData> effective_extension = extension_type;
 	const bool bitshift_boolean = type.id() == LogicalTypeId::BOOLEAN && !options.arrow_lossless_conversion;
 	if (bitshift_boolean) {
 		effective_extension = nullptr;
-	} else if (!effective_extension && options.client_context) {
-		const auto &db_config = DBConfig::GetConfig(*options.client_context);
-		if (db_config.HasArrowExtension(type)) {
-			effective_extension = db_config.GetArrowExtension(type).GetTypeExtension();
-		}
+	} else if (!effective_extension && options.client_context && HasArrowExtension(type)) {
+		effective_extension = GetArrowExtension(type).GetTypeExtension();
 	}
 
 	LogicalType array_type = type;

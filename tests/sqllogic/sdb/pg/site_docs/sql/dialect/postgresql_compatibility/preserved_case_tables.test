@@ -1,10 +1,10 @@
 # DOCS_TEST: example_007
 
 statement ok
-SET preserve_identifier_case = true;
+SET preserve_identifier_case = 'preserve_case';
 
 # DOCS_TEST_RAW
-#| SET preserve_identifier_case = true;
+#| SET preserve_identifier_case = 'preserve_case';
 #|
 #| CREATE TABLE MyOtheRTaBLe (x INTEGER);
 #|

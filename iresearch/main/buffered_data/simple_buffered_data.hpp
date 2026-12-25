@@ -9,10 +9,10 @@
 #pragma once
 
 #include "iresearch/main/buffered_data/buffered_data.hpp"
-#include "iresearch/common/thread_annotation.hpp"
+#include <absl/base/thread_annotations.h>
 #include "iresearch/parallel/interrupt.hpp"
-#include "iresearch/common/queue.hpp"
-#include "iresearch/common/vector.hpp"
+#include <queue>
+#include <vector>
 #include "iresearch/common/vector_size.hpp"
 #include "iresearch/common/types/data_chunk.hpp"
 
@@ -26,12 +26,12 @@ public:
 
 public:
 	SimpleBufferedData(ClientContext &context, ResultLifetime lifetime, ResultFormatContext format_context,
-	                   shared_ptr<ResultFormat> format);
+	                   std::shared_ptr<ResultFormat> format);
 	~SimpleBufferedData() override;
 
 public:
 	//! Buffer the finished unit, or block the sink when the unit does not fit.
-	bool AppendOrBlock(unique_ptr<ResultUnit> unit, const InterruptState &blocked_sink);
+	bool AppendOrBlock(std::unique_ptr<ResultUnit> unit, const InterruptState &blocked_sink);
 	//! Whether the buffer is saturated, t.e. can't accept a new unit right now.
 	bool BufferSaturated();
 	//! The highest number of bytes the buffer ever queued.
@@ -41,7 +41,7 @@ public:
 	bool HasObservableUnit() override;
 	void UnblockSinks() override;
 	void AssertNoBlockedSinks() override;
-	unique_ptr<ResultUnit> Scan() override;
+	std::unique_ptr<ResultUnit> Scan() override;
 	inline idx_t BufferSize() const {
 		return buffer_size;
 	}
@@ -55,25 +55,25 @@ protected:
 
 private:
 	//! Pop restartable sinks into to_unblock.
-	void CollectRestartableSinks(annotated_lock_guard<annotated_mutex> &lock, vector<BlockedSink> &to_unblock)
-	    DUCKDB_REQUIRES(glock);
+	void CollectRestartableSinks(absl::MutexLock &lock, std::vector<BlockedSink> &to_unblock)
+	    ABSL_EXCLUSIVE_LOCKS_REQUIRED(glock);
 	//! Invoke the collected restarts.
-	void InvokeUnblocks(const vector<BlockedSink> &to_unblock) DUCKDB_EXCLUDES(glock);
+	void InvokeUnblocks(const std::vector<BlockedSink> &to_unblock) ABSL_LOCKS_EXCLUDED(glock);
 
 private:
 	//! Our handles to reschedule the blocked sink tasks
-	queue<BlockedSink> blocked_sinks DUCKDB_GUARDED_BY(glock);
+	std::queue<BlockedSink> blocked_sinks ABSL_GUARDED_BY(glock);
 	//! The unread units, in arrival order. The buffer owns each unit until its pop
-	queue<unique_ptr<ResultUnit>> unread_units DUCKDB_GUARDED_BY(glock);
+	std::queue<std::unique_ptr<ResultUnit>> unread_units ABSL_GUARDED_BY(glock);
 	//! The bytes currently buffered
-	atomic<idx_t> buffered_count;
+	std::atomic<idx_t> buffered_count;
 	//! Counted by the streaming peak, never against the cap
-	idx_t parked_bytes DUCKDB_GUARDED_BY(glock) = 0;
-	idx_t peak_streaming_bytes DUCKDB_GUARDED_BY(glock) = 0;
+	idx_t parked_bytes ABSL_GUARDED_BY(glock) = 0;
+	idx_t peak_streaming_bytes ABSL_GUARDED_BY(glock) = 0;
 	//! The byte cap of the buffer
 	const idx_t buffer_size;
 	//! The highest number of bytes ever buffered
-	idx_t peak_buffered_bytes DUCKDB_GUARDED_BY(glock) = 0;
+	idx_t peak_buffered_bytes ABSL_GUARDED_BY(glock) = 0;
 };
 
 } // namespace duckdb

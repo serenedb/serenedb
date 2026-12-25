@@ -13,7 +13,8 @@
 #include "iresearch/common/enums/catalog_type.hpp"
 #include "iresearch/common/enums/on_entry_not_found.hpp"
 #include "iresearch/common/exception.hpp"
-#include "iresearch/common/string.hpp"
+#include <string>
+#include <string_view>
 #include "iresearch/parser/query_error_context.hpp"
 #include "iresearch/catalog/catalog_entry/schema_catalog_entry.hpp"
 #include "iresearch/catalog/catalog_search_path.hpp"
@@ -45,7 +46,7 @@ struct NameBinding {
 	Identifier name;
 	QueryLocation location;
 	Identifier catalog;
-	vector<Identifier> schema_path;
+	std::vector<Identifier> schema_path;
 };
 
 // Wraps the Catalog::GetEntry method
@@ -84,25 +85,26 @@ public:
 	optional_ptr<SchemaCatalogEntry> GetSchema(AclMode use, const EntryLookupInfo &schema_lookup,
 	                                           OnEntryNotFound on_entry_not_found = OnEntryNotFound::THROW_EXCEPTION);
 	optional_ptr<SchemaCatalogEntry> GetSchema(AclMode use, const Identifier &catalog,
-	                                           const vector<Identifier> &schema_path,
+	                                           const std::vector<Identifier> &schema_path,
 	                                           OnEntryNotFound on_entry_not_found);
-	CatalogEntryLookup FindSchema(AclMode use, const Identifier &catalog, const vector<Identifier> &schema_path,
+	CatalogEntryLookup FindSchema(AclMode use, const Identifier &catalog, const std::vector<Identifier> &schema_path,
 	                              OnEntryNotFound on_entry_not_found);
+	SchemaCatalogEntry &ResolveSchema(AclMode use, const Identifier &catalog, std::string_view name);
 
 	const CatalogSearchPath &GetSearchPath() const;
-	const shared_ptr<CatalogSearchPath> &FunctionSearchPath() const {
+	const std::shared_ptr<CatalogSearchPath> &FunctionSearchPath() const {
 		return function_search_path;
 	}
-	void SetSearchPath(vector<CatalogSearchEntry> entries);
+	void SetSearchPath(std::vector<CatalogSearchEntry> entries);
 	//! A table's expressions store names, so they are bound with a path that doesn't depend on the session:
 	//! a temporary object, a search_path or an object created later can't change what a stored name means.
 	//! TODO(mkornaukhov): store OIDs in table expressions instead of names.
 	void SetTableSearchPath(const SchemaCatalogEntry &schema);
-	void SetSearchPath(vector<CatalogSearchEntry> entries, const Identifier &database);
-	void ReplaceSearchPath(vector<CatalogSearchEntry> entries, Identifier database = Identifier());
+	void SetSearchPath(std::vector<CatalogSearchEntry> entries, const Identifier &database);
+	void ReplaceSearchPath(std::vector<CatalogSearchEntry> entries, Identifier database = Identifier());
 	void SwapSearchPath(CatalogEntryRetriever &other);
 	Identifier DefaultCatalog() const;
-	void RecordBindings(const Identifier &database, vector<NameBinding> &bindings);
+	void RecordBindings(const Identifier &database, std::vector<NameBinding> &bindings);
 
 	void SetCallback(catalog_entry_callback_t callback);
 	catalog_entry_callback_t GetCallback();
@@ -129,12 +131,12 @@ private:
 	//! (optional) callback, called on every successful entry retrieval
 	catalog_entry_callback_t callback = nullptr;
 	ClientContext &context;
-	shared_ptr<CatalogSearchPath> search_path;
-	shared_ptr<CatalogSearchPath> function_search_path;
+	std::shared_ptr<CatalogSearchPath> search_path;
+	std::shared_ptr<CatalogSearchPath> function_search_path;
 	optional_ptr<BoundAtClause> at_clause;
 	optional_ptr<const ActingRoles> acting;
 	optional_ptr<const RoleAccess> role;
-	optional_ptr<vector<NameBinding>> recorded_bindings;
+	optional_ptr<std::vector<NameBinding>> recorded_bindings;
 	Identifier default_catalog;
 };
 

@@ -40,23 +40,22 @@ class BlockManager : public duckdb::BlockManager {
                duckdb::idx_t block_header_size) noexcept
     : duckdb::BlockManager{duckdb::BufferManager::GetBufferManager(db),
                            block_alloc_size, block_header_size},
-      _db{&db},
-      _allocator{&duckdb::BlockAllocator::Get(db)} {}
+      _db{&db} {}
 
   duckdb::DatabaseInstance& Database() noexcept { return *_db; }
 
-  duckdb::unique_ptr<duckdb::Block> CreateBlock(
+  std::unique_ptr<duckdb::Block> CreateBlock(
     duckdb::block_id_t block_id, duckdb::FileBuffer* source_buffer) override {
     if (source_buffer) {
-      return duckdb::make_uniq<duckdb::Block>(*source_buffer, block_id,
-                                              GetBlockHeaderSize());
+      return std::make_unique<duckdb::Block>(*source_buffer, block_id,
+                                             GetBlockHeaderSize());
     }
-    return duckdb::make_uniq<duckdb::Block>(*_allocator, block_id, *this);
+    return std::make_unique<duckdb::Block>(duckdb::BlockAllocator::Get(),
+                                           block_id, *this);
   }
 
  protected:
   duckdb::DatabaseInstance* _db;
-  duckdb::BlockAllocator* _allocator;
 };
 
 }  // namespace irs

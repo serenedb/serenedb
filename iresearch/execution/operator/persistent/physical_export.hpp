@@ -12,24 +12,27 @@
 
 #include "iresearch/execution/physical_operator.hpp"
 #include "iresearch/function/copy_function.hpp"
+#include "iresearch/parser/parsed_data/alter_domain_info.hpp"
 #include "iresearch/parser/parsed_data/copy_info.hpp"
+#include "iresearch/parser/parsed_data/create_type_info.hpp"
 #include "iresearch/parser/parsed_data/exported_table_data.hpp"
 #include "iresearch/catalog/catalog_entry_map.hpp"
 #include "iresearch/catalog/catalog_entry/schema_catalog_entry.hpp"
 #include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
+#include "iresearch/catalog/catalog_entry/type_catalog_entry.hpp"
 
 namespace duckdb {
 
 struct ExportEntries {
-	vector<reference<CatalogEntry>> schemas;
-	vector<reference<CatalogEntry>> custom_types;
-	vector<reference<CatalogEntry>> sequences;
-	vector<reference<CatalogEntry>> tables;
-	vector<reference<CatalogEntry>> views;
-	vector<reference<CatalogEntry>> indexes;
-	vector<reference<CatalogEntry>> macros;
-	vector<reference<CatalogEntry>> tokenizers;
-	vector<reference<CatalogEntry>> jobs;
+	std::vector<std::reference_wrapper<CatalogEntry>> schemas;
+	std::vector<std::reference_wrapper<CatalogEntry>> custom_types;
+	std::vector<std::reference_wrapper<CatalogEntry>> sequences;
+	std::vector<std::reference_wrapper<CatalogEntry>> tables;
+	std::vector<std::reference_wrapper<CatalogEntry>> views;
+	std::vector<std::reference_wrapper<CatalogEntry>> indexes;
+	std::vector<std::reference_wrapper<CatalogEntry>> macros;
+	std::vector<std::reference_wrapper<CatalogEntry>> tokenizers;
+	std::vector<std::reference_wrapper<CatalogEntry>> jobs;
 };
 
 void ReorderTableEntries(catalog_entry_vector_t &tables);
@@ -40,19 +43,19 @@ public:
 	static constexpr const PhysicalOperatorType TYPE = PhysicalOperatorType::EXPORT;
 
 public:
-	PhysicalExport(PhysicalPlan &physical_plan, vector<LogicalType> types, CopyFunction function,
-	               unique_ptr<CopyInfo> info, idx_t estimated_cardinality, unique_ptr<BoundExportData> exported_tables);
+	PhysicalExport(PhysicalPlan &physical_plan, std::vector<LogicalType> types, CopyFunction function,
+	               std::unique_ptr<CopyInfo> info, idx_t estimated_cardinality, std::unique_ptr<BoundExportData> exported_tables);
 
 	//! The copy function to use to read the file
 	CopyFunction function;
 	//! The binding info containing the set of options for reading the file
-	unique_ptr<CopyInfo> info;
+	std::unique_ptr<CopyInfo> info;
 	//! The table info for each table that will be exported
-	unique_ptr<BoundExportData> exported_tables;
+	std::unique_ptr<BoundExportData> exported_tables;
 
 public:
 	// Source interface
-	unique_ptr<GlobalSourceState> GetGlobalSourceState(ClientContext &context) const override;
+	std::unique_ptr<GlobalSourceState> GetGlobalSourceState(ClientContext &context) const override;
 	SourceResultType GetDataInternal(ExecutionContext &context, DataChunk &chunk,
 	                                 OperatorSourceInput &input) const override;
 
@@ -60,14 +63,17 @@ public:
 		return true;
 	}
 
-	static void ExtractEntries(ClientContext &context, vector<reference<SchemaCatalogEntry>> &schemas,
+	static void ExtractEntries(ClientContext &context, std::vector<std::reference_wrapper<SchemaCatalogEntry>> &schemas,
 	                           ExportEntries &result);
 	static catalog_entry_vector_t GetNaiveExportOrder(ClientContext &context, Catalog &catalog);
 	static void OrderEntries(Catalog &catalog, CatalogTransaction transaction, catalog_entry_vector_t &entries);
-	static bool QualifyUserTypes(LogicalType &type, const unordered_map<idx_t, QualifiedName> &user_types,
+	static bool QualifyUserTypes(LogicalType &type, const irs::containers::NodeHashMap<idx_t, QualifiedName> &user_types,
 	                             bool nested_only = false);
 	static optional_ptr<const ColumnDefinition> OwningColumn(CatalogTransaction transaction,
 	                                                         const TableCatalogEntry &table, const CatalogEntry &owned);
+	static void RemoveNotValidatedConstraints(CreateTypeInfo &info);
+	static std::vector<std::unique_ptr<AlterDomainInfo>> CollectNotValidatedConstraints(const TypeCatalogEntry &type,
+	                                                                               const Identifier &target_catalog);
 
 public:
 	// Sink interface
@@ -82,7 +88,7 @@ public:
 
 public:
 	void BuildPipelines(Pipeline &current, MetaPipeline &meta_pipeline) override;
-	vector<const_reference<PhysicalOperator>> GetSources() const override;
+	std::vector<std::reference_wrapper<const PhysicalOperator>> GetSources() const override;
 };
 
 } // namespace duckdb

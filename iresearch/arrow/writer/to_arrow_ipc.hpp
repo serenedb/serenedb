@@ -8,7 +8,7 @@
 #pragma once
 #include "iresearch/function/table_function.hpp"
 #include "iresearch/arrow/writer/column_data_collection_serializer.hpp"
-#include "iresearch/main/extension/extension_loader.hpp"
+#include "iresearch/function/built_in_functions.hpp"
 
 namespace duckdb {
 namespace ext_arrow {
@@ -28,14 +28,14 @@ public:
 	static constexpr idx_t DEFAULT_CHUNK_SIZE = 120;
 
 	static TableFunction GetFunction();
-	static void RegisterToIPCFunction(ExtensionLoader &loader);
+	static void RegisterToIPCFunction(BuiltinFunctions &loader);
 
 private:
-	static unique_ptr<LocalTableFunctionState> InitLocal(ExecutionContext &context, TableFunctionInitInput &input,
+	static std::unique_ptr<LocalTableFunctionState> InitLocal(ExecutionContext &context, TableFunctionInitInput &input,
 	                                                     GlobalTableFunctionState *global_state);
-	static unique_ptr<GlobalTableFunctionState> InitGlobal(ClientContext &context, TableFunctionInitInput &input);
-	static unique_ptr<FunctionData> Bind(ClientContext &context, TableFunctionBindInput &input,
-	                                     vector<LogicalType> &return_types, vector<Identifier> &names);
+	static std::unique_ptr<GlobalTableFunctionState> InitGlobal(ClientContext &context, TableFunctionInitInput &input);
+	static std::unique_ptr<FunctionData> Bind(ClientContext &context, TableFunctionBindInput &input,
+	                                     std::vector<LogicalType> &return_types, std::vector<Identifier> &names);
 	static OperatorResultType Function(ExecutionContext &context, TableFunctionInput &data_p, DataChunk &input,
 	                                   DataChunk &output);
 	static OperatorFinalizeResultType FunctionFinal(ExecutionContext &context, TableFunctionInput &data_p,

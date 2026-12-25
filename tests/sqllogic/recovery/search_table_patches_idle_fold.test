@@ -5,7 +5,7 @@ RESET sdb_faults;
 
 
 statement ok
-CREATE TABLE pif (id BIGINT PRIMARY KEY, v INT);
+CREATE TABLE pif (id BIGINT PRIMARY KEY, v INT) WITH (compaction_interval = 100);
 
 
 statement ok

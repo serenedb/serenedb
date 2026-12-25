@@ -331,7 +331,7 @@ def test_mode_too_short_prefix(shell):
 
 def test_pset_unknown_format_lists_duckdb_modes(shell):
     result = run_script(shell, "\\pset format nosuch")
-    result.check_stderr("or a duckdb mode (ascii, box, column, csv, duckbox, html, insert, json, jsonlines, latex, "
+    result.check_stderr("or a shell mode (ascii, box, column, csv, duckbox, html, insert, json, jsonlines, latex, "
                         "line, list, markdown, quote, table, tabs, tcl, trash)")
 
 

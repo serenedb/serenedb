@@ -2,8 +2,8 @@
 
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/helper.hpp"
-#include "iresearch/common/unique_ptr.hpp"
-#include "iresearch/common/vector.hpp"
+#include <memory>
+#include <vector>
 #include "iresearch/formats/block_codecs.hpp"
 
 namespace duckdb {
@@ -68,11 +68,11 @@ private:
 
 //! The decompressed block together with the tables that point into it
 struct TZBlock {
-	unique_ptr<uint8_t[]> bytes;
-	vector<TZZone> zones;
-	vector<TZZoneData> zone_data;
-	vector<TZRule> rules;
-	vector<TZWindowsZone> windows_zones;
+	std::unique_ptr<uint8_t[]> bytes;
+	std::vector<TZZone> zones;
+	std::vector<TZZoneData> zone_data;
+	std::vector<TZRule> rules;
+	std::vector<TZWindowsZone> windows_zones;
 	TZData data;
 };
 
@@ -96,10 +96,10 @@ static void ReadZone(const uint8_t *base, TZZoneData &zone) {
 	zone.type_map = position;
 }
 
-static unique_ptr<TZBlock> Decompress() {
-	auto block = make_uniq<TZBlock>();
-	block->bytes = unique_ptr<uint8_t[]>(new uint8_t[TZ_UNCOMPRESSED_SIZE]);
-	string error;
+static std::unique_ptr<TZBlock> Decompress() {
+	auto block = std::make_unique<TZBlock>();
+	block->bytes = std::unique_ptr<uint8_t[]>(new uint8_t[TZ_UNCOMPRESSED_SIZE]);
+	std::string error;
 	if (!BlockDecompressor().TryDecompress(BlockCodec::ZSTD, TZ_COMPRESSED, TZ_COMPRESSED_SIZE, block->bytes.get(),
 	                                       TZ_UNCOMPRESSED_SIZE, error)) {
 		throw InternalException("Failed to decompress the time zone data");
@@ -177,7 +177,7 @@ static unique_ptr<TZBlock> Decompress() {
 
 const TZData &GetTZData() {
 	// the initialization of a local static is thread safe, and the block is kept afterwards
-	static const unique_ptr<TZBlock> block = Decompress();
+	static const std::unique_ptr<TZBlock> block = Decompress();
 	return block->data;
 }
 

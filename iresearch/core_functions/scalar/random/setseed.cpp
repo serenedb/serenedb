@@ -18,8 +18,8 @@ struct SetseedBindData : public FunctionData {
 	explicit SetseedBindData(ClientContext &context) : context(context) {
 	}
 
-	unique_ptr<FunctionData> Copy() const override {
-		return make_uniq<SetseedBindData>(context);
+	std::unique_ptr<FunctionData> Copy() const override {
+		return std::make_unique<SetseedBindData>(context);
 	}
 
 	bool Equals(const FunctionData &other_p) const override {
@@ -48,9 +48,9 @@ void SetSeedFunction(DataChunk &args, ExpressionState &state, Vector &result) {
 	ConstantVector::SetNull(result, count_t(args.size()));
 }
 
-unique_ptr<FunctionData> SetSeedBind(BindScalarFunctionInput &input) {
+std::unique_ptr<FunctionData> SetSeedBind(BindScalarFunctionInput &input) {
 	auto &context = input.GetClientContext();
-	return make_uniq<SetseedBindData>(context);
+	return std::make_unique<SetseedBindData>(context);
 }
 
 } // namespace

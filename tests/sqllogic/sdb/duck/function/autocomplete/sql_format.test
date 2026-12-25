@@ -3,6 +3,119 @@ control comparemode duckdb
 
 # description: Test duckdb_format_sql pretty-printer
 
+# Parameter names retain their spelling, including keyword names and numeric positions.
+query
+SELECT sdb_format_sql('select $customer, $MiXeD, $select, $year, $1') = $$SELECT $customer, $MiXeD, $select, $year, $1$$
+----
+t
+
+query
+SELECT sdb_format_sql('SELECT $customer, $MiXeD, $SELECT, $YEAR, $1', MAP {'keyword_case': 'lower'}) = $$select $customer, $MiXeD, $SELECT, $YEAR, $1$$
+----
+t
+
+# A parameter at the beginning of a multiline clause must remain a single token.
+query
+SELECT sdb_format_sql('select $select from t where id=$1', MAP {'inline_threshold': '0'}) = $$SELECT
+    $select
+FROM
+    t
+WHERE
+    id = $1$$
+----
+t
+
+# Dollar signs inside string literals are not parameters.
+query
+SELECT sdb_format_sql('select ''$customer, $select'', $1') = $$SELECT '$customer, $select', $1$$
+----
+t
+
+# A dollar sign without a name is not a parameter.
+query
+SELECT sdb_format_sql('select $ + 1, $') = 'SELECT $ + 1, $' AND sdb_format_sql('select $ ') = 'SELECT $';
+----
+t
+
+# A keyword is found at the very start and at the very end of the text.
+query
+SELECT sdb_format_sql('case when quantity > 100 then ''more than anyone needs'' when quantity > 10 then ''enough for everyone'' else ''too few'' end') = $$CASE
+    WHEN quantity > 100 THEN 'more than anyone needs'
+    WHEN quantity > 10 THEN 'enough for everyone'
+    ELSE 'too few'
+END$$;
+----
+t
+
+# Preserve mode leaves both the SQL keyword and parameter spelling unchanged.
+query
+SELECT sdb_format_sql('Select $customer, $MiXeD, $SELECT, $YEAR, $1', MAP {'keyword_case': 'preserve'}) = $$Select $customer, $MiXeD, $SELECT, $YEAR, $1$$
+----
+t
+
+# Register the parameter in the outer query before binding the formatted SQL.
+control substitution on
+
+foreach keyword_case upper lower preserve
+
+foreach parameter customer MiXeD select year 1
+
+statement ok
+PREPARE formatted_parameter AS
+SELECT $"${parameter}"::INTEGER AS supplied, *
+FROM query(sdb_format_sql('SELECT $' || '${parameter}' || '::INTEGER AS value', MAP {'keyword_case': '${keyword_case}'}));
+
+query
+EXECUTE formatted_parameter("${parameter}" := 42);
+----
+42	42
+
+statement ok
+DEALLOCATE formatted_parameter;
+
+endloop
+
+endloop
+
+# Later CASE expansion must not interpret parameter names as SQL keywords.
+# Cover the default line threshold and a smaller threshold.
+foreach threshold 100 20
+
+foreach parameter when else end case
+
+query
+SELECT contains(formatted, '$' || '${parameter}'), starts_with(formatted, 'SELECT CASE' || chr(10))
+FROM (SELECT sdb_format_sql(
+    'SELECT CASE WHEN $' || '${parameter}' || ' THEN repeat(''x'', 120) ELSE repeat(''y'', 120) END AS very_long_result_column_alias_0123456789',
+    MAP {'inline_threshold': '${threshold}'}) AS formatted);
+----
+t	t
+
+statement ok
+PREPARE formatted_case AS
+SELECT $"${parameter}" AS supplied, * FROM query(sdb_format_sql(
+    'SELECT CASE WHEN $' || '${parameter}' || ' THEN repeat(''x'', 120) ELSE repeat(''y'', 120) END AS very_long_result_column_alias_0123456789',
+    MAP {'inline_threshold': '${threshold}'}));
+
+query
+EXECUTE formatted_case("${parameter}" := true);
+----
+t	xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+
+query
+EXECUTE formatted_case("${parameter}" := false);
+----
+f	yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy
+
+statement ok
+DEALLOCATE formatted_case;
+
+endloop
+
+endloop
+
+control substitution off
+
 # ── Basic SELECT with WHERE / GROUP BY / ORDER BY / LIMIT ─────────────────────
 # Default config inlines short clauses (inline_threshold=60).
 query
@@ -198,6 +311,23 @@ SELECT sdb_format_sql('select 1', MAP {'keyword_case': 'mixed'})
 # DUCKDB_ERROR: duckdb_format_sql: unknown config key 'bad_key'
 statement error
 SELECT sdb_format_sql('select 1', MAP {'bad_key': 'x'})
+
+statement error
+SELECT sdb_format_sql('select 1', MAP {'indent_size': '-1'})
+----
+db error: ERROR: sdb_format_sql: indent_size must be a non-negative integer; got '-1'
+
+
+statement error
+SELECT sdb_format_sql('select 1', MAP {'inline_threshold': 'wide'})
+----
+db error: ERROR: sdb_format_sql: inline_threshold must be a non-negative integer; got 'wide'
+
+
+query
+SELECT sdb_format_sql('select a from t where x = 1', MAP {'inline_threshold': ' +0'}) = sdb_format_sql('select a from t where x = 1', MAP {'inline_threshold': '0'})
+----
+t
 
 # ══ CREATE TABLE / DDL ════════════════════════════════════════════════════════
 

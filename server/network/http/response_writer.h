@@ -46,8 +46,6 @@ class ResponseSink {
   virtual bool Broken() const noexcept = 0;
 };
 
-std::string_view ReasonPhrase(HttpStatus status) noexcept;
-
 // The ONLY way a handler produces output: head + body written straight into
 // the session's send buffer (zero copy -- the one memcpy is into the wire
 // buffer itself). Bodies are either known-length (ContentLength head) or
@@ -132,6 +130,9 @@ class HttpResponseWriter {
   static void PatchNumber(std::span<uint8_t> field, uint64_t value);
 
   bool ShouldEncode(HttpStatus status, uint64_t body_size) const noexcept;
+  void FixedPlain(HttpStatus status, std::string_view content_type,
+                  std::span<const std::string_view> body,
+                  std::string_view extra_headers);
   bool FixedEncoded(HttpStatus status, std::string_view content_type,
                     std::string_view body, std::string_view extra_headers);
   void WriteChunk(std::string_view data);

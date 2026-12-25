@@ -11,7 +11,22 @@
 #include "iresearch/catalog/role_graph.hpp"
 #include "iresearch/main/setting_info.hpp"
 #include "iresearch/common/enum_util.hpp"
-#include "iresearch/common/optional.hpp"
+#include "iresearch/common/enums/access_mode.hpp"
+#include "iresearch/common/enums/arrow_format_version.hpp"
+#include "iresearch/common/enums/cache_validation_mode.hpp"
+#include "iresearch/common/enums/checkpoint_abort.hpp"
+#include "iresearch/common/enums/compression_type.hpp"
+#include "iresearch/common/enums/dialect_compatibility_mode.hpp"
+#include "iresearch/common/enums/file_sync_mode.hpp"
+#include "iresearch/common/enums/filter_reorder.hpp"
+#include "iresearch/common/enums/identifier_case_mode.hpp"
+#include "iresearch/common/enums/integer_overflow_mode.hpp"
+#include "iresearch/common/enums/order_type.hpp"
+#include "iresearch/common/enums/output_type.hpp"
+#include "iresearch/common/enums/storage_block_prefetch.hpp"
+#include "iresearch/common/enums/thread_pin_mode.hpp"
+#include <optional>
+#include "iresearch/parser/parsed_data/transaction_info.hpp"
 
 namespace duckdb {
 
@@ -21,14 +36,14 @@ struct Settings {
 	Get(const SOURCE &source) {
 		Value result;
 		if (TryGetSettingInternal(source, OP::SettingIndex, result) && !result.IsNull()) {
-			return EnumUtil::FromString<typename OP::RETURN_TYPE>(StringValue::Get(result));
+			return EnumFromString<typename OP::RETURN_TYPE>(StringValue::Get(result));
 		}
-		static const auto default_value = EnumUtil::FromString<typename OP::RETURN_TYPE>(OP::DefaultValue);
+		static const auto default_value = EnumFromString<typename OP::RETURN_TYPE>(OP::DefaultValue);
 		return default_value;
 	}
 
 	template <class OP, class SOURCE>
-	static typename std::enable_if<std::is_same<typename OP::RETURN_TYPE, string>::value, string>::type
+	static typename std::enable_if<std::is_same<typename OP::RETURN_TYPE, std::string>::value, std::string>::type
 	Get(const SOURCE &source) {
 		Value result;
 		if (TryGetSettingInternal(source, OP::SettingIndex, result) && !result.IsNull()) {
@@ -83,7 +98,7 @@ struct Settings {
 	//! Format a setting's Value as the text users see in SHOW / pg_settings.
 	//! PG-compliant: booleans render as "on"/"off", not "true"/"false".
 	DUCKDB_API static Value FormatDisplayValue(ClientContext &context, const Value &value);
-	DUCKDB_API static void ResolveCurrentValues(ClientContext &context, vector<string> &config);
+	DUCKDB_API static void ResolveCurrentValues(ClientContext &context, std::vector<std::string> &config);
 	static std::string_view ConfigKey(std::string_view entry) {
 		return entry.substr(0, entry.find('='));
 	}
@@ -91,15 +106,15 @@ struct Settings {
 		const auto separator = entry.find('=');
 		return separator == std::string_view::npos ? std::string_view() : entry.substr(separator + 1);
 	}
-	DUCKDB_API static void ApplyConfigChange(vector<string> &config, const vector<string> &set_config,
-	                                         const vector<string> &reset_config, bool reset_all_config);
-	DUCKDB_API static string ConfigNameToSQL(std::string_view name);
-	DUCKDB_API static string ConfigToSQL(std::string_view entry);
-	DUCKDB_API static Identifier PathName(const vector<Identifier> &path);
+	DUCKDB_API static void ApplyConfigChange(std::vector<std::string> &config, const std::vector<std::string> &set_config,
+	                                         const std::vector<std::string> &reset_config, bool reset_all_config);
+	DUCKDB_API static std::string ConfigNameToSQL(std::string_view name);
+	DUCKDB_API static std::string ConfigToSQL(std::string_view entry);
+	DUCKDB_API static Identifier PathName(const std::vector<Identifier> &path);
 	DUCKDB_API static bool IsValidCustomName(std::string_view name);
 	DUCKDB_API static void CheckCustomName(const Identifier &name);
 	DUCKDB_API static bool IsCustomName(const Identifier &name);
-	DUCKDB_API static optional<SettingAccess> GetAccess(ClientContext &context, const Identifier &name);
+	DUCKDB_API static std::optional<SettingAccess> GetAccess(ClientContext &context, const Identifier &name);
 	DUCKDB_API static void CheckValue(ClientContext &context, const Identifier &name, const Value &value);
 	DUCKDB_API static bool MayChange(const RoleAccess &role, const SettingAccess &access, SetScope scope);
 	DUCKDB_API static void CheckChange(const RoleAccess &role, const Identifier &name, const SettingAccess &access,

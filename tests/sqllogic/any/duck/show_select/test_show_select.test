@@ -15,11 +15,19 @@ statement ok
 INSERT INTO integers2 VALUES (1, 30, 'a', '1992-01-01'), (8, 12, 'b', '1992-01-01'), (3, 24, 'c', '1992-01-01'), (9, 16, 'd', '1992-01-01'), (10, NULL, 'e', '1992-01-01')
 
 # column_name | column_type | null | key | default | extra
+onlyif duckdb
 query rowsort
 SHOW SELECT * FROM integers
 ----
 i	INTEGER	YES	NULL	NULL	NULL
 j	INTEGER	YES	NULL	NULL	NULL
+
+skipif duckdb
+statement error
+SHOW SELECT * FROM integers
+----
+db error: ERROR: syntax error at or near "SELECT"
+
 
 # column_name | column_type | null | key | default | extra
 query rowsort
@@ -29,12 +37,21 @@ i	INTEGER	YES	NULL	NULL	NULL
 j	INTEGER	YES	NULL	NULL	NULL
 
 # column_name | column_type | null | key | default | extra
+onlyif duckdb
 query
 SHOW SELECT i FROM integers
 ----
 i	INTEGER	YES	NULL	NULL	NULL
 
+skipif duckdb
+statement error
+SHOW SELECT i FROM integers
+----
+db error: ERROR: syntax error at or near "SELECT"
+
+
 # column_name | column_type | null | key | default | extra
+onlyif duckdb
 query rowsort
 SHOW SELECT integers.i, integers2.st, integers2.d FROM integers, integers2 WHERE integers.i=integers2.i
 ----
@@ -42,9 +59,23 @@ d	DATE	YES	NULL	NULL	NULL
 i	INTEGER	YES	NULL	NULL	NULL
 st	VARCHAR	YES	NULL	NULL	NULL
 
+skipif duckdb
+statement error
+SHOW SELECT integers.i, integers2.st, integers2.d FROM integers, integers2 WHERE integers.i=integers2.i
+----
+db error: ERROR: syntax error at or near "SELECT"
+
+
 # column_name | column_type | null | key | default | extra
+onlyif duckdb
 query rowsort
 SHOW SELECT SUM(i) AS sum1, j FROM integers GROUP BY j HAVING j < 10
 ----
 j	INTEGER	YES	NULL	NULL	NULL
 sum1	HUGEINT	YES	NULL	NULL	NULL
+
+skipif duckdb
+statement error
+SHOW SELECT SUM(i) AS sum1, j FROM integers GROUP BY j HAVING j < 10
+----
+db error: ERROR: syntax error at or near "SELECT"

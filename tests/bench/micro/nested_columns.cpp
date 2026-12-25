@@ -40,8 +40,8 @@
 #include <iresearch/formats/format_utils.hpp>
 #include <iresearch/index/segment_meta.hpp>
 #include <iresearch/index/segment_reader.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/store/storage.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/string.hpp>
 #include <map>
 #include <memory>
@@ -80,9 +80,7 @@ uint64_t Rows() {
   return rows;
 }
 
-duckdb::DatabaseInstance& CsDb() {
-  return irs::DuckDBEngine::Instance().instance();
-}
+duckdb::DatabaseInstance& CsDb() { return irs::Runtime::Get().Db(); }
 
 std::string ValueSql(Shape shape) {
   switch (shape) {
@@ -142,7 +140,7 @@ std::string EmptySql(Shape shape) {
 
 struct Data {
   duckdb::LogicalType type;
-  std::vector<duckdb::unique_ptr<duckdb::DataChunk>> chunks;
+  std::vector<std::unique_ptr<duckdb::DataChunk>> chunks;
 };
 
 const Data& GetData(Shape shape) {
@@ -304,9 +302,10 @@ const Seg& GetSeg(Shape shape) {
   Write(tracker, GetData(shape), 0, &meta);
   slot->reader = std::make_unique<irs::SegmentReader>(
     CsDb(),
-    irs::format_utils::OpenInput(
-      fs, slot->root, irs::FileName(kSeg, irs::kColFile),
-      tracker.Written(0).Size(irs::kColFile), duckdb::MappedFileAccess::RANDOM),
+    irs::format_utils::OpenInput(fs, slot->root,
+                                 irs::FileName(kSeg, irs::kColFile),
+                                 tracker.Written(0).Size(irs::kColFile), {},
+                                 duckdb::MappedFileAccess::RANDOM),
     std::move(meta));
   slot->col = slot->reader->Column(kField);
   if (slot->col == nullptr) {

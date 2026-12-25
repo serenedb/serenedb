@@ -25,12 +25,12 @@ public:
 	physical_index_set_t &bound_columns;
 
 protected:
-	BindResult BindExpression(unique_ptr<ParsedExpression> &expr_ptr, idx_t depth,
+	BindResult BindExpression(std::unique_ptr<ParsedExpression> &expr_ptr, idx_t depth,
 	                          bool root_expression = false) override;
 
 	BindResult BindCheckColumn(ColumnRefExpression &expr);
 
-	string UnsupportedAggregateMessage() override;
+	std::string UnsupportedAggregateMessage() override;
 };
 
 } // namespace duckdb

@@ -13,7 +13,7 @@ struct IcebergDeleteFileReference {
 struct IcebergScanPlanContext {
 	ClientContext &context;
 	FileSystem &fs;
-	const string &path;
+	const std::string &path;
 	const IcebergOptions &options;
 	const IcebergSnapshotScanInfo &snapshot;
 	const IcebergTableMetadata &metadata;

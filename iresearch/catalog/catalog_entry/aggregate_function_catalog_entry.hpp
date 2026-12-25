@@ -27,7 +27,7 @@ public:
 	AggregateFunctionSet functions;
 
 private:
-	friend class ExtensionLoader;
+	friend class BuiltinFunctions;
 	void FinalizeFunction(AggregateFunction &function) const;
 };
 } // namespace duckdb

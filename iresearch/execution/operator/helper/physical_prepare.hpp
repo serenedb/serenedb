@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include "iresearch/common/types/string_type.hpp"
 #include "iresearch/execution/physical_operator.hpp"
 #include "iresearch/common/enums/physical_operator_type.hpp"
 #include "iresearch/main/prepared_statement_data.hpp"
@@ -20,14 +21,14 @@ public:
 	static constexpr const PhysicalOperatorType TYPE = PhysicalOperatorType::PREPARE;
 
 public:
-	PhysicalPrepare(PhysicalPlan &physical_plan, const Identifier &name_p, shared_ptr<PreparedStatementData> prepared,
+	PhysicalPrepare(PhysicalPlan &physical_plan, const Identifier &name_p, std::shared_ptr<PreparedStatementData> prepared,
 	                idx_t estimated_cardinality)
 	    : PhysicalOperator(physical_plan, PhysicalOperatorType::PREPARE, {LogicalType::BOOLEAN}, estimated_cardinality),
 	      name(physical_plan.ArenaRef().MakeString(name_p.GetIdentifierName())), prepared(std::move(prepared)) {
 	}
 
-	String name;
-	shared_ptr<PreparedStatementData> prepared;
+	string_t name;
+	std::shared_ptr<PreparedStatementData> prepared;
 
 public:
 	// Source interface

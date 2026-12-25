@@ -47,6 +47,7 @@
 #include <iresearch/main/database.hpp>
 #include <iresearch/markdown/markdown_utils.hpp>
 #include <iresearch/parser/query_parser.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/search/detail/doc_collector.hpp>
 #include <iresearch/search/detail/lazy_bitset.hpp>
 #include <iresearch/search/filters/boolean_filter.hpp>
@@ -58,7 +59,7 @@
 #include <iresearch/storage/object_cache.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/type_limits.hpp>
@@ -78,7 +79,6 @@
 namespace sdb::docs {
 namespace {
 
-constexpr std::string_view kIndexKey = "sdb_docs_index";
 constexpr std::string_view kEllipsis = "\xE2\x80\xA6";
 constexpr std::string_view kSpaces = " \t\n\v\f\r";
 
@@ -217,9 +217,11 @@ void LoadIndex(duckdb::DatabaseInstance& db, duckdb::MemoryFileSystem& fs,
   }
   const auto directory = std::make_shared<const irs::SegmentDirectory>(
     db, fs, root, nullptr, std::make_shared<irs::HnswBases>(), /*pack=*/false);
-  for (auto& segment : irs::OpenSegmentList(
-         directory, {reinterpret_cast<const char*>(segments->bytes.data()),
-                     segments->bytes.size()})) {
+  auto opened = irs::OpenSegmentList(
+    directory, {reinterpret_cast<const char*>(segments->bytes.data()),
+                segments->bytes.size()});
+  irs::containers::ReserveMore(version.entries, opened.size());
+  for (auto& segment : opened) {
     version.entries.push_back(std::make_shared<const search::StoreEntry>(
       search::StoreEntry{.segment = std::move(segment)}));
   }
@@ -240,17 +242,13 @@ class EmbeddedIndex {
   search::StoreVersion _version;
 };
 
-class DocsIndex final : public duckdb::ObjectCacheEntry {
+class DocsIndex {
  public:
   explicit DocsIndex(duckdb::DatabaseInstance& db)
     : _layout{ReadLayout(GetDocsIndex())},
       _object_layout{ReadObjectLayout(GetObjectsIndex())},
       _docs{db, GetDocsIndex()},
       _objects{db, GetObjectsIndex()} {}
-
-  static std::string ObjectType() { return std::string{kIndexKey}; }
-  std::string GetObjectType() final { return ObjectType(); }
-  duckdb::optional_idx GetEstimatedCacheMemory() const final { return {}; }
 
   const search::StoreVersion& Docs() const noexcept { return _docs.Version(); }
   const Layout& Fields() const noexcept { return _layout; }
@@ -268,16 +266,16 @@ class DocsIndex final : public duckdb::ObjectCacheEntry {
 
 irs::analysis::Tokenizer::ptr DocsTokenizer() {
   return irs::analysis::TextTokenizer::Make(
-    {},
-    {.input = duckdb::LogicalTypeId::VARCHAR,
-     .cache = irs::DuckDBEngine::Instance().instance().GetSharedObjectCache()});
+    {}, {.input = duckdb::LogicalTypeId::VARCHAR,
+         .cache = irs::Runtime::Get().Db().GetSharedObjectCache()});
 }
 
-duckdb::shared_ptr<DocsIndex> AcquireIndex(duckdb::DatabaseInstance& db) {
+std::shared_ptr<DocsIndex> AcquireIndex(duckdb::DatabaseInstance& db) {
   if (GetDocsIndex().empty()) {
     return nullptr;
   }
-  return db.GetObjectCache().GetOrCreate<DocsIndex>(kIndexKey, db);
+  return duckdb::GlobalObjectCache::Get().GetOrCreate<DocsIndex>(
+    duckdb::GlobalObjectCache::Handle{db}, {}, db);
 }
 
 template<typename Body>
@@ -334,8 +332,7 @@ class BlobScanner {
   BlobScanner(const irs::SegmentReader& store, const irs::ColumnReader& column)
     : _ctx{store}, _column{&column}, _state{column.InitScan(_ctx)} {}
 
-  irs::bytes_view FetchDoc(irs::doc_id_t doc) {
-    const auto row = static_cast<uint64_t>(doc) - irs::doc_limits::min();
+  irs::bytes_view FetchDoc(uint64_t row) {
     if (row != _row) {
       if (const auto cursor = _column->GatherCursor(_state); row > cursor) {
         _column->Skip(_state, row - cursor);
@@ -462,7 +459,7 @@ void ForEachMatchIn(const search::StoreVersion& reader,
                    irs::MakeGenericDocsMask(segment));
     }
     auto fetcher = make(segment);
-    for (auto doc = live->Probe(irs::doc_limits::min());
+    for (auto doc = live->Probe(irs::doc_limits::kMin);
          !irs::doc_limits::eof(doc); doc = live->Probe(doc + 1)) {
       fn(fetcher, doc);
     }
@@ -966,6 +963,74 @@ std::vector<Entry> KnownFirst(const DocsIndex& index, std::string_view query,
   return known;
 }
 
+std::string_view MovedTo(std::string_view page) {
+  auto route = absl::StripSuffix(page, "/");
+  if (!absl::ConsumeSuffix(&route, ".md")) {
+    absl::ConsumeSuffix(&route, ".mdx");
+  }
+  route =
+    route == "index" ? std::string_view{} : absl::StripSuffix(route, "/index");
+  const auto redirects = GetRedirects();
+  const auto it = absl::c_find_if(redirects, [&](const Redirect& redirect) {
+    return redirect.from == route;
+  });
+  return it == redirects.end() ? std::string_view{} : it->to;
+}
+
+std::optional<Entry> ResolveIn(const DocsIndex& index, std::string_view link,
+                               std::string_view base, Content content) {
+  if (auto exact = ExactPath(index, link, content)) {
+    return exact;
+  }
+  for (auto parent = link.rfind('#');
+       parent != std::string_view::npos && parent != link.find('#');
+       parent = link.rfind('#', parent - 1)) {
+    if (auto ancestor = ExactPath(index, link.substr(0, parent), content)) {
+      return ancestor;
+    }
+  }
+  const auto hash = std::min(link.find('#'), link.size());
+  const auto anchor = link.substr(std::min(hash + 1, link.size()));
+  std::string page{link.substr(0, hash)};
+  if (page.empty()) {
+    page = base.substr(0, base.find('#'));
+  } else if (auto resolved = connector::ResolveHref(base, page);
+             !resolved.empty()) {
+    page = std::move(resolved);
+  }
+  if (page.empty()) {
+    return std::nullopt;
+  }
+  const auto resolve = [&](std::string_view at) -> std::optional<Entry> {
+    if (const auto section = SectionForAnchor(index, at, anchor)) {
+      if (auto entry = ExactPath(index, *section, content)) {
+        return entry;
+      }
+    }
+    return PageEntry(index, at, content);
+  };
+  if (auto entry = resolve(page)) {
+    return entry;
+  }
+  if (!page.ends_with(".md") && !page.ends_with(".mdx")) {
+    const auto stem = absl::StripSuffix(page, "/");
+    for (const std::string_view suffix :
+         {".md", ".mdx", "/index.md", "/index.mdx"}) {
+      if (auto entry = resolve(absl::StrCat(stem, suffix))) {
+        return entry;
+      }
+    }
+  }
+  if (const auto moved = MovedTo(page); !moved.empty()) {
+    return ResolveIn(index, absl::StrCat(moved, link.substr(hash)), {},
+                     content);
+  }
+  if (const auto only = OnlyPageNamed(index, page)) {
+    return resolve(*only);
+  }
+  return std::nullopt;
+}
+
 }  // namespace
 
 void CheckLayout(std::span<const IndexFile> files) { ReadLayout(files); }
@@ -1059,54 +1124,8 @@ std::optional<Entry> ResolveLink(duckdb::DatabaseInstance& db,
   if (link.empty() || connector::IsExternal(link)) {
     return std::nullopt;
   }
-  return WithIndex(db, [&](const DocsIndex& index) -> std::optional<Entry> {
-    if (auto exact = ExactPath(index, link, content)) {
-      return exact;
-    }
-    for (auto parent = link.rfind('#');
-         parent != std::string_view::npos && parent != link.find('#');
-         parent = link.rfind('#', parent - 1)) {
-      if (auto ancestor = ExactPath(index, link.substr(0, parent), content)) {
-        return ancestor;
-      }
-    }
-    const auto hash = link.find('#');
-    const auto anchor = hash == std::string_view::npos ? std::string_view{}
-                                                       : link.substr(hash + 1);
-    std::string page{link.substr(0, hash)};
-    if (page.empty()) {
-      page = base.substr(0, base.find('#'));
-    } else if (auto resolved = connector::ResolveHref(base, page);
-               !resolved.empty()) {
-      page = std::move(resolved);
-    }
-    if (page.empty()) {
-      return std::nullopt;
-    }
-    const auto resolve = [&](std::string_view at) -> std::optional<Entry> {
-      if (const auto section = SectionForAnchor(index, at, anchor)) {
-        if (auto entry = ExactPath(index, *section, content)) {
-          return entry;
-        }
-      }
-      return PageEntry(index, at, content);
-    };
-    if (auto entry = resolve(page)) {
-      return entry;
-    }
-    if (!page.ends_with(".md") && !page.ends_with(".mdx")) {
-      const auto stem = absl::StripSuffix(page, "/");
-      for (const std::string_view suffix :
-           {".md", ".mdx", "/index.md", "/index.mdx"}) {
-        if (auto entry = resolve(absl::StrCat(stem, suffix))) {
-          return entry;
-        }
-      }
-    }
-    if (const auto only = OnlyPageNamed(index, page)) {
-      return resolve(*only);
-    }
-    return std::nullopt;
+  return WithIndex(db, [&](const DocsIndex& index) {
+    return ResolveIn(index, link, base, content);
   });
 }
 

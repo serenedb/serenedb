@@ -19,16 +19,12 @@ namespace duckdb {
 IndexBinder::IndexBinder(Binder &binder, ClientContext &context) : ExpressionBinder(binder, context) {
 }
 
-void IndexBinder::InitCreateIndexInfo(LogicalGet &get, CreateIndexInfo &info, const Identifier &schema) {
-	// the schema is taken from the table the index is created on - it can be a nested schema
-	InitCreateIndexInfo(get, info);
-}
-
 void IndexBinder::InitCreateIndexInfo(LogicalGet &get, CreateIndexInfo &info) {
 	auto &column_ids = get.GetColumnIds();
 	for (auto &column_id : column_ids) {
-		if (column_id.IsRowIdColumn()) {
-			throw BinderException("cannot create an index on the rowid");
+		if (column_id.IsVirtualColumn()) {
+			throw BinderException("cannot create an index on the virtual column \"%s\"",
+			                      get.GetColumnName(column_id).GetIdentifierName());
 		}
 		auto col_id = column_id.GetPrimaryIndex();
 		info.column_ids.push_back(col_id);
@@ -64,7 +60,7 @@ static const Expression &InconsistentPart(const Expression &expr) {
 	return expr;
 }
 
-unique_ptr<Expression> IndexBinder::BindKey(unique_ptr<ParsedExpression> &key) {
+std::unique_ptr<Expression> IndexBinder::BindKey(std::unique_ptr<ParsedExpression> &key) {
 	// The expressions are bound again when the index is loaded, so they cannot depend on the session or the query
 	// they are bound in (e.g. now(), getvariable()) - such functions are folded to constants while binding.
 	auto &properties = binder.GetStatementProperties();
@@ -83,7 +79,7 @@ unique_ptr<Expression> IndexBinder::BindKey(unique_ptr<ParsedExpression> &key) {
 	return result;
 }
 
-BindResult IndexBinder::BindExpression(unique_ptr<ParsedExpression> &expr_ptr, idx_t depth, bool root_expression) {
+BindResult IndexBinder::BindExpression(std::unique_ptr<ParsedExpression> &expr_ptr, idx_t depth, bool root_expression) {
 	auto &expr = *expr_ptr;
 	switch (expr.GetExpressionClass()) {
 	case ExpressionClass::WINDOW:
@@ -95,7 +91,7 @@ BindResult IndexBinder::BindExpression(unique_ptr<ParsedExpression> &expr_ptr, i
 	}
 }
 
-string IndexBinder::UnsupportedAggregateMessage() {
+std::string IndexBinder::UnsupportedAggregateMessage() {
 	return "aggregate functions are not allowed in index expressions";
 }
 

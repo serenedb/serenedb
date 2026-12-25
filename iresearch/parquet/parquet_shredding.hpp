@@ -6,10 +6,9 @@
 #include "iresearch/common/case_insensitive_map.hpp"
 #include "iresearch/common/types/variant.hpp"
 #include "iresearch/common/optional_ptr.hpp"
-#include "iresearch/common/string.hpp"
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/types/value.hpp"
-#include "iresearch/common/unique_ptr.hpp"
+#include <memory>
 
 namespace duckdb {
 
@@ -30,7 +29,7 @@ public:
 	static ChildShreddingTypes Deserialize(Deserializer &source);
 
 public:
-	unique_ptr<unordered_map<string, ShreddingType>> types;
+	std::unique_ptr<irs::containers::NodeHashMap<std::string, ShreddingType>> types;
 };
 
 struct ShreddingType {

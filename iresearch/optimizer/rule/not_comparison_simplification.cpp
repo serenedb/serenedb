@@ -7,13 +7,13 @@
 namespace duckdb {
 
 NotComparisonSimplificationRule::NotComparisonSimplificationRule(ExpressionRewriter &rewriter) : Rule(rewriter) {
-	auto op = make_uniq<ExpressionMatcher>(ExpressionClass::BOUND_OPERATOR);
-	op->expr_type = make_uniq<SpecificExpressionTypeMatcher>(ExpressionType::OPERATOR_NOT);
+	auto op = std::make_unique<ExpressionMatcher>(ExpressionClass::BOUND_OPERATOR);
+	op->expr_type = std::make_unique<SpecificExpressionTypeMatcher>(ExpressionType::OPERATOR_NOT);
 	root = std::move(op);
 }
 
-unique_ptr<Expression> NotComparisonSimplificationRule::Apply(LogicalOperator &op,
-                                                              vector<reference<Expression>> &bindings,
+std::unique_ptr<Expression> NotComparisonSimplificationRule::Apply(LogicalOperator &op,
+                                                              std::vector<std::reference_wrapper<Expression>> &bindings,
                                                               bool &changes_made, bool is_root) {
 	auto &not_expr = bindings[0].get().Cast<BoundOperatorExpression>();
 	D_ASSERT(not_expr.GetExpressionType() == ExpressionType::OPERATOR_NOT);

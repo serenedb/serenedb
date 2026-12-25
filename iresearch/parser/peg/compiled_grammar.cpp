@@ -1,23 +1,21 @@
 #include "iresearch/parser/peg/compiled_grammar.hpp"
 #include "iresearch/parser/peg/passthrough_dialect.hpp"
 #include "iresearch/parser/peg/matcher_factory.hpp"
-#include "iresearch/parser/peg/keyword_helper/parsed_grammar_keyword_helper.hpp"
+#include "iresearch/parser/peg/keyword_helper.hpp"
 #include "iresearch/common/string_util.hpp"
+
+#include <absl/strings/match.h>
 
 namespace duckdb {
 
-CompiledGrammar::CompiledGrammar(MatcherAllocator &&allocator_p, unique_ptr<PEGKeywordHelper> &&keyword_helper_p,
-                                 unique_ptr<Tokenizer> &&tokenizer_p, compiled_rules_map_t &&rules_p,
-                                 const Matcher &program_matcher, const Matcher &top_level_statement_matcher)
+CompiledGrammar::CompiledGrammar(MatcherAllocator &&allocator_p, std::unique_ptr<PEGKeywordHelper> &&keyword_helper_p,
+                                 std::unique_ptr<Tokenizer> &&tokenizer_p, compiled_rules_map_t &&rules_p,
+                                 MatchProgram &&match_program_p)
     : allocator(std::move(allocator_p)), keyword_helper(std::move(keyword_helper_p)), tokenizer(std::move(tokenizer_p)),
-      rules(std::move(rules_p)), program_matcher(program_matcher),
-      top_level_statement_matcher(top_level_statement_matcher) {
+      rules(std::move(rules_p)), match_program(std::move(match_program_p)) {
 }
 
-static void ValidateParsedGrammarRoots(const ParsedGrammar &grammar) {
-	if (!grammar.GetRule("Program")) {
-		throw InvalidInputException("Grammar is missing required root rule 'Program'");
-	}
+static void ValidateParsedGrammarRoot(const ParsedGrammar &grammar) {
 	if (!grammar.GetRule("TopLevelStatement")) {
 		throw InvalidInputException("Grammar is missing required root rule 'TopLevelStatement'");
 	}
@@ -33,12 +31,12 @@ static void CheckReference(const ParsedGrammar &grammar, const ParsedGrammarRule
 		if (expression.type == PEGExpression::Type::REFERENCE && parsed_rule.recipe.parameters.count(expression.text)) {
 			break;
 		}
-		if (StringUtil::CIEquals(expression.text.GetString(), "EndOfInput")) {
+		if (absl::EqualsIgnoreCase(expression.text.AsView(), "EndOfInput")) {
 			break;
 		}
-		if (!grammar.GetRule(expression.text.GetString())) {
+		if (!grammar.GetRule(expression.text.AsView())) {
 			throw InvalidInputException("Grammar rule '%s' references missing rule '%s'", parsed_rule.name,
-			                            expression.text.GetString());
+			                            expression.text.AsView());
 		}
 	} while (false);
 	for (auto &child : expression.children) {
@@ -50,7 +48,7 @@ terminal_rule_overrides_t ParsedGrammar::BuildTerminalRuleOverrides(const PEGKey
 	terminal_rule_overrides_t overrides;
 #include "iresearch/parser/peg/compiled_grammar_overrides.gen.inc"
 
-	AddTerminalRuleOverride(overrides, "EndOfInput", make_uniq<EndOfInputMatcher>());
+	AddTerminalRuleOverride(overrides, "EndOfInput", std::make_unique<EndOfInputMatcher>());
 	for (auto &callback : terminal_rule_override_callbacks) {
 		callback(keyword_helper, overrides);
 	}
@@ -58,32 +56,31 @@ terminal_rule_overrides_t ParsedGrammar::BuildTerminalRuleOverrides(const PEGKey
 }
 
 CompiledGrammar CompiledGrammar::Compile(ParsedGrammar &grammar) {
-	ValidateParsedGrammarRoots(grammar);
+	ValidateParsedGrammarRoot(grammar);
 	for (auto &entry : grammar.rules) {
 		auto &parsed_rule = *entry.second;
 		auto &expression = entry.second->recipe.expression;
 		CheckReference(grammar, parsed_rule, expression);
 	}
 
-	auto keyword_helper = make_uniq<ParsedGrammarKeywordHelper>(grammar);
-	auto tokenizer = make_uniq<Tokenizer>(*keyword_helper);
+	auto keyword_helper = std::make_unique<PEGKeywordHelper>(grammar);
+	auto tokenizer = std::make_unique<Tokenizer>(*keyword_helper);
 	compiled_rules_map_t rules;
+	rules.reserve(grammar.rules.size());
 	for (auto &entry : grammar.rules) {
 		auto &rule = *entry.second;
-		rules.emplace(rule.name, make_uniq<CompiledGrammarRule>(rule.name, rule.transform_process, rule.collapsible,
-		                                                        rule.generated_transform));
+		rules.emplace(rule.name, std::make_unique<CompiledGrammarRule>(rule.name, rule.transform, rule.collapsible));
 	}
 
 	MatcherAllocator allocator;
 	auto terminal_rule_overrides = grammar.BuildTerminalRuleOverrides(*keyword_helper);
 	MatcherFactory factory(allocator, grammar, rules, *keyword_helper, std::move(terminal_rule_overrides));
 
-	auto &program_matcher = factory.CreateRootMatcher("Program");
-	auto &top_level_statement_matcher = factory.GetMatcher("TopLevelStatement");
-	allocator.ComputeFirstSets(keyword_helper->GetLiteralTable());
+	auto match_program = BuildMatchProgram(allocator, keyword_helper->GetLiteralTable(),
+	                                       factory.CreateRootMatcher("TopLevelStatement"));
 
 	return CompiledGrammar(std::move(allocator), std::move(keyword_helper), std::move(tokenizer), std::move(rules),
-	                       program_matcher, top_level_statement_matcher);
+	                       std::move(match_program));
 }
 
 CompiledGrammar CompiledGrammar::Create() {

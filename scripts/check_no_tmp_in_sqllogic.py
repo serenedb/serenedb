@@ -29,11 +29,13 @@ EXCEPTIONS = {
         "read_csv('/tmp/*.csv')",
         "read_json('/tmp/*.jsonl')",
     ),
-    # `#|` raw-doc display line: shows the published doc verbatim, not run.
-    "tests/sqllogic/sdb/pg/site_docs/configuration/pragmas.test": (
-        "SET log_query_path = '/tmp/serened_log/';",
+    "tests/sqllogic/sdb/pg/site_docs/search/files-and-data-lakes.test": (
+        "TO '/tmp/logs.parquet'",
+        "TO '/tmp/logs.csv'",
+        "read_parquet('/tmp/logs.parquet')",
+        "read_csv('/tmp/logs.csv')",
     ),
-    "tests/sqllogic/any/duck/copy/csv/unquoted_escape/human_eval.test": (
+    "tests/sqllogic/any/duck/copy/csv/unquoted_escape/human_eval_internet.test_slow": (
         "mysqld --secure-file-priv=/tmp",
         "INTO OUTFILE '/tmp/human_eval.",
         "docker cp tmp-gen-csv:/tmp/human_eval.",

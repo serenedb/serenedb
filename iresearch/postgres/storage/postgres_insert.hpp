@@ -23,17 +23,19 @@ class PostgresInsert : public PhysicalOperator {
 public:
 	//! INSERT INTO
 	PostgresInsert(PhysicalPlan &physical_plan, PostgresCatalog &pg_catalog, ClientContext &context,
-	               LogicalOperator &op, TableCatalogEntry &table);
+	               LogicalOperator &op, TableCatalogEntry &table, std::vector<PhysicalIndex> columns);
 	//! CREATE TABLE AS
 	PostgresInsert(PhysicalPlan &physical_plan, PostgresCatalog &pg_catalog, ClientContext &context,
-	               LogicalOperator &op, SchemaCatalogEntry &schema, unique_ptr<BoundCreateTableInfo> info);
+	               LogicalOperator &op, SchemaCatalogEntry &schema, std::unique_ptr<BoundCreateTableInfo> info);
 
 	//! The table to insert into
 	optional_ptr<TableCatalogEntry> table;
 	//! Table schema, in case of CREATE TABLE AS
 	optional_ptr<SchemaCatalogEntry> schema;
 	//! Create table info, in case of CREATE TABLE AS
-	unique_ptr<BoundCreateTableInfo> info;
+	std::unique_ptr<BoundCreateTableInfo> info;
+	//! The columns the rows hold values for
+	std::vector<PhysicalIndex> columns;
 	//! Whether or not we can keep the copy alive during Sink calls
 	bool keep_copy_alive = true;
 	//! Whether to use plain INSERTs instead of COPY
@@ -50,13 +52,7 @@ public:
 
 public:
 	// Sink interface
-	unique_ptr<GlobalSinkState> GetGlobalSinkState(ClientContext &context) const override {
-		if (use_plain_inserts) {
-			return GetGlobalSinkStatePlain(context);
-		} else {
-			return GetGlobalSinkStateCopy(context);
-		}
-	}
+	std::unique_ptr<GlobalSinkState> GetGlobalSinkState(ClientContext &context) const override;
 
 	SinkResultType Sink(ExecutionContext &context, DataChunk &chunk, OperatorSinkInput &input) const override {
 		if (use_plain_inserts) {
@@ -83,13 +79,11 @@ public:
 		return false;
 	}
 
-	string GetName() const override;
-	InsertionOrderPreservingMap<string> ParamsToString() const override;
+	std::string GetName() const override;
+	InsertionOrderPreservingMap<std::string> ParamsToString() const override;
 
 private:
 	static bool UsePlainInserts(PostgresCatalog &pg_catalog, ClientContext &context);
-	unique_ptr<GlobalSinkState> GetGlobalSinkStateCopy(ClientContext &context) const;
-	unique_ptr<GlobalSinkState> GetGlobalSinkStatePlain(ClientContext &context) const;
 	SinkResultType SinkCopy(ExecutionContext &context, DataChunk &chunk, OperatorSinkInput &input) const;
 	SinkResultType SinkPlain(ExecutionContext &context, DataChunk &chunk, OperatorSinkInput &input) const;
 	SinkFinalizeType FinalizeCopy(Pipeline &pipeline, Event &event, ClientContext &context,

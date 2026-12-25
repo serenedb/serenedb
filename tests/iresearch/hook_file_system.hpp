@@ -44,19 +44,20 @@ class HookFileSystem : public duckdb::FileSystem {
   virtual void OnAbort(std::string_view name) noexcept {}
   virtual void OnSync(std::string_view name) {}
 
-  duckdb::unique_ptr<duckdb::FileHandle> OpenFile(
+  std::unique_ptr<duckdb::FileHandle> OpenFile(
     const std::string& path, duckdb::FileOpenFlags flags,
     duckdb::optional_ptr<duckdb::FileOpener> opener = nullptr) override;
-  duckdb::unique_ptr<duckdb::MemoryMappedFile> MemoryMapFile(
+  std::unique_ptr<duckdb::MemoryMappedFile> MemoryMapFile(
     const duckdb::OpenFileInfo& path, duckdb::FileOpenFlags flags,
     const duckdb::MMapOptions& options,
     duckdb::optional_ptr<duckdb::FileOpener> opener = nullptr) override;
-  duckdb::shared_ptr<duckdb::InputFile> OpenBlockFile(
-    const std::string& path) override;
-  duckdb::unique_ptr<duckdb::FileWriter> OpenFileWriter(
+  std::shared_ptr<duckdb::InputFile> OpenBlockFile(
+    const std::string& path,
+    duckdb::optional_ptr<const duckdb::WrittenFile> written = nullptr) override;
+  std::unique_ptr<duckdb::FileWriter> OpenFileWriter(
     const std::string& path,
     duckdb::optional_ptr<duckdb::FileOpener> opener = nullptr) override;
-  void Compact(const duckdb::vector<std::string>& paths) override;
+  void Compact(const std::vector<std::string>& paths) override;
 
   void Read(duckdb::FileHandle& handle, void* buffer, int64_t nr_bytes,
             duckdb::idx_t location) override;
@@ -109,7 +110,7 @@ class HookFileSystem : public duckdb::FileSystem {
     const std::string& directory,
     duckdb::optional_ptr<duckdb::FileOpener> opener = nullptr) override;
   void SyncFiles(
-    const duckdb::vector<std::string>& paths,
+    const std::vector<std::string>& paths,
     duckdb::optional_ptr<duckdb::FileOpener> opener = nullptr) override;
 
   std::string GetName() const override { return "HookFileSystem"; }

@@ -9,7 +9,7 @@
 #pragma once
 
 #include "iresearch/parser/qualified_name.hpp"
-#include "iresearch/common/unordered_set.hpp"
+#include "iresearch/utils/containers/node_hash_set.hpp"
 
 namespace duckdb {
 
@@ -38,7 +38,7 @@ struct QualifiedColumnEquality {
 	}
 };
 
-using qualified_column_set_t = unordered_set<QualifiedColumnName, QualifiedColumnHashFunction, QualifiedColumnEquality>;
+using qualified_column_set_t = irs::containers::NodeHashSet<QualifiedColumnName, QualifiedColumnHashFunction, QualifiedColumnEquality>;
 
 struct QualifiedNameHashFunction {
 	uint64_t operator()(const QualifiedName &name) const {
@@ -47,10 +47,10 @@ struct QualifiedNameHashFunction {
 };
 
 template <class T>
-using qualified_name_map_t = unordered_map<QualifiedName, T, QualifiedNameHashFunction>;
+using qualified_name_map_t = irs::containers::NodeHashMap<QualifiedName, T, QualifiedNameHashFunction>;
 
 template <class T>
 using qualified_column_map_t =
-    unordered_map<QualifiedColumnName, T, QualifiedColumnHashFunction, QualifiedColumnEquality>;
+    irs::containers::NodeHashMap<QualifiedColumnName, T, QualifiedColumnHashFunction, QualifiedColumnEquality>;
 
 } // namespace duckdb

@@ -2,7 +2,7 @@
 
 #include "iresearch/common/multi_file/multi_file_list.hpp"
 #include "iresearch/common/file_system.hpp"
-#include "iresearch/common/mutex.hpp"
+#include <absl/synchronization/mutex.h>
 
 #include "iresearch/iceberg/core/metadata/iceberg_table_metadata.hpp"
 #include "iresearch/iceberg/core/metadata/manifest/iceberg_manifest_list.hpp"
@@ -54,11 +54,11 @@ public:
 
 public:
 	IcebergManifestListScanInfo(const IcebergTableMetadata &metadata, const IcebergSnapshotScanInfo &snapshot_info,
-	                            vector<IcebergManifestListEntry> &result);
+	                            std::vector<IcebergManifestListEntry> &result);
 	virtual ~IcebergManifestListScanInfo();
 
 public:
-	vector<IcebergManifestListEntry> &result;
+	std::vector<IcebergManifestListEntry> &result;
 };
 
 class IcebergManifestFileScanInfo : public IcebergAvroScanInfo {
@@ -67,37 +67,36 @@ public:
 
 public:
 	IcebergManifestFileScanInfo(const IcebergTableMetadata &metadata, const IcebergSnapshotScanInfo &snapshot_info,
-	                            vector<IcebergManifestListEntry> &manifest_files, const IcebergOptions &options,
-	                            FileSystem &fs, const string &iceberg_pat,
-	                            optional_ptr<ManifestEntryReadState> read_state, vector<idx_t> manifest_indexes);
+	                            std::vector<IcebergManifestListEntry> &manifest_files, const IcebergOptions &options,
+	                            const std::string &iceberg_path,
+	                            optional_ptr<ManifestEntryReadState> read_state, std::vector<idx_t> manifest_indexes);
 	virtual ~IcebergManifestFileScanInfo();
 
 	idx_t GetManifestIndex(idx_t scan_index) const;
-	mutex &GetManifestLock(idx_t manifest_index);
+	absl::Mutex &GetManifestLock(idx_t manifest_index);
 
 public:
-	vector<IcebergManifestListEntry> &manifest_files;
+	std::vector<IcebergManifestListEntry> &manifest_files;
 	//! Maps the compact multi-file scan index to the owning manifest-list entry.
-	vector<idx_t> manifest_indexes;
+	std::vector<idx_t> manifest_indexes;
 	//! A manifest Avro file can now be scanned by multiple workers, one per Avro block.
 	//! Serialize writes to each owning manifest-list entry while retaining parallelism
 	//! between different manifest files.
-	vector<unique_ptr<mutex>> manifest_locks;
+	std::vector<std::unique_ptr<absl::Mutex>> manifest_locks;
 	const IcebergOptions &options;
-	FileSystem &fs;
-	string iceberg_path;
+	std::string iceberg_path;
 	//! partition_field_id -> semantic column type (e.g. INTEGER for DAY)
-	map<idx_t, LogicalType> partition_field_id_to_type;
+	std::map<idx_t, LogicalType> partition_field_id_to_type;
 	optional_ptr<ManifestEntryReadState> read_state;
 };
 
 class IcebergAvroMultiFileList : public SimpleMultiFileList {
 public:
-	IcebergAvroMultiFileList(shared_ptr<IcebergAvroScanInfo> info, vector<OpenFileInfo> paths);
+	IcebergAvroMultiFileList(std::shared_ptr<IcebergAvroScanInfo> info, std::vector<OpenFileInfo> paths);
 	virtual ~IcebergAvroMultiFileList();
 
 public:
-	shared_ptr<IcebergAvroScanInfo> info;
+	std::shared_ptr<IcebergAvroScanInfo> info;
 };
 
 } // namespace duckdb

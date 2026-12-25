@@ -22,6 +22,8 @@
 
 #include <absl/strings/match.h>
 
+#include <array>
+#include <cstddef>
 #include <cstdint>
 #include <iterator>
 #include <string_view>
@@ -47,43 +49,68 @@ enum class HttpHeader : uint8_t {
   CacheControl,
   ETag,
   Origin,
+  RunAsUser,
 };
 
 // Indexed by HttpHeader value (Unknown -> ""); single source of truth for both
-// directions -- HeaderName() indexes it, InternHeader() scans it. Order MUST
-// match the enum above.
+// directions. Order MUST match the enum above.
 inline constexpr std::string_view kHttpHeaderName[] = {
-  "",                   // Unknown
-  "host",               // Host
-  "content-type",       // ContentType
-  "content-length",     // ContentLength
-  "connection",         // Connection
-  "transfer-encoding",  // TransferEncoding
-  "content-encoding",   // ContentEncoding
-  "accept-encoding",    // AcceptEncoding
-  "accept",             // Accept
-  "expect",             // Expect
-  "user-agent",         // UserAgent
-  "authorization",      // Authorization
-  "location",           // Location
-  "date",               // Date
-  "server",             // Server
-  "cache-control",      // CacheControl
-  "etag",               // ETag
-  "origin",             // Origin
+  "",                        // Unknown
+  "host",                    // Host
+  "content-type",            // ContentType
+  "content-length",          // ContentLength
+  "connection",              // Connection
+  "transfer-encoding",       // TransferEncoding
+  "content-encoding",        // ContentEncoding
+  "accept-encoding",         // AcceptEncoding
+  "accept",                  // Accept
+  "expect",                  // Expect
+  "user-agent",              // UserAgent
+  "authorization",           // Authorization
+  "location",                // Location
+  "date",                    // Date
+  "server",                  // Server
+  "cache-control",           // CacheControl
+  "etag",                    // ETag
+  "origin",                  // Origin
+  "es-security-runas-user",  // RunAsUser
 };
 
-inline HttpHeader InternHeader(std::string_view name) noexcept {
+inline constexpr std::size_t kHeaderKeyLengths = 32;
+
+constexpr std::size_t HeaderKey(std::string_view name) noexcept {
+  return name.size() * 32 + (static_cast<unsigned char>(name.front()) & 31);
+}
+
+inline constexpr auto kHeaderByKey = [] {
+  std::array<HttpHeader, kHeaderKeyLengths * 32> table{};
   for (std::size_t i = 1; i < std::size(kHttpHeaderName); ++i) {
-    if (absl::EqualsIgnoreCase(name, kHttpHeaderName[i])) {
-      return static_cast<HttpHeader>(i);
+    table[HeaderKey(kHttpHeaderName[i])] = static_cast<HttpHeader>(i);
+  }
+  return table;
+}();
+
+static_assert([] {
+  for (std::size_t i = 1; i < std::size(kHttpHeaderName); ++i) {
+    if (kHeaderByKey[HeaderKey(kHttpHeaderName[i])] !=
+        static_cast<HttpHeader>(i)) {
+      return false;
     }
   }
-  return HttpHeader::Unknown;
-}
+  return true;
+}());
 
 inline std::string_view HeaderName(HttpHeader header) noexcept {
   return kHttpHeaderName[static_cast<std::uint8_t>(header)];
+}
+
+inline HttpHeader InternHeader(std::string_view name) noexcept {
+  if (name.empty() || name.size() >= kHeaderKeyLengths) {
+    return HttpHeader::Unknown;
+  }
+  const auto header = kHeaderByKey[HeaderKey(name)];
+  return absl::EqualsIgnoreCase(name, HeaderName(header)) ? header
+                                                          : HttpHeader::Unknown;
 }
 
 }  // namespace sdb::network

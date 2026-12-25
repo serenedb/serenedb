@@ -77,10 +77,10 @@ void ViewIndexSourceBase::InitProjection(
       continue;
     }
     auto ref =
-      duckdb::make_uniq<duckdb::BoundReferenceExpression>(_scratch_types[c], c);
+      std::make_unique<duckdb::BoundReferenceExpression>(_scratch_types[c], c);
     auto cast_expr = duckdb::BoundCastExpression::AddCastToType(
       context, std::move(ref), _projected_types[c]);
-    auto exec = duckdb::make_uniq<duckdb::ExpressionExecutor>(context);
+    auto exec = std::make_unique<duckdb::ExpressionExecutor>(context);
     exec->AddExpression(*cast_expr);
     _cast_expressions.push_back(std::move(cast_expr));
     _cast_executors[c] = std::move(exec);
@@ -110,7 +110,7 @@ void ViewIndexSourceBase::AliasOutput(duckdb::DataChunk& output) {
     }
     _tf_target.data[c].Reference(output.data[_real_proj_slots[c]]);
   }
-  _tf_target.SetCardinality(0);
+  _tf_target.SetCardinalityUnsafe(0);
 }
 
 void ViewIndexSourceBase::RunCastPass(duckdb::DataChunk& output,

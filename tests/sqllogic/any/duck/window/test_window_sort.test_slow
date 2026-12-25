@@ -1,10 +1,9 @@
-mode skip https://github.com/serenedb/serenedb/issues/3051
 show-column-names false
 
 # description: Compare window function sorting with ORDER BY sorting on TPC-H's lineitem
 
 statement ok
-PRAGMA threads=4
+SET threads=4
 
 statement ok
 CALL dbgen(sf=1);

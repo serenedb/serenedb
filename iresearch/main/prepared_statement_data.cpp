@@ -18,17 +18,17 @@ PreparedStatementData::PreparedStatementData(StatementType type) : statement_typ
 PreparedStatementData::~PreparedStatementData() {
 }
 
-PreparedStatementEntry::PreparedStatementEntry(shared_ptr<PreparedStatementData> plan_p)
+PreparedStatementEntry::PreparedStatementEntry(std::shared_ptr<PreparedStatementData> plan_p)
     : plan(std::move(plan_p)), prepare_time(Timestamp::GetCurrentTimestamp()) {
 	D_ASSERT(plan);
 }
 
-void PreparedStatementEntry::Replan(shared_ptr<PreparedStatementData> replanned) {
+void PreparedStatementEntry::Replan(std::shared_ptr<PreparedStatementData> replanned) {
 	plan = std::move(replanned);
 	unexecuted_replan = true;
 }
 
-void PreparedStatementEntry::MakeCustomPlanOf(shared_ptr<PreparedStatementEntry> statement) {
+void PreparedStatementEntry::MakeCustomPlanOf(std::shared_ptr<PreparedStatementEntry> statement) {
 	statement->unexecuted_replan = true;
 	custom_plan_of = std::move(statement);
 }
@@ -200,7 +200,7 @@ void PreparedStatementData::Bind(ClientContext &context, const identifier_map_t<
 	// bind the required values
 	const bool allow_user_variables = HasNamedParameters(*this);
 	for (auto &it : value_map) {
-		const string &identifier = it.first.GetIdentifierName();
+		const std::string &identifier = it.first.GetIdentifierName();
 		const bool can_read_user_variable =
 		    allow_user_variables && PreparedStatement::AllowsUserVariableFallback(it.first);
 		auto parameter_value = GetParameterValue(context, values, it.first, can_read_user_variable);
@@ -210,7 +210,7 @@ void PreparedStatementData::Bind(ClientContext &context, const identifier_map_t<
 		if (!cast_value) {
 			throw BinderException(
 			    "Type mismatch for binding parameter with identifier %s, expected type %s but got type %s", identifier,
-			    it.second->return_type.ToString().c_str(), value.type().ToString().c_str());
+			    it.second->return_type, value.type());
 		}
 		it.second->SetValue(std::move(*cast_value));
 	}

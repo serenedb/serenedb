@@ -31,6 +31,7 @@
 #include <charconv>
 #include <iresearch/common/operator/cast_operators.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/log.hpp>
 
 #include "network/listen_protocol.h"
@@ -175,11 +176,11 @@ void ParseOne(std::string_view url, asio_ns::io_context& resolve_ctx,
 
   ListenSpec base;
   base.url = url;
-  base.protocol = Registry<ListenProtocol>::Find(scheme);
+  base.protocol = irs::Registry<ListenProtocol>::Find(scheme);
   if (!base.protocol) {
     SDB_FATAL(GENERAL, "unsupported scheme '", scheme, "' in endpoint '", url,
-              "' (", absl::StrJoin(Registry<ListenProtocol>::Names(), ", "),
-              ")");
+              "' (",
+              absl::StrJoin(irs::Registry<ListenProtocol>::Names(), ", "), ")");
   }
 
   const auto parse_query = [&] {
@@ -237,6 +238,7 @@ void ParseOne(std::string_view url, asio_ns::io_context& resolve_ctx,
                           : ParsePort(port_str, url);
   bool v6_only = false;
   const auto eps = ResolveTcp(host, port, url, resolve_ctx, v6_only, wildcard);
+  irs::containers::ReserveMore(out, eps.size());
   for (const auto& ep : eps) {
     ListenSpec spec = base;
     spec.endpoint = ep;

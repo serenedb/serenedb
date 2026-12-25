@@ -21,7 +21,7 @@ struct JSONGeometry {
 	static void ToGeoJSON(const string_t &geometry, JSONStringWriter &writer);
 	//! Convert a GeoJSON geometry object to a GEOMETRY value stored in result_vector's string heap.
 	//! Returns false and sets error if val is not a well-formed GeoJSON geometry.
-	static bool FromGeoJSON(const JSONNode *val, string_t &result, Vector &result_vector, string &error);
+	static bool FromGeoJSON(const JSONNode *val, string_t &result, Vector &result_vector, std::string &error);
 	//! Whether val looks like a GeoJSON geometry fragment. Strict: "type" must be a string holding one of
 	//! the seven GeoJSON geometry names, with a matching "coordinates" (or "geometries") array.
 	static bool IsGeoJSONGeometry(const JSONNode *val);

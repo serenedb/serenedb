@@ -97,15 +97,15 @@ buffer_ptr<VectorBuffer> DictionaryBuffer::SliceInternal(const LogicalType &type
 		for (idx_t i = 0; i < count; i++) {
 			new_sel.set_index(i, sel_vector.get_index(offset + i));
 		}
-		return make_uniq<DictionaryBuffer>(new_sel, count, entry);
+		return std::make_unique<DictionaryBuffer>(new_sel, count, entry);
 	}
 	if (offset == 0) {
 		// for offset = 0 all we have to do is update the count - so just create a new buffer
-		return make_uniq<DictionaryBuffer>(sel_data, end, entry);
+		return std::make_unique<DictionaryBuffer>(sel_data, end, entry);
 	}
 	SelectionVector sliced_sel(sel_vector.data() + offset, count);
-	auto result = make_uniq<DictionaryBuffer>(sliced_sel, count, entry);
-	result->AddAuxiliaryData(make_uniq<SelectionDataHolder>(sel_data));
+	auto result = std::make_unique<DictionaryBuffer>(sliced_sel, count, entry);
+	result->AddAuxiliaryData(std::make_unique<SelectionDataHolder>(sel_data));
 	return result;
 }
 
@@ -137,7 +137,7 @@ buffer_ptr<VectorBuffer> DictionaryBuffer::FlattenSliceInternal(const LogicalTyp
                                                                 const SelectionVector &input_sel, idx_t count) const {
 	// get the selection vector to push into the child
 	// if input_sel is set, we slice the dictionary by input_sel, otherwise we pass in the dict directly
-	const_reference<SelectionVector> sel_ref(sel_vector);
+	std::reference_wrapper<const SelectionVector> sel_ref(sel_vector);
 	SelectionVector composed;
 	if (input_sel.IsSet()) {
 		// slice the dictionary using the provided selection vector
@@ -171,12 +171,12 @@ const Vector &DictionaryVector::GetCachedHashes(const Vector &input) {
 	D_ASSERT(CanCacheHashes(input));
 
 	const auto &entry = input.Buffer().Cast<DictionaryBuffer>().GetEntry();
-	lock_guard<mutex> guard(entry.cached_hashes_lock);
+	absl::MutexLock guard(entry.cached_hashes_lock);
 
 	if (!entry.cached_hashes) {
 		// Uninitialized: hash the dictionary
 		const auto dictionary_size = DictionarySize(input).GetIndex();
-		entry.cached_hashes = make_uniq<Vector>(LogicalType::HASH, dictionary_size);
+		entry.cached_hashes = std::make_unique<Vector>(LogicalType::HASH, dictionary_size);
 		VectorOperations::Hash(entry.data, *entry.cached_hashes);
 	}
 	return *entry.cached_hashes;
@@ -229,7 +229,7 @@ buffer_ptr<VectorBuffer> DictionaryBuffer::Deserialize(Deserializer &deserialize
 	SelectionVector sel(count);
 	deserializer.ReadProperty(91, "sel_vector", reinterpret_cast<data_ptr_t>(sel.data()), sizeof(sel_t) * count);
 	const auto dict_count = deserializer.ReadProperty<idx_t>(92, "dict_count");
-	Vector dict(type, MaxValue<idx_t>(dict_count, STANDARD_VECTOR_SIZE));
+	Vector dict(type, std::max<idx_t>(dict_count, STANDARD_VECTOR_SIZE));
 	dict.Deserialize(deserializer, dict_count);
 	FlatVector::SetSize(dict, dict_count);
 	dict.Slice(sel, count);

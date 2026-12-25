@@ -33,9 +33,9 @@ class ForeignDataWrapperCatalogEntry final : public duckdb::InCatalogEntry {
   ForeignDataWrapperCatalogEntry(duckdb::Catalog& catalog,
                                  duckdb::CreateForeignDataWrapperInfo& info);
 
-  duckdb::unique_ptr<duckdb::CatalogEntry> Copy(
+  std::unique_ptr<duckdb::CatalogEntry> Copy(
     duckdb::ClientContext& context) const final;
-  duckdb::unique_ptr<duckdb::CreateInfo> GetInfo() const final;
+  std::unique_ptr<duckdb::CreateInfo> GetInfo() const final;
 };
 
 }  // namespace sdb::catalog

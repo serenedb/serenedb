@@ -83,10 +83,10 @@ LogicalType Binder::BindLogicalType(const TypeExpression& type,
     return type.GetBoundType();
   }
   const auto location = type.GetQueryLocation();
-  const auto& object = GetObject(NameSet::Types, type.GetQualifiedName(),
-                                 type.reference, location, any_case);
+  const auto found =
+    GetType(type.GetQualifiedName(), type.reference, location, any_case);
   if (auto recorder = GetRecorder()) {
-    recorder->Found(type.node, object, ReferenceToType(object));
+    recorder->Found(type.node, *found.object, ReferenceTo(found));
   }
   std::vector<TypeArgument> arguments;
   arguments.reserve(type.GetChildren().size());
@@ -108,7 +108,8 @@ LogicalType Binder::BindLogicalType(const TypeExpression& type,
     arguments.emplace_back(
       name, ConstantOf(context, *bound, what, child_location), child_location);
   }
-  return BindType(context, object, arguments, location);
+  auto bound = BindType(context, *found.object, arguments, location);
+  return found.array ? LogicalType::LIST(std::move(bound)) : bound;
 }
 
 LogicalType Binder::BindLogicalType(const ParsedExpression& expression) {
@@ -157,10 +158,9 @@ LogicalType Binder::GetNamedType(std::string_view text) {
       part.reference.oid = constant->reference.oid;
       part.reference.builtin = constant->reference.builtin;
     } else if (auto recorder = GetRecorder()) {
-      const auto& object =
-        GetObject(NameSet::Types, part.GetQualifiedName(), {}, {});
-      part.reference = ReferenceToType(object);
-      recorder->Mark(constant->node, object, part.reference.oid);
+      const auto found = GetType(part.GetQualifiedName(), {}, {});
+      part.reference = ReferenceTo(found);
+      recorder->Mark(constant->node, *found.object, part.reference.oid);
     }
   });
   return BindLogicalType(*tree);

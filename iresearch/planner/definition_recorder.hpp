@@ -29,6 +29,7 @@
 #include <utility>
 #include <vector>
 
+#include "catalog/names.h"
 #include "catalog/object.h"
 #include "catalog/oid.h"
 #include "iresearch/common/identifier.hpp"
@@ -44,7 +45,7 @@
 namespace duckdb {
 
 Reference ReferenceTo(const sdb::catalog::Object& object);
-Reference ReferenceToType(const sdb::catalog::Object& object);
+Reference ReferenceTo(const sdb::catalog::NamedType& type);
 
 class DefinitionRecorder final {
  public:

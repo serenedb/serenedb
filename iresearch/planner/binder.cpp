@@ -544,6 +544,29 @@ const Object& Binder::GetObject(NameSet set, const QualifiedName& name,
   return *object;
 }
 
+sdb::catalog::NamedType Binder::GetType(const QualifiedName& name,
+                                        const Reference& reference,
+                                        QueryLocation location, bool any_case) {
+  if (!reference) {
+    return scope->lookup.GetType(
+      {.name = name, .location = location, .any_case = any_case});
+  }
+  if (reference.builtin != Kind::None && name.name.StartsWith("_")) {
+    auto element = name;
+    element.name = name.name.GetIdentifierName().substr(1);
+    return {
+      .object = &GetObject(NameSet::Types, element, reference, location),
+      .array = true,
+    };
+  }
+  const auto& object = GetObject(NameSet::Types, name, reference, location);
+  return {
+    .object = &object,
+    .array = reference.remote.empty() && reference.oid != 0 &&
+             reference.oid == sdb::catalog::OwnTypesOf(object).array,
+  };
+}
+
 const Object* Binder::ViewAt(TableIndex index) const {
   const auto& views = global_binder_state->bound_views;
   const auto it = views.find(index);

@@ -455,6 +455,11 @@ OwnTypes OwnTypesOf(const Object& object) {
   return type ? OwnTypes{object.header.oid, type->array_type} : OwnTypes{};
 }
 
+Oid OidOf(const NamedType& type) {
+  const auto own = OwnTypesOf(*type.object);
+  return type.array ? own.array : own.type;
+}
+
 std::vector<Oid> ColumnsOfRow(const CatalogView& view,
                               const duckdb::LogicalType& type) {
   std::vector<Oid> columns;

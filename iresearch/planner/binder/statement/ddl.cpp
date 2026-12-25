@@ -109,10 +109,19 @@ FoundTarget Missing(int code, std::string_view message, bool if_exists) {
   return {.missing = absl::StrCat(message, ", skipping")};
 }
 
+bool IsInSchema(Binder& binder, const QualifiedName& name) {
+  return name.IsQualified() && name.place.empty() && !name.temporary &&
+         binder.GetLookup().Find(NameSet::Schemas,
+                                 Asked{.name = QualifiedName{name.schema}});
+}
+
 FoundTarget Missing(Binder& binder, const SoughtTarget& sought, NameSet set) {
   const auto& name = sought.name.name;
   const bool relation = !sought.dropped && set == NameSet::Relations;
-  if (!sought.if_exists && (relation || name.IsQualified())) {
+  const bool explained =
+    relation || (name.IsQualified() && !(set == NameSet::Relations &&
+                                         IsInSchema(binder, name)));
+  if (!sought.if_exists && explained) {
     static_cast<void>(binder.GetLookup().Get(set, Asked{.name = name}));
   }
   return Missing(MissingCode(sought.type),
@@ -223,11 +232,32 @@ FoundTarget FindRelationTarget(Binder& binder, const SoughtTarget& sought) {
   return {.object = local.object, .part = local.part};
 }
 
+[[noreturn]] void ThrowIsArray(const Object& element,
+                               const SoughtTarget& sought) {
+  const std::string_view name = element.header.name;
+  if (!sought.dropped) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
+      ERR_MSG("cannot alter array type ", name, "[]"),
+      ERR_HINT("You can alter type ", name,
+               ", which will alter the array type as well."));
+  }
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_DEPENDENT_OBJECTS_STILL_EXIST),
+    ERR_MSG("cannot drop type ", name, "[] because type ", name,
+            " requires it"),
+    ERR_HINT("You can drop type ", name, " instead."));
+}
+
 FoundTarget FindTypeTarget(Binder& binder, const SoughtTarget& sought) {
-  const auto* object = binder.GetLookup().Find(
-    NameSet::Types, Asked{.name = sought.name.name});
-  if (!object) {
+  const auto found =
+    binder.GetLookup().FindType(Asked{.name = sought.name.name});
+  if (!found) {
     return Missing(binder, sought, NameSet::Types);
+  }
+  const auto* object = found.object;
+  if (found.array) {
+    ThrowIsArray(*object, sought);
   }
   if (const auto* remote = sdb::catalog::RemoteTypeOf(*object)) {
     return {.server = &binder.View().Get(object->header.parent),

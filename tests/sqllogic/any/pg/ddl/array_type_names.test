@@ -1,0 +1,235 @@
+statement ok
+CREATE TYPE atn_mood AS ENUM ('ok', 'no');
+
+query
+SELECT '{ok}'::_atn_mood, pg_typeof(NULL::_atn_mood), '{1,2}'::_int4, pg_typeof(NULL::pg_catalog._text), pg_typeof(NULL::public._atn_mood);
+----
+_atn_mood	pg_typeof	_int4	pg_typeof	pg_typeof
+{ok}	atn_mood[]	{1,2}	text[]	atn_mood[]
+
+query
+SELECT ('{3,4}'::_int4)[2], CAST('{1.5}' AS _numeric), _int4 '{7}', '{ab,cde}'::_varchar;
+----
+_int4	_numeric	_int4	_varchar
+4	{1.5}	{7}	{ab,cde}
+
+statement error type "_atn_nosuch" does not exist
+SELECT NULL::_atn_nosuch;
+
+statement error
+SELECT 1::_int4;
+
+statement error cannot drop type atn_mood\[\] because type atn_mood requires it
+DROP TYPE _atn_mood;
+
+statement error cannot drop type atn_mood\[\] because type atn_mood requires it
+DROP TYPE IF EXISTS _atn_mood CASCADE;
+
+statement error cannot alter array type atn_mood\[\]
+ALTER TYPE _atn_mood RENAME TO atn_other;
+
+statement error cannot alter array type atn_mood\[\]
+ALTER TYPE _atn_mood OWNER TO postgres;
+
+statement error
+DROP TYPE _int4;
+
+statement ok
+CREATE TABLE atn_t(a _atn_mood, b _int4 DEFAULT '{5}', c atn_mood[]);
+
+statement ok
+INSERT INTO atn_t VALUES ('{ok}', '{1,2}', '{no}');
+
+statement ok
+INSERT INTO atn_t(a) VALUES ('{no,ok}');
+
+query
+SELECT * FROM atn_t ORDER BY b;
+----
+a	b	c
+{ok}	{1,2}	{no}
+{no,ok}	{5}	NULL
+
+query
+SELECT attname, format_type(atttypid, atttypmod) FROM pg_attribute WHERE attrelid = 'atn_t'::regclass AND attnum > 0 ORDER BY attnum;
+----
+attname	format_type
+a	atn_mood[]
+b	integer[]
+c	atn_mood[]
+
+statement ok
+ALTER TABLE atn_t ADD COLUMN d _text;
+
+statement ok
+ALTER TABLE atn_t ALTER COLUMN b TYPE _int8;
+
+query
+SELECT pg_typeof(b), pg_typeof(d) FROM atn_t LIMIT 1;
+----
+pg_typeof	pg_typeof
+bigint[]	text[]
+
+statement ok
+CREATE VIEW atn_v AS SELECT '{1}'::_int4 AS a, '{ok}'::_atn_mood AS b, NULL::public._atn_mood AS c;
+
+statement ok
+CREATE FUNCTION atn_f(_atn_mood) RETURNS _int4 LANGUAGE sql AS 'SELECT ''{8}''::_int4';
+
+statement ok
+CREATE FUNCTION atn_g(a _int4 DEFAULT '{3}') RETURNS int LANGUAGE sql RETURN a[1];
+
+query
+SELECT atn_f('{ok}'), pg_get_function_arguments('atn_f'::regproc), pg_get_function_result('atn_f'::regproc), atn_g(), atn_g('{9}');
+----
+atn_f	pg_get_function_arguments	pg_get_function_result	atn_g	atn_g
+{8}	atn_mood[]	integer[]	3	9
+
+statement ok
+ALTER TYPE atn_mood RENAME TO atn_feeling;
+
+query
+SELECT * FROM atn_v;
+----
+a	b	c
+{1}	{ok}	NULL
+
+query
+SELECT attname, format_type(atttypid, atttypmod) FROM pg_attribute WHERE attrelid = 'atn_v'::regclass AND attnum > 0 ORDER BY attnum;
+----
+attname	format_type
+a	integer[]
+b	atn_feeling[]
+c	atn_feeling[]
+
+query
+SELECT '{ok}'::_atn_feeling;
+----
+_atn_feeling
+{ok}
+
+statement error type "_atn_mood" does not exist
+SELECT '{ok}'::_atn_mood;
+
+query
+SELECT atn_f('{ok}'), pg_typeof(a) FROM atn_t LIMIT 1;
+----
+atn_f	pg_typeof
+{8}	atn_feeling[]
+
+statement error
+DROP TYPE atn_feeling;
+
+statement ok
+CREATE TYPE _atn_plain AS ENUM ('p');
+
+statement ok
+CREATE VIEW atn_w AS SELECT 'p'::_atn_plain AS a;
+
+statement ok
+ALTER TYPE _atn_plain RENAME TO atn_simple;
+
+query
+SELECT a, pg_typeof(a) FROM atn_w;
+----
+a	pg_typeof
+p	atn_simple
+
+query
+SELECT pg_get_viewdef('atn_w'::regclass) LIKE '%\_atn_simple%';
+----
+?column?
+f
+
+statement ok
+CREATE TABLE atn_rows(a int);
+
+statement ok
+INSERT INTO atn_rows VALUES (1);
+
+statement ok
+CREATE TABLE atn_holder(r _atn_rows);
+
+statement ok
+INSERT INTO atn_holder SELECT ARRAY[atn_rows] FROM atn_rows;
+
+query
+SELECT r, pg_typeof(r) FROM atn_holder;
+----
+r	pg_typeof
+{(1)}	atn_rows[]
+
+statement ok
+CREATE SCHEMA atn_1;
+
+statement ok
+CREATE SCHEMA atn_2;
+
+statement ok
+CREATE TYPE atn_1.q AS ENUM ('one');
+
+statement ok
+CREATE TYPE atn_2._q AS ENUM ('two');
+
+statement ok
+SET search_path = atn_1, atn_2;
+
+query
+SELECT '{one}'::_q;
+----
+_q
+{one}
+
+statement ok
+SET search_path = atn_2, atn_1;
+
+query
+SELECT 'two'::_q, '{one}'::atn_1._q;
+----
+_q	_q
+two	{one}
+
+statement error
+SELECT '{one}'::_q;
+
+statement ok
+RESET search_path;
+
+statement ok
+CREATE TYPE "atn Up" AS ENUM ('u');
+
+query
+SELECT '{u}'::"_atn Up", pg_typeof(NULL::"_atn Up");
+----
+_atn Up	pg_typeof
+{u}	"atn Up"[]
+
+statement ok
+DROP TYPE "atn Up";
+
+statement ok
+DROP VIEW atn_w;
+
+statement ok
+DROP TYPE atn_simple;
+
+statement ok
+DROP TABLE atn_holder, atn_rows, atn_t;
+
+statement ok
+DROP VIEW atn_v;
+
+statement ok
+DROP FUNCTION atn_f(_atn_feeling);
+
+statement ok
+DROP FUNCTION atn_g(_int4);
+
+statement ok
+DROP TYPE atn_feeling;
+
+statement ok
+DROP SCHEMA atn_1 CASCADE;
+
+statement ok
+DROP SCHEMA atn_2 CASCADE;

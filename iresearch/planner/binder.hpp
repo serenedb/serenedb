@@ -568,6 +568,10 @@ class Binder : public std::enable_shared_from_this<Binder> {
                                         const Reference& reference,
                                         QueryLocation location,
                                         bool any_case = false);
+  sdb::catalog::NamedType GetType(const QualifiedName& name,
+                                  const Reference& reference,
+                                  QueryLocation location,
+                                  bool any_case = false);
 
   const sdb::catalog::Object* FindNamed(sdb::catalog::NameSet set,
                                         std::string_view text,

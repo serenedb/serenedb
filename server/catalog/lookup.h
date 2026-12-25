@@ -36,6 +36,7 @@
 #include <vector>
 
 #include "catalog/kind.h"
+#include "catalog/names.h"
 #include "catalog/object.h"
 #include "catalog/oid.h"
 #include "catalog/privileges.h"
@@ -144,6 +145,9 @@ class Lookup final {
 
   const Object* Find(NameSet set, const Asked& asked) const;
   const Object& Get(NameSet set, const Asked& asked) const;
+
+  NamedType FindType(const Asked& asked) const;
+  NamedType GetType(const Asked& asked) const;
 
   Functions FindFunctions(const Asked& asked,
                           const ArgumentNames& arguments) const;

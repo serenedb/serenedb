@@ -162,10 +162,10 @@ Reference ReferenceTo(const sdb::catalog::Object& object) {
                                              : Reference{.oid = header.oid};
 }
 
-Reference ReferenceToType(const sdb::catalog::Object& object) {
-  auto reference = ReferenceTo(object);
-  if (reference.oid == object.header.oid) {
-    reference.oid = sdb::catalog::OwnTypesOf(object).type;
+Reference ReferenceTo(const sdb::catalog::NamedType& type) {
+  auto reference = ReferenceTo(*type.object);
+  if (reference.oid == type.object->header.oid) {
+    reference.oid = sdb::catalog::OidOf(type);
   }
   return reference;
 }

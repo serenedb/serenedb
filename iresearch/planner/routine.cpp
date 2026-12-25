@@ -105,24 +105,28 @@ std::string CandidateOf(const catalog::CatalogView& view,
   return absl::StrCat(text, ")");
 }
 
-std::string NoSingleMatch(Binder& binder,
-                          std::span<const catalog::Object* const> overloads,
-                          std::span<const catalog::Object* const> matches) {
+[[noreturn]] void ThrowNoSingleMatch(
+  Binder& binder, const FunctionExpression& call,
+  std::span<const catalog::Object* const> overloads,
+  std::span<const catalog::Object* const> matches) {
+  const bool none = matches.empty();
   const auto& view = binder.View();
-  auto error = absl::StrCat(
-    "Macro ", SQLIdentifier::ToString(overloads.front()->header.name),
-    matches.empty()
-      ? "() does not support the supplied arguments. You might need to add "
-        "explicit type casts.\nCandidate macros:"
-      : "() has multiple overloads that match the supplied arguments.\nIn "
-        "order to select one, please supply all arguments by name, and/or add "
-        "explicit type casts.\nCandidate macros:");
-  for (const auto* function : matches.empty() ? overloads : matches) {
+  std::string candidates;
+  for (const auto* function : none ? overloads : matches) {
     if (catalog::Sees(view, binder.Role(), *function)) {
-      absl::StrAppend(&error, "\n\t", CandidateOf(view, *function));
+      absl::StrAppend(&candidates, "\n\t", CandidateOf(view, *function));
     }
   }
-  return error;
+  THROW_SQL_ERROR(
+    ERR_CODE(none ? ERRCODE_UNDEFINED_FUNCTION : ERRCODE_AMBIGUOUS_FUNCTION),
+    ERR_MSG("Macro ", SQLIdentifier::ToString(overloads.front()->header.name),
+            none ? "() does not support the supplied arguments. You might need "
+                   "to add explicit type casts."
+                 : "() has multiple overloads that match the supplied "
+                   "arguments.\nIn order to select one, please supply all "
+                   "arguments by name, and/or add explicit type casts.",
+            "\nCandidate macros:", candidates),
+    CURSOR_POS(call.GetQueryLocation().CursorPosition()));
 }
 
 }  // namespace
@@ -244,7 +248,6 @@ RoutineCall ChooseRoutine(Binder& binder,
                           std::span<const catalog::Object* const> overloads,
                           FunctionExpression& call, idx_t depth,
                           const RoutineArguments& how) {
-  RoutineCall result;
   const auto& name = overloads.front()->header.name;
   const bool typed = TakesTypes(overloads);
 
@@ -284,20 +287,22 @@ RoutineCall ChooseRoutine(Binder& binder,
     argument.expression = std::move(expression);
     if (!each.HasName()) {
       if (named != 0) {
-        result.error =
-          absl::StrCat("Macro ", SQLQuotedIdentifier::ToString(name),
-                       "() has positional argument following named argument");
-        return result;
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_SYNTAX_ERROR),
+          ERR_MSG("Macro ", SQLQuotedIdentifier::ToString(name),
+                  "() has positional argument following named argument"),
+          CURSOR_POS(call.GetQueryLocation().CursorPosition()));
       }
       continue;
     }
     if (absl::c_linear_search(std::span{written.names}.first(named),
                               each.GetName())) {
-      result.error =
-        absl::StrCat("Macro ", SQLQuotedIdentifier::ToString(name),
-                     "() has named argument repeated ",
-                     SQLQuotedIdentifier::ToString(each.GetName()));
-      return result;
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_SYNTAX_ERROR),
+        ERR_MSG("Macro ", SQLQuotedIdentifier::ToString(name),
+                "() has named argument repeated ",
+                SQLQuotedIdentifier::ToString(each.GetName())),
+        CURSOR_POS(call.GetQueryLocation().CursorPosition()));
     }
     ++named;
   }
@@ -326,12 +331,13 @@ RoutineCall ChooseRoutine(Binder& binder,
     matches.push_back(function);
   }
   if (matches.size() != 1) {
-    result.error = NoSingleMatch(binder, overloads, matches);
-    return result;
+    ThrowNoSingleMatch(binder, call, overloads, matches);
   }
 
-  result.function = matches.front();
-  result.positional = written.count - named;
+  RoutineCall result{
+    .function = matches.front(),
+    .positional = written.count - named,
+  };
   const auto& definition = result.function->As<catalog::FunctionDefinition>();
   result.arguments.reserve(definition.parameters.size());
   result.bound.reserve(definition.parameters.size());

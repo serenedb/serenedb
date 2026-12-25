@@ -181,6 +181,7 @@ class Search final {
   std::optional<Relation> FindRelation();
   Relation GetRelation(const duckdb::Reference& reference);
   const Object* Find(NameSet set);
+  NamedType FindType();
   Functions FindFunctions(const ArgumentNames& arguments);
   std::vector<SchemaOnPath> SchemasOnPath(bool implicit);
   CreateTarget WhereToCreate(bool temporary);
@@ -233,6 +234,10 @@ class Search final {
   std::optional<Relation> RelationIn(const SchemaPlace& in);
   void RefuseTimeTravel() const;
   const Object* ObjectIn(const SchemaPlace& in, NameSet set);
+  NamedType ProbeType(const CatalogVersion& version, Oid schema,
+                      std::string_view name);
+  NamedType TypeIn(const SchemaPlace& in);
+  NamedType FindTypeOnce();
   const Object* FindOnce(NameSet set);
   const Object* FindRelationObject();
   const Object* FindSchema();
@@ -653,22 +658,68 @@ std::optional<Relation> Search::RelationIn(const SchemaPlace& in) {
 }
 
 const Object* Search::ObjectIn(const SchemaPlace& in, NameSet set) {
-  const std::string_view name = _name.name;
   if (in.IsRemote()) {
-    RemotePath path{std::string{in.name}, std::string{name}};
-    return set == NameSet::Types &&
-               (!_any_case || SpellRemote(_context, *in.server, set, path))
-             ? FindRemoteObject(_context, *in.server, path, set)
-             : nullptr;
+    return nullptr;
   }
-  const auto scope = in.schema->header.oid;
-  const auto* found = Probe(*in.version, {scope, set, name});
-  if (!found && set == NameSet::Types && name.starts_with('_')) {
-    found = Probe(*in.version, {scope, set, name.substr(1)});
-  }
+  const auto* found =
+    Probe(*in.version, {in.schema->header.oid, set, _name.name});
   if (found && !in.directory) {
     Took(*found);
   }
+  return found;
+}
+
+NamedType Search::ProbeType(const CatalogVersion& version, Oid schema,
+                            std::string_view name) {
+  if (const auto* found = Probe(version, {schema, NameSet::Types, name})) {
+    return {.object = found};
+  }
+  if (!name.starts_with('_')) {
+    return {};
+  }
+  const auto* element =
+    Probe(version, {schema, NameSet::Types, name.substr(1)});
+  return {.object = element, .array = element != nullptr};
+}
+
+NamedType Search::TypeIn(const SchemaPlace& in) {
+  const std::string_view name = _name.name;
+  if (in.IsRemote()) {
+    RemotePath path{std::string{in.name}, std::string{name}};
+    const bool spelled =
+      !_any_case || SpellRemote(_context, *in.server, NameSet::Types, path);
+    return {
+      .object = spelled ? FindRemoteObject(_context, *in.server, path,
+                                           NameSet::Types)
+                        : nullptr,
+    };
+  }
+  const auto found = ProbeType(*in.version, in.schema->header.oid, name);
+  if (found && !in.directory) {
+    Took(*found.object);
+  }
+  return found;
+}
+
+NamedType Search::FindTypeOnce() {
+  NamedType found;
+  NamedType ours;
+  ForEachSchema(NameSet::Types, [&](const SchemaPlace& in) {
+    found = TypeIn(in);
+    if (found && IsOnlyOurs(*found.object)) {
+      ours = std::exchange(found, {});
+    }
+    return static_cast<bool>(found);
+  });
+  return found ? found : ours;
+}
+
+NamedType Search::FindType() {
+  NamedType found;
+  FindOrIgnoreCase([&] {
+    found = FindTypeOnce();
+    return static_cast<bool>(found);
+  });
   return found;
 }
 
@@ -766,15 +817,8 @@ const Object* Search::FindOnce(NameSet set) {
     case Places:
       return FindPlace();
     case Types: {
-      const Object* ours = nullptr;
-      ForEachSchema(set, [&](const SchemaPlace& in) {
-        found = ObjectIn(in, set);
-        if (found && IsOnlyOurs(*found)) {
-          ours = std::exchange(found, nullptr);
-        }
-        return static_cast<bool>(found);
-      });
-      return found ? found : ours;
+      const auto type = FindTypeOnce();
+      return type.array ? nullptr : type.object;
     }
     case Dictionaries:
     case Jobs:
@@ -1061,7 +1105,8 @@ bool Search::LeadsTo(Oid schema, NameSet set, std::string_view key) {
       leads = true;
       return true;
     }
-    const auto* found = Probe(*in.version, {oid, set, key});
+    const auto* found = is_type ? ProbeType(*in.version, oid, key).object
+                                : Probe(*in.version, {oid, set, key});
     if (!found && oid != schema) {
       return false;
     }
@@ -1416,6 +1461,18 @@ const Object& Lookup::Get(NameSet set, const Asked& asked) const {
     return *found;
   }
   search.ThrowMissing(set);
+}
+
+NamedType Lookup::FindType(const Asked& asked) const {
+  return Search{_context, *this, _on_path, asked}.FindType();
+}
+
+NamedType Lookup::GetType(const Asked& asked) const {
+  Search search{_context, *this, _on_path, asked};
+  if (const auto found = search.FindType()) {
+    return found;
+  }
+  search.ThrowMissing(NameSet::Types);
 }
 
 Functions Lookup::FindFunctions(const Asked& asked,

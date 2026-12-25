@@ -706,14 +706,12 @@ const irs::pg::BuiltinType* FindBuiltinTypeNamed(
 std::optional<uint64_t> FindTypeNamed(const Session& session,
                                       const duckdb::QualifiedName& name,
                                       irs::pg::SqlErrorData* soft_error) {
-  const auto* found = session.lookup.Find(NameSet::Types, {.name = name});
-  if (found && !catalog::IsBuiltin(found->header.oid)) {
-    if (found->header.oid == 0) {
+  const auto found = session.lookup.FindType({.name = name});
+  if (found && !catalog::IsBuiltin(found.object->header.oid)) {
+    if (found.object->header.oid == 0) {
       return MissOfServer(soft_error, "type", name);
     }
-    return found->header.name == std::string_view{name.name}
-             ? TypeOidOf(*found)
-             : ArrayTypeOf(*found);
+    return catalog::OidOf(found);
   }
   const auto* builtin = FindBuiltinTypeNamed(name);
   return builtin && (found || name.place.empty())

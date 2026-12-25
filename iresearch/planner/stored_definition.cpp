@@ -648,12 +648,11 @@ void ReferToTypes(Binder& binder, ParsedExpression& tree) {
     if (type.GetBoundType().id() != LogicalTypeId::INVALID) {
       return;
     }
-    const auto& object =
-      binder.GetObject(NameSet::Types, type.GetQualifiedName(), type.reference,
-                       type.GetQueryLocation());
-    type.reference = ReferenceToType(object);
+    const auto found = binder.GetType(type.GetQualifiedName(), type.reference,
+                                      type.GetQueryLocation());
+    type.reference = ReferenceTo(found);
     if (auto recorder = binder.GetRecorder()) {
-      recorder->Found(type.node, object, type.reference);
+      recorder->Found(type.node, *found.object, type.reference);
     }
   };
   VisitTree(tree, {

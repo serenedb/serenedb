@@ -206,10 +206,6 @@ UnfoldedQuery Binder::UnfoldRoutine(
   auto& call = ref.function->Cast<FunctionExpression>();
   const auto location = call.GetQueryLocation().CursorPosition();
   auto chosen = ChooseRoutine(*this, overloads, call, 0);
-  if (!chosen.error.empty()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
-                    ERR_MSG(chosen.error), CURSOR_POS(location));
-  }
   const auto& function = *chosen.function;
   const auto& definition = function.As<FunctionDefinition>();
   const auto& name = call.FunctionName();

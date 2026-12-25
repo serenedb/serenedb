@@ -1850,12 +1850,8 @@ void CurrentNames::Write(duckdb::TypeExpression& type) {
   if (type.reference.oid == 0) {
     return;
   }
-  const bool is_array = type.GetTypeName().StartsWith("_");
-  auto name = NameOf(_printer, type.reference, type.GetQualifiedName());
-  if (is_array && !name.name.StartsWith("_")) {
-    name.name = absl::StrCat("_", name.name.GetIdentifierName());
-  }
-  type.SetQualifiedName(std::move(name));
+  type.SetQualifiedName(
+    NameOf(_printer, type.reference, type.GetQualifiedName()));
 }
 
 void CurrentNames::Write(duckdb::ParsedExpression& node) {

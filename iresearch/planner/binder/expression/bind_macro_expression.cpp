@@ -1562,10 +1562,6 @@ UnfoldedRoutine ExpressionBinder::UnfoldMacroExpression(FunctionExpression &func
 	};
 	auto call = ChooseRoutine(binder, overloads, function, depth, how);
 	std::move(restore_binding_argument).Invoke();
-	if (!call.error.empty()) {
-		THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION), ERR_MSG(call.error),
-		                CURSOR_POS(expr->GetQueryLocation().CursorPosition()));
-	}
 	const auto &routine = *call.function;
 	const auto &definition = routine.As<FunctionDefinition>();
 	if (definition.type == FunctionDefinition::Type::Procedure) {

@@ -73,6 +73,15 @@ struct OwnTypes {
 };
 
 OwnTypes OwnTypesOf(const Object& object);
+
+struct NamedType {
+  const Object* object = nullptr;
+  bool array = false;
+
+  explicit operator bool() const noexcept { return object; }
+};
+
+Oid OidOf(const NamedType& type);
 std::vector<Oid> ColumnsOfRow(const CatalogView& view,
                               const duckdb::LogicalType& type);
 std::string DefaultConstraintName(const Header& header,

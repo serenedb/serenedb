@@ -71,7 +71,6 @@ struct RoutineCall {
   std::vector<std::unique_ptr<ParsedExpression>> arguments;
   std::vector<std::unique_ptr<Expression>> bound;
   idx_t positional = 0;
-  std::string error;
 };
 
 inline auto InputsOf(const sdb::catalog::FunctionDefinition& function) {

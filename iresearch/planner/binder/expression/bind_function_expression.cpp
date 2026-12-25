@@ -485,7 +485,7 @@ bool ExpressionBinder::CallReturnsSet(const FunctionExpression &function, std::s
 	auto copy = function.Copy();
 	const auto call = ChooseRoutine(binder, routines, copy->Cast<FunctionExpression>(), depth,
 	                                {.lambda_bindings = lambda_bindings});
-	return call.function && returns_set(call.function);
+	return returns_set(call.function);
 }
 
 void ExpressionBinder::ThrowNoModifiers(const sdb::catalog::Header &function, QueryLocation location) {

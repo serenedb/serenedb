@@ -231,6 +231,15 @@ k	count
 
 
 query
+SELECT "K", k, count(*) FROM ndc_n GROUP BY "K", k ORDER BY k;
+----
+K	k	count
+5	1	1
+50	2	1
+50	3	1
+
+
+query
 SELECT "K", k FROM ndc_n ORDER BY k DESC;
 ----
 K	k

@@ -662,7 +662,7 @@ WriteChunk& ColumnWriter::OpenChunk() {
   }
   SDB_ASSERT(!_deferred || _staged_chunks == _staged.size());
   if (_staged_chunks == _staged.size()) {
-    auto& alloc = duckdb::Allocator::Get(_owner->Database());
+    auto& alloc = duckdb::Allocator::DefaultAllocator();
     auto& cache = _staged_caches.emplace_back(
       alloc, IngestsList() ? duckdb::LogicalType::BOOLEAN : _type,
       STANDARD_VECTOR_SIZE);

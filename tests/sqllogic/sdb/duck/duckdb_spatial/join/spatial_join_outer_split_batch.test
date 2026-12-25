@@ -15,7 +15,7 @@ statement ok
 LOAD spatial
 
 statement ok
-PRAGMA threads=4;
+SET threads=4;
 
 # Build side: 50x50 grid of points, ids 0..2499
 statement ok
@@ -47,7 +47,7 @@ INSERT INTO tris SELECT 1000 + i, NULL FROM range(5000) r(i);
 # Reference results using the blockwise NL join
 #-----------------------------------------------------------------------------------------------------------------------
 statement ok
-PRAGMA disabled_optimizers='spatial_join';
+SET disabled_optimizers='spatial_join';
 
 statement ok
 SET explain_output_format = 'CLI'
@@ -73,7 +73,7 @@ SELECT p.id, t.id FROM pts p FULL OUTER JOIN tris t ON ST_Intersects(p.geom, t.g
 # Now with the spatial join
 #-----------------------------------------------------------------------------------------------------------------------
 statement ok
-PRAGMA disabled_optimizers='';
+SET disabled_optimizers='';
 
 # The LEFT join is flipped into a RIGHT spatial join, with pts on the build side
 query

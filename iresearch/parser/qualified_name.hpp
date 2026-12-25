@@ -38,6 +38,7 @@ struct QualifiedName {
 	QualifiedName(Identifier catalog_p, Identifier schema_p, Identifier name_p) {
 		// store the catalog/schema/name as a single path - deeper (nested schema) paths are built with the
 		// vector<Identifier> constructor below
+		path.reserve(3);
 		if (!catalog_p.empty()) {
 			path.push_back(std::move(catalog_p));
 			path.push_back(std::move(schema_p));
@@ -96,14 +97,16 @@ struct QualifiedName {
 	}
 
 	//! Return a copy of this name with the name replaced, keeping the (possibly nested) catalog/schema qualification
-	QualifiedName WithName(Identifier name) const {
-		auto result = *this;
-		if (result.path.empty()) {
-			result.path.push_back(std::move(name));
+	QualifiedName WithName(Identifier name) const & {
+		return QualifiedName(*this).WithName(std::move(name));
+	}
+	QualifiedName WithName(Identifier name) && {
+		if (path.empty()) {
+			path.push_back(std::move(name));
 		} else {
-			result.path.back() = std::move(name);
+			path.back() = std::move(name);
 		}
-		return result;
+		return std::move(*this);
 	}
 	//! Return a copy of this name with the catalog/schema qualification replaced by the given path, keeping the name
 	QualifiedName WithQualification(std::vector<Identifier> schema_path) const {

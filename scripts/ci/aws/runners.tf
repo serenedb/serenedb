@@ -98,6 +98,35 @@ module "runners" {
       }
     },
     {
+      for arch, pool in var.build_pools : "build-${arch}" => {
+        matcherConfig = {
+          labelMatchers = [pool.labels]
+          exactMatch    = true
+        }
+        runner_config = merge(local.runner, {
+          runner_architecture                  = arch
+          ami                                  = local.ami[arch]
+          runner_extra_labels                  = pool.labels
+          runner_name_prefix                   = "aws-build-"
+          instance_types                       = pool.instance_types
+          instance_allocation_strategy         = "capacity-optimized-prioritized"
+          runners_maximum_count                = -1
+          minimum_running_time_in_minutes      = var.build_runner_idle_minutes
+          scale_down_idle_confirmation_seconds = var.build_runner_idle_minutes * 60
+          delay_webhook_event                  = var.build_box_wait_seconds
+          enable_job_queued_check              = true
+          enable_on_demand_failover_for_errors = []
+          block_device_mappings = [{
+            device_name = "/dev/sda1"
+            volume_size = var.build_runner_disk_gb
+            volume_type = "gp3"
+            iops        = 6000
+            throughput  = 500
+          }]
+        })
+      }
+    },
+    {
       for type, machine in local.bench_machines : "bench-${replace(type, ".", "-")}" => {
         matcherConfig = {
           labelMatchers = [["bench", type]]
@@ -113,6 +142,8 @@ module "runners" {
           runners_maximum_count       = var.bench_runners_maximum_count
           runner_boot_time_in_minutes = var.bench_runner_boot_minutes
           userdata_post_install       = "mount -o remount,noinit_itable /"
+
+          enable_on_demand_failover_for_errors = ["InsufficientInstanceCapacity", "UnfulfillableCapacity"]
           block_device_mappings = [{
             device_name = "/dev/sda1"
             volume_size = machine.disk_gb

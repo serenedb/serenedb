@@ -117,11 +117,13 @@ class TestBase : public TestEnv, public ::testing::Test {
   const std::filesystem::path& test_dir() const { return _test_dir; }
 
  protected:
-  TestBase() = default;
+  TestBase();
+  ~TestBase() override;
   void SetUp() override;
   void TearDown() override;
 
  private:
+  const uint64_t _memory_limit;
   std::filesystem::path _test_dir;  // res_dir_/<test-name>
 };
 

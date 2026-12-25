@@ -108,6 +108,18 @@ struct SchemaPlace {
 
 using PathSchemas = absl::InlinedVector<std::optional<SchemaPlace>, 3>;
 
+struct WayToSchema {
+  struct Before {
+    const CatalogVersion* version = nullptr;
+    Oid schema = 0;
+  };
+
+  Oid schema = 0;
+  NameSet set = NameSet::Relations;
+  bool leads = false;
+  absl::InlinedVector<Before, 3> before;
+};
+
 struct SchemaOnPath {
   Oid place = 0;
   std::string name;
@@ -155,6 +167,7 @@ class Lookup final {
   Acting _acting;
   mutable Observer _observer;
   mutable PathSchemas _on_path;
+  mutable WayToSchema _way;
 };
 
 Lookup SessionLookup(duckdb::ClientContext& context);

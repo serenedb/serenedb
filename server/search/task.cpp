@@ -121,6 +121,7 @@ enum class TargetState : uint8_t {
 
 struct Target {
   std::weak_ptr<Store> store;
+  std::shared_ptr<std::atomic<bool>> outdated;
   size_t compaction_interval = 0;
   Clock::time_point compaction_at;
   Clock::duration backoff{};
@@ -300,6 +301,21 @@ ReleasedQueue& GetReleased() {
   return queue;
 }
 
+std::vector<std::shared_ptr<Store>> StoresOf(auto&& wanted) {
+  std::vector<std::shared_ptr<Store>> stores;
+  auto& targets = GetTargets();
+  absl::MutexLock lock{&targets.mutex};
+  for (const auto& target : targets.all) {
+    if (!wanted(*target)) {
+      continue;
+    }
+    if (auto store = target->store.lock()) {
+      stores.push_back(std::move(store));
+    }
+  }
+  return stores;
+}
+
 }  // namespace
 
 void DoCleanup(Store& idx) {
@@ -320,6 +336,7 @@ void AddMaintenanceTarget(const std::shared_ptr<Store>& store) {
   const auto& settings = store->GetTasksSettings();
   const auto now = Clock::now();
   target->store = store;
+  target->outdated = store->Outdated();
   target->compaction_interval = settings.compaction_interval_msec;
   target->compaction_at = now + ToDuration(target->compaction_interval);
   target->generation = store->CompactionGeneration();
@@ -468,21 +485,14 @@ bool ReleasedPending() noexcept {
 }
 
 std::vector<std::shared_ptr<Store>> LiveStores() {
-  std::vector<std::shared_ptr<Store>> stores;
-  auto& targets = GetTargets();
-  absl::MutexLock lock{&targets.mutex};
-  stores.reserve(targets.all.size());
-  for (const auto& target : targets.all) {
-    if (auto store = target->store.lock()) {
-      stores.push_back(std::move(store));
-    }
-  }
-  return stores;
+  return StoresOf([](const Target&) { return true; });
 }
 
 void PruneVersions(std::span<const Tick> running, Tick published,
                    std::span<const StoreSnapshots> stores) {
-  for (const auto& store : LiveStores()) {
+  for (const auto& store : StoresOf([](const Target& target) {
+         return target.outdated->load(std::memory_order_acquire);
+       })) {
     const auto* own = FindSnapshots(stores, store->GetId());
     store->PruneVersions(own ? std::span<const Tick>{own->running} : running,
                          published);
@@ -497,8 +507,15 @@ void CloseStores() {
 
 bool FreeVersions() {
   bool remaining = false;
-  for (const auto& store : LiveStores()) {
-    remaining = store->FreeVersions() || remaining;
+  for (const auto& store : StoresOf([](const Target& target) {
+         return target.outdated->load(std::memory_order_acquire) &&
+                target.outdated->exchange(false, std::memory_order_acq_rel);
+       })) {
+    const bool retired = store->FreeVersions();
+    if (retired || store->Versions().HasOlder()) {
+      store->Outdated()->store(true, std::memory_order_release);
+    }
+    remaining |= retired;
   }
   return remaining;
 }

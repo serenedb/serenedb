@@ -175,6 +175,7 @@ class Search final {
   Functions FindFunctions(const ArgumentNames& arguments);
   std::vector<SchemaOnPath> SchemasOnPath(bool implicit);
   CreateTarget WhereToCreate(bool temporary);
+  WayToSchema WayTo(Oid schema, NameSet set);
   bool LeadsTo(Oid schema, NameSet set, std::string_view key);
   bool LeadsTo(const Object& object, Oid part);
 
@@ -1020,6 +1021,22 @@ CreateTarget Search::WhereToCreate(bool temporary) {
                   ERR_MSG("no schema has been selected to create in"));
 }
 
+WayToSchema Search::WayTo(Oid schema, NameSet set) {
+  WayToSchema way{.schema = schema, .set = set};
+  ForEachSchema(set, [&](const SchemaPlace& in) {
+    if (in.IsRemote()) {
+      return true;
+    }
+    const auto oid = in.schema->header.oid;
+    way.leads = oid == schema;
+    if (!way.leads) {
+      way.before.push_back({.version = in.version, .schema = oid});
+    }
+    return way.leads;
+  });
+  return way;
+}
+
 bool Search::LeadsTo(Oid schema, NameSet set, std::string_view key) {
   const bool is_type = set == NameSet::Types;
   bool leads = false;
@@ -1420,9 +1437,20 @@ bool Lookup::Sees(const Object& object) const {
 }
 
 bool Lookup::LeadsTo(Oid schema, NameSet set, std::string_view key) const {
+  const bool only_names = set != NameSet::Types && !_context.uses;
+  if (only_names && _way.schema == schema && _way.set == set &&
+      (!_way.leads ||
+       absl::c_none_of(_way.before, [&](const WayToSchema::Before& before) {
+         return before.version->Find(NameView{before.schema, set, key}) != 0;
+       }))) {
+    return _way.leads;
+  }
   const duckdb::QualifiedName name;
-  return Search{_context, *this, _on_path, {.name = name}}.LeadsTo(schema, set,
-                                                                   key);
+  Search search{_context, *this, _on_path, {.name = name}};
+  if (only_names) {
+    _way = search.WayTo(schema, set);
+  }
+  return search.LeadsTo(schema, set, key);
 }
 
 bool Lookup::LeadsTo(const Object& object, Oid part) const {

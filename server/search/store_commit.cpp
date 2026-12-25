@@ -686,6 +686,7 @@ void Store::Publish(std::shared_ptr<StoreVersion> state, Tick tick,
   CountPieces(*state);
   state->Seal(Head().state.get());
   _versions->Publish(std::move(state), tick);
+  _outdated->store(true, std::memory_order_release);
 }
 
 void Store::CountPieces(const StoreVersion& state) noexcept {
@@ -1439,6 +1440,7 @@ void Store::Reopen(Tick tick, std::span<const uint64_t> entries) {
   CountPieces(*next);
   next->Seal(nullptr);
   _versions->Publish(std::move(next), tick);
+  _outdated->store(true, std::memory_order_release);
 }
 
 bool Store::Collectable(Tick oldest) const {
@@ -1513,6 +1515,7 @@ void Store::Recover(std::vector<std::shared_ptr<StoreEntry>> entries,
   CountPieces(*next);
   next->Seal(Head().state.get());
   _versions->ReplaceInitial(std::move(next));
+  _outdated->store(true, std::memory_order_release);
 }
 
 }  // namespace sdb::search

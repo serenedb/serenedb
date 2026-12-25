@@ -236,7 +236,7 @@ std::shared_ptr<PreparedStatementData> Planner::PrepareSQLStatement(
   if (keep) {
     prepared->uses = std::make_shared<sdb::catalog::PlanUses>(context);
   }
-  context.uses = prepared->uses;
+  context.uses.Swap(prepared->uses);
   binder->SetBindingMode(BindingMode::PREPARE);
   CreatePlan(std::move(statement));
   prepared->names = names;

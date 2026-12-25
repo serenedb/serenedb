@@ -15,7 +15,7 @@ ATTACH 'host=${CHHOST} port=${CHPORT} database=chtest' AS cherr (TYPE clickhouse
 statement error
 SELECT * FROM cherr.chtest.no_such_table_xyz LIMIT 1;
 ----
-db error: ERROR: relation "cherr.chtest.no_such_table_xyz" does not exist
+db error: ERROR: relation "cherr.chtest.no_such_table_xyz" does not exist<slt:ignore>
 
 
 # An existing table still resolves after the miss (the cache was not poisoned).

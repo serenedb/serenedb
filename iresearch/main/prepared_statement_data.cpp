@@ -24,6 +24,7 @@
 
 #include <utility>
 
+#include "catalog/transaction.h"
 #include "iresearch/execution/physical_plan_generator.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/prepared_statement.hpp"

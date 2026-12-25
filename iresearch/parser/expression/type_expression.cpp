@@ -356,12 +356,8 @@ std::unique_ptr<TypeExpression> TypeExpression::FromLogicalType(const LogicalTyp
 		break;
 	}
 
-	return std::make_unique<TypeExpression>(name, std::move(children));
-}
-
-std::unique_ptr<TypeExpression> TypeExpression::Bound(const LogicalType &type) {
-	auto result = FromLogicalType(type);
-	result->bound_type = type;
+	auto result = std::make_unique<TypeExpression>(name, std::move(children));
+	result->reference.builtin = sdb::catalog::Kind::Type;
 	return result;
 }
 

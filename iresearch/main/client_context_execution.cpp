@@ -479,9 +479,9 @@ std::shared_ptr<PreparedStatementData> ClientContext::Plan(
     planner.parameter_data.emplace(name, value);
   }
   const absl::Cleanup restore = [&, properties = planned_properties,
-                                 outer = std::exchange(uses, nullptr)] {
+                                 outer = uses.Swap(nullptr)] {
     planned_properties = properties;
-    uses = outer;
+    uses.Swap(outer);
   };
   {
     auto timer = profiler.StartTimer<MetricPlannerTotalTime>();
@@ -505,7 +505,7 @@ std::shared_ptr<PreparedStatementData> ClientContext::Plan(
     prepared->physical_plan =
       PhysicalPlanGenerator{*this}.Plan(std::move(planner.plan));
   }
-  uses.reset();
+  uses.Swap(nullptr);
   ReleaseShellResult(*this);
   return prepared;
 }

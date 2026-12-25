@@ -1493,6 +1493,7 @@ static std::unique_ptr<ParsedExpression> TransformAnyAllComparison(PEGTransforme
 					std::vector<std::unique_ptr<ParsedExpression>> element_type;
 					element_type.push_back(expr->Cast<CastExpression>().TargetType().Copy());
 					list_type = std::make_unique<TypeExpression>(Identifier("list"), std::move(element_type));
+					list_type->reference.builtin = sdb::catalog::Kind::Type;
 				} else if (expr->GetExpressionClass() == ExpressionClass::CONSTANT) {
 					auto elem_type = expr->Cast<ConstantExpression>().GetLiteral().ToValue().type();
 					list_type = TypeExpression::FromLogicalType(LogicalType::LIST(elem_type));

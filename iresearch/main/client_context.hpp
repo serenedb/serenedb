@@ -52,6 +52,7 @@
 #include "iresearch/main/client_config.hpp"
 #include "iresearch/main/client_context_file_opener.hpp"
 #include "iresearch/main/client_properties.hpp"
+#include "iresearch/main/plan_record.hpp"
 #include "iresearch/main/query_parameters.hpp"
 #include "iresearch/main/query_result.hpp"
 #include "iresearch/main/setting_info.hpp"
@@ -70,7 +71,6 @@ class QueryState;
 namespace sdb::catalog {
 
 class CatalogView;
-class PlanUses;
 class Session;
 class Transaction;
 enum class Isolation : uint8_t;
@@ -312,7 +312,7 @@ class ClientContext : public std::enable_shared_from_this<ClientContext> {
   irs::containers::FlatHashMap<std::string,
                                std::shared_ptr<PreparedStatementEntry>>
     prepared_statements;
-  std::shared_ptr<sdb::catalog::PlanUses> uses;
+  PlanRecord uses;
   optional_ptr<const AccessScope> access_scope;
   optional_ptr<const StatementProperties> planned_properties;
 

@@ -102,9 +102,8 @@ duckdb::LogicalType TruncatedTSQueryType(size_t n) {
   for (size_t i = 0; i < n; ++i) {
     ch.emplace_back(all[i].first, all[i].second);
   }
-  return duckdb::LogicalType::Builtin(duckdb::LogicalType::STRUCT(ch),
-                                      irs::pg::kTsquery,
-                                      std::string{kTSQueryTypeName});
+  return duckdb::LogicalType::STRUCT(ch).WithOid(irs::pg::kTsquery,
+                                                 std::string{kTSQueryTypeName});
 }
 
 duckdb::Value FullStruct(const duckdb::Value& scorer) {

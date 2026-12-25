@@ -21,7 +21,6 @@
 #pragma once
 
 #include <array>
-#include <atomic>
 #include <cstdint>
 #include <iresearch/common/constants.hpp>
 #include <iresearch/common/table_index.hpp>
@@ -78,6 +77,7 @@ class PlanUses final {
   void DependsOnData() noexcept { _depends_on_data = true; }
   void ReadsPointsOnly() noexcept { _points_only = true; }
   void DependsOnSegments() noexcept { _depends_on_segments = true; }
+  void ReadsElsewhere() noexcept { _reads_elsewhere = true; }
 
   void Finish(duckdb::ClientContext& context);
   bool Holds(duckdb::ClientContext& context);
@@ -173,8 +173,7 @@ class PlanUses final {
   Numbers _numbers;
   const CatalogVersion* _stored;
   const CatalogVersion* _session;
-  std::array<std::atomic<uint64_t>, duckdb::kMaxSettings / kBits>
-    _read_settings{};
+  std::array<uint64_t, duckdb::kMaxSettings / kBits> _read_settings{};
   std::vector<UsedObject> _objects;
   std::vector<std::shared_ptr<const Definition>> _definitions;
   std::vector<UsedOwner> _owners;
@@ -190,6 +189,7 @@ class PlanUses final {
   bool _depends_on_data = false;
   bool _points_only = false;
   bool _depends_on_segments = false;
+  bool _reads_elsewhere = false;
   bool _outdated = false;
 };
 

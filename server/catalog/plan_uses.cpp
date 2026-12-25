@@ -185,11 +185,7 @@ void PlanUses::NoteData(duckdb::ClientContext& context, const Object& relation,
 }
 
 void PlanUses::NoteSetting(uint32_t index) noexcept {
-  auto& word = _read_settings[index / kBits];
-  const auto bit = uint64_t{1} << (index % kBits);
-  if ((word.load(std::memory_order_relaxed) & bit) == 0) {
-    word.fetch_or(bit, std::memory_order_relaxed);
-  }
+  _read_settings[index / kBits] |= uint64_t{1} << (index % kBits);
 }
 
 void PlanUses::NoteSetting(std::string_view name, const duckdb::Value& value) {
@@ -215,8 +211,7 @@ void PlanUses::Finish(duckdb::ClientContext& context) {
     _definitions.push_back(context.View().Get(used.oid).definition);
   }
   for (size_t i = 0; i != _read_settings.size(); ++i) {
-    for (auto word = _read_settings[i].load(std::memory_order_relaxed);
-         word != 0; word &= word - 1) {
+    for (auto word = _read_settings[i]; word != 0; word &= word - 1) {
       const auto index =
         static_cast<uint32_t>(i * kBits + std::countr_zero(word));
       _settings.emplace_back(index,
@@ -326,8 +321,8 @@ bool PlanUses::Holds(duckdb::ClientContext& context) {
   Numbers now{context};
   if (now != _numbers) {
     const auto& view = context.View();
-    if (!SameSession(now) || !SameObjects(view) || !SameNames(view) ||
-        !SameSettings(context) || !HasRights(view)) {
+    if (_reads_elsewhere || !SameSession(now) || !SameObjects(view) ||
+        !SameNames(view) || !SameSettings(context) || !HasRights(view)) {
       return false;
     }
     _numbers = std::move(now);

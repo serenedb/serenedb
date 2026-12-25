@@ -35,7 +35,7 @@ SELECT SUM(i), SUM(j) FROM integers
 statement error
 INSERT INTO integers VALUES (NULL, NULL)
 ----
-<REGEX>:.*constraint failed.*
+<REGEX>:.*(constraint failed|null value in column "i" of relation "integers" violates not-null constraint).*
 
 
 statement ok
@@ -73,7 +73,7 @@ SELECT SUM(i), SUM(j) FROM integers
 statement error
 INSERT INTO integers VALUES (NULL, NULL)
 ----
-<REGEX>:.*constraint failed.*
+<REGEX>:.*(constraint failed|null value in column "i" of relation "integers" violates not-null constraint).*
 
 
 statement ok
@@ -111,4 +111,4 @@ SELECT SUM(i), SUM(j) FROM integers
 statement error
 INSERT INTO integers VALUES (NULL, NULL)
 ----
-<REGEX>:.*constraint failed.*
+<REGEX>:.*(constraint failed|null value in column "i" of relation "integers" violates not-null constraint).*

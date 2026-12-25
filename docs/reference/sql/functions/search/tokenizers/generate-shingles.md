@@ -2,7 +2,8 @@
 redirect_from:
     - /docs/sql/functions/search/tokenizers/generate_shingles
     - /docs/sql/statements/create_text_search_dictionary/shingle
-title: "generate_shingles"
+title: "generate_shingles: word n-grams for phrases"
+sidebar_label: generate_shingles
 description: "Join consecutive words into shingles, word n-grams such as `quick brown`, to index phrases as single terms. Covers phrase search and highlighting."
 split: headings
 sidebar_position: 11
@@ -10,7 +11,7 @@ sidebar_position: 11
 
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
-# generate_shingles
+# generate_shingles: word n-grams for phrases
 
 The `generate_shingles` template joins the tokens of a nested analyzer into word n-grams — shingles — so a multi-word sequence becomes a single term. It wraps another tokenizer, takes the base tokens that tokenizer produces, and emits the concatenation of every window of `MIN_GRAM` to `MAX_GRAM` consecutive tokens. With the default `MIN_GRAM` and `MAX_GRAM` of 2, `quick brown fox` yields the bigram terms `quick brown` and `brown fox` alongside the three words themselves, so a two-word sequence is matched by one term lookup instead of by combining two.
 

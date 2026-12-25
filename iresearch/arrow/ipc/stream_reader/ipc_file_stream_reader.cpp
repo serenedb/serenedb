@@ -133,7 +133,7 @@ bool IPCFileStreamReader::TryReadFooter() {
 	}
 
 	// One read usually holds the whole footer, which saves a round trip on remote files
-	const auto end_size = MinValue<idx_t>(file_size, kFooterReadBytes);
+	const auto end_size = std::min<idx_t>(file_size, kFooterReadBytes);
 	// A mismatch is reported by formatting the end of the buffer, so keep a NUL past it
 	auto end = allocator.Allocate(end_size + 1);
 	end.get()[end_size] = 0;
@@ -215,7 +215,7 @@ bool IPCFileStreamReader::TryIndexStream() {
 			return Mapped(offset, size);
 		}
 		if (offset < buffer_offset || offset + size > buffer_offset + buffer_size) {
-			const auto want = MinValue(MaxValue(size, index_ahead), file_size - offset);
+			const auto want = std::min(std::max(size, index_ahead), file_size - offset);
 			if (buffer.GetSize() < want) {
 				buffer = allocator.Allocate(want);
 			}
@@ -265,7 +265,7 @@ bool IPCFileStreamReader::TryIndexStream() {
 			break;
 		}
 		const auto header_size = sizeof(prefix) + static_cast<idx_t>(prefix.metadata_size);
-		if (header_size > file_size - offset || header_size > static_cast<idx_t>(NumericLimits<int32_t>::Maximum()) ||
+		if (header_size > file_size - offset || header_size > static_cast<idx_t>(std::numeric_limits<int32_t>::max()) ||
 		    !read_header(offset, header_size) || scratch.type != ArrowIpcMessageType::RECORD_BATCH) {
 			return false;
 		}

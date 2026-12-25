@@ -241,3 +241,19 @@ id	ep
 
 statement ok
 DROP TABLE tz_many;
+
+# ---------------------------------------------------------------------------
+# An offset with seconds, until the zone's first whole-hour offset.
+# ---------------------------------------------------------------------------
+
+statement ok
+SET TIME ZONE 'Europe/Berlin';
+
+query
+SELECT ts::VARCHAR AS r, ts::VARCHAR::TIMESTAMPTZ = ts AS reads_back
+FROM (VALUES (TIMESTAMPTZ '1850-06-01 12:34:56.5+00'), ('1893-03-31 23:06:31+00'), ('1893-03-31 23:06:32+00')) v(ts) ORDER BY ts;
+----
+r	reads_back
+1850-06-01 13:28:24.5+00:53:28	t
+1893-03-31 23:59:59+00:53:28	t
+1893-04-01 00:06:32+01	t

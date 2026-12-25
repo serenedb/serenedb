@@ -21,10 +21,10 @@ CHECKPOINT;
 
 # Verify expression statistics pruning reduces scanned rows.
 statement ok
-PRAGMA enable_profiling = 'json';
+SET enable_profiling = 'json';
 
 statement ok
-PRAGMA profiling_output = '${__TEST_DIR__}/statistics_filter_pruning_int_profile.json';
+SET profiling_output = '${__TEST_DIR__}/statistics_filter_pruning_int_profile.json';
 
 statement ok
 SET tracked_metrics = ['query.total_rows_scanned'];
@@ -98,10 +98,10 @@ statement ok
 CHECKPOINT;
 
 statement ok
-PRAGMA enable_profiling = 'json';
+SET enable_profiling = 'json';
 
 statement ok
-PRAGMA profiling_output = '${__TEST_DIR__}/statistics_filter_pruning_double_profile.json';
+SET profiling_output = '${__TEST_DIR__}/statistics_filter_pruning_double_profile.json';
 
 statement ok
 SET tracked_metrics = ['query.total_rows_scanned'];
@@ -150,10 +150,10 @@ statement ok
 CHECKPOINT;
 
 statement ok
-PRAGMA enable_profiling = 'json';
+SET enable_profiling = 'json';
 
 statement ok
-PRAGMA profiling_output = '${__TEST_DIR__}/statistics_filter_pruning_struct_profile.json';
+SET profiling_output = '${__TEST_DIR__}/statistics_filter_pruning_struct_profile.json';
 
 statement ok
 SET tracked_metrics = ['query.total_rows_scanned'];
@@ -191,10 +191,10 @@ EXPLAIN SELECT count(*) FROM stats_filter_prune_struct WHERE struct_extract(a, '
 physical_plan	<REGEX>:.*Column Filter.*\(struct_extract\(a, 'b'\) \+ 5\) > 1000000.*
 
 statement ok
-PRAGMA enable_profiling = 'json';
+SET enable_profiling = 'json';
 
 statement ok
-PRAGMA profiling_output = '${__TEST_DIR__}/statistics_filter_pruning_struct_extract_at_profile.json';
+SET profiling_output = '${__TEST_DIR__}/statistics_filter_pruning_struct_extract_at_profile.json';
 
 statement ok
 SET tracked_metrics = ['query.total_rows_scanned'];
@@ -368,13 +368,13 @@ statement ok
 CREATE DATABASE struct_pack_db WITH (ROW_GROUP_SIZE = 2048);
 
 statement ok
-CREATE TABLE struct_pack_db.inputs AS
+CREATE TABLE struct_pack_db.public.inputs AS
 SELECT CASE WHEN i % 2 = 0 THEN i ELSE NULL END AS i,
        CASE WHEN i % 2 = 0 THEN {'a': i} ELSE NULL END AS s
 FROM range(6144) tbl(i)
 
 query
-SELECT count(*) FROM struct_pack_db.inputs WHERE struct_pack(x := i) IS NULL;
+SELECT count(*) FROM struct_pack_db.public.inputs WHERE struct_pack(x := i) IS NULL;
 ----
 0
 
@@ -383,24 +383,24 @@ RESET enable_profiling;
 
 query
 EXPLAIN ANALYZE
-SELECT count(*) FROM struct_pack_db.inputs WHERE struct_pack(x := i) IS NULL;
+SELECT count(*) FROM struct_pack_db.public.inputs WHERE struct_pack(x := i) IS NULL;
 ----
 analyzed_plan	<REGEX>:.*EMPTY_RESULT.*
 
 query
 EXPLAIN ANALYZE
-SELECT count(*) FROM struct_pack_db.inputs WHERE struct_concat(s, {'b': 1}) IS NULL;
+SELECT count(*) FROM struct_pack_db.public.inputs WHERE struct_concat(s, {'b': 1}) IS NULL;
 ----
 analyzed_plan	<REGEX>:.*EMPTY_RESULT.*
 
 query
 EXPLAIN ANALYZE
-SELECT count(*) FROM struct_pack_db.inputs WHERE struct_insert(s, b := 1) IS NULL;
+SELECT count(*) FROM struct_pack_db.public.inputs WHERE struct_insert(s, b := 1) IS NULL;
 ----
 analyzed_plan	<REGEX>:.*EMPTY_RESULT.*
 
 query
 EXPLAIN ANALYZE
-SELECT count(*) FROM struct_pack_db.inputs WHERE struct_update(s, b := 1) IS NULL;
+SELECT count(*) FROM struct_pack_db.public.inputs WHERE struct_update(s, b := 1) IS NULL;
 ----
 analyzed_plan	<REGEX>:.*EMPTY_RESULT.*

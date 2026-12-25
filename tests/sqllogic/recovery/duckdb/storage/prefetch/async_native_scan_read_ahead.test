@@ -31,7 +31,7 @@ statement ok
 SET async_threads=4
 
 statement ok
-CALL enable_logging('AsyncTaskSchedule')
+CALL enable_logging('AsyncTaskSchedule', storage='memory')
 
 query
 SELECT count(*), sum(i) FROM integers

@@ -34,7 +34,8 @@ SELECT i FROM v1
 statement error already exists
 CREATE VIEW v1 AS SELECT 84;
 
-statement error cannot copy to view
+# A view gets an INSERT, no COPY, so PostgreSQL says why this one can't be written.
+statement error cannot insert into view "v1"
 INSERT INTO v1 VALUES (42);
 
 # FIXME - error message here is not very descriptive
@@ -50,8 +51,12 @@ INSERT INTO v1 VALUES (1, 1);
 statement ok
 CREATE VIEW IF NOT EXISTS v1 AS SELECT 84;
 
-statement ok
+# A replaced view keeps the names of its columns, here as well as on PostgreSQL.
+statement error cannot change name of view column "i" to "\?column\?"
 CREATE OR REPLACE VIEW v1 AS SELECT 84;
+
+statement ok
+CREATE OR REPLACE VIEW v1 AS SELECT 84 AS i;
 
 query
 SELECT * FROM v1
@@ -64,10 +69,10 @@ DROP TABLE v1
 statement ok
 DROP VIEW v1
 
-statement error Table with name v1 does not exist
+statement error relation "v1" does not exist
 SELECT * FROM v1
 
-statement error View with name v1 does not exist
+statement error view "v1" does not exist
 DROP VIEW v1
 
 statement ok

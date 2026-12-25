@@ -40,13 +40,14 @@
 #include <iresearch/http/settings.hpp>
 #include <iresearch/main/client_context_file_opener.hpp>
 #include <iresearch/main/connection.hpp>
-#include <iresearch/runtime/runtime.hpp>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <thread>
 #include <vector>
 
 #include "network/http_server.hpp"
+#include "test_resources.hpp"
 
 namespace irs::http {
 namespace {
@@ -515,7 +516,7 @@ TEST(HttpClientTest, ReadsOptionsFromSettings) {
     "http_proxy_username = 'user'",
     "http_proxy_password = 'secret'",
     "extra_http_headers = MAP {'X-One': '1'}"};
-  auto connection = Runtime::Get().CreateConnection();
+  auto connection = std::make_unique<duckdb::Connection>();
   for (auto setting : kSettings) {
     auto result = connection->Query(absl::StrCat("SET ", setting));
     ASSERT_FALSE(result->HasError()) << result->GetError();
@@ -548,13 +549,62 @@ TEST(HttpClientTest, ReadsOptionsFromSettings) {
     return Reply{Ok(head)};
   }};
   options = Fast();
-  options.extra_headers = {{"X-One", "1"}, {"X-Two", ""}};
+  options.extra_headers = {
+    {"Accept", "text/csv"}, {"X-One", "1"}, {"X-Two", ""}};
   const Header own[] = {{"X-Two", "mine"}};
   auto response = Fetch({.url = server.Url("/"), .headers = own}, options);
   ASSERT_EQ(response.status, 200) << response.error;
+  EXPECT_TRUE(absl::StrContains(response.body, "\r\nAccept: text/csv\r\n"));
+  EXPECT_FALSE(absl::StrContains(response.body, "*/*"));
   EXPECT_TRUE(absl::StrContains(response.body, "\r\nX-One: 1\r\n"));
   EXPECT_TRUE(absl::StrContains(response.body, "\r\nX-Two: mine\r\n"));
   EXPECT_FALSE(absl::StrContains(response.body, "X-Two:\r\n"));
+}
+
+TEST(HttpClientTest, TakesLimitsLongerThanTheClock) {
+  duckdb::Connection connection;
+  for (const std::string_view setting :
+       {"http_timeout", "http_connect_timeout_ms", "http_retry_wait_ms"}) {
+    const auto result = connection.Query(
+      absl::StrCat("SET ", setting, " = 18446744073709551615"));
+    ASSERT_FALSE(result->HasError()) << result->GetError();
+  }
+  duckdb::ClientContextFileOpener opener{*connection.context};
+  const auto options = ReadOptions(&opener);
+  static constexpr std::chrono::hours kYear{365 * 24};
+  EXPECT_GT(options.timeout, kYear);
+  EXPECT_GT(options.connect_timeout, kYear);
+  EXPECT_GT(options.retry_wait, kYear);
+
+  Server server{
+    [](const std::string&, const std::string&) { return Reply{Ok("hello")}; }};
+  const auto response = Fetch({.url = server.Url("/")}, options);
+  ASSERT_EQ(response.status, 200) << response.error;
+  EXPECT_EQ(response.body, "hello");
+}
+
+TEST(HttpClientTest, LogsTheUserAgentItSends) {
+  Server server{[](const std::string& head, const std::string&) {
+    return Reply{Ok(head)};
+  }};
+  duckdb::Connection connection;
+  ASSERT_FALSE(
+    connection.Query("CALL enable_logging('HTTP', storage := 'memory')")
+      ->HasError());
+  auto options = Fast();
+  options.logger = connection.context->logger;
+  auto response = Fetch({.url = server.Url("/none")}, options);
+  EXPECT_FALSE(absl::StrContains(response.body, "User-Agent"));
+  options.extra_headers = {{"user-agent", ""}};
+  response = Fetch({.url = server.Url("/empty")}, options);
+  EXPECT_TRUE(absl::StrContains(response.body, "\r\nUser-Agent:\r\n"));
+  const auto logged = connection.Query(
+    "SELECT list(request.headers['User-Agent'] ORDER BY request.url) "
+    "FROM sdb_logs_parsed('HTTP')");
+  connection.Query("CALL disable_logging()");
+  connection.Query("SET GLOBAL logging_storage = 'stdout'");
+  ASSERT_FALSE(logged->HasError()) << logged->GetError();
+  EXPECT_EQ(logged->Fetch()->GetValue(0, 0).ToString(), "['', NULL]");
 }
 
 TEST(HttpClientTest, KeepsCredentialsOnlyWithinTheOrigin) {

@@ -190,8 +190,8 @@ struct ICUTimeBucketFast {
 				continue;
 			}
 			const auto value = data[index].value;
-			min = any ? MinValue(min, value) : value;
-			max = any ? MaxValue(max, value) : value;
+			min = any ? std::min(min, value) : value;
+			max = any ? std::max(max, value) : value;
 			any = true;
 		}
 		return any;
@@ -218,7 +218,7 @@ struct ICUTimeBucketFast {
 			}
 			const auto first =
 			    DateTrunc::FloorDiv(DateTrunc::MonthIndex(day) - month_origin, width) * width + month_origin;
-			return ICUOriginDay::TryBucketStart(lut, DateTrunc::MonthIndexStartDays(first), bucket);
+			return lut.TryDayStart(DateTrunc::MonthIndexStartDays(first), bucket);
 		});
 	}
 
@@ -227,8 +227,7 @@ struct ICUTimeBucketFast {
 		if (!lut.TryOffset(micros, offset)) {
 			return false;
 		}
-		const auto local = micros + offset;
-		wall = local - DateTrunc::FloorDiv(local, Interval::MICROS_PER_DAY) * Interval::MICROS_PER_DAY;
+		wall = DateTrunc::FloorMod(micros + offset, Interval::MICROS_PER_DAY);
 		return true;
 	}
 
@@ -260,7 +259,7 @@ struct ICUTimeBucketFast {
 			counts[next] = count;
 			micros[next] = result;
 			next = (next + 1) % SIZE;
-			filled = MinValue(filled + 1, SIZE);
+			filled = std::min(filled + 1, SIZE);
 		}
 	};
 

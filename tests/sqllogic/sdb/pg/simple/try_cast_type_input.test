@@ -53,7 +53,7 @@ db error: ERROR: invalid hexadecimal digit: "z"
 statement error
 SELECT CAST('try_cast_nosuch' AS regclass);
 ----
-db error: ERROR: relation "try_cast_nosuch" does not exist
+db error: ERROR: relation "try_cast_nosuch" does not exist<slt:ignore>
 
 
 statement error

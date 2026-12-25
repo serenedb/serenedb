@@ -75,10 +75,10 @@ current_schemas
 # DOCS_TEST: current_setting
 # DOCS_TEST_BODY
 query
-SELECT current_setting('datestyle') AS current_setting;
+SELECT current_setting('search_path') AS current_setting;
 ----
 current_setting
-ISO, MDY
+"$user", public
 
 # DOCS_TEST: equi_width_bins
 # DOCS_TEST_BODY

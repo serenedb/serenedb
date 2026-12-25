@@ -725,6 +725,27 @@ a	b
 
 
 query
+SELECT quote_ident('columns') AS a, quote_ident('range') AS b, quote_ident('new') AS c, quote_ident('between') AS d, quote_ident('greatest') AS e;
+----
+a	b	c	d	e
+columns	range	new	"between"	"greatest"
+
+
+query
+SELECT 'information_schema.columns'::regclass::text AS relation;
+----
+relation
+information_schema.columns
+
+
+query
+SELECT quote_ident('') AS empty, quote_ident('1') AS digit, quote_ident('_') AS underscore;
+----
+empty	digit	underscore
+""	"1"	_
+
+
+query
 SELECT quote_ident('normal_ident');
 ----
 quote_ident
@@ -938,6 +959,22 @@ SELECT E'dat\U00000061' AS data, E'\u00e9' AS e_acute, E'\uD83D\uDE00' AS pair, 
 ----
 data	e_acute	pair	long_form	mixed_pair
 data	é	😀	😀	😀
+
+
+# the escapes of one letter, and a backslash before any other letter goes
+query
+SELECT E'\b\t\n\v\f\r\q'::bytea AS letters, E'a\vb' = 'a' || chr(11) || 'b' AS vertical_tab;
+----
+letters	vertical_tab
+\\x08090a0b0c0d71	t
+
+
+# an octal escape takes up to three digits and a hexadecimal one up to two
+query
+SELECT E'\1\2\3\4\5\6\7'::bytea AS one_digit, E'\18\29\3g\4 \5-'::bytea AS then_text, E'\x4g\xg'::bytea AS hexadecimal;
+----
+one_digit	then_text	hexadecimal
+\\x01020304050607	\\x0138023903670420052d	\\x04677867
 
 
 statement error invalid Unicode escape

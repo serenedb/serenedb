@@ -1,0 +1,220 @@
+# Two names that differ only in case are two names, for columns, tables, types,
+# fields and functions. SereneDB takes the other one when there is no exact one,
+# where PostgreSQL has an error.
+
+statement ok
+CREATE TABLE nae_t ("A" INT, a INT);
+
+
+statement ok
+INSERT INTO nae_t VALUES (2, 1), (2, 3), (1, 2);
+
+
+query
+SELECT "A", a, count(*) AS n FROM nae_t GROUP BY "A", a ORDER BY 1, 2;
+----
+A	a	n
+1	2	1
+2	1	1
+2	3	1
+
+
+query
+SELECT "A" FROM nae_t ORDER BY a;
+----
+A
+2
+1
+2
+
+
+query
+SELECT "a" FROM (SELECT 1 AS "A", 2 AS "a") s;
+----
+a
+2
+
+
+onlyif postgres
+statement error missing FROM-clause entry for table "NAE_T"
+SELECT "NAE_T".a FROM nae_t;
+
+
+skipif postgres
+query
+SELECT "NAE_T".a FROM nae_t ORDER BY a LIMIT 1;
+----
+a
+1
+
+
+onlyif postgres
+statement error column "zzz" does not exist
+SELECT a AS "ZZZ" FROM nae_t GROUP BY "zzz";
+
+
+skipif postgres
+query
+SELECT a AS "ZZZ" FROM nae_t GROUP BY "zzz" ORDER BY zzz;
+----
+ZZZ
+1
+2
+3
+
+
+# A generated column reads the column that it names.
+statement ok
+CREATE TABLE nae_g (x INT, "X" INT, g INT GENERATED ALWAYS AS (x + 100) STORED);
+
+
+statement ok
+INSERT INTO nae_g (x, "X") VALUES (1, 2);
+
+
+statement ok
+UPDATE nae_g SET "X" = 50;
+
+
+query
+SELECT x, "X", g FROM nae_g;
+----
+x	X	g
+1	50	101
+
+
+statement ok
+UPDATE nae_g SET x = 5;
+
+
+query
+SELECT x, "X", g FROM nae_g;
+----
+x	X	g
+5	50	105
+
+
+# Types and the fields of a composite type.
+statement ok
+CREATE TYPE "Text" AS ENUM ('a');
+
+
+statement ok
+CREATE TABLE nae_e (c "Text", d TEXT);
+
+
+statement error (invalid input value for enum "Text": "b"|Could not convert string 'b' to Text)
+INSERT INTO nae_e VALUES ('b', 'b');
+
+
+statement ok
+INSERT INTO nae_e VALUES ('a', 'b');
+
+
+query
+SELECT c, d FROM nae_e;
+----
+c	d
+a	b
+
+
+statement ok
+COMMENT ON TYPE "Text" IS 'an enum';
+
+
+onlyif postgres
+statement error type "INTEGER" does not exist
+SELECT 1::"INTEGER";
+
+
+skipif postgres
+query
+SELECT 1::"INTEGER" AS i;
+----
+i
+1
+
+
+statement ok
+CREATE TYPE nae_pair AS ("MixedCase" INT, mixedcase INT);
+
+
+query
+SELECT (ROW(1, 2)::nae_pair)."MixedCase", (ROW(1, 2)::nae_pair).mixedcase;
+----
+MixedCase	mixedcase
+1	2
+
+
+# Functions and procedures.
+statement ok
+CREATE FUNCTION "NaeFunc"(x INT) RETURNS INT LANGUAGE sql AS 'SELECT x + 1';
+
+
+query
+SELECT "NaeFunc"(1) AS v;
+----
+v
+2
+
+
+onlyif postgres
+statement error function naefunc\(integer\) does not exist
+SELECT NaeFunc(1);
+
+
+skipif postgres
+query
+SELECT NaeFunc(1) AS mixed_case;
+----
+mixed_case
+2
+
+
+statement error does not exist
+DROP FUNCTION NaeFunc(INT);
+
+
+statement ok
+CREATE FUNCTION naefunc(x INT) RETURNS INT LANGUAGE sql AS 'SELECT x + 2';
+
+
+query
+SELECT NaeFunc(1) AS lower_case, "NaeFunc"(1) AS mixed_case;
+----
+lower_case	mixed_case
+3	2
+
+
+statement ok
+DROP FUNCTION "NaeFunc"(INT);
+
+
+query
+SELECT NaeFunc(1) AS lower_case;
+----
+lower_case
+3
+
+
+statement ok
+CREATE PROCEDURE "NaeProc"() LANGUAGE sql AS 'INSERT INTO nae_t VALUES (7, 7)';
+
+
+statement ok
+CALL "NaeProc"();
+
+
+query
+SELECT count(*) AS n FROM nae_t WHERE "A" = 7;
+----
+n
+1
+
+
+statement ok
+DROP TABLE nae_e;
+
+
+statement ok
+DROP TYPE "Text";

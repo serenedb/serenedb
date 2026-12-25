@@ -23,9 +23,6 @@ SELECT 1;
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
-statement ok
-SET debug_physical_table_scan_execution_strategy=DEFAULT
-
 query
 SELECT sum(i + j) FROM (SELECT * FROM t1 POSITIONAL JOIN t2)
 ----

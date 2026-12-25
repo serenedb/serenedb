@@ -24,7 +24,6 @@
 #include <iresearch/common/memory_mapped_file.hpp>
 #include <iresearch/common/types/string_type.hpp>
 #include <iresearch/common/types/vector.hpp>
-#include <iresearch/main/database.hpp>
 #include <iresearch/storage/external_file_cache/input_file_reader.hpp>
 #include <iresearch/storage/object_cache.hpp>
 #include <memory>
@@ -43,9 +42,9 @@ bool StreamsFrames(const duckdb::LogicalType& type);
 
 class ReadContext final : public BlockManager {
  public:
-  explicit ReadContext(duckdb::DatabaseInstance& db);
+  ReadContext();
   explicit ReadContext(const SegmentReader& reader, bool random_access = false);
-  ReadContext(duckdb::DatabaseInstance& db, const duckdb::InputFile* file);
+  explicit ReadContext(const duckdb::InputFile* file);
   ~ReadContext() final;
 
   ReadContext(const ReadContext&) = delete;
@@ -61,8 +60,12 @@ class ReadContext final : public BlockManager {
   void SetReadAhead(bool read_ahead) noexcept { _read_ahead = read_ahead; }
   bool MergeRead() const noexcept { return _merge_read; }
   void SetMergeRead(bool merge_read) noexcept { _merge_read = merge_read; }
-  duckdb::ObjectCache* Cache() const noexcept { return _cache; }
-  void SetCache(duckdb::ObjectCache* cache) noexcept { _cache = cache; }
+  const duckdb::GlobalObjectCache::Handle& Cache() const noexcept {
+    return _cache;
+  }
+  void SetCache(duckdb::GlobalObjectCache::Handle cache) noexcept {
+    _cache = std::move(cache);
+  }
   bool Streams() const noexcept { return _merge_read && _streams; }
   void SetStreams(bool streams) noexcept { _streams = streams; }
 
@@ -78,7 +81,7 @@ class ReadContext final : public BlockManager {
     uint64_t cache_id = 0;
     uint64_t file_offset = 0;
     std::atomic<bool>* touched = nullptr;
-    duckdb::ObjectCache* cache = nullptr;
+    duckdb::GlobalObjectCache::Handle cache;
     bool streams = false;
   };
 
@@ -89,9 +92,6 @@ class ReadContext final : public BlockManager {
     duckdb::block_id_t block_id, duckdb::FileBuffer* source_buffer) final;
 
   void Read(duckdb::QueryContext context, duckdb::Block& block) final;
-  void ReadBlocks(duckdb::QueryContext context, duckdb::FileBuffer& buffer,
-                  duckdb::block_id_t start_block,
-                  duckdb::idx_t block_count) final;
 
  private:
   void ResetFile(const duckdb::InputFile* file);
@@ -104,13 +104,13 @@ class ReadContext final : public BlockManager {
   bool _random_access = false;
   bool _read_ahead = true;
   bool _merge_read = false;
-  duckdb::ObjectCache* _cache;
+  duckdb::GlobalObjectCache::Handle _cache;
   bool _streams = false;
 };
 
-std::shared_ptr<ReadContext> MergeReadContext(const SegmentReader& reader,
-                                              duckdb::ObjectCache* cache,
-                                              bool streams = false);
+std::shared_ptr<ReadContext> MergeReadContext(
+  const SegmentReader& reader, const duckdb::GlobalObjectCache::Scope* cache,
+  bool streams = false);
 
 inline bool Touched(const ReadContext::CacheSlot& slot) noexcept {
   return slot.touched->load(std::memory_order_relaxed);

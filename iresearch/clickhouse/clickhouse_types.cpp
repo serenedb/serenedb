@@ -22,24 +22,34 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
 #include <absl/strings/numbers.h>
 #include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
 #include <absl/strings/str_replace.h>
 
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/types/date.hpp"
-#include "iresearch/common/types/decimal.hpp"
-#include "iresearch/common/types/timestamp.hpp"
-#include "iresearch/common/vector/flat_vector.hpp"
-#include "iresearch/common/vector/list_vector.hpp"
-#include "iresearch/common/vector/map_vector.hpp"
-#include "iresearch/common/vector/string_vector.hpp"
-#include "iresearch/common/vector/struct_vector.hpp"
-#include "iresearch/common/vector_operations/vector_operations.hpp"
-#include "iresearch/database_connector/query/query_writer.hpp"
+#include <algorithm>
+#include <iresearch/clickhouse/clickhouse_dialect.hpp>
+#include <iresearch/common/types/date.hpp>
+#include <iresearch/common/types/decimal.hpp>
+#include <iresearch/common/types/timestamp.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
+#include <iresearch/common/vector/list_vector.hpp>
+#include <iresearch/common/vector/map_vector.hpp>
+#include <iresearch/common/vector/string_vector.hpp>
+#include <iresearch/common/vector/struct_vector.hpp>
+#include <iresearch/common/vector_operations/vector_operations.hpp>
+#include <iresearch/database_connector/sql_writer.hpp>
+#include <iresearch/utils/pg/errcodes.hpp>
+#include <iresearch/utils/pg/sql_exception_macro.hpp>
 
-namespace duckdb {
+namespace sdb::remote {
 namespace {
+
+using duckdb::idx_t;
+using duckdb::LogicalType;
+using duckdb::LogicalTypeId;
+using duckdb::Vector;
 
 constexpr int64_t kDate32Min = -25567;
 constexpr int64_t kDate32Max = 120529;
@@ -76,18 +86,14 @@ constexpr SimpleType kSimpleTypes[] = {
   {"Nothing", LogicalTypeId::VARCHAR, "String"},
 };
 
-struct Unsupported {};
-
 class TypeParser {
  public:
   explicit TypeParser(std::string_view text) : _text{text} {}
 
-  ClickHouseType Parse() {
+  std::optional<ClickHouseType> Parse() {
     auto result = Type();
-    if (Skip() != _text.size()) {
-      throw Unsupported{};
-    }
-    return result;
+    return _failed || Skip() != _text.size() ? std::nullopt
+                                             : std::optional{std::move(result)};
   }
 
  private:
@@ -98,27 +104,41 @@ class TypeParser {
     return _pos;
   }
 
+  bool At(char c) { return Skip() < _text.size() && _text[_pos] == c; }
+
   bool Consume(char c) {
-    if (Skip() < _text.size() && _text[_pos] == c) {
-      ++_pos;
-      return true;
+    if (!At(c)) {
+      return false;
     }
-    return false;
+    ++_pos;
+    return true;
+  }
+
+  bool Next() { return !_failed && Consume(','); }
+
+  void Fail() {
+    _failed = true;
+    _pos = _text.size();
   }
 
   void Expect(char c) {
     if (!Consume(c)) {
-      throw Unsupported{};
+      Fail();
     }
+  }
+
+  void SkipQuoted(char quote) {
+    for (; _pos < _text.size() && _text[_pos] != quote; ++_pos) {
+      _pos += _text[_pos] == '\\' ? 1 : 0;
+    }
+    _pos = std::min(_pos, _text.size());
+    Expect(quote);
   }
 
   std::string_view Word() {
     const auto start = Skip();
-    if (_pos < _text.size() && _text[_pos] == '`') {
-      for (++_pos; _pos < _text.size() && _text[_pos] != '`'; ++_pos) {
-        _pos += _text[_pos] == '\\' ? 1 : 0;
-      }
-      Expect('`');
+    if (Consume('`')) {
+      SkipQuoted('`');
     } else {
       while (_pos < _text.size() &&
              (absl::ascii_isalnum(_text[_pos]) || _text[_pos] == '_')) {
@@ -126,23 +146,20 @@ class TypeParser {
       }
     }
     if (_pos == start) {
-      throw Unsupported{};
+      Fail();
     }
-    return _text.substr(start, _pos - start);
+    return _failed ? std::string_view{} : _text.substr(start, _pos - start);
   }
 
-  std::string_view Literal() {
+  std::string_view Quoted() {
     const auto start = Skip();
     Expect('\'');
-    for (; _pos < _text.size() && _text[_pos] != '\''; ++_pos) {
-      _pos += _text[_pos] == '\\' ? 1 : 0;
-    }
-    Expect('\'');
-    return _text.substr(start, _pos - start);
+    SkipQuoted('\'');
+    return _failed ? std::string_view{} : _text.substr(start, _pos - start);
   }
 
-  std::string Unquoted() {
-    const auto literal = Literal();
+  std::string Label() {
+    const auto literal = Quoted();
     std::string result;
     for (size_t i = 1; i + 1 < literal.size(); ++i) {
       if (literal[i] != '\\') {
@@ -183,7 +200,7 @@ class TypeParser {
     }
     int64_t value = 0;
     if (!absl::SimpleAtoi(_text.substr(start, _pos - start), &value)) {
-      throw Unsupported{};
+      Fail();
     }
     return value;
   }
@@ -191,7 +208,7 @@ class TypeParser {
   ClickHouseType Child(std::string_view& source) {
     const auto start = Skip();
     auto result = Type();
-    source = _text.substr(start, _pos - start);
+    source = _failed ? std::string_view{} : _text.substr(start, _pos - start);
     return result;
   }
 
@@ -204,23 +221,26 @@ class TypeParser {
     const auto* simple = absl::c_find_if(
       kSimpleTypes, [&](const SimpleType& type) { return type.name == name; });
     if (simple == std::end(kSimpleTypes)) {
-      throw Unsupported{};
+      Fail();
+      return {};
     }
-    return {.type = LogicalType{simple->type},
-            .wire = std::string{simple->wire},
-            .time = simple->time};
+    return {
+      .type = LogicalType{simple->type},
+      .wire = std::string{simple->wire},
+      .time = simple->time,
+    };
   }
 
   ClickHouseType Tuple() {
     ClickHouseType result;
-    child_list_t<LogicalType> fields;
+    duckdb::child_list_t<LogicalType> fields;
     std::string wire;
     bool changed = false;
     do {
       const auto start = Skip();
       std::string_view name = Word();
-      if (Skip() == _text.size() || _text[_pos] == ',' || _text[_pos] == ')' ||
-          _text[_pos] == '(') {
+      if (!_failed &&
+          (Skip() == _text.size() || At(',') || At(')') || At('('))) {
         _pos = start;
         name = {};
       }
@@ -229,15 +249,14 @@ class TypeParser {
       changed |= !child.wire.empty();
       absl::StrAppend(&wire, fields.empty() ? "" : ", ", name,
                       name.empty() ? "" : " ", Wire(child, source));
-      auto field = name.empty()
-                     ? std::to_string(fields.size() + 1)
-                     : (name.starts_with('`')
-                          ? absl::StrReplaceAll(name.substr(1, name.size() - 2),
-                                                {{"\\`", "`"}, {"\\\\", "\\"}})
-                          : std::string{name});
-      fields.emplace_back(Identifier{std::move(field)}, child.type);
+      auto field = name.empty() ? absl::StrCat(fields.size() + 1)
+                   : name.starts_with('`')
+                     ? absl::StrReplaceAll(name.substr(1, name.size() - 2),
+                                           {{"\\`", "`"}, {"\\\\", "\\"}})
+                     : std::string{name};
+      fields.emplace_back(duckdb::Identifier{std::move(field)}, child.type);
       result.children.push_back(std::move(child));
-    } while (Consume(','));
+    } while (Next());
     result.type = LogicalType::STRUCT(std::move(fields));
     if (changed) {
       result.wire = absl::StrCat("Tuple(", wire, ")");
@@ -247,6 +266,9 @@ class TypeParser {
 
   ClickHouseType Type() {
     const auto name = Word();
+    if (_failed) {
+      return {};
+    }
     if (!Consume('(')) {
       return Simple(name);
     }
@@ -275,6 +297,9 @@ class TypeParser {
       Expect(',');
       std::string_view value_source;
       auto value = Child(value_source);
+      if (_failed) {
+        return {};
+      }
       result.type = LogicalType::MAP(key.type, value.type);
       if (!key.wire.empty() || !value.wire.empty()) {
         result.wire = absl::StrCat("Map(", Wire(key, source), ", ",
@@ -288,14 +313,15 @@ class TypeParser {
       const auto width = Number();
       Expect(',');
       const auto scale = Number();
-      if (width > Decimal::MAX_WIDTH_DECIMAL) {
-        throw Unsupported{};
+      if (_failed || width > duckdb::Decimal::MAX_WIDTH_DECIMAL) {
+        Fail();
+        return {};
       }
       result.type = LogicalType::DECIMAL(static_cast<uint8_t>(width),
                                          static_cast<uint8_t>(scale));
     } else if (name == "DateTime64") {
       const auto precision = Number();
-      const auto zone = Consume(',') ? Literal() : std::string_view{};
+      const auto zone = Consume(',') ? Quoted() : std::string_view{};
       result.type = LogicalType::TIMESTAMP;
       result.time = ClickHouseTime::DateTime64;
       if (precision != 6) {
@@ -305,23 +331,22 @@ class TypeParser {
     } else if (name == "DateTime") {
       result.type = LogicalType::TIMESTAMP;
       result.time = ClickHouseTime::DateTime;
-      result.wire = absl::StrCat("DateTime64(6, ", Literal(), ")");
+      result.wire = absl::StrCat("DateTime64(6, ", Quoted(), ")");
     } else if (name == "FixedString") {
       Number();
       result.type = LogicalType::VARCHAR;
       result.wire = "String";
     } else if (name == "Enum8" || name == "Enum16") {
-      std::vector<std::pair<int16_t, std::string>> entries;
+      std::vector<ClickHouseEnum::Entry> entries;
       do {
-        auto label = Unquoted();
+        auto label = Label();
         Expect('=');
         entries.emplace_back(static_cast<int16_t>(Number()), std::move(label));
-      } while (Consume(','));
+      } while (Next());
       result.type = LogicalType::VARCHAR;
-      result.labels =
-        std::make_shared<const ClickHouseEnum>(std::move(entries));
+      result.labels = std::make_unique<const ClickHouseEnum>(entries);
     } else {
-      throw Unsupported{};
+      Fail();
     }
     Expect(')');
     return result;
@@ -329,6 +354,7 @@ class TypeParser {
 
   std::string_view _text;
   size_t _pos = 0;
+  bool _failed = false;
 };
 
 bool IsCompound(const LogicalType& type) {
@@ -343,36 +369,26 @@ bool IsCompound(const LogicalType& type) {
   }
 }
 
-bool Contains(std::string_view text, std::string_view part) {
-  return text.find(part) != std::string_view::npos;
-}
-
-bool ChildNullable(const LogicalType& child) { return !IsCompound(child); }
-
-int64_t Raw(date_t value) { return value.days; }
-int64_t Raw(timestamp_t value) { return value.value; }
-Value Show(date_t value) { return Value::DATE(value); }
-Value Show(timestamp_t value) { return Value::TIMESTAMP(value); }
-
-template<typename T>
-void CheckValues(Vector& vector, idx_t count, int64_t low, int64_t high,
-                 std::string_view clickhouse_type) {
-  UnifiedVectorFormat format;
-  vector.ToUnifiedFormat(format);
-  const auto* values = UnifiedVectorFormat::GetData<T>(format);
-  for (idx_t row = 0; row < count; ++row) {
-    const auto index = format.sel->get_index(row);
-    if (!format.validity.RowIsValid(index)) {
-      continue;
-    }
-    const auto value = values[index];
-    if (!value.IsFinite() || Raw(value) < low || Raw(value) > high) {
-      throw InvalidInputException(
-        "%s value %s is outside the range of the ClickHouse %s type",
-        vector.GetType().ToString(), Show(value).ToString(),
-        std::string{clickhouse_type});
-    }
+bool ComparesDifferently(const LogicalType& type,
+                         std::string_view remote_type) {
+  switch (type.id()) {
+    case LogicalTypeId::FLOAT:
+    case LogicalTypeId::DOUBLE:
+    case LogicalTypeId::DATE:
+    case LogicalTypeId::TIMESTAMP:
+    case LogicalTypeId::UUID:
+      return true;
+    default:
+      break;
   }
+  const auto names = [&](std::string_view part) {
+    return absl::StrContains(remote_type, part);
+  };
+  return (IsCompound(type) && (names("Float32") || names("Float64") ||
+                               names("UUID") || names("Date"))) ||
+         names("Enum8(") || names("Enum16(") || names("IPv4") ||
+         names("IPv6") || names("JSON") || names("Variant(") ||
+         names("Dynamic");
 }
 
 std::string Select(std::string column, const ClickHouseType& type) {
@@ -388,16 +404,48 @@ std::string Select(std::string column, const ClickHouseType& type) {
       break;
   }
   if (type.type.id() == LogicalTypeId::DECIMAL) {
-    const auto width = DecimalType::GetWidth(type.type);
+    const auto width = duckdb::DecimalType::GetWidth(type.type);
     return absl::StrCat("reinterpret(", column, ", '",
-                        width <= Decimal::MAX_WIDTH_INT32   ? "Int32"
-                        : width <= Decimal::MAX_WIDTH_INT64 ? "Int64"
-                                                            : "Int128",
+                        width <= duckdb::Decimal::MAX_WIDTH_INT32   ? "Int32"
+                        : width <= duckdb::Decimal::MAX_WIDTH_INT64 ? "Int64"
+                                                                    : "Int128",
                         "')");
   }
   return type.wire.empty()
            ? column
            : absl::StrCat("CAST(", column, " AS ", type.wire, ")");
+}
+
+int64_t Raw(duckdb::date_t value) { return value.days; }
+int64_t Raw(duckdb::timestamp_t value) { return value.value; }
+duckdb::Value Show(duckdb::date_t value) { return duckdb::Value::DATE(value); }
+duckdb::Value Show(duckdb::timestamp_t value) {
+  return duckdb::Value::TIMESTAMP(value);
+}
+
+[[noreturn]] void ThrowOutOfRange(const duckdb::Value& value,
+                                  std::string_view type) {
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_FIELD_OVERFLOW),
+                  ERR_MSG(value.type().ToString(), " value ", value.ToString(),
+                          " is out of range for the ClickHouse type ", type));
+}
+
+template<typename T>
+void CheckValues(Vector& vector, idx_t count, int64_t low, int64_t high,
+                 std::string_view type) {
+  duckdb::UnifiedVectorFormat format;
+  vector.ToUnifiedFormat(format);
+  const auto* values = duckdb::UnifiedVectorFormat::GetData<T>(format);
+  for (idx_t row = 0; row != count; ++row) {
+    const auto index = format.sel->get_index(row);
+    if (!format.validity.RowIsValid(index)) {
+      continue;
+    }
+    const auto value = values[index];
+    if (!value.IsFinite() || Raw(value) < low || Raw(value) > high) {
+      ThrowOutOfRange(Show(value), type);
+    }
+  }
 }
 
 bool HasLabels(const ClickHouseType& type) {
@@ -407,81 +455,97 @@ bool HasLabels(const ClickHouseType& type) {
 template<typename T>
 void MapLabels(const ClickHouseEnum& labels, Vector& source, Vector& target,
                idx_t count) {
-  UnifiedVectorFormat format;
+  duckdb::UnifiedVectorFormat format;
   source.ToUnifiedFormat(format);
-  const auto* values = UnifiedVectorFormat::GetData<T>(format);
-  const auto* names = FlatVector::GetData<string_t>(labels.labels);
-  auto* out = FlatVector::GetDataMutable<string_t>(target);
-  auto& validity = FlatVector::ValidityMutable(target);
-  for (idx_t row = 0; row < count; ++row) {
+  const auto* values = duckdb::UnifiedVectorFormat::GetData<T>(format);
+  const auto* names =
+    duckdb::FlatVector::GetData<duckdb::string_t>(labels.labels);
+  auto* out = duckdb::FlatVector::GetDataMutable<duckdb::string_t>(target);
+  auto& validity = duckdb::FlatVector::ValidityMutable(target);
+  const auto* positions = labels.positions.data();
+  const auto known = static_cast<uint32_t>(labels.positions.size());
+  const auto first = labels.first;
+  for (idx_t row = 0; row != count; ++row) {
     const auto index = format.sel->get_index(row);
     if (!format.validity.RowIsValid(index)) {
       validity.SetInvalid(row);
       continue;
     }
-    const int16_t value = values[index];
-    const auto it = absl::c_lower_bound(labels.values, value);
-    out[row] = it != labels.values.end() && *it == value
-                 ? names[it - labels.values.begin()]
-                 : StringVector::AddString(target, absl::StrCat(value));
+    const auto at = static_cast<uint32_t>(int32_t{values[index]} - first);
+    const auto position = at < known ? positions[at] : ClickHouseEnum::kUnknown;
+    out[row] = position != ClickHouseEnum::kUnknown
+                 ? names[position]
+                 : duckdb::StringVector::AddString(
+                     target, absl::StrCat(int32_t{values[index]}));
   }
-  StringVector::AddHeapReference(target, labels.labels);
+  duckdb::StringVector::AddHeapReference(target, labels.labels);
+}
+
+std::string Literals(const std::vector<duckdb::Value>& values) {
+  return absl::StrJoin(values, ", ",
+                       [](std::string* out, const duckdb::Value& value) {
+                         absl::StrAppend(out, ClickHouseLiteral(value));
+                       });
+}
+
+[[noreturn]] void ThrowNoType(const LogicalType& type) {
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                  ERR_MSG("ClickHouse has no type for ", type.ToString()));
 }
 
 }  // namespace
 
-std::optional<ClickHouseType> ParseClickHouseType(std::string_view text) {
-  try {
-    return TypeParser{text}.Parse();
-  } catch (const Unsupported&) {
-    return std::nullopt;
+ClickHouseEnum::ClickHouseEnum(std::span<const Entry> entries)
+  : labels{LogicalType::VARCHAR, std::max<idx_t>(entries.size(), 1)} {
+  if (entries.empty()) {
+    return;
+  }
+  const auto [low, high] =
+    absl::c_minmax_element(entries, [](const Entry& left, const Entry& right) {
+      return left.value < right.value;
+    });
+  first = low->value;
+  positions.assign(high->value - first + 1, kUnknown);
+  auto* names = duckdb::FlatVector::GetDataMutable<duckdb::string_t>(labels);
+  for (size_t i = 0; i != entries.size(); ++i) {
+    names[i] = duckdb::StringVector::AddString(labels, entries[i].label);
+    positions[entries[i].value - first] = static_cast<int32_t>(i);
   }
 }
 
-ClickHouseEnum::ClickHouseEnum(
-  std::vector<std::pair<int16_t, std::string>> entries)
-  : labels{LogicalType::VARCHAR, MaxValue<idx_t>(entries.size(), 1)} {
-  absl::c_sort(entries);
-  auto* names = FlatVector::GetDataMutable<string_t>(labels);
-  values.reserve(entries.size());
-  for (idx_t i = 0; i < entries.size(); ++i) {
-    values.push_back(entries[i].first);
-    names[i] = StringVector::AddString(labels, entries[i].second);
-  }
+void AddClickHouseColumn(catalog::RemoteObject& object, ClickHouseOwn& own,
+                         std::string name, std::string type,
+                         bool binary_as_blob) {
+  auto quoted = QuotedName(kClickHouseDialect, name);
+  auto parsed = TypeParser{type}.Parse();
+  const bool blob =
+    binary_as_blob && (type == "String" || type.starts_with("FixedString("));
+  auto logical = blob     ? LogicalType{LogicalType::BLOB}
+                 : parsed ? parsed->type
+                          : LogicalType{LogicalType::VARCHAR};
+  auto select =
+    parsed ? Select(quoted, *parsed) : absl::StrCat("toString(", quoted, ")");
+  const bool comparable = parsed && !ComparesDifferently(logical, type);
+  own.columns.push_back(
+    {.name = std::move(quoted), .select = std::move(select)});
+  own.types.push_back(std::move(parsed));
+  object.columns.push_back({
+    .name = std::move(name),
+    .remote_type = std::move(type),
+    .type = std::move(logical),
+    .comparable = comparable,
+  });
 }
 
-void ClickHouseColumns::Add(std::string name, std::string type,
-                            bool binary_as_blob) {
-  auto quoted = ClickHouseQuoteIdentifier(name);
-  auto source = ParseClickHouseType(type);
-  if (source) {
-    types.push_back(binary_as_blob &&
-                        (type == "String" || type.starts_with("FixedString("))
-                      ? LogicalType::BLOB
-                      : source->type);
-    selects.push_back(Select(std::move(quoted), *source));
-  } else {
-    types.push_back(LogicalType::VARCHAR);
-    selects.push_back(absl::StrCat("toString(", quoted, ")"));
-  }
-  parsed.push_back(std::move(source));
-  names.push_back(std::move(name));
-  clickhouse_types.push_back(std::move(type));
-}
-
-bool ClickHouseColumns::PushdownUnsafe(idx_t column) const {
-  return !parsed[column] ||
-         ClickHouseComparisonUnsafe(types[column], clickhouse_types[column]);
-}
-
-void ClickHouseConvert(ClientContext& context, const ClickHouseType* type,
-                       Vector& source, Vector& target, idx_t count) {
+void ClickHouseConvert(duckdb::ClientContext& context,
+                       const ClickHouseType* type, Vector& source,
+                       Vector& target, idx_t count) {
   if (source.GetType() == target.GetType()) {
     target.Reference(source);
     return;
   }
   if (!type || !HasLabels(*type)) {
-    VectorOperations::Cast(context, source, target, count);
+    duckdb::VectorOperations::Cast(context, source, target, count);
     return;
   }
   if (type->labels) {
@@ -493,39 +557,105 @@ void ClickHouseConvert(ClientContext& context, const ClickHouseType* type,
     return;
   }
   source.Flatten();
-  FlatVector::SetValidity(target, FlatVector::Validity(source));
+  duckdb::FlatVector::SetValidity(target, duckdb::FlatVector::Validity(source));
   switch (target.GetType().id()) {
     case LogicalTypeId::LIST:
     case LogicalTypeId::MAP: {
-      std::copy_n(FlatVector::GetData<list_entry_t>(source), count,
-                  FlatVector::GetDataMutable<list_entry_t>(target));
-      const auto size = ListVector::GetListSize(source);
-      ListVector::Reserve(target, size);
-      auto& from = ListVector::GetChildMutable(source);
-      auto& to = ListVector::GetChildMutable(target);
+      std::copy_n(
+        duckdb::FlatVector::GetData<duckdb::list_entry_t>(source), count,
+        duckdb::FlatVector::GetDataMutable<duckdb::list_entry_t>(target));
+      const auto size = duckdb::ListVector::GetListSize(source);
+      duckdb::ListVector::Reserve(target, size);
+      auto& from = duckdb::ListVector::GetChildMutable(source);
+      auto& to = duckdb::ListVector::GetChildMutable(target);
       if (target.GetType().id() == LogicalTypeId::LIST) {
         ClickHouseConvert(context, &type->children[0], from, to, size);
       } else {
         from.Flatten();
-        FlatVector::SetValidity(to, FlatVector::Validity(from));
-        for (idx_t i = 0; i < 2; ++i) {
+        duckdb::FlatVector::SetValidity(to, duckdb::FlatVector::Validity(from));
+        for (idx_t i = 0; i != 2; ++i) {
           ClickHouseConvert(context, &type->children[i],
-                            StructVector::GetEntries(from)[i],
-                            StructVector::GetEntries(to)[i], size);
+                            duckdb::StructVector::GetEntries(from)[i],
+                            duckdb::StructVector::GetEntries(to)[i], size);
         }
       }
-      ListVector::SetListSize(target, size);
+      duckdb::ListVector::SetListSize(target, size);
       return;
     }
     case LogicalTypeId::STRUCT:
-      for (idx_t i = 0; i < type->children.size(); ++i) {
+      for (idx_t i = 0; i != type->children.size(); ++i) {
         ClickHouseConvert(context, &type->children[i],
-                          StructVector::GetEntries(source)[i],
-                          StructVector::GetEntries(target)[i], count);
+                          duckdb::StructVector::GetEntries(source)[i],
+                          duckdb::StructVector::GetEntries(target)[i], count);
       }
       return;
     default:
-      VectorOperations::Cast(context, source, target, count);
+      duckdb::VectorOperations::Cast(context, source, target, count);
+  }
+}
+
+void ClickHouseConvert(duckdb::ClientContext& context,
+                       duckdb::DataChunk& source, duckdb::DataChunk& target,
+                       idx_t count,
+                       std::span<const ClickHouseType* const> types) {
+  for (idx_t i = 0; i != target.ColumnCount(); ++i) {
+    ClickHouseConvert(context, i < types.size() ? types[i] : nullptr,
+                      source.data[i], target.data[i], count);
+  }
+  target.SetChildCardinality(count);
+}
+
+bool HasTime(const ClickHouseType& type) {
+  return type.time != ClickHouseTime::None ||
+         absl::c_any_of(type.children, HasTime);
+}
+
+void CheckClickHouseRange(const ClickHouseType& type, Vector& vector,
+                          idx_t count) {
+  switch (vector.GetType().id()) {
+    case LogicalTypeId::LIST:
+      if (type.children.size() == 1) {
+        CheckClickHouseRange(type.children[0],
+                             duckdb::ListVector::GetChildMutable(vector),
+                             duckdb::ListVector::GetListSize(vector));
+      }
+      return;
+    case LogicalTypeId::MAP:
+      if (type.children.size() == 2) {
+        const auto size = duckdb::ListVector::GetListSize(vector);
+        CheckClickHouseRange(type.children[0],
+                             duckdb::MapVector::GetKeys(vector), size);
+        CheckClickHouseRange(type.children[1],
+                             duckdb::MapVector::GetValues(vector), size);
+      }
+      return;
+    case LogicalTypeId::STRUCT: {
+      auto& fields = duckdb::StructVector::GetEntries(vector);
+      for (idx_t i = 0; i < fields.size() && i < type.children.size(); ++i) {
+        CheckClickHouseRange(type.children[i], fields[i], count);
+      }
+      return;
+    }
+    case LogicalTypeId::DATE:
+      if (type.time == ClickHouseTime::Date) {
+        CheckValues<duckdb::date_t>(vector, count, 0, 65535, "Date");
+      } else if (type.time == ClickHouseTime::Date32) {
+        CheckValues<duckdb::date_t>(vector, count, kDate32Min, kDate32Max,
+                                    "Date32");
+      }
+      return;
+    case LogicalTypeId::TIMESTAMP:
+      if (type.time == ClickHouseTime::DateTime) {
+        CheckValues<duckdb::timestamp_t>(
+          vector, count, 0, int64_t{4294967296} * 1000000 - 1, "DateTime");
+      } else if (type.time == ClickHouseTime::DateTime64) {
+        CheckValues<duckdb::timestamp_t>(
+          vector, count, int64_t{-2208988800} * 1000000,
+          int64_t{10413792000} * 1000000 - 1, "DateTime64");
+      }
+      return;
+    default:
+      return;
   }
 }
 
@@ -537,14 +667,16 @@ LogicalType ClickHouseSendType(const LogicalType& type) {
       return LogicalType::VARCHAR;
     case LogicalTypeId::LIST:
       return LogicalType::LIST(
-        ClickHouseSendType(ListType::GetChildType(type)));
+        ClickHouseSendType(duckdb::ListType::GetChildType(type)));
     case LogicalTypeId::MAP:
-      return LogicalType::MAP(ClickHouseSendType(MapType::KeyType(type)),
-                              ClickHouseSendType(MapType::ValueType(type)));
+      return LogicalType::MAP(
+        ClickHouseSendType(duckdb::MapType::KeyType(type)),
+        ClickHouseSendType(duckdb::MapType::ValueType(type)));
     case LogicalTypeId::STRUCT: {
-      child_list_t<LogicalType> fields;
-      fields.reserve(StructType::GetChildTypes(type).size());
-      for (const auto& [name, child] : StructType::GetChildTypes(type)) {
+      duckdb::child_list_t<LogicalType> fields;
+      fields.reserve(duckdb::StructType::GetChildCount(type));
+      for (const auto& [name, child] :
+           duckdb::StructType::GetChildTypes(type)) {
         fields.emplace_back(name, ClickHouseSendType(child));
       }
       return LogicalType::STRUCT(std::move(fields));
@@ -554,101 +686,112 @@ LogicalType ClickHouseSendType(const LogicalType& type) {
   }
 }
 
-void CheckClickHouseRange(const ClickHouseType& type, Vector& vector,
-                          idx_t count) {
-  switch (vector.GetType().id()) {
-    case LogicalTypeId::LIST:
-      if (type.children.size() == 1) {
-        CheckClickHouseRange(type.children[0],
-                             ListVector::GetChildMutable(vector),
-                             ListVector::GetListSize(vector));
+LogicalType ClickHouseStoredType(const LogicalType& type) {
+  const auto parsed = TypeParser{ClickHouseTypeName(type, true)}.Parse();
+  return parsed ? parsed->type : LogicalType{LogicalType::VARCHAR};
+}
+
+std::string ClickHouseTypeName(const LogicalType& type, bool nullable) {
+  const auto child_name = [](const LogicalType& child) {
+    return ClickHouseTypeName(child, !IsCompound(child));
+  };
+  const auto name = [&] -> std::string {
+    switch (type.id()) {
+      case LogicalTypeId::BOOLEAN:
+        return "Bool";
+      case LogicalTypeId::TINYINT:
+        return "Int8";
+      case LogicalTypeId::SMALLINT:
+        return "Int16";
+      case LogicalTypeId::INTEGER:
+        return "Int32";
+      case LogicalTypeId::BIGINT:
+        return "Int64";
+      case LogicalTypeId::HUGEINT:
+        return "Int128";
+      case LogicalTypeId::UTINYINT:
+        return "UInt8";
+      case LogicalTypeId::USMALLINT:
+        return "UInt16";
+      case LogicalTypeId::UINTEGER:
+        return "UInt32";
+      case LogicalTypeId::UBIGINT:
+        return "UInt64";
+      case LogicalTypeId::UHUGEINT:
+        return "UInt128";
+      case LogicalTypeId::FLOAT:
+        return "Float32";
+      case LogicalTypeId::DOUBLE:
+        return "Float64";
+      case LogicalTypeId::VARCHAR:
+      case LogicalTypeId::BLOB:
+        return "String";
+      case LogicalTypeId::DATE:
+        return "Date32";
+      case LogicalTypeId::TIMESTAMP_SEC:
+        return "DateTime64(0)";
+      case LogicalTypeId::TIMESTAMP_MS:
+        return "DateTime64(3)";
+      case LogicalTypeId::TIMESTAMP:
+        return "DateTime64(6)";
+      case LogicalTypeId::TIMESTAMP_NS:
+        return "DateTime64(9)";
+      case LogicalTypeId::UUID:
+        return "UUID";
+      case LogicalTypeId::DECIMAL:
+        return absl::StrCat("Decimal(", duckdb::DecimalType::GetWidth(type),
+                            ", ", duckdb::DecimalType::GetScale(type), ")");
+      case LogicalTypeId::ENUM: {
+        const auto size = duckdb::EnumType::GetSize(type);
+        std::string text = size <= 127 ? "Enum8(" : "Enum16(";
+        for (idx_t i = 0; i != size; ++i) {
+          absl::StrAppend(
+            &text, i == 0 ? "" : ", ",
+            QuotedText(kClickHouseDialect,
+                       duckdb::EnumType::GetString(type, i).AsView()),
+            " = ", i + 1);
+        }
+        return absl::StrCat(text, ")");
       }
-      return;
-    case LogicalTypeId::MAP:
-      if (type.children.size() == 2) {
-        const auto size = ListVector::GetListSize(vector);
-        CheckClickHouseRange(type.children[0], MapVector::GetKeys(vector),
-                             size);
-        CheckClickHouseRange(type.children[1], MapVector::GetValues(vector),
-                             size);
+      case LogicalTypeId::LIST:
+        return absl::StrCat(
+          "Array(", child_name(duckdb::ListType::GetChildType(type)), ")");
+      case LogicalTypeId::STRUCT: {
+        std::string text = "Tuple(";
+        for (idx_t i = 0; i != duckdb::StructType::GetChildCount(type); ++i) {
+          absl::StrAppend(
+            &text, i == 0 ? "" : ", ",
+            QuotedName(kClickHouseDialect,
+                       duckdb::StructType::GetChildName(type, i)),
+            " ", child_name(duckdb::StructType::GetChildType(type, i)));
+        }
+        return absl::StrCat(text, ")");
       }
-      return;
-    case LogicalTypeId::STRUCT: {
-      auto& entries = StructVector::GetEntries(vector);
-      for (idx_t i = 0; i < entries.size() && i < type.children.size(); ++i) {
-        CheckClickHouseRange(type.children[i], entries[i], count);
-      }
-      return;
+      case LogicalTypeId::MAP:
+        return absl::StrCat(
+          "Map(", ClickHouseTypeName(duckdb::MapType::KeyType(type), false),
+          ", ", child_name(duckdb::MapType::ValueType(type)), ")");
+      default:
+        ThrowNoType(type);
     }
-    case LogicalTypeId::DATE:
-      if (type.time == ClickHouseTime::Date) {
-        CheckValues<date_t>(vector, count, 0, 65535, "Date");
-      } else if (type.time == ClickHouseTime::Date32) {
-        CheckValues<date_t>(vector, count, kDate32Min, kDate32Max, "Date32");
-      }
-      return;
-    case LogicalTypeId::TIMESTAMP:
-      if (type.time == ClickHouseTime::DateTime) {
-        CheckValues<timestamp_t>(vector, count, 0,
-                                 int64_t{4294967296} * 1000000 - 1, "DateTime");
-      } else if (type.time == ClickHouseTime::DateTime64) {
-        CheckValues<timestamp_t>(vector, count, int64_t{-2208988800} * 1000000,
-                                 int64_t{10413792000} * 1000000 - 1,
-                                 "DateTime64");
-      }
-      return;
-    default:
-      return;
-  }
+  }();
+  return nullable && !IsCompound(type) ? absl::StrCat("Nullable(", name, ")")
+                                       : name;
 }
 
-std::string ClickHouseQuoteIdentifier(std::string_view name) {
-  const auto config = dbconnector::query::QueryWriter::CreateConfig(
-    '`', dbconnector::query::QuoteEscapeStyle::BACKSLASH);
-  return dbconnector::query::QueryWriter::WriteQuotedAndEscaped(
-    config, std::string{name});
-}
-
-std::string ClickHouseStringLiteral(std::string_view value) {
-  const auto config = dbconnector::query::QueryWriter::CreateConfig(
-    '\'', dbconnector::query::QuoteEscapeStyle::BACKSLASH);
-  return dbconnector::query::QueryWriter::WriteQuotedAndEscaped(
-    config, std::string{value});
-}
-
-std::string ClickHouseValueLiteral(const Value& value) {
-  if (value.IsNull()) {
-    return "NULL";
+std::string ClickHouseLiteral(const duckdb::Value& value) {
+  std::string out;
+  if (kClickHouseDialect.append_constant(out, value)) {
+    return out;
   }
   switch (value.type().id()) {
-    case LogicalTypeId::BOOLEAN:
-      return value.GetValue<bool>() ? "1" : "0";
-    case LogicalTypeId::TINYINT:
-    case LogicalTypeId::SMALLINT:
-    case LogicalTypeId::INTEGER:
-    case LogicalTypeId::BIGINT:
-    case LogicalTypeId::UTINYINT:
-    case LogicalTypeId::USMALLINT:
-    case LogicalTypeId::UINTEGER:
-    case LogicalTypeId::UBIGINT:
     case LogicalTypeId::FLOAT:
     case LogicalTypeId::DOUBLE:
       return value.ToString();
-    case LogicalTypeId::HUGEINT:
-    case LogicalTypeId::UHUGEINT:
-    case LogicalTypeId::DECIMAL:
-    case LogicalTypeId::BLOB: {
-      const auto config = dbconnector::query::QueryWriter::CreateConfig(
-        '\'', dbconnector::query::QuoteEscapeStyle::BACKSLASH, "unhex('", ")",
-        dbconnector::query::Dialect::ClickHouse);
-      return dbconnector::query::QueryWriter::WriteConstant(config, value);
-    }
     case LogicalTypeId::DATE: {
-      const auto days = value.GetValue<date_t>().days;
+      const auto days = value.GetValue<duckdb::date_t>().days;
       if (days < kDate32Min || days > kDate32Max) {
-        throw InvalidInputException(
-          "DATE value %s is outside the range of the ClickHouse Date32 type",
-          value.ToString());
+        ThrowOutOfRange(value, "Date32");
       }
       return absl::StrCat("toDate32(", days, ")");
     }
@@ -657,174 +800,37 @@ std::string ClickHouseValueLiteral(const Value& value) {
     case LogicalTypeId::TIMESTAMP:
     case LogicalTypeId::TIMESTAMP_NS:
     case LogicalTypeId::TIMESTAMP_TZ: {
-      const auto timestamp =
-        value.DefaultCastAs(LogicalType::TIMESTAMP).GetValue<timestamp_t>();
+      const auto timestamp = value.DefaultCastAs(LogicalType::TIMESTAMP)
+                               .GetValue<duckdb::timestamp_t>();
       if (!timestamp.IsFinite()) {
-        throw InvalidInputException(
-          "TIMESTAMP value %s is outside the range of the ClickHouse "
-          "DateTime64 type",
-          value.ToString());
+        ThrowOutOfRange(value, "DateTime64");
       }
       return absl::StrCat("fromUnixTimestamp64Micro(", timestamp.value, ")");
     }
     case LogicalTypeId::UUID:
-      return absl::StrCat("toUUID(", ClickHouseStringLiteral(value.ToString()),
-                          ")");
+      return absl::StrCat("toUUID('", value.ToString(), "')");
     case LogicalTypeId::LIST:
+      return absl::StrCat("[", Literals(duckdb::ListValue::GetChildren(value)),
+                          "]");
     case LogicalTypeId::ARRAY:
+      return absl::StrCat("[", Literals(duckdb::ArrayValue::GetChildren(value)),
+                          "]");
     case LogicalTypeId::STRUCT:
+      return absl::StrCat(
+        "tuple(", Literals(duckdb::StructValue::GetChildren(value)), ")");
     case LogicalTypeId::MAP:
-      throw NotImplementedException(
-        "Cannot render a %s value as a ClickHouse literal",
-        value.type().ToString());
-    default:
-      return ClickHouseStringLiteral(value.ToString());
-  }
-}
-
-std::string LogicalTypeToClickHouseType(const LogicalType& type,
-                                        bool nullable) {
-  std::string base;
-  switch (type.id()) {
-    case LogicalTypeId::BOOLEAN:
-      base = "Bool";
-      break;
-    case LogicalTypeId::TINYINT:
-      base = "Int8";
-      break;
-    case LogicalTypeId::SMALLINT:
-      base = "Int16";
-      break;
-    case LogicalTypeId::INTEGER:
-      base = "Int32";
-      break;
-    case LogicalTypeId::BIGINT:
-      base = "Int64";
-      break;
-    case LogicalTypeId::HUGEINT:
-      base = "Int128";
-      break;
-    case LogicalTypeId::UTINYINT:
-      base = "UInt8";
-      break;
-    case LogicalTypeId::USMALLINT:
-      base = "UInt16";
-      break;
-    case LogicalTypeId::UINTEGER:
-      base = "UInt32";
-      break;
-    case LogicalTypeId::UBIGINT:
-      base = "UInt64";
-      break;
-    case LogicalTypeId::UHUGEINT:
-      base = "UInt128";
-      break;
-    case LogicalTypeId::FLOAT:
-      base = "Float32";
-      break;
-    case LogicalTypeId::DOUBLE:
-      base = "Float64";
-      break;
-    case LogicalTypeId::VARCHAR:
-    case LogicalTypeId::BLOB:
-      base = "String";
-      break;
-    case LogicalTypeId::DATE:
-      base = "Date32";
-      break;
-    case LogicalTypeId::TIMESTAMP_SEC:
-      base = "DateTime64(0)";
-      break;
-    case LogicalTypeId::TIMESTAMP_MS:
-      base = "DateTime64(3)";
-      break;
-    case LogicalTypeId::TIMESTAMP:
-      base = "DateTime64(6)";
-      break;
-    case LogicalTypeId::TIMESTAMP_NS:
-      base = "DateTime64(9)";
-      break;
-    case LogicalTypeId::UUID:
-      base = "UUID";
-      break;
-    case LogicalTypeId::DECIMAL:
-      base = absl::StrCat("Decimal(", DecimalType::GetWidth(type), ", ",
-                          DecimalType::GetScale(type), ")");
-      break;
-    case LogicalTypeId::ENUM: {
-      const auto size = EnumType::GetSize(type);
-      base = size <= 127 ? "Enum8(" : "Enum16(";
-      for (idx_t i = 0; i < size; ++i) {
-        absl::StrAppend(
-          &base, i == 0 ? "" : ", ",
-          ClickHouseStringLiteral(EnumType::GetString(type, i).AsView()), " = ",
-          i + 1);
-      }
-      base += ")";
-      break;
-    }
-    case LogicalTypeId::LIST: {
-      const auto& child = ListType::GetChildType(type);
       return absl::StrCat(
-        "Array(", LogicalTypeToClickHouseType(child, ChildNullable(child)),
+        "map(",
+        absl::StrJoin(duckdb::MapValue::GetChildren(value), ", ",
+                      [](std::string* text, const duckdb::Value& entry) {
+                        absl::StrAppend(
+                          text,
+                          Literals(duckdb::StructValue::GetChildren(entry)));
+                      }),
         ")");
-    }
-    case LogicalTypeId::STRUCT: {
-      std::string result = "Tuple(";
-      for (idx_t i = 0; i < StructType::GetChildCount(type); ++i) {
-        const auto& field = StructType::GetChildType(type, i);
-        absl::StrAppend(
-          &result, i == 0 ? "" : ", ",
-          ClickHouseQuoteIdentifier(
-            StructType::GetChildName(type, i).GetIdentifierName()),
-          " ", LogicalTypeToClickHouseType(field, ChildNullable(field)));
-      }
-      return result + ")";
-    }
-    case LogicalTypeId::MAP: {
-      const auto& value = MapType::ValueType(type);
-      return absl::StrCat(
-        "Map(", LogicalTypeToClickHouseType(MapType::KeyType(type), false),
-        ", ", LogicalTypeToClickHouseType(value, ChildNullable(value)), ")");
-    }
     default:
-      throw NotImplementedException(
-        "Cannot map DuckDB type %s to a ClickHouse type", type.ToString());
+      return QuotedText(kClickHouseDialect, value.ToString());
   }
-  return nullable ? absl::StrCat("Nullable(", base, ")") : base;
 }
 
-bool ClickHouseComparisonUnsafe(const LogicalType& type,
-                                std::string_view clickhouse_type) {
-  switch (type.id()) {
-    case LogicalTypeId::FLOAT:
-    case LogicalTypeId::DOUBLE:
-    case LogicalTypeId::DATE:
-    case LogicalTypeId::TIMESTAMP:
-    case LogicalTypeId::TIMESTAMP_TZ:
-    case LogicalTypeId::TIMESTAMP_NS:
-    case LogicalTypeId::TIMESTAMP_MS:
-    case LogicalTypeId::TIMESTAMP_SEC:
-    case LogicalTypeId::TIME:
-    case LogicalTypeId::TIME_TZ:
-    case LogicalTypeId::UUID:
-      return true;
-    default:
-      break;
-  }
-  if (IsCompound(type) && (Contains(clickhouse_type, "Float32") ||
-                           Contains(clickhouse_type, "Float64") ||
-                           Contains(clickhouse_type, "UUID") ||
-                           Contains(clickhouse_type, "Date"))) {
-    return true;
-  }
-  return Contains(clickhouse_type, "Enum8(") ||
-         Contains(clickhouse_type, "Enum16(") ||
-         Contains(clickhouse_type, "IPv4") ||
-         Contains(clickhouse_type, "IPv6") ||
-         Contains(clickhouse_type, "JSON") ||
-         Contains(clickhouse_type, "Variant(") ||
-         Contains(clickhouse_type, "Dynamic");
-}
-
-}  // namespace duckdb
+}  // namespace sdb::remote

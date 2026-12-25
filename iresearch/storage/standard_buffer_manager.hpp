@@ -10,7 +10,6 @@
 
 #include "iresearch/common/allocator.hpp"
 #include "iresearch/common/atomic.hpp"
-#include "iresearch/common/checked_integer.hpp"
 #include <map>
 #include <absl/synchronization/mutex.h>
 #include "iresearch/storage/buffer/block_handle.hpp"
@@ -25,7 +24,6 @@ class BlockCopyStore;
 class BlockManager;
 class BufferPool;
 class TemporaryMemoryManager;
-class DatabaseInstance;
 class TemporaryDirectoryHandle;
 struct EvictionQueue;
 
@@ -39,11 +37,8 @@ class StandardBufferManager : public BufferManager {
 	friend class BlockManager;
 
 public:
-	StandardBufferManager(DatabaseInstance &db, std::string temp_directory);
+	StandardBufferManager(std::string temp_directory);
 	~StandardBufferManager() override;
-
-public:
-	static std::unique_ptr<StandardBufferManager> CreateBufferManager(DatabaseInstance &db, std::string temp_directory);
 
 	//! Registers a transient memory buffer.
 	std::shared_ptr<BlockHandle> RegisterTransientMemory(const idx_t size, BlockManager &block_manager) final;
@@ -99,7 +94,8 @@ public:
 	//! Returns a list of all temporary files
 	std::vector<TemporaryFileInformation> GetTemporaryFiles() final;
 
-	const std::string &GetTemporaryDirectory() const final {
+	std::string GetTemporaryDirectory() const final {
+		const absl::ReaderMutexLock guard(temporary_directory.lock);
 		return temporary_directory.path;
 	}
 
@@ -107,25 +103,17 @@ public:
 
 	DUCKDB_API Allocator &GetBufferAllocator() final;
 
-	const DatabaseInstance &GetDatabase() const override {
-		return db;
-	}
-	DatabaseInstance &GetDatabase() override {
-		return db;
-	}
 
 	//! Construct a managed buffer.
 	std::unique_ptr<FileBuffer> ConstructManagedBuffer(idx_t size, idx_t block_header_size, std::unique_ptr<FileBuffer> &&source,
 	                                              FileBufferType type = FileBufferType::MANAGED_BUFFER) override;
 
-	DUCKDB_API void ReserveMemory(idx_t size) final;
-	DUCKDB_API void FreeReservedMemory(idx_t size) final;
 	bool HasTemporaryDirectory() const final;
 
 protected:
 	//! Helper
-	TempBufferPoolReservation EvictBlocksOrThrow(QueryContext context, MemoryTag tag, idx_t memory_delta,
-	                                             std::unique_ptr<FileBuffer> *buffer, const char *error_message);
+	BufferPoolReservation EvictBlocksOrThrow(QueryContext context, MemoryTag tag, idx_t memory_delta,
+	                                         std::unique_ptr<FileBuffer> *buffer, const char *error_message);
 
 	//! Register an in-memory buffer of arbitrary size, as long as it is >= BLOCK_SIZE. can_destroy signifies whether or
 	//! not the buffer can be destroyed instead of evicted,
@@ -153,8 +141,6 @@ protected:
 	                           FileBuffer &buffer) final;
 	//! The bytes the copies blocks keep may take in temporary files
 	idx_t CopyLimit();
-	//! Whether the temporary directory is set and the configuration does not disable its file system
-	bool TemporaryDirectoryReachable();
 	//! Whether blocks may keep copies in the temporary directory: it is reachable, which a copy is never worth failing
 	//! a read or an eviction over, and external_file_cache_spill is on
 	bool CopiesAllowed();
@@ -172,10 +158,6 @@ protected:
 
 	const char *InMemoryWarning();
 
-	static data_ptr_t BufferAllocatorAllocate(PrivateAllocatorData *private_data, idx_t size);
-	static void BufferAllocatorFree(PrivateAllocatorData *private_data, data_ptr_t pointer, idx_t size);
-	static data_ptr_t BufferAllocatorRealloc(PrivateAllocatorData *private_data, data_ptr_t pointer, idx_t old_size,
-	                                         idx_t size);
 	//! When the BlockHandle reaches 0 readers, this creates a new FileBuffer for this BlockHandle and
 	//! overwrites the data within with garbage. Any readers that do not hold the pin will notice
 	void VerifyZeroReaders(BlockLock &l, BlockMemory &memory);
@@ -198,22 +180,14 @@ protected:
 
 protected:
 	//! The database instance
-	DatabaseInstance &db;
 	//! The buffer pool
 	BufferPool &buffer_pool;
 	//! The variables related to temporary file management
 	TemporaryFileData temporary_directory;
 	//! The temporary id used for managed buffers
 	ABSL_CACHELINE_ALIGNED std::atomic<block_id_t> temporary_id;
-	//! Allocator associated with the buffer manager, that passes all allocations through this buffer manager
-	ABSL_CACHELINE_ALIGNED Allocator buffer_allocator;
 	//! Block manager for temp data
-	std::unique_ptr<BlockManager> temp_block_manager;
-	//! Temporary evicted memory data per tag
-	std::atomic<CheckedInteger<idx_t, InternalException>> evicted_data_per_tag[MEMORY_TAG_COUNT];
-	//! Buffers written to and read back from temporary files per tag, since start
-	std::array<std::atomic<idx_t>, MEMORY_TAG_COUNT> temporary_writes_per_tag {};
-	std::array<std::atomic<idx_t>, MEMORY_TAG_COUNT> temporary_reads_per_tag {};
+	ABSL_CACHELINE_ALIGNED std::unique_ptr<BlockManager> temp_block_manager;
 	//! The bytes of the copies without a name that blocks keep in temporary files
 	std::atomic<idx_t> copy_bytes {0};
 	const uint64_t run_copy_names;

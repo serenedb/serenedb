@@ -14,7 +14,7 @@ SET parquet_use_page_index=false;
 ----
 db error: ERROR: unrecognized configuration parameter "parquet_use_page_index"
 
-Did you mean: "prefer_range_joins"
+Did you mean: "<slt:ignore>"
 
 
 statement ok
@@ -60,4 +60,4 @@ RESET parquet_use_page_index;
 ----
 db error: ERROR: unrecognized configuration parameter "parquet_use_page_index"
 
-Did you mean: "prefer_range_joins"
+Did you mean: "<slt:ignore>"

@@ -112,6 +112,9 @@ void Transaction::BeginStatement() {
   if (!KeepsSnapshot()) {
     Refresh();
   }
+  if (!_views.empty()) {
+    _views.erase_after(_views.begin(), _views.end());
+  }
   SetView();
 }
 

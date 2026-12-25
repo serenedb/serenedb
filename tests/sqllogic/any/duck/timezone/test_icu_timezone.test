@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3045
 show-column-names false
 
 control substitution on
@@ -57,13 +56,15 @@ INSERT INTO attimezone (VALUES
 #
 # NS implementations
 #
+# read as text: over the extended protocol the runner reads a TIMESTAMP_NS in microseconds
 query
-SELECT  '2019-01-01 00:00:00.123456789+00'::TIMESTAMPTZ_NS AT TIME ZONE 'UTC';
+SELECT  ('2019-01-01 00:00:00.123456789+00'::TIMESTAMPTZ_NS AT TIME ZONE 'UTC')::VARCHAR;
 ----
 2019-01-01 00:00:00.123456789
 
+# read as text: the runner reads a TIMESTAMPTZ_NS in microseconds too
 query
-SELECT '2019-01-01 00:00:00.123456789'::TIMESTAMP_NS AT TIME ZONE 'UTC' t;
+SELECT ('2019-01-01 00:00:00.123456789'::TIMESTAMP_NS AT TIME ZONE 'UTC')::VARCHAR t;
 ----
 2018-12-31 16:00:00.123456789-08
 

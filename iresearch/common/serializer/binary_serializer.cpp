@@ -29,7 +29,7 @@ void BinarySerializer::OnPropertyBegin(const field_id_t field_id, const char *ta
 	if (seen_field_ids.find(field_id) != seen_field_ids.end() || seen_field_tags.find(tag) != seen_field_tags.end()) {
 		throw InternalException(
 		    "Duplicate field id/tag in field: \"%s\":%d, other fields: %s", tag, field_id,
-		    absl::StrJoin(seen_fields, "", [](string *out, const pair<const char *, field_id_t> &field) {
+		    absl::StrJoin(seen_fields, "", [](std::string *out, const std::pair<const char *, field_id_t> &field) {
 			    absl::StrAppend(out, "\"", field.first, "\":", field.second, " ");
 		    }));
 	}
@@ -154,7 +154,7 @@ void BinarySerializer::WriteValue(double value) {
 	Write(value);
 }
 
-void BinarySerializer::WriteValue(const string &value) {
+void BinarySerializer::WriteValue(const std::string &value) {
 	auto len = NumericCast<uint32_t>(value.length());
 	VarIntEncode(len);
 	WriteData(value.c_str(), len);

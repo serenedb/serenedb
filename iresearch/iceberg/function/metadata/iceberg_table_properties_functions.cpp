@@ -1,3 +1,4 @@
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
 #include "iresearch/catalog/catalog_entry/table_function_catalog_entry.hpp"
 #include "iresearch/parser/tableref/joinref.hpp"
@@ -24,16 +25,16 @@ namespace duckdb {
 
 struct SetIcebergTablePropertiesBindData : public TableFunctionData {
 	optional_ptr<IcebergTableSchemaVersion> iceberg_table;
-	case_insensitive_map_t<string> properties;
-	vector<string> remove_properties;
+	case_insensitive_map_t<std::string> properties;
+	std::vector<std::string> remove_properties;
 };
 
 struct SetIcebergTablePropertiesGlobalTableFunctionState : public GlobalTableFunctionState {
 public:
 	SetIcebergTablePropertiesGlobalTableFunctionState() {};
 
-	static unique_ptr<GlobalTableFunctionState> Init(ClientContext &context, TableFunctionInitInput &input) {
-		return make_uniq<SetIcebergTablePropertiesGlobalTableFunctionState>();
+	static std::unique_ptr<GlobalTableFunctionState> Init(ClientContext &context, TableFunctionInitInput &input) {
+		return std::make_unique<SetIcebergTablePropertiesGlobalTableFunctionState>();
 	}
 
 	idx_t property_count = 0;
@@ -41,25 +42,13 @@ public:
 	// memory like this for now.
 	// need to keep the properties ordered when returning them in case there are 2048+
 	// that way we don't duplicate certain properties
-	vector<pair<string, string>> all_properties;
+	std::vector<std::pair<std::string, std::string>> all_properties;
 	bool all_properties_initialized = false;
 	bool properties_set = false;
 	bool properties_removed = false;
 };
 
-static bool CheckTableIsIcebergTable(optional_ptr<CatalogEntry> entry) {
-	auto &catalog_entry = entry->Cast<InCatalogEntry>();
-	auto &catalog = catalog_entry.catalog;
-	if (catalog.GetCatalogType() != "iceberg") {
-		return false;
-	}
-	if (entry->type != CatalogType::TABLE_ENTRY) {
-		return false;
-	}
-	return true;
-}
-
-static void VerifyInputIsNotAFile(ClientContext &context, string &input_string, string function_name) {
+static void VerifyInputIsNotAFile(ClientContext &context, const std::string& input_string, const std::string& function_name) {
 	auto qualified_name = QualifiedName::ParseComponents(input_string);
 	if (qualified_name.size() == 1) {
 		auto &fs = FileSystem::GetFileSystem(context);
@@ -77,7 +66,7 @@ static const case_insensitive_set_t RESERVED_TABLE_PROPERTIES = {
     "current-schema",           "default-partition-spec",
     "default-sort-order"};
 
-static void VerifyNotReservedProperty(const string &key, const string &function_name) {
+static void VerifyNotReservedProperty(const std::string &key, const std::string &function_name) {
 	if (RESERVED_TABLE_PROPERTIES.find(key) == RESERVED_TABLE_PROPERTIES.end()) {
 		return;
 	}
@@ -90,21 +79,18 @@ static void VerifyNotReservedProperty(const string &key, const string &function_
 	                            function_name);
 }
 
-static unique_ptr<FunctionData> SetIcebergTablePropertiesBind(ClientContext &context, TableFunctionBindInput &input,
-                                                              vector<LogicalType> &return_types,
-                                                              vector<Identifier> &names) {
+static std::unique_ptr<FunctionData> SetIcebergTablePropertiesBind(ClientContext &context, TableFunctionBindInput &input,
+                                                              std::vector<LogicalType> &return_types,
+                                                              std::vector<Identifier> &names) {
 	// return a TableRef that contains the scans for the
-	auto ret = make_uniq<SetIcebergTablePropertiesBindData>();
+	auto ret = std::make_unique<SetIcebergTablePropertiesBindData>();
 
 	auto input_string = input.inputs[0].ToString();
-	VerifyInputIsNotAFile(context, input_string, "set_iceberg_table_properties");
+	VerifyInputIsNotAFile(context, input_string, input.table_function.GetName().GetIdentifierName());
 	CatalogEntryRetriever own_retriever(context);
 	auto &retriever = input.binder ? input.binder->EntryRetriever() : own_retriever;
 	auto iceberg_table = IcebergUtils::GetTableEntry(retriever, input_string, AclMode::Own);
-	if (!CheckTableIsIcebergTable(iceberg_table)) {
-		throw InvalidInputException("Cannot call set_iceberg_table_properties on non-iceberg table");
-	}
-	ret->iceberg_table = iceberg_table->Cast<IcebergTableSchemaVersion>();
+	ret->iceberg_table = IcebergUtils::RequireIcebergTable(*iceberg_table, input);
 	// This mutates the catalog: declare the modification so the statement is treated as a write (e.g. so it
 	// is rejected against a read-only transaction, and so catalog-version tracking observes the change).
 	if (input.binder) {
@@ -119,7 +105,7 @@ static unique_ptr<FunctionData> SetIcebergTablePropertiesBind(ClientContext &con
 		auto &struct_children = StructValue::GetChildren(map_children[col_idx]);
 		auto &key = StringValue::Get(struct_children[0]);
 		auto &val = StringValue::Get(struct_children[1]);
-		VerifyNotReservedProperty(key, "set_iceberg_table_properties");
+		VerifyNotReservedProperty(key, input.table_function.GetName().GetIdentifierName());
 		ret->properties.emplace(key, val);
 	}
 
@@ -128,20 +114,17 @@ static unique_ptr<FunctionData> SetIcebergTablePropertiesBind(ClientContext &con
 	return std::move(ret);
 }
 
-static unique_ptr<FunctionData> RemoveIcebergTablePropertiesBind(ClientContext &context, TableFunctionBindInput &input,
-                                                                 vector<LogicalType> &return_types,
-                                                                 vector<Identifier> &names) {
+static std::unique_ptr<FunctionData> RemoveIcebergTablePropertiesBind(ClientContext &context, TableFunctionBindInput &input,
+                                                                 std::vector<LogicalType> &return_types,
+                                                                 std::vector<Identifier> &names) {
 	// return a TableRef that contains the scans for the
-	auto ret = make_uniq<SetIcebergTablePropertiesBindData>();
+	auto ret = std::make_unique<SetIcebergTablePropertiesBindData>();
 	auto input_string = input.inputs[0].ToString();
-	VerifyInputIsNotAFile(context, input_string, "remove_iceberg_table_properties");
+	VerifyInputIsNotAFile(context, input_string, input.table_function.GetName().GetIdentifierName());
 	CatalogEntryRetriever own_retriever(context);
 	auto &retriever = input.binder ? input.binder->EntryRetriever() : own_retriever;
 	auto iceberg_table = IcebergUtils::GetTableEntry(retriever, input_string, AclMode::Own);
-	if (!CheckTableIsIcebergTable(iceberg_table)) {
-		throw InvalidInputException("Cannot call set_iceberg_table_properties on non-iceberg table");
-	}
-	ret->iceberg_table = iceberg_table->Cast<IcebergTableSchemaVersion>();
+	ret->iceberg_table = IcebergUtils::RequireIcebergTable(*iceberg_table, input);
 	// This mutates the catalog: declare the modification so the statement is treated as a write (e.g. so it
 	// is rejected against a read-only transaction, and so catalog-version tracking observes the change).
 	if (input.binder) {
@@ -152,9 +135,10 @@ static unique_ptr<FunctionData> RemoveIcebergTablePropertiesBind(ClientContext &
 
 	auto &remove_values = input.inputs[1];
 	auto &list_children = ListValue::GetChildren(remove_values);
+	irs::containers::ReserveMore(ret->remove_properties, list_children.size());
 	for (idx_t col_idx = 0; col_idx < list_children.size(); col_idx++) {
 		auto &remove_property = StringValue::Get(list_children[col_idx]);
-		VerifyNotReservedProperty(remove_property, "remove_iceberg_table_properties");
+		VerifyNotReservedProperty(remove_property, input.table_function.GetName().GetIdentifierName());
 		ret->remove_properties.push_back(remove_property);
 	}
 
@@ -163,20 +147,17 @@ static unique_ptr<FunctionData> RemoveIcebergTablePropertiesBind(ClientContext &
 	return std::move(ret);
 }
 
-static unique_ptr<FunctionData> GetIcebergTablePropertiesBind(ClientContext &context, TableFunctionBindInput &input,
-                                                              vector<LogicalType> &return_types,
-                                                              vector<Identifier> &names) {
+static std::unique_ptr<FunctionData> GetIcebergTablePropertiesBind(ClientContext &context, TableFunctionBindInput &input,
+                                                              std::vector<LogicalType> &return_types,
+                                                              std::vector<Identifier> &names) {
 	// return a TableRef that contains the scans for the
-	auto ret = make_uniq<SetIcebergTablePropertiesBindData>();
+	auto ret = std::make_unique<SetIcebergTablePropertiesBindData>();
 	auto input_string = input.inputs[0].ToString();
-	VerifyInputIsNotAFile(context, input_string, "iceberg_table_properties");
+	VerifyInputIsNotAFile(context, input_string, input.table_function.GetName().GetIdentifierName());
 	CatalogEntryRetriever own_retriever(context);
 	auto &retriever = input.binder ? input.binder->EntryRetriever() : own_retriever;
 	auto iceberg_table = IcebergUtils::GetTableEntry(retriever, input_string);
-	if (!CheckTableIsIcebergTable(iceberg_table)) {
-		throw InvalidInputException("Cannot call set_iceberg_table_properties on non-iceberg table");
-	}
-	ret->iceberg_table = iceberg_table->Cast<IcebergTableSchemaVersion>();
+	ret->iceberg_table = IcebergUtils::RequireIcebergTable(*iceberg_table, input);
 
 	return_types.insert(return_types.end(), LogicalType::VARCHAR);
 	return_types.insert(return_types.end(), LogicalType::VARCHAR);
@@ -186,7 +167,7 @@ static unique_ptr<FunctionData> GetIcebergTablePropertiesBind(ClientContext &con
 }
 
 static void AddString(Vector &vec, idx_t index, string_t &&str) {
-	FlatVector::GetDataMutable<string_t>(vec)[index] = StringVector::AddString(vec, std::move(str));
+	FlatVector::GetDataMutable<string_t>(vec)[index] = StringVector::CopyString(vec, str);
 }
 
 static void SetIcebergTablePropertiesFunction(ClientContext &context, TableFunctionInput &data, DataChunk &output) {
@@ -269,8 +250,9 @@ static void GetIcebergTablePropertiesFunction(ClientContext &context, TableFunct
 		return;
 	}
 	if (!global_state.all_properties_initialized) {
+		irs::containers::ReserveMore(global_state.all_properties, properties.size());
 		for (auto &property : properties) {
-			global_state.all_properties.push_back(make_pair(property.first, property.second));
+			global_state.all_properties.push_back(std::make_pair(property.first, property.second));
 		}
 		global_state.all_properties_initialized = true;
 	}

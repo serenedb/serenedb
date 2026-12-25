@@ -21,11 +21,11 @@ static BoundStatement IcebergCopyPlan(Binder &binder, CopyStatement &stmt) {
 	auto child_statement = binder.Bind(*node_copy);
 
 	// Create bind data with metadata and schema
-	auto bind_data = make_uniq<CopyIcebergBindData>(copy_info, IdentifiersToStrings(child_statement.names),
+	auto bind_data = std::make_unique<CopyIcebergBindData>(copy_info, IdentifiersToStrings(child_statement.names),
 	                                                std::move(child_statement.types), binder.context);
 
 	// Create logical copy operator
-	auto logical_copy = make_uniq<IcebergLogicalCopy>();
+	auto logical_copy = std::make_unique<IcebergLogicalCopy>();
 	logical_copy->bind_data = std::move(bind_data);
 	logical_copy->children.push_back(std::move(child_statement.plan));
 
@@ -39,7 +39,7 @@ static BoundStatement IcebergCopyPlan(Binder &binder, CopyStatement &stmt) {
 //! Before v4 the spec requires every path in the metadata to be fully qualified, with a URI scheme. Paths that have
 //! a scheme (s3://, gs://, ...) are kept as they are. Local paths, which can be relative to the working directory or
 //! start with '~', become absolute file:// URIs, e.g. file:///tmp/table or file:///C:/tmp/table.
-static string QualifyPath(FileSystem &fs, const string &raw_path) {
+static std::string QualifyPath(FileSystem &fs, const std::string &raw_path) {
 	if (Path::FromString(raw_path).IsRemote()) {
 		auto result = raw_path;
 		StringUtil::RTrim(result, "/");
@@ -59,7 +59,7 @@ static string QualifyPath(FileSystem &fs, const string &raw_path) {
 	return absl::StrCat("file://", authority, local_path.starts_with('/') ? "" : "/", local_path);
 }
 
-static Value CastCopyOption(const string &name, const vector<Value> &values, const LogicalType &type) {
+static Value CastCopyOption(const std::string &name, const std::vector<Value> &values, const LogicalType &type) {
 	if (values.size() != 1) {
 		throw BinderException("COPY option \"%s\" expects a single value", name);
 	}
@@ -89,21 +89,21 @@ static int32_t GetFormatVersion(const CopyInfo &info) {
 	return NumericCast<int32_t>(format_version);
 }
 
-CopyIcebergBindData::CopyIcebergBindData(const vector<string> &names, const vector<LogicalType> &types,
-                                         const string &file_path, unique_ptr<IcebergTableMetadata> table_metadata,
-                                         unique_ptr<IcebergTableSchema> table_schema)
+CopyIcebergBindData::CopyIcebergBindData(const std::vector<std::string> &names, const std::vector<LogicalType> &types,
+                                         const std::string &file_path, std::unique_ptr<IcebergTableMetadata> table_metadata,
+                                         std::unique_ptr<IcebergTableSchema> table_schema)
     : names(names), types(types), file_path(file_path), table_metadata(std::move(table_metadata)),
       table_schema(std::move(table_schema)) {
 }
 
-CopyIcebergBindData::CopyIcebergBindData(const CopyInfo &info, vector<string> &&names_p, vector<LogicalType> &&types_p,
+CopyIcebergBindData::CopyIcebergBindData(const CopyInfo &info, std::vector<std::string> &&names_p, std::vector<LogicalType> &&types_p,
                                          ClientContext &context)
     : names(std::move(names_p)), types(std::move(types_p)) {
 	file_path = info.file_path;
 	auto &fs = FileSystem::GetFileSystem(context);
 
 	// Create IcebergTableMetadata
-	table_metadata = make_uniq<IcebergTableMetadata>(IcebergTableMetadataSchemas {});
+	table_metadata = std::make_unique<IcebergTableMetadata>(IcebergTableMetadataSchemas {});
 	table_metadata->table_uuid = UUID::ToString(UUID::GenerateRandomUUID());
 	table_metadata->location = QualifyPath(fs, file_path);
 	table_metadata->iceberg_version = GetFormatVersion(info);
@@ -154,7 +154,7 @@ CopyIcebergBindData::CopyIcebergBindData(const CopyInfo &info, vector<string> &&
 	}
 }
 
-unique_ptr<FunctionData> CopyIcebergBindData::Copy() const {
+std::unique_ptr<FunctionData> CopyIcebergBindData::Copy() const {
 	throw NotImplementedException("Can't copy CopyIcebergBindData!");
 	// return make_uniq<CopyIcebergBindData>(names, types, file_path, table_metadata->Copy(), table_schema->Copy());
 }

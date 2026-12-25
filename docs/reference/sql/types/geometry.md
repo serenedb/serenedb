@@ -1,7 +1,8 @@
 ---
 redirect_from:
     - /docs/sql/data_types/geometry
-title: Geometry
+title: "GEOMETRY type: store spatial shapes"
+sidebar_label: Geometry
 description: "Store spatial shapes in GEOMETRY columns. Cast them from WKT or WKB, keep Z and M coordinates, and set a coordinate reference system such as OGC:CRS84."
 split: headings
 sidebar_position: 13
@@ -13,120 +14,111 @@ import SqlLogicTest from "@site/src/components/SqlLogicTest";
 | :--------- | :---------------- |
 | `GEOMETRY` | Geospatial entity |
 
-The `GEOMETRY` data type is used to store and manipulate geometric objects, such as points, lines, and polygons.
+A `GEOMETRY` value holds a shape, such as a point, a line or a polygon, for the spatial functions to work on.
 
 ## Types of Geometries
 
-Conceptually, the `GEOMETRY` type follows the core data model defined in the [Simple Features](https://en.wikipedia.org/wiki/Simple_Features) standard, which is widely used in geospatial databases and GIS software. A `GEOMETRY` value can therefore represent 7 types of shapes:
+The `GEOMETRY` type follows the data model of the [Simple Features](https://en.wikipedia.org/wiki/Simple_Features) standard, which most GIS software and spatial databases share. A `GEOMETRY` value is one of seven kinds of shape:
 
-| Geometry Type          | Description                                                                                                                                                                                                       |
-| :--------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Point**              | A single location in space, defined by its coordinates (e.g., longitude and latitude).                                                                                                                            |
-| **LineString**         | A sequence of points connected by straight lines, representing a path or route.                                                                                                                                   |
-| **Polygon**            | A set of closed rings defined by a sequence of points, representing an area such as a country border or a building footprint. The first ring is the "shell", and "interior" rings represent holes in the polygon. |
-| **MultiPoint**         | A collection of points.                                                                                                                                                                                           |
-| **MultiLineString**    | A collection of LineStrings.                                                                                                                                                                                      |
-| **MultiPolygon**       | A collection of Polygons.                                                                                                                                                                                         |
-| **GeometryCollection** | A collection of different geometry types, allowing for complex geometries that combine points, lines, and polygons or even other nested geometry collections.                                                     |
+| Geometry Type          | Description                                                                                                                                                                                  |
+| :--------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Point**              | One location, given by its coordinates, such as a longitude and a latitude.                                                                                                                  |
+| **LineString**         | Points joined in order by straight segments, such as a path or a route.                                                                                                                      |
+| **Polygon**            | An area bounded by closed rings of points, such as the border of a country or the outline of a building. The first ring is the outer boundary, the "shell"; each further "interior" ring cuts a hole. |
+| **MultiPoint**         | Several points.                                                                                                                                                                              |
+| **MultiLineString**    | Several LineStrings.                                                                                                                                                                         |
+| **MultiPolygon**       | Several Polygons.                                                                                                                                                                            |
+| **GeometryCollection** | Geometries of different types in one value, such as points mixed with lines and polygons. A collection can also hold other geometry collections.                                             |
 
-The textual representation of geometries uses ["Well-Known Text" (WKT)](https://en.wikipedia.org/wiki/Well-known_text_representation_of_geometry) format. Geometries can be cast to and from WKT strings, so you can use string literals to create geometries directly in SQL statements.
-
-In the following example, we create a `GEOMETRY` column with the 7 different types of supported geometries:
+As text, a geometry is written in the [Well-Known Text (WKT)](https://en.wikipedia.org/wiki/Well-known_text_representation_of_geometry) format. A WKT string casts to `GEOMETRY` and back, so a string literal in a statement can give a geometry. This table holds one geometry of each of the seven types:
 
 <SqlLogicTest id="reference/sql/types/geometry/example_001" />
 
-Geometries can also be cast to and from `BLOB` (`bytea`) in ["Well-Known Binary" (WKB)](https://en.wikipedia.org/wiki/Well-known_text_representation_of_geometry#Well-known_binary) format: the cast to `BLOB` returns the same bytes as [`ST_AsWKB`](../functions/geometry.md#st_aswkb-function), and a `BLOB` that holds no valid WKB fails to cast to `GEOMETRY`.
+A geometry also casts to and from `BLOB` (`bytea`) in the [Well-Known Binary (WKB)](https://en.wikipedia.org/wiki/Well-known_text_representation_of_geometry#Well-known_binary) format. The cast to `BLOB` gives the same bytes as [`ST_AsWKB`](../functions/geometry.md#st_aswkb-function), and a `BLOB` that isn't valid WKB fails to cast to `GEOMETRY`.
 
 <SqlLogicTest id="reference/sql/types/geometry/example_013" />
 
-PostgreSQL clients receive geometries as hexadecimal WKB, in text and in the output of `COPY`: two-dimensional ones as PostGIS sends them, ones with Z or M coordinates as ISO WKB, which marks them in the type code where PostGIS's EWKB sets flag bits. Text in either form is accepted wherever WKT is, so `COPY ... FROM` reads back what `COPY ... TO` writes. In the array syntax `{...}` the elements are separated by colons, because WKT contains commas:
+A PostgreSQL client gets geometries as hexadecimal WKB, both in query results as text and in the output of `COPY`. A two-dimensional geometry comes in the form PostGIS sends. A geometry with `Z` or `M` coordinates comes as ISO WKB, which marks those coordinates in the type code; PostGIS's EWKB marks them with flag bits instead. SereneDB reads hexadecimal WKB in any of these forms wherever it reads WKT, so `COPY ... FROM` loads what `COPY ... TO` wrote. In an array literal `{...}`, colons separate the elements, because WKT uses commas:
 
 <SqlLogicTest id="reference/sql/types/geometry/hex_wkb" />
 
 ## Multi-Dimensional Geometries
 
-The `GEOMETRY` type is primarily used to model shapes in two dimensions (e.g. `X`/`Y` or `longitude`/`latitude`), but it also supports shapes with additional vertex dimensions such as `Z` for elevation or `M` for "measure", or both.
+Most shapes have two dimensions, such as `X` and `Y`, or `longitude` and `latitude`. A `GEOMETRY` value can also have vertices with a third coordinate, `Z` for elevation or `M` for a "measure", or with both.
 
-The vertex dimensions of a `GEOMETRY` value must be consistent across all vertices. For example, if one vertex has `X`, `Y`, and `Z` coordinates, then all other vertices in that geometry must also have `X`, `Y`, and `Z` coordinates. This means that you cannot have a mix of 2D and 3D vertices within the same geometry. This also applies for collections of geometries, such as `MULTIPOINT` or `GEOMETRYCOLLECTION`, where all geometries within the collection must have the same vertex dimensions.
+Every vertex of a `GEOMETRY` value has the same dimensions: when one vertex has `X`, `Y` and `Z`, all the other vertices of that geometry have `X`, `Y` and `Z` too. One geometry can't mix 2D and 3D vertices. The same holds for the parts of a collection, such as a `MULTIPOINT` or a `GEOMETRYCOLLECTION`: all of them have the same vertex dimensions.
 
-Functions that operate on `GEOMETRY` values typically ignore any additional dimensions beyond the `X` and `Y` unless explicitly specified, but they can still be stored and can be retrieved if needed.
+Spatial functions work with `X` and `Y`, and ignore `Z` and `M` unless the function is about them, such as `ST_Z`. The extra coordinates are still stored, and can be read back.
 
-In the following example, we create a `GEOMETRY` table with 2D, 3D(Z), 3D(M) and 4D(ZM) points:
+Here a table holds a point with each set of dimensions, from 2D up to 4D (`ZM`), and a collection that mixes dimensions fails:
 
 <SqlLogicTest id="reference/sql/types/geometry/example_002" />
 
 ## Empty Geometries
 
-Geometries can also be "empty" (e.g., `POINT EMPTY`, `LINESTRING EMPTY`, `MULTIPOLYGON EMPTY`, etc.) which means they don't contain any vertices. Empty geometries are still valid geometries and can be used in spatial operations, but they are mostly useful for representing the result of topological operations that don't have a valid geometrical representation (e.g., the intersection of two non-overlapping geometries is an empty geometry).
+A geometry can be "empty", such as `POINT EMPTY`, `LINESTRING EMPTY` or `MULTIPOLYGON EMPTY`: it has no vertices. An empty geometry is still a valid geometry, and spatial operations accept it. It is most often the result of an operation with no shape to return, such as the intersection of two geometries that don't overlap.
 
 ## Geometry Storage
 
 ### Geometry Statistics
 
-`GEOMETRY` columns contain geometry-specific statistics that track the bounding box of the geometries in each row group, as well as the set of geometry types and vertex dimensions that are present within the row group.
-
-You can inspect the statistics of a column using the `stats()` function:
+SereneDB keeps statistics on a `GEOMETRY` column: the bounding box of its geometries, with the range of `Z` and `M` when the geometries have them, and whether the column holds `NULL`s and empty geometries. The `stats()` function returns them:
 
 <SqlLogicTest id="reference/sql/types/geometry/example_005" />
 
-These statistics can be used by the query optimizer to skip row groups that don't match the geometry type or vertex dimensions required by a query, or to speed up spatial predicates by first checking if the bounding box of the geometries in the row group overlaps with the bounding box of the query geometry.
-
-Currently, only the `&&` operator, which is used to check if the bounding box of a geometry intersects the bounding box of another geometry, can take advantage of geometry statistics when used in a `WHERE` clause. There is ongoing work to add support for more statistics-based optimizations to spatial functions, such as `ST_Intersects`, `ST_Distance`, etc.
+A `WHERE` clause that tests the column against a constant geometry uses the bounding boxes to skip the parts of the table that can't match. The `&&` operator, which tests whether the bounding boxes of two geometries intersect, does so. Spatial predicates such as `ST_Intersects`, `ST_Within` and `ST_DWithin` do so too. The containment predicates, such as `ST_Contains` and `ST_Within`, skip nothing when the column is their second argument. A condition on a computed value, such as `ST_Distance(geom, point) < 5` or a test of the geometry type, reads the whole table. `EXPLAIN ANALYZE` shows how many segments of the table a scan read.
 
 ## Coordinate Reference Systems
 
-As far as the execution engine is concerned, geometries are considered to exist in a Cartesian coordinate system. In practice, however, most geospatial data is associated with a specific **Coordinate Reference System** (CRS) that defines how the coordinates relate to real-world locations on the Earth's surface.
+For SereneDB, coordinates lie in a flat, Cartesian plane: the distance between two points given in longitude and latitude comes out in degrees. Most spatial data, however, comes with a **Coordinate Reference System** (CRS), which defines where its coordinates lie on the surface of the Earth.
 
-A helpful analogy is to think of CRSs as the equivalent of "time zones", but for geospatial data. Just like how time zones define how local time relates to a standard reference time (e.g., UTC), CRSs define how the coordinates of a geometry relate to a standard reference system (e.g., WGS 84). CRSs are usually either geographic (e.g., WGS 84, which uses latitude and longitude) or projected (e.g., UTM, which uses linear units like meters).
+A CRS relates the coordinates of a geometry to a reference system such as WGS 84. Most CRSs are either geographic, such as WGS 84 with its latitude and longitude, or projected, such as UTM with linear units like meters.
 
-When working with geospatial data, it's important to be aware of the CRS associated with different datasets. Performing spatial operations on geometries in different CRSs without proper transformation will most likely lead to incorrect results.
+Keep track of the CRS of each dataset you work with. A spatial operation on geometries in different CRSs, without converting them first, most likely gives wrong results.
 
 ### How are Coordinate Reference Systems Stored in SereneDB?
 
-To avoid these kinds of mistakes, SereneDB makes it possible to explicitly associate a CRS with a `GEOMETRY` column.
+To prevent such mistakes, a `GEOMETRY` column can carry a CRS. It is a parameter of the type, given as a CRS "identifier": a column of type `GEOMETRY('OGC:CRS84')` holds geometries in the "OGC CRS84" coordinate reference system.
 
-This is done by passing a CRS "identifier" as a parameter of the `GEOMETRY` type. For example, a column of type `GEOMETRY('OGC:CRS84')` stores geometries that are associated with the "OGC CRS84" coordinate reference system.
+A CRS identifier is always a string. `OGC:CRS84` stands for a common geographic CRS that covers the whole globe, with the longitude in `X` and the latitude in `Y`. SereneDB knows that only because `OGC:CRS84` is registered in the system catalog as a _known_ CRS.
 
-CRS identifiers in SereneDB are always strings. `OGC:CRS84` is the identifier for a common geographic coordinate system spanning the whole globe where the `X` coordinate represents longitude and the `Y` coordinate represents latitude. SereneDB only knows this because the identifier 'OGC:CRS84' is registered as a _known_ CRS in the system catalog.
+The catalog registers just two shorthand identifiers, `OGC:CRS84` and `OGC:CRS83`. SereneDB ships no database of coordinate system definitions, so it can't resolve the identifiers of other authorities, `EPSG:4326` among them. Give the full definition of such a CRS instead, as described below.
 
-Only `OGC:CRS84` and `OGC:CRS83` are registered as shorthand identifiers. SereneDB does not ship a database of coordinate-system definitions, so identifiers from other authorities, `EPSG:4326` among them, are not resolvable; give the full definition instead, as described below.
-
-You can list all available CRSs known to SereneDB using the [`sdb_coordinate_systems()`](../../system-catalogs/sdb-functions.md#sdb_coordinate_systems) function:
+The [`sdb_coordinate_systems()`](../../system-catalogs/sdb-functions.md#sdb_coordinate_systems) function lists every CRS SereneDB knows:
 
 <SqlLogicTest id="reference/sql/types/geometry/example_006" />
 
 ### Handling Unknown Coordinate Reference Systems
 
-As mentioned above, only coordinate systems that are registered in the system catalog (and therefore "known" to SereneDB) can be used when creating `GEOMETRY` columns.
-If you try to create a `GEOMETRY` column with an unknown CRS identifier, either manually or by importing an external geospatial dataset, the statement will fail with an error.
+A `GEOMETRY` type can name only a CRS that is registered in the system catalog, and so known to SereneDB. An unknown CRS identifier fails with an error, whether you write the type yourself or it comes with a geospatial dataset you import:
 
 <SqlLogicTest id="reference/sql/types/geometry/example_007" />
 
-This restriction exists because SereneDB needs the complete CRS definition, not just an identifier, to export to formats that embed CRS metadata, such as GeoParquet. Without a system catalog entry, there is no way to resolve an identifier to its full definition.
+SereneDB refuses an unknown identifier because it writes the full CRS definition into formats that store it with the data, such as GeoParquet. Only an entry of the system catalog turns an identifier into its full definition.
 
-You can set the `ignore_unknown_crs` configuration option to `true` to simply skip any unknown CRSs and create `GEOMETRY` columns without CRS instead.
+With the setting `ignore_unknown_crs` set to `true`, SereneDB drops an unknown CRS, and the `GEOMETRY` column it creates has no CRS:
 
 <SqlLogicTest id="reference/sql/types/geometry/example_008" />
 
-Alternatively, if you are trying to define a `GEOMETRY` column yourself, you can provide a complete CRS definition in WKT or PROJJSON format instead of a shorthand identifier as the CRS parameter. However, as complete CRS definitions are usually very large, this gets unwieldy very quickly and is not recommended for interactive use.
+A `GEOMETRY` type you write yourself can also take a full CRS definition, in WKT or PROJJSON, as its parameter in place of an identifier. Full definitions are long, though, which makes them awkward to type in an interactive session.
 
-It is currently not possible to define a custom CRS from within SQL, or to persist custom CRS definitions in a database such that SereneDB can use them to resolve CRS identifiers for geometry columns, but this is something we are considering for the future.
+SQL has no statement that defines a custom CRS, and a database can't store a custom definition for SereneDB to resolve the identifiers of geometry columns from.
 
 ### Working with Geometries in Different Coordinate Reference Systems
 
-One benefit of tracking CRSs as part of the type system is that it prevents a lot of common mistakes that can occur when working with geometries from different coordinate systems. Most spatial functions that operate on multiple `GEOMETRY` values verify that all input expressions have the same CRS before performing the operation. Similarly, `GEOMETRY` columns can only be implicitly cast to and from other `GEOMETRY` columns if the source or the target don't have a CRS specified.
+With the CRS in the type, SereneDB catches many of the mistakes that come from mixing geometries of different CRSs. Most spatial functions that take several `GEOMETRY` values first check that the values share a CRS, and a value without a CRS goes with any. In the same way, a `GEOMETRY` value casts implicitly to a `GEOMETRY` type with another CRS only when one of the two has no CRS.
 
-SereneDB records and checks the CRS but does not reproject between systems, so there is no `ST_Transform`. Geometries have to reach the database already in the coordinate system you want them in.
+SereneDB records and checks the CRS, but it doesn't convert coordinates from one CRS to another, so there is no `ST_Transform`. Load geometries in the CRS you want to work in.
 
-Use the `ST_SetCRS(geom, crs)` function to assign a CRS to a geometry that doesn't have one, or to reassign a CRS without transforming coordinates (e.g., when the data is already in the correct coordinate system but lacks the correct CRS).
+`ST_SetCRS(geom, crs)` gives a geometry without a CRS one, or replaces its CRS and keeps the coordinates as they are. That fits data that is in the right CRS already but carries a wrong CRS or none:
 
 <SqlLogicTest id="reference/sql/types/geometry/example_010" />
 
-Or if you want to remove the CRS from a geometry, you can either just cast to `GEOMETRY`, or set the CRS to `''`:
+To drop the CRS of a geometry, cast it to plain `GEOMETRY`, or set its CRS to `''`:
 
 <SqlLogicTest id="reference/sql/types/geometry/example_011" />
 
-You can of course also use `ST_CRS(geom)` to retrieve the CRS of a geometry:
+`ST_CRS(geom)` returns the CRS of a geometry, and `NULL` for a geometry without one:
 
 <SqlLogicTest id="reference/sql/types/geometry/example_012" />
 

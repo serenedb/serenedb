@@ -26,17 +26,16 @@
 #include <absl/strings/match.h>
 #include <limits>
 #include "iresearch/execution/operator/csv_scanner/csv_schema.hpp"
-#include "iresearch/common/multi_file/multi_file_function.hpp"
 #include "iresearch/execution/operator/csv_scanner/csv_schema_discovery.hpp"
 
 namespace duckdb {
 
 SerializedCSVReaderOptions::SerializedCSVReaderOptions(CSVOption<char> single_byte_delimiter,
-                                                       const CSVOption<string> &multi_byte_delimiter)
+                                                       const CSVOption<std::string> &multi_byte_delimiter)
     : options(single_byte_delimiter, multi_byte_delimiter) {
 }
 
-unique_ptr<CSVFileHandle> ReadCSV::OpenCSV(const OpenFileInfo &file, const CSVReaderOptions &options,
+std::unique_ptr<CSVFileHandle> ReadCSV::OpenCSV(const OpenFileInfo &file, const CSVReaderOptions &options,
                                            ClientContext &context) {
 	return CSVFileHandle::OpenFile(context, file, options, CachingMode::CACHE_REMOTE_ONLY);
 }
@@ -118,7 +117,7 @@ static void CSVReaderSerialize(Serializer &serializer, const optional_ptr<Functi
 	// serializer.WriteProperty(101, "csv_data", serialized_data);
 }
 
-static unique_ptr<FunctionData> CSVReaderDeserialize(Deserializer &deserializer, BoundTableFunction &function) {
+static std::unique_ptr<FunctionData> CSVReaderDeserialize(Deserializer &deserializer, BoundTableFunction &function) {
 	throw NotImplementedException("CSVReaderDeserialize not implemented");
 	// auto &context = deserializer.Get<ClientContext &>();
 	// SerializedReadCSVData serialized_data;
@@ -207,8 +206,7 @@ void ReadCSVTableFunction::RegisterFunction(BuiltinFunctions &set) {
 	set.AddFunction(std::move(single_file_set));
 }
 
-unique_ptr<TableRef> ReadCSVReplacement(ClientContext &context, ReplacementScanInput &input,
-                                        optional_ptr<ReplacementScanData> data) {
+std::unique_ptr<TableRef> ReadCSVReplacement(ClientContext &context, ReplacementScanInput &input) {
 	auto table_name = ReplacementScan::GetFullPath(input);
 	auto lower_name = absl::AsciiStrToLower(table_name);
 	// remove any compression
@@ -221,10 +219,10 @@ unique_ptr<TableRef> ReadCSVReplacement(ClientContext &context, ReplacementScanI
 	    !absl::EndsWith(lower_name, ".tsv") && !absl::StrContains(lower_name, ".tsv?")) {
 		return nullptr;
 	}
-	auto table_function = make_uniq<TableFunctionRef>();
-	vector<unique_ptr<ParsedExpression>> children;
+	auto table_function = std::make_unique<TableFunctionRef>();
+	std::vector<std::unique_ptr<ParsedExpression>> children;
 	children.push_back(ConstantExpression::String(table_name));
-	table_function->function = make_uniq<FunctionExpression>("read_csv_auto", std::move(children));
+	table_function->function = std::make_unique<FunctionExpression>("read_csv_auto", std::move(children));
 
 	if (!FileSystem::HasGlob(table_name)) {
 		auto &fs = FileSystem::GetFileSystem(context);
@@ -237,8 +235,6 @@ unique_ptr<TableRef> ReadCSVReplacement(ClientContext &context, ReplacementScanI
 void BuiltinFunctions::RegisterReadFunctions() {
 	CSVCopyFunction::RegisterFunction(*this);
 	ReadCSVTableFunction::RegisterFunction(*this);
-	auto &config = DBConfig::GetConfig(*transaction.db);
-	config.replacement_scans.emplace_back(ReadCSVReplacement);
 }
 
 } // namespace duckdb

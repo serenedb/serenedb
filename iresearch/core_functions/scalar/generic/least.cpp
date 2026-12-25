@@ -1,6 +1,5 @@
 #include "iresearch/core_functions/scalar/generic_functions.hpp"
 #include "iresearch/common/operator/comparison_operators.hpp"
-#include "iresearch/common/smaller_binary.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/function/create_sort_key.hpp"
@@ -149,7 +148,7 @@ bool TryDenseLeastGreatest(DataChunk &args, Vector &result) {
 struct LeastGreatestSortKeyState : public FunctionLocalState {
 	explicit LeastGreatestSortKeyState(idx_t column_count, OrderByNullType null_ordering)
 	    : modifiers(OrderType::ASCENDING, null_ordering) {
-		vector<LogicalType> types;
+		std::vector<LogicalType> types;
 		// initialize sort key chunk
 		for (idx_t i = 0; i < column_count; i++) {
 			types.push_back(LogicalType::BLOB);
@@ -164,19 +163,19 @@ struct LeastGreatestSortKeyState : public FunctionLocalState {
 };
 
 template <class OP>
-unique_ptr<FunctionLocalState> LeastGreatestSortKeyInit(ExpressionState &state, const BoundFunctionExpression &expr,
+std::unique_ptr<FunctionLocalState> LeastGreatestSortKeyInit(ExpressionState &state, const BoundFunctionExpression &expr,
                                                         FunctionData *bind_data) {
-	return make_uniq<LeastGreatestSortKeyState>(expr.GetChildren().size(), OP::NullOrdering());
+	return std::make_unique<LeastGreatestSortKeyState>(expr.GetChildren().size(), OP::NullOrdering());
 }
 
 struct LeastGreatestCollatedBindData : public FunctionData {
-	explicit LeastGreatestCollatedBindData(unique_ptr<Expression> key_p) : key(std::move(key_p)) {
+	explicit LeastGreatestCollatedBindData(std::unique_ptr<Expression> key_p) : key(std::move(key_p)) {
 	}
 
-	unique_ptr<Expression> key;
+	std::unique_ptr<Expression> key;
 
-	unique_ptr<FunctionData> Copy() const override {
-		return make_uniq<LeastGreatestCollatedBindData>(key->Copy());
+	std::unique_ptr<FunctionData> Copy() const override {
+		return std::make_unique<LeastGreatestCollatedBindData>(key->Copy());
 	}
 
 	bool Equals(const FunctionData &other_p) const override {
@@ -190,9 +189,9 @@ struct LeastGreatestCollatedState : public FunctionLocalState {
 	    : executor(state, key), encode_keys(key.GetReturnType().id() != LogicalTypeId::BLOB),
 	      column_offsets(column_count) {
 		input.InitializeEmpty({value_type});
-		keys.Initialize(state.GetAllocator(), vector<LogicalType>(column_count, key.GetReturnType()));
+		keys.Initialize(state.GetAllocator(), std::vector<LogicalType>(column_count, key.GetReturnType()));
 		if (encode_keys) {
-			sort_keys.Initialize(state.GetAllocator(), vector<LogicalType>(column_count, LogicalType::BLOB));
+			sort_keys.Initialize(state.GetAllocator(), std::vector<LogicalType>(column_count, LogicalType::BLOB));
 		}
 	}
 
@@ -202,17 +201,17 @@ struct LeastGreatestCollatedState : public FunctionLocalState {
 	DataChunk input;
 	DataChunk keys;
 	DataChunk sort_keys;
-	vector<idx_t> column_offsets;
+	std::vector<idx_t> column_offsets;
 	SelectionVector gather_sel {STANDARD_VECTOR_SIZE};
 	bool has_key[STANDARD_VECTOR_SIZE];
 	string_t best_keys[STANDARD_VECTOR_SIZE];
 	idx_t winners[STANDARD_VECTOR_SIZE];
 };
 
-unique_ptr<FunctionLocalState> LeastGreatestCollatedInit(ExpressionState &state, const BoundFunctionExpression &expr,
+std::unique_ptr<FunctionLocalState> LeastGreatestCollatedInit(ExpressionState &state, const BoundFunctionExpression &expr,
                                                          FunctionData *bind_data) {
 	auto &key = *bind_data->Cast<LeastGreatestCollatedBindData>().key;
-	return make_uniq<LeastGreatestCollatedState>(state, key, expr.GetReturnType(), expr.GetChildren().size());
+	return std::make_unique<LeastGreatestCollatedState>(state, key, expr.GetReturnType(), expr.GetChildren().size());
 }
 
 template <bool STRING>
@@ -416,7 +415,7 @@ void LeastGreatestFunction(DataChunk &args, ExpressionState &state, Vector &resu
 }
 
 template <class LEAST_GREATER_OP, class T>
-unique_ptr<BaseStatistics> PropagateLeastGreatestStats(const vector<BaseStatistics> &child_stats,
+std::unique_ptr<BaseStatistics> PropagateLeastGreatestStats(const std::vector<BaseStatistics> &child_stats,
                                                        const LogicalType &return_type) {
 	constexpr bool IS_LEAST = std::is_same_v<LEAST_GREATER_OP, LeastOp>;
 
@@ -481,7 +480,7 @@ unique_ptr<BaseStatistics> PropagateLeastGreatestStats(const vector<BaseStatisti
 }
 
 template <class LEAST_GREATER_OP>
-unique_ptr<BaseStatistics> PropagateLeastGreatestStats(ClientContext &context, FunctionStatisticsInput &input) {
+std::unique_ptr<BaseStatistics> PropagateLeastGreatestStats(ClientContext &context, FunctionStatisticsInput &input) {
 	auto &child_stats = input.child_stats;
 	auto &return_type = input.expr.GetReturnType();
 	if (BaseStatistics::GetStatsType(return_type) != StatisticsType::NUMERIC_STATS ||
@@ -499,22 +498,22 @@ unique_ptr<BaseStatistics> PropagateLeastGreatestStats(ClientContext &context, F
 }
 
 template <class LEAST_GREATER_OP>
-unique_ptr<FunctionData> TryBindCollatedLeastGreatest(ClientContext &context, BoundScalarFunction &bound_function,
+std::unique_ptr<FunctionData> TryBindCollatedLeastGreatest(ClientContext &context, BoundScalarFunction &bound_function,
                                                       idx_t argument_count, const LogicalType &child_type) {
 	if (argument_count < 2) {
 		return nullptr;
 	}
-	unique_ptr<Expression> key = make_uniq<BoundReferenceExpression>(child_type, storage_t(0));
+	std::unique_ptr<Expression> key = std::make_unique<BoundReferenceExpression>(child_type, storage_t(0));
 	if (!ExpressionBinder::PushCollation(context, key, child_type)) {
 		return nullptr;
 	}
 	bound_function.SetFunctionCallback(CollatedLeastGreatestFunction<typename LEAST_GREATER_OP::OP>);
 	bound_function.SetInitStateCallback(LeastGreatestCollatedInit);
-	return make_uniq<LeastGreatestCollatedBindData>(std::move(key));
+	return std::make_unique<LeastGreatestCollatedBindData>(std::move(key));
 }
 
 template <class LEAST_GREATER_OP>
-unique_ptr<FunctionData> BindLeastGreatest(BindScalarFunctionInput &input) {
+std::unique_ptr<FunctionData> BindLeastGreatest(BindScalarFunctionInput &input) {
 	auto &context = input.GetClientContext();
 	auto &bound_function = input.GetBoundFunction();
 	auto &arguments = input.GetArguments();
@@ -551,7 +550,6 @@ unique_ptr<FunctionData> BindLeastGreatest(BindScalarFunctionInput &input) {
 	using OP = typename LEAST_GREATER_OP::OP;
 	auto physical_type = child_type.id() == LogicalTypeId::TIME_TZ ? PhysicalType::INVALID : child_type.InternalType();
 	switch (physical_type) {
-#if !DUCKDB_SMALLER_BINARY(least_greatest_types)
 	case PhysicalType::BOOL:
 	case PhysicalType::INT8:
 		bound_function.SetFunctionCallback(LeastGreatestFunction<int8_t, OP>);
@@ -592,7 +590,6 @@ unique_ptr<FunctionData> BindLeastGreatest(BindScalarFunctionInput &input) {
 	case PhysicalType::VARCHAR:
 		bound_function.SetFunctionCallback(LeastGreatestFunction<string_t, OP, StandardLeastGreatest<true>>);
 		break;
-#endif
 	default:
 		// fallback with sort keys
 		bound_function.SetFunctionCallback(LeastGreatestFunction<string_t, OP, SortKeyLeastGreatest>);

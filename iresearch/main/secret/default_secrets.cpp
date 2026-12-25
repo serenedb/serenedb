@@ -5,8 +5,8 @@
 
 namespace duckdb {
 
-vector<SecretType> CreateHTTPSecretFunctions::GetDefaultSecretTypes() {
-	vector<SecretType> result;
+std::vector<SecretType> CreateHTTPSecretFunctions::GetDefaultSecretTypes() {
+	std::vector<SecretType> result;
 
 	// HTTP secret
 	SecretType secret_type;
@@ -19,8 +19,8 @@ vector<SecretType> CreateHTTPSecretFunctions::GetDefaultSecretTypes() {
 }
 
 //! Get the default secret functions
-vector<CreateSecretFunction> CreateHTTPSecretFunctions::GetDefaultSecretFunctions() {
-	vector<CreateSecretFunction> result;
+std::vector<CreateSecretFunction> CreateHTTPSecretFunctions::GetDefaultSecretFunctions() {
+	std::vector<CreateSecretFunction> result;
 
 	// HTTP secret CONFIG provider
 	CreateSecretFunction http_config_fun;
@@ -64,9 +64,9 @@ static const char *TryGetEnv(const char *name) {
 	return std::getenv(absl::AsciiStrToUpper(name).c_str());
 }
 
-unique_ptr<BaseSecret> CreateHTTPSecretFunctions::CreateHTTPSecretFromEnv(ClientContext &context,
+std::unique_ptr<BaseSecret> CreateHTTPSecretFunctions::CreateHTTPSecretFromEnv(ClientContext &context,
                                                                           CreateSecretInput &input) {
-	auto secret = make_uniq<KeyValueSecret>(input.scope, input.type, input.provider, input.name);
+	auto secret = std::make_unique<KeyValueSecret>(input.scope, input.type, input.provider, input.name);
 
 	auto http_proxy = TryGetEnv("http_proxy");
 	if (http_proxy) {
@@ -96,9 +96,9 @@ unique_ptr<BaseSecret> CreateHTTPSecretFunctions::CreateHTTPSecretFromEnv(Client
 	return std::move(secret);
 }
 
-unique_ptr<BaseSecret> CreateHTTPSecretFunctions::CreateHTTPSecretFromConfig(ClientContext &context,
+std::unique_ptr<BaseSecret> CreateHTTPSecretFunctions::CreateHTTPSecretFromConfig(ClientContext &context,
                                                                              CreateSecretInput &input) {
-	auto secret = make_uniq<KeyValueSecret>(input.scope, input.type, input.provider, input.name);
+	auto secret = std::make_unique<KeyValueSecret>(input.scope, input.type, input.provider, input.name);
 
 	secret->TrySetValue("verify_ssl", input);
 	secret->TrySetValue("http_proxy", input);

@@ -10,7 +10,7 @@
 
 #include "iresearch/parquet/column_writer.hpp"
 #include "iresearch/parquet/parquet_geometry.hpp"
-#include "utf8proc_wrapper.hpp"
+#include "iresearch/utils/utf8_utils.hpp"
 
 namespace duckdb {
 
@@ -21,10 +21,10 @@ public:
 	virtual ~ColumnWriterStatistics();
 
 	virtual bool HasStats();
-	virtual string GetMin();
-	virtual string GetMax();
-	virtual string GetMinValue();
-	virtual string GetMaxValue();
+	virtual std::string GetMin();
+	virtual std::string GetMax();
+	virtual std::string GetMinValue();
+	virtual std::string GetMaxValue();
 	virtual bool CanHaveNaN();
 	virtual bool HasNaN();
 	virtual idx_t GetNaNCount();
@@ -62,17 +62,17 @@ public:
 		return min <= max;
 	}
 
-	string GetMin() override {
-		return NumericLimits<SRC>::IsSigned() ? GetMinValue() : string();
+	std::string GetMin() override {
+		return NumericLimits<SRC>::IsSigned() ? GetMinValue() : std::string();
 	}
-	string GetMax() override {
-		return NumericLimits<SRC>::IsSigned() ? GetMaxValue() : string();
+	std::string GetMax() override {
+		return NumericLimits<SRC>::IsSigned() ? GetMaxValue() : std::string();
 	}
-	string GetMinValue() override {
-		return HasStats() ? string(char_ptr_cast(&min), sizeof(T)) : string();
+	std::string GetMinValue() override {
+		return HasStats() ? std::string(char_ptr_cast(&min), sizeof(T)) : std::string();
 	}
-	string GetMaxValue() override {
-		return HasStats() ? string(char_ptr_cast(&max), sizeof(T)) : string();
+	std::string GetMaxValue() override {
+		return HasStats() ? std::string(char_ptr_cast(&max), sizeof(T)) : std::string();
 	}
 };
 
@@ -106,8 +106,8 @@ public:
 	bool min_truncated;
 	bool max_truncated;
 	bool failed_truncate = false;
-	string min;
-	string max;
+	std::string min;
+	std::string max;
 
 public:
 	bool HasStats() override {
@@ -149,26 +149,26 @@ public:
 		has_stats = true;
 	}
 
-	string TruncateMin(string_t str, idx_t max_size) {
+	std::string TruncateMin(string_t str, idx_t max_size) {
 		// truncate a string for the min value
 		// since 'AAA' < 'AAAA', we can just truncate the string
 		D_ASSERT(str.GetSize() > max_size);
 		if (type == LogicalTypeId::BLOB) {
 			// for blobs - just truncate directly
-			return string(str.GetData(), max_size);
+			return std::string(str.GetData(), max_size);
 		}
 		D_ASSERT(type == LogicalTypeId::VARCHAR);
 		// for varchar we need to truncate to a valid UTF8 string - so we need to truncate to the last valid UTF8 byte
 		auto str_data = str.GetData();
 		for (; max_size > 0; max_size--) {
-			if (!Utf8Proc::IsContinuation(str_data[max_size])) {
+			if (!irs::utf8_utils::IsContinuation(str_data[max_size])) {
 				break;
 			}
 		}
-		return string(str_data, max_size);
+		return std::string(str_data, max_size);
 	}
 
-	bool TryTruncateMax(string_t str, idx_t max_size, string &result, data_t max_byte) {
+	bool TryTruncateMax(string_t str, idx_t max_size, std::string &result, data_t max_byte) {
 		auto data = const_data_ptr_cast(str.GetData());
 
 		// find the last position in the string which we can increment for the truncation
@@ -192,7 +192,7 @@ public:
 		return true;
 	}
 
-	bool TryTruncateMax(string_t str, idx_t max_size, string &result) {
+	bool TryTruncateMax(string_t str, idx_t max_size, std::string &result) {
 		// truncate a string for the max value
 		// since 'XXX' < 'XXXX', we need to "increment" a byte to get a correct max value
 		// i.e. we need to generate 'XXY' as a string
@@ -208,17 +208,17 @@ public:
 		return TryTruncateMax(str, max_size, result, static_cast<data_t>(0x7F));
 	}
 
-	string GetMin() override {
+	std::string GetMin() override {
 		return GetMinValue();
 	}
-	string GetMax() override {
+	std::string GetMax() override {
 		return GetMaxValue();
 	}
-	string GetMinValue() override {
-		return HasStats() ? min : string();
+	std::string GetMinValue() override {
+		return HasStats() ? min : std::string();
 	}
-	string GetMaxValue() override {
-		return HasStats() ? max : string();
+	std::string GetMaxValue() override {
+		return HasStats() ? max : std::string();
 	}
 
 	bool MinIsExact() override {
@@ -246,17 +246,17 @@ public:
 		return has_stats;
 	}
 
-	string GetMin() override {
+	std::string GetMin() override {
 		return GetMinValue();
 	}
-	string GetMax() override {
+	std::string GetMax() override {
 		return GetMaxValue();
 	}
-	string GetMinValue() override {
-		return HasStats() ? string(char_ptr_cast(min.bytes), ParquetUUIDTargetType::PARQUET_UUID_SIZE) : string();
+	std::string GetMinValue() override {
+		return HasStats() ? std::string(char_ptr_cast(min.bytes), ParquetUUIDTargetType::PARQUET_UUID_SIZE) : std::string();
 	}
-	string GetMaxValue() override {
-		return HasStats() ? string(char_ptr_cast(max.bytes), ParquetUUIDTargetType::PARQUET_UUID_SIZE) : string();
+	std::string GetMaxValue() override {
+		return HasStats() ? std::string(char_ptr_cast(max.bytes), ParquetUUIDTargetType::PARQUET_UUID_SIZE) : std::string();
 	}
 };
 

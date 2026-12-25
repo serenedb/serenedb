@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3012
 show-column-names false
 
 # description: cast strings into map structures
@@ -235,15 +234,18 @@ SELECT CAST('{{a:Meow=Meow}={a:12, b:0.8, c:MeowMeow}, {a:Quack}={a:13, b:3.2, c
 ----
 {"(\\"(Meow=Meow)\\",\\"(12,0.8,MeowMeow)\\")","(\\"(Quack)\\",\\"(13,3.2,QuackQuack)\\")"}
 
+# the field name A is quoted: serened folds an unquoted name to lower case, as PostgreSQL does, and a key matches a field name exactly
+# the map is read as text: PostgreSQL's binary format, which the extended protocol sends, can't hold the ragged list in it
 query
-SELECT CAST('{{A:AAA}={a:[12,13,14], b:"🦆", c:{a:[[a], [b, c]], b:[123]}}}' AS MAP(STRUCT(A VARCHAR), STRUCT(a INT[], b VARCHAR, c STRUCT(a VARCHAR[][], b INT[]))));
+SELECT CAST('{{A:AAA}={a:[12,13,14], b:"🦆", c:{a:[[a], [b, c]], b:[123]}}}' AS MAP(STRUCT("A" VARCHAR), STRUCT(a INT[], b VARCHAR, c STRUCT(a VARCHAR[][], b INT[]))))::VARCHAR;
 ----
-{"(\\"(AAA)\\",\\"(\\"\\"{12,13,14}\\"\\",🦆,\\"\\"(\\"\\"\\"\\"{{a},{b,c}}\\"\\"\\"\\",{123})\\"\\")\\")"}
+{{'A': AAA}={'a': [12, 13, 14], 'b': 🦆, 'c': {'a': [[a], [b, c]], 'b': [123]}}}
 
+# the map is read as text, as above
 query
-SELECT '{[[a, b], [c, d], [e]]= {a:2000}, [[aaa]]={a:100}, [[z],[y], [x]]={}}'::MAP(VARCHAR[][], STRUCT(a INT));
+SELECT '{[[a, b], [c, d], [e]]= {a:2000}, [[aaa]]={a:100}, [[z],[y], [x]]={}}'::MAP(VARCHAR[][], STRUCT(a INT))::VARCHAR;
 ----
-{"(\\"{{a,b},{c,d},{e}}\\",\\"(2000)\\")","({{aaa}},\\"(100)\\")","(\\"{{z},{y},{x}}\\",\\"()\\")"}
+{[[a, b], [c, d], [e]]={'a': 2000}, [[aaa]]={'a': 100}, [[z], [y], [x]]={'a': NULL}}
 
 #               All types:
 # ---------------------------------------------------

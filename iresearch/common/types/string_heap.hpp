@@ -12,6 +12,8 @@
 #include "iresearch/common/types/value.hpp"
 #include "iresearch/storage/arena_allocator.hpp"
 
+#include <string_view>
+
 namespace duckdb {
 //! A string heap is the owner of a set of strings, strings can be inserted into
 //! it On every insert, a pointer to the inserted string is returned The
@@ -23,63 +25,32 @@ public:
 	DUCKDB_API void Destroy();
 	DUCKDB_API void Move(StringHeap &other);
 
-	inline string_t AddString(const char *data, idx_t len) {
-		auto result = AddBlob(data, len);
-		D_ASSERT(Value::StringIsValid(result.GetData(), result.GetSize()));
-		return result;
+	string_t AddString(const char *data, idx_t len) {
+		return AddString({data, len});
 	}
 
-	inline string_t AddString(const char *data) {
-		return AddString(data, strlen(data));
+	string_t AddString(std::string_view data) {
+		return CheckString(AddBlob(data));
 	}
 
-	inline string_t AddString(const string &data) {
-		return AddString(data.c_str(), data.size());
+	string_t CopyString(string_t data) {
+		return CheckString(CopyBlob(data));
 	}
 
-	inline string_t AddString(const string_t &data) {
-		D_ASSERT(Value::StringIsValid(data.GetData(), data.GetSize()));
-		return AddBlob(data);
+	string_t AddBlob(const char *data, idx_t len) {
+		return AddBlob({data, len});
 	}
 
-	inline string_t AddBlob(const char *data, idx_t len) {
-		if (len <= string_t::INLINE_LENGTH) {
-			return string_t(data, UnsafeNumericCast<uint32_t>(len));
-		}
-		return AddBlobToHeap(data, len);
+	string_t AddBlob(std::string_view data) {
+		return allocator.MakeString(data);
 	}
 
-	inline string_t AddBlob(const string_t &data) {
-		auto len = data.GetSize();
-		if (len <= string_t::INLINE_LENGTH) {
-			return data;
-		}
-		return AddBlobToHeap(data.GetData(), len);
+	string_t CopyBlob(string_t data) {
+		return allocator.CopyString(data);
 	}
 
-	inline string_t EmptyString(idx_t len) {
-		if (len <= string_t::INLINE_LENGTH) {
-			return string_t(UnsafeNumericCast<uint32_t>(len));
-		}
-		return CreateEmptyStringInHeap(len);
-	}
-
-	inline string_t CreateEmptyStringInHeap(idx_t len) {
-		D_ASSERT(len > string_t::INLINE_LENGTH);
-		if (len > string_t::MAX_STRING_SIZE) {
-			string_t::ThrowTooLarge(len);
-		}
-		auto insert_pos = const_char_ptr_cast(allocator.Allocate(len));
-		return string_t(insert_pos, UnsafeNumericCast<uint32_t>(len));
-	}
-
-	inline string_t AddBlobToHeap(const char *data, idx_t len) {
-		D_ASSERT(len > string_t::INLINE_LENGTH);
-		auto insert_string = CreateEmptyStringInHeap(len);
-		auto insert_pos = insert_string.GetDataWriteable();
-		memcpy(insert_pos, data, len);
-		insert_string.Finalize();
-		return insert_string;
+	string_t EmptyString(idx_t len) {
+		return allocator.EmptyString(len);
 	}
 
 	//! Size of strings
@@ -92,7 +63,11 @@ public:
 	}
 
 private:
-private:
+	static string_t CheckString(string_t data) {
+		D_ASSERT(Value::StringIsValid(data.AsView()));
+		return data;
+	}
+
 	ArenaAllocator allocator;
 };
 

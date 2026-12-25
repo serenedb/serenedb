@@ -1,8 +1,9 @@
 #include "iresearch/iceberg/catalog/rest/api/iceberg_manifest_merge.hpp"
 
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/common/types/uuid.hpp"
 #include "iresearch/common/string_util.hpp"
-#include "iresearch/common/map.hpp"
+#include <map>
 #include "iresearch/logging/logger.hpp"
 
 #include "iresearch/iceberg/catalog/rest/api/iceberg_table_update.hpp"
@@ -35,7 +36,7 @@ constexpr bool MERGE_ENABLED_DEFAULT = true;
 constexpr idx_t MIN_COUNT_TO_MERGE_DEFAULT = 100;
 constexpr int64_t TARGET_SIZE_BYTES_DEFAULT = 8 * 1024 * 1024;
 
-bool ParseBoolProperty(ClientContext &context, const char *property_name, const string &value, bool fallback) {
+bool ParseBoolProperty(ClientContext &context, const char *property_name, const std::string &value, bool fallback) {
 	if (value.empty()) {
 		return fallback;
 	}
@@ -53,7 +54,7 @@ bool ParseBoolProperty(ClientContext &context, const char *property_name, const 
 }
 
 template <class T>
-T ParseIntProperty(ClientContext &context, const char *property_name, const string &value, T fallback) {
+T ParseIntProperty(ClientContext &context, const char *property_name, const std::string &value, T fallback) {
 	if (value.empty()) {
 		return fallback;
 	}
@@ -90,7 +91,7 @@ IcebergManifestMergeConfig IcebergManifestMergeConfig::FromTableMetadata(const I
 //===--------------------------------------------------------------------===//
 // Bin-packing (pure logic)
 //===--------------------------------------------------------------------===//
-vector<vector<idx_t>> IcebergManifestMerge::BinPackManifests(const vector<int64_t> &weights, int64_t target_weight) {
+std::vector<std::vector<idx_t>> IcebergManifestMerge::BinPackManifests(const std::vector<int64_t> &weights, int64_t target_weight) {
 	//! Mirror Java `ManifestMergeManager`/PyIceberg `ListPacker.pack_end` exactly: first-fit
 	//! bin-packing with lookback=1 over the reversed input, then reverse the result. lookback=1 keeps
 	//! at most one open bin, so manifests are not reordered across distant positions -- this is what
@@ -103,13 +104,13 @@ vector<vector<idx_t>> IcebergManifestMerge::BinPackManifests(const vector<int64_
 	constexpr idx_t LOOKBACK = 1;
 
 	struct OpenBin {
-		vector<idx_t> items;
+		std::vector<idx_t> items;
 		int64_t weight = 0;
 	};
 
 	//! Pack over the reversed input (pack_end).
-	vector<vector<idx_t>> packed; // closed bins, in close order
-	vector<OpenBin> open_bins;
+	std::vector<std::vector<idx_t>> packed; // closed bins, in close order
+	std::vector<OpenBin> open_bins;
 	for (idx_t rev = weights.size(); rev-- > 0;) {
 		auto weight = weights[rev];
 		OpenBin *target = nullptr;
@@ -134,12 +135,13 @@ vector<vector<idx_t>> IcebergManifestMerge::BinPackManifests(const vector<int64_
 			}
 		}
 	}
+	irs::containers::ReserveMore(packed, open_bins.size());
 	for (auto &b : open_bins) {
 		packed.push_back(std::move(b.items));
 	}
 
 	//! pack_end: reverse each bin's items and the list of bins to restore original ascending order.
-	vector<vector<idx_t>> result;
+	std::vector<std::vector<idx_t>> result;
 	result.reserve(packed.size());
 	for (idx_t i = packed.size(); i-- > 0;) {
 		auto &bin = packed[i];
@@ -152,7 +154,7 @@ vector<vector<idx_t>> IcebergManifestMerge::BinPackManifests(const vector<int64_
 //===--------------------------------------------------------------------===//
 // Merge decision
 //===--------------------------------------------------------------------===//
-bool IcebergManifestMerge::ShouldMergeBin(const vector<idx_t> &bin, idx_t min_count_to_merge) {
+bool IcebergManifestMerge::ShouldMergeBin(const std::vector<idx_t> &bin, idx_t min_count_to_merge) {
 	if (bin.size() <= 1) {
 		return false;
 	}
@@ -177,12 +179,11 @@ bool IcebergManifestMerge::ShouldMergeBin(const vector<idx_t> &bin, idx_t min_co
 IcebergManifestListEntry IcebergManifestMerge::ScanManifestEntries(const IcebergManifestListEntry &list_entry,
                                                                    IcebergCommitState &commit_state,
                                                                    int32_t schema_id) {
-	vector<IcebergManifestListEntry> manifest_files;
+	std::vector<IcebergManifestListEntry> manifest_files;
 	manifest_files.push_back(list_entry);
 	manifest_files[0].manifest_entries.reset();
 
 	IcebergOptions options;
-	auto &fs = FileSystem::GetFileSystem(commit_state.context);
 	auto &table_metadata = commit_state.table_info.table_metadata;
 
 	IcebergSnapshotScanInfo snapshot_info;
@@ -190,8 +191,8 @@ IcebergManifestListEntry IcebergManifestMerge::ScanManifestEntries(const Iceberg
 	snapshot_info.schema_id = schema_id;
 
 	auto manifest_scan =
-	    AvroScan::ScanManifest(snapshot_info, manifest_files, options, fs, "", table_metadata, commit_state.context);
-	auto reader = make_uniq<manifest_file::ManifestReader>(*manifest_scan);
+	    AvroScan::ScanManifest(snapshot_info, manifest_files, options, "", table_metadata, commit_state.context);
+	auto reader = std::make_unique<manifest_file::ManifestReader>(*manifest_scan);
 	while (!reader->Finished()) {
 		reader->Read();
 	}
@@ -201,9 +202,9 @@ IcebergManifestListEntry IcebergManifestMerge::ScanManifestEntries(const Iceberg
 }
 
 IcebergManifestListEntry IcebergManifestMerge::WriteReplacementManifest(
-    const IcebergManifestMetadata &manifest_metadata, vector<IcebergManifestEntry> &&manifest_entries,
+    const IcebergManifestMetadata &manifest_metadata, std::vector<IcebergManifestEntry> &&manifest_entries,
     CopyFunction &avro_copy, DatabaseInstance &db, IcebergCommitState &commit_state,
-    optional<sequence_number_t> first_row_id, optional<sequence_number_t> min_sequence_number) {
+    std::optional<sequence_number_t> first_row_id, std::optional<sequence_number_t> min_sequence_number) {
 	auto &table_metadata = commit_state.table_info.table_metadata;
 	int64_t scratch_row_id = 0;
 	auto result = IcebergManifestListEntry::CreateFromEntries(FileSystem::GetFileSystem(commit_state.context),
@@ -221,7 +222,7 @@ IcebergManifestListEntry IcebergManifestMerge::WriteReplacementManifest(
 namespace {
 
 //! Merge one spec-homogeneous bin into a single new manifest. Returns the new list entry.
-optional<IcebergManifestListEntry> MergeBin(const vector<IcebergManifestListEntry> &input, const vector<idx_t> &bin,
+std::optional<IcebergManifestListEntry> MergeBin(const std::vector<IcebergManifestListEntry> &input, const std::vector<idx_t> &bin,
                                             IcebergManifestContentType content, CopyFunction &avro_copy,
                                             DatabaseInstance &db, IcebergCommitState &commit_state, int32_t schema_id,
                                             int32_t partition_spec_id) {
@@ -229,7 +230,7 @@ optional<IcebergManifestListEntry> MergeBin(const vector<IcebergManifestListEntr
 	const bool is_v3 = table_metadata.iceberg_version >= 3;
 
 	//! Gather every entry from the bin's manifests, preserving status and historical sequence numbers.
-	vector<IcebergManifestEntry> merged_entries;
+	std::vector<IcebergManifestEntry> merged_entries;
 	//! Merging is a pure physical repack: it creates no new rows, so V3 row lineage must be
 	//! preserved, not reassigned. The first_row_id is a manifest-file-level value, so the merged
 	//! manifest's first_row_id is the smallest first_row_id among the manifests it absorbs.
@@ -237,13 +238,13 @@ optional<IcebergManifestListEntry> MergeBin(const vector<IcebergManifestListEntr
 	//! have a first_row_id by this point: a V2->V3 upgraded snapshot assigns one to every existing
 	//! DATA manifest earlier in the commit (see IcebergTransactionData's upgrade handling), and new
 	//! V3 data manifests are excluded from merging (they inherit their id only at write time).
-	optional<int64_t> min_first_row_id;
+	std::optional<int64_t> min_first_row_id;
 	//! The merged manifest's min_sequence_number must be the smallest data_sequence_number among its
 	//! entries. CreateFromEntries cannot compute this (it derives it from the manifest-file sequence
 	//! number, which is a placeholder here), so we track the true minimum and set it ourselves before
 	//! the manifest is written / handed to AddNewManifestFile. If left as the placeholder, scan
 	//! planning's `seq > X` pruning would mis-judge which historical data the manifest can contain.
-	optional<int64_t> min_seq;
+	std::optional<int64_t> min_seq;
 	for (auto idx : bin) {
 		auto &member = input[idx];
 		if (is_v3 && member.file.first_row_id.has_value()) {
@@ -278,6 +279,7 @@ optional<IcebergManifestListEntry> MergeBin(const vector<IcebergManifestListEntr
 				}
 			}
 		}
+		irs::containers::ReserveMore(merged_entries, loaded_entries.size());
 		for (auto &entry : loaded_entries) {
 			//! The merged manifest is added by this snapshot, so entries must keep their snapshot id
 			entry.SetSnapshotId(entry.GetSnapshotId(member.file));
@@ -313,7 +315,7 @@ optional<IcebergManifestListEntry> MergeBin(const vector<IcebergManifestListEntr
 	auto manifest_metadata = IcebergManifestMetadata(schema_id, partition_spec_id,
 	                                                 NumericCast<int32_t>(table_metadata.iceberg_version), content);
 	auto first_row_id =
-	    is_v3 && content == IcebergManifestContentType::DATA && min_first_row_id ? min_first_row_id : nullopt;
+	    is_v3 && content == IcebergManifestContentType::DATA && min_first_row_id ? min_first_row_id : std::nullopt;
 	//! Set the true minimum data sequence number from the absorbed entries (see above). Done before
 	//! WriteToFile / AddNewManifestFile so scan-planning pruning sees the correct lower bound.
 	return IcebergManifestMerge::WriteReplacementManifest(manifest_metadata, std::move(merged_entries), avro_copy, db,
@@ -322,14 +324,15 @@ optional<IcebergManifestListEntry> MergeBin(const vector<IcebergManifestListEntr
 
 } // namespace
 
-vector<IcebergManifestListEntry> IcebergManifestMerge::MergeManifests(vector<IcebergManifestListEntry> &&input,
+std::vector<IcebergManifestListEntry> IcebergManifestMerge::MergeManifests(std::vector<IcebergManifestListEntry> &&input,
                                                                       IcebergManifestContentType content,
                                                                       const IcebergManifestMergeConfig &config,
                                                                       CopyFunction &avro_copy, DatabaseInstance &db,
                                                                       IcebergCommitState &commit_state,
                                                                       int32_t current_schema_id) {
-	vector<IcebergManifestListEntry> result;
+	std::vector<IcebergManifestListEntry> result;
 	if (!config.enabled || input.size() <= 1) {
+		result.reserve(input.size());
 		for (auto &member : input) {
 			result.push_back(std::move(member));
 		}
@@ -349,7 +352,7 @@ vector<IcebergManifestListEntry> IcebergManifestMerge::MergeManifests(vector<Ice
 	}
 
 	//! Group by spec_id+schema_id, so we only merge manifests that are compatible
-	map<std::pair<int32_t, int32_t>, vector<idx_t>> groups;
+	std::map<std::pair<int32_t, int32_t>, std::vector<idx_t>> groups;
 	for (idx_t i = 0; i < input.size(); i++) {
 		auto schema_id = input[i].manifest_metadata->schema_id;
 		auto spec_id = input[i].file.partition_spec_id;
@@ -363,7 +366,7 @@ vector<IcebergManifestListEntry> IcebergManifestMerge::MergeManifests(vector<Ice
 
 		//! Bin-pack using manifest-file-level lengths only. Indices in `bins` are into
 		//! `group_indices`.
-		vector<int64_t> weights;
+		std::vector<int64_t> weights;
 		weights.reserve(group_indices.size());
 		for (auto idx : group_indices) {
 			weights.push_back(input[idx].file.manifest_length);
@@ -372,13 +375,14 @@ vector<IcebergManifestListEntry> IcebergManifestMerge::MergeManifests(vector<Ice
 
 		for (auto &local_bin : bins) {
 			//! Translate local (group) indices back to global input indices.
-			vector<idx_t> bin;
+			std::vector<idx_t> bin;
 			bin.reserve(local_bin.size());
 			for (auto local : local_bin) {
 				bin.push_back(group_indices[local]);
 			}
 
 			if (!IcebergManifestMerge::ShouldMergeBin(bin, config.min_count_to_merge)) {
+				irs::containers::ReserveMore(result, bin.size());
 				for (auto idx : bin) {
 					result.push_back(std::move(input[idx]));
 				}
@@ -397,7 +401,7 @@ vector<IcebergManifestListEntry> IcebergManifestMerge::MergeManifests(vector<Ice
 	return result;
 }
 
-void IcebergManifestMerge::MergeManifestList(vector<IcebergManifestListEntry> &manifests, int32_t current_schema_id,
+void IcebergManifestMerge::MergeManifestList(std::vector<IcebergManifestListEntry> &manifests, int32_t current_schema_id,
                                              CopyFunction &avro_copy, DatabaseInstance &db,
                                              IcebergCommitState &commit_state) {
 	auto config =
@@ -410,8 +414,8 @@ void IcebergManifestMerge::MergeManifestList(vector<IcebergManifestListEntry> &m
 		return;
 	}
 
-	vector<IcebergManifestListEntry> data_input;
-	vector<IcebergManifestListEntry> delete_input;
+	std::vector<IcebergManifestListEntry> data_input;
+	std::vector<IcebergManifestListEntry> delete_input;
 	for (auto &entry : manifests) {
 		auto &target = entry.file.content == IcebergManifestContentType::DELETE ? delete_input : data_input;
 		target.push_back(std::move(entry));
@@ -424,9 +428,11 @@ void IcebergManifestMerge::MergeManifestList(vector<IcebergManifestListEntry> &m
 	                                         avro_copy, db, commit_state, current_schema_id);
 
 	manifests.clear();
+	irs::containers::ReserveMore(manifests, merged_data.size());
 	for (auto &entry : merged_data) {
 		manifests.push_back(std::move(entry));
 	}
+	irs::containers::ReserveMore(manifests, merged_delete.size());
 	for (auto &entry : merged_delete) {
 		manifests.push_back(std::move(entry));
 	}

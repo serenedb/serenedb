@@ -13,25 +13,25 @@
 
 namespace duckdb {
 
-unique_ptr<BoundCastData> ListBoundCastData::BindListToListCast(BindCastInput &input, const LogicalType &source,
+std::unique_ptr<BoundCastData> ListBoundCastData::BindListToListCast(BindCastInput &input, const LogicalType &source,
                                                                 const LogicalType &target) {
-	vector<BoundCastInfo> child_cast_info;
+	std::vector<BoundCastInfo> child_cast_info;
 	auto &source_child_type = ListType::GetChildType(source);
 	auto &result_child_type = ListType::GetChildType(target);
 	auto child_cast = input.GetCastFunction(source_child_type, result_child_type);
-	return make_uniq<ListBoundCastData>(std::move(child_cast));
+	return std::make_unique<ListBoundCastData>(std::move(child_cast));
 }
 
-static unique_ptr<BoundCastData> BindListToArrayCast(BindCastInput &input, const LogicalType &source,
+static std::unique_ptr<BoundCastData> BindListToArrayCast(BindCastInput &input, const LogicalType &source,
                                                      const LogicalType &target) {
-	vector<BoundCastInfo> child_cast_info;
+	std::vector<BoundCastInfo> child_cast_info;
 	auto &source_child_type = ListType::GetChildType(source);
 	auto &result_child_type = ArrayType::GetChildType(target);
 	auto child_cast = input.GetCastFunction(source_child_type, result_child_type);
-	return make_uniq<ListBoundCastData>(std::move(child_cast));
+	return std::make_unique<ListBoundCastData>(std::move(child_cast));
 }
 
-unique_ptr<FunctionLocalState> ListBoundCastData::InitListLocalState(CastLocalStateParameters &parameters) {
+std::unique_ptr<FunctionLocalState> ListBoundCastData::InitListLocalState(CastLocalStateParameters &parameters) {
 	auto &cast_data = parameters.cast_data->Cast<ListBoundCastData>();
 	if (!cast_data.child_cast_info.HasInitLocalState()) {
 		return nullptr;
@@ -52,7 +52,7 @@ bool ListCast::ListToListCast(Vector &source, Vector &result, idx_t count, CastP
 	// child then does needless work and reports errors for elements that are not part of any list
 	// a constant vector repeats the same entry for every row, so only the first entry is inspected
 	const auto is_constant = source.GetVectorType() == VectorType::CONSTANT_VECTOR;
-	const idx_t entry_count = is_constant ? MinValue<idx_t>(count, 1) : count;
+	const idx_t entry_count = is_constant ? std::min<idx_t>(count, 1) : count;
 	idx_t child_count = 0;
 	bool covers_child = true;
 	for (idx_t r = 0; r < entry_count; r++) {
@@ -138,7 +138,7 @@ static bool ListToVarcharCast(Vector &source, Vector &result, idx_t count, CastP
 
 	static constexpr idx_t SEP_LENGTH = 2;
 	static constexpr idx_t NULL_LENGTH = 4;
-	unsafe_unique_array<bool> needs_quotes;
+	std::unique_ptr<bool[]> needs_quotes;
 	idx_t needs_quotes_length = DConstants::INVALID_INDEX;
 
 	auto result_data = FlatVector::Writer<string_t>(result, count);
@@ -151,7 +151,7 @@ static bool ListToVarcharCast(Vector &source, Vector &result, idx_t count, CastP
 		auto list = list_entry.GetValue();
 		// figure out how long the result needs to be
 		if (!needs_quotes || list.length > needs_quotes_length) {
-			needs_quotes = make_unsafe_uniq_array_uninitialized<bool>(list.length);
+			needs_quotes = std::make_unique_for_overwrite<bool[]>(list.length);
 			needs_quotes_length = list.length;
 		}
 		idx_t list_length = 2; // "[" and "]"

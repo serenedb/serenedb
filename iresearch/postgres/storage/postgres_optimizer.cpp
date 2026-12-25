@@ -20,7 +20,7 @@
 namespace duckdb {
 
 struct PostgresOperators {
-	irs::containers::FlatHashMap<std::string_view, vector<reference<LogicalGet>>> scans;
+	irs::containers::FlatHashMap<std::string_view, std::vector<std::reference_wrapper<LogicalGet>>> scans;
 };
 
 static void GatherPostgresScans(LogicalOperator &op, PostgresOperators &result) {
@@ -64,7 +64,7 @@ static void DisableParallelLimit(LogicalOperator &op) {
 	}
 }
 
-void PostgresOptimizer::Optimize(OptimizerExtensionInput &input, unique_ptr<LogicalOperator> &plan) {
+void PostgresOptimizer::Optimize(OptimizerPassInput &input, std::unique_ptr<LogicalOperator> &plan) {
 	using namespace dbconnector;
 	// look at query plan and check if we can find LIMIT/OFFSET to pushdown
 	// OptimizePostgresScanLimitPushdown(plan);

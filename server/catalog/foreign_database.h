@@ -29,7 +29,7 @@
 
 namespace sdb::catalog {
 
-duckdb::unique_ptr<duckdb::Catalog> AttachForeignDatabase(
+std::unique_ptr<duckdb::Catalog> AttachForeignDatabase(
   duckdb::ClientContext& context, duckdb::AttachedDatabase& db,
   const duckdb::AttachInfo& info, duckdb::AttachOptions& options);
 

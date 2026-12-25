@@ -3,17 +3,18 @@
 #include "iresearch/parser/parsed_data/copy_info.hpp"
 
 #include <absl/strings/match.h>
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
-CopyQueryNode::CopyQueryNode(unique_ptr<ParseInfo> info_p)
-    : QueryNode(QueryNodeType::COPY_QUERY_NODE), info(unique_ptr_cast<ParseInfo, CopyInfo>(std::move(info_p))) {
+CopyQueryNode::CopyQueryNode(std::unique_ptr<ParseInfo> info_p)
+    : QueryNode(QueryNodeType::COPY_QUERY_NODE), info(irs::utils::downCast<CopyInfo>(std::move(info_p))) {
 }
 
 CopyQueryNode::~CopyQueryNode() {
 }
 
-string CopyQueryNode::ToString() const {
+std::string CopyQueryNode::ToString() const {
 	D_ASSERT(info);
 	auto result = info->ToString();
 	if (absl::EndsWith(result, ";")) {
@@ -33,8 +34,8 @@ bool CopyQueryNode::Equals(const QueryNode *other_p) const {
 	return info->Equals(*other.info);
 }
 
-unique_ptr<QueryNode> CopyQueryNode::Copy() const {
-	auto result = make_uniq<CopyQueryNode>(info->Copy());
+std::unique_ptr<QueryNode> CopyQueryNode::Copy() const {
+	auto result = std::make_unique<CopyQueryNode>(info->Copy());
 	CopyProperties(*result);
 	return std::move(result);
 }

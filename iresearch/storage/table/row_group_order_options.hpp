@@ -47,7 +47,7 @@ struct RowGroupOrderOptions {
 	std::shared_ptr<const Expression> row_offset_expression;
 
 	void Serialize(Serializer &serializer) const;
-	static unique_ptr<RowGroupOrderOptions> Deserialize(Deserializer &deserializer);
+	static std::unique_ptr<RowGroupOrderOptions> Deserialize(Deserializer &deserializer);
 };
 
 } // namespace duckdb

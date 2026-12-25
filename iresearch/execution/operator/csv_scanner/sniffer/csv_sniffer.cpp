@@ -7,9 +7,9 @@
 namespace duckdb {
 
 CSVSniffer::CSVSniffer(CSVReaderOptions &options_p, const MultiFileOptions &file_options,
-                       shared_ptr<CSVBufferManager> buffer_manager_p, bool default_null_to_varchar_p)
-    : options(options_p), file_options(file_options), buffer_manager(std::move(buffer_manager_p)), lines_sniffed(0),
-      default_null_to_varchar(default_null_to_varchar_p) {
+                       std::shared_ptr<CSVBufferManager> buffer_manager_p, bool default_null_to_varchar_p)
+    : default_null_to_varchar(default_null_to_varchar_p), options(options_p), file_options(file_options),
+      buffer_manager(std::move(buffer_manager_p)), lines_sniffed(0) {
 	// Initialize Format Candidates
 	for (const auto &format_template : format_template_candidates) {
 		auto &logical_type = format_template.first;
@@ -17,15 +17,15 @@ CSVSniffer::CSVSniffer(CSVReaderOptions &options_p, const MultiFileOptions &file
 	}
 	// Initialize max columns found to either 0, or however many were set
 	max_columns_found = set_columns.Size();
-	error_handler = make_shared_ptr<CSVErrorHandler>(options.ignore_errors.GetValue());
-	detection_error_handler = make_shared_ptr<CSVErrorHandler>(true);
+	error_handler = std::make_shared<CSVErrorHandler>(options.ignore_errors.GetValue());
+	detection_error_handler = std::make_shared<CSVErrorHandler>(true);
 	if (options.columns_set) {
 		set_columns = SetColumns(&options.sql_type_list, &options.name_list);
 	}
 }
 
 template <class T>
-void MatchAndReplace(CSVOption<T> &original, CSVOption<T> &sniffed, std::string_view name, string &error) {
+void MatchAndReplace(CSVOption<T> &original, CSVOption<T> &sniffed, std::string_view name, std::string &error) {
 	if (original.IsSetByUser()) {
 		// We verify that the user input matches the sniffed value
 		if (original != sniffed) {
@@ -38,7 +38,7 @@ void MatchAndReplace(CSVOption<T> &original, CSVOption<T> &sniffed, std::string_
 	}
 }
 
-void MatchAndReplaceUserSetVariables(DialectOptions &original, DialectOptions &sniffed, string &error, bool found_date,
+void MatchAndReplaceUserSetVariables(DialectOptions &original, DialectOptions &sniffed, std::string &error, bool found_date,
                                      bool found_timestamp) {
 	MatchAndReplace(original.header, sniffed.header, "Header", error);
 	if (sniffed.state_machine_options.new_line.GetValue() != NewLineIdentifier::NOT_SET) {
@@ -84,13 +84,13 @@ AdaptiveSnifferResult CSVSniffer::MinimalSniff() {
 		return AdaptiveSnifferResult(*set_columns.types, *set_columns.names, true);
 	}
 	// Return Types detected
-	vector<LogicalType> return_types;
+	std::vector<LogicalType> return_types;
 	// Column Names detected
 	buffer_manager->sniffing = true;
-	const idx_t result_size = MinValue<idx_t>(
-	    MaxValue<idx_t>(Settings::Get<CsvSniffRowsPerFileSetting>(buffer_manager->context), 1), STANDARD_VECTOR_SIZE);
+	const idx_t result_size = std::min<idx_t>(
+	    std::max<idx_t>(Settings::Get<CsvSniffRowsPerFileSetting>(buffer_manager->context), 1), STANDARD_VECTOR_SIZE);
 
-	auto state_machine = make_shared_ptr<CSVStateMachine>(options, options.dialect_options.state_machine_options);
+	auto state_machine = std::make_shared<CSVStateMachine>(options, options.dialect_options.state_machine_options);
 	CsvColumnCounter count_scanner(buffer_manager, state_machine, error_handler, result_size);
 	auto &sniffed_column_counts = count_scanner.ParseChunk();
 	if (sniffed_column_counts.result_position == 0) {
@@ -121,7 +121,7 @@ AdaptiveSnifferResult CSVSniffer::MinimalSniff() {
 	SniffTypes(data_chunk, *state_machine, best_sql_types_candidates_per_column_idx, start_row);
 
 	// Possibly Gather Header
-	vector<HeaderValue> potential_header;
+	std::vector<HeaderValue> potential_header;
 	for (idx_t col_idx = 0; col_idx < data_chunk.ColumnCount(); col_idx++) {
 		auto &cur_vector = data_chunk.data[col_idx];
 		const auto vector_data = FlatVector::GetData<string_t>(cur_vector);
@@ -153,7 +153,7 @@ SnifferResult CSVSniffer::AdaptiveSniff(const CSVSchema &file_schema) {
 	if (!error_handler->AnyErrors() && !detection_error_handler->AnyErrors()) {
 		// If we got no errors, we also run full if schemas do not match.
 		if (!set_columns.IsSet()) {
-			string error;
+			std::string error;
 			run_full = !file_schema.SchemasMatch(error, min_sniff_res, options.file_path, true);
 		}
 	}
@@ -161,7 +161,7 @@ SnifferResult CSVSniffer::AdaptiveSniff(const CSVSchema &file_schema) {
 		// We run full sniffer
 		auto full_sniffer = SniffCSV();
 		if (!set_columns.IsSet() && !file_options.AnySet()) {
-			string error;
+			std::string error;
 			if (!file_schema.SchemasMatch(error, full_sniffer, options.file_path, false) &&
 			    !options.ignore_errors.GetValue()) {
 				throw InvalidInputException(error);

@@ -42,7 +42,8 @@ CREATE TABLE db22.my_schema.my_table (col INTEGER);
 # DOCS_TEST_BODY
 
 query
-SELECT db22.my_schema.my_table.col FROM db22.my_schema.my_table;
+SELECT db22.my_schema.my_table.col
+FROM db22.my_schema.my_table;
 ----
 col
 
@@ -114,7 +115,9 @@ statement ok
 CREATE TABLE db22.tbl2 (i INTEGER);
 
 query
-SELECT table_schema, table_name FROM information_schema.tables WHERE table_catalog = current_database() AND table_schema = 'db22';
+SELECT table_schema, table_name
+FROM information_schema.tables
+WHERE table_catalog = current_database() AND table_schema = 'db22';
 ----
 table_schema	table_name
 db22	tbl2
@@ -155,23 +158,18 @@ CREATE TABLE db24.tbl2 (j INTEGER);
 # DOCS_TEST_BODY
 
 query
-SELECT * FROM db23.tbl1;
+SELECT *
+FROM db23.tbl1;
 ----
 i
 
 query
-SELECT * FROM db24.tbl2;
+SELECT *
+FROM db24.tbl2;
 ----
 j
 
 # DOCS_TEST: example_035
-
-# DOCS_TEST_RAW
-#| SET search_path TO db1.public, db2.public;
-#|
-#| SELECT * FROM tbl1;
-#|
-#| SELECT * FROM tbl2;
 
 # DOCS_TEST_BODY
 
@@ -179,14 +177,18 @@ statement ok
 SET search_path TO db23.public, db24.public;
 
 query
-SELECT * FROM tbl1;
+SELECT *
+FROM tbl1;
 ----
 i
 
 query
-SELECT * FROM tbl2;
+SELECT *
+FROM tbl2;
 ----
 j
+
+# DOCS_TEST_END
 
 statement ok
 USE $__DATABASE__;

@@ -15,7 +15,7 @@ uint32_t ChunkReference::GetMinimumBlockID() const {
 	return *absl::c_min_element(block_ids);
 }
 
-ColumnDataConsumer::ColumnDataConsumer(ColumnDataCollection &collection_p, vector<column_t> column_ids)
+ColumnDataConsumer::ColumnDataConsumer(ColumnDataCollection &collection_p, std::vector<column_t> column_ids)
     : collection(collection_p), column_ids(std::move(column_ids)) {
 }
 
@@ -35,7 +35,7 @@ void ColumnDataConsumer::InitializeScan() {
 }
 
 bool ColumnDataConsumer::AssignChunk(ColumnDataConsumerScanState &state) {
-	lock_guard<mutex> guard(lock);
+	absl::MutexLock guard(lock);
 	if (current_chunk_index == chunk_count) {
 		// All chunks have been assigned
 		state.current_chunk_state.handles.clear();
@@ -65,7 +65,7 @@ void ColumnDataConsumer::FinishChunk(ColumnDataConsumerScanState &state) {
 	idx_t delete_index_start;
 	idx_t delete_index_end;
 	{
-		lock_guard<mutex> guard(lock);
+		absl::MutexLock guard(lock);
 		D_ASSERT(chunks_in_progress.find(state.chunk_index) != chunks_in_progress.end());
 		delete_index_start = chunk_delete_index;
 		delete_index_end = *absl::c_min_element(chunks_in_progress);

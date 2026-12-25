@@ -8,7 +8,7 @@
 namespace duckdb {
 
 LogicalAggregate::LogicalAggregate(TableIndex group_index, TableIndex aggregate_index,
-                                   vector<unique_ptr<Expression>> select_list)
+                                   std::vector<std::unique_ptr<Expression>> select_list)
     : LogicalOperator(LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY, std::move(select_list)),
       group_index(group_index), aggregate_index(aggregate_index),
       distinct_validity(TupleDataValidityType::CAN_HAVE_NULL_VALUES) {
@@ -45,9 +45,9 @@ void LogicalAggregate::ResolveTypes() {
 	}
 }
 
-vector<ColumnBinding> LogicalAggregate::GetColumnBindings() {
+std::vector<ColumnBinding> LogicalAggregate::GetColumnBindings() {
 	D_ASSERT(groupings_index.IsValid() || grouping_functions.empty());
-	vector<ColumnBinding> result;
+	std::vector<ColumnBinding> result;
 	result.reserve(groups.size() + expressions.size() + grouping_functions.size());
 	for (auto group_col_idx : ProjectionIndex::GetIndexes(groups.size())) {
 		result.emplace_back(group_index, group_col_idx);
@@ -61,8 +61,8 @@ vector<ColumnBinding> LogicalAggregate::GetColumnBindings() {
 	return result;
 }
 
-InsertionOrderPreservingMap<string> LogicalAggregate::ParamsToString() const {
-	InsertionOrderPreservingMap<string> result;
+InsertionOrderPreservingMap<std::string> LogicalAggregate::ParamsToString() const {
+	InsertionOrderPreservingMap<std::string> result;
 	result["Groups"] = absl::StrJoin(groups, "\n", ExpressionNameFormatter());
 	result["Expressions"] = absl::StrJoin(expressions, "\n", ExpressionNameFormatter());
 	SetParamsEstimatedCardinality(result);
@@ -77,15 +77,15 @@ idx_t LogicalAggregate::EstimateCardinality(ClientContext &context) {
 	return LogicalOperator::EstimateCardinality(context);
 }
 
-vector<TableIndex> LogicalAggregate::GetTableIndex() const {
-	vector<TableIndex> result {group_index, aggregate_index};
+std::vector<TableIndex> LogicalAggregate::GetTableIndex() const {
+	std::vector<TableIndex> result {group_index, aggregate_index};
 	if (groupings_index.IsValid()) {
 		result.push_back(groupings_index);
 	}
 	return result;
 }
 
-string LogicalAggregate::GetName() const {
+std::string LogicalAggregate::GetName() const {
 #ifdef DEBUG
 	if (DBConfigOptions::debug_print_bindings) {
 		return absl::StrCat(LogicalOperator::GetName(), " #", group_index.index, ", #", aggregate_index.index, ", #",

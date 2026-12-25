@@ -9,12 +9,12 @@ namespace iceberg {
 
 namespace ducklake {
 
-DuckLakeSchema::DuckLakeSchema(const string &schema_name) : schema_name(schema_name) {
+DuckLakeSchema::DuckLakeSchema(const std::string &schema_name) : schema_name(schema_name) {
 	//! FIXME: this is generated for now (Iceberg doesn't have "namespace" uuids)
 	schema_uuid = UUID::ToString(UUID::GenerateRandomUUID());
 }
 
-string DuckLakeSchema::FinalizeEntry(const map<timestamp_t, DuckLakeSnapshot> &snapshots) {
+std::string DuckLakeSchema::FinalizeEntry(const std::map<timestamp_t, DuckLakeSnapshot> &snapshots) {
 	auto &snapshot = snapshots.at(start_snapshot);
 	int64_t schema_id = snapshot.base_catalog_id + catalog_id_offset;
 	this->schema_id = schema_id;
@@ -31,8 +31,8 @@ string DuckLakeSchema::FinalizeEntry(const map<timestamp_t, DuckLakeSnapshot> &s
 	                    "\t\t);\n\t");
 }
 
-void DuckLakeSchema::AssignEarliestSnapshot(unordered_map<string, DuckLakeTable> &all_tables,
-                                            map<timestamp_t, DuckLakeSnapshot> &snapshots) {
+void DuckLakeSchema::AssignEarliestSnapshot(irs::containers::NodeHashMap<std::string, DuckLakeTable> &all_tables,
+                                            std::map<timestamp_t, DuckLakeSnapshot> &snapshots) {
 	D_ASSERT(!tables.empty());
 	timestamp_t snapshot_time;
 	for (idx_t i = 0; i < tables.size(); i++) {

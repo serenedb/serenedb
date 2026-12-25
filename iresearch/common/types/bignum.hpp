@@ -48,7 +48,7 @@ public:
 	DUCKDB_API static void SetHeader(char *blob, uint64_t number_of_bytes, bool is_negative);
 	//! Initializes and returns a blob with value 0, allocated in Vector& result
 	DUCKDB_API static bignum_t InitializeBignumZero(Vector &result);
-	DUCKDB_API static string InitializeBignumZero();
+	DUCKDB_API static std::string InitializeBignumZero();
 
 	//! Switch Case of To Bignum Conversion
 	DUCKDB_API static BoundCastInfo NumericToBignumCastSwitch(const LogicalType &source);
@@ -59,20 +59,20 @@ public:
 	DUCKDB_API static bool VarcharFormatting(const string_t &value, idx_t &start_pos, idx_t &end_pos, bool &is_negative,
 	                                         bool &is_zero, bool &should_round_up);
 	//! Encodes a VARCHAR into a BIGNUM blob using formatting information returned by VarcharFormatting.
-	DUCKDB_API static string EncodeBignum(const string_t &value, idx_t start_pos, idx_t end_pos, bool is_negative,
+	DUCKDB_API static std::string EncodeBignum(const string_t &value, idx_t start_pos, idx_t end_pos, bool is_negative,
 	                                      bool is_zero);
 	//! Encodes a VARCHAR into a BIGNUM blob, applying decimal rounding if requested.
-	DUCKDB_API static string EncodeVarcharBignum(const string_t &value, idx_t start_pos, idx_t end_pos,
+	DUCKDB_API static std::string EncodeVarcharBignum(const string_t &value, idx_t start_pos, idx_t end_pos,
 	                                             bool is_negative, bool is_zero, bool should_round_up);
 	//! Converts a Digit to a char
 	DUCKDB_API static char DigitToChar(int digit);
 	//! Function to convert a string_t into a vector of bytes
-	DUCKDB_API static void GetByteArray(vector<uint8_t> &byte_array, bool &is_negative, const string_t &blob);
+	DUCKDB_API static void GetByteArray(std::vector<uint8_t> &byte_array, bool &is_negative, const string_t &blob);
 	//! Function to convert BIGNUM blob to a VARCHAR
-	DUCKDB_API static string BignumToVarchar(const bignum_t &blob);
+	DUCKDB_API static std::string BignumToVarchar(const bignum_t &blob);
 	//! Function to convert Varchar to BIGNUM blob
-	DUCKDB_API static string VarcharToBignum(const string_t &value);
-	DUCKDB_API static bool TryVarcharToBignum(const string_t &value, string &result);
+	DUCKDB_API static std::string VarcharToBignum(const string_t &value);
+	DUCKDB_API static bool TryVarcharToBignum(const string_t &value, std::string &result);
 	DUCKDB_API static bool TryVarcharToBignum(const string_t &value, Vector &result, string_t &out);
 	//! ----------------------------------- Double Cast ----------------------------------- //
 	DUCKDB_API static bool BignumToDouble(const bignum_t &blob, double &result, bool &strict);
@@ -104,7 +104,7 @@ public:
 		}
 		return true;
 	}
-	[[noreturn]] DUCKDB_API static void ThrowIntRange(bool negative);
+	[[noreturn, gnu::noinline]] DUCKDB_API static void ThrowIntRange(bool negative);
 };
 
 //! ----------------------------------- (u)Integral Cast ----------------------------------- //

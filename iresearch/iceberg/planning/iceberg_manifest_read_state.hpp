@@ -1,8 +1,8 @@
 #pragma once
 
 #include "iresearch/duckdb.hpp"
-#include "iresearch/common/queue.hpp"
-#include "iresearch/common/mutex.hpp"
+#include <queue>
+#include <absl/synchronization/mutex.h>
 #include "iresearch/iceberg/core/metadata/manifest/iceberg_manifest.hpp"
 
 namespace duckdb {
@@ -40,8 +40,8 @@ public:
 
 private:
 	//! Lock guarding the batches against concurrent access
-	mutable mutex lock;
-	vector<ManifestReadBatch> batches;
+	mutable absl::Mutex lock;
+	std::vector<ManifestReadBatch> batches;
 };
 
 } // namespace duckdb

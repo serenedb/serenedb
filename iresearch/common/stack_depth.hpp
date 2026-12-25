@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include "iresearch/common/likely.hpp"
 #include "iresearch/common/common.hpp"
 
 #include <absl/base/config.h>

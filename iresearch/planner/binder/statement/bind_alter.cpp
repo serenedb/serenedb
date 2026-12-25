@@ -1,5 +1,6 @@
 #include "iresearch/catalog/catalog.hpp"
 #include "iresearch/catalog/catalog_entry/macro_catalog_entry.hpp"
+#include "iresearch/catalog/catalog_entry/type_catalog_entry.hpp"
 #include "iresearch/catalog/catalog_entry/view_catalog_entry.hpp"
 #include "iresearch/catalog/permissions.hpp"
 #include "iresearch/main/client_context.hpp"
@@ -24,14 +25,16 @@
 #include "iresearch/planner/operator/logical_create_index.hpp"
 #include "iresearch/planner/operator/logical_get.hpp"
 #include "iresearch/planner/operator/logical_alter.hpp"
+#include "iresearch/parser/parsed_data/alter_domain_info.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
 BoundStatement Binder::BindAlterAddIndex(BoundStatement &result, CatalogEntry &entry,
-                                         unique_ptr<AlterInfo> alter_info) {
+                                         std::unique_ptr<AlterInfo> alter_info) {
 	if (entry.type != CatalogType::TABLE_ENTRY) {
 		throw BinderException("Cannot execute the `ALTER TABLE` statement on `%s`, only `Table` entries are accepted.",
 		                      CatalogTypeToString(entry.type));
@@ -51,15 +54,15 @@ BoundStatement Binder::BindAlterAddIndex(BoundStatement &result, CatalogEntry &e
 	auto &unique_constraint = constraint_info.constraint->Cast<UniqueConstraint>();
 
 	// Create the CreateIndexInfo.
-	auto create_index_info = make_uniq<CreateIndexInfo>();
+	auto create_index_info = std::make_unique<CreateIndexInfo>();
 	create_index_info->table = table_info.GetQualifiedName().Name();
 	create_index_info->index_type = "ART";
 	create_index_info->constraint_type = unique_constraint.GetIndexConstraintType();
 
 	for (const auto &physical_index : bound_unique.keys) {
 		auto &col = column_list.GetColumn(physical_index);
-		unique_ptr<ParsedExpression> parsed =
-		    make_uniq<ColumnRefExpression>(col.GetName(), table_info.GetQualifiedName().Name());
+		std::unique_ptr<ParsedExpression> parsed =
+		    std::make_unique<ColumnRefExpression>(col.GetName(), table_info.GetQualifiedName().Name());
 		create_index_info->expressions.push_back(parsed->Copy());
 		create_index_info->parsed_expressions.push_back(parsed->Copy());
 	}
@@ -70,7 +73,7 @@ BoundStatement Binder::BindAlterAddIndex(BoundStatement &result, CatalogEntry &e
 
 	// Plan the table scan.
 	TableDescription table_description(table_info.GetQualifiedName());
-	auto table_ref = make_uniq<BaseTableRef>(table_description);
+	auto table_ref = std::make_unique<BaseTableRef>(table_description);
 	auto bound_table = Bind(*table_ref);
 	if (bound_table.plan->type != LogicalOperatorType::LOGICAL_GET) {
 		throw BinderException("can only add an index to a base table");
@@ -78,7 +81,7 @@ BoundStatement Binder::BindAlterAddIndex(BoundStatement &result, CatalogEntry &e
 	auto &get = bound_table.plan->Cast<LogicalGet>();
 	get.names = StringsToIdentifiers(column_list.GetColumnNames());
 
-	auto alter_table_info = unique_ptr_cast<AlterInfo, AlterTableInfo>(std::move(alter_info));
+	auto alter_table_info = irs::utils::downCast<AlterTableInfo>(std::move(alter_info));
 	result.plan = table.catalog.BindAlterAddIndex(*this, table, std::move(bound_table.plan),
 	                                              std::move(create_index_info), std::move(alter_table_info));
 	return std::move(result);
@@ -109,8 +112,8 @@ static void BindAlterTypes(Binder &binder, AlterInfo &info, optional_ptr<Catalog
 			require_usage(alter_column_info.target_type);
 			if (!alter_column_info.expression) {
 				// without USING, the column is cast to the target type
-				alter_column_info.expression = make_uniq<CastExpression>(
-				    alter_column_info.target_type, make_uniq<ColumnRefExpression>(alter_column_info.column_path));
+				alter_column_info.expression = std::make_unique<CastExpression>(
+				    alter_column_info.target_type, std::make_unique<ColumnRefExpression>(alter_column_info.column_path));
 			}
 		} break;
 		default:
@@ -126,6 +129,15 @@ static void BindAlterTypes(Binder &binder, AlterInfo &info, optional_ptr<Catalog
 }
 
 static void QualifyAlterUserFunctions(Binder &binder, const SchemaCatalogEntry &schema, AlterInfo &info) {
+	if (info.type == AlterType::ALTER_DOMAIN) {
+		auto &domain_info = info.Cast<AlterDomainInfo>();
+		if (domain_info.alter_domain_type == AlterDomainType::SET_DEFAULT) {
+			binder.QualifyUserFunctions(schema, *domain_info.default_value);
+		} else if (domain_info.alter_domain_type == AlterDomainType::ADD_CONSTRAINT) {
+			binder.QualifyUserFunctions(schema, *domain_info.constraint->Cast<CheckConstraint>().expression);
+		}
+		return;
+	}
 	if (info.type != AlterType::ALTER_TABLE) {
 		return;
 	}
@@ -159,7 +171,7 @@ static void QualifyAlterUserFunctions(Binder &binder, const SchemaCatalogEntry &
 	}
 }
 
-[[noreturn]] static void ThrowWrongKindForSetSchema(const string &message, std::string_view hint = {}) {
+[[noreturn]] static void ThrowWrongKindForSetSchema(const std::string &message, std::string_view hint = {}) {
 	auto extra_info = Exception::InitializeExtraInfo("WRONG_OBJECT_TYPE", optional_idx());
 	if (!hint.empty()) {
 		extra_info["hint"] = hint;
@@ -167,10 +179,16 @@ static void QualifyAlterUserFunctions(Binder &binder, const SchemaCatalogEntry &
 	throw CatalogException(extra_info, message);
 }
 
+static void VerifyDomain(const CatalogEntry &entry) {
+	if (!entry.Cast<TypeCatalogEntry>().IsDomain()) {
+		throw BinderException("%s is not a domain", entry.name.GetIdentifierName());
+	}
+}
+
 template <class LOOKUP>
 static optional_ptr<CatalogEntry> BindSetSchemaEntry(SetSchemaInfo &info, const LOOKUP &lookup) {
 	const auto declared = info.entry_catalog_type;
-	vector<CatalogType> kinds {declared};
+	std::vector<CatalogType> kinds {declared};
 	if (declared == CatalogType::TABLE_ENTRY) {
 		kinds.push_back(CatalogType::SEQUENCE_ENTRY);
 	}
@@ -204,11 +222,11 @@ BoundStatement Binder::Bind(AlterStatement &stmt) {
 		result.plan = std::move(plan);
 		return result;
 	}
-	result.plan = make_uniq<LogicalAlter>(std::move(stmt.info));
+	result.plan = std::make_unique<LogicalAlter>(std::move(stmt.info));
 	return result;
 }
 
-unique_ptr<LogicalOperator> Binder::BindAlter(unique_ptr<AlterInfo> &info) {
+std::unique_ptr<LogicalOperator> Binder::BindAlter(std::unique_ptr<AlterInfo> &info) {
 	auto &properties = GetStatementProperties();
 	// Special handling for ALTER DATABASE - doesn't use schema binding
 	if (info->type == AlterType::ALTER_DATABASE) {
@@ -310,7 +328,7 @@ unique_ptr<LogicalOperator> Binder::BindAlter(unique_ptr<AlterInfo> &info) {
 		auto &routine = function.Cast<MacroCatalogEntry>();
 		auto create_info = routine.GetInfo();
 		const auto position = absl::c_find_if(routine.macros,
-		                                      [&](const unique_ptr<MacroFunction> &candidate) {
+		                                      [&](const std::unique_ptr<MacroFunction> &candidate) {
 			                                      return routine.OverloadOid(*candidate) == attributes.overload_oid;
 		                                      }) -
 		                      routine.macros.begin();
@@ -331,7 +349,7 @@ unique_ptr<LogicalOperator> Binder::BindAlter(unique_ptr<AlterInfo> &info) {
 		create_info->on_conflict = OnCreateConflict::ALTER_ON_CONFLICT;
 		auto &schema = function.ParentSchema(context);
 		properties.RegisterDBModify(schema.ParentCatalog(), context, DatabaseModificationType::ALTER_TABLE);
-		return make_uniq<LogicalCreate>(LogicalOperatorType::LOGICAL_CREATE_MACRO, std::move(create_info), &schema);
+		return std::make_unique<LogicalCreate>(LogicalOperatorType::LOGICAL_CREATE_MACRO, std::move(create_info), &schema);
 	}
 
 	// ALTER FUNCTION ... RENAME TO ... skips entry lookup (scalar-vs-table
@@ -388,9 +406,9 @@ unique_ptr<LogicalOperator> Binder::BindAlter(unique_ptr<AlterInfo> &info) {
 				auto new_name = *info->GetNewName();
 				const auto allow_internal = info->allow_internal;
 				if (other == CatalogType::INDEX_ENTRY) {
-					info = make_uniq<RenameIndexInfo>(data, std::move(new_name));
+					info = std::make_unique<RenameIndexInfo>(data, std::move(new_name));
 				} else {
-					info = make_uniq<RenameTableInfo>(data, std::move(new_name));
+					info = std::make_unique<RenameTableInfo>(data, std::move(new_name));
 				}
 				info->allow_internal = allow_internal;
 			}
@@ -429,6 +447,11 @@ unique_ptr<LogicalOperator> Binder::BindAlter(unique_ptr<AlterInfo> &info) {
 	}
 
 	D_ASSERT(!entry->deleted);
+	if (info->type == AlterType::ALTER_DOMAIN ||
+	    (info->type == AlterType::SET_SCHEMA && info->Cast<SetSchemaInfo>().is_domain) ||
+	    (info->type == AlterType::SET_COMMENT && info->Cast<SetCommentInfo>().is_domain)) {
+		VerifyDomain(*entry);
+	}
 	optional_ptr<SchemaCatalogEntry> target;
 	if (auto new_schema = info->GetNewSchema()) {
 		EntryLookupInfo schema_lookup(CatalogType::SCHEMA_ENTRY,
@@ -446,7 +469,7 @@ unique_ptr<LogicalOperator> Binder::BindAlter(unique_ptr<AlterInfo> &info) {
 
 	// Bind types in the same catalog as the entry
 	auto type_binder = Binder::CreateBinder(context, *this);
-	type_binder->SetSearchPath(catalog, info->GetQualifiedName().Schema());
+	type_binder->SetSearchPath(entry->ParentSchema(context));
 
 	BindAlterTypes(*type_binder, *info, &catalog);
 	if (catalog.Compatibility() == SqlCompatibility::POSTGRES) {

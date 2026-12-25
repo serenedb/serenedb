@@ -2,6 +2,7 @@
 
 #include <absl/strings/str_cat.h>
 
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/common/types/value.hpp"
 #include "iresearch/planner/operator/logical_get.hpp"
 #include "iresearch/planner/operator/logical_limit.hpp"
@@ -44,7 +45,7 @@ OrderByAndLimitOptimizer::CreateConfig(ClientContext &ctx, std::string_view enab
 // Traces an ORDER BY key expression to a scan column; false when the key is
 // not a plain scan column.
 static bool TraceOrderKey(const OrderByAndLimitOptimizer::Config &config, Expression &expr, LogicalOperator &child,
-                          LogicalGet &get, string &quoted, LogicalType &type) {
+                          LogicalGet &get, std::string &quoted, LogicalType &type) {
 	if (expr.GetExpressionClass() != ExpressionClass::BOUND_COLUMN_REF) {
 		return false;
 	}
@@ -111,12 +112,12 @@ static bool LimitFoldUnsafe(const OrderByAndLimitOptimizer::Config &config, cons
 	return false;
 }
 
-static string TryBuildOrderByClause(const OrderByAndLimitOptimizer::Config &config, vector<BoundOrderByNode> &orders,
+static std::string TryBuildOrderByClause(const OrderByAndLimitOptimizer::Config &config, std::vector<BoundOrderByNode> &orders,
                                     LogicalOperator &child, LogicalGet &get) {
-	string result = " ORDER BY ";
+	std::string result = " ORDER BY ";
 	std::string_view separator;
 	for (auto &order : orders) {
-		string quoted;
+		std::string quoted;
 		LogicalType key_type;
 		if (!TraceOrderKey(config, *order.expression, child, get, quoted, key_type)) {
 			return {};
@@ -183,7 +184,7 @@ static string TryBuildOrderByClause(const OrderByAndLimitOptimizer::Config &conf
 	return result;
 }
 
-static void CollectBindingRefs(Expression &expr, idx_t target_table_index, unordered_set<idx_t> &referenced) {
+static void CollectBindingRefs(Expression &expr, idx_t target_table_index, irs::containers::NodeHashSet<idx_t> &referenced) {
 	if (expr.GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF) {
 		auto &ref = expr.Cast<BoundColumnRefExpression>();
 		if (ref.BindingMutable().table_index.index == target_table_index) {
@@ -191,10 +192,10 @@ static void CollectBindingRefs(Expression &expr, idx_t target_table_index, unord
 		}
 	}
 	ExpressionIterator::EnumerateChildren(
-	    expr, [&](unique_ptr<Expression> &child) { CollectBindingRefs(*child, target_table_index, referenced); });
+	    expr, [&](std::unique_ptr<Expression> &child) { CollectBindingRefs(*child, target_table_index, referenced); });
 }
 
-static void RewriteBindingRefs(Expression &expr, idx_t target_table_index, unordered_map<idx_t, idx_t> &old_to_new) {
+static void RewriteBindingRefs(Expression &expr, idx_t target_table_index, irs::containers::NodeHashMap<idx_t, idx_t> &old_to_new) {
 	if (expr.GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF) {
 		auto &ref = expr.Cast<BoundColumnRefExpression>();
 		if (ref.BindingMutable().table_index.index == target_table_index) {
@@ -205,13 +206,13 @@ static void RewriteBindingRefs(Expression &expr, idx_t target_table_index, unord
 		}
 	}
 	ExpressionIterator::EnumerateChildren(
-	    expr, [&](unique_ptr<Expression> &child) { RewriteBindingRefs(*child, target_table_index, old_to_new); });
+	    expr, [&](std::unique_ptr<Expression> &child) { RewriteBindingRefs(*child, target_table_index, old_to_new); });
 }
 
-static void PruneProjectionLayer(LogicalProjection &proj, const unordered_set<idx_t> &keep_indices,
-                                 vector<LogicalProjection *> &above_projs) {
-	vector<unique_ptr<Expression>> new_exprs;
-	unordered_map<idx_t, idx_t> old_to_new;
+static void PruneProjectionLayer(LogicalProjection &proj, const irs::containers::NodeHashSet<idx_t> &keep_indices,
+                                 std::vector<LogicalProjection *> &above_projs) {
+	std::vector<std::unique_ptr<Expression>> new_exprs;
+	irs::containers::NodeHashMap<idx_t, idx_t> old_to_new;
 	for (idx_t i = 0; i < proj.expressions.size(); i++) {
 		if (keep_indices.count(i)) {
 			old_to_new[i] = new_exprs.size();
@@ -228,13 +229,14 @@ static void PruneProjectionLayer(LogicalProjection &proj, const unordered_set<id
 }
 
 static void PruneColumnsAfterOrderByRemoval(LogicalOperator &child, LogicalGet &get,
-                                            const vector<ProjectionIndex> &projection_map) {
+                                            const std::vector<ProjectionIndex> &projection_map) {
 	if (child.type == LogicalOperatorType::LOGICAL_GET) {
 		// projection_map entries are positions in the child's OUTPUT; resolve them
 		// through the bindings (which honor projection_ids) instead of indexing
 		// column_ids positionally -- the two spaces differ on non-identity scans.
 		auto bindings = get.GetColumnBindings();
-		vector<ColumnIndex> new_ids;
+		std::vector<ColumnIndex> new_ids;
+		new_ids.reserve(projection_map.size());
 		for (auto pos : projection_map) {
 			new_ids.push_back(get.GetColumnIndex(bindings[pos]));
 		}
@@ -247,8 +249,8 @@ static void PruneColumnsAfterOrderByRemoval(LogicalOperator &child, LogicalGet &
 		return;
 	}
 
-	vector<LogicalProjection *> proj_chain;
-	reference<LogicalOperator> current = child;
+	std::vector<LogicalProjection *> proj_chain;
+	std::reference_wrapper<LogicalOperator> current = child;
 	while (current.get().type == LogicalOperatorType::LOGICAL_PROJECTION) {
 		proj_chain.push_back(&current.get().Cast<LogicalProjection>());
 		if (current.get().children.empty()) {
@@ -262,14 +264,15 @@ static void PruneColumnsAfterOrderByRemoval(LogicalOperator &child, LogicalGet &
 	}
 
 	auto &top_proj = *proj_chain[0];
-	vector<LogicalProjection *> above_projs;
+	std::vector<LogicalProjection *> above_projs;
 	above_projs.push_back(&top_proj);
 
+	irs::containers::ReserveMore(above_projs, proj_chain.size() - 1);
 	for (idx_t layer = 1; layer < proj_chain.size(); layer++) {
 		auto &prev_proj = *proj_chain[layer - 1];
 		auto &curr_proj = *proj_chain[layer];
 
-		unordered_set<idx_t> needed;
+		irs::containers::NodeHashSet<idx_t> needed;
 		for (auto &expr : prev_proj.expressions) {
 			CollectBindingRefs(*expr, curr_proj.table_index.index, needed);
 		}
@@ -281,15 +284,15 @@ static void PruneColumnsAfterOrderByRemoval(LogicalOperator &child, LogicalGet &
 	}
 
 	auto &bottom_proj = *proj_chain.back();
-	unordered_set<idx_t> get_referenced;
+	irs::containers::NodeHashSet<idx_t> get_referenced;
 	for (auto &expr : bottom_proj.expressions) {
 		CollectBindingRefs(*expr, get.table_index.index, get_referenced);
 	}
 
 	auto &column_ids = get.GetColumnIds();
 	if (get_referenced.size() < column_ids.size()) {
-		vector<ColumnIndex> new_ids;
-		unordered_map<idx_t, idx_t> get_old_to_new;
+		std::vector<ColumnIndex> new_ids;
+		irs::containers::NodeHashMap<idx_t, idx_t> get_old_to_new;
 		for (idx_t i = 0; i < column_ids.size(); i++) {
 			if (get_referenced.count(i)) {
 				get_old_to_new[i] = new_ids.size();
@@ -307,8 +310,8 @@ static void PruneColumnsAfterOrderByRemoval(LogicalOperator &child, LogicalGet &
 	}
 }
 
-void OrderByAndLimitOptimizer::Optimize(const OrderByAndLimitOptimizer::Config &config, OptimizerExtensionInput &input,
-                                        unique_ptr<LogicalOperator> &op) {
+void OrderByAndLimitOptimizer::Optimize(const OrderByAndLimitOptimizer::Config &config, OptimizerPassInput &input,
+                                        std::unique_ptr<LogicalOperator> &op) {
 	if (!config.enabled) {
 		return;
 	}
@@ -319,7 +322,7 @@ void OrderByAndLimitOptimizer::Optimize(const OrderByAndLimitOptimizer::Config &
 		dbconnector::BindData *bind_data = nullptr;
 		if (OptimizerUtil::FindExtensionGet(config.table_scan_name, *op->children[0], get, bind_data) &&
 		    !LimitFoldUnsafe(config, *get)) {
-			string order_clause = TryBuildOrderByClause(config, topn.orders, *op->children[0], *get);
+			std::string order_clause = TryBuildOrderByClause(config, topn.orders, *op->children[0], *get);
 			if (!order_clause.empty()) {
 				auto &order_by_and_limit_bind_data = bind_data->GetOrderByAndLimitBindData();
 				order_by_and_limit_bind_data.order_by_clause = std::move(order_clause);
@@ -341,7 +344,7 @@ void OrderByAndLimitOptimizer::Optimize(const OrderByAndLimitOptimizer::Config &
 		LogicalGet *get = nullptr;
 		dbconnector::BindData *bind_data = nullptr;
 		if (OptimizerUtil::FindExtensionGet(config.table_scan_name, *op->children[0], get, bind_data)) {
-			string order_clause = TryBuildOrderByClause(config, order.orders, *op->children[0], *get);
+			std::string order_clause = TryBuildOrderByClause(config, order.orders, *op->children[0], *get);
 			if (!order_clause.empty()) {
 				auto &order_by_and_limit_bind_data = bind_data->GetOrderByAndLimitBindData();
 				order_by_and_limit_bind_data.order_by_clause = std::move(order_clause);

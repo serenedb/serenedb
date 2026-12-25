@@ -1,0 +1,23 @@
+show-column-names false
+
+# description: Issue 625
+
+# DROP column results in an assertion failure unique.index < base.columns.size()
+statement ok
+CREATE TABLE t0(c0 INT, c INT UNIQUE);
+
+# we don't support this case yet
+# serened drops a column beside a UNIQUE constraint on another column, as PostgreSQL does
+statement ok
+ALTER TABLE t0 DROP c0;
+
+# check that unique constraint still works
+statement ok
+INSERT INTO t0 (c) VALUES (1);
+
+# serened words a unique violation as PostgreSQL does
+statement error
+INSERT INTO t0 (c) VALUES (1);
+----
+db error: ERROR: duplicate key value violates unique constraint "t0_c_key"
+DETAIL: Key (c)=(1) already exists.

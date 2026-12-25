@@ -1,6 +1,6 @@
 #pragma once
 
-#include "iresearch/common/optional.hpp"
+#include <optional>
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/function/copy_function.hpp"
 
@@ -31,10 +31,10 @@ public:
 	bool ContainsDelete() const;
 	bool IsFileInvalidated(const IcebergFileIdentity &file) const;
 
-	void AddSnapshot(IcebergSnapshotOperationType operation, vector<IcebergManifestEntry> &&data_files,
+	void AddSnapshot(IcebergSnapshotOperationType operation, std::vector<IcebergManifestEntry> &&data_files,
 	                 IcebergManifestDeletes &&altered_manifests);
 	void AddDeleteSnapshot(partitioned_manifest_entry_map_t &&delete_files, IcebergManifestDeletes &&altered_manifests);
-	void AddUpdateSnapshot(partitioned_manifest_entry_map_t &&delete_files, vector<IcebergManifestEntry> &&data_files,
+	void AddUpdateSnapshot(partitioned_manifest_entry_map_t &&delete_files, std::vector<IcebergManifestEntry> &&data_files,
 	                       IcebergManifestDeletes &&altered_manifests);
 	// add a schema update for a table
 	void TableAddSchema(int32_t schema_id);
@@ -48,20 +48,20 @@ public:
 	void TableAddSortOrder();
 	void TableSetDefaultSortOrder();
 	void TableSetDefaultSpec();
-	void TableSetProperties(const case_insensitive_map_t<string> &properties);
-	void TableRemoveProperties(const vector<string> &properties);
+	void TableSetProperties(const case_insensitive_map_t<std::string> &properties);
+	void TableRemoveProperties(const std::vector<std::string> &properties);
 	void TableSetLocation();
 	//! Roll main back to an ancestor snapshot (Spark rollback_to_snapshot semantics).
 	void TableRollbackToSnapshot(int64_t snapshot_id);
 
 private:
-	void CacheExistingManifestList(lock_guard<mutex> &guard, const IcebergTableMetadata &metadata);
+	void CacheExistingManifestList(absl::MutexLock &guard, const IcebergTableMetadata &metadata);
 	//! Retains one pending delete manifest per partition spec present in 'delete_files'.
 	void AddPendingDeleteManifests(IcebergAddSnapshot &add_snapshot, partitioned_manifest_entry_map_t &&delete_files);
-	void AddSnapshotUpdate(unique_ptr<IcebergAddSnapshot> add_snapshot, IcebergManifestDeletes &&altered_manifests);
+	void AddSnapshotUpdate(std::unique_ptr<IcebergAddSnapshot> add_snapshot, IcebergManifestDeletes &&altered_manifests);
 
 public:
-	string initial_table_uuid;
+	std::string initial_table_uuid;
 	int32_t initial_schema_id;
 	int32_t initial_default_spec_id = 0;
 	optional_idx initial_default_sort_order_id;
@@ -72,16 +72,16 @@ public:
 	//! Transaction-wide invalidated file paths, tagged with the alter that first invalidated them
 	IcebergManifestDeletes manifest_deletes;
 	//! schema updates etc.
-	vector<unique_ptr<IcebergTableUpdate>> updates;
-	vector<unique_ptr<IcebergTableRequirement>> requirements;
+	std::vector<std::unique_ptr<IcebergTableUpdate>> updates;
+	std::vector<std::unique_ptr<IcebergTableRequirement>> requirements;
 	//! Cached manifest list from the source snapshot
-	vector<IcebergManifestListEntry> existing_manifest_list;
+	std::vector<IcebergManifestListEntry> existing_manifest_list;
 
 	//! Every insert/update/delete creates an alter of the table data
-	vector<reference<IcebergAddSnapshot>> alters;
+	std::vector<std::reference_wrapper<IcebergAddSnapshot>> alters;
 	//! Snapshot this transaction is based on (the tip when the manifest list was first cached).
 	//! Drives the delete commit-retry safety check.
-	optional<int64_t> base_snapshot_id;
+	std::optional<int64_t> base_snapshot_id;
 	//! Starting identities for read-your-writes, captured with the base manifest list.
 	//! Commit attempts allocate their identities independently.
 	sequence_number_t scan_sequence_number = 0;
@@ -91,7 +91,7 @@ public:
 	bool assert_schema_id = false;
 	//! Whether this transaction explicitly requires the table to be newly created.
 	bool has_assert_create = false;
-	mutex lock;
+	absl::Mutex lock;
 };
 
 } // namespace duckdb

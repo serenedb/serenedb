@@ -48,7 +48,8 @@ def extract_declarations(setting) -> str:
                 definition += f"{condition}\n"
                 definition += f"    static constexpr const char *DefaultValue = \"{default_val}\";\n"
             definition += "#else\n"
-        definition += f"    static constexpr const char *DefaultValue = \"{setting.default_value}\";\n"
+        default_value = "nullptr" if setting.default_value is None else f"\"{setting.default_value}\""
+        definition += f"    static constexpr const char *DefaultValue = {default_value};\n"
         if setting.conditional_defaults is not None:
             definition += "#endif\n"
         if setting.default_scope is not None:
@@ -56,6 +57,8 @@ def extract_declarations(setting) -> str:
         else:
             definition += f"    static constexpr SettingScopeTarget Scope = SettingScopeTarget::{setting.scope}_ONLY;\n"
         definition += f"    static constexpr idx_t SettingIndex = NEXT_SETTING_INDEX();\n"
+        if setting.default_function:
+            definition += f"    static Value GetDefault();\n"
         if setting.on_set:
             definition += f"    static void OnSet(SettingCallbackInfo &info, Value &input);\n"
 

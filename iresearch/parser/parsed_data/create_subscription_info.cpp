@@ -11,8 +11,8 @@ CreateSubscriptionInfo::CreateSubscriptionInfo()
     : CreateInfo(CatalogType::SUBSCRIPTION_ENTRY, Identifier::InvalidSchema()) {
 }
 
-unique_ptr<CreateInfo> CreateSubscriptionInfo::Copy() const {
-	auto result = make_uniq<CreateSubscriptionInfo>();
+std::unique_ptr<CreateInfo> CreateSubscriptionInfo::Copy() const {
+	auto result = std::make_unique<CreateSubscriptionInfo>();
 	CopyProperties(*result);
 	result->conninfo = conninfo;
 	result->publications = publications;
@@ -35,12 +35,12 @@ unique_ptr<CreateInfo> CreateSubscriptionInfo::Copy() const {
 	return std::move(result);
 }
 
-string CreateSubscriptionInfo::ToString() const {
+std::string CreateSubscriptionInfo::ToString() const {
 	const bool has_options = !options.empty();
 	return absl::StrCat("CREATE SUBSCRIPTION ", SQLIdentifier::ToString(GetQualifiedName().Name()), " CONNECTION ",
 	                    SQLString::ToString(conninfo), " PUBLICATION ",
 	                    absl::StrJoin(publications, ", ", SQLIdentifierFormatter()), has_options ? " WITH " : "",
-	                    has_options ? RenderSubscriptionOptions(options) : string(), ";");
+	                    has_options ? RenderSubscriptionOptions(options) : std::string(), ";");
 }
 
 } // namespace duckdb

@@ -9,7 +9,7 @@
 #pragma once
 
 #include "iresearch/common/winapi.hpp"
-#include "iresearch/common/string.hpp"
+#include <string>
 #include <stdint.h>
 #include "iresearch/common/types/string_type.hpp"
 

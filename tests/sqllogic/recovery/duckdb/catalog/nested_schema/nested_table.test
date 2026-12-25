@@ -1,6 +1,7 @@
-mode skip https://github.com/serenedb/serenedb/issues/3064
 show-column-names false
 control comparemode duckdb
+
+control substitution on
 
 # description: Test creating and dropping tables in nested schemas
 
@@ -20,12 +21,13 @@ CREATE TABLE s1.child.t1(i INTEGER);
 statement ok
 CREATE TABLE s1.child.t2(j INTEGER);
 
+# DuckDB's memory catalog is the test's database, whose name changes from run to run
 query
 SELECT database_name, schema_name, table_name FROM sdb_tables()
 WHERE table_name IN ('t1','t2') ORDER BY table_name;
 ----
-memory	child	t1
-memory	child	t2
+<slt:ignore>	child	t1
+<slt:ignore>	child	t2
 
 # the table lives in the nested schema, not a top-level "child"
 query
@@ -71,10 +73,13 @@ statement ok
 DROP TABLE IF EXISTS s1.missing.nope;
 
 # a non-cascade DROP SCHEMA is blocked by the table it contains
+# serened words the error as PostgreSQL does, and its DETAIL names a nested schema by its last part (https://github.com/serenedb/serenedb/issues/2931)
 statement error
 DROP SCHEMA s1.child;
 ----
-<REGEX>:.*Cannot drop entry "child" because there are entries that depend on it.*
+db error: ERROR: cannot drop schema child because other objects depend on it
+DETAIL: table child.t2 depends on schema child
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
 # CASCADE drops the nested schema together with its tables
@@ -86,8 +91,9 @@ SELECT count(*) FROM sdb_tables() WHERE table_name = 't2';
 ----
 0
 
+# DuckDB's memory catalog is the test's database
 query
-SELECT count(*) FROM sdb_schemas() WHERE database_name = 'memory' AND schema_name = 'child';
+SELECT count(*) FROM sdb_schemas() WHERE database_name = '${__DATABASE__}' AND schema_name = 'child';
 ----
 0
 
@@ -98,10 +104,14 @@ CREATE SCHEMA s1.child;
 statement ok
 CREATE TABLE s1.child.t3(i INTEGER);
 
+# serened words the error as PostgreSQL does, and its DETAIL names a nested schema by its last part (https://github.com/serenedb/serenedb/issues/2931)
 statement error
 DROP SCHEMA s1;
 ----
-<REGEX>:.*Cannot drop entry "s1" because there are entries that depend on it.*
+db error: ERROR: cannot drop schema s1 because other objects depend on it
+DETAIL: schema child depends on schema s1
+table child.t3 depends on schema child
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
 statement ok
@@ -112,7 +122,8 @@ SELECT count(*) FROM sdb_tables() WHERE table_name = 't3';
 ----
 0
 
+# DuckDB's memory catalog is the test's database
 query
-SELECT count(*) FROM sdb_schemas() WHERE database_name = 'memory' AND schema_name IN ('s1','child');
+SELECT count(*) FROM sdb_schemas() WHERE database_name = '${__DATABASE__}' AND schema_name IN ('s1','child');
 ----
 0

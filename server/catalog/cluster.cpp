@@ -49,7 +49,8 @@
 #include <iresearch/parser/parsed_data/create_role_info.hpp>
 #include <iresearch/parser/parsed_data/create_schema_info.hpp>
 #include <iresearch/parser/parsed_data/drop_info.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
+#include <iresearch/runtime/runtime.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -96,7 +97,8 @@ void RefuseDependents(duckdb::ClientContext& context, ClusterCatalog& cluster,
   std::vector<std::pair<duckdb::idx_t, size_t>> remote;
   size_t hidden = 0;
   const auto current = DefaultSereneDBCatalog(context);
-  const auto local = current ? current->GetAttached().oid : pg::kInvalidOid;
+  const auto local =
+    current ? current->GetAttached().oid : irs::pg::kInvalidOid;
   pg::VisitRoleReferences(
     context, role.oid, duckdb::Role(context),
     [&](const pg::RoleReference& reference,
@@ -105,7 +107,7 @@ void RefuseDependents(duckdb::ClientContext& context, ClusterCatalog& cluster,
         ++hidden;
         return;
       }
-      if (reference.dbid != pg::kInvalidOid && reference.dbid != local) {
+      if (reference.dbid != irs::pg::kInvalidOid && reference.dbid != local) {
         if (remote.empty() || remote.back().first != reference.dbid) {
           remote.emplace_back(reference.dbid, 0);
         }
@@ -131,6 +133,7 @@ void RefuseDependents(duckdb::ClientContext& context, ClusterCatalog& cluster,
       });
   const auto databases =
     SereneDBDatabases(duckdb::DatabaseManager::Get(context));
+  irs::containers::ReserveMore(lines, remote.size());
   for (const auto& [dbid, count] : remote) {
     const auto database = absl::c_find_if(
       databases, [&](const auto& db) { return db->oid == dbid; });
@@ -176,8 +179,8 @@ void AttachDatabaseCatalog(duckdb::ClientContext& context,
     db.oid = database.oid;
     return duckdb::InternalCatalog{
       .catalog =
-        duckdb::make_uniq<SereneDBCatalog>(db, std::move(directory), durable),
-      .transaction_manager = duckdb::make_uniq<TransactionManager>(db),
+        std::make_unique<SereneDBCatalog>(db, std::move(directory), durable),
+      .transaction_manager = std::make_unique<TransactionManager>(db),
     };
   };
   manager.AttachDatabase(context, info, options);
@@ -220,11 +223,13 @@ void CreateTablespaceDirectory(const std::string& location) {
   fs.CreateDirectoryExtended(
     location, {.mode = remote ? duckdb::CreateDirectoryMode::SINGLE
                               : duckdb::CreateDirectoryMode::RECURSIVE,
-               .sync = true});
+               .sync = true,
+               .owner_only = true});
   ClaimLocation(location);
-  fs.CreateDirectoryExtended(
-    StoreDirOf(location),
-    {.mode = duckdb::CreateDirectoryMode::SINGLE, .sync = true});
+  fs.CreateDirectoryExtended(StoreDirOf(location),
+                             {.mode = duckdb::CreateDirectoryMode::SINGLE,
+                              .sync = true,
+                              .owner_only = true});
 }
 
 class BuiltinTablespaces final : public duckdb::DefaultGenerator {
@@ -233,7 +238,7 @@ class BuiltinTablespaces final : public duckdb::DefaultGenerator {
     : duckdb::DefaultGenerator{catalog},
       _default_directory{std::move(default_directory)} {}
 
-  duckdb::unique_ptr<duckdb::CatalogEntry> CreateDefaultEntry(
+  std::unique_ptr<duckdb::CatalogEntry> CreateDefaultEntry(
     duckdb::CatalogTransaction, const duckdb::Identifier& name) final {
     duckdb::CreateTablespaceInfo info;
     info.SetName(name);
@@ -241,18 +246,18 @@ class BuiltinTablespaces final : public duckdb::DefaultGenerator {
     info.permissions.owner = pg::kRootUser;
     if (name == kDefault) {
       info.oid = pg::kPgDefaultTablespace;
-      return duckdb::make_uniq<TablespaceCatalogEntry>(catalog, info,
-                                                       _default_directory);
+      return std::make_unique<TablespaceCatalogEntry>(catalog, info,
+                                                      _default_directory);
     }
     if (name == kGlobal) {
       info.oid = pg::kPgGlobalTablespace;
-      return duckdb::make_uniq<TablespaceCatalogEntry>(catalog, info,
-                                                       std::string{});
+      return std::make_unique<TablespaceCatalogEntry>(catalog, info,
+                                                      std::string{});
     }
     return nullptr;
   }
 
-  duckdb::vector<duckdb::Identifier> GetDefaultEntries() final {
+  std::vector<duckdb::Identifier> GetDefaultEntries() final {
     return {duckdb::Identifier{kDefault}, duckdb::Identifier{kGlobal}};
   }
 
@@ -369,7 +374,7 @@ void PlanRevoke(std::span<const MembershipGrant> grants,
 
 void ClusterCatalog::Initialize(bool load_builtin) {
   _tablespaces.SetDefaults(
-    duckdb::make_uniq<BuiltinTablespaces>(*this, _layout.directory));
+    std::make_unique<BuiltinTablespaces>(*this, _layout.directory));
   auto data = duckdb::CatalogTransaction::GetSystemTransaction(GetDatabase());
   _tablespaces.CreateDefaults(data);
   for (const auto* name : {"information_schema", "pg_catalog"}) {
@@ -383,26 +388,25 @@ void ClusterCatalog::Initialize(bool load_builtin) {
   ScanSchemas([&](Schema& schema) {
     schema.Set(duckdb::CatalogType::TABLE_ENTRY)
       .SetDefaults(
-        duckdb::make_uniq<duckdb::DefaultViewGenerator>(*this, schema));
+        std::make_unique<duckdb::DefaultViewGenerator>(*this, schema));
     schema.Set(duckdb::CatalogType::TABLE_FUNCTION_ENTRY)
-      .SetDefaults(duckdb::make_uniq<duckdb::DefaultTableFunctionGenerator>(
-        *this, schema));
+      .SetDefaults(
+        std::make_unique<duckdb::DefaultTableFunctionGenerator>(*this, schema));
     schema.Set(duckdb::CatalogType::SCALAR_FUNCTION_ENTRY)
       .SetDefaults(
-        duckdb::make_uniq<duckdb::DefaultFunctionGenerator>(*this, schema));
+        std::make_unique<duckdb::DefaultFunctionGenerator>(*this, schema));
     schema.Set(duckdb::CatalogType::COORDINATE_SYSTEM_ENTRY)
-      .SetDefaults(duckdb::make_uniq<duckdb::DefaultCoordinateSystemGenerator>(
+      .SetDefaults(std::make_unique<duckdb::DefaultCoordinateSystemGenerator>(
         *this, schema));
     schema.Set(duckdb::CatalogType::TYPE_ENTRY)
       .SetDefaults(
-        duckdb::make_uniq<duckdb::DefaultTypeGenerator>(*this, schema));
+        std::make_unique<duckdb::DefaultTypeGenerator>(*this, schema));
   });
   if (!load_builtin) {
     return;
   }
   duckdb::BuiltinFunctions builtin{data, *this};
   builtin.Initialize();
-  duckdb::FunctionList::RegisterFunctions(*this, data);
 }
 
 EntrySet* ClusterCatalog::FindSet(duckdb::CatalogType type) {
@@ -457,7 +461,7 @@ void ClusterCatalog::Bootstrap(duckdb::ClientContext& context,
     }
     DeclareModified(transaction, *this);
     _roles.Create(transaction,
-                  duckdb::make_uniq<duckdb::RoleEntry>(*this, info));
+                  std::make_unique<duckdb::RoleEntry>(*this, info));
   }
   for (const auto& predefined : kPredefinedRoles) {
     const duckdb::Identifier name{predefined.name};
@@ -468,12 +472,13 @@ void ClusterCatalog::Bootstrap(duckdb::ClientContext& context,
     info.SetName(name);
     info.oid = predefined.oid;
     info.options = predefined.options;
+    irs::containers::ReserveMore(info.member_of, predefined.member_of.size());
     for (const auto role : predefined.member_of) {
       info.member_of.push_back({.role = role, .grantor = pg::kRootUser});
     }
     DeclareModified(transaction, *this);
     _roles.Create(transaction,
-                  duckdb::make_uniq<duckdb::RoleEntry>(*this, info));
+                  std::make_unique<duckdb::RoleEntry>(*this, info));
   }
   const duckdb::Identifier postgres{irs::StaticStrings::kDefaultDatabase};
   if (default_database && !_databases.Get(transaction, postgres)) {
@@ -560,7 +565,7 @@ void ClusterCatalog::ReassignOwned(duckdb::CatalogTransaction transaction,
 
 void ClusterCatalog::DropOwned(duckdb::CatalogTransaction transaction,
                                const duckdb::AlterOwnedInfo& info) {
-  std::vector<duckdb::unique_ptr<duckdb::AlterInfo>> alters;
+  std::vector<std::unique_ptr<duckdb::AlterInfo>> alters;
   ScanOwned(transaction, [&](duckdb::CatalogEntry& entry) {
     for (const auto role : info.role_ids) {
       if (entry.permissions.owner == role ||
@@ -570,7 +575,7 @@ void ClusterCatalog::DropOwned(duckdb::CatalogTransaction transaction,
                           })) {
         continue;
       }
-      auto alter = duckdb::make_uniq<duckdb::AlterPermissionsInfo>(
+      auto alter = std::make_unique<duckdb::AlterPermissionsInfo>(
         entry.type,
         duckdb::QualifiedName{GetName(), duckdb::Identifier{}, entry.name});
       alter->privileges = duckdb::ObjectKindOf(entry.type).privileges;
@@ -587,7 +592,7 @@ void ClusterCatalog::DropOwned(duckdb::CatalogTransaction transaction,
       if (!absl::c_linear_search(info.role_ids, edge.grantor)) {
         continue;
       }
-      auto alter = duckdb::make_uniq<duckdb::AlterRoleInfo>(member.name);
+      auto alter = std::make_unique<duckdb::AlterRoleInfo>(member.name);
       alter->grant_role_id = edge.role;
       alter->grantor_id = edge.grantor;
       alter->revoke = true;
@@ -793,7 +798,7 @@ duckdb::optional_ptr<duckdb::CatalogEntry> ClusterCatalog::CreateRole(
       context, info.GetQualifiedName().Name().GetIdentifierName(),
       info.password);
   }
-  auto entry = duckdb::make_uniq<duckdb::RoleEntry>(*this, info);
+  auto entry = std::make_unique<duckdb::RoleEntry>(*this, info);
   duckdb::optional_ptr<duckdb::CatalogEntry> role = entry.get();
   if (!_roles.Create(transaction, std::move(entry))) {
     if (info.on_conflict == duckdb::OnCreateConflict::IGNORE_ON_CONFLICT) {
@@ -947,7 +952,7 @@ duckdb::optional_ptr<duckdb::CatalogEntry> ClusterCatalog::CreateDatabase(
   if (!info.tablespace_oid) {
     info.tablespace_oid = pg::kPgDefaultTablespace;
   }
-  auto entry = duckdb::make_uniq<duckdb::DatabaseEntry>(*this, info);
+  auto entry = std::make_unique<duckdb::DatabaseEntry>(*this, info);
   auto& database = *entry;
   const auto attached = duckdb::DatabaseManager::Get(transaction.GetContext())
                           .GetDatabase(info.GetQualifiedName().Name());
@@ -1005,7 +1010,7 @@ ClusterCatalog::CreateReplicationOrigin(
   duckdb::CreateReplicationOriginInfo& info) {
   AssignObjectOid(*this, info);
   return AddTo(_origins, transaction,
-               duckdb::make_uniq<ReplicationOriginEntry>(*this, info),
+               std::make_unique<ReplicationOriginEntry>(*this, info),
                info.on_conflict);
 }
 
@@ -1059,7 +1064,7 @@ duckdb::optional_ptr<duckdb::CatalogEntry> ClusterCatalog::CreateTablespace(
   }
   AssignObjectOid(*this, info);
   auto entry =
-    duckdb::make_uniq<TablespaceCatalogEntry>(*this, info, info.location);
+    std::make_unique<TablespaceCatalogEntry>(*this, info, info.location);
   auto& tablespace = *entry;
   if (!_tablespaces.Create(transaction, std::move(entry))) {
     exists();
@@ -1162,20 +1167,20 @@ void ClusterCatalog::DropDatabaseStorage(duckdb::idx_t database) {
 }
 
 void ClusterCatalog::ReplayCreate(duckdb::ClientContext& context,
-                                  duckdb::unique_ptr<duckdb::CreateInfo> info) {
+                                  std::unique_ptr<duckdb::CreateInfo> info) {
   const auto transaction = GetCatalogTransaction(context);
   DeclareModified(transaction, *this);
   switch (info->type) {
     case duckdb::CatalogType::ROLE_ENTRY:
       _roles.Create(transaction,
-                    duckdb::make_uniq<duckdb::RoleEntry>(
+                    std::make_unique<duckdb::RoleEntry>(
                       *this, info->Cast<duckdb::CreateRoleInfo>()));
       return;
     case duckdb::CatalogType::DATABASE_ENTRY: {
       if (!info->tablespace_oid) {
         info->tablespace_oid = pg::kPgDefaultTablespace;
       }
-      auto entry = duckdb::make_uniq<duckdb::DatabaseEntry>(
+      auto entry = std::make_unique<duckdb::DatabaseEntry>(
         *this, info->Cast<duckdb::CreateDatabaseInfo>());
       auto& database = *entry;
       _databases.Create(transaction, std::move(entry));
@@ -1187,7 +1192,7 @@ void ClusterCatalog::ReplayCreate(duckdb::ClientContext& context,
     case duckdb::CatalogType::TABLESPACE_ENTRY: {
       auto& tablespace = info->Cast<duckdb::CreateTablespaceInfo>();
       _tablespaces.Create(transaction,
-                          duckdb::make_uniq<TablespaceCatalogEntry>(
+                          std::make_unique<TablespaceCatalogEntry>(
                             *this, tablespace, tablespace.location));
       return;
     }
@@ -1229,11 +1234,9 @@ ClusterCatalog& ClusterOf(duckdb::DatabaseInstance& db) {
   return duckdb::Catalog::GetSystemCatalog(db).Cast<ClusterCatalog>();
 }
 
-ClusterCatalog& ClusterOf() {
-  return ClusterOf(irs::DuckDBEngine::Instance().instance());
-}
+ClusterCatalog& ClusterOf() { return ClusterOf(irs::Runtime::Get().Db()); }
 
-duckdb::shared_ptr<const duckdb::SecuritySnapshot> RolesOf(
+std::shared_ptr<const duckdb::SecuritySnapshot> RolesOf(
   duckdb::ClientContext* context) {
   if (context && context->security.snapshot) {
     return context->security.snapshot;

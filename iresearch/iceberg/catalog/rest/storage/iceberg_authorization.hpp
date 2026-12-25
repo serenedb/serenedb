@@ -1,7 +1,7 @@
 #pragma once
 
 #include "iresearch/main/secret/secret.hpp"
-#include "iresearch/common/http_util.hpp"
+#include "iresearch/http/client.hpp"
 
 #include "iresearch/iceberg/iceberg_attach.hpp"
 #include "iresearch/iceberg/catalog/rest/api/catalog_utils.hpp"
@@ -17,14 +17,14 @@ public:
 	}
 
 public:
-	static IcebergAuthorizationType TypeFromString(const string &type);
+	static IcebergAuthorizationType TypeFromString(const std::string &type);
 
-	static void ParseExtraHttpHeaders(const Value &headers_value, unordered_map<string, string> &out_headers);
+	static void ParseExtraHttpHeaders(const Value &headers_value, irs::containers::NodeHashMap<std::string, std::string> &out_headers);
 
 public:
-	virtual unique_ptr<HTTPResponse> Request(RequestType request_type, ClientContext &context,
-	                                         const IRCEndpointBuilder &endpoint_builder, HTTPHeaders &headers,
-	                                         const string &data = "") = 0;
+	virtual irs::http::Response Request(irs::http::Method method, ClientContext &context,
+	                                         const IRCEndpointBuilder &endpoint_builder, irs::http::HeaderMap &headers,
+	                                         const std::string &data = "") = 0;
 
 public:
 	template <class TARGET>
@@ -46,7 +46,7 @@ public:
 public:
 	AttachedDatabase &db;
 	IcebergAuthorizationType type;
-	unordered_map<string, string> extra_http_headers;
+	irs::containers::NodeHashMap<std::string, std::string> extra_http_headers;
 };
 
 } // namespace duckdb

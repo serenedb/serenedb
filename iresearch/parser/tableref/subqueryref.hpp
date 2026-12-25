@@ -21,19 +21,19 @@ private:
 	SubqueryRef();
 
 public:
-	DUCKDB_API explicit SubqueryRef(unique_ptr<SelectStatement> subquery, Identifier alias = Identifier());
+	DUCKDB_API explicit SubqueryRef(std::unique_ptr<SelectStatement> subquery, Identifier alias = Identifier());
 
 	//! The subquery
-	unique_ptr<SelectStatement> subquery;
+	std::unique_ptr<SelectStatement> subquery;
 
 public:
-	string ToString() const override;
+	std::string ToString() const override;
 	bool Equals(const TableRef &other_p) const override;
 
-	unique_ptr<TableRef> Copy() override;
+	std::unique_ptr<TableRef> Copy() override;
 
 	//! Deserializes a blob back into a SubqueryRef
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<TableRef> Deserialize(Deserializer &source);
+	static std::unique_ptr<TableRef> Deserialize(Deserializer &source);
 };
 } // namespace duckdb

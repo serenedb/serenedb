@@ -13,8 +13,8 @@ namespace duckdb {
 
 PredicateFactoringRule::PredicateFactoringRule(ExpressionRewriter &rewriter) : Rule(rewriter) {
 	// Match on a ConjunctionExpression that has at least one ConjunctionExpression as a child
-	auto op = make_uniq<ConjunctionExpressionMatcher>();
-	op->matchers.push_back(make_uniq<ConjunctionExpressionMatcher>());
+	auto op = std::make_unique<ConjunctionExpressionMatcher>();
+	op->matchers.push_back(std::make_unique<ConjunctionExpressionMatcher>());
 	op->policy = SetMatcher::Policy::SOME;
 	root = std::move(op);
 }
@@ -24,7 +24,7 @@ static bool ExpressionIsDisjunction(const Expression &expr) {
 	       expr.GetExpressionType() == ExpressionType::CONJUNCTION_OR;
 }
 
-static void ExtractDisjunctedPredicates(Expression &expression, vector<reference<Expression>> &disjuncted_children) {
+static void ExtractDisjunctedPredicates(Expression &expression, std::vector<std::reference_wrapper<Expression>> &disjuncted_children) {
 	if (ExpressionIsDisjunction(expression)) {
 		auto &disjunction = expression.Cast<BoundConjunctionExpression>();
 		for (auto &child : disjunction.GetChildren()) {
@@ -59,10 +59,10 @@ static bool GetSingleColumnBinding(const Expression &expr, ColumnBinding &column
 }
 
 static void ExtractDisjunctedPredicates(Expression &expression,
-                                        column_binding_map_t<vector<reference<Expression>>> &binding_map);
+                                        column_binding_map_t<std::vector<std::reference_wrapper<Expression>>> &binding_map);
 
 static void ExtractConjunctedPredicates(BoundConjunctionExpression &conjunction,
-                                        column_binding_map_t<vector<reference<Expression>>> &binding_map) {
+                                        column_binding_map_t<std::vector<std::reference_wrapper<Expression>>> &binding_map) {
 	D_ASSERT(conjunction.GetExpressionType() == ExpressionType::CONJUNCTION_AND);
 	for (auto &conjunction_child : conjunction.GetChildren()) {
 		if (conjunction_child->GetExpressionClass() == ExpressionClass::BOUND_CONJUNCTION &&
@@ -75,7 +75,7 @@ static void ExtractConjunctedPredicates(BoundConjunctionExpression &conjunction,
 }
 
 static void ExtractDisjunctedPredicates(Expression &expression,
-                                        column_binding_map_t<vector<reference<Expression>>> &binding_map) {
+                                        column_binding_map_t<std::vector<std::reference_wrapper<Expression>>> &binding_map) {
 	if (expression.GetExpressionClass() == ExpressionClass::BOUND_CONJUNCTION &&
 	    expression.GetExpressionType() == ExpressionType::CONJUNCTION_AND) {
 		ExtractConjunctedPredicates(expression.Cast<BoundConjunctionExpression>(), binding_map);
@@ -87,15 +87,15 @@ static void ExtractDisjunctedPredicates(Expression &expression,
 	}
 }
 
-static column_binding_map_t<vector<reference<Expression>>> GetDisjunctedPredicateMap(Expression &expression) {
-	vector<reference<Expression>> disjuncted_children;
+static column_binding_map_t<std::vector<std::reference_wrapper<Expression>>> GetDisjunctedPredicateMap(Expression &expression) {
+	std::vector<std::reference_wrapper<Expression>> disjuncted_children;
 	ExtractDisjunctedPredicates(expression, disjuncted_children);
 	D_ASSERT(disjuncted_children.size() > 1);
 
 	// Extract predicates of the first child
 	auto &first_child = disjuncted_children[0].get();
 	D_ASSERT(!ExpressionIsDisjunction(first_child));
-	column_binding_map_t<vector<reference<Expression>>> remaining_binding_map;
+	column_binding_map_t<std::vector<std::reference_wrapper<Expression>>> remaining_binding_map;
 	ExtractDisjunctedPredicates(first_child, remaining_binding_map);
 	column_binding_map_t<expression_set_t> seen_predicates;
 	for (auto &entry : remaining_binding_map) {
@@ -108,7 +108,7 @@ static column_binding_map_t<vector<reference<Expression>>> GetDisjunctedPredicat
 	for (idx_t child_idx = 1; child_idx < disjuncted_children.size(); child_idx++) {
 		auto &child = disjuncted_children[child_idx].get();
 		D_ASSERT(!ExpressionIsDisjunction(child));
-		column_binding_map_t<vector<reference<Expression>>> child_binding_map;
+		column_binding_map_t<std::vector<std::reference_wrapper<Expression>>> child_binding_map;
 		ExtractDisjunctedPredicates(child, child_binding_map);
 
 		// Bindings must appear in both maps to be considered for predicate factoring
@@ -130,7 +130,7 @@ static column_binding_map_t<vector<reference<Expression>>> GetDisjunctedPredicat
 	return remaining_binding_map;
 }
 
-unique_ptr<Expression> PredicateFactoringRule::Apply(LogicalOperator &op, vector<reference<Expression>> &bindings,
+std::unique_ptr<Expression> PredicateFactoringRule::Apply(LogicalOperator &op, std::vector<std::reference_wrapper<Expression>> &bindings,
                                                      bool &changes_made, bool is_root) {
 	// Only applies to top-level FILTER expressions
 	if ((op.type != LogicalOperatorType::LOGICAL_FILTER && op.type != LogicalOperatorType::LOGICAL_ANY_JOIN) ||
@@ -157,7 +157,7 @@ unique_ptr<Expression> PredicateFactoringRule::Apply(LogicalOperator &op, vector
 	// binding_map is a hash map whose iteration order depends on memory layout, so iterating it
 	// directly makes the derived filter -- and therefore the EXPLAIN plan -- vary between builds.
 	// Visit the bindings in a deterministic (table_index, column_index) order instead.
-	vector<ColumnBinding> sorted_bindings;
+	std::vector<ColumnBinding> sorted_bindings;
 	sorted_bindings.reserve(binding_map.size());
 	for (auto &entry : binding_map) {
 		sorted_bindings.push_back(entry.first);
@@ -167,12 +167,12 @@ unique_ptr<Expression> PredicateFactoringRule::Apply(LogicalOperator &op, vector
 		                                          : lhs.column_index < rhs.column_index;
 	});
 
-	auto derived_filter = make_uniq<BoundConjunctionExpression>(ExpressionType::CONJUNCTION_AND);
+	auto derived_filter = std::make_unique<BoundConjunctionExpression>(ExpressionType::CONJUNCTION_AND);
 	for (auto binding_it = sorted_bindings.rbegin(); binding_it != sorted_bindings.rend(); ++binding_it) {
 		auto &predicates = binding_map.find(*binding_it)->second;
 		D_ASSERT(!predicates.empty());
 		if (absl::c_any_of(predicates,
-		                   [](const reference<Expression> &predicate) { return predicate.get().IsScored(); })) {
+		                   [](const std::reference_wrapper<Expression> &predicate) { return predicate.get().IsScored(); })) {
 			continue;
 		}
 
@@ -183,7 +183,7 @@ unique_ptr<Expression> PredicateFactoringRule::Apply(LogicalOperator &op, vector
 			derived_filter->GetChildrenMutable().push_back(std::move(column_filter));
 			continue;
 		}
-		auto column_filter = make_uniq<BoundConjunctionExpression>(ExpressionType::CONJUNCTION_OR);
+		auto column_filter = std::make_unique<BoundConjunctionExpression>(ExpressionType::CONJUNCTION_OR);
 		column_filter->SetRewriteGuard(RewriteGuard::DERIVED);
 		column_filter->GetChildrenMutable().reserve(predicates.size());
 		for (auto &expr : predicates) {
@@ -196,7 +196,7 @@ unique_ptr<Expression> PredicateFactoringRule::Apply(LogicalOperator &op, vector
 	}
 
 	// Now add the derived filter as an AND to the original expression
-	auto result = make_uniq<BoundConjunctionExpression>(ExpressionType::CONJUNCTION_AND);
+	auto result = std::make_unique<BoundConjunctionExpression>(ExpressionType::CONJUNCTION_AND);
 	result->GetChildrenMutable().push_back(bindings[0].get().Copy());
 	if (derived_filter->GetChildren().size() == 1) {
 		result->GetChildrenMutable().push_back(std::move(derived_filter->GetChildrenMutable()[0]));

@@ -9,7 +9,7 @@ WhereBinder::WhereBinder(Binder &binder, ClientContext &context, optional_ptr<Co
 	target_type = LogicalType(LogicalTypeId::BOOLEAN);
 }
 
-BindResult WhereBinder::BindExpression(unique_ptr<ParsedExpression> &expr_ptr, idx_t depth, bool root_expression) {
+BindResult WhereBinder::BindExpression(std::unique_ptr<ParsedExpression> &expr_ptr, idx_t depth, bool root_expression) {
 	auto &expr = *expr_ptr;
 	switch (expr.GetExpressionClass()) {
 	case ExpressionClass::DEFAULT:
@@ -21,12 +21,12 @@ BindResult WhereBinder::BindExpression(unique_ptr<ParsedExpression> &expr_ptr, i
 	}
 }
 
-string WhereBinder::UnsupportedAggregateMessage() {
+std::string WhereBinder::UnsupportedAggregateMessage() {
 	return "WHERE clause cannot contain aggregates!";
 }
 
 bool WhereBinder::TryResolveAliasReference(ColumnRefExpression &colref, idx_t depth, bool root_expression,
-                                           BindResult &result, unique_ptr<ParsedExpression> &expr_ptr) {
+                                           BindResult &result, std::unique_ptr<ParsedExpression> &expr_ptr) {
 	if (!column_alias_binder) {
 		return false;
 	}

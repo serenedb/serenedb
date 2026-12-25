@@ -28,7 +28,7 @@ public:
 			if (!optimize || BoundWindowExpression::GetSharedOrders(wexpr.OrderBy(), arg_orders) != arg_orders.size()) {
 				//	"The ROW_NUMBER function can be computed by disambiguating duplicate elements based on their
 				//	position in the input data, such that two elements never compare as equal."
-				token_tree = make_uniq<WindowTokenTree>(client, executor.wexpr.ArgOrders(), executor.arg_order_idx,
+				token_tree = std::make_unique<WindowTokenTree>(client, executor.wexpr.ArgOrders(), executor.arg_order_idx,
 				                                        payload_count, true);
 			}
 		}
@@ -38,7 +38,7 @@ public:
 	bool use_framing = false;
 
 	//! The token tree for ORDER BY arguments
-	unique_ptr<WindowTokenTree> token_tree;
+	std::unique_ptr<WindowTokenTree> token_tree;
 };
 
 //===--------------------------------------------------------------------===//
@@ -62,7 +62,7 @@ public:
 	//! The corresponding global peer state
 	const WindowRowNumberGlobalState &grstate;
 	//! The optional sorting state for secondary sorts
-	unique_ptr<LocalSinkState> local_tree;
+	std::unique_ptr<LocalSinkState> local_tree;
 };
 
 void WindowRowNumberLocalState::Sinker(ExecutionContext &context, DataChunk &sink_chunk, DataChunk &coll_chunk,
@@ -89,18 +89,17 @@ void WindowRowNumberLocalState::Finalizer(ExecutionContext &context, CollectionP
 //===--------------------------------------------------------------------===//
 class WindowRowNumberStreamingState : public WindowExecutorStreamingState {
 public:
-	WindowRowNumberStreamingState() : vec(Value((int64_t)1), count_t(1)) {
+	void Evaluate(const idx_t count, Vector &result) {
+		const auto results = FlatVector::GetDataMutable<int64_t>(result);
+		const auto first = next_row_number;
+		for (idx_t i = 0; i < count; ++i) {
+			results[i] = first + static_cast<int64_t>(i);
+		}
+		next_row_number += static_cast<int64_t>(count);
 	}
 
-	void Evaluate(idx_t count, Vector &result) {
-		// Set row numbers
-		auto &row_number = *FlatVector::GetDataMutable<int64_t>(vec);
-		auto rdata = FlatVector::Writer<int64_t>(result, count);
-		for (idx_t i = 0; i < count; i++) {
-			rdata.WriteValue(row_number++);
-		}
-	}
-	Vector vec;
+private:
+	int64_t next_row_number = 1;
 };
 
 struct WindowRowNumberExecutor {
@@ -108,10 +107,10 @@ struct WindowRowNumberExecutor {
 	static void GetBounds(WindowBoundsSet &required, const BoundWindowExpression &wexpr);
 	static void GetSharing(WindowExecutor &executor, WindowSharedExpressions &shared);
 
-	static unique_ptr<GlobalSinkState> GetGlobal(ClientContext &client, const WindowExecutor &executor,
+	static std::unique_ptr<GlobalSinkState> GetGlobal(ClientContext &client, const WindowExecutor &executor,
 	                                             const idx_t payload_count, const ValidityMask &partition_mask,
 	                                             const ValidityMask &order_mask);
-	static unique_ptr<LocalSinkState> GetLocal(ExecutionContext &context, const GlobalSinkState &gstate);
+	static std::unique_ptr<LocalSinkState> GetLocal(ExecutionContext &context, const GlobalSinkState &gstate);
 
 	static void GetData(ExecutionContext &context, DataChunk &eval_chunk, DataChunk &bounds, Vector &result,
 	                    idx_t row_idx, OperatorSinkInput &sink);
@@ -120,9 +119,9 @@ struct WindowRowNumberExecutor {
 	static bool CanStream(ClientContext &client, const BoundWindowExpression &wexpr, idx_t max_delta) {
 		return true;
 	}
-	static unique_ptr<WindowExecutorStreamingState> GetStreamingState(ClientContext &client, DataChunk &input,
+	static std::unique_ptr<WindowExecutorStreamingState> GetStreamingState(ClientContext &client, DataChunk &input,
 	                                                                  const BoundWindowExpression &wexpr) {
-		return make_uniq<WindowRowNumberStreamingState>();
+		return std::make_unique<WindowRowNumberStreamingState>();
 	}
 	static void StreamData(ExecutionContext &context, DataChunk &input, DataChunk &delayed, idx_t delayed_capacity,
 	                       Vector &result, WindowExecutorStreamingState &state) {
@@ -166,15 +165,15 @@ void WindowRowNumberExecutor::GetSharing(WindowExecutor &executor, WindowSharedE
 	}
 }
 
-unique_ptr<GlobalSinkState> WindowRowNumberExecutor::GetGlobal(ClientContext &client, const WindowExecutor &executor,
+std::unique_ptr<GlobalSinkState> WindowRowNumberExecutor::GetGlobal(ClientContext &client, const WindowExecutor &executor,
                                                                const idx_t payload_count,
                                                                const ValidityMask &partition_mask,
                                                                const ValidityMask &order_mask) {
-	return make_uniq<WindowRowNumberGlobalState>(client, executor, payload_count, partition_mask, order_mask);
+	return std::make_unique<WindowRowNumberGlobalState>(client, executor, payload_count, partition_mask, order_mask);
 }
 
-unique_ptr<LocalSinkState> WindowRowNumberExecutor::GetLocal(ExecutionContext &context, const GlobalSinkState &gstate) {
-	return make_uniq<WindowRowNumberLocalState>(context, gstate.Cast<WindowRowNumberGlobalState>());
+std::unique_ptr<LocalSinkState> WindowRowNumberExecutor::GetLocal(ExecutionContext &context, const GlobalSinkState &gstate) {
+	return std::make_unique<WindowRowNumberLocalState>(context, gstate.Cast<WindowRowNumberGlobalState>());
 }
 
 void WindowRowNumberExecutor::GetData(ExecutionContext &context, DataChunk &eval_chunk, DataChunk &bounds,
@@ -194,7 +193,7 @@ void WindowRowNumberExecutor::GetData(ExecutionContext &context, DataChunk &eval
 			}
 		} else {
 			for (idx_t i = 0; i < count; ++i, ++row_idx) {
-				const auto frame_idx = MaxValue(frame_begin[i], MinValue(row_idx, frame_end[i]));
+				const auto frame_idx = std::max(frame_begin[i], std::min(row_idx, frame_end[i]));
 				rdata.WriteValue(UnsafeNumericCast<int64_t>(frame_idx - frame_begin[i] + 1));
 			}
 		}
@@ -214,7 +213,7 @@ void WindowRowNumberExecutor::GetData(ExecutionContext &context, DataChunk &eval
 struct WindowNtileExecutor : public WindowRowNumberExecutor {
 	static void GetBounds(WindowBoundsSet &required, const BoundWindowExpression &wexpr);
 
-	static unique_ptr<LocalSinkState> GetLocal(ExecutionContext &context, const GlobalSinkState &gstate);
+	static std::unique_ptr<LocalSinkState> GetLocal(ExecutionContext &context, const GlobalSinkState &gstate);
 
 	static void GetData(ExecutionContext &context, DataChunk &eval_chunk, DataChunk &bounds, Vector &result,
 	                    idx_t row_idx, OperatorSinkInput &sink);
@@ -247,8 +246,8 @@ void WindowNtileExecutor::GetBounds(WindowBoundsSet &required, const BoundWindow
 	}
 }
 
-unique_ptr<LocalSinkState> WindowNtileExecutor::GetLocal(ExecutionContext &context, const GlobalSinkState &gstate) {
-	return make_uniq<WindowNtileLocalState>(context, gstate.Cast<WindowRowNumberGlobalState>());
+std::unique_ptr<LocalSinkState> WindowNtileExecutor::GetLocal(ExecutionContext &context, const GlobalSinkState &gstate) {
+	return std::make_unique<WindowNtileLocalState>(context, gstate.Cast<WindowRowNumberGlobalState>());
 }
 
 void WindowNtileExecutor::GetData(ExecutionContext &context, DataChunk &eval_chunk, DataChunk &bounds, Vector &result,
@@ -275,7 +274,7 @@ void WindowNtileExecutor::GetData(ExecutionContext &context, DataChunk &eval_chu
 				throw InvalidInputException("Argument for ntile must be greater than zero");
 			}
 			const auto begin = partition_begin[i];
-			const auto end = MaxValue(partition_end[i], begin);
+			const auto end = std::max(partition_end[i], begin);
 			// With thanks from SQLite's ntileValueFunc()
 			auto n_total = NumericCast<int64_t>(end - begin);
 			if (n_total == 0) {
@@ -291,9 +290,9 @@ void WindowNtileExecutor::GetData(ExecutionContext &context, DataChunk &eval_chu
 			// find the row idx within the group
 			idx_t partition_idx = 0;
 			if (grstate.token_tree) {
-				partition_idx = MinValue(grstate.token_tree->Rank(begin, end, row_idx) - 1, idx_t(n_total - 1));
+				partition_idx = std::min(grstate.token_tree->Rank(begin, end, row_idx) - 1, idx_t(n_total - 1));
 			} else {
-				const auto frame_row_idx = MinValue(MaxValue(begin, row_idx), idx_t(end - 1));
+				const auto frame_row_idx = std::min(std::max(begin, row_idx), idx_t(end - 1));
 				partition_idx = frame_row_idx - begin;
 			}
 			auto adjusted_row_idx = NumericCast<int64_t>(partition_idx);

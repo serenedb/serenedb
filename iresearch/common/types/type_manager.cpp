@@ -27,8 +27,10 @@ static LogicalType TransformStringToUnboundType(std::string_view str, ClientCont
 	ColumnList column_list;
 	try {
 		column_list = Parser(context).ParseColumnList(absl::StrCat("dummy ", str));
+	} catch (const OutOfMemoryException &) {
+		throw;
 	} catch (const std::runtime_error &e) {
-		const vector<string> suggested_types {"BIGINT",
+		const std::vector<std::string> suggested_types {"BIGINT",
 		                                      "INT8",
 		                                      "LONG",
 		                                      "BIT",
@@ -76,7 +78,7 @@ static LogicalType TransformStringToUnboundType(std::string_view str, ClientCont
 		                                      "MAP(INTEGER, VARCHAR)",
 		                                      "UNION(num INTEGER, text VARCHAR)"};
 		const auto suggestions = absl::StrJoin(StringUtil::TopNJaroWinkler(suggested_types, str), "",
-		                                       [](string *out, const string &suggestion) {
+		                                       [](std::string *out, const std::string &suggestion) {
 			                                       absl::StrAppend(out, "* ", suggestion, "\n");
 		                                       });
 		throw InvalidInputException(absl::StrCat(
@@ -103,7 +105,7 @@ TypeManager &TypeManager::Get(ClientContext &context) {
 }
 
 TypeManager::TypeManager() {
-	cast_functions = make_uniq<CastFunctionSet>();
+	cast_functions = std::make_unique<CastFunctionSet>();
 }
 
 TypeManager::~TypeManager() {

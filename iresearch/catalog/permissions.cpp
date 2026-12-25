@@ -116,7 +116,7 @@ static bool VisitSeers(const CatalogEntry &entry, absl::FunctionRef<bool(idx_t)>
 	case CatalogType::MACRO_ENTRY:
 	case CatalogType::TABLE_MACRO_ENTRY: {
 		auto &macro = entry.Cast<MacroCatalogEntry>();
-		return absl::c_any_of(macro.macros, [&](const unique_ptr<MacroFunction> &overload) {
+		return absl::c_any_of(macro.macros, [&](const std::unique_ptr<MacroFunction> &overload) {
 			return holders(macro.OverloadPermissions(*overload));
 		});
 	}
@@ -152,7 +152,7 @@ bool AnyRoleReference(const CatalogEntry &entry, absl::FunctionRef<bool(const Ro
 	case CatalogType::MACRO_ENTRY:
 	case CatalogType::TABLE_MACRO_ENTRY: {
 		auto &macro = entry.Cast<MacroCatalogEntry>();
-		return absl::c_any_of(macro.macros, [&](const unique_ptr<MacroFunction> &overload) {
+		return absl::c_any_of(macro.macros, [&](const std::unique_ptr<MacroFunction> &overload) {
 			return held(macro.OverloadPermissions(*overload), {.overload_oid = macro.OverloadOid(*overload)});
 		});
 	}
@@ -200,13 +200,13 @@ const RoleAccess &AccessIn(ClientContext &context, const RoleAccess &role, const
 	return context.security.AccessIn(role, entry.ParentCatalog().GetName().GetIdentifierName());
 }
 
-static void AddRole(vector<idx_t> &roles, idx_t role) {
+static void AddRole(std::vector<idx_t> &roles, idx_t role) {
 	if (role != ACL_ID_PUBLIC && role != DConstants::INVALID_INDEX && !absl::c_linear_search(roles, role)) {
 		roles.push_back(role);
 	}
 }
 
-static void AddAclRoles(vector<idx_t> &roles, std::span<const AclItem> acl) {
+static void AddAclRoles(std::vector<idx_t> &roles, std::span<const AclItem> acl) {
 	for (auto &item : acl) {
 		AddRole(roles, item.grantee);
 		AddRole(roles, item.grantor);
@@ -215,7 +215,7 @@ static void AddAclRoles(vector<idx_t> &roles, std::span<const AclItem> acl) {
 
 void RecordInheritance(ClientContext &context, AlterPermissionsInfo &info, const Permissions &permissions,
                        const CatalogEntry &target, std::string_view database) {
-	vector<idx_t> roles;
+	std::vector<idx_t> roles;
 	AddRole(roles, permissions.owner);
 	AddAclRoles(roles, permissions.acl);
 	if (target.type == CatalogType::TABLE_ENTRY || target.type == CatalogType::VIEW_ENTRY) {
@@ -357,9 +357,9 @@ bool CatalogEntryRetriever::Shows(AttachedDatabase &database) const {
 	return !holder || static_cast<bool>(Check<AclMode::See>(context, role, *holder));
 }
 
-static string ObjectNounOf(CatalogType type) {
+static std::string ObjectNounOf(CatalogType type) {
 	const auto noun = ObjectKindOf(type).noun;
-	return noun.empty() ? absl::AsciiStrToLower(CatalogTypeToString(type)) : string(noun);
+	return noun.empty() ? absl::AsciiStrToLower(CatalogTypeToString(type)) : std::string(noun);
 }
 
 static bool Uses(AclMode use, AclMode modes) {
@@ -580,6 +580,9 @@ static constexpr StatementRequirement STATEMENT_RULES[] = {
     {.option = RoleOption::CreateRole,
      .message = "permission denied to drop role",
      .detail = "Only roles with the CREATEROLE attribute and the ADMIN option on the target roles may drop roles."},
+    {.capability = RoleCapability::Checkpoint,
+     .message = "permission denied to execute CHECKPOINT command",
+     .detail = "Only roles with privileges of the \"pg_checkpoint\" role may execute this command."},
     {.message = "permission denied to set session authorization \"$0\"", .named = true},
 };
 
@@ -601,7 +604,7 @@ void PrivilegeCheck::Throw(optional_ptr<const StatementNaming> naming) const {
 		auto &statement = STATEMENT_RULES[static_cast<idx_t>(rule)];
 		const auto message = statement.named
 		                         ? absl::Substitute(statement.message, naming->name.back().GetIdentifierName())
-		                         : string(statement.message);
+		                         : std::string(statement.message);
 		if (statement.detail) {
 			throw PermissionException::WithDetail(statement.detail, message);
 		}

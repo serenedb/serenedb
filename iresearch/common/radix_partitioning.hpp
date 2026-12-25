@@ -67,7 +67,7 @@ public:
 //! RadixPartitionedColumnData is a PartitionedColumnData that partitions input based on the radix of a hash
 class RadixPartitionedColumnData : public PartitionedColumnData {
 public:
-	RadixPartitionedColumnData(ClientContext &context, vector<LogicalType> types, idx_t radix_bits, idx_t hash_col_idx);
+	RadixPartitionedColumnData(ClientContext &context, std::vector<LogicalType> types, idx_t radix_bits, idx_t hash_col_idx);
 	RadixPartitionedColumnData(const RadixPartitionedColumnData &other);
 	~RadixPartitionedColumnData() override;
 

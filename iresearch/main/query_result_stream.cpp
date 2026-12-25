@@ -7,7 +7,7 @@
 
 namespace duckdb {
 
-ResultStreamBase::ResultStreamBase(unique_ptr<QueryResult> result, const char *expected_format)
+ResultStreamBase::ResultStreamBase(std::unique_ptr<QueryResult> result, const char *expected_format)
     : handle(std::move(result)) {
 	if (!handle) {
 		throw InvalidInputException("Attempting to open a stream on a query result that does not exist");
@@ -41,7 +41,7 @@ void ResultStreamBase::Close() {
 	handle->Close();
 }
 
-unique_ptr<ResultUnit> ResultStreamBase::FetchUnitInternal(ClientContextLock &lock) {
+std::unique_ptr<ResultUnit> ResultStreamBase::FetchUnitInternal(ClientContextLock &lock) {
 	auto &buffer = *handle->buffer;
 	try {
 		auto state = buffer.ReplenishBuffer(lock, *handle);
@@ -63,12 +63,12 @@ unique_ptr<ResultUnit> ResultStreamBase::FetchUnitInternal(ClientContextLock &lo
 	return nullptr;
 }
 
-unique_ptr<ResultUnit> ResultStreamBase::FetchUnit() {
+std::unique_ptr<ResultUnit> ResultStreamBase::FetchUnit() {
 	if (!handle->context && !handle->HasError()) {
 		// The stream ended cleanly. Keep reporting the end, the way TryFetch and Poll do
 		return nullptr;
 	}
-	unique_ptr<ResultUnit> unit;
+	std::unique_ptr<ResultUnit> unit;
 	{
 		auto lock = handle->LockContext();
 		handle->CheckExecutableInternal(*lock);
@@ -88,15 +88,15 @@ bool ResultStreamBase::HasError() const {
 	return handle->HasError();
 }
 
-const string &ResultStreamBase::GetError() const {
+const std::string &ResultStreamBase::GetError() const {
 	return handle->GetError();
 }
 
-const vector<LogicalType> &ResultStreamBase::GetTypes() const {
+const std::vector<LogicalType> &ResultStreamBase::GetTypes() const {
 	return handle->GetTypes();
 }
 
-const vector<Identifier> &ResultStreamBase::GetNames() const {
+const std::vector<Identifier> &ResultStreamBase::GetNames() const {
 	return handle->GetNames();
 }
 

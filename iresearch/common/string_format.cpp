@@ -3,7 +3,7 @@
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/limits.hpp"
 #include "fmt/format.h"
-#include "utf8proc_wrapper.hpp"
+#include "iresearch/utils/utf8_utils.hpp"
 
 #include <absl/base/attributes.h>
 #include <absl/container/inlined_vector.h>
@@ -186,7 +186,7 @@ std::string_view PrintfGroupedDecimal(char (&buffer ABSL_ATTRIBUTE_LIFETIME_BOUN
 }
 
 template <class WRITE>
-void AppendPadded(string &out, const PrintfSpecs &specs, idx_t used, WRITE &&write) {
+void AppendPadded(std::string &out, const PrintfSpecs &specs, idx_t used, WRITE &&write) {
 	auto width = static_cast<idx_t>(specs.width);
 	if (width <= used) {
 		write(out);
@@ -207,7 +207,7 @@ void AppendPadded(string &out, const PrintfSpecs &specs, idx_t used, WRITE &&wri
 	}
 }
 
-void AppendPrintfInteger(string &out, PrintfInteger value, const PrintfSpecs &specs) {
+void AppendPrintfInteger(std::string &out, PrintfInteger value, const PrintfSpecs &specs) {
 	auto negative = value.is_signed && static_cast<native_int128_t>(value.bits) < 0;
 	auto abs_value = negative ? ~value.bits + 1 : value.bits;
 	const std::string_view sign = negative                            ? "-"
@@ -258,22 +258,22 @@ void AppendPrintfInteger(string &out, PrintfInteger value, const PrintfSpecs &sp
 		padding = static_cast<idx_t>(specs.precision) - num_digits;
 		fill = '0';
 	}
-	AppendPadded(out, specs, size, [&](string &target) {
-		absl::StrAppend(&target, sign, base_prefix, string(padding, fill), digits);
+	AppendPadded(out, specs, size, [&](std::string &target) {
+		absl::StrAppend(&target, sign, base_prefix, std::string(padding, fill), digits);
 	});
 }
 
-void AppendPrintfString(string &out, std::string_view value, const PrintfSpecs &specs) {
+void AppendPrintfString(std::string &out, std::string_view value, const PrintfSpecs &specs) {
 	if (specs.precision >= 0 && static_cast<idx_t>(specs.precision) < value.size()) {
 		value = value.substr(0, static_cast<idx_t>(specs.precision));
 	}
 	idx_t code_points = 0;
 	for (auto c : value) {
-		if (!Utf8Proc::IsContinuation(c)) {
+		if (!irs::utf8_utils::IsContinuation(c)) {
 			code_points++;
 		}
 	}
-	AppendPadded(out, specs, code_points, [&](string &target) { target += value; });
+	AppendPadded(out, specs, code_points, [&](std::string &target) { target += value; });
 }
 
 class GroupingPunct : public std::numpunct<char> {
@@ -335,7 +335,7 @@ auto WithFmtErrors(FUNC &&func) -> decltype(func()) {
 	}
 }
 
-void AppendPrintfDouble(string &out, double value, const PrintfSpecs &specs) {
+void AppendPrintfDouble(std::string &out, double value, const PrintfSpecs &specs) {
 	auto type = specs.type;
 	auto localized = specs.thousands != '\0';
 	if (type == 'n') {
@@ -472,7 +472,7 @@ void ParsePrintfFlags(std::string_view format, idx_t &pos, PrintfSpecs &specs) {
 	}
 }
 
-int64_t ParsePrintfHeader(std::string_view format, idx_t &pos, PrintfSpecs &specs, const vector<FormatArgument> &args,
+int64_t ParsePrintfHeader(std::string_view format, idx_t &pos, PrintfSpecs &specs, const std::vector<FormatArgument> &args,
                           FormatArgumentIds &ids) {
 	int64_t arg_index = -1;
 	auto c = format[pos];
@@ -540,7 +540,7 @@ PrintfLength ParsePrintfLength(std::string_view format, idx_t &pos) {
 	}
 }
 
-void AppendPrintfArgument(string &out, const FormatArgument &arg, PrintfLength length, bool empty_precision,
+void AppendPrintfArgument(std::string &out, const FormatArgument &arg, PrintfLength length, bool empty_precision,
                           PrintfSpecs &specs) {
 	if (!IsIntegerArgument(arg)) {
 		if (arg.type == FormatArgumentType::DOUBLE) {
@@ -571,7 +571,7 @@ void AppendPrintfArgument(string &out, const FormatArgument &arg, PrintfLength l
 		char_specs.sign = FormatSign::NONE;
 		char_specs.alt = false;
 		char_specs.align = FormatAlign::RIGHT;
-		AppendPadded(out, char_specs, 1, [&](string &target) { target += c; });
+		AppendPadded(out, char_specs, 1, [&](std::string &target) { target += c; });
 		return;
 	}
 	default:
@@ -627,7 +627,7 @@ idx_t ParseFormatArgId(std::string_view format, idx_t &pos, FormatArgumentIds &i
 	                                         name, "})"));
 }
 
-void ParseFormatDynamicSpec(std::string_view format, idx_t &pos, FormatArgumentIds &ids, string &spec) {
+void ParseFormatDynamicSpec(std::string_view format, idx_t &pos, FormatArgumentIds &ids, std::string &spec) {
 	pos++;
 	if (pos == format.size()) {
 		throw InvalidInputException("invalid format string");
@@ -640,14 +640,14 @@ void ParseFormatDynamicSpec(std::string_view format, idx_t &pos, FormatArgumentI
 	absl::StrAppend(&spec, "{", id, "}");
 }
 
-void AppendFormatField(string &out, std::string_view format, idx_t &pos, const vector<FormatArgument> &args,
+void AppendFormatField(std::string &out, std::string_view format, idx_t &pos, const std::vector<FormatArgument> &args,
                        fmt::format_args fmt_args, FormatArgumentIds &ids) {
 	auto arg_index = ParseFormatArgId(format, pos, ids);
 	auto &arg = args[arg_index];
 	if (pos == format.size() || (format[pos] != '}' && format[pos] != ':')) {
 		throw InvalidInputException("missing '}' in format string");
 	}
-	string spec;
+	std::string spec;
 	char separator = '\0';
 	char type = '\0';
 	if (format[pos] == ':') {
@@ -781,19 +781,19 @@ void AppendFormatField(string &out, std::string_view format, idx_t &pos, const v
 
 } // namespace
 
-string StringFormat::Printf(std::string_view format, const vector<FormatArgument> &args) {
-	string result;
+std::string StringFormat::Printf(std::string_view format, const std::vector<FormatArgument> &args) {
+	std::string result;
 	Printf(result, format, args);
 	return result;
 }
 
-string StringFormat::Format(std::string_view format, const vector<FormatArgument> &args) {
-	string result;
+std::string StringFormat::Format(std::string_view format, const std::vector<FormatArgument> &args) {
+	std::string result;
 	Format(result, format, args);
 	return result;
 }
 
-void StringFormat::Printf(string &result, std::string_view format, const vector<FormatArgument> &args) {
+void StringFormat::Printf(std::string &result, std::string_view format, const std::vector<FormatArgument> &args) {
 	result.clear();
 	FormatArgumentIds ids(args.size());
 	idx_t start = 0;
@@ -851,7 +851,7 @@ void StringFormat::Printf(string &result, std::string_view format, const vector<
 	result.append(format.substr(start));
 }
 
-void StringFormat::Format(string &result, std::string_view format, const vector<FormatArgument> &args) {
+void StringFormat::Format(std::string &result, std::string_view format, const std::vector<FormatArgument> &args) {
 	absl::InlinedVector<fmt::basic_format_arg<fmt::format_context>, 8> fmt_arg_values;
 	fmt_arg_values.reserve(args.size());
 	for (auto &arg : args) {

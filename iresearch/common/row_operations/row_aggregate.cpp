@@ -78,8 +78,8 @@ void RowOperations::UpdateFilteredStates(RowOperationsState &state, AggregateFil
 	UpdateStates(state, aggr, filtered_addresses, filter_data.filtered_payload, arg_idx);
 }
 
-void RowOperations::UpdateStatesClustered(RowOperationsState &state, vector<AggregateObject> &aggregates,
-                                          AggregateFilterDataSet *filter_set, const unsafe_vector<idx_t> *filter,
+void RowOperations::UpdateStatesClustered(RowOperationsState &state, std::vector<AggregateObject> &aggregates,
+                                          AggregateFilterDataSet *filter_set, const std::vector<idx_t> *filter,
                                           Vector &addresses, DataChunk &payload, ClusteredAggr &clustered,
                                           bool skip_addresses) {
 	idx_t filter_idx = 0;
@@ -120,8 +120,8 @@ void RowOperations::UpdateStatesClustered(RowOperationsState &state, vector<Aggr
 	}
 }
 
-void RowOperations::CombineStates(RowOperationsState &state, TupleDataLayout &layout, Vector &sources,
-                                  Vector &targets) {
+void RowOperations::CombineStates(RowOperationsState &state, TupleDataLayout &layout, Vector &sources, Vector &targets,
+                                  AggregateCombineType combine_type) {
 	auto count = sources.size();
 	if (count == 0) {
 		return;
@@ -142,7 +142,7 @@ void RowOperations::CombineStates(RowOperationsState &state, TupleDataLayout &la
 
 	for (auto &aggr : layout.GetAggregates()) {
 		D_ASSERT(aggr.function.HasStateCombineCallback());
-		AggregateInputData aggr_input_data(aggr, state.allocator, AggregateCombineType::ALLOW_DESTRUCTIVE);
+		AggregateInputData aggr_input_data(aggr, state.allocator, combine_type);
 		aggr.function.GetStateCombineCallback()(sources, targets, aggr_input_data, count);
 
 		// Move to the next aggregate states
@@ -154,20 +154,7 @@ void RowOperations::CombineStates(RowOperationsState &state, TupleDataLayout &la
 	}
 }
 
-void RowOperations::FinalizeStates(RowOperationsState &state, TupleDataLayout &layout, Vector &addresses,
-                                   DataChunk &result, idx_t aggr_idx) {
-	// Copy the addresses
-	if (!state.addresses) {
-		state.addresses = make_uniq<Vector>(LogicalType::POINTER);
-	}
-	auto &addresses_copy = *state.addresses;
-	VectorOperations::Copy(addresses, addresses_copy, result.size(), 0, 0);
-	FlatVector::SetSize(addresses_copy, count_t(result.size()));
-
-	//	Move to the first aggregate state
-	VectorOperations::AddInPlace(addresses_copy, UnsafeNumericCast<int64_t>(layout.GetAggrOffset()));
-
-	auto &aggregates = layout.GetAggregates();
+static void InitializeFinalizeLocalStates(RowOperationsState &state, std::vector<AggregateObject> &aggregates) {
 	// initialize the finalize local states once - they are re-used across all finalize calls of this state
 	if (state.local_states.size() < aggregates.size()) {
 		state.local_states.resize(aggregates.size());
@@ -180,6 +167,23 @@ void RowOperations::FinalizeStates(RowOperationsState &state, TupleDataLayout &l
 			}
 		}
 	}
+}
+
+void RowOperations::FinalizeStates(RowOperationsState &state, TupleDataLayout &layout, Vector &addresses,
+                                   DataChunk &result, idx_t aggr_idx) {
+	// Copy the addresses
+	if (!state.addresses) {
+		state.addresses = std::make_unique<Vector>(LogicalType::POINTER);
+	}
+	auto &addresses_copy = *state.addresses;
+	VectorOperations::Copy(addresses, addresses_copy, result.size(), 0, 0);
+	FlatVector::SetSize(addresses_copy, count_t(result.size()));
+
+	//	Move to the first aggregate state
+	VectorOperations::AddInPlace(addresses_copy, UnsafeNumericCast<int64_t>(layout.GetAggrOffset()));
+
+	auto &aggregates = layout.GetAggregates();
+	InitializeFinalizeLocalStates(state, aggregates);
 	for (idx_t i = 0; i < aggregates.size(); i++) {
 		auto &target = result.data[aggr_idx + i];
 		auto &aggr = aggregates[i];
@@ -190,6 +194,26 @@ void RowOperations::FinalizeStates(RowOperationsState &state, TupleDataLayout &l
 		// Move to the next aggregate state
 		VectorOperations::AddInPlace(addresses_copy, UnsafeNumericCast<int64_t>(aggr.payload_size));
 	}
+}
+
+void RowOperations::FinalizeState(RowOperationsState &state, TupleDataLayout &layout, Vector &addresses, idx_t aggr_idx,
+                                  Vector &result) {
+	if (!state.addresses) {
+		state.addresses = std::make_unique<Vector>(LogicalType::POINTER);
+	}
+	const auto count = addresses.size();
+	auto &addresses_copy = *state.addresses;
+	VectorOperations::Copy(addresses, addresses_copy, count, 0, 0);
+	FlatVector::SetSize(addresses_copy, count_t(count));
+	VectorOperations::AddInPlace(addresses_copy,
+	                             UnsafeNumericCast<int64_t>(layout.GetOffsets()[layout.ColumnCount() + aggr_idx]));
+
+	auto &aggregates = layout.GetAggregates();
+	InitializeFinalizeLocalStates(state, aggregates);
+	auto &aggr = aggregates[aggr_idx];
+	AggregateFinalizeInputData finalize_input_data(aggr, state.allocator, state.local_states[aggr_idx].get());
+	aggr.function.GetStateFinalizeCallback()(addresses_copy, finalize_input_data, result, count, 0);
+	FlatVector::SetSize(result, count_t(count));
 }
 
 } // namespace duckdb

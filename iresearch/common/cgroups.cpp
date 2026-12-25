@@ -13,14 +13,14 @@
 
 namespace duckdb {
 
-#if defined(__linux__) && !defined(DUCKDB_WASM)
+#if defined(__linux__)
 
 namespace {
 
-static constexpr string CGROUP_PATH = "/proc/self/cgroup";
+static constexpr std::string CGROUP_PATH = "/proc/self/cgroup";
 static constexpr const int64_t DEFAULT_CGROUP_FILE_BUFFER_SIZE = 1024;
 
-static bool Readable(FileSystem &fs, const string &path) {
+static bool Readable(FileSystem &fs, const std::string &path) {
 	return fs.TryFileExists(path) == FileExistence::EXISTS;
 }
 
@@ -34,7 +34,7 @@ bool ParseInt64(std::string_view &text, int64_t &value) {
 
 struct CGroupEntry {
 public:
-	CGroupEntry(idx_t hierarchy_id, vector<string> &&controller_list, std::string_view cgroup_path)
+	CGroupEntry(idx_t hierarchy_id, std::vector<std::string> &&controller_list, std::string_view cgroup_path)
 	    : hierarchy_id(hierarchy_id), controller_list(std::move(controller_list)), cgroup_path(cgroup_path) {
 	}
 
@@ -51,12 +51,12 @@ public:
 
 public:
 	idx_t hierarchy_id;
-	vector<string> controller_list;
-	string cgroup_path;
+	std::vector<std::string> controller_list;
+	std::string cgroup_path;
 };
 
-static vector<CGroupEntry> ParseGroupEntries(FileSystem &fs) {
-	vector<CGroupEntry> result;
+static std::vector<CGroupEntry> ParseGroupEntries(FileSystem &fs) {
+	std::vector<CGroupEntry> result;
 	if (!Readable(fs, CGROUP_PATH)) {
 		return result;
 	}
@@ -65,7 +65,7 @@ static vector<CGroupEntry> ParseGroupEntries(FileSystem &fs) {
 
 	char buffer[DEFAULT_CGROUP_FILE_BUFFER_SIZE];
 	int64_t bytes_read;
-	string cgroup_file_content;
+	std::string cgroup_file_content;
 	do {
 		bytes_read = fs.Read(*handle, buffer, DEFAULT_CGROUP_FILE_BUFFER_SIZE - 1);
 		buffer[bytes_read] = '\0';
@@ -74,7 +74,7 @@ static vector<CGroupEntry> ParseGroupEntries(FileSystem &fs) {
 
 	for (std::string_view line : absl::StrSplit(cgroup_file_content, '\n', absl::SkipEmpty())) {
 		//! NOTE: this can not use StringUtil::Split, as it counts '::' as a single delimiter
-		vector<std::string_view> parts = absl::StrSplit(line, absl::MaxSplits(':', 2));
+		std::vector<std::string_view> parts = absl::StrSplit(line, absl::MaxSplits(':', 2));
 		if (parts.size() < 3 || parts[2].empty()) {
 			//! cgroup entries are in this format:
 			// hierarchy-ID:controller-list:cgroup-path
@@ -158,7 +158,7 @@ static optional_idx GetCPUCountV1(std::string_view cgroup_path, FileSystem &fs) 
 	return optional_idx();
 }
 
-static optional_idx ReadMemoryLimit(FileSystem &fs, const string &file_path) {
+static optional_idx ReadMemoryLimit(FileSystem &fs, const std::string &file_path) {
 	if (!Readable(fs, file_path)) {
 		return optional_idx();
 	}

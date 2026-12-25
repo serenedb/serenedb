@@ -26,7 +26,7 @@ class SchemaCatalogEntry;
 //! A Secret Entry in the secret manager
 struct SecretEntry {
 public:
-	explicit SecretEntry(unique_ptr<const BaseSecret> secret) : secret(secret != nullptr ? secret->Clone() : nullptr) {
+	explicit SecretEntry(std::unique_ptr<const BaseSecret> secret) : secret(secret != nullptr ? secret->Clone() : nullptr) {
 	}
 	SecretEntry(const SecretEntry &other)
 	    : persist_type(other.persist_type), storage_mode(other.storage_mode),
@@ -36,9 +36,9 @@ public:
 	//! Lifetime of the secret
 	SecretPersistType persist_type;
 	//! The storage backend of the secret
-	string storage_mode;
+	std::string storage_mode;
 	//! The secret pointer
-	unique_ptr<const BaseSecret> secret;
+	std::unique_ptr<const BaseSecret> secret;
 };
 
 //! Return value of a Secret Lookup
@@ -48,16 +48,16 @@ public:
 	}
 
 	SecretMatch(const SecretMatch &other)
-	    : secret_entry((other.secret_entry != nullptr) ? make_uniq<SecretEntry>(*other.secret_entry) : nullptr),
+	    : secret_entry((other.secret_entry != nullptr) ? std::make_unique<SecretEntry>(*other.secret_entry) : nullptr),
 	      score(other.score) {
 	}
 
 	SecretMatch(SecretEntry &secret_entry, int64_t score)
-	    : secret_entry(make_uniq<SecretEntry>(secret_entry)), score(score) {
+	    : secret_entry(std::make_unique<SecretEntry>(secret_entry)), score(score) {
 	}
 
 	SecretMatch &operator=(const SecretMatch &other) {
-		this->secret_entry = (other.secret_entry != nullptr) ? make_uniq<SecretEntry>(*other.secret_entry) : nullptr;
+		this->secret_entry = (other.secret_entry != nullptr) ? std::make_unique<SecretEntry>(*other.secret_entry) : nullptr;
 		this->score = other.score;
 		return *this;
 	};
@@ -69,7 +69,7 @@ public:
 		return secret_entry != nullptr;
 	}
 
-	unique_ptr<SecretEntry> secret_entry;
+	std::unique_ptr<SecretEntry> secret_entry;
 	int64_t score;
 };
 
@@ -78,11 +78,11 @@ struct SecretManagerConfig {
 	//! The default persistence type for secrets
 	SecretPersistType default_persist_type = SecretPersistType::TEMPORARY;
 	//! Secret Path can be changed by until the secret manager is initialized, after that it will be set automatically
-	string secret_path = "";
+	std::string secret_path = "";
 	//! The default secret path is determined on startup and can be used to reset the secret path
-	string default_secret_path = "";
+	std::string default_secret_path = "";
 	//! The storage type for persistent secrets when none is specified;
-	string default_persistent_storage = "";
+	std::string default_persistent_storage = "";
 	//! Persistent secrets are enabled by default
 	bool allow_persistent_secrets = DEFAULT_ALLOW_PERSISTENT_SECRETS;
 };
@@ -109,49 +109,49 @@ public:
 	// Initialize the secret manager with the DB instance
 	DUCKDB_API void Initialize(DatabaseInstance &db);
 	//! Load a secret storage
-	DUCKDB_API void LoadSecretStorage(unique_ptr<SecretStorage> storage);
+	DUCKDB_API void LoadSecretStorage(std::unique_ptr<SecretStorage> storage);
 
 	//! Deserialize a secret by automatically selecting the correct deserializer, secret_path can be set to improve
 	//! error hints
-	DUCKDB_API unique_ptr<BaseSecret> DeserializeSecret(Deserializer &deserializer, const string &secret_path = "");
+	DUCKDB_API std::unique_ptr<BaseSecret> DeserializeSecret(Deserializer &deserializer, const std::string &secret_path = "");
 	//! Register a new SecretType
 	DUCKDB_API void RegisterSecretType(SecretType &type);
 	//! Register a Secret Function i.e. a secret provider for a secret type
 	DUCKDB_API void RegisterSecretFunction(CreateSecretFunction function, OnCreateConflict on_conflict);
 	//! Create a secret from a CreateSecretInfo
-	DUCKDB_API unique_ptr<SecretEntry> CreateSecret(ClientContext &context, const CreateSecretInput &info);
+	DUCKDB_API std::unique_ptr<SecretEntry> CreateSecret(ClientContext &context, const CreateSecretInput &info);
 	//! The Bind for create secret is done by the secret manager
 	DUCKDB_API BoundStatement BindCreateSecret(CatalogTransaction transaction, CreateSecretInput &info);
 	//! Lookup the best matching secret by matching the secret scopes to the path
-	DUCKDB_API SecretMatch LookupSecret(CatalogTransaction transaction, const string &path, const string &type);
+	DUCKDB_API SecretMatch LookupSecret(CatalogTransaction transaction, const std::string &path, const std::string &type);
 	//! Get a secret by name, optionally from a specific storage
-	DUCKDB_API unique_ptr<SecretEntry> GetSecretByName(CatalogTransaction transaction, const string &name,
-	                                                   const string &storage = "");
+	DUCKDB_API std::unique_ptr<SecretEntry> GetSecretByName(CatalogTransaction transaction, const std::string &name,
+	                                                   const std::string &storage = "");
 	//! Delete a secret by name, optionally by providing the storage to drop from
 	DUCKDB_API void DropSecretByName(CatalogTransaction transaction, const Identifier &name,
 	                                 OnEntryNotFound on_entry_not_found,
 	                                 SecretPersistType persist_type = SecretPersistType::DEFAULT,
 	                                 const Identifier &storage = "");
 	//! List all secrets from all secret storages
-	DUCKDB_API vector<SecretEntry> AllSecrets(CatalogTransaction transaction);
+	DUCKDB_API std::vector<SecretEntry> AllSecrets(CatalogTransaction transaction);
 
 	//! List all secret types
-	DUCKDB_API vector<SecretType> AllSecretTypes();
+	DUCKDB_API std::vector<SecretType> AllSecretTypes();
 	//! List all secret functions
-	DUCKDB_API vector<CreateSecretFunction> AllSecretFunctions();
+	DUCKDB_API std::vector<CreateSecretFunction> AllSecretFunctions();
 
 	//! Secret Manager settings
-	DUCKDB_API virtual void SetEnablePersistentSecrets(bool enabled);
-	DUCKDB_API virtual void ResetEnablePersistentSecrets();
-	DUCKDB_API virtual bool PersistentSecretsEnabled();
+	DUCKDB_API void SetEnablePersistentSecrets(bool enabled);
+	DUCKDB_API void ResetEnablePersistentSecrets();
+	DUCKDB_API bool PersistentSecretsEnabled();
 
-	DUCKDB_API virtual void SetDefaultStorage(const string &storage);
-	DUCKDB_API virtual void ResetDefaultStorage();
-	DUCKDB_API virtual string DefaultStorage();
+	DUCKDB_API void SetDefaultStorage(const std::string &storage);
+	DUCKDB_API void ResetDefaultStorage();
+	DUCKDB_API std::string DefaultStorage();
 
-	DUCKDB_API virtual void SetPersistentSecretPath(const string &path);
-	DUCKDB_API virtual void ResetPersistentSecretPath();
-	DUCKDB_API virtual string PersistentSecretPath();
+	DUCKDB_API void SetPersistentSecretPath(const std::string &path);
+	DUCKDB_API void ResetPersistentSecretPath();
+	DUCKDB_API std::string PersistentSecretPath();
 
 	//! Utility functions
 	DUCKDB_API void DropSecretByName(ClientContext &context, const Identifier &name, OnEntryNotFound on_entry_not_found,
@@ -170,20 +170,20 @@ private:
 	//! Lookup a CreateSecretFunction
 	optional_ptr<CreateSecretFunction> LookupFunctionInternal(const Identifier &type, const Identifier &provider);
 	//! Register a new Secret
-	unique_ptr<SecretEntry> RegisterSecretInternal(CatalogTransaction transaction, unique_ptr<const BaseSecret> secret,
+	std::unique_ptr<SecretEntry> RegisterSecretInternal(CatalogTransaction transaction, std::unique_ptr<const BaseSecret> secret,
 	                                               OnCreateConflict on_conflict, SecretPersistType persist_type,
 	                                               const Identifier &storage = Identifier());
 	//! Initialize the secret catalog_set and persistent secrets (lazily)
 	void InitializeSecrets(CatalogTransaction transaction);
 	//! Load a secret storage
-	void LoadSecretStorageInternal(unique_ptr<SecretStorage> storage);
+	void LoadSecretStorageInternal(std::unique_ptr<SecretStorage> storage);
 
 	//! Will throw appropriate error message when type not found
-	[[noreturn]] void ThrowTypeNotFoundError(const Identifier &type, const string &secret_path = "");
+	[[noreturn]] void ThrowTypeNotFoundError(const Identifier &type, const std::string &secret_path = "");
 	[[noreturn]] void ThrowProviderNotFoundError(const Identifier &type, const Identifier &provider);
 
 	//! Thread-safe accessors for secret_storages
-	vector<reference<SecretStorage>> GetSecretStorages();
+	std::vector<std::reference_wrapper<SecretStorage>> GetSecretStorages();
 	optional_ptr<SecretStorage> GetSecretStorage(const Identifier &name);
 	optional_ptr<SecretStorage> GetTransactionSecretStorage(CatalogTransaction transaction);
 	SecretStorage &GetOrCreateTransactionSecretStorage(CatalogTransaction transaction);
@@ -192,19 +192,17 @@ private:
 	void ThrowOnSettingChangeIfInitialized();
 
 	//! Lock for types, functions, settings and storages
-	mutex manager_lock;
+	absl::Mutex manager_lock;
 	//! Secret functions;
 	identifier_map_t<CreateSecretFunctionSet> secret_functions;
 	//! Secret types;
 	identifier_map_t<SecretType> secret_types;
 	//! Map of all registered SecretStorages
-	identifier_map_t<unique_ptr<SecretStorage>> secret_storages;
+	identifier_map_t<std::unique_ptr<SecretStorage>> secret_storages;
 	//! While false, secret manager settings can still be changed
-	atomic<bool> initialized {false};
+	std::atomic<bool> initialized {false};
 	//! Configuration for secret manager
 	SecretManagerConfig config;
-	//! Pointer to current db instance
-	optional_ptr<DatabaseInstance> db;
 };
 
 } // namespace duckdb

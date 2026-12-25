@@ -34,10 +34,10 @@
 #include <iresearch/common/vector_operations/aggregate_executor.hpp>
 #include <iresearch/core_functions/aggregate/sum_helpers.hpp>
 #include <iresearch/function/aggregate_function.hpp>
+#include <iresearch/function/built_in_functions.hpp>
 #include <iresearch/function/function_set.hpp>
 #include <iresearch/function/scalar/nested_functions.hpp>
 #include <iresearch/function/scalar_function.hpp>
-#include <iresearch/main/extension/extension_loader.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <limits>
@@ -1532,9 +1532,9 @@ void ExponentialIncreaseUpdate(duckdb::Vector inputs[],
 
 // otel_exponential_histogram(...) is struct_pack with fixed field names, which
 // is what StructPackFunction expects to find in the bind data.
-duckdb::unique_ptr<duckdb::FunctionData> BindExponentialHistogram(
+std::unique_ptr<duckdb::FunctionData> BindExponentialHistogram(
   duckdb::BindScalarFunctionInput&) {
-  return duckdb::make_uniq<duckdb::VariableReturnBindData>(
+  return std::make_unique<duckdb::VariableReturnBindData>(
     ExponentialHistogramType());
 }
 
@@ -1552,7 +1552,7 @@ constexpr std::array<duckdb::LogicalTypeId, 3> kTimestamps{
 
 template<typename State, typename Op>
 duckdb::AggregateFunction MakeAggregate(
-  duckdb::vector<duckdb::LogicalType> arguments, duckdb::LogicalType result,
+  std::vector<duckdb::LogicalType> arguments, duckdb::LogicalType result,
   duckdb::aggregate_update_t update, duckdb::aggregate_finalize_t finalize) {
   duckdb::AggregateFunction function{
     std::move(arguments),
@@ -1619,8 +1619,8 @@ duckdb::AggregateFunctionSet PredictFunctions() {
 
 template<Shape Kind>
 duckdb::AggregateFunctionSet HistogramFunctions() {
-  duckdb::vector<duckdb::LogicalType> arguments(Arity(Kind),
-                                                duckdb::LogicalType::DOUBLE);
+  std::vector<duckdb::LogicalType> arguments(Arity(Kind),
+                                             duckdb::LogicalType::DOUBLE);
   auto explicit_arguments = arguments;
   explicit_arguments.push_back(Buckets());
   explicit_arguments.push_back(Buckets());
@@ -1641,7 +1641,7 @@ duckdb::AggregateFunctionSet HistogramFunctions() {
 }  // namespace
 
 void RegisterMetricsFunctions(duckdb::DatabaseInstance& db) {
-  duckdb::ExtensionLoader loader{db, "serenedb"};
+  duckdb::BuiltinFunctions loader{db};
 
   auto increase = CounterFunctions<Counter::Increase>("otel_increase");
   for (const auto id : kTimestamps) {
@@ -1657,22 +1657,21 @@ void RegisterMetricsFunctions(duckdb::DatabaseInstance& db) {
         duckdb::AggregateFunction::StateVoidFinalize<
           ExponentialSeriesState, ExponentialIncreaseOperation>));
   }
-  loader.RegisterFunction(increase);
-  loader.RegisterFunction(CounterFunctions<Counter::Rate>("otel_rate"));
-  loader.RegisterFunction(CounterFunctions<Counter::InstantRate>("otel_irate"));
-  loader.RegisterFunction(CounterFunctions<Counter::Delta>("otel_delta"));
-  loader.RegisterFunction(
-    CounterFunctions<Counter::InstantDelta>("otel_idelta"));
-  loader.RegisterFunction(CounterFunctions<Counter::Deriv>("otel_deriv"));
-  loader.RegisterFunction(CounterFunctions<Counter::Changes>("otel_changes"));
-  loader.RegisterFunction(CounterFunctions<Counter::Resets>("otel_resets"));
+  loader.AddFunction(increase);
+  loader.AddFunction(CounterFunctions<Counter::Rate>("otel_rate"));
+  loader.AddFunction(CounterFunctions<Counter::InstantRate>("otel_irate"));
+  loader.AddFunction(CounterFunctions<Counter::Delta>("otel_delta"));
+  loader.AddFunction(CounterFunctions<Counter::InstantDelta>("otel_idelta"));
+  loader.AddFunction(CounterFunctions<Counter::Deriv>("otel_deriv"));
+  loader.AddFunction(CounterFunctions<Counter::Changes>("otel_changes"));
+  loader.AddFunction(CounterFunctions<Counter::Resets>("otel_resets"));
 
-  loader.RegisterFunction(PredictFunctions());
+  loader.AddFunction(PredictFunctions());
 
-  loader.RegisterFunction(HistogramFunctions<Shape::Quantile>());
-  loader.RegisterFunction(HistogramFunctions<Shape::Fraction>());
-  loader.RegisterFunction(HistogramFunctions<Shape::StdDev>());
-  loader.RegisterFunction(HistogramFunctions<Shape::StdVar>());
+  loader.AddFunction(HistogramFunctions<Shape::Quantile>());
+  loader.AddFunction(HistogramFunctions<Shape::Fraction>());
+  loader.AddFunction(HistogramFunctions<Shape::StdDev>());
+  loader.AddFunction(HistogramFunctions<Shape::StdVar>());
 
   duckdb::ScalarFunction pack{
     "otel_exponential_histogram",
@@ -1689,7 +1688,7 @@ void RegisterMetricsFunctions(duckdb::DatabaseInstance& db) {
     BindExponentialHistogram,
   };
   pack.SetNullHandling(duckdb::FunctionNullHandling::SPECIAL_HANDLING);
-  loader.RegisterFunction(pack);
+  loader.AddFunction(pack);
 }
 
 }  // namespace sdb::connector

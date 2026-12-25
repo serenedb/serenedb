@@ -26,7 +26,6 @@
 #include <absl/algorithm/container.h>
 #include <absl/container/flat_hash_set.h>
 #include <absl/random/random.h>
-#include <faiss/utils/distances.h>
 
 #include <iresearch/analysis/typed_tokenizer_impl.hpp>
 #include <iresearch/common/serializer/binary_deserializer.hpp>
@@ -35,9 +34,9 @@
 #include <iresearch/index/field_meta.hpp>
 #include <iresearch/index/index_features.hpp>
 #include <iresearch/index/norm.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/search/filters/boolean_filter.hpp>
 #include <iresearch/search/filters/term_filter.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/index_utils.hpp>
 #include <iresearch/utils/regexp_acceptor.hpp>
 #include <iresearch/utils/type_limits.hpp>
@@ -149,8 +148,7 @@ std::string IndexTestBase::to_string(
 }
 
 duckdb::FileSystem& DatabaseFileSystem() {
-  return duckdb::FileSystem::GetFileSystem(
-    irs::DuckDBEngine::Instance().instance());
+  return duckdb::FileSystem::GetFileSystem(irs::Runtime::Get().Db());
 }
 
 std::shared_ptr<IndexDir> IndexTestBase::get_directory(
@@ -158,7 +156,7 @@ std::shared_ptr<IndexDir> IndexTestBase::get_directory(
   return std::get<0>(GetParam()).factory(&ctx);
 }
 
-irs::doc_id_t IndexTestBase::GetPostingsBlockSize() const {
+uint32_t IndexTestBase::GetPostingsBlockSize() const {
   return irs::doc_limits::kBlockSize;
 }
 
@@ -324,64 +322,68 @@ class IndexTestCase : public tests::IndexTestBase {
           std::lock_guard lock(mutex);
 
           for (size_t i = 0; i < thread_count; ++i) {
+            auto& act_terms = actual_terms;
+            auto& exp_terms = expected_terms[i];
             auto& act_term_itr = actual_term_itr;
             auto& exp_term_itr = expected_term_itrs[i];
 
-            threads.emplace_back(
-              [&mutex, &act_term_itr, &exp_term_itr]() -> void {
-                constexpr irs::IndexFeatures kFeatures =
-                  irs::IndexFeatures::Freq | irs::IndexFeatures::Pos |
-                  irs::IndexFeatures::Offs;
-                std::unique_ptr<tests::PostingsCursor> act_docs_itr;
-                std::unique_ptr<tests::PostingsCursor> exp_docs_itr;
+            threads.emplace_back([&mutex, &act_terms, &exp_terms, &act_term_itr,
+                                  &exp_term_itr]() -> void {
+              constexpr irs::IndexFeatures kFeatures =
+                irs::IndexFeatures::Freq | irs::IndexFeatures::Pos |
+                irs::IndexFeatures::Offs;
+              std::unique_ptr<tests::PostingsCursor> act_docs_itr;
+              std::unique_ptr<tests::PostingsCursor> exp_docs_itr;
 
-                {
-                  // wait for all threads to be registered
-                  std::lock_guard lock(mutex);
+              {
+                // wait for all threads to be registered
+                std::lock_guard lock(mutex);
 
-                  // iterators are not thread-safe
-                  act_docs_itr =
-                    tests::Docs(act_term_itr->postings(kFeatures), kFeatures);
-                  exp_docs_itr =
-                    tests::Docs(exp_term_itr->postings(kFeatures), kFeatures);
+                // iterators are not thread-safe
+                act_docs_itr =
+                  tests::Docs(*act_terms, act_term_itr->cookie(), kFeatures,
+                              act_term_itr->positions());
+                exp_docs_itr = tests::Docs(
+                  exp_terms->postings(exp_term_itr->value(), kFeatures),
+                  kFeatures);
+              }
+
+              auto* actual_pos = act_docs_itr->Positions();
+              auto* expected_pos = exp_docs_itr->Positions();
+              ASSERT_FALSE(!actual_pos);
+              ASSERT_FALSE(!expected_pos);
+
+              while (!irs::doc_limits::eof(act_docs_itr->Next())) {
+                ASSERT_TRUE(!irs::doc_limits::eof(exp_docs_itr->Next()));
+                ASSERT_EQ(exp_docs_itr->Value(), act_docs_itr->Value());
+                ASSERT_EQ(exp_docs_itr->GetFreq(), act_docs_itr->GetFreq());
+
+                auto* expected_offs = irs::get<irs::OffsAttr>(*expected_pos);
+                auto* actual_offs = irs::get<irs::OffsAttr>(*actual_pos);
+                ASSERT_FALSE(!expected_offs);
+                ASSERT_FALSE(!actual_offs);
+
+                auto* expected_pay = irs::get<irs::PayAttr>(*expected_pos);
+                auto* actual_pay = irs::get<irs::PayAttr>(*actual_pos);
+                if (expected_pay) {
+                  ASSERT_FALSE(!actual_pay);
                 }
 
-                auto* actual_pos = act_docs_itr->Positions();
-                auto* expected_pos = exp_docs_itr->Positions();
-                ASSERT_FALSE(!actual_pos);
-                ASSERT_FALSE(!expected_pos);
-
-                while (!irs::doc_limits::eof(act_docs_itr->Next())) {
-                  ASSERT_TRUE(!irs::doc_limits::eof(exp_docs_itr->Next()));
-                  ASSERT_EQ(exp_docs_itr->Value(), act_docs_itr->Value());
-                  ASSERT_EQ(exp_docs_itr->GetFreq(), act_docs_itr->GetFreq());
-
-                  auto* expected_offs = irs::get<irs::OffsAttr>(*expected_pos);
-                  auto* actual_offs = irs::get<irs::OffsAttr>(*actual_pos);
-                  ASSERT_FALSE(!expected_offs);
-                  ASSERT_FALSE(!actual_offs);
-
-                  auto* expected_pay = irs::get<irs::PayAttr>(*expected_pos);
-                  auto* actual_pay = irs::get<irs::PayAttr>(*actual_pos);
+                while (actual_pos->next()) {
+                  ASSERT_TRUE(expected_pos->next());
+                  ASSERT_EQ(expected_pos->value(), actual_pos->value());
+                  ASSERT_EQ(expected_offs->start, actual_offs->start);
+                  ASSERT_EQ(expected_offs->end, actual_offs->end);
                   if (expected_pay) {
-                    ASSERT_FALSE(!actual_pay);
+                    ASSERT_EQ(expected_pay->value, actual_pay->value);
                   }
-
-                  while (actual_pos->next()) {
-                    ASSERT_TRUE(expected_pos->next());
-                    ASSERT_EQ(expected_pos->value(), actual_pos->value());
-                    ASSERT_EQ(expected_offs->start, actual_offs->start);
-                    ASSERT_EQ(expected_offs->end, actual_offs->end);
-                    if (expected_pay) {
-                      ASSERT_EQ(expected_pay->value, actual_pay->value);
-                    }
-                  }
-
-                  ASSERT_FALSE(expected_pos->next());
                 }
 
-                ASSERT_FALSE(!irs::doc_limits::eof(exp_docs_itr->Next()));
-              });
+                ASSERT_FALSE(expected_pos->next());
+              }
+
+              ASSERT_FALSE(!irs::doc_limits::eof(exp_docs_itr->Next()));
+            });
           }
         }
 
@@ -448,8 +450,8 @@ class IndexTestCase : public tests::IndexTestBase {
     auto term_itr = terms->iterator();
     ASSERT_TRUE(term_itr->next());
     // skip docs deleted during batch rollback
-    auto docs_itr = tests::MaskPostings(
-      segment, term_itr->postings(irs::IndexFeatures::None));
+    auto docs_itr = tests::MaskPostings(segment, *terms, term_itr->cookie(),
+                                        irs::IndexFeatures::None);
     ASSERT_TRUE(!irs::doc_limits::eof(docs_itr->Next()));
     ASSERT_EQ("C", irs::tests::ReadStoredStr<std::string_view>(
                      values, docs_itr->Value()));  // 'name' value in doc3
@@ -482,9 +484,8 @@ class IndexTestCase : public tests::IndexTestBase {
             return false;
           }
           irs::tests::BlobPointReader values{segment, *column};
-          for (irs::doc_id_t doc = (irs::doc_limits::min)(),
-                             max = segment.Docs();
-               doc <= max; ++doc) {
+          for (irs::doc_id_t doc = irs::doc_limits::kMin, max = segment.Docs();
+               doc < max; ++doc) {
             auto* expected_doc = expected_docs[i];
             auto expected_name =
               expected_doc->stored.get<tests::StringField>("name")->value();
@@ -964,7 +965,7 @@ TEST_P(IndexTestCase, ReadDocs) {
     field->ReadDocs(term, acceptor);
     const auto size = std::distance(docs.begin(), begin);
     ASSERT_EQ(1, size);
-    ASSERT_EQ(1, docs.front());
+    ASSERT_EQ(0, docs.front());
     ASSERT_TRUE(std::all_of(std::next(docs.begin(), size), docs.end(),
                             [](auto v) { return v == 0; }));
   }
@@ -998,7 +999,7 @@ TEST_P(IndexTestCase, ReadDocs) {
     field->ReadDocs(term, acceptor);
     const auto size = std::distance(docs.begin(), begin);
     ASSERT_EQ(1, size);
-    ASSERT_EQ(3, docs.front());
+    ASSERT_EQ(2, docs.front());
     ASSERT_TRUE(std::all_of(std::next(docs.begin(), size), docs.end(),
                             [](auto v) { return v == 0; }));
   }
@@ -1018,12 +1019,12 @@ TEST_P(IndexTestCase, ReadDocs) {
     field->ReadDocs(term, acceptor);
     const auto size = std::distance(docs.begin(), begin);
     ASSERT_EQ(6, size);
-    ASSERT_EQ(1, docs[0]);
-    ASSERT_EQ(5, docs[1]);
-    ASSERT_EQ(11, docs[2]);
-    ASSERT_EQ(21, docs[3]);
-    ASSERT_EQ(27, docs[4]);
-    ASSERT_EQ(31, docs[5]);
+    ASSERT_EQ(0, docs[0]);
+    ASSERT_EQ(4, docs[1]);
+    ASSERT_EQ(10, docs[2]);
+    ASSERT_EQ(20, docs[3]);
+    ASSERT_EQ(26, docs[4]);
+    ASSERT_EQ(30, docs[5]);
     ASSERT_TRUE(std::all_of(std::next(docs.begin(), size), docs.end(),
                             [](auto v) { return v == 0; }));
   }
@@ -1043,9 +1044,9 @@ TEST_P(IndexTestCase, ReadDocs) {
     field->ReadDocs(term, acceptor);
     const auto size = std::distance(docs.begin(), begin);
     ASSERT_EQ(3, size);
-    ASSERT_EQ(1, docs[0]);
-    ASSERT_EQ(5, docs[1]);
-    ASSERT_EQ(11, docs[2]);
+    ASSERT_EQ(0, docs[0]);
+    ASSERT_EQ(4, docs[1]);
+    ASSERT_EQ(10, docs[2]);
   }
 
   // regular term, nothing requested
@@ -1072,7 +1073,7 @@ TEST_P(IndexTestCase, ReadDocs) {
     ASSERT_NE(nullptr, field);
     const auto term = irs::ViewCast<irs::byte_type>("abcd"sv);
     auto acceptor = [&](irs::doc_id_t doc) {
-      if (doc != 1) {
+      if (doc != 0) {
         *begin++ = doc;
       }
       return begin != end;
@@ -1080,11 +1081,11 @@ TEST_P(IndexTestCase, ReadDocs) {
     field->ReadDocs(term, acceptor);
     const auto size = std::distance(docs.begin(), begin);
     ASSERT_EQ(5, size);
-    ASSERT_EQ(5, docs[0]);
-    ASSERT_EQ(11, docs[1]);
-    ASSERT_EQ(21, docs[2]);
-    ASSERT_EQ(27, docs[3]);
-    ASSERT_EQ(31, docs[4]);
+    ASSERT_EQ(4, docs[0]);
+    ASSERT_EQ(10, docs[1]);
+    ASSERT_EQ(20, docs[2]);
+    ASSERT_EQ(26, docs[3]);
+    ASSERT_EQ(30, docs[4]);
     ASSERT_TRUE(std::all_of(std::next(docs.begin(), size), docs.end(),
                             [](auto v) { return v == 0; }));
   }
@@ -1248,7 +1249,7 @@ TEST_P(IndexTestCase, segment_column_user_system) {
   ASSERT_TRUE(term_itr->next());
 
   for (auto docs_itr =
-         tests::Docs(term_itr->postings(irs::IndexFeatures::None));
+         tests::Docs(*terms, term_itr->cookie(), irs::IndexFeatures::None);
        !irs::doc_limits::eof(docs_itr->Next());) {
     ASSERT_EQ(1,
               expected_name.erase(irs::tests::ReadStoredStr<std::string_view>(
@@ -1316,7 +1317,7 @@ TEST_P(IndexTestCase, segment_compact_policy) {
       ASSERT_TRUE(term_itr->next());
 
       for (auto docs_itr =
-             tests::Docs(term_itr->postings(irs::IndexFeatures::None));
+             tests::Docs(*terms, term_itr->cookie(), irs::IndexFeatures::None);
            !irs::doc_limits::eof(docs_itr->Next());) {
         ASSERT_EQ(
           1, expected_name.erase(irs::tests::ReadStoredStr<std::string_view>(
@@ -1341,7 +1342,7 @@ TEST_P(IndexTestCase, segment_compact_policy) {
       ASSERT_TRUE(term_itr->next());
 
       for (auto docs_itr =
-             tests::Docs(term_itr->postings(irs::IndexFeatures::None));
+             tests::Docs(*terms, term_itr->cookie(), irs::IndexFeatures::None);
            !irs::doc_limits::eof(docs_itr->Next());) {
         ASSERT_EQ(
           1, expected_name.erase(irs::tests::ReadStoredStr<std::string_view>(
@@ -1387,7 +1388,7 @@ TEST_P(IndexTestCase, segment_compact_policy) {
       ASSERT_NE(nullptr, column);
       irs::tests::BlobPointReader values{segment, *column};
       for (auto docs_itr =
-             tests::Docs(term_itr->postings(irs::IndexFeatures::None));
+             tests::Docs(*terms, term_itr->cookie(), irs::IndexFeatures::None);
            !irs::doc_limits::eof(docs_itr->Next());) {
         ASSERT_EQ(
           1, expected_name.erase(irs::tests::ReadStoredStr<std::string_view>(
@@ -1412,7 +1413,7 @@ TEST_P(IndexTestCase, segment_compact_policy) {
       ASSERT_NE(nullptr, column);
       irs::tests::BlobPointReader values{segment, *column};
       for (auto docs_itr =
-             tests::Docs(term_itr->postings(irs::IndexFeatures::None));
+             tests::Docs(*terms, term_itr->cookie(), irs::IndexFeatures::None);
            !irs::doc_limits::eof(docs_itr->Next());) {
         ASSERT_EQ(
           1, expected_name.erase(irs::tests::ReadStoredStr<std::string_view>(
@@ -1455,7 +1456,7 @@ TEST_P(IndexTestCase, segment_compact_policy) {
     ASSERT_NE(nullptr, column);
     irs::tests::BlobPointReader values{segment, *column};
     for (auto docs_itr =
-           tests::Docs(term_itr->postings(irs::IndexFeatures::None));
+           tests::Docs(*terms, term_itr->cookie(), irs::IndexFeatures::None);
          !irs::doc_limits::eof(docs_itr->Next());) {
       ASSERT_EQ(1,
                 expected_name.erase(irs::tests::ReadStoredStr<std::string_view>(
@@ -1497,7 +1498,7 @@ TEST_P(IndexTestCase, segment_compact_policy) {
       ASSERT_NE(nullptr, column);
       irs::tests::BlobPointReader values{segment, *column};
       for (auto docs_itr =
-             tests::Docs(term_itr->postings(irs::IndexFeatures::None));
+             tests::Docs(*terms, term_itr->cookie(), irs::IndexFeatures::None);
            !irs::doc_limits::eof(docs_itr->Next());) {
         ASSERT_EQ(
           1, expected_name.erase(irs::tests::ReadStoredStr<std::string_view>(
@@ -1521,7 +1522,7 @@ TEST_P(IndexTestCase, segment_compact_policy) {
       ASSERT_NE(nullptr, column);
       irs::tests::BlobPointReader values{segment, *column};
       for (auto docs_itr =
-             tests::Docs(term_itr->postings(irs::IndexFeatures::None));
+             tests::Docs(*terms, term_itr->cookie(), irs::IndexFeatures::None);
            !irs::doc_limits::eof(docs_itr->Next());) {
         ASSERT_EQ(
           1, expected_name.erase(irs::tests::ReadStoredStr<std::string_view>(
@@ -1567,7 +1568,7 @@ TEST_P(IndexTestCase, segment_compact_policy) {
     ASSERT_NE(nullptr, column);
     irs::tests::BlobPointReader values{segment, *column};
     for (auto docs_itr =
-           tests::Docs(term_itr->postings(irs::IndexFeatures::None));
+           tests::Docs(*terms, term_itr->cookie(), irs::IndexFeatures::None);
          !irs::doc_limits::eof(docs_itr->Next());) {
       ASSERT_EQ(1,
                 expected_name.erase(irs::tests::ReadStoredStr<std::string_view>(
@@ -1615,7 +1616,7 @@ TEST_P(IndexTestCase, segment_compact_policy) {
       ASSERT_NE(nullptr, column);
       irs::tests::BlobPointReader values{segment, *column};
       for (auto docs_itr = tests::MaskPostings(
-             segment, term_itr->postings(irs::IndexFeatures::None));
+             segment, *terms, term_itr->cookie(), irs::IndexFeatures::None);
            !irs::doc_limits::eof(docs_itr->Next());) {
         ASSERT_EQ(
           1, expected_name.erase(irs::tests::ReadStoredStr<std::string_view>(
@@ -1640,7 +1641,7 @@ TEST_P(IndexTestCase, segment_compact_policy) {
       ASSERT_NE(nullptr, column);
       irs::tests::BlobPointReader values{segment, *column};
       for (auto docs_itr =
-             tests::Docs(term_itr->postings(irs::IndexFeatures::None));
+             tests::Docs(*terms, term_itr->cookie(), irs::IndexFeatures::None);
            !irs::doc_limits::eof(docs_itr->Next());) {
         ASSERT_EQ(
           1, expected_name.erase(irs::tests::ReadStoredStr<std::string_view>(
@@ -1686,7 +1687,7 @@ TEST_P(IndexTestCase, segment_compact_policy) {
     ASSERT_NE(nullptr, column);
     irs::tests::BlobPointReader values{segment, *column};
     for (auto docs_itr =
-           tests::Docs(term_itr->postings(irs::IndexFeatures::None));
+           tests::Docs(*terms, term_itr->cookie(), irs::IndexFeatures::None);
          !irs::doc_limits::eof(docs_itr->Next());) {
       ASSERT_EQ(1,
                 expected_name.erase(irs::tests::ReadStoredStr<std::string_view>(
@@ -1733,7 +1734,7 @@ TEST_P(IndexTestCase, segment_compact_policy) {
       ASSERT_NE(nullptr, column);
       irs::tests::BlobPointReader values{segment, *column};
       for (auto docs_itr = tests::MaskPostings(
-             segment, term_itr->postings(irs::IndexFeatures::None));
+             segment, *terms, term_itr->cookie(), irs::IndexFeatures::None);
            !irs::doc_limits::eof(docs_itr->Next());) {
         ASSERT_EQ(
           1, expected_name.erase(irs::tests::ReadStoredStr<std::string_view>(
@@ -1758,7 +1759,7 @@ TEST_P(IndexTestCase, segment_compact_policy) {
       ASSERT_NE(nullptr, column);
       irs::tests::BlobPointReader values{segment, *column};
       for (auto docs_itr = tests::MaskPostings(
-             segment, term_itr->postings(irs::IndexFeatures::None));
+             segment, *terms, term_itr->cookie(), irs::IndexFeatures::None);
            !irs::doc_limits::eof(docs_itr->Next());) {
         ASSERT_EQ(
           1, expected_name.erase(irs::tests::ReadStoredStr<std::string_view>(
@@ -1780,8 +1781,7 @@ TEST_P(IndexTestCase, compact_progress) {
 
   // test default progress (false)
   {
-    tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
-                        TestEnv::MemoryRoot()};
+    tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
     auto writer = dir.Session();
     ASSERT_TRUE(InsertWithName(writer, *doc1));
     dir.Commit(writer);  // create segment0
@@ -1806,8 +1806,7 @@ TEST_P(IndexTestCase, compact_progress) {
 
   // test always-false progress
   {
-    tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
-                        TestEnv::MemoryRoot()};
+    tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
     auto writer = dir.Session();
     ASSERT_TRUE(InsertWithName(writer, *doc1));
     dir.Commit(writer);  // create segment0
@@ -1837,8 +1836,7 @@ TEST_P(IndexTestCase, compact_progress) {
 
   // test always-true progress
   {
-    tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
-                        TestEnv::MemoryRoot()};
+    tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
     auto writer = dir.Session();
 
     for (size_t size = 0; size < max_docs; ++size) {
@@ -1877,8 +1875,7 @@ TEST_P(IndexTestCase, compact_progress) {
   // +1 for pre-decrement in 'progress'
   for (size_t i = 1; i < progress_call_count; ++i) {
     size_t call_count = i;
-    tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
-                        TestEnv::MemoryRoot()};
+    tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
     auto writer = dir.Session();
     for (size_t size = 0; size < max_docs; ++size) {
       ASSERT_TRUE(InsertWithName(writer, *doc1));
@@ -1955,7 +1952,7 @@ TEST_P(IndexTestCase, segment_options) {
       ASSERT_TRUE(term_itr->next());
 
       for (auto docs_itr =
-             tests::Docs(term_itr->postings(irs::IndexFeatures::None));
+             tests::Docs(*terms, term_itr->cookie(), irs::IndexFeatures::None);
            !irs::doc_limits::eof(docs_itr->Next());) {
         ASSERT_EQ(
           1, expected_name.erase(irs::tests::ReadStoredStr<std::string_view>(
@@ -1980,7 +1977,7 @@ TEST_P(IndexTestCase, segment_options) {
       ASSERT_TRUE(term_itr->next());
 
       for (auto docs_itr =
-             tests::Docs(term_itr->postings(irs::IndexFeatures::None));
+             tests::Docs(*terms, term_itr->cookie(), irs::IndexFeatures::None);
            !irs::doc_limits::eof(docs_itr->Next());) {
         ASSERT_EQ(
           1, expected_name.erase(irs::tests::ReadStoredStr<std::string_view>(
@@ -2019,7 +2016,7 @@ TEST_P(IndexTestCase, segment_options) {
       ASSERT_TRUE(term_itr->next());
 
       for (auto docs_itr =
-             tests::Docs(term_itr->postings(irs::IndexFeatures::None));
+             tests::Docs(*terms, term_itr->cookie(), irs::IndexFeatures::None);
            !irs::doc_limits::eof(docs_itr->Next());) {
         ASSERT_EQ(
           1, expected_name.erase(irs::tests::ReadStoredStr<std::string_view>(
@@ -2044,7 +2041,7 @@ TEST_P(IndexTestCase, segment_options) {
       ASSERT_TRUE(term_itr->next());
 
       for (auto docs_itr =
-             tests::Docs(term_itr->postings(irs::IndexFeatures::None));
+             tests::Docs(*terms, term_itr->cookie(), irs::IndexFeatures::None);
            !irs::doc_limits::eof(docs_itr->Next());) {
         ASSERT_EQ(
           1, expected_name.erase(irs::tests::ReadStoredStr<std::string_view>(
@@ -2143,9 +2140,9 @@ TEST_P(IndexTestCase, ensure_no_empty_norms_written) {
 
     auto norm_reader = segment.Norms(norm);
     ASSERT_NE(nullptr, norm_reader);
-    EXPECT_EQ(norm_reader->Get(1), 0);
-    EXPECT_EQ(norm_reader->Get(2), 1);
-    EXPECT_EQ(norm_reader->Get(3), 2);
+    EXPECT_EQ(norm_reader->Get(0), 0);
+    EXPECT_EQ(norm_reader->Get(1), 1);
+    EXPECT_EQ(norm_reader->Get(2), 2);
   }
 }
 

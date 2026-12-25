@@ -25,9 +25,9 @@ public:
 
 public:
 	CatalogType GetCatalogType() const override;
-	string ToString() const override = 0;
+	std::string ToString() const override = 0;
 
-	static unique_ptr<AlterInfo> Deserialize(Deserializer &deserializer);
+	static std::unique_ptr<AlterInfo> Deserialize(Deserializer &deserializer);
 
 protected:
 	void Serialize(Serializer &serializer) const override;
@@ -41,10 +41,10 @@ public:
 	Identifier new_name;
 
 public:
-	unique_ptr<AlterInfo> Copy() const override;
-	string ToString() const override;
+	std::unique_ptr<AlterInfo> Copy() const override;
+	std::string ToString() const override;
 
-	static unique_ptr<AlterDatabaseInfo> Deserialize(Deserializer &deserializer);
+	static std::unique_ptr<AlterDatabaseInfo> Deserialize(Deserializer &deserializer);
 
 protected:
 	void Serialize(Serializer &serializer) const override;

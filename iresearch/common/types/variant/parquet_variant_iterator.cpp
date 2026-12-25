@@ -12,7 +12,7 @@
 #include "iresearch/common/types/uuid.hpp"
 #include "iresearch/common/types/interval.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
-#include "utf8proc_wrapper.hpp"
+#include "iresearch/utils/utf8_utils.hpp"
 
 #include <absl/algorithm/container.h>
 
@@ -334,7 +334,7 @@ void ShreddedGroupView::Build(Vector &group) {
 		throw InvalidInputException("Required column 'value' not found in Variant group");
 	}
 
-	value = make_uniq<VectorIterator<string_t>>(*value_vec);
+	value = std::make_unique<VectorIterator<string_t>>(*value_vec);
 
 	if (!typed_vec) {
 		has_typed_value = false;
@@ -347,12 +347,12 @@ void ShreddedGroupView::Build(Vector &group) {
 	switch (typed_type.id()) {
 	case LogicalTypeId::STRUCT: {
 		kind = ParquetGroupKind::OBJECT;
-		typed_validity = make_uniq<VectorValidityIterator>(*typed_vec);
+		typed_validity = std::make_unique<VectorValidityIterator>(*typed_vec);
 		auto &fields_meta = StructType::GetChildTypes(typed_type);
 		auto &field_entries = StructVector::GetEntries(*typed_vec);
 		for (idx_t i = 0; i < field_entries.size(); i++) {
 			field_names.push_back(fields_meta[i].first.GetIdentifierName());
-			auto field_view = make_uniq<ShreddedGroupView>();
+			auto field_view = std::make_unique<ShreddedGroupView>();
 			field_view->Build(field_entries[i]);
 			fields.push_back(std::move(field_view));
 		}
@@ -360,8 +360,8 @@ void ShreddedGroupView::Build(Vector &group) {
 	}
 	case LogicalTypeId::LIST: {
 		kind = ParquetGroupKind::ARRAY;
-		list = make_uniq<VectorIterator<list_entry_t>>(*typed_vec);
-		element = make_uniq<ShreddedGroupView>();
+		list = std::make_unique<VectorIterator<list_entry_t>>(*typed_vec);
+		element = std::make_unique<ShreddedGroupView>();
 		element->Build(ListVector::GetChildMutable(*typed_vec));
 		break;
 	}
@@ -389,7 +389,7 @@ void ParquetVariantIterator::BeginRow(idx_t row) {
 
 const VariantMetadata &ParquetVariantIterator::GetMetadata() const {
 	if (!current_metadata) {
-		current_metadata = make_uniq<VariantMetadata>(metadata[current_row].GetValueUnsafe());
+		current_metadata = std::make_unique<VariantMetadata>(metadata[current_row].GetValueUnsafe());
 	}
 	return *current_metadata;
 }
@@ -530,7 +530,7 @@ string_t ParquetVariantNode::GetString() const {
 			//! Keep the raw bytes - the value is emitted as a BLOB (base64 conversion happens at JSON time)
 			return str;
 		}
-		if (!Utf8Proc::IsValid(str.GetData(), str.GetSize())) {
+		if (!irs::utf8_utils::IsValid(str.GetData(), str.GetSize())) {
 			throw IOException("Can't decode Variant string, it isn't valid UTF8");
 		}
 		return str;
@@ -541,7 +541,7 @@ string_t ParquetVariantNode::GetString() const {
 	if (value_metadata.basic_type == VariantBasicType::SHORT_STRING) {
 		auto string_data = const_char_ptr_cast(payload);
 		CheckBinaryRead(payload, value_metadata.string_size, binary_end);
-		if (!Utf8Proc::IsValid(string_data, value_metadata.string_size)) {
+		if (!irs::utf8_utils::IsValid(string_data, value_metadata.string_size)) {
 			throw IOException("Can't decode Variant short-string, string isn't valid UTF8");
 		}
 		return string_t(string_data, value_metadata.string_size);
@@ -553,7 +553,7 @@ string_t ParquetVariantNode::GetString() const {
 		//! Keep the raw bytes - the value is emitted as a BLOB (base64 conversion happens at JSON time)
 		return string_t(string_data, size);
 	}
-	if (!Utf8Proc::IsValid(string_data, size)) {
+	if (!irs::utf8_utils::IsValid(string_data, size)) {
 		throw IOException("Can't decode Variant string, it isn't valid UTF8");
 	}
 	return string_t(string_data, size);
@@ -599,7 +599,7 @@ VariantDecimalProperties ParquetVariantNode::GetDecimalProperties() const {
 	}
 	}
 	//! The scale can exceed the digits of the unscaled value (e.g. 0.005), the width must cover it
-	return VariantDecimalProperties(MaxValue<uint32_t>(width, scale), scale);
+	return VariantDecimalProperties(std::max<uint32_t>(width, scale), scale);
 }
 
 ParquetObjectIterator ParquetVariantNode::GetObjectChildren(VariantIterationOrder order) const {

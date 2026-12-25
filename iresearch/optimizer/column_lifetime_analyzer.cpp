@@ -13,12 +13,13 @@
 #include "iresearch/planner/operator/logical_order.hpp"
 #include "iresearch/planner/operator/logical_projection.hpp"
 #include "iresearch/planner/operator/logical_top_n.hpp"
+#include "iresearch/common/fault_points.hpp"
 #include "iresearch/main/settings.hpp"
 #include "iresearch/planner/binder.hpp"
 
 namespace duckdb {
 
-void ColumnLifetimeAnalyzer::ExtractUnusedColumnBindings(const vector<ColumnBinding> &bindings,
+void ColumnLifetimeAnalyzer::ExtractUnusedColumnBindings(const std::vector<ColumnBinding> &bindings,
                                                          column_binding_set_t &unused_bindings) {
 	for (idx_t i = 0; i < bindings.size(); i++) {
 		if (column_references.find(bindings[i]) == column_references.end()) {
@@ -27,9 +28,9 @@ void ColumnLifetimeAnalyzer::ExtractUnusedColumnBindings(const vector<ColumnBind
 	}
 }
 
-void ColumnLifetimeAnalyzer::GenerateProjectionMap(vector<ColumnBinding> bindings,
+void ColumnLifetimeAnalyzer::GenerateProjectionMap(std::vector<ColumnBinding> bindings,
                                                    column_binding_set_t &unused_bindings,
-                                                   vector<ProjectionIndex> &projection_map) {
+                                                   std::vector<ProjectionIndex> &projection_map) {
 	projection_map.clear();
 	if (unused_bindings.empty()) {
 		return;
@@ -51,7 +52,7 @@ void ColumnLifetimeAnalyzer::StandardVisitOperator(LogicalOperator &op) {
 	VisitOperatorChildren(op);
 }
 
-void ColumnLifetimeAnalyzer::ExtractColumnBindings(const Expression &expr, vector<ColumnBinding> &bindings) {
+void ColumnLifetimeAnalyzer::ExtractColumnBindings(const Expression &expr, std::vector<ColumnBinding> &bindings) {
 	ExpressionIterator::VisitExpression<BoundColumnRefExpression>(
 	    expr, [&](const BoundColumnRefExpression &bound_ref) { bindings.push_back(bound_ref.Binding()); });
 }
@@ -165,7 +166,7 @@ void ColumnLifetimeAnalyzer::VisitOperator(LogicalOperator &op) {
 		auto &distinct = op.Cast<LogicalDistinct>();
 		if (distinct.distinct_type == DistinctType::DISTINCT_ON) {
 			auto add_bindings = [&](Expression &expr) {
-				vector<ColumnBinding> bindings;
+				std::vector<ColumnBinding> bindings;
 				ExtractColumnBindings(expr, bindings);
 				for (auto &binding : bindings) {
 					column_references.insert(binding);
@@ -215,7 +216,7 @@ void ColumnLifetimeAnalyzer::VisitOperator(LogicalOperator &op) {
 void ColumnLifetimeAnalyzer::Verify(LogicalOperator &op) {
 #ifdef D_ASSERT_IS_ENABLED
 	DUCKDB_DEBUG_VERIFY_GUARD();
-	if (!Settings::Get<DebugVerificationProjectionSetting>(optimizer.context)) {
+	if (!SDB_FAILURE_ARMED("verification_projection")) {
 		return;
 	}
 	if (everything_referenced) {
@@ -224,15 +225,19 @@ void ColumnLifetimeAnalyzer::Verify(LogicalOperator &op) {
 	switch (op.type) {
 	case LogicalOperatorType::LOGICAL_ASOF_JOIN:
 	case LogicalOperatorType::LOGICAL_DELIM_JOIN:
-	case LogicalOperatorType::LOGICAL_COMPARISON_JOIN:
-		AddVerificationProjection(op.children[0]);
-		if (op.Cast<LogicalComparisonJoin>().join_type != JoinType::MARK) { // Can't mess up the mark_index
-			AddVerificationProjection(op.children[1]);
+	case LogicalOperatorType::LOGICAL_COMPARISON_JOIN: {
+		auto &join = op.Cast<LogicalComparisonJoin>();
+		AddVerificationProjection(op.children[0], join.left_projection_map);
+		if (join.join_type != JoinType::MARK) { // Can't mess up the mark_index
+			AddVerificationProjection(op.children[1], join.right_projection_map);
 		}
 		break;
+	}
 	case LogicalOperatorType::LOGICAL_ORDER_BY:
+		AddVerificationProjection(op.children[0], op.Cast<LogicalOrder>().projection_map);
+		break;
 	case LogicalOperatorType::LOGICAL_FILTER:
-		AddVerificationProjection(op.children[0]);
+		AddVerificationProjection(op.children[0], op.Cast<LogicalFilter>().projection_map);
 		break;
 	default:
 		break;
@@ -240,7 +245,8 @@ void ColumnLifetimeAnalyzer::Verify(LogicalOperator &op) {
 #endif
 }
 
-void ColumnLifetimeAnalyzer::AddVerificationProjection(unique_ptr<LogicalOperator> &child) {
+void ColumnLifetimeAnalyzer::AddVerificationProjection(std::unique_ptr<LogicalOperator> &child,
+                                                       std::vector<ProjectionIndex> &projection_map) {
 	child->ResolveOperatorTypes();
 	const auto child_types = child->types;
 	const auto child_bindings = child->GetColumnBindings();
@@ -248,12 +254,17 @@ void ColumnLifetimeAnalyzer::AddVerificationProjection(unique_ptr<LogicalOperato
 
 	// If our child has columns [i, j], we will generate a projection like so [NULL, j, NULL, i, NULL]
 	const auto projection_column_count = column_count * 2 + 1;
-	vector<unique_ptr<Expression>> expressions;
+
+	// The parent's projection map indexes positions in the child, remap it to the shuffled layout
+	for (auto &entry : projection_map) {
+		entry = ProjectionIndex(projection_column_count - 2 - entry.GetIndex() * 2);
+	}
+	std::vector<std::unique_ptr<Expression>> expressions;
 	expressions.reserve(projection_column_count);
 
 	// First fill with all NULLs
 	for (idx_t col_idx = 0; col_idx < projection_column_count; col_idx++) {
-		expressions.emplace_back(make_uniq<BoundConstantExpression>(Value(LogicalType::UTINYINT)));
+		expressions.emplace_back(std::make_unique<BoundConstantExpression>(Value(LogicalType::UTINYINT)));
 	}
 
 	// Now place the "real" columns in their respective positions, while keeping track of which column becomes which
@@ -262,12 +273,12 @@ void ColumnLifetimeAnalyzer::AddVerificationProjection(unique_ptr<LogicalOperato
 	for (idx_t col_idx = 0; col_idx < column_count; col_idx++) {
 		const auto &old_binding = child_bindings[col_idx];
 		ProjectionIndex new_col_idx(projection_column_count - 2 - col_idx * 2);
-		expressions[new_col_idx] = make_uniq<BoundColumnRefExpression>(child_types[col_idx], old_binding);
+		expressions[new_col_idx] = std::make_unique<BoundColumnRefExpression>(child_types[col_idx], old_binding);
 		replacer.replacement_bindings.emplace_back(old_binding, ColumnBinding(table_index, new_col_idx));
 	}
 
 	// Create a projection and swap the operators accordingly
-	auto projection = make_uniq<LogicalProjection>(table_index, std::move(expressions));
+	auto projection = std::make_unique<LogicalProjection>(table_index, std::move(expressions));
 	if (child->has_estimated_cardinality) {
 		projection->SetEstimatedCardinality(child->estimated_cardinality);
 	}
@@ -286,14 +297,14 @@ void ColumnLifetimeAnalyzer::AddVerificationProjection(unique_ptr<LogicalOperato
 	}
 }
 
-unique_ptr<Expression> ColumnLifetimeAnalyzer::VisitReplace(BoundColumnRefExpression &expr,
-                                                            unique_ptr<Expression> *expr_ptr) {
+std::unique_ptr<Expression> ColumnLifetimeAnalyzer::VisitReplace(BoundColumnRefExpression &expr,
+                                                            std::unique_ptr<Expression> *expr_ptr) {
 	column_references.insert(expr.Binding());
 	return nullptr;
 }
 
-unique_ptr<Expression> ColumnLifetimeAnalyzer::VisitReplace(BoundReferenceExpression &expr,
-                                                            unique_ptr<Expression> *expr_ptr) {
+std::unique_ptr<Expression> ColumnLifetimeAnalyzer::VisitReplace(BoundReferenceExpression &expr,
+                                                            std::unique_ptr<Expression> *expr_ptr) {
 	// BoundReferenceExpression should not be used here yet, they only belong in the physical plan
 	throw InternalException("BoundReferenceExpression should not be used here yet!");
 }

@@ -8,63 +8,64 @@
 
 #pragma once
 
-#include "iresearch/common/string.hpp"
+#include <string>
 #include "iresearch/common/string_util.hpp"
-#include "iresearch/common/vector.hpp"
-#include "iresearch/common/unordered_map.hpp"
+#include <vector>
+#include "iresearch/utils/containers/node_hash_map.hpp"
 
 #include <absl/base/attributes.h>
 #include <absl/strings/str_join.h>
 
 namespace duckdb {
 
-string AddHttpHostIfMissing(string url);
+std::string AddHttpHostIfMissing(std::string url);
 
 //! Strip the scheme (http:// or https://) from a URL string, returning the bare host+path
 std::string_view StripScheme(std::string_view url ABSL_ATTRIBUTE_LIFETIME_BOUND);
 
 struct IRCPathComponent {
 private:
-	IRCPathComponent(string raw_p, string encoded_p) : raw(std::move(raw_p)), encoded(std::move(encoded_p)) {
+	IRCPathComponent(std::string raw_p, std::string encoded_p) : raw(std::move(raw_p)), encoded(std::move(encoded_p)) {
 	}
 
 public:
 	static IRCPathComponent RegularComponent(std::string_view raw) {
-		return IRCPathComponent(string(raw), StringUtil::URLEncode(raw));
+		return IRCPathComponent(std::string(raw), StringUtil::URLEncode(raw));
 	}
-	static IRCPathComponent NamespaceComponent(const vector<string> &items, std::string_view namespace_separator) {
+	static IRCPathComponent NamespaceComponent(const std::vector<std::string> &items, std::string_view namespace_separator) {
 		return IRCPathComponent(absl::StrJoin(items, namespace_separator),
-		                        absl::StrJoin(items, namespace_separator, [](string *out, const string &item) {
-			                        out->append(StringUtil::URLEncode(item));
-		                        }));
+		                        absl::StrJoin(items, StringUtil::URLEncode(namespace_separator),
+		                                      [](std::string *out, const std::string &item) {
+			                                      out->append(StringUtil::URLEncode(item));
+		                                      }));
 	}
 
 public:
-	const string raw;
-	const string encoded;
+	const std::string raw;
+	const std::string encoded;
 };
 
 class IRCEndpointBuilder {
 public:
 	IRCEndpointBuilder();
 	void AddPathComponent(IRCPathComponent &&component);
-	void AddPrefixComponents(const vector<string> &components);
+	void AddPrefixComponents(const std::vector<std::string> &components);
 
-	void SetHost(const string &host);
-	const string &GetHost() const;
+	void SetHost(const std::string &host);
+	const std::string &GetHost() const;
 
-	void SetParam(const string &key, IRCPathComponent &&param);
-	const unordered_map<string, IRCPathComponent> &GetParams() const;
+	void SetParam(const std::string &key, IRCPathComponent &&param);
+	const irs::containers::NodeHashMap<std::string, IRCPathComponent> &GetParams() const;
 
-	string GetURLEncoded() const;
-	static IRCEndpointBuilder FromURL(const string &url);
+	std::string GetURLEncoded() const;
+	static IRCEndpointBuilder FromURL(const std::string &url);
 
 	//! path components when querying. Like namespaces/tables etc.
-	vector<IRCPathComponent> path_components;
+	std::vector<IRCPathComponent> path_components;
 
 private:
-	string host;
-	unordered_map<string, IRCPathComponent> params;
+	std::string host;
+	irs::containers::NodeHashMap<std::string, IRCPathComponent> params;
 };
 
 } // namespace duckdb

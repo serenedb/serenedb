@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include "iresearch/common/string.hpp"
+#include <string>
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/enums/arrow_format_version.hpp"
 
@@ -16,7 +16,7 @@ namespace duckdb {
 
 //! A set of properties from the client context that can be used to interpret the query result
 struct ClientProperties {
-	ClientProperties(string time_zone_p, const ArrowOffsetSize arrow_offset_size_p, const bool arrow_use_list_view_p,
+	ClientProperties(std::string time_zone_p, const ArrowOffsetSize arrow_offset_size_p, const bool arrow_use_list_view_p,
 	                 const bool lossless_conversion, const ArrowFormatVersion arrow_output_version,
 	                 const optional_ptr<ClientContext> client_context)
 	    : time_zone(std::move(time_zone_p)), arrow_offset_size(arrow_offset_size_p),
@@ -25,7 +25,7 @@ struct ClientProperties {
 	}
 	ClientProperties() {};
 
-	string time_zone = "UTC";
+	std::string time_zone = "UTC";
 	ArrowOffsetSize arrow_offset_size = ArrowOffsetSize::REGULAR;
 	bool arrow_use_list_view = false;
 	bool arrow_lossless_conversion = false;

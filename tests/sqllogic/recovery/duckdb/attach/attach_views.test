@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3062
 show-column-names false
 control comparemode duckdb
 
@@ -18,8 +17,9 @@ CREATE SCHEMA new_database.s1;
 foreach prefix new_database.s1 new_database
 
 # reference table in other database in view
+# serened binds a view's names in the view's own database, so the table of the file's database takes the database's name
 statement ok
-CREATE VIEW ${prefix}.v1 AS SELECT * FROM t1
+CREATE VIEW ${prefix}.v1 AS SELECT * FROM ${__DATABASE__}.t1
 
 query
 SELECT * FROM ${prefix}.v1

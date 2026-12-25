@@ -15,7 +15,7 @@ StarExpression::StarExpression(Identifier relation_name_p)
     : ParsedExpression(ExpressionType::STAR, ExpressionClass::STAR), relation_name(std::move(relation_name_p)) {
 }
 
-string StarExpression::ToString() const {
+std::string StarExpression::ToString() const {
 	if (expr) {
 		return columns ? absl::StrCat("COLUMNS(", expr->ToString(), ")") : absl::StrCat("(", expr->ToString(), ").*");
 	}

@@ -16,16 +16,16 @@ namespace duckdb {
 struct CreateMacroInfo : public CreateFunctionInfo {
 	explicit CreateMacroInfo(CatalogType type);
 
-	vector<unique_ptr<MacroFunction>> macros;
 	bool is_procedure = false;
+	std::vector<std::unique_ptr<MacroFunction>> macros;
 
 public:
-	unique_ptr<CreateInfo> Copy() const override;
-	unique_ptr<AlterInfo> GetAlterInfo() const override;
+	std::unique_ptr<CreateInfo> Copy() const override;
+	std::unique_ptr<AlterInfo> GetAlterInfo() const override;
 
-	string ToString() const override;
+	std::string ToString() const override;
 	DUCKDB_API void Serialize(Serializer &serializer) const override;
-	DUCKDB_API static unique_ptr<CreateInfo> Deserialize(Deserializer &deserializer);
+	DUCKDB_API static std::unique_ptr<CreateInfo> Deserialize(Deserializer &deserializer);
 };
 
 } // namespace duckdb

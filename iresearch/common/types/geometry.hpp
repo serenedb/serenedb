@@ -12,7 +12,7 @@
 #include "iresearch/common/common.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/types.hpp"
-#include "iresearch/common/pair.hpp"
+#include <utility>
 #include "iresearch/common/query_location.hpp"
 #include <limits>
 #include <cmath>
@@ -155,51 +155,51 @@ public:
 	}
 
 	void Extend(const VertexXY &vertex) {
-		x_min = MinValue(x_min, vertex.x);
-		x_max = MaxValue(x_max, vertex.x);
-		y_min = MinValue(y_min, vertex.y);
-		y_max = MaxValue(y_max, vertex.y);
+		x_min = std::min(vertex.x, x_min);
+		x_max = std::max(vertex.x, x_max);
+		y_min = std::min(vertex.y, y_min);
+		y_max = std::max(vertex.y, y_max);
 	}
 
 	void Extend(const VertexXYZ &vertex) {
-		x_min = MinValue(x_min, vertex.x);
-		x_max = MaxValue(x_max, vertex.x);
-		y_min = MinValue(y_min, vertex.y);
-		y_max = MaxValue(y_max, vertex.y);
-		z_min = MinValue(z_min, vertex.z);
-		z_max = MaxValue(z_max, vertex.z);
+		x_min = std::min(vertex.x, x_min);
+		x_max = std::max(vertex.x, x_max);
+		y_min = std::min(vertex.y, y_min);
+		y_max = std::max(vertex.y, y_max);
+		z_min = std::min(vertex.z, z_min);
+		z_max = std::max(vertex.z, z_max);
 	}
 
 	void Extend(const VertexXYM &vertex) {
-		x_min = MinValue(x_min, vertex.x);
-		x_max = MaxValue(x_max, vertex.x);
-		y_min = MinValue(y_min, vertex.y);
-		y_max = MaxValue(y_max, vertex.y);
-		m_min = MinValue(m_min, vertex.m);
-		m_max = MaxValue(m_max, vertex.m);
+		x_min = std::min(vertex.x, x_min);
+		x_max = std::max(vertex.x, x_max);
+		y_min = std::min(vertex.y, y_min);
+		y_max = std::max(vertex.y, y_max);
+		m_min = std::min(vertex.m, m_min);
+		m_max = std::max(vertex.m, m_max);
 	}
 
 	void Extend(const VertexXYZM &vertex) {
-		x_min = MinValue(x_min, vertex.x);
-		x_max = MaxValue(x_max, vertex.x);
-		y_min = MinValue(y_min, vertex.y);
-		y_max = MaxValue(y_max, vertex.y);
-		z_min = MinValue(z_min, vertex.z);
-		z_max = MaxValue(z_max, vertex.z);
-		m_min = MinValue(m_min, vertex.m);
-		m_max = MaxValue(m_max, vertex.m);
+		x_min = std::min(vertex.x, x_min);
+		x_max = std::max(vertex.x, x_max);
+		y_min = std::min(vertex.y, y_min);
+		y_max = std::max(vertex.y, y_max);
+		z_min = std::min(vertex.z, z_min);
+		z_max = std::max(vertex.z, z_max);
+		m_min = std::min(vertex.m, m_min);
+		m_max = std::max(vertex.m, m_max);
 	}
 
 	void Merge(const GeometryExtent &other) {
-		x_min = MinValue(x_min, other.x_min);
-		y_min = MinValue(y_min, other.y_min);
-		z_min = MinValue(z_min, other.z_min);
-		m_min = MinValue(m_min, other.m_min);
+		x_min = std::min(other.x_min, x_min);
+		y_min = std::min(other.y_min, y_min);
+		z_min = std::min(other.z_min, z_min);
+		m_min = std::min(other.m_min, m_min);
 
-		x_max = MaxValue(x_max, other.x_max);
-		y_max = MaxValue(y_max, other.y_max);
-		z_max = MaxValue(z_max, other.z_max);
-		m_max = MaxValue(m_max, other.m_max);
+		x_max = std::max(other.x_max, x_max);
+		y_max = std::max(other.y_max, y_max);
+		z_max = std::max(other.z_max, z_max);
+		m_max = std::max(other.m_max, m_max);
 	}
 
 	bool IntersectsXY(const GeometryExtent &other) const {
@@ -294,7 +294,7 @@ public:
 		memcpy(buffer.data() + reserved.offset, ptr, sizeof(T));
 	}
 
-	const vector<char> &GetBuffer() const {
+	const std::vector<char> &GetBuffer() const {
 		return buffer;
 	}
 
@@ -303,7 +303,7 @@ public:
 	}
 
 private:
-	vector<char> buffer;
+	std::vector<char> buffer;
 };
 
 class WKBReader {
@@ -332,7 +332,7 @@ public:
 		return value;
 	}
 
-	pair<GeometryType, VertexType> ReadHeader() {
+	std::pair<GeometryType, VertexType> ReadHeader() {
 		const auto byte_order = Read<uint8_t>();
 		if (byte_order != 1) {
 			throw InvalidInputException("Unsupported byte order %d in WKB", byte_order);
@@ -391,7 +391,7 @@ class Geometry {
 public:
 	//! Convert from WKT or the hexadecimal form of WKB, returns false and sets error_message if the text is neither
 	DUCKDB_API static bool TryFromString(const string_t &wkt_text, string_t &result, StringHeap &heap,
-	                                     string &error_message);
+	                                     std::string &error_message);
 	//! Convert from WKT or the hexadecimal form of WKB
 	DUCKDB_API static bool FromString(const string_t &wkt_text, string_t &result, StringHeap &heap, bool strict,
 	                                  QueryLocation query_location);
@@ -410,7 +410,7 @@ public:
 	DUCKDB_API static void ToBinary(const Vector &source, Vector &result);
 
 	//! Get the geometry type and vertex type from the WKB
-	DUCKDB_API static pair<GeometryType, VertexType> GetType(const string_t &wkb);
+	DUCKDB_API static std::pair<GeometryType, VertexType> GetType(const string_t &wkb);
 
 	//! Update the bounding box, return number of vertices processed
 	DUCKDB_API static uint32_t GetExtent(const string_t &wkb, GeometryExtent &extent);

@@ -115,7 +115,8 @@ struct DictionaryFetch final : SegmentScanState {
   void Reset(const ColumnSegment& segment) {
     code_frames.reset();
     frames.decoded = CachedDictionary(segment.cache_slot);
-    room = HasRoom(segment.cache_slot, DictionaryBytes(frames.header));
+    room = duckdb::GlobalObjectCache::Get().CanAdmit(
+      segment.cache_slot.cache, DictionaryBytes(frames.header));
   }
 
   void Read(data_ptr_t base, const idx_t* rows, idx_t count,
@@ -433,11 +434,12 @@ struct DictionaryScan final : SegmentScanState {
                      CachedDictionary(segment.cache_slot)} {}
 
   DictionaryScan(const ColumnSegment& segment, duckdb::BufferHandle handle,
-                 const duckdb::shared_ptr<DecodedDictionary>& cached)
+                 const std::shared_ptr<DecodedDictionary>& cached)
     : entries{segment, std::move(handle), !cached},
       nullable{segment.stats.CanHaveNull()},
       cache_slot{segment.cache_slot},
-      room{HasRoom(segment.cache_slot, DictionaryBytes(entries.header))},
+      room{duckdb::GlobalObjectCache::Get().CanAdmit(
+        segment.cache_slot.cache, DictionaryBytes(entries.header))},
       code_frames{entries.base, entries.header} {
     if (cached) {
       AdoptDictionary(*cached);
@@ -462,10 +464,10 @@ struct DictionaryScan final : SegmentScanState {
       validity.SetInvalid(kNullEntry);
     }
     duckdb::StringVector::AddAuxiliaryData(
-      view, duckdb::make_uniq<duckdb::VectorBufferHolder>(
-              owner->data.GetBufferRef()));
+      view,
+      std::make_unique<duckdb::VectorBufferHolder>(owner->data.GetBufferRef()));
     duckdb::StringVector::AddAuxiliaryData(
-      view, duckdb::make_uniq<ImmutablePayloads>());
+      view, std::make_unique<ImmutablePayloads>());
     entries.dictionary =
       duckdb::make_buffer<duckdb::DictionaryEntry>(std::move(view));
     entries.dictionary->id = owner->id;
@@ -495,11 +497,11 @@ struct DictionaryScan final : SegmentScanState {
       return;
     }
     const auto bytes = entries.CacheBytes();
-    if (HasRoom(cache_slot, bytes)) {
-      cache_slot.cache->Put(
-        SegmentCacheKey<DecodedDictionary>(cache_slot.cache_id,
-                                           cache_slot.file_offset),
-        duckdb::make_shared_ptr<DecodedDictionary>(entries.dictionary, bytes));
+    auto& cache = duckdb::GlobalObjectCache::Get();
+    if (cache.CanAdmit(cache_slot.cache, bytes)) {
+      cache.Put(cache_slot.cache,
+                SegmentCacheKey(cache_slot.cache_id, cache_slot.file_offset),
+                std::make_shared<DecodedDictionary>(entries.dictionary, bytes));
     }
   }
 
@@ -620,9 +622,8 @@ struct DictionaryScan final : SegmentScanState {
     }
   }
 
-  bool ResolveIn(
-    std::span<const duckdb::unique_ptr<duckdb::Expression>> children,
-    EntryRanges& out) {
+  bool ResolveIn(std::span<const std::unique_ptr<duckdb::Expression>> children,
+                 EntryRanges& out) {
     const uint64_t n = entries.header.entry_count;
     if (!duckdb::ExpressionFilter::IsSimpleFilterColumnRef(*children[0]) ||
         (children.size() - 1) * kInListProbeCost * std::bit_width(n) > n) {
@@ -767,7 +768,13 @@ struct DictionaryScan final : SegmentScanState {
                 idx_t count) {
     const auto& codes = Codes(start, count);
     if (!full) {
-      if (count * 2 >= STANDARD_VECTOR_SIZE) {
+      if (entries.streams) {
+        if constexpr (Sorted(Leaf::kCodec)) {
+          EnsureDictionary();
+        } else {
+          EnsureThrough(batch_max);
+        }
+      } else if (count * 2 >= STANDARD_VECTOR_SIZE) {
         EnsureDictionary();
       } else {
         EnsureCodes(codes, count, count);
@@ -777,7 +784,7 @@ struct DictionaryScan final : SegmentScanState {
   }
 
   void ScanVector(duckdb::Vector& result, idx_t start, idx_t count) {
-    if (count != STANDARD_VECTOR_SIZE) {
+    if (count != STANDARD_VECTOR_SIZE || entries.streams) {
       ScanFlat(result, 0, start, count);
       return;
     }
@@ -785,9 +792,25 @@ struct DictionaryScan final : SegmentScanState {
     result.Dictionary(entries.dictionary, Codes(start, count), count);
   }
 
+  void EnsureThrough(uint32_t code) {
+    if (code < entries.kFirstEntry) {
+      return;
+    }
+    const auto last = entries.FrameOf(code);
+    for (; next_frame <= last; ++next_frame) {
+      if (!entries.decoded[next_frame]) {
+        entries.DecodeFrame(next_frame);
+      }
+    }
+    if (entries.Complete()) {
+      Admit();
+    }
+  }
+
   void Select(duckdb::Vector& result, idx_t result_offset, idx_t start,
               idx_t vector_count, const duckdb::SelectionVector& sel,
               idx_t sel_count, duckdb::ScanVectorType scan_type) {
+    SDB_ASSERT(!entries.streams);
     if (scan_type == duckdb::ScanVectorType::SCAN_FLAT_VECTOR ||
         (!full && sel_count * 4 < vector_count)) {
       const auto& codes = Codes(start, vector_count, sel, sel_count);
@@ -804,6 +827,7 @@ struct DictionaryScan final : SegmentScanState {
               duckdb::SelectionVector& sel, idx_t& sel_count,
               const duckdb::TableFilter& filter,
               duckdb::TableFilterState& filter_state) {
+    SDB_ASSERT(!entries.streams);
     const auto dict_count = entries.header.entry_count;
     const bool dense = sel_count * 4 >= vector_count;
     if (verdicts.Empty() || BoundMoved()) {
@@ -915,11 +939,14 @@ struct DictionaryScan final : SegmentScanState {
     if (max_code >= entries.header.entry_count) [[unlikely]] {
       ThrowCorrupted("text", "dictionary code is out of range");
     }
+    batch_max = max_code;
   }
 
   EntryFrames<Shape::Dictionary, Leaf> entries;
   bool nullable;
   ReadContext::CacheSlot cache_slot;
+  duckdb::sel_t batch_max = 0;
+  uint32_t next_frame = 0;
   bool room;
   bool full = false;
   duckdb::buffer_ptr<duckdb::SelectionVector> code_sel;

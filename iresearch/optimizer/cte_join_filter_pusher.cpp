@@ -24,7 +24,7 @@ bool CTEJoinFilterPusher::HasValidDependency(const MaterializedCTEInfo &info) {
 void CTEJoinFilterPusher::FindCandidates(LogicalOperator &op) {
 	if (op.type == LogicalOperatorType::LOGICAL_MATERIALIZED_CTE) {
 		auto &cte = op.Cast<LogicalMaterializedCTE>();
-		auto info = make_uniq<MaterializedCTEInfo>(op);
+		auto info = std::make_unique<MaterializedCTEInfo>(op);
 		auto &cte_info = *info;
 		cte_info.position = cte_count++;
 		if (cte_info_map.try_emplace(cte.table_index, &cte_info).second) {
@@ -53,7 +53,7 @@ void CTEJoinFilterPusher::Optimize(LogicalOperator &op) {
 	// Bound the extra scan/hash-build cost and require a substantial reduction in retained keys.
 	static constexpr double MAX_SOURCE_RATIO = 0.25;
 	static constexpr double MAX_KEY_RATIO = 0.5;
-	unordered_map<TableIndex, TableIndex> join_targets;
+	irs::containers::NodeHashMap<TableIndex, TableIndex> join_targets;
 	ctes.clear();
 	cte_info_map.clear();
 	cte_count = 0;
@@ -72,7 +72,7 @@ void CTEJoinFilterPusher::Optimize(LogicalOperator &op) {
 		return;
 	}
 
-	unordered_map<TableIndex, RelationStats> restricted_stats;
+	irs::containers::NodeHashMap<TableIndex, RelationStats> restricted_stats;
 	for (auto &target_info : ctes) {
 		auto &info = *target_info;
 		if (!HasValidDependency(info)) {
@@ -126,9 +126,9 @@ void CTEJoinFilterPusher::Optimize(LogicalOperator &op) {
 				if (target_distinct.source == DistinctCountSource::CARDINALITY || target_distinct.distinct_count == 0) {
 					continue;
 				}
-				auto source_count = MinValue(source_distinct.distinct_count, source_stats->cardinality);
-				auto target_count = MinValue(target_distinct.distinct_count, target_stats->cardinality);
-				fraction = MinValue(fraction, static_cast<double>(source_count) / static_cast<double>(target_count));
+				auto source_count = std::min(source_distinct.distinct_count, source_stats->cardinality);
+				auto target_count = std::min(target_distinct.distinct_count, target_stats->cardinality);
+				fraction = std::min(static_cast<double>(source_count) / static_cast<double>(target_count), fraction);
 			}
 			if (valid_columns && fraction <= MAX_KEY_RATIO &&
 			    (!best || fraction < best_fraction ||
@@ -144,29 +144,29 @@ void CTEJoinFilterPusher::Optimize(LogicalOperator &op) {
 		auto &source_cte = cte_info_map[best->source]->materialized_cte;
 		source_cte.children[0]->ResolveOperatorTypes();
 		auto &source_types = source_cte.children[0]->types;
-		vector<Identifier> names;
+		std::vector<Identifier> names;
 		names.reserve(source_types.size());
 		for (idx_t i = 0; i < source_types.size(); i++) {
 			names.emplace_back(absl::StrCat("key_", i));
 		}
-		auto source_ref = make_uniq<LogicalCTERef>(optimizer.binder.GenerateTableIndex(), best->source, source_types,
+		auto source_ref = std::make_unique<LogicalCTERef>(optimizer.binder.GenerateTableIndex(), best->source, source_types,
 		                                           std::move(names));
 		auto source_bindings = source_ref->GetColumnBindings();
 		auto target_bindings = cte.children[0]->GetColumnBindings();
 		cte.children[0]->ResolveOperatorTypes();
-		auto join = make_uniq<LogicalComparisonJoin>(JoinType::SEMI);
+		auto join = std::make_unique<LogicalComparisonJoin>(JoinType::SEMI);
 		for (idx_t i = 0; i < best->comparisons.size(); i++) {
 			auto source_col = best->source_columns[i].GetIndex();
 			auto target_col = best->target_columns[i].GetIndex();
 			join->conditions.emplace_back(
-			    make_uniq<BoundColumnRefExpression>(cte.children[0]->types[target_col], target_bindings[target_col]),
-			    make_uniq<BoundColumnRefExpression>(source_types[source_col], source_bindings[source_col]),
+			    std::make_unique<BoundColumnRefExpression>(cte.children[0]->types[target_col], target_bindings[target_col]),
+			    std::make_unique<BoundColumnRefExpression>(source_types[source_col], source_bindings[source_col]),
 			    best->comparisons[i]);
 		}
 		auto stats = *target_stats;
 		stats.cardinality = LossyNumericCast<idx_t>(std::ceil(static_cast<double>(stats.cardinality) * best_fraction));
 		for (auto &column : stats.columns) {
-			column.distinct_count.distinct_count = MinValue(column.distinct_count.distinct_count, stats.cardinality);
+			column.distinct_count.distinct_count = std::min(column.distinct_count.distinct_count, stats.cardinality);
 		}
 		restricted_stats.emplace(target, std::move(stats));
 		cte_info_map[best->source]->references.push_back(*source_ref);

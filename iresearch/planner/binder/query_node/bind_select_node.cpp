@@ -10,6 +10,7 @@
 #include "iresearch/function/builtin_function_lookup.hpp"
 #include "iresearch/function/function_binder.hpp"
 #include "iresearch/main/config.hpp"
+#include "iresearch/common/enums/debug_order_verification.hpp"
 #include "iresearch/parser/expression/columnref_expression.hpp"
 #include "iresearch/parser/expression/positional_reference_expression.hpp"
 #include "iresearch/parser/expression/comparison_expression.hpp"
@@ -46,7 +47,7 @@
 
 namespace duckdb {
 
-unique_ptr<Expression> Binder::BindOrderExpression(OrderBinder &order_binder, unique_ptr<ParsedExpression> expr) {
+std::unique_ptr<Expression> Binder::BindOrderExpression(OrderBinder &order_binder, std::unique_ptr<ParsedExpression> expr) {
 	// we treat the distinct list as an ORDER BY
 	auto bound_expr = order_binder.Bind(std::move(expr));
 	if (!bound_expr) {
@@ -58,7 +59,7 @@ unique_ptr<Expression> Binder::BindOrderExpression(OrderBinder &order_binder, un
 	return bound_expr;
 }
 
-BoundLimitNode Binder::BindLimitValue(OrderBinder &order_binder, unique_ptr<ParsedExpression> limit_val,
+BoundLimitNode Binder::BindLimitValue(OrderBinder &order_binder, std::unique_ptr<ParsedExpression> limit_val,
                                       LimitValueType value_type, bool is_offset) {
 	auto new_binder = Binder::CreateBinder(context, this);
 	ExpressionBinder expr_binder(*new_binder, context);
@@ -118,8 +119,8 @@ BoundLimitNode Binder::BindLimitValue(OrderBinder &order_binder, unique_ptr<Pars
 	}
 }
 
-duckdb::unique_ptr<BoundResultModifier> Binder::BindLimit(OrderBinder &order_binder, LimitModifier &limit_mod) {
-	auto result = make_uniq<BoundLimitModifier>();
+std::unique_ptr<BoundResultModifier> Binder::BindLimit(OrderBinder &order_binder, LimitModifier &limit_mod) {
+	auto result = std::make_unique<BoundLimitModifier>();
 	if (limit_mod.limit) {
 		result->limit_val = BindLimitValue(order_binder, std::move(limit_mod.limit), limit_mod.limit_type, false);
 	}
@@ -131,11 +132,11 @@ duckdb::unique_ptr<BoundResultModifier> Binder::BindLimit(OrderBinder &order_bin
 
 void Binder::PrepareModifiers(OrderBinder &order_binder, QueryNode &statement, BoundQueryNode &result) {
 	for (auto &mod : statement.modifiers) {
-		unique_ptr<BoundResultModifier> bound_modifier;
+		std::unique_ptr<BoundResultModifier> bound_modifier;
 		switch (mod->type) {
 		case ResultModifierType::DISTINCT_MODIFIER: {
 			auto &distinct = mod->Cast<DistinctModifier>();
-			auto bound_distinct = make_uniq<BoundDistinctModifier>();
+			auto bound_distinct = std::make_unique<BoundDistinctModifier>();
 			bound_distinct->distinct_type =
 			    distinct.distinct_on_targets.empty() ? DistinctType::DISTINCT : DistinctType::DISTINCT_ON;
 			if (distinct.distinct_on_targets.empty()) {
@@ -146,7 +147,7 @@ void Binder::PrepareModifiers(OrderBinder &order_binder, QueryNode &statement, B
 			order_binder.SetQueryComponent("DISTINCT ON");
 			auto &order_binders = order_binder.GetBinders();
 			for (auto &distinct_on_target : distinct.distinct_on_targets) {
-				vector<unique_ptr<ParsedExpression>> target_list;
+				std::vector<std::unique_ptr<ParsedExpression>> target_list;
 				order_binders[0].get().ExpandStarExpression(std::move(distinct_on_target), target_list);
 				for (auto &target : target_list) {
 					auto expr = BindOrderExpression(order_binder, std::move(target));
@@ -173,7 +174,7 @@ void Binder::PrepareModifiers(OrderBinder &order_binder, QueryNode &statement, B
 		}
 		case ResultModifierType::ORDER_MODIFIER: {
 			auto &order = mod->Cast<OrderModifier>();
-			auto bound_order = make_uniq<BoundOrderModifier>();
+			auto bound_order = std::make_unique<BoundOrderModifier>();
 			auto &config = DBConfig::GetConfig(context);
 			D_ASSERT(!order.orders.empty());
 			auto &order_binders = order_binder.GetBinders();
@@ -184,7 +185,7 @@ void Binder::PrepareModifiers(OrderBinder &order_binder, QueryNode &statement, B
 					// replace the order list with the all elements in the SELECT list
 					auto order_type = config.ResolveOrder(context, order.orders[0].type);
 					auto null_order = config.ResolveNullOrder(context, order_type, order.orders[0].null_order);
-					auto constant_expr = make_uniq<BoundConstantExpression>(Value("ALL"));
+					auto constant_expr = std::make_unique<BoundConstantExpression>(Value("ALL"));
 					bound_order->orders.emplace_back(order_type, null_order, std::move(constant_expr));
 					bound_modifier = std::move(bound_order);
 					break;
@@ -202,14 +203,14 @@ void Binder::PrepareModifiers(OrderBinder &order_binder, QueryNode &statement, B
 					if (matching.empty()) {
 						auto order_type = config.ResolveOrder(context, order.orders[0].type);
 						auto null_order = config.ResolveNullOrder(context, order_type, order.orders[0].null_order);
-						auto constant_expr = make_uniq<BoundConstantExpression>(Value("ALL"));
+						auto constant_expr = std::make_unique<BoundConstantExpression>(Value("ALL"));
 						bound_order->orders.emplace_back(order_type, null_order, std::move(constant_expr));
 						bound_modifier = std::move(bound_order);
 						break;
 					}
 				}
 			}
-			if (config.options.debug_order_verification == DebugOrderVerification::CREATE_SORT_KEY) {
+			if (ArmedDebugOrderVerification() == DebugOrderVerification::CREATE_SORT_KEY) {
 				// When this verification is enabled, replace ORDER BY x, y with ORDER BY create_sort_key(x, y)
 				// note that we don't enable this during actual verification since it doesn't always work
 				// e.g. it breaks EXPLAIN output on queries
@@ -226,7 +227,7 @@ void Binder::PrepareModifiers(OrderBinder &order_binder, QueryNode &statement, B
 					can_replace = false;
 				}
 				if (can_replace) {
-					vector<unique_ptr<ParsedExpression>> sort_key_parameters;
+					std::vector<std::unique_ptr<ParsedExpression>> sort_key_parameters;
 					for (auto &order_node : order.orders) {
 						sort_key_parameters.push_back(std::move(order_node.expression));
 						auto type = config.ResolveOrder(context, order_node.type);
@@ -236,13 +237,13 @@ void Binder::PrepareModifiers(OrderBinder &order_binder, QueryNode &statement, B
 					}
 					order.orders.clear();
 					auto create_sort_key =
-					    make_uniq<FunctionExpression>("create_sort_key", std::move(sort_key_parameters));
+					    std::make_unique<FunctionExpression>("create_sort_key", std::move(sort_key_parameters));
 					order.orders.emplace_back(OrderType::ASCENDING, OrderByNullType::NULLS_LAST,
 					                          std::move(create_sort_key));
 				}
 			}
 			for (auto &order_node : order.orders) {
-				vector<unique_ptr<ParsedExpression>> order_list;
+				std::vector<std::unique_ptr<ParsedExpression>> order_list;
 				order_binders[0].get().ExpandStarExpression(std::move(order_node.expression), order_list);
 
 				auto type = config.ResolveOrder(context, order_node.type);
@@ -272,8 +273,8 @@ void Binder::PrepareModifiers(OrderBinder &order_binder, QueryNode &statement, B
 	}
 }
 
-static unique_ptr<Expression> CreateOrderExpression(unique_ptr<Expression> expr, const vector<Identifier> &names,
-                                                    const vector<LogicalType> &sql_types, TableIndex table_index,
+static std::unique_ptr<Expression> CreateOrderExpression(std::unique_ptr<Expression> expr, const std::vector<Identifier> &names,
+                                                    const std::vector<LogicalType> &sql_types, TableIndex table_index,
                                                     ProjectionIndex index) {
 	if (index >= sql_types.size()) {
 		throw BinderException(*expr, "ORDER term out of range - should be between 1 and %lld", sql_types.size());
@@ -285,13 +286,13 @@ static unique_ptr<Expression> CreateOrderExpression(unique_ptr<Expression> expr,
 		alias = expr->GetAlias();
 	}
 	auto result =
-	    make_uniq<BoundColumnRefExpression>(std::move(alias), sql_types[index], ColumnBinding(table_index, index));
+	    std::make_unique<BoundColumnRefExpression>(std::move(alias), sql_types[index], ColumnBinding(table_index, index));
 	return std::move(result);
 }
 
-static unique_ptr<Expression> FinalizeBindOrderExpression(unique_ptr<Expression> expr, TableIndex table_index,
-                                                          const vector<Identifier> &names,
-                                                          const vector<LogicalType> &sql_types,
+static std::unique_ptr<Expression> FinalizeBindOrderExpression(std::unique_ptr<Expression> expr, TableIndex table_index,
+                                                          const std::vector<Identifier> &names,
+                                                          const std::vector<LogicalType> &sql_types,
                                                           const SelectBindState &bind_state) {
 	auto &constant = expr->Cast<BoundConstantExpression>();
 	switch (constant.GetValue().type().id()) {
@@ -311,7 +312,7 @@ static unique_ptr<Expression> FinalizeBindOrderExpression(unique_ptr<Expression>
 			throw InternalException("Expected one or two children: index and optional collation");
 		}
 		auto index = UBigIntValue::Get(struct_values[0]);
-		string collation;
+		std::string collation;
 		if (struct_values.size() == 2) {
 			collation = StringValue::Get(struct_values[1]);
 		}
@@ -329,8 +330,8 @@ static unique_ptr<Expression> FinalizeBindOrderExpression(unique_ptr<Expression>
 	}
 }
 
-static void AssignReturnType(unique_ptr<Expression> &expr, TableIndex table_index, const vector<Identifier> &names,
-                             const vector<LogicalType> &sql_types, const SelectBindState &bind_state) {
+static void AssignReturnType(std::unique_ptr<Expression> &expr, TableIndex table_index, const std::vector<Identifier> &names,
+                             const std::vector<LogicalType> &sql_types, const SelectBindState &bind_state) {
 	if (!expr) {
 		return;
 	}
@@ -344,8 +345,8 @@ static void AssignReturnType(unique_ptr<Expression> &expr, TableIndex table_inde
 	bound_colref.SetReturnType(sql_types[bound_colref.Binding().column_index]);
 }
 
-void Binder::BindModifiers(BoundQueryNode &result, TableIndex table_index, const vector<Identifier> &names,
-                           const vector<LogicalType> &sql_types, const SelectBindState &bind_state) {
+void Binder::BindModifiers(BoundQueryNode &result, TableIndex table_index, const std::vector<Identifier> &names,
+                           const std::vector<LogicalType> &sql_types, const SelectBindState &bind_state) {
 	for (auto &bound_mod : result.modifiers) {
 		switch (bound_mod->type) {
 		case ResultModifierType::DISTINCT_MODIFIER: {
@@ -385,7 +386,7 @@ void Binder::BindModifiers(BoundQueryNode &result, TableIndex table_index, const
 				auto null_order = order.orders[0].null_order;
 				order.orders.clear();
 				for (idx_t i = 0; i < sql_types.size(); i++) {
-					auto expr = make_uniq<BoundColumnRefExpression>(sql_types[i],
+					auto expr = std::make_unique<BoundColumnRefExpression>(sql_types[i],
 					                                                ColumnBinding(table_index, ProjectionIndex(i)));
 					if (i < names.size()) {
 						expr->SetAlias(names[i]);
@@ -393,10 +394,9 @@ void Binder::BindModifiers(BoundQueryNode &result, TableIndex table_index, const
 					order.orders.emplace_back(order_type, null_order, std::move(expr));
 				}
 			}
-			auto &config = DBConfig::GetConfig(context);
 			for (auto &order_node : order.orders) {
 				auto &expr = order_node.expression;
-				if (config.options.debug_order_verification == DebugOrderVerification::VARIANT &&
+				if (ArmedDebugOrderVerification() == DebugOrderVerification::VARIANT &&
 				    expr->GetReturnType().id() != LogicalTypeId::VARIANT) {
 					// when this verification is enabled, cast every ORDER BY expression to VARIANT (the
 					// PushCollation below then routes ordering through the VARIANT comparator) to verify it
@@ -424,7 +424,7 @@ BoundStatement Binder::BindNode(SelectNode &statement) {
 	return BindSelectNode(statement, std::move(from_table));
 }
 
-void Binder::BindWhereStarExpression(unique_ptr<ParsedExpression> &expr) {
+void Binder::BindWhereStarExpression(std::unique_ptr<ParsedExpression> &expr) {
 	// expand any expressions in the upper AND recursively
 	if (expr->GetExpressionType() == ExpressionType::CONJUNCTION_AND) {
 		auto &conj = expr->Cast<ConjunctionExpression>();
@@ -440,19 +440,14 @@ void Binder::BindWhereStarExpression(unique_ptr<ParsedExpression> &expr) {
 		}
 	}
 	// expand the stars for this expression
-	vector<unique_ptr<ParsedExpression>> new_conditions;
+	std::vector<std::unique_ptr<ParsedExpression>> new_conditions;
 	ExpandStarExpression(std::move(expr), new_conditions);
 	if (new_conditions.empty()) {
 		throw ParserException("COLUMNS expansion resulted in empty set of columns");
 	}
 
 	// set up an AND conjunction between the expanded conditions
-	expr = std::move(new_conditions[0]);
-	for (idx_t i = 1; i < new_conditions.size(); i++) {
-		auto and_conj = make_uniq<ConjunctionExpression>(ExpressionType::CONJUNCTION_AND, std::move(expr),
-		                                                 std::move(new_conditions[i]));
-		expr = std::move(and_conj);
-	}
+	expr = ConjunctionExpression::Conjoin(std::move(new_conditions));
 }
 
 void Binder::NormalizeFilterStarExpression(ParsedExpression &expr) {
@@ -506,7 +501,7 @@ void Binder::NormalizeFilterStarExpressions(SelectNode &statement) {
 	}
 }
 
-static void InlineLateralAliases(unique_ptr<Expression> &expr, const BoundSelectNode &node) {
+static void InlineLateralAliases(std::unique_ptr<Expression> &expr, const BoundSelectNode &node) {
 	if (!node.lateral_index.IsValid()) {
 		return;
 	}
@@ -530,13 +525,13 @@ static void InlineLateralAliases(unique_ptr<Expression> &expr, const BoundSelect
 		}
 	}
 	ExpressionIterator::EnumerateChildren(*expr,
-	                                      [&](unique_ptr<Expression> &child) { InlineLateralAliases(child, node); });
+	                                      [&](std::unique_ptr<Expression> &child) { InlineLateralAliases(child, node); });
 }
 
 BoundStatement Binder::BindSelectNode(SelectNode &statement, BoundStatement from_table) {
 	D_ASSERT(from_table.plan);
 	D_ASSERT(!statement.from_table);
-	auto result_ptr = make_uniq<BoundSelectNode>();
+	auto result_ptr = std::make_unique<BoundSelectNode>();
 	auto &result = *result_ptr;
 	result.projection_index = GenerateTableIndex();
 	result.group_index = GenerateTableIndex();
@@ -549,7 +544,7 @@ BoundStatement Binder::BindSelectNode(SelectNode &statement, BoundStatement from
 	// bind the sample clause
 	if (statement.sample) {
 		result.from_table.plan =
-		    make_uniq<LogicalSample>(std::move(statement.sample), std::move(result.from_table.plan));
+		    std::make_unique<LogicalSample>(std::move(statement.sample), std::move(result.from_table.plan));
 	}
 
 	// do this before column expansion to preserve FILTER semantics,
@@ -557,7 +552,7 @@ BoundStatement Binder::BindSelectNode(SelectNode &statement, BoundStatement from
 	NormalizeFilterStarExpressions(statement);
 
 	// visit the select list and expand any "*" statements
-	vector<unique_ptr<ParsedExpression>> new_select_list;
+	std::vector<std::unique_ptr<ParsedExpression>> new_select_list;
 	ExpandStarExpressions(statement.select_list, new_select_list);
 
 	if (new_select_list.empty()) {
@@ -567,7 +562,7 @@ BoundStatement Binder::BindSelectNode(SelectNode &statement, BoundStatement from
 
 	auto &bind_state = result.bind_state;
 	const bool has_modifiers = !statement.modifiers.empty();
-	vector<bool> has_alias(statement.select_list.size(), false);
+	std::vector<bool> has_alias(statement.select_list.size(), false);
 	for (idx_t i = 0; i < statement.select_list.size(); i++) {
 		auto &expr = statement.select_list[i];
 		result.names.emplace_back(expr->GetColumnName());
@@ -625,7 +620,7 @@ BoundStatement Binder::BindSelectNode(SelectNode &statement, BoundStatement from
 	if (statement.where_clause) {
 		ColumnAliasBinder alias_binder(bind_state);
 		WhereBinder where_binder(*this, context, alias_binder);
-		unique_ptr<ParsedExpression> condition = std::move(statement.where_clause);
+		std::unique_ptr<ParsedExpression> condition = std::move(statement.where_clause);
 		auto where_clause = where_binder.Bind(condition);
 		result.from_table.plan = PlanFilter(std::move(where_clause), std::move(result.from_table.plan));
 	}
@@ -665,7 +660,7 @@ BoundStatement Binder::BindSelectNode(SelectNode &statement, BoundStatement from
 			bool contains_subquery = bound_expr->HasSubquery();
 			// the group and the first(x) aggregate below are separate expression trees, so we need our own
 			// copy - it must be made before pushing the collation, which can replace the expression
-			unique_ptr<Expression> uncollated_expr = contains_subquery ? nullptr : bound_expr->Copy();
+			std::unique_ptr<Expression> uncollated_expr = contains_subquery ? nullptr : bound_expr->Copy();
 
 			// push a potential collation, if necessary
 			bool requires_collation =
@@ -676,7 +671,7 @@ BoundStatement Binder::BindSelectNode(SelectNode &statement, BoundStatement from
 
 				auto first_fun =
 				    GetBuiltinAggregateFunction(context, FirstFun::Name, {uncollated_expr->GetReturnType()});
-				vector<unique_ptr<Expression>> first_children;
+				std::vector<std::unique_ptr<Expression>> first_children;
 				first_children.push_back(std::move(uncollated_expr));
 
 				FunctionBinder function_binder(*this);
@@ -699,7 +694,7 @@ BoundStatement Binder::BindSelectNode(SelectNode &statement, BoundStatement from
 	}
 
 	// bind the QUALIFY clause, if any
-	vector<BoundColumnReferenceInfo> bound_qualify_columns;
+	std::vector<BoundColumnReferenceInfo> bound_qualify_columns;
 	if (statement.qualify) {
 		if (statement.aggregate_handling == AggregateHandling::FORCE_AGGREGATES) {
 			throw BinderException("Combining QUALIFY with GROUP BY ALL is not supported yet");
@@ -720,9 +715,9 @@ BoundStatement Binder::BindSelectNode(SelectNode &statement, BoundStatement from
 
 	// if we expand select-list expressions, e.g., via UNNEST, then we need to possibly
 	// adjust the column index of the already bound ORDER BY modifiers, and not only set their types
-	vector<idx_t> group_by_all_indexes;
-	vector<Identifier> new_names;
-	vector<LogicalType> internal_sql_types;
+	std::vector<idx_t> group_by_all_indexes;
+	std::vector<Identifier> new_names;
+	std::vector<LogicalType> internal_sql_types;
 
 	for (idx_t i = 0; i < statement.select_list.size(); i++) {
 		bool is_window = statement.select_list[i]->IsWindow();
@@ -800,10 +795,10 @@ BoundStatement Binder::BindSelectNode(SelectNode &statement, BoundStatement from
 		auto &return_type = expr->GetReturnType();
 		auto group_proj_idx = ColumnBinding::PushExpression(result.groups.group_expressions, std::move(expr));
 		auto group_ref =
-		    make_uniq<BoundColumnRefExpression>(return_type, ColumnBinding(result.group_index, group_proj_idx));
+		    std::make_unique<BoundColumnRefExpression>(return_type, ColumnBinding(result.group_index, group_proj_idx));
 		expr = std::move(group_ref);
 	}
-	set<ProjectionIndex> group_by_all_indexes_set;
+	std::set<ProjectionIndex> group_by_all_indexes_set;
 	if (!group_by_all_indexes.empty()) {
 		idx_t num_set_indexes = result.groups.group_expressions.size();
 		for (idx_t i = 0; i < num_set_indexes; i++) {
@@ -825,7 +820,7 @@ BoundStatement Binder::BindSelectNode(SelectNode &statement, BoundStatement from
 		if (statement.aggregate_handling == AggregateHandling::NO_AGGREGATES_ALLOWED) {
 			throw BinderException("Aggregates cannot be present in a Project relation!");
 		} else {
-			vector<BoundColumnReferenceInfo> bound_columns;
+			std::vector<BoundColumnReferenceInfo> bound_columns;
 			if (select_binder.HasBoundColumns()) {
 				bound_columns = select_binder.GetBoundColumns();
 			}

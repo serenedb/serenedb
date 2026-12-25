@@ -14,7 +14,7 @@ namespace dbconnector {
 namespace attached {
 
 class AttachedCatalog {
-	duckdb::shared_ptr<duckdb::AttachedDatabase> database;
+	std::shared_ptr<duckdb::AttachedDatabase> database;
 	duckdb::optional_ptr<duckdb::Catalog> catalog;
 
 public:
@@ -37,7 +37,7 @@ public:
 	                              const duckdb::Identifier &name);
 
 private:
-	AttachedCatalog(duckdb::shared_ptr<duckdb::AttachedDatabase> database, duckdb::Catalog &catalog);
+	AttachedCatalog(std::shared_ptr<duckdb::AttachedDatabase> database, duckdb::Catalog &catalog);
 };
 
 } // namespace attached

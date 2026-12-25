@@ -15,6 +15,7 @@
 #include "iresearch/common/serializer/deserializer.hpp"
 #include "iresearch/common/serializer/serializer.hpp"
 #include "iresearch/main/setting_info.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 class BaseSecret;
@@ -37,7 +38,7 @@ struct CreateSecretInput {
 	//! (optional) alias provided by user
 	Identifier name;
 	//! (optional) scope provided by user
-	vector<string> scope;
+	std::vector<std::string> scope;
 	//! (optional) named parameter map, each create secret function has defined it's own set of these
 	case_insensitive_map_t<Value> options;
 	//! how to handle conflicts
@@ -46,13 +47,13 @@ struct CreateSecretInput {
 	SecretPersistType persist_type;
 };
 
-typedef unique_ptr<BaseSecret> (*secret_deserializer_t)(Deserializer &deserializer, BaseSecret base_secret);
-typedef unique_ptr<BaseSecret> (*create_secret_function_t)(ClientContext &context, CreateSecretInput &input);
+typedef std::unique_ptr<BaseSecret> (*secret_deserializer_t)(Deserializer &deserializer, BaseSecret base_secret);
+typedef std::unique_ptr<BaseSecret> (*create_secret_function_t)(ClientContext &context, CreateSecretInput &input);
 
 //! A CreateSecretFunction is a function adds a provider for a secret type.
 class CreateSecretFunction {
 public:
-	string secret_type;
+	std::string secret_type;
 	Identifier provider;
 	create_secret_function_t function;
 	named_parameter_type_map_t named_parameters;
@@ -62,7 +63,7 @@ public:
 //! should be seen as the method of secret creation. (e.g. user-provided config, env variables, auto-detect)
 class CreateSecretFunctionSet {
 public:
-	explicit CreateSecretFunctionSet(string &name) : name(name) {};
+	explicit CreateSecretFunctionSet(std::string &name) : name(name) {};
 	identifier_map_t<CreateSecretFunction> &GetFunctions() {
 		return functions;
 	}
@@ -70,7 +71,7 @@ public:
 public:
 	bool ProviderExists(const Identifier &provider_name);
 	void AddFunction(CreateSecretFunction &function, OnCreateConflict on_conflict);
-	CreateSecretFunction &GetFunction(const string &provider);
+	CreateSecretFunction &GetFunction(const std::string &provider);
 
 protected:
 	//! Create Secret Function type name
@@ -89,9 +90,9 @@ struct SecretType {
 	//! The deserialization function for the type
 	secret_deserializer_t deserializer;
 	//! Provider to use when non is specified
-	string default_provider;
+	std::string default_provider;
 	//! The extension that registered this secret type
-	string extension;
+	std::string extension;
 };
 
 enum class SecretSerializationType : uint8_t {
@@ -106,7 +107,7 @@ class BaseSecret {
 	friend class SecretManager;
 
 public:
-	BaseSecret(vector<string> prefix_paths_p, Identifier type_p, Identifier provider_p, Identifier name_p)
+	BaseSecret(std::vector<std::string> prefix_paths_p, Identifier type_p, Identifier provider_p, Identifier name_p)
 	    : prefix_paths(std::move(prefix_paths_p)), type(std::move(type_p)), provider(std::move(provider_p)),
 	      name(std::move(name_p)), serializable(false) {
 		D_ASSERT(!type.empty());
@@ -120,19 +121,19 @@ public:
 
 	//! The score of how well this secret's scope matches the path (by default: the length of the longest matching
 	//! prefix)
-	virtual int64_t MatchScore(const string &path) const;
+	int64_t MatchScore(const std::string &path) const;
 	//! Prints the secret as a string
-	virtual string ToString(SecretDisplayType mode = SecretDisplayType::REDACTED) const;
+	virtual std::string ToString(SecretDisplayType mode = SecretDisplayType::REDACTED) const;
 	//! Serialize this secret
 	virtual void Serialize(Serializer &serializer) const;
 
-	virtual unique_ptr<const BaseSecret> Clone() const {
+	virtual std::unique_ptr<const BaseSecret> Clone() const {
 		D_ASSERT(typeid(BaseSecret) == typeid(*this));
-		return make_uniq<BaseSecret>(*this);
+		return std::make_unique<BaseSecret>(*this);
 	}
 
 	//! Getters
-	const vector<string> &GetScope() const {
+	const std::vector<std::string> &GetScope() const {
 		return prefix_paths;
 	}
 	const Identifier &GetType() const {
@@ -153,7 +154,7 @@ protected:
 	virtual void SerializeBaseSecret(Serializer &serializer) const final;
 
 	//! prefixes to which the secret applies
-	vector<string> prefix_paths;
+	std::vector<std::string> prefix_paths;
 
 	//! Type of secret
 	Identifier type;
@@ -181,7 +182,7 @@ public:
 //! for most use-cases of secrets as secrets generally tend to fit in a key value map.
 class KeyValueSecret : public BaseSecret {
 public:
-	KeyValueSecret(const vector<string> &prefix_paths, const Identifier &type, const Identifier &provider,
+	KeyValueSecret(const std::vector<std::string> &prefix_paths, const Identifier &type, const Identifier &provider,
 	               const Identifier &name)
 	    : BaseSecret(prefix_paths, type, provider, name) {
 		D_ASSERT(!type.empty());
@@ -206,7 +207,7 @@ public:
 	};
 
 	//! Print the secret as a key value map in the format 'key1=value;key2=value2'
-	string ToString(SecretDisplayType mode = SecretDisplayType::REDACTED) const override;
+	std::string ToString(SecretDisplayType mode = SecretDisplayType::REDACTED) const override;
 	void Serialize(Serializer &serializer) const override;
 
 	//! Tries to get the value at key <key>, depending on error_on_missing will throw or return Value()
@@ -214,10 +215,10 @@ public:
 
 	// FIXME: use serialization scripts
 	template <class TYPE>
-	static unique_ptr<BaseSecret>
+	static std::unique_ptr<BaseSecret>
 	Deserialize(Deserializer &deserializer,
 	            BaseSecret base_secret) { // NOLINT(performance-unnecessary-value-param): callback signature.
-		auto result = make_uniq<TYPE>(base_secret);
+		auto result = std::make_unique<TYPE>(base_secret);
 		Value secret_map_value;
 		deserializer.ReadProperty(201, "secret_map", secret_map_value);
 
@@ -232,11 +233,11 @@ public:
 			result->redact_keys.insert(Identifier(entry.ToString()));
 		}
 
-		return duckdb::unique_ptr_cast<TYPE, BaseSecret>(std::move(result));
+		return irs::utils::downCast<BaseSecret>(std::move(result));
 	}
 
-	unique_ptr<const BaseSecret> Clone() const override {
-		return make_uniq<KeyValueSecret>(*this);
+	std::unique_ptr<const BaseSecret> Clone() const override {
+		return std::make_unique<KeyValueSecret>(*this);
 	}
 
 	// Get a value from the secret
@@ -278,12 +279,12 @@ public:
 	KeyValueSecretReader(FileOpener &opener_p, optional_ptr<FileOpenerInfo> info, const char *secret_type);
 
 	//! Initialize KeyValueSecretReader from a db instance
-	KeyValueSecretReader(DatabaseInstance &db, const char **secret_types, idx_t secret_types_len, string path);
-	KeyValueSecretReader(DatabaseInstance &db, const char *secret_type, string path);
+	KeyValueSecretReader(DatabaseInstance &db, const char **secret_types, idx_t secret_types_len, std::string path);
+	KeyValueSecretReader(DatabaseInstance &db, const char *secret_type, std::string path);
 
 	// Initialize KeyValueSecretReader from a client context
-	KeyValueSecretReader(ClientContext &context, const char **secret_types, idx_t secret_types_len, string path);
-	KeyValueSecretReader(ClientContext &context, const char *secret_type, string path);
+	KeyValueSecretReader(ClientContext &context, const char **secret_types, idx_t secret_types_len, std::string path);
+	KeyValueSecretReader(ClientContext &context, const char *secret_type, std::string path);
 
 	~KeyValueSecretReader();
 
@@ -335,14 +336,14 @@ protected:
 	//! Fetching the secret
 	optional_ptr<const KeyValueSecret> secret;
 	//! Optionally an owning pointer to the secret entry
-	shared_ptr<SecretEntry> secret_entry;
+	std::shared_ptr<SecretEntry> secret_entry;
 
 	//! Secrets/settings will be fetched either through a context (local + global settings) or a databaseinstance
 	//! (global only)
 	optional_ptr<DatabaseInstance> db;
 	optional_ptr<ClientContext> context;
 
-	string path;
+	std::string path;
 };
 
 } // namespace duckdb

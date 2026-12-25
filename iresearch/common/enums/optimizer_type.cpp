@@ -38,7 +38,6 @@ static const DefaultOptimizerType internal_optimizer_types[] = {
     {"reorder_filter", OptimizerType::REORDER_FILTER},
     {"sampling_pushdown", OptimizerType::SAMPLING_PUSHDOWN},
     {"join_filter_pushdown", OptimizerType::JOIN_FILTER_PUSHDOWN},
-    {"extension", OptimizerType::EXTENSION},
     {"materialized_cte", OptimizerType::MATERIALIZED_CTE},
     {"aggregate_function_rewriter", OptimizerType::AGGREGATE_FUNCTION_REWRITER},
     {"late_materialization", OptimizerType::LATE_MATERIALIZATION},
@@ -59,6 +58,12 @@ static const DefaultOptimizerType internal_optimizer_types[] = {
     {"aggregate_reuse", OptimizerType::AGGREGATE_REUSE},
     {"projection_placement", OptimizerType::PROJECTION_PLACEMENT},
     {"redundant_order_keys", OptimizerType::REDUNDANT_ORDER_KEYS},
+    {"search_constant_folding", OptimizerType::SEARCH_CONSTANT_FOLDING},
+    {"search_call_rewrite", OptimizerType::SEARCH_CALL_REWRITE},
+    {"search_scan_finish", OptimizerType::SEARCH_SCAN_FINISH},
+    {"postgres_pushdown", OptimizerType::POSTGRES_PUSHDOWN},
+    {"spatial_join", OptimizerType::SPATIAL_JOIN},
+    {"clickhouse_pushdown", OptimizerType::CLICKHOUSE_PUSHDOWN},
     {nullptr, OptimizerType::INVALID}};
 
 std::string_view OptimizerTypeToString(OptimizerType type) {
@@ -70,8 +75,8 @@ std::string_view OptimizerTypeToString(OptimizerType type) {
 	throw InternalException("Invalid optimizer type");
 }
 
-vector<string> ListAllOptimizers() {
-	vector<string> result;
+std::vector<std::string> ListAllOptimizers() {
+	std::vector<std::string> result;
 	for (idx_t i = 0; internal_optimizer_types[i].name; i++) {
 		result.push_back(internal_optimizer_types[i].name);
 	}
@@ -85,7 +90,7 @@ OptimizerType OptimizerTypeFromString(std::string_view str) {
 		}
 	}
 	// optimizer not found, construct candidate list
-	vector<string> optimizer_names;
+	std::vector<std::string> optimizer_names;
 	for (idx_t i = 0; internal_optimizer_types[i].name; i++) {
 		optimizer_names.emplace_back(internal_optimizer_types[i].name);
 	}

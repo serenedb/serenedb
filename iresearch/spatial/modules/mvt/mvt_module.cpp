@@ -13,6 +13,7 @@
 
 #include "iresearch/formats/protobuf.hpp"
 #include "iresearch/spatial/util/binary_reader.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 
 namespace duckdb {
 
@@ -27,7 +28,7 @@ public:
 	explicit LocalState(ClientContext &context) : arena(BufferAllocator::Get(context)), allocator(arena) {
 	}
 
-	static unique_ptr<FunctionLocalState> Init(ExpressionState &state, const BoundFunctionExpression &expr,
+	static std::unique_ptr<FunctionLocalState> Init(ExpressionState &state, const BoundFunctionExpression &expr,
 	                                           FunctionData *bind_data);
 	static LocalState &ResetAndGet(ExpressionState &state);
 
@@ -42,9 +43,9 @@ private:
 	GeometryAllocator allocator;
 };
 
-unique_ptr<FunctionLocalState> LocalState::Init(ExpressionState &state, const BoundFunctionExpression &expr,
+std::unique_ptr<FunctionLocalState> LocalState::Init(ExpressionState &state, const BoundFunctionExpression &expr,
                                                 FunctionData *bind_data) {
-	return make_uniq_base<FunctionLocalState, LocalState>(state.GetContext());
+	return std::make_unique<LocalState>(state.GetContext());
 }
 
 LocalState &LocalState::ResetAndGet(ExpressionState &state) {
@@ -149,7 +150,7 @@ struct ST_TileEnvelope {
 	//------------------------------------------------------------------------------------------------------------------
 	// Register
 	//------------------------------------------------------------------------------------------------------------------
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 		FunctionBuilder::RegisterScalar(loader, "ST_TileEnvelope", [](ScalarFunctionBuilder &func) {
 			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
 				variant.AddParameter("tile_zoom", LogicalType::INTEGER);
@@ -247,7 +248,7 @@ public:
 		vec.clear();
 	}
 	uint32_t Insert(const MVTValue &val) {
-		const auto it = map.insert(make_pair(val, static_cast<uint32_t>(map.size())));
+		const auto it = map.insert(std::make_pair(val, static_cast<uint32_t>(map.size())));
 		if (it.second) {
 			// New entry, add it to the order vector
 			vec.emplace_back(it.first->first);
@@ -255,14 +256,14 @@ public:
 		return it.first->second;
 	}
 
-	vector<reference<const MVTValue>> &GetOrderedValues() {
+	std::vector<std::reference_wrapper<const MVTValue>> &GetOrderedValues() {
 		return vec;
 	}
 
 private:
 	// Unordered map is pointer-stable, so we can store references in the order vector
-	unordered_map<MVTValue, uint32_t, MVTValueHash, MVTValueEq> map;
-	vector<reference<const MVTValue>> vec;
+	irs::containers::NodeHashMap<MVTValue, uint32_t, MVTValueHash, MVTValueEq> map;
+	std::vector<std::reference_wrapper<const MVTValue>> vec;
 };
 
 struct MVTFeature {
@@ -319,8 +320,8 @@ struct MVTLayer {
 	}
 
 	// Write the layer to the buffer
-	void Finalize(const uint32_t extent, const vector<string> &tag_names, const string &layer_name,
-	              vector<char> &buffer, MVTValueSet &tag_dict) {
+	void Finalize(const uint32_t extent, const std::vector<std::string> &tag_names, const std::string &layer_name,
+	              std::vector<char> &buffer, MVTValueSet &tag_dict) {
 
 		ProtobufWriter<std::vector<char>> tile_writer {buffer};
 		ProtobufWriter<std::vector<char>> layer_writer {tile_writer, 3}; // layers = 3
@@ -545,6 +546,7 @@ public:
 			int32_t cursor_x = 0;
 			int32_t cursor_y = 0;
 
+			irs::containers::ReserveMore(geometry, 1 + 2 * static_cast<size_t>(part_count));
 			geometry.push_back((1 & 0x7) | (part_count << 3)); // MoveTo, part count
 
 			// Read the parts
@@ -788,8 +790,8 @@ private:
 
 	int32_t id = -1;
 	uint32_t geometry_type = 0;
-	vector<uint32_t> geometry;
-	vector<pair<uint32_t, MVTValue>> tags;
+	std::vector<uint32_t> geometry;
+	std::vector<std::pair<uint32_t, MVTValue>> tags;
 };
 
 struct ST_AsMVT {
@@ -800,13 +802,13 @@ struct ST_AsMVT {
 	struct BindData final : FunctionData {
 
 		idx_t geometry_column_idx = 0;
-		string layer_name = "layer";
+		std::string layer_name = "layer";
 		int32_t extent = 4096;
-		vector<string> tag_names;
+		std::vector<std::string> tag_names;
 		optional_idx feature_id_column_idx = optional_idx::Invalid();
 
-		unique_ptr<FunctionData> Copy() const override {
-			auto result = make_uniq<BindData>();
+		std::unique_ptr<FunctionData> Copy() const override {
+			auto result = std::make_unique<BindData>();
 			result->geometry_column_idx = geometry_column_idx;
 			result->layer_name = layer_name;
 			result->extent = extent;
@@ -823,11 +825,11 @@ struct ST_AsMVT {
 		}
 	};
 
-	static unique_ptr<FunctionData> Bind(BindAggregateFunctionInput &input) {
+	static std::unique_ptr<FunctionData> Bind(BindAggregateFunctionInput &input) {
 		auto &context = input.GetClientContext();
 		auto &arguments = input.GetArguments();
 
-		auto result = make_uniq<BindData>();
+		auto result = std::make_unique<BindData>();
 
 		// Figure part of the row is the geometry column
 		const auto &row_type = arguments[0]->GetReturnType();
@@ -867,7 +869,7 @@ struct ST_AsMVT {
 				throw InvalidInputException("ST_AsMVT: extent must be a constant integer");
 			}
 		}
-		string geom_name;
+		std::string geom_name;
 		if (arguments.size() >= 4) {
 			auto &geom_expr = arguments[3];
 			if (geom_expr->IsFoldable()) {
@@ -883,7 +885,7 @@ struct ST_AsMVT {
 			}
 		}
 
-		string feature_id_name;
+		std::string feature_id_name;
 		if (arguments.size() >= 5) {
 			auto &feature_expr = arguments[4];
 			if (feature_expr->IsFoldable()) {
@@ -952,7 +954,7 @@ struct ST_AsMVT {
 			}
 		}
 
-		unordered_set<LogicalTypeId> valid_property_types = {LogicalTypeId::VARCHAR, LogicalTypeId::FLOAT,
+		irs::containers::NodeHashSet<LogicalTypeId> valid_property_types = {LogicalTypeId::VARCHAR, LogicalTypeId::FLOAT,
 		                                                     LogicalTypeId::DOUBLE,  LogicalTypeId::INTEGER,
 		                                                     LogicalTypeId::BIGINT,  LogicalTypeId::BOOLEAN};
 
@@ -1008,8 +1010,8 @@ struct ST_AsMVT {
 		UnifiedVectorFormat fid_format;
 		LogicalType fid_type;
 
-		vector<UnifiedVectorFormat> property_formats;
-		vector<LogicalType> property_types;
+		std::vector<UnifiedVectorFormat> property_formats;
+		std::vector<LogicalType> property_types;
 
 		state_vec.ToUnifiedFormat(state_format);
 
@@ -1164,7 +1166,7 @@ struct ST_AsMVT {
 		state_vec.ToUnifiedFormat(state_format);
 		const auto state_ptr = UnifiedVectorFormat::GetData<State *>(state_format);
 
-		vector<char> buffer;
+		std::vector<char> buffer;
 		MVTValueSet tag_dict;
 
 		for (idx_t raw_idx = 0; raw_idx < count; raw_idx++) {
@@ -1233,7 +1235,7 @@ struct ST_AsMVT {
 	//------------------------------------------------------------------------------------------------------------------
 	// Register
 	//------------------------------------------------------------------------------------------------------------------
-	static void Register(ExtensionLoader &loader) {
+	static void Register(BuiltinFunctions &loader) {
 
 		FunctionBuilder::RegisterAggregate(loader, "ST_AsMVT", [&](AggregateFunctionBuilder &func) {
 			// name, extent, layer_name, feature_id_name
@@ -1262,7 +1264,7 @@ struct ST_AsMVT {
 //======================================================================================================================
 //  Register
 //======================================================================================================================
-void RegisterMapboxVectorTileModule(ExtensionLoader &loader) {
+void RegisterMapboxVectorTileModule(BuiltinFunctions &loader) {
 	ST_TileEnvelope::Register(loader);
 	ST_AsMVT::Register(loader);
 }

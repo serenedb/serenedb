@@ -48,7 +48,7 @@ public:
 	DUCKDB_API ~DataChunk();
 
 	//! The vectors owned by the DataChunk.
-	vector<Vector> data;
+	std::vector<Vector> data;
 
 public:
 	inline idx_t size() const {
@@ -99,8 +99,8 @@ public:
 	DUCKDB_API void Initialize(Allocator &allocator, std::span<const LogicalType> types,
 	                           idx_t capacity = STANDARD_VECTOR_SIZE);
 	DUCKDB_API void Initialize(ClientContext &context, std::span<const LogicalType> types,
-	                           const vector<bool> &initialize, idx_t capacity = STANDARD_VECTOR_SIZE);
-	DUCKDB_API void Initialize(Allocator &allocator, std::span<const LogicalType> types, const vector<bool> &initialize,
+	                           const std::vector<bool> &initialize, idx_t capacity = STANDARD_VECTOR_SIZE);
+	DUCKDB_API void Initialize(Allocator &allocator, std::span<const LogicalType> types, const std::vector<bool> &initialize,
 	                           idx_t capacity = STANDARD_VECTOR_SIZE);
 
 	//! Append the other DataChunk to this one. The column count and types of
@@ -125,13 +125,13 @@ public:
 	DUCKDB_API void Fuse(DataChunk &other);
 
 	//! Makes this DataChunk reference the specified columns in the other DataChunk
-	DUCKDB_API void ReferenceColumns(DataChunk &other, const vector<column_t> &column_ids);
+	DUCKDB_API void ReferenceColumns(DataChunk &other, const std::vector<column_t> &column_ids);
 
 	//! Turn all the vectors from the chunk into flat vectors
 	DUCKDB_API void Flatten();
 
 	// FIXME: this is DUCKDB_API, might need conversion back to regular unique ptr?
-	DUCKDB_API unsafe_unique_array<UnifiedVectorFormat> ToUnifiedFormat();
+	DUCKDB_API std::unique_ptr<UnifiedVectorFormat[]> ToUnifiedFormat();
 
 	DUCKDB_API void Slice(const SelectionVector &sel_vector, idx_t count);
 
@@ -157,17 +157,17 @@ public:
 	DUCKDB_API void Hash(Vector &result);
 
 	//! Returns a list of types of the vectors of this data chunk
-	DUCKDB_API vector<LogicalType> GetTypes() const;
+	DUCKDB_API std::vector<LogicalType> GetTypes() const;
 
 	//! Converts this DataChunk to a printable string representation
-	DUCKDB_API string ToString() const;
+	DUCKDB_API std::string ToString() const;
 
 	DataChunk(const DataChunk &) = delete;
 
 	//! Verify that the DataChunk is in a consistent, not corrupt state. DEBUG
 	//! FUNCTION ONLY!
 	DUCKDB_API void Verify(DatabaseInstance &db);
-	DUCKDB_API void Verify(shared_ptr<DatabaseInstance> &db);
+	DUCKDB_API void Verify(std::shared_ptr<DatabaseInstance> &db);
 	DUCKDB_API void Verify(ClientContext &context);
 	DUCKDB_API void Verify(optional_ptr<ClientContext> context);
 	DUCKDB_API void Verify();
@@ -177,7 +177,7 @@ private:
 
 private:
 	//! Vector caches, used to store data when ::Initialize is called
-	vector<VectorCache> vector_caches;
+	std::vector<VectorCache> vector_caches;
 
 private:
 	void VerifyInternal(DebugVerificationMode mode, optional_ptr<DatabaseInstance> db);

@@ -6,7 +6,7 @@
 
 namespace duckdb {
 
-PreparedStatement::PreparedStatement(const shared_ptr<ClientContext> &context_p, string name_p, string query_p,
+PreparedStatement::PreparedStatement(const std::shared_ptr<ClientContext> &context_p, std::string name_p, std::string query_p,
                                      PreparedStatementInfo info_p)
     : context(context_p), name(std::move(name_p)), query(std::move(query_p)), success(true), info(std::move(info_p)) {
 	D_ASSERT(!context.expired());
@@ -24,7 +24,7 @@ PreparedStatement::~PreparedStatement() {
 	client_context->RemovePreparedStatement(name);
 }
 
-const string &PreparedStatement::GetError() {
+const std::string &PreparedStatement::GetError() {
 	D_ASSERT(HasError());
 	return error.Message();
 }
@@ -37,15 +37,15 @@ bool PreparedStatement::HasError() const {
 	return !success;
 }
 
-shared_ptr<ClientContext> PreparedStatement::TryGetContext() const {
+std::shared_ptr<ClientContext> PreparedStatement::TryGetContext() const {
 	return context.lock();
 }
 
-const string &PreparedStatement::GetName() const {
+const std::string &PreparedStatement::GetName() const {
 	return name;
 }
 
-const string &PreparedStatement::GetQuery() const {
+const std::string &PreparedStatement::GetQuery() const {
 	return query;
 }
 
@@ -61,11 +61,11 @@ const StatementProperties &PreparedStatement::GetStatementProperties() const {
 	return info.properties;
 }
 
-const vector<LogicalType> &PreparedStatement::GetTypes() const {
+const std::vector<LogicalType> &PreparedStatement::GetTypes() const {
 	return info.types;
 }
 
-const vector<Identifier> &PreparedStatement::GetNames() const {
+const std::vector<Identifier> &PreparedStatement::GetNames() const {
 	return info.names;
 }
 
@@ -82,9 +82,9 @@ bool PreparedStatement::TryGetParameterType(std::string_view identifier, Logical
 	return true;
 }
 
-unique_ptr<SQLStatement>
+std::unique_ptr<SQLStatement>
 PreparedStatement::CreateExecuteStatement(const identifier_map_t<BoundParameterData> &named_values) const {
-	auto execute = make_uniq<ExecuteStatement>();
+	auto execute = std::make_unique<ExecuteStatement>();
 	execute->name = Identifier(name);
 	// report the query that was prepared - not the generated EXECUTE - in errors and profiling output
 	execute->query = query;
@@ -94,21 +94,21 @@ PreparedStatement::CreateExecuteStatement(const identifier_map_t<BoundParameterD
 	return std::move(execute);
 }
 
-unique_ptr<QueryResult> PreparedStatement::Execute(identifier_map_t<BoundParameterData> &named_values,
+std::unique_ptr<QueryResult> PreparedStatement::Execute(identifier_map_t<BoundParameterData> &named_values,
                                                    const QueryParameters &query_parameters) {
 	if (!success) {
-		return make_uniq<QueryResult>(
+		return std::make_unique<QueryResult>(
 		    ErrorData(InvalidInputException("Attempting to execute an unsuccessfully prepared statement!")));
 	}
 	auto client_context = context.lock();
 	if (!client_context) {
-		return make_uniq<QueryResult>(ErrorData(
+		return std::make_unique<QueryResult>(ErrorData(
 		    InvalidInputException("Attempting to execute a prepared statement after its connection was closed!")));
 	}
 	return client_context->RunInternalStatement(CreateExecuteStatement(named_values), query_parameters);
 }
 
-unique_ptr<QueryResult> PreparedStatement::Execute(vector<Value> &values, const QueryParameters &query_parameters) {
+std::unique_ptr<QueryResult> PreparedStatement::Execute(std::vector<Value> &values, const QueryParameters &query_parameters) {
 	identifier_map_t<BoundParameterData> named_values;
 	for (idx_t i = 0; i < values.size(); i++) {
 		named_values[Identifier(absl::StrCat(i + 1))] = BoundParameterData(values[i]);
@@ -116,7 +116,7 @@ unique_ptr<QueryResult> PreparedStatement::Execute(vector<Value> &values, const 
 	return Execute(named_values, query_parameters);
 }
 
-unique_ptr<QueryResult> PreparedStatement::Submit(vector<Value> &values, const QueryParameters &query_parameters) {
+std::unique_ptr<QueryResult> PreparedStatement::Submit(std::vector<Value> &values, const QueryParameters &query_parameters) {
 	identifier_map_t<BoundParameterData> named_values;
 	for (idx_t i = 0; i < values.size(); i++) {
 		auto &val = values[i];
@@ -125,17 +125,17 @@ unique_ptr<QueryResult> PreparedStatement::Submit(vector<Value> &values, const Q
 	return Submit(named_values, query_parameters);
 }
 
-unique_ptr<QueryResult> PreparedStatement::Submit(identifier_map_t<BoundParameterData> &named_values,
+std::unique_ptr<QueryResult> PreparedStatement::Submit(identifier_map_t<BoundParameterData> &named_values,
                                                   const QueryParameters &query_parameters) {
 	if (!success) {
 		auto exception = InvalidInputException("Attempting to execute an unsuccessfully prepared statement!");
-		return make_uniq<QueryResult>(ErrorData(exception));
+		return std::make_unique<QueryResult>(ErrorData(exception));
 	}
 	auto client_context = context.lock();
 	if (!client_context) {
 		auto exception =
 		    InvalidInputException("Attempting to execute a prepared statement after its connection was closed!");
-		return make_uniq<QueryResult>(ErrorData(exception));
+		return std::make_unique<QueryResult>(ErrorData(exception));
 	}
 	return client_context->SubmitInternalStatement(CreateExecuteStatement(named_values), query_parameters);
 }

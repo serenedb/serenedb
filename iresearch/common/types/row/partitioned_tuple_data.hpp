@@ -17,13 +17,13 @@ namespace duckdb {
 //! Local state for parallel partitioning
 struct PartitionedTupleDataAppendState {
 public:
-	unsafe_vector<TupleDataCursor> cursors;
-	unsafe_vector<TupleDataPinState> partition_pin_states;
-	unsafe_vector<idx_t> advanced_partitions;
+	std::vector<TupleDataCursor> cursors;
+	std::vector<TupleDataPinState> partition_pin_states;
+	std::vector<idx_t> advanced_partitions;
 	TupleDataChunkState chunk_state;
 
 	//! Utility Vector for when repartitioning and copying rows straight from one collection to another
-	unique_ptr<Vector> utility_vector;
+	std::unique_ptr<Vector> utility_vector;
 };
 
 class PartitionedTupleDataRepartitionKeyTracker {
@@ -37,13 +37,13 @@ public:
 //! PartitionedTupleData partitions row data based on the radix of a hash
 class PartitionedTupleData {
 public:
-	PartitionedTupleData(BufferManager &buffer_manager, shared_ptr<TupleDataLayout> layout_ptr, MemoryTag tag,
+	PartitionedTupleData(BufferManager &buffer_manager, std::shared_ptr<TupleDataLayout> layout_ptr, MemoryTag tag,
 	                     idx_t radix_bits, idx_t hash_col_idx, QueryContext context = QueryContext(),
 	                     idx_t skip_bits = 0);
 
 public:
 	//! Get the layout of this PartitionedTupleData
-	shared_ptr<TupleDataLayout> GetLayoutPtr() const;
+	std::shared_ptr<TupleDataLayout> GetLayoutPtr() const;
 	const TupleDataLayout &GetLayout() const;
 	idx_t GetRadixBits() const {
 		return radix_bits;
@@ -60,6 +60,7 @@ public:
 	void AppendUnified(PartitionedTupleDataAppendState &state, DataChunk &input,
 	                   const SelectionVector &append_sel = *FlatVector::IncrementalSelectionVector(),
 	                   const idx_t append_count = DConstants::INVALID_INDEX);
+	void AppendRows(PartitionedTupleDataAppendState &state, TupleDataChunkState &input, idx_t count);
 	//! Flushes any remaining data in the append state into this PartitionedTupleData
 	void FlushAppendState(PartitionedTupleDataAppendState &state);
 	//! Combine another PartitionedTupleData into this PartitionedTupleData
@@ -72,17 +73,26 @@ public:
 	//! Unpins the data
 	void Unpin();
 	//! Get the partitions in this PartitionedTupleData
-	unsafe_vector<unique_ptr<TupleDataCollection>> &GetPartitions();
+	std::vector<std::unique_ptr<TupleDataCollection>> &GetPartitions();
+	const std::vector<std::unique_ptr<TupleDataCollection>> &GetPartitions() const {
+		return partitions;
+	}
 	//! Get the data of this PartitionedTupleData as a single unpartitioned TupleDataCollection
-	unique_ptr<TupleDataCollection> GetUnpartitioned();
+	std::unique_ptr<TupleDataCollection> GetUnpartitioned();
 	//! Get the count of this PartitionedTupleData
 	idx_t Count() const;
 	//! Get the size (in bytes) of this PartitionedTupleData
 	idx_t SizeInBytes() const;
+	//! Bytes allocated for the partitions' blocks, including their unused capacity
+	idx_t GetAllocatedSizeInBytes() const;
 	//! Get the number of partitions of this PartitionedTupleData
 	idx_t PartitionCount() const;
 	//! Get the count and size of the largest partition
-	void GetSizesAndCounts(vector<idx_t> &partition_sizes, vector<idx_t> &partition_counts) const;
+	void GetSizesAndCounts(std::vector<idx_t> &partition_sizes, std::vector<idx_t> &partition_counts) const;
+	idx_t GetRowCount(const PartitionedTupleDataAppendState &state, const idx_t partition) const {
+		return partitions[partition]->Count() + state.cursors[partition].rows.Uncommitted() / layout.GetRowWidth();
+	}
+	std::vector<idx_t> GetRowCounts(const PartitionedTupleDataAppendState &state) const;
 
 private:
 	static constexpr idx_t PREFETCH_MIN_FANOUT_BITS = 6;
@@ -103,8 +113,8 @@ private:
 	                     idx_t append_count, const idx_t heap_sizes[]);
 	void ReleasePreviousBlocks(PartitionedTupleDataAppendState &state);
 	//! Create a collection for a specific a partition
-	unique_ptr<TupleDataCollection> CreatePartitionCollection() {
-		return make_uniq<TupleDataCollection>(buffer_manager, layout_ptr, tag, stl_allocator, context);
+	std::unique_ptr<TupleDataCollection> CreatePartitionCollection() {
+		return std::make_unique<TupleDataCollection>(buffer_manager, layout_ptr, tag, stl_allocator, context);
 	}
 	//! Verify count/data size of this PartitionedTupleData
 	void Verify() const;
@@ -113,9 +123,9 @@ private:
 	BufferManager &buffer_manager;
 	//! The query context, used to attribute eviction/spill I/O of the partitions to the query
 	QueryContext context;
-	shared_ptr<ArenaAllocator> stl_allocator;
+	std::shared_ptr<ArenaAllocator> stl_allocator;
 
-	shared_ptr<TupleDataLayout> layout_ptr;
+	std::shared_ptr<TupleDataLayout> layout_ptr;
 	const TupleDataLayout &layout;
 
 	const MemoryTag tag;
@@ -129,8 +139,8 @@ private:
 	idx_t count;
 	idx_t data_size;
 
-	mutex lock;
-	unsafe_vector<unique_ptr<TupleDataCollection>> partitions;
+	absl::Mutex lock;
+	std::vector<std::unique_ptr<TupleDataCollection>> partitions;
 };
 
 } // namespace duckdb

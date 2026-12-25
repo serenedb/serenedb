@@ -1,4 +1,5 @@
 #include "iresearch/iceberg/core/metadata/partition/iceberg_partition_spec.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/iceberg/catalog/rest/api/catalog_utils.hpp"
 
 #include <absl/algorithm/container.h>
@@ -61,6 +62,7 @@ IcebergPartitionSpec IcebergPartitionSpec::ParseFromJson(const rest_api_objects:
 		    "Cannot parse partition spec %d with missing field IDs: %d missing of %d fields", result.spec_id,
 		    missing_field_ids, fields.size());
 	}
+	irs::containers::ReserveMore(result.fields, fields.size());
 	for (idx_t i = 0; i < fields.size(); i++) {
 		optional_idx assigned_field_id;
 		if (assign_field_ids) {
@@ -86,12 +88,12 @@ bool IcebergPartitionSpec::IsUnpartitioned() const {
 	return !IsPartitioned();
 }
 
-const vector<IcebergPartitionSpecField> &IcebergPartitionSpec::GetFields() const {
+const std::vector<IcebergPartitionSpecField> &IcebergPartitionSpec::GetFields() const {
 	return fields;
 }
 
-void IcebergPartitionSpecField::SetPartitionSpecFieldName(const string &column_name) {
-	string transform_raw_type = transform.RawType();
+void IcebergPartitionSpecField::SetPartitionSpecFieldName(const std::string &column_name) {
+	std::string transform_raw_type = transform.RawType();
 	absl::c_replace_if(
 	    transform_raw_type, [](char c) { return !absl::ascii_isalnum(c) && c != '_'; }, '_');
 	// Avro names must not start with a digit
@@ -99,7 +101,7 @@ void IcebergPartitionSpecField::SetPartitionSpecFieldName(const string &column_n
 	name = absl::StrCat(starts_with_digit ? "_" : "", transform_raw_type, "_", column_name, "_", source_id);
 }
 
-const string &IcebergPartitionSpecField::GetPartitionSpecFieldName() const {
+const std::string &IcebergPartitionSpecField::GetPartitionSpecFieldName() const {
 	return name;
 }
 
@@ -125,7 +127,7 @@ JSONMutableValue IcebergPartitionSpec::FieldsToJSON(JSONWriter &writer) const {
 	return fields_array;
 }
 
-string IcebergPartitionSpec::FieldsToJSONString() const {
+std::string IcebergPartitionSpec::FieldsToJSONString() const {
 	JSONWriter writer;
 	writer.SetRoot(FieldsToJSON(writer));
 	return writer.ToString(JSONWriteFlags::ALLOW_INF_AND_NAN);

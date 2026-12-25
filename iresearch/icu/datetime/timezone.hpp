@@ -9,7 +9,7 @@
 #pragma once
 
 #include "iresearch/common/common.hpp"
-#include "iresearch/common/vector.hpp"
+#include <vector>
 #include "iresearch/icu/datetime/tz_data.hpp"
 
 namespace duckdb {
@@ -33,16 +33,16 @@ public:
 
 	//! Looks up a time zone by identifier - returns nullptr if it is not a known zone.
 	//! Identifiers of the form GMT[+-]hh[:mm[:ss]] describe a zone with a fixed offset.
-	static unique_ptr<TimeZone> TryCreate(std::string_view id);
+	static std::unique_ptr<TimeZone> TryCreate(std::string_view id);
 	//! The identifiers of all known time zones, in lexicographic order
-	static const vector<string> &GetAvailableIds();
+	static const std::vector<std::string> &GetAvailableIds();
 	//! The identifiers that refer to the same data as the given zone, including the zone itself.
 	//! Returns an empty list if the zone has no aliases.
-	static vector<string> GetEquivalentIds(const string &id);
+	static std::vector<std::string> GetEquivalentIds(const std::string &id);
 	//! The time zone of the host, or nullptr if it cannot be determined
-	static unique_ptr<TimeZone> TryCreateDefault();
+	static std::unique_ptr<TimeZone> TryCreateDefault();
 
-	const string &GetId() const {
+	const std::string &GetId() const {
 		return id;
 	}
 	//! The offsets that apply at an instant
@@ -55,13 +55,13 @@ public:
 	bool Equals(const TimeZone &other) const {
 		return id == other.id;
 	}
-	virtual unique_ptr<TimeZone> Copy() const = 0;
+	virtual std::unique_ptr<TimeZone> Copy() const = 0;
 
 protected:
-	explicit TimeZone(string id_p) : id(std::move(id_p)) {
+	explicit TimeZone(std::string id_p) : id(std::move(id_p)) {
 	}
 
-	string id;
+	std::string id;
 };
 
 //! A zone with a fixed standard offset and at most one recurring daylight savings rule.
@@ -69,14 +69,14 @@ protected:
 //! transition that the time zone database has data for.
 class SimpleTimeZone : public TimeZone {
 public:
-	SimpleTimeZone(string id, int32_t raw_offset);
-	SimpleTimeZone(string id, int32_t raw_offset, const TZRule &rule);
+	SimpleTimeZone(std::string id, int32_t raw_offset);
+	SimpleTimeZone(std::string id, int32_t raw_offset, const TZRule &rule);
 
 	void GetOffset(int64_t millis, int32_t &raw_offset, int32_t &dst_offset) const override;
 	void GetOffsetFromLocal(int64_t millis, LocalOption non_existing, LocalOption duplicated, int32_t &raw_offset,
 	                        int32_t &dst_offset) const override;
 	bool GetNextTransition(int64_t millis, bool inclusive, TimeZoneTransition &transition) const override;
-	unique_ptr<TimeZone> Copy() const override;
+	std::unique_ptr<TimeZone> Copy() const override;
 
 private:
 	//! How the time of a rule is expressed
@@ -115,13 +115,13 @@ private:
 //! followed by a recurring rule that applies from the last transition onwards.
 class OlsonTimeZone : public TimeZone {
 public:
-	OlsonTimeZone(string id, const TZZoneData &data);
+	OlsonTimeZone(std::string id, const TZZoneData &data);
 
 	void GetOffset(int64_t millis, int32_t &raw_offset, int32_t &dst_offset) const override;
 	void GetOffsetFromLocal(int64_t millis, LocalOption non_existing, LocalOption duplicated, int32_t &raw_offset,
 	                        int32_t &dst_offset) const override;
 	bool GetNextTransition(int64_t millis, bool inclusive, TimeZoneTransition &transition) const override;
-	unique_ptr<TimeZone> Copy() const override;
+	std::unique_ptr<TimeZone> Copy() const override;
 
 private:
 	//! The offsets around a transition. Index -1 refers to the offsets before the first transition.
@@ -132,7 +132,7 @@ private:
 
 	const TZZoneData &data;
 	//! The rule that applies after the transition data runs out, if any
-	unique_ptr<SimpleTimeZone> final_zone;
+	std::unique_ptr<SimpleTimeZone> final_zone;
 	//! The first instant that final_zone applies to
 	int64_t final_start_millis;
 };

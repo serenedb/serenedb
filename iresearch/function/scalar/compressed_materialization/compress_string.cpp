@@ -11,7 +11,7 @@ namespace duckdb {
 
 namespace {
 
-string StringCompressFunctionName(const LogicalType &result_type) {
+std::string StringCompressFunctionName(const LogicalType &result_type) {
 	auto name = absl::StrCat("__internal_compress_string_", magic_enum::enum_name(result_type.id()));
 	absl::AsciiStrToLower(&name);
 	return name;
@@ -42,7 +42,7 @@ inline RESULT_TYPE StringCompressInternal(const string_t &input) {
 		TemplatedReverseMemCpy<string_t::INLINE_LENGTH>(result_ptr + REMAINDER, const_data_ptr_cast(input.GetPrefix()));
 		memset(result_ptr, '\0', REMAINDER);
 	} else {
-		const auto size = MinValue<idx_t>(sizeof(RESULT_TYPE), input.GetSize());
+		const auto size = std::min<idx_t>(sizeof(RESULT_TYPE), input.GetSize());
 		const auto remainder = sizeof(RESULT_TYPE) - size;
 		ReverseMemCpy(result_ptr + remainder, data_ptr_cast(input.GetPointer()), size);
 		memset(result_ptr, '\0', remainder);
@@ -109,7 +109,7 @@ scalar_function_t GetStringCompressFunctionSwitch(const LogicalType &result_type
 	}
 }
 
-string StringDecompressFunctionName() {
+std::string StringDecompressFunctionName() {
 	return "__internal_decompress_string";
 }
 
@@ -118,9 +118,9 @@ public:
 	explicit StringDecompressLocalState(ClientContext &context) : allocator(Allocator::Get(context)) {
 	}
 
-	static unique_ptr<FunctionLocalState> Init(ExpressionState &state, const BoundFunctionExpression &expr,
+	static std::unique_ptr<FunctionLocalState> Init(ExpressionState &state, const BoundFunctionExpression &expr,
 	                                           FunctionData *bind_data) {
-		return make_uniq<StringDecompressLocalState>(state.GetContext());
+		return std::make_unique<StringDecompressLocalState>(state.GetContext());
 	}
 
 public:
@@ -212,8 +212,8 @@ void CMStringCompressSerialize(Serializer &serializer, const optional_ptr<Functi
 	serializer.WriteProperty(101, "return_type", function.GetReturnType());
 }
 
-unique_ptr<FunctionData> CMStringCompressDeserialize(Deserializer &deserializer, BoundScalarFunction &function) {
-	function.GetArguments() = deserializer.ReadProperty<vector<LogicalType>>(100, "arguments");
+std::unique_ptr<FunctionData> CMStringCompressDeserialize(Deserializer &deserializer, BoundScalarFunction &function) {
+	function.GetArguments() = deserializer.ReadProperty<std::vector<LogicalType>>(100, "arguments");
 	auto return_type = deserializer.ReadProperty<LogicalType>(101, "return_type");
 	function.SetFunctionCallback(GetStringCompressFunctionSwitch(return_type));
 	return nullptr;
@@ -224,8 +224,8 @@ void CMStringDecompressSerialize(Serializer &serializer, const optional_ptr<Func
 	serializer.WriteProperty(100, "arguments", function.GetArguments());
 }
 
-unique_ptr<FunctionData> CMStringDecompressDeserialize(Deserializer &deserializer, BoundScalarFunction &function) {
-	function.GetArguments() = deserializer.ReadProperty<vector<LogicalType>>(100, "arguments");
+std::unique_ptr<FunctionData> CMStringDecompressDeserialize(Deserializer &deserializer, BoundScalarFunction &function) {
+	function.GetArguments() = deserializer.ReadProperty<std::vector<LogicalType>>(100, "arguments");
 	function.SetFunctionCallback(GetStringDecompressFunctionSwitch(function.GetArguments()[0]));
 	function.SetReturnType(deserializer.Get<const LogicalType &>());
 	return nullptr;

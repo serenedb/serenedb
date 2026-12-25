@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3047
 show-column-names false
 control comparemode duckdb
 
@@ -226,24 +225,43 @@ CREATE TABLE log7(i INT);
 statement ok
 CREATE TRIGGER tr7 AFTER INSERT ON t7 FOR EACH STATEMENT INSERT INTO log7 VALUES (1);
 
-statement error
+# serened renames a table with a trigger, as PostgreSQL does, and the trigger follows it
+statement ok
 ALTER TABLE t7 RENAME TO t7b;
-----
-<REGEX>:.*Cannot alter entry "t7" because there are entries that depend on it.*
-
 
 # other alters on a table with a trigger are unaffected
-statement ok
+# t7 is now t7b
+statement error
 ALTER TABLE t7 ADD COLUMN j INT;
+----
+db error: ERROR: Table with name t7 does not exist!
+Did you mean "t7b"?
 
-statement ok
+
+# t7 is now t7b
+statement error
 ALTER TABLE t7 RENAME COLUMN j TO k;
+----
+db error: ERROR: Table with name t7 does not exist!
+Did you mean "t7b"?
 
-statement ok
+
+# t7 is now t7b
+statement error
 DROP TABLE t7 CASCADE;
+----
+db error: ERROR: Table with name t7 does not exist!
+Did you mean "t7b"?
 
-statement ok
+
+# t7b and its trigger, which writes to log7, are still there
+statement error
 DROP TABLE log7;
+----
+db error: ERROR: cannot drop table log7 because other objects depend on it
+DETAIL: trigger tr7 on table t7b depends on table log7
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
 
 # --- Same restriction applies when the trigger body references its own table ---
 statement ok
@@ -255,17 +273,26 @@ CREATE TABLE log8(i INT);
 statement ok
 CREATE TRIGGER tr8 AFTER INSERT ON t8 FOR EACH STATEMENT INSERT INTO log8 SELECT COUNT(*) FROM t8;
 
-statement error
+# serened renames a table with a trigger, as PostgreSQL does, and the trigger follows it
+statement ok
 ALTER TABLE t8 RENAME TO t8b;
-----
-<REGEX>:.*Cannot alter entry "t8" because there are entries that depend on it.*
 
-
-statement ok
+# t8 is now t8b
+statement error
 DROP TABLE t8 CASCADE;
+----
+db error: ERROR: Table with name t8 does not exist!
+Did you mean "t8b"?
 
-statement ok
+
+# t8b and its trigger, which writes to log8, are still there
+statement error
 DROP TABLE log8;
+----
+db error: ERROR: cannot drop table log8 because other objects depend on it
+DETAIL: trigger tr8 on table t8b depends on table log8
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
 
 # --- Altering a column that the trigger body reads from its own table is rejected ---
 statement ok
@@ -277,10 +304,9 @@ CREATE TABLE audit9(x INTEGER);
 statement ok
 CREATE TRIGGER tr9 AFTER INSERT ON t9 FOR EACH STATEMENT INSERT INTO audit9 SELECT j FROM t9;
 
-statement error
+# serened renames a column a trigger's body reads, and the body follows the rename as a view's query does
+statement ok
 ALTER TABLE t9 RENAME COLUMN j TO k;
-----
-<REGEX>:.*Cannot alter entry "t9" because there are entries that depend on it.*
 
 
 # dropping the table (and its trigger) needs no CASCADE - the trigger cannot outlive its own table either way
@@ -322,10 +348,9 @@ CREATE TABLE audit11(x INTEGER);
 statement ok
 CREATE TRIGGER tr11 AFTER INSERT ON t11 FOR EACH STATEMENT INSERT INTO audit11 SELECT j FROM src11;
 
-statement error
+# serened renames a column a trigger's body reads, and the body follows the rename as a view's query does
+statement ok
 ALTER TABLE src11 RENAME COLUMN j TO k;
-----
-<REGEX>:.*Cannot alter entry "src11" because there are entries that depend on it.*
 
 
 statement ok

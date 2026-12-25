@@ -64,7 +64,8 @@ id	name	col1	col2	Some Column Name	i	a	b	c	number	number1	number2
 # DOCS_TEST_BODY
 
 query
-SELECT st.* FROM (SELECT {'x': 1, 'y': 2, 'z': 3} AS st);
+SELECT st.*
+FROM (SELECT {'x': 1, 'y': 2, 'z': 3} AS st);
 ----
 x	y	z
 1	2	3
@@ -222,7 +223,8 @@ statement ok
 INSERT INTO numbers VALUES (1, 10), (2, 20), (3, NULL);
 
 query
-SELECT min(COLUMNS(*)), count(COLUMNS(*)) FROM numbers;
+SELECT min(COLUMNS(*)), count(COLUMNS(*))
+FROM numbers;
 ----
 id	number	id	number
 1	10	3	2
@@ -245,7 +247,8 @@ id	min	id
 # DOCS_TEST_BODY
 
 query
-SELECT COLUMNS(*) + COLUMNS(*) FROM numbers;
+SELECT COLUMNS(*) + COLUMNS(*)
+FROM numbers;
 ----
 id	number
 2	20
@@ -306,7 +309,8 @@ x	y	z
 # DOCS_TEST_BODY
 
 query
-SELECT COLUMNS('(id|numbers?)') FROM numbers;
+SELECT COLUMNS('(id|numbers?)')
+FROM numbers;
 ----
 id	number
 1	10
@@ -320,7 +324,8 @@ id	number
 control substitution off
 
 query
-SELECT COLUMNS('(\w{3}).*') AS '\1' FROM numbers;
+SELECT COLUMNS('(\w{3}).*') AS '\1'
+FROM numbers;
 ----
 num
 10
@@ -336,7 +341,8 @@ control substitution on
 control substitution off
 
 query
-SELECT min(COLUMNS(*)) AS "min_\0" FROM numbers;
+SELECT min(COLUMNS(*)) AS "min_\0"
+FROM numbers;
 ----
 min_id	min_number
 1	10
@@ -348,7 +354,8 @@ control substitution on
 # DOCS_TEST_BODY
 
 query
-SELECT COLUMNS(lambda c: c LIKE '%num%') FROM numbers;
+SELECT COLUMNS(LAMBDA c: c LIKE '%num%')
+FROM numbers;
 ----
 number
 10
@@ -369,7 +376,8 @@ INSERT INTO numbers VALUES (1, 10), (2, 20), (3, NULL);
 # DOCS_TEST_BODY
 
 query
-SELECT COLUMNS(['id', 'num']) FROM numbers;
+SELECT COLUMNS(['id', 'num'])
+FROM numbers;
 ----
 id	num
 1	10
@@ -382,7 +390,7 @@ id	num
 
 query
 SELECT coalesce(COLUMNS(['a', 'b', 'c'])) AS result
-FROM (SELECT NULL a, 42 b, true c);
+FROM (SELECT NULL a, 42 b, TRUE c);
 ----
 result	result	result
 NULL	42	t
@@ -393,7 +401,7 @@ NULL	42	t
 
 query
 SELECT coalesce(UNPACK(COLUMNS(['a', 'b', 'c']))) AS result
-FROM (SELECT NULL AS a, 42 AS b, true AS c);
+FROM (SELECT NULL AS a, 42 AS b, TRUE AS c);
 ----
 result
 42
@@ -404,7 +412,7 @@ result
 
 query
 SELECT coalesce(*COLUMNS(*)) AS result
-FROM (SELECT NULL a, 42 AS b, true AS c);
+FROM (SELECT NULL a, 42 AS b, TRUE AS c);
 ----
 result
 42

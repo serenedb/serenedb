@@ -9,7 +9,7 @@
 
 namespace duckdb {
 
-string RenameEntryToString(CatalogType entry_type, std::string_view target, OnEntryNotFound if_not_found,
+std::string RenameEntryToString(CatalogType entry_type, std::string_view target, OnEntryNotFound if_not_found,
                            const Identifier &new_name) {
 	return absl::StrCat("ALTER ", ParseInfo::TypeToString(entry_type), " ",
 	                    if_not_found == OnEntryNotFound::RETURN_NULL ? "IF EXISTS " : "", target, " RENAME TO ",

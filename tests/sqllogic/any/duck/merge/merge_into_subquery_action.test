@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3027
 show-column-names false
 
 # description: Test MERGE INTO with subqueries in the merge action condition
@@ -27,14 +26,18 @@ SELECT * FROM Totals ORDER BY item_id
 30	300	f
 
 # original issue
+# the MERGE names DuckDB's default schema, main; serened's is public, so the file creates main and the tables the MERGE names in it
 statement ok
-CREATE TABLE dummy_edge(id INTEGER, ref_id INTEGER, "value" VARCHAR, note VARCHAR);
+CREATE SCHEMA IF NOT EXISTS main;
+
+statement ok
+CREATE TABLE main.dummy_edge(id INTEGER, ref_id INTEGER, "value" VARCHAR, note VARCHAR);
 
 statement ok
 CREATE TABLE dummy_user(user_id INTEGER, "name" VARCHAR, email VARCHAR, created_at DATE);
 
 statement ok
-CREATE TABLE dummy_null(id INTEGER, "value" INTEGER, optional_text VARCHAR);
+CREATE TABLE main.dummy_null(id INTEGER, "value" INTEGER, optional_text VARCHAR);
 
 statement ok
 MERGE INTO main.dummy_edge as target_0

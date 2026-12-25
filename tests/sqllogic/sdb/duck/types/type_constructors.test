@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3048
 show-column-names false
 control comparemode duckdb
 
@@ -6,10 +5,11 @@ control comparemode duckdb
 
 # DECIMAL has two constructors: a no-argument one and one taking a width and an optional scale
 
+# serened's DECIMAL without a width is DECIMAL(38,10) (docs/reference/sql/types/numeric.md)
 query
 SELECT typeof(NULL::DECIMAL), typeof(NULL::DECIMAL(10)), typeof(NULL::DECIMAL(10, 2));
 ----
-DECIMAL(18,3)	DECIMAL(10,0)	DECIMAL(10,2)
+DECIMAL(38,10)	DECIMAL(10,0)	DECIMAL(10,2)
 
 statement error
 SELECT NULL::DECIMAL(10, 2, 3);
@@ -17,10 +17,11 @@ SELECT NULL::DECIMAL(10, 2, 3);
 <REGEX>:.*does not accept type parameters \(INTEGER, INTEGER, INTEGER\).*
 
 
+# serened folds an unquoted name to lower case, as PostgreSQL does, and its message names the type so
 statement error
 SELECT NULL::DECIMAL('ten');
 ----
-<REGEX>:.*Type parameter \"width\" for type \"DECIMAL\" must be of type UTINYINT, but ten could not be converted.*
+db error: ERROR: Type parameter "width" for type "decimal" must be of type UTINYINT, but ten could not be converted: Could not convert string 'ten' to UINT8
 
 
 query

@@ -7,7 +7,7 @@ CREATE JOB jep_self AFTER 1 HOUR AS DROP JOB jep_self;
 
 
 statement ok
-PREPARE jep_run_self AS SELECT * FROM execute_job('jep_self');
+PREPARE jep_run_self AS EXECUTE JOB jep_self;
 
 
 statement ok
@@ -25,7 +25,7 @@ CREATE JOB jep_replace AFTER 1 HOUR AS CREATE OR REPLACE JOB jep_replace AFTER 1
 
 
 statement ok
-PREPARE jep_run_replace AS SELECT * FROM execute_job('jep_replace');
+PREPARE jep_run_replace AS EXECUTE JOB jep_replace;
 
 
 statement ok
@@ -41,7 +41,7 @@ CREATE JOB jep_client AFTER 1 HOUR AS INSERT INTO jep_log VALUES (2);
 
 
 statement ok
-PREPARE jep_run_client AS SELECT * FROM execute_job('jep_client');
+PREPARE jep_run_client AS EXECUTE JOB jep_client;
 
 
 statement ok
@@ -67,3 +67,9 @@ v
 1
 2
 3
+
+
+statement error
+PREPARE jep_run_missing AS EXECUTE JOB jep_missing;
+----
+db error: ERROR: Job with name jep_missing does not exist!<slt:ignore>

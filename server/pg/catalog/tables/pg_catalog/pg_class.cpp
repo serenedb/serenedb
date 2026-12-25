@@ -60,8 +60,10 @@ constexpr SystemIndex kIndexes[] = {
 
 std::optional<std::vector<std::string>> Reloptions(
   const catalog::SearchTableEntry& table) {
+  const auto options = table.ExplicitOptions();
   std::vector<std::string> result;
-  for (const auto& option : table.ExplicitOptions()) {
+  result.reserve(options.size());
+  for (const auto& option : options) {
     result.emplace_back(
       absl::StrCat(option.name, "=", option.value.ToString()));
   }

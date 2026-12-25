@@ -47,7 +47,7 @@ static bool IsReliableDistinctCount(DistinctCountSource source) {
 
 static void UpdateMaxDistinctCount(optional_idx &target, idx_t distinct_count) {
 	if (target.IsValid()) {
-		target = MaxValue(target.GetIndex(), distinct_count);
+		target = std::max(target.GetIndex(), distinct_count);
 		return;
 	}
 	target = distinct_count;
@@ -81,7 +81,7 @@ void DomainEstimate::Update(const DistinctCount &distinct_count) {
 	} else if (distinct_count.source == DistinctCountSource::MIN_MAX) {
 		UpdateMaxDistinctCount(min_max_distinct_count, distinct_count.distinct_count);
 	} else {
-		fallback_distinct_count = MinValue(distinct_count.distinct_count, fallback_distinct_count);
+		fallback_distinct_count = std::min(distinct_count.distinct_count, fallback_distinct_count);
 	}
 }
 
@@ -95,8 +95,8 @@ public:
 	//! Column binding sets that are equivalent in a join plan.
 	column_binding_set_t equivalent_relations;
 	DomainEstimate domain_estimate;
-	vector<reference<JoinPredicate>> predicates;
-	vector<string> column_names;
+	std::vector<std::reference_wrapper<JoinPredicate>> predicates;
+	std::vector<std::string> column_names;
 };
 
 struct FilterInfoWithTotalDomains {
@@ -114,8 +114,8 @@ public:
 	JoinPredicate &GetPredicate() const;
 
 public:
-	reference<JoinPredicate> predicate;
-	reference<const DomainEstimate> domain_estimate;
+	std::reference_wrapper<JoinPredicate> predicate;
+	std::reference_wrapper<const DomainEstimate> domain_estimate;
 };
 
 struct Subgraph2Denominator {
@@ -178,20 +178,20 @@ public:
 public:
 	// Must be a double. Otherwise we can lose significance between different join orders.
 	double cardinality_before_filters;
-	vector<string> table_names_joined;
-	vector<string> column_names;
+	std::vector<std::string> table_names_joined;
+	std::vector<std::string> column_names;
 };
 
 struct CardinalityEstimatorState {
-	vector<RelationsSetToStats> relation_set_stats;
+	std::vector<RelationsSetToStats> relation_set_stats;
 	reference_map_t<JoinRelationSet, CardinalityHelper> relation_set_2_cardinality;
-	vector<RelationStats> relation_stats;
-	vector<optional_ptr<FilterInfo>> or_filters;
+	std::vector<RelationStats> relation_stats;
+	std::vector<optional_ptr<FilterInfo>> or_filters;
 };
 
 CardinalityEstimator::CardinalityEstimator(JoinRelationSetManager &set_manager,
                                            const JoinPredicateModel &predicate_model)
-    : state(make_uniq<CardinalityEstimatorState>()), set_manager(set_manager), predicate_model(predicate_model) {
+    : state(std::make_unique<CardinalityEstimatorState>()), set_manager(set_manager), predicate_model(predicate_model) {
 }
 
 CardinalityEstimator::~CardinalityEstimator() {
@@ -346,9 +346,9 @@ double CardinalityEstimator::GetNumerator(JoinRelationSet &set) {
 	return numerator;
 }
 
-vector<FilterInfoWithTotalDomains> GetEdges(vector<RelationsSetToStats> &relations_to_tdom,
+std::vector<FilterInfoWithTotalDomains> GetEdges(std::vector<RelationsSetToStats> &relations_to_tdom,
                                             JoinRelationSet &requested_set) {
-	vector<FilterInfoWithTotalDomains> res;
+	std::vector<FilterInfoWithTotalDomains> res;
 	for (auto &relation_2_tdom : relations_to_tdom) {
 		for (auto predicate_ref : relation_2_tdom.predicates) {
 			auto &predicate = predicate_ref.get();
@@ -387,9 +387,9 @@ bool EdgeConnects(FilterInfoWithTotalDomains &edge, Subgraph2Denominator &subgra
 	return false;
 }
 
-vector<idx_t> SubgraphsConnectedByEdge(FilterInfoWithTotalDomains &edge, vector<Subgraph2Denominator> &subgraphs,
+std::vector<idx_t> SubgraphsConnectedByEdge(FilterInfoWithTotalDomains &edge, std::vector<Subgraph2Denominator> &subgraphs,
                                        JoinRelationSetManager &set_manager) {
-	vector<idx_t> res;
+	std::vector<idx_t> res;
 	if (subgraphs.empty()) {
 		return res;
 	} else {
@@ -564,7 +564,7 @@ double CardinalityEstimator::GetJoinPairCap(JoinRelationSet &join_pair) {
 		if (cardinality <= 0) {
 			return 0;
 		}
-		cap = MinValue(cap, cardinality);
+		cap = std::min(cardinality, cap);
 	}
 	return cap == NumericLimits<double>::Maximum() ? 0 : cap;
 }
@@ -661,13 +661,13 @@ enum class DenominatorEdgeKind : uint8_t {
 	OTHER
 };
 
-static bool EquivalenceGroupApplied(FilterInfoWithTotalDomains &edge, const unordered_set<idx_t> &applied_groups) {
+static bool EquivalenceGroupApplied(FilterInfoWithTotalDomains &edge, const irs::containers::NodeHashSet<idx_t> &applied_groups) {
 	auto equality_class_index = edge.GetPredicate().GetEqualityClassIndex();
 	return equality_class_index.IsValid() && applied_groups.count(equality_class_index.GetIndex()) > 0;
 }
 
 static DenominatorEdgeKind ClassifyDenominatorEdge(FilterInfoWithTotalDomains &edge,
-                                                   const unordered_set<idx_t> &applied_groups) {
+                                                   const irs::containers::NodeHashSet<idx_t> &applied_groups) {
 	if (EquivalenceGroupApplied(edge, applied_groups)) {
 		return DenominatorEdgeKind::REDUNDANT_TRANSITIVE_EQUALITY;
 	}
@@ -702,11 +702,11 @@ static void RegisterEqualityJoinPair(FilterInfoWithTotalDomains &edge, JoinRelat
 }
 
 struct DenominatorState {
-	vector<Subgraph2Denominator> subgraphs;
-	unordered_set<idx_t> applied_equivalence_groups;
+	std::vector<Subgraph2Denominator> subgraphs;
+	irs::containers::NodeHashSet<idx_t> applied_equivalence_groups;
 	reference_map_t<JoinRelationSet, CompositeJoinPairStats> join_pair_stats;
 	reference_set_t<JoinRelationSet> capped_join_pairs;
-	unordered_set<idx_t> unused_edge_tdoms;
+	irs::containers::NodeHashSet<idx_t> unused_edge_tdoms;
 };
 
 static bool DenominatorSubgraphComplete(DenominatorState &state, JoinRelationSet &set) {
@@ -808,7 +808,7 @@ void CardinalityEstimator::ExtendDenominatorSubgraph(idx_t subgraph_index, Filte
 	                           state.capped_join_pairs);
 }
 
-void CardinalityEstimator::MergeDenominatorSubgraphs(const vector<idx_t> &subgraph_connections,
+void CardinalityEstimator::MergeDenominatorSubgraphs(const std::vector<idx_t> &subgraph_connections,
                                                      FilterInfoWithTotalDomains &edge, DenominatorState &state) {
 	D_ASSERT(subgraph_connections.size() == 2);
 	D_ASSERT(subgraph_connections.at(0) < subgraph_connections.at(1));
@@ -965,12 +965,12 @@ void CardinalityEstimator::UpdateTotalDomains(optional_ptr<JoinRelationSet> set,
 
 // LCOV_EXCL_START
 
-void CardinalityEstimator::AddRelationNamesToRelationStats(vector<RelationStats> &stats) {
+void CardinalityEstimator::AddRelationNamesToRelationStats(std::vector<RelationStats> &stats) {
 #ifdef DEBUG
 	for (auto &total_domain : state->relation_set_stats) {
 		for (auto &binding : total_domain.equivalent_relations) {
 			D_ASSERT(binding.table_index.index < stats.size());
-			string column_name;
+			std::string column_name;
 			if (binding.column_index < stats[binding.table_index.index].columns.size()) {
 				column_name = stats[binding.table_index.index].columns[binding.column_index].name.GetIdentifierName();
 			} else {

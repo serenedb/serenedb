@@ -1,13 +1,18 @@
 #include "iresearch/common/sorting/hashed_sort.hpp"
 #include "iresearch/main/client_context.hpp"
+#include "iresearch/common/fault_points.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
+#include "iresearch/common/sorting/hash_grouping.hpp"
 #include "iresearch/common/sorting/partition_key_tracker.hpp"
 #include "iresearch/common/sorting/sorted_run.hpp"
 #include "iresearch/common/radix_partitioning.hpp"
 #include "iresearch/common/types/hyperloglog.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
+#include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/parallel/thread_context.hpp"
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
+
+#include <algorithm>
 
 namespace duckdb {
 
@@ -16,25 +21,27 @@ namespace duckdb {
 //===--------------------------------------------------------------------===//
 class HashedSortGroup {
 public:
-	using Orders = vector<BoundOrderByNode>;
-	using Types = vector<LogicalType>;
+	using Orders = std::vector<BoundOrderByNode>;
+	using Types = std::vector<LogicalType>;
 
 	HashedSortGroup(ClientContext &client, Sort &sort, idx_t group_idx);
 
 	const idx_t group_idx;
-	atomic<idx_t> count;
+	std::atomic<idx_t> count;
 
 	//	Sink
 	Sort &sort;
-	unique_ptr<GlobalSinkState> sort_global;
+	std::unique_ptr<GlobalSinkState> sort_global;
+	std::vector<HashGrouping::Batch> batches;
 
 	//	Source
-	mutex scan_lock;
+	std::unique_ptr<HashGrouping> grouping;
+	absl::Mutex scan_lock;
 	TupleDataParallelScanState parallel_scan;
-	atomic<idx_t> tasks_completed;
-	unique_ptr<GlobalSourceState> sort_source;
-	unique_ptr<ColumnDataCollection> direct_column_data;
-	vector<unique_ptr<ColumnDataCollection>> direct_column_fragments;
+	std::atomic<idx_t> tasks_completed;
+	std::unique_ptr<GlobalSourceState> sort_source;
+	std::unique_ptr<ColumnDataCollection> direct_column_data;
+	std::vector<std::unique_ptr<ColumnDataCollection>> direct_column_fragments;
 };
 
 HashedSortGroup::HashedSortGroup(ClientContext &client, Sort &sort, idx_t group_idx)
@@ -42,28 +49,102 @@ HashedSortGroup::HashedSortGroup(ClientContext &client, Sort &sort, idx_t group_
 	sort_global = sort.GetGlobalSinkState(client);
 }
 
+struct HashedSortBatchEnd {
+	idx_t batch;
+	std::vector<idx_t> rows;
+};
+
+class BatchEndSplitter : public PartitionedTupleDataRepartitionKeyTracker {
+public:
+	BatchEndSplitter(std::vector<HashedSortBatchEnd> &ends_p, const idx_t from_bits_p, const PartitionedTupleData &target_p,
+	                 std::unique_ptr<RepartitionKeyTracker> key_tracker_p)
+	    : ends(ends_p), from_bits(from_bits_p), target(target_p), key_tracker(std::move(key_tracker_p)) {
+		split.reserve(ends.size());
+		for (const auto &end : ends) {
+			split.emplace_back(end.batch, std::vector<idx_t>(RadixPartitioning::NumberOfPartitions(target.GetRadixBits())));
+		}
+	}
+
+	void RepartitionChunk(TupleDataCollection &source_partition, TupleDataChunkState &source_chunk,
+	                      PartitionedTupleDataAppendState &target_append, const idx_t count) final {
+		if (key_tracker) {
+			key_tracker->RepartitionChunk(source_partition, source_chunk, target_append, count);
+		}
+		const auto hashes = FlatVector::GetData<hash_t>(*target_append.utility_vector);
+		const auto source = RadixPartitioning::ApplyMask(hashes[0], from_bits);
+		if (source != partition) {
+			partition = source;
+			partition_rows = 0;
+			split_count = 0;
+		}
+		const auto chunk_begin = partition_rows;
+		partition_rows += count;
+		const auto first = split_count;
+		while (split_count < ends.size() && ends[split_count].rows[partition] <= partition_rows) {
+			++split_count;
+		}
+		if (split_count == first) {
+			return;
+		}
+
+		const auto to_bits = target.GetRadixBits();
+		const auto fanout = RadixPartitioning::NumberOfPartitions(to_bits - from_bits);
+		const auto offset = partition * fanout;
+		const auto last_rows = split[split_count - 1].rows.data();
+		for (idx_t i = offset; i < offset + fanout; ++i) {
+			last_rows[i] = target.GetRowCount(target_append, i);
+		}
+		auto row = partition_rows;
+		for (auto i = split_count; i-- > first;) {
+			const auto rows = split[i].rows.data();
+			if (i + 1 < split_count) {
+				std::copy_n(split[i + 1].rows.data() + offset, fanout, rows + offset);
+			}
+			for (const auto end = ends[i].rows[partition]; row > end; --row) {
+				--rows[RadixPartitioning::ApplyMask(hashes[row - chunk_begin - 1], to_bits)];
+			}
+		}
+	}
+
+	void Finish() {
+		ends = std::move(split);
+	}
+
+private:
+	std::vector<HashedSortBatchEnd> &ends;
+	const idx_t from_bits;
+	const PartitionedTupleData &target;
+	const std::unique_ptr<RepartitionKeyTracker> key_tracker;
+	std::vector<HashedSortBatchEnd> split;
+	idx_t partition = DConstants::INVALID_INDEX;
+	idx_t partition_rows = 0;
+	idx_t split_count = 0;
+};
+
 //===--------------------------------------------------------------------===//
 // HashedSortGlobalSinkState
 //===--------------------------------------------------------------------===//
 class HashedSortGlobalSinkState : public GlobalSinkState {
 public:
-	using HashGroupPtr = unique_ptr<HashedSortGroup>;
-	using Orders = vector<BoundOrderByNode>;
-	using Types = vector<LogicalType>;
+	using HashGroupPtr = std::unique_ptr<HashedSortGroup>;
+	using Orders = std::vector<BoundOrderByNode>;
+	using Types = std::vector<LogicalType>;
 
-	using GroupingPartition = unique_ptr<PartitionedTupleData>;
-	using GroupingAppend = unique_ptr<PartitionedTupleDataAppendState>;
+	using GroupingPartition = std::unique_ptr<PartitionedTupleData>;
+	using GroupingAppend = std::unique_ptr<PartitionedTupleDataAppendState>;
 
 	HashedSortGlobalSinkState(ClientContext &client, const HashedSort &hashed_sort);
 
 	// OVER(PARTITION BY...) (hash grouping)
-	unique_ptr<PartitionedTupleData> CreatePartition(idx_t new_bits) const;
-	unique_ptr<RepartitionKeyTracker> CreateRepartitionKeyTracker(PartitionKeyTracker &tracker) const;
+	std::unique_ptr<PartitionedTupleData> CreatePartition(idx_t new_bits) const;
+	std::unique_ptr<RepartitionKeyTracker> CreateRepartitionKeyTracker(PartitionKeyTracker &tracker) const;
 	void SyncPartitioning(const HashedSortGlobalSinkState &other);
 	void UpdateLocalPartition(GroupingPartition &local_partition, GroupingAppend &partition_append,
-	                          optional_ptr<PartitionKeyTracker> local_tracker);
+	                          optional_ptr<PartitionKeyTracker> local_tracker,
+	                          std::vector<HashedSortBatchEnd> &batch_ends);
 	void CombineLocalPartition(GroupingPartition &local_partition, GroupingAppend &local_append,
-	                           optional_ptr<PartitionKeyTracker> local_tracker);
+	                           optional_ptr<PartitionKeyTracker> local_tracker, const HashBinTracker &local_bins,
+	                           std::vector<HashedSortBatchEnd> &batch_ends, idx_t last_batch);
 	ProgressData GetSinkProgress(ClientContext &context, const ProgressData source_progress) const;
 	bool CanBypassSort(idx_t hash_bin) const;
 
@@ -72,34 +153,37 @@ public:
 	const HashedSort &hashed_sort;
 	BufferManager &buffer_manager;
 	Allocator &allocator;
-	mutable mutex lock;
+	mutable absl::Mutex lock;
 
 	// OVER(PARTITION BY...) (hash grouping)
 	GroupingPartition grouping_data;
 	//! Payload plus hash column
-	shared_ptr<TupleDataLayout> grouping_types_ptr;
-	unique_ptr<PartitionKeyTracker> single_key_tracker;
+	std::shared_ptr<TupleDataLayout> grouping_types_ptr;
+	std::unique_ptr<PartitionKeyTracker> single_key_tracker;
+	HashBinTracker hash_bins;
 	//! The number of radix bits if this partition is being synced with another
 	idx_t fixed_bits;
 
 	// OVER(...) (sorting)
-	vector<HashGroupPtr> hash_groups;
+	std::vector<HashGroupPtr> hash_groups;
 
 	// Threading
 	idx_t max_bits;
-	atomic<idx_t> count;
+	std::atomic<idx_t> count;
 
 private:
 	void Rehash(idx_t cardinality);
-	void SyncLocalPartition(GroupingPartition &local_partition, GroupingAppend &local_append,
-	                        optional_ptr<PartitionKeyTracker> local_tracker);
+	void Repartition(GroupingPartition &local_partition, GroupingAppend &local_append,
+	                 optional_ptr<PartitionKeyTracker> local_tracker, std::vector<HashedSortBatchEnd> &batch_ends,
+	                 idx_t new_bits);
+	void AddBatches(idx_t group_idx, idx_t rows, const std::vector<HashedSortBatchEnd> &batch_ends, idx_t last_batch);
 };
 
 HashedSortGlobalSinkState::HashedSortGlobalSinkState(ClientContext &client, const HashedSort &hashed_sort)
     : client(client), hashed_sort(hashed_sort), buffer_manager(BufferManager::GetBufferManager(client)),
       allocator(Allocator::Get(client)), fixed_bits(0), max_bits(1), count(0) {
 	if (hashed_sort.can_bypass_single_key_sort) {
-		single_key_tracker = make_uniq<PartitionKeyTracker>(allocator, hashed_sort.partition_key_types);
+		single_key_tracker = std::make_unique<PartitionKeyTracker>(allocator, hashed_sort.partition_key_types);
 	}
 
 	const auto memory_per_thread = PhysicalOperator::GetMaxThreadMemory(client);
@@ -108,7 +192,7 @@ HashedSortGlobalSinkState::HashedSortGlobalSinkState(ClientContext &client, cons
 		++max_bits;
 	}
 
-	grouping_types_ptr = make_shared_ptr<TupleDataLayout>();
+	grouping_types_ptr = std::make_shared<TupleDataLayout>();
 	auto &payload_types = hashed_sort.payload_types;
 	auto types = payload_types;
 	types.push_back(LogicalType::HASH);
@@ -116,16 +200,16 @@ HashedSortGlobalSinkState::HashedSortGlobalSinkState(ClientContext &client, cons
 	Rehash(hashed_sort.estimated_cardinality);
 }
 
-unique_ptr<PartitionedTupleData> HashedSortGlobalSinkState::CreatePartition(idx_t new_bits) const {
+std::unique_ptr<PartitionedTupleData> HashedSortGlobalSinkState::CreatePartition(idx_t new_bits) const {
 	auto &payload_types = hashed_sort.payload_types;
 	const auto hash_col_idx = payload_types.size();
-	return make_uniq<PartitionedTupleData>(buffer_manager, grouping_types_ptr, MemoryTag::WINDOW, new_bits,
+	return std::make_unique<PartitionedTupleData>(buffer_manager, grouping_types_ptr, MemoryTag::WINDOW, new_bits,
 	                                       hash_col_idx, client);
 }
 
-unique_ptr<RepartitionKeyTracker>
+std::unique_ptr<RepartitionKeyTracker>
 HashedSortGlobalSinkState::CreateRepartitionKeyTracker(PartitionKeyTracker &tracker) const {
-	return make_uniq<RepartitionKeyTracker>(allocator, tracker, hashed_sort.partition_key_types,
+	return std::make_unique<RepartitionKeyTracker>(allocator, tracker, hashed_sort.partition_key_types,
 	                                        hashed_sort.partition_key_ids);
 }
 
@@ -139,7 +223,7 @@ void HashedSortGlobalSinkState::Rehash(idx_t cardinality) {
 	const auto bits = grouping_data ? grouping_data->GetRadixBits() : 0;
 	auto new_bits = bits ? bits : 4;
 	while (new_bits < max_bits && (cardinality / RadixPartitioning::NumberOfPartitions(new_bits)) > partition_size) {
-		new_bits = MinValue(new_bits + 2, max_bits);
+		new_bits = std::min(new_bits + 2, max_bits);
 	}
 
 	// Repartition the grouping data
@@ -151,37 +235,38 @@ void HashedSortGlobalSinkState::Rehash(idx_t cardinality) {
 	}
 }
 
-void HashedSortGlobalSinkState::SyncLocalPartition(GroupingPartition &local_partition, GroupingAppend &local_append,
-                                                   optional_ptr<PartitionKeyTracker> local_tracker) {
-	// We are done if the local_partition is right sized.
-	const auto new_bits = grouping_data->GetRadixBits();
-	if (local_partition->GetRadixBits() == new_bits) {
-		return;
-	}
-
-	// If the local partition is now too small, flush it and reallocate
+void HashedSortGlobalSinkState::Repartition(GroupingPartition &local_partition, GroupingAppend &local_append,
+                                            optional_ptr<PartitionKeyTracker> local_tracker,
+                                            std::vector<HashedSortBatchEnd> &batch_ends, const idx_t new_bits) {
 	auto new_partition = CreatePartition(new_bits);
 	local_partition->FlushAppendState(*local_append);
-	unique_ptr<RepartitionKeyTracker> key_tracker;
+	std::unique_ptr<RepartitionKeyTracker> key_tracker;
 	if (local_tracker) {
 		local_tracker->Reset(new_bits);
 		key_tracker = CreateRepartitionKeyTracker(*local_tracker);
 	}
-	local_partition->Repartition(client, *new_partition, key_tracker.get());
+	if (batch_ends.empty()) {
+		local_partition->Repartition(client, *new_partition, key_tracker.get());
+	} else {
+		BatchEndSplitter splitter(batch_ends, local_partition->GetRadixBits(), *new_partition, std::move(key_tracker));
+		local_partition->Repartition(client, *new_partition, &splitter);
+		splitter.Finish();
+	}
 
 	local_partition = std::move(new_partition);
-	local_append = make_uniq<PartitionedTupleDataAppendState>();
+	local_append = std::make_unique<PartitionedTupleDataAppendState>();
 	local_partition->InitializeAppendState(*local_append);
 }
 
 void HashedSortGlobalSinkState::UpdateLocalPartition(GroupingPartition &local_partition,
                                                      GroupingAppend &partition_append,
-                                                     optional_ptr<PartitionKeyTracker> local_tracker) {
+                                                     optional_ptr<PartitionKeyTracker> local_tracker,
+                                                     std::vector<HashedSortBatchEnd> &batch_ends) {
 	// First call: initialize the local partition
 	if (!local_partition) {
-		lock_guard<mutex> guard(lock);
+		absl::MutexLock guard(lock);
 		local_partition = CreatePartition(grouping_data->GetRadixBits());
-		partition_append = make_uniq<PartitionedTupleDataAppendState>();
+		partition_append = std::make_unique<PartitionedTupleDataAppendState>();
 		local_partition->InitializeAppendState(*partition_append);
 		if (local_tracker) {
 			local_tracker->Reset(local_partition->GetRadixBits());
@@ -193,7 +278,7 @@ void HashedSortGlobalSinkState::UpdateLocalPartition(GroupingPartition &local_pa
 	while (true) {
 		idx_t new_bits;
 		{
-			lock_guard<mutex> guard(lock);
+			absl::MutexLock guard(lock);
 			Rehash(count);
 			new_bits = grouping_data->GetRadixBits();
 		}
@@ -201,18 +286,7 @@ void HashedSortGlobalSinkState::UpdateLocalPartition(GroupingPartition &local_pa
 		if (local_partition->GetRadixBits() == new_bits) {
 			return; // Already in sync
 		}
-
-		auto new_partition = CreatePartition(new_bits);
-		local_partition->FlushAppendState(*partition_append);
-		unique_ptr<RepartitionKeyTracker> key_tracker;
-		if (local_tracker) {
-			local_tracker->Reset(new_bits);
-			key_tracker = CreateRepartitionKeyTracker(*local_tracker);
-		}
-		local_partition->Repartition(client, *new_partition, key_tracker.get());
-		local_partition = std::move(new_partition);
-		partition_append = make_uniq<PartitionedTupleDataAppendState>();
-		local_partition->InitializeAppendState(*partition_append);
+		Repartition(local_partition, partition_append, local_tracker, batch_ends, new_bits);
 	}
 }
 
@@ -228,8 +302,30 @@ void HashedSortGlobalSinkState::SyncPartitioning(const HashedSortGlobalSinkState
 	}
 }
 
+void HashedSortGlobalSinkState::AddBatches(const idx_t group_idx, const idx_t rows,
+                                           const std::vector<HashedSortBatchEnd> &batch_ends,
+                                           const idx_t last_batch) {
+	auto &batches = hash_groups[group_idx]->batches;
+	const auto base = batches.empty() ? 0 : batches.back().end;
+	idx_t begin = 0;
+	const auto add = [&](const idx_t end, const idx_t batch) {
+		if (begin < end) {
+			batches.push_back({base + begin, base + end, batch});
+			begin = end;
+		}
+	};
+	for (const auto &end : batch_ends) {
+		D_ASSERT(end.rows.size() == hash_groups.size());
+		add(end.rows[group_idx], end.batch);
+	}
+	add(rows, last_batch);
+}
+
 void HashedSortGlobalSinkState::CombineLocalPartition(GroupingPartition &local_partition, GroupingAppend &local_append,
-                                                      optional_ptr<PartitionKeyTracker> local_tracker) {
+                                                      optional_ptr<PartitionKeyTracker> local_tracker,
+                                                      const HashBinTracker &local_bins,
+                                                      std::vector<HashedSortBatchEnd> &batch_ends,
+                                                      const idx_t last_batch) {
 	if (!local_partition) {
 		return;
 	}
@@ -237,8 +333,10 @@ void HashedSortGlobalSinkState::CombineLocalPartition(GroupingPartition &local_p
 
 	// Make sure grouping_data doesn't change under us.
 	// Combine has an internal mutex, so this is single-threaded anyway.
-	lock_guard<mutex> guard(lock);
-	SyncLocalPartition(local_partition, local_append, local_tracker);
+	absl::MutexLock guard(lock);
+	if (local_partition->GetRadixBits() != grouping_data->GetRadixBits()) {
+		Repartition(local_partition, local_append, local_tracker, batch_ends, grouping_data->GetRadixBits());
+	}
 	fixed_bits = true;
 
 	//	We now know the number of hash_groups (some may be empty)
@@ -249,20 +347,26 @@ void HashedSortGlobalSinkState::CombineLocalPartition(GroupingPartition &local_p
 
 	//	Create missing HashedSortGroups inside the mutex
 	for (idx_t group_idx = 0; group_idx < groups.size(); ++group_idx) {
-		auto &hash_group = hash_groups[group_idx];
-		if (hash_group) {
+		const auto rows = groups[group_idx]->Count();
+		if (!rows) {
 			continue;
 		}
 
-		auto &group_data = groups[group_idx];
-		if (group_data->Count()) {
-			hash_group = make_uniq<HashedSortGroup>(client, *hashed_sort.sort, group_idx);
+		auto &hash_group = hash_groups[group_idx];
+		if (!hash_group) {
+			hash_group = std::make_unique<HashedSortGroup>(client, *hashed_sort.sort, group_idx);
+		}
+		if (hashed_sort.group_partitions) {
+			AddBatches(group_idx, rows, batch_ends, last_batch);
 		}
 	}
 
 	//	Combine the thread data into the global data
 	if (single_key_tracker && local_tracker) {
 		single_key_tracker->Combine(*local_tracker);
+	}
+	if (hashed_sort.group_partitions) {
+		hash_bins.Combine(local_bins, grouping_data->GetRadixBits());
 	}
 	grouping_data->Combine(*local_partition);
 }
@@ -284,6 +388,11 @@ SinkFinalizeType HashedSort::Finalize(ClientContext &client, OperatorSinkFinaliz
 		return SinkFinalizeType::NO_OUTPUT_POSSIBLE;
 	}
 
+	const auto group_in_memory = group_partitions && !SDB_FAILURE_ARMED("force_external");
+	const auto max_group_size = PhysicalOperator::GetMaxThreadMemory(client);
+	const auto max_sort_rows =
+	    std::max<idx_t>(DEFAULT_ROW_GROUP_SIZE, gsink.count / TaskScheduler::QueryThreads(client));
+
 	// OVER(PARTITION BY...)
 	auto &partitions = gsink.grouping_data->GetPartitions();
 	D_ASSERT(!gsink.hash_groups.empty());
@@ -296,6 +405,12 @@ SinkFinalizeType HashedSort::Finalize(ClientContext &client, OperatorSinkFinaliz
 		auto &hash_group = gsink.hash_groups[hash_bin];
 		if (!hash_group) {
 			continue;
+		}
+
+		if (group_in_memory && partition.SizeInBytes() <= max_group_size) {
+			hash_group->grouping =
+			    std::make_unique<HashGrouping>(client, *this, partition, std::move(hash_group->batches), max_sort_rows,
+			                                   gsink.hash_bins.HasSingleHash(hash_bin));
 		}
 
 		// Prepare to scan into the sort
@@ -317,9 +432,9 @@ ProgressData HashedSort::GetSinkProgress(ClientContext &client, GlobalSinkState 
 //===--------------------------------------------------------------------===//
 class HashedSortLocalSinkState : public LocalSinkState {
 public:
-	using LocalSortStatePtr = unique_ptr<LocalSinkState>;
-	using GroupingPartition = unique_ptr<PartitionedTupleData>;
-	using GroupingAppend = unique_ptr<PartitionedTupleDataAppendState>;
+	using LocalSortStatePtr = std::unique_ptr<LocalSinkState>;
+	using GroupingPartition = std::unique_ptr<PartitionedTupleData>;
+	using GroupingAppend = std::unique_ptr<PartitionedTupleDataAppendState>;
 
 	HashedSortLocalSinkState(ExecutionContext &context, const HashedSort &hashed_sort);
 
@@ -342,7 +457,10 @@ public:
 	//! OVER(PARTITION BY...) (hash grouping)
 	GroupingPartition local_grouping;
 	GroupingAppend grouping_append;
-	unique_ptr<PartitionKeyTracker> single_key_tracker;
+	std::vector<HashedSortBatchEnd> batch_ends;
+	idx_t batch = 0;
+	HashBinTracker hash_bins;
+	std::unique_ptr<PartitionKeyTracker> single_key_tracker;
 
 	//! (optional) HyperLogLog state
 	optional_ptr<ParallelHyperLogLogLocalState> hll;
@@ -351,7 +469,7 @@ public:
 HashedSortLocalSinkState::HashedSortLocalSinkState(ExecutionContext &context, const HashedSort &hashed_sort)
     : hashed_sort(hashed_sort), allocator(Allocator::Get(context.client)), hash_exec(context.client),
       sort_exec(context.client) {
-	vector<LogicalType> group_types;
+	std::vector<LogicalType> group_types;
 	group_types.reserve(hashed_sort.partitions.size());
 	for (idx_t prt_idx = 0; prt_idx < hashed_sort.partitions.size(); prt_idx++) {
 		auto &pexpr = *hashed_sort.partitions[prt_idx].expression.get();
@@ -359,7 +477,7 @@ HashedSortLocalSinkState::HashedSortLocalSinkState(ExecutionContext &context, co
 		hash_exec.AddExpression(pexpr);
 	}
 
-	vector<LogicalType> sort_types;
+	std::vector<LogicalType> sort_types;
 	for (const auto &expr : hashed_sort.sort_exprs) {
 		sort_types.emplace_back(expr->GetReturnType());
 		sort_exec.AddExpression(*expr);
@@ -372,7 +490,7 @@ HashedSortLocalSinkState::HashedSortLocalSinkState(ExecutionContext &context, co
 	payload_chunk.Initialize(allocator, hash_types);
 
 	if (hashed_sort.can_bypass_single_key_sort) {
-		single_key_tracker = make_uniq<PartitionKeyTracker>(allocator, group_types);
+		single_key_tracker = std::make_unique<PartitionKeyTracker>(allocator, group_types);
 	}
 }
 
@@ -393,6 +511,17 @@ void HashedSortLocalSinkState::Hash(DataChunk &input_chunk, Vector &hash_vector)
 	for (idx_t prt_idx = 1; prt_idx < group_chunk.ColumnCount(); ++prt_idx) {
 		VectorOperations::CombineHash(hash_vector, group_chunk.data[prt_idx], count);
 	}
+}
+
+SinkNextBatchType HashedSort::NextBatch(ExecutionContext &context, OperatorSinkNextBatchInput &batch) const {
+	auto &lstate = batch.local_state.Cast<HashedSortLocalSinkState>();
+	if (group_partitions && lstate.local_grouping) {
+		lstate.batch_ends.emplace_back(lstate.batch, lstate.local_grouping->GetRowCounts(*lstate.grouping_append));
+	}
+	if (lstate.partition_info.batch_index.IsValid()) {
+		lstate.batch = lstate.partition_info.batch_index.GetIndex();
+	}
+	return SinkNextBatchType::READY;
 }
 
 SinkResultType HashedSort::Sink(ExecutionContext &context, DataChunk &input_chunk, OperatorSinkInput &sink) const {
@@ -430,9 +559,6 @@ SinkResultType HashedSort::Sink(ExecutionContext &context, DataChunk &input_chun
 	// OVER(PARTITION BY...)
 	auto &hash_vector = payload_chunk.data.back();
 	lstate.Hash(input_chunk, hash_vector);
-	for (idx_t col_idx = 0; col_idx < input_chunk.ColumnCount(); ++col_idx) {
-		payload_chunk.data[col_idx].Reference(input_chunk.data[col_idx]);
-	}
 
 	// Update HLL state with hashes if necessary
 	if (lstate.hll) {
@@ -441,8 +567,11 @@ SinkResultType HashedSort::Sink(ExecutionContext &context, DataChunk &input_chun
 
 	auto &local_grouping = lstate.local_grouping;
 	auto &grouping_append = lstate.grouping_append;
-	gstate.UpdateLocalPartition(local_grouping, grouping_append, lstate.single_key_tracker.get());
+	gstate.UpdateLocalPartition(local_grouping, grouping_append, lstate.single_key_tracker.get(), lstate.batch_ends);
 	local_grouping->Append(*grouping_append, payload_chunk);
+	if (group_partitions) {
+		lstate.hash_bins.Update(hash_vector, input_chunk.size(), local_grouping->GetRadixBits());
+	}
 	if (lstate.single_key_tracker) {
 		lstate.single_key_tracker->Update(lstate.group_chunk, hash_vector, input_chunk.size());
 	}
@@ -462,12 +591,13 @@ SinkCombineResultType HashedSort::Combine(ExecutionContext &context, OperatorSin
 
 	// Flush our data and lock the bit count
 	auto &grouping_append = lstate.grouping_append;
-	gstate.CombineLocalPartition(local_grouping, grouping_append, lstate.single_key_tracker.get());
+	gstate.CombineLocalPartition(local_grouping, grouping_append, lstate.single_key_tracker.get(), lstate.hash_bins,
+	                             lstate.batch_ends, lstate.batch);
 
 	return SinkCombineResultType::FINISHED;
 }
 
-static void BuildDirectColumnData(ClientContext &client, const vector<LogicalType> &payload_types,
+static void BuildDirectColumnData(ClientContext &client, const std::vector<LogicalType> &payload_types,
                                   TupleDataCollection &partition, HashedSortGroup &hash_group) {
 	DataChunk chunk;
 	partition.InitializeScanChunk(hash_group.parallel_scan.scan_state, chunk);
@@ -475,7 +605,7 @@ static void BuildDirectColumnData(ClientContext &client, const vector<LogicalTyp
 	partition.InitializeScan(local_scan);
 
 	auto local_column_data =
-	    make_uniq<ColumnDataCollection>(client, payload_types, ColumnDataAllocatorType::BUFFER_MANAGER_ALLOCATOR);
+	    std::make_unique<ColumnDataCollection>(client, payload_types, ColumnDataAllocatorType::BUFFER_MANAGER_ALLOCATOR);
 	ColumnDataAppendState append_state;
 	local_column_data->InitializeAppend(append_state);
 
@@ -485,7 +615,7 @@ static void BuildDirectColumnData(ClientContext &client, const vector<LogicalTyp
 		combined += chunk.size();
 	}
 
-	lock_guard<mutex> direct_guard(hash_group.scan_lock);
+	absl::MutexLock direct_guard(hash_group.scan_lock);
 	if (combined) {
 		hash_group.direct_column_fragments.emplace_back(std::move(local_column_data));
 		hash_group.count += combined;
@@ -499,7 +629,7 @@ static idx_t ExpectedChunkCount(idx_t count) {
 #endif
 
 static void PackDirectColumnData(HashedSortGroup &hash_group) {
-	lock_guard<mutex> direct_guard(hash_group.scan_lock);
+	absl::MutexLock direct_guard(hash_group.scan_lock);
 	if (hash_group.direct_column_data) {
 		return;
 	}
@@ -538,6 +668,10 @@ void HashedSort::SortColumnData(ExecutionContext &context, hash_t hash_bin, Oper
 
 	auto &hash_group = *gstate.hash_groups[hash_bin];
 
+	if (hash_group.grouping && hash_group.grouping->Run()) {
+		return;
+	}
+
 	if (gstate.CanBypassSort(hash_bin)) {
 		BuildDirectColumnData(context.client, payload_types, partition, hash_group);
 		return;
@@ -562,7 +696,7 @@ void HashedSort::SortColumnData(ExecutionContext &context, hash_t hash_bin, Oper
 	hash_group.count += combined;
 
 	//	Whoever finishes last can Finalize
-	lock_guard<mutex> finalize_guard(hash_group.scan_lock);
+	absl::MutexLock finalize_guard(hash_group.scan_lock);
 	if (hash_group.count == partition.Count() && !hash_group.sort_source) {
 		OperatorSinkFinalizeInput lfinalize {*hash_group.sort_global, finalize.interrupt_state};
 		sort->Finalize(context.client, lfinalize);
@@ -575,8 +709,8 @@ void HashedSort::SortColumnData(ExecutionContext &context, hash_t hash_bin, Oper
 //===--------------------------------------------------------------------===//
 class HashedSortGlobalSourceState : public GlobalSourceState {
 public:
-	using HashGroupPtr = unique_ptr<ColumnDataCollection>;
-	using SortedRunPtr = unique_ptr<SortedRun>;
+	using HashGroupPtr = std::unique_ptr<ColumnDataCollection>;
+	using SortedRunPtr = std::unique_ptr<SortedRun>;
 	using ChunkRow = HashedSort::ChunkRow;
 	using ChunkRows = HashedSort::ChunkRows;
 
@@ -610,8 +744,8 @@ HashedSortGlobalSourceState::HashedSortGlobalSourceState(ClientContext &client, 
 // HashedSort
 //===--------------------------------------------------------------------===//
 void HashedSort::GenerateOrderings(Orders &partitions, Orders &orders,
-                                   const vector<unique_ptr<Expression>> &partition_bys, const Orders &order_bys,
-                                   const vector<unique_ptr<BaseStatistics>> &partition_stats) {
+                                   const std::vector<std::unique_ptr<Expression>> &partition_bys, const Orders &order_bys,
+                                   const std::vector<std::unique_ptr<BaseStatistics>> &partition_stats) {
 	// we sort by both 1) partition by expression list and 2) order by expressions
 	const auto partition_cols = partition_bys.size();
 	for (idx_t prt_idx = 0; prt_idx < partition_cols; prt_idx++) {
@@ -631,14 +765,14 @@ void HashedSort::GenerateOrderings(Orders &partitions, Orders &orders,
 	}
 }
 
-HashedSort::HashedSort(ClientContext &client, const vector<unique_ptr<Expression>> &partition_bys,
-                       const vector<BoundOrderByNode> &order_bys, const Types &input_types,
-                       const vector<unique_ptr<BaseStatistics>> &partition_stats, idx_t estimated_cardinality,
-                       bool require_payload)
-    : SortStrategy(input_types), estimated_cardinality(estimated_cardinality) {
+HashedSort::HashedSort(ClientContext &client, const std::vector<std::unique_ptr<Expression>> &partition_bys,
+                       const std::vector<BoundOrderByNode> &order_bys, const Types &input_types,
+                       const std::vector<std::unique_ptr<BaseStatistics>> &partition_stats, idx_t estimated_cardinality,
+                       bool require_payload, bool group_partitions)
+    : SortStrategy(input_types), estimated_cardinality(estimated_cardinality), group_partitions(group_partitions) {
 	GenerateOrderings(partitions, orders, partition_bys, order_bys, partition_stats);
 	partition_key_count = partitions.size();
-	can_bypass_single_key_sort = partition_key_count > 0 && order_bys.empty();
+	can_bypass_single_key_sort = partition_key_count > 0 && order_bys.empty() && !group_partitions;
 	partition_key_types.reserve(partition_key_count);
 	for (idx_t key_idx = 0; key_idx < partition_key_count; key_idx++) {
 		partition_key_types.push_back(partitions[key_idx].expression->GetReturnType());
@@ -658,7 +792,7 @@ HashedSort::HashedSort(ClientContext &client, const vector<unique_ptr<Expression
 		auto saved = std::move(order.expression);
 		const auto type = saved->GetReturnType();
 		const auto idx = payload_types.size();
-		order.expression = make_uniq<BoundReferenceExpression>(type, idx);
+		order.expression = std::make_unique<BoundReferenceExpression>(type, idx);
 		sort_ids.emplace_back(idx);
 		payload_types.emplace_back(type);
 		sort_exprs.emplace_back(std::move(saved));
@@ -670,7 +804,7 @@ HashedSort::HashedSort(ClientContext &client, const vector<unique_ptr<Expression
 	// If a payload column is required, check whether there is one already
 	if (require_payload) {
 		//	Watch out for duplicate sort keys!
-		unordered_set<column_t> sort_set(sort_ids.begin(), sort_ids.end());
+		irs::containers::NodeHashSet<column_t> sort_set(sort_ids.begin(), sort_ids.end());
 		force_payload = (sort_set.size() >= payload_types.size());
 		if (force_payload) {
 			payload_types.emplace_back(LogicalType::BOOLEAN);
@@ -682,16 +816,16 @@ HashedSort::HashedSort(ClientContext &client, const vector<unique_ptr<Expression
 		partition_ids.emplace_back(i);
 	}
 
-	vector<idx_t> projection_map;
-	sort = make_uniq<Sort>(client, orders, payload_types, projection_map);
+	std::vector<idx_t> projection_map;
+	sort = std::make_unique<Sort>(client, orders, payload_types, projection_map);
 }
 
-unique_ptr<GlobalSinkState> HashedSort::GetGlobalSinkState(ClientContext &client) const {
-	return make_uniq<HashedSortGlobalSinkState>(client, *this);
+std::unique_ptr<GlobalSinkState> HashedSort::GetGlobalSinkState(ClientContext &client) const {
+	return std::make_unique<HashedSortGlobalSinkState>(client, *this);
 }
 
-unique_ptr<LocalSinkState> HashedSort::GetLocalSinkState(ExecutionContext &context) const {
-	return make_uniq<HashedSortLocalSinkState>(context, *this);
+std::unique_ptr<LocalSinkState> HashedSort::GetLocalSinkState(ExecutionContext &context) const {
+	return std::make_unique<HashedSortLocalSinkState>(context, *this);
 }
 
 void HashedSort::RegisterHyperLogLog(LocalSinkState &local_state, ParallelHyperLogLogLocalState &hll_state) const {
@@ -699,8 +833,8 @@ void HashedSort::RegisterHyperLogLog(LocalSinkState &local_state, ParallelHyperL
 	lstate.hll = hll_state;
 }
 
-unique_ptr<GlobalSourceState> HashedSort::GetGlobalSourceState(ClientContext &client, GlobalSinkState &sink) const {
-	return make_uniq<HashedSortGlobalSourceState>(client, sink.Cast<HashedSortGlobalSinkState>());
+std::unique_ptr<GlobalSourceState> HashedSort::GetGlobalSourceState(ClientContext &client, GlobalSinkState &sink) const {
+	return std::make_unique<HashedSortGlobalSourceState>(client, sink.Cast<HashedSortGlobalSinkState>());
 }
 
 const HashedSort::ChunkRows &HashedSort::GetHashGroups(GlobalSourceState &gstate) const {
@@ -718,12 +852,16 @@ static SourceResultType MaterializeHashGroupData(ExecutionContext &context, idx_
 
 	//	OVER(PARTITION BY...)
 	if (gsink.grouping_data) {
-		lock_guard<mutex> reset_guard(hash_group.scan_lock);
+		absl::MutexLock reset_guard(hash_group.scan_lock);
 		auto &partitions = gsink.grouping_data->GetPartitions();
 		if (hash_bin < partitions.size()) {
 			//	Release the memory now that we have finished scanning it.
 			partitions[hash_bin].reset();
 		}
+	}
+
+	if (hash_group.grouping && hash_group.grouping->result) {
+		return SourceResultType::FINISHED;
 	}
 
 	if (!build_runs && gsink.CanBypassSort(hash_bin)) {
@@ -753,6 +891,10 @@ HashedSort::HashGroupPtr HashedSort::GetColumnData(idx_t hash_bin, OperatorSourc
 	auto &gsink = gsource.gsink;
 	auto &hash_group = *gsink.hash_groups[hash_bin];
 
+	if (hash_group.grouping && hash_group.grouping->result) {
+		return std::move(hash_group.grouping->result);
+	}
+
 	if (gsink.CanBypassSort(hash_bin)) {
 		auto result = std::move(hash_group.direct_column_data);
 		if (result && result->Count() == hash_group.count) {
@@ -777,6 +919,12 @@ HashedSort::HashGroupPtr HashedSort::GetColumnData(idx_t hash_bin, OperatorSourc
 	return nullptr;
 }
 
+std::vector<idx_t> HashedSort::GetPartitionBegins(idx_t hash_bin, OperatorSourceInput &source) const {
+	auto &gsource = source.global_state.Cast<HashedSortGlobalSourceState>();
+	auto &hash_group = *gsource.gsink.hash_groups[hash_bin];
+	return hash_group.grouping ? std::move(hash_group.grouping->partition_begins) : std::vector<idx_t>();
+}
+
 SourceResultType HashedSort::MaterializeSortedRun(ExecutionContext &context, idx_t hash_bin,
                                                   OperatorSourceInput &source) const {
 	return MaterializeHashGroupData(context, hash_bin, true, source);
@@ -796,7 +944,7 @@ HashedSort::SortedRunPtr HashedSort::GetSortedRun(ClientContext &client, idx_t h
 	auto result = sort.GetSortedRun(sort_global);
 	if (!result) {
 		D_ASSERT(hash_group.count == 0);
-		result = make_uniq<SortedRun>(client, sort, false);
+		result = std::make_unique<SortedRun>(client, sort, false);
 	}
 
 	hash_group.sort_source.reset();

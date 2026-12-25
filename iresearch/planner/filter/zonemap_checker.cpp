@@ -3,7 +3,7 @@
 #include "iresearch/common/algorithm.hpp"
 #include "iresearch/common/operator/comparison_operators.hpp"
 #include "iresearch/common/operator/subtract.hpp"
-#include "iresearch/common/optional.hpp"
+#include <optional>
 #include "iresearch/common/types/hugeint.hpp"
 #include "iresearch/function/scalar_function.hpp"
 #include "iresearch/planner/expression/bound_between_expression.hpp"
@@ -154,7 +154,7 @@ struct RangeCover<true> {
 template <class T, bool COVER_RANGE>
 class InZonemapChecker final : public ZonemapChecker {
 public:
-	explicit InZonemapChecker(const vector<const Value *> &values) {
+	explicit InZonemapChecker(const std::vector<const Value *> &values) {
 		constants.reserve(values.size());
 		for (auto *value : values) {
 			constants.push_back(value->GetValueUnsafe<T>());
@@ -193,7 +193,7 @@ private:
 	}
 
 private:
-	vector<T> constants;
+	std::vector<T> constants;
 };
 
 class StringComparisonZonemapChecker final : public ZonemapChecker {
@@ -245,7 +245,7 @@ private:
 
 class StringInZonemapChecker final : public ZonemapChecker {
 public:
-	explicit StringInZonemapChecker(const vector<const Value *> &values) {
+	explicit StringInZonemapChecker(const std::vector<const Value *> &values) {
 		constants.reserve(values.size());
 		for (auto *value : values) {
 			constants.emplace_back(StringValue::Get(*value));
@@ -283,7 +283,7 @@ public:
 	}
 
 private:
-	vector<string_t> constants;
+	std::vector<string_t> constants;
 };
 
 class NullFlagsZonemapChecker final : public ZonemapChecker {
@@ -344,7 +344,7 @@ public:
 
 class NotZonemapChecker final : public ZonemapChecker {
 public:
-	explicit NotZonemapChecker(unique_ptr<ZonemapChecker> child_p) : child(std::move(child_p)) {
+	explicit NotZonemapChecker(std::unique_ptr<ZonemapChecker> child_p) : child(std::move(child_p)) {
 	}
 
 	FilterPropagateResult Check(const BaseStatistics &stats, optional_ptr<ClientContext> context) const final {
@@ -356,7 +356,7 @@ public:
 	}
 
 private:
-	unique_ptr<ZonemapChecker> child;
+	std::unique_ptr<ZonemapChecker> child;
 };
 
 template <bool IS_AND>
@@ -401,7 +401,7 @@ static FilterPropagateResult ConjunctionIdentity() {
 template <bool IS_AND>
 class ConjunctionZonemapChecker final : public ZonemapChecker {
 public:
-	ConjunctionZonemapChecker(vector<unique_ptr<ZonemapChecker>> children_p, FilterPropagateResult folded_p)
+	ConjunctionZonemapChecker(std::vector<std::unique_ptr<ZonemapChecker>> children_p, FilterPropagateResult folded_p)
 	    : children(std::move(children_p)), folded(folded_p) {
 		for (auto &child : children) {
 			fully_compiled = fully_compiled && child->IsFullyCompiled();
@@ -424,7 +424,7 @@ public:
 	}
 
 private:
-	vector<unique_ptr<ZonemapChecker>> children;
+	std::vector<std::unique_ptr<ZonemapChecker>> children;
 	FilterPropagateResult folded;
 	bool fully_compiled = true;
 };
@@ -432,7 +432,7 @@ private:
 class PruneCallbackZonemapChecker final : public ZonemapChecker {
 public:
 	PruneCallbackZonemapChecker(const BoundFunctionExpression &function_p,
-	                            vector<unique_ptr<BaseStatistics>> constant_stats_p, vector<idx_t> column_children_p)
+	                            std::vector<std::unique_ptr<BaseStatistics>> constant_stats_p, std::vector<idx_t> column_children_p)
 	    : function(function_p), constant_stats(std::move(constant_stats_p)),
 	      column_children(std::move(column_children_p)) {
 		child_stats.reserve(constant_stats.size());
@@ -455,16 +455,16 @@ public:
 
 private:
 	const BoundFunctionExpression &function;
-	vector<unique_ptr<BaseStatistics>> constant_stats;
-	vector<idx_t> column_children;
-	mutable vector<optional_ptr<const BaseStatistics>> child_stats;
+	std::vector<std::unique_ptr<BaseStatistics>> constant_stats;
+	std::vector<idx_t> column_children;
+	mutable std::vector<optional_ptr<const BaseStatistics>> child_stats;
 };
 
 //! Root dynamic filter: reads the shared bound the TOP_N operator tightens while the scan runs
 //! (mirrors DynamicFilterScalarFun::FilterPrune).
 class DynamicZonemapChecker final : public ZonemapChecker {
 public:
-	DynamicZonemapChecker(shared_ptr<DynamicFilterData> filter_data_p, LogicalType column_type_p)
+	DynamicZonemapChecker(std::shared_ptr<DynamicFilterData> filter_data_p, LogicalType column_type_p)
 	    : filter_data(std::move(filter_data_p)), column_type(std::move(column_type_p)) {
 	}
 
@@ -485,11 +485,11 @@ public:
 	}
 
 private:
-	shared_ptr<DynamicFilterData> filter_data;
+	std::shared_ptr<DynamicFilterData> filter_data;
 	LogicalType column_type;
 	mutable idx_t compiled_version = 0;
 	mutable Value cached_constant;
-	mutable unique_ptr<ZonemapChecker> compiled;
+	mutable std::unique_ptr<ZonemapChecker> compiled;
 };
 
 class ConstantZonemapChecker final : public ZonemapChecker {
@@ -528,7 +528,7 @@ private:
 // Compile
 //===--------------------------------------------------------------------===//
 template <class OP, class... ARGS>
-static unique_ptr<ZonemapChecker> MakeIntegralChecker(PhysicalType physical, ARGS &&... args) {
+static std::unique_ptr<ZonemapChecker> MakeIntegralChecker(PhysicalType physical, ARGS &&... args) {
 	switch (physical) {
 	case PhysicalType::INT8:
 		return OP::template Make<int8_t>(std::forward<ARGS>(args)...);
@@ -554,7 +554,7 @@ static unique_ptr<ZonemapChecker> MakeIntegralChecker(PhysicalType physical, ARG
 }
 
 template <class OP, class... ARGS>
-static unique_ptr<ZonemapChecker> MakeNumericChecker(PhysicalType physical, ARGS &&... args) {
+static std::unique_ptr<ZonemapChecker> MakeNumericChecker(PhysicalType physical, ARGS &&... args) {
 	switch (physical) {
 	case PhysicalType::BOOL:
 		return OP::template Make<bool>(std::forward<ARGS>(args)...);
@@ -573,23 +573,23 @@ static unique_ptr<ZonemapChecker> MakeNumericChecker(PhysicalType physical, ARGS
 
 struct MakeComparisonChecker {
 	template <class T>
-	static unique_ptr<ZonemapChecker> Make(ExpressionType comparison, const Value &constant) {
+	static std::unique_ptr<ZonemapChecker> Make(ExpressionType comparison, const Value &constant) {
 		switch (comparison) {
 		case ExpressionType::COMPARE_EQUAL:
 		case ExpressionType::COMPARE_NOT_DISTINCT_FROM:
-			return make_uniq<ComparisonZonemapChecker<T, ExpressionType::COMPARE_EQUAL>>(constant);
+			return std::make_unique<ComparisonZonemapChecker<T, ExpressionType::COMPARE_EQUAL>>(constant);
 		case ExpressionType::COMPARE_NOTEQUAL:
-			return make_uniq<ComparisonZonemapChecker<T, ExpressionType::COMPARE_NOTEQUAL>>(constant);
+			return std::make_unique<ComparisonZonemapChecker<T, ExpressionType::COMPARE_NOTEQUAL>>(constant);
 		case ExpressionType::COMPARE_DISTINCT_FROM:
-			return make_uniq<ComparisonZonemapChecker<T, ExpressionType::COMPARE_DISTINCT_FROM>>(constant);
+			return std::make_unique<ComparisonZonemapChecker<T, ExpressionType::COMPARE_DISTINCT_FROM>>(constant);
 		case ExpressionType::COMPARE_LESSTHAN:
-			return make_uniq<ComparisonZonemapChecker<T, ExpressionType::COMPARE_LESSTHAN>>(constant);
+			return std::make_unique<ComparisonZonemapChecker<T, ExpressionType::COMPARE_LESSTHAN>>(constant);
 		case ExpressionType::COMPARE_LESSTHANOREQUALTO:
-			return make_uniq<ComparisonZonemapChecker<T, ExpressionType::COMPARE_LESSTHANOREQUALTO>>(constant);
+			return std::make_unique<ComparisonZonemapChecker<T, ExpressionType::COMPARE_LESSTHANOREQUALTO>>(constant);
 		case ExpressionType::COMPARE_GREATERTHAN:
-			return make_uniq<ComparisonZonemapChecker<T, ExpressionType::COMPARE_GREATERTHAN>>(constant);
+			return std::make_unique<ComparisonZonemapChecker<T, ExpressionType::COMPARE_GREATERTHAN>>(constant);
 		case ExpressionType::COMPARE_GREATERTHANOREQUALTO:
-			return make_uniq<ComparisonZonemapChecker<T, ExpressionType::COMPARE_GREATERTHANOREQUALTO>>(constant);
+			return std::make_unique<ComparisonZonemapChecker<T, ExpressionType::COMPARE_GREATERTHANOREQUALTO>>(constant);
 		default:
 			return nullptr;
 		}
@@ -598,17 +598,17 @@ struct MakeComparisonChecker {
 
 struct MakeBetweenChecker {
 	template <class T>
-	static unique_ptr<ZonemapChecker> Make(ExpressionType lower_comparison, const Value &lower,
+	static std::unique_ptr<ZonemapChecker> Make(ExpressionType lower_comparison, const Value &lower,
 	                                       ExpressionType upper_comparison, const Value &upper) {
-		return make_uniq<BetweenZonemapChecker<T>>(lower_comparison, lower, upper_comparison, upper);
+		return std::make_unique<BetweenZonemapChecker<T>>(lower_comparison, lower, upper_comparison, upper);
 	}
 };
 
 template <bool COVER_RANGE>
 struct MakeInChecker {
 	template <class T>
-	static unique_ptr<ZonemapChecker> Make(const vector<const Value *> &values) {
-		return make_uniq<InZonemapChecker<T, COVER_RANGE>>(values);
+	static std::unique_ptr<ZonemapChecker> Make(const std::vector<const Value *> &values) {
+		return std::make_unique<InZonemapChecker<T, COVER_RANGE>>(values);
 	}
 };
 
@@ -618,13 +618,13 @@ struct MakeInChecker {
 struct CompileResult {
 	CompileResult() = default;
 	template <class T>
-	CompileResult(unique_ptr<T> checker_p) : checker(std::move(checker_p)) { // NOLINT
+	CompileResult(std::unique_ptr<T> checker_p) : checker(std::move(checker_p)) { // NOLINT
 	}
 	CompileResult(FilterPropagateResult verdict_p) : verdict(verdict_p) { // NOLINT
 	}
 
-	unique_ptr<ZonemapChecker> checker;
-	optional<FilterPropagateResult> verdict;
+	std::unique_ptr<ZonemapChecker> checker;
+	std::optional<FilterPropagateResult> verdict;
 };
 
 static CompileResult CompileChecker(const Expression &expr, bool use_context);
@@ -693,7 +693,7 @@ static CompileResult CompileComparison(const BoundFunctionExpression &func) {
 	return ZonemapChecker::CompileComparison(comparison, value);
 }
 
-unique_ptr<ZonemapChecker> ZonemapChecker::CompileComparison(ExpressionType comparison, const Value &constant) {
+std::unique_ptr<ZonemapChecker> ZonemapChecker::CompileComparison(ExpressionType comparison, const Value &constant) {
 	D_ASSERT(!constant.IsNull());
 	const auto physical = constant.type().InternalType();
 	auto checker = MakeNumericChecker<MakeComparisonChecker>(physical, comparison, constant);
@@ -701,9 +701,9 @@ unique_ptr<ZonemapChecker> ZonemapChecker::CompileComparison(ExpressionType comp
 		return checker;
 	}
 	if (physical == PhysicalType::VARCHAR) {
-		return make_uniq<StringComparisonZonemapChecker>(comparison, StringValue::Get(constant));
+		return std::make_unique<StringComparisonZonemapChecker>(comparison, StringValue::Get(constant));
 	}
-	return make_uniq<NullFlagsZonemapChecker>(AllNullComparisonVerdict(comparison));
+	return std::make_unique<NullFlagsZonemapChecker>(AllNullComparisonVerdict(comparison));
 }
 
 static CompileResult CompileBetween(const BoundFunctionExpression &between) {
@@ -736,10 +736,10 @@ static CompileResult CompileBetween(const BoundFunctionExpression &between) {
 		return std::move(checker);
 	}
 	if (physical == PhysicalType::VARCHAR) {
-		return make_uniq<StringBetweenZonemapChecker>(lower_comparison, StringValue::Get(lower_value), upper_comparison,
+		return std::make_unique<StringBetweenZonemapChecker>(lower_comparison, StringValue::Get(lower_value), upper_comparison,
 		                                              StringValue::Get(upper_value));
 	}
-	return make_uniq<NullFlagsZonemapChecker>(FilterPropagateResult::FILTER_ALWAYS_FALSE);
+	return std::make_unique<NullFlagsZonemapChecker>(FilterPropagateResult::FILTER_ALWAYS_FALSE);
 }
 
 static CompileResult CompileIn(const BoundOperatorExpression &op) {
@@ -751,7 +751,7 @@ static CompileResult CompileIn(const BoundOperatorExpression &op) {
 		return CompileRemappedInput(input);
 	}
 	auto &input_type = input.GetReturnType();
-	vector<const Value *> values;
+	std::vector<const Value *> values;
 	values.reserve(op.GetChildren().size() - 1);
 	for (idx_t i = 1; i < op.GetChildren().size(); i++) {
 		auto &child = *op.GetChildren()[i];
@@ -770,7 +770,7 @@ static CompileResult CompileIn(const BoundOperatorExpression &op) {
 		return FilterPropagateResult::FILTER_ALWAYS_FALSE;
 	}
 	const auto physical = input_type.InternalType();
-	unique_ptr<ZonemapChecker> checker;
+	std::unique_ptr<ZonemapChecker> checker;
 	if (input_type.IsIntegral() && physical != PhysicalType::UINT128) {
 		checker = MakeIntegralChecker<MakeInChecker<true>>(physical, values);
 	} else {
@@ -780,9 +780,9 @@ static CompileResult CompileIn(const BoundOperatorExpression &op) {
 		return std::move(checker);
 	}
 	if (physical == PhysicalType::VARCHAR) {
-		return make_uniq<StringInZonemapChecker>(values);
+		return std::make_unique<StringInZonemapChecker>(values);
 	}
-	return make_uniq<NullFlagsZonemapChecker>(FilterPropagateResult::FILTER_ALWAYS_FALSE);
+	return std::make_unique<NullFlagsZonemapChecker>(FilterPropagateResult::FILTER_ALWAYS_FALSE);
 }
 
 static CompileResult CompileNot(const BoundOperatorExpression &op, bool use_context) {
@@ -799,7 +799,7 @@ static CompileResult CompileNot(const BoundOperatorExpression &op, bool use_cont
 	}
 	if (child.GetExpressionClass() == ExpressionClass::BOUND_REF) {
 		if (IsColumnRef(child) && child.GetReturnType().id() == LogicalTypeId::BOOLEAN) {
-			return make_uniq<BoolZonemapChecker<true>>();
+			return std::make_unique<BoolZonemapChecker<true>>();
 		}
 		return FilterPropagateResult::NO_PRUNING_POSSIBLE;
 	}
@@ -810,7 +810,7 @@ static CompileResult CompileNot(const BoundOperatorExpression &op, bool use_cont
 	if (!compiled.checker) {
 		return {};
 	}
-	return make_uniq<NotZonemapChecker>(std::move(compiled.checker));
+	return std::make_unique<NotZonemapChecker>(std::move(compiled.checker));
 }
 
 static CompileResult CompileOperator(const BoundOperatorExpression &op, bool use_context) {
@@ -825,9 +825,9 @@ static CompileResult CompileOperator(const BoundOperatorExpression &op, bool use
 			return CompileRemappedInput(child);
 		}
 		if (op.GetExpressionType() == ExpressionType::OPERATOR_IS_NULL) {
-			return make_uniq<NullZonemapChecker<true>>();
+			return std::make_unique<NullZonemapChecker<true>>();
 		}
-		return make_uniq<NullZonemapChecker<false>>();
+		return std::make_unique<NullZonemapChecker<false>>();
 	}
 	case ExpressionType::COMPARE_IN:
 		return CompileIn(op);
@@ -878,15 +878,15 @@ static CompileResult CompilePruneCallback(const BoundFunctionExpression &func) {
 		if (!IsColumnRef(column)) {
 			return CompileRemappedInput(column);
 		}
-		return make_uniq<DynamicZonemapChecker>(data.filter_data, column.GetReturnType());
+		return std::make_unique<DynamicZonemapChecker>(data.filter_data, column.GetReturnType());
 	}
 	auto &children = func.GetChildren();
-	vector<unique_ptr<BaseStatistics>> constant_stats;
-	vector<idx_t> column_children;
+	std::vector<std::unique_ptr<BaseStatistics>> constant_stats;
+	std::vector<idx_t> column_children;
 	constant_stats.reserve(children.size());
 	for (idx_t child_idx = 0; child_idx < children.size(); child_idx++) {
 		auto &child = *children[child_idx];
-		unique_ptr<BaseStatistics> child_stats;
+		std::unique_ptr<BaseStatistics> child_stats;
 		if (IsColumnRef(child)) {
 			column_children.push_back(child_idx);
 		} else if (child.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT) {
@@ -896,7 +896,7 @@ static CompileResult CompilePruneCallback(const BoundFunctionExpression &func) {
 		}
 		constant_stats.push_back(std::move(child_stats));
 	}
-	return make_uniq<PruneCallbackZonemapChecker>(func, std::move(constant_stats), std::move(column_children));
+	return std::make_unique<PruneCallbackZonemapChecker>(func, std::move(constant_stats), std::move(column_children));
 }
 
 static CompileResult CompileFunction(const BoundFunctionExpression &func, bool use_context) {
@@ -920,8 +920,8 @@ static CompileResult CompileFunction(const BoundFunctionExpression &func, bool u
 
 template <bool IS_AND>
 static bool CollectConjunctionChildren(const BoundConjunctionExpression &conj, bool use_context,
-                                       vector<unique_ptr<ZonemapChecker>> &children, FilterPropagateResult &folded,
-                                       optional<FilterPropagateResult> &stop_verdict) {
+                                       std::vector<std::unique_ptr<ZonemapChecker>> &children, FilterPropagateResult &folded,
+                                       std::optional<FilterPropagateResult> &stop_verdict) {
 	for (auto &child : conj.GetChildren()) {
 		if (stop_verdict) {
 			return true;
@@ -940,7 +940,7 @@ static bool CollectConjunctionChildren(const BoundConjunctionExpression &conj, b
 				continue;
 			}
 			if (IS_AND && IsTerminal<IS_AND>(verdict)) {
-				children.push_back(make_uniq<ConstantZonemapChecker>(verdict));
+				children.push_back(std::make_unique<ConstantZonemapChecker>(verdict));
 				stop_verdict = verdict;
 				continue;
 			}
@@ -954,7 +954,7 @@ static bool CollectConjunctionChildren(const BoundConjunctionExpression &conj, b
 			continue;
 		}
 		if (!compiled.checker) {
-			compiled.checker = make_uniq<FallbackZonemapChecker>(*child, use_context);
+			compiled.checker = std::make_unique<FallbackZonemapChecker>(*child, use_context);
 		}
 		children.push_back(std::move(compiled.checker));
 	}
@@ -963,10 +963,10 @@ static bool CollectConjunctionChildren(const BoundConjunctionExpression &conj, b
 
 template <bool IS_AND>
 static CompileResult CompileConjunction(const BoundConjunctionExpression &conj, bool use_context) {
-	vector<unique_ptr<ZonemapChecker>> children;
+	std::vector<std::unique_ptr<ZonemapChecker>> children;
 	children.reserve(conj.GetChildren().size());
 	auto folded = ConjunctionIdentity<IS_AND>();
-	optional<FilterPropagateResult> stop_verdict;
+	std::optional<FilterPropagateResult> stop_verdict;
 	if (!CollectConjunctionChildren<IS_AND>(conj, use_context, children, folded, stop_verdict)) {
 		return FilterPropagateResult::FILTER_ALWAYS_TRUE;
 	}
@@ -981,7 +981,7 @@ static CompileResult CompileConjunction(const BoundConjunctionExpression &conj, 
 			return std::move(children[0]);
 		}
 	}
-	return make_uniq<ConjunctionZonemapChecker<IS_AND>>(std::move(children), folded);
+	return std::make_unique<ConjunctionZonemapChecker<IS_AND>>(std::move(children), folded);
 }
 
 static CompileResult CompileChecker(const Expression &expr, bool use_context) {
@@ -1003,7 +1003,7 @@ static CompileResult CompileChecker(const Expression &expr, bool use_context) {
 		return CompileFunction(expr.Cast<BoundFunctionExpression>(), use_context);
 	case ExpressionClass::BOUND_REF:
 		if (IsColumnRef(expr) && expr.GetReturnType().id() == LogicalTypeId::BOOLEAN) {
-			return make_uniq<BoolZonemapChecker<false>>();
+			return std::make_unique<BoolZonemapChecker<false>>();
 		}
 		return FilterPropagateResult::NO_PRUNING_POSSIBLE;
 	default:
@@ -1011,15 +1011,15 @@ static CompileResult CompileChecker(const Expression &expr, bool use_context) {
 	}
 }
 
-unique_ptr<ZonemapChecker> ZonemapChecker::Compile(const Expression &expr) {
+std::unique_ptr<ZonemapChecker> ZonemapChecker::Compile(const Expression &expr) {
 	auto compiled = CompileChecker(expr, true);
 	if (compiled.checker) {
 		return std::move(compiled.checker);
 	}
 	if (compiled.verdict) {
-		return make_uniq<ConstantZonemapChecker>(*compiled.verdict);
+		return std::make_unique<ConstantZonemapChecker>(*compiled.verdict);
 	}
-	return make_uniq<FallbackZonemapChecker>(expr, true);
+	return std::make_unique<FallbackZonemapChecker>(expr, true);
 }
 
 } // namespace duckdb

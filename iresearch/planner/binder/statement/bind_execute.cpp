@@ -113,11 +113,11 @@ BoundStatement Binder::Bind(ExecuteStatement &stmt) {
 			continue;
 		}
 		auto cast = BoundCastExpression::AddCastToType(
-		    *this, make_uniq<BoundConstantExpression>(value->second.GetValue()), hint.second);
+		    *this, std::make_unique<BoundConstantExpression>(value->second.GetValue()), hint.second);
 		value->second = BoundParameterData(ExpressionExecutor::EvaluateScalar(context, *cast), hint.second);
 	}
 	prepared->PopulateMissingParameterValues(context, bind_values);
-	unique_ptr<LogicalOperator> rebound_plan;
+	std::unique_ptr<LogicalOperator> rebound_plan;
 
 	RebindQueryInfo rebind = RebindQueryInfo::DO_NOT_REBIND;
 	if (prepared->RequireRebind(context, bind_values)) {
@@ -180,7 +180,7 @@ BoundStatement Binder::Bind(ExecuteStatement &stmt) {
 	result.types = prepared->types;
 
 	prepared->Bind(context, bind_values);
-	auto execute_plan = make_uniq<LogicalExecute>(std::move(prepared));
+	auto execute_plan = std::make_unique<LogicalExecute>(std::move(prepared));
 	execute_plan->statement = entry->second;
 	execute_plan->custom_plan = rebound_plan != nullptr;
 	execute_plan->replaces_plan = replaces_plan;

@@ -4,7 +4,9 @@
 #include "iresearch/catalog/catalog_entry/schema_catalog_entry.hpp"
 #include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
 #include "iresearch/catalog/catalog.hpp"
+#include "iresearch/common/string_util.hpp"
 #include "iresearch/parser/constraints/not_null_constraint.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -19,8 +21,8 @@ CreateTableInfo::CreateTableInfo(SchemaCatalogEntry &schema, const Identifier &n
     : CreateTableInfo(schema.GetQualifiedName(name_p)) {
 }
 
-unique_ptr<CreateInfo> CreateTableInfo::Copy() const {
-	auto result = make_uniq<CreateTableInfo>(GetQualifiedName());
+std::unique_ptr<CreateInfo> CreateTableInfo::Copy() const {
+	auto result = std::make_unique<CreateTableInfo>(GetQualifiedName());
 	CopyProperties(*result);
 	result->columns = columns.Copy();
 	for (auto &constraint : constraints) {
@@ -30,7 +32,7 @@ unique_ptr<CreateInfo> CreateTableInfo::Copy() const {
 		result->partition_keys.push_back(partition->Copy());
 	}
 	for (auto &order : sort_keys) {
-		result->sort_keys.push_back(order->Copy());
+		result->sort_keys.emplace_back(order.type, order.null_order, order.expression->Copy());
 	}
 	result->serial_columns = serial_columns;
 	result->row_type_oid = row_type_oid;
@@ -38,13 +40,13 @@ unique_ptr<CreateInfo> CreateTableInfo::Copy() const {
 		result->options.emplace(option.first, option.second->Copy());
 	}
 	if (query) {
-		result->query = unique_ptr_cast<SQLStatement, SelectStatement>(query->Copy());
+		result->query = irs::utils::downCast<SelectStatement>(query->Copy());
 	}
 	return std::move(result);
 }
 
-string CreateTableInfo::ExtraOptionsToString() const {
-	auto options_sql = absl::StrJoin(options, ",", [](string *out, const auto &entry) {
+std::string CreateTableInfo::ExtraOptionsToString() const {
+	auto options_sql = absl::StrJoin(options, ",", [](std::string *out, const auto &entry) {
 		absl::StrAppend(out, "'", entry.first, "'=", entry.second->ToString());
 	});
 	const bool partitioned = !partition_keys.empty();
@@ -52,11 +54,11 @@ string CreateTableInfo::ExtraOptionsToString() const {
 	const bool with_options = !options.empty();
 	return absl::StrCat(partitioned ? " PARTITIONED BY (" : "", absl::StrJoin(partition_keys, ",", ToStringFormatter()),
 	                    partitioned ? ")" : "", sorted ? " SORTED BY (" : "",
-	                    absl::StrJoin(sort_keys, ",", ToStringFormatter()), sorted ? ")" : "",
+	                    absl::StrJoin(sort_keys, ", ", ToStringFormatter()), sorted ? ")" : "",
 	                    with_options ? " WITH (" : "", options_sql, with_options ? ")" : "");
 }
 
-string CreateTableInfo::ToString() const {
+std::string CreateTableInfo::ToString() const {
 	if (query) {
 		return absl::StrCat(GetCreatePrefix("TABLE"), QualifiedNameToString(),
 		                    TableCatalogEntry::ColumnNamesToSQL(columns), ExtraOptionsToString(), " AS ",

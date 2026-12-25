@@ -8,7 +8,7 @@
 
 namespace duckdb {
 
-static bool TryGetStringStatsMax(const BaseStatistics &stats, string &max) {
+static bool TryGetStringStatsMax(const BaseStatistics &stats, std::string &max) {
 	max = StringStats::Max(stats);
 	// A truncated max stores a prefix. Use the next prefix as its upper bound.
 	return StringStats::GetMaxType(stats) == StringStatsType::EXACT_STATS || StringUtil::FindNextPrefix(max);
@@ -74,8 +74,8 @@ FilterPropagateResult StatisticsPropagator::PropagateComparison(const BaseStatis
 		if (lstats.GetType() != rstats.GetType()) {
 			return FilterPropagateResult::NO_PRUNING_POSSIBLE;
 		}
-		string lmax_storage;
-		string rmax_storage;
+		std::string lmax_storage;
+		std::string rmax_storage;
 		string_t lmin_value;
 		string_t lmax_value;
 		string_t rmin_value;
@@ -117,8 +117,8 @@ FilterPropagateResult StatisticsPropagator::PropagateComparison(const BaseStatis
 	});
 }
 
-unique_ptr<BaseStatistics> StatisticsPropagator::PropagateComparison(BoundFunctionExpression &expr,
-                                                                     unique_ptr<Expression> &expr_ptr) {
+std::unique_ptr<BaseStatistics> StatisticsPropagator::PropagateComparison(BoundFunctionExpression &expr,
+                                                                     std::unique_ptr<Expression> &expr_ptr) {
 	auto &left = BoundComparisonExpression::LeftMutable(expr);
 	auto &right = BoundComparisonExpression::RightMutable(expr);
 	auto left_stats = PropagateExpression(left);
@@ -130,20 +130,20 @@ unique_ptr<BaseStatistics> StatisticsPropagator::PropagateComparison(BoundFuncti
 	auto propagate_result = PropagateComparison(*left_stats, *right_stats, expr.GetExpressionType());
 	switch (propagate_result) {
 	case FilterPropagateResult::FILTER_ALWAYS_TRUE:
-		expr_ptr = make_uniq<BoundConstantExpression>(Value::BOOLEAN(true));
+		expr_ptr = std::make_unique<BoundConstantExpression>(Value::BOOLEAN(true));
 		return PropagateExpression(expr_ptr);
 	case FilterPropagateResult::FILTER_ALWAYS_FALSE:
-		expr_ptr = make_uniq<BoundConstantExpression>(Value::BOOLEAN(false));
+		expr_ptr = std::make_unique<BoundConstantExpression>(Value::BOOLEAN(false));
 		return PropagateExpression(expr_ptr);
 	case FilterPropagateResult::FILTER_TRUE_OR_NULL: {
-		vector<unique_ptr<Expression>> children;
+		std::vector<std::unique_ptr<Expression>> children;
 		children.push_back(std::move(left));
 		children.push_back(std::move(right));
 		expr_ptr = ExpressionRewriter::ConstantOrNull(context, std::move(children), Value::BOOLEAN(true));
 		return nullptr;
 	}
 	case FilterPropagateResult::FILTER_FALSE_OR_NULL: {
-		vector<unique_ptr<Expression>> children;
+		std::vector<std::unique_ptr<Expression>> children;
 		children.push_back(std::move(left));
 		children.push_back(std::move(right));
 		expr_ptr = ExpressionRewriter::ConstantOrNull(context, std::move(children), Value::BOOLEAN(false));

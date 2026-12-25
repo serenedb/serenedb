@@ -1,3 +1,23 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
 #include "iresearch/common/hazard_pointer.hpp"
 
 #include <absl/algorithm/container.h>
@@ -11,8 +31,8 @@ namespace duckdb {
 namespace {
 
 struct ABSL_CACHELINE_ALIGNED HazardSlot {
-	atomic<const void *> pointer {nullptr};
-	atomic<bool> taken {false};
+	std::atomic<const void *> pointer {nullptr};
+	std::atomic<bool> taken {false};
 };
 
 struct SlotBlock {
@@ -20,7 +40,7 @@ struct SlotBlock {
 	SlotBlock *next = nullptr;
 };
 
-atomic<SlotBlock *> blocks {nullptr};
+std::atomic<SlotBlock *> blocks {nullptr};
 
 bool RegisterMembarrier() {
 #ifdef DUCKDB_HAZARD_TSAN
@@ -62,7 +82,7 @@ thread_local ThreadSlot thread_slot;
 
 } // namespace
 
-atomic<const void *> &HazardPointer::Slot() {
+std::atomic<const void *> &HazardPointer::Slot() {
 	if (!thread_slot.slot) {
 		thread_slot.slot = &AcquireSlot();
 	}

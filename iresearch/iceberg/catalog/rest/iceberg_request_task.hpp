@@ -1,9 +1,9 @@
 #pragma once
 
 #include "iresearch/common/error_data.hpp"
-#include "iresearch/common/mutex.hpp"
-#include "iresearch/common/optional.hpp"
-#include "iresearch/common/shared_ptr.hpp"
+#include <absl/synchronization/mutex.h>
+#include <optional>
+#include <memory>
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/parallel/task_executor.hpp"
 
@@ -17,12 +17,12 @@ template <class RESULT>
 class IcebergRequestResult {
 public:
 	bool IsReady() const {
-		lock_guard<mutex> guard(lock);
+		absl::MutexLock guard(lock);
 		return ready;
 	}
 
 	RESULT TakeResult() {
-		lock_guard<mutex> guard(lock);
+		absl::MutexLock guard(lock);
 		if (!ready) {
 			throw InternalException("Iceberg request result is not ready");
 		}
@@ -43,23 +43,23 @@ private:
 	friend class IcebergRequestTask;
 
 	void SetResult(RESULT value) {
-		lock_guard<mutex> guard(lock);
+		absl::MutexLock guard(lock);
 		D_ASSERT(!ready);
 		result.emplace(std::move(value));
 		ready = true;
 	}
 
 	void SetError(ErrorData value) {
-		lock_guard<mutex> guard(lock);
+		absl::MutexLock guard(lock);
 		D_ASSERT(!ready);
 		error = std::move(value);
 		ready = true;
 	}
 
-	mutable mutex lock;
+	mutable absl::Mutex lock;
 	bool ready = false;
 	//! An engaged outer optional can contain an empty RESULT optional (a successfully refused listing).
-	optional<RESULT> result;
+	std::optional<RESULT> result;
 	ErrorData error;
 };
 
@@ -71,7 +71,7 @@ public:
 	using Result = typename REQUEST::Result;
 
 	IcebergRequestTask(TaskExecutor &executor, ClientContext &context, IcebergCatalog &catalog, REQUEST request,
-	                   shared_ptr<IcebergRequestResult<Result>> result)
+	                   std::shared_ptr<IcebergRequestResult<Result>> result)
 	    : BaseExecutorTask(executor), context(context), catalog(catalog), request(std::move(request)),
 	      result(std::move(result)) {
 	}
@@ -96,7 +96,7 @@ public:
 		result->SetError(ErrorData(ExceptionType::INTERRUPT, "Iceberg catalog request was cancelled"));
 	}
 
-	string TaskType() const override {
+	std::string TaskType() const override {
 		return "IcebergRequestTask";
 	}
 
@@ -104,7 +104,7 @@ private:
 	ClientContext &context;
 	IcebergCatalog &catalog;
 	REQUEST request;
-	shared_ptr<IcebergRequestResult<Result>> result;
+	std::shared_ptr<IcebergRequestResult<Result>> result;
 };
 
 } // namespace duckdb

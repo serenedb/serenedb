@@ -44,8 +44,8 @@
 #include <iresearch/main/connection.hpp>
 #include <iresearch/main/prepared_statement.hpp>
 #include <iresearch/main/query_result.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/store/storage.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/static_strings.hpp>
 #include <memory>
@@ -141,7 +141,8 @@ tables AS (
   WHERE (is_title_row OR is_whole_page)
     AND (starts_with(page, 'sql/') OR starts_with(page, 'reference/sql/')
          OR starts_with(page, 'data_import_and_export/') OR starts_with(page, 'data/')
-         OR page = 'reference/settings.md' OR page = 'search/inverted-index.md')
+         OR page IN ('reference/settings.md', 'search/inverted-index.md',
+                    'reference/system-catalogs/sdb-functions.md'))
 ),
 table_rows AS (
   SELECT page, path, breadcrumb, tbl.headers AS headers,
@@ -171,7 +172,8 @@ fn_rows AS (
              THEN headers[1] IN ('Function', 'Aggregate', 'Name')
              ELSE headers[1] IN ('Function', 'Aggregate')
                   AND (starts_with(page, 'data_import_and_export/')
-                       OR starts_with(page, 'data/')) END
+                       OR starts_with(page, 'data/')
+                       OR page = 'reference/system-catalogs/sdb-functions.md') END
 ),
 fn_union AS (
   SELECT 1 AS pref,
@@ -216,13 +218,13 @@ SELECT 'function' AS kind, name, signature, summary, aliases, origin.path, page,
        origin.breadcrumb
 FROM fn_merged
 UNION ALL
-SELECT 'statement', title, title, summary, NULL, path, page, NULL, breadcrumb
+SELECT 'statement', split_part(title, ': ', 1), split_part(title, ': ', 1), summary, NULL, path, page, NULL, breadcrumb
 FROM d WHERE (starts_with(page, 'reference/sql/statements/')
               OR page IN ('reference/sql/select/index.md', 'analytics/performance/query-plans.md'))
    AND is_title_row
    AND NOT starts_with(page, 'reference/sql/statements/create-text-search-dictionary/')
 UNION ALL
-SELECT 'tokenizer', title, title, summary, NULL, path, page, NULL, breadcrumb
+SELECT 'tokenizer', split_part(title, ': ', 1), split_part(title, ': ', 1), summary, NULL, path, page, NULL, breadcrumb
 FROM d WHERE starts_with(page, 'reference/sql/statements/create-text-search-dictionary/') AND is_title_row
    AND page <> 'reference/sql/statements/create-text-search-dictionary/index.md'
 UNION ALL
@@ -297,7 +299,7 @@ class Loader {
  private:
   static constexpr size_t kInsertColumns = 4;
 
-  duckdb::unique_ptr<duckdb::PreparedStatement> PrepareInsert(size_t rows) {
+  std::unique_ptr<duckdb::PreparedStatement> PrepareInsert(size_t rows) {
     std::string sql = absl::StrCat("INSERT INTO ", kTable, " VALUES ");
     for (size_t i = 0; i < rows; ++i) {
       const auto first = kInsertColumns * i + 1;
@@ -329,7 +331,7 @@ class Loader {
       if (batch.size() != kInsertBatch && !tail) {
         return false;
       }
-      duckdb::vector<duckdb::Value> values;
+      std::vector<duckdb::Value> values;
       values.reserve(batch.size() * kInsertColumns);
       for (const auto& doc : batch) {
         values.emplace_back(doc.path);
@@ -433,6 +435,7 @@ std::vector<IndexBlob> ExportImage(duckdb::ClientContext& context,
     };
     const auto state = store.State();
     std::vector<const irs::Segment*> segments;
+    segments.reserve(state->entries.size());
     for (const auto& entry : state->entries) {
       SDB_ENSURE(!entry->piece && (!entry->deleted || entry->deleted->Empty()),
                  "the documentation table ", table_name,

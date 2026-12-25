@@ -12,11 +12,11 @@
 
 namespace duckdb {
 
-PartitionedTupleData::PartitionedTupleData(BufferManager &buffer_manager_p, shared_ptr<TupleDataLayout> layout_ptr_p,
+PartitionedTupleData::PartitionedTupleData(BufferManager &buffer_manager_p, std::shared_ptr<TupleDataLayout> layout_ptr_p,
                                            const MemoryTag tag_p, const idx_t radix_bits_p, const idx_t hash_col_idx_p,
                                            QueryContext context_p, const idx_t skip_bits_p)
     : buffer_manager(buffer_manager_p), context(context_p),
-      stl_allocator(make_shared_ptr<ArenaAllocator>(buffer_manager.GetBufferAllocator())),
+      stl_allocator(std::make_shared<ArenaAllocator>(buffer_manager.GetBufferAllocator())),
       layout_ptr(std::move(layout_ptr_p)), layout(*layout_ptr), tag(tag_p), radix_bits(radix_bits_p),
       hash_col_idx(hash_col_idx_p), skip_bits(skip_bits_p), count(0), data_size(0) {
 	D_ASSERT(radix_bits + skip_bits <= RadixPartitioning::MAX_RADIX_BITS);
@@ -28,7 +28,7 @@ PartitionedTupleData::PartitionedTupleData(BufferManager &buffer_manager_p, shar
 	}
 }
 
-shared_ptr<TupleDataLayout> PartitionedTupleData::GetLayoutPtr() const {
+std::shared_ptr<TupleDataLayout> PartitionedTupleData::GetLayoutPtr() const {
 	return layout_ptr;
 }
 
@@ -50,7 +50,7 @@ void PartitionedTupleData::InitializeAppendState(PartitionedTupleDataAppendState
 
 	if (state.chunk_state.column_ids.empty()) {
 		auto column_count = layout.ColumnCount();
-		vector<column_t> column_ids;
+		std::vector<column_t> column_ids;
 		column_ids.reserve(column_count);
 		for (idx_t col_idx = 0; col_idx < column_count; col_idx++) {
 			column_ids.emplace_back(col_idx);
@@ -97,7 +97,7 @@ void PartitionedTupleData::Append(PartitionedTupleDataAppendState &state, TupleD
 		return;
 	}
 	if (!state.utility_vector) {
-		state.utility_vector = make_uniq<Vector>(LogicalType::HASH);
+		state.utility_vector = std::make_unique<Vector>(LogicalType::HASH);
 	}
 	auto &hashes_v = *state.utility_vector;
 	hashes_v.SetVectorType(VectorType::FLAT_VECTOR);
@@ -194,6 +194,11 @@ idx_t PartitionedTupleData::TakeHashedRows(PartitionedTupleDataAppendState &stat
 	return total_heap_size;
 }
 
+void PartitionedTupleData::AppendRows(PartitionedTupleDataAppendState &state, TupleDataChunkState &input,
+                                      const idx_t count) {
+	Append(state, input, count, radix_bits);
+}
+
 void PartitionedTupleData::FlushAppendState(PartitionedTupleDataAppendState &state) {
 	for (idx_t partition_index = 0; partition_index < partitions.size(); partition_index++) {
 		FinishAppend(state, partition_index);
@@ -228,7 +233,7 @@ void PartitionedTupleData::Combine(PartitionedTupleData &other) {
 	}
 
 	// Now combine the state's partitions into this
-	lock_guard<mutex> guard(lock);
+	absl::MutexLock guard(lock);
 	if (partitions.empty()) {
 		// This is the first merge, we just copy them over
 		partitions = std::move(other.partitions);
@@ -333,13 +338,13 @@ void PartitionedTupleData::Unpin() {
 	}
 }
 
-unsafe_vector<unique_ptr<TupleDataCollection>> &PartitionedTupleData::GetPartitions() {
+std::vector<std::unique_ptr<TupleDataCollection>> &PartitionedTupleData::GetPartitions() {
 	return partitions;
 }
 
-unique_ptr<TupleDataCollection> PartitionedTupleData::GetUnpartitioned() {
+std::unique_ptr<TupleDataCollection> PartitionedTupleData::GetUnpartitioned() {
 	auto data_collection = std::move(partitions[0]);
-	partitions[0] = make_uniq<TupleDataCollection>(buffer_manager, layout_ptr, tag, nullptr, context);
+	partitions[0] = std::make_unique<TupleDataCollection>(buffer_manager, layout_ptr, tag, nullptr, context);
 
 	for (idx_t i = 1; i < partitions.size(); i++) {
 		data_collection->Combine(*partitions[i]);
@@ -361,11 +366,19 @@ idx_t PartitionedTupleData::SizeInBytes() const {
 	return data_size + stl_allocator->AllocationSize();
 }
 
+idx_t PartitionedTupleData::GetAllocatedSizeInBytes() const {
+	idx_t result = stl_allocator->AllocationSize();
+	for (const auto &partition : partitions) {
+		result += partition->GetBlockAllocationSize();
+	}
+	return result;
+}
+
 idx_t PartitionedTupleData::PartitionCount() const {
 	return partitions.size();
 }
 
-void PartitionedTupleData::GetSizesAndCounts(vector<idx_t> &partition_sizes, vector<idx_t> &partition_counts) const {
+void PartitionedTupleData::GetSizesAndCounts(std::vector<idx_t> &partition_sizes, std::vector<idx_t> &partition_counts) const {
 	D_ASSERT(partition_sizes.size() == PartitionCount());
 	D_ASSERT(partition_sizes.size() == partition_counts.size());
 	for (idx_t i = 0; i < PartitionCount(); i++) {
@@ -373,6 +386,15 @@ void PartitionedTupleData::GetSizesAndCounts(vector<idx_t> &partition_sizes, vec
 		partition_sizes[i] += partition.SizeInBytes();
 		partition_counts[i] += partition.Count();
 	}
+}
+
+std::vector<idx_t> PartitionedTupleData::GetRowCounts(const PartitionedTupleDataAppendState &state) const {
+	std::vector<idx_t> counts;
+	counts.reserve(partitions.size());
+	for (idx_t i = 0; i < partitions.size(); ++i) {
+		counts.push_back(GetRowCount(state, i));
+	}
+	return counts;
 }
 
 void PartitionedTupleData::Verify() const {

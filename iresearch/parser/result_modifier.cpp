@@ -26,8 +26,8 @@ bool LimitModifier::Equals(const ResultModifier &other_p) const {
 	return true;
 }
 
-unique_ptr<ResultModifier> LimitModifier::Copy() const {
-	auto copy = make_uniq<LimitModifier>();
+std::unique_ptr<ResultModifier> LimitModifier::Copy() const {
+	auto copy = std::make_unique<LimitModifier>();
 	copy->limit_type = limit_type;
 	if (limit) {
 		copy->limit = limit->Copy();
@@ -49,8 +49,8 @@ bool DistinctModifier::Equals(const ResultModifier &other_p) const {
 	return true;
 }
 
-unique_ptr<ResultModifier> DistinctModifier::Copy() const {
-	auto copy = make_uniq<DistinctModifier>();
+std::unique_ptr<ResultModifier> DistinctModifier::Copy() const {
+	auto copy = std::make_unique<DistinctModifier>();
 	for (auto &expr : distinct_on_targets) {
 		copy->distinct_on_targets.push_back(expr->Copy());
 	}
@@ -76,7 +76,7 @@ bool OrderModifier::Equals(const ResultModifier &other_p) const {
 	return true;
 }
 
-bool OrderModifier::Equals(const unique_ptr<OrderModifier> &left, const unique_ptr<OrderModifier> &right) {
+bool OrderModifier::Equals(const std::unique_ptr<OrderModifier> &left, const std::unique_ptr<OrderModifier> &right) {
 	if (left.get() == right.get()) {
 		return true;
 	}
@@ -86,15 +86,15 @@ bool OrderModifier::Equals(const unique_ptr<OrderModifier> &left, const unique_p
 	return left->Equals(*right);
 }
 
-unique_ptr<ResultModifier> OrderModifier::Copy() const {
-	auto copy = make_uniq<OrderModifier>();
+std::unique_ptr<ResultModifier> OrderModifier::Copy() const {
+	auto copy = std::make_unique<OrderModifier>();
 	for (auto &order : orders) {
 		copy->orders.emplace_back(order.type, order.null_order, order.expression->Copy());
 	}
 	return std::move(copy);
 }
 
-string OrderByNode::ToString() const {
+std::string OrderByNode::ToString() const {
 	const auto direction = [&]() -> std::string_view {
 		switch (type) {
 		case OrderType::ASCENDING:

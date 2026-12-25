@@ -11,6 +11,7 @@
 #include "iresearch/common/enums/expression_type.hpp"
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/types/vector.hpp"
+#include "iresearch/function/aggregate_state.hpp"
 #include "iresearch/function/function.hpp"
 
 namespace duckdb {
@@ -32,9 +33,9 @@ struct RowOperationsState {
 	}
 
 	ArenaAllocator &allocator;
-	unique_ptr<Vector> addresses; // Re-usable vector for row_aggregate.cpp
+	std::unique_ptr<Vector> addresses; // Re-usable vector for row_aggregate.cpp
 	//! Per-aggregate slots in which the aggregates can cache state across finalize calls
-	vector<unique_ptr<FunctionLocalState>> local_states;
+	std::vector<std::unique_ptr<FunctionLocalState>> local_states;
 };
 
 // RowOperations contains a set of operations that operate on data using a TupleDataLayout
@@ -53,15 +54,18 @@ struct RowOperations {
 	static void UpdateFilteredStates(RowOperationsState &state, AggregateFilterData &filter_data, AggregateObject &aggr,
 	                                 Vector &addresses, DataChunk &payload, idx_t arg_idx);
 	//! clustered update loop shared by grouped and perfect aggregate hash tables
-	static void UpdateStatesClustered(RowOperationsState &state, vector<AggregateObject> &aggregates,
-	                                  AggregateFilterDataSet *filter_set, const unsafe_vector<idx_t> *filter,
+	static void UpdateStatesClustered(RowOperationsState &state, std::vector<AggregateObject> &aggregates,
+	                                  AggregateFilterDataSet *filter_set, const std::vector<idx_t> *filter,
 	                                  Vector &addresses, DataChunk &payload, ClusteredAggr &clustered,
 	                                  bool skip_addresses);
 	//! combine - unaligned addresses, updated
-	static void CombineStates(RowOperationsState &state, TupleDataLayout &layout, Vector &sources, Vector &targets);
+	static void CombineStates(RowOperationsState &state, TupleDataLayout &layout, Vector &sources, Vector &targets,
+	                          AggregateCombineType combine_type = AggregateCombineType::ALLOW_DESTRUCTIVE);
 	//! finalize - unaligned addresses, updated
 	static void FinalizeStates(RowOperationsState &state, TupleDataLayout &layout, Vector &addresses, DataChunk &result,
 	                           idx_t aggr_idx);
+	static void FinalizeState(RowOperationsState &state, TupleDataLayout &layout, Vector &addresses, idx_t aggr_idx,
+	                          Vector &result);
 };
 
 } // namespace duckdb

@@ -11,7 +11,7 @@ namespace ducklake {
 DuckLakeSnapshot::DuckLakeSnapshot(timestamp_t timestamp) : snapshot_time(timestamp) {
 }
 
-string DuckLakeSnapshot::FinalizeEntry(DuckLakeMetadataSerializer &serializer) {
+std::string DuckLakeSnapshot::FinalizeEntry(DuckLakeMetadataSerializer &serializer) {
 	//! Set these, so we can use these to create the correct ids for the catalog/file entries added by this snapshot
 	base_schema_version = serializer.schema_version;
 	base_catalog_id = serializer.next_catalog_id;
@@ -38,33 +38,33 @@ string DuckLakeSnapshot::FinalizeEntry(DuckLakeMetadataSerializer &serializer) {
 	                    "\t\t\t);\n\t");
 }
 
-int64_t DuckLakeSnapshot::AddSchema(const string &schema_name) {
+int64_t DuckLakeSnapshot::AddSchema(const std::string &schema_name) {
 	created_schema.insert(schema_name);
 	catalog_changes++;
 	return catalog_additions++;
 }
 
-int64_t DuckLakeSnapshot::AddTable(const string &table_uuid) {
+int64_t DuckLakeSnapshot::AddTable(const std::string &table_uuid) {
 	created_table.insert(table_uuid);
 	catalog_changes++;
 	return catalog_additions++;
 }
 
-int64_t DuckLakeSnapshot::AddDataFile(const string &table_uuid) {
+int64_t DuckLakeSnapshot::AddDataFile(const std::string &table_uuid) {
 	inserted_into_table.insert(table_uuid);
 	return files_added++;
 }
 
-void DuckLakeSnapshot::DeleteDataFile(const string &table_uuid) {
+void DuckLakeSnapshot::DeleteDataFile(const std::string &table_uuid) {
 	deleted_from_table.insert(table_uuid);
 }
 
-int64_t DuckLakeSnapshot::AddDeleteFile(const string &table_uuid) {
+int64_t DuckLakeSnapshot::AddDeleteFile(const std::string &table_uuid) {
 	deleted_from_table.insert(table_uuid);
 	return files_added++;
 }
 
-void DuckLakeSnapshot::AlterTable(const string &table_uuid) {
+void DuckLakeSnapshot::AlterTable(const std::string &table_uuid) {
 	catalog_changes++;
 	altered_table.insert(table_uuid);
 }

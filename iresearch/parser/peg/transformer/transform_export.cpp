@@ -1,18 +1,18 @@
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/parser/parsed_data/copy_info.hpp"
 #include "iresearch/parser/statement/export_statement.hpp"
-#include "iresearch/parser/statement/pragma_statement.hpp"
+#include "iresearch/parser/statement/import_statement.hpp"
 #include "iresearch/parser/peg/transformer/peg_transformer.hpp"
 
 #include <absl/strings/ascii.h>
 
 namespace duckdb {
 
-unique_ptr<SQLStatement>
-PEGTransformerFactory::TransformExportStatement(PEGTransformer &transformer, const optional<string> &export_source,
-                                                const string &string_literal,
-                                                const optional<vector<GenericCopyOption>> &generic_copy_option_list) {
-	auto info = make_uniq<CopyInfo>();
+std::unique_ptr<SQLStatement>
+PEGTransformerFactory::TransformExportStatement(PEGTransformer &transformer, const std::optional<std::string> &export_source,
+                                                const std::string &string_literal,
+                                                const std::optional<std::vector<GenericCopyOption>> &generic_copy_option_list) {
+	auto info = std::make_unique<CopyInfo>();
 	info->file_path = string_literal;
 	info->format = "csv";
 	info->is_from = false;
@@ -27,7 +27,7 @@ PEGTransformerFactory::TransformExportStatement(PEGTransformer &transformer, con
 				if (option.children.empty()) {
 					throw ParserException("FORMAT requires a parameter, e.g. FORMAT 'csv' or FORMAT 'parquet'");
 				}
-				info->format = absl::AsciiStrToLower(option.children[0].GetValue<string>());
+				info->format = absl::AsciiStrToLower(option.children[0].GetValue<std::string>());
 				info->is_format_auto_detected = false;
 			} else if (option.expression) {
 				info->parsed_options[option.name] = option.expression->Copy();
@@ -37,23 +37,20 @@ PEGTransformerFactory::TransformExportStatement(PEGTransformer &transformer, con
 		}
 	}
 
-	auto result = make_uniq<ExportStatement>(std::move(info));
+	auto result = std::make_unique<ExportStatement>(std::move(info));
 	if (export_source) {
 		result->database = *export_source;
 	}
 	return std::move(result);
 }
 
-string PEGTransformerFactory::TransformExportSource(PEGTransformer &transformer, const Identifier &catalog_name) {
+std::string PEGTransformerFactory::TransformExportSource(PEGTransformer &transformer, const Identifier &catalog_name) {
 	return catalog_name.GetIdentifierName();
 }
 
-unique_ptr<SQLStatement> PEGTransformerFactory::TransformImportStatement(PEGTransformer &transformer,
-                                                                         const string &string_literal) {
-	auto result = make_uniq<PragmaStatement>();
-	result->info->name = "import_database";
-	result->info->parameters.emplace_back(ConstantExpression::String(string_literal));
-	return std::move(result);
+std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformImportStatement(PEGTransformer &transformer,
+                                                                         const std::string &string_literal) {
+	return std::make_unique<ImportStatement>(string_literal);
 }
 
 } // namespace duckdb

@@ -7,12 +7,12 @@
 
 namespace duckdb {
 
-void PostgresConnection::BeginCopyFrom(ClientContext &context, const string &query, ExecStatusType expected_result) {
-	PostgresResult pg_res(PQExecute(context, query.c_str()));
-	auto result = pg_res.res;
-	if (!result || PQresultStatus(result) != expected_result) {
-		auto error = result ? PQresultErrorMessage(result) : PQerrorMessage(GetConn());
-		throw std::runtime_error(absl::StrCat("Failed to prepare COPY \"", query, "\": ", error));
+void PostgresConnection::BeginCopyFrom(ClientContext &context, const std::string &query) {
+	auto start = std::chrono::steady_clock::now();
+	const bool ok = GetConn().StartCopyOut(query);
+	LogQuery(context, query, start);
+	if (!ok) {
+		throw std::runtime_error(absl::StrCat("Failed to prepare COPY \"", query, "\": ", GetConn().ErrorText()));
 	}
 }
 

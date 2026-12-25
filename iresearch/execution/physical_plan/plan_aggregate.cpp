@@ -25,7 +25,7 @@ hugeint_t GetRangeHugeint(const BaseStatistics &nstats) {
 }
 
 static bool CanUsePartitionedAggregate(ClientContext &context, LogicalAggregate &op, PhysicalOperator &child,
-                                       vector<column_t> &partition_columns) {
+                                       std::vector<column_t> &partition_columns) {
 	if (op.grouping_sets.size() > 1 || !op.grouping_functions.empty()) {
 		return false;
 	}
@@ -41,8 +41,8 @@ static bool CanUsePartitionedAggregate(ClientContext &context, LogicalAggregate 
 }
 
 bool PhysicalPlanGenerator::HasSingleValuePartitions(ClientContext &context,
-                                                     const vector<unique_ptr<Expression>> &partitions,
-                                                     PhysicalOperator &child, vector<column_t> &partition_columns) {
+                                                     const std::vector<std::unique_ptr<Expression>> &partitions,
+                                                     PhysicalOperator &child, std::vector<column_t> &partition_columns) {
 	// check if the source is partitioned by the aggregate columns
 	// figure out the columns we are grouping by
 	for (auto &group_expr : partitions) {
@@ -54,14 +54,14 @@ bool PhysicalPlanGenerator::HasSingleValuePartitions(ClientContext &context,
 		partition_columns.push_back(ref.Index());
 	}
 	// traverse the children of the aggregate to find the source operator
-	reference<PhysicalOperator> child_ref(child);
+	std::reference_wrapper<PhysicalOperator> child_ref(child);
 	while (child_ref.get().type != PhysicalOperatorType::TABLE_SCAN) {
 		auto &child_op = child_ref.get();
 		switch (child_op.type) {
 		case PhysicalOperatorType::PROJECTION: {
 			// recompute partition columns
 			auto &projection = child_op.Cast<PhysicalProjection>();
-			vector<column_t> new_columns;
+			std::vector<column_t> new_columns;
 			for (auto &partition_col : partition_columns) {
 				// we only support bound reference here
 				auto &expr = projection.select_list[partition_col];
@@ -91,7 +91,7 @@ bool PhysicalPlanGenerator::HasSingleValuePartitions(ClientContext &context,
 		return false;
 	}
 	// get the base columns by projecting over the projection_ids/column_ids
-	vector<column_t> base_columns;
+	std::vector<column_t> base_columns;
 	if (!table_scan.function.projection_pushdown) {
 		// Non-pushdown scans output every base column in order. Any projection above the scan already maps references
 		// into that base-column space.
@@ -123,7 +123,7 @@ bool PhysicalPlanGenerator::HasSingleValuePartitions(ClientContext &context,
 	return true;
 }
 
-static bool CanUsePerfectHashAggregate(ClientContext &context, LogicalAggregate &op, vector<idx_t> &bits_per_group) {
+static bool CanUsePerfectHashAggregate(ClientContext &context, LogicalAggregate &op, std::vector<idx_t> &bits_per_group) {
 	if (op.grouping_sets.size() > 1 || !op.grouping_functions.empty()) {
 		return false;
 	}
@@ -222,8 +222,22 @@ static bool CanUsePerfectHashAggregate(ClientContext &context, LogicalAggregate 
 	}
 	for (auto &expression : op.expressions) {
 		auto &aggregate = expression->Cast<BoundAggregateExpression>();
-		if (aggregate.IsDistinct() || !aggregate.Function().HasStateCombineCallback()) {
+		const auto &function = aggregate.Function();
+		if (aggregate.IsDistinct() || !function.HasStateCombineCallback()) {
 			// distinct aggregates are not supported in perfect hash aggregates
+			return false;
+		}
+		if (!function.HasGetStateTypeCallback() || function.HasStateDestructorCallback()) {
+			return false;
+		}
+		const auto layout = function.GetStateType(aggregate.BindInfo().get());
+		const auto &name = function.GetName();
+		if (function.GetArguments().size() == 1 && layout.field.kind != AggregateFieldKind::LIST &&
+		    (name == "min" || name == "max" || name == "approx_count_distinct")) {
+			continue;
+		}
+		if (function.HasExportAggregateStateCallback() || function.HasImportAggregateStateCallback() ||
+		    !layout.field.IsFixedSize(layout.type)) {
 			return false;
 		}
 	}
@@ -233,7 +247,7 @@ static bool CanUsePerfectHashAggregate(ClientContext &context, LogicalAggregate 
 PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalAggregate &op) {
 	D_ASSERT(op.children.size() == 1);
 
-	reference<PhysicalOperator> plan = CreatePlan(*op.children[0]);
+	std::reference_wrapper<PhysicalOperator> plan = CreatePlan(*op.children[0]);
 	plan = ExtractAggregateExpressions(plan, op.expressions, op.groups, op.grouping_sets);
 
 	bool can_use_simple_aggregation = true;
@@ -269,8 +283,8 @@ PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalAggregate &op) {
 
 	// groups! create a GROUP BY aggregator
 	// use a partitioned or perfect hash aggregate if possible
-	vector<column_t> partition_columns;
-	vector<idx_t> required_bits;
+	std::vector<column_t> partition_columns;
+	std::vector<idx_t> required_bits;
 	if (can_use_simple_aggregation && CanUsePartitionedAggregate(context, op, plan, partition_columns)) {
 		auto &group_by =
 		    Make<PhysicalPartitionedAggregate>(context, op.types, std::move(op.expressions), std::move(op.groups),
@@ -296,11 +310,11 @@ PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalAggregate &op) {
 }
 
 PhysicalOperator &PhysicalPlanGenerator::ExtractAggregateExpressions(PhysicalOperator &child,
-                                                                     vector<unique_ptr<Expression>> &aggregates,
-                                                                     vector<unique_ptr<Expression>> &groups,
-                                                                     optional_ptr<vector<GroupingSet>> grouping_sets) {
-	vector<unique_ptr<Expression>> expressions;
-	vector<LogicalType> types;
+                                                                     std::vector<std::unique_ptr<Expression>> &aggregates,
+                                                                     std::vector<std::unique_ptr<Expression>> &groups,
+                                                                     optional_ptr<std::vector<GroupingSet>> grouping_sets) {
+	std::vector<std::unique_ptr<Expression>> expressions;
+	std::vector<LogicalType> types;
 
 	// bind sorted aggregates
 	for (auto &aggr : aggregates) {
@@ -311,7 +325,7 @@ PhysicalOperator &PhysicalPlanGenerator::ExtractAggregateExpressions(PhysicalOpe
 		}
 	}
 	expression_map_t<idx_t> dedupe_slots;
-	auto add_slot = [&](unique_ptr<Expression> &expr) {
+	auto add_slot = [&](std::unique_ptr<Expression> &expr) {
 		const idx_t slot = expressions.size();
 		types.push_back(expr->GetReturnType());
 		if (!expr->IsVolatile()) {
@@ -322,9 +336,9 @@ PhysicalOperator &PhysicalPlanGenerator::ExtractAggregateExpressions(PhysicalOpe
 	};
 	for (auto &group : groups) {
 		const idx_t slot = add_slot(group);
-		group = make_uniq<BoundReferenceExpression>(types[slot], slot);
+		group = std::make_unique<BoundReferenceExpression>(types[slot], slot);
 	}
-	auto extract = [&](unique_ptr<Expression> &expr) {
+	auto extract = [&](std::unique_ptr<Expression> &expr) {
 		idx_t slot = expressions.size();
 		if (!expr->IsVolatile()) {
 			auto entry = dedupe_slots.find(*expr);
@@ -335,7 +349,7 @@ PhysicalOperator &PhysicalPlanGenerator::ExtractAggregateExpressions(PhysicalOpe
 		if (slot == expressions.size()) {
 			slot = add_slot(expr);
 		}
-		expr = make_uniq<BoundReferenceExpression>(types[slot], slot);
+		expr = std::make_unique<BoundReferenceExpression>(types[slot], slot);
 	};
 	for (auto &aggr : aggregates) {
 		auto &bound_aggr = aggr->Cast<BoundAggregateExpression>();
@@ -355,7 +369,7 @@ PhysicalOperator &PhysicalPlanGenerator::ExtractAggregateExpressions(PhysicalOpe
 	// through a no-op projection (e.g. min(x) over a scan that already emits x).
 	if (expressions.size() == child.types.size()) {
 		idx_t pos = 0;
-		const bool identity = absl::c_all_of(expressions, [&](const unique_ptr<Expression> &expr) {
+		const bool identity = absl::c_all_of(expressions, [&](const std::unique_ptr<Expression> &expr) {
 			return expr->GetExpressionType() == ExpressionType::BOUND_REF &&
 			       expr->Cast<BoundReferenceExpression>().Index() == pos++;
 		});

@@ -256,7 +256,7 @@ bool Time::TryConvertTime(const char *buf, idx_t len, idx_t &pos, dtime_t &resul
 }
 
 bool Time::TryConvertTimeTZ(const char *buf, idx_t len, idx_t &pos, dtime_tz_t &result, bool &has_offset,
-                            string_t &zone, optional<timestamp_t> &local, bool strict, optional_ptr<int32_t> nanos) {
+                            string_t &zone, std::optional<timestamp_t> &local, bool strict, optional_ptr<int32_t> nanos) {
 	dtime_t time_part;
 	has_offset = false;
 	zone = string_t(nullptr, 0);
@@ -314,7 +314,7 @@ bool Time::TryConvertTimeTZ(const char *buf, idx_t len, idx_t &pos, dtime_tz_t &
 bool Time::TryConvertTimeTZ(const char *buf, idx_t len, idx_t &pos, dtime_tz_t &result, bool &has_offset, bool strict,
                             optional_ptr<int32_t> nanos) {
 	string_t zone;
-	optional<timestamp_t> local;
+	std::optional<timestamp_t> local;
 	if (!TryConvertTimeTZ(buf, len, pos, result, has_offset, zone, local, strict, nanos)) {
 		return false;
 	}
@@ -330,12 +330,12 @@ dtime_t Time::NormalizeTimeTZ(dtime_tz_t timetz) {
 	return Interval::Add(timetz.time(), {0, 0, -timetz.offset() * Interval::MICROS_PER_SEC}, date);
 }
 
-string Time::ConversionError(std::string_view str) {
+std::string Time::ConversionError(std::string_view str) {
 	return absl::StrCat("time field value out of range: \"", str,
 	                    "\", expected format is ([YYYY-MM-DD ]HH:MM:SS[.MS])");
 }
 
-string Time::ConversionError(string_t str) {
+std::string Time::ConversionError(string_t str) {
 	return Time::ConversionError(str.AsView());
 }
 
@@ -373,10 +373,10 @@ idx_t Time::WriteUTCOffset(int32_t offset_secs, bool seconds, char *data) {
 	return length;
 }
 
-string Time::ToUTCOffset(int hour_offset, int minute_offset) {
+std::string Time::ToUTCOffset(int hour_offset, int minute_offset) {
 	char buffer[UTC_OFFSET_MAX_LENGTH];
 	const auto offset_secs = (hour_offset * Interval::MINS_PER_HOUR + minute_offset) * Interval::SECS_PER_MINUTE;
-	return string(buffer, WriteUTCOffset(offset_secs, false, buffer));
+	return std::string(buffer, WriteUTCOffset(offset_secs, false, buffer));
 }
 
 dtime_t Time::FromTime(int32_t hour, int32_t minute, int32_t second, int32_t microseconds) {

@@ -12,28 +12,28 @@
 
 namespace duckdb {
 
-unique_ptr<BoundCastData> ArrayBoundCastData::BindArrayToArrayCast(BindCastInput &input, const LogicalType &source,
+std::unique_ptr<BoundCastData> ArrayBoundCastData::BindArrayToArrayCast(BindCastInput &input, const LogicalType &source,
                                                                    const LogicalType &target) {
-	vector<BoundCastInfo> child_cast_info;
+	std::vector<BoundCastInfo> child_cast_info;
 	auto &source_child_type = ArrayType::GetChildType(source);
 	auto &result_child_type = ArrayType::GetChildType(target);
 	auto child_cast = input.GetCastFunction(source_child_type, result_child_type);
-	return make_uniq<ArrayBoundCastData>(std::move(child_cast));
+	return std::make_unique<ArrayBoundCastData>(std::move(child_cast));
 }
 
-static unique_ptr<BoundCastData> BindArrayToListCast(BindCastInput &input, const LogicalType &source,
+static std::unique_ptr<BoundCastData> BindArrayToListCast(BindCastInput &input, const LogicalType &source,
                                                      const LogicalType &target) {
 	D_ASSERT(source.id() == LogicalTypeId::ARRAY);
 	D_ASSERT(target.id() == LogicalTypeId::LIST);
 
-	vector<BoundCastInfo> child_cast_info;
+	std::vector<BoundCastInfo> child_cast_info;
 	auto &source_child_type = ArrayType::GetChildType(source);
 	auto &result_child_type = ListType::GetChildType(target);
 	auto child_cast = input.GetCastFunction(source_child_type, result_child_type);
-	return make_uniq<ArrayBoundCastData>(std::move(child_cast));
+	return std::make_unique<ArrayBoundCastData>(std::move(child_cast));
 }
 
-unique_ptr<FunctionLocalState> ArrayBoundCastData::InitArrayLocalState(CastLocalStateParameters &parameters) {
+std::unique_ptr<FunctionLocalState> ArrayBoundCastData::InitArrayLocalState(CastLocalStateParameters &parameters) {
 	auto &cast_data = parameters.cast_data->Cast<ArrayBoundCastData>();
 	if (!cast_data.child_cast_info.HasInitLocalState()) {
 		return nullptr;

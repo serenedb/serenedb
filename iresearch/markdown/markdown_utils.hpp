@@ -1,6 +1,7 @@
 #pragma once
 
 #include "iresearch/duckdb.hpp"
+#include "iresearch/formats/byte_escaper.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 
 #include <absl/base/attributes.h>
@@ -38,10 +39,10 @@ struct MarkdownSection {
 	int level;                // Heading level (1-6)
 	std::string title;        // Heading text
 	std::string_view content; // Section content (including subsections)
-	shared_ptr<const std::string> owned_content;
+	std::shared_ptr<const std::string> owned_content;
 
 	void OwnContent(std::string text) {
-		owned_content = make_shared_ptr<const std::string>(std::move(text));
+		owned_content = std::make_shared<const std::string>(std::move(text));
 		content = *owned_content;
 	}
 	std::string parent_id; // Parent section ID (empty for top-level)
@@ -243,12 +244,9 @@ inline bool NextLine(std::string_view text, size_t &position, std::string_view &
 	if (position >= text.size()) {
 		return false;
 	}
-	size_t end = text.find('\n', position);
-	if (end == std::string_view::npos) {
-		end = text.size();
-	}
+	const size_t end = FindSpecial(text, position, MatchAny('\n', '\r'));
 	line = text.substr(position, end - position);
-	position = end + 1;
+	position = end + (text.substr(end).starts_with("\r\n") ? 2 : 1);
 	return true;
 }
 

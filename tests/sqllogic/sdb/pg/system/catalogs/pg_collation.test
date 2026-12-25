@@ -90,11 +90,13 @@ dangling
 
 
 query
-SELECT (SELECT count(*) FROM pg_collation) - 3 = (SELECT count(*) FROM pragma_collations()) AS every_duckdb_collation,
-       (SELECT count(*) FROM pg_collation WHERE oid >= 17384 AND collname NOT IN (SELECT collname FROM pragma_collations())) AS unknown
+SELECT count(*) FILTER (WHERE oid < 17384) AS builtin,
+       count(*) FILTER (WHERE oid >= 17384 AND collprovider NOT IN ('b', 'i')) AS unknown_provider,
+       count(*) FILTER (WHERE oid >= 17384 AND quote_ident(collname)::regcollation::oid <> oid) AS unresolved
+FROM pg_collation
 ----
-every_duckdb_collation	unknown
-t	0
+builtin	unknown_provider	unresolved
+3	0	0
 
 
 query

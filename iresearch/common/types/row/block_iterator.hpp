@@ -124,8 +124,8 @@ public:
 	}
 
 private:
-	static unsafe_vector<data_ptr_t> ConvertBlockPointers(const vector<data_ptr_t> &block_ptrs) {
-		unsafe_vector<data_ptr_t> converted_block_ptrs;
+	static std::vector<data_ptr_t> ConvertBlockPointers(const std::vector<data_ptr_t> &block_ptrs) {
+		std::vector<data_ptr_t> converted_block_ptrs;
 		converted_block_ptrs.reserve(block_ptrs.size());
 		for (const auto &block_ptr : block_ptrs) {
 			converted_block_ptrs.emplace_back(block_ptr);
@@ -134,7 +134,7 @@ private:
 	}
 
 private:
-	const unsafe_vector<data_ptr_t> block_ptrs;
+	const std::vector<data_ptr_t> block_ptrs;
 	const FastMod<idx_t> fast_mod;
 };
 
@@ -230,7 +230,7 @@ private:
 
 	bool keep_pinned;
 	bool pin_payload;
-	vector<BufferHandle> pins;
+	std::vector<BufferHandle> pins;
 };
 
 using ExternalBlockIteratorState = BlockIteratorState<BlockIteratorStateType::EXTERNAL>;

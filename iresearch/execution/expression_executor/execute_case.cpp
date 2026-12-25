@@ -20,9 +20,9 @@ struct CaseExpressionState : public ExpressionState {
 	SelectionVector false_sel;
 };
 
-unique_ptr<ExpressionState> ExpressionExecutor::InitializeState(const BoundCaseExpression &expr,
+std::unique_ptr<ExpressionState> ExpressionExecutor::InitializeState(const BoundCaseExpression &expr,
                                                                 ExpressionExecutorState &root) {
-	auto result = make_uniq<CaseExpressionState>(expr, root);
+	auto result = std::make_unique<CaseExpressionState>(expr, root);
 	for (auto &case_check : expr.CaseChecks()) {
 		result->AddChild(*case_check.when_expr);
 		result->AddChild(*case_check.then_expr);

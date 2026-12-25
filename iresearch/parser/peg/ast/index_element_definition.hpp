@@ -8,25 +8,25 @@
 namespace duckdb {
 
 struct IndexOpclassDefinition {
-	string name;
+	std::string name;
 	std::optional<case_insensitive_map_t<Value>> options;
 };
 
 struct IndexElementDefinition {
-	unique_ptr<ParsedExpression> expr;
-	string opclass;
+	std::unique_ptr<ParsedExpression> expr;
+	std::string opclass;
 	std::optional<case_insensitive_map_t<Value>> opclass_options;
 };
 
 struct IncludedColumnDefinition {
-	string name;
-	string opclass;
+	std::string name;
+	std::string opclass;
 	std::optional<case_insensitive_map_t<Value>> opclass_options;
 };
 
 struct IndexColumnsDefinition {
-	vector<IndexElementDefinition> elements;
-	vector<IncludedColumnDefinition> included;
+	std::vector<IndexElementDefinition> elements;
+	std::vector<IncludedColumnDefinition> included;
 };
 
 } // namespace duckdb

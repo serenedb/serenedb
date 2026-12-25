@@ -286,7 +286,7 @@ bool LogicalPlanSQLExportHelpers::ComposeProjection(LogicalProjection &projectio
 	if (HasAggregateStage(*projection.children[0]) && !retains_aggregate) {
 		return false;
 	}
-	vector<unique_ptr<ParsedExpression>> composed;
+	std::vector<std::unique_ptr<ParsedExpression>> composed;
 	idx_t new_size = 0;
 	{
 		BoundExpressionSQLExportState state(context);
@@ -332,7 +332,7 @@ bool LogicalPlanSQLExportHelpers::ComposeOrder(LogicalOperator &op, LogicalPlanS
 	AddSubstitutions(state, child, *source);
 	auto expressions = CollectExpressions(op);
 	auto &modifier = select.modifiers[0]->Cast<OrderModifier>();
-	vector<unique_ptr<ParsedExpression>> orders;
+	std::vector<std::unique_ptr<ParsedExpression>> orders;
 	for (idx_t i = 0; i < expressions.size(); i++) {
 		auto &expression = *SemanticInput(expressions[i].get());
 		if (expression.GetExpressionClass() != ExpressionClass::BOUND_COLUMN_REF) {

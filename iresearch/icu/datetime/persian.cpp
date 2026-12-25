@@ -206,7 +206,7 @@ static double IndianToJulianDay(int32_t year, int32_t month, int32_t dom) {
 		return julian_day + (dom - 1);
 	}
 	julian_day += leap_month;
-	julian_day += MinValue(month - 2, 5) * 31;
+	julian_day += std::min(month - 2, 5) * 31;
 	if (month >= 8) {
 		julian_day += (month - 7) * 30;
 	}

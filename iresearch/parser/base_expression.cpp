@@ -21,7 +21,7 @@ namespace duckdb {
 // Port of PostgreSQL's FigureColnameInternal.
 // Returns: 0 = no name found, 1 = weak name (type cast), 2 = strong name.
 // Caller uses "?column?" as fallback when strength is 0.
-static int FigureColnameInternal(const BaseExpression &expr, string &name) {
+static int FigureColnameInternal(const BaseExpression &expr, std::string &name) {
 	switch (expr.GetExpressionClass()) {
 	case ExpressionClass::COLUMN_REF: {
 		auto &column_ref = expr.Cast<ColumnRefExpression>();
@@ -104,7 +104,7 @@ static int FigureColnameInternal(const BaseExpression &expr, string &name) {
 				if (select.select_list.size() == 1) {
 					auto &target = *select.select_list[0];
 					if (!target.GetAlias().empty()) {
-						name = absl::AsciiStrToLower(target.GetAlias().GetIdentifierName());
+						name = target.GetAlias().GetIdentifierName();
 						return 2;
 					}
 					return FigureColnameInternal(target, name);
@@ -136,6 +136,7 @@ static int FigureColnameInternal(const BaseExpression &expr, string &name) {
 		// which uses the last string field name (if any) or falls back to
 		// the source expression's name.
 		case ExpressionType::ARRAY_EXTRACT:
+		case ExpressionType::ARRAY_SLICE:
 			if (!op.GetChildren().empty()) {
 				return FigureColnameInternal(*op.GetChildren()[0], name);
 			}
@@ -176,11 +177,11 @@ Identifier BaseExpression::GetName() const {
 
 // PG-compatible target-list column naming (FigureColname in parse_target.c).
 // Used when computing SELECT and RETURNING result column headers.
-string BaseExpression::GetColumnName() const {
+std::string BaseExpression::GetColumnName() const {
 	if (!GetAlias().empty()) {
 		return GetAlias().GetIdentifierName();
 	}
-	string name;
+	std::string name;
 	if (FigureColnameInternal(*this, name) > 0) {
 		return name;
 	}

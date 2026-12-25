@@ -40,7 +40,7 @@ optional_ptr<LogicalGet> LogicalGet::TopNConsumer(LogicalOperator &input, idx_t 
 	    offset.Type() != LimitNodeType::EXPRESSION_VALUE) {
 		return nullptr;
 	}
-	reference<LogicalOperator> source = input;
+	std::reference_wrapper<LogicalOperator> source = input;
 	while (source.get().type == LogicalOperatorType::LOGICAL_PROJECTION && OnlyColumnReferences(source.get())) {
 		source = *source.get().children[0];
 	}
@@ -55,8 +55,8 @@ optional_ptr<LogicalGet> LogicalGet::TopNConsumer(LogicalOperator &input, idx_t 
 	return &get;
 }
 
-LogicalGet::LogicalGet(TableIndex table_index, BoundTableFunction function, unique_ptr<FunctionData> bind_data,
-                       vector<LogicalType> returned_types, vector<Identifier> returned_names,
+LogicalGet::LogicalGet(TableIndex table_index, BoundTableFunction function, std::unique_ptr<FunctionData> bind_data,
+                       std::vector<LogicalType> returned_types, std::vector<Identifier> returned_names,
                        virtual_column_map_t virtual_columns_p)
     : LogicalOperator(LogicalOperatorType::LOGICAL_GET), table_index(table_index), function(std::move(function)),
       bind_data(std::move(bind_data)), returned_types(std::move(returned_types)), names(std::move(returned_names)),
@@ -72,7 +72,7 @@ optional_ptr<TableCatalogEntry> LogicalGet::GetTable() const {
 
 template <class MAP>
 void LogicalGet::AddScanParams(MAP &result) const {
-	string filters_info;
+	std::string filters_info;
 	bool first_item = true;
 	for (auto &kv : table_filters) {
 		auto filter_idx = kv.GetIndex();
@@ -108,8 +108,8 @@ void LogicalGet::AddScanParams(MAP &result) const {
 	}
 }
 
-InsertionOrderPreservingMap<string> LogicalGet::ParamsToString() const {
-	InsertionOrderPreservingMap<string> result;
+InsertionOrderPreservingMap<std::string> LogicalGet::ParamsToString() const {
+	InsertionOrderPreservingMap<std::string> result;
 	AddScanParams(result);
 	if (function.to_string) {
 		TableFunctionToStringInput input(function, bind_data.get());
@@ -137,7 +137,7 @@ InsertionOrderPreservingMap<ExplainValue> LogicalGet::ParamsToValue() const {
 	return result;
 }
 
-void LogicalGet::SetColumnIds(vector<ColumnIndex> &&column_ids) {
+void LogicalGet::SetColumnIds(std::vector<ColumnIndex> &&column_ids) {
 	this->column_ids = std::move(column_ids);
 }
 
@@ -147,11 +147,11 @@ ProjectionIndex LogicalGet::AddColumnId(column_t column_id) {
 	return result;
 }
 
-const vector<ColumnIndex> &LogicalGet::GetColumnIds() const {
+const std::vector<ColumnIndex> &LogicalGet::GetColumnIds() const {
 	return column_ids;
 }
 
-vector<ColumnIndex> &LogicalGet::GetMutableColumnIds() {
+std::vector<ColumnIndex> &LogicalGet::GetMutableColumnIds() {
 	return column_ids;
 }
 
@@ -175,11 +175,11 @@ const ColumnIndex &LogicalGet::GetColumnIndex(ProjectionIndex proj_index) const 
 	return GetColumnIndex(ColumnBinding(table_index, proj_index));
 }
 
-vector<ColumnBinding> LogicalGet::GetColumnBindings() {
+std::vector<ColumnBinding> LogicalGet::GetColumnBindings() {
 	if (column_ids.empty()) {
 		return {ColumnBinding(table_index, ProjectionIndex(0))};
 	}
-	vector<ColumnBinding> result;
+	std::vector<ColumnBinding> result;
 	if (projection_ids.empty()) {
 		for (auto col_idx : ProjectionIndex::GetIndexes(column_ids.size())) {
 			result.emplace_back(table_index, ProjectionIndex(col_idx));
@@ -301,7 +301,7 @@ idx_t LogicalGet::EstimateCardinality(ClientContext &context) {
 }
 
 idx_t LogicalGet::EstimateSourceCardinality(ClientContext &context) {
-	if (function.cardinality) {
+	if (function.cardinality && bind_data) {
 		auto node_stats = function.cardinality(context, bind_data.get());
 		if (node_stats && node_stats->has_estimated_cardinality) {
 			return node_stats->estimated_cardinality;
@@ -313,15 +313,15 @@ idx_t LogicalGet::EstimateSourceCardinality(ClientContext &context) {
 	return 1;
 }
 
-void LogicalGet::SetScanOrder(ClientContext &context, unique_ptr<RowGroupOrderOptions> options) {
+void LogicalGet::SetScanOrder(ClientContext &context, std::unique_ptr<RowGroupOrderOptions> options) {
 	if (!function.set_scan_order) {
 		throw InternalException("LogicalGet::SetScanOrder called but function does not have scan order defined");
 	}
-	row_group_order_options = make_uniq<RowGroupOrderOptions>(*options);
+	row_group_order_options = std::make_unique<RowGroupOrderOptions>(*options);
 	function.set_scan_order(context, std::move(options), bind_data.get());
 }
 
-void LogicalGet::SetPartitionsToScan(vector<idx_t> partition_indices) {
+void LogicalGet::SetPartitionsToScan(std::vector<idx_t> partition_indices) {
 	if (!function.set_partitions_to_scan) {
 		throw InternalException("LogicalGet::SetPartitionsToScan called but function is not defined");
 	}
@@ -349,9 +349,9 @@ void LogicalGet::Serialize(Serializer &serializer) const {
 	serializer.WritePropertyWithDefault(211, "column_indexes", column_ids);
 	serializer.WritePropertyWithDefault(212, "extra_info", extra_info, ExtraOperatorInfo {});
 	serializer.WritePropertyWithDefault<optional_idx>(213, "ordinality_idx", ordinality_idx);
-	serializer.WritePropertyWithDefault<unique_ptr<RowGroupOrderOptions>>(214, "row_group_order_options",
+	serializer.WritePropertyWithDefault<std::unique_ptr<RowGroupOrderOptions>>(214, "row_group_order_options",
 	                                                                      row_group_order_options);
-	serializer.WritePropertyWithDefault(215, "scan_partition_indices", scan_partition_indices, vector<idx_t>());
+	serializer.WritePropertyWithDefault(215, "scan_partition_indices", scan_partition_indices, std::vector<idx_t>());
 	serializer.WritePropertyWithDefault(216, "source_ordinality", source_ordinality,
 	                                    OrdinalityType::WITHOUT_ORDINALITY);
 	serializer.WritePropertyWithDefault(218, "has_pushed_projection", has_pushed_projection, false);
@@ -359,8 +359,8 @@ void LogicalGet::Serialize(Serializer &serializer) const {
 	serializer.WritePropertyWithDefault<optional_idx>(220, "bound_role", bound_role);
 }
 
-unique_ptr<LogicalOperator> LogicalGet::Deserialize(Deserializer &deserializer) {
-	auto result = unique_ptr<LogicalGet>(new LogicalGet());
+std::unique_ptr<LogicalOperator> LogicalGet::Deserialize(Deserializer &deserializer) {
+	auto result = std::unique_ptr<LogicalGet>(new LogicalGet());
 	deserializer.ReadProperty(200, "table_index", result->table_index);
 	deserializer.ReadProperty(201, "returned_types", result->returned_types);
 	deserializer.ReadProperty(202, "names", result->names);
@@ -370,7 +370,7 @@ unique_ptr<LogicalOperator> LogicalGet::Deserialize(Deserializer &deserializer) 
 	result->function = entry.first;
 	auto &function = result->function;
 	auto has_serialize = entry.second;
-	unique_ptr<FunctionData> bind_data;
+	std::unique_ptr<FunctionData> bind_data;
 	if (has_serialize) {
 		bind_data = FunctionSerializer::FunctionDeserialize(deserializer, function);
 	}
@@ -383,14 +383,14 @@ unique_ptr<LogicalOperator> LogicalGet::Deserialize(Deserializer &deserializer) 
 	result->extra_info = deserializer.ReadPropertyWithExplicitDefault<ExtraOperatorInfo>(212, "extra_info", {});
 	deserializer.ReadPropertyWithDefault<optional_idx>(213, "ordinality_idx", result->ordinality_idx);
 	auto row_group_order_options =
-	    deserializer.ReadPropertyWithDefault<unique_ptr<RowGroupOrderOptions>>(214, "row_group_order_options");
+	    deserializer.ReadPropertyWithDefault<std::unique_ptr<RowGroupOrderOptions>>(214, "row_group_order_options");
 	auto scan_partition_indices =
-	    deserializer.ReadPropertyWithExplicitDefault<vector<idx_t>>(215, "scan_partition_indices", vector<idx_t>());
+	    deserializer.ReadPropertyWithExplicitDefault<std::vector<idx_t>>(215, "scan_partition_indices", std::vector<idx_t>());
 	result->source_ordinality = deserializer.ReadPropertyWithExplicitDefault<OrdinalityType>(
 	    216, "source_ordinality", OrdinalityType::WITHOUT_ORDINALITY);
 	result->has_pushed_projection =
 	    deserializer.ReadPropertyWithExplicitDefault<bool>(218, "has_pushed_projection", false);
-	result->at_clause = deserializer.ReadPropertyWithDefault<unique_ptr<BoundAtClause>>(219, "at_clause");
+	result->at_clause = deserializer.ReadPropertyWithDefault<std::unique_ptr<BoundAtClause>>(219, "at_clause");
 	deserializer.ReadPropertyWithDefault<optional_idx>(220, "bound_role", result->bound_role);
 	auto &context = deserializer.Get<ClientContext &>();
 	virtual_column_map_t virtual_columns;
@@ -400,8 +400,8 @@ unique_ptr<LogicalOperator> LogicalGet::Deserialize(Deserializer &deserializer) 
 		                             result->input_table_names, function.function_info.get(), nullptr, result->function,
 		                             empty_ref, nullptr);
 
-		vector<LogicalType> bind_return_types;
-		vector<Identifier> bind_names;
+		std::vector<LogicalType> bind_return_types;
+		std::vector<Identifier> bind_names;
 		if (!function.bind) {
 			throw InternalException("Table function %s has neither bind nor (de)serialize", function.GetName());
 		}
@@ -447,11 +447,11 @@ unique_ptr<LogicalOperator> LogicalGet::Deserialize(Deserializer &deserializer) 
 	return std::move(result);
 }
 
-vector<TableIndex> LogicalGet::GetTableIndex() const {
-	return vector<TableIndex> {table_index};
+std::vector<TableIndex> LogicalGet::GetTableIndex() const {
+	return std::vector<TableIndex> {table_index};
 }
 
-string LogicalGet::GetName() const {
+std::string LogicalGet::GetName() const {
 #ifdef DEBUG
 	if (DBConfigOptions::debug_print_bindings) {
 		return absl::StrCat(absl::AsciiStrToUpper(function.GetName().GetIdentifierName()), " #", table_index.index);

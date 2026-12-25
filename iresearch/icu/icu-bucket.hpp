@@ -20,22 +20,22 @@
 
 #pragma once
 
-#include "iresearch/common/unique_ptr.hpp"
+#include <memory>
 #include "iresearch/function/scalar_function.hpp"
 #include "iresearch/main/client_context.hpp"
-#include "iresearch/main/extension/extension_loader.hpp"
+#include "iresearch/function/built_in_functions.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 
 namespace duckdb {
 
-unique_ptr<BucketRewrite> ICUDateTruncBucketRewrite(ClientContext &context, const BoundFunctionExpression &expr);
-unique_ptr<BucketRewrite> ICUTimeBucketBucketRewrite(ClientContext &context, const BoundFunctionExpression &expr);
-unique_ptr<BucketRewrite> ICUDateCastBucketRewrite(ClientContext &context, const BoundFunctionExpression &cast);
-unique_ptr<BucketRewrite> ICUStrfTimeBucketRewrite(ClientContext &context, const BoundFunctionExpression &expr);
-unique_ptr<BucketRewrite> ICUMonthNameBucketRewrite(ClientContext &context, const BoundFunctionExpression &expr);
-unique_ptr<BucketRewrite> ICUDayNameBucketRewrite(ClientContext &context, const BoundFunctionExpression &expr);
-unique_ptr<BucketRewrite> ICULastDayBucketRewrite(ClientContext &context, const BoundFunctionExpression &expr);
+std::unique_ptr<BucketRewrite> ICUDateTruncBucketRewrite(ClientContext &context, const BoundFunctionExpression &expr);
+std::unique_ptr<BucketRewrite> ICUTimeBucketBucketRewrite(ClientContext &context, const BoundFunctionExpression &expr);
+std::unique_ptr<BucketRewrite> ICUDateCastBucketRewrite(ClientContext &context, const BoundFunctionExpression &cast);
+std::unique_ptr<BucketRewrite> ICUStrfTimeBucketRewrite(ClientContext &context, const BoundFunctionExpression &expr);
+std::unique_ptr<BucketRewrite> ICUMonthNameBucketRewrite(ClientContext &context, const BoundFunctionExpression &expr);
+std::unique_ptr<BucketRewrite> ICUDayNameBucketRewrite(ClientContext &context, const BoundFunctionExpression &expr);
+std::unique_ptr<BucketRewrite> ICULastDayBucketRewrite(ClientContext &context, const BoundFunctionExpression &expr);
 
-void RegisterICUBucketFunctions(ExtensionLoader &loader);
+void RegisterICUBucketFunctions(BuiltinFunctions &loader);
 
 } // namespace duckdb

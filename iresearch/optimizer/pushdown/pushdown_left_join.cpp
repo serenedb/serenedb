@@ -1,16 +1,14 @@
-#include "iresearch/common/assert.hpp"
 #include "iresearch/common/enums/join_type.hpp"
 #include "iresearch/common/helper.hpp"
 #include "iresearch/common/typedefs.hpp"
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/types/value.hpp"
-#include "iresearch/common/unique_ptr.hpp"
-#include "iresearch/common/unordered_map.hpp"
-#include "iresearch/common/vector.hpp"
+#include <memory>
+#include "iresearch/utils/containers/node_hash_set.hpp"
+#include <vector>
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/optimizer/filter_pushdown.hpp"
 #include "iresearch/optimizer/optimizer.hpp"
-#include "iresearch/planner/binder.hpp"
 #include "iresearch/planner/column_binding.hpp"
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
 #include "iresearch/planner/expression/bound_comparison_expression.hpp"
@@ -20,73 +18,36 @@
 #include "iresearch/planner/logical_operator.hpp"
 #include "iresearch/planner/operator/logical_any_join.hpp"
 #include "iresearch/planner/operator/logical_comparison_join.hpp"
-#include "iresearch/planner/operator/logical_cross_product.hpp"
-#include "iresearch/planner/operator/logical_dummy_scan.hpp"
+#include "iresearch/planner/operator/logical_empty_result.hpp"
 #include "iresearch/planner/operator/logical_filter.hpp"
-#include "iresearch/planner/operator/logical_projection.hpp"
 #include <utility>
 
 namespace duckdb {
 
 using Filter = FilterPushdown::Filter;
 
-static unique_ptr<Expression> ReplaceColRefWithNull(unique_ptr<Expression> root_expr,
-                                                    unordered_set<TableIndex> &right_bindings) {
+static std::unique_ptr<Expression> ReplaceColRefWithNull(std::unique_ptr<Expression> root_expr,
+                                                    irs::containers::NodeHashSet<TableIndex> &right_bindings) {
 	ExpressionIterator::VisitExpressionMutable<BoundColumnRefExpression>(
-	    root_expr, [&](BoundColumnRefExpression &bound_colref, unique_ptr<Expression> &expr) {
+	    root_expr, [&](BoundColumnRefExpression &bound_colref, std::unique_ptr<Expression> &expr) {
 		    if (right_bindings.find(bound_colref.Binding().table_index) != right_bindings.end()) {
 			    // bound colref belongs to RHS
 			    // replace it with a constant NULL
-			    expr = make_uniq<BoundConstantExpression>(Value(expr->GetReturnType()));
+			    expr = std::make_unique<BoundConstantExpression>(Value(expr->GetReturnType()));
 		    }
 	    });
 	return root_expr;
 }
 
-static unique_ptr<LogicalOperator> CreateDummyRHS(Optimizer &optimizer, unique_ptr<LogicalOperator> &rhs_op) {
-	unordered_map<TableIndex, vector<unique_ptr<Expression>>> projections_groups;
-	auto column_bindings = rhs_op->GetColumnBindings();
-	rhs_op->ResolveOperatorTypes();
-	auto &types = rhs_op->types;
-
-	for (idx_t i = 0; i < column_bindings.size(); i++) {
-		auto &group = projections_groups[column_bindings[i].table_index];
-		const auto column_index = column_bindings[i].column_index.GetIndex();
-		while (group.size() <= column_index) {
-			group.push_back(make_uniq<BoundConstantExpression>(Value(LogicalType::UTINYINT)));
-		}
-		group[column_index] = make_uniq<BoundConstantExpression>(Value(types[i]));
-	}
-
-	auto create_proj_dummy_scan = [&](TableIndex table_index) {
-		auto dummy_scan = make_uniq<LogicalDummyScan>(optimizer.binder.GenerateTableIndex());
-		auto proj = make_uniq<LogicalProjection>(table_index, std::move(projections_groups[table_index]));
-		proj->AddChild(std::move(dummy_scan));
-		return proj;
-	};
-
-	auto begin = projections_groups.begin();
-	D_ASSERT(begin != projections_groups.end());
-	unique_ptr<LogicalOperator> rhs = create_proj_dummy_scan(begin->first);
-	projections_groups.erase(begin);
-
-	for (auto &group : projections_groups) {
-		auto proj = create_proj_dummy_scan(group.first);
-		rhs = LogicalCrossProduct::Create(std::move(rhs), std::move(proj));
-	}
-
-	return rhs;
-}
-
 static bool FilterRemovesNull(ClientContext &context, ExpressionRewriter &rewriter, Expression *expr,
-                              unordered_set<TableIndex> &right_bindings) {
+                              irs::containers::NodeHashSet<TableIndex> &right_bindings) {
 	// make a copy of the expression
 	auto copy = expr->Copy();
 	// replace all BoundColumnRef expressions from the RHS with NULL constants in the copied expression
 	copy = ReplaceColRefWithNull(std::move(copy), right_bindings);
 
 	// attempt to flatten the expression by running the expression rewriter on it
-	auto filter = make_uniq<LogicalFilter>();
+	auto filter = std::make_unique<LogicalFilter>();
 	filter->expressions.push_back(std::move(copy));
 	rewriter.VisitOperator(*filter);
 
@@ -111,9 +72,9 @@ static bool FilterRemovesNull(ClientContext &context, ExpressionRewriter &rewrit
 	return false;
 }
 
-unique_ptr<LogicalOperator> FilterPushdown::PushdownLeftJoin(unique_ptr<LogicalOperator> op,
-                                                             unordered_set<TableIndex> &left_bindings,
-                                                             unordered_set<TableIndex> &right_bindings) {
+std::unique_ptr<LogicalOperator> FilterPushdown::PushdownLeftJoin(std::unique_ptr<LogicalOperator> op,
+                                                             irs::containers::NodeHashSet<TableIndex> &left_bindings,
+                                                             irs::containers::NodeHashSet<TableIndex> &right_bindings) {
 	auto &join = op->Cast<LogicalJoin>();
 	FilterPushdown left_pushdown(optimizer, convert_mark_joins, projection_mode);
 	FilterPushdown right_pushdown(optimizer, convert_mark_joins, projection_mode);
@@ -135,7 +96,7 @@ unique_ptr<LogicalOperator> FilterPushdown::PushdownLeftJoin(unique_ptr<LogicalO
 		}
 	}
 	// now check the set of filters
-	vector<unique_ptr<Filter>> remaining_filters;
+	std::vector<std::unique_ptr<Filter>> remaining_filters;
 	for (idx_t i = 0; i < filters.size(); i++) {
 		auto side = JoinSide::GetJoinSide(filters[i]->bindings, left_bindings, right_bindings);
 		if (side == JoinSide::LEFT) {
@@ -148,7 +109,7 @@ unique_ptr<LogicalOperator> FilterPushdown::PushdownLeftJoin(unique_ptr<LogicalO
 			}
 			left_pushdown.filters.push_back(std::move(filters[i]));
 			// erase the filter from the list of filters
-			filters.erase_at(i);
+			filters.erase(filters.begin() + i);
 			i--;
 		} else if (op->type != LogicalOperatorType::LOGICAL_ASOF_JOIN) {
 			// bindings match right side or both sides: we cannot directly push it into the right
@@ -173,7 +134,7 @@ unique_ptr<LogicalOperator> FilterPushdown::PushdownLeftJoin(unique_ptr<LogicalO
 			}
 			// we should keep the filters which do not remove NULL values
 			remaining_filters.push_back(std::move(filters[i]));
-			filters.erase_at(i);
+			filters.erase(filters.begin() + i);
 			i--;
 		}
 	}
@@ -183,15 +144,14 @@ unique_ptr<LogicalOperator> FilterPushdown::PushdownLeftJoin(unique_ptr<LogicalO
 	// we check now if this combination generated any new filters that are only on JoinSide::RIGHT
 	// this happens if, e.g. a join condition is (i=a) and there is a filter (i=500), we can then push the filter
 	// (a=500) into the RHS
-	filter_combiner.GenerateFilters([&](unique_ptr<Expression> filter) {
+	filter_combiner.GenerateFilters([&](std::unique_ptr<Expression> filter) {
 		if (JoinSide::GetJoinSide(*filter, left_bindings, right_bindings) == JoinSide::RIGHT) {
 			right_pushdown.AddFilter(std::move(filter));
 		}
 	});
 	right_pushdown.GenerateFilters();
-	op->children[0] = left_pushdown.Rewrite(std::move(op->children[0]));
+	left_pushdown.RewriteChild(*op, 0);
 
-	bool rewrite_right = true;
 	bool has_unsatisfiable_condition = false;
 
 	if (op->type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN) {
@@ -211,15 +171,14 @@ unique_ptr<LogicalOperator> FilterPushdown::PushdownLeftJoin(unique_ptr<LogicalO
 		}
 	}
 
-	// if unsatisfiable and LEFT JOIN - replace RHS with dummy scan
 	if (has_unsatisfiable_condition && join.join_type == JoinType::LEFT) {
-		auto dummy_rhs = CreateDummyRHS(optimizer, op->children[1]);
-		op = LogicalCrossProduct::Create(std::move(op->children[0]), std::move(dummy_rhs));
-		rewrite_right = false;
-	}
-
-	if (rewrite_right) {
-		op->children[1] = right_pushdown.Rewrite(std::move(op->children[1]));
+		// Keep the join so its NULL-extended rows retain the original column bindings.
+		auto &right = op->children[1];
+		if (right->type != LogicalOperatorType::LOGICAL_EMPTY_RESULT) {
+			right = std::make_unique<LogicalEmptyResult>(std::move(right));
+		}
+	} else {
+		right_pushdown.RewriteChild(*op, 1);
 	}
 
 	for (auto &filter : remaining_filters) {

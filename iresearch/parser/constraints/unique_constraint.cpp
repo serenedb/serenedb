@@ -22,21 +22,21 @@ UniqueConstraint::UniqueConstraint(const LogicalIndex index, Identifier column_n
 	columns.emplace_back(std::move(column_name_p));
 }
 
-UniqueConstraint::UniqueConstraint(vector<Identifier> columns, const bool is_primary_key,
+UniqueConstraint::UniqueConstraint(std::vector<Identifier> columns, const bool is_primary_key,
                                    ConstraintCheckMode check_mode)
     : Constraint(ConstraintType::UNIQUE), index(DConstants::INVALID_INDEX), columns(std::move(columns)),
       is_primary_key(is_primary_key), check_mode(check_mode) {
 }
 
-string UniqueConstraint::ToString() const {
+std::string UniqueConstraint::ToString() const {
 	const bool has_check_mode = check_mode != ConstraintCheckMode::DEFAULT;
 	return absl::StrCat(is_primary_key ? "PRIMARY KEY(" : "UNIQUE(",
 	                    absl::StrJoin(columns, ", ", SQLIdentifierFormatter()), ")", has_check_mode ? " " : "",
 	                    has_check_mode ? magic_enum::enum_name(check_mode) : std::string_view());
 }
 
-unique_ptr<Constraint> UniqueConstraint::Copy() const {
-	return make_uniq<UniqueConstraint>(*this);
+std::unique_ptr<Constraint> UniqueConstraint::Copy() const {
+	return std::make_unique<UniqueConstraint>(*this);
 }
 
 bool UniqueConstraint::Equals(const Constraint &other) const {
@@ -75,22 +75,22 @@ void UniqueConstraint::SetIndex(const LogicalIndex new_index) {
 	index = new_index;
 }
 
-const vector<Identifier> &UniqueConstraint::GetColumnNames() const {
+const std::vector<Identifier> &UniqueConstraint::GetColumnNames() const {
 	D_ASSERT(!columns.empty());
 	return columns;
 }
 
-vector<Identifier> &UniqueConstraint::GetColumnNamesMutable() {
+std::vector<Identifier> &UniqueConstraint::GetColumnNamesMutable() {
 	D_ASSERT(!columns.empty());
 	return columns;
 }
 
-vector<LogicalIndex> UniqueConstraint::GetLogicalIndexes(const ColumnList &column_list) const {
+std::vector<LogicalIndex> UniqueConstraint::GetLogicalIndexes(const ColumnList &column_list) const {
 	if (HasIndex()) {
 		return {GetIndex()};
 	}
 
-	vector<LogicalIndex> indexes;
+	std::vector<LogicalIndex> indexes;
 	for (auto &col_name : GetColumnNames()) {
 		D_ASSERT(column_list.ColumnExists(col_name));
 		auto &col = column_list.GetColumn(col_name);
@@ -101,7 +101,7 @@ vector<LogicalIndex> UniqueConstraint::GetLogicalIndexes(const ColumnList &colum
 }
 
 Identifier UniqueConstraint::GetName(const Identifier &table_name) const {
-	const auto columns = absl::StrJoin(GetColumnNames(), "", [](string *out, const Identifier &column_name) {
+	const auto columns = absl::StrJoin(GetColumnNames(), "", [](std::string *out, const Identifier &column_name) {
 		absl::StrAppend(out, "_", column_name.GetIdentifierName());
 	});
 	return Identifier(

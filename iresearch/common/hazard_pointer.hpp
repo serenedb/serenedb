@@ -1,20 +1,32 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/common/hazard_pointer.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
 #include "iresearch/common/assert.hpp"
-#include "iresearch/common/atomic.hpp"
-#include "iresearch/common/vector.hpp"
 
 #include <absl/algorithm/container.h>
 
+#include <atomic>
 #include <functional>
+#include <vector>
 
 #if defined(__SANITIZE_THREAD__) || (defined(__has_feature) && __has_feature(thread_sanitizer))
 extern "C" void __tsan_acquire(void *addr);
@@ -37,7 +49,7 @@ public:
 	}
 
 	template <class T>
-	T *Protect(const atomic<T *> &source) {
+	T *Protect(const std::atomic<T *> &source) {
 		Released();
 		auto pointer = source.load(std::memory_order_relaxed);
 		while (true) {
@@ -63,7 +75,7 @@ public:
 
 	private:
 		bool all = false;
-		vector<const void *> pointers;
+		std::vector<const void *> pointers;
 	};
 
 	template <class T>
@@ -74,7 +86,7 @@ public:
 	}
 
 private:
-	static atomic<const void *> &Slot();
+	static std::atomic<const void *> &Slot();
 	static void ProtectFence();
 	static bool ReclaimFence();
 
@@ -84,7 +96,7 @@ private:
 #endif
 	}
 
-	atomic<const void *> &slot;
+	std::atomic<const void *> &slot;
 	const void *held = nullptr;
 };
 

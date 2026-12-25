@@ -19,7 +19,7 @@ public:
 	}
 
 	duckdb::Transaction &StartTransaction(duckdb::ClientContext &context) override {
-		auto transaction = duckdb::make_uniq<TransactionT>(catalog, *this, context);
+		auto transaction = std::make_unique<TransactionT>(catalog, *this, context);
 		transaction->Start();
 		auto &result = *transaction;
 		const absl::MutexLock guard(transaction_lock);
@@ -62,7 +62,7 @@ protected:
 
 	CatalogT &catalog;
 	absl::Mutex transaction_lock;
-	duckdb::reference_map_t<duckdb::Transaction, duckdb::unique_ptr<TransactionT>>
+	duckdb::reference_map_t<duckdb::Transaction, std::unique_ptr<TransactionT>>
 	    transactions ABSL_GUARDED_BY(transaction_lock);
 };
 

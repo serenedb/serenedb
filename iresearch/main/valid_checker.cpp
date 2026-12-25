@@ -6,8 +6,8 @@ namespace duckdb {
 ValidChecker::ValidChecker(DatabaseInstance &db, Scope scope) : is_invalidated(false), db(db), scope(scope) {
 }
 
-void ValidChecker::Invalidate(string error) {
-	lock_guard<mutex> l(invalidate_lock);
+void ValidChecker::Invalidate(std::string error) {
+	absl::MutexLock l(invalidate_lock);
 	is_invalidated = true;
 	invalidated_msg = std::move(error);
 }
@@ -22,8 +22,8 @@ bool ValidChecker::IsInvalidated() {
 	return !(scope == Scope::DATABASE && Settings::Get<DisableDatabaseInvalidationSetting>(db));
 }
 
-string ValidChecker::InvalidatedMessage() {
-	lock_guard<mutex> l(invalidate_lock);
+std::string ValidChecker::InvalidatedMessage() {
+	absl::MutexLock l(invalidate_lock);
 	return invalidated_msg;
 }
 

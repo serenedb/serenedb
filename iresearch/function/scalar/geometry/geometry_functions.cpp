@@ -9,6 +9,7 @@
 #include "iresearch/storage/statistics/geometry_stats.hpp"
 #include "iresearch/storage/statistics/string_stats.hpp"
 
+#include <absl/base/internal/endian.h>
 #include <absl/strings/ascii.h>
 
 namespace duckdb {
@@ -17,7 +18,7 @@ static void FromWKBFunction(DataChunk &input, ExpressionState &state, Vector &re
 	Geometry::FromBinary(input.data[0], result, input.size(), true);
 }
 
-static auto FromWKBStats(ClientContext &context, FunctionStatisticsInput &input) -> unique_ptr<BaseStatistics> {
+static auto FromWKBStats(ClientContext &context, FunctionStatisticsInput &input) -> std::unique_ptr<BaseStatistics> {
 	const auto &child_stats = input.child_stats[0];
 
 	// Start from fully unknown geometry stats and copy over the validity (null-ness) of the input.
@@ -44,13 +45,8 @@ static auto FromWKBStats(ClientContext &context, FunctionStatisticsInput &input)
 	}
 
 	// Now parse the 5-byte WKB header (byte order + type meta) into a geometry/vertex type.
-	const auto header = const_data_ptr_cast(min_blob.data());
-	const auto le = Load<uint8_t>(header);
-
-	auto meta = Load<uint32_t>(header + sizeof(uint8_t));
-	if (!le) {
-		meta = BSwap(meta);
-	}
+	const auto *header = min_blob.data();
+	const auto meta = header[0] == 1 ? absl::little_endian::Load32(header + 1) : absl::big_endian::Load32(header + 1);
 
 	const auto type_id = (meta & 0x0000FFFF) % 1000;
 	const auto flag_id = (meta & 0x0000FFFF) / 1000;
@@ -225,17 +221,17 @@ static void CRSFunction(DataChunk &args, ExpressionState &state, Vector &result)
 	result.Reference(GetCRSValue(type), count_t(args.size()));
 }
 
-static unique_ptr<Expression> BindCRSFunctionExpression(FunctionBindExpressionInput &input) {
+static std::unique_ptr<Expression> BindCRSFunctionExpression(FunctionBindExpressionInput &input) {
 	const auto &return_type = input.children[0]->GetReturnType();
 	if (return_type.id() != LogicalTypeId::GEOMETRY) {
 		// parameter - unknown return type
 		return nullptr;
 	}
 
-	return make_uniq<BoundConstantExpression>(GetCRSValue(return_type));
+	return std::make_unique<BoundConstantExpression>(GetCRSValue(return_type));
 }
 
-static unique_ptr<FunctionData> BindCRSFunction(BindScalarFunctionInput &input) {
+static std::unique_ptr<FunctionData> BindCRSFunction(BindScalarFunctionInput &input) {
 	auto &bound_function = input.GetBoundFunction();
 	auto &arguments = input.GetArguments();
 
@@ -256,7 +252,7 @@ ScalarFunction StCrsFun::GetFunction() {
 	return geom_func;
 }
 
-static unique_ptr<FunctionData> SetCRSBind(BindScalarFunctionInput &input) {
+static std::unique_ptr<FunctionData> SetCRSBind(BindScalarFunctionInput &input) {
 	auto &context = input.GetClientContext();
 	auto &bound_function = input.GetBoundFunction();
 
@@ -297,8 +293,8 @@ struct VertexExtractBindData final : public FunctionData {
 
 	idx_t vertex_index;
 
-	unique_ptr<FunctionData> Copy() const override {
-		return make_uniq<VertexExtractBindData>(vertex_index);
+	std::unique_ptr<FunctionData> Copy() const override {
+		return std::make_unique<VertexExtractBindData>(vertex_index);
 	}
 
 	auto Equals(const FunctionData &other) const -> bool override {
@@ -309,26 +305,26 @@ struct VertexExtractBindData final : public FunctionData {
 
 } // namespace
 
-static auto VertexExtractBind(BindScalarFunctionInput &input) -> unique_ptr<FunctionData> {
+static auto VertexExtractBind(BindScalarFunctionInput &input) -> std::unique_ptr<FunctionData> {
 	const auto vertex_val = input.GetNonNullConstant(1);
 	const auto vertex_str = absl::AsciiStrToLower(StringValue::Get(vertex_val));
 	if (vertex_str == "x") {
-		return make_uniq<VertexExtractBindData>(static_cast<idx_t>(0));
+		return std::make_unique<VertexExtractBindData>(static_cast<idx_t>(0));
 	}
 	if (vertex_str == "y") {
-		return make_uniq<VertexExtractBindData>(static_cast<idx_t>(1));
+		return std::make_unique<VertexExtractBindData>(static_cast<idx_t>(1));
 	}
 	if (vertex_str == "z") {
-		return make_uniq<VertexExtractBindData>(static_cast<idx_t>(2));
+		return std::make_unique<VertexExtractBindData>(static_cast<idx_t>(2));
 	}
 	if (vertex_str == "m") {
-		return make_uniq<VertexExtractBindData>(static_cast<idx_t>(3));
+		return std::make_unique<VertexExtractBindData>(static_cast<idx_t>(3));
 	}
 	throw BinderException("vertex_extract: invalid vertex argument '%s', expected one of 'x', 'y', 'z', or 'm'",
 	                      vertex_str);
 }
 
-static auto VertexExtractStats(ClientContext &context, FunctionStatisticsInput &input) -> unique_ptr<BaseStatistics> {
+static auto VertexExtractStats(ClientContext &context, FunctionStatisticsInput &input) -> std::unique_ptr<BaseStatistics> {
 	const auto &child_stats = input.child_stats;
 	const auto &bind_data = input.bind_data->Cast<VertexExtractBindData>();
 
@@ -340,7 +336,7 @@ static auto VertexExtractStats(ClientContext &context, FunctionStatisticsInput &
 
 	if (!types.Has(GeometryType::POINT) || !flags.HasNonEmptyGeometry()) {
 		// No non-empty points present, so vertex extraction will always return NULL
-		*input.expr_ptr = make_uniq<BoundConstantExpression>(Value(LogicalType::DOUBLE));
+		*input.expr_ptr = std::make_unique<BoundConstantExpression>(Value(LogicalType::DOUBLE));
 		new_stats.Set(StatsInfo::CANNOT_HAVE_VALID_VALUES);
 		new_stats.Set(StatsInfo::CAN_HAVE_NULL_VALUES);
 		return new_stats.ToUnique();
@@ -365,7 +361,7 @@ static auto VertexExtractStats(ClientContext &context, FunctionStatisticsInput &
 		}
 		if (!types.Has(VertexType::XYZ) && !types.Has(VertexType::XYZM)) {
 			// If there are no vertex types with Z, we can guarantee that all rows will yield NULL
-			*input.expr_ptr = make_uniq<BoundConstantExpression>(Value(LogicalType::DOUBLE));
+			*input.expr_ptr = std::make_unique<BoundConstantExpression>(Value(LogicalType::DOUBLE));
 			new_stats.Set(StatsInfo::CANNOT_HAVE_VALID_VALUES);
 			new_stats.Set(StatsInfo::CAN_HAVE_NULL_VALUES);
 			return new_stats.ToUnique();
@@ -379,7 +375,7 @@ static auto VertexExtractStats(ClientContext &context, FunctionStatisticsInput &
 		}
 		if (!types.Has(VertexType::XYM) && !types.Has(VertexType::XYZM)) {
 			// If there are no vertex types with M, we can guarantee that all rows will yield NULL
-			*input.expr_ptr = make_uniq<BoundConstantExpression>(Value(LogicalType::DOUBLE));
+			*input.expr_ptr = std::make_unique<BoundConstantExpression>(Value(LogicalType::DOUBLE));
 			new_stats.Set(StatsInfo::CANNOT_HAVE_VALID_VALUES);
 			new_stats.Set(StatsInfo::CAN_HAVE_NULL_VALUES);
 			return new_stats.ToUnique();
@@ -417,56 +413,30 @@ static auto VertexExtractFunction(DataChunk &input, ExpressionState &state, Vect
 	UnaryExecutor::Execute<string_t, double>(input.data[0], result, [&](const string_t &geom_str) {
 		const auto data = const_data_ptr_cast(geom_str.GetData());
 		const auto size = geom_str.GetSize();
-		const auto meta = Load<uint32_t>(data + sizeof(uint8_t));
+		const auto meta = LoadLE<uint32_t>(data + sizeof(uint8_t));
 
 		const auto type_id = (meta & 0x0000FFFF) % 1000;
 		const auto flag_id = (meta & 0x0000FFFF) / 1000;
 		const auto has_z = ((flag_id & 0x01) != 0);
 		const auto has_m = ((flag_id & 0x02) != 0);
 
-		if (type_id != 1) {
-			return optional<double>();
+		const auto index = bind_data.vertex_index;
+		if (type_id != 1 || (index == 2 && !has_z) || (index == 3 && !has_m)) {
+			return std::optional<double>();
 		}
 
-		auto value = std::numeric_limits<double>::quiet_NaN();
-
-		if (bind_data.vertex_index == 0) { // X
-			constexpr auto offset = sizeof(uint8_t) + sizeof(uint32_t);
-			if (size < offset + sizeof(double)) {
-				return optional<double>();
-			}
-			value = Load<double>(data + offset);
-		} else if (bind_data.vertex_index == 1) { // Y
-			constexpr auto offset = sizeof(uint8_t) + sizeof(uint32_t) + sizeof(double);
-			if (size < offset + sizeof(double)) {
-				return optional<double>();
-			}
-			value = Load<double>(data + offset);
-		} else if (bind_data.vertex_index == 2) { // Z
-			if (!has_z) {
-				return optional<double>();
-			}
-			constexpr auto offset = sizeof(uint8_t) + sizeof(uint32_t) + 2 * sizeof(double);
-			if (size < offset + sizeof(double)) {
-				return optional<double>();
-			}
-			value = Load<double>(data + offset);
-		} else if (bind_data.vertex_index == 3) { // M
-			if (!has_m) {
-				return optional<double>();
-			}
-			const auto offset = sizeof(uint8_t) + sizeof(uint32_t) + (2 + has_z) * sizeof(double);
-			if (size < offset + sizeof(double)) {
-				return optional<double>();
-			}
-			value = Load<double>(data + offset);
+		const auto coordinate = index == 3 && !has_z ? 2 : index;
+		const auto offset = sizeof(uint8_t) + sizeof(uint32_t) + coordinate * sizeof(double);
+		if (size < offset + sizeof(double)) {
+			return std::optional<double>();
 		}
 
+		const auto value = LoadLE<double>(data + offset);
 		if (std::isnan(value)) {
-			return optional<double>();
+			return std::optional<double>();
 		}
 
-		return optional<double>(value);
+		return std::optional<double>(value);
 	});
 }
 

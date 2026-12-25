@@ -10,12 +10,11 @@
 #include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
 #include "iresearch/catalog/catalog_search_path.hpp"
 #include "iresearch/catalog/permissions.hpp"
-#include "iresearch/common/chrono.hpp"
+#include <chrono>
 #include "iresearch/common/error_data.hpp"
 #include "iresearch/common/exception/transaction_exception.hpp"
 #include "iresearch/common/file_system.hpp"
 #include "iresearch/common/progress_bar/progress_bar.hpp"
-#include "iresearch/common/serializer/buffered_file_writer.hpp"
 #include "iresearch/common/time_point.hpp"
 #include "iresearch/common/types/column/column_data_collection.hpp"
 #include "iresearch/common/types/uuid.hpp"
@@ -24,6 +23,7 @@
 #include "iresearch/function/scalar/string_common.hpp"
 #include "iresearch/main/appender.hpp"
 #include "iresearch/main/attached_database.hpp"
+#include "iresearch/main/builtins.hpp"
 #include "iresearch/main/client_context_file_opener.hpp"
 #include "iresearch/main/active_query_context.hpp"
 #include "iresearch/main/client_context_state.hpp"
@@ -128,16 +128,6 @@ struct DebugClientContextState : public ClientContextState {
 		active_transaction = false;
 	}
 #ifdef DUCKDB_DEBUG_REBIND
-	RebindQueryInfo OnPlanningError(ClientContext &context, SQLStatement &statement, ErrorData &error) override {
-		return RebindQueryInfo::ATTEMPT_TO_REBIND;
-	}
-	RebindQueryInfo OnFinalizePrepare(ClientContext &context, PreparedStatementData &prepared,
-	                                  PreparedStatementMode mode) override {
-		if (mode == PreparedStatementMode::PREPARE_AND_EXECUTE) {
-			return RebindQueryInfo::ATTEMPT_TO_REBIND;
-		}
-		return RebindQueryInfo::DO_NOT_REBIND;
-	}
 	RebindQueryInfo OnRebindPreparedStatement(ClientContext &context, BindPreparedStatementCallbackInfo &info,
 	                                          RebindQueryInfo current_rebind) override {
 		return RebindQueryInfo::ATTEMPT_TO_REBIND;
@@ -146,24 +136,23 @@ struct DebugClientContextState : public ClientContextState {
 };
 #endif
 
-ClientContext::ClientContext(shared_ptr<DatabaseInstance> database,
-                             shared_ptr<AttachedDatabase> shared_temporary_objects)
+ClientContext::ClientContext(std::shared_ptr<DatabaseInstance> database,
+                             std::shared_ptr<AttachedDatabase> shared_temporary_objects)
     : db(std::move(database)), interrupt_state(ClientInterruptState::NOT_INTERRUPTED), transaction(*this),
       connection_id(DConstants::INVALID_INDEX),
       scheduler_account(TaskScheduler::GetScheduler(*db).CreateAccount(SchedulerClass::FOREGROUND)) {
-	registered_state = make_uniq<RegisteredStateManager>();
+	registered_state = std::make_unique<RegisteredStateManager>();
 #ifdef DEBUG
 	registered_state->GetOrCreate<DebugClientContextState>("debug_client_context_state");
 #endif
 	LoggingContext context(LogContextScope::CONNECTION);
 	logger = db->GetLogManager().CreateLogger(context, log_config);
-	client_data = make_uniq<ClientData>(*this, std::move(shared_temporary_objects));
+	client_data = std::make_unique<ClientData>(*this, std::move(shared_temporary_objects));
 
 #ifdef __APPLE__
 	if (OsxRosettaIsActive()) {
-		DUCKDB_LOG_WARNING(*this, "OSX binary translation ('Rosetta') detected. Running DuckDB through Rosetta will "
-		                          "cause a significant performance degradation. DuckDB is available natively on Apple "
-		                          "silicon, please download an appropriate binary here: https://duckdb.org/install/");
+		DUCKDB_LOG_WARNING(*db, "OSX binary translation ('Rosetta') detected. Running SereneDB through Rosetta "
+		                        "causes a significant performance degradation: build SereneDB for arm64 instead.");
 	}
 #endif
 }
@@ -177,11 +166,11 @@ ClientContext::~ClientContext() {
 	Destroy();
 }
 
-unique_ptr<ClientContextLock> ClientContext::LockContext() {
-	return make_uniq<ClientContextLock>(context_lock);
+std::unique_ptr<ClientContextLock> ClientContext::LockContext() {
+	return std::make_unique<ClientContextLock>(context_lock);
 }
 
-void ClientContext::ConnectToCatalog(const shared_ptr<AttachedDatabase> &target) {
+void ClientContext::ConnectToCatalog(const std::shared_ptr<AttachedDatabase> &target) {
 	D_ASSERT(target);
 	// Pre-flight: Supports(RemoteCapability::CONNECT) is the capability declaration; catalogs that
 	// return true MUST implement RemoteExecute(string). Validation runs before mutation so a throw
@@ -198,11 +187,11 @@ void ClientContext::DisconnectFromCatalog() {
 	is_connected = false;
 }
 
-shared_ptr<AttachedDatabase> ClientContext::TryGetConnectedCatalog() const {
+DatabasePin ClientContext::TryGetConnectedCatalog() const {
 	if (!is_connected) {
-		return nullptr;
+		return {};
 	}
-	return AttachedDatabase::TryGetReference(connected_to_database);
+	return AttachedDatabase::TryPin(connected_to_database);
 }
 
 //! True if `type` is a CONNECT control statement that must execute against LOCAL even while a
@@ -212,12 +201,12 @@ static bool IsConnectControlStatement(StatementType type) {
 }
 
 //! Wrap a TableRef returned from Catalog::RemoteExecute into `SELECT * FROM <ref>` for the chokepoint.
-static unique_ptr<SQLStatement> WrapAsSelect(unique_ptr<TableRef> from_ref) {
-	auto select_node = make_uniq<SelectNode>();
-	select_node->select_list.push_back(make_uniq<StarExpression>());
+static std::unique_ptr<SQLStatement> WrapAsSelect(std::unique_ptr<TableRef> from_ref) {
+	auto select_node = std::make_unique<SelectNode>();
+	select_node->select_list.push_back(std::make_unique<StarExpression>());
 	select_node->from_table = std::move(from_ref);
 
-	auto select_stmt = make_uniq<SelectStatement>();
+	auto select_stmt = std::make_unique<SelectStatement>();
 	select_stmt->node = std::move(select_node);
 	return std::move(select_stmt);
 }
@@ -243,7 +232,7 @@ void ClientContext::ProcessError(ErrorData &error, std::string_view query) const
 }
 
 template <class T>
-unique_ptr<T> ClientContext::ErrorResult(ErrorData error, std::string_view query) {
+std::unique_ptr<T> ClientContext::ErrorResult(ErrorData error, std::string_view query) {
 	bool invalidates_transaction = true;
 	if (!ErrorInvalidatesTransaction(error.Type())) {
 		// standard exceptions don't invalidate the transaction
@@ -257,7 +246,7 @@ unique_ptr<T> ClientContext::ErrorResult(ErrorData error, std::string_view query
 	}
 
 	ProcessError(error, query);
-	return make_uniq<T>(std::move(error));
+	return std::make_unique<T>(std::move(error));
 }
 
 Logger &ClientContext::GetLogger() const {
@@ -284,11 +273,11 @@ static bool IsExplainAnalyze(ClientContext &context, SQLStatement *statement) {
 	return explain.explain_type == ExplainType::EXPLAIN_ANALYZE;
 }
 
-shared_ptr<PreparedStatementData> ClientContext::CreatePreparedStatementInternal(ClientContextLock &lock,
-                                                                                 unique_ptr<SQLStatement> statement,
+std::shared_ptr<PreparedStatementData> ClientContext::CreatePreparedStatementInternal(ClientContextLock &lock,
+                                                                                 std::unique_ptr<SQLStatement> statement,
                                                                                  const QueryParameters &parameters) {
 	StatementType statement_type = statement->type;
-	auto result = make_shared_ptr<PreparedStatementData>(statement_type);
+	auto result = std::make_shared<PreparedStatementData>(statement_type);
 
 	auto &profiler = QueryProfiler::Get(*this);
 	profiler.StartQuery(statement->query, IsExplainAnalyze(*this, statement.get()));
@@ -335,57 +324,24 @@ shared_ptr<PreparedStatementData> ClientContext::CreatePreparedStatementInternal
 	return result;
 }
 
-shared_ptr<PreparedStatementData> ClientContext::CreatePreparedStatement(ClientContextLock &lock,
-                                                                         unique_ptr<SQLStatement> statement,
+std::shared_ptr<PreparedStatementData> ClientContext::CreatePreparedStatement(ClientContextLock &lock,
+                                                                         std::unique_ptr<SQLStatement> statement,
                                                                          const QueryParameters &parameters) {
-	// check if any client context state could request a rebind
-	bool can_request_rebind = false;
-	if (statement->type != StatementType::LOGICAL_PLAN_STATEMENT) {
-		for (auto &state : registered_state->States()) {
-			if (state->CanRequestRebind()) {
-				can_request_rebind = true;
-			}
-		}
-	}
-	if (can_request_rebind) {
-		bool rebind = false;
-		// if any registered state can request a rebind we do the binding on a copy first
-		shared_ptr<PreparedStatementData> result;
+	if (statement->type != StatementType::LOGICAL_PLAN_STATEMENT &&
+	    DatabaseManager::Get(*this).GetRemoteCatalogCount() > 0) {
 		try {
-			result = CreatePreparedStatementInternal(lock, statement->Copy(), parameters);
+			return CreatePreparedStatementInternal(lock, statement->Copy(), parameters);
 		} catch (std::exception &ex) {
-			ErrorData error(ex);
-			// check if any registered client context state wants to try a rebind
-			for (auto &state : registered_state->States()) {
-				auto info = state->OnPlanningError(*this, *statement, error);
-				if (info == RebindQueryInfo::ATTEMPT_TO_REBIND) {
-					rebind = true;
-				}
-			}
-			if (!rebind) {
+			if (!RebindAfterPlanningError(*this, ErrorData(ex))) {
 				throw;
 			}
 		}
-		if (result) {
-			D_ASSERT(!rebind);
-			for (auto &state : registered_state->States()) {
-				auto info = state->OnFinalizePrepare(*this, *result, PreparedStatementMode::PREPARE_AND_EXECUTE);
-				if (info == RebindQueryInfo::ATTEMPT_TO_REBIND) {
-					rebind = true;
-				}
-			}
-		}
-		if (!rebind) {
-			return result;
-		}
-		// an extension wants to do a rebind - do it once
 	}
-
 	return CreatePreparedStatementInternal(lock, std::move(statement), parameters);
 }
 
 QueryProgress ClientContext::GetQueryProgress() {
-	lock_guard<mutex> guard(query_progress_lock);
+	absl::MutexLock guard(query_progress_lock);
 	if (read_progress_bar) {
 		try {
 			read_progress_bar->Update(false);
@@ -438,11 +394,11 @@ StatementIterator ClientContext::IterateStatements(std::string_view query, bool 
 	return StatementIterator(ParseIterator(*this, query), wrap_multi);
 }
 
-void ClientContext::PreprocessStatements(vector<unique_ptr<SQLStatement>> &buffer, optional_ptr<ClientContextLock> lock,
+void ClientContext::PreprocessStatements(std::vector<std::unique_ptr<SQLStatement>> &buffer, optional_ptr<ClientContextLock> lock,
                                          bool wrap_multi) {
 	// Acquire our own lock if the caller doesn't hold one (e.g. the shell); own_lock keeps it alive
 	// for the duration of the preprocess pass.
-	unique_ptr<ClientContextLock> own_lock;
+	std::unique_ptr<ClientContextLock> own_lock;
 	if (!lock) {
 		own_lock = LockContext();
 		lock = own_lock.get();
@@ -453,14 +409,14 @@ void ClientContext::PreprocessStatements(vector<unique_ptr<SQLStatement>> &buffe
 	preprocessor.Preprocess(*lock, buffer, transaction_state, wrap_multi);
 }
 
-vector<unique_ptr<SQLStatement>> ClientContext::ParseStatementsInternal(ClientContextLock &lock,
+std::vector<std::unique_ptr<SQLStatement>> ClientContext::ParseStatementsInternal(ClientContextLock &lock,
                                                                         std::string_view query) {
 	try {
 		QueryProfiler::Get(*this).StartQuery(query);
 
 		// Drain the lazy iterator into a vector for callers that want the eager shape.
 		StatementIterator iterator {ParseIterator(*this, query)};
-		vector<unique_ptr<SQLStatement>> result;
+		std::vector<std::unique_ptr<SQLStatement>> result;
 		while (iterator.Peek()) {
 			auto stmt = iterator.GetStatementForExecutionWithLock(lock);
 			if (!stmt) {
@@ -476,7 +432,7 @@ vector<unique_ptr<SQLStatement>> ClientContext::ParseStatementsInternal(ClientCo
 	}
 }
 
-unique_ptr<LogicalOperator> ClientContext::ExtractPlan(std::string_view query) {
+std::unique_ptr<LogicalOperator> ClientContext::ExtractPlan(std::string_view query) {
 	auto lock = LockContext();
 
 	auto statements = ParseStatementsInternal(*lock, query);
@@ -484,7 +440,7 @@ unique_ptr<LogicalOperator> ClientContext::ExtractPlan(std::string_view query) {
 		throw InvalidInputException("ExtractPlan can only prepare a single statement");
 	}
 
-	unique_ptr<LogicalOperator> plan;
+	std::unique_ptr<LogicalOperator> plan;
 	RunFunctionInTransactionInternal(*lock, [&]() {
 		Planner planner(*this);
 		planner.CreatePlan(std::move(statements[0]));
@@ -496,7 +452,7 @@ unique_ptr<LogicalOperator> ClientContext::ExtractPlan(std::string_view query) {
 		plan = optimizer.Optimize(std::move(plan));
 
 		ColumnBindingResolver resolver;
-		LogicalPlanVerifier::Verify(*this, *plan);
+		LogicalPlanVerifier::Verify(*plan);
 		resolver.VisitOperator(*plan);
 
 		plan->ResolveOperatorTypes();
@@ -529,14 +485,14 @@ bool ClientContext::IsPreparedStatementHandle(const Identifier &name) {
 	return std::string_view(name.GetIdentifierName()).starts_with(PREPARED_STATEMENT_HANDLE_PREFIX);
 }
 
-unique_ptr<PreparedStatement>
-ClientContext::PrepareInternal(ClientContextLock &lock, unique_ptr<SQLStatement> statement,
+std::unique_ptr<PreparedStatement>
+ClientContext::PrepareInternal(ClientContextLock &lock, std::unique_ptr<SQLStatement> statement,
                                optional_ptr<const case_insensitive_map_t<LogicalType>> parameter_type_hints,
                                optional_ptr<const Identifier> name) {
 	auto statement_query = statement->query;
 	// prepare the statement under a generated name - the returned PreparedStatement only refers to that name
 	Identifier handle(absl::StrCat(PREPARED_STATEMENT_HANDLE_PREFIX, UUID::ToString(UUID::GenerateRandomUUID())));
-	auto prepare = make_uniq<PrepareStatement>();
+	auto prepare = std::make_unique<PrepareStatement>();
 	prepare->name = handle;
 	prepare->query = statement_query;
 	prepare->stmt_location = statement->stmt_location;
@@ -559,24 +515,24 @@ ClientContext::PrepareInternal(ClientContextLock &lock, unique_ptr<SQLStatement>
 		statements.erase(handle);
 		throw CatalogException::DuplicatePreparedStatement(*name);
 	}
-	return make_uniq<PreparedStatement>(shared_from_this(), handle.GetIdentifierName(), std::move(statement_query),
+	return std::make_unique<PreparedStatement>(shared_from_this(), handle.GetIdentifierName(), std::move(statement_query),
 	                                    GetPreparedStatementInfo(*prepared->plan));
 }
 
-unique_ptr<PreparedStatement>
-ClientContext::Replan(const shared_ptr<PreparedStatementEntry> &entry, unique_ptr<SQLStatement> statement,
+std::unique_ptr<PreparedStatement>
+ClientContext::Replan(const std::shared_ptr<PreparedStatementEntry> &entry, std::unique_ptr<SQLStatement> statement,
                       optional_ptr<const case_insensitive_map_t<LogicalType>> parameter_type_hints) {
 	return PrepareOf(entry, std::move(statement), parameter_type_hints, false);
 }
 
-unique_ptr<PreparedStatement>
-ClientContext::PrepareCustomPlan(const shared_ptr<PreparedStatementEntry> &entry, unique_ptr<SQLStatement> statement,
+std::unique_ptr<PreparedStatement>
+ClientContext::PrepareCustomPlan(const std::shared_ptr<PreparedStatementEntry> &entry, std::unique_ptr<SQLStatement> statement,
                                  optional_ptr<const case_insensitive_map_t<LogicalType>> parameter_type_hints) {
 	return PrepareOf(entry, std::move(statement), parameter_type_hints, true);
 }
 
-unique_ptr<PreparedStatement>
-ClientContext::PrepareOf(const shared_ptr<PreparedStatementEntry> &entry, unique_ptr<SQLStatement> statement,
+std::unique_ptr<PreparedStatement>
+ClientContext::PrepareOf(const std::shared_ptr<PreparedStatementEntry> &entry, std::unique_ptr<SQLStatement> statement,
                          optional_ptr<const case_insensitive_map_t<LogicalType>> parameter_type_hints, bool custom) {
 	auto lock = LockContext();
 	auto query = statement->query;
@@ -596,27 +552,27 @@ ClientContext::PrepareOf(const shared_ptr<PreparedStatementEntry> &entry, unique
 	}
 }
 
-void ClientContext::RemovePreparedStatement(const string &name) {
+void ClientContext::RemovePreparedStatement(const std::string &name) {
 	auto lock = LockContext();
 	client_data->prepared_statements.erase(name);
 }
 
-shared_ptr<PreparedStatementEntry> ClientContext::RegisterPreparedStatement(const Identifier &name,
-                                                                            unique_ptr<SQLStatement> statement) {
+std::shared_ptr<PreparedStatementEntry> ClientContext::RegisterPreparedStatement(const Identifier &name,
+                                                                            std::unique_ptr<SQLStatement> statement) {
 	auto lock = LockContext();
-	auto prepared = make_shared_ptr<PreparedStatementData>(statement->type);
+	auto prepared = std::make_shared<PreparedStatementData>(statement->type);
 	prepared->unbound_statement = std::move(statement);
 	prepared->properties.return_type = StatementReturnType::NOTHING;
 	prepared->properties.always_require_rebind = true;
-	auto entry = make_shared_ptr<PreparedStatementEntry>(std::move(prepared));
+	auto entry = std::make_shared<PreparedStatementEntry>(std::move(prepared));
 	if (!client_data->prepared_statements.try_emplace(name, entry).second) {
 		throw CatalogException::DuplicatePreparedStatement(name);
 	}
 	return entry;
 }
 
-unique_ptr<PreparedStatement>
-ClientContext::Prepare(unique_ptr<SQLStatement> statement,
+std::unique_ptr<PreparedStatement>
+ClientContext::Prepare(std::unique_ptr<SQLStatement> statement,
                        optional_ptr<const case_insensitive_map_t<LogicalType>> parameter_type_hints,
                        optional_ptr<const Identifier> name) {
 	auto lock = LockContext();
@@ -632,7 +588,7 @@ ClientContext::Prepare(unique_ptr<SQLStatement> statement,
 	}
 }
 
-unique_ptr<PreparedStatement>
+std::unique_ptr<PreparedStatement>
 ClientContext::Prepare(std::string_view query,
                        optional_ptr<const case_insensitive_map_t<LogicalType>> parameter_type_hints) {
 	auto lock = LockContext();
@@ -654,8 +610,8 @@ ClientContext::Prepare(std::string_view query,
 	}
 }
 
-unique_ptr<QueryResult> ClientContext::SubmitStatementInternal(ClientContextLock &lock,
-                                                               unique_ptr<SQLStatement> statement,
+std::unique_ptr<QueryResult> ClientContext::SubmitStatementInternal(ClientContextLock &lock,
+                                                               std::unique_ptr<SQLStatement> statement,
                                                                const QueryParameters &parameters) {
 	// prepare the query for execution
 	if (!statement->named_param_map.empty() && parameters.statement_args) {
@@ -675,7 +631,7 @@ unique_ptr<QueryResult> ClientContext::SubmitStatementInternal(ClientContextLock
 	return SubmitPreparedStatementInternal(lock, std::move(prepared), parameters);
 }
 
-unique_ptr<QueryResult> ClientContext::RunStatementInternal(ClientContextLock &lock, unique_ptr<SQLStatement> statement,
+std::unique_ptr<QueryResult> ClientContext::RunStatementInternal(ClientContextLock &lock, std::unique_ptr<SQLStatement> statement,
                                                             const QueryParameters &parameters, bool verify) {
 	auto result = SubmitInternal(lock, std::move(statement), parameters, verify);
 	if (result->HasError()) {
@@ -692,7 +648,7 @@ static bool HasBoundParameterValues(const SQLStatement &statement) {
 	return !statement.Cast<ExecuteStatement>().bound_values.empty();
 }
 
-unique_ptr<QueryResult> ClientContext::SubmitStatement(ClientContextLock &lock, unique_ptr<SQLStatement> statement,
+std::unique_ptr<QueryResult> ClientContext::SubmitStatement(ClientContextLock &lock, std::unique_ptr<SQLStatement> statement,
                                                        const QueryParameters &parameters) {
 	// CONNECT chokepoint: when connected, non-control SQL is rewritten in place and falls through to
 	// the normal pipeline. No recursion — the rewrite goes through SubmitStatementInternal, not back here.
@@ -723,13 +679,12 @@ unique_ptr<QueryResult> ClientContext::SubmitStatement(ClientContextLock &lock, 
 			// the rewrite is invisible to the user - keep reporting the SQL they issued
 			rewritten->query = std::move(statement->query);
 			statement = std::move(rewritten);
-			AttachedDatabase::InvokeCloseIfLastReference(live, *this);
 			// statement is now SELECT * FROM <remote-ref>; fall through.
 		}
 	}
 	// the statement is moved into SubmitStatementInternal - keep the source text for error reporting
 	auto query = statement->query;
-	unique_ptr<QueryResult> result;
+	std::unique_ptr<QueryResult> result;
 	try {
 		BeginQueryInternal(lock, *statement);
 	} catch (std::exception &ex) {
@@ -771,28 +726,7 @@ unique_ptr<QueryResult> ClientContext::SubmitStatement(ClientContextLock &lock, 
 	return result;
 }
 
-void ClientContext::LogQueryInternal(ClientContextLock &, std::string_view query) {
-	if (!client_data->log_query_writer) {
-#ifdef DUCKDB_FORCE_QUERY_LOG
-		try {
-			string log_path(DUCKDB_FORCE_QUERY_LOG);
-			client_data->log_query_writer = make_uniq<BufferedFileWriter>(FileSystem::GetFileSystem(*db), log_path,
-			                                                              BufferedFileWriter::DEFAULT_OPEN_FLAGS);
-		} catch (...) {
-			return;
-		}
-#else
-		return;
-#endif
-	}
-	// log query path is set: log the query
-	client_data->log_query_writer->WriteData(const_data_ptr_cast(query.data()), query.size());
-	client_data->log_query_writer->WriteData(const_data_ptr_cast("\n"), 1);
-	client_data->log_query_writer->Flush();
-	client_data->log_query_writer->Sync();
-}
-
-unique_ptr<QueryResult> ClientContext::Query(unique_ptr<SQLStatement> statement, QueryParameters parameters) {
+std::unique_ptr<QueryResult> ClientContext::Query(std::unique_ptr<SQLStatement> statement, QueryParameters parameters) {
 	auto lock = LockContext();
 	parameters.result_eagerness = ResultEagerness::FORCED;
 	try {
@@ -810,7 +744,7 @@ unique_ptr<QueryResult> ClientContext::Query(unique_ptr<SQLStatement> statement,
 	return CompleteInternal(*lock, std::move(result));
 }
 
-unique_ptr<QueryResult> ClientContext::Query(std::string_view query, QueryParameters query_parameters) {
+std::unique_ptr<QueryResult> ClientContext::Query(std::string_view query, QueryParameters query_parameters) {
 	auto lock = LockContext();
 	// The lazy path bypasses ParseStatementsInternal → InitialCleanup, so clear leftover query state
 	// (interrupt flag, etc.) ourselves.
@@ -820,16 +754,16 @@ unique_ptr<QueryResult> ClientContext::Query(std::string_view query, QueryParame
 	// ParseIterator's constructor runs UTF-8 validation / Unicode-space strip and can throw — route
 	// through ErrorResult so the source location attaches the same way Peek failures do.
 	optional_ptr<StatementIterator> iterator_ptr;
-	unique_ptr<StatementIterator> iterator_storage;
+	std::unique_ptr<StatementIterator> iterator_storage;
 	try {
-		iterator_storage = make_uniq<StatementIterator>(ParseIterator(*this, query));
+		iterator_storage = std::make_unique<StatementIterator>(ParseIterator(*this, query));
 		iterator_ptr = *iterator_storage;
 	} catch (const std::exception &ex) {
 		return ErrorResult<QueryResult>(ErrorData(ex), query);
 	}
 	auto &iterator = *iterator_ptr;
 
-	auto peek_or_error = [&](bool &has_now) -> unique_ptr<QueryResult> {
+	auto peek_or_error = [&](bool &has_now) -> std::unique_ptr<QueryResult> {
 		try {
 			has_now = iterator.Peek();
 			return nullptr;
@@ -845,13 +779,13 @@ unique_ptr<QueryResult> ClientContext::Query(std::string_view query, QueryParame
 	if (!has_current) {
 		// no statements, return empty successful result
 		StatementProperties properties;
-		vector<Identifier> names;
-		auto collection = make_uniq<ColumnDataCollection>(Allocator::DefaultAllocator());
-		return make_uniq<QueryResult>(StatementType::INVALID_STATEMENT, properties, std::move(names),
+		std::vector<Identifier> names;
+		auto collection = std::make_unique<ColumnDataCollection>(Allocator::DefaultAllocator());
+		return std::make_unique<QueryResult>(StatementType::INVALID_STATEMENT, properties, std::move(names),
 		                              std::move(collection), GetClientProperties());
 	}
 
-	unique_ptr<QueryResult> result;
+	std::unique_ptr<QueryResult> result;
 	optional_ptr<QueryResult> last_result;
 	bool last_had_result = false;
 	while (has_current) {
@@ -859,7 +793,7 @@ unique_ptr<QueryResult> ClientContext::Query(std::string_view query, QueryParame
 		// reparse / MULTI_STATEMENT unpacking happen inside GetStatementForExecutionWithLock, which sees the
 		// transaction state left by the previously executed statement. A peel can preprocess to
 		// nothing, in which case statement is null and there is nothing to execute.
-		unique_ptr<SQLStatement> statement;
+		std::unique_ptr<SQLStatement> statement;
 		try {
 			statement = iterator.GetStatementForExecutionWithLock(*lock);
 		} catch (const std::exception &ex) {
@@ -891,7 +825,7 @@ unique_ptr<QueryResult> ClientContext::Query(std::string_view query, QueryParame
 				}
 				// Reset the interrupted flag, this was set by the task that found the error
 				// Next statements should not be bothered by that interruption
-				interrupt_state = ClientInterruptState::NOT_INTERRUPTED;
+				ClearInterrupt();
 				return current_result;
 			}
 			// now append the result to the list of results
@@ -913,11 +847,11 @@ unique_ptr<QueryResult> ClientContext::Query(std::string_view query, QueryParame
 	return result;
 }
 
-unique_ptr<QueryResult> ClientContext::Query(unique_ptr<SQLStatement> statement, shared_ptr<ResultFormat> format) {
+std::unique_ptr<QueryResult> ClientContext::Query(std::unique_ptr<SQLStatement> statement, std::shared_ptr<ResultFormat> format) {
 	return Query(std::move(statement), QueryParameters(std::move(format)));
 }
 
-unique_ptr<QueryResult> ClientContext::Submit(std::string_view query, const QueryParameters &parameters) {
+std::unique_ptr<QueryResult> ClientContext::Submit(std::string_view query, const QueryParameters &parameters) {
 	auto lock = LockContext();
 	try {
 		InitialCleanup(*lock);
@@ -934,22 +868,22 @@ unique_ptr<QueryResult> ClientContext::Submit(std::string_view query, const Quer
 	} catch (std::exception &ex) {
 		ErrorData error(ex);
 		ProcessError(error, query);
-		return make_uniq<QueryResult>(std::move(error));
+		return std::make_unique<QueryResult>(std::move(error));
 	}
 }
 
-unique_ptr<QueryResult> ClientContext::Submit(unique_ptr<SQLStatement> statement, const QueryParameters &parameters) {
+std::unique_ptr<QueryResult> ClientContext::Submit(std::unique_ptr<SQLStatement> statement, const QueryParameters &parameters) {
 	auto lock = LockContext();
 	try {
 		InitialCleanup(*lock);
 
 		return SubmitInternal(*lock, std::move(statement), parameters, true);
 	} catch (std::exception &ex) {
-		return make_uniq<QueryResult>(ErrorData(ex));
+		return std::make_unique<QueryResult>(ErrorData(ex));
 	}
 }
 
-unique_ptr<QueryResult> ClientContext::RunInternalStatement(unique_ptr<SQLStatement> statement,
+std::unique_ptr<QueryResult> ClientContext::RunInternalStatement(std::unique_ptr<SQLStatement> statement,
                                                             const QueryParameters &parameters) {
 	auto lock = LockContext();
 	try {
@@ -962,7 +896,7 @@ unique_ptr<QueryResult> ClientContext::RunInternalStatement(unique_ptr<SQLStatem
 	return RunStatementInternal(*lock, std::move(statement), params, false);
 }
 
-unique_ptr<QueryResult> ClientContext::SubmitInternalStatement(unique_ptr<SQLStatement> statement,
+std::unique_ptr<QueryResult> ClientContext::SubmitInternalStatement(std::unique_ptr<SQLStatement> statement,
                                                                const QueryParameters &parameters) {
 	auto lock = LockContext();
 	try {
@@ -973,7 +907,7 @@ unique_ptr<QueryResult> ClientContext::SubmitInternalStatement(unique_ptr<SQLSta
 	return SubmitInternal(*lock, std::move(statement), parameters, false);
 }
 
-unique_ptr<QueryResult> ClientContext::SubmitInternal(ClientContextLock &lock, unique_ptr<SQLStatement> statement,
+std::unique_ptr<QueryResult> ClientContext::SubmitInternal(ClientContextLock &lock, std::unique_ptr<SQLStatement> statement,
                                                       const QueryParameters &parameters, bool verify) {
 	if (verify) {
 		try {
@@ -986,13 +920,13 @@ unique_ptr<QueryResult> ClientContext::SubmitInternal(ClientContextLock &lock, u
 	return SubmitStatement(lock, std::move(statement), parameters);
 }
 
-void ClientContext::WarnUser(const string &message, std::string_view subtype) {
+void ClientContext::WarnUser(const std::string &message, std::string_view subtype) {
 	if (!EmitWarning(message.c_str(), subtype)) {
 		DUCKDB_LOG_WARNING(*this, message);
 	}
 }
 
-ABSL_CONST_INIT static mutex await_mutex(absl::kConstInit);
+ABSL_CONST_INIT static absl::Mutex await_mutex(absl::kConstInit);
 
 static absl::Duration TimeLeft(const optional_idx &deadline) {
 	if (!deadline.IsValid()) {
@@ -1019,7 +953,7 @@ bool ClientContext::FileSecretsVisible() const {
 	return !properties || !properties->hide_secrets;
 }
 
-void ClientContext::CheckFileAccess(const string &requested, RoleCapability sufficient) {
+void ClientContext::CheckFileAccess(const std::string &requested, RoleCapability sufficient) {
 	if (requested == "/dev/stdin" || requested == "/dev/stdout") {
 		return;
 	}
@@ -1030,7 +964,7 @@ void ClientContext::CheckFileAccess(const string &requested, RoleCapability suff
 		return;
 	}
 	const auto path = DBConfig::GetConfig(*this).SanitizeAllowedPath(requested);
-	const auto covers = [&](const string &granted) {
+	const auto covers = [&](const std::string &granted) {
 		if (granted == path) {
 			return true;
 		}
@@ -1054,7 +988,7 @@ void ClientContext::CheckFileAccess(const string &requested, RoleCapability suff
 		if (!allowed && holds(role)) {
 			allowed = true;
 			if (properties) {
-				lock_guard<mutex> guard(access_scope->recording);
+				absl::MutexLock guard(access_scope->recording);
 				if (!role.is_superuser && !properties->hide_secrets) {
 					properties->hide_secrets = true;
 				}
@@ -1085,15 +1019,16 @@ void ClientContext::Interrupt() {
 	ClientInterruptState expected = ClientInterruptState::NOT_INTERRUPTED;
 	if (interrupt_state.compare_exchange_strong(expected, ClientInterruptState::INTERRUPTED)) {
 		Notify();
+		scheduler_account->interrupts.Interrupt();
 	}
 }
 
-mutex &ClientContext::AwaitMutex() {
+absl::Mutex &ClientContext::AwaitMutex() {
 	return await_mutex;
 }
 
 void ClientContext::Notify() {
-	lock_guard<mutex> wake(await_mutex);
+	absl::MutexLock wake(await_mutex);
 }
 
 void ClientContext::Block(const absl::Condition &ready) {
@@ -1108,6 +1043,7 @@ bool ClientContext::IsInterrupted() const {
 
 void ClientContext::ClearInterrupt() {
 	interrupt_state = ClientInterruptState::NOT_INTERRUPTED;
+	scheduler_account->interrupts.Clear();
 }
 
 void ClientContext::SuppressInterrupts() {
@@ -1212,7 +1148,7 @@ void ClientContext::RunTransactionStatement(const TransactionInfo &info) {
 	auto lock = LockContext();
 	InitialCleanup(*lock);
 	if (is_connected) {
-		auto statement = make_uniq<TransactionStatement>(info.Copy());
+		auto statement = std::make_unique<TransactionStatement>(info.Copy());
 		statement->query = info.ToString();
 		QueryParameters parameters;
 		parameters.result_eagerness = ResultEagerness::FORCED;
@@ -1245,7 +1181,7 @@ void ClientContext::RunFunctionInTransactionInternal(ClientContextLock &lock, co
 	if (require_new_transaction) {
 		D_ASSERT(!active_query);
 		transaction.BeginTransaction();
-		interrupt_state = ClientInterruptState::NOT_INTERRUPTED;
+		ClearInterrupt();
 	}
 	try {
 		fun();
@@ -1276,9 +1212,9 @@ void ClientContext::RunFunctionInTransaction(const std::function<void(void)> &fu
 	RunFunctionInTransactionInternal(*lock, fun, requires_valid_transaction);
 }
 
-unique_ptr<TableDescription> ClientContext::TableInfo(const Identifier &database_name, const Identifier &schema_name,
+std::unique_ptr<TableDescription> ClientContext::TableInfo(const Identifier &database_name, const Identifier &schema_name,
                                                       const Identifier &table_name) {
-	unique_ptr<TableDescription> result;
+	std::unique_ptr<TableDescription> result;
 	RunFunctionInTransaction([&]() {
 		// Obtain the table from the catalog.
 		auto table = Catalog::GetEntry<TableCatalogEntry>(*this, QualifiedName(database_name, schema_name, table_name),
@@ -1288,7 +1224,7 @@ unique_ptr<TableDescription> ClientContext::TableInfo(const Identifier &database
 		}
 		// Describe the table at its resolved location, not the input identifiers.
 		auto &catalog = table->ParentCatalog();
-		result = make_uniq<TableDescription>(QualifiedName(catalog.GetName(), table->ParentSchemaName(), table->name));
+		result = std::make_unique<TableDescription>(QualifiedName(catalog.GetName(), table->ParentSchemaName(), table->name));
 		result->readonly = catalog.GetAttached().IsReadOnly();
 		for (auto &column : table->GetColumns().Logical()) {
 			result->columns.emplace_back(column.Copy());
@@ -1348,11 +1284,12 @@ ParserOptions ClientContext::GetParserOptions() {
 	options.identifier_case_mode = Settings::Get<PreserveIdentifierCaseSetting>(*this);
 	options.integer_division = Settings::Get<IntegerDivisionSetting>(*this);
 	options.grammar = CompiledGrammar::Get(*this);
+	options.context = *this;
 	return options;
 }
 
 ClientProperties ClientContext::GetClientProperties() {
-	string timezone = "UTC";
+	std::string timezone = "UTC";
 	TryGetCurrentSetting("TimeZone", timezone);
 	ArrowOffsetSize arrow_offset_size = ArrowOffsetSize::REGULAR;
 	if (Settings::Get<ArrowLargeBufferSizeSetting>(*this)) {

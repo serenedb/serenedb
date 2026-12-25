@@ -1,7 +1,8 @@
 #include "iresearch/iceberg/execution/operator/copy/iceberg_copy.hpp"
 
 #include "iresearch/catalog/catalog_entry/copy_function_catalog_entry.hpp"
-#include "iresearch/common/set.hpp"
+#include <set>
+#include "iresearch/common/fault_points.hpp"
 #include "iresearch/logging/logger.hpp"
 
 #include "iresearch/iceberg/function/copy/iceberg_copy_function.hpp"
@@ -18,14 +19,14 @@ void IcebergLogicalCopy::ResolveTypes() {
 }
 
 //! Adds every file below 'directory' to 'result', recursively. A directory that does not exist has no files.
-static void ListFilesRecursive(FileSystem &fs, const string &directory, set<string> &result) {
+static void ListFilesRecursive(FileSystem &fs, const std::string &directory, std::set<std::string> &result) {
 	if (!fs.DirectoryExists(directory)) {
 		return;
 	}
-	vector<string> directories {directory};
+	std::vector<std::string> directories {directory};
 	for (idx_t i = 0; i < directories.size(); i++) {
 		auto current = directories[i];
-		fs.ListFiles(current, [&](const string &name, bool is_directory) {
+		fs.ListFiles(current, [&](const std::string &name, bool is_directory) {
 			auto full_path = fs.JoinPath(current, name);
 			if (is_directory) {
 				directories.push_back(std::move(full_path));
@@ -45,7 +46,7 @@ static void ThrowTableExists(const CopyIcebergBindData &bind_data) {
 //! COPY creates a new table, so any file in the metadata directory means there is already a table at this
 //! location, and committing would silently replace it.
 static void CheckNoExistingTable(FileSystem &fs, const CopyIcebergBindData &bind_data) {
-	set<string> existing_files;
+	std::set<std::string> existing_files;
 	ListFilesRecursive(fs, bind_data.table_metadata->GetMetadataPath(fs), existing_files);
 	if (!existing_files.empty()) {
 		ThrowTableExists(bind_data);
@@ -53,12 +54,16 @@ static void CheckNoExistingTable(FileSystem &fs, const CopyIcebergBindData &bind
 }
 
 //! Best effort cleanup of the files of a COPY that could not commit
-static void RemoveFilesBestEffort(ClientContext &context, FileSystem &fs, const vector<string> &files) {
+static void RemoveFilesBestEffort(ClientContext &context, FileSystem &fs, const std::vector<std::string> &files) {
 	for (auto &file : files) {
 		try {
+			SDB_IF_FAILURE("iceberg_cleanup_delete_fails") {
+				throw IOException("intentional debug error");
+			}
 			fs.RemoveFile(file);
 		} catch (std::exception &ex) {
-			DUCKDB_LOG_WARNING(context, "Iceberg COPY cleanup, failed to delete %s: %s", file, ErrorData(ex).Message());
+			DUCKDB_LOG_WARNING(*context.db, "Iceberg COPY cleanup, failed to delete %s: %s", file,
+			                   ErrorData(ex).Message());
 		}
 	}
 }
@@ -101,12 +106,12 @@ PhysicalOperator &IcebergLogicalCopy::CreatePlan(ClientContext &context, Physica
 CopyIcebergLocalState::CopyIcebergLocalState(ClientContext &context) : LocalSinkState() {
 }
 
-unique_ptr<GlobalSinkState> IcebergPhysicalCopy::GetGlobalSinkState(ClientContext &context) const {
-	return make_uniq<IcebergInsertGlobalState>(context);
+std::unique_ptr<GlobalSinkState> IcebergPhysicalCopy::GetGlobalSinkState(ClientContext &context) const {
+	return std::make_unique<IcebergInsertGlobalState>(context);
 }
 
-unique_ptr<LocalSinkState> IcebergPhysicalCopy::GetLocalSinkState(ExecutionContext &context) const {
-	return make_uniq<CopyIcebergLocalState>(context.client);
+std::unique_ptr<LocalSinkState> IcebergPhysicalCopy::GetLocalSinkState(ExecutionContext &context) const {
+	return std::make_unique<CopyIcebergLocalState>(context.client);
 }
 
 SinkResultType IcebergPhysicalCopy::Sink(ExecutionContext &context, DataChunk &chunk, OperatorSinkInput &input) const {
@@ -118,7 +123,7 @@ SinkResultType IcebergPhysicalCopy::Sink(ExecutionContext &context, DataChunk &c
 }
 
 static void WriteIcebergMetadata(ClientContext &context, CopyIcebergBindData &bind_data,
-                                 vector<IcebergManifestEntry> &written_files) {
+                                 std::vector<IcebergManifestEntry> &written_files) {
 	auto last_updated_ms = Timestamp::GetEpochMs(Timestamp::GetCurrentTimestamp());
 
 	auto &table_metadata = *bind_data.table_metadata;
@@ -129,7 +134,8 @@ static void WriteIcebergMetadata(ClientContext &context, CopyIcebergBindData &bi
 	auto metadata_path = table_metadata.GetMetadataPath(fs);
 
 	// Everything this COPY writes, so it can be removed again if another COPY commits a table here first
-	vector<string> files_written;
+	std::vector<std::string> files_written;
+	files_written.reserve(written_files.size());
 	for (auto &entry : written_files) {
 		files_written.push_back(entry.data_file.file_path);
 	}
@@ -230,9 +236,9 @@ SinkFinalizeType IcebergPhysicalCopy::Finalize(Pipeline &pipeline, Event &event,
 	auto &gstate = input.global_state.Cast<IcebergInsertGlobalState>();
 	auto &copy_bind_data = bind_data->Cast<CopyIcebergBindData>();
 
-	vector<IcebergManifestEntry> written_files;
+	std::vector<IcebergManifestEntry> written_files;
 	{
-		lock_guard<mutex> guard(gstate.lock);
+		absl::MutexLock guard(gstate.lock);
 		written_files = std::move(gstate.written_files);
 	}
 
@@ -252,12 +258,12 @@ SourceResultType IcebergPhysicalCopy::GetDataInternal(ExecutionContext &context,
 	return SourceResultType::FINISHED;
 }
 
-string IcebergPhysicalCopy::GetName() const {
+std::string IcebergPhysicalCopy::GetName() const {
 	return "ICEBERG_COPY";
 }
 
-InsertionOrderPreservingMap<string> IcebergPhysicalCopy::ParamsToString() const {
-	InsertionOrderPreservingMap<string> result;
+InsertionOrderPreservingMap<std::string> IcebergPhysicalCopy::ParamsToString() const {
+	InsertionOrderPreservingMap<std::string> result;
 	auto &copy_bind_data = bind_data->Cast<CopyIcebergBindData>();
 	result["File Path"] = copy_bind_data.file_path;
 	return result;

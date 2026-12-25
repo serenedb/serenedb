@@ -283,7 +283,7 @@ const sel_t *ClusteredAggr::ClusterIter(const Vector &input) const {
 		return state->composed_sel_data.get();
 	}
 	if (!state->composed_sel_data) {
-		state->composed_sel_data = make_unsafe_uniq_array_uninitialized<sel_t>(STANDARD_VECTOR_SIZE);
+		state->composed_sel_data = std::make_unique_for_overwrite<sel_t[]>(STANDARD_VECTOR_SIZE);
 	}
 	auto composed_sel_data = state->composed_sel_data.get();
 	idx_t pos = 0;
@@ -301,9 +301,9 @@ const sel_t *ClusteredAggr::ClusterIter(const Vector &input) const {
 void ClusteredAggrState::Initialize() {
 	// Two per-cursor slices: each has MAX_HOTKEYS/2 hot regions + 1 seq region of HALF_VEC each.
 	// Total = 2 * (MAX_HOTKEYS/2 + 1) * HALF_VEC = (MAX_HOTKEYS/2 + 1) * STANDARD_VECTOR_SIZE.
-	arena = make_unsafe_uniq_array_uninitialized<sel_t>((ClusteredAggr::MAX_HOTKEYS / 2 + 1) * STANDARD_VECTOR_SIZE);
-	slots = make_unsafe_uniq_array_uninitialized<uint64_t>(2 * ClusteredAggr::HASHTAB_SZ);
-	group_runs = make_unsafe_uniq_array_uninitialized<ClusteredAggr::GroupRun>(ClusteredAggr::MAX_RUNS);
+	arena = std::make_unique_for_overwrite<sel_t[]>((ClusteredAggr::MAX_HOTKEYS / 2 + 1) * STANDARD_VECTOR_SIZE);
+	slots = std::make_unique_for_overwrite<uint64_t[]>(2 * ClusteredAggr::HASHTAB_SZ);
+	group_runs = std::make_unique_for_overwrite<ClusteredAggr::GroupRun[]>(ClusteredAggr::MAX_RUNS);
 	std::fill_n(slots.get(), 2 * ClusteredAggr::HASHTAB_SZ, ClusteredAggr::FREE_SLOT);
 	skipped_opportunities = 0;
 	retry_backoff = 1;
@@ -325,7 +325,7 @@ bool ClusteredAggrState::TryBuild(ClusteredAggr &clustered, const uint64_t *grou
 		return true;
 	}
 	skipped_opportunities = retry_backoff;
-	retry_backoff = MinValue<idx_t>(NumericLimits<idx_t>::Maximum() / 2, retry_backoff) * 2;
+	retry_backoff = std::min<idx_t>(NumericLimits<idx_t>::Maximum() / 2, retry_backoff) * 2;
 	return false;
 }
 
@@ -337,7 +337,7 @@ void ClusteredAggrState::BuildRuns(ClusteredAggr &clustered, const sel_t starts[
 		return result;
 	}();
 	if (!group_runs) {
-		group_runs = make_unsafe_uniq_array_uninitialized<ClusteredAggr::GroupRun>(ClusteredAggr::MAX_RUNS);
+		group_runs = std::make_unique_for_overwrite<ClusteredAggr::GroupRun[]>(ClusteredAggr::MAX_RUNS);
 	}
 	for (idx_t run = 0; run < runs; run++) {
 		group_runs[run] = {groups[run] + state_offset, rows.data() + starts[run], run,
@@ -373,7 +373,7 @@ optional_ptr<const DictProps> ClusteredAggrState::GetDictProps(const Vector &inp
 	}
 
 	auto &mask = FlatVector::Validity(child);
-	auto buf = make_unsafe_uniq_array_uninitialized<int64_t>(dict_size);
+	auto buf = std::make_unique_for_overwrite<int64_t[]>(dict_size);
 	auto try_copy = [&](auto src) {
 		for (idx_t i = 0; i < dict_size; i++) {
 			if (!mask.RowIsValid(i)) {

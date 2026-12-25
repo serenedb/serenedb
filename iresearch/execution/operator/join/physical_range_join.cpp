@@ -22,7 +22,7 @@ PhysicalRangeJoin::LocalSortedTable::LocalSortedTable(ExecutionContext &context,
     : global_table(global_table), executor(context.client), has_null(0), count(0) {
 	// Initialize order clause expression executor and key DataChunk
 	const auto &op = global_table.op;
-	vector<LogicalType> types;
+	std::vector<LogicalType> types;
 	for (const auto &cond : op.conditions) {
 		const auto &expr = child ? cond.GetRHS() : cond.GetLHS();
 		executor.AddExpression(expr);
@@ -80,28 +80,28 @@ void PhysicalRangeJoin::LocalSortedTable::Sink(ExecutionContext &context, DataCh
 }
 
 PhysicalRangeJoin::GlobalSortedTable::GlobalSortedTable(ClientContext &client,
-                                                        const vector<BoundOrderByNode> &order_bys,
-                                                        const vector<LogicalType> &payload_types,
+                                                        const std::vector<BoundOrderByNode> &order_bys,
+                                                        const std::vector<LogicalType> &payload_types,
                                                         const PhysicalComparisonJoin &op)
     : op(op), has_null(0), count(0), tasks_completed(0) {
 	// Set up the sort. We will materialize keys ourselves, so just set up references.
-	vector<BoundOrderByNode> orders;
-	vector<LogicalType> input_types;
+	std::vector<BoundOrderByNode> orders;
+	std::vector<LogicalType> input_types;
 	for (const auto &order_by : order_bys) {
 		auto order = order_by.Copy();
 		const auto type = order.expression->GetReturnType();
 		input_types.emplace_back(type);
-		order.expression = make_uniq<BoundReferenceExpression>(type, orders.size());
+		order.expression = std::make_unique<BoundReferenceExpression>(type, orders.size());
 		orders.emplace_back(std::move(order));
 	}
 
-	vector<idx_t> projection_map;
+	std::vector<idx_t> projection_map;
 	for (const auto &type : payload_types) {
 		projection_map.emplace_back(input_types.size());
 		input_types.emplace_back(type);
 	}
 
-	sort = make_uniq<Sort>(client, orders, input_types, projection_map);
+	sort = std::make_unique<Sort>(client, orders, input_types, projection_map);
 
 	global_sink = sort->GetGlobalSinkState(client);
 }
@@ -131,13 +131,13 @@ void PhysicalRangeJoin::GlobalSortedTable::Finalize(ClientContext &client, Inter
 }
 
 void PhysicalRangeJoin::GlobalSortedTable::InitializeMatches() {
-	found_match = make_unsafe_uniq_array_uninitialized<bool>(Count());
+	found_match = std::make_unique_for_overwrite<bool[]>(Count());
 	memset(found_match.get(), 0, sizeof(bool) * Count());
 }
 
 void PhysicalRangeJoin::GlobalSortedTable::MaterializeEmpty(ClientContext &client) {
 	D_ASSERT(!sorted);
-	sorted = make_uniq<SortedRun>(client, *sort, false);
+	sorted = std::make_unique<SortedRun>(client, *sort, false);
 }
 
 //===--------------------------------------------------------------------===//
@@ -148,7 +148,7 @@ public:
 	using GlobalSortedTable = PhysicalRangeJoin::GlobalSortedTable;
 
 public:
-	RangeJoinMaterializeTask(Pipeline &pipeline, shared_ptr<Event> event, ClientContext &client,
+	RangeJoinMaterializeTask(Pipeline &pipeline, std::shared_ptr<Event> event, ClientContext &client,
 	                         GlobalSortedTable &table, idx_t tasks_scheduled)
 	    : ExecutorTask(client, std::move(event), table.op), pipeline(pipeline), table(table),
 	      tasks_scheduled(tasks_scheduled) {
@@ -159,7 +159,7 @@ public:
 		auto &sort = *table.sort;
 		auto &sort_global = *table.global_source;
 		auto sort_local = sort.GetLocalSourceState(execution, sort_global);
-		InterruptState interrupt((weak_ptr<Task>(shared_from_this())));
+		InterruptState interrupt((std::weak_ptr<Task>(shared_from_this())));
 		OperatorSourceInput input {sort_global, *sort_local, interrupt};
 		sort.MaterializeSortedRun(execution, input);
 		if (++table.tasks_completed == tasks_scheduled) {
@@ -174,7 +174,7 @@ public:
 		return TaskExecutionResult::TASK_FINISHED;
 	}
 
-	string TaskType() const override {
+	std::string TaskType() const override {
 		return "RangeJoinMaterializeTask";
 	}
 
@@ -204,12 +204,12 @@ public:
 
 		// Schedule as many tasks as the sort will allow
 		auto num_threads = TaskScheduler::QueryThreads(client);
-		vector<shared_ptr<Task>> tasks;
+		std::vector<std::shared_ptr<Task>> tasks;
 
-		const auto tasks_scheduled = MinValue<idx_t>(num_threads, table.global_source->MaxThreads());
+		const auto tasks_scheduled = std::min<idx_t>(num_threads, table.global_source->MaxThreads());
 		for (idx_t tnum = 0; tnum < tasks_scheduled; ++tnum) {
 			tasks.push_back(
-			    make_uniq<RangeJoinMaterializeTask>(*pipeline, shared_from_this(), client, table, tasks_scheduled));
+			    std::make_unique<RangeJoinMaterializeTask>(*pipeline, shared_from_this(), client, table, tasks_scheduled));
 		}
 
 		SetTasks(std::move(tasks));
@@ -218,7 +218,7 @@ public:
 
 void PhysicalRangeJoin::GlobalSortedTable::Materialize(Pipeline &pipeline, Event &event) {
 	// Schedule all the sorts for maximum thread utilisation
-	auto sort_event = make_shared_ptr<RangeJoinMaterializeEvent>(*this, pipeline);
+	auto sort_event = std::make_shared<RangeJoinMaterializeEvent>(*this, pipeline);
 	event.InsertEvent(std::move(sort_event));
 }
 
@@ -253,12 +253,12 @@ bool PhysicalRangeJoin::LessThan(const JoinCondition &a, const JoinCondition &b)
 	//	(higher is more selective, zero is unknown/completely unselective)
 	const auto a_left = a.GetLeftStats() ? a.GetLeftStats()->GetDistinctCount() : 0;
 	const auto a_right = a.GetRightStats() ? a.GetRightStats()->GetDistinctCount() : 0;
-	const auto a_min = MinValue(a_left, a_right);
+	const auto a_min = std::min(a_left, a_right);
 	const auto a_type = a.GetRHS().GetReturnType().InternalType();
 
 	const auto b_left = b.GetLeftStats() ? b.GetLeftStats()->GetDistinctCount() : 0;
 	const auto b_right = b.GetRightStats() ? b.GetRightStats()->GetDistinctCount() : 0;
-	const auto b_min = MinValue(b_left, b_right);
+	const auto b_min = std::min(b_left, b_right);
 	const auto b_type = b.GetRHS().GetReturnType().InternalType();
 
 	switch (a.GetComparisonType()) {
@@ -321,22 +321,22 @@ bool PhysicalRangeJoin::LessThan(const JoinCondition &a, const JoinCondition &b)
 }
 
 PhysicalRangeJoin::PhysicalRangeJoin(PhysicalPlan &physical_plan, LogicalComparisonJoin &op, PhysicalOperatorType type,
-                                     PhysicalOperator &left, PhysicalOperator &right, vector<JoinCondition> cond,
+                                     PhysicalOperator &left, PhysicalOperator &right, std::vector<JoinCondition> cond,
                                      JoinType join_type, idx_t estimated_cardinality,
-                                     unique_ptr<JoinFilterPushdownInfo> pushdown_info)
+                                     std::unique_ptr<JoinFilterPushdownInfo> pushdown_info)
     : PhysicalComparisonJoin(physical_plan, op, type, std::move(cond), join_type, estimated_cardinality) {
 	filter_pushdown = std::move(pushdown_info);
 	// Reorder the conditions so that selective ranges are at the front.
 	if (conditions.size() > 1) {
 		//	Do an indirect sort so we can remap any positional references to the conditions.
-		vector<idx_t> cond_idx;
+		std::vector<idx_t> cond_idx;
 		for (idx_t i = 0; i < conditions.size(); ++i) {
 			cond_idx.emplace_back(i);
 		}
 		absl::c_sort(cond_idx, [&](const idx_t &a, const idx_t &b) { return LessThan(conditions[a], conditions[b]); });
 
 		//	Move the conditions into the new order
-		vector<JoinCondition> reordered(conditions.size());
+		std::vector<JoinCondition> reordered(conditions.size());
 		for (idx_t i = 0; i < cond_idx.size(); ++i) {
 			reordered[i] = std::move(conditions[cond_idx[i]]);
 		}
@@ -344,7 +344,7 @@ PhysicalRangeJoin::PhysicalRangeJoin(PhysicalPlan &physical_plan, LogicalCompari
 
 		//	Remap any filter pushdown references.
 		if (filter_pushdown) {
-			map<idx_t, idx_t> inverse;
+			std::map<idx_t, idx_t> inverse;
 			for (idx_t i = 0; i < cond_idx.size(); ++i) {
 				inverse[cond_idx[i]] = i;
 			}
@@ -369,7 +369,7 @@ PhysicalRangeJoin::PhysicalRangeJoin(PhysicalPlan &physical_plan, LogicalCompari
 	unprojected_types.insert(unprojected_types.end(), types.begin(), types.end());
 }
 
-idx_t PhysicalRangeJoin::LocalSortedTable::MergeNulls(Vector &primary, const vector<JoinCondition> &conditions) {
+idx_t PhysicalRangeJoin::LocalSortedTable::MergeNulls(Vector &primary, const std::vector<JoinCondition> &conditions) {
 	// Merge the validity masks of the comparison keys into the primary
 	// Return the number of NULLs in the resulting chunk
 	D_ASSERT(keys.ColumnCount() > 0);
@@ -385,8 +385,12 @@ idx_t PhysicalRangeJoin::LocalSortedTable::MergeNulls(Vector &primary, const vec
 	if (all_constant == keys.data.size()) {
 		for (size_t c = 1; c < keys.data.size(); ++c) {
 			// Skip comparisons that accept NULLs
-			if (conditions[c].GetComparisonType() == ExpressionType::COMPARE_DISTINCT_FROM) {
+			switch (conditions[c].GetComparisonType()) {
+			case ExpressionType::COMPARE_DISTINCT_FROM:
+			case ExpressionType::COMPARE_NOT_DISTINCT_FROM:
 				continue;
+			default:
+				break;
 			}
 			const auto &v = keys.data[c];
 			if (ConstantVector::IsNull(v)) {
@@ -403,8 +407,12 @@ idx_t PhysicalRangeJoin::LocalSortedTable::MergeNulls(Vector &primary, const vec
 		D_ASSERT(keys.ColumnCount() == conditions.size());
 		for (size_t c = 1; c < keys.data.size(); ++c) {
 			// Skip comparisons that accept NULLs
-			if (conditions[c].GetComparisonType() == ExpressionType::COMPARE_DISTINCT_FROM) {
+			switch (conditions[c].GetComparisonType()) {
+			case ExpressionType::COMPARE_DISTINCT_FROM:
+			case ExpressionType::COMPARE_NOT_DISTINCT_FROM:
 				continue;
+			default:
+				break;
 			}
 			//	ToUnifiedFormat the rest, as the sort code will do this anyway.
 			const auto &v = keys.data[c];
@@ -464,7 +472,7 @@ template <SortKeyType SORT_KEY_TYPE>
 static void TemplatedSliceSortedPayload(DataChunk &chunk, const SortedRun &sorted_run,
                                         ExternalBlockIteratorState &state, Vector &sort_key_pointers,
                                         SortedRunScanState &scan_state, const idx_t chunk_idx,
-                                        const unsafe_vector<idx_t> &result) {
+                                        const std::vector<idx_t> &result) {
 	using SORT_KEY = SortKey<SORT_KEY_TYPE>;
 	using BLOCK_ITERATOR = block_iterator_t<ExternalBlockIteratorState, SORT_KEY>;
 	BLOCK_ITERATOR itr(state, chunk_idx, 0);
@@ -484,7 +492,7 @@ static void TemplatedSliceSortedPayload(DataChunk &chunk, const SortedRun &sorte
 
 void PhysicalRangeJoin::SliceSortedPayload(DataChunk &chunk, GlobalSortedTable &table,
                                            ExternalBlockIteratorState &state, TupleDataChunkState &chunk_state,
-                                           const idx_t chunk_idx, const unsafe_vector<idx_t> &result,
+                                           const idx_t chunk_idx, const std::vector<idx_t> &result,
                                            SortedRunScanState &scan_state) {
 	auto &sorted = *table.sorted;
 	auto &sort_keys = chunk_state.row_locations;

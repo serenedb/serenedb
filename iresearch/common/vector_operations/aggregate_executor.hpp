@@ -9,7 +9,6 @@
 #pragma once
 
 #include "iresearch/common/exception.hpp"
-#include "iresearch/common/smaller_binary.hpp"
 #include "iresearch/common/types/vector.hpp"
 #include "iresearch/common/vector/constant_vector.hpp"
 #include "iresearch/common/vector/dictionary_vector.hpp"
@@ -34,11 +33,10 @@ struct FrameBounds {
 };
 
 // A set of window subframes for windowed EXCLUDE
-using SubFrames = vector<FrameBounds>;
+using SubFrames = std::vector<FrameBounds>;
 
 class AggregateExecutor {
 private:
-#if !DUCKDB_SMALLER_BINARY(aggregate_executor_flat)
 	template <class STATE_TYPE, class OP>
 	static inline void NullaryFlatLoop(STATE_TYPE **__restrict states, AggregateInputData &aggr_input_data,
 	                                   idx_t count) {
@@ -46,7 +44,6 @@ private:
 			OP::template Operation<STATE_TYPE, OP>(*states[i], aggr_input_data, i);
 		}
 	}
-#endif
 
 	template <class STATE_TYPE, class OP>
 	static inline void NullaryScatterLoop(STATE_TYPE *__restrict const *__restrict const states,
@@ -64,7 +61,6 @@ private:
 		}
 	}
 
-#if !DUCKDB_SMALLER_BINARY(aggregate_executor_flat)
 	template <class STATE_TYPE, class INPUT_TYPE, class OP>
 	static inline void UnaryFlatLoop(const INPUT_TYPE *__restrict idata, AggregateInputData &aggr_input_data,
 	                                 STATE_TYPE **__restrict states, const ValidityMask &mask, idx_t count) {
@@ -75,7 +71,7 @@ private:
 			auto entry_count = ValidityMask::EntryCount(count);
 			for (idx_t entry_idx = 0; entry_idx < entry_count; entry_idx++) {
 				auto validity_entry = mask.GetValidityEntry(entry_idx);
-				idx_t next = MinValue<idx_t>(base_idx + ValidityMask::BITS_PER_VALUE, count);
+				idx_t next = std::min<idx_t>(base_idx + ValidityMask::BITS_PER_VALUE, count);
 				if (ValidityMask::AllValid(validity_entry)) {
 					// all valid: perform operation
 					for (; base_idx < next; base_idx++) {
@@ -104,20 +100,11 @@ private:
 			}
 		}
 	}
-#endif
 
-#if !DUCKDB_SMALLER_BINARY(aggregate_executor_sel_flags)
 	template <class STATE_TYPE, class INPUT_TYPE, class OP, bool HAS_ISEL, bool HAS_SSEL>
-#else
-	template <class STATE_TYPE, class INPUT_TYPE, class OP>
-#endif
 	static inline void UnaryScatterLoop(const INPUT_TYPE *__restrict idata, AggregateInputData &aggr_input_data,
 	                                    STATE_TYPE **__restrict states, const SelectionVector &isel,
 	                                    const SelectionVector &ssel, const ValidityMask &mask, idx_t count) {
-#if DUCKDB_SMALLER_BINARY(aggregate_executor_sel_flags)
-		const auto HAS_ISEL = isel.IsSet();
-		const auto HAS_SSEL = ssel.IsSet();
-#endif
 		if (OP::IgnoreNull() && mask.CanHaveNull()) {
 			// potential NULL values and NULL values are ignored
 			AggregateUnaryInput input(aggr_input_data, mask);
@@ -139,7 +126,6 @@ private:
 		}
 	}
 
-#if !DUCKDB_SMALLER_BINARY(aggregate_executor_flat)
 	template <class STATE_TYPE, class INPUT_TYPE, class OP>
 	static inline void UnaryFlatUpdateLoop(const INPUT_TYPE *__restrict idata, AggregateInputData &aggr_input_data,
 	                                       STATE_TYPE *__restrict state, idx_t count, const ValidityMask &mask) {
@@ -149,7 +135,7 @@ private:
 		auto entry_count = ValidityMask::EntryCount(count);
 		for (idx_t entry_idx = 0; entry_idx < entry_count; entry_idx++) {
 			auto validity_entry = mask.GetValidityEntry(entry_idx);
-			idx_t next = MinValue<idx_t>(base_idx + ValidityMask::BITS_PER_VALUE, count);
+			idx_t next = std::min<idx_t>(base_idx + ValidityMask::BITS_PER_VALUE, count);
 			if (!OP::IgnoreNull() || ValidityMask::AllValid(validity_entry)) {
 				// all valid: perform operation
 				for (; base_idx < next; base_idx++) {
@@ -170,7 +156,6 @@ private:
 			}
 		}
 	}
-#endif
 
 	template <class STATE_TYPE, class INPUT_TYPE, class OP>
 	static inline void UnaryUpdateLoop(const INPUT_TYPE *__restrict idata, AggregateInputData &aggr_input_data,
@@ -321,11 +306,9 @@ public:
 		if (states.GetVectorType() == VectorType::CONSTANT_VECTOR) {
 			auto sdata = ConstantVector::GetData<STATE_TYPE *>(states);
 			OP::template ConstantOperation<STATE_TYPE, OP>(**sdata, aggr_input_data, count);
-#if !DUCKDB_SMALLER_BINARY(aggregate_executor_flat)
 		} else if (states.GetVectorType() == VectorType::FLAT_VECTOR) {
 			auto sdata = FlatVector::GetDataMutable<STATE_TYPE *>(states);
 			NullaryFlatLoop<STATE_TYPE, OP>(sdata, aggr_input_data, count);
-#endif
 		} else {
 			UnifiedVectorFormat sdata;
 			states.ToUnifiedFormat(sdata);
@@ -701,23 +684,16 @@ public:
 			auto sdata = ConstantVector::GetData<STATE_TYPE *>(states);
 			AggregateUnaryInput input_data(aggr_input_data, ConstantVector::Validity(input));
 			OP::template ConstantOperation<INPUT_TYPE, STATE_TYPE, OP>(**sdata, *idata, input_data, count);
-#if !DUCKDB_SMALLER_BINARY(aggregate_executor_flat)
 		} else if (input.GetVectorType() == VectorType::FLAT_VECTOR &&
 		           states.GetVectorType() == VectorType::FLAT_VECTOR) {
 			auto idata = FlatVector::GetData<INPUT_TYPE>(input);
 			auto sdata = FlatVector::GetDataMutable<STATE_TYPE *>(states);
 			UnaryFlatLoop<STATE_TYPE, INPUT_TYPE, OP>(idata, aggr_input_data, sdata, FlatVector::ValidityMutable(input),
 			                                          count);
-#endif
 		} else {
 			UnifiedVectorFormat idata, sdata;
 			input.ToUnifiedFormat(idata);
 			states.ToUnifiedFormat(sdata);
-#if DUCKDB_SMALLER_BINARY(aggregate_executor_sel_flags)
-			UnaryScatterLoop<STATE_TYPE, INPUT_TYPE, OP>(UnifiedVectorFormat::GetData<INPUT_TYPE>(idata),
-			                                             aggr_input_data, (STATE_TYPE **)sdata.data, *idata.sel,
-			                                             *sdata.sel, idata.validity, count);
-#else
 			if (idata.sel->IsSet()) {
 				if (sdata.sel->IsSet()) {
 					UnaryScatterLoop<STATE_TYPE, INPUT_TYPE, OP, true, true>(
@@ -739,8 +715,6 @@ public:
 					    *idata.sel, *sdata.sel, idata.validity, count);
 				}
 			}
-
-#endif
 		}
 	}
 
@@ -757,14 +731,12 @@ public:
 			                                                           input_data, count);
 			break;
 		}
-#if !DUCKDB_SMALLER_BINARY(aggregate_executor_flat)
 		case VectorType::FLAT_VECTOR: {
 			auto idata = FlatVector::GetData<INPUT_TYPE>(input);
 			UnaryFlatUpdateLoop<STATE_TYPE, INPUT_TYPE, OP>(idata, aggr_input_data, (STATE_TYPE *)state, count,
 			                                                FlatVector::ValidityMutable(input));
 			break;
 		}
-#endif
 		default: {
 			UnifiedVectorFormat idata;
 			input.ToUnifiedFormat(idata);
@@ -1055,8 +1027,8 @@ public:
 
 	template <typename OP>
 	static void IntersectFrames(const SubFrames &lefts, const SubFrames &rights, OP &op) {
-		const auto cover_start = MinValue(rights[0].start, lefts[0].start);
-		const auto cover_end = MaxValue(rights.back().end, lefts.back().end);
+		const auto cover_start = std::min(rights[0].start, lefts[0].start);
+		const auto cover_end = std::max(rights.back().end, lefts.back().end);
 		const FrameBounds last(cover_end, cover_end);
 
 		//	Subframe indices
@@ -1083,24 +1055,24 @@ public:
 			switch (overlap) {
 			case 0x00:
 				// i ∉ F U P
-				limit = MinValue(right->start, left->start);
+				limit = std::min(right->start, left->start);
 				op.Neither(i, limit);
 				break;
 			case 0x01:
 				// i ∈ P \ F
-				limit = MinValue(left->end, right->start);
+				limit = std::min(left->end, right->start);
 				op.Left(i, limit);
 				break;
 			case 0x02:
 				// i ∈ F \ P
-				limit = MinValue(right->end, left->start);
+				limit = std::min(right->end, left->start);
 				op.Right(i, limit);
 				break;
 			case 0x03:
 			default:
 				D_ASSERT(overlap == 0x03);
 				// i ∈ F ∩ P
-				limit = MinValue(right->end, left->end);
+				limit = std::min(right->end, left->end);
 				op.Both(i, limit);
 				break;
 			}

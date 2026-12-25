@@ -33,8 +33,8 @@
 #include <iresearch/utils/assert.hpp>
 #include <iterator>
 #include <ranges>
-#include <utf8proc_wrapper.hpp>
 
+#include "iresearch/utils/utf8_utils.hpp"
 #include "pg/catalog/engine/system_table.h"
 
 namespace sdb::pg {
@@ -107,7 +107,7 @@ std::optional<SystemRange> RangeOf(const duckdb::Expression& expr) {
     return std::nullopt;
   }
   SystemRange range{.lower = *text, .upper = std::move(*text)};
-  if (!duckdb::Utf8Proc::FindNextLegalUTF8(range.upper)) {
+  if (!irs::utf8_utils::FindNextLegalUtf8(range.upper)) {
     return std::nullopt;
   }
   return range;
@@ -250,7 +250,7 @@ bool Capture(const duckdb::Expression& expr, SystemCondition<T>& condition) {
       expr.Cast<duckdb::BoundConjunctionExpression>().GetChildren();
     if (type == duckdb::ExpressionType::CONJUNCTION_AND) {
       return absl::c_all_of(
-        children, [&](const duckdb::unique_ptr<duckdb::Expression>& child) {
+        children, [&](const std::unique_ptr<duckdb::Expression>& child) {
           return Capture(*child, condition);
         });
     }
@@ -372,7 +372,7 @@ void Finish(const SystemSqlColumn& meta, SystemFilter& compiled) {
   compiled.numbers.not_null = compiled.numbers.not_null && !meta.not_null;
   Seal(compiled.texts);
   Seal(compiled.numbers);
-  if (meta.type == kChar) {
+  if (meta.type == irs::pg::kChar) {
     for (uint32_t c = 0; c < 256; ++c) {
       const auto ch = static_cast<char>(c);
       compiled.chars[c] = compiled.texts.Passes(std::string_view{&ch, c != 0});

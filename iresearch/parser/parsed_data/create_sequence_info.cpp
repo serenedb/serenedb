@@ -2,6 +2,8 @@
 
 #include <absl/strings/str_cat.h>
 
+#include "iresearch/common/sql_identifier.hpp"
+
 namespace duckdb {
 
 CreateSequenceInfo::CreateSequenceInfo()
@@ -9,8 +11,8 @@ CreateSequenceInfo::CreateSequenceInfo()
       max_value(NumericLimits<int64_t>::Maximum()), start_value(1), cycle(false), cache(1) {
 }
 
-unique_ptr<CreateInfo> CreateSequenceInfo::Copy() const {
-	auto result = make_uniq<CreateSequenceInfo>();
+std::unique_ptr<CreateInfo> CreateSequenceInfo::Copy() const {
+	auto result = std::make_unique<CreateSequenceInfo>();
 	CopyProperties(*result);
 	result->usage_count = usage_count;
 	result->increment = increment;
@@ -27,14 +29,16 @@ unique_ptr<CreateInfo> CreateSequenceInfo::Copy() const {
 	return std::move(result);
 }
 
-string CreateSequenceInfo::ToString() const {
+std::string CreateSequenceInfo::ToString() const {
 	const bool has_cache = cache != 1;
 	return absl::StrCat("CREATE", on_conflict == OnCreateConflict::REPLACE_ON_CONFLICT ? " OR REPLACE" : "",
 	                    temporary ? " TEMPORARY" : "", " SEQUENCE ",
 	                    on_conflict == OnCreateConflict::IGNORE_ON_CONFLICT ? " IF NOT EXISTS " : "",
 	                    QualifiedNameToString(), " INCREMENT BY ", increment, " MINVALUE ", min_value, " MAXVALUE ",
 	                    max_value, " START ", start_value, has_cache ? absl::StrCat(" CACHE ", cache) : "",
-	                    cycle ? " CYCLE;" : " NO CYCLE;");
+	                    cycle ? " CYCLE" : " NO CYCLE",
+	                    owned_by.empty() ? "" : absl::StrCat(" OWNED BY ", IdentifierPathToSQL(owned_by)),
+	                    ";");
 }
 
 } // namespace duckdb

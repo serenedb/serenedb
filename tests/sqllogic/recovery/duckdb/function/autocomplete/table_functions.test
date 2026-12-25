@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3019
 show-column-names false
 control comparemode duckdb
 
@@ -18,15 +17,17 @@ SELECT suggestion, suggestion_start FROM sql_auto_complete('call histogram_') LI
 ----
 histogram_values	5
 
+# DuckDB's duckdb_* functions are serened's sdb_*, and the prefix completes to sdb_types
 query
 SELECT suggestion, suggestion_start FROM sql_auto_complete('call duckdb_ty') LIMIT 1;
 ----
-duckdb_types	5
+sdb_types	5
 
+# DuckDB's duckdb_* functions are serened's sdb_*, so complete serened's prefix, where sdb_catalog_sets comes first
 query
-SELECT suggestion, suggestion_start FROM sql_auto_complete('FROM duckdb_c') LIMIT 1;
+SELECT suggestion, suggestion_start FROM sql_auto_complete('FROM sdb_c') LIMIT 1;
 ----
-duckdb_columns	5
+sdb_catalog_sets	5
 
 query
 SELECT suggestion, suggestion_start FROM sql_auto_complete('call read_cs') LIMIT 1;

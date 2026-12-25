@@ -1,5 +1,6 @@
 ---
-title: ClickHouse
+title: "Query ClickHouse tables from SereneDB"
+sidebar_label: ClickHouse
 description: "Query, join and write ClickHouse tables from SereneDB through a foreign server or ATTACH, and see which parts of a query run in ClickHouse."
 sidebar_position: 2
 split: headings
@@ -7,7 +8,7 @@ split: headings
 
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
-SereneDB connects to ClickHouse over the ClickHouse native protocol. Each ClickHouse database appears as a schema, so a table is named `server.database.table`, where `server` is the name of a foreign server or of an attached database. You can query ClickHouse tables, join them with SereneDB tables and write to them.
+SereneDB connects to ClickHouse over its HTTP interface. Each ClickHouse database appears as a schema, so a table is named `server.database.table`, where `server` is the name of a foreign server or of an attached database. You can query ClickHouse tables, join them with SereneDB tables and write to them.
 
 The examples read the ClickHouse table `shop.widgets`.
 
@@ -39,19 +40,21 @@ With `READ_ONLY`, statements that change the attached database fail with an erro
 
 ## ClickHouse connection options
 
-A connection string is a list of `key=value` pairs separated by spaces, such as `host=localhost port=9000`. Put a value that contains a space in single quotes. A server takes the same keys in its `OPTIONS`.
+A connection string is a list of `key=value` pairs separated by spaces, such as `host=localhost port=8123`. Put a value that contains a space in single quotes. A server takes the same keys in its `OPTIONS`.
 
 | Option | Also accepted as | Default | Meaning |
 |---|---|---|---|
 | `host` | `hostname` | | Host name or address of the ClickHouse server |
-| `port` | | `9000`, or `9440` with `secure` | Port of the native protocol |
+| `port` | | `8123`, or `8443` with `secure` | HTTP port of the ClickHouse server |
 | `user` | `username` | `default` | ClickHouse user |
 | `password` | `passwd` | empty | Password of the user |
 | `database` | `dbname`, `db` | `default` | Database whose tables you can also name as `server.table` |
-| `secure` | `ssl` | `false` | `true`, `1`, `yes` or `on` connects with TLS |
-| `compression` | | `lz4` | Compression of the data that SereneDB and ClickHouse exchange: `none`, `zstd` or `lz4` |
+| `secure` | `ssl` | `false` | `true`, `1`, `yes` or `on` connects with TLS; the server certificate is checked as `enable_curl_server_cert_verification` and `ca_cert_file` say |
+| `compression` | | `lz4` | Compression of the rows that SereneDB and ClickHouse exchange, in both directions: `none`, `zstd` or `lz4` |
 
 An unknown key fails with `Unrecognized ClickHouse connection option "<key>"`.
+
+Requests to ClickHouse keep their connections open for the next request the way every HTTP request does, following `http_keep_alive`, `http_connect_timeout_ms`, `http_retries` and `http_proxy`. They have no read timeout, so `ch_statement_timeout_millis` is what bounds a long query. A scan of a MergeTree table of more than half a million rows, without a pushed `ORDER BY` or `LIMIT`, reads ranges of the table's first primary-key column in parallel, one request each, a range per 262,144 rows and at most `threads` ranges. An attached database remembers which of its ClickHouse databases exist, like the tables it has read, until `clickhouse_clear_cache()`.
 
 A URI has the form `clickhouse://user:password@host:port/database`. Other options follow a `?`, joined with `&`, such as `?compression=zstd`. The scheme `clickhouses://` turns on `secure`.
 
@@ -176,7 +179,11 @@ These statements work on ClickHouse tables:
 | `STRUCT` | `Tuple` with named fields |
 | `MAP` | `Map` |
 
-`UPDATE` and `DELETE` need a primary key on one column of an integer type that fits in `BIGINT`, such as `id BIGINT PRIMARY KEY` above. For a table created in ClickHouse, its ClickHouse primary key counts. Without such a key, they fail with an error such as `Cannot UPDATE ClickHouse table "<table>": it has no single integer PRIMARY KEY to use as a row identifier`.
+ClickHouse fills in the columns that an `INSERT`, `COPY`, `MERGE` or `INSERT … ON CONFLICT` leaves out, and those given as `DEFAULT`, also in `UPDATE … SET c = DEFAULT`: with the column's `DEFAULT` expression, or with the default value of its type when it has none. An explicit `NULL` in a `Nullable` column stays `NULL`. A `MATERIALIZED` or `ALIAS` column takes no value: leave it out or give `DEFAULT`.
+
+A default that is an expression, not a constant, is known only to ClickHouse, and so is the value for a column that isn't `Nullable` and has no `DEFAULT`. In a `VALUES` list, `DEFAULT` for such a column must be in every row or in none. When the `INSERT` leaves the column out, `ON CONFLICT DO UPDATE` can read `excluded.c` only as `SET c = excluded.c`. `ON CONFLICT` checks a key only if the `INSERT` gives each of its columns a value or their default is a constant. If the default of a left-out key column is an expression, the row counts as new; if the column has no `DEFAULT`, the statement fails.
+
+`UPDATE` and `DELETE`, also as part of `MERGE INTO` or `ON CONFLICT DO UPDATE`, need a primary key on one column of an integer type that fits in `BIGINT`, such as `id BIGINT PRIMARY KEY` above. For a table created in ClickHouse, its ClickHouse primary key counts. Without such a key, they fail with an error such as `Cannot UPDATE ClickHouse table "<table>": it has no single integer PRIMARY KEY to use as a row identifier`.
 
 ClickHouse doesn't keep primary keys unique, so an `INSERT` can add several rows with the same key. An `UPDATE` or `DELETE` that touches a key shared by several rows fails and changes nothing.
 

@@ -11,10 +11,10 @@
 #include "iresearch/function/table_function.hpp"
 #include "iresearch/common/arrow/arrow_wrapper.hpp"
 #include "iresearch/common/atomic.hpp"
-#include "iresearch/common/mutex.hpp"
-#include "iresearch/common/pair.hpp"
+#include <absl/synchronization/mutex.h>
+#include <utility>
 #include "iresearch/common/thread.hpp"
-#include "iresearch/common/unordered_map.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/function/built_in_functions.hpp"
 #include "iresearch/formats/pushed_filters.hpp"
 #include "iresearch/formats/utf8_validation.hpp"
@@ -33,10 +33,10 @@ struct ArrowInterval {
 };
 
 struct ArrowProjectedColumns {
-	unordered_map<idx_t, string> projection_map;
-	vector<string> columns;
+	irs::containers::NodeHashMap<idx_t, std::string> projection_map;
+	std::vector<std::string> columns;
 	// Map from filter index to column index
-	unordered_map<idx_t, idx_t> filter_to_col;
+	irs::containers::NodeHashMap<idx_t, idx_t> filter_to_col;
 };
 
 struct ArrowStreamParameters {
@@ -48,20 +48,20 @@ struct ArrowStreamParameters {
 //! Implementations retain any external objects needed by the produced streams.
 struct ArrowScanFactory : public TableFunctionInfo {
 	virtual void GetSchema(ArrowSchema &schema) = 0;
-	virtual unique_ptr<ArrowArrayStreamWrapper> ProduceStream(ArrowStreamParameters &parameters) = 0;
+	virtual std::unique_ptr<ArrowArrayStreamWrapper> ProduceStream(ArrowStreamParameters &parameters) = 0;
 };
 
 struct ArrowScanFunctionData : public TableFunctionData {
 public:
-	explicit ArrowScanFunctionData(shared_ptr<ArrowScanFactory> factory_p)
+	explicit ArrowScanFunctionData(std::shared_ptr<ArrowScanFactory> factory_p)
 	    : lines_read(0), rows_per_thread(0), factory(std::move(factory_p)) {
 	}
 
-	vector<LogicalType> all_types;
-	atomic<idx_t> lines_read;
+	std::vector<LogicalType> all_types;
+	std::atomic<idx_t> lines_read;
 	ArrowSchemaWrapper schema_root;
 	idx_t rows_per_thread;
-	shared_ptr<ArrowScanFactory> factory;
+	std::shared_ptr<ArrowScanFactory> factory;
 	//! Arrow table data
 	ArrowTableSchema arrow_table;
 	//! Whether projection pushdown is enabled on the scan
@@ -75,8 +75,8 @@ public:
 	}
 
 public:
-	unique_ptr<Vector> run_ends;
-	unique_ptr<Vector> values;
+	std::unique_ptr<Vector> run_ends;
+	std::unique_ptr<Vector> values;
 
 public:
 	void Reset() {
@@ -92,12 +92,12 @@ public:
 
 public:
 	// Hold ownership over the Arrow Arrays owned by DuckDB to allow for zero-copy
-	shared_ptr<ArrowArrayWrapper> owned_data;
-	unordered_map<idx_t, unique_ptr<ArrowArrayScanState>> children;
+	std::shared_ptr<ArrowArrayWrapper> owned_data;
+	irs::containers::NodeHashMap<idx_t, std::unique_ptr<ArrowArrayScanState>> children;
 	// Optionally holds the pointer that was used to create the cached dictionary
 	optional_ptr<ArrowArray> arrow_dictionary = nullptr;
 	// Cache the (optional) dictionary of this array
-	unique_ptr<Vector> dictionary;
+	std::unique_ptr<Vector> dictionary;
 	optional_ptr<ArrowArray> gathered_dictionary = nullptr;
 	idx_t gathered_rows = 0;
 	//! Run-end-encoding state
@@ -107,7 +107,7 @@ public:
 
 public:
 	ArrowArrayScanState &GetChild(idx_t child_idx);
-	void AddDictionary(unique_ptr<Vector> dictionary_p, ArrowArray *arrow_dict);
+	void AddDictionary(std::unique_ptr<Vector> dictionary_p, ArrowArray *arrow_dict);
 	bool HasDictionary() const;
 	bool CacheOutdated(ArrowArray *dictionary) const;
 	Vector &GetDictionary();
@@ -128,31 +128,31 @@ public:
 };
 
 struct ArrowScanExpression {
-	unique_ptr<ExpressionExecutor> executor;
+	std::unique_ptr<ExpressionExecutor> executor;
 	DataChunk input;
 };
 
 struct ArrowScanLocalState : public LocalTableFunctionState {
 public:
-	explicit ArrowScanLocalState(unique_ptr<ArrowArrayWrapper> current_chunk, ClientContext &context)
+	explicit ArrowScanLocalState(std::unique_ptr<ArrowArrayWrapper> current_chunk, ClientContext &context)
 	    : chunk(current_chunk.release()), context(context) {
 	}
 
 public:
-	shared_ptr<ArrowArrayWrapper> chunk;
+	std::shared_ptr<ArrowArrayWrapper> chunk;
 	idx_t chunk_offset = 0;
 	idx_t batch_index = 0;
 	idx_t row_number = 0;
-	vector<column_t> column_ids;
-	unordered_map<idx_t, unique_ptr<ArrowArrayScanState>> array_states;
+	std::vector<column_t> column_ids;
+	irs::containers::NodeHashMap<idx_t, std::unique_ptr<ArrowArrayScanState>> array_states;
 	TableFilterSet *filters = nullptr;
 	//! The DataChunk containing all read columns (even filter columns that are immediately removed)
 	DataChunk all_columns;
-	vector<idx_t> arrow_columns;
+	std::vector<idx_t> arrow_columns;
 	PushedFilters scan_filters;
-	vector<bool> filtered_columns;
-	unordered_map<idx_t, unique_ptr<ArrowScanExpression>> column_expressions;
-	vector<SelectionVector> filter_rows;
+	std::vector<bool> filtered_columns;
+	irs::containers::NodeHashMap<idx_t, std::unique_ptr<ArrowScanExpression>> column_expressions;
+	std::vector<SelectionVector> filter_rows;
 	ClientContext &context;
 	Utf8Validation utf8_validation = Utf8Validation::STRICT_UTF8;
 
@@ -166,7 +166,7 @@ public:
 	ArrowArrayScanState &GetState(idx_t child_idx) {
 		auto it = array_states.find(child_idx);
 		if (it == array_states.end()) {
-			auto child_p = make_uniq<ArrowArrayScanState>(context);
+			auto child_p = std::make_unique<ArrowArrayScanState>(context);
 			auto &child = *child_p;
 			child.utf8_validation = utf8_validation;
 			array_states.emplace(child_idx, std::move(child_p));
@@ -177,15 +177,15 @@ public:
 };
 
 struct ArrowScanGlobalState : public GlobalTableFunctionState {
-	unique_ptr<ArrowArrayStreamWrapper> stream;
-	mutex main_mutex;
+	std::unique_ptr<ArrowArrayStreamWrapper> stream;
+	absl::Mutex main_mutex;
 	idx_t max_threads = 1;
 	idx_t batch_index = 0;
 	idx_t next_row_number = 0;
 	bool done = false;
 
-	vector<idx_t> projection_ids;
-	vector<LogicalType> scanned_types;
+	std::vector<idx_t> projection_ids;
+	std::vector<LogicalType> scanned_types;
 
 	idx_t MaxThreads() const override {
 		return max_threads;
@@ -198,7 +198,7 @@ struct ArrowScanGlobalState : public GlobalTableFunctionState {
 
 struct ArrowToDuckDBConversion {
 	static void SetValidityMask(Vector &vector, ArrowArray &array, idx_t chunk_offset, idx_t size,
-	                            int64_t parent_offset, int64_t nested_offset, bool add_null = false);
+	                            int64_t parent_offset, int64_t nested_offset);
 
 	static void ColumnArrowToDuckDBRunEndEncoded(Vector &vector, const ArrowArray &array, idx_t chunk_offset,
 	                                             ArrowArrayScanState &array_state, idx_t size,
@@ -222,10 +222,10 @@ public:
 
 public:
 	//! Binds an arrow table
-	static unique_ptr<FunctionData> ArrowScanBind(ClientContext &context, TableFunctionBindInput &input,
-	                                              vector<LogicalType> &return_types, vector<Identifier> &names);
-	static unique_ptr<FunctionData> ArrowScanBindDumb(ClientContext &context, TableFunctionBindInput &input,
-	                                                  vector<LogicalType> &return_types, vector<Identifier> &names);
+	static std::unique_ptr<FunctionData> ArrowScanBind(ClientContext &context, TableFunctionBindInput &input,
+	                                              std::vector<LogicalType> &return_types, std::vector<Identifier> &names);
+	static std::unique_ptr<FunctionData> ArrowScanBindDumb(ClientContext &context, TableFunctionBindInput &input,
+	                                                  std::vector<LogicalType> &return_types, std::vector<Identifier> &names);
 	//! Actual conversion from Arrow to DuckDB
 	static void ArrowToDuckDB(ArrowScanLocalState &scan_state, const arrow_column_map_t &arrow_convert_data,
 	                          DataChunk &output, bool arrow_scan_is_projected = true,
@@ -239,16 +239,16 @@ public:
 	                                       ArrowScanLocalState &state, ArrowScanGlobalState &parallel_state);
 
 	//! Initialize Global State
-	static unique_ptr<GlobalTableFunctionState> ArrowScanInitGlobal(ClientContext &context,
+	static std::unique_ptr<GlobalTableFunctionState> ArrowScanInitGlobal(ClientContext &context,
 	                                                                TableFunctionInitInput &input);
 
-	static unique_ptr<ArrowScanLocalState> ArrowScanCreateLocalState(ClientContext &context,
+	static std::unique_ptr<ArrowScanLocalState> ArrowScanCreateLocalState(ClientContext &context,
 	                                                                 TableFunctionInitInput &input);
 	//! Initialize Local State
-	static unique_ptr<LocalTableFunctionState> ArrowScanInitLocalInternal(ClientContext &context,
+	static std::unique_ptr<LocalTableFunctionState> ArrowScanInitLocalInternal(ClientContext &context,
 	                                                                      TableFunctionInitInput &input,
 	                                                                      GlobalTableFunctionState *global_state);
-	static unique_ptr<LocalTableFunctionState> ArrowScanInitLocal(ExecutionContext &context,
+	static std::unique_ptr<LocalTableFunctionState> ArrowScanInitLocal(ExecutionContext &context,
 	                                                              TableFunctionInitInput &input,
 	                                                              GlobalTableFunctionState *global_state);
 
@@ -268,7 +268,7 @@ protected:
 	static bool ArrowPushdownType(const FunctionData &bind_data, idx_t col_idx);
 	//! -----Utility Functions:-----
 	//! Gets Arrow Table's Cardinality
-	static unique_ptr<NodeStatistics> ArrowScanCardinality(ClientContext &context, const FunctionData *bind_data);
+	static std::unique_ptr<NodeStatistics> ArrowScanCardinality(ClientContext &context, const FunctionData *bind_data);
 };
 
 } // namespace duckdb

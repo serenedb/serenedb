@@ -14,6 +14,7 @@
 #include "iresearch/parser/tableref/basetableref.hpp"
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/iceberg/catalog/rest/catalog_entry/table/iceberg_table.hpp"
+#include "iresearch/iceberg/common/iceberg_utils.hpp"
 #include "iresearch/iceberg/core/metadata/iceberg_table_metadata.hpp"
 #include "iresearch/iceberg/function/iceberg_functions.hpp"
 #include "iresearch/iceberg/maintenance/rewrite_data_files_operator.hpp"
@@ -27,19 +28,13 @@ namespace {
 
 constexpr int64_t MIN_TARGET_FILE_SIZE_BYTES = 100;
 
-static QualifiedName ParseRewriteTableName(const string &identifier) {
-	auto parts = QualifiedName::ParseComponents(identifier);
-	if (parts.size() != 3) {
+static QualifiedName ParseRewriteTableName(const std::string &identifier) {
+	auto name = IcebergUtils::ParseFullName(identifier);
+	if (!name) {
 		throw InvalidInputException(
 		    "iceberg_rewrite_data_files: table identifier must be 'catalog.schema.table', got '%s'", identifier);
 	}
-	for (auto &part : parts) {
-		if (part.empty()) {
-			throw InvalidInputException("iceberg_rewrite_data_files: table identifier '%s' has an empty component",
-			                            identifier);
-		}
-	}
-	return QualifiedName {parts[0], parts[1], parts[2]};
+	return *std::move(name);
 }
 
 static int64_t ParseByteSizeNamedParameter(const Value &value, const char *parameter_name) {
@@ -110,25 +105,26 @@ static RewriteDataFilesPlanInput ParseRewritePlanInput(TableFunctionBindInput &i
 	return result;
 }
 
-static unique_ptr<QueryNode> BuildCandidateSelect(const QualifiedName &table_name,
-                                                  const vector<RewriteCandidate> &candidates) {
-	auto select = make_uniq<SelectNode>();
-	select->select_list.push_back(make_uniq<StarExpression>());
+static std::unique_ptr<QueryNode> BuildCandidateSelect(const QualifiedName &table_name,
+                                                  const std::vector<RewriteCandidate> &candidates) {
+	auto select = std::make_unique<SelectNode>();
+	select->select_list.push_back(std::make_unique<StarExpression>());
 
-	auto table = make_uniq<BaseTableRef>();
+	auto table = std::make_unique<BaseTableRef>();
 	table->SetQualifiedName(table_name);
 	table->alias = "rewrite_source";
 	select->from_table = std::move(table);
 
-	vector<unique_ptr<ParsedExpression>> in_children;
-	in_children.push_back(make_uniq<ColumnRefExpression>("filename"));
+	std::vector<std::unique_ptr<ParsedExpression>> in_children;
+	in_children.reserve(candidates.size() + 1);
+	in_children.push_back(std::make_unique<ColumnRefExpression>("filename"));
 	for (auto &candidate : candidates) {
 		in_children.push_back(ConstantExpression::FromValue(Value(candidate.file_path)));
 	}
 	//! Read through the attached Iceberg table so the scan layer applies MoR
 	//! position/equality deletes, then scope the scan to the selected rewrite
 	//! source files using the `filename` virtual column.
-	select->where_clause = make_uniq<OperatorExpression>(ExpressionType::COMPARE_IN, std::move(in_children));
+	select->where_clause = std::make_unique<OperatorExpression>(ExpressionType::COMPARE_IN, std::move(in_children));
 	return std::move(select);
 }
 
@@ -138,7 +134,7 @@ static unique_ptr<QueryNode> BuildCandidateSelect(const QualifiedName &table_nam
 //! COPY still matters because RemoveUnusedColumns treats LOGICAL_COPY_TO_FILE as
 //! "everything referenced", preserving all table columns for the later physical
 //! rewrite copy.
-static unique_ptr<LogicalOperator> BindCandidateCopy(Binder &binder, const RewritePlan &plan) {
+static std::unique_ptr<LogicalOperator> BindCandidateCopy(Binder &binder, const RewritePlan &plan) {
 	auto &metadata = plan.table_info->table_metadata;
 	auto &current_schema = metadata.GetLatestSchema();
 
@@ -162,9 +158,9 @@ static unique_ptr<LogicalOperator> BindCandidateCopy(Binder &binder, const Rewri
 	return std::move(bound_copy.plan);
 }
 
-static unique_ptr<LogicalOperator> RewriteDataFilesBindOperator(ClientContext &context, TableFunctionBindInput &input,
+static std::unique_ptr<LogicalOperator> RewriteDataFilesBindOperator(ClientContext &context, TableFunctionBindInput &input,
                                                                 TableIndex bind_index,
-                                                                vector<Identifier> &return_names) {
+                                                                std::vector<Identifier> &return_names) {
 	if (!input.binder) {
 		throw InternalException("iceberg_rewrite_data_files: bind_operator called without a binder");
 	}
@@ -173,7 +169,7 @@ static unique_ptr<LogicalOperator> RewriteDataFilesBindOperator(ClientContext &c
 	input.binder->SetAlwaysRequireRebind();
 	auto plan = PlanRewrite(context, plan_input);
 
-	auto result = make_uniq<LogicalRewriteDataFiles>(bind_index.index, std::move(plan));
+	auto result = std::make_unique<LogicalRewriteDataFiles>(bind_index.index, std::move(plan));
 	if (!result->plan.selected_candidates.empty()) {
 		result->children.push_back(BindCandidateCopy(*input.binder, result->plan));
 	}

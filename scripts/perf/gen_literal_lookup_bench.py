@@ -249,8 +249,8 @@ GetAbslFlatCi(const std::string_view (&a)[N]) {{
   return s;
 }}
 template <std::size_t N>
-const duckdb::unordered_set<std::string>& GetAbslNodeCs(const std::string_view (&a)[N]) {{
-  static const duckdb::unordered_set<std::string> s(a, a + N);
+const irs::containers::NodeHashSet<std::string>& GetAbslNodeCs(const std::string_view (&a)[N]) {{
+  static const irs::containers::NodeHashSet<std::string> s(a, a + N);
   return s;
 }}
 template <std::size_t N>
@@ -305,9 +305,9 @@ GetAbslFlatCiBad(const std::string_view (&a)[N]) {{
   return s;
 }}
 template <std::size_t N>
-const duckdb::unordered_set<std::string, absl::Hash<std::string>, CaseInsensitiveStringEquality>&
+const irs::containers::NodeHashSet<std::string, absl::Hash<std::string>, CaseInsensitiveStringEquality>&
 GetAbslNodeCiBad(const std::string_view (&a)[N]) {{
-  static const duckdb::unordered_set<std::string, absl::Hash<std::string>, CaseInsensitiveStringEquality> s(a, a + N);
+  static const irs::containers::NodeHashSet<std::string, absl::Hash<std::string>, CaseInsensitiveStringEquality> s(a, a + N);
   return s;
 }}
 

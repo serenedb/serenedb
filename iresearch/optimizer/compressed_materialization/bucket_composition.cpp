@@ -53,7 +53,7 @@ bool TryFoldConstant(ClientContext &context, const Expression &expr, Value &valu
 	       ExpressionExecutor::TryEvaluateFoldable(context, expr, value);
 }
 
-unique_ptr<Expression> &BucketRewriteInput(Expression &group, idx_t index) {
+std::unique_ptr<Expression> &BucketRewriteInput(Expression &group, idx_t index) {
 	auto &function = group.Cast<BoundFunctionExpression>();
 	if (BoundCastExpression::IsCast(function)) {
 		return BoundCastExpression::ChildMutable(function);
@@ -61,7 +61,7 @@ unique_ptr<Expression> &BucketRewriteInput(Expression &group, idx_t index) {
 	return function.GetChildrenMutable()[index];
 }
 
-unique_ptr<BucketRewrite> GetHookedBucketRewrite(ClientContext &context, const Expression &group) {
+std::unique_ptr<BucketRewrite> GetHookedBucketRewrite(ClientContext &context, const Expression &group) {
 	if (group.GetExpressionClass() != ExpressionClass::BOUND_FUNCTION) {
 		return nullptr;
 	}
@@ -112,7 +112,7 @@ struct LeafInfo {
 		kind = Kind::OTHER;
 	}
 	bool Representable(double limit) {
-		exact_limit = MinValue(exact_limit, limit);
+		exact_limit = std::min(limit, exact_limit);
 		floating = true;
 		return dynamic || magnitude * scale + offset <= exact_limit;
 	}
@@ -173,11 +173,11 @@ std::string_view FunctionName(const Expression &expr) {
 	return expr.Cast<BoundFunctionExpression>().Function().GetName().GetIdentifierName();
 }
 
-unique_ptr<Expression> ReplaceColumn(unique_ptr<Expression> expr, unique_ptr<Expression> &replacement) {
+std::unique_ptr<Expression> ReplaceColumn(std::unique_ptr<Expression> expr, std::unique_ptr<Expression> &replacement) {
 	if (expr->GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF) {
 		return std::move(replacement);
 	}
-	ExpressionIterator::EnumerateChildren(*expr, [&](unique_ptr<Expression> &child) {
+	ExpressionIterator::EnumerateChildren(*expr, [&](std::unique_ptr<Expression> &child) {
 		if (replacement) {
 			child = ReplaceColumn(std::move(child), replacement);
 		}
@@ -210,14 +210,14 @@ public:
 		if (!FiniteBound(min) || !FiniteBound(max) || !TryEvaluateAt(min, lo) || !TryEvaluateAt(max, hi)) {
 			return false;
 		}
-		min_bucket = MinValue(lo, hi) - 1;
-		max_bucket = MaxValue(lo, hi) + 1;
-		return !signed_zero || MinValue(lo, hi) > 0 || MaxValue(lo, hi) < 0;
+		min_bucket = std::min(lo, hi) - 1;
+		max_bucket = std::max(lo, hi) + 1;
+		return !signed_zero || std::min(lo, hi) > 0 || std::max(lo, hi) < 0;
 	}
-	unique_ptr<Expression> Bucket(unique_ptr<Expression> input) const override {
+	std::unique_ptr<Expression> Bucket(std::unique_ptr<Expression> input) const override {
 		return BoundCastExpression::AddCastToType(context, ReplaceColumn(expr->Copy(), input), LogicalType::BIGINT);
 	}
-	unique_ptr<Expression> Unbucket(unique_ptr<Expression> bucket) const override {
+	std::unique_ptr<Expression> Unbucket(std::unique_ptr<Expression> bucket) const override {
 		return BoundCastExpression::AddCastToType(context, std::move(bucket), type);
 	}
 
@@ -236,7 +236,7 @@ private:
 		if (bound.type() != column.GetReturnType()) {
 			return false;
 		}
-		unique_ptr<Expression> constant = make_uniq<BoundConstantExpression>(bound);
+		std::unique_ptr<Expression> constant = std::make_unique<BoundConstantExpression>(bound);
 		auto evaluated = ReplaceColumn(expr->Copy(), constant);
 		Value value;
 		if (!evaluated->IsFoldable() || !ExpressionExecutor::TryEvaluateFoldable(context, *evaluated, value) ||
@@ -259,7 +259,7 @@ private:
 	}
 
 	ClientContext &context;
-	unique_ptr<Expression> expr;
+	std::unique_ptr<Expression> expr;
 	Expression &column;
 	LogicalType type;
 	bool signed_zero;
@@ -376,7 +376,7 @@ bool IntegerValued(const Folder &folder, const Expression &expr) {
 	return false;
 }
 
-unique_ptr<NumericBucketRewrite> TryNumericLeaf(const Folder &folder, Expression &expr) {
+std::unique_ptr<NumericBucketRewrite> TryNumericLeaf(const Folder &folder, Expression &expr) {
 	if (expr.GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF || !expr.GetReturnType().IsNumeric() ||
 	    !IntegerValued(folder, expr)) {
 		return nullptr;
@@ -386,12 +386,12 @@ unique_ptr<NumericBucketRewrite> TryNumericLeaf(const Folder &folder, Expression
 	if (!IsMonotone(folder, expr, column, columns) || columns != 1) {
 		return nullptr;
 	}
-	return make_uniq<NumericBucketRewrite>(folder.context, expr, *column);
+	return std::make_unique<NumericBucketRewrite>(folder.context, expr, *column);
 }
 
 class CaseBucketRewrite : public BucketRewrite {
 public:
-	CaseBucketRewrite(Expression &group_p, vector<Value> values_p, vector<int64_t> branches_p, int64_t else_branch_p)
+	CaseBucketRewrite(Expression &group_p, std::vector<Value> values_p, std::vector<int64_t> branches_p, int64_t else_branch_p)
 	    : group(group_p), type(group_p.GetReturnType()), values(std::move(values_p)), branches(std::move(branches_p)),
 	      else_branch(else_branch_p) {
 	}
@@ -410,9 +410,9 @@ public:
 	bool TryBucketRange(const BaseStatistics &stats, int64_t &min_bucket, int64_t &max_bucket) const override {
 		return TryConstantRange(min_bucket, max_bucket);
 	}
-	unique_ptr<Expression> Bucket(unique_ptr<Expression> input) const override {
+	std::unique_ptr<Expression> Bucket(std::unique_ptr<Expression> input) const override {
 		auto &original = input->Cast<BoundCaseExpression>();
-		auto result = make_uniq<BoundCaseExpression>(LogicalType::BIGINT);
+		auto result = std::make_unique<BoundCaseExpression>(LogicalType::BIGINT);
 		idx_t index = 0;
 		for (auto &check : original.CaseChecksMutable()) {
 			BoundCaseCheck bucketed;
@@ -423,39 +423,39 @@ public:
 		result->ElseMutable() = Index(else_branch);
 		return std::move(result);
 	}
-	unique_ptr<Expression> Unbucket(unique_ptr<Expression> bucket) const override {
-		auto result = make_uniq<BoundCaseExpression>(type);
+	std::unique_ptr<Expression> Unbucket(std::unique_ptr<Expression> bucket) const override {
+		auto result = std::make_unique<BoundCaseExpression>(type);
 		for (idx_t i = 0; i < values.size(); i++) {
 			BoundCaseCheck check;
 			check.when_expr = BoundComparisonExpression::Create(
 			    ExpressionType::COMPARE_EQUAL, bucket->Copy(),
-			    make_uniq<BoundConstantExpression>(Value::BIGINT(NumericCast<int64_t>(i))));
-			check.then_expr = make_uniq<BoundConstantExpression>(values[i]);
+			    std::make_unique<BoundConstantExpression>(Value::BIGINT(NumericCast<int64_t>(i))));
+			check.then_expr = std::make_unique<BoundConstantExpression>(values[i]);
 			result->CaseChecksMutable().push_back(std::move(check));
 		}
-		result->ElseMutable() = make_uniq<BoundConstantExpression>(Value(type));
+		result->ElseMutable() = std::make_unique<BoundConstantExpression>(Value(type));
 		return std::move(result);
 	}
 
 private:
-	static unique_ptr<Expression> Index(int64_t branch) {
-		return make_uniq<BoundConstantExpression>(branch < 0 ? Value(LogicalType::BIGINT) : Value::BIGINT(branch));
+	static std::unique_ptr<Expression> Index(int64_t branch) {
+		return std::make_unique<BoundConstantExpression>(branch < 0 ? Value(LogicalType::BIGINT) : Value::BIGINT(branch));
 	}
 
 	Expression &group;
 	LogicalType type;
-	vector<Value> values;
-	vector<int64_t> branches;
+	std::vector<Value> values;
+	std::vector<int64_t> branches;
 	int64_t else_branch;
 };
 
-unique_ptr<CaseBucketRewrite> TryCaseLeaf(const Folder &folder, Expression &expr) {
+std::unique_ptr<CaseBucketRewrite> TryCaseLeaf(const Folder &folder, Expression &expr) {
 	if (expr.GetExpressionClass() != ExpressionClass::BOUND_CASE || expr.IsVolatile()) {
 		return nullptr;
 	}
 	auto &kase = expr.Cast<BoundCaseExpression>();
-	vector<Value> values;
-	vector<int64_t> branches;
+	std::vector<Value> values;
+	std::vector<int64_t> branches;
 	auto branch_of = [&](const Expression &result, int64_t &branch) {
 		Value value;
 		if (!folder.TryValue(result, value)) {
@@ -486,11 +486,11 @@ unique_ptr<CaseBucketRewrite> TryCaseLeaf(const Folder &folder, Expression &expr
 	if (branches.empty() || !branch_of(kase.Else(), else_branch) || values.empty()) {
 		return nullptr;
 	}
-	return make_uniq<CaseBucketRewrite>(expr, std::move(values), std::move(branches), else_branch);
+	return std::make_unique<CaseBucketRewrite>(expr, std::move(values), std::move(branches), else_branch);
 }
 
 struct Leaf {
-	unique_ptr<BucketRewrite> rewrite;
+	std::unique_ptr<BucketRewrite> rewrite;
 	optional_ptr<Expression> input;
 	LeafInfo info;
 };
@@ -644,7 +644,7 @@ bool NumericStep(std::string_view name, idx_t child_index, const Value &constant
 		info.offset *= std::fabs(factor);
 		int64_t multiple = 0;
 		if (!integral_constant || integer == NumericLimits<int64_t>::Minimum() ||
-		    !TryMultiplyOperator::Operation(info.multiple_of, AbsValue(integer), multiple)) {
+		    !TryMultiplyOperator::Operation(info.multiple_of, std::abs(integer), multiple)) {
 			multiple = 1;
 		}
 		info.multiple_of = multiple;
@@ -656,7 +656,7 @@ bool NumericStep(std::string_view name, idx_t child_index, const Value &constant
 			if (!integral_constant || info.multiple_of % integer != 0) {
 				return false;
 			}
-			info.multiple_of /= AbsValue(integer);
+			info.multiple_of /= std::abs(integer);
 		} else {
 			info.multiple_of = 1;
 		}
@@ -768,7 +768,7 @@ bool WrapperAllowed(const Folder &folder, const Expression &expr, idx_t child_in
 
 class WrappedBucketRewrite : public DelegatingBucketRewrite {
 public:
-	WrappedBucketRewrite(unique_ptr<BucketRewrite> inner_p, Expression &input_p)
+	WrappedBucketRewrite(std::unique_ptr<BucketRewrite> inner_p, Expression &input_p)
 	    : DelegatingBucketRewrite(std::move(inner_p)), input(input_p) {
 	}
 
@@ -785,8 +785,8 @@ protected:
 
 class CompositeBucketRewrite : public WrappedBucketRewrite {
 public:
-	CompositeBucketRewrite(unique_ptr<BucketRewrite> inner_p, Expression &input_p, const Expression &group,
-	                       vector<idx_t> path_p, double value_limit_p)
+	CompositeBucketRewrite(std::unique_ptr<BucketRewrite> inner_p, Expression &input_p, const Expression &group,
+	                       std::vector<idx_t> path_p, double value_limit_p)
 	    : WrappedBucketRewrite(std::move(inner_p), input_p), shell(group.Copy()), path(std::move(path_p)),
 	      value_limit(value_limit_p) {
 	}
@@ -798,11 +798,11 @@ public:
 		if (!WrappedBucketRewrite::TryBucketRange(stats, min_bucket, max_bucket)) {
 			return false;
 		}
-		return double(MaxValue(AbsValue(min_bucket), AbsValue(max_bucket))) <= value_limit;
+		return double(std::max(std::abs(min_bucket), std::abs(max_bucket))) <= value_limit;
 	}
-	unique_ptr<Expression> Unbucket(unique_ptr<Expression> bucket) const override {
+	std::unique_ptr<Expression> Unbucket(std::unique_ptr<Expression> bucket) const override {
 		auto result = shell->Copy();
-		reference<unique_ptr<Expression>> node(result);
+		std::reference_wrapper<std::unique_ptr<Expression>> node(result);
 		for (const auto index : path) {
 			node = BucketRewriteInput(*node.get(), index);
 		}
@@ -811,20 +811,20 @@ public:
 	}
 
 private:
-	unique_ptr<Expression> shell;
-	vector<idx_t> path;
+	std::unique_ptr<Expression> shell;
+	std::vector<idx_t> path;
 	double value_limit;
 };
 
 struct LabelPart {
 	enum class Kind : uint8_t { CONSTANT, NUMERIC, ALPHA, MIXED };
 	Kind kind = Kind::CONSTANT;
-	string text;
+	std::string text;
 	optional_ptr<Expression> input;
 };
 
 Expression &StripVarcharCasts(Expression &expr) {
-	reference<Expression> current(expr);
+	std::reference_wrapper<Expression> current(expr);
 	while (BoundCastExpression::IsCast(current.get()) && current.get().GetReturnType().id() == LogicalTypeId::VARCHAR &&
 	       !BoundCastExpression::IsTryCast(current.get().Cast<BoundFunctionExpression>())) {
 		current = *BoundCastExpression::ChildMutable(current.get().Cast<BoundFunctionExpression>());
@@ -836,7 +836,7 @@ bool IsConcat(const Expression &expr) {
 	return expr.GetExpressionClass() == ExpressionClass::BOUND_FUNCTION && NameIn(FunctionName(expr), {"||", "concat"});
 }
 
-void FlattenConcat(Expression &expr, vector<reference<Expression>> &parts) {
+void FlattenConcat(Expression &expr, std::vector<std::reference_wrapper<Expression>> &parts) {
 	if (IsConcat(expr)) {
 		for (auto &child : expr.Cast<BoundFunctionExpression>().GetChildrenMutable()) {
 			FlattenConcat(*child, parts);
@@ -933,32 +933,32 @@ bool SeparatorFits(const LabelPart &separator, const LabelPart &leaf, bool leaf_
 
 class DateLabelRewrite : public WrappedBucketRewrite {
 public:
-	DateLabelRewrite(ClientContext &context_p, unique_ptr<BucketRewrite> inner_p, Expression &input_p,
+	DateLabelRewrite(ClientContext &context_p, std::unique_ptr<BucketRewrite> inner_p, Expression &input_p,
 	                 const Expression &group)
 	    : WrappedBucketRewrite(std::move(inner_p), input_p), context(context_p), template_input(input_p.Copy()),
 	      shell(group.Copy()) {
 	}
 
-	unique_ptr<Expression> Unbucket(unique_ptr<Expression> bucket) const override {
+	std::unique_ptr<Expression> Unbucket(std::unique_ptr<Expression> bucket) const override {
 		return RebuildShell(context, *shell, *template_input, inner->Unbucket(std::move(bucket)));
 	}
 
 private:
 	ClientContext &context;
-	unique_ptr<Expression> template_input;
-	unique_ptr<Expression> shell;
+	std::unique_ptr<Expression> template_input;
+	std::unique_ptr<Expression> shell;
 };
 
-unique_ptr<BucketRewrite> CoordinateBucketRewrite(ClientContext &context, Expression &group, Expression &input,
+std::unique_ptr<BucketRewrite> CoordinateBucketRewrite(ClientContext &context, Expression &group, Expression &input,
                                                   DatePartSpecifier period);
 
-unique_ptr<BucketRewrite> TryDateLabel(const Folder &folder, Expression &group) {
+std::unique_ptr<BucketRewrite> TryDateLabel(const Folder &folder, Expression &group) {
 	if (!IsConcat(group) && group.GetReturnType().id() != LogicalTypeId::VARCHAR) {
 		return nullptr;
 	}
-	vector<reference<Expression>> flat;
+	std::vector<std::reference_wrapper<Expression>> flat;
 	FlattenConcat(group, flat);
-	vector<LabelPart> parts;
+	std::vector<LabelPart> parts;
 	DateCoordinates coordinates;
 	optional_ptr<Expression> input;
 	for (auto &part_expr : flat) {
@@ -1006,10 +1006,10 @@ bool DatePartGroup(ClientContext &context, Expression &group, DateCoordinates &c
 	return true;
 }
 
-unique_ptr<BucketRewrite> CoordinateBucketRewrite(ClientContext &context, Expression &group, Expression &input,
+std::unique_ptr<BucketRewrite> CoordinateBucketRewrite(ClientContext &context, Expression &group, Expression &input,
                                                   DatePartSpecifier period) {
-	vector<unique_ptr<Expression>> arguments;
-	arguments.push_back(make_uniq<BoundConstantExpression>(Value(DateTruncPartName(period))));
+	std::vector<std::unique_ptr<Expression>> arguments;
+	arguments.push_back(std::make_unique<BoundConstantExpression>(Value(DateTruncPartName(period))));
 	arguments.push_back(input.Copy());
 	FunctionBinder binder(context);
 	ErrorData error;
@@ -1022,10 +1022,10 @@ unique_ptr<BucketRewrite> CoordinateBucketRewrite(ClientContext &context, Expres
 	if (!inner) {
 		return nullptr;
 	}
-	return make_uniq<DateLabelRewrite>(context, std::move(inner), input, group);
+	return std::make_unique<DateLabelRewrite>(context, std::move(inner), input, group);
 }
 
-unique_ptr<BucketRewrite> TryTimeOfDayCast(const Folder &folder, Expression &group) {
+std::unique_ptr<BucketRewrite> TryTimeOfDayCast(const Folder &folder, Expression &group) {
 	if (!BoundCastExpression::IsCast(group)) {
 		return nullptr;
 	}
@@ -1044,10 +1044,10 @@ unique_ptr<BucketRewrite> TryTimeOfDayCast(const Folder &folder, Expression &gro
 
 struct Candidate {
 	Leaf leaf;
-	vector<idx_t> path;
+	std::vector<idx_t> path;
 };
 
-void CollectLeaves(const Folder &folder, Expression &expr, vector<idx_t> &path, idx_t depth, vector<Candidate> &out) {
+void CollectLeaves(const Folder &folder, Expression &expr, std::vector<idx_t> &path, idx_t depth, std::vector<Candidate> &out) {
 	Leaf leaf;
 	if (TryLeaf(folder, expr, leaf)) {
 		Candidate candidate;
@@ -1078,8 +1078,8 @@ void CollectLeaves(const Folder &folder, Expression &expr, vector<idx_t> &path, 
 
 } // namespace
 
-vector<unique_ptr<BucketRewrite>> CompositeBucketRewrites(ClientContext &context, Expression &group) {
-	vector<unique_ptr<BucketRewrite>> result;
+std::vector<std::unique_ptr<BucketRewrite>> CompositeBucketRewrites(ClientContext &context, Expression &group) {
+	std::vector<std::unique_ptr<BucketRewrite>> result;
 	Folder folder(context);
 	if (auto numeric = TryNumericLeaf(folder, group)) {
 		result.push_back(std::move(numeric));
@@ -1090,14 +1090,14 @@ vector<unique_ptr<BucketRewrite>> CompositeBucketRewrites(ClientContext &context
 	idx_t index = 0;
 	auto child = SingleNonConstantChild(folder, group, index);
 	if (child) {
-		vector<idx_t> path;
+		std::vector<idx_t> path;
 		path.push_back(index);
-		vector<Candidate> candidates;
+		std::vector<Candidate> candidates;
 		CollectLeaves(folder, *child, path, 1, candidates);
 		for (auto &candidate : candidates) {
 			if (WrapperAllowed(folder, group, index, candidate.leaf.info)) {
 				result.push_back(
-				    make_uniq<CompositeBucketRewrite>(std::move(candidate.leaf.rewrite), *candidate.leaf.input, group,
+				    std::make_unique<CompositeBucketRewrite>(std::move(candidate.leaf.rewrite), *candidate.leaf.input, group,
 				                                      std::move(candidate.path), candidate.leaf.info.ValueLimit()));
 			}
 		}
@@ -1111,14 +1111,14 @@ vector<unique_ptr<BucketRewrite>> CompositeBucketRewrites(ClientContext &context
 	return result;
 }
 
-vector<unique_ptr<BucketRewrite>> CoordinateBucketRewrites(ClientContext &context,
-                                                           const vector<reference<Expression>> &groups) {
+std::vector<std::unique_ptr<BucketRewrite>> CoordinateBucketRewrites(ClientContext &context,
+                                                           const std::vector<std::reference_wrapper<Expression>> &groups) {
 	struct CoordinateSet {
 		optional_ptr<Expression> input;
 		DateCoordinates coordinates;
-		vector<idx_t> members;
+		std::vector<idx_t> members;
 	};
-	vector<CoordinateSet> sets;
+	std::vector<CoordinateSet> sets;
 	for (idx_t group_idx = 0; group_idx < groups.size(); group_idx++) {
 		DateCoordinates probe;
 		optional_ptr<Expression> input;
@@ -1141,7 +1141,7 @@ vector<unique_ptr<BucketRewrite>> CoordinateBucketRewrites(ClientContext &contex
 			set->members.push_back(group_idx);
 		}
 	}
-	vector<unique_ptr<BucketRewrite>> rewrites(groups.size());
+	std::vector<std::unique_ptr<BucketRewrite>> rewrites(groups.size());
 	for (auto &set : sets) {
 		DatePartSpecifier period;
 		if (set.members.size() < 2 || set.coordinates.two_digit_year ||

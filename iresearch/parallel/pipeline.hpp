@@ -9,8 +9,8 @@
 #pragma once
 
 #include "iresearch/common/atomic.hpp"
-#include "iresearch/common/mutex.hpp"
-#include "iresearch/common/set.hpp"
+#include <absl/synchronization/mutex.h>
+#include <set>
 #include "iresearch/execution/physical_operator.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/common/reference_map.hpp"
@@ -33,7 +33,7 @@ enum class PipelineDependencyType : uint8_t { REQUIRED, OPTIONAL_DEPENDENCY };
 struct PipelineDependency {
 	PipelineDependency(Pipeline &pipeline_p, PipelineDependencyType type_p);
 
-	weak_ptr<Pipeline> pipeline;
+	std::weak_ptr<Pipeline> pipeline;
 	PipelineDependencyType type;
 };
 
@@ -47,13 +47,13 @@ enum class ExternalInputEventState : uint8_t {
 
 class PipelineTask : public ExecutorTask {
 public:
-	explicit PipelineTask(Pipeline &pipeline_p, shared_ptr<Event> event_p);
+	explicit PipelineTask(Pipeline &pipeline_p, std::shared_ptr<Event> event_p);
 
 	Pipeline &pipeline;
-	unique_ptr<PipelineExecutor> pipeline_executor;
+	std::unique_ptr<PipelineExecutor> pipeline_executor;
 	optional_idx reserved_batch_index;
 
-	string TaskType() const override {
+	std::string TaskType() const override {
 		return "PipelineTask";
 	}
 
@@ -72,28 +72,31 @@ public:
 
 public:
 	//! Duplicate eliminated join scan dependencies
-	reference_map_t<const PhysicalOperator, reference<Pipeline>> delim_join_dependencies;
+	reference_map_t<const PhysicalOperator, std::reference_wrapper<Pipeline>> delim_join_dependencies;
 	//! Materialized CTE scan dependencies
-	reference_map_t<const PhysicalOperator, reference<Pipeline>> cte_dependencies;
+	reference_map_t<const PhysicalOperator, std::reference_wrapper<Pipeline>> cte_dependencies;
 
 public:
 	void SetPipelineSource(Pipeline &pipeline, PhysicalOperator &op);
 	void SetPipelineSink(Pipeline &pipeline, optional_ptr<PhysicalOperator> op, idx_t sink_pipeline_count);
-	void SetPipelineOperators(Pipeline &pipeline, vector<reference<PhysicalOperator>> operators);
+	void SetPipelineOperators(Pipeline &pipeline, std::vector<std::reference_wrapper<PhysicalOperator>> operators);
 	void AddPipelineOperator(Pipeline &pipeline, PhysicalOperator &op);
-	shared_ptr<Pipeline> CreateChildPipeline(Executor &executor, Pipeline &pipeline, PhysicalOperator &op);
+	std::shared_ptr<Pipeline> CreateChildPipeline(Executor &executor, Pipeline &pipeline, PhysicalOperator &op);
 
 	optional_ptr<PhysicalOperator> GetPipelineSink(Pipeline &pipeline);
-	vector<reference<PhysicalOperator>> GetPipelineOperators(Pipeline &pipeline);
+	std::vector<std::reference_wrapper<PhysicalOperator>> GetPipelineOperators(Pipeline &pipeline);
 	void AddExternalInputCandidate(Pipeline &pipeline, PhysicalOperator &materialized_source,
-	                               PhysicalOperator &external_source, shared_ptr<Pipeline> cte_dependency,
+	                               PhysicalOperator &external_source, std::shared_ptr<Pipeline> cte_dependency,
 	                               PhysicalCTE &cte, idx_t consumer_idx);
-	void AddCTEPipelineSelection(PhysicalCTE &cte, Pipeline &pipeline, shared_ptr<Pipeline> cte_dependency,
+	void AddBufferedConsumer(Pipeline &pipeline, PhysicalOperator &materialized_source,
+	                         std::shared_ptr<Pipeline> cte_dependency, PhysicalCTE &cte, idx_t consumer_idx);
+	void AddCTEPipelineSelection(PhysicalCTE &cte, Pipeline &pipeline, std::shared_ptr<Pipeline> cte_dependency,
 	                             bool dependency_added);
-	void ResolveExternalInputs(const vector<shared_ptr<MetaPipeline>> &meta_pipelines);
+	void ResolveExternalInputs(const std::vector<std::shared_ptr<MetaPipeline>> &meta_pipelines,
+	                           bool schedule_runtime_filters);
 
 private:
-	unique_ptr<PipelineBuildStateData> data;
+	std::unique_ptr<PipelineBuildStateData> data;
 };
 
 //! Progress of a pipeline, split into the source and the (sink-adjusted) pipeline progress
@@ -105,7 +108,7 @@ struct PipelineProgress {
 };
 
 //! The Pipeline class represents an execution pipeline starting at a
-class Pipeline : public enable_shared_from_this<Pipeline> {
+class Pipeline : public std::enable_shared_from_this<Pipeline> {
 	friend class Executor;
 	friend class PipelineExecutor;
 	friend class PipelineEvent;
@@ -121,17 +124,18 @@ public:
 public:
 	ClientContext &GetClientContext();
 
-	void AddDependency(shared_ptr<Pipeline> &pipeline);
-	void AddDataflowDependency(shared_ptr<Pipeline> &pipeline);
+	void AddDependency(std::shared_ptr<Pipeline> &pipeline);
+	void AddDataflowDependency(std::shared_ptr<Pipeline> &pipeline);
+	void RemoveDataflowDependency(const std::shared_ptr<Pipeline> &pipeline);
 	//! The dependencies of this pipeline on pipelines of other MetaPipelines
-	vector<weak_ptr<Pipeline>> GetDependencies() const;
+	std::vector<std::weak_ptr<Pipeline>> GetDependencies() const;
 	//! The dependencies of this pipeline on pipelines of the same MetaPipeline
-	const vector<PipelineDependency> &GetIntraDependencies() const {
+	const std::vector<PipelineDependency> &GetIntraDependencies() const {
 		return intra_dependencies;
 	}
 	//! All pipelines this pipeline waits on before it can start: 'intra_dependencies' and 'dependencies'
-	vector<shared_ptr<Pipeline>> GetAllDependencies() const;
-	const vector<weak_ptr<Pipeline>> &GetDataflowDependencies() const {
+	std::vector<std::shared_ptr<Pipeline>> GetAllDependencies() const;
+	const std::vector<std::weak_ptr<Pipeline>> &GetDataflowDependencies() const {
 		return dataflow_dependencies;
 	}
 	bool HasDataflowDependencies() const {
@@ -148,7 +152,7 @@ public:
 	void PrepareExternalInput();
 	void ClearSource();
 	void ClearStates();
-	void Schedule(shared_ptr<Event> &event);
+	void Schedule(std::shared_ptr<Event> &event);
 	void PrepareFinalize();
 
 	//! Compute the maximum number of threads for parallel execution of this pipeline
@@ -157,7 +161,7 @@ public:
 	//! The number of tasks the pipeline was last scheduled with, empty before it was scheduled
 	optional_idx GetScheduledThreads() const;
 
-	string ToString() const;
+	std::string ToString() const;
 	void Print() const;
 
 	//! Returns query progress
@@ -166,9 +170,9 @@ public:
 	void GetDetailedProgress(PipelineProgress &progress);
 
 	//! Returns a list of all operators (including source and sink) involved in this pipeline
-	vector<reference<PhysicalOperator>> GetOperators();
-	vector<const_reference<PhysicalOperator>> GetOperators() const;
-	const vector<reference<PhysicalOperator>> &GetIntermediateOperators() const;
+	std::vector<std::reference_wrapper<PhysicalOperator>> GetOperators();
+	std::vector<std::reference_wrapper<const PhysicalOperator>> GetOperators() const;
+	const std::vector<std::reference_wrapper<PhysicalOperator>> &GetIntermediateOperators() const;
 
 	optional_ptr<PhysicalOperator> GetSink() {
 		return sink;
@@ -178,18 +182,23 @@ public:
 		return source;
 	}
 
+	bool HasSourceState() {
+		const absl::ReaderMutexLock guard(&source_state_lock);
+		return static_cast<bool>(source_state);
+	}
+
 	//! Returns whether any of the operators in the pipeline care about preserving order
 	bool IsOrderDependent() const;
 	//! Marks this pipeline as fed externally instead of by scheduled source tasks
-	void SetExternalInput(const vector<reference<Pipeline>> &producer_pipelines);
+	void SetExternalInput(const std::vector<std::reference_wrapper<Pipeline>> &producer_pipelines);
 	bool IsExternalInput() const {
 		return input_mode == PipelineInputMode::EXTERNAL_INPUT;
 	}
-	const vector<weak_ptr<Pipeline>> &GetExternalInputProducers() const {
+	const std::vector<std::weak_ptr<Pipeline>> &GetExternalInputProducers() const {
 		return external_input_producers;
 	}
 	bool HasExternalInputProducer(const Pipeline &pipeline) const;
-	void SetExternalInputEvent(const shared_ptr<Event> &event);
+	void SetExternalInputEvent(const std::shared_ptr<Event> &event);
 	void CompleteExternalInput();
 	bool CanUseExternalInput(const OperatorPartitionInfo &source_partition_info) const;
 	PipelineExternalInputCost GetExternalInputCost() const;
@@ -205,6 +214,8 @@ public:
 	//! Updates the batch index of a pipeline (and returns the new minimum batch index)
 	idx_t UpdateBatchIndex(idx_t old_index, idx_t new_index);
 
+	void StopClaiming(idx_t last_batch = 0);
+
 private:
 	//! Tells the progress verifier (if any) that a new run of this pipeline starts
 	void NotifyProgressReset();
@@ -213,53 +224,53 @@ private:
 	//! Whether or not the pipeline has been readied
 	bool ready;
 	//! Whether or not the pipeline has been initialized
-	atomic<bool> initialized;
+	std::atomic<bool> initialized;
 	//! The number of tasks the pipeline was last scheduled with, 0 before it was scheduled
-	atomic<idx_t> scheduled_threads;
+	std::atomic<idx_t> scheduled_threads;
 	//! The source of this pipeline
 	optional_ptr<PhysicalOperator> source;
 	//! The chain of intermediate operators
-	vector<reference<PhysicalOperator>> operators;
+	std::vector<std::reference_wrapper<PhysicalOperator>> operators;
 	//! The sink (i.e. destination) for data; this is e.g. a hash table to-be-built
 	optional_ptr<PhysicalOperator> sink;
 
 	//! The global source state
-	shared_ptr<GlobalSourceState> source_state DUCKDB_GUARDED_BY(source_state_lock);
+	std::shared_ptr<GlobalSourceState> source_state ABSL_GUARDED_BY(source_state_lock);
 	//! Lock for resetting or inspecting the global source state pointer
-	annotated_mutex source_state_lock;
+	absl::Mutex source_state_lock;
 
 	//! The parent pipelines (i.e. pipelines that are dependent on this pipeline to finish)
-	vector<weak_ptr<Pipeline>> parents;
+	std::vector<std::weak_ptr<Pipeline>> parents;
 	//! The dependencies of this pipeline in other MetaPipelines
-	vector<weak_ptr<Pipeline>> dependencies;
+	std::vector<std::weak_ptr<Pipeline>> dependencies;
 	//! The dependencies of this pipeline in the same MetaPipeline (or sibling MetaPipelines in case of recursive
 	//! dependencies)
-	vector<PipelineDependency> intra_dependencies;
+	std::vector<PipelineDependency> intra_dependencies;
 	//! Pipelines that must be initialized before this pipeline can consume their dataflow output
-	vector<weak_ptr<Pipeline>> dataflow_dependencies;
+	std::vector<std::weak_ptr<Pipeline>> dataflow_dependencies;
 	//! Pipelines that push input into this pipeline instead of scanning its source
-	vector<weak_ptr<Pipeline>> external_input_producers;
+	std::vector<std::weak_ptr<Pipeline>> external_input_producers;
 
 	//! The base batch index of this pipeline
 	idx_t base_batch_index = 0;
 	//! How this pipeline receives input chunks
 	PipelineInputMode input_mode = PipelineInputMode::SCHEDULED_SOURCE;
 	//! Event that represents execution of an externally fed pipeline
-	weak_ptr<Event> external_input_event DUCKDB_GUARDED_BY(external_input_lock);
-	ExternalInputEventState external_input_event_state DUCKDB_GUARDED_BY(external_input_lock) =
+	std::weak_ptr<Event> external_input_event ABSL_GUARDED_BY(external_input_lock);
+	ExternalInputEventState external_input_event_state ABSL_GUARDED_BY(external_input_lock) =
 	    ExternalInputEventState::EXTERNAL_INPUT_UNSET;
 	//! Lock for one-time external input initialization
-	annotated_mutex external_input_lock;
+	absl::Mutex external_input_lock;
 	//! Lock for accessing the set of batch indexes
-	mutex batch_lock;
+	absl::Mutex batch_lock;
 	//! The set of batch indexes that are currently being processed
 	//! Despite batch indexes being unique - this is a multiset
 	//! The reason is that when we start a new pipeline we insert the current minimum batch index as a placeholder
 	//! Which leads to duplicate entries in the set of active batch indexes
-	multiset<idx_t> batch_indexes;
+	std::multiset<idx_t> batch_indexes;
 
 private:
-	void RemoveDependency(const shared_ptr<Pipeline> &pipeline);
+	void RemoveDependency(const std::shared_ptr<Pipeline> &pipeline);
 	//! Add a dependency on a pipeline within the same MetaPipeline (or sibling MetaPipelines in case of recursive
 	//! dependencies)
 	void AddIntraDependency(Pipeline &dependency, PipelineDependencyType type);
@@ -268,20 +279,20 @@ private:
 	//! Copy all dependencies (within and across MetaPipelines) of 'other'
 	void InheritDependencies(const Pipeline &other);
 	void ClearExternalInput();
-	void ScheduleSequentialTask(shared_ptr<Event> &event);
-	bool LaunchScanTasks(shared_ptr<Event> &event, idx_t max_threads);
+	void ScheduleSequentialTask(std::shared_ptr<Event> &event);
+	bool LaunchScanTasks(std::shared_ptr<Event> &event, idx_t max_threads);
 	void ResetSinkAndOperators();
 	void ResetBatchIndexes();
-	shared_ptr<GlobalSourceState> GetSourceState();
-	void SetSourceState(shared_ptr<GlobalSourceState> state);
+	std::shared_ptr<GlobalSourceState> GetSourceState();
+	void SetSourceState(std::shared_ptr<GlobalSourceState> state);
 	void FinishSourceAndPreventBlocking(ClientContext &context);
 	void PreventSourceBlocking();
 	void PreventSinkBlocking();
 	void PreventBlocking();
 
 	bool TryGetMaxThreads(idx_t &max_threads);
-	bool ScheduleParallel(shared_ptr<Event> &event);
-	void ScheduleExternalInputEvent(shared_ptr<Event> event);
+	bool ScheduleParallel(std::shared_ptr<Event> &event);
+	void ScheduleExternalInputEvent(std::shared_ptr<Event> event);
 };
 
 } // namespace duckdb

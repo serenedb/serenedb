@@ -21,7 +21,7 @@ BoundStatement Binder::Bind(ColumnDataRef &ref) {
 	bind_context.AddGenericBinding(bind_index, ref.alias, result.names, types);
 
 	result.plan =
-	    make_uniq_base<LogicalOperator, LogicalColumnDataGet>(bind_index, std::move(types), std::move(ref.collection));
+	    std::make_unique<LogicalColumnDataGet>(bind_index, std::move(types), std::move(ref.collection));
 	return result;
 }
 

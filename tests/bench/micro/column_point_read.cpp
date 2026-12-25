@@ -36,7 +36,7 @@
 #include <iresearch/formats/format_utils.hpp>
 #include <iresearch/index/segment_meta.hpp>
 #include <iresearch/index/segment_reader.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <memory>
 #include <random>
 #include <string>
@@ -237,9 +237,7 @@ struct Generator {
   }
 };
 
-duckdb::DatabaseInstance& CsDb() {
-  return irs::DuckDBEngine::Instance().instance();
-}
+duckdb::DatabaseInstance& CsDb() { return irs::Runtime::Get().Db(); }
 
 std::filesystem::path BenchDir(Codec codec) {
   std::filesystem::path root = std::filesystem::temp_directory_path();
@@ -302,7 +300,7 @@ std::unique_ptr<Seg> BuildSeg(Codec codec) {
   seg->reader = std::make_unique<irs::SegmentReader>(
     CsDb(),
     irs::format_utils::OpenInput(fs, root, irs::FileName(kSeg, irs::kColFile),
-                                 col_size,
+                                 col_size, {},
                                  duckdb::MappedFileAccess::SEQUENTIAL),
     std::move(meta));
   seg->col = seg->reader->Column(kField);

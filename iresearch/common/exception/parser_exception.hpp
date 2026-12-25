@@ -11,7 +11,7 @@
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/optional_idx.hpp"
 #include "iresearch/common/query_location.hpp"
-#include "iresearch/common/unordered_map.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
 
 namespace duckdb {
 
@@ -19,7 +19,7 @@ class ParserException : public Exception {
 public:
 	DUCKDB_API explicit ParserException(std::string_view msg);
 
-	DUCKDB_API explicit ParserException(const unordered_map<string, string> &extra_info, std::string_view msg);
+	DUCKDB_API explicit ParserException(const irs::containers::NodeHashMap<std::string, std::string> &extra_info, std::string_view msg);
 
 	template <typename... ARGS>
 	explicit ParserException(std::string_view msg, ARGS &&...params)

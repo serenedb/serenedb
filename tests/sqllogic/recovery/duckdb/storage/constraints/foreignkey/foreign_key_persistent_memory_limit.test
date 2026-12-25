@@ -1,8 +1,7 @@
-show-column-names false
-control comparemode duckdb
+control substitution on
 
 # FIXME: Remove after clean fixed-size index buffers are unpinned at zero readers.
-mode skip "node-handle ART does not yet unpin clean loaded fixed-size buffers"
+
 statement ok
 SET memory_limit = '1792kB';
 
@@ -29,6 +28,9 @@ SELECT 1;
 
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
+
+statement ok
+SET memory_limit='128KiB';
 
 statement error could not allocate
 INSERT INTO fk_integers VALUES (3);

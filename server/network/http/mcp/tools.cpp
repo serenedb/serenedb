@@ -36,8 +36,8 @@
 #include <iresearch/main/database.hpp>
 #include <iresearch/main/query_result.hpp>
 #include <iresearch/parser/sql_statement.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -110,7 +110,7 @@ yaclib::Task<ToolResult> ReadDoc(RequestContext& ctx, const ToolArgs& args) {
   if (!args.path || args.path->empty()) {
     co_return Error("read_doc: path is required");
   }
-  auto& db = irs::DuckDBEngine::Instance().instance();
+  auto& db = irs::Runtime::Get().Db();
   const auto resolved = docs::ResolveLink(db, *args.path);
   if (!resolved) {
     co_return Error(absl::StrCat("No documentation at path: ", *args.path,
@@ -291,7 +291,7 @@ yaclib::Task<ToolResult> DescribeObject(RequestContext& ctx,
       "No documented ", kind.empty() ? "object" : kind, " named: ", name, ".");
     const bool functions = kind.empty() || kind == "function";
     const bool settings = kind.empty() || kind == "setting";
-    duckdb::unique_ptr<duckdb::QueryResult> live;
+    std::unique_ptr<duckdb::QueryResult> live;
     if (functions || settings) {
       live = co_await ctx.RunQuery(
         absl::StrCat(
@@ -441,7 +441,7 @@ yaclib::Task<ToolResult> CheckSql(RequestContext& ctx, const ToolArgs& args) {
   if (sql.empty()) {
     co_return Error("check_sql: sql must not be empty");
   }
-  duckdb::vector<duckdb::unique_ptr<duckdb::SQLStatement>> statements;
+  std::vector<std::unique_ptr<duckdb::SQLStatement>> statements;
   std::optional<duckdb::ErrorData> invalid;
   duckdb::optional_ptr<duckdb::ClientContext> context;
   try {

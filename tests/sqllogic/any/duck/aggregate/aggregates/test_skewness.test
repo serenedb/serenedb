@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3010
 show-column-names false
 
 # description: Test skewness aggregate
@@ -52,6 +51,9 @@ insert into aggr values
     (2, 30, 40),
     (2, 30, 50),
     (2, 30, 51);
+
+# serened computes the moments in another way, so the last digits differ from DuckDB's: compare as DuckDB's runner does
+control comparemode duckdb
 
 query
 select skewness(k), skewness(v), skewness(v2) from aggr

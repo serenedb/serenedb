@@ -7,10 +7,10 @@
 
 namespace duckdb {
 
-ExplainNode::ExplainNode(string label_p) : label(std::move(label_p)) {
+ExplainNode::ExplainNode(std::string label_p) : label(std::move(label_p)) {
 }
 
-ExplainValue::ExplainValue(ExplainNode node) : structured(make_shared_ptr<ExplainNode>(std::move(node))) {
+ExplainValue::ExplainValue(ExplainNode node) : structured(std::make_shared<ExplainNode>(std::move(node))) {
 }
 
 ExplainValue ExplainValue::Timing(double seconds) {
@@ -25,10 +25,10 @@ ExplainValue ExplainValue::Section(ExplainNode node) {
 	return result;
 }
 
-static void FlattenExplainNode(const ExplainNode &node, idx_t depth, string &result) {
-	string indent(depth * 2, ' ');
+static void FlattenExplainNode(const ExplainNode &node, idx_t depth, std::string &result) {
+	std::string indent(depth * 2, ' ');
 	absl::StrAppend(&result, result.empty() ? "" : "\n", indent, node.label,
-	                absl::StrJoin(node.attributes, "", [&](string *out, const auto &attr) {
+	                absl::StrJoin(node.attributes, "", [&](std::string *out, const auto &attr) {
 		                absl::StrAppend(out, "\n", indent, "  ", attr.first, ": ", attr.second.ToString());
 	                }));
 	for (auto &child : node.children) {
@@ -36,16 +36,16 @@ static void FlattenExplainNode(const ExplainNode &node, idx_t depth, string &res
 	}
 }
 
-string ExplainValue::ToString() const {
+std::string ExplainValue::ToString() const {
 	if (!structured) {
 		return scalar;
 	}
 	if (!section) {
-		string result;
+		std::string result;
 		FlattenExplainNode(*structured, 0, result);
 		return result;
 	}
-	auto result = absl::StrJoin(structured->attributes, "\n", [](string *out, const auto &attr) {
+	auto result = absl::StrJoin(structured->attributes, "\n", [](std::string *out, const auto &attr) {
 		absl::StrAppend(out, attr.first, ": ", attr.second.ToString());
 	});
 	for (auto &child : structured->children) {

@@ -26,7 +26,7 @@ T ParseArrowFormatInteger(std::string_view text, std::string_view format) {
 
 } // namespace
 
-void ArrowTableSchema::AddColumn(idx_t index, shared_ptr<ArrowType> type, const string &name) {
+void ArrowTableSchema::AddColumn(idx_t index, std::shared_ptr<ArrowType> type, const std::string &name) {
 	D_ASSERT(arrow_convert_data.find(index) == arrow_convert_data.end());
 	if (index >= types.size()) {
 		types.resize(index + 1);
@@ -40,14 +40,14 @@ void ArrowTableSchema::AddColumn(idx_t index, shared_ptr<ArrowType> type, const 
 const arrow_column_map_t &ArrowTableSchema::GetColumns() const {
 	return arrow_convert_data;
 }
-vector<LogicalType> &ArrowTableSchema::GetTypes() {
+std::vector<LogicalType> &ArrowTableSchema::GetTypes() {
 	return types;
 }
 
-vector<string> &ArrowTableSchema::GetNames() {
+std::vector<std::string> &ArrowTableSchema::GetNames() {
 	return column_names;
 }
-void ArrowType::SetDictionary(unique_ptr<ArrowType> dictionary) {
+void ArrowType::SetDictionary(std::unique_ptr<ArrowType> dictionary) {
 	D_ASSERT(!this->dictionary_type);
 	dictionary_type = std::move(dictionary);
 }
@@ -86,33 +86,33 @@ void ArrowType::ThrowIfInvalid() const {
 	}
 }
 
-unique_ptr<ArrowType> ArrowType::GetTypeFromFormat(string &format) {
+std::unique_ptr<ArrowType> ArrowType::GetTypeFromFormat(std::string &format) {
 	if (format == "n") {
-		return make_uniq<ArrowType>(LogicalType::SQLNULL);
+		return std::make_unique<ArrowType>(LogicalType::SQLNULL);
 	} else if (format == "b") {
-		return make_uniq<ArrowType>(LogicalType::BOOLEAN);
+		return std::make_unique<ArrowType>(LogicalType::BOOLEAN);
 	} else if (format == "c") {
-		return make_uniq<ArrowType>(LogicalType::TINYINT);
+		return std::make_unique<ArrowType>(LogicalType::TINYINT);
 	} else if (format == "s") {
-		return make_uniq<ArrowType>(LogicalType::SMALLINT);
+		return std::make_unique<ArrowType>(LogicalType::SMALLINT);
 	} else if (format == "i") {
-		return make_uniq<ArrowType>(LogicalType::INTEGER);
+		return std::make_unique<ArrowType>(LogicalType::INTEGER);
 	} else if (format == "l") {
-		return make_uniq<ArrowType>(LogicalType::BIGINT);
+		return std::make_unique<ArrowType>(LogicalType::BIGINT);
 	} else if (format == "C") {
-		return make_uniq<ArrowType>(LogicalType::UTINYINT);
+		return std::make_unique<ArrowType>(LogicalType::UTINYINT);
 	} else if (format == "S") {
-		return make_uniq<ArrowType>(LogicalType::USMALLINT);
+		return std::make_unique<ArrowType>(LogicalType::USMALLINT);
 	} else if (format == "I") {
-		return make_uniq<ArrowType>(LogicalType::UINTEGER);
+		return std::make_unique<ArrowType>(LogicalType::UINTEGER);
 	} else if (format == "L") {
-		return make_uniq<ArrowType>(LogicalType::UBIGINT);
+		return std::make_unique<ArrowType>(LogicalType::UBIGINT);
 	} else if (format == "f") {
-		return make_uniq<ArrowType>(LogicalType::FLOAT);
+		return std::make_unique<ArrowType>(LogicalType::FLOAT);
 	} else if (format == "g") {
-		return make_uniq<ArrowType>(LogicalType::DOUBLE);
+		return std::make_unique<ArrowType>(LogicalType::DOUBLE);
 	} else if (format[0] == 'd') { //! this can be either decimal128 or decimal 256 (e.g., d:38,0)
-		vector<std::string_view> extra_info = absl::StrSplit(format, ':');
+		std::vector<std::string_view> extra_info = absl::StrSplit(format, ':');
 		if (extra_info.back().empty()) {
 			extra_info.pop_back();
 		}
@@ -121,7 +121,7 @@ unique_ptr<ArrowType> ArrowType::GetTypeFromFormat(string &format) {
 			    "Decimal format of Arrow object is incomplete, it is missing the scale and width. Current format: %s",
 			    format);
 		}
-		const vector<std::string_view> parameters = absl::StrSplit(extra_info[1], ',', absl::SkipEmpty());
+		const std::vector<std::string_view> parameters = absl::StrSplit(extra_info[1], ',', absl::SkipEmpty());
 		// Parameters must always be 2 or 3 values (i.e., width, scale and an optional bit-width)
 		if (parameters.size() != 2 && parameters.size() != 3) {
 			throw InvalidInputException(
@@ -140,104 +140,104 @@ unique_ptr<ArrowType> ArrowType::GetTypeFromFormat(string &format) {
 		}
 		switch (bitwidth) {
 		case 32:
-			return make_uniq<ArrowType>(LogicalType::DECIMAL(NumericCast<uint8_t>(width), NumericCast<uint8_t>(scale)),
-			                            make_uniq<ArrowDecimalInfo>(DecimalBitWidth::DECIMAL_32));
+			return std::make_unique<ArrowType>(LogicalType::DECIMAL(NumericCast<uint8_t>(width), NumericCast<uint8_t>(scale)),
+			                            std::make_unique<ArrowDecimalInfo>(DecimalBitWidth::DECIMAL_32));
 		case 64:
-			return make_uniq<ArrowType>(LogicalType::DECIMAL(NumericCast<uint8_t>(width), NumericCast<uint8_t>(scale)),
-			                            make_uniq<ArrowDecimalInfo>(DecimalBitWidth::DECIMAL_64));
+			return std::make_unique<ArrowType>(LogicalType::DECIMAL(NumericCast<uint8_t>(width), NumericCast<uint8_t>(scale)),
+			                            std::make_unique<ArrowDecimalInfo>(DecimalBitWidth::DECIMAL_64));
 		case 128:
-			return make_uniq<ArrowType>(LogicalType::DECIMAL(NumericCast<uint8_t>(width), NumericCast<uint8_t>(scale)),
-			                            make_uniq<ArrowDecimalInfo>(DecimalBitWidth::DECIMAL_128));
+			return std::make_unique<ArrowType>(LogicalType::DECIMAL(NumericCast<uint8_t>(width), NumericCast<uint8_t>(scale)),
+			                            std::make_unique<ArrowDecimalInfo>(DecimalBitWidth::DECIMAL_128));
 		case 256:
-			return make_uniq<ArrowType>(LogicalType::DECIMAL(NumericCast<uint8_t>(width), NumericCast<uint8_t>(scale)),
-			                            make_uniq<ArrowDecimalInfo>(DecimalBitWidth::DECIMAL_256));
+			return std::make_unique<ArrowType>(LogicalType::DECIMAL(NumericCast<uint8_t>(width), NumericCast<uint8_t>(scale)),
+			                            std::make_unique<ArrowDecimalInfo>(DecimalBitWidth::DECIMAL_256));
 		default:
 			throw NotImplementedException("Unsupported bit-width value of %d  for Arrow Decimal type", bitwidth);
 		}
 	} else if (format == "u") {
-		return make_uniq<ArrowType>(LogicalType::VARCHAR, make_uniq<ArrowStringInfo>(ArrowVariableSizeType::NORMAL));
+		return std::make_unique<ArrowType>(LogicalType::VARCHAR, std::make_unique<ArrowStringInfo>(ArrowVariableSizeType::NORMAL));
 	} else if (format == "U") {
-		return make_uniq<ArrowType>(LogicalType::VARCHAR,
-		                            make_uniq<ArrowStringInfo>(ArrowVariableSizeType::SUPER_SIZE));
+		return std::make_unique<ArrowType>(LogicalType::VARCHAR,
+		                            std::make_unique<ArrowStringInfo>(ArrowVariableSizeType::SUPER_SIZE));
 	} else if (format == "vu") {
-		return make_uniq<ArrowType>(LogicalType::VARCHAR, make_uniq<ArrowStringInfo>(ArrowVariableSizeType::VIEW));
+		return std::make_unique<ArrowType>(LogicalType::VARCHAR, std::make_unique<ArrowStringInfo>(ArrowVariableSizeType::VIEW));
 	} else if (format == "tsn:") {
-		return make_uniq<ArrowType>(LogicalTypeId::TIMESTAMP_NS);
+		return std::make_unique<ArrowType>(LogicalTypeId::TIMESTAMP_NS);
 	} else if (format == "tsu:") {
-		return make_uniq<ArrowType>(LogicalTypeId::TIMESTAMP);
+		return std::make_unique<ArrowType>(LogicalTypeId::TIMESTAMP);
 	} else if (format == "tsm:") {
-		return make_uniq<ArrowType>(LogicalTypeId::TIMESTAMP_MS);
+		return std::make_unique<ArrowType>(LogicalTypeId::TIMESTAMP_MS);
 	} else if (format == "tss:") {
-		return make_uniq<ArrowType>(LogicalTypeId::TIMESTAMP_SEC);
+		return std::make_unique<ArrowType>(LogicalTypeId::TIMESTAMP_SEC);
 	} else if (format == "tdD") {
-		return make_uniq<ArrowType>(LogicalType::DATE, make_uniq<ArrowDateTimeInfo>(ArrowDateTimeType::DAYS));
+		return std::make_unique<ArrowType>(LogicalType::DATE, std::make_unique<ArrowDateTimeInfo>(ArrowDateTimeType::DAYS));
 	} else if (format == "tdm") {
-		return make_uniq<ArrowType>(LogicalType::DATE, make_uniq<ArrowDateTimeInfo>(ArrowDateTimeType::MILLISECONDS));
+		return std::make_unique<ArrowType>(LogicalType::DATE, std::make_unique<ArrowDateTimeInfo>(ArrowDateTimeType::MILLISECONDS));
 	} else if (format == "tts") {
-		return make_uniq<ArrowType>(LogicalType::TIME, make_uniq<ArrowDateTimeInfo>(ArrowDateTimeType::SECONDS));
+		return std::make_unique<ArrowType>(LogicalType::TIME, std::make_unique<ArrowDateTimeInfo>(ArrowDateTimeType::SECONDS));
 	} else if (format == "ttm") {
-		return make_uniq<ArrowType>(LogicalType::TIME, make_uniq<ArrowDateTimeInfo>(ArrowDateTimeType::MILLISECONDS));
+		return std::make_unique<ArrowType>(LogicalType::TIME, std::make_unique<ArrowDateTimeInfo>(ArrowDateTimeType::MILLISECONDS));
 	} else if (format == "ttu") {
-		return make_uniq<ArrowType>(LogicalType::TIME, make_uniq<ArrowDateTimeInfo>(ArrowDateTimeType::MICROSECONDS));
+		return std::make_unique<ArrowType>(LogicalType::TIME, std::make_unique<ArrowDateTimeInfo>(ArrowDateTimeType::MICROSECONDS));
 	} else if (format == "ttn") {
-		return make_uniq<ArrowType>(LogicalType::TIME_NS, make_uniq<ArrowDateTimeInfo>(ArrowDateTimeType::NANOSECONDS));
+		return std::make_unique<ArrowType>(LogicalType::TIME_NS, std::make_unique<ArrowDateTimeInfo>(ArrowDateTimeType::NANOSECONDS));
 	} else if (format == "tDs") {
-		return make_uniq<ArrowType>(LogicalType::INTERVAL, make_uniq<ArrowDateTimeInfo>(ArrowDateTimeType::SECONDS));
+		return std::make_unique<ArrowType>(LogicalType::INTERVAL, std::make_unique<ArrowDateTimeInfo>(ArrowDateTimeType::SECONDS));
 	} else if (format == "tDm") {
-		return make_uniq<ArrowType>(LogicalType::INTERVAL,
-		                            make_uniq<ArrowDateTimeInfo>(ArrowDateTimeType::MILLISECONDS));
+		return std::make_unique<ArrowType>(LogicalType::INTERVAL,
+		                            std::make_unique<ArrowDateTimeInfo>(ArrowDateTimeType::MILLISECONDS));
 	} else if (format == "tDu") {
-		return make_uniq<ArrowType>(LogicalType::INTERVAL,
-		                            make_uniq<ArrowDateTimeInfo>(ArrowDateTimeType::MICROSECONDS));
+		return std::make_unique<ArrowType>(LogicalType::INTERVAL,
+		                            std::make_unique<ArrowDateTimeInfo>(ArrowDateTimeType::MICROSECONDS));
 	} else if (format == "tDn") {
-		return make_uniq<ArrowType>(LogicalType::INTERVAL,
-		                            make_uniq<ArrowDateTimeInfo>(ArrowDateTimeType::NANOSECONDS));
+		return std::make_unique<ArrowType>(LogicalType::INTERVAL,
+		                            std::make_unique<ArrowDateTimeInfo>(ArrowDateTimeType::NANOSECONDS));
 	} else if (format == "tiD") {
-		return make_uniq<ArrowType>(LogicalType::INTERVAL, make_uniq<ArrowDateTimeInfo>(ArrowDateTimeType::DAYS));
+		return std::make_unique<ArrowType>(LogicalType::INTERVAL, std::make_unique<ArrowDateTimeInfo>(ArrowDateTimeType::DAYS));
 	} else if (format == "tiM") {
-		return make_uniq<ArrowType>(LogicalType::INTERVAL, make_uniq<ArrowDateTimeInfo>(ArrowDateTimeType::MONTHS));
+		return std::make_unique<ArrowType>(LogicalType::INTERVAL, std::make_unique<ArrowDateTimeInfo>(ArrowDateTimeType::MONTHS));
 	} else if (format == "tin") {
-		return make_uniq<ArrowType>(LogicalType::INTERVAL,
-		                            make_uniq<ArrowDateTimeInfo>(ArrowDateTimeType::MONTH_DAY_NANO));
+		return std::make_unique<ArrowType>(LogicalType::INTERVAL,
+		                            std::make_unique<ArrowDateTimeInfo>(ArrowDateTimeType::MONTH_DAY_NANO));
 	} else if (format == "z") {
-		auto type_info = make_uniq<ArrowStringInfo>(ArrowVariableSizeType::NORMAL);
-		return make_uniq<ArrowType>(LogicalType::BLOB, std::move(type_info));
+		auto type_info = std::make_unique<ArrowStringInfo>(ArrowVariableSizeType::NORMAL);
+		return std::make_unique<ArrowType>(LogicalType::BLOB, std::move(type_info));
 	} else if (format == "Z") {
-		auto type_info = make_uniq<ArrowStringInfo>(ArrowVariableSizeType::SUPER_SIZE);
-		return make_uniq<ArrowType>(LogicalType::BLOB, std::move(type_info));
+		auto type_info = std::make_unique<ArrowStringInfo>(ArrowVariableSizeType::SUPER_SIZE);
+		return std::make_unique<ArrowType>(LogicalType::BLOB, std::move(type_info));
 	} else if (format == "vz") {
-		auto type_info = make_uniq<ArrowStringInfo>(ArrowVariableSizeType::VIEW);
-		return make_uniq<ArrowType>(LogicalType::BLOB, std::move(type_info));
+		auto type_info = std::make_unique<ArrowStringInfo>(ArrowVariableSizeType::VIEW);
+		return std::make_unique<ArrowType>(LogicalType::BLOB, std::move(type_info));
 	} else if (format[0] == 'w') {
 		// Arrow C Data Interface spec: fixed-size binary is "w:NN", colon always at position 1
 		if (format.size() <= 2 || format[1] != ':') {
 			throw InvalidInputException("Invalid Arrow fixed-size binary format string: \"%s\"", format);
 		}
 		auto fixed_size = NumericCast<idx_t>(ParseArrowFormatInteger<int>(std::string_view(format).substr(2), format));
-		auto type_info = make_uniq<ArrowStringInfo>(fixed_size);
-		return make_uniq<ArrowType>(LogicalType::BLOB, std::move(type_info));
+		auto type_info = std::make_unique<ArrowStringInfo>(fixed_size);
+		return std::make_unique<ArrowType>(LogicalType::BLOB, std::move(type_info));
 	} else if (format[0] == 't' && format[1] == 's') {
 		// Timestamp with Timezone
 		// TODO right now we just get the UTC value. We probably want to support this properly in the future
-		unique_ptr<ArrowTypeInfo> type_info;
+		std::unique_ptr<ArrowTypeInfo> type_info;
 		if (format[2] == 'n') {
-			type_info = make_uniq<ArrowDateTimeInfo>(ArrowDateTimeType::NANOSECONDS);
-			return make_uniq<ArrowType>(LogicalType::TIMESTAMP_TZ_NS, std::move(type_info));
+			type_info = std::make_unique<ArrowDateTimeInfo>(ArrowDateTimeType::NANOSECONDS);
+			return std::make_unique<ArrowType>(LogicalType::TIMESTAMP_TZ_NS, std::move(type_info));
 		} else if (format[2] == 'u') {
-			type_info = make_uniq<ArrowDateTimeInfo>(ArrowDateTimeType::MICROSECONDS);
+			type_info = std::make_unique<ArrowDateTimeInfo>(ArrowDateTimeType::MICROSECONDS);
 		} else if (format[2] == 'm') {
-			type_info = make_uniq<ArrowDateTimeInfo>(ArrowDateTimeType::MILLISECONDS);
+			type_info = std::make_unique<ArrowDateTimeInfo>(ArrowDateTimeType::MILLISECONDS);
 		} else if (format[2] == 's') {
-			type_info = make_uniq<ArrowDateTimeInfo>(ArrowDateTimeType::SECONDS);
+			type_info = std::make_unique<ArrowDateTimeInfo>(ArrowDateTimeType::SECONDS);
 		} else {
 			throw NotImplementedException(" Timestamptz precision of not accepted");
 		}
-		return make_uniq<ArrowType>(LogicalType::TIMESTAMP_TZ, std::move(type_info));
+		return std::make_unique<ArrowType>(LogicalType::TIMESTAMP_TZ, std::move(type_info));
 	}
 	return nullptr;
 }
 
-unique_ptr<ArrowType> ArrowType::GetTypeFromFormat(ClientContext &context, ArrowSchema &schema, string &format) {
+std::unique_ptr<ArrowType> ArrowType::GetTypeFromFormat(ClientContext &context, ArrowSchema &schema, std::string &format) {
 	auto type = GetTypeFromFormat(format);
 
 	if (type) {
@@ -260,18 +260,18 @@ unique_ptr<ArrowType> ArrowType::GetTypeFromFormat(ClientContext &context, Arrow
 		auto child_type = GetArrowLogicalType(context, *schema.children[0]);
 
 		auto array_type = LogicalType::ARRAY(child_type->GetDuckType(), fixed_size);
-		auto type_info = make_uniq<ArrowArrayInfo>(std::move(child_type), fixed_size);
-		return make_uniq<ArrowType>(array_type, std::move(type_info));
+		auto type_info = std::make_unique<ArrowArrayInfo>(std::move(child_type), fixed_size);
+		return std::make_unique<ArrowType>(array_type, std::move(type_info));
 	} else if (format == "+s") {
 		child_list_t<LogicalType> child_types;
-		vector<shared_ptr<ArrowType>> children;
+		std::vector<std::shared_ptr<ArrowType>> children;
 		for (idx_t type_idx = 0; type_idx < static_cast<idx_t>(schema.n_children); type_idx++) {
 			children.emplace_back(GetArrowLogicalType(context, *schema.children[type_idx]));
 			child_types.emplace_back(absl::NullSafeStringView(schema.children[type_idx]->name),
 			                         children.back()->GetDuckType());
 		}
-		auto type_info = make_uniq<ArrowStructInfo>(std::move(children));
-		auto struct_type = make_uniq<ArrowType>(LogicalType::STRUCT(std::move(child_types)), std::move(type_info));
+		auto type_info = std::make_unique<ArrowStructInfo>(std::move(children));
+		auto struct_type = std::make_unique<ArrowType>(LogicalType::STRUCT(std::move(child_types)), std::move(type_info));
 		return struct_type;
 	} else if (format[0] == '+' && format[1] == 'u') {
 		if (format[2] != 's') {
@@ -282,7 +282,7 @@ unique_ptr<ArrowType> ArrowType::GetTypeFromFormat(ClientContext &context, Arrow
 		}
 
 		child_list_t<LogicalType> members;
-		vector<shared_ptr<ArrowType>> children;
+		std::vector<std::shared_ptr<ArrowType>> children;
 		if (schema.n_children == 0) {
 			throw InvalidInputException("Attempted to convert a UNION with no fields, which is not supported");
 		}
@@ -293,12 +293,12 @@ unique_ptr<ArrowType> ArrowType::GetTypeFromFormat(ClientContext &context, Arrow
 			members.emplace_back(absl::NullSafeStringView(type->name), children.back()->GetDuckType());
 		}
 
-		auto type_info = make_uniq<ArrowStructInfo>(std::move(children));
-		auto union_type = make_uniq<ArrowType>(LogicalType::UNION(members), std::move(type_info));
+		auto type_info = std::make_unique<ArrowStructInfo>(std::move(children));
+		auto union_type = std::make_unique<ArrowType>(LogicalType::UNION(members), std::move(type_info));
 		return union_type;
 	} else if (format == "+r") {
 		child_list_t<LogicalType> members;
-		vector<shared_ptr<ArrowType>> children;
+		std::vector<std::shared_ptr<ArrowType>> children;
 		idx_t n_children = static_cast<idx_t>(schema.n_children);
 		D_ASSERT(n_children == 2);
 		D_ASSERT(absl::NullSafeStringView(schema.children[0]->name) == "run_ends");
@@ -309,8 +309,8 @@ unique_ptr<ArrowType> ArrowType::GetTypeFromFormat(ClientContext &context, Arrow
 			members.emplace_back(absl::NullSafeStringView(type->name), children.back()->GetDuckType());
 		}
 
-		auto type_info = make_uniq<ArrowStructInfo>(std::move(children));
-		auto struct_type = make_uniq<ArrowType>(LogicalType::STRUCT(members), std::move(type_info));
+		auto type_info = std::make_unique<ArrowStructInfo>(std::move(children));
+		auto struct_type = std::make_unique<ArrowType>(LogicalType::STRUCT(members), std::move(type_info));
 		struct_type->SetRunEndEncoded();
 		return struct_type;
 	} else if (format == "+m") {
@@ -323,30 +323,30 @@ unique_ptr<ArrowType> ArrowType::GetTypeFromFormat(ClientContext &context, Arrow
 		key_value.emplace_back(std::make_pair("value", value_type->GetDuckType()));
 
 		auto map_type = LogicalType::MAP(key_type->GetDuckType(), value_type->GetDuckType());
-		vector<shared_ptr<ArrowType>> children;
+		std::vector<std::shared_ptr<ArrowType>> children;
 		children.reserve(2);
 		children.push_back(std::move(key_type));
 		children.push_back(std::move(value_type));
-		auto inner_struct = make_uniq<ArrowType>(LogicalType::STRUCT(std::move(key_value)),
-		                                         make_uniq<ArrowStructInfo>(std::move(children)));
+		auto inner_struct = std::make_unique<ArrowType>(LogicalType::STRUCT(std::move(key_value)),
+		                                         std::make_unique<ArrowStructInfo>(std::move(children)));
 		auto map_type_info = ArrowListInfo::List(std::move(inner_struct), ArrowVariableSizeType::NORMAL);
-		return make_uniq<ArrowType>(map_type, std::move(map_type_info));
+		return std::make_unique<ArrowType>(map_type, std::move(map_type_info));
 	}
 	throw NotImplementedException("Unsupported Internal Arrow Type %s", format);
 }
 
-unique_ptr<ArrowType> ArrowType::CreateListType(ClientContext &context, ArrowSchema &child,
+std::unique_ptr<ArrowType> ArrowType::CreateListType(ClientContext &context, ArrowSchema &child,
                                                 ArrowVariableSizeType size_type, bool view) {
 	auto child_type = GetArrowLogicalType(context, child);
 
-	unique_ptr<ArrowTypeInfo> type_info;
+	std::unique_ptr<ArrowTypeInfo> type_info;
 	auto type = LogicalType::LIST(child_type->GetDuckType());
 	if (view) {
 		type_info = ArrowListInfo::ListView(std::move(child_type), size_type);
 	} else {
 		type_info = ArrowListInfo::List(std::move(child_type), size_type);
 	}
-	return make_uniq<ArrowType>(type, std::move(type_info));
+	return std::make_unique<ArrowType>(type, std::move(type_info));
 }
 
 LogicalType ArrowType::GetDuckType(bool use_dictionary) const {
@@ -408,7 +408,7 @@ LogicalType ArrowType::GetDuckType(bool use_dictionary) const {
 	}
 }
 
-unique_ptr<ArrowType> ArrowType::GetArrowLogicalType(ClientContext &context, ArrowSchema &schema) {
+std::unique_ptr<ArrowType> ArrowType::GetArrowLogicalType(ClientContext &context, ArrowSchema &schema) {
 	auto arrow_type = ArrowType::GetTypeFromSchema(context, schema);
 	if (schema.dictionary) {
 		auto dictionary = GetArrowLogicalType(context, *schema.dictionary);
@@ -431,16 +431,15 @@ ArrowArrayPhysicalType ArrowType::GetPhysicalType() const {
 	return ArrowArrayPhysicalType::DEFAULT;
 }
 
-unique_ptr<ArrowType> ArrowType::GetTypeFromSchema(ClientContext &context, ArrowSchema &schema) {
-	auto format = string(schema.format);
+std::unique_ptr<ArrowType> ArrowType::GetTypeFromSchema(ClientContext &context, ArrowSchema &schema) {
+	auto format = std::string(schema.format);
 	// Let's first figure out if this type is an extension type
 	ArrowSchemaMetadata schema_metadata(schema.metadata);
-	auto &config = DBConfig::GetConfig(context);
 	auto arrow_type = GetTypeFromFormat(context, schema, format);
 	if (schema_metadata.HasExtension()) {
-		auto extension_info = schema_metadata.GetExtensionInfo(string(format));
-		if (config.HasArrowExtension(extension_info)) {
-			auto extension = config.GetArrowExtension(extension_info);
+		auto extension_info = schema_metadata.GetExtensionInfo(std::string(format));
+		if (HasArrowExtension(extension_info)) {
+			auto extension = GetArrowExtension(extension_info);
 			arrow_type = extension.GetType(context, schema, schema_metadata);
 			if (!arrow_type->extension_data) {
 				// GetType may have attached per-column extension data (e.g. to record the incoming
@@ -457,13 +456,12 @@ LogicalType ArrowTypeExtensionData::GetInternalType() const {
 	return internal_type;
 }
 
-unordered_map<idx_t, const shared_ptr<ArrowTypeExtensionData>>
-ArrowTypeExtensionData::GetExtensionTypes(ClientContext &context, const vector<LogicalType> &duckdb_types) {
-	unordered_map<idx_t, const shared_ptr<ArrowTypeExtensionData>> extension_types;
-	const auto &db_config = DBConfig::GetConfig(context);
+irs::containers::NodeHashMap<idx_t, const std::shared_ptr<ArrowTypeExtensionData>>
+ArrowTypeExtensionData::GetExtensionTypes(ClientContext &context, const std::vector<LogicalType> &duckdb_types) {
+	irs::containers::NodeHashMap<idx_t, const std::shared_ptr<ArrowTypeExtensionData>> extension_types;
 	for (idx_t i = 0; i < duckdb_types.size(); i++) {
-		if (db_config.HasArrowExtension(duckdb_types[i])) {
-			extension_types.insert({i, db_config.GetArrowExtension(duckdb_types[i]).GetTypeExtension()});
+		if (HasArrowExtension(duckdb_types[i])) {
+			extension_types.insert({i, GetArrowExtension(duckdb_types[i]).GetTypeExtension()});
 		}
 	}
 	return extension_types;

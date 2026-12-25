@@ -9,7 +9,7 @@
 #pragma once
 
 #include "iresearch/planner/logical_operator.hpp"
-#include "iresearch/common/unique_ptr.hpp"
+#include <memory>
 
 namespace duckdb {
 class ClientContext;
@@ -20,7 +20,7 @@ public:
 	explicit SamplingPushdown(ClientContext &context) : context(context) {
 	}
 	//! Optimize SYSTEM SAMPLING + SCAN to SAMPLE SCAN
-	unique_ptr<LogicalOperator> Optimize(unique_ptr<LogicalOperator> op);
+	std::unique_ptr<LogicalOperator> Optimize(std::unique_ptr<LogicalOperator> op);
 
 private:
 	ClientContext &context;

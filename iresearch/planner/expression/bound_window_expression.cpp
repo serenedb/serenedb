@@ -12,8 +12,8 @@
 
 namespace duckdb {
 
-BoundWindowExpression::BoundWindowExpression(LogicalType return_type, unique_ptr<BoundAggregateFunction> aggregate,
-                                             unique_ptr<BoundWindowFunction> window, unique_ptr<FunctionData> bind_info)
+BoundWindowExpression::BoundWindowExpression(LogicalType return_type, std::unique_ptr<BoundAggregateFunction> aggregate,
+                                             std::unique_ptr<BoundWindowFunction> window, std::unique_ptr<FunctionData> bind_info)
     : Expression(window.get() ? window->window_enum : ExpressionType::WINDOW_AGGREGATE, ExpressionClass::BOUND_WINDOW,
                  std::move(return_type)),
       aggregate(std::move(aggregate)), window(std::move(window)), bind_info(std::move(bind_info)), ignore_nulls(false),
@@ -25,7 +25,7 @@ bool BoundWindowExpression::IsNodeVolatile() const {
 	return stability == FunctionStability::VOLATILE;
 }
 
-string BoundWindowExpression::ToString() const {
+std::string BoundWindowExpression::ToString() const {
 	const auto &function_name = aggregate ? aggregate->GetName() : window->GetName();
 	return WindowExpression::ToString<BoundWindowExpression>(*this, {}, function_name.GetIdentifierName());
 }
@@ -118,8 +118,8 @@ bool BoundWindowExpression::PartitionsAreEquivalent(const BoundWindowExpression 
 	return true;
 }
 
-idx_t BoundWindowExpression::GetSharedOrders(const vector<BoundOrderByNode> &lhs, const vector<BoundOrderByNode> &rhs) {
-	const auto overlap = MinValue<idx_t>(lhs.size(), rhs.size());
+idx_t BoundWindowExpression::GetSharedOrders(const std::vector<BoundOrderByNode> &lhs, const std::vector<BoundOrderByNode> &rhs) {
+	const auto overlap = std::min<idx_t>(lhs.size(), rhs.size());
 
 	idx_t result = 0;
 	for (; result < overlap; ++result) {
@@ -162,21 +162,21 @@ void BoundWindowExpression::RetainSQLRange(optional_ptr<const Expression> start,
 	sql_range_order_type = order_type;
 }
 
-unique_ptr<Expression> BoundWindowExpression::Copy() const {
-	unique_ptr<BoundAggregateFunction> agg_copy;
+std::unique_ptr<Expression> BoundWindowExpression::Copy() const {
+	std::unique_ptr<BoundAggregateFunction> agg_copy;
 	if (aggregate) {
-		agg_copy = make_uniq<BoundAggregateFunction>(*aggregate);
+		agg_copy = std::make_unique<BoundAggregateFunction>(*aggregate);
 	}
-	unique_ptr<BoundWindowFunction> win_copy;
+	std::unique_ptr<BoundWindowFunction> win_copy;
 	if (window) {
-		win_copy = make_uniq<BoundWindowFunction>(*window);
+		win_copy = std::make_unique<BoundWindowFunction>(*window);
 	}
-	unique_ptr<FunctionData> bind_copy;
+	std::unique_ptr<FunctionData> bind_copy;
 	if (bind_info) {
 		bind_copy = bind_info->Copy();
 	}
 	auto new_window =
-	    make_uniq<BoundWindowExpression>(return_type, std::move(agg_copy), std::move(win_copy), std::move(bind_copy));
+	    std::make_unique<BoundWindowExpression>(return_type, std::move(agg_copy), std::move(win_copy), std::move(bind_copy));
 	new_window->CopyProperties(*this);
 	for (auto &child : children) {
 		new_window->children.push_back(child->Copy());
@@ -210,9 +210,9 @@ unique_ptr<Expression> BoundWindowExpression::Copy() const {
 	new_window->sql_range_end = sql_range_end ? sql_range_end->Copy() : nullptr;
 	new_window->sql_range_order_type = sql_range_order_type;
 	new_window->sql_range_start_boundary =
-	    sql_range_start_boundary ? make_uniq<WindowRangeBoundary>(*sql_range_start_boundary) : nullptr;
+	    sql_range_start_boundary ? std::make_unique<WindowRangeBoundary>(*sql_range_start_boundary) : nullptr;
 	new_window->sql_range_end_boundary =
-	    sql_range_end_boundary ? make_uniq<WindowRangeBoundary>(*sql_range_end_boundary) : nullptr;
+	    sql_range_end_boundary ? std::make_unique<WindowRangeBoundary>(*sql_range_end_boundary) : nullptr;
 	new_window->sql_range_order_casts = sql_range_order_casts;
 	new_window->ignore_nulls = ignore_nulls;
 	new_window->distinct = distinct;
@@ -239,79 +239,79 @@ void BoundWindowExpression::Serialize(Serializer &serializer) const {
 		D_ASSERT(window);
 		FunctionSerializer::Serialize(serializer, *window, bind_info.get());
 	} // else the expression type is all we need as there is no binding info.
-	auto null_expr = unique_ptr<Expression>();
+	auto null_expr = std::unique_ptr<Expression>();
 	serializer.WriteProperty(202, "partitions", partitions);
 	serializer.WriteProperty(203, "orders", orders);
-	serializer.WritePropertyWithDefault(204, "filters", filter_expr, unique_ptr<Expression>());
+	serializer.WritePropertyWithDefault(204, "filters", filter_expr, std::unique_ptr<Expression>());
 	serializer.WriteProperty(205, "ignore_nulls", ignore_nulls);
 	serializer.WriteProperty(206, "start", start);
 	serializer.WriteProperty(207, "end", end);
-	serializer.WritePropertyWithDefault(208, "start_expr", start_expr, unique_ptr<Expression>());
-	serializer.WritePropertyWithDefault(209, "end_expr", end_expr, unique_ptr<Expression>());
+	serializer.WritePropertyWithDefault(208, "start_expr", start_expr, std::unique_ptr<Expression>());
+	serializer.WritePropertyWithDefault(209, "end_expr", end_expr, std::unique_ptr<Expression>());
 	serializer.WriteProperty(212, "exclude_clause", exclude_clause);
 	serializer.WriteProperty(213, "distinct", distinct);
 	serializer.WriteProperty(214, "arg_orders", arg_orders);
-	serializer.WritePropertyWithDefault(215, "sql_range_start", sql_range_start, unique_ptr<ParsedExpression>());
-	serializer.WritePropertyWithDefault(216, "sql_range_end", sql_range_end, unique_ptr<ParsedExpression>());
+	serializer.WritePropertyWithDefault(215, "sql_range_start", sql_range_start, std::unique_ptr<ParsedExpression>());
+	serializer.WritePropertyWithDefault(216, "sql_range_end", sql_range_end, std::unique_ptr<ParsedExpression>());
 	serializer.WritePropertyWithDefault<LogicalType>(217, "sql_range_order_type", sql_range_order_type,
 	                                                 LogicalType::INVALID);
 	serializer.WritePropertyWithDefault(218, "sql_range_start_boundary", sql_range_start_boundary,
-	                                    unique_ptr<WindowRangeBoundary>());
+	                                    std::unique_ptr<WindowRangeBoundary>());
 	serializer.WritePropertyWithDefault(219, "sql_range_end_boundary", sql_range_end_boundary,
-	                                    unique_ptr<WindowRangeBoundary>());
-	serializer.WritePropertyWithDefault<vector<WindowRangeCast>>(220, "sql_range_order_casts", sql_range_order_casts);
+	                                    std::unique_ptr<WindowRangeBoundary>());
+	serializer.WritePropertyWithDefault<std::vector<WindowRangeCast>>(220, "sql_range_order_casts", sql_range_order_casts);
 }
 
-unique_ptr<Expression> BoundWindowExpression::Deserialize(Deserializer &deserializer) {
+std::unique_ptr<Expression> BoundWindowExpression::Deserialize(Deserializer &deserializer) {
 	auto expression_type = deserializer.Get<ExpressionType>();
 	auto return_type = deserializer.ReadProperty<LogicalType>(200, "return_type");
-	auto children = deserializer.ReadProperty<vector<unique_ptr<Expression>>>(201, "children");
-	unique_ptr<BoundAggregateFunction> aggregate;
-	unique_ptr<BoundWindowFunction> window;
-	unique_ptr<FunctionData> bind_info;
+	auto children = deserializer.ReadProperty<std::vector<std::unique_ptr<Expression>>>(201, "children");
+	std::unique_ptr<BoundAggregateFunction> aggregate;
+	std::unique_ptr<BoundWindowFunction> window;
+	std::unique_ptr<FunctionData> bind_info;
 	if (expression_type == ExpressionType::WINDOW_AGGREGATE) {
 		auto entry = FunctionSerializer::Deserialize<BoundAggregateFunction, AggregateFunctionCatalogEntry>(
 		    deserializer, CatalogType::AGGREGATE_FUNCTION_ENTRY, children, return_type);
-		aggregate = make_uniq<BoundAggregateFunction>(std::move(entry.first));
+		aggregate = std::make_unique<BoundAggregateFunction>(std::move(entry.first));
 		bind_info = std::move(entry.second);
 	} else if (expression_type == ExpressionType::WINDOW_FUNCTION) {
 		//	New window function
 		auto entry = FunctionSerializer::Deserialize<BoundWindowFunction, WindowFunctionCatalogEntry>(
 		    deserializer, CatalogType::WINDOW_FUNCTION_ENTRY, children, return_type);
-		window = make_uniq<BoundWindowFunction>(std::move(entry.first));
+		window = std::make_unique<BoundWindowFunction>(std::move(entry.first));
 		bind_info = std::move(entry.second);
 	}
 	auto result =
-	    make_uniq<BoundWindowExpression>(return_type, std::move(aggregate), std::move(window), std::move(bind_info));
+	    std::make_unique<BoundWindowExpression>(return_type, std::move(aggregate), std::move(window), std::move(bind_info));
 	result->children = std::move(children);
 	deserializer.ReadProperty(202, "partitions", result->partitions);
 	deserializer.ReadProperty(203, "orders", result->orders);
-	deserializer.ReadPropertyWithExplicitDefault(204, "filters", result->filter_expr, unique_ptr<Expression>());
+	deserializer.ReadPropertyWithExplicitDefault(204, "filters", result->filter_expr, std::unique_ptr<Expression>());
 	deserializer.ReadProperty(205, "ignore_nulls", result->ignore_nulls);
 	deserializer.ReadProperty(206, "start", result->start);
 	deserializer.ReadProperty(207, "end", result->end);
-	deserializer.ReadPropertyWithExplicitDefault(208, "start_expr", result->start_expr, unique_ptr<Expression>());
-	deserializer.ReadPropertyWithExplicitDefault(209, "end_expr", result->end_expr, unique_ptr<Expression>());
+	deserializer.ReadPropertyWithExplicitDefault(208, "start_expr", result->start_expr, std::unique_ptr<Expression>());
+	deserializer.ReadPropertyWithExplicitDefault(209, "end_expr", result->end_expr, std::unique_ptr<Expression>());
 	deserializer.ReadProperty(212, "exclude_clause", result->exclude_clause);
 	deserializer.ReadProperty(213, "distinct", result->distinct);
-	deserializer.ReadPropertyWithExplicitDefault(214, "arg_orders", result->arg_orders, vector<BoundOrderByNode>());
+	deserializer.ReadPropertyWithExplicitDefault(214, "arg_orders", result->arg_orders, std::vector<BoundOrderByNode>());
 	deserializer.ReadPropertyWithExplicitDefault(215, "sql_range_start", result->sql_range_start,
-	                                             unique_ptr<ParsedExpression>());
+	                                             std::unique_ptr<ParsedExpression>());
 	deserializer.ReadPropertyWithExplicitDefault(216, "sql_range_end", result->sql_range_end,
-	                                             unique_ptr<ParsedExpression>());
+	                                             std::unique_ptr<ParsedExpression>());
 	deserializer.ReadPropertyWithExplicitDefault<LogicalType>(217, "sql_range_order_type", result->sql_range_order_type,
 	                                                          LogicalType::INVALID);
 	deserializer.ReadPropertyWithExplicitDefault(218, "sql_range_start_boundary", result->sql_range_start_boundary,
-	                                             unique_ptr<WindowRangeBoundary>());
+	                                             std::unique_ptr<WindowRangeBoundary>());
 	deserializer.ReadPropertyWithExplicitDefault(219, "sql_range_end_boundary", result->sql_range_end_boundary,
-	                                             unique_ptr<WindowRangeBoundary>());
-	deserializer.ReadPropertyWithExplicitDefault<vector<WindowRangeCast>>(220, "sql_range_order_casts",
+	                                             std::unique_ptr<WindowRangeBoundary>());
+	deserializer.ReadPropertyWithExplicitDefault<std::vector<WindowRangeCast>>(220, "sql_range_order_casts",
 	                                                                      result->sql_range_order_casts, {});
 
 	//	Builtin window functions didn't used to be serialized, so we need to look them up in the system catalog
 	if (!result->aggregate && !result->window) {
 		const auto name = WindowExpression::ExpressionTypeToWindow(expression_type);
-		vector<LogicalType> arguments;
+		std::vector<LogicalType> arguments;
 		arguments.reserve(result->children.size());
 		for (auto &child : result->children) {
 			arguments.push_back(child->GetReturnType());
@@ -336,7 +336,7 @@ unique_ptr<Expression> BoundWindowExpression::Deserialize(Deserializer &deserial
 
 		result->bind_info = std::move(bind_info);
 		result->type = expression_type;
-		result->window = make_uniq<BoundWindowFunction>(std::move(bound_func));
+		result->window = std::make_unique<BoundWindowFunction>(std::move(bound_func));
 	}
 
 	return std::move(result);

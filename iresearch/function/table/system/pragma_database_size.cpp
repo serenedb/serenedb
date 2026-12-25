@@ -1,79 +1,59 @@
-#include "iresearch/function/table/system_functions.hpp"
 #include "iresearch/catalog/catalog.hpp"
-
 #include "iresearch/common/error_data.hpp"
 #include "iresearch/common/exception.hpp"
-#include "iresearch/common/to_string.hpp"
+#include "iresearch/common/sql_identifier.hpp"
 #include "iresearch/common/string_util.hpp"
+#include "iresearch/function/table/listing_function.hpp"
+#include "iresearch/function/table/system_functions.hpp"
 #include "iresearch/logging/logger.hpp"
 #include "iresearch/main/attached_database.hpp"
 #include "iresearch/main/database_manager.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
-#include "iresearch/storage/block_manager.hpp"
 #include "iresearch/storage/database_size.hpp"
-#include "iresearch/storage/storage_info.hpp"
-#include "iresearch/common/sql_identifier.hpp"
 
 #include <absl/strings/str_cat.h>
 
 namespace duckdb {
+namespace {
 
 struct ListedDatabaseSize {
 	Identifier name;
 	DatabaseSize size;
+	std::string memory_usage;
+	std::string memory_limit;
 };
 
-struct PragmaDatabaseSizeData : public GlobalTableFunctionState {
-	PragmaDatabaseSizeData() : index(0) {
-	}
-
-	idx_t index;
-	vector<ListedDatabaseSize> databases;
-	Value memory_usage;
-	Value memory_limit;
+constexpr std::tuple DATABASE_SIZE_COLUMNS {
+    Col {"database_name", &ListedDatabaseSize::name},
+    Col {"database_size", [](auto &row) { return StringUtil::BytesToHumanReadableString(row.size.bytes); }},
+    Col {"block_size", [](auto &row) { return row.size.block_size; }},
+    Col {"total_blocks", [](auto &row) { return row.size.total_blocks; }},
+    Col {"used_blocks", [](auto &row) { return row.size.used_blocks; }},
+    Col {"free_blocks", [](auto &row) { return row.size.free_blocks; }},
+    Col {"wal_size",
+         [](auto &row) {
+	         return row.size.wal_size == idx_t(-1)
+	                    ? std::nullopt
+	                    : std::optional {StringUtil::BytesToHumanReadableString(row.size.wal_size)};
+         }},
+    Col {"memory_usage", &ListedDatabaseSize::memory_usage},
+    Col {"memory_limit", &ListedDatabaseSize::memory_limit},
 };
 
-static unique_ptr<FunctionData> PragmaDatabaseSizeBind(ClientContext &context, TableFunctionBindInput &input,
-                                                       vector<LogicalType> &return_types, vector<Identifier> &names) {
-	names.emplace_back("database_name");
-	return_types.emplace_back(LogicalType::VARCHAR);
-
-	names.emplace_back("database_size");
-	return_types.emplace_back(LogicalType::VARCHAR);
-
-	names.emplace_back("block_size");
-	return_types.emplace_back(LogicalType::BIGINT);
-
-	names.emplace_back("total_blocks");
-	return_types.emplace_back(LogicalType::BIGINT);
-
-	names.emplace_back("used_blocks");
-	return_types.emplace_back(LogicalType::BIGINT);
-
-	names.emplace_back("free_blocks");
-	return_types.emplace_back(LogicalType::BIGINT);
-
-	names.emplace_back("wal_size");
-	return_types.emplace_back(LogicalType::VARCHAR);
-
-	names.emplace_back("memory_usage");
-	return_types.emplace_back(LogicalType::VARCHAR);
-
-	names.emplace_back("memory_limit");
-	return_types.emplace_back(LogicalType::VARCHAR);
-
-	return nullptr;
-}
-
-unique_ptr<GlobalTableFunctionState> PragmaDatabaseSizeInit(ClientContext &context, TableFunctionInitInput &input) {
-	auto result = make_uniq<PragmaDatabaseSizeData>();
+ListedRows<ListedDatabaseSize> ListDatabaseSizes(ClientContext &context, TableFunctionInitInput &) {
+	auto &buffer_manager = BufferManager::GetBufferManager(context);
+	const auto memory_usage = StringUtil::BytesToHumanReadableString(buffer_manager.GetUsedMemory());
+	const auto max_memory = buffer_manager.GetMaxMemory();
+	const auto memory_limit =
+	    max_memory == idx_t(-1) ? "Unlimited" : StringUtil::BytesToHumanReadableString(max_memory);
+	std::vector<ListedDatabaseSize> rows;
 	for (auto &database : DatabaseManager::Get(context).GetDatabases(context)) {
 		auto &db = *database;
 		if (db.IsSystem() || db.IsTemporary() || db.GetVisibility() == AttachVisibility::HIDDEN) {
 			continue;
 		}
 		try {
-			result->databases.push_back({db.GetName(), db.GetCatalog().GetDatabaseSize(context)});
+			rows.emplace_back(db.GetName(), db.GetCatalog().GetDatabaseSize(context), memory_usage, memory_limit);
 		} catch (const InterruptException &) {
 			throw;
 		} catch (const std::exception &ex) {
@@ -84,50 +64,15 @@ unique_ptr<GlobalTableFunctionState> PragmaDatabaseSizeInit(ClientContext &conte
 			}
 		}
 	}
-	auto &buffer_manager = BufferManager::GetBufferManager(context);
-	result->memory_usage = Value(StringUtil::BytesToHumanReadableString(buffer_manager.GetUsedMemory()));
-	auto max_memory = buffer_manager.GetMaxMemory();
-	result->memory_limit =
-	    max_memory == (idx_t)-1 ? Value("Unlimited") : Value(StringUtil::BytesToHumanReadableString(max_memory));
-
-	return std::move(result);
+	return rows;
 }
 
-void PragmaDatabaseSizeFunction(ClientContext &context, TableFunctionInput &data_p, DataChunk &output) {
-	auto &data = data_p.global_state->Cast<PragmaDatabaseSizeData>();
-	idx_t row = 0;
-
-	auto &database_name = output.data[0];
-	auto &database_size = output.data[1];
-	auto &block_size = output.data[2];
-	auto &total_blocks = output.data[3];
-	auto &used_blocks = output.data[4];
-	auto &free_blocks = output.data[5];
-	auto &wal_size = output.data[6];
-	auto &memory_usage = output.data[7];
-	auto &memory_limit = output.data[8];
-
-	for (; data.index < data.databases.size() && row < STANDARD_VECTOR_SIZE; data.index++) {
-		auto &ds = data.databases[data.index].size;
-		database_name.Append(Value(data.databases[data.index].name));
-		database_size.Append(Value(StringUtil::BytesToHumanReadableString(ds.bytes)));
-		block_size.Append(Value::BIGINT(NumericCast<int64_t>(ds.block_size)));
-		total_blocks.Append(Value::BIGINT(NumericCast<int64_t>(ds.total_blocks)));
-		used_blocks.Append(Value::BIGINT(NumericCast<int64_t>(ds.used_blocks)));
-		free_blocks.Append(Value::BIGINT(NumericCast<int64_t>(ds.free_blocks)));
-		wal_size.Append(ds.wal_size == idx_t(-1) ? Value()
-		                                         : Value(StringUtil::BytesToHumanReadableString(ds.wal_size)));
-		memory_usage.Append(data.memory_usage);
-		memory_limit.Append(data.memory_limit);
-		row++;
-	}
-}
+} // namespace
 
 void PragmaDatabaseSize::RegisterFunction(BuiltinFunctions &set) {
-	TableFunction database_size("pragma_database_size", {}, PragmaDatabaseSizeFunction, PragmaDatabaseSizeBind,
-	                            PragmaDatabaseSizeInit);
-	database_size.required_capability = RoleCapability::Superuser;
-	set.AddFunction(database_size);
+	auto function = ListingFunction<DATABASE_SIZE_COLUMNS, ListDatabaseSizes>("pragma_database_size");
+	function.required_capability = RoleCapability::Superuser;
+	set.AddFunction(std::move(function));
 }
 
 } // namespace duckdb

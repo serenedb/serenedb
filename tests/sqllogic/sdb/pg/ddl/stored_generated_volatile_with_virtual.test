@@ -1,0 +1,78 @@
+# A STORED generated column's expression runs once per written row, in the
+# statement, also on a table with a virtual generated column: nextval() there
+# advances its sequence once per inserted row and not on an UPDATE that leaves
+# its inputs alone, and an UPDATE of many rows whose STORED column calls
+# set_config doesn't run set_config outside the statement.
+
+statement ok
+CREATE SEQUENCE stored_gen_volatile_seq;
+
+
+statement ok
+CREATE TABLE stored_gen_volatile_nextval (id INT, s BIGINT GENERATED ALWAYS AS (nextval('stored_gen_volatile_seq')) STORED, v INT GENERATED ALWAYS AS (id + 1));
+
+
+statement ok
+INSERT INTO stored_gen_volatile_nextval (id) VALUES (1), (2), (3);
+
+
+query
+SELECT currval('stored_gen_volatile_seq') AS last_value, (SELECT max(s) FROM stored_gen_volatile_nextval) AS max_stored;
+----
+last_value	max_stored
+3	3
+
+
+statement ok
+UPDATE stored_gen_volatile_nextval SET id = id + 10;
+
+
+query
+SELECT id, s, v FROM stored_gen_volatile_nextval ORDER BY id;
+----
+id	s	v
+11	1	12
+12	2	13
+13	3	14
+
+
+query
+SELECT nextval('stored_gen_volatile_seq') AS next_value;
+----
+next_value
+4
+
+
+statement ok
+CREATE TABLE stored_gen_volatile_set_config (id INT, x TEXT, y TEXT GENERATED ALWAYS AS (set_config('application_name', x, false)) STORED, z INT GENERATED ALWAYS AS (id + 1));
+
+
+statement ok
+INSERT INTO stored_gen_volatile_set_config (id, x) SELECT i, i::TEXT FROM range(300000) t(i);
+
+
+statement ok
+UPDATE stored_gen_volatile_set_config SET id = id + 1;
+
+
+query
+SELECT count(*) AS n, min(id) AS low, max(z) AS top, count(*) FILTER (WHERE y IS DISTINCT FROM x) AS stale FROM stored_gen_volatile_set_config;
+----
+n	low	top	stale
+300000	1	300001	0
+
+
+statement ok
+RESET application_name;
+
+
+statement ok
+DROP TABLE stored_gen_volatile_set_config;
+
+
+statement ok
+DROP TABLE stored_gen_volatile_nextval;
+
+
+statement ok
+DROP SEQUENCE stored_gen_volatile_seq;

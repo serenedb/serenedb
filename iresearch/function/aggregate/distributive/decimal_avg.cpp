@@ -28,6 +28,8 @@ struct DecimalAvgState {
 
 template <class INPUT_TYPE>
 struct DecimalAvgOperation {
+	static constexpr bool PLAIN_STATE = true;
+
 	static bool IgnoreNull() {
 		return true;
 	}
@@ -115,7 +117,7 @@ static AggregateFunction MakeDecimalAvgFunction(const LogicalType &input_type, c
 	    input_type, return_type);
 }
 
-static unique_ptr<FunctionData> BindDecimalAverage(BindAggregateFunctionInput &input) {
+static std::unique_ptr<FunctionData> BindDecimalAverage(BindAggregateFunctionInput &input) {
 	auto &function = input.GetBoundFunction();
 	auto &arguments = input.GetArguments();
 	auto &input_type = arguments[0]->GetReturnType();

@@ -12,8 +12,8 @@ namespace duckdb {
 MatchRecognizeRef::MatchRecognizeRef() : TableRef(TableReferenceType::MATCH_RECOGNIZE) {
 }
 
-static vector<unique_ptr<ParsedExpression>> CopyExpressions(const vector<unique_ptr<ParsedExpression>> &expressions) {
-	vector<unique_ptr<ParsedExpression>> result;
+static std::vector<std::unique_ptr<ParsedExpression>> CopyExpressions(const std::vector<std::unique_ptr<ParsedExpression>> &expressions) {
+	std::vector<std::unique_ptr<ParsedExpression>> result;
 	result.reserve(expressions.size());
 	for (auto &expression : expressions) {
 		result.push_back(expression->Copy());
@@ -24,8 +24,8 @@ static vector<unique_ptr<ParsedExpression>> CopyExpressions(const vector<unique_
 //===--------------------------------------------------------------------===//
 // Config
 //===--------------------------------------------------------------------===//
-unique_ptr<MatchRecognizeConfig> MatchRecognizeConfig::Copy() const {
-	auto result = make_uniq<MatchRecognizeConfig>();
+std::unique_ptr<MatchRecognizeConfig> MatchRecognizeConfig::Copy() const {
+	auto result = std::make_unique<MatchRecognizeConfig>();
 	result->partition_expressions = CopyExpressions(partition_expressions);
 	for (auto &order : order_by_expressions) {
 		result->order_by_expressions.emplace_back(order.type, order.null_order, order.expression->Copy());
@@ -76,7 +76,7 @@ bool MatchRecognizeConfig::Equals(const MatchRecognizeConfig &other) const {
 //===--------------------------------------------------------------------===//
 // Table reference
 //===--------------------------------------------------------------------===//
-string MatchRecognizeRef::ToString() const {
+std::string MatchRecognizeRef::ToString() const {
 	const auto rows_per_match = [&]() -> std::string_view {
 		switch (config->rows_per_match) {
 		case MatchRecognizeRows::MATCH_RECOGNIZE_ROWS_ONE:
@@ -108,14 +108,14 @@ string MatchRecognizeRef::ToString() const {
 	const bool skip_to_variable =
 	    config->after_match == MatchRecognizeAfterMatch::MATCH_RECOGNIZE_AFTER_MATCH_FIRST_VAR ||
 	    config->after_match == MatchRecognizeAfterMatch::MATCH_RECOGNIZE_AFTER_MATCH_LAST_VAR;
-	const auto measure_formatter = [](std::string *out, const unique_ptr<ParsedExpression> &measure) {
+	const auto measure_formatter = [](std::string *out, const std::unique_ptr<ParsedExpression> &measure) {
 		absl::StrAppend(out, measure->ToString(), " AS ", SQLIdentifier::ToString(measure->GetAlias()));
 	};
 	const auto subset_formatter = [](std::string *out, const MatchRecognizeSubset &subset) {
 		absl::StrAppend(out, SQLIdentifier::ToString(subset.name), " = (",
 		                absl::StrJoin(subset.members, ", ", SQLIdentifierFormatter()), ")");
 	};
-	const auto define_formatter = [](std::string *out, const unique_ptr<ParsedExpression> &define) {
+	const auto define_formatter = [](std::string *out, const std::unique_ptr<ParsedExpression> &define) {
 		absl::StrAppend(out, SQLIdentifier::ToString(define->GetAlias()), " AS ", define->ToString());
 	};
 	const bool has_partitions = !config->partition_expressions.empty();
@@ -130,13 +130,13 @@ string MatchRecognizeRef::ToString() const {
 	        has_orders ? " " : "", has_measures ? "MEASURES " : "",
 	        absl::StrJoin(config->measures_expression_list, ", ", measure_formatter), has_measures ? " " : "",
 	        rows_per_match, after_match,
-	        skip_to_variable ? SQLIdentifier::ToString(config->after_match_variable) : string(),
+	        skip_to_variable ? SQLIdentifier::ToString(config->after_match_variable) : std::string(),
 	        skip_to_variable ? " " : "", "PATTERN (", config->pattern->ToString(), ")",
 	        config->subsets.empty() ? "" : " SUBSET ", absl::StrJoin(config->subsets, ", ", subset_formatter),
 	        config->define_auto ? " DEFINE AUTO"
 	        : has_defines       ? " DEFINE "
 	                            : "",
-	        has_defines ? absl::StrJoin(config->defines_expression_list, ", ", define_formatter) : string(), ")"),
+	        has_defines ? absl::StrJoin(config->defines_expression_list, ", ", define_formatter) : std::string(), ")"),
 	    column_name_alias);
 }
 
@@ -151,8 +151,8 @@ bool MatchRecognizeRef::Equals(const TableRef &other_p) const {
 	return config->Equals(*other.config);
 }
 
-unique_ptr<TableRef> MatchRecognizeRef::Copy() {
-	auto copy = make_uniq<MatchRecognizeRef>(input->Copy(), config->Copy());
+std::unique_ptr<TableRef> MatchRecognizeRef::Copy() {
+	auto copy = std::make_unique<MatchRecognizeRef>(input->Copy(), config->Copy());
 	copy->column_name_alias = column_name_alias;
 	CopyProperties(*copy);
 	return std::move(copy);

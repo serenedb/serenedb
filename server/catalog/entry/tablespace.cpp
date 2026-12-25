@@ -50,8 +50,8 @@ TablespaceCatalogEntry::TablespaceCatalogEntry(
   permissions = info.permissions;
 }
 
-duckdb::unique_ptr<duckdb::CreateInfo> TablespaceCatalogEntry::GetInfo() const {
-  auto info = duckdb::make_uniq<duckdb::CreateTablespaceInfo>();
+std::unique_ptr<duckdb::CreateInfo> TablespaceCatalogEntry::GetInfo() const {
+  auto info = std::make_unique<duckdb::CreateTablespaceInfo>();
   info->SetName(name);
   info->oid = oid;
   info->location = _location;
@@ -62,23 +62,23 @@ duckdb::unique_ptr<duckdb::CreateInfo> TablespaceCatalogEntry::GetInfo() const {
 
 void TablespaceCatalogEntry::OnDrop() {
   if (!internal && !_directory.empty()) {
-    ReleaseLocation(_directory);
+    ReleaseLocation(_directory, oid);
   }
 }
 
 void TablespaceCatalogEntry::Rollback(duckdb::CatalogEntry& prev_entry) {
   if (!internal && !_directory.empty() && CreatedObject(prev_entry)) {
-    ReleaseLocation(_directory);
+    ReleaseLocation(_directory, oid);
   }
 }
 
-duckdb::unique_ptr<duckdb::CatalogEntry> TablespaceCatalogEntry::Copy(
+std::unique_ptr<duckdb::CatalogEntry> TablespaceCatalogEntry::Copy(
   duckdb::ClientContext& context) const {
   auto info = GetInfo();
   auto& tablespace = info->Cast<duckdb::CreateTablespaceInfo>();
   tablespace.internal = internal;
-  return duckdb::make_uniq<TablespaceCatalogEntry>(catalog, tablespace,
-                                                   _directory);
+  return std::make_unique<TablespaceCatalogEntry>(catalog, tablespace,
+                                                  _directory);
 }
 
 }  // namespace sdb::catalog

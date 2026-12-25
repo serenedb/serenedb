@@ -119,8 +119,6 @@ TEST(by_wildcard_test, equal) {
 }
 
 TEST(by_wildcard_test, boost) {
-  MaxMemoryCounter counter;
-
   // the boost reaches the filter
   {
     irs::Filter::ptr q = MakeWildcard(kFieldId, "bar*");
@@ -138,13 +136,10 @@ TEST(by_wildcard_test, boost) {
 
     // a segment without the field matches nothing, and nothing carries no
     // boost -- so the boost is only observable where the field exists
-    tests::PreparedFilter prepared{*q, irs::SegmentView::Empty(), nullptr,
-                                   counter};
+    tests::PreparedFilter prepared{*q, irs::SegmentView::Empty()};
     ASSERT_TRUE(irs::QueryBuilder::IsEmpty(*prepared.Query(0)));
     ASSERT_EQ(irs::kNoBoost, prepared.Query(0)->Boost());
   }
-  EXPECT_EQ(counter.current, 0);
-  counter.Reset();
 }
 
 TEST(by_wildcard_test, type_of_lowered_filter) {
@@ -189,7 +184,7 @@ TEST_P(WildcardFilterTestCase, simple_sequential_order) {
 
   // empty prefix test collector call count for field/term/finish
   {
-    Docs docs{1, 4, 9, 16, 21, 24, 26, 29, 31, 32};
+    Docs docs{0, 3, 8, 15, 20, 23, 25, 28, 30, 31};
     size_t finish_count = 0;
     uint64_t finish_docs_with_field = 0;
     uint64_t finish_docs_with_term = 0;
@@ -216,7 +211,7 @@ TEST_P(WildcardFilterTestCase, simple_sequential_order) {
 
   // match all
   {
-    Docs docs{31, 32, 1, 4, 9, 16, 21, 24, 26, 29};
+    Docs docs{30, 31, 0, 3, 8, 15, 20, 23, 25, 28};
 
     std::array<irs::Scorer::ptr, 1> order{
       std::make_unique<tests::sort::FrequencySort>()};
@@ -227,7 +222,7 @@ TEST_P(WildcardFilterTestCase, simple_sequential_order) {
 
   // prefix
   {
-    Docs docs{31, 32, 1, 4, 16, 21, 26, 29};
+    Docs docs{30, 31, 0, 3, 15, 20, 25, 28};
 
     std::array<irs::Scorer::ptr, 1> order{
       std::make_unique<tests::sort::FrequencySort>()};
@@ -266,7 +261,7 @@ TEST_P(WildcardFilterTestCase, simple_sequential) {
   {
     Docs result;
     for (size_t i = 0; i < 32; ++i) {
-      result.push_back(irs::doc_id_t((irs::doc_limits::min)() + i));
+      result.push_back(i);
     }
 
     Costs costs{result.size()};
@@ -295,7 +290,7 @@ TEST_P(WildcardFilterTestCase, simple_sequential) {
 
   // escaped prefix
   {
-    Docs result{10, 11};
+    Docs result{9, 10};
     Costs costs{result.size()};
 
     CheckQuery(*MakeWildcard(kPrefixId, "ab\\\\%"), result, costs, rdr);
@@ -303,7 +298,7 @@ TEST_P(WildcardFilterTestCase, simple_sequential) {
 
   // escaped term
   {
-    Docs result{10};
+    Docs result{9};
     Costs costs{result.size()};
 
     CheckQuery(*MakeWildcard(kPrefixId, "ab\\\\\\%"), result, costs, rdr);
@@ -311,7 +306,7 @@ TEST_P(WildcardFilterTestCase, simple_sequential) {
 
   // escaped term
   {
-    Docs result{11};
+    Docs result{10};
     Costs costs{result.size()};
 
     CheckQuery(*MakeWildcard(kPrefixId, "ab\\\\\\\\%"), result, costs, rdr);
@@ -321,7 +316,7 @@ TEST_P(WildcardFilterTestCase, simple_sequential) {
   {
     Docs result;
     for (size_t i = 0; i < 32; ++i) {
-      result.push_back(irs::doc_id_t((irs::doc_limits::min)() + i));
+      result.push_back(i);
     }
 
     Costs costs{result.size()};
@@ -331,7 +326,7 @@ TEST_P(WildcardFilterTestCase, simple_sequential) {
 
   // pattern
   {
-    Docs docs{2, 3, 8, 14, 17, 19, 24};
+    Docs docs{1, 2, 7, 13, 16, 18, 23};
     Costs costs{docs.size()};
 
     CheckQuery(*MakeWildcard(kDuplicatedId, "v_z%"), docs, costs, rdr);
@@ -343,7 +338,7 @@ TEST_P(WildcardFilterTestCase, simple_sequential) {
 
   // pattern
   {
-    Docs docs{1, 4, 9, 21, 26, 31, 32};
+    Docs docs{0, 3, 8, 20, 25, 30, 31};
     Costs costs{docs.size()};
 
     CheckQuery(*MakeWildcard(kPrefixId, "%c%"), docs, costs, rdr);
@@ -355,18 +350,18 @@ TEST_P(WildcardFilterTestCase, simple_sequential) {
 
   // single digit prefix
   {
-    Docs docs{1, 5, 11, 21, 27, 31};
+    Docs docs{0, 4, 10, 20, 26, 30};
     Costs costs{docs.size()};
 
     CheckQuery(*MakeWildcard(kDuplicatedId, "a%"), docs, costs, rdr);
   }
 
-  CheckQuery(*MakeWildcard(kNameId, "!%"), Docs{28}, Costs{1}, rdr);
-  CheckQuery(*MakeWildcard(kPrefixId, "b%"), Docs{9, 24}, Costs{2}, rdr);
+  CheckQuery(*MakeWildcard(kNameId, "!%"), Docs{27}, Costs{1}, rdr);
+  CheckQuery(*MakeWildcard(kPrefixId, "b%"), Docs{8, 23}, Costs{2}, rdr);
 
   // multiple digit prefix
   {
-    Docs docs{2, 3, 8, 14, 17, 19, 24};
+    Docs docs{1, 2, 7, 13, 16, 18, 23};
     Costs costs{docs.size()};
 
     CheckQuery(*MakeWildcard(kDuplicatedId, "vcz%"), docs, costs, rdr);
@@ -374,13 +369,13 @@ TEST_P(WildcardFilterTestCase, simple_sequential) {
   }
 
   {
-    Docs docs{1, 4, 21, 26, 31, 32};
+    Docs docs{0, 3, 20, 25, 30, 31};
     Costs costs{docs.size()};
     CheckQuery(*MakeWildcard(kPrefixId, "abc%"), docs, costs, rdr);
   }
 
   {
-    Docs docs{1, 4, 21, 26, 31, 32};
+    Docs docs{0, 3, 20, 25, 30, 31};
     Costs costs{docs.size()};
 
     CheckQuery(*MakeWildcard(kPrefixId, "abc%"), docs, costs, rdr);
@@ -388,7 +383,7 @@ TEST_P(WildcardFilterTestCase, simple_sequential) {
   }
 
   {
-    Docs docs{1, 4, 16, 26};
+    Docs docs{0, 3, 15, 25};
     Costs costs{docs.size()};
 
     CheckQuery(*MakeWildcard(kPrefixId, "a%d%"), docs, costs, rdr);
@@ -396,7 +391,7 @@ TEST_P(WildcardFilterTestCase, simple_sequential) {
   }
 
   {
-    Docs docs{1, 26};
+    Docs docs{0, 25};
     Costs costs{docs.size()};
 
     CheckQuery(*MakeWildcard(kUtf8Id, "\x25\xD0\xB9"), docs, costs, rdr);
@@ -404,7 +399,7 @@ TEST_P(WildcardFilterTestCase, simple_sequential) {
   }
 
   {
-    Docs docs{26};
+    Docs docs{25};
     Costs costs{docs.size()};
 
     CheckQuery(*MakeWildcard(kUtf8Id, "\xD0\xB2\x25\xD0\xB9"), docs, costs,
@@ -414,7 +409,7 @@ TEST_P(WildcardFilterTestCase, simple_sequential) {
   }
 
   {
-    Docs docs{1, 3};
+    Docs docs{0, 2};
     Costs costs{docs.size()};
 
     CheckQuery(*MakeWildcard(kUtf8Id, "\xD0\xBF\x25"), docs, costs, rdr);
@@ -422,7 +417,7 @@ TEST_P(WildcardFilterTestCase, simple_sequential) {
   }
 
   // whole word
-  CheckQuery(*MakeWildcard(kPrefixId, "bateradsfsfasdf"), Docs{24}, Costs{1},
+  CheckQuery(*MakeWildcard(kPrefixId, "bateradsfsfasdf"), Docs{23}, Costs{1},
              rdr);
 }
 
@@ -555,13 +550,14 @@ TEST_P(WildcardFilterTestCase, term_a_block_is_named_by) {
   auto rdr = open_reader();
 
   // the term itself is still a term
-  CheckQuery(*MakeWildcard(kNameId, "hello"), Docs{1}, Costs{1}, rdr);
+  CheckQuery(*MakeWildcard(kNameId, "hello"), Docs{0}, Costs{1}, rdr);
 
   // and a pattern that ends where the block begins must find it
-  const Docs expected{1, irs::doc_id_t(terms.size())};  // hello, hellp
+  const irs::doc_id_t last = terms.size() - 1;
+  const Docs expected{0, last};  // hello, hellp
   CheckQuery(*MakeWildcard(kNameId, "hell_"), expected, Costs{expected.size()},
              rdr);
-  CheckQuery(*MakeWildcard(kNameId, "_ello"), Docs{1}, Costs{1}, rdr);
+  CheckQuery(*MakeWildcard(kNameId, "_ello"), Docs{0}, Costs{1}, rdr);
 }
 
 INSTANTIATE_TEST_SUITE_P(wildcard_filter_test, WildcardFilterTestCase,

@@ -12,12 +12,12 @@
 namespace duckdb {
 
 SortKeyBoundary::SortKeyBoundary(const LogicalType &first_type, OrderModifiers first_modifiers_p,
-                                 shared_ptr<DynamicFilterData> dynamic_filter_p)
+                                 std::shared_ptr<DynamicFilterData> dynamic_filter_p)
     : dynamic_filter(std::move(dynamic_filter_p)), first_modifiers(first_modifiers_p), first_value(first_type, 1) {
 }
 
 bool SortKeyBoundary::Update(string_t new_key) {
-	const auto tighter = [&](const string *current) {
+	const auto tighter = [&](const std::string *current) {
 		return !current || new_key < string_t(*current);
 	};
 	if (!key.Publish(tighter, [&] { return new_key.GetString(); })) {
@@ -26,10 +26,10 @@ bool SortKeyBoundary::Update(string_t new_key) {
 	if (!dynamic_filter) {
 		return true;
 	}
-	const annotated_lock_guard<annotated_mutex> guard {lock};
-	string latest;
+	const absl::MutexLock guard {lock};
+	std::string latest;
 	bool set = false;
-	key.Read([&](const string *current) {
+	key.Read([&](const std::string *current) {
 		if (current) {
 			latest = *current;
 			set = true;
@@ -49,19 +49,19 @@ bool SortKeyBoundary::Update(string_t new_key) {
 	return true;
 }
 
-void SortKeyBoundary::Contribute(idx_t producer, vector<Quantile> quantiles, idx_t limit) {
-	string bound;
+void SortKeyBoundary::Contribute(idx_t producer, std::vector<Quantile> quantiles, idx_t limit) {
+	std::string bound;
 	{
-		const annotated_lock_guard<annotated_mutex> guard {lock};
+		const absl::MutexLock guard {lock};
 		if (producer >= reports.size()) {
 			reports.resize(producer + 1);
 		}
 		reports[producer] = std::move(quantiles);
 		points.clear();
 		idx_t total = 0;
-		string current_key;
+		std::string current_key;
 		bool set = false;
-		key.Read([&](const string *current) {
+		key.Read([&](const std::string *current) {
 			if (current) {
 				current_key = *current;
 				set = true;
@@ -110,7 +110,7 @@ void SortKeyBoundary::Contribute(idx_t producer, vector<Quantile> quantiles, idx
 }
 
 void SortKeyBoundary::Reset() {
-	const annotated_lock_guard<annotated_mutex> guard {lock};
+	const absl::MutexLock guard {lock};
 	key.Clear();
 	reports.clear();
 	dynamic_value = Value();
@@ -119,8 +119,8 @@ void SortKeyBoundary::Reset() {
 	}
 }
 
-SortKeyBoundaryFilter::SortKeyBoundaryFilter(Allocator &allocator, const vector<LogicalType> &types,
-                                             vector<OrderModifiers> modifiers_p)
+SortKeyBoundaryFilter::SortKeyBoundaryFilter(Allocator &allocator, const std::vector<LogicalType> &types,
+                                             std::vector<OrderModifiers> modifiers_p)
     : modifiers(std::move(modifiers_p)), comparison_cache(allocator, LogicalType::TINYINT),
       comparison(comparison_cache), ties(STANDARD_VECTOR_SIZE) {
 	D_ASSERT(modifiers.size() == types.size());
@@ -133,7 +133,7 @@ bool SortKeyBoundaryFilter::Refresh(const SortKeyBoundary &boundary) {
 		return is_set;
 	}
 	is_set = false;
-	version = boundary.Read([&](const string *current) {
+	version = boundary.Read([&](const std::string *current) {
 		if (current) {
 			key = *current;
 			is_set = true;
@@ -175,7 +175,7 @@ const int8_t *SortKeyBoundaryFilter::DictionaryOrders(const Vector &input, idx_t
 			return nullptr;
 		}
 		if (dictionary_size > dictionary_capacity) {
-			dictionary_orders = make_uniq<Vector>(LogicalType::TINYINT, dictionary_size);
+			dictionary_orders = std::make_unique<Vector>(LogicalType::TINYINT, dictionary_size);
 			dictionary_capacity = dictionary_size;
 		}
 		dictionary_id.clear();

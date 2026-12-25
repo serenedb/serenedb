@@ -17,15 +17,15 @@ ExecuteStatement::ExecuteStatement(const ExecuteStatement &other)
 	}
 }
 
-unique_ptr<SQLStatement> ExecuteStatement::Copy() const {
-	return unique_ptr<ExecuteStatement>(new ExecuteStatement(*this));
+std::unique_ptr<SQLStatement> ExecuteStatement::Copy() const {
+	return std::unique_ptr<ExecuteStatement>(new ExecuteStatement(*this));
 }
 
-string ExecuteStatement::ToString() const {
-	const auto named = absl::StrJoin(named_values, ", ", [](string *out, const auto &val) {
+std::string ExecuteStatement::ToString() const {
+	const auto named = absl::StrJoin(named_values, ", ", [](std::string *out, const auto &val) {
 		absl::StrAppend(out, SQLIdentifier::ToString(val.first), " := ", val.second->ToString());
 	});
-	const auto bound = absl::StrJoin(bound_values, ", ", [](string *out, const auto &val) {
+	const auto bound = absl::StrJoin(bound_values, ", ", [](std::string *out, const auto &val) {
 		absl::StrAppend(out, SQLIdentifier::ToString(val.first), " := ", val.second.GetValue().ToSQLString());
 	});
 	const bool has_values = !named_values.empty() || !bound_values.empty();

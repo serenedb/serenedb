@@ -17,7 +17,7 @@
       {
         "id": 101,
         "name": "children",
-        "type": "vector<LogicalOperator*>"
+        "type": "std::vector<LogicalOperator*>"
       }
     ],
     "finalize_deserialization": [
@@ -39,7 +39,7 @@
       {
         "id": 201,
         "name": "expressions",
-        "type": "vector<Expression*>"
+        "type": "std::vector<Expression*>"
       }
     ],
     "constructor": [
@@ -55,12 +55,12 @@
       {
         "id": 200,
         "name": "expressions",
-        "type": "vector<Expression*>"
+        "type": "std::vector<Expression*>"
       },
       {
         "id": 201,
         "name": "projection_map",
-        "type": "vector<ProjectionIndex>"
+        "type": "std::vector<ProjectionIndex>"
       }
     ]
   },
@@ -72,7 +72,7 @@
       {
         "id": 200,
         "name": "expressions",
-        "type": "vector<Expression*>"
+        "type": "std::vector<Expression*>"
       },
       {
         "id": 201,
@@ -92,17 +92,17 @@
       {
         "id": 204,
         "name": "groups",
-        "type": "vector<Expression*>"
+        "type": "std::vector<Expression*>"
       },
       {
         "id": 205,
         "name": "grouping_sets",
-        "type": "vector<GroupingSet>"
+        "type": "std::vector<GroupingSet>"
       },
       {
         "id": 206,
         "name": "grouping_functions",
-        "type": "vector<unsafe_vector<ProjectionIndex>>"
+        "type": "std::vector<std::vector<ProjectionIndex>>"
       },
       {
         "id": 207,
@@ -130,7 +130,7 @@
       {
         "id": 201,
         "name": "expressions",
-        "type": "vector<Expression*>"
+        "type": "std::vector<Expression*>"
       }
     ],
     "constructor": [
@@ -150,7 +150,7 @@
       {
         "id": 201,
         "name": "expressions",
-        "type": "vector<Expression*>"
+        "type": "std::vector<Expression*>"
       }
     ],
     "constructor": [
@@ -192,12 +192,12 @@
       {
         "id": 200,
         "name": "orders",
-        "type": "vector<BoundOrderByNode>"
+        "type": "std::vector<BoundOrderByNode>"
       },
       {
         "id": 201,
         "name": "projections",
-        "type": "vector<ProjectionIndex>",
+        "type": "std::vector<ProjectionIndex>",
         "property": "projection_map"
       }
     ],
@@ -213,7 +213,7 @@
       {
         "id": 200,
         "name": "orders",
-        "type": "vector<BoundOrderByNode>"
+        "type": "std::vector<BoundOrderByNode>"
       },
       {
         "id": 201,
@@ -251,7 +251,7 @@
       {
         "id": 201,
         "name": "distinct_targets",
-        "type": "vector<Expression*>"
+        "type": "std::vector<Expression*>"
       },
       {
         "id": 202,
@@ -284,12 +284,12 @@
       {
         "id": 200,
         "name": "view_name",
-        "type": "string"
+        "type": "std::string"
       },
       {
         "id": 201,
         "name": "pushed_filters",
-        "type": "vector<string>"
+        "type": "std::vector<std::string>"
       },
       {
         "id": 202,
@@ -305,7 +305,7 @@
       {
         "id": 204,
         "name": "source_types",
-        "type": "vector<LogicalType>"
+        "type": "std::vector<LogicalType>"
       },
       {
         "id": 205,
@@ -326,17 +326,17 @@
       {
         "id": 208,
         "name": "output_bindings",
-        "type": "vector<ColumnBinding>"
+        "type": "std::vector<ColumnBinding>"
       },
       {
         "id": 209,
         "name": "output_expressions",
-        "type": "vector<Expression*>"
+        "type": "std::vector<Expression*>"
       },
       {
         "id": 210,
         "name": "source_filters",
-        "type": "vector<Expression*>"
+        "type": "std::vector<Expression*>"
       }
     ]
   },
@@ -353,7 +353,7 @@
       {
         "id": 201,
         "name": "chunk_types",
-        "type": "vector<LogicalType>"
+        "type": "std::vector<LogicalType>"
       },
       {
         "id": 202,
@@ -363,7 +363,7 @@
       {
         "id": 203,
         "name": "column_ids",
-        "type": "vector<column_t>"
+        "type": "std::vector<column_t>"
       }
     ],
     "constructor": [
@@ -386,7 +386,7 @@
       {
         "id": 201,
         "name": "chunk_types",
-        "type": "vector<LogicalType>"
+        "type": "std::vector<LogicalType>"
       }
     ],
     "constructor": [
@@ -407,12 +407,12 @@
       {
         "id": 201,
         "name": "expr_types",
-        "type": "vector<LogicalType>"
+        "type": "std::vector<LogicalType>"
       },
       {
         "id": 202,
         "name": "expressions",
-        "type": "vector<vector<Expression*>>"
+        "type": "std::vector<std::vector<Expression*>>"
       }
     ],
     "constructor": [
@@ -444,12 +444,12 @@
       {
         "id": 200,
         "name": "return_types",
-        "type": "vector<LogicalType>"
+        "type": "std::vector<LogicalType>"
       },
       {
         "id": 201,
         "name": "bindings",
-        "type": "vector<ColumnBinding>"
+        "type": "std::vector<ColumnBinding>"
       }
     ]
   },
@@ -471,12 +471,12 @@
       {
         "id": 202,
         "name": "chunk_types",
-        "type": "vector<LogicalType>"
+        "type": "std::vector<LogicalType>"
       },
       {
         "id": 203,
         "name": "bound_columns",
-        "type": "vector<Identifier>"
+        "type": "std::vector<Identifier>"
       },
       {
         "id": 205,
@@ -513,27 +513,27 @@
       {
         "id": 202,
         "name": "left_projection_map",
-        "type": "vector<ProjectionIndex>"
+        "type": "std::vector<ProjectionIndex>"
       },
       {
         "id": 203,
         "name": "right_projection_map",
-        "type": "vector<ProjectionIndex>"
+        "type": "std::vector<ProjectionIndex>"
       },
       {
         "id": 204,
         "name": "conditions",
-        "type": "vector<JoinCondition>"
+        "type": "std::vector<JoinCondition>"
       },
       {
         "id": 205,
         "name": "mark_types",
-        "type": "vector<LogicalType>"
+        "type": "std::vector<LogicalType>"
       },
       {
         "id": 206,
         "name": "duplicate_eliminated_columns",
-        "type": "vector<Expression*>"
+        "type": "std::vector<Expression*>"
       },
       {
         "id": 207,
@@ -565,12 +565,12 @@
       {
         "id": 202,
         "name": "left_projection_map",
-        "type": "vector<ProjectionIndex>"
+        "type": "std::vector<ProjectionIndex>"
       },
       {
         "id": 203,
         "name": "right_projection_map",
-        "type": "vector<ProjectionIndex>"
+        "type": "std::vector<ProjectionIndex>"
       },
       {
         "id": 204,
@@ -602,7 +602,7 @@
       {
         "id": 200,
         "name": "expressions",
-        "type": "vector<Expression*>"
+        "type": "std::vector<Expression*>"
       }
     ]
   },
@@ -674,7 +674,7 @@
       {
         "id": 204,
         "name": "key_targets",
-        "type": "vector<Expression*>"
+        "type": "std::vector<Expression*>"
       },
       {
         "id": 205,
@@ -684,12 +684,12 @@
       {
         "id": 206,
         "name": "payload_aggregates",
-        "type": "vector<Expression*>"
+        "type": "std::vector<Expression*>"
       },
       {
         "id": 207,
         "name": "internal_types",
-        "type": "vector<LogicalType>"
+        "type": "std::vector<LogicalType>"
       }
     ]
   },
@@ -739,12 +739,12 @@
       {
         "id": 201,
         "name": "insert_values",
-        "type": "vector<vector<Expression*>>"
+        "type": "std::vector<std::vector<Expression*>>"
       },
       {
         "id": 203,
         "name": "expected_types",
-        "type": "vector<LogicalType>"
+        "type": "std::vector<LogicalType>"
       },
       {
         "id": 204,
@@ -759,7 +759,7 @@
       {
         "id": 206,
         "name": "bound_defaults",
-        "type": "vector<Expression*>"
+        "type": "std::vector<Expression*>"
       },
       {
         "id": 207,
@@ -770,18 +770,23 @@
       {
         "id": 209,
         "name": "on_conflict_filter",
-        "type": "unordered_set<idx_t>"
+        "type": "irs::containers::NodeHashSet<idx_t>"
       },
       {
         "id": 212,
         "name": "set_columns",
-        "type": "vector<PhysicalIndex>"
+        "type": "std::vector<PhysicalIndex>"
       },
       {
         "id": 16603,
         "name": "replace_in_place",
         "type": "bool",
         "default": "false"
+      },
+      {
+        "id": 16604,
+        "name": "columns",
+        "type": "std::vector<PhysicalIndex>"
       }
     ],
     "constructor": [
@@ -813,12 +818,12 @@
       {
         "id": 203,
         "name": "expressions",
-        "type": "vector<Expression*>"
+        "type": "std::vector<Expression*>"
       },
       {
         "id": 204,
         "name": "return_columns",
-        "type": "vector<idx_t>"
+        "type": "std::vector<idx_t>"
       },
       {
         "id": 16584,
@@ -828,7 +833,7 @@
       {
         "id": 16585,
         "name": "truncate_group",
-        "type": "vector<idx_t>"
+        "type": "std::vector<idx_t>"
       },
       {
         "id": 16586,
@@ -839,7 +844,7 @@
       {
         "id": 16587,
         "name": "returning_virtual_columns",
-        "type": "vector<column_t>"
+        "type": "std::vector<column_t>"
       }
     ],
     "constructor": [
@@ -871,17 +876,17 @@
       {
         "id": 203,
         "name": "expressions",
-        "type": "vector<Expression*>"
+        "type": "std::vector<Expression*>"
       },
       {
         "id": 204,
         "name": "columns",
-        "type": "vector<PhysicalIndex>"
+        "type": "std::vector<PhysicalIndex>"
       },
       {
         "id": 205,
         "name": "bound_defaults",
-        "type": "vector<Expression*>"
+        "type": "std::vector<Expression*>"
       },
       {
         "id": 206,
@@ -897,7 +902,7 @@
       {
         "id": 208,
         "name": "old_row_columns",
-        "type": "vector<idx_t>"
+        "type": "std::vector<idx_t>"
       },
       {
         "id": 209,
@@ -913,12 +918,12 @@
       {
         "id": 16585,
         "name": "old_value_positions",
-        "type": "vector<idx_t>"
+        "type": "std::vector<idx_t>"
       },
       {
         "id": 16586,
         "name": "old_value_inputs",
-        "type": "vector<idx_t>"
+        "type": "std::vector<idx_t>"
       },
       {
         "id": 16587,
@@ -950,7 +955,7 @@
       {
         "id": 202,
         "name": "bound_defaults",
-        "type": "vector<Expression*>"
+        "type": "std::vector<Expression*>"
       },
       {
         "id": 203,
@@ -965,7 +970,7 @@
       {
         "id": 205,
         "name": "actions",
-        "type": "map<MergeActionCondition, vector<unique_ptr<BoundMergeIntoAction>>>"
+        "type": "std::map<MergeActionCondition, std::vector<std::unique_ptr<BoundMergeIntoAction>>>"
       },
       {
         "id": 206,
@@ -975,7 +980,7 @@
       {
         "id": 207,
         "name": "delete_return_columns",
-        "type": "vector<idx_t>"
+        "type": "std::vector<idx_t>"
       }
     ],
     "constructor": [
@@ -999,12 +1004,12 @@
       {
         "id": 202,
         "name": "columns",
-        "type": "vector<PhysicalIndex>"
+        "type": "std::vector<PhysicalIndex>"
       },
       {
         "id": 203,
         "name": "expressions",
-        "type": "vector<Expression*>"
+        "type": "std::vector<Expression*>"
       },
       {
         "id": 205,
@@ -1019,12 +1024,12 @@
       {
         "id": 16585,
         "name": "old_value_positions",
-        "type": "vector<idx_t>"
+        "type": "std::vector<idx_t>"
       },
       {
         "id": 16586,
         "name": "old_value_inputs",
-        "type": "vector<idx_t>"
+        "type": "std::vector<idx_t>"
       },
       {
         "id": 16587,
@@ -1100,23 +1105,23 @@
       {
         "id": 201,
         "name": "physical_plan",
-        "type": "string"
+        "type": "std::string"
       },
       {
         "id": 202,
         "name": "logical_plan_unopt",
-        "type": "string"
+        "type": "std::string"
       },
       {
         "id": 203,
         "name": "logical_plan_opt",
-        "type": "string"
+        "type": "std::string"
       },
       {
         "id": 204,
         "name": "sql_output_names",
-        "type": "vector<Identifier>",
-        "default": "vector<Identifier>()"
+        "type": "std::vector<Identifier>",
+        "default": "std::vector<Identifier>()"
       }
     ],
     "constructor": [
@@ -1360,12 +1365,12 @@
       {
         "id": 201,
         "name": "unbound_expressions",
-        "type": "vector<Expression*>"
+        "type": "std::vector<Expression*>"
       },
       {
         "id": 202,
         "name": "alter_table_info",
-        "type": "unique_ptr<AlterTableInfo>",
+        "type": "std::unique_ptr<AlterTableInfo>",
         "base": "ParseInfo"
       }
     ],
@@ -1419,7 +1424,7 @@
       {
         "id": 203,
         "name": "segments",
-        "type": "vector<FileNameSegment>"
+        "type": "std::vector<FileNameSegment>"
       }
     ],
     "constructor": [
@@ -1438,7 +1443,7 @@
       {
         "id": 201,
         "name": "data",
-        "type": "string"
+        "type": "std::string"
       }
     ]
   }

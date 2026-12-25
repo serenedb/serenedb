@@ -22,27 +22,27 @@ static bool IsPredicateRoot(LogicalOperator &op, bool is_root) {
 
 EqualOrNullSimplification::EqualOrNullSimplification(ExpressionRewriter &rewriter) : Rule(rewriter) {
 	// match on OR conjunction
-	auto op = make_uniq<ConjunctionExpressionMatcher>();
-	op->expr_type = make_uniq<SpecificExpressionTypeMatcher>(ExpressionType::CONJUNCTION_OR);
+	auto op = std::make_unique<ConjunctionExpressionMatcher>();
+	op->expr_type = std::make_unique<SpecificExpressionTypeMatcher>(ExpressionType::CONJUNCTION_OR);
 	op->policy = SetMatcher::Policy::SOME;
 
 	// equi comparison on one side
-	auto equal_child = make_uniq<ComparisonExpressionMatcher>();
-	equal_child->expr_type = make_uniq<SpecificExpressionTypeMatcher>(ExpressionType::COMPARE_EQUAL);
+	auto equal_child = std::make_unique<ComparisonExpressionMatcher>();
+	equal_child->expr_type = std::make_unique<SpecificExpressionTypeMatcher>(ExpressionType::COMPARE_EQUAL);
 	equal_child->policy = SetMatcher::Policy::SOME;
 	op->matchers.push_back(std::move(equal_child));
 
 	// AND conjunction on the other
-	auto and_child = make_uniq<ConjunctionExpressionMatcher>();
-	and_child->expr_type = make_uniq<SpecificExpressionTypeMatcher>(ExpressionType::CONJUNCTION_AND);
+	auto and_child = std::make_unique<ConjunctionExpressionMatcher>();
+	and_child->expr_type = std::make_unique<SpecificExpressionTypeMatcher>(ExpressionType::CONJUNCTION_AND);
 	and_child->policy = SetMatcher::Policy::SOME;
 
 	// IS NULL tests inside AND
-	auto isnull_child = make_uniq<ExpressionMatcher>();
-	isnull_child->expr_type = make_uniq<SpecificExpressionTypeMatcher>(ExpressionType::OPERATOR_IS_NULL);
+	auto isnull_child = std::make_unique<ExpressionMatcher>();
+	isnull_child->expr_type = std::make_unique<SpecificExpressionTypeMatcher>(ExpressionType::OPERATOR_IS_NULL);
 	// I could try to use std::make_uniq for a copy, but it's available from C++14 only
-	auto isnull_child2 = make_uniq<ExpressionMatcher>();
-	isnull_child2->expr_type = make_uniq<SpecificExpressionTypeMatcher>(ExpressionType::OPERATOR_IS_NULL);
+	auto isnull_child2 = std::make_unique<ExpressionMatcher>();
+	isnull_child2->expr_type = std::make_unique<SpecificExpressionTypeMatcher>(ExpressionType::OPERATOR_IS_NULL);
 	and_child->matchers.push_back(std::move(isnull_child));
 	and_child->matchers.push_back(std::move(isnull_child2));
 
@@ -51,7 +51,7 @@ EqualOrNullSimplification::EqualOrNullSimplification(ExpressionRewriter &rewrite
 }
 
 // a=b OR (a IS NULL AND b IS NULL) to a IS NOT DISTINCT FROM b
-static unique_ptr<Expression> TryRewriteEqualOrIsNull(Expression &equal_expr, Expression &and_expr) {
+static std::unique_ptr<Expression> TryRewriteEqualOrIsNull(Expression &equal_expr, Expression &and_expr) {
 	if (equal_expr.GetExpressionType() != ExpressionType::COMPARE_EQUAL ||
 	    and_expr.GetExpressionType() != ExpressionType::CONJUNCTION_AND) {
 		return nullptr;
@@ -59,6 +59,9 @@ static unique_ptr<Expression> TryRewriteEqualOrIsNull(Expression &equal_expr, Ex
 
 	auto &equal_cast = equal_expr.Cast<BoundFunctionExpression>();
 	auto &and_cast = and_expr.Cast<BoundConjunctionExpression>();
+	if (equal_cast.IsVolatile()) {
+		return nullptr;
+	}
 
 	if (and_cast.GetChildren().size() != 2) {
 		return nullptr;
@@ -97,7 +100,7 @@ static unique_ptr<Expression> TryRewriteEqualOrIsNull(Expression &equal_expr, Ex
 	return nullptr;
 }
 
-unique_ptr<Expression> EqualOrNullSimplification::Apply(LogicalOperator &op, vector<reference<Expression>> &bindings,
+std::unique_ptr<Expression> EqualOrNullSimplification::Apply(LogicalOperator &op, std::vector<std::reference_wrapper<Expression>> &bindings,
                                                         bool &changes_made, bool is_root) {
 	if (!IsPredicateRoot(op, is_root)) {
 		return nullptr;

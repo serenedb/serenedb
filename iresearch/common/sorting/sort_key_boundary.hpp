@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include "iresearch/common/mutex.hpp"
+#include <absl/synchronization/mutex.h>
 #include "iresearch/common/published_value.hpp"
 #include "iresearch/common/types/data_chunk.hpp"
 #include "iresearch/common/types/selection_vector.hpp"
@@ -21,7 +21,7 @@ namespace duckdb {
 class SortKeyBoundary {
 public:
 	SortKeyBoundary(const LogicalType &first_type, OrderModifiers first_modifiers,
-	                shared_ptr<DynamicFilterData> dynamic_filter);
+	                std::shared_ptr<DynamicFilterData> dynamic_filter);
 
 	idx_t Version() const {
 		return key.Version();
@@ -32,10 +32,10 @@ public:
 	}
 	bool Update(string_t key);
 	struct Quantile {
-		string key;
+		std::string key;
 		idx_t rows;
 	};
-	void Contribute(idx_t producer, vector<Quantile> quantiles, idx_t limit);
+	void Contribute(idx_t producer, std::vector<Quantile> quantiles, idx_t limit);
 	idx_t NewProducer() {
 		return producers.fetch_add(1, std::memory_order_relaxed);
 	}
@@ -43,29 +43,29 @@ public:
 
 private:
 	struct Point {
-		const string *key;
+		const std::string *key;
 		idx_t rows;
 	};
 
-	PublishedValue<string> key;
-	annotated_mutex lock;
-	vector<vector<Quantile>> reports DUCKDB_GUARDED_BY(lock);
-	vector<Point> points DUCKDB_GUARDED_BY(lock);
-	atomic<idx_t> producers {0};
-	const shared_ptr<DynamicFilterData> dynamic_filter;
+	PublishedValue<std::string> key;
+	absl::Mutex lock;
+	std::vector<std::vector<Quantile>> reports ABSL_GUARDED_BY(lock);
+	std::vector<Point> points ABSL_GUARDED_BY(lock);
+	std::atomic<idx_t> producers {0};
+	const std::shared_ptr<DynamicFilterData> dynamic_filter;
 	const OrderModifiers first_modifiers;
-	Vector first_value DUCKDB_GUARDED_BY(lock);
-	Value dynamic_value DUCKDB_GUARDED_BY(lock);
+	Vector first_value ABSL_GUARDED_BY(lock);
+	Value dynamic_value ABSL_GUARDED_BY(lock);
 };
 
 class SortKeyBoundaryFilter {
 public:
-	SortKeyBoundaryFilter(Allocator &allocator, const vector<LogicalType> &types, vector<OrderModifiers> modifiers);
+	SortKeyBoundaryFilter(Allocator &allocator, const std::vector<LogicalType> &types, std::vector<OrderModifiers> modifiers);
 
 	bool Refresh(const SortKeyBoundary &boundary);
 	idx_t Select(DataChunk &keys, bool inclusive, SelectionVector &sel, idx_t &before);
 	idx_t Admit(DataChunk &keys, SelectionVector &sel);
-	const string &Key() const {
+	const std::string &Key() const {
 		return key;
 	}
 
@@ -77,18 +77,18 @@ private:
 	idx_t SelectOrdered(DataChunk &keys, bool inclusive, SelectionVector &sel, idx_t &before);
 
 private:
-	const vector<OrderModifiers> modifiers;
+	const std::vector<OrderModifiers> modifiers;
 	DataChunk compare_chunk;
 	DataChunk boundary_values;
 	VectorCache comparison_cache;
 	Vector comparison;
 	SelectionVector ties;
-	string key;
+	std::string key;
 	idx_t version = 0;
 	bool is_set = false;
-	unique_ptr<Vector> dictionary_orders;
+	std::unique_ptr<Vector> dictionary_orders;
 	idx_t dictionary_capacity = 0;
-	string dictionary_id;
+	std::string dictionary_id;
 	idx_t dictionary_version = 0;
 };
 

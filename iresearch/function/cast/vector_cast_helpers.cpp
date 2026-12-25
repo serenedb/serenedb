@@ -48,7 +48,7 @@ static string_t HandleString(Vector &vec, const char *buf, idx_t start, idx_t en
 	auto string_data = allocated_string.GetDataWriteable();
 	bool quoted = false;
 	char quote_char = '\0';
-	vector<char> scopes;
+	std::vector<char> scopes;
 	const char *written = RewriteSpecials(string_data, text, NESTED_TEXT_SPECIALS, [&](char *&out, idx_t at) -> idx_t {
 		const char current_char = text[at];
 		if (current_char == '\\' &&
@@ -229,8 +229,8 @@ idx_t VectorStringToMap::CountPartsMap(const string_t &input, const CastParamete
 }
 
 // ------- STRUCT SPLIT -------
-bool VectorStringToStruct::SplitStruct(const string_t &input, vector<Vector> &varchar_vectors, idx_t &row_idx,
-                                       string_map_t<idx_t> &child_names, vector<reference<ValidityMask>> &child_masks) {
+bool VectorStringToStruct::SplitStruct(const string_t &input, std::vector<Vector> &varchar_vectors, idx_t &row_idx,
+                                       string_map_t<idx_t> &child_names, std::vector<std::reference_wrapper<ValidityMask>> &child_masks) {
 	const char *buf = input.GetData();
 	Vector temp_vec(LogicalType::VARCHAR);
 	optional_idx named;

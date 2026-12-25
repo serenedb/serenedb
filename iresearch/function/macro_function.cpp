@@ -8,6 +8,7 @@
 #include "iresearch/catalog/catalog_entry/scalar_function_catalog_entry.hpp"
 #include "iresearch/catalog/catalog_entry/scalar_macro_catalog_entry.hpp"
 #include "iresearch/catalog/default/default_types.hpp"
+#include "iresearch/common/extension_type_info.hpp"
 #include "iresearch/function/scalar_macro_function.hpp"
 #include "iresearch/function/table_macro_function.hpp"
 #include "iresearch/parser/expression/columnref_expression.hpp"
@@ -25,12 +26,12 @@ namespace duckdb {
 MacroFunction::MacroFunction(MacroType type) : type(type) {
 }
 
-string FormatMacroFunction(const MacroFunction &function, const Identifier &name) {
+std::string FormatMacroFunction(const MacroFunction &function, const Identifier &name) {
 	idx_t param_idx = 0;
 	return absl::StrCat(
 	    SQLIdentifier::ToString(name.GetIdentifierName()), "(",
 	    absl::StrJoin(function.parameters, ", ",
-	                  [&](string *out, const unique_ptr<ParsedExpression> &param) {
+	                  [&](std::string *out, const std::unique_ptr<ParsedExpression> &param) {
 		                  const auto &param_name = param->Cast<ColumnRefExpression>().GetColumnName();
 		                  absl::StrAppend(out, param_name.GetIdentifierName());
 		                  if (!function.types.empty() && function.types[param_idx] != LogicalType::UNKNOWN) {
@@ -57,7 +58,7 @@ static int64_t ArgumentCastCost(ClientContext &context, const LogicalType &argum
 }
 
 optional_idx MacroFunction::Cost(ClientContext &context, const MacroCatalogEntry &macro,
-                                 const vector<LogicalType> &arguments) {
+                                 const std::vector<LogicalType> &arguments) {
 	optional_idx result;
 	for (auto &function : macro.macros) {
 		auto &parameters = function->parameters;
@@ -82,9 +83,9 @@ optional_idx MacroFunction::Cost(ClientContext &context, const MacroCatalogEntry
 
 MacroBindResult MacroFunction::BindMacroFunction(
     Binder &binder, const MacroCatalogEntry &macro, FunctionExpression &function_expr,
-    vector<unique_ptr<ParsedExpression>> &positional_arguments,
-    InsertionOrderPreservingMap<unique_ptr<ParsedExpression>, Identifier, identifier_map_t<idx_t>> &named_arguments,
-    idx_t depth, optional_ptr<vector<DummyBinding>> lambda_bindings, optional_ptr<ExpressionBinder> argument_binder,
+    std::vector<std::unique_ptr<ParsedExpression>> &positional_arguments,
+    InsertionOrderPreservingMap<std::unique_ptr<ParsedExpression>, Identifier, identifier_map_t<idx_t>> &named_arguments,
+    idx_t depth, optional_ptr<std::vector<DummyBinding>> lambda_bindings, optional_ptr<ExpressionBinder> argument_binder,
     optional_ptr<MacroBoundArguments> bound_arguments) {
 	const auto &functions = macro.macros;
 	const auto &name = macro.name;
@@ -115,13 +116,13 @@ MacroBindResult MacroFunction::BindMacroFunction(
 	};
 
 	// Find argument types and separate positional and default arguments
-	vector<LogicalType> positional_arg_types;
+	std::vector<LogicalType> positional_arg_types;
 	InsertionOrderPreservingMap<LogicalType, Identifier, identifier_map_t<idx_t>> named_arg_types;
 	idx_t argument_idx = 0;
 	for (auto &arg : function_expr.GetArgumentsMutable()) {
 		auto arg_copy = arg.GetExpression().Copy();
 		LogicalType arg_type = LogicalType::UNKNOWN;
-		unique_ptr<Expression> bound_arg;
+		std::unique_ptr<Expression> bound_arg;
 		const bool bind_in_place = bound_arguments && argument_idx < bound_arguments->bind_in_place.size() &&
 		                           bound_arguments->bind_in_place[argument_idx];
 		argument_idx++;
@@ -169,7 +170,7 @@ MacroBindResult MacroFunction::BindMacroFunction(
 
 	// Check for each macro function if it matches the number of positional arguments
 	auto lowest_cost = NumericLimits<idx_t>::Maximum();
-	vector<idx_t> result_indices;
+	std::vector<idx_t> result_indices;
 	for (idx_t function_idx = 0; function_idx < functions.size(); function_idx++) {
 		auto &function = functions[function_idx];
 
@@ -257,7 +258,7 @@ MacroBindResult MacroFunction::BindMacroFunction(
 	}
 
 	if (result_indices.size() != 1) {
-		string error;
+		std::string error;
 		if (result_indices.empty()) {
 			// No matching function found
 			error = absl::StrCat("Macro ", SQLIdentifier::ToString(name),
@@ -295,7 +296,7 @@ MacroBindResult MacroFunction::BindMacroFunction(
 		if (parameter_types[param_idx] != LogicalType::UNKNOWN) {
 			// This macro parameter is typed, add a cast
 			auto &positional_arg = positional_arguments[param_idx];
-			positional_arg = make_uniq<CastExpression>(parameter_types[param_idx], std::move(positional_arg));
+			positional_arg = std::make_unique<CastExpression>(parameter_types[param_idx], std::move(positional_arg));
 			if (bound_arguments && bound_arguments->positional[param_idx]) {
 				auto &bound = bound_arguments->positional[param_idx];
 				bound = BoundCastExpression::AddCastToType(binder, std::move(bound), parameter_types[param_idx]);
@@ -312,7 +313,7 @@ MacroBindResult MacroFunction::BindMacroFunction(
 			if (parameter_types[param_idx] != LogicalType::UNKNOWN) {
 				// This macro parameter is typed, add a cast
 				auto &named_arg = named_arg_it->second;
-				named_arg = make_uniq<CastExpression>(parameter_types[param_idx], std::move(named_arg));
+				named_arg = std::make_unique<CastExpression>(parameter_types[param_idx], std::move(named_arg));
 				if (bound_arguments) {
 					auto bound = bound_arguments->named.find(param_name);
 					if (bound != bound_arguments->named.end()) {
@@ -330,20 +331,20 @@ MacroBindResult MacroFunction::BindMacroFunction(
 		named_arg = default_it->second->Copy();
 		if (parameter_types[param_idx] != LogicalType::UNKNOWN) {
 			// This macro parameter is typed, add a cast
-			named_arg = make_uniq<CastExpression>(parameter_types[param_idx], std::move(named_arg));
+			named_arg = std::make_unique<CastExpression>(parameter_types[param_idx], std::move(named_arg));
 		}
 	}
 
 	return MacroBindResult(macro_idx);
 }
 
-unique_ptr<DummyBinding> MacroFunction::CreateDummyBinding(
-    const MacroFunction &macro_def, const Identifier &name, vector<unique_ptr<ParsedExpression>> &positional_arguments,
-    InsertionOrderPreservingMap<unique_ptr<ParsedExpression>, Identifier, identifier_map_t<idx_t>> &named_arguments) {
+std::unique_ptr<DummyBinding> MacroFunction::CreateDummyBinding(
+    const MacroFunction &macro_def, const Identifier &name, std::vector<std::unique_ptr<ParsedExpression>> &positional_arguments,
+    InsertionOrderPreservingMap<std::unique_ptr<ParsedExpression>, Identifier, identifier_map_t<idx_t>> &named_arguments) {
 	// create a MacroBinding to bind this macro's parameters to its arguments
-	vector<LogicalType> types = macro_def.types;
+	std::vector<LogicalType> types = macro_def.types;
 	types.resize(macro_def.parameters.size(), LogicalType::UNKNOWN);
-	vector<Identifier> names;
+	std::vector<Identifier> names;
 	for (idx_t i = 0; i < positional_arguments.size(); i++) {
 		names.emplace_back(macro_def.parameters[i]->Cast<ColumnRefExpression>().GetColumnName());
 	}
@@ -352,12 +353,12 @@ unique_ptr<DummyBinding> MacroFunction::CreateDummyBinding(
 		positional_arguments.push_back(std::move(kv.second)); // push defaults into positionals
 	}
 
-	auto res = make_uniq<DummyBinding>(types, names, name.GetIdentifierName());
+	auto res = std::make_unique<DummyBinding>(types, names, name.GetIdentifierName());
 	res->arguments = &positional_arguments;
 	return res;
 }
 
-vector<LogicalType> MacroFunction::ParameterTypes() const {
+std::vector<LogicalType> MacroFunction::ParameterTypes() const {
 	auto result = types;
 	result.resize(parameters.size(), LogicalType::UNKNOWN);
 	return result;
@@ -375,7 +376,7 @@ LogicalType MacroFunction::ResultType() const {
 }
 
 LogicalType MacroFunction::WithoutTypmod(const LogicalType &type, optional_ptr<ClientContext> context) {
-	if (type.HasAlias()) {
+	if (type.HasAlias() || ExtensionTypeInfo::GetCatalogOid(type).IsValid()) {
 		return type;
 	}
 	if (type.id() == LogicalTypeId::DECIMAL) {
@@ -405,11 +406,11 @@ bool MacroFunction::ResultNeedsCast(const LogicalType &result, const LogicalType
 	return WithoutTypmod(result) != WithoutTypmod(declared);
 }
 
-bool MacroFunction::HasParameterTypes(const vector<LogicalType> &parameter_types) const {
+bool MacroFunction::HasParameterTypes(const std::vector<LogicalType> &parameter_types) const {
 	return ParameterTypes() == parameter_types;
 }
 
-string MacroFunction::ParameterTypesToString(const vector<LogicalType> &parameter_types) {
+std::string MacroFunction::ParameterTypesToString(const std::vector<LogicalType> &parameter_types) {
 	return absl::StrJoin(parameter_types, ", ", ToStringFormatter());
 }
 
@@ -436,11 +437,15 @@ void MacroFunction::CopyProperties(MacroFunction &other) const {
 	other.comment = comment;
 }
 
-string MacroFunction::ToSQL() const {
+std::string MacroFunction::ToSQL() const {
+	std::string returns;
+	if (type == MacroType::SCALAR_MACRO && return_types.size() == 1 && !IsVoid(return_types[0])) {
+		returns = absl::StrCat(" RETURNS ", return_types[0].ToString());
+	}
 	idx_t param_idx = 0;
 	return absl::StrCat("(",
 	                    absl::StrJoin(parameters, ", ",
-	                                  [&](string *out, const unique_ptr<ParsedExpression> &param) {
+	                                  [&](std::string *out, const std::unique_ptr<ParsedExpression> &param) {
 		                                  const auto &param_name = param->Cast<ColumnRefExpression>().GetColumnName();
 		                                  SQLIdentifierFormatter()(out, param_name);
 		                                  const auto &type = types[param_idx++];
@@ -452,7 +457,7 @@ string MacroFunction::ToSQL() const {
 			                                  absl::StrAppend(out, " := ", it->second->ToString());
 		                                  }
 	                                  }),
-	                    ") AS ");
+	                    ")", returns, " AS ");
 }
 
 } // namespace duckdb

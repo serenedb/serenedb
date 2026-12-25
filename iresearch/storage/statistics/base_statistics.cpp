@@ -23,7 +23,7 @@ BaseStatistics::BaseStatistics(LogicalType type) {
 BaseStatistics BaseStatistics::FromChildStats(LogicalType type, std::span<BaseStatistics> child_stats) {
 	BaseStatistics result;
 	result.type = std::move(type);
-	result.child_stats = unsafe_unique_array<BaseStatistics>(new BaseStatistics[child_stats.size()]);
+	result.child_stats = std::unique_ptr<BaseStatistics[]>(new BaseStatistics[child_stats.size()]);
 	for (idx_t i = 0; i < child_stats.size(); i++) {
 		result.child_stats[i] = std::move(child_stats[i]);
 	}
@@ -364,7 +364,7 @@ void BaseStatistics::Copy(const BaseStatistics &other) {
 	}
 }
 
-unique_ptr<BaseStatistics> BaseStatistics::PushdownExtract(const StorageIndex &index) const {
+std::unique_ptr<BaseStatistics> BaseStatistics::PushdownExtract(const StorageIndex &index) const {
 	auto stats_type = GetStatsType();
 	switch (stats_type) {
 	case StatisticsType::STRUCT_STATS:
@@ -382,8 +382,8 @@ BaseStatistics BaseStatistics::Copy() const {
 	return result;
 }
 
-unique_ptr<BaseStatistics> BaseStatistics::ToUnique() const {
-	auto result = unique_ptr<BaseStatistics>(new BaseStatistics(type));
+std::unique_ptr<BaseStatistics> BaseStatistics::ToUnique() const {
+	auto result = std::unique_ptr<BaseStatistics>(new BaseStatistics(type));
 	result->Copy(*this);
 	return result;
 }
@@ -571,7 +571,7 @@ Value BaseStatistics::ToStruct() const {
 	return Value::STRUCT(std::move(children));
 }
 
-string BaseStatistics::ToString() const {
+std::string BaseStatistics::ToString() const {
 	return ToStruct().ToString();
 }
 
@@ -658,7 +658,7 @@ BaseStatistics BaseStatistics::FromConstantType(const Value &input) {
 	}
 	case StatisticsType::STRUCT_STATS: {
 		auto &child_types = StructType::GetChildTypes(input.type());
-		vector<BaseStatistics> child_stats;
+		std::vector<BaseStatistics> child_stats;
 		child_stats.reserve(child_types.size());
 		if (input.IsNull()) {
 			for (idx_t i = 0; i < child_types.size(); i++) {

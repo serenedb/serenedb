@@ -12,7 +12,7 @@
 #include "iresearch/main/client_context.hpp"
 
 #include "iresearch/common/common.hpp"
-#include "iresearch/common/mutex.hpp"
+#include <absl/synchronization/mutex.h>
 #include "iresearch/common/optional_ptr.hpp"
 
 #include "iresearch/database_connector/pool.hpp"
@@ -31,8 +31,6 @@ public:
 
 public:
 	bool TryGetConnection(PostgresPoolConnection &connection);
-
-	static void ValidatePoolAcquireMode(ClientContext &context, SetScope scope, Value &parameter);
 
 protected:
 	std::unique_ptr<PostgresConnection> CreateNewConnection() override;

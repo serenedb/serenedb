@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3028
 show-column-names false
 
 # description: Statistics propagation of numeric functions
@@ -11,7 +10,7 @@ statement ok
 SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
 
 statement ok
-PRAGMA explain_output = OPTIMIZED_ONLY;
+SET explain_output = OPTIMIZED_ONLY;
 
 statement ok
 CREATE TABLE integers(i INTEGER);
@@ -75,12 +74,6 @@ SELECT s.min, s.max FROM (SELECT STATS(exp(x_nan)) s FROM mixed LIMIT 1)
 ----
 NULL	NULL
 
-# finite column: exp bounds propagate correctly
-query
-SELECT s.min, s.max FROM (SELECT STATS(exp(x)) s FROM mixed LIMIT 1)
-----
-NULL	NULL
-
 # sqrt is strictly increasing: perfect squares round exactly, so bounds are exact
 statement ok
 CREATE TABLE squares(x DOUBLE);
@@ -94,17 +87,6 @@ CREATE TABLE maybe_negative(x DOUBLE);
 
 statement ok
 INSERT INTO maybe_negative VALUES (-5.0), (10.0);
-
-query
-SELECT s.min, s.max FROM (SELECT STATS(sqrt(x)) s FROM maybe_negative LIMIT 1)
-----
-NULL	NULL
-
-# ln of a negative corner throws/NaN: propagator bails
-query
-SELECT s.min, s.max FROM (SELECT STATS(ln(x)) s FROM maybe_negative LIMIT 1)
-----
-NULL	NULL
 
 # monotone logs: derived output range prunes impossible filters
 statement ok

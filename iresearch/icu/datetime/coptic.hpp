@@ -18,7 +18,7 @@ namespace datetime {
 //! only in the day their first year starts on and in how they name their years.
 class CopticEthiopicCalendar : public FieldCalendar {
 public:
-	explicit CopticEthiopicCalendar(unique_ptr<TimeZone> zone) : FieldCalendar(std::move(zone)) {
+	explicit CopticEthiopicCalendar(std::unique_ptr<TimeZone> zone) : FieldCalendar(std::move(zone)) {
 	}
 
 protected:
@@ -42,14 +42,14 @@ public:
 	static constexpr int32_t BCE = 0;
 	static constexpr int32_t CE = 1;
 
-	explicit CopticCalendar(unique_ptr<TimeZone> zone) : CopticEthiopicCalendar(std::move(zone)) {
+	explicit CopticCalendar(std::unique_ptr<TimeZone> zone) : CopticEthiopicCalendar(std::move(zone)) {
 	}
 
 	const char *GetType() const override {
 		return "coptic";
 	}
-	unique_ptr<Calendar> Copy() const override {
-		return unique_ptr<Calendar>(new CopticCalendar(*this));
+	std::unique_ptr<Calendar> Copy() const override {
+		return std::unique_ptr<Calendar>(new CopticCalendar(*this));
 	}
 
 protected:
@@ -76,14 +76,14 @@ public:
 	//! Amete Alem 5501 is Amete Mihret 1
 	static constexpr int32_t AMETE_MIHRET_DELTA = 5500;
 
-	explicit EthiopicCalendar(unique_ptr<TimeZone> zone) : CopticEthiopicCalendar(std::move(zone)) {
+	explicit EthiopicCalendar(std::unique_ptr<TimeZone> zone) : CopticEthiopicCalendar(std::move(zone)) {
 	}
 
 	const char *GetType() const override {
 		return "ethiopic";
 	}
-	unique_ptr<Calendar> Copy() const override {
-		return unique_ptr<Calendar>(new EthiopicCalendar(*this));
+	std::unique_ptr<Calendar> Copy() const override {
+		return std::unique_ptr<Calendar>(new EthiopicCalendar(*this));
 	}
 
 protected:
@@ -104,14 +104,14 @@ protected:
 //! The Ethiopic calendar counting every year from the creation of the world, in a single era
 class EthiopicAmeteAlemCalendar : public EthiopicCalendar {
 public:
-	explicit EthiopicAmeteAlemCalendar(unique_ptr<TimeZone> zone) : EthiopicCalendar(std::move(zone)) {
+	explicit EthiopicAmeteAlemCalendar(std::unique_ptr<TimeZone> zone) : EthiopicCalendar(std::move(zone)) {
 	}
 
 	const char *GetType() const override {
 		return "ethiopic-amete-alem";
 	}
-	unique_ptr<Calendar> Copy() const override {
-		return unique_ptr<Calendar>(new EthiopicAmeteAlemCalendar(*this));
+	std::unique_ptr<Calendar> Copy() const override {
+		return std::unique_ptr<Calendar>(new EthiopicAmeteAlemCalendar(*this));
 	}
 
 protected:

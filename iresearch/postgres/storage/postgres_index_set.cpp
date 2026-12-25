@@ -19,11 +19,11 @@
 
 namespace duckdb {
 
-PostgresIndexSet::PostgresIndexSet(PostgresSchemaEntry &schema, unique_ptr<PostgresResultSlice> index_result_p)
+PostgresIndexSet::PostgresIndexSet(PostgresSchemaEntry &schema, std::unique_ptr<PostgresResultSlice> index_result_p)
     : PostgresInSchemaSet(schema, !index_result_p), index_result(std::move(index_result_p)) {
 }
 
-string PostgresIndexSet::GetInitializeQuery(const vector<string> &schemas, std::string_view index_name) {
+std::string PostgresIndexSet::GetInitializeQuery(const std::vector<std::string> &schemas, std::string_view index_name) {
 	constexpr std::string_view base_query = R"(
 SELECT pg_namespace.oid, tablename, indexname
 FROM pg_indexes
@@ -50,7 +50,7 @@ optional_ptr<CatalogEntry> PostgresIndexSet::CreateIndexEntry(PostgresTransactio
 	    QualifiedName(info.GetQualifiedName().Catalog(), schema.name, info.GetQualifiedName().Name()));
 	info.table = Identifier(table_name);
 	info.SetIndexName(Identifier(index_name));
-	auto index_entry = make_shared_ptr<PostgresIndexEntry>(catalog, schema, info, table_name);
+	auto index_entry = std::make_shared<PostgresIndexEntry>(catalog, schema, info, table_name);
 	return CreateEntry(transaction, std::move(index_entry));
 }
 
@@ -76,7 +76,7 @@ void PostgresIndexSet::LoadEntries(ClientContext &context, PostgresTransaction &
 	}
 }
 
-optional_ptr<CatalogEntry> PostgresIndexSet::ReloadEntry(PostgresTransaction &transaction, const string &index_name) {
+optional_ptr<CatalogEntry> PostgresIndexSet::ReloadEntry(PostgresTransaction &transaction, const std::string &index_name) {
 	if (PostgresUtils::UseInformationSchemaIntrospection(*transaction.GetContext())) {
 		return nullptr;
 	}
@@ -97,7 +97,7 @@ void PGUnqualifyColumnReferences(ParsedExpression &expr) {
 	ParsedExpressionIterator::EnumerateChildren(expr, PGUnqualifyColumnReferences);
 }
 
-string PGGetCreateIndexSQL(CreateIndexInfo &info, TableCatalogEntry &tbl) {
+std::string PGGetCreateIndexSQL(CreateIndexInfo &info, TableCatalogEntry &tbl) {
 	for (auto &expression : info.parsed_expressions) {
 		PGUnqualifyColumnReferences(*expression);
 	}
@@ -112,7 +112,8 @@ optional_ptr<CatalogEntry> PostgresIndexSet::CreateIndex(PostgresTransaction &tr
                                                          TableCatalogEntry &table) {
 	transaction.Query(PGGetCreateIndexSQL(info, table));
 	auto index_entry =
-	    make_shared_ptr<PostgresIndexEntry>(schema.ParentCatalog(), schema, info, table.name.GetIdentifierName());
+	    std::make_shared<PostgresIndexEntry>(schema.ParentCatalog(), schema, info, table.name.GetIdentifierName());
+	transaction.StageCatalogChange(*this);
 	return CreateEntry(transaction, std::move(index_entry));
 }
 

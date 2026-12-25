@@ -3,7 +3,7 @@
 #include "iresearch/catalog/acl.hpp"
 #include "iresearch/catalog/catalog_transaction.hpp"
 #include "iresearch/common/enums/role_capability.hpp"
-#include "iresearch/common/unordered_map.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
 
 #include <absl/algorithm/container.h>
 
@@ -46,7 +46,7 @@ inline constexpr RoleOptionKeyword ROLE_OPTIONS[] = {
     {RoleOption::BypassRls, "BYPASSRLS"},
 };
 
-DUCKDB_API string RoleOptionsToSQL(RoleOption set_options, RoleOption clear_options);
+DUCKDB_API std::string RoleOptionsToSQL(RoleOption set_options, RoleOption clear_options);
 
 struct Membership {
 	idx_t role = 0;
@@ -107,53 +107,53 @@ public:
 	struct Role {
 		idx_t role = 0;
 		RoleOption options = RoleOption::None;
-		vector<idx_t> closure;
-		vector<idx_t> settable;
-		vector<idx_t> administered;
-		vector<idx_t> memberships;
+		std::vector<idx_t> closure;
+		std::vector<idx_t> settable;
+		std::vector<idx_t> administered;
+		std::vector<idx_t> memberships;
 	};
 	struct Node {
-		string name;
+		std::string name;
 		RoleOption options = RoleOption::None;
-		vector<Membership> member_of;
+		std::vector<Membership> member_of;
 	};
 
-	SecuritySnapshot(unordered_map<idx_t, Node> nodes, unordered_map<string, idx_t> database_owners);
+	SecuritySnapshot(irs::containers::NodeHashMap<idx_t, Node> nodes, irs::containers::NodeHashMap<std::string, idx_t> database_owners);
 	SecuritySnapshot(const SecuritySnapshot &base, idx_t owner);
 	~SecuritySnapshot();
 
 	SecuritySnapshot(const SecuritySnapshot &) = delete;
 	SecuritySnapshot &operator=(const SecuritySnapshot &) = delete;
 
-	DUCKDB_API static shared_ptr<const SecuritySnapshot> Build(Catalog &catalog, CatalogTransaction transaction);
+	DUCKDB_API static std::shared_ptr<const SecuritySnapshot> Build(Catalog &catalog, CatalogTransaction transaction);
 	optional_ptr<const SecuritySnapshot> InDatabase(std::string_view database) const;
 
 	optional_ptr<const RoleAccess> Access(idx_t role) const;
 	optional_ptr<const Node> Find(idx_t role) const;
 	optional_idx FindByName(std::string_view name) const;
 	std::string_view NameOf(idx_t role) const;
-	vector<idx_t> InheritedRoles(idx_t role) const;
+	std::vector<idx_t> InheritedRoles(idx_t role) const;
 	optional_idx BestAdmin(idx_t member, idx_t role) const;
 
 	const idx_t version;
 
 private:
-	vector<idx_t> Reachable(idx_t role, bool Membership::*option) const;
+	std::vector<idx_t> Reachable(idx_t role, bool Membership::*option) const;
 	Role Compute(idx_t role) const;
-	void Install(vector<Role> roles_p);
+	void Install(std::vector<Role> roles_p);
 
 	optional_ptr<const SecuritySnapshot> base;
-	vector<idx_t> arena;
-	vector<RoleAccess> roles;
-	unordered_map<idx_t, Node> nodes;
-	unordered_map<string, idx_t> by_name;
-	unordered_map<string, idx_t> database_owners;
-	unordered_map<idx_t, shared_ptr<const SecuritySnapshot>> derived;
+	std::vector<idx_t> arena;
+	std::vector<RoleAccess> roles;
+	irs::containers::NodeHashMap<idx_t, Node> nodes;
+	irs::containers::NodeHashMap<std::string, idx_t> by_name;
+	irs::containers::NodeHashMap<std::string, idx_t> database_owners;
+	irs::containers::NodeHashMap<idx_t, std::shared_ptr<const SecuritySnapshot>> derived;
 };
 
 class SessionSecurity {
 public:
-	shared_ptr<const SecuritySnapshot> snapshot;
+	std::shared_ptr<const SecuritySnapshot> snapshot;
 	idx_t current_role_id = DConstants::INVALID_INDEX;
 	idx_t session_role = DConstants::INVALID_INDEX;
 
@@ -169,13 +169,13 @@ public:
 	DUCKDB_API const RoleAccess &AccessIn(const RoleAccess &role, std::string_view database) const;
 
 private:
-	void Install(ClientContext &context, shared_ptr<const SecuritySnapshot> installed);
+	void Install(ClientContext &context, std::shared_ptr<const SecuritySnapshot> installed);
 
 	optional_ptr<const RoleAccess> current_role = &RoleAccess::System();
 	RoleAccess unknown_role;
-	shared_ptr<const SecuritySnapshot> local;
+	std::shared_ptr<const SecuritySnapshot> local;
 	idx_t local_version = 0;
-	shared_ptr<const SecuritySnapshot> base;
+	std::shared_ptr<const SecuritySnapshot> base;
 	Identifier database;
 };
 

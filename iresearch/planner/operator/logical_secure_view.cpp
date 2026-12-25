@@ -51,14 +51,14 @@ static bool EmitsRowsAsRead(const LogicalOperator &op) {
 LogicalSecureView::LogicalSecureView() : LogicalOperator(LogicalOperatorType::LOGICAL_SECURE_VIEW) {
 }
 
-LogicalSecureView::LogicalSecureView(string view_name_p, unique_ptr<LogicalOperator> child)
+LogicalSecureView::LogicalSecureView(std::string view_name_p, std::unique_ptr<LogicalOperator> child)
     : LogicalOperator(LogicalOperatorType::LOGICAL_SECURE_VIEW), view_name(std::move(view_name_p)) {
 	children.push_back(std::move(child));
 }
 
-LogicalSecureView::LogicalSecureView(string view_name_p, QualifiedName source_name_p,
-                                     vector<LogicalType> source_types_p, optional_ptr<BoundAtClause> at_clause,
-                                     unique_ptr<LogicalOperator> child)
+LogicalSecureView::LogicalSecureView(std::string view_name_p, QualifiedName source_name_p,
+                                     std::vector<LogicalType> source_types_p, optional_ptr<BoundAtClause> at_clause,
+                                     std::unique_ptr<LogicalOperator> child)
     : LogicalOperator(LogicalOperatorType::LOGICAL_SECURE_VIEW), view_name(std::move(view_name_p)), has_source(true),
       source_name(std::move(source_name_p)), source_types(std::move(source_types_p)),
       has_at_clause(at_clause != nullptr) {
@@ -70,7 +70,7 @@ LogicalSecureView::LogicalSecureView(string view_name_p, QualifiedName source_na
 	D_ASSERT(output_bindings.size() == source_types.size());
 	for (idx_t i = 0; i < source_types.size(); i++) {
 		output_expressions.push_back(
-		    make_uniq<BoundColumnRefExpression>(source_types[i], ColumnBinding(TableIndex(0), ProjectionIndex(i))));
+		    std::make_unique<BoundColumnRefExpression>(source_types[i], ColumnBinding(TableIndex(0), ProjectionIndex(i))));
 	}
 	children.push_back(std::move(child));
 }
@@ -84,12 +84,22 @@ void LogicalSecureView::AnalyzeStatistics(LogicalOperator &plan) {
 	}
 }
 
-vector<ColumnBinding> LogicalSecureView::GetColumnBindings() {
+std::vector<ColumnBinding> LogicalSecureView::GetColumnBindings() {
 	return GetDerivedColumnBindings();
 }
 
-InsertionOrderPreservingMap<string> LogicalSecureView::ParamsToString() const {
-	InsertionOrderPreservingMap<string> result;
+idx_t LogicalSecureView::EstimateCardinality(ClientContext &context) {
+	if (has_estimated_cardinality) {
+		return estimated_cardinality;
+	}
+	if (!propagate_statistics) {
+		return children[0]->EstimateCardinality(context);
+	}
+	return LogicalOperator::EstimateCardinality(context);
+}
+
+InsertionOrderPreservingMap<std::string> LogicalSecureView::ParamsToString() const {
+	InsertionOrderPreservingMap<std::string> result;
 	result["View"] = view_name;
 	if (!pushed_filters.empty()) {
 		result["Filters"] = absl::StrJoin(pushed_filters, "\n");

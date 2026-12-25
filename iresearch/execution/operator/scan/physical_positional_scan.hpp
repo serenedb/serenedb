@@ -21,20 +21,20 @@ public:
 
 public:
 	//! Regular Table Scan
-	PhysicalPositionalScan(PhysicalPlan &physical_plan, vector<LogicalType> types, PhysicalOperator &left,
+	PhysicalPositionalScan(PhysicalPlan &physical_plan, std::vector<LogicalType> types, PhysicalOperator &left,
 	                       PhysicalOperator &right);
 
 	//! The child table functions
-	vector<reference<PhysicalOperator>> child_tables;
+	std::vector<std::reference_wrapper<PhysicalOperator>> child_tables;
 
 public:
 	bool Equals(const PhysicalOperator &other) const override;
-	vector<const_reference<PhysicalOperator>> GetChildren() const override;
+	std::vector<std::reference_wrapper<const PhysicalOperator>> GetChildren() const override;
 
 public:
-	unique_ptr<LocalSourceState> GetLocalSourceState(ExecutionContext &context,
+	std::unique_ptr<LocalSourceState> GetLocalSourceState(ExecutionContext &context,
 	                                                 GlobalSourceState &gstate) const override;
-	unique_ptr<GlobalSourceState> GetGlobalSourceState(ClientContext &context) const override;
+	std::unique_ptr<GlobalSourceState> GetGlobalSourceState(ClientContext &context) const override;
 	SourceResultType GetDataInternal(ExecutionContext &context, DataChunk &chunk,
 	                                 OperatorSourceInput &input) const override;
 

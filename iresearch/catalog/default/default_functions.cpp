@@ -17,112 +17,9 @@
 namespace duckdb {
 
 static const DefaultMacro internal_macros[] = {
-    {DEFAULT_SCHEMA, "current_role", "() AS 'duckdb'"}, // user name of current execution context
-    {DEFAULT_SCHEMA, "current_user", "() AS 'duckdb'"}, // user name of current execution context
-    {DEFAULT_SCHEMA, "current_catalog",
-     "() AS main.current_database()"},              // name of current database (called "catalog" in the SQL standard)
-    {DEFAULT_SCHEMA, "user", "() AS current_user"}, // equivalent to current_user
-    {DEFAULT_SCHEMA, "session_user", "() AS 'duckdb'"}, // session user name
-    {"pg_catalog", "inet_client_addr", "() AS NULL"},   // address of the remote connection
-    {"pg_catalog", "inet_client_port", "() AS NULL"},   // port of the remote connection
-    {"pg_catalog", "inet_server_addr", "() AS NULL"},   // address of the local connection
-    {"pg_catalog", "inet_server_port", "() AS NULL"},   // port of the local connection
-    {"pg_catalog", "pg_my_temp_schema", "() AS 0"},     // OID of session's temporary schema, or 0 if none
-    {"pg_catalog", "pg_is_other_temp_schema", "(schema_id) AS false"}, // is schema another session's temporary schema?
-
-    {"pg_catalog", "pg_conf_load_time", "() AS current_timestamp"},        // configuration load time
-    {"pg_catalog", "pg_postmaster_start_time", "() AS current_timestamp"}, // server start time
-
-    {"pg_catalog", "pg_typeof", "(expression) AS lower(typeof(expression))"}, // get the data type of any value
-
-    {"pg_catalog", "current_database",
-     "() AS system.main.current_database()"}, // name of current database (called "catalog" in the SQL standard)
-    {"pg_catalog", "current_query",
-     "() AS system.main.current_query()"}, // the currently executing query (NULL if not inside a plpgsql function)
-    {"pg_catalog", "current_schema", "() AS system.main.current_schema()"}, // name of current schema
-    {"pg_catalog", "current_schemas",
-     "(include_implicit) AS system.main.current_schemas(include_implicit)"}, // names of schemas in search path
-
-    // privilege functions
-    {"pg_catalog", "has_any_column_privilege",
-     "(\"table\", privilege) AS true, (user, \"table\", privilege) AS true"}, // boolean  //does current/named user have
-                                                                              // privilege for any column of table
-    {"pg_catalog", "has_column_privilege",
-     "(\"table\", \"column\", privilege) AS true, (user, \"table\", \"column\", privilege) AS true"}, // boolean  //does
-                                                                                                      // current/named
-                                                                                                      // user have
-                                                                                                      // privilege for
-                                                                                                      // column
-    {"pg_catalog", "has_database_privilege",
-     "(database, privilege) AS true, (user, database, privilege) AS true"}, // boolean  //does current/named user have
-                                                                            // privilege for database
-    {"pg_catalog", "has_foreign_data_wrapper_privilege",
-     "(fdw, privilege) AS true, (user, fdw, privilege) AS true"}, // boolean  //does current/named user have privilege
-                                                                  // for foreign-data wrapper
-    {"pg_catalog", "has_function_privilege",
-     "(function, privilege) AS true, (user, function, privilege) AS true"}, // boolean  //does current/named user have
-                                                                            // privilege for function
-    {"pg_catalog", "has_language_privilege",
-     "(language, privilege) AS true, (user, language, privilege) AS true"}, // boolean  //does current/named user have
-                                                                            // privilege for language
-    {"pg_catalog", "has_schema_privilege",
-     "(schema, privilege) AS true, (user, schema, privilege) AS true"}, // boolean  //does current/named user have
-                                                                        // privilege for schema
-    {"pg_catalog", "has_sequence_privilege",
-     "(sequence, privilege) AS true, (user, sequence, privilege) AS true"}, // boolean  //does current/named user have
-                                                                            // privilege for sequence
-    {"pg_catalog", "has_server_privilege",
-     "(server, privilege) AS true, (user, server, privilege) AS true"}, // boolean  //does current/named user have
-                                                                        // privilege for foreign server
-    {"pg_catalog", "has_table_privilege",
-     "(\"table\", privilege) AS true, (user, \"table\", privilege) AS true"}, // boolean  //does current/named user have
-                                                                              // privilege for table
-    {"pg_catalog", "has_tablespace_privilege",
-     "(tablespace, privilege) AS true, (user, tablespace, privilege) AS true"}, // boolean  //does current/named user
-                                                                                // have privilege for tablespace
-
-    // various postgres system functions
-    {"pg_catalog", "pg_get_expr", "(pg_node_tree, relation_oid) AS pg_node_tree"},
-    {"pg_catalog", "format_pg_type",
-     "(logical_type, type_name) AS case upper(logical_type) when 'FLOAT' then 'float4' when 'DOUBLE' then 'float8' "
-     "when 'DECIMAL' then 'numeric' when 'ENUM' then lower(type_name) when 'VARCHAR' then 'varchar' when 'BLOB' then "
-     "'bytea' when 'TIMESTAMP' then 'timestamp' when 'TIME' then 'time' when 'TIMESTAMP WITH TIME ZONE' then "
-     "'timestamptz' when 'TIME WITH TIME ZONE' then 'timetz' when 'SMALLINT' then 'int2' when 'INTEGER' then 'int4' "
-     "when 'BIGINT' then 'int8' when 'BOOLEAN' then 'bool' else lower(logical_type) end"},
-    {"pg_catalog", "map_to_pg_oid",
-     "(type_name) AS case type_name when 'bool' then 16 when 'int16' then 21 when 'int' then 23 when 'bigint' then 20 "
-     "when 'date' then 1082 when 'time' then 1083 when 'datetime' then 1114 when 'dec' then 1700 when 'float' then 700 "
-     "when 'double' then 701 when 'bpchar' then 1043 when 'binary' then 17 when 'interval' then 1186 when "
-     "'timestamptz' then 1184 when 'timestamp with time zone' then 1184 when 'timetz' then 1266 when 'time with time "
-     "zone' then 1266 when 'bit' then 1560 when 'guid' then 2950 else null end"}, // map duckdb_oid to pg_oid. If no
-                                                                                  // corresponding type, return null
-
-    {"pg_catalog", "pg_has_role",
-     "(user, role, privilege) AS true, (role, privilege) AS true"}, // boolean  //does current/named user have privilege
-                                                                    // for role
-
-    {"pg_catalog", "col_description", "(table_oid, column_number) AS NULL"}, // get comment for a table column
-    {"pg_catalog", "obj_description", "(object_oid, catalog_name) AS NULL"}, // get comment for a database object
-    {"pg_catalog", "shobj_description",
-     "(object_oid, catalog_name) AS NULL"}, // get comment for a shared database object
-
-    // visibility functions
-    {"pg_catalog", "pg_collation_is_visible", "(collation_oid) AS true"},
-    {"pg_catalog", "pg_conversion_is_visible", "(conversion_oid) AS true"},
-    {"pg_catalog", "pg_function_is_visible", "(function_oid) AS true"},
-    {"pg_catalog", "pg_opclass_is_visible", "(opclass_oid) AS true"},
-    {"pg_catalog", "pg_operator_is_visible", "(operator_oid) AS true"},
-    {"pg_catalog", "pg_opfamily_is_visible", "(opclass_oid) AS true"},
-    {"pg_catalog", "pg_table_is_visible", "(table_oid) AS true"},
-    {"pg_catalog", "pg_ts_config_is_visible", "(config_oid) AS true"},
-    {"pg_catalog", "pg_ts_dict_is_visible", "(dict_oid) AS true"},
-    {"pg_catalog", "pg_ts_parser_is_visible", "(parser_oid) AS true"},
-    {"pg_catalog", "pg_ts_template_is_visible", "(template_oid) AS true"},
-    {"pg_catalog", "pg_type_is_visible", "(type_oid) AS true"},
-
-    {"pg_catalog", "pg_size_pretty", "(bytes) AS format_bytes(bytes)"},
+    {DEFAULT_SCHEMA, "current_catalog", "() AS main.current_database()"},
+    {DEFAULT_SCHEMA, "user", "() AS current_user"},
     {"pg_catalog", "pg_sleep", "(seconds) AS sleep_ms(CAST(seconds * 1000 AS BIGINT))"},
-
     {DEFAULT_SCHEMA, "if", "(a, b, c) AS CASE WHEN a THEN b ELSE c END"},
     {DEFAULT_SCHEMA, "assert_true",
      "(condition) AS CASE WHEN condition THEN NULL ELSE error('Assertion failed') END, "
@@ -226,30 +123,6 @@ static const DefaultMacro internal_macros[] = {
 
     {nullptr, nullptr, nullptr}};
 
-struct DefaultSystemMacro {
-	DefaultMacro macro;
-	const char *references[2];
-};
-
-static const DefaultSystemMacro system_macros[] = {
-    {{"pg_catalog", "pg_get_viewdef", "(oid) AS (select sql from %s() v where v.view_oid=oid)"}, {"views"}},
-    {{"pg_catalog", "pg_get_constraintdef",
-      "(constraint_oid) AS (select constraint_text from %s() d_constraint where "
-      "d_constraint.table_oid=constraint_oid//1000000 and d_constraint.constraint_index=constraint_oid%%1000000), "
-      "(constraint_oid, pretty_bool) AS pg_get_constraintdef(constraint_oid)"},
-     {"constraints"}},
-    {{"pg_catalog", "format_type",
-      "(type_oid, typemod) AS (select format_pg_type(logical_type, type_name) from %s() t where "
-      "t.type_oid=format_type.type_oid) || case when typemod>0 then concat('(', typemod//1000, ',', typemod%%1000, "
-      "')') else '' end"},
-     {"types"}},
-    {{nullptr, nullptr, nullptr}, {}}};
-
-struct DefaultMacroEntry {
-	const DefaultMacro *macro;
-	const char *const *references;
-};
-
 static void MarkBuiltinCalls(ParsedExpression &expr) {
 	if (expr.GetExpressionClass() == ExpressionClass::FUNCTION) {
 		auto &function = expr.Cast<FunctionExpression>();
@@ -263,9 +136,9 @@ static void MarkBuiltinCalls(ParsedExpression &expr) {
 	ParsedExpressionIterator::EnumerateChildren(expr, [](ParsedExpression &child) { MarkBuiltinCalls(child); });
 }
 
-unique_ptr<CreateMacroInfo> DefaultFunctionGenerator::CreateInternalMacroInfo(const DefaultMacro &default_macro) {
+std::unique_ptr<CreateMacroInfo> DefaultFunctionGenerator::CreateInternalMacroInfo(const DefaultMacro &default_macro) {
 	auto parser = Parser::GetBuiltinParser();
-	auto bind_info = make_uniq<CreateMacroInfo>(CatalogType::MACRO_ENTRY);
+	auto bind_info = std::make_unique<CreateMacroInfo>(CatalogType::MACRO_ENTRY);
 	// Build a full CREATE MACRO statement and let the parser handle parameters, types, and defaults.
 	// macro_definition may contain multiple comma-separated overloads, e.g. "(x) AS x, (x, y) AS x+y".
 	auto sql = absl::StrCat("CREATE MACRO __dummy__", default_macro.macro_definition);
@@ -295,20 +168,16 @@ unique_ptr<CreateMacroInfo> DefaultFunctionGenerator::CreateInternalMacroInfo(co
 	return bind_info;
 }
 
-unique_ptr<CreateFunctionInfo> DefaultFunctionGenerator::GetDefaultFunction(const Identifier &input_schema,
+std::unique_ptr<CreateFunctionInfo> DefaultFunctionGenerator::GetDefaultFunction(const Identifier &input_schema,
                                                                            const Identifier &input_name) const {
 	// (schema, name) -> macro, built once over the static macro literals: no per-call linear scan.
 	using key_t = std::pair<std::string_view, std::string_view>;
-	static const absl::flat_hash_map<key_t, DefaultMacroEntry, CaseInsensitivePairHash, CaseInsensitivePairEquality>
+	static const absl::flat_hash_map<key_t, const DefaultMacro *, CaseInsensitivePairHash, CaseInsensitivePairEquality>
 	    macro_index = [] {
-		    absl::flat_hash_map<key_t, DefaultMacroEntry, CaseInsensitivePairHash, CaseInsensitivePairEquality> m;
+		    absl::flat_hash_map<key_t, const DefaultMacro *, CaseInsensitivePairHash, CaseInsensitivePairEquality> m;
 		    for (idx_t index = 0; internal_macros[index].name != nullptr; index++) {
 			    auto &macro = internal_macros[index];
-			    m.emplace(key_t(macro.schema, macro.name), DefaultMacroEntry {&macro, nullptr});
-		    }
-		    for (idx_t index = 0; system_macros[index].macro.name != nullptr; index++) {
-			    auto &macro = system_macros[index].macro;
-			    m.emplace(key_t(macro.schema, macro.name), DefaultMacroEntry {&macro, system_macros[index].references});
+			    m.emplace(key_t(macro.schema, macro.name), &macro);
 		    }
 		    return m;
 	    }();
@@ -316,34 +185,27 @@ unique_ptr<CreateFunctionInfo> DefaultFunctionGenerator::GetDefaultFunction(cons
 	if (it == macro_index.end()) {
 		return nullptr;
 	}
-	auto &entry = it->second;
-	if (!entry.references) {
-		return CreateInternalMacroInfo(*entry.macro);
-	}
-	auto definition = SystemObjectSQL(entry.macro->macro_definition, entry.references);
-	auto macro = *entry.macro;
-	macro.macro_definition = definition.c_str();
-	return CreateInternalMacroInfo(macro);
+	return CreateInternalMacroInfo(*it->second);
 }
 
 DefaultFunctionGenerator::DefaultFunctionGenerator(Catalog &catalog, SchemaCatalogEntry &schema)
     : DefaultGenerator(catalog), schema(schema) {
 }
 
-unique_ptr<CatalogEntry> DefaultFunctionGenerator::CreateDefaultEntry(ClientContext &context,
+std::unique_ptr<CatalogEntry> DefaultFunctionGenerator::CreateDefaultEntry(ClientContext &context,
                                                                       const Identifier &entry_name) {
 	auto info = GetDefaultFunction(schema.name, entry_name);
 	if (!info && ServesDefaults(schema.name, DEFAULT_SCHEMA)) {
 		info = GetDefaultFunction(DEFAULT_SCHEMA, entry_name);
 	}
 	if (info) {
-		return make_uniq_base<CatalogEntry, ScalarMacroCatalogEntry>(catalog, schema, info->Cast<CreateMacroInfo>());
+		return std::make_unique<ScalarMacroCatalogEntry>(catalog, schema, info->Cast<CreateMacroInfo>());
 	}
 	return nullptr;
 }
 
-vector<Identifier> DefaultFunctionGenerator::GetDefaultEntries() {
-	vector<Identifier> result;
+std::vector<Identifier> DefaultFunctionGenerator::GetDefaultEntries() {
+	std::vector<Identifier> result;
 	auto add_entry = [&](const DefaultMacro &macro) {
 		if (absl::AsciiStrToLower(macro.name) != macro.name) {
 			throw InternalException("Default macro name %s should be lowercase", macro.name);
@@ -354,9 +216,6 @@ vector<Identifier> DefaultFunctionGenerator::GetDefaultEntries() {
 	};
 	for (idx_t index = 0; internal_macros[index].name != nullptr; index++) {
 		add_entry(internal_macros[index]);
-	}
-	for (idx_t index = 0; system_macros[index].macro.name != nullptr; index++) {
-		add_entry(system_macros[index].macro);
 	}
 	return result;
 }

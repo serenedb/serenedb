@@ -9,7 +9,7 @@ public:
 	TableInOutLocalState() : row_index(0), new_row(true) {
 	}
 
-	unique_ptr<LocalTableFunctionState> local_state;
+	std::unique_ptr<LocalTableFunctionState> local_state;
 	idx_t row_index;
 	bool new_row;
 	DataChunk input_chunk;
@@ -29,31 +29,31 @@ public:
 		return global_state->MaxThreads();
 	}
 
-	unique_ptr<GlobalTableFunctionState> global_state;
+	std::unique_ptr<GlobalTableFunctionState> global_state;
 };
 
-PhysicalTableInOutFunction::PhysicalTableInOutFunction(PhysicalPlan &physical_plan, vector<LogicalType> types,
+PhysicalTableInOutFunction::PhysicalTableInOutFunction(PhysicalPlan &physical_plan, std::vector<LogicalType> types,
                                                        BoundTableFunction function_p,
-                                                       unique_ptr<FunctionData> bind_data_p,
-                                                       vector<ColumnIndex> column_ids_p, vector<idx_t> projection_ids_p,
-                                                       unique_ptr<TableFilterSet> table_filters_p,
-                                                       idx_t estimated_cardinality, vector<column_t> project_input_p)
+                                                       std::unique_ptr<FunctionData> bind_data_p,
+                                                       std::vector<ColumnIndex> column_ids_p, std::vector<idx_t> projection_ids_p,
+                                                       std::unique_ptr<TableFilterSet> table_filters_p,
+                                                       idx_t estimated_cardinality, std::vector<column_t> project_input_p)
     : PhysicalOperator(physical_plan, PhysicalOperatorType::INOUT_FUNCTION, std::move(types), estimated_cardinality),
       function(std::move(function_p)), bind_data(std::move(bind_data_p)), column_ids(std::move(column_ids_p)),
       projection_ids(std::move(projection_ids_p)), table_filters(std::move(table_filters_p)),
       projected_input(std::move(project_input_p)) {
 }
 
-unique_ptr<OperatorState> PhysicalTableInOutFunction::GetOperatorState(ExecutionContext &context) const {
+std::unique_ptr<OperatorState> PhysicalTableInOutFunction::GetOperatorState(ExecutionContext &context) const {
 	auto &gstate = op_state->Cast<TableInOutGlobalState>();
-	auto result = make_uniq<TableInOutLocalState>();
+	auto result = std::make_unique<TableInOutLocalState>();
 	if (function.init_local) {
 		TableFunctionInitInput input(bind_data.get(), column_ids, projection_ids, table_filters.get());
 		input.bound_role = bound_role;
 		result->local_state = function.init_local(context, input, gstate.global_state.get());
 	}
 	if (!projected_input.empty()) {
-		vector<LogicalType> input_types;
+		std::vector<LogicalType> input_types;
 		auto &child_types = children[0].get().GetTypes();
 		idx_t input_length = child_types.size() - projected_input.size();
 		for (idx_t k = 0; k < input_length; k++) {
@@ -67,8 +67,8 @@ unique_ptr<OperatorState> PhysicalTableInOutFunction::GetOperatorState(Execution
 	return std::move(result);
 }
 
-unique_ptr<GlobalOperatorState> PhysicalTableInOutFunction::GetGlobalOperatorState(ClientContext &context) const {
-	auto result = make_uniq<TableInOutGlobalState>();
+std::unique_ptr<GlobalOperatorState> PhysicalTableInOutFunction::GetGlobalOperatorState(ClientContext &context) const {
+	auto result = std::make_unique<TableInOutGlobalState>();
 	if (function.init_global) {
 		TableFunctionInitInput input(bind_data.get(), column_ids, projection_ids, table_filters.get());
 		input.bound_role = bound_role;
@@ -147,8 +147,8 @@ OperatorResultType PhysicalTableInOutFunction::Execute(ExecutionContext &context
 	return OperatorResultType::HAVE_MORE_OUTPUT;
 }
 
-InsertionOrderPreservingMap<string> PhysicalTableInOutFunction::ParamsToString() const {
-	InsertionOrderPreservingMap<string> result;
+InsertionOrderPreservingMap<std::string> PhysicalTableInOutFunction::ParamsToString() const {
+	InsertionOrderPreservingMap<std::string> result;
 	if (function.to_string) {
 		TableFunctionToStringInput input(function, bind_data.get());
 		auto to_string_result = function.to_string(input);

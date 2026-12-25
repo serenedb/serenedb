@@ -54,7 +54,7 @@ bool HasDictionary(const ArrowSchema &schema) {
 }
 
 //! Checks the blocks a footer lists against the file they are read from
-bool CheckFooterBlocks(const vector<ArrowIpcBlock> &blocks, idx_t file_size) {
+bool CheckFooterBlocks(const std::vector<ArrowIpcBlock> &blocks, idx_t file_size) {
 	// A block naming bytes outside the file would send a positional read anywhere
 	for (const auto &block : blocks) {
 		// Messages start aligned after the leading magic, and a scan seeks straight to them
@@ -74,9 +74,9 @@ bool CheckFooterBlocks(const vector<ArrowIpcBlock> &blocks, idx_t file_size) {
 }
 
 } // namespace
-IPCFileStreamReader::IPCFileStreamReader(FileSystem &fs, unique_ptr<FileHandle> handle, Allocator &allocator,
-                                         optional_ptr<TaskScheduler> scheduler, shared_ptr<MappedRowSource> rows,
-                                         shared_ptr<RowSource> host_p, QueryContext context_p)
+IPCFileStreamReader::IPCFileStreamReader(FileSystem &fs, std::unique_ptr<FileHandle> handle, Allocator &allocator,
+                                         optional_ptr<TaskScheduler> scheduler, std::shared_ptr<MappedRowSource> rows,
+                                         std::shared_ptr<RowSource> host_p, QueryContext context_p)
     : IPCStreamReader(allocator), file_reader(fs, std::move(handle)), rows(std::move(rows)), host(std::move(host_p)),
       context(context_p) {
 	if (host) {
@@ -90,14 +90,14 @@ IPCFileStreamReader::IPCFileStreamReader(FileSystem &fs, unique_ptr<FileHandle> 
 	}
 }
 
-shared_ptr<MappedRowSource> IPCFileStreamReader::MapFile(ClientContext &context) {
+std::shared_ptr<MappedRowSource> IPCFileStreamReader::MapFile(ClientContext &context) {
 	if (!positional || remote) {
 		return nullptr;
 	}
 	auto &handle = *file_reader.handle;
 	auto mapping = MapForReading(context, handle.GetPath(), handle.OnDiskFile(), file_reader.FileSize(), 0);
 	if (mapping) {
-		rows = make_shared_ptr<MappedRowSource>(shared_ptr<MemoryMappedFile>(std::move(mapping)), context, nullptr);
+		rows = std::make_shared<MappedRowSource>(std::shared_ptr<MemoryMappedFile>(std::move(mapping)), context, nullptr);
 	}
 	return rows;
 }
@@ -133,7 +133,7 @@ bool IPCFileStreamReader::TryReadFooter() {
 	}
 
 	// One read usually holds the whole footer, which saves a round trip on remote files
-	const auto end_size = MinValue<idx_t>(file_size, kFooterReadBytes);
+	const auto end_size = std::min<idx_t>(file_size, kFooterReadBytes);
 	// A mismatch is reported by formatting the end of the buffer, so keep a NUL past it
 	auto end = allocator.Allocate(end_size + 1);
 	end.get()[end_size] = 0;
@@ -171,10 +171,10 @@ bool IPCFileStreamReader::TryReadFooter() {
 	return true;
 }
 
-unique_ptr<ArrowIpcFooter> IPCFileStreamReader::DecodeFooter(IpcBytes window) {
+std::unique_ptr<ArrowIpcFooter> IPCFileStreamReader::DecodeFooter(IpcBytes window) {
 	const auto footer_size = window.size - kArrowIPCFileFooterTailSize;
 	try {
-		return make_uniq<ArrowIpcFooter>(ArrowIpcDecodeFooter(window.data, footer_size));
+		return std::make_unique<ArrowIpcFooter>(ArrowIpcDecodeFooter(window.data, footer_size));
 	} catch (IOException &) {
 		return nullptr;
 	}
@@ -205,7 +205,7 @@ bool IPCFileStreamReader::TryIndexStream() {
 	idx_t buffer_offset = 0;
 	idx_t buffer_size = 0;
 	idx_t index_ahead = kIndexHeaderBytes;
-	unique_ptr<RowSourceCursor> ahead;
+	std::unique_ptr<RowSourceCursor> ahead;
 	if (rows) {
 		ahead = rows->Cursor();
 	}
@@ -215,7 +215,7 @@ bool IPCFileStreamReader::TryIndexStream() {
 			return Mapped(offset, size);
 		}
 		if (offset < buffer_offset || offset + size > buffer_offset + buffer_size) {
-			const auto want = MinValue(MaxValue(size, index_ahead), file_size - offset);
+			const auto want = std::min(std::max(size, index_ahead), file_size - offset);
 			if (buffer.GetSize() < want) {
 				buffer = allocator.Allocate(want);
 			}
@@ -253,8 +253,8 @@ bool IPCFileStreamReader::TryIndexStream() {
 	}
 	auto schema = allocator.Allocate(schema_size);
 	std::memcpy(schema.get(), header, schema_size);
-	vector<ArrowIpcBlock> blocks;
-	vector<idx_t> lengths;
+	std::vector<ArrowIpcBlock> blocks;
+	std::vector<idx_t> lengths;
 	bool counted = CanCountWithoutBodies() && !NeedsEndianSwap() && decoder;
 	idx_t offset = schema_size;
 	while (offset < file_size) {
@@ -324,7 +324,7 @@ void IPCFileStreamReader::ReadFileEnd() {
 	missing_footer = !EndsWithMagic(reinterpret_cast<const_data_ptr_t>(magic) + kArrowIPCFileMagicSize);
 }
 
-void IPCFileStreamReader::TrackProgress(shared_ptr<atomic<idx_t>> offset) {
+void IPCFileStreamReader::TrackProgress(std::shared_ptr<std::atomic<idx_t>> offset) {
 	progress_offset = std::move(offset);
 }
 
@@ -369,7 +369,7 @@ void IPCFileStreamReader::ReadBodyPositionally(data_ptr_t body, idx_t body_start
 	file_reader.Seek(body_start + body_size);
 }
 
-bool IPCFileStreamReader::ProjectedRanges(const_data_ptr_t base, idx_t body_size, vector<BodyRange> &merged) {
+bool IPCFileStreamReader::ProjectedRanges(const_data_ptr_t base, idx_t body_size, std::vector<BodyRange> &merged) {
 	if (!HasProjection() || body_size < kMinBodyBytesForRanges) {
 		return false;
 	}
@@ -386,10 +386,10 @@ bool IPCFileStreamReader::ProjectedRanges(const_data_ptr_t base, idx_t body_size
 		return false;
 	}
 
-	vector<BodyRange> ranges;
+	std::vector<BodyRange> ranges;
 	{
 		// Compressed buffers are found at the same offsets, only their contents differ
-		vector<pair<idx_t, idx_t>> spans;
+		std::vector<std::pair<idx_t, idx_t>> spans;
 		try {
 			decoder->ColumnRanges(message, projected_columns, spans);
 		} catch (IOException &) {
@@ -426,7 +426,7 @@ bool IPCFileStreamReader::ProjectedRanges(const_data_ptr_t base, idx_t body_size
 }
 
 bool IPCFileStreamReader::TryReadProjectedBody(data_ptr_t body, idx_t body_start, idx_t body_size) {
-	vector<BodyRange> merged;
+	std::vector<BodyRange> merged;
 	if (!ProjectedRanges(body, body_size, merged)) {
 		return false;
 	}
@@ -467,7 +467,7 @@ void IPCFileStreamReader::DecodeBody() {
 	if (host && ViewHostBody(body_size)) {
 		return;
 	}
-	auto body = make_shared_ptr<AllocatedData>(allocator.Allocate(body_size));
+	auto body = std::make_shared<AllocatedData>(allocator.Allocate(body_size));
 	if (scheduler || host) {
 		SequentialRead(body->get(), body_size);
 	} else if (positional) {
@@ -497,7 +497,7 @@ data_ptr_t IPCFileStreamReader::ReadData(data_ptr_t ptr, idx_t size) {
 }
 
 bool IPCFileStreamReader::ViewHostBody(idx_t body_size) {
-	vector<RowView> views;
+	std::vector<RowView> views;
 	if (host->View(read_offset, body_size, views) < body_size || views.size() != 1 || views[0].size < body_size ||
 	    reinterpret_cast<uintptr_t>(views[0].data) % 8 != 0) {
 		return false;
@@ -529,7 +529,7 @@ void IPCFileStreamReader::SequentialRead(data_ptr_t target, idx_t size) {
 	// A remote stream is read in order, so the bytes after the current ones download early
 	if (!read_ahead) {
 		remote_rows =
-		    make_uniq<RemoteRowSource>(*file_reader.handle, file_reader.FileSize(), allocator, *scheduler, context);
+		    std::make_unique<RemoteRowSource>(*file_reader.handle, file_reader.FileSize(), allocator, *scheduler, context);
 		read_ahead = remote_rows->Cursor();
 		read_offset = 0;
 	}
@@ -617,17 +617,43 @@ idx_t IPCFileStreamReader::BlockBytes() const {
 	return bytes;
 }
 
+bool IPCFileStreamReader::BlocksResident() const {
+	if (!rows || next_block == end_block) {
+		return false;
+	}
+	const auto &last = *(end_block - 1);
+	const auto begin = static_cast<idx_t>(next_block->offset);
+	const auto end = static_cast<idx_t>(last.offset) + static_cast<idx_t>(last.metadata_length) +
+	                 (skip_bodies ? 0 : static_cast<idx_t>(last.body_length));
+	return rows->Mapping()->IsCached(begin, end - begin);
+}
+
 void IPCFileStreamReader::FetchBlocks(bool whole) {
+	FetchBlocks(whole, false);
+}
+
+bool IPCFileStreamReader::TryFetchBlocksWithoutWaiting() {
+	if (rows) {
+		if (!BlocksResident()) {
+			return false;
+		}
+		FetchBlocks();
+		return true;
+	}
+	return !remote && FetchBlocks(false, true);
+}
+
+bool IPCFileStreamReader::FetchBlocks(bool whole, bool without_waiting) {
 	const auto count = static_cast<idx_t>(end_block - next_block);
 	// Blocks are published after every read succeeded, so a failed fetch leaves none
 	fetched_blocks.clear();
 	fetched_index = 0;
-	vector<FetchedBlock> fetched(count);
+	std::vector<FetchedBlock> fetched(count);
 	// Every column needs the whole body, which one read per run of blocks covers
 	const bool projected = !whole && !skip_bodies && HasProjection() && !NeedsEndianSwap() &&
 	                       projected_columns.size() < static_cast<idx_t>(GetBaseSchema()->n_children);
-	vector<idx_t> whole_blocks;
-	vector<idx_t> ranged_blocks;
+	std::vector<idx_t> whole_blocks;
+	std::vector<idx_t> ranged_blocks;
 	const auto min_ranged_body = remote ? kRemoteMinBodyBytesForRanges : kMinBodyBytesForRanges;
 	for (idx_t i = 0; i < count; i++) {
 		// Several reads of a small body cost more than the bytes they would save
@@ -637,7 +663,7 @@ void IPCFileStreamReader::FetchBlocks(bool whole) {
 			whole_blocks.push_back(i);
 		}
 	}
-	vector<FileRead> reads;
+	std::vector<FileRead> reads;
 	PlanRuns(whole_blocks, skip_bodies, fetched, reads);
 	// The header says where the projected buffers are, so it comes first
 	if (rows) {
@@ -648,17 +674,22 @@ void IPCFileStreamReader::FetchBlocks(bool whole) {
 	} else {
 		PlanRuns(ranged_blocks, true, fetched, reads);
 	}
-	ReadAll(reads);
+	if (!ReadAll(reads, without_waiting)) {
+		return false;
+	}
 	reads.clear();
 	for (const auto i : ranged_blocks) {
 		PlanProjectedBlock(next_block[i], fetched[i], reads);
 	}
-	ReadAll(reads);
+	if (!ReadAll(reads, without_waiting)) {
+		return false;
+	}
 	fetched_blocks = std::move(fetched);
+	return true;
 }
 
-void IPCFileStreamReader::PlanRuns(const vector<idx_t> &indexes, bool headers_only, vector<FetchedBlock> &fetched,
-                                   vector<FileRead> &reads) {
+void IPCFileStreamReader::PlanRuns(const std::vector<idx_t> &indexes, bool headers_only, std::vector<FetchedBlock> &fetched,
+                                   std::vector<FileRead> &reads) {
 	const auto gap = CoalesceGap();
 	auto end_of = [&](const ArrowIpcBlock &block) {
 		auto end = static_cast<idx_t>(block.offset) + static_cast<idx_t>(block.metadata_length);
@@ -678,14 +709,14 @@ void IPCFileStreamReader::PlanRuns(const vector<idx_t> &indexes, bool headers_on
 			}
 			end = end_of(block);
 		}
-		shared_ptr<void> owner;
+		std::shared_ptr<void> owner;
 		const_data_ptr_t run;
 		if (rows && !headers_only) {
 			owner = MappedOwner(begin, end);
 			run = Mapped(begin, end - begin);
 			ReadInPlace(begin, end - begin);
 		} else {
-			auto data = make_shared_ptr<AllocatedData>(allocator.Allocate(end - begin));
+			auto data = std::make_shared<AllocatedData>(allocator.Allocate(end - begin));
 			reads.push_back(FileRead {data->get(), end - begin, begin});
 			run = data->get();
 			owner = std::move(data);
@@ -699,7 +730,7 @@ void IPCFileStreamReader::PlanRuns(const vector<idx_t> &indexes, bool headers_on
 }
 
 void IPCFileStreamReader::PlanProjectedBlock(const ArrowIpcBlock &block, FetchedBlock &fetched,
-                                             vector<FileRead> &reads) {
+                                             std::vector<FileRead> &reads) {
 	const auto metadata_size = static_cast<idx_t>(block.metadata_length);
 	const auto body_size = static_cast<idx_t>(block.body_length);
 	const auto block_start = static_cast<idx_t>(block.offset);
@@ -708,13 +739,13 @@ void IPCFileStreamReader::PlanProjectedBlock(const ArrowIpcBlock &block, Fetched
 		fetched = FetchedBlock {MappedOwner(block_start, block_start + metadata_size + body_size),
 		                        Mapped(block_start, metadata_size + body_size)};
 	} else {
-		auto data = make_shared_ptr<AllocatedData>(allocator.Allocate(metadata_size + body_size));
+		auto data = std::make_shared<AllocatedData>(allocator.Allocate(metadata_size + body_size));
 		std::memcpy(data->get(), fetched.ptr, metadata_size);
 		body = data->get() + metadata_size;
 		fetched = FetchedBlock {std::move(data), body - metadata_size};
 	}
 
-	vector<BodyRange> ranges;
+	std::vector<BodyRange> ranges;
 	// The header decodes here only to find the buffers, the scan decodes it again
 	if (!DecodeBlockHeader(block, fetched) || !ProjectedRanges(fetched.ptr + metadata_size, body_size, ranges)) {
 		ranges.clear();
@@ -730,15 +761,24 @@ void IPCFileStreamReader::PlanProjectedBlock(const ArrowIpcBlock &block, Fetched
 	}
 }
 
-void IPCFileStreamReader::ReadAll(const vector<FileRead> &reads) {
+bool IPCFileStreamReader::ReadAll(const std::vector<FileRead> &reads, bool without_waiting) {
+	if (without_waiting) {
+		for (const auto &read : reads) {
+			if (!file_reader.handle->TryReadWithoutWaiting(context, read.target, read.size, read.location)) {
+				return false;
+			}
+		}
+		return true;
+	}
 	// Local reads are cheap one after another, remote ones each wait a round trip
 	if (scheduler && reads.size() > 1) {
 		ReadConcurrently(*scheduler, *file_reader.handle, reads, context);
-		return;
+		return true;
 	}
 	for (const auto &read : reads) {
 		ReadFileAt(*file_reader.handle, read, context);
 	}
+	return true;
 }
 
 void IPCFileStreamReader::ReadInPlace(idx_t location, idx_t size) {
@@ -750,8 +790,8 @@ const_data_ptr_t IPCFileStreamReader::Mapped(idx_t location, idx_t size) const {
 	return rows->Mapping()->GetData(location, size);
 }
 
-shared_ptr<void> IPCFileStreamReader::MappedOwner(idx_t begin, idx_t end) const {
-	return make_shared_ptr<MappedRange>(rows->Mapping(), begin, end);
+std::shared_ptr<void> IPCFileStreamReader::MappedOwner(idx_t begin, idx_t end) const {
+	return std::make_shared<MappedRange>(rows->Mapping(), begin, end);
 }
 
 bool IPCFileStreamReader::DecodeBlockHeader(const ArrowIpcBlock &block, const FetchedBlock &fetched) {
@@ -799,7 +839,7 @@ ArrowIpcMessageType IPCFileStreamReader::DecodeFetchedBlock(const ArrowIpcBlock 
 				message_body = MappedOwner(body_start, body_start + body_size);
 				cur_ptr = Mapped(body_start, body_size);
 			} else {
-				auto body = make_shared_ptr<AllocatedData>(allocator.Allocate(body_size));
+				auto body = std::make_shared<AllocatedData>(allocator.Allocate(body_size));
 				ReadFileAt(*file_reader.handle, FileRead {body->get(), body_size, body_start}, context);
 				cur_ptr = body->get();
 				message_body = std::move(body);
@@ -818,7 +858,7 @@ bool IPCFileStreamReader::NeedsDictionaries() {
 	return HasDictionary(*GetOutputSchema());
 }
 
-void IPCFileStreamReader::LoadDictionaries(const vector<ArrowIpcBlock> &blocks) {
+void IPCFileStreamReader::LoadDictionaries(const std::vector<ArrowIpcBlock> &blocks) {
 	if (blocks.empty()) {
 		return;
 	}
@@ -866,7 +906,7 @@ bool IPCFileStreamReader::ReadMessages(idx_t min_body_bytes, StreamMessages &out
 	while (body_bytes < min_body_bytes &&
 	       IPCStreamReader::ReadNextMessage({ArrowIpcMessageType::RECORD_BATCH}) != ArrowIpcMessageType::NONE) {
 		const auto header_size = static_cast<idx_t>(header_size_bytes);
-		auto header = make_shared_ptr<AllocatedData>(allocator.Allocate(header_size));
+		auto header = std::make_shared<AllocatedData>(allocator.Allocate(header_size));
 		std::memcpy(header->get(), message_header.get(), header_size);
 		const auto header_ptr = header->get();
 		out.blocks.push_back(ArrowIpcBlock {0, static_cast<int32_t>(header_size), 0, cur_size});

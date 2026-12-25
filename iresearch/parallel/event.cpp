@@ -43,13 +43,13 @@ void Event::Finish() {
 
 void Event::AddDependency(Event &event) {
 	total_dependencies++;
-	event.parents.push_back(weak_ptr<Event>(shared_from_this()));
+	event.parents.push_back(std::weak_ptr<Event>(shared_from_this()));
 #ifdef DEBUG
 	event.parents_raw.push_back(*this);
 #endif
 }
 
-const vector<reference<Event>> &Event::GetParentsVerification() const {
+const std::vector<std::reference_wrapper<Event>> &Event::GetParentsVerification() const {
 	D_ASSERT(parents.size() == parents_raw.size());
 	return parents_raw;
 }
@@ -68,7 +68,7 @@ ClientContext &Event::GetClientContext() {
 	return executor.context;
 }
 
-void Event::InsertEvent(shared_ptr<Event> replacement_event) {
+void Event::InsertEvent(std::shared_ptr<Event> replacement_event) {
 	replacement_event->parents = std::move(parents);
 #ifdef DEBUG
 	replacement_event->parents_raw = std::move(parents_raw);
@@ -77,7 +77,7 @@ void Event::InsertEvent(shared_ptr<Event> replacement_event) {
 	executor.AddEvent(std::move(replacement_event));
 }
 
-void Event::SetTasks(vector<shared_ptr<Task>> tasks) {
+void Event::SetTasks(std::vector<std::shared_ptr<Task>> tasks) {
 	auto &ts = TaskScheduler::GetScheduler(executor.context);
 	D_ASSERT(total_tasks == 0);
 	D_ASSERT(!tasks.empty());

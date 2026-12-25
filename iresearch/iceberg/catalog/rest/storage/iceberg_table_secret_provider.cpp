@@ -6,7 +6,7 @@
 #include "iresearch/common/exception/http_exception.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/types/value.hpp"
-#include "iresearch/main/extension/extension_loader.hpp"
+#include "iresearch/function/built_in_functions.hpp"
 #include "iresearch/main/secret/secret_manager.hpp"
 
 #include "iresearch/iceberg/catalog/rest/api/catalog_api.hpp"
@@ -29,7 +29,7 @@ const char *IcebergTableSecretProvider::Provider() {
 	return "iceberg";
 }
 
-static void AddHTTPSecretValueToOptions(const KeyValueSecret &http_secret, const string &key,
+static void AddHTTPSecretValueToOptions(const KeyValueSecret &http_secret, const std::string &key,
                                         case_insensitive_map_t<Value> &options) {
 	auto value = http_secret.TryGetValue(Identifier(key));
 	if (!value.IsNull()) {
@@ -60,6 +60,7 @@ static Value RefreshInfoToStruct(const Value &refresh_info) {
 	}
 
 	child_list_t<Value> struct_fields;
+	struct_fields.reserve(MapValue::GetChildren(refresh_info).size());
 	for (const auto &kv_child : MapValue::GetChildren(refresh_info)) {
 		auto kv_pair = StructValue::GetChildren(kv_child);
 		if (kv_pair.size() != 2) {
@@ -70,8 +71,8 @@ static Value RefreshInfoToStruct(const Value &refresh_info) {
 	return Value::STRUCT(std::move(struct_fields));
 }
 
-static unique_ptr<BaseSecret> BuildVendedSecret(CreateSecretInput &input) {
-	auto secret = make_uniq<KeyValueSecret>(input.scope, input.type, input.provider, input.name);
+static std::unique_ptr<BaseSecret> BuildVendedSecret(CreateSecretInput &input) {
+	auto secret = std::make_unique<KeyValueSecret>(input.scope, input.type, input.provider, input.name);
 	secret->redact_keys = {"secret", "session_token", "bearer_token", "http_proxy_password"};
 
 	if (input.type == "r2") {
@@ -105,7 +106,7 @@ static unique_ptr<BaseSecret> BuildVendedSecret(CreateSecretInput &input) {
 	return std::move(secret);
 }
 
-static string GetRequiredRefreshOption(const CreateSecretInput &input, const string &key) {
+static std::string GetRequiredRefreshOption(const CreateSecretInput &input, const std::string &key) {
 	auto entry = input.options.find(key);
 	if (entry == input.options.end() || entry->second.IsNull()) {
 		throw InvalidInputException("Missing '%s' in Iceberg vended credential refresh_info", key);
@@ -118,7 +119,7 @@ static bool SecretHasHTTPProxy(const SecretEntry &entry) {
 	return !http_kv_secret.TryGetValue("http_proxy").IsNull();
 }
 
-static unique_ptr<SecretEntry> GetNamedHTTPProxySecret(ClientContext &context, const string &secret_name) {
+static std::unique_ptr<SecretEntry> GetNamedHTTPProxySecret(ClientContext &context, const std::string &secret_name) {
 	if (secret_name.empty()) {
 		return nullptr;
 	}
@@ -133,7 +134,7 @@ static unique_ptr<SecretEntry> GetNamedHTTPProxySecret(ClientContext &context, c
 	return nullptr;
 }
 
-static unique_ptr<SecretEntry> LookupHTTPSecretForCatalog(ClientContext &context, IcebergCatalog &catalog) {
+static std::unique_ptr<SecretEntry> LookupHTTPSecretForCatalog(ClientContext &context, IcebergCatalog &catalog) {
 	auto transaction = CatalogTransaction::GetSystemCatalogTransaction(context);
 	auto catalog_url = catalog.GetBaseUrl().GetURLEncoded();
 	auto secret_match = context.db->GetSecretManager().LookupSecret(transaction, catalog_url, "http");
@@ -143,7 +144,7 @@ static unique_ptr<SecretEntry> LookupHTTPSecretForCatalog(ClientContext &context
 	return std::move(secret_match.secret_entry);
 }
 
-unique_ptr<SecretEntry> IcebergTableSecretProvider::GetHTTPSecretForCatalog(ClientContext &context,
+std::unique_ptr<SecretEntry> IcebergTableSecretProvider::GetHTTPSecretForCatalog(ClientContext &context,
                                                                             IcebergCatalog &catalog) {
 	switch (catalog.auth_handler->type) {
 	case IcebergAuthorizationType::SIGV4: {
@@ -188,8 +189,8 @@ static CreateSecretInput ReVendVendedCredentials(ClientContext &context, CreateS
 		throw HTTPException(absl::StrCat("Could not refresh Iceberg vended credentials for table '",
 		                                 table_name.GetIdentifierName(),
 		                                 "': GetTableInformation returned response code ",
-		                                 magic_enum::enum_name(refreshed_credentials.status_), " with message \"",
-		                                 refreshed_credentials.error_->_error.message, "\""));
+		                                 magic_enum::enum_name(ToHTTPStatusCode(refreshed_credentials.status_)),
+		                                 " with message \"", refreshed_credentials.error_->_error.message, "\""));
 	}
 	auto credentials = table_info.GetVendedCredentials(context, refreshed_credentials.result_->storage_credentials);
 
@@ -229,12 +230,12 @@ static CreateSecretInput ReVendVendedCredentials(ClientContext &context, CreateS
 	return result;
 }
 
-bool IcebergTableSecretProvider::SupportsStorageType(const string &storage_type) {
+bool IcebergTableSecretProvider::SupportsStorageType(const std::string &storage_type) {
 	return absl::EqualsIgnoreCase(storage_type, "s3") || absl::EqualsIgnoreCase(storage_type, "gcs") ||
 	       absl::EqualsIgnoreCase(storage_type, "r2");
 }
 
-unique_ptr<BaseSecret> IcebergTableSecretProvider::CreateSecret(ClientContext &context, CreateSecretInput &input) {
+std::unique_ptr<BaseSecret> IcebergTableSecretProvider::CreateSecret(ClientContext &context, CreateSecretInput &input) {
 	if (input.options.find("catalog_name") != input.options.end()) {
 		DUCKDB_LOG_DEBUG(context, "Refreshing Iceberg vended credentials for secret '%s'", input.name);
 		auto revended = ReVendVendedCredentials(context, input);
@@ -243,8 +244,8 @@ unique_ptr<BaseSecret> IcebergTableSecretProvider::CreateSecret(ClientContext &c
 	return BuildVendedSecret(input);
 }
 
-Value IcebergTableSecretProvider::MakeRefreshInfo(const string &catalog_name, const string &schema_name,
-                                                  const string &table_name) {
+Value IcebergTableSecretProvider::MakeRefreshInfo(const std::string &catalog_name, const std::string &schema_name,
+                                                  const std::string &table_name) {
 	child_list_t<Value> fields;
 	fields.emplace_back("catalog_name", Value(catalog_name));
 	fields.emplace_back("schema", Value(schema_name));
@@ -252,7 +253,7 @@ Value IcebergTableSecretProvider::MakeRefreshInfo(const string &catalog_name, co
 	return Value::STRUCT(std::move(fields));
 }
 
-void IcebergTableSecretProvider::Register(ExtensionLoader &loader) {
+void IcebergTableSecretProvider::Register(BuiltinFunctions &loader) {
 	for (const char *type : {"s3", "gcs", "r2"}) {
 		CreateSecretFunction function = {type, Provider(), CreateSecret};
 
@@ -277,7 +278,7 @@ void IcebergTableSecretProvider::Register(ExtensionLoader &loader) {
 		function.named_parameters["http_proxy_password"] = LogicalType::VARCHAR;
 		function.named_parameters["extra_http_headers"] = LogicalType::MAP(LogicalType::VARCHAR, LogicalType::VARCHAR);
 
-		loader.RegisterFunction(function);
+		loader.AddFunction(function);
 	}
 }
 

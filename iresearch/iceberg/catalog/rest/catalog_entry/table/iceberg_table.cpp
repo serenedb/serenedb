@@ -1,4 +1,6 @@
 #include "iresearch/iceberg/catalog/rest/catalog_entry/table/iceberg_table.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/main/settings.hpp"
 
 #include "iresearch/common/case_insensitive_map.hpp"
 #include "iresearch/common/exception.hpp"
@@ -7,7 +9,6 @@
 #include "iresearch/parser/expression/columnref_expression.hpp"
 #include "iresearch/parser/expression/function_expression.hpp"
 #include "iresearch/common/exception/transaction_exception.hpp"
-#include "iresearch/common/types/string.hpp"
 #include "iresearch/common/types/timestamp.hpp"
 #include "iresearch/common/operator/cast_operators.hpp"
 #include "iresearch/common/operator/add.hpp"
@@ -44,7 +45,7 @@
 
 namespace duckdb {
 
-static void ParseGCSConfigOptions(const case_insensitive_map_t<string> &config,
+static void ParseGCSConfigOptions(const case_insensitive_map_t<std::string> &config,
                                   case_insensitive_map_t<Value> &options) {
 	// Parse GCS-specific configuration.
 	auto token_it = config.find("gcs.oauth2.token");
@@ -53,7 +54,7 @@ static void ParseGCSConfigOptions(const case_insensitive_map_t<string> &config,
 	}
 }
 
-static void ParseAzureConfigOptions(const case_insensitive_map_t<string> &config,
+static void ParseAzureConfigOptions(const case_insensitive_map_t<std::string> &config,
                                     case_insensitive_map_t<Value> &options) {
 	static constexpr std::string_view ADLS_SAS_TOKEN_PREFIX = "adls.sas-token.";
 
@@ -69,7 +70,6 @@ static void ParseAzureConfigOptions(const case_insensitive_map_t<string> &config
 				options["account_name"] = account_name;
 				// The host is <account-name>.<service>.<endpoint-suffix>, and the suffix is not always
 				// core.windows.net (e.g. OneLake vends adls.sas-token.onelake.dfs.fabric.microsoft.com).
-				// The Azure SDK defaults to core.windows.net unless EndpointSuffix is set explicitly.
 				std::string_view endpoint_suffix;
 				if (dot_pos != std::string_view::npos) {
 					auto suffix_pos = host.find('.', dot_pos + 1);
@@ -88,9 +88,9 @@ static void ParseAzureConfigOptions(const case_insensitive_map_t<string> &config
 	}
 }
 
-static void ParseS3ConfigOptions(const case_insensitive_map_t<string> &config, case_insensitive_map_t<Value> &options) {
+static void ParseS3ConfigOptions(const case_insensitive_map_t<std::string> &config, case_insensitive_map_t<Value> &options) {
 	// Set of recognized S3 config parameters and the duckdb secret option that matches it.
-	static const case_insensitive_map_t<string> config_to_option = {{"s3.access-key-id", "key_id"},
+	static const case_insensitive_map_t<std::string> config_to_option = {{"s3.access-key-id", "key_id"},
 	                                                                {"s3.secret-access-key", "secret"},
 	                                                                {"s3.session-token", "session_token"},
 	                                                                {"s3.session-token-expires-at-ms", "expires_at"},
@@ -106,7 +106,7 @@ static void ParseS3ConfigOptions(const case_insensitive_map_t<string> &config, c
 		}
 	}
 }
-string RetrieveRegion(DBConfig &db_config) {
+std::string RetrieveRegion(DBConfig &db_config) {
 	char *retrieved_region = std::getenv("AWS_REGION");
 	if (retrieved_region) {
 		return retrieved_region;
@@ -123,8 +123,8 @@ string RetrieveRegion(DBConfig &db_config) {
 
 	return "";
 }
-static void ParseConfigOptions(const case_insensitive_map_t<string> &config, case_insensitive_map_t<Value> &options,
-                               ClientContext &context, const string &storage_type = "s3") {
+static void ParseConfigOptions(const case_insensitive_map_t<std::string> &config, case_insensitive_map_t<Value> &options,
+                               ClientContext &context, const std::string &storage_type = "s3") {
 	if (config.empty()) {
 		return;
 	}
@@ -139,7 +139,7 @@ static void ParseConfigOptions(const case_insensitive_map_t<string> &config, cas
 		ParseS3ConfigOptions(config, options);
 
 		if (options.find("region") == options.end()) {
-			const string region = RetrieveRegion(DBConfig::GetConfig(context));
+			const std::string region = RetrieveRegion(DBConfig::GetConfig(context));
 
 			if (region.empty()) {
 				throw InvalidConfigurationException(
@@ -174,10 +174,10 @@ static void ParseConfigOptions(const case_insensitive_map_t<string> &config, cas
 	}
 	auto endpoint = endpoint_it->second.ToString();
 	if (absl::StartsWith(endpoint, "http://")) {
-		endpoint = endpoint.substr(7, string::npos);
+		endpoint = endpoint.substr(7, std::string::npos);
 	}
 	if (absl::StartsWith(endpoint, "https://")) {
-		endpoint = endpoint.substr(8, string::npos);
+		endpoint = endpoint.substr(8, std::string::npos);
 		// if there is an endpoint and the endpoiont has https, use ssl.
 		options["use_ssl"] = Value(true);
 	}
@@ -193,7 +193,7 @@ IRCAPITableCredentials IcebergTable::GetVendedCredentials(ClientContext &context
 
 IRCAPITableCredentials
 IcebergTable::GetVendedCredentials(ClientContext &context,
-                                   const vector<rest_api_objects::StorageCredential> &storage_credentials) const {
+                                   const std::vector<rest_api_objects::StorageCredential> &storage_credentials) const {
 	IRCAPITableCredentials result;
 	auto schema_component = IRCPathComponent::NamespaceComponent(schema.namespace_items, catalog.namespace_separator);
 	auto secret_base_name = absl::StrCat("__internal_ic_", catalog.GetName().GetIdentifierName(), "__",
@@ -227,7 +227,7 @@ IcebergTable::GetVendedCredentials(ClientContext &context,
 
 	// Detect storage type from metadata location
 	const auto &table_location = table_metadata.GetLocation();
-	string storage_type = DetectStorageType(table_location);
+	std::string storage_type = DetectStorageType(table_location);
 
 	// Mapping from config key to a duckdb secret option
 	case_insensitive_map_t<Value> config_options;
@@ -253,7 +253,7 @@ IcebergTable::GetVendedCredentials(ClientContext &context,
 
 		//! A bare scheme name would score below any secret scoped to the full "scheme://" prefix, so
 		//! widen it to that prefix: it stays the least specific credential, as in Java's S3FileIO
-		const string scope_prefix =
+		const std::string scope_prefix =
 		    absl::StrContains(credential.prefix, "://") ? credential.prefix : absl::StrCat(credential.prefix, "://");
 		if (ignore_credential_prefix) {
 			create_secret_input.scope.push_back(table_location);
@@ -285,7 +285,7 @@ IcebergTable::GetVendedCredentials(ClientContext &context,
 
 	if (result.storage_credentials.empty() && !config_options.empty()) {
 		//! Only create a secret out of the 'config' if there are no 'storage-credentials'
-		result.config = make_uniq<CreateSecretInput>();
+		result.config = std::make_unique<CreateSecretInput>();
 		auto &config = *result.config;
 		config.on_conflict = OnCreateConflict::REPLACE_ON_CONFLICT;
 		config.persist_type = SecretPersistType::TRANSACTION;
@@ -316,7 +316,7 @@ optional_ptr<CatalogEntry> IcebergTable::CreateSchemaVersion(const IcebergTableS
 		info.columns.AddColumn(col->GetColumnDefinition());
 	}
 
-	auto table_entry = make_uniq<IcebergTableSchemaVersion>(*this, catalog, schema, info, table_schema.schema_id);
+	auto table_entry = std::make_unique<IcebergTableSchemaVersion>(*this, catalog, schema, info, table_schema.schema_id);
 	if (!table_entry->internal) {
 		table_entry->internal = schema.internal;
 	}
@@ -361,7 +361,7 @@ idx_t IcebergTable::GetNextPartitionFieldId() {
 	// Include specs added in this transaction, which are not yet reflected in last-partition-id.
 	for (auto &entry : table_metadata.GetPartitionSpecs()) {
 		for (auto &field : entry.second.fields) {
-			next_partition_field_id = MaxValue<idx_t>(next_partition_field_id, field.partition_field_id + 1);
+			next_partition_field_id = std::max<idx_t>(next_partition_field_id, field.partition_field_id + 1);
 		}
 	}
 	return next_partition_field_id;
@@ -381,7 +381,7 @@ idx_t IcebergTable::GetNextSortOrderId() {
 	return max_sort_order_id + 1;
 }
 
-optional<int64_t> IcebergTable::GetExistingSpecId(IcebergPartitionSpec &spec) {
+std::optional<int64_t> IcebergTable::GetExistingSpecId(IcebergPartitionSpec &spec) {
 	for (auto &existing_spec : table_metadata.GetPartitionSpecs()) {
 		if (spec.Equals(existing_spec.second)) {
 			return existing_spec.first;
@@ -390,7 +390,7 @@ optional<int64_t> IcebergTable::GetExistingSpecId(IcebergPartitionSpec &spec) {
 	return std::nullopt;
 }
 
-optional<int64_t> IcebergTable::GetExistingSortOrderId(IcebergSortOrder &spec) {
+std::optional<int64_t> IcebergTable::GetExistingSortOrderId(IcebergSortOrder &spec) {
 	for (auto &existing_sort_order : table_metadata.GetSortOrderSpecs()) {
 		if (spec.Equals(existing_sort_order.second)) {
 			return existing_sort_order.first;
@@ -399,13 +399,14 @@ optional<int64_t> IcebergTable::GetExistingSortOrderId(IcebergSortOrder &spec) {
 	return std::nullopt;
 }
 
-IcebergPartitionSpec IcebergTable::BuildPartitionSpec(const vector<unique_ptr<ParsedExpression>> &partition_keys,
+IcebergPartitionSpec IcebergTable::BuildPartitionSpec(const std::vector<std::unique_ptr<ParsedExpression>> &partition_keys,
                                                       const IcebergTableSchema &schema, int32_t spec_id,
                                                       idx_t base_partition_field_id) {
 	IcebergPartitionSpec new_spec(spec_id);
 
+	irs::containers::ReserveMore(new_spec.fields, partition_keys.size());
 	for (auto &key : partition_keys) {
-		vector<reference<const IcebergColumnDefinition>> source_columns;
+		std::vector<std::reference_wrapper<const IcebergColumnDefinition>> source_columns;
 		auto transform = IcebergTransform::FromExpression(*key, schema, source_columns);
 		if (source_columns.size() != 1) {
 			throw InvalidInputException("Multi-argument transforms are not supported yet!");
@@ -425,13 +426,14 @@ IcebergPartitionSpec IcebergTable::BuildPartitionSpec(const vector<unique_ptr<Pa
 	return new_spec;
 }
 
-IcebergSortOrder IcebergTable::BuildSortOrder(ClientContext &context, const vector<OrderByNode> &orders,
+IcebergSortOrder IcebergTable::BuildSortOrder(ClientContext &context, const std::vector<OrderByNode> &orders,
                                               const IcebergTableSchema &schema, int32_t sort_order_id) {
 	IcebergSortOrder new_sort_order(sort_order_id);
 	auto &config = DBConfig::GetConfig(context);
 
+	irs::containers::ReserveMore(new_sort_order.fields, orders.size());
 	for (auto &order : orders) {
-		vector<reference<const IcebergColumnDefinition>> source_columns;
+		std::vector<std::reference_wrapper<const IcebergColumnDefinition>> source_columns;
 		auto transform = IcebergTransform::FromExpression(*order.expression, schema, source_columns);
 		if (source_columns.size() != 1) {
 			throw InvalidInputException("Multi-argument transforms are not supported yet!");
@@ -452,9 +454,9 @@ IcebergSortOrder IcebergTable::BuildSortOrder(ClientContext &context, const vect
 }
 
 IcebergSortOrder IcebergTable::BuildSortOrder(ClientContext &context,
-                                              const vector<unique_ptr<ParsedExpression>> &sort_keys,
+                                              const std::vector<std::unique_ptr<ParsedExpression>> &sort_keys,
                                               const IcebergTableSchema &schema, int32_t sort_order_id) {
-	vector<OrderByNode> orders;
+	std::vector<OrderByNode> orders;
 	orders.reserve(sort_keys.size());
 	for (auto &key : sort_keys) {
 		orders.emplace_back(OrderType::ORDER_DEFAULT, OrderByNullType::ORDER_DEFAULT, key->Copy());
@@ -463,7 +465,7 @@ IcebergSortOrder IcebergTable::BuildSortOrder(ClientContext &context,
 }
 
 void IcebergTable::SetPartitionedBy(IcebergTransaction &transaction,
-                                    const vector<unique_ptr<ParsedExpression>> &partition_keys,
+                                    const std::vector<std::unique_ptr<ParsedExpression>> &partition_keys,
                                     const IcebergTableSchema &schema) {
 	auto base_partition_field_id = GetNextPartitionFieldId();
 	auto new_spec_id = static_cast<int32_t>(GetNextPartitionSpecId());
@@ -518,7 +520,7 @@ void IcebergTable::SetPartitionedBy(IcebergTransaction &transaction,
 	transaction_data.TableSetDefaultSpec();
 }
 
-void IcebergTable::SetSortedBy(IcebergTransaction &transaction, const vector<OrderByNode> &orders,
+void IcebergTable::SetSortedBy(IcebergTransaction &transaction, const std::vector<OrderByNode> &orders,
                                const IcebergTableSchema &schema, bool first_sort_spec) {
 	idx_t new_sort_order_id = UNSORTED_SORT_ORDER_ID;
 	if (!first_sort_spec && !orders.empty()) {
@@ -618,9 +620,9 @@ void IcebergTable::LoadCredentials(ClientContext &context, IRCAPITableCredential
 	if (!storage_scope.empty()) {
 		info.scope.push_back(absl::StrCat(storage_scope, storage_scope.ends_with('/') ? "" : "/"));
 	} else {
-		string lc_storage_location = absl::AsciiStrToLower(metadata_path);
+		std::string lc_storage_location = absl::AsciiStrToLower(metadata_path);
 		size_t metadata_pos = lc_storage_location.find("metadata");
-		if (metadata_pos != string::npos) {
+		if (metadata_pos != std::string::npos) {
 			info.scope = {metadata_path.substr(0, metadata_pos)};
 		} else {
 			DUCKDB_LOG_DEBUG(context, "Creating Iceberg Table secret with no scope. Returned metadata location is %s",
@@ -642,7 +644,7 @@ void IcebergTable::LoadCredentials(ClientContext &context, IRCAPITableCredential
 		auto kv_secret = dynamic_cast<const KeyValueSecret &>(*secret_entry->secret);
 
 		//! Override all the options if 's3tables' is the host of the catalog
-		const vector<std::string_view> substrings = absl::StrSplit(catalog.GetWarehouse(), ':', absl::SkipEmpty());
+		const std::vector<std::string_view> substrings = absl::StrSplit(catalog.GetWarehouse(), ':', absl::SkipEmpty());
 		D_ASSERT(substrings.size() == 6);
 		auto region = substrings[3];
 		auto endpoint = absl::StrCat("s3.", region, ".amazonaws.com");
@@ -678,8 +680,8 @@ optional_ptr<CatalogEntry> IcebergTable::GetLatestSchema() {
 	return GetSchemaVersion(nullptr);
 }
 
-string IcebergTable::GetTableKey(const IcebergCatalog &catalog, const vector<string> &namespace_items,
-                                 const string &table_name) {
+std::string IcebergTable::GetTableKey(const IcebergCatalog &catalog, const std::vector<std::string> &namespace_items,
+                                 const std::string &table_name) {
 	if (namespace_items.empty()) {
 		return table_name;
 	}
@@ -687,7 +689,7 @@ string IcebergTable::GetTableKey(const IcebergCatalog &catalog, const vector<str
 	return absl::StrCat(schema_component.encoded, ".", table_name);
 }
 
-string IcebergTable::GetTableKey() const {
+std::string IcebergTable::GetTableKey() const {
 	return GetTableKey(catalog, schema.namespace_items, name);
 }
 
@@ -717,8 +719,8 @@ void IcebergTable::ApplyRefreshResult(ClientContext &context, IcebergLoadTableRe
                                       LoadTableCachePublication &publication) {
 	if (get_table_result.error_) {
 		throw HTTPException(absl::StrCat("GetTableInformation endpoint returned response code ",
-		                                 magic_enum::enum_name(get_table_result.status_), " with message \"",
-		                                 get_table_result.error_->_error.message, "\""));
+		                                 magic_enum::enum_name(ToHTTPStatusCode(get_table_result.status_)),
+		                                 " with message \"", get_table_result.error_->_error.message, "\""));
 	}
 	auto &load_table_result = *get_table_result.result_;
 	schema_versions.clear();
@@ -734,6 +736,7 @@ IcebergTable IcebergTable::Copy() const {
 	auto clone = IcebergTable(catalog, schema, name, table_metadata.Copy());
 	clone.config = config;
 	clone.initialization_source = initialization_source;
+	irs::containers::ReserveMore(clone.storage_credentials, storage_credentials.size());
 	for (auto &credential : storage_credentials) {
 		clone.storage_credentials.push_back(credential.Copy());
 	}
@@ -760,7 +763,7 @@ IcebergTableMetadata IcebergTable::CreateMetadataFromLog(ClientContext &context,
 		    GetTableKey(), Timestamp::ToString(timestamp));
 	}
 
-	auto fs = make_shared_ptr<CachingFileSystemWrapper>(FileSystem::GetFileSystem(context), *context.db);
+	auto fs = std::make_shared<CachingFileSystemWrapper>(FileSystem::GetFileSystem(context), *context.db);
 	auto &path = log[log_item_index.GetIndex()].metadata_file;
 	auto parsed_metadata = IcebergTableMetadata::Parse(path, *fs, "");
 
@@ -775,7 +778,7 @@ IcebergTable IcebergTable::Copy(IcebergTransaction &iceberg_transaction) const {
 	auto transaction_start_ms = IcebergUtils::GetTransactionStartTimeMS(context);
 	auto clock_skew_ms = DEFAULT_METADATA_LOG_CLOCK_SKEW_MS;
 	Value val;
-	if (context.TryGetCurrentSetting(METADATA_LOG_CLOCK_SKEW_CONFIG_VARIABLE, val) && !val.IsNull()) {
+	if (context.TryGetCurrentSetting(IcebergMetadataLogClockSkewMsSetting::Name, val) && !val.IsNull()) {
 		clock_skew_ms = val.GetValue<int64_t>();
 	}
 	timestamp_ms_t metadata_cutoff_ms;
@@ -815,27 +818,27 @@ void IcebergTable::InitSchemaVersions() {
 	schemas.ForEachSchema([&](const IcebergTableSchema &schema) { CreateSchemaVersion(schema); });
 }
 
-IcebergTable::IcebergTable(IcebergCatalog &catalog, IcebergSchemaEntry &schema, const string &name,
+IcebergTable::IcebergTable(IcebergCatalog &catalog, IcebergSchemaEntry &schema, const std::string &name,
                            IcebergTableMetadata metadata)
     : catalog(catalog), schema(schema), name(name), table_metadata(std::move(metadata)), original_name(name) {
 }
 
-IcebergTable::IcebergTable(IcebergCatalog &catalog, IcebergSchemaEntry &schema, const string &name,
+IcebergTable::IcebergTable(IcebergCatalog &catalog, IcebergSchemaEntry &schema, const std::string &name,
                            const rest_api_objects::LoadTableResult &load_table_result)
     : IcebergTable(catalog, schema, name, IcebergTableMetadata::FromTableMetadata(load_table_result.metadata)) {
 	SetLoadTableResult(load_table_result);
 }
 
-shared_ptr<IcebergTable> IcebergTable::CreatePlaceholder(IcebergCatalog &catalog, IcebergSchemaEntry &schema,
-                                                         const string &name) {
-	return make_shared_ptr<IcebergTable>(catalog, schema, name, IcebergTableMetadata(IcebergTableMetadataSchemas {}));
+std::shared_ptr<IcebergTable> IcebergTable::CreatePlaceholder(IcebergCatalog &catalog, IcebergSchemaEntry &schema,
+                                                         const std::string &name) {
+	return std::make_shared<IcebergTable>(catalog, schema, name, IcebergTableMetadata(IcebergTableMetadataSchemas {}));
 }
 
 IcebergTransactionData &IcebergTable::GetOrCreateTransactionData(IcebergTransaction &transaction) {
-	lock_guard<mutex> guard(transaction.lock);
+	absl::MutexLock guard(transaction.lock);
 	if (!transaction_data) {
 		auto context = transaction.context.lock();
-		transaction_data = make_uniq<IcebergTransactionData>(*context, transaction, *this);
+		transaction_data = std::make_unique<IcebergTransactionData>(*context, transaction, *this);
 	}
 	return *transaction_data;
 }
@@ -859,11 +862,11 @@ void IcebergTable::InitializeFromCatalogResponse(ClientContext &context,
 	//! match the metadata file, so this deviates from the spec and only happens when the option is set.
 	if (catalog.attach_options.use_metadata_location && load_table_result.metadata_location.has_value()) {
 		auto &metadata_location = *load_table_result.metadata_location;
-		unique_ptr<const rest_api_objects::TableMetadata> file_metadata;
+		std::unique_ptr<const rest_api_objects::TableMetadata> file_metadata;
 		try {
 			auto &fs = FileSystem::GetFileSystem(context);
-			auto caching_fs = make_shared_ptr<CachingFileSystemWrapper>(fs, *context.db);
-			file_metadata = make_uniq<const rest_api_objects::TableMetadata>(
+			auto caching_fs = std::make_shared<CachingFileSystemWrapper>(fs, *context.db);
+			file_metadata = std::make_unique<const rest_api_objects::TableMetadata>(
 			    IcebergTableMetadata::Parse(metadata_location, *caching_fs, "none"));
 		} catch (std::exception &ex) {
 			DUCKDB_LOG(context, IcebergLogType,
@@ -887,6 +890,7 @@ void IcebergTable::SetLoadTableResult(const rest_api_objects::LoadTableResult &l
 	storage_credentials.clear();
 
 	if (auto &credentials = load_table_result.storage_credentials) {
+		irs::containers::ReserveMore(storage_credentials, credentials->size());
 		for (auto &credential : *credentials) {
 			storage_credentials.push_back(credential.Copy());
 		}

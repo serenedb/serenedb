@@ -9,9 +9,9 @@ namespace duckdb {
 
 using Filter = FilterPushdown::Filter;
 
-static unique_ptr<Expression> ReplaceGroupBindings(LogicalAggregate &aggr, unique_ptr<Expression> root_expr) {
+static std::unique_ptr<Expression> ReplaceGroupBindings(LogicalAggregate &aggr, std::unique_ptr<Expression> root_expr) {
 	ExpressionIterator::VisitExpressionMutable<BoundColumnRefExpression>(
-	    root_expr, [&](BoundColumnRefExpression &colref, unique_ptr<Expression> &expr) {
+	    root_expr, [&](BoundColumnRefExpression &colref, std::unique_ptr<Expression> &expr) {
 		    D_ASSERT(colref.Depth() == 0);
 		    // replace the binding with a copy to the expression at the referenced index
 		    expr = aggr.GetExpression(colref.Binding()).Copy();
@@ -19,12 +19,12 @@ static unique_ptr<Expression> ReplaceGroupBindings(LogicalAggregate &aggr, uniqu
 	return root_expr;
 }
 
-void FilterPushdown::ExtractFilterBindings(const Expression &expr, vector<ColumnBinding> &bindings) {
+void FilterPushdown::ExtractFilterBindings(const Expression &expr, std::vector<ColumnBinding> &bindings) {
 	ExpressionIterator::VisitExpression<BoundColumnRefExpression>(
 	    expr, [&](const BoundColumnRefExpression &colref) { bindings.push_back(colref.Binding()); });
 }
 
-unique_ptr<LogicalOperator> FilterPushdown::PushdownAggregate(unique_ptr<LogicalOperator> op) {
+std::unique_ptr<LogicalOperator> FilterPushdown::PushdownAggregate(std::unique_ptr<LogicalOperator> op) {
 	D_ASSERT(op->type == LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY);
 	auto &aggr = op->Cast<LogicalAggregate>();
 
@@ -48,7 +48,7 @@ unique_ptr<LogicalOperator> FilterPushdown::PushdownAggregate(unique_ptr<Logical
 			continue;
 		}
 
-		vector<ColumnBinding> bindings;
+		std::vector<ColumnBinding> bindings;
 		ExtractFilterBindings(*f.filter, bindings);
 		if (bindings.empty()) {
 			// we can never push down empty grouping sets
@@ -91,10 +91,10 @@ unique_ptr<LogicalOperator> FilterPushdown::PushdownAggregate(unique_ptr<Logical
 		}
 		if (result == FilterResult::UNSATISFIABLE) {
 			// filter statically evaluates to false, strip tree
-			return make_uniq<LogicalEmptyResult>(std::move(op));
+			return std::make_unique<LogicalEmptyResult>(std::move(op));
 		}
 		// erase the filter from here
-		filters.erase_at(i);
+		filters.erase(filters.begin() + i);
 		i--;
 	}
 	child_pushdown.GenerateFilters();

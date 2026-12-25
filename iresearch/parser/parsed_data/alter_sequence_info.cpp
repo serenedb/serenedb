@@ -21,17 +21,17 @@ CatalogType AlterSequenceInfo::GetCatalogType() const {
 RestartSequenceInfo::RestartSequenceInfo() : AlterSequenceInfo(AlterSequenceType::RESTART_SEQUENCE) {
 }
 
-RestartSequenceInfo::RestartSequenceInfo(const AlterEntryData &data, optional<int64_t> restart_with_p)
+RestartSequenceInfo::RestartSequenceInfo(const AlterEntryData &data, std::optional<int64_t> restart_with_p)
     : AlterSequenceInfo(AlterSequenceType::RESTART_SEQUENCE, data), restart_with(restart_with_p) {
 }
 
-unique_ptr<AlterInfo> RestartSequenceInfo::Copy() const {
-	auto result = make_uniq<RestartSequenceInfo>(GetAlterEntryData(), restart_with);
+std::unique_ptr<AlterInfo> RestartSequenceInfo::Copy() const {
+	auto result = std::make_unique<RestartSequenceInfo>(GetAlterEntryData(), restart_with);
 	result->usage_count = usage_count;
 	return std::move(result);
 }
 
-string RestartSequenceInfo::ToString() const {
+std::string RestartSequenceInfo::ToString() const {
 	const auto name = GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA);
 	if (!restart_with) {
 		return absl::StrCat("ALTER SEQUENCE ", name, " RESTART;");

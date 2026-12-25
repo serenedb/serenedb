@@ -1,6 +1,6 @@
 #include "iresearch/common/tree_renderer/graphviz_tree_renderer.hpp"
 
-#include "iresearch/common/pair.hpp"
+#include <utility>
 #include "iresearch/execution/operator/aggregate/physical_hash_aggregate.hpp"
 #include "iresearch/execution/operator/join/physical_delim_join.hpp"
 #include "iresearch/execution/operator/scan/physical_positional_scan.hpp"
@@ -8,7 +8,7 @@
 #include "iresearch/parallel/pipeline.hpp"
 #include "iresearch/planner/logical_operator.hpp"
 #include "iresearch/main/query_profiler.hpp"
-#include "utf8proc_wrapper.hpp"
+#include "iresearch/utils/utf8_utils.hpp"
 
 #include <absl/strings/str_cat.h>
 
@@ -20,8 +20,8 @@ void GRAPHVIZTreeRenderer::Render(const ProfilingNode &op, BaseTreeRenderer &ss)
 }
 
 void GRAPHVIZTreeRenderer::ToStreamInternal(RenderTree &root, BaseTreeRenderer &ss) {
-	string nodes;
-	string edges;
+	std::string nodes;
+	std::string edges;
 
 	for (idx_t y = 0; y < root.height; y++) {
 		for (idx_t x = 0; x < root.width; x++) {
@@ -50,7 +50,7 @@ void GRAPHVIZTreeRenderer::ToStreamInternal(RenderTree &root, BaseTreeRenderer &
 	                   nodes, "\n", edges, "\n}\n\t");
 }
 
-string GRAPHVIZTreeRenderer::RenderProfilerDisabled() {
+std::string GRAPHVIZTreeRenderer::RenderProfilerDisabled() {
 	return R"(
 				digraph G {
 				    node [shape=box, style=rounded, fontname="Courier New", fontsize=10];

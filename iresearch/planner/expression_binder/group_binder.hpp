@@ -24,17 +24,17 @@ public:
 
 public:
 	static void ReplaceSelectRef(SelectNode &node, SelectBindState &bind_state, ProjectionIndex index,
-	                             unique_ptr<ParsedExpression> &expr_ptr);
+	                             std::unique_ptr<ParsedExpression> &expr_ptr);
 
 protected:
-	BindResult BindExpression(unique_ptr<ParsedExpression> &expr_ptr, idx_t depth, bool root_expression) override;
+	BindResult BindExpression(std::unique_ptr<ParsedExpression> &expr_ptr, idx_t depth, bool root_expression) override;
 	BindResult BindUnnest(FunctionExpression &function, idx_t depth, bool root_expression) override;
 	void ThrowIfUnnestInLambda(const ColumnBinding &column_binding) override;
 
-	string UnsupportedAggregateMessage() override;
+	std::string UnsupportedAggregateMessage() override;
 
 	bool TryResolveAliasReference(ColumnRefExpression &colref, idx_t depth, bool root_expression, BindResult &result,
-	                              unique_ptr<ParsedExpression> &expr_ptr) override;
+	                              std::unique_ptr<ParsedExpression> &expr_ptr) override;
 
 private:
 	BoundSelectNode &node;

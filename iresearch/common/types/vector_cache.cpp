@@ -18,25 +18,25 @@ public:
 		case PhysicalType::LIST: {
 			// child data of the list
 			auto &child_type = ListType::GetChildType(type);
-			child_caches.push_back(make_uniq<VectorCacheEntry>(allocator, child_type, capacity));
-			auto child_vector = make_uniq<Vector>(child_type, nullptr);
+			child_caches.push_back(std::make_unique<VectorCacheEntry>(allocator, child_type, capacity));
+			auto child_vector = std::make_unique<Vector>(child_type, nullptr);
 			buffer = make_buffer<VectorListBuffer>(allocator, capacity, std::move(child_vector));
 			break;
 		}
 		case PhysicalType::ARRAY: {
 			auto &child_type = ArrayType::GetChildType(type);
 			auto array_size = ArrayType::GetSize(type);
-			child_caches.push_back(make_uniq<VectorCacheEntry>(allocator, child_type, array_size * capacity));
-			auto child_vector = make_uniq<Vector>(child_type, array_size * capacity);
-			buffer = make_shared_ptr<VectorArrayBuffer>(std::move(child_vector), array_size, capacity);
+			child_caches.push_back(std::make_unique<VectorCacheEntry>(allocator, child_type, array_size * capacity));
+			auto child_vector = std::make_unique<Vector>(child_type, array_size * capacity);
+			buffer = std::make_shared<VectorArrayBuffer>(std::move(child_vector), array_size, capacity);
 			break;
 		}
 		case PhysicalType::STRUCT: {
 			auto &child_types = StructType::GetChildTypes(type);
-			vector<Vector> child_vectors;
+			std::vector<Vector> child_vectors;
 			child_vectors.reserve(child_types.size());
 			for (auto &child_type : child_types) {
-				child_caches.push_back(make_uniq<VectorCacheEntry>(allocator, child_type.second, capacity));
+				child_caches.push_back(std::make_unique<VectorCacheEntry>(allocator, child_type.second, capacity));
 				child_vectors.emplace_back(child_type.second, nullptr);
 			}
 			buffer = make_buffer<VectorStructBuffer>(std::move(child_vectors), capacity);
@@ -105,7 +105,7 @@ private:
 	//! The type of the vector cache
 	LogicalType type;
 	//! Child caches (if any). Used for nested types.
-	vector<unique_ptr<VectorCacheEntry>> child_caches;
+	std::vector<std::unique_ptr<VectorCacheEntry>> child_caches;
 	//! Buffer data for the vector (if any)
 	buffer_ptr<VectorBuffer> buffer;
 	//! Capacity of the vector
@@ -116,7 +116,7 @@ VectorCache::VectorCache() {
 }
 
 VectorCache::VectorCache(Allocator &allocator, const LogicalType &type_p, const idx_t capacity_p) {
-	cache_entry = make_uniq<VectorCacheEntry>(allocator, type_p, capacity_p);
+	cache_entry = std::make_unique<VectorCacheEntry>(allocator, type_p, capacity_p);
 }
 
 VectorCache::~VectorCache() {
@@ -132,6 +132,8 @@ VectorCache &VectorCache::operator=(VectorCache &&other) noexcept {
 
 void VectorCache::ResetFromCache(Vector &result) const {
 	if (!cache_entry) {
+		// uninitialized column: drop the last reference so it does not keep a stale size
+		result.SetBuffer(nullptr);
 		return;
 	}
 	cache_entry->ResetFromCache(result);

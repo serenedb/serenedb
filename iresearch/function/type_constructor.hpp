@@ -23,21 +23,21 @@ class ClientContext;
 //! A single argument passed to a type constructor - an optionally named constant value
 class TypeArgument {
 public:
-	TypeArgument(string name_p, Value value_p) : name(std::move(name_p)), value(std::move(value_p)) {
+	TypeArgument(std::string name_p, Value value_p) : name(std::move(name_p)), value(std::move(value_p)) {
 	}
 	//! Arguments that come from source text carry their location, so errors about them can point at it. Arguments
 	//! synthesized elsewhere - the C API, the catalog-free default bind - leave it invalid.
-	TypeArgument(string name_p, Value value_p, QueryLocation query_location_p)
+	TypeArgument(std::string name_p, Value value_p, QueryLocation query_location_p)
 	    : name(std::move(name_p)), value(std::move(value_p)), query_location(query_location_p) {
 	}
-	TypeArgument(string name_p, LogicalType type_p, QueryLocation query_location_p)
+	TypeArgument(std::string name_p, LogicalType type_p, QueryLocation query_location_p)
 	    : name(std::move(name_p)), value(LogicalType::TYPE()), type_argument(std::move(type_p)),
 	      query_location(query_location_p) {
 	}
 	QueryLocation GetQueryLocation() const {
 		return query_location;
 	}
-	const string &GetName() const {
+	const std::string &GetName() const {
 		return name;
 	}
 	const Value &GetValue() const {
@@ -66,7 +66,7 @@ public:
 	}
 
 private:
-	string name;
+	std::string name;
 	mutable Value value;
 	LogicalType type_argument;
 	QueryLocation query_location;
@@ -75,7 +75,7 @@ private:
 struct BindLogicalTypeInput {
 	optional_ptr<ClientContext> context;
 	const LogicalType &base_type;
-	const vector<TypeArgument> &modifiers;
+	const std::vector<TypeArgument> &modifiers;
 	//! Location of the type expression as a whole, for errors that are not about one particular modifier
 	QueryLocation query_location;
 
@@ -129,7 +129,7 @@ public:
 	//! the built-in implicit cast rules are available. The location is that of the type expression as a whole, and is
 	//! only available when the type came from source text.
 	DUCKDB_API LogicalType Bind(optional_ptr<ClientContext> context, const LogicalType &base_type,
-	                            const vector<TypeArgument> &arguments,
+	                            const std::vector<TypeArgument> &arguments,
 	                            QueryLocation query_location = QueryLocation()) const;
 };
 

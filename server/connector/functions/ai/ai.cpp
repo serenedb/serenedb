@@ -24,7 +24,7 @@
 #include <absl/strings/str_cat.h>
 
 #include <iresearch/common/string_util.hpp>
-#include <iresearch/main/extension/extension_loader.hpp>
+#include <iresearch/function/built_in_functions.hpp>
 #include <iresearch/main/secret/secret.hpp>
 #include <span>
 #include <string>
@@ -46,14 +46,14 @@ constexpr std::string_view kTypeSafeKeys[] = {
   "path",
 };
 
-duckdb::unique_ptr<duckdb::BaseSecret> CreateSecret(
+std::unique_ptr<duckdb::BaseSecret> CreateSecret(
   duckdb::ClientContext&, duckdb::CreateSecretInput& input) {
   auto scope = input.scope;
   if (scope.empty()) {
     scope.emplace_back(absl::StrCat(
       absl::AsciiStrToLower(input.type.GetIdentifierName()), "://"));
   }
-  auto secret = duckdb::make_uniq<duckdb::KeyValueSecret>(
+  auto secret = std::make_unique<duckdb::KeyValueSecret>(
     scope, input.type, input.provider, input.name);
   for (const auto& [key, value] : input.options) {
     secret->secret_map[duckdb::Identifier{key}] = value;
@@ -62,14 +62,14 @@ duckdb::unique_ptr<duckdb::BaseSecret> CreateSecret(
   return std::move(secret);
 }
 
-void RegisterSecretType(duckdb::ExtensionLoader& loader, std::string_view name,
+void RegisterSecretType(duckdb::BuiltinFunctions& loader, std::string_view name,
                         std::span<const std::string_view> keys) {
   duckdb::SecretType type;
   type.name = duckdb::Identifier{name};
   type.deserializer =
     duckdb::KeyValueSecret::Deserialize<duckdb::KeyValueSecret>;
   type.default_provider = "config";
-  loader.RegisterSecretType(type);
+  loader.AddSecretType(type);
 
   duckdb::CreateSecretFunction fn = {
     std::string{name},
@@ -80,13 +80,13 @@ void RegisterSecretType(duckdb::ExtensionLoader& loader, std::string_view name,
   for (const auto key : keys) {
     fn.named_parameters[duckdb::Identifier{key}] = duckdb::LogicalType::VARCHAR;
   }
-  loader.RegisterFunction(fn);
+  loader.AddFunction(fn);
 }
 
 }  // namespace
 
 void RegisterAIFunctions(duckdb::DatabaseInstance& db) {
-  duckdb::ExtensionLoader loader{db, "serenedb"};
+  duckdb::BuiltinFunctions loader{db};
 
   RegisterSecretType(loader, ai::kOpenAISecretType, kOpenAIKeys);
   RegisterSecretType(loader, ai::kTypeSafeSecretType, kTypeSafeKeys);

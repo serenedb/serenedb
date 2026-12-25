@@ -1,7 +1,9 @@
 ---
 redirect_from:
     - /docs/sql/functions/search/tokenizers/minhash
-title: "minhash"
+    - /docs/sql/statements/create_text_search_dictionary/minhash
+title: "minhash: find near-duplicate documents"
+sidebar_label: minhash
 description: "Reduce a token list to a MinHash signature with minhash() to find near-duplicate documents by Jaccard similarity using an inverted index."
 split: headings
 sidebar_position: 14
@@ -9,7 +11,7 @@ sidebar_position: 14
 
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
-# minhash
+# minhash: find near-duplicate documents
 
 `minhash` reduces a list of tokens to a compact [MinHash](https://en.wikipedia.org/wiki/MinHash) signature that approximates the *set* of those tokens. Two texts with similar token sets produce overlapping signatures, so comparing signatures estimates their Jaccard similarity cheaply — the basis for approximate deduplication and near-duplicate detection across large collections.
 

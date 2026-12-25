@@ -10,7 +10,7 @@ namespace duckdb {
 SetOperationNode::SetOperationNode() : QueryNode(QueryNodeType::SET_OPERATION_NODE) {
 }
 
-string SetOperationNode::ToString() const {
+std::string SetOperationNode::ToString() const {
 	const auto keyword = [&]() -> std::string_view {
 		switch (setop_type) {
 		case SetOperationType::UNION:
@@ -26,10 +26,10 @@ string SetOperationNode::ToString() const {
 		}
 	};
 	const auto rest = absl::StrJoin(children.begin() + 1, children.end(), "",
-	                                [&](string *out, const unique_ptr<QueryNode> &child) {
+	                                [&](std::string *out, const std::unique_ptr<QueryNode> &child) {
 		                                absl::StrAppend(out, keyword(), " (", child->ToString(), ")");
 	                                });
-	return absl::StrCat(cte_map.ToString(), "(", children[0]->ToString(), ") ", rest, ResultModifiersToString());
+	return WithResultModifiers(absl::StrCat(cte_map.ToString(), "(", children[0]->ToString(), ") ", rest));
 }
 
 bool SetOperationNode::Equals(const QueryNode *other_p) const {
@@ -57,9 +57,9 @@ bool SetOperationNode::Equals(const QueryNode *other_p) const {
 	return true;
 }
 
-unique_ptr<QueryNode> SetOperationNode::Copy() const {
+std::unique_ptr<QueryNode> SetOperationNode::Copy() const {
 	StackDepth::Check();
-	auto result = make_uniq<SetOperationNode>();
+	auto result = std::make_unique<SetOperationNode>();
 	result->setop_type = setop_type;
 	result->setop_all = setop_all;
 	for (auto &child : children) {
@@ -69,7 +69,7 @@ unique_ptr<QueryNode> SetOperationNode::Copy() const {
 	return std::move(result);
 }
 
-SetOperationNode::SetOperationNode(SetOperationType setop_type, vector<unique_ptr<QueryNode>> children_p,
+SetOperationNode::SetOperationNode(SetOperationType setop_type, std::vector<std::unique_ptr<QueryNode>> children_p,
                                    bool setop_all)
     : QueryNode(QueryNodeType::SET_OPERATION_NODE), setop_type(setop_type), setop_all(setop_all),
       children(std::move(children_p)) {

@@ -27,16 +27,16 @@ class AutoCompleteCatalogProvider {
 public:
 	virtual ~AutoCompleteCatalogProvider() = default;
 
-	virtual vector<AutoCompleteCandidate> SuggestCatalogName() = 0;
-	virtual vector<AutoCompleteCandidate> SuggestSchemaName() = 0;
-	virtual vector<AutoCompleteCandidate> SuggestTableName() = 0;
-	virtual vector<AutoCompleteCandidate> SuggestType() = 0;
-	virtual vector<AutoCompleteCandidate> SuggestColumnName() = 0;
-	virtual vector<AutoCompleteCandidate> SuggestFileName(string &prefix, idx_t &last_pos) = 0;
-	virtual vector<AutoCompleteCandidate> SuggestScalarFunctionName() = 0;
-	virtual vector<AutoCompleteCandidate> SuggestTableFunctionName() = 0;
-	virtual vector<AutoCompleteCandidate> SuggestPragmaName() = 0;
-	virtual vector<AutoCompleteCandidate> SuggestSettingName() = 0;
+	virtual std::vector<AutoCompleteCandidate> SuggestCatalogName() = 0;
+	virtual std::vector<AutoCompleteCandidate> SuggestSchemaName() = 0;
+	virtual std::vector<AutoCompleteCandidate> SuggestTableName() = 0;
+	virtual std::vector<AutoCompleteCandidate> SuggestType() = 0;
+	virtual std::vector<AutoCompleteCandidate> SuggestColumnName() = 0;
+	virtual std::vector<AutoCompleteCandidate> SuggestFileName(std::string &prefix, idx_t &last_pos) = 0;
+	virtual std::vector<AutoCompleteCandidate> SuggestScalarFunctionName() = 0;
+	virtual std::vector<AutoCompleteCandidate> SuggestTableFunctionName() = 0;
+	virtual std::vector<AutoCompleteCandidate> SuggestPragmaName() = 0;
+	virtual std::vector<AutoCompleteCandidate> SuggestSettingName() = 0;
 
 	virtual const CompiledGrammar &GetCompiledGrammar() = 0;
 };
@@ -45,34 +45,34 @@ public:
 //! Keywords and SQL syntax completion still work via the PEG grammar.
 class EmptyCatalogProvider : public AutoCompleteCatalogProvider {
 public:
-	vector<AutoCompleteCandidate> SuggestCatalogName() override {
+	std::vector<AutoCompleteCandidate> SuggestCatalogName() override {
 		return {};
 	}
-	vector<AutoCompleteCandidate> SuggestSchemaName() override {
+	std::vector<AutoCompleteCandidate> SuggestSchemaName() override {
 		return {};
 	}
-	vector<AutoCompleteCandidate> SuggestTableName() override {
+	std::vector<AutoCompleteCandidate> SuggestTableName() override {
 		return {};
 	}
-	vector<AutoCompleteCandidate> SuggestType() override {
+	std::vector<AutoCompleteCandidate> SuggestType() override {
 		return {};
 	}
-	vector<AutoCompleteCandidate> SuggestColumnName() override {
+	std::vector<AutoCompleteCandidate> SuggestColumnName() override {
 		return {};
 	}
-	vector<AutoCompleteCandidate> SuggestFileName(string &, idx_t &) override {
+	std::vector<AutoCompleteCandidate> SuggestFileName(std::string &, idx_t &) override {
 		return {};
 	}
-	vector<AutoCompleteCandidate> SuggestScalarFunctionName() override {
+	std::vector<AutoCompleteCandidate> SuggestScalarFunctionName() override {
 		return {};
 	}
-	vector<AutoCompleteCandidate> SuggestTableFunctionName() override {
+	std::vector<AutoCompleteCandidate> SuggestTableFunctionName() override {
 		return {};
 	}
-	vector<AutoCompleteCandidate> SuggestPragmaName() override {
+	std::vector<AutoCompleteCandidate> SuggestPragmaName() override {
 		return {};
 	}
-	vector<AutoCompleteCandidate> SuggestSettingName() override {
+	std::vector<AutoCompleteCandidate> SuggestSettingName() override {
 		return {};
 	}
 	const CompiledGrammar &GetCompiledGrammar() override {
@@ -85,7 +85,7 @@ std::string_view GetSuggestionType(SuggestionState type);
 
 //! Generate autocomplete suggestions for the given SQL text.
 //! Uses the PEG grammar for syntax and the provider for catalog awareness.
-vector<AutoCompleteSuggestion> GenerateAutoCompleteSuggestions(AutoCompleteCatalogProvider &provider, const string &sql,
+std::vector<AutoCompleteSuggestion> GenerateAutoCompleteSuggestions(AutoCompleteCatalogProvider &provider, const std::string &sql,
                                                                AutoCompleteParameters &parameters);
 
 } // namespace duckdb

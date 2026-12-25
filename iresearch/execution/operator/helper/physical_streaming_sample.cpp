@@ -8,8 +8,8 @@
 
 namespace duckdb {
 
-PhysicalStreamingSample::PhysicalStreamingSample(PhysicalPlan &physical_plan, vector<LogicalType> types,
-                                                 unique_ptr<SampleOptions> options, idx_t estimated_cardinality)
+PhysicalStreamingSample::PhysicalStreamingSample(PhysicalPlan &physical_plan, std::vector<LogicalType> types,
+                                                 std::unique_ptr<SampleOptions> options, idx_t estimated_cardinality)
     : PhysicalOperator(physical_plan, PhysicalOperatorType::STREAMING_SAMPLE, std::move(types), estimated_cardinality),
       sample_options(std::move(options)), percentage(0.0), system_sample_phase(0.0), rows(0) {
 	if (sample_options->is_percentage) {
@@ -27,7 +27,7 @@ PhysicalStreamingSample::PhysicalStreamingSample(PhysicalPlan &physical_plan, ve
 		} else {
 			percentage = 1.0;
 		}
-		percentage = MinValue(1.0, MaxValue(0.0, percentage));
+		percentage = std::min(std::max(percentage, 0.0), 1.0);
 		RandomEngine random(sample_options->seed.IsValid() ? static_cast<int64_t>(sample_options->seed.GetIndex())
 		                                                   : -1);
 		system_sample_phase = random.NextRandom();
@@ -115,14 +115,14 @@ bool PhysicalStreamingSample::ParallelOperator() const {
 	return !sample_options->repeatable;
 }
 
-unique_ptr<OperatorState> PhysicalStreamingSample::GetOperatorState(ExecutionContext &context) const {
+std::unique_ptr<OperatorState> PhysicalStreamingSample::GetOperatorState(ExecutionContext &context) const {
 	if (!ParallelOperator()) {
 		// Repeatable single thread: use the specified seed for deterministic results
-		return make_uniq<StreamingSampleOperatorState>(static_cast<int64_t>(sample_options->seed.GetIndex()));
+		return std::make_unique<StreamingSampleOperatorState>(static_cast<int64_t>(sample_options->seed.GetIndex()));
 	}
 	// Non-repeatable parallel: each thread gets a distinct random seed (duckdb#16223)
 	RandomEngine random;
-	return make_uniq<StreamingSampleOperatorState>(static_cast<int64_t>(random.NextRandomInteger64()));
+	return std::make_unique<StreamingSampleOperatorState>(static_cast<int64_t>(random.NextRandomInteger64()));
 }
 
 OperatorResultType PhysicalStreamingSample::Execute(ExecutionContext &context, DataChunk &input, DataChunk &chunk,
@@ -144,8 +144,8 @@ OperatorResultType PhysicalStreamingSample::Execute(ExecutionContext &context, D
 	return OperatorResultType::NEED_MORE_INPUT;
 }
 
-InsertionOrderPreservingMap<string> PhysicalStreamingSample::ParamsToString() const {
-	InsertionOrderPreservingMap<string> result;
+InsertionOrderPreservingMap<std::string> PhysicalStreamingSample::ParamsToString() const {
+	InsertionOrderPreservingMap<std::string> result;
 	if (sample_options->is_percentage) {
 		result["Sample Method"] =
 		    absl::StrFormat("%s: %f%%", magic_enum::enum_name(sample_options->method), 100 * percentage);

@@ -136,13 +136,15 @@ INSERT INTO person VALUES ('Hannes', 'quackity-quack');
 # DOCS_TEST_BODY
 
 query
-SELECT current_mood, regexp_matches(current_mood, '.*a.*') AS contains_a FROM person;
+SELECT name, current_mood, regexp_matches(current_mood, '.*a.*') AS contains_a
+FROM person
+ORDER BY name;
 ----
-current_mood	contains_a
-happy	t
-NULL	NULL
-sad	t
-ok	f
+name	current_mood	contains_a
+Mark	NULL	NULL
+Mr. Mackey	ok	f
+Pagliacci	sad	t
+Pedro	happy	t
 
 # DOCS_TEST: example_010
 

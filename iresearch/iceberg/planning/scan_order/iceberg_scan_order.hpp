@@ -12,16 +12,16 @@ public:
 	IcebergScanOrder();
 	~IcebergScanOrder();
 
-	void Set(unique_ptr<RowGroupOrderOptions> options);
-	unique_ptr<RowGroupOrderOptions> CopyOptions() const;
+	void Set(std::unique_ptr<RowGroupOrderOptions> options);
+	std::unique_ptr<RowGroupOrderOptions> CopyOptions() const;
 	optional_ptr<const RowGroupOrderOptions> GetOptions() const;
 	bool IsPending() const;
 
 	void Apply(ClientContext &context, const IcebergTableSchema &schema, bool has_matching_delete_manifests,
-	           vector<BoundIcebergManifestEntry> &manifest_entries);
+	           std::vector<BoundIcebergManifestEntry> &manifest_entries);
 
 private:
-	unique_ptr<RowGroupOrderOptions> options;
+	std::unique_ptr<RowGroupOrderOptions> options;
 	bool applied = false;
 };
 

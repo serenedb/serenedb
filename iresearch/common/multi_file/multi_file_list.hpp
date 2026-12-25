@@ -73,13 +73,13 @@ public:
 };
 
 struct MultiFilePushdownInfo {
-	MultiFilePushdownInfo(TableIndex table_index, const vector<Identifier> &column_names,
-	                      const vector<ColumnIndex> &column_indexes, ExtraOperatorInfo &extra_info);
+	MultiFilePushdownInfo(TableIndex table_index, const std::vector<Identifier> &column_names,
+	                      const std::vector<ColumnIndex> &column_indexes, ExtraOperatorInfo &extra_info);
 
 	TableIndex table_index;
-	const vector<Identifier> &column_names;
-	vector<column_t> column_ids;
-	vector<ColumnIndex> column_indexes;
+	const std::vector<Identifier> &column_names;
+	std::vector<column_t> column_ids;
+	std::vector<ColumnIndex> column_indexes;
 	ExtraOperatorInfo &extra_info;
 };
 
@@ -105,22 +105,21 @@ public:
 
 	//! Virtual functions for subclasses
 public:
-	virtual unique_ptr<MultiFileList> ComplexFilterPushdown(ClientContext &context, const MultiFileOptions &options,
+	virtual std::unique_ptr<MultiFileList> ComplexFilterPushdown(ClientContext &context, const MultiFileOptions &options,
 	                                                        MultiFilePushdownInfo &info,
-	                                                        vector<unique_ptr<Expression>> &filters) const;
-	virtual unique_ptr<MultiFileList> DynamicFilterPushdown(MultiFileDynamicPushdownInfo &dynamic_pushdown_info) const;
+	                                                        std::vector<std::unique_ptr<Expression>> &filters) const;
+	virtual std::unique_ptr<MultiFileList> DynamicFilterPushdown(MultiFileDynamicPushdownInfo &dynamic_pushdown_info) const;
 
-	virtual vector<OpenFileInfo> GetAllFiles() const;
+	virtual std::vector<OpenFileInfo> GetAllFiles() const;
 	virtual FileExpandResult GetExpandResult() const = 0;
 	//! Get the total file count - forces all files to be expanded / known so the exact count can be computed
 	virtual idx_t GetTotalFileCount() const = 0;
 	//! Get the file count - anything under "min_exact_count" is allowed to be incomplete (i.e. `NOT_ALL_FILES_KNOWN`)
 	//! This allows us to get a rough idea of the file count
 	virtual MultiFileCount GetFileCount(idx_t min_exact_count = 0) const;
-	virtual vector<OpenFileInfo> GetDisplayFileList(optional_idx max_files = optional_idx()) const;
+	virtual std::vector<OpenFileInfo> GetDisplayFileList(optional_idx max_files = optional_idx()) const;
 
-	virtual unique_ptr<NodeStatistics> GetCardinality(ClientContext &context) const;
-	virtual unique_ptr<MultiFileList> Copy() const;
+	virtual std::unique_ptr<NodeStatistics> GetCardinality(ClientContext &context) const;
 
 protected:
 	//! Whether or not the file at the index is available instantly - or if this requires additional I/O
@@ -146,10 +145,10 @@ public:
 class SimpleMultiFileList : public MultiFileList {
 public:
 	//! Construct a SimpleMultiFileList from a list of already expanded files
-	explicit SimpleMultiFileList(vector<OpenFileInfo> paths);
+	explicit SimpleMultiFileList(std::vector<OpenFileInfo> paths);
 
 	//! Main MultiFileList API
-	vector<OpenFileInfo> GetAllFiles() const override;
+	std::vector<OpenFileInfo> GetAllFiles() const override;
 	FileExpandResult GetExpandResult() const override;
 	idx_t GetTotalFileCount() const override;
 
@@ -159,7 +158,7 @@ protected:
 
 protected:
 	//! The list of input paths
-	const vector<OpenFileInfo> paths;
+	const std::vector<OpenFileInfo> paths;
 };
 
 //! Lazily expanded MultiFileList
@@ -167,7 +166,7 @@ class LazyMultiFileList : public MultiFileList {
 public:
 	explicit LazyMultiFileList(optional_ptr<ClientContext> context);
 
-	vector<OpenFileInfo> GetAllFiles() const override;
+	std::vector<OpenFileInfo> GetAllFiles() const override;
 	FileExpandResult GetExpandResult() const override;
 	idx_t GetTotalFileCount() const override;
 	MultiFileCount GetFileCount(idx_t min_exact_count = 0) const override;
@@ -183,9 +182,9 @@ private:
 	bool ExpandNextPathInternal() const;
 
 protected:
-	mutable mutex lock;
+	mutable absl::Mutex lock;
 	//! The expanded files
-	mutable vector<OpenFileInfo> expanded_files;
+	mutable std::vector<OpenFileInfo> expanded_files;
 	//! Whether or not all files have been expanded
 	mutable bool all_files_expanded = false;
 	optional_ptr<ClientContext> context;
@@ -194,12 +193,12 @@ protected:
 //! MultiFileList that takes a list of globs and resolves all of the globs lazily into files
 class GlobMultiFileList : public LazyMultiFileList {
 public:
-	GlobMultiFileList(ClientContext &context, vector<string> globs, FileGlobInput input);
+	GlobMultiFileList(ClientContext &context, std::vector<std::string> globs, FileGlobInput input);
 	//! Entries that carry explicit open options (i.e. an ExtendedOpenFileInfo) are emitted as-is instead of
 	//! being glob-expanded - they refer to a file the caller already knows the exact identity of
-	GlobMultiFileList(ClientContext &context, vector<OpenFileInfo> globs, FileGlobInput input);
+	GlobMultiFileList(ClientContext &context, std::vector<OpenFileInfo> globs, FileGlobInput input);
 
-	vector<OpenFileInfo> GetDisplayFileList(optional_idx max_files = optional_idx()) const override;
+	std::vector<OpenFileInfo> GetDisplayFileList(optional_idx max_files = optional_idx()) const override;
 
 protected:
 	bool ExpandNextPath() const override;
@@ -208,13 +207,13 @@ protected:
 	//! The ClientContext for globbing
 	ClientContext &context;
 	//! The list of globs to expand
-	const vector<OpenFileInfo> globs;
+	const std::vector<OpenFileInfo> globs;
 	//! Glob input
 	const FileGlobInput glob_input;
 	//! The current glob to expand
 	mutable idx_t current_glob;
 	//! File lists for the underlying globs
-	mutable vector<unique_ptr<MultiFileList>> file_lists;
+	mutable std::vector<std::unique_ptr<MultiFileList>> file_lists;
 	//! Current scan state
 	mutable MultiFileListScanData scan_state;
 };

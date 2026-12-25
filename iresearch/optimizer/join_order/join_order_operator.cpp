@@ -46,7 +46,7 @@ static bool ContainedInUnion(const JoinRelationSet &required, const JoinRelation
 
 static JoinRelationSet &Intersection(JoinRelationSetManager &set_manager, const JoinRelationSet &left,
                                      const JoinRelationSet &right) {
-	unordered_set<RelationIndex> result;
+	irs::containers::NodeHashSet<RelationIndex> result;
 	for (idx_t left_idx = 0; left_idx < left.count; left_idx++) {
 		for (idx_t right_idx = 0; right_idx < right.count; right_idx++) {
 			if (left.relations[left_idx] == right.relations[right_idx]) {
@@ -78,7 +78,7 @@ static bool ContainsRelation(const JoinRelationSet &relations, RelationIndex rel
 }
 
 static bool ColumnBecomesNull(const BoundColumnRefExpression &column, const JoinRelationSet &null_relations,
-                              const unordered_map<TableIndex, RelationIndex> &relation_mapping) {
+                              const irs::containers::NodeHashMap<TableIndex, RelationIndex> &relation_mapping) {
 	if (column.Depth() != 0) {
 		return false;
 	}
@@ -121,8 +121,8 @@ static bool ExpressionRejectsNulls(const Expression &expression,
 	       ExpressionBecomesNull(expression, column_becomes_null);
 }
 
-static bool PredicateRejectsNulls(const vector<JoinCondition> &conditions, const JoinRelationSet &null_relations,
-                                  const unordered_map<TableIndex, RelationIndex> &relation_mapping) {
+static bool PredicateRejectsNulls(const std::vector<JoinCondition> &conditions, const JoinRelationSet &null_relations,
+                                  const irs::containers::NodeHashMap<TableIndex, RelationIndex> &relation_mapping) {
 	auto column_becomes_null = [&](const BoundColumnRefExpression &column) {
 		return ColumnBecomesNull(column, null_relations, relation_mapping);
 	};
@@ -145,7 +145,7 @@ static bool PredicateRejectsNulls(const vector<JoinCondition> &conditions, const
 
 static bool IsAssociative(const JoinOrderOperator &left, const JoinOrderOperator &right,
                           const JoinRelationSet &shared_relations,
-                          const unordered_map<TableIndex, RelationIndex> &relation_mapping) {
+                          const irs::containers::NodeHashMap<TableIndex, RelationIndex> &relation_mapping) {
 	auto left_type = AlgebraicType(left.type);
 	auto right_type = AlgebraicType(right.type);
 	if (left_type == JoinOrderOperatorType::INNER) {
@@ -188,7 +188,7 @@ static JoinRelationSet &PredicateIntersectionOrInput(JoinRelationSetManager &set
 }
 
 static void BuildConflictRules(JoinOrderOperator &op, JoinRelationSetManager &set_manager,
-                               const unordered_map<TableIndex, RelationIndex> &relation_mapping) {
+                               const irs::containers::NodeHashMap<TableIndex, RelationIndex> &relation_mapping) {
 	op.conflict_rules.clear();
 	for (auto &child_ref : op.left_operators) {
 		auto &child = child_ref.get();
@@ -215,7 +215,7 @@ static void BuildConflictRules(JoinOrderOperator &op, JoinRelationSetManager &se
 }
 
 static void SimplifyConflictRules(JoinOrderOperator &op, JoinRelationSetManager &set_manager) {
-	reference<JoinRelationSet> total_set = op.syntactic_set;
+	std::reference_wrapper<JoinRelationSet> total_set = op.syntactic_set;
 	bool changed;
 	do {
 		changed = false;
@@ -228,7 +228,7 @@ static void SimplifyConflictRules(JoinOrderOperator &op, JoinRelationSetManager 
 	} while (changed);
 	op.total_set = total_set;
 
-	vector<JoinOrderConflictRule> remaining_rules;
+	std::vector<JoinOrderConflictRule> remaining_rules;
 	for (auto &rule : op.conflict_rules) {
 		if (!Contains(op.total_set, rule.requirement)) {
 			remaining_rules.push_back(rule);
@@ -239,9 +239,9 @@ static void SimplifyConflictRules(JoinOrderOperator &op, JoinRelationSetManager 
 	op.right_total_set = Intersection(set_manager, op.total_set, op.right_relations);
 }
 
-void JoinOrderConflictDetector::Build(vector<unique_ptr<JoinOrderOperator>> &operators,
+void JoinOrderConflictDetector::Build(std::vector<std::unique_ptr<JoinOrderOperator>> &operators,
                                       JoinRelationSetManager &set_manager,
-                                      const unordered_map<TableIndex, RelationIndex> &relation_mapping,
+                                      const irs::containers::NodeHashMap<TableIndex, RelationIndex> &relation_mapping,
                                       optional_ptr<ClientContext> context) {
 	for (auto &op : operators) {
 		if (context) {

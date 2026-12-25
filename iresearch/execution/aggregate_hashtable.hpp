@@ -22,6 +22,7 @@ namespace duckdb {
 
 class BlockHandle;
 class GroupedAggregateHashTable;
+class RowBins;
 
 struct FlushMoveState;
 
@@ -65,20 +66,96 @@ public:
 	SelectionVector missing_vector;
 	TupleDataChunkState chunk_state;
 	RowMatcher row_matcher;
-	vector<TupleDataGatherFunction> gather_functions;
+	std::vector<TupleDataGatherFunction> gather_functions;
 };
 
 class GroupedAggregateHashTable : public BaseAggregateHashTable {
 public:
-	GroupedAggregateHashTable(ClientContext &context, Allocator &allocator, vector<LogicalType> group_types,
-	                          vector<LogicalType> payload_types, const vector<BoundAggregateExpression *> &aggregates,
+	class PartitionChunks {
+	public:
+		PartitionChunks(GroupedAggregateHashTable &ht, std::unique_ptr<TupleDataCollection> &data, ValidityMask &alive,
+		                bool keep_pinned = false);
+		~PartitionChunks();
+
+		void Slice(idx_t slice_bits, idx_t radix_bits, optional_ptr<const RowBins> bins = nullptr);
+		void AddUnfinished(RowBins &bins);
+		bool Next();
+		void NextRound();
+		idx_t Finish();
+
+		void LocateRows() {
+			current->LocateRows(scan_state);
+		}
+		TupleDataCollection &Collection() {
+			return *current;
+		}
+		Vector &RowLocations() {
+			return scan_state.chunk_state.row_locations;
+		}
+		const data_ptr_t *Rows() const {
+			return FlatVector::GetData<data_ptr_t>(scan_state.chunk_state.row_locations);
+		}
+		idx_t Count() const {
+			return chunk_count;
+		}
+		idx_t Offset() const {
+			return row_offset - chunk_count;
+		}
+		bool Sliced() const {
+			return static_cast<bool>(slices);
+		}
+		idx_t PendingRows() const {
+			return RowCount() - row_offset;
+		}
+		idx_t UnfinishedRows() const {
+			return RowCount() - slice_offset;
+		}
+		idx_t FinishedRows() const {
+			return slice_offset;
+		}
+		idx_t FinishedGroups() const {
+			return group_count;
+		}
+
+	private:
+		idx_t RowCount() const {
+			return slices ? slices->Count() : data->Count();
+		}
+		idx_t SliceCount() const {
+			return slices ? slices->PartitionCount() : 1;
+		}
+		TupleDataCollection &SliceAt(const idx_t idx) {
+			return slices ? *slices->GetPartitions()[idx] : *data;
+		}
+		void ClearTable();
+		bool StartSlice();
+		void EndSlice();
+
+		GroupedAggregateHashTable &ht;
+		std::unique_ptr<TupleDataCollection> &data;
+		ValidityMask &alive;
+		std::unique_ptr<PartitionedTupleData> slices;
+		optional_ptr<TupleDataCollection> current;
+		TupleDataScanState scan_state;
+		idx_t chunk_count = 0;
+		idx_t slice_idx = 0;
+		idx_t row_offset = 0;
+		idx_t slice_offset = 0;
+		idx_t slice_chunks = 0;
+		idx_t group_count = 0;
+		const bool keep_pinned;
+		bool rescans = false;
+	};
+
+	GroupedAggregateHashTable(ClientContext &context, Allocator &allocator, std::vector<LogicalType> group_types,
+	                          std::vector<LogicalType> payload_types, const std::vector<BoundAggregateExpression *> &aggregates,
 	                          idx_t initial_capacity = InitialCapacity(), idx_t radix_bits = 0,
 	                          TupleDataValidityType group_validity = TupleDataValidityType::CAN_HAVE_NULL_VALUES);
-	GroupedAggregateHashTable(ClientContext &context, Allocator &allocator, vector<LogicalType> group_types,
-	                          vector<LogicalType> payload_types, vector<AggregateObject> aggregates,
+	GroupedAggregateHashTable(ClientContext &context, Allocator &allocator, std::vector<LogicalType> group_types,
+	                          std::vector<LogicalType> payload_types, std::vector<AggregateObject> aggregates,
 	                          idx_t initial_capacity = InitialCapacity(), idx_t radix_bits = 0,
 	                          TupleDataValidityType group_validity = TupleDataValidityType::CAN_HAVE_NULL_VALUES);
-	GroupedAggregateHashTable(ClientContext &context, Allocator &allocator, vector<LogicalType> group_types,
+	GroupedAggregateHashTable(ClientContext &context, Allocator &allocator, std::vector<LogicalType> group_types,
 	                          TupleDataValidityType group_validity = TupleDataValidityType::CAN_HAVE_NULL_VALUES);
 	~GroupedAggregateHashTable() override;
 
@@ -87,7 +164,7 @@ public:
 	constexpr static double LOAD_FACTOR = 1.5;
 
 	//! Get the layout of this HT
-	shared_ptr<TupleDataLayout> GetLayoutPtr();
+	std::shared_ptr<TupleDataLayout> GetLayoutPtr();
 	const TupleDataLayout &GetLayout() const;
 	//! Number of groups in the HT
 	idx_t Count() const;
@@ -104,8 +181,8 @@ public:
 	//! Add the given data to the HT, computing the aggregates grouped by the
 	//! data in the group chunk. When resize = true, aggregates will not be
 	//! computed but instead just assigned.
-	idx_t AddChunk(DataChunk &groups, DataChunk &payload, const unsafe_vector<idx_t> &filter);
-	idx_t AddChunk(DataChunk &groups, Vector &group_hashes, DataChunk &payload, const unsafe_vector<idx_t> &filter);
+	idx_t AddChunk(DataChunk &groups, DataChunk &payload, const std::vector<idx_t> &filter);
+	idx_t AddChunk(DataChunk &groups, Vector &group_hashes, DataChunk &payload, const std::vector<idx_t> &filter);
 	idx_t AddChunk(DataChunk &groups, DataChunk &payload, AggregateType filter);
 	using before_update_callback_t =
 	    std::function<void(const Vector &group_addresses, const SelectionVector &new_groups, idx_t new_group_count)>;
@@ -115,16 +192,19 @@ public:
 	//! Adds a chunk and returns the stable row-start addresses and input indexes of newly created groups.
 	idx_t AddChunkAndGetNewGroups(DataChunk &groups, DataChunk &payload, AggregateType filter,
 	                              Vector &new_group_addresses, SelectionVector &new_groups_out);
-	optional_idx TryAddCompressedGroups(DataChunk &groups, DataChunk &payload, const unsafe_vector<idx_t> &filter);
-	optional_idx TryAddDictionaryGroups(DataChunk &groups, DataChunk &payload, const unsafe_vector<idx_t> &filter);
+	optional_idx TryAddCompressedGroups(DataChunk &groups, DataChunk &payload, const std::vector<idx_t> &filter);
+	optional_idx TryAddDictionaryGroups(DataChunk &groups, DataChunk &payload, const std::vector<idx_t> &filter);
 	optional_idx TryAddDictionaryCombinationGroups(DataChunk &groups, DataChunk &payload,
-	                                               const unsafe_vector<idx_t> &filter);
-	optional_idx TryAddConstantGroups(DataChunk &groups, DataChunk &payload, const unsafe_vector<idx_t> &filter);
+	                                               const std::vector<idx_t> &filter);
+	optional_idx TryAddConstantGroups(DataChunk &groups, DataChunk &payload, const std::vector<idx_t> &filter);
 	void SliceNewGroups(DataChunk &result, idx_t new_group_count);
+	void RecordNewGroupRows();
+	const data_ptr_t *NewGroupRows() const;
 
 	//! Fetch the aggregates for specific groups from the HT and place them in the result
 	void FetchAggregates(DataChunk &groups, DataChunk &result);
 
+	static std::vector<column_t> GroupColumns(const TupleDataLayout &layout);
 	void InitializeScan(AggregateHTScanState &scan_state);
 	//! Scans group columns without reading or finalizing aggregate states.
 	bool ScanGroups(AggregateHTScanState &scan_state, DataChunk &distinct_rows);
@@ -148,25 +228,34 @@ public:
 	                  idx_t group_count, DataChunk &result) const;
 
 	const PartitionedTupleData &GetPartitionedData() const;
-	unique_ptr<PartitionedTupleData> AcquirePartitionedData(unique_ptr<PartitionedTupleData> replacement = nullptr);
+	std::unique_ptr<PartitionedTupleData> AcquirePartitionedData(std::unique_ptr<PartitionedTupleData> replacement = nullptr);
 	void Abandon();
+	void Abandon(idx_t capacity);
 	void Repartition();
-	shared_ptr<ArenaAllocator> GetAggregateAllocator();
+	std::shared_ptr<ArenaAllocator> GetAggregateAllocator();
 
 	//! Resize the HT to the specified size. Must be larger than the current size.
 	void Resize(idx_t size);
 	//! Resets the pointer table of the HT to all 0's
 	void ClearPointerTable();
+	void KeepRows(const data_ptr_t *rows, idx_t row_count);
+	void AppendRows(TupleDataChunkState &input, data_ptr_t *rows, idx_t row_count);
+	void CompactRows(TupleDataChunkState &input, data_ptr_t *rows, idx_t row_count);
+	void CopyRows(GroupedAggregateHashTable &source, data_ptr_t *rows, idx_t row_count);
 	//! Set the radix bits for this HT
 	void SetRadixBits(idx_t radix_bits);
 	//! Get the radix bits for this HT
 	idx_t GetRadixBits() const;
 	//! Get the total number of tuples sunk into this HT
 	idx_t GetSinkCount() const;
+	idx_t GetLookupCount() const {
+		return lookup_count;
+	}
 	//! Get the total number of tuples materialized currently in this HT
 	idx_t GetMaterializedCount() const;
 	//! Skips lookups from here on out
 	void SkipLookups();
+	idx_t GroupRows(data_ptr_t rows[], idx_t max_count) const;
 	//! Enable/disable HLL
 	void EnableHLL(bool enable);
 	//! Get HLL count
@@ -175,14 +264,22 @@ public:
 	//! Executes the filter(if any) and update the aggregates
 	void Combine(GroupedAggregateHashTable &other);
 	//! Combines the data into this HT - combined_chunks (if set) is incremented for every combined chunk
-	void Combine(TupleDataCollection &other_data, optional_ptr<atomic<idx_t>> combined_chunks = nullptr);
-	idx_t CombineInPlace(TupleDataCollection &data, ValidityMask &alive, idx_t alive_offset,
-	                     optional_ptr<atomic<idx_t>> combined_chunks);
-	idx_t CombineSliced(unique_ptr<TupleDataCollection> &data, ValidityMask &alive, idx_t radix_bits, idx_t slice_bits,
-	                    optional_ptr<atomic<idx_t>> combined_chunks);
+	void Combine(TupleDataCollection &other_data, optional_ptr<std::atomic<idx_t>> combined_chunks = nullptr);
+	void AdoptAllocators(GroupedAggregateHashTable &other);
+	void CombineRows(TupleDataCollection &source, Vector &row_locations, const SelectionVector &sel, idx_t count,
+	                 ValidityMask &alive, idx_t offset);
+	void DropRows(const data_ptr_t rows[], const validity_t dropped[], idx_t count, ValidityMask &alive, idx_t offset);
+	const data_ptr_t *CombinedGroups() const {
+		return FlatVector::GetData<data_ptr_t>(merge_buffers->addresses);
+	}
+	const data_ptr_t *CombinedRows() const {
+		return merge_buffers->combined_rows;
+	}
 	static void DestroyStates(RowOperationsState &row_state, TupleDataCollection &data, idx_t chunk_from,
 	                          idx_t row_offset, optional_ptr<const ValidityMask> alive);
 	static void DestroyStates(PartitionedTupleData &data);
+	static idx_t SelectAlive(const ValidityMask &alive, idx_t row_offset, const data_ptr_t locations[], idx_t count,
+	                         data_ptr_t alive_locations[]);
 	//! Reset the HT for a new execution while reusing internal allocations where possible
 	void ResetForNewIteration(idx_t radix_bits);
 
@@ -195,15 +292,15 @@ private:
 		AggregateDictionaryState();
 
 		//! The current dictionary vector id (if any)
-		string dictionary_id;
-		string combined_id;
+		std::string dictionary_id;
+		std::string combined_id;
 		SelectionVector combined_entries;
 		DataChunk unique_values;
 		Vector hashes;
 		Vector new_dictionary_pointers;
 		SelectionVector unique_entries;
-		unique_ptr<Vector> dictionary_addresses;
-		unsafe_unique_array<bool> found_entry;
+		std::unique_ptr<Vector> dictionary_addresses;
+		std::unique_ptr<bool[]> found_entry;
 		idx_t capacity = 0;
 		//! Cumulative count of dict slots added to found_entry under the current id; the
 		//! unique-entries walk is skipped once it reaches dict_size.
@@ -221,11 +318,11 @@ private:
 	//! The number of radix bits to partition by
 	idx_t radix_bits;
 	//! The data of the HT
-	unique_ptr<PartitionedTupleData> partitioned_data;
+	std::unique_ptr<PartitionedTupleData> partitioned_data;
 	PartitionedTupleDataAppendState partitioned_append;
 
 	//! Predicates for matching groups (always ExpressionType::COMPARE_EQUAL)
-	vector<ExpressionType> predicates;
+	std::vector<ExpressionType> predicates;
 
 	//! The number of groups in the HT
 	idx_t count;
@@ -241,6 +338,7 @@ private:
 
 	//! How many tuples went into this HT (before de-duplication)
 	idx_t sink_count;
+	idx_t lookup_count = 0;
 	//! If true, we just append, skipping HT lookups
 	bool skip_lookups;
 	bool adopted_rows;
@@ -250,9 +348,9 @@ private:
 	HyperLogLog hll;
 
 	//! The active arena allocator used by the aggregates for their internal state
-	shared_ptr<ArenaAllocator> aggregate_allocator;
+	std::shared_ptr<ArenaAllocator> aggregate_allocator;
 	//! Owning arena allocators that this HT has data from
-	vector<shared_ptr<ArenaAllocator>> stored_allocators;
+	std::vector<std::shared_ptr<ArenaAllocator>> stored_allocators;
 
 	//! Append state
 	struct AggregateHTAppendState : public AggregateHTProbeState {
@@ -261,6 +359,7 @@ private:
 		SelectionVector new_groups;
 		optional_ptr<DataChunk> created_from;
 		optional_ptr<const SelectionVector> created;
+		std::unique_ptr<data_ptr_t[]> new_group_rows;
 		AggregateDictionaryState dict_state;
 
 		validity_t run_bits[ValidityMask::STANDARD_ENTRY_COUNT];
@@ -286,20 +385,44 @@ private:
 	void AppendGroups(const SelectionVector &sel, idx_t count);
 	//! Apply bitmask to get the entry in the HT
 	inline idx_t ApplyBitMask(hash_t hash) const;
+	void InsertRow(data_ptr_t row_location);
+	struct MergeBuffers {
+		explicit MergeBuffers(const TupleDataLayout &layout);
+
+		std::vector<column_t> group_columns;
+		DataChunk groups;
+		TupleDataChunkState gather_state;
+		Vector hashes;
+		Vector addresses;
+		Vector sources;
+		Vector targets;
+		SelectionVector new_groups;
+		SelectionVector selected;
+		data_ptr_t rows[STANDARD_VECTOR_SIZE];
+		const data_ptr_t *combined_rows = nullptr;
+	};
+	std::unique_ptr<MergeBuffers> merge_buffers;
+	MergeBuffers &Buffers();
+	template <bool SPARSE>
+	void CombineRowsAt(const data_ptr_t rows[], idx_t count, const sel_t positions[], ValidityMask &alive,
+	                   idx_t offset);
+	void DestroySources(idx_t count);
+	static idx_t SelectRows(const validity_t mask[], idx_t count, const data_ptr_t rows[], SelectionVector &sel,
+	                        data_ptr_t selected[]);
 	//! Reinserts tuples (triggered by Resize)
 	void ReinsertTuples(PartitionedTupleData &data);
 	void ReinsertEntries(const ht_entry_t *old_entries, idx_t old_capacity);
 
 	static constexpr idx_t MAX_DICTIONARY_SIZE_THRESHOLD = 20000;
 	template <class SLICE>
-	optional_idx AddDictionaryGroups(DataChunk &groups, DataChunk &payload, const unsafe_vector<idx_t> &filter,
-	                                 idx_t dict_size, const string &dictionary_id, const SelectionVector &offsets,
+	optional_idx AddDictionaryGroups(DataChunk &groups, DataChunk &payload, const std::vector<idx_t> &filter,
+	                                 idx_t dict_size, const std::string &dictionary_id, const SelectionVector &offsets,
 	                                 const SLICE &slice);
 
 	idx_t SelectRuns(DataChunk &groups);
-	void UpdateAggregates(DataChunk &payload, const unsafe_vector<idx_t> &filter, idx_t count,
+	void UpdateAggregates(DataChunk &payload, const std::vector<idx_t> &filter, idx_t count,
 	                      bool ht_offsets_valid = true);
-	bool UpdateAggregatesClustered(DataChunk &payload, const unsafe_vector<idx_t> &filter, idx_t count,
+	bool UpdateAggregatesClustered(DataChunk &payload, const std::vector<idx_t> &filter, idx_t count,
 	                               bool ht_offsets_valid);
 
 	//! Does the actual group matching / creation

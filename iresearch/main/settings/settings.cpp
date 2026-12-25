@@ -55,9 +55,9 @@ Value Settings::FormatDisplayValue(ClientContext &context, const Value &value) {
 	return value.CastAs(context, LogicalType::VARCHAR);
 }
 
-void Settings::ResolveCurrentValues(ClientContext &context, vector<string> &config) {
+void Settings::ResolveCurrentValues(ClientContext &context, std::vector<std::string> &config) {
 	for (auto &entry : config) {
-		if (entry.find('=') != string::npos) {
+		if (entry.find('=') != std::string::npos) {
 			continue;
 		}
 		Value value;
@@ -68,17 +68,18 @@ void Settings::ResolveCurrentValues(ClientContext &context, vector<string> &conf
 	}
 }
 
-void Settings::ApplyConfigChange(vector<string> &config, const vector<string> &set_config,
-                                 const vector<string> &reset_config, bool reset_all_config) {
+void Settings::ApplyConfigChange(std::vector<std::string> &config, const std::vector<std::string> &set_config,
+                                 const std::vector<std::string> &reset_config, bool reset_all_config) {
 	if (reset_all_config) {
 		config.clear();
 	}
 	for (auto &key : reset_config) {
-		std::erase_if(config, [&](std::string_view entry) { return ConfigKey(entry) == key; });
+		std::erase_if(config, [&](std::string_view entry) { return absl::EqualsIgnoreCase(ConfigKey(entry), key); });
 	}
 	for (auto &entry : set_config) {
 		const auto key = ConfigKey(entry);
-		auto it = absl::c_find_if(config, [&](std::string_view existing) { return ConfigKey(existing) == key; });
+		auto it = absl::c_find_if(
+		    config, [&](std::string_view existing) { return absl::EqualsIgnoreCase(ConfigKey(existing), key); });
 		if (it == config.end()) {
 			config.emplace_back(entry);
 		} else {
@@ -87,7 +88,7 @@ void Settings::ApplyConfigChange(vector<string> &config, const vector<string> &s
 	}
 }
 
-string Settings::ConfigNameToSQL(std::string_view name) {
+std::string Settings::ConfigNameToSQL(std::string_view name) {
 	if (name.empty()) {
 		return {};
 	}
@@ -95,11 +96,11 @@ string Settings::ConfigNameToSQL(std::string_view name) {
 	return absl::StrJoin(absl::StrSplit(name, '.'), ".", SQLIdentifierFormatter());
 }
 
-Identifier Settings::PathName(const vector<Identifier> &path) {
+Identifier Settings::PathName(const std::vector<Identifier> &path) {
 	return Identifier(absl::StrJoin(path, ".", IdentifierNameFormatter()));
 }
 
-string Settings::ConfigToSQL(std::string_view entry) {
+std::string Settings::ConfigToSQL(std::string_view entry) {
 	const auto key = ConfigKey(entry);
 	auto result = ConfigNameToSQL(key);
 	if (key.size() == entry.size()) {
@@ -116,7 +117,7 @@ string Settings::ConfigToSQL(std::string_view entry) {
 		result += " TO ''";
 		return result;
 	}
-	absl::StrAppend(&result, " TO ", absl::StrJoin(paths, ", ", [](string *out, const CatalogSearchEntry &path) {
+	absl::StrAppend(&result, " TO ", absl::StrJoin(paths, ", ", [](std::string *out, const CatalogSearchEntry &path) {
 		                absl::StrAppend(out, path.GetCatalog().empty()
 		                                         ? SQLString::ToString(path.GetSchema().GetIdentifierName())
 		                                         : path.ToString());
@@ -145,7 +146,7 @@ bool Settings::IsValidCustomName(std::string_view name) {
 
 void Settings::CheckCustomName(const Identifier &name) {
 	const auto &text = name.GetIdentifierName();
-	if (text.find('.') != string::npos && !IsValidCustomName(text)) {
+	if (text.find('.') != std::string::npos && !IsValidCustomName(text)) {
 		throw Exception(
 		    {{"error_subtype", "INVALID_NAME"},
 		     {"detail", "Custom parameter names must be two or more simple identifiers separated by dots."}},
@@ -155,17 +156,14 @@ void Settings::CheckCustomName(const Identifier &name) {
 
 bool Settings::IsCustomName(const Identifier &name) {
 	CheckCustomName(name);
-	return name.GetIdentifierName().find('.') != string::npos;
+	return name.GetIdentifierName().find('.') != std::string::npos;
 }
 
-optional<SettingAccess> Settings::GetAccess(ClientContext &context, const Identifier &name) {
+std::optional<SettingAccess> Settings::GetAccess(ClientContext &context, const Identifier &name) {
 	auto &config = DBConfig::GetConfig(context);
-	optional<SettingAccess> access;
-	ExtensionOption extension_option;
+	std::optional<SettingAccess> access;
 	if (auto option = DBConfig::GetOptionByName(name)) {
 		access = option->access;
-	} else if (config.TryGetExtensionOption(name, extension_option)) {
-		access = extension_option.access;
 	} else if (IsValidCustomName(name.GetIdentifierName())) {
 		access = SettingAccess();
 	}
@@ -180,15 +178,10 @@ void Settings::CheckValue(ClientContext &context, const Identifier &name, const 
 		value.CastAs(context, DBConfig::ParseLogicalType(option->parameter_type));
 		return;
 	}
-	auto &config = DBConfig::GetConfig(context);
-	ExtensionOption extension_option;
-	if (!config.TryGetExtensionOption(name, extension_option)) {
-		if (IsCustomName(name)) {
-			return;
-		}
-		throw Catalog::UnrecognizedConfigurationError(context, name);
+	if (IsCustomName(name)) {
+		return;
 	}
-	value.CastAs(context, extension_option.type);
+	throw Catalog::UnrecognizedConfigurationError(context, name);
 }
 
 bool Settings::MayChange(const RoleAccess &role, const SettingAccess &access, SetScope scope) {
@@ -204,7 +197,7 @@ void Settings::CheckChange(const RoleAccess &role, const Identifier &name, const
 		return;
 	}
 	if (access.context == SettingContext::INTERNAL) {
-		throw Exception(unordered_map<string, string> {{"error_subtype", "CANT_CHANGE_RUNTIME_PARAM"}},
+		throw Exception(irs::containers::NodeHashMap<std::string, std::string> {{"error_subtype", "CANT_CHANGE_RUNTIME_PARAM"}},
 		                ExceptionType::SETTINGS,
 		                absl::StrCat("parameter \"", name.GetIdentifierName(), "\" cannot be changed"));
 	}

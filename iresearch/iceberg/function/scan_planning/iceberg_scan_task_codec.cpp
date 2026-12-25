@@ -1,4 +1,5 @@
 #include "iresearch/iceberg/function/scan_planning/iceberg_scan_task_codec.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/iceberg/core/metadata/partition/iceberg_partition_constants.hpp"
 
 #include <absl/strings/match.h>
@@ -18,34 +19,42 @@ LogicalType IcebergScanTaskCodec::DeleteFileType() {
 }
 
 LogicalType IcebergScanTaskCodec::SchemaType(const IcebergTableSchema &schema) {
-	vector<Identifier> names;
+	std::vector<Identifier> names;
+	names.reserve(schema.columns.size());
 	for (auto &column : schema.columns) {
 		names.emplace_back(column->name);
 	}
 	QueryResult::DeduplicateColumns(names);
 	child_list_t<LogicalType> children;
+	children.reserve(names.size());
 	for (idx_t i = 0; i < names.size(); i++) {
 		children.emplace_back(names[i].GetIdentifierName(), schema.columns[i]->type);
 	}
 	return LogicalType::STRUCT(std::move(children));
 }
 
-child_list_t<LogicalType> IcebergScanTaskCodec::Columns(const LogicalType &partition_type,
-                                                        const LogicalType &schema_type) {
-	return {{"file_path", LogicalType::VARCHAR},
-	        {"file_format", LogicalType::VARCHAR},
-	        {"file_size_in_bytes", LogicalType::BIGINT},
-	        {"record_count", LogicalType::BIGINT},
-	        {"sequence_number", LogicalType::BIGINT},
-	        {"first_row_id", LogicalType::BIGINT},
-	        {"partition_spec_id", LogicalType::INTEGER},
-	        {"partition_constants", partition_type},
-	        {"delete_files", LogicalType::LIST(DeleteFileType())},
-	        {"snapshot_id", LogicalType::BIGINT},
-	        {"schema_id", LogicalType::INTEGER},
-	        {"metadata", LogicalType::VARIANT()},
-	        {"schema", schema_type},
-	        {"row_filter", LogicalType::VARCHAR}};
+child_list_t<LogicalType> IcebergScanTaskCodec::Columns(
+  const LogicalType& partition_type, const LogicalType& schema_type,
+  bool include_original_path) {
+  child_list_t<LogicalType> columns = {
+    {"file_path", LogicalType::VARCHAR},
+    {"file_format", LogicalType::VARCHAR},
+    {"file_size_in_bytes", LogicalType::BIGINT},
+    {"record_count", LogicalType::BIGINT},
+    {"sequence_number", LogicalType::BIGINT},
+    {"first_row_id", LogicalType::BIGINT},
+    {"partition_spec_id", LogicalType::INTEGER},
+    {"partition_constants", partition_type},
+    {"delete_files", LogicalType::LIST(DeleteFileType())},
+    {"snapshot_id", LogicalType::BIGINT},
+    {"schema_id", LogicalType::INTEGER},
+    {"metadata", LogicalType::VARIANT()},
+    {"schema", schema_type},
+    {"row_filter", LogicalType::VARCHAR}};
+  if (include_original_path) {
+    columns.emplace_back("original_file_path", LogicalType::VARCHAR);
+  }
+  return columns;
 }
 
 IcebergDeleteFile IcebergScanTaskCodec::ReadDeleteFile(const Value &descriptor) {
@@ -73,7 +82,8 @@ IcebergDeleteFile IcebergScanTaskCodec::ReadDeleteFile(const Value &descriptor) 
 		throw InvalidInputException(
 		    "iceberg_scan_tasks delete file requires a path and nonnegative size and record count");
 	}
-	unordered_set<int32_t> ids;
+	irs::containers::NodeHashSet<int32_t> ids;
+	irs::containers::ReserveMore(file.equality_ids, ListValue::GetChildren(values[5]).size());
 	for (auto &id : ListValue::GetChildren(values[5])) {
 		if (id.IsNull() || IntegerValue::Get(id) <= 0 || !ids.insert(IntegerValue::Get(id)).second) {
 			throw InvalidInputException("iceberg_scan_tasks equality_ids must contain distinct positive field IDs");
@@ -106,7 +116,7 @@ IcebergDeleteFile IcebergScanTaskCodec::ReadDeleteFile(const Value &descriptor) 
 }
 
 IcebergScanTaskCodec::InputLayout
-IcebergScanTaskCodec::BindInput(const LogicalType &task_type, vector<LogicalType> &types, vector<Identifier> &names) {
+IcebergScanTaskCodec::BindInput(const LogicalType &task_type, std::vector<LogicalType> &types, std::vector<Identifier> &names) {
 	InputLayout result;
 	auto &fields = StructType::GetChildTypes(task_type);
 	case_insensitive_map_t<idx_t> indexes;
@@ -119,7 +129,7 @@ IcebergScanTaskCodec::BindInput(const LogicalType &task_type, vector<LogicalType
 	for (idx_t i = 0; i < expected.size(); i++) {
 		auto entry = indexes.find(expected[i].first.GetIdentifierName());
 		if (entry == indexes.end()) {
-			if (i == ROW_FILTER) {
+			if (i == ROW_FILTER || i == ORIGINAL_FILE_PATH) {
 				result.columns.push_back(DConstants::INVALID_INDEX);
 				continue;
 			}
@@ -137,6 +147,8 @@ IcebergScanTaskCodec::BindInput(const LogicalType &task_type, vector<LogicalType
 		result.columns.push_back(entry->second);
 	}
 	result.schema_type = fields[result.columns[SCHEMA]].second;
+	irs::containers::ReserveMore(names, StructType::GetChildTypes(result.schema_type).size());
+	irs::containers::ReserveMore(types, StructType::GetChildTypes(result.schema_type).size());
 	for (auto &column : StructType::GetChildTypes(result.schema_type)) {
 		names.emplace_back(column.first);
 		types.push_back(column.second);
@@ -145,7 +157,8 @@ IcebergScanTaskCodec::BindInput(const LogicalType &task_type, vector<LogicalType
 		throw BinderException("iceberg_scan_tasks schema must contain at least one column");
 	}
 	auto &partition_type = fields[result.columns[PARTITION_CONSTANTS]].second;
-	unordered_set<int32_t> field_ids;
+	irs::containers::NodeHashSet<int32_t> field_ids;
+	irs::containers::ReserveMore(result.partition_ids, StructType::GetChildTypes(partition_type).size());
 	for (auto &field : StructType::GetChildTypes(partition_type)) {
 		auto id = Value(field.first).DefaultTryCastAs(LogicalType::INTEGER);
 		if (!id || IntegerValue::Get(*id) <= 0 || !field_ids.insert(IntegerValue::Get(*id)).second) {
@@ -157,7 +170,7 @@ IcebergScanTaskCodec::BindInput(const LogicalType &task_type, vector<LogicalType
 }
 
 Value IcebergScanTaskCodec::ReadValue(const Value &input, const InputLayout &bind, Column column, bool nullable) {
-	if (column == ROW_FILTER && bind.columns[column] == DConstants::INVALID_INDEX) {
+	if (bind.columns[column] == DConstants::INVALID_INDEX) {
 		return Value(LogicalType::VARCHAR);
 	}
 	auto value = StructValue::GetChildren(input)[bind.columns[column]];
@@ -187,13 +200,14 @@ IcebergFileScanTask IcebergScanTaskCodec::ReadTask(const Value &input, const Inp
 	auto first_row = ReadValue(input, bind, FIRST_ROW_ID, true);
 	auto sequence = ReadValue(input, bind, SEQUENCE_NUMBER, true);
 	result.file_path = StringValue::Get(path);
-	result.original_file_path = result.file_path;
+	const auto original = ReadValue(input, bind, ORIGINAL_FILE_PATH, true);
+	result.original_file_path = original.IsNull() ? result.file_path : StringValue::Get(original);
 	result.file_format = StringValue::Get(format);
 	result.file_size_in_bytes = BigIntValue::Get(size);
 	result.record_count = BigIntValue::Get(count);
 	result.partition_spec_id = IntegerValue::Get(spec);
-	result.first_row_id = first_row.IsNull() ? nullopt : optional<int64_t>(BigIntValue::Get(first_row));
-	result.sequence_number = sequence.IsNull() ? nullopt : optional<int64_t>(BigIntValue::Get(sequence));
+	result.first_row_id = first_row.IsNull() ? std::nullopt : std::optional<int64_t>(BigIntValue::Get(first_row));
+	result.sequence_number = sequence.IsNull() ? std::nullopt : std::optional<int64_t>(BigIntValue::Get(sequence));
 
 	auto constants = ReadValue(input, bind, PARTITION_CONSTANTS);
 	auto &values = StructValue::GetChildren(constants);
@@ -206,14 +220,20 @@ IcebergFileScanTask IcebergScanTaskCodec::ReadTask(const Value &input, const Inp
 		result.partition_constants.emplace(bind.partition_ids[i], values[i]);
 	}
 	auto deletes = ReadValue(input, bind, DELETE_FILES);
+	irs::containers::ReserveMore(result.delete_files, ListValue::GetChildren(deletes).size());
 	for (auto &descriptor : ListValue::GetChildren(deletes)) {
-		result.delete_files.push_back(ReadDeleteFile(descriptor));
+		const auto &file = result.delete_files.emplace_back(ReadDeleteFile(descriptor));
+		if (file.referenced_data_file && *file.referenced_data_file != result.original_file_path) {
+			throw InvalidInputException("iceberg_scan_tasks delete file \"%s\" belongs to data file \"%s\", not \"%s\": pass "
+			                            "the original_file_path of the plan",
+			                            file.file_path, *file.referenced_data_file, result.original_file_path);
+		}
 	}
 
 	return result;
 }
 
-IcebergTableMetadata IcebergScanTaskCodec::ReadMetadata(const string &text, int32_t schema_id, const Value &snapshot,
+IcebergTableMetadata IcebergScanTaskCodec::ReadMetadata(const std::string &text, int32_t schema_id, const Value &snapshot,
                                                         const LogicalType &schema_type) {
 	IcebergTableMetadata result {IcebergTableMetadataSchemas()};
 	optional_ptr<const IcebergTableSchema> selected_schema;
@@ -255,7 +275,8 @@ IcebergTableMetadata IcebergScanTaskCodec::ReadMetadata(const string &text, int3
 }
 
 Value IcebergScanTaskCodec::WriteDeleteFile(const IcebergDeleteFile &file) {
-	vector<Value> equality_ids;
+	std::vector<Value> equality_ids;
+	equality_ids.reserve(file.equality_ids.size());
 	for (auto id : file.equality_ids) {
 		equality_ids.push_back(Value::INTEGER(id));
 	}
@@ -280,21 +301,23 @@ void IcebergScanTaskCodec::WriteTask(const IcebergFileScanTask &task, DataChunk 
 	                                                          : Value(LogicalType::BIGINT));
 	output.data[PARTITION_SPEC_ID].SetValue(row, Value::INTEGER(task.partition_spec_id));
 	auto &partition_type = output.data[PARTITION_CONSTANTS].GetType();
-	vector<Value> constants;
+	std::vector<Value> constants;
+	constants.reserve(StructType::GetChildTypes(partition_type).size());
 	for (auto &field : StructType::GetChildTypes(partition_type)) {
 		auto id = IntegerValue::Get(Value(field.first).DefaultCastAs(LogicalType::INTEGER));
 		auto value = task.partition_constants.find(id);
 		constants.push_back(value == task.partition_constants.end() ? Value(field.second) : value->second);
 	}
 	output.data[PARTITION_CONSTANTS].SetValue(row, Value::STRUCT(partition_type, std::move(constants)));
-	vector<Value> deletes;
+	std::vector<Value> deletes;
+	deletes.reserve(task.delete_files.size());
 	for (auto &file : task.delete_files) {
 		deletes.push_back(WriteDeleteFile(file));
 	}
 	output.data[DELETE_FILES].SetValue(row, Value::LIST(DeleteFileType(), std::move(deletes)));
 }
 
-void IcebergScanTaskCodec::WriteContext(DataChunk &output, idx_t count, optional<int64_t> snapshot_id,
+void IcebergScanTaskCodec::WriteContext(DataChunk &output, idx_t count, std::optional<int64_t> snapshot_id,
                                         int32_t schema_id, Vector &metadata) {
 	output.data[SNAPSHOT_ID].Reference(snapshot_id ? Value::BIGINT(*snapshot_id) : Value(LogicalType::BIGINT),
 	                                   count_t(count));

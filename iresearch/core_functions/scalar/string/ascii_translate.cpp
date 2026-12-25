@@ -37,8 +37,8 @@ bool AsciiTranslate::TryExecute(DataChunk &args, Vector &result) {
 	}
 	auto needle = ConstantVector::GetData<string_t>(needle_vector)[0];
 	auto thread = ConstantVector::GetData<string_t>(thread_vector)[0];
-	if (Utf8Proc::AsciiPrefix(needle.GetData(), needle.GetSize()) != needle.GetSize() ||
-	    Utf8Proc::AsciiPrefix(thread.GetData(), thread.GetSize()) != thread.GetSize()) {
+	if (!irs::utf8_utils::IsAscii(needle.GetData(), needle.GetSize()) ||
+	    !irs::utf8_utils::IsAscii(thread.GetData(), thread.GetSize())) {
 		return false;
 	}
 	int16_t table[128];
@@ -69,8 +69,8 @@ bool AsciiTranslate::TryExecute(DataChunk &args, Vector &result) {
 	for (idx_t c = 0; c < 128; c++) {
 		deleted[c] = table[c] == DELETE;
 	}
-	vector<char> buffer;
-	UnaryExecutor::Execute<string_t, string_t>(args.data[0], result, [&](string_t input) {
+	std::vector<char> buffer;
+	UnaryExecutor::Execute<string_t, string_t>(args.data[0], result, [&](const string_t &input) {
 		auto data = reinterpret_cast<const unsigned char *>(input.GetData());
 		auto size = input.GetSize();
 		if (!has_delete) {

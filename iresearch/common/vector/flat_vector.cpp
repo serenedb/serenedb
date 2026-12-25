@@ -42,7 +42,7 @@ void StandardVectorBuffer::SetVectorType(VectorType new_vector_type) {
 
 void StandardVectorBuffer::ResetCapacity(idx_t capacity_p) {
 	if (allocated_data.IsSet() && type_size != 0) {
-		capacity_p = MaxValue<idx_t>(capacity_p, allocated_data.GetSize() / type_size);
+		capacity_p = std::max<idx_t>(capacity_p, allocated_data.GetSize() / type_size);
 	}
 	capacity = capacity_p;
 	validity.Reset(capacity);
@@ -101,7 +101,7 @@ buffer_ptr<VectorBuffer> StandardVectorBuffer::SliceInternal(const LogicalType &
 	auto offset_ptr = data_ptr + type_size * offset;
 	auto result = make_buffer<StandardVectorBuffer>(offset_ptr, count, type_size);
 	result->GetValidityMask().Slice(validity, offset, count);
-	result->AddAuxiliaryData(make_uniq<VectorBufferHolder>(shared_from_this()));
+	result->AddAuxiliaryData(std::make_unique<VectorBufferHolder>(shared_from_this()));
 	return result;
 }
 
@@ -109,7 +109,7 @@ buffer_ptr<VectorBuffer> StandardVectorBuffer::ConstantSliceInternal(const Logic
 	auto result = make_buffer<StandardVectorBuffer>(data_ptr, count, type_size);
 	result->GetValidityMask().Set(0, validity.RowIsValid(0));
 	result->SetVectorType(VectorType::CONSTANT_VECTOR);
-	result->AddAuxiliaryData(make_uniq<VectorBufferHolder>(shared_from_this()));
+	result->AddAuxiliaryData(std::make_unique<VectorBufferHolder>(shared_from_this()));
 	return result;
 }
 
@@ -121,7 +121,7 @@ buffer_ptr<VectorBuffer> StandardVectorBuffer::SliceInternal(const LogicalType &
 		return SliceInternal(type, idx_t(0), count);
 	}
 	Vector child_vector(type, shared_from_this());
-	auto entry = make_shared_ptr<DictionaryEntry>(std::move(child_vector));
+	auto entry = std::make_shared<DictionaryEntry>(std::move(child_vector));
 	return make_buffer<DictionaryBuffer>(sel, count, std::move(entry));
 }
 
@@ -141,9 +141,7 @@ void StandardVectorBuffer::ReserveInternal(idx_t new_size) {
 		                          StringUtil::BytesToHumanReadableString(DConstants::MAX_VECTOR_SIZE));
 	}
 	// Copy the data buffer to a resized buffer.
-	auto stored_allocator = GetAllocator();
-	auto &allocator = stored_allocator ? *stored_allocator : Allocator::DefaultAllocator();
-	auto new_data = allocator.Allocate(target_byte_count);
+	auto new_data = allocated_data.GetAllocator().Allocate(target_byte_count);
 	memcpy(new_data.get(), data_ptr, old_byte_count);
 
 	// update the buffer structure in-place
@@ -201,11 +199,9 @@ buffer_ptr<VectorBuffer> StandardVectorBuffer::Flatten(const LogicalType &type) 
 buffer_ptr<VectorBuffer> StandardVectorBuffer::FlattenSliceInternal(const LogicalType &type, const SelectionVector &sel,
                                                                     idx_t count) const {
 	// allocate the new buffer
-	auto allocated_count = MaxValue<idx_t>(STANDARD_VECTOR_SIZE, count);
+	auto allocated_count = std::max<idx_t>(STANDARD_VECTOR_SIZE, count);
 	auto target_byte_count = allocated_count * type_size;
-	auto stored_allocator = GetAllocator();
-	auto &allocator = stored_allocator ? *stored_allocator : Allocator::DefaultAllocator();
-	auto new_data = allocator.Allocate(target_byte_count);
+	auto new_data = allocated_data.GetAllocator().Allocate(target_byte_count);
 	// copy data using sel
 	FlattenVectorBuffer(new_data.get(), data_ptr, sel, count, type_size);
 

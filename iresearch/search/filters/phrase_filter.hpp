@@ -22,7 +22,10 @@
 
 #pragma once
 
+#include <absl/algorithm/container.h>
+
 #include <functional>
+#include <limits>
 #include <memory>
 #include <set>
 #include <variant>
@@ -38,6 +41,7 @@
 #include "iresearch/search/filters/term_filter.hpp"
 #include "iresearch/search/filters/wildcard_filter.hpp"
 #include "iresearch/utils/levenshtein_default_pdp.hpp"
+#include "iresearch/utils/type_limits.hpp"
 
 namespace irs {
 
@@ -77,6 +81,13 @@ class ByPhraseOptions {
 
     bool operator==(const PhrasePartInfo& other) const = default;
   };
+
+  static constexpr PosAttr::value_t kMaxSlop =
+    std::numeric_limits<uint16_t>::max();
+
+  static PosAttr::value_t WidthOf(const PhrasePartInfo& info) noexcept {
+    return pos_limits::IsOpenGap(info.offs_max) ? info.offs_min : info.offs_max;
+  }
 
   static SlotKind KindOf(const PhrasePart& part) noexcept {
     if (std::holds_alternative<ByTermOptions>(part) ||
@@ -143,6 +154,13 @@ class ByPhraseOptions {
   bool empty() const noexcept { return _phrase.empty(); }
 
   size_t size() const noexcept { return _phrase.size(); }
+
+  void CheckWidth() const;
+
+  bool HasIntervals() const noexcept {
+    return absl::c_any_of(
+      _phrase, [](const auto& info) { return info.offs_min != info.offs_max; });
+  }
 
   auto begin() const noexcept { return _phrase.begin(); }
 

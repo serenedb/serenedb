@@ -16,7 +16,7 @@ static uint32_t Checksum(const_data_ptr_t data, idx_t length) {
 	return static_cast<uint32_t>(crc32_z(0, data, length));
 }
 
-shared_ptr<IcebergDeletionVectorData>
+std::shared_ptr<IcebergDeletionVectorData>
 IcebergDeletionVectorData::FromBlob(const IcebergFileIdentity &file, const_data_ptr_t blob_start, idx_t blob_length) {
 	//! https://iceberg.apache.org/puffin-spec/#deletion-vector-v1-blob-type
 
@@ -49,7 +49,7 @@ IcebergDeletionVectorData::FromBlob(const IcebergFileIdentity &file, const_data_
 	vector_size -= sizeof(int64_t);
 	D_ASSERT(blob_start < blob_end);
 
-	auto result_p = make_shared_ptr<IcebergDeletionVectorData>(file);
+	auto result_p = std::make_shared<IcebergDeletionVectorData>(file);
 	auto &result = *result_p;
 	result.bitmaps.reserve(amount_of_bitmaps);
 	for (int64_t i = 0; i < amount_of_bitmaps; i++) {
@@ -96,9 +96,9 @@ idx_t IcebergDeletionVector::Filter(row_t start_row_index, idx_t count, Selectio
 
 		const row_t next_high_boundary = ((static_cast<row_t>(high) + 1) << 32);
 		//! FIXME: How do we test this? These offsets are **huge**
-		const idx_t next_offset = MinValue<idx_t>(start_row_index + count, next_high_boundary) - start_row_index;
+		const idx_t next_offset = std::min<idx_t>(start_row_index + count, next_high_boundary) - start_row_index;
 
-		lock_guard<mutex> guard(lock);
+		absl::MutexLock guard(lock);
 		//! Update the state
 		if (!current_high || *current_high != high) {
 			auto it = bitmaps.find(high);
@@ -130,20 +130,20 @@ idx_t IcebergDeletionVector::Filter(row_t start_row_index, idx_t count, Selectio
 	return selection_idx;
 }
 
-unique_ptr<DeleteFilter> IcebergDeletionVectorData::ToFilter() const {
-	return make_uniq<IcebergDeletionVector>(shared_from_this());
+std::unique_ptr<DeleteFilter> IcebergDeletionVectorData::ToFilter() const {
+	return std::make_unique<IcebergDeletionVector>(shared_from_this());
 }
 
 namespace {
 
 struct RoaringIterateContext {
-	set<idx_t> *out;
+	std::set<idx_t> *out;
 	idx_t high;
 };
 
 } // namespace
 
-void IcebergDeletionVectorData::ToSet(set<idx_t> &out) const {
+void IcebergDeletionVectorData::ToSet(std::set<idx_t> &out) const {
 	for (auto &entry : bitmaps) {
 		RoaringIterateContext ctx {&out, static_cast<idx_t>(entry.first)};
 		auto &bitmap = entry.second;
@@ -159,7 +159,7 @@ void IcebergDeletionVectorData::ToSet(set<idx_t> &out) const {
 	}
 }
 
-vector<data_t> IcebergDeletionVectorData::ToBlob(const unordered_map<int32_t, roaring::Roaring> &bitmaps) {
+std::vector<data_t> IcebergDeletionVectorData::ToBlob(const irs::containers::NodeHashMap<int32_t, roaring::Roaring> &bitmaps) {
 	//! https://iceberg.apache.org/puffin-spec/#deletion-vector-v1-blob-type
 
 	// Calculate total size needed
@@ -173,7 +173,7 @@ vector<data_t> IcebergDeletionVectorData::ToBlob(const unordered_map<int32_t, ro
 	}
 	total_size += sizeof(uint32_t); // CRC checksum
 
-	vector<data_t> blob_output;
+	std::vector<data_t> blob_output;
 	blob_output.resize(total_size);
 	data_ptr_t blob_ptr = blob_output.data();
 
@@ -208,7 +208,7 @@ vector<data_t> IcebergDeletionVectorData::ToBlob(const unordered_map<int32_t, ro
 	return blob_output;
 }
 
-vector<data_t> IcebergDeletionVectorData::ToPuffinFile(const vector<data_t> &blob, const string &referenced_data_file,
+std::vector<data_t> IcebergDeletionVectorData::ToPuffinFile(const std::vector<data_t> &blob, const std::string &referenced_data_file,
                                                        idx_t cardinality) {
 	//! Wrap a `deletion-vector-v1` blob in a valid Puffin file container.
 	//! https://iceberg.apache.org/puffin-spec/
@@ -245,7 +245,7 @@ vector<data_t> IcebergDeletionVectorData::ToPuffinFile(const vector<data_t> &blo
 	                         sizeof(int32_t) /* FooterPayloadSize */ + sizeof(uint32_t) /* Flags */ +
 	                         sizeof(PUFFIN_MAGIC);
 
-	vector<data_t> file_output;
+	std::vector<data_t> file_output;
 	file_output.resize(total_size);
 	data_ptr_t ptr = file_output.data();
 

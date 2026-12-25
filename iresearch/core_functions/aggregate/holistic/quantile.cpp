@@ -5,7 +5,6 @@
 #include "iresearch/common/operator/cast_operators.hpp"
 #include "iresearch/common/serializer/deserializer.hpp"
 #include "iresearch/common/serializer/serializer.hpp"
-#include "iresearch/common/smaller_binary.hpp"
 #include "iresearch/common/types/timestamp.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/common/vector/list_vector.hpp"
@@ -81,8 +80,8 @@ QuantileBindData::QuantileBindData(const Value &quantile_p)
     : quantiles(1, QuantileValue(QuantileAbs(quantile_p))), order(1, 0), desc(QuantileDescending(quantile_p)) {
 }
 
-QuantileBindData::QuantileBindData(const vector<Value> &quantiles_p) {
-	vector<Value> normalised;
+QuantileBindData::QuantileBindData(const std::vector<Value> &quantiles_p) {
+	std::vector<Value> normalised;
 	size_t pos = 0;
 	size_t neg = 0;
 	for (idx_t i = 0; i < quantiles_p.size(); ++i) {
@@ -112,8 +111,8 @@ QuantileBindData::QuantileBindData(const QuantileBindData &other)
 	}
 }
 
-unique_ptr<FunctionData> QuantileBindData::Copy() const {
-	return make_uniq<QuantileBindData>(*this);
+std::unique_ptr<FunctionData> QuantileBindData::Copy() const {
+	return std::make_unique<QuantileBindData>(*this);
 }
 
 bool QuantileBindData::Equals(const FunctionData &other_p) const {
@@ -124,7 +123,7 @@ bool QuantileBindData::Equals(const FunctionData &other_p) const {
 void QuantileBindData::Serialize(Serializer &serializer, const optional_ptr<FunctionData> bind_data_p,
                                  const BoundAggregateFunction &function) {
 	auto &bind_data = bind_data_p->Cast<QuantileBindData>();
-	vector<Value> raw;
+	std::vector<Value> raw;
 	for (const auto &q : bind_data.quantiles) {
 		raw.emplace_back(q.val);
 	}
@@ -133,9 +132,9 @@ void QuantileBindData::Serialize(Serializer &serializer, const optional_ptr<Func
 	serializer.WriteProperty(102, "desc", bind_data.desc);
 }
 
-unique_ptr<FunctionData> QuantileBindData::Deserialize(Deserializer &deserializer, BoundAggregateFunction &function) {
-	auto result = make_uniq<QuantileBindData>();
-	vector<Value> raw;
+std::unique_ptr<FunctionData> QuantileBindData::Deserialize(Deserializer &deserializer, BoundAggregateFunction &function) {
+	auto result = std::make_unique<QuantileBindData>();
+	std::vector<Value> raw;
 	deserializer.ReadProperty(100, "quantiles", raw);
 	deserializer.ReadProperty(101, "order", result->order);
 	deserializer.ReadProperty(102, "desc", result->desc);
@@ -155,7 +154,7 @@ interval_t QuantileCast::Operation(const dtime_t &src, Vector &result) {
 
 template <>
 string_t QuantileCast::Operation(const string_t &src, Vector &result) {
-	return StringVector::AddStringOrBlob(result, src);
+	return StringVector::CopyBlob(result, src);
 }
 
 //===--------------------------------------------------------------------===//
@@ -205,39 +204,24 @@ struct QuantileScalarOperation : public QuantileOperation {
 		auto &rmask = FlatVector::ValidityMutable(result);
 
 		const auto &quantile = bind_data.quantiles[0];
-		if (gstate && gstate->HasTree()) {
-			for (idx_t ridx = 0; ridx < count; ++ridx) {
-				const auto &frames = subframes_per_row[ridx];
-				const auto n = FrameSize(included, frames);
-				if (!n) {
-					rmask.Set(ridx, false);
-					continue;
-				}
-
-				rdata[ridx] = gstate->GetWindowState().template WindowScalar<RESULT_TYPE, DISCRETE>(
-				    partition.context.client, data, frames, n, result, quantile);
+		auto &window_state = state.GetOrCreateWindowState();
+		D_ASSERT(gstate && gstate->window_tree);
+		const auto tree = gstate->window_tree->ForBatch(aggr_input_data, partition, subframes_per_row, count,
+		                                                DISCRETE ? 1 : 2, window_state.prevs);
+		for (idx_t ridx = 0; ridx < count; ++ridx) {
+			const auto &frames = subframes_per_row[ridx];
+			if (!tree) {
+				window_state.UpdateFrames(partition, data, included, frames);
 			}
-		} else {
-			auto &window_state = state.GetOrCreateWindowState();
-
-			for (idx_t ridx = 0; ridx < count; ++ridx) {
-				const auto &frames = subframes_per_row[ridx];
-				const auto n = FrameSize(included, frames);
-				if (!n) {
-					rmask.Set(ridx, false);
-					continue;
-				}
-
-				//	Update the skip list
-				window_state.UpdateSkip(data, frames, included);
-
-				// Find the position(s) needed
-				rdata[ridx] = window_state.template WindowScalar<RESULT_TYPE, DISCRETE>(partition.context.client, data,
-				                                                                        frames, n, result, quantile);
-
-				//	Save the previous state for next time
-				window_state.prevs = frames;
+			const auto n = tree ? tree->FrameSize(partition, frames) : window_state.values.Size();
+			if (!n) {
+				rmask.Set(ridx, false);
+				continue;
 			}
+
+			rdata[ridx] = tree ? tree->template WindowScalar<RESULT_TYPE, DISCRETE>(data, frames, n, result, quantile)
+			                   : window_state.template WindowScalar<RESULT_TYPE, DISCRETE>(n, result, quantile,
+			                                                                              bind_data.desc);
 		}
 	}
 };
@@ -257,11 +241,11 @@ static void QuantileSortKeyUpdate(Vector inputs[], AggregateInputData &aggr_inpu
 static void QuantileCollatedSortKeyUpdate(Vector inputs[], AggregateInputData &aggr_input_data, idx_t input_count,
                                           Vector &states, idx_t count) {
 	D_ASSERT(input_count >= 2);
-	static const vector<OrderModifiers> modifiers(2, OrderModifiers(OrderType::ASCENDING, OrderByNullType::NULLS_LAST));
+	static const std::vector<OrderModifiers> modifiers(2, OrderModifiers(OrderType::ASCENDING, OrderByNullType::NULLS_LAST));
 	auto &value = inputs[0];
 	auto &key = inputs[input_count - 1];
 	DataChunk pair;
-	pair.InitializeEmpty(vector<LogicalType> {key.GetType(), value.GetType()});
+	pair.InitializeEmpty(std::vector<LogicalType> {key.GetType(), value.GetType()});
 	pair.data[0].Reference(key);
 	pair.data[1].Reference(value);
 	pair.SetChildCardinality(count);
@@ -280,11 +264,11 @@ static void QuantileCollatedSortKeyUpdate(Vector inputs[], AggregateInputData &a
 
 struct CollatedQuantileValues : FlattenedQuantileValues<string_t> {
 	explicit CollatedQuantileValues(const LogicalType &key_type) {
-		key.Initialize(Allocator::DefaultAllocator(), vector<LogicalType> {key_type}, 1);
+		key.Initialize(Allocator::DefaultAllocator(), std::vector<LogicalType> {key_type}, 1);
 	}
 
-	static unique_ptr<FunctionLocalState> Init(const BoundAggregateFunction &function, optional_ptr<FunctionData>) {
-		return make_uniq<CollatedQuantileValues>(function.GetArguments().back());
+	static std::unique_ptr<FunctionLocalState> Init(const BoundAggregateFunction &function, optional_ptr<FunctionData>) {
+		return std::make_unique<CollatedQuantileValues>(function.GetArguments().back());
 	}
 
 	DataChunk key;
@@ -384,33 +368,27 @@ struct QuantileListOperation : QuantileOperation {
 		// Result is a constant LIST<RESULT_TYPE> with a fixed length
 		auto &lmask = FlatVector::ValidityMutable(list);
 
-		if (gstate && gstate->HasTree()) {
-			for (idx_t lidx = 0; lidx < count; ++lidx) {
-				const auto &frames = subframes_per_row[lidx];
-				const auto n = FrameSize(included, frames);
-				if (!n) {
-					lmask.Set(lidx, false);
-					continue;
-				}
-
-				gstate->GetWindowState().template WindowList<CHILD_TYPE, DISCRETE>(partition.context.client, data,
-				                                                                   frames, n, list, lidx, bind_data);
+		auto &window_state = state.GetOrCreateWindowState();
+		D_ASSERT(gstate && gstate->window_tree);
+		const auto tree =
+		    gstate->window_tree->ForBatch(aggr_input_data, partition, subframes_per_row, count,
+		                                  bind_data.quantiles.size() * (DISCRETE ? 1 : 2), window_state.prevs);
+		for (idx_t lidx = 0; lidx < count; ++lidx) {
+			const auto &frames = subframes_per_row[lidx];
+			if (!tree) {
+				window_state.UpdateFrames(partition, data, included, frames);
 			}
-		} else {
-			auto &window_state = state.GetOrCreateWindowState();
-			for (idx_t lidx = 0; lidx < count; ++lidx) {
-				const auto &frames = subframes_per_row[lidx];
-				const auto n = FrameSize(included, frames);
-				if (!n) {
-					lmask.Set(lidx, false);
-					continue;
-				}
-
-				window_state.UpdateSkip(data, frames, included);
-				window_state.template WindowList<CHILD_TYPE, DISCRETE>(partition.context.client, data, frames, n, list,
-				                                                       lidx, bind_data);
-				window_state.prevs = frames;
+			const auto n = tree ? tree->FrameSize(partition, frames) : window_state.values.Size();
+			if (!n) {
+				lmask.Set(lidx, false);
+				continue;
 			}
+
+			WriteQuantileList<CHILD_TYPE>(list, lidx, bind_data, [&](const QuantileValue &quantile, Vector &result) {
+				return tree ? tree->template WindowScalar<CHILD_TYPE, DISCRETE>(data, frames, n, result, quantile)
+				            : window_state.template WindowScalar<CHILD_TYPE, DISCRETE>(n, result, quantile,
+				                                                                      bind_data.desc);
+			});
 		}
 	}
 };
@@ -461,7 +439,6 @@ struct QuantileListFallback : QuantileOperation {
 template <class OP>
 AggregateFunction GetDiscreteQuantileTemplated(const LogicalType &type) {
 	switch (type.InternalType()) {
-#if !DUCKDB_SMALLER_BINARY(quantile_types)
 	case PhysicalType::INT8:
 		return OP::template GetFunction<int8_t>(type);
 	case PhysicalType::INT16:
@@ -480,7 +457,6 @@ AggregateFunction GetDiscreteQuantileTemplated(const LogicalType &type) {
 		return OP::template GetFunction<interval_t>(type);
 	case PhysicalType::VARCHAR:
 		return OP::template GetFunction<string_t>(type);
-#endif
 	default:
 		return OP::GetFallback(type);
 	}
@@ -493,10 +469,8 @@ struct ScalarDiscreteQuantile {
 		using OP = QuantileScalarOperation<true>;
 		auto fun = QuantileBufferingAggregate<STATE, INPUT_TYPE, OP>(type, type);
 		fun.SetStructStateExport(QuantileStateLayout<STATE>);
-#if !DUCKDB_SMALLER_BINARY(quantile_window)
 		fun.SetWindowBatchCallback(OP::Window<STATE, INPUT_TYPE, INPUT_TYPE>);
 		fun.SetWindowInitCallback(OP::WindowInit<STATE, INPUT_TYPE>);
-#endif
 		return fun;
 	}
 
@@ -536,10 +510,8 @@ struct ListDiscreteQuantile {
 		fun.SetStructStateExport(QuantileStateLayout<STATE>);
 		fun.SetOrderDependent(AggregateOrderDependent::NOT_ORDER_DEPENDENT);
 		fun.SetIsHolistic(true);
-#if !DUCKDB_SMALLER_BINARY(quantile_window)
 		fun.SetWindowBatchCallback(OP::template Window<STATE, INPUT_TYPE, list_entry_t>);
 		fun.SetWindowInitCallback(OP::template WindowInit<STATE, INPUT_TYPE>);
-#endif
 		return fun;
 	}
 
@@ -586,7 +558,7 @@ static AggregateFunction GetCollatedDiscreteQuantile(const LogicalType &type) {
 	return fun;
 }
 
-static unique_ptr<Expression> CollatedQuantileKey(ClientContext &context, const Expression &input) {
+static std::unique_ptr<Expression> CollatedQuantileKey(ClientContext &context, const Expression &input) {
 	auto key = input.Copy();
 	if (!ExpressionBinder::PushCollation(context, key, input.GetReturnType())) {
 		return nullptr;
@@ -661,10 +633,8 @@ struct ScalarContinuousQuantile {
 		fun.SetStructStateExport(QuantileStateLayout<STATE>);
 		fun.SetOrderDependent(AggregateOrderDependent::NOT_ORDER_DEPENDENT);
 		fun.SetIsHolistic(true);
-#if !DUCKDB_SMALLER_BINARY(quantile_window)
 		fun.SetWindowBatchCallback(OP::template Window<STATE, INPUT_TYPE, TARGET_TYPE>);
 		fun.SetWindowInitCallback(OP::template WindowInit<STATE, INPUT_TYPE>);
-#endif
 		return fun;
 	}
 };
@@ -678,10 +648,8 @@ struct ListContinuousQuantile {
 		fun.SetStructStateExport(QuantileStateLayout<STATE>);
 		fun.SetOrderDependent(AggregateOrderDependent::NOT_ORDER_DEPENDENT);
 		fun.SetIsHolistic(true);
-#if !DUCKDB_SMALLER_BINARY(quantile_window)
 		fun.SetWindowBatchCallback(OP::template Window<STATE, INPUT_TYPE, list_entry_t>);
 		fun.SetWindowInitCallback(OP::template WindowInit<STATE, INPUT_TYPE>);
-#endif
 		return fun;
 	}
 };
@@ -716,13 +684,13 @@ static Value CheckQuantile(const Value &quantile_val) {
 
 //! Binds the quantile parameter into the bind data. It stays part of the expression tree, and the aggregate is
 //! handed it along with the input - the update callbacks only consume the leading input argument
-unique_ptr<FunctionData> BindQuantile(BindAggregateFunctionInput &input) {
+std::unique_ptr<FunctionData> BindQuantile(BindAggregateFunctionInput &input) {
 	auto &arguments = input.GetArguments();
 	if (arguments.size() < 2) {
 		throw BinderException("QUANTILE requires a range argument between [0, 1]");
 	}
 	auto quantile_val = input.GetNonNullConstant(1);
-	vector<Value> quantiles;
+	std::vector<Value> quantiles;
 	switch (quantile_val.type().id()) {
 	case LogicalTypeId::LIST:
 		for (const auto &element_val : ListValue::GetChildren(quantile_val)) {
@@ -739,7 +707,7 @@ unique_ptr<FunctionData> BindQuantile(BindAggregateFunctionInput &input) {
 		break;
 	}
 
-	return make_uniq<QuantileBindData>(quantiles);
+	return std::make_unique<QuantileBindData>(quantiles);
 }
 
 //===--------------------------------------------------------------------===//
@@ -798,7 +766,7 @@ struct MedianFunction {
 		return fun;
 	}
 
-	static unique_ptr<FunctionData> Deserialize(Deserializer &deserializer, BoundAggregateFunction &function) {
+	static std::unique_ptr<FunctionData> Deserialize(Deserializer &deserializer, BoundAggregateFunction &function) {
 		auto bind_data = QuantileBindData::Deserialize(deserializer, function);
 
 		auto &input_type = function.GetArguments()[0];
@@ -806,7 +774,7 @@ struct MedianFunction {
 		return bind_data;
 	}
 
-	static unique_ptr<FunctionData> Bind(BindAggregateFunctionInput &input) {
+	static std::unique_ptr<FunctionData> Bind(BindAggregateFunctionInput &input) {
 		auto &function = input.GetBoundFunction();
 		auto &arguments = input.GetArguments();
 		const auto type = arguments[0]->GetReturnType();
@@ -817,11 +785,11 @@ struct MedianFunction {
 		} else {
 			function.ReplaceImplementation(GetAggregate(type));
 		}
-		return make_uniq<QuantileBindData>(Value::DECIMAL(int16_t(5), 2, 1));
+		return std::make_unique<QuantileBindData>(Value::DECIMAL(int16_t(5), 2, 1));
 	}
 };
 
-static unique_ptr<FunctionData>
+static std::unique_ptr<FunctionData>
 BindDiscreteQuantile(BindAggregateFunctionInput &input, AggregateFunction (*get_aggregate)(const LogicalType &),
                      AggregateFunction (*get_collated_aggregate)(const LogicalType &, const LogicalType &)) {
 	auto &function = input.GetBoundFunction();
@@ -861,7 +829,7 @@ struct DiscreteQuantileListFunction {
 		return fun;
 	}
 
-	static unique_ptr<FunctionData> Deserialize(Deserializer &deserializer, BoundAggregateFunction &function) {
+	static std::unique_ptr<FunctionData> Deserialize(Deserializer &deserializer, BoundAggregateFunction &function) {
 		auto bind_data = QuantileBindData::Deserialize(deserializer, function);
 
 		auto &input_type = function.GetArguments()[0];
@@ -869,7 +837,7 @@ struct DiscreteQuantileListFunction {
 		return bind_data;
 	}
 
-	static unique_ptr<FunctionData> Bind(BindAggregateFunctionInput &input) {
+	static std::unique_ptr<FunctionData> Bind(BindAggregateFunctionInput &input) {
 		return BindDiscreteQuantile(input, GetAggregate, GetCollatedAggregate);
 	}
 };
@@ -897,7 +865,7 @@ struct DiscreteQuantileFunction {
 		return fun;
 	}
 
-	static unique_ptr<FunctionData> Deserialize(Deserializer &deserializer, BoundAggregateFunction &function) {
+	static std::unique_ptr<FunctionData> Deserialize(Deserializer &deserializer, BoundAggregateFunction &function) {
 		auto bind_data = QuantileBindData::Deserialize(deserializer, function);
 		auto &quantile_data = bind_data->Cast<QuantileBindData>();
 
@@ -910,7 +878,7 @@ struct DiscreteQuantileFunction {
 		return bind_data;
 	}
 
-	static unique_ptr<FunctionData> Bind(BindAggregateFunctionInput &input) {
+	static std::unique_ptr<FunctionData> Bind(BindAggregateFunctionInput &input) {
 		return BindDiscreteQuantile(input, GetAggregate, GetCollatedAggregate);
 	}
 };
@@ -929,7 +897,7 @@ struct ContinuousQuantileFunction {
 		return fun;
 	}
 
-	static unique_ptr<FunctionData> Deserialize(Deserializer &deserializer, BoundAggregateFunction &function) {
+	static std::unique_ptr<FunctionData> Deserialize(Deserializer &deserializer, BoundAggregateFunction &function) {
 		auto bind_data = QuantileBindData::Deserialize(deserializer, function);
 
 		auto &input_type = function.GetArguments()[0];
@@ -937,7 +905,7 @@ struct ContinuousQuantileFunction {
 		return bind_data;
 	}
 
-	static unique_ptr<FunctionData> Bind(BindAggregateFunctionInput &input) {
+	static std::unique_ptr<FunctionData> Bind(BindAggregateFunctionInput &input) {
 		auto &function = input.GetBoundFunction();
 		auto &arguments = input.GetArguments();
 		auto impl =
@@ -963,7 +931,7 @@ struct ContinuousQuantileListFunction {
 		return fun;
 	}
 
-	static unique_ptr<FunctionData> Deserialize(Deserializer &deserializer, BoundAggregateFunction &function) {
+	static std::unique_ptr<FunctionData> Deserialize(Deserializer &deserializer, BoundAggregateFunction &function) {
 		auto bind_data = QuantileBindData::Deserialize(deserializer, function);
 
 		auto &input_type = function.GetArguments()[0];
@@ -971,7 +939,7 @@ struct ContinuousQuantileListFunction {
 		return bind_data;
 	}
 
-	static unique_ptr<FunctionData> Bind(BindAggregateFunctionInput &input) {
+	static std::unique_ptr<FunctionData> Bind(BindAggregateFunctionInput &input) {
 		auto &function = input.GetBoundFunction();
 		auto &arguments = input.GetArguments();
 		auto impl =
@@ -1015,7 +983,7 @@ AggregateFunctionSet QuantileDiscFun::GetFunctions() {
 	return set;
 }
 
-static vector<LogicalType> GetContinuousQuantileTypes() {
+static std::vector<LogicalType> GetContinuousQuantileTypes() {
 	return {LogicalType::TINYINT,   LogicalType::SMALLINT, LogicalType::INTEGER,      LogicalType::BIGINT,
 	        LogicalType::HUGEINT,   LogicalType::FLOAT,    LogicalType::DOUBLE,       LogicalType::DATE,
 	        LogicalType::TIMESTAMP, LogicalType::TIME,     LogicalType::TIMESTAMP_TZ, LogicalType::TIMESTAMP_TZ_NS,

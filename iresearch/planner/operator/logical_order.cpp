@@ -4,11 +4,11 @@
 
 namespace duckdb {
 
-LogicalOrder::LogicalOrder(vector<BoundOrderByNode> orders)
+LogicalOrder::LogicalOrder(std::vector<BoundOrderByNode> orders)
     : LogicalOperator(LogicalOperatorType::LOGICAL_ORDER_BY), orders(std::move(orders)) {
 }
 
-vector<ColumnBinding> LogicalOrder::GetColumnBindings() {
+std::vector<ColumnBinding> LogicalOrder::GetColumnBindings() {
 	return GetDerivedColumnBindings();
 }
 
@@ -16,15 +16,15 @@ optional_ptr<LogicalOperator> LogicalOrder::GetBindingChild() {
 	return children[0].get();
 }
 
-void LogicalOrder::DeriveColumnBindings(vector<ColumnBinding> &bindings) {
+void LogicalOrder::DeriveColumnBindings(std::vector<ColumnBinding> &bindings) {
 	if (HasProjectionMap()) {
 		bindings = MapBindings(bindings, projection_map);
 	}
 }
 
-InsertionOrderPreservingMap<string> LogicalOrder::ParamsToString() const {
-	InsertionOrderPreservingMap<string> result;
-	result["__order_by__"] = absl::StrJoin(orders, "\n", [](string *out, const BoundOrderByNode &order) {
+InsertionOrderPreservingMap<std::string> LogicalOrder::ParamsToString() const {
+	InsertionOrderPreservingMap<std::string> result;
+	result["__order_by__"] = absl::StrJoin(orders, "\n", [](std::string *out, const BoundOrderByNode &order) {
 		out->append(order.expression->GetName().GetIdentifierName());
 	});
 	SetParamsEstimatedCardinality(result);

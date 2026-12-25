@@ -1,6 +1,6 @@
 #include "iresearch/shell/shell_state.hpp"
 #include "iresearch/shell/shell_highlight.hpp"
-#include "iresearch/shell/linenoise/terminal.hpp"
+#include "linenoise/terminal.hpp"
 
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
@@ -18,7 +18,7 @@ namespace duckdb_shell {
 
 //! An output mode on the command line is a deliberate choice of format: it switches detected agent mode off (see
 //! DetectAgentMode). Runs in the first pass, before the mode itself is applied
-MetadataResult MarkOutputModeFlag(ShellState &state, const vector<string> &args) {
+MetadataResult MarkOutputModeFlag(ShellState &state, const std::vector<std::string> &args) {
 	state.output_mode_flag = true;
 	return MetadataResult::SUCCESS;
 }
@@ -32,119 +32,119 @@ struct OutputModeName {
 };
 
 template <OutputModeName NAME>
-MetadataResult ToggleOutputMode(ShellState &state, const vector<string> &args) {
+MetadataResult ToggleOutputMode(ShellState &state, const std::vector<std::string> &args) {
 	state.cMode = state.mode = ShellState::FindOutputMode(NAME.text)->mode;
 	return MetadataResult::SUCCESS;
 }
 
-MetadataResult ToggleASCIIMode(ShellState &state, const vector<string> &args) {
+MetadataResult ToggleASCIIMode(ShellState &state, const std::vector<std::string> &args) {
 	state.cMode = state.mode = RenderMode::ASCII;
 	state.colSeparator = SEP_Unit;
 	state.rowSeparator = SEP_Record;
 	return MetadataResult::SUCCESS;
 }
 
-MetadataResult ToggleCSVMode(ShellState &state, const vector<string> &args) {
+MetadataResult ToggleCSVMode(ShellState &state, const std::vector<std::string> &args) {
 	state.cMode = state.mode = RenderMode::CSV;
 	state.colSeparator = ",";
 	return MetadataResult::SUCCESS;
 }
 
-MetadataResult EnableBail(ShellState &state, const vector<string> &args) {
+MetadataResult EnableBail(ShellState &state, const std::vector<std::string> &args) {
 	state.bail = BailOnError::BAIL_ON_ERROR;
 	return MetadataResult::SUCCESS;
 }
 
-MetadataResult EnableBatch(ShellState &state, const vector<string> &args) {
+MetadataResult EnableBatch(ShellState &state, const std::vector<std::string> &args) {
 	state.stdin_is_interactive = false;
 	return MetadataResult::SUCCESS;
 }
 
-MetadataResult DisableBatch(ShellState &state, const vector<string> &args) {
+MetadataResult DisableBatch(ShellState &state, const std::vector<std::string> &args) {
 	state.stdin_is_interactive = true;
 	return MetadataResult::SUCCESS;
 }
 
 template <OptionType AGENT_MODE>
-MetadataResult SetAgentMode(ShellState &state, const vector<string> &args) {
+MetadataResult SetAgentMode(ShellState &state, const std::vector<std::string> &args) {
 	state.agent_mode = AGENT_MODE;
 	return MetadataResult::SUCCESS;
 }
 
 template <bool HEADER>
-MetadataResult ToggleHeader(ShellState &state, const vector<string> &args) {
+MetadataResult ToggleHeader(ShellState &state, const std::vector<std::string> &args) {
 	state.showHeader = HEADER;
 	return MetadataResult::SUCCESS;
 }
 
-MetadataResult DisableStdin(ShellState &state, const vector<string> &args) {
+MetadataResult DisableStdin(ShellState &state, const std::vector<std::string> &args) {
 	state.readStdin = false;
 	return MetadataResult::SUCCESS;
 }
 
-MetadataResult EnableEcho(ShellState &state, const vector<string> &args) {
+MetadataResult EnableEcho(ShellState &state, const std::vector<std::string> &args) {
 	state.ShellSetFlag(ShellFlags::SHFLG_Echo);
 	return MetadataResult::SUCCESS;
 }
 
-MetadataResult AllowUnredacted(ShellState &state, const vector<string> &args) {
+MetadataResult AllowUnredacted(ShellState &state, const std::vector<std::string> &args) {
 	state.config.SetOptionByName("allow_unredacted_secrets", true);
 	return MetadataResult::SUCCESS;
 }
 
-MetadataResult ShowVersionAndExit(ShellState &state, const vector<string> &args) {
+MetadataResult ShowVersionAndExit(ShellState &state, const std::vector<std::string> &args) {
 	fputs(absl::StrCat("SereneDB ", SERENEDB_SHELL_VERSION, "\n").c_str(), stdout);
 	return MetadataResult::EXIT;
 }
 
-MetadataResult SetPsqlHost(ShellState &state, const vector<string> &args) {
+MetadataResult SetPsqlHost(ShellState &state, const std::vector<std::string> &args) {
 	state.psql_host = args[1];
 	return MetadataResult::SUCCESS;
 }
 
-MetadataResult SetPsqlPort(ShellState &state, const vector<string> &args) {
+MetadataResult SetPsqlPort(ShellState &state, const std::vector<std::string> &args) {
 	state.psql_port = args[1];
 	return MetadataResult::SUCCESS;
 }
 
-MetadataResult SetPsqlDbname(ShellState &state, const vector<string> &args) {
+MetadataResult SetPsqlDbname(ShellState &state, const std::vector<std::string> &args) {
 	state.psql_dbname = args[1];
 	return MetadataResult::SUCCESS;
 }
 
-MetadataResult SetPsqlUser(ShellState &state, const vector<string> &args) {
+MetadataResult SetPsqlUser(ShellState &state, const std::vector<std::string> &args) {
 	state.psql_user = args[1];
 	return MetadataResult::SUCCESS;
 }
 
-MetadataResult PsqlPasswordNoOp(ShellState &state, const vector<string> &args) {
+MetadataResult PsqlPasswordNoOp(ShellState &state, const std::vector<std::string> &args) {
 	return MetadataResult::SUCCESS;
 }
 
-MetadataResult PsqlTuplesOnly(ShellState &state, const vector<string> &args) {
+MetadataResult PsqlTuplesOnly(ShellState &state, const std::vector<std::string> &args) {
 	state.SetPrintOption("tuples_only", "on", true, "-t");
 	return MetadataResult::SUCCESS;
 }
 
-MetadataResult PsqlNoAlign(ShellState &state, const vector<string> &args) {
+MetadataResult PsqlNoAlign(ShellState &state, const std::vector<std::string> &args) {
 	state.SetPrintOption("format", "unaligned", true, "-A");
 	return MetadataResult::SUCCESS;
 }
 
-MetadataResult PsqlExpandedOutput(ShellState &state, const vector<string> &args) {
+MetadataResult PsqlExpandedOutput(ShellState &state, const std::vector<std::string> &args) {
 	state.SetPrintOption("expanded", "on", true, "-x");
 	return MetadataResult::SUCCESS;
 }
 
-MetadataResult PsqlCsvOutput(ShellState &state, const vector<string> &args) {
+MetadataResult PsqlCsvOutput(ShellState &state, const std::vector<std::string> &args) {
 	state.SetPrintOption("format", "csv", true, "--csv");
 	return MetadataResult::SUCCESS;
 }
 
 // psql -o FILE / --output=FILE: send query output to FILE. Same effect
 // as ".output FILE" but runs as a pre-init option.
-MetadataResult PsqlOutputFile(ShellState &state, const vector<string> &args) {
-	string cmd = absl::StrCat(".output ", args[1]);
+MetadataResult PsqlOutputFile(ShellState &state, const std::vector<std::string> &args) {
+	std::string cmd = absl::StrCat(".output ", args[1]);
 	auto rc = state.DoMetaCommand(cmd);
 	if (rc != 0) {
 		return MetadataResult::FAIL;
@@ -154,43 +154,42 @@ MetadataResult PsqlOutputFile(ShellState &state, const vector<string> &args) {
 
 // psql -l / --list: list available databases and exit. The shell's
 // post-init phase honours MetadataResult::EXIT, so queue it there.
-MetadataResult PsqlListDatabases(ShellState &state, const vector<string> &args) {
+MetadataResult PsqlListDatabases(ShellState &state, const std::vector<std::string> &args) {
 	state.readStdin = false;
 	auto rc = state.RunInitialCommand("SHOW DATABASES;", /*bail=*/true);
 	if (rc != 0) {
 		ShellState::Exit(rc);
-		return MetadataResult::EXIT;
 	}
 	return MetadataResult::EXIT;
 }
 
-MetadataResult PrintHelpAndExit(ShellState &state, const vector<string> &args) {
+MetadataResult PrintHelpAndExit(ShellState &state, const std::vector<std::string> &args) {
 	state.PrintUsage();
 	return MetadataResult::EXIT;
 }
 
 // psql -q / --quiet: suppress the startup banner and the messages of the
 // backslash commands (\x, \pset, \timing, ...).
-MetadataResult PsqlQuiet(ShellState &state, const vector<string> &args) {
+MetadataResult PsqlQuiet(ShellState &state, const std::vector<std::string> &args) {
 	state.startup_text = StartupText::NONE;
 	state.quiet = true;
 	return MetadataResult::SUCCESS;
 }
 
 // psql -n / --no-readline: switch the line editor to the dumb fallback.
-MetadataResult PsqlNoReadline(ShellState &state, const vector<string> &args) {
+MetadataResult PsqlNoReadline(ShellState &state, const std::vector<std::string> &args) {
 	state.rl_version = ReadLineVersion::FALLBACK;
 	return MetadataResult::SUCCESS;
 }
 
 // psql -z / --field-separator-zero: column separator = single NUL byte.
-MetadataResult PsqlFieldSepZero(ShellState &state, const vector<string> &args) {
+MetadataResult PsqlFieldSepZero(ShellState &state, const std::vector<std::string> &args) {
 	state.colSeparator.assign(1, '\0');
 	return MarkOutputModeFlag(state, args);
 }
 
 // psql -0 / --record-separator-zero: row separator = single NUL byte.
-MetadataResult PsqlRecordSepZero(ShellState &state, const vector<string> &args) {
+MetadataResult PsqlRecordSepZero(ShellState &state, const std::vector<std::string> &args) {
 	state.rowSeparator.assign(1, '\0');
 	return MarkOutputModeFlag(state, args);
 }
@@ -198,7 +197,7 @@ MetadataResult PsqlRecordSepZero(ShellState &state, const vector<string> &args) 
 // psql -1 / --single-transaction: when a -c/-f is queued, the shell
 // wraps the whole batch in BEGIN/COMMIT (done in the main loop after
 // parsing, not here).
-MetadataResult PsqlSingleTransaction(ShellState &state, const vector<string> &args) {
+MetadataResult PsqlSingleTransaction(ShellState &state, const std::vector<std::string> &args) {
 	state.psql_single_transaction = true;
 	return MetadataResult::SUCCESS;
 }
@@ -207,15 +206,15 @@ MetadataResult PsqlSingleTransaction(ShellState &state, const vector<string> &ar
 // -L log-file, -s single-step, -S single-line, -T table-attr).
 // Accepted so psql-shaped scripts don't fail at argv parsing; behaviour
 // is documented in the per-entry description.
-MetadataResult PsqlAcceptIgnore(ShellState &state, const vector<string> &args) {
+MetadataResult PsqlAcceptIgnore(ShellState &state, const std::vector<std::string> &args) {
 	return MetadataResult::SUCCESS;
 }
 
-MetadataResult PsqlPset(ShellState &state, const vector<string> &args) {
+MetadataResult PsqlPset(ShellState &state, const std::vector<std::string> &args) {
 	MarkOutputModeFlag(state, args);
 	auto &setting = args[1];
 	auto separator = setting.find('=');
-	if (separator == string::npos) {
+	if (separator == std::string::npos) {
 		state.SetPrintOption(setting, nullptr, true, "Warning: --pset");
 		return MetadataResult::SUCCESS;
 	}
@@ -224,24 +223,24 @@ MetadataResult PsqlPset(ShellState &state, const vector<string> &args) {
 	return MetadataResult::SUCCESS;
 }
 
-MetadataResult PsqlHelpCommands(ShellState &state, const vector<string> &args) {
+MetadataResult PsqlHelpCommands(ShellState &state, const std::vector<std::string> &args) {
 	state.PrintBackslashHelp();
 	return MetadataResult::EXIT;
 }
 
 // psql --help=interactive: list dot-commands and exit.
-MetadataResult PsqlHelpInteractive(ShellState &state, const vector<string> &args) {
+MetadataResult PsqlHelpInteractive(ShellState &state, const std::vector<std::string> &args) {
 	state.DoMetaCommand(".help");
 	return MetadataResult::EXIT;
 }
 
 // psql --help=interactive-all: list all dot-commands (verbose) and exit.
-MetadataResult PsqlHelpInteractiveAll(ShellState &state, const vector<string> &args) {
+MetadataResult PsqlHelpInteractiveAll(ShellState &state, const std::vector<std::string> &args) {
 	state.DoMetaCommand(".help --all");
 	return MetadataResult::EXIT;
 }
 
-bool ShellState::ExpandCommandParameters(const string &command, string &result) {
+bool ShellState::ExpandCommandParameters(const std::string &command, std::string &result) {
 	result.clear();
 	bool in_string_literal = false;
 	for (idx_t pos = 0; pos < command.size(); pos++) {
@@ -254,7 +253,7 @@ bool ShellState::ExpandCommandParameters(const string &command, string &result) 
 		}
 		auto close_pos = command.find('}', pos);
 		const std::string_view command_view = command;
-		if (close_pos == string::npos) {
+		if (close_pos == std::string::npos) {
 			// no closing bracket - emit the remainder of the command verbatim
 			result += command_view.substr(pos);
 			break;
@@ -288,21 +287,19 @@ bool ShellState::ExpandCommandParameters(const string &command, string &result) 
 }
 
 //! Expand and run one of the configurable commands (e.g. the serve/connect command)
-static MetadataResult RunConfiguredCommand(ShellState &state, const string &command) {
-	string expanded_command;
+static MetadataResult RunConfiguredCommand(ShellState &state, const std::string &command) {
+	std::string expanded_command;
 	if (!state.ExpandCommandParameters(command, expanded_command)) {
 		ShellState::Exit(1);
-		return MetadataResult::EXIT;
 	}
 	auto rc = state.RunInitialCommand(expanded_command.c_str(), true);
 	if (rc != 0) {
 		ShellState::Exit(rc);
-		return MetadataResult::EXIT;
 	}
 	return MetadataResult::SUCCESS;
 }
 
-MetadataResult LaunchServer(ShellState &state, const vector<string> &args) {
+MetadataResult LaunchServer(ShellState &state, const std::vector<std::string> &args) {
 	return RunConfiguredCommand(state, state.serve_command);
 }
 
@@ -310,13 +307,13 @@ MetadataResult LaunchServer(ShellState &state, const vector<string> &args) {
 static constexpr const char *SERVE_TYPE = "quack";
 
 //! Split the `TYPE[:SECRET]` argument shared by `-serve` and `-connect`
-static bool ParseConnectionTarget(ShellState &state, const char *option, const string &argument, string &type,
-                                  string &secret) {
+static bool ParseConnectionTarget(ShellState &state, const char *option, const std::string &argument, std::string &type,
+                                  std::string &secret) {
 	const std::string_view text = argument;
 	auto separator = text.find(':');
 	type = text.substr(0, separator);
-	secret = separator == string::npos ? std::string_view() : text.substr(separator + 1);
-	if (type.empty() || (separator != string::npos && secret.empty())) {
+	secret = separator == std::string::npos ? std::string_view() : text.substr(separator + 1);
+	if (type.empty() || (separator != std::string::npos && secret.empty())) {
 		state.Print(PrintOutput::STDERR, absl::StrCat(state.program_name, ": Error: invalid argument (", argument,
 		                                              ") for '-", option, "': expected TYPE[:SECRET]\n"));
 		return false;
@@ -324,22 +321,21 @@ static bool ParseConnectionTarget(ShellState &state, const char *option, const s
 	return true;
 }
 
-static string QuoteSecretName(const string &secret) {
+static std::string QuoteSecretName(const std::string &secret) {
 	return absl::StrReplaceAll(secret, {{"'", "''"}});
 }
 
 //! Runs while the command line is still being parsed, so that the database argument can be rejected
 //! before the database is opened
-MetadataResult MarkClientMode(ShellState &state, const vector<string> &args) {
+MetadataResult MarkClientMode(ShellState &state, const std::vector<std::string> &args) {
 	// the shell is a client for the remainder of the session - Ctrl-D exits instead of disconnecting
 	state.started_as_client = true;
 	if (args.size() <= 1) {
 		return MetadataResult::SUCCESS;
 	}
-	string type, secret;
+	std::string type, secret;
 	if (!ParseConnectionTarget(state, "connect", args[1], type, secret)) {
 		ShellState::Exit(1);
-		return MetadataResult::EXIT;
 	}
 	state.command_parameters["type"] = type;
 	if (!secret.empty()) {
@@ -348,21 +344,19 @@ MetadataResult MarkClientMode(ShellState &state, const vector<string> &args) {
 	return MetadataResult::SUCCESS;
 }
 
-MetadataResult SetServeTarget(ShellState &state, const vector<string> &args) {
+MetadataResult SetServeTarget(ShellState &state, const std::vector<std::string> &args) {
 	if (args.size() <= 1) {
 		return MetadataResult::SUCCESS;
 	}
-	string type, secret;
+	std::string type, secret;
 	if (!ParseConnectionTarget(state, "serve", args[1], type, secret)) {
 		ShellState::Exit(1);
-		return MetadataResult::EXIT;
 	}
 	if (!absl::EqualsIgnoreCase(type, SERVE_TYPE)) {
 		state.Print(PrintOutput::STDERR,
 		            absl::StrCat(state.program_name, ": Error: cannot serve a database of type '", type, "' - only '",
 		                         SERVE_TYPE, "' is supported by '-serve'\n"));
 		ShellState::Exit(1);
-		return MetadataResult::EXIT;
 	}
 	if (!secret.empty()) {
 		state.command_parameters["serve_secret"] = absl::StrCat(", secret='", QuoteSecretName(secret), "'");
@@ -370,46 +364,45 @@ MetadataResult SetServeTarget(ShellState &state, const vector<string> &args) {
 	return MetadataResult::SUCCESS;
 }
 
-MetadataResult ConnectToServer(ShellState &state, const vector<string> &args) {
+MetadataResult ConnectToServer(ShellState &state, const std::vector<std::string> &args) {
 	return RunConfiguredCommand(state, state.connect_command);
 }
 
-MetadataResult SetNewlineSeparator(ShellState &state, const vector<string> &args) {
+MetadataResult SetNewlineSeparator(ShellState &state, const std::vector<std::string> &args) {
 	// run the UI command
 	state.rowSeparator = args[1];
 	return MetadataResult::SUCCESS;
 }
 
 template <HighlightMode mode>
-MetadataResult SetColorScheme(ShellState &state, const vector<string> &args) {
+MetadataResult SetColorScheme(ShellState &state, const std::vector<std::string> &args) {
 	state.highlight_mode = mode;
 	ShellHighlight highlight(state);
 	highlight.ToggleMode(mode);
 	return MetadataResult::SUCCESS;
 }
 
-MetadataResult ProcessFile(ShellState &state, const vector<string> &args) {
+MetadataResult ProcessFile(ShellState &state, const std::vector<std::string> &args) {
 	state.readStdin = false;
 	auto &file = args[1];
 	if (!state.ProcessFile(file)) {
 		ShellState::Exit(1);
-		return MetadataResult::EXIT;
 	}
 	return MetadataResult::SUCCESS;
 }
 
-MetadataResult SetInitFile(ShellState &state, const vector<string> &args) {
+MetadataResult SetInitFile(ShellState &state, const std::vector<std::string> &args) {
 	state.initFile = args[1];
 	return MetadataResult::SUCCESS;
 }
 
-MetadataResult SkipInit(ShellState &state, const vector<string> &args) {
+MetadataResult SkipInit(ShellState &state, const std::vector<std::string> &args) {
 	state.run_init = false;
 	return MetadataResult::SUCCESS;
 }
 
 template <bool EXIT>
-MetadataResult RunCommand(ShellState &state, const vector<string> &args) {
+MetadataResult RunCommand(ShellState &state, const std::vector<std::string> &args) {
 	if (EXIT) {
 		state.readStdin = false;
 	}
@@ -422,33 +415,32 @@ MetadataResult RunCommand(ShellState &state, const vector<string> &args) {
 	auto rc = state.RunInitialCommand(cmd.c_str(), bail);
 	if (rc != 0) {
 		ShellState::Exit(rc);
-		return MetadataResult::EXIT;
 	}
 	return MetadataResult::SUCCESS;
 }
 
-MetadataResult RunManual(ShellState &state, const vector<string> &args) {
+MetadataResult RunManual(ShellState &state, const std::vector<std::string> &args) {
 	// show the manual page and exit; unlike -c we keep interactive detection so the output stays colored
 	state.readStdin = false;
 	if (state.DisplayManual(args) == MetadataResult::FAIL) {
 		ShellState::Exit(1);
-		return MetadataResult::EXIT;
 	}
 	return MetadataResult::SUCCESS;
 }
 
-MetadataResult FormatStdin(ShellState &state, const vector<string> &args) {
+MetadataResult FormatStdin(ShellState &state, const std::vector<std::string> &args) {
 	state.readStdin = false;
 
 	if (duckdb::Terminal::IsAtty()) {
 		state.Print(PrintOutput::STDERR,
 		            absl::StrCat(state.program_name,
-		                         ": Error: -format requires SQL input on stdin (e.g. echo 'SELECT 1' | duckdb -format)\n"));
+		                         ": Error: -format requires SQL input on stdin (e.g. echo 'SELECT 1' | serenedb shell "
+		                         "-format)\n"));
 		return MetadataResult::FAIL;
 	}
 
 	// Read all of stdin into a string.
-	string sql = state.ReadFileContents(stdin);
+	std::string sql = state.ReadFileContents(stdin);
 
 	auto result = state.FormatSQL(sql);
 	if (result != MetadataResult::SUCCESS) {
@@ -461,11 +453,11 @@ MetadataResult FormatStdin(ShellState &state, const vector<string> &args) {
 	return MetadataResult::SUCCESS;
 }
 
-MetadataResult FormatFile(ShellState &state, const vector<string> &args) {
+MetadataResult FormatFile(ShellState &state, const std::vector<std::string> &args) {
 	state.readStdin = false;
-	const string &filename = args[1];
+	const std::string &filename = args[1];
 
-	string sql = state.ReadFileContents(filename);
+	std::string sql = state.ReadFileContents(filename);
 
 	auto result = state.FormatSQL(sql);
 	if (result != MetadataResult::SUCCESS) {
@@ -684,13 +676,13 @@ static const char *DashPrefix(const char *name) {
 }
 
 // Subcommand-aware "Run X --help" footer for error messages.
-static string HelpHintLine(const ShellState &state) {
+static std::string HelpHintLine(const ShellState &state) {
 	const char *display = (state.subcommand == ShellSubcommand::PSQL) ? "serenedb psql" : "serenedb shell";
 	return absl::StrCat("Run '", display, " --help' for a list of options.\n");
 }
 
-optional_ptr<const CommandLineOption> ShellState::FindCommandLineOption(const string &option, const string &raw_arg,
-                                                                        string &error_msg) const {
+optional_ptr<const CommandLineOption> ShellState::FindCommandLineOption(const std::string &option, const std::string &raw_arg,
+                                                                        std::string &error_msg) const {
 	const CommandLineOption *opt = FindOptionPtr(option.c_str(), subcommand);
 	if (!opt) {
 		// Legacy alias: underscores map to dashes (e.g. -no_init).
@@ -699,8 +691,8 @@ optional_ptr<const CommandLineOption> ShellState::FindCommandLineOption(const st
 	}
 	if (!opt) {
 		// Echo the user-typed form (preserves dash count: `--foo`, `---`, etc).
-		const string display_arg = raw_arg.empty() ? absl::StrCat("-", option) : raw_arg;
-		vector<string> option_names;
+		const std::string display_arg = raw_arg.empty() ? absl::StrCat("-", option) : raw_arg;
+		std::vector<std::string> option_names;
 		// Both modes see both tables for suggestions. Connection options
 		// are hidden in SHELL mode (no auto-connect in shell mode).
 		for (idx_t c = 0; psql_options[c].option; c++) {
@@ -723,7 +715,7 @@ optional_ptr<const CommandLineOption> ShellState::FindCommandLineOption(const st
 }
 
 // Build the displayed program invocation for help/usage output.
-static string DisplayProgramName(const ShellState &state) {
+static std::string DisplayProgramName(const ShellState &state) {
 	return (state.subcommand == ShellSubcommand::PSQL) ? "serenedb psql" : "serenedb shell";
 }
 
@@ -742,44 +734,44 @@ static constexpr idx_t PSQL_DESC_COL = 27;
 // into continuation lines, all indented to the same column. If the LHS
 // is already wider than PSQL_DESC_COL, the description starts on the
 // next line (matches psql).
-static void PrintPsqlEntry(ShellState &state, ShellHighlight &h, const string &lhs_template, const string &desc) {
+static void PrintPsqlEntry(ShellState &state, ShellHighlight &h, const std::string &lhs_template, const std::string &desc) {
 	idx_t lhs_len = 0;
 	idx_t i = 0;
 	while (i < lhs_template.size()) {
 		auto lt = lhs_template.find('<', i);
-		if (lt == string::npos) {
-			string chunk = lhs_template.substr(i);
+		if (lt == std::string::npos) {
+			std::string chunk = lhs_template.substr(i);
 			h.PrintText(chunk, PrintOutput::STDOUT, HighlightElementType::KEYWORD);
 			lhs_len += chunk.size();
 			break;
 		}
 		if (lt > i) {
-			string chunk = lhs_template.substr(i, lt - i);
+			std::string chunk = lhs_template.substr(i, lt - i);
 			h.PrintText(chunk, PrintOutput::STDOUT, HighlightElementType::KEYWORD);
 			lhs_len += chunk.size();
 		}
 		auto gt = lhs_template.find('>', lt + 1);
-		if (gt == string::npos) {
+		if (gt == std::string::npos) {
 			// no closing '>' -- treat rest as keyword (defensive)
-			string chunk = lhs_template.substr(lt);
+			std::string chunk = lhs_template.substr(lt);
 			h.PrintText(chunk, PrintOutput::STDOUT, HighlightElementType::KEYWORD);
 			lhs_len += chunk.size();
 			break;
 		}
-		string value = lhs_template.substr(lt + 1, gt - lt - 1);
+		std::string value = lhs_template.substr(lt + 1, gt - lt - 1);
 		h.PrintText(value, PrintOutput::STDOUT, HighlightElementType::STRING_CONSTANT);
 		lhs_len += value.size();
 		i = gt + 1;
 	}
 
 	const auto help_text = state.FormatHelpText(desc);
-	vector<std::string_view> lines = absl::StrSplit(help_text, '\n');
+	std::vector<std::string_view> lines = absl::StrSplit(help_text, '\n');
 	if (!lines.empty() && lines.back().empty()) {
 		lines.pop_back();
 	}
 	for (idx_t row = 0; row < lines.size(); row++) {
 		const bool wrap = row == 0 && lhs_len >= PSQL_DESC_COL;
-		const string pad(row == 0 && !wrap ? PSQL_DESC_COL - lhs_len : PSQL_DESC_COL, ' ');
+		const std::string pad(row == 0 && !wrap ? PSQL_DESC_COL - lhs_len : PSQL_DESC_COL, ' ');
 		state.Print(absl::StrCat(wrap ? "\n" : "", pad, lines[row], "\n"));
 	}
 }
@@ -791,7 +783,7 @@ static void PrintPsqlSectionHeader(ShellHighlight &h, const char *name) {
 // Entries used by BOTH shell and psql help, in section order. Differences
 // between modes (e.g. `-s`, `-l`) are handled by separate per-mode entries.
 static void PrintInputOutputSection(ShellState &state, ShellHighlight &h, ShellSubcommand mode) {
-	auto entry = [&](const string &lhs, const string &desc) {
+	auto entry = [&](const std::string &lhs, const std::string &desc) {
 		PrintPsqlEntry(state, h, lhs, desc);
 	};
 	PrintPsqlSectionHeader(h, "Input and output options:");
@@ -817,7 +809,7 @@ static void PrintInputOutputSection(ShellState &state, ShellHighlight &h, ShellS
 }
 
 static void PrintOutputFormatSection(ShellState &state, ShellHighlight &h) {
-	auto entry = [&](const string &lhs, const string &desc) {
+	auto entry = [&](const std::string &lhs, const std::string &desc) {
 		PrintPsqlEntry(state, h, lhs, desc);
 	};
 	PrintPsqlSectionHeader(h, "Output format options:");
@@ -842,7 +834,7 @@ static void PrintOutputFormatSection(ShellState &state, ShellHighlight &h) {
 }
 
 static void PrintDatabaseSection(ShellState &state, ShellHighlight &h) {
-	auto entry = [&](const string &lhs, const string &desc) {
+	auto entry = [&](const std::string &lhs, const std::string &desc) {
 		PrintPsqlEntry(state, h, lhs, desc);
 	};
 	PrintPsqlSectionHeader(h, "Database options:");
@@ -853,7 +845,7 @@ static void PrintDatabaseSection(ShellState &state, ShellHighlight &h) {
 
 static void PrintShellSections(ShellState &state) {
 	ShellHighlight h(state);
-	auto entry = [&](const string &lhs, const string &desc) {
+	auto entry = [&](const std::string &lhs, const std::string &desc) {
 		PrintPsqlEntry(state, h, lhs, desc);
 	};
 
@@ -882,7 +874,7 @@ static void PrintShellSections(ShellState &state) {
 
 static void PrintPsqlSections(ShellState &state) {
 	ShellHighlight h(state);
-	auto entry = [&](const string &lhs, const string &desc) {
+	auto entry = [&](const std::string &lhs, const std::string &desc) {
 		PrintPsqlEntry(state, h, lhs, desc);
 	};
 
@@ -934,7 +926,7 @@ static void PrintNotes(ShellState &state, ShellHighlight &h) {
 		            "    lists databases. All three mean something different in\n"
 		            "    `serenedb shell`.\n"
 		            "  * Default output is psql's aligned table; `.mode duckbox` (or any\n"
-		            "    `--MODE` flag) switches to DuckDB's rendering.\n"
+		            "    `--MODE` flag) switches to the shell's own rendering.\n"
 		            "  * Backslash commands: \\? lists them (\\copy, \\pset, \\x, \\o, \\i, ...).\n"
 		            "  * Not implemented yet: -v / --set / --variable (psql variables),\n"
 		            "    --help=variables, and the catalog backslash commands (\\d, ...).\n");
@@ -947,7 +939,7 @@ static void PrintNotes(ShellState &state, ShellHighlight &h) {
 		            "    output mode`. All three mean something different in `serenedb psql`.\n"
 		            "  * Default output is `duckbox` (Unicode + type row); `.mode psql` or\n"
 		            "    `--pset format=aligned` switch to psql's tables, any `--MODE` short\n"
-		            "    flag to another DuckDB mode.\n"
+		            "    flag to another shell mode.\n"
 		            "  * Backslash commands work too: \\? lists them.\n");
 	}
 	state.Print("\n");

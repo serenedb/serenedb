@@ -1,7 +1,8 @@
 ---
 redirect_from:
     - /docs/sql/indexes/inverted/ranking
-title: Ranking
+title: "Relevance ranking: BM25, TF-IDF, boosting"
+sidebar_label: Ranking
 description: "Order full-text matches by relevance with BM25, TF-IDF or other scorers in ORDER BY. Boost clauses with ^ and enable WAND pruning with optimize_top_k."
 sidebar_position: 5
 split: headings
@@ -20,7 +21,7 @@ Most scorers weigh how often the query's terms occur in each row, which the inde
 
 ## Scoring with BM25
 
-Okapi [`BM25`](../reference/sql/functions/search/scoring.md) is the standard relevance scorer. Use it in `ORDER BY`, highest score first:
+Okapi [`BM25`](../reference/sql/functions/search/scoring.md) is the standard relevance scorer: [What is BM25](./bm25-vs-tf-idf.md#what-is-bm25) explains its formula and its `k1` and `b` parameters. Use it in `ORDER BY`, highest score first:
 
 <SqlLogicTest id="search/relevance/example_001" />
 
@@ -48,6 +49,8 @@ The `^` operator multiplies a sub-query's contribution to the score, so you can 
 
 <SqlLogicTest id="search/relevance/example_004" />
 
+To put chosen rows above every scored match instead, see [Pinned Results](./recipes/ranking/pinned-results.md).
+
 ## Top-K queries and WAND pruning
 
 The common shape `ORDER BY <scorer> DESC LIMIT k` returns the best `k` matches. Creating the table with the [`optimize_top_k` table option](../reference/sql/statements/create-table.md#table-options) enables **WAND** pruning, which skips candidates that provably cannot reach the top `k`; an index over a view takes the option in its own [`CREATE INDEX ... WITH`](../reference/sql/statements/create-index.md#index-options):
@@ -67,7 +70,7 @@ Pruning engages only when all of the following hold; otherwise the query still r
 
 - the query is `ORDER BY <scorer>(idx.tableoid) DESC` with a `LIMIT`;
 - the scorer can use the stored score bounds (see the table below);
-- the filter is a single term, an `OR` of terms that any one term satisfies, an `AND` of terms, one or more terms with `AND NOT` exclusions (`a AND NOT b`), one required term with optional terms that only add to the score (`to_tsquery('+fox quick')`), or a phrase without slop. Such an `OR` may also hold [pattern matches](../reference/sql/functions/search/scoring.md#patterns) that score their constant, the default, as in `'climate'::tsquery || ts_starts_with('clim')`. An `AND` that also holds such `OR`s, like `(a OR b) AND (c OR d)`, is pruned when enough rows match for pruning to pay off. An `OR` prunes only when the scores of its terms add up: one that keeps the best score of its terms is not pruned, such as a fuzzy [`ts_levenshtein`](../reference/sql/functions/search/full-text.md#ts_levenshtein) match that expands to several terms, a word whose dictionary gives synonyms, or a group with [`::merge('max')`](../reference/sql/functions/search/scoring.md#merge). Nor are a phrase with slop or with a fuzzy `ts_levenshtein` part that matches words other than its own, an `OR` with a phrase or an `AND` among its branches, and an `OR` that needs more than one but not all of its terms ([`ts_any(list, k)`](../reference/sql/functions/search/full-text.md#ts_any) or [`::min_match(k)`](../reference/sql/functions/search/full-text.md#min-match) with `k` above 1). A phrase on a column without `position` ([phrases without positions](./full-text-search.md#phrases-without-positions)) is pruned when at least one of its parts is a plain word, it has no `[min, max]` gaps, and its dictionary puts one token at each position, which synonym and n-gram dictionaries don't.
+- the filter is a single term, an `OR` of terms that any one term satisfies, an `AND` of terms, one or more terms with `AND NOT` exclusions (`a AND NOT b`), one required term with optional terms that only add to the score (`to_tsquery('+fox quick')`), or a phrase without slop. Such an `OR` may also hold phrases without slop, and [pattern matches](../reference/sql/functions/search/scoring.md#patterns) that score their constant, the default, as in `'climate'::tsquery || ts_starts_with('clim')`. An `AND` that also holds phrases without slop or such `OR`s, like `(a OR b) AND (c OR d)`, is pruned when enough rows match for pruning to pay off. An `OR` prunes only when the scores of its terms add up: one that keeps the best score of its terms is not pruned, such as a fuzzy [`ts_levenshtein`](../reference/sql/functions/search/full-text.md#ts_levenshtein) match that expands to several terms, a word whose dictionary gives synonyms, or a group with [`::merge('max')`](../reference/sql/functions/search/scoring.md#merge). Nor are a phrase with slop or with a fuzzy `ts_levenshtein` part that matches words other than its own, an `OR` with an `AND` among its branches, and an `OR` that needs more than one but not all of its terms ([`ts_any(list, k)`](../reference/sql/functions/search/full-text.md#ts_any) or [`::min_match(k)`](../reference/sql/functions/search/full-text.md#min-match) with `k` above 1). A phrase on a column without `position` ([phrases without positions](./full-text-search.md#phrases-without-positions)) is pruned only as the whole filter, when at least one of its parts is a plain word, it has no `[min, max]` or `[min, NULL]` gaps, and its dictionary puts one token at each position, which synonym and n-gram dictionaries don't.
 
 `optimize_top_k` stores the kind of score bound that the scorer it names needs, and every scorer that needs the same kind can use it. So `lm_dirichlet` with another `mu`, or `BM25` with another `k1`, prunes too:
 
@@ -109,3 +112,4 @@ To blend a lexical (BM25) ranking with a [vector](./vector-search.md) ranking �
 - [Scoring functions](../reference/sql/functions/search/scoring.md) — full scorer reference
 - [Text Analysis](./text-analysis.md#token-positions-and-feature-flags) — the `frequency` and `norm` flags scorers read
 - [BM25 vs TF-IDF](./bm25-vs-tf-idf.md) — how the two scorers differ, and parameter tuning
+- [Collapsing and Grouping Results](./recipes/results/grouping.md) — the best match per category, or the top N hits per group

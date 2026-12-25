@@ -11,7 +11,7 @@ ArrowArrayScanState::ArrowArrayScanState(ClientContext &context) : context(conte
 ArrowArrayScanState &ArrowArrayScanState::GetChild(idx_t child_idx) {
 	auto it = children.find(child_idx);
 	if (it == children.end()) {
-		auto child_p = make_uniq<ArrowArrayScanState>(context);
+		auto child_p = std::make_unique<ArrowArrayScanState>(context);
 		auto &child = *child_p;
 		child.owned_data = owned_data;
 		child.utf8_validation = utf8_validation;
@@ -26,13 +26,13 @@ ArrowArrayScanState &ArrowArrayScanState::GetChild(idx_t child_idx) {
 	return *it->second;
 }
 
-void ArrowArrayScanState::AddDictionary(unique_ptr<Vector> dictionary_p, ArrowArray *arrow_dict) {
+void ArrowArrayScanState::AddDictionary(std::unique_ptr<Vector> dictionary_p, ArrowArray *arrow_dict) {
 	dictionary = std::move(dictionary_p);
 	D_ASSERT(owned_data);
 	D_ASSERT(arrow_dict);
 	arrow_dictionary = arrow_dict;
 	// Make sure the data referenced by the dictionary stays alive
-	dictionary->BufferMutable().AddAuxiliaryData(make_uniq<ArrowAuxiliaryData>(owned_data));
+	dictionary->BufferMutable().AddAuxiliaryData(std::make_unique<ArrowAuxiliaryData>(owned_data));
 }
 
 bool ArrowArrayScanState::HasDictionary() const {
@@ -48,7 +48,8 @@ bool ArrowArrayScanState::CacheOutdated(ArrowArray *dictionary) const {
 		// Already cached, not outdated
 		return false;
 	}
-	return true;
+	return !arrow_dictionary || dictionary->buffers != arrow_dictionary->buffers ||
+	       dictionary->length != arrow_dictionary->length || dictionary->offset != arrow_dictionary->offset;
 }
 
 Vector &ArrowArrayScanState::GetDictionary() {

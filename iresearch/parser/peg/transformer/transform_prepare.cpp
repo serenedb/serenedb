@@ -13,17 +13,18 @@ bool IsPrepareableStatement(StatementType type) {
 	case StatementType::COPY_STATEMENT:
 	case StatementType::DELETE_STATEMENT:
 	case StatementType::MERGE_INTO_STATEMENT:
+	case StatementType::EXECUTE_JOB_STATEMENT:
 		return true;
 	default:
 		return false;
 	}
 }
 
-unique_ptr<SQLStatement>
+std::unique_ptr<SQLStatement>
 PEGTransformerFactory::TransformPrepareStatement(PEGTransformer &transformer, const Identifier &identifier,
-                                                 const optional<vector<LogicalType>> &type_list,
-                                                 unique_ptr<SQLStatement> statement) {
-	auto result = make_uniq<PrepareStatement>();
+                                                 const std::optional<std::vector<LogicalType>> &type_list,
+                                                 std::unique_ptr<SQLStatement> statement) {
+	auto result = std::make_unique<PrepareStatement>();
 	result->name = identifier;
 	if (!IsPrepareableStatement(statement->type)) {
 		throw ParserException("%s is not a preparable statement", magic_enum::enum_name(statement->type));
@@ -43,8 +44,8 @@ PEGTransformerFactory::TransformPrepareStatement(PEGTransformer &transformer, co
 	return std::move(result);
 }
 
-vector<LogicalType> PEGTransformerFactory::TransformTypeList(PEGTransformer &transformer,
-                                                             const vector<LogicalType> &type) {
+std::vector<LogicalType> PEGTransformerFactory::TransformTypeList(PEGTransformer &transformer,
+                                                             const std::vector<LogicalType> &type) {
 	return type;
 }
 

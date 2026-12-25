@@ -1,49 +1,18 @@
+#include "iresearch/function/table/listing_function.hpp"
 #include "iresearch/function/table/system_functions.hpp"
 #include "iresearch/main/config.hpp"
 
 namespace duckdb {
+namespace {
 
-struct PragmaUserAgentData : public GlobalTableFunctionState {
-	PragmaUserAgentData() : finished(false) {
-	}
-
-	std::string user_agent;
-	bool finished;
+constexpr std::tuple USER_AGENT_COLUMNS {
+    Col {"user_agent", [](ClientContext &context, auto &) { return DBConfig::GetConfig(context).UserAgent(); }},
 };
 
-static unique_ptr<FunctionData> PragmaUserAgentBind(ClientContext &context, TableFunctionBindInput &input,
-                                                    vector<LogicalType> &return_types, vector<Identifier> &names) {
-	names.emplace_back("user_agent");
-	return_types.emplace_back(LogicalType::VARCHAR);
-
-	return nullptr;
-}
-
-unique_ptr<GlobalTableFunctionState> PragmaUserAgentInit(ClientContext &context, TableFunctionInitInput &input) {
-	auto result = make_uniq<PragmaUserAgentData>();
-	auto &config = DBConfig::GetConfig(context);
-	result->user_agent = config.UserAgent();
-
-	return std::move(result);
-}
-
-void PragmaUserAgentFunction(ClientContext &context, TableFunctionInput &data_p, DataChunk &output) {
-	auto &data = data_p.global_state->Cast<PragmaUserAgentData>();
-
-	if (data.finished) {
-		// signal end of output
-		return;
-	}
-
-	output.data[0].Append(Value(data.user_agent));
-
-	data.finished = true;
-}
+} // namespace
 
 void PragmaUserAgent::RegisterFunction(BuiltinFunctions &set) {
-	TableFunction pragma_user_agent("pragma_user_agent", {}, PragmaUserAgentFunction, PragmaUserAgentBind,
-	                                PragmaUserAgentInit);
-	set.AddFunction(pragma_user_agent);
+	set.AddFunction(ListingFunction<USER_AGENT_COLUMNS, ListOneRow>("pragma_user_agent"));
 }
 
 } // namespace duckdb

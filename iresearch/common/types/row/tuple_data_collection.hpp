@@ -26,22 +26,22 @@ typedef void (*tuple_data_scatter_function_t)(const Vector &source, const TupleD
                                               const TupleDataLayout &layout, Vector &row_locations,
                                               Vector &heap_locations, const idx_t col_idx,
                                               const UnifiedVectorFormat &list_format,
-                                              const vector<TupleDataScatterFunction> &child_functions);
+                                              const std::vector<TupleDataScatterFunction> &child_functions);
 
 struct TupleDataScatterFunction {
 	tuple_data_scatter_function_t function;
-	vector<TupleDataScatterFunction> child_functions;
+	std::vector<TupleDataScatterFunction> child_functions;
 };
 
 typedef void (*tuple_data_gather_function_t)(const TupleDataLayout &layout, Vector &row_locations, const idx_t col_idx,
                                              const SelectionVector &scan_sel, const idx_t scan_count, Vector &target,
                                              const SelectionVector &target_sel, optional_ptr<Vector> list_vector,
-                                             const vector<TupleDataGatherFunction> &child_functions);
+                                             const std::vector<TupleDataGatherFunction> &child_functions);
 
 struct TupleDataGatherFunction {
 public:
 	explicit TupleDataGatherFunction(tuple_data_gather_function_t function);
-	TupleDataGatherFunction(tuple_data_gather_function_t function, vector<TupleDataGatherFunction> child_functions);
+	TupleDataGatherFunction(tuple_data_gather_function_t function, std::vector<TupleDataGatherFunction> child_functions);
 
 	void Gather(const TupleDataLayout &layout, Vector &row_locations, const idx_t col_idx,
 	            const SelectionVector &scan_sel, const idx_t scan_count, Vector &target,
@@ -49,7 +49,7 @@ public:
 
 private:
 	tuple_data_gather_function_t function;
-	vector<TupleDataGatherFunction> child_functions;
+	std::vector<TupleDataGatherFunction> child_functions;
 };
 
 //! TupleDataCollection represents a set of buffer-managed data stored in row format
@@ -60,19 +60,19 @@ class TupleDataCollection {
 
 public:
 	//! Constructs a TupleDataCollection with the specified layout
-	TupleDataCollection(BufferManager &buffer_manager, shared_ptr<TupleDataLayout> layout_ptr, MemoryTag tag,
-	                    shared_ptr<ArenaAllocator> stl_allocator = nullptr, QueryContext context = QueryContext());
-	TupleDataCollection(ClientContext &context, shared_ptr<TupleDataLayout> layout_ptr, MemoryTag tag,
-	                    shared_ptr<ArenaAllocator> stl_allocator = nullptr);
+	TupleDataCollection(BufferManager &buffer_manager, std::shared_ptr<TupleDataLayout> layout_ptr, MemoryTag tag,
+	                    std::shared_ptr<ArenaAllocator> stl_allocator = nullptr, QueryContext context = QueryContext());
+	TupleDataCollection(ClientContext &context, std::shared_ptr<TupleDataLayout> layout_ptr, MemoryTag tag,
+	                    std::shared_ptr<ArenaAllocator> stl_allocator = nullptr);
 
 	~TupleDataCollection();
 
 	//! Create a TupleDataCollection with the same layout
-	unique_ptr<TupleDataCollection> CreateUnique() const;
+	std::unique_ptr<TupleDataCollection> CreateUnique() const;
 
 public:
 	//! Get the layout (shared pointer) of the rows
-	shared_ptr<TupleDataLayout> GetLayoutPtr() const;
+	std::shared_ptr<TupleDataLayout> GetLayoutPtr() const;
 	//! The layout of the stored rows
 	const TupleDataLayout &GetLayout() const;
 	//! How many tuples fit per block
@@ -83,14 +83,16 @@ public:
 	idx_t ChunkCount() const;
 	//! The size (in bytes) of the blocks held by this tuple data collection
 	idx_t SizeInBytes() const;
+	//! Bytes of the blocks of every allocator the segments use, including unused capacity
+	idx_t GetBlockAllocationSize() const;
 	//! Unpins all held pins
 	void Unpin();
 	//! Sets the partition index of this tuple data collection
 	void SetPartitionIndex(idx_t index);
 	//! Get chunk ranges that belong to a specific partition index
-	vector<pair<idx_t, idx_t>> GetChunkRangesForPartition(idx_t partition_idx) const;
+	std::vector<std::pair<idx_t, idx_t>> GetChunkRangesForPartition(idx_t partition_idx) const;
 	//! Gets the pointers to the start of every block
-	vector<data_ptr_t> GetRowBlockPointers();
+	std::vector<data_ptr_t> GetRowBlockPointers();
 	//! Destroy the blocks corresponding to the chunk indices
 	void DestroyChunks(idx_t chunk_idx_begin, idx_t chunk_idx_end);
 	void RemoveFirstChunks(idx_t chunk_count);
@@ -109,7 +111,7 @@ public:
 	void InitializeAppend(TupleDataAppendState &append_state,
 	                      TupleDataPinProperties properties = TupleDataPinProperties::UNPIN_AFTER_DONE);
 	//! Initializes an Append state - useful for optimizing many appends made to the same tuple data collection
-	void InitializeAppend(TupleDataAppendState &append_state, vector<column_t> column_ids,
+	void InitializeAppend(TupleDataAppendState &append_state, std::vector<column_t> column_ids,
 	                      TupleDataPinProperties properties = TupleDataPinProperties::UNPIN_AFTER_DONE);
 	//! Initializes the Pin state of an Append state
 	//! - Useful for optimizing many appends made to the same tuple data collection
@@ -117,11 +119,11 @@ public:
 	                      TupleDataPinProperties = TupleDataPinProperties::UNPIN_AFTER_DONE);
 	//! Initializes the Chunk state of an Append state
 	//! - Useful for optimizing many appends made to the same tuple data collection
-	void InitializeChunkState(TupleDataChunkState &chunk_state, vector<column_t> column_ids = {});
+	void InitializeChunkState(TupleDataChunkState &chunk_state, std::vector<column_t> column_ids = {});
 	//! Initializes the Chunk state of an Append state
 	//! - Useful for optimizing many appends made to the same tuple data collection
-	static void InitializeChunkState(TupleDataChunkState &chunk_state, const vector<LogicalType> &types,
-	                                 vector<column_t> column_ids = {});
+	static void InitializeChunkState(TupleDataChunkState &chunk_state, const std::vector<LogicalType> &types,
+	                                 std::vector<column_t> column_ids = {});
 	//! Append a DataChunk to this TupleDataCollection using the specified Append state
 	void Append(TupleDataAppendState &append_state, DataChunk &new_chunk,
 	            const SelectionVector &append_sel = *FlatVector::IncrementalSelectionVector(),
@@ -134,7 +136,7 @@ public:
 	//! Creates a UnifiedVectorFormat in the given Chunk state for the given DataChunk
 	static void ToUnifiedFormat(TupleDataChunkState &chunk_state, DataChunk &new_chunk);
 	//! Resets the cached cache vectors (used for ARRAY/LIST casts)
-	static void ResetCachedCastVectors(TupleDataChunkState &chunk_state, const vector<column_t> &column_ids);
+	static void ResetCachedCastVectors(TupleDataChunkState &chunk_state, const std::vector<column_t> &column_ids);
 	//! Computes heap sizes for the columns selected in chunk_state
 	static void ComputeHeapSizes(TupleDataChunkState &chunk_state, const DataChunk &new_chunk,
 	                             const SelectionVector &append_sel, const idx_t append_count);
@@ -162,7 +164,7 @@ public:
 			auto row = cursor.rows.next;
 			auto heap = cursor.heap.next;
 			const auto heap_limit = cursor.heap.limit;
-			const auto run_end = MinValue(count, i + cursor.rows.Free() / row_width);
+			const auto run_end = std::min(count, i + cursor.rows.Free() / row_width);
 			for (; i < run_end; i++, row += row_width) {
 				if (HEAP) {
 					if (heap_sizes[i] > idx_t(heap_limit - heap)) {
@@ -205,26 +207,28 @@ public:
 	//! Initializes a chunk with the correct types that can be used to call Append/Scan
 	void InitializeChunk(DataChunk &chunk) const;
 	//! Initializes a chunk with the correct types that can be used to call Append/Scan for the given columns
-	void InitializeChunk(DataChunk &chunk, const vector<column_t> &columns) const;
+	void InitializeChunk(DataChunk &chunk, const std::vector<column_t> &columns) const;
 	//! Initializes a chunk with the correct types for a given scan state
 	void InitializeScanChunk(const TupleDataScanState &state, DataChunk &chunk) const;
 	//! Initializes a Scan state for scanning all columns
 	void InitializeScan(TupleDataScanState &state,
 	                    TupleDataPinProperties properties = TupleDataPinProperties::UNPIN_AFTER_DONE) const;
 	//! Initializes a Scan state for scanning a subset of the columns
-	void InitializeScan(TupleDataScanState &state, vector<column_t> column_ids,
+	void InitializeScan(TupleDataScanState &state, std::vector<column_t> column_ids,
 	                    TupleDataPinProperties properties = TupleDataPinProperties::UNPIN_AFTER_DONE) const;
 	//! Initialize a parallel scan over the tuple data collection over all columns
 	void InitializeScan(TupleDataParallelScanState &state,
 	                    TupleDataPinProperties properties = TupleDataPinProperties::UNPIN_AFTER_DONE) const;
 	//! Initialize a parallel scan over the tuple data collection over a subset of the columns
-	void InitializeScan(TupleDataParallelScanState &gstate, vector<column_t> column_ids,
+	void InitializeScan(TupleDataParallelScanState &gstate, std::vector<column_t> column_ids,
 	                    TupleDataPinProperties properties = TupleDataPinProperties::UNPIN_AFTER_DONE) const;
 	//! Grab the chunk state for the given chunk index, returns the count of the chunk
 	idx_t FetchChunk(TupleDataScanState &state, idx_t chunk_idx, bool init_heap,
 	                 optional_ptr<SortKeyPayloadState> sort_key_payload_state = nullptr);
 	//! Scans a DataChunk from the TupleDataCollection
 	bool Scan(TupleDataScanState &state, DataChunk &result);
+	idx_t NextChunk(TupleDataScanState &state);
+	void LocateRows(TupleDataScanState &state);
 	//! Scans a DataChunk from the TupleDataCollection
 	bool Scan(TupleDataParallelScanState &gstate, TupleDataLocalScanState &lstate, DataChunk &result);
 	//! Seeks to the specified chunk index, returning the total row count before it
@@ -233,8 +237,8 @@ public:
 	//! Gathers a DataChunk (only the columns given by column_ids) from the TupleDataCollection,
 	//! given the specific row locations (requires full pin)
 	void Gather(Vector &row_locations, const SelectionVector &scan_sel, const idx_t scan_count,
-	            const vector<column_t> &column_ids, DataChunk &result, const SelectionVector &target_sel,
-	            vector<unique_ptr<Vector>> &cached_cast_vectors) const;
+	            const std::vector<column_t> &column_ids, DataChunk &result, const SelectionVector &target_sel,
+	            std::vector<std::unique_ptr<Vector>> &cached_cast_vectors) const;
 	//! Gathers a Vector (from the given column id) from the TupleDataCollection
 	//! given the specific row locations (requires full pin)
 	void Gather(Vector &row_locations, const SelectionVector &sel, const idx_t scan_count, const column_t column_id,
@@ -247,9 +251,9 @@ private:
 	//! Initializes the TupleDataCollection (called by the constructor)
 	void Initialize();
 	//! Gets all column ids
-	void GetAllColumnIDs(vector<column_t> &column_ids);
+	void GetAllColumnIDs(std::vector<column_t> &column_ids);
 	//! Adds a segment to this TupleDataCollection
-	void AddSegment(unsafe_arena_ptr<TupleDataSegment> segment);
+	void AddSegment(arena_ptr<TupleDataSegment> segment);
 
 	//! Computes the heap sizes for the specific Vector that will be appended
 	static void ComputeHeapSizes(Vector &heap_sizes_v, const Vector &source_v, TupleDataVectorFormat &source,
@@ -283,7 +287,7 @@ private:
 	//! Get the next segment/chunk index for the scan
 	bool NextScanIndex(TupleDataScanState &scan_state, idx_t &segment_index, idx_t &chunk_index);
 	//! Scans the chunk at the given segment/chunk indices
-	void ScanAtIndex(TupleDataPinState &pin_state, TupleDataChunkState &chunk_state, const vector<column_t> &column_ids,
+	void ScanAtIndex(TupleDataPinState &pin_state, TupleDataChunkState &chunk_state, const std::vector<column_t> &column_ids,
 	                 idx_t segment_index, idx_t chunk_index, DataChunk &result);
 
 	//! Verify count/data size of this collection
@@ -293,24 +297,24 @@ private:
 	//! Task scheduler for parallel destruction
 	TaskScheduler &scheduler;
 	//! Shared allocator for STL allocations
-	shared_ptr<ArenaAllocator> stl_allocator;
+	std::shared_ptr<ArenaAllocator> stl_allocator;
 	//! The layout of the TupleDataCollection
-	shared_ptr<TupleDataLayout> layout_ptr;
+	std::shared_ptr<TupleDataLayout> layout_ptr;
 	const TupleDataLayout &layout;
 	//! Memory tag (for keeping track what the allocated memory belongs to)
 	const MemoryTag tag;
 	//! The TupleDataAllocator
-	shared_ptr<TupleDataAllocator> allocator;
+	std::shared_ptr<TupleDataAllocator> allocator;
 	//! The number of entries stored in the TupleDataCollection
 	idx_t count;
 	//! The size (in bytes) of this TupleDataCollection
 	idx_t data_size;
 	//! The data segments of the TupleDataCollection
-	unsafe_arena_vector<unsafe_arena_ptr<TupleDataSegment>> segments;
+	arena_vector<arena_ptr<TupleDataSegment>> segments;
 	//! The set of scatter functions
-	unsafe_arena_vector<TupleDataScatterFunction> scatter_functions;
+	arena_vector<TupleDataScatterFunction> scatter_functions;
 	//! The set of gather functions
-	unsafe_arena_vector<TupleDataGatherFunction> gather_functions;
+	arena_vector<TupleDataGatherFunction> gather_functions;
 	//! Partition index (optional, if partitioned)
 	optional_idx partition_index;
 };

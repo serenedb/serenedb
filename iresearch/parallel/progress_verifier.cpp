@@ -26,19 +26,19 @@ static constexpr idx_t MIN_ROWS_GRANULARITY = 16384;
 //! Maximum deviation between the source progress and the fraction of rows produced
 static constexpr double MAX_INACCURACY = 0.5;
 
-ProgressVerifier::ProgressVerifier(ClientContext &context, DebugProgressVerification mode, const string &ignore_str)
+ProgressVerifier::ProgressVerifier(ClientContext &context, DebugProgressVerification mode, const std::string &ignore_str)
     : context(context), mode(mode) {
 	for (std::string_view entry : absl::StrSplit(ignore_str, ',', absl::SkipWhitespace())) {
 		ignore_list.insert(absl::AsciiStrToUpper(absl::StripAsciiWhitespace(entry)));
 	}
 }
 
-string ProgressVerifier::OperatorName(const PhysicalOperator &op) {
+std::string ProgressVerifier::OperatorName(const PhysicalOperator &op) {
 	if (op.type == PhysicalOperatorType::TABLE_SCAN) {
 		// table functions implement progress individually - attribute to the function
 		return absl::AsciiStrToUpper(op.Cast<PhysicalTableScan>().function.GetName().GetIdentifierName());
 	}
-	return string(PhysicalOperatorToString(op.type));
+	return std::string(PhysicalOperatorToString(op.type));
 }
 
 bool ProgressVerifier::FailsQuery(ProgressInvariant invariant) {
@@ -55,24 +55,24 @@ static double ProgressFraction(const ProgressData &progress) {
 	if (progress.total <= 0) {
 		return 0;
 	}
-	return MinValue<double>(progress.done / progress.total, 1.0);
+	return std::min<double>(1.0, progress.done / progress.total);
 }
 
-static string FormatPercentage(double fraction) {
+static std::string FormatPercentage(double fraction) {
 	return absl::StrFormat("%.1f%%", fraction * 100);
 }
 
-static string FormatProgress(const ProgressData &progress) {
+static std::string FormatProgress(const ProgressData &progress) {
 	return absl::StrCat("done=", progress.done, ", total=", progress.total);
 }
 
 ProgressVerifier::PipelineTrace &ProgressVerifier::GetTrace(Pipeline &pipeline) {
-	lock_guard<mutex> guard(lock);
+	absl::MutexLock guard(lock);
 	auto entry = traces.find(&pipeline);
 	if (entry != traces.end()) {
 		return *entry->second;
 	}
-	auto trace = make_uniq<PipelineTrace>();
+	auto trace = std::make_unique<PipelineTrace>();
 	trace->source_name = OperatorName(*pipeline.GetSource());
 	trace->sink_name = pipeline.GetSink() ? OperatorName(*pipeline.GetSink()) : "NONE";
 	auto &result = *trace;
@@ -118,7 +118,7 @@ void ProgressVerifier::Sample(Pipeline &pipeline, PipelineTrace &trace, bool is_
 
 void ProgressVerifier::OnSourceChunk(Pipeline &pipeline, idx_t count) {
 	auto &trace = GetTrace(pipeline);
-	lock_guard<mutex> guard(trace.lock);
+	absl::MutexLock guard(trace.lock);
 	trace.run.rows += count;
 	trace.run.chunks++;
 	Sample(pipeline, trace, false);
@@ -126,21 +126,21 @@ void ProgressVerifier::OnSourceChunk(Pipeline &pipeline, idx_t count) {
 
 void ProgressVerifier::OnEarlyExit(Pipeline &pipeline) {
 	auto &trace = GetTrace(pipeline);
-	lock_guard<mutex> guard(trace.lock);
+	absl::MutexLock guard(trace.lock);
 	trace.run.early_exit = true;
 }
 
 void ProgressVerifier::OnReset(Pipeline &pipeline) {
 	optional_ptr<PipelineTrace> trace;
 	{
-		lock_guard<mutex> guard(lock);
+		absl::MutexLock guard(lock);
 		auto entry = traces.find(&pipeline);
 		if (entry == traces.end()) {
 			return;
 		}
 		trace = entry->second.get();
 	}
-	lock_guard<mutex> guard(trace->lock);
+	absl::MutexLock guard(trace->lock);
 	if (trace->run.samples.empty() && !trace->run.early_exit) {
 		return;
 	}
@@ -148,7 +148,7 @@ void ProgressVerifier::OnReset(Pipeline &pipeline) {
 	trace->run = PipelineRun();
 }
 
-static optional_idx FindDecrease(const vector<double> &fractions) {
+static optional_idx FindDecrease(const std::vector<double> &fractions) {
 	double previous = -1;
 	for (idx_t i = 0; i < fractions.size(); i++) {
 		if (std::isnan(fractions[i])) {
@@ -162,7 +162,7 @@ static optional_idx FindDecrease(const vector<double> &fractions) {
 	return optional_idx();
 }
 
-static double PreviousValid(const vector<double> &fractions, idx_t idx) {
+static double PreviousValid(const std::vector<double> &fractions, idx_t idx) {
 	for (idx_t i = idx; i > 0; i--) {
 		if (!std::isnan(fractions[i - 1])) {
 			return fractions[i - 1];
@@ -172,7 +172,7 @@ static double PreviousValid(const vector<double> &fractions, idx_t idx) {
 }
 
 //! Returns the number of valid fractions, and whether they all have the same value
-static idx_t CountConstant(const vector<double> &fractions, bool &constant, double &value) {
+static idx_t CountConstant(const std::vector<double> &fractions, bool &constant, double &value) {
 	idx_t count = 0;
 	double min_value = 2;
 	double max_value = -1;
@@ -181,8 +181,8 @@ static idx_t CountConstant(const vector<double> &fractions, bool &constant, doub
 			continue;
 		}
 		count++;
-		min_value = MinValue(min_value, fraction);
-		max_value = MaxValue(max_value, fraction);
+		min_value = std::min(fraction, min_value);
+		max_value = std::max(fraction, max_value);
 	}
 	constant = count > 0 && max_value - min_value < PROGRESS_EPSILON;
 	value = min_value;
@@ -194,8 +194,8 @@ void ProgressVerifier::VerifyRun(PipelineTrace &trace) {
 	if (run.samples.empty()) {
 		return;
 	}
-	vector<double> source_fractions;
-	vector<double> fractions;
+	std::vector<double> source_fractions;
+	std::vector<double> fractions;
 	source_fractions.reserve(run.samples.size());
 	fractions.reserve(run.samples.size());
 	for (auto &sample : run.samples) {
@@ -300,8 +300,8 @@ void ProgressVerifier::VerifyRun(PipelineTrace &trace) {
 }
 
 void ProgressVerifier::AddViolation(const PipelineTrace &trace, ProgressInvariant invariant,
-                                    const string &operator_name, string detail) {
-	lock_guard<mutex> guard(lock);
+                                    const std::string &operator_name, std::string detail) {
+	absl::MutexLock guard(lock);
 	if (!reported.insert(absl::StrCat(magic_enum::enum_name(invariant), ":", operator_name)).second) {
 		return;
 	}
@@ -320,11 +320,11 @@ bool ProgressVerifier::IsIgnored(const Violation &violation) const {
 	       ignore_list.count(absl::StrCat("*:", violation.operator_name)) > 0;
 }
 
-string ProgressVerifier::Finalize(const vector<shared_ptr<Pipeline>> &pipelines) {
+std::string ProgressVerifier::Finalize(const std::vector<std::shared_ptr<Pipeline>> &pipelines) {
 	for (auto &pipeline : pipelines) {
 		optional_ptr<PipelineTrace> trace;
 		{
-			lock_guard<mutex> guard(lock);
+			absl::MutexLock guard(lock);
 			auto entry = traces.find(pipeline.get());
 			if (entry == traces.end()) {
 				// the source of this pipeline never produced any data
@@ -332,25 +332,25 @@ string ProgressVerifier::Finalize(const vector<shared_ptr<Pipeline>> &pipelines)
 			}
 			trace = entry->second.get();
 		}
-		lock_guard<mutex> guard(trace->lock);
+		absl::MutexLock guard(trace->lock);
 		Sample(*pipeline, *trace, true);
 	}
-	vector<reference<PipelineTrace>> all_traces;
+	std::vector<std::reference_wrapper<PipelineTrace>> all_traces;
 	{
-		lock_guard<mutex> guard(lock);
+		absl::MutexLock guard(lock);
 		for (auto &entry : traces) {
 			all_traces.push_back(*entry.second);
 		}
 	}
 	for (auto &trace : all_traces) {
-		lock_guard<mutex> guard(trace.get().lock);
+		absl::MutexLock guard(trace.get().lock);
 		VerifyRun(trace.get());
 		trace.get().run = PipelineRun();
 	}
 
-	lock_guard<mutex> guard(lock);
-	string error;
-	string failing_keys;
+	absl::MutexLock guard(lock);
+	std::string error;
+	std::string failing_keys;
 	for (auto &violation : violations) {
 		auto invariant = magic_enum::enum_name(violation.invariant);
 		if (mode != DebugProgressVerification::ERROR || !FailsQuery(violation.invariant) || IsIgnored(violation)) {
@@ -366,7 +366,7 @@ string ProgressVerifier::Finalize(const vector<shared_ptr<Pipeline>> &pipelines)
 	if (error.empty()) {
 		return error;
 	}
-	return absl::StrCat("Progress verification failed:", error, "\nIgnore with SET debug_verify_progress_ignore='",
+	return absl::StrCat("Progress verification failed:", error, "\nIgnore with SET sdb_faults = 'verify_progress_ignore=",
 	                    failing_keys, "'");
 }
 

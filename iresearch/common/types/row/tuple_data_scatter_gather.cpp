@@ -1,5 +1,4 @@
 #include <magic_enum/magic_enum.hpp>
-#include "iresearch/common/smaller_binary.hpp"
 #include "iresearch/common/sorting/sort_key.hpp"
 #include "iresearch/common/type_visitor.hpp"
 #include "iresearch/common/types/null_value.hpp"
@@ -98,7 +97,7 @@ inline string_t TupleDataWithinListValueLoad(const data_ptr_t &location, data_pt
 	return result;
 }
 
-static void ResetCombinedListData(vector<TupleDataVectorFormat> &vector_data) {
+static void ResetCombinedListData(std::vector<TupleDataVectorFormat> &vector_data) {
 #ifdef D_ASSERT_IS_ENABLED
 	for (auto &vd : vector_data) {
 		vd.combined_list_data = nullptr;
@@ -127,20 +126,12 @@ static idx_t StringHeapSize(const string_t &val) {
 	return !val.IsInlined() * val.GetSize();
 }
 
-#if !DUCKDB_SMALLER_BINARY(tuple_data_heap_sizes)
 template <bool ALL_VALID, bool HAS_APPEND_SEL, bool HAS_SOURCE_SEL>
-#endif
 void ComputeStringHeapSizesInternal(idx_t *const heap_sizes, const UnifiedVectorFormat &source_vector_data,
                                     const SelectionVector &append_sel, const idx_t append_count) {
 	const auto source_data = UnifiedVectorFormat::GetData<string_t>(source_vector_data);
 	const auto &source_sel = *source_vector_data.sel;
 	const auto &source_validity = source_vector_data.validity;
-
-#if DUCKDB_SMALLER_BINARY(tuple_data_heap_sizes)
-	const auto ALL_VALID = source_validity.CannotHaveNull();
-	const auto HAS_APPEND_SEL = append_sel.IsSet();
-	const auto HAS_SOURCE_SEL = source_sel.IsSet();
-#endif
 
 	// Fully branchless loop
 	const auto null_string_size = StringHeapSize(NullValue<string_t>());
@@ -171,9 +162,6 @@ void TupleDataCollection::ComputeHeapSizes(Vector &heap_sizes_v, const Vector &s
 	switch (type) {
 	case PhysicalType::VARCHAR: {
 		// Only non-inlined strings are stored in the heap
-#if DUCKDB_SMALLER_BINARY(tuple_data_heap_sizes)
-		ComputeStringHeapSizesInternal(heap_sizes, source_vector_data, append_sel, append_count);
-#else
 		if (source_validity.CannotHaveNull()) {
 			if (append_sel.IsSet()) {
 				if (source_sel.IsSet()) {
@@ -211,7 +199,6 @@ void TupleDataCollection::ComputeHeapSizes(Vector &heap_sizes_v, const Vector &s
 				}
 			}
 		}
-#endif
 		break;
 	}
 	case PhysicalType::STRUCT: {
@@ -462,7 +449,7 @@ static void ApplySliceRecursive(const Vector &source_v, TupleDataVectorFormat &s
 			D_ASSERT(!struct_format.combined_list_data);
 #endif
 			if (!struct_format.combined_list_data) {
-				struct_format.combined_list_data = make_uniq<CombinedListData>();
+				struct_format.combined_list_data = std::make_unique<CombinedListData>();
 			}
 			ApplySliceRecursive(struct_source, struct_format, *source_format.unified.sel, count);
 		}
@@ -518,7 +505,7 @@ void TupleDataCollection::CollectionWithinCollectionComputeHeapSizes(Vector &hea
 		}
 	}
 
-	const auto child_list_child_count = MaxValue<idx_t>(
+	const auto child_list_child_count = std::max<idx_t>(
 	    sum_of_sizes, source_v.GetType().InternalType() == PhysicalType::LIST ? ListVector::GetListSize(source_v)
 	                                                                          : ArrayVector::GetTotalSize(source_v));
 
@@ -529,7 +516,7 @@ void TupleDataCollection::CollectionWithinCollectionComputeHeapSizes(Vector &hea
 	D_ASSERT(!child_format.combined_list_data);
 #endif
 	if (!child_format.combined_list_data) {
-		child_format.combined_list_data = make_uniq<CombinedListData>();
+		child_format.combined_list_data = std::make_unique<CombinedListData>();
 	}
 	auto &combined_list_data = *child_format.combined_list_data;
 
@@ -718,27 +705,17 @@ void TupleDataCollection::Scatter(TupleDataChunkState &chunk_state, const Vector
 	                          chunk_state.vector_data[column_id].unified, scatter_function.child_functions);
 }
 
-#if DUCKDB_SMALLER_BINARY(tuple_data_scatter)
-template <class T>
-#else
 template <class T, bool HAS_APPEND_SEL, bool HAS_SOURCE_SEL, bool ALL_VALID>
-#endif
 static void TupleDataTemplatedScatterInternal(const Vector &, const TupleDataVectorFormat &source_format,
                                               const SelectionVector &append_sel, const idx_t append_count,
                                               const TupleDataLayout &layout, Vector &row_locations,
                                               Vector &heap_locations, const idx_t col_idx, const UnifiedVectorFormat &,
-                                              const vector<TupleDataScatterFunction> &) {
+                                              const std::vector<TupleDataScatterFunction> &) {
 	// Source
 	const auto &source_data = source_format.unified;
 	const auto &source_sel = *source_data.sel;
 	const auto data = UnifiedVectorFormat::GetData<T>(source_data);
 	const auto &validity = source_data.validity;
-
-#if DUCKDB_SMALLER_BINARY(tuple_data_scatter)
-	const auto HAS_APPEND_SEL = append_sel.IsSet();
-	const auto HAS_SOURCE_SEL = source_sel.IsSet();
-	const auto ALL_VALID = validity.CannotHaveNull();
-#endif
 
 	// Target
 	const auto target_locations = FlatVector::GetData<data_ptr_t>(row_locations);
@@ -772,11 +749,7 @@ static void TupleDataTemplatedScatter(const Vector &source, const TupleDataVecto
                                       const SelectionVector &append_sel, const idx_t append_count,
                                       const TupleDataLayout &layout, Vector &row_locations, Vector &heap_locations,
                                       const idx_t col_idx, const UnifiedVectorFormat &dummy_arg,
-                                      const vector<TupleDataScatterFunction> &child_functions) {
-#if DUCKDB_SMALLER_BINARY(tuple_data_scatter)
-	TupleDataTemplatedScatterInternal<T>(source, source_format, append_sel, append_count, layout, row_locations,
-	                                     heap_locations, col_idx, dummy_arg, child_functions);
-#else
+                                      const std::vector<TupleDataScatterFunction> &child_functions) {
 	if (append_sel.IsSet()) {
 		if (source_format.unified.sel->IsSet()) {
 			if (source_format.unified.validity.CannotHaveNull()) {
@@ -822,14 +795,13 @@ static void TupleDataTemplatedScatter(const Vector &source, const TupleDataVecto
 			}
 		}
 	}
-#endif
 }
 
 template <class T, SortKeyType SORT_KEY_TYPE>
 void TupleDataSortKeyScatter(const Vector &, const TupleDataVectorFormat &source_format,
                              const SelectionVector &append_sel, const idx_t append_count, const TupleDataLayout &layout,
                              Vector &row_locations, Vector &heap_locations, const idx_t, const UnifiedVectorFormat &,
-                             const vector<TupleDataScatterFunction> &) {
+                             const std::vector<TupleDataScatterFunction> &) {
 	D_ASSERT(layout.IsSortKeyLayout());
 	D_ASSERT(layout.GetSortKeyType() == SORT_KEY_TYPE);
 	using SORT_KEY = SortKey<SORT_KEY_TYPE>;
@@ -871,7 +843,7 @@ static void TupleDataStructScatter(const Vector &source, const TupleDataVectorFo
                                    const SelectionVector &append_sel, const idx_t append_count,
                                    const TupleDataLayout &layout, Vector &row_locations, Vector &heap_locations,
                                    const idx_t col_idx, const UnifiedVectorFormat &dummy_arg,
-                                   const vector<TupleDataScatterFunction> &child_functions) {
+                                   const std::vector<TupleDataScatterFunction> &child_functions) {
 	// Source
 	const auto &source_data = source_format.unified;
 	const auto &source_sel = *source_data.sel;
@@ -930,7 +902,7 @@ static void TupleDataListScatter(const Vector &source, const TupleDataVectorForm
                                  const SelectionVector &append_sel, const idx_t append_count,
                                  const TupleDataLayout &layout, Vector &row_locations, Vector &heap_locations,
                                  const idx_t col_idx, const UnifiedVectorFormat &,
-                                 const vector<TupleDataScatterFunction> &child_functions) {
+                                 const std::vector<TupleDataScatterFunction> &child_functions) {
 	// Source
 	const auto &source_data = source_format.unified;
 	const auto &source_sel = *source_data.sel;
@@ -979,7 +951,7 @@ static void TupleDataArrayScatter(const Vector &source, const TupleDataVectorFor
                                   const SelectionVector &append_sel, const idx_t append_count,
                                   const TupleDataLayout &layout, Vector &row_locations, Vector &heap_locations,
                                   const idx_t col_idx, const UnifiedVectorFormat &,
-                                  const vector<TupleDataScatterFunction> &child_functions) {
+                                  const std::vector<TupleDataScatterFunction> &child_functions) {
 	// Source
 	// The Array vector has fake list_entry_t's set by this point, so this is fine
 	const auto &source_data = source_format.unified;
@@ -1030,7 +1002,7 @@ static void TupleDataTemplatedWithinCollectionScatter(const Vector &, const Tupl
                                                       const SelectionVector &append_sel, const idx_t append_count,
                                                       const TupleDataLayout &, Vector &, Vector &heap_locations,
                                                       const idx_t, const UnifiedVectorFormat &list_data,
-                                                      const vector<TupleDataScatterFunction> &) {
+                                                      const std::vector<TupleDataScatterFunction> &) {
 	// Parent list data
 	const auto &list_sel = *list_data.sel;
 	const auto list_entries = UnifiedVectorFormat::GetDataUnsafe<list_entry_t>(list_data);
@@ -1088,7 +1060,7 @@ static void TupleDataStructWithinCollectionScatter(const Vector &source, const T
                                                    const TupleDataLayout &layout, Vector &row_locations,
                                                    Vector &heap_locations, const idx_t,
                                                    const UnifiedVectorFormat &list_data,
-                                                   const vector<TupleDataScatterFunction> &child_functions) {
+                                                   const std::vector<TupleDataScatterFunction> &child_functions) {
 	// Parent list data
 	const auto &list_sel = *list_data.sel;
 	const auto list_entries = UnifiedVectorFormat::GetDataUnsafe<list_entry_t>(list_data);
@@ -1150,7 +1122,7 @@ TupleDataCollectionWithinCollectionScatter(const Vector &child_list, const Tuple
                                            const SelectionVector &append_sel, const idx_t append_count,
                                            const TupleDataLayout &layout, Vector &row_locations, Vector &heap_locations,
                                            const idx_t col_idx, const UnifiedVectorFormat &list_data,
-                                           const vector<TupleDataScatterFunction> &child_functions) {
+                                           const std::vector<TupleDataScatterFunction> &child_functions) {
 	// Parent list data
 	const auto &list_sel = *list_data.sel;
 	const auto list_entries = UnifiedVectorFormat::GetDataUnsafe<list_entry_t>(list_data);
@@ -1322,9 +1294,9 @@ TupleDataScatterFunction TupleDataCollection::GetSortKeyScatterFunction(const Lo
 //-------------------------------------------------------------------------------
 
 void TupleDataCollection::Gather(Vector &row_locations, const SelectionVector &scan_sel, const idx_t scan_count,
-                                 const vector<column_t> &column_ids, DataChunk &result,
+                                 const std::vector<column_t> &column_ids, DataChunk &result,
                                  const SelectionVector &target_sel,
-                                 vector<unique_ptr<Vector>> &cached_cast_vectors) const {
+                                 std::vector<std::unique_ptr<Vector>> &cached_cast_vectors) const {
 	for (idx_t col_idx = 0; col_idx < column_ids.size(); col_idx++) {
 		Gather(row_locations, scan_sel, scan_count, column_ids[col_idx], result.data[col_idx], target_sel,
 		       cached_cast_vectors[col_idx].get());
@@ -1346,7 +1318,7 @@ TupleDataGatherFunction::TupleDataGatherFunction(tuple_data_gather_function_t fu
 }
 
 TupleDataGatherFunction::TupleDataGatherFunction(tuple_data_gather_function_t function_p,
-                                                 vector<TupleDataGatherFunction> child_functions_p)
+                                                 std::vector<TupleDataGatherFunction> child_functions_p)
     : function(function_p), child_functions(std::move(child_functions_p)) {
 }
 
@@ -1356,20 +1328,11 @@ void TupleDataGatherFunction::Gather(const TupleDataLayout &layout, Vector &row_
 	function(layout, row_locations, col_idx, scan_sel, scan_count, target, target_sel, list_vector, child_functions);
 }
 
-#if DUCKDB_SMALLER_BINARY(tuple_data_gather)
-template <class T>
-#else
 template <class T, bool HAS_SCAN_SEL, bool HAS_TARGET_SEL, bool ALL_VALID>
-#endif
 static void TupleDataTemplatedGatherInternal(const TupleDataLayout &layout, Vector &row_locations, const idx_t col_idx,
                                              const SelectionVector &scan_sel, const idx_t scan_count, Vector &target,
                                              const SelectionVector &target_sel, optional_ptr<Vector>,
-                                             const vector<TupleDataGatherFunction> &) {
-#if DUCKDB_SMALLER_BINARY(tuple_data_gather)
-	const bool HAS_SCAN_SEL = scan_sel.IsSet();
-	const bool HAS_TARGET_SEL = target_sel.IsSet();
-	const bool ALL_VALID = layout.CannotHaveNull();
-#endif
+                                             const std::vector<TupleDataGatherFunction> &) {
 	// Source
 	const auto source_locations = FlatVector::GetData<data_ptr_t>(row_locations);
 
@@ -1403,11 +1366,7 @@ template <class T>
 static void TupleDataTemplatedGather(const TupleDataLayout &layout, Vector &row_locations, const idx_t col_idx,
                                      const SelectionVector &scan_sel, const idx_t scan_count, Vector &target,
                                      const SelectionVector &target_sel, optional_ptr<Vector> list_vector,
-                                     const vector<TupleDataGatherFunction> &child_functions) {
-#if DUCKDB_SMALLER_BINARY(tuple_data_gather)
-	TupleDataTemplatedGatherInternal<T>(layout, row_locations, col_idx, scan_sel, scan_count, target, target_sel,
-	                                    list_vector, child_functions);
-#else
+                                     const std::vector<TupleDataGatherFunction> &child_functions) {
 	if (scan_sel.IsSet()) {
 		if (target_sel.IsSet()) {
 			if (layout.CannotHaveNull()) {
@@ -1453,21 +1412,20 @@ static void TupleDataTemplatedGather(const TupleDataLayout &layout, Vector &row_
 			}
 		}
 	}
-#endif
 }
 
 template <class T, SortKeyType SORT_KEY_TYPE>
 void TupleDataSortKeyGather(const TupleDataLayout &layout, Vector &row_locations, const idx_t col_idx,
                             const SelectionVector &scan_sel, const idx_t scan_count, Vector &target,
                             const SelectionVector &target_sel, optional_ptr<Vector>,
-                            const vector<TupleDataGatherFunction> &) {
+                            const std::vector<TupleDataGatherFunction> &) {
 	throw NotImplementedException("Unimplemented type for TupleDataSortKeyGather");
 }
 
 static void TupleDataStructGather(const TupleDataLayout &layout, Vector &row_locations, const idx_t col_idx,
                                   const SelectionVector &scan_sel, const idx_t scan_count, Vector &target,
                                   const SelectionVector &target_sel, optional_ptr<Vector> dummy_vector,
-                                  const vector<TupleDataGatherFunction> &child_functions) {
+                                  const std::vector<TupleDataGatherFunction> &child_functions) {
 	// Source
 	const auto source_locations = FlatVector::GetData<data_ptr_t>(row_locations);
 
@@ -1519,7 +1477,7 @@ static void TupleDataStructGather(const TupleDataLayout &layout, Vector &row_loc
 static void TupleDataListGather(const TupleDataLayout &layout, Vector &row_locations, const idx_t col_idx,
                                 const SelectionVector &scan_sel, const idx_t scan_count, Vector &target,
                                 const SelectionVector &target_sel, optional_ptr<Vector>,
-                                const vector<TupleDataGatherFunction> &child_functions) {
+                                const std::vector<TupleDataGatherFunction> &child_functions) {
 	// Source
 	const auto source_locations = FlatVector::GetData<data_ptr_t>(row_locations);
 
@@ -1580,7 +1538,7 @@ static void
 TupleDataTemplatedWithinCollectionGather(const TupleDataLayout &, Vector &heap_locations, const idx_t list_size_before,
                                          const SelectionVector &, const idx_t scan_count, Vector &target,
                                          const SelectionVector &target_sel, optional_ptr<Vector> list_vector,
-                                         const vector<TupleDataGatherFunction> &) {
+                                         const std::vector<TupleDataGatherFunction> &) {
 	// List parent
 	const auto list_entries = FlatVector::GetDataUnsafe<list_entry_t>(*list_vector);
 	const auto &list_validity = FlatVector::Validity(*list_vector);
@@ -1632,7 +1590,7 @@ static void TupleDataStructWithinCollectionGather(const TupleDataLayout &layout,
                                                   const idx_t list_size_before, const SelectionVector &scan_sel,
                                                   const idx_t scan_count, Vector &target,
                                                   const SelectionVector &target_sel, optional_ptr<Vector> list_vector,
-                                                  const vector<TupleDataGatherFunction> &child_functions) {
+                                                  const std::vector<TupleDataGatherFunction> &child_functions) {
 	// List parent
 	const auto list_entries = FlatVector::GetDataUnsafe<list_entry_t>(*list_vector);
 	const auto &list_validity = FlatVector::Validity(*list_vector);
@@ -1684,7 +1642,7 @@ static void TupleDataCollectionWithinCollectionGather(const TupleDataLayout &lay
                                                       const idx_t scan_count, Vector &target,
                                                       const SelectionVector &target_sel,
                                                       optional_ptr<Vector> list_vector,
-                                                      const vector<TupleDataGatherFunction> &child_functions) {
+                                                      const std::vector<TupleDataGatherFunction> &child_functions) {
 	// List parent
 	const auto list_entries = FlatVector::GetDataUnsafe<list_entry_t>(*list_vector);
 	const auto &list_validity = FlatVector::Validity(*list_vector);
@@ -1760,40 +1718,69 @@ static void TupleDataCollectionWithinCollectionGather(const TupleDataLayout &lay
 //------------------------------------------------------------------------------
 // Special cases for arrays
 //------------------------------------------------------------------------------
+// Casts the rows at target_sel in cast_vector to the target type - only the rows at target_sel are written
+static void TupleDataCastToArray(Vector &cast_vector, Vector &target, const SelectionVector &target_sel,
+                                 const idx_t scan_count) {
+	if (scan_count == 0) {
+		return;
+	}
+	// the cast overwrites the validity of the whole target, so it can only be used if no NULLs were set
+	bool identity = FlatVector::Validity(target).CannotHaveNull();
+	for (idx_t i = 0; i < scan_count && identity; i++) {
+		identity = target_sel.get_index(i) == i;
+	}
+	if (identity) {
+		VectorOperations::DefaultCast(cast_vector, target, scan_count);
+		return;
+	}
+	// cast the gathered rows into a dense vector, and copy them to their positions in the target
+	Vector source(cast_vector, target_sel, scan_count);
+	Vector dense(target.GetType(), scan_count);
+	VectorOperations::DefaultCast(source, dense, scan_count);
+	idx_t run_start = 0;
+	for (idx_t i = 1; i <= scan_count; i++) {
+		if (i < scan_count && target_sel.get_index(i) == target_sel.get_index(i - 1) + 1) {
+			continue;
+		}
+		VectorOperations::Copy(dense, target, i, run_start, target_sel.get_index(run_start));
+		run_start = i;
+	}
+}
+
 // A gather function that wraps another gather function and casts the result to the target array type
 static void TupleDataCastToArrayListGather(const TupleDataLayout &layout, Vector &row_locations, const idx_t col_idx,
                                            const SelectionVector &scan_sel, const idx_t scan_count, Vector &target,
                                            const SelectionVector &target_sel, optional_ptr<Vector> cached_cast_vector,
-                                           const vector<TupleDataGatherFunction> &child_functions) {
+                                           const std::vector<TupleDataGatherFunction> &child_functions) {
 	if (cached_cast_vector) {
 		// Reuse the cached cast vector
 		TupleDataListGather(layout, row_locations, col_idx, scan_sel, scan_count, *cached_cast_vector, target_sel,
 		                    cached_cast_vector, child_functions);
-		VectorOperations::DefaultCast(*cached_cast_vector, target, scan_count);
+		TupleDataCastToArray(*cached_cast_vector, target, target_sel, scan_count);
 	} else {
 		// Otherwise, create a new temporary cast vector
 		Vector cast_vector(ArrayType::ConvertToList(target.GetType()));
 		TupleDataListGather(layout, row_locations, col_idx, scan_sel, scan_count, cast_vector, target_sel, &cast_vector,
 		                    child_functions);
-		VectorOperations::DefaultCast(cast_vector, target, scan_count);
+		TupleDataCastToArray(cast_vector, target, target_sel, scan_count);
 	}
 }
 
 static void TupleDataCastToArrayStructGather(const TupleDataLayout &layout, Vector &row_locations, const idx_t col_idx,
                                              const SelectionVector &scan_sel, const idx_t scan_count, Vector &target,
                                              const SelectionVector &target_sel, optional_ptr<Vector> cached_cast_vector,
-                                             const vector<TupleDataGatherFunction> &child_functions) {
+                                             const std::vector<TupleDataGatherFunction> &child_functions) {
 	if (cached_cast_vector) {
 		// Reuse the cached cast vector
 		TupleDataStructGather(layout, row_locations, col_idx, scan_sel, scan_count, *cached_cast_vector, target_sel,
 		                      cached_cast_vector, child_functions);
-		VectorOperations::DefaultCast(*cached_cast_vector, target, scan_count);
+		TupleDataCastToArray(*cached_cast_vector, target, target_sel, scan_count);
 	} else {
 		// Otherwise, create a new temporary cast vector
 		Vector cast_vector(ArrayType::ConvertToList(target.GetType()));
 		TupleDataStructGather(layout, row_locations, col_idx, scan_sel, scan_count, cast_vector, target_sel,
 		                      &cast_vector, child_functions);
-		VectorOperations::DefaultCast(cast_vector, target, scan_count);
+		TupleDataCastToArray(cast_vector, target, target_sel, scan_count);
 	}
 }
 
@@ -1807,7 +1794,7 @@ tuple_data_gather_function_t TupleDataGetGatherFunction(bool within_collection) 
 
 static TupleDataGatherFunction TupleDataGetGatherFunctionInternal(const LogicalType &type, bool within_collection) {
 	tuple_data_gather_function_t function = nullptr;
-	vector<TupleDataGatherFunction> child_functions;
+	std::vector<TupleDataGatherFunction> child_functions;
 	switch (type.InternalType()) {
 	case PhysicalType::BOOL:
 		function = TupleDataGetGatherFunction<bool>(within_collection);
@@ -1885,7 +1872,7 @@ TupleDataGatherFunction TupleDataCollection::GetGatherFunction(const LogicalType
 		const auto new_type = ArrayType::ConvertToList(type);
 
 		tuple_data_gather_function_t function = nullptr;
-		vector<TupleDataGatherFunction> child_functions;
+		std::vector<TupleDataGatherFunction> child_functions;
 		// Theres only two cases: Either the array is within a struct, or it is within a list (or has now become a list)
 		switch (new_type.InternalType()) {
 		case PhysicalType::LIST:

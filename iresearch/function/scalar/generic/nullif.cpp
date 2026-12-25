@@ -14,13 +14,13 @@ namespace duckdb {
 namespace {
 
 struct NullIfBindData final : public FunctionData {
-	explicit NullIfBindData(unique_ptr<Expression> collation_p) : collation(std::move(collation_p)) {
+	explicit NullIfBindData(std::unique_ptr<Expression> collation_p) : collation(std::move(collation_p)) {
 	}
 
-	unique_ptr<Expression> collation;
+	std::unique_ptr<Expression> collation;
 
-	unique_ptr<FunctionData> Copy() const override {
-		return make_uniq<NullIfBindData>(collation->Copy());
+	std::unique_ptr<FunctionData> Copy() const override {
+		return std::make_unique<NullIfBindData>(collation->Copy());
 	}
 
 	bool Equals(const FunctionData &other) const override {
@@ -36,12 +36,12 @@ struct NullIfLocalState final : public FunctionLocalState {
 		collated.Initialize(executor.GetAllocator(), {collated_type, collated_type});
 	}
 
-	static unique_ptr<FunctionLocalState> Init(ExpressionState &state, const BoundFunctionExpression &expr,
+	static std::unique_ptr<FunctionLocalState> Init(ExpressionState &state, const BoundFunctionExpression &expr,
 	                                           FunctionData *bind_data) {
 		if (!bind_data) {
 			return nullptr;
 		}
-		return make_uniq<NullIfLocalState>(state, *bind_data->Cast<NullIfBindData>().collation,
+		return std::make_unique<NullIfLocalState>(state, *bind_data->Cast<NullIfBindData>().collation,
 		                                   expr.GetChildren()[0]->GetReturnType());
 	}
 
@@ -56,7 +56,7 @@ struct NullIfLocalState final : public FunctionLocalState {
 	DataChunk collated;
 };
 
-unique_ptr<FunctionData> NullIfBind(BindScalarFunctionInput &input) {
+std::unique_ptr<FunctionData> NullIfBind(BindScalarFunctionInput &input) {
 	auto &context = input.GetClientContext();
 	auto &bound_function = input.GetBoundFunction();
 	auto &arguments = input.GetArguments();
@@ -66,11 +66,11 @@ unique_ptr<FunctionData> NullIfBind(BindScalarFunctionInput &input) {
 	bound_function.GetArguments()[0] = compared_type;
 	bound_function.GetArguments()[1] = compared_type;
 	bound_function.SetReturnType(compared_type);
-	unique_ptr<Expression> collation = make_uniq<BoundReferenceExpression>(compared_type, 0U);
+	std::unique_ptr<Expression> collation = std::make_unique<BoundReferenceExpression>(compared_type, 0U);
 	if (!ExpressionBinder::PushCollation(context, collation, compared_type, CollationType::EQUALITY_COLLATIONS)) {
 		return nullptr;
 	}
-	return make_uniq<NullIfBindData>(std::move(collation));
+	return std::make_unique<NullIfBindData>(std::move(collation));
 }
 
 void OwnValidity(Vector &vector, idx_t count) {
@@ -93,8 +93,8 @@ void OwnValidity(Vector &vector, idx_t count) {
 void NullIfFunction(DataChunk &args, ExpressionState &state, Vector &result) {
 	const auto count = args.size();
 	auto &value = args.data[0];
-	reference<const Vector> left = value;
-	reference<const Vector> right = args.data[1];
+	std::reference_wrapper<const Vector> left = value;
+	std::reference_wrapper<const Vector> right = args.data[1];
 	auto local_state = ExecuteFunctionState::GetFunctionState(state);
 	if (local_state) {
 		auto &collation = local_state->Cast<NullIfLocalState>();
@@ -131,7 +131,7 @@ void NullIfFunction(DataChunk &args, ExpressionState &state, Vector &result) {
 	}
 }
 
-unique_ptr<BaseStatistics> NullIfStats(ClientContext &context, FunctionStatisticsInput &input) {
+std::unique_ptr<BaseStatistics> NullIfStats(ClientContext &context, FunctionStatisticsInput &input) {
 	auto stats = input.child_stats[0].ToUnique();
 	stats->Set(StatsInfo::CAN_HAVE_NULL_VALUES);
 	return stats;

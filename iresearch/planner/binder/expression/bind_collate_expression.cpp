@@ -24,7 +24,7 @@ BindResult ExpressionBinder::BindExpression(CollateExpression &expr, idx_t depth
 		throw BinderException(child->GetQueryLocation(), "collations are only supported for type varchar");
 	}
 	// Validate the collation, but don't use it
-	auto collation_test = make_uniq_base<Expression, BoundConstantExpression>(Value(child->GetReturnType()));
+	std::unique_ptr<Expression> collation_test = std::make_unique<BoundConstantExpression>(Value(child->GetReturnType()));
 	auto &collation = expr.Collation();
 	auto collation_type = LogicalType::VARCHAR_COLLATION(collation);
 	PushCollation(context, collation_test, collation_type);

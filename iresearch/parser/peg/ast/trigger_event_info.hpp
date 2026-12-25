@@ -1,11 +1,11 @@
 #pragma once
 #include "iresearch/common/enums/trigger_type.hpp"
-#include "iresearch/common/vector.hpp"
+#include <vector>
 
 #include "iresearch/common/identifier.hpp"
 namespace duckdb {
 struct TriggerEventInfo {
 	TriggerEventType event_type;
-	vector<Identifier> columns;
+	std::vector<Identifier> columns;
 };
 } // namespace duckdb

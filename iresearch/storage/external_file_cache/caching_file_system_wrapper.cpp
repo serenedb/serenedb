@@ -27,8 +27,8 @@ DatabaseInstance &GetDatabaseInstance(optional_ptr<FileOpener> file_opener) {
 //===----------------------------------------------------------------------===//
 // CachingFileHandleWrapper implementation
 //===----------------------------------------------------------------------===//
-CachingFileHandleWrapper::CachingFileHandleWrapper(shared_ptr<CachingFileSystemWrapper> file_system,
-                                                   unique_ptr<CachingFileHandle> handle, const FileOpenFlags &flags)
+CachingFileHandleWrapper::CachingFileHandleWrapper(std::shared_ptr<CachingFileSystemWrapper> file_system,
+                                                   std::unique_ptr<CachingFileHandle> handle, const FileOpenFlags &flags)
     : FileHandle(*file_system, handle->GetPath(), flags), caching_file_system(std::move(file_system)),
       caching_handle(std::move(handle)) {
 	D_ASSERT(!flags.OpenForWriting());
@@ -57,7 +57,7 @@ CachingFileSystemWrapper::CachingFileSystemWrapper(FileSystem &file_system, opti
       caching_mode(mode) {
 }
 
-bool CachingFileSystemWrapper::ShouldUseCache(const string &path) const {
+bool CachingFileSystemWrapper::ShouldUseCache(const std::string &path) const {
 	if (caching_mode == CachingMode::ALWAYS_CACHE) {
 		return true;
 	}
@@ -120,23 +120,23 @@ void CachingFileSystemWrapper::FileSync(FileHandle &handle) {
 	                              "CachingFileSystemWrapper is a read-only caching filesystem.");
 }
 
-void CachingFileSystemWrapper::SyncDirectory(const string &directory, optional_ptr<FileOpener> opener) {
+void CachingFileSystemWrapper::SyncDirectory(const std::string &directory, optional_ptr<FileOpener> opener) {
 	underlying_file_system.SyncDirectory(directory, opener);
 }
 
-void CachingFileSystemWrapper::SyncFiles(const vector<string> &paths, optional_ptr<FileOpener> opener) {
+void CachingFileSystemWrapper::SyncFiles(const std::vector<std::string> &paths, optional_ptr<FileOpener> opener) {
 	underlying_file_system.SyncFiles(paths, opener);
 }
 
 //===----------------------------------------------------------------------===//
 // OpenFile Operations
 //===----------------------------------------------------------------------===//
-unique_ptr<FileHandle> CachingFileSystemWrapper::OpenFile(const string &path, FileOpenFlags flags,
+std::unique_ptr<FileHandle> CachingFileSystemWrapper::OpenFile(const std::string &path, FileOpenFlags flags,
                                                           optional_ptr<FileOpener> opener) {
 	return OpenFile(OpenFileInfo(path), flags, opener);
 }
 
-unique_ptr<FileHandle> CachingFileSystemWrapper::OpenFile(const OpenFileInfo &path, FileOpenFlags flags,
+std::unique_ptr<FileHandle> CachingFileSystemWrapper::OpenFile(const OpenFileInfo &path, FileOpenFlags flags,
                                                           optional_ptr<FileOpener> opener) {
 	if (SupportsOpenFileExtended()) {
 		return OpenFileExtended(path, std::move(flags), opener);
@@ -144,7 +144,7 @@ unique_ptr<FileHandle> CachingFileSystemWrapper::OpenFile(const OpenFileInfo &pa
 	throw NotImplementedException("CachingFileSystemWrapper: OpenFile is not implemented!");
 }
 
-unique_ptr<FileHandle> CachingFileSystemWrapper::OpenFileExtended(const OpenFileInfo &path, FileOpenFlags flags,
+std::unique_ptr<FileHandle> CachingFileSystemWrapper::OpenFileExtended(const OpenFileInfo &path, FileOpenFlags flags,
                                                                   optional_ptr<FileOpener> opener) {
 	if (flags.OpenForWriting()) {
 		throw NotImplementedException("CachingFileSystemWrapper: Cannot open file for writing. "
@@ -157,7 +157,7 @@ unique_ptr<FileHandle> CachingFileSystemWrapper::OpenFileExtended(const OpenFile
 
 	if (ShouldUseCache(path.path)) {
 		auto caching_handle = caching_file_system.OpenFile(path, flags, opener);
-		return make_uniq<CachingFileHandleWrapper>(shared_from_this(), std::move(caching_handle), flags);
+		return std::make_unique<CachingFileHandleWrapper>(shared_from_this(), std::move(caching_handle), flags);
 	}
 	// Bypass cache, use underlying file system directly.
 	return underlying_file_system.OpenFile(path, flags, opener);
@@ -175,6 +175,10 @@ void CachingFileSystemWrapper::Read(FileHandle &handle, void *buffer, int64_t nr
 	if (!caching_handle) {
 		return underlying_file_system.Read(handle, buffer, nr_bytes, location);
 	}
+	if (!caching_handle->CacheAllowed()) {
+		auto file_handle = caching_handle->GetFileHandle();
+		return underlying_file_system.Read(*file_handle, buffer, nr_bytes, location);
+	}
 
 	auto group = caching_handle->Read(NumericCast<idx_t>(nr_bytes), location);
 	group.CopyTo(static_cast<data_ptr_t>(buffer), NumericCast<idx_t>(nr_bytes));
@@ -188,7 +192,7 @@ void CachingFileSystemWrapper::ReadInPlace(FileHandle &handle, idx_t nr_bytes, i
 int64_t CachingFileSystemWrapper::Read(FileHandle &handle, void *buffer, int64_t nr_bytes) {
 	const idx_t current_position = SeekPosition(handle);
 	const idx_t max_read = NumericCast<idx_t>(GetFileSize(handle)) - current_position;
-	nr_bytes = MinValue<int64_t>(NumericCast<int64_t>(max_read), nr_bytes);
+	nr_bytes = std::min<int64_t>(NumericCast<int64_t>(max_read), nr_bytes);
 	auto *caching_handle = GetCachingHandleIfPossible(handle);
 	if (!caching_handle || nr_bytes <= 0 || !caching_handle->CacheAllowed()) {
 		Read(handle, buffer, nr_bytes, current_position);
@@ -196,7 +200,7 @@ int64_t CachingFileSystemWrapper::Read(FileHandle &handle, void *buffer, int64_t
 		auto &wrapper = handle.Cast<CachingFileHandleWrapper>();
 		if (!wrapper.ahead) {
 			auto &db = caching_handle->GetDatabase();
-			wrapper.ahead_source = make_uniq<RemoteRowSource>(handle, caching_handle->GetFileSize(), Allocator::Get(db),
+			wrapper.ahead_source = std::make_unique<RemoteRowSource>(handle, caching_handle->GetFileSize(), Allocator::DefaultAllocator(),
 			                                                  TaskScheduler::GetScheduler(db));
 			wrapper.ahead = wrapper.ahead_source->Cursor();
 		}
@@ -227,7 +231,7 @@ timestamp_t CachingFileSystemWrapper::GetLastModifiedTime(FileHandle &handle) {
 	return caching_handle->GetLastModifiedTime();
 }
 
-string CachingFileSystemWrapper::GetVersionTag(FileHandle &handle) {
+std::string CachingFileSystemWrapper::GetVersionTag(FileHandle &handle) {
 	auto *caching_handle = GetCachingHandleIfPossible(handle);
 	if (!caching_handle) {
 		return underlying_file_system.GetVersionTag(handle);
@@ -256,7 +260,7 @@ FileMetadata CachingFileSystemWrapper::Stats(FileHandle &handle) {
 	return underlying_file_system.Stats(*file_handle);
 }
 
-optional<FileMetadata> CachingFileSystemWrapper::GetStatsIfExists(const OpenFileInfo &file,
+std::optional<FileMetadata> CachingFileSystemWrapper::GetStatsIfExists(const OpenFileInfo &file,
                                                                   optional_ptr<FileOpener> opener) {
 	return underlying_file_system.GetStatsIfExists(file, opener);
 }
@@ -264,40 +268,40 @@ optional<FileMetadata> CachingFileSystemWrapper::GetStatsIfExists(const OpenFile
 //===----------------------------------------------------------------------===//
 // Directory Operations
 //===----------------------------------------------------------------------===//
-FileExistence CachingFileSystemWrapper::TryDirectoryExists(const string &directory, optional_ptr<FileOpener> opener,
+FileExistence CachingFileSystemWrapper::TryDirectoryExists(const std::string &directory, optional_ptr<FileOpener> opener,
                                                            optional_ptr<ErrorData> error) {
 	return underlying_file_system.TryDirectoryExists(directory, opener, error);
 }
 
-void CachingFileSystemWrapper::CreateDirectory(const string &directory, optional_ptr<FileOpener> opener) {
+void CachingFileSystemWrapper::CreateDirectory(const std::string &directory, optional_ptr<FileOpener> opener) {
 	CreateDirectoryExtended(directory, {CreateDirectoryMode::SINGLE}, opener);
 }
 
-bool CachingFileSystemWrapper::CreateDirectoryExtended(const string &directory, const CreateDirectoryOptions &options,
+bool CachingFileSystemWrapper::CreateDirectoryExtended(const std::string &directory, const CreateDirectoryOptions &options,
                                                        optional_ptr<FileOpener> opener) {
 	return underlying_file_system.CreateDirectoryExtended(directory, options, opener);
 }
 
-void CachingFileSystemWrapper::CreateDirectoriesRecursive(const string &path, optional_ptr<FileOpener> opener) {
+void CachingFileSystemWrapper::CreateDirectoriesRecursive(const std::string &path, optional_ptr<FileOpener> opener) {
 	CreateDirectoryExtended(path, {CreateDirectoryMode::RECURSIVE}, opener);
 }
 
-void CachingFileSystemWrapper::RemoveDirectory(const string &directory, optional_ptr<FileOpener> opener) {
+void CachingFileSystemWrapper::RemoveDirectory(const std::string &directory, optional_ptr<FileOpener> opener) {
 	RemoveDirectoryExtended(directory, {RemoveDirectoryMode::RECURSIVE}, opener);
 }
 
-bool CachingFileSystemWrapper::RemoveDirectoryExtended(const string &directory, const RemoveDirectoryOptions &options,
+bool CachingFileSystemWrapper::RemoveDirectoryExtended(const std::string &directory, const RemoveDirectoryOptions &options,
                                                        optional_ptr<FileOpener> opener) {
 	return underlying_file_system.RemoveDirectoryExtended(directory, options, opener);
 }
 
-bool CachingFileSystemWrapper::ListFiles(const string &directory,
-                                         const std::function<void(const string &, bool)> &callback,
+bool CachingFileSystemWrapper::ListFiles(const std::string &directory,
+                                         const std::function<void(const std::string &, bool)> &callback,
                                          FileOpener *opener) {
 	return underlying_file_system.ListFiles(directory, callback, opener);
 }
 
-bool CachingFileSystemWrapper::ListFilesExtended(const string &directory,
+bool CachingFileSystemWrapper::ListFilesExtended(const std::string &directory,
                                                  const std::function<void(OpenFileInfo &info)> &callback,
                                                  optional_ptr<FileOpener> opener, const ListFilesOptions &options) {
 	// Use the public ListFiles API which will internally call `ListFilesExtended` if supported.
@@ -309,74 +313,74 @@ bool CachingFileSystemWrapper::SupportsListFilesExtended() const {
 	return true;
 }
 
-void CachingFileSystemWrapper::MoveFile(const string &source, const string &target, optional_ptr<FileOpener> opener) {
+void CachingFileSystemWrapper::MoveFile(const std::string &source, const std::string &target, optional_ptr<FileOpener> opener) {
 	underlying_file_system.MoveFile(source, target, opener);
 }
 
-void CachingFileSystemWrapper::CopyFile(const string &source, const string &target, optional_ptr<FileOpener> opener) {
+void CachingFileSystemWrapper::CopyFile(const std::string &source, const std::string &target, optional_ptr<FileOpener> opener) {
 	underlying_file_system.CopyFile(source, target, opener);
 }
 
-FileExistence CachingFileSystemWrapper::TryFileExists(const string &filename, optional_ptr<FileOpener> opener,
+FileExistence CachingFileSystemWrapper::TryFileExists(const std::string &filename, optional_ptr<FileOpener> opener,
                                                       optional_ptr<ErrorData> error) {
 	return underlying_file_system.TryFileExists(filename, opener, error);
 }
 
-bool CachingFileSystemWrapper::IsPipe(const string &filename, optional_ptr<FileOpener> opener) {
+bool CachingFileSystemWrapper::IsPipe(const std::string &filename, optional_ptr<FileOpener> opener) {
 	return underlying_file_system.IsPipe(filename, opener);
 }
 
-void CachingFileSystemWrapper::RemoveFile(const string &filename, optional_ptr<FileOpener> opener) {
+void CachingFileSystemWrapper::RemoveFile(const std::string &filename, optional_ptr<FileOpener> opener) {
 	underlying_file_system.RemoveFile(filename, opener);
 }
 
-bool CachingFileSystemWrapper::TryRemoveFile(const string &filename, optional_ptr<FileOpener> opener) {
+bool CachingFileSystemWrapper::TryRemoveFile(const std::string &filename, optional_ptr<FileOpener> opener) {
 	return underlying_file_system.TryRemoveFile(filename, opener);
 }
 
 //===----------------------------------------------------------------------===//
 // Path Operations
 //===----------------------------------------------------------------------===//
-string CachingFileSystemWrapper::GetHomeDirectory() {
+std::string CachingFileSystemWrapper::GetHomeDirectory() {
 	return underlying_file_system.GetHomeDirectory();
 }
 
-string CachingFileSystemWrapper::ExpandPath(const string &path) {
+std::string CachingFileSystemWrapper::ExpandPath(const std::string &path) {
 	return underlying_file_system.ExpandPath(path);
 }
 
-string CachingFileSystemWrapper::PathSeparator(const string &path) {
+std::string CachingFileSystemWrapper::PathSeparator(const std::string &path) {
 	return underlying_file_system.PathSeparator(path);
 }
 
-vector<OpenFileInfo> CachingFileSystemWrapper::Glob(const string &path, FileOpener *opener) {
+std::vector<OpenFileInfo> CachingFileSystemWrapper::Glob(const std::string &path, FileOpener *opener) {
 	return underlying_file_system.Glob(path, opener);
 }
 
 //===----------------------------------------------------------------------===//
 // SubSystem Operations
 //===----------------------------------------------------------------------===//
-void CachingFileSystemWrapper::RegisterSubSystem(unique_ptr<FileSystem> sub_fs) {
+void CachingFileSystemWrapper::RegisterSubSystem(std::unique_ptr<FileSystem> sub_fs) {
 	underlying_file_system.RegisterSubSystem(std::move(sub_fs));
 }
 
-void CachingFileSystemWrapper::RegisterCompressionFilesystem(unique_ptr<CompressedFileSystem> fs) {
+void CachingFileSystemWrapper::RegisterCompressionFilesystem(std::unique_ptr<CompressedFileSystem> fs) {
 	underlying_file_system.RegisterCompressionFilesystem(std::move(fs));
 }
 
-void CachingFileSystemWrapper::UnregisterSubSystem(const string &name) {
+void CachingFileSystemWrapper::UnregisterSubSystem(const std::string &name) {
 	underlying_file_system.UnregisterSubSystem(name);
 }
 
-unique_ptr<FileSystem> CachingFileSystemWrapper::ExtractSubSystem(const string &name) {
+std::unique_ptr<FileSystem> CachingFileSystemWrapper::ExtractSubSystem(const std::string &name) {
 	return underlying_file_system.ExtractSubSystem(name);
 }
 
-vector<string> CachingFileSystemWrapper::ListSubSystems() {
+std::vector<std::string> CachingFileSystemWrapper::ListSubSystems() {
 	return underlying_file_system.ListSubSystems();
 }
 
-bool CachingFileSystemWrapper::CanHandleFile(const string &fpath) {
+bool CachingFileSystemWrapper::CanHandleFile(const std::string &fpath) {
 	return underlying_file_system.CanHandleFile(fpath);
 }
 
@@ -425,25 +429,25 @@ bool CachingFileSystemWrapper::OnDiskFile(FileHandle &handle) {
 //===----------------------------------------------------------------------===//
 // Other Operations
 //===----------------------------------------------------------------------===//
-unique_ptr<FileHandle> CachingFileSystemWrapper::OpenCompressedFile(QueryContext context, unique_ptr<FileHandle> handle,
+std::unique_ptr<FileHandle> CachingFileSystemWrapper::OpenCompressedFile(QueryContext context, std::unique_ptr<FileHandle> handle,
                                                                     bool write) {
 	return underlying_file_system.OpenCompressedFile(context, std::move(handle), write);
 }
 
 optional_ptr<CompressedFileSystem>
-CachingFileSystemWrapper::GetCompressedFileSystem(const FileCompressionType &compression, const string &path) {
+CachingFileSystemWrapper::GetCompressedFileSystem(const FileCompressionType &compression, const std::string &path) {
 	return underlying_file_system.GetCompressedFileSystem(compression, path);
 }
 
-void CachingFileSystemWrapper::SetDisabledFileSystems(const vector<string> &names) {
+void CachingFileSystemWrapper::SetDisabledFileSystems(const std::vector<std::string> &names) {
 	underlying_file_system.SetDisabledFileSystems(names);
 }
 
-bool CachingFileSystemWrapper::SubSystemIsDisabled(const string &name) {
+bool CachingFileSystemWrapper::SubSystemIsDisabled(const std::string &name) {
 	return underlying_file_system.SubSystemIsDisabled(name);
 }
 
-bool CachingFileSystemWrapper::IsDisabledForPath(const string &path) {
+bool CachingFileSystemWrapper::IsDisabledForPath(const std::string &path) {
 	return underlying_file_system.IsDisabledForPath(path);
 }
 

@@ -10,7 +10,7 @@
 #include "iresearch/function/table/arrow.hpp"
 #include "iresearch/function/table_function.hpp"
 #include "iresearch/main/database.hpp"
-#include "iresearch/main/extension/extension_loader.hpp"
+#include "iresearch/function/built_in_functions.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"
 #include "iresearch/parser/expression/function_expression.hpp"
 #include "iresearch/parser/tableref/table_function_ref.hpp"
@@ -29,18 +29,17 @@ struct ReadArrowStream : ArrowTableFunction {
 		                                                     ReadArrowMultiFileSettings());
 	}
 
-	static unique_ptr<TableRef> ScanReplacement(ClientContext &context, ReplacementScanInput &input,
-	                                            optional_ptr<ReplacementScanData> data) {
+	static std::unique_ptr<TableRef> ScanReplacement(ClientContext &context, ReplacementScanInput &input) {
 		auto table_name = ReplacementScan::GetFullPath(input);
 		if (!ReplacementScan::CanReplace(table_name, {"arrows", "arrow"})) {
 			return nullptr;
 		}
 
-		auto table_function = make_uniq<TableFunctionRef>();
-		vector<unique_ptr<ParsedExpression>> children;
+		auto table_function = std::make_unique<TableFunctionRef>();
+		std::vector<std::unique_ptr<ParsedExpression>> children;
 		auto table_name_expr = ConstantExpression::String(table_name);
 		children.push_back(std::move(table_name_expr));
-		auto function_expr = make_uniq<FunctionExpression>("read_arrow", std::move(children));
+		auto function_expr = std::make_unique<FunctionExpression>("read_arrow", std::move(children));
 		table_function->function = std::move(function_expr);
 
 		if (!FileSystem::HasGlob(table_name)) {
@@ -56,16 +55,19 @@ TableFunction ReadArrowStreamFunction() {
 	return ReadArrowStream::Function();
 }
 
-void RegisterReadArrowStream(ExtensionLoader &loader) {
+void RegisterReadArrowStream(BuiltinFunctions &loader) {
 	// Registers the path overload and the list of paths overload, e.g.
 	// ['file_1.arrow','file_2.arrow']
-	loader.RegisterFunction(MultiFileReader::CreateFunctionSet(ReadArrowStream::Function()));
+	loader.AddFunction(MultiFileReader::CreateFunctionSet(ReadArrowStream::Function()));
 	TableFunctionSet single_file_set("read_single_arrow_file");
 	single_file_set.AddFunction(ReadArrowSingleFileFunction());
-	loader.RegisterFunction(std::move(single_file_set));
-	auto &config = DBConfig::GetConfig(loader.GetDatabaseInstance());
-	config.replacement_scans.emplace_back(ReadArrowStream::ScanReplacement);
+	loader.AddFunction(std::move(single_file_set));
 }
 
 } // namespace ext_arrow
+
+std::unique_ptr<TableRef> ReadArrowReplacement(ClientContext &context, ReplacementScanInput &input) {
+	return ext_arrow::ReadArrowStream::ScanReplacement(context, input);
+}
+
 } // namespace duckdb

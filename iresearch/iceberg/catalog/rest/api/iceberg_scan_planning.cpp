@@ -1,5 +1,6 @@
 #include "iresearch/iceberg/catalog/rest/api/iceberg_scan_planning.hpp"
 
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/error_data.hpp"
 #include "iresearch/common/exception/http_exception.hpp"
@@ -25,6 +26,7 @@
 #include "iresearch/iceberg/rest_catalog/objects/load_credentials_response.hpp"
 #include "iresearch/iceberg/rest_catalog/objects/scan_tasks.hpp"
 
+#include <absl/strings/escaping.h>
 #include <absl/strings/match.h>
 #include <fast_float/fast_float.h>
 
@@ -42,12 +44,12 @@ struct PlannedContentFile {
 
 struct PlannedFileTask {
 	PlannedContentFile data_file;
-	vector<idx_t> delete_file_references;
+	std::vector<idx_t> delete_file_references;
 };
 
 struct PlanTasksContainer {
 public:
-	void AddTask(string &&val) {
+	void AddTask(std::string &&val) {
 		auto res = distinct_values.emplace(val);
 		if (!res.second) {
 			throw InvalidConfigurationException("Server-side scan planning produced duplicate task identifier '%s'",
@@ -55,7 +57,7 @@ public:
 		}
 		values.emplace_back(std::move(val));
 	}
-	bool TryGetNextTask(string &task_identifier) {
+	bool TryGetNextTask(std::string &task_identifier) {
 		if (next_task == values.size()) {
 			return false;
 		}
@@ -65,14 +67,14 @@ public:
 	}
 
 private:
-	unordered_set<string> distinct_values;
-	vector<string> values;
+	irs::containers::NodeHashSet<std::string> distinct_values;
+	std::vector<std::string> values;
 	idx_t next_task = 0;
 };
 
 struct PlanningAccumulator {
-	vector<PlannedContentFile> delete_files;
-	vector<PlannedFileTask> file_tasks;
+	std::vector<PlannedContentFile> delete_files;
+	std::vector<PlannedFileTask> file_tasks;
 	PlanTasksContainer plan_tasks;
 };
 
@@ -88,16 +90,17 @@ static IRCEndpointBuilder TableEndpoint(IcebergTable &table_info) {
 	return result;
 }
 
-static HTTPHeaders PlanningHeaders(ClientContext &context) {
-	HTTPHeaders headers(*context.db);
+static irs::http::HeaderMap PlanningHeaders(ClientContext &context) {
+	irs::http::HeaderMap headers;
 	headers.Insert("Content-Type", "application/json");
 	return headers;
 }
 
-static void ThrowResponseError(const IRCEndpointBuilder &endpoint, const HTTPResponse &response) {
-	throw HTTPException(response,
+static void ThrowResponseError(const IRCEndpointBuilder &endpoint, const irs::http::Response &response) {
+	throw HTTPException(int(response.status), response.body, response.headers,
+	                    HTTPStatusMessage(ToHTTPStatusCode(response.status)),
 	                    "Iceberg server-side scan-planning request to '%s' failed (HTTP %n). Reason: %s, body: %s",
-	                    endpoint.GetURLEncoded(), int(response.status), response.reason, response.body);
+	                    endpoint.GetURLEncoded(), int(response.status), HTTPStatusMessage(ToHTTPStatusCode(response.status)), response.body);
 }
 
 static std::string_view GetRequiredString(JSONValue obj, const char *key) {
@@ -108,7 +111,7 @@ static std::string_view GetRequiredString(JSONValue obj, const char *key) {
 	return value.GetString();
 }
 
-static void CopyCountMap(const optional<rest_api_objects::CountMap> &source, unordered_map<int32_t, int64_t> &target) {
+static void CopyCountMap(const std::optional<rest_api_objects::CountMap> &source, irs::containers::NodeHashMap<int32_t, int64_t> &target) {
 	if (!source || !source->keys || !source->values) {
 		return;
 	}
@@ -120,27 +123,22 @@ static void CopyCountMap(const optional<rest_api_objects::CountMap> &source, uno
 	}
 }
 
-static string DecodeHexValue(const string &value, int32_t field_id) {
+static std::string DecodeHexValue(const std::string &value, int32_t field_id) {
 	if (value.size() % 2 != 0) {
 		throw InvalidInputException(
 		    "Iceberg server-side scan-planning returned an invalid hexadecimal bound for field id %d", field_id);
 	}
 
-	string result(value.size() / 2, '\0');
-	for (idx_t i = 0; i < value.size(); i += 2) {
-		auto high = Blob::HEX_MAP[static_cast<uint8_t>(value[i])];
-		auto low = Blob::HEX_MAP[static_cast<uint8_t>(value[i + 1])];
-		if (high < 0 || low < 0) {
-			throw InvalidInputException(
-			    "Iceberg server-side scan-planning returned an invalid hexadecimal bound for field id %d", field_id);
-		}
-		result[i / 2] = static_cast<char>((high << 4) | low);
+	std::string result;
+	if (!absl::HexStringToBytes(value, &result)) {
+		throw InvalidInputException(
+		    "Iceberg server-side scan-planning returned an invalid hexadecimal bound for field id %d", field_id);
 	}
 	return result;
 }
 
-static void CopyValueMap(const optional<rest_api_objects::ValueMap> &source, const IcebergTableMetadata &metadata,
-                         unordered_map<int32_t, Value> &target) {
+static void CopyValueMap(const std::optional<rest_api_objects::ValueMap> &source, const IcebergTableMetadata &metadata,
+                         irs::containers::NodeHashMap<int32_t, Value> &target) {
 	if (!source || !source->keys || !source->values) {
 		return;
 	}
@@ -193,6 +191,7 @@ static IcebergDataFile ConvertContentFile(const rest_api_objects::ContentFile &s
 		    "Iceberg server-side scan-planning returned %d partition values for spec %d, expected %d",
 		    source.partition.size(), source.spec_id, fields.size());
 	}
+	irs::containers::ReserveMore(result.partition_info, fields.size());
 	for (idx_t i = 0; i < fields.size(); i++) {
 		auto column = metadata.FindColumnByFieldId(NumericCast<int32_t>(fields[i].source_id));
 		auto &field = fields[i];
@@ -254,8 +253,10 @@ static PlannedContentFile ConvertDeleteFile(rest_api_objects::DeleteFile &source
 
 static void AppendTasks(rest_api_objects::ScanTasks tasks, const IcebergTableMetadata &metadata,
                         PlanningAccumulator &result) {
-	vector<idx_t> local_delete_indexes;
+	std::vector<idx_t> local_delete_indexes;
 	if (tasks.delete_files) {
+		local_delete_indexes.reserve(tasks.delete_files->size());
+		irs::containers::ReserveMore(result.delete_files, tasks.delete_files->size());
 		for (auto &delete_file : *tasks.delete_files) {
 			local_delete_indexes.push_back(result.delete_files.size());
 			result.delete_files.push_back(ConvertDeleteFile(delete_file, metadata));
@@ -263,10 +264,12 @@ static void AppendTasks(rest_api_objects::ScanTasks tasks, const IcebergTableMet
 	}
 
 	if (tasks.file_scan_tasks) {
+		irs::containers::ReserveMore(result.file_tasks, tasks.file_scan_tasks->size());
 		for (auto &file_task : *tasks.file_scan_tasks) {
 			PlannedFileTask task;
 			task.data_file = ConvertDataFile(file_task.data_file, metadata);
 			if (file_task.delete_file_references) {
+				irs::containers::ReserveMore(task.delete_file_references, file_task.delete_file_references->size());
 				for (auto reference : *file_task.delete_file_references) {
 					if (reference < 0) {
 						throw InvalidInputException("Iceberg REST delete-file reference must be non-negative");
@@ -290,14 +293,14 @@ static void AppendTasks(rest_api_objects::ScanTasks tasks, const IcebergTableMet
 	}
 }
 
-static string SerializePlanRequest(const rest_api_objects::PlanTableScanRequest &request) {
+static std::string SerializePlanRequest(const rest_api_objects::PlanTableScanRequest &request) {
 	JSONWriter writer;
 	writer.SetRoot(request.ToJSON(writer));
 	return writer.ToString(JSONWriteFlags::ALLOW_INF_AND_NAN);
 }
 
 static void FetchPlanTasks(ClientContext &context, IcebergTable &table_info, PlanningAccumulator &accumulator) {
-	string task_identifier;
+	std::string task_identifier;
 	// Task responses may contain further plan tasks. Drain the growing queue completely.
 	while (accumulator.plan_tasks.TryGetNextTask(task_identifier)) {
 		if (context.IsInterrupted()) {
@@ -314,17 +317,17 @@ static void FetchPlanTasks(ClientContext &context, IcebergTable &table_info, Pla
 		auto headers = PlanningHeaders(context);
 		headers.Insert("Idempotency-Key", UUID::ToString(UUID::GenerateRandomUUID()));
 		auto response =
-		    table_info.catalog.auth_handler->Request(RequestType::POST_REQUEST, context, endpoint, headers, body);
-		if (response->status != HTTPStatusCode::OK_200) {
-			ThrowResponseError(endpoint, *response);
+		    table_info.catalog.auth_handler->Request(irs::http::Method::Post, context, endpoint, headers, body);
+		if (response.status != 200) {
+			ThrowResponseError(endpoint, response);
 		}
-		auto response_doc = ICUtils::APIResultToDoc(response->body);
+		auto response_doc = ICUtils::APIResultToDoc(response.body);
 		auto tasks = rest_api_objects::FetchScanTasksResult::FromJSON(response_doc->GetRoot()).scan_tasks;
 		AppendTasks(std::move(tasks), table_info.table_metadata, accumulator);
 	}
 }
 
-static void FetchCredentials(ClientContext &context, IcebergTable &table_info, const optional<string> &plan_id,
+static void FetchCredentials(ClientContext &context, IcebergTable &table_info, const std::optional<std::string> &plan_id,
                              IcebergServerSideScanPlan &result) {
 	if (!result.storage_credentials.empty() ||
 	    table_info.catalog.supported_urls.find(IcebergServerSideScanPlanning::CREDENTIALS_ENDPOINT) ==
@@ -341,20 +344,20 @@ static void FetchCredentials(ClientContext &context, IcebergTable &table_info, c
 		endpoint.SetParam("planId", IRCPathComponent::RegularComponent(*plan_id));
 	}
 	auto headers = PlanningHeaders(context);
-	auto response = table_info.catalog.auth_handler->Request(RequestType::GET_REQUEST, context, endpoint, headers);
-	if (response->status != HTTPStatusCode::OK_200) {
-		ThrowResponseError(endpoint, *response);
+	auto response = table_info.catalog.auth_handler->Request(irs::http::Method::Get, context, endpoint, headers);
+	if (response.status != 200) {
+		ThrowResponseError(endpoint, response);
 	}
-	auto doc = ICUtils::APIResultToDoc(response->body);
+	auto doc = ICUtils::APIResultToDoc(response.body);
 	auto credentials = rest_api_objects::LoadCredentialsResponse::FromJSON(doc->GetRoot());
 	result.storage_credentials = std::move(credentials.storage_credentials);
 }
 
-static idx_t GetPollDelay(ClientContext &context, const HTTPResponse &response, idx_t fallback_ms) {
-	if (!response.HasHeader("Retry-After")) {
+static idx_t GetPollDelay(ClientContext &context, const irs::http::Response &response, idx_t fallback_ms) {
+	if (!response.Find("Retry-After")) {
 		return fallback_ms;
 	}
-	auto retry_after = response.GetHeaderValue("Retry-After");
+	auto retry_after = std::string(*response.Find("Retry-After"));
 	uint64_t seconds = 0;
 	if (fast_float::from_chars_advanced(retry_after.data(), retry_after.data() + retry_after.size(), seconds,
 	                                    fast_float::parse_options {fast_float::chars_format::allow_leading_plus |
@@ -365,7 +368,7 @@ static idx_t GetPollDelay(ClientContext &context, const HTTPResponse &response, 
 		// HTTP-date Retry-After values are uncommon here; retain exponential polling for values we cannot parse.
 		return fallback_ms;
 	}
-	return NumericCast<idx_t>(MinValue<uint64_t>(seconds, 60) * 1000);
+	return NumericCast<idx_t>(std::min<uint64_t>(seconds, 60) * 1000);
 }
 
 static void WaitForPoll(ClientContext &context, idx_t delay_ms) {
@@ -373,17 +376,17 @@ static void WaitForPoll(ClientContext &context, idx_t delay_ms) {
 		if (context.IsInterrupted()) {
 			throw InterruptException();
 		}
-		auto step_ms = MinValue<idx_t>(delay_ms, 100);
+		auto step_ms = std::min<idx_t>(delay_ms, 100);
 		std::this_thread::sleep_for(std::chrono::milliseconds(step_ms));
 		delay_ms -= step_ms;
 	}
 }
 
-static vector<IcebergManifestListEntry> MakeManifests(FileSystem &fs, const IcebergTableMetadata &metadata,
-                                                      vector<PlannedContentFile> &&files,
+static std::vector<IcebergManifestListEntry> MakeManifests(FileSystem &fs, const IcebergTableMetadata &metadata,
+                                                      std::vector<PlannedContentFile> &&files,
                                                       IcebergManifestContentType content,
                                                       sequence_number_t sequence_number) {
-	map<int32_t, vector<IcebergManifestEntry>> by_spec;
+	std::map<int32_t, std::vector<IcebergManifestEntry>> by_spec;
 	for (auto &planned_file : files) {
 		IcebergManifestEntry entry;
 		entry.status = IcebergManifestEntryStatusType::EXISTING;
@@ -393,15 +396,16 @@ static vector<IcebergManifestListEntry> MakeManifests(FileSystem &fs, const Iceb
 		by_spec[planned_file.spec_id].push_back(std::move(entry));
 	}
 
-	vector<IcebergManifestListEntry> result;
+	std::vector<IcebergManifestListEntry> result;
 	int64_t next_row_id = 0;
+	result.reserve(by_spec.size());
 	for (auto &entry : by_spec) {
 		auto manifest_metadata = IcebergManifestMetadata::FromTableMetadata(metadata, content, entry.first);
 		auto manifest = IcebergManifestListEntry::CreateFromEntries(fs, sequence_number, metadata, manifest_metadata,
 		                                                            std::move(entry.second), next_row_id);
 		// These entries came from a filtered server plan, not a real manifest. Its
 		// ordering cannot provide row-ID inheritance; only per-file IDs are valid.
-		manifest.file.first_row_id = nullopt;
+		manifest.file.first_row_id = std::nullopt;
 		result.push_back(std::move(manifest));
 	}
 	return result;
@@ -420,20 +424,20 @@ bool IcebergServerSideScanPlanning::Plan(ClientContext &context, IcebergTable &t
 	auto body = SerializePlanRequest(request);
 	ICUtils::LogPostBody(context, endpoint, body);
 	auto response =
-	    table_info.catalog.auth_handler->Request(RequestType::POST_REQUEST, context, endpoint, headers, body);
-	if (response->status == HTTPStatusCode::NotAcceptable_406) {
+	    table_info.catalog.auth_handler->Request(irs::http::Method::Post, context, endpoint, headers, body);
+	if (response.status == 406) {
 		return false;
 	}
-	if (response->status != HTTPStatusCode::OK_200) {
-		ThrowResponseError(endpoint, *response);
+	if (response.status != 200) {
+		ThrowResponseError(endpoint, response);
 	}
 
 	PlanningAccumulator accumulator;
-	optional<string> active_plan_id;
+	std::optional<std::string> active_plan_id;
 	try {
 		idx_t poll_delay_ms = 100;
 		while (true) {
-			auto doc = ICUtils::APIResultToDoc(response->body);
+			auto doc = ICUtils::APIResultToDoc(response.body);
 			auto root = doc->GetRoot();
 			auto status = GetRequiredString(root, "status");
 			if (status == "completed") {
@@ -451,7 +455,7 @@ bool IcebergServerSideScanPlanning::Plan(ClientContext &context, IcebergTable &t
 			}
 			if (status == "failed") {
 				active_plan_id.reset();
-				throw InvalidInputException("Iceberg server-side scan planning failed: %s", response->body);
+				throw InvalidInputException("Iceberg server-side scan planning failed: %s", response.body);
 			}
 			if (status == "cancelled") {
 				active_plan_id.reset();
@@ -465,24 +469,24 @@ bool IcebergServerSideScanPlanning::Plan(ClientContext &context, IcebergTable &t
 			if (context.IsInterrupted()) {
 				throw InterruptException();
 			}
-			WaitForPoll(context, GetPollDelay(context, *response, poll_delay_ms));
-			poll_delay_ms = MinValue<idx_t>(poll_delay_ms * 2, 1000);
+			WaitForPoll(context, GetPollDelay(context, response, poll_delay_ms));
+			poll_delay_ms = std::min<idx_t>(poll_delay_ms * 2, 1000);
 
 			endpoint = TableEndpoint(table_info);
 			endpoint.AddPathComponent(IRCPathComponent::RegularComponent("plan"));
 			endpoint.AddPathComponent(IRCPathComponent::RegularComponent(*active_plan_id));
 			auto poll_headers = PlanningHeaders(context);
 			response =
-			    table_info.catalog.auth_handler->Request(RequestType::GET_REQUEST, context, endpoint, poll_headers);
-			if (response->status != HTTPStatusCode::OK_200) {
-				ThrowResponseError(endpoint, *response);
+			    table_info.catalog.auth_handler->Request(irs::http::Method::Get, context, endpoint, poll_headers);
+			if (response.status != 200) {
+				ThrowResponseError(endpoint, response);
 			}
 		}
 
 		FetchCredentials(context, table_info, active_plan_id, result);
 		FetchPlanTasks(context, table_info, accumulator);
 
-		vector<PlannedContentFile> data_files;
+		std::vector<PlannedContentFile> data_files;
 		data_files.reserve(accumulator.file_tasks.size());
 		for (auto &task : accumulator.file_tasks) {
 			auto &refs = result.delete_files_by_data_file[task.data_file.file.file_path];
@@ -515,7 +519,7 @@ bool IcebergServerSideScanPlanning::Plan(ClientContext &context, IcebergTable &t
 				cancel_endpoint.AddPathComponent(IRCPathComponent::RegularComponent(*active_plan_id));
 				auto cancel_headers = PlanningHeaders(context);
 				cancel_headers.Insert("Idempotency-Key", UUID::ToString(UUID::GenerateRandomUUID()));
-				table_info.catalog.auth_handler->Request(RequestType::DELETE_REQUEST, context, cancel_endpoint,
+				table_info.catalog.auth_handler->Request(irs::http::Method::Delete, context, cancel_endpoint,
 				                                         cancel_headers);
 			} catch (std::exception &e) {
 				auto error = ErrorData(e);

@@ -6,7 +6,7 @@
 
 namespace duckdb {
 
-unique_ptr<LogicalOperator> FilterPushdown::PushdownUnnest(unique_ptr<LogicalOperator> op) {
+std::unique_ptr<LogicalOperator> FilterPushdown::PushdownUnnest(std::unique_ptr<LogicalOperator> op) {
 	D_ASSERT(op->type == LogicalOperatorType::LOGICAL_UNNEST);
 	auto &unnest = op->Cast<LogicalUnnest>();
 	// push filter through logical projection
@@ -15,7 +15,7 @@ unique_ptr<LogicalOperator> FilterPushdown::PushdownUnnest(unique_ptr<LogicalOpe
 	FilterPushdown child_pushdown(optimizer, convert_mark_joins, projection_mode);
 	// There are some expressions can not be pushed down. We should keep them
 	// and add an extra filter operator.
-	vector<unique_ptr<Expression>> remain_expressions;
+	std::vector<std::unique_ptr<Expression>> remain_expressions;
 	for (auto &filter : filters) {
 		auto &f = *filter;
 		auto can_push = true;
@@ -35,7 +35,7 @@ unique_ptr<LogicalOperator> FilterPushdown::PushdownUnnest(unique_ptr<LogicalOpe
 			// add the filter to the child pushdown
 			if (child_pushdown.AddFilter(std::move(f.filter)) == FilterResult::UNSATISFIABLE) {
 				// filter statically evaluates to false, strip tree
-				return make_uniq<LogicalEmptyResult>(std::move(op));
+				return std::make_unique<LogicalEmptyResult>(std::move(op));
 			}
 		}
 	}
@@ -44,7 +44,7 @@ unique_ptr<LogicalOperator> FilterPushdown::PushdownUnnest(unique_ptr<LogicalOpe
 	op->children[0] = child_pushdown.Rewrite(std::move(op->children[0]));
 	if (op->children[0]->type == LogicalOperatorType::LOGICAL_EMPTY_RESULT) {
 		// child returns an empty result: generate an empty result here too
-		return make_uniq<LogicalEmptyResult>(std::move(op));
+		return std::make_unique<LogicalEmptyResult>(std::move(op));
 	}
 	return AddLogicalFilter(std::move(op), std::move(remain_expressions));
 }

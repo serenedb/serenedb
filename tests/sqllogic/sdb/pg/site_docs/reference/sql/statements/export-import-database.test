@@ -164,13 +164,20 @@ skipif pg-wire-extended
 statement ok
 IMPORT DATABASE '${__TEST_DIR__}/sql_statements_export_and_import_database_example_005_source_directory';
 
-# DOCS_TEST: example_006
+skipif pg-wire-extended
+query
+SELECT * FROM import_example_005;
+----
+id	name
+5	epsilon
 
 statement ok
 USE $__DATABASE__;
 
 statement ok
 DROP DATABASE import_target_005;
+
+# DOCS_TEST_END
 
 statement ok
 DROP DATABASE IF EXISTS import_source_006;
@@ -205,11 +212,19 @@ CREATE DATABASE import_target_006;
 statement ok
 USE import_target_006;
 
-# DOCS_TEST_RAW
-#| PRAGMA import_database('source_directory');
-
-# DOCS_TEST_BODY
-
 skipif pg-wire-extended
 statement ok
-PRAGMA import_database('${__TEST_DIR__}/sql_statements_export_and_import_database_example_006_source_directory');
+IMPORT DATABASE '${__TEST_DIR__}/sql_statements_export_and_import_database_example_006_source_directory';
+
+skipif pg-wire-extended
+query
+SELECT * FROM import_example_006;
+----
+id	name
+6	zeta
+
+statement ok
+USE $__DATABASE__;
+
+statement ok
+DROP DATABASE import_target_006;

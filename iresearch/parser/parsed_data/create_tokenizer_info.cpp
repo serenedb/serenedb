@@ -11,8 +11,8 @@ namespace duckdb {
 CreateTokenizerInfo::CreateTokenizerInfo() : CreateInfo(CatalogType::TOKENIZER_ENTRY) {
 }
 
-unique_ptr<CreateInfo> CreateTokenizerInfo::Copy() const {
-	auto result = make_uniq<CreateTokenizerInfo>();
+std::unique_ptr<CreateInfo> CreateTokenizerInfo::Copy() const {
+	auto result = std::make_unique<CreateTokenizerInfo>();
 	CopyProperties(*result);
 	result->features = features;
 	result->config = config;
@@ -27,7 +27,7 @@ unique_ptr<CreateInfo> CreateTokenizerInfo::Copy() const {
 	return std::move(result);
 }
 
-string CreateTokenizerInfo::ToString() const {
+std::string CreateTokenizerInfo::ToString() const {
 	absl::InlinedVector<std::string_view, std::size(TOKENIZER_FEATURES)> flags;
 	for (auto &feature : TOKENIZER_FEATURES) {
 		if (features & feature.bit) {

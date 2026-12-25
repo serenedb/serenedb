@@ -44,7 +44,7 @@ public:
 	}
 
 	//! "deterministic": every timing prints as zero and the bytes read/written are left out, as in the text renderer
-	void Configure(const unordered_map<string, Value> &settings) override;
+	void Configure(const irs::containers::NodeHashMap<std::string, Value> &settings) override;
 
 private:
 	void RenderRecursive(RenderTree &node, BaseTreeRenderer &ss, idx_t depth, idx_t x, idx_t y);

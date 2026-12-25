@@ -22,6 +22,7 @@
 #include "iresearch/planner/operator/logical_projection.hpp"
 
 #include <absl/algorithm/container.h>
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -34,7 +35,7 @@ struct AggregateJoinCandidate {
 	idx_t probe_child;
 	idx_t owner_key;
 	idx_t probe_key;
-	vector<ColumnBinding> owner_groups;
+	std::vector<ColumnBinding> owner_groups;
 };
 
 optional_idx GetInvertibleReferenceIndex(const Expression &expression, LogicalOperator &input) {
@@ -50,32 +51,32 @@ optional_idx GetInvertibleReferenceIndex(const Expression &expression, LogicalOp
 	return GetInvertibleReferenceIndex(BoundCastExpression::Child(cast), input);
 }
 
-optional<TableColumnOrigin> GetTableColumnOrigin(LogicalOperator &op, idx_t output_idx, bool allow_filtered) {
+std::optional<TableColumnOrigin> GetTableColumnOrigin(LogicalOperator &op, idx_t output_idx, bool allow_filtered) {
 	if (output_idx >= op.GetColumnBindings().size()) {
-		return nullopt;
+		return std::nullopt;
 	}
 	if (op.type == LogicalOperatorType::LOGICAL_PROJECTION) {
 		auto &projection = op.Cast<LogicalProjection>();
 		if (projection.children.size() != 1 || output_idx >= projection.expressions.size()) {
-			return nullopt;
+			return std::nullopt;
 		}
 		auto child_idx = allow_filtered
 		                     ? GetInvertibleReferenceIndex(*projection.expressions[output_idx], *projection.children[0])
 		                     : GetDirectReferenceIndex(*projection.expressions[output_idx], *projection.children[0]);
 		return child_idx.IsValid() ? GetTableColumnOrigin(*projection.children[0], child_idx.GetIndex(), allow_filtered)
-		                           : nullopt;
+		                           : std::nullopt;
 	}
 	if (op.type == LogicalOperatorType::LOGICAL_FILTER) {
 		if (!allow_filtered) {
-			return nullopt;
+			return std::nullopt;
 		}
 		auto &filter = op.Cast<LogicalFilter>();
 		if (filter.children.size() != 1) {
-			return nullopt;
+			return std::nullopt;
 		}
 		if (!filter.projection_map.empty()) {
 			if (output_idx >= filter.projection_map.size()) {
-				return nullopt;
+				return std::nullopt;
 			}
 			output_idx = filter.projection_map[output_idx].GetIndex();
 		}
@@ -83,7 +84,7 @@ optional<TableColumnOrigin> GetTableColumnOrigin(LogicalOperator &op, idx_t outp
 	}
 	if (op.type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN) {
 		if (!allow_filtered) {
-			return nullopt;
+			return std::nullopt;
 		}
 		auto binding = op.GetColumnBindings()[output_idx];
 		for (auto &child : op.children) {
@@ -93,25 +94,25 @@ optional<TableColumnOrigin> GetTableColumnOrigin(LogicalOperator &op, idx_t outp
 				return GetTableColumnOrigin(*child, NumericCast<idx_t>(entry - bindings.begin()), allow_filtered);
 			}
 		}
-		return nullopt;
+		return std::nullopt;
 	}
 	if (op.type != LogicalOperatorType::LOGICAL_GET) {
-		return nullopt;
+		return std::nullopt;
 	}
 	auto &get = op.Cast<LogicalGet>();
 	auto table = get.GetTable();
 	if (!table || !get.children.empty() || !get.scan_partition_indices.empty() ||
 	    (!allow_filtered &&
 	     (get.table_filters.HasFilters() || (get.dynamic_filters && get.dynamic_filters->HasFilters())))) {
-		return nullopt;
+		return std::nullopt;
 	}
 	return TableColumnOrigin {*table, get.GetColumnIndex(ProjectionIndex(output_idx))};
 }
 
-optional<TableColumnOrigin> GetTableColumnOrigin(LogicalOperator &op, const Expression &expression,
+std::optional<TableColumnOrigin> GetTableColumnOrigin(LogicalOperator &op, const Expression &expression,
                                                  bool allow_filtered) {
 	auto output_idx = GetDirectReferenceIndex(expression, op);
-	return output_idx.IsValid() ? GetTableColumnOrigin(op, output_idx.GetIndex(), allow_filtered) : nullopt;
+	return output_idx.IsValid() ? GetTableColumnOrigin(op, output_idx.GetIndex(), allow_filtered) : std::nullopt;
 }
 
 bool SameOrigin(const TableColumnOrigin &left, const TableColumnOrigin &right) {
@@ -166,21 +167,21 @@ bool HasCompleteGrouping(const LogicalAggregate &aggregate) {
 	return true;
 }
 
-static optional<AggregateJoinCandidate> GetCandidate(LogicalAggregate &aggregate, LogicalComparisonJoin &join) {
+static std::optional<AggregateJoinCandidate> GetCandidate(LogicalAggregate &aggregate, LogicalComparisonJoin &join) {
 	if (join.join_type != JoinType::INNER || join.children.size() != 2 || join.conditions.size() != 1 ||
 	    join.HasProjectionMap() || join.HasArbitraryConditions() || aggregate.expressions.size() != 1 ||
 	    !HasCompleteGrouping(aggregate)) {
-		return nullopt;
+		return std::nullopt;
 	}
 	auto &condition = join.conditions[0];
 	if (!condition.IsComparison() || condition.GetComparisonType() != ExpressionType::COMPARE_EQUAL ||
 	    condition.GetLHS().GetReturnType() != condition.GetRHS().GetReturnType()) {
-		return nullopt;
+		return std::nullopt;
 	}
 	auto left_key = GetDirectReferenceIndex(condition.GetLHS(), *join.children[0]);
 	auto right_key = GetDirectReferenceIndex(condition.GetRHS(), *join.children[1]);
 	if (!left_key.IsValid() || !right_key.IsValid()) {
-		return nullopt;
+		return std::nullopt;
 	}
 	auto &outer_aggregate = aggregate.expressions[0]->Cast<BoundAggregateExpression>();
 	if (outer_aggregate.IsDistinct() || outer_aggregate.IsVolatile() ||
@@ -189,7 +190,7 @@ static optional<AggregateJoinCandidate> GetCandidate(LogicalAggregate &aggregate
 	    !outer_aggregate.Function().HasGetStateTypeCallback() ||
 	    !outer_aggregate.Function().HasStateCombineCallback() ||
 	    !outer_aggregate.Function().HasStateFinalizeCallback()) {
-		return nullopt;
+		return std::nullopt;
 	}
 	for (idx_t owner_child = 0; owner_child < 2; owner_child++) {
 		const auto probe_child = 1 - owner_child;
@@ -198,7 +199,7 @@ static optional<AggregateJoinCandidate> GetCandidate(LogicalAggregate &aggregate
 		}
 		const auto owner_key = owner_child == 0 ? left_key.GetIndex() : right_key.GetIndex();
 		const auto probe_key = probe_child == 0 ? left_key.GetIndex() : right_key.GetIndex();
-		vector<ColumnBinding> owner_groups;
+		std::vector<ColumnBinding> owner_groups;
 		auto owner_bindings = join.children[owner_child]->GetColumnBindings();
 		bool valid = true;
 		for (auto &group : aggregate.groups) {
@@ -214,7 +215,7 @@ static optional<AggregateJoinCandidate> GetCandidate(LogicalAggregate &aggregate
 			return AggregateJoinCandidate {owner_child, probe_child, owner_key, probe_key, std::move(owner_groups)};
 		}
 	}
-	return nullopt;
+	return std::nullopt;
 }
 
 static optional_idx FindTracedOutput(LogicalOperator &op, const ColumnBinding &target) {
@@ -258,7 +259,7 @@ static optional_idx FindTracedOutput(LogicalOperator &op, const ColumnBinding &t
 }
 
 optional_ptr<LogicalAggregate> FindUnaryAggregate(LogicalOperator &op) {
-	reference<LogicalOperator> current(op);
+	std::reference_wrapper<LogicalOperator> current(op);
 	while (current.get().type != LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY) {
 		if (current.get().children.size() != 1 || (current.get().type != LogicalOperatorType::LOGICAL_PROJECTION &&
 		                                           current.get().type != LogicalOperatorType::LOGICAL_FILTER)) {
@@ -269,7 +270,7 @@ optional_ptr<LogicalAggregate> FindUnaryAggregate(LogicalOperator &op) {
 	return current.get().Cast<LogicalAggregate>();
 }
 
-static optional<ColumnBinding> PromoteAggregateBinding(LogicalOperator &op, LogicalAggregate &aggregate,
+static std::optional<ColumnBinding> PromoteAggregateBinding(LogicalOperator &op, LogicalAggregate &aggregate,
                                                        const ColumnBinding &binding, const LogicalType &type,
                                                        bool apply) {
 	if (&op == &aggregate) {
@@ -277,17 +278,17 @@ static optional<ColumnBinding> PromoteAggregateBinding(LogicalOperator &op, Logi
 	}
 	if (op.children.size() != 1 ||
 	    (op.type != LogicalOperatorType::LOGICAL_PROJECTION && op.type != LogicalOperatorType::LOGICAL_FILTER)) {
-		return nullopt;
+		return std::nullopt;
 	}
 	auto child_binding = PromoteAggregateBinding(*op.children[0], aggregate, binding, type, apply);
 	if (!child_binding) {
-		return nullopt;
+		return std::nullopt;
 	}
 	if (op.type == LogicalOperatorType::LOGICAL_PROJECTION) {
 		auto &projection = op.Cast<LogicalProjection>();
 		auto result = ColumnBinding(projection.table_index, ProjectionIndex(projection.expressions.size()));
 		if (apply) {
-			projection.expressions.push_back(make_uniq<BoundColumnRefExpression>(type, *child_binding));
+			projection.expressions.push_back(std::make_unique<BoundColumnRefExpression>(type, *child_binding));
 			projection.ResolveOperatorTypes();
 		}
 		return result;
@@ -305,14 +306,14 @@ static optional<ColumnBinding> PromoteAggregateBinding(LogicalOperator &op, Logi
 	return child_binding;
 }
 
-static void FinalizeAggregateReferences(unique_ptr<Expression> &expression, const ColumnBinding &binding,
+static void FinalizeAggregateReferences(std::unique_ptr<Expression> &expression, const ColumnBinding &binding,
                                         const LogicalType &state_type, Optimizer &optimizer) {
 	ExpressionIterator::VisitExpressionMutable<BoundColumnRefExpression>(
-	    expression, [&](BoundColumnRefExpression &ref, unique_ptr<Expression> &expr) {
+	    expression, [&](BoundColumnRefExpression &ref, std::unique_ptr<Expression> &expr) {
 		    if (ref.Binding() != binding) {
 			    return;
 		    }
-		    auto state_ref = make_uniq<BoundColumnRefExpression>(ref.GetAlias(), state_type, binding);
+		    auto state_ref = std::make_unique<BoundColumnRefExpression>(ref.GetAlias(), state_type, binding);
 		    expr = optimizer.BindScalarFunction("finalize", std::move(state_ref));
 	    });
 }
@@ -356,7 +357,7 @@ static bool SameReusableAggregate(const BoundAggregateExpression &outer, Logical
 	return outer_origin && inner_origin && SameOrigin(*outer_origin, *inner_origin);
 }
 
-static optional<ColumnBinding> PromoteReusableAggregate(Optimizer &optimizer, unique_ptr<LogicalOperator> &op,
+static std::optional<ColumnBinding> PromoteReusableAggregate(Optimizer &optimizer, std::unique_ptr<LogicalOperator> &op,
                                                         ColumnBinding key_binding, LogicalOperator &outer_probe,
                                                         const TableColumnOrigin &outer_key_origin,
                                                         const BoundAggregateExpression &outer_aggregate,
@@ -366,22 +367,22 @@ static optional<ColumnBinding> PromoteReusableAggregate(Optimizer &optimizer, un
 		auto bindings = projection.GetColumnBindings();
 		auto key_entry = absl::c_find(bindings, key_binding);
 		if (projection.children.size() != 1 || key_entry == bindings.end()) {
-			return nullopt;
+			return std::nullopt;
 		}
 		auto key_idx = NumericCast<idx_t>(key_entry - bindings.begin());
 		auto child_idx = GetDirectReferenceIndex(*projection.expressions[key_idx], *projection.children[0]);
 		if (!child_idx.IsValid()) {
-			return nullopt;
+			return std::nullopt;
 		}
 		auto child_binding = projection.children[0]->GetColumnBindings()[child_idx.GetIndex()];
 		auto payload = PromoteReusableAggregate(optimizer, projection.children[0], child_binding, outer_probe,
 		                                        outer_key_origin, outer_aggregate, state_type, apply);
 		if (!payload) {
-			return nullopt;
+			return std::nullopt;
 		}
 		const auto result = ColumnBinding(projection.table_index, ProjectionIndex(projection.expressions.size()));
 		if (apply) {
-			projection.expressions.push_back(make_uniq<BoundColumnRefExpression>(state_type, *payload));
+			projection.expressions.push_back(std::make_unique<BoundColumnRefExpression>(state_type, *payload));
 			projection.ResolveOperatorTypes();
 		}
 		return result;
@@ -391,7 +392,7 @@ static optional<ColumnBinding> PromoteReusableAggregate(Optimizer &optimizer, un
 		auto bindings = filter.GetColumnBindings();
 		auto key_entry = absl::c_find(bindings, key_binding);
 		if (filter.children.size() != 1 || key_entry == bindings.end()) {
-			return nullopt;
+			return std::nullopt;
 		}
 		auto child_bindings = filter.children[0]->GetColumnBindings();
 		idx_t child_key_idx = NumericCast<idx_t>(key_entry - bindings.begin());
@@ -401,7 +402,7 @@ static optional<ColumnBinding> PromoteReusableAggregate(Optimizer &optimizer, un
 		auto payload = PromoteReusableAggregate(optimizer, filter.children[0], child_bindings[child_key_idx],
 		                                        outer_probe, outer_key_origin, outer_aggregate, state_type, apply);
 		if (!payload) {
-			return nullopt;
+			return std::nullopt;
 		}
 		if (apply && !filter.projection_map.empty()) {
 			child_bindings = filter.children[0]->GetColumnBindings();
@@ -416,44 +417,44 @@ static optional<ColumnBinding> PromoteReusableAggregate(Optimizer &optimizer, un
 		return payload;
 	}
 	if (op->type != LogicalOperatorType::LOGICAL_COMPARISON_JOIN) {
-		return nullopt;
+		return std::nullopt;
 	}
 	auto &join = op->Cast<LogicalComparisonJoin>();
 	if (join.children.size() != 2 || join.HasProjectionMap()) {
-		return nullopt;
+		return std::nullopt;
 	}
 	if (join.join_type == JoinType::SEMI) {
 		if (join.conditions.size() != 1 || join.conditions[0].GetComparisonType() != ExpressionType::COMPARE_EQUAL ||
 		    join.children[1]->type != LogicalOperatorType::LOGICAL_PROJECTION) {
-			return nullopt;
+			return std::nullopt;
 		}
 		auto left_key = GetDirectReferenceIndex(join.conditions[0].GetLHS(), *join.children[0]);
 		auto right_key = GetDirectReferenceIndex(join.conditions[0].GetRHS(), *join.children[1]);
 		if (!left_key.IsValid() || !right_key.IsValid() ||
 		    join.children[0]->GetColumnBindings()[left_key.GetIndex()] != key_binding) {
-			return nullopt;
+			return std::nullopt;
 		}
 		auto &right_projection = join.children[1]->Cast<LogicalProjection>();
 		auto inner_aggregate = FindUnaryAggregate(*right_projection.children[0]);
 		if (!inner_aggregate || inner_aggregate->children.size() != 1 || inner_aggregate->groups.size() != 1 ||
 		    inner_aggregate->grouping_sets.size() > 1 || !inner_aggregate->grouping_functions.empty()) {
-			return nullopt;
+			return std::nullopt;
 		}
 		if (!inner_aggregate->grouping_sets.empty() &&
 		    (inner_aggregate->grouping_sets[0].size() != 1 ||
 		     inner_aggregate->grouping_sets[0].find(ProjectionIndex(0)) == inner_aggregate->grouping_sets[0].end())) {
-			return nullopt;
+			return std::nullopt;
 		}
 		auto group_binding = ColumnBinding(inner_aggregate->group_index, ProjectionIndex(0));
 		auto traced_group = FindTracedOutput(*right_projection.children[0], group_binding);
 		auto projected_key = GetInvertibleReferenceIndex(*right_projection.expressions[right_key.GetIndex()],
 		                                                 *right_projection.children[0]);
 		if (!traced_group.IsValid() || projected_key != traced_group) {
-			return nullopt;
+			return std::nullopt;
 		}
 		auto right_key_origin = GetTableColumnOrigin(*inner_aggregate->children[0], *inner_aggregate->groups[0]);
 		if (!right_key_origin || !SameOrigin(*right_key_origin, outer_key_origin)) {
-			return nullopt;
+			return std::nullopt;
 		}
 		idx_t aggregate_idx = DConstants::INVALID_INDEX;
 		for (idx_t idx = 0; idx < inner_aggregate->expressions.size(); idx++) {
@@ -462,18 +463,18 @@ static optional<ColumnBinding> PromoteReusableAggregate(Optimizer &optimizer, un
 				continue;
 			}
 			if (aggregate_idx != DConstants::INVALID_INDEX) {
-				return nullopt;
+				return std::nullopt;
 			}
 			aggregate_idx = idx;
 		}
 		if (aggregate_idx == DConstants::INVALID_INDEX) {
-			return nullopt;
+			return std::nullopt;
 		}
 		auto aggregate_copy =
-		    unique_ptr_cast<Expression, BoundAggregateExpression>(inner_aggregate->expressions[aggregate_idx]->Copy());
+		    irs::utils::downCast<BoundAggregateExpression>(inner_aggregate->expressions[aggregate_idx]->Copy());
 		auto exported = ExportAggregateFunction::Bind(std::move(aggregate_copy));
 		if (exported->GetReturnType() != state_type) {
-			return nullopt;
+			return std::nullopt;
 		}
 		auto aggregate_binding = ColumnBinding(inner_aggregate->aggregate_index, ProjectionIndex(aggregate_idx));
 		if (apply) {
@@ -487,12 +488,12 @@ static optional<ColumnBinding> PromoteReusableAggregate(Optimizer &optimizer, un
 		auto payload_binding = PromoteAggregateBinding(*right_projection.children[0], *inner_aggregate,
 		                                               aggregate_binding, state_type, apply);
 		if (!payload_binding) {
-			return nullopt;
+			return std::nullopt;
 		}
 		const auto result =
 		    ColumnBinding(right_projection.table_index, ProjectionIndex(right_projection.expressions.size()));
 		if (apply) {
-			right_projection.expressions.push_back(make_uniq<BoundColumnRefExpression>(state_type, *payload_binding));
+			right_projection.expressions.push_back(std::make_unique<BoundColumnRefExpression>(state_type, *payload_binding));
 			join.join_type = JoinType::INNER;
 			right_projection.ResolveOperatorTypes();
 			join.ResolveOperatorTypes();
@@ -500,7 +501,7 @@ static optional<ColumnBinding> PromoteReusableAggregate(Optimizer &optimizer, un
 		return result;
 	}
 	if (join.join_type != JoinType::INNER) {
-		return nullopt;
+		return std::nullopt;
 	}
 	for (auto &child : join.children) {
 		auto child_bindings = child->GetColumnBindings();
@@ -516,7 +517,7 @@ static optional<ColumnBinding> PromoteReusableAggregate(Optimizer &optimizer, un
 			return payload;
 		}
 	}
-	return nullopt;
+	return std::nullopt;
 }
 
 AggregateReuseOptimizer::AggregateReuseOptimizer(Optimizer &optimizer_p) : optimizer(optimizer_p) {
@@ -532,15 +533,15 @@ void AggregateReuseOptimizer::CollectCTEs(LogicalOperator &op) {
 	}
 }
 
-void AggregateReuseOptimizer::VisitOperator(unique_ptr<LogicalOperator> &op) {
+void AggregateReuseOptimizer::VisitOperator(std::unique_ptr<LogicalOperator> &op) {
 	LogicalOperatorVisitor::VisitOperator(op);
 	if (!TryReuseMaterializedAggregate(op)) {
 		TryReuseSemiAggregate(op);
 	}
 }
 
-unique_ptr<Expression> AggregateReuseOptimizer::VisitReplace(BoundColumnRefExpression &expression,
-                                                             unique_ptr<Expression> *expression_ptr) {
+std::unique_ptr<Expression> AggregateReuseOptimizer::VisitReplace(BoundColumnRefExpression &expression,
+                                                             std::unique_ptr<Expression> *expression_ptr) {
 	auto entry = replacement_map.find(expression.Binding());
 	if (entry != replacement_map.end()) {
 		expression.BindingMutable() = entry->second;
@@ -548,7 +549,7 @@ unique_ptr<Expression> AggregateReuseOptimizer::VisitReplace(BoundColumnRefExpre
 	return nullptr;
 }
 
-bool AggregateReuseOptimizer::TryReuseSemiAggregate(unique_ptr<LogicalOperator> &op) {
+bool AggregateReuseOptimizer::TryReuseSemiAggregate(std::unique_ptr<LogicalOperator> &op) {
 	if (op->type != LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY) {
 		return false;
 	}
@@ -563,7 +564,7 @@ bool AggregateReuseOptimizer::TryReuseSemiAggregate(unique_ptr<LogicalOperator> 
 	}
 	auto &outer_aggregate = aggregate.expressions[0]->Cast<BoundAggregateExpression>();
 	auto exported_outer =
-	    ExportAggregateFunction::Bind(unique_ptr_cast<Expression, BoundAggregateExpression>(outer_aggregate.Copy()));
+	    ExportAggregateFunction::Bind(irs::utils::downCast<BoundAggregateExpression>(outer_aggregate.Copy()));
 	auto state_type = exported_outer->GetReturnType();
 	if (!state_type.IsAggregateState()) {
 		return false;
@@ -586,7 +587,7 @@ bool AggregateReuseOptimizer::TryReuseSemiAggregate(unique_ptr<LogicalOperator> 
 		throw InternalException("Aggregate payload changed after validating the owner plan");
 	}
 	owner_bindings = owner->GetColumnBindings();
-	vector<unique_ptr<Expression>> upper_groups;
+	std::vector<std::unique_ptr<Expression>> upper_groups;
 	upper_groups.reserve(aggregate.groups.size());
 	for (idx_t group_idx = 0; group_idx < candidate->owner_groups.size(); group_idx++) {
 		auto owner_entry = absl::c_find(owner_bindings, candidate->owner_groups[group_idx]);
@@ -594,24 +595,24 @@ bool AggregateReuseOptimizer::TryReuseSemiAggregate(unique_ptr<LogicalOperator> 
 			throw InternalException("Aggregate owner group changed after validation");
 		}
 		auto owner_idx = NumericCast<idx_t>(owner_entry - owner_bindings.begin());
-		upper_groups.push_back(make_uniq<BoundColumnRefExpression>(aggregate.groups[group_idx]->GetAlias(),
+		upper_groups.push_back(std::make_unique<BoundColumnRefExpression>(aggregate.groups[group_idx]->GetAlias(),
 		                                                           aggregate.groups[group_idx]->GetReturnType(),
 		                                                           owner_bindings[owner_idx]));
 	}
 	FunctionBinder function_binder(optimizer.context);
-	vector<unique_ptr<Expression>> combine_arguments;
-	combine_arguments.push_back(make_uniq<BoundColumnRefExpression>(state_type, *planned_payload));
+	std::vector<std::unique_ptr<Expression>> combine_arguments;
+	combine_arguments.push_back(std::make_unique<BoundColumnRefExpression>(state_type, *planned_payload));
 	auto combine_function = GetBuiltinAggregateFunction(optimizer.context, CombineAggrFun::Name, {state_type});
 	auto combined_state =
 	    function_binder.BindAggregateFunction(std::move(combine_function), std::move(combine_arguments));
 	if (combined_state->GetReturnType() != state_type) {
 		throw InternalException("Aggregate state changed while binding aggregate reuse combination");
 	}
-	vector<unique_ptr<Expression>> upper_aggregates;
+	std::vector<std::unique_ptr<Expression>> upper_aggregates;
 	upper_aggregates.push_back(std::move(combined_state));
 	auto upper_group_index = optimizer.binder.GenerateTableIndex();
 	auto upper_aggregate_index = optimizer.binder.GenerateTableIndex();
-	auto upper = make_uniq<LogicalAggregate>(upper_group_index, upper_aggregate_index, std::move(upper_aggregates));
+	auto upper = std::make_unique<LogicalAggregate>(upper_group_index, upper_aggregate_index, std::move(upper_aggregates));
 	upper->groups = std::move(upper_groups);
 	upper->grouping_sets = aggregate.grouping_sets;
 	upper->estimated_cardinality = aggregate.estimated_cardinality;
@@ -620,17 +621,17 @@ bool AggregateReuseOptimizer::TryReuseSemiAggregate(unique_ptr<LogicalOperator> 
 	upper->ResolveOperatorTypes();
 
 	const auto projection_index = optimizer.binder.GenerateTableIndex();
-	vector<unique_ptr<Expression>> expressions;
+	std::vector<std::unique_ptr<Expression>> expressions;
 	expressions.reserve(aggregate.groups.size() + 1);
 	for (idx_t group_idx = 0; group_idx < aggregate.groups.size(); group_idx++) {
-		expressions.push_back(make_uniq<BoundColumnRefExpression>(
+		expressions.push_back(std::make_unique<BoundColumnRefExpression>(
 		    aggregate.groups[group_idx]->GetAlias(), aggregate.groups[group_idx]->GetReturnType(),
 		    ColumnBinding(upper_group_index, ProjectionIndex(group_idx))));
 		replacement_map[ColumnBinding(aggregate.group_index, ProjectionIndex(group_idx))] =
 		    ColumnBinding(projection_index, ProjectionIndex(group_idx));
 	}
 	auto state_ref =
-	    make_uniq<BoundColumnRefExpression>(state_type, ColumnBinding(upper_aggregate_index, ProjectionIndex(0)));
+	    std::make_unique<BoundColumnRefExpression>(state_type, ColumnBinding(upper_aggregate_index, ProjectionIndex(0)));
 	auto finalized = optimizer.BindScalarFunction("finalize", std::move(state_ref));
 	if (finalized->GetReturnType() != outer_aggregate.GetReturnType()) {
 		throw InternalException("Aggregate return type changed while binding aggregate reuse finalization");
@@ -639,7 +640,7 @@ bool AggregateReuseOptimizer::TryReuseSemiAggregate(unique_ptr<LogicalOperator> 
 	expressions.push_back(std::move(finalized));
 	replacement_map[ColumnBinding(aggregate.aggregate_index, ProjectionIndex(0))] =
 	    ColumnBinding(projection_index, ProjectionIndex(aggregate.groups.size()));
-	auto projection = make_uniq<LogicalProjection>(projection_index, std::move(expressions));
+	auto projection = std::make_unique<LogicalProjection>(projection_index, std::move(expressions));
 	projection->estimated_cardinality = aggregate.estimated_cardinality;
 	projection->has_estimated_cardinality = aggregate.has_estimated_cardinality;
 	projection->children.push_back(std::move(upper));

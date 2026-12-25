@@ -22,7 +22,7 @@ PhysicalOperator &PlanMergeActionSource(PhysicalPlanGenerator &planner, Physical
 		return source;
 	}
 	// the action has expressions (e.g. the values of an INSERT) - execute them in a projection
-	vector<LogicalType> projection_types;
+	std::vector<LogicalType> projection_types;
 	for (auto &expr : action.expressions) {
 		projection_types.push_back(expr->GetReturnType());
 	}
@@ -38,10 +38,10 @@ PhysicalOperator &PlanMergeActionSource(PhysicalPlanGenerator &planner, Physical
 //===--------------------------------------------------------------------===//
 //! The row id columns are the trailing columns of the merge input - the merge binder appends them with the same
 //! helper that a regular DELETE/UPDATE uses, so they are in the order that the catalog expects them in
-static vector<unique_ptr<Expression>> PlanMergeRowIdReferences(LogicalMergeInto &op, PhysicalOperator &plan) {
-	vector<unique_ptr<Expression>> result;
+static std::vector<std::unique_ptr<Expression>> PlanMergeRowIdReferences(LogicalMergeInto &op, PhysicalOperator &plan) {
+	std::vector<std::unique_ptr<Expression>> result;
 	for (idx_t i = op.row_id_start; i < plan.types.size(); i++) {
-		result.push_back(make_uniq<BoundReferenceExpression>(plan.types[i], i));
+		result.push_back(std::make_unique<BoundReferenceExpression>(plan.types[i], i));
 	}
 	return result;
 }
@@ -49,8 +49,8 @@ static vector<unique_ptr<Expression>> PlanMergeRowIdReferences(LogicalMergeInto 
 //! The operators of a regular INSERT/UPDATE read the values of a row in the types of the table - cast the values that
 //! the action generates, so that the catalog gets the same input that it gets for a regular INSERT/UPDATE
 static void CastActionExpressionsToColumnTypes(ClientContext &context, TableCatalogEntry &table,
-                                               vector<unique_ptr<Expression>> &expressions,
-                                               const vector<PhysicalIndex> &columns) {
+                                               std::vector<std::unique_ptr<Expression>> &expressions,
+                                               const std::vector<PhysicalIndex> &columns) {
 	auto &table_columns = table.GetColumns();
 	for (idx_t i = 0; i < expressions.size(); i++) {
 		auto &target_type = columns.empty() ? table_columns.GetColumn(PhysicalIndex(i)).Type()
@@ -62,8 +62,8 @@ static void CastActionExpressionsToColumnTypes(ClientContext &context, TableCata
 	}
 }
 
-static vector<unique_ptr<BoundConstraint>> CopyBoundConstraints(LogicalMergeInto &op) {
-	vector<unique_ptr<BoundConstraint>> result;
+static std::vector<std::unique_ptr<BoundConstraint>> CopyBoundConstraints(LogicalMergeInto &op) {
+	std::vector<std::unique_ptr<BoundConstraint>> result;
 	for (auto &constraint : op.bound_constraints) {
 		result.push_back(constraint->Copy());
 	}
@@ -72,11 +72,11 @@ static vector<unique_ptr<BoundConstraint>> CopyBoundConstraints(LogicalMergeInto
 
 //! Plans a merge action through the regular INSERT/UPDATE/DELETE planning of the catalog - the source of the action
 //! takes the place of the child plan that the operators of a regular INSERT/UPDATE/DELETE read from
-static unique_ptr<MergeIntoOperator> PlanGenericMergeIntoAction(ClientContext &context, LogicalMergeInto &op,
+static std::unique_ptr<MergeIntoOperator> PlanGenericMergeIntoAction(ClientContext &context, LogicalMergeInto &op,
                                                                 PhysicalPlanGenerator &planner, PhysicalOperator &plan,
                                                                 MergeActionCondition condition,
                                                                 BoundMergeIntoAction &action) {
-	auto result = make_uniq<MergeIntoOperator>();
+	auto result = std::make_unique<MergeIntoOperator>();
 	result->action_type = action.action_type;
 	result->condition = std::move(action.condition);
 	result->on_conflict_update = action.on_conflict_update;
@@ -89,12 +89,12 @@ static unique_ptr<MergeIntoOperator> PlanGenericMergeIntoAction(ClientContext &c
 	case MergeActionType::MERGE_UPDATE: {
 		// a regular UPDATE reads the new values of a row followed by its row id - project the rows of the action into
 		// that layout so that we can plan the update exactly like a regular update
-		vector<unique_ptr<Expression>> select_list;
-		vector<unique_ptr<Expression>> update_expressions;
+		std::vector<std::unique_ptr<Expression>> select_list;
+		std::vector<std::unique_ptr<Expression>> update_expressions;
 		CastActionExpressionsToColumnTypes(context, op.table, action.expressions, action.columns);
 		for (auto &expr : action.expressions) {
 			update_expressions.push_back(
-			    make_uniq<BoundReferenceExpression>(expr->GetReturnType(), select_list.size()));
+			    std::make_unique<BoundReferenceExpression>(expr->GetReturnType(), select_list.size()));
 			select_list.push_back(std::move(expr));
 		}
 		for (auto &row_id_reference : PlanMergeRowIdReferences(op, plan)) {
@@ -131,7 +131,7 @@ static unique_ptr<MergeIntoOperator> PlanGenericMergeIntoAction(ClientContext &c
 				continue;
 			}
 			delete_op.return_columns.push_back(delete_op.expressions.size());
-			delete_op.expressions.push_back(make_uniq<BoundReferenceExpression>(plan.types[column], column));
+			delete_op.expressions.push_back(std::make_unique<BoundReferenceExpression>(plan.types[column], column));
 		}
 		delete_op.bound_constraints = CopyBoundConstraints(op);
 		delete_op.estimated_cardinality = cardinality;
@@ -142,7 +142,7 @@ static unique_ptr<MergeIntoOperator> PlanGenericMergeIntoAction(ClientContext &c
 	case MergeActionType::MERGE_INSERT: {
 		// the expressions of the action generate the values to insert - the projection on top of the action source
 		// emits exactly the rows that a regular INSERT reads
-		CastActionExpressionsToColumnTypes(context, op.table, action.expressions, vector<PhysicalIndex>());
+		CastActionExpressionsToColumnTypes(context, op.table, action.expressions, std::vector<PhysicalIndex>());
 		result->expressions = std::move(action.expressions);
 		auto &action_input = PlanMergeActionSource(planner, plan, condition, *result);
 
@@ -170,10 +170,10 @@ static unique_ptr<MergeIntoOperator> PlanGenericMergeIntoAction(ClientContext &c
 
 PhysicalOperator &Catalog::PlanMergeInto(ClientContext &context, PhysicalPlanGenerator &planner, LogicalMergeInto &op,
                                          PhysicalOperator &plan) {
-	map<MergeActionCondition, vector<unique_ptr<MergeIntoOperator>>> actions;
+	std::map<MergeActionCondition, std::vector<std::unique_ptr<MergeIntoOperator>>> actions;
 	idx_t append_count = 0;
 	for (auto &entry : op.actions) {
-		vector<unique_ptr<MergeIntoOperator>> planned_actions;
+		std::vector<std::unique_ptr<MergeIntoOperator>> planned_actions;
 		for (auto &action : entry.second) {
 			if (action->action_type == MergeActionType::MERGE_INSERT) {
 				append_count++;

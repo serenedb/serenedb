@@ -19,12 +19,17 @@ on:
         description: "Also run PostgreSQL's regression tests (tests/pg_regress): against serened in every config, against PostgreSQL in perf"
         type: boolean
         default: false
+      ES_REGRESS:
+        description: "Compare serened with Elasticsearch on the same bulk requests"
+        type: boolean
+        default: false
 
 permissions:
   actions: read
   statuses: write
   contents: write
   pull-requests: read
+  id-token: write
 
 concurrency:
   group: nightly
@@ -32,41 +37,42 @@ concurrency:
 
 env:
   SDB_STORE_HOST: ${{ secrets.SDB_STORE_HOST }}
+  SDB_STORE_S3: ${{ secrets.SDB_STORE_S3 }}
 
 jobs:
   perf:
     uses: ./.github/workflows/config.yml
     with:
       CONFIG: perf
-      TEST_ARGS: --stress-profile soak --postgres all --duck all ${{ inputs.CORPUS && '--corpus' || '' }} ${{ inputs.PG_REGRESS && '--pg-regress' || '' }}
+      TEST_ARGS: --stress-profile soak --postgres all --duck all ${{ inputs.CORPUS && '--corpus' || '' }} ${{ inputs.PG_REGRESS && '--pg-regress' || '' }} ${{ inputs.ES_REGRESS && '--es-regress' || '' }}
     secrets: inherit
 
   dev:
     uses: ./.github/workflows/config.yml
     with:
       CONFIG: dev
-      TEST_ARGS: --stress-profile soak ${{ inputs.CORPUS && '--corpus' || '' }} ${{ inputs.PG_REGRESS && '--pg-regress' || '' }}
+      TEST_ARGS: --stress-profile soak ${{ inputs.CORPUS && '--corpus' || '' }} ${{ inputs.PG_REGRESS && '--pg-regress' || '' }} ${{ inputs.ES_REGRESS && '--es-regress' || '' }}
     secrets: inherit
 
   asan:
     uses: ./.github/workflows/config.yml
     with:
       CONFIG: asan
-      TEST_ARGS: --stress-profile soak ${{ inputs.CORPUS && '--corpus' || '' }} ${{ inputs.PG_REGRESS && '--pg-regress' || '' }}
+      TEST_ARGS: --stress-profile soak ${{ inputs.CORPUS && '--corpus' || '' }} ${{ inputs.PG_REGRESS && '--pg-regress' || '' }} ${{ inputs.ES_REGRESS && '--es-regress' || '' }}
     secrets: inherit
 
   tsan:
     uses: ./.github/workflows/config.yml
     with:
       CONFIG: tsan
-      TEST_ARGS: --stress-profile soak-tsan ${{ inputs.CORPUS && '--corpus' || '' }} ${{ inputs.PG_REGRESS && '--pg-regress' || '' }}
+      TEST_ARGS: --stress-profile soak-tsan ${{ inputs.CORPUS && '--corpus' || '' }} ${{ inputs.PG_REGRESS && '--pg-regress' || '' }} ${{ inputs.ES_REGRESS && '--es-regress' || '' }}
     secrets: inherit
 
   msan:
     uses: ./.github/workflows/config.yml
     with:
       CONFIG: msan
-      TEST_ARGS: --stress-profile soak ${{ inputs.CORPUS && '--corpus' || '' }} ${{ inputs.PG_REGRESS && '--pg-regress' || '' }}
+      TEST_ARGS: --stress-profile soak ${{ inputs.CORPUS && '--corpus' || '' }} ${{ inputs.PG_REGRESS && '--pg-regress' || '' }} ${{ inputs.ES_REGRESS && '--es-regress' || '' }}
     secrets: inherit
 
   perf-arm64:
@@ -99,11 +105,20 @@ jobs:
     if: ${{ !cancelled() && needs.dev.outputs.remote == 'true' }}
     runs-on:
       - linux-amd64
-      - lan
+      - test-s3
     timeout-minutes: 60
     env:
       SDB_RUN_ID: ${{ github.run_id }}-${{ github.run_attempt }}
     steps:
+      - name: AWS credentials for the store
+        if: env.SDB_STORE_S3 != ''
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739
+        with:
+          role-to-assume: ${{ secrets.SDB_STORE_S3_ROLE }}
+          aws-region: eu-central-1
+          role-duration-seconds: 43200
+          mask-aws-account-id: true
+
       - name: Remove the test output left on this runner
         run: docker run --rm --label "serenedb.owner=ci-${RUNNER_NAME}" -v "$PWD:/w" alpine:3.22 rm -rf /w/out
 
@@ -152,6 +167,15 @@ jobs:
       - linux-amd64
       - lan
     steps:
+      - name: AWS credentials for the store
+        if: env.SDB_STORE_S3 != ''
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739
+        with:
+          role-to-assume: ${{ secrets.SDB_STORE_S3_ROLE }}
+          aws-region: eu-central-1
+          role-duration-seconds: 43200
+          mask-aws-account-id: true
+
       - uses: actions/checkout@v7
         with:
           fetch-depth: 1

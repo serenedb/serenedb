@@ -45,6 +45,7 @@ inline constexpr duckdb::field_id_t kEntryFiles = 104;
 
 inline constexpr duckdb::field_id_t kEntryFileId = 100;
 inline constexpr duckdb::field_id_t kEntryFileSize = 101;
+inline constexpr duckdb::field_id_t kEntryFileTag = 102;
 
 uint8_t CheckSegmentKinds(uint64_t kinds, std::string_view source);
 [[noreturn]] void ThrowSegmentFileList(uint64_t kinds, std::string_view source);
@@ -70,6 +71,8 @@ void WriteSegmentEntry(auto& out, const SegmentEntry& segment) {
         file.WritePropertyWithDefault(kEntryFileId, "id", files.Id(kind),
                                       files.id);
         file.WriteProperty(kEntryFileSize, "size", files.Size(kind));
+        file.WritePropertyWithDefault(kEntryFileTag, "tag", files.Tag(kind),
+                                      std::string{});
       });
     });
 }
@@ -98,7 +101,9 @@ SegmentEntry ReadSegmentEntry(auto& in, duckdb::StorageVersion version,
       uint64_t size = 0;
       file.ReadProperty(kEntryFileSize, "size", size);
       CheckSegmentFileSize(size, source);
-      files.Add(kind, id, size);
+      files.Add(kind, id, size,
+                file.ReadPropertyWithExplicitDefault(kEntryFileTag, "tag",
+                                                     std::string{}));
     });
   });
   if (rest != 0) {

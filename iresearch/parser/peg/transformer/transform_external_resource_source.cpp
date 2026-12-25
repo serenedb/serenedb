@@ -11,10 +11,10 @@ namespace duckdb {
 // provisions a resource the statement owns; a bare `<name>` borrows a registered one.
 
 //! NEW TEMPORARY EXTERNAL RESOURCE '<type>' [(create opts)] — provision a fresh resource.
-unique_ptr<ExternalResourceOptions> PEGTransformerFactory::TransformExternalResourceCreateClause(
-    PEGTransformer &transformer, const string &string_literal,
-    const optional<vector<GenericCopyOption>> &external_resource_creation_options) {
-	auto result = make_uniq<ExternalResourceOptions>();
+std::unique_ptr<ExternalResourceOptions> PEGTransformerFactory::TransformExternalResourceCreateClause(
+    PEGTransformer &transformer, const std::string &string_literal,
+    const std::optional<std::vector<GenericCopyOption>> &external_resource_creation_options) {
+	auto result = std::make_unique<ExternalResourceOptions>();
 	result->provider = string_literal;
 	if (external_resource_creation_options) {
 		CollectGenericOptions(*external_resource_creation_options, result->parsed_params, "EXTERNAL RESOURCE");
@@ -23,18 +23,18 @@ unique_ptr<ExternalResourceOptions> PEGTransformerFactory::TransformExternalReso
 }
 
 //! EXTERNAL RESOURCE <name> — reference an already-registered resource.
-unique_ptr<ExternalResourceOptions>
+std::unique_ptr<ExternalResourceOptions>
 PEGTransformerFactory::TransformExternalResourceReferenceClause(PEGTransformer &transformer, const Identifier &col_id) {
-	auto result = make_uniq<ExternalResourceOptions>();
+	auto result = std::make_unique<ExternalResourceOptions>();
 	result->reference_name = col_id.GetIdentifierName();
 	return result;
 }
 
-unique_ptr<SQLStatement> PEGTransformerFactory::TransformAttachToExternalResource(
-    PEGTransformer &transformer, unique_ptr<ExternalResourceOptions> external_resource_source,
-    const Identifier &attach_alias, const optional<vector<GenericCopyOption>> &attach_options) {
-	auto result = make_uniq<AttachStatement>();
-	auto info = make_uniq<AttachInfo>();
+std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformAttachToExternalResource(
+    PEGTransformer &transformer, std::unique_ptr<ExternalResourceOptions> external_resource_source,
+    const Identifier &attach_alias, const std::optional<std::vector<GenericCopyOption>> &attach_options) {
+	auto result = std::make_unique<AttachStatement>();
+	auto info = std::make_unique<AttachInfo>();
 	info->on_conflict = OnCreateConflict::ERROR_ON_CONFLICT;
 	// The alias is mandatory in the grammar: it separates the create params from the attach options.
 	info->name = Identifier(attach_alias);
@@ -48,12 +48,12 @@ unique_ptr<SQLStatement> PEGTransformerFactory::TransformAttachToExternalResourc
 
 //! CONNECT has no alias separating its options from the recipe's. Borrowing takes no create params, so
 //! a list there is the connection's; provisioning claims the first, and a second is refused.
-unique_ptr<SQLStatement>
+std::unique_ptr<SQLStatement>
 PEGTransformerFactory::TransformConnectToExternalResource(PEGTransformer &transformer,
-                                                          unique_ptr<ExternalResourceOptions> external_resource_source,
-                                                          const optional<vector<GenericCopyOption>> &attach_options) {
-	auto result = make_uniq<ConnectStatement>();
-	auto info = make_uniq<ConnectInfo>();
+                                                          std::unique_ptr<ExternalResourceOptions> external_resource_source,
+                                                          const std::optional<std::vector<GenericCopyOption>> &attach_options) {
+	auto result = std::make_unique<ConnectStatement>();
+	auto info = std::make_unique<ConnectInfo>();
 	if (attach_options && external_resource_source->reference_name.empty()) {
 		throw ParserException("CONNECT TO NEW TEMPORARY EXTERNAL RESOURCE: the option list belongs to the resource, so "
 		                      "the connection cannot take one of its own. Use `ATTACH TO NEW TEMPORARY EXTERNAL "

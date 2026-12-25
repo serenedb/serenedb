@@ -8,14 +8,14 @@
 
 #pragma once
 
-#include "iresearch/common/array.hpp"
+#include <array>
 #include "iresearch/common/atomic.hpp"
 #include "iresearch/common/helper.hpp"
-#include "iresearch/common/mutex.hpp"
-#include "iresearch/common/pair.hpp"
+#include <absl/synchronization/mutex.h>
+#include <utility>
 #include "iresearch/common/printer.hpp"
 #include "iresearch/common/typedefs.hpp"
-#include "iresearch/common/vector.hpp"
+#include <vector>
 #include "iresearch/common/vector_operations/aggregate_executor.hpp"
 #include "iresearch/main/client_context.hpp"
 #include <absl/algorithm/container.h>
@@ -79,14 +79,14 @@ template <typename E = idx_t, typename O = idx_t, typename CMP = std::less<E>, u
 struct MergeSortTree {
 	using ElementType = E;
 	using OffsetType = O;
-	using Elements = vector<ElementType>;
-	using Offsets = vector<OffsetType>;
-	using Level = pair<Elements, Offsets>;
-	using Tree = vector<Level>;
+	using Elements = std::vector<ElementType>;
+	using Offsets = std::vector<OffsetType>;
+	using Level = std::pair<Elements, Offsets>;
+	using Tree = std::vector<Level>;
 
-	using RunElement = pair<ElementType, idx_t>;
-	using RunElements = array<RunElement, F>;
-	using Games = array<RunElement, F - 1>;
+	using RunElement = std::pair<ElementType, idx_t>;
+	using RunElements = std::array<RunElement, F>;
+	using Games = std::array<RunElement, F - 1>;
 
 	static constexpr ElementType INVALID = std::numeric_limits<ElementType>::max();
 
@@ -125,7 +125,7 @@ struct MergeSortTree {
 	void Build(ClientContext &context);
 
 	//	{nth index, remainder}
-	pair<idx_t, idx_t> SelectNth(const SubFrames &frames, idx_t n) const;
+	std::pair<idx_t, idx_t> SelectNth(const SubFrames &frames, idx_t n) const;
 
 	inline ElementType NthElement(idx_t i) const {
 		if (tree.empty() || tree.front().first.empty()) {
@@ -145,9 +145,9 @@ struct MergeSortTree {
 
 protected:
 	//! Parallel build machinery
-	mutex build_lock;
-	atomic<idx_t> build_level;
-	atomic<idx_t> build_complete;
+	absl::Mutex build_lock;
+	std::atomic<idx_t> build_level;
+	std::atomic<idx_t> build_complete;
 	idx_t build_run;
 	idx_t build_run_length;
 	idx_t build_num_runs;
@@ -155,7 +155,7 @@ protected:
 	bool TryNextRun(idx_t &level_idx, idx_t &run_idx) {
 		const auto fanout = F;
 
-		lock_guard<mutex> stage_guard(build_lock);
+		absl::MutexLock stage_guard(build_lock);
 
 		// Finished with this level?
 		if (build_complete >= build_num_runs) {
@@ -269,7 +269,7 @@ protected:
 
 public:
 	void Print() const {
-		string out;
+		std::string out;
 		const char *separator = "    ";
 		const char *group_separator = " || ";
 		idx_t level_width = 1;
@@ -321,7 +321,7 @@ public:
 };
 
 template <typename E, typename O, typename CMP, uint64_t F, uint64_t C>
-vector<E> &MergeSortTree<E, O, CMP, F, C>::Allocate(idx_t count) {
+std::vector<E> &MergeSortTree<E, O, CMP, F, C>::Allocate(idx_t count) {
 	const auto fanout = F;
 	const auto cascading = C;
 	Elements lowest_level(count);
@@ -396,15 +396,15 @@ void MergeSortTree<E, O, CMP, F, C>::BuildRun(idx_t level_idx, idx_t run_idx) {
 	const RunElement SENTINEL(MergeSortTraits<ElementType>::SENTINEL(), MergeSortTraits<idx_t>::SENTINEL());
 
 	//	Position markers for scanning the children.
-	using Bounds = pair<OffsetType, OffsetType>;
-	array<Bounds, fanout> bounds;
+	using Bounds = std::pair<OffsetType, OffsetType>;
+	std::array<Bounds, fanout> bounds;
 	//	Start with first element of each (sorted) child run
 	RunElements players;
 	const auto child_base = run_idx * run_length;
 	for (idx_t child_run = 0; child_run < fanout; ++child_run) {
 		const auto child_idx = child_base + child_run * child_run_length;
-		bounds[child_run] = {OffsetType(MinValue<idx_t>(child_idx, count)),
-		                     OffsetType(MinValue<idx_t>(child_idx + child_run_length, count))};
+		bounds[child_run] = {OffsetType(std::min<idx_t>(child_idx, count)),
+		                     OffsetType(std::min<idx_t>(child_idx + child_run_length, count))};
 		if (bounds[child_run].first != bounds[child_run].second) {
 			players[child_run] = {child_level.first[child_idx], child_run};
 		} else {
@@ -454,7 +454,7 @@ void MergeSortTree<E, O, CMP, F, C>::BuildRun(idx_t level_idx, idx_t run_idx) {
 }
 
 template <typename E, typename O, typename CMP, uint64_t F, uint64_t C>
-pair<idx_t, idx_t> MergeSortTree<E, O, CMP, F, C>::SelectNth(const SubFrames &frames, idx_t n) const {
+std::pair<idx_t, idx_t> MergeSortTree<E, O, CMP, F, C>::SelectNth(const SubFrames &frames, idx_t n) const {
 	// Find Nth element in a top-down traversal
 	idx_t result = 0;
 
@@ -489,7 +489,7 @@ pair<idx_t, idx_t> MergeSortTree<E, O, CMP, F, C>::SelectNth(const SubFrames &fr
 	const auto min_cascaded = LowestCascadingLevel();
 	if (level_no > min_cascaded) {
 		//	Initialise the cascade indices from the previous level
-		using CascadeRange = pair<idx_t, idx_t>;
+		using CascadeRange = std::pair<idx_t, idx_t>;
 		std::array<CascadeRange, 3> cascades;
 		const auto &level = tree[level_no + 1].first;
 		for (idx_t f = 0; f < frames.size(); ++f) {
@@ -510,6 +510,7 @@ pair<idx_t, idx_t> MergeSortTree<E, O, CMP, F, C>::SelectNth(const SubFrames &fr
 
 			// Go over all children until we found enough in range
 			const auto *level_data = tree[level_no].first.data();
+			const auto level_size = tree[level_no].first.size();
 			while (true) {
 				idx_t matched = 0;
 				std::array<CascadeRange, 3> matches;
@@ -530,7 +531,7 @@ pair<idx_t, idx_t> MergeSortTree<E, O, CMP, F, C>::SelectNth(const SubFrames &fr
 
 					matched += idx_t(match.second - match.first);
 				}
-				if (matched > n) {
+				if (matched > n || (result + 1) * level_width >= level_size) {
 					// 	Too much in this level, so move down to leftmost child candidate within the cascade range
 					for (idx_t f = 0; f < frames.size(); ++f) {
 						auto &cascade_idx = cascades[f];
@@ -588,7 +589,7 @@ pair<idx_t, idx_t> MergeSortTree<E, O, CMP, F, C>::SelectNth(const SubFrames &fr
 	++n;
 
 	const auto count = tree[level_no].first.size();
-	for (const auto limit = MinValue<idx_t>(result + FANOUT, count); result < limit; ++result) {
+	for (const auto limit = std::min<idx_t>(result + FANOUT, count); result < limit; ++result) {
 		const auto v = level_data[result];
 		for (const auto &frame : frames) {
 			n -= (v >= frame.start) && (v < frame.end);

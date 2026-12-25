@@ -22,10 +22,11 @@
 #include <absl/strings/str_cat.h>
 
 #include <complex>
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
-vector<LogicalType> LogStorage::GetSchema(LoggingTargetTable table) {
+std::vector<LogicalType> LogStorage::GetSchema(LoggingTargetTable table) {
 	switch (table) {
 	case LoggingTargetTable::ALL_LOGS: {
 		auto all_logs = GetSchema(LoggingTargetTable::LOG_CONTEXTS);
@@ -55,7 +56,7 @@ vector<LogicalType> LogStorage::GetSchema(LoggingTargetTable table) {
 	}
 }
 
-vector<Identifier> LogStorage::GetColumnNames(LoggingTargetTable table) {
+std::vector<Identifier> LogStorage::GetColumnNames(LoggingTargetTable table) {
 	switch (table) {
 	case LoggingTargetTable::ALL_LOGS: {
 		auto all_logs = GetColumnNames(LoggingTargetTable::LOG_CONTEXTS);
@@ -74,7 +75,7 @@ vector<Identifier> LogStorage::GetColumnNames(LoggingTargetTable table) {
 	}
 }
 
-unique_ptr<LogStorageScanState> LogStorage::CreateScanState(LoggingTargetTable table) const {
+std::unique_ptr<LogStorageScanState> LogStorage::CreateScanState(LoggingTargetTable table) const {
 	throw NotImplementedException("Not implemented for this LogStorage: CreateScanEntriesState");
 }
 bool LogStorage::Scan(LogStorageScanState &state, DataChunk &result) const {
@@ -96,7 +97,7 @@ void LogStorage::UpdateConfig(DatabaseInstance &db, case_insensitive_map_t<Value
 	}
 }
 
-unique_ptr<TableRef> LogStorage::BindReplace(ClientContext &context, TableFunctionBindInput &input,
+std::unique_ptr<TableRef> LogStorage::BindReplace(ClientContext &context, TableFunctionBindInput &input,
                                              LoggingTargetTable table) {
 	return nullptr;
 }
@@ -106,23 +107,23 @@ CSVLogStorage::~CSVLogStorage() {
 
 CSVLogStorage::CSVLogStorage(DatabaseInstance &db, bool normalize, idx_t buffer_size)
     : BufferingLogStorage(db, buffer_size, normalize) {
-	reader_options = make_uniq<CSVReaderOptions>();
-	writer_options = make_uniq<CSVWriterOptions>(*reader_options);
+	reader_options = std::make_unique<CSVReaderOptions>();
+	writer_options = std::make_unique<CSVWriterOptions>(*reader_options);
 
 	reader_options->dialect_options.state_machine_options.escape = '\"';
 	reader_options->dialect_options.state_machine_options.quote = '\"';
-	reader_options->dialect_options.state_machine_options.delimiter = CSVOption<string>("\t");
+	reader_options->dialect_options.state_machine_options.delimiter = CSVOption<std::string>("\t");
 
 	ResetCastChunk();
 }
 
 void BufferingLogStorage::UpdateConfig(DatabaseInstance &db, case_insensitive_map_t<Value> &config) {
-	lock_guard<mutex> lck(lock);
+	absl::MutexLock lck(lock);
 	return UpdateConfigInternal(db, config);
 }
 
 bool BufferingLogStorage::IsEnabled(LoggingTargetTable table) {
-	lock_guard<mutex> lck(lock);
+	absl::MutexLock lck(lock);
 	return IsEnabledInternal(table);
 }
 
@@ -161,12 +162,12 @@ void CSVLogStorage::UpdateConfigInternal(DatabaseInstance &db, case_insensitive_
 
 	bool changed_writer_settings = false;
 
-	vector<string> to_remove;
+	std::vector<std::string> to_remove;
 	for (const auto &it : config_copy) {
 		auto key = absl::AsciiStrToLower(it.first);
 		if (key == "delim") {
 			changed_writer_settings = true;
-			reader_options->dialect_options.state_machine_options.delimiter = CSVOption<string>(it.second.ToString());
+			reader_options->dialect_options.state_machine_options.delimiter = CSVOption<std::string>(it.second.ToString());
 			to_remove.push_back(it.first);
 		}
 	}
@@ -184,7 +185,7 @@ void CSVLogStorage::UpdateConfigInternal(DatabaseInstance &db, case_insensitive_
 	return BufferingLogStorage::UpdateConfigInternal(db, config_copy);
 }
 
-void CSVLogStorage::RegisterWriter(LoggingTargetTable table, unique_ptr<CSVWriter> writer) {
+void CSVLogStorage::RegisterWriter(LoggingTargetTable table, std::unique_ptr<CSVWriter> writer) {
 	writers[table] = std::move(writer);
 }
 
@@ -193,11 +194,11 @@ CSVWriter &CSVLogStorage::GetWriter(LoggingTargetTable table) {
 }
 
 void CSVLogStorage::InitializeCastChunk(LoggingTargetTable table) {
-	cast_buffers[table] = make_uniq<DataChunk>();
+	cast_buffers[table] = std::make_unique<DataChunk>();
 
-	vector<LogicalType> types;
+	std::vector<LogicalType> types;
 	types.resize(GetSchema(table).size(), LogicalType::VARCHAR);
-	idx_t buffer_size = MaxValue<idx_t>(GetBufferLimit(), 1);
+	idx_t buffer_size = std::max<idx_t>(GetBufferLimit(), 1);
 	cast_buffers[table]->Initialize(Allocator::DefaultAllocator(), types, buffer_size);
 }
 
@@ -207,13 +208,13 @@ void CSVLogStorage::ResetCastChunk() {
 	InitializeCastChunk(LoggingTargetTable::ALL_LOGS);
 }
 
-void CSVLogStorage::SetWriterConfigs(CSVWriter &writer, vector<Identifier> column_names) {
+void CSVLogStorage::SetWriterConfigs(CSVWriter &writer, std::vector<Identifier> column_names) {
 	writer.options = *reader_options;
 	writer.writer_options = *writer_options;
 
 	// Update the config with the column names since that is different per schema
 	writer.options.name_list = std::move(column_names);
-	writer.options.force_quote = vector<bool>(writer.options.name_list.size(), false);
+	writer.options.force_quote = std::vector<bool>(writer.options.name_list.size(), false);
 }
 
 CSVReaderOptions &CSVLogStorage::GetCSVReaderOptions() {
@@ -259,7 +260,7 @@ void BufferingLogStorage::UpdateConfigInternal(DatabaseInstance &db, case_insens
 }
 
 void StdOutLogStorage::StdOutWriteStream::Overflow(const_data_ptr_t buffer, idx_t write_size) {
-	string data(const_char_ptr_cast(buffer), NumericCast<size_t>(write_size));
+	std::string data(const_char_ptr_cast(buffer), NumericCast<size_t>(write_size));
 	Printer::RawPrint(OutputStream::STREAM_STDOUT, data);
 	Printer::Flush(OutputStream::STREAM_STDOUT);
 }
@@ -270,10 +271,10 @@ StdOutLogStorage::StdOutLogStorage(DatabaseInstance &db) : CSVLogStorage(db, fal
 
 	// Set storage specific defaults
 	GetCSVWriterOptions().newline_writing_mode = CSVNewLineMode::WRITE_AFTER;
-	GetCSVReaderOptions().dialect_options.state_machine_options.delimiter = CSVOption<string>("\t");
+	GetCSVReaderOptions().dialect_options.state_machine_options.delimiter = CSVOption<std::string>("\t");
 
 	// Create and configure writer
-	auto writer = make_uniq<CSVWriter>(stdout_stream, GetColumnNames(target_table));
+	auto writer = std::make_unique<CSVWriter>(stdout_stream, GetColumnNames(target_table));
 	SetWriterConfigs(*writer, GetColumnNames(target_table));
 
 	RegisterWriter(target_table, std::move(writer));
@@ -289,7 +290,7 @@ FileLogStorage::FileLogStorage(DatabaseInstance &db_p) : CSVLogStorage(db_p, tru
 
 	// Set storage specific defaults
 	GetCSVWriterOptions().newline_writing_mode = CSVNewLineMode::WRITE_BEFORE;
-	GetCSVReaderOptions().dialect_options.state_machine_options.delimiter = CSVOption<string>(",");
+	GetCSVReaderOptions().dialect_options.state_machine_options.delimiter = CSVOption<std::string>(",");
 }
 
 FileLogStorage::~FileLogStorage() {
@@ -309,7 +310,7 @@ void FileLogStorage::InitializeFile(DatabaseInstance &db, LoggingTargetTable tab
 	auto column_names = GetColumnNames(table);
 
 	// Configure writer
-	auto csv_writer = make_uniq<CSVWriter>(*file_writer, column_names);
+	auto csv_writer = std::make_unique<CSVWriter>(*file_writer, column_names);
 	SetWriterConfigs(*csv_writer, column_names);
 	bool should_write_header = file_writer->handle->GetFileSize() == 0;
 
@@ -330,7 +331,7 @@ void FileLogStorage::InitializeFile(DatabaseInstance &db, LoggingTargetTable tab
 	table_writer.initialized = true;
 }
 
-unique_ptr<BufferedFileWriter> FileLogStorage::InitializeFileWriter(DatabaseInstance &db, const string &path) {
+std::unique_ptr<BufferedFileWriter> FileLogStorage::InitializeFileWriter(DatabaseInstance &db, const std::string &path) {
 	auto &fs = db.GetFileSystem();
 
 	// Create parent directories if non existent
@@ -347,11 +348,11 @@ unique_ptr<BufferedFileWriter> FileLogStorage::InitializeFileWriter(DatabaseInst
 		flags = FileFlags::FILE_FLAGS_DISABLE_LOGGING | FileFlags::FILE_FLAGS_WRITE | FileFlags::FILE_FLAGS_APPEND;
 	}
 
-	return make_uniq<BufferedFileWriter>(fs, path, flags);
+	return std::make_unique<BufferedFileWriter>(fs, path, flags);
 }
 
 void FileLogStorage::Truncate() {
-	lock_guard<mutex> lck(lock);
+	absl::MutexLock lck(lock);
 
 	// Reset buffers
 	ResetAllBuffers();
@@ -391,17 +392,15 @@ void FileLogStorage::Initialize(LoggingTargetTable table) {
 	}
 }
 
-void FileLogStorage::SetPaths(const string &base_path) {
+void FileLogStorage::SetPaths(const std::string &base_path) {
 	for (auto &it : tables) {
 		it.second.path.clear();
 	}
 
 	LocalFileSystem fs;
-	auto &config = DBConfig::GetConfig(db);
-	auto entries_path = fs.JoinPath(base_path, config.SystemObjectName("log_entries.csv"));
+	auto entries_path = fs.JoinPath(base_path, "sdb_log_entries.csv");
 	if (normalize_contexts) {
-		tables[LoggingTargetTable::LOG_CONTEXTS].path =
-		    fs.JoinPath(base_path, config.SystemObjectName("log_contexts.csv"));
+		tables[LoggingTargetTable::LOG_CONTEXTS].path = fs.JoinPath(base_path, "sdb_log_contexts.csv");
 		tables[LoggingTargetTable::LOG_ENTRIES].path = entries_path;
 	} else {
 		if (absl::EndsWith(base_path, ".csv")) {
@@ -412,16 +411,25 @@ void FileLogStorage::SetPaths(const string &base_path) {
 	}
 }
 
+void FileLogStorage::VerifyPath(const std::string &path) {
+	if (path.empty()) {
+		throw InvalidConfigurationException("The 'file' log storage needs a path");
+	}
+	if (DatabaseFileSystem::IsRemote(path)) {
+		throw InvalidConfigurationException("Cannot log to '%s': log files must be on a local disk", path);
+	}
+}
+
 void FileLogStorage::UpdateConfigInternal(DatabaseInstance &db, case_insensitive_map_t<Value> &config) {
 	auto config_copy = config;
 
-	string new_path;
+	std::string new_path;
 	bool path_provided = false;
 	bool normalize_contexts_new_value = normalize_contexts;
 	bool normalize_set_explicitly = false;
 	bool require_reinitializing_files = false;
 
-	vector<string> to_remove;
+	std::vector<std::string> to_remove;
 	for (const auto &it : config_copy) {
 		auto key = absl::AsciiStrToLower(it.first);
 		if (key == "path") {
@@ -431,6 +439,7 @@ void FileLogStorage::UpdateConfigInternal(DatabaseInstance &db, case_insensitive
 			if (!normalize_set_explicitly && absl::EndsWith(path_value, ".csv")) {
 				normalize_contexts_new_value = false;
 			}
+			VerifyPath(path_value);
 			new_path = path_value;
 			to_remove.push_back(it.first);
 		} else if (key == "normalize") {
@@ -489,22 +498,22 @@ void FileLogStorage::UpdateConfigInternal(DatabaseInstance &db, case_insensitive
 	CSVLogStorage::UpdateConfigInternal(db, config_copy);
 }
 
-unique_ptr<TableRef> FileLogStorage::BindReplaceInternal(ClientContext &context, TableFunctionBindInput &input,
-                                                         const string &path, const string &select_clause,
-                                                         const string &csv_columns) {
+std::unique_ptr<TableRef> FileLogStorage::BindReplaceInternal(ClientContext &context, TableFunctionBindInput &input,
+                                                         const std::string &path, const std::string &select_clause,
+                                                         const std::string &csv_columns) {
 	const auto sub_query_string = absl::StrCat(select_clause, " FROM read_csv_auto(", SQLString::ToString(path),
 	                                           ", columns={", csv_columns, "})");
 
 	Parser parser(context);
 	parser.ParseQuery(sub_query_string);
-	auto select_stmt = unique_ptr_cast<SQLStatement, SelectStatement>(std::move(parser.statements[0]));
+	auto select_stmt = irs::utils::downCast<SelectStatement>(std::move(parser.statements[0]));
 
-	return duckdb::make_uniq<SubqueryRef>(std::move(select_stmt));
+	return std::make_unique<SubqueryRef>(std::move(select_stmt));
 }
 
-unique_ptr<TableRef> FileLogStorage::BindReplace(ClientContext &context, TableFunctionBindInput &input,
+std::unique_ptr<TableRef> FileLogStorage::BindReplace(ClientContext &context, TableFunctionBindInput &input,
                                                  LoggingTargetTable table) {
-	lock_guard<mutex> lck(lock);
+	absl::MutexLock lck(lock);
 
 	// We only allow scanning enabled tables
 	if (!IsEnabledInternal(table)) {
@@ -521,10 +530,10 @@ unique_ptr<TableRef> FileLogStorage::BindReplace(ClientContext &context, TableFu
 		throw InvalidConfigurationException("Can only scan ALL_LOGS table when logs are normalized");
 	}
 
-	string select = "SELECT *";
-	string path = tables[table].path;
+	std::string select = "SELECT *";
+	std::string path = tables[table].path;
 
-	string columns;
+	std::string columns;
 	if (table == LoggingTargetTable::LOG_ENTRIES) {
 		columns = "'context_id': 'UBIGINT', 'timestamp': 'TIMESTAMP WITH TIME ZONE', 'type': 'VARCHAR', 'log_level': "
 		          "'VARCHAR' , "
@@ -552,19 +561,19 @@ BufferingLogStorage::BufferingLogStorage(DatabaseInstance &db_p, idx_t buffer_si
 }
 
 void BufferingLogStorage::ResetLogBuffers() {
-	idx_t buffer_size = MaxValue<idx_t>(buffer_limit, 1);
+	idx_t buffer_size = std::max<idx_t>(buffer_limit, 1);
 	// initialize the new buffers before replacing the old ones - initializing allocates, and a buffer that is
 	// replaced but not initialized has no columns, so every later write to it indexes out of bounds
 	if (normalize_contexts) {
-		auto log_entries = make_uniq<DataChunk>();
-		auto log_contexts = make_uniq<DataChunk>();
+		auto log_entries = std::make_unique<DataChunk>();
+		auto log_contexts = std::make_unique<DataChunk>();
 		log_entries->Initialize(Allocator::DefaultAllocator(), GetSchema(LoggingTargetTable::LOG_ENTRIES), buffer_size);
 		log_contexts->Initialize(Allocator::DefaultAllocator(), GetSchema(LoggingTargetTable::LOG_CONTEXTS),
 		                         buffer_size);
 		buffers[LoggingTargetTable::LOG_ENTRIES] = std::move(log_entries);
 		buffers[LoggingTargetTable::LOG_CONTEXTS] = std::move(log_contexts);
 	} else {
-		auto all_logs = make_uniq<DataChunk>();
+		auto all_logs = std::make_unique<DataChunk>();
 		all_logs->Initialize(Allocator::DefaultAllocator(), GetSchema(LoggingTargetTable::ALL_LOGS), buffer_size);
 		buffers[LoggingTargetTable::ALL_LOGS] = std::move(all_logs);
 	}
@@ -582,9 +591,9 @@ InMemoryLogStorageScanState::~InMemoryLogStorageScanState() {
 
 InMemoryLogStorage::InMemoryLogStorage(DatabaseInstance &db_p) : BufferingLogStorage(db_p, STANDARD_VECTOR_SIZE, true) {
 	log_storage_buffers[LoggingTargetTable::LOG_ENTRIES] =
-	    make_uniq<ColumnDataCollection>(Allocator::DefaultAllocator(), GetSchema(LoggingTargetTable::LOG_ENTRIES));
+	    std::make_unique<ColumnDataCollection>(Allocator::DefaultAllocator(), GetSchema(LoggingTargetTable::LOG_ENTRIES));
 	log_storage_buffers[LoggingTargetTable::LOG_CONTEXTS] =
-	    make_uniq<ColumnDataCollection>(Allocator::DefaultAllocator(), GetSchema(LoggingTargetTable::LOG_CONTEXTS));
+	    std::make_unique<ColumnDataCollection>(Allocator::DefaultAllocator(), GetSchema(LoggingTargetTable::LOG_CONTEXTS));
 }
 
 void InMemoryLogStorage::ResetAllBuffers() {
@@ -649,15 +658,15 @@ static void WriteLoggingContextsToChunk(DataChunk &chunk, const RegisteredLoggin
 
 void BufferingLogStorage::WriteLogEntry(timestamp_t timestamp, LogLevel level, std::string_view log_type,
                                         std::string_view log_message, const RegisteredLoggingContext &context) {
-	unique_lock<mutex> lck(lock);
+	absl::MutexLock lck(lock);
 
 	auto &log_entries_buffer =
 	    normalize_contexts ? buffers[LoggingTargetTable::LOG_ENTRIES] : buffers[LoggingTargetTable::ALL_LOGS];
 
-	// The buffer holds at most MaxValue(buffer_limit, 1) rows. It can still be full on entry when
+	// The buffer holds at most std::max(buffer_limit, 1) rows. It can still be full on entry when
 	// buffer_limit is 0 (capacity 1) or when a previous flush threw (e.g. a file I/O error left the
 	// row un-reset): flush before writing so we never index past the buffer's capacity.
-	if (log_entries_buffer->size() >= MaxValue<idx_t>(buffer_limit, 1)) {
+	if (log_entries_buffer->size() >= std::max<idx_t>(buffer_limit, 1)) {
 		FlushInternal(normalize_contexts ? LoggingTargetTable::LOG_ENTRIES : LoggingTargetTable::ALL_LOGS);
 	}
 
@@ -714,21 +723,21 @@ void BufferingLogStorage::WriteLogEntries(DataChunk &chunk, const RegisteredLogg
 }
 
 void BufferingLogStorage::FlushAll() {
-	unique_lock<mutex> lck(lock);
+	absl::MutexLock lck(lock);
 	if (!only_flush_on_full_buffer) {
 		FlushAllInternal();
 	}
 }
 
 void BufferingLogStorage::Flush(LoggingTargetTable table) {
-	unique_lock<mutex> lck(lock);
+	absl::MutexLock lck(lock);
 	if (!only_flush_on_full_buffer) {
 		FlushInternal(table);
 	}
 }
 
 void BufferingLogStorage::Truncate() {
-	unique_lock<mutex> lck(lock);
+	absl::MutexLock lck(lock);
 	ResetAllBuffers();
 }
 
@@ -771,9 +780,9 @@ void BufferingLogStorage::WriteLoggingContext(const RegisteredLoggingContext &co
 	auto &log_contexts_buffer = buffers[LoggingTargetTable::LOG_CONTEXTS];
 
 	// Flush before writing whenever the buffer is full so we never index past its capacity
-	// (MaxValue(buffer_limit, 1)). The buffer can be full on entry when buffer_limit is 0 or when a
+	// (std::max(buffer_limit, 1)). The buffer can be full on entry when buffer_limit is 0 or when a
 	// previous flush threw and left the row un-reset.
-	if (log_contexts_buffer->size() >= MaxValue<idx_t>(buffer_limit, 1)) {
+	if (log_contexts_buffer->size() >= std::max<idx_t>(buffer_limit, 1)) {
 		FlushInternal(LoggingTargetTable::LOG_CONTEXTS);
 	}
 
@@ -781,27 +790,27 @@ void BufferingLogStorage::WriteLoggingContext(const RegisteredLoggingContext &co
 }
 
 bool InMemoryLogStorage::CanScan(LoggingTargetTable table) {
-	unique_lock<mutex> lck(lock);
+	absl::MutexLock lck(lock);
 	return IsEnabledInternal(table);
 }
 
-unique_ptr<LogStorageScanState> InMemoryLogStorage::CreateScanState(LoggingTargetTable table) const {
-	return make_uniq<InMemoryLogStorageScanState>(table);
+std::unique_ptr<LogStorageScanState> InMemoryLogStorage::CreateScanState(LoggingTargetTable table) const {
+	return std::make_unique<InMemoryLogStorageScanState>(table);
 }
 
 bool InMemoryLogStorage::Scan(LogStorageScanState &state, DataChunk &result) const {
-	unique_lock<mutex> lck(lock);
+	absl::MutexLock lck(lock);
 	auto &in_mem_scan_state = state.Cast<InMemoryLogStorageScanState>();
 	return GetBuffer(in_mem_scan_state.table).Scan(in_mem_scan_state.scan_state, result);
 }
 
 optional_idx InMemoryLogStorage::GetScanRowCount(LoggingTargetTable table) const {
-	unique_lock<mutex> lck(lock);
+	absl::MutexLock lck(lock);
 	return GetBuffer(table).Count();
 }
 
 void InMemoryLogStorage::InitializeScan(LogStorageScanState &state) const {
-	unique_lock<mutex> lck(lock);
+	absl::MutexLock lck(lock);
 	auto &in_mem_scan_state = state.Cast<InMemoryLogStorageScanState>();
 	GetBuffer(in_mem_scan_state.table)
 	    .InitializeScan(in_mem_scan_state.scan_state, ColumnDataScanProperties::DISALLOW_ZERO_COPY);

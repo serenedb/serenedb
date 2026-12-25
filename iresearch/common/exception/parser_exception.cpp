@@ -1,6 +1,6 @@
 #include "iresearch/common/exception/parser_exception.hpp"
 #include "iresearch/common/query_location.hpp"
-#include "iresearch/common/to_string.hpp"
+#include <string>
 #include "iresearch/parser/query_error_context.hpp"
 
 namespace duckdb {
@@ -8,7 +8,7 @@ namespace duckdb {
 ParserException::ParserException(std::string_view msg) : Exception(ExceptionType::PARSER, msg) {
 }
 
-ParserException::ParserException(const unordered_map<string, string> &extra_info, std::string_view msg)
+ParserException::ParserException(const irs::containers::NodeHashMap<std::string, std::string> &extra_info, std::string_view msg)
     : Exception(extra_info, ExceptionType::PARSER, msg) {
 }
 

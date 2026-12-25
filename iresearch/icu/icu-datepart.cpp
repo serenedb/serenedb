@@ -6,7 +6,7 @@
 #include "iresearch/icu/icu-datepart-stats.hpp"
 #include "iresearch/icu/icu-datefunc.hpp"
 
-#include "iresearch/main/extension/extension_loader.hpp"
+#include "iresearch/function/built_in_functions.hpp"
 #include "iresearch/common/enums/date_part_specifier.hpp"
 #include "iresearch/common/types/date.hpp"
 #include "iresearch/common/types/timestamp.hpp"
@@ -255,7 +255,7 @@ struct ICUDatePart : public ICUDateFunc {
 	struct BindAdapterData : public BindData {
 		using result_t = RESULT_TYPE;
 		typedef result_t (*adapter_t)(Calendar *calendar, const uint64_t micros);
-		using adapters_t = vector<adapter_t>;
+		using adapters_t = std::vector<adapter_t>;
 
 		BindAdapterData(ClientContext &context, adapter_t adapter_p) : BindData(context), adapters(1, adapter_p) {
 		}
@@ -271,8 +271,8 @@ struct ICUDatePart : public ICUDateFunc {
 			return BindData::Equals(other_p) && adapters == other.adapters;
 		}
 
-		duckdb::unique_ptr<FunctionData> Copy() const override {
-			return make_uniq<BindAdapterData>(*this);
+		std::unique_ptr<FunctionData> Copy() const override {
+			return std::make_unique<BindAdapterData>(*this);
 		}
 	};
 
@@ -301,12 +301,12 @@ struct ICUDatePart : public ICUDateFunc {
 		auto calendar = calendar_ptr.get();
 
 		UnaryExecutor::Execute<INPUT_TYPE, RESULT_TYPE>(date_arg, result,
-		                                                [&](INPUT_TYPE input) -> optional<RESULT_TYPE> {
+		                                                [&](INPUT_TYPE input) -> std::optional<RESULT_TYPE> {
 			                                                if (input.IsFinite()) {
 				                                                const auto micros = SetTime(calendar, input);
 				                                                return info.adapters[0](calendar, micros);
 			                                                } else {
-				                                                return nullopt;
+				                                                return std::nullopt;
 			                                                }
 		                                                });
 	}
@@ -324,7 +324,7 @@ struct ICUDatePart : public ICUDateFunc {
 		auto calendar = calendar_ptr.get();
 
 		BinaryExecutor::Execute<string_t, INPUT_TYPE, RESULT_TYPE>(
-		    part_arg, date_arg, result, [&](string_t specifier, INPUT_TYPE input) -> optional<RESULT_TYPE> {
+		    part_arg, date_arg, result, [&](string_t specifier, INPUT_TYPE input) -> std::optional<RESULT_TYPE> {
 			    if (input.IsFinite()) {
 				    const auto micros = SetTime(calendar, input);
 				    const auto part_code = GetDatePartSpecifier(specifier.AsView());
@@ -336,21 +336,21 @@ struct ICUDatePart : public ICUDateFunc {
 					    return adapter(calendar, micros);
 				    }
 			    } else {
-				    return nullopt;
+				    return std::nullopt;
 			    }
 		    });
 	}
 
 	struct BindStructData : public BindData {
-		using part_codes_t = vector<DatePartSpecifier>;
-		using bigints_t = vector<part_bigint_t>;
-		using doubles_t = vector<part_double_t>;
+		using part_codes_t = std::vector<DatePartSpecifier>;
+		using bigints_t = std::vector<part_bigint_t>;
+		using doubles_t = std::vector<part_double_t>;
 
 		BindStructData(ClientContext &context, part_codes_t part_codes_p)
 		    : BindData(context), part_codes(std::move(part_codes_p)) {
 			InitFactories();
 		}
-		BindStructData(const string &tz_setting_p, const string &cal_setting_p, part_codes_t part_codes_p)
+		BindStructData(const std::string &tz_setting_p, const std::string &cal_setting_p, part_codes_t part_codes_p)
 		    : BindData(tz_setting_p, cal_setting_p), part_codes(std::move(part_codes_p)) {
 			InitFactories();
 		}
@@ -367,8 +367,8 @@ struct ICUDatePart : public ICUDateFunc {
 			return BindData::Equals(other_p) && part_codes == other.part_codes;
 		}
 
-		duckdb::unique_ptr<FunctionData> Copy() const override {
-			return make_uniq<BindStructData>(*this);
+		std::unique_ptr<FunctionData> Copy() const override {
+			return std::make_unique<BindStructData>(*this);
 		}
 
 		void InitFactories() {
@@ -443,13 +443,13 @@ struct ICUDatePart : public ICUDateFunc {
 	}
 
 	template <typename BIND_TYPE>
-	static duckdb::unique_ptr<FunctionData> BindAdapter(ClientContext &context, BoundScalarFunction &bound_function,
-	                                                    vector<duckdb::unique_ptr<Expression>> &arguments,
+	static std::unique_ptr<FunctionData> BindAdapter(ClientContext &context, BoundScalarFunction &bound_function,
+	                                                    std::vector<std::unique_ptr<Expression>> &arguments,
 	                                                    typename BIND_TYPE::adapter_t adapter) {
-		return make_uniq<BIND_TYPE>(context, adapter);
+		return std::make_unique<BIND_TYPE>(context, adapter);
 	}
 
-	static duckdb::unique_ptr<FunctionData> BindUnaryDatePart(BindScalarFunctionInput &input) {
+	static std::unique_ptr<FunctionData> BindUnaryDatePart(BindScalarFunctionInput &input) {
 		auto &bound_function = input.GetBoundFunction();
 		auto &context = input.GetClientContext();
 		auto &arguments = input.GetArguments();
@@ -466,7 +466,7 @@ struct ICUDatePart : public ICUDateFunc {
 		}
 	}
 
-	static duckdb::unique_ptr<FunctionData> BindBinaryDatePart(BindScalarFunctionInput &input) {
+	static std::unique_ptr<FunctionData> BindBinaryDatePart(BindScalarFunctionInput &input) {
 		auto &bound_function = input.GetBoundFunction();
 		auto &context = input.GetClientContext();
 		auto &arguments = input.GetArguments();
@@ -499,7 +499,7 @@ struct ICUDatePart : public ICUDateFunc {
 		return BindAdapter<data_t>(context, bound_function, arguments, nullptr);
 	}
 
-	static duckdb::unique_ptr<FunctionData> BindStruct(BindScalarFunctionInput &input) {
+	static std::unique_ptr<FunctionData> BindStruct(BindScalarFunctionInput &input) {
 		auto &bound_function = input.GetBoundFunction();
 		auto &context = input.GetClientContext();
 		auto &arguments = input.GetArguments();
@@ -516,6 +516,7 @@ struct ICUDatePart : public ICUDateFunc {
 				throw BinderException("%s requires non-empty lists of part names", bound_function.GetName());
 			}
 
+			part_codes.reserve(list_children.size());
 			for (size_t col = 0; col < list_children.size(); ++col) {
 				const auto &part_value = list_children[col];
 				if (part_value.IsNull()) {
@@ -530,9 +531,9 @@ struct ICUDatePart : public ICUDateFunc {
 				name_collision_set.insert(part_name);
 				part_codes.emplace_back(part_code);
 				if (IsBigintDatepart(part_code)) {
-					struct_children.emplace_back(make_pair(part_name, LogicalType::BIGINT));
+					struct_children.emplace_back(std::make_pair(part_name, LogicalType::BIGINT));
 				} else {
-					struct_children.emplace_back(make_pair(part_name, LogicalType::DOUBLE));
+					struct_children.emplace_back(std::make_pair(part_name, LogicalType::DOUBLE));
 				}
 			}
 		} else {
@@ -540,7 +541,7 @@ struct ICUDatePart : public ICUDateFunc {
 		}
 
 		bound_function.SetReturnType(LogicalType::STRUCT(std::move(struct_children)));
-		return make_uniq<BindStructData>(context, std::move(part_codes));
+		return std::make_unique<BindStructData>(context, std::move(part_codes));
 	}
 
 	static void SerializeStructFunction(Serializer &serializer, const optional_ptr<FunctionData> bind_data,
@@ -552,12 +553,12 @@ struct ICUDatePart : public ICUDateFunc {
 		serializer.WriteProperty(102, "part_codes", info.part_codes);
 	}
 
-	static duckdb::unique_ptr<FunctionData> DeserializeStructFunction(Deserializer &deserializer,
+	static std::unique_ptr<FunctionData> DeserializeStructFunction(Deserializer &deserializer,
 	                                                                  BoundScalarFunction &bound_function) {
-		auto tz_setting = deserializer.ReadProperty<string>(100, "tz_setting");
-		auto cal_setting = deserializer.ReadProperty<string>(101, "cal_setting");
-		auto part_codes = deserializer.ReadProperty<vector<DatePartSpecifier>>(102, "part_codes");
-		return make_uniq<BindStructData>(tz_setting, cal_setting, std::move(part_codes));
+		auto tz_setting = deserializer.ReadProperty<std::string>(100, "tz_setting");
+		auto cal_setting = deserializer.ReadProperty<std::string>(101, "cal_setting");
+		auto part_codes = deserializer.ReadProperty<std::vector<DatePartSpecifier>>(102, "part_codes");
+		return std::make_unique<BindStructData>(tz_setting, cal_setting, std::move(part_codes));
 	}
 
 	template <typename INPUT_TYPE, typename RESULT_TYPE>
@@ -570,14 +571,14 @@ struct ICUDatePart : public ICUDateFunc {
 	}
 
 	template <typename RESULT_TYPE = int64_t>
-	static void AddUnaryPartCodeFunctions(const Identifier &name, ExtensionLoader &loader,
+	static void AddUnaryPartCodeFunctions(const Identifier &name, BuiltinFunctions &loader,
 	                                      const LogicalType &result_type = LogicalType::BIGINT,
 	                                      ArgProperties unary_arg0_props = {}) {
 		ScalarFunctionSet set {name};
 		set.AddFunction(GetUnaryPartCodeFunction<timestamp_tz_t, RESULT_TYPE>(LogicalType::TIMESTAMP_TZ, result_type));
 		set.SetFallible();
 		set.SetUnaryArgProperties(unary_arg0_props);
-		loader.RegisterFunction(set);
+		loader.AddFunction(set);
 	}
 
 	template <typename INPUT_TYPE, typename RESULT_TYPE>
@@ -600,15 +601,15 @@ struct ICUDatePart : public ICUDateFunc {
 		return result;
 	}
 
-	static void AddDatePartFunctions(const Identifier &name, ExtensionLoader &loader) {
+	static void AddDatePartFunctions(const Identifier &name, BuiltinFunctions &loader) {
 		ScalarFunctionSet set {name};
 		set.AddFunction(GetBinaryPartCodeFunction<timestamp_tz_t, double>(LogicalType::TIMESTAMP_TZ));
 		set.AddFunction(GetStructFunction<timestamp_tz_t>(LogicalType::TIMESTAMP_TZ));
 		set.SetFallible();
-		loader.RegisterFunction(set);
+		loader.AddFunction(set);
 	}
 
-	static duckdb::unique_ptr<FunctionData> BindLastDate(BindScalarFunctionInput &input) {
+	static std::unique_ptr<FunctionData> BindLastDate(BindScalarFunctionInput &input) {
 		auto &bound_function = input.GetBoundFunction();
 		auto &context = input.GetClientContext();
 		auto &arguments = input.GetArguments();
@@ -624,14 +625,14 @@ struct ICUDatePart : public ICUDateFunc {
 		fun.SetBucketRewriteCallback(ICULastDayBucketRewrite);
 		return fun;
 	}
-	static void AddLastDayFunctions(const Identifier &name, ExtensionLoader &loader) {
+	static void AddLastDayFunctions(const Identifier &name, BuiltinFunctions &loader) {
 		ScalarFunctionSet set {name};
 		set.AddFunction(GetLastDayFunction<timestamp_tz_t>(LogicalType::TIMESTAMP_TZ));
 		set.SetFallible();
-		loader.RegisterFunction(set);
+		loader.AddFunction(set);
 	}
 
-	static unique_ptr<FunctionData> BindMonthName(BindScalarFunctionInput &input) {
+	static std::unique_ptr<FunctionData> BindMonthName(BindScalarFunctionInput &input) {
 		auto &context = input.GetClientContext();
 		auto &bound_function = input.GetBoundFunction();
 		auto &arguments = input.GetArguments();
@@ -646,14 +647,14 @@ struct ICUDatePart : public ICUDateFunc {
 		fun.SetBucketRewriteCallback(ICUMonthNameBucketRewrite);
 		return fun;
 	}
-	static void AddMonthNameFunctions(const Identifier &name, ExtensionLoader &loader) {
+	static void AddMonthNameFunctions(const Identifier &name, BuiltinFunctions &loader) {
 		ScalarFunctionSet set {name};
 		set.AddFunction(GetMonthNameFunction<timestamp_tz_t>(LogicalType::TIMESTAMP_TZ));
 		set.SetFallible();
-		loader.RegisterFunction(set);
+		loader.AddFunction(set);
 	}
 
-	static unique_ptr<FunctionData> BindDayName(BindScalarFunctionInput &input) {
+	static std::unique_ptr<FunctionData> BindDayName(BindScalarFunctionInput &input) {
 		auto &context = input.GetClientContext();
 		auto &bound_function = input.GetBoundFunction();
 		auto &arguments = input.GetArguments();
@@ -668,15 +669,15 @@ struct ICUDatePart : public ICUDateFunc {
 		fun.SetBucketRewriteCallback(ICUDayNameBucketRewrite);
 		return fun;
 	}
-	static void AddDayNameFunctions(const Identifier &name, ExtensionLoader &loader) {
+	static void AddDayNameFunctions(const Identifier &name, BuiltinFunctions &loader) {
 		ScalarFunctionSet set {name};
 		set.AddFunction(GetDayNameFunction<timestamp_tz_t>(LogicalType::TIMESTAMP_TZ));
 		set.SetFallible();
-		loader.RegisterFunction(set);
+		loader.AddFunction(set);
 	}
 };
 
-void RegisterICUDatePartFunctions(ExtensionLoader &loader) {
+void RegisterICUDatePartFunctions(BuiltinFunctions &loader) {
 	// register the individual operators
 
 	// year/decade use CAL_YEAR (year-of-era, positive in both BC and AD), which is non-monotonic

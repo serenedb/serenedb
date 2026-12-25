@@ -4,68 +4,55 @@
 #include "iresearch/main/query_result.hpp"
 #include "iresearch/parser/keyword_helper.hpp"
 #include "iresearch/parser/simplified_token.hpp"
-
-#include "utf8proc.hpp"
+#include "iresearch/icu/text/text_normalizer.hpp"
+#include "iresearch/utils/utf8_character_utils.hpp"
+#include "iresearch/utils/utf8_utils.hpp"
 
 #include <absl/base/attributes.h>
-#include <absl/cleanup/cleanup.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 
 namespace duckdb {
 // Helper function to generate column names
-static string GenerateColumnName(const idx_t total_cols, const idx_t col_number,
+static std::string GenerateColumnName(const idx_t total_cols, const idx_t col_number,
                                  std::string_view prefix = "column") {
 	auto max_digits = NumericHelper::UnsignedLength(total_cols - 1);
 	auto digits = NumericHelper::UnsignedLength(col_number);
-	return absl::StrCat(prefix, string(NumericCast<idx_t>(max_digits - digits), '0'), col_number);
+	return absl::StrCat(prefix, std::string(NumericCast<idx_t>(max_digits - digits), '0'), col_number);
 }
 
-// Helper function for UTF-8 aware space trimming
 static std::string_view TrimWhitespace(std::string_view col_name ABSL_ATTRIBUTE_LIFETIME_BOUND) {
-	utf8proc_int32_t codepoint;
-	const auto str = reinterpret_cast<const utf8proc_uint8_t *>(col_name.data());
-	const idx_t size = col_name.size();
-	// Find the first character that is not left trimmed
 	idx_t begin = 0;
-	while (begin < size) {
-		auto bytes = utf8proc_iterate(str + begin, NumericCast<utf8proc_ssize_t>(size - begin), &codepoint);
-		D_ASSERT(bytes > 0);
-		if (utf8proc_category(codepoint) != UTF8PROC_CATEGORY_ZS) {
-			break;
-		}
-		begin += NumericCast<idx_t>(bytes);
-	}
-
-	// Find the last character that is not right trimmed
-	idx_t end = begin;
-	for (auto next = begin; next < col_name.size();) {
-		auto bytes = utf8proc_iterate(str + next, NumericCast<utf8proc_ssize_t>(size - next), &codepoint);
-		D_ASSERT(bytes > 0);
-		next += NumericCast<idx_t>(bytes);
-		if (utf8proc_category(codepoint) != UTF8PROC_CATEGORY_ZS) {
+	idx_t end = 0;
+	for (idx_t next = 0; next < col_name.size();) {
+		uint32_t codepoint;
+		const auto bytes = irs::utf8_utils::DecodeWellFormed(col_name.data() + next, col_name.size() - next, codepoint);
+		const bool space = bytes != 0 && irs::utf8_utils::CharGeneralCategory(codepoint) ==
+		                                     irs::utf8_utils::GeneralCategory('Z', 's');
+		next += bytes != 0 ? bytes : 1;
+		if (!space) {
 			end = next;
+		} else if (end == 0) {
+			begin = next;
 		}
 	}
-
-	// return the trimmed string
-	return col_name.substr(begin, end - begin);
+	return col_name.substr(begin, end > begin ? end - begin : 0);
 }
 
-bool NormalizeThis(const KeywordCategory category, const string &col_name) {
+bool NormalizeThis(const KeywordCategory category, const std::string &col_name) {
 	return category == KeywordCategory::KEYWORD_UNRESERVED || category == KeywordCategory::KEYWORD_TYPE_FUNC ||
 	       category == KeywordCategory::KEYWORD_RESERVED;
 }
 
-static string NormalizeColumnName(const string &col_name) {
-	// normalize UTF8 characters to NFKD
-	auto nfkd = utf8proc_NFKD(reinterpret_cast<const utf8proc_uint8_t *>(col_name.c_str()),
-	                          NumericCast<utf8proc_ssize_t>(col_name.size()));
-	absl::Cleanup free_nfkd = [nfkd] { free(nfkd); };
-	const std::string_view col_name_nfkd = const_char_ptr_cast(nfkd);
+static std::string NormalizeColumnName(const std::string &col_name) {
+	constexpr auto FORM = text::NormalizationForm::NFKD;
+	std::string col_name_nfkd;
+	col_name_nfkd.resize_and_overwrite(text::Normalizer::Utf8Bound(FORM, col_name.size()), [&](char *data, size_t) {
+		return text::Normalizer::Normalize(FORM, col_name, data);
+	});
 
 	// only keep ASCII characters 0-9 a-z A-Z and replace spaces with regular whitespace
-	string col_name_ascii;
+	std::string col_name_ascii;
 	for (idx_t i = 0; i < col_name_nfkd.size(); i++) {
 		if (col_name_nfkd[i] == '_' || (col_name_nfkd[i] >= '0' && col_name_nfkd[i] <= '9') ||
 		    (col_name_nfkd[i] >= 'A' && col_name_nfkd[i] <= 'Z') ||
@@ -77,8 +64,8 @@ static string NormalizeColumnName(const string &col_name) {
 	}
 
 	// trim whitespace and replace remaining whitespace by _
-	const auto col_name_trimmed = TrimWhitespace(col_name_ascii);
-	string col_name_cleaned;
+	const auto col_name_trimmed = absl::StripAsciiWhitespace(col_name_ascii);
+	std::string col_name_cleaned;
 	bool in_whitespace = false;
 	for (idx_t i = 0; i < col_name_trimmed.size(); i++) {
 		if (col_name_trimmed[i] == ' ') {
@@ -108,15 +95,15 @@ static string NormalizeColumnName(const string &col_name) {
 	return col_name_cleaned;
 }
 
-static void ReplaceNames(vector<Identifier> &detected_names, CSVStateMachine &state_machine,
-                         unordered_map<idx_t, vector<LogicalType>> &best_sql_types_candidates_per_column_idx,
+static void ReplaceNames(std::vector<Identifier> &detected_names, CSVStateMachine &state_machine,
+                         irs::containers::NodeHashMap<idx_t, std::vector<LogicalType>> &best_sql_types_candidates_per_column_idx,
                          CSVReaderOptions &options, const MultiFileOptions &file_options,
-                         const vector<HeaderValue> &best_header_row, CSVErrorHandler &error_handler) {
+                         const std::vector<HeaderValue> &best_header_row, CSVErrorHandler &error_handler) {
 	auto &dialect_options = state_machine.dialect_options;
 	if (!options.columns_set) {
 		if (file_options.hive_partitioning || file_options.union_by_name || options.multi_file_reader) {
 			// Just do the replacement
-			for (idx_t i = 0; i < MinValue<idx_t>(detected_names.size(), options.name_list.size()); i++) {
+			for (idx_t i = 0; i < std::min<idx_t>(detected_names.size(), options.name_list.size()); i++) {
 				detected_names[i] = options.name_list[i];
 			}
 			return;
@@ -153,7 +140,7 @@ static void ReplaceNames(vector<Identifier> &detected_names, CSVStateMachine &st
 }
 
 // If our columns were set by the user, we verify if their names match with the first row
-bool CSVSniffer::DetectHeaderWithSetColumn(ClientContext &context, vector<HeaderValue> &best_header_row,
+bool CSVSniffer::DetectHeaderWithSetColumn(ClientContext &context, std::vector<HeaderValue> &best_header_row,
                                            const SetColumns &set_columns, CSVReaderOptions &options) {
 	bool has_header = true;
 	idx_t mismatch = 0;
@@ -183,7 +170,7 @@ bool CSVSniffer::DetectHeaderWithSetColumn(ClientContext &context, vector<Header
 		// valid data), so we keep the row instead of dropping it -- matching PG's
 		// COPY FROM, which never auto-skips a header.
 		bool first_row_consistent = true;
-		string number_buffer;
+		std::string number_buffer;
 		for (idx_t col = 0; col < set_columns.Size(); col++) {
 			// try cast to sql_type of column
 			const auto &sql_type = (*set_columns.types)[col];
@@ -204,7 +191,7 @@ bool CSVSniffer::DetectHeaderWithSetColumn(ClientContext &context, vector<Header
 	return has_header;
 }
 
-bool EmptyHeader(const string &col_name, bool is_null, bool normalize) {
+bool EmptyHeader(const std::string &col_name, bool is_null, bool normalize) {
 	if (col_name.empty() || is_null) {
 		return true;
 	}
@@ -222,11 +209,11 @@ bool EmptyHeader(const string &col_name, bool is_null, bool normalize) {
 	return true;
 }
 
-vector<Identifier> CSVSniffer::DetectHeaderInternal(
-    ClientContext &context, vector<HeaderValue> &best_header_row, CSVStateMachine &state_machine,
-    const SetColumns &set_columns, unordered_map<idx_t, vector<LogicalType>> &best_sql_types_candidates_per_column_idx,
+std::vector<Identifier> CSVSniffer::DetectHeaderInternal(
+    ClientContext &context, std::vector<HeaderValue> &best_header_row, CSVStateMachine &state_machine,
+    const SetColumns &set_columns, irs::containers::NodeHashMap<idx_t, std::vector<LogicalType>> &best_sql_types_candidates_per_column_idx,
     CSVReaderOptions &options, const MultiFileOptions &file_options, CSVErrorHandler &error_handler) {
-	vector<Identifier> detected_names;
+	std::vector<Identifier> detected_names;
 	auto &dialect_options = state_machine.dialect_options;
 	dialect_options.num_cols = best_sql_types_candidates_per_column_idx.size();
 	if (best_header_row.empty()) {
@@ -267,7 +254,7 @@ vector<Identifier> CSVSniffer::DetectHeaderInternal(
 		bool first_row_consistent = true;
 		bool all_varchar = true;
 		bool first_row_nulls = true;
-		string number_buffer;
+		std::string number_buffer;
 		for (idx_t col = 0; col < best_header_row.size(); col++) {
 			if (!best_header_row[col].IsNull()) {
 				first_row_nulls = false;
@@ -305,7 +292,7 @@ vector<Identifier> CSVSniffer::DetectHeaderInternal(
 		}
 		// get header names from CSV
 		for (idx_t col = 0; col < best_header_row.size(); col++) {
-			string &col_name = best_header_row[col].value;
+			std::string &col_name = best_header_row[col].value;
 
 			// generate name if field is empty
 			if (EmptyHeader(col_name, best_header_row[col].is_null, options.normalize_names)) {
@@ -320,10 +307,10 @@ vector<Identifier> CSVSniffer::DetectHeaderInternal(
 			}
 		}
 		QueryResult::DeduplicateNames(
-		    best_header_row.size(), [&](idx_t col) -> const string & { return best_header_row[col].value; },
-		    [&](idx_t col, string &&name) { best_header_row[col].value = std::move(name); }, [](idx_t) { return true; },
+		    best_header_row.size(), [&](idx_t col) -> const std::string & { return best_header_row[col].value; },
+		    [&](idx_t col, std::string &&name) { best_header_row[col].value = std::move(name); }, [](idx_t) { return true; },
 		    "_");
-		detected_names.reserve(MaxValue<idx_t>(best_header_row.size(), dialect_options.num_cols));
+		detected_names.reserve(std::max<idx_t>(best_header_row.size(), dialect_options.num_cols));
 		for (auto &header : best_header_row) {
 			detected_names.emplace_back(header.value);
 		}

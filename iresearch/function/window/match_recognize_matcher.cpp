@@ -23,7 +23,7 @@ static idx_t MinConsumption(const MatchRecognizePattern &node) {
 		return total;
 	}
 	case MatchRecognizePatternType::ALTERNATION:
-		return MinValue(MinConsumption(*node.children[0]), MinConsumption(*node.children[1]));
+		return std::min(MinConsumption(*node.children[0]), MinConsumption(*node.children[1]));
 	case MatchRecognizePatternType::QUANTIFIER: {
 		if (!node.min_count.IsValid() || node.min_count.GetIndex() == 0) {
 			return 0;
@@ -78,7 +78,7 @@ void PatternProgram::Compile(const MatchRecognizePattern &node, idx_t limit, boo
 		const idx_t declared_min = node.min_count.IsValid() ? node.min_count.GetIndex() : 0;
 		const idx_t consumption = MinConsumption(child_node);
 		const idx_t reachable = consumption == 0 ? limit + 1 : limit / consumption + 1;
-		const idx_t min_count = MinValue(declared_min, reachable);
+		const idx_t min_count = std::min(declared_min, reachable);
 		for (idx_t i = 0; i < min_count; i++) {
 			Compile(child_node, limit, inner);
 		}
@@ -95,8 +95,8 @@ void PatternProgram::Compile(const MatchRecognizePattern &node, idx_t limit, boo
 			code[split].alternative = reluctant ? again : leave;
 			break;
 		}
-		const auto max_count = MinValue(node.max_count.GetIndex(), min_count + reachable);
-		vector<idx_t> exits;
+		const auto max_count = std::min(node.max_count.GetIndex(), min_count + reachable);
+		std::vector<idx_t> exits;
 		for (idx_t i = min_count; i < max_count; i++) {
 			auto split = Emit(PatternOp::SPLIT);
 			const auto again = code.size();
@@ -136,8 +136,8 @@ void PatternProgram::Push(const PatternInstruction &instruction) {
 }
 
 PatternMatcher::PatternMatcher(ClientContext &context_p, const PatternProgram &program_p,
-                               const SymbolMatcher &symbol_matches_p, vector<idx_t> &classifiers_p,
-                               vector<uint8_t> &excluded_rows_p, PatternMemo memo_p)
+                               const SymbolMatcher &symbol_matches_p, std::vector<idx_t> &classifiers_p,
+                               std::vector<uint8_t> &excluded_rows_p, PatternMemo memo_p)
     : context(context_p), program(program_p), symbol_matches(symbol_matches_p), classifiers(classifiers_p),
       excluded_rows(excluded_rows_p), memo(memo_p), row_count(classifiers_p.size()),
       max_states(Settings::Get<MatchRecognizeMaxStatesSetting>(context_p)) {
@@ -169,7 +169,7 @@ idx_t PatternMatcher::StateLimit(idx_t rows) const {
 	if (program.code.size() > NumericLimits<idx_t>::Maximum() / states_per_instruction) {
 		return 0;
 	}
-	return MaxValue(max_states, program.code.size() * states_per_instruction);
+	return std::max(max_states, program.code.size() * states_per_instruction);
 }
 
 void PatternMatcher::BeginPartition() {

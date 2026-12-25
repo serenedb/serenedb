@@ -25,16 +25,16 @@ struct ExportedTableData {
 	}
 
 	//! Path to be exported
-	string file_path;
+	std::string file_path;
 	//! Not Null columns, if any
-	vector<Identifier> not_null_columns;
+	std::vector<Identifier> not_null_columns;
 
 	void Serialize(Serializer &serializer) const;
 	static ExportedTableData Deserialize(Deserializer &deserializer);
 };
 
 struct ExportedTableInfo {
-	ExportedTableInfo(TableCatalogEntry &entry, ExportedTableData table_data_p, vector<Identifier> &not_null_columns_p);
+	ExportedTableInfo(TableCatalogEntry &entry, ExportedTableData table_data_p, std::vector<Identifier> &not_null_columns_p);
 	ExportedTableInfo(ClientContext &context, ExportedTableData table_data);
 
 	TableCatalogEntry &entry;
@@ -55,10 +55,10 @@ public:
 	BoundExportData() : ParseInfo(TYPE) {
 	}
 
-	vector<ExportedTableInfo> data;
+	std::vector<ExportedTableInfo> data;
 
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<ParseInfo> Deserialize(Deserializer &deserializer);
+	static std::unique_ptr<ParseInfo> Deserialize(Deserializer &deserializer);
 };
 
 } // namespace duckdb

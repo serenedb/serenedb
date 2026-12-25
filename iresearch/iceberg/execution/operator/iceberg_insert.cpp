@@ -1,4 +1,6 @@
 #include "iresearch/iceberg/execution/operator/iceberg_insert.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/main/settings.hpp"
 
 #include "iresearch/catalog/catalog_entry/copy_function_catalog_entry.hpp"
 #include "iresearch/logging/logger.hpp"
@@ -64,16 +66,16 @@ IcebergInsert::IcebergInsert(PhysicalPlan &physical_plan, LogicalOperator &op)
     : PhysicalOperator(physical_plan, PhysicalOperatorType::EXTENSION, op.types, 1), table(nullptr) {
 }
 
-IcebergInsert::IcebergInsert(PhysicalPlan &physical_plan, const vector<LogicalType> &types, TableCatalogEntry &table)
+IcebergInsert::IcebergInsert(PhysicalPlan &physical_plan, const std::vector<LogicalType> &types, TableCatalogEntry &table)
     : PhysicalOperator(physical_plan, PhysicalOperatorType::EXTENSION, types, 1), table(&table) {
 }
 
-IcebergCopyOptions::IcebergCopyOptions(unique_ptr<CopyInfo> info_p, CopyFunction copy_function_p)
+IcebergCopyOptions::IcebergCopyOptions(std::unique_ptr<CopyInfo> info_p, CopyFunction copy_function_p)
     : info(std::move(info_p)), copy_function(std::move(copy_function_p)) {
 }
 
 IcebergCopyInput::IcebergCopyInput(ClientContext &context, const IcebergTableMetadata &table_metadata,
-                                   const IcebergTableSchema &schema, unique_ptr<BoundCreateTableInfo> ctas_info_p)
+                                   const IcebergTableSchema &schema, std::unique_ptr<BoundCreateTableInfo> ctas_info_p)
     : table_metadata(table_metadata), schema(schema), ctas_info(std::move(ctas_info_p)) {
 	if (!ctas_info) {
 		auto &fs = FileSystem::GetFileSystem(context);
@@ -86,7 +88,7 @@ IcebergCopyInput::IcebergCopyInput(ClientContext &context, const IcebergTableMet
 	}
 }
 
-static void StripTrailingSeparator(FileSystem &fs, string &path) {
+static void StripTrailingSeparator(FileSystem &fs, std::string &path) {
 	auto sep = fs.PathSeparator(path);
 	if (!absl::EndsWith(path, sep)) {
 		return;
@@ -98,16 +100,16 @@ IcebergInsertGlobalState::IcebergInsertGlobalState(ClientContext &context)
     : GlobalSinkState(), context(context), insert_count(0) {
 }
 
-unique_ptr<GlobalSinkState> IcebergInsert::GetGlobalSinkState(ClientContext &context) const {
-	return make_uniq<IcebergInsertGlobalState>(context);
+std::unique_ptr<GlobalSinkState> IcebergInsert::GetGlobalSinkState(ClientContext &context) const {
+	return std::make_unique<IcebergInsertGlobalState>(context);
 }
 
 //===--------------------------------------------------------------------===//
 // Sink
 //===--------------------------------------------------------------------===//
 
-static vector<idx_t> GetColumnPath(const ColumnIndex &column_index) {
-	vector<idx_t> path;
+static std::vector<idx_t> GetColumnPath(const ColumnIndex &column_index) {
+	std::vector<idx_t> path;
 	path.reserve(column_index.ChildIndexCount());
 	for (auto &child_index : column_index.GetChildIndexes()) {
 		path.push_back(child_index.GetPrimaryIndex());
@@ -128,7 +130,7 @@ static bool IsTopLevelColumnSourceId(const IcebergTableSchema &schema, idx_t sou
 	return column_index.ChildIndexCount() == 0;
 }
 
-static string GetColumnNameBySourceId(const IcebergTableSchema &schema, idx_t source_id) {
+static std::string GetColumnNameBySourceId(const IcebergTableSchema &schema, idx_t source_id) {
 	return schema.GetColumnByFieldId(source_id).name;
 }
 
@@ -140,7 +142,7 @@ static bool IsWrittenToDataFile(const LogicalType &type) {
 //! The type used to write a column, with the omitted fields left out. Parquet keeps nullness in the definition
 //! levels of a value's leaves, so a container left without any leaf cannot be written. `path` names the position
 //! of `type` in the column, so that an error points at the container that has no leaf left.
-static LogicalType GetWrittenType(const LogicalType &type, const string &path) {
+static LogicalType GetWrittenType(const LogicalType &type, const std::string &path) {
 	D_ASSERT(IsWrittenToDataFile(type));
 	switch (type.id()) {
 	case LogicalTypeId::STRUCT: {
@@ -220,10 +222,11 @@ static bool CanWriteIdentityPartitionsDirectly(const IcebergPartitionSpec &spec,
 	return true;
 }
 
-void IcebergInsertGlobalState::AddFiles(DataChunk &chunk, const string &table_name,
+void IcebergInsertGlobalState::AddFiles(DataChunk &chunk, const std::string &table_name,
                                         const IcebergTableMetadata &table_metadata) {
 	// grab lock for written files vector
-	lock_guard<mutex> guard(lock);
+	absl::MutexLock guard(lock);
+	irs::containers::ReserveMore(written_files, chunk.size());
 	for (idx_t r = 0; r < chunk.size(); r++) {
 		IcebergManifestEntry manifest_entry;
 		manifest_entry.status = IcebergManifestEntryStatusType::ADDED;
@@ -231,7 +234,7 @@ void IcebergInsertGlobalState::AddFiles(DataChunk &chunk, const string &table_na
 		// returned chunk has data as defined in
 		// GetCopyFunctionReturnLogicalTypes(CopyFunctionReturnType::WRITTEN_FILE_STATISTICS)
 		auto &data_file = manifest_entry.data_file;
-		data_file.file_path = chunk.GetValue(0, r).GetValue<string>();
+		data_file.file_path = chunk.GetValue(0, r).GetValue<std::string>();
 		data_file.record_count = static_cast<int64_t>(chunk.GetValue(1, r).GetValue<idx_t>());
 		data_file.file_size_in_bytes = static_cast<int64_t>(chunk.GetValue(2, r).GetValue<idx_t>());
 		data_file.content = IcebergManifestEntryContentType::DATA;
@@ -250,7 +253,7 @@ void IcebergInsertGlobalState::AddFiles(DataChunk &chunk, const string &table_na
 
 		// Build a map from partition column name to its partition spec field
 		// To be used later to add partitioning info to the data file
-		case_insensitive_map_t<reference<const IcebergPartitionSpecField>> partition_colname_to_field;
+		case_insensitive_map_t<std::reference_wrapper<const IcebergPartitionSpecField>> partition_colname_to_field;
 
 		// this is a weird case with partitioned inserts.
 		// Lakekeeper requires paritition fields to not have the same names as the columns (if there is a transform)
@@ -272,6 +275,7 @@ void IcebergInsertGlobalState::AddFiles(DataChunk &chunk, const string &table_na
 		if (!partition_values.IsNull()) {
 			// Populate partition_info from the partition values in the chunk
 			auto &partition_children = MapValue::GetChildren(partition_values);
+			irs::containers::ReserveMore(data_file.partition_info, partition_children.size());
 			for (auto &partition_val : partition_children) {
 				auto &struct_val = StructValue::GetChildren(partition_val);
 				auto &partition_name = StringValue::Get(struct_val[0]);
@@ -372,9 +376,9 @@ SinkFinalizeType IcebergInsert::Finalize(Pipeline &pipeline, Event &event, Clien
 	auto &transaction = IcebergTransaction::Get(context, effective_table->catalog);
 	auto &iceberg_transaction = transaction.Cast<IcebergTransaction>();
 
-	vector<IcebergManifestEntry> written_files;
+	std::vector<IcebergManifestEntry> written_files;
 	{
-		lock_guard<mutex> guard(global_state.lock);
+		absl::MutexLock guard(global_state.lock);
 		written_files = std::move(global_state.written_files);
 	}
 
@@ -406,12 +410,12 @@ SinkFinalizeType IcebergInsert::Finalize(Pipeline &pipeline, Event &event, Clien
 //===--------------------------------------------------------------------===//
 // Helpers
 //===--------------------------------------------------------------------===//
-string IcebergInsert::GetName() const {
+std::string IcebergInsert::GetName() const {
 	return "ICEBERG_INSERT";
 }
 
-InsertionOrderPreservingMap<string> IcebergInsert::ParamsToString() const {
-	InsertionOrderPreservingMap<string> result;
+InsertionOrderPreservingMap<std::string> IcebergInsert::ParamsToString() const {
+	InsertionOrderPreservingMap<std::string> result;
 	if (table) {
 		result["Table Name"] = table->name.GetIdentifierName();
 	} else if (ctas_copy_op) {
@@ -427,16 +431,16 @@ InsertionOrderPreservingMap<string> IcebergInsert::ParamsToString() const {
 // Partition Expression Generation
 //===--------------------------------------------------------------------===//
 
-static unique_ptr<Expression> CreateSourceColumnReference(ClientContext &context, const IcebergCopyInput &copy_input,
+static std::unique_ptr<Expression> CreateSourceColumnReference(ClientContext &context, const IcebergCopyInput &copy_input,
                                                           uint64_t source_id) {
 	auto column_index = GetColumnIndexBySourceId(copy_input.schema, source_id);
 	auto primary_index = column_index.GetPrimaryIndex();
 	auto &root_column = *copy_input.schema.columns[primary_index];
-	unique_ptr<Expression> result = make_uniq<BoundReferenceExpression>(root_column.type, primary_index);
+	std::unique_ptr<Expression> result = std::make_unique<BoundReferenceExpression>(root_column.type, primary_index);
 	for (auto &child_index : GetColumnPath(column_index)) {
-		vector<unique_ptr<Expression>> children;
+		std::vector<std::unique_ptr<Expression>> children;
 		children.push_back(std::move(result));
-		children.push_back(make_uniq<BoundConstantExpression>(Value::BIGINT(NumericCast<int64_t>(child_index + 1))));
+		children.push_back(std::make_unique<BoundConstantExpression>(Value::BIGINT(NumericCast<int64_t>(child_index + 1))));
 
 		ErrorData error;
 		FunctionBinder binder(context);
@@ -449,8 +453,8 @@ static unique_ptr<Expression> CreateSourceColumnReference(ClientContext &context
 	return result;
 }
 
-static unique_ptr<Expression> BindTransformFunction(ClientContext &context, const string &name,
-                                                    vector<unique_ptr<Expression>> children) {
+static std::unique_ptr<Expression> BindTransformFunction(ClientContext &context, const std::string &name,
+                                                    std::vector<std::unique_ptr<Expression>> children) {
 	ErrorData error;
 	FunctionBinder binder(context);
 	auto function =
@@ -466,14 +470,14 @@ static unique_ptr<Expression> BindTransformFunction(ClientContext &context, cons
 //! - months: date_diff('month', DATE '1970-01-01', source_column)
 //! - days: date_diff('day', DATE '1970-01-01', source_column)
 //! - hours: date_diff('hour', TIMESTAMP '1970-01-01', source_column)
-static unique_ptr<Expression> GetDateDiffFunction(ClientContext &context, const IcebergCopyInput &copy_input,
-                                                  const string &date_part, uint64_t source_id) {
-	vector<unique_ptr<Expression>> children;
-	children.push_back(make_uniq<BoundConstantExpression>(Value(date_part)));
+static std::unique_ptr<Expression> GetDateDiffFunction(ClientContext &context, const IcebergCopyInput &copy_input,
+                                                  const std::string &date_part, uint64_t source_id) {
+	std::vector<std::unique_ptr<Expression>> children;
+	children.push_back(std::make_unique<BoundConstantExpression>(Value(date_part)));
 	if (date_part == "hour") {
-		children.push_back(make_uniq<BoundConstantExpression>(Value::TIMESTAMP(Timestamp::FromEpochSeconds(0))));
+		children.push_back(std::make_unique<BoundConstantExpression>(Value::TIMESTAMP(Timestamp::FromEpochSeconds(0))));
 	} else {
-		children.push_back(make_uniq<BoundConstantExpression>(Value::DATE(Date::FromDate(Date::EPOCH_YEAR, 1, 1))));
+		children.push_back(std::make_unique<BoundConstantExpression>(Value::DATE(Date::FromDate(Date::EPOCH_YEAR, 1, 1))));
 	}
 
 	auto source = CreateSourceColumnReference(context, copy_input, source_id);
@@ -490,25 +494,25 @@ static unique_ptr<Expression> GetDateDiffFunction(ClientContext &context, const 
 	return BindTransformFunction(context, "date_diff", std::move(children));
 }
 
-static unique_ptr<Expression> GetBucketExpression(ClientContext &context, const IcebergCopyInput &copy_input,
+static std::unique_ptr<Expression> GetBucketExpression(ClientContext &context, const IcebergCopyInput &copy_input,
                                                   uint64_t source_id, const IcebergTransform &transform) {
-	vector<unique_ptr<Expression>> children;
+	std::vector<std::unique_ptr<Expression>> children;
 	children.push_back(
-	    make_uniq<BoundConstantExpression>(Value::INTEGER(static_cast<int32_t>(transform.GetBucketModulo()))));
+	    std::make_unique<BoundConstantExpression>(Value::INTEGER(static_cast<int32_t>(transform.GetBucketModulo()))));
 	children.push_back(CreateSourceColumnReference(context, copy_input, source_id));
 	return BindTransformFunction(context, "iceberg_bucket", std::move(children));
 }
 
-static unique_ptr<Expression> GetTruncateExpression(ClientContext &context, const IcebergCopyInput &copy_input,
+static std::unique_ptr<Expression> GetTruncateExpression(ClientContext &context, const IcebergCopyInput &copy_input,
                                                     uint64_t source_id, const IcebergTransform &transform) {
-	vector<unique_ptr<Expression>> children;
+	std::vector<std::unique_ptr<Expression>> children;
 	children.push_back(
-	    make_uniq<BoundConstantExpression>(Value::INTEGER(static_cast<int32_t>(transform.GetTruncateWidth()))));
+	    std::make_unique<BoundConstantExpression>(Value::INTEGER(static_cast<int32_t>(transform.GetTruncateWidth()))));
 	children.push_back(CreateSourceColumnReference(context, copy_input, source_id));
 	return BindTransformFunction(context, "iceberg_truncate", std::move(children));
 }
 
-static unique_ptr<Expression> GetTransformExpression(ClientContext &context, const IcebergCopyInput &copy_input,
+static std::unique_ptr<Expression> GetTransformExpression(ClientContext &context, const IcebergCopyInput &copy_input,
                                                      uint64_t source_id, const IcebergTransform &transform,
                                                      const char *usage) {
 	switch (transform.Type()) {
@@ -534,7 +538,7 @@ static unique_ptr<Expression> GetTransformExpression(ClientContext &context, con
 	}
 }
 
-static OrderType GetDuckDBOrderType(const string &direction) {
+static OrderType GetDuckDBOrderType(const std::string &direction) {
 	if (absl::EqualsIgnoreCase(direction, "asc")) {
 		return OrderType::ASCENDING;
 	}
@@ -544,7 +548,7 @@ static OrderType GetDuckDBOrderType(const string &direction) {
 	throw NotImplementedException("Unsupported Iceberg sort direction '%s'", direction);
 }
 
-static OrderByNullType GetDuckDBNullOrder(const string &null_order) {
+static OrderByNullType GetDuckDBNullOrder(const std::string &null_order) {
 	if (absl::EqualsIgnoreCase(null_order, "nulls-first")) {
 		return OrderByNullType::NULLS_FIRST;
 	}
@@ -563,6 +567,7 @@ static void GenerateSortOrderExpressions(ClientContext &context, const IcebergCo
 	if (!sort_order.IsSorted()) {
 		return;
 	}
+	irs::containers::ReserveMore(result.order_columns, sort_order.fields.size());
 	for (auto &field : sort_order.fields) {
 		auto expr = GetTransformExpression(context, copy_input, field.source_id, field.transform, "sorting");
 		result.order_columns.emplace_back(GetDuckDBOrderType(field.direction), GetDuckDBNullOrder(field.null_order),
@@ -578,13 +583,13 @@ namespace {
 
 //! One column of the chunk handed to the copy operator, and how to produce it from the child plan.
 struct IcebergWriteColumn {
-	string name;
+	std::string name;
 	LogicalType type;
 	//! Expression over the child plan output (a plain column reference, or a partition transform). Used as the
 	//! projection expression when one is needed, and to tell where the column comes from when it is not.
-	unique_ptr<Expression> source;
+	std::unique_ptr<Expression> source;
 	//! FIELD_IDS entry for the parquet writer; unset for columns that are not written to the file.
-	optional<Value> field_id;
+	std::optional<Value> field_id;
 	//! Added only to route rows by a transformed partition value (e.g. day(ts)); not written to the file.
 	bool is_computed_partition_value = false;
 };
@@ -592,9 +597,9 @@ struct IcebergWriteColumn {
 //! The layout of the chunk that reaches the copy operator. Built once, so that the copy bind
 //! (names/types/FIELD_IDS), the projection and the partition column positions cannot disagree.
 struct IcebergWriteLayout {
-	vector<IcebergWriteColumn> columns;
+	std::vector<IcebergWriteColumn> columns;
 	//! Positions in `columns` used to partition the output.
-	vector<idx_t> partition_columns;
+	std::vector<idx_t> partition_columns;
 
 	//! Identity partitioning routes by written columns, which stay in the file; transformed partition values
 	//! are computed columns that are stripped. PhysicalCopyToFile has a single flag, so they never mix.
@@ -664,7 +669,7 @@ static IcebergWriteLayout BuildWriteLayout(ClientContext &context, const Iceberg
 		IcebergWriteColumn write_column;
 		write_column.name = column.name;
 		write_column.type = GetWrittenType(column.type, column.name);
-		write_column.source = make_uniq<BoundReferenceExpression>(column.type, schema_idx);
+		write_column.source = std::make_unique<BoundReferenceExpression>(column.type, schema_idx);
 		if (write_column.type != column.type) {
 			// casting to the written type drops the omitted fields from the value
 			write_column.source =
@@ -680,7 +685,7 @@ static IcebergWriteLayout BuildWriteLayout(ClientContext &context, const Iceberg
 		IcebergWriteColumn write_column;
 		write_column.name = "_row_id";
 		write_column.type = LogicalType::BIGINT;
-		write_column.source = make_uniq<BoundReferenceExpression>(LogicalType::BIGINT, child_idx++);
+		write_column.source = std::make_unique<BoundReferenceExpression>(LogicalType::BIGINT, child_idx++);
 		write_column.field_id = Value::BIGINT(MultiFileReader::ROW_ID_FIELD_ID);
 		layout.columns.push_back(std::move(write_column));
 	}
@@ -688,7 +693,7 @@ static IcebergWriteLayout BuildWriteLayout(ClientContext &context, const Iceberg
 		IcebergWriteColumn write_column;
 		write_column.name = "_last_updated_sequence_number";
 		write_column.type = LogicalType::BIGINT;
-		write_column.source = make_uniq<BoundReferenceExpression>(LogicalType::BIGINT, child_idx++);
+		write_column.source = std::make_unique<BoundReferenceExpression>(LogicalType::BIGINT, child_idx++);
 		write_column.field_id = Value::BIGINT(MultiFileReader::LAST_UPDATED_SEQUENCE_NUMBER_ID);
 		layout.columns.push_back(std::move(write_column));
 	}
@@ -729,8 +734,8 @@ static IcebergWriteLayout BuildWriteLayout(ClientContext &context, const Iceberg
 	return layout;
 }
 
-vector<IcebergManifestEntry> IcebergInsert::GetInsertManifestEntries(IcebergInsertGlobalState &global_state) {
-	lock_guard<mutex> guard(global_state.lock);
+std::vector<IcebergManifestEntry> IcebergInsert::GetInsertManifestEntries(IcebergInsertGlobalState &global_state) {
+	absl::MutexLock guard(global_state.lock);
 	return std::move(global_state.written_files);
 }
 
@@ -760,7 +765,7 @@ static const idx_t ICEBERG_TABLE_PROPERTY_MAPPING_SIZE =
 } // namespace
 
 IcebergCopyOptions IcebergInsert::GetCopyOptions(ClientContext &context, const IcebergCopyInput &copy_input) {
-	auto info = make_uniq<CopyInfo>();
+	auto info = std::make_unique<CopyInfo>();
 	info->file_path = copy_input.data_path;
 
 	auto file_format = "parquet";
@@ -777,7 +782,7 @@ IcebergCopyOptions IcebergInsert::GetCopyOptions(ClientContext &context, const I
 			field_id_values.emplace_back(column.name, *column.field_id);
 		}
 	}
-	vector<Value> field_input;
+	std::vector<Value> field_input;
 	field_input.push_back(Value::STRUCT(std::move(field_id_values)));
 	info->options["field_ids"] = std::move(field_input);
 	for (auto &option : copy_input.options) {
@@ -828,8 +833,8 @@ IcebergCopyOptions IcebergInsert::GetCopyOptions(ClientContext &context, const I
 
 	// copy_to_bind receives only the columns that end up in the file. Computed partition values are
 	// stripped by PhysicalCopyToFile before writing, so including them would cause a type mismatch.
-	vector<string> names_to_write;
-	vector<LogicalType> types_to_write;
+	std::vector<std::string> names_to_write;
+	std::vector<LogicalType> types_to_write;
 	for (auto &column : layout.columns) {
 		if (column.is_computed_partition_value) {
 			continue;
@@ -904,6 +909,8 @@ IcebergCopyOptions IcebergInsert::GetCopyOptions(ClientContext &context, const I
 
 	// The chunk that reaches the copy operator: written columns followed by any computed partition values.
 	const bool needs_projection = NeedsProjection(layout, copy_input);
+	irs::containers::ReserveMore(result.expected_types, layout.columns.size());
+	irs::containers::ReserveMore(result.names, layout.columns.size());
 	for (auto &column : layout.columns) {
 		result.names.emplace_back(column.name);
 		result.expected_types.push_back(column.type);
@@ -916,9 +923,9 @@ IcebergCopyOptions IcebergInsert::GetCopyOptions(ClientContext &context, const I
 }
 
 static void GenerateProjection(ClientContext &context, PhysicalPlanGenerator &planner,
-                               vector<unique_ptr<Expression>> &expressions, optional_ptr<PhysicalOperator> &plan) {
+                               std::vector<std::unique_ptr<Expression>> &expressions, optional_ptr<PhysicalOperator> &plan) {
 	// push the projection
-	vector<LogicalType> types;
+	std::vector<LogicalType> types;
 	for (auto &expr : expressions) {
 		auto &type = expr->GetReturnType();
 		if (type.id() == LogicalTypeId::HUGEINT) {
@@ -935,9 +942,9 @@ static void GenerateProjection(ClientContext &context, PhysicalPlanGenerator &pl
 }
 
 static void GeneratePhysicalOrder(ClientContext &context, PhysicalPlanGenerator &planner,
-                                  vector<BoundOrderByNode> &orders, optional_ptr<PhysicalOperator> &plan) {
+                                  std::vector<BoundOrderByNode> &orders, optional_ptr<PhysicalOperator> &plan) {
 	D_ASSERT(plan);
-	vector<idx_t> projections;
+	std::vector<idx_t> projections;
 	projections.reserve(plan->GetTypes().size());
 	for (idx_t i = 0; i < plan->GetTypes().size(); i++) {
 		projections.push_back(i);
@@ -984,7 +991,7 @@ IcebergCopyToFile &IcebergInsert::PlanCopyForInsert(ClientContext &context, Phys
 PhysicalOperator &IcebergInsert::PlanInsert(ClientContext &context, PhysicalPlanGenerator &planner,
                                             IcebergTableSchemaVersion &table) {
 	optional_idx partition_id;
-	vector<LogicalType> return_types;
+	std::vector<LogicalType> return_types;
 	// the one return value is how many rows we are inserting
 	return_types.emplace_back(LogicalType::BIGINT);
 	return planner.Make<IcebergInsert>(return_types, table);
@@ -1019,14 +1026,14 @@ PhysicalOperator &IcebergCatalog::PlanInsert(ClientContext &context, PhysicalPla
 	return insert;
 }
 
-static unique_ptr<IcebergTableMetadata> BuildPlaceholderMetadata(ClientContext &context, BoundCreateTableInfo &info) {
-	auto metadata = make_uniq<IcebergTableMetadata>(IcebergTableMetadataSchemas {});
+static std::unique_ptr<IcebergTableMetadata> BuildPlaceholderMetadata(ClientContext &context, BoundCreateTableInfo &info) {
+	auto metadata = std::make_unique<IcebergTableMetadata>(IcebergTableMetadataSchemas {});
 	metadata->iceberg_version = DEFAULT_ICEBERG_FORMAT_VERSION;
 	metadata->default_spec_id = 0;
 	metadata->SetCurrentSchemaId(0);
 
 	Value default_version;
-	if (context.TryGetCurrentSetting(DEFAULT_FORMAT_VERSION_CONFIG_VARIABLE, default_version)) {
+	if (context.TryGetCurrentSetting(IcebergDefaultFormatVersionSetting::Name, default_version)) {
 		metadata->iceberg_version = default_version.GetValue<uint64_t>();
 	}
 	auto &create_info = info.Base().Cast<CreateTableInfo>();
@@ -1049,7 +1056,7 @@ static unique_ptr<IcebergTableMetadata> BuildPlaceholderMetadata(ClientContext &
 			}
 			metadata->iceberg_version = version;
 		}
-		metadata->table_properties[option.first] = val.GetValue<string>();
+		metadata->table_properties[option.first] = val.GetValue<std::string>();
 	}
 
 	// Resolve nested field IDs and storage types exactly as table creation does.
@@ -1086,7 +1093,7 @@ static PhysicalOperator &CastCtasToIcebergStorageTypes(ClientContext &context, P
 	D_ASSERT(src_types.size() == storage_schema.columns.size());
 
 	bool needs_cast = false;
-	vector<LogicalType> target_types;
+	std::vector<LogicalType> target_types;
 	target_types.reserve(src_types.size());
 	for (idx_t i = 0; i < src_types.size(); i++) {
 		auto &target = storage_schema.columns[i]->type;
@@ -1099,10 +1106,10 @@ static PhysicalOperator &CastCtasToIcebergStorageTypes(ClientContext &context, P
 		return plan;
 	}
 
-	vector<unique_ptr<Expression>> expressions;
+	std::vector<std::unique_ptr<Expression>> expressions;
 	expressions.reserve(src_types.size());
 	for (idx_t i = 0; i < src_types.size(); i++) {
-		unique_ptr<Expression> expr = make_uniq<BoundReferenceExpression>(src_types[i], i);
+		std::unique_ptr<Expression> expr = std::make_unique<BoundReferenceExpression>(src_types[i], i);
 		if (target_types[i] != src_types[i]) {
 			expr = BoundCastExpression::AddCastToType(context, std::move(expr), target_types[i]);
 		}

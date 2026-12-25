@@ -9,7 +9,7 @@
 #pragma once
 
 #include "iresearch/common/types.hpp"
-#include "iresearch/common/optional.hpp"
+#include <optional>
 #include "iresearch/storage/statistics/base_statistics.hpp"
 
 namespace duckdb {
@@ -25,13 +25,13 @@ struct IcebergColumnStats {
 	IcebergColumnStats &operator=(IcebergColumnStats &&other) noexcept = default;
 
 	LogicalType type;
-	optional<string> min;
-	optional<string> max;
-	optional<idx_t> null_count;
-	optional<idx_t> num_values;
-	optional<idx_t> column_size_bytes;
-	optional<bool> contains_nan;
-	optional<idx_t> nan_count;
+	std::optional<std::string> min;
+	std::optional<std::string> max;
+	std::optional<idx_t> null_count;
+	std::optional<idx_t> num_values;
+	std::optional<idx_t> column_size_bytes;
+	std::optional<bool> contains_nan;
+	std::optional<idx_t> nan_count;
 	bool any_valid = true;
 
 	// Geometry bounding-box stats produced by the parquet writer's RETURN_STATS.
@@ -50,15 +50,15 @@ struct IcebergColumnStats {
 	double bbox_mmax = 0.0;
 
 public:
-	unique_ptr<BaseStatistics> ToStats() const;
+	std::unique_ptr<BaseStatistics> ToStats() const;
 	void MergeStats(const IcebergColumnStats &new_stats);
 	IcebergColumnStats Copy() const;
-	static IcebergColumnStats ParseColumnStats(const LogicalType &type, const vector<Value> &col_stats,
+	static IcebergColumnStats ParseColumnStats(const LogicalType &type, const std::vector<Value> &col_stats,
 	                                           ClientContext &context);
 
 private:
-	unique_ptr<BaseStatistics> CreateNumericStats() const;
-	unique_ptr<BaseStatistics> CreateStringStats() const;
+	std::unique_ptr<BaseStatistics> CreateNumericStats() const;
+	std::unique_ptr<BaseStatistics> CreateStringStats() const;
 };
 
 } // namespace duckdb

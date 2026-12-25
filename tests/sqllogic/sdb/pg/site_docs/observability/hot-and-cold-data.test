@@ -1,0 +1,405 @@
+control substitution on
+
+statement ok
+DROP TABLESPACE IF EXISTS cold;
+
+system ok
+rm -rf $__TEST_DIR__/cold $__TEST_DIR__/otel_logs
+
+include ../../otel/schema.inc
+
+query
+SELECT c.relname, c.reltablespace, t.spcname AS database_tablespace
+FROM pg_class AS c
+CROSS JOIN pg_database AS d
+JOIN pg_tablespace AS t ON t.oid = d.dattablespace
+WHERE c.relname IN ('otel_logs', 'otel_logs_idx') AND d.datname = current_database()
+ORDER BY c.relname;
+----
+relname	reltablespace	database_tablespace
+otel_logs	0	pg_default
+otel_logs_idx	0	pg_default
+
+# DOCS_TEST: sample_data
+
+# DOCS_TEST_BODY
+
+statement ok
+INSERT INTO otel_logs ("timestamp", service_name, severity_text, body) VALUES
+    (TIMESTAMP_NS '2026-09-01 10:00:00', 'checkout', 'ERROR', 'payment gateway timed out'),
+    (TIMESTAMP_NS '2026-09-01 11:30:00', 'checkout', 'INFO', 'order placed'),
+    (TIMESTAMP_NS '2026-09-02 09:15:00', 'inventory', 'ERROR', 'inventory lookup timed out'),
+    (TIMESTAMP_NS '2026-09-03 14:00:00', 'checkout', 'WARN', 'payment retried'),
+    (now()::TIMESTAMP_NS - INTERVAL '2 days', 'checkout', 'ERROR', 'payment gateway timed out'),
+    (now()::TIMESTAMP_NS - INTERVAL '1 hour', 'inventory', 'INFO', 'stock updated');
+
+# DOCS_TEST: tablespace
+
+# DOCS_TEST_RAW
+#| CREATE TABLESPACE cold LOCATION 's3://my-bucket/serenedb';
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLESPACE cold LOCATION '${__TEST_DIR__}/cold';
+
+# DOCS_TEST: cold_table
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE otel_logs_cold WITH (optimize_top_k = 'bm25(1.2, 0.75)') TABLESPACE cold AS
+SELECT *
+FROM otel_logs
+WITH NO DATA;
+
+statement ok
+CREATE INDEX otel_logs_cold_idx ON otel_logs_cold USING inverted (
+    "timestamp",
+    body            otel_body_dict,
+    severity_text,
+    severity_number,
+    service_name,
+    event_name,
+    trace_id
+);
+
+# DOCS_TEST_END
+
+query
+SELECT c.relname, t.spcname
+FROM pg_class AS c
+JOIN pg_tablespace AS t ON t.oid = c.reltablespace
+WHERE c.relname LIKE 'otel\_logs\_cold%'
+ORDER BY c.relname;
+----
+relname	spcname
+otel_logs_cold	cold
+otel_logs_cold_idx	cold
+
+statement error
+ALTER TABLE otel_logs SET TABLESPACE cold;
+----
+db error: ERROR: SET TABLESPACE is not supported
+
+
+# DOCS_TEST: move_job
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE JOB otel_logs_to_cold EVERY 1 DAY OFFSET 1 HOUR AS $$
+    BEGIN ISOLATION LEVEL REPEATABLE READ;
+    INSERT INTO otel_logs_cold
+    SELECT *
+    FROM otel_logs
+    WHERE "timestamp" @@ ts_lt(now()::TIMESTAMP_NS - INTERVAL '7 days');
+    DELETE FROM otel_logs
+    WHERE "timestamp" @@ ts_lt(now()::TIMESTAMP_NS - INTERVAL '7 days');
+    COMMIT;
+$$;
+
+statement ok
+EXECUTE JOB otel_logs_to_cold;
+
+query
+SELECT 'hot' AS tier, count(*) AS row_count
+FROM otel_logs
+UNION ALL
+SELECT 'cold', count(*)
+FROM otel_logs_cold
+ORDER BY tier DESC;
+----
+tier	row_count
+hot	2
+cold	4
+
+# DOCS_TEST_END
+
+query
+SELECT job_name, schedule
+FROM sdb_jobs()
+WHERE database_name = current_database() AND job_name = 'otel_logs_to_cold';
+----
+job_name	schedule
+otel_logs_to_cold	EVERY INTERVAL '1 day' OFFSET INTERVAL '01:00:00'
+
+statement ok
+DROP JOB otel_logs_to_cold;
+
+# DOCS_TEST: union_view
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE VIEW otel_logs_all AS
+SELECT 'hot' AS tier, *
+FROM otel_logs
+UNION ALL
+SELECT 'cold', *
+FROM otel_logs_cold;
+
+query
+SELECT tier, service_name, body
+FROM otel_logs_all
+WHERE body @@ 'timed'
+ORDER BY "timestamp";
+----
+tier	service_name	body
+cold	checkout	payment gateway timed out
+cold	inventory	inventory lookup timed out
+hot	checkout	payment gateway timed out
+
+# DOCS_TEST: union_plan
+
+# DOCS_TEST_BODY
+
+query
+EXPLAIN (FORMAT compact)
+SELECT service_name, body
+FROM otel_logs_all
+WHERE body @@ 'timed';
+----
+QUERY PLAN
+UNION
+  IRESEARCH_SCAN (est=1) Table: otel_logs; Projections: service_name, body
+    Index Filter:
+      Term {Field: body(string); Value: timed}
+  IRESEARCH_SCAN (est=1) Table: otel_logs_cold; Projections: service_name, body
+    Index Filter:
+      Term {Field: body(string); Value: timed}
+
+# DOCS_TEST: parquet_job
+
+statement ok
+INSERT INTO otel_logs ("timestamp", service_name, severity_text, body) VALUES
+    (TIMESTAMP_NS '2026-09-01 10:00:00', 'checkout', 'ERROR', 'payment gateway timed out'),
+    (TIMESTAMP_NS '2026-09-01 11:30:00', 'checkout', 'INFO', 'order placed'),
+    (TIMESTAMP_NS '2026-09-02 09:15:00', 'inventory', 'ERROR', 'inventory lookup timed out'),
+    (TIMESTAMP_NS '2026-09-03 14:00:00', 'checkout', 'WARN', 'payment retried');
+
+# DOCS_TEST_RAW
+#| CREATE JOB otel_logs_to_parquet EVERY 1 DAY OFFSET 1 HOUR AS $$
+#|     BEGIN ISOLATION LEVEL REPEATABLE READ;
+#|     COPY (
+#|         SELECT *, CAST("timestamp" AS DATE) AS day
+#|         FROM otel_logs
+#|         WHERE "timestamp" @@ ts_lt(now()::TIMESTAMP_NS - INTERVAL '7 days')
+#|     ) TO 's3://my-bucket/otel_logs' (FORMAT parquet, PARTITION_BY (day), APPEND true);
+#|     DELETE FROM otel_logs
+#|     WHERE "timestamp" @@ ts_lt(now()::TIMESTAMP_NS - INTERVAL '7 days');
+#|     COMMIT;
+#| $$;
+#|
+#| EXECUTE JOB otel_logs_to_parquet;
+#|
+#| SELECT day, service_name, body
+#| FROM read_parquet('s3://my-bucket/otel_logs/**/*.parquet', hive_partitioning = true)
+#| ORDER BY "timestamp";
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE JOB otel_logs_to_parquet EVERY 1 DAY OFFSET 1 HOUR AS $$
+    BEGIN ISOLATION LEVEL REPEATABLE READ;
+    COPY (
+        SELECT *, CAST("timestamp" AS DATE) AS day
+        FROM otel_logs
+        WHERE "timestamp" @@ ts_lt(now()::TIMESTAMP_NS - INTERVAL '7 days')
+    ) TO '${__TEST_DIR__}/otel_logs' (FORMAT parquet, PARTITION_BY (day), APPEND true);
+    DELETE FROM otel_logs
+    WHERE "timestamp" @@ ts_lt(now()::TIMESTAMP_NS - INTERVAL '7 days');
+    COMMIT;
+$$;
+
+statement ok
+EXECUTE JOB otel_logs_to_parquet;
+
+query
+SELECT day, service_name, body
+FROM read_parquet('${__TEST_DIR__}/otel_logs/**/*.parquet', hive_partitioning = true)
+ORDER BY "timestamp";
+----
+day	service_name	body
+2026-09-01	checkout	payment gateway timed out
+2026-09-01	checkout	order placed
+2026-09-02	inventory	inventory lookup timed out
+2026-09-03	checkout	payment retried
+
+# DOCS_TEST_END
+
+query
+SELECT count(*) AS row_count
+FROM otel_logs;
+----
+row_count
+2
+
+# DOCS_TEST: parquet_day
+
+# DOCS_TEST_RAW
+#| EXPLAIN (FORMAT compact)
+#| SELECT service_name, body
+#| FROM read_parquet('s3://my-bucket/otel_logs/**/*.parquet', hive_partitioning = true)
+#| WHERE day = DATE '2026-09-02';
+
+# DOCS_TEST_BODY
+
+query
+EXPLAIN (FORMAT compact)
+SELECT service_name, body
+FROM read_parquet('${__TEST_DIR__}/otel_logs/**/*.parquet', hive_partitioning = true)
+WHERE day = DATE '2026-09-02';
+----
+QUERY PLAN
+READ_PARQUET (est=1) Function: READ_PARQUET; Projections: service_name, body; File Filters: (day = '2026-09-02'::DATE); Scanning Files: 1/3
+
+# DOCS_TEST: parquet_ilike
+
+# DOCS_TEST_RAW
+#| SELECT day, service_name, body
+#| FROM read_parquet('s3://my-bucket/otel_logs/**/*.parquet', hive_partitioning = true)
+#| WHERE body ILIKE '%timed out%'
+#| ORDER BY "timestamp";
+
+# DOCS_TEST_BODY
+
+query
+SELECT day, service_name, body
+FROM read_parquet('${__TEST_DIR__}/otel_logs/**/*.parquet', hive_partitioning = true)
+WHERE body ILIKE '%timed out%'
+ORDER BY "timestamp";
+----
+day	service_name	body
+2026-09-01	checkout	payment gateway timed out
+2026-09-02	inventory	inventory lookup timed out
+
+# DOCS_TEST_END
+
+query
+EXPLAIN (FORMAT compact)
+SELECT day, service_name, body
+FROM read_parquet('${__TEST_DIR__}/otel_logs/**/*.parquet', hive_partitioning = true)
+WHERE body ILIKE '%timed out%';
+----
+QUERY PLAN
+READ_PARQUET (est=1) Function: READ_PARQUET; Projections: day, service_name, body; Column Filter: (body ~~* '%timed out%')
+
+# DOCS_TEST: archive_view
+
+# DOCS_TEST_RAW
+#| CREATE VIEW otel_logs_archive AS
+#| SELECT *
+#| FROM read_parquet('s3://my-bucket/otel_logs/**/*.parquet', hive_partitioning = true);
+#|
+#| SELECT service_name, body
+#| FROM otel_logs_archive
+#| WHERE body @@ 'timed';
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE VIEW otel_logs_archive AS
+SELECT *
+FROM read_parquet('${__TEST_DIR__}/otel_logs/**/*.parquet', hive_partitioning = true);
+
+statement error
+SELECT service_name, body
+FROM otel_logs_archive
+WHERE body @@ 'timed';
+----
+db error: ERROR: TSQUERY expression evaluated outside an `@@` match against an inverted-indexed column.
+
+
+# DOCS_TEST: archive_index
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE INDEX otel_logs_archive_idx ON otel_logs_archive USING inverted (
+    "timestamp",
+    body            otel_body_dict,
+    severity_text,
+    service_name
+) TABLESPACE cold;
+
+query
+SELECT day, service_name, body
+FROM otel_logs_archive_idx
+WHERE body @@ 'timed'
+ORDER BY "timestamp";
+----
+day	service_name	body
+2026-09-01	checkout	payment gateway timed out
+2026-09-02	inventory	inventory lookup timed out
+
+# DOCS_TEST_END
+
+query
+SELECT c.relname, t.spcname
+FROM pg_class AS c
+JOIN pg_tablespace AS t ON t.oid = c.reltablespace
+WHERE c.relname = 'otel_logs_archive_idx';
+----
+relname	spcname
+otel_logs_archive_idx	cold
+
+statement ok
+INSERT INTO otel_logs ("timestamp", service_name, severity_text, body) VALUES
+    (TIMESTAMP_NS '2026-09-04 08:00:00', 'checkout', 'ERROR', 'card authorization timed out');
+
+statement ok
+EXECUTE JOB otel_logs_to_parquet;
+
+query
+SELECT count(*) AS row_count
+FROM otel_logs_archive_idx
+WHERE body @@ 'timed';
+----
+row_count
+2
+
+# DOCS_TEST: archive_reindex
+
+# DOCS_TEST_BODY
+
+statement ok
+REINDEX INDEX otel_logs_archive_idx;
+
+query
+SELECT day, service_name, body
+FROM otel_logs_archive_idx
+WHERE body @@ 'timed'
+ORDER BY "timestamp";
+----
+day	service_name	body
+2026-09-01	checkout	payment gateway timed out
+2026-09-02	inventory	inventory lookup timed out
+2026-09-04	checkout	card authorization timed out
+
+# DOCS_TEST_END
+
+statement ok
+DROP INDEX otel_logs_archive_idx;
+
+query
+SELECT count(*) AS row_count
+FROM otel_logs_archive;
+----
+row_count
+5
+
+statement ok
+DROP JOB otel_logs_to_parquet;
+
+statement ok
+DROP VIEW otel_logs_archive;
+
+statement ok
+DROP VIEW otel_logs_all;
+
+statement ok
+DROP TABLE otel_logs_cold;
+
+statement ok
+DROP TABLESPACE cold;

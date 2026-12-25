@@ -5,7 +5,7 @@
 #include "iresearch/common/types/variant_iterator.hpp"
 #include "iresearch/function/scalar/variant_utils.hpp"
 #include "iresearch/common/types.hpp"
-#include "iresearch/common/vector.hpp"
+#include <vector>
 #include "iresearch/common/types/decimal.hpp"
 #include <magic_enum/magic_enum.hpp>
 #include "iresearch/common/exception.hpp"
@@ -213,10 +213,10 @@ public:
 
 	// Non-void version
 	template <typename R = ReturnType, typename... Args>
-	static typename std::enable_if<!std::is_void<R>::value, vector<R>>::type
+	static typename std::enable_if<!std::is_void<R>::value, std::vector<R>>::type
 	VisitArrayItems(const UnifiedVariantVectorData &variant, idx_t row, const VariantNestedData &array_data,
 	                idx_t depth, Args &&...args) {
-		vector<R> array_items;
+		std::vector<R> array_items;
 		array_items.reserve(array_data.child_count);
 		for (idx_t i = 0; i < array_data.child_count; i++) {
 			auto values_index = variant.GetValuesIndex(row, array_data.children_idx + i);
@@ -238,9 +238,9 @@ public:
 
 	// Non-void version
 	template <typename R = ReturnType, typename... Args>
-	static std::enable_if_t<!std::is_void_v<R>, vector<R>> VisitArrayItems(const VariantNode &array, idx_t depth,
+	static std::enable_if_t<!std::is_void_v<R>, std::vector<R>> VisitArrayItems(const VariantNode &array, idx_t depth,
 	                                                                       Args &&...args) {
-		vector<R> array_items;
+		std::vector<R> array_items;
 		array_items.reserve(array.GetArrayChildren().size());
 		for (const auto &child : array.GetArrayChildren()) {
 			array_items.emplace_back(Visit(child, depth + 1, args...));

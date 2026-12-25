@@ -22,18 +22,18 @@ public:
 	          OperatorSinkInput &sink) const override;
 	void Finalize(ExecutionContext &context, CollectionPtr collection, OperatorSinkInput &sink) const override;
 
-	unique_ptr<GlobalSinkState> GetGlobalState(ClientContext &client, const idx_t payload_count,
+	std::unique_ptr<GlobalSinkState> GetGlobalState(ClientContext &client, const idx_t payload_count,
 	                                           const ValidityMask &partition_mask,
 	                                           const ValidityMask &order_mask) const override;
-	unique_ptr<LocalSinkState> GetLocalState(ExecutionContext &context, const GlobalSinkState &gstate) const override;
+	std::unique_ptr<LocalSinkState> GetLocalState(ExecutionContext &context, const GlobalSinkState &gstate) const override;
 
 	const WindowAggregationMode mode;
 
 	// aggregate computation algorithm
-	unique_ptr<WindowAggregator> aggregator;
+	std::unique_ptr<WindowAggregator> aggregator;
 
 	// FILTER reference expression in sink_chunk
-	unique_ptr<Expression> filter_ref;
+	std::unique_ptr<Expression> filter_ref;
 
 protected:
 	void EvaluateInternal(ExecutionContext &context, DataChunk &eval_chunk, DataChunk &bounds, Vector &result,

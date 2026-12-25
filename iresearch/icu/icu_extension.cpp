@@ -5,8 +5,9 @@
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/function/scalar_function.hpp"
 #include "iresearch/main/config.hpp"
+#include "iresearch/main/settings.hpp"
 #include "iresearch/main/connection.hpp"
-#include "iresearch/main/extension/extension_loader.hpp"
+#include "iresearch/function/built_in_functions.hpp"
 #include "iresearch/parser/parsed_data/create_collation_info.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/icu/icu-current.hpp"
@@ -27,10 +28,11 @@
 #include "iresearch/icu/collation/collation_collator.hpp"
 #include "iresearch/icu/datetime/calendar.hpp"
 #include "iresearch/icu/datetime/timezone.hpp"
-#include "iresearch/main/builtin_extensions.hpp"
+#include "iresearch/main/builtins.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
+#include <absl/strings/escaping.h>
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
@@ -39,7 +41,7 @@
 namespace duckdb {
 
 //! The collation settings of the tagged collations that are registered by the extension
-static collation::CollationSettings SettingsFromTag(const string &tag) {
+static collation::CollationSettings SettingsFromTag(const std::string &tag) {
 	collation::CollationSettings settings;
 	// "und-u-ks-level1-kc-true": compare at the primary level, but keep case differences
 	if (tag == "und-u-ks-level1-kc-true") {
@@ -52,30 +54,30 @@ static collation::CollationSettings SettingsFromTag(const string &tag) {
 
 struct IcuBindData : public FunctionData {
 	collation::Collator collator;
-	string language;
-	string country;
-	string tag;
+	std::string language;
+	std::string country;
+	std::string tag;
 
-	IcuBindData(string language_p, string country_p)
+	IcuBindData(std::string language_p, std::string country_p)
 	    : collator(country_p.empty() ? language_p : absl::StrCat(language_p, "_", country_p)),
 	      language(std::move(language_p)),
 	      country(std::move(country_p)) {
 	}
 
-	explicit IcuBindData(string tag_p) : collator(SettingsFromTag(tag_p)), tag(std::move(tag_p)) {
+	explicit IcuBindData(std::string tag_p) : collator(SettingsFromTag(tag_p)), tag(std::move(tag_p)) {
 	}
 
-	static duckdb::unique_ptr<FunctionData> CreateInstance(const string &language, const string &country,
-	                                                       const string &tag) {
+	static std::unique_ptr<FunctionData> CreateInstance(const std::string &language, const std::string &country,
+	                                                       const std::string &tag) {
 		//! give priority to tagged collation
 		if (!tag.empty()) {
-			return make_uniq<IcuBindData>(tag);
+			return std::make_unique<IcuBindData>(tag);
 		} else {
-			return make_uniq<IcuBindData>(language, country);
+			return std::make_unique<IcuBindData>(language, country);
 		}
 	}
 
-	duckdb::unique_ptr<FunctionData> Copy() const override {
+	std::unique_ptr<FunctionData> Copy() const override {
 		return CreateInstance(language, country, tag);
 	}
 
@@ -89,63 +91,47 @@ struct IcuBindData : public FunctionData {
 		auto &bind_data = bind_data_p->Cast<IcuBindData>();
 		serializer.WriteProperty(100, "language", bind_data.language);
 		serializer.WriteProperty(101, "country", bind_data.country);
-		serializer.WritePropertyWithDefault<string>(102, "tag", bind_data.tag);
+		serializer.WritePropertyWithDefault<std::string>(102, "tag", bind_data.tag);
 	}
 
-	static unique_ptr<FunctionData> Deserialize(Deserializer &deserializer, BoundScalarFunction &function) {
-		string language;
-		string country;
-		string tag;
+	static std::unique_ptr<FunctionData> Deserialize(Deserializer &deserializer, BoundScalarFunction &function) {
+		std::string language;
+		std::string country;
+		std::string tag;
 		deserializer.ReadProperty(100, "language", language);
 		deserializer.ReadProperty(101, "country", country);
-		deserializer.ReadPropertyWithDefault<string>(102, "tag", tag);
+		deserializer.ReadPropertyWithDefault<std::string>(102, "tag", tag);
 		return CreateInstance(language, country, tag);
 	}
 
 	//! The prefix of the collation functions, and of the ones that are kept for backwards
 	//! compatibility, which return the sort key in hexadecimal instead of as a blob
-	static const string FUNCTION_PREFIX;
-	static const string HEX_FUNCTION_PREFIX;
+	static const std::string FUNCTION_PREFIX;
+	static const std::string HEX_FUNCTION_PREFIX;
 
-	static string EncodeFunctionName(const string &collation) {
+	static std::string EncodeFunctionName(const std::string &collation) {
 		return FUNCTION_PREFIX + collation;
 	}
-	static string EncodeHexFunctionName(const string &collation) {
+	static std::string EncodeHexFunctionName(const std::string &collation) {
 		return HEX_FUNCTION_PREFIX + collation;
 	}
-	static string DecodeFunctionName(const Identifier &fname) {
+	static std::string DecodeFunctionName(const Identifier &fname) {
 		auto &name = fname.GetIdentifierName();
 		auto prefix = absl::StartsWith(name, HEX_FUNCTION_PREFIX) ? HEX_FUNCTION_PREFIX : FUNCTION_PREFIX;
 		return name.substr(prefix.size());
 	}
 };
 
-const string IcuBindData::FUNCTION_PREFIX = "collate_";
-const string IcuBindData::HEX_FUNCTION_PREFIX = "icu_collate_";
-
-//! The two hexadecimal characters of every byte value
-static const uint16_t &HexDigits(uint8_t byte) {
-	static const auto HEX_PAIRS = []() {
-		const char digits[] = "0123456789ABCDEF";
-		array<uint16_t, 256> pairs {};
-		for (idx_t value = 0; value < 256; value++) {
-			auto low = static_cast<uint16_t>(digits[value % 16]);
-			auto high = static_cast<uint16_t>(digits[value / 16]);
-			// the pair is stored in the order it is written to memory
-			pairs[value] = static_cast<uint16_t>(high | (low << 8));
-		}
-		return pairs;
-	}();
-	return HEX_PAIRS[byte];
-}
+const std::string IcuBindData::FUNCTION_PREFIX = "collate_";
+const std::string IcuBindData::HEX_FUNCTION_PREFIX = "icu_collate_";
 
 //! Keeps the buffers the collator works in alive across the chunks of a scan, so that
 //! generating sort keys does not allocate
 struct CollatorLocalState : public FunctionLocalState {
 	collation::CollationBuffer buffer;
 
-	static unique_ptr<FunctionLocalState> Init(ExpressionState &, const BoundFunctionExpression &, FunctionData *) {
-		return make_uniq<CollatorLocalState>();
+	static std::unique_ptr<FunctionLocalState> Init(ExpressionState &, const BoundFunctionExpression &, FunctionData *) {
+		return std::make_unique<CollatorLocalState>();
 	}
 };
 
@@ -168,54 +154,50 @@ static void ICUCollateFunction(DataChunk &args, ExpressionState &state, Vector &
 			return StringVector::AddStringOrBlob(result, const_char_ptr_cast(key.data()), key_size);
 		}
 		auto str_result = StringVector::EmptyString(result, key_size * 2);
-		auto str_data = str_result.GetDataWriteable();
-		for (idx_t i = 0; i < key_size; i++) {
-			D_ASSERT(key[i] != 0);
-			auto digits = HexDigits(key[i]);
-			memcpy(str_data + i * 2, &digits, sizeof(digits));
-		}
+		absl::BytesToHexStringInternal<true>(reinterpret_cast<const unsigned char *>(key.data()),
+		                                     str_result.GetDataWriteable(), key_size);
 		str_result.Finalize();
 		return str_result;
 	});
 }
 
-static duckdb::unique_ptr<FunctionData> BindLanguageCollation(std::string_view collation) {
+static std::unique_ptr<FunctionData> BindLanguageCollation(std::string_view collation) {
 	auto splits = StringUtil::Split(collation, "_");
 	if (splits.size() == 1) {
-		return make_uniq<IcuBindData>(std::move(splits[0]), "");
+		return std::make_unique<IcuBindData>(std::move(splits[0]), "");
 	}
 	if (splits.size() == 2) {
-		return make_uniq<IcuBindData>(std::move(splits[0]), std::move(splits[1]));
+		return std::make_unique<IcuBindData>(std::move(splits[0]), std::move(splits[1]));
 	}
 	throw InvalidInputException("Expected one or two splits");
 }
 
-static duckdb::unique_ptr<FunctionData> ICUCollateBind(BindScalarFunctionInput &input) {
+static std::unique_ptr<FunctionData> ICUCollateBind(BindScalarFunctionInput &input) {
 	auto &bound_function = input.GetBoundFunction();
 
 	//! Return a tagged collator
 	if (!bound_function.GetExtraInfo().empty()) {
-		return make_uniq<IcuBindData>(bound_function.GetExtraInfo());
+		return std::make_unique<IcuBindData>(bound_function.GetExtraInfo());
 	}
 
 	return BindLanguageCollation(IcuBindData::DecodeFunctionName(bound_function.GetName()));
 }
 
-static duckdb::unique_ptr<FunctionData> ICUSortKeyBind(BindScalarFunctionInput &input) {
+static std::unique_ptr<FunctionData> ICUSortKeyBind(BindScalarFunctionInput &input) {
 	auto &context = input.GetClientContext();
 	auto &bound_function = input.GetBoundFunction();
 
 	auto val = input.GetNonNullConstant(1).CastAs(context, LogicalType::VARCHAR);
 	//! Verify tagged collation
 	if (!bound_function.GetExtraInfo().empty()) {
-		return make_uniq<IcuBindData>(bound_function.GetExtraInfo());
+		return std::make_unique<IcuBindData>(bound_function.GetExtraInfo());
 	}
 	return BindLanguageCollation(StringValue::Get(val));
 }
 
 //! The function a collation pushes into a query, it writes the sort key as a blob
-static ScalarFunction GetCollateFunction(const string &collation, const string &tag) {
-	string fname = IcuBindData::EncodeFunctionName(collation);
+static ScalarFunction GetCollateFunction(const std::string &collation, const std::string &tag) {
+	std::string fname = IcuBindData::EncodeFunctionName(collation);
 	ScalarFunction result(Identifier(fname), {}, LogicalType::BLOB, ICUCollateFunction<false>, ICUCollateBind);
 	result.GetSignature().AddParameter("str", LogicalType::VARCHAR);
 	//! collation tag is added into the Function extra info
@@ -228,8 +210,8 @@ static ScalarFunction GetCollateFunction(const string &collation, const string &
 
 //! The function collations used before they wrote blobs, it is kept registered so that
 //! queries and plans that call it directly keep working
-static ScalarFunction GetICUCollateFunction(const string &collation, const string &tag) {
-	string fname = IcuBindData::EncodeHexFunctionName(collation);
+static ScalarFunction GetICUCollateFunction(const std::string &collation, const std::string &tag) {
+	std::string fname = IcuBindData::EncodeHexFunctionName(collation);
 	ScalarFunction result(Identifier(fname), {}, LogicalType::VARCHAR, ICUCollateFunction<true>, ICUCollateBind);
 	result.GetSignature().AddParameter("str", LogicalType::VARCHAR);
 	result.extra_info = tag;
@@ -239,11 +221,11 @@ static ScalarFunction GetICUCollateFunction(const string &collation, const strin
 	return result;
 }
 
-unique_ptr<TimeZone> GetKnownTimeZone(std::string_view tz_str) {
+std::unique_ptr<TimeZone> GetKnownTimeZone(std::string_view tz_str) {
 	return TimeZone::TryCreate(tz_str);
 }
 
-unique_ptr<TimeZone> GetNormalizedTimeZone(std::string_view tz_str, string *resolved) {
+std::unique_ptr<TimeZone> GetNormalizedTimeZone(std::string_view tz_str, std::string *resolved) {
 	auto tz = GetKnownTimeZone(tz_str);
 	if (tz) {
 		return tz;
@@ -319,7 +301,7 @@ unique_ptr<TimeZone> GetNormalizedTimeZone(std::string_view tz_str, string *reso
 	return nullptr;
 }
 
-unique_ptr<TimeZone> GetTimeZoneInternal(std::string_view tz_str, string *resolved, vector<string> *candidates) {
+std::unique_ptr<TimeZone> GetTimeZoneInternal(std::string_view tz_str, std::string *resolved, std::vector<std::string> *candidates) {
 	auto tz = GetNormalizedTimeZone(tz_str, resolved);
 	if (tz) {
 		return tz;
@@ -343,13 +325,13 @@ unique_ptr<TimeZone> GetTimeZoneInternal(std::string_view tz_str, string *resolv
 	return nullptr;
 }
 
-unique_ptr<TimeZone> ICUHelpers::TryGetTimeZone(std::string_view tz_str) {
+std::unique_ptr<TimeZone> ICUHelpers::TryGetTimeZone(std::string_view tz_str) {
 	return GetTimeZoneInternal(tz_str, nullptr, nullptr);
 }
 
-unique_ptr<TimeZone> ICUHelpers::GetTimeZone(string &tz_str, string *error_message) {
-	vector<string> candidates;
-	string resolved;
+std::unique_ptr<TimeZone> ICUHelpers::GetTimeZone(std::string &tz_str, std::string *error_message) {
+	std::vector<std::string> candidates;
+	std::string resolved;
 	auto tz = GetTimeZoneInternal(tz_str, &resolved, &candidates);
 	if (tz) {
 		if (!resolved.empty()) {
@@ -357,7 +339,7 @@ unique_ptr<TimeZone> ICUHelpers::GetTimeZone(string &tz_str, string *error_messa
 		}
 		return tz;
 	}
-	string candidate_str =
+	std::string candidate_str =
 	    StringUtil::CandidatesMessage(StringUtil::TopNJaroWinkler(candidates, tz_str), "Candidate time zones");
 	if (error_message) {
 		*error_message = absl::StrCat("Unknown TimeZone '", tz_str, "'!\n", candidate_str);
@@ -366,7 +348,7 @@ unique_ptr<TimeZone> ICUHelpers::GetTimeZone(string &tz_str, string *error_messa
 	throw NotImplementedException("Unknown TimeZone '%s'!\n%s", tz_str, candidate_str);
 }
 
-static unique_ptr<TimeZone> TryGetAbbreviationTimeZone(std::string_view name) {
+static std::unique_ptr<TimeZone> TryGetAbbreviationTimeZone(std::string_view name) {
 	const auto abbreviation = TimeZoneNames::FindAbbreviation(name);
 	if (!abbreviation) {
 		return nullptr;
@@ -381,44 +363,35 @@ static unique_ptr<TimeZone> TryGetAbbreviationTimeZone(std::string_view name) {
 	                                        absl::Dec(magnitude % 60, absl::kZeroPad2)));
 }
 
-unique_ptr<TimeZone> ICUHelpers::TryGetInputTimeZone(std::string_view tz_str) {
+std::unique_ptr<TimeZone> ICUHelpers::TryGetInputTimeZone(std::string_view tz_str) {
 	if (auto tz = TryGetAbbreviationTimeZone(tz_str)) {
 		return tz;
 	}
 	return TryGetTimeZone(tz_str);
 }
 
-unique_ptr<TimeZone> ICUHelpers::GetInputTimeZone(string &tz_str, string *error_message) {
+std::unique_ptr<TimeZone> ICUHelpers::GetInputTimeZone(std::string &tz_str, std::string *error_message) {
 	if (auto tz = TryGetAbbreviationTimeZone(tz_str)) {
 		return tz;
 	}
 	return GetTimeZone(tz_str, error_message);
 }
 
-static void SetICUTimeZone(ClientContext &context, SetScope scope, Value &parameter) {
-	if (parameter.IsNull()) {
-		throw InvalidInputException("TimeZone setting cannot be NULL");
-	}
-	auto tz_str = StringValue::Get(parameter);
-	ICUHelpers::GetTimeZone(tz_str);
-	parameter = Value(tz_str);
-}
-
 struct ICUCalendarData : public GlobalTableFunctionState {
 	idx_t offset = 0;
 };
 
-static duckdb::unique_ptr<FunctionData> ICUCalendarBind(ClientContext &context, TableFunctionBindInput &input,
-                                                        vector<LogicalType> &return_types, vector<Identifier> &names) {
+static std::unique_ptr<FunctionData> ICUCalendarBind(ClientContext &context, TableFunctionBindInput &input,
+                                                        std::vector<LogicalType> &return_types, std::vector<Identifier> &names) {
 	names.emplace_back("name");
 	return_types.emplace_back(LogicalType::VARCHAR);
 
 	return nullptr;
 }
 
-static duckdb::unique_ptr<GlobalTableFunctionState> ICUCalendarInit(ClientContext &context,
+static std::unique_ptr<GlobalTableFunctionState> ICUCalendarInit(ClientContext &context,
                                                                     TableFunctionInitInput &input) {
-	return make_uniq<ICUCalendarData>();
+	return std::make_unique<ICUCalendarData>();
 }
 
 static void ICUCalendarFunction(ClientContext &context, TableFunctionInput &data_p, DataChunk &output) {
@@ -435,11 +408,11 @@ static void ICUCalendarFunction(ClientContext &context, TableFunctionInput &data
 	}
 }
 
-static void SetICUCalendar(ClientContext &context, SetScope scope, Value &parameter) {
+void CalendarSetting::OnSet(SettingCallbackInfo &info, Value &parameter) {
 	if (parameter.IsNull()) {
 		throw InvalidInputException("Calendar setting cannot be NULL");
 	}
-	const auto name = parameter.Value::GetValueUnsafe<string>();
+	const auto name = parameter.Value::GetValueUnsafe<std::string>();
 	//	Try to be friendlier: look for a case insensitive match, and if we don't find one,
 	//	make a suggestion
 	for (const auto &candidate : Calendar::GetAvailableTypes()) {
@@ -449,14 +422,14 @@ static void SetICUCalendar(ClientContext &context, SetScope scope, Value &parame
 		}
 	}
 
-	string candidate_str = StringUtil::CandidatesMessage(
+	std::string candidate_str = StringUtil::CandidatesMessage(
 	    StringUtil::TopNJaroWinkler(Calendar::GetAvailableTypes(), name), "Candidate calendars");
 
 	throw NotImplementedException("Unknown Calendar '%s'!\n%s", name, candidate_str);
 }
 
 static bool IsTimeZoneName(std::string_view name) {
-	thread_local string known;
+	thread_local std::string known;
 	if (name == known) {
 		return true;
 	}
@@ -470,12 +443,12 @@ static bool IsTimeZoneName(std::string_view name) {
 	return true;
 }
 
-void RegisterIcuExtension(ExtensionLoader &loader) {
+void RegisterIcu(BuiltinFunctions &loader) {
 	// iterate over all the collations
 	for (auto &collation : collation::Collator::GetCollations()) {
 		CreateCollationInfo info(Identifier(collation), GetCollateFunction(collation, ""), false, false);
-		loader.RegisterCollation(info);
-		loader.RegisterFunction(GetICUCollateFunction(collation, ""));
+		loader.AddCollation(info);
+		loader.AddFunction(GetICUCollateFunction(collation, ""));
 	}
 
 	/**
@@ -489,22 +462,13 @@ void RegisterIcuExtension(ExtensionLoader &loader) {
 	 *
 	 */
 	CreateCollationInfo info("icu_noaccent", GetCollateFunction("noaccent", "und-u-ks-level1-kc-true"), false, false);
-	loader.RegisterCollation(info);
-	loader.RegisterFunction(GetICUCollateFunction("noaccent", "und-u-ks-level1-kc-true"));
+	loader.AddCollation(info);
+	loader.AddFunction(GetICUCollateFunction("noaccent", "und-u-ks-level1-kc-true"));
 
 	ScalarFunction sort_key("icu_sort_key", {}, LogicalType::VARCHAR, ICUCollateFunction<true>, ICUSortKeyBind);
 	sort_key.GetSignature().AddParameter("str", LogicalType::VARCHAR).AddParameter("collator", LogicalType::VARCHAR);
 	sort_key.SetInitStateCallback(CollatorLocalState::Init);
-	loader.RegisterFunction(sort_key);
-
-	// Time Zones
-	auto &config = DBConfig::GetConfig(loader.GetDatabaseInstance());
-	auto tz = TimeZone::TryCreateDefault();
-	// If the host time zone is unknown, fall back to UTC
-	string tz_string = tz ? tz->GetId() : "UTC";
-	config.AddExtensionOption("TimeZone", "The current time zone", LogicalType::VARCHAR, Value(tz_string),
-	                          SetICUTimeZone, nullptr, SetScope::SESSION, false, true, false,
-	                          SettingAccess {SettingContext::USER});
+	loader.AddFunction(sort_key);
 
 	RegisterICUCurrentFunctions(loader);
 	RegisterICUDateAddFunctions(loader);
@@ -520,12 +484,8 @@ void RegisterIcuExtension(ExtensionLoader &loader) {
 	MonotonePredicateRule::zone_transitions = ICUZoneTransitions::Collect;
 	TimeZoneNames::known = IsTimeZoneName;
 
-	// Calendars
-	config.AddExtensionOption("Calendar", "The current calendar", LogicalType::VARCHAR, Value("gregorian"),
-	                          SetICUCalendar, nullptr, SetScope::SESSION, false, true);
-
 	TableFunction cal_names("icu_calendar_names", {}, ICUCalendarFunction, ICUCalendarBind, ICUCalendarInit);
-	loader.RegisterFunction(cal_names);
+	loader.AddFunction(cal_names);
 }
 
 } // namespace duckdb

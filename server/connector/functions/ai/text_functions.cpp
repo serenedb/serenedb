@@ -30,10 +30,11 @@
 #include <iresearch/catalog/role_graph.hpp>
 #include <iresearch/common/types/value.hpp>
 #include <iresearch/common/types/vector.hpp>
+#include <iresearch/function/built_in_functions.hpp>
 #include <iresearch/function/function_set.hpp>
 #include <iresearch/function/scalar_function.hpp>
-#include <iresearch/main/extension/extension_loader.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/system_compiler.hpp>
@@ -224,8 +225,8 @@ struct TextBindData final : public AIFunctionData {
   std::unique_ptr<ScalarWork> Start(const AIExecution& exec,
                                     duckdb::DataChunk& args) const final;
 
-  duckdb::unique_ptr<duckdb::FunctionData> Copy() const final {
-    return duckdb::make_uniq<TextBindData>(*this);
+  std::unique_ptr<duckdb::FunctionData> Copy() const final {
+    return std::make_unique<TextBindData>(*this);
   }
 
   bool Equals(const duckdb::FunctionData& other) const final {
@@ -323,7 +324,7 @@ void BindExtract(TextBindData& bind, duckdb::BoundScalarFunction& fn,
   system = absl::Substitute(kExtractPrompt, instruction);
 }
 
-duckdb::unique_ptr<duckdb::FunctionData> TextBind(
+std::unique_ptr<duckdb::FunctionData> TextBind(
   duckdb::BindScalarFunctionInput& input) {
   auto& fn = input.GetBoundFunction();
   const auto& spec = FindSpec(fn.GetName().GetIdentifierName());
@@ -344,7 +345,7 @@ duckdb::unique_ptr<duckdb::FunctionData> TextBind(
     option = FoldString(input, index++, spec.name, spec.option);
   }
 
-  auto bind = duckdb::make_uniq<TextBindData>();
+  auto bind = std::make_unique<TextBindData>();
   bind->spec = &spec;
   bind->chat = BindChat(input, input.Role().is_superuser, spec.name, index,
                         spec.temperature, bind->endpoint);
@@ -357,6 +358,7 @@ duckdb::unique_ptr<duckdb::FunctionData> TextBind(
     case TextKind::Classify:
     case TextKind::ClassifyLabels: {
       const auto criteria = ParseLabels(*second, spec, false);
+      irs::containers::ReserveMore(bind->labels, criteria.size());
       for (const auto& criterion : criteria) {
         bind->labels.push_back(criterion.label);
       }
@@ -385,8 +387,10 @@ duckdb::unique_ptr<duckdb::FunctionData> TextBind(
                                 option ? absl::StrCat(" ", *option) : "");
       break;
     case TextKind::Redact: {
+      const auto criteria = ParseLabels(*second, spec, true);
       std::vector<std::string> categories;
-      for (const auto& criterion : ParseLabels(*second, spec, true)) {
+      categories.reserve(criteria.size());
+      for (const auto& criterion : criteria) {
         categories.push_back(criterion.label);
       }
       if (categories.empty()) {
@@ -722,14 +726,14 @@ duckdb::ScalarFunction MakeTextFunction(const TextSpec& spec,
 
 }  // namespace
 
-void RegisterTextFunctions(duckdb::ExtensionLoader& loader) {
+void RegisterTextFunctions(duckdb::BuiltinFunctions& loader) {
   for (const auto& spec : kSpecs) {
     duckdb::ScalarFunctionSet set{duckdb::Identifier{spec.name}};
     set.AddFunction(MakeTextFunction(spec, SecondType(spec.second_type)));
     if (spec.second_type == Second::Categories) {
       set.AddFunction(MakeTextFunction(spec, DescribedCategories()));
     }
-    loader.RegisterFunction(set);
+    loader.AddFunction(set);
   }
 }
 

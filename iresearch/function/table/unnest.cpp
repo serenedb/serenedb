@@ -10,14 +10,14 @@
 namespace duckdb {
 
 struct UnnestBindData : public FunctionData {
-	explicit UnnestBindData(vector<LogicalType> input_types_p) : input_types(std::move(input_types_p)) {
+	explicit UnnestBindData(std::vector<LogicalType> input_types_p) : input_types(std::move(input_types_p)) {
 	}
 
-	vector<LogicalType> input_types;
+	std::vector<LogicalType> input_types;
 
 public:
-	unique_ptr<FunctionData> Copy() const override {
-		return make_uniq<UnnestBindData>(input_types);
+	std::unique_ptr<FunctionData> Copy() const override {
+		return std::make_unique<UnnestBindData>(input_types);
 	}
 
 	bool Equals(const FunctionData &other_p) const override {
@@ -30,7 +30,7 @@ struct UnnestGlobalState : public GlobalTableFunctionState {
 	UnnestGlobalState() {
 	}
 
-	vector<unique_ptr<Expression>> select_list;
+	std::vector<std::unique_ptr<Expression>> select_list;
 
 	idx_t MaxThreads() const override {
 		return GlobalTableFunctionState::MAX_THREADS;
@@ -41,11 +41,11 @@ struct UnnestLocalState : public LocalTableFunctionState {
 	UnnestLocalState() {
 	}
 
-	unique_ptr<OperatorState> operator_state;
+	std::unique_ptr<OperatorState> operator_state;
 };
 
-static unique_ptr<FunctionData> UnnestBind(ClientContext &context, TableFunctionBindInput &input,
-                                           vector<LogicalType> &return_types, vector<Identifier> &names) {
+static std::unique_ptr<FunctionData> UnnestBind(ClientContext &context, TableFunctionBindInput &input,
+                                           std::vector<LogicalType> &return_types, std::vector<Identifier> &names) {
 	if (input.input_table_types.empty()) {
 		throw BinderException("UNNEST requires at least one list or array as input");
 	}
@@ -62,28 +62,28 @@ static unique_ptr<FunctionData> UnnestBind(ClientContext &context, TableFunction
 		names.push_back(input.input_table_types.size() > 1 ? Identifier(absl::StrCat("unnest", i + 1))
 		                                                    : Identifier("unnest"));
 	}
-	return make_uniq<UnnestBindData>(input.input_table_types);
+	return std::make_unique<UnnestBindData>(input.input_table_types);
 }
 
-static unique_ptr<LocalTableFunctionState> UnnestLocalInit(ExecutionContext &context, TableFunctionInitInput &input,
+static std::unique_ptr<LocalTableFunctionState> UnnestLocalInit(ExecutionContext &context, TableFunctionInitInput &input,
                                                            GlobalTableFunctionState *global_state) {
 	auto &gstate = global_state->Cast<UnnestGlobalState>();
 
-	auto result = make_uniq<UnnestLocalState>();
+	auto result = std::make_unique<UnnestLocalState>();
 	result->operator_state = PhysicalUnnest::GetState(context, gstate.select_list);
 	return std::move(result);
 }
 
-static unique_ptr<GlobalTableFunctionState> UnnestInit(ClientContext &context, TableFunctionInitInput &input) {
+static std::unique_ptr<GlobalTableFunctionState> UnnestInit(ClientContext &context, TableFunctionInitInput &input) {
 	auto &bind_data = input.bind_data->Cast<UnnestBindData>();
-	auto result = make_uniq<UnnestGlobalState>();
+	auto result = std::make_unique<UnnestGlobalState>();
 
 	for (idx_t i = 0; i < bind_data.input_types.size(); i++) {
-		unique_ptr<Expression> child = make_uniq<BoundReferenceExpression>(bind_data.input_types[i], i);
+		std::unique_ptr<Expression> child = std::make_unique<BoundReferenceExpression>(bind_data.input_types[i], i);
 		if (child->GetReturnType().id() == LogicalTypeId::ARRAY) {
 			child = BoundCastExpression::AddArrayCastToList(context, std::move(child));
 		}
-		auto bound_unnest = make_uniq<BoundUnnestExpression>(ListType::GetChildType(child->GetReturnType()));
+		auto bound_unnest = std::make_unique<BoundUnnestExpression>(ListType::GetChildType(child->GetReturnType()));
 		bound_unnest->ChildMutable() = std::move(child);
 		result->select_list.push_back(std::move(bound_unnest));
 	}

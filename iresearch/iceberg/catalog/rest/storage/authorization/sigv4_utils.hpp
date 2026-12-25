@@ -1,8 +1,8 @@
 #pragma once
 
-#include "iresearch/common/string.hpp"
+#include <string>
 #include "iresearch/common/string_util.hpp"
-#include "iresearch/common/vector.hpp"
+#include <vector>
 #include "iresearch/common/exception.hpp"
 
 #include <absl/algorithm/container.h>
@@ -19,7 +19,7 @@ namespace duckdb {
 
 struct HostDecompositionResult {
 	std::string_view authority;
-	vector<std::string_view> path_components;
+	std::vector<std::string_view> path_components;
 };
 
 inline HostDecompositionResult DecomposeHost(std::string_view host ABSL_ATTRIBUTE_LIFETIME_BOUND) {
@@ -65,7 +65,7 @@ inline std::string_view GetAwsService(std::string_view host ABSL_ATTRIBUTE_LIFET
 }
 
 //! Detect storage type from a location URL.
-inline string DetectStorageType(const string &location) {
+inline std::string DetectStorageType(const std::string &location) {
 	if (absl::StartsWith(location, "gs://") || absl::StrContains(location, "storage.googleapis.com")) {
 		return "gcs";
 	} else if (absl::StartsWith(location, "s3://") || absl::StartsWith(location, "s3a://")) {

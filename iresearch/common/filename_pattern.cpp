@@ -6,7 +6,7 @@
 
 namespace duckdb {
 
-FileNameSegment::FileNameSegment(string data) : type(FileNameSegmentType::LITERAL), data(std::move(data)) {
+FileNameSegment::FileNameSegment(std::string data) : type(FileNameSegmentType::LITERAL), data(std::move(data)) {
 }
 
 FileNameSegment::FileNameSegment(FileNameSegmentType type) : type(type) {
@@ -17,18 +17,18 @@ FilenamePattern::FilenamePattern() {
 	segments.emplace_back(FileNameSegmentType::OFFSET);
 }
 
-FilenamePattern::FilenamePattern(vector<FileNameSegment> segments_p) : segments(std::move(segments_p)) {
+FilenamePattern::FilenamePattern(std::vector<FileNameSegment> segments_p) : segments(std::move(segments_p)) {
 }
 
-void FilenamePattern::SetFilenamePattern(const string &pattern) {
+void FilenamePattern::SetFilenamePattern(const std::string &pattern) {
 	struct StringPattern {
-		StringPattern(string pattern_p, FileNameSegmentType type) : pattern(std::move(pattern_p)), type(type) {
+		StringPattern(std::string pattern_p, FileNameSegmentType type) : pattern(std::move(pattern_p)), type(type) {
 		}
 
-		string pattern;
+		std::string pattern;
 		FileNameSegmentType type;
 	};
-	vector<StringPattern> patterns;
+	std::vector<StringPattern> patterns;
 	patterns.emplace_back("{i}", FileNameSegmentType::OFFSET);
 	patterns.emplace_back("{uuid}", FileNameSegmentType::UUID_V4);
 	patterns.emplace_back("{uuidv4}", FileNameSegmentType::UUID_V4);
@@ -75,9 +75,9 @@ void FilenamePattern::SetFilenamePattern(const string &pattern) {
 	}
 }
 
-string FilenamePattern::CreateFilename(FileSystem &fs, const string &path, const string &extension,
+std::string FilenamePattern::CreateFilename(FileSystem &fs, const std::string &path, const std::string &extension,
                                        idx_t offset) const {
-	const auto name = absl::StrJoin(segments, "", [&](string *out, const FileNameSegment &segment) {
+	const auto name = absl::StrJoin(segments, "", [&](std::string *out, const FileNameSegment &segment) {
 		switch (segment.type) {
 		case FileNameSegmentType::LITERAL:
 			out->append(segment.data);

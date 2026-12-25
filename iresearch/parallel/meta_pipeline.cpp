@@ -26,11 +26,11 @@ optional_ptr<Pipeline> MetaPipeline::GetParent() const {
 	return parent;
 }
 
-shared_ptr<Pipeline> &MetaPipeline::GetBasePipeline() {
+std::shared_ptr<Pipeline> &MetaPipeline::GetBasePipeline() {
 	return pipelines[0];
 }
 
-void MetaPipeline::GetPipelines(vector<shared_ptr<Pipeline>> &result, bool recursive) {
+void MetaPipeline::GetPipelines(std::vector<std::shared_ptr<Pipeline>> &result, bool recursive) {
 	result.insert(result.end(), pipelines.begin(), pipelines.end());
 	if (recursive) {
 		for (auto &child : children) {
@@ -39,7 +39,7 @@ void MetaPipeline::GetPipelines(vector<shared_ptr<Pipeline>> &result, bool recur
 	}
 }
 
-void MetaPipeline::GetMetaPipelines(vector<shared_ptr<MetaPipeline>> &result, bool recursive, bool skip) {
+void MetaPipeline::GetMetaPipelines(std::vector<std::shared_ptr<MetaPipeline>> &result, bool recursive, bool skip) {
 	if (!skip) {
 		result.push_back(shared_from_this());
 	}
@@ -55,7 +55,7 @@ MetaPipeline &MetaPipeline::GetLastChild() {
 	if (children.empty()) {
 		return *this;
 	}
-	reference<const vector<shared_ptr<MetaPipeline>>> current_children = children;
+	std::reference_wrapper<const std::vector<std::shared_ptr<MetaPipeline>>> current_children = children;
 	while (!current_children.get().back()->children.empty()) {
 		current_children = current_children.get().back()->children;
 	}
@@ -107,7 +107,7 @@ void MetaPipeline::Ready() const {
 
 MetaPipeline &MetaPipeline::CreateChildMetaPipeline(Pipeline &current, PhysicalOperator &op, MetaPipelineType type,
                                                     MetaPipelineDependencyMode dependency_mode) {
-	children.push_back(make_shared_ptr<MetaPipeline>(executor, state, &op, type));
+	children.push_back(std::make_shared<MetaPipeline>(executor, state, &op, type));
 	auto &child_meta_pipeline = *children.back().get();
 	// store the parent
 	child_meta_pipeline.parent = &current;
@@ -121,12 +121,12 @@ MetaPipeline &MetaPipeline::CreateChildMetaPipeline(Pipeline &current, PhysicalO
 }
 
 Pipeline &MetaPipeline::CreatePipeline() {
-	pipelines.emplace_back(make_shared_ptr<Pipeline>(executor));
+	pipelines.emplace_back(std::make_shared<Pipeline>(executor));
 	state.SetPipelineSink(*pipelines.back(), sink, next_batch_index++);
 	return *pipelines.back();
 }
 
-vector<shared_ptr<Pipeline>> MetaPipeline::AddDependenciesFrom(Pipeline &dependant, const Pipeline &start,
+std::vector<std::shared_ptr<Pipeline>> MetaPipeline::AddDependenciesFrom(Pipeline &dependant, const Pipeline &start,
                                                                const bool including,
                                                                PipelineDependencyType dependency_type) {
 	// find 'start'
@@ -139,7 +139,7 @@ vector<shared_ptr<Pipeline>> MetaPipeline::AddDependenciesFrom(Pipeline &dependa
 	}
 
 	// collect pipelines that were created from then
-	vector<shared_ptr<Pipeline>> created_pipelines;
+	std::vector<std::shared_ptr<Pipeline>> created_pipelines;
 	for (; it != pipelines.end(); it++) {
 		if (RefersToSameObject(**it, dependant)) {
 			// cannot depend on itself
@@ -156,9 +156,9 @@ vector<shared_ptr<Pipeline>> MetaPipeline::AddDependenciesFrom(Pipeline &dependa
 	return created_pipelines;
 }
 
-vector<shared_ptr<Pipeline>> MetaPipeline::AddDependenciesFrom(Pipeline &dependant, optional_idx previous_idx,
+std::vector<std::shared_ptr<Pipeline>> MetaPipeline::AddDependenciesFrom(Pipeline &dependant, optional_idx previous_idx,
                                                                idx_t begin, PipelineDependencyType dependency_type) {
-	vector<shared_ptr<Pipeline>> dependencies;
+	std::vector<std::shared_ptr<Pipeline>> dependencies;
 	if (previous_idx.IsValid()) {
 		dependencies.push_back(pipelines[previous_idx.GetIndex()]);
 	}
@@ -182,14 +182,14 @@ static bool PipelineExceedsThreadCount(Pipeline &pipeline, const idx_t thread_co
 #endif
 }
 
-void MetaPipeline::AddRecursiveDependencies(const vector<shared_ptr<Pipeline>> &new_dependencies,
+void MetaPipeline::AddRecursiveDependencies(const std::vector<std::shared_ptr<Pipeline>> &new_dependencies,
                                             const MetaPipeline &last_child, RecursiveDependencyMode dependency_mode,
                                             DataflowDependencyMode dataflow_mode) {
 	if (recursive_cte) {
 		return; // let's not burn our fingers on this for now
 	}
 
-	vector<shared_ptr<MetaPipeline>> child_meta_pipelines;
+	std::vector<std::shared_ptr<MetaPipeline>> child_meta_pipelines;
 	this->GetMetaPipelines(child_meta_pipelines, true, false);
 
 	// find the meta pipeline that has the same sink as 'pipeline'

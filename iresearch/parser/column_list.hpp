@@ -20,10 +20,11 @@ public:
 
 public:
 	DUCKDB_API explicit ColumnList(bool allow_duplicate_names = false, bool case_sensitive = false);
-	DUCKDB_API explicit ColumnList(vector<ColumnDefinition> columns, bool allow_duplicate_names = false,
+	DUCKDB_API explicit ColumnList(std::vector<ColumnDefinition> columns, bool allow_duplicate_names = false,
 	                               bool case_sensitive = false);
 
 	DUCKDB_API void AddColumn(ColumnDefinition column);
+	DUCKDB_API void Reserve(idx_t capacity);
 
 	DUCKDB_API const ColumnDefinition &GetColumn(LogicalIndex index) const;
 	DUCKDB_API const ColumnDefinition &GetColumn(PhysicalIndex index) const;
@@ -31,13 +32,13 @@ public:
 	DUCKDB_API ColumnDefinition &GetColumnMutable(LogicalIndex index);
 	DUCKDB_API ColumnDefinition &GetColumnMutable(PhysicalIndex index);
 	DUCKDB_API ColumnDefinition &GetColumnMutable(const Identifier &name);
-	DUCKDB_API vector<string> GetColumnNames() const;
-	DUCKDB_API vector<LogicalType> GetColumnTypes() const;
+	DUCKDB_API std::vector<std::string> GetColumnNames() const;
+	DUCKDB_API std::vector<LogicalType> GetColumnTypes() const;
 
 	DUCKDB_API bool ColumnExists(const Identifier &name) const;
 
 	static constexpr const char *SHARED_GENERATED_PREFIX = "0_generated_";
-	unique_ptr<ParsedExpression> SharedGeneratedExpression(const ColumnDefinition &column) const;
+	std::unique_ptr<ParsedExpression> SharedGeneratedExpression(const ColumnDefinition &column) const;
 
 	DUCKDB_API LogicalIndex GetColumnIndex(Identifier &column_name) const;
 	DUCKDB_API PhysicalIndex LogicalToPhysical(LogicalIndex index) const;
@@ -70,11 +71,11 @@ public:
 	DUCKDB_API void SetCaseSensitive(bool case_sensitive);
 
 private:
-	vector<ColumnDefinition> columns;
+	std::vector<ColumnDefinition> columns;
 	//! A map of column name to column index
 	identifier_map_t<column_t> name_map;
 	//! The set of physical columns
-	vector<idx_t> physical_columns;
+	std::vector<idx_t> physical_columns;
 	//! Allow duplicate names or not
 	bool allow_duplicate_names;
 	bool case_sensitive;

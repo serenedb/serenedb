@@ -28,9 +28,10 @@
 #include <exception>
 #include <iresearch/common/error_data.hpp>
 #include <iresearch/common/file_system.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/crash_handler.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/log.hpp>
+#include <iresearch/utils/number_of_cores.hpp>
 #include <iresearch/utils/remap_executable.hpp>
 #include <utility>
 
@@ -41,10 +42,8 @@
 #include "network/server.h"
 #include "query/server_engine.h"
 #include "replication/subscription_engine.h"
-#include "runtime/runtime.h"
 #include "server/utils/build.h"
 #include "server/utils/init.h"
-#include "server/utils/number_of_cores.h"
 #include "server/utils/signals.h"
 #include "storage/storage.h"
 
@@ -53,9 +52,10 @@ ABSL_FLAG(bool, remap_executable, SDB_REMAP_EXECUTABLE,
           "startup, so the first queries after a cold start pay no code page "
           "faults and the code runs from huge pages. Off, the machine code is "
           "locked in memory instead, or pre-read where locking is not "
-          "permitted, and perf can symbolize it, which it cannot for "
-          "anonymous code. Read-only data is pre-read either way. On by "
-          "default in Release builds, and off in the others.");
+          "permitted. Read-only data is pre-read either way. perf symbolizes "
+          "the remapped code from the /tmp/perf-<pid>.map the server writes "
+          "when started with IRS_PERF_MAP=1. On by default in Release builds, "
+          "and off in the others.");
 
 namespace sdb::app {
 namespace {
@@ -70,10 +70,10 @@ SDB_COMMAND kServer{"server", &RunServer};
 
 int Serve() {
   auto server_config = ReadServerConfig();
-  Runtime runtime{ReadIoThreads()};
+  auto& runtime = irs::Runtime::Get();
   Storage storage{runtime, ReadStorageConfig()};
   {
-    replication::SubscriptionEngine subscriptions{runtime.IoPool()};
+    replication::SubscriptionEngine subscriptions;
     JobScheduler jobs{runtime};
     Server network{runtime.IoPool(), std::move(server_config)};
     SDB_INFO(STARTUP, "SereneDB is ready for business. Have fun!");
@@ -88,13 +88,12 @@ int RunWithEngine(int argc, char* argv[], absl::FunctionRef<int()> body) {
   ParseOptions(argc, argv);
   const auto remap =
     irs::RemapExecutable(absl::GetFlag(FLAGS_remap_executable),
-                         static_cast<size_t>(CountLogicalCores()));
-  auto& engine = irs::DuckDBEngine::Instance();
-  engine.Initialize(&server::query::ConfigureServerDBConfig);
+                         static_cast<size_t>(irs::CountLogicalCores()));
+  irs::Runtime runtime{&server::query::ConfigureServerDBConfig};
   SDB_INFO(STARTUP, "starting SereneDB ", SERENEDB_VERSION);
-  server::query::RegisterServerExtensions(engine.instance());
-  duckdb::FileSystem::GetFileSystem(engine.instance())
-    .RegisterSubSystem(duckdb::make_uniq<connector::SereneDBCopyFileSystem>());
+  server::query::RegisterServerExtensions(runtime.Db());
+  duckdb::FileSystem::GetFileSystem(runtime.Db())
+    .RegisterSubSystem(std::make_unique<connector::SereneDBCopyFileSystem>());
 
   InitProcess(argv[0]);
   SDB_DEBUG(STARTUP, "executable memory: ", remap.remapped >> 20,
@@ -116,7 +115,6 @@ int RunWithEngine(int argc, char* argv[], absl::FunctionRef<int()> body) {
               "serened terminated because of an exception of unknown type");
   }
   SDB_INFO(GENERAL, "SereneDB is shut down");
-  engine.Shutdown();
   return rc;
 }
 

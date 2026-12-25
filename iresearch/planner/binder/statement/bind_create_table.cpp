@@ -12,8 +12,8 @@
 #include "iresearch/catalog/catalog_entry/type_catalog_entry.hpp"
 #include "iresearch/catalog/standard_entry.hpp"
 #include "iresearch/planner/operator/logical_get.hpp"
-#include "iresearch/common/string.hpp"
-#include "iresearch/common/queue.hpp"
+#include <string>
+#include <queue>
 #include "iresearch/common/exception/parser_exception.hpp"
 #include "iresearch/parser/expression/list.hpp"
 #include "iresearch/common/index_map.hpp"
@@ -52,23 +52,23 @@ static void VerifyCompressionType(ClientContext &context, BoundCreateTableInfo &
 	}
 }
 
-vector<unique_ptr<BoundConstraint>> Binder::BindConstraints(const TableCatalogEntry &table) {
+std::vector<std::unique_ptr<BoundConstraint>> Binder::BindConstraints(const TableCatalogEntry &table) {
 	auto binder = CreateTableBinder(context, table.ParentSchema(context), this);
 	binder->BindStoredDefinition();
 	return binder->BindConstraints(table.GetConstraints(), table.name, table.GetColumns());
 }
 
-vector<unique_ptr<BoundConstraint>> Binder::BindConstraints(const vector<unique_ptr<Constraint>> &constraints,
+std::vector<std::unique_ptr<BoundConstraint>> Binder::BindConstraints(const std::vector<std::unique_ptr<Constraint>> &constraints,
                                                             const Identifier &table_name, const ColumnList &columns) {
-	vector<unique_ptr<BoundConstraint>> bound_constraints;
+	std::vector<std::unique_ptr<BoundConstraint>> bound_constraints;
 	for (const auto &constr : constraints) {
 		bound_constraints.push_back(BindConstraint(*constr, table_name, columns));
 	}
 	return bound_constraints;
 }
 
-string Binder::SequenceText(const QualifiedName &name) {
-	string result;
+std::string Binder::SequenceText(const QualifiedName &name) {
+	std::string result;
 	for (auto &component : name.Path()) {
 		if (component.empty()) {
 			continue;
@@ -84,7 +84,7 @@ namespace {
 struct NameSite {
 	optional_ptr<FunctionExpression> function;
 	//! The string constant naming the sequence, as in nextval('seq'); null for a function
-	optional_ptr<unique_ptr<ParsedExpression>> sequence_name;
+	optional_ptr<std::unique_ptr<ParsedExpression>> sequence_name;
 	optional_ptr<TypeExpression> type;
 	QualifiedName name;
 
@@ -123,12 +123,12 @@ static optional_ptr<CatalogEntry> LookupName(CatalogEntryRetriever &scope, const
 	                  use.name);
 }
 
-static optional_ptr<unique_ptr<ParsedExpression>> SequenceName(FunctionExpression &function) {
+static optional_ptr<std::unique_ptr<ParsedExpression>> SequenceName(FunctionExpression &function) {
 	auto &arguments = function.GetArgumentsMutable();
 	if (arguments.empty()) {
 		return nullptr;
 	}
-	reference<unique_ptr<ParsedExpression>> argument = arguments[0].GetExpressionMutable();
+	std::reference_wrapper<std::unique_ptr<ParsedExpression>> argument = arguments[0].GetExpressionMutable();
 	while (argument.get()->GetExpressionClass() == ExpressionClass::CAST) {
 		argument = argument.get()->Cast<CastExpression>().ChildMutable();
 	}
@@ -139,7 +139,7 @@ static optional_ptr<unique_ptr<ParsedExpression>> SequenceName(FunctionExpressio
 	return &argument.get();
 }
 
-static string SequenceNameText(const unique_ptr<ParsedExpression> &sequence_name) {
+static std::string SequenceNameText(const std::unique_ptr<ParsedExpression> &sequence_name) {
 	return sequence_name->Cast<ConstantExpression>().GetLiteral().ToValue().ToString();
 }
 
@@ -162,7 +162,7 @@ static optional_ptr<CatalogEntry> ResolveFunction(CatalogEntryRetriever &scope, 
 	if (!entry || (entry->internal && !copy)) {
 		return nullptr;
 	}
-	unique_ptr<ParsedExpression> column = make_uniq<ColumnRefExpression>(name.Schema());
+	std::unique_ptr<ParsedExpression> column = std::make_unique<ColumnRefExpression>(name.Schema());
 	function.GetArgumentsMutable().insert(function.GetArgumentsMutable().begin(), std::move(column));
 	function.SetQualifiedName(QualifiedName(name.Name()));
 	return entry;
@@ -267,18 +267,22 @@ void Binder::QualifyUserFunctions(const SchemaCatalogEntry &home, ParsedExpressi
 	});
 }
 
-unique_ptr<ParsedExpression> Binder::QualifyTableExpression(ClientContext &context, const TableCatalogEntry &table,
-                                                            unique_ptr<ParsedExpression> expression) {
-	if (table.ParentCatalog().Compatibility() != SqlCompatibility::POSTGRES ||
-	    table.ParentCatalog().IsTemporaryCatalog()) {
+static std::unique_ptr<ParsedExpression> QualifySchemaExpression(ClientContext &context, const SchemaCatalogEntry &schema,
+                                                            std::unique_ptr<ParsedExpression> expression) {
+	auto &catalog = schema.ParentCatalog();
+	if (catalog.Compatibility() != SqlCompatibility::POSTGRES || catalog.IsTemporaryCatalog()) {
 		return expression;
 	}
-	CatalogEntryRetriever table_scope(NoCheck, context);
-	table_scope.SetTableSearchPath(table.ParentSchema(context));
+	CatalogEntryRetriever schema_scope(NoCheck, context);
+	schema_scope.SetTableSearchPath(schema);
 	ForEachName(
-	    table_scope, *expression,
-	    [&](TableExpressionName use) { use.Rename(FullName(use.entry, table.ParentCatalog())); }, true);
+	    schema_scope, *expression, [&](TableExpressionName use) { use.Rename(FullName(use.entry, catalog)); }, true);
 	return expression;
+}
+
+std::unique_ptr<ParsedExpression> Binder::QualifyTableExpression(ClientContext &context, const TableCatalogEntry &table,
+                                                            std::unique_ptr<ParsedExpression> expression) {
+	return QualifySchemaExpression(context, table.ParentSchema(context), std::move(expression));
 }
 
 static void RerootNames(ParsedExpression &expression, const Identifier &source, const Identifier &target,
@@ -309,15 +313,29 @@ void Binder::RerootTableExpressions(ClientContext &context, CreateTableInfo &inf
 	}
 }
 
-unique_ptr<ParsedExpression> Binder::QualifiedGeneratedExpression(ClientContext &context,
+static std::unique_ptr<ParsedExpression> DomainDefaultValue(ClientContext &context, const LogicalType &type) {
+	auto domain = TypeCatalogEntry::TryGetDomain(context, type);
+	if (!domain) {
+		return nullptr;
+	}
+	if (!domain->domain_info->default_value) {
+		return std::make_unique<CastExpression>(type, ConstantExpression::Null());
+	}
+	return QualifySchemaExpression(context, domain->ParentSchema(context), domain->domain_info->default_value->Copy());
+}
+
+std::unique_ptr<ParsedExpression> Binder::QualifiedGeneratedExpression(ClientContext &context,
                                                                   const TableCatalogEntry &table,
                                                                   const ColumnDefinition &column) {
 	return QualifyTableExpression(context, table, table.GetColumns().SharedGeneratedExpression(column));
 }
 
-unique_ptr<ParsedExpression> Binder::QualifiedDefaultValue(ClientContext &context, const TableCatalogEntry &table,
+std::unique_ptr<ParsedExpression> Binder::QualifiedDefaultValue(ClientContext &context, const TableCatalogEntry &table,
                                                            const ColumnDefinition &column) {
 	if (!column.HasDefaultValue()) {
+		if (auto domain_default = DomainDefaultValue(context, column.Type())) {
+			return domain_default;
+		}
 		return ConstantExpression::FromValue(Value(column.Type()));
 	}
 	return QualifyTableExpression(context, table, column.DefaultValue().Copy());
@@ -394,7 +412,7 @@ static void CollectColumnNames(const ParsedExpression &expr, case_insensitive_se
 	    expr, [&](const ParsedExpression &child) { CollectColumnNames(child, names); });
 }
 
-static string DefaultConstraintName(const CreateTableInfo &base, const Constraint &constraint) {
+static std::string DefaultConstraintName(const CreateTableInfo &base, const Constraint &constraint) {
 	auto &table = base.GetTableName().GetIdentifierName();
 	switch (constraint.type) {
 	case ConstraintType::UNIQUE: {
@@ -429,7 +447,7 @@ static string DefaultConstraintName(const CreateTableInfo &base, const Constrain
 }
 
 static void NameConstraints(CreateTableInfo &base) {
-	unordered_set<string> names;
+	irs::containers::NodeHashSet<std::string> names;
 	for (auto &constraint : base.constraints) {
 		const auto &name = constraint->constraint_name;
 		if (!name.empty() && !names.insert(name).second) {
@@ -454,12 +472,12 @@ static void NameConstraints(CreateTableInfo &base) {
 	}
 }
 
-vector<unique_ptr<BoundConstraint>> Binder::BindNewConstraints(BoundCreateTableInfo &info) {
+std::vector<std::unique_ptr<BoundConstraint>> Binder::BindNewConstraints(BoundCreateTableInfo &info) {
 	auto &base = info.Base();
 	auto &constraints = base.constraints;
 	const auto &table_name = base.GetTableName();
 	auto &columns = base.columns;
-	vector<unique_ptr<BoundConstraint>> bound_constraints;
+	std::vector<std::unique_ptr<BoundConstraint>> bound_constraints;
 	for (const auto &constr : constraints) {
 		info.AddSubDependency(AlterTableType::DROP_CONSTRAINT, Identifier(constr->constraint_name));
 		bound_constraints.push_back(BindConstraint(*constr, table_name, columns));
@@ -468,7 +486,7 @@ vector<unique_ptr<BoundConstraint>> Binder::BindNewConstraints(BoundCreateTableI
 	// Handle PK and NOT NULL constraints.
 	bool has_primary_key = false;
 	physical_index_set_t not_null_columns;
-	vector<PhysicalIndex> primary_keys;
+	std::vector<PhysicalIndex> primary_keys;
 
 	for (const auto &bound_constr : bound_constraints) {
 		switch (bound_constr->type) {
@@ -501,8 +519,8 @@ vector<unique_ptr<BoundConstraint>> Binder::BindNewConstraints(BoundCreateTableI
 			}
 
 			auto logical_index = columns.PhysicalToLogical(column_index);
-			constraints.push_back(make_uniq<NotNullConstraint>(logical_index));
-			bound_constraints.push_back(make_uniq<BoundNotNullConstraint>(column_index));
+			constraints.push_back(std::make_unique<NotNullConstraint>(logical_index));
+			bound_constraints.push_back(std::make_unique<BoundNotNullConstraint>(column_index));
 		}
 		if (info.schema.ParentCatalog().Compatibility() == SqlCompatibility::POSTGRES) {
 			NameConstraints(base);
@@ -512,10 +530,10 @@ vector<unique_ptr<BoundConstraint>> Binder::BindNewConstraints(BoundCreateTableI
 	return bound_constraints;
 }
 
-unique_ptr<BoundConstraint> BindCheckConstraint(Binder &binder, const Constraint &constraint, const Identifier &table,
+std::unique_ptr<BoundConstraint> BindCheckConstraint(Binder &binder, const Constraint &constraint, const Identifier &table,
                                                 const ColumnList &columns) {
 	auto &check = constraint.Cast<CheckConstraint>();
-	auto bound_constraint = make_uniq<BoundCheckConstraint>(check);
+	auto bound_constraint = std::make_unique<BoundCheckConstraint>(check);
 	auto &bound_check = bound_constraint->Cast<BoundCheckConstraint>();
 
 	// Bind the CHECK expression.
@@ -529,12 +547,12 @@ unique_ptr<BoundConstraint> BindCheckConstraint(Binder &binder, const Constraint
 	return std::move(bound_constraint);
 }
 
-unique_ptr<BoundConstraint> Binder::BindUniqueConstraint(const Constraint &constraint, const Identifier &table,
+std::unique_ptr<BoundConstraint> Binder::BindUniqueConstraint(const Constraint &constraint, const Identifier &table,
                                                          const ColumnList &columns) {
 	auto &unique = constraint.Cast<UniqueConstraint>();
 
 	// Resolve the columns.
-	vector<PhysicalIndex> indexes;
+	std::vector<PhysicalIndex> indexes;
 	physical_index_set_t index_set;
 
 	// HasIndex refers to a column index, not an index(-structure).
@@ -543,7 +561,7 @@ unique_ptr<BoundConstraint> Binder::BindUniqueConstraint(const Constraint &const
 		auto &col = columns.GetColumn(unique.GetIndex());
 		indexes.push_back(col.Physical());
 		index_set.insert(col.Physical());
-		return make_uniq<BoundUniqueConstraint>(std::move(indexes), std::move(index_set), unique.IsPrimaryKey());
+		return std::make_unique<BoundUniqueConstraint>(std::move(indexes), std::move(index_set), unique.IsPrimaryKey());
 	}
 
 	// The UNIQUE constraint is defined on a list of columns.
@@ -553,7 +571,7 @@ unique_ptr<BoundConstraint> Binder::BindUniqueConstraint(const Constraint &const
 		}
 		auto &col = columns.GetColumn(col_name);
 		if (col.Generated()) {
-			string constraint_type = unique.IsPrimaryKey() ? "PRIMARY KEY" : "UNIQUE constraint";
+			std::string constraint_type = unique.IsPrimaryKey() ? "PRIMARY KEY" : "UNIQUE constraint";
 			throw BinderException("cannot create a %s on a generated column: %s", constraint_type,
 			                      SQLIdentifier::ToString(col.GetName()));
 		}
@@ -566,10 +584,10 @@ unique_ptr<BoundConstraint> Binder::BindUniqueConstraint(const Constraint &const
 		index_set.insert(physical_index);
 	}
 
-	return make_uniq<BoundUniqueConstraint>(std::move(indexes), std::move(index_set), unique.IsPrimaryKey());
+	return std::make_unique<BoundUniqueConstraint>(std::move(indexes), std::move(index_set), unique.IsPrimaryKey());
 }
 
-unique_ptr<BoundConstraint> BindForeignKey(const Constraint &constraint) {
+std::unique_ptr<BoundConstraint> BindForeignKey(const Constraint &constraint) {
 	auto &fk = constraint.Cast<ForeignKeyConstraint>();
 	D_ASSERT((fk.info.type == ForeignKeyType::FK_TYPE_FOREIGN_KEY_TABLE && !fk.info.pk_keys.empty()) ||
 	         (fk.info.type == ForeignKeyType::FK_TYPE_PRIMARY_KEY_TABLE && !fk.info.pk_keys.empty()) ||
@@ -591,10 +609,10 @@ unique_ptr<BoundConstraint> BindForeignKey(const Constraint &constraint) {
 		fk_key_set.insert(fk_key);
 	}
 
-	return make_uniq<BoundForeignKeyConstraint>(fk.info, std::move(pk_key_set), std::move(fk_key_set));
+	return std::make_unique<BoundForeignKeyConstraint>(fk.info, std::move(pk_key_set), std::move(fk_key_set));
 }
 
-unique_ptr<BoundConstraint> Binder::BindConstraint(const Constraint &constraint, const Identifier &table,
+std::unique_ptr<BoundConstraint> Binder::BindConstraint(const Constraint &constraint, const Identifier &table,
                                                    const ColumnList &columns) {
 	switch (constraint.type) {
 	case ConstraintType::CHECK: {
@@ -603,7 +621,7 @@ unique_ptr<BoundConstraint> Binder::BindConstraint(const Constraint &constraint,
 	case ConstraintType::NOT_NULL: {
 		auto &not_null = constraint.Cast<NotNullConstraint>();
 		auto &col = columns.GetColumn(not_null.index);
-		return make_uniq<BoundNotNullConstraint>(col.Physical());
+		return std::make_unique<BoundNotNullConstraint>(col.Physical());
 	}
 	case ConstraintType::UNIQUE: {
 		return BindUniqueConstraint(constraint, table, columns);
@@ -619,8 +637,8 @@ unique_ptr<BoundConstraint> Binder::BindConstraint(const Constraint &constraint,
 void Binder::BindGeneratedColumns(BoundCreateTableInfo &info, bool creates) {
 	auto &base = info.base->Cast<CreateTableInfo>();
 
-	vector<Identifier> names;
-	vector<LogicalType> types;
+	std::vector<Identifier> names;
+	std::vector<LogicalType> types;
 
 	D_ASSERT(base.type == CatalogType::TABLE_ENTRY);
 	for (auto &col : base.columns.Logical()) {
@@ -703,33 +721,37 @@ void Binder::BindGeneratedColumns(BoundCreateTableInfo &info, bool creates) {
 			BindLogicalType(col.TypeMutable());
 			table_binding->SetColumnType(i.index, col.Type());
 		}
+		if (col.Category() == TableColumnType::GENERATED_VIRTUAL && TypeCatalogEntry::ContainsDomain(col.Type())) {
+			throw NotImplementedException("virtual generated column \"%s\" cannot have a domain type",
+			                              col.Name().GetIdentifierName());
+		}
 
 		bound_indices.insert(i);
 	}
 }
 
-void Binder::BindDefaultValue(const ColumnDefinition &column, vector<unique_ptr<Expression>> &bound_defaults,
+void Binder::BindDefaultValue(const ColumnDefinition &column, std::vector<std::unique_ptr<Expression>> &bound_defaults,
                               const SchemaCatalogEntry &schema) {
 	ColumnList col_list;
 	col_list.AddColumn(column.Copy());
 	BindDefaultValues(col_list, bound_defaults, schema);
 }
 
-void Binder::BindDefaultValues(const TableCatalogEntry &table, vector<unique_ptr<Expression>> &bound_defaults,
+void Binder::BindDefaultValues(const TableCatalogEntry &table, std::vector<std::unique_ptr<Expression>> &bound_defaults,
                                const std::function<bool(const ColumnDefinition &)> &evaluated) {
 	BinderScope definition(*this);
 	BindStoredDefinition();
 	BindDefaultValues(table.GetColumns(), bound_defaults, table.ParentSchema(context), evaluated);
 }
 
-void Binder::BindDefaultValues(const ColumnList &columns, vector<unique_ptr<Expression>> &bound_defaults,
+void Binder::BindDefaultValues(const ColumnList &columns, std::vector<std::unique_ptr<Expression>> &bound_defaults,
                                const SchemaCatalogEntry &schema,
                                const std::function<bool(const ColumnDefinition &)> &evaluated) {
 	auto default_binder = CreateTableBinder(context, schema, this);
-	shared_ptr<Binder> unused_binder;
+	std::shared_ptr<Binder> unused_binder;
 
 	for (auto &column : columns.Physical()) {
-		unique_ptr<Expression> bound_default;
+		std::unique_ptr<Expression> bound_default;
 		if (column.HasDefaultValue()) {
 			// we bind a copy of the DEFAULT value because binding is destructive
 			// and we want to keep the original expression around for serialization
@@ -748,23 +770,29 @@ void Binder::BindDefaultValues(const ColumnList &columns, vector<unique_ptr<Expr
 			ConstantBinder default_value_binder(*binder, context, "DEFAULT value");
 			default_value_binder.target_type = column.Type();
 			bound_default = default_value_binder.Bind(default_copy);
+		} else if (auto domain_default = DomainDefaultValue(context, column.Type())) {
+			auto domain_binder = CreateBinder(context, this);
+			domain_binder->SetCatalogLookupCallback(nullptr);
+			ConstantBinder default_value_binder(*domain_binder, context, "DEFAULT value");
+			default_value_binder.target_type = column.Type();
+			bound_default = default_value_binder.Bind(domain_default);
 		} else {
 			// no default value specified: push a default value of constant null
-			bound_default = make_uniq<BoundConstantExpression>(Value(column.Type()));
+			bound_default = std::make_unique<BoundConstantExpression>(Value(column.Type()));
 		}
 		bound_defaults.push_back(std::move(bound_default));
 	}
 }
 
-unique_ptr<BoundCreateTableInfo> Binder::BindCreateTableInfo(unique_ptr<CreateInfo> info, SchemaCatalogEntry &schema,
+std::unique_ptr<BoundCreateTableInfo> Binder::BindCreateTableInfo(std::unique_ptr<CreateInfo> info, SchemaCatalogEntry &schema,
                                                              AlterBindMode bind_mode) {
-	vector<unique_ptr<Expression>> bound_defaults;
+	std::vector<std::unique_ptr<Expression>> bound_defaults;
 	return BindCreateTableInfo(std::move(info), schema, bound_defaults, bind_mode);
 }
 
-unique_ptr<BoundCreateTableInfo> Binder::BindCreateTableCheckpoint(unique_ptr<CreateInfo> info,
+std::unique_ptr<BoundCreateTableInfo> Binder::BindCreateTableCheckpoint(std::unique_ptr<CreateInfo> info,
                                                                    SchemaCatalogEntry &schema) {
-	auto result = make_uniq<BoundCreateTableInfo>(schema, std::move(info));
+	auto result = std::make_unique<BoundCreateTableInfo>(schema, std::move(info));
 	CreateColumnDependencyManager(*result);
 	return result;
 }
@@ -839,8 +867,8 @@ static bool AnyConstraintReferencesGeneratedColumn(CreateTableInfo &table_info) 
 	return false;
 }
 
-static void FindForeignKeyIndexes(const ColumnList &columns, const vector<Identifier> &names,
-                                  vector<PhysicalIndex> &indexes) {
+static void FindForeignKeyIndexes(const ColumnList &columns, const std::vector<Identifier> &names,
+                                  std::vector<PhysicalIndex> &indexes) {
 	D_ASSERT(indexes.empty());
 	D_ASSERT(!names.empty());
 	for (auto &name : names) {
@@ -861,7 +889,7 @@ static void ThrowDeferredReferencedKey() {
 	    "Failed to create foreign key: the referenced PRIMARY KEY or UNIQUE constraint cannot be DEFERRED");
 }
 
-static void FindMatchingPrimaryKeyColumns(const ColumnList &columns, const vector<unique_ptr<Constraint>> &constraints,
+static void FindMatchingPrimaryKeyColumns(const ColumnList &columns, const std::vector<std::unique_ptr<Constraint>> &constraints,
                                           ForeignKeyConstraint &fk) {
 	// find the matching primary key constraint
 	bool found_constraint = false;
@@ -884,7 +912,7 @@ static void FindMatchingPrimaryKeyColumns(const ColumnList &columns, const vecto
 		}
 		found_constraint = true;
 
-		vector<Identifier> pk_names;
+		std::vector<Identifier> pk_names;
 		if (unique.HasIndex()) {
 			pk_names.emplace_back(columns.GetColumn(LogicalIndex(unique.GetIndex())).Name());
 		} else {
@@ -973,7 +1001,7 @@ static void RequireReferences(CatalogEntryRetriever &entry_retriever, CatalogEnt
 		return;
 	}
 	auto &table = entry.Cast<TableCatalogEntry>();
-	vector<LogicalIndex> columns;
+	std::vector<LogicalIndex> columns;
 	for (auto &column : fk.pk_columns) {
 		Identifier name(column);
 		columns.push_back(table.GetColumnIndex(name));
@@ -1067,7 +1095,7 @@ bool Binder::DefaultNamesSequence(const ColumnDefinition &column, const Qualifie
 	if (!(function.GetQualifiedName().Name() == Identifier("nextval")) || arguments.size() != 1) {
 		return false;
 	}
-	reference<const ParsedExpression> argument = arguments[0].GetExpression();
+	std::reference_wrapper<const ParsedExpression> argument = arguments[0].GetExpression();
 	while (argument.get().GetExpressionClass() == ExpressionClass::CAST) {
 		argument = argument.get().Cast<CastExpression>().Child();
 	}
@@ -1094,51 +1122,17 @@ static void BindSerialSequences(ClientContext &context, SchemaCatalogEntry &sche
 		serial.column = serial_column;
 		serial.name = Binder::FreeSequenceName(transaction, schema, table.GetTableName(), serial_column);
 		auto sequence = schema.GetQualifiedName(serial.name);
-		vector<unique_ptr<ParsedExpression>> arguments;
+		std::vector<std::unique_ptr<ParsedExpression>> arguments;
 		arguments.push_back(ConstantExpression::String(
 		    Binder::SequenceText(schema.GetParentSchemaPath().empty() ? QualifiedName(serial.name) : sequence)));
 		table.columns.GetColumnMutable(serial_column)
-		    .SetDefaultValue(make_uniq<FunctionExpression>(Identifier("nextval"), std::move(arguments)));
+		    .SetDefaultValue(std::make_unique<FunctionExpression>(Identifier("nextval"), std::move(arguments)));
 		for (auto &column : table.columns.Physical()) {
 			if (Binder::DefaultNamesSequence(column, sequence, equals)) {
 				serial.dependents.push_back(column.Name());
 			}
 		}
 		result.serial_sequences.push_back(std::move(serial));
-	}
-}
-
-static bool NamesUserType(const LogicalType &type, idx_t oid) {
-	if (type.HasExtensionInfo()) {
-		auto &properties = type.GetExtensionInfo()->properties;
-		auto entry = properties.find(ExtensionTypeInfo::CATALOG_OID_PROPERTY);
-		if (entry != properties.end()) {
-			return entry->second.GetValue<idx_t>() == oid;
-		}
-	}
-	switch (type.id()) {
-	case LogicalTypeId::STRUCT:
-		for (auto &child : StructType::GetChildTypes(type)) {
-			if (NamesUserType(child.second, oid)) {
-				return true;
-			}
-		}
-		return false;
-	case LogicalTypeId::UNION:
-		for (idx_t i = 0; i < UnionType::GetMemberCount(type); i++) {
-			if (NamesUserType(UnionType::GetMemberType(type, i), oid)) {
-				return true;
-			}
-		}
-		return false;
-	case LogicalTypeId::LIST:
-		return NamesUserType(ListType::GetChildType(type), oid);
-	case LogicalTypeId::ARRAY:
-		return NamesUserType(ArrayType::GetChildType(type), oid);
-	case LogicalTypeId::MAP:
-		return NamesUserType(MapType::KeyType(type), oid) || NamesUserType(MapType::ValueType(type), oid);
-	default:
-		return false;
 	}
 }
 
@@ -1154,19 +1148,48 @@ static bool NamesPendingSerialSequence(BoundCreateTableInfo &info, const Identif
 	return false;
 }
 
-unique_ptr<BoundCreateTableInfo> Binder::BindCreateTableInfo(unique_ptr<CreateInfo> info, SchemaCatalogEntry &schema,
-                                                             vector<unique_ptr<Expression>> &bound_defaults,
+std::unique_ptr<BoundCreateTableInfo> Binder::BindCreateTableInfo(std::unique_ptr<CreateInfo> info, SchemaCatalogEntry &schema,
+                                                             std::vector<std::unique_ptr<Expression>> &bound_defaults,
                                                              AlterBindMode bind_mode) {
-	auto result = make_uniq<BoundCreateTableInfo>(schema, std::move(info));
+	auto result = std::make_unique<BoundCreateTableInfo>(schema, std::move(info));
 	auto &base = result->Base();
-	const auto previous_dependencies = std::move(base.dependencies);
 	base.dependencies = LogicalDependencyList();
 	auto &dependencies = base.dependencies;
 	dependencies.AddDependency(schema);
 	auto &catalog = schema.ParentCatalog();
 	base.columns.SetCaseSensitive(catalog.IsCaseSensitive());
+	auto depend_on = [&dependencies, &subdependency = result->subdependency, &schema](CatalogEntry &entry) {
+		if (!CanDepend(schema.ParentCatalog(), entry.ParentCatalog())) {
+			return;
+		}
 
-	vector<unique_ptr<BoundConstraint>> bound_constraints;
+		if (entry.type == CatalogType::TYPE_ENTRY && entry.internal) {
+			// Don't register dependencies on internal types
+			return;
+		}
+
+		LogicalDependency dependency(entry);
+		if (subdependency.alter != AlterTableType::INVALID) {
+			dependency.subdependencies.insert(subdependency);
+		}
+		dependencies.AddDependency(dependency);
+	};
+	auto bind_column_type = [&](Binder &type_binder, ColumnDefinition &column) {
+		result->AddSubDependency(AlterTableType::REMOVE_COLUMN, column.Name());
+		type_binder.BindLogicalType(column.TypeMutable());
+		if (catalog.Compatibility() != SqlCompatibility::POSTGRES) {
+			return;
+		}
+		auto transaction = catalog.GetCatalogTransaction(context);
+		TypeCatalogEntry::ForEachUserType(column.Type(), [&](idx_t oid) {
+			auto entry = catalog.LookupOwner(transaction, oid);
+			if (entry && entry->type == CatalogType::TYPE_ENTRY) {
+				depend_on(*entry);
+			}
+		});
+	};
+
+	std::vector<std::unique_ptr<BoundConstraint>> bound_constraints;
 	if (base.query) {
 		// construct the result object
 		auto query_obj = Bind(*base.query);
@@ -1192,6 +1215,7 @@ unique_ptr<BoundCreateTableInfo> Binder::BindCreateTableInfo(unique_ptr<CreateIn
 				}
 			}
 			ColumnList new_columns(false, base.columns.IsCaseSensitive());
+			new_columns.Reserve(target_col_names.size());
 			for (idx_t i = 0; i < target_col_names.size(); i++) {
 				new_columns.AddColumn(ColumnDefinition(Identifier(target_col_names[i]), sql_types[i]));
 			}
@@ -1201,6 +1225,8 @@ unique_ptr<BoundCreateTableInfo> Binder::BindCreateTableInfo(unique_ptr<CreateIn
 			identifier_set_t taken(names.begin(), names.end(), 0, IdentifierHashFunction(case_sensitive),
 			                       IdentifierEquality(case_sensitive));
 			identifier_set_t used(0, IdentifierHashFunction(case_sensitive), IdentifierEquality(case_sensitive));
+			used.reserve(names.size());
+			base.columns.Reserve(names.size());
 			for (idx_t i = 0; i < names.size(); i++) {
 				auto name = names[i];
 				for (idx_t n = 1; !used.insert(name).second; n++) {
@@ -1215,50 +1241,19 @@ unique_ptr<BoundCreateTableInfo> Binder::BindCreateTableInfo(unique_ptr<CreateIn
 
 		// Bind all types
 		auto type_binder = Binder::CreateBinder(context, *this);
-		type_binder->SetSearchPath(result->schema.catalog, result->schema.name);
+		type_binder->SetSearchPath(result->schema);
 		for (idx_t i = 0; i < base.columns.PhysicalColumnCount(); i++) {
-			auto &column = base.columns.GetColumnMutable(PhysicalIndex(i));
-			type_binder->BindLogicalType(column.TypeMutable());
+			bind_column_type(*type_binder, base.columns.GetColumnMutable(PhysicalIndex(i)));
 		}
 
 	} else {
-		SetCatalogLookupCallback([&dependencies, &subdependency = result->subdependency, &schema](CatalogEntry &entry) {
-			if (!CanDepend(schema.ParentCatalog(), entry.ParentCatalog())) {
-				return;
-			}
-
-			if (entry.type == CatalogType::TYPE_ENTRY && entry.internal) {
-				// Don't register dependencies on internal types
-				return;
-			}
-
-			LogicalDependency dependency(entry);
-			if (subdependency.alter != AlterTableType::INVALID) {
-				dependency.subdependencies.insert(subdependency);
-			}
-			dependencies.AddDependency(dependency);
-		});
+		SetCatalogLookupCallback(depend_on);
 
 		// Bind all physical column types
 		auto type_binder = Binder::CreateBinder(context, *this);
-		type_binder->SetSearchPath(result->schema.catalog, result->schema.name);
-		const bool column_types_are_dependencies = catalog.Compatibility() == SqlCompatibility::POSTGRES;
+		type_binder->SetSearchPath(result->schema);
 		for (idx_t i = 0; i < base.columns.PhysicalColumnCount(); i++) {
-			auto &column = base.columns.GetColumnMutable(PhysicalIndex(i));
-			result->AddSubDependency(AlterTableType::REMOVE_COLUMN, column.Name());
-			type_binder->BindLogicalType(column.TypeMutable());
-			if (!column_types_are_dependencies) {
-				continue;
-			}
-			for (auto &previous : previous_dependencies.Set()) {
-				if (previous.entry.type != CatalogType::TYPE_ENTRY || !NamesUserType(column.Type(), previous.oid)) {
-					continue;
-				}
-				EntryLookupInfo lookup(
-				    CatalogType::TYPE_ENTRY,
-				    QualifiedName::FromCatalogSchema(previous.catalog, previous.entry.schema_path, previous.entry.name));
-				type_binder->EntryRetriever().GetEntry(AclMode::NoRights, lookup, OnEntryNotFound::RETURN_NULL);
-			}
+			bind_column_type(*type_binder, base.columns.GetColumnMutable(PhysicalIndex(i)));
 		}
 
 		VerifyCompressionType(context, *result);
@@ -1311,7 +1306,7 @@ unique_ptr<BoundCreateTableInfo> Binder::BindCreateTableInfo(unique_ptr<CreateIn
 	return result;
 }
 
-unique_ptr<BoundCreateTableInfo> Binder::BindCreateTableInfo(unique_ptr<CreateInfo> info) {
+std::unique_ptr<BoundCreateTableInfo> Binder::BindCreateTableInfo(std::unique_ptr<CreateInfo> info) {
 	auto &base = info->Cast<CreateTableInfo>();
 	auto &schema = BindCreateSchema(base);
 	return BindCreateTableInfo(std::move(info), schema, AlterBindMode::BIND_ON_CREATE);

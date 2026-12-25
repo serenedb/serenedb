@@ -63,9 +63,9 @@ HEADER_FORMAT = """
 #pragma once
 
 #include "iresearch/common/json_document.hpp"
-#include "iresearch/common/optional.hpp"
-#include "iresearch/common/string.hpp"
-#include "iresearch/common/vector.hpp"
+#include <optional>
+#include <string>
+#include <vector>
 #include "iresearch/common/case_insensitive_map.hpp"
 {ADDITIONAL_HEADERS}
 
@@ -83,8 +83,8 @@ namespace rest_api_objects {{
 SOURCE_FORMAT = """
 #include "iresearch/iceberg/rest_catalog/objects/{HEADER_NAME}.hpp"
 
-#include "iresearch/common/string.hpp"
-#include "iresearch/common/vector.hpp"
+#include <string>
+#include <vector>
 #include "iresearch/common/case_insensitive_map.hpp"
 #include "iresearch/iceberg/rest_catalog/objects/json_utils.hpp"
 #include "iresearch/iceberg/rest_catalog/objects/list.hpp"
@@ -102,7 +102,7 @@ JSON_UTILS_HEADER_FORMAT = """
 #pragma once
 
 #include "iresearch/common/json_document.hpp"
-#include "iresearch/common/string.hpp"
+#include <string>
 
 namespace duckdb {{
 namespace rest_api_objects {{
@@ -120,8 +120,8 @@ inline bool IsString(const JSONValue &value) {{
 	return value.IsString();
 }}
 
-inline string GetString(const JSONValue &value) {{
-	return string(value.GetString());
+inline std::string GetString(const JSONValue &value) {{
+	return std::string(value.GetString());
 }}
 
 inline bool IsInteger(const JSONValue &value) {{
@@ -159,7 +159,7 @@ inline double GetNumber(const JSONValue &value) {{
 	return value.IsInteger() ? static_cast<double>(GetSignedInteger(value)) : value.GetDouble();
 }}
 
-inline string GetTypeDescription(const JSONValue &value) {{
+inline std::string GetTypeDescription(const JSONValue &value) {{
 	return StringUtil::Format("JSON type %d", static_cast<int>(value.GetType()));
 }}
 
@@ -265,7 +265,7 @@ class PrimitiveTypeMapping:
 PRIMITIVE_TYPE_MAPPING = {
     None: PrimitiveTypeMapping(type_check='json_utils::IsNull', conversion='json_utils::GetNull', cpp_type='void*'),
     'string': PrimitiveTypeMapping(
-        type_check='json_utils::IsString', conversion='json_utils::GetString', cpp_type='string'
+        type_check='json_utils::IsString', conversion='json_utils::GetString', cpp_type='std::string'
     ),
     'integer': PrimitiveTypeMapping(
         type_check='json_utils::IsInteger',
@@ -527,7 +527,7 @@ class CPPClass:
         res = []
         for item in self.all_of:
             if item.dereference_style == '->':
-                res.append(f'{item.name} = make_uniq<{item.class_name}>();')
+                res.append(f'{item.name} = std::make_unique<{item.class_name}>();')
             res.extend(
                 [
                     f'error = {item.name}{item.dereference_style}TryFromJSON(obj);' 'if (!error.empty()) {',
@@ -553,7 +553,7 @@ class CPPClass:
                 res.append(f'{prefix} (discriminator == {json.dumps(item.discriminator_value)}) {{')
                 is_recursive = item.class_name in self.parse_info.recursive_schemas
                 if is_recursive:
-                    res.append(f'{item.name} = make_uniq<{item.class_name}>();')
+                    res.append(f'{item.name} = std::make_unique<{item.class_name}>();')
                 else:
                     res.append(f'{item.name}.emplace();')
                 res.extend(
@@ -579,7 +579,7 @@ class CPPClass:
         for item in self.one_of:
             is_recursive = item.class_name in self.parse_info.recursive_schemas
             if is_recursive:
-                res.append(f'{item.name} = make_uniq<{item.class_name}>();')
+                res.append(f'{item.name} = std::make_unique<{item.class_name}>();')
             else:
                 res.append(f'{item.name}.emplace();')
             res.extend(
@@ -588,7 +588,7 @@ class CPPClass:
                     'if (error.empty()) {',
                     'break;',
                     '} else {',
-                    f'{item.name} = {"nullptr" if is_recursive else "nullopt"};',
+                    f'{item.name} = {"nullptr" if is_recursive else "std::nullopt"};',
                     '}',
                 ]
             )
@@ -612,7 +612,7 @@ class CPPClass:
         for item in self.any_of:
             is_recursive = item.class_name in self.parse_info.recursive_schemas
             if is_recursive:
-                res.append(f'{item.name} = make_uniq<{item.class_name}>();')
+                res.append(f'{item.name} = std::make_unique<{item.class_name}>();')
             else:
                 res.append(f'{item.name}.emplace();')
             res.extend(
@@ -620,7 +620,7 @@ class CPPClass:
                     f'error = {item.name}->TryFromJSON(obj);',
                     'if (error.empty()) {',
                     '} else {',
-                    f'{item.name} = {"nullptr" if is_recursive else "nullopt"};',
+                    f'{item.name} = {"nullptr" if is_recursive else "std::nullopt"};',
                     '}',
                 ]
             )
@@ -724,7 +724,7 @@ class CPPClass:
         if schema.type == Property.Type.SCHEMA_REFERENCE:
             schema_property = cast(SchemaReferenceProperty, schema)
             if schema_property.ref in self.parse_info.recursive_schemas:
-                return f'{source} ? make_uniq<{schema_property.ref}>({source}->Copy()) : nullptr'
+                return f'{source} ? std::make_unique<{schema_property.ref}>({source}->Copy()) : nullptr'
             return f'{source}.Copy()'
         print(f"Unhandled direct copy expression type for '{source}': {schema.type}")
         exit(1)
@@ -755,7 +755,7 @@ class CPPClass:
     def optional_member_type(self, schema: Property) -> str:
         variable_type = self.generate_variable_type(schema)
         if self.uses_optional_wrapper(schema):
-            return f'optional<{variable_type}>'
+            return f'std::optional<{variable_type}>'
         return variable_type
 
     def value_access_expression(self, variable_name: str, uses_optional_wrapper: bool) -> str:
@@ -776,7 +776,7 @@ class CPPClass:
     def generate_nullable_assignment(self, schema: Property, target: str, source: str) -> List[str]:
         uses_optional_wrapper = self.uses_optional_wrapper(schema)
         result = [f'if ({source}.IsNull()) {{']
-        result.append(f'{target} = {"nullopt" if uses_optional_wrapper else "nullptr"};')
+        result.append(f'{target} = {"std::nullopt" if uses_optional_wrapper else "nullptr"};')
         result.append('} else {')
         if uses_optional_wrapper:
             temporary = f'{target}_tmp'
@@ -865,9 +865,9 @@ class CPPClass:
         )
         res.extend(self.write_copy_method_source(base))
         body = [*self.write_all_of(), *self.write_one_of(), *self.write_any_of(), *self.try_from_json_body]
-        res.extend(['', f'string {qualified_name}::TryFromJSON(JSONValue obj) {{'])
+        res.extend(['', f'std::string {qualified_name}::TryFromJSON(JSONValue obj) {{'])
         if any(USES_ERROR.search(line) for line in body):
-            res.append('string error;')
+            res.append('std::string error;')
         res.extend(body)
         res.extend(
             [
@@ -905,7 +905,7 @@ class CPPClass:
                 'public:',
                 '// Deserialization',
                 f'static {self.name} FromJSON(JSONValue obj);',
-                'string TryFromJSON(JSONValue obj);',
+                'std::string TryFromJSON(JSONValue obj);',
                 '',
                 '// Copy',
                 f'{self.name} Copy() const;',
@@ -1040,7 +1040,7 @@ class CPPClass:
                 item_pointer_name = f'{item_name}_p'
                 body.extend(
                     [
-                        f'auto {item_pointer_name} = make_uniq<{schema_property.ref}>();',
+                        f'auto {item_pointer_name} = std::make_unique<{schema_property.ref}>();',
                         f'auto &{item_name} = *{item_pointer_name};',
                     ]
                 )
@@ -1247,7 +1247,7 @@ class CPPClass:
             result = []
             dereference_style = '.'
             if schema_property.ref in self.parse_info.recursive_schemas:
-                result.append(f'{target} = make_uniq<{schema_property.ref}>();')
+                result.append(f'{target} = std::make_unique<{schema_property.ref}>();')
                 dereference_style = '->'
             result.extend(
                 [
@@ -1373,7 +1373,7 @@ class CPPClass:
         elif schema.type == Property.Type.ARRAY:
             array_property = cast(ArrayProperty, schema)
             item_type = self.generate_variable_type(array_property.item_type)
-            return f'vector<{item_type}>'
+            return f'std::vector<{item_type}>'
         elif schema.type == Property.Type.PRIMITIVE:
             primitive_property = cast(PrimitiveProperty, schema)
             primitive_type = primitive_property.primitive_type
@@ -1393,7 +1393,7 @@ class CPPClass:
         elif schema.type == Property.Type.SCHEMA_REFERENCE:
             schema_property = cast(SchemaReferenceProperty, schema)
             if schema_property.ref in self.parse_info.recursive_schemas:
-                return f'unique_ptr<{schema_property.ref}>'
+                return f'std::unique_ptr<{schema_property.ref}>'
             return schema_property.ref
         else:
             print(f"Unrecognized 'generate_variable_type' type {schema.type}")

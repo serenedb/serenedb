@@ -68,10 +68,7 @@ public:
 		}
 		auto fraction = static_cast<idx_t>(progress.done / progress.total * static_cast<double>(PRECISION));
 		fraction = fraction > PRECISION ? PRECISION : fraction;
-		auto previous = max_fraction.load(std::memory_order_relaxed);
-		while (fraction > previous &&
-		       !max_fraction.compare_exchange_weak(previous, fraction, std::memory_order_relaxed)) {
-		}
+		const auto previous = max_fraction.fetch_max(fraction, std::memory_order_relaxed);
 		auto result_fraction = fraction > previous ? fraction : previous;
 		ProgressData result;
 		result.done = static_cast<double>(result_fraction) / static_cast<double>(PRECISION) * progress.total;
@@ -85,7 +82,7 @@ public:
 private:
 	static constexpr idx_t PRECISION = 1000000000;
 	//! Updated when progress is requested, which only has const access to the operator state
-	mutable atomic<idx_t> max_fraction {0};
+	mutable std::atomic<idx_t> max_fraction {0};
 };
 
 //! Progress of a source that executes a known number of tasks - every task contributes UNITS_PER_TASK units once it
@@ -111,7 +108,7 @@ public:
 	}
 
 private:
-	atomic<idx_t> units {0};
+	std::atomic<idx_t> units {0};
 };
 
 //! Reports the progress of the task a thread is working on to a TaskProgress

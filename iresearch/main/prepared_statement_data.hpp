@@ -11,8 +11,8 @@
 #include "iresearch/common/case_insensitive_map.hpp"
 #include "iresearch/common/enums/statement_type.hpp"
 #include "iresearch/common/types/value.hpp"
-#include "iresearch/common/unordered_map.hpp"
-#include "iresearch/common/unordered_set.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/containers/node_hash_set.hpp"
 #include "iresearch/common/winapi.hpp"
 #include "iresearch/planner/expression/bound_parameter_data.hpp"
 #include "iresearch/planner/bound_parameter_map.hpp"
@@ -30,15 +30,15 @@ public:
 
 	StatementType statement_type;
 	//! The unbound SQL statement that was prepared
-	unique_ptr<SQLStatement> unbound_statement;
+	std::unique_ptr<SQLStatement> unbound_statement;
 
 	//! The physical plan.
-	unique_ptr<PhysicalPlan> physical_plan;
+	std::unique_ptr<PhysicalPlan> physical_plan;
 
 	//! The result names of the transaction
-	vector<Identifier> names;
+	std::vector<Identifier> names;
 	//! The result types of the transaction
-	vector<LogicalType> types;
+	std::vector<LogicalType> types;
 
 	//! The statement properties
 	StatementProperties properties;
@@ -65,21 +65,21 @@ public:
 
 class PreparedStatementEntry {
 public:
-	DUCKDB_API explicit PreparedStatementEntry(shared_ptr<PreparedStatementData> plan);
+	DUCKDB_API explicit PreparedStatementEntry(std::shared_ptr<PreparedStatementData> plan);
 
-	shared_ptr<PreparedStatementData> plan;
+	std::shared_ptr<PreparedStatementData> plan;
 	timestamp_tz_t prepare_time;
 	bool from_sql = false;
 	idx_t generic_plans = 0;
 	idx_t custom_plans = 0;
 
 public:
-	DUCKDB_API void Replan(shared_ptr<PreparedStatementData> replanned);
-	DUCKDB_API void MakeCustomPlanOf(shared_ptr<PreparedStatementEntry> statement);
+	DUCKDB_API void Replan(std::shared_ptr<PreparedStatementData> replanned);
+	DUCKDB_API void MakeCustomPlanOf(std::shared_ptr<PreparedStatementEntry> statement);
 	DUCKDB_API void CountExecution(bool planned);
 
 private:
-	shared_ptr<PreparedStatementEntry> custom_plan_of;
+	std::shared_ptr<PreparedStatementEntry> custom_plan_of;
 	bool unexecuted_replan = false;
 };
 

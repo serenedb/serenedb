@@ -1,10 +1,11 @@
 ---
 redirect_from:
     - /docs/quick-start
-title: "Quick start: install SereneDB and run full-text and vector search"
+    - /docs/getting-started
+title: "SereneDB quick start: install and search"
 sidebar_label: Quick start
-description: "Install SereneDB with Docker or one shell command, connect with psql, load a Hugging Face dataset and search it with SQL. Full-text search works without an embedding model."
-sidebar_position: 1
+description: "Install SereneDB with Docker or one command, connect with psql, load a Hugging Face dataset and run full-text and vector search on it in SQL."
+sidebar_position: 2
 split: page
 ---
 
@@ -13,7 +14,7 @@ import DocCallout from "@site/src/components/DocCallout";
 import Tabs from '@theme/Tabs';
 import TabItem from '@theme/TabItem';
 
-SereneDB is a search-OLAP database: one engine that runs full-text search, vector (semantic) search and analytical queries over the same data. It speaks the PostgreSQL wire protocol and SQL, so your existing clients and drivers work with it. It ships as a single binary with nothing else to run.
+SereneDB is a search-OLAP database: one engine that runs full-text search, vector (semantic) search and analytical queries over the same data. It speaks the PostgreSQL wire protocol and SQL, so your existing clients and drivers work with it. It ships as a single binary with nothing else to run. [What is SereneDB](./overview.md) tells who it is for and what it guarantees.
 
 ## Install
 
@@ -56,7 +57,7 @@ SereneDB speaks the PostgreSQL wire protocol. Connect with `psql` or any Postgre
 psql -h localhost -p 7890 -U postgres
 ```
 
-No credentials are required by default.
+No credentials are required by default. [Connect](./connect.md) covers connection strings, TLS and connection pools.
 
 ## AI search in 60 seconds
 
@@ -187,5 +188,5 @@ Going further:
 - [Indexing External Data](../search/files-and-data-lakes.md) — search Parquet, CSV or Iceberg data without loading it
 - [S3 and S3-compatible storage](../data/object-storage/index.md) — read and write files in object storage
 - [Maintenance & Introspection](../search/visibility-and-maintenance.md) — flushing, compaction and inspecting indexes
-- [Migrating from Elasticsearch](./migration/elasticsearch.md) — feature mapping, including aggregations
+- [Migrating from Elasticsearch](./migration/elasticsearch/index.md) — feature mapping, including aggregations
 - [AI Functions](../reference/sql/functions/ai.md) — generate embeddings with `ai_embed`

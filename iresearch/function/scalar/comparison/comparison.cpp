@@ -1,5 +1,4 @@
 #include "iresearch/common/enums/expression_type.hpp"
-#include "iresearch/common/smaller_binary.hpp"
 #include "iresearch/function/scalar/comparison_functions.hpp"
 #include "iresearch/function/scalar_function.hpp"
 #include "iresearch/planner/expression/bound_comparison_expression.hpp"
@@ -34,7 +33,6 @@ void ComparisonFunction(DataChunk &args, ExpressionState &state, Vector &result)
 	}
 }
 
-#if !DUCKDB_SMALLER_BINARY(comparison_select)
 template <ExpressionType TYPE>
 idx_t ComparisonSelect(DataChunk &args, ExpressionState &state, optional_ptr<const SelectionVector> sel,
                        optional_ptr<SelectionVector> true_sel, optional_ptr<SelectionVector> false_sel) {
@@ -63,7 +61,6 @@ idx_t ComparisonSelect(DataChunk &args, ExpressionState &state, optional_ptr<con
 		throw InternalException("Unknown comparison type!");
 	}
 }
-#endif
 
 template <ExpressionType TYPE>
 ExpressionType ComparisonGetExpressionType(FunctionToStringInput &input) {
@@ -72,16 +69,14 @@ ExpressionType ComparisonGetExpressionType(FunctionToStringInput &input) {
 }
 
 template <ExpressionType TYPE>
-static ScalarFunction GetComparisonFunctionInternal(const string &name) {
+static ScalarFunction GetComparisonFunctionInternal(const std::string &name) {
 	ScalarFunction comparison_fun(Identifier(name), {}, LogicalType::BOOLEAN, ComparisonFunction<TYPE>);
 	comparison_fun.GetSignature().AddParameter("left", LogicalType::ANY).AddParameter("right", LogicalType::ANY);
 	comparison_fun.SetGetExpressionTypeCallback(ComparisonGetExpressionType<TYPE>);
 	if constexpr (TYPE == ExpressionType::COMPARE_DISTINCT_FROM || TYPE == ExpressionType::COMPARE_NOT_DISTINCT_FROM) {
 		comparison_fun.SetNullHandling(FunctionNullHandling::SPECIAL_HANDLING);
 	}
-#if !DUCKDB_SMALLER_BINARY(comparison_select)
 	comparison_fun.SetSelectCallback(ComparisonSelect<TYPE>);
-#endif
 	return comparison_fun;
 }
 
@@ -144,13 +139,13 @@ ScalarFunction IsNotDistinctFromFun::GetFunction() {
 //===--------------------------------------------------------------------===//
 // BoundComparisonExpression
 //===--------------------------------------------------------------------===//
-unique_ptr<Expression> BoundComparisonExpression::Create(ExpressionType type, unique_ptr<Expression> left,
-                                                         unique_ptr<Expression> right) {
-	vector<unique_ptr<Expression>> children;
+std::unique_ptr<Expression> BoundComparisonExpression::Create(ExpressionType type, std::unique_ptr<Expression> left,
+                                                         std::unique_ptr<Expression> right) {
+	std::vector<std::unique_ptr<Expression>> children;
 	children.push_back(std::move(left));
 	children.push_back(std::move(right));
 
-	auto result = make_uniq<BoundFunctionExpression>(BoundScalarFunction(GetComparisonFunction(type)),
+	auto result = std::make_unique<BoundFunctionExpression>(BoundScalarFunction(GetComparisonFunction(type)),
 	                                                 std::move(children), nullptr, true);
 	return std::move(result);
 }
@@ -186,11 +181,11 @@ const Expression &BoundComparisonExpression::Right(const BoundFunctionExpression
 	return *comparison_expr.GetChildren()[1];
 }
 
-unique_ptr<Expression> &BoundComparisonExpression::LeftMutable(BoundFunctionExpression &comparison_expr) {
+std::unique_ptr<Expression> &BoundComparisonExpression::LeftMutable(BoundFunctionExpression &comparison_expr) {
 	return comparison_expr.GetChildrenMutable()[0];
 }
 
-unique_ptr<Expression> &BoundComparisonExpression::RightMutable(BoundFunctionExpression &comparison_expr) {
+std::unique_ptr<Expression> &BoundComparisonExpression::RightMutable(BoundFunctionExpression &comparison_expr) {
 	return comparison_expr.GetChildrenMutable()[1];
 }
 

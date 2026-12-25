@@ -1,5 +1,6 @@
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/common/vector/map_vector.hpp"
-#include "iresearch/common/queue.hpp"
+#include <queue>
 #include "iresearch/common/vector/struct_vector.hpp"
 #include "iresearch/spatial/operators/spatial_join_physical.hpp"
 #include "iresearch/spatial/operators/spatial_join_logical.hpp"
@@ -83,7 +84,7 @@ public:
 	idx_t matches_idx = 0;
 
 private:
-	queue<size_t> search_queue;
+	std::queue<size_t> search_queue;
 	Box search_box;
 	size_t entry_beg = 0;
 	size_t entry_pos = 0;
@@ -148,11 +149,11 @@ public:
 		return current_position++;
 	}
 
-	static void Sort(vector<uint32_t> &curve, typed_view<Box> &box_array, typed_view<uint32_t> &idx_array) {
+	static void Sort(std::vector<uint32_t> &curve, typed_view<Box> &box_array, typed_view<uint32_t> &idx_array) {
 		Sort(curve, box_array, idx_array, 0, curve.size() - 1);
 	}
 
-	static void Sort(vector<uint32_t> &curve, typed_view<Box> &box_array, typed_view<uint32_t> &idx_array, size_t l_idx,
+	static void Sort(std::vector<uint32_t> &curve, typed_view<Box> &box_array, typed_view<uint32_t> &idx_array, size_t l_idx,
 	                 size_t r_idx) {
 		if (l_idx < r_idx) {
 			const auto pivot = curve[(l_idx + r_idx) >> 1];
@@ -190,7 +191,7 @@ public:
 		const auto num_vertical_slices = static_cast<uint32_t>(std::ceil(std::sqrt(num_leaf_nodes)));
 		const auto slice_size = (item_count + num_vertical_slices - 1) / num_vertical_slices;
 
-		vector<uint32_t> indexes(item_count);
+		std::vector<uint32_t> indexes(item_count);
 		absl::c_iota(indexes, 0U);
 
 		// Sort by x-axis into vertical slices
@@ -199,7 +200,7 @@ public:
 		// Then sort each vertical slice by y-axis
 		for (uint32_t slice_idx = 0; slice_idx < num_vertical_slices; slice_idx++) {
 			const auto slice_beg = slice_idx * slice_size;
-			const auto slice_end = MinValue<uint32_t>(slice_beg + slice_size, item_count);
+			const auto slice_end = std::min<uint32_t>(slice_beg + slice_size, item_count);
 			absl::c_sort(std::span {indexes}.subspan(slice_beg, slice_end - slice_beg),
 			             [&](uint32_t a, uint32_t b) { return box_array[a].Center().y < box_array[b].Center().y; });
 		}
@@ -253,7 +254,7 @@ public:
 		const auto hw = max_hilbert / (tree_box.max.x - tree_box.min.x);
 		const auto hh = max_hilbert / (tree_box.max.y - tree_box.min.y);
 
-		vector<uint32_t> curve(item_count);
+		std::vector<uint32_t> curve(item_count);
 		for (idx_t i = 0; i < item_count; i++) {
 			const auto &node_box = box_array[i];
 
@@ -398,7 +399,7 @@ private:
 		} while (count > 1);
 	}
 
-	vector<uint32_t> layer_bounds;
+	std::vector<uint32_t> layer_bounds;
 
 	AllocatedData box_array_mem;
 	AllocatedData idx_array_mem;
@@ -421,12 +422,12 @@ private:
 // Helpers
 //======================================================================================================================
 
-static unique_ptr<Expression> GetBBOXExpression(ClientContext &context, const LogicalType &geom_type) {
+static std::unique_ptr<Expression> GetBBOXExpression(ClientContext &context, const LogicalType &geom_type) {
 	auto &entry = Catalog::GetBuiltinEntry<ScalarFunctionCatalogEntry>(context, Identifier("ST_Extent_Approx"));
 	const auto &func = *entry.functions.GetFunctionByArguments(context, {geom_type});
 
-	auto child_expr = make_uniq<BoundReferenceExpression>(geom_type, 0);
-	vector<unique_ptr<Expression>> children;
+	auto child_expr = std::make_unique<BoundReferenceExpression>(geom_type, 0);
+	std::vector<std::unique_ptr<Expression>> children;
 	children.push_back(std::move(child_expr));
 
 	auto bbox_expr = func.Bind(context, std::move(children));
@@ -441,13 +442,13 @@ static Value MakeEnvelopeValue(ClientContext &context, const Box2D<float> &box) 
 	auto func = entry.functions.GetFunctionByArguments(
 	    context, {LogicalType::DOUBLE, LogicalType::DOUBLE, LogicalType::DOUBLE, LogicalType::DOUBLE});
 
-	vector<unique_ptr<Expression>> children;
-	children.push_back(make_uniq<BoundConstantExpression>(Value::DOUBLE(box.min.x)));
-	children.push_back(make_uniq<BoundConstantExpression>(Value::DOUBLE(box.min.y)));
-	children.push_back(make_uniq<BoundConstantExpression>(Value::DOUBLE(box.max.x)));
-	children.push_back(make_uniq<BoundConstantExpression>(Value::DOUBLE(box.max.y)));
+	std::vector<std::unique_ptr<Expression>> children;
+	children.push_back(std::make_unique<BoundConstantExpression>(Value::DOUBLE(box.min.x)));
+	children.push_back(std::make_unique<BoundConstantExpression>(Value::DOUBLE(box.min.y)));
+	children.push_back(std::make_unique<BoundConstantExpression>(Value::DOUBLE(box.max.x)));
+	children.push_back(std::make_unique<BoundConstantExpression>(Value::DOUBLE(box.max.y)));
 
-	auto envelope_expr = make_uniq<BoundFunctionExpression>(BoundScalarFunction(func), std::move(children), nullptr);
+	auto envelope_expr = std::make_unique<BoundFunctionExpression>(BoundScalarFunction(func), std::move(children), nullptr);
 
 	return ExpressionExecutor::EvaluateScalar(context, *envelope_expr);
 }
@@ -455,24 +456,24 @@ static Value MakeEnvelopeValue(ClientContext &context, const Box2D<float> &box) 
 // Build an `ST_Intersects_Extent(<column>, <const envelope>)` expression filter for the build-side bounding box.
 // The column is referenced as BoundReference index 0
 // - (the convention for expression filters, which are evaluated against the single filtered column).
-static unique_ptr<TableFilter> MakeBoundingBoxFilter(ClientContext &context, const Value &envelope,
+static std::unique_ptr<TableFilter> MakeBoundingBoxFilter(ClientContext &context, const Value &envelope,
                                                      const LogicalType &column_type) {
 	auto &entry = Catalog::GetBuiltinEntry<ScalarFunctionCatalogEntry>(context, Identifier("ST_Intersects_Extent"));
 	auto func = entry.functions.GetFunctionByArguments(context, {LogicalType::GEOMETRY(), LogicalType::GEOMETRY()});
 
 	// The column reference must carry the column's exact type (e.g. GEOMETRY with a CRS)
-	vector<unique_ptr<Expression>> children;
-	children.push_back(make_uniq<BoundReferenceExpression>(column_type, 0));
-	children.push_back(make_uniq<BoundConstantExpression>(envelope));
+	std::vector<std::unique_ptr<Expression>> children;
+	children.push_back(std::make_unique<BoundReferenceExpression>(column_type, 0));
+	children.push_back(std::make_unique<BoundConstantExpression>(envelope));
 
-	auto predicate = make_uniq<BoundFunctionExpression>(BoundScalarFunction(func), std::move(children), nullptr);
+	auto predicate = std::make_unique<BoundFunctionExpression>(BoundScalarFunction(func), std::move(children), nullptr);
 
 	// The filter is redundant with the join itself (every probe row is checked exactly against the R-tree),
 	// so wrap it as optional, mirroring what the hash join does with its pushed min/max filters.
 	// This makes the filter still participate in stats pruning and can feed a deferred R-tree scan its bounds,
 	// but it skips the per-row evaluation, which would deserialize geometries per probe row just to pre-check a bbox.
 	// (which the r-tree in the spatial join already does)
-	return make_uniq<ExpressionFilter>(CreateOptionalFilterExpression(std::move(predicate), column_type));
+	return std::make_unique<ExpressionFilter>(CreateOptionalFilterExpression(std::move(predicate), column_type));
 }
 
 //======================================================================================================================
@@ -480,10 +481,10 @@ static unique_ptr<TableFilter> MakeBoundingBoxFilter(ClientContext &context, con
 //======================================================================================================================
 
 PhysicalSpatialJoin::PhysicalSpatialJoin(PhysicalPlan &physical_plan, LogicalOperator &op, PhysicalOperator &left,
-                                         PhysicalOperator &right, unique_ptr<Expression> condition_p,
+                                         PhysicalOperator &right, std::unique_ptr<Expression> condition_p,
                                          JoinType join_type, idx_t estimated_cardinality, bool has_const_distance,
                                          double const_distance,
-                                         vector<SpatialJoinPushdownTarget> filter_pushdown_targets)
+                                         std::vector<SpatialJoinPushdownTarget> filter_pushdown_targets)
     : PhysicalJoin(physical_plan, op, PhysicalOperatorType::EXTENSION, join_type, estimated_cardinality),
       condition(std::move(condition_p)), has_const_distance(has_const_distance), const_distance(const_distance),
       filter_pushdown_targets(std::move(filter_pushdown_targets)) {
@@ -513,6 +514,7 @@ PhysicalSpatialJoin::PhysicalSpatialJoin(PhysicalPlan &physical_plan, LogicalOpe
 	// Probe-side
 	const auto &probe_side_input_types = children[0].get().types;
 	probe_side_output_columns = FillProjectionMap(children[0].get(), lop.left_projection_map);
+	irs::containers::ReserveMore(probe_side_output_types, probe_side_output_columns.size());
 	for (const auto &probe_col_idx : probe_side_output_columns) {
 		const auto type = probe_side_input_types[probe_col_idx];
 		probe_side_output_types.push_back(type);
@@ -522,7 +524,7 @@ PhysicalSpatialJoin::PhysicalSpatialJoin(PhysicalPlan &physical_plan, LogicalOpe
 	// Here we reorder the layout so that join keys are first, and the payload columns.
 	// For right outer, the match column is added at the end
 
-	unordered_map<idx_t, idx_t> conditions_in_layout;
+	irs::containers::NodeHashMap<idx_t, idx_t> conditions_in_layout;
 	// TODO: Loop over multiple conds
 	if (build_side_key->GetExpressionClass() == ExpressionClass::BOUND_REF) {
 		conditions_in_layout.emplace(build_side_key->Cast<BoundReferenceExpression>().Index(), 0); // TODO: i, not 0
@@ -532,6 +534,7 @@ PhysicalSpatialJoin::PhysicalSpatialJoin(PhysicalPlan &physical_plan, LogicalOpe
 
 	const auto &build_side_input_types = children[1].get().types;
 	auto right_projection_map_copy = FillProjectionMap(children[1].get(), lop.right_projection_map);
+	irs::containers::ReserveMore(build_side_output_types, right_projection_map_copy.size());
 	for (auto &rhs_col : right_projection_map_copy) {
 		auto &rhs_type = build_side_input_types[rhs_col];
 
@@ -550,7 +553,7 @@ PhysicalSpatialJoin::PhysicalSpatialJoin(PhysicalPlan &physical_plan, LogicalOpe
 		build_side_output_types.push_back(rhs_type);
 	}
 
-	vector<LogicalType> layout_types;
+	std::vector<LogicalType> layout_types;
 	// Insert all condition types
 	layout_types.insert(layout_types.end(), build_side_key_types.begin(), build_side_key_types.end());
 	layout_types.insert(layout_types.end(), build_side_payload_types.begin(), build_side_payload_types.end());
@@ -561,7 +564,7 @@ PhysicalSpatialJoin::PhysicalSpatialJoin(PhysicalPlan &physical_plan, LogicalOpe
 
 	// Initialize the layout
 	// TODO: Align?
-	layout = make_shared_ptr<TupleDataLayout>();
+	layout = std::make_shared<TupleDataLayout>();
 	layout->Initialize(std::move(layout_types), TupleDataValidityType::CAN_HAVE_NULL_VALUES);
 
 	// For right/outer joins, this is where the build side match column goes
@@ -571,7 +574,7 @@ PhysicalSpatialJoin::PhysicalSpatialJoin(PhysicalPlan &physical_plan, LogicalOpe
 	}
 }
 
-InsertionOrderPreservingMap<string> PhysicalSpatialJoin::ParamsToString() const {
+InsertionOrderPreservingMap<std::string> PhysicalSpatialJoin::ParamsToString() const {
 	// TODO: Add condition to the result (GetName is wrong)
 	auto result = PhysicalOperator::ParamsToString();
 	result["Join Type"] = magic_enum::enum_name(join_type);
@@ -580,7 +583,7 @@ InsertionOrderPreservingMap<string> PhysicalSpatialJoin::ParamsToString() const 
 	return result;
 }
 
-string PhysicalSpatialJoin::GetName() const {
+std::string PhysicalSpatialJoin::GetName() const {
 	return "SPATIAL_JOIN";
 }
 
@@ -589,18 +592,18 @@ string PhysicalSpatialJoin::GetName() const {
 //----------------------------------------------------------------------------------------------------------------------
 class SpatialJoinGlobalState final : public GlobalSinkState {
 public:
-	unique_ptr<TupleDataCollection> collection;
+	std::unique_ptr<TupleDataCollection> collection;
 
 	// The number of non-null and non-empty geometries on the build side
 	idx_t total_rtree_size = 0;
 
 	// This is initialized in the finalize state
-	unique_ptr<FlatRTree> rtree = nullptr;
+	std::unique_ptr<FlatRTree> rtree = nullptr;
 
-	mutex combine_lock;
+	absl::Mutex combine_lock;
 };
 
-unique_ptr<GlobalSinkState> PhysicalSpatialJoin::GetGlobalSinkState(ClientContext &context) const {
+std::unique_ptr<GlobalSinkState> PhysicalSpatialJoin::GetGlobalSinkState(ClientContext &context) const {
 
 	// Clear any filters previously pushed by this operator. The same physical operator can be executed multiple times
 	// (e.g. in a recursive CTE), and the build-side bounding box differs each time. Stale filters must be cleared.
@@ -608,9 +611,9 @@ unique_ptr<GlobalSinkState> PhysicalSpatialJoin::GetGlobalSinkState(ClientContex
 		target.dynamic_filters->ClearFilters(*this);
 	}
 
-	auto gstate = make_uniq<SpatialJoinGlobalState>();
+	auto gstate = std::make_unique<SpatialJoinGlobalState>();
 	gstate->collection =
-	    make_uniq<TupleDataCollection>(BufferManager::GetBufferManager(context), layout, MemoryTag::EXTENSION);
+	    std::make_unique<TupleDataCollection>(BufferManager::GetBufferManager(context), layout, MemoryTag::EXTENSION);
 
 	return std::move(gstate);
 }
@@ -618,11 +621,11 @@ unique_ptr<GlobalSinkState> PhysicalSpatialJoin::GetGlobalSinkState(ClientContex
 class SpatialJoinLocalState final : public LocalSinkState {
 public:
 	SpatialJoinLocalState(const PhysicalSpatialJoin &op, ClientContext &context,
-	                      const shared_ptr<TupleDataLayout> &layout)
+	                      const std::shared_ptr<TupleDataLayout> &layout)
 	    : build_side_key_executor(context), build_side_filter_executor(context) {
 		// Dont keep the tuples in memory after appending.
 		collection =
-		    make_uniq<TupleDataCollection>(BufferManager::GetBufferManager(context), layout, MemoryTag::EXTENSION);
+		    std::make_unique<TupleDataCollection>(BufferManager::GetBufferManager(context), layout, MemoryTag::EXTENSION);
 		collection->InitializeAppend(append_state, TupleDataPinProperties::UNPIN_AFTER_DONE);
 
 		// TODO: Add other join condition expressions here
@@ -638,20 +641,20 @@ public:
 		auto &entry = Catalog::GetBuiltinEntry<ScalarFunctionCatalogEntry>(context, Identifier("ST_IsEmpty"));
 		const auto &func = *entry.functions.GetFunctionByArguments(context, {geom_type});
 
-		vector<unique_ptr<Expression>> children;
-		children.push_back(make_uniq_base<Expression, BoundReferenceExpression>(geom_type, 0));
+		std::vector<std::unique_ptr<Expression>> children;
+		children.push_back(std::make_unique<BoundReferenceExpression>(geom_type, 0));
 		auto is_empty_expr = func.Bind(context, std::move(children));
 
 		auto is_not_empty_expr =
-		    make_uniq<BoundOperatorExpression>(ExpressionType::OPERATOR_NOT, LogicalTypeId::BOOLEAN);
+		    std::make_unique<BoundOperatorExpression>(ExpressionType::OPERATOR_NOT, LogicalTypeId::BOOLEAN);
 		is_not_empty_expr->GetChildrenMutable().push_back(std::move(is_empty_expr));
 
 		auto is_not_null_expr =
-		    make_uniq<BoundOperatorExpression>(ExpressionType::OPERATOR_IS_NOT_NULL, LogicalTypeId::BOOLEAN);
+		    std::make_unique<BoundOperatorExpression>(ExpressionType::OPERATOR_IS_NOT_NULL, LogicalTypeId::BOOLEAN);
 		is_not_null_expr->GetChildrenMutable().push_back(
-		    make_uniq_base<Expression, BoundReferenceExpression>(geom_type, 0));
+		    std::make_unique<BoundReferenceExpression>(geom_type, 0));
 
-		auto filter_expr = make_uniq_base<Expression, BoundConjunctionExpression>(
+		std::unique_ptr<Expression> filter_expr = std::make_unique<BoundConjunctionExpression>(
 		    ExpressionType::CONJUNCTION_AND, std::move(is_not_empty_expr), std::move(is_not_null_expr));
 
 		build_side_filter_expr = std::move(filter_expr);
@@ -660,7 +663,7 @@ public:
 	}
 
 	TupleDataAppendState append_state;
-	unique_ptr<TupleDataCollection> collection;
+	std::unique_ptr<TupleDataCollection> collection;
 
 	// Owning DataChunk containing the build side join-key
 	DataChunk build_side_key_chunk;
@@ -672,16 +675,16 @@ public:
 
 	// Used to count how many non-null and non-empty geometries we have on the build side
 	// (so we can initialize the rtree to the correct size)
-	unique_ptr<Expression> build_side_filter_expr;
+	std::unique_ptr<Expression> build_side_filter_expr;
 	ExpressionExecutor build_side_filter_executor;
 	SelectionVector build_side_filter_sel; // not used, but needed for the executor
 
 	idx_t build_side_non_null_non_empty_count = 0;
 };
 
-unique_ptr<LocalSinkState> PhysicalSpatialJoin::GetLocalSinkState(ExecutionContext &context) const {
+std::unique_ptr<LocalSinkState> PhysicalSpatialJoin::GetLocalSinkState(ExecutionContext &context) const {
 	// auto &gstate = sink_state->Cast<SpatialJoinGlobalState>();
-	auto lstate = make_uniq<SpatialJoinLocalState>(*this, context.client, layout);
+	auto lstate = std::make_unique<SpatialJoinLocalState>(*this, context.client, layout);
 	return std::move(lstate);
 }
 
@@ -734,7 +737,7 @@ SinkCombineResultType PhysicalSpatialJoin::Combine(ExecutionContext &context, Op
 	lstate.collection->FinishAppend(lstate.append_state);
 
 	// Append the local collection to the global collection
-	lock_guard<mutex> lock(gstate.combine_lock);
+	absl::MutexLock lock(gstate.combine_lock);
 	gstate.collection->Combine(*lstate.collection);
 
 	// Merge the non-null and non-empty count
@@ -754,7 +757,7 @@ SinkFinalizeType PhysicalSpatialJoin::Finalize(Pipeline &pipeline, Event &event,
 
 	// Initialize the flat R-Tree
 	static constexpr auto RTREE_NODE_SIZE = 32;
-	gstate.rtree = make_uniq<FlatRTree>(BufferAllocator::Get(context), gstate.total_rtree_size, RTREE_NODE_SIZE);
+	gstate.rtree = std::make_unique<FlatRTree>(BufferAllocator::Get(context), gstate.total_rtree_size, RTREE_NODE_SIZE);
 
 	// Now, this is where we build the rtree, by iterating over the tuples in the collection.
 	// We need to keep everything pinned so that we can probe the pointers later
@@ -892,8 +895,8 @@ public:
 	UnifiedVectorFormat probe_side_box_xmax_vformat;
 	UnifiedVectorFormat probe_side_box_ymax_vformat;
 
-	unique_ptr<Expression> match_expr; // to evaluate the predicate
-	unique_ptr<Expression> bound_expr; // to compute the bounding box of the probe key
+	std::unique_ptr<Expression> match_expr; // to evaluate the predicate
+	std::unique_ptr<Expression> bound_expr; // to compute the bounding box of the probe key
 
 	SelectionVector probe_side_source_sel; // maps what output rows correspond to which input lhs rows
 	SelectionVector build_side_source_sel; // used when gathering the build side
@@ -905,7 +908,7 @@ public:
 	uint8_t left_outer_marker[STANDARD_VECTOR_SIZE] = {};
 
 	idx_t build_side_match_offset = 0;
-	unsafe_unique_array<data_ptr_t> build_side_pointers = nullptr;
+	std::unique_ptr<data_ptr_t[]> build_side_pointers = nullptr;
 
 	explicit SpatialJoinLocalOperatorState(ClientContext &context)
 	    : join_probe_executor(context), join_match_executor(context), bbox_probe_executor(context),
@@ -913,23 +916,23 @@ public:
 	      build_side_target_sel(STANDARD_VECTOR_SIZE), match_sel(STANDARD_VECTOR_SIZE),
 	      lhs_match_sel(STANDARD_VECTOR_SIZE) {
 
-		build_side_pointers = make_unsafe_uniq_array<data_ptr_t>(STANDARD_VECTOR_SIZE);
+		build_side_pointers = std::make_unique<data_ptr_t[]>(STANDARD_VECTOR_SIZE);
 	}
 };
 
 class SpatialJoinGlobalOperatorState final : public GlobalOperatorState {
 public:
-	unique_ptr<FlatRTree> rtree;
-	unique_ptr<TupleDataCollection> collection;
+	std::unique_ptr<FlatRTree> rtree;
+	std::unique_ptr<TupleDataCollection> collection;
 
 #ifdef DUCKDB_SPATIAL_DEBUG_JOIN
 	// TODO: Move this into proper profiling metrics later
 	// Statistics
-	atomic<idx_t> total_rtree_probes = {0};
-	atomic<idx_t> total_rtree_successfull_probes = {0};
-	atomic<idx_t> total_rtree_candidates = {0};
-	atomic<idx_t> max_candidates = {0};
-	atomic<idx_t> min_candidates = {std::numeric_limits<idx_t>::max()};
+	std::atomic<idx_t> total_rtree_probes = {0};
+	std::atomic<idx_t> total_rtree_successfull_probes = {0};
+	std::atomic<idx_t> total_rtree_candidates = {0};
+	std::atomic<idx_t> max_candidates = {0};
+	std::atomic<idx_t> min_candidates = {std::numeric_limits<idx_t>::max()};
 
 	~SpatialJoinGlobalOperatorState() override {
 		Printer::PrintF("Spatial Join RTree Probes: %llu\n", total_rtree_probes.load());
@@ -941,14 +944,14 @@ public:
 #endif
 };
 
-unique_ptr<OperatorState> PhysicalSpatialJoin::GetOperatorState(ExecutionContext &context) const {
-	auto lstate = make_uniq<SpatialJoinLocalOperatorState>(context.client);
+std::unique_ptr<OperatorState> PhysicalSpatialJoin::GetOperatorState(ExecutionContext &context) const {
+	auto lstate = std::make_unique<SpatialJoinLocalOperatorState>(context.client);
 
 	// Create a match expression using the condition, that will be used to filter the results
 	lstate->match_expr = condition->Copy();
 	auto &func_expr = lstate->match_expr->Cast<BoundFunctionExpression>();
-	func_expr.GetChildrenMutable()[0] = make_uniq<BoundReferenceExpression>(probe_side_key->GetReturnType(), 0);
-	func_expr.GetChildrenMutable()[1] = make_uniq<BoundReferenceExpression>(build_side_key->GetReturnType(), 1);
+	func_expr.GetChildrenMutable()[0] = std::make_unique<BoundReferenceExpression>(probe_side_key->GetReturnType(), 0);
+	func_expr.GetChildrenMutable()[1] = std::make_unique<BoundReferenceExpression>(build_side_key->GetReturnType(), 1);
 
 	lstate->join_match_executor.AddExpression(*lstate->match_expr);
 
@@ -970,10 +973,10 @@ unique_ptr<OperatorState> PhysicalSpatialJoin::GetOperatorState(ExecutionContext
 	return std::move(lstate);
 }
 
-unique_ptr<GlobalOperatorState> PhysicalSpatialJoin::GetGlobalOperatorState(ClientContext &context) const {
+std::unique_ptr<GlobalOperatorState> PhysicalSpatialJoin::GetGlobalOperatorState(ClientContext &context) const {
 	auto &gstate = sink_state->Cast<SpatialJoinGlobalState>();
 
-	auto result = make_uniq<SpatialJoinGlobalOperatorState>();
+	auto result = std::make_unique<SpatialJoinGlobalOperatorState>();
 	// Steal the built rtree from the sink state.
 	result->rtree = std::move(gstate.rtree);
 	// Steal the tuple data collection
@@ -1093,8 +1096,8 @@ OperatorResultType PhysicalSpatialJoin::ExecuteInternal(ExecutionContext &contex
 #ifdef DUCKDB_SPATIAL_DEBUG_JOIN
 			gstate.total_rtree_successfull_probes += 1;
 			gstate.total_rtree_candidates += lstate.scan.matches_count;
-			gstate.max_candidates = MaxValue(gstate.max_candidates.load(), lstate.scan.matches_count);
-			gstate.min_candidates = MinValue(gstate.min_candidates.load(), lstate.scan.matches_count);
+			gstate.max_candidates = std::max(gstate.max_candidates.load(), lstate.scan.matches_count);
+			gstate.min_candidates = std::min(gstate.min_candidates.load(), lstate.scan.matches_count);
 #endif
 
 			lstate.state = SpatialJoinState::SCAN;
@@ -1116,7 +1119,7 @@ OperatorResultType PhysicalSpatialJoin::ExecuteInternal(ExecutionContext &contex
 			}
 
 			const auto output_remaining = output_count - output_index;
-			const auto scan_count = MinValue(output_remaining, matches_remaining);
+			const auto scan_count = std::min(output_remaining, matches_remaining);
 
 			D_ASSERT(scan_count != 0);
 
@@ -1288,7 +1291,7 @@ public:
 		const auto &state = op.op_state->Cast<SpatialJoinGlobalOperatorState>();
 
 		// Initialize a parallel scan
-		vector<column_t> column_ids;
+		std::vector<column_t> column_ids;
 
 		column_ids.insert(column_ids.end(), op.build_side_output_columns.begin(), op.build_side_output_columns.end());
 
@@ -1303,12 +1306,12 @@ public:
 
 	const PhysicalSpatialJoin &op;
 
-	mutex scan_lock;
+	absl::Mutex scan_lock;
 	TupleDataParallelScanState scan_state;
 
 	// How many tuples we have scanned so far
 	idx_t tuples_maximum = 0;
-	atomic<idx_t> tuples_scanned = {0};
+	std::atomic<idx_t> tuples_scanned = {0};
 
 public:
 	idx_t MaxThreads() override {
@@ -1319,7 +1322,7 @@ public:
 	bool Scan(TupleDataLocalScanState &local_scan, DataChunk &chunk) {
 		const auto &collection = op.op_state->Cast<SpatialJoinGlobalOperatorState>().collection;
 
-		lock_guard<mutex> guard(scan_lock);
+		absl::MutexLock guard(scan_lock);
 		const auto not_empty = collection->Scan(scan_state, local_scan, chunk);
 		tuples_scanned += chunk.size();
 
@@ -1334,7 +1337,7 @@ public:
 		D_ASSERT(op.sink_state);
 		const auto &state = op.op_state->Cast<SpatialJoinGlobalOperatorState>();
 
-		vector<column_t> column_ids;
+		std::vector<column_t> column_ids;
 
 		column_ids.insert(column_ids.end(), op.build_side_output_columns.begin(), op.build_side_output_columns.end());
 
@@ -1351,14 +1354,14 @@ public:
 	SelectionVector match_sel;
 };
 
-unique_ptr<GlobalSourceState> PhysicalSpatialJoin::GetGlobalSourceState(ClientContext &context) const {
-	auto gstate = make_uniq<SpatialJoinGlobalSourceState>(*this);
+std::unique_ptr<GlobalSourceState> PhysicalSpatialJoin::GetGlobalSourceState(ClientContext &context) const {
+	auto gstate = std::make_unique<SpatialJoinGlobalSourceState>(*this);
 	return std::move(gstate);
 }
 
-unique_ptr<LocalSourceState> PhysicalSpatialJoin::GetLocalSourceState(ExecutionContext &context,
+std::unique_ptr<LocalSourceState> PhysicalSpatialJoin::GetLocalSourceState(ExecutionContext &context,
                                                                       GlobalSourceState &gstate_p) const {
-	auto lstate = make_uniq<SpatialJoinLocalSourceState>(*this);
+	auto lstate = std::make_unique<SpatialJoinLocalSourceState>(*this);
 	return std::move(lstate);
 }
 

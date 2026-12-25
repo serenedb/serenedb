@@ -76,8 +76,6 @@ enum class HighlightElementType : uint32_t {
 	NONE
 };
 
-//! Registers a ProfilerExtension that highlights the CLI "query_tree" profiler output
-void RegisterProfilerHighlighting(duckdb::DBConfig &config);
 
 //! Re-renders the last query's profiler tree fully expanded (no folding), highlighted for the console, and prints it
 //! (through the pager when it is large). Returns false if there is no query tree available (so the caller can fall
@@ -108,15 +106,15 @@ struct ShellHighlight {
 	void PrintText(std::string_view text, PrintOutput output, PrintColor color, PrintIntensity intensity);
 	void PrintText(std::string_view text, PrintOutput output, HighlightElementType type);
 
-	void PrintError(string error_msg);
+	void PrintError(std::string error_msg);
 
 	bool SetColor(const char *element_type, const char *color, const char *intensity);
 	void SetColor(HighlightElementType element_type, PrintColor print_color, PrintIntensity intensity,
 	              bool user_configured = true);
 	static optional_ptr<const HighlightColorInfo> GetColorInfo(PrintColor color);
-	static bool TryGetPrintColor(const char *name, PrintColor &result, string &error_msg);
+	static bool TryGetPrintColor(const char *name, PrintColor &result, std::string &error_msg);
 	//! Gets the terminal code for a given print color (POSIX only)
-	static string TerminalCode(PrintColor color, PrintIntensity intensity);
+	static std::string TerminalCode(PrintColor color, PrintIntensity intensity);
 	//! Terminal code for resetting the state
 	static std::string_view ResetTerminalCode();
 	//! Whether or not shell highlighting is enabled
@@ -126,7 +124,7 @@ struct ShellHighlight {
 
 	void ToggleMode(HighlightMode mode);
 
-	static HighlightElementType TryGetHighlightElement(const char *element_type, string &error_msg);
+	static HighlightElementType TryGetHighlightElement(const char *element_type, std::string &error_msg);
 	static const HighlightElement &GetHighlightElement(HighlightElementType type);
 
 public:

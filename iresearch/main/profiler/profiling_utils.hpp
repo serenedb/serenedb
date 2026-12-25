@@ -32,16 +32,16 @@ public:
 	std::string query_sql;
 
 	// Always-tracked byte counters (used by progress bar even when profiling is disabled)
-	atomic<idx_t> bytes_read;
-	atomic<idx_t> read_operations;
-	atomic<idx_t> read_time_us;
-	atomic<idx_t> bytes_written;
-	atomic<idx_t> write_operations;
-	atomic<idx_t> write_time_us;
+	std::atomic<idx_t> bytes_read;
+	std::atomic<idx_t> read_operations;
+	std::atomic<idx_t> read_time_us;
+	std::atomic<idx_t> bytes_written;
+	std::atomic<idx_t> write_operations;
+	std::atomic<idx_t> write_time_us;
 	// Cumulative bytes written to the temporary (spill) directory
-	atomic<idx_t> bytes_spilled;
+	std::atomic<idx_t> bytes_spilled;
 	// Thread-safe memory allocation counter (updated from allocator callbacks on any thread)
-	atomic<idx_t> total_memory_allocated;
+	std::atomic<idx_t> total_memory_allocated;
 
 public:
 	void UpdateMetric(std::string_view key, idx_t addition) {
@@ -108,7 +108,7 @@ public:
 		return total_memory_allocated.load();
 	}
 
-	const unordered_map<string, idx_t> &GetMetricTimings() const {
+	const irs::containers::NodeHashMap<std::string, idx_t> &GetMetricTimings() const {
 		return string_timings;
 	}
 
@@ -150,18 +150,18 @@ public:
 
 private:
 	// String-keyed timings for optimizer, storage and phase timing metrics
-	unordered_map<string, idx_t> string_timings;
+	irs::containers::NodeHashMap<std::string, idx_t> string_timings;
 
 public:
 	// Declared after string_timings so it is destroyed first; its destructor writes to string_timings.
-	unique_ptr<MetricsTimer> latency_timer;
+	std::unique_ptr<MetricsTimer> latency_timer;
 };
 
 struct MetricsTimer {
 public:
 	MetricsTimer() : metric_name(""), is_active(false) {
 	}
-	MetricsTimer(QueryMetrics &query_metrics, string key, const bool is_active = true)
+	MetricsTimer(QueryMetrics &query_metrics, std::string key, const bool is_active = true)
 	    : query_metrics(query_metrics), metric_name(std::move(key)), is_active(is_active) {
 		if (!is_active) {
 			return;
@@ -211,7 +211,7 @@ public:
 
 private:
 	optional_ptr<QueryMetrics> query_metrics;
-	string metric_name;
+	std::string metric_name;
 	Profiler profiler;
 	bool is_active;
 };

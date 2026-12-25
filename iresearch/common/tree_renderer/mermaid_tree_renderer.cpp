@@ -1,6 +1,6 @@
 #include "iresearch/common/tree_renderer/mermaid_tree_renderer.hpp"
 
-#include "iresearch/common/pair.hpp"
+#include <utility>
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/execution/operator/aggregate/physical_hash_aggregate.hpp"
 #include "iresearch/execution/operator/join/physical_delim_join.hpp"
@@ -9,7 +9,7 @@
 #include "iresearch/parallel/pipeline.hpp"
 #include "iresearch/planner/logical_operator.hpp"
 #include "iresearch/main/query_profiler.hpp"
-#include "utf8proc_wrapper.hpp"
+#include "iresearch/utils/utf8_utils.hpp"
 
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
@@ -22,8 +22,8 @@ void MermaidTreeRenderer::Render(const ProfilingNode &op, BaseTreeRenderer &ss) 
 	ToStream(*tree, ss);
 }
 
-static string SanitizeMermaidLabel(std::string_view text) {
-	string result;
+static std::string SanitizeMermaidLabel(std::string_view text) {
+	std::string result;
 	result.reserve(text.size() * 2); // Reserve more space for potential escape sequences
 	for (size_t i = 0; i < text.size(); i++) {
 		char c = text[i];
@@ -44,8 +44,8 @@ static string SanitizeMermaidLabel(std::string_view text) {
 }
 
 void MermaidTreeRenderer::ToStreamInternal(RenderTree &root, BaseTreeRenderer &ss) {
-	vector<string> nodes;
-	vector<string> edges;
+	std::vector<std::string> nodes;
+	std::vector<std::string> edges;
 
 	for (idx_t y = 0; y < root.height; y++) {
 		for (idx_t x = 0; x < root.width; x++) {
@@ -55,7 +55,7 @@ void MermaidTreeRenderer::ToStreamInternal(RenderTree &root, BaseTreeRenderer &s
 			}
 
 			// Build node label with markdown formatting
-			auto extra_info = absl::StrJoin(node->extra_text, "", [](string *out, const auto &item) {
+			auto extra_info = absl::StrJoin(node->extra_text, "", [](std::string *out, const auto &item) {
 				auto &key = item.first;
 				auto &value_raw = item.second;
 
@@ -91,7 +91,7 @@ void MermaidTreeRenderer::ToStreamInternal(RenderTree &root, BaseTreeRenderer &s
 	}
 }
 
-string MermaidTreeRenderer::RenderProfilerDisabled() {
+std::string MermaidTreeRenderer::RenderProfilerDisabled() {
 	return R"(flowchart TD
     node_0_0["`**DISABLED**
 Query profiling is disabled.

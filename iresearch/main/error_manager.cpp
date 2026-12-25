@@ -1,9 +1,8 @@
 #include "iresearch/main/error_manager.hpp"
 #include "iresearch/main/config.hpp"
-#include "utf8proc_wrapper.hpp"
+#include "iresearch/utils/utf8_utils.hpp"
 #include "iresearch/common/exception/list.hpp"
 #include "iresearch/common/string_util.hpp"
-#include "iresearch/common/types/string.hpp"
 
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
@@ -22,20 +21,11 @@ static const DefaultError internal_errors[] = {
                                       "database must be restarted prior to being used again.\n"},
     {ErrorType::INVALID, nullptr}};
 
-string ErrorManager::FormatExceptionRecursive(ErrorType error_type, vector<ExceptionFormatValue> &values) {
+std::string ErrorManager::FormatExceptionRecursive(ErrorType error_type, std::vector<ExceptionFormatValue> &values) {
 	if (error_type >= ErrorType::ERROR_COUNT) {
 		throw InternalException("Invalid error type passed to ErrorManager::FormatError");
 	}
-	auto entry = custom_errors.find(error_type);
-	string error;
-	if (entry != custom_errors.end()) {
-		// Error was overwritten.
-		error = entry->second;
-		return ExceptionFormatValue::Format(error, values);
-	}
-
-	// Error was not overwritten.
-	error = internal_errors[int(error_type)].error;
+	std::string error = internal_errors[int(error_type)].error;
 
 	if (error_type != ErrorType::INVALIDATED_DATABASE) {
 		return ExceptionFormatValue::Format(error, values);
@@ -52,18 +42,18 @@ string ErrorManager::FormatExceptionRecursive(ErrorType error_type, vector<Excep
 }
 
 InvalidInputException ErrorManager::InvalidUnicodeError(std::string_view input, std::string_view context) {
-	UnicodeInvalidReason reason;
+	irs::utf8_utils::UnicodeInvalidReason reason;
 	size_t pos;
-	auto unicode = Utf8Proc::Analyze(input.data(), input.size(), &reason, &pos);
-	if (unicode != UnicodeType::INVALID) {
+	auto unicode = irs::utf8_utils::Analyze(input.data(), input.size(), &reason, &pos);
+	if (unicode != irs::utf8_utils::UnicodeType::Invalid) {
 		return InvalidInputException(
 		    absl::StrCat("Invalid unicode error thrown but no invalid unicode detected in ", context));
 	}
 	const auto base_message = [&]() -> std::string_view {
 		switch (reason) {
-		case UnicodeInvalidReason::BYTE_MISMATCH:
+		case irs::utf8_utils::UnicodeInvalidReason::ByteMismatch:
 			return "Invalid unicode (byte sequence mismatch)";
-		case UnicodeInvalidReason::INVALID_UNICODE:
+		case irs::utf8_utils::UnicodeInvalidReason::InvalidUnicode:
 			return "Invalid unicode";
 		default:
 			return {};
@@ -72,7 +62,7 @@ InvalidInputException ErrorManager::InvalidUnicodeError(std::string_view input, 
 	return InvalidInputException(absl::StrCat(base_message, " detected in ", context));
 }
 
-FatalException ErrorManager::InvalidatedDatabase(ClientContext &context, const string &invalidated_msg) {
+FatalException ErrorManager::InvalidatedDatabase(ClientContext &context, const std::string &invalidated_msg) {
 	return FatalException(ErrorManager::FormatException(context, ErrorType::INVALIDATED_DATABASE, invalidated_msg));
 }
 

@@ -1,6 +1,9 @@
 #include "iresearch/catalog/catalog_search_path.hpp"
 #include "iresearch/catalog/catalog.hpp"
 #include "iresearch/catalog/permissions.hpp"
+#include "iresearch/common/vector/constant_vector.hpp"
+#include "iresearch/common/vector/flat_vector.hpp"
+#include "iresearch/common/vector/vector_iterator.hpp"
 #include "iresearch/core_functions/scalar/generic_functions.hpp"
 #include "iresearch/main/attached_database.hpp"
 #include "iresearch/main/database.hpp"
@@ -44,7 +47,7 @@ bool VisitUsableSearchPath(ClientContext &context, const CatalogSearchPath &sear
 	return searched_current_catalog;
 }
 
-const CatalogSearchPath &SearchPathOf(ClientContext &context, const shared_ptr<CatalogSearchPath> &function_path) {
+const CatalogSearchPath &SearchPathOf(ClientContext &context, const std::shared_ptr<CatalogSearchPath> &function_path) {
 	return function_path ? *function_path : *ClientData::Get(context).catalog_search_path;
 }
 
@@ -54,85 +57,118 @@ void CurrentDatabaseFunction(DataChunk &input, ExpressionState &state, Vector &r
 	result.Reference(val, count_t(input.size()));
 }
 
-struct CurrentSchemasBindData : public FunctionData {
-	explicit CurrentSchemasBindData(Value result_value) : result(std::move(result_value)) {
+struct CurrentSchemaBindData : public FunctionData {
+	explicit CurrentSchemaBindData(Value result_value) : result(std::move(result_value)) {
 	}
 
 	Value result;
 
 public:
-	unique_ptr<FunctionData> Copy() const override {
-		return make_uniq<CurrentSchemasBindData>(result);
+	std::unique_ptr<FunctionData> Copy() const override {
+		return std::make_unique<CurrentSchemaBindData>(result);
 	}
 	bool Equals(const FunctionData &other_p) const override {
-		auto &other = other_p.Cast<CurrentSchemasBindData>();
+		auto &other = other_p.Cast<CurrentSchemaBindData>();
 		return Value::NotDistinctFrom(result, other.result);
 	}
 };
 
-unique_ptr<FunctionData> CurrentSchemasBind(BindScalarFunctionInput &input) {
+struct SchemaListsBindData : public FunctionData {
+	static constexpr idx_t NULL_LIST = 2;
+
+	SchemaListsBindData(Value without_implicit_p, Value with_implicit_p)
+	    : without_implicit(std::move(without_implicit_p)), with_implicit(std::move(with_implicit_p)),
+	      lists(with_implicit.type(), 3) {
+		lists.SetValue(0, without_implicit);
+		lists.SetValue(1, with_implicit);
+		lists.SetValue(NULL_LIST, Value(with_implicit.type()));
+		FlatVector::SetSize(lists, count_t(3));
+	}
+
+	Value without_implicit;
+	Value with_implicit;
+	Vector lists;
+
+	std::unique_ptr<FunctionData> Copy() const final {
+		return std::make_unique<SchemaListsBindData>(without_implicit, with_implicit);
+	}
+	bool Equals(const FunctionData &other_p) const final {
+		auto &other = other_p.Cast<SchemaListsBindData>();
+		return Value::NotDistinctFrom(without_implicit, other.without_implicit) &&
+		       Value::NotDistinctFrom(with_implicit, other.with_implicit);
+	}
+};
+
+std::unique_ptr<FunctionData> CurrentSchemasBind(BindScalarFunctionInput &input) {
 	auto &context = input.GetClientContext();
-	auto &arguments = input.GetArguments();
-	if (arguments[0]->GetReturnType().id() != LogicalTypeId::BOOLEAN) {
-		throw BinderException("current_schemas requires a boolean input");
-	}
-	Value schema_value = input.GetConstant(0);
-	Value result_val;
-	if (schema_value.IsNull()) {
-		// null
-		result_val = Value(LogicalType::LIST(LogicalType::VARCHAR));
-	} else {
-		auto implicit_schemas = BooleanValue::Get(schema_value);
-		vector<Value> schema_list;
-		auto &search_path = SearchPathOf(
-		    context, input.HasBinder() ? input.GetBinder().EntryRetriever().FunctionSearchPath() : nullptr);
-		// PG-compliant implicit prefix: pg_temp (if the session has any temp
-		// objects), then pg_catalog. Then user-set schemas in the current DB.
-		if (implicit_schemas) {
-			auto temp_db = DatabaseManager::Get(context).GetDatabase(context, TEMP_CATALOG);
-			if (temp_db) {
-				// Sentinel exception to abort Scan on the first hit. SchemaCatalogEntry::Scan
-				// has no early-exit callback, so throw/catch is the cheapest way to bail out.
-				struct FoundTempObject : std::exception {};
-				bool has_temp_objects = false;
-				try {
-					for (auto &schema_ref : temp_db->GetCatalog().GetSchemas(context)) {
-						schema_ref.get().Scan(context, CatalogType::TABLE_ENTRY, [](CatalogEntry &entry) {
-							if (!entry.internal) {
-								throw FoundTempObject {};
-							}
-						});
+	auto &search_path =
+	    SearchPathOf(context, input.HasBinder() ? input.GetBinder().EntryRetriever().FunctionSearchPath() : nullptr);
+	std::vector<Value> with_implicit;
+	// PG-compliant implicit prefix: pg_temp (if the session has any temp
+	// objects), then pg_catalog. Then user-set schemas in the current DB.
+	auto temp_db = DatabaseManager::Get(context).GetDatabase(context, TEMP_CATALOG);
+	if (temp_db) {
+		// Sentinel exception to abort Scan on the first hit. SchemaCatalogEntry::Scan
+		// has no early-exit callback, so throw/catch is the cheapest way to bail out.
+		struct FoundTempObject : std::exception {};
+		bool has_temp_objects = false;
+		try {
+			for (auto &schema_ref : temp_db->GetCatalog().GetSchemas(context)) {
+				schema_ref.get().Scan(context, CatalogType::TABLE_ENTRY, [](CatalogEntry &entry) {
+					if (!entry.internal) {
+						throw FoundTempObject {};
 					}
-				} catch (FoundTempObject &) {
-					has_temp_objects = true;
-				}
-				if (has_temp_objects) {
-					schema_list.emplace_back("pg_temp");
-				}
+				});
 			}
-			auto &set_paths = search_path.GetSetPaths();
-			if (absl::c_none_of(set_paths,
-			                    [](const CatalogSearchEntry &entry) { return entry.GetSchema() == "pg_catalog"; })) {
-				schema_list.emplace_back("pg_catalog");
-			}
+		} catch (FoundTempObject &) {
+			has_temp_objects = true;
 		}
-		VisitUsableSearchPath(context, search_path, input.Role(), [&](const Identifier &schema) {
-			schema_list.emplace_back(schema);
-			return true;
-		});
-		result_val = Value::LIST(LogicalType::VARCHAR, schema_list);
+		if (has_temp_objects) {
+			with_implicit.emplace_back("pg_temp");
+		}
 	}
-	return make_uniq<CurrentSchemasBindData>(std::move(result_val));
+	if (absl::c_none_of(search_path.GetSetPaths(),
+	                    [](const CatalogSearchEntry &entry) { return entry.GetSchema() == "pg_catalog"; })) {
+		with_implicit.emplace_back("pg_catalog");
+	}
+	std::vector<Value> without_implicit;
+	VisitUsableSearchPath(context, search_path, input.Role(), [&](const Identifier &schema) {
+		without_implicit.emplace_back(schema);
+		with_implicit.emplace_back(schema);
+		return true;
+	});
+	return std::make_unique<SchemaListsBindData>(Value::LIST(LogicalType::VARCHAR, std::move(without_implicit)),
+	                                             Value::LIST(LogicalType::VARCHAR, std::move(with_implicit)));
 }
 
 // current_schemas
 void CurrentSchemasFunction(DataChunk &input, ExpressionState &state, Vector &result) {
+	auto &lists = state.expr.Cast<BoundFunctionExpression>().BindInfo()->Cast<SchemaListsBindData>().lists;
+	const VectorIterator<bool> include_implicit(input.data[0]);
+	const auto list_of = [&](idx_t row) -> idx_t {
+		const auto include = include_implicit[row];
+		return include.IsValid() ? include.GetValue() : SchemaListsBindData::NULL_LIST;
+	};
+	const idx_t count = input.size();
+	if (input.AllConstant()) {
+		ConstantVector::Reference(result, count_t(count), lists, list_of(0), 3);
+		return;
+	}
+	SelectionVector sel(count);
+	for (idx_t row = 0; row < count; row++) {
+		sel.set_index(row, list_of(row));
+	}
+	result.Slice(lists, sel, count);
+}
+
+// current_schema
+void CurrentSchemaFunction(DataChunk &input, ExpressionState &state, Vector &result) {
 	auto &func_expr = state.expr.Cast<BoundFunctionExpression>();
-	auto &info = func_expr.BindInfo()->Cast<CurrentSchemasBindData>();
+	auto &info = func_expr.BindInfo()->Cast<CurrentSchemaBindData>();
 	result.Reference(info.result, count_t(input.size()));
 }
 
-unique_ptr<FunctionData> CurrentSchemaBind(BindScalarFunctionInput &input) {
+std::unique_ptr<FunctionData> CurrentSchemaBind(BindScalarFunctionInput &input) {
 	auto &context = input.GetClientContext();
 	auto &search_path =
 	    SearchPathOf(context, input.HasBinder() ? input.GetBinder().EntryRetriever().FunctionSearchPath() : nullptr);
@@ -142,7 +178,7 @@ unique_ptr<FunctionData> CurrentSchemaBind(BindScalarFunctionInput &input) {
 		    schema = Value(name);
 		    return false;
 	    });
-	if (schema.IsNull() && !searched_current_catalog) {
+	if (schema.IsNull() && !searched_current_catalog && !search_path.GetSetPaths().empty()) {
 		auto current_catalog = DatabaseManager::GetDefaultDatabase(context);
 		auto default_schema = search_path.GetDefaultSchema(context, current_catalog);
 		if (default_schema &&
@@ -150,7 +186,7 @@ unique_ptr<FunctionData> CurrentSchemaBind(BindScalarFunctionInput &input) {
 			schema = Value(*default_schema);
 		}
 	}
-	return make_uniq<CurrentSchemasBindData>(std::move(schema));
+	return std::make_unique<CurrentSchemaBindData>(std::move(schema));
 }
 
 // in_search_path
@@ -173,13 +209,6 @@ void TransactionIdCurrent(DataChunk &input, ExpressionState &state, Vector &resu
 	result.Reference(val, count_t(input.size()));
 }
 
-// version
-void VersionFunction(DataChunk &input, ExpressionState &state, Vector &result) {
-	auto &product_version = DBConfig::GetConfig(state.GetContext()).options.product_version;
-	auto val = Value(product_version.empty() ? DuckDB::LibraryVersion() : product_version);
-	result.Reference(val, count_t(input.size()));
-}
-
 } // namespace
 
 ScalarFunction CurrentQueryFun::GetFunction() {
@@ -189,7 +218,7 @@ ScalarFunction CurrentQueryFun::GetFunction() {
 }
 
 ScalarFunction CurrentSchemaFun::GetFunction() {
-	ScalarFunction current_schema({}, LogicalType::VARCHAR, CurrentSchemasFunction, CurrentSchemaBind);
+	ScalarFunction current_schema({}, LogicalType::VARCHAR, CurrentSchemaFunction, CurrentSchemaBind);
 	current_schema.SetStability(FunctionStability::CONSISTENT_WITHIN_QUERY);
 	return current_schema;
 }
@@ -221,10 +250,6 @@ ScalarFunction CurrentTransactionIdFun::GetFunction() {
 	ScalarFunction txid_current({}, LogicalType::UBIGINT, TransactionIdCurrent);
 	txid_current.SetStability(FunctionStability::CONSISTENT_WITHIN_QUERY);
 	return txid_current;
-}
-
-ScalarFunction VersionFun::GetFunction() {
-	return ScalarFunction({}, LogicalType::VARCHAR, VersionFunction);
 }
 
 } // namespace duckdb

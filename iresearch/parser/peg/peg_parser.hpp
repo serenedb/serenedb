@@ -1,8 +1,8 @@
 #pragma once
 #include "iresearch/common/case_insensitive_map.hpp"
 #include "iresearch/common/string_map_set.hpp"
-#include "iresearch/common/vector.hpp"
-#include "iresearch/common/string.hpp"
+#include <vector>
+#include <string>
 #include "iresearch/common/windows_undefs.hpp"
 
 namespace duckdb {
@@ -31,7 +31,7 @@ public:
 	//! literal text / reference name / function name
 	string_t text;
 	//! used by SEQUENCE, CHOICE, OPTIONAL, REPEAT*, FUNCTION_CALL
-	vector<PEGExpression> children;
+	std::vector<PEGExpression> children;
 };
 
 struct PEGRule {
@@ -48,9 +48,8 @@ public:
 struct PEGParser {
 public:
 	void ParseRules(const char *grammar);
-	void AddRule(string_t rule_name, PEGRule &&rule);
 
-	case_insensitive_map_t<PEGRule> rules;
+	std::vector<std::pair<string_t, PEGRule>> rules;
 };
 
 inline bool IsPEGOperator(char c) {

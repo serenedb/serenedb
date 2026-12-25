@@ -21,7 +21,7 @@ public:
 public:
 	//! Compute cost of a join relation set
 	double ComputeCost(DPJoinNode &left, DPJoinNode &right, JoinRelationSet &combination,
-	                   const vector<reference<NeighborInfo>> &possible_connections);
+	                   const std::vector<std::reference_wrapper<NeighborInfo>> &possible_connections);
 	CardinalityEstimator &GetCardinalityEstimator();
 
 private:

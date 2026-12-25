@@ -85,7 +85,7 @@ void CheckPartitionedRows(duckdb::PartitionedTupleData& data,
 TEST(TupleDataCollection, StringRowsAppendedOneAtATimeShareOneChunkPart) {
   auto db = duckdb::DuckDB::CreateEmpty();
   auto& buffer_manager = duckdb::BufferManager::GetBufferManager(*db->instance);
-  auto layout = duckdb::make_shared_ptr<duckdb::TupleDataLayout>();
+  auto layout = std::make_shared<duckdb::TupleDataLayout>();
   layout->Initialize({duckdb::LogicalType::VARCHAR},
                      duckdb::TupleDataValidityType::CAN_HAVE_NULL_VALUES);
   duckdb::TupleDataCollection rows{buffer_manager, layout,
@@ -138,16 +138,63 @@ TEST(TupleDataCollection, StringRowsAppendedOneAtATimeShareOneChunkPart) {
   }
 }
 
+TEST(TupleDataCollection, ResetAfterCombineLeavesTheArenaOfTheOtherDataAlone) {
+  auto db = duckdb::DuckDB::CreateEmpty();
+  auto& buffer_manager = duckdb::BufferManager::GetBufferManager(*db->instance);
+  const std::vector<duckdb::LogicalType> types{duckdb::LogicalType::BIGINT,
+                                               duckdb::LogicalType::HASH};
+  auto layout = std::make_shared<duckdb::TupleDataLayout>();
+  layout->Initialize(types,
+                     duckdb::TupleDataValidityType::CAN_HAVE_NULL_VALUES);
+
+  const auto append = [&](duckdb::PartitionedTupleData& data,
+                          duckdb::hash_t hash, duckdb::idx_t chunks) {
+    duckdb::DataChunk chunk;
+    chunk.Initialize(duckdb::Allocator::DefaultAllocator(), types);
+    auto* hashes =
+      duckdb::FlatVector::GetDataMutable<duckdb::hash_t>(chunk.data[1]);
+    for (duckdb::idx_t i = 0; i < STANDARD_VECTOR_SIZE; ++i) {
+      chunk.data[0].SetValue(i, duckdb::Value::BIGINT(static_cast<int64_t>(i)));
+      hashes[i] = hash;
+    }
+    chunk.SetCardinalityUnsafe(STANDARD_VECTOR_SIZE);
+    duckdb::PartitionedTupleDataAppendState state;
+    data.InitializeAppendState(
+      state, duckdb::TupleDataPinProperties::UNPIN_AFTER_DONE);
+    for (duckdb::idx_t i = 0; i < chunks; ++i) {
+      data.Append(state, chunk);
+    }
+    data.FlushAppendState(state);
+  };
+
+  constexpr duckdb::hash_t kFirstPartition = 0;
+  constexpr duckdb::hash_t kLastPartition = ~duckdb::hash_t{0};
+  duckdb::PartitionedTupleData target{buffer_manager, layout,
+                                      duckdb::MemoryTag::HASH_TABLE, 1, 1};
+  duckdb::PartitionedTupleData other{buffer_manager, layout,
+                                     duckdb::MemoryTag::HASH_TABLE, 1, 1};
+  append(target, kFirstPartition, 1);
+  append(other, kLastPartition, 1);
+  target.Combine(other);
+  target.Reset();
+  other.Reset();
+
+  const auto other_size = other.SizeInBytes();
+  append(target, kLastPartition, 200);
+  EXPECT_EQ(target.Count(), 200 * STANDARD_VECTOR_SIZE);
+  EXPECT_EQ(other.SizeInBytes(), other_size);
+}
+
 TEST(TupleDataCollection,
      PartitionedAppendsAndRepartitionsPutEveryRowIntoItsPartition) {
   auto db = duckdb::DuckDB::CreateEmpty();
   duckdb::Connection connection{*db};
   auto& buffer_manager = duckdb::BufferManager::GetBufferManager(*db->instance);
 
-  const duckdb::vector<duckdb::LogicalType> types{duckdb::LogicalType::BIGINT,
-                                                  duckdb::LogicalType::VARCHAR,
-                                                  duckdb::LogicalType::HASH};
-  auto layout = duckdb::make_shared_ptr<duckdb::TupleDataLayout>();
+  const std::vector<duckdb::LogicalType> types{duckdb::LogicalType::BIGINT,
+                                               duckdb::LogicalType::VARCHAR,
+                                               duckdb::LogicalType::HASH};
+  auto layout = std::make_shared<duckdb::TupleDataLayout>();
   layout->Initialize(types,
                      duckdb::TupleDataValidityType::CAN_HAVE_NULL_VALUES);
 

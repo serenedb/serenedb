@@ -5,7 +5,8 @@ redirect_from:
 - /docs/preview/guides/meta/duckdb_environment
 - /docs/stable/guides/meta/duckdb_environment
 - /docs/cookbook/meta/duckdb_environment
-title: SereneDB Environment
+title: "Check SereneDB version, build and platform"
+sidebar_label: SereneDB Environment
 description: "Check the SereneDB version, build and platform from SQL. List the server flags and licenses, and query catalog metadata with the sdb_ table functions."
 split: page
 sidebar_position: 9
@@ -17,7 +18,7 @@ SereneDB provides a number of functions and `PRAGMA` options to retrieve informa
 
 ## Version
 
-The `version()` function returns the version number of SereneDB.
+The `version()` function returns the version number of SereneDB. [Check the version](../resources/releases/versioning.md#check-the-version) shows the other ways to see it, from SQL and from the command line.
 
 <SqlLogicTest id="operate/monitoring/example_001" />
 

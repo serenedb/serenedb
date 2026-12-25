@@ -1,8 +1,9 @@
 ---
 redirect_from:
     - /docs/sql/data_types/enum
-title: Enum
-description: "Define an ENUM type with CREATE TYPE ... AS ENUM, from a list of values or a query. Compare enums with strings, sort them by definition order and drop them."
+title: "ENUM type: define a list of values"
+sidebar_label: Enum
+description: "Define an ENUM type with CREATE TYPE ... AS ENUM, from a list of values or a query. Compare enums with strings, sort them by definition order, drop them."
 split: headings
 sidebar_position: 12
 ---
@@ -10,64 +11,63 @@ sidebar_position: 12
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 import DocCallout from "@site/src/components/DocCallout";
 
-| Name   | Description                                                    |
-| :----- | :------------------------------------------------------------- |
-| `ENUM` | Dictionary representing all possible string values of a column |
+| Name   | Description                                           |
+| :----- | :---------------------------------------------------- |
+| `ENUM` | A fixed list of the text values a column can hold     |
 
-The enum type represents a dictionary data structure with all possible unique values of a column. For example, a column storing the days of the week can be an enum holding all possible days. Enums are particularly interesting for string columns with low cardinality (i.e., fewer distinct values). This is because the column only stores a numerical reference to the string in the enum dictionary, resulting in immense savings in disk storage and faster query performance.
+An enum type lists every value a column may hold, each value once. A column for the days of the week, for example, can be an enum of the seven day names. An enum suits a text column with few distinct values, that is, with a low cardinality.
+
+In SereneDB, an enum column takes about as much disk space as a text column with the same values, and it doesn't make queries faster: grouping by an enum column takes longer than grouping by the same values stored as text. What an enum adds is a fixed list of allowed values, which sort in the order of the list.
 
 ## Creating Enums
 
-You can create an enum using hardcoded values:
+Create an enum from a list of values:
 
 <SqlLogicTest id="reference/sql/types/enum/example_001" />
 
-You can create enums in a specific schema:
+An enum can be created in a given schema:
 
 <SqlLogicTest id="reference/sql/types/enum/example_002" />
 
-Anonymous enums can be created on the fly during [casting](../expressions/casting.md):
+A [cast](../expressions/casting.md) can create an anonymous enum on the spot:
 
 <SqlLogicTest id="reference/sql/types/enum/example_003" />
 
-You can also create an enum using a `SELECT` statement that returns a single column of `VARCHAR`s.
-The set of values from the select statement will be deduplicated automatically,
-and `NULL` values will be ignored:
+`CREATE TYPE ... AS ENUM` also takes a `SELECT` that returns one column of `VARCHAR` values. Repeated values give a single label, and `NULL`s are left out:
 
 <SqlLogicTest id="reference/sql/types/enum/example_004" />
 
-If you are importing data from a file, you can create an enum for a `VARCHAR` column before importing:
+When you import data from a file, you can create the enum from a `VARCHAR` column of the file first, and then load the data:
 
 <SqlLogicTest id="reference/sql/types/enum/example_005" />
 
 ## Using Enums
 
-Enum values are case-sensitive, so 'maltese' and 'Maltese' are considered different values:
+Enum values are case-sensitive: 'maltese' and 'Maltese' are two different values.
 
 <SqlLogicTest id="reference/sql/types/enum/example_006" />
 
-After an enum has been created, it can be used anywhere a standard built-in type is used.
-For example, we can create a table with a column that references the enum.
+Once created, an enum can be used wherever a built-in type can. Here a table has a column of the enum type:
 
 <SqlLogicTest id="reference/sql/types/enum/example_007" />
 
-The following query will fail since the mood type does not have a `quackity-quack` value.
+Inserting a value that the enum `mood` doesn't have, such as `quackity-quack`, fails:
 
 <SqlLogicTest id="reference/sql/types/enum/example_008" />
 
 ## Enums vs. Strings
 
-An enum value converts to `VARCHAR` wherever a function needs text, so text functions take enums:
+Where a function expects text, an enum value converts to `VARCHAR`, so the text functions accept enums:
 
 <SqlLogicTest id="reference/sql/types/enum/example_009" />
 
-Values of two different enum types are equal when their labels are:
+Values of two different enum types are equal when they have the same label:
 
 <SqlLogicTest id="reference/sql/types/enum/example_010" />
 
-To order values of two different enum types, cast both to `TEXT`.
+To sort values of two different enum types against each other, cast both to `TEXT`.
 
-When you compare an enum with text, the text is converted to the enum type. Text that isn't one of the values converts to `NULL`, so the comparison is `NULL` and finds no rows, also with `<>`. Here no name is a mood:
+When an enum is compared with text, the text converts to the enum type. A text that isn't one of its values becomes `NULL`, so the comparison is `NULL` and matches no row, with `<>` as well. `IS DISTINCT FROM` and `IS NOT DISTINCT FROM` compare the two as text instead, so such a text is distinct from every row, also from a `NULL`. Here no name is a mood:
 
 <SqlLogicTest id="reference/sql/types/enum/example_011" />
 
@@ -77,29 +77,29 @@ A constant that is one of the values finds its rows:
 
 <DocCallout type="attention" title="Warning">
 
-A misspelled value finds no rows and raises no error:
+A misspelled value matches no row, and raises no error:
 
 </DocCallout>
 
 <SqlLogicTest id="reference/sql/types/enum/example_013" />
 
-To get an error for a value that isn't in the enum, cast it to the enum type:
+For an error on a value that isn't in the enum, cast the value to the enum type:
 
 <SqlLogicTest id="reference/sql/types/enum/example_014" />
 
 ## Ordering of Enums
 
-Enum values are ordered according to their order in the enum's definition. For example:
+Enum values sort in the order the definition of the enum lists them. For example:
 
 <SqlLogicTest id="reference/sql/types/enum/example_015" />
 
 <SqlLogicTest id="reference/sql/types/enum/example_016" />
 
-A comparison with text follows the enum's order too, because the text is converted to the enum type:
+A comparison with text follows that order too, since the text converts to the enum type:
 
 <SqlLogicTest id="reference/sql/types/enum/example_017" />
 
-Casting the text to the enum type gives the same rows, and an error for a value that isn't in the enum:
+Casting the text to the enum type returns the same rows, and fails for a value that isn't in the enum:
 
 <SqlLogicTest id="reference/sql/types/enum/example_018" />
 
@@ -107,16 +107,16 @@ Casting the text to the enum type gives the same rows, and an error for a value 
 
 See [Enum Functions](../functions/enum.md).
 
-For example, show the available values in the `mood` enum using the `enum_range` function:
+For example, `enum_range` lists the values of the `mood` enum:
 
 <SqlLogicTest id="reference/sql/types/enum/example_019" />
 
 ## Enum Removal
 
-Enum types are stored in the catalog. `DROP TYPE` removes one:
+Enum types are stored in the catalog, and `DROP TYPE` removes one:
 
 <SqlLogicTest id="reference/sql/types/enum/example_020" hideResult />
 
-`DROP TYPE` fails while a column declared with the type in `CREATE TABLE` uses it: `cannot drop type ⟨name⟩ because other objects depend on it`. `DROP TYPE ... CASCADE` drops such columns with the type. A column that got the type from `ALTER TABLE` or `CREATE TABLE ... AS` doesn't stop `DROP TYPE`.
+`DROP TYPE` fails while a column that `CREATE TABLE` declared with the type uses it: `cannot drop type ⟨name⟩ because other objects depend on it`. `DROP TYPE ... CASCADE` drops such columns together with the type. A column that got the type through `ALTER TABLE` or `CREATE TABLE ... AS` doesn't stop `DROP TYPE`.
 
-`ALTER TYPE ... ADD VALUE` and `ALTER TYPE ... RENAME VALUE` are not supported. To add a value, create a type with all the values, then change the column to it with [`ALTER TABLE ... ALTER COLUMN ... TYPE`](../statements/alter-table.md).
+`ALTER TYPE ... ADD VALUE` and `ALTER TYPE ... RENAME VALUE` are not supported. To add a value, create a type with all the values, then switch the column to it with [`ALTER TABLE ... ALTER COLUMN ... TYPE`](../statements/alter-table.md).

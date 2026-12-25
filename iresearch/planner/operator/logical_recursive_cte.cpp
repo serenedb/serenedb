@@ -10,26 +10,26 @@ LogicalRecursiveCTE::LogicalRecursiveCTE() : LogicalCTE(LogicalOperatorType::LOG
 }
 
 LogicalRecursiveCTE::LogicalRecursiveCTE(Identifier ctename_p, TableIndex table_index, idx_t column_count,
-                                         bool union_all, vector<unique_ptr<Expression>> key_targets,
-                                         unique_ptr<LogicalOperator> top, unique_ptr<LogicalOperator> bottom)
+                                         bool union_all, std::vector<std::unique_ptr<Expression>> key_targets,
+                                         std::unique_ptr<LogicalOperator> top, std::unique_ptr<LogicalOperator> bottom)
     : LogicalCTE(std::move(ctename_p), table_index, column_count, std::move(top), std::move(bottom),
                  LogicalOperatorType::LOGICAL_RECURSIVE_CTE),
       union_all(union_all), key_targets(std::move(key_targets)) {
 }
 
-InsertionOrderPreservingMap<string> LogicalRecursiveCTE::ParamsToString() const {
-	InsertionOrderPreservingMap<string> result;
+InsertionOrderPreservingMap<std::string> LogicalRecursiveCTE::ParamsToString() const {
+	InsertionOrderPreservingMap<std::string> result;
 	result["CTE Name"] = ctename.GetIdentifierName();
 	result["Table Index"] = absl::StrCat(table_index.index);
 	SetParamsEstimatedCardinality(result);
 	return result;
 }
 
-vector<TableIndex> LogicalRecursiveCTE::GetTableIndex() const {
-	return vector<TableIndex> {table_index};
+std::vector<TableIndex> LogicalRecursiveCTE::GetTableIndex() const {
+	return std::vector<TableIndex> {table_index};
 }
 
-string LogicalRecursiveCTE::GetName() const {
+std::string LogicalRecursiveCTE::GetName() const {
 #ifdef DEBUG
 	if (DBConfigOptions::debug_print_bindings) {
 		return absl::StrCat(LogicalOperator::GetName(), " #", table_index.index);
@@ -45,7 +45,7 @@ void LogicalRecursiveCTE::ResolveTypes() {
 		return;
 	}
 
-	unordered_set<ProjectionIndex> key_idx;
+	irs::containers::NodeHashSet<ProjectionIndex> key_idx;
 	for (auto &key_target : key_targets) {
 		D_ASSERT(key_target->GetExpressionType() == ExpressionType::BOUND_COLUMN_REF);
 		auto &bound_ref = key_target->Cast<BoundColumnRefExpression>();

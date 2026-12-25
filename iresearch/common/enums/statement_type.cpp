@@ -29,7 +29,7 @@ void StatementProperties::RegisterDataRead(const CatalogEntry &entry, ClientCont
 void StatementProperties::RegisterDBModify(Catalog &catalog, ClientContext &context,
                                            DatabaseModificationType modification) {
 	auto catalog_identity = CatalogIdentity {catalog.GetOid(), catalog.GetCatalogVersion(context)};
-	auto entry = modified_databases.insert(make_pair(catalog.GetName(), ModificationInfo()));
+	auto entry = modified_databases.insert(std::make_pair(catalog.GetName(), ModificationInfo()));
 	if (entry.second) {
 		// new entry - set the identity
 		entry.first->second.identity = catalog_identity;

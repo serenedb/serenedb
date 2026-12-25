@@ -19,14 +19,14 @@ public:
 	static constexpr const PhysicalOperatorType TYPE = PhysicalOperatorType::CREATE_SEQUENCE;
 
 public:
-	explicit PhysicalCreateSequence(PhysicalPlan &physical_plan, unique_ptr<CreateSequenceInfo> info,
+	explicit PhysicalCreateSequence(PhysicalPlan &physical_plan, std::unique_ptr<CreateSequenceInfo> info,
 	                                idx_t estimated_cardinality)
 	    : PhysicalOperator(physical_plan, PhysicalOperatorType::CREATE_SEQUENCE, {LogicalType::BIGINT},
 	                       estimated_cardinality),
 	      info(std::move(info)) {
 	}
 
-	unique_ptr<CreateSequenceInfo> info;
+	std::unique_ptr<CreateSequenceInfo> info;
 
 public:
 	// Source interface

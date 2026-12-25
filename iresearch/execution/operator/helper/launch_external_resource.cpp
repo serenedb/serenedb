@@ -14,13 +14,13 @@
 
 namespace duckdb {
 
-LaunchedResource ProvisionExternalResource(ClientContext &client, const string &provider,
-                                           const unordered_map<string, Value> &params, const string &resource_name,
+LaunchedResource ProvisionExternalResource(ClientContext &client, const std::string &provider,
+                                           const irs::containers::NodeHashMap<std::string, Value> &params, const std::string &resource_name,
                                            const Value &adopt_handle) {
 	if (provider.empty()) {
 		throw BinderException("EXTERNAL RESOURCE: a resource type is required");
 	}
-	vector<Value> param_keys, param_values;
+	std::vector<Value> param_keys, param_values;
 	for (auto &entry : params) {
 		if (entry.second.IsNull()) {
 			continue;
@@ -34,9 +34,9 @@ LaunchedResource ProvisionExternalResource(ClientContext &client, const string &
 	// Provision on a separate internal connection (the current connection's context lock is held).
 	Connection con(DatabaseInstance::GetDatabase(client));
 	// resource_name is forwarded only for observability (it labels the recipe-call log entries).
-	const auto name_sql = resource_name.empty() ? string() : Value(resource_name).ToSQLString();
+	const auto name_sql = resource_name.empty() ? std::string() : Value(resource_name).ToSQLString();
 	// A handle skips create and resolves the given one instead (REGISTER).
-	const auto handle_sql = adopt_handle.IsNull() ? string() : adopt_handle.ToSQLString();
+	const auto handle_sql = adopt_handle.IsNull() ? std::string() : adopt_handle.ToSQLString();
 	auto sql = absl::StrCat("SELECT uri, attached_db_type, result, deleter_function, deleter_payload "
 	                        "FROM create_external_resource(",
 	                        Value(provider).ToSQLString(), ", params := ", params_map.ToSQLString(),
@@ -54,7 +54,7 @@ LaunchedResource ProvisionExternalResource(ClientContext &client, const string &
 	// to be unusable below, this is the only chance to tear it down rather than strand it.
 	auto rows = res->Collection().GetRows();
 	auto del_fn = rows.GetValue(3, 0);
-	out.deleter_function = del_fn.IsNull() ? string() : StringValue::Get(del_fn);
+	out.deleter_function = del_fn.IsNull() ? std::string() : StringValue::Get(del_fn);
 	out.deleter_payload = rows.GetValue(4, 0);
 
 	auto uri_val = rows.GetValue(0, 0);
@@ -73,7 +73,7 @@ LaunchedResource ProvisionExternalResource(ClientContext &client, const string &
 	}
 	out.uri = uri_val.ToString();
 	auto type_val = rows.GetValue(1, 0);
-	out.attached_db_type = type_val.IsNull() ? string() : type_val.ToString();
+	out.attached_db_type = type_val.IsNull() ? std::string() : type_val.ToString();
 	out.result = rows.GetValue(2, 0);
 	return out;
 }
@@ -81,7 +81,7 @@ LaunchedResource ProvisionExternalResource(ClientContext &client, const string &
 //! The statement's options are already in place, so a key the resource also supplies would silently
 //! overrule what the user wrote. The resource dictates how it is reached, so refuse instead. Compared
 //! by setting, not by key: READWRITE and READ_ONLY are one option under two names.
-static void RejectOptionCollision(const AttachInfo &info, const string &key) {
+static void RejectOptionCollision(const AttachInfo &info, const std::string &key) {
 	auto setting = AttachOptions::OptionSetting(key);
 	for (auto &entry : info.options) {
 		if (AttachOptions::OptionSetting(entry.first) == setting) {

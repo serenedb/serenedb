@@ -66,3 +66,35 @@ id	price
 3	4.50
 4	14.99
 5	99.95
+
+query
+SELECT count(*) AS n, sum(id) AS s, max(name) AS m
+FROM clickhouse_query('host=${CHHOST} port=${CHPORT} compression=lz4',
+  'SELECT number AS id, toString(number % 7) AS name FROM numbers(200000)');
+----
+n	s	m
+200000	19999900000	6
+
+query
+SELECT count(*) AS n, sum(id) AS s, max(name) AS m
+FROM clickhouse_query('host=${CHHOST} port=${CHPORT} compression=zstd',
+  'SELECT number AS id, toString(number % 7) AS name FROM numbers(200000)');
+----
+n	s	m
+200000	19999900000	6
+
+query
+SELECT id, name
+FROM clickhouse_scan('clickhouse://default:@${CHHOST}:${CHPORT}/chtest?compression=lz4', 'chtest', 'widgets')
+ORDER BY id
+LIMIT 2;
+----
+id	name
+1	gadget
+2	gizmo
+
+statement error
+SELECT sum(t) FROM clickhouse_query('host=${CHHOST} port=${CHPORT}',
+  'SELECT number, throwIf(number = 200000) AS t FROM numbers(1000000) SETTINGS max_block_size = 1000');
+----
+db error: ERROR: ClickHouse error running a scan: Code: 395. DB::Exception: Value passed to 'throwIf' function is non-zero<slt:ignore>

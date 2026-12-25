@@ -5,7 +5,6 @@
 #include "iresearch/common/types/hugeint.hpp"
 #include "iresearch/common/types/uhugeint.hpp"
 #include "iresearch/parser/keyword_helper.hpp"
-#include "iresearch/common/types/string.hpp"
 #include "iresearch/common/identifier.hpp"
 
 #include <absl/strings/match.h>
@@ -27,10 +26,8 @@ ExceptionFormatValue::ExceptionFormatValue(hugeint_t huge_val)
 ExceptionFormatValue::ExceptionFormatValue(uhugeint_t uhuge_val)
     : type(ExceptionFormatValueType::FORMAT_VALUE_TYPE_STRING), str_val(Uhugeint::ToString(uhuge_val)) {
 }
-ExceptionFormatValue::ExceptionFormatValue(string str_val)
+ExceptionFormatValue::ExceptionFormatValue(std::string str_val)
     : type(ExceptionFormatValueType::FORMAT_VALUE_TYPE_STRING), str_val(std::move(str_val)) {
-}
-ExceptionFormatValue::ExceptionFormatValue(const String &str_val) : ExceptionFormatValue(str_val.ToStdString()) {
 }
 
 template <>
@@ -50,11 +47,7 @@ ExceptionFormatValue ExceptionFormatValue::CreateFormatValue(const double &value
 	return ExceptionFormatValue(value);
 }
 template <>
-ExceptionFormatValue ExceptionFormatValue::CreateFormatValue(const string &value) {
-	return ExceptionFormatValue(value);
-}
-template <>
-ExceptionFormatValue ExceptionFormatValue::CreateFormatValue(const String &value) {
+ExceptionFormatValue ExceptionFormatValue::CreateFormatValue(const std::string &value) {
 	return ExceptionFormatValue(value);
 }
 template <>
@@ -64,15 +57,15 @@ ExceptionFormatValue ExceptionFormatValue::CreateFormatValue(const Identifier &v
 
 template <>
 ExceptionFormatValue ExceptionFormatValue::CreateFormatValue(const char *const &value) {
-	return ExceptionFormatValue(string(value));
+	return ExceptionFormatValue(std::string(value));
 }
 template <>
 ExceptionFormatValue ExceptionFormatValue::CreateFormatValue(char *const &value) {
-	return ExceptionFormatValue(string(value));
+	return ExceptionFormatValue(std::string(value));
 }
 template <>
 ExceptionFormatValue ExceptionFormatValue::CreateFormatValue(const std::string_view &value) {
-	return ExceptionFormatValue(string(value));
+	return ExceptionFormatValue(std::string(value));
 }
 template <>
 ExceptionFormatValue ExceptionFormatValue::CreateFormatValue(const idx_t &value) {
@@ -87,9 +80,9 @@ ExceptionFormatValue ExceptionFormatValue::CreateFormatValue(const uhugeint_t &v
 	return ExceptionFormatValue(value);
 }
 
-string ExceptionFormatValue::Format(std::string_view msg, std::vector<ExceptionFormatValue> &values) {
+std::string ExceptionFormatValue::Format(std::string_view msg, std::vector<ExceptionFormatValue> &values) {
 	try {
-		vector<FormatArgument> format_args;
+		std::vector<FormatArgument> format_args;
 		format_args.reserve(values.size());
 		for (auto &val : values) {
 			switch (val.type) {

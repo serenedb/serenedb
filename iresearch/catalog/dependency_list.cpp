@@ -8,22 +8,22 @@
 
 namespace duckdb {
 
-vector<Identifier> GetSchemaPath(const CatalogEntry &entry) {
+std::vector<Identifier> GetSchemaPath(const CatalogEntry &entry) {
 	if (entry.type == CatalogType::SCHEMA_ENTRY) {
 		return entry.Cast<SchemaCatalogEntry>().GetParentSchemaPath();
 	}
 	if (IsCatalogLevel(entry.type) || entry.type == CatalogType::REPLICATION_ORIGIN_ENTRY) {
-		return vector<Identifier>();
+		return std::vector<Identifier>();
 	}
 	return entry.ParentSchemaPath();
 }
 
-vector<Identifier> GetSchemaPath(CatalogTransaction transaction, const CatalogEntry &entry) {
+std::vector<Identifier> GetSchemaPath(CatalogTransaction transaction, const CatalogEntry &entry) {
 	if (entry.type == CatalogType::SCHEMA_ENTRY) {
 		return entry.Cast<SchemaCatalogEntry>().GetParentSchemaPath(transaction);
 	}
 	if (IsCatalogLevel(entry.type) || entry.type == CatalogType::REPLICATION_ORIGIN_ENTRY) {
-		return vector<Identifier>();
+		return std::vector<Identifier>();
 	}
 	return entry.ParentSchemaPath(transaction);
 }

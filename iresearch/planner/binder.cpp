@@ -39,13 +39,13 @@
 
 namespace duckdb {
 
-shared_ptr<Binder> Binder::CreateBinder(ClientContext &context, optional_ptr<Binder> parent, BinderType binder_type) {
-	return shared_ptr<Binder>(new Binder(context, parent ? parent->shared_from_this() : nullptr, binder_type));
+std::shared_ptr<Binder> Binder::CreateBinder(ClientContext &context, optional_ptr<Binder> parent, BinderType binder_type) {
+	return std::shared_ptr<Binder>(new Binder(context, parent ? parent->shared_from_this() : nullptr, binder_type));
 }
 
-Binder::Binder(ClientContext &context, shared_ptr<Binder> parent_p, BinderType binder_type)
+Binder::Binder(ClientContext &context, std::shared_ptr<Binder> parent_p, BinderType binder_type)
     : context(context), bind_context(*this), parent(std::move(parent_p)), binder_type(binder_type),
-      global_binder_state(parent ? parent->global_binder_state : make_shared_ptr<GlobalBinderState>()),
+      global_binder_state(parent ? parent->global_binder_state : std::make_shared<GlobalBinderState>()),
       entry_retriever(context, acting) {
 	if (parent) {
 		entry_retriever.Inherit(parent->entry_retriever);
@@ -65,7 +65,7 @@ Binder::Binder(ClientContext &context, shared_ptr<Binder> parent_p, BinderType b
 			if (entry.type == CatalogType::TABLE_ENTRY) {
 				const auto location = entry.Cast<TableCatalogEntry>().GetStorageLocation();
 				if (!location.empty()) {
-					auto path = DBConfig::GetConfig(this->context).SanitizeAllowedPath(string(location));
+					auto path = DBConfig::GetConfig(this->context).SanitizeAllowedPath(std::string(location));
 					if (auto scope = this->context.access_scope) {
 						scope->storage_locations.push_back(path);
 					}
@@ -110,6 +110,14 @@ BoundStatement Binder::Bind(SQLStatement &statement) {
 		return Bind(statement.Cast<ExplainStatement>());
 	case StatementType::VACUUM_STATEMENT:
 		return Bind(statement.Cast<VacuumStatement>());
+	case StatementType::REINDEX_STATEMENT:
+		return Bind(statement.Cast<ReindexStatement>());
+	case StatementType::DISCARD_STATEMENT:
+		return Bind(statement.Cast<DiscardStatement>());
+	case StatementType::CHECKPOINT_STATEMENT:
+		return Bind(statement.Cast<CheckpointStatement>());
+	case StatementType::EXECUTE_JOB_STATEMENT:
+		return Bind(statement.Cast<ExecuteJobStatement>());
 	case StatementType::CALL_STATEMENT:
 		return Bind(statement.Cast<CallStatement>());
 	case StatementType::EXPORT_STATEMENT:
@@ -189,7 +197,7 @@ BoundStatement Binder::Bind(TableRef &ref) {
 		throw InternalException("Unknown table ref type (%s)", magic_enum::enum_name(ref.type));
 	}
 	if (ref.sample) {
-		result.plan = make_uniq<LogicalSample>(std::move(ref.sample), std::move(result.plan));
+		result.plan = std::make_unique<LogicalSample>(std::move(ref.sample), std::move(result.plan));
 	}
 	return result;
 }
@@ -197,7 +205,7 @@ BoundStatement Binder::Bind(TableRef &ref) {
 optional_ptr<CTEBinding> Binder::GetCTEBinding(const BindingAlias &name) {
 #ifdef D_ASSERT_IS_ENABLED
 	auto get_by_walk = [&] {
-		reference<Binder> current_binder(*this);
+		std::reference_wrapper<Binder> current_binder(*this);
 		optional_ptr<CTEBinding> result;
 		bool generated_only = false;
 		while (true) {
@@ -219,7 +227,7 @@ optional_ptr<CTEBinding> Binder::GetCTEBinding(const BindingAlias &name) {
 		return result;
 	};
 #endif
-	reference<Binder> current_binder(*this);
+	std::reference_wrapper<Binder> current_binder(*this);
 	optional_ptr<CTEBinding> result;
 	bool generated_only = false;
 	while (true) {
@@ -341,7 +349,7 @@ bool Binder::HasEnclosingScope() {
 	return !active_binders.empty();
 }
 
-const vector<reference<ExpressionBinder>> &Binder::GetEnclosingScopes() const {
+const std::vector<std::reference_wrapper<ExpressionBinder>> &Binder::GetEnclosingScopes() const {
 	return active_binders;
 }
 
@@ -353,8 +361,8 @@ void Binder::PopScope() {
 	active_binders.pop_back();
 }
 
-vector<reference<ExpressionBinder>> Binder::SaveScopesAfter(idx_t count) {
-	vector<reference<ExpressionBinder>> result;
+std::vector<std::reference_wrapper<ExpressionBinder>> Binder::SaveScopesAfter(idx_t count) {
+	std::vector<std::reference_wrapper<ExpressionBinder>> result;
 	for (idx_t i = count; i < active_binders.size(); i++) {
 		result.push_back(active_binders[i]);
 	}
@@ -362,13 +370,13 @@ vector<reference<ExpressionBinder>> Binder::SaveScopesAfter(idx_t count) {
 	return result;
 }
 
-void Binder::RestoreScopes(const vector<reference<ExpressionBinder>> &scopes) {
+void Binder::RestoreScopes(const std::vector<std::reference_wrapper<ExpressionBinder>> &scopes) {
 	for (auto &scope : scopes) {
 		active_binders.push_back(scope);
 	}
 }
 
-void Binder::AddUsingBindingSet(unique_ptr<UsingColumnSet> set) {
+void Binder::AddUsingBindingSet(std::unique_ptr<UsingColumnSet> set) {
 	global_binder_state->using_column_sets.push_back(std::move(set));
 }
 
@@ -448,11 +456,11 @@ void Binder::AdoptStatementProperties(Binder &other) {
 	properties.always_require_rebind |= source.always_require_rebind;
 }
 
-void Binder::AddTableName(string table_name) {
+void Binder::AddTableName(std::string table_name) {
 	global_binder_state->table_names.insert(std::move(table_name));
 }
 
-void Binder::AddReplacementScan(const Identifier &table_name, unique_ptr<TableRef> replacement) {
+void Binder::AddReplacementScan(const Identifier &table_name, std::unique_ptr<TableRef> replacement) {
 	auto it = global_binder_state->replacement_scans.find(table_name);
 	replacement->column_name_alias.clear();
 	replacement->alias.clear();
@@ -479,7 +487,7 @@ void VerifyNotExcluded(const ParsedExpression &root_expr) {
 	    });
 }
 
-void Binder::BindDeleteReturningColumns(TableCatalogEntry &table, LogicalGet &get, vector<idx_t> &return_columns) {
+void Binder::BindDeleteReturningColumns(TableCatalogEntry &table, LogicalGet &get, std::vector<idx_t> &return_columns) {
 	// Build a mapping from storage column index to scan chunk index for RETURNING.
 	// This allows the delete to pass columns through from the scan instead of
 	// fetching them by row ID. Generated columns will be computed by the RETURNING projection.
@@ -516,9 +524,9 @@ void Binder::BindDeleteReturningColumns(TableCatalogEntry &table, LogicalGet &ge
 }
 
 //! Helper: convert scan column mapping to expression mapping
-static void ConvertScanToProjectionMapping(TableCatalogEntry &table, const vector<idx_t> &scan_return_columns,
-                                           vector<idx_t> &return_columns,
-                                           vector<unique_ptr<Expression>> &projection_expressions,
+static void ConvertScanToProjectionMapping(TableCatalogEntry &table, const std::vector<idx_t> &scan_return_columns,
+                                           std::vector<idx_t> &return_columns,
+                                           std::vector<std::unique_ptr<Expression>> &projection_expressions,
                                            LogicalOperator &target_binding) {
 	target_binding.ResolveOperatorTypes();
 	auto target_bindings = target_binding.GetColumnBindings();
@@ -532,30 +540,30 @@ static void ConvertScanToProjectionMapping(TableCatalogEntry &table, const vecto
 		if (scan_idx != DConstants::INVALID_INDEX && scan_idx < target_bindings.size()) {
 			return_columns[storage_idx] = projection_expressions.size();
 			projection_expressions.push_back(
-			    make_uniq<BoundColumnRefExpression>(target_types[scan_idx], target_bindings[scan_idx]));
+			    std::make_unique<BoundColumnRefExpression>(target_types[scan_idx], target_bindings[scan_idx]));
 		}
 	}
 }
 
-void Binder::BindDeleteReturningColumns(TableCatalogEntry &table, LogicalGet &get, vector<idx_t> &return_columns,
-                                        vector<unique_ptr<Expression>> &projection_expressions,
+void Binder::BindDeleteReturningColumns(TableCatalogEntry &table, LogicalGet &get, std::vector<idx_t> &return_columns,
+                                        std::vector<std::unique_ptr<Expression>> &projection_expressions,
                                         LogicalOperator &target_binding) {
-	vector<idx_t> scan_return_columns;
+	std::vector<idx_t> scan_return_columns;
 	BindDeleteReturningColumns(table, get, scan_return_columns);
 	ConvertScanToProjectionMapping(table, scan_return_columns, return_columns, projection_expressions, target_binding);
 }
 
-BoundStatement Binder::BindReturning(QueryNode &node, vector<unique_ptr<ParsedExpression>> returning_list,
+BoundStatement Binder::BindReturning(QueryNode &node, std::vector<std::unique_ptr<ParsedExpression>> returning_list,
                                      TableCatalogEntry &table, const RelationChecks &target, const Identifier &alias,
-                                     TableIndex update_table_index, unique_ptr<LogicalOperator> child_operator,
+                                     TableIndex update_table_index, std::unique_ptr<LogicalOperator> child_operator,
                                      virtual_column_map_t virtual_columns,
-                                     optional_ptr<vector<column_t>> bound_virtual_columns) {
-	vector<LogicalType> types;
-	vector<Identifier> names;
+                                     optional_ptr<std::vector<column_t>> bound_virtual_columns) {
+	std::vector<LogicalType> types;
+	std::vector<Identifier> names;
 
 	auto binder = Binder::CreateBinder(context);
 
-	vector<ColumnIndex> bound_columns;
+	std::vector<ColumnIndex> bound_columns;
 	idx_t column_count = 0;
 	for (auto &col : table.GetColumns().Logical()) {
 		names.emplace_back(col.Name());
@@ -573,9 +581,9 @@ BoundStatement Binder::BindReturning(QueryNode &node, vector<unique_ptr<ParsedEx
 	    .checks = global_binder_state->trigger_bases.count(node) ? RelationChecks() : ReadChecks(table, target);
 	ReturningBinder returning_binder(*binder, context);
 
-	vector<unique_ptr<Expression>> projection_expressions;
+	std::vector<std::unique_ptr<Expression>> projection_expressions;
 	LogicalType result_type;
-	vector<unique_ptr<ParsedExpression>> new_returning_list;
+	std::vector<std::unique_ptr<ParsedExpression>> new_returning_list;
 	BoundStatement result;
 	binder->ExpandStarExpressions(returning_list, new_returning_list);
 	for (auto &returning_expr : new_returning_list) {
@@ -594,7 +602,7 @@ BoundStatement Binder::BindReturning(QueryNode &node, vector<unique_ptr<ParsedEx
 			bound_virtual_columns->push_back(bound_columns[i].GetPrimaryIndex());
 		}
 	}
-	auto projection = make_uniq<LogicalProjection>(GenerateTableIndex(), std::move(projection_expressions));
+	auto projection = std::make_unique<LogicalProjection>(GenerateTableIndex(), std::move(projection_expressions));
 	projection->AddChild(std::move(child_operator));
 	D_ASSERT(result.types.size() == result.names.size());
 	result.plan = std::move(projection);
@@ -627,10 +635,10 @@ optional_ptr<CatalogEntry> Binder::GetBuiltinEntry(const EntryLookupInfo &lookup
 }
 
 //! Create a binder whose catalog search path is anchored to the table's catalog+schema
-shared_ptr<Binder> Binder::CreateBinderWithSearchPath(const Identifier &catalog_name, const Identifier &schema_name) {
-	shared_ptr<Binder> new_binder = Binder::CreateBinder(context, this);
+std::shared_ptr<Binder> Binder::CreateBinderWithSearchPath(const Identifier &catalog_name, const Identifier &schema_name) {
+	std::shared_ptr<Binder> new_binder = Binder::CreateBinder(context, this);
 
-	vector<CatalogSearchEntry> search_path;
+	std::vector<CatalogSearchEntry> search_path;
 
 	search_path.emplace_back(catalog_name, schema_name);
 	auto default_schema = Catalog::GetCatalog(context, catalog_name).GetDefaultSchema();
@@ -641,7 +649,7 @@ shared_ptr<Binder> Binder::CreateBinderWithSearchPath(const Identifier &catalog_
 	return new_binder;
 }
 
-shared_ptr<Binder> Binder::CreateTableBinder(ClientContext &context, const SchemaCatalogEntry &schema,
+std::shared_ptr<Binder> Binder::CreateTableBinder(ClientContext &context, const SchemaCatalogEntry &schema,
                                              optional_ptr<Binder> parent) {
 	auto binder = Binder::CreateBinder(context, parent);
 	binder->entry_retriever.SetTableSearchPath(schema);

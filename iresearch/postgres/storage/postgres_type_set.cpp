@@ -45,16 +45,16 @@ void LoadGroupedByOid(PostgresResult &result, idx_t start, idx_t end, Create cre
 struct PGTypeInfo {
 	idx_t oid;
 	idx_t typrelid;
-	string name;
+	std::string name;
 };
 
-PostgresTypeSet::PostgresTypeSet(PostgresSchemaEntry &schema, unique_ptr<PostgresResultSlice> enum_result_p,
-                                 unique_ptr<PostgresResultSlice> composite_type_result_p)
+PostgresTypeSet::PostgresTypeSet(PostgresSchemaEntry &schema, std::unique_ptr<PostgresResultSlice> enum_result_p,
+                                 std::unique_ptr<PostgresResultSlice> composite_type_result_p)
     : PostgresInSchemaSet(schema, !enum_result_p && !composite_type_result_p), enum_result(std::move(enum_result_p)),
       composite_type_result(std::move(composite_type_result_p)) {
 }
 
-string PostgresTypeSet::GetInitializeEnumsQuery(PostgresVersion version, const vector<string> &schemas,
+std::string PostgresTypeSet::GetInitializeEnumsQuery(PostgresVersion version, const std::vector<std::string> &schemas,
                                                 std::string_view type_name) {
 	if (version.major_v < 8 || (version.major_v == 8 && version.minor_v < 3)) {
 		// pg_enum support has been present since v8.3 - https://www.postgresql.org/docs/8.3/catalog-pg-enum.html
@@ -94,11 +94,11 @@ optional_ptr<CatalogEntry> PostgresTypeSet::CreateEnum(PostgresTransaction &tran
 		duckdb_levels.SetValue(enum_idx, result.GetString(start_row + enum_idx, 3));
 	}
 	info.type = LogicalType::ENUM(duckdb_levels, enum_count).WithAlias(info.GetTypeName().GetIdentifierName());
-	auto type_entry = make_shared_ptr<PostgresTypeEntry>(catalog, schema, info, postgres_type);
+	auto type_entry = std::make_shared<PostgresTypeEntry>(catalog, schema, info, postgres_type);
 	return CreateEntry(transaction, std::move(type_entry));
 }
 
-string PostgresTypeSet::GetInitializeCompositesQuery(const vector<string> &schemas, std::string_view type_name) {
+std::string PostgresTypeSet::GetInitializeCompositesQuery(const std::vector<std::string> &schemas, std::string_view type_name) {
 	constexpr std::string_view base_query = R"(
 SELECT n.oid, t.typrelid AS id, t.typname as type, pg_attribute.attname, sub_type.typname,
        sub_type_ns.nspname AS sub_type_schema, sub_type.typtype AS sub_type_kind,
@@ -135,7 +135,8 @@ optional_ptr<CatalogEntry> PostgresTypeSet::CreateCompositeType(PostgresTransact
 	info.SetTypeName(Identifier(result.GetString(start_row, 2)));
 
 	child_list_t<LogicalType> child_types;
-	auto type_config = PostgresTypeConfig::FromContext(transaction.GetContext());
+	child_types.reserve(end_row - start_row);
+	postgres_type.children.reserve(end_row - start_row);
 	for (idx_t row = start_row; row < end_row; row++) {
 		auto type_name = result.GetString(row, 3);
 		PostgresTypeData type_data;
@@ -149,12 +150,12 @@ optional_ptr<CatalogEntry> PostgresTypeSet::CreateCompositeType(PostgresTransact
 		}
 		PostgresType child_type;
 		child_types.push_back(
-		    make_pair(Identifier(type_name),
-		              PostgresUtils::TypeToLogicalType(&transaction, &schema, type_config, type_data, child_type)));
+		    std::make_pair(Identifier(type_name),
+		              PostgresUtils::TypeToLogicalType(&transaction, &schema, type_data, child_type)));
 		postgres_type.children.push_back(std::move(child_type));
 	}
 	info.type = LogicalType::STRUCT(std::move(child_types)).WithAlias(info.GetTypeName().GetIdentifierName());
-	auto type_entry = make_shared_ptr<PostgresTypeEntry>(catalog, schema, info, postgres_type);
+	auto type_entry = std::make_shared<PostgresTypeEntry>(catalog, schema, info, postgres_type);
 	type_entry->internal = result.GetStringRef(start_row, 8) != string_t("c");
 	return CreateEntry(transaction, std::move(type_entry));
 }
@@ -175,7 +176,7 @@ void PostgresTypeSet::LoadEntries(ClientContext &context, PostgresTransaction &t
 		return;
 	}
 	auto pg_version = catalog.Cast<PostgresCatalog>().GetPostgresVersion();
-	vector<string> schemas {schema.name.GetIdentifierName()};
+	std::vector<std::string> schemas {schema.name.GetIdentifierName()};
 	if (auto enum_res = transaction.Query(GetInitializeEnumsQuery(pg_version, schemas))) {
 		LoadGroupedByOid(*enum_res, 0, enum_res->Count(),
 		                 [&](idx_t s, idx_t e) { CreateEnum(transaction, *enum_res, s, e); });
@@ -186,12 +187,12 @@ void PostgresTypeSet::LoadEntries(ClientContext &context, PostgresTransaction &t
 	}
 }
 
-optional_ptr<CatalogEntry> PostgresTypeSet::ReloadEntry(PostgresTransaction &transaction, const string &type_name) {
+optional_ptr<CatalogEntry> PostgresTypeSet::ReloadEntry(PostgresTransaction &transaction, const std::string &type_name) {
 	if (PostgresUtils::UseInformationSchemaIntrospection(*transaction.GetContext())) {
 		return nullptr;
 	}
 	auto pg_version = catalog.Cast<PostgresCatalog>().GetPostgresVersion();
-	vector<string> schemas {schema.name.GetIdentifierName()};
+	std::vector<std::string> schemas {schema.name.GetIdentifierName()};
 	auto enum_res = transaction.Query(GetInitializeEnumsQuery(pg_version, schemas, type_name));
 	if (enum_res && enum_res->Count() > 0) {
 		return CreateEnum(transaction, *enum_res, 0, enum_res->Count());
@@ -203,13 +204,13 @@ optional_ptr<CatalogEntry> PostgresTypeSet::ReloadEntry(PostgresTransaction &tra
 	return nullptr;
 }
 
-string GetCreateTypeSQL(CreateTypeInfo &info) {
+std::string GetCreateTypeSQL(CreateTypeInfo &info) {
 	const auto type_name = PostgresUtils::WriteIdentifier(info.GetTypeName().GetIdentifierName());
 	switch (info.type.id()) {
 	case LogicalTypeId::ENUM:
 		return absl::StrCat("CREATE TYPE ", type_name, " AS ENUM(",
 		                    absl::StrJoin(std::views::iota(idx_t {0}, EnumType::GetSize(info.type)), ", ",
-		                                  [&](string *out, idx_t i) {
+		                                  [&](std::string *out, idx_t i) {
 			                                  absl::StrAppend(out, PostgresUtils::WriteLiteral(
 			                                                           EnumType::GetString(info.type, i).AsView()));
 		                                  }),
@@ -218,7 +219,7 @@ string GetCreateTypeSQL(CreateTypeInfo &info) {
 		return absl::StrCat(
 		    "CREATE TYPE ", type_name, " AS (",
 		    absl::StrJoin(StructType::GetChildTypes(info.type), ", ",
-		                  [](string *out, const std::pair<Identifier, LogicalType> &child) {
+		                  [](std::string *out, const std::pair<Identifier, LogicalType> &child) {
 			                  absl::StrAppend(out, PostgresUtils::WriteIdentifier(child.first.GetIdentifierName()), " ",
 			                                  PostgresUtils::TypeToString(child.second));
 		                  }),
@@ -231,11 +232,13 @@ string GetCreateTypeSQL(CreateTypeInfo &info) {
 optional_ptr<CatalogEntry> PostgresTypeSet::CreateType(PostgresTransaction &transaction, CreateTypeInfo &info) {
 	auto &conn = transaction.GetConnection();
 
+	info.type = PostgresUtils::ToPostgresType(info.type);
 	auto create_sql = GetCreateTypeSQL(info);
 	conn.Execute(transaction.GetContext(), create_sql);
 	info.type = info.type.WithAlias(info.GetTypeName().GetIdentifierName());
 	auto pg_type = PostgresUtils::CreateEmptyPostgresType(info.type);
-	auto type_entry = make_shared_ptr<PostgresTypeEntry>(catalog, schema, info, pg_type);
+	auto type_entry = std::make_shared<PostgresTypeEntry>(catalog, schema, info, pg_type);
+	transaction.StageCatalogChange(*this);
 	return CreateEntry(transaction, std::move(type_entry));
 }
 

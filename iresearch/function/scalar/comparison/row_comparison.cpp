@@ -30,8 +30,8 @@ struct RowComparisonData final : public FunctionData {
 	explicit RowComparisonData(ExpressionType type_p) : type(type_p) {
 	}
 
-	unique_ptr<FunctionData> Copy() const override {
-		return make_uniq<RowComparisonData>(type);
+	std::unique_ptr<FunctionData> Copy() const override {
+		return std::make_unique<RowComparisonData>(type);
 	}
 
 	bool Equals(const FunctionData &other) const override {
@@ -82,7 +82,7 @@ struct RowComparisonState final : public FunctionLocalState {
 	                 ? ExpressionType::COMPARE_LESSTHAN
 	                 : ExpressionType::COMPARE_GREATERTHAN),
 	      tied_rows(STANDARD_VECTOR_SIZE) {
-		const vector<LogicalType> types(3, LogicalType::BOOLEAN);
+		const std::vector<LogicalType> types(3, LogicalType::BOOLEAN);
 		scratch.Initialize(context, types);
 		const auto &children = expr.GetChildren();
 		const auto width = children.size() / 2;
@@ -92,16 +92,16 @@ struct RowComparisonState final : public FunctionLocalState {
 		}
 	}
 
-	static unique_ptr<FunctionLocalState> Init(ExpressionState &state, const BoundFunctionExpression &expr,
+	static std::unique_ptr<FunctionLocalState> Init(ExpressionState &state, const BoundFunctionExpression &expr,
 	                                           FunctionData *bind_data) {
-		return make_uniq<RowComparisonState>(state.GetContext(), expr);
+		return std::make_unique<RowComparisonState>(state.GetContext(), expr);
 	}
 
 	const ExpressionType type;
 	const ExpressionType strict;
 	DataChunk scratch;
 	SelectionVector tied_rows;
-	vector<bool> dense;
+	std::vector<bool> dense;
 };
 
 template <class FUN>
@@ -112,7 +112,7 @@ void ForEachNull(const Vector &compared, idx_t count, const uint64_t *among, FUN
 	}
 	for (idx_t word = 0; word * 64 < count; word++) {
 		auto nulls = ~valid[word];
-		nulls &= among ? among[word] : ValidityMask::EntryWithValidBits(MinValue<idx_t>(64, count - word * 64));
+		nulls &= among ? among[word] : ValidityMask::EntryWithValidBits(std::min<idx_t>(64, count - word * 64));
 		for (; nulls != 0; nulls &= nulls - 1) {
 			fun(word * 64 + CountZeros<uint64_t>::Trailing(nulls));
 		}
@@ -371,21 +371,21 @@ idx_t RowComparisonSelect(DataChunk &args, ExpressionState &state, optional_ptr<
 	return true_sel->SelectMask(holds, count, sel.get());
 }
 
-unique_ptr<ParsedExpression> RowComparisonUnbind(FunctionUnbindInput &input) {
+std::unique_ptr<ParsedExpression> RowComparisonUnbind(FunctionUnbindInput &input) {
 	const auto width = input.children.size() / 2;
-	vector<unique_ptr<ParsedExpression>> left;
-	vector<unique_ptr<ParsedExpression>> right;
+	std::vector<std::unique_ptr<ParsedExpression>> left;
+	std::vector<std::unique_ptr<ParsedExpression>> right;
 	left.reserve(width);
 	right.reserve(width);
 	for (idx_t i = 0; i < input.children.size(); i++) {
 		(i < width ? left : right).push_back(std::move(input.children[i]));
 	}
-	return make_uniq<ComparisonExpression>(input.expression.BindInfo()->Cast<RowComparisonData>().type,
-	                                       make_uniq<FunctionExpression>("row", std::move(left)),
-	                                       make_uniq<FunctionExpression>("row", std::move(right)));
+	return std::make_unique<ComparisonExpression>(input.expression.BindInfo()->Cast<RowComparisonData>().type,
+	                                       std::make_unique<FunctionExpression>("row", std::move(left)),
+	                                       std::make_unique<FunctionExpression>("row", std::move(right)));
 }
 
-string RowComparisonToString(FunctionToStringInput &input) {
+std::string RowComparisonToString(FunctionToStringInput &input) {
 	const auto width = input.children.size() / 2;
 	const auto row = [&](idx_t first) {
 		const auto begin = input.children.begin() + first;
@@ -396,7 +396,7 @@ string RowComparisonToString(FunctionToStringInput &input) {
 	                    "))");
 }
 
-unique_ptr<FunctionData> RowComparisonBind(BindScalarFunctionInput &input) {
+std::unique_ptr<FunctionData> RowComparisonBind(BindScalarFunctionInput &input) {
 	throw BinderException("%s is for internal use only", RowCompareFun::Name);
 }
 
@@ -405,11 +405,11 @@ void RowComparisonSerialize(Serializer &serializer, const optional_ptr<FunctionD
 	serializer.WriteProperty(200, "comparison_type", bind_data->Cast<RowComparisonData>().type);
 }
 
-unique_ptr<FunctionData> RowComparisonDeserialize(Deserializer &deserializer, BoundScalarFunction &function) {
-	return make_uniq<RowComparisonData>(deserializer.ReadProperty<ExpressionType>(200, "comparison_type"));
+std::unique_ptr<FunctionData> RowComparisonDeserialize(Deserializer &deserializer, BoundScalarFunction &function) {
+	return std::make_unique<RowComparisonData>(deserializer.ReadProperty<ExpressionType>(200, "comparison_type"));
 }
 
-ScalarFunction MakeRowComparison(vector<LogicalType> arguments) {
+ScalarFunction MakeRowComparison(std::vector<LogicalType> arguments) {
 	ScalarFunction function(RowCompareFun::Name, std::move(arguments), LogicalType::BOOLEAN, RowComparisonFunction,
 	                        RowComparisonBind);
 	function.SetNullHandling(FunctionNullHandling::SPECIAL_HANDLING);
@@ -431,11 +431,11 @@ ScalarFunction RowCompareFun::GetFunction() {
 	return function;
 }
 
-unique_ptr<Expression> RowComparison::Create(ExpressionType type, vector<unique_ptr<Expression>> left,
-                                             vector<unique_ptr<Expression>> right) {
+std::unique_ptr<Expression> RowComparison::Create(ExpressionType type, std::vector<std::unique_ptr<Expression>> left,
+                                             std::vector<std::unique_ptr<Expression>> right) {
 	D_ASSERT(!left.empty() && left.size() == right.size());
 	if (type == ExpressionType::COMPARE_EQUAL || type == ExpressionType::COMPARE_NOTEQUAL) {
-		vector<unique_ptr<Expression>> comparisons;
+		std::vector<std::unique_ptr<Expression>> comparisons;
 		comparisons.reserve(left.size());
 		for (idx_t i = 0; i < left.size(); i++) {
 			comparisons.push_back(BoundComparisonExpression::Create(type, std::move(left[i]), std::move(right[i])));
@@ -443,13 +443,13 @@ unique_ptr<Expression> RowComparison::Create(ExpressionType type, vector<unique_
 		if (comparisons.size() == 1) {
 			return std::move(comparisons[0]);
 		}
-		auto conjunction = make_uniq<BoundConjunctionExpression>(
+		auto conjunction = std::make_unique<BoundConjunctionExpression>(
 		    type == ExpressionType::COMPARE_EQUAL ? ExpressionType::CONJUNCTION_AND : ExpressionType::CONJUNCTION_OR);
 		conjunction->GetChildrenMutable() = std::move(comparisons);
 		return std::move(conjunction);
 	}
-	vector<LogicalType> arguments;
-	vector<unique_ptr<Expression>> children;
+	std::vector<LogicalType> arguments;
+	std::vector<std::unique_ptr<Expression>> children;
 	arguments.reserve(left.size() * 2);
 	children.reserve(left.size() * 2);
 	for (auto *side : {&left, &right}) {
@@ -458,8 +458,8 @@ unique_ptr<Expression> RowComparison::Create(ExpressionType type, vector<unique_
 			children.push_back(std::move(child));
 		}
 	}
-	return make_uniq<BoundFunctionExpression>(BoundScalarFunction(MakeRowComparison(std::move(arguments))),
-	                                          std::move(children), make_uniq<RowComparisonData>(type));
+	return std::make_unique<BoundFunctionExpression>(BoundScalarFunction(MakeRowComparison(std::move(arguments))),
+	                                          std::move(children), std::make_unique<RowComparisonData>(type));
 }
 
 } // namespace duckdb

@@ -1,6 +1,8 @@
 ---
 redirect_from:
     - /docs/sql/statements/attach
+    - /docs/sql/statements/attach/duckdb
+    - /docs/cookbook/file_formats/read_duckdb
 title: ATTACH AND DETACH
 description: "Attach a PostgreSQL or ClickHouse database with ATTACH, query its tables as catalog.schema.table, and close it with DETACH."
 split: headings
@@ -12,56 +14,60 @@ import RailroadSource from './attach.diagram.js';
 
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
-SereneDB can attach and detach whole databases at runtime. Attaching adds a database to the catalog so its tables can be read, written and joined alongside your local data in the same query. Once attached, a database is just another catalog you reference as `catalog.schema.table`.
+`ATTACH` opens a whole database while the server runs, and `DETACH` closes it again. The tables of an attached database can be read, written and joined with your local tables in one query. An attached database is a catalog like any other, and its tables are named `catalog.schema.table`.
 
-Each kind of database has its own dedicated page:
+These pages cover each kind of database:
 
-- [PostgreSQL](../../../integrations/databases/postgresql.md) — attach an external PostgreSQL database over a connection string.
-- [ClickHouse](../../../integrations/databases/clickhouse.md) — attach a ClickHouse database with `TYPE clickhouse`.
+- [PostgreSQL](../../../integrations/databases/postgresql.md): attach an external PostgreSQL database with a connection string.
+- [ClickHouse](../../../integrations/databases/clickhouse.md): attach a ClickHouse database with `TYPE clickhouse`.
 
-An attachment belongs to the server, not to the session that made it: every session, in every database, sees it until `DETACH` or a restart of the server. `ATTACH` and `DETACH` require a superuser. For a **persistent** attachment — one that survives restart, has an owner and is guarded by `USAGE` privileges — use [`CREATE SERVER`](./create-server.md) instead, which connects to the same [types of databases](#attach-syntax).
+An attachment belongs to the server, whichever session made it: every superuser session, in every database, sees it until `DETACH` or a restart of the server. Roles without `SUPERUSER` can't reach it, and for them its tables don't exist. `ATTACH` and `DETACH` require a superuser. For a **persistent** attachment, use [`CREATE SERVER`](./create-server.md), which connects to the same [types of databases](#attach-syntax). Its attachment survives a restart, has an owner and is guarded by `USAGE` privileges.
 
 ## `ATTACH`
 
-The `ATTACH` statement adds a database to the catalog that can be read from and written to. It lets SereneDB operate on multiple databases at once and transfer data between them.
+`ATTACH` adds a database to the catalog, to read from and write to. With it, SereneDB works with several databases at once and copies data between them.
 
 ### `ATTACH` Syntax
 
 <RailroadDiagram source={RailroadSource} production="rrdiagram1" />
 
-The type of an attached database is given with the `TYPE` option, or by a `postgres:` prefix of a connection string. Any other path without `TYPE` fails with `DuckDB database files are not supported`. The types are:
+The `TYPE` option says what kind of database to attach. A connection string can say it with a `postgres:` prefix instead. Without either, `ATTACH` fails with `DuckDB database files are not supported`. The kinds are:
 
-- A **connection string** (e.g. `host=… port=…`) attaches an external [PostgreSQL database](../../../integrations/databases/postgresql.md) with `TYPE postgres`, or a [ClickHouse database](../../../integrations/databases/clickhouse.md) with `TYPE clickhouse`.
-- A **warehouse** name attaches an Iceberg REST catalog with `TYPE iceberg`, the `URI` of the catalog and a secret that holds its credentials: `ATTACH 'lake' AS ice (TYPE iceberg, URI 'https://catalog.example.com', SECRET catalog_oauth)`. [Iceberg Catalog Authentication](../../../data/formats/iceberg.md) shows how to create the secret and describes the other options.
-- A **server directory** of another SereneDB server attaches one of its databases with `TYPE serenedb` and `READ_ONLY`: `ATTACH '/mnt/snapshots/shop' AS archive (TYPE serenedb, READ_ONLY, DATABASE 'shop')`; without `DATABASE` it attaches `postgres`. Only a read-only attach is possible; see [Read-only SereneDB databases](./create-server.md#read-only-serenedb-databases) for what such a database serves and which directories it accepts.
+- A **connection string**, such as `host=… port=…`, attaches an external [PostgreSQL database](../../../integrations/databases/postgresql.md) with `TYPE postgres`, or a [ClickHouse database](../../../integrations/databases/clickhouse.md) with `TYPE clickhouse`.
+- A **warehouse** name attaches an Iceberg REST catalog with `TYPE iceberg`, the catalog's `URI`, and a secret with its credentials: `ATTACH 'lake' AS ice (TYPE iceberg, URI 'https://catalog.example.com', SECRET catalog_oauth)`. [Iceberg Catalog Authentication](../../../data/formats/iceberg.md) shows how to create the secret, and describes the other options.
+- The **server directory** of another SereneDB server attaches one of its databases with `TYPE serenedb` and `READ_ONLY`: `ATTACH '/mnt/snapshots/shop' AS archive (TYPE serenedb, READ_ONLY, DATABASE 'shop')`. Without `DATABASE`, it attaches the database `postgres`. Only a read-only attach is possible. [Read-only SereneDB databases](./create-server.md#read-only-serenedb-databases) describes what such a database serves and which directories it accepts.
 
-By default, `ATTACH` opens a database for reading and writing. Pass `READ_ONLY` to open it for reading only.
+`ATTACH` opens a database for reading and writing by default. With `READ_ONLY`, the database can only be read, and a write to it fails.
 
-Use `IF NOT EXISTS` to attach only when the alias is not already in use, or `OR REPLACE` to detach and replace an existing alias. An explicit alias can be given with `AS`; otherwise it is inferred from the database name.
+With `IF NOT EXISTS`, `ATTACH` does nothing when the alias is already taken. With `OR REPLACE`, it detaches the database attached under that alias and attaches the given one in its place. Without either, a taken alias fails with `database with name "..." already exists`, and so does `OR REPLACE` over one of the server's own databases, such as `postgres` or one created with [`CREATE DATABASE`](./create-database.md).
 
-Inside a transaction, the new database is attached at once; rolling the transaction back detaches it again and, for `OR REPLACE`, attaches the database it replaced, which is closed only once the transaction commits.
+`AS` gives the database its alias. Without `AS`, the alias is the last part of the attached path, up to its first dot: `/mnt/snapshots/shop` attaches as `shop`. A connection string such as `host=127.0.0.1 port=5432` attaches as `host=127`, so give a connection string an alias.
+
+In a transaction, `ATTACH` takes effect at once, also for other sessions. When the transaction rolls back, the database is detached again, and after `OR REPLACE` the database it replaced is back. SereneDB closes the replaced database when the transaction commits. If another session has detached the new database and attached one of its own under the alias, a rollback leaves that one in place and closes the replaced database, as a commit does.
+
+An attachment created with `ATTACH TO NEW TEMPORARY EXTERNAL RESOURCE` owns its resource. `DETACH`, rolling back the attachment and committing a replacement call the resource's destroy function. If the transaction has used the attachment, SereneDB calls the function when the transaction ends, after closing its connections to the resource. A failure of that function is a warning in the server log and doesn't change the outcome of the transaction; `DETACH` outside such a transaction reports it as an error. An attachment to an existing resource leaves the resource intact.
 
 ## `DETACH`
 
-The `DETACH` statement closes a previously attached database and releases any locks held on it. A database created with [`CREATE DATABASE`](./create-database.md) is not detached this way: `DETACH` refuses it, and `DROP DATABASE` removes it.
+`DETACH` closes an attached database and releases the locks held on it, such as the lock a read-only SereneDB database holds on its server directory. It refuses a database created with [`CREATE DATABASE`](./create-database.md), with `cannot detach database "...", use DROP DATABASE`: `DROP DATABASE` removes such a database.
 
 ### `DETACH` Syntax
 
 <RailroadDiagram source={RailroadSource} production="rrdiagram2" />
 
-It is not possible to detach the default database. To do so, first issue the [`USE` statement](./use.md) to change the default database to another one:
+The default database of the session can't be detached: `DETACH` fails with `Cannot detach database "..." because it is the default database`. Switch to another database with the [`USE` statement](./use.md) first, here one created for the purpose:
 
 <SqlLogicTest id="reference/sql/statements/attach/example_021" />
 
 ## Name Qualification
 
-The fully qualified name of catalog objects contains the _catalog_, the _schema_ and the _name_ of the object. This applies to any database, created or attached, regardless of its type. For example:
+The fully qualified name of an object in the catalog has three parts: the _catalog_, the _schema_ and the _name_ of the object. That holds for every database, created or attached, whatever its type. For example:
 
-Create the database `new_db`:
+Create the database `db22`:
 
 <SqlLogicTest id="reference/sql/statements/attach/example_022" />
 
-Create the schema `my_schema` in the database `new_db`:
+Create the schema `my_schema` in the database `db22`:
 
 <SqlLogicTest id="reference/sql/statements/attach/example_023" />
 
@@ -69,17 +75,17 @@ Create the table `my_table` in the schema `my_schema`:
 
 <SqlLogicTest id="reference/sql/statements/attach/example_024" />
 
-Refer to the column `col` inside the table `my_table`:
+Refer to the column `col` of the table `my_table`:
 
 <SqlLogicTest id="reference/sql/statements/attach/example_025" />
 
-Note that often the fully qualified name is not required. When a name is not fully qualified, the system looks for which entries to reference using the _catalog search path_. The default catalog search path includes the system catalog, the temporary catalog and the current database together with its `public` schema.
+A name often doesn't need all three parts. SereneDB looks up a shorter name in the schemas of the _search path_. By default the search path is `"$user", public`, as in PostgreSQL: a schema named after the current role, when one exists, and then `public`, both in the current database. The temporary schema of the session comes first, and the system schema `pg_catalog` is searched too.
 
-Also note the rules on [identifiers and database names in particular](../identifiers-and-keywords.md#database-names).
+Database names follow the rules for [identifiers, and for database names in particular](../identifiers-and-keywords.md#database-names).
 
 ### Default Database and Schema
 
-When a table is created without any qualifications, the table is created in the default schema of the default database. The default database is the database the session connected to, and the default schema is `public`.
+A table created with an unqualified name goes into the default schema of the default database. The default database is the one the session connected to. The default schema is `public`, or the schema named after the current role when one exists.
 
 Create the table `my_table` in the default database:
 
@@ -87,52 +93,54 @@ Create the table `my_table` in the default database:
 
 ### Changing the Default Database and Schema
 
-The default database and schema can be changed using the `USE` command.
+The `USE` statement changes the default database and schema, and sets the search path to that schema.
 
-Set the default database schema to `new_db.public`:
+Make `db22.public` the default:
 
 <SqlLogicTest id="reference/sql/statements/attach/example_027" />
 
-Set the default database schema to `new_db.my_schema`:
+Make `db22.my_schema` the default:
 
 <SqlLogicTest id="reference/sql/statements/attach/example_028" />
 
 ### Resolving Conflicts
 
-When providing only a single qualification, the system can interpret this as _either_ a catalog _or_ a schema, as long as there are no conflicts. For example:
+A name with one qualifier can mean a database or a schema, as long as only one of the two exists. For example:
 
 <SqlLogicTest id="reference/sql/statements/attach/example_029" />
 
-Creates the table `new_db.public.tbl`:
+`db22.tbl` names the database `db22`, so this creates `db22.public.tbl`:
 
 <SqlLogicTest id="reference/sql/statements/attach/example_030" />
 
-Creates the table `default_db.my_schema.tbl`:
+`my_schema.tbl` names the schema, so this creates `my_schema.tbl` in the current database:
 
 <SqlLogicTest id="reference/sql/statements/attach/example_031" />
 
-If both a schema of the current database and a database have the name, the name is the schema, and the database is reached with a fully qualified path. Creates the table `default_db.db22.tbl2`:
+When the current database has a schema with the same name as a database, the qualifier means the schema, and a table of the database needs its fully qualified name. Here a schema `db22` exists, so `db22.tbl2` is created in it:
 
 <SqlLogicTest id="reference/sql/statements/attach/example_032" />
 
 ### Changing the Catalog Search Path
 
-The catalog search path can be adjusted by setting the `search_path` configuration option, which uses a comma-separated list of values that will be on the search path. The following example demonstrates searching in two databases:
+The `search_path` setting changes the search path. Its value is a comma-separated list of the schemas to search, and an entry can name a schema of another database. This example searches two databases, each with a table:
 
 <SqlLogicTest id="reference/sql/statements/attach/example_033" />
 
-Reference the tables using their fully qualified name:
+Their fully qualified names reach the tables:
 
 <SqlLogicTest id="reference/sql/statements/attach/example_034" />
 
-Or set the search path and reference the tables using their name:
+With both databases on the search path, the table names alone reach them as well:
 
 <SqlLogicTest id="reference/sql/statements/attach/example_035" />
 
 ## Transactional Semantics
 
-When running queries on multiple databases, the system opens separate transactions per database. The transactions are started _lazily_ by default – when a given database is referenced for the first time in a query, a transaction for that database will be started. `SET immediate_transaction_mode = true` can be toggled to change this behavior to eagerly start transactions in all attached databases instead.
+A transaction that uses attached databases runs a transaction of its own in each of them. By default, that transaction starts when a statement first refers to the database.
 
-While multiple transactions can be active at a time – the system only supports _writing_ to a single attached database in a single transaction. Attempting to write to a second attached database within the same transaction raises an error.
+With [`immediate_transaction_mode`](../../settings.md#session-and-postgresql-compatibility) set to `on`, `BEGIN` connects to every attached database at once. The setting holds for the whole server, also when a session changes it with `SET`. An attached PostgreSQL database still starts its transaction at the first statement that uses it.
 
-The reason for this restriction is that the system does not maintain atomicity for transactions across attached databases. Transactions are only atomic _within_ each attached database. By restricting the global transaction to write to only a single attached database the atomicity guarantees are maintained.
+A transaction can read from several attached databases, but it can write to only one of them. A write to a second one fails with `a single transaction can only write to a single attached database`. The databases of the server itself count as one: a transaction can write to several of them, and their changes commit together.
+
+The rule exists because SereneDB can't commit to several attached databases atomically: each one commits on its own. With a single attached database written, every transaction stays atomic.

@@ -3,7 +3,7 @@
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/common/file_opener.hpp"
 #include "iresearch/common/file_system.hpp"
-#include "iresearch/common/string.hpp"
+#include <string>
 #include "iresearch/storage/statistics/geometry_stats.hpp"
 
 #include "iresearch/iceberg/function/iceberg_functions.hpp"
@@ -18,11 +18,11 @@
 namespace duckdb {
 
 struct IcebergColumnStatsBindData : public TableFunctionData {
-	unique_ptr<IcebergManifestList> iceberg_table;
+	std::unique_ptr<IcebergManifestList> iceberg_table;
 	IcebergSnapshotScanInfo snapshot_to_scan;
 	IcebergTableMetadata metadata {IcebergTableMetadataSchemas {}};
 	optional_ptr<const IcebergTableSchema> schema;
-	unordered_map<uint64_t, ColumnIndex> source_to_column_id;
+	irs::containers::NodeHashMap<uint64_t, ColumnIndex> source_to_column_id;
 };
 
 struct IcebergColumnStatsGlobalTableFunctionState : public GlobalTableFunctionState {
@@ -31,14 +31,14 @@ public:
 		column_it = bind_data.source_to_column_id.begin();
 	};
 
-	static unique_ptr<GlobalTableFunctionState> Init(ClientContext &context, TableFunctionInitInput &input) {
-		return make_uniq<IcebergColumnStatsGlobalTableFunctionState>(
+	static std::unique_ptr<GlobalTableFunctionState> Init(ClientContext &context, TableFunctionInitInput &input) {
+		return std::make_unique<IcebergColumnStatsGlobalTableFunctionState>(
 		    input.bind_data->Cast<IcebergColumnStatsBindData>());
 	}
 
 	idx_t current_manifest_idx = 0;
 	idx_t current_manifest_entry_idx = 0;
-	unordered_map<uint64_t, ColumnIndex>::const_iterator column_it;
+	irs::containers::NodeHashMap<uint64_t, ColumnIndex>::const_iterator column_it;
 };
 
 //! GEOMETRY columns don't have a single scalar lower/upper bound; instead Iceberg stores the
@@ -47,7 +47,7 @@ public:
 //! into the lower_bound / upper_bound columns. Callers that want a specific axis can cast the
 //! string to JSON (or VARIANT) and select the key, e.g. (lower_bound::JSON ->> '$.bbox_x').
 //! Absent Z/M axes are emitted as JSON null rather than ±infinity.
-static string GeometryBoundJson(const GeometryExtent &extent, bool lower_corner) {
+static std::string GeometryBoundJson(const GeometryExtent &extent, bool lower_corner) {
 	auto number = [](double v) {
 		return Value::DOUBLE(v).ToString();
 	};
@@ -59,10 +59,10 @@ static string GeometryBoundJson(const GeometryExtent &extent, bool lower_corner)
 	                    "}");
 }
 
-static unique_ptr<FunctionData> IcebergColumnStatsBind(ClientContext &context, TableFunctionBindInput &input,
-                                                       vector<LogicalType> &return_types, vector<Identifier> &names) {
+static std::unique_ptr<FunctionData> IcebergColumnStatsBind(ClientContext &context, TableFunctionBindInput &input,
+                                                       std::vector<LogicalType> &return_types, std::vector<Identifier> &names) {
 	// return a TableRef that contains the scans for the
-	auto ret = make_uniq<IcebergColumnStatsBindData>();
+	auto ret = std::make_unique<IcebergColumnStatsBindData>();
 
 	auto input_string = input.inputs[0].ToString();
 	IcebergOptions options(input.named_parameters);
@@ -124,7 +124,7 @@ static unique_ptr<FunctionData> IcebergColumnStatsBind(ClientContext &context, T
 }
 
 static void AddString(Vector &vec, idx_t index, string_t &&str) {
-	FlatVector::GetDataMutable<string_t>(vec)[index] = StringVector::AddString(vec, std::move(str));
+	FlatVector::GetDataMutable<string_t>(vec)[index] = StringVector::CopyString(vec, str);
 }
 
 static void IcebergColumnStatsFunction(ClientContext &context, TableFunctionInput &data, DataChunk &output) {
@@ -212,8 +212,8 @@ static void IcebergColumnStatsFunction(ClientContext &context, TableFunctionInpu
 				//! column_type
 				AddString(output.data[col++], out, string_t(column.type.ToString()));
 
-				optional<string> lower_bound_str;
-				optional<string> upper_bound_str;
+				std::optional<std::string> lower_bound_str;
+				std::optional<std::string> upper_bound_str;
 				if (column.type.id() == LogicalTypeId::VARIANT) {
 					//! VARIANT lower/upper bounds are stored as a binary Variant value (an object keyed by JSON
 					//! path); decode them into a readable VARIANT instead of attempting a scalar deserialization.

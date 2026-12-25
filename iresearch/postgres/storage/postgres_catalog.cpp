@@ -28,19 +28,19 @@
 
 namespace duckdb {
 
-unique_ptr<TableRef> PostgresCatalog::RemoteExecute(ClientContext &context, const string &sql) {
-	vector<unique_ptr<ParsedExpression>> args;
+std::unique_ptr<TableRef> PostgresCatalog::RemoteExecute(ClientContext &context, const std::string &sql) {
+	std::vector<std::unique_ptr<ParsedExpression>> args;
 	args.push_back(ConstantExpression::FromValue(Value(GetName())));
 	args.push_back(ConstantExpression::FromValue(Value(sql)));
-	args.push_back(make_uniq<ComparisonExpression>(ExpressionType::COMPARE_EQUAL,
-	                                               make_uniq<ColumnRefExpression>("suppress_dml_output"),
+	args.push_back(std::make_unique<ComparisonExpression>(ExpressionType::COMPARE_EQUAL,
+	                                               std::make_unique<ColumnRefExpression>("suppress_dml_output"),
 	                                               ConstantExpression::FromValue(Value::BOOLEAN(true))));
-	auto func_ref = make_uniq<TableFunctionRef>();
-	func_ref->function = make_uniq<FunctionExpression>("postgres_query", std::move(args));
+	auto func_ref = std::make_unique<TableFunctionRef>();
+	func_ref->function = std::make_unique<FunctionExpression>("postgres_query", std::move(args));
 	return func_ref;
 }
 
-string PostgresCatalog::GetConnectDisplay() {
+std::string PostgresCatalog::GetConnectDisplay() {
 	if (!connect_display.empty()) {
 		// an explicit display string was provided in the ATTACH - this is used by extensions that attach
 		// Postgres compatible databases (such as AWS RDS or Redshift) through this extension, so that the
@@ -70,7 +70,7 @@ string PostgresCatalog::GetConnectDisplay() {
 	return absl::StrCat("postgres://", host, port.empty() ? "" : ":", port);
 }
 
-unique_ptr<SecretEntry> GetSecret(ClientContext &context, const string &secret_name) {
+std::unique_ptr<SecretEntry> GetSecret(ClientContext &context, const std::string &secret_name) {
 	auto &secret_manager = SecretManager::Get(context);
 	auto transaction = CatalogTransaction::GetSystemCatalogTransaction(context);
 	auto secret_entry = secret_manager.GetSecretByName(transaction, secret_name);
@@ -84,15 +84,15 @@ unique_ptr<SecretEntry> GetSecret(ClientContext &context, const string &secret_n
 	return nullptr;
 }
 
-PostgresCatalog::PostgresCatalog(ClientContext &ctx, AttachedDatabase &db_p, string attach_path_p, string credentials_p,
-                                 AccessMode access_mode, vector<string> schemas_to_load,
-                                 PostgresIsolationLevel isolation_level, const string &secret_name,
+PostgresCatalog::PostgresCatalog(ClientContext &ctx, AttachedDatabase &db_p, std::string attach_path_p, std::string credentials_p,
+                                 AccessMode access_mode, std::vector<std::string> schemas_to_load,
+                                 PostgresIsolationLevel isolation_level, const std::string &secret_name,
                                  SecretStorageTable secret_storage_table_p, PostgresTextProtocolMode text_protocol_mode,
-                                 PostgresRemoteMode remote_mode, string connect_display_p)
+                                 PostgresRemoteMode remote_mode, std::string connect_display_p)
     : Catalog(db_p), attach_path(std::move(attach_path_p)), credentials(std::move(credentials_p)),
       access_mode(access_mode), isolation_level(isolation_level), text_protocol_mode(text_protocol_mode),
       remote_mode(remote_mode), schemas(*this, schemas_to_load),
-      connection_pool(make_shared_ptr<PostgresConnectionPool>(*this, ctx)),
+      connection_pool(std::make_shared<PostgresConnectionPool>(*this, ctx)),
       default_schema(schemas_to_load.size() > 0 ? Identifier(schemas_to_load[0]) : Identifier()),
       secret_storage_table(std::move(secret_storage_table_p)), connect_display(std::move(connect_display_p)) {
 	auto secret_entry = GetSecretEntry(ctx, secret_name);
@@ -113,7 +113,7 @@ PostgresCatalog::PostgresCatalog(ClientContext &ctx, AttachedDatabase &db_p, str
 	this->version = connection.GetConnection().GetPostgresVersion(ctx);
 }
 
-unique_ptr<SecretEntry> PostgresCatalog::GetSecretEntry(ClientContext &ctx, const std::string &secret_name) {
+std::unique_ptr<SecretEntry> PostgresCatalog::GetSecretEntry(ClientContext &ctx, const std::string &secret_name) {
 	std::string name = secret_name;
 	// if no secret is specified we default to the unnamed postgres secret, if it exists
 	bool explicit_secret = !name.empty();
@@ -129,7 +129,7 @@ unique_ptr<SecretEntry> PostgresCatalog::GetSecretEntry(ClientContext &ctx, cons
 	return secret_entry;
 }
 
-string PostgresCatalog::CreateConnectionString(optional_ptr<SecretEntry> secret_entry, const string &attach_path) {
+std::string PostgresCatalog::CreateConnectionString(optional_ptr<SecretEntry> secret_entry, const std::string &attach_path) {
 	if (secret_entry) {
 		// secret found - read data
 		const auto &kv_secret = dynamic_cast<const KeyValueSecret &>(*secret_entry->secret);
@@ -138,7 +138,7 @@ string PostgresCatalog::CreateConnectionString(optional_ptr<SecretEntry> secret_
 		Value uri_val = kv_secret.TryGetValue("uri");
 		if (!uri_val.IsNull()) {
 			// no other options can be specified along with the URI
-			for (const string &opt_name : PostgresSecrets::ConnectionOptionNames()) {
+			for (const std::string &opt_name : PostgresSecrets::ConnectionOptionNames()) {
 				if (!kv_secret.TryGetValue(Identifier(opt_name)).IsNull()) {
 					throw BinderException("Options with name \"%s\" cannot be specified when 'URI' option is specified",
 					                      opt_name);
@@ -153,7 +153,7 @@ string PostgresCatalog::CreateConnectionString(optional_ptr<SecretEntry> secret_
 		}
 
 		const auto options =
-		    absl::StrJoin(PostgresSecrets::ConnectionOptionNames(), "", [&](string *out, const string &opt_name) {
+		    absl::StrJoin(PostgresSecrets::ConnectionOptionNames(), "", [&](std::string *out, const std::string &opt_name) {
 			    out->append(PostgresUtils::ExtractConnectionOption(kv_secret, opt_name));
 		    });
 		return absl::StrCat(options, attach_path);
@@ -161,7 +161,7 @@ string PostgresCatalog::CreateConnectionString(optional_ptr<SecretEntry> secret_
 	return attach_path;
 }
 
-string PostgresCatalog::GetConnectionString() {
+std::string PostgresCatalog::GetConnectionString() {
 	if (!rds_token_config.Enabled()) {
 		return connection_string;
 	}
@@ -250,7 +250,7 @@ bool PostgresCatalog::InMemory() {
 	return false;
 }
 
-string PostgresCatalog::GetDBPath() {
+std::string PostgresCatalog::GetDBPath() {
 	return attach_path;
 }
 
@@ -269,7 +269,7 @@ DatabaseSize PostgresCatalog::GetDatabaseSize(ClientContext &context) {
 
 void PostgresCatalog::ClearCache() {
 	{
-		lock_guard<mutex> guard(describe_cache_lock);
+		absl::MutexLock guard(describe_cache_lock);
 		describe_cache.clear();
 	}
 	schemas.ClearEntries();
@@ -286,7 +286,7 @@ void PostgresCatalog::RegisterSecretStorage() {
 	auto connection = connection_pool->Acquire();
 	bool secret_storage_table_exists = secret_storage_table.Exists(connection.GetConnection());
 
-	string attached_database_name = GetAttached().GetName().GetIdentifierName();
+	std::string attached_database_name = GetAttached().GetName().GetIdentifierName();
 
 	if (!secret_storage_table_exists) {
 		if (!secret_storage_table.specified_explicitly) {
@@ -296,7 +296,7 @@ void PostgresCatalog::RegisterSecretStorage() {
 		}
 
 		// Table does not exist and was requested by user - creating it in this PG catalog
-		string create_table_error = secret_storage_table.Create(connection.GetConnection());
+		std::string create_table_error = secret_storage_table.Create(connection.GetConnection());
 		if (!create_table_error.empty()) {
 			throw IOException("Error initializing secrets storage table, name: \"%s\" in attached database: \"%s\": %s",
 			                  secret_storage_table.name, attached_database_name, create_table_error);
@@ -312,11 +312,11 @@ void PostgresCatalog::RegisterSecretStorage() {
 	// to be improved in secret manager.
 	for (;;) {
 		try {
-			auto secret_storage = make_uniq<PostgresSecretStorage>(secret_storage_name, attached_database_name,
+			auto secret_storage = std::make_unique<PostgresSecretStorage>(secret_storage_name, attached_database_name,
 			                                                       secret_storage_table.name);
 			secret_manager.LoadSecretStorage(std::move(secret_storage));
 		} catch (const InvalidConfigurationException &e) {
-			string error = e.what();
+			std::string error = e.what();
 			if (error.find("already registered") != std::string::npos) {
 				// Storage already exists - this is fine, reuse the existing one
 				return;

@@ -1,7 +1,9 @@
 ---
 redirect_from:
     - /docs/sql/functions/search/tokenizers/collate_tokens
-title: "collate_tokens"
+    - /docs/sql/statements/create_text_search_dictionary/collation
+title: "collate_tokens: language-aware sort keys"
+sidebar_label: collate_tokens
 description: "Turn each value into a locale-aware collation key, so an indexed column sorts and compares by the rules of a language such as Swedish or German."
 split: headings
 sidebar_position: 2
@@ -9,7 +11,7 @@ sidebar_position: 2
 
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
-# collate_tokens
+# collate_tokens: language-aware sort keys
 
 The `collate_tokens` template converts the input into a single locale-aware collation key for the configured `LOCALE`, rather than into search tokens. A collation key is a transformed form of the string whose byte order matches the locale's sorting rules, so comparing or ordering the keys yields linguistically correct results — for example placing `ä` where the locale expects it relative to `a` and `z`.
 

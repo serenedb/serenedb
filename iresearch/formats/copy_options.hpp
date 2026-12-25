@@ -11,8 +11,9 @@
 #include "iresearch/common/enums/file_compression_type.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/identifier.hpp"
-#include "iresearch/common/optional.hpp"
+#include <optional>
 #include "iresearch/common/optional_ptr.hpp"
+#include "iresearch/common/postgres_bool.hpp"
 #include "iresearch/common/types/value.hpp"
 #include "iresearch/execution/operator/csv_scanner/csv_option.hpp"
 #include "iresearch/formats/block_codecs.hpp"
@@ -29,7 +30,7 @@ enum class CopyLogVerbosity : uint8_t { DEFAULT, VERBOSE, SILENT };
 
 struct CopyColumns {
 	bool all = false;
-	vector<string> names;
+	std::vector<std::string> names;
 };
 
 struct CopyFormatOptions {
@@ -37,9 +38,9 @@ struct CopyFormatOptions {
 	char delimiter = '\t';
 	char quote = '"';
 	char escape = '"';
-	string null_str = "\\N";
+	std::string null_str = "\\N";
 	bool has_default = false;
-	string default_str;
+	std::string default_str;
 	bool header = false;
 	bool header_match = false;
 	bool ignore_errors = false;
@@ -50,15 +51,15 @@ struct CopyFormatOptions {
 	CopyColumns force_not_null;
 	CopyColumns force_null;
 	FileCompressionType compression = FileCompressionType::AUTO_DETECT;
-	optional<int64_t> compression_level;
-	string encoding = "utf-8";
+	std::optional<int64_t> compression_level;
+	std::string encoding = "utf-8";
 	ValueRendering rendering = ValueRendering::POSTGRES;
-	string new_line = "\n";
-	string prefix;
-	string suffix;
-	string date_format;
-	string timestamp_format;
-	vector<string> foreign;
+	std::string new_line = "\n";
+	std::string prefix;
+	std::string suffix;
+	std::string date_format;
+	std::string timestamp_format;
+	std::vector<std::string> foreign;
 
 	bool IsDefault(std::string_view raw) const {
 		return has_default && raw == default_str;
@@ -72,7 +73,7 @@ struct CopyDialect {
 	CopyFormat format = CopyFormat::CSV;
 	bool from = true;
 	char default_delimiter = ',';
-	string default_null;
+	std::string default_null;
 	idx_t max_delimiter_bytes = 1;
 	bool tab_escape = false;
 	bool empty_disables = false;
@@ -136,8 +137,8 @@ struct CsvOptionValue {
 	bool match = false;
 	int64_t number = 0;
 	char byte = '\0';
-	string text;
-	vector<string> texts;
+	std::string text;
+	std::vector<std::string> texts;
 	CopyColumns columns;
 	NewLineIdentifier new_line = NewLineIdentifier::SINGLE_N;
 	CopyLogVerbosity verbosity = CopyLogVerbosity::DEFAULT;
@@ -146,7 +147,7 @@ struct CsvOptionValue {
 	Utf8Validation utf8 = Utf8Validation::STRICT_UTF8;
 };
 
-CsvOptionValue ParseCopyOption(const CopyDialect &dialect, const Identifier &key, const vector<Value> &values);
+CsvOptionValue ParseCopyOption(const CopyDialect &dialect, const Identifier &key, const std::vector<Value> &values);
 
 void ApplyCopyOption(CopyFormatOptions &options, const CsvOptionValue &option);
 
@@ -155,7 +156,7 @@ struct CopyOptionView {
 	char quote = '\0';
 	char escape = '\0';
 	char comment = '\0';
-	const vector<string> *nulls = nullptr;
+	const std::vector<std::string> *nulls = nullptr;
 	bool header = false;
 	std::string_view prefix;
 	std::string_view suffix;
@@ -164,32 +165,32 @@ struct CopyOptionView {
 	bool escape_sequences = false;
 	bool strict_mode = false;
 	const FileCompressionType *compression = nullptr;
-	optional<int64_t> compression_level;
+	std::optional<int64_t> compression_level;
 	const CopyFormatOptions *postgres = nullptr;
 };
 
 void CheckCopyOptions(const CopyDialect &dialect, const CopyOptionView &view);
 
-string ParseDateFormatOption(LogicalTypeId type, const string &text);
+std::string ParseDateFormatOption(LogicalTypeId type, const std::string &text);
 bool CopyOptionBool(const Value &value, const Identifier &key);
-bool CopyOptionBool(const vector<Value> &values, const Identifier &key);
-string CopyOptionString(const Value &value, const Identifier &key);
+bool CopyOptionBool(const std::vector<Value> &values, const Identifier &key);
+std::string CopyOptionString(const Value &value, const Identifier &key);
 struct CopyCompression {
 	FileCompressionType file = FileCompressionType::AUTO_DETECT;
-	optional<BlockCodec> block;
-	optional<int64_t> level;
+	std::optional<BlockCodec> block;
+	std::optional<int64_t> level;
 };
 
 CopyCompression ParseCompressionOptions(optional_ptr<const Value> compression, optional_ptr<const Value> level,
                                         std::initializer_list<BlockCodec> block_codecs = {},
-                                        optional<BlockCodec> default_block = nullopt, std::string_view format = {});
-CopyCompression ParseCompressionOptions(const identifier_map_t<vector<Value>> &options,
+                                        std::optional<BlockCodec> default_block = std::nullopt, std::string_view format = {});
+CopyCompression ParseCompressionOptions(const identifier_map_t<std::vector<Value>> &options,
                                         std::initializer_list<BlockCodec> block_codecs = {},
-                                        optional<BlockCodec> default_block = nullopt, std::string_view format = {});
-void CheckCopyCompression(const FileCompressionType &compression, optional<int64_t> level);
-void TakeBlockCompressionOptions(identifier_map_t<vector<Value>> &options,
+                                        std::optional<BlockCodec> default_block = std::nullopt, std::string_view format = {});
+void CheckCopyCompression(const FileCompressionType &compression, std::optional<int64_t> level);
+void TakeBlockCompressionOptions(identifier_map_t<std::vector<Value>> &options,
                                  std::initializer_list<BlockCodec> block_codecs, std::string_view format);
-vector<pair<string, string>> CopyOptionKeyValues(const Value &kv_struct, const string &what, bool text);
+std::vector<std::pair<std::string, std::string>> CopyOptionKeyValues(const Value &kv_struct, const std::string &what, bool text);
 int64_t CopyOptionInteger(const Value &value, const Identifier &key);
 
 InvalidInputException CopyError(std::string_view sqlstate, std::string_view message, std::string_view context = {},
@@ -200,20 +201,20 @@ InvalidInputException CopyError(std::string_view sqlstate, std::string_view mess
 [[noreturn]] void ThrowCopyError(std::string_view sqlstate, std::string_view message, std::string_view context,
                                  std::string_view detail = {}, std::string_view hint = {});
 
-CopyFormatOptions ParseCopyFormatOptions(CopyFormat format, bool from, const identifier_map_t<vector<Value>> &options);
+CopyFormatOptions ParseCopyFormatOptions(CopyFormat format, bool from, const identifier_map_t<std::vector<Value>> &options);
 
 void CheckCopyFormatOptions(const CopyFormatOptions &options, bool from);
 
-void NormalizeCopyErrorOptions(identifier_map_t<vector<Value>> &options);
+void NormalizeCopyErrorOptions(identifier_map_t<std::vector<Value>> &options);
 
 bool IsCopyFormatOption(const Identifier &key);
 
-CopyLogVerbosity ParseCopyLogVerbosity(const vector<Value> &values);
+CopyLogVerbosity ParseCopyLogVerbosity(const std::vector<Value> &values);
 
 //! The column an option names among [columns], whose names [name_of] gives: the one spelled exactly so, else the
 //! first equal to it ignoring case
 template <class COLUMNS, class NAME_OF>
-optional_idx FindCopyColumn(const COLUMNS &columns, const string &name, NAME_OF &&name_of) {
+optional_idx FindCopyColumn(const COLUMNS &columns, const std::string &name, NAME_OF &&name_of) {
 	for (idx_t i = 0; i < columns.size(); i++) {
 		if (name_of(columns[i]) == name) {
 			return i;
@@ -227,19 +228,17 @@ optional_idx FindCopyColumn(const COLUMNS &columns, const string &name, NAME_OF 
 	return optional_idx();
 }
 
-inline optional_idx FindCopyColumn(const vector<Identifier> &names, const string &name) {
+inline optional_idx FindCopyColumn(const std::vector<Identifier> &names, const std::string &name) {
 	return FindCopyColumn(names, name,
-	                      [](const Identifier &column) -> const string & { return column.GetIdentifierName(); });
+	                      [](const Identifier &column) -> const std::string & { return column.GetIdentifierName(); });
 }
 
-vector<bool> CopyColumnMask(const CopyColumns &columns, const vector<Identifier> &names, const Identifier &option,
+std::vector<bool> CopyColumnMask(const CopyColumns &columns, const std::vector<Identifier> &names, const Identifier &option,
                             CopyDialectKind dialect, bool require_all = true);
 
-string CopyEncodingName(const string &name, bool postgres);
+std::string CopyEncodingName(const std::string &name, bool postgres);
 
-string CopyEncodingTitle(const string &name);
-
-bool ParsePostgresBool(const string &text, bool &result);
+std::string CopyEncodingTitle(const std::string &name);
 
 class ClientContext;
 class Expression;
@@ -248,7 +247,7 @@ bool IsCopyTimestampType(LogicalTypeId id);
 
 //! strftime of [expr] under the date format for a DATE or the timestamp format for a timestamp of any kind, an empty
 //! format meaning none; nullptr leaves [expr] as it is
-unique_ptr<Expression> BindCopyTimeFormat(ClientContext &context, unique_ptr<Expression> &expr,
+std::unique_ptr<Expression> BindCopyTimeFormat(ClientContext &context, std::unique_ptr<Expression> &expr,
                                           std::string_view date_format, std::string_view timestamp_format);
 
 } // namespace duckdb

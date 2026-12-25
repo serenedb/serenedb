@@ -15,6 +15,7 @@
 #include "fmt/compile.h"
 
 #include <absl/strings/ascii.h>
+#include <absl/strings/escaping.h>
 #include <absl/strings/str_cat.h>
 
 //----------------------------------------------------------------------------------------------------------------------
@@ -204,7 +205,7 @@ public:
 		return false;
 	}
 
-	string GetErrorMessage() const {
+	std::string GetErrorMessage() const {
 		return absl::StrCat("Failed to parse geometry: ", error_message, " at offset ", error_offset);
 	}
 
@@ -232,7 +233,7 @@ private:
 	const char *pos;
 	const char *end;
 	QueryLocation query_location;
-	string error_message;
+	std::string error_message;
 	idx_t error_offset = 0;
 };
 
@@ -1054,8 +1055,7 @@ static bool ReadWKB(const string_t &wkb, string_t &result, StringHeap &heap, boo
 		return true;
 	}
 
-	// Copy the WKB as-is
-	result = wkb_in_heap ? wkb : heap.AddBlob(wkb.GetData(), wkb.GetSize());
+	result = wkb_in_heap ? wkb : heap.CopyBlob(wkb);
 	return true;
 }
 
@@ -1075,11 +1075,11 @@ bool Geometry::FromBinary(const Vector &source, Vector &result, idx_t count, boo
 	}
 
 	auto all_ok = true;
-	UnaryExecutor::Execute<string_t, string_t>(source, result, count, [&](const string_t &wkb) -> optional<string_t> {
+	UnaryExecutor::Execute<string_t, string_t>(source, result, count, [&](const string_t &wkb) -> std::optional<string_t> {
 		string_t geom;
 		if (!FromBinary(wkb, geom, heap, false)) {
 			all_ok = false;
-			return nullopt;
+			return std::nullopt;
 		}
 		return geom;
 	});
@@ -1116,12 +1116,10 @@ static bool TryParseHexWKB(const string_t &text, string_t &result, StringHeap &h
 	const auto hex = text.GetData();
 	const auto out = wkb.GetDataWriteable();
 	for (idx_t i = 0; i < wkb.GetSize(); i++) {
-		const auto high = Blob::HexValue(hex[2 * i]);
-		const auto low = Blob::HexValue(hex[2 * i + 1]);
-		if (high < 0 || low < 0) {
+		if (!absl::IsHexDigit(hex[2 * i]) || !absl::IsHexDigit(hex[2 * i + 1])) {
 			return false;
 		}
-		out[i] = static_cast<char>(high << 4 | low);
+		out[i] = static_cast<char>(absl::HexDigitValue(hex[2 * i]) << 4 | absl::HexDigitValue(hex[2 * i + 1]));
 	}
 	wkb.Finalize();
 	return ReadWKB(wkb, result, heap, false, true);
@@ -1136,7 +1134,7 @@ static bool TryParseText(const string_t &text, TextReader &reader, string_t &res
 	return TryParseWKT(reader, result, heap, trailing_text);
 }
 
-bool Geometry::TryFromString(const string_t &wkt_text, string_t &result, StringHeap &heap, string &error_message) {
+bool Geometry::TryFromString(const string_t &wkt_text, string_t &result, StringHeap &heap, std::string &error_message) {
 	TextReader reader(wkt_text.GetData(), static_cast<uint32_t>(wkt_text.GetSize()));
 	bool trailing_text;
 	if (!TryParseText(wkt_text, reader, result, heap, trailing_text)) {
@@ -1184,7 +1182,7 @@ string_t Geometry::ToString(StringHeap &heap, const string_t &geom) {
 	                                              NumericCast<idx_t>(end - char_ptr_cast(buffer)));
 }
 
-pair<GeometryType, VertexType> Geometry::GetType(const string_t &wkb) {
+std::pair<GeometryType, VertexType> Geometry::GetType(const string_t &wkb) {
 	WKBReader reader(wkb.GetData(), static_cast<uint32_t>(wkb.GetSize()));
 	return reader.ReadHeader();
 }
@@ -1195,20 +1193,8 @@ static uint32_t ParseVerticesInternal(WKBReader &reader, GeometryExtent &extent,
 
 	// Issue a single .Reserve() for all vertices, to minimize bounds checking overhead
 	const auto ptr = const_data_ptr_cast(reader.Reserve(vert_count * sizeof(VERTEX_TYPE)));
-#if DUCKDB_IS_BIG_ENDIAN
-	double be_buffer[sizeof(VERTEX_TYPE)];
-	auto be_ptr = reinterpret_cast<const_data_ptr_t>(be_buffer);
-#endif
 	for (uint32_t vert_idx = 0; vert_idx < vert_count; vert_idx++) {
-#if DUCKDB_IS_BIG_ENDIAN
-		auto vert_ofs = vert_idx * sizeof(VERTEX_TYPE);
-		for (idx_t i = 0; i < sizeof(VERTEX_TYPE) / sizeof(double); ++i) {
-			be_buffer[i] = LoadLE<double>(ptr + vert_ofs + i * sizeof(double));
-		}
-		VERTEX_TYPE vertex = Load<VERTEX_TYPE>(be_ptr);
-#else
-		VERTEX_TYPE vertex = Load<VERTEX_TYPE>(ptr + vert_idx * sizeof(VERTEX_TYPE));
-#endif
+		const auto vertex = LoadLE<VERTEX_TYPE>(ptr + vert_idx * sizeof(VERTEX_TYPE));
 		if (check_nan && vertex.AllNan()) {
 			continue;
 		}

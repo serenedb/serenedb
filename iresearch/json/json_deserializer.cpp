@@ -235,12 +235,12 @@ double JsonDeserializer::ReadDouble() {
 	return val->real;
 }
 
-string JsonDeserializer::ReadString() {
+std::string JsonDeserializer::ReadString() {
 	auto val = GetNextValue();
 	if (val->type != JSONValueType::STRING) {
 		ThrowTypeError(val, "string");
 	}
-	return string(val->GetString());
+	return std::string(val->GetString());
 }
 
 hugeint_t JsonDeserializer::ReadHugeInt() {

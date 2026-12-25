@@ -12,20 +12,21 @@
 #include "iresearch/main/connection.hpp"
 #include "iresearch/main/database.hpp"
 #include "iresearch/parser/qualified_name.hpp"
+#include "iresearch/utils/log.hpp"
 
 #include <absl/strings/str_cat.h>
 
 namespace duckdb {
 
-ResourceDeleter::ResourceDeleter(DatabaseInstance &db, string deleter_function_p, Value deleter_payload_p,
-                                 string resource_type_p, string resource_name_p)
+ResourceDeleter::ResourceDeleter(DatabaseInstance &db, std::string deleter_function_p, Value deleter_payload_p,
+                                 std::string resource_type_p, std::string resource_name_p)
     : db(db), deleter_function(std::move(deleter_function_p)), deleter_payload(std::move(deleter_payload_p)),
       resource_type(std::move(resource_type_p)), resource_name(std::move(resource_name_p)) {
 }
 
-string ResourceDeleter::DeleteSQL() const {
+std::string ResourceDeleter::DeleteSQL() const {
 	if (deleter_function.empty()) {
-		return string();
+		return std::string();
 	}
 	// Render the (possibly schema-qualified) function name with each component properly quoted, so a
 	// name needing quoting is valid SQL and a registry-supplied string cannot inject SQL.
@@ -43,7 +44,7 @@ void ResourceDeleter::Delete() {
 	auto result = con.Query(sql);
 	DUCKDB_LOG(db, ExternalResourceLogType, resource_type, resource_name, "destroy",
 	           result->HasError() ? result->GetError() : std::string_view {},
-	           Value::MAP(LogicalType::VARCHAR, LogicalType::VARCHAR, vector<Value>(), vector<Value>()));
+	           Value::MAP(LogicalType::VARCHAR, LogicalType::VARCHAR, std::vector<Value>(), std::vector<Value>()));
 	if (result->HasError()) {
 		// A failed teardown is a leak, so fail loudly and say how to retry it manually.
 		throw IOException("external resource teardown failed: %s. The resource was NOT torn down; run `%s;` "
@@ -52,15 +53,15 @@ void ResourceDeleter::Delete() {
 	}
 }
 
-void ResourceDeleter::TryDelete() {
+void ResourceDeleter::TryDelete() noexcept {
 	try {
 		Delete();
 	} catch (std::exception &ex) {
-		DUCKDB_LOG_WARNING(db, ErrorData(ex).Message());
+		SDB_WARN(GENERAL, ErrorData(ex).Message());
 	}
 }
 
-string QualifyTableCallback(ClientContext &context, const string &name) {
+std::string QualifyTableCallback(ClientContext &context, const std::string &name) {
 	EntryLookupInfo table_fn(CatalogType::TABLE_FUNCTION_ENTRY, QualifiedName::Parse(name));
 	auto entry = Catalog::GetEntry(context, table_fn, OnEntryNotFound::RETURN_NULL);
 	if (!entry) {
@@ -68,7 +69,7 @@ string QualifyTableCallback(ClientContext &context, const string &name) {
 		entry = Catalog::GetEntry(context, table_macro, OnEntryNotFound::RETURN_NULL);
 	}
 	if (!entry) {
-		return string();
+		return std::string();
 	}
 	return QualifiedName(entry->ParentCatalog().GetName(), entry->ParentSchemaName(), entry->name).ToString();
 }
@@ -88,7 +89,7 @@ void ExternalResourcesManager::Add(ExternalResource instance) {
 	if (instance.type.empty()) {
 		throw InvalidInputException("external resource \"%s\": a type is required", instance.name);
 	}
-	lock_guard<mutex> guard(lock);
+	absl::MutexLock guard(lock);
 	for (auto &existing : instances) {
 		if (existing.name == instance.name) {
 			throw InvalidInputException("external resource \"%s\" is already registered", instance.name);
@@ -97,11 +98,11 @@ void ExternalResourcesManager::Add(ExternalResource instance) {
 	instances.push_back(std::move(instance));
 }
 
-unique_ptr<ExternalResource> ExternalResourcesManager::Remove(const string &name) {
-	lock_guard<mutex> guard(lock);
+std::unique_ptr<ExternalResource> ExternalResourcesManager::Remove(const std::string &name) {
+	absl::MutexLock guard(lock);
 	for (idx_t i = 0; i < instances.size(); i++) {
 		if (instances[i].name == name) {
-			auto result = make_uniq<ExternalResource>(std::move(instances[i]));
+			auto result = std::make_unique<ExternalResource>(std::move(instances[i]));
 			instances.erase(instances.begin() + static_cast<int64_t>(i));
 			return result;
 		}
@@ -109,18 +110,18 @@ unique_ptr<ExternalResource> ExternalResourcesManager::Remove(const string &name
 	return nullptr;
 }
 
-unique_ptr<ExternalResource> ExternalResourcesManager::Lookup(const string &name) const {
-	lock_guard<mutex> guard(lock);
+std::unique_ptr<ExternalResource> ExternalResourcesManager::Lookup(const std::string &name) const {
+	absl::MutexLock guard(lock);
 	for (auto &instance : instances) {
 		if (instance.name == name) {
-			return make_uniq<ExternalResource>(instance);
+			return std::make_unique<ExternalResource>(instance);
 		}
 	}
 	return nullptr;
 }
 
-vector<ExternalResource> ExternalResourcesManager::List() const {
-	lock_guard<mutex> guard(lock);
+std::vector<ExternalResource> ExternalResourcesManager::List() const {
+	absl::MutexLock guard(lock);
 	return instances;
 }
 

@@ -15,8 +15,8 @@ namespace {
 //! How many of a column's values in a data file are NULL, from the counts its manifest entry carries. An absent
 //! null count tells us nothing, so assume both kinds of row are present.
 void ApplyNullCounts(const IcebergDataFile &data_file, int32_t column_id, IcebergPredicateStats &stats) {
-	optional<int64_t> value_count;
-	optional<int64_t> null_count;
+	std::optional<int64_t> value_count;
+	std::optional<int64_t> null_count;
 	auto value_counts_it = data_file.value_counts.find(column_id);
 	if (value_counts_it != data_file.value_counts.end()) {
 		value_count = value_counts_it->second;
@@ -58,7 +58,7 @@ bool IcebergFilePruner::FilePartitionMatchesFilter(const IcebergDataFile &data_f
 	auto &partition_spec = partition_spec_it->second;
 	auto &source_to_column_id = schema.GetSourceIdMap();
 
-	unordered_map<uint64_t, idx_t> partition_info_map;
+	irs::containers::NodeHashMap<uint64_t, idx_t> partition_info_map;
 	for (idx_t i = 0; i < data_file.partition_info.size(); i++) {
 		partition_info_map.emplace(data_file.partition_info[i].field_id, i);
 	}
@@ -114,7 +114,7 @@ bool IcebergFilePruner::FilePartitionMatchesFilter(const IcebergDataFile &data_f
 bool IcebergFilePruner::FileMatchesFilter(const IcebergManifestFile &manifest_file,
                                           const IcebergManifestEntry &manifest_entry) const {
 	D_ASSERT(table_filters.HasFilters());
-	unordered_set<int32_t> mapping_field_ids;
+	irs::containers::NodeHashSet<int32_t> mapping_field_ids;
 	for (auto &mapping : metadata.mappings) {
 		if (mapping.field_id != NumericLimits<int32_t>::Maximum()) {
 			mapping_field_ids.insert(mapping.field_id);
@@ -177,7 +177,7 @@ bool IcebergFilePruner::FileMatchesFilter(const IcebergManifestFile &manifest_fi
 
 		if (column.type.id() == LogicalTypeId::GEOMETRY && !stats.geometry_stats) {
 			// A missing bbox is unknown, but the null counts can still prove that no geometry matches.
-			stats.geometry_stats = make_shared_ptr<BaseStatistics>(GeometryStats::CreateUnknown(column.type));
+			stats.geometry_stats = std::make_shared<BaseStatistics>(GeometryStats::CreateUnknown(column.type));
 		}
 		ApplyNullCounts(data_file, column_id, stats);
 
@@ -235,7 +235,7 @@ bool IcebergFilePruner::DeleteManifestMatchesDataFile(const IcebergManifestFile 
 		                            delete_partition_spec.fields.size());
 	}
 
-	unordered_map<uint64_t, reference<const Value>> partition_values;
+	irs::containers::NodeHashMap<uint64_t, std::reference_wrapper<const Value>> partition_values;
 	for (auto &partition : data_manifest_entry.data_file.partition_info) {
 		partition_values.emplace(partition.field_id, partition.value);
 	}

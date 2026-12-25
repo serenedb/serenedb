@@ -15,13 +15,14 @@
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/common/exception/parser_exception.hpp"
 #include "iresearch/common/string_util.hpp"
-#include "iresearch/common/multi_file/multi_file_function.hpp"
+#include "iresearch/common/multi_file/table_function_multi_file.hpp"
 #include "iresearch/common/multi_file/union_by_name.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/container/btree_map.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -39,31 +40,31 @@ MultiFileReaderGlobalState::~MultiFileReaderGlobalState() {
 MultiFileReader::~MultiFileReader() {
 }
 
-unique_ptr<MultiFileReader> MultiFileReader::Create(const BoundTableFunction &table_function) {
-	unique_ptr<MultiFileReader> res;
+std::unique_ptr<MultiFileReader> MultiFileReader::Create(const BoundTableFunction &table_function) {
+	std::unique_ptr<MultiFileReader> res;
 	if (table_function.get_multi_file_reader) {
 		res = table_function.get_multi_file_reader(table_function);
 		res->function_name = table_function.GetName();
 	} else {
-		res = make_uniq<MultiFileReader>();
+		res = std::make_unique<MultiFileReader>();
 		res->function_name = table_function.GetName();
 	}
 	return res;
 }
 
-unique_ptr<MultiFileReader> MultiFileReader::Copy() const {
+std::unique_ptr<MultiFileReader> MultiFileReader::Copy() const {
 	return CreateDefault(function_name.GetIdentifierName());
 }
 
 MultiFileBindData::~MultiFileBindData() {
 }
 
-unique_ptr<FunctionData> MultiFileBindData::Copy() const {
-	auto result = make_uniq<MultiFileBindData>();
+std::unique_ptr<FunctionData> MultiFileBindData::Copy() const {
+	auto result = std::make_unique<MultiFileBindData>();
 	if (bind_data) {
-		result->bind_data = unique_ptr_cast<FunctionData, TableFunctionData>(bind_data->Copy());
+		result->bind_data = irs::utils::downCast<TableFunctionData>(bind_data->Copy());
 	}
-	result->file_list = file_list->Copy();
+	result->file_list = file_list;
 	result->multi_file_reader = multi_file_reader->Copy();
 	result->interface = interface->Copy();
 	result->columns = columns;
@@ -73,7 +74,7 @@ unique_ptr<FunctionData> MultiFileBindData::Copy() const {
 	result->names = names;
 	result->virtual_columns = virtual_columns;
 	result->table_columns = table_columns;
-	result->statistics_reader = initial_reader ? weak_ptr<BaseFileReader>(initial_reader) : statistics_reader;
+	result->statistics_reader = initial_reader ? std::weak_ptr<BaseFileReader>(initial_reader) : statistics_reader;
 	result->statistics_union_readers = statistics_union_readers;
 	if (!union_readers.empty()) {
 		result->statistics_union_readers.assign(union_readers.begin(), union_readers.end());
@@ -83,8 +84,8 @@ unique_ptr<FunctionData> MultiFileBindData::Copy() const {
 	return std::move(result);
 }
 
-unique_ptr<MultiFileReader> MultiFileReader::CreateDefault(const string &function_name) {
-	auto res = make_uniq<MultiFileReader>();
+std::unique_ptr<MultiFileReader> MultiFileReader::CreateDefault(const std::string &function_name) {
+	auto res = std::make_unique<MultiFileReader>();
 	res->function_name = Identifier(function_name);
 	return res;
 }
@@ -132,7 +133,7 @@ OpenFileInfo MultiFileReader::ParseFileEntry(const Value &input) {
 	auto &child_types = StructType::GetChildTypes(input.type());
 	auto &children = StructValue::GetChildren(input);
 	OpenFileInfo result;
-	auto extended_info = make_shared_ptr<ExtendedOpenFileInfo>();
+	auto extended_info = std::make_shared<ExtendedOpenFileInfo>();
 	bool found_path = false;
 	for (idx_t child_idx = 0; child_idx < children.size(); child_idx++) {
 		auto &name = child_types[child_idx].first;
@@ -151,7 +152,7 @@ OpenFileInfo MultiFileReader::ParseFileEntry(const Value &input) {
 			// structs of its entries, which fills the options an entry did not specify with NULL
 			continue;
 		}
-		extended_info->options[name.GetIdentifierName()] = child;
+		extended_info->SetOption(name.GetIdentifierName(), child);
 	}
 	if (!found_path) {
 		throw ParserException("%s reader requires a file struct to have a \"%s\" field holding the path of the file",
@@ -161,30 +162,30 @@ OpenFileInfo MultiFileReader::ParseFileEntry(const Value &input) {
 	return result;
 }
 
-vector<OpenFileInfo> MultiFileReader::ParseFileList(const Value &input) {
+std::vector<OpenFileInfo> MultiFileReader::ParseFileList(const Value &input) {
 	if (input.IsNull()) {
 		throw ParserException("%s cannot take NULL list as parameter", function_name);
 	}
 	if (input.type().id() != LogicalTypeId::LIST) {
 		return {ParseFileEntry(input)};
 	}
-	vector<OpenFileInfo> files;
+	std::vector<OpenFileInfo> files;
 	for (auto &val : ListValue::GetChildren(input)) {
 		files.push_back(ParseFileEntry(val));
 	}
 	return files;
 }
 
-shared_ptr<MultiFileList> MultiFileReader::CreateFileList(ClientContext &context, const vector<string> &paths,
+std::shared_ptr<MultiFileList> MultiFileReader::CreateFileList(ClientContext &context, const std::vector<std::string> &paths,
                                                           const FileGlobInput &glob_input) {
-	auto res = make_uniq<GlobMultiFileList>(context, paths, glob_input);
+	auto res = std::make_unique<GlobMultiFileList>(context, paths, glob_input);
 	if (res->GetExpandResult() == FileExpandResult::NO_FILES && !glob_input.AllowsEmpty()) {
 		throw IOException("%s needs at least one file to read", function_name);
 	}
 	return std::move(res);
 }
 
-shared_ptr<MultiFileList> MultiFileReader::CreateFileList(ClientContext &context, vector<OpenFileInfo> files,
+std::shared_ptr<MultiFileList> MultiFileReader::CreateFileList(ClientContext &context, std::vector<OpenFileInfo> files,
                                                           const FileGlobInput &glob_input) {
 	bool has_open_options = false;
 	for (auto &file : files) {
@@ -195,21 +196,21 @@ shared_ptr<MultiFileList> MultiFileReader::CreateFileList(ClientContext &context
 	}
 	if (!has_open_options) {
 		// no per-file open options - dispatch to the path based method so any overrides of it are used
-		vector<string> paths;
+		std::vector<std::string> paths;
 		paths.reserve(files.size());
 		for (auto &file : files) {
 			paths.push_back(std::move(file.path));
 		}
 		return CreateFileList(context, paths, glob_input);
 	}
-	auto res = make_uniq<GlobMultiFileList>(context, std::move(files), glob_input);
+	auto res = std::make_unique<GlobMultiFileList>(context, std::move(files), glob_input);
 	if (res->GetExpandResult() == FileExpandResult::NO_FILES && !glob_input.AllowsEmpty()) {
 		throw IOException("%s needs at least one file to read", function_name);
 	}
 	return std::move(res);
 }
 
-shared_ptr<MultiFileList> MultiFileReader::CreateFileList(ClientContext &context, const Value &input,
+std::shared_ptr<MultiFileList> MultiFileReader::CreateFileList(ClientContext &context, const Value &input,
                                                           const FileGlobInput &glob_input) {
 	return CreateFileList(context, ParseFileList(input), glob_input);
 }
@@ -252,14 +253,14 @@ static void VerifySchemaDefinitionType(const LogicalType &definition_type, bool 
 }
 
 static void VerifySchemaChildType(const MultiFileColumnDefinition &column, const MultiFileColumnDefinition &child,
-                                  const string &expected_name, const LogicalType &expected_type) {
+                                  const std::string &expected_name, const LogicalType &expected_type) {
 	auto &child_name = child.name.GetIdentifierName();
 	const bool name_equivalent = child_name == expected_name;
 	const bool type_equivalent = child.type == expected_type;
 	if (name_equivalent && type_equivalent) {
 		return;
 	}
-	string error;
+	std::string error;
 	if (type_equivalent) {
 		error = absl::StrCat("name \"", expected_name, "\" (got \"", child_name, "\")");
 	} else if (name_equivalent) {
@@ -294,7 +295,7 @@ static void VerifySchemaChildren(const MultiFileColumnDefinition &column) {
 	}
 }
 
-static vector<MultiFileColumnDefinition> ParseSchemaMap(ClientContext &context, const Value &schema_value,
+static std::vector<MultiFileColumnDefinition> ParseSchemaMap(ClientContext &context, const Value &schema_value,
                                                         const LogicalType &root_key_type, bool is_root);
 
 static MultiFileColumnDefinition ParseSchemaDefinition(ClientContext &context, const Value &column_value,
@@ -310,7 +311,7 @@ static MultiFileColumnDefinition ParseSchemaDefinition(ClientContext &context, c
 	auto type = TransformStringToLogicalType(StringValue::Get(children[1]), context);
 	MultiFileColumnDefinition result(StringValue::Get(children[0]), type);
 	result.identifier = map_entry[0];
-	string error_message;
+	std::string error_message;
 	auto default_value = children[2].TryCastAs(context, result.type, &error_message);
 	if (!default_value) {
 		throw BinderException("Unable to cast 'schema' default_value \"%s\" to %s", children[2].ToString(),
@@ -324,7 +325,7 @@ static MultiFileColumnDefinition ParseSchemaDefinition(ClientContext &context, c
 	return result;
 }
 
-static vector<MultiFileColumnDefinition> ParseSchemaMap(ClientContext &context, const Value &schema_value,
+static std::vector<MultiFileColumnDefinition> ParseSchemaMap(ClientContext &context, const Value &schema_value,
                                                         const LogicalType &root_key_type, bool is_root) {
 	if (schema_value.type().id() != LogicalTypeId::MAP) {
 		if (is_root) {
@@ -350,7 +351,7 @@ static vector<MultiFileColumnDefinition> ParseSchemaMap(ClientContext &context, 
 	}
 
 	auto &entries = ListValue::GetChildren(schema_value);
-	vector<MultiFileColumnDefinition> result;
+	std::vector<MultiFileColumnDefinition> result;
 	result.reserve(entries.size());
 	for (auto &entry : entries) {
 		result.push_back(ParseSchemaDefinition(context, entry, root_key_type));
@@ -358,7 +359,7 @@ static vector<MultiFileColumnDefinition> ParseSchemaMap(ClientContext &context, 
 	return result;
 }
 
-vector<MultiFileColumnDefinition> MultiFileReader::ParseSchemaOption(ClientContext &context,
+std::vector<MultiFileColumnDefinition> MultiFileReader::ParseSchemaOption(ClientContext &context,
                                                                      const Value &schema_value) {
 	if (schema_value.type().id() != LogicalTypeId::MAP) {
 		throw InvalidInputException("'schema' expects a value of type MAP, not %s",
@@ -367,7 +368,7 @@ vector<MultiFileColumnDefinition> MultiFileReader::ParseSchemaOption(ClientConte
 	return ParseSchemaMap(context, schema_value, MapType::KeyType(schema_value.type()), true);
 }
 
-bool MultiFileReader::ParseCopyOption(const Identifier &key, const vector<Value> &values, MultiFileOptions &options) {
+bool MultiFileReader::ParseCopyOption(const Identifier &key, const std::vector<Value> &values, MultiFileOptions &options) {
 	if (key != "file_row_number") {
 		return false;
 	}
@@ -386,7 +387,7 @@ bool MultiFileReader::ParseOption(const Identifier &key, const Value &val, Multi
 			options.filename = true;
 			options.filename_column = StringValue::Get(val);
 		} else {
-			string error_message;
+			std::string error_message;
 			auto boolean_value = val.DefaultTryCastAs(LogicalType::BOOLEAN, &error_message);
 			if (boolean_value) {
 				// If the argument can be cast to boolean, we just interpret it as a boolean
@@ -435,7 +436,7 @@ bool MultiFileReader::ParseOption(const Identifier &key, const Value &val, Multi
 			}
 			// for every child of the struct, get the logical type
 			LogicalType transformed_type = TransformStringToLogicalType(child.ToString(), context);
-			const string &name = StructType::GetChildName(val.type(), i).GetIdentifierName();
+			const std::string &name = StructType::GetChildName(val.type(), i).GetIdentifierName();
 			options.hive_types_schema[name] = transformed_type;
 		}
 		D_ASSERT(!options.hive_types_schema.empty());
@@ -456,17 +457,17 @@ bool MultiFileReader::ParseOption(const Identifier &key, const Value &val, Multi
 	return true;
 }
 
-unique_ptr<MultiFileList> MultiFileReader::ComplexFilterPushdown(ClientContext &context, MultiFileList &files,
+std::unique_ptr<MultiFileList> MultiFileReader::ComplexFilterPushdown(ClientContext &context, MultiFileList &files,
                                                                  const MultiFileOptions &options,
                                                                  MultiFilePushdownInfo &info,
-                                                                 vector<unique_ptr<Expression>> &filters) {
+                                                                 std::vector<std::unique_ptr<Expression>> &filters) {
 	return files.ComplexFilterPushdown(context, options, info, filters);
 }
 
 MultiFileDynamicPushdownInfo::MultiFileDynamicPushdownInfo(ClientContext &context, const MultiFileOptions &options,
-                                                           const vector<Identifier> &column_names,
-                                                           const vector<LogicalType> &column_types,
-                                                           const vector<ColumnIndex> &column_indexes,
+                                                           const std::vector<Identifier> &column_names,
+                                                           const std::vector<LogicalType> &column_types,
+                                                           const std::vector<ColumnIndex> &column_indexes,
                                                            TableFilterSet &filters)
     : context(context), options(options), column_names(column_names), column_types(column_types),
       column_indexes(column_indexes), filters(filters) {
@@ -475,13 +476,13 @@ MultiFileDynamicPushdownInfo::MultiFileDynamicPushdownInfo(ClientContext &contex
 	}
 }
 
-unique_ptr<MultiFileList> MultiFileReader::DynamicFilterPushdown(const MultiFileList &files,
+std::unique_ptr<MultiFileList> MultiFileReader::DynamicFilterPushdown(const MultiFileList &files,
                                                                  MultiFileDynamicPushdownInfo &pushdown_info) {
 	return files.DynamicFilterPushdown(pushdown_info);
 }
 
-bool MultiFileReader::Bind(MultiFileOptions &options, MultiFileList &files, vector<LogicalType> &return_types,
-                           vector<Identifier> &names, MultiFileReaderBindData &bind_data) {
+bool MultiFileReader::Bind(MultiFileOptions &options, MultiFileList &files, std::vector<LogicalType> &return_types,
+                           std::vector<Identifier> &names, MultiFileReaderBindData &bind_data) {
 	if (options.schema.empty()) {
 		// the default MultiFileReader has no schema information of its own - the files have to be bound
 		return false;
@@ -500,8 +501,8 @@ bool MultiFileReader::Bind(MultiFileOptions &options, MultiFileList &files, vect
 	return true;
 }
 
-void MultiFileReader::BindOptions(MultiFileOptions &options, MultiFileList &files, vector<LogicalType> &return_types,
-                                  vector<Identifier> &names, MultiFileReaderBindData &bind_data) {
+void MultiFileReader::BindOptions(MultiFileOptions &options, MultiFileList &files, std::vector<LogicalType> &return_types,
+                                  std::vector<Identifier> &names, MultiFileReaderBindData &bind_data) {
 	// Add the file_row_number column - it is read from the row number virtual column of the reader
 	if (options.file_row_number) {
 		if (StringUtil::CIFind(names, "file_row_number") != DConstants::INVALID_INDEX) {
@@ -590,10 +591,10 @@ void MultiFileReader::GetVirtualColumns(ClientContext &context, MultiFileReaderB
                                         virtual_column_map_t &result) {
 	if (!bind_data.filename_idx.IsValid() || bind_data.filename_idx == COLUMN_IDENTIFIER_FILENAME) {
 		bind_data.filename_idx = COLUMN_IDENTIFIER_FILENAME;
-		result.insert(make_pair(COLUMN_IDENTIFIER_FILENAME, TableColumn("filename", LogicalType::VARCHAR)));
+		result.insert(std::make_pair(COLUMN_IDENTIFIER_FILENAME, TableColumn("filename", LogicalType::VARCHAR)));
 	}
-	result.insert(make_pair(COLUMN_IDENTIFIER_FILE_INDEX, TableColumn("file_index", LogicalType::UBIGINT)));
-	result.insert(make_pair(COLUMN_IDENTIFIER_EMPTY, TableColumn("", LogicalType::BOOLEAN)));
+	result.insert(std::make_pair(COLUMN_IDENTIFIER_FILE_INDEX, TableColumn("file_index", LogicalType::UBIGINT)));
+	result.insert(std::make_pair(COLUMN_IDENTIFIER_EMPTY, TableColumn("", LogicalType::BOOLEAN)));
 }
 
 void MultiFileReader::AddFileRowNumberColumn(virtual_column_map_t &result) {
@@ -610,7 +611,7 @@ virtual_column_map_t MultiFileReader::FileRowNumberColumns(ClientContext &, opti
 // or hive partitioning columns. `hive_partitions` is a caller-owned lazy cache.
 static bool TryResolvePreOpenConstant(column_t column_id, const OpenFileInfo &file, idx_t file_list_idx,
                                       const MultiFileReaderBindData &reader_bind, const MultiFileOptions &file_options,
-                                      ClientContext &context, absl::btree_map<string, string> &hive_partitions,
+                                      ClientContext &context, absl::btree_map<std::string, std::string> &hive_partitions,
                                       bool &hive_partitions_parsed, Value &out_constant) {
 	if ((reader_bind.filename_idx.IsValid() && column_id == reader_bind.filename_idx.GetIndex()) ||
 	    column_id == MultiFileReader::COLUMN_IDENTIFIER_FILENAME) {
@@ -640,8 +641,8 @@ static bool TryResolvePreOpenConstant(column_t column_id, const OpenFileInfo &fi
 
 void MultiFileReader::FinalizeBind(MultiFileReaderData &reader_data, const MultiFileOptions &file_options,
                                    const MultiFileReaderBindData &options,
-                                   const vector<MultiFileColumnDefinition> &global_columns,
-                                   const vector<ColumnIndex> &global_column_ids, ClientContext &context,
+                                   const std::vector<MultiFileColumnDefinition> &global_columns,
+                                   const std::vector<ColumnIndex> &global_column_ids, ClientContext &context,
                                    optional_ptr<MultiFileReaderGlobalState> global_state) {
 	// create a map of name -> column index
 	auto &local_columns = reader_data.reader->GetColumns();
@@ -656,7 +657,7 @@ void MultiFileReader::FinalizeBind(MultiFileReaderData &reader_data, const Multi
 			name_map[column.name.GetIdentifierName()] = col_idx;
 		}
 	}
-	absl::btree_map<string, string> hive_partitions;
+	absl::btree_map<std::string, std::string> hive_partitions;
 	bool hive_partitions_parsed = false;
 	Value pre_open_constant;
 	for (idx_t i = 0; i < global_column_ids.size(); i++) {
@@ -690,19 +691,19 @@ void MultiFileReader::FinalizeBind(MultiFileReaderData &reader_data, const Multi
 	}
 }
 
-unique_ptr<MultiFileReaderGlobalState>
+std::unique_ptr<MultiFileReaderGlobalState>
 MultiFileReader::InitializeGlobalState(ClientContext &context, const MultiFileOptions &file_options,
                                        const MultiFileReaderBindData &bind_data, const MultiFileList &file_list,
-                                       const vector<MultiFileColumnDefinition> &global_columns,
-                                       const vector<ColumnIndex> &global_column_ids) {
+                                       const std::vector<MultiFileColumnDefinition> &global_columns,
+                                       const std::vector<ColumnIndex> &global_column_ids) {
 	// By default, the multifilereader does not require any global state
 	return nullptr;
 }
 
 ReaderInitializeType
 MultiFileReader::CreateMapping(ClientContext &context, MultiFileReaderData &reader_data,
-                               const vector<MultiFileColumnDefinition> &global_columns,
-                               const vector<ColumnIndex> &global_column_ids, optional_ptr<TableFilterSet> filters,
+                               const std::vector<MultiFileColumnDefinition> &global_columns,
+                               const std::vector<ColumnIndex> &global_column_ids, optional_ptr<TableFilterSet> filters,
                                MultiFileList &multi_file_list, const MultiFileReaderBindData &bind_data,
                                const virtual_column_map_t &virtual_columns, MultiFileColumnMappingMode mapping_mode) {
 	MultiFileColumnMapper column_mapper(context, *this, reader_data, global_columns, global_column_ids, filters,
@@ -711,22 +712,22 @@ MultiFileReader::CreateMapping(ClientContext &context, MultiFileReaderData &read
 }
 
 ReaderInitializeType MultiFileReader::CreateMapping(
-    ClientContext &context, MultiFileReaderData &reader_data, const vector<MultiFileColumnDefinition> &global_columns,
-    const vector<ColumnIndex> &global_column_ids, optional_ptr<TableFilterSet> filters, MultiFileList &multi_file_list,
+    ClientContext &context, MultiFileReaderData &reader_data, const std::vector<MultiFileColumnDefinition> &global_columns,
+    const std::vector<ColumnIndex> &global_column_ids, optional_ptr<TableFilterSet> filters, MultiFileList &multi_file_list,
     const MultiFileReaderBindData &bind_data, const virtual_column_map_t &virtual_columns) {
 	return CreateMapping(context, reader_data, global_columns, global_column_ids, filters, multi_file_list, bind_data,
 	                     virtual_columns, bind_data.mapping);
 }
 
-static string GetExtendedMultiFileError(const MultiFileBindData &bind_data, const Expression &expr,
-                                        BaseFileReader &reader, idx_t expr_idx, string &first_message) {
+static std::string GetExtendedMultiFileError(const MultiFileBindData &bind_data, const Expression &expr,
+                                        BaseFileReader &reader, idx_t expr_idx, std::string &first_message) {
 	if (expr.GetExpressionType() != ExpressionType::OPERATOR_CAST) {
 		// not a cast
-		return string();
+		return std::string();
 	}
 	auto &cast_expr = expr.Cast<BoundFunctionExpression>();
 	if (BoundCastExpression::Child(cast_expr).GetExpressionType() != ExpressionType::BOUND_REF) {
-		return string();
+		return std::string();
 	}
 	auto &ref = BoundCastExpression::Child(cast_expr).Cast<BoundReferenceExpression>();
 	auto &source_type = ref.GetReturnType();
@@ -739,11 +740,11 @@ static string GetExtendedMultiFileError(const MultiFileBindData &bind_data, cons
 	const auto column_name = SQLQuotedIdentifier::ToString(local_col.name);
 	const auto source_name = source_type.ToString();
 	const auto target_name = target_type.ToString();
-	string extended_error;
+	std::string extended_error;
 	if (!bind_data.table_columns.empty()) {
 		// COPY .. FROM
 		const auto function_name = absl::StrCat("read_", absl::AsciiStrToLower(reader_type));
-		string target_column;
+		std::string target_column;
 		if (expr_idx < bind_data.table_columns.size()) {
 			target_column = absl::StrCat("\"", bind_data.table_columns[expr_idx], "\" ");
 		}
@@ -786,8 +787,8 @@ void MultiFileReader::FinalizeChunk(ClientContext &context, const MultiFileBindD
 				throw;
 			}
 			auto &original_error = error.RawMessage();
-			string first_message;
-			string extended_error =
+			std::string first_message;
+			std::string extended_error =
 			    GetExtendedMultiFileError(bind_data, *executor.expressions[i], reader, i, first_message);
 			throw ConversionException(absl::StrCat("Error while reading file \"", reader.GetFileName(), "\": ",
 			                                       first_message, first_message.empty() ? "" : ": ", original_error,
@@ -860,29 +861,30 @@ TableFunctionSet MultiFileReader::CreateFunctionSet(TableFunction table_function
 	return function_set;
 }
 
-unique_ptr<Expression> MultiFileReader::GetConstantVirtualColumn(MultiFileReaderData &reader_data, idx_t column_id,
+std::unique_ptr<Expression> MultiFileReader::GetConstantVirtualColumn(MultiFileReaderData &reader_data, idx_t column_id,
                                                                  const LogicalType &type) {
 	if (column_id == COLUMN_IDENTIFIER_EMPTY || column_id == COLUMN_IDENTIFIER_FILENAME) {
-		return make_uniq<BoundConstantExpression>(Value(type));
+		return std::make_unique<BoundConstantExpression>(Value(type));
 	}
 	return nullptr;
 }
 
 MultiFileReaderVirtualColumnBinding
 MultiFileReader::GetVirtualColumnExpression(ClientContext &, MultiFileReaderData &,
-                                            const vector<MultiFileColumnDefinition> &, idx_t column_id,
+                                            const std::vector<MultiFileColumnDefinition> &, idx_t column_id,
                                             const LogicalType &type, MultiFileLocalIndex local_idx) {
-	return MultiFileReaderVirtualColumnBinding(make_uniq<BoundReferenceExpression>(type, local_idx.GetIndex()),
+	return MultiFileReaderVirtualColumnBinding(std::make_unique<BoundReferenceExpression>(type, local_idx.GetIndex()),
 	                                           {column_id});
 }
 
-MultiFileReaderBindData MultiFileReader::BindUnionReader(ClientContext &context, vector<LogicalType> &return_types,
-                                                         vector<Identifier> &names, MultiFileList &files,
-                                                         MultiFileBindData &result, BaseFileReaderOptions &options,
+MultiFileReaderBindData MultiFileReader::BindUnionReader(ClientContext &context, std::vector<LogicalType> &return_types,
+                                                         std::vector<Identifier> &names, MultiFileList &files,
+                                                         MultiFileBindData &result,
+                                                         TableFunctionFileReaderOptions &options,
                                                          MultiFileOptions &file_options) {
 	D_ASSERT(file_options.union_by_name);
-	vector<Identifier> union_col_names;
-	vector<LogicalType> union_col_types;
+	std::vector<Identifier> union_col_names;
+	std::vector<LogicalType> union_col_types;
 
 	// obtain the set of union column names + types by unifying the types of all of the files
 	// note that this requires opening readers for each file and reading the metadata of each file
@@ -902,9 +904,9 @@ MultiFileReaderBindData MultiFileReader::BindUnionReader(ClientContext &context,
 	return bind_data;
 }
 
-MultiFileReaderBindData MultiFileReader::BindReader(ClientContext &context, vector<LogicalType> &return_types,
-                                                    vector<Identifier> &names, MultiFileList &files,
-                                                    MultiFileBindData &result, BaseFileReaderOptions &options,
+MultiFileReaderBindData MultiFileReader::BindReader(ClientContext &context, std::vector<LogicalType> &return_types,
+                                                    std::vector<Identifier> &names, MultiFileList &files,
+                                                    MultiFileBindData &result, TableFunctionFileReaderOptions &options,
                                                     MultiFileOptions &file_options) {
 	if (file_options.union_by_name) {
 		return BindUnionReader(context, return_types, names, files, result, options, file_options);
@@ -915,9 +917,10 @@ MultiFileReaderBindData MultiFileReader::BindReader(ClientContext &context, vect
 	return BindFirstReader(context, return_types, names, files, result, options, file_options);
 }
 
-MultiFileReaderBindData MultiFileReader::BindFirstReader(ClientContext &context, vector<LogicalType> &return_types,
-                                                         vector<Identifier> &names, MultiFileList &files,
-                                                         MultiFileBindData &result, BaseFileReaderOptions &options,
+MultiFileReaderBindData MultiFileReader::BindFirstReader(ClientContext &context, std::vector<LogicalType> &return_types,
+                                                         std::vector<Identifier> &names, MultiFileList &files,
+                                                         MultiFileBindData &result,
+                                                         TableFunctionFileReaderOptions &options,
                                                          MultiFileOptions &file_options) {
 	auto reader = CreateReader(context, files.GetFirstFile(), options, file_options, *result.interface);
 	auto &columns = reader->GetColumns();
@@ -931,12 +934,12 @@ MultiFileReaderBindData MultiFileReader::BindFirstReader(ClientContext &context,
 	return bind_data;
 }
 
-MultiFileReaderBindData MultiFileReader::BindSampledReader(ClientContext &context, vector<LogicalType> &return_types,
-                                                           vector<Identifier> &names, MultiFileList &files,
-                                                           MultiFileBindData &result, BaseFileReaderOptions &options,
-                                                           MultiFileOptions &file_options) {
+MultiFileReaderBindData
+MultiFileReader::BindSampledReader(ClientContext &context, std::vector<LogicalType> &return_types,
+                                   std::vector<Identifier> &names, MultiFileList &files, MultiFileBindData &result,
+                                   TableFunctionFileReaderOptions &options, MultiFileOptions &file_options) {
 	// gather the files we want to sample - note that we deliberately do not expand the entire file list here
-	vector<OpenFileInfo> sampled_files;
+	std::vector<OpenFileInfo> sampled_files;
 	MultiFileListScanData file_scan;
 	files.InitializeScan(file_scan);
 	OpenFileInfo file;
@@ -954,8 +957,8 @@ MultiFileReaderBindData MultiFileReader::BindSampledReader(ClientContext &contex
 	}
 
 	// open the sampled files and combine their schemas into one
-	vector<Identifier> union_col_names;
-	vector<LogicalType> union_col_types;
+	std::vector<Identifier> union_col_names;
+	std::vector<LogicalType> union_col_types;
 	auto sampled_readers = UnionByName::UnionCols(context, sampled_files, union_col_types, union_col_names, options,
 	                                              file_options, *this, *result.interface);
 	names = union_col_names;
@@ -976,8 +979,8 @@ MultiFileReaderBindData MultiFileReader::BindSampledReader(ClientContext &contex
 
 ReaderInitializeType MultiFileReader::InitializeReader(MultiFileReaderData &reader_data,
                                                        const MultiFileBindData &bind_data,
-                                                       const vector<MultiFileColumnDefinition> &global_columns,
-                                                       const vector<ColumnIndex> &global_column_ids,
+                                                       const std::vector<MultiFileColumnDefinition> &global_columns,
+                                                       const std::vector<ColumnIndex> &global_column_ids,
                                                        optional_ptr<TableFilterSet> table_filters,
                                                        ClientContext &context, MultiFileGlobalState &gstate) {
 	// the file_row_number column is not a column of the file - it is read from the row number virtual column
@@ -996,35 +999,35 @@ ReaderInitializeType MultiFileReader::InitializeReader(MultiFileReaderData &read
 	                     bind_data.reader_bind, bind_data.virtual_columns);
 }
 
-shared_ptr<BaseFileReader> MultiFileReader::CreateReader(ClientContext &context, GlobalTableFunctionState &gstate,
+std::shared_ptr<BaseFileReader> MultiFileReader::CreateReader(ClientContext &context, GlobalTableFunctionState &gstate,
                                                          BaseUnionData &union_data,
                                                          const MultiFileBindData &bind_data) {
 	return bind_data.interface->CreateReader(context, gstate, union_data, bind_data);
 }
 
-shared_ptr<BaseFileReader> MultiFileReader::CreateReader(ClientContext &context, GlobalTableFunctionState &gstate,
+std::shared_ptr<BaseFileReader> MultiFileReader::CreateReader(ClientContext &context, GlobalTableFunctionState &gstate,
                                                          const OpenFileInfo &file, idx_t file_idx,
                                                          const MultiFileBindData &bind_data) {
 	return bind_data.interface->CreateReader(context, gstate, file, file_idx, bind_data);
 }
 
-shared_ptr<BaseFileReader> MultiFileReader::CreateReader(ClientContext &context, const OpenFileInfo &file,
-                                                         BaseFileReaderOptions &options,
-                                                         const MultiFileOptions &file_options,
-                                                         MultiFileReaderInterface &interface) {
+std::shared_ptr<BaseFileReader> MultiFileReader::CreateReader(ClientContext &context, const OpenFileInfo &file,
+                                                              TableFunctionFileReaderOptions &options,
+                                                              const MultiFileOptions &file_options,
+                                                              TableFunctionMultiFileWrapper &interface) {
 	return interface.CreateReader(context, file, options, file_options);
 }
 
 bool MultiFileReader::CanSkipFileFromFilters(ClientContext &context, const OpenFileInfo &file, idx_t file_list_idx,
                                              const MultiFileOptions &file_options,
                                              const MultiFileReaderBindData &reader_bind,
-                                             const vector<ColumnIndex> &global_column_ids,
+                                             const std::vector<ColumnIndex> &global_column_ids,
                                              optional_ptr<TableFilterSet> filters) {
 	if (!filters) {
 		return false;
 	}
 
-	absl::btree_map<string, string> hive_partitions;
+	absl::btree_map<std::string, std::string> hive_partitions;
 	bool hive_partitions_parsed = false;
 	Value constant;
 
@@ -1044,7 +1047,7 @@ bool MultiFileReader::CanSkipFileFromFilters(ClientContext &context, const OpenF
 }
 
 void MultiFileReader::PruneReaders(MultiFileBindData &data, MultiFileList &file_list) {
-	unordered_set<string> file_set;
+	irs::containers::NodeHashSet<std::string> file_set;
 
 	// Avoid materializing the file list if there's nothing to prune
 	if (!data.initial_reader && data.union_readers.empty()) {
@@ -1064,39 +1067,29 @@ void MultiFileReader::PruneReaders(MultiFileBindData &data, MultiFileList &file_
 	}
 	for (idx_t r = 0; r < data.union_readers.size(); r++) {
 		if (!data.union_readers[r]) {
-			data.union_readers.erase_at(r);
+			data.union_readers.erase(data.union_readers.begin() + r);
 			r--;
 			continue;
 		}
 		// check if the union reader should still be read or not
 		auto entry = file_set.find(data.union_readers[r]->GetFileName());
 		if (entry == file_set.end()) {
-			data.union_readers.erase_at(r);
+			data.union_readers.erase(data.union_readers.begin() + r);
 			r--;
 			continue;
 		}
 	}
 }
 
-FileGlobInput MultiFileReader::GetGlobInput(MultiFileReaderInterface &interface) {
-	return interface.GetGlobInput();
+FileGlobInput MultiFileReader::GetGlobInput(TableFunctionMultiFileWrapper &interface) {
+	return interface.settings.glob_input;
 }
 
-HivePartitioningIndex::HivePartitioningIndex(string value_p, idx_t index) : value(std::move(value_p)), index(index) {
+HivePartitioningIndex::HivePartitioningIndex(std::string value_p, idx_t index) : value(std::move(value_p)), index(index) {
 }
 
-void MultiFileOptions::AddBatchInfo(BindInfo &bind_info) const {
-	bind_info.InsertOption("filename", Value(filename_column));
-	bind_info.InsertOption("hive_partitioning", Value::BOOLEAN(hive_partitioning));
-	bind_info.InsertOption("auto_detect_hive_partitioning", Value::BOOLEAN(auto_detect_hive_partitioning));
-	bind_info.InsertOption("union_by_name", Value::BOOLEAN(union_by_name));
-	bind_info.InsertOption("hive_types_autocast", Value::BOOLEAN(hive_types_autocast));
-	bind_info.InsertOption("allow_empty", Value::BOOLEAN(allow_empty));
-	bind_info.InsertOption("file_row_number", Value::BOOLEAN(file_row_number));
-}
-
-void UnionByName::CombineUnionTypes(const vector<string> &col_names, const vector<LogicalType> &sql_types,
-                                    vector<LogicalType> &union_col_types, vector<Identifier> &union_col_names,
+void UnionByName::CombineUnionTypes(const std::vector<std::string> &col_names, const std::vector<LogicalType> &sql_types,
+                                    std::vector<LogicalType> &union_col_types, std::vector<Identifier> &union_col_names,
                                     identifier_map_t<idx_t> &union_names_map) {
 	D_ASSERT(col_names.size() == sql_types.size());
 
@@ -1144,7 +1137,7 @@ bool MultiFileOptions::AutoDetectHivePartitioningInternal(MultiFileList &files, 
 void MultiFileOptions::AutoDetectHiveTypesInternal(MultiFileList &files, ClientContext &context) {
 	const LogicalType candidates[] = {LogicalType::DATE, LogicalType::TIMESTAMP, LogicalType::BIGINT};
 
-	unordered_map<string, LogicalType> detected_types;
+	irs::containers::NodeHashMap<std::string, LogicalType> detected_types;
 	for (const auto &file : files.Files()) {
 		auto partitions = HivePartitioning::Parse(file.path);
 		if (partitions.empty()) {
@@ -1152,7 +1145,7 @@ void MultiFileOptions::AutoDetectHiveTypesInternal(MultiFileList &files, ClientC
 		}
 
 		for (auto &part : partitions) {
-			const string &name = part.first;
+			const std::string &name = part.first;
 			if (hive_types_schema.find(name) != hive_types_schema.end()) {
 				// type was explicitly provided by the user
 				continue;
@@ -1172,7 +1165,7 @@ void MultiFileOptions::AutoDetectHiveTypesInternal(MultiFileList &files, ClientC
 			auto entry = detected_types.find(name);
 			if (entry == detected_types.end()) {
 				// type was not yet detected - insert it
-				detected_types.insert(make_pair(name, std::move(detected_type)));
+				detected_types.insert(std::make_pair(name, std::move(detected_type)));
 			} else {
 				// type was already detected - check if the type matches
 				// if not promote to VARCHAR
@@ -1183,7 +1176,7 @@ void MultiFileOptions::AutoDetectHiveTypesInternal(MultiFileList &files, ClientC
 		}
 	}
 	for (auto &entry : detected_types) {
-		hive_types_schema.insert(make_pair(entry.first, std::move(entry.second)));
+		hive_types_schema.insert(std::make_pair(entry.first, std::move(entry.second)));
 	}
 }
 void MultiFileOptions::AutoDetectHivePartitioning(MultiFileList &files, ClientContext &context) {
@@ -1207,7 +1200,7 @@ void MultiFileOptions::AutoDetectHivePartitioning(MultiFileList &files, ClientCo
 		AutoDetectHiveTypesInternal(files, context);
 	}
 }
-void MultiFileOptions::VerifyHiveTypesArePartitions(const absl::btree_map<string, string> &partitions) const {
+void MultiFileOptions::VerifyHiveTypesArePartitions(const absl::btree_map<std::string, std::string> &partitions) const {
 	for (auto &hive_type : hive_types_schema) {
 		if (partitions.find(hive_type.first) == partitions.end()) {
 			throw InvalidInputException("Unknown hive_type: \"%s\" does not appear to be a partition", hive_type.first);

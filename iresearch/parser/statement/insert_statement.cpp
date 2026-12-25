@@ -1,5 +1,6 @@
 #include "iresearch/parser/statement/insert_statement.hpp"
 #include "iresearch/parser/query_node/insert_query_node.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -16,11 +17,11 @@ OnConflictInfo::OnConflictInfo(const OnConflictInfo &other)
 	}
 }
 
-unique_ptr<OnConflictInfo> OnConflictInfo::Copy() const {
-	return unique_ptr<OnConflictInfo>(new OnConflictInfo(*this));
+std::unique_ptr<OnConflictInfo> OnConflictInfo::Copy() const {
+	return std::unique_ptr<OnConflictInfo>(new OnConflictInfo(*this));
 }
 
-bool OnConflictInfo::Equals(const unique_ptr<OnConflictInfo> &left, const unique_ptr<OnConflictInfo> &right) {
+bool OnConflictInfo::Equals(const std::unique_ptr<OnConflictInfo> &left, const std::unique_ptr<OnConflictInfo> &right) {
 	if (!left && !right) {
 		return true;
 	}
@@ -42,11 +43,11 @@ bool OnConflictInfo::Equals(const unique_ptr<OnConflictInfo> &left, const unique
 	return true;
 }
 
-InsertStatement::InsertStatement() : SQLStatement(StatementType::INSERT_STATEMENT), node(make_uniq<InsertQueryNode>()) {
+InsertStatement::InsertStatement() : SQLStatement(StatementType::INSERT_STATEMENT), node(std::make_unique<InsertQueryNode>()) {
 }
 
 InsertStatement::InsertStatement(const InsertStatement &other)
-    : SQLStatement(other), node(unique_ptr_cast<QueryNode, InsertQueryNode>(other.node->Copy())) {
+    : SQLStatement(other), node(irs::utils::downCast<InsertQueryNode>(other.node->Copy())) {
 }
 
 std::string_view OnConflictInfo::ActionToString(OnConflictAction action) {
@@ -65,12 +66,12 @@ std::string_view OnConflictInfo::ActionToString(OnConflictAction action) {
 	}
 }
 
-string InsertStatement::ToString() const {
+std::string InsertStatement::ToString() const {
 	return node->ToString();
 }
 
-unique_ptr<SQLStatement> InsertStatement::Copy() const {
-	return unique_ptr<InsertStatement>(new InsertStatement(*this));
+std::unique_ptr<SQLStatement> InsertStatement::Copy() const {
+	return std::unique_ptr<InsertStatement>(new InsertStatement(*this));
 }
 
 } // namespace duckdb

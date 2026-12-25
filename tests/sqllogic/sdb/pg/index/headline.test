@@ -170,6 +170,23 @@ SELECT ts_highlight('foo', ARRAY[0::INTEGER, 3::INTEGER],
 db error: ERROR: ts_highlight: option "maxword" not recognized, did you mean "maxwords"?
 
 
+# --- MaxWords far above the text's length ---
+
+query
+SELECT ts_highlight('the quick brown fox', ARRAY[4::INTEGER, 9::INTEGER], 'MaxWords=100000000') AS large_cap,
+       ts_highlight('the quick brown fox', ARRAY[4::INTEGER, 9::INTEGER], 'MaxWords=2147483647') AS max_cap
+----
+large_cap	max_cap
+the <b>quick</b> brown fox	the <b>quick</b> brown fox
+
+query
+SELECT ts_highlight('a b c d', ARRAY[0::INTEGER, 1::INTEGER, 4::INTEGER, 5::INTEGER],
+                    'MaxWords=2147483647, StartSel=<strong>, StopSel=</strong>') AS every_other
+----
+every_other
+<strong>a</strong> b <strong>c</strong> d
+
+
 # --- Bad options: non-numeric MaxWords (type-conversion fails) ---
 
 statement error
@@ -226,12 +243,43 @@ SELECT ts_highlight('the quick brown fox',
 db error: ERROR: ts_highlight: malformed offset pair (start=5, end=3); expected non-negative start <= end
 
 
+# Negative end
+statement error
+SELECT ts_highlight('the quick brown fox',
+                    ARRAY[4::INTEGER, (-1)::INTEGER])
+----
+db error: ERROR: ts_highlight: malformed offset pair (start=4, end=4294967295); expected non-negative start <= end
+
+
+statement error
+SELECT ts_highlight('the quick brown fox',
+                    ARRAY[4::INTEGER, (-1)::INTEGER], 'HighlightAll=true')
+----
+db error: ERROR: ts_highlight: malformed offset pair (start=4, end=4294967295); expected non-negative start <= end
+
+
+# End past document size
+query
+SELECT ts_highlight('the quick brown fox', ARRAY[4::INTEGER, 100::INTEGER]) AS past_end
+----
+past_end
+the <b>quick brown fox</b>
+
 # start past document size
 statement error
 SELECT ts_highlight('the quick brown fox',
                     ARRAY[100::INTEGER, 200::INTEGER])
 ----
 db error: ERROR: ts_highlight: offset start (100) past document size (19)
+
+
+query
+SELECT ts_highlight('a b c', ARRAY[5::INTEGER, 5::INTEGER]) AS end_hit,
+       ts_highlight('', ARRAY[0::INTEGER, 0::INTEGER]) AS empty_doc,
+       ts_highlight('a b c', ARRAY[0::INTEGER, 1::INTEGER, 5::INTEGER, 5::INTEGER]) AS with_end_hit
+----
+end_hit	empty_doc	with_end_hit
+a b c	(empty)	<b>a</b> b c
 
 
 # Out-of-order: must be sorted ascending by start. The diagnostic

@@ -14,7 +14,6 @@ void CreateInfo::CopyProperties(CreateInfo &other) const {
 	other.on_conflict = on_conflict;
 	other.temporary = temporary;
 	other.internal = internal;
-	other.extension_name = extension_name;
 	other.sql = sql;
 	other.dependencies = dependencies;
 	other.comment = comment;
@@ -24,7 +23,7 @@ void CreateInfo::CopyProperties(CreateInfo &other) const {
 	other.tablespace_oid = tablespace_oid;
 }
 
-unique_ptr<AlterInfo> CreateInfo::GetAlterInfo() const {
+std::unique_ptr<AlterInfo> CreateInfo::GetAlterInfo() const {
 	throw NotImplementedException("GetAlterInfo not implemented for this type");
 }
 
@@ -32,7 +31,7 @@ void CreateInfo::StripCatalogQualification() {
 	qualified_name.StripCatalog();
 }
 
-string CreateInfo::QualifiedNameToString() const {
+std::string CreateInfo::QualifiedNameToString() const {
 	if (!temporary) {
 		return qualified_name.ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA);
 	}
@@ -42,7 +41,7 @@ string CreateInfo::QualifiedNameToString() const {
 	return name.ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA);
 }
 
-string CreateInfo::GetCreatePrefix(std::string_view entry) const {
+std::string CreateInfo::GetCreatePrefix(std::string_view entry) const {
 	return absl::StrCat("CREATE", on_conflict == OnCreateConflict::REPLACE_ON_CONFLICT ? " OR REPLACE" : "",
 	                    temporary ? " TEMP" : "", " ", entry, " ",
 	                    on_conflict == OnCreateConflict::IGNORE_ON_CONFLICT ? " IF NOT EXISTS " : "");

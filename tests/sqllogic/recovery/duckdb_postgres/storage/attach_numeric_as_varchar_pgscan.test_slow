@@ -1,128 +1,78 @@
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
-# description: Test reading unbound numerics as varchar with pg_numeric_as_varchar
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pg_admin (TYPE postgres);
 
 statement ok
-ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pg_admin_${__DATABASE__} (TYPE POSTGRES);
+CALL postgres_execute('pg_admin', 'CREATE DATABASE ${__DATABASE__} TEMPLATE postgresscanner', use_transaction = false);
 
 statement ok
-CALL postgres_execute('pg_admin_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__} TEMPLATE postgresscanner', use_transaction = false);
+DETACH pg_admin;
 
 statement ok
-DETACH pg_admin_${__DATABASE__};
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE postgres);
 
-skipif postgres
+# Unbound and oversized numerics now bind as DECIMAL with at most 38 digits.
 statement ok
-SET SESSION preserve_insertion_order = true;
-
-statement ok
-ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES)
+CALL postgres_execute('s', 'CREATE TABLE numerics (id int, n numeric, a numeric[], bounded numeric(50,10))');
 
 statement ok
-CALL postgres_execute('s', 'DROP TABLE IF EXISTS unbound_numerics')
+CALL postgres_execute('s', 'INSERT INTO numerics VALUES
+    (1, 12345678901234567890123456789012345678901234567890,
+     ARRAY[12345678901234567890123456789012345678901234567890::numeric, 2],
+     1234567890123456789012345678901234567890.0123456789),
+    (2, 0.12345678901234567890123456789012345678901234567890, NULL, NULL),
+    (3, NULL, NULL, NULL)');
 
-statement ok
-CALL postgres_execute('s', 'CREATE TABLE unbound_numerics(n NUMERIC)')
-
-statement ok
-CALL postgres_execute('s', 'INSERT INTO unbound_numerics VALUES (12345678901234567890123456789012345678901234567890), (0.12345678901234567890123456789012345678901234567890), (NULL)')
-
-# by default unbound numerics are read as double
 query
-SELECT typeof(n) FROM s.unbound_numerics LIMIT 1
+SELECT typeof(n), typeof(a), typeof(bounded) FROM s.numerics WHERE id = 1;
 ----
-DOUBLE
+typeof	typeof	typeof
+DECIMAL(38,10)	DECIMAL(38,10)[]	DECIMAL(38,10)
 
+# Without pg_numeric_as_varchar, project text in PostgreSQL before a local decimal conversion can lose digits.
 statement ok
-SET pg_numeric_as_varchar=true
+CALL postgres_execute('s', 'CREATE VIEW numeric_text AS
+    SELECT id, n::text AS n, a::text[] AS a, bounded::text AS bounded FROM numerics');
 
 statement ok
 CALL pg_clear_cache();
 
-# with pg_numeric_as_varchar the values are read as varchar without precision loss
 query
-SELECT typeof(n) FROM s.unbound_numerics LIMIT 1
+SELECT typeof(n), typeof(a), typeof(bounded) FROM s.numeric_text WHERE id = 1;
 ----
-VARCHAR
+typeof	typeof	typeof
+VARCHAR	VARCHAR[]	VARCHAR
 
-query rowsort
-SELECT n FROM s.unbound_numerics
+query
+SELECT n, a, bounded FROM s.numeric_text ORDER BY id;
 ----
-0.12345678901234567890123456789012345678901234567890
+n	a	bounded
+12345678901234567890123456789012345678901234567890	{12345678901234567890123456789012345678901234567890,2}	1234567890123456789012345678901234567890.0123456789
+0.12345678901234567890123456789012345678901234567890	NULL	NULL
+NULL	NULL	NULL
+
+query
+SELECT * FROM postgres_query('s', 'SELECT n::text AS n FROM numerics WHERE n > 1');
+----
+n
 12345678901234567890123456789012345678901234567890
-NULL
 
-# the setting also applies to postgres_query
-query
-SELECT * FROM postgres_query('s', 'SELECT n FROM unbound_numerics WHERE n > 1')
-----
-12345678901234567890123456789012345678901234567890
-
-# unbound numerics inside arrays
-statement ok
-CALL postgres_execute('s', 'DROP TABLE IF EXISTS unbound_numeric_arrays')
-
-statement ok
-CALL postgres_execute('s', 'CREATE TABLE unbound_numeric_arrays(n NUMERIC[])')
-
-statement ok
-CALL postgres_execute('s', 'INSERT INTO unbound_numeric_arrays VALUES (ARRAY[12345678901234567890123456789012345678901234567890::NUMERIC, 2])')
-
+# The text view leaves the original columns' numeric types intact across a cache refresh.
 statement ok
 CALL pg_clear_cache();
 
 query
-SELECT n FROM s.unbound_numeric_arrays
+SELECT typeof(n), typeof(a), typeof(bounded) FROM s.numerics WHERE id = 1;
 ----
-{12345678901234567890123456789012345678901234567890,2}
-
-# bounded numerics with a precision above DuckDB's decimal maximum of 38 take the same fallback
-statement ok
-CALL postgres_execute('s', 'DROP TABLE IF EXISTS oversized_numerics')
+typeof	typeof	typeof
+DECIMAL(38,10)	DECIMAL(38,10)[]	DECIMAL(38,10)
 
 statement ok
-CALL postgres_execute('s', 'CREATE TABLE oversized_numerics(n NUMERIC(50,10))')
+CALL postgres_execute('s', 'DROP VIEW numeric_text');
 
 statement ok
-CALL postgres_execute('s', 'INSERT INTO oversized_numerics VALUES (1234567890123456789012345678901234567890.0123456789)')
+CALL postgres_execute('s', 'DROP TABLE numerics');
 
 statement ok
-CALL pg_clear_cache();
-
-query
-SELECT typeof(n) FROM s.oversized_numerics
-----
-VARCHAR
-
-query
-SELECT n FROM s.oversized_numerics
-----
-1234567890123456789012345678901234567890.0123456789
-
-statement ok
-SET pg_numeric_as_varchar=false
-
-statement ok
-CALL pg_clear_cache();
-
-query
-SELECT typeof(n) FROM s.unbound_numerics LIMIT 1
-----
-DOUBLE
-
-query
-SELECT typeof(n) FROM s.oversized_numerics
-----
-DOUBLE
-
-statement ok
-CALL postgres_execute('s', 'DROP TABLE unbound_numerics')
-
-statement ok
-CALL postgres_execute('s', 'DROP TABLE oversized_numerics')
-
-statement ok
-CALL postgres_execute('s', 'DROP TABLE unbound_numeric_arrays')
+DETACH s;

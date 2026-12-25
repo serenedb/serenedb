@@ -1,0 +1,107 @@
+statement ok
+CREATE TABLE few (g BIGINT, v BIGINT);
+
+
+statement ok
+INSERT INTO few VALUES (100000000000, 1), (200000000000, 2), (200000000000, 3);
+
+
+query
+SELECT g, avg(v)::FLOAT8 AS a, sum(v) AS s, count(*) AS c FROM few GROUP BY g ORDER BY count(*) DESC LIMIT 1;
+----
+g	a	s	c
+200000000000	2.5	5	2
+
+
+query
+SELECT g, count(v) AS a, count(*) AS c FROM few GROUP BY g ORDER BY count(*) DESC LIMIT 1;
+----
+g	a	c
+200000000000	2	2
+
+
+statement ok
+CREATE TABLE many (g BIGINT, h BIGINT, v BIGINT, u BIGINT, w BIGINT);
+
+
+statement ok
+INSERT INTO many SELECT i * 100000000000, i % 7, 1, 1, i FROM generate_series(1::BIGINT, 100000::BIGINT) s(i);
+
+
+statement ok
+INSERT INTO many SELECT (100001 + i % 10) * 100000000000, 7, 1, 1, 1 FROM generate_series(0::BIGINT, 9999::BIGINT) s(i);
+
+
+statement ok
+INSERT INTO many VALUES (5, 8, 1, NULL, 5);
+
+
+query
+SELECT g, avg(v)::BIGINT AS a, sum(v) AS s, count(*) AS c FROM many GROUP BY g ORDER BY c DESC, g LIMIT 3;
+----
+g	a	s	c
+10000100000000000	1	1000	1000
+10000200000000000	1	1000	1000
+10000300000000000	1	1000	1000
+
+
+query
+SELECT g, count(1) AS a, count(*) AS c FROM many GROUP BY g ORDER BY c DESC, g LIMIT 3;
+----
+g	a	c
+10000100000000000	1000	1000
+10000200000000000	1000	1000
+10000300000000000	1000	1000
+
+
+query
+SELECT g, avg(u)::BIGINT AS a, sum(u) AS s, max(w) AS m FROM many GROUP BY g ORDER BY m DESC, g LIMIT 3;
+----
+g	a	s	m
+10000000000000000	1	1	100000
+9999900000000000	1	1	99999
+9999800000000000	1	1	99998
+
+
+query
+SELECT g, sum(v + 0) AS a, sum(v) AS s, count(*) AS c, max(w) AS m FROM many GROUP BY g ORDER BY c DESC, g LIMIT 3;
+----
+g	a	s	c	m
+10000100000000000	1000	1000	1000	1
+10000200000000000	1000	1000	1000	1
+10000300000000000	1000	1000	1000	1
+
+
+query
+SELECT g, c FROM (SELECT g, max(v) AS unused, sum(u) AS s, sum(v) AS t, count(*) AS c FROM many GROUP BY g ORDER BY c DESC, g LIMIT 3) q ORDER BY g;
+----
+g	c
+10000100000000000	1000
+10000200000000000	1000
+10000300000000000	1000
+
+
+query
+SELECT h, g, avg(v)::BIGINT AS a, sum(v) AS s, count(*) AS c FROM many GROUP BY h, g ORDER BY h DESC, count(*) DESC, g LIMIT 3;
+----
+h	g	a	s	c
+8	5	1	1	1
+7	10000100000000000	1	1000	1000
+7	10000200000000000	1	1000	1000
+
+
+query
+SELECT g, avg(v)::BIGINT AS a, sum(v) AS s, count(*) AS c, min(w) AS m FROM many GROUP BY g ORDER BY m, g LIMIT 3;
+----
+g	a	s	c	m
+100000000000	1	1	1	1
+10000100000000000	1	1000	1000	1
+10000200000000000	1	1000	1000	1
+
+
+statement ok
+DROP TABLE many;
+
+
+statement ok
+DROP TABLE few;

@@ -26,9 +26,9 @@ public:
 	void Forget(CatalogEntry &version);
 
 private:
-	atomic<CatalogEntry *> committed {nullptr};
-	atomic<CatalogEntry *> pending {nullptr};
-	atomic<transaction_t> pending_transaction {MAX_TRANSACTION_ID};
+	std::atomic<CatalogEntry *> committed {nullptr};
+	std::atomic<CatalogEntry *> pending {nullptr};
+	std::atomic<transaction_t> pending_transaction {MAX_TRANSACTION_ID};
 };
 
 } // namespace duckdb

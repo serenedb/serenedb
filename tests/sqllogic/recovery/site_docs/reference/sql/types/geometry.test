@@ -21,7 +21,9 @@ INSERT INTO geometries VALUES
   (7, 'GEOMETRYCOLLECTION (POINT(40 10), LINESTRING(10 10,20 20,10 40), POLYGON((40 40,20 45,45 30,40 40)))');
 
 query
-SELECT id, geom::TEXT AS geom FROM geometries ORDER BY id;
+SELECT id, geom::TEXT AS geom
+FROM geometries
+ORDER BY id;
 ----
 id	geom
 1	POINT (30 10)
@@ -51,7 +53,9 @@ INSERT INTO points VALUES
   (4, 'POINT ZM (30 10 5 1)');
 
 query
-SELECT id, geom::TEXT AS geom FROM points ORDER BY id;
+SELECT id, geom::TEXT AS geom
+FROM points
+ORDER BY id;
 ----
 id	geom
 1	POINT (30 10)
@@ -61,11 +65,10 @@ id	geom
 
 
 statement error
--- But we cannot mix different vertex dimensions within the same geometry!
 INSERT INTO points VALUES
-  (5, 'MULTIPOINT (POINT (30 10), POINT Z (30 10 5))');
+  (5, 'GEOMETRYCOLLECTION (POINT (30 10), POINT Z (30 10 5))');
 ----
-db error: ERROR: Failed to parse geometry: Expected number at offset 12
+db error: ERROR: Failed to parse geometry: Geometry has inconsistent Z/M dimensions at offset 43
 
 
 # DOCS_TEST: example_005
@@ -79,10 +82,11 @@ DROP TABLE IF EXISTS geometries;
 # DOCS_TEST_BODY
 
 statement ok
-CREATE TABLE geometries as select 'POINT Z (30 10 5)'::GEOMETRY as geom;
+CREATE TABLE geometries AS SELECT 'POINT Z (30 10 5)'::GEOMETRY AS geom;
 
 query
-SELECT stats(geom) AS geom_stats FROM geometries;
+SELECT stats(geom) AS geom_stats
+FROM geometries;
 ----
 geom_stats
 {"extent":{"x_max":30.0,"x_min":30.0,"y_max":10.0,"y_min":10.0,"z_max":5.0,"z_min":5.0},"has_empty_geom":false,"has_empty_part":false,"has_no_null":true,"has_non_empty_geom":true,"has_non_empty_part":true,"has_null":false}
@@ -110,7 +114,6 @@ SELECT 'POINT(1 2)'::GEOMETRY('FOO:1337') AS my_point;
 ----
 db error: ERROR: Encountered unrecognized coordinate system 'FOO:1337' when trying to create GEOMETRY type
 The coordinate system definition may be incomplete or invalid. Your options are as follows:
-* Load an extension that can identify this coordinate system
 * Provide a full coordinate system definition in e.g. "PROJJSON" or "WKT2" format
 * Set the 'ignore_unknown_crs' configuration option to drop the coordinate system from the resulting geometry type and make this error go away
 
@@ -121,7 +124,7 @@ The coordinate system definition may be incomplete or invalid. Your options are 
 
 statement ok
 -- Ignore any unknown CRS identifiers
-SET ignore_unknown_crs = true;
+SET ignore_unknown_crs = TRUE;
 
 query
 SELECT 'POINT(1 2)'::GEOMETRY('FOO:1337')::TEXT AS my_point;

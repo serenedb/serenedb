@@ -6,6 +6,7 @@
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/json_document.hpp"
 #include "iresearch/common/tree_renderer/html_template.hpp"
+#include "iresearch/formats/byte_escaper.hpp"
 #include "iresearch/parser/parser.hpp"
 
 #include <absl/strings/match.h>
@@ -23,7 +24,7 @@ void HTMLTreeRenderer::Render(const ProfilingNode &op, BaseTreeRenderer &ss) {
 
 //! Map an operator name (and, for leaves, its details) to a coarse "kind" used for colour-coding in the UI. Mirrors
 //! the classification used by the text renderer.
-static const char *ClassifyKind(const string &name, bool is_leaf,
+static const char *ClassifyKind(const std::string &name, bool is_leaf,
                                 const InsertionOrderPreservingMap<ExplainValue> &extra) {
 	// CTE first: CTE_SCAN contains "SCAN" but should be classified as a CTE operator
 	if (absl::StrContains(name, "CTE")) {
@@ -73,7 +74,7 @@ static int64_t ParseCardinality(std::string_view text) {
 }
 
 //! Prettify a leftover internal key (e.g. "__some_metric__" -> "Some Metric"). Regular keys are returned unchanged.
-static string PrettifyKey(const string &key) {
+static std::string PrettifyKey(const std::string &key) {
 	if (!absl::StartsWith(key, "__")) {
 		return key;
 	}
@@ -122,7 +123,7 @@ static JSONBuildValue *BuildNodeJSON(JSONBuilder &builder, RenderTree &tree, idx
 		auto detail = builder.Object();
 		JSONBuilder::Add(*detail, "key", builder.String(PrettifyKey(key)));
 		auto values = builder.Array();
-		vector<std::string_view> lines = absl::StrSplit(value, '\n', absl::SkipEmpty());
+		std::vector<std::string_view> lines = absl::StrSplit(value, '\n', absl::SkipEmpty());
 		if (lines.empty()) {
 			lines.push_back(value);
 		}
@@ -181,42 +182,23 @@ void HTMLTreeRenderer::ToStreamInternal(RenderTree &root, BaseTreeRenderer &ss) 
 	ss << absl::StrReplaceAll(reinterpret_cast<const char *>(HTML_TEMPLATE), {{"__PLAN_JSON__", json}});
 }
 
-// HTML-escape text for safe embedding in the generated page (matches the viewer's escHtml: & < >).
-static void AppendEscapedHTML(string &out, const char *data, idx_t len) {
-	for (idx_t i = 0; i < len; i++) {
-		char c = data[i];
-		switch (c) {
-		case '&':
-			out += "&amp;";
-			break;
-		case '<':
-			out += "&lt;";
-			break;
-		case '>':
-			out += "&gt;";
-			break;
-		default:
-			out += c;
-		}
-	}
-}
+static const EntityEscaper HTML_ESCAPER("&<>");
 
 // Render the query SQL as highlighted HTML using the DuckDB tokenizer (keyword/constant/comment spans). Highlighting is
 // done here, at generation time, so the viewer does not need its own SQL highlighter.
-static string HighlightSQL(const string &sql) {
+static std::string HighlightSQL(const std::string &sql) {
 	if (sql.empty()) {
-		return string();
+		return std::string();
 	}
-	vector<SimplifiedToken> tokens;
+	std::vector<SimplifiedToken> tokens;
 	try {
 		tokens = Parser::Tokenize(sql);
 	} catch (...) {
 		// tokenization can throw on invalid SQL - fall back to escaped plain text
-		string fallback;
-		AppendEscapedHTML(fallback, sql.c_str(), sql.size());
-		return fallback;
+		return HTML_ESCAPER.Escaped(sql);
 	}
-	string out;
+	const std::string_view text = sql;
+	std::string out;
 	idx_t pos = 0;
 	for (idx_t i = 0; i < tokens.size(); i++) {
 		idx_t start = tokens[i].start;
@@ -229,7 +211,7 @@ static string HighlightSQL(const string &sql) {
 		}
 		// emit any text before this token (e.g. leading whitespace) unhighlighted
 		if (start > pos) {
-			AppendEscapedHTML(out, sql.c_str() + pos, start - pos);
+			out += HTML_ESCAPER.Escaped(text.substr(pos, start - pos));
 		}
 		if (end <= start) {
 			pos = start;
@@ -253,16 +235,15 @@ static string HighlightSQL(const string &sql) {
 			break;
 		}
 		if (cls) {
-			absl::StrAppend(&out, "<span class=\"", cls, "\">");
-			AppendEscapedHTML(out, sql.c_str() + start, end - start);
-			out += "</span>";
+			absl::StrAppend(&out, "<span class=\"", cls, "\">", HTML_ESCAPER.Escaped(text.substr(start, end - start)),
+			                "</span>");
 		} else {
-			AppendEscapedHTML(out, sql.c_str() + start, end - start);
+			out += HTML_ESCAPER.Escaped(text.substr(start, end - start));
 		}
 		pos = end;
 	}
 	if (pos < sql.size()) {
-		AppendEscapedHTML(out, sql.c_str() + pos, sql.size() - pos);
+		out += HTML_ESCAPER.Escaped(text.substr(pos));
 	}
 	return out;
 }
@@ -282,7 +263,7 @@ void HTMLTreeRenderer::RenderProfiler(const QueryProfiler &profiler, BaseTreeRen
 	profiler.RenderProfilingNodeTree(*this, ss);
 }
 
-string HTMLTreeRenderer::RenderProfilerDisabled() {
+std::string HTMLTreeRenderer::RenderProfilerDisabled() {
 	return R"(<!DOCTYPE html>
 <html lang="en"><head><meta charset="UTF-8"><title>DuckDB Query Profile</title></head>
 <body style="font-family: sans-serif; padding: 2rem; color: #1c2127;">

@@ -13,11 +13,11 @@ namespace duckdb {
 struct ConjunctionState : public ExpressionState {
 	ConjunctionState(const Expression &expr, ExpressionExecutorState &root) : ExpressionState(expr, root) {
 		if (HasContext()) {
-			adaptive_filter = make_uniq<AdaptiveFilter>(expr, Settings::Get<FilterReorderSetting>(GetContext()));
+			adaptive_filter = std::make_unique<AdaptiveFilter>(expr, Settings::Get<FilterReorderSetting>(GetContext()));
 			adaptive_filter->SetLogger(GetContext().logger);
 		} else {
 			static constexpr auto kDefaultReorder = EnumFromString<FilterReorder>(FilterReorderSetting::DefaultValue);
-			adaptive_filter = make_uniq<AdaptiveFilter>(expr, kDefaultReorder);
+			adaptive_filter = std::make_unique<AdaptiveFilter>(expr, kDefaultReorder);
 		}
 	}
 	SelectionVector &TempTrue() {
@@ -34,16 +34,16 @@ struct ConjunctionState : public ExpressionState {
 		return temp_false;
 	}
 
-	unique_ptr<AdaptiveFilter> adaptive_filter;
+	std::unique_ptr<AdaptiveFilter> adaptive_filter;
 
 private:
 	SelectionVector temp_true;
 	SelectionVector temp_false;
 };
 
-unique_ptr<ExpressionState> ExpressionExecutor::InitializeState(const BoundConjunctionExpression &expr,
+std::unique_ptr<ExpressionState> ExpressionExecutor::InitializeState(const BoundConjunctionExpression &expr,
                                                                 ExpressionExecutorState &root) {
-	auto result = make_uniq<ConjunctionState>(expr, root);
+	auto result = std::make_unique<ConjunctionState>(expr, root);
 	for (auto &child : expr.GetChildren()) {
 		result->AddChild(*child);
 	}

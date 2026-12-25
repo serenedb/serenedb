@@ -18,7 +18,7 @@ public:
 	}
 	static int64_t NewSnapshotId();
 	static IcebergSnapshot ParseSnapshot(const rest_api_objects::Snapshot &snapshot, IcebergTableMetadata &metadata);
-	rest_api_objects::Snapshot ToRESTObject(const IcebergTableMetadata &table_metadata) const;
+	rest_api_objects::Snapshot ToRESTObject() const;
 
 public:
 	int32_t GetSchemaId() const;
@@ -28,16 +28,16 @@ private:
 
 public:
 	//! Snapshot metadata
-	optional<int64_t> snapshot_id;
-	optional<int64_t> parent_snapshot_id;
-	optional<int64_t> sequence_number;
-	optional<int64_t> first_row_id;
-	optional<int64_t> added_rows;
+	std::optional<int64_t> snapshot_id;
+	std::optional<int64_t> parent_snapshot_id;
+	std::optional<int64_t> sequence_number;
+	std::optional<int64_t> first_row_id;
+	std::optional<int64_t> added_rows;
 	IcebergSnapshotOperationType operation;
 	timestamp_ms_t timestamp_ms;
-	string manifest_list;
+	std::string manifest_list;
 	//! V1 snapshots may embed manifest file paths instead of referencing a manifest list.
-	vector<string> manifests;
+	std::vector<std::string> manifests;
 	IcebergSnapshotMetrics metrics;
 };
 

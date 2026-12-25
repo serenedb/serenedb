@@ -20,17 +20,17 @@ struct PGTypeInfo;
 
 class PostgresTypeSet : public PostgresInSchemaSet {
 public:
-	explicit PostgresTypeSet(PostgresSchemaEntry &schema, unique_ptr<PostgresResultSlice> enum_result = nullptr,
-	                         unique_ptr<PostgresResultSlice> composite_type_result = nullptr);
+	explicit PostgresTypeSet(PostgresSchemaEntry &schema, std::unique_ptr<PostgresResultSlice> enum_result = nullptr,
+	                         std::unique_ptr<PostgresResultSlice> composite_type_result = nullptr);
 
 public:
 	optional_ptr<CatalogEntry> CreateType(PostgresTransaction &transaction, CreateTypeInfo &info);
 
-	static string GetInitializeEnumsQuery(PostgresVersion version, const vector<string> &schemas,
+	static std::string GetInitializeEnumsQuery(PostgresVersion version, const std::vector<std::string> &schemas,
 	                                      std::string_view type_name = {});
-	static string GetInitializeCompositesQuery(const vector<string> &schemas, std::string_view type_name = {});
+	static std::string GetInitializeCompositesQuery(const std::vector<std::string> &schemas, std::string_view type_name = {});
 
-	optional_ptr<CatalogEntry> ReloadEntry(PostgresTransaction &transaction, const string &type_name) override;
+	optional_ptr<CatalogEntry> ReloadEntry(PostgresTransaction &transaction, const std::string &type_name) override;
 
 protected:
 	void LoadEntries(ClientContext &context, PostgresTransaction &transaction) override;
@@ -44,8 +44,8 @@ protected:
 	                                               idx_t start_row, idx_t end_row);
 
 protected:
-	unique_ptr<PostgresResultSlice> enum_result;
-	unique_ptr<PostgresResultSlice> composite_type_result;
+	std::unique_ptr<PostgresResultSlice> enum_result;
+	std::unique_ptr<PostgresResultSlice> composite_type_result;
 };
 
 } // namespace duckdb

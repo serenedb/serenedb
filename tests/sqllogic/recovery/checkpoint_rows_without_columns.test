@@ -1,0 +1,77 @@
+control substitution on
+
+statement ok
+CREATE TABLE crwc_replaced (a INTEGER);
+
+statement ok
+INSERT INTO crwc_replaced VALUES (1), (2);
+
+statement ok
+ALTER TABLE crwc_replaced ADD COLUMN b INTEGER;
+
+statement ok
+ALTER TABLE crwc_replaced DROP COLUMN a;
+
+statement ok
+CREATE TABLE crwc_retyped (body INTEGER);
+
+statement ok
+INSERT INTO crwc_retyped VALUES (1), (2);
+
+statement ok
+SET sdb_faults = 'capture_snapshot_listed';
+
+connection crwc_checkpointer
+statement async ok
+CHECKPOINT;
+
+statement ok retry 40 backoff 250ms
+SET sdb_faults = '-capture_snapshot_listed:parked';
+
+statement ok
+ALTER TABLE crwc_retyped ALTER COLUMN body TYPE VARCHAR;
+
+statement ok
+SET sdb_faults = 'capture_snapshot_listed:release';
+
+wait
+
+statement ok
+SET sdb_faults = 'crash_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+connection after_crash
+query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1 AS one;
+----
+one
+1
+
+connection after_crash
+query
+SELECT b FROM crwc_replaced;
+----
+b
+NULL
+NULL
+
+connection after_crash
+query
+SELECT body FROM crwc_retyped ORDER BY body;
+----
+body
+1
+2
+
+connection after_crash
+statement ok
+INSERT INTO crwc_replaced VALUES (3);
+
+connection after_crash
+query
+SELECT count(*) AS n, sum(b) AS s FROM crwc_replaced;
+----
+n	s
+3	3

@@ -232,8 +232,8 @@ FilterPropagateResult StatisticsPropagator::ClassifyFilter(Expression &condition
 	return FilterPropagateResult::NO_PRUNING_POSSIBLE;
 }
 
-static unordered_set<TableIndex> GetFilterBindings(const Expression &condition) {
-	unordered_set<TableIndex> bindings;
+static irs::containers::NodeHashSet<TableIndex> GetFilterBindings(const Expression &condition) {
+	irs::containers::NodeHashSet<TableIndex> bindings;
 	ExpressionIterator::VisitExpression<BoundColumnRefExpression>(
 	    condition, [&](const BoundColumnRefExpression &column_ref) {
 		    if (column_ref.Depth() == 0) {
@@ -243,7 +243,7 @@ static unordered_set<TableIndex> GetFilterBindings(const Expression &condition) 
 	return bindings;
 }
 
-bool StatisticsPropagator::SimplifyFilter(unique_ptr<Expression> &condition) {
+bool StatisticsPropagator::SimplifyFilter(std::unique_ptr<Expression> &condition) {
 	if (condition->GetExpressionClass() != ExpressionClass::BOUND_CONJUNCTION) {
 		return false;
 	}
@@ -260,17 +260,17 @@ bool StatisticsPropagator::SimplifyFilter(unique_ptr<Expression> &condition) {
 		const auto is_false = ExpressionIsConstant(*child, Value::BOOLEAN(false));
 		const auto is_false_or_null = ExpressionIsConstantOrNull(*child, Value::BOOLEAN(false));
 		if ((is_and && (is_false || is_false_or_null)) || (!is_and && is_true)) {
-			condition = make_uniq<BoundConstantExpression>(Value::BOOLEAN(!is_and));
+			condition = std::make_unique<BoundConstantExpression>(Value::BOOLEAN(!is_and));
 			return true;
 		}
 		if ((is_and && is_true) || (!is_and && (is_false || is_false_or_null))) {
-			children.erase_at(child_idx);
+			children.erase(children.begin() + child_idx);
 			child_idx--;
 			changed = true;
 		}
 	}
 	if (children.empty()) {
-		condition = make_uniq<BoundConstantExpression>(Value::BOOLEAN(is_and));
+		condition = std::make_unique<BoundConstantExpression>(Value::BOOLEAN(is_and));
 		return true;
 	}
 	if (children.size() == 1) {
@@ -280,8 +280,8 @@ bool StatisticsPropagator::SimplifyFilter(unique_ptr<Expression> &condition) {
 	return changed;
 }
 
-FilterPropagateResult StatisticsPropagator::HandleFilter(unique_ptr<Expression> &condition) {
-	unordered_set<TableIndex> original_bindings;
+FilterPropagateResult StatisticsPropagator::HandleFilter(std::unique_ptr<Expression> &condition) {
+	irs::containers::NodeHashSet<TableIndex> original_bindings;
 	if (mode == StatisticsPropagationMode::FILTER_SIMPLIFICATION) {
 		original_bindings = GetFilterBindings(*condition);
 	}
@@ -298,13 +298,13 @@ FilterPropagateResult StatisticsPropagator::HandleFilter(unique_ptr<Expression> 
 	return prune_result;
 }
 
-unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(LogicalFilter &filter,
-                                                                     unique_ptr<LogicalOperator> &node_ptr) {
+std::unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(LogicalFilter &filter,
+                                                                     std::unique_ptr<LogicalOperator> &node_ptr) {
 	// first propagate to the child
 	node_stats = PropagateStatistics(filter.children[0]);
 	if (filter.children[0]->type == LogicalOperatorType::LOGICAL_EMPTY_RESULT) {
 		ReplaceWithEmptyResult(node_ptr);
-		return make_uniq<NodeStatistics>(0U, 0U);
+		return std::make_unique<NodeStatistics>(0U, 0U);
 	}
 
 	// then propagate to each of the expressions
@@ -314,7 +314,7 @@ unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(LogicalFilt
 		if (prune_result == FilterPropagateResult::FILTER_ALWAYS_TRUE) {
 			// filter is always true; it is useless to execute it
 			// erase this condition
-			filter.expressions.erase_at(i);
+			filter.expressions.erase(filter.expressions.begin() + i);
 			removed_expressions = true;
 			i--;
 			if (filter.expressions.empty()) {
@@ -326,11 +326,12 @@ unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(LogicalFilt
 				}
 				break;
 			}
-		} else if (prune_result == FilterPropagateResult::FILTER_ALWAYS_FALSE ||
-		           prune_result == FilterPropagateResult::FILTER_FALSE_OR_NULL) {
+		} else if ((prune_result == FilterPropagateResult::FILTER_ALWAYS_FALSE ||
+		            prune_result == FilterPropagateResult::FILTER_FALSE_OR_NULL) &&
+		           !condition->IsVolatile() && !filter.children[0]->HasVolatileExpressions()) {
 			// filter is always false or null; this entire filter should be replaced by an empty result block
 			ReplaceWithEmptyResult(node_ptr);
-			return make_uniq<NodeStatistics>(0U, 0U);
+			return std::make_unique<NodeStatistics>(0U, 0U);
 		}
 	}
 	// the max cardinality of a filter is the cardinality of the input (i.e. no tuples get filtered)

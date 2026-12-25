@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3051
 show-column-names false
 control comparemode duckdb
 
@@ -8,7 +7,7 @@ statement ok
 SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
 
 statement ok
-PRAGMA explain_output = PHYSICAL_ONLY;
+SET explain_output = PHYSICAL_ONLY;
 
 statement ok
 create table integers (i int, j int)
@@ -52,10 +51,11 @@ physical_plan	<REGEX>:.*STREAMING_WINDOW.*
 
 # Test each of the streaming window functions
 # row_number() over() is rewritten by the window_rewriter optimizer to use a virtual column
+# serened only does that where nobody can see the order of the rows, so a streaming window computes it
 query
 explain select row_number() over (), i, j from integers
 ----
-physical_plan	<!REGEX>:.*STREAMING_WINDOW.*
+physical_plan	<REGEX>:.*STREAMING_WINDOW.*
 
 query rowsort
 select row_number() over (), i, j from integers
@@ -534,6 +534,24 @@ INSERT INTO issue17621 VALUES (1,1,1),
 	(1,4,4),
 	(1,2,4),
 	(1,4,4);
+
+# Specify window and output order because the rollup aggregate output order is not deterministic.
+# serened's STDDEV_SAMP of integers returns double precision, where PostgreSQL's returns numeric: https://github.com/serenedb/serenedb/issues/1435
+query
+SELECT 
+	k, 
+	STDDEV_POP(i), 
+	SUM(j), 
+	STDDEV_SAMP(k) OVER (ORDER BY k NULLS FIRST ROWS UNBOUNDED PRECEDING) std_wf 
+FROM issue17621 
+GROUP BY ROLLUP(k)
+ORDER BY k NULLS FIRST
+----
+NULL	0	48	NULL
+1	0	15	NULL
+2	0	11	0.7071067811865476
+3	0	11	1
+4	0	11	1.2909944487358056
 
 # Reset the argument between chunks when the first non-NULL is in a later chunk
 query

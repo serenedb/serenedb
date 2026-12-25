@@ -5,7 +5,7 @@ namespace duckdb {
 DefaultExpression::DefaultExpression() : ParsedExpression(ExpressionType::VALUE_DEFAULT, ExpressionClass::DEFAULT) {
 }
 
-string DefaultExpression::ToString() const {
+std::string DefaultExpression::ToString() const {
 	return "DEFAULT";
 }
 

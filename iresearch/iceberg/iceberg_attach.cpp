@@ -19,7 +19,7 @@ namespace duckdb {
 
 namespace {
 
-static IcebergEndpointType EndpointTypeFromString(const string &input) {
+static IcebergEndpointType EndpointTypeFromString(const std::string &input) {
 	D_ASSERT(absl::AsciiStrToLower(input) == input);
 
 	static const case_insensitive_map_t<IcebergEndpointType> mapping {{"glue", IcebergEndpointType::AWS_GLUE},
@@ -28,7 +28,7 @@ static IcebergEndpointType EndpointTypeFromString(const string &input) {
 	if (const auto it = mapping.find(input); it != mapping.end()) {
 		return it->second;
 	}
-	set<std::string_view> options;
+	std::set<std::string_view> options;
 	for (auto &entry : mapping) {
 		options.insert(entry.first);
 	}
@@ -93,7 +93,7 @@ public:
 	}
 
 private:
-	array<std::string_view, 6> sections;
+	std::array<std::string_view, 6> sections;
 };
 
 } // namespace
@@ -111,7 +111,7 @@ static void S3TablesAttach(IcebergAttachOptions &input) {
 	S3OrGlueAttachInternal(input, "s3tables", region);
 }
 
-static bool SanityCheckGlueWarehouse(const string &warehouse) {
+static bool SanityCheckGlueWarehouse(const std::string &warehouse) {
 	// See: https://docs.aws.amazon.com/glue/latest/dg/connect-glu-iceberg-rest.html#prefix-catalog-path-parameters
 
 	duckdb_re2::RE2::Options options;
@@ -135,7 +135,7 @@ static bool SanityCheckGlueWarehouse(const string &warehouse) {
 static void GlueAttach(ClientContext &context, IcebergAttachOptions &input) {
 	SanityCheckGlueWarehouse(input.warehouse);
 
-	string secret;
+	std::string secret;
 	auto secret_it = input.options.find("secret");
 	if (secret_it != input.options.end()) {
 		secret = secret_it->second.ToString();
@@ -169,41 +169,30 @@ static void SetAWSCatalogOptions(IcebergAttachOptions &attach_options, case_inse
 
 } // namespace
 
-unordered_map<string, Value> NormalizeIcebergAttachOptions(const unordered_map<string, Value> &options) {
-	unordered_map<string, Value> result;
+irs::containers::NodeHashMap<std::string, Value> NormalizeIcebergAttachOptions(const irs::containers::NodeHashMap<std::string, Value> &options) {
+	irs::containers::NodeHashMap<std::string, Value> result;
 	for (const auto &entry : options) {
 		auto name = absl::AsciiStrToLower(entry.first);
-		if (name == "endpoint") {
-			name = "uri";
-		}
 		if (!result.emplace(name, entry.second).second) {
-			if (name == "uri") {
-				throw InvalidConfigurationException(
-				    "Both 'uri' and deprecated 'endpoint' were provided for Iceberg attach; use only 'uri'");
-			}
 			throw InvalidConfigurationException("Duplicate Iceberg attach option '%s'", name);
 		}
 	}
 	return result;
 }
 
-unique_ptr<Catalog> IcebergAttach::Attach(optional_ptr<StorageExtensionInfo> storage_info, ClientContext &context,
-                                          AttachedDatabase &db, const string &name, AttachInfo &info,
+std::unique_ptr<Catalog> IcebergAttach::Attach(optional_ptr<StorageExtensionInfo> storage_info, ClientContext &context,
+                                          AttachedDatabase &db, const std::string &name, AttachInfo &info,
                                           AttachOptions &options) {
 	IcebergAttachOptions attach_options;
 	attach_options.warehouse = info.path;
 	attach_options.name = name;
 
 	// check if we have a secret provided
-	optional<Identifier> default_schema;
-	string endpoint_type_string;
-	string authorization_type_string;
-	string access_mode_string;
+	std::optional<Identifier> default_schema;
+	std::string endpoint_type_string;
+	std::string authorization_type_string;
+	std::string access_mode_string;
 	case_insensitive_set_t set_by_attach_options;
-	bool used_legacy_endpoint = false;
-	for (const auto &entry : info.options) {
-		used_legacy_endpoint |= absl::EqualsIgnoreCase(entry.first, "endpoint");
-	}
 	auto normalized_options = NormalizeIcebergAttachOptions(info.options);
 	//! First handle generic attach options
 	for (auto &entry : normalized_options) {
@@ -280,9 +269,6 @@ unique_ptr<Catalog> IcebergAttach::Attach(optional_ptr<StorageExtensionInfo> sto
 			attach_options.options.emplace(std::move(entry));
 		}
 	}
-	if (used_legacy_endpoint) {
-		context.WarnUser("The Iceberg attach option 'endpoint' is deprecated; use 'uri' instead");
-	}
 	StringUtil::RTrim(attach_options.catalog_uri, "/");
 	IcebergEndpointType endpoint_type = IcebergEndpointType::INVALID;
 	//! Then check any if the 'endpoint_type' is set, for any well known catalogs
@@ -329,7 +315,7 @@ unique_ptr<Catalog> IcebergAttach::Attach(optional_ptr<StorageExtensionInfo> sto
 	}
 
 	//! Finally, create the auth_handler class from the authorization_type and the remaining options
-	unique_ptr<IcebergAuthorization> auth_handler;
+	std::unique_ptr<IcebergAuthorization> auth_handler;
 	switch (attach_options.authorization_type) {
 	case IcebergAuthorizationType::OAUTH2: {
 		auth_handler = OAuth2Authorization::FromAttachOptions(db, context, attach_options);
@@ -349,7 +335,7 @@ unique_ptr<Catalog> IcebergAttach::Attach(optional_ptr<StorageExtensionInfo> sto
 
 	//! We throw if there are any additional options not handled by previous steps
 	if (!attach_options.options.empty()) {
-		set<std::string_view> unrecognized_options;
+		std::set<std::string_view> unrecognized_options;
 		for (auto &entry : attach_options.options) {
 			unrecognized_options.insert(entry.first);
 		}
@@ -364,7 +350,7 @@ unique_ptr<Catalog> IcebergAttach::Attach(optional_ptr<StorageExtensionInfo> sto
 
 	D_ASSERT(auth_handler);
 	auto catalog =
-	    make_uniq<IcebergCatalog>(db, options.access_mode, std::move(auth_handler), attach_options, default_schema);
+	    std::make_unique<IcebergCatalog>(db, options.access_mode, std::move(auth_handler), attach_options, default_schema);
 	//! Remember the normalized attach options so that a later ATTACH OR REPLACE can detect when they change.
 	catalog->SetAttachOptions(options.options);
 	catalog->GetConfig(context, endpoint_type);

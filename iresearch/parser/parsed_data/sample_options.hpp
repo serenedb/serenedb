@@ -30,15 +30,15 @@ public:
 	Value sample_size;
 	bool is_percentage;
 	SampleMethod method;
-	optional_idx seed = optional_idx::Invalid();
 	bool repeatable;
+	optional_idx seed = optional_idx::Invalid();
 	double sample_rate = -1.0;
 
-	unique_ptr<SampleOptions> Copy();
+	std::unique_ptr<SampleOptions> Copy();
 	void SetSeed(idx_t new_seed);
 	static bool Equals(SampleOptions *a, SampleOptions *b);
 	void Serialize(Serializer &serializer) const;
-	static unique_ptr<SampleOptions> Deserialize(Deserializer &deserializer);
+	static std::unique_ptr<SampleOptions> Deserialize(Deserializer &deserializer);
 	int64_t GetSeed() const;
 };
 

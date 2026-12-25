@@ -29,7 +29,7 @@ DuckLakePartitionColumn::DuckLakePartitionColumn(const IcebergPartitionSpecField
 	partition_field_id = field.partition_field_id;
 }
 
-string DuckLakePartitionColumn::FinalizeEntry(int64_t table_id, int64_t partition_id, int64_t partition_key_index) {
+std::string DuckLakePartitionColumn::FinalizeEntry(int64_t table_id, int64_t partition_id, int64_t partition_key_index) {
 	return absl::StrCat("\n\t\tINSERT INTO {METADATA_CATALOG}.ducklake_partition_column VALUES(\n",
 	                    "\t\t\t", partition_id, ", -- partition_id\n",
 	                    "\t\t\t", table_id, ", -- table_id\n",

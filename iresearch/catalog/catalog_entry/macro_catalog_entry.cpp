@@ -20,7 +20,6 @@ MacroCatalogEntry::MacroCatalogEntry(Catalog &catalog, SchemaCatalogEntry &schem
       macros(std::move(info.macros)), is_procedure(info.is_procedure) {
 	this->temporary = info.temporary;
 	this->internal = info.internal;
-	this->extension_name = info.extension_name;
 	this->dependencies = info.dependencies;
 	this->comment = info.comment;
 	this->tags = info.tags;
@@ -59,12 +58,12 @@ const Value &MacroCatalogEntry::OverloadComment(const MacroFunction &overload) c
 
 optional_ptr<MacroFunction> MacroCatalogEntry::FindOverload(idx_t overload_oid) const {
 	auto overload = absl::c_find_if(
-	    macros, [&](const unique_ptr<MacroFunction> &macro) { return OverloadOid(*macro) == overload_oid; });
+	    macros, [&](const std::unique_ptr<MacroFunction> &macro) { return OverloadOid(*macro) == overload_oid; });
 	return overload == macros.end() ? nullptr : overload->get();
 }
 
-vector<idx_t> MacroCatalogEntry::GetSubObjectOids() const {
-	vector<idx_t> oids;
+std::vector<idx_t> MacroCatalogEntry::GetSubObjectOids() const {
+	std::vector<idx_t> oids;
 	for (auto &macro : macros) {
 		if (macro->oid) {
 			oids.push_back(macro->oid);
@@ -73,22 +72,22 @@ vector<idx_t> MacroCatalogEntry::GetSubObjectOids() const {
 	return oids;
 }
 
-unique_ptr<MacroCatalogEntry> MacroCatalogEntry::Create(Catalog &catalog, SchemaCatalogEntry &schema,
+std::unique_ptr<MacroCatalogEntry> MacroCatalogEntry::Create(Catalog &catalog, SchemaCatalogEntry &schema,
                                                         CreateMacroInfo &info) {
 	if (info.type == CatalogType::TABLE_MACRO_ENTRY) {
-		return make_uniq<TableMacroCatalogEntry>(catalog, schema, info);
+		return std::make_unique<TableMacroCatalogEntry>(catalog, schema, info);
 	}
-	return make_uniq<ScalarMacroCatalogEntry>(catalog, schema, info);
+	return std::make_unique<ScalarMacroCatalogEntry>(catalog, schema, info);
 }
 
 ScalarMacroCatalogEntry::ScalarMacroCatalogEntry(Catalog &catalog, SchemaCatalogEntry &schema, CreateMacroInfo &info)
     : MacroCatalogEntry(catalog, schema, info) {
 }
 
-unique_ptr<CatalogEntry> ScalarMacroCatalogEntry::Copy(ClientContext &context) const {
+std::unique_ptr<CatalogEntry> ScalarMacroCatalogEntry::Copy(ClientContext &context) const {
 	auto info_copy = GetInfo();
 	auto &cast_info = info_copy->Cast<CreateMacroInfo>();
-	auto result = make_uniq<ScalarMacroCatalogEntry>(catalog, ParentSchema(context), cast_info);
+	auto result = std::make_unique<ScalarMacroCatalogEntry>(catalog, ParentSchema(context), cast_info);
 	return std::move(result);
 }
 
@@ -96,21 +95,20 @@ TableMacroCatalogEntry::TableMacroCatalogEntry(Catalog &catalog, SchemaCatalogEn
     : MacroCatalogEntry(catalog, schema, info) {
 }
 
-unique_ptr<CatalogEntry> TableMacroCatalogEntry::Copy(ClientContext &context) const {
+std::unique_ptr<CatalogEntry> TableMacroCatalogEntry::Copy(ClientContext &context) const {
 	auto info_copy = GetInfo();
 	auto &cast_info = info_copy->Cast<CreateMacroInfo>();
-	auto result = make_uniq<TableMacroCatalogEntry>(catalog, ParentSchema(context), cast_info);
+	auto result = std::make_unique<TableMacroCatalogEntry>(catalog, ParentSchema(context), cast_info);
 	return std::move(result);
 }
 
-unique_ptr<CreateInfo> MacroCatalogEntry::GetInfo() const {
-	auto info = make_uniq<CreateMacroInfo>(type);
+std::unique_ptr<CreateInfo> MacroCatalogEntry::GetInfo() const {
+	auto info = std::make_unique<CreateMacroInfo>(type);
 	info->SetQualifiedName(GetQualifiedName(name));
 	for (auto &function : macros) {
 		info->macros.push_back(function->Copy());
 	}
 	info->is_procedure = is_procedure;
-	info->extension_name = extension_name;
 	info->dependencies = dependencies;
 	info->comment = comment;
 	info->tags = tags;
@@ -118,11 +116,11 @@ unique_ptr<CreateInfo> MacroCatalogEntry::GetInfo() const {
 	return std::move(info);
 }
 
-unique_ptr<CatalogEntry> MacroCatalogEntry::AlterEntry(CatalogTransaction transaction, AlterInfo &info) {
+std::unique_ptr<CatalogEntry> MacroCatalogEntry::AlterEntry(CatalogTransaction transaction, AlterInfo &info) {
 	auto alter_overload = [&](idx_t overload_oid, auto &&alter) {
 		auto altered = GetInfo();
 		auto &altered_macros = altered->Cast<CreateMacroInfo>().macros;
-		auto target = absl::c_find_if(altered_macros, [&](const unique_ptr<MacroFunction> &macro) {
+		auto target = absl::c_find_if(altered_macros, [&](const std::unique_ptr<MacroFunction> &macro) {
 			return OverloadOid(*macro) == overload_oid;
 		});
 		if (target == altered_macros.end()) {
@@ -152,12 +150,12 @@ unique_ptr<CatalogEntry> MacroCatalogEntry::AlterEntry(CatalogTransaction transa
 	auto &definition = info.Cast<ReplaceDefinitionInfo>().definition->Cast<CreateMacroInfo>();
 	definition.permissions = permissions;
 	const auto entry_overload =
-	    absl::c_find_if(macros, [](const unique_ptr<MacroFunction> &macro) { return !macro->oid; });
+	    absl::c_find_if(macros, [](const std::unique_ptr<MacroFunction> &macro) { return !macro->oid; });
 	for (auto &function : definition.macros) {
 		if (function->oid && info.bind_mode == AlterBindMode::SKIP_BINDING) {
 			continue;
 		}
-		auto existing = absl::c_find_if(macros, [&](const unique_ptr<MacroFunction> &macro) {
+		auto existing = absl::c_find_if(macros, [&](const std::unique_ptr<MacroFunction> &macro) {
 			return macro->HasParameterTypes(function->ParameterTypes());
 		});
 		if (existing != macros.end()) {
@@ -189,12 +187,12 @@ unique_ptr<CatalogEntry> MacroCatalogEntry::AlterEntry(CatalogTransaction transa
 	replaced_macro.comment = comment;
 	replaced_macro.tags = tags;
 	if (replaced_macro.type == CatalogType::MACRO_ENTRY) {
-		return make_uniq<ScalarMacroCatalogEntry>(catalog, ParentSchema(transaction), replaced_macro);
+		return std::make_unique<ScalarMacroCatalogEntry>(catalog, ParentSchema(transaction), replaced_macro);
 	}
-	return make_uniq<TableMacroCatalogEntry>(catalog, ParentSchema(transaction), replaced_macro);
+	return std::make_unique<TableMacroCatalogEntry>(catalog, ParentSchema(transaction), replaced_macro);
 }
 
-string MacroCatalogEntry::ToSQL() const {
+std::string MacroCatalogEntry::ToSQL() const {
 	auto create_info = GetInfo();
 	create_info->StripCatalogQualification();
 	return create_info->ToString();

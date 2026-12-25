@@ -21,7 +21,7 @@ CreateIndexInfo::CreateIndexInfo(const duckdb::CreateIndexInfo &info)
 	SetQualifiedName(info.GetQualifiedName());
 }
 
-static void RemoveTableQualificationRecursive(unique_ptr<ParsedExpression> &root_expr, const Identifier &table_name) {
+static void RemoveTableQualificationRecursive(std::unique_ptr<ParsedExpression> &root_expr, const Identifier &table_name) {
 	ParsedExpressionIterator::VisitExpressionMutable<ColumnRefExpression>(
 	    *root_expr, [&](ColumnRefExpression &col_ref) {
 		    auto &col_names = col_ref.ColumnNamesMutable();
@@ -32,7 +32,7 @@ static void RemoveTableQualificationRecursive(unique_ptr<ParsedExpression> &root
 	    });
 }
 
-static unique_ptr<ParsedExpression> UnqualifiedExpression(const ParsedExpression &expr, const Identifier &table_name) {
+static std::unique_ptr<ParsedExpression> UnqualifiedExpression(const ParsedExpression &expr, const Identifier &table_name) {
 	auto copy = expr.Copy();
 	// Column reference expressions are qualified with the table name.
 	// We need to remove them to reproduce the original query.
@@ -40,7 +40,7 @@ static unique_ptr<ParsedExpression> UnqualifiedExpression(const ParsedExpression
 	return copy;
 }
 
-static void ExpressionToSQL(string *out, const CreateIndexInfo &info, idx_t i) {
+static void ExpressionToSQL(std::string *out, const CreateIndexInfo &info, idx_t i) {
 	auto copy = UnqualifiedExpression(*info.parsed_expressions[i], info.table);
 	bool add_parenthesis = true;
 	if (copy->GetExpressionType() == ExpressionType::COLUMN_REF) {
@@ -56,13 +56,13 @@ static void ExpressionToSQL(string *out, const CreateIndexInfo &info, idx_t i) {
 		opclass = info.column_opclasses[i];
 	}
 	bool has_opclass_options = false;
-	string opclass_options;
+	std::string opclass_options;
 	if (!opclass.empty()) {
 		D_ASSERT(i < info.column_opclass_options.size());
 		auto &options = info.column_opclass_options[i];
 		if (options) {
 			has_opclass_options = true;
-			vector<string> rendered;
+			std::vector<std::string> rendered;
 			rendered.reserve(options->size());
 			for (auto &option : *options) {
 				rendered.push_back(absl::StrCat(option.first, " = ", option.second.ToSQLString()));
@@ -76,20 +76,20 @@ static void ExpressionToSQL(string *out, const CreateIndexInfo &info, idx_t i) {
 	                has_opclass_options ? ")" : "");
 }
 
-vector<string> CreateIndexInfo::ExpressionsToList() const {
-	vector<string> list(parsed_expressions.size());
+std::vector<std::string> CreateIndexInfo::ExpressionsToList() const {
+	std::vector<std::string> list(parsed_expressions.size());
 	for (idx_t i = 0; i < list.size(); i++) {
 		ExpressionToSQL(&list[i], *this, i);
 	}
 	return list;
 }
 
-string CreateIndexInfo::ExpressionsToString() const {
-	return absl::StrJoin(std::views::iota(idx_t{0}, parsed_expressions.size()), ", ",
-	                     [this](string *out, idx_t i) { ExpressionToSQL(out, *this, i); });
+std::string CreateIndexInfo::ExpressionsToString() const {
+	return absl::StrJoin(std::views::iota(size_t{0}, parsed_expressions.size()), ", ",
+	                     [this](std::string *out, size_t i) { ExpressionToSQL(out, *this, i); });
 }
 
-vector<string> CreateIndexInfo::GetOpclassesForSerialization() const {
+std::vector<std::string> CreateIndexInfo::GetOpclassesForSerialization() const {
 	for (auto &opclass : column_opclasses) {
 		if (!opclass.empty()) {
 			return column_opclasses;
@@ -98,7 +98,7 @@ vector<string> CreateIndexInfo::GetOpclassesForSerialization() const {
 	return {};
 }
 
-vector<std::optional<case_insensitive_map_t<Value>>> CreateIndexInfo::GetOpclassOptionsForSerialization() const {
+std::vector<std::optional<case_insensitive_map_t<Value>>> CreateIndexInfo::GetOpclassOptionsForSerialization() const {
 	for (auto &opclass_options : column_opclass_options) {
 		if (opclass_options) {
 			return column_opclass_options;
@@ -116,14 +116,14 @@ void CreateIndexInfo::FinalizeDeserialization() {
 	}
 }
 
-string CreateIndexInfo::ToString() const {
+std::string CreateIndexInfo::ToString() const {
 	D_ASSERT(constraint_type == IndexConstraintType::UNIQUE || constraint_type == IndexConstraintType::NONE);
 	// the index lives in the same (possibly nested) schema as the table it is created on
 	auto table_name = GetQualifiedName().WithName(table);
 	if (temporary) {
 		table_name.StripCatalog();
 	}
-	vector<string> rendered_options;
+	std::vector<std::string> rendered_options;
 	rendered_options.reserve(options.size());
 	for (auto &opt : options) {
 		if (opt.second.type().id() == LogicalTypeId::BLOB) {
@@ -144,14 +144,14 @@ string CreateIndexInfo::ToString() const {
 	                    SQLIdentifier::ToString(GetIndexName()), " ON ",
 	                    table_name.ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA),
 	                    using_index_type ? " USING " : "",
-	                    using_index_type ? SQLIdentifier::ToString(index_type) : string(), using_index_type ? " " : "",
+	                    using_index_type ? SQLIdentifier::ToString(index_type) : std::string(), using_index_type ? " " : "",
 	                    "(", ExpressionsToString(), ")", with_options ? " WITH (" : "",
 	                    absl::StrJoin(rendered_options, ", "), with_options ? " )" : "", where_clause ? " WHERE " : "",
-	                    where_clause ? where_clause->ToString() : string(), ";");
+	                    where_clause ? where_clause->ToString() : std::string(), ";");
 }
 
-unique_ptr<CreateInfo> CreateIndexInfo::Copy() const {
-	auto result = make_uniq<CreateIndexInfo>(*this);
+std::unique_ptr<CreateInfo> CreateIndexInfo::Copy() const {
+	auto result = std::make_unique<CreateIndexInfo>(*this);
 	CopyProperties(*result);
 
 	for (auto &expr : expressions) {

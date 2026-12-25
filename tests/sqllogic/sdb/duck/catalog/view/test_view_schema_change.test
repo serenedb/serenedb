@@ -1,0 +1,160 @@
+show-column-names false
+
+# description: Test views with changing schema
+
+# create a table
+statement ok
+CREATE TABLE t1(i INTEGER)
+
+statement ok
+INSERT INTO t1 VALUES (41), (42), (43)
+
+# create a view that queries that table
+statement ok
+CREATE VIEW v1 AS SELECT * FROM t1
+
+query rowsort
+SELECT * FROM v1
+----
+41
+42
+43
+
+# now drop the table and create a table that has a different schema
+# serened, as PostgreSQL, keeps a table that a view reads: dropping it needs CASCADE (docs/reference/sql/statements/create-view.md)
+statement error
+DROP TABLE t1
+----
+db error: ERROR: cannot drop table t1 because other objects depend on it
+DETAIL: view v1 depends on table t1
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+# t1 is still there: DROP TABLE failed above
+statement error
+CREATE TABLE t1(i DATE)
+----
+db error: ERROR: relation "t1" already exists
+
+
+# the view still reads the first t1, whose rows come in no fixed order: https://github.com/serenedb/serenedb/issues/2105
+query rowsort
+SELECT * FROM v1
+----
+41
+42
+43
+
+# now drop the table and create one that has extra columns
+# serened, as PostgreSQL, keeps a table that a view reads: dropping it needs CASCADE (docs/reference/sql/statements/create-view.md)
+statement error
+DROP TABLE t1
+----
+db error: ERROR: cannot drop table t1 because other objects depend on it
+DETAIL: view v1 depends on table t1
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+# t1 is still there: DROP TABLE failed above
+statement error
+CREATE TABLE t1(i INTEGER, j INTEGER)
+----
+db error: ERROR: relation "t1" already exists
+
+
+# again querying the view fails: there are extra columns present
+# the view still reads the first t1, whose rows come in no fixed order: https://github.com/serenedb/serenedb/issues/2105
+query rowsort
+SELECT * FROM v1
+----
+41
+42
+43
+
+# now drop the table and create one that has differently named columns
+# serened, as PostgreSQL, keeps a table that a view reads: dropping it needs CASCADE (docs/reference/sql/statements/create-view.md)
+statement error
+DROP TABLE t1
+----
+db error: ERROR: cannot drop table t1 because other objects depend on it
+DETAIL: view v1 depends on table t1
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+# t1 is still there: DROP TABLE failed above
+statement error
+CREATE TABLE t1(k INTEGER)
+----
+db error: ERROR: relation "t1" already exists
+
+
+# names returned by the view have changed
+# the view still reads the first t1, whose rows come in no fixed order: https://github.com/serenedb/serenedb/issues/2105
+query rowsort
+SELECT * FROM v1
+----
+41
+42
+43
+
+# serened, as PostgreSQL, keeps a table that a view reads: dropping it needs CASCADE (docs/reference/sql/statements/create-view.md)
+statement error
+DROP TABLE t1
+----
+db error: ERROR: cannot drop table t1 because other objects depend on it
+DETAIL: view v1 depends on table t1
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+# t1 is still there: DROP TABLE failed above
+statement error
+CREATE TABLE t1(i INTEGER)
+----
+db error: ERROR: relation "t1" already exists
+
+
+# now we can query again!
+# the view still reads the first t1, whose rows come in no fixed order: https://github.com/serenedb/serenedb/issues/2105
+query rowsort
+SELECT * FROM v1
+----
+41
+42
+43
+
+# Changing the types of the table that the view references also makes the view unusable
+statement ok
+ALTER TABLE t1 ALTER i TYPE VARCHAR;
+
+# serened's view follows the column's new type, as docs/reference/sql/statements/alter-table.md allows, and reads the
+# same rows, in no fixed order: https://github.com/serenedb/serenedb/issues/2105
+query rowsort
+select * from v1;
+----
+41
+42
+43
+
+# reverting the types fixes the issue
+statement ok
+ALTER TABLE t1 ALTER i TYPE INTEGER
+
+# serened's view follows the column's type back, in no fixed row order: https://github.com/serenedb/serenedb/issues/2105
+query rowsort
+SELECT * FROM v1
+----
+41
+42
+43
+
+# changing the column names makes the view unusable again
+statement ok
+ALTER TABLE t1 RENAME i TO j
+
+# serened's view follows the rename (docs/reference/sql/statements/create-view.md), in no fixed row order: https://github.com/serenedb/serenedb/issues/2105
+query rowsort
+SELECT * FROM v1
+----
+41
+42
+43

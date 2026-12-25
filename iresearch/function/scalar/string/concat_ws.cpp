@@ -6,12 +6,12 @@
 namespace duckdb {
 
 struct ConcatWSBindData : public FunctionData {
-	explicit ConcatWSBindData(vector<bool> is_list_p) : is_list(std::move(is_list_p)) {
+	explicit ConcatWSBindData(std::vector<bool> is_list_p) : is_list(std::move(is_list_p)) {
 	}
-	vector<bool> is_list; // one entry per non-separator argument, in call order
+	std::vector<bool> is_list; // one entry per non-separator argument, in call order
 
-	unique_ptr<FunctionData> Copy() const override {
-		return make_uniq<ConcatWSBindData>(is_list);
+	std::unique_ptr<FunctionData> Copy() const override {
+		return std::make_unique<ConcatWSBindData>(is_list);
 	}
 	bool Equals(const FunctionData &other_p) const override {
 		return is_list == other_p.Cast<ConcatWSBindData>().is_list;
@@ -26,8 +26,8 @@ static void ConcatWSFunction(DataChunk &args, ExpressionState &state, Vector &re
 	auto sep_data = args.data[0].Values<string_t>();
 
 	// build one iterator per vararg, keyed by column; lists get two (entries + child elements)
-	vector<VectorIterator<string_t>> scalar_iterators;
-	vector<VectorIterator<VectorListType<string_t>>> list_iterators;
+	std::vector<VectorIterator<string_t>> scalar_iterators;
+	std::vector<VectorIterator<VectorListType<string_t>>> list_iterators;
 
 	for (idx_t col_idx = 1; col_idx < args.ColumnCount(); col_idx++) {
 		if (info.is_list[col_idx - 1]) {
@@ -133,9 +133,9 @@ static void ConcatWSFunction(DataChunk &args, ExpressionState &state, Vector &re
 	}
 }
 
-static unique_ptr<FunctionData> BindConcatWSFunction(BindScalarFunctionInput &input) {
+static std::unique_ptr<FunctionData> BindConcatWSFunction(BindScalarFunctionInput &input) {
 	auto &args = input.GetArguments();
-	vector<bool> is_list(args.size() - 1, false);
+	std::vector<bool> is_list(args.size() - 1, false);
 
 	for (idx_t i = 1; i < args.size(); i++) {
 		auto &arg_type = args[i]->GetReturnType();
@@ -155,7 +155,7 @@ static unique_ptr<FunctionData> BindConcatWSFunction(BindScalarFunctionInput &in
 		}
 	}
 
-	return make_uniq<ConcatWSBindData>(std::move(is_list));
+	return std::make_unique<ConcatWSBindData>(std::move(is_list));
 }
 
 ScalarFunction ConcatWsFun::GetFunction() {

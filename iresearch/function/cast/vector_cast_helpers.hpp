@@ -12,6 +12,7 @@
 #include "iresearch/common/vector_operations/unary_executor.hpp"
 #include "iresearch/common/vector_operations/general_cast.hpp"
 #include "iresearch/common/operator/decimal_cast_operators.hpp"
+#include "iresearch/common/types/cast_helpers.hpp"
 #include "iresearch/common/likely.hpp"
 #include "iresearch/common/string_map_set.hpp"
 #include "iresearch/function/cast/nested_to_varchar_cast.hpp"
@@ -33,7 +34,7 @@ template <class RESULT_TYPE, class INPUT_TYPE>
 [[gnu::noinline]] RESULT_TYPE VectorTryCastFailure(INPUT_TYPE input, ValidityMask &mask, idx_t idx,
                                                    VectorTryCastData &data) {
 	return HandleVectorCastError::Operation<RESULT_TYPE>(
-	    HandleVectorCastError::NeedsMessage(data) ? CastExceptionText<INPUT_TYPE, RESULT_TYPE>(input) : string(), mask,
+	    HandleVectorCastError::NeedsMessage(data) ? CastExceptionText<INPUT_TYPE, RESULT_TYPE>(input) : std::string(), mask,
 	    idx, data);
 }
 
@@ -42,7 +43,7 @@ template <class RESULT_TYPE, class INPUT_TYPE>
                                                          VectorTryCastData &data) {
 	return HandleVectorCastError::Operation<RESULT_TYPE>(
 	    HandleVectorCastError::NeedsMessage(data) ? CastExceptionText<INPUT_TYPE>(input, data.result.GetType())
-	                                              : string(),
+	                                              : std::string(),
 	    mask, idx, data);
 }
 
@@ -119,6 +120,66 @@ struct VectorDecimalCastOperator {
 	}
 };
 
+template <class NATIVE>
+struct IntegerToDecimalData {
+	IntegerToDecimalData(Vector &result, CastParameters &parameters, uint8_t width, uint8_t scale)
+	    : cast_data(result, parameters, width, scale), limit(PowerOfTen(width - scale)), factor(PowerOfTen(scale)) {
+	}
+
+	static NATIVE PowerOfTen(idx_t exponent) {
+		if constexpr (std::is_same_v<NATIVE, int64_t>) {
+			return NumericHelper::POWERS_OF_TEN[exponent];
+		} else {
+			return Hugeint::POWERS_OF_TEN[exponent].ToInt128();
+		}
+	}
+
+	VectorDecimalCastData cast_data;
+	NATIVE limit;
+	NATIVE factor;
+};
+
+template <class RESULT_TYPE, class INPUT_TYPE>
+[[gnu::noinline]] RESULT_TYPE IntegerToDecimalFailure(INPUT_TYPE input, ValidityMask &mask, idx_t idx,
+                                                      VectorDecimalCastData &data) {
+	if (HandleVectorCastError::NeedsMessage(data.vector_cast_data)) {
+		return VectorDecimalCastOperator<TryCastToDecimal>::Operation<INPUT_TYPE, RESULT_TYPE>(input, mask, idx, data);
+	}
+	return HandleVectorCastError::Operation<RESULT_TYPE>(std::string(), mask, idx, data.vector_cast_data);
+}
+
+struct IntegerToDecimalOperator {
+	template <class RESULT_TYPE>
+	using Native = typename std::conditional<std::is_same_v<RESULT_TYPE, hugeint_t>, absl::int128, int64_t>::type;
+
+	template <class INPUT_TYPE, class NATIVE>
+	static bool Fits(INPUT_TYPE input, NATIVE limit) {
+		if constexpr (std::is_same_v<NATIVE, int64_t> && std::is_unsigned_v<INPUT_TYPE>) {
+			return uint64_t(input) < uint64_t(limit);
+		} else {
+			return NATIVE(input) < limit && NATIVE(input) > -limit;
+		}
+	}
+
+	template <class RESULT_TYPE, class INPUT_TYPE>
+	static RESULT_TYPE Scale(INPUT_TYPE input, Native<RESULT_TYPE> factor) {
+		if constexpr (std::is_same_v<RESULT_TYPE, hugeint_t>) {
+			return hugeint_t::FromInt128(absl::int128(input) * factor);
+		} else {
+			return static_cast<RESULT_TYPE>(static_cast<int64_t>(input) * factor);
+		}
+	}
+
+	template <class INPUT_TYPE, class RESULT_TYPE>
+	static RESULT_TYPE Operation(INPUT_TYPE input, ValidityMask &mask, idx_t idx,
+	                             IntegerToDecimalData<Native<RESULT_TYPE>> &data) {
+		if (DUCKDB_LIKELY(Fits(input, data.limit))) {
+			return Scale<RESULT_TYPE>(input, data.factor);
+		}
+		return IntegerToDecimalFailure<RESULT_TYPE>(input, mask, idx, data.cast_data);
+	}
+};
+
 struct VectorCastHelpers {
 	template <class SRC, class DST, class OP>
 	static bool TemplatedCastLoop(Vector &source, Vector &result, idx_t count, CastParameters &parameters) {
@@ -170,6 +231,28 @@ struct VectorCastHelpers {
 		return input.vector_cast_data.all_converted;
 	}
 
+	template <class SRC, class T>
+	static bool NumericToDecimalCast(Vector &source, Vector &result, idx_t count, CastParameters &parameters,
+	                                 uint8_t width, uint8_t scale) {
+		if constexpr (std::is_integral_v<SRC> && !std::is_same_v<SRC, bool>) {
+			IntegerToDecimalData<IntegerToDecimalOperator::Native<T>> input(result, parameters, width, scale);
+			if constexpr (sizeof(SRC) < sizeof(T)) {
+				if (IntegerToDecimalOperator::Fits(NumericLimits<SRC>::Minimum(), input.limit) &&
+				    IntegerToDecimalOperator::Fits(NumericLimits<SRC>::Maximum(), input.limit)) {
+					UnaryExecutor::Execute<SRC, T>(source, result, count, [factor = input.factor](SRC value) {
+						return IntegerToDecimalOperator::Scale<T>(value, factor);
+					});
+					return true;
+				}
+			}
+			UnaryExecutor::GenericExecute<SRC, T, IntegerToDecimalOperator>(source, result, count, input,
+			                                                                parameters.error_message);
+			return input.cast_data.vector_cast_data.all_converted;
+		} else {
+			return TemplatedDecimalCast<SRC, T, TryCastToDecimal>(source, result, count, parameters, width, scale);
+		}
+	}
+
 	template <class T>
 	static bool ToDecimalCast(Vector &source, Vector &result, idx_t count, CastParameters &parameters) {
 		auto &result_type = result.GetType();
@@ -177,14 +260,13 @@ struct VectorCastHelpers {
 		auto scale = DecimalType::GetScale(result_type);
 		switch (result_type.InternalType()) {
 		case PhysicalType::INT16:
-			return TemplatedDecimalCast<T, int16_t, TryCastToDecimal>(source, result, count, parameters, width, scale);
+			return NumericToDecimalCast<T, int16_t>(source, result, count, parameters, width, scale);
 		case PhysicalType::INT32:
-			return TemplatedDecimalCast<T, int32_t, TryCastToDecimal>(source, result, count, parameters, width, scale);
+			return NumericToDecimalCast<T, int32_t>(source, result, count, parameters, width, scale);
 		case PhysicalType::INT64:
-			return TemplatedDecimalCast<T, int64_t, TryCastToDecimal>(source, result, count, parameters, width, scale);
+			return NumericToDecimalCast<T, int64_t>(source, result, count, parameters, width, scale);
 		case PhysicalType::INT128:
-			return TemplatedDecimalCast<T, hugeint_t, TryCastToDecimal>(source, result, count, parameters, width,
-			                                                            scale);
+			return NumericToDecimalCast<T, hugeint_t>(source, result, count, parameters, width, scale);
 		default:
 			throw InternalException("Unimplemented internal type for decimal");
 		}
@@ -292,8 +374,8 @@ struct VectorStringToArray {
 };
 
 struct VectorStringToStruct {
-	static bool SplitStruct(const string_t &input, vector<Vector> &varchar_vectors, idx_t &row_idx,
-	                        string_map_t<idx_t> &child_names, vector<reference<ValidityMask>> &child_masks);
+	static bool SplitStruct(const string_t &input, std::vector<Vector> &varchar_vectors, idx_t &row_idx,
+	                        string_map_t<idx_t> &child_names, std::vector<std::reference_wrapper<ValidityMask>> &child_masks);
 	static bool StringToNestedTypeCastLoop(const string_t *source_data, ValidityMask &source_mask, Vector &result,
 	                                       ValidityMask &result_mask, idx_t count, CastParameters &parameters,
 	                                       const SelectionVector *sel);

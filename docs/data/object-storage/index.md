@@ -26,8 +26,10 @@ redirect_from:
     - /docs/guides/network_cloud_storage/fastly_object_storage_import
     - /docs/preview/guides/network_cloud_storage/fastly_object_storage_import
     - /docs/stable/guides/network_cloud_storage/fastly_object_storage_import
-title: "S3 and S3-compatible storage: read and write files"
-description: "Read and write Parquet, CSV and JSON files in Amazon S3 and S3-compatible storage such as Cloudflare R2 and MinIO: create a secret with your access key, then use s3:// paths in queries and COPY."
+    - /docs/cookbook/network_cloud_storage/duckdb_over_https_or_s3
+title: "Query S3, R2 and MinIO files with SQL"
+sidebar_label: S3 and S3-compatible storage
+description: "Read and write Parquet, CSV and JSON in Amazon S3, Cloudflare R2, MinIO or Tigris: create a secret, then use s3:// paths in SQL and COPY."
 sidebar_position: 1
 split: headings
 ---
@@ -113,7 +115,7 @@ Temporary credentials, for example from AWS STS, come with a session token. Put 
 
 The server does not renew them: when they expire, create the secret again with fresh ones.
 
-`PROVIDER credential_chain` is not available for `s3` secrets:
+A secret with `PROVIDER credential_chain` finds the credentials itself, from the server's environment, an AWS profile, SSO, a `credential_process` or a role to assume, and fetches them again before they expire. [Credential chain](./credentials.md#credential-chain) lists its options:
 
 <SqlLogicTest id="data/object-storage/index/credential_chain" />
 

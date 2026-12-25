@@ -1,8 +1,9 @@
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/common/multi_file/multi_file_list.hpp"
 #include "iresearch/common/multi_file/multi_file_reader.hpp"
 #include "iresearch/common/multi_file/multi_file_states.hpp"
 #include "iresearch/common/multi_file/table_function_multi_file.hpp"
-#include "iresearch/common/mutex.hpp"
+#include <absl/synchronization/mutex.h>
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
 #include "iresearch/json/json_common.hpp"
@@ -18,23 +19,23 @@ namespace duckdb {
 
 struct ReadSingleJSONFileData : public JSONScanData {
 	OpenFileInfo file;
-	vector<LogicalType> types;
+	std::vector<LogicalType> types;
 	JSONReaderOptions parsed_options;
 	idx_t file_size = 0;
 
-	shared_ptr<JsonSource> TakeBindSource() const {
-		lock_guard<mutex> guard(bind_source_lock);
+	std::shared_ptr<JsonSource> TakeBindSource() const {
+		absl::MutexLock guard(bind_source_lock);
 		return std::move(bind_source);
 	}
 
-	void SetBindSource(shared_ptr<JsonSource> source) {
-		lock_guard<mutex> guard(bind_source_lock);
+	void SetBindSource(std::shared_ptr<JsonSource> source) {
+		absl::MutexLock guard(bind_source_lock);
 		bind_source = std::move(source);
 	}
 
 private:
-	mutable mutex bind_source_lock;
-	mutable shared_ptr<JsonSource> bind_source;
+	mutable absl::Mutex bind_source_lock;
+	mutable std::shared_ptr<JsonSource> bind_source;
 };
 
 struct ReadSingleJSONFileGlobalState : public GlobalTableFunctionState {
@@ -44,15 +45,15 @@ public:
 	}
 
 public:
-	unique_ptr<JsonScanGlobal> global;
-	vector<column_t> projection_ids;
-	vector<LogicalType> scanned_types;
+	std::unique_ptr<JsonScanGlobal> global;
+	std::vector<column_t> projection_ids;
+	std::vector<LogicalType> scanned_types;
 };
 
 struct ReadSingleJSONFileLocalState : public LocalTableFunctionState {
 public:
 	ReadSingleJSONFileLocalState(ClientContext &context, JsonScanGlobal &global,
-	                             const vector<LogicalType> &scanned_types)
+	                             const std::vector<LogicalType> &scanned_types)
 	    : scan(global) {
 		if (!scanned_types.empty()) {
 			all_columns.Initialize(BufferAllocator::Get(context), scanned_types);
@@ -65,10 +66,10 @@ public:
 	bool claimed_externally = false;
 };
 
-static unique_ptr<FunctionData> ReadSingleJSONFileBind(ClientContext &context, TableFunctionBindInput &input,
-                                                       vector<LogicalType> &return_types, vector<Identifier> &names) {
+static std::unique_ptr<FunctionData> ReadSingleJSONFileBind(ClientContext &context, TableFunctionBindInput &input,
+                                                       std::vector<LogicalType> &return_types, std::vector<Identifier> &names) {
 	auto &file_input = TableFunctionFileBindInput::Get(input);
-	auto result = make_uniq<ReadSingleJSONFileData>();
+	auto result = std::make_unique<ReadSingleJSONFileData>();
 	auto &options = result->options;
 	const bool scan_bound = file_input.expected_bind_data;
 	D_ASSERT(!scan_bound || file_input.HasExpectedSchema());
@@ -99,9 +100,6 @@ static unique_ptr<FunctionData> ReadSingleJSONFileBind(ClientContext &context, T
 		}
 	}
 	result->parsed_options = options;
-	if (input.inputs[0].IsNull()) {
-		throw BinderException("read_single_json_file requires a non-NULL file name");
-	}
 	if (scan_bound) {
 		// the schema of the scan was already determined - read this file exactly the way it was determined, so that
 		// every file of the scan produces the same columns from the same JSON keys
@@ -115,7 +113,7 @@ static unique_ptr<FunctionData> ReadSingleJSONFileBind(ClientContext &context, T
 		result->key_names = source.key_names;
 		result->feature_columns = source.feature_columns;
 		// the date/timestamp formats that auto-detection settled on are part of how the scan is read
-		result->date_format_map = make_uniq<DateFormatMap>(*source.date_format_map);
+		result->date_format_map = std::make_unique<DateFormatMap>(*source.date_format_map);
 		JSONScan::FinalizeBind(*result, result->options.name_list);
 		names = result->options.name_list;
 		return_types = result->options.sql_type_list;
@@ -134,8 +132,8 @@ static unique_ptr<FunctionData> ReadSingleJSONFileBind(ClientContext &context, T
 	// when this function is wrapped into a multi-file function. This is only needed when the columns are not known
 	result->keep_structure = options.name_list.empty();
 
-	SimpleMultiFileList file_list(vector<OpenFileInfo> {result->file});
-	vector<shared_ptr<JsonSource>> sampled_sources;
+	SimpleMultiFileList file_list(std::vector<OpenFileInfo> {result->file});
+	std::vector<std::shared_ptr<JsonSource>> sampled_sources;
 	JSONScan::BindSchema(context, *result, file_list, sampled_sources, return_types, names);
 	JSONScan::FinalizeBind(*result, names);
 	result->types = return_types;
@@ -146,10 +144,10 @@ static unique_ptr<FunctionData> ReadSingleJSONFileBind(ClientContext &context, T
 	return std::move(result);
 }
 
-static unique_ptr<GlobalTableFunctionState> ReadSingleJSONFileInitGlobal(ClientContext &context,
+static std::unique_ptr<GlobalTableFunctionState> ReadSingleJSONFileInitGlobal(ClientContext &context,
                                                                          TableFunctionInitInput &input) {
 	auto &json_data = input.bind_data->Cast<ReadSingleJSONFileData>();
-	auto result = make_uniq<ReadSingleJSONFileGlobalState>();
+	auto result = std::make_unique<ReadSingleJSONFileGlobalState>();
 	JsonScanColumns gstate;
 	gstate.transform_options = json_data.transform_options;
 
@@ -190,6 +188,7 @@ static unique_ptr<GlobalTableFunctionState> ReadSingleJSONFileInitGlobal(ClientC
 	}
 	gstate.filter_set = input.filters.get();
 	if (input.filters) {
+		irs::containers::ReserveMore(gstate.filters, input.filters->FilterCount());
 		for (auto &entry : *input.filters) {
 			JsonScanFilter filter {entry.GetIndex(), optional_idx(), entry.Filter()};
 			for (idx_t i = 0; i < gstate.column_ids.size(); i++) {
@@ -202,19 +201,19 @@ static unique_ptr<GlobalTableFunctionState> ReadSingleJSONFileInitGlobal(ClientC
 	}
 	auto source = json_data.TakeBindSource();
 	if (!source) {
-		source = make_shared_ptr<JsonSource>(context, json_data.file, json_data.options.compression);
+		source = std::make_shared<JsonSource>(context, json_data.file, json_data.options.compression);
 	}
 	const bool parallel = TaskScheduler::QueryThreads(context) > 1;
-	result->global = make_uniq<JsonScanGlobal>(context, json_data, source, std::move(gstate), parallel);
+	result->global = std::make_unique<JsonScanGlobal>(context, json_data, source, std::move(gstate), parallel);
 	source->ReadInOrder();
 	return std::move(result);
 }
 
-static unique_ptr<LocalTableFunctionState> ReadSingleJSONFileInitLocal(ExecutionContext &context,
+static std::unique_ptr<LocalTableFunctionState> ReadSingleJSONFileInitLocal(ExecutionContext &context,
                                                                        TableFunctionInitInput &input,
                                                                        GlobalTableFunctionState *global_state) {
 	auto &gstate = global_state->Cast<ReadSingleJSONFileGlobalState>();
-	return make_uniq<ReadSingleJSONFileLocalState>(context.client, *gstate.global, gstate.scanned_types);
+	return std::make_unique<ReadSingleJSONFileLocalState>(context.client, *gstate.global, gstate.scanned_types);
 }
 
 static bool ReadSingleJSONFileClaimBatch(ClientContext &context, TableFunctionInput &input) {
@@ -246,10 +245,13 @@ static void ReadSingleJSONFileFunction(ClientContext &context, TableFunctionInpu
 			return;
 		}
 		lstate.scan.UseFilterOrder(input.filter_order);
-		if (lstate.scan.Scan(target) != 0) {
+		if (lstate.scan.Scan(target, input) != 0) {
 			if (projected) {
 				output.ReferenceColumns(target, gstate.projection_ids);
 			}
+			return;
+		}
+		if (input.async_result.GetResultType() == AsyncResultType::BLOCKED) {
 			return;
 		}
 		lstate.scan.Release();
@@ -258,19 +260,19 @@ static void ReadSingleJSONFileFunction(ClientContext &context, TableFunctionInpu
 
 //! Combine the schemas of several JSON files by merging the structures that were detected for them - this gives the
 //! same schema as running the auto-detection over all of the files at once
-static unique_ptr<FunctionData> ReadSingleJSONFileCombineSchema(ClientContext &context,
+static std::unique_ptr<FunctionData> ReadSingleJSONFileCombineSchema(ClientContext &context,
                                                                 TableFunctionCombineSchemaInput &input,
-                                                                vector<LogicalType> &return_types,
-                                                                vector<Identifier> &names) {
+                                                                std::vector<LogicalType> &return_types,
+                                                                std::vector<Identifier> &names) {
 	auto &first = input.bind_data[0].get().Cast<ReadSingleJSONFileData>();
 	if (!first.structure) {
 		D_ASSERT(!first.parsed_options.name_list.empty());
-		auto result = make_uniq<ReadSingleJSONFileData>();
+		auto result = std::make_unique<ReadSingleJSONFileData>();
 		result->options = first.options;
 		result->parsed_options = first.parsed_options;
 		result->key_names = first.key_names;
 		result->feature_columns = first.feature_columns;
-		result->date_format_map = make_uniq<DateFormatMap>(*first.date_format_map);
+		result->date_format_map = std::make_unique<DateFormatMap>(*first.date_format_map);
 		JSONScan::FinalizeBind(*result, names);
 		result->types = return_types;
 		return std::move(result);
@@ -293,7 +295,7 @@ static unique_ptr<FunctionData> ReadSingleJSONFileCombineSchema(ClientContext &c
 	}
 	// the result describes how every file of the scan is read - it is the bind the auto-detection would have
 	// produced if it had run over all of the sampled files at once
-	auto result = make_uniq<ReadSingleJSONFileData>();
+	auto result = std::make_unique<ReadSingleJSONFileData>();
 	result->options = first_file->options;
 	result->parsed_options = first_file->parsed_options;
 	if (first_file->record_type_auto_detected) {
@@ -301,7 +303,7 @@ static unique_ptr<FunctionData> ReadSingleJSONFileCombineSchema(ClientContext &c
 		result->options.record_type = JSONRecordType::AUTO_DETECT;
 	}
 	// the date/timestamp formats that were settled on while detecting the structure are carried over
-	result->date_format_map = make_uniq<DateFormatMap>(*first_file->date_format_map);
+	result->date_format_map = std::make_unique<DateFormatMap>(*first_file->date_format_map);
 	// the merged structure describes the schema of the scan by itself
 	return_types.clear();
 	names.clear();
@@ -327,15 +329,15 @@ static double ReadSingleJSONFileProgress(ClientContext &context, const FunctionD
 	return 100.0 * global_state->Cast<ReadSingleJSONFileGlobalState>().global->Progress();
 }
 
-static unique_ptr<NodeStatistics> ReadSingleJSONFileCardinality(ClientContext &context, const FunctionData *bind_data) {
+static std::unique_ptr<NodeStatistics> ReadSingleJSONFileCardinality(ClientContext &context, const FunctionData *bind_data) {
 	auto &json_data = bind_data->Cast<ReadSingleJSONFileData>();
 	if (json_data.estimated_cardinality_per_file.IsValid()) {
-		return make_uniq<NodeStatistics>(json_data.estimated_cardinality_per_file.GetIndex());
+		return std::make_unique<NodeStatistics>(json_data.estimated_cardinality_per_file.GetIndex());
 	}
 	if (json_data.file_size) {
-		return EstimateRows(json_data.file_size, MaxValue<idx_t>(json_data.types.size(), 1) * 5);
+		return EstimateRows(json_data.file_size, std::max<idx_t>(json_data.types.size(), 1) * 5);
 	}
-	return make_uniq<NodeStatistics>(42);
+	return std::make_unique<NodeStatistics>(42);
 }
 
 namespace {
@@ -366,7 +368,7 @@ bool ReadSingleJSONFileSupportsLookup(optional_ptr<const FunctionData> bind_data
 
 } // namespace
 
-TableFunction JSONFunctions::GetReadSingleJSONFileTableFunction(shared_ptr<JSONScanInfo> function_info) {
+TableFunction JSONFunctions::GetReadSingleJSONFileTableFunction(std::shared_ptr<JSONScanInfo> function_info) {
 	const auto scan_type = function_info->type;
 	TableFunction table_function(
 	    "read_single_json_file", FunctionSignature().AddPositionalOnly("path", LogicalType::VARCHAR),
@@ -385,7 +387,7 @@ TableFunction JSONFunctions::GetReadSingleJSONFileTableFunction(shared_ptr<JSONS
 	return table_function;
 }
 
-TableFunction JSONFunctions::GetJSONTableFunction(Identifier name, shared_ptr<JSONScanInfo> function_info) {
+TableFunction JSONFunctions::GetJSONTableFunction(Identifier name, std::shared_ptr<JSONScanInfo> function_info) {
 	// every JSON read function is the single-file JSON reader wrapped into a multi-file function
 	auto single_file_function = GetReadSingleJSONFileTableFunction(std::move(function_info));
 	TableFunctionMultiFileSettings settings;
@@ -405,17 +407,17 @@ TableFunction JSONFunctions::GetJSONTableFunction(Identifier name, shared_ptr<JS
 	                                                     std::move(settings));
 }
 
-static TableFunctionSet CreateJSONFunctionSet(Identifier name, shared_ptr<JSONScanInfo> function_info) {
+static TableFunctionSet CreateJSONFunctionSet(Identifier name, std::shared_ptr<JSONScanInfo> function_info) {
 	return MultiFileReader::CreateFunctionSet(
 	    JSONFunctions::GetJSONTableFunction(std::move(name), std::move(function_info)));
 }
 
-static shared_ptr<JSONScanInfo> ReadJSONInfo(JSONFormat format) {
-	return make_shared_ptr<JSONScanInfo>(JSONScanType::READ_JSON, format, JSONRecordType::AUTO_DETECT, true);
+static std::shared_ptr<JSONScanInfo> ReadJSONInfo(JSONFormat format) {
+	return std::make_shared<JSONScanInfo>(JSONScanType::READ_JSON, format, JSONRecordType::AUTO_DETECT, true);
 }
 
-static shared_ptr<JSONScanInfo> ReadJSONObjectsInfo(JSONFormat format) {
-	return make_shared_ptr<JSONScanInfo>(JSONScanType::READ_JSON_OBJECTS, format, JSONRecordType::RECORDS, false);
+static std::shared_ptr<JSONScanInfo> ReadJSONObjectsInfo(JSONFormat format) {
+	return std::make_shared<JSONScanInfo>(JSONScanType::READ_JSON_OBJECTS, format, JSONRecordType::RECORDS, false);
 }
 
 TableFunctionSet JSONFunctions::GetReadSingleJSONFileFunction() {

@@ -10,6 +10,8 @@
 #include "iresearch/database_connector/functions/configure_pool.hpp"
 
 #include "iresearch/postgres/storage/postgres_catalog.hpp"
+#include "iresearch/main/config.hpp"
+#include "iresearch/main/settings.hpp"
 
 namespace duckdb {
 
@@ -30,7 +32,7 @@ bool PostgresConnectionPool::TryGetConnection(PostgresPoolConnection &connection
 
 std::unique_ptr<PostgresConnection> PostgresConnectionPool::CreateNewConnection() {
 	auto conn = PostgresConnection::Open(postgres_catalog.GetConnectionString(), postgres_catalog.attach_path);
-	return make_uniq<PostgresConnection>(std::move(conn));
+	return std::make_unique<PostgresConnection>(std::move(conn));
 }
 
 bool PostgresConnectionPool::CheckConnectionHealthy(PostgresConnection &conn) {
@@ -105,11 +107,11 @@ bool PostgresConnectionPool::PoolEnabled() {
 	return GetMaxConnections() > 0;
 }
 
-void PostgresConnectionPool::ValidatePoolAcquireMode(ClientContext &context, SetScope scope, Value &parameter) {
+void PgPoolAcquireModeSetting::OnSet(SettingCallbackInfo &info, Value &parameter) {
 	dbconnector::pool::AcquireMode mode = dbconnector::pool::AcquireModeHelpers::FromString(parameter.ToString());
 	if (mode != dbconnector::pool::AcquireMode::FORCE) {
 		Value pool_size_val;
-		if (context.TryGetCurrentSetting("pg_pool_max_connections", pool_size_val)) {
+		if (info.config.TryGetCurrentSetting(PgPoolMaxConnectionsSetting::Name, pool_size_val)) {
 			auto pool_size = pool_size_val.GetValue<uint64_t>();
 			if (pool_size == 0) {
 				throw InvalidInputException(
@@ -120,7 +122,7 @@ void PostgresConnectionPool::ValidatePoolAcquireMode(ClientContext &context, Set
 	}
 }
 
-static shared_ptr<PostgresConnectionPool> GetConnnectionPoolFromCatalog(Catalog &catalog) {
+static std::shared_ptr<PostgresConnectionPool> GetConnnectionPoolFromCatalog(Catalog &catalog) {
 	if (catalog.GetCatalogType() != "postgres") {
 		return nullptr;
 	}

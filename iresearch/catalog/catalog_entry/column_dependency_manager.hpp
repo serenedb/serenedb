@@ -9,10 +9,10 @@
 #pragma once
 
 #include "iresearch/common/case_insensitive_map.hpp"
-#include "iresearch/common/string.hpp"
+#include <string>
 #include "iresearch/parser/column_list.hpp"
-#include "iresearch/common/set.hpp"
-#include "iresearch/common/stack.hpp"
+#include <set>
+#include <stack>
 #include "iresearch/common/index_map.hpp"
 
 namespace duckdb {
@@ -28,10 +28,10 @@ public:
 
 public:
 	//! Get the bind order that ensures dependencies are resolved before dependents are
-	stack<LogicalIndex> GetBindOrder(const ColumnList &columns);
+	std::stack<LogicalIndex> GetBindOrder(const ColumnList &columns);
 
 	//! Adds a connection between the dependent and its dependencies
-	void AddGeneratedColumn(LogicalIndex index, const vector<LogicalIndex> &indices, bool root = true);
+	void AddGeneratedColumn(LogicalIndex index, const std::vector<LogicalIndex> &indices, bool root = true);
 	//! Add a generated column from a column definition
 	void AddGeneratedColumn(const ColumnDefinition &column, const ColumnList &list);
 

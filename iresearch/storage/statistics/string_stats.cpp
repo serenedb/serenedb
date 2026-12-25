@@ -8,7 +8,7 @@
 #include "iresearch/common/types/vector.hpp"
 #include "iresearch/main/error_manager.hpp"
 #include "iresearch/storage/statistics/base_statistics.hpp"
-#include "utf8proc_wrapper.hpp"
+#include "iresearch/utils/utf8_utils.hpp"
 #include "iresearch/common/types/blob.hpp"
 #include "iresearch/storage/statistics/stats_writer.hpp"
 
@@ -170,8 +170,8 @@ Value StringStats::TryGetValidMin(const BaseStatistics &stats) {
 	if (GetMinType(stats) == StringStatsType::EXACT_STATS) {
 		return Value(std::move(min));
 	}
-	string result;
-	if (!Utf8Proc::ValidLowerBound(min, result)) {
+	std::string result;
+	if (!irs::utf8_utils::ValidLowerBound(min, result)) {
 		return Value();
 	}
 	return Value(std::move(result));
@@ -182,8 +182,8 @@ Value StringStats::TryGetValidMax(const BaseStatistics &stats) {
 	if (GetMaxType(stats) == StringStatsType::EXACT_STATS) {
 		return Value(std::move(max));
 	}
-	string result;
-	if (!Utf8Proc::ValidUpperBound(max, result)) {
+	std::string result;
+	if (!irs::utf8_utils::ValidUpperBound(max, result)) {
 		return Value();
 	}
 	return Value(std::move(result));
@@ -433,13 +433,13 @@ void StringStats::FromConstant(BaseStatistics &stats, string_t value) {
 }
 
 struct StringData {
-	unique_ptr<data_t[]> data;
+	std::unique_ptr<data_t[]> data;
 	idx_t capacity = 0;
 
 	string_t AssignString(const string_t &value) {
 		if (value.GetSize() > capacity) {
 			auto next_capacity = NextPowerOfTwo(value.GetSize());
-			data = make_uniq_array<data_t>(next_capacity);
+			data = std::make_unique<data_t[]>(next_capacity);
 			capacity = next_capacity;
 		}
 		memcpy(data.get(), value.GetData(), value.GetSize());
@@ -456,7 +456,7 @@ string_t StringStats::AssignString(BaseStatistics &stats, const string_t &input,
 		return input;
 	}
 	if (!stats.extra_data) {
-		stats.extra_data = make_uniq<StringStatsExtraData>();
+		stats.extra_data = std::make_unique<StringStatsExtraData>();
 	}
 	auto &extra_data = stats.extra_data->Cast<StringStatsExtraData>();
 	auto data_idx = is_min ? 0ULL : 1ULL;
@@ -545,9 +545,9 @@ void StringStats::Merge(BaseStatistics &stats, const StringStatsData &other_data
 	MergeStats(stats, string_data.max, string_data.max_type, other_data.max, other_data.max_type, false);
 	string_data.has_unicode = string_data.has_unicode || other_data.has_unicode;
 	string_data.has_max_string_length = string_data.has_max_string_length && other_data.has_max_string_length;
-	string_data.max_string_length = MaxValue<uint32_t>(string_data.max_string_length, other_data.max_string_length);
+	string_data.max_string_length = std::max<uint32_t>(string_data.max_string_length, other_data.max_string_length);
 	string_data.has_min_string_length = string_data.has_min_string_length && other_data.has_min_string_length;
-	string_data.min_string_length = MinValue<uint32_t>(string_data.min_string_length, other_data.min_string_length);
+	string_data.min_string_length = std::min<uint32_t>(string_data.min_string_length, other_data.min_string_length);
 	if (merge_type == StatsMergeType::EXPAND_BOUNDS) {
 		// when expanding bounds we cannot sum total_string_length — the other side may overlap with our data
 		string_data.has_total_string_length = false;
@@ -634,7 +634,7 @@ FilterPropagateResult StringStats::CheckZonemap(const BaseStatistics &stats, Exp
 	// "bbbbbbbbbbbb\0" -- the min bound is obviously larger than the constant.
 	auto min = string_data.min;
 	auto min_type = string_data.min_type;
-	string min_bound;
+	std::string min_bound;
 	auto min_string_length = MinStringLength(stats);
 	if (min_type == StringStatsType::TRUNCATED_STATS && constant.GetSize() == min.GetSize() &&
 	    min_string_length.IsValid() && min_string_length.GetIndex() > constant.GetSize() &&
@@ -744,12 +744,12 @@ void StringStats::Verify(const BaseStatistics &stats, const Vector &vector, cons
 			    stats.ToString(), vector.ToString());
 		}
 		if (stats.GetType().id() == LogicalTypeId::VARCHAR && !string_data.has_unicode) {
-			auto unicode = Utf8Proc::Analyze(data, len);
-			if (unicode == UnicodeType::UTF8) {
+			auto unicode = irs::utf8_utils::Analyze(data, len);
+			if (unicode == irs::utf8_utils::UnicodeType::Utf8) {
 				throw InternalException("Statistics mismatch: string value contains unicode, but statistics says it "
 				                        "shouldn't.\nStatistics: %s\nVector: %s",
 				                        stats.ToString(), vector.ToString());
-			} else if (unicode == UnicodeType::INVALID) {
+			} else if (unicode == irs::utf8_utils::UnicodeType::Invalid) {
 				throw InternalException("Invalid unicode detected in vector: %s", vector.ToString());
 			}
 		}

@@ -9,11 +9,11 @@
 namespace duckdb {
 
 PhysicalComparisonJoin::PhysicalComparisonJoin(PhysicalPlan &physical_plan, LogicalOperator &op,
-                                               PhysicalOperatorType type, vector<JoinCondition> conditions_p,
+                                               PhysicalOperatorType type, std::vector<JoinCondition> conditions_p,
                                                JoinType join_type, idx_t estimated_cardinality)
     : PhysicalJoin(physical_plan, op, type, join_type, estimated_cardinality) {
-	vector<JoinCondition> comparison_conditions;
-	vector<JoinCondition> arbitrary_conditions;
+	std::vector<JoinCondition> comparison_conditions;
+	std::vector<JoinCondition> arbitrary_conditions;
 
 	for (auto &cond : conditions_p) {
 		if (cond.IsComparison()) {
@@ -30,23 +30,23 @@ PhysicalComparisonJoin::PhysicalComparisonJoin(PhysicalPlan &physical_plan, Logi
 	}
 }
 
-InsertionOrderPreservingMap<string> PhysicalComparisonJoin::ParamsToString() const {
-	InsertionOrderPreservingMap<string> result;
+InsertionOrderPreservingMap<std::string> PhysicalComparisonJoin::ParamsToString() const {
+	InsertionOrderPreservingMap<std::string> result;
 	result["Join Type"] = magic_enum::enum_name(join_type);
 	result["Conditions"] = absl::StrCat(
 	    absl::StrJoin(conditions, "\n",
-	                  [](string *out, const JoinCondition &join_condition) {
+	                  [](std::string *out, const JoinCondition &join_condition) {
 		                  D_ASSERT(join_condition.IsComparison());
 		                  absl::StrAppend(out, join_condition.GetLHS().GetName().GetIdentifierName(), " ",
 		                                  ExpressionTypeToOperator(join_condition.GetComparisonType()), " ",
 		                                  join_condition.GetRHS().GetName().GetIdentifierName());
 	                  }),
-	    predicate && !conditions.empty() ? "\n" : "", predicate ? predicate->ToString() : string());
+	    predicate && !conditions.empty() ? "\n" : "", predicate ? predicate->ToString() : std::string());
 	SetEstimatedCardinality(result, estimated_cardinality);
 	return result;
 }
 
-void PhysicalComparisonJoin::ReorderConditions(vector<JoinCondition> &conditions) {
+void PhysicalComparisonJoin::ReorderConditions(std::vector<JoinCondition> &conditions) {
 	// we reorder conditions so the ones with COMPARE_EQUAL occur first
 	// check if this is already the case
 	bool is_ordered = true;
@@ -76,9 +76,9 @@ void PhysicalComparisonJoin::ReorderConditions(vector<JoinCondition> &conditions
 		return;
 	}
 
-	vector<JoinCondition> equal_conditions;
-	vector<JoinCondition> non_equi_conditions;
-	vector<JoinCondition> arbitrary_conditions;
+	std::vector<JoinCondition> equal_conditions;
+	std::vector<JoinCondition> non_equi_conditions;
+	std::vector<JoinCondition> arbitrary_conditions;
 
 	for (auto &cond : conditions) {
 		if (!cond.IsComparison()) {

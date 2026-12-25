@@ -26,52 +26,23 @@ namespace duckdb {
 class ClientContext;
 class TableRef;
 
-struct ReplacementScanData {
-public:
-	virtual ~ReplacementScanData() {
-	}
-
-public:
-	template <class TARGET>
-	TARGET &Cast() {
-		DynamicCastCheck<TARGET>(this);
-		return reinterpret_cast<TARGET &>(*this);
-	}
-	template <class TARGET>
-	const TARGET &Cast() const {
-		DynamicCastCheck<TARGET>(this);
-		return reinterpret_cast<const TARGET &>(*this);
-	}
-};
-
 struct ReplacementScanInput {
 public:
 	ReplacementScanInput(QualifiedName name_p, CatalogEntryRetriever &retriever_p)
-	    : name(std::move(name_p)), catalog_name(name.Catalog().GetIdentifierName()),
-	      schema_name(name.Schema().GetIdentifierName()), table_name(name.Name().GetIdentifierName()),
-	      retriever(retriever_p) {
+	    : name(std::move(name_p)), retriever(retriever_p) {
 	}
 
 public:
 	//! The (optionally qualified) name being looked up
 	QualifiedName name;
-	//! Backwards-compatible accessors pointing into the QualifiedName above
-	const string &catalog_name;
-	const string &schema_name;
-	const string &table_name;
 	CatalogEntryRetriever &retriever;
 };
 
-typedef unique_ptr<TableRef> (*replacement_scan_t)(ClientContext &context, ReplacementScanInput &input,
-                                                   optional_ptr<ReplacementScanData> data);
+typedef std::unique_ptr<TableRef> (*replacement_scan_t)(ClientContext &context, ReplacementScanInput &input);
 
 //! Replacement table scans are automatically attempted when a table name cannot be found in the schema
 //! This allows you to do e.g. SELECT * FROM 'filename.csv', and automatically convert this into a CSV scan
 struct ReplacementScan {
-	explicit ReplacementScan(replacement_scan_t function, unique_ptr<ReplacementScanData> data_p = nullptr)
-	    : function(function), data(std::move(data_p)) {
-	}
-
 	static bool CanReplace(std::string_view table_name, std::span<const std::string_view> extensions) {
 		const auto lower_table_name = absl::AsciiStrToLower(table_name);
 		std::string_view lower_name = lower_table_name;
@@ -87,8 +58,8 @@ struct ReplacementScan {
 	}
 
 	//! Joins every component of the name, which can be qualified deeper than [catalog, schema]
-	static string GetFullPath(const QualifiedName &name) {
-		string table_name;
+	static std::string GetFullPath(const QualifiedName &name) {
+		std::string table_name;
 		for (auto &component : name.Path()) {
 			if (component.empty()) {
 				continue;
@@ -98,12 +69,9 @@ struct ReplacementScan {
 		return table_name;
 	}
 
-	static string GetFullPath(ReplacementScanInput &input) {
+	static std::string GetFullPath(ReplacementScanInput &input) {
 		return GetFullPath(input.name);
 	}
-
-	replacement_scan_t function;
-	unique_ptr<ReplacementScanData> data;
 };
 
 } // namespace duckdb

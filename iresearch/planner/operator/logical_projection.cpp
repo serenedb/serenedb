@@ -7,37 +7,37 @@
 
 namespace duckdb {
 
-LogicalProjection::LogicalProjection(TableIndex table_index, vector<unique_ptr<Expression>> select_list)
+LogicalProjection::LogicalProjection(TableIndex table_index, std::vector<std::unique_ptr<Expression>> select_list)
     : LogicalOperator(LogicalOperatorType::LOGICAL_PROJECTION, std::move(select_list)), table_index(table_index) {
 }
 
-static vector<unique_ptr<Expression>> IdentityExpressions(LogicalOperator &child) {
+static std::vector<std::unique_ptr<Expression>> IdentityExpressions(LogicalOperator &child) {
 	auto bindings = child.GetColumnBindings();
-	vector<unique_ptr<Expression>> expressions;
+	std::vector<std::unique_ptr<Expression>> expressions;
 	expressions.reserve(bindings.size());
 	for (idx_t i = 0; i < bindings.size(); i++) {
-		expressions.push_back(make_uniq<BoundColumnRefExpression>(child.types[i], bindings[i]));
+		expressions.push_back(std::make_unique<BoundColumnRefExpression>(child.types[i], bindings[i]));
 	}
 	return expressions;
 }
 
-unique_ptr<LogicalProjection> LogicalProjection::CreateIdentity(TableIndex table_index,
-                                                                unique_ptr<LogicalOperator> child) {
+std::unique_ptr<LogicalProjection> LogicalProjection::CreateIdentity(TableIndex table_index,
+                                                                std::unique_ptr<LogicalOperator> child) {
 	child->ResolveOperatorTypes();
-	auto projection = make_uniq<LogicalProjection>(table_index, IdentityExpressions(*child));
+	auto projection = std::make_unique<LogicalProjection>(table_index, IdentityExpressions(*child));
 	projection->children.push_back(std::move(child));
 	return projection;
 }
 
-unique_ptr<LogicalProjection> LogicalProjection::CreateResolvedIdentity(TableIndex table_index,
-                                                                        unique_ptr<LogicalOperator> child) {
-	auto projection = make_uniq<LogicalProjection>(table_index, IdentityExpressions(*child));
+std::unique_ptr<LogicalProjection> LogicalProjection::CreateResolvedIdentity(TableIndex table_index,
+                                                                        std::unique_ptr<LogicalOperator> child) {
+	auto projection = std::make_unique<LogicalProjection>(table_index, IdentityExpressions(*child));
 	projection->types = child->types;
 	projection->children.push_back(std::move(child));
 	return projection;
 }
 
-vector<ColumnBinding> LogicalProjection::GetColumnBindings() {
+std::vector<ColumnBinding> LogicalProjection::GetColumnBindings() {
 	return GenerateColumnBindings(table_index, expressions.size());
 }
 
@@ -47,11 +47,11 @@ void LogicalProjection::ResolveTypes() {
 	}
 }
 
-vector<TableIndex> LogicalProjection::GetTableIndex() const {
-	return vector<TableIndex> {table_index};
+std::vector<TableIndex> LogicalProjection::GetTableIndex() const {
+	return std::vector<TableIndex> {table_index};
 }
 
-string LogicalProjection::GetName() const {
+std::string LogicalProjection::GetName() const {
 #ifdef DEBUG
 	if (DBConfigOptions::debug_print_bindings) {
 		return absl::StrCat(LogicalOperator::GetName(), " #", table_index.index);
@@ -87,7 +87,7 @@ bool LogicalProjection::IsComputed(const Expression &expression) {
 	return expression_class != ExpressionClass::BOUND_COLUMN_REF && expression_class != ExpressionClass::BOUND_CONSTANT;
 }
 
-bool LogicalProjection::TryInline(optional_ptr<LogicalOperator> op, std::span<unique_ptr<Expression>> inputs,
+bool LogicalProjection::TryInline(optional_ptr<LogicalOperator> op, std::span<std::unique_ptr<Expression>> inputs,
                                   TableIndex table) {
 	return TryInline(op, inputs, [&](const BoundColumnRefExpression &ref) {
 		const auto &binding = ref.Binding();
@@ -109,7 +109,7 @@ bool LogicalProjection::TryInlineChild(LogicalOperator &op) {
 	return true;
 }
 
-bool LogicalProjection::TryInlineChild(LogicalOperator &op, const unordered_set<TableIndex> &children) {
+bool LogicalProjection::TryInlineChild(LogicalOperator &op, const irs::containers::NodeHashSet<TableIndex> &children) {
 	return op.children.size() == 1 && op.children[0]->type == LogicalOperatorType::LOGICAL_PROJECTION &&
 	       children.contains(op.children[0]->Cast<LogicalProjection>().table_index) && TryInlineChild(op);
 }

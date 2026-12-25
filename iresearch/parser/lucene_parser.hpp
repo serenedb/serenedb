@@ -88,7 +88,12 @@ struct StringSpan {
     operator std::string_view() const { return {data, len}; }
 };
 
-#line 91 "iresearch/parser/lucene_parser.hpp"
+struct GapSpan {
+    uint32_t min;
+    uint32_t max;
+};
+
+#line 96 "iresearch/parser/lucene_parser.hpp"
 
 /* Token kinds.  */
 #ifndef YYTOKENTYPE
@@ -148,21 +153,21 @@ struct StringSpan {
 #if ! defined YYSTYPE && ! defined YYSTYPE_IS_DECLARED
 union YYSTYPE
 {
-#line 79 "iresearch/parser/lucene_parser.y"
+#line 84 "iresearch/parser/lucene_parser.y"
 
     StringSpan sv;
     // A number is a count where one is asked for and a term everywhere else,
     // so it carries both what it means and what it said.
-    struct { int value; StringSpan text; } num;
+    struct { int value; bool fits; StringSpan text; } num;
     struct { bool has_value; float value; } fuzzy;
     // A float is a threshold where one is asked for and a term everywhere
     // else, the same way a number is.
-    struct { float value; StringSpan text; } flt;
+    struct { float value; bool fits; StringSpan text; } flt;
     float fnum;
-    struct { int min; int max; } gap;
+    struct { GapSpan value; bool fits; StringSpan text; } gap;
     irs::Filter* filter;
 
-#line 165 "iresearch/parser/lucene_parser.hpp"
+#line 170 "iresearch/parser/lucene_parser.hpp"
 
 };
 typedef union YYSTYPE YYSTYPE;

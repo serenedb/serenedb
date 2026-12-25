@@ -30,10 +30,15 @@
 #include <unistd.h>
 
 #include <cerrno>
+#include <chrono>
 #include <cstring>
 #include <iresearch/common/fault_points.hpp>
+#include <iresearch/network/asio_awaitable.hpp>
+#include <iresearch/network/asio_ns.hpp>
+#include <iresearch/network/io_thread_pool.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include <iresearch/utils/posix.hpp>
 #include <memory>
 #include <optional>
 #include <string>
@@ -43,11 +48,6 @@
 #include <yaclib/coro/coro.hpp>
 #include <yaclib/coro/future.hpp>
 #include <yaclib/coro/task.hpp>
-
-#include "network/asio_awaitable.h"
-#include "network/io_context.h"
-#include "network/socket.h"
-#include "server/utils/asio_ns.h"
 
 namespace sdb::network {
 
@@ -72,17 +72,16 @@ struct AcceptorOptions {
   std::string unix_group;
 };
 
-template<typename Session>
-class Acceptor final : public AcceptorBase,
-                       public std::enable_shared_from_this<Acceptor<Session>> {
-  static constexpr bool kUnix = Session::kSocketKind == SocketKind::Unix;
+template<typename Session, bool kUnix = false>
+class Acceptor final
+  : public AcceptorBase,
+    public std::enable_shared_from_this<Acceptor<Session, kUnix>> {
   using Protocol = std::conditional_t<kUnix, asio_ns::local::stream_protocol,
                                       asio_ns::ip::tcp>;
   using EndpointType = typename Protocol::endpoint;
-  using SocketType = typename Protocol::socket;
 
  public:
-  Acceptor(IoThreadPool& pool, const EndpointType& bind,
+  Acceptor(irs::network::IoThreadPool& pool, const EndpointType& bind,
            typename Session::Deps& deps, const AcceptorOptions& opts = {})
     : _pool{pool}, _acceptor{pool.Next().Context()}, _deps{deps}, _opts{opts} {
     asio_ns::error_code ec;
@@ -161,6 +160,7 @@ class Acceptor final : public AcceptorBase,
       _running = false;
       asio_ns::error_code ec;
       _acceptor.close(ec);
+      _pause.cancel();
       done.Notify();
     });
     done.WaitForNotification();
@@ -186,16 +186,23 @@ class Acceptor final : public AcceptorBase,
       _deps.sessions->Done();
     };
     bool accept_failing = false;
+    std::shared_ptr<Session> connection;
     while (_running) {
-      auto connection = duckdb::make_shared_ptr<Session>(_deps, _pool.Next());
+      if (!connection) {
+        connection = std::make_shared<Session>(_deps, _pool.Next());
+      }
       if (const auto ec = co_await AcceptInto(connection->Lowest()).NoThrow()) {
-        // Accept failed: either a clean shutdown closed the acceptor, or a
-        // transient error (e.g. fd exhaustion) -- drop this attempt and retry.
         if (!_running) {
           break;
         }
         if (!std::exchange(accept_failing, true)) {
           SDB_WARN(GENERAL, "accept failed: ", ec.message());
+        }
+        if (OutOfResources(ec)) {
+          _pause.expires_after(kAcceptPause);
+          co_await irs::network::Async<void>([this](auto&& handler) {
+            _pause.async_wait(std::forward<decltype(handler)>(handler));
+          }).NoThrow();
         }
         continue;
       }
@@ -220,11 +227,7 @@ class Acceptor final : public AcceptorBase,
         const int fd = connection->Lowest().native_handle();
         if (_opts.keepidle) {
           const int v = static_cast<int>(*_opts.keepidle);
-#ifdef TCP_KEEPIDLE
-          ::setsockopt(fd, IPPROTO_TCP, TCP_KEEPIDLE, &v, sizeof(v));
-#elif defined(TCP_KEEPALIVE)
-          ::setsockopt(fd, IPPROTO_TCP, TCP_KEEPALIVE, &v, sizeof(v));
-#endif
+          ::setsockopt(fd, IPPROTO_TCP, irs::kTcpKeepIdle, &v, sizeof(v));
         }
         if (_opts.keepintvl) {
           const int v = static_cast<int>(*_opts.keepintvl);
@@ -235,26 +238,52 @@ class Acceptor final : public AcceptorBase,
           ::setsockopt(fd, IPPROTO_TCP, TCP_KEEPCNT, &v, sizeof(v));
         }
       }
-      // Take the WaitGroup slot before posting Start: Stop() above is
+      // Take the WaitGroup slot before starting the session: Stop() above is
       // synchronous on this strand, so once Server::stop() releases the
       // group's hold every session-to-be is already counted.
       _deps.sessions->Add();
       absl::Cleanup release_slot = [this] { _deps.sessions->Done(); };
-      asio_ns::post(connection->Lowest().get_executor(),
-                    [connection] { connection->Start(); });
+      Session::Start(std::exchange(connection, nullptr));
       std::move(release_slot).Cancel();
     }
     co_return {};
   }
 
-  [[nodiscard]] auto AcceptInto(SocketType& peer) {
-    return Async<void>([this, &peer](auto&& handler) {
+  static bool OutOfResources(const asio_ns::error_code& ec) noexcept {
+    if (ec.category() != asio_ns::error::get_system_category()) {
+      return false;
+    }
+    switch (ec.value()) {
+      case EMFILE:
+      case ENFILE:
+      case ENOBUFS:
+      case ENOMEM:
+        return true;
+      default:
+        return false;
+    }
+  }
+
+  template<typename Socket>
+  [[nodiscard]] auto AcceptInto(Socket& peer) {
+    return irs::network::Async<void>([this, &peer](auto&& handler) {
+      SDB_IF_FAILURE("acceptor_out_of_descriptors") {
+        asio_ns::post(
+          _acceptor.get_executor(),
+          [handler = std::forward<decltype(handler)>(handler)]() mutable {
+            handler(asio_ns::error::no_descriptors);
+          });
+        return;
+      }
       _acceptor.async_accept(peer, std::forward<decltype(handler)>(handler));
     });
   }
 
-  IoThreadPool& _pool;
+  static constexpr auto kAcceptPause = std::chrono::milliseconds{100};
+
+  irs::network::IoThreadPool& _pool;
   typename Protocol::acceptor _acceptor;
+  asio_ns::steady_timer _pause{_acceptor.get_executor()};
   typename Session::Deps& _deps;
   AcceptorOptions _opts;
   bool _running{true};

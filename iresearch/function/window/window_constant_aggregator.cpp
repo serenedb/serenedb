@@ -28,7 +28,7 @@ public:
 	//! Reused result state container for the window functions
 	WindowAggregateStates statef;
 	//! Aggregate results
-	unique_ptr<Vector> results;
+	std::unique_ptr<Vector> results;
 };
 
 WindowConstantAggregatorGlobalState::WindowConstantAggregatorGlobalState(ClientContext &client,
@@ -39,7 +39,7 @@ WindowConstantAggregatorGlobalState::WindowConstantAggregatorGlobalState(ClientC
 	BuildPartitionOffsets(group_count, partition_mask);
 
 	//	Initialise the vector for caching the results
-	results = make_uniq<Vector>(aggregator.result_type, partition_offsets.size() - 1);
+	results = std::make_unique<Vector>(aggregator.result_type, partition_offsets.size() - 1);
 
 	//	Initialise the final states
 	statef.Initialize(partition_offsets.size() - 1);
@@ -180,9 +180,9 @@ WindowConstantAggregator::WindowConstantAggregator(BoundWindowExpression &wexpr,
 	}
 }
 
-unique_ptr<GlobalSinkState> WindowConstantAggregator::GetGlobalState(ClientContext &context, idx_t group_count,
+std::unique_ptr<GlobalSinkState> WindowConstantAggregator::GetGlobalState(ClientContext &context, idx_t group_count,
                                                                      const ValidityMask &partition_mask) const {
-	return make_uniq<WindowConstantAggregatorGlobalState>(context, *this, group_count, partition_mask);
+	return std::make_unique<WindowConstantAggregatorGlobalState>(context, *this, group_count, partition_mask);
 }
 
 void WindowConstantAggregator::Sink(ExecutionContext &context, DataChunk &sink_chunk, DataChunk &coll_chunk,
@@ -218,7 +218,7 @@ void WindowConstantAggregatorLocalState::Sink(ExecutionContext &context, DataChu
 			++partition;
 			partition_end = partition_offsets[partition + 1];
 		}
-		partition_end = MinValue(partition_end, chunk_end);
+		partition_end = std::min(partition_end, chunk_end);
 		auto end = partition_end - chunk_begin;
 
 		inputs.Reset();
@@ -288,7 +288,7 @@ void WindowConstantAggregator::Finalize(ExecutionContext &context, CollectionPtr
 	auto &lastate = sink.local_state.Cast<WindowConstantAggregatorLocalState>();
 
 	//	Single-threaded combine
-	lock_guard<mutex> finalize_guard(gastate.lock);
+	absl::MutexLock finalize_guard(gastate.lock);
 	lastate.statef.Combine(gastate.statef);
 	lastate.statef.Destroy();
 
@@ -297,9 +297,9 @@ void WindowConstantAggregator::Finalize(ExecutionContext &context, CollectionPtr
 	}
 }
 
-unique_ptr<LocalSinkState> WindowConstantAggregator::GetLocalState(ExecutionContext &context,
+std::unique_ptr<LocalSinkState> WindowConstantAggregator::GetLocalState(ExecutionContext &context,
                                                                    const GlobalSinkState &gstate) const {
-	return make_uniq<WindowConstantAggregatorLocalState>(context, gstate.Cast<WindowConstantAggregatorGlobalState>());
+	return std::make_unique<WindowConstantAggregatorLocalState>(context, gstate.Cast<WindowConstantAggregatorGlobalState>());
 }
 
 void WindowConstantAggregator::Evaluate(ExecutionContext &context, const DataChunk &bounds, Vector &result, idx_t count,

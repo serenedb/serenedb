@@ -19,7 +19,7 @@
 
 namespace duckdb {
 
-void Printer::RawPrint(OutputStream stream, const string &str) {
+void Printer::RawPrint(OutputStream stream, const std::string &str) {
 #ifndef DUCKDB_DISABLE_PRINT
 #ifdef DUCKDB_WINDOWS
 	if (IsTerminal(stream)) {
@@ -33,14 +33,14 @@ void Printer::RawPrint(OutputStream stream, const string &str) {
 #endif
 }
 
-void Printer::DefaultLinePrint(OutputStream stream, const string &str) {
+void Printer::DefaultLinePrint(OutputStream stream, const std::string &str) {
 	Printer::RawPrint(stream, absl::StrCat(str, "\n"));
 }
 
 line_printer_f Printer::line_printer = Printer::DefaultLinePrint;
 
 // LCOV_EXCL_START
-void Printer::Print(OutputStream stream, const string &str) {
+void Printer::Print(OutputStream stream, const std::string &str) {
 	Printer::line_printer(stream, str);
 }
 void Printer::Flush(OutputStream stream) {
@@ -49,7 +49,7 @@ void Printer::Flush(OutputStream stream) {
 #endif
 }
 
-void Printer::Print(const string &str) {
+void Printer::Print(const std::string &str) {
 	Printer::Print(OutputStream::STREAM_STDERR, str);
 }
 

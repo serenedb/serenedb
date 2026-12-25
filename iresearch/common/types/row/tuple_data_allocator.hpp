@@ -21,7 +21,7 @@ class ContinuousIdSet;
 
 struct TupleDataBlock {
 public:
-	TupleDataBlock(shared_ptr<BlockHandle> handle, idx_t capacity_p);
+	TupleDataBlock(std::shared_ptr<BlockHandle> handle, idx_t capacity_p);
 
 	//! Disable copy constructors
 	TupleDataBlock(const TupleDataBlock &other) = delete;
@@ -44,7 +44,7 @@ public:
 
 public:
 	//! The underlying row block
-	shared_ptr<BlockHandle> handle;
+	std::shared_ptr<BlockHandle> handle;
 	//! Capacity (in bytes)
 	idx_t capacity;
 	//! Occupied size (in bytes)
@@ -53,8 +53,8 @@ public:
 
 class TupleDataAllocator {
 public:
-	TupleDataAllocator(BufferManager &buffer_manager, shared_ptr<TupleDataLayout> layout_ptr, MemoryTag tag,
-	                   shared_ptr<ArenaAllocator> stl_allocator, QueryContext context = QueryContext());
+	TupleDataAllocator(BufferManager &buffer_manager, std::shared_ptr<TupleDataLayout> layout_ptr, MemoryTag tag,
+	                   std::shared_ptr<ArenaAllocator> stl_allocator, QueryContext context = QueryContext());
 	TupleDataAllocator(TupleDataAllocator &allocator);
 
 	~TupleDataAllocator();
@@ -74,6 +74,8 @@ public:
 	idx_t RowBlockCount() const;
 	//! Number of heap blocks
 	idx_t HeapBlockCount() const;
+	//! Bytes of the row and heap blocks, including their unused capacity
+	idx_t GetBlockAllocationSize() const;
 	//! Sets the partition index of this tuple data allocator
 	void SetPartitionIndex(idx_t index);
 	//! Gets the partition index of this tuple data allocator
@@ -109,13 +111,13 @@ public:
 private:
 	//! Internal function for InitializeChunkState
 	void InitializeChunkStateInternal(TupleDataPinState &pin_state, TupleDataChunkState &chunk_state, bool init_heap,
-	                                  unsafe_vector<reference<TupleDataChunkPart>> &parts,
+	                                  std::vector<std::reference_wrapper<TupleDataChunkPart>> &parts,
 	                                  optional_ptr<SortKeyPayloadState> sort_key_payload_state = nullptr);
 	//! Internal function for ReleaseOrStoreHandles
 	static void ReleaseOrStoreHandlesInternal(TupleDataSegment &segment,
-	                                          unsafe_arena_vector<BufferHandle> &pinned_row_handles,
+	                                          arena_vector<BufferHandle> &pinned_row_handles,
 	                                          buffer_handle_map_t &handles, const ContinuousIdSet &block_ids,
-	                                          unsafe_arena_vector<TupleDataBlock> &blocks,
+	                                          arena_vector<TupleDataBlock> &blocks,
 	                                          TupleDataPinProperties properties);
 	//! Create a row/heap block, store the handle in pin_state so the block stays pinned
 	void CreateRowBlock(TupleDataSegment &segment, TupleDataPinState &pin_state);
@@ -131,22 +133,22 @@ private:
 
 private:
 	//! Shared allocator for STL allocations
-	shared_ptr<ArenaAllocator> stl_allocator;
+	std::shared_ptr<ArenaAllocator> stl_allocator;
 	//! The buffer manager
 	BufferManager &buffer_manager;
 	//! The query context, used to attribute eviction/spill I/O to the query
 	QueryContext context;
 	//! The layout of the data
-	shared_ptr<TupleDataLayout> layout_ptr;
+	std::shared_ptr<TupleDataLayout> layout_ptr;
 	const TupleDataLayout &layout;
 	//! Memory tag (for keeping track what the allocated memory belongs to)
 	const MemoryTag tag;
 	//! Partition index (optional, if partitioned)
 	optional_idx partition_index;
 	//! Blocks storing the fixed-size rows
-	unsafe_arena_vector<TupleDataBlock> row_blocks;
+	arena_vector<TupleDataBlock> row_blocks;
 	//! Blocks storing the variable-size data of the fixed-size rows (e.g., string, list)
-	unsafe_arena_vector<TupleDataBlock> heap_blocks;
+	arena_vector<TupleDataBlock> heap_blocks;
 };
 
 } // namespace duckdb

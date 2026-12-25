@@ -1,6 +1,6 @@
 #include "iresearch/catalog/catalog_entry/aggregate_function_catalog_entry.hpp"
 #include "iresearch/common/operator/cast_operators.hpp"
-#include "iresearch/common/pair.hpp"
+#include <utility>
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/function/function_binder.hpp"
 #include "iresearch/function/scalar/generic_common.hpp"
@@ -32,7 +32,7 @@ void FunctionalDependencies::Remove(const Expression &expression) {
 	auto &candidates = entry->second;
 	for (idx_t i = 0; i < candidates.size(); i++) {
 		if (RefersToSameObject(candidates[i].get(), expression)) {
-			candidates.erase_at(i);
+			candidates.erase(candidates.begin() + i);
 			break;
 		}
 	}
@@ -76,8 +76,8 @@ hash_t FunctionalDependencies::Visit(const Expression &expression, bool &depende
 	return hash;
 }
 
-bool BaseSelectBinder::IsFunctionallyDependent(const unique_ptr<Expression> &expr,
-                                               const vector<reference<Expression>> &deps) {
+bool BaseSelectBinder::IsFunctionallyDependent(const std::unique_ptr<Expression> &expr,
+                                               const std::vector<std::reference_wrapper<Expression>> &deps) {
 	FunctionalDependencies dependencies;
 	for (auto &dep : deps) {
 		dependencies.Add(dep.get());
@@ -131,23 +131,23 @@ static Value NegatePercentileValue(const Value &v, const bool desc) {
 	}
 }
 
-static void NegatePercentileFractions(ClientContext &context, unique_ptr<Expression> &bound, bool desc) {
+static void NegatePercentileFractions(ClientContext &context, std::unique_ptr<Expression> &bound, bool desc) {
 	if (!bound->IsFoldable()) {
 		return;
 	}
 
 	Value value = ExpressionExecutor::EvaluateScalar(context, *bound);
 	if (value.type().id() == LogicalTypeId::LIST && !value.IsNull()) {
-		vector<Value> values;
+		std::vector<Value> values;
 		for (const auto &element_val : ListValue::GetChildren(value)) {
 			values.push_back(NegatePercentileValue(element_val, desc));
 		}
 		if (values.empty()) {
 			throw BinderException("Empty list in percentile not allowed");
 		}
-		bound = make_uniq<BoundConstantExpression>(Value::LIST(values));
+		bound = std::make_unique<BoundConstantExpression>(Value::LIST(values));
 	} else {
-		bound = make_uniq<BoundConstantExpression>(NegatePercentileValue(value, desc));
+		bound = std::make_unique<BoundConstantExpression>(NegatePercentileValue(value, desc));
 	}
 }
 
@@ -171,14 +171,14 @@ BindResult BaseSelectBinder::BindAggregate(FunctionExpression &aggr, AggregateFu
 	}
 	// first bind the child of the aggregate expression (if any)
 	this->bound_aggregate = true;
-	unique_ptr<Expression> bound_filter;
+	std::unique_ptr<Expression> bound_filter;
 	ErrorData error;
 
 	inside_aggregate_filter = true;
 	this->inside_aggregate = true;
 	auto initial_bound_column_count = GetBoundColumns().size();
 	// Now we bind the filter (if any)
-	unique_ptr<Expression> bound_filter_child;
+	std::unique_ptr<Expression> bound_filter_child;
 	if (aggr.Filter()) {
 		bound_filter_child = BindChild(aggr.FilterMutable(), 0, error);
 	}
@@ -204,7 +204,7 @@ BindResult BaseSelectBinder::BindAggregate(FunctionExpression &aggr, AggregateFu
 		}
 	}
 
-	vector<unique_ptr<Expression>> bound_arguments;
+	std::vector<std::unique_ptr<Expression>> bound_arguments;
 	for (idx_t i = 0; i < aggr.GetArguments().size(); ++i) {
 		auto &child = aggr.GetArgumentsMutable()[i];
 		bound_arguments.push_back(BindChild(child.GetExpressionMutable(), 0, error));
@@ -215,7 +215,7 @@ BindResult BaseSelectBinder::BindAggregate(FunctionExpression &aggr, AggregateFu
 	}
 
 	// Bind the ORDER BYs, if any
-	vector<unique_ptr<Expression>> bound_orders;
+	std::vector<std::unique_ptr<Expression>> bound_orders;
 	if (aggr.OrderBy() && !aggr.OrderBy()->orders.empty()) {
 		for (auto &order : aggr.OrderByMutable()->orders) {
 			if (order.expression->GetExpressionType() == ExpressionType::VALUE_CONSTANT) {
@@ -248,7 +248,7 @@ BindResult BaseSelectBinder::BindAggregate(FunctionExpression &aggr, AggregateFu
 
 	// all children bound successfully - collect them (with their explicit names, if any) into the full argument list.
 	// The positional/named split and (for legacy calls) the alias capture are resolved later, per candidate overload.
-	vector<pair<Identifier, unique_ptr<Expression>>> arguments;
+	std::vector<std::pair<Identifier, std::unique_ptr<Expression>>> arguments;
 
 	if (ordered_set_agg) {
 		const bool order_sensitive = (aggr.FunctionName() == "mode");
@@ -256,9 +256,9 @@ BindResult BaseSelectBinder::BindAggregate(FunctionExpression &aggr, AggregateFu
 		if (aggr.GetArguments().size() < ordered_set_agg) {
 			for (auto &bound_order : bound_orders) {
 				if (order_sensitive) {
-					arguments.emplace_back(string(), bound_order->Copy());
+					arguments.emplace_back(std::string(), bound_order->Copy());
 				} else {
-					arguments.emplace_back(string(), std::move(bound_order));
+					arguments.emplace_back(std::string(), std::move(bound_order));
 				}
 			}
 		}
@@ -277,9 +277,9 @@ BindResult BaseSelectBinder::BindAggregate(FunctionExpression &aggr, AggregateFu
 	}
 
 	// Bind any sort columns, unless the aggregate is order-insensitive
-	unique_ptr<BoundOrderModifier> order_bys;
+	std::unique_ptr<BoundOrderModifier> order_bys;
 	if (!aggr.OrderBy()->orders.empty()) {
-		order_bys = make_uniq<BoundOrderModifier>();
+		order_bys = std::make_unique<BoundOrderModifier>();
 		auto &config = DBConfig::GetConfig(context);
 		for (idx_t order_idx = 0; order_idx < aggr.OrderByMutable()->orders.size(); order_idx++) {
 			auto &order = aggr.OrderByMutable()->orders[order_idx];
@@ -293,7 +293,7 @@ BindResult BaseSelectBinder::BindAggregate(FunctionExpression &aggr, AggregateFu
 
 	// If the aggregate is DISTINCT then the ORDER BYs need to be functional dependencies of the arguments.
 	if (aggr.Distinct() && order_bys) {
-		vector<reference<Expression>> arg_refs;
+		std::vector<std::reference_wrapper<Expression>> arg_refs;
 		arg_refs.reserve(arguments.size());
 		for (auto &arg : arguments) {
 			arg_refs.emplace_back(*arg.second);
@@ -350,7 +350,7 @@ BindResult BaseSelectBinder::BindAggregate(FunctionExpression &aggr, AggregateFu
 	auto &bound_aggr = *node.aggregates[aggr_index];
 
 	// now create a column reference referring to the aggregate
-	auto colref = make_uniq<BoundColumnRefExpression>(
+	auto colref = std::make_unique<BoundColumnRefExpression>(
 	    aggr.GetAlias().empty() ? Identifier(bound_aggr.ToString()) : aggr.GetAlias(), bound_aggr.GetReturnType(),
 	    ColumnBinding(node.aggregate_index, aggr_index), depth);
 	// move the aggregate expression into the set of bound aggregates

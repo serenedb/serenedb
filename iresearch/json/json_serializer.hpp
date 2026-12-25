@@ -16,8 +16,8 @@ private:
 
 	JSONBuilder &builder;
 	const char *current_tag = nullptr;
-	vector<StackFrame> stack;
-	vector<bool> property_can_be_omitted;
+	std::vector<StackFrame> stack;
+	std::vector<bool> property_can_be_omitted;
 
 	// Skip writing property if null
 	bool skip_if_null = false;
@@ -58,7 +58,7 @@ public:
 	}
 
 	template <class T>
-	static string SerializeToString(T &value) {
+	static std::string SerializeToString(T &value) {
 		ArenaAllocator arena(Allocator::DefaultAllocator());
 		JSONBuilder builder(arena);
 		JsonSerializer serializer(builder, false, false, false);
@@ -105,10 +105,12 @@ public:
 	void WriteValue(float value) final;
 	void WriteValue(double value) final;
 	void WriteValue(const string_t value) final;
-	void WriteValue(const string &value) final;
+	void WriteValue(const std::string &value) final;
 	void WriteValue(const char *value) final;
 	void WriteValue(bool value) final;
 	void WriteDataPtr(const_data_ptr_t ptr, idx_t count) final;
 };
+
+void WriteJSONError(JSONStringWriter &writer, const std::exception &exception);
 
 } // namespace duckdb

@@ -14,7 +14,7 @@
 #include "iresearch/common/vector/string_vector.hpp"
 #include "iresearch/common/vector/variant_vector.hpp"
 #include "iresearch/common/types/variant_iterator.hpp"
-#include "iresearch/common/serializer/varint.hpp"
+#include "iresearch/common/serializer/encoding_util.hpp"
 #include <magic_enum/magic_enum.hpp>
 #include "iresearch/common/types/time.hpp"
 #include "iresearch/common/types/datetime.hpp"
@@ -47,21 +47,21 @@ namespace duckdb {
 //! Sentinel marking an array child (whose 'key_id' is NULL)
 constexpr uint32_t VARIANT_INVALID_KEY = NumericLimits<uint32_t>::Maximum();
 
-inline void VariantBuilderAppendVarint(string &blob, uint32_t value) {
-	auto size = GetVarintSize(value);
+inline void VariantBuilderAppendVarint(std::string &blob, uint32_t value) {
+	auto size = EncodingUtil::LEB128Size(value);
 	auto pos = blob.size();
 	blob.resize(pos + size);
-	VarintEncode<uint32_t>(value, data_ptr_cast(blob.data()) + pos);
+	EncodingUtil::EncodeUnsignedLEB128<uint32_t>(data_ptr_cast(blob.data()) + pos, value);
 }
 
 template <class T>
-void VariantBuilderAppendFixed(string &blob, T value) {
+void VariantBuilderAppendFixed(std::string &blob, T value) {
 	auto pos = blob.size();
 	blob.resize(pos + sizeof(T));
 	Store<T>(value, data_ptr_cast(blob.data()) + pos);
 }
 
-inline void VariantBuilderAppendBytes(string &blob, const_data_ptr_t data, idx_t size) {
+inline void VariantBuilderAppendBytes(std::string &blob, const_data_ptr_t data, idx_t size) {
 	blob.append(const_char_ptr_cast(data), size);
 }
 
@@ -89,15 +89,15 @@ struct VariantBuilder {
 	}
 
 	//! values: (type_id, byte_offset) in pre-order
-	vector<uint8_t> type_ids;
-	vector<uint32_t> byte_offsets;
+	std::vector<uint8_t> type_ids;
+	std::vector<uint32_t> byte_offsets;
 	//! children: (key_id, value_id) - key_id is VARIANT_INVALID_KEY for array elements
-	vector<uint32_t> child_key_ids;
-	vector<uint32_t> child_value_ids;
+	std::vector<uint32_t> child_key_ids;
+	std::vector<uint32_t> child_value_ids;
 	//! one (unsorted) dictionary index per object-child key slot
-	vector<uint32_t> key_slots;
+	std::vector<uint32_t> key_slots;
 	//! the blob of the row currently being built (reused across rows)
-	string blob;
+	std::string blob;
 	//! maps a key string to its (unsorted) dictionary index, owned by the result's keys vector
 	OrderedOwningStringMap<uint32_t> &dictionary;
 
@@ -521,7 +521,7 @@ template <class NODE>
 auto CollectObjectChildren(const NODE &it) {
 	auto object = it.GetObjectChildren(VariantIterationOrder::LEXICOGRAPHIC);
 	using EntryT = std::decay_t<decltype(*object.begin())>;
-	vector<EntryT> children;
+	std::vector<EntryT> children;
 	for (auto &entry : object) {
 		children.push_back(entry);
 	}
@@ -538,11 +538,11 @@ void EmitIterator(const NODE &root, VariantBuilder &builder) {
 		bool is_object = false;
 		idx_t index = 0;
 		idx_t block = 0;
-		vector<EntryT> object_children;
-		optional<ArrayIterT> array_children;
+		std::vector<EntryT> object_children;
+		std::optional<ArrayIterT> array_children;
 	};
 
-	vector<Frame> stack;
+	std::vector<Frame> stack;
 	stack.reserve(VariantBuilder::INIT_NESTING_DEPTH);
 
 	auto ProcessNode = [&](const NODE &node) {
@@ -652,9 +652,9 @@ void BuildVariant(SOURCE &source, idx_t count, Vector &result) {
 	OrderedOwningStringMap<uint32_t> dictionary(StringVector::GetStringAllocator(keys_entry));
 	VariantBuilder builder(dictionary);
 
-	vector<list_entry_t> keys_entries(count);
-	vector<list_entry_t> children_entries(count);
-	vector<list_entry_t> values_entries(count);
+	std::vector<list_entry_t> keys_entries(count);
+	std::vector<list_entry_t> children_entries(count);
+	std::vector<list_entry_t> values_entries(count);
 
 	for (idx_t row = 0; row < count; row++) {
 		builder.BeginRow();

@@ -19,7 +19,7 @@ struct BoundOrderByNode;
 
 class TupleDataLayout {
 public:
-	using Aggregates = vector<AggregateObject>;
+	using Aggregates = std::vector<AggregateObject>;
 	using ValidityBytes = TemplatedValidityMask<uint8_t>;
 
 	//! Creates an empty TupleDataLayout
@@ -29,25 +29,28 @@ public:
 
 public:
 	//! Initializes the TupleDataLayout with the specified types and aggregates to an empty TupleDataLayout
-	void Initialize(vector<LogicalType> types_p, Aggregates aggregates_p, TupleDataValidityType validity_type,
+	void Initialize(std::vector<LogicalType> types_p, Aggregates aggregates_p, TupleDataValidityType validity_type,
 	                TupleDataNestednessType nestedness_type = TupleDataNestednessType::TOP_LEVEL_LAYOUT);
 	//! Initializes the TupleDataLayout with the specified types to an empty TupleDataLayout
-	void Initialize(vector<LogicalType> types, TupleDataValidityType validity_type,
+	void Initialize(std::vector<LogicalType> types, TupleDataValidityType validity_type,
 	                TupleDataNestednessType nestedness_type = TupleDataNestednessType::TOP_LEVEL_LAYOUT);
 	//! Initializes the TupleDataLayout with the specified aggregates to an empty TupleDataLayout
 	void Initialize(Aggregates aggregates_p);
 	//! Initializes a TupleDataLayout with the specified ORDER BY to an empty TupleDataLayout
-	void Initialize(const vector<BoundOrderByNode> &orders, const LogicalType &type, bool has_payload);
-	static SortKeyType GetSortKeyType(const vector<BoundOrderByNode> &orders, const LogicalType &type,
+	void Initialize(const std::vector<BoundOrderByNode> &orders, const LogicalType &type, bool has_payload);
+	static SortKeyType GetSortKeyType(const std::vector<BoundOrderByNode> &orders, const LogicalType &type,
 	                                  bool has_payload);
-	static idx_t GetSortKeyWidth(const vector<BoundOrderByNode> &orders);
+	static SortKeyType GetSortKeyType(idx_t sort_width, const LogicalType &type, bool has_payload);
+	static idx_t GetSortKeyWidth(const std::vector<BoundOrderByNode> &orders);
+	static idx_t GetSortKeyWidth(const std::vector<LogicalType> &types);
+	static idx_t GetSortKeyWidth(const LogicalType &type);
 
 	//! Returns the number of data columns
 	inline idx_t ColumnCount() const {
 		return types.size();
 	}
 	//! Returns a list of the column types for this data chunk
-	inline const vector<LogicalType> &GetTypes() const {
+	inline const std::vector<LogicalType> &GetTypes() const {
 		return types;
 	}
 	//! Returns the number of aggregates
@@ -97,19 +100,19 @@ public:
 		D_ASSERT(IsSortKeyLayout());
 		return sort_width;
 	}
-	inline const vector<idx_t> &GetSortSkippableBytes() const {
+	inline const std::vector<idx_t> &GetSortSkippableBytes() const {
 		D_ASSERT(IsSortKeyLayout());
 		return sort_skippable_bytes;
 	}
 	//! Returns the column offsets into each row
-	inline const vector<idx_t> &GetOffsets() const {
+	inline const std::vector<idx_t> &GetOffsets() const {
 		return offsets;
 	}
 	//! Returns whether all columns in this layout are constant size
 	inline bool AllConstant() const {
 		return all_constant;
 	}
-	inline const vector<idx_t> &GetVariableColumns() const {
+	inline const std::vector<idx_t> &GetVariableColumns() const {
 		return variable_columns;
 	}
 	//! Gets offset to where heap size is stored
@@ -121,7 +124,7 @@ public:
 		return !aggr_destructor_idxs.empty();
 	}
 	//! Returns the indices of the aggregates that have destructors
-	inline const vector<idx_t> &GetAggregateDestructorIndices() const {
+	inline const std::vector<idx_t> &GetAggregateDestructorIndices() const {
 		return aggr_destructor_idxs;
 	}
 	inline void ClearDestructorStates(const data_ptr_t row) const {
@@ -141,13 +144,13 @@ public:
 
 private:
 	//! The types of the data columns
-	vector<LogicalType> types;
+	std::vector<LogicalType> types;
 	//! The aggregate functions
 	Aggregates aggregates;
 	//! The sort key type associated with orders
 	SortKeyType sort_key_type;
 	//! Structs are a recursive TupleDataLayout
-	unique_ptr<unordered_map<idx_t, TupleDataLayout>> struct_layouts;
+	std::unique_ptr<irs::containers::NodeHashMap<idx_t, TupleDataLayout>> struct_layouts;
 	//! The width of the validity header
 	idx_t flag_width;
 	//! The width of the data portion
@@ -157,19 +160,19 @@ private:
 	//! The width of the sort key
 	idx_t sort_width;
 	//! Bytes that are skippable during sorting
-	vector<idx_t> sort_skippable_bytes;
+	std::vector<idx_t> sort_skippable_bytes;
 	//! The width of the entire row
 	idx_t row_width;
 	//! The offsets to the columns and aggregate data in each row
-	vector<idx_t> offsets;
+	std::vector<idx_t> offsets;
 	//! Whether all columns in this layout are constant size
 	bool all_constant;
 	//! Indices of the variable columns
-	vector<idx_t> variable_columns;
+	std::vector<idx_t> variable_columns;
 	//! Offset to the heap size of every row
 	idx_t heap_size_offset;
 	//! Indices of aggregate functions that have a destructor
-	vector<idx_t> aggr_destructor_idxs;
+	std::vector<idx_t> aggr_destructor_idxs;
 	//! Whether none of the columns have NULLs
 	TupleDataValidityType validity_type;
 };

@@ -32,12 +32,12 @@ void DynamicFilterData::Reset() {
 	constant.Clear();
 }
 
-DynamicFilterFunctionData::DynamicFilterFunctionData(shared_ptr<DynamicFilterData> filter_data_p)
+DynamicFilterFunctionData::DynamicFilterFunctionData(std::shared_ptr<DynamicFilterData> filter_data_p)
     : filter_data(std::move(filter_data_p)) {
 }
 
-unique_ptr<FunctionData> DynamicFilterFunctionData::Copy() const {
-	return make_uniq<DynamicFilterFunctionData>(filter_data);
+std::unique_ptr<FunctionData> DynamicFilterFunctionData::Copy() const {
+	return std::make_unique<DynamicFilterFunctionData>(filter_data);
 }
 
 bool DynamicFilterFunctionData::Equals(const FunctionData &other_p) const {
@@ -47,12 +47,13 @@ bool DynamicFilterFunctionData::Equals(const FunctionData &other_p) const {
 
 struct DynamicFilterLocalState : public FunctionLocalState {
 	idx_t version = 0;
-	unique_ptr<Vector> constant;
+	std::unique_ptr<Vector> constant;
+	SelectionVector result_sel;
 };
 
-static unique_ptr<FunctionLocalState>
+static std::unique_ptr<FunctionLocalState>
 DynamicFilterInitLocalState(ExpressionState &state, const BoundFunctionExpression &expr, FunctionData *bind_data) {
-	return make_uniq<DynamicFilterLocalState>();
+	return std::make_unique<DynamicFilterLocalState>();
 }
 
 static idx_t SelectDynamicFilter(const Vector &input, ExpressionType comparison_type, const Vector &constant,
@@ -93,7 +94,7 @@ static idx_t DynamicFilterSelect(DataChunk &args, ExpressionState &state, option
 		local.constant.reset();
 		local.version = filter_data.Read([&](const Value *value) {
 			if (value && value->type() == input.GetType()) {
-				local.constant = make_uniq<Vector>(*value, count_t(count));
+				local.constant = std::make_unique<Vector>(*value, count_t(count));
 			}
 		});
 	}
@@ -102,11 +103,10 @@ static idx_t DynamicFilterSelect(DataChunk &args, ExpressionState &state, option
 	}
 	FlatVector::SetSize(*local.constant, count);
 
-	SelectionVector temp_true(count);
-	auto result_true_sel = (!true_sel || (sel && true_sel.get() == sel.get())) ? &temp_true : true_sel.get();
+	auto &result_true_sel = GetFilterResultSelection(count, sel, true_sel, local.result_sel);
 	const auto approved_count =
-	    SelectDynamicFilter(input, filter_data.comparison_type, *local.constant, *result_true_sel, count);
-	return TranslateSelection(count, sel, *result_true_sel, approved_count, true_sel, false_sel);
+	    SelectDynamicFilter(input, filter_data.comparison_type, *local.constant, result_true_sel, count);
+	return TranslateSelection(count, sel, result_true_sel, approved_count, true_sel, false_sel);
 }
 
 ScalarFunction DynamicFilterScalarFun::GetFunction(const LogicalType &input_type) {
@@ -144,7 +144,7 @@ FilterPropagateResult DynamicFilterScalarFun::FilterPrune(const FunctionStatisti
 	return result;
 }
 
-string DynamicFilterScalarFun::ToString(const string &column_name, optional_ptr<const DynamicFilterData> filter_data) {
+std::string DynamicFilterScalarFun::ToString(const std::string &column_name, optional_ptr<const DynamicFilterData> filter_data) {
 	if (filter_data) {
 		// The comparison operator is fixed at plan time; the bound (?) is filled in at runtime.
 		return absl::StrCat("Dynamic Filter (", column_name, " ", ExpressionTypeToOperator(filter_data->comparison_type),

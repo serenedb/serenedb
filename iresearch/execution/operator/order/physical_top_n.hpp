@@ -22,24 +22,24 @@ public:
 	static constexpr const PhysicalOperatorType TYPE = PhysicalOperatorType::TOP_N;
 
 public:
-	PhysicalTopN(PhysicalPlan &physical_plan, vector<LogicalType> types, vector<BoundOrderByNode> orders, idx_t limit,
-	             idx_t offset, shared_ptr<DynamicFilterData> dynamic_filter, idx_t estimated_cardinality,
-	             vector<idx_t> projections);
+	PhysicalTopN(PhysicalPlan &physical_plan, std::vector<LogicalType> types, std::vector<BoundOrderByNode> orders, idx_t limit,
+	             idx_t offset, std::shared_ptr<DynamicFilterData> dynamic_filter, idx_t estimated_cardinality,
+	             std::vector<idx_t> projections);
 	~PhysicalTopN() override;
 
-	vector<BoundOrderByNode> orders;
+	std::vector<BoundOrderByNode> orders;
 	idx_t limit;
 	idx_t offset;
 	//! Dynamic table filter (if any)
-	shared_ptr<DynamicFilterData> dynamic_filter;
-	vector<idx_t> projections;
+	std::shared_ptr<DynamicFilterData> dynamic_filter;
+	std::vector<idx_t> projections;
 	SortKeyType sort_key_type;
 
 public:
 	// Source interface
-	unique_ptr<LocalSourceState> GetLocalSourceState(ExecutionContext &context,
+	std::unique_ptr<LocalSourceState> GetLocalSourceState(ExecutionContext &context,
 	                                                 GlobalSourceState &gstate) const override;
-	unique_ptr<GlobalSourceState> GetGlobalSourceState(ClientContext &context) const override;
+	std::unique_ptr<GlobalSourceState> GetGlobalSourceState(ClientContext &context) const override;
 	ProgressData GetProgress(ClientContext &context, GlobalSourceState &gstate) const override;
 	SourceResultType GetDataInternal(ExecutionContext &context, DataChunk &chunk,
 	                                 OperatorSourceInput &input) const override;
@@ -71,8 +71,8 @@ public:
 	SinkCombineResultType Combine(ExecutionContext &context, OperatorSinkCombineInput &input) const override;
 	SinkFinalizeType Finalize(Pipeline &pipeline, Event &event, ClientContext &context,
 	                          OperatorSinkFinalizeInput &input) const override;
-	unique_ptr<LocalSinkState> GetLocalSinkState(ExecutionContext &context) const override;
-	unique_ptr<GlobalSinkState> GetGlobalSinkState(ClientContext &context) const override;
+	std::unique_ptr<LocalSinkState> GetLocalSinkState(ExecutionContext &context) const override;
+	std::unique_ptr<GlobalSinkState> GetGlobalSinkState(ClientContext &context) const override;
 
 	bool IsSink() const override {
 		return true;
@@ -81,7 +81,14 @@ public:
 		return true;
 	}
 
-	InsertionOrderPreservingMap<string> ParamsToString() const override;
+	struct OrderParam {
+		std::string expression;
+		OrderType type;
+	};
+
+	InsertionOrderPreservingMap<std::string> ParamsToString() const override;
+	static void TopNParamsToString(InsertionOrderPreservingMap<std::string> &result, idx_t limit, idx_t offset,
+	                               const std::vector<OrderParam> &order_params);
 };
 
 } // namespace duckdb

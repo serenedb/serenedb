@@ -115,7 +115,7 @@ struct JSONSource {
 
 	const char *input = nullptr;
 	const char *original = nullptr;
-	const vector<idx_t> *commas = nullptr;
+	const std::vector<idx_t> *commas = nullptr;
 	bool checked = false;
 };
 

@@ -9,7 +9,7 @@
 namespace duckdb {
 class ClientContext;
 
-ChildShreddingTypes::ChildShreddingTypes() : types(make_uniq<unordered_map<string, ShreddingType>>()) {
+ChildShreddingTypes::ChildShreddingTypes() : types(std::make_unique<irs::containers::NodeHashMap<std::string, ShreddingType>>()) {
 }
 
 ChildShreddingTypes ChildShreddingTypes::Copy() const {
@@ -105,7 +105,7 @@ ShreddingType ShreddingType::GetShreddingTypes(const Value &val, ClientContext &
 	if (val.type().id() != LogicalTypeId::VARCHAR) {
 		throw BinderException("SHREDDING value should be of type VARCHAR, a stringified type to use for the column");
 	}
-	auto type_str = val.GetValue<string>();
+	auto type_str = val.GetValue<std::string>();
 	auto logical_type = TransformStringToLogicalType(type_str, context);
 
 	return ConvertShreddingTypeRecursive(logical_type);

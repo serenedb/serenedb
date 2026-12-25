@@ -1,7 +1,9 @@
 ---
 redirect_from:
     - /docs/sql/functions/search/tokenizers/generate_ngrams
-title: "generate_ngrams"
+    - /docs/sql/statements/create_text_search_dictionary/ngram
+title: "generate_ngrams: n-grams for fuzzy search"
+sidebar_label: generate_ngrams
 description: "Split words into character n-grams for fuzzy, typo-tolerant and partial-word search, or into edge n-grams for autocomplete with mode only_prefix."
 split: headings
 sidebar_position: 10
@@ -9,7 +11,7 @@ sidebar_position: 10
 
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
-# generate_ngrams
+# generate_ngrams: n-grams for fuzzy search
 
 The `generate_ngrams` template breaks each token into overlapping fixed-length character sequences — n-grams — so searches can match on fragments rather than whole words. With the default `MIN_GRAM` of 2 and `MAX_GRAM` of 3, the word `search` yields `se`, `ea`, `ar`, `rc`, `ch` and `sea`, `ear`, `arc`, `rch`, letting a query find it from a partial or slightly misspelled input. This makes the template a good fit for fuzzy matching, autocomplete and typo-tolerant search.
 

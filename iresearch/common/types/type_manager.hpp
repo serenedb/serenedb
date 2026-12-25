@@ -1,7 +1,8 @@
 #pragma once
 
 #include "iresearch/common/types.hpp"
-#include "iresearch/common/types/string.hpp"
+
+#include <string_view>
 
 namespace duckdb {
 
@@ -26,7 +27,7 @@ public:
 
 private:
 	//! The set of cast functions
-	unique_ptr<CastFunctionSet> cast_functions;
+	std::unique_ptr<CastFunctionSet> cast_functions;
 };
 
 } // namespace duckdb

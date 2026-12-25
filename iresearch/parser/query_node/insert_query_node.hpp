@@ -33,9 +33,9 @@ public:
 	InsertQueryNode();
 
 	//! The select statement to insert from
-	unique_ptr<SelectStatement> select_statement;
+	std::unique_ptr<SelectStatement> select_statement;
 	//! Column names to insert into
-	vector<Identifier> columns;
+	std::vector<Identifier> columns;
 
 	//! The qualified name of the table to insert to (catalog/schema/name)
 	QualifiedName qualified_name;
@@ -45,10 +45,10 @@ public:
 	}
 
 	//! keep track of optional returningList if statement contains a RETURNING keyword
-	vector<unique_ptr<ParsedExpression>> returning_list;
+	std::vector<std::unique_ptr<ParsedExpression>> returning_list;
 
-	unique_ptr<OnConflictInfo> on_conflict_info;
-	unique_ptr<TableRef> table_ref;
+	std::unique_ptr<OnConflictInfo> on_conflict_info;
+	std::unique_ptr<TableRef> table_ref;
 
 	//! Whether or not this a DEFAULT VALUES
 	bool default_values = false;
@@ -57,12 +57,12 @@ public:
 	InsertColumnOrder column_order;
 
 public:
-	string ToString() const override;
+	std::string ToString() const override;
 	bool Equals(const QueryNode *other) const override;
-	unique_ptr<QueryNode> Copy() const override;
+	std::unique_ptr<QueryNode> Copy() const override;
 
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<QueryNode> Deserialize(Deserializer &deserializer);
+	static std::unique_ptr<QueryNode> Deserialize(Deserializer &deserializer);
 
 	//! If the INSERT statement is inserted DIRECTLY from a values list (i.e. INSERT INTO tbl VALUES (...)) this returns
 	//! the expression list Otherwise, this returns NULL

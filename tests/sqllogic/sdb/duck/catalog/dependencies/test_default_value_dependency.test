@@ -1,0 +1,97 @@
+show-column-names false
+
+# description: Default values and dependencies
+
+# dependency on a sequence in a default value
+connection con1
+statement ok
+CREATE SEQUENCE seq
+
+connection con1
+statement ok
+CREATE TABLE integers(i INTEGER DEFAULT nextval('seq'), j INTEGER)
+
+connection con1
+statement ok
+INSERT INTO integers (j) VALUES (1), (1), (1), (1), (1)
+
+connection con2
+query
+SELECT SUM(i) FROM integers
+----
+15
+
+# we can't drop the sequence: the table depends on it
+connection con1
+statement error
+DROP SEQUENCE seq
+
+# cascade drop works
+connection con1
+statement ok
+DROP SEQUENCE seq CASCADE
+
+# but it also drops the table
+# serened's CASCADE drops the column's default and keeps the table, as its CREATE SEQUENCE docs say
+connection con1
+statement ok
+SELECT * FROM integers
+
+# dependency on multiple sequences in default value
+connection con1
+statement ok
+CREATE SEQUENCE seq
+
+connection con1
+statement ok
+CREATE SEQUENCE seq1
+
+connection con1
+statement ok
+CREATE SEQUENCE seq2
+
+connection con1
+statement error must be a constant expression
+CREATE TABLE integers(i INTEGER DEFAULT nextval('seq' || CAST(nextval('seq') AS VARCHAR)), j INTEGER)
+
+# integers is still there, so this replaces it
+connection con1
+statement ok
+CREATE OR REPLACE TABLE integers(i INTEGER DEFAULT nextval('seq1') + nextval('seq2'), j INTEGER)
+
+# seq1 exists, so the result of the first default value is 1
+connection con1
+statement ok
+INSERT INTO integers (j) VALUES (1)
+
+# we canot drop seq1 and seq2: the dependency is fixed
+# serened words the error as PostgreSQL does
+connection con1
+statement error
+DROP SEQUENCE seq1
+----
+db error: ERROR: cannot drop sequence seq1 because other objects depend on it
+DETAIL: default value for column i of table integers depends on sequence seq1
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+# as above
+connection con1
+statement error
+DROP SEQUENCE seq2
+----
+db error: ERROR: cannot drop sequence seq2 because other objects depend on it
+DETAIL: default value for column i of table integers depends on sequence seq2
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+# need to do a cascading drop
+connection con1
+statement ok
+DROP SEQUENCE seq1 CASCADE
+
+# now the table is gone
+# serened's CASCADE drops the column's default and keeps the table, as its CREATE SEQUENCE docs say
+connection con1
+statement ok
+SELECT * FROM integers

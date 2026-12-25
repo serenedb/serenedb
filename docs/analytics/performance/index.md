@@ -192,6 +192,6 @@ SereneDB caches the data it reads from remote files. A remote file that fits in 
 
 ## Best practices for using connections
 
-Opening a connection takes time, so a client that runs many small queries is faster when it keeps its connection open and reuses it, or uses a connection pool. The data and metadata SereneDB caches in memory belong to the server and stay when clients disconnect.
+Opening a connection takes time, so a client that runs many small queries is faster when it keeps its connection open and reuses it, or uses a [connection pool](../../get-started/connect.md#connection-pools). The data and metadata SereneDB caches in memory belong to the server and stay when clients disconnect.
 
 More connections can run more operations at once, but you rarely need them for speed: SereneDB runs each query on as many threads as it can, though not every query can use them all. Several connections help most when SereneDB is held back by something other than the CPU, such as the speed of the network.

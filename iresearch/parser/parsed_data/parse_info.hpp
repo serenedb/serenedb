@@ -13,7 +13,7 @@
 #include "iresearch/common/case_insensitive_map.hpp"
 #include "iresearch/common/identifier.hpp"
 #include "iresearch/common/types/value.hpp"
-#include "iresearch/common/unordered_map.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/parser/qualified_name.hpp"
 
 namespace duckdb {
@@ -22,9 +22,9 @@ class Value;
 
 //! Render a statement's `(k v, ...)` option list, quoting each name, from the unbound and bound maps
 //! alike. Empty string when there is nothing to render, so callers can append it unconditionally.
-string RenderOptionList(const case_insensitive_map_t<unique_ptr<ParsedExpression>> &parsed_options,
-                        const unordered_map<string, Value> &options);
-string RenderSubscriptionOptions(const case_insensitive_map_t<Value> &options);
+std::string RenderOptionList(const case_insensitive_map_t<std::unique_ptr<ParsedExpression>> &parsed_options,
+                        const irs::containers::NodeHashMap<std::string, Value> &options);
+std::string RenderSubscriptionOptions(const case_insensitive_map_t<Value> &options);
 
 enum class CatalogType : uint8_t;
 
@@ -38,7 +38,6 @@ enum class ParseInfoType : uint8_t {
 	DROP_INFO,
 	BOUND_EXPORT_DATA,
 	PRAGMA_INFO,
-	SHOW_SELECT_INFO,
 	TRANSACTION_INFO,
 	VACUUM_INFO,
 	COMMENT_ON_INFO,
@@ -49,7 +48,7 @@ enum class ParseInfoType : uint8_t {
 };
 
 struct RoutineReference {
-	vector<LogicalType> func_parameters;
+	std::vector<LogicalType> func_parameters;
 	bool has_func_args = false;
 	bool include_functions = true;
 	bool include_procedures = true;
@@ -90,7 +89,7 @@ public:
 	}
 
 	virtual void Serialize(Serializer &serializer) const;
-	static unique_ptr<ParseInfo> Deserialize(Deserializer &deserializer);
+	static std::unique_ptr<ParseInfo> Deserialize(Deserializer &deserializer);
 	static std::string_view TypeToString(CatalogType type);
 	static std::string_view RoutineKeyword(bool include_functions, bool include_procedures);
 };

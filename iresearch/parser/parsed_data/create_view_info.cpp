@@ -8,6 +8,7 @@
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/parser/statement/select_statement.hpp"
 #include "iresearch/parser/statement/create_statement.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -22,7 +23,7 @@ CreateViewInfo::CreateViewInfo(SchemaCatalogEntry &schema, const Identifier &vie
     : CreateViewInfo(schema.GetQualifiedName(view_name)) {
 }
 
-string CreateViewInfo::ToString() const {
+std::string CreateViewInfo::ToString() const {
 	auto columns = absl::StrJoin(aliases, ", ", SQLIdentifierFormatter());
 	const bool has_aliases = !aliases.empty();
 	const auto with_options = [&] -> std::string_view {
@@ -37,8 +38,8 @@ string CreateViewInfo::ToString() const {
 	return result;
 }
 
-unique_ptr<CreateInfo> CreateViewInfo::Copy() const {
-	auto result = make_uniq<CreateViewInfo>(GetQualifiedName());
+std::unique_ptr<CreateInfo> CreateViewInfo::Copy() const {
+	auto result = std::make_unique<CreateViewInfo>(GetQualifiedName());
 	CopyProperties(*result);
 	result->aliases = aliases;
 	result->types = types;
@@ -51,15 +52,15 @@ unique_ptr<CreateInfo> CreateViewInfo::Copy() const {
 	result->row_type_oid = row_type_oid;
 	result->column_acls = column_acls;
 	result->immutable_indexes = immutable_indexes;
-	result->query = unique_ptr_cast<SQLStatement, SelectStatement>(query->Copy());
+	result->query = irs::utils::downCast<SelectStatement>(query->Copy());
 	return std::move(result);
 }
 
-unique_ptr<AlterInfo> CreateViewInfo::GetAlterInfo() const {
-	return make_uniq_base<AlterInfo, ReplaceDefinitionInfo>(Copy());
+std::unique_ptr<AlterInfo> CreateViewInfo::GetAlterInfo() const {
+	return std::make_unique<ReplaceDefinitionInfo>(Copy());
 }
 
-unique_ptr<SelectStatement> CreateViewInfo::ParseSelect(Parser &parser, std::string_view sql) {
+std::unique_ptr<SelectStatement> CreateViewInfo::ParseSelect(Parser &parser, std::string_view sql) {
 	parser.ParseQuery(sql);
 	if (parser.statements.size() != 1 || parser.statements[0]->type != StatementType::SELECT_STATEMENT) {
 		throw BinderException(
@@ -67,10 +68,10 @@ unique_ptr<SelectStatement> CreateViewInfo::ParseSelect(Parser &parser, std::str
 		    sql);
 	}
 	D_ASSERT(parser.statements.size() == 1 && parser.statements[0]->type == StatementType::SELECT_STATEMENT);
-	return unique_ptr_cast<SQLStatement, SelectStatement>(std::move(parser.statements[0]));
+	return irs::utils::downCast<SelectStatement>(std::move(parser.statements[0]));
 }
 
-unique_ptr<CreateViewInfo> CreateViewInfo::FromSelect(Parser &parser, unique_ptr<CreateViewInfo> info) {
+std::unique_ptr<CreateViewInfo> CreateViewInfo::FromSelect(Parser &parser, std::unique_ptr<CreateViewInfo> info) {
 	D_ASSERT(info);
 	D_ASSERT(!info->GetViewName().empty());
 	D_ASSERT(!info->sql.empty());

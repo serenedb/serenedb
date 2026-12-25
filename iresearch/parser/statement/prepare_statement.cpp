@@ -16,12 +16,12 @@ PrepareStatement::PrepareStatement(const PrepareStatement &other)
       parameter_type_hints(other.parameter_type_hints) {
 }
 
-unique_ptr<SQLStatement> PrepareStatement::Copy() const {
-	return unique_ptr<PrepareStatement>(new PrepareStatement(*this));
+std::unique_ptr<SQLStatement> PrepareStatement::Copy() const {
+	return std::unique_ptr<PrepareStatement>(new PrepareStatement(*this));
 }
 
-string PrepareStatement::ToString() const {
-	vector<const LogicalType *> hints;
+std::string PrepareStatement::ToString() const {
+	std::vector<const LogicalType *> hints;
 	for (idx_t i = 1;; i++) {
 		auto hint = parameter_type_hints.find(absl::StrCat(i));
 		if (hint == parameter_type_hints.end()) {

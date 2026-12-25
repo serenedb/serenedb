@@ -21,7 +21,7 @@
     },
     {
         "name": "concat_ws",
-        "parameters": "separator,string,...",
+        "parameters": "separator,std::string,...",
         "description": "Concatenates many strings, separated by `separator`. `NULL` inputs are skipped.",
         "example": "concat_ws(', ', 'Banana', 'Apple', 'Melon')",
         "categories": ["string"],

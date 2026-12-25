@@ -429,8 +429,7 @@ duckdb::LogicalType Rebuilt(const duckdb::LogicalType& type, const auto& number,
       .Derive(oid, type.Name(), array_oid, type.IsDomain());
   }
   auto structure = duckdb::TypeVisitor::ReplaceChildren(type, rebuilt);
-  return oid == 0 ? structure
-                  : structure.WithOid(oid, type.Name(), array_oid);
+  return oid == 0 ? structure : structure.WithOid(oid, type.Name(), array_oid);
 }
 
 class Renumber {

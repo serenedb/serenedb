@@ -93,9 +93,7 @@ tests::Terms MakeByTerm(std::string_view name, std::string_view value) {
   return {FieldIdFor(name), {std::string{value}}};
 }
 
-tests::IndexDir MemoryDir() {
-  return tests::IndexDir{TestEnv::MemoryRoot()};
-}
+tests::IndexDir MemoryDir() { return tests::IndexDir{TestEnv::MemoryRoot()}; }
 
 irs::WrittenSegment MergeAll(const tests::IndexDir& dir,
                              std::span<const irs::SegmentView> segments,

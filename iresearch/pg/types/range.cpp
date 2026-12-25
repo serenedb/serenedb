@@ -312,9 +312,8 @@ duckdb::LogicalType TSRANGE() {
 }
 
 duckdb::LogicalType TSTZRANGE() {
-  return NamedType<kTstzrange>([] {
-    return ranges::RangeStorageType(duckdb::LogicalType::TIMESTAMP_TZ);
-  });
+  return NamedType<kTstzrange>(
+    [] { return ranges::RangeStorageType(duckdb::LogicalType::TIMESTAMP_TZ); });
 }
 
 uint8_t ReadRangeFlags(const duckdb::RecursiveUnifiedVectorFormat& range,

@@ -226,9 +226,8 @@ void Align(ArrowSchema& schema, const duckdb::LogicalType& type) {
       }
       return;
     case LogicalTypeId::STRUCT: {
-      const auto count =
-        std::min(duckdb::StructType::GetChildCount(type),
-                 static_cast<idx_t>(schema.n_children));
+      const auto count = std::min(duckdb::StructType::GetChildCount(type),
+                                  static_cast<idx_t>(schema.n_children));
       for (idx_t i = 0; i != count; ++i) {
         Align(*schema.children[i], duckdb::StructType::GetChildType(type, i));
       }
@@ -286,13 +285,12 @@ ClickHouseSettings::ClickHouseSettings(const catalog::Options& options) {
     port = secure ? 8443 : 8123;
   }
   const bool bracket = host.contains(':');
-  url =
-    absl::StrCat(secure ? "https://" : "http://", bracket ? "[" : "", host,
-                 bracket ? "]" : "", ":", port,
-                 "/?default_format=ArrowStream"
-                 "&output_format_arrow_string_as_string=1"
-                 "&output_format_arrow_low_cardinality_as_dictionary=1"
-                 "&input_format_null_as_default=0&database=");
+  url = absl::StrCat(secure ? "https://" : "http://", bracket ? "[" : "", host,
+                     bracket ? "]" : "", ":", port,
+                     "/?default_format=ArrowStream"
+                     "&output_format_arrow_string_as_string=1"
+                     "&output_format_arrow_low_cardinality_as_dictionary=1"
+                     "&input_format_null_as_default=0&database=");
   irs::aws::AppendUriEncoded(url, database, true);
 }
 
@@ -376,8 +374,7 @@ void ClickHouseExchange::Cancel() const {
   options.logger = nullptr;
   irs::AsyncRuntime::Get()
     .Run([settings = _channel.settings, options = std::move(options),
-          sql = absl::StrCat("KILL QUERY WHERE query_id = '", _id,
-                             "' ASYNC")] {
+          sql = absl::StrCat("KILL QUERY WHERE query_id = '", _id, "' ASYNC")] {
       const irs::http::Header headers[] = {
         {"X-ClickHouse-User", settings.user},
         {"X-ClickHouse-Key", settings.password},

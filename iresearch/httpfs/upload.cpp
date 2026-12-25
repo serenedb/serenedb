@@ -680,8 +680,7 @@ void Upload::Schedule(Part part) {
     } else {
       if (!_executor) {
         _executor = std::make_unique<duckdb::TaskExecutor>(
-          Runtime::Get().Scheduler(),
-          duckdb::TaskScheduler::CurrentAccount(),
+          Runtime::Get().Scheduler(), duckdb::TaskScheduler::CurrentAccount(),
           duckdb::TaskSchedulerType::ASYNC);
       }
       executor = _executor.get();

@@ -261,11 +261,10 @@ void ColumnSizeFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
 }  // namespace
 
 void RegisterColumnSizeFunction(duckdb::BuiltinFunctions& loader) {
-  RegisterScalars(loader,
-                  {{"pg_column_size",
-                    duckdb::ScalarFunction{{duckdb::LogicalType::ANY},
-                                           duckdb::LogicalType::INTEGER,
-                                           ColumnSizeFunction}}});
+  RegisterScalars(loader, {{"pg_column_size",
+                            duckdb::ScalarFunction{{duckdb::LogicalType::ANY},
+                                                   duckdb::LogicalType::INTEGER,
+                                                   ColumnSizeFunction}}});
 }
 
 }  // namespace sdb::pg

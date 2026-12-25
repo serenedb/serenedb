@@ -221,10 +221,10 @@ std::optional<irs::pg::SqlErrorData> ParseAcl(std::string_view text,
 }
 
 std::optional<std::span<const Grant>> GrantsOf(const catalog::Object& object) {
-  static constexpr auto kRelation = BuiltinGrants(
-    catalog::RightsOf(Kind::Table).privileges, AclMode::Select);
-  static constexpr auto kSchema = BuiltinGrants(
-    catalog::RightsOf(Kind::Schema).privileges, AclMode::Usage);
+  static constexpr auto kRelation =
+    BuiltinGrants(catalog::RightsOf(Kind::Table).privileges, AclMode::Select);
+  static constexpr auto kSchema =
+    BuiltinGrants(catalog::RightsOf(Kind::Schema).privileges, AclMode::Usage);
   const auto& header = object.header;
   if (header.grants_given) {
     return header.grants;

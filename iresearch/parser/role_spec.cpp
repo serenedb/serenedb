@@ -48,10 +48,9 @@ std::string RoleSpec::ToString() const {
 }
 
 std::string RoleSpec::ToString(const std::vector<RoleSpec>& roles) {
-  return absl::StrJoin(roles, ", ",
-                       [](std::string* out, const RoleSpec& role) {
-                         out->append(role.ToString());
-                       });
+  return absl::StrJoin(roles, ", ", [](std::string* out, const RoleSpec& role) {
+    out->append(role.ToString());
+  });
 }
 
 }  // namespace duckdb

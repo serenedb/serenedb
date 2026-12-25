@@ -783,7 +783,7 @@ duckdb::virtual_column_map_t ScanVirtualColumns(const ScanBindData& bind) {
 
 duckdb::TableFunction CreateIResearchScanFunction() {
   duckdb::TableFunction func{
-    "iresearch_scan", {}, IResearchScanFunction, nullptr,
+    "iresearch_scan",        {}, IResearchScanFunction, nullptr,
     IResearchScanInitGlobal,
   };
   func.init_local = IResearchScanInitLocal;

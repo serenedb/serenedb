@@ -239,8 +239,8 @@ class TypeParser {
     do {
       const auto start = Skip();
       std::string_view name = Word();
-      if (!_failed && (Skip() == _text.size() || At(',') || At(')') ||
-                       At('('))) {
+      if (!_failed &&
+          (Skip() == _text.size() || At(',') || At(')') || At('('))) {
         _pos = start;
         name = {};
       }
@@ -249,12 +249,11 @@ class TypeParser {
       changed |= !child.wire.empty();
       absl::StrAppend(&wire, fields.empty() ? "" : ", ", name,
                       name.empty() ? "" : " ", Wire(child, source));
-      auto field =
-        name.empty() ? absl::StrCat(fields.size() + 1)
-        : name.starts_with('`')
-          ? absl::StrReplaceAll(name.substr(1, name.size() - 2),
-                                {{"\\`", "`"}, {"\\\\", "\\"}})
-          : std::string{name};
+      auto field = name.empty() ? absl::StrCat(fields.size() + 1)
+                   : name.starts_with('`')
+                     ? absl::StrReplaceAll(name.substr(1, name.size() - 2),
+                                           {{"\\`", "`"}, {"\\\\", "\\"}})
+                     : std::string{name};
       fields.emplace_back(duckdb::Identifier{std::move(field)}, child.type);
       result.children.push_back(std::move(child));
     } while (Next());
@@ -406,12 +405,11 @@ std::string Select(std::string column, const ClickHouseType& type) {
   }
   if (type.type.id() == LogicalTypeId::DECIMAL) {
     const auto width = duckdb::DecimalType::GetWidth(type.type);
-    return absl::StrCat(
-      "reinterpret(", column, ", '",
-      width <= duckdb::Decimal::MAX_WIDTH_INT32   ? "Int32"
-      : width <= duckdb::Decimal::MAX_WIDTH_INT64 ? "Int64"
-                                                  : "Int128",
-      "')");
+    return absl::StrCat("reinterpret(", column, ", '",
+                        width <= duckdb::Decimal::MAX_WIDTH_INT32   ? "Int32"
+                        : width <= duckdb::Decimal::MAX_WIDTH_INT64 ? "Int64"
+                                                                    : "Int128",
+                        "')");
   }
   return type.wire.empty()
            ? column
@@ -474,8 +472,7 @@ void MapLabels(const ClickHouseEnum& labels, Vector& source, Vector& target,
       continue;
     }
     const auto at = static_cast<uint32_t>(int32_t{values[index]} - first);
-    const auto position =
-      at < known ? positions[at] : ClickHouseEnum::kUnknown;
+    const auto position = at < known ? positions[at] : ClickHouseEnum::kUnknown;
     out[row] = position != ClickHouseEnum::kUnknown
                  ? names[position]
                  : duckdb::StringVector::AddString(
@@ -492,9 +489,8 @@ std::string Literals(const std::vector<duckdb::Value>& values) {
 }
 
 [[noreturn]] void ThrowNoType(const LogicalType& type) {
-  THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-    ERR_MSG("ClickHouse has no type for ", type.ToString()));
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                  ERR_MSG("ClickHouse has no type for ", type.ToString()));
 }
 
 }  // namespace
@@ -527,8 +523,8 @@ void AddClickHouseColumn(catalog::RemoteObject& object, ClickHouseOwn& own,
   auto logical = blob     ? LogicalType{LogicalType::BLOB}
                  : parsed ? parsed->type
                           : LogicalType{LogicalType::VARCHAR};
-  auto select = parsed ? Select(quoted, *parsed)
-                       : absl::StrCat("toString(", quoted, ")");
+  auto select =
+    parsed ? Select(quoted, *parsed) : absl::StrCat("toString(", quoted, ")");
   const bool comparable = parsed && !ComparesDifferently(logical, type);
   own.columns.push_back(
     {.name = std::move(quoted), .select = std::move(select)});
@@ -576,8 +572,7 @@ void ClickHouseConvert(duckdb::ClientContext& context,
         ClickHouseConvert(context, &type->children[0], from, to, size);
       } else {
         from.Flatten();
-        duckdb::FlatVector::SetValidity(to,
-                                        duckdb::FlatVector::Validity(from));
+        duckdb::FlatVector::SetValidity(to, duckdb::FlatVector::Validity(from));
         for (idx_t i = 0; i != 2; ++i) {
           ClickHouseConvert(context, &type->children[i],
                             duckdb::StructVector::GetEntries(from)[i],

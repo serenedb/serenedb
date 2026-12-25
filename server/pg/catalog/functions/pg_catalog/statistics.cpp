@@ -37,9 +37,9 @@ namespace {
 
 int64_t LiveTuples(const Session& session, uint64_t oid) {
   const auto* table = FindShown(session, oid, Kind::Table);
-  return table ? static_cast<int64_t>(
-                   table->RunningAs<search::Store>().LiveDocs())
-               : 0;
+  return table
+           ? static_cast<int64_t>(table->RunningAs<search::Store>().LiveDocs())
+           : 0;
 }
 
 void BackendsFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
@@ -59,9 +59,9 @@ void BackendsFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
 template<auto Field>
 int64_t DatabaseCounter(const Session& session, uint64_t oid) {
   return FindShown(session, oid, Kind::Database)
-           ? ProgressRegistry::Instance()
-               .GetDatabaseStats(static_cast<int64_t>(oid))
-               .*Field
+           ? ProgressRegistry::Instance().GetDatabaseStats(
+               static_cast<int64_t>(oid)).*
+               Field
            : 0;
 }
 
@@ -79,8 +79,7 @@ std::unique_ptr<duckdb::Expression> BindNotRestored(
 
 duckdb::ScalarFunction NotRestored() {
   const duckdb::LogicalType any{duckdb::LogicalType::ANY};
-  duckdb::ScalarFunction function{
-    {any}, duckdb::LogicalType::BOOLEAN, nullptr};
+  duckdb::ScalarFunction function{{any}, duckdb::LogicalType::BOOLEAN, nullptr};
   function.GetSignature().AddArgs("kwargs", any);
   function.SetBindExpressionCallback(BindNotRestored);
   return function;

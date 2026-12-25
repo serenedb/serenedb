@@ -1364,8 +1364,7 @@ std::string Printer::ConstraintDefinition(const Object& object,
     const auto it = absl::c_find_if(table->constraints, of);
     return it == table->constraints.end()
              ? std::string{}
-             : Parsed(*this, *it, NamesIn(object, it->columns))
-                 .ToString(Alone);
+             : Parsed(*this, *it, NamesIn(object, it->columns)).ToString(Alone);
   }
   const auto& domain = *object.As<TypeDefinition>().domain;
   if (constraint == domain.not_null_oid) {

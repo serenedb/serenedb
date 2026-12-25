@@ -337,9 +337,8 @@ class Refresh final {
 
   bool FindDeleted(const Source& source, const IcebergObserve& observe,
                    std::vector<std::pair<uint64_t, int64_t>>& rows) {
-    auto condition =
-      RowsDeletedByValue(observe, source.fast_path,
-                         _view.As<ViewDefinition>().columns);
+    auto condition = RowsDeletedByValue(observe, source.fast_path,
+                                        _view.As<ViewDefinition>().columns);
     if (!condition) {
       return false;
     }

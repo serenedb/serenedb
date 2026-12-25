@@ -151,7 +151,8 @@ class Insert final : public catalog::RemoteSink {
 
 class Mutation final : public catalog::RemoteSink {
  public:
-  Mutation(const ClickHouseChannel& channel, const catalog::RemoteObject& object,
+  Mutation(const ClickHouseChannel& channel,
+           const catalog::RemoteObject& object,
            const catalog::WriteRequest& request)
     : _channel{channel},
       _object{object},
@@ -184,9 +185,9 @@ class Mutation final : public catalog::RemoteSink {
     const auto& own = OwnOf(_object);
     const auto rows = DistinctRows();
     const std::string_view key = own.columns[own.row_id].name;
-    const auto ids = absl::StrJoin(rows, ",", [&](std::string* out, size_t row) {
-      absl::StrAppend(out, _ids[row]);
-    });
+    const auto ids = absl::StrJoin(
+      rows, ",",
+      [&](std::string* out, size_t row) { absl::StrAppend(out, _ids[row]); });
     CheckKeys(key, ids, rows.size());
     auto sql = absl::StrCat("ALTER TABLE ", own.from,
                             HasValues() ? " UPDATE " : " DELETE");
@@ -227,9 +228,8 @@ class Mutation final : public catalog::RemoteSink {
   [[noreturn]] void ThrowShared(std::string_view detail) const {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_CARDINALITY_VIOLATION),
-      ERR_MSG("cannot ", _verb, " rows of \"",
-              absl::StrJoin(_object.path, "."), "\" on server \"",
-              _channel.server.header.name, "\""),
+      ERR_MSG("cannot ", _verb, " rows of \"", absl::StrJoin(_object.path, "."),
+              "\" on server \"", _channel.server.header.name, "\""),
       ERR_DETAIL(detail));
   }
 

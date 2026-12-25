@@ -211,10 +211,10 @@ class PgAttribute final : public SystemTableScan<kPgAttributeSql> {
     const auto& sql = info.table.Sql();
     for (size_t i = 0; i < sql.columns.size(); ++i) {
       const auto& column = sql.columns[i];
-      Emit<kSystemColumn>({{object.header.oid, column.name,
-                            static_cast<int16_t>(i + 1), info.types[i],
-                            &column},
-                           ((sql.public_columns >> i) & 1) != 0});
+      Emit<kSystemColumn>(
+        {{object.header.oid, column.name, static_cast<int16_t>(i + 1),
+          info.types[i], &column},
+         ((sql.public_columns >> i) & 1) != 0});
     }
   }
 

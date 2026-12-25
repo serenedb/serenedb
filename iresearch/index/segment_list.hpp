@@ -55,9 +55,9 @@ void CheckSegmentFileSize(uint64_t size, std::string_view source);
 void WriteSegmentEntry(auto& out, const SegmentEntry& segment) {
   const auto& files = segment.files;
   SDB_ASSERT((files.kinds & kSegFile) != 0);
-  out.WritePropertyWithDefault(
-    kEntryVersion, "version", std::to_underlying(segment.version),
-    std::to_underlying(BuildVersions().written));
+  out.WritePropertyWithDefault(kEntryVersion, "version",
+                               std::to_underlying(segment.version),
+                               std::to_underlying(BuildVersions().written));
   out.WriteProperty(kEntryId, "id", files.id);
   out.WriteProperty(kEntryRows, "rows", segment.rows);
   out.WriteProperty(kEntryKinds, "kinds", uint64_t{files.kinds});

@@ -81,8 +81,8 @@ ShownType FindType(SystemScan& scan, uint32_t oid) {
 ColumnTypeInfo Describe(SystemScan& scan, const duckdb::LogicalType& type,
                         const SystemSqlColumn* system) {
   const auto described = DescribeColumnType(type);
-  const auto* collation = FindBuiltinCollation(system ? system->collation
-                                                      : described.collation);
+  const auto* collation =
+    FindBuiltinCollation(system ? system->collation : described.collation);
   ColumnTypeInfo info{
     .type = FindType(scan, described.oid),
     .collation = collation && collation->provider != 'd' ? collation : nullptr,
@@ -153,9 +153,8 @@ std::optional<SystemText> NameOfType(const SystemScan& scan,
     return std::nullopt;
   }
   const auto& header = type.object->header;
-  return type.array
-           ? arrays.Of(scan.View().VersionOf(header.oid), *type.object)
-           : SystemText{std::string_view{header.name}};
+  return type.array ? arrays.Of(scan.View().VersionOf(header.oid), *type.object)
+                    : SystemText{std::string_view{header.name}};
 }
 
 std::optional<std::string> ValueOf(const catalog::Column& column,
@@ -278,8 +277,7 @@ class InfoColumns final : public SystemTableScan<kInfoColumnsSql> {
     Col<"is_nullable">([](const auto& row, SystemScan& scan) {
       return YesOrNo(!row.not_null && !row.Info(scan).not_null);
     }),
-    Col<"is_updatable">(kIs<true>),
-    Col<"is_generated">([](const auto& row) {
+    Col<"is_updatable">(kIs<true>), Col<"is_generated">([](const auto& row) {
       return std::string_view{row.column.IsGenerated() ? "ALWAYS" : "NEVER"};
     }),
     Col<"generation_expression">([](const auto& row, SystemScan& scan) {
@@ -311,16 +309,15 @@ class InfoColumns final : public SystemTableScan<kInfoColumnsSql> {
     for (const auto& column : table.columns) {
       ++position;
       if (SeesColumn(object, column.oid)) {
-        Emit<kTableColumn>(
-          {{.database = _database,
-            .schema = schema,
-            .relation = object.header.name,
-            .name = column.name,
-            .position = position,
-            .type = column.type,
-            .arrays = _arrays},
-           column,
-           _required.Has(column.oid)});
+        Emit<kTableColumn>({{.database = _database,
+                             .schema = schema,
+                             .relation = object.header.name,
+                             .name = column.name,
+                             .position = position,
+                             .type = column.type,
+                             .arrays = _arrays},
+                            column,
+                            _required.Has(column.oid)});
       }
     }
   }

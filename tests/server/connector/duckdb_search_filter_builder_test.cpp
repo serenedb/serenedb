@@ -169,8 +169,7 @@ search::ColumnTokenizer IdentityAnalyzerProvider(uint64_t) {
 template<irs::IndexFeatures Features>
 search::ColumnTokenizer SegmentationAnalyzerProviderBase(uint64_t) {
   return {
-    .analyzer =
-      AnalyzerOf({.config = irs::analysis::TextTokenizer::Options{}}),
+    .analyzer = AnalyzerOf({.config = irs::analysis::TextTokenizer::Options{}}),
     .features = Features,
   };
 }

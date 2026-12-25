@@ -100,8 +100,7 @@ std::map<std::string, size_t> TopSections() {
   return sections;
 }
 
-std::string LinkTarget(std::string_view page,
-                       std::string_view anchor) {
+std::string LinkTarget(std::string_view page, std::string_view anchor) {
   const auto entry = anchor.empty()
                        ? ResolveLink(page)
                        : ResolveLink(absl::StrCat(page, "#", anchor));
@@ -191,8 +190,8 @@ std::string RenderEntry(const duckdb_shell::DocsRequest& request,
       if (link.page.empty()) {
         sections->push_back({.title = link.label, .url = link.url});
       } else {
-        sections->push_back({.title = link.label,
-                             .path = LinkTarget(link.page, link.anchor)});
+        sections->push_back(
+          {.title = link.label, .path = LinkTarget(link.page, link.anchor)});
       }
       footer.append(Brief(Numbered(sections->size()), sections->back()));
     }
@@ -278,9 +277,8 @@ std::string UnderHeading(std::string_view directory) {
 }
 
 std::vector<Choice> ListDirectory(std::string_view directory) {
-  return DirectoryChoices(directory,
-                          ListPrefix(absl::StrCat(directory, "/"),
-                                     /*pages_only=*/true));
+  return DirectoryChoices(directory, ListPrefix(absl::StrCat(directory, "/"),
+                                                /*pages_only=*/true));
 }
 
 std::string NameKey(std::string_view name) {
@@ -316,7 +314,8 @@ std::vector<Choice> NamedPlaces(std::string_view name) {
   const auto key = NameKey(name);
   std::vector<Choice> places;
   std::vector<Choice> directories;
-  ForEachPlace([&](std::string_view place, std::string_view path, bool directory) {
+  ForEachPlace(
+    [&](std::string_view place, std::string_view path, bool directory) {
       if (NameKey(place) != key) {
         return;
       }
@@ -373,7 +372,7 @@ std::optional<std::string> RenderChoice(
 }
 
 std::vector<duckdb_shell::DocsCompletion> KindItems(std::string_view flags,
-  std::string_view prefix) {
+                                                    std::string_view prefix) {
   std::set<std::string> kinds;
   for (const auto& object : Objects()) {
     if (absl::StartsWithIgnoreCase(object.kind, prefix)) {
@@ -462,8 +461,7 @@ class Session {
     const auto& [search, list, all, kind, term, url] = *options;
 
     if (list) {
-      const auto hits =
-        ListPrefix(term, /*pages_only=*/term.empty());
+      const auto hits = ListPrefix(term, /*pages_only=*/term.empty());
       if (hits.empty()) {
         out = absl::StrCat("Nothing under '", term, "'.\n");
         return false;
@@ -501,8 +499,8 @@ class Session {
 
     if (term.empty() && !kind.empty()) {
       std::vector<Choice> choices;
-      absl::c_transform(Objects(kind),
-                        std::back_inserter(choices), ObjectChoice);
+      absl::c_transform(Objects(kind), std::back_inserter(choices),
+                        ObjectChoice);
       if (choices.empty()) {
         out = absl::StrCat("No objects of kind '", kind, "'.\n");
         return false;
@@ -546,8 +544,8 @@ class Session {
       }
       if (similar.empty()) {
         std::string error;
-        if (const auto hits = Search(term, kMaxCandidates,
-                                     Content::Include, error);
+        if (const auto hits =
+              Search(term, kMaxCandidates, Content::Include, error);
             !hits.empty()) {
           out = MatchingMenu(request, term, hits);
           return true;
@@ -573,7 +571,8 @@ class Session {
     return true;
   }
 
-  std::vector<duckdb_shell::DocsCompletion> Complete(std::string_view argument) const {
+  std::vector<duckdb_shell::DocsCompletion> Complete(
+    std::string_view argument) const {
     const std::vector<std::string_view> words =
       absl::StrSplit(argument, ' ', absl::SkipEmpty());
     const bool typing = !argument.empty() && argument.back() != ' ';
@@ -716,8 +715,7 @@ class Session {
   bool RenderSearch(const duckdb_shell::DocsRequest& request,
                     std::string_view query, std::string& out) {
     std::string error;
-    const auto hits =
-      Search(query, kMaxCandidates, Content::Include, error);
+    const auto hits = Search(query, kMaxCandidates, Content::Include, error);
     if (!error.empty()) {
       out = absl::StrCat("Could not search for '", query, "': ", error, "\n");
       return false;

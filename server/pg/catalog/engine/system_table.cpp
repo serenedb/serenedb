@@ -43,8 +43,8 @@ namespace sdb::pg {
 duckdb::LogicalType SystemColumnType(int32_t oid) {
   const auto& type = *FindBuiltinType(oid);
   if (type.relid != 0) {
-    const auto sql = absl::c_find_if(
-      kGeneratedTables, [&](const SystemSql* table) {
+    const auto sql =
+      absl::c_find_if(kGeneratedTables, [&](const SystemSql* table) {
         return static_cast<int32_t>(table->oid) == type.relid;
       });
     SDB_ASSERT(sql != std::end(kGeneratedTables));

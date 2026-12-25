@@ -390,4 +390,3 @@ INSERT INTO atr_own VALUES (7000, 7, 7);
 ----
 db error: ERROR: duplicate key value violates unique constraint "atr_own_k_key"
 DETAIL: Key (k)=(7) already exists.
-

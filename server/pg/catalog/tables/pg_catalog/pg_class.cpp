@@ -113,8 +113,9 @@ bool HasTrigger(const catalog::CatalogVersion& version, const Object& object) {
     [&](std::string_view, const catalog::ObjectPtr&) { found = true; });
   version.ForEachReference(
     oid, Kind::Table, [&](const catalog::ReferenceKey& reference) {
-      found = found || refers(version.Find(reference.object)
-                                ->As<catalog::TableDefinition>());
+      found =
+        found ||
+        refers(version.Find(reference.object)->As<catalog::TableDefinition>());
     });
   return found;
 }
@@ -133,9 +134,9 @@ constexpr std::tuple kRelationBase{
 };
 
 template<char Kind>
-constexpr auto kRelation = std::tuple_cat(
-  kRelationBase, std::tuple{Col<"relkind">(kAlways<Kind>),
-                            Col<"relreplident">(kAlways<'n'>)});
+constexpr auto kRelation =
+  std::tuple_cat(kRelationBase, std::tuple{Col<"relkind">(kAlways<Kind>),
+                                           Col<"relreplident">(kAlways<'n'>)});
 
 struct KeyIndex {
   const Object& table;

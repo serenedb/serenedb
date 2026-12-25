@@ -63,9 +63,9 @@ int16_t AttnumOf(const catalog::TableDefinition& table, Oid column) {
 
 int16_t AttnumOf(const Object& relation, Oid column) {
   const auto* table = relation.If<catalog::TableDefinition>();
-  return table ? AttnumOf(*table, column)
-               : PositionOf(relation.As<catalog::ViewDefinition>().columns,
-                            column);
+  return table
+           ? AttnumOf(*table, column)
+           : PositionOf(relation.As<catalog::ViewDefinition>().columns, column);
 }
 
 std::vector<int16_t> AttnumsIn(const catalog::TableDefinition& table,

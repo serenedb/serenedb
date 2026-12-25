@@ -326,10 +326,9 @@ std::optional<std::unique_ptr<ParsedExpression>> RowsDeletedByValue(
   }
   using Names = std::vector<std::string_view>;
   const auto shown = SourceColumnsOf(
-    source,
-    observe.GlobalColumns() |
-      std::views::transform(&duckdb::MultiFileColumnDefinition::name) |
-      std::ranges::to<Names>());
+    source, observe.GlobalColumns() |
+              std::views::transform(&duckdb::MultiFileColumnDefinition::name) |
+              std::ranges::to<Names>());
   std::vector<std::unique_ptr<ParsedExpression>> branches;
   for (const auto& [files, deletes] : GroupByDeletes(observe)) {
     const auto rows = RowsOf(deletes, observe, shown, columns);

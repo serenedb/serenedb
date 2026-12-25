@@ -236,9 +236,8 @@ void RegisterSystemCatalog(duckdb::BuiltinFunctions& loader) {
   }
   RegisterFunctions(loader);
   AddMacros(loader, kPgCatalogMacros);
-  AddMacros(
-    loader.InSchema(static_cast<Oid>(irs::pg::kPgInformationSchema)),
-    kInformationSchemaMacros);
+  AddMacros(loader.InSchema(static_cast<Oid>(irs::pg::kPgInformationSchema)),
+            kInformationSchemaMacros);
   AddStubs(loader);
 }
 

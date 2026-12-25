@@ -357,9 +357,7 @@ std::vector<const irs::SegmentView*> Segments(const tests::Reader& reader) {
   return out;
 }
 
-tests::IndexDir MemoryDir() {
-  return tests::IndexDir{TestEnv::MemoryRoot()};
-}
+tests::IndexDir MemoryDir() { return tests::IndexDir{TestEnv::MemoryRoot()}; }
 
 SegmentPtr MergeInto(const tests::IndexDir& out,
                      std::span<const irs::SegmentView* const> inputs,

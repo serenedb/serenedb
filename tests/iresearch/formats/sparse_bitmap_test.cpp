@@ -163,8 +163,8 @@ bool DocInRanges(const RangeType (&ranges)[N], irs::doc_id_t doc) {
 // per doc inside `ranges` (payload = `PayloadFor(doc)`) and a null row
 // for every doc in between. The column ends one row past the max range.
 template<size_t N>
-void WriteRanges(const tests::IndexDir& dir,
-                 std::string_view name, const RangeType (&ranges)[N]) {
+void WriteRanges(const tests::IndexDir& dir, std::string_view name,
+                 const RangeType (&ranges)[N]) {
   irs::ColWriter w{dir.Tracker(name)};
   // Use the override that lets us pick the row-group size. We pass
   // skip_validity=false (we *want* the validity bits) and
@@ -681,9 +681,7 @@ TEST_P(SparseBitmapTestCase, rw_mixed_next) { TestRwNext(kMixed); }
 
 TEST_P(SparseBitmapTestCase, rw_mixed_seek) { TestRwSeek(kMixed); }
 
-TEST_P(SparseBitmapTestCase, rw_mixed_seek_next) {
-  TestRwSeekNext(kMixed);
-}
+TEST_P(SparseBitmapTestCase, rw_mixed_seek_next) { TestRwSeekNext(kMixed); }
 
 TEST_P(SparseBitmapTestCase, rw_mixed_seek_random) {
   // (target, expected_first_valid_at_or_after_target). 0 means "no
@@ -907,9 +905,7 @@ TEST_P(SparseBitmapTestCase, rw_sparse_next) { TestRwNext(kSparse); }
 
 TEST_P(SparseBitmapTestCase, rw_sparse_seek) { TestRwSeek(kSparse); }
 
-TEST_P(SparseBitmapTestCase, rw_sparse_seek_next) {
-  TestRwSeekNext(kSparse);
-}
+TEST_P(SparseBitmapTestCase, rw_sparse_seek_next) { TestRwSeekNext(kSparse); }
 
 TEST_P(SparseBitmapTestCase, rw_sparse_seek_random) {
   // Coverage focuses on the cross-cluster jumps: between clusters the
@@ -953,9 +949,7 @@ TEST_P(SparseBitmapTestCase, rw_dense) { TestRwNext(kDense); }
 
 TEST_P(SparseBitmapTestCase, rw_dense_seek) { TestRwSeek(kDense); }
 
-TEST_P(SparseBitmapTestCase, rw_dense_seek_next) {
-  TestRwSeekNext(kDense);
-}
+TEST_P(SparseBitmapTestCase, rw_dense_seek_next) { TestRwSeekNext(kDense); }
 
 TEST_P(SparseBitmapTestCase, rw_dense_seek_random) {
   constexpr SeekType kSeeks[]{

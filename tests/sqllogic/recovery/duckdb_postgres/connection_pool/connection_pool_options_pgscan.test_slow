@@ -77,5 +77,3 @@ statement error
 ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES, MAX_LIFETIME '-1 second');
 ----
 db error: ERROR: invalid value for option "max_lifetime": "-1 second"
-
-

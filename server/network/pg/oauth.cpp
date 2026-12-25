@@ -631,7 +631,8 @@ bool FetchedLately(const ProviderEntry& entry,
 
 void RefreshInBackground(ProviderEntry& entry, uint64_t version, Loader load,
                          std::shared_ptr<duckdb::SchedulerAccount> account) {
-  irs::AsyncRuntime::Get().Run(
+  irs::AsyncRuntime::Get()
+    .Run(
       [&entry, version, load = std::move(load), account = std::move(account)] {
         std::shared_ptr<const Provider> loaded;
         {
@@ -671,9 +672,8 @@ std::shared_ptr<const Provider> GetProvider(
         return cached;
       }
       if (!providers.account) {
-        providers.account =
-          irs::Runtime::Get().Scheduler()
-            .CreateAccount(duckdb::SchedulerClass::BACKGROUND);
+        providers.account = irs::Runtime::Get().Scheduler().CreateAccount(
+          duckdb::SchedulerClass::BACKGROUND);
       }
       account = providers.account;
       ++providers.refreshes;

@@ -96,10 +96,12 @@ Refusal Refuse(const pg::hba::Rule& token_rule, const HttpRequest& request,
                bool https);
 
 template<typename Session>
-yaclib::Task<AuthResult> Authenticate(
-  std::string_view authorization, std::string_view anonymous_role,
-  const pg::LoginPeer& peer, std::string_view database,
-  pg::hba::HostLookup& host, Session& session) {
+yaclib::Task<AuthResult> Authenticate(std::string_view authorization,
+                                      std::string_view anonymous_role,
+                                      const pg::LoginPeer& peer,
+                                      std::string_view database,
+                                      pg::hba::HostLookup& host,
+                                      Session& session) {
   const AuthResult refused{.status = HttpStatus::Unauthorized};
   std::string decoded;
   std::string derived_role;

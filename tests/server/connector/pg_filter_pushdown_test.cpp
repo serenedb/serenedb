@@ -38,8 +38,8 @@ using enum duckdb::ExpressionType;
 
 std::string Rendered(const duckdb::Expression& filter) {
   std::string sql;
-  EXPECT_TRUE(remote::AppendFilter(remote::kPostgresDialect, sql, R"("name")",
-                                   filter));
+  EXPECT_TRUE(
+    remote::AppendFilter(remote::kPostgresDialect, sql, R"("name")", filter));
   return sql;
 }
 

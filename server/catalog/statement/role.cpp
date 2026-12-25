@@ -393,9 +393,9 @@ void ThrowMemberOf(std::string_view role, std::string_view member) {
 
 void CheckAdminOf(const Change& change, const Object& role, RoleUse use) {
   if (use == RoleUse::Grant && role.header.oid == kDatabaseOwner) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-                    ERR_MSG("role \"", role.header.name,
-                            "\" cannot have explicit members"));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_MSG("role \"", role.header.name, "\" cannot have explicit members"));
   }
   const auto& caller = change.Role();
   if (caller.superuser) {

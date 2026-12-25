@@ -2396,8 +2396,8 @@ TEST_F(ColCodecsTest, CachedDictionaryKeepsNoScanContext) {
   ASSERT_NE(col, nullptr);
   const auto keys = CacheKeys(r, *col);
   for (const auto& key : keys) {
-    cache.Delete<irs::codecs::DecodedDictionary>(
-      irs::Runtime::Get().Objects(), key);
+    cache.Delete<irs::codecs::DecodedDictionary>(irs::Runtime::Get().Objects(),
+                                                 key);
   }
   const auto certified = [](const duckdb::Vector& out) {
     const auto& payload =

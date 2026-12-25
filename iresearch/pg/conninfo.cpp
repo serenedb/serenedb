@@ -878,10 +878,9 @@ std::string WithoutSecrets(std::string_view conninfo) {
       continue;
     }
     const auto& value = *values[i];
-    const bool plain =
-      !value.empty() && absl::c_none_of(value, [](char c) {
-        return IsSpace(c) || c == '\'' || c == '\\';
-      });
+    const bool plain = !value.empty() && absl::c_none_of(value, [](char c) {
+      return IsSpace(c) || c == '\'' || c == '\\';
+    });
     absl::StrAppend(&text, text.empty() ? "" : " ", kKeywords[i].name, "=",
                     plain ? "" : "'",
                     absl::StrReplaceAll(value, {{"\\", "\\\\"}, {"'", "\\'"}}),

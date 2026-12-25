@@ -18,8 +18,6 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "catalog/builtin.h"
-
 #include <gtest/gtest.h>
 
 #include <atomic>
@@ -34,6 +32,7 @@
 #include <thread>
 #include <vector>
 
+#include "catalog/builtin.h"
 #include "catalog/builtin_text.h"
 #include "catalog/definition.h"
 #include "catalog/kind.h"

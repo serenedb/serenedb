@@ -45,9 +45,9 @@ class PgTablespace final : public SystemTableScan<kPgTablespaceSql> {
     .builtin = true,
   }};
 
-  static constexpr auto kTablespace = Shape<kSql, const Object>(
-    Col<"oid">(kOid), Col<"spcname">(kName), Col<"spcowner">(kOwner),
-    Col<"spcacl">(kAcl));
+  static constexpr auto kTablespace =
+    Shape<kSql, const Object>(Col<"oid">(kOid), Col<"spcname">(kName),
+                              Col<"spcowner">(kOwner), Col<"spcacl">(kAcl));
 
   void Row(const Object& object, const catalog::TablespaceDefinition&) {
     Emit<kTablespace>(object);

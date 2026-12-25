@@ -81,8 +81,7 @@ void AppendPart(ColumnMeta& meta, ColumnMeta& part) {
 
 }  // namespace
 
-ColWriter::ColWriter(FileTracker& tracker,
-                     WriteTier tier)
+ColWriter::ColWriter(FileTracker& tracker, WriteTier tier)
   : _tracker{tracker},
     _tier{tier},
     _file{
@@ -296,8 +295,7 @@ bool ColWriter::Commit(uint64_t target_row, absl::FunctionRef<bool()> progress,
   const auto out = _file.Finish();
   auto file =
     out ? format_utils::CloseOutput(*out, _tracker, kColFile) : nullptr;
-  _reader =
-    std::make_shared<SegmentReader>(std::move(file), std::move(meta));
+  _reader = std::make_shared<SegmentReader>(std::move(file), std::move(meta));
   _committed = true;
   return true;
 }

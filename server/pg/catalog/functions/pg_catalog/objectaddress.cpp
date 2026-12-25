@@ -205,8 +205,8 @@ ObjectIdentity IdentifyDefault(const Session& session, uint64_t oid) {
   if (!table) {
     return Missing("default value");
   }
-  const auto& column = *catalog::ColumnOf(
-    table->As<catalog::TableDefinition>(), static_cast<Oid>(oid));
+  const auto& column = *catalog::ColumnOf(table->As<catalog::TableDefinition>(),
+                                          static_cast<Oid>(oid));
   return {
     .type = "default value",
     .description =
@@ -224,8 +224,8 @@ ObjectIdentity IdentifyRule(const Session& session, uint64_t oid) {
   }
   return {
     .type = "rule",
-    .description = absl::StrCat("rule _RETURN on ",
-                                RelationText(session, {.object = view})),
+    .description =
+      absl::StrCat("rule _RETURN on ", RelationText(session, {.object = view})),
     .identity = absl::StrCat(QuoteIdentifier("_RETURN"), " on ",
                              QualifiedNameOf(session, *view)),
   };
@@ -257,8 +257,7 @@ ObjectIdentity IdentifyCollation(uint64_t oid) {
     .description = absl::StrCat("collation ", quoted),
     .schema = std::string{irs::StaticStrings::kPgCatalogSchema},
     .name = std::string{collation->name},
-    .identity =
-      absl::StrCat(irs::StaticStrings::kPgCatalogSchema, ".", quoted),
+    .identity = absl::StrCat(irs::StaticStrings::kPgCatalogSchema, ".", quoted),
   };
 }
 
@@ -281,8 +280,9 @@ ObjectIdentity IdentifyMembership(const Session& session, uint64_t oid) {
     return Missing("role membership");
   }
   auto text = catalog::Describe(session.lookup, *membership);
-  return {
-    .type = "role membership", .description = text, .identity = std::move(text)};
+  return {.type = "role membership",
+          .description = text,
+          .identity = std::move(text)};
 }
 
 ObjectIdentity IdentifyDefaultAcl(const Session& session, uint64_t oid) {
@@ -425,15 +425,15 @@ void RegisterObjectAddressFunctions(duckdb::BuiltinFunctions& loader) {
       {{"type", text}, {"schema", text}, {"name", text}, {"identity", text}}),
     PgIdentifyObjectFunction);
   identify_object.GetSignature().SetRecordResult();
-  RegisterScalars(loader,
-                  {
-                    {.name = "pg_describe_object",
-                     .function = Scalar<&DescribeObject>({oid, oid, int4}, text),
-                     .fallible = true},
-                    {.name = "pg_identify_object",
-                     .function = std::move(identify_object),
-                     .fallible = true},
-                  });
+  RegisterScalars(
+    loader, {
+              {.name = "pg_describe_object",
+               .function = Scalar<&DescribeObject>({oid, oid, int4}, text),
+               .fallible = true},
+              {.name = "pg_identify_object",
+               .function = std::move(identify_object),
+               .fallible = true},
+            });
 }
 
 }  // namespace sdb::pg

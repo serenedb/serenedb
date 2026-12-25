@@ -61,9 +61,8 @@ std::string_view FindBuiltinDescription(uint64_t classid, uint64_t objid) {
   if (objid >= irs::pg::kMinSystem) {
     return {};
   }
-  const BuiltinDescription asked{static_cast<int32_t>(classid),
-                                 static_cast<int32_t>(objid),
-                                 {}};
+  const BuiltinDescription asked{
+    static_cast<int32_t>(classid), static_cast<int32_t>(objid), {}};
   const auto it = absl::c_lower_bound(kDescriptions, asked, kLess);
   return it != std::end(kDescriptions) && !kLess(asked, *it) && IsListed(*it)
            ? it->text

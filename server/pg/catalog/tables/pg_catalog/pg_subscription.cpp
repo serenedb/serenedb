@@ -54,14 +54,12 @@ struct Subscription {
 };
 
 template<auto Get>
-constexpr auto kOfObject = [](const Subscription& row) {
-  return Get(row.object);
-};
+constexpr auto kOfObject =
+  [](const Subscription& row) { return Get(row.object); };
 
 template<auto Field>
-constexpr auto kField = [](const Subscription& row) -> const auto& {
-  return row.definition.*Field;
-};
+constexpr auto kField =
+  [](const Subscription& row) -> const auto& { return row.definition.*Field; };
 
 template<auto Field>
 constexpr auto kNameOf = [](const Subscription& row) {

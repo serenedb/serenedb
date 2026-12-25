@@ -116,8 +116,8 @@ TEST_F(DocsIndex, ListPrefixIsSortedAndScoped) {
 }
 
 TEST_F(DocsIndex, ChildrenAreImmediateSectionsOnly) {
-  const auto children = Children(
-    "reference/sql/functions/search/scoring.md#Relevance_Scoring");
+  const auto children =
+    Children("reference/sql/functions/search/scoring.md#Relevance_Scoring");
   ASSERT_FALSE(children.empty());
   for (const auto& doc : children) {
     EXPECT_EQ(HeadingDepth(doc.path), 2U);
@@ -167,9 +167,8 @@ TEST_F(DocsIndex, SearchFallsBackToWordsWhenLuceneDoesNotParse) {
 
 TEST_F(DocsIndex, SearchReadsQuestionsAndPastedText) {
   std::string error;
-  const auto pasted =
-    Search("Only one scorer function is allowed per inverted index", 5,
-           {}, error);
+  const auto pasted = Search(
+    "Only one scorer function is allowed per inverted index", 5, {}, error);
   ASSERT_FALSE(pasted.empty());
   EXPECT_TRUE(pasted.front().path.starts_with(
     "reference/sql/functions/search/scoring.md"))
@@ -244,16 +243,15 @@ TEST_F(DocsIndex, ResolveLinkFollowsPagesAnchorsAndRelativeLinks) {
   const auto path = [](std::optional<Entry> entry) {
     return entry ? entry->path : std::string{};
   };
-  EXPECT_EQ(
-    path(ResolveLink("reference/sql/functions/search/scoring.md")),
-    "reference/sql/functions/search/scoring.md#Relevance_Scoring");
-  const auto fuzzy = path(ResolveLink(
-    "reference/sql/functions/search/full-text.md#ts_levenshtein"));
+  EXPECT_EQ(path(ResolveLink("reference/sql/functions/search/scoring.md")),
+            "reference/sql/functions/search/scoring.md#Relevance_Scoring");
+  const auto fuzzy = path(
+    ResolveLink("reference/sql/functions/search/full-text.md#ts_levenshtein"));
   EXPECT_TRUE(
     fuzzy.starts_with("reference/sql/functions/search/full-text.md#"));
   EXPECT_TRUE(fuzzy.contains("ts_levenshtein(")) << fuzzy;
-  const auto settings = path(
-    ResolveLink("search/visibility-and-maintenance.md#session-settings"));
+  const auto settings =
+    path(ResolveLink("search/visibility-and-maintenance.md#session-settings"));
   EXPECT_TRUE(settings.ends_with("#Session_settings")) << settings;
   EXPECT_EQ(
     path(ResolveLink(
@@ -282,29 +280,27 @@ TEST_F(DocsIndex, ResolveLinkOpensSiteUrlsAndPathsWithoutExtension) {
   EXPECT_EQ(path(ResolveLink("https://serenedb.com/docs/sql/indexes/")),
             "search/inverted-index.md#Index_types_and_CREATE_INDEX");
   EXPECT_EQ(
-    path(
-      ResolveLink("https://serenedb.com/docs/sql/indexes#index-types")),
+    path(ResolveLink("https://serenedb.com/docs/sql/indexes#index-types")),
     "search/inverted-index.md#Index_types_and_CREATE_INDEX#Index_Types");
-  EXPECT_EQ(path(ResolveLink(
-              "https://serenedb.com/docs/sql/functions/search/scoring")),
-            "reference/sql/functions/search/scoring.md#Relevance_Scoring");
+  EXPECT_EQ(
+    path(ResolveLink("https://serenedb.com/docs/sql/functions/search/scoring")),
+    "reference/sql/functions/search/scoring.md#Relevance_Scoring");
   EXPECT_EQ(path(ResolveLink("https://serenedb.com/docs/sql/data_types")),
             "reference/sql/types/index.md#SQL_data_types_and_literals");
   EXPECT_EQ(path(ResolveLink("sql/functions/search/scoring")),
             "reference/sql/functions/search/scoring.md#Relevance_Scoring");
   EXPECT_EQ(path(ResolveLink("scoring.md")),
             "reference/sql/functions/search/scoring.md#Relevance_Scoring");
-  EXPECT_FALSE(
-    ResolveLink("https://duckdb.org/docs/sql/indexes").has_value());
+  EXPECT_FALSE(ResolveLink("https://duckdb.org/docs/sql/indexes").has_value());
 }
 
 TEST_F(DocsIndex, ResolveLinkOpensMovedPagesAtTheirCurrentPath) {
   const auto path = [](std::optional<Entry> entry) {
     return entry ? entry->path : std::string{};
   };
-  EXPECT_EQ(path(ResolveLink(
-              "https://serenedb.com/docs/clients/langchain-serenedb")),
-            "integrations/langchain/index.md");
+  EXPECT_EQ(
+    path(ResolveLink("https://serenedb.com/docs/clients/langchain-serenedb")),
+    "integrations/langchain/index.md");
   EXPECT_EQ(path(ResolveLink("clients/langchain-serenedb/index.md")),
             "integrations/langchain/index.md");
   EXPECT_EQ(path(ResolveLink(
@@ -312,10 +308,10 @@ TEST_F(DocsIndex, ResolveLinkOpensMovedPagesAtTheirCurrentPath) {
               "Filter_structure")),
             "integrations/langchain/filtering.md#Metadata_Filtering#Filter_"
             "structure");
-  EXPECT_EQ(path(ResolveLink(
-              "clients/langchain-serenedb/filtering#filter-structure")),
-            "integrations/langchain/filtering.md#Metadata_Filtering#Filter_"
-            "structure");
+  EXPECT_EQ(
+    path(ResolveLink("clients/langchain-serenedb/filtering#filter-structure")),
+    "integrations/langchain/filtering.md#Metadata_Filtering#Filter_"
+    "structure");
   EXPECT_EQ(
     path(ResolveLink(
       "https://serenedb.com/docs/clients/elasticsearch-api#authentication")),
@@ -364,8 +360,7 @@ TEST_F(DocsIndex, CompletesObjectNamesAndAliases) {
   EXPECT_TRUE(std::ranges::is_sorted(names, {}, [](const std::string& name) {
     return absl::AsciiStrToLower(name);
   }));
-  EXPECT_TRUE(
-    absl::c_linear_search(CompleteName("int8", {}, 40), "INT8"));
+  EXPECT_TRUE(absl::c_linear_search(CompleteName("int8", {}, 40), "INT8"));
 }
 
 TEST_F(DocsIndex, EmbeddedIndexCompressesItsText) {

@@ -134,8 +134,8 @@ void RegisterSecretType(duckdb::BuiltinFunctions& loader) {
   add("config", {"connection_string"});
   add("credential_chain", {"chain"});
   add("managed_identity", {"client_id", "object_id", "resource_id"});
-  add("service_principal", {"tenant_id", "client_id", "client_secret",
-                            "client_certificate_path"});
+  add("service_principal",
+      {"tenant_id", "client_id", "client_secret", "client_certificate_path"});
   add("access_token", {"access_token"});
   loader.Add(sdb::catalog::Kind::SecretType, "azure", std::move(type));
 }

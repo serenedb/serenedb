@@ -170,8 +170,7 @@ std::vector<Row> Rows(std::vector<T> items) {
           std::make_move_iterator(items.end())};
 }
 
-std::vector<Row> ProduceDocs(const Args&,
-                             const Claim& claim, Content content) {
+std::vector<Row> ProduceDocs(const Args&, const Claim& claim, Content content) {
   if (claim.paths.empty()) {
     return Rows(ListPrefix(claim.prefix.value_or(""), false, content));
   }
@@ -187,13 +186,11 @@ std::vector<Row> ProduceDocs(const Args&,
   return rows;
 }
 
-std::vector<Row> ProduceObjects(const Args&,
-                                const Claim&, Content) {
+std::vector<Row> ProduceObjects(const Args&, const Claim&, Content) {
   return Rows(Objects());
 }
 
-std::vector<Row> ProduceSearch(const Args& args,
-                               const Claim&, Content) {
+std::vector<Row> ProduceSearch(const Args& args, const Claim&, Content) {
   std::string error;
   auto hits = Search(args.text, args.limit, Content::Omit, error);
   if (!error.empty()) {
@@ -203,8 +200,7 @@ std::vector<Row> ProduceSearch(const Args& args,
   return Rows(std::move(hits));
 }
 
-std::vector<Row> ProduceObject(const Args& args,
-                               const Claim&, Content) {
+std::vector<Row> ProduceObject(const Args& args, const Claim&, Content) {
   if (auto objects = FindObjects(args.text, args.kind); !objects.empty()) {
     return Rows(std::move(objects));
   }
@@ -214,8 +210,7 @@ std::vector<Row> ProduceObject(const Args& args,
   return Rows(Lookup(args.text));
 }
 
-using Produce = std::vector<Row> (*)(const Args&,
-                                     const Claim&, Content);
+using Produce = std::vector<Row> (*)(const Args&, const Claim&, Content);
 
 struct Table {
   std::string_view name;
@@ -307,8 +302,7 @@ duckdb::Value ObjectCell(const Object& object, Column column) {
   }
 }
 
-duckdb::Value EntryCell(const Entry& entry,
-                        Column column) {
+duckdb::Value EntryCell(const Entry& entry, Column column) {
   switch (column) {
     case Column::Path:
       return Text(entry.path);
@@ -340,8 +334,7 @@ duckdb::Value EntryCell(const Entry& entry,
   }
 }
 
-duckdb::Value Cell(const Row& row,
-                   Column column) {
+duckdb::Value Cell(const Row& row, Column column) {
   if (const auto* object = std::get_if<Object>(&row)) {
     return ObjectCell(*object, column);
   }

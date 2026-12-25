@@ -51,8 +51,7 @@ namespace irs {
 
 class ColWriter final {
  public:
-  ColWriter(FileTracker& tracker,
-            WriteTier tier = WriteTier::Flush);
+  ColWriter(FileTracker& tracker, WriteTier tier = WriteTier::Flush);
   ~ColWriter();
 
   ColWriter(const ColWriter&) = delete;

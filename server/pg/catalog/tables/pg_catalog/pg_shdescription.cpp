@@ -54,9 +54,9 @@ class PgShdescription final : public SystemTableScan<kPgShdescriptionSql> {
   }};
 
   static constexpr auto kDescription = Shape<kSql, const Object>(
-    Col<"objoid">(kOid),
-    Col<"classoid">(
-      [](const auto& object) { return ClassOf(object.header.kind); }),
+    Col<"objoid">(kOid), Col<"classoid">([](const auto& object) {
+      return ClassOf(object.header.kind);
+    }),
     Col<"description">([](const auto& object) {
       return SystemStableText{object.header.comment};
     }));

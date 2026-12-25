@@ -147,8 +147,9 @@ std::unique_ptr<duckdb::FunctionData> BindWorkers(
            "latest_end_lsn",
            "latest_end_time",
            "worker_type"};
-  types = {OID(),       OID(),       int4, int4,        lsn,
-           timestamptz, timestamptz, lsn,  timestamptz, duckdb::LogicalType::VARCHAR};
+  types = {
+    OID(),       OID(),       int4, int4,        lsn,
+    timestamptz, timestamptz, lsn,  timestamptz, duckdb::LogicalType::VARCHAR};
   return std::make_unique<duckdb::TableFunctionData>();
 }
 
@@ -289,12 +290,9 @@ void RegisterSubscriptionFunctions(duckdb::BuiltinFunctions& loader) {
                                 InitRows<Worker>};
   workers.in_out_function = RowsInOut<Worker, &LoadWorkers, &WriteWorkers>;
   loader.AddFunction(std::move(workers));
-  duckdb::TableFunction stats{"pg_stat_get_subscription_stats",
-                              {OID()},
-                              nullptr,
-                              BindStats,
-                              nullptr,
-                              InitRows<std::optional<Statistics>>};
+  duckdb::TableFunction stats{
+    "pg_stat_get_subscription_stats",   {OID()}, nullptr, BindStats, nullptr,
+    InitRows<std::optional<Statistics>>};
   stats.in_out_function =
     RowsInOut<std::optional<Statistics>, &LoadStats, &WriteStats>;
   loader.AddFunction(std::move(stats));

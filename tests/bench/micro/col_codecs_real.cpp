@@ -326,8 +326,7 @@ irs::SegmentFiles ColFiles(duckdb::FileSystem& fs, std::string_view root) {
 void OpenReader(ColSeg& seg) {
   auto& fs = irs::Runtime::Get().Files();
   const auto files = ColFiles(fs, seg.path.string());
-  auto meta =
-    irs::ParseSegmentBody(files, irs::format_utils::View(seg.meta));
+  auto meta = irs::ParseSegmentBody(files, irs::format_utils::View(seg.meta));
   seg.reader = std::make_unique<irs::SegmentReader>(
     irs::format_utils::OpenInput(
       fs, seg.path.string(), irs::FileName(kSeg, irs::kColFile),

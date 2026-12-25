@@ -457,9 +457,8 @@ std::vector<Oid> ColumnsOfRow(const CatalogView& view,
     return columns;
   }
   if (const auto& relation = view.Holding(type.BaseOid())) {
-    ForEachColumn(*relation, [&](const auto& column) {
-      columns.push_back(column.oid);
-    });
+    ForEachColumn(*relation,
+                  [&](const auto& column) { columns.push_back(column.oid); });
   }
   SDB_ASSERT(columns.empty() ||
              columns.size() == duckdb::StructType::GetChildCount(type));

@@ -199,22 +199,22 @@ TableDefinition Table() {
 
 ViewDefinition View(const Object& table) {
   ViewDefinition view;
-  view.query = Select(
-    Listed(ColumnRef({"orders", "id"}),
-           Call("double", kFunction, Listed(ColumnRef({"id"})))),
-    TableOf(table, "public",
-            {
-              {
-                .name = "id",
-                .column = kId,
-                .type = duckdb::LogicalType::BIGINT,
-              },
-              {
-                .name = "rowid",
-                .type = duckdb::LogicalType::BIGINT,
-                .is_virtual = true,
-              },
-            }));
+  view.query =
+    Select(Listed(ColumnRef({"orders", "id"}),
+                  Call("double", kFunction, Listed(ColumnRef({"id"})))),
+           TableOf(table, "public",
+                   {
+                     {
+                       .name = "id",
+                       .column = kId,
+                       .type = duckdb::LogicalType::BIGINT,
+                     },
+                     {
+                       .name = "rowid",
+                       .type = duckdb::LogicalType::BIGINT,
+                       .is_virtual = true,
+                     },
+                   }));
   view.names = {"id", "twice"};
   view.columns = {
     {.oid = Stored(110), .name = "id", .type = duckdb::LogicalType::BIGINT},

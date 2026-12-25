@@ -58,9 +58,8 @@ uint64_t NullRowBytes(const duckdb::LogicalType& type);
 
 class SegmentReader final {
  public:
-  SegmentReader(duckdb::FileSystem& fs,
-                std::string_view root, const SegmentFiles& files,
-                SegmentMeta&& meta, HnswBases& hnsw);
+  SegmentReader(duckdb::FileSystem& fs, std::string_view root,
+                const SegmentFiles& files, SegmentMeta&& meta, HnswBases& hnsw);
   SegmentReader(std::shared_ptr<duckdb::InputFile>&& file, SegmentMeta&& meta);
   SegmentReader(std::vector<std::unique_ptr<ColumnReader>> columns);
   SegmentReader(const SegmentReader&) = delete;

@@ -54,8 +54,8 @@ std::string LinkedToTable(const CatalogView& view, const Object& sequence) {
                                      const Object& object,
                                      const ObjectName& name,
                                      const Object& schema) {
-  const auto in = absl::StrCat(" already exists in schema \"",
-                               schema.header.name, "\"");
+  const auto in =
+    absl::StrCat(" already exists in schema \"", schema.header.name, "\"");
   switch (name.key.set) {
     case NameSet::Relations:
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_TABLE),
@@ -209,8 +209,8 @@ void CheckNewOwner(const Change& change, const Object& object,
       Check(role, StatementRule::AlterDatabaseOwner).Require();
       return;
     case Kind::Server:
-      Check(view, new_owner(0),
-            view.Get(object.As<ServerDefinition>().wrapper), AclMode::Usage)
+      Check(view, new_owner(0), view.Get(object.As<ServerDefinition>().wrapper),
+            AclMode::Usage)
         .Require();
       return;
     case Kind::Schema:
@@ -271,8 +271,9 @@ Oid ConstraintNamed(const Domain& domain, std::string_view name) noexcept {
   if (domain.not_null && domain.not_null_name == name) {
     return domain.not_null_oid;
   }
-  const auto it = absl::c_find_if(
-    domain.checks, [&](const DomainCheck& check) { return check.name == name; });
+  const auto it = absl::c_find_if(domain.checks, [&](const DomainCheck& check) {
+    return check.name == name;
+  });
   return it == domain.checks.end() ? 0 : it->oid;
 }
 

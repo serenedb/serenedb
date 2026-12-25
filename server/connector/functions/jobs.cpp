@@ -180,10 +180,9 @@ constexpr std::tuple kRunColumns{
   Col{"finish_time", [](const JobRunRecord& run) { return Time(run.finish); },
       TimeType},
   Col{"success", [](const JobRunRecord& run) { return run.success; }},
-  Col{"error",
-      [](const JobRunRecord& run) {
-        return run.success ? nullptr : &run.error;
-      }},
+  Col{
+    "error",
+    [](const JobRunRecord& run) { return run.success ? nullptr : &run.error; }},
 };
 
 duckdb::ListedRows<JobRunRecord> ListRuns(
@@ -215,9 +214,9 @@ duckdb::ListedRows<JobRunRecord> ListRuns(
 }  // namespace
 
 void RegisterJobFunctions(duckdb::BuiltinFunctions& loader) {
-  auto jobs = duckdb::ListingFunction<kJobColumns, ListJobs,
-                                      duckdb::CatalogListingBindData::Bind>(
-    "sdb_jobs");
+  auto jobs =
+    duckdb::ListingFunction<kJobColumns, ListJobs,
+                            duckdb::CatalogListingBindData::Bind>("sdb_jobs");
   jobs.pushdown_complex_filter = duckdb::CatalogListingBindData::PushFilters;
   loader.AddFunction(std::move(jobs));
   loader.AddFunction(

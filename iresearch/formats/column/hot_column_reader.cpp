@@ -227,7 +227,8 @@ void HotChunkStats::MergeDistinct(DistinctStats mode, const WriteChunk& chunk,
   out.Merge(*full);
 }
 
-std::unique_ptr<ColumnReader> HotColumnReader::Make(StagedColumn&& column, HotChunkStats* stats) {
+std::unique_ptr<ColumnReader> HotColumnReader::Make(StagedColumn&& column,
+                                                    HotChunkStats* stats) {
   std::unique_ptr<duckdb::DistinctStatistics> distinct;
   if (stats && column.distinct != DistinctStats::None) {
     distinct = std::make_unique<duckdb::DistinctStatistics>();
@@ -240,8 +241,9 @@ std::unique_ptr<ColumnReader> HotColumnReader::Make(StagedColumn&& column, HotCh
   return reader;
 }
 
-std::unique_ptr<ColumnReader> HotColumnReader::Concat(field_id id, const duckdb::LogicalType& type,
-  DistinctStats distinct, std::span<const HotColumnPart> parts) {
+std::unique_ptr<ColumnReader> HotColumnReader::Concat(
+  field_id id, const duckdb::LogicalType& type, DistinctStats distinct,
+  std::span<const HotColumnPart> parts) {
   uint64_t left = 0;
   for (const auto& part : parts) {
     left += part.rows;
@@ -354,7 +356,8 @@ std::unique_ptr<ColumnReader> HotColumnReader::Concat(field_id id, const duckdb:
   return reader;
 }
 
-std::unique_ptr<HotColumnReader> HotColumnReader::Build(StagedColumn&& column, HotChunkStats* stats) {
+std::unique_ptr<HotColumnReader> HotColumnReader::Build(StagedColumn&& column,
+                                                        HotChunkStats* stats) {
   std::vector<std::unique_ptr<ColumnReader>> children;
   if (column.type.InternalType() == duckdb::PhysicalType::STRUCT &&
       column.type.id() != duckdb::LogicalTypeId::VARIANT) {

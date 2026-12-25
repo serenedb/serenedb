@@ -84,9 +84,7 @@ constinit const re2::LazyRE2 kQuoted = {
   re2::RE2::Latin1,
 };
 
-duckdb::FileSystem& Fs() {
-  return irs::Runtime::Get().InternalFiles();
-}
+duckdb::FileSystem& Fs() { return irs::Runtime::Get().InternalFiles(); }
 
 std::string_view StripCr(std::string_view line) {
   return line.substr(0, line.find_last_not_of('\r') + 1);

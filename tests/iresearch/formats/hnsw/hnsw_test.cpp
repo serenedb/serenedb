@@ -589,8 +589,7 @@ TEST_P(HnswIndexTest, OpenReadsTheHeaderFromTheSegmentMeta) {
   }
   irs::SegmentFiles files{.id = segment.Id()};
   files.Add(irs::kIdxFile, segment.Id(), size, {});
-  auto meta =
-    irs::ReadSegment(dir.Fs(), dir.Root(), segment.Base().Files());
+  auto meta = irs::ReadSegment(dir.Fs(), dir.Root(), segment.Base().Files());
   const irs::SegmentReader idx{zeroed.Fs(),
                                zeroed.Root(),
                                files,

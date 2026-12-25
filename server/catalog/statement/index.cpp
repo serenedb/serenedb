@@ -63,10 +63,9 @@ constexpr auto kIndexOptions = std::to_array<IndexOption>({
 });
 
 const IndexOption& RequireIndexOption(std::string_view name) {
-  const auto it =
-    absl::c_find_if(kIndexOptions, [&](const IndexOption& option) {
-      return option.name == name;
-    });
+  const auto it = absl::c_find_if(
+    kIndexOptions,
+    [&](const IndexOption& option) { return option.name == name; });
   if (it == kIndexOptions.end()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG("unrecognized parameter \"", name, "\""));
@@ -74,8 +73,7 @@ const IndexOption& RequireIndexOption(std::string_view name) {
   return *it;
 }
 
-const IndexOption& RequireAlterableOption(std::string_view name,
-                                          bool of_view) {
+const IndexOption& RequireAlterableOption(std::string_view name, bool of_view) {
   const auto& option = RequireIndexOption(name);
   if (!option.alterable) {
     THROW_SQL_ERROR(
@@ -90,9 +88,8 @@ const IndexOption& RequireAlterableOption(std::string_view name,
 
 JobSchedule Every(uint32_t milliseconds) {
   return {
-    .interval =
-      duckdb::Interval::FromMicro(int64_t{milliseconds} *
-                                  duckdb::Interval::MICROS_PER_MSEC),
+    .interval = duckdb::Interval::FromMicro(int64_t{milliseconds} *
+                                            duckdb::Interval::MICROS_PER_MSEC),
     .kind = duckdb::JobScheduleKind::AFTER,
   };
 }
@@ -159,7 +156,8 @@ uint32_t RefreshInterval(duckdb::ClientContext& context,
   }
   duckdb::Value value;
   if (given) {
-    value = connector::ValidateSetting(context, kReindexIntervalSetting, *given);
+    value =
+      connector::ValidateSetting(context, kReindexIntervalSetting, *given);
   } else {
     context.TryGetCurrentSetting(kReindexIntervalSetting, value);
   }
@@ -175,9 +173,8 @@ Object MakeRefreshJob(const Change& change, const Object& index,
   job->work = oid;
   const auto& relation = view.Get(index.header.parent);
   job->place = view.PlaceOf(relation);
-  auto header =
-    NewHeader(change, Kind::Job, change.NewOid(IsSession(oid)),
-              relation.header.parent, index.header.name);
+  auto header = NewHeader(change, Kind::Job, change.NewOid(IsSession(oid)),
+                          relation.header.parent, index.header.name);
   header.owner = 0;
   return {.header = std::move(header), .definition = std::move(job)};
 }

@@ -291,9 +291,9 @@ std::vector<IndexBlob> ExportImage(duckdb::ClientContext& context,
     const auto& root = store.Root();
     auto& fs = irs::Runtime::Get().InternalFiles();
     const auto add = [&](std::string_view file) {
-      image.emplace_back(std::string{file}, irs::ReadWhole<std::string>(
-                                              context, fs,
-                                              fs.JoinPath(root, file)));
+      image.emplace_back(
+        std::string{file},
+        irs::ReadWhole<std::string>(context, fs, fs.JoinPath(root, file)));
     };
     const auto state = store.State();
     std::vector<const irs::Segment*> segments;

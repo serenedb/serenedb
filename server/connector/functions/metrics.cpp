@@ -260,8 +260,7 @@ struct BoxedOperation {
  private:
   template<typename State>
   static auto ResultOf(State& state, duckdb::AggregateFinalizeData& finalize) {
-    auto result =
-      state.data ? Operation::Evaluate(*state.data) : std::nullopt;
+    auto result = state.data ? Operation::Evaluate(*state.data) : std::nullopt;
     if (!result) {
       finalize.ReturnNull();
     }

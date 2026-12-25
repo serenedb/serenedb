@@ -295,10 +295,9 @@ std::vector<ShownColumn> ShownBy(const duckdb::SelectNode& select,
         it != star->ReplaceList().end()) {
       const auto* other = ColumnIn(*it->second);
       added.source =
-        other
-          ? sources_of(std::array{std::string_view{other->GetColumnName()}})
-              .front()
-          : duckdb::DConstants::INVALID_INDEX;
+        other ? sources_of(std::array{std::string_view{other->GetColumnName()}})
+                  .front()
+              : duckdb::DConstants::INVALID_INDEX;
     }
     if (const auto it = star->RenameList().find(listed);
         it != star->RenameList().end()) {

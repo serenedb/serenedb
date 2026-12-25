@@ -1235,11 +1235,10 @@ bool TsDictFacetPushdown::ResolveExpressionKey(const duckdb::Expression& expr,
     return false;
   }
   const auto& index = *ColumnIndex();
-  const auto* term =
-    index
-      .FindExpressionKeys(
-        connector::NormalizedExpression(expr, _found->Ids(), _context))
-      .term;
+  const auto* term = index
+                       .FindExpressionKeys(connector::NormalizedExpression(
+                         expr, _found->Ids(), _context))
+                       .term;
   if (!term) {
     return false;
   }
@@ -2190,8 +2189,8 @@ class TsDictFilterClaim {
     const auto field = _bind_data.ts_dict.requests[term_ref->request].field_id;
     auto info = MakeSearchColumnInfo(
       field, _bind_data.relation.config->FindEntry(field), ref.GetReturnType(),
-      {.analyzer = irs::analysis::TokenizerPool::Lease{
-         new irs::KeywordTokenizer(), {}}});
+      {.analyzer =
+         irs::analysis::TokenizerPool::Lease{new irs::KeywordTokenizer(), {}}});
     info.nullable = false;
     return info;
   }

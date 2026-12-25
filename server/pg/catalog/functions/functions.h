@@ -71,8 +71,12 @@ inline std::unique_ptr<duckdb::FunctionLocalState> InitSession(
 inline duckdb::ScalarFunction SessionScalar(
   std::vector<duckdb::LogicalType> arguments, duckdb::LogicalType result,
   duckdb::scalar_function_t function) {
-  return {std::move(arguments), std::move(result), std::move(function), nullptr,
-          nullptr,              InitSession};
+  return {std::move(arguments),
+          std::move(result),
+          std::move(function),
+          nullptr,
+          nullptr,
+          InitSession};
 }
 
 inline const Session& SessionOf(duckdb::ExpressionState& state) {
@@ -194,9 +198,8 @@ struct ScalarCall<R (*)(const Session&, Args...) noexcept(Safe)> {
   static void Run(duckdb::DataChunk& args, duckdb::ExpressionState& state,
                   duckdb::Vector& result) {
     const auto& session = SessionOf(state);
-    Call<Args...>(args, result, [&](const Args&... given) {
-      return Of(session, given...);
-    });
+    Call<Args...>(args, result,
+                  [&](const Args&... given) { return Of(session, given...); });
   }
 };
 

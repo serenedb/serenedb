@@ -75,8 +75,7 @@ struct MergeWorkGlobalState final : duckdb::GlobalSourceState {
     : run{run},
       reservation{
         duckdb::TemporaryMemoryManager::Get(context).Register(context)},
-      admission{
-        MergeAdmission::Get()},
+      admission{MergeAdmission::Get()},
       waker{std::make_shared<MergeWaker>(*this)} {
     run.plan.Memory().Attach(context, *reservation);
   }

@@ -405,12 +405,11 @@ network::Stream::Status Connection::Watch(Deadline until, Wait&& wait) {
 }
 
 bool Connection::Send() {
-  const bool sent =
-    _watched ? Watch(kForever,
-                     [&](Deadline until) {
-                       return _stream.WriteUntil(until);
-                     }) == network::Stream::Status::Done
-             : _stream.Write();
+  const bool sent = _watched ? Watch(kForever,
+                                     [&](Deadline until) {
+                                       return _stream.WriteUntil(until);
+                                     }) == network::Stream::Status::Done
+                             : _stream.Write();
   return sent || Lost(true);
 }
 
@@ -525,7 +524,7 @@ bool Connection::Open(const ConnHost& host) {
   uint16_t port = 0;
   (void)absl::SimpleAtoi(host.port, &port);
   return _stream.Connect(host.hostaddr.empty() ? host.host : host.hostaddr,
-                          port);
+                         port);
 }
 
 void Connection::Configure(const ConnInfo& conninfo) {

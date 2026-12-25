@@ -101,8 +101,7 @@ using Key = std::variant<std::string_view, int64_t>;
       [](int64_t oid) { return absl::StrCat("with OID ", oid); },
     },
     key);
-  THROW_SQL_ERROR(ERR_CODE(code),
-                  ERR_MSG(noun, " ", text, " does not exist"));
+  THROW_SQL_ERROR(ERR_CODE(code), ERR_MSG(noun, " ", text, " does not exist"));
 }
 
 const Object* FindOfKind(const catalog::CatalogView& view, int64_t oid,
@@ -116,13 +115,12 @@ const Object* FindOfKind(const catalog::CatalogView& view, int64_t oid,
 
 template<typename ByName>
 int64_t OidOf(const Key& key, const ByName& by_name) {
-  return std::visit(absl::Overload{
-                      [&](std::string_view name) -> int64_t {
-                        return by_name(name);
-                      },
-                      [](int64_t oid) { return oid; },
-                    },
-                    key);
+  return std::visit(
+    absl::Overload{
+      [&](std::string_view name) -> int64_t { return by_name(name); },
+      [](int64_t oid) { return oid; },
+    },
+    key);
 }
 
 uint64_t DatabaseSize(const Session& session, const Key& key) {
@@ -187,9 +185,9 @@ uint64_t TablespaceSize(const Session& session, const Key& key) {
     const auto* log = transactions.GetLog();
     return log ? log->Size() : 0;
   }
-  const auto& directory =
-    tablespace->running ? tablespace->RunningAs<catalog::Location>().Path()
-                        : transactions.Directory().directory;
+  const auto& directory = tablespace->running
+                            ? tablespace->RunningAs<catalog::Location>().Path()
+                            : transactions.Directory().directory;
   if (directory.empty()) {
     return 0;
   }
@@ -203,9 +201,11 @@ std::optional<std::string_view> TablespaceLocation(const Session& session,
     session.View(),
     static_cast<int64_t>(oid == 0 ? CurrentTablespace(session) : oid),
     Kind::Tablespace);
-  return tablespace ? std::optional<std::string_view>{
-                        tablespace->As<catalog::TablespaceDefinition>().location}
-                    : std::nullopt;
+  return tablespace
+           ? std::optional<
+               std::string_view>{tablespace->As<catalog::TablespaceDefinition>()
+                                   .location}
+           : std::nullopt;
 }
 
 template<auto Size, typename T>

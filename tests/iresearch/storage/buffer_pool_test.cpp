@@ -970,8 +970,8 @@ TEST_F(BufferPoolTest, MemoryPressureStartsWithTheRuntimesCache) {
   cache.Put(other, "other", std::make_shared<CachedObject>(2 * kMiB));
   cache.Put(local, "local", std::make_shared<CachedObject>(2 * kMiB));
   {
-    const auto pin = irs::Runtime::Get().Buffers().Allocate(
-      MemoryTag::EXTENSION, 2 * kMiB);
+    const auto pin =
+      irs::Runtime::Get().Buffers().Allocate(MemoryTag::EXTENSION, 2 * kMiB);
     EXPECT_FALSE(cache.Get<CachedObject>(local, "local"));
     EXPECT_TRUE(cache.Get<CachedObject>(other, "other"));
   }
@@ -1057,8 +1057,8 @@ TEST_F(BufferPoolTest, PersistentObjectsSurviveEvictionUntilTheirScopeCloses) {
     EvictEverything();
     const auto bytes = cache.GetCurrentMemory();
     object = cache.GetOrCreate<std::string>(target, "same", "value");
-    EXPECT_FALSE(cache.Get<std::string>(
-      duckdb::GlobalObjectCache::Handle{other}, "same"));
+    EXPECT_FALSE(
+      cache.Get<std::string>(duckdb::GlobalObjectCache::Handle{other}, "same"));
     EXPECT_FALSE(cache.Get<std::string>(target, "different"));
     EXPECT_FALSE(cache.Get<int>(target, "same"));
     const auto number = cache.GetOrCreate<int>(target, "same", 42);
@@ -1351,8 +1351,8 @@ TEST_F(BufferPoolTest, ParallelAllocationsThatCannotFitFail) {
   constexpr size_t kThreads = 4;
   constexpr size_t kRounds = 100;
   const MemoryLimit limit{24 * kMiB};
-  const auto pin = irs::Runtime::Get().Buffers().Allocate(
-    MemoryTag::EXTENSION, 16 * kMiB, false);
+  const auto pin = irs::Runtime::Get().Buffers().Allocate(MemoryTag::EXTENSION,
+                                                          16 * kMiB, false);
   std::atomic_uint64_t refused = 0;
   {
     std::vector<std::jthread> threads;

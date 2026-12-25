@@ -43,9 +43,7 @@
 
 namespace {
 
-duckdb::FileSystem& Vfs() {
-  return irs::Runtime::Get().Files();
-}
+duckdb::FileSystem& Vfs() { return irs::Runtime::Get().Files(); }
 
 std::string Root() {
   static std::atomic<uint64_t> count{0};

@@ -35,12 +35,12 @@ const duckdb::LogicalType& NamedType(Structure&& structure) {
   return kType;
 }
 
-#define DECLARE_PG_TYPE(UPPER, Name, oid, Structure)                         \
-  inline bool Is##Name(const duckdb::LogicalType& type) {                    \
-    return type.BaseOid() == oid;                                            \
-  }                                                                          \
-  inline duckdb::LogicalType UPPER() {                                       \
-    return NamedType<oid>([] { return duckdb::LogicalTypeId::Structure; });  \
+#define DECLARE_PG_TYPE(UPPER, Name, oid, Structure)                        \
+  inline bool Is##Name(const duckdb::LogicalType& type) {                   \
+    return type.BaseOid() == oid;                                           \
+  }                                                                         \
+  inline duckdb::LogicalType UPPER() {                                      \
+    return NamedType<oid>([] { return duckdb::LogicalTypeId::Structure; }); \
   }
 
 // clang-format off
@@ -203,8 +203,7 @@ inline duckdb::LogicalType INT2VECTOR() {
 }
 
 inline duckdb::LogicalType OIDVECTOR() {
-  return NamedType<kOidvector>(
-    [] { return duckdb::LogicalType::LIST(OID()); });
+  return NamedType<kOidvector>([] { return duckdb::LogicalType::LIST(OID()); });
 }
 
 inline constexpr duckdb::idx_t kInetIpTypeChild = 0;

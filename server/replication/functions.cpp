@@ -204,10 +204,10 @@ void DropOrigin(duckdb::DataChunk& args, duckdb::ExpressionState& state,
     const auto& origin = *RequireOrigin(context, value.GetValue().AsView());
     const auto oid = origin.header.oid;
     if (IsSubscription(origin)) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_OBJECT_IN_USE),
-                      ERR_MSG("could not drop replication origin with ID ", oid,
-                              ", in use by subscription \"", origin.header.name,
-                              "\""));
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_OBJECT_IN_USE),
+        ERR_MSG("could not drop replication origin with ID ", oid,
+                ", in use by subscription \"", origin.header.name, "\""));
     }
     if (const auto pid = origin.RunningAs<catalog::Progress>().Holder()) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_OBJECT_IN_USE),
@@ -292,11 +292,11 @@ void SetupSession(duckdb::ClientContext& context, std::string_view name,
   auto& progress = origin->RunningAs<catalog::Progress>();
   if (acquired_by != 0) {
     if (progress.Holder() != acquired_by) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_OBJECT_IN_USE),
-                      ERR_MSG("could not find replication state slot for "
-                              "replication origin with OID ",
-                              origin->header.oid, " which was acquired by ",
-                              acquired_by));
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_OBJECT_IN_USE),
+        ERR_MSG("could not find replication state slot for "
+                "replication origin with OID ",
+                origin->header.oid, " which was acquired by ", acquired_by));
     }
   } else {
     while (WorkerActive(*origin) ||

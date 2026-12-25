@@ -133,26 +133,26 @@ void NativeIndexSource::BindFiles(duckdb::ClientContext& context,
   };
   auto& column_ids = _source->GetMutableColumnIds();
   duckdb::idx_t column = 0;
-  InitProjection(context, columns,
-                 std::vector<std::string_view>{multi_bd.names.begin(),
-                                               multi_bd.names.end()},
-                 [&](duckdb::idx_t file_col_idx) {
-                   SDB_ASSERT(file_col_idx < multi_bd.types.size());
-                   if (reader_bind.file_row_number_idx == file_col_idx) {
-                     _row_number.emplace(RowNumber{.column = column});
-                   } else if (reader_bind.filename_idx == file_col_idx) {
-                     _file_constants.push_back({.column = column});
-                   } else if (const auto partition = partition_of(file_col_idx);
-                              partition != partitions.end()) {
-                     _file_constants.push_back(
-                       {.column = column, .partition = partition->value});
-                   } else {
-                     _lookup_columns.push_back(column);
-                     column_ids.emplace_back(file_col_idx);
-                   }
-                   ++column;
-                   return multi_bd.types[file_col_idx];
-                 });
+  InitProjection(
+    context, columns,
+    std::vector<std::string_view>{multi_bd.names.begin(), multi_bd.names.end()},
+    [&](duckdb::idx_t file_col_idx) {
+      SDB_ASSERT(file_col_idx < multi_bd.types.size());
+      if (reader_bind.file_row_number_idx == file_col_idx) {
+        _row_number.emplace(RowNumber{.column = column});
+      } else if (reader_bind.filename_idx == file_col_idx) {
+        _file_constants.push_back({.column = column});
+      } else if (const auto partition = partition_of(file_col_idx);
+                 partition != partitions.end()) {
+        _file_constants.push_back(
+          {.column = column, .partition = partition->value});
+      } else {
+        _lookup_columns.push_back(column);
+        column_ids.emplace_back(file_col_idx);
+      }
+      ++column;
+      return multi_bd.types[file_col_idx];
+    });
   if (column_ids.empty() && HasDerivedColumns()) {
     _lookup_columns.push_back(duckdb::DConstants::INVALID_INDEX);
     column_ids.emplace_back(duckdb::COLUMN_IDENTIFIER_EMPTY);

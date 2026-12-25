@@ -311,8 +311,7 @@ void SetView(duckdb::ClientContext& context, ScanBindData& data,
   data.columns.types.reserve(view.columns.size());
   irs::containers::ReserveMore(spec.column_names, view.columns.size());
   for (const auto& column : view.columns) {
-    data.columns.ids.push_back(
-      static_cast<ColumnId>(data.columns.ids.size()));
+    data.columns.ids.push_back(static_cast<ColumnId>(data.columns.ids.size()));
     data.columns.types.emplace_back(column.type);
     spec.column_names.emplace_back(column.name);
   }

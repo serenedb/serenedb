@@ -130,9 +130,9 @@ catalog::Options ParseUri(std::string_view uri) {
   };
   const auto scheme_end = uri.find("://");
   const auto scheme = absl::AsciiStrToLower(uri.substr(0, scheme_end));
-  options.insert_or_assign("secure",
-                           duckdb::Value::BOOLEAN(scheme == "clickhouses" ||
-                                                  scheme == "https"));
+  options.insert_or_assign(
+    "secure",
+    duckdb::Value::BOOLEAN(scheme == "clickhouses" || scheme == "https"));
   auto place = uri.substr(scheme_end + 3);
   std::string_view tail;
   if (const auto end = place.find_first_of("/?");

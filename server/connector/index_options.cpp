@@ -126,8 +126,8 @@ std::string IvfHelp() {
   static constexpr std::array kNotCosine{VectorQuantization::RaBitQ,
                                          VectorQuantization::None};
   return absl::StrCat(
-    "metric (string: ", NamesOf(kMetrics, "|"), ", REQUIRED), quant (string: ",
-    NamesOf(kQuants, "|"),
+    "metric (string: ", NamesOf(kMetrics, "|"),
+    ", REQUIRED), quant (string: ", NamesOf(kQuants, "|"),
     ", default sq8 for l2|ip|cosine and none for l1; ",
     NamesOf(kQuants, "|", std::span<const VectorQuantization>{kNotCosine}),
     " need l2|ip|cosine, rabitq needs l2|ip), pq_m (int >= 1, divides "
@@ -140,8 +140,8 @@ std::string IvfHelp() {
 
 std::string HnswHelp() {
   return absl::StrCat(
-    "metric (string: ", NamesOf(kMetrics, "|"), ", REQUIRED), quant (string: ",
-    NamesOf(kQuants, "|"),
+    "metric (string: ", NamesOf(kMetrics, "|"),
+    ", REQUIRED), quant (string: ", NamesOf(kQuants, "|"),
     ", default sq8, none for l1), pq_m (int >= 1, divides dimension, "
     "quant='pq' only, default auto ~d/",
     kHnswPqDims, "), nb_bits (", BitsHelp(), "m (int >= 2, default ",
@@ -169,8 +169,8 @@ struct Key {
         read && !read->IsNull()) {
       return read->GetValue<T>();
     }
-    Refuse(ERRCODE_DATATYPE_MISMATCH, method, " option '", option,
-           "' must be ", expected, ", got '", value.ToString(), "'");
+    Refuse(ERRCODE_DATATYPE_MISMATCH, method, " option '", option, "' must be ",
+           expected, ", got '", value.ToString(), "'");
   }
 
   std::string ReadText(std::string_view option,
@@ -262,9 +262,8 @@ class VectorReader final {
       _key.RefuseValue("hnsw option 'm' must be at least 2, got ", _info.m);
     }
     if (_info.ef_construction < _info.m) {
-      _key.RefuseValue("hnsw option 'ef_construction' (",
-                       _info.ef_construction, ") must be >= 'm' (", _info.m,
-                       ")");
+      _key.RefuseValue("hnsw option 'ef_construction' (", _info.ef_construction,
+                       ") must be >= 'm' (", _info.m, ")");
     }
     if (_info.quant.kind != VectorQuantization::None &&
         _info.metric == VectorMetric::L1) {
@@ -478,8 +477,7 @@ irs::DistinctStats ReadDistinct(duckdb::ClientContext& context, const Key& key,
     name, magic_enum::case_insensitive);
   if (!mode) {
     key.RefuseValue(key.method, " option '", kDistinct,
-                    "' must be 'none', 'sampled' or 'exact', got '", name,
-                    "'");
+                    "' must be 'none', 'sampled' or 'exact', got '", name, "'");
   }
   if (*mode != irs::DistinctStats::None &&
       (type.id() == duckdb::LogicalTypeId::BOOLEAN ||

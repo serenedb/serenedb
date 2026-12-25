@@ -158,7 +158,8 @@ std::vector<uint64_t> SourceRowGroupStarts(const MergeSource& source,
   return starts;
 }
 
-std::vector<std::unique_ptr<ColumnReader>> ConcatInMemory(std::span<const MergeSource> sources,
+std::vector<std::unique_ptr<ColumnReader>> ConcatInMemory(
+  std::span<const MergeSource> sources,
   const IndexFieldOptions* field_options) {
   SDB_ASSERT(absl::c_none_of(
     sources, [](const MergeSource& s) { return s.reader->HasDeletes(); }));

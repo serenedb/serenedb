@@ -714,16 +714,15 @@ TEST_F(PrintTest, ARenamedColumn) {
 TEST_F(PrintTest, AStarKeepsTheColumnsOfItsDay) {
   const auto star = [] { return std::make_unique<duckdb::StarExpression>(); };
   const auto orders = [&](std::vector<duckdb::SeenColumn> columns) {
-    auto table =
-      TableOf(*_stored->Find(kOrders), "public", std::move(columns));
+    auto table = TableOf(*_stored->Find(kOrders), "public", std::move(columns));
     table->seen.complete = true;
     return table;
   };
   const duckdb::SeenColumn note{.name = "note", .column = kNote};
   const duckdb::SeenColumn rowid{.name = "rowid", .is_virtual = true};
   const auto plain = ViewOver(Listed(star()), orders({SeenId(), note}));
-  const auto marked = ViewOver(Listed(star(), ColumnRef({"id"}, kId)),
-                               orders({SeenId(), note}));
+  const auto marked =
+    ViewOver(Listed(star(), ColumnRef({"id"}, kId)), orders({SeenId(), note}));
   const auto with_rowid = ViewOver(Listed(star(), ColumnRef({"rowid"})),
                                    orders({SeenId(), note, rowid}));
   EXPECT_EQ(QueryOf(plain), "SELECT * FROM public.orders");
@@ -733,8 +732,9 @@ TEST_F(PrintTest, AStarKeepsTheColumnsOfItsDay) {
   auto wider = Orders();
   wider.columns.push_back(MakeColumn(Stored(70), "extra"));
   Put(Make(kOrders, kPublicSchemaOid, "orders", std::move(wider)));
-  const std::string listed = "FROM (SELECT id, note FROM public.orders) AS "
-                             "orders";
+  const std::string listed =
+    "FROM (SELECT id, note FROM public.orders) AS "
+    "orders";
   EXPECT_EQ(QueryOf(plain), "SELECT * " + listed);
   EXPECT_EQ(QueryOf(marked), "SELECT *, id " + listed);
   EXPECT_EQ(QueryOf(with_rowid),
@@ -742,8 +742,9 @@ TEST_F(PrintTest, AStarKeepsTheColumnsOfItsDay) {
             "public.orders) AS orders");
 
   Put(Make(kOrders, kPublicSchemaOid, "orders", Orders("number")));
-  const std::string renamed = "FROM (SELECT number AS id, note FROM "
-                              "public.orders) AS orders";
+  const std::string renamed =
+    "FROM (SELECT number AS id, note FROM "
+    "public.orders) AS orders";
   EXPECT_EQ(QueryOf(plain), "SELECT * " + renamed);
   EXPECT_EQ(QueryOf(marked), "SELECT *, id " + renamed);
 }
@@ -757,9 +758,8 @@ TEST_F(PrintTest, ColumnsKeepTheirPlacesWhenTheTableHasThemInAnotherOrder) {
   complete->seen.complete = true;
   const auto star = ViewOver(Listed(std::make_unique<duckdb::StarExpression>()),
                              std::move(complete));
-  const auto by_name =
-    ViewOver(Listed(ColumnRef({"note"}, kNote), ColumnRef({"id"}, kId)),
-             orders());
+  const auto by_name = ViewOver(
+    Listed(ColumnRef({"note"}, kNote), ColumnRef({"id"}, kId)), orders());
   auto aliased = orders();
   aliased->alias = "x";
   aliased->column_name_alias = {"p", "q"};
@@ -775,9 +775,8 @@ TEST_F(PrintTest, ColumnsKeepTheirPlacesWhenTheTableHasThemInAnotherOrder) {
   EXPECT_EQ(QueryOf(star),
             "SELECT * FROM (SELECT id, note FROM public.orders) AS orders");
   EXPECT_EQ(QueryOf(by_name), "SELECT note, id FROM public.orders");
-  EXPECT_EQ(
-    QueryOf(by_alias),
-    "SELECT x.p FROM (SELECT id, note FROM public.orders) AS x(p, q)");
+  EXPECT_EQ(QueryOf(by_alias),
+            "SELECT x.p FROM (SELECT id, note FROM public.orders) AS x(p, q)");
 }
 
 TEST_F(PrintTest, WhatReadsAViewFollowsTheNamesOfItsColumns) {

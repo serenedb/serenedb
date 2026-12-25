@@ -67,12 +67,12 @@ class PgSubscriptionRel final : public SystemTableScan<kPgSubscriptionRelSql> {
     }
     const auto& version = Version();
     for (const auto& table : *progress.tables) {
-      const auto schema = version.Find(NameView{
-        object.header.parent, NameSet::Schemas, table.table.schema});
+      const auto schema = version.Find(
+        NameView{object.header.parent, NameSet::Schemas, table.table.schema});
       const auto relation =
         schema == 0 ? Oid{0}
-                    : version.Find(NameView{schema, NameSet::Relations,
-                                            table.table.name});
+                    : version.Find(
+                        NameView{schema, NameSet::Relations, table.table.name});
       if (relation != 0) {
         Emit<kRelation>({object.header.oid, relation, table});
       }

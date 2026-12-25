@@ -160,7 +160,8 @@ class Builtins final {
   }
 
  private:
-  static constexpr auto kPgCatalog = static_cast<Oid>(irs::pg::kPgCatalogSchema);
+  static constexpr auto kPgCatalog =
+    static_cast<Oid>(irs::pg::kPgCatalogSchema);
 
   const Object* Find(NameSet set, Kind kind, std::string_view name,
                      Oid schema) const noexcept;

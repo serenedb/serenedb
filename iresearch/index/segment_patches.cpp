@@ -47,8 +47,8 @@ const SegmentPatches::Overlay& SegmentPatches::Get(
         continue;
       }
       overlay.patched.push_back(std::make_unique<const PatchedColumnReader>(
-        std::make_unique<const NullColumnReader>(field,
-                                                 patch->Type(), segment.Docs()),
+        std::make_unique<const NullColumnReader>(field, patch->Type(),
+                                                 segment.Docs()),
         patch));
     }
     const auto index = [&](const ColumnReader& column) {

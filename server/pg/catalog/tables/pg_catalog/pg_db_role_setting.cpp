@@ -53,7 +53,8 @@ class PgDbRoleSetting final : public SystemTableScan<kPgDbRoleSettingSql> {
   static constexpr auto kSetting = Shape<kSql, const SettingRow>(
     Col<"setdatabase">([](const auto& row) { return row.setting.database; }),
     Col<"setrole">([](const auto& row) { return row.setting.role; }),
-    Col<"setconfig">([](const auto& row) -> const auto& { return row.values; }));
+    Col<"setconfig">(
+      [](const auto& row) -> const auto& { return row.values; }));
 
   void Row(const Object&, const SettingDefinition& setting) {
     std::vector<std::string> values;

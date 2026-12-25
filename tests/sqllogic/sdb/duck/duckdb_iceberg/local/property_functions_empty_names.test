@@ -83,4 +83,3 @@ statement error
 SELECT * FROM iceberg_view_metadata('iceberg_empty_names..v');
 ----
 db error: ERROR: invalid name syntax
-

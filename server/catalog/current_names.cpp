@@ -620,9 +620,9 @@ void CurrentNames::Describe(Item& item, const Object& relation,
   const auto by_place = seen.complete ? kForever : aliases.size();
   size_t place = 0;
   ForEachColumn(relation, [&](const auto& column) {
-    item.is_changed |= place < by_place &&
-                       (place >= seen.columns.size() ||
-                        seen.columns[place].column != column.oid);
+    item.is_changed |=
+      place < by_place && (place >= seen.columns.size() ||
+                           seen.columns[place].column != column.oid);
     ++place;
   });
 }

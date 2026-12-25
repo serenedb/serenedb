@@ -55,8 +55,8 @@ std::optional<int32_t> IndexPosition(const Session& session, uint64_t oid,
       AttnumsOf(object.As<catalog::TableDefinition>(), index.key->columns));
   }
   return object.header.kind == Kind::Index
-           ? position(IndexAttnums(object,
-                                   session.View().Get(object.header.parent)))
+           ? position(
+               IndexAttnums(object, session.View().Get(object.header.parent)))
            : std::nullopt;
 }
 

@@ -3551,8 +3551,7 @@ TEST_F(ColNumericCodecTest, ScansLeaveHalfTheFrameCacheToPointReads) {
   const auto frames = CachedBytes(r, *col);
   auto& cache = duckdb::GlobalObjectCache::Get();
   ForEachFrameKey(r, *col, [&](const std::string& key) {
-    cache.Delete<irs::codecs::DecodedFrame>(
-      irs::Runtime::Get().Objects(), key);
+    cache.Delete<irs::codecs::DecodedFrame>(irs::Runtime::Get().Objects(), key);
   });
   ASSERT_EQ(CachedBytes(r, *col), 0u);
   const absl::Cleanup restore = [&cache, previous = cache.ExplicitMaxMemory()] {
@@ -5492,10 +5491,9 @@ namespace {
 
 using ValueAt = std::function<duckdb::Value(uint64_t)>;
 
-void WriteValues(const tests::IndexDir& dir,
-                 const duckdb::LogicalType& type, irs::WriteTier tier,
-                 uint64_t rows, uint32_t rg_size, duckdb::CompressionType codec,
-                 const ValueAt& value,
+void WriteValues(const tests::IndexDir& dir, const duckdb::LogicalType& type,
+                 irs::WriteTier tier, uint64_t rows, uint32_t rg_size,
+                 duckdb::CompressionType codec, const ValueAt& value,
                  irs::DistinctStats distinct = irs::DistinctStats::None) {
   irs::ColWriter w{dir.Tracker(kSeg), tier};
   auto& cw = w.OpenColumn(kField, type,
@@ -5660,8 +5658,8 @@ TEST_F(ColNumericCodecTest, NestedListElementsReadBack) {
       SCOPED_TRACE(element.ToString() + " " +
                    std::to_string(static_cast<int>(tier)));
       tests::IndexDir dir{TestEnv::MemoryRoot()};
-      ASSERT_NO_FATAL_FAILURE(WriteValues(dir, type, tier, kRows, kRows,
-                                          COMPRESSION_AUTO, row));
+      ASSERT_NO_FATAL_FAILURE(
+        WriteValues(dir, type, tier, kRows, kRows, COMPRESSION_AUTO, row));
       ExpectValues(dir, type, kRows, row);
     }
   }
@@ -5695,8 +5693,8 @@ TEST_F(ColNumericCodecTest, RowGroupsOfEmptyListsReadBackInEveryNumericType) {
         return duckdb::Value::LIST(element, items);
       };
       tests::IndexDir dir{TestEnv::MemoryRoot()};
-      ASSERT_NO_FATAL_FAILURE(WriteValues(dir, type, tier, kRows,
-                                          kRowGroup, COMPRESSION_AUTO, row));
+      ASSERT_NO_FATAL_FAILURE(
+        WriteValues(dir, type, tier, kRows, kRowGroup, COMPRESSION_AUTO, row));
       ExpectValues(dir, type, kRows, row);
     }
   }
@@ -5872,8 +5870,8 @@ TEST_F(ColNumericCodecTest, WideHalvesHoldARunOrAConstantOnlyWhenBothHalvesDo) {
     for (const auto codec : {COMPRESSION_RLE, COMPRESSION_BITPACKING}) {
       SCOPED_TRACE(wide + " " + duckdb::CompressionTypeToString(codec));
       tests::IndexDir dir{TestEnv::MemoryRoot()};
-      ASSERT_NO_FATAL_FAILURE(WriteValues(
-        dir, type, irs::WriteTier::Flush, kRows, kRows, codec, value));
+      ASSERT_NO_FATAL_FAILURE(WriteValues(dir, type, irs::WriteTier::Flush,
+                                          kRows, kRows, codec, value));
       ExpectValues(dir, type, kRows, value);
       irs::SegmentReader r = irs::tests::OpenColReader(dir, kSeg);
       const auto* col = r.Column(kField);
@@ -5933,8 +5931,8 @@ TEST_F(ColNumericCodecTest, AFrameCachedAtAnotherSizeIsDecodedAgain) {
   scan();
   size_t decoded = 0;
   for (const auto& key : keys) {
-    const auto frame = cache.Get<irs::codecs::DecodedFrame>(
-      irs::Runtime::Get().Objects(), key);
+    const auto frame =
+      cache.Get<irs::codecs::DecodedFrame>(irs::Runtime::Get().Objects(), key);
     decoded += frame && frame->Bytes().size() != 3;
   }
   EXPECT_GT(decoded, 0u);
@@ -5996,8 +5994,8 @@ TEST_F(ColNumericCodecTest, UnsignedWideValuesReadBackInHalvesAndPlanes) {
         Case{COMPRESSION_ZSTD, planes, "offsets", true}}) {
     SCOPED_TRACE(duckdb::CompressionTypeToString(codec));
     tests::IndexDir dir{TestEnv::MemoryRoot()};
-    ASSERT_NO_FATAL_FAILURE(WriteValues(dir, type, irs::WriteTier::Flush,
-                                        kRows, kRows, codec, value));
+    ASSERT_NO_FATAL_FAILURE(WriteValues(dir, type, irs::WriteTier::Flush, kRows,
+                                        kRows, codec, value));
     ExpectValues(dir, type, kRows, value);
     EXPECT_EQ(SegmentInfo(dir, "wide"),
               std::vector<std::string>{std::string{wide}});
@@ -6203,8 +6201,8 @@ TEST_F(ColNumericCodecTest,
       SCOPED_TRACE(element.ToString() + " " +
                    duckdb::CompressionTypeToString(codec));
       tests::IndexDir dir{TestEnv::MemoryRoot()};
-      ASSERT_NO_FATAL_FAILURE(WriteValues(
-        dir, type, irs::WriteTier::Flush, kRows, kRowGroup, codec, row));
+      ASSERT_NO_FATAL_FAILURE(WriteValues(dir, type, irs::WriteTier::Flush,
+                                          kRows, kRowGroup, codec, row));
       ExpectValues(dir, type, kRows, row);
       irs::SegmentReader r = irs::tests::OpenColReader(dir, kSeg);
       const auto* col = r.Column(kField);
@@ -6239,8 +6237,8 @@ TEST_F(ColNumericCodecTest,
   for (const auto codec : {COMPRESSION_BITPACKING, COMPRESSION_AUTO}) {
     SCOPED_TRACE(duckdb::CompressionTypeToString(codec));
     tests::IndexDir dir{TestEnv::MemoryRoot()};
-    ASSERT_NO_FATAL_FAILURE(WriteValues(dir, type, irs::WriteTier::Flush,
-                                        kRows, kRows, codec, row,
+    ASSERT_NO_FATAL_FAILURE(WriteValues(dir, type, irs::WriteTier::Flush, kRows,
+                                        kRows, codec, row,
                                         irs::DistinctStats::Exact));
     ExpectValues(dir, type, kRows, row);
   }
@@ -6321,9 +6319,8 @@ TEST_F(ColNumericCodecTest,
           duckdb::LogicalType::UHUGEINT, unsigned_values}}) {
     SCOPED_TRACE(type.ToString());
     tests::IndexDir dir{TestEnv::MemoryRoot()};
-    ASSERT_NO_FATAL_FAILURE(WriteValues(dir, type, irs::WriteTier::Flush,
-                                        kRows, kRows, COMPRESSION_COL_DICT,
-                                        value));
+    ASSERT_NO_FATAL_FAILURE(WriteValues(dir, type, irs::WriteTier::Flush, kRows,
+                                        kRows, COMPRESSION_COL_DICT, value));
     ASSERT_EQ(SegmentInfo(dir, "wide"), std::vector<std::string>{"entries"});
     const auto transforms = SegmentInfo(dir, "transform");
     ASSERT_EQ(transforms.size(), 1);

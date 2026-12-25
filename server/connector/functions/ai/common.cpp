@@ -651,12 +651,12 @@ EndpointRef BindEndpoint(const duckdb::BindFunctionInput& input,
   if (const auto name = FoldString(input, secret_name, fn, "secret_name")) {
     CheckSecretUse(ref, *name);
     ref.secret =
-      binder ? binder
-                 ->GetNamed(catalog::NameSet::Secrets, *name,
-                            catalog::AclMode::NoRights)
-                 .header.oid
-             : catalog::GetSecretByName(context, ref.secrets, *name)
-                 ->header.oid;
+      binder
+        ? binder
+            ->GetNamed(catalog::NameSet::Secrets, *name,
+                       catalog::AclMode::NoRights)
+            .header.oid
+        : catalog::GetSecretByName(context, ref.secrets, *name)->header.oid;
   }
   return ref;
 }

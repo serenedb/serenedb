@@ -58,9 +58,8 @@ int32_t AscendingBucket(double operand, double low, double high,
 }
 
 [[noreturn]] void ThrowInvalidArgument(std::string_view message) {
-  THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_INVALID_ARGUMENT_FOR_WIDTH_BUCKET_FUNCTION),
-    ERR_MSG(message));
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_ARGUMENT_FOR_WIDTH_BUCKET_FUNCTION),
+                  ERR_MSG(message));
 }
 
 int32_t WidthBucket(double operand, double low, double high, int32_t count) {
@@ -68,8 +67,7 @@ int32_t WidthBucket(double operand, double low, double high, int32_t count) {
     ThrowInvalidArgument("count must be greater than zero");
   }
   if (std::isnan(operand) || std::isnan(low) || std::isnan(high)) {
-    ThrowInvalidArgument(
-      "operand, lower bound, and upper bound cannot be NaN");
+    ThrowInvalidArgument("operand, lower bound, and upper bound cannot be NaN");
   }
   if (std::isinf(low) || std::isinf(high)) {
     ThrowInvalidArgument("lower and upper bounds must be finite");

@@ -33,10 +33,6 @@
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
 
-namespace duckdb {
-
-
-}  // namespace duckdb
 namespace irs {
 
 duckdb::BaseStatistics ChunkStatistics(const duckdb::LogicalType& type,
@@ -69,8 +65,9 @@ class HotColumnReader final : public ColumnReader {
   static std::unique_ptr<ColumnReader> Make(StagedColumn&& column,
                                             HotChunkStats* stats);
 
-  static std::unique_ptr<ColumnReader> Concat(field_id id, const duckdb::LogicalType& type,
-    DistinctStats distinct, std::span<const HotColumnPart> parts);
+  static std::unique_ptr<ColumnReader> Concat(
+    field_id id, const duckdb::LogicalType& type, DistinctStats distinct,
+    std::span<const HotColumnPart> parts);
 
   HotColumnReader(field_id id, duckdb::LogicalType type,
                   std::vector<ColumnBlockMeta> blocks,

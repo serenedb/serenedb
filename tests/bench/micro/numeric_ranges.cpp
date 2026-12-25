@@ -525,11 +525,10 @@ void Prepare(Data& data, const Shape& shape,
     Write(data.root, data.terms, data.ladder, true, data.rows);
   auto& fs = irs::Runtime::Get().Files();
   auto meta = irs::ParseSegmentBody(
-    written.files,
-    irs::format_utils::View(
-      irs::format_utils::Serialized([&](duckdb::BinarySerializer& out) {
-        irs::WriteSegmentIndex(out, written.index);
-      })));
+    written.files, irs::format_utils::View(irs::format_utils::Serialized(
+                     [&](duckdb::BinarySerializer& out) {
+                       irs::WriteSegmentIndex(out, written.index);
+                     })));
   data.fields = std::make_unique<irs::SegmentReader>(
     fs, data.root, written.files, std::move(meta), data.hnsw);
   data.field = data.fields->Fields(1).front();

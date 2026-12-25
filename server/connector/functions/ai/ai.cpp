@@ -49,8 +49,7 @@ std::unique_ptr<duckdb::KeyValueSecret> CreateSecret(
   duckdb::ClientContext&, duckdb::CreateSecretInput& input) {
   auto scope = input.scope;
   if (scope.empty()) {
-    scope.emplace_back(
-      absl::StrCat(input.type.GetIdentifierName(), "://"));
+    scope.emplace_back(absl::StrCat(input.type.GetIdentifierName(), "://"));
   }
   auto secret = std::make_unique<duckdb::KeyValueSecret>(
     std::move(scope), input.type, input.provider, input.name);

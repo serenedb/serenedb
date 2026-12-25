@@ -139,8 +139,7 @@ constexpr auto kOffsetsFeatures =
   irs::IndexFeatures::Freq | irs::IndexFeatures::Pos | irs::IndexFeatures::Offs;
 
 struct IndexField {
-  void Reset(ColumnId column_id,
-             irs::analysis::TokenizerPool::Lease analyzer) {
+  void Reset(ColumnId column_id, irs::analysis::TokenizerPool::Lease analyzer) {
     id = static_cast<irs::field_id>(column_id);
     tokens = EnsureOffsets(std::move(analyzer));
   }

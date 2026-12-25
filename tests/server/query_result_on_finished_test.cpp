@@ -153,9 +153,9 @@ void FinishGateScan(duckdb::ClientContext&, duckdb::TableFunctionInput& input,
 }
 
 void RegisterFinishGate(duckdb::BuiltinFunctions& loader) {
-  loader.AddFunction(
-    duckdb::TableFunction("finish_gate", {}, FinishGateScan, FinishGateBind,
-                          FinishGateInitGlobal, FinishGateInitLocal));
+  loader.AddFunction(duckdb::TableFunction("finish_gate", {}, FinishGateScan,
+                                           FinishGateBind, FinishGateInitGlobal,
+                                           FinishGateInitLocal));
 }
 
 SDB_TEST_FUNCTIONS kFinishGate{"finish gate", &RegisterFinishGate};

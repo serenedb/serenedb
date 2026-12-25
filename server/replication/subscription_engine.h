@@ -106,8 +106,7 @@ class SubscriptionState final
   static ReplicationTarget TargetOf(const Current& current,
                                     const Configuration& configuration);
   void Stop() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_run_mutex);
-  bool Backoff(std::chrono::milliseconds delay)
-    ABSL_LOCKS_EXCLUDED(_run_mutex);
+  bool Backoff(std::chrono::milliseconds delay) ABSL_LOCKS_EXCLUDED(_run_mutex);
   void Serve() ABSL_LOCKS_EXCLUDED(_run_mutex);
   void Disable(std::string_view name);
 

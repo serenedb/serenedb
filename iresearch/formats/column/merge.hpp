@@ -164,7 +164,7 @@ class ColumnMerger {
   std::unique_ptr<KeptRows[]> _kept_rows;
 };
 
-std::vector<std::unique_ptr<ColumnReader>> ConcatInMemory(std::span<const MergeSource> sources,
-  const IndexFieldOptions* field_options);
+std::vector<std::unique_ptr<ColumnReader>> ConcatInMemory(
+  std::span<const MergeSource> sources, const IndexFieldOptions* field_options);
 
 }  // namespace irs

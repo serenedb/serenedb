@@ -112,8 +112,7 @@ std::shared_ptr<const SegmentReader> OpenReader(
   const SegmentDirectory& directory, const SegmentFiles& files,
   SegmentMeta&& meta) {
   return std::make_shared<const SegmentReader>(
-    directory.Fs(), directory.Root(), files, std::move(meta),
-    directory.Hnsw());
+    directory.Fs(), directory.Root(), files, std::move(meta), directory.Hnsw());
 }
 
 }  // namespace
@@ -133,8 +132,7 @@ std::shared_ptr<const Segment> OpenWritten(
   SegmentMeta kept_index;
   if (keep_index) {
     const auto& from = kept.from->Directory();
-    kept_index =
-      ReadSegment(from.Fs(), from.Root(), kept.from->Files());
+    kept_index = ReadSegment(from.Fs(), from.Root(), kept.from->Files());
   }
   const auto bytes = WriteSegment(tracker, [&](duckdb::BinarySerializer& out) {
     WriteSegmentColumns(out, keep_columns ? kept.from->Reader() : *columns);
@@ -156,9 +154,8 @@ std::shared_ptr<const Segment> OpenWritten(
     if (directory->Pack()) {
       CompactFiles(directory->Fs(), directory->Root(), tracker.Name(), written);
     }
-    reader = OpenReader(
-      *directory, files,
-      ParseSegmentBody(files, format_utils::View(bytes)));
+    reader = OpenReader(*directory, files,
+                        ParseSegmentBody(files, format_utils::View(bytes)));
   } else {
     columns->OpenIndex(std::move(index), directory->Hnsw());
     reader = std::move(columns);

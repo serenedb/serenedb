@@ -73,9 +73,7 @@ class PgAuthid final : public SystemTableScan<kPgAuthidSql> {
       return role.template As<RoleDefinition>().valid_until;
     }));
 
-  void Row(const Object& object, const RoleDefinition&) {
-    Emit<kRole>(object);
-  }
+  void Row(const Object& object, const RoleDefinition&) { Emit<kRole>(object); }
 };
 
 }  // namespace

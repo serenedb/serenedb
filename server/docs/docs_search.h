@@ -96,8 +96,8 @@ std::vector<std::string> ListPaths(std::string_view prefix);
 
 std::vector<std::string> CompletePath(std::string_view prefix, size_t limit);
 
-std::vector<Entry> Search(std::string_view query,
-                          size_t limit, Content content, std::string& error);
+std::vector<Entry> Search(std::string_view query, size_t limit, Content content,
+                          std::string& error);
 
 std::vector<Entry> Candidates(std::string_view name, size_t limit);
 

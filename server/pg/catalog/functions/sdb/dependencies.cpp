@@ -101,10 +101,9 @@ std::optional<std::string> PartName(const Session& session, const Side& side) {
   return constraint ? std::optional{constraint->name} : std::nullopt;
 }
 
-template<Side ListedDependency::*Of, auto Get>
-constexpr auto kOf = [](const ListedDependency& row) {
-  return Get(row, row.*Of);
-};
+template<Side ListedDependency::* Of, auto Get>
+constexpr auto kOf =
+  [](const ListedDependency& row) { return Get(row, row.*Of); };
 
 constexpr auto kPlaceName = [](const auto& row, const Side& side) {
   return NameOf(PlaceOf(row, side));
@@ -258,10 +257,10 @@ class Dependencies final {
   bool Load(duckdb::idx_t row) {
     _listed.dependent = SideAt(kDependentAt, row);
     _listed.referenced = SideAt(kReferencedAt, row);
-    _listed.type = duckdb::FlatVector::GetData<duckdb::string_t>(
-                     _chunk.data[kTypeAt])[row]
-                     .AsView()
-                     .front();
+    _listed.type =
+      duckdb::FlatVector::GetData<duckdb::string_t>(_chunk.data[kTypeAt])[row]
+        .AsView()
+        .front();
     return _listed.dependent.object != _listed.referenced.object;
   }
 

@@ -89,4 +89,3 @@ SELECT * FROM iceberg_rewrite_data_files('cat.sch.tbl');
 db error: ERROR: relation "cat.sch.tbl" does not exist
 DETAIL: There is no database or server "cat" here.
 HINT: An attached database belongs to the session that attached it. CREATE SERVER makes one that all sessions see.
-

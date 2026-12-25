@@ -212,11 +212,11 @@ std::string ConnectionContext::LogText(
 }
 
 void ConnectionContext::QueueForClient(irs::pg::SqlErrorData notice) {
-  const auto level = irs::pg::IsWarning(notice) ? MessageLevel::Warning
-                                                : MessageLevel::Notice;
+  const auto level =
+    irs::pg::IsWarning(notice) ? MessageLevel::Warning : MessageLevel::Notice;
   if (!_progress->client_backend ||
-      level < duckdb::Settings::Get<"client_min_messages", MessageLevel>(
-                *this)) {
+      level <
+        duckdb::Settings::Get<"client_min_messages", MessageLevel>(*this)) {
     return;
   }
   auto* node = new NoticeNode{std::move(notice), nullptr};

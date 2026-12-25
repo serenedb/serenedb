@@ -89,8 +89,8 @@ TEST(VariantCast, BlobBoundary) {
     "repeat('c', ?) c",
     kBoundary[0] / scale, kBoundary[1] / scale, kBoundary[2] / scale);
   ASSERT_FALSE(result->HasError()) << result->GetError();
-  result = con.Query(
-    "SELECT CAST(ROW(a, b, c) AS VARIANT) IS NOT NULL FROM boundary");
+  result =
+    con.Query("SELECT CAST(ROW(a, b, c) AS VARIANT) IS NOT NULL FROM boundary");
   ASSERT_FALSE(result->HasError()) << result->GetError();
   EXPECT_TRUE(result->Collection().GetValue(0, 0).GetValue<bool>());
 }

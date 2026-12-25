@@ -117,8 +117,7 @@ std::vector<Field> RetypedColumns(const Object& before, const Object& after) {
   for (const auto& field : FieldsOf(after)) {
     const auto it = absl::c_find_if(
       known, [&](const Field& other) { return other.oid == field.oid; });
-    if (it != known.end() &&
-        !it->type->EqualsIncludingCollation(*field.type)) {
+    if (it != known.end() && !it->type->EqualsIncludingCollation(*field.type)) {
       retyped.push_back(field);
     }
   }
@@ -273,8 +272,8 @@ void Change::FollowRow(const Object& after, bool is_retyped) {
         refuse(DescribeDependent(_names, *user));
       } else if (retyped.insert(key.object).second) {
         if (auto definition = Retyped(*user, row)) {
-          AppendTypes(types, Add({user->header, std::move(definition),
-                                  user->running}));
+          AppendTypes(
+            types, Add({user->header, std::move(definition), user->running}));
         }
       }
       if (!absl::c_binary_search(UsesInTrees(*user), type)) {
@@ -383,11 +382,11 @@ void Change::FollowUsers() const {
     BindUser(_names, *user, _refusal,
              [&] { types = duckdb::BindAgain(_context, *user); });
     const auto* view = user->If<ViewDefinition>();
-    if (!view || absl::c_equal(view->columns, types,
-                               [](const ViewColumn& column, const auto& type) {
-                                 return column.type.EqualsIncludingCollation(
-                                   type);
-                               })) {
+    if (!view ||
+        absl::c_equal(view->columns, types,
+                      [](const ViewColumn& column, const auto& type) {
+                        return column.type.EqualsIncludingCollation(type);
+                      })) {
       continue;
     }
     auto definition = std::make_shared<ViewDefinition>(*view);

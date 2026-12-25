@@ -18,8 +18,6 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "pg/tsdictionary.h"
-
 #include <gtest/gtest.h>
 
 #include <iresearch/analysis/wildcard_tokenizer.hpp>
@@ -29,6 +27,7 @@
 #include <string_view>
 
 #include "engine_context.h"
+#include "pg/tsdictionary.h"
 
 namespace sdb::pg {
 namespace {
@@ -39,8 +38,8 @@ catalog::Object DictionaryOf(duckdb::ClientContext& context,
                              std::string_view stages) {
   return {
     .header = {.kind = catalog::Kind::Dictionary, .name = "d"},
-    .definition = std::make_shared<const catalog::DictionaryDefinition>(
-      CompileDictionary(
+    .definition =
+      std::make_shared<const catalog::DictionaryDefinition>(CompileDictionary(
         context,
         duckdb::Parser::GetBuiltinParser().ParseSingleExpression(stages), {})),
     .running = std::make_shared<Dictionary>(),

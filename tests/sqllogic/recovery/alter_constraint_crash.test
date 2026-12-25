@@ -103,4 +103,3 @@ INSERT INTO acc VALUES (3004, NULL);
 ----
 db error: ERROR: null value in column "b" of relation "acc" violates not-null constraint
 DETAIL: Failing row contains (3004, null).
-

@@ -141,8 +141,7 @@ struct FieldPatch {
 
 class NullColumnReader final : public ColumnReader {
  public:
-  NullColumnReader(field_id id,
-                   const duckdb::LogicalType& type, uint64_t rows);
+  NullColumnReader(field_id id, const duckdb::LogicalType& type, uint64_t rows);
 
   uint64_t RowGroupEnd(uint64_t) const noexcept final { return _row_count; }
   uint64_t GatherCursor(const ScanState& s) const noexcept final {

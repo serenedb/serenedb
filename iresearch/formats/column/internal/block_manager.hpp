@@ -27,19 +27,14 @@
 #include <iresearch/storage/buffer_manager.hpp>
 #include <iresearch/storage/storage_info.hpp>
 
-namespace duckdb {
-
-
-}  // namespace duckdb
 namespace irs {
 
 class BlockManager : public duckdb::BlockManager {
  public:
   BlockManager(duckdb::optional_idx block_alloc_size,
                duckdb::idx_t block_header_size) noexcept
-    : duckdb::BlockManager{irs::Runtime::Get().Buffers(),
-                           block_alloc_size, block_header_size} {}
-
+    : duckdb::BlockManager{irs::Runtime::Get().Buffers(), block_alloc_size,
+                           block_header_size} {}
 
   std::unique_ptr<duckdb::Block> CreateBlock(
     duckdb::block_id_t block_id, duckdb::FileBuffer* source_buffer) override {

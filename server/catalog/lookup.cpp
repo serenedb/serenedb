@@ -603,8 +603,8 @@ std::optional<Relation> Search::RelationIn(const SchemaPlace& in) {
       return std::nullopt;
     }
     const bool travels = !_asked.at || SourceKindOf(*in.server).time_travel;
-    const auto& object = DescribeRemote(_context, *in.server, path,
-                                        travels ? _asked.at : nullptr);
+    const auto& object =
+      DescribeRemote(_context, *in.server, path, travels ? _asked.at : nullptr);
     if (!object) {
       return std::nullopt;
     }

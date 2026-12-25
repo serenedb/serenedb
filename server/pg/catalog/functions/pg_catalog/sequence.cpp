@@ -18,6 +18,8 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include "catalog/sequence.h"
+
 #include <iresearch/common/vector/vector_iterator.hpp>
 #include <iresearch/common/vector/vector_writer.hpp>
 #include <iresearch/pg/types/logical.hpp>
@@ -29,7 +31,6 @@
 #include "catalog/definition.h"
 #include "catalog/privileges.h"
 #include "catalog/rights.h"
-#include "catalog/sequence.h"
 #include "catalog/session.h"
 #include "pg/catalog/functions/functions.h"
 #include "pg/catalog/utils/lookup.h"
@@ -42,8 +43,8 @@ namespace sdb::pg {
 namespace {
 
 bool HasAny(const Session& session, const Object& relation, AclMode modes) {
-  return static_cast<bool>(Check(session.View(), session.Role(), relation,
-                                 modes | AclMode::Any));
+  return static_cast<bool>(
+    Check(session.View(), session.Role(), relation, modes | AclMode::Any));
 }
 
 std::optional<int64_t> LastValue(const Session& session, uint64_t oid) {
@@ -53,9 +54,8 @@ std::optional<int64_t> LastValue(const Session& session, uint64_t oid) {
   }
   const auto& object = *relation.object;
   if (relation.key || object.header.kind != Kind::Sequence) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
-      ERR_MSG("\"", NameOf(relation), "\" is not a sequence"));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
+                    ERR_MSG("\"", NameOf(relation), "\" is not a sequence"));
   }
   if (!HasAny(session, object, AclMode::Select | AclMode::Usage)) {
     return std::nullopt;
@@ -79,9 +79,8 @@ template<auto Write, typename... Fields>
 void RecordFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
                     duckdb::Vector& result) {
   const auto& session = SessionOf(state);
-  auto writer =
-    duckdb::FlatVector::Writer<duckdb::VectorStructType<Fields...>>(
-      result, args.size());
+  auto writer = duckdb::FlatVector::Writer<duckdb::VectorStructType<Fields...>>(
+    result, args.size());
   for (const auto oid : args.data[0].Values<int64_t>()) {
     if (oid.IsValid()) {
       Write(session, oid.GetValue(), writer);
@@ -157,35 +156,34 @@ void RegisterSequenceFunctions(duckdb::BuiltinFunctions& loader) {
     duckdb::LogicalType::STRUCT({{"last_value", int8}, {"is_called", boolean}}),
     RecordFunction<kWriteData, int64_t, bool>);
   data.GetSignature().SetRecordResult();
-  auto parameters = SessionScalar(
-    {oid},
-    duckdb::LogicalType::STRUCT({
-      {"start_value", int8},
-      {"minimum_value", int8},
-      {"maximum_value", int8},
-      {"increment", int8},
-      {"cycle_option", boolean},
-      {"cache_size", int8},
-      {"data_type", oid},
-    }),
-    RecordFunction<kWriteParameters, int64_t, int64_t, int64_t, int64_t, bool,
-                   int64_t, int64_t>);
+  auto parameters =
+    SessionScalar({oid},
+                  duckdb::LogicalType::STRUCT({
+                    {"start_value", int8},
+                    {"minimum_value", int8},
+                    {"maximum_value", int8},
+                    {"increment", int8},
+                    {"cycle_option", boolean},
+                    {"cache_size", int8},
+                    {"data_type", oid},
+                  }),
+                  RecordFunction<kWriteParameters, int64_t, int64_t, int64_t,
+                                 int64_t, bool, int64_t, int64_t>);
   parameters.GetSignature().SetRecordResult();
-  RegisterScalars(loader,
-                  {
-                    {.name = "pg_sequence_last_value",
-                     .function = Scalar<&LastValue>({regclass}, int8),
-                     .stability = VOLATILE,
-                     .fallible = true},
-                    {.name = "lastval",
-                     .function = Scalar<&LastValueOfSession>({}, int8),
-                     .stability = VOLATILE,
-                     .fallible = true},
-                    {"pg_get_sequence_data", std::move(data), VOLATILE},
-                    {.name = "pg_sequence_parameters",
-                     .function = std::move(parameters),
-                     .fallible = true},
-                  });
+  RegisterScalars(loader, {
+                            {.name = "pg_sequence_last_value",
+                             .function = Scalar<&LastValue>({regclass}, int8),
+                             .stability = VOLATILE,
+                             .fallible = true},
+                            {.name = "lastval",
+                             .function = Scalar<&LastValueOfSession>({}, int8),
+                             .stability = VOLATILE,
+                             .fallible = true},
+                            {"pg_get_sequence_data", std::move(data), VOLATILE},
+                            {.name = "pg_sequence_parameters",
+                             .function = std::move(parameters),
+                             .fallible = true},
+                          });
 }
 
 }  // namespace sdb::pg

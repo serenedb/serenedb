@@ -56,7 +56,8 @@ class PgDatabase final : public SystemTableScan<kPgDatabaseSql> {
 
   static constexpr auto kDatabase = Shape<kSql, const Object>(
     Col<"oid">(kOid), Col<"datname">(kName), Col<"datdba">(kOwner),
-    Col<"encoding">(kAlways<kUtf8Encoding>), Col<"datlocprovider">(kAlways<'c'>),
+    Col<"encoding">(kAlways<kUtf8Encoding>),
+    Col<"datlocprovider">(kAlways<'c'>),
     Col<"datallowconn">(kField<&DatabaseDefinition::allow_connections>),
     Col<"datconnlimit">(kField<&DatabaseDefinition::connection_limit>),
     Col<"dattablespace">([](const auto& database) {

@@ -199,8 +199,7 @@ bool OfKind(const Object& object, std::string_view kind) {
   return kind.empty() || absl::EqualsIgnoreCase(object.kind, kind);
 }
 
-void LoadIndex(duckdb::MemoryFileSystem& fs,
-               std::span<const IndexFile> files,
+void LoadIndex(duckdb::MemoryFileSystem& fs, std::span<const IndexFile> files,
                search::StoreVersion& version) {
   const auto root = absl::StrCat(duckdb::MemoryFileSystem::PREFIX, "docs");
   for (const auto& file : files) {
@@ -1125,8 +1124,7 @@ std::optional<Entry> ResolveLink(std::string_view link, std::string_view base,
   });
 }
 
-std::vector<Entry> Lookup(std::string_view name,
-                          Content content) {
+std::vector<Entry> Lookup(std::string_view name, Content content) {
   if (name.empty()) {
     return {};
   }
@@ -1180,9 +1178,8 @@ std::vector<Object> Objects(std::string_view kind) {
 }
 
 std::vector<Object> FindObjects(std::string_view name, std::string_view kind) {
-  return WithIndex([&](const DocsIndex& index) {
-    return NamedObjects(index, name, kind);
-  });
+  return WithIndex(
+    [&](const DocsIndex& index) { return NamedObjects(index, name, kind); });
 }
 
 std::vector<std::string> CompleteName(std::string_view prefix,
@@ -1276,13 +1273,12 @@ std::vector<std::string> ListPaths(std::string_view prefix) {
 }
 
 std::optional<Entry> EntryAt(std::string_view path, Content content) {
-  return WithIndex([&](const DocsIndex& index) {
-    return ExactPath(index, path, content);
-  });
+  return WithIndex(
+    [&](const DocsIndex& index) { return ExactPath(index, path, content); });
 }
 
-std::vector<Entry> Search(std::string_view query,
-                          size_t limit, Content content, std::string& error) {
+std::vector<Entry> Search(std::string_view query, size_t limit, Content content,
+                          std::string& error) {
   return WithIndex([&](const DocsIndex& index) {
     std::vector<Entry> hits;
     if (const auto filter = Compile(query, index, error)) {

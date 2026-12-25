@@ -182,5 +182,3 @@ ATTACH OR REPLACE '' AS my_datalake (
 );
 ----
 db error: ERROR: invalid value for option "max_staleness": "1000000 years"
-
-

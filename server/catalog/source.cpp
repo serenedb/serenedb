@@ -1141,8 +1141,7 @@ bool SpellRemote(duckdb::ClientContext& context, const Object& server,
                          NameSet set) {
     const auto match = duckdb::FindName(
       known, part, [&](const auto& object) -> std::string_view {
-        return SetOf(*object) == set ? object->path.back()
-                                     : std::string_view{};
+        return SetOf(*object) == set ? object->path.back() : std::string_view{};
       });
     if (match) {
       part = std::string{match.name};

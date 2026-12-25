@@ -188,8 +188,7 @@ duckdb::TableFunction MakeTableScan(const SystemTable& table) {
 }
 
 duckdb::TableFunction MakeTableFunction(const SystemTable& table) {
-  auto function =
-    MakeScan(std::string{table.Sql().name}, table, BindFunction);
+  auto function = MakeScan(std::string{table.Sql().name}, table, BindFunction);
   if (table.SuperuserOnly()) {
     function.required_capability = duckdb::RoleCapability::Superuser;
   }
@@ -198,8 +197,7 @@ duckdb::TableFunction MakeTableFunction(const SystemTable& table) {
 
 connector::RelationScan ScanOf(duckdb::ClientContext&,
                                const catalog::SystemRelation& relation) {
-  const auto& scan =
-    relation.object->As<catalog::SystemTableDefinition>().scan;
+  const auto& scan = relation.object->As<catalog::SystemTableDefinition>().scan;
   return {
     .function = scan,
     .bind_data = std::make_unique<SystemTableBindData>(

@@ -49,13 +49,13 @@ class TokenizerPool final : public duckdb::ObjectCacheEntry {
 
   template<typename Bind>
   static std::shared_ptr<TokenizerPool> Get(std::string_view key, Bind&& bind) {
-    return irs::Runtime::Get().SharedObjects().GetOrBuild<TokenizerPool>(key, [&] {
-      return std::make_unique<TokenizerPool>(std::forward<Bind>(bind)());
-    });
+    return irs::Runtime::Get().SharedObjects().GetOrBuild<TokenizerPool>(
+      key, [&] {
+        return std::make_unique<TokenizerPool>(std::forward<Bind>(bind)());
+      });
   }
 
-  TokenizerPool(BoundTokenizerOptions config,
-                size_t max_idle = MaxIdle());
+  TokenizerPool(BoundTokenizerOptions config, size_t max_idle = MaxIdle());
 
   duckdb::idx_t GetEstimatedCacheMemory() const final { return 0u; }
 

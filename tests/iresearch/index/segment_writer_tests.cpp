@@ -81,9 +81,7 @@ irs::SegmentWriterOptions SortedOptions(const std::vector<irs::SortKey>* spec) {
   return {.sort = spec};
 }
 
-tests::IndexDir MemoryDir() {
-  return tests::IndexDir{TestEnv::MemoryRoot()};
-}
+tests::IndexDir MemoryDir() { return tests::IndexDir{TestEnv::MemoryRoot()}; }
 
 std::vector<std::string> BlobValues(const irs::SegmentView& segment,
                                     irs::field_id column) {

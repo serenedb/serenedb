@@ -36,9 +36,9 @@ Tokenizer::ptr StopwordsTokenizer::Make(const Options& opts,
                                         const MakeContext& ctx) {
   auto stopwords = std::make_unique<StopwordSet>(opts.mask);
   if (!opts.stopwords_path.empty()) {
-    dict::ForEachStopword(
-      opts.stopwords_path,
-      [&](std::string_view word) { stopwords->Insert(word); });
+    dict::ForEachStopword(opts.stopwords_path, [&](std::string_view word) {
+      stopwords->Insert(word);
+    });
   }
   stopwords->ShrinkToFit();
 

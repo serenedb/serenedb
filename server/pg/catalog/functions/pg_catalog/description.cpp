@@ -59,9 +59,9 @@ Described Describe(const Session& session, uint64_t oid, bool shared) {
             .text = CommentOf(*object)};
   }
   const auto part = static_cast<Oid>(oid);
-  return {.classid =
-            KeyOfIndex(*object, part) ? kPgClassTable : kPgConstraintTable,
-          .text = CommentOf(*object, part)};
+  return {
+    .classid = KeyOfIndex(*object, part) ? kPgClassTable : kPgConstraintTable,
+    .text = CommentOf(*object, part)};
 }
 
 template<bool Shared>
@@ -122,15 +122,13 @@ void RegisterDescriptionFunctions(duckdb::BuiltinFunctions& loader) {
   const auto text = duckdb::LogicalType::VARCHAR;
   const auto int4 = duckdb::LogicalType::INTEGER;
   RegisterScalars(
-    loader, {
-              {"obj_description", Scalar<&Description>({oid}, text)},
-              {"obj_description",
-               Scalar<&DescriptionIn<false>>({oid, text}, text)},
-              {"shobj_description",
-               Scalar<&DescriptionIn<true>>({oid, text}, text)},
-              {"col_description",
-               Scalar<&ColumnDescription>({oid, int4}, text)},
-            });
+    loader,
+    {
+      {"obj_description", Scalar<&Description>({oid}, text)},
+      {"obj_description", Scalar<&DescriptionIn<false>>({oid, text}, text)},
+      {"shobj_description", Scalar<&DescriptionIn<true>>({oid, text}, text)},
+      {"col_description", Scalar<&ColumnDescription>({oid, int4}, text)},
+    });
 }
 
 }  // namespace sdb::pg

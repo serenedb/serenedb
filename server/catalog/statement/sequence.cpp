@@ -123,8 +123,8 @@ SequenceDefinition NewSequence(const duckdb::SequenceOptions& options) {
 
 void OwnSequence(Change& change, Object& sequence,
                  const duckdb::QualifiedColumnName& owned_by) {
-  auto definition = std::make_shared<SequenceDefinition>(
-    sequence.As<SequenceDefinition>());
+  auto definition =
+    std::make_shared<SequenceDefinition>(sequence.As<SequenceDefinition>());
   auto& header = sequence.header;
   if (owned_by.column.empty()) {
     if (definition->table != 0) {
@@ -150,10 +150,9 @@ void OwnSequence(Change& change, Object& sequence,
                     ERR_DETAIL("This operation is only supported for tables."));
   }
   const auto& table = *local->object;
-  const auto owner =
-    definition->table != 0
-      ? change.View().Get(definition->table).header.owner
-      : header.owner;
+  const auto owner = definition->table != 0
+                       ? change.View().Get(definition->table).header.owner
+                       : header.owner;
   if (table.header.owner != owner) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
@@ -172,8 +171,8 @@ void OwnSequence(Change& change, Object& sequence,
 
 void RestartSequence(Change& change, const Object& sequence,
                      std::optional<int64_t> with) {
-  auto definition = std::make_shared<SequenceDefinition>(
-    sequence.As<SequenceDefinition>());
+  auto definition =
+    std::make_shared<SequenceDefinition>(sequence.As<SequenceDefinition>());
   const auto value = with.value_or(definition->start);
   CheckInBounds("RESTART", value, *definition);
   definition->counter = change.NewOid(IsSession(sequence.header.oid));

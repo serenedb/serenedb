@@ -74,8 +74,7 @@ SegmentWriter::SegmentWriter(std::shared_ptr<const SegmentDirectory> directory,
                              const SegmentWriterOptions& options)
   : _directory{std::move(directory)},
     _options{options},
-    _fields{Runtime::Get().Buffers()
-              .GetBufferAllocator()} {
+    _fields{Runtime::Get().Buffers().GetBufferAllocator()} {
   SDB_ASSERT(!_options.sort || !_options.sort->empty());
 }
 
@@ -248,11 +247,9 @@ WrittenSegment SegmentWriter::Seal() {
     for (auto& chunk : column.chunks) {
       CertifyPayloads(chunk.data);
     }
-    columns.push_back(
-      HotColumnReader::Make(std::move(column), &stats));
+    columns.push_back(HotColumnReader::Make(std::move(column), &stats));
   }
-  auto reader =
-    std::make_shared<SegmentReader>(std::move(columns));
+  auto reader = std::make_shared<SegmentReader>(std::move(columns));
   PieceFieldWriter field_writer{*reader, /*compaction=*/false};
   FlushState state{.tracker = *_tracker, .doc_count = Docs()};
   _fields.Flush(field_writer, state, {});

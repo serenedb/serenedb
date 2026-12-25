@@ -315,7 +315,8 @@ void LoadTablespaceDatabases(duckdb::ClientContext& context,
                   : absl::StrCat(oid.GetValue(), " is not a tablespace OID"))));
       continue;
     }
-    for (auto it = absl::c_lower_bound(placed, Placed{.tablespace = tablespace});
+    for (auto it =
+           absl::c_lower_bound(placed, Placed{.tablespace = tablespace});
          it != placed.end() && it->tablespace == tablespace; ++it) {
       if (session.Sees(view.Get(it->database))) {
         rows.emplace_back(it->database);

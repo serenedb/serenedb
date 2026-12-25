@@ -99,8 +99,7 @@ bool GoesAlong(const Object& referring, const Dropped& subject) {
              (subject.part == 0 || sequence.column == subject.part);
     }
     case Kind::Job: {
-      const auto* index =
-        std::get_if<Oid>(&referring.As<JobDefinition>().work);
+      const auto* index = std::get_if<Oid>(&referring.As<JobDefinition>().work);
       return index && *index == oid;
     }
     case Kind::DefaultPrivileges:
@@ -165,8 +164,7 @@ class Closure {
     const auto& header = subject.object->header;
     if (header.kind == Kind::Tablespace && !dependents.empty()) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
-                      ERR_MSG("tablespace \"", header.name,
-                              "\" is not empty"));
+                      ERR_MSG("tablespace \"", header.name, "\" is not empty"));
     }
     for (auto& dependent : dependents) {
       if (dependent.goes_along) {
@@ -195,10 +193,9 @@ class Closure {
         dependents.push_back(DependentOf(subject, *referring, key.part));
       }
     });
-    absl::c_stable_sort(dependents,
-                        [](const Dependent& a, const Dependent& b) {
-                          return OrderOf(a.what) < OrderOf(b.what);
-                        });
+    absl::c_stable_sort(dependents, [](const Dependent& a, const Dependent& b) {
+      return OrderOf(a.what) < OrderOf(b.what);
+    });
     return dependents;
   }
 
@@ -228,8 +225,7 @@ class Closure {
   void AppendOwn(std::vector<Dependent>& to, const Dropped& subject) const {
     const auto* table = subject.object->If<TableDefinition>();
     const auto* dropped =
-      table && subject.part ? ColumnOf(*table, subject.part)
-                            : nullptr;
+      table && subject.part ? ColumnOf(*table, subject.part) : nullptr;
     if (!dropped) {
       if (table && subject.part != 0) {
         for (const auto& constraint : table->constraints) {
@@ -274,11 +270,10 @@ std::string DescribeDropped(const Lookup& names, const Dropped& what) {
   if (!what.default_only) {
     return Describe(names, *what.object, what.part);
   }
-  return absl::StrCat("default value for ",
-                      Describe(names, *what.object,
-                               what.part == what.object->header.oid
-                                 ? 0
-                                 : what.part));
+  return absl::StrCat(
+    "default value for ",
+    Describe(names, *what.object,
+             what.part == what.object->header.oid ? 0 : what.part));
 }
 
 std::string DescribeNeeded(const Lookup& names, const Dropped& on) {

@@ -111,8 +111,8 @@ void CheckColumnRanges(const ColumnMeta& meta, uint64_t data_size) {
   }
 }
 
-void ReadColumns(duckdb::BinaryDeserializer& in,
-                 uint64_t size, SegmentMeta& meta) {
+void ReadColumns(duckdb::BinaryDeserializer& in, uint64_t size,
+                 SegmentMeta& meta) {
   in.ReadOptionalList(
     kSegColumns, "columns",
     [&](duckdb::BinaryDeserializer::List& list, duckdb::idx_t) {

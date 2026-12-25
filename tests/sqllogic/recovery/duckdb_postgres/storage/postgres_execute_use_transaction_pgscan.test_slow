@@ -62,4 +62,3 @@ CALL postgres_execute('s2', 'VACUUM', use_transaction=false)
 ----
 db error: ERROR: cannot run a statement outside of a transaction on server "s2"
 DETAIL: The server is read-only, which only a transaction can guarantee.
-

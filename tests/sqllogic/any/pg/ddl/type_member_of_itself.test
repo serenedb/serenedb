@@ -38,4 +38,3 @@ statement error
 CREATE TYPE tmi_new AS (a tmi_new);
 ----
 db error: ERROR: type "tmi_new" does not exist<slt:ignore>
-

@@ -17,6 +17,8 @@
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_operator_expression.hpp"
 
+#include <bit>
+
 // MODE( <expr1> )
 // Returns the most frequent value for the values within expr1.
 // NULL values are ignored. If all the values are NULL, or there are 0 rows, then the function returns NULL.
@@ -161,7 +163,7 @@ struct ModeString {
 			ptr = mode->GetDataWriteable();
 		} else {
 			// round up so repeatedly growing keys don't churn through a new arena allocation every time
-			alloc_size = NextPowerOfTwo(len);
+			alloc_size = std::bit_ceil(len);
 			ptr = char_ptr_cast(aggr_input_data.allocator.Allocate(alloc_size));
 			if (!mode) {
 				mode = new string_t(nullptr, 0);
@@ -183,7 +185,7 @@ struct ModeState {
 	SubFrames prevs;
 	Counts *frequency_map = nullptr;
 	KEY_TYPE *mode = nullptr;
-	//! Must be wide enough for NextPowerOfTwo(MAX_STRING_SIZE), which does not fit in a uint32_t
+	//! Must be wide enough for std::bit_ceil(MAX_STRING_SIZE), which does not fit in a uint32_t
 	idx_t mode_alloc_size = 0;
 	size_t nonzero = 0;
 	bool valid = false;

@@ -662,7 +662,7 @@ bool JsonScanGlobal::Claim(idx_t &unit, idx_t &begin) {
 	if (!ranges->Claim(unit)) {
 		return false;
 	}
-	begin = ranges->RangeBegin(unit, NumericLimits<idx_t>::Maximum());
+	begin = ranges->RangeBegin(unit, std::numeric_limits<idx_t>::max());
 	return true;
 }
 
@@ -792,7 +792,7 @@ void JsonScan::Load(optional_ptr<TableFunctionInput> input) {
 		return;
 	}
 	first = begin == 0;
-	limit = ranges.RangeEnd(unit, NumericLimits<idx_t>::Maximum());
+	limit = ranges.RangeEnd(unit, std::numeric_limits<idx_t>::max());
 	if (global.parallel_values) {
 		LoadValueRange();
 		Begin();
@@ -1048,7 +1048,7 @@ bool JsonScan::AfterArrayRecord(idx_t record_size) {
 	}
 	if (cursor < size && (data[cursor] == ',' || data[cursor] == ']')) {
 		if (global.parallel_values && data[cursor] == ']') {
-			limit = NumericLimits<idx_t>::Maximum();
+			limit = std::numeric_limits<idx_t>::max();
 		} else if (global.parallel_values && file_offset + cursor >= limit) {
 			done = true;
 			return true;

@@ -422,7 +422,7 @@ static auto VertexExtractFunction(DataChunk &input, ExpressionState &state, Vect
 	UnaryExecutor::Execute<string_t, double>(input.data[0], result, [&](const string_t &geom_str) {
 		const auto data = const_data_ptr_cast(geom_str.GetData());
 		const auto size = geom_str.GetSize();
-		const auto meta = LoadLE<uint32_t>(data + sizeof(uint8_t));
+		const auto meta = absl::little_endian::Load32(data + sizeof(uint8_t));
 
 		const auto type_id = (meta & 0x0000FFFF) % 1000;
 		const auto flag_id = (meta & 0x0000FFFF) / 1000;
@@ -440,7 +440,7 @@ static auto VertexExtractFunction(DataChunk &input, ExpressionState &state, Vect
 			return std::optional<double>();
 		}
 
-		const auto value = LoadLE<double>(data + offset);
+		const auto value = absl::little_endian::Load<double>(data + offset);
 		if (std::isnan(value)) {
 			return std::optional<double>();
 		}

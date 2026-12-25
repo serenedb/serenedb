@@ -16,8 +16,7 @@ AggregateFunctionUnbindInput::AggregateFunctionUnbindInput(const BoundAggregateE
     : expression(expression_p), children(std::move(children_p)) {
 }
 
-AggregateFunctionUnbindInput::~AggregateFunctionUnbindInput() {
-}
+AggregateFunctionUnbindInput::~AggregateFunctionUnbindInput() = default;
 
 std::unique_ptr<BaseStatistics> AggregateFunction::PropagateInputValueStats(ClientContext &context,
                                                                        BoundAggregateExpression &expr,
@@ -83,26 +82,6 @@ void AggregateFinalizeInputData::InitializeLocalState() {
 	}
 }
 
-bool AggregateFunctionProperties::operator==(const AggregateFunctionProperties &rhs) const {
-	return FunctionProperties::operator==(rhs) && order_dependent == rhs.order_dependent &&
-	       distinct_dependent == rhs.distinct_dependent && single_value_identity == rhs.single_value_identity &&
-	       is_holistic == rhs.is_holistic;
-}
-
-bool AggregateFunctionCallbacks::operator==(const AggregateFunctionCallbacks &rhs) const {
-	return state_size == rhs.state_size && initialize == rhs.initialize && update == rhs.update &&
-	       combine == rhs.combine && finalize == rhs.finalize &&
-	       init_local_state_finalize == rhs.init_local_state_finalize && cluster_update == rhs.cluster_update &&
-	       window == rhs.window && window_init == rhs.window_init && window_batch == rhs.window_batch &&
-	       frame_kernels == rhs.frame_kernels && bind == rhs.bind && unbind == rhs.unbind &&
-	       destructor == rhs.destructor && statistics == rhs.statistics &&
-	       serialize == rhs.serialize && deserialize == rhs.deserialize && direct_rewrite == rhs.direct_rewrite &&
-	       rewrite == rhs.rewrite && rewrite_policy == rhs.rewrite_policy &&
-	       rewrite_optimizer_type == rhs.rewrite_optimizer_type && rewrite_cost == rhs.rewrite_cost &&
-	       get_state_type == rhs.get_state_type && export_aggregate_state == rhs.export_aggregate_state &&
-	       import_aggregate_state == rhs.import_aggregate_state;
-}
-
 std::unique_ptr<BoundAggregateExpression> AggregateFunction::Bind(ClientContext &context,
                                                              std::vector<std::unique_ptr<Expression>> arguments) const {
 	FunctionBinder func_binder(context);
@@ -139,9 +118,6 @@ bool BoundAggregateFunction::operator==(const BoundAggregateFunction &rhs) const
 	return callbacks == rhs.callbacks && properties == rhs.properties && arguments == rhs.arguments &&
 	       positional_arguments == rhs.positional_arguments && named_arguments == rhs.named_arguments &&
 	       return_type == rhs.return_type;
-}
-bool BoundAggregateFunction::operator!=(const BoundAggregateFunction &rhs) const {
-	return !(*this == rhs);
 }
 
 void BoundAggregateFunction::ReplaceImplementation(const BoundAggregateFunction &function) {

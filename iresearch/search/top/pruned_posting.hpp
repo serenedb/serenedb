@@ -64,8 +64,8 @@ class PrunedPosting : public Root, public PrunedLeafBase<InputType, true> {
 
   template<typename ExcludesArgs, typename... Args>
   PrunedPosting(Table table, ExcludesArgs&& excludes, Args&&... args)
-    : _excludes{std::make_from_tuple<Excludes>(
-        std::forward<ExcludesArgs>(excludes))},
+    : _excludes{
+        std::make_from_tuple<Excludes>(std::forward<ExcludesArgs>(excludes))},
       _admit{table} {
     Prepare(std::forward<Args>(args)...);
   }

@@ -35,8 +35,7 @@ CachingFileHandleWrapper::CachingFileHandleWrapper(std::shared_ptr<CachingFileSy
 	D_ASSERT(!flags.OpenForAppending());
 }
 
-CachingFileHandleWrapper::~CachingFileHandleWrapper() {
-}
+CachingFileHandleWrapper::~CachingFileHandleWrapper() = default;
 
 void CachingFileHandleWrapper::Close() {
 	ahead.reset();
@@ -77,8 +76,7 @@ CachingFileHandle *CachingFileSystemWrapper::GetCachingHandleIfPossible(FileHand
 	return wrapper.caching_handle.get();
 }
 
-CachingFileSystemWrapper::~CachingFileSystemWrapper() {
-}
+CachingFileSystemWrapper::~CachingFileSystemWrapper() = default;
 
 optional_ptr<CachingFileHandle> CachingFileSystemWrapper::CachingHandle(FileHandle &handle) {
 	auto wrapper = dynamic_cast<CachingFileHandleWrapper *>(&handle);
@@ -437,18 +435,6 @@ std::unique_ptr<FileHandle> CachingFileSystemWrapper::OpenCompressedFile(QueryCo
 optional_ptr<CompressedFileSystem>
 CachingFileSystemWrapper::GetCompressedFileSystem(const FileCompressionType &compression, const std::string &path) {
 	return underlying_file_system.GetCompressedFileSystem(compression, path);
-}
-
-void CachingFileSystemWrapper::SetDisabledFileSystems(const std::vector<std::string> &names) {
-	underlying_file_system.SetDisabledFileSystems(names);
-}
-
-bool CachingFileSystemWrapper::SubSystemIsDisabled(const std::string &name) {
-	return underlying_file_system.SubSystemIsDisabled(name);
-}
-
-bool CachingFileSystemWrapper::IsDisabledForPath(const std::string &path) {
-	return underlying_file_system.IsDisabledForPath(path);
 }
 
 } // namespace duckdb

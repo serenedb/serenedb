@@ -117,10 +117,10 @@ struct BitStringAggOperation {
 		}
 		INPUT_TYPE result;
 		if (!TrySubtractOperator::Operation(max, min, result)) {
-			return NumericLimits<idx_t>::Maximum();
+			return std::numeric_limits<idx_t>::max();
 		}
 		auto val = NumericCast<idx_t>(result);
-		if (val == NumericLimits<idx_t>::Maximum()) {
+		if (val == std::numeric_limits<idx_t>::max()) {
 			return val;
 		}
 		return val + 1;
@@ -174,11 +174,11 @@ template <>
 idx_t BitStringAggOperation::GetRange(hugeint_t min, hugeint_t max) {
 	hugeint_t result;
 	if (!TrySubtractOperator::Operation(max, min, result)) {
-		return NumericLimits<idx_t>::Maximum();
+		return std::numeric_limits<idx_t>::max();
 	}
 	idx_t range;
 	if (!Hugeint::TryCast(result + 1, range) || result == NumericLimits<hugeint_t>::Maximum()) {
-		return NumericLimits<idx_t>::Maximum();
+		return std::numeric_limits<idx_t>::max();
 	}
 	return range;
 }
@@ -197,11 +197,11 @@ template <>
 idx_t BitStringAggOperation::GetRange(uhugeint_t min, uhugeint_t max) {
 	uhugeint_t result;
 	if (!TrySubtractOperator::Operation(max, min, result)) {
-		return NumericLimits<idx_t>::Maximum();
+		return std::numeric_limits<idx_t>::max();
 	}
 	idx_t range;
 	if (!Uhugeint::TryCast(result + 1, range) || result == NumericLimits<uhugeint_t>::Maximum()) {
-		return NumericLimits<idx_t>::Maximum();
+		return std::numeric_limits<idx_t>::max();
 	}
 	return range;
 }

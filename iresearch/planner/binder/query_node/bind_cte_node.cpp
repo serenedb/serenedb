@@ -108,8 +108,7 @@ CTEBindState::CTEBindState(Binder &parent_binder_p, QueryNode &cte_def_p, const 
       active_binder_count(parent_binder.GetEnclosingScopes().size()) {
 }
 
-CTEBindState::~CTEBindState() {
-}
+CTEBindState::~CTEBindState() = default;
 
 bool CTEBindState::IsBound() const {
 	return query_binder.get() != nullptr;
@@ -171,7 +170,8 @@ BoundCTEData Binder::PrepareCTE(const Identifier &ctename, CommonTableExpression
 	// Add bindings of left side to temporary CTE bindings context
 	// as we are binding a CTE currently, we take precedence over the existing binding.
 	// This implements the CTE shadowing behavior.
-	auto cte_binding = std::make_unique<CTEBinding>(BindingAlias(ctename), result.cte_bind_state, result.setop_index);
+	auto cte_binding = std::make_unique<CTEBinding>(BindingAlias(ctename), result.cte_bind_state, result.setop_index,
+	                                                result.child_binder->bind_context.CaseSensitiveColumns());
 	cte_binding->trigger_generated = statement.is_trigger_generated;
 	auto &binding = *cte_binding;
 	auto &child = *result.child_binder;

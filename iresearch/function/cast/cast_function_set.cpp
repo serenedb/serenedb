@@ -105,7 +105,7 @@ struct MapCastTypeHash {
 };
 
 template <class T>
-using cast_type_map_t = irs::containers::NodeHashMap<LogicalType, T, MapCastTypeHash, LogicalTypeEquality>;
+using cast_type_map_t = irs::containers::NodeHashMap<LogicalType, T, MapCastTypeHash>;
 
 static bool ContainsAlias(const LogicalType &type) {
 	return TypeVisitor::Contains(type, [](const LogicalType &child) { return !child.GetTypeInfo().alias.empty(); });

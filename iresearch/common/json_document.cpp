@@ -10,7 +10,6 @@
 #include "iresearch/common/error_data.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/helper.hpp"
-#include "iresearch/common/likely.hpp"
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/common/read_within_page.hpp"
 #include "iresearch/common/stack_depth.hpp"
@@ -319,7 +318,7 @@ struct JSONBuildContext {
 		node.str = keep && !text.empty() ? Keep(text) : text.data();
 		return node;
 	}
-	DUCKDB_NOINLINE const char *Keep(std::string_view text) {
+	[[gnu::noinline]] const char *Keep(std::string_view text) {
 		auto copy = keep->Allocate(text.size());
 		memcpy(copy, text.data(), text.size());
 		return const_char_ptr_cast(copy);
@@ -392,7 +391,7 @@ private:
 		}
 		return *out++;
 	}
-	DUCKDB_NOINLINE void GrowFull() {
+	[[gnu::noinline]] void GrowFull() {
 		const auto used = Size();
 		Grow(used, std::max<idx_t>(used, 16));
 	}
@@ -1990,7 +1989,7 @@ public:
 			stamps.resize(tree.NodeCount(), 0);
 		}
 		if (!tree.Descends() && tree.Depth() <= PLAIN_DEPTH) {
-			remaining = EXHAUSTIVE || tree.Wildcard() ? NumericLimits<idx_t>::Maximum() : tree.PathCount();
+			remaining = EXHAUSTIVE || tree.Wildcard() ? std::numeric_limits<idx_t>::max() : tree.PathCount();
 			return Plain(document, type, 0);
 		}
 		if constexpr (EXHAUSTIVE) {
@@ -1999,7 +1998,7 @@ public:
 		active.clear();
 		frames.clear();
 		active.push_back(0);
-		remaining = tree.Wildcard() ? NumericLimits<idx_t>::Maximum() : tree.PathCount();
+		remaining = tree.Wildcard() ? std::numeric_limits<idx_t>::max() : tree.PathCount();
 		if (auto error = Enter(document, type, 0, 1, 0)) {
 			return error;
 		}
@@ -2114,7 +2113,7 @@ private:
 		}
 	}
 
-	DUCKDB_NOINLINE void GrowItems() {
+	[[gnu::noinline]] void GrowItems() {
 		const auto capacity = std::max<idx_t>(16, matches.items.size() * 2);
 		matches.items.resize(capacity);
 		matches.valid.resize(capacity);

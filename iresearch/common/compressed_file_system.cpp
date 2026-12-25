@@ -123,16 +123,14 @@ data_ptr_t CompressedPiece::Reserve(idx_t count) {
 	return data.get() + size;
 }
 
-PieceCompressor::~PieceCompressor() {
-}
+PieceCompressor::~PieceCompressor() = default;
 
 void PieceCompressor::Compress(const_data_ptr_t data, idx_t size, CompressedPiece &piece, bool last) {
 	const std::span<const data_t> input(data, size);
 	Compress(std::span<const std::span<const data_t>>(&input, 1), last, piece);
 }
 
-PiecedFile::~PiecedFile() {
-}
+PiecedFile::~PiecedFile() = default;
 
 std::string PiecedFile::Head() const {
 	return std::string();
@@ -145,8 +143,7 @@ std::string PiecedFile::Tail() const {
 	return std::string();
 }
 
-StreamWrapper::~StreamWrapper() {
-}
+StreamWrapper::~StreamWrapper() = default;
 
 void StreamWrapper::FinalizeRead(StreamData &) {
 }
@@ -175,8 +172,7 @@ std::unique_ptr<PieceDecompressor> CompressedFileSystem::CreateDecompressor() {
 	return nullptr;
 }
 
-PieceDecompressor::~PieceDecompressor() {
-}
+PieceDecompressor::~PieceDecompressor() = default;
 
 std::unique_ptr<PiecedFile> CreatePiecedFile(FileSystem &fs, const FileCompressionType &compression, const std::string &path,
                                         std::optional<int64_t> level) {
@@ -330,7 +326,7 @@ int64_t CompressedFile::ReadData(void *buffer, int64_t remaining) {
 			stream_data.out_buff_end = stream_data.out_buff_start;
 			stream_data.out_buff_limit =
 			    stream_data.out_buff_start +
-			    std::min<idx_t>(UnsafeNumericCast<idx_t>(remaining), NumericLimits<uint32_t>::Maximum());
+			    std::min<idx_t>(UnsafeNumericCast<idx_t>(remaining), std::numeric_limits<uint32_t>::max());
 		}
 		auto finished = stream_wrapper->Read(stream_data);
 		if (direct) {

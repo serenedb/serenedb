@@ -28,8 +28,7 @@ BuiltinFunctions::BuiltinFunctions(DatabaseInstance &db)
     : BuiltinFunctions(CatalogTransaction::GetSystemTransaction(db), Catalog::GetSystemCatalog(db)) {
 }
 
-BuiltinFunctions::~BuiltinFunctions() {
-}
+BuiltinFunctions::~BuiltinFunctions() = default;
 
 DatabaseInstance &BuiltinFunctions::GetDatabaseInstance() const {
 	return catalog.GetDatabase();

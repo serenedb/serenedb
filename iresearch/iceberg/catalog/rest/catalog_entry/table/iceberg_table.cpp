@@ -783,7 +783,7 @@ IcebergTable IcebergTable::Copy(IcebergTransaction &iceberg_transaction) const {
 	}
 	timestamp_ms_t metadata_cutoff_ms;
 	if (!TryAddOperator::Operation(transaction_start_ms.value, clock_skew_ms, metadata_cutoff_ms.value)) {
-		metadata_cutoff_ms.value = NumericLimits<int64_t>::Maximum();
+		metadata_cutoff_ms.value = std::numeric_limits<int64_t>::max();
 	}
 
 	if (table_metadata.last_updated_ms <= metadata_cutoff_ms) {

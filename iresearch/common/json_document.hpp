@@ -88,8 +88,8 @@ struct JSONNodeRange {
 			return *node;
 		}
 		Iterator &operator++();
-		bool operator!=(const Iterator &other) const {
-			return remaining != other.remaining;
+		bool operator==(const Iterator &other) const {
+			return remaining == other.remaining;
 		}
 	};
 

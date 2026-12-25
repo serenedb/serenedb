@@ -89,7 +89,11 @@ struct SimpleIntBindData : public duckdb::FunctionData {
 
 std::unique_ptr<duckdb::FunctionData> ArrayDepthBind(
   duckdb::BindScalarFunctionInput& input) {
-  const auto& type = input.GetArguments()[0]->GetReturnType();
+  const auto type = duckdb::ArrayType::ConvertDimensionsToList(
+    input.GetArguments()[0]->GetReturnType());
+  if (type.id() == duckdb::LogicalTypeId::LIST) {
+    input.GetBoundFunction().GetArguments()[0] = type;
+  }
   return std::make_unique<SimpleIntBindData>(CountListDepth(type));
 }
 
@@ -395,8 +399,11 @@ void ArrayFillFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
 
 std::unique_ptr<duckdb::FunctionData> ShuffleBind(
   duckdb::BindScalarFunctionInput& input) {
-  const auto type = input.GetArguments()[0]->GetReturnType();
+  auto type = input.GetArguments()[0]->GetReturnType();
   CheckPolymorphicType(type);
+  if (type.id() == duckdb::LogicalTypeId::ARRAY) {
+    type = duckdb::LogicalType::LIST(duckdb::ArrayType::GetChildType(type));
+  }
   auto& function = input.GetBoundFunction();
   function.GetArguments()[0] = type;
   function.SetReturnType(type);

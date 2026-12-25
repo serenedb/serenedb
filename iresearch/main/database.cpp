@@ -35,6 +35,7 @@
 #include "iresearch/storage/standard_buffer_manager.hpp"
 #include "iresearch/storage/storage_extension.hpp"
 #include "iresearch/transaction/transaction_manager.hpp"
+#include "iresearch/utils/number_of_cores.hpp"
 
 #include <absl/cleanup/cleanup.h>
 #include <absl/strings/match.h>
@@ -55,8 +56,7 @@ DBConfig::DBConfig() {
 	secret_manager = std::make_unique<SecretManager>();
 }
 
-DBConfig::~DBConfig() {
-}
+DBConfig::~DBConfig() = default;
 
 DatabaseInstance::DatabaseInstance() : db_validity(*this, ValidChecker::Scope::DATABASE) {
 	config.is_user_config = false;
@@ -203,7 +203,7 @@ void DatabaseInstance::InitializeEmpty(DBConfig *user_config) {
 
 void DatabaseInstance::StartScheduler() {
 	scheduler->SetThreads(config.options.maximum_threads, Settings::Get<ExternalThreadsSetting>(config));
-	scheduler->SetAsyncThreads(DBConfig::GetSystemMaxAsyncThreads(*config.file_system));
+	scheduler->SetAsyncThreads(DBConfig::GetSystemMaxAsyncThreads());
 	scheduler->RelaunchThreads();
 }
 
@@ -268,8 +268,7 @@ std::shared_ptr<DuckDB> DuckDB::CreateEmpty(DBConfig *config) {
 DuckDB::DuckDB(DatabaseInstance &instance_p) : instance(instance_p.shared_from_this()) {
 }
 
-DuckDB::~DuckDB() {
-}
+DuckDB::~DuckDB() = default;
 
 SecretManager &DatabaseInstance::GetSecretManager() {
 	return *config.secret_manager;
@@ -578,9 +577,6 @@ LocalDatabaseFileSystem::LocalDatabaseFileSystem(DatabaseInstance &db_p)
 }
 
 FileSystem &LocalDatabaseFileSystem::GetFileSystem() const {
-	if (db.config.file_system->SubSystemIsDisabled(local_fs.GetName())) {
-		throw PermissionException("File system %s has been disabled by configuration", local_fs.GetName());
-	}
 	return local_fs;
 }
 
@@ -657,7 +653,7 @@ void DatabaseInstance::Configure(DBConfig &new_config, const char *database_path
 	}
 	if (new_config.options.maximum_threads == DConstants::INVALID_INDEX) {
 		config.options.maximum_threads =
-		    std::min<idx_t>(config.GetSystemMaxThreads(*config.file_system), TaskScheduler::MAX_WORKERS);
+		    std::min<idx_t>(irs::CountLogicalCores(), TaskScheduler::MAX_WORKERS);
 	}
 	config.hidden_settings = std::move(new_config.hidden_settings);
 	config.credential_settings = std::move(new_config.credential_settings);

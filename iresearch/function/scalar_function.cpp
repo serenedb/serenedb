@@ -22,8 +22,7 @@ FunctionUnbindInput::FunctionUnbindInput(const BoundFunctionExpression &expressi
     : expression(expression_p), children(std::move(children_p)) {
 }
 
-FunctionUnbindInput::~FunctionUnbindInput() {
-}
+FunctionUnbindInput::~FunctionUnbindInput() = default;
 
 void ThrowNonFallibleFunctionError(const Identifier &name, std::exception &ex) {
 	ErrorData error(ex);
@@ -43,11 +42,9 @@ bool ScalarFunctionCallbacks::operator==(const ScalarFunctionCallbacks &rhs) con
 	       bucket_rewrite == rhs.bucket_rewrite;
 }
 
-FunctionLocalState::~FunctionLocalState() {
-}
+FunctionLocalState::~FunctionLocalState() = default;
 
-ScalarFunctionInfo::~ScalarFunctionInfo() {
-}
+ScalarFunctionInfo::~ScalarFunctionInfo() = default;
 
 ScalarFunction::ScalarFunction(Identifier name, FunctionSignature sig, scalar_function_t function)
     : SimpleFunction(std::move(name), std::move(sig)) {
@@ -157,9 +154,6 @@ bool BoundScalarFunction::operator==(const BoundScalarFunction &rhs) const {
 	return callbacks == rhs.callbacks && properties == rhs.properties && GetName() == rhs.GetName() &&
 	       return_type == rhs.return_type && arguments == rhs.arguments &&
 	       positional_arguments == rhs.positional_arguments && named_arguments == rhs.named_arguments;
-}
-bool BoundScalarFunction::operator!=(const BoundScalarFunction &rhs) const {
-	return !(*this == rhs);
 }
 
 } // namespace duckdb

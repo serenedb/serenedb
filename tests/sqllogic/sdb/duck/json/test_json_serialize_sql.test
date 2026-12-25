@@ -220,3 +220,30 @@ query
 SELECT json_serialize_sql('SELECT ''''', skip_empty := true) LIKE '%"is_null":false,"value":""%';
 ----
 f
+
+# the position of a predicate ends with the predicate, whatever follows it
+query
+SELECT sql, node->>'query_location', node->>'query_location_length'
+FROM (
+	SELECT sql, json_serialize_sql(sql)::JSON->'statements'->0->'node'->'select_list'->0 AS node
+	FROM (VALUES
+		('SELECT x = ANY (SELECT 1)  , 2'),
+		('SELECT x IN (SELECT 1)::int + 1  , 2'),
+		('SELECT x IN (SELECT 1)  , 2'),
+		('SELECT x IS NULL  , 2'),
+		('SELECT x NOT IN (SELECT 1)  , 2')
+	) statements(sql)
+) serialized
+ORDER BY sql;
+----
+SELECT x = ANY (SELECT 1)  , 2	7	18
+SELECT x IN (SELECT 1)  , 2	12	10
+SELECT x IN (SELECT 1)::int + 1  , 2	28	0
+SELECT x IS NULL  , 2	9	7
+SELECT x NOT IN (SELECT 1)  , 2	7	19
+
+# a join runs as written, whatever else its JSON says
+query
+SELECT count(*) FROM json_execute_serialized_sql(replace(json_serialize_sql('SELECT a.i FROM range(3) a(i) JOIN range(1, 5) b(i) ON a.i < b.i OR a.i = 2')::VARCHAR, '"using_columns":[]', '"using_columns":[],"duplicate_eliminated_columns":[{"class":"COLUMN_REF","type":"COLUMN_REF","column_names":["a","i"]}]'));
+----
+11

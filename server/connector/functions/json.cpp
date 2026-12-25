@@ -396,7 +396,7 @@ void JsonExtractFunction(duckdb::DataChunk& args,
     const auto index = inputs[0].sel->get_index(row);
     const auto* tree =
       !inputs[0].validity.RowIsValid(index) || bind.null ? nullptr
-      : bind.constant                                    ? bind.tree
+      : bind.constant ? bind.tree
                       : CompileRow<Args>(local.path, inputs.get(),
                                          args.ColumnCount(), segments, row);
     if (!tree) {

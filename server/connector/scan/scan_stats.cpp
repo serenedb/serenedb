@@ -238,44 +238,42 @@ const irs::ColumnReader* StatsColumn(const ScanBindData& bind,
   const auto col_id = bind.columns.ids[column_index];
   const auto* column =
     StoresColumnStats(bind, col_id) ? segment.Column(col_id) : nullptr;
-  if (!column || column->DataBlocks().size() == 0 || column->RowCount() < end ||
-      column->Type().IsNested() ||
+  if (!column || column->RowCount() < end || column->Type().IsNested() ||
       column->Type() != bind.columns.types[column_index]) {
     return nullptr;
   }
   return column;
 }
 
-struct CoveringBlocks {
-  CoveringBlocks() = default;
-  CoveringBlocks(const irs::ColumnReader* column_p, uint64_t begin,
-                 uint64_t end)
+struct CoveringZones {
+  CoveringZones() = default;
+  CoveringZones(const irs::ColumnReader* column_p, uint64_t begin, uint64_t end)
     : column{column_p} {
     if (column) {
-      first = column->Locate(begin);
-      last = column->Locate(end - 1, first);
+      first = column->ZoneAt(begin, {});
+      last = column->ZoneAt(end - 1, first);
     }
   }
 
   const duckdb::BaseStatistics& FirstStatistics() const noexcept {
-    return column->DataBlocks()[first.block].statistics;
+    return *first.statistics;
   }
 
-  bool OneBlock() const noexcept { return first.block == last.block; }
+  bool OneZone() const noexcept { return first.index == last.index; }
 
   bool HoldOnly(uint64_t begin, uint64_t end) const noexcept {
     return first.begin == begin && last.end == end;
   }
 
   void MergeOthers(duckdb::BaseStatistics& stats) const {
-    for (auto block = first.block + 1; block <= last.block; ++block) {
-      stats.Merge(column->DataBlocks()[block].statistics);
-    }
+    column->ForEachZone(first.end, last.end, [&](const auto& zone) {
+      stats.Merge(*zone.statistics);
+    });
   }
 
   const irs::ColumnReader* column = nullptr;
-  irs::BlockWindow first;
-  irs::BlockWindow last;
+  irs::ColumnReader::Zone first;
+  irs::ColumnReader::Zone last;
 };
 
 class RowGroupPartition final : public duckdb::PartitionRowGroup {
@@ -291,15 +289,15 @@ class RowGroupPartition final : public duckdb::PartitionRowGroup {
     if (index.HasChildren()) {
       return {};
     }
-    const auto& blocks = Blocks(index.GetPrimaryIndex());
-    if (!blocks.column) {
+    const auto& zones = Zones(index.GetPrimaryIndex());
+    if (!zones.column) {
       return {};
     }
-    if (blocks.OneBlock()) {
-      return blocks.FirstStatistics();
+    if (zones.OneZone()) {
+      return zones.FirstStatistics();
     }
-    auto merged = blocks.FirstStatistics().ToUnique();
-    blocks.MergeOthers(*merged);
+    auto merged = zones.FirstStatistics().ToUnique();
+    zones.MergeOthers(*merged);
     return std::unique_ptr<const duckdb::BaseStatistics>(std::move(merged));
   }
 
@@ -307,22 +305,22 @@ class RowGroupPartition final : public duckdb::PartitionRowGroup {
     if (_live != _end - _begin || index.HasChildren()) {
       return false;
     }
-    const auto& blocks = Blocks(index.GetPrimaryIndex());
-    return blocks.column && !blocks.column->Patched() &&
-           (blocks.HoldOnly(_begin, _end) ||
-            DeletedRows(_segment, blocks.first.begin, blocks.last.end) == 0);
+    const auto& zones = Zones(index.GetPrimaryIndex());
+    return zones.column && !zones.column->Patched() &&
+           (zones.HoldOnly(_begin, _end) ||
+            DeletedRows(_segment, zones.first.begin, zones.last.end) == 0);
   }
 
  private:
-  const CoveringBlocks& Blocks(duckdb::idx_t storage_index) {
+  const CoveringZones& Zones(duckdb::idx_t storage_index) {
     if (_resolved != storage_index) {
-      _blocks = CoveringBlocks{
+      _zones = CoveringZones{
         StatsColumn(_bind, _segment, ScanColumnOfStorage(_bind, storage_index),
                     _end),
         _begin, _end};
       _resolved = storage_index;
     }
-    return _blocks;
+    return _zones;
   }
 
   const ScanBindData& _bind;
@@ -331,7 +329,7 @@ class RowGroupPartition final : public duckdb::PartitionRowGroup {
   uint64_t _end;
   uint64_t _live;
   duckdb::idx_t _resolved = duckdb::DConstants::INVALID_INDEX;
-  CoveringBlocks _blocks;
+  CoveringZones _zones;
 };
 
 struct RowGroupPartitions {
@@ -445,18 +443,18 @@ void SelectScannedRowGroups(const ScanBindData& bind,
     bind, reader,
     [&](ScanRowGroup position, uint64_t begin, uint64_t end, uint64_t live) {
       partitions.push_back({position, live});
-      const CoveringBlocks blocks{
+      const CoveringZones zones{
         StatsColumn(bind, reader[position.seg], column_index, end), begin, end};
-      const bool holds_min_max = blocks.column && live == end - begin &&
-                                 !blocks.column->Patched() &&
-                                 blocks.HoldOnly(begin, end);
-      if (!blocks.column) {
+      const bool holds_min_max = zones.column && live == end - begin &&
+                                 !zones.column->Patched() &&
+                                 zones.HoldOnly(begin, end);
+      if (!zones.column) {
         statistics.emplace_back();
-      } else if (blocks.OneBlock()) {
-        statistics.emplace_back(&blocks.FirstStatistics(), holds_min_max);
+      } else if (zones.OneZone()) {
+        statistics.emplace_back(&zones.FirstStatistics(), holds_min_max);
       } else {
-        auto& stats = merged.emplace_back(blocks.FirstStatistics().Copy());
-        blocks.MergeOthers(stats);
+        auto& stats = merged.emplace_back(zones.FirstStatistics().Copy());
+        zones.MergeOthers(stats);
         statistics.emplace_back(&stats, holds_min_max);
       }
     });

@@ -126,13 +126,8 @@ void ExtractBinding::Resolve() {
   }
   _leaf_reader = leaf;
   _leaf_state = leaf_st;
-  if (leaf->Type().id() == duckdb::LogicalTypeId::VARIANT) {
-    _extract_kind = ExtractKind::Variant;
-    _variant_skip = _extract_path.size();
-  } else {
-    _extract_kind = ExtractKind::ScalarLeaf;
-    _leaf_scalar = !leaf->Type().IsNested();
-  }
+  _extract_kind = ExtractKind::ScalarLeaf;
+  _leaf_scalar = !leaf->Type().IsNested();
 }
 
 const std::vector<duckdb::VariantPathComponent>& ExtractBinding::Components()
@@ -153,10 +148,7 @@ ExtractBinding::ComponentsSuffix(size_t skip) const {
   if (skip == 0) {
     return all;
   }
-  if (skip >= all.size()) {
-    static const std::vector<duckdb::VariantPathComponent> kEmpty;
-    return kEmpty;
-  }
+  SDB_ASSERT(skip < all.size());
   if (!_components_suffix_built || _components_suffix_skip != skip) {
     _components_suffix.assign(all.begin() + static_cast<std::ptrdiff_t>(skip),
                               all.end());
@@ -285,8 +277,7 @@ void ExtractBinding::VariantExtract(const Rows& rows, duckdb::Vector& out_vec,
   auto& variant_state = *_leaf_state;
   const size_t skip = _variant_skip;
 
-  const auto remaining =
-    _extract_path.subspan(std::min<size_t>(skip, _extract_path.size()));
+  const auto remaining = _extract_path.subspan(skip);
 
   duckdb::LogicalType leaf_type;
   if (!variant_out &&
@@ -300,7 +291,7 @@ void ExtractBinding::VariantExtract(const Rows& rows, duckdb::Vector& out_vec,
     const bool direct = leaf_type == scan_type;
     duckdb::idx_t i = 0;
     while (i < n) {
-      const auto rg = variant_col.VariantRgSpan(static_cast<uint64_t>(rows[i]));
+      const auto rg = variant_col.RowGroupSpan(static_cast<uint64_t>(rows[i]));
       duckdb::idx_t j = i + 1;
       while (j < n && static_cast<uint64_t>(rows[j]) < rg.end) {
         ++j;

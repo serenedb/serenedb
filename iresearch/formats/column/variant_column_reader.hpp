@@ -20,59 +20,23 @@
 
 #pragma once
 
-#include <absl/algorithm/container.h>
-
 #include <span>
 
-#include "iresearch/formats/column/column_reader.hpp"
 #include "iresearch/formats/column/internal/gather_arms.hpp"
+#include "iresearch/formats/column/row_group_column_reader.hpp"
 
 namespace irs {
 
-struct VariantRgScan {
-  std::unique_ptr<ColumnReader::ScanState> unshredded;
-  std::unique_ptr<ColumnReader::ScanState> shredded;
-  std::unique_ptr<ColumnReader::VectorScratch> intermediate;
-  uint64_t local_pos = 0;
-  std::unique_ptr<ColumnReader::ScanState> leaf;
-  const ColumnReader* leaf_reader = nullptr;
-};
-
-struct VariantScanState {
-  std::vector<VariantRgScan> rgs;
-  uint64_t cursor = 0;
-  std::unique_ptr<ColumnReader::VectorScratch> scratch;
-  int8_t leaf_resolved = -1;
-  duckdb::LogicalType leaf_type;
-  std::vector<bool> rg_leaf;
-};
-
-class VariantColumnReader final : public ColumnReader {
+class VariantColumnReader final : public RowGroupColumnReader {
  public:
   VariantColumnReader(field_id id, duckdb::LogicalType type,
                       std::unique_ptr<ColumnReader> validity,
-                      std::span<const VariantRgMeta> rgs, uint64_t cache_id);
-
-  uint64_t GatherCursor(const ScanState& s) const noexcept final {
-    return s.variant ? s.variant->cursor : 0;
-  }
-
-  duckdb::idx_t Scan(ScanState& s, duckdb::Vector& result,
-                     duckdb::idx_t count) const final;
-
-  duckdb::idx_t ScanCount(ScanState& s, duckdb::Vector& result,
-                          duckdb::idx_t count,
-                          duckdb::idx_t result_offset) const final;
-
-  void Skip(ScanState& s, duckdb::idx_t count) const final;
-
-  IRS_COLUMN_READER_GATHER_SCATTER
-  IRS_COLUMN_READER_GATHER_DENSE
+                      std::span<const RowGroupMeta> rgs, uint64_t cache_id);
 
   bool CachedUniformShreddedLeaf(ScanState& s,
                                  std::span<const std::string_view> path,
                                  duckdb::LogicalType& leaf_type) const final {
-    auto& vs = VariantState(s);
+    auto& vs = RowGroups(s);
     if (vs.leaf_resolved < 0) {
       vs.leaf_resolved =
         ResolveUniformShreddedLeaf(path, vs.leaf_type, vs.rg_leaf) ? 1 : 0;
@@ -81,8 +45,12 @@ class VariantColumnReader final : public ColumnReader {
     return vs.leaf_resolved == 1;
   }
 
+  uint64_t RowGroupEnd(uint64_t row) const noexcept final {
+    return RowGroupSpan(row).end;
+  }
+
   bool RgLeafOk(ScanState& s, size_t rg) const {
-    return VariantState(s).rg_leaf[rg];
+    return RowGroups(s).rg_leaf[rg];
   }
 
   std::pair<const ColumnReader*, ScanState*> ShreddedLeafScan(
@@ -90,62 +58,19 @@ class VariantColumnReader final : public ColumnReader {
 
   void ReleaseLeavesBefore(ScanState& s, uint64_t row) const;
 
-  uint64_t RowGroupEnd(uint64_t row) const noexcept final {
-    return VariantRgSpan(row).end;
-  }
-
-  uint64_t CollectBlocks(uint64_t first, uint64_t last,
-                         std::vector<duckdb::FileRange>& out) const final;
-
-  BlockWindow VariantRgSpan(uint64_t row) const {
-    const auto it = absl::c_upper_bound(_variant_offsets, row);
-    const auto rg = static_cast<size_t>(it - _variant_offsets.begin()) - 1;
-    return {rg, _variant_offsets[rg], _variant_offsets[rg + 1]};
-  }
-
-  template<typename Fn>
-  void ForEachVariantRun(uint64_t start_row, duckdb::idx_t count,
-                         Fn&& fn) const {
-    for (duckdb::idx_t done = 0; done < count;) {
-      const uint64_t row = start_row + done;
-      const auto rg = VariantRgSpan(row);
-      const auto run = std::min<duckdb::idx_t>(count - done, rg.end - row);
-      fn(rg.block, static_cast<duckdb::idx_t>(row - rg.begin), run, done);
-      done += run;
-    }
-  }
-
-  void NewOutputVector(ScanState& s) const final;
+  IRS_COLUMN_READER_GATHER_SCATTER
+  IRS_COLUMN_READER_GATHER_DENSE
 
  private:
-  struct VariantRg {
-    std::unique_ptr<ColumnReader> unshredded;
-    std::unique_ptr<ColumnReader> shredded;
-    duckdb::LogicalType intermediate_type;
-  };
-
-  VariantScanState& VariantState(ScanState& s) const {
-    if (!s.variant) {
-      s.variant = std::make_unique<VariantScanState>();
-      s.variant->rgs.resize(_variant_rgs.size());
-    }
-    return *s.variant;
-  }
-
+  void ScanRun(ScanState& s, size_t rg, duckdb::idx_t local_start,
+               duckdb::idx_t run, duckdb::Vector& result, duckdb::idx_t out_off,
+               bool in_place) const final;
   bool ResolveUniformShreddedLeaf(std::span<const std::string_view> path,
                                   duckdb::LogicalType& leaf_type,
                                   std::vector<bool>& rg_leaf) const;
-  void SeekVariantRg(ScanState& s, size_t rg, duckdb::idx_t target_local) const;
-  void ReconstructVariantRun(ScanState& s, size_t rg, duckdb::idx_t local_start,
-                             duckdb::idx_t run, duckdb::Vector& result,
-                             duckdb::idx_t out_off, bool in_place) const;
-  duckdb::idx_t ScanRuns(ScanState& s, duckdb::Vector& result,
-                         duckdb::idx_t count, duckdb::idx_t result_offset,
-                         bool fresh) const;
   static const ColumnReader* FindShreddedLeaf(
     const ColumnReader& node, std::span<const std::string_view> path);
-  std::vector<VariantRg> _variant_rgs;
-  std::vector<uint64_t> _variant_offsets;
+  std::vector<duckdb::LogicalType> _intermediate_types;
 };
 
 }  // namespace irs

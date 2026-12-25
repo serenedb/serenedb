@@ -50,6 +50,7 @@
 #include "iresearch/formats/column/codecs/codecs.hpp"
 #include "iresearch/formats/column/codecs/numeric/alp_primitives.hpp"
 #include "iresearch/formats/column/codecs/numeric/alp_scan.tpp"
+#include "iresearch/formats/column/codecs/numeric/numeric_kernels.hpp"
 #include "iresearch/formats/column/codecs/numeric_axis.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/lower_bound.hpp"
@@ -788,10 +789,7 @@ class AlpCompressionState {
       _stats_writer.SetHasNull();
     }
     if (_vector_idx != _nulls_idx) {
-      _stats_writer.SetHasValid();
-      for (idx_t i = 0; i < _vector_idx; ++i) {
-        _stats_writer.UpdateMinMax(_input_vector[i]);
-      }
+      numeric::UpdateStats(_stats_writer, _input_vector, _vector_idx);
     }
     _segment.count += _vector_idx;
 
@@ -918,7 +916,7 @@ uint64_t AlpCompressChunks(const Codec& codec,
 
 template<typename T>
 struct AlpVectorState {
-  idx_t index = 0;
+  idx_t decoded_vector = duckdb::DConstants::INVALID_INDEX;
   T decoded_values[kVectorSize];
 };
 
@@ -1020,13 +1018,11 @@ T* ResultValues(const AlpScanState<T>&, duckdb::Vector& result) {
 }
 
 template<typename T>
-void LoadVector(AlpScanState<T>& state, T* value_buffer) {
-  state.vector_state->index = 0;
-
+void LoadVector(const AlpScanState<T>& state, idx_t vector_index,
+                T* value_buffer) {
   const idx_t vector_size =
-    std::min<idx_t>(kVectorSize, state.count - state.total_value_count);
-  const auto vector = OpenVector<T>(
-    state.layout, state.total_value_count / kVectorSize, vector_size);
+    std::min<idx_t>(kVectorSize, state.count - vector_index * kVectorSize);
+  const auto vector = OpenVector<T>(state.layout, vector_index, vector_size);
   if (vector.exponent == kUncompressedModeSentinel) {
     std::memcpy(value_buffer, vector.values, sizeof(T) * vector_size);
     return;

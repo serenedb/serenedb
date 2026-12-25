@@ -321,9 +321,8 @@ duckdb::idx_t ColFilterChain::DenseMask(
     auto* chunk = mask + (row - first) / 64;
     const auto chunk_words = (n + 63) / 64;
     if (row >= f.checked.end || row < f.checked.begin) {
-      f.checked = f.reader->Locate(row, f.checked);
-      const auto& stats = f.reader->DataBlocks()[f.checked.block].statistics;
-      f.verdict = f.expr->CheckStatistics(stats, *f.state);
+      f.checked = f.reader->ZoneAt(row, f.checked);
+      f.verdict = f.expr->CheckStatistics(*f.checked.statistics, *f.state);
     }
     const auto z = row + n <= f.checked.end
                      ? f.verdict
@@ -376,11 +375,10 @@ duckdb::idx_t ColFilterChain::FilterWindow(uint64_t anchor, duckdb::idx_t span,
     // only tightens -- every dynamic filter is advisory (prune-only), so a
     // one-window-stale verdict merely under-prunes, never drops a live row.
     if (!f.nested && (anchor >= f.checked.end || anchor < f.checked.begin)) {
-      f.checked = f.reader->Locate(anchor, f.checked);
-      const auto& stats = f.reader->DataBlocks()[f.checked.block].statistics;
-      f.verdict = f.expr->CheckStatistics(stats, *f.state);
+      f.checked = f.reader->ZoneAt(anchor, f.checked);
+      f.verdict = f.expr->CheckStatistics(*f.checked.statistics, *f.state);
     }
-    // A window crossing the block boundary cannot use the block's verdict.
+    // A window crossing the zone boundary cannot use the zone's verdict.
     const auto z = anchor + span <= f.checked.end
                      ? f.verdict
                      : duckdb::FilterPropagateResult::NO_PRUNING_POSSIBLE;
@@ -535,8 +533,8 @@ duckdb::idx_t ColFilterChain::FilterDocs(irs::doc_id_t* docs,
   duckdb::idx_t w = 0;
   duckdb::idx_t i = 0;
   while (i < n) {
-    // Group the ascending docs that fall in one columnstore block: zonemap
-    // and the codec filter both work per block.
+    // Group the ascending docs that fall in one zone: zonemap and the codec
+    // filter both work per zone.
     const uint32_t anchor = docs[i];
     const uint64_t rg_end = window_col != nullptr
                               ? window_col->RowGroupEnd(anchor)
@@ -784,10 +782,9 @@ uint64_t ColFilterChain::DeadUntil(uint64_t row) {
     const bool stale = row >= f.checked.end || row < f.checked.begin;
     if (f.is_dynamic || stale) {
       if (stale) {
-        f.checked = f.reader->Locate(row, f.checked);
+        f.checked = f.reader->ZoneAt(row, f.checked);
       }
-      const auto& stats = f.reader->DataBlocks()[f.checked.block].statistics;
-      f.verdict = f.expr->CheckStatistics(stats, *f.state);
+      f.verdict = f.expr->CheckStatistics(*f.checked.statistics, *f.state);
     }
     if (ZoneDead(f.verdict)) {
       dead_end = std::max<uint64_t>(dead_end, f.checked.end);

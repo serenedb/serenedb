@@ -11,6 +11,8 @@
 #include "iresearch/common/common.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/types.hpp"
+#include "iresearch/common/types/geometry_type.hpp"
+#include <algorithm>
 #include <utility>
 #include "iresearch/common/query_location.hpp"
 
@@ -24,25 +26,11 @@ namespace duckdb {
 struct GeometryStatsData;
 class StringHeap;
 
-enum class GeometryType : uint8_t {
-	INVALID = 0,
-	POINT = 1,
-	LINESTRING = 2,
-	POLYGON = 3,
-	MULTIPOINT = 4,
-	MULTILINESTRING = 5,
-	MULTIPOLYGON = 6,
-	GEOMETRYCOLLECTION = 7,
-};
-
-enum class VertexType : uint8_t { XY = 0, XYZ = 1, XYM = 2, XYZM = 3 };
-
 struct VertexXY {
 	static constexpr auto TYPE = VertexType::XY;
 	static constexpr auto HAS_Z = false;
 	static constexpr auto HAS_M = false;
 	static constexpr auto WIDTH = 2;
-	using STRUCT_TYPE = VectorStructType<double, double>;
 
 	double x;
 	double y;
@@ -57,7 +45,6 @@ struct VertexXYZ {
 	static constexpr auto HAS_Z = true;
 	static constexpr auto HAS_M = false;
 	static constexpr auto WIDTH = 3;
-	using STRUCT_TYPE = VectorStructType<double, double, double>;
 
 	double x;
 	double y;
@@ -72,7 +59,6 @@ struct VertexXYM {
 	static constexpr auto HAS_M = true;
 	static constexpr auto HAS_Z = false;
 	static constexpr auto WIDTH = 3;
-	using STRUCT_TYPE = VectorStructType<double, double, double>;
 
 	double x;
 	double y;
@@ -88,7 +74,6 @@ struct VertexXYZM {
 	static constexpr auto HAS_Z = true;
 	static constexpr auto HAS_M = true;
 	static constexpr auto WIDTH = 4;
-	using STRUCT_TYPE = VectorStructType<double, double, double, double>;
 
 	double x;
 	double y;
@@ -156,40 +141,20 @@ public:
 		return std::isfinite(m_min) && std::isfinite(m_max);
 	}
 
-	void Extend(const VertexXY &vertex) {
-		x_min = std::min(vertex.x, x_min);
-		x_max = std::max(vertex.x, x_max);
-		y_min = std::min(vertex.y, y_min);
-		y_max = std::max(vertex.y, y_max);
-	}
-
-	void Extend(const VertexXYZ &vertex) {
-		x_min = std::min(vertex.x, x_min);
-		x_max = std::max(vertex.x, x_max);
-		y_min = std::min(vertex.y, y_min);
-		y_max = std::max(vertex.y, y_max);
-		z_min = std::min(vertex.z, z_min);
-		z_max = std::max(vertex.z, z_max);
-	}
-
-	void Extend(const VertexXYM &vertex) {
-		x_min = std::min(vertex.x, x_min);
-		x_max = std::max(vertex.x, x_max);
-		y_min = std::min(vertex.y, y_min);
-		y_max = std::max(vertex.y, y_max);
-		m_min = std::min(vertex.m, m_min);
-		m_max = std::max(vertex.m, m_max);
-	}
-
-	void Extend(const VertexXYZM &vertex) {
-		x_min = std::min(vertex.x, x_min);
-		x_max = std::max(vertex.x, x_max);
-		y_min = std::min(vertex.y, y_min);
-		y_max = std::max(vertex.y, y_max);
-		z_min = std::min(vertex.z, z_min);
-		z_max = std::max(vertex.z, z_max);
-		m_min = std::min(vertex.m, m_min);
-		m_max = std::max(vertex.m, m_max);
+	template <typename V>
+	void Extend(const V &vertex) {
+		x_min = std::min(x_min, vertex.x);
+		x_max = std::max(x_max, vertex.x);
+		y_min = std::min(y_min, vertex.y);
+		y_max = std::max(y_max, vertex.y);
+		if constexpr (V::HAS_Z) {
+			z_min = std::min(z_min, vertex.z);
+			z_max = std::max(z_max, vertex.z);
+		}
+		if constexpr (V::HAS_M) {
+			m_min = std::min(m_min, vertex.m);
+			m_max = std::max(m_max, vertex.m);
+		}
 	}
 
 	void Merge(const GeometryExtent &other) {
@@ -413,6 +378,12 @@ public:
 	//! Update the bounding box, return number of vertices processed
 	DUCKDB_API static uint32_t GetExtent(const string_t &wkb, GeometryExtent &extent);
 	DUCKDB_API static uint32_t GetExtent(const string_t &wkb, GeometryExtent &extent, bool &has_any_empty);
+
+	DUCKDB_API static bool TryToVectorizedFormat(const Vector &source, Vector &target, idx_t count,
+	                                             GeometryType geom_type, VertexType vert_type);
+	DUCKDB_API static void FromVectorizedFormat(const Vector &source, Vector &target, idx_t count,
+	                                            GeometryType geom_type, VertexType vert_type, idx_t result_offset);
+	DUCKDB_API static LogicalType GetVectorizedType(GeometryType geom_type, VertexType vert_type);
 };
 
 } // namespace duckdb

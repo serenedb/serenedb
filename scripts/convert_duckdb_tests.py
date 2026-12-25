@@ -922,7 +922,7 @@ TABLE_SETTINGS = frozenset((
     "debug_checkpoint_sleep_ms", "debug_force_bitpacking_mode", "debug_force_commit_revert_failure",
     "debug_force_fetch_row", "debug_force_wal_fsync_failure", "debug_skip_checkpoint_on_commit", "debug_verify_blocks",
     "debug_wal_fsync_sleep_ms", "enable_fsst_vectors", "enable_optimistic_write", "force_column_metadata_reuse",
-    "force_dict_fsst_mode", "geometry_minimum_shredding_size", "index_scan_max_count", "index_scan_percentage",
+    "force_dict_fsst_mode", "index_scan_max_count", "index_scan_percentage",
     "initial_column_segment_size", "max_vacuum_tasks", "vacuum_rebuild_indexes", "write_buffer_row_group_count",
     "write_buffer_row_group_memory_limit", "zstd_min_string_length"))
 TABLE_FUNCTIONS = re.compile(r"\b((?:duckdb|sdb)_dependencies|(?:duckdb|sdb)_table_sample|pragma_metadata_info)\b|"

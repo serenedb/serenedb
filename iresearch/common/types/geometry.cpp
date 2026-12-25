@@ -18,6 +18,7 @@
 #include <absl/strings/ascii.h>
 #include <absl/strings/escaping.h>
 #include <absl/strings/str_cat.h>
+#include <array>
 
 //----------------------------------------------------------------------------------------------------------------------
 // Internals
@@ -1155,6 +1156,30 @@ std::pair<GeometryType, VertexType> Geometry::GetType(const string_t &wkb) {
 	return reader.ReadHeader();
 }
 
+static void UnknownIfOnlyNan(double &min, double &max) {
+	if (min > max) {
+		min = GeometryExtent::UNKNOWN_MIN;
+		max = GeometryExtent::UNKNOWN_MAX;
+	}
+}
+
+template <class VERTEX_TYPE>
+IRS_NO_INLINE static void MergeAxesOfNan(const_data_ptr_t ptr, uint32_t vert_count, GeometryExtent &extent) {
+	auto part = GeometryExtent::Empty();
+	for (uint32_t vert_idx = 0; vert_idx < vert_count; vert_idx++) {
+		part.Extend(Load<VERTEX_TYPE>(ptr + vert_idx * sizeof(VERTEX_TYPE)));
+	}
+	UnknownIfOnlyNan(part.x_min, part.x_max);
+	UnknownIfOnlyNan(part.y_min, part.y_max);
+	if constexpr (VERTEX_TYPE::HAS_Z) {
+		UnknownIfOnlyNan(part.z_min, part.z_max);
+	}
+	if constexpr (VERTEX_TYPE::HAS_M) {
+		UnknownIfOnlyNan(part.m_min, part.m_max);
+	}
+	extent.Merge(part);
+}
+
 template <class VERTEX_TYPE = VertexXY>
 static uint32_t ParseVerticesInternal(WKBReader &reader, GeometryExtent &extent, uint32_t vert_count, bool check_nan) {
 	uint32_t count = 0;
@@ -1169,6 +1194,19 @@ static uint32_t ParseVerticesInternal(WKBReader &reader, GeometryExtent &extent,
 
 		extent.Extend(vertex);
 		count++;
+	}
+	if (count != 0) {
+		const auto first = Load<VERTEX_TYPE>(ptr);
+		bool nan = std::isunordered(first.x, first.y);
+		if constexpr (VERTEX_TYPE::HAS_Z) {
+			nan |= std::isnan(first.z);
+		}
+		if constexpr (VERTEX_TYPE::HAS_M) {
+			nan |= std::isnan(first.m);
+		}
+		if (nan) [[unlikely]] {
+			MergeAxesOfNan<VERTEX_TYPE>(ptr, vert_count, extent);
+		}
 	}
 	return count;
 }
@@ -1268,416 +1306,350 @@ uint32_t Geometry::GetExtent(const string_t &wkb, GeometryExtent &extent, bool &
 // Shredding
 //----------------------------------------------------------------------------------------------------------------------
 
-template <class V = VertexXY>
-static void ToPoints(const Vector &source_vec, Vector &target_vec, idx_t row_count) {
-	const auto geom_data = source_vec.Values<string_t>();
-	auto vert_writer = FlatVector::Writer<typename V::STRUCT_TYPE>(target_vec, row_count);
+namespace {
 
-	for (idx_t row_idx = 0; row_idx < row_count; row_idx++) {
-		auto geom_entry = geom_data[row_idx];
-		if (!geom_entry.IsValid()) {
-			vert_writer.WriteNull();
-			continue;
-		}
+constexpr idx_t kWkbHeaderSize = sizeof(uint8_t) + sizeof(uint32_t);
+constexpr idx_t kMaxListLevels = 3;
 
-		const auto &blob = geom_entry.GetValue();
-		const auto blob_data = blob.GetData();
-		const auto blob_size = blob.GetSize();
-
-		WKBReader reader(blob_data, static_cast<uint32_t>(blob_size));
-
-		// Skip byte order and type/meta
-		reader.Skip(sizeof(uint8_t) + sizeof(uint32_t));
-
-		vert_writer.ForEach([&](auto &child_writer) { child_writer.WriteValue(reader.Read<double>()); });
+consteval idx_t ListLevels(GeometryType type) {
+	switch (type) {
+	case GeometryType::LINESTRING:
+	case GeometryType::MULTIPOINT:
+		return 1;
+	case GeometryType::POLYGON:
+	case GeometryType::MULTILINESTRING:
+		return 2;
+	case GeometryType::MULTIPOLYGON:
+		return 3;
+	default:
+		return 0;
 	}
 }
 
-template <class V = VertexXY>
-static void FromPoints(const Vector &source_vec, Vector &target_vec, idx_t row_count, idx_t result_offset) {
-	auto vert_iter = source_vec.Values<typename V::STRUCT_TYPE>();
-	auto result_data = FlatVector::Writer<string_t>(target_vec, row_count, result_offset);
-	for (idx_t row_idx = 0; row_idx < row_count; row_idx++) {
-		const auto vert_entry = vert_iter[row_idx];
-		if (!vert_entry.IsValid()) {
-			result_data.WriteNull();
-			continue;
-		}
-
-		// byte order + type/meta + vertex data
-		const auto blob_size = sizeof(uint8_t) + sizeof(uint32_t) + sizeof(V);
-		auto &blob = result_data.WriteEmptyString(blob_size);
-		const auto blob_data = blob.GetDataWriteable();
-
-		FixedSizeBlobWriter writer(blob_data, static_cast<uint32_t>(blob_size));
-
-		const auto meta = static_cast<uint32_t>(GeometryType::POINT) + (V::HAS_Z ? 1000 : 0) + (V::HAS_M ? 2000 : 0);
-
-		writer.Write<uint8_t>(1);     // Little-endian
-		writer.Write<uint32_t>(meta); // Type/meta
-
-		// Write vertex data
-		vert_entry.ForEach([&](const auto &v) { writer.Write<double>(v.GetValueUnsafe()); });
-
-		blob.Finalize();
+consteval GeometryType PartOf(GeometryType type) {
+	switch (type) {
+	case GeometryType::MULTIPOINT:
+		return GeometryType::POINT;
+	case GeometryType::MULTILINESTRING:
+		return GeometryType::LINESTRING;
+	case GeometryType::MULTIPOLYGON:
+		return GeometryType::POLYGON;
+	default:
+		return GeometryType::INVALID;
 	}
 }
 
-template <class V = VertexXY>
-static void ToLineStrings(const Vector &source_vec, Vector &target_vec, idx_t row_count) {
-	auto geom_data = source_vec.Values<string_t>();
-	auto list_writer = FlatVector::Writer<VectorListType<typename V::STRUCT_TYPE>>(target_vec, row_count);
+template <typename V, GeometryType TYPE>
+constexpr uint32_t kWkbMeta = static_cast<uint32_t>(TYPE) + (V::HAS_Z ? 1000 : 0) + (V::HAS_M ? 2000 : 0);
 
-	for (idx_t row_idx = 0; row_idx < row_count; row_idx++) {
-		auto geom_entry = geom_data[row_idx];
-		if (!geom_entry.IsValid()) {
-			list_writer.WriteNull();
-			continue;
-		}
-
-		const auto &blob = geom_entry.GetValue();
-		WKBReader reader(blob.GetData(), static_cast<uint32_t>(blob.GetSize()));
-
-		// Skip byte order and type/meta
-		reader.Skip(sizeof(uint8_t) + sizeof(uint32_t));
-		const auto vert_count = reader.Read<uint32_t>();
-
-		for (auto &vert_writer : list_writer.WriteList(vert_count)) {
-			vert_writer.ForEach([&](auto &dim_writer) { dim_writer.WriteValue(reader.Read<double>()); });
-		}
+struct ListSizes {
+	template <idx_t LEVEL>
+	void List(uint32_t count) {
+		sizes[LEVEL] += count;
 	}
-}
-
-template <class V = VertexXY>
-static void FromLineStrings(const Vector &source_vec, Vector &target_vec, idx_t row_count, idx_t result_offset) {
-	auto line_iter = source_vec.Values<VectorListType<typename V::STRUCT_TYPE>>();
-	auto result_data = FlatVector::Writer<string_t>(target_vec, row_count, result_offset);
-
-	for (idx_t row_idx = 0; row_idx < row_count; row_idx++) {
-		const auto line_entry = line_iter[row_idx];
-		if (!line_entry.IsValid()) {
-			result_data.WriteNull();
-			continue;
-		}
-
-		const auto vert_count = line_entry.GetListLength();
-
-		// byte order + type/meta + vertex count + vertex data
-		const auto blob_size = sizeof(uint8_t) + sizeof(uint32_t) + sizeof(uint32_t) + vert_count * sizeof(V);
-		auto &blob = result_data.WriteEmptyString(blob_size);
-		FixedSizeBlobWriter writer(blob.GetDataWriteable(), static_cast<uint32_t>(blob_size));
-
-		const auto meta =
-		    static_cast<uint32_t>(GeometryType::LINESTRING) + (V::HAS_Z ? 1000 : 0) + (V::HAS_M ? 2000 : 0);
-
-		writer.Write<uint8_t>(1);
-		writer.Write<uint32_t>(meta);
-		writer.Write<uint32_t>(UnsafeNumericCast<uint32_t>(vert_count));
-
-		for (const auto vert_entry : line_entry.GetChildValues()) {
-			vert_entry.ForEach([&](const auto &v) { writer.Write<double>(v.GetValueUnsafe()); });
-		}
-
-		blob.Finalize();
+	void Vertices(const_data_ptr_t, uint32_t) {
 	}
-}
 
-template <class V = VertexXY>
-static void ToPolygons(const Vector &source_vec, Vector &target_vec, idx_t row_count) {
-	auto geom_data = source_vec.Values<string_t>();
-	auto poly_writer =
-	    FlatVector::Writer<VectorListType<VectorListType<typename V::STRUCT_TYPE>>>(target_vec, row_count);
-	for (idx_t row_idx = 0; row_idx < row_count; row_idx++) {
-		auto geom_entry = geom_data[row_idx];
-		if (!geom_entry.IsValid()) {
-			poly_writer.WriteNull();
-			continue;
-		}
-		const auto &blob = geom_entry.GetValue();
-		WKBReader reader(blob.GetData(), static_cast<uint32_t>(blob.GetSize()));
-		reader.Skip(sizeof(uint8_t) + sizeof(uint32_t));
-		const auto ring_count = reader.Read<uint32_t>();
-		for (auto &ring_writer : poly_writer.WriteList(ring_count)) {
-			const auto vert_count = reader.Read<uint32_t>();
-			for (auto &vert_writer : ring_writer.WriteList(vert_count)) {
-				vert_writer.ForEach([&](auto &dim_writer) { dim_writer.WriteValue(reader.Read<double>()); });
+	std::array<idx_t, kMaxListLevels> sizes {};
+};
+
+template <typename V>
+struct NumberArrays {
+	template <idx_t LEVEL>
+	void List(uint32_t count) {
+		lists[LEVEL][rows[LEVEL]++] = list_entry_t(sizes[LEVEL], count);
+		sizes[LEVEL] += count;
+	}
+	void Vertices(const_data_ptr_t source, uint32_t count) {
+		const auto to = axes;
+		const auto first = vertices;
+		for (idx_t i = 0; i < count; i++) {
+			for (idx_t axis = 0; axis < V::WIDTH; axis++) {
+				to[axis][first + i] = Load<double>(source + (i * V::WIDTH + axis) * sizeof(double));
 			}
 		}
+		vertices += count;
 	}
-}
 
-template <class V = VertexXY>
-static void FromPolygons(const Vector &source_vec, Vector &target_vec, idx_t row_count, idx_t result_offset) {
-	auto poly_iter = source_vec.Values<VectorListType<VectorListType<typename V::STRUCT_TYPE>>>();
-	auto result_data = FlatVector::Writer<string_t>(target_vec, row_count, result_offset);
+	std::array<list_entry_t *, kMaxListLevels> lists {};
+	std::array<idx_t, kMaxListLevels> rows {};
+	std::array<idx_t, kMaxListLevels> sizes {};
+	std::array<double *, V::WIDTH> axes {};
+	idx_t vertices = 0;
+};
 
-	for (idx_t row_idx = 0; row_idx < row_count; row_idx++) {
-		const auto poly_entry = poly_iter[row_idx];
-		if (!poly_entry.IsValid()) {
-			result_data.WriteNull();
-			continue;
+template <typename V>
+class ShapeWalker {
+public:
+	explicit ShapeWalker(const string_t &blob)
+	    : _pos(const_data_ptr_cast(blob.GetData())), _end(_pos + blob.GetSize()) {
+	}
+
+	template <GeometryType TYPE, typename OUT>
+	bool Walk(OUT &out) {
+		return Shape<TYPE, 0>(out) && _pos == _end;
+	}
+
+private:
+	template <GeometryType TYPE, idx_t LEVEL, typename OUT>
+	bool Shape(OUT &out) {
+		if (!Fits(1, kWkbHeaderSize) || Load<uint8_t>(_pos) != 1 ||
+		    Load<uint32_t>(_pos + sizeof(uint8_t)) != kWkbMeta<V, TYPE>) {
+			return false;
 		}
-
-		const auto ring_count = poly_entry.GetListLength();
-
-		// byte order + type/meta + ring count
-		idx_t blob_size = sizeof(uint8_t) + sizeof(uint32_t) + sizeof(uint32_t);
-		for (const auto ring_entry : poly_entry.GetChildValues()) {
-			blob_size += sizeof(uint32_t) + ring_entry.GetListLength() * sizeof(V);
-		}
-		auto &blob = result_data.WriteEmptyString(blob_size);
-		FixedSizeBlobWriter writer(blob.GetDataWriteable(), static_cast<uint32_t>(blob_size));
-
-		const auto meta = static_cast<uint32_t>(GeometryType::POLYGON) + (V::HAS_Z ? 1000 : 0) + (V::HAS_M ? 2000 : 0);
-
-		writer.Write<uint8_t>(1);
-		writer.Write<uint32_t>(meta);
-		writer.Write<uint32_t>(UnsafeNumericCast<uint32_t>(ring_count));
-
-		for (const auto ring_entry : poly_entry.GetChildValues()) {
-			writer.Write<uint32_t>(UnsafeNumericCast<uint32_t>(ring_entry.GetListLength()));
-			for (const auto vert_entry : ring_entry.GetChildValues()) {
-				vert_entry.ForEach([&](const auto &v) { writer.Write<double>(v.GetValueUnsafe()); });
+		_pos += kWkbHeaderSize;
+		if constexpr (TYPE == GeometryType::POINT) {
+			if (!Fits(1, sizeof(V)) || Load<V>(_pos).AllNan()) {
+				return false;
 			}
-		}
-
-		blob.Finalize();
-	}
-}
-
-template <class V = VertexXY>
-static void ToMultiPoints(const Vector &source_vec, Vector &target_vec, idx_t row_count) {
-	auto geom_data = source_vec.Values<string_t>();
-	auto mult_writer = FlatVector::Writer<VectorListType<typename V::STRUCT_TYPE>>(target_vec, row_count);
-	for (idx_t row_idx = 0; row_idx < row_count; row_idx++) {
-		auto geom_value = geom_data[row_idx];
-		if (!geom_value.IsValid()) {
-			mult_writer.WriteNull();
-			continue;
-		}
-		const auto &blob = geom_value.GetValue();
-		WKBReader reader(blob.GetData(), static_cast<uint32_t>(blob.GetSize()));
-		reader.Skip(sizeof(uint8_t) + sizeof(uint32_t));
-		const auto part_count = reader.Read<uint32_t>();
-		for (auto &vert_writer : mult_writer.WriteList(part_count)) {
-			reader.Skip(sizeof(uint8_t) + sizeof(uint32_t));
-			vert_writer.ForEach([&](auto &dim_writer) { dim_writer.WriteValue(reader.Read<double>()); });
-		}
-	}
-}
-
-template <class V = VertexXY>
-static void FromMultiPoints(const Vector &source_vec, Vector &target_vec, idx_t row_count, idx_t result_offset) {
-	auto mult_iter = source_vec.Values<VectorListType<typename V::STRUCT_TYPE>>();
-	auto result_data = FlatVector::Writer<string_t>(target_vec, row_count, result_offset);
-
-	for (idx_t row_idx = 0; row_idx < row_count; row_idx++) {
-		const auto mult_entry = mult_iter[row_idx];
-		if (!mult_entry.IsValid()) {
-			result_data.WriteNull();
-			continue;
-		}
-
-		const auto part_count = mult_entry.GetListLength();
-
-		// byte order + type/meta + part count + (point header + vertex) per part
-		const auto blob_size = sizeof(uint8_t) + sizeof(uint32_t) + sizeof(uint32_t) +
-		                       part_count * (sizeof(uint8_t) + sizeof(uint32_t) + sizeof(V));
-
-		auto &blob = result_data.WriteEmptyString(blob_size);
-		FixedSizeBlobWriter writer(blob.GetDataWriteable(), static_cast<uint32_t>(blob_size));
-
-		const auto meta =
-		    static_cast<uint32_t>(GeometryType::MULTIPOINT) + (V::HAS_Z ? 1000 : 0) + (V::HAS_M ? 2000 : 0);
-
-		writer.Write<uint8_t>(1);
-		writer.Write<uint32_t>(meta);
-		writer.Write<uint32_t>(UnsafeNumericCast<uint32_t>(part_count));
-
-		const auto point_meta =
-		    static_cast<uint32_t>(GeometryType::POINT) + (V::HAS_Z ? 1000 : 0) + (V::HAS_M ? 2000 : 0);
-		for (const auto vert_entry : mult_entry.GetChildValues()) {
-			writer.Write<uint8_t>(1);
-			writer.Write<uint32_t>(point_meta);
-			vert_entry.ForEach([&](const auto &v) { writer.Write<double>(v.GetValueUnsafe()); });
-		}
-
-		blob.Finalize();
-	}
-}
-
-template <class V = VertexXY>
-static void ToMultiLineStrings(const Vector &source_vec, Vector &target_vec, idx_t row_count) {
-	source_vec.Flatten();
-	const auto geom_data = FlatVector::GetData<string_t>(source_vec);
-	auto mult_writer =
-	    FlatVector::Writer<VectorListType<VectorListType<typename V::STRUCT_TYPE>>>(target_vec, row_count);
-	for (idx_t row_idx = 0; row_idx < row_count; row_idx++) {
-		if (FlatVector::IsNull(source_vec, row_idx)) {
-			mult_writer.WriteNull();
-			continue;
-		}
-		const auto &blob = geom_data[row_idx];
-		WKBReader reader(blob.GetData(), static_cast<uint32_t>(blob.GetSize()));
-		reader.Skip(sizeof(uint8_t) + sizeof(uint32_t));
-		const auto line_count = reader.Read<uint32_t>();
-		for (auto &line_writer : mult_writer.WriteList(line_count)) {
-			reader.Skip(sizeof(uint8_t) + sizeof(uint32_t));
-			const auto vert_count = reader.Read<uint32_t>();
-			for (auto &vert_writer : line_writer.WriteList(vert_count)) {
-				vert_writer.ForEach([&](auto &dim_writer) { dim_writer.WriteValue(reader.Read<double>()); });
+			Vertices(1, out);
+			return true;
+		} else if constexpr (TYPE == GeometryType::LINESTRING) {
+			return Line<LEVEL>(out);
+		} else {
+			uint32_t parts;
+			if (!Count(parts)) {
+				return false;
 			}
-		}
-	}
-}
-
-template <class V = VertexXY>
-static void FromMultiLineStrings(const Vector &source_vec, Vector &target_vec, idx_t row_count, idx_t result_offset) {
-	auto mult_iter = source_vec.Values<VectorListType<VectorListType<typename V::STRUCT_TYPE>>>();
-	auto result_data = FlatVector::Writer<string_t>(target_vec, row_count, result_offset);
-
-	for (idx_t row_idx = 0; row_idx < row_count; row_idx++) {
-		const auto mult_entry = mult_iter[row_idx];
-		if (!mult_entry.IsValid()) {
-			result_data.WriteNull();
-			continue;
-		}
-
-		const auto line_count = mult_entry.GetListLength();
-
-		// byte order + type/meta + line count
-		idx_t blob_size = sizeof(uint8_t) + sizeof(uint32_t) + sizeof(uint32_t);
-		for (const auto line_entry : mult_entry.GetChildValues()) {
-			// line header (byte order + type/meta + vertex count) + vertex data
-			blob_size += sizeof(uint8_t) + sizeof(uint32_t) + sizeof(uint32_t) + line_entry.GetListLength() * sizeof(V);
-		}
-
-		auto &blob = result_data.WriteEmptyString(blob_size);
-		FixedSizeBlobWriter writer(blob.GetDataWriteable(), static_cast<uint32_t>(blob_size));
-
-		const auto meta =
-		    static_cast<uint32_t>(GeometryType::MULTILINESTRING) + (V::HAS_Z ? 1000 : 0) + (V::HAS_M ? 2000 : 0);
-
-		writer.Write<uint8_t>(1);
-		writer.Write<uint32_t>(meta);
-		writer.Write<uint32_t>(UnsafeNumericCast<uint32_t>(line_count));
-
-		const auto line_meta =
-		    static_cast<uint32_t>(GeometryType::LINESTRING) + (V::HAS_Z ? 1000 : 0) + (V::HAS_M ? 2000 : 0);
-		for (const auto line_entry : mult_entry.GetChildValues()) {
-			writer.Write<uint8_t>(1);
-			writer.Write<uint32_t>(line_meta);
-			writer.Write<uint32_t>(UnsafeNumericCast<uint32_t>(line_entry.GetListLength()));
-			for (const auto vert_entry : line_entry.GetChildValues()) {
-				vert_entry.ForEach([&](const auto &v) { writer.Write<double>(v.GetValueUnsafe()); });
-			}
-		}
-
-		blob.Finalize();
-	}
-}
-
-template <class V = VertexXY>
-static void ToMultiPolygons(const Vector &source_vec, Vector &target_vec, idx_t row_count) {
-	source_vec.Flatten();
-	const auto geom_data = FlatVector::GetData<string_t>(source_vec);
-	auto mult_writer = FlatVector::Writer<VectorListType<VectorListType<VectorListType<typename V::STRUCT_TYPE>>>>(
-	    target_vec, row_count);
-	for (idx_t row_idx = 0; row_idx < row_count; row_idx++) {
-		if (FlatVector::IsNull(source_vec, row_idx)) {
-			mult_writer.WriteNull();
-			continue;
-		}
-		const auto &blob = geom_data[row_idx];
-		WKBReader reader(blob.GetData(), static_cast<uint32_t>(blob.GetSize()));
-		reader.Skip(sizeof(uint8_t) + sizeof(uint32_t));
-		const auto poly_count = reader.Read<uint32_t>();
-		for (auto &poly_writer : mult_writer.WriteList(poly_count)) {
-			reader.Skip(sizeof(uint8_t) + sizeof(uint32_t));
-			const auto ring_count = reader.Read<uint32_t>();
-			for (auto &ring_writer : poly_writer.WriteList(ring_count)) {
-				const auto vert_count = reader.Read<uint32_t>();
-				for (auto &vert_writer : ring_writer.WriteList(vert_count)) {
-					vert_writer.ForEach([&](auto &dim_writer) { dim_writer.WriteValue(reader.Read<double>()); });
+			out.template List<LEVEL>(parts);
+			for (uint32_t part = 0; part < parts; part++) {
+				if constexpr (TYPE == GeometryType::POLYGON) {
+					if (!Line<LEVEL + 1>(out)) {
+						return false;
+					}
+				} else if (!Shape<PartOf(TYPE), LEVEL + 1>(out)) {
+					return false;
 				}
 			}
+			return true;
 		}
 	}
-}
 
-template <class V = VertexXY>
-static void FromMultiPolygons(const Vector &source_vec, Vector &target_vec, idx_t row_count, idx_t result_offset) {
-	auto mult_iter = source_vec.Values<VectorListType<VectorListType<VectorListType<typename V::STRUCT_TYPE>>>>();
-	auto result_data = FlatVector::Writer<string_t>(target_vec, row_count, result_offset);
+	template <idx_t LEVEL, typename OUT>
+	bool Line(OUT &out) {
+		uint32_t count;
+		if (!Count(count) || !Fits(count, sizeof(V))) {
+			return false;
+		}
+		out.template List<LEVEL>(count);
+		Vertices(count, out);
+		return true;
+	}
 
-	for (idx_t row_idx = 0; row_idx < row_count; row_idx++) {
-		const auto mult_entry = mult_iter[row_idx];
-		if (!mult_entry.IsValid()) {
-			result_data.WriteNull();
+	template <typename OUT>
+	void Vertices(uint32_t count, OUT &out) {
+		out.Vertices(_pos, count);
+		_pos += count * sizeof(V);
+	}
+
+	bool Count(uint32_t &count) {
+		if (!Fits(1, sizeof(uint32_t))) {
+			return false;
+		}
+		count = Load<uint32_t>(_pos);
+		_pos += sizeof(uint32_t);
+		return count != 0;
+	}
+
+	bool Fits(idx_t count, idx_t size) const {
+		return count <= static_cast<idx_t>(_end - _pos) / size;
+	}
+
+	const_data_ptr_t _pos;
+	const_data_ptr_t _end;
+};
+
+template <typename V, GeometryType TYPE>
+bool ToNumbers(const Vector &source, Vector &target, idx_t count) {
+	static constexpr auto kLevels = ListLevels(TYPE);
+	const auto blobs = source.Values<string_t>();
+	ListSizes sizes;
+	if constexpr (kLevels != 0) {
+		for (idx_t row = 0; row < count; row++) {
+			const auto blob = blobs[row];
+			if (blob.IsValid() && !ShapeWalker<V>(blob.GetValue()).template Walk<TYPE>(sizes)) {
+				return false;
+			}
+		}
+	}
+	FlatVector::SetSize(target, count);
+	NumberArrays<V> numbers;
+	auto *vector = &target;
+	for (idx_t level = 0; level < kLevels; level++) {
+		ListVector::Reserve(*vector, sizes.sizes[level]);
+		ListVector::SetListSize(*vector, sizes.sizes[level]);
+		numbers.lists[level] = FlatVector::GetDataMutable<list_entry_t>(*vector);
+		vector = &ListVector::GetChildMutable(*vector);
+	}
+	auto &axes = StructVector::GetEntries(*vector);
+	for (idx_t axis = 0; axis < V::WIDTH; axis++) {
+		numbers.axes[axis] = FlatVector::GetDataMutable<double>(axes[axis]);
+	}
+	for (idx_t row = 0; row < count; row++) {
+		const auto blob = blobs[row];
+		if (blob.IsValid()) {
+			if (!ShapeWalker<V>(blob.GetValue()).template Walk<TYPE>(numbers)) {
+				return false;
+			}
 			continue;
 		}
-
-		const auto poly_count = mult_entry.GetListLength();
-
-		// byte order + type/meta + polygon count
-		idx_t blob_size = sizeof(uint8_t) + sizeof(uint32_t) + sizeof(uint32_t);
-		for (const auto poly_entry : mult_entry.GetChildValues()) {
-			// polygon header (byte order + type/meta + ring count)
-			blob_size += sizeof(uint8_t) + sizeof(uint32_t) + sizeof(uint32_t);
-			for (const auto ring_entry : poly_entry.GetChildValues()) {
-				blob_size += sizeof(uint32_t) + ring_entry.GetListLength() * sizeof(V);
-			}
+		FlatVector::SetNull(target, row, true);
+		if constexpr (kLevels == 0) {
+			numbers.vertices++;
+		} else {
+			numbers.template List<0>(0);
 		}
+	}
+	return true;
+}
 
-		auto &blob = result_data.WriteEmptyString(blob_size);
-		FixedSizeBlobWriter writer(blob.GetDataWriteable(), static_cast<uint32_t>(blob_size));
+VectorWriter<string_t> RowWriter(Vector &target, idx_t count, idx_t offset) {
+	if (target.size() < offset + count) {
+		FlatVector::SetSize(target, offset + count);
+	}
+	auto &validity = FlatVector::ValidityMutable(target);
+	if (validity.CanHaveNull()) {
+		for (idx_t row = offset; row < offset + count; row++) {
+			validity.SetValid(row);
+		}
+	}
+	return VectorWriter<string_t>(target, count, offset);
+}
 
-		const auto meta =
-		    static_cast<uint32_t>(GeometryType::MULTIPOLYGON) + (V::HAS_Z ? 1000 : 0) + (V::HAS_M ? 2000 : 0);
-		writer.Write<uint8_t>(1);
-		writer.Write<uint32_t>(meta);
-		writer.Write<uint32_t>(UnsafeNumericCast<uint32_t>(poly_count));
+template <typename V>
+class ShapeWriter {
+public:
+	ShapeWriter(const Vector &source, const UnifiedVectorFormat &rows, idx_t levels) {
+		const auto *vector = &source;
+		for (idx_t level = 0; level < levels; level++) {
+			_lists[level] = level == 0 ? UnifiedVectorFormat::GetData<list_entry_t>(rows)
+			                           : FlatVector::GetData<list_entry_t>(*vector);
+			vector = &ListVector::GetChild(*vector);
+			vector->Flatten();
+		}
+		const auto &axes = StructVector::GetEntries(*vector);
+		for (idx_t axis = 0; axis < V::WIDTH; axis++) {
+			_axes[axis] = FlatVector::GetData<double>(axes[axis]);
+		}
+	}
 
-		const auto poly_meta =
-		    static_cast<uint32_t>(GeometryType::POLYGON) + (V::HAS_Z ? 1000 : 0) + (V::HAS_M ? 2000 : 0);
-		for (const auto poly_entry : mult_entry.GetChildValues()) {
-			writer.Write<uint8_t>(1);
-			writer.Write<uint32_t>(poly_meta);
-			writer.Write<uint32_t>(UnsafeNumericCast<uint32_t>(poly_entry.GetListLength()));
-
-			for (const auto ring_entry : poly_entry.GetChildValues()) {
-				writer.Write<uint32_t>(UnsafeNumericCast<uint32_t>(ring_entry.GetListLength()));
-				for (const auto vert_entry : ring_entry.GetChildValues()) {
-					vert_entry.ForEach([&](const auto &v) { writer.Write<double>(v.GetValueUnsafe()); });
+	template <GeometryType TYPE, idx_t LEVEL = 0>
+	idx_t Size(idx_t at) const {
+		if constexpr (TYPE == GeometryType::POINT) {
+			return kWkbHeaderSize + sizeof(V);
+		} else if constexpr (TYPE == GeometryType::LINESTRING) {
+			return kWkbHeaderSize + LineSize(_lists[LEVEL][at]);
+		} else {
+			const auto parts = _lists[LEVEL][at];
+			auto size = kWkbHeaderSize + sizeof(uint32_t);
+			for (idx_t part = parts.offset; part < parts.offset + parts.length; part++) {
+				if constexpr (TYPE == GeometryType::POLYGON) {
+					size += LineSize(_lists[LEVEL + 1][part]);
+				} else {
+					size += Size<PartOf(TYPE), LEVEL + 1>(part);
 				}
 			}
+			return size;
 		}
+	}
 
-		blob.Finalize();
+	template <GeometryType TYPE, idx_t LEVEL = 0>
+	data_ptr_t Write(idx_t at, data_ptr_t out) const {
+		Store<uint64_t>(uint64_t {kWkbMeta<V, TYPE>} << 8 | 1, out);
+		out += kWkbHeaderSize;
+		if constexpr (TYPE == GeometryType::POINT) {
+			return Vertices(at, 1, out);
+		} else if constexpr (TYPE == GeometryType::LINESTRING) {
+			return Line(_lists[LEVEL][at], out);
+		} else {
+			const auto parts = _lists[LEVEL][at];
+			out = Count(parts, out);
+			for (idx_t part = parts.offset; part < parts.offset + parts.length; part++) {
+				if constexpr (TYPE == GeometryType::POLYGON) {
+					out = Line(_lists[LEVEL + 1][part], out);
+				} else {
+					out = Write<PartOf(TYPE), LEVEL + 1>(part, out);
+				}
+			}
+			return out;
+		}
+	}
+
+private:
+	static idx_t LineSize(const list_entry_t &line) {
+		return sizeof(uint32_t) + line.length * sizeof(V);
+	}
+
+	static data_ptr_t Count(const list_entry_t &list, data_ptr_t out) {
+		Store<uint32_t>(static_cast<uint32_t>(list.length), out);
+		return out + sizeof(uint32_t);
+	}
+
+	data_ptr_t Line(const list_entry_t &line, data_ptr_t out) const {
+		return Vertices(line.offset, line.length, Count(line, out));
+	}
+
+	data_ptr_t Vertices(idx_t first, idx_t count, data_ptr_t out) const {
+		const auto from = _axes;
+		for (idx_t i = 0; i < count; i++) {
+			for (idx_t axis = 0; axis < V::WIDTH; axis++) {
+				Store<double>(from[axis][first + i], out + (i * V::WIDTH + axis) * sizeof(double));
+			}
+		}
+		return out + count * sizeof(V);
+	}
+
+	std::array<const list_entry_t *, kMaxListLevels> _lists {};
+	std::array<const double *, V::WIDTH> _axes {};
+};
+
+template <typename V, GeometryType TYPE>
+void FromNumbers(const Vector &source, Vector &target, idx_t count, idx_t offset) {
+	static constexpr auto kLevels = ListLevels(TYPE);
+	if constexpr (kLevels == 0) {
+		source.Flatten();
+	}
+	UnifiedVectorFormat rows;
+	source.ToUnifiedFormat(rows);
+	const ShapeWriter<V> shapes(source, rows, kLevels);
+	idx_t size = 0;
+	for (idx_t row = 0; row < count; row++) {
+		const auto at = rows.sel->get_index(row);
+		if (rows.validity.RowIsValid(at)) {
+			size += shapes.template Size<TYPE>(at);
+		}
+	}
+	auto blobs = RowWriter(target, count, offset);
+	auto out = blobs.GetHeap().GetAllocator().Allocate(size);
+	for (idx_t row = 0; row < count; row++) {
+		const auto at = rows.sel->get_index(row);
+		if (!rows.validity.RowIsValid(at)) {
+			blobs.WriteNull();
+			continue;
+		}
+		const auto end = shapes.template Write<TYPE>(at, out);
+		blobs.WriteStringRef(string_t(const_char_ptr_cast(out), static_cast<uint32_t>(end - out)));
+		out = end;
 	}
 }
 
+} // namespace
+
 template <class V = VertexXY>
-static void ToVectorizedFormatInternal(const Vector &source, Vector &target, idx_t count, GeometryType geom_type) {
+static bool ToVectorizedFormatInternal(const Vector &source, Vector &target, idx_t count, GeometryType geom_type) {
 	switch (geom_type) {
 	case GeometryType::POINT:
-		ToPoints<V>(source, target, count);
-		break;
+		return ToNumbers<V, GeometryType::POINT>(source, target, count);
 	case GeometryType::LINESTRING:
-		ToLineStrings<V>(source, target, count);
-		break;
+		return ToNumbers<V, GeometryType::LINESTRING>(source, target, count);
 	case GeometryType::POLYGON:
-		ToPolygons<V>(source, target, count);
-		break;
+		return ToNumbers<V, GeometryType::POLYGON>(source, target, count);
 	case GeometryType::MULTIPOINT:
-		ToMultiPoints<V>(source, target, count);
-		break;
+		return ToNumbers<V, GeometryType::MULTIPOINT>(source, target, count);
 	case GeometryType::MULTILINESTRING:
-		ToMultiLineStrings<V>(source, target, count);
-		break;
+		return ToNumbers<V, GeometryType::MULTILINESTRING>(source, target, count);
 	case GeometryType::MULTIPOLYGON:
-		ToMultiPolygons<V>(source, target, count);
-		break;
+		return ToNumbers<V, GeometryType::MULTIPOLYGON>(source, target, count);
 	default:
 		throw NotImplementedException("Unsupported geometry type %d", static_cast<int>(geom_type));
 	}
@@ -1688,25 +1660,110 @@ static void FromVectorizedFormatInternal(const Vector &source, Vector &target, i
                                          idx_t result_offset) {
 	switch (geom_type) {
 	case GeometryType::POINT:
-		FromPoints<V>(source, target, count, result_offset);
+		FromNumbers<V, GeometryType::POINT>(source, target, count, result_offset);
 		break;
 	case GeometryType::LINESTRING:
-		FromLineStrings<V>(source, target, count, result_offset);
+		FromNumbers<V, GeometryType::LINESTRING>(source, target, count, result_offset);
 		break;
 	case GeometryType::POLYGON:
-		FromPolygons<V>(source, target, count, result_offset);
+		FromNumbers<V, GeometryType::POLYGON>(source, target, count, result_offset);
 		break;
 	case GeometryType::MULTIPOINT:
-		FromMultiPoints<V>(source, target, count, result_offset);
+		FromNumbers<V, GeometryType::MULTIPOINT>(source, target, count, result_offset);
 		break;
 	case GeometryType::MULTILINESTRING:
-		FromMultiLineStrings<V>(source, target, count, result_offset);
+		FromNumbers<V, GeometryType::MULTILINESTRING>(source, target, count, result_offset);
 		break;
 	case GeometryType::MULTIPOLYGON:
-		FromMultiPolygons<V>(source, target, count, result_offset);
+		FromNumbers<V, GeometryType::MULTIPOLYGON>(source, target, count, result_offset);
 		break;
 	default:
 		throw NotImplementedException("Unsupported geometry type %d", static_cast<int>(geom_type));
+	}
+}
+
+bool Geometry::TryToVectorizedFormat(const Vector &source, Vector &target, idx_t count, GeometryType geom_type,
+                                     VertexType vert_type) {
+	switch (vert_type) {
+	case VertexType::XY:
+		return ToVectorizedFormatInternal<VertexXY>(source, target, count, geom_type);
+	case VertexType::XYZ:
+		return ToVectorizedFormatInternal<VertexXYZ>(source, target, count, geom_type);
+	case VertexType::XYM:
+		return ToVectorizedFormatInternal<VertexXYM>(source, target, count, geom_type);
+	case VertexType::XYZM:
+		return ToVectorizedFormatInternal<VertexXYZM>(source, target, count, geom_type);
+	default:
+		throw InvalidInputException("Unsupported vertex type %d", static_cast<int>(vert_type));
+	}
+}
+
+void Geometry::FromVectorizedFormat(const Vector &source, Vector &target, idx_t count, GeometryType geom_type,
+                                    VertexType vert_type, idx_t result_offset) {
+	switch (vert_type) {
+	case VertexType::XY:
+		FromVectorizedFormatInternal<VertexXY>(source, target, count, geom_type, result_offset);
+		break;
+	case VertexType::XYZ:
+		FromVectorizedFormatInternal<VertexXYZ>(source, target, count, geom_type, result_offset);
+		break;
+	case VertexType::XYM:
+		FromVectorizedFormatInternal<VertexXYM>(source, target, count, geom_type, result_offset);
+		break;
+	case VertexType::XYZM:
+		FromVectorizedFormatInternal<VertexXYZM>(source, target, count, geom_type, result_offset);
+		break;
+	default:
+		throw InvalidInputException("Unsupported vertex type %d", static_cast<int>(vert_type));
+	}
+}
+
+static LogicalType GetVectorizedTypeInternal(GeometryType geom_type, LogicalType vertex_type) {
+	switch (geom_type) {
+	case GeometryType::POINT:
+		return vertex_type;
+	case GeometryType::LINESTRING:
+		return LogicalType::LIST(vertex_type);
+	case GeometryType::POLYGON:
+		return LogicalType::LIST(LogicalType::LIST(vertex_type));
+	case GeometryType::MULTIPOINT:
+		return LogicalType::LIST(vertex_type);
+	case GeometryType::MULTILINESTRING:
+		return LogicalType::LIST(LogicalType::LIST(vertex_type));
+	case GeometryType::MULTIPOLYGON:
+		return LogicalType::LIST(LogicalType::LIST(LogicalType::LIST(vertex_type)));
+	case GeometryType::GEOMETRYCOLLECTION:
+		throw NotImplementedException("GEOMETRYCOLLECTION vectorized type not implemented");
+	default:
+		throw InvalidInputException("Unsupported geometry type %d", static_cast<int>(geom_type));
+	}
+}
+
+LogicalType Geometry::GetVectorizedType(GeometryType geom_type, VertexType vert_type) {
+	switch (vert_type) {
+	case VertexType::XY: {
+		auto vert = LogicalType::STRUCT({{"x", LogicalType::DOUBLE}, {"y", LogicalType::DOUBLE}});
+		return GetVectorizedTypeInternal(geom_type, std::move(vert));
+	}
+	case VertexType::XYZ: {
+		auto vert =
+		    LogicalType::STRUCT({{"x", LogicalType::DOUBLE}, {"y", LogicalType::DOUBLE}, {"z", LogicalType::DOUBLE}});
+		return GetVectorizedTypeInternal(geom_type, std::move(vert));
+	}
+	case VertexType::XYM: {
+		auto vert =
+		    LogicalType::STRUCT({{"x", LogicalType::DOUBLE}, {"y", LogicalType::DOUBLE}, {"m", LogicalType::DOUBLE}});
+		return GetVectorizedTypeInternal(geom_type, std::move(vert));
+	}
+	case VertexType::XYZM: {
+		auto vert = LogicalType::STRUCT({{"x", LogicalType::DOUBLE},
+		                                 {"y", LogicalType::DOUBLE},
+		                                 {"z", LogicalType::DOUBLE},
+		                                 {"m", LogicalType::DOUBLE}});
+		return GetVectorizedTypeInternal(geom_type, std::move(vert));
+	}
+	default:
+		throw InvalidInputException("Unsupported vertex type %d", static_cast<int>(vert_type));
 	}
 }
 

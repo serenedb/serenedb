@@ -176,11 +176,11 @@ static FilterPropagateResult IntersectsExtentFilterPrune(const FunctionStatistic
 		return FilterPropagateResult::NO_PRUNING_POSSIBLE;
 	}
 
-	const auto &const_extent = GeometryStats::GetExtent(*constant_stats);
-	if (!const_extent.CanPruneXY()) {
+	if (!GeometryStats::GetFlags(*constant_stats).HasNonEmptyGeometry()) {
 		// An empty constant geometry never intersects anything.
 		return FilterPropagateResult::FILTER_ALWAYS_FALSE;
 	}
+	const auto &const_extent = GeometryStats::GetExtent(*constant_stats);
 	if (!const_extent.IntersectsXY(col_extent)) {
 		// The column zonemap does not intersect the constant: no row can match.
 		return FilterPropagateResult::FILTER_ALWAYS_FALSE;

@@ -35,111 +35,36 @@ namespace irs {
 
 VariantColumnReader::VariantColumnReader(field_id id, duckdb::LogicalType type,
                                          std::unique_ptr<ColumnReader> validity,
-                                         std::span<const VariantRgMeta> rgs,
+                                         std::span<const RowGroupMeta> rgs,
                                          uint64_t cache_id)
-  : ColumnReader{id, std::move(type), {}, std::move(validity), {}} {
-  _variant_rgs.reserve(rgs.size());
-  _variant_offsets.reserve(rgs.size() + 1);
-  _variant_offsets.push_back(0);
+  : RowGroupColumnReader{id, std::move(type), std::move(validity), rgs.size()} {
+  _intermediate_types.reserve(rgs.size());
   auto stats = duckdb::VariantStats::CreateEmpty(_type);
   irs::containers::ReserveMore(_row_group_columns, rgs.size());
   for (const auto& rg : rgs) {
-    VariantRg vrg;
-    vrg.unshredded = Make(*rg.unshredded, cache_id);
+    RowGroup parts;
+    parts.unshredded = Make(*rg.unshredded, cache_id);
     auto rg_s = duckdb::VariantStats::CreateEmpty(_type);
     duckdb::VariantStats::SetUnshreddedStats(
-      rg_s, vrg.unshredded->MergedStatistics());
-    _row_group_columns.emplace_back(*vrg.unshredded, 1, _row_count);
+      rg_s, parts.unshredded->MergedStatistics());
+    auto& intermediate_type = _intermediate_types.emplace_back();
     if (rg.shredded) {
-      vrg.shredded = Make(*rg.shredded, cache_id);
+      parts.shredded = Make(*rg.shredded, cache_id);
       duckdb::child_list_t<duckdb::LogicalType> intermediate_children;
-      intermediate_children.emplace_back("unshredded", vrg.unshredded->Type());
-      intermediate_children.emplace_back("shredded", vrg.shredded->Type());
-      vrg.intermediate_type =
+      intermediate_children.emplace_back("unshredded",
+                                         parts.unshredded->Type());
+      intermediate_children.emplace_back("shredded", parts.shredded->Type());
+      intermediate_type =
         duckdb::LogicalType::STRUCT(std::move(intermediate_children));
-      duckdb::VariantStats::SetShreddedStats(rg_s,
-                                             vrg.shredded->MergedStatistics());
-      _row_group_columns.emplace_back(*vrg.shredded, 2, _row_count);
+      duckdb::VariantStats::SetShreddedStats(
+        rg_s, parts.shredded->MergedStatistics());
     } else {
       duckdb::VariantStats::MarkAsNotShredded(rg_s);
     }
     stats.Merge(rg_s);
-    _row_count += rg.row_count;
-    _variant_offsets.push_back(_row_count);
-    _variant_rgs.push_back(std::move(vrg));
+    AddRowGroup(std::move(parts), rg.row_count);
   }
   FinishStats(std::move(stats));
-}
-
-uint64_t VariantColumnReader::CollectBlocks(
-  uint64_t first, uint64_t last, std::vector<duckdb::FileRange>& out) const {
-  const auto end = ColumnReader::CollectBlocks(first, last, out);
-  if (first >= _row_count) {
-    return end;
-  }
-  const auto count = std::min(last, _row_count - 1) - first + 1;
-  uint64_t run_end = 0;
-  ForEachVariantRun(
-    first, count,
-    [&](size_t rg, duckdb::idx_t local, duckdb::idx_t run, duckdb::idx_t) {
-      const auto& vrg = _variant_rgs[rg];
-      auto local_end =
-        vrg.unshredded->CollectBlocks(local, local + run - 1, out);
-      if (vrg.shredded) {
-        local_end = std::min(
-          local_end, vrg.shredded->CollectBlocks(local, local + run - 1, out));
-      }
-      const auto rg_begin = _variant_offsets[rg];
-      const auto rg_end = _variant_offsets[rg + 1];
-      run_end = local_end < rg_end - rg_begin ? rg_begin + local_end : rg_end;
-    });
-  return std::min(end, run_end);
-}
-
-void VariantColumnReader::NewOutputVector(ScanState& s) const {
-  ColumnReader::NewOutputVector(s);
-  if (!s.variant) {
-    return;
-  }
-  for (size_t i = 0; i < s.variant->rgs.size(); ++i) {
-    auto& vs = s.variant->rgs[i];
-    if (_variant_offsets[i + 1] <= s.variant->cursor) {
-      vs.unshredded.reset();
-      vs.shredded.reset();
-      vs.intermediate.reset();
-      continue;
-    }
-    if (vs.unshredded) {
-      ResetOutput(*_variant_rgs[i].unshredded, *vs.unshredded);
-    }
-    if (vs.shredded) {
-      ResetOutput(*_variant_rgs[i].shredded, *vs.shredded);
-    }
-  }
-}
-
-void VariantColumnReader::SeekVariantRg(ScanState& s, size_t rg,
-                                        duckdb::idx_t target_local) const {
-  const auto& rg_meta = _variant_rgs[rg];
-  auto& vstate = VariantState(s).rgs[rg];
-  if (!vstate.unshredded) {
-    vstate.unshredded =
-      std::make_unique<ScanState>(rg_meta.unshredded->InitScan(s.ctx));
-    if (rg_meta.shredded) {
-      vstate.shredded =
-        std::make_unique<ScanState>(rg_meta.shredded->InitScan(s.ctx));
-    }
-    vstate.local_pos = 0;
-  }
-  if (target_local > vstate.local_pos) {
-    const auto skip =
-      static_cast<duckdb::idx_t>(target_local - vstate.local_pos);
-    rg_meta.unshredded->Skip(*vstate.unshredded, skip);
-    if (rg_meta.shredded) {
-      rg_meta.shredded->Skip(*vstate.shredded, skip);
-    }
-    vstate.local_pos = target_local;
-  }
 }
 
 const ColumnReader* VariantColumnReader::FindShreddedLeaf(
@@ -174,13 +99,11 @@ const ColumnReader* VariantColumnReader::FindShreddedLeaf(
 bool VariantColumnReader::ResolveUniformShreddedLeaf(
   std::span<const std::string_view> path, duckdb::LogicalType& leaf_type,
   std::vector<bool>& rg_leaf) const {
-  rg_leaf.assign(_variant_rgs.size(), false);
-  if (path.empty() || _variant_rgs.empty()) {
-    return false;
-  }
+  SDB_ASSERT(!path.empty());
+  rg_leaf.assign(_rgs.size(), false);
   bool have = false;
-  for (size_t i = 0; i < _variant_rgs.size(); ++i) {
-    const auto& rg = _variant_rgs[i];
+  for (size_t i = 0; i < _rgs.size(); ++i) {
+    const auto& rg = _rgs[i];
     const ColumnReader* leaf =
       rg.shredded ? FindShreddedLeaf(*rg.shredded, path) : nullptr;
     if (!leaf) {
@@ -200,43 +123,40 @@ bool VariantColumnReader::ResolveUniformShreddedLeaf(
 std::pair<const ColumnReader*, ColumnReader::ScanState*>
 VariantColumnReader::ShreddedLeafScan(
   ScanState& s, size_t rg, std::span<const std::string_view> path) const {
-  auto& vstate = VariantState(s).rgs[rg];
-  if (!vstate.leaf) {
-    vstate.leaf_reader = FindShreddedLeaf(*_variant_rgs[rg].shredded, path);
-    SDB_ASSERT(vstate.leaf_reader);
-    vstate.leaf =
-      std::make_unique<ScanState>(vstate.leaf_reader->InitScan(s.ctx));
+  auto& rs = RowGroups(s).rgs[rg];
+  if (!rs.leaf) {
+    rs.leaf_reader = FindShreddedLeaf(*_rgs[rg].shredded, path);
+    SDB_ASSERT(rs.leaf_reader);
+    rs.leaf = std::make_unique<ScanState>(rs.leaf_reader->InitScan(s.ctx));
   }
-  return {vstate.leaf_reader, vstate.leaf.get()};
+  return {rs.leaf_reader, rs.leaf.get()};
 }
 
 void VariantColumnReader::ReleaseLeavesBefore(ScanState& s,
                                               uint64_t row) const {
-  if (!s.variant) {
-    return;
-  }
-  auto& rgs = s.variant->rgs;
-  for (size_t i = 0; i < rgs.size() && _variant_offsets[i + 1] <= row; ++i) {
-    rgs[i].leaf.reset();
+  SDB_ASSERT(row < _row_count);
+  auto& rgs = RowGroups(s);
+  for (; _rg_offsets[rgs.leaves_released + 1] <= row; ++rgs.leaves_released) {
+    rgs.rgs[rgs.leaves_released].leaf.reset();
   }
 }
 
-void VariantColumnReader::ReconstructVariantRun(
-  ScanState& s, size_t rg, duckdb::idx_t local_start, duckdb::idx_t run,
-  duckdb::Vector& result, duckdb::idx_t out_off, bool in_place) const {
-  const auto& rg_meta = _variant_rgs[rg];
-  SeekVariantRg(s, rg, local_start);
-  auto& vs = *s.variant;
-  auto& vstate = vs.rgs[rg];
+void VariantColumnReader::ScanRun(ScanState& s, size_t rg,
+                                  duckdb::idx_t local_start, duckdb::idx_t run,
+                                  duckdb::Vector& result, duckdb::idx_t out_off,
+                                  bool in_place) const {
+  const auto& parts = _rgs[rg];
+  SeekRowGroup(s, rg, local_start);
+  auto& vs = *s.row_groups;
+  auto& rs = vs.rgs[rg];
 
-  if (!rg_meta.shredded) {
-    rg_meta.unshredded->ScanCount(*vstate.unshredded, result, run, out_off);
+  if (!parts.shredded) {
+    parts.unshredded->ScanCount(*rs.unshredded, result, run, out_off);
   } else {
-    auto& intermediate =
-      ResetScratch(vstate.intermediate, rg_meta.intermediate_type);
+    auto& intermediate = ResetScratch(rs.intermediate, _intermediate_types[rg]);
     auto& entries = duckdb::StructVector::GetEntries(intermediate);
-    rg_meta.unshredded->ScanCount(*vstate.unshredded, entries[0], run, 0);
-    rg_meta.shredded->ScanCount(*vstate.shredded, entries[1], run, 0);
+    parts.unshredded->ScanCount(*rs.unshredded, entries[0], run, 0);
+    parts.shredded->ScanCount(*rs.shredded, entries[1], run, 0);
     duckdb::FlatVector::SetSize(intermediate, run);
     if (in_place) {
       duckdb::VariantUtils::UnshredVariantData(intermediate, result, run);
@@ -246,62 +166,7 @@ void VariantColumnReader::ReconstructVariantRun(
       duckdb::VectorOperations::Copy(scratch, result, run, 0, out_off);
     }
   }
-  vstate.local_pos += run;
-}
-
-duckdb::idx_t VariantColumnReader::Scan(ScanState& s, duckdb::Vector& result,
-                                        duckdb::idx_t count) const {
-  NewOutputVector(s);
-  return ScanRuns(s, result, count, /*result_offset=*/0, /*fresh=*/true);
-}
-
-duckdb::idx_t VariantColumnReader::ScanCount(
-  ScanState& s, duckdb::Vector& result, duckdb::idx_t count,
-  duckdb::idx_t result_offset) const {
-  return ScanRuns(s, result, count, result_offset, /*fresh=*/false);
-}
-
-duckdb::idx_t VariantColumnReader::ScanRuns(ScanState& s,
-                                            duckdb::Vector& result,
-                                            duckdb::idx_t count,
-                                            duckdb::idx_t result_offset,
-                                            bool fresh) const {
-  if (count == 0) {
-    return 0;
-  }
-  auto& vs = VariantState(s);
-  ForEachVariantRun(vs.cursor, count,
-                    [&](size_t rg, duckdb::idx_t local_start, duckdb::idx_t run,
-                        duckdb::idx_t done) {
-                      ReconstructVariantRun(s, rg, local_start, run, result,
-                                            result_offset + done,
-                                            fresh && run == count);
-                    });
-  if (_validity) {
-    _validity->ColumnReader::ScanCount(s.child_states[0], result, count,
-                                       result_offset);
-  }
-  vs.cursor += count;
-  return count;
-}
-
-void VariantColumnReader::Skip(ScanState& s, duckdb::idx_t count) const {
-  if (count == 0) {
-    return;
-  }
-  if (_validity) {
-    _validity->ColumnReader::Skip(s.child_states[0], count);
-  }
-  auto& vs = VariantState(s);
-  ForEachVariantRun(vs.cursor, count,
-                    [&](size_t rg, duckdb::idx_t local_start, duckdb::idx_t run,
-                        duckdb::idx_t /*done*/) {
-                      if (_variant_offsets[rg] + local_start + run !=
-                          _variant_offsets[rg + 1]) {
-                        SeekVariantRg(s, rg, local_start + run);
-                      }
-                    });
-  vs.cursor += count;
+  rs.local_pos += run;
 }
 
 }  // namespace irs

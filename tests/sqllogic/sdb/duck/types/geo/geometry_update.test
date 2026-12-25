@@ -24,14 +24,9 @@ DROP TABLE t
 statement ok
 CREATE TABLE t (id INT, geo GEOMETRY)
 
-# serened has no setting geometry_minimum_shredding_size: its docs on settings list none
-statement error
+onlyif duckdb
+statement ok
 SET geometry_minimum_shredding_size = 0;
-----
-db error: ERROR: unrecognized configuration parameter "geometry_minimum_shredding_size"
-
-Did you mean: "variant_minimum_shredding_size"
-
 
 statement ok
 INSERT INTO t VALUES (1, NULL), (2, 'POINT(1.0 2.0)')

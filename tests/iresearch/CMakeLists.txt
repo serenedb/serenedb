@@ -119,6 +119,7 @@ add_library(
     duckdb/file_buffer_handle_group_tests.cpp
     duckdb/file_io_tests.cpp
     duckdb/file_system_tests.cpp
+    duckdb/geometry_vectorized_tests.cpp
     duckdb/immutable_strings_tests.cpp
     duckdb/local_path_tests.cpp
     duckdb/logical_type_tests.cpp

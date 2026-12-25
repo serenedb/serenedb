@@ -30,6 +30,7 @@ target_sources(
         column/column_reader.cpp
         column/column_reader_point.cpp
         column/column_writer.cpp
+        column/geometry_column_reader.cpp
         column/hot_column_reader.cpp
         column/immutable_payloads.cpp
         column/list_ingest.cpp
@@ -39,6 +40,7 @@ target_sources(
         column/norms_writer.cpp
         column/segment_norms.cpp
         column/read_context.cpp
+        column/row_group_column_reader.cpp
         column/variant_column_reader.cpp
         format_utils.cpp
         index/field_writer.cpp

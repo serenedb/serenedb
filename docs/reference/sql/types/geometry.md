@@ -60,6 +60,25 @@ A geometry can be "empty", such as `POINT EMPTY`, `LINESTRING EMPTY` or `MULTIPO
 
 ## Geometry Storage
 
+### Shredding
+
+A `GEOMETRY` column stores the coordinates of a row group as `DOUBLE` columns when all of its geometries have the same geometry type and vertex dimensions. Such a row group usually takes less space on disk than the same geometries in WKB, and reads back the same values. The layout depends on the geometry type, where a point is `STRUCT(x DOUBLE, y DOUBLE)`, with `z` and `m` when the geometries have them:
+
+| Geometry Type                | Layout                              |
+| :--------------------------- | :---------------------------------- |
+| `POINT`                      | a point                             |
+| `LINESTRING`, `MULTIPOINT`   | a list of points                    |
+| `POLYGON`, `MULTILINESTRING` | a list of lists of points           |
+| `MULTIPOLYGON`               | a list of lists of lists of points  |
+
+A row group keeps its geometries in WKB when it mixes geometry types or vertex dimensions, holds a `GEOMETRYCOLLECTION` or an empty geometry, repeats its geometries so that each appears at least twice on average (`NULL` counts as a geometry here), or has fewer rows than the `geometry_minimum_shredding_size` setting: 30,000 by default, about a quarter of a row group. Set it to `0` to shred row groups of any size, or to `-1` to write every row group in WKB:
+
+<SqlLogicTest id="reference/sql/types/geometry/example_003" />
+
+The setting applies when a row group is written to disk: when the table's data is flushed, and again when compaction merges segments, so rows inserted in small batches are shredded once compaction collects them into large enough row groups. Compaction copies a full row group without deleted rows as it is, so such a row group keeps its layout when the setting changes. `pragma_storage_info` shows the `DOUBLE` columns of shredded row groups:
+
+<SqlLogicTest id="reference/sql/types/geometry/example_004" />
+
 ### Geometry Statistics
 
 SereneDB keeps statistics on a `GEOMETRY` column: the bounding box of its geometries, with the range of `Z` and `M` when the geometries have them, and whether the column holds `NULL`s and empty geometries. The `stats()` function returns them:

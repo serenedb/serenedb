@@ -1,0 +1,128 @@
+control substitution on
+
+# Shredded GEOMETRY, VARIANT and updated columns of a table in an object-store
+# tablespace: a scan reads ahead the blocks of the row groups it is about to
+# read, before and after a restart that leaves nothing cached.
+
+statement ok
+SET geometry_minimum_shredding_size = 0;
+
+
+statement ok
+SET variant_minimum_shredding_size = 0;
+
+
+statement ok
+CREATE OR REPLACE PERSISTENT SECRET gs_s3_${__DATABASE__} (
+  TYPE s3,
+  KEY_ID '${MINIO_ACCESS_KEY}',
+  SECRET '${MINIO_SECRET_KEY}',
+  ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',
+  URL_STYLE 'path',
+  USE_SSL false,
+  SCOPE 's3://${MINIO_BUCKET}/${__DATABASE__}_gs'
+);
+
+
+statement ok
+CREATE TABLESPACE gs_s3_${__DATABASE__} LOCATION 's3://${MINIO_BUCKET}/${__DATABASE__}_gs';
+
+
+statement ok
+CREATE TABLE gs_remote (id INT PRIMARY KEY, g GEOMETRY, v VARIANT, n INT, l GEOMETRY)
+  WITH (compaction_interval = 0, row_group_size = 2048)
+  TABLESPACE gs_s3_${__DATABASE__};
+
+
+statement ok
+INSERT INTO gs_remote
+SELECT i, printf('POINT (%d %d)', i, -i)::GEOMETRY, {'n': i}::VARIANT, i,
+  printf('LINESTRING (%d 0, %d 1, 2 2)', i, -i)::GEOMETRY
+FROM range(6000) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) gs_remote;
+
+
+query
+SELECT column_path, segment_type, sum(count) AS rows
+FROM pragma_storage_info('gs_remote')
+WHERE column_name = 'g' AND segment_type <> 'VALIDITY'
+GROUP BY ALL
+ORDER BY ALL;
+----
+column_path	segment_type	rows
+[1, 2, 1]	DOUBLE	6000
+[1, 2, 2]	DOUBLE	6000
+
+
+query
+SELECT count(*) > 0 AS shredded
+FROM pragma_storage_info('gs_remote')
+WHERE column_name = 'l' AND segment_type = 'DOUBLE';
+----
+shredded
+t
+
+
+query
+SELECT sum(ST_NPoints(l)) AS points, sum(ST_XMax(l))::BIGINT AS x FROM gs_remote;
+----
+points	x
+18000	17997003
+
+
+query
+SELECT sum(ST_X(g))::BIGINT AS x, sum(ST_Y(g))::BIGINT AS y, sum(v.n::BIGINT) AS v, sum(n) AS n
+FROM gs_remote;
+----
+x	y	v	n
+17997000	-17997000	17997000	17997000
+
+
+statement ok
+UPDATE gs_remote SET g = printf('POINT (%d %d)', id + 1, -id)::GEOMETRY, n = n + 1 WHERE id % 10 = 0;
+
+
+query
+SELECT sum(ST_X(g))::BIGINT AS x, sum(n) AS n
+FROM gs_remote;
+----
+x	n
+17997600	17997600
+
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+
+statement error connection closed
+SELECT 1;
+
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+
+query
+SELECT sum(ST_X(g))::BIGINT AS x, sum(ST_Y(g))::BIGINT AS y, sum(v.n::BIGINT) AS v, sum(n) AS n
+FROM gs_remote;
+----
+x	y	v	n
+17997600	-17997000	17997000	17997600
+
+
+query
+SELECT sum(ST_NPoints(l)) AS points, sum(ST_XMax(l))::BIGINT AS x FROM gs_remote;
+----
+points	x
+18000	17997003
+
+
+statement ok
+DROP TABLE gs_remote;
+
+
+statement ok
+DROP TABLESPACE gs_s3_${__DATABASE__};

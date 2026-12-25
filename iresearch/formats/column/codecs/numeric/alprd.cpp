@@ -46,6 +46,7 @@
 #include "iresearch/formats/column/codecs/codecs.hpp"
 #include "iresearch/formats/column/codecs/numeric/alp_primitives.hpp"
 #include "iresearch/formats/column/codecs/numeric/alp_scan.tpp"
+#include "iresearch/formats/column/codecs/numeric/numeric_kernels.hpp"
 #include "iresearch/formats/column/codecs/numeric_axis.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
@@ -533,10 +534,7 @@ class AlpRdCompressionState {
       _stats_writer.SetHasNull();
     }
     if (_vector_idx != _nulls_idx) {
-      _stats_writer.SetHasValid();
-      for (idx_t i = 0; i < _vector_idx; ++i) {
-        _stats_writer.UpdateMinMax(std::bit_cast<T>(_input_vector[i]));
-      }
+      numeric::UpdateStats(_stats_writer, _input_vector, _vector_idx);
     }
     _segment.count += _vector_idx;
 
@@ -666,7 +664,7 @@ template<typename T>
 struct AlpRdVectorState {
   using Exact = alp::ExactType<T>;
 
-  idx_t index = 0;
+  idx_t decoded_vector = duckdb::DConstants::INVALID_INDEX;
   Exact decoded_values[kVectorSize];
 };
 
@@ -793,15 +791,14 @@ alp::ExactType<T>* ResultValues(const AlpRdScanState<T>&,
 }
 
 template<typename T>
-void LoadVector(AlpRdScanState<T>& state, alp::ExactType<T>* value_buffer) {
+void LoadVector(const AlpRdScanState<T>& state, idx_t vector_index,
+                alp::ExactType<T>* value_buffer) {
   const auto& header = state.header;
-  state.vector_state->index = 0;
-
   const idx_t vector_size =
-    std::min<idx_t>(kVectorSize, state.count - state.total_value_count);
+    std::min<idx_t>(kVectorSize, state.count - vector_index * kVectorSize);
   const auto vector =
     OpenVector<T>(state.layout, header.left_bit_width, header.right_bit_width,
-                  state.total_value_count / kVectorSize, vector_size);
+                  vector_index, vector_size);
   if (vector.exceptions_count == kUncompressedModeSentinel) {
     std::memcpy(value_buffer, vector.values, sizeof(T) * vector_size);
     return;

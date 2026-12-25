@@ -111,19 +111,31 @@ void SerializeColumnMeta(duckdb::BinarySerializer& s, const ColumnMeta& meta) {
   WriteObjects(s, 2, "data", meta.data, SerializeColumnBlockMeta);
   WriteObjects(s, 3, "validity", meta.validity, SerializeColumnBlockMeta);
   WriteObjects(s, 4, "children", meta.children, SerializeColumnMeta);
-  WriteObjects(s, 5, "variant_rgs", meta.variant_rgs,
-               [](duckdb::BinarySerializer& obj, const VariantRgMeta& rg) {
-                 obj.WriteProperty(0, "row_count", rg.row_count);
-                 obj.WriteObject(
-                   1, "unshredded", [&](duckdb::BinarySerializer& unshredded) {
-                     SerializeColumnMeta(unshredded, *rg.unshredded);
+  WriteObjects(
+    s, 5, "row_groups", meta.row_groups,
+    [](duckdb::BinarySerializer& obj, const RowGroupMeta& rg) {
+      obj.WriteProperty(0, "row_count", rg.row_count);
+      obj.WriteOptionalObject(1, "unshredded", rg.unshredded != nullptr,
+                              [&](duckdb::BinarySerializer& unshredded) {
+                                SerializeColumnMeta(unshredded, *rg.unshredded);
+                              });
+      obj.WriteOptionalObject(2, "shredded", rg.shredded != nullptr,
+                              [&](duckdb::BinarySerializer& shredded) {
+                                SerializeColumnMeta(shredded, *rg.shredded);
+                              });
+      obj.WritePropertyWithDefault<uint8_t>(
+        3, "geometry", std::to_underlying(rg.shape.type), 0);
+      obj.WritePropertyWithDefault<uint8_t>(
+        4, "vertex", std::to_underlying(rg.shape.vertex), 0);
+      WriteObjects(obj, 5, "zones", rg.zones,
+                   [](duckdb::BinarySerializer& z, const RowGroupZone& zone) {
+                     z.WriteProperty(0, "row_count", zone.row_count);
+                     z.WriteObject(1, "statistics",
+                                   [&](duckdb::BinarySerializer& statistics) {
+                                     zone.statistics.Serialize(statistics);
+                                   });
                    });
-                 obj.WriteOptionalObject(
-                   2, "shredded", rg.shredded != nullptr,
-                   [&](duckdb::BinarySerializer& shredded) {
-                     SerializeColumnMeta(shredded, *rg.shredded);
-                   });
-               });
+    });
   s.WritePropertyWithDefault(7, "distinct", meta.distinct);
   s.WritePropertyWithDefault<uint8_t>(8, "compression_level",
                                       meta.compression_level, 0);
@@ -145,14 +157,28 @@ ColumnMeta DeserializeColumnMeta(duckdb::BinaryDeserializer& d) {
   ReadObjects(d, 4, "children", [&](duckdb::BinaryDeserializer& obj) {
     meta.children.push_back(DeserializeColumnMeta(obj));
   });
-  ReadObjects(d, 5, "variant_rgs", [&](duckdb::BinaryDeserializer& obj) {
-    auto& rg = meta.variant_rgs.emplace_back();
+  ReadObjects(d, 5, "row_groups", [&](duckdb::BinaryDeserializer& obj) {
+    auto& rg = meta.row_groups.emplace_back();
     obj.ReadProperty(0, "row_count", rg.row_count);
-    obj.ReadObject(1, "unshredded", [&](duckdb::BinaryDeserializer& in) {
-      rg.unshredded = std::make_unique<ColumnMeta>(DeserializeColumnMeta(in));
-    });
+    obj.ReadOptionalObject(
+      1, "unshredded", [&](duckdb::BinaryDeserializer& in) {
+        rg.unshredded = std::make_unique<ColumnMeta>(DeserializeColumnMeta(in));
+      });
     obj.ReadOptionalObject(2, "shredded", [&](duckdb::BinaryDeserializer& in) {
       rg.shredded = std::make_unique<ColumnMeta>(DeserializeColumnMeta(in));
+    });
+    rg.shape.type = duckdb::GeometryType{
+      obj.ReadPropertyWithExplicitDefault<uint8_t>(3, "geometry", 0)};
+    rg.shape.vertex = duckdb::VertexType{
+      obj.ReadPropertyWithExplicitDefault<uint8_t>(4, "vertex", 0)};
+    ReadObjects(obj, 5, "zones", [&](duckdb::BinaryDeserializer& z) {
+      const auto row_count = z.ReadProperty<uint64_t>(0, "row_count");
+      z.ReadObject(1, "statistics", [&](duckdb::BinaryDeserializer& in) {
+        in.Set<const duckdb::LogicalType&>(meta.type);
+        rg.zones.push_back(
+          {duckdb::BaseStatistics::Deserialize(in), row_count});
+        in.Unset<const duckdb::LogicalType>();
+      });
     });
   });
   d.ReadPropertyWithDefault(7, "distinct", meta.distinct);

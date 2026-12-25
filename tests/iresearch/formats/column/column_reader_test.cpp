@@ -49,6 +49,7 @@
 #include <iresearch/formats/column/codecs/text/string_tuning.hpp>
 #include <iresearch/formats/column/col_writer.hpp>
 #include <iresearch/formats/column/column_patch.hpp>
+#include <iresearch/formats/column/geometry_column_reader.hpp>
 #include <iresearch/formats/column/hot_column_reader.hpp>
 #include <iresearch/formats/column/internal/gather_arms.hpp>
 #include <iresearch/formats/column/merge.hpp>
@@ -82,6 +83,7 @@
 #include <iresearch/planner/filter/expression_filter.hpp>
 #include <iresearch/planner/table_filter_state.hpp>
 #include <iresearch/runtime/runtime.hpp>
+#include <iresearch/storage/statistics/geometry_stats.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>
@@ -5614,10 +5616,16 @@ TEST_F(ColumnReaderTest, ListEndsPastTheElementsAreRejected) {
                      "Corrupted list segment: end out of range");
 }
 
+enum class ListRead : uint8_t {
+  Scan,
+  GatherRuns,
+  GatherFarApart,
+};
+
 void ReadCorruptedDistinctLists(duckdb::DatabaseInstance& db,
                                 std::string_view segment,
                                 std::span<const uint64_t> stored, size_t word,
-                                uint64_t value, bool gather,
+                                uint64_t value, ListRead read,
                                 std::string_view error) {
   constexpr irs::field_id kId = 71;
   tests::IndexDir dir{db, TestEnv::MemoryRoot()};
@@ -5630,16 +5638,17 @@ void ReadCorruptedDistinctLists(duckdb::DatabaseInstance& db,
   const auto* col = r.Column(kId);
   ASSERT_NE(col, nullptr);
   auto state = col->InitScan(r.Ctx());
+  const duckdb::idx_t run = read == ListRead::GatherRuns ? 100 : 1;
   duckdb::SelectionVector sel{STANDARD_VECTOR_SIZE};
-  for (duckdb::idx_t i = 0; i < 10; ++i) {
-    sel.set_index(i, i * 600);
+  for (duckdb::idx_t i = 0; i < 10 * run; ++i) {
+    sel.set_index(i, i / run * 600 + i % run);
   }
   duckdb::Vector result{col->Type(), STANDARD_VECTOR_SIZE};
   try {
-    if (gather) {
-      col->GatherScatter(state, 0, sel, 10, result, 0);
-    } else {
+    if (read == ListRead::Scan) {
       col->Scan(state, result, STANDARD_VECTOR_SIZE);
+    } else {
+      col->GatherScatter(state, 0, sel, 10 * run, result, 0);
     }
     ADD_FAILURE() << "the read accepted corrupted list ends";
   } catch (const irs::SqlException& e) {
@@ -5650,25 +5659,42 @@ void ReadCorruptedDistinctLists(duckdb::DatabaseInstance& db,
 
 TEST_F(ColumnReaderTest, GatheredListEndsOutOfOrderAreRejected) {
   constexpr uint64_t kEnds[] = {47920, 48000, 48080, 48160, 48240};
-  ReadCorruptedDistinctLists(Db(), "gseg", kEnds, 2, 1, true,
-                             "Corrupted list segment: ends out of order");
+  for (const auto read : {ListRead::GatherRuns, ListRead::GatherFarApart}) {
+    for (const uint64_t end : {uint64_t{1}, uint64_t{1} << 36}) {
+      ReadCorruptedDistinctLists(Db(), "gseg", kEnds, 2, end, read,
+                                 "Corrupted list segment: ends out of order");
+    }
+  }
+}
+
+TEST_F(ColumnReaderTest, GatheredListCodePastTheEndsIsRejected) {
+  constexpr uint64_t kCodes[] = {5398, 5399, 5400, 5401, 5402};
+  ReadCorruptedDistinctLists(Db(), "kseg", kCodes, 2, uint64_t{1} << 36,
+                             ListRead::GatherFarApart,
+                             "Corrupted list segment: code out of range");
 }
 
 TEST_F(ColumnReaderTest, GatheredListEndPastTheElementsIsRejected) {
-  constexpr uint64_t kEnds[] = {655040, 655120, 655200, 655280, 655360};
-  ReadCorruptedDistinctLists(Db(), "hseg", kEnds, 4, uint64_t{1} << 36, true,
+  constexpr uint64_t kLastEnds[] = {655040, 655120, 655200, 655280, 655360};
+  ReadCorruptedDistinctLists(Db(), "hseg", kLastEnds, 4, uint64_t{1} << 36,
+                             ListRead::GatherRuns,
+                             "Corrupted list segment: end out of range");
+  constexpr uint64_t kReadEnds[] = {431920, 432000, 432080, 432160, 432240};
+  ReadCorruptedDistinctLists(Db(), "hseg", kReadEnds, 2, uint64_t{1} << 36,
+                             ListRead::GatherFarApart,
                              "Corrupted list segment: end out of range");
 }
 
 TEST_F(ColumnReaderTest, ScannedDistinctListEndsOutOfOrderAreRejected) {
   constexpr uint64_t kEnds[] = {47920, 48000, 48080, 48160, 48240};
-  ReadCorruptedDistinctLists(Db(), "dseg", kEnds, 2, 1, false,
+  ReadCorruptedDistinctLists(Db(), "dseg", kEnds, 2, 1, ListRead::Scan,
                              "Corrupted list segment: ends out of order");
 }
 
 TEST_F(ColumnReaderTest, ScannedDistinctListEndPastTheElementsIsRejected) {
   constexpr uint64_t kEnds[] = {163520, 163600, 163680, 163760, 163840};
-  ReadCorruptedDistinctLists(Db(), "oseg", kEnds, 4, uint64_t{1} << 36, false,
+  ReadCorruptedDistinctLists(Db(), "oseg", kEnds, 4, uint64_t{1} << 36,
+                             ListRead::Scan,
                              "Corrupted list segment: end out of range");
 }
 
@@ -6193,7 +6219,7 @@ TEST_F(ColumnReaderTest, VariantRowGroupsOfOneShapeShredOnOneType) {
     Db(), cw,
     "SELECT {'f': i, 'e': 'e' || i, 'd': i % 7, 'c': 'c' || (i % 13), "
     "'b': i * 3, 'a': 'a' || i}::VARIANT FROM range(8192) t(i)");
-  const auto& rgs = cw.Meta().variant_rgs;
+  const auto& rgs = cw.Meta().row_groups;
   ASSERT_GT(rgs.size(), 16u);
   for (const auto& rg : rgs) {
     ASSERT_TRUE(rg.shredded);
@@ -6267,8 +6293,8 @@ TEST_F(ColumnReaderTest, VariantNullAndLeftover) {
   ExpectVariantValuesEqual(expected, ScanVariantAll(*col, r.Ctx()));
 }
 
-// Sparse Gather of a VARIANT column across row-group boundaries (forces the
-// SeekVariantRg skip-to-position path), with shredding on.
+// Sparse Gather of a VARIANT column across row-group boundaries, with shredding
+// on.
 TEST_F(ColumnReaderTest, VariantGatherSparse) {
   SetShreddingSize(Db(), 0);
   tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
@@ -6304,8 +6330,8 @@ size_t PinnedSegments(const irs::ColumnReader::ScanState& s) {
   for (const auto& child : s.child_states) {
     n += PinnedSegments(child);
   }
-  if (s.variant) {
-    for (const auto& rg : s.variant->rgs) {
+  if (s.row_groups) {
+    for (const auto& rg : s.row_groups->rgs) {
       for (const auto* state :
            {rg.unshredded.get(), rg.shredded.get(), rg.leaf.get()}) {
         if (state) {
@@ -7208,7 +7234,7 @@ TEST_F(ColumnReaderTest, VariantExtractPathMixedShredding) {
     const auto take =
       std::min<duckdb::idx_t>(total - pos, STANDARD_VECTOR_SIZE);
     duckdb::Vector out{duckdb::LogicalType::DOUBLE, STANDARD_VECTOR_SIZE};
-    col.ForEachVariantRun(
+    col.ForEachRun(
       pos, take,
       [&](size_t rg, duckdb::idx_t local_start, duckdb::idx_t rlen,
           duckdb::idx_t done) {
@@ -7274,7 +7300,7 @@ TEST_F(ColumnReaderTest, VariantGatherKeepsLeafOfPassedRowGroup) {
   irs::column_internal::GatherRows(col, state, irs::IotaRange{384, 116},
                                    variant, 0, /*whole_output=*/true);
 
-  ASSERT_NE(state.variant->rgs[2].leaf, nullptr);
+  ASSERT_NE(state.row_groups->rgs[2].leaf, nullptr);
   for (duckdb::idx_t k = 0; k < 128; ++k) {
     EXPECT_EQ(out.GetValue(k).ToString(), prefix + std::to_string(256 + k))
       << "row=" << k;
@@ -7308,9 +7334,9 @@ TEST_F(ColumnReaderTest, VariantLeavesBeforeARowAreReleased) {
                                      out, 0);
   }
   col.ReleaseLeavesBefore(state, 300);
-  EXPECT_EQ(state.variant->rgs[0].leaf, nullptr);
-  EXPECT_EQ(state.variant->rgs[1].leaf, nullptr);
-  ASSERT_NE(state.variant->rgs[2].leaf, nullptr);
+  EXPECT_EQ(state.row_groups->rgs[0].leaf, nullptr);
+  EXPECT_EQ(state.row_groups->rgs[1].leaf, nullptr);
+  ASSERT_NE(state.row_groups->rgs[2].leaf, nullptr);
 
   duckdb::Vector out{duckdb::LogicalType::VARCHAR, STANDARD_VECTOR_SIZE};
   const auto [leaf, leaf_scan] = col.ShreddedLeafScan(state, 0, path);
@@ -7320,6 +7346,1113 @@ TEST_F(ColumnReaderTest, VariantLeavesBeforeARowAreReleased) {
     EXPECT_EQ(out.GetValue(k).ToString(), prefix + std::to_string(k))
       << "row=" << k;
   }
+}
+
+template<typename T, typename Bits>
+void ExpectBitsKept(duckdb::DatabaseInstance& db,
+                    const duckdb::LogicalType& type, uint32_t row_group_size,
+                    std::span<const Bits> expected) {
+  constexpr irs::field_id kId = 41;
+  constexpr duckdb::idx_t kVector = STANDARD_VECTOR_SIZE;
+  tests::IndexDir dir{db, TestEnv::MemoryRoot()};
+  {
+    irs::ColWriter w{db, dir.Tracker("nan")};
+    auto& cw = w.OpenColumn(kId, type, {.row_group_size = row_group_size});
+    for (size_t first = 0; first < expected.size(); first += kVector) {
+      duckdb::Vector v{type, kVector};
+      std::ranges::transform(expected.subspan(first, kVector),
+                             duckdb::FlatVector::GetDataMutable<T>(v),
+                             [](Bits bits) { return std::bit_cast<T>(bits); });
+      duckdb::FlatVector::SetSize(v, kVector);
+      cw.Append(v, kVector);
+    }
+    w.Commit(expected.size());
+    dir.Seal("nan", *w.TakeReader());
+  }
+  irs::SegmentReader r = irs::tests::OpenColReader(dir, "nan");
+  const auto& col = *r.Column(kId);
+  auto state = col.InitScan(r.Ctx());
+  for (size_t first = 0; first < expected.size(); first += kVector) {
+    duckdb::Vector out{type, kVector};
+    col.ScanCount(state, out, kVector, 0);
+    const auto* data = duckdb::FlatVector::GetData<T>(out);
+    for (duckdb::idx_t k = 0; k < kVector; ++k) {
+      ASSERT_EQ(std::bit_cast<Bits>(data[k]), expected[first + k])
+        << "row " << first + k;
+    }
+  }
+}
+
+TEST_F(ColumnReaderTest, FloatColumnsKeepTheBitsOfEveryNan) {
+  constexpr uint64_t kNan = 0x7FF8000000000000;
+  constexpr uint64_t kNegativeNan = 0xFFF8000000000000;
+  std::vector<uint64_t> payloads(2 * STANDARD_VECTOR_SIZE, kNan | 1);
+  std::fill_n(payloads.begin() + STANDARD_VECTOR_SIZE / 2,
+              STANDARD_VECTOR_SIZE / 2, kNan);
+  ExpectBitsKept<double, uint64_t>(Db(), duckdb::LogicalType::DOUBLE,
+                                   STANDARD_VECTOR_SIZE, payloads);
+
+  constexpr size_t kRows = 120 * 1024;
+  constexpr size_t kNumbers = 70'000;
+  std::mt19937_64 rng{7};
+  std::vector<uint64_t> doubles(kRows);
+  std::vector<uint32_t> floats(kRows);
+  for (size_t row = 0; row != kRows; ++row) {
+    const auto random = rng();
+    doubles[row] = row < kNumbers    ? random >> 12 | uint64_t{0x3FF} << 52
+                   : random % 2 == 0 ? kNan
+                                     : kNegativeNan;
+    floats[row] = row < kNumbers
+                    ? static_cast<uint32_t>(random >> 41) | uint32_t{0x7F} << 23
+                  : random % 2 == 0 ? 0x7FC00000
+                                    : 0xFFC00000;
+  }
+  ExpectBitsKept<double, uint64_t>(Db(), duckdb::LogicalType::DOUBLE, kRows,
+                                   doubles);
+  ExpectBitsKept<float, uint32_t>(Db(), duckdb::LogicalType::FLOAT, kRows,
+                                  floats);
+}
+
+void ExpectSameGeometry(const duckdb::Value& want, const duckdb::Value& got,
+                        uint64_t row) {
+  ASSERT_EQ(want.IsNull(), got.IsNull()) << "row " << row;
+  if (!want.IsNull()) {
+    EXPECT_EQ(duckdb::StringValue::Get(want), duckdb::StringValue::Get(got))
+      << "row " << row;
+  }
+}
+
+void SetGeometryShreddingSize(duckdb::DatabaseInstance& db, int64_t value) {
+  duckdb::Connection con{db};
+  auto r =
+    con.Query("SET geometry_minimum_shredding_size = " + std::to_string(value));
+  ASSERT_FALSE(r->HasError()) << r->GetError();
+}
+
+struct GeometryPart {
+  size_t index = 0;
+  uint64_t first_row = 0;
+  duckdb::LogicalType type;
+
+  bool operator==(const GeometryPart&) const = default;
+};
+
+std::vector<GeometryPart> GeometryParts(const irs::ColumnReader& col) {
+  std::vector<GeometryPart> parts;
+  col.VisitSubColumns([&](const irs::ColumnReader::SubColumn& sub) {
+    parts.push_back({sub.index, sub.first_row, sub.column.Type()});
+  });
+  return parts;
+}
+
+// Row groups of 128: mixed types, points with NULLs, mixed types, points with
+// EMPTY ones, two of LINESTRING Z and a tail of MULTIPOLYGON ZM.
+constexpr std::string_view kGeometryRowGroups = R"(
+SELECT CASE
+  WHEN i < 128 THEN (CASE WHEN i % 2 = 0 THEN printf('POINT (%d 1)', i)
+                          ELSE printf('LINESTRING (0 0, %d 1)', i) END)::GEOMETRY
+  WHEN i < 256 THEN CASE WHEN i % 7 = 0 THEN NULL
+                         ELSE printf('POINT (%d %d)', i, -i)::GEOMETRY END
+  WHEN i < 384 THEN (CASE WHEN i % 3 = 0 THEN 'POLYGON ((0 0, 1 0, 1 1, 0 0))'
+                          ELSE printf('POINT (%d 2)', i) END)::GEOMETRY
+  WHEN i < 512 THEN (CASE WHEN i % 5 = 0 THEN 'POINT EMPTY'
+                          ELSE printf('POINT (%d 3)', i) END)::GEOMETRY
+  WHEN i < 768 THEN
+    printf('LINESTRING Z (0 0 %d, 1 1 %d, 2 2 %d)', i, i, i)::GEOMETRY
+  ELSE printf('MULTIPOLYGON ZM (((0 0 %d 1, %d 0 0 1, %d %d 0 1, 0 0 %d 1)))',
+              i, i, i, i, i)::GEOMETRY
+END FROM range(800) t(i))";
+
+constexpr irs::field_id kGeometryId = 40;
+
+TEST_F(ColumnReaderTest, GeometryRowGroupsShredOnlyWhenTheyQualify) {
+  SetGeometryShreddingSize(Db(), 0);
+  tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
+  std::vector<duckdb::Value> expected;
+  WriteViaSql(Db(), dir, "gseg", kGeometryId, duckdb::LogicalType::GEOMETRY(),
+              std::string{kGeometryRowGroups}, /*rg_size=*/128, expected);
+  ASSERT_EQ(expected.size(), 800u);
+
+  irs::SegmentReader r = irs::tests::OpenColReader(dir, "gseg");
+  const auto* col = r.Column(kGeometryId);
+  ASSERT_NE(col, nullptr);
+  ASSERT_EQ(col->RowCount(), 800u);
+  using duckdb::Geometry;
+  using duckdb::GeometryType;
+  using duckdb::VertexType;
+  const auto wkb = duckdb::LogicalType::GEOMETRY();
+  const auto lines =
+    Geometry::GetVectorizedType(GeometryType::LINESTRING, VertexType::XYZ);
+  const std::vector<GeometryPart> parts{
+    {1, 0, wkb},
+    {2, 128, Geometry::GetVectorizedType(GeometryType::POINT, VertexType::XY)},
+    {1, 256, wkb},
+    {2, 512, lines},
+    {2, 640, lines},
+    {2, 768,
+     Geometry::GetVectorizedType(GeometryType::MULTIPOLYGON, VertexType::XYZM)},
+  };
+  EXPECT_EQ(GeometryParts(*col), parts);
+
+  const auto actual = ScanValues(*col, r.Ctx());
+  ASSERT_EQ(actual.size(), expected.size());
+  for (uint64_t i = 0; i < expected.size(); ++i) {
+    ExpectSameGeometry(expected[i], actual[i], i);
+  }
+  for (const bool whole : {false, true}) {
+    ExpectGathered(*col, r.Ctx(), expected,
+                   Rows{{0, 127, 128, 133, 300, 384, 511, 512, 700, 799}},
+                   whole);
+    ExpectGathered(*col, r.Ctx(), expected, Rows{{130, 131, 132, 134}}, whole);
+  }
+
+  const auto& stats = col->MergedStatistics();
+  EXPECT_TRUE(stats.CanHaveNull());
+  const auto& types = duckdb::GeometryStats::GetTypes(stats);
+  EXPECT_TRUE(types.Has(GeometryType::POINT));
+  EXPECT_TRUE(types.Has(GeometryType::LINESTRING));
+  EXPECT_TRUE(types.Has(GeometryType::MULTIPOLYGON));
+  EXPECT_TRUE(types.Has(VertexType::XYZM));
+}
+
+TEST_F(ColumnReaderTest, GeometryRowGroupsBelowTheThresholdStayBinary) {
+  tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
+  const std::string points =
+    "SELECT printf('POINT (%d %d)', i, i)::GEOMETRY FROM range(300) t(i)";
+  SetGeometryShreddingSize(Db(), 100);
+  std::vector<duckdb::Value> expected;
+  WriteViaSql(Db(), dir, "partial", kGeometryId,
+              duckdb::LogicalType::GEOMETRY(), points, /*rg_size=*/128,
+              expected);
+  SetGeometryShreddingSize(Db(), -1);
+  std::vector<duckdb::Value> plain;
+  WriteViaSql(Db(), dir, "plain", kGeometryId, duckdb::LogicalType::GEOMETRY(),
+              points, /*rg_size=*/128, plain);
+
+  const auto xy = duckdb::Geometry::GetVectorizedType(
+    duckdb::GeometryType::POINT, duckdb::VertexType::XY);
+  irs::SegmentReader partial = irs::tests::OpenColReader(dir, "partial");
+  const std::vector<GeometryPart> parts{
+    {2, 0, xy}, {2, 128, xy}, {1, 256, duckdb::LogicalType::GEOMETRY()}};
+  EXPECT_EQ(GeometryParts(*partial.Column(kGeometryId)), parts);
+  irs::SegmentReader unsplit = irs::tests::OpenColReader(dir, "plain");
+  EXPECT_TRUE(GeometryParts(*unsplit.Column(kGeometryId)).empty());
+  const auto actual = ScanValues(*partial.Column(kGeometryId), partial.Ctx());
+  for (uint64_t i = 0; i < expected.size(); ++i) {
+    ExpectSameGeometry(expected[i], actual[i], i);
+  }
+}
+
+TEST_F(ColumnReaderTest, GeometryPointReadsCrossShreddedAndBinaryRowGroups) {
+  SetGeometryShreddingSize(Db(), 0);
+  tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
+  std::vector<duckdb::Value> expected;
+  WriteViaSql(Db(), dir, "gseg", kGeometryId, duckdb::LogicalType::GEOMETRY(),
+              std::string{kGeometryRowGroups}, /*rg_size=*/128, expected);
+  irs::SegmentReader r = irs::tests::OpenColReader(dir, "gseg");
+  const auto& col = *r.Column(kGeometryId);
+
+  irs::ColumnReader::PointReader reader{r, col};
+  duckdb::Vector out{col.Type(), STANDARD_VECTOR_SIZE};
+  for (const uint64_t row : {5, 130, 133, 140, 300, 520, 515, 700, 799, 800}) {
+    const bool valid = reader.FetchRow(row, out, 0);
+    if (row >= expected.size()) {
+      EXPECT_FALSE(valid);
+      continue;
+    }
+    EXPECT_EQ(valid, !expected[row].IsNull()) << "row " << row;
+    if (valid) {
+      ExpectSameGeometry(expected[row], out.GetValue(0), row);
+    }
+  }
+  duckdb::Vector scratch{col.Type(), STANDARD_VECTOR_SIZE};
+  for (const uint64_t row : {0, 129, 133, 300, 769, 800}) {
+    EXPECT_EQ(reader.ValidRow(row, scratch),
+              row < expected.size() && !expected[row].IsNull())
+      << "row " << row;
+  }
+  const std::vector<irs::doc_id_t> ids{1, 129, 133, 260, 513, 769};
+  duckdb::Vector batch{col.Type(), STANDARD_VECTOR_SIZE};
+  reader.FetchRows(ids, batch, 0);
+  for (size_t i = 0; i < ids.size(); ++i) {
+    ExpectSameGeometry(expected[ids[i]], batch.GetValue(i), ids[i]);
+  }
+  EXPECT_TRUE(col.PointReadsDecodeFrames());
+
+  const auto shredded = col.ZoneAt(130, {});
+  EXPECT_EQ(shredded.begin, 128u);
+  EXPECT_EQ(shredded.end, 256u);
+  const auto& extent = duckdb::GeometryStats::GetExtent(*shredded.statistics);
+  EXPECT_EQ(extent.x_min, 128.0);
+  EXPECT_EQ(extent.x_max, 255.0);
+  EXPECT_EQ(extent.y_min, -255.0);
+  EXPECT_EQ(extent.y_max, -128.0);
+  const auto binary = col.ZoneAt(300, {});
+  EXPECT_LE(binary.begin, 300u);
+  EXPECT_GT(binary.end, 300u);
+  EXPECT_GE(binary.begin, 256u);
+  EXPECT_LE(binary.end, 512u);
+  EXPECT_EQ(binary.statistics->GetStatsType(),
+            duckdb::StatisticsType::GEOMETRY_STATS);
+}
+
+TEST_F(ColumnReaderTest, GeometryFiltersAndPatchesOverShreddedRowGroups) {
+  SetGeometryShreddingSize(Db(), 0);
+  tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
+  std::vector<duckdb::Value> expected;
+  WriteViaSql(Db(), dir, "gseg", kGeometryId, duckdb::LogicalType::GEOMETRY(),
+              std::string{kGeometryRowGroups}, /*rg_size=*/128, expected);
+  irs::SegmentReader r = irs::tests::OpenColReader(dir, "gseg");
+  const auto& col = *r.Column(kGeometryId);
+  const auto type = duckdb::LogicalType::GEOMETRY();
+  duckdb::Connection con{Db()};
+  const auto is_null = [&] {
+    auto expr = std::make_unique<duckdb::BoundOperatorExpression>(
+      duckdb::ExpressionType::OPERATOR_IS_NULL, duckdb::LogicalType::BOOLEAN);
+    expr->GetChildrenMutable().push_back(
+      std::make_unique<duckdb::BoundReferenceExpression>(type, 0));
+    return expr;
+  };
+  const ValueOf stored = [&](uint64_t row) { return expected[row]; };
+  CheckPatchedFilter(*con.context, col, r.Ctx(), stored, is_null(),
+                     irs::NullCheckKind::IsNull,
+                     [](const duckdb::Value& v) { return v.IsNull(); });
+  ASSERT_FALSE(HasFatalFailure());
+
+  const auto patched_value = [](uint64_t row) {
+    const auto wkb =
+      duckdb::Value{absl::StrCat("POINT (", row, " 9)")}.DefaultCastAs(
+        duckdb::LogicalType::GEOMETRY());
+    return row % 2 == 0 ? wkb : duckdb::Value{duckdb::LogicalType::GEOMETRY()};
+  };
+  const std::vector<uint64_t> rows{10, 131, 140, 300, 641};
+  const irs::PatchedColumnReader patched{
+    col, MergePatch(nullptr, type, rows, patched_value)};
+  const ValueOf model = [&](uint64_t row) {
+    return absl::c_linear_search(rows, row) ? patched_value(row)
+                                            : expected[row];
+  };
+  const auto shredded = patched.ZoneAt(130, {});
+  EXPECT_EQ(shredded.begin, 128u);
+  EXPECT_EQ(shredded.end, 256u);
+  EXPECT_EQ(duckdb::GeometryStats::GetExtent(*shredded.statistics).y_max, 9.0);
+  const auto binary = patched.ZoneAt(300, shredded);
+  EXPECT_LE(binary.begin, 300u);
+  EXPECT_GT(binary.end, 300u);
+  EXPECT_GE(binary.begin, 256u);
+  EXPECT_LE(binary.end, 512u);
+  EXPECT_EQ(duckdb::GeometryStats::GetExtent(*binary.statistics).y_max, 9.0);
+  const auto actual = ScanValues(patched, r.Ctx());
+  for (uint64_t i = 0; i < expected.size(); ++i) {
+    ExpectSameGeometry(model(i), actual[i], i);
+  }
+  irs::ColumnReader::PointReader reader{r, patched};
+  duckdb::Vector out{type, STANDARD_VECTOR_SIZE};
+  for (const uint64_t row : {10, 129, 131, 300, 641, 642}) {
+    reader.FetchRow(row, out, 0);
+    ExpectSameGeometry(model(row), out.GetValue(0), row);
+  }
+  CheckPatchedFilter(*con.context, patched, r.Ctx(), model, is_null(),
+                     irs::NullCheckKind::IsNull,
+                     [](const duckdb::Value& v) { return v.IsNull(); });
+}
+
+TEST_F(ColumnReaderTest, GeometryZonesSplitShreddedRowGroups) {
+  SetGeometryShreddingSize(Db(), 0);
+  tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
+  std::vector<duckdb::Value> expected;
+  WriteViaSql(Db(), dir, "gseg", kGeometryId, duckdb::LogicalType::GEOMETRY(),
+              R"(SELECT CASE
+                   WHEN i < 2048 THEN NULL
+                   WHEN i < 10240 THEN printf('POINT (%d %d)', i, i)::GEOMETRY
+                   WHEN i % 11 = 0 THEN NULL
+                   WHEN i % 2 = 0 THEN printf('POINT (%d 1)', i)::GEOMETRY
+                   ELSE printf('LINESTRING (0 0, %d 1)', i)::GEOMETRY
+                 END FROM range(20480) t(i))",
+              /*rg_size=*/10240, expected);
+  irs::SegmentReader r = irs::tests::OpenColReader(dir, "gseg");
+  const auto& col = *r.Column(kGeometryId);
+  const std::vector<GeometryPart> parts{
+    {2, 0,
+     duckdb::Geometry::GetVectorizedType(duckdb::GeometryType::POINT,
+                                         duckdb::VertexType::XY)},
+    {1, 10240, duckdb::LogicalType::GEOMETRY()}};
+  EXPECT_EQ(GeometryParts(col), parts);
+
+  const auto first = col.ZoneAt(100, {});
+  EXPECT_EQ(first.begin, 0u);
+  EXPECT_EQ(first.end, 8192u);
+  EXPECT_TRUE(first.statistics->CanHaveNull());
+  const auto& first_extent =
+    duckdb::GeometryStats::GetExtent(*first.statistics);
+  EXPECT_EQ(first_extent.x_min, 2048.0);
+  EXPECT_EQ(first_extent.x_max, 8191.0);
+  const auto second = col.ZoneAt(9000, first);
+  EXPECT_EQ(second.begin, 8192u);
+  EXPECT_EQ(second.end, 10240u);
+  const auto& second_extent =
+    duckdb::GeometryStats::GetExtent(*second.statistics);
+  EXPECT_EQ(second_extent.x_min, 8192.0);
+  EXPECT_EQ(second_extent.x_max, 10239.0);
+  EXPECT_EQ(col.ZoneAt(8192, second).statistics, second.statistics);
+  const auto binary = col.ZoneAt(15000, {});
+  EXPECT_LE(binary.begin, 15000u);
+  EXPECT_GT(binary.end, 15000u);
+  EXPECT_GE(binary.begin, 10240u);
+
+  const auto actual = ScanValues(col, r.Ctx());
+  ASSERT_EQ(actual.size(), expected.size());
+  for (uint64_t i = 0; i < expected.size(); ++i) {
+    ExpectSameGeometry(expected[i], actual[i], i);
+  }
+
+  const auto type = duckdb::LogicalType::GEOMETRY();
+  const auto null_check = [&](duckdb::ExpressionType kind) {
+    auto expr = std::make_unique<duckdb::BoundOperatorExpression>(
+      kind, duckdb::LogicalType::BOOLEAN);
+    expr->GetChildrenMutable().push_back(
+      std::make_unique<duckdb::BoundReferenceExpression>(type, 0));
+    return expr;
+  };
+  duckdb::Connection con{Db()};
+  const ValueOf stored = [&](uint64_t row) { return expected[row]; };
+  CheckPatchedFilter(*con.context, col, r.Ctx(), stored,
+                     null_check(duckdb::ExpressionType::OPERATOR_IS_NULL),
+                     irs::NullCheckKind::IsNull,
+                     [](const duckdb::Value& v) { return v.IsNull(); });
+  ASSERT_FALSE(HasFatalFailure());
+  CheckPatchedFilter(*con.context, col, r.Ctx(), stored,
+                     null_check(duckdb::ExpressionType::OPERATOR_IS_NOT_NULL),
+                     irs::NullCheckKind::None,
+                     [](const duckdb::Value& v) { return !v.IsNull(); });
+}
+
+void AddStoredBlocks(const irs::ColumnReader& col, std::string_view path,
+                     std::vector<std::string>& out) {
+  for (size_t b = 0; b != col.DataBlocks().size(); ++b) {
+    const auto& block = col.DataBlocks()[b];
+    out.push_back(
+      absl::StrCat(path, " ", col.DataBlockFirstRow(b), "+", block.tuple_count,
+                   " ", block.byte_size, " bytes ",
+                   duckdb::CompressionTypeToString(block.codec->type), " ",
+                   block.statistics.ToStruct().ToString()));
+  }
+  col.VisitSubColumns([&](const irs::ColumnReader::SubColumn& sub) {
+    AddStoredBlocks(
+      sub.column, absl::StrCat(path, "/", sub.first_row, ":", sub.index), out);
+  });
+}
+
+std::vector<std::string> StoredLayout(const irs::ColumnReader& col) {
+  std::vector<std::string> out;
+  AddStoredBlocks(col, "", out);
+  col.ForEachZone(0, col.RowCount(), [&](const auto& zone) {
+    out.push_back(absl::StrCat("zone ", zone.index, " ", zone.begin, "-",
+                               zone.end, " ",
+                               zone.statistics->ToStruct().ToString()));
+  });
+  return out;
+}
+
+TEST_F(ColumnReaderTest, GeometryMergeShredsDecodedRowsBeforeCopyingBlocks) {
+  SetGeometryShreddingSize(Db(), -1);
+  tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
+  std::vector<duckdb::Value> expected;
+  WriteViaSql(Db(), dir, "points", kGeometryId, duckdb::LogicalType::GEOMETRY(),
+              "SELECT printf('POINT (%d 1)', i)::GEOMETRY FROM range(101) t(i)",
+              /*rg_size=*/2048, expected);
+  expected.erase(expected.begin());
+  WriteViaSql(Db(), dir, "mixed", kGeometryId, duckdb::LogicalType::GEOMETRY(),
+              "SELECT (CASE WHEN i % 2 = 0 THEN printf('POINT (%d 2)', i) "
+              "ELSE printf('LINESTRING (0 0, %d 2)', i) END)::GEOMETRY "
+              "FROM range(4000) t(i)",
+              /*rg_size=*/4096, expected);
+  irs::SegmentReader points = irs::tests::OpenColReader(dir, "points");
+  irs::SegmentReader mixed = irs::tests::OpenColReader(dir, "mixed");
+  const auto* points_col = points.Column(kGeometryId);
+  const auto* mixed_col = mixed.Column(kGeometryId);
+  ASSERT_NE(points_col, nullptr);
+  ASSERT_NE(mixed_col, nullptr);
+  ASSERT_FALSE(mixed_col->DataBlocks().empty());
+
+  SetGeometryShreddingSize(Db(), 0);
+  {
+    irs::ColWriter w{Db(), dir.Tracker("dst")};
+    auto& cw = w.OpenColumn(kGeometryId, duckdb::LogicalType::GEOMETRY(),
+                            {.row_group_size = 8192});
+    irs::ColumnSource from_points{*points_col, points.Ctx()};
+    ASSERT_TRUE(cw.CopyRows(0, from_points, 1, 100, [] { return true; }));
+    irs::ColumnSource from_mixed{*mixed_col, mixed.Ctx()};
+    ASSERT_TRUE(cw.CopyRows(100, from_mixed, 0, 4000, [] { return true; }));
+    w.Commit(0);
+    dir.Seal("dst", *w.TakeReader());
+  }
+
+  irs::SegmentReader dst = irs::tests::OpenColReader(dir, "dst");
+  const auto* col = dst.Column(kGeometryId);
+  ASSERT_NE(col, nullptr);
+  ASSERT_EQ(col->RowCount(), 4100u);
+  const std::vector<GeometryPart> parts{
+    {2, 0,
+     duckdb::Geometry::GetVectorizedType(duckdb::GeometryType::POINT,
+                                         duckdb::VertexType::XY)},
+    {1, 100, duckdb::LogicalType::GEOMETRY()},
+  };
+  EXPECT_EQ(GeometryParts(*col), parts);
+  col->VisitSubColumns([&](const irs::ColumnReader::SubColumn& sub) {
+    if (sub.index == 1) {
+      EXPECT_EQ(StoredLayout(sub.column), StoredLayout(*mixed_col));
+    }
+  });
+  const auto actual = ScanValues(*col, dst.Ctx());
+  ASSERT_EQ(actual.size(), expected.size());
+  for (uint64_t i = 0; i < expected.size(); ++i) {
+    ExpectSameGeometry(expected[i], actual[i], i);
+  }
+}
+
+void CopyGeometry(duckdb::DatabaseInstance& db, const tests::IndexDir& dir,
+                  std::string_view segment, const irs::ColumnReader& col,
+                  irs::ReadContext& ctx, uint64_t first, uint64_t count) {
+  irs::ColWriter w{db, dir.Tracker(segment)};
+  auto& cw = w.OpenColumn(kGeometryId, col.Type(), {.row_group_size = 128});
+  irs::ColumnSource from{col, ctx};
+  ASSERT_TRUE(cw.CopyRows(0, from, first, count, [] { return true; }));
+  w.Commit(0);
+  dir.Seal(segment, *w.TakeReader());
+}
+
+TEST_F(ColumnReaderTest, GeometryMergeCopiesFinishedRowGroups) {
+  SetGeometryShreddingSize(Db(), 0);
+  tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
+  std::vector<duckdb::Value> expected;
+  WriteViaSql(Db(), dir, "src", kGeometryId, duckdb::LogicalType::GEOMETRY(),
+              std::string{kGeometryRowGroups}, /*rg_size=*/128, expected);
+  irs::SegmentReader src = irs::tests::OpenColReader(dir, "src");
+  const auto& col = *src.Column(kGeometryId);
+  const auto expect_rows = [&](const irs::ColumnReader& copy,
+                               irs::ReadContext& ctx, uint64_t first,
+                               uint64_t count) {
+    const auto actual = ScanValues(copy, ctx);
+    ASSERT_EQ(actual.size(), count);
+    for (uint64_t i = 0; i < count; ++i) {
+      ExpectSameGeometry(expected[first + i], actual[i], first + i);
+    }
+  };
+
+  CopyGeometry(Db(), dir, "whole", col, src.Ctx(), 0, 800);
+  irs::SegmentReader whole = irs::tests::OpenColReader(dir, "whole");
+  EXPECT_EQ(StoredLayout(*whole.Column(kGeometryId)), StoredLayout(col));
+  expect_rows(*whole.Column(kGeometryId), whole.Ctx(), 0, 800);
+
+  CopyGeometry(Db(), dir, "part", col, src.Ctx(), 130, 570);
+  irs::SegmentReader part = irs::tests::OpenColReader(dir, "part");
+  expect_rows(*part.Column(kGeometryId), part.Ctx(), 130, 570);
+
+  SetGeometryShreddingSize(Db(), -1);
+  CopyGeometry(Db(), dir, "off", col, src.Ctx(), 0, 800);
+  irs::SegmentReader off = irs::tests::OpenColReader(dir, "off");
+  EXPECT_EQ(StoredLayout(*off.Column(kGeometryId)), StoredLayout(col));
+  expect_rows(*off.Column(kGeometryId), off.Ctx(), 0, 800);
+
+  SetGeometryShreddingSize(Db(), 0);
+  duckdb::Connection con{Db()};
+  ASSERT_FALSE(con.Query("SET force_compression = 'uncompressed'")->HasError());
+  CopyGeometry(Db(), dir, "forced", col, src.Ctx(), 0, 800);
+  con.Query("SET force_compression = 'auto'");
+  irs::SegmentReader forced = irs::tests::OpenColReader(dir, "forced");
+  EXPECT_EQ(GeometryParts(*forced.Column(kGeometryId)), GeometryParts(col));
+  for (const auto& block : StoredLayout(*forced.Column(kGeometryId))) {
+    EXPECT_TRUE(block.contains("Uncompressed") || block.contains("Constant") ||
+                block.contains("Empty") || block.contains("zone"))
+      << block;
+  }
+  expect_rows(*forced.Column(kGeometryId), forced.Ctx(), 0, 800);
+}
+
+TEST_F(ColumnReaderTest, GeometryCopyStopsWhenAMergeIsCancelled) {
+  SetGeometryShreddingSize(Db(), 0);
+  tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
+  std::vector<duckdb::Value> expected;
+  WriteViaSql(Db(), dir, "src", kGeometryId, duckdb::LogicalType::GEOMETRY(),
+              std::string{kGeometryRowGroups}, /*rg_size=*/128, expected);
+  irs::SegmentReader src = irs::tests::OpenColReader(dir, "src");
+  const auto& col = *src.Column(kGeometryId);
+  struct Rows {
+    uint64_t first;
+    uint64_t count;
+    int steps;
+  };
+  for (const auto& rows :
+       {Rows{0, 800, 20}, Rows{300, 212, 2}, Rows{0, 100, 1}}) {
+    SCOPED_TRACE(rows.first);
+    int allowed = 0;
+    for (bool done = false; !done; ++allowed) {
+      int calls = 0;
+      irs::ColWriter w{Db(), dir.Tracker(absl::StrCat("stop", allowed))};
+      auto& cw = w.OpenColumn(kGeometryId, col.Type(), {.row_group_size = 256});
+      irs::ColumnSource from{col, src.Ctx()};
+      done = cw.CopyRows(0, from, rows.first, rows.count,
+                         [&] { return calls++ < allowed; });
+      EXPECT_EQ(calls, done ? allowed : allowed + 1);
+    }
+    EXPECT_GT(allowed, rows.steps);
+  }
+}
+
+TEST_F(ColumnReaderTest, GeometryBlocksAreCopiedOnlyWhenNothingChanges) {
+  SetGeometryShreddingSize(Db(), 0);
+  tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
+  const auto type = duckdb::LogicalType::GEOMETRY();
+  std::vector<duckdb::Value> ignored;
+  WriteViaSql(Db(), dir, "nulls", kGeometryId, type,
+              "SELECT CASE WHEN i % 3 > 0 THEN printf('POINT (%d 1)', i) "
+              "END::GEOMETRY FROM range(256) t(i)",
+              /*rg_size=*/128, ignored);
+  irs::SegmentReader nulls = irs::tests::OpenColReader(dir, "nulls");
+  const auto& col = *nulls.Column(kGeometryId);
+  const auto copies = [&](irs::ColumnWriterOptions options) {
+    return irs::ColumnWriter::CopiesBlocks(col, type, options);
+  };
+  EXPECT_TRUE(copies({}));
+  EXPECT_FALSE(copies({.skip_validity = true}));
+  EXPECT_FALSE(copies({.distinct = irs::DistinctStats::Exact}));
+
+  WriteViaSql(Db(), dir, "full", kGeometryId, type,
+              "SELECT printf('POINT (%d 1)', i)::GEOMETRY FROM range(256) t(i)",
+              /*rg_size=*/128, ignored);
+  irs::SegmentReader full = irs::tests::OpenColReader(dir, "full");
+  EXPECT_TRUE(irs::ColumnWriter::CopiesBlocks(*full.Column(kGeometryId), type,
+                                              {.skip_validity = true}));
+}
+
+TEST_F(ColumnReaderTest, GeometryRowGroupsOfRepeatedShapesStayBinary) {
+  SetGeometryShreddingSize(Db(), 0);
+  struct Case {
+    std::string_view name;
+    std::string_view shape;
+    uint32_t rows;
+    bool shreds;
+  };
+  constexpr std::array kCases = {
+    Case{"every shape once", "printf('POINT (%d 1)', i)", 128, true},
+    Case{"every shape twice", "printf('POINT (%d 1)', i // 2)", 128, false},
+    Case{"two of three", "printf('POINT (%d 1)', i - (i % 3 = 1)::INT)", 128,
+         true},
+    Case{"one shape", "'LINESTRING (0 0, 1 1)'", 128, false},
+    Case{"one row", "'LINESTRING (0 0, 1 1)'", 1, true},
+    Case{"NULLs and one shape", "CASE WHEN i = 7 THEN 'POINT (1 1)' END", 128,
+         false},
+    Case{"mostly NULL",
+         "CASE WHEN i % 3 = 0 THEN printf('POINT (%d 1)', i) END", 128, false},
+    Case{"a third NULL",
+         "CASE WHEN i % 3 > 0 THEN printf('POINT (%d 1)', i) END", 128, true},
+    Case{"a chunk of NULLs first",
+         "CASE WHEN i >= 2048 THEN printf('POINT (%d 1)', i) END", 10240, true},
+    Case{"distinct shapes first", "printf('POINT (%d 1)', least(i, 2047))",
+         10240, false},
+    Case{"distinct collections",
+         "printf('GEOMETRYCOLLECTION (POINT (%d 1))', i)", 128, false},
+    Case{"many, every shape once", "printf('POINT (%d 1)', i)", 30000, true},
+    Case{"many, in batches of the same 20000",
+         "printf('POINT (%d 1)', i % 20000)", 30000, true},
+    Case{"many, in batches of the same 8000",
+         "printf('POINT (%d 1)', i % 8000)", 30000, false},
+    Case{"many, in runs of four", "printf('POINT (%d 1)', i // 4)", 30000,
+         false},
+    Case{
+      "many, a fifth of them the same",
+      "CASE WHEN i % 5 = 0 THEN 'POINT (0 0)' ELSE printf('POINT (%d 1)', i) "
+      "END",
+      30000, true},
+    Case{"many, whole coordinates",
+         "printf('LINESTRING (%d %d, %d %d, %d %d, %d %d)', i % 1000, "
+         "i // 1000, i % 1000 + 1, i // 1000, i % 1000 + 1, i // 1000 + 1, "
+         "i % 1000, i // 1000 + 1)",
+         100000, true},
+    Case{"many, ten shapes", "printf('LINESTRING (0 0, %d 1)', i % 10)", 30000,
+         false},
+  };
+  for (const auto& c : kCases) {
+    SCOPED_TRACE(c.name);
+    tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
+    std::vector<duckdb::Value> expected;
+    WriteViaSql(Db(), dir, "gseg", kGeometryId, duckdb::LogicalType::GEOMETRY(),
+                absl::StrCat("SELECT (", c.shape, ")::GEOMETRY FROM range(",
+                             c.rows, ") t(i)"),
+                /*rg_size=*/c.rows, expected);
+    irs::SegmentReader r = irs::tests::OpenColReader(dir, "gseg");
+    const auto& col = *r.Column(kGeometryId);
+    EXPECT_EQ(col.ShreddedGeometry() != nullptr, c.shreds);
+    const auto actual = ScanValues(col, r.Ctx());
+    ASSERT_EQ(actual.size(), expected.size());
+    for (uint64_t i = 0; i < expected.size(); ++i) {
+      ExpectSameGeometry(expected[i], actual[i], i);
+    }
+  }
+}
+
+TEST_F(ColumnReaderTest, GeometryMergesOfNumbersKeepRepeatedShapesBinary) {
+  SetGeometryShreddingSize(Db(), 0);
+  tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
+  std::vector<duckdb::Value> expected;
+  WriteViaSql(Db(), dir, "src", kGeometryId, duckdb::LogicalType::GEOMETRY(),
+              "SELECT printf('LINESTRING (0 0, %d 1)', i)::GEOMETRY "
+              "FROM range(100) t(i)",
+              /*rg_size=*/128, expected);
+  irs::SegmentReader src = irs::tests::OpenColReader(dir, "src");
+  const auto* lines = src.Column(kGeometryId)->ShreddedGeometry();
+  ASSERT_NE(lines, nullptr);
+  const auto shape = lines->Metas().front().shape;
+  for (const size_t copies : {1, 2}) {
+    SCOPED_TRACE(copies);
+    const auto name = absl::StrCat("copies", copies);
+    {
+      irs::ColWriter w{Db(), dir.Tracker(name)};
+      auto& cw = w.OpenColumn(kGeometryId, duckdb::LogicalType::GEOMETRY(), {});
+      for (size_t i = 0; i != copies; ++i) {
+        auto state = lines->InitScan(src.Ctx());
+        duckdb::Vector numbers{lines->Metas().front().shredded->type,
+                               STANDARD_VECTOR_SIZE};
+        lines->ScanNumbers(state, numbers, 100);
+        cw.Append(numbers, 100, shape);
+      }
+      w.Commit(0);
+      dir.Seal(name, *w.TakeReader());
+    }
+    irs::SegmentReader r = irs::tests::OpenColReader(dir, name);
+    const auto& col = *r.Column(kGeometryId);
+    EXPECT_EQ(col.ShreddedGeometry() != nullptr, copies == 1);
+    const auto actual = ScanValues(col, r.Ctx());
+    ASSERT_EQ(actual.size(), 100 * copies);
+    for (size_t i = 0; i < actual.size(); ++i) {
+      ExpectSameGeometry(expected[i % 100], actual[i], i);
+    }
+  }
+}
+
+TEST_F(ColumnReaderTest, EmptyListsFarApartGatherNothing) {
+  struct Case {
+    std::string_view list;
+    std::vector<uint64_t> rows;
+  };
+  const std::vector<Case> cases{
+    {"CASE WHEN i % 4096 = 5 THEN [] ELSE [i, i + 1] END", {5, 4101, 8197}},
+    {"CASE WHEN i = 5000 THEN [] ELSE range(i, i + 100) END",
+     {0, 1000, 5000, 9000}},
+  };
+  const auto type = duckdb::LogicalType::LIST(duckdb::LogicalType::BIGINT);
+  for (const auto& c : cases) {
+    SCOPED_TRACE(c.list);
+    tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
+    std::vector<duckdb::Value> expected;
+    WriteViaSql(
+      Db(), dir, "lists", 40, type,
+      absl::StrCat("SELECT (", c.list, ")::BIGINT[] FROM range(12000) t(i)"),
+      /*rg_size=*/4096, expected);
+    ASSERT_FALSE(HasFatalFailure());
+    irs::SegmentReader r = irs::tests::OpenColReader(dir, "lists");
+    const auto& col = *r.Column(40);
+    auto state = col.InitScan(r.Ctx());
+    duckdb::Vector out{type, STANDARD_VECTOR_SIZE};
+    duckdb::SelectionVector sel{STANDARD_VECTOR_SIZE};
+    for (size_t i = 0; i != c.rows.size(); ++i) {
+      sel.set_index(i, c.rows[i] - c.rows[0]);
+    }
+    col.GatherScatter(state, c.rows[0], sel, c.rows.size(), out, 0);
+    for (size_t i = 0; i != c.rows.size(); ++i) {
+      EXPECT_EQ(expected[c.rows[i]].ToString(), out.GetValue(i).ToString());
+    }
+  }
+}
+
+TEST_F(ColumnReaderTest, ListsFarApartGatherOneByOne) {
+  const auto number = duckdb::LogicalType::BIGINT;
+  const auto real = duckdb::LogicalType::DOUBLE;
+  const auto text = duckdb::LogicalType::VARCHAR;
+  struct Case {
+    std::string_view name;
+    duckdb::LogicalType element;
+    std::string_view list;
+  };
+  const std::vector<Case> cases{
+    {"short", number, "[i, -i, i * 7]"},
+    {"empty and short", number, "range(i, i + i % 4)"},
+    {"long", number, "range(i, i + 100 + i % 50)"},
+    {"text", text, "['row ' || i, 'a longer value of row ' || i]"},
+    {"nested", duckdb::LogicalType::LIST(real),
+     "[[i / 8, i], [], [i * 3.25, i + 0.5, -i]]"},
+    {"structs", duckdb::LogicalType::STRUCT({{"x", real}, {"y", text}}),
+     "[{'x': i / 4, 'y': 'name ' || i}, {'x': -i, 'y': NULL}]"},
+    {"some NULL", number, "CASE WHEN i % 3 > 0 THEN [i, NULL, 5] END"},
+    {"some repeated", number,
+     "CASE WHEN i % 7 = 0 THEN [1, 2, 3] ELSE [i, i + 1] END"},
+  };
+  constexpr uint64_t kRows = 40000;
+  for (const auto& c : cases) {
+    SCOPED_TRACE(c.name);
+    tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
+    std::vector<duckdb::Value> expected;
+    const auto type = duckdb::LogicalType::LIST(c.element);
+    WriteViaSql(Db(), dir, "lists", 40, type,
+                absl::StrCat("SELECT (", c.list, ")::", type.ToString(),
+                             " FROM range(", kRows, ") t(i)"),
+                /*rg_size=*/kRows, expected);
+    ASSERT_FALSE(HasFatalFailure());
+    irs::SegmentReader r = irs::tests::OpenColReader(dir, "lists");
+    const auto& col = *r.Column(40);
+    std::mt19937 rng{3};
+    for (const uint32_t gap : {17, 40, 1000, 9000}) {
+      SCOPED_TRACE(gap);
+      auto state = col.InitScan(r.Ctx());
+      for (uint64_t row = rng() % gap; row < kRows;) {
+        std::vector<uint64_t> rows;
+        const auto hits = 1 + rng() % 60;
+        for (; rows.size() != hits && row < kRows;
+             row += rng() % 9 == 0 ? 1 : gap + rng() % gap) {
+          rows.push_back(row);
+        }
+        const auto half = static_cast<duckdb::idx_t>(rows.size() / 2);
+        duckdb::SelectionVector sel{STANDARD_VECTOR_SIZE};
+        for (size_t i = 0; i != rows.size(); ++i) {
+          sel.set_index(i, rows[i] - rows[0]);
+        }
+        duckdb::SelectionVector rest{STANDARD_VECTOR_SIZE};
+        for (size_t i = half; i != rows.size(); ++i) {
+          rest.set_index(i - half, rows[i] - rows[0]);
+        }
+        duckdb::Vector out{type, STANDARD_VECTOR_SIZE};
+        if (half != 0) {
+          col.GatherScatter(state, rows[0], sel, half, out, 0);
+        }
+        col.GatherScatter(state, rows[0], rest, rows.size() - half, out, half);
+        for (size_t i = 0; i != rows.size(); ++i) {
+          ASSERT_EQ(expected[rows[i]].ToString(), out.GetValue(i).ToString())
+            << "row " << rows[i];
+        }
+      }
+    }
+  }
+}
+
+// Row groups of 3000: lines with NULLs of which a third repeat the line before
+// them, ten points and lines in WKB, and points.
+constexpr std::string_view kNumbersBesideBlobs = R"(
+SELECT (CASE
+  WHEN i % 11 = 5 THEN NULL
+  WHEN i < 3000 THEN printf('LINESTRING (0 0, %d 1)', i - (i % 3 = 1)::INT)
+  WHEN i < 6000 THEN
+    printf(CASE WHEN i % 2 = 0 THEN 'POINT (%d 1)'
+                ELSE 'LINESTRING (0 0, %d 1)' END, i % 10)
+  ELSE printf('POINT (%d %d)', i, -i)
+END)::GEOMETRY FROM range(9000) t(i))";
+
+TEST_F(ColumnReaderTest, GeometryGathersMatchScansAtEveryDensity) {
+  SetGeometryShreddingSize(Db(), 0);
+  tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
+  std::vector<duckdb::Value> expected;
+  WriteViaSql(Db(), dir, "gseg", kGeometryId, duckdb::LogicalType::GEOMETRY(),
+              std::string{kNumbersBesideBlobs}, /*rg_size=*/3000, expected);
+  irs::SegmentReader r = irs::tests::OpenColReader(dir, "gseg");
+  const auto& col = *r.Column(kGeometryId);
+  ASSERT_EQ(GeometryParts(col).size(), 3u);
+
+  const auto type = duckdb::LogicalType::GEOMETRY();
+  std::mt19937 rng{11};
+  for (const uint32_t one_in : {1, 2, 5, 40, 300}) {
+    SCOPED_TRACE(one_in);
+    for (const bool dense : {false, true}) {
+      SCOPED_TRACE(dense);
+      auto state = col.InitScan(r.Ctx());
+      for (uint64_t anchor = 0; anchor < 9000; anchor += STANDARD_VECTOR_SIZE) {
+        const auto span =
+          std::min<duckdb::idx_t>(9000 - anchor, STANDARD_VECTOR_SIZE);
+        duckdb::SelectionVector sel{STANDARD_VECTOR_SIZE};
+        duckdb::idx_t hits = 0;
+        for (duckdb::idx_t i = 0; i != span; ++i) {
+          if (rng() % one_in == 0) {
+            sel.set_index(hits++, i);
+          }
+        }
+        if (hits == 0) {
+          continue;
+        }
+        duckdb::Vector out{type, STANDARD_VECTOR_SIZE};
+        const duckdb::idx_t at =
+          dense ? 0 : (hits + 3 <= STANDARD_VECTOR_SIZE ? 3 : 0);
+        if (dense) {
+          col.GatherDense(state, anchor, sel, hits, span, out);
+        } else {
+          col.GatherScatter(state, anchor, sel, hits, out, at);
+        }
+        for (duckdb::idx_t i = 0; i != hits; ++i) {
+          const auto row = anchor + sel.get_index(i);
+          ExpectSameGeometry(expected[row], out.GetValue(at + i), row);
+        }
+      }
+    }
+  }
+}
+
+TEST_F(ColumnReaderTest, BinaryGeometryBesideShreddedKeepsItsDictionary) {
+  SetGeometryShreddingSize(Db(), 0);
+  tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
+  std::vector<duckdb::Value> expected;
+  WriteViaSql(Db(), dir, "gseg", kGeometryId, duckdb::LogicalType::GEOMETRY(),
+              std::string{kNumbersBesideBlobs}, /*rg_size=*/3000, expected);
+  irs::SegmentReader r = irs::tests::OpenColReader(dir, "gseg");
+  const auto& col = *r.Column(kGeometryId);
+  ASSERT_NE(col.ShreddedGeometry(), nullptr);
+  auto state = col.InitScan(r.Ctx());
+  col.Skip(state, 3000);
+  duckdb::Vector out{col.Type(), STANDARD_VECTOR_SIZE};
+  col.Scan(state, out, STANDARD_VECTOR_SIZE);
+  EXPECT_EQ(out.GetVectorType(), duckdb::VectorType::DICTIONARY_VECTOR);
+  for (duckdb::idx_t i = 0; i != STANDARD_VECTOR_SIZE; ++i) {
+    ExpectSameGeometry(expected[3000 + i], out.GetValue(i), 3000 + i);
+  }
+}
+
+TEST_F(ColumnReaderTest, GeometryNullChecksReadNoCoordinates) {
+  SetGeometryShreddingSize(Db(), 0);
+  tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
+  std::vector<duckdb::Value> expected;
+  WriteViaSql(
+    Db(), dir, "gseg", kGeometryId, duckdb::LogicalType::GEOMETRY(),
+    "SELECT CASE WHEN i % 10 > 0 OR i // 2048 = 1 THEN "
+    "printf('LINESTRING (0 0, %d 1)', i - (i % 3 = 1)::INT)::GEOMETRY "
+    "END FROM range(8192) t(i)",
+    /*rg_size=*/2048, expected);
+  irs::SegmentReader r = irs::tests::OpenColReader(dir, "gseg");
+  const auto& col = *r.Column(kGeometryId);
+  ASSERT_EQ(GeometryParts(col).size(), 4u);
+
+  duckdb::Connection con{Db()};
+  for (const auto kind :
+       {irs::NullCheckKind::IsNull, irs::NullCheckKind::IsNotNull}) {
+    const bool wants_null = kind == irs::NullCheckKind::IsNull;
+    SCOPED_TRACE(wants_null);
+    auto expr = std::make_unique<duckdb::BoundOperatorExpression>(
+      wants_null ? duckdb::ExpressionType::OPERATOR_IS_NULL
+                 : duckdb::ExpressionType::OPERATOR_IS_NOT_NULL,
+      duckdb::LogicalType::BOOLEAN);
+    expr->GetChildrenMutable().push_back(
+      std::make_unique<duckdb::BoundReferenceExpression>(col.Type(), 0));
+    const duckdb::ExpressionFilter filter{std::move(expr)};
+    auto filter_state =
+      duckdb::TableFilterState::Initialize(*con.context, filter);
+    auto state = col.InitScan(r.Ctx());
+    for (uint64_t anchor = 0; anchor < 8192; anchor += STANDARD_VECTOR_SIZE) {
+      SCOPED_TRACE(anchor);
+      duckdb::SelectionVector sel{STANDARD_VECTOR_SIZE};
+      duckdb::Vector scratch{col.Type(), STANDARD_VECTOR_SIZE};
+      const auto kept = col.GatherFilter(state, anchor, STANDARD_VECTOR_SIZE,
+                                         sel, STANDARD_VECTOR_SIZE, filter,
+                                         *filter_state, kind, scratch);
+      std::vector<uint64_t> actual;
+      for (duckdb::idx_t i = 0; i != kept; ++i) {
+        actual.push_back(anchor + sel.get_index(i));
+      }
+      std::vector<uint64_t> wanted;
+      for (auto row = anchor; row != anchor + STANDARD_VECTOR_SIZE; ++row) {
+        if (expected[row].IsNull() == wants_null) {
+          wanted.push_back(row);
+        }
+      }
+      EXPECT_EQ(actual, wanted);
+      const auto rg = anchor / 2048;
+      EXPECT_EQ(state.row_groups->rgs[rg].shredded, nullptr);
+      for (size_t passed = 0; passed != rg; ++passed) {
+        EXPECT_EQ(state.row_groups->rgs[passed].nulls, nullptr);
+      }
+    }
+  }
+}
+
+struct ListedBlocks {
+  uint64_t end;
+  std::vector<std::pair<uint64_t, uint64_t>> ranges;
+  bool operator==(const ListedBlocks&) const = default;
+};
+
+ListedBlocks BlocksOfRows(const irs::ColumnReader& col, uint64_t first,
+                          uint64_t last) {
+  std::vector<duckdb::FileRange> ranges;
+  ListedBlocks out{.end = col.CollectBlocks(first, last, ranges)};
+  for (const auto& range : ranges) {
+    out.ranges.emplace_back(range.offset, range.size);
+  }
+  return out;
+}
+
+TEST_F(ColumnReaderTest, GeometryBlocksOfARangeEndWithTheirLastBlock) {
+  SetGeometryShreddingSize(Db(), 0);
+  constexpr uint64_t kRows = 40000;
+  tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
+  std::vector<duckdb::Value> expected;
+  WriteViaSql(
+    Db(), dir, "gseg", kGeometryId, duckdb::LogicalType::GEOMETRY(),
+    absl::StrCat("SELECT printf('POINT (%d %d)', i, -i)::GEOMETRY FROM range(",
+                 kRows, ") t(i)"),
+    /*rg_size=*/40960, expected, {.compression = COMPRESSION_UNCOMPRESSED});
+  irs::SegmentReader r = irs::tests::OpenColReader(dir, "gseg");
+  const auto& col = *r.Column(kGeometryId);
+  ASSERT_NE(col.ShreddedGeometry(), nullptr);
+  const auto all = BlocksOfRows(col, 0, kRows - 1);
+  EXPECT_EQ(all.end, kRows);
+  const auto some = BlocksOfRows(col, 0, 99);
+  EXPECT_GT(some.end, 99);
+  EXPECT_LT(some.end, kRows);
+  EXPECT_FALSE(some.ranges.empty());
+  EXPECT_LT(some.ranges.size(), all.ranges.size());
+  EXPECT_TRUE(BlocksOfRows(col, kRows, kRows + 99).ranges.empty());
+
+  auto state = col.InitScan(r.Ctx());
+  duckdb::Vector out{col.Type(), STANDARD_VECTOR_SIZE};
+  EXPECT_EQ(col.Scan(state, out, 0), 0);
+  EXPECT_EQ(col.GatherCursor(state), 0);
+}
+
+void AddStoredBlocks(const irs::ColumnReader& col,
+                     std::vector<std::pair<uint64_t, uint64_t>>& out) {
+  for (const auto& block : col.DataBlocks()) {
+    if (block.byte_size != 0) {
+      out.emplace_back(block.file_offset, block.byte_size);
+    }
+  }
+  col.VisitSubColumns([&](const irs::ColumnReader::SubColumn& sub) {
+    AddStoredBlocks(sub.column, out);
+  });
+}
+
+TEST_F(ColumnReaderTest, WholeRowGroupsOfShapesListTheirCoordinates) {
+  SetGeometryShreddingSize(Db(), 0);
+  constexpr uint32_t kRgSize = 2048;
+  constexpr uint64_t kRows = 2 * kRgSize;
+  for (const std::string_view shape :
+       {"LINESTRING (%d 0, 1 %d)", "MULTIPOINT (%d 0, 1 %d)",
+        "POLYGON ((%d 0, 1 %d, 2 2, 0 0))",
+        "MULTIPOLYGON (((%d 0, 1 %d, 2 2, 0 0)))"}) {
+    SCOPED_TRACE(shape);
+    tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
+    std::vector<duckdb::Value> expected;
+    WriteViaSql(
+      Db(), dir, "gseg", kGeometryId, duckdb::LogicalType::GEOMETRY(),
+      absl::StrCat("SELECT CASE WHEN i % 7 > 0 THEN printf('", shape,
+                   "', i, i)::GEOMETRY END FROM range(", kRows, ") t(i)"),
+      kRgSize, expected, {.compression = COMPRESSION_UNCOMPRESSED});
+    irs::SegmentReader r = irs::tests::OpenColReader(dir, "gseg");
+    const auto& col = *r.Column(kGeometryId);
+    ASSERT_NE(col.ShreddedGeometry(), nullptr);
+    std::vector<std::pair<uint64_t, uint64_t>> stored;
+    AddStoredBlocks(col, stored);
+    absl::c_sort(stored);
+    auto all = BlocksOfRows(col, 0, kRows - 1);
+    EXPECT_EQ(all.end, kRows);
+    absl::c_sort(all.ranges);
+    EXPECT_EQ(all.ranges, stored);
+
+    const auto first = BlocksOfRows(col, 0, kRgSize - 1);
+    const auto second = BlocksOfRows(col, kRgSize, kRows - 1);
+    EXPECT_EQ(first.end, kRgSize);
+    EXPECT_EQ(second.end, kRows);
+    auto both = first.ranges;
+    both.append_range(second.ranges);
+    absl::c_sort(both);
+    both.erase(std::ranges::unique(both).begin(), both.end());
+    EXPECT_EQ(both, stored);
+
+    EXPECT_LT(BlocksOfRows(col, 0, 99).ranges.size(), first.ranges.size());
+    EXPECT_LT(BlocksOfRows(col, 1, kRgSize - 1).ranges.size(),
+              first.ranges.size());
+  }
+}
+
+TEST_F(ColumnReaderTest, UpdatedColumnsListTheBlocksOfTheirBase) {
+  SetGeometryShreddingSize(Db(), 0);
+  struct Case {
+    duckdb::LogicalType type;
+    std::string sql;
+    uint32_t rg_size;
+  };
+  const std::vector<Case> cases{
+    {duckdb::LogicalType::GEOMETRY(), std::string{kGeometryRowGroups}, 128},
+    {duckdb::LogicalType::BIGINT,
+     "SELECT CASE WHEN hash(i) % 3 > 0 THEN i END FROM range(10000) t(i)",
+     4096},
+  };
+  for (const auto& c : cases) {
+    SCOPED_TRACE(c.type.ToString());
+    tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
+    std::vector<duckdb::Value> expected;
+    WriteViaSql(Db(), dir, "seg", kGeometryId, c.type, c.sql, c.rg_size,
+                expected);
+    irs::SegmentReader r = irs::tests::OpenColReader(dir, "seg");
+    const auto& col = *r.Column(kGeometryId);
+    const irs::PatchedColumnReader patched{
+      col, MergePatch(nullptr, c.type, {140},
+                      [&](uint64_t) { return duckdb::Value{c.type}; })};
+    EXPECT_EQ(patched.PointReadsDecodeFrames(), col.PointReadsDecodeFrames());
+    EXPECT_EQ(patched.PointReadsDecodeFrames(),
+              c.type == duckdb::LogicalType::GEOMETRY());
+    for (const auto& [first, last] :
+         {std::pair<uint64_t, uint64_t>{0, 799},
+          std::pair<uint64_t, uint64_t>{100, 600},
+          std::pair<uint64_t, uint64_t>{140, 140}}) {
+      SCOPED_TRACE(first);
+      const auto listed = BlocksOfRows(col, first, last);
+      EXPECT_FALSE(listed.ranges.empty());
+      EXPECT_EQ(BlocksOfRows(patched, first, last), listed);
+    }
+  }
+}
+
+TEST_F(ColumnReaderTest, GeometryReadsReleasePassedRowGroups) {
+  SetGeometryShreddingSize(Db(), 0);
+  tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
+  std::vector<duckdb::Value> expected;
+  WriteViaSql(Db(), dir, "gseg", kGeometryId, duckdb::LogicalType::GEOMETRY(),
+              "SELECT printf('POINT (%d %d)', i, -i)::GEOMETRY "
+              "FROM range(4096) t(i)",
+              /*rg_size=*/256, expected);
+  irs::SegmentReader r = irs::tests::OpenColReader(dir, "gseg");
+  const auto& col = *r.Column(kGeometryId);
+  const auto open = [](const irs::ColumnReader::ScanState& state) {
+    return absl::c_count_if(state.row_groups->rgs, [](const auto& rg) {
+      return rg.shredded != nullptr;
+    });
+  };
+  duckdb::Vector out{col.Type(), STANDARD_VECTOR_SIZE};
+  auto scan = col.InitScan(r.Ctx());
+  auto gather = col.InitScan(r.Ctx());
+  duckdb::SelectionVector sel{STANDARD_VECTOR_SIZE};
+  sel.set_index(0, 7);
+  irs::ColumnReader::PointReader reader{r, col};
+  for (uint64_t first = 0; first != 4096; first += 128) {
+    col.Scan(scan, out, 128);
+    EXPECT_EQ(open(scan), 1);
+    col.GatherScatter(gather, first, sel, 1, out, 0);
+    EXPECT_LE(open(gather), 2);
+    ExpectSameGeometry(expected[first + 7], out.GetValue(0), first + 7);
+    ASSERT_TRUE(reader.FetchRow(first, out, 0));
+    EXPECT_EQ(open(*reader.ScanCursor().scan), 1);
+    ExpectSameGeometry(expected[first], out.GetValue(0), first);
+  }
+}
+
+TEST_F(ColumnReaderTest, RowGroupColumnsWithoutTheirOwnZonesAnswerForAllRows) {
+  SetShreddingSize(Db(), 0);
+  tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
+  std::vector<duckdb::Value> ignored;
+  WriteVariantViaSql(Db(), dir, "vseg", /*id=*/37,
+                     "SELECT {'a': i}::VARIANT FROM range(300) t(i)",
+                     /*rg_size=*/128, ignored);
+  irs::SegmentReader r = irs::tests::OpenColReader(dir, "vseg");
+  const auto& col = *r.Column(37);
+  const auto zone = col.ZoneAt(200, {});
+  EXPECT_EQ(zone.begin, 0u);
+  EXPECT_EQ(zone.end, 300u);
+  EXPECT_EQ(zone.statistics, &col.MergedStatistics());
 }
 
 // Sparse append: values land at non-contiguous start rows; the gaps are
@@ -8696,7 +9829,7 @@ TEST_F(ColumnReaderTest, VariantRowGroupsOfChangingShapesShredEachOnItsType) {
                    "FROM range(",
                    3 * kRowGroup, ") t(i)"),
       &expected);
-    const auto& rgs = cw.Meta().variant_rgs;
+    const auto& rgs = cw.Meta().row_groups;
     ASSERT_EQ(rgs.size(), 3u);
     ASSERT_TRUE(rgs[0].shredded);
     ASSERT_TRUE(rgs[1].shredded);
@@ -8785,6 +9918,61 @@ TEST_F(ColumnReaderTest, ColumnsWithoutValidityCopyTheirBlocksWithoutIt) {
               source->DataBlocks()[b].byte_size);
   }
   ExpectVariantValuesEqual(expected, ScanValues(*col, r.Ctx()));
+}
+
+TEST_F(ColumnReaderTest, PartOfARowGroupCopiesTheBlocksInsideIt) {
+  constexpr irs::field_id kId = 1;
+  constexpr uint32_t kRgSize = 102400;
+  constexpr uint64_t kRows = kRgSize + 5000;
+  constexpr uint64_t kFirst = 100;
+  constexpr uint64_t kCount = 99000;
+  const auto type = duckdb::LogicalType::BIGINT;
+  const irs::ColumnWriterOptions options{
+    .row_group_size = kRgSize, .compression = COMPRESSION_UNCOMPRESSED};
+  tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
+  std::vector<duckdb::Value> expected;
+  WriteViaSql(Db(), dir, "src", kId, type,
+              absl::StrCat("SELECT CASE WHEN i < ", kRgSize,
+                           " OR i % 3 > 0 THEN (i * 5 + 1)::BIGINT END "
+                           "FROM range(",
+                           kRows, ") t(i)"),
+              kRgSize, expected, options);
+  irs::SegmentReader src = irs::tests::OpenColReader(dir, "src");
+  const auto& source = *src.Column(kId);
+  const auto blocks = source.DataBlocks();
+  ASSERT_EQ(blocks.size(), 5);
+  ASSERT_NE(source.Validity(), nullptr);
+  ASSERT_EQ(source.Validity()->DataBlocks().size(), 2);
+  int allowed = 0;
+  std::string last;
+  for (bool done = false; !done; ++allowed) {
+    last = absl::StrCat("dst", allowed);
+    int calls = 0;
+    irs::ColWriter w{Db(), dir.Tracker(last)};
+    auto& cw = w.OpenColumn(kId, type, options);
+    irs::ColumnSource from{source, src.Ctx()};
+    done =
+      cw.CopyRows(0, from, kFirst, kCount, [&] { return calls++ < allowed; });
+    EXPECT_EQ(calls, done ? allowed : allowed + 1);
+    if (done) {
+      ASSERT_TRUE(w.Commit(0));
+      dir.Seal(last, *w.TakeReader());
+    }
+  }
+  irs::SegmentReader dst = irs::tests::OpenColReader(dir, last);
+  const auto& col = *dst.Column(kId);
+  ASSERT_EQ(col.RowCount(), kCount);
+  EXPECT_FALSE(col.MergedStatistics().CanHaveNull());
+  const auto copied = col.DataBlocks();
+  ASSERT_EQ(copied.size(), 4);
+  for (const size_t b : {1, 2}) {
+    EXPECT_EQ(copied[b].tuple_count, blocks[b].tuple_count);
+    EXPECT_EQ(copied[b].byte_size, blocks[b].byte_size);
+  }
+  const auto values = ScanValues(col, dst.Ctx());
+  for (uint64_t row = 0; row != kCount; ++row) {
+    ASSERT_EQ(values[row], expected[kFirst + row]) << row;
+  }
 }
 
 TEST_F(ColumnReaderTest, MergesDecodeColumnsShorterThanARowGroup) {
@@ -9279,6 +10467,26 @@ TEST_F(ColumnReaderTest, TextColumnsDeclaredUncompressedDecodeCopiedRows) {
     EXPECT_EQ(COMPRESSION_UNCOMPRESSED, block.codec->type);
   }
   ExpectVariantValuesEqual(expected, ScanValues(*column, dst.Ctx()));
+}
+
+TEST_F(ColumnReaderTest, ArraysCopyOnlyElementBlocksThatHoldTheirValues) {
+  constexpr irs::field_id kId = 1;
+  const auto type = duckdb::LogicalType::ARRAY(duckdb::LogicalType::VARCHAR, 2);
+  for (const auto& [compression, copies] :
+       {std::pair{COMPRESSION_AUTO, true},
+        std::pair{COMPRESSION_UNCOMPRESSED, false}}) {
+    SCOPED_TRACE(copies);
+    tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
+    std::vector<duckdb::Value> expected;
+    WriteViaSql(Db(), dir, "src", kId, type,
+                "SELECT ['long-enough-' || i, 'b' || i]::VARCHAR[2] "
+                "FROM range(5000) t(i)",
+                /*rg_size=*/4096, expected, {.compression = compression});
+    irs::SegmentReader src = irs::tests::OpenColReader(dir, "src");
+    EXPECT_EQ(irs::ColumnWriter::CopiesBlocks(*src.Column(kId), type,
+                                              {.compression = compression}),
+              copies);
+  }
 }
 
 TEST_F(ColumnReaderTest, CopiedRowsOfAColumnWithDistinctStatisticsAreCounted) {
@@ -10305,7 +11513,7 @@ TEST_F(ColumnReaderTest,
     AppendVariantViaSql(Db(), cw,
                         absl::StrCat("SELECT {'a': i * 3}::VARIANT FROM range(",
                                      kRows, ") t(i)"));
-    ASSERT_EQ(cw.Meta().variant_rgs.size(), 3u);
+    ASSERT_EQ(cw.Meta().row_groups.size(), 3u);
     ASSERT_TRUE(w.Commit(0));
     dir.Seal("vpath", *w.TakeReader());
   }

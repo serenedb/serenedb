@@ -158,6 +158,7 @@ static bool TryFromShreddedExtract(const Vector &variant_vec, const std::vector<
 
 void VariantUtils::VariantExtract(const Vector &variant_vec, const std::vector<VariantPathComponent> &components,
                                   Vector &result, idx_t count) {
+	D_ASSERT(!components.empty());
 	if (TryFromShreddedExtract(variant_vec, components, result, count)) {
 		return;
 	}

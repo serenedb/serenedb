@@ -23,11 +23,13 @@
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <iresearch/common/helper.hpp>
 #include <iresearch/common/vector_size.hpp>
+#include <iresearch/storage/statistics/stats_writer.hpp>
 #include <limits>
 #include <span>
 #include <type_traits>
@@ -61,6 +63,75 @@ constexpr uint8_t BytesFor(U max) noexcept {
     return 4;
   }
   return 8;
+}
+
+template<typename T>
+struct FloatBounds {
+  T lo = std::numeric_limits<T>::infinity();
+  T hi = -std::numeric_limits<T>::infinity();
+  bool nan = false;
+};
+
+template<typename T, typename V>
+FloatBounds<T> FloatBoundsOf(const V* values, size_t count) noexcept {
+  using Vector = simd::Vec<T, 64 / sizeof(T)>;
+  constexpr size_t kCount = simd::kLanes<Vector>;
+  static_assert(sizeof(T) == sizeof(V));
+  FloatBounds<T> bounds;
+  auto lo = Vector{} + bounds.lo;
+  auto hi = Vector{} + bounds.hi;
+  decltype(lo < hi) nan{};
+  size_t i = 0;
+  for (; i + kCount <= count; i += kCount) {
+    const auto v = simd::Load<Vector>(values + i);
+    lo = v < lo ? v : lo;
+    hi = v > hi ? v : hi;
+    nan |= v != v;
+  }
+  for (size_t k = 0; k < kCount; ++k) {
+    bounds.lo = std::min<T>(bounds.lo, lo[k]);
+    bounds.hi = std::max<T>(bounds.hi, hi[k]);
+  }
+  bounds.nan = simd::AnyLane(nan);
+  for (; i < count; ++i) {
+    const auto v = std::bit_cast<T>(values[i]);
+    bounds.lo = std::min(bounds.lo, v);
+    bounds.hi = std::max(bounds.hi, v);
+    bounds.nan |= std::isnan(v);
+  }
+  return bounds;
+}
+
+template<typename T, typename V>
+void UpdateStats(duckdb::StatsWriter<T>& stats, const V* values, size_t count) {
+  using U = Bits<sizeof(T)>;
+  const auto [lo, hi, nan] = FloatBoundsOf<T>(values, count);
+  if (lo <= hi) {
+    stats.Update(lo);
+    stats.Update(hi);
+  }
+  if (lo == 0 || hi == 0) {
+    bool negative = false;
+    bool positive = false;
+    for (size_t i = 0; i < count; ++i) {
+      const auto bits = std::bit_cast<U>(values[i]);
+      negative |= bits == std::bit_cast<U>(-T{0});
+      positive |= bits == 0;
+    }
+    if (negative) {
+      stats.Update(-T{0});
+    }
+    if (positive) {
+      stats.Update(T{0});
+    }
+  }
+  if (nan) {
+    size_t i = 0;
+    while (!std::isnan(std::bit_cast<T>(values[i]))) {
+      ++i;
+    }
+    stats.Update(std::bit_cast<T>(values[i]));
+  }
 }
 
 template<size_t kMax>

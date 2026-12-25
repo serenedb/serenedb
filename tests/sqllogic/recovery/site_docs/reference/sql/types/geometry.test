@@ -71,7 +71,63 @@ INSERT INTO points VALUES
 db error: ERROR: Failed to parse geometry: Geometry has inconsistent Z/M dimensions at offset 43
 
 
+# DOCS_TEST: example_003
+
+# DOCS_TEST_BODY
+
+statement ok
+-- Write every row group of GEOMETRY columns in the binary form
+SET geometry_minimum_shredding_size = -1;
+
+statement ok
+-- Shred row groups of any size
+SET geometry_minimum_shredding_size = 0;
+
+
+# DOCS_TEST: example_004
+
+# DOCS_TEST_BODY
+
+statement ok
+SET geometry_minimum_shredding_size = -1;
+
+statement ok
+CREATE TABLE binary_points WITH (compaction_interval = 0) AS
+SELECT printf('POINT (%d %d)', x, y)::GEOMETRY AS geom
+FROM range(0, 100) AS rx(x), range(0, 100) AS ry(y);
+
+statement ok
+SET geometry_minimum_shredding_size = 0;
+
+statement ok
+CREATE TABLE shredded_points WITH (compaction_interval = 0) AS
+SELECT printf('POINT (%d %d)', x, y)::GEOMETRY AS geom
+FROM range(0, 100) AS rx(x), range(0, 100) AS ry(y);
+
+statement ok
+VACUUM (FLUSH_ALL);
+
+query
+SELECT table_name, column_path, segment_type
+FROM (
+    SELECT 'binary_points' AS table_name, * FROM pragma_storage_info('binary_points')
+    UNION ALL
+    SELECT 'shredded_points' AS table_name, * FROM pragma_storage_info('shredded_points')
+)
+WHERE segment_type <> 'VALIDITY'
+GROUP BY ALL
+ORDER BY ALL;
+----
+table_name	column_path	segment_type
+binary_points	[0]	GEOMETRY
+shredded_points	[0, 2, 1]	DOUBLE
+shredded_points	[0, 2, 2]	DOUBLE
+
+
 # DOCS_TEST: example_005
+
+statement ok
+RESET geometry_minimum_shredding_size;
 
 statement ok
 USE $__DATABASE__;

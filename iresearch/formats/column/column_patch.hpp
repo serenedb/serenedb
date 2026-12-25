@@ -194,6 +194,18 @@ class PatchedColumnReader final : public ColumnReader {
   uint64_t RowGroupEnd(uint64_t row) const noexcept final {
     return _patch_base->RowGroupEnd(row);
   }
+  uint64_t CollectBlocks(uint64_t first, uint64_t last,
+                         std::vector<duckdb::FileRange>& out) const final {
+    return _patch_base->CollectBlocks(first, last, out);
+  }
+  Zone ZoneAt(uint64_t row, const Zone& hint) const noexcept final {
+    if (_zone_stats.empty()) {
+      return ColumnReader::ZoneAt(row, hint);
+    }
+    auto zone = _patch_base->ZoneAt(row, hint);
+    zone.statistics = &_zone_stats[zone.index];
+    return zone;
+  }
   using ColumnReader::InitScan;
   ScanState InitScan(std::shared_ptr<ReadContext> ctx) const final {
     return _patch_base->InitScan(std::move(ctx));
@@ -238,6 +250,7 @@ class PatchedColumnReader final : public ColumnReader {
                      duckdb::idx_t at) const;
 
   std::vector<ColumnBlockMeta> _blocks;
+  std::vector<duckdb::BaseStatistics> _zone_stats;
   std::unique_ptr<const ColumnReader> _owned;
   std::shared_ptr<const ColumnPatch> _patch;
 };

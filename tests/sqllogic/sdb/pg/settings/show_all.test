@@ -115,6 +115,7 @@ force_download_threshold	0	Forces upfront download of files smaller than the giv
 fsync_mode	STANDARD	How to synchronize database file changes to stable storage (STANDARD, NONE or FULL). NONE may cause database corruption after an operating system or hardware crash. FULL uses fullfsync on macOS.
 gcs_user_project	NULL	GCS billing project for Requester Pays
 geometry_always_xy	NULL	ignore the defined axis order of coordinate reference systems and always treat them as (easting, northing) instead of e.g. (latitude, longitude)
+geometry_minimum_shredding_size	30000	Minimum size of a row group to have GEOMETRY shredding enabled. Set to -1 to disable shredding entirely. Defaults to 1/4th of the row group size.
 hba	(empty)	Host-based authentication ruleset (pg_hba.conf syntax) as a single string: one rule per line, first match wins, applied to connections opened after the SET. An un-removable local + loopback rule for the bootstrap superuser is force-prepended so a bad ruleset cannot lock you out; it asks for the superuser's password once it has one. An empty value restores the default (SCRAM for every role). Server-global.
 hf_endpoint	(empty)	Hugging Face Hub that hf:// paths read from; empty means the HF_ENDPOINT environment variable, else https://huggingface.co
 hf_max_per_page	0	Debug option to limit number of items returned in list requests
@@ -428,6 +429,7 @@ force_download_threshold	0	Forces upfront download of files smaller than the giv
 fsync_mode	STANDARD	How to synchronize database file changes to stable storage (STANDARD, NONE or FULL). NONE may cause database corruption after an operating system or hardware crash. FULL uses fullfsync on macOS.
 gcs_user_project	NULL	GCS billing project for Requester Pays
 geometry_always_xy	NULL	ignore the defined axis order of coordinate reference systems and always treat them as (easting, northing) instead of e.g. (latitude, longitude)
+geometry_minimum_shredding_size	30000	Minimum size of a row group to have GEOMETRY shredding enabled. Set to -1 to disable shredding entirely. Defaults to 1/4th of the row group size.
 hba	(empty)	Host-based authentication ruleset (pg_hba.conf syntax) as a single string: one rule per line, first match wins, applied to connections opened after the SET. An un-removable local + loopback rule for the bootstrap superuser is force-prepended so a bad ruleset cannot lock you out; it asks for the superuser's password once it has one. An empty value restores the default (SCRAM for every role). Server-global.
 hf_endpoint	(empty)	Hugging Face Hub that hf:// paths read from; empty means the HF_ENDPOINT environment variable, else https://huggingface.co
 hf_max_per_page	0	Debug option to limit number of items returned in list requests

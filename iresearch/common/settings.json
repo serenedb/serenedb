@@ -533,6 +533,13 @@
         "default_value": "STANDARD"
     },
     {
+        "name": "geometry_minimum_shredding_size",
+        "description": "Minimum size of a row group to have GEOMETRY shredding enabled. Set to -1 to disable shredding entirely. Defaults to 1/4th of the row group size.",
+        "type": "BIGINT",
+        "scope": "global",
+        "default_value": "30000"
+    },
+    {
         "name": "home_directory",
         "description": "Sets the home directory of the database instance.",
         "type": "VARCHAR",

@@ -379,14 +379,6 @@ struct Member {
   uint64_t full = 1;
 };
 
-uint64_t ColumnBytes(const irs::ColumnReader& column) noexcept {
-  uint64_t bytes = 0;
-  for (const auto& block : column.DataBlocks()) {
-    bytes += block.byte_size;
-  }
-  return bytes;
-}
-
 uint64_t PartBytes(const irs::SegmentFiles& files, uint8_t kinds) noexcept {
   uint64_t bytes = 0;
   irs::ForEachSetBit(kinds, [&](uint32_t bit) { bytes += files.sizes[bit]; });
@@ -409,7 +401,7 @@ void PriceMembers(std::span<Member> group, irs::SegmentPart part,
       if (member.keep) {
         for (const auto id : inverted) {
           if (const auto* column = segment.Reader().Column(id)) {
-            input += ColumnBytes(*column);
+            input += irs::StoredBytes(*column);
           }
         }
       }

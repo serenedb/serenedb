@@ -15,7 +15,29 @@ CREATE TABLE rgs_far (k INT)
 
 
 statement ok
+CREATE TABLE rgs_max (k INT)
+  WITH (compaction_interval = 0, row_group_size = 2048);
+
+
+statement ok
 SET threads = 1;
+
+
+statement ok
+INSERT INTO rgs_max SELECT i FROM range(0, 1000) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) rgs_max;
+
+
+statement ok
+INSERT INTO rgs_max
+  SELECT CASE WHEN i = 1500 THEN 100000 ELSE i END FROM range(1000, 4000) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) rgs_max;
 
 
 statement ok
@@ -87,6 +109,10 @@ VACUUM (COMPACT_TABLE) rgs_far;
 
 
 statement ok
+VACUUM (COMPACT_TABLE) rgs_max;
+
+
+statement ok
 RESET sdb_faults;
 
 
@@ -137,6 +163,27 @@ SELECT k FROM rgs_far ORDER BY k LIMIT 2;
 k
 1
 5
+
+
+connection after_crash
+query
+SELECT min(k) AS lo, max(k) AS hi FROM rgs_max WHERE k > 0;
+----
+lo	hi
+1	100000
+
+
+connection after_crash
+statement ok
+DELETE FROM rgs_max WHERE k = 100000;
+
+
+connection after_crash
+query
+SELECT min(k) AS lo, max(k) AS hi FROM rgs_max WHERE k > 0;
+----
+lo	hi
+1	3999
 
 
 connection after_crash

@@ -300,16 +300,19 @@ void StatisticsPropagator::TryExecuteAggregates(LogicalAggregate &aggr, std::uni
 	std::vector<idx_t> scan_partition_indices;
 	// we can keep execute eager aggregate if all partitions could be either filtered entirely or remained entirely
 	if (get.table_filters.HasFilters()) {
-		std::map<StorageIndex, std::reference_wrapper<TableFilter>> filter_storage_index_map;
-		for (auto &entry : get.table_filters) {
-			auto filter_idx = entry.GetIndex();
-			auto &filter = entry.Filter();
-			auto &column_index = get.GetColumnIndex(filter_idx);
-			StorageIndex storage_index;
-			if (!get.TryGetStorageIndex(column_index, storage_index)) {
+		struct ColumnFilter {
+			StorageIndex column;
+			const ExpressionFilter &filter;
+		};
+		std::vector<ColumnFilter> filters;
+		filters.reserve(get.table_filters.FilterCount());
+		for (const auto &entry : get.table_filters) {
+			StorageIndex column;
+			if (!get.TryGetStorageIndex(get.GetColumnIndex(entry.GetIndex()), column)) {
 				return;
 			}
-			filter_storage_index_map.emplace(storage_index, filter);
+			filters.emplace_back(std::move(column), ExpressionFilter::GetExpressionFilter(
+			                                            entry.Filter(), "AggregateStats::CheckPartitionFilters"));
 		}
 		std::vector<PartitionStatistics> precomputed_partition_stats;
 		for (idx_t partition_idx = 0; partition_idx < partition_stats.size(); partition_idx++) {
@@ -318,22 +321,16 @@ void StatisticsPropagator::TryExecuteAggregates(LogicalAggregate &aggr, std::uni
 				return;
 			}
 			auto filter_result = FilterPropagateResult::FILTER_ALWAYS_TRUE;
-			for (auto &entry : filter_storage_index_map) {
-				auto &storage_index = entry.first;
-				auto &filter = entry.second;
-				auto prg = stats.partition_row_group;
-				if (!prg) {
-					return;
-				}
-				auto column_stats = prg->GetColumnStatistics(storage_index);
-				if (!column_stats || !prg->MinMaxIsExact(storage_index)) {
-					// a partition the statistics cannot settle is scanned
+			for (const auto &[column, filter] : filters) {
+				auto &row_group = *stats.partition_row_group;
+				const auto column_stats = row_group.MinMaxIsExact(column) ? row_group.GetColumnStatistics(column)
+				                                                          : optionally_owned_ptr<const BaseStatistics>();
+				if (!column_stats) {
+					// a partition the statistics cannot settle is scanned, unless another filter rules it out
 					filter_result = FilterPropagateResult::NO_PRUNING_POSSIBLE;
-					break;
+					continue;
 				}
-				auto &expr_filter =
-				    ExpressionFilter::GetExpressionFilter(filter.get(), "AggregateStats::CheckPartitionFilters");
-				auto col_filter_result = expr_filter.CheckStatistics(context, *column_stats);
+				auto col_filter_result = filter.CheckStatistics(context, *column_stats);
 				if (col_filter_result == FilterPropagateResult::FILTER_ALWAYS_FALSE) {
 					// all data in this partition is filtered out, remove this partition entirely
 					filter_result = FilterPropagateResult::FILTER_ALWAYS_FALSE;

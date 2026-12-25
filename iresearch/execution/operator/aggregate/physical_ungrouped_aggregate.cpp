@@ -354,13 +354,7 @@ public:
 // Sink
 //===--------------------------------------------------------------------===//
 bool PhysicalUngroupedAggregate::SinkOrderDependent() const {
-	for (auto &expr : aggregates) {
-		auto &aggr = expr->Cast<BoundAggregateExpression>();
-		if (aggr.Function().GetOrderDependent() == AggregateOrderDependent::ORDER_DEPENDENT) {
-			return true;
-		}
-	}
-	return false;
+	return AggregateObject::AnyDependsOnOrder(aggregates);
 }
 
 std::unique_ptr<GlobalSinkState> PhysicalUngroupedAggregate::GetGlobalSinkState(ClientContext &context) const {

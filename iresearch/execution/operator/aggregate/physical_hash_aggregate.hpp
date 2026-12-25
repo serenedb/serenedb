@@ -161,6 +161,9 @@ public:
 	bool SinkOrderDependent() const override {
 		return false;
 	}
+	bool ResultDependsOnOrder() const override {
+		return AggregateObject::AnyDependsOnOrder(grouped_aggregate_data.aggregates);
+	}
 
 public:
 	InsertionOrderPreservingMap<std::string> ParamsToString() const override;

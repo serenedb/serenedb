@@ -3,6 +3,8 @@
 #include "iresearch/planner/expression/bound_aggregate_expression.hpp"
 #include "iresearch/planner/expression/bound_window_expression.hpp"
 
+#include <absl/algorithm/container.h>
+
 namespace duckdb {
 
 AggregateObject::AggregateObject(BoundAggregateFunction function, FunctionData *bind_data, idx_t child_count,
@@ -28,6 +30,13 @@ AggregateObject::AggregateObject(const BoundWindowExpression &window)
                       AlignValue(window.AggregateFunction()->GetStateSize(window.BindInfo().get())),
                       window.Distinct() ? AggregateType::DISTINCT : AggregateType::NON_DISTINCT,
                       window.GetReturnType().InternalType(), window.Filter().get()) {
+}
+
+bool AggregateObject::AnyDependsOnOrder(const std::vector<std::unique_ptr<Expression>> &aggregates) {
+	return absl::c_any_of(aggregates, [](const std::unique_ptr<Expression> &expr) {
+		return expr->Cast<BoundAggregateExpression>().Function().GetOrderDependent() ==
+		       AggregateOrderDependent::ORDER_DEPENDENT;
+	});
 }
 
 std::vector<AggregateObject> AggregateObject::CreateAggregateObjects(const std::vector<BoundAggregateExpression *> &bindings) {

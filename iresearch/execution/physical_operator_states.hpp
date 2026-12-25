@@ -149,6 +149,9 @@ public:
 	virtual idx_t MaxThreads() {
 		return 1;
 	}
+	virtual idx_t MaxThreadsInOrder() {
+		return MaxThreads();
+	}
 
 	virtual bool SupportsReuse() const {
 		return false;

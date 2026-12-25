@@ -146,16 +146,19 @@ SinkFinalizeType Sort::Finalize(ClientContext &context, OperatorSinkFinalizeInpu
 //===--------------------------------------------------------------------===//
 class SortGlobalSourceState : public GlobalSourceState {
 public:
-	SortGlobalSourceState(irs::RowSorter &sorter, idx_t batch_rows, irs::RowRange range)
+	SortGlobalSourceState(irs::RowSorter &sorter, idx_t batch_rows, irs::RowRange range, bool is_top)
 	    : merging(range.begin >= std::min<idx_t>(range.end, sorter.SortedRows())
 	                  ? irs::RowSorter::Merging {}
 	                  : sorter.StartMerge(batch_rows, range)),
 	      parts(merging.merge ? merging.merge->Parts() : 0), rows(merging.merge ? merging.merge->Rows() : 0),
-	      unfinished_parts(parts) {
+	      is_top(is_top), unfinished_parts(parts) {
 	}
 
 	idx_t MaxThreads() override {
 		return std::max<idx_t>(std::min<idx_t>(parts, merging.threads), 1);
+	}
+	idx_t MaxThreadsInOrder() override {
+		return is_top || rows <= DEFAULT_ROW_GROUP_SIZE ? 1 : MaxThreads();
 	}
 
 	void FinishPart() {
@@ -172,6 +175,7 @@ public:
 	irs::RowSorter::Merging merging;
 	const idx_t parts;
 	const idx_t rows;
+	const bool is_top;
 	std::atomic<idx_t> next_part {0};
 	std::atomic<idx_t> unfinished_parts;
 	std::atomic<idx_t> given_rows {0};
@@ -201,7 +205,8 @@ std::unique_ptr<GlobalSourceState> Sort::GetBatchedSourceState(GlobalSinkState &
 	const bool makes_batches = batch_size.IsValid() && batch_size.GetIndex() <= DEFAULT_ROW_GROUP_SIZE;
 	const auto batch_rows = makes_batches ? batch_size.GetIndex() : 0;
 	const auto range = top ? irs::RowRange {top->offset, top->offset + top->limit} : irs::RowRange {};
-	return std::make_unique<SortGlobalSourceState>(sink.Cast<SortGlobalSinkState>().sorter, batch_rows, range);
+	return std::make_unique<SortGlobalSourceState>(sink.Cast<SortGlobalSinkState>().sorter, batch_rows, range,
+	                                               static_cast<bool>(top));
 }
 
 std::unique_ptr<LocalSourceState> Sort::GetLocalSourceState(ExecutionContext &, GlobalSourceState &) const {

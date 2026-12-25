@@ -49,3 +49,15 @@ SELECT g, sum(x ORDER BY x DESC, i) AS down FROM measured GROUP BY g ORDER BY g
 g	down
 0	7.503043617475007e+15
 1	-7.509187808907721e+15
+
+query
+SELECT avg(x) = (SELECT avg(x ORDER BY x, i) FROM measured WHERE i < 100000) AS same FROM (SELECT x FROM measured WHERE i < 100000 ORDER BY x, i) q
+----
+same
+t
+
+query
+SELECT sum(x) = (SELECT sum(x ORDER BY x, i) FROM (SELECT * FROM measured ORDER BY x, i LIMIT 200000) l) AS same FROM (SELECT x FROM measured ORDER BY x, i LIMIT 200000) q
+----
+same
+t

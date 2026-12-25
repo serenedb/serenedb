@@ -290,6 +290,7 @@ private:
 	void PreventSinkBlocking();
 	void PreventBlocking();
 
+	bool ReadsInOrder() const;
 	bool TryGetMaxThreads(idx_t &max_threads);
 	bool ScheduleParallel(std::shared_ptr<Event> &event);
 	void ScheduleExternalInputEvent(std::shared_ptr<Event> event);

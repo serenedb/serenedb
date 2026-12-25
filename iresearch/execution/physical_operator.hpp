@@ -262,6 +262,10 @@ public:
 		return false;
 	}
 
+	virtual bool ResultDependsOnOrder() const {
+		return SinkOrderDependent();
+	}
+
 public:
 	// Pipeline construction
 	virtual std::vector<std::reference_wrapper<const PhysicalOperator>> GetSources() const;

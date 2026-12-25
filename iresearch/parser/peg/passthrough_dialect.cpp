@@ -9,23 +9,8 @@ namespace duckdb {
 namespace {
 
 //! Yields the statement without looking at its tokens - the text is filled in from the parse result's extent
-class PassthroughTransformProcess final : public TransformProcess {
-public:
-	explicit PassthroughTransformProcess(PEGTransformer &transformer_p) : transformer(transformer_p) {
-	}
-
-	TransformStep Resume(arena_ptr<TransformResultValue> child_result) override {
-		D_ASSERT(!child_result);
-		std::unique_ptr<SQLStatement> statement = std::make_unique<PassthroughStatement>();
-		return TransformStep::Complete(transformer.MakeResult(std::move(statement)));
-	}
-
-private:
-	PEGTransformer &transformer;
-};
-
-arena_ptr<TransformProcess> StartPassthroughTransform(PEGTransformer &transformer, ParseResult &) {
-	return transformer.MakeProcess<PassthroughTransformProcess>(transformer);
+std::unique_ptr<SQLStatement> TransformPassthroughStatement(PEGTransformer &, ParseResult &) {
+	return std::make_unique<PassthroughStatement>();
 }
 
 } // namespace
@@ -36,13 +21,9 @@ void ApplyPassthroughDialect(ParsedGrammar &grammar) {
 	grammar.AddTerminalRuleOverride("PassthroughToken", [](const PEGKeywordHelper &) -> std::unique_ptr<Matcher> {
 		return std::make_unique<PassthroughTokenMatcher>();
 	});
-	grammar.AddRule("PassthroughStatement <- PassthroughToken+", StartPassthroughTransform);
-	// keep Statement's dispatch transform - it forwards to whichever alternative matched
-	auto statement_rule = grammar.GetRule("Statement");
-	if (!statement_rule) {
-		throw InternalException("The passthrough dialect requires a Statement rule");
-	}
-	grammar.ReplaceRule("Statement <- DisconnectStatement / PassthroughStatement", statement_rule->transform_process);
+	grammar.AddRule("PassthroughStatement <- PassthroughToken+", RuleTransform::Create(TransformPassthroughStatement));
+	grammar.ReplaceRule("Statement <- DisconnectStatement / PassthroughStatement",
+	                    RuleTransform::Create(TransformChoice<std::unique_ptr<SQLStatement>>));
 }
 
 } // namespace duckdb

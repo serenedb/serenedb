@@ -47,7 +47,7 @@ static std::string SQLFunctionCallGuard(const LogicalGet &get, bool has_input) {
 		return "scan_partitions";
 	}
 	{
-		auto name = get.function.GetQualifiedName();
+		const auto &name = get.function.GetQualifiedName();
 		if (name.Catalog().empty()) {
 			return "catalog_identifier";
 		}
@@ -269,7 +269,9 @@ SQLSourceQueryResult LogicalPlanSQLExportHelpers::ReconstructSQLSource(ClientCon
 			                                                     std::make_unique<ColumnRefExpression>(parameter.first),
 			                                                     std::move(exported.GetValue())));
 		}
-		function->function = std::make_unique<FunctionExpression>(get.function.GetQualifiedName(), std::move(parameters));
+		auto call = std::make_unique<FunctionExpression>(get.function.GetQualifiedName(), std::move(parameters));
+		call->GetQualifiedNameMutable().StripCatalog();
+		function->function = std::move(call);
 		source = std::move(function);
 	}
 	if (get.at_clause) {

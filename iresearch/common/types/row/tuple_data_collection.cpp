@@ -209,7 +209,7 @@ void TupleDataCollection::RemoveFirstChunks(idx_t chunk_count) {
 	D_ASSERT(chunk_count <= ChunkCount());
 	for (idx_t segment_idx = 0; chunk_count != 0; segment_idx++) {
 		auto &segment = *segments[segment_idx];
-		const auto remove_count = MinValue(chunk_count, segment.ChunkCount());
+		const auto remove_count = std::min(chunk_count, segment.ChunkCount());
 		for (idx_t chunk_idx = 0; chunk_idx < remove_count; chunk_idx++) {
 			const auto &chunk = *segment.chunks[chunk_idx];
 			auto chunk_size = chunk.count * layout.GetRowWidth();
@@ -269,7 +269,7 @@ void TupleDataCollection::InitializeAppend(TupleDataAppendState &append_state, s
 void TupleDataCollection::InitializeAppend(TupleDataPinState &pin_state, TupleDataPinProperties properties) {
 	pin_state.properties = properties;
 	if (segments.empty()) {
-		segments.emplace_back(stl_allocator->MakeUnsafePtr<TupleDataSegment>(allocator));
+		segments.emplace_back(stl_allocator->MakePtr<TupleDataSegment>(allocator));
 	}
 }
 
@@ -385,7 +385,7 @@ static inline void ToUnifiedFormatInternal(TupleDataVectorFormat &format, const 
 		// Make sure we round up so its all covered
 		auto child_array_total_size = ArrayVector::GetTotalSize(vector);
 		auto list_entry_t_count =
-		    MaxValue((child_array_total_size + array_size) / array_size, format.unified.validity.Capacity());
+		    std::max((child_array_total_size + array_size) / array_size, format.unified.validity.Capacity());
 
 		// Create list entries!
 		format.array_list_entries = std::make_unique<list_entry_t[]>(list_entry_t_count);
@@ -449,7 +449,7 @@ void TupleDataCollection::CommitCursor(TupleDataCursor &cursor) {
 
 void TupleDataCollection::AdvanceCursor(TupleDataPinState &pin_state, TupleDataCursor &cursor, const idx_t heap_size) {
 	if (segments.empty()) {
-		segments.emplace_back(stl_allocator->MakeUnsafePtr<TupleDataSegment>(allocator));
+		segments.emplace_back(stl_allocator->MakePtr<TupleDataSegment>(allocator));
 	}
 	CommitCursor(cursor);
 	auto &segment = *segments.back();

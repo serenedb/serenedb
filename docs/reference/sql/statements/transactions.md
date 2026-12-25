@@ -1,7 +1,7 @@
 ---
 redirect_from:
     - /docs/sql/statements/transactions
-title: "Transaction Management: BEGIN, COMMIT and ROLLBACK"
+title: "Transactions: BEGIN, COMMIT and ROLLBACK"
 sidebar_label: Transaction Management
 description: "Group statements into a transaction with BEGIN, COMMIT and ROLLBACK, choose READ COMMITTED or REPEATABLE READ, and handle write conflicts."
 split: headings

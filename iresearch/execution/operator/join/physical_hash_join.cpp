@@ -16,7 +16,7 @@
 #include "iresearch/function/function_binder.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/query_profiler.hpp"
-#include "iresearch/main/settings.hpp"
+#include "iresearch/common/fault_points.hpp"
 #include "iresearch/parallel/base_pipeline_event.hpp"
 #include "iresearch/parallel/executor_task.hpp"
 #include "iresearch/parallel/interrupt.hpp"
@@ -383,7 +383,7 @@ static idx_t GetPartitioningSpaceRequirement(ClientContext &context, const Tuple
                                              const idx_t radix_bits, const idx_t num_threads) {
 	auto &buffer_manager = BufferManager::GetBufferManager(context);
 	D_ASSERT(layout.GetRowWidth() > 0);
-	const auto tuples_per_block = MaxValue<idx_t>(buffer_manager.GetBlockSize() / layout.GetRowWidth(), 1);
+	const auto tuples_per_block = std::max<idx_t>(buffer_manager.GetBlockSize() / layout.GetRowWidth(), 1);
 	auto blocks_per_chunk = (STANDARD_VECTOR_SIZE + tuples_per_block) / tuples_per_block + 1;
 	if (!layout.AllConstant()) {
 		blocks_per_chunk += 2;
@@ -405,7 +405,7 @@ public:
 		const auto build_layout =
 		    BuildJoinLayout(hash_table->condition_types, hash_table->build_types, hash_table->join_type, nullptr);
 		auto minimum_reservation =
-		    MinValue(temporary_memory_state->GetMinimumReservation(),
+		    std::min(temporary_memory_state->GetMinimumReservation(),
 		             GetPartitioningSpaceRequirement(context, *build_layout, hash_table->GetRadixBits(), num_threads));
 		temporary_memory_state->SetMinimumReservation(minimum_reservation);
 		temporary_memory_state->SetRemainingSize(minimum_reservation);
@@ -424,7 +424,7 @@ public:
 	//! Establishes the per-execution decisions, both at construction and at a recursive iteration reset:
 	//! filter-pushdown participation and the sink bloom filter.
 	void InitializePerExecutionState(ClientContext &context, std::shared_ptr<BloomFilter> recycled_filter = nullptr) {
-		external = Settings::Get<DebugForceExternalSetting>(context);
+		external = SDB_FAILURE_ARMED("force_external");
 		global_filter_state.reset();
 		if (op.filter_pushdown) {
 			global_filter_state = op.filter_pushdown->GetGlobalState(context, op);
@@ -512,7 +512,7 @@ public:
 
 	idx_t GetMaxInMemoryHTSize() const {
 		// The external minimum reservation can exceed the memory limit.
-		return MinValue(temporary_memory_state->GetReservation(),
+		return std::min(temporary_memory_state->GetReservation(),
 		                BufferManager::GetBufferManager(context).GetMaxMemory());
 	}
 
@@ -641,7 +641,7 @@ void HashJoinGlobalSinkState::PublishLayoutIfFirst(HashJoinLocalSinkState &lstat
 			// layout: a later chunk may carry no dictionary at all (NULL-only), so no thread can pin it lazily.
 			DictSurvivingInfo info;
 			info.columns.resize(build_types.size());
-			for (idx_t col = 0; col < MinValue<idx_t>(build_types.size(), payload_chunk.ColumnCount()); col++) {
+			for (idx_t col = 0; col < std::min<idx_t>(build_types.size(), payload_chunk.ColumnCount()); col++) {
 				auto &incoming = payload_chunk.data[col];
 				const auto index_width = lstate.hash_table->GetDictSurvivingIndexWidth(col, incoming);
 				if (index_width != 0 &&
@@ -942,7 +942,7 @@ static void ExecuteHashJoinFinalizeTask(HashJoinGlobalSinkState &sink, const Joi
 class JoinBuildQueue {
 public:
 	explicit JoinBuildQueue(idx_t partitions)
-	    : partitions(partitions), group_count(GetGroupCount()), shards(MinValue(partitions, group_count)) {
+	    : partitions(partitions), group_count(GetGroupCount()), shards(std::min(partitions, group_count)) {
 	}
 
 	void Add(idx_t partition, idx_t begin, idx_t end) {
@@ -1026,7 +1026,7 @@ public:
 		std::vector<std::shared_ptr<Task>> finalize_tasks;
 		auto num_threads = NumericCast<idx_t>(sink.num_threads);
 		// Aim for four ranges per thread, with a minimum range size.
-		const idx_t entries_per_task = MaxValue(entry_count / num_threads / 4, MINIMUM_ENTRIES_PER_TASK);
+		const idx_t entries_per_task = std::max(entry_count / num_threads / 4, MINIMUM_ENTRIES_PER_TASK);
 		// With unshifted buckets, partitions share the entire pointer table.
 		const auto partitions = ht.GetBucketShift() ? RadixPartitioning::NumberOfPartitions(ht.GetRadixBits()) : 1;
 		queue = std::make_unique<JoinBuildQueue>(partitions);
@@ -1034,10 +1034,10 @@ public:
 		for (idx_t partition = 0; partition < partitions; partition++) {
 			const auto end = (partition + 1) * partition_size;
 			for (idx_t begin = partition * partition_size; begin < end; begin += entries_per_task) {
-				queue->Add(partition, begin, MinValue(begin + entries_per_task, end));
+				queue->Add(partition, begin, std::min(begin + entries_per_task, end));
 			}
 		}
-		const auto tasks = MinValue<idx_t>(queue->Count(), sink.num_threads);
+		const auto tasks = std::min<idx_t>(queue->Count(), sink.num_threads);
 		finalize_tasks.reserve(tasks);
 		for (idx_t i = 0; i < tasks; i++) {
 			finalize_tasks.push_back(
@@ -1110,13 +1110,13 @@ public:
 				}
 				for (const auto &range : data_collection.GetChunkRangesForPartition(partition)) {
 					for (auto begin = range.first; begin < range.second; begin += CHUNKS_PER_TASK) {
-						queue->Add(partition, begin, MinValue(begin + CHUNKS_PER_TASK, range.second));
+						queue->Add(partition, begin, std::min(begin + CHUNKS_PER_TASK, range.second));
 					}
 				}
 			}
 		}
 
-		const auto tasks = MinValue<idx_t>(queue->Count(), sink.num_threads);
+		const auto tasks = std::min<idx_t>(queue->Count(), sink.num_threads);
 		InitializePrefixRangeLanes(ht, tasks);
 		std::vector<std::shared_ptr<Task>> finalize_tasks;
 		finalize_tasks.reserve(tasks);
@@ -1196,9 +1196,9 @@ private:
 		const auto memory_budget = JoinFilterPushdownInfo::GetMemoryBudget(sink.context);
 		const auto build_budget = ht.HasSingleEqualityKey()
 		                              ? JoinFilterPushdownInfo::MAX_PREFIX_RANGE_BUILD_MEMORY
-		                              : MinValue(JoinFilterPushdownInfo::MAX_PREFIX_RANGE_BUILD_MEMORY, memory_budget);
-		const auto lanes_within_budget = MaxValue<idx_t>(build_budget / state_size, 1);
-		const auto lane_count = MinValue<idx_t>(task_count, lanes_within_budget);
+		                              : std::min(JoinFilterPushdownInfo::MAX_PREFIX_RANGE_BUILD_MEMORY, memory_budget);
+		const auto lanes_within_budget = std::max<idx_t>(build_budget / state_size, 1);
+		const auto lane_count = std::min<idx_t>(task_count, lanes_within_budget);
 		prefix_range_lanes.reserve(lane_count);
 		for (idx_t lane_idx = 0; lane_idx < lane_count; lane_idx++) {
 			prefix_range_lanes.push_back(std::make_unique<PrefixRangeBuildLane>());
@@ -1305,13 +1305,13 @@ public:
 		}
 		auto total_blocks = (total_size + block_size - 1) / block_size;
 		auto count_per_block = total_count / total_blocks;
-		auto blocks_per_vector = MaxValue<idx_t>(STANDARD_VECTOR_SIZE / count_per_block, 2);
+		auto blocks_per_vector = std::max<idx_t>(STANDARD_VECTOR_SIZE / count_per_block, 2);
 
 		// Assume 8 blocks per partition per thread (4 input, 4 output)
 		auto partition_multiplier =
 		    RadixPartitioning::NumberOfPartitions(sink.hash_table->GetRadixBits() - built_radix_bits);
 		auto thread_memory = 2 * blocks_per_vector * partition_multiplier * block_size;
-		auto repartition_threads = MaxValue<idx_t>(sink.temporary_memory_state->GetReservation() / thread_memory, 1);
+		auto repartition_threads = std::max<idx_t>(sink.temporary_memory_state->GetReservation() / thread_memory, 1);
 
 		if (repartition_threads < local_hts.size()) {
 			// Limit the number of threads working on repartitioning based on our memory reservation
@@ -1444,7 +1444,7 @@ SinkFinalizeType PhysicalHashJoin::Finalize(Pipeline &pipeline, Event &event, Cl
 	sink.local_hash_tables.clear();
 	if (sink.owned_local_hash_tables.size() >= 64) {
 		auto &scheduler = TaskScheduler::GetScheduler(context);
-		const auto task_count = MinValue<idx_t>(4, scheduler.NumberOfThreads());
+		const auto task_count = std::min<idx_t>(4, scheduler.NumberOfThreads());
 		if (task_count > 1) {
 			ParallelDestroyTask<decltype(sink.owned_local_hash_tables)>::Schedule(
 			    scheduler, sink.owned_local_hash_tables.begin(), sink.owned_local_hash_tables.end(), task_count);
@@ -1938,7 +1938,7 @@ void HashJoinGlobalSourceState::PrepareBuild(HashJoinGlobalSinkState &sink) {
 			build_chunks_per_thread = build_chunk_count; // This forces single-threaded building
 		} else {
 			build_chunks_per_thread = // Same task size as in HashJoinFinalizeEvent
-			    MaxValue<idx_t>(MinValue(build_chunk_count, HashJoinFinalizeEvent::CHUNKS_PER_TASK), 1);
+			    std::max<idx_t>(std::min(build_chunk_count, HashJoinFinalizeEvent::CHUNKS_PER_TASK), 1);
 		}
 	}
 
@@ -1973,7 +1973,7 @@ void HashJoinGlobalSourceState::PrepareScanHT(HashJoinGlobalSinkState &sink) {
 	full_outer_chunk_progress = 0;
 
 	full_outer_chunks_per_thread =
-	    MaxValue<idx_t>((full_outer_chunk_count + sink.num_threads - 1) / sink.num_threads, 1);
+	    std::max<idx_t>((full_outer_chunk_count + sink.num_threads - 1) / sink.num_threads, 1);
 
 	global_stage = HashJoinSourceStage::SCAN_HT;
 }
@@ -1987,7 +1987,7 @@ bool HashJoinGlobalSourceState::AssignTask(HashJoinGlobalSinkState &sink, HashJo
 		if (build_chunk_idx != build_chunk_count) {
 			lstate.local_stage = global_stage;
 			lstate.build_chunk_idx_from = build_chunk_idx;
-			build_chunk_idx = MinValue<idx_t>(build_chunk_count, build_chunk_idx + build_chunks_per_thread);
+			build_chunk_idx = std::min<idx_t>(build_chunk_count, build_chunk_idx + build_chunks_per_thread);
 			lstate.build_chunk_idx_to = build_chunk_idx;
 			return true;
 		}
@@ -2007,7 +2007,7 @@ bool HashJoinGlobalSourceState::AssignTask(HashJoinGlobalSinkState &sink, HashJo
 			lstate.local_stage = global_stage;
 			lstate.full_outer_chunk_idx_from = full_outer_chunk_idx;
 			full_outer_chunk_idx =
-			    MinValue<idx_t>(full_outer_chunk_count, full_outer_chunk_idx + full_outer_chunks_per_thread);
+			    std::min<idx_t>(full_outer_chunk_count, full_outer_chunk_idx + full_outer_chunks_per_thread);
 			lstate.full_outer_chunk_idx_to = full_outer_chunk_idx;
 			return true;
 		}

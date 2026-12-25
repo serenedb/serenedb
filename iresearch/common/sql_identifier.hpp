@@ -11,6 +11,7 @@
 #include <string>
 
 #include <string_view>
+#include <vector>
 
 namespace duckdb {
 
@@ -39,6 +40,8 @@ struct SQLIdentifierFormatter {
 	void operator()(std::string *out, std::string_view identifier) const;
 	void operator()(std::string *out, const Identifier &identifier) const;
 };
+
+std::string IdentifierPathToSQL(const std::vector<Identifier> &path);
 
 struct SQLStringFormatter {
 	void operator()(std::string *out, std::string_view literal) const;

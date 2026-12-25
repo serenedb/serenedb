@@ -3,7 +3,7 @@ show-column-names false
 # description: Hashing and parallel execution
 
 statement ok
-PRAGMA threads=4
+SET threads=4
 
 # Create a table large enough to fill the partitions
 statement ok

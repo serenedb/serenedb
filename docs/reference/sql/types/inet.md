@@ -1,8 +1,9 @@
 ---
 redirect_from:
     - /docs/sql/data_types/inet
-title: Inet
-description: "Store IPv4 and IPv6 addresses and networks in INET and CIDR columns. Test containment with <<= and >>=, index them, and call functions such as network and host."
+title: "INET and CIDR types: IP addresses"
+sidebar_label: Inet
+description: "Store IPv4 and IPv6 addresses and networks in INET and CIDR columns. Test containment with <<= and >>=, index them and use functions such as host."
 split: headings
 sidebar_position: 14
 ---

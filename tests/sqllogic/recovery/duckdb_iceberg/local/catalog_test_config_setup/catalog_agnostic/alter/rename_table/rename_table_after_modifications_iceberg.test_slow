@@ -1,8 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3056
-
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 statement ok
@@ -23,6 +18,7 @@ set enable_logging=true
 statement ok
 set logging_level='debug'
 
+# The catalog suggestion can change as tables are renamed. Check the exact missing name.
 statement ok
 drop table if exists my_datalake.default_${__DATABASE__}.rename_table;
 
@@ -46,13 +42,23 @@ insert into my_datalake.default_${__DATABASE__}.rename_table VALUES (
 statement error Iceberg REST Catalog cannot commit this transaction atomically because it mixes table updates with rename/drop requests
 ALTER TABLE my_datalake.default_${__DATABASE__}.rename_table RENAME TO renamed_table
 
-# DUCKDB_ERROR: Table with name renamed_table does not exist!
+# The failed rename aborts the transaction. Only after ABORT can a lookup prove the
+# new name was never published.
 statement error
 select * from my_datalake.default_${__DATABASE__}.renamed_table
+----
+<slt:ignore>urrent transaction is aborted<slt:ignore>
+
 
 # Transaction invalidated, needs to be separate statements
 statement ok
 abort
+
+statement error
+select * from my_datalake.default_${__DATABASE__}.renamed_table
+----
+<slt:ignore>Table with name renamed_table does not exist!<slt:ignore>
+
 
 statement ok
 create table my_datalake.default_${__DATABASE__}.rename_table(
@@ -65,9 +71,11 @@ insert into my_datalake.default_${__DATABASE__}.rename_table VALUES (
 	'test', true
 )
 
-# DUCKDB_ERROR: Table with name renamed_table does not exist!
 statement error
 select * from my_datalake.default_${__DATABASE__}.renamed_table
+----
+<slt:ignore>Table with name renamed_table does not exist!<slt:ignore>
+
 
 statement ok
 begin transaction
@@ -75,6 +83,7 @@ begin transaction
 query
 select * from my_datalake.default_${__DATABASE__}.rename_table
 ----
+a	b
 test	t
 
 statement ok
@@ -83,10 +92,28 @@ ALTER TABLE my_datalake.default_${__DATABASE__}.rename_table RENAME TO renamed_t
 query
 select * from my_datalake.default_${__DATABASE__}.renamed_table
 ----
+a	b
 test	t
 
 statement error Table with name rename_table does not exist!
 select * from my_datalake.default_${__DATABASE__}.rename_table
+
+# A failed lookup aborts the transaction in SereneDB. Replay the rename to check both
+# the hidden old name before commit and the visible new name after commit.
+statement ok
+rollback
+
+statement ok
+begin transaction
+
+statement ok
+ALTER TABLE my_datalake.default_${__DATABASE__}.rename_table RENAME TO renamed_table
+
+query
+select * from my_datalake.default_${__DATABASE__}.renamed_table
+----
+a	b
+test	t
 
 statement ok
 commit
@@ -97,4 +124,5 @@ select * from my_datalake.default_${__DATABASE__}.rename_table
 query
 select * from my_datalake.default_${__DATABASE__}.renamed_table
 ----
+a	b
 test	t

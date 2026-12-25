@@ -8,7 +8,7 @@
 #include "iresearch/common/types/vector.hpp"
 #include "iresearch/main/error_manager.hpp"
 #include "iresearch/storage/statistics/base_statistics.hpp"
-#include "utf8proc_wrapper.hpp"
+#include "iresearch/utils/utf8_utils.hpp"
 #include "iresearch/common/types/blob.hpp"
 #include "iresearch/storage/statistics/stats_writer.hpp"
 
@@ -171,7 +171,7 @@ Value StringStats::TryGetValidMin(const BaseStatistics &stats) {
 		return Value(std::move(min));
 	}
 	std::string result;
-	if (!Utf8Proc::ValidLowerBound(min, result)) {
+	if (!irs::utf8_utils::ValidLowerBound(min, result)) {
 		return Value();
 	}
 	return Value(std::move(result));
@@ -183,7 +183,7 @@ Value StringStats::TryGetValidMax(const BaseStatistics &stats) {
 		return Value(std::move(max));
 	}
 	std::string result;
-	if (!Utf8Proc::ValidUpperBound(max, result)) {
+	if (!irs::utf8_utils::ValidUpperBound(max, result)) {
 		return Value();
 	}
 	return Value(std::move(result));
@@ -545,9 +545,9 @@ void StringStats::Merge(BaseStatistics &stats, const StringStatsData &other_data
 	MergeStats(stats, string_data.max, string_data.max_type, other_data.max, other_data.max_type, false);
 	string_data.has_unicode = string_data.has_unicode || other_data.has_unicode;
 	string_data.has_max_string_length = string_data.has_max_string_length && other_data.has_max_string_length;
-	string_data.max_string_length = MaxValue<uint32_t>(string_data.max_string_length, other_data.max_string_length);
+	string_data.max_string_length = std::max<uint32_t>(string_data.max_string_length, other_data.max_string_length);
 	string_data.has_min_string_length = string_data.has_min_string_length && other_data.has_min_string_length;
-	string_data.min_string_length = MinValue<uint32_t>(string_data.min_string_length, other_data.min_string_length);
+	string_data.min_string_length = std::min<uint32_t>(string_data.min_string_length, other_data.min_string_length);
 	if (merge_type == StatsMergeType::EXPAND_BOUNDS) {
 		// when expanding bounds we cannot sum total_string_length — the other side may overlap with our data
 		string_data.has_total_string_length = false;
@@ -744,12 +744,12 @@ void StringStats::Verify(const BaseStatistics &stats, const Vector &vector, cons
 			    stats.ToString(), vector.ToString());
 		}
 		if (stats.GetType().id() == LogicalTypeId::VARCHAR && !string_data.has_unicode) {
-			auto unicode = Utf8Proc::Analyze(data, len);
-			if (unicode == UnicodeType::UTF8) {
+			auto unicode = irs::utf8_utils::Analyze(data, len);
+			if (unicode == irs::utf8_utils::UnicodeType::Utf8) {
 				throw InternalException("Statistics mismatch: string value contains unicode, but statistics says it "
 				                        "shouldn't.\nStatistics: %s\nVector: %s",
 				                        stats.ToString(), vector.ToString());
-			} else if (unicode == UnicodeType::INVALID) {
+			} else if (unicode == irs::utf8_utils::UnicodeType::Invalid) {
 				throw InternalException("Invalid unicode detected in vector: %s", vector.ToString());
 			}
 		}

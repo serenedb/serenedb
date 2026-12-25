@@ -1,8 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3056
-
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 statement ok
@@ -35,13 +30,15 @@ delete from my_datalake.default_${__DATABASE__}.test where id in (100, 200, 300)
 query
 select count(*) from iceberg_metadata('my_datalake.default_${__DATABASE__}.test') where manifest_content = 'DELETE';
 ----
+count
 1
 
 statement ok
 begin;
 
+# sdb_logs only sees stored events. Keep them in memory instead of sending them to stdout.
 statement ok
-CALL enable_logging('HTTP');
+CALL enable_logging('HTTP', storage='memory');
 
 # populate the cache
 statement ok
@@ -51,12 +48,14 @@ select * from my_datalake.default_${__DATABASE__}.test;
 query
 select count(*) from sdb_logs_parsed('HTTP') where request.type in ('GET') and request.url like '%-deletes.parquet%';
 ----
+count
 1
 
 # 0 head calls for delete information
 query
 select count(*) from sdb_logs_parsed('HTTP') where request.type in ('HEAD') and request.url like '%-deletes.parquet%';
 ----
+count
 0
 
 statement ok
@@ -69,6 +68,7 @@ select * from my_datalake.default_${__DATABASE__}.test;
 query
 select count(*) from sdb_logs_parsed('HTTP');
 ----
+count
 0
 
 statement ok

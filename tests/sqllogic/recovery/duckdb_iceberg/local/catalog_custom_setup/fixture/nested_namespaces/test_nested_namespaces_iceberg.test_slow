@@ -1,8 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3056
-
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 # Do not ignore 'HTTP' error messages!
@@ -22,6 +17,20 @@ CREATE SECRET (
     USE_SSL 0
 );
 
+# Seed the upstream rows separately so the first lookup resolves a cold nested namespace.
+statement ok
+ATTACH '' AS seed (TYPE ICEBERG, URI '${ICEBERG_REST_URL}', AUTHORIZATION_TYPE 'none', SUPPORT_NESTED_NAMESPACES true);
+
+statement ok
+CREATE SCHEMA seed."level1_${__DATABASE__}.level2.level3";
+
+statement ok
+CREATE TABLE seed."level1_${__DATABASE__}.level2.level3".nested_namespaces AS
+SELECT * FROM (VALUES ('some', 1, 'data'), ('more', 2, 'data'), ('yet', 3, 'more data')) t(a, b, c);
+
+statement ok
+DETACH seed;
+
 statement ok
 ATTACH '' AS my_datalake (
     TYPE ICEBERG,
@@ -34,6 +43,7 @@ ATTACH '' AS my_datalake (
 query rowsort
 select * from my_datalake."level1_${__DATABASE__}.level2.level3".nested_namespaces
 ----
+a	b	c
 more	2	data
 some	1	data
 yet	3	more data
@@ -53,6 +63,7 @@ create table my_datalake."my_${__DATABASE__}.nested.namespace".table1 as select 
 query rowsort
 select * from my_datalake."my_${__DATABASE__}.nested.namespace".table1;
 ----
+a
 0
 1
 2

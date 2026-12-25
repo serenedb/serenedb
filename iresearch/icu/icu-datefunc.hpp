@@ -38,6 +38,7 @@ struct ICUDateFunc {
 		std::unique_ptr<FunctionData> Copy() const override;
 
 		void InitCalendar();
+		bool IsGregorian() const;
 	};
 
 	struct CastData : public BoundCastData {
@@ -60,6 +61,7 @@ struct ICUDateFunc {
 			std::unique_ptr<TimeZone> tz;
 			//! Copy of the base calendar with the time zone applied (nullptr if the name is invalid)
 			CalendarPtr calendar;
+			std::shared_ptr<const TimestampTzZone> zone;
 			//! The resolution error for invalid time zone names
 			std::string error;
 		};
@@ -74,6 +76,7 @@ struct ICUDateFunc {
 		void SetTimeZone(Calendar *calendar, const string_t &tz_id, std::string *error_message = nullptr);
 		//! Sets the time zone for the calendar and returns false if it is not valid.
 		bool TrySetTimeZone(Calendar *calendar, const string_t &tz_id);
+		const TimestampTzZone *GetZone(const string_t &tz_id);
 		const TimeZone *TryGetTimeZone(const string_t &tz_id) {
 			return GetEntry(tz_id).tz.get();
 		}
@@ -139,6 +142,9 @@ struct ICUDateFunc {
 	//! Truncates the calendar time to the given part precision
 	typedef void (*part_trunc_t)(Calendar *calendar, uint64_t &micros);
 	static part_trunc_t TruncationFactory(DatePartSpecifier part);
+	static bool IsCalendarUnit(const TimestampTzZone *zone, DatePartSpecifier part);
+	static timestamp_tz_t Truncate(const TimestampTzZone *zone, Calendar *calendar, DatePartSpecifier part,
+	                               timestamp_tz_t input);
 	static timestamp_tz_t CurrentMidnight(Calendar *calendar, ExpressionState &state);
 
 	//! Subtracts the two times at the given part precision

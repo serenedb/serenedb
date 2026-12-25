@@ -214,7 +214,7 @@ void SimpleTimeZone::GetOffsetFromLocal(int64_t millis, LocalOption non_existing
 int64_t SimpleTimeZone::GetRuleStart(const Boundary &rule, int32_t year, int32_t prev_raw_offset,
                                      int32_t prev_dst_offset) {
 	const auto month_len = Grego::MonthLength(year, rule.month);
-	const auto rule_day = MinValue<int32_t>(rule.day, month_len);
+	const auto rule_day = std::min<int32_t>(rule.day, month_len);
 	int64_t day = 0;
 	bool after = true;
 	switch (rule.day_mode) {
@@ -268,8 +268,8 @@ bool SimpleTimeZone::GetNextRuleStart(const Boundary &rule, int64_t millis, bool
 		}
 		year = 0;
 	}
-	const auto first = MaxValue<int32_t>(year - 1, 0);
-	const auto last = MaxValue<int32_t>(year + 1, first);
+	const auto first = std::max<int32_t>(year - 1, 0);
+	const auto last = std::max<int32_t>(year + 1, first);
 	for (auto candidate = first; candidate <= last; candidate++) {
 		const auto start_time = GetRuleStart(rule, candidate, prev_raw_offset, prev_dst_offset);
 		if (start_time > millis || (inclusive && start_time == millis)) {
@@ -414,7 +414,7 @@ bool OlsonTimeZone::GetNextTransition(int64_t millis, bool inclusive, TimeZoneTr
 			return true;
 		}
 	}
-	return final_zone->GetNextTransition(MaxValue(millis, final_start_millis), inclusive && millis > final_start_millis,
+	return final_zone->GetNextTransition(std::max(millis, final_start_millis), inclusive && millis > final_start_millis,
 	                                     transition);
 }
 

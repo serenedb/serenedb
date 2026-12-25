@@ -828,18 +828,19 @@ std::vector<Value> BindCopyOption(ClientContext &context, TableFunctionBinder &o
 			return result;
 		}
 	}
-	const bool is_partition_by = name == "partition_by";
+	static const identifier_set_t column_options {"partition_by", "force_quote", "force_not_null", "force_null"};
+	const bool names_columns = column_options.contains(name);
 
-	if (is_partition_by) {
-		//! When binding the 'partition_by' option, we don't want to resolve a column reference to a SQLValueFunction
-		//! (like 'user')
+	if (names_columns) {
+		//! When binding an option that names columns, we don't want to resolve a column reference to a
+		//! SQLValueFunction (like 'user')
 		option_binder.DisableSQLValueFunctions();
 	}
 	auto bound_expr = option_binder.Bind(expr);
 	if (bound_expr->HasParameter()) {
 		throw ParameterNotResolvedException();
 	}
-	if (is_partition_by) {
+	if (names_columns) {
 		option_binder.EnableSQLValueFunctions();
 	}
 
@@ -939,8 +940,7 @@ void Binder::BindCopyOptions(CopyInfo &info) {
 	// Whether an unqualified CSV write gets a header line. Decided here because this is the first point
 	// where the format is known for every target shape -- a path that only resolves during binding (a
 	// parameter or getvariable()) included -- so all of them agree.
-	if (!info.is_from && info.format == "csv" && !info.options.contains("header") &&
-	    !Settings::Get<CopyCsvHeaderDefaultSetting>(context)) {
+	if (!info.is_from && info.format == "csv" && !info.options.contains("header")) {
 		info.options["header"] = {Value::BOOLEAN(false)};
 	}
 	info.parsed_options.clear();

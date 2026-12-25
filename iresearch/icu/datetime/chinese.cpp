@@ -329,7 +329,7 @@ void ChineseCalendar::HandleComputeFields(int32_t julian_day) {
 	year_of_cycle++;
 	const auto doy = days - new_year + 1;
 
-	eyear = MinValue(MaxValue(eyear, HandleGetLimit(CAL_EXTENDED_YEAR, LimitType::MINIMUM)),
+	eyear = std::min(std::max(eyear, HandleGetLimit(CAL_EXTENDED_YEAR, LimitType::MINIMUM)),
 	                 HandleGetLimit(CAL_EXTENDED_YEAR, LimitType::MAXIMUM));
 
 	InternalSet(CAL_MONTH, month_info.month - 1);

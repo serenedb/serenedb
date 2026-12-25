@@ -1,0 +1,98 @@
+# description: NOT after a comparison operator binds up to the IS level, like Postgres
+
+# a < NOT b IS NULL is a < (NOT (b IS NULL))
+query
+SELECT false < NOT true IS NULL
+----
+?column?
+t
+
+query
+SELECT NOT NULL IS NULL
+----
+?column?
+f
+
+# a < NOT b = c is a < (NOT (b = c))
+query
+SELECT 1 < NOT 2 = 2
+----
+?column?
+f
+
+query
+SELECT (1 < NOT 2) = 2
+----
+?column?
+f
+
+query
+SELECT true = NOT false
+----
+?column?
+t
+
+query
+SELECT true = NOT NOT true
+----
+?column?
+t
+
+query
+SELECT true = NOT 3 IN (1, 2)
+----
+?column?
+t
+
+query
+SELECT false = NOT 1 BETWEEN 0 AND 2
+----
+?column?
+t
+
+query
+SELECT true <> NOT 'a' LIKE 'b'
+----
+?column?
+f
+
+query
+SELECT true = NOT false IS DISTINCT FROM NULL
+----
+?column?
+f
+
+# NOT does not swallow AND / OR
+query
+SELECT 1 < NOT 2 = 2 AND true
+----
+?column?
+f
+
+query
+SELECT 1 < NOT 2 = 2 OR false
+----
+?column?
+f
+
+query
+SELECT NOT 1 < 2 IS NULL
+----
+?column?
+t
+
+query
+SELECT false < NOT true IS NULL = true
+----
+?column?
+t
+
+statement ok
+CREATE TABLE t AS SELECT * FROM (VALUES (1, NULL), (2, 2)) v(a, b);
+
+query
+SELECT a, a < NOT b IS NULL FROM t ORDER BY a
+----
+a	?column?
+1	f
+2	f

@@ -84,7 +84,7 @@ static int32_t HeadingLevel(const MdBlockAttributes &attributes, int32_t level) 
 	} else if (level <= 0 || level > 6) {
 		level = 1;
 	}
-	return MinValue(MaxValue(level, 1), 6);
+	return std::min(std::max(level, 1), 6);
 }
 
 static std::string_view ViewOf(const string_t &value) {
@@ -747,9 +747,9 @@ std::string MdBlockFunctions::RenderBlockElementToMarkdown(JSONTreeParser &parse
 		size_t longest_run = 0;
 		for (size_t run = 0, i = 0; i < content.size(); i++) {
 			run = content[i] == '`' ? run + 1 : 0;
-			longest_run = MaxValue(longest_run, run);
+			longest_run = std::max(longest_run, run);
 		}
-		const std::string fence(MaxValue<size_t>(3, longest_run + 1), '`');
+		const std::string fence(std::max<size_t>(3, longest_run + 1), '`');
 		result = absl::StrCat(fence, info, "\n", content, "\n", fence, "\n\n");
 	} else if (element_type == Vocab::TYPE_BLOCKQUOTE) {
 		// Block quote - add > prefix to each line.

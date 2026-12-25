@@ -1,6 +1,7 @@
 #include "iresearch/common/enums/role_capability.hpp"
 #include "iresearch/common/multi_file/table_function_multi_file.hpp"
 #include "iresearch/common/exception/conversion_exception.hpp"
+#include "iresearch/common/fault_points.hpp"
 #include "iresearch/common/file_system.hpp"
 #include "iresearch/common/multi_file/multi_file_data.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
@@ -380,6 +381,7 @@ public:
 			current_reader_data.file_state = MultiFileFileState::OPEN;
 			return true;
 		} catch (...) {
+			SDB_PARK_ONCE_ON_FAILURE("pause_failed_file_open");
 			parallel_lock.lock();
 			global_state.error_opening_file = true;
 			throw;
@@ -490,7 +492,7 @@ public:
 
 		idx_t file_index = global_state.file_index;
 		if (!global_state.claims_in_order) {
-			file_index = MaxValue<idx_t>(file_index, global_state.first_unopened);
+			file_index = std::max<idx_t>(file_index, global_state.first_unopened);
 		}
 		idx_t i = 0;
 		while (i < file_lookahead_limit) {
@@ -559,6 +561,7 @@ public:
 		};
 		while (still_opening()) {
 			parallel_lock.unlock();
+			SDB_PARK_ONCE_ON_FAILURE("pause_async_open_wait");
 			// the open may be queued behind other async work or the async pool may be gone, so run tasks inline
 			const bool ran_task = read_ahead.TryRunPendingTask();
 			parallel_lock.lock();
@@ -768,7 +771,7 @@ public:
 
 	static void ForEachFile(ClientContext &context, idx_t file_count, const std::function<void(idx_t)> &work) {
 		std::atomic<idx_t> next_file {0};
-		const auto task_count = MinValue<idx_t>(file_count, TaskScheduler::QueryThreads(context));
+		const auto task_count = std::min<idx_t>(file_count, TaskScheduler::QueryThreads(context));
 		TaskExecutor executor(context);
 		for (idx_t i = 0; i < task_count; i++) {
 			executor.ScheduleTask(std::make_unique<PlanFileTask>(executor, next_file, file_count, work));
@@ -1191,7 +1194,7 @@ public:
 
 	static optional_idx AverageListedBytes(const MultiFileList &files) {
 		const auto listed = files.GetFileCount(1).count;
-		const auto sampled = MinValue<idx_t>(listed, 16);
+		const auto sampled = std::min<idx_t>(listed, 16);
 		idx_t bytes = 0;
 		for (idx_t i = 0; i < sampled; i++) {
 			MultiFileListScanData position;
@@ -1215,19 +1218,19 @@ public:
 		constexpr idx_t SMALL_FILE_BYTES = idx_t(1) << 17;
 		idx_t per_run = 1;
 		if (const auto bytes = AverageListedBytes(gstate.file_list); bytes.IsValid()) {
-			per_run = MaxValue<idx_t>(RUN_BYTES / (bytes.GetIndex() + OPEN_BYTES), 1);
-			gstate.max_threads = MinValue(
+			per_run = std::max<idx_t>(RUN_BYTES / (bytes.GetIndex() + OPEN_BYTES), 1);
+			gstate.max_threads = std::min(
 			    gstate.max_threads, SMALL_FILE_OPENERS * (SMALL_FILE_BYTES + bytes.GetIndex()) / SMALL_FILE_BYTES);
 		}
 		auto files = gstate.max_threads * RUNS_PER_THREAD * per_run;
 		if (const auto wanted = gstate.files_wanted.load(std::memory_order_relaxed);
 		    wanted != DConstants::INVALID_INDEX) {
-			files = MinValue(files, wanted);
+			files = std::min(files, wanted);
 		}
-		files = MinValue(files, gstate.file_list.GetFileCount(files).count);
-		const auto runs = MaxValue<idx_t>((files + per_run - 1) / per_run, 1);
-		gstate.max_threads = MinValue(gstate.max_threads, runs);
-		gstate.run_files = MinValue(MaxValue<idx_t>(files / (gstate.max_threads * RUNS_PER_THREAD), 1), per_run);
+		files = std::min(files, gstate.file_list.GetFileCount(files).count);
+		const auto runs = std::max<idx_t>((files + per_run - 1) / per_run, 1);
+		gstate.max_threads = std::min(gstate.max_threads, runs);
+		gstate.run_files = std::min(std::max<idx_t>(files / (gstate.max_threads * RUNS_PER_THREAD), 1), per_run);
 	}
 
 	static bool MappingIsPerScan(const MultiFileBindData &bind_data, const MultiFileGlobalState &gstate) {
@@ -1485,25 +1488,25 @@ public:
 		}
 
 		if (input.row_limit.IsValid() && whole_file_column.IsValid()) {
-			result->files_wanted.store(MaxValue<idx_t>(input.row_limit.GetIndex(), result->files_taken),
+			result->files_wanted.store(std::max<idx_t>(input.row_limit.GetIndex(), result->files_taken),
 			                           std::memory_order_relaxed);
 		}
 
 		auto expand_result = bind_data.file_list->GetExpandResult();
 		auto max_threads = bind_data.interface->MaxThreads(context, bind_data, *result, expand_result);
 		if (max_threads.IsValid()) {
-			result->max_threads = MinValue<idx_t>(result->max_threads, max_threads.GetIndex());
+			result->max_threads = std::min<idx_t>(result->max_threads, max_threads.GetIndex());
 		}
 		if (result->one_row_files) {
 			result->shares_mapping = MappingIsPerScan(bind_data, *result);
 			PlanRuns(*result);
 		} else if (const auto wanted = result->files_wanted.load(std::memory_order_relaxed);
 		           wanted != DConstants::INVALID_INDEX) {
-			result->max_threads = MinValue<idx_t>(result->max_threads, MaxValue<idx_t>(wanted, 1));
+			result->max_threads = std::min<idx_t>(result->max_threads, std::max<idx_t>(wanted, 1));
 		}
 		if (result->planned) {
 			result->max_threads =
-			    MinValue<idx_t>(result->max_threads, MaxValue<idx_t>(result->planned_files.size(), 1));
+			    std::min<idx_t>(result->max_threads, std::max<idx_t>(result->planned_files.size(), 1));
 		}
 		if (repeatable_percentage_sample) {
 			// the vectors a repeatable sample keeps follow from the order its random numbers are drawn in
@@ -1705,7 +1708,7 @@ public:
 		const auto pool = bind_data.interface->LookupPool(context.client, bind_data);
 		const auto threads = pool == TaskSchedulerType::ASYNC ? TaskScheduler::QueryAsyncThreads(context.client)
 		                                                      : TaskScheduler::QueryThreads(context.client);
-		const auto tasks = MinValue<idx_t>(lstate.groups.size(), threads);
+		const auto tasks = std::min<idx_t>(lstate.groups.size(), threads);
 		while (lstate.workspaces.size() < tasks) {
 			lstate.workspaces.push_back(std::make_unique<MultiFileLookupWorkspace>(context.client, output.GetTypes()));
 		}
@@ -2099,7 +2102,7 @@ public:
 					progress_in_file = reader->GetProgressInFile(context);
 				}
 			}
-			progress_in_file = MaxValue<double>(0.0, MinValue<double>(100.0, progress_in_file));
+			progress_in_file = std::max<double>(std::min<double>(progress_in_file, 100.0), 0.0);
 			total_progress += progress_in_file;
 			if (i == gstate.completed_file_index && progress_in_file >= 100) {
 				// if the progress in this file is 100, we have completed the file
@@ -2194,7 +2197,7 @@ public:
 		constexpr size_t FILE_NAME_LIST_LIMIT = 5;
 		auto file_paths = gstate.file_list.GetDisplayFileList(FILE_NAME_LIST_LIMIT + 1);
 		if (!file_paths.empty()) {
-			const auto shown = static_cast<ptrdiff_t>(MinValue<idx_t>(file_paths.size(), FILE_NAME_LIST_LIMIT));
+			const auto shown = static_cast<ptrdiff_t>(std::min<idx_t>(file_paths.size(), FILE_NAME_LIST_LIMIT));
 			input.operator_metrics.AddExtraInfo(
 			    "Filename(s)",
 			    absl::StrCat(absl::StrJoin(file_paths.begin(), file_paths.begin() + shown, ", ",

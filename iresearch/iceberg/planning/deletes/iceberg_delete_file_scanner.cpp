@@ -3,9 +3,7 @@
 #include "iresearch/main/settings.hpp"
 
 #include "iresearch/iceberg/catalog/rest/catalog_entry/table/iceberg_table.hpp"
-#include "iresearch/iceberg/common/iceberg_utils.hpp"
 #include "iresearch/iceberg/core/deletes/iceberg_deletion_vector.hpp"
-#include "iresearch/iceberg/core/deletes/iceberg_positional_delete.hpp"
 #include "iresearch/iceberg/core/metadata/puffin/iceberg_puffin_metadata.hpp"
 #include "iresearch/common/allocator.hpp"
 #include "iresearch/common/file_system.hpp"
@@ -16,7 +14,6 @@
 #include "iresearch/parser/tableref/table_function_ref.hpp"
 #include "iresearch/iceberg/function/iceberg_functions.hpp"
 #include "iresearch/iceberg/iceberg_logging.hpp"
-#include "iresearch/iceberg/iceberg_options.hpp"
 #include "iresearch/iceberg/planning/metadata_io/deletes/iceberg_deletes_file_reader.hpp"
 
 #include <absl/strings/match.h>
@@ -41,7 +38,8 @@ static PuffinDeletionVectorVerificationResult VerifyPuffinDeletionVector(FileSys
 	bool contains_blob = false;
 	for (auto &blob : footer.file_metadata.blobs) {
 		if (blob.type != "deletion-vector-v1") {
-			return "Deletion vector Puffin blob type mismatch: expected deletion-vector-v1";
+			return absl::StrCat("Deletion vector Puffin blob type mismatch in Puffin file '", handle.GetPath(),
+			                    "': expected deletion-vector-v1");
 		}
 		if (blob.offset == content_offset && blob.length == content_size) {
 			contains_blob = true;
@@ -49,7 +47,7 @@ static PuffinDeletionVectorVerificationResult VerifyPuffinDeletionVector(FileSys
 	}
 	if (!contains_blob) {
 		return absl::StrCat("Deletion vector blob with offset (", content_offset, ") and length (", content_size,
-		                    ") not found in Puffin file");
+		                    ") not found in Puffin file '", handle.GetPath(), "'");
 	}
 	return std::monostate {};
 }
@@ -64,14 +62,9 @@ static void ScanPuffinFile(const IcebergDeleteExecutionContext &context, const I
 		throw InvalidConfigurationException("Puffin delete file is missing 'referenced_data_file'");
 	}
 
-	auto puffin_path = data_file.file_path;
-	if (context.options.allow_moved_paths) {
-		puffin_path = IcebergUtils::GetFullPath(context.table_path, puffin_path, context.fs);
-	}
-
 	FileOpenFlags flags = FileFlags::FILE_FLAGS_READ;
 	flags.SetCachingMode(CachingMode::CACHE_REMOTE_ONLY);
-	auto file_handle = context.fs.OpenFile(puffin_path, flags);
+	auto file_handle = context.fs.OpenFile(data_file.file_path, flags);
 	if (!data_file.content_offset) {
 		throw InvalidConfigurationException("Puffin delete file is missing 'content_offset");
 	}
@@ -81,6 +74,12 @@ static void ScanPuffinFile(const IcebergDeleteExecutionContext &context, const I
 
 	auto offset = *data_file.content_offset;
 	auto length = *data_file.content_size_in_bytes;
+	const auto file_size = context.fs.GetFileSize(*file_handle);
+	if (offset < 0 || length <= 0 || length > file_size - offset) [[unlikely]] {
+		throw InvalidConfigurationException(
+		    "Deletion vector at offset %d of file '%s' is corrupt: its %d bytes are not within the %d bytes of the file",
+		    offset, data_file.file_path, length, file_size);
+	}
 	auto local_buffer = Allocator::DefaultAllocator().Allocate(length);
 	context.fs.Read(*file_handle, local_buffer.get(), length, offset);
 
@@ -96,28 +95,17 @@ static void ScanPuffinFile(const IcebergDeleteExecutionContext &context, const I
 		}
 	}
 
-	auto &positional_delete_data = scan_entry.load->positional_deletes;
-	auto it = positional_delete_data.find(*data_file.referenced_data_file);
-	if (it != positional_delete_data.end() && it->second->type == IcebergDeleteType::DELETION_VECTOR) {
-		throw InvalidConfigurationException(
-		    "Table is corrupt, two or more deletion vectors exist for the same referenced_data_file");
-	}
-	positional_delete_data[*data_file.referenced_data_file] = IcebergDeletionVectorData::FromBlob(
+	scan_entry.load->positional_deletes[*data_file.referenced_data_file] = IcebergDeletionVector::FromBlob(
 	    {data_file.file_path, data_file.content_offset}, local_buffer.get(), length);
 }
 
-static optional_ptr<IcebergPositionalDeleteData>
-TryGetOrCreatePositionDeletes(position_delete_map_t &deletes, const std::string &source_file, std::string_view file_path) {
-	auto it = deletes.find(file_path);
-	if (it == deletes.end()) {
-		it = deletes.emplace(file_path, std::make_shared<IcebergPositionalDeleteData>(source_file)).first;
-	} else if (it->second->type == IcebergDeleteType::POSITIONAL_DELETE) {
-		it->second->source_files.push_back(source_file);
+static IcebergDeleteData &GetOrCreatePositionDeletes(position_delete_map_t &deletes, const std::string &source_file,
+                                                     std::string_view file_path) {
+	auto &entry = deletes[file_path];
+	if (!entry) {
+		entry = std::make_shared<IcebergDeleteData>(IcebergDeleteType::POSITIONAL_DELETE, source_file);
 	}
-	if (it->second->type != IcebergDeleteType::POSITIONAL_DELETE) {
-		return nullptr;
-	}
-	return reinterpret_cast<IcebergPositionalDeleteData &>(*it->second);
+	return *entry;
 }
 
 static void ScanPositionalDeleteFile(const IcebergDeleteExecutionContext &context,
@@ -128,11 +116,17 @@ static void ScanPositionalDeleteFile(const IcebergDeleteExecutionContext &contex
 	if (result.size() == 0) {
 		return;
 	}
+	if (!FlatVector::Validity(result.data[0]).CheckAllValid(result.size()) ||
+	    !FlatVector::Validity(result.data[1]).CheckAllValid(result.size())) [[unlikely]] {
+		throw InvalidConfigurationException("Positional delete file '%s' is corrupt: it has a NULL file_path or pos",
+		                                    data_file.file_path);
+	}
 
 	std::reference_wrapper<const string_t> current_file_path = names[0];
 	const auto initial_key = current_file_path.get().AsView();
 	auto &positional_delete_data = scan_entry.load->positional_deletes;
-	auto deletes = TryGetOrCreatePositionDeletes(positional_delete_data, data_file.file_path, initial_key);
+	std::reference_wrapper<IcebergDeleteData> deletes =
+	    GetOrCreatePositionDeletes(positional_delete_data, data_file.file_path, initial_key);
 	DUCKDB_LOG(context.context, IcebergLogType,
 	           "Iceberg Delete Scan, read 'positional_delete_file': '%s', referencing 'data_file': '%s'",
 	           data_file.file_path, initial_key);
@@ -145,11 +139,13 @@ static void ScanPositionalDeleteFile(const IcebergDeleteExecutionContext &contex
 			DUCKDB_LOG(context.context, IcebergLogType,
 			           "Iceberg Delete Scan, read 'positional_delete_file': '%s', referencing 'data_file': '%s'",
 			           data_file.file_path, key);
-			deletes = TryGetOrCreatePositionDeletes(positional_delete_data, data_file.file_path, key);
+			deletes = GetOrCreatePositionDeletes(positional_delete_data, data_file.file_path, key);
 		}
-		if (deletes) {
-			deletes->AddRow(row_ids[i]);
+		if (row_ids[i] < 0) [[unlikely]] {
+			throw InvalidConfigurationException("Positional delete file '%s' is corrupt: it has a negative pos %d",
+			                                    data_file.file_path, row_ids[i]);
 		}
+		deletes.get().AddRow(row_ids[i]);
 	}
 }
 
@@ -277,12 +273,8 @@ static void ScanParquetDeleteFiles(const IcebergDeleteExecutionContext &context,
 	for (auto &scan_entry_ref : scan_entries) {
 		auto &data_file = scan_entry_ref.get().file;
 		D_ASSERT(data_file.content == content);
-		auto delete_file_path = data_file.file_path;
-		if (context.options.allow_moved_paths) {
-			delete_file_path = IcebergUtils::GetFullPath(context.table_path, delete_file_path, context.fs);
-		}
-		delete_file_paths.emplace_back(delete_file_path);
-		delete_file_infos.emplace_back(delete_file_path);
+		delete_file_paths.emplace_back(data_file.file_path);
+		delete_file_infos.emplace_back(data_file.file_path);
 		auto &file_info = delete_file_infos.back();
 		file_info.extended_info = std::make_shared<ExtendedOpenFileInfo>();
 		file_info.extended_info->file_size = UnsafeNumericCast<idx_t>(data_file.file_size_in_bytes);
@@ -507,13 +499,11 @@ IcebergDeletePlan IcebergDeleteExecutionState::ProcessDeletes(const IcebergDelet
 	if (!assembled && positions.size() == 1) {
 		assembled = positions[0];
 	} else if (!assembled && !positions.empty()) {
-		auto combined = std::make_shared<IcebergPositionalDeleteData>(positions[0]->source_files[0]);
-		combined->source_files.clear();
+		auto combined = std::make_shared<IcebergDeleteData>(IcebergDeleteType::POSITIONAL_DELETE);
 		for (auto &position : positions) {
-			auto &source = static_cast<const IcebergPositionalDeleteData &>(*position);
-			combined->MergeRows(source);
-			combined->source_files.insert(combined->source_files.end(), source.source_files.begin(),
-			                              source.source_files.end());
+			combined->MergeRows(*position);
+			combined->source_files.insert(combined->source_files.end(), position->source_files.begin(),
+			                              position->source_files.end());
 		}
 		assembled = std::move(combined);
 	}

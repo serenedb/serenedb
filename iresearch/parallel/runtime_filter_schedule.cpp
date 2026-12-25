@@ -92,30 +92,7 @@ static std::vector<bool> CollectJoinBuildStages(const PipelineSchedule &schedule
 
 class RuntimeFilterEdges {
 public:
-	explicit RuntimeFilterEdges(PipelineSchedule &schedule)
-	    : schedule(schedule), waits(schedule.stages.size()), visited(schedule.stages.size()) {
-		reference_map_t<Pipeline, idx_t> completions;
-		for (idx_t i = 0; i < schedule.stages.size(); i++) {
-			auto &stage = schedule.stages[i];
-			if (stage.type == PipelineScheduleStageType::COMPLETE) {
-				completions.emplace(*stage.pipeline, i);
-			}
-		}
-		for (idx_t i = 0; i < schedule.stages.size(); i++) {
-			auto &stage = schedule.stages[i];
-			if (stage.type != PipelineScheduleStageType::EXECUTE) {
-				continue;
-			}
-			// Streaming consumers can wait for producer rows despite depending only on initialization.
-			for (auto &dependency : stage.pipeline->GetDataflowDependencies()) {
-				auto producer = dependency.lock();
-				D_ASSERT(producer);
-				auto completion = completions.find(*producer);
-				if (completion != completions.end()) {
-					waits[i].push_back(completion->second);
-				}
-			}
-		}
+	explicit RuntimeFilterEdges(PipelineSchedule &schedule) : schedule(schedule), visited(schedule.stages.size()) {
 	}
 
 	void Add(idx_t dependent, idx_t dependency) {
@@ -141,18 +118,18 @@ private:
 			}
 			visited[current] = true;
 			pending.append_range(schedule.stages[current].dependencies);
-			pending.append_range(waits[current]);
+			// Streaming consumers can wait for producer rows despite depending only on initialization.
+			pending.append_range(schedule.stages[current].analysis_dependencies);
 		}
 		return false;
 	}
 
 	PipelineSchedule &schedule;
-	std::vector<std::vector<idx_t>> waits;
 	std::vector<bool> visited;
 	std::vector<idx_t> pending;
 };
 
-void ScheduleRuntimeFilters(PipelineSchedule &schedule) {
+void AddRuntimeFilterDependencies(PipelineSchedule &schedule) {
 	reference_map_t<PhysicalComparisonJoin, std::vector<idx_t>> publications;
 	std::vector<std::reference_wrapper<PhysicalComparisonJoin>> producers;
 	for (idx_t stage_idx = 0; stage_idx < schedule.stages.size(); stage_idx++) {
@@ -210,11 +187,9 @@ void ScheduleRuntimeFilters(PipelineSchedule &schedule) {
 		auto probe_estimate = producer.children[0].get().estimated_cardinality;
 		const auto small_build = IsSmallBuild(producer.children[1].get());
 		for (auto &target : producer.filter_pushdown->probe_info) {
-			// Clear previous executions before any scan can take its filter snapshot.
-			target.dynamic_filters->ClearFilters(producer);
 			auto source = sources.find(*target.dynamic_filters);
 			if (publication.size() != 1 || source == sources.end() ||
-			    build_estimate >= MaxValue(probe_estimate, target.estimated_scan_cardinality)) {
+			    build_estimate >= std::max(probe_estimate, target.estimated_scan_cardinality)) {
 				continue;
 			}
 			for (auto &filter_source : source->second) {
@@ -226,6 +201,21 @@ void ScheduleRuntimeFilters(PipelineSchedule &schedule) {
 			}
 		}
 	}
+}
+
+void ScheduleRuntimeFilters(PipelineSchedule &schedule) {
+	for (auto &stage : schedule.stages) {
+		auto producer = stage.type == PipelineScheduleStageType::COMPLETE ? RuntimeFilterProducer(*stage.pipeline)
+		                                                                  : nullptr;
+		if (!producer) {
+			continue;
+		}
+		// Clear previous executions before any scan can take its filter snapshot.
+		for (auto &target : producer->filter_pushdown->probe_info) {
+			target.dynamic_filters->ClearFilters(*producer);
+		}
+	}
+	AddRuntimeFilterDependencies(schedule);
 }
 
 } // namespace duckdb

@@ -46,6 +46,7 @@ class VectorBench(api.SqlBenchmark):
     name = "vectorbench"
     scales = {"smoke": (100_000, 200), "ci": (1_000_000, 1000), "10m": (10_000_000, 1000)}
     large_scale = "10m"
+    published_rows = True
     cost = {"smoke": 600.0, "ci": 1800.0, "10m": 7200.0}
     disk_gb = {"smoke": (0.2, 1.0), "ci": (1.2, 4.0), "10m": (12.0, 40.0)}
     phases = (("load", ("create.sql", "load.sql")), ("index", ("index.sql",)), ("compact", ("settle.sql",)))
@@ -93,3 +94,16 @@ class VectorBench(api.SqlBenchmark):
 
     def open(self, env, side):
         return super().open(env, side).bind(*self.load_truth())
+
+    def published(self, run):
+        dataset = f"wiki-v3-1024-{run.scale}"
+        checkout = run.clone("vectorbench", "lib", "datasets", "serenedb-hnsw-quant")
+        participant = checkout / "serenedb-hnsw-quant"
+        run.takes(participant, "VB_BINARY")
+        python = run.venv(checkout / ".venv", "-e", str(checkout))
+        data = {"VECTORBENCH_DATA_DIR": str(run.work / "data")}
+        run.sh([str(python), "-m", "vectorbench.cli", "prepare", "--dataset", dataset, "--workers", "8"], checkout,
+               {**data, "PYTHONPATH": "lib"})
+        run.sh(["./benchmark.sh", "--index"], participant,
+               {**data, "VB_BINARY": run.binary(), "VECTORBENCH_DATASET": dataset})
+        return run.load(participant / "results" / f"serenedb-hnsw-quant_{dataset}.json")

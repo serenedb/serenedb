@@ -225,6 +225,16 @@ def test_the_s3_store_signs_every_request_to_its_bucket(s3, tmp_path):
     assert s3[4].get_header("Content-type") == "application/octet-stream"
 
 
+def test_the_s3_store_reads_and_writes_bytes(s3):
+    assert store.read("ccache/ab/cdef") == b"payload"
+    assert store.read("missing") is None
+    store.write("ccache/ab/cdef", b"0123")
+    assert [(r.get_method(), r.full_url) for r in s3] == [("GET", f"{S3_HOST}/pre/ccache/ab/cdef"),
+                                                         ("GET", f"{S3_HOST}/pre/missing"),
+                                                         ("PUT", f"{S3_HOST}/pre/ccache/ab/cdef")]
+    assert (s3[2].data, s3[2].get_header("Content-length")) == (b"0123", "4")
+
+
 def test_the_s3_store_retries_transient_failures_only(monkeypatch, s3, tmp_path):
     src = tmp_path / "src"
     src.write_bytes(b"0123456789")

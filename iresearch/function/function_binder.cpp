@@ -14,6 +14,7 @@
 #include "iresearch/function/cast_rules.hpp"
 #include "iresearch/function/macro_function.hpp"
 #include "iresearch/function/type_constructor.hpp"
+#include "iresearch/main/query_result.hpp"
 #include "iresearch/planner/expression/bound_aggregate_expression.hpp"
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
@@ -22,6 +23,7 @@
 #include "iresearch/planner/expression_binder.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/binder.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 
 #include <absl/base/attributes.h>
 #include <absl/container/btree_map.h>
@@ -601,11 +603,20 @@ optional_idx FunctionBinder::BindFunctionFromArguments(const Identifier &name, c
 	// Check if there is any overload that supports implicit argument names.
 	if (AnyOverloadSupportsImplicitArgumentNames(functions)) {
 		// If so, we can attempt to salvage the call by implicitly naming the positional arguments and retrying again
-		for (auto &[name, expr] : arguments) {
-			if (name.empty()) {
+		std::vector<bool> renamable(arguments.size());
+		irs::containers::FlatHashSet<std::string_view> spelled;
+		for (idx_t i = 0; i < arguments.size(); i++) {
+			auto &[name, expr] = arguments[i];
+			const bool implicit = name.empty();
+			if (implicit) {
 				name = expr->GetAlias();
 			}
+			renamable[i] = spelled.insert(name.GetIdentifierName()).second && implicit && !name.empty();
 		}
+		QueryResult::DeduplicateNames(
+		    arguments.size(), [&](idx_t i) -> const std::string & { return arguments[i].first.GetIdentifierName(); },
+		    [&](idx_t i, std::string &&unique_name) { arguments[i].first = Identifier(std::move(unique_name)); },
+		    [&](idx_t i) { return renamable[i]; }, ":");
 
 		positional.clear();
 		named.clear();
@@ -1192,7 +1203,7 @@ static void ExtractCollationFromType(const LogicalType &source_type, const Logic
 			}
 		} else {
 			// Use positional indexing, as not both source_type and target_type are named.
-			for (idx_t i = 0; i < MinValue(target_children.size(), source_children.size()); i++) {
+			for (idx_t i = 0; i < std::min(target_children.size(), source_children.size()); i++) {
 				auto &field = collations.GetField(CollationFieldName(target_type, i));
 				ExtractCollationFromType(source_children[i].second, target_children[i].second, field);
 			}
@@ -1437,7 +1448,7 @@ static void InferTemplateType(ClientContext &context, const LogicalType &source,
 			const auto &source_children = StructType::GetChildTypes(source);
 			const auto &target_children = StructType::GetChildTypes(target);
 
-			const auto common_children = MinValue(source_children.size(), target_children.size());
+			const auto common_children = std::min(source_children.size(), target_children.size());
 			for (idx_t i = 0; i < common_children; i++) {
 				const auto &source_child_type = source_children[i].second;
 				const auto &target_child_type = target_children[i].second;
@@ -1784,7 +1795,7 @@ FunctionBinder::ResolveFunction(std::shared_ptr<const AggregateFunction> functio
 		bind_info = bound_function.GetCallbacks().GetBindCallback()(input);
 
 		// we may have lost some arguments in the bind
-		children.resize(MinValue(bound_function.GetArguments().size(), children.size()));
+		children.resize(std::min(bound_function.GetArguments().size(), children.size()));
 		VerifyArgumentCount(bound_function, argument_names.size(), children.size());
 	}
 
@@ -1866,7 +1877,7 @@ FunctionBinder::ResolveFunction(std::shared_ptr<const WindowFunction> function_p
 		BindWindowFunctionInput input(context, bound_function, children, argument_names, order_types, arg_order_types);
 		bind_info = bound_function.GetBindCallback()(input);
 		// we may have lost some arguments in the bind
-		children.resize(MinValue(bound_function.GetArguments().size(), children.size()));
+		children.resize(std::min(bound_function.GetArguments().size(), children.size()));
 		VerifyArgumentCount(bound_function, argument_names.size(), children.size());
 	}
 

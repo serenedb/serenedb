@@ -33,7 +33,6 @@
 #include "iresearch/common/serializer/binary_deserializer.hpp"
 #include "iresearch/common/serializer/memory_stream.hpp"
 #include "iresearch/common/sql_identifier.hpp"
-#include "iresearch/common/types/string.hpp"
 #include "iresearch/common/types/value_map.hpp"
 #include "iresearch/function/scalar/variant_utils.hpp"
 
@@ -250,10 +249,8 @@ Value Value::MinimumValue(const LogicalType &type) {
 		return Value::TIME(dtime_t(0));
 	case LogicalTypeId::TIME_NS:
 		return Value::TIME_NS(dtime_ns_t(0));
-	case LogicalTypeId::TIMESTAMP: {
-		const auto date = Date::FromDate(Timestamp::MIN_YEAR, Timestamp::MIN_MONTH, Timestamp::MIN_DAY);
-		return Value::TIMESTAMP(date, dtime_t(0));
-	}
+	case LogicalTypeId::TIMESTAMP:
+		return Value::TIMESTAMP(timestamp_t(timestamp_t::ninfinity().value + 1));
 	case LogicalTypeId::TIMESTAMP_SEC: {
 		// Get the minimum timestamp and convert it to timestamp_sec_t.
 		const auto min_ts = MinimumValue(LogicalType::TIMESTAMP).GetValue<timestamp_t>();
@@ -266,28 +263,15 @@ Value Value::MinimumValue(const LogicalType &type) {
 		const timestamp_ms_t ts(min_ts.value / Interval::MICROS_PER_MSEC);
 		return Value::TIMESTAMPMS(ts);
 	}
-	case LogicalTypeId::TIMESTAMP_NS: {
-		// Clear the fractional day.
-		auto min_ns = NumericLimits<int64_t>::Minimum();
-		min_ns /= Interval::NANOS_PER_DAY;
-		min_ns *= Interval::NANOS_PER_DAY;
-		return Value::TIMESTAMPNS(timestamp_ns_t(min_ns));
-	}
+	case LogicalTypeId::TIMESTAMP_NS:
+		return Value::TIMESTAMPNS(timestamp_ns_t(timestamp_ns_t::ninfinity().value + 1));
 	case LogicalTypeId::TIME_TZ:
 		//	"00:00:00+1559" from the PG docs, but actually 00:00:00+15:59:59
 		return Value::TIMETZ(dtime_tz_t(dtime_t(0), dtime_tz_t::MAX_OFFSET));
-	case LogicalTypeId::TIMESTAMP_TZ: {
-		const auto date = Date::FromDate(Timestamp::MIN_YEAR, Timestamp::MIN_MONTH, Timestamp::MIN_DAY);
-		const auto ts = Timestamp::FromDatetime(date, dtime_t(0));
-		return Value::TIMESTAMPTZ(timestamp_tz_t(ts));
-	}
-	case LogicalTypeId::TIMESTAMP_TZ_NS: {
-		// Clear the fractional day.
-		auto min_ns = NumericLimits<int64_t>::Minimum();
-		min_ns /= Interval::NANOS_PER_DAY;
-		min_ns *= Interval::NANOS_PER_DAY;
-		return Value::TIMESTAMPTZNS(timestamp_tz_ns_t(min_ns));
-	}
+	case LogicalTypeId::TIMESTAMP_TZ:
+		return Value::TIMESTAMPTZ(timestamp_tz_t(timestamp_tz_t::ninfinity().value + 1));
+	case LogicalTypeId::TIMESTAMP_TZ_NS:
+		return Value::TIMESTAMPTZNS(timestamp_tz_ns_t(timestamp_tz_ns_t::ninfinity().value + 1));
 	case LogicalTypeId::INTERVAL: {
 		const auto min_months = NumericLimits<int32_t>::Minimum();
 		const auto min_days = NumericLimits<int32_t>::Minimum();

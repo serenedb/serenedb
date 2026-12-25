@@ -163,6 +163,10 @@ std::unique_ptr<Expression> MonotonePreimageRule::Apply(LogicalOperator &op, std
 		return nullptr;
 	}
 	auto m = func.Function().GetArgProperties(0).monotonicity;
+	const bool above_zero = m == Monotonicity::NON_DECREASING_ABOVE_ZERO;
+	if (above_zero) {
+		m = Monotonicity::NON_DECREASING;
+	}
 	if (!IsKnownMonotonic(m) || m == Monotonicity::CONSTANT) {
 		return nullptr;
 	}
@@ -193,6 +197,9 @@ std::unique_ptr<Expression> MonotonePreimageRule::Apply(LogicalOperator &op, std
 			return nullptr;
 		}
 		c = std::move(*cast);
+	}
+	if (above_zero && c <= Value::Numeric(c.type(), 0)) {
+		return nullptr;
 	}
 
 	// normalize the comparison so the function is on the left: f(col) OP c
@@ -301,8 +308,8 @@ std::unique_ptr<Expression> MonotonePreimageRule::Apply(LogicalOperator &op, std
 	}
 
 	// clamp to the finite domain
-	a = MaxValue<int64_t>(a, dom_lo);
-	b = MinValue<int64_t>(b, dom_hi);
+	a = std::max<int64_t>(a, dom_lo);
+	b = std::min<int64_t>(b, dom_hi);
 
 	if (a > b) {
 		// empty preimage. On types with ±infinity, f(±inf) is NULL (not false), so returning a plain

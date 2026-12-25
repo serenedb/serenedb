@@ -144,9 +144,9 @@ optional_idx FileSystem::GetAvailableMemory() {
 #ifdef __MVS__
 	struct rlimit limit;
 	int rlim_rc = getrlimit(RLIMIT_AS, &limit);
-	idx_t max_memory = MinValue<idx_t>(limit.rlim_max, UINTPTR_MAX);
+	idx_t max_memory = std::min<idx_t>(limit.rlim_max, UINTPTR_MAX);
 #else
-	idx_t max_memory = MinValue<idx_t>((idx_t)sysconf(_SC_PHYS_PAGES) * (idx_t)sysconf(_SC_PAGESIZE), UINTPTR_MAX);
+	idx_t max_memory = std::min<idx_t>((idx_t)sysconf(_SC_PHYS_PAGES) * (idx_t)sysconf(_SC_PAGESIZE), UINTPTR_MAX);
 #endif
 	if (errno != 0) {
 		return optional_idx();
@@ -244,14 +244,14 @@ std::string FileSystem::PathSeparator(const std::string &path) {
 optional_idx FileSystem::GetAvailableMemory() {
 	ULONGLONG available_memory_kb;
 	if (GetPhysicallyInstalledSystemMemory(&available_memory_kb)) {
-		return MinValue<idx_t>(available_memory_kb * 1000, UINTPTR_MAX);
+		return std::min<idx_t>(available_memory_kb * 1000, UINTPTR_MAX);
 	}
 	// fallback: try GlobalMemoryStatusEx
 	MEMORYSTATUSEX mem_state;
 	mem_state.dwLength = sizeof(MEMORYSTATUSEX);
 
 	if (GlobalMemoryStatusEx(&mem_state)) {
-		return MinValue<idx_t>(mem_state.ullTotalPhys, UINTPTR_MAX);
+		return std::min<idx_t>(mem_state.ullTotalPhys, UINTPTR_MAX);
 	}
 	return optional_idx();
 }
@@ -884,18 +884,6 @@ void FileSystem::RegisterCompressionFilesystem(std::unique_ptr<CompressedFileSys
 
 std::unique_ptr<FileSystem> FileSystem::ExtractSubSystem(const std::string &name) {
 	throw NotImplementedException("%s: Can't extract a sub system on a non-virtual file system", GetName());
-}
-
-void FileSystem::SetDisabledFileSystems(const std::vector<std::string> &names) {
-	throw NotImplementedException("%s: Can't disable file systems on a non-virtual file system", GetName());
-}
-
-bool FileSystem::SubSystemIsDisabled(const std::string &name) {
-	throw NotImplementedException("%s: Non-virtual file system does not have subsystems", GetName());
-}
-
-bool FileSystem::IsDisabledForPath(const std::string &path) {
-	throw NotImplementedException("%s: Non-virtual file system does not have subsystems", GetName());
 }
 
 std::vector<std::string> FileSystem::ListSubSystems() {

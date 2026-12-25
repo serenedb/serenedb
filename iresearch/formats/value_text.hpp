@@ -37,6 +37,7 @@ public:
 	static std::shared_ptr<const TimestampTzZone> ForContext(ClientContext &context);
 	static std::shared_ptr<const TimestampTzZone> ForCalendar(const datetime::Calendar &calendar);
 	static std::shared_ptr<const TimestampTzZone> ForTimeZone(const datetime::TimeZone &time_zone);
+	static std::shared_ptr<const TimestampTzZone> WithoutTable(const datetime::Calendar &calendar);
 
 	bool Gregorian() const {
 		return !calendar;
@@ -51,8 +52,13 @@ public:
 		return OffsetMicros(instant);
 	}
 
+	bool TryDayStart(int64_t local_day, int64_t &instant) const {
+		return (lut && lut->TryDayStart(local_day, instant)) || TryResolveMidnight(local_day, instant);
+	}
+
 private:
 	int64_t OffsetMicros(int64_t instant) const;
+	bool TryResolveMidnight(int64_t local_day, int64_t &instant) const;
 
 	std::shared_ptr<const ZoneLUT> lut;
 	std::shared_ptr<const datetime::TimeZone> time_zone;
@@ -88,7 +94,7 @@ inline bool PostgresFloatShortest(int8_t extra_float_digits) {
 
 template <class T>
 inline int PostgresFloatDigits(int8_t extra_float_digits) {
-	return MaxValue<int>(0, std::numeric_limits<T>::digits10 + extra_float_digits);
+	return std::max<int>(0, std::numeric_limits<T>::digits10 + extra_float_digits);
 }
 
 template <class T>

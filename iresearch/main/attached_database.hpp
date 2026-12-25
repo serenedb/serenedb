@@ -14,6 +14,7 @@
 #include "iresearch/catalog/catalog_entry.hpp"
 #include "iresearch/common/atomic.hpp"
 #include "iresearch/main/valid_checker.hpp"
+#include "iresearch/storage/object_cache.hpp"
 
 namespace duckdb {
 class Catalog;
@@ -82,6 +83,8 @@ struct AttachOptions {
 
 //! The AttachedDatabase represents an attached database instance.
 class AttachedDatabase : public CatalogEntry, public std::enable_shared_from_this<AttachedDatabase> {
+	friend class GlobalObjectCache;
+	GlobalObjectCache::Scope object_cache;
 public:
 	//! Create the built-in system database (without storage).
 	explicit AttachedDatabase(DatabaseInstance &db, AttachedDatabaseType type = AttachedDatabaseType::SYSTEM_DATABASE);

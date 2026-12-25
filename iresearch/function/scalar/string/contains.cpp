@@ -85,6 +85,7 @@ idx_t FindWithFinder(const duckdb_re2::LiteralFinder &finder, absl::string_view 
 }
 
 idx_t FindShort(const unsigned char *haystack, idx_t haystack_size, const unsigned char *needle, idx_t needle_size) {
+	D_ASSERT(needle_size > 1);
 	// start off by performing a memchr to find the first character of the
 	const auto base_offset = FindByte(haystack, haystack_size, needle[0]);
 	if (base_offset == DConstants::INVALID_INDEX) {

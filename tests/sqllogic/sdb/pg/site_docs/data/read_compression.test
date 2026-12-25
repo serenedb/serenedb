@@ -1,0 +1,58 @@
+control substitution on
+
+# DOCS_TEST: copy_gzip
+
+statement ok
+COPY (SELECT 42 AS id) TO '${__TEST_DIR__}/orders.csv.gz' (FORMAT csv, HEADER false, COMPRESSION gzip);
+
+statement ok
+CREATE TABLE orders (id INT);
+
+# DOCS_TEST_RAW
+#| COPY orders FROM 'orders.csv.gz' (FORMAT csv, FILE_COMPRESSION gzip);
+#| SELECT id FROM orders;
+
+# DOCS_TEST_BODY
+
+statement ok
+COPY orders FROM '${__TEST_DIR__}/orders.csv.gz' (FORMAT csv, FILE_COMPRESSION gzip);
+
+query
+SELECT id FROM orders;
+----
+id
+42
+
+# DOCS_TEST: raw_bytes
+
+# DOCS_TEST_RAW
+#| SELECT size = octet_length(content) AS physical_size
+#| FROM read_blob('orders.csv.gz', file_compression = 'none');
+
+# DOCS_TEST_BODY
+
+query
+SELECT size = octet_length(content) AS physical_size
+FROM read_blob('${__TEST_DIR__}/orders.csv.gz', file_compression = 'none');
+----
+physical_size
+t
+
+# DOCS_TEST: osm
+
+statement ok
+COPY (SELECT content FROM read_blob('${TEST_RESOURCES}/duckdb_spatial/test/data/osm/small.osm.pbf'))
+TO '${__TEST_DIR__}/small.osm.pbf.gz' (FORMAT blob, COMPRESSION gzip);
+
+# DOCS_TEST_RAW
+#| SELECT count(*) AS objects
+#| FROM ST_ReadOSM('small.osm.pbf.gz');
+
+# DOCS_TEST_BODY
+
+query
+SELECT count(*) AS objects
+FROM ST_ReadOSM('${__TEST_DIR__}/small.osm.pbf.gz');
+----
+objects
+6

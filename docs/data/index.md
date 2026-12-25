@@ -197,6 +197,10 @@ These forms fail:
 
 The [`read_text`](#read_text) and [`read_blob`](#read_blob) table functions return each file as one row, with all of its content in one value. Each takes one file name, a list of names or a glob pattern. Next to the content, each row holds the file's name, its size and the time it was last changed.
 
+Both functions accept `file_compression`. With `auto`, decompress a `.gz` or `.zst` file if its signature matches the suffix. `gzip` and `zstd` force a codec. `none` reads the original bytes. The `content` column holds the result, while `size` always gives the physical size of the file in bytes.
+
+<SqlLogicTest id="data/read_compression/raw_bytes" />
+
 ### `read_text`
 
 `read_text` returns the content as `VARCHAR`, one row per file:

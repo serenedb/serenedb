@@ -57,6 +57,7 @@ Arrow IPC is the binary format of [Apache Arrow](https://arrow.apache.org/) for 
 
 | Name                | Description                                                                                                                              | Type   | Default         |
 | :------------------ | :--------------------------------------------------------------------------------------------------------------------------------------- | :----- | :-------------- |
+| `file_compression` | With `auto`, decompress a `.gz` or `.zst` file if its signature matches the suffix. `gzip` and `zstd` force a codec. `none` reads the original bytes. This setting applies to the whole file. | `VARCHAR` | `auto` |
 | `filename`          | Whether to add a `filename` column with the file each row comes from.                                                                    | `BOOL` | `false`         |
 | `hive_partitioning` | Whether to interpret the path as a [Hive partitioned path](../partitioned-files.md).                                        | `BOOL` | (auto-detected) |
 | `union_by_name`     | Whether to [unify the columns](../many-files.md) of files with different schemas by name, rather than by position. | `BOOL` | `false`         |

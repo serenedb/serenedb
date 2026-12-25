@@ -18,7 +18,9 @@ Geometry operations run on [Boost.Geometry](https://www.boost.org/doc/libs/relea
 
 `ST_ReadOSM` reads OpenStreetMap PBF files. With the default `file_compression = 'auto'`, it decompresses a `.osm.pbf.gz` or `.osm.pbf.zst` file when its header matches the suffix. Use `gzip` or `zstd` to select the codec regardless of the name, or `none` to read the original bytes. This option applies to the whole file and leaves the compression of individual PBF blocks unchanged.
 
-`ST_ReadSHP` accepts the same option for the `.shp` file. Shapefiles require random access, so a gzip or Zstandard stream raises an error. Decompress the file before reading it. Keep the matching `.shx` and `.dbf` files uncompressed in the same directory. With `auto`, an uncompressed `roads.shp.gz` uses `roads.shx` and `roads.dbf`.
+<SqlLogicTest id="data/read_compression/osm" />
+
+`ST_ReadSHP` and `shapefile_meta` require random access. Decompress a gzip or Zstandard stream before reading it. Keep the matching `.shx` and `.dbf` files uncompressed in the same directory. An uncompressed `roads.shp.gz` uses `roads.shx` and `roads.dbf`.
 
 ## Geometry Operators
 

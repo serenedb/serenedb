@@ -386,6 +386,7 @@ The other direction does not work: `COPY ... FROM STDIN (FORMAT parquet)` fails,
 | :-- | :-- | :-- | :-- |
 | `binary_as_string` | `BOOLEAN` | `false` | Reads binary columns as text, for files whose writer stored text as plain binary. |
 | `encryption_config` | `STRUCT` | none | The key of an encrypted file; see [Parquet Encryption](./parquet-metadata-and-encryption.md). |
+| `file_compression` | `VARCHAR` | `auto` | `auto` checks the signature of `.gz` and `.zst` files. `none` reads the original bytes. An external `gzip` or `zstd` stream cannot be read because the footer needs random access. Use Parquet column compression instead. |
 | `filename` | `BOOLEAN` | `false` | Adds a `filename` column with the path of the file each row came from. |
 | `file_row_number` | `BOOLEAN` | `false` | Adds a `file_row_number` column with the position of each row in its file, counted from 0. |
 | `hive_partitioning` | `BOOLEAN` | detected | Turns `key=value` folder names in the paths into columns. It is on when the paths follow that layout. |

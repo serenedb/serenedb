@@ -174,7 +174,8 @@ When a column gets the wrong type, the value that breaks the type may lie beyond
 | `buffer_size` | Size in bytes of the buffers that hold the file while it is read. It must fit at least four lines, and its value can change read speed a lot. | `BIGINT` | `16 * max_line_size` |
 | `columns` | Names and types of all columns as a struct, for example `{'col1': 'INTEGER', 'col2': 'VARCHAR'}`. Setting it turns off schema detection. | `STRUCT` | (empty) |
 | `comment` | The character that starts a comment. A line that begins with it, after optional spaces, is skipped; on any other line, the text from it to the line's end is dropped. A line break isn't allowed. | `VARCHAR` | (empty) |
-| `compression` | How the file is compressed: `none`, `gzip` or `zstd`. By default the file extension decides, so `t.csv.gz` reads as gzip and `t.csv` as uncompressed. | `VARCHAR` | `auto` |
+| `file_compression` | With `auto`, decompress a `.gz` or `.zst` file if its signature matches the suffix. `gzip` and `zstd` force a codec. `none` reads the original bytes. | `VARCHAR` | `auto` |
+| `compression` | Alias for `file_compression`. If both are given, their values must agree. | `VARCHAR` | `auto` |
 | `dateformat` | The [format](../../reference/sql/functions/date-formatting.md) for reading and writing dates. | `VARCHAR` | (empty) |
 | `date_format` | Another name for `dateformat`, accepted by `COPY` only. | `VARCHAR` | (empty) |
 | `decimal_separator` | The character between the integer and the fraction of a number. | `VARCHAR` | `.` |

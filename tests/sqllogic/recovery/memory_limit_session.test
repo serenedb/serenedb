@@ -13,7 +13,7 @@ SET LOCAL memory_limit = '128MiB';
 
 
 statement ok
-SET max_memory = '256MiB';
+SET memory_limit = '256MiB';
 
 
 statement ok
@@ -21,9 +21,9 @@ COMMIT;
 
 
 query
-SHOW memory_limit;
+SELECT current_setting('memory_limit') AS memory_limit;
 ----
-max_memory
+memory_limit
 256.0 MiB
 
 
@@ -32,7 +32,7 @@ BEGIN;
 
 
 statement ok
-SET LOCAL max_memory = 'none';
+SET LOCAL memory_limit = 'none';
 
 
 statement ok
@@ -44,9 +44,9 @@ COMMIT;
 
 
 query
-SHOW max_memory;
+SELECT current_setting('memory_limit') AS memory_limit;
 ----
-max_memory
+memory_limit
 4.0 GiB
 
 
@@ -66,17 +66,17 @@ SET memory_limit = '64MiB';
 
 connection limited user=mls_user password=mls_pw
 query
-SELECT current_setting('max_memory') AS canonical, current_setting('memory_limit') AS alias, value AS listed
+SELECT current_setting('memory_limit') AS memory_limit, value AS listed
 FROM sdb_settings() WHERE name = 'memory_limit';
 ----
-canonical	alias	listed
-64.0 MiB	64.0 MiB	64.0 MiB
+memory_limit	listed
+64.0 MiB	64.0 MiB
 
 
 query
-SHOW memory_limit;
+SELECT current_setting('memory_limit') AS memory_limit;
 ----
-max_memory
+memory_limit
 4.0 GiB
 
 
@@ -126,9 +126,9 @@ n	p	len
 
 connection spills user=mls_user password=mls_pw
 query
-SHOW memory_limit;
+SELECT current_setting('memory_limit') AS memory_limit;
 ----
-max_memory
+memory_limit
 128.0 MiB
 
 
@@ -139,9 +139,9 @@ COMMIT;
 
 connection spills user=mls_user password=mls_pw
 query
-SHOW memory_limit;
+SELECT current_setting('memory_limit') AS memory_limit;
 ----
-max_memory
+memory_limit
 4.0 GiB
 
 
@@ -170,9 +170,9 @@ COMMIT;
 
 connection limited user=mls_user password=mls_pw
 query
-SHOW memory_limit;
+SELECT current_setting('memory_limit') AS memory_limit;
 ----
-max_memory
+memory_limit
 64.0 MiB
 
 
@@ -225,9 +225,9 @@ ROLLBACK;
 
 connection limited user=mls_user password=mls_pw
 query
-SHOW memory_limit;
+SELECT current_setting('memory_limit') AS memory_limit;
 ----
-max_memory
+memory_limit
 11.7 MiB
 
 
@@ -238,9 +238,9 @@ RESET memory_limit;
 
 connection limited user=mls_user password=mls_pw
 query
-SHOW memory_limit;
+SELECT current_setting('memory_limit') AS memory_limit;
 ----
-max_memory
+memory_limit
 4.0 GiB
 
 
@@ -269,9 +269,9 @@ SELECT set_config('memory_limit', '64MiB', false);
 
 connection limited user=mls_user password=mls_pw
 query
-SHOW memory_limit;
+SELECT current_setting('memory_limit') AS memory_limit;
 ----
-max_memory
+memory_limit
 64.0 MiB
 
 
@@ -282,9 +282,9 @@ RESET ALL;
 
 connection limited user=mls_user password=mls_pw
 query
-SHOW memory_limit;
+SELECT current_setting('memory_limit') AS memory_limit;
 ----
-max_memory
+memory_limit
 4.0 GiB
 
 
@@ -310,9 +310,9 @@ ALTER ROLE mls_user SET memory_limit = '64MiB';
 
 connection stored user=mls_user password=mls_pw
 query
-SHOW memory_limit;
+SELECT current_setting('memory_limit') AS memory_limit;
 ----
-max_memory
+memory_limit
 64.0 MiB
 
 
@@ -328,9 +328,9 @@ RESET memory_limit;
 
 connection stored user=mls_user password=mls_pw
 query
-SHOW memory_limit;
+SELECT current_setting('memory_limit') AS memory_limit;
 ----
-max_memory
+memory_limit
 64.0 MiB
 
 
@@ -341,9 +341,9 @@ SET memory_limit = '8GiB';
 
 connection stored user=mls_user password=mls_pw
 query
-SHOW memory_limit;
+SELECT current_setting('memory_limit') AS memory_limit;
 ----
-max_memory
+memory_limit
 8.0 GiB
 
 

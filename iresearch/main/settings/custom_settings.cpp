@@ -95,11 +95,8 @@ idx_t ParseMaxMemory(DBConfig &config, const Value &input) {
 	});
 }
 
-Value ExactSize(idx_t bytes, const char *unlimited = nullptr) {
-	if (bytes == SharedBudget::kUnlimited) {
-		return unlimited ? Value(unlimited) : Value();
-	}
-	return Value(absl::StrCat(bytes, "B"));
+Value ExactSize(idx_t bytes) {
+	return bytes == SharedBudget::kUnlimited ? Value("none") : Value(absl::StrCat(bytes, "B"));
 }
 
 static idx_t ParseSizeOrZero(const Value &input) {
@@ -1359,7 +1356,7 @@ Value MaxStreamingBufferSizeSetting::GetSetting(const ClientContext &context) {
 }
 
 Value MaxStreamingBufferSizeSetting::GetLocal(const ClientContext &context) {
-	return ExactSize(ClientConfig::GetConfig(context).max_streaming_buffer_size, "none");
+	return ExactSize(ClientConfig::GetConfig(context).max_streaming_buffer_size);
 }
 
 //===----------------------------------------------------------------------===//

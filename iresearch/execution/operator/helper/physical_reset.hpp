@@ -50,7 +50,7 @@ public:
 
 private:
 	static void ResetOption(ClientContext &context, DBConfig &config, const ConfigurationOption &option,
-	                        SetScope effective_scope);
+	                        const char *name, SetScope effective_scope);
 };
 
 } // namespace duckdb

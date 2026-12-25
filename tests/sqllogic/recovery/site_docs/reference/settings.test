@@ -282,18 +282,18 @@ statement ok
 SET memory_limit = '2GiB';
 
 query
-SHOW memory_limit;
+SELECT current_setting('memory_limit') AS memory_limit;
 ----
-max_memory
+memory_limit
 2.0 GiB
 
 statement ok
 RESET memory_limit;
 
 query
-SHOW memory_limit;
+SELECT current_setting('memory_limit') AS memory_limit;
 ----
-max_memory
+memory_limit
 9.3 GiB
 
 # DOCS_TEST: memory_limit_exceeded

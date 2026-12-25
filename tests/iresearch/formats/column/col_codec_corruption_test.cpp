@@ -37,6 +37,7 @@
 #include <iresearch/formats/column/codecs/registry.hpp>
 #include <iresearch/formats/column/codecs/text/string_layout.hpp>
 #include <iresearch/formats/column/col_writer.hpp>
+#include <iresearch/formats/column/column_output.hpp>
 #include <iresearch/formats/column/column_reader.hpp>
 #include <iresearch/formats/column/internal/gather_arms.hpp>
 #include <iresearch/formats/column/read_context.hpp>
@@ -285,6 +286,73 @@ class ColCodecCorruptionTest : public TestBase {
         duckdb::Vector out{c.type, STANDARD_VECTOR_SIZE};
         col->GatherDense(state, anchor, sel, hits, span, out);
       }
+    });
+    ReadOutput(r, *col, c, irs::ScanColumn{irs::ColumnOutput::ByteLength},
+               messages);
+    ReadOutput(r, *col, c, irs::ScanColumn{irs::ColumnOutput::NonZeroLength},
+               messages);
+    if (c.type.id() == duckdb::LogicalTypeId::VARCHAR) {
+      ReadOutput(r, *col, c, irs::ScanColumn{irs::ColumnOutput::CharLength},
+                 messages);
+      ReadOutput(r, *col, c,
+                 irs::ScanColumn{irs::ColumnOutput::Substring, 1, 6}, messages);
+    }
+  }
+
+  void ReadOutput(irs::SegmentReader& r, const irs::ColumnReader& col,
+                  const Case& c, const irs::ScanColumn& column,
+                  std::set<std::string>& messages) {
+    const auto type = column.Type(c.type);
+    const auto scan = [&](auto&& read) {
+      Guarded(messages, [&] {
+        auto state = col.InitScan(r.Ctx());
+        state.column = column;
+        for (uint64_t anchor = 0; anchor < c.rows;
+             anchor += STANDARD_VECTOR_SIZE) {
+          const auto span =
+            std::min<uint64_t>(c.rows - anchor, STANDARD_VECTOR_SIZE);
+          duckdb::Vector out{type, STANDARD_VECTOR_SIZE};
+          read(state, anchor, span, out);
+        }
+      });
+    };
+    scan([&](auto& state, uint64_t, uint64_t span, duckdb::Vector& out) {
+      col.Scan(state, out, span);
+    });
+    scan([&](auto& state, uint64_t anchor, uint64_t span, duckdb::Vector& out) {
+      duckdb::SelectionVector sel{STANDARD_VECTOR_SIZE};
+      duckdb::idx_t hits = 0;
+      for (duckdb::idx_t i = 1; i < span; i += 3) {
+        sel.set_index(hits++, i);
+      }
+      col.GatherDense(state, anchor, sel, hits, span, out);
+    });
+    if (!column.KeepsType()) {
+      duckdb::Connection con{_db};
+      const auto filter = duckdb::ExpressionFilter::CreateComparisonFilter(
+        duckdb::ExpressionType::COMPARE_GREATERTHAN, Value::BIGINT(0));
+      auto filter_state =
+        duckdb::TableFilterState::Initialize(*con.context, *filter);
+      scan(
+        [&](auto& state, uint64_t anchor, uint64_t span, duckdb::Vector& out) {
+          duckdb::SelectionVector sel{STANDARD_VECTOR_SIZE};
+          for (duckdb::idx_t i = 0; i < span; ++i) {
+            sel.set_index(i, i);
+          }
+          col.GatherFilter(state, anchor, span, sel, span, *filter,
+                           *filter_state, irs::NullCheckKind::None, out);
+        });
+    }
+    Guarded(messages, [&] {
+      irs::ColumnReader::PointReader reader{r, col, false, column};
+      std::vector<irs::doc_id_t> batch;
+      for (uint64_t g = 2; g < c.rows; g += 97) {
+        batch.push_back(g);
+      }
+      duckdb::Vector out{type, STANDARD_VECTOR_SIZE};
+      reader.FetchRows(batch, out, 0);
+      duckdb::Vector one{type, 1};
+      reader.FetchRow(c.rows - 1, one, 0);
     });
   }
 

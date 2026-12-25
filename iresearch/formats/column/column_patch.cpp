@@ -188,14 +188,60 @@ void ForEachRun(const ColumnPatch& patch, uint64_t first, uint64_t last,
   }
 }
 
+void CopyEntries(const ColumnPatch::Chunk& chunk, size_t index,
+                 duckdb::Vector& out, duckdb::idx_t at, size_t length) {
+  out.Copy(chunk.values, *duckdb::FlatVector::IncrementalSelectionVector(),
+           chunk.values.size(), index, at, length);
+}
+
+struct DerivedRows {
+  struct Row {
+    duckdb::sel_t entry;
+    duckdb::sel_t at;
+  };
+
+  void Add(const ColumnPatch::Chunk& from, size_t entry, duckdb::idx_t row) {
+    if (&from != chunk) {
+      Flush();
+      chunk = &from;
+    }
+    rows.push_back({.entry = static_cast<duckdb::sel_t>(entry),
+                    .at = static_cast<duckdb::sel_t>(row)});
+  }
+
+  void Flush() {
+    if (rows.empty()) {
+      return;
+    }
+    column.Derive(
+      chunk->values, rows.size(),
+      [&](duckdb::idx_t i) { return rows[i].entry; }, out,
+      [&](duckdb::idx_t i) { return rows[i].at; });
+    rows.clear();
+  }
+
+  const ScanColumn& column;
+  duckdb::Vector& out;
+  const ColumnPatch::Chunk* chunk = nullptr;
+  std::vector<Row> rows;
+};
+
 void ApplyRange(const ColumnPatch& patch, const ScanColumn& column,
                 uint64_t first, uint64_t count, duckdb::Vector& out,
                 duckdb::idx_t at) {
+  if (column.Derived()) {
+    DerivedRows derived{.column = column, .out = out};
+    patch.ForEach(first, first + count,
+                  [&](uint64_t row, const ColumnPatch::Chunk& chunk, size_t i) {
+                    derived.Add(chunk, i, at + (row - first));
+                  });
+    derived.Flush();
+    return;
+  }
   ForEachRun(patch, first, first + count,
              [&](const ColumnPatch::Chunk& chunk, size_t index, uint64_t row,
                  size_t length) {
-               column.Copy(chunk.values, index, length, out,
-                           at + (row - first));
+               CopyEntries(chunk, index, out, at + (row - first), length);
              });
 }
 
@@ -752,6 +798,7 @@ void PatchedColumnReader::ApplySelected(const ScanColumn& column,
                                         const duckdb::SelectionVector& sel,
                                         duckdb::idx_t hits, duckdb::Vector& out,
                                         duckdb::idx_t at) const {
+  DerivedRows derived{.column = column, .out = out};
   duckdb::idx_t i = 0;
   ForEachRun(*_patch, anchor + sel.get_index(0),
              anchor + sel.get_index(hits - 1) + 1,
@@ -765,11 +812,17 @@ void PatchedColumnReader::ApplySelected(const ScanColumn& column,
                  if (i == hits) {
                    return;
                  }
-                 if (anchor + sel.get_index(i) == target) {
-                   column.Copy(chunk.values, index + k, 1, out, at + i);
+                 if (anchor + sel.get_index(i) != target) {
+                   continue;
+                 }
+                 if (column.Derived()) {
+                   derived.Add(chunk, index + k, at + i);
+                 } else {
+                   CopyEntries(chunk, index + k, out, at + i, 1);
                  }
                }
              });
+  derived.Flush();
 }
 
 void PatchedColumnReader::GatherScatter(ScanState& s, uint64_t anchor,
@@ -826,7 +879,13 @@ bool PatchedColumnReader::FetchPoint(PointReader& reader, uint64_t row,
     if (it != chunk->offsets.end() && *it == offset) {
       const auto index =
         static_cast<size_t>(std::distance(chunk->offsets.begin(), it));
-      reader.Column().Copy(chunk->values, index, 1, out, out_offset);
+      if (const auto& column = reader.Column(); column.Derived()) {
+        column.Derive(
+          chunk->values, 1, [&](duckdb::idx_t) { return index; }, out,
+          [&](duckdb::idx_t) { return out_offset; });
+      } else {
+        CopyEntries(*chunk, index, out, out_offset, 1);
+      }
       return duckdb::FlatVector::Validity(chunk->values).RowIsValid(index);
     }
   }

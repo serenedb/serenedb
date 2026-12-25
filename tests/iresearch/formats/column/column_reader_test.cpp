@@ -3184,6 +3184,21 @@ TEST_F(ColumnReaderTest, LengthScansReadTheBlocksUpToTheirStrings) {
         }
       }
     };
+    const auto fetch = [&](const ScanColumn& column) {
+      auto state = col.InitScan(ctx);
+      state.column = column;
+      for (uint64_t pos = 0; pos < kRows; pos += kRgSize) {
+        duckdb::SelectionVector sel{2};
+        sel.set_index(0, 5);
+        sel.set_index(1, 1031);
+        duckdb::Vector result{column.Type(col.Type()), STANDARD_VECTOR_SIZE};
+        col.GatherDense(state, pos, sel, 2, STANDARD_VECTOR_SIZE, result);
+        result.Flatten();
+        const auto* lengths = duckdb::FlatVector::GetData<int64_t>(result);
+        EXPECT_EQ(lengths[0], static_cast<int64_t>(value(pos + 5).size()));
+        EXPECT_EQ(lengths[1], static_cast<int64_t>(value(pos + 1031).size()));
+      }
+    };
     const auto nonempty = [&](uint64_t rows,
                               std::optional<ScanColumn> projected = {}) {
       duckdb::Connection con{Db()};
@@ -3200,8 +3215,12 @@ TEST_F(ColumnReaderTest, LengthScansReadTheBlocksUpToTheirStrings) {
       irs::ColFilterStateCache states;
       irs::ColFilterChain chain;
       chain.Bind(segment, ctx, {&spec, 1}, *con.context, states);
+      duckdb::DataChunk output;
       if (projected) {
-        EXPECT_FALSE(chain.AttachOutputSlot(kS, 0, *projected));
+        output.Initialize(duckdb::Allocator::DefaultAllocator(),
+                          {projected->Type(col.Type())});
+        EXPECT_EQ(chain.AttachOutputSlot(kS, 0, *projected),
+                  projected->Output() == ColumnOutput::CharLength);
       }
       chain.FinishBind();
       uint64_t kept = 0;
@@ -3210,8 +3229,10 @@ TEST_F(ColumnReaderTest, LengthScansReadTheBlocksUpToTheirStrings) {
         for (duckdb::idx_t k = 0; k < STANDARD_VECTOR_SIZE; ++k) {
           sel.set_index(k, k);
         }
+        output.Reset();
         kept += chain.FilterWindow(pos, STANDARD_VECTOR_SIZE, sel,
-                                   STANDARD_VECTOR_SIZE, nullptr);
+                                   STANDARD_VECTOR_SIZE,
+                                   projected ? &output : nullptr);
       }
       return kept;
     };
@@ -3224,9 +3245,9 @@ TEST_F(ColumnReaderTest, LengthScansReadTheBlocksUpToTheirStrings) {
     ASSERT_NO_FATAL_FAILURE(mapping.KeepUntil(0));
     EXPECT_EQ(nonempty(kRows), kRows - (kRows + 12) / 13);
     EXPECT_LT(resident() * 4, strings);
-    EXPECT_EQ(resident_in(0, 1), 0);
+    EXPECT_LT(resident_in(0, 1), kPage);
     ASSERT_NO_FATAL_FAILURE(mapping.KeepUntil(0));
-    const ScanColumn start{ColumnOutput::Substring, {.skip = 0, .take = 30}};
+    const ScanColumn start{ColumnOutput::Substring, 0, 30};
     EXPECT_EQ(nonempty(kRows, start), kRows - (kRows + 12) / 13);
     EXPECT_GE(resident() * 4, strings * 3);
     if (!stored) {
@@ -3238,6 +3259,9 @@ TEST_F(ColumnReaderTest, LengthScansReadTheBlocksUpToTheirStrings) {
     EXPECT_LT(resident() * 4, strings);
     ASSERT_NO_FATAL_FAILURE(mapping.KeepUntil(0));
     ASSERT_NO_FATAL_FAILURE(scan(octets));
+    EXPECT_LT(resident() * 4, strings);
+    ASSERT_NO_FATAL_FAILURE(mapping.KeepUntil(0));
+    ASSERT_NO_FATAL_FAILURE(fetch(octets));
     EXPECT_LT(resident() * 4, strings);
     ASSERT_NO_FATAL_FAILURE(mapping.KeepUntil(0));
     ASSERT_NO_FATAL_FAILURE(scan(values));

@@ -40,7 +40,12 @@ void DeriveInto(const ColumnSegment& segment,
   SDB_ASSERT(count <= STANDARD_VECTOR_SIZE);
   const auto derive = [&](duckdb::Vector& strings, duckdb::idx_t from) {
     read(strings, from);
-    segment.column.Derive(strings, from, count, result, at, rows);
+    segment.column.Derive(
+      strings, count,
+      [&](duckdb::idx_t i)
+        IRS_FORCE_INLINE { return from + rows.get_index(i); },
+      result,
+      [&](duckdb::idx_t i) IRS_FORCE_INLINE { return at + rows.get_index(i); });
   };
   if (segment.column.KeepsType()) {
     derive(result, at);

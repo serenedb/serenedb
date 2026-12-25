@@ -474,8 +474,10 @@ class ColumnReader {
     const auto& m = _segments[block];
     return m.codec->Functions(column.ForBlock(m.statistics).Output());
   }
-  void Readahead(size_t block, ReadContext& ctx, ScanState* s) const noexcept;
-  void PrefetchPrefix(ScanState& s) const;
+  void Readahead(size_t block, ReadContext& ctx, const ScanColumn& column,
+                 ScanState* s) const noexcept;
+  void PrefetchPrefix(size_t block, const codecs::ColumnSegment& segment,
+                      ScanState* s) const;
   uint64_t AheadBytes(size_t block, const ScanState& s) const noexcept;
   bool ReadsPrefix(size_t block, const ScanState& s) const noexcept;
   bool ReadsShared(size_t block, const ScanState& s) const noexcept {

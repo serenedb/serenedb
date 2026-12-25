@@ -334,7 +334,7 @@ bool ColumnReader::NextSegment(BlockWindow& w) const noexcept {
 std::unique_ptr<codecs::ColumnSegment> ColumnReader::Open(
   size_t block, ReadContext& ctx, const ScanColumn& column,
   ScanState* s) const {
-  Readahead(block, ctx, s);
+  Readahead(block, ctx, column, s);
   const auto& m = _segments[block];
   const auto& codec = *m.codec;
   const auto output = column.ForBlock(m.statistics);
@@ -365,10 +365,12 @@ std::unique_ptr<codecs::ColumnSegment> ColumnReader::Open(
   slot.cache = ctx.Cache();
   slot.streams = ctx.Streams();
   segment->block = ctx.RegisterColBlock(m.file_offset, m.byte_size);
+  PrefetchPrefix(block, *segment, s);
   return segment;
 }
 
 void ColumnReader::Readahead(size_t block, ReadContext& ctx,
+                             const ScanColumn& column,
                              ScanState* s) const noexcept {
   const auto* file = ctx.File();
   if (ctx.RandomAccess() || file == nullptr) {
@@ -376,6 +378,10 @@ void ColumnReader::Readahead(size_t block, ReadContext& ctx,
   }
   const auto& first = _segments[block];
   if (s == nullptr) {
+    if (file->IsPaged() && Functions(block, column).prefix_bytes) {
+      file->Hint(first.file_offset, 1);
+      return;
+    }
     file->Hint(first.file_offset, first.byte_size);
     if (first.shared_size != 0) {
       file->Hint(first.shared_offset, first.shared_size);
@@ -468,18 +474,20 @@ void ColumnReader::Readahead(size_t block, ReadContext& ctx,
   s->advised_end = b;
 }
 
-void ColumnReader::PrefetchPrefix(ScanState& s) const {
-  const auto* file = s.ctx->File();
-  if (s.ctx->RandomAccess() || !file || !file->IsPaged() ||
-      !ReadsPrefix(s.window.block, s)) {
+void ColumnReader::PrefetchPrefix(size_t block,
+                                  const codecs::ColumnSegment& segment,
+                                  ScanState* s) const {
+  const auto* file = segment.ctx.File();
+  if (segment.ctx.RandomAccess() || !file || !file->IsPaged() ||
+      !segment.function.prefix_bytes || (s && !ReadsPrefix(block, *s))) {
     return;
   }
-  const auto& m = _segments[s.window.block];
-  const auto& segment = *s.segments.back();
   const auto bytes =
-    segment.function.prefix_bytes(segment.Pin().Ptr(), m.byte_size);
-  s.prefix_row_bytes = static_cast<double>(bytes) / m.tuple_count;
-  file->Hint(m.file_offset, bytes);
+    segment.function.prefix_bytes(segment.Pin().Ptr(), segment.size);
+  if (s) {
+    s->prefix_row_bytes = static_cast<double>(bytes) / segment.count;
+  }
+  file->Hint(_segments[block].file_offset, bytes);
 }
 
 bool ColumnReader::ReadsPrefix(size_t block,
@@ -552,33 +560,33 @@ void ShareState(ColumnReader::ScanState& s, codecs::ColumnSegment& segment) {
 }
 
 double BlockShare(const ColumnReader::ScanState& s) noexcept {
-  return static_cast<double>(s.st.scan_state->rows_read) /
+  return static_cast<double>(s.st.rows_read) /
          std::max<uint64_t>(1, s.segments.back()->count);
 }
 
 }  // namespace
 
 double ReadShare(const ColumnReader::ScanState& s) noexcept {
-  return s.st.scan_state ? std::max(s.read_share, BlockShare(s)) : s.read_share;
+  return s.segments.empty() ? s.read_share
+                            : std::max(s.read_share, BlockShare(s));
 }
 
 void ColumnReader::OpenScanSegment(ScanState& s) const {
   const auto share = ReadShare(s);
-  if (s.st.scan_state) {
+  if (!s.segments.empty()) {
     s.read_share = BlockShare(s);
+  }
+  if (s.st.scan_state) {
     s.st.previous_states.emplace_back(std::move(s.st.scan_state));
   }
   auto& segment =
     *s.segments.emplace_back(Open(s.window.block, *s.ctx, s.column, &s));
-  PrefetchPrefix(s);
   ShareState(s, segment);
   s.opened_block = s.window.block;
   s.st.scan_state = segment.function.init_scan(segment);
-  if (s.st.scan_state) {
-    s.st.scan_state->rows_expected =
-      static_cast<uint64_t>(share * segment.count);
-  }
   s.st.internal_index = 0;
+  s.st.rows_read = 0;
+  s.st.rows_expected = static_cast<uint64_t>(share * segment.count);
 }
 
 void ColumnReader::BeginScanVector(ScanState& s) const {
@@ -684,6 +692,7 @@ duckdb::idx_t ColumnReader::ScanVector(ScanState& s, duckdb::Vector& result,
         CertifyStrings(s, segment, result);
       }
       s.st.offset_in_column += scan_count;
+      s.st.rows_read += scan_count;
       remaining -= scan_count;
     }
     if (remaining > 0) {
@@ -990,6 +999,7 @@ void ColumnReader::SelectAcross(ScanState& s,
     const auto& segment = *s.segments.back();
     segment.function.select(segment, s.st, rows, out, at + i, piece, end - i,
                             duckdb::ScanVectorType::SCAN_FLAT_VECTOR);
+    s.st.rows_read += end - i;
     const auto taken = sel.get_index(end - 1) + 1 - row;
     Advance(s, taken);
     row += taken;
@@ -1024,6 +1034,7 @@ bool ColumnReader::SelectNative(ScanState& s,
   }
   if (within) {
     function.select(segment, s.st, span, out, at, sel, hits, scan_type);
+    s.st.rows_read += hits;
     Advance(s, span);
   } else {
     SelectAcross(s, sel, hits, span, out, at);
@@ -1150,6 +1161,7 @@ duckdb::idx_t ColumnReader::FilterBlock(
     }
     function.filter(seg, s.st, span, result, sel, approved, filter,
                     filter_state);
+    s.st.rows_read += s.st.filter_only ? 0 : approved;
     Advance(s, span);
     SkipValidity(s, span);
   } else if (within_segment && null_check != NullCheckKind::None &&

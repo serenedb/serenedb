@@ -125,6 +125,11 @@ static bool CanReplaceConstantOrNull(const TableFilter &table_filter) {
 	auto &func = expr_filter.expr->Cast<BoundFunctionExpression>();
 	if (ConstantOrNull::IsConstantOrNull(func, Value::BOOLEAN(true))) {
 		for (auto child = ++func.GetChildren().begin(); child != func.GetChildren().end(); child++) {
+			if (const auto function = ExpressionFilter::GetColumnFunction(**child);
+			    function && function->kind != ExpressionFilter::ColumnFunction::Kind::SUBSTRING &&
+			    function->input->GetExpressionType() == ExpressionType::BOUND_REF) {
+				continue;
+			}
 			switch (child->get()->GetExpressionType()) {
 			case ExpressionType::BOUND_REF:
 			case ExpressionType::VALUE_CONSTANT:

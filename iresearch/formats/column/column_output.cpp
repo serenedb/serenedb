@@ -52,9 +52,8 @@ std::optional<ScanColumn> ScanColumn::Of(const duckdb::Expression& expr) {
       first < 1 || first > kMax || count < 0 || first - 1 > kMax - count) {
     return std::nullopt;
   }
-  return ScanColumn{ColumnOutput::Substring,
-                    {.skip = static_cast<uint32_t>(first - 1),
-                     .take = static_cast<uint32_t>(count)}};
+  return ScanColumn{ColumnOutput::Substring, static_cast<uint32_t>(first - 1),
+                    static_cast<uint32_t>(count)};
 }
 
 std::optional<ScanFilter> ScanFilter::Of(const duckdb::Expression& expr) {

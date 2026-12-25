@@ -1059,7 +1059,8 @@ struct Outputs {
   bool ReadsEncoded() { return !kFromSizes<Leaf, O> && strings.ReadsEncoded(); }
 
   bool WholePays(const RowsAsked& asked) {
-    return (asked.decodes && asked.count * 2 > STANDARD_VECTOR_SIZE) ||
+    return (!kFromSizes<Leaf, O> && asked.decodes &&
+            asked.count * 2 > STANDARD_VECTOR_SIZE) ||
            RowsPayWhole(asked);
   }
 
@@ -1214,37 +1215,40 @@ struct DictionaryScan final : SegmentScanState {
     return *code_sel;
   }
 
-  void ScanFlat(duckdb::Vector& result, idx_t result_offset, idx_t start,
-                idx_t count) {
-    const auto& codes = Codes(start, count);
+  void ScanFlat(const ColumnScanState& state, duckdb::Vector& result,
+                idx_t result_offset, idx_t count) {
+    const auto& codes = Codes(state.GetPositionInSegment(), count);
     if (streams) {
       dictionary.Strings().EnsureThrough(batch_max);
     }
     dictionary.Write(
-      Ask(count, start, count, !streams && count * 2 >= STANDARD_VECTOR_SIZE),
+      Ask(state, count, count, !streams && count * 2 >= STANDARD_VECTOR_SIZE),
       [&](idx_t i) { return codes.get_index(i); },
       [result_offset](idx_t i) { return result_offset + i; }, result);
   }
 
-  void ScanVector(duckdb::Vector& result, idx_t start, idx_t count) {
-    if (count != STANDARD_VECTOR_SIZE || streams) {
-      ScanFlat(result, 0, start, count);
+  void ScanVector(const ColumnScanState& state, duckdb::Vector& result,
+                  idx_t count) {
+    if (count != STANDARD_VECTOR_SIZE || streams ||
+        !ServesWhole(Ask(state, count, count, true))) {
+      ScanFlat(state, result, 0, count);
       return;
     }
-    rows_read += count;
     const auto& whole = dictionary.Whole();
-    result.Dictionary(whole, Codes(start, count), count);
+    result.Dictionary(whole, Codes(state.GetPositionInSegment(), count), count);
   }
 
-  void Select(duckdb::Vector& result, idx_t result_offset, idx_t start,
-              idx_t vector_count, const duckdb::SelectionVector& sel,
-              idx_t sel_count, duckdb::ScanVectorType scan_type) {
+  void Select(const ColumnScanState& state, duckdb::Vector& result,
+              idx_t result_offset, idx_t vector_count,
+              const duckdb::SelectionVector& sel, idx_t sel_count,
+              duckdb::ScanVectorType scan_type) {
     SDB_ASSERT(!streams);
-    const auto& codes = Codes(start, vector_count, sel, sel_count);
+    const auto& codes =
+      Codes(state.GetPositionInSegment(), vector_count, sel, sel_count);
     const bool flat = scan_type == duckdb::ScanVectorType::SCAN_FLAT_VECTOR;
-    const auto asked = Ask(sel_count, start, vector_count,
+    const auto asked = Ask(state, sel_count, vector_count,
                            !flat && sel_count * 4 >= vector_count);
-    if (!flat && (dictionary.Ready() || dictionary.WholePays(asked))) {
+    if (!flat && ServesWhole(asked)) {
       result.Dictionary(dictionary.Whole(), codes, sel_count);
       return;
     }
@@ -1253,10 +1257,10 @@ struct DictionaryScan final : SegmentScanState {
       [result_offset](idx_t i) { return result_offset + i; }, result);
   }
 
-  void Filter(duckdb::Vector& result, idx_t start, idx_t vector_count,
-              duckdb::SelectionVector& sel, idx_t& sel_count,
-              const duckdb::TableFilter& filter,
-              duckdb::TableFilterState& filter_state, bool filter_only) {
+  void Filter(const ColumnScanState& state, duckdb::Vector& result,
+              idx_t vector_count, duckdb::SelectionVector& sel,
+              idx_t& sel_count, const duckdb::TableFilter& filter,
+              duckdb::TableFilterState& filter_state) {
     SDB_ASSERT(!streams);
     const bool dense = sel_count * 4 >= vector_count;
     const auto& expr = *filter.Cast<duckdb::ExpressionFilter>().expr;
@@ -1278,24 +1282,24 @@ struct DictionaryScan final : SegmentScanState {
       return;
     }
     const bool every_row = !lazy && verdicts.Matches() == dict_count;
-    if (every_row && filter_only) {
+    if (every_row && state.filter_only) {
       return;
     }
-    const auto& codes = Codes(start, vector_count);
+    const auto& codes = Codes(state.GetPositionInSegment(), vector_count);
     if (lazy) {
       FilterTouchedEntries(expr, codes, vector_count, sel, sel_count,
                            filter_state);
     } else if (!every_row) {
       sel_count = verdicts.KeepAccepted(codes, sel, sel_count, vector_count);
     }
-    if (filter_only) {
+    if (state.filter_only) {
       return;
     }
     const auto& strings = dictionary.Strings();
     const auto asked =
-      Ask(sel_count, start, vector_count,
+      Ask(state, sel_count, vector_count,
           (strings.room || dense) && verdicts.Matches() * 4 >= dict_count);
-    if (dictionary.Ready() || dictionary.WholePays(asked)) {
+    if (ServesWhole(asked)) {
       result.Dictionary(dictionary.Whole(), codes, vector_count);
       return;
     }
@@ -1336,15 +1340,20 @@ struct DictionaryScan final : SegmentScanState {
     }
   }
 
-  RowsAsked Ask(idx_t count, idx_t start, idx_t span, bool decodes) noexcept {
-    rows_read += count;
+  RowsAsked Ask(const ColumnScanState& state, idx_t count, idx_t span,
+                bool decodes) noexcept {
     return {
       .count = count,
       .span = span,
-      .rest = dictionary.Strings().entries.header.row_count - start,
-      .seen = std::max(rows_expected, rows_read),
+      .rest = dictionary.Strings().entries.header.row_count -
+              state.GetPositionInSegment(),
+      .seen = std::max(state.rows_expected, state.rows_read + count),
       .decodes = decodes,
     };
+  }
+
+  bool ServesWhole(const RowsAsked& asked) {
+    return dictionary.Ready() || dictionary.WholePays(asked);
   }
 
   void UnpackCodes(idx_t start, idx_t count) {

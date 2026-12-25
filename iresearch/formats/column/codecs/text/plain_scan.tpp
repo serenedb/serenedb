@@ -90,8 +90,9 @@ struct PlainScan final : SegmentScanState {
     entries.DecodeAll();
   }
 
-  void ScanFlat(duckdb::Vector& result, idx_t result_offset, idx_t start,
-                idx_t count) {
+  void ScanFlat(const ColumnScanState& state, duckdb::Vector& result,
+                idx_t result_offset, idx_t count) {
+    const auto start = state.GetPositionInSegment();
     entries.Allocate();
     if (entries.streams) {
       Stream(result, result_offset, start, count);
@@ -102,14 +103,17 @@ struct PlainScan final : SegmentScanState {
                              static_cast<uint32_t>(start + count));
   }
 
-  void ScanVector(duckdb::Vector& result, idx_t start, idx_t count) {
-    ScanFlat(result, 0, start, count);
+  void ScanVector(const ColumnScanState& state, duckdb::Vector& result,
+                  idx_t count) {
+    ScanFlat(state, result, 0, count);
   }
 
-  void Select(duckdb::Vector& result, idx_t result_offset, idx_t start,
-              idx_t span, const duckdb::SelectionVector& rows, idx_t count,
+  void Select(const ColumnScanState& state, duckdb::Vector& result,
+              idx_t result_offset, idx_t span,
+              const duckdb::SelectionVector& rows, idx_t count,
               duckdb::ScanVectorType) {
     SDB_ASSERT(!entries.streams);
+    const auto start = state.GetPositionInSegment();
     entries.Allocate();
     entries.leaf->Select(
       entries, result, result_offset, count,

@@ -264,7 +264,7 @@ slices
 
 
 query
-SELECT memory_usage_bytes > (SELECT bytes FROM cc_cache) AS cached FROM sdb_memory() WHERE tag = 'OBJECT_CACHE';
+SELECT memory_usage_bytes - (SELECT bytes FROM cc_cache) > 1000000 AS cached FROM sdb_memory() WHERE tag = 'OBJECT_CACHE';
 ----
 cached
 f
@@ -278,7 +278,7 @@ slices
 
 
 query
-SELECT memory_usage_bytes > (SELECT bytes FROM cc_cache) AS cached FROM sdb_memory() WHERE tag = 'OBJECT_CACHE';
+SELECT memory_usage_bytes - (SELECT bytes FROM cc_cache) > 1000000 AS cached FROM sdb_memory() WHERE tag = 'OBJECT_CACHE';
 ----
 cached
 t

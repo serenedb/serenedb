@@ -119,11 +119,9 @@ using OutputValue = decltype(OutputOf<O>(duckdb::string_t{}));
 class ScanColumn {
  public:
   constexpr ScanColumn() = default;
-  constexpr explicit ScanColumn(ColumnOutput output,
-                                OutputArgs args = {}) noexcept
-    : _args{.skip = args.skip,
-            .take = args.take,
-            .uncut = args.skip == 0 ? args.take : 0},
+  constexpr explicit ScanColumn(ColumnOutput output, uint32_t skip = 0,
+                                uint32_t take = 0) noexcept
+    : _args{.skip = skip, .take = take, .uncut = skip == 0 ? take : 0},
       _output{output} {}
 
   static std::optional<ScanColumn> Of(const duckdb::Expression& expr);
@@ -132,7 +130,8 @@ class ScanColumn {
     auto column = *this;
     column._args.ascii =
       Derived() && stats.GetType().id() == duckdb::LogicalTypeId::VARCHAR &&
-      !duckdb::StringStats::CanContainUnicode(stats);
+      ((_output == ColumnOutput::Substring && _args.take == 0) ||
+       !duckdb::StringStats::CanContainUnicode(stats));
     if (column._args.ascii && _output == ColumnOutput::CharLength) {
       column._output = ColumnOutput::ByteLength;
     }
@@ -160,50 +159,38 @@ class ScanColumn {
                        : duckdb::LogicalType{duckdb::LogicalType::BIGINT};
   }
 
-  void Derive(const duckdb::Vector& values, duckdb::idx_t from,
-              duckdb::idx_t count, duckdb::Vector& out, duckdb::idx_t at,
-              const duckdb::SelectionVector& rows =
-                *duckdb::FlatVector::IncrementalSelectionVector()) const {
+  template<typename From, typename To>
+  void Derive(const duckdb::Vector& values, duckdb::idx_t count, From from,
+              duckdb::Vector& out, To to) const {
     SDB_ASSERT(Derived());
     if (KeepsType() && &out != &values) {
       duckdb::StringVector::AddHeapReference(out, values);
     }
     Resolve(_output, [&]<ColumnOutput O>() IRS_FORCE_INLINE {
       if constexpr (O != ColumnOutput::Values) {
-        Map(values, from, count, out, at, rows,
+        Map(values, count, from, out, to,
             [args = _args](const duckdb::string_t& value)
               IRS_FORCE_INLINE { return OutputOf<O>(value, args); });
       }
     });
   }
 
-  void Copy(const duckdb::Vector& source, duckdb::idx_t from,
-            duckdb::idx_t count, duckdb::Vector& out, duckdb::idx_t at) const {
-    if (Derived()) {
-      Derive(source, from, count, out, at);
-      return;
-    }
-    out.Copy(source, *duckdb::FlatVector::IncrementalSelectionVector(),
-             from + count, from, at, count);
-  }
-
   bool operator==(const ScanColumn&) const = default;
 
  private:
-  template<typename F>
-  static void Map(const duckdb::Vector& values, duckdb::idx_t from,
-                  duckdb::idx_t count, duckdb::Vector& out, duckdb::idx_t at,
-                  const duckdb::SelectionVector& rows, F&& map) {
+  template<typename From, typename To, typename F>
+  static void Map(const duckdb::Vector& values, duckdb::idx_t count, From from,
+                  duckdb::Vector& out, To to, F&& map) {
     using T = decltype(map(duckdb::string_t{}));
-    auto* data = duckdb::FlatVector::GetDataMutable<T>(out) + at;
+    auto* data = duckdb::FlatVector::GetDataMutable<T>(out);
     auto& validity = duckdb::FlatVector::ValidityMutable(out);
     if (values.GetVectorType() == duckdb::VectorType::FLAT_VECTOR &&
         duckdb::FlatVector::Validity(values).CannotHaveNull() &&
-        validity.CannotHaveNull() && !rows.IsSet()) {
+        validity.CannotHaveNull()) {
       const auto* strings =
-        duckdb::FlatVector::GetData<duckdb::string_t>(values) + from;
+        duckdb::FlatVector::GetData<duckdb::string_t>(values);
       for (duckdb::idx_t i = 0; i < count; ++i) {
-        data[i] = map(strings[i]);
+        data[to(i)] = map(strings[from(i)]);
       }
       return;
     }
@@ -212,13 +199,12 @@ class ScanColumn {
     const auto* strings =
       duckdb::UnifiedVectorFormat::GetData<duckdb::string_t>(format);
     for (duckdb::idx_t i = 0; i < count; ++i) {
-      const auto row = rows.get_index(i);
-      const auto source = format.sel->get_index(from + row);
+      const auto source = format.sel->get_index(from(i));
       if (format.validity.RowIsValid(source)) {
-        data[row] = map(strings[source]);
-        validity.SetValid(at + row);
+        data[to(i)] = map(strings[source]);
+        validity.SetValid(to(i));
       } else {
-        validity.SetInvalid(at + row);
+        validity.SetInvalid(to(i));
       }
     }
   }

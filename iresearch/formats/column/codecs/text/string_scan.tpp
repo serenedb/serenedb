@@ -295,7 +295,9 @@ struct EntryFrames {
 
   IRS_NO_INLINE void DecodeFrame(uint32_t f) {
     SDB_ASSERT(!decoded[f]);
-    leaf->DecodeFrame(*this, f, FrameOut(f));
+    auto* out = FrameOut(f);
+    leaf->DecodeFrame(*this, f, out);
+    std::memset(out + frames[f].raw_len, 0, kFrameSlack);
     decoded[f] = 1;
     ++decoded_count;
   }
@@ -567,11 +569,10 @@ void ScanVector(const ColumnSegment&, ColumnScanState& state, idx_t scan_count,
                 duckdb::ScanVectorType scan_type) {
   auto& scan = state.scan_state->Cast<Scan>();
   if (scan_type == duckdb::ScanVectorType::SCAN_ENTIRE_VECTOR) {
-    scan.ScanVector(result, state.GetPositionInSegment(), scan_count);
+    scan.ScanVector(state, result, scan_count);
     return;
   }
-  scan.ScanFlat(result, result_offset, state.GetPositionInSegment(),
-                scan_count);
+  scan.ScanFlat(state, result, result_offset, scan_count);
 }
 
 template<typename Scan>
@@ -580,8 +581,7 @@ void Select(const ColumnSegment&, ColumnScanState& state, idx_t vector_count,
             const duckdb::SelectionVector& sel, idx_t sel_count,
             duckdb::ScanVectorType scan_type) {
   state.scan_state->Cast<Scan>().Select(
-    result, result_offset, state.GetPositionInSegment(), vector_count, sel,
-    sel_count, scan_type);
+    state, result, result_offset, vector_count, sel, sel_count, scan_type);
 }
 
 template<typename Scan>
@@ -589,9 +589,8 @@ void Filter(const ColumnSegment&, ColumnScanState& state, idx_t vector_count,
             duckdb::Vector& result, duckdb::SelectionVector& sel,
             idx_t& sel_count, const duckdb::TableFilter& filter,
             duckdb::TableFilterState& filter_state) {
-  state.scan_state->Cast<Scan>().Filter(result, state.GetPositionInSegment(),
-                                        vector_count, sel, sel_count, filter,
-                                        filter_state, state.filter_only);
+  state.scan_state->Cast<Scan>().Filter(state, result, vector_count, sel,
+                                        sel_count, filter, filter_state);
 }
 
 template<typename Scan>
@@ -750,6 +749,7 @@ template<typename Scan, typename Compression,
 consteval Codec StringCodec() {
   static_assert(Compression::kCodec == Scan::kCodec);
   static_assert(Compression::kShape == Scan::kShape);
+  static_assert(kStringOutputs<Scan>.front());
   return {
     .type = CodecOf(Scan::kShape, Scan::kCodec),
     .compression = {&kFunction, 1},

@@ -71,9 +71,6 @@ struct SegmentScanState {
   T& Cast() noexcept {
     return utils::downCast<T>(*this);
   }
-
-  uint64_t rows_read = 0;
-  uint64_t rows_expected = 0;
 };
 
 struct SharedScanState {
@@ -110,6 +107,8 @@ struct ColumnScanState {
   uint64_t offset_in_column = 0;
   uint64_t internal_index = 0;
   uint64_t last_offset = 0;
+  uint64_t rows_read = 0;
+  uint64_t rows_expected = 0;
   bool dynamic_filter = false;
   bool filter_only = false;
 };

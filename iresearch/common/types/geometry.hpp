@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <utility>
 #include "iresearch/common/query_location.hpp"
+#include "iresearch/utils/shared.hpp"
 
 #include <absl/base/internal/endian.h>
 
@@ -372,7 +373,7 @@ public:
 		return value;
 	}
 
-	std::pair<GeometryType, VertexType> ReadHeader() {
+	IRS_FORCE_INLINE std::pair<GeometryType, VertexType> ReadHeader() {
 		const auto byte_order = Read<uint8_t>();
 		if (byte_order != 1) {
 			throw InvalidInputException("Unsupported byte order %d in WKB", byte_order);

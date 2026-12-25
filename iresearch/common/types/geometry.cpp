@@ -871,29 +871,25 @@ private:
 	VertexType vertex_type;
 };
 
-class NanAxes {
+class NanProbe {
 public:
 	template <typename VERTEX_TYPE>
 	void Add(const VERTEX_TYPE &vertex) {
-		x |= std::isnan(vertex.x);
-		y |= std::isnan(vertex.y);
+		sum += vertex.x + vertex.y;
 		if constexpr (VERTEX_TYPE::HAS_Z) {
-			z |= std::isnan(vertex.z);
+			sum += vertex.z;
 		}
 		if constexpr (VERTEX_TYPE::HAS_M) {
-			m |= std::isnan(vertex.m);
+			sum += vertex.m;
 		}
 	}
 
-	bool IsEmpty() const {
-		return !x && !y && !z && !m;
+	bool MayHaveNan() const {
+		return std::isnan(sum);
 	}
 
 private:
-	bool x = false;
-	bool y = false;
-	bool z = false;
-	bool m = false;
+	double sum = 0;
 };
 
 bool IsStoredPoint(const string_t &wkb) {
@@ -1067,13 +1063,13 @@ static uint32_t ParseVerticesInternal(WKBReader &reader, GeometryExtent &extent,
 	const auto ptr = const_data_ptr_cast(reader.Reserve(vert_count * sizeof(VERTEX_TYPE)));
 	if (NAN_ORDINATE == NanOrdinate::UNKNOWN && !check_nan) {
 		auto known = extent;
-		NanAxes nan_axes;
+		NanProbe probe;
 		for (uint32_t vert_idx = 0; vert_idx < vert_count; vert_idx++) {
 			const auto vertex = Load<VERTEX_TYPE>(ptr + vert_idx * sizeof(VERTEX_TYPE));
 			known.Extend<NanOrdinate::MISSING>(vertex);
-			nan_axes.Add(vertex);
+			probe.Add(vertex);
 		}
-		if (nan_axes.IsEmpty()) {
+		if (!probe.MayHaveNan()) {
 			extent = known;
 			return vert_count;
 		}

@@ -7,8 +7,10 @@
 #include "iresearch/parser/expression/star_expression.hpp"
 #include "iresearch/parser/expression/columnref_expression.hpp"
 #include "iresearch/parser/parser.hpp"
+#include "iresearch/parser/query_node/select_node.hpp"
 #include "iresearch/parser/statement/copy_database_statement.hpp"
 #include "iresearch/parser/statement/copy_statement.hpp"
+#include "iresearch/parser/tableref/file_ref.hpp"
 #include "iresearch/parser/peg/transformer/peg_transformer.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
@@ -133,6 +135,28 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformCopySelect(
   auto& info = *statement->info;
   info.select_statement = std::move(query->node);
   SetFile(info, std::move(path), options);
+  return statement;
+}
+
+std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformCopyFile(
+  PEGTransformer& transformer, std::string source,
+  const std::optional<std::vector<std::string>>& columns,
+  std::unique_ptr<ParsedExpression> path,
+  const std::optional<std::vector<GenericCopyOption>>& options) {
+  auto rows = std::make_unique<SelectNode>();
+  rows->from_table = std::make_unique<FileRef>(std::move(source));
+  if (columns) {
+    rows->select_list.reserve(columns->size());
+    for (const auto& column : *columns) {
+      rows->select_list.push_back(
+        std::make_unique<ColumnRefExpression>(Identifier{column}));
+    }
+  } else {
+    rows->select_list.push_back(std::make_unique<StarExpression>());
+  }
+  auto statement = std::make_unique<CopyStatement>();
+  statement->info->select_statement = std::move(rows);
+  SetFile(*statement->info, std::move(path), options);
   return statement;
 }
 

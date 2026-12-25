@@ -54,6 +54,7 @@ SQLStatement:
     - CopyStatement
     - CopyVariations
     - CopySelect
+    - CopyFile
     - CopyFromDatabase
     - CopyTable
     - CreateStatement

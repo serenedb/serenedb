@@ -6,7 +6,6 @@
 #include "iresearch/common/typedefs.hpp"
 
 #include <absl/algorithm/container.h>
-#include <absl/base/internal/endian.h>
 #include <absl/strings/ascii.h>
 
 #include <cmath>
@@ -371,68 +370,8 @@ std::string Bignum::VarcharToBignum(const string_t &value) {
 	return result;
 }
 
-namespace {
-
-[[noreturn]] IRS_NO_INLINE void ThrowInvalidSize() {
+IRS_NO_INLINE void Bignum::ThrowInvalidSize() {
 	throw InvalidInputException("Invalid blob size.");
-}
-
-struct BignumDigits {
-	explicit BignumDigits(const bignum_t &blob) : bytes(blob.data.AsView()) {
-		if (bytes.size() <= Bignum::BIGNUM_HEADER_SIZE) {
-			ThrowInvalidSize();
-		}
-		is_negative = (bytes[0] & 0x80) == 0;
-		bytes.remove_prefix(Bignum::BIGNUM_HEADER_SIZE);
-	}
-
-	uint8_t Digit(char byte) const {
-		return static_cast<uint8_t>(is_negative ? ~byte : byte);
-	}
-
-	uint64_t Read(size_t from, size_t size) const {
-		constexpr auto HALF = sizeof(uint32_t);
-		const auto *data = bytes.data() + from;
-		const uint64_t sign = is_negative ? ~uint64_t(0) : 0;
-		auto result = sign;
-		if (size >= HALF) {
-			result = result << 32 | absl::big_endian::Load32(data);
-			result = result << ((size - HALF) * 8) | absl::big_endian::Load32(data + size - HALF);
-		} else {
-			for (size_t i = 0; i < size; i++) {
-				result = result << 8 | static_cast<uint8_t>(data[i]);
-			}
-		}
-		return result ^ sign;
-	}
-
-	std::string_view bytes;
-	bool is_negative;
-};
-
-} // namespace
-
-bool Bignum::BignumToMagnitude(const bignum_t &blob, uint64_t &magnitude, bool &is_negative) {
-	const BignumDigits digits(blob);
-	const auto size = digits.bytes.size();
-	if (size > sizeof(uint64_t)) {
-		return false;
-	}
-	magnitude = digits.Read(0, size);
-	is_negative = digits.is_negative;
-	return true;
-}
-
-bool Bignum::BignumToMagnitude(const bignum_t &blob, uhugeint_t &magnitude, bool &is_negative) {
-	const BignumDigits digits(blob);
-	const auto size = digits.bytes.size();
-	if (size > sizeof(uhugeint_t)) {
-		return false;
-	}
-	const auto lower = std::min(size, sizeof(uint64_t));
-	magnitude = uhugeint_t(digits.Read(0, size - lower), digits.Read(size - lower, lower));
-	is_negative = digits.is_negative;
-	return true;
 }
 
 bool Bignum::BignumToDouble(const bignum_t &blob, double &result) {

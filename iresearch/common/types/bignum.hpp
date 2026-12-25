@@ -16,6 +16,12 @@
 #include "iresearch/common/vector/string_vector.hpp"
 #include "iresearch/common/bignum.hpp"
 
+#include <absl/base/internal/endian.h>
+
+#include <algorithm>
+#include <string_view>
+#include <type_traits>
+
 namespace duckdb {
 using digit_t = uint32_t;
 using twodigit_t = uint64_t;
@@ -76,25 +82,67 @@ public:
 	DUCKDB_API static bool TryVarcharToBignum(const string_t &value, Vector &result, string_t &out);
 	//! ----------------------------------- Double Cast ----------------------------------- //
 	static bool BignumToDouble(const bignum_t &blob, double &result);
-	static bool BignumToMagnitude(const bignum_t &blob, uint64_t &magnitude, bool &is_negative);
-	static bool BignumToMagnitude(const bignum_t &blob, uhugeint_t &magnitude, bool &is_negative);
 	template <typename T>
-	static bool BignumToInt(const bignum_t &blob, T &result) {
-		using MAGNITUDE = std::conditional_t<sizeof(T) <= sizeof(uint64_t), uint64_t, uhugeint_t>;
-		MAGNITUDE magnitude;
-		bool is_negative;
-		if (!BignumToMagnitude(blob, magnitude, is_negative)) {
-			return false;
-		}
-		const auto max = static_cast<MAGNITUDE>(NumericLimits<T>::Maximum());
-		const auto below_zero = NumericLimits<T>::IsSigned() ? max + MAGNITUDE(1) : MAGNITUDE(0);
-		if (magnitude > (is_negative ? below_zero : max)) {
-			return false;
-		}
-		result = static_cast<T>(is_negative ? -magnitude : magnitude);
-		return true;
-	}
+	static bool BignumToInt(const bignum_t &blob, T &result);
+	[[noreturn]] DUCKDB_API static void ThrowInvalidSize();
 };
+
+struct BignumDigits {
+	explicit BignumDigits(const bignum_t &blob) : bytes(blob.data.AsView()) {
+		if (bytes.size() <= Bignum::BIGNUM_HEADER_SIZE) [[unlikely]] {
+			Bignum::ThrowInvalidSize();
+		}
+		is_negative = (bytes[0] & 0x80) == 0;
+		bytes.remove_prefix(Bignum::BIGNUM_HEADER_SIZE);
+	}
+
+	uint8_t Digit(char byte) const {
+		return static_cast<uint8_t>(is_negative ? ~byte : byte);
+	}
+
+	uint64_t Read(size_t from, size_t size) const {
+		constexpr auto HALF = sizeof(uint32_t);
+		const auto *data = bytes.data() + from;
+		const uint64_t sign = is_negative ? ~uint64_t(0) : 0;
+		auto result = sign;
+		if (size >= HALF) {
+			result = result << 32 | absl::big_endian::Load32(data);
+			result = result << ((size - HALF) * 8) | absl::big_endian::Load32(data + size - HALF);
+		} else {
+			for (size_t i = 0; i < size; i++) {
+				result = result << 8 | static_cast<uint8_t>(data[i]);
+			}
+		}
+		return result ^ sign;
+	}
+
+	std::string_view bytes;
+	bool is_negative;
+};
+
+template <typename T>
+bool Bignum::BignumToInt(const bignum_t &blob, T &result) {
+	using MAGNITUDE = std::conditional_t<sizeof(T) <= sizeof(uint64_t), uint64_t, uhugeint_t>;
+	const BignumDigits digits(blob);
+	const auto size = digits.bytes.size();
+	if (size > sizeof(MAGNITUDE)) {
+		return false;
+	}
+	MAGNITUDE magnitude;
+	if constexpr (std::is_same_v<MAGNITUDE, uint64_t>) {
+		magnitude = digits.Read(0, size);
+	} else {
+		const auto lower = std::min(size, sizeof(uint64_t));
+		magnitude = uhugeint_t(digits.Read(0, size - lower), digits.Read(size - lower, lower));
+	}
+	const auto max = static_cast<MAGNITUDE>(NumericLimits<T>::Maximum());
+	const auto below_zero = NumericLimits<T>::IsSigned() ? max + MAGNITUDE(1) : MAGNITUDE(0);
+	if (magnitude > (digits.is_negative ? below_zero : max)) {
+		return false;
+	}
+	result = static_cast<T>(digits.is_negative ? -magnitude : magnitude);
+	return true;
+}
 
 //! ----------------------------------- (u)Integral Cast ----------------------------------- //
 struct IntCastToBignum {

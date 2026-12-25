@@ -385,7 +385,8 @@ struct StructFieldNames {
 
 struct VectorStringToStruct {
 	static bool SplitStruct(const string_t &input, std::vector<Vector> &varchar_vectors, idx_t &row_idx,
-	                        const StructFieldNames &names, std::vector<std::reference_wrapper<ValidityMask>> &child_masks);
+	                        const StructFieldNames &names, Vector &key_strings,
+	                        std::vector<std::reference_wrapper<ValidityMask>> &child_masks);
 	static bool StringToNestedTypeCastLoop(const string_t *source_data, ValidityMask &source_mask, Vector &result,
 	                                       ValidityMask &result_mask, idx_t count, CastParameters &parameters,
 	                                       const SelectionVector *sel);

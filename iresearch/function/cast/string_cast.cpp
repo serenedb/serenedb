@@ -276,6 +276,7 @@ bool VectorStringToStruct::StringToNestedTypeCastLoop(const string_t *source_dat
 	auto &result_children = StructVector::GetEntries(result);
 
 	const StructFieldNames names(result.GetType());
+	Vector key_strings(LogicalType::VARCHAR);
 	std::vector<std::reference_wrapper<ValidityMask>> child_masks;
 	for (idx_t child_idx = 0; child_idx < result_children.size(); child_idx++) {
 		child_masks.emplace_back(FlatVector::ValidityMutable(child_vectors[child_idx]));
@@ -292,7 +293,7 @@ bool VectorStringToStruct::StringToNestedTypeCastLoop(const string_t *source_dat
 			result_mask.SetInvalid(i);
 			continue;
 		}
-		if (!VectorStringToStruct::SplitStruct(source_data[idx], child_vectors, i, names, child_masks)) {
+		if (!VectorStringToStruct::SplitStruct(source_data[idx], child_vectors, i, names, key_strings, child_masks)) {
 			auto error =
 			    HandleVectorCastError::NeedsMessage(vector_cast_data)
 			        ? absl::StrCat("Type VARCHAR with value '", source_data[idx].AsView(),

@@ -247,10 +247,9 @@ optional_idx StructFieldNames::FindFolded(const string_t &name) const {
 }
 
 bool VectorStringToStruct::SplitStruct(const string_t &input, std::vector<Vector> &varchar_vectors, idx_t &row_idx,
-                                       const StructFieldNames &names,
+                                       const StructFieldNames &names, Vector &key_strings,
                                        std::vector<std::reference_wrapper<ValidityMask>> &child_masks) {
 	const char *buf = input.GetData();
-	Vector temp_vec(LogicalType::VARCHAR);
 	optional_idx named;
 	idx_t next_child = 0;
 	return SplitDuckDBStruct(
@@ -262,7 +261,7 @@ bool VectorStringToStruct::SplitStruct(const string_t &input, std::vector<Vector
 		    if (IsNull(buf, start, end)) {
 			    return false;
 		    }
-		    const auto name = HandleString<false>(temp_vec, buf, start, end);
+		    const auto name = HandleString<false>(key_strings, buf, start, end);
 		    const auto field = names.exact.find(name);
 		    if (field == names.exact.end()) [[unlikely]] {
 			    named = names.FindFolded(name);

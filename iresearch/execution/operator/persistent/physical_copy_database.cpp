@@ -22,8 +22,7 @@ PhysicalCopyDatabase::PhysicalCopyDatabase(PhysicalPlan &physical_plan, std::vec
       info(std::move(info_p)) {
 }
 
-PhysicalCopyDatabase::~PhysicalCopyDatabase() {
-}
+PhysicalCopyDatabase::~PhysicalCopyDatabase() = default;
 
 //===--------------------------------------------------------------------===//
 // Source

@@ -67,7 +67,7 @@ void OuterJoinMarker::ConstructLeftJoinResult(DataChunk &left, DataChunk &result
 	D_ASSERT(count == STANDARD_VECTOR_SIZE);
 	SelectionVector remaining_sel(STANDARD_VECTOR_SIZE);
 	auto true_count = SelectionVector::SelectFromBoolean(
-	    found_match.get(), nullptr, left.size(), {}, array_ptr<sel_t>(remaining_sel.data(), remaining_sel.Capacity()));
+	    found_match.get(), nullptr, left.size(), {}, {remaining_sel.data(), remaining_sel.Capacity()});
 	auto remaining_count = left.size() - true_count;
 	if (remaining_count > 0) {
 		result.Slice(left, remaining_sel, remaining_count);
@@ -102,7 +102,7 @@ void OuterJoinMarker::Scan(OuterJoinGlobalScanState &gstate, OuterJoinLocalScanS
 		const auto result_count =
 		    row_count - SelectionVector::SelectFromBoolean(
 		                    found_match.get() + lstate.local_scan.current_row_index, nullptr, row_count, {},
-		                    array_ptr<sel_t>(lstate.match_sel.data(), lstate.match_sel.Capacity()));
+		                    {lstate.match_sel.data(), lstate.match_sel.Capacity()});
 		if (result_count > 0) {
 			// if there were any tuples that didn't find a match, output them
 			idx_t left_column_count = result.ColumnCount() - lstate.scan_chunk.ColumnCount();

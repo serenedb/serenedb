@@ -9,7 +9,6 @@
 #pragma once
 
 #include "iresearch/common/constants.hpp"
-#include "iresearch/common/limits.hpp"
 #include <string>
 #include "iresearch/common/vector_size.hpp"
 #include "iresearch/common/optional_idx.hpp"

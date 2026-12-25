@@ -5,6 +5,8 @@
 #include "iresearch/storage/statistics/numeric_stats.hpp"
 #include "iresearch/storage/statistics/string_stats.hpp"
 
+#include <limits>
+
 namespace duckdb {
 
 ByteArrayLengthColumnReader::ByteArrayLengthColumnReader(const ParquetReader &reader, const ParquetColumnSchema &schema)
@@ -32,7 +34,7 @@ ByteArrayLengthColumnReader::PageStats(const duckdb_parquet::Statistics &page_st
 std::unique_ptr<BaseStatistics> ByteArrayLengthColumnReader::LengthStats(const duckdb_parquet::Statistics &statistics,
                                                                          optional_ptr<const ColumnChunk> column) const {
 	idx_t min_length = 0;
-	idx_t max_length = NumericLimits<uint32_t>::Maximum();
+	idx_t max_length = std::numeric_limits<uint32_t>::max();
 	if (fixed_width_string_length != DConstants::INVALID_INDEX) {
 		min_length = max_length = fixed_width_string_length;
 	} else {

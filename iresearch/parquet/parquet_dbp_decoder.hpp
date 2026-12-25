@@ -24,7 +24,7 @@ public:
 	      total_value_count(ParquetDecodeUtils::VarintDecode<uint64_t>(buffer_)),
 	      previous_value(ParquetDecodeUtils::ZigzagToInt(ParquetDecodeUtils::VarintDecode<uint64_t>(buffer_))),
 	      // init state to something sane
-	      is_first_value(true), read_values(0), min_delta(NumericLimits<int64_t>::Maximum()),
+	      is_first_value(true), read_values(0), min_delta(std::numeric_limits<int64_t>::max()),
 	      miniblock_index(number_of_miniblocks_per_block - 1), list_of_bitwidths_of_miniblocks(nullptr),
 	      miniblock_offset(number_of_values_in_a_miniblock) {
 		if (!(block_size_in_values % number_of_miniblocks_per_block == 0 &&

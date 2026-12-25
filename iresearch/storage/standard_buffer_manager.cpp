@@ -95,8 +95,7 @@ StandardBufferManager::StandardBufferManager(DatabaseInstance &db, std::string t
 	}
 }
 
-StandardBufferManager::~StandardBufferManager() {
-}
+StandardBufferManager::~StandardBufferManager() = default;
 
 BufferPool &StandardBufferManager::GetBufferPool() const {
 	return buffer_pool;

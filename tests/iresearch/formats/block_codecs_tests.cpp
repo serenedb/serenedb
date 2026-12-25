@@ -18,6 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/base/internal/endian.h>
 #include <absl/strings/str_cat.h>
 
 #include <algorithm>
@@ -25,7 +26,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <iresearch/common/allocator.hpp>
-#include <iresearch/common/bswap.hpp>
 #include <iresearch/common/exception.hpp>
 #include <iresearch/common/message_buffer.hpp>
 #include <iresearch/common/numeric_utils.hpp>
@@ -124,8 +124,8 @@ bool DecompressGrowing(BlockDecompressor& decompressor, BlockCodec codec,
 std::string HadoopLz4Frame(size_t decompressed, std::string_view input) {
   const auto block = Compress(BlockCodec::LZ4, input);
   const uint32_t sizes[] = {
-    duckdb::BSwapIfLE(duckdb::NumericCast<uint32_t>(decompressed)),
-    duckdb::BSwapIfLE(duckdb::NumericCast<uint32_t>(block.size())),
+    absl::big_endian::FromHost(duckdb::NumericCast<uint32_t>(decompressed)),
+    absl::big_endian::FromHost(duckdb::NumericCast<uint32_t>(block.size())),
   };
   return absl::StrCat(
     std::string_view{duckdb::const_char_ptr_cast(sizes), sizeof(sizes)},

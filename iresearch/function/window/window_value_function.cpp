@@ -374,7 +374,7 @@ public:
 				return false;
 			}
 			offset = bigint_value->GetValue<int64_t>();
-			if (offset == NumericLimits<int64_t>::Minimum()) {
+			if (offset == std::numeric_limits<int64_t>::min()) {
 				return false;
 			}
 		}

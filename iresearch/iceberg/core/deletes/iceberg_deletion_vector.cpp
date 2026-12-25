@@ -1,12 +1,12 @@
 #include "iresearch/iceberg/core/deletes/iceberg_deletion_vector.hpp"
 
 #include "iresearch/common/allocator.hpp"
-#include "iresearch/common/bswap.hpp"
 #include "iresearch/common/file_system.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/json_document.hpp"
 #include "iresearch/common/vector_operations/unary_executor.hpp"
 
+#include <absl/base/internal/endian.h>
 #include <absl/strings/str_cat.h>
 #include <zlib.h>
 
@@ -32,9 +32,9 @@ std::shared_ptr<IcebergDeleteData> IcebergDeletionVector::FromBlob(const Iceberg
 	auto result = std::make_shared<IcebergDeleteData>(IcebergDeleteType::DELETION_VECTOR, file);
 	auto &rows = result->invalid_rows;
 	std::string_view error;
-	if (blob_length < MINIMUM_LENGTH || BSwap(Load<uint32_t>(blob)) != checksummed_data_length) {
+	if (blob_length < MINIMUM_LENGTH || absl::big_endian::Load32(blob) != checksummed_data_length) {
 		error = "its length field does not match its length";
-	} else if (BSwap(Load<uint32_t>(checksummed_data + checksummed_data_length)) !=
+	} else if (absl::big_endian::Load32(checksummed_data + checksummed_data_length) !=
 	           Checksum(checksummed_data, checksummed_data_length)) {
 		error = "its checksum does not match its content";
 	} else if (memcmp(checksummed_data, DELETION_VECTOR_MAGIC, sizeof(DELETION_VECTOR_MAGIC)) != 0) {
@@ -44,7 +44,7 @@ std::shared_ptr<IcebergDeleteData> IcebergDeletionVector::FromBlob(const Iceberg
 	} else {
 		rows.reset(roaring64_bitmap_portable_deserialize_safe(bitmaps, bitmaps_length));
 		if (!rows || !roaring64_bitmap_internal_validate(rows.get(), nullptr) ||
-		    roaring64_bitmap_maximum(rows.get()) > NumericLimits<int64_t>::Maximum()) {
+		    roaring64_bitmap_maximum(rows.get()) > std::numeric_limits<int64_t>::max()) {
 			error = "its rows are out of order or out of range";
 		}
 	}
@@ -65,12 +65,12 @@ std::vector<data_t> IcebergDeletionVector::ToBlob(IcebergDeleteData &deletes) {
 
 	std::vector<data_t> blob(sizeof(uint32_t) + checksummed_data_length + sizeof(uint32_t));
 	const auto checksummed_data = blob.data() + sizeof(uint32_t);
-	Store<uint32_t>(BSwap(static_cast<uint32_t>(checksummed_data_length)), blob.data());
+	absl::big_endian::Store32(blob.data(), static_cast<uint32_t>(checksummed_data_length));
 	memcpy(checksummed_data, DELETION_VECTOR_MAGIC, sizeof(DELETION_VECTOR_MAGIC));
 	roaring::api::roaring64_bitmap_portable_serialize(
 	    rows, reinterpret_cast<char *>(checksummed_data + sizeof(DELETION_VECTOR_MAGIC)));
-	Store<uint32_t>(BSwap(Checksum(checksummed_data, checksummed_data_length)),
-	                checksummed_data + checksummed_data_length);
+	absl::big_endian::Store32(checksummed_data + checksummed_data_length,
+	                          Checksum(checksummed_data, checksummed_data_length));
 	return blob;
 }
 

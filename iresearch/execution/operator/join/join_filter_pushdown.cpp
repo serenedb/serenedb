@@ -93,11 +93,9 @@ static bool ShouldBuildBloomFilterInSink(ClientContext &context, const PhysicalC
 	return JoinIsLikelyExternal(context, op);
 }
 
-JoinFilterGlobalState::~JoinFilterGlobalState() {
-}
+JoinFilterGlobalState::~JoinFilterGlobalState() = default;
 
-JoinFilterLocalState::~JoinFilterLocalState() {
-}
+JoinFilterLocalState::~JoinFilterLocalState() = default;
 
 std::unique_ptr<JoinFilterGlobalState> JoinFilterPushdownInfo::GetGlobalState(ClientContext &context,
                                                                          const PhysicalOperator &op) const {
@@ -645,7 +643,7 @@ std::vector<JoinFilterPushdownCandidate> JoinFilterPushdownInfo::FilterFinalizer
 idx_t JoinFilterPushdownInfo::FilterFinalizer::SetRuntimeFilterBudget(
     const std::vector<JoinFilterPushdownCandidate> &candidates) {
 	if (!ht || ht->HasSingleEqualityKey()) {
-		return NumericLimits<idx_t>::Maximum();
+		return std::numeric_limits<idx_t>::max();
 	}
 
 	std::vector<bool> runtime_filter_keys(op.conditions.size(), false);

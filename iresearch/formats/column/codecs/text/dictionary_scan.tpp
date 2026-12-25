@@ -563,7 +563,7 @@ struct Outputs<LeafT, ColumnOutput::Values> {
 
   bool Ready() { return entries.full || (!looked_up && AdoptCached()); }
 
-  const duckdb::buffer_ptr<duckdb::DictionaryEntry>& Whole() {
+  const std::shared_ptr<duckdb::DictionaryEntry>& Whole() {
     EnsureDictionary();
     return entries.dictionary;
   }
@@ -632,7 +632,7 @@ struct Outputs<LeafT, ColumnOutput::Values> {
     duckdb::StringVector::AddAuxiliaryData(
       view, std::make_unique<ImmutablePayloads>());
     entries.dictionary =
-      duckdb::make_buffer<duckdb::DictionaryEntry>(std::move(view));
+      std::make_shared<duckdb::DictionaryEntry>(std::move(view));
     entries.dictionary->id = owner->id;
     entries.values =
       duckdb::FlatVector::GetDataMutable<string_t>(entries.dictionary->data);
@@ -1050,7 +1050,7 @@ struct Outputs {
 
   bool Ready() const noexcept { return static_cast<bool>(derived); }
 
-  const duckdb::buffer_ptr<duckdb::DictionaryEntry>& Whole() {
+  const std::shared_ptr<duckdb::DictionaryEntry>& Whole() {
     if (!derived) {
       DeriveAll();
     }
@@ -1186,7 +1186,7 @@ struct Outputs {
   Outputs<Leaf, ColumnOutput::Values> strings;
   ScanColumn column;
   duckdb::LogicalType type;
-  duckdb::buffer_ptr<duckdb::DictionaryEntry> derived;
+  std::shared_ptr<duckdb::DictionaryEntry> derived;
   HeapReference heap_reference;
 };
 
@@ -1357,7 +1357,7 @@ struct DictionaryScan final : SegmentScanState {
   void UnpackCodes(idx_t start, idx_t count) {
     if (!code_sel || code_sel_size < count) {
       code_sel_size = count;
-      code_sel = duckdb::make_buffer<duckdb::SelectionVector>(count);
+      code_sel = std::make_shared<duckdb::SelectionVector>(count);
     }
     auto* codes = code_sel->data();
     code_frames.Visit([&](auto& reader) { reader.Read(start, count, codes); });
@@ -1376,7 +1376,7 @@ struct DictionaryScan final : SegmentScanState {
   uint32_t dict_count;
   bool streams;
   duckdb::sel_t batch_max = 0;
-  duckdb::buffer_ptr<duckdb::SelectionVector> code_sel;
+  std::shared_ptr<duckdb::SelectionVector> code_sel;
   idx_t code_sel_size = 0;
   FilterVerdicts verdicts;
 };

@@ -945,6 +945,37 @@ SELECT damerau_levenshtein('serene', 'esrnee') AS result;
 result
 2
 
+# DOCS_TEST: edit_distance
+# DOCS_TEST_BODY
+query
+SELECT edit_distance('serene', 'serenedb') AS distance,
+       edit_distance('serene', 'esrene', swap_cost := 1) AS swapped,
+       edit_distance('serene', 'database', max := 3) AS above_max;
+----
+distance	swapped	above_max
+2	1	4
+
+# DOCS_TEST: edit_distance_costs
+# DOCS_TEST_BODY
+query
+SELECT edit_distance('serene', 'serenedb', ins_cost := 3) AS dear_insertions,
+       edit_distance('serene', 'serine', sub_cost := NULL) AS without_replacements;
+----
+dear_insertions	without_replacements
+6	2
+
+# DOCS_TEST: edit_similarity
+# DOCS_TEST_BODY
+query
+SELECT name, round(edit_similarity(name, 'Jonathan', min := 0.5), 2) AS similarity
+FROM (VALUES ('Johnathan'), ('Jonatan'), ('Nathaniel')) t(name)
+ORDER BY similarity DESC;
+----
+name	similarity
+Johnathan	0.89
+Jonatan	0.88
+Nathaniel	0
+
 # DOCS_TEST: hamming
 # DOCS_TEST_BODY
 query
@@ -953,10 +984,34 @@ SELECT hamming('serene', 'serine') AS result;
 result
 1
 
+# DOCS_TEST: hamming_bits
+# DOCS_TEST_BODY
+query
+SELECT hamming_distance('1010'::BIT, '1001'::BIT) AS result;
+----
+result
+2
+
 # DOCS_TEST: jaccard
 # DOCS_TEST_BODY
 query
 SELECT jaccard('serene', 'serine') AS result;
+----
+result
+0.8
+
+# DOCS_TEST: jaccard_bits
+# DOCS_TEST_BODY
+query
+SELECT jaccard_similarity('1010'::BIT, '1000'::BIT) AS result;
+----
+result
+0.5
+
+# DOCS_TEST: jaccard_similarity
+# DOCS_TEST_BODY
+query
+SELECT jaccard_similarity('serene', 'serine') AS result;
 ----
 result
 0.8
@@ -977,6 +1032,29 @@ SELECT jaro_winkler_similarity('serene', 'serenedb') AS result;
 result
 0.95
 
+# DOCS_TEST: lcs_length
+# DOCS_TEST_BODY
+query
+SELECT (length(a) + length(b) - lcs_distance(a, b)) / 2 AS common
+FROM (VALUES ('serene', 'serenedb')) t(a, b);
+----
+common
+6
+
+# DOCS_TEST: lcs_similarity
+# DOCS_TEST_BODY
+query
+SELECT name,
+       round(lcs_similarity(name, 'Jonathan Smith'), 2) AS lcs,
+       round(levenshtein_similarity(name, 'Jonathan Smith'), 2) AS levenshtein
+FROM (VALUES ('Jonathan Smyth'), ('Jonathan Q. Smith'), ('John Smith')) t(name)
+ORDER BY lcs DESC;
+----
+name	lcs	levenshtein
+Jonathan Smyth	0.93	0.93
+Jonathan Q. Smith	0.9	0.82
+John Smith	0.83	0.71
+
 # DOCS_TEST: levenshtein
 # DOCS_TEST_BODY
 query
@@ -984,6 +1062,66 @@ SELECT levenshtein('serene', 'serenedb') AS result;
 ----
 result
 2
+
+# DOCS_TEST: levenshtein_bytes
+# DOCS_TEST_BODY
+query
+SELECT levenshtein_distance('é', 'e') AS characters,
+       levenshtein_distance(encode('é'), encode('e')) AS bytes;
+----
+characters	bytes
+1	2
+
+# DOCS_TEST: levenshtein_costs
+# DOCS_TEST_BODY
+query
+SELECT levenshtein('serene', 'serenedb', 2, 1, 1) AS lengthened,
+       levenshtein('serenedb', 'serene', 2, 1, 1) AS shortened;
+----
+lengthened	shortened
+4	2
+
+# DOCS_TEST: levenshtein_less_equal
+# DOCS_TEST_BODY
+query
+SELECT name, levenshtein_less_equal(name, 'Jonathan', 2) AS distance
+FROM (VALUES ('Johnathan'), ('Jonathon'), ('Nathaniel')) t(name)
+ORDER BY distance, name;
+----
+name	distance
+Johnathan	1
+Jonathon	1
+Nathaniel	3
+
+# DOCS_TEST: named_edit_distances
+# DOCS_TEST_BODY
+query
+SELECT levenshtein_distance('listen', 'silent') AS levenshtein,
+       damerau_levenshtein_distance('listen', 'silent') AS damerau,
+       lcs_distance('listen', 'silent') AS lcs,
+       hamming_distance('listen', 'silent') AS hamming,
+       levenshtein_distance('listen', 'silent', max := 2) AS above_max;
+----
+levenshtein	damerau	lcs	hamming	above_max
+4	4	6	5	3
+
+# DOCS_TEST: osa_distance
+# DOCS_TEST_BODY
+query
+SELECT osa_distance('ca', 'abc') AS osa,
+       damerau_levenshtein_distance('ca', 'abc') AS damerau;
+----
+osa	damerau
+3	2
+
+# DOCS_TEST: osa_similarity
+# DOCS_TEST_BODY
+query
+SELECT round(osa_similarity('serene', 'esrenedb'), 2) AS osa,
+       round(levenshtein_similarity('serene', 'esrenedb'), 2) AS levenshtein;
+----
+osa	levenshtein
+0.63	0.5
 
 # DOCS_TEST: md5_number
 # DOCS_TEST_RAW

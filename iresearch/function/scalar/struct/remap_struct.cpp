@@ -25,9 +25,7 @@ struct RemapColumnInfo {
 	optional_idx default_index;
 	std::vector<RemapColumnInfo> child_remap_info;
 
-	inline bool operator==(const RemapColumnInfo &rhs) const {
-		return index == rhs.index && default_index == rhs.default_index && child_remap_info == rhs.child_remap_info;
-	};
+	bool operator==(const RemapColumnInfo &rhs) const = default;
 };
 
 struct RemapStructBindData : public FunctionData {

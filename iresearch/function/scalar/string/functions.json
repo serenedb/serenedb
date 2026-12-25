@@ -151,7 +151,7 @@
             {
                 "parameters": [{"name": "blob", "type": "BLOB"}],
                 "description": "Number of bytes in `blob`.",
-                "example": "length('\\xAA\\xBB'::BLOB)",
+                "example": "length('\\xAABB'::BLOB)",
                 "categories": ["blob"]
             }
         ],
@@ -200,7 +200,7 @@
                     {"name": "blob", "type": "BLOB"}
                 ],
                 "description": "Number of bytes in `blob`.",
-                "example": "octet_length('\\xAA\\xBB'::BLOB)",
+                "example": "octet_length('\\xAABB'::BLOB)",
                 "categories": ["blob"]
             },
             {
@@ -536,7 +536,7 @@
             {
                 "parameters": [{"name": "blob", "type": "BLOB"}],
                 "description": "Returns the MD5 hash of the `blob` as a `VARCHAR`.",
-                "example": "md5('\\xAA\\xBB'::BLOB)",
+                "example": "md5('\\xAABB'::BLOB)",
                 "categories": ["blob"]
             }
         ],
@@ -555,7 +555,7 @@
             {
                 "parameters": [{"name": "blob", "type": "BLOB"}],
                 "description": "Returns the MD5 hash of the `blob` as a `HUGEINT`.",
-                "example": "md5_number('\\xAA\\xBB'::BLOB)",
+                "example": "md5_number('\\xAABB'::BLOB)",
                 "categories": ["blob"]
             }
         ],
@@ -574,7 +574,7 @@
             {
                 "parameters": [{"name": "blob", "type": "BLOB"}],
                 "description": "Returns a `VARCHAR` with the SHA-1 hash of the `blob`.",
-                "example": "sha1('\\xAA\\xBB'::BLOB)",
+                "example": "sha1('\\xAABB'::BLOB)",
                 "categories": ["blob"]
             }
         ],
@@ -593,7 +593,7 @@
             {
                 "parameters": [{"name": "blob", "type": "BLOB"}],
                 "description": "Returns a `VARCHAR` with the SHA-256 hash of the `blob`.",
-                "example": "sha256('\\xAA\\xBB'::BLOB)",
+                "example": "sha256('\\xAABB'::BLOB)",
                 "categories": ["blob"]
             }
         ],

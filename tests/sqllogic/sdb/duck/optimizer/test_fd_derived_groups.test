@@ -27,7 +27,7 @@ INSERT INTO iv VALUES (INTERVAL '1' DAY), (INTERVAL '24' HOUR);
 # Plan-shape assertions: EXPLAIN output differs between optimized and unoptimized, so verification
 # must be off here.
 statement ok
-PRAGMA explain_output='optimized_only';
+SET explain_output='optimized_only';
 
 # ----- Collapses (the AGGREGATE must end up with the single base group `x`, which compressed materialization may wrap) ----
 

@@ -465,10 +465,9 @@ std::span<const Object *const> ExpressionBinder::RoutinesToCall(const FunctionEx
 		return {};
 	}
 	const auto builtin_cost = LowestCost(*builtin, ArgumentTypesOf(types));
-	const auto cost_before = CostOf(found.BeforeBuiltin(), types);
-	const bool fits_better = routine_cost.GetIndex() < builtin_cost ||
-	                         (cost_before.IsValid() && cost_before.GetIndex() == builtin_cost);
-	return fits_better ? std::span<const Object *const> {routines} : std::span<const Object *const> {};
+	const bool takes_call =
+	    routine_cost.GetIndex() < builtin_cost || KeepsCall(CostOf(found.BeforeBuiltin(), types), builtin_cost);
+	return takes_call ? std::span<const Object *const> {routines} : std::span<const Object *const> {};
 }
 
 bool ExpressionBinder::CallReturnsSet(const FunctionExpression &function, std::span<const Object *const> routines,

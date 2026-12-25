@@ -23,7 +23,6 @@
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 
-#include <limits>
 #include <optional>
 #include <utility>
 
@@ -244,6 +243,11 @@ optional_idx CostOf(std::span<const catalog::Object* const> overloads,
   return result;
 }
 
+bool KeepsCall(optional_idx earlier, idx_t later) noexcept {
+  return earlier.IsValid() && (earlier.GetIndex() <= later ||
+                               earlier.GetIndex() >= kUntypedCost);
+}
+
 RoutineCall ChooseRoutine(Binder& binder,
                           std::span<const catalog::Object* const> overloads,
                           FunctionExpression& call, idx_t depth,
@@ -308,7 +312,7 @@ RoutineCall ChooseRoutine(Binder& binder,
   }
 
   auto& casts = CastFunctionSet::Get();
-  auto lowest = std::numeric_limits<idx_t>::max();
+  idx_t lowest = 0;
   catalog::Functions matches;
   catalog::ArgumentPlaces places;
   for (const auto* function : overloads) {
@@ -317,15 +321,23 @@ RoutineCall ChooseRoutine(Binder& binder,
     if (!fits) {
       continue;
     }
-    const auto cost = CostOf(casts, definition, *fits, types);
-    if (!cost.IsValid() || cost.GetIndex() > lowest ||
-        (cost.GetIndex() == lowest && !matches.empty() &&
-         matches.front()->header.parent != function->header.parent)) {
+    const auto valid = CostOf(casts, definition, *fits, types);
+    if (!valid.IsValid()) {
       continue;
     }
-    if (cost.GetIndex() < lowest) {
-      lowest = cost.GetIndex();
-      matches.clear();
+    const auto cost = valid.GetIndex();
+    if (!matches.empty()) {
+      const bool is_later =
+        matches.front()->header.parent != function->header.parent;
+      if (is_later ? KeepsCall(lowest, cost) : lowest < cost) {
+        continue;
+      }
+      if (cost < lowest) {
+        matches.clear();
+      }
+    }
+    if (matches.empty()) {
+      lowest = cost;
       places = std::move(*fits);
     }
     matches.push_back(function);

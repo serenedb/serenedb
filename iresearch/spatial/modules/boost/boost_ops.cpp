@@ -735,17 +735,45 @@ bool ShareArea(const BoostBox &left, const BoostBox &right) {
 	       left.min_corner().y() < right.max_corner().y() && right.min_corner().y() < left.max_corner().y();
 }
 
-void MoveApart(BoostMultiPolygon &multi, const BoostBox &other, BoostMultiPolygon &out) {
-	const auto apart = std::ranges::partition(
-	    multi, [&](const BoostPolygon &poly) { return ShareArea(bg::return_envelope<BoostBox>(poly), other); });
-	absl::c_move(apart, std::back_inserter(out));
-	multi.erase(apart.begin(), apart.end());
+struct Island {
+	explicit Island(BoostPolygon polygon_p)
+	    : polygon(std::move(polygon_p)), box(bg::return_envelope<BoostBox>(polygon)) {
+	}
+
+	BoostPolygon polygon;
+	BoostBox box;
+};
+
+using Islands = std::vector<Island>;
+
+BoostBox BoxOf(const Islands &islands) {
+	auto box = bg::make_inverse<BoostBox>();
+	for (const auto &island : islands) {
+		bg::expand(box, island.box);
+	}
+	return box;
 }
 
-BoostMultiPolygon UnionOf(BoostMultiPolygon lhs, BoostMultiPolygon rhs) {
-	const auto lhs_box = bg::return_envelope<BoostBox>(lhs);
-	const auto rhs_box = bg::return_envelope<BoostBox>(rhs);
-	BoostMultiPolygon out;
+BoostMultiPolygon PolygonsOf(Islands islands) {
+	BoostMultiPolygon polygons;
+	polygons.reserve(islands.size());
+	for (auto &island : islands) {
+		polygons.push_back(std::move(island.polygon));
+	}
+	return polygons;
+}
+
+void MoveApart(Islands &islands, const BoostBox &other, Islands &out) {
+	const auto apart =
+	    std::ranges::partition(islands, [&](const Island &island) { return ShareArea(island.box, other); });
+	absl::c_move(apart, std::back_inserter(out));
+	islands.erase(apart.begin(), apart.end());
+}
+
+Islands UnionOf(Islands lhs, Islands rhs) {
+	const auto lhs_box = BoxOf(lhs);
+	const auto rhs_box = BoxOf(rhs);
+	Islands out;
 	MoveApart(lhs, rhs_box, out);
 	MoveApart(rhs, lhs_box, out);
 	if (lhs.empty() || rhs.empty()) {
@@ -753,23 +781,17 @@ BoostMultiPolygon UnionOf(BoostMultiPolygon lhs, BoostMultiPolygon rhs) {
 		absl::c_move(rhs, std::back_inserter(out));
 		return out;
 	}
-	auto met = Overlay(BoostOverlay::UNION, BoostGeometry(BoostSingle {std::move(lhs)}),
-	                   BoostGeometry(BoostSingle {std::move(rhs)}))
+	auto met = Overlay(BoostOverlay::UNION, BoostGeometry(BoostSingle {PolygonsOf(std::move(lhs))}),
+	                   BoostGeometry(BoostSingle {PolygonsOf(std::move(rhs))}))
 	               .Single();
 	if (auto *poly = boost::variant2::get_if<BoostPolygon>(&met)) {
-		out.push_back(std::move(*poly));
+		out.emplace_back(std::move(*poly));
 	} else {
-		absl::c_move(boost::variant2::get<BoostMultiPolygon>(met), std::back_inserter(out));
+		for (auto &part : boost::variant2::get<BoostMultiPolygon>(met)) {
+			out.emplace_back(std::move(part));
+		}
 	}
 	return out;
-}
-
-BoostMultiPolygon UnionOf(std::span<BoostMultiPolygon> parts) {
-	if (parts.size() < 2) {
-		return parts.empty() ? BoostMultiPolygon {} : std::move(parts.front());
-	}
-	const auto half = parts.size() / 2;
-	return UnionOf(UnionOf(parts.first(half)), UnionOf(parts.subspan(half)));
 }
 
 std::vector<BoostPoint> CircleOffsets(const double radius, const size_t quad_segments) {
@@ -786,7 +808,7 @@ std::vector<BoostPoint> CircleOffsets(const double radius, const size_t quad_seg
 	return offsets;
 }
 
-BoostMultiPolygon Circle(const BoostPoint &center, std::span<const BoostPoint> offsets) {
+Islands Circle(const BoostPoint &center, std::span<const BoostPoint> offsets) {
 	BoostPolygon circle;
 	auto &ring = circle.outer();
 	ring.reserve(offsets.size() + 1);
@@ -794,11 +816,28 @@ BoostMultiPolygon Circle(const BoostPoint &center, std::span<const BoostPoint> o
 		return BoostPoint {center.x() + offset.x(), center.y() + offset.y()};
 	});
 	ring.push_back(ring.front());
-	BoostMultiPolygon out;
+	Islands out;
 	if (bg::area(circle) > 0) {
-		out.push_back(std::move(circle));
+		out.emplace_back(std::move(circle));
 	}
 	return out;
+}
+
+Islands UnionOfCircles(std::span<BoostPoint> centers, std::span<const BoostPoint> offsets) {
+	if (centers.size() < 2) {
+		return centers.empty() ? Islands {} : Circle(centers.front(), offsets);
+	}
+	auto box = bg::make_inverse<BoostBox>();
+	for (const auto &center : centers) {
+		bg::expand(box, center);
+	}
+	const bool wide =
+	    box.max_corner().x() - box.min_corner().x() > box.max_corner().y() - box.min_corner().y();
+	const auto half = centers.size() / 2;
+	std::ranges::nth_element(centers, centers.begin() + half, [&](const BoostPoint &left, const BoostPoint &right) {
+		return wide ? left.x() < right.x() : left.y() < right.y();
+	});
+	return UnionOf(UnionOfCircles(centers.first(half), offsets), UnionOfCircles(centers.subspan(half), offsets));
 }
 
 BoostMultiPolygon UnionOfCircles(const BoostSingle &points, const double radius, const size_t quad_segments) {
@@ -807,11 +846,7 @@ BoostMultiPolygon UnionOfCircles(const BoostSingle &points, const double radius,
 	    [&](const auto &g) { bg::for_each_point(g, [&](const BoostPoint &point) { centers.push_back(point); }); }, points);
 	Prune(centers);
 	const auto offsets = CircleOffsets(radius, quad_segments);
-	std::vector<BoostMultiPolygon> circles;
-	circles.reserve(centers.size());
-	absl::c_transform(centers, std::back_inserter(circles),
-	                  [&](const BoostPoint &center) { return Circle(center, offsets); });
-	return UnionOf(circles);
+	return PolygonsOf(UnionOfCircles(std::span(centers.data(), centers.size()), offsets));
 }
 
 } // namespace

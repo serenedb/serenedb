@@ -42,3 +42,26 @@ query
 SELECT max(i), count(i), min(i) FROM '${__TEST_DIR__}/eager_agg.parquet'
 ----
 8191	8192	0
+
+statement ok
+COPY (SELECT {'a': i, 'b': i % 10, 'c': i} AS s FROM range(8192) t(i)) TO '${__TEST_DIR__}/eager_agg_struct.parquet' (FORMAT PARQUET, ROW_GROUP_SIZE 2048)
+
+query
+SELECT count(*), min(s.a), max(s.a) FROM '${__TEST_DIR__}/eager_agg_struct.parquet' WHERE s.a < 5000 AND s.b = 3
+----
+500	3	4993
+
+query
+SELECT count(*), min(s.a), max(s.a) FROM '${__TEST_DIR__}/eager_agg_struct.parquet' WHERE s.a < 5000 AND s.c < 5000
+----
+5000	0	4999
+
+query
+EXPLAIN SELECT count(*) FROM '${__TEST_DIR__}/eager_agg_struct.parquet' WHERE s.a < 5000 AND s.c < 5000
+----
+physical_plan	<REGEX>:.*4096.*
+
+query
+EXPLAIN SELECT count(*) FROM '${__TEST_DIR__}/eager_agg_struct.parquet' WHERE s.a < 5000 AND s.b = 3
+----
+physical_plan	<!REGEX>:.*4096.*

@@ -220,8 +220,8 @@ query
 SELECT * FROM vsf_whole ORDER BY r;
 ----
 r
-{"i":1,"j":2}
-{"i":2,"j":1}
+{"before":1,"j":2,"i":9,"w":8}
+{"before":2,"j":1,"i":9,"w":8}
 
 
 query

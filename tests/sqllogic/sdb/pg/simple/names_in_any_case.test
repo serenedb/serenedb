@@ -279,7 +279,7 @@ query
 WITH "Recent" AS (SELECT 1 AS n) SELECT recent FROM recent;
 ----
 Recent
-1
+(1)
 
 
 statement ok

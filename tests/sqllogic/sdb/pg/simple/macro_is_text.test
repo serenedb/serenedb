@@ -420,7 +420,7 @@ v	later
 # The text sees nothing of the query that calls it.
 
 statement error
-CREATE MACRO mit_column(x) AS abs(x) + v;
+CREATE MACRO mit_column(x) AS x + v;
 ----
 db error: ERROR: Referenced column "v" was not found because the FROM clause is missing
 

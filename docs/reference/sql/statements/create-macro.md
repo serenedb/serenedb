@@ -259,7 +259,7 @@ A macro is kept as the text that it was written as. Every call looks up the name
 
 <SqlLogicTest id="reference/sql/statements/create-macro/macro_text" />
 
-`CREATE MACRO` checks that the text parses and that the names in it exist. With [`check_function_bodies`](../../settings.md#session-and-postgresql-compatibility) off, it only checks that the text parses. The types and the defaults of the parameters are not part of the text. The names in them are looked up when the macro is created, and what they name can't be dropped before the macro.
+`CREATE MACRO` checks that the text parses and that the names in it exist, as far as this is possible without the types of the parameters that have none. With [`check_function_bodies`](../../settings.md#session-and-postgresql-compatibility) off, it only checks that the text parses. The types and the defaults of the parameters are not part of the text. The names in them are looked up when the macro is created, and what they name can't be dropped before the macro.
 
 The text sees nothing of the query that calls it, apart from the arguments. They are expressions of the calling query, so a macro that calls an aggregate aggregates the rows of that query, and takes `DISTINCT`, `FILTER`, `ORDER BY` and `OVER` as the aggregate does:
 

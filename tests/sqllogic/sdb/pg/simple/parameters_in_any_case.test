@@ -126,10 +126,17 @@ plain	method	field	nested	outer_one	quoted
 
 
 query
-SELECT list_transform(l, lambda x: x + "X") AS both FROM (SELECT [1, 2] AS l, 10 AS "X");
+SELECT list_transform(l, lambda x: x + t."X") AS both FROM (SELECT [1, 2] AS l, 10 AS "X") t;
 ----
 both
 {11,12}
+
+
+statement error
+SELECT list_transform(l, lambda x: x + "X") FROM (SELECT [1, 2] AS l, 10 AS "X");
+----
+db error: ERROR: column reference "X" is ambiguous
+DETAIL: <slt:ignore>
 
 
 statement error

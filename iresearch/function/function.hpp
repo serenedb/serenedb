@@ -580,7 +580,7 @@ public:
 		stability = FunctionStability::VOLATILE;
 	}
 
-	bool operator==(const FunctionProperties &rhs) const;
+	bool operator==(const FunctionProperties &rhs) const = default;
 
 public:
 	FunctionStability stability = FunctionStability::CONSISTENT;

@@ -38,7 +38,7 @@
 #include "iresearch/planner/operator/logical_projection.hpp"
 #include "iresearch/planner/expression_binder/table_function_binder.hpp"
 #include "iresearch/planner/bound_result_modifier.hpp"
-#include "iresearch/common/algorithm.hpp"
+#include <algorithm>
 
 #include <absl/strings/ascii.h>
 #include <absl/strings/match.h>

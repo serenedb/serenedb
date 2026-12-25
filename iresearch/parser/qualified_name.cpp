@@ -123,19 +123,7 @@ hash_t QualifiedName::Hash() const {
 
 bool QualifiedName::operator==(const QualifiedName &rhs) const {
 	// compare the full path - the qualification can be deeper than [catalog, schema]
-	if (path.size() != rhs.path.size()) {
-		return false;
-	}
-	for (idx_t i = 0; i < path.size(); i++) {
-		if (path[i] != rhs.path[i]) {
-			return false;
-		}
-	}
-	return true;
-}
-
-bool QualifiedName::operator!=(const QualifiedName &rhs) const {
-	return !(*this == rhs);
+	return path == rhs.path;
 }
 
 QualifiedName QualifiedName::Parse(std::string_view input, IdentifierCaseMode mode) {
@@ -169,10 +157,6 @@ std::string QualifiedColumnName::ToDisplayString() const {
 
 bool QualifiedColumnName::IsQualified() const {
 	return !catalog.empty() || !schema.empty() || !table.empty();
-}
-
-bool QualifiedColumnName::operator==(const QualifiedColumnName &rhs) const {
-	return catalog == rhs.catalog && schema == rhs.schema && table == rhs.table && column == rhs.column;
 }
 
 } // namespace duckdb

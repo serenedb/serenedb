@@ -3,7 +3,6 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 #include "iresearch/parser/expression_util.hpp"
-#include "iresearch/common/limits.hpp"
 
 #include "iresearch/common/exception/conversion_exception.hpp"
 #include "iresearch/parser/expression/cast_expression.hpp"
@@ -191,7 +190,7 @@ std::unique_ptr<TableRef> PivotRef::Copy() {
 	copy->groups = groups;
 	copy->column_name_alias = column_name_alias;
 	copy->include_nulls = include_nulls;
-	copy->alias = alias;
+	CopyProperties(*copy);
 	return std::move(copy);
 }
 

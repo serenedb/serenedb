@@ -152,7 +152,7 @@ void CSVReaderOptions::ApplyOption(const CsvOptionValue &option, const Identifie
 		break;
 	case CopyOptionId::SAMPLE_SIZE:
 		if (option.number == -1) {
-			sample_size_chunks = NumericLimits<idx_t>().Maximum();
+			sample_size_chunks = std::numeric_limits<idx_t>::max();
 		} else {
 			sample_size_chunks = NumericCast<idx_t>(option.number / STANDARD_VECTOR_SIZE);
 			if (option.number % STANDARD_VECTOR_SIZE != 0) {

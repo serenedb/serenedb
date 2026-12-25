@@ -13,8 +13,13 @@ ColumnRefExpression::ColumnRefExpression() : ParsedExpression(ExpressionType::CO
 }
 
 ColumnRefExpression::ColumnRefExpression(Identifier column_name, Identifier table_name)
-    : ColumnRefExpression(table_name.empty() ? std::vector<Identifier> {std::move(column_name)}
-                                             : std::vector<Identifier> {std::move(table_name), std::move(column_name)}) {
+    : ParsedExpression(ExpressionType::COLUMN_REF, ExpressionClass::COLUMN_REF) {
+	D_ASSERT(!column_name.empty());
+	if (!table_name.empty()) {
+		column_names.reserve(2);
+		column_names.push_back(std::move(table_name));
+	}
+	column_names.push_back(std::move(column_name));
 }
 
 ColumnRefExpression::ColumnRefExpression(Identifier column_name, const BindingAlias &alias)
@@ -32,15 +37,12 @@ ColumnRefExpression::ColumnRefExpression(Identifier column_name, const BindingAl
 }
 
 ColumnRefExpression::ColumnRefExpression(Identifier column_name)
-    : ColumnRefExpression(std::vector<Identifier> {std::move(column_name)}) {
+    : ColumnRefExpression(std::move(column_name), Identifier()) {
 }
 
 ColumnRefExpression::ColumnRefExpression(std::vector<Identifier> column_names_p)
-    : ParsedExpression(ExpressionType::COLUMN_REF, ExpressionClass::COLUMN_REF) {
-	column_names.reserve(column_names_p.size());
-	for (auto &col_name : column_names_p) {
-		column_names.emplace_back(std::move(col_name));
-	}
+    : ParsedExpression(ExpressionType::COLUMN_REF, ExpressionClass::COLUMN_REF),
+      column_names(std::move(column_names_p)) {
 #ifdef DEBUG
 	for (auto &col_name : column_names) {
 		D_ASSERT(!col_name.empty());

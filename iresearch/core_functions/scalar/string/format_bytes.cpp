@@ -11,8 +11,8 @@ static void FormatBytesFunction(DataChunk &args, ExpressionState &state, Vector 
 		bool is_negative = bytes < 0;
 		idx_t unsigned_bytes;
 		if (bytes < 0) {
-			if (bytes == NumericLimits<int64_t>::Minimum()) {
-				unsigned_bytes = idx_t(NumericLimits<int64_t>::Maximum()) + 1;
+			if (bytes == std::numeric_limits<int64_t>::min()) {
+				unsigned_bytes = idx_t(std::numeric_limits<int64_t>::max()) + 1;
 			} else {
 				unsigned_bytes = idx_t(-bytes);
 			}

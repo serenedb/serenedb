@@ -18,6 +18,7 @@
 #include "iresearch/catalog/catalog.hpp"
 #include "iresearch/main/client_data.hpp"
 #include "iresearch/main/client_context.hpp"
+#include "iresearch/main/config.hpp"
 #include "iresearch/logging/logger.hpp"
 #include "iresearch/common/error_data.hpp"
 #include "iresearch/main/settings.hpp"

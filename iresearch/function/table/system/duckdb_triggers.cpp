@@ -31,8 +31,7 @@ ListedRows<ListedEntry<TriggerCatalogEntry>> ListTriggers(ClientContext &context
 	std::vector<ListedEntry<TriggerCatalogEntry>> rows;
 	for (SchemaCatalogEntry &schema :
 	     Catalog::GetAllSchemas(CatalogEntryRetriever(NoCheck, context), false, [&](AttachedDatabase &database) {
-		     return database.GetCatalog().Compatibility() == SqlCompatibility::POSTGRES &&
-		            (!needs_database || needs_database(database));
+		     return database.GetCatalog().IsSereneDBCatalog() && (!needs_database || needs_database(database));
 	     })) {
 		ScanListed<TableCatalogEntry>(context, schema, [&](TableCatalogEntry &table) {
 			std::vector<TriggerCatalogEntry *> triggers;

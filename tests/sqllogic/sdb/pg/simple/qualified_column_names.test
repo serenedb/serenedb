@@ -1,0 +1,155 @@
+# description: A column reference finds its table through any qualification, and an unknown one names the part that is wrong
+
+statement ok
+CREATE DATABASE qcn_db;
+
+statement ok
+CREATE SCHEMA qcn_db.s1;
+
+statement ok
+CREATE SCHEMA qcn_db.s2;
+
+statement ok
+CREATE TABLE qcn_db.s1.t (a INTEGER, r STRUCT(x INTEGER, y STRUCT(z INTEGER)));
+
+statement ok
+CREATE TABLE qcn_db.s2.t (a INTEGER, b INTEGER);
+
+statement ok
+CREATE TABLE qcn_db.public.r (x INTEGER);
+
+statement ok
+INSERT INTO qcn_db.s1.t VALUES (1, {'x': 2, 'y': {'z': 3}});
+
+statement ok
+INSERT INTO qcn_db.s2.t VALUES (10, 20);
+
+statement ok
+INSERT INTO qcn_db.public.r VALUES (1000);
+
+query
+SELECT qcn_db.s1.t.a AS a1, s1.t.a AS a2, t.a AS a3, "S1".T.A AS a4 FROM qcn_db.s1.t;
+----
+a1	a2	a3	a4
+1	1	1	1
+
+query
+SELECT qcn_db.s1.t.r.y.z AS z1, s1.t.r.y.z AS z2, t.r.y.z AS z3, r.y.z AS z4, qcn_db.t.r.x AS x1 FROM qcn_db.s1.t;
+----
+z1	z2	z3	z4	x1
+3	3	3	3	2
+
+query
+SELECT s1.t.a AS a1, qcn_db.s2.t.a AS a2, s2.t.b AS b FROM qcn_db.s1.t, qcn_db.s2.t;
+----
+a1	a2	b
+1	10	20
+
+# a table goes before a column of the same name
+query
+SELECT t.r.x AS column_r, r.x AS table_r, public.r.x AS qualified_r FROM qcn_db.s1.t, qcn_db.public.r;
+----
+column_r	table_r	qualified_r
+2	1000	1000
+
+# a whole row
+query
+SELECT t AS t1, s1.t AS t2, qcn_db.s1.t AS t3 FROM qcn_db.s1.t;
+----
+t1	t2	t3
+(1,"(2,""(3)"")")	(1,"(2,""(3)"")")	(1,"(2,""(3)"")")
+
+query
+SELECT (SELECT s1.t.r.x + s2.t.a FROM qcn_db.s2.t) AS outer_and_inner FROM qcn_db.s1.t;
+----
+outer_and_inner
+12
+
+query
+SELECT a AS k FROM qcn_db.s1.t GROUP BY s1.t.a HAVING qcn_db.s1.t.a > 0 ORDER BY k;
+----
+k
+1
+
+statement ok
+CREATE FUNCTION qcn_param(p STRUCT(x INTEGER, y STRUCT(z INTEGER))) RETURNS INTEGER LANGUAGE sql RETURN qcn_param.p.y.z + p.x;
+
+query
+SELECT qcn_param(t.r) AS both_ways FROM qcn_db.s1.t;
+----
+both_ways
+5
+
+# the table is there, the column is not
+statement error
+SELECT qcn_db.s1.t.nosuch FROM qcn_db.s1.t;
+----
+db error: ERROR: Table "t" does not have a column named "nosuch"
+Candidate bindings: "a"
+
+
+statement error
+SELECT t.nosuch.x FROM qcn_db.s1.t;
+----
+db error: ERROR: Table "t" does not have a column named "nosuch"
+Candidate bindings: "a"
+
+
+# the table name is there, its qualification is not
+statement error
+SELECT s2.t.a FROM qcn_db.s1.t;
+----
+db error: ERROR: Referenced table "s2.t" not found!
+Candidate tables: "qcn_db.t"
+
+
+statement error
+SELECT nosuch.s1.t.a FROM qcn_db.s1.t;
+----
+db error: ERROR: Referenced table "nosuch.s1.t" not found!
+Candidate tables: "qcn_db.s1.t"
+
+
+statement error
+SELECT s1.u.a FROM qcn_db.s1.t u;
+----
+db error: ERROR: Referenced table "s1.u" not found!
+Candidate tables: "u"
+
+
+# nothing is there
+statement error
+SELECT x.y.z FROM qcn_db.s1.t;
+----
+db error: ERROR: Referenced table "x.y" not found!
+Candidate tables: "qcn_db.t"
+
+
+statement error
+SELECT x.s1.t FROM qcn_db.s1.t;
+----
+db error: ERROR: Referenced table "x.s1" not found!
+Candidate tables: "qcn_db.t"
+
+
+statement error
+SELECT t.a.b FROM qcn_db.s1.t, qcn_db.s2.t;
+----
+db error: ERROR: Ambiguous reference to table "t" (use: s1.t or s2.t)
+
+
+# a name of many parts fails at once
+statement error
+SELECT * FROM query('SELECT ' || repeat('a.', 200000) || 'a FROM (SELECT 1 AS b) t');
+----
+<REGEX>:.*Referenced table "a\.a\..*not found!.*
+
+
+statement error
+SELECT * FROM query('SELECT ' || repeat('a.', 200000) || 'a FROM (SELECT 1 AS b) a');
+----
+<REGEX>:.*does not have a column named "a".*
+
+
+statement ok
+DROP DATABASE qcn_db;

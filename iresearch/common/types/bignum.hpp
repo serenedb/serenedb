@@ -9,7 +9,6 @@
 #pragma once
 
 #include "iresearch/common/common.hpp"
-#include "iresearch/common/limits.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/winapi.hpp"
@@ -19,6 +18,7 @@
 #include <absl/base/internal/endian.h>
 
 #include <algorithm>
+#include <limits>
 #include <string_view>
 #include <type_traits>
 

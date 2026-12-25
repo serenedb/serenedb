@@ -252,8 +252,7 @@ SystemSet SystemScan::MemberSet(duckdb::SchemaCatalogEntry& schema,
   auto result = SetOf(_database.Cast<catalog::SereneDBCatalog>().Snapshots(),
                       schema.Cast<catalog::Schema>().Set(type));
   if (prefix) {
-    const duckdb::IdentifierCompare compare{
-      schema.ParentCatalog().IsCaseSensitive()};
+    const duckdb::IdentifierCompare compare{true};
     const auto first = absl::c_lower_bound(
       result.entries, prefix->lower,
       [&](const duckdb::CatalogEntry* entry, const auto& name) {

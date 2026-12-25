@@ -132,7 +132,7 @@ struct FieldIdMapper : public ColumnMapper {
 		auto bound = constant_binder.Bind(expr, &target_type);
 		Value folded;
 		if (!bound->IsFoldable() ||
-		    !ExpressionExecutor::TryEvaluateFoldable(context, *bound, folded, NumericLimits<idx_t>::Maximum())) {
+		    !ExpressionExecutor::TryEvaluateFoldable(context, *bound, folded, std::numeric_limits<idx_t>::max())) {
 			return bound;
 		}
 		// a constant default is kept as a constant so filters on the missing column can be evaluated up front

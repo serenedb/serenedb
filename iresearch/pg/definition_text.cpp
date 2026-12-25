@@ -20,6 +20,7 @@
 
 #include "iresearch/pg/definition_text.hpp"
 
+#include <algorithm>
 #include <cstring>
 #include <string_view>
 
@@ -41,6 +42,7 @@ char OpenQuote(std::string_view text, char quote) {
 
 void DivideAsPostgres(std::string& printed) {
   const std::string_view text{printed};
+  const auto first_quote = std::min(text.find('\''), text.find('"'));
   auto* out = printed.data();
   size_t done = 0;
   const auto keep_until = [&](size_t end) {
@@ -50,7 +52,9 @@ void DivideAsPostgres(std::string& printed) {
   };
   char quote = '\0';
   for (auto at = text.find("//"); at != text.npos; at = text.find("//", done)) {
-    quote = OpenQuote(text.substr(done, at - done), quote);
+    if (at > first_quote) {
+      quote = OpenQuote(text.substr(done, at - done), quote);
+    }
     keep_until(at + 1);
     done += quote == '\0';
   }

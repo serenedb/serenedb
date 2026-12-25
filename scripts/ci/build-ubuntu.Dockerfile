@@ -61,6 +61,7 @@ RUN \
   echo "deb http://apt.llvm.org/resolute/ llvm-toolchain-resolute-23 main" > /etc/apt/sources.list.d/llvm-23.list && \
   echo "deb https://deb.nodesource.com/node_24.x nodistro main" > /etc/apt/sources.list.d/nodesource.list && \
   echo "deb https://apt.postgresql.org/pub/repos/apt resolute-pgdg main" > /etc/apt/sources.list.d/pgdg.list && \
+  echo "deb https://apt-archive.postgresql.org/pub/repos/apt resolute-pgdg-archive main" >> /etc/apt/sources.list.d/pgdg.list && \
   apt-get update && \
   apt-get install -y --no-install-recommends \
       curl wget gnupg \

@@ -3264,21 +3264,36 @@ template<typename T, typename Prepare>
 void NumberToChar(duckdb::DataChunk& args, duckdb::ExpressionState& state,
                   duckdb::Vector& result, Prepare prepare) {
   auto& local = GetFormattingState(state);
+  const auto convert = [&](T value, std::string_view format,
+                           const ParsedFormat<NumKeyword>& parsed) {
+    if (format.empty()) {
+      return duckdb::string_t{""};
+    }
+    auto num = parsed.num;
+    auto text = prepare(value, num);
+    local.output.assign(
+      format.size() * kNumMaxItemSize + text.number.size() + 2, '\0');
+    NumProcessor processor{num, true, text.number.data(), local.output.data(),
+                           0};
+    return duckdb::StringVector::AddString(
+      result, processor.Run(parsed.nodes, text.out_pre_spaces, text.sign));
+  };
+  auto& formats = args.data[1];
+  if (formats.GetVectorType() == duckdb::VectorType::CONSTANT_VECTOR &&
+      !duckdb::ConstantVector::IsNull(formats)) {
+    const auto format =
+      duckdb::ConstantVector::GetData<duckdb::string_t>(formats)->AsView();
+    const auto& parsed = local.number_formats.Get(format);
+    duckdb::UnaryExecutor::Execute<T, duckdb::string_t>(
+      args.data[0], result, args.size(),
+      [&](T value) { return convert(value, format, parsed); });
+    return;
+  }
   duckdb::BinaryExecutor::Execute<T, duckdb::string_t, duckdb::string_t>(
-    args.data[0], args.data[1], result, args.size(),
+    args.data[0], formats, result, args.size(),
     [&](T value, duckdb::string_t format) {
-      if (format.GetSize() == 0) {
-        return duckdb::string_t{""};
-      }
-      const auto& parsed = local.number_formats.Get(format.AsView());
-      auto num = parsed.num;
-      auto text = prepare(value, num);
-      local.output.assign(
-        format.GetSize() * kNumMaxItemSize + text.number.size() + 2, '\0');
-      NumProcessor processor{num, true, text.number.data(), local.output.data(),
-                             0};
-      return duckdb::StringVector::AddString(
-        result, processor.Run(parsed.nodes, text.out_pre_spaces, text.sign));
+      const auto text = format.AsView();
+      return convert(value, text, local.number_formats.Get(text));
     });
 }
 

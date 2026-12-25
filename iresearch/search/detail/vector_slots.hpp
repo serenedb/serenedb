@@ -364,59 +364,63 @@ class VectorCluster {
 
   void EnableErrors() noexcept { _errors = true; }
 
-  doc_id_t Fill(doc_id_t min, doc_id_t max, uint64_t* IRS_RESTRICT mask,
-                score_t* IRS_RESTRICT window, score_t* IRS_RESTRICT errors) {
-    SDB_ASSERT(min < max);
+  doc_id_t Fill(doc_id_t min, doc_id_t window_end, doc_id_t limit,
+                uint64_t* IRS_RESTRICT mask, score_t* IRS_RESTRICT window,
+                score_t* IRS_RESTRICT errors) {
+    SDB_ASSERT(min < window_end && min < limit);
     for (;;) {
-      for (; _pos != _len; ++_pos) {
-        const auto doc = _docs[_pos];
-        if (doc >= max) {
+      if (_from == _pos && !NextRun(min, limit)) {
+        return _pos == _docs.size() ? doc_limits::kEOF : _docs[_pos];
+      }
+      for (; _from != _pos; ++_from) {
+        const auto doc = _docs[_from];
+        if (doc >= window_end) {
           return doc;
         }
-        if (doc < min) {
+        if (doc < min || !Gate::Inside(_dist[_from], _threshold)) {
           continue;
         }
         const uint32_t offset = doc - min;
         SetBit(mask[offset / detail::kWindowBits],
                offset % detail::kWindowBits);
-        window[offset] = _dist[_pos];
+        window[offset] = _dist[_from];
         if (_errors) {
-          errors[offset] = _err[_pos];
+          errors[offset] = _err[_from];
         }
-      }
-      if (!Refill(min)) {
-        return doc_limits::kEOF;
       }
     }
   }
 
   bool NextRun(doc_id_t min, doc_id_t max) {
-    static_assert(Gate::kAll);
-    for (;;) {
-      if (_pos == _len && !ReadLeaf(min)) {
+    const bool seek = _docs.empty() || min > _docs.back();
+    if (seek || _pos == _docs.size()) {
+      const auto doc = seek ? _list.Probe(min) : _list.NextLeaf();
+      _pos = 0;
+      if (doc_limits::eof(doc)) {
+        _from = 0;
+        _docs = {};
         return false;
       }
-      const std::span<const doc_id_t> left{_docs.data() + _pos, _len - _pos};
+      _docs = _list.Leaf();
+      _leaf = _list.Ordinal(_total);
+    } else if (_docs[_pos] < min) {
+      const auto left = _docs.subspan(_pos);
       _pos +=
         static_cast<uint32_t>(absl::c_lower_bound(left, min) - left.begin());
-      if (_pos == _len) {
-        continue;
-      }
-      if (_docs[_pos] >= max) {
-        return false;
-      }
-      const std::span<const doc_id_t> run{_docs.data() + _pos, _len - _pos};
-      _from = _pos;
-      _pos +=
-        static_cast<uint32_t>(absl::c_lower_bound(run, max) - run.begin());
-      ComputeRange(_leaf + _from, _pos - _from, _dist.data() + _from,
-                   _err.data() + _from);
-      return true;
     }
+    _from = _pos;
+    if (_docs[_pos] >= max) {
+      return false;
+    }
+    const auto run = _docs.subspan(_pos);
+    _pos += static_cast<uint32_t>(absl::c_lower_bound(run, max) - run.begin());
+    ComputeRange(_leaf + _from, _pos - _from, _dist.data() + _from,
+                 _err.data() + _from);
+    return true;
   }
 
   std::span<const doc_id_t> RunDocs() const noexcept {
-    return {_docs.data() + _from, _pos - _from};
+    return _docs.subspan(_from, _pos - _from);
   }
 
   std::span<const score_t> RunScores() const noexcept {
@@ -428,56 +432,6 @@ class VectorCluster {
   }
 
  private:
-  bool ReadLeaf(doc_id_t min) {
-    for (;;) {
-      _pos = 0;
-      _len = 0;
-      if (_base == _total) {
-        return false;
-      }
-      const auto doc = _base == 0 ? _list.Next() : _list.NextLeaf();
-      if (doc_limits::eof(doc)) {
-        return false;
-      }
-      const auto leaf = _list.Leaf();
-      const auto len = static_cast<uint32_t>(leaf.size());
-      _leaf = _base;
-      _base += len;
-      if (leaf.back() >= min) {
-        absl::c_copy(leaf, _docs.begin());
-        _len = len;
-        return true;
-      }
-    }
-  }
-
-  bool Refill(doc_id_t min) {
-    while (ReadLeaf(min)) {
-      ComputeRange(_leaf, _len, _dist.data(), _err.data());
-      if constexpr (!Gate::kAll) {
-        _len = Keep(_len);
-      }
-      if (_len != 0) {
-        return true;
-      }
-    }
-    return false;
-  }
-
-  uint32_t Keep(uint32_t len) noexcept {
-    uint32_t kept = 0;
-    for (uint32_t i = 0; i != len; ++i) {
-      const auto distance = _dist[i];
-      _docs[kept] = _docs[i];
-      _dist[kept] = distance;
-      if (_errors) {
-        _err[kept] = _err[i];
-      }
-      kept += static_cast<uint32_t>(Gate::Inside(distance, _threshold));
-    }
-    return kept;
-  }
-
   uint32_t GroupRecords(uint32_t first) const noexcept {
     return std::min(first + _setting.group_size, _records) - first;
   }
@@ -543,7 +497,7 @@ class VectorCluster {
   std::unique_ptr<QuantizerReader> _quantizer;
   VectorBlockReader _pay;
   detail::PostingLead<InputType> _list;
-  std::array<doc_id_t, kRun> _docs;
+  std::span<const doc_id_t> _docs;
   std::array<score_t, kRun> _dist;
   std::array<score_t, kRun> _err;
   std::vector<score_t> _cache;
@@ -556,9 +510,7 @@ class VectorCluster {
   uint32_t _records = 0;
   uint32_t _cached_first = 0;
   uint32_t _cached_end = 0;
-  uint32_t _base = 0;
   uint32_t _leaf = 0;
-  uint32_t _len = 0;
   uint32_t _pos = 0;
   uint32_t _from = 0;
 };
@@ -588,6 +540,12 @@ class VectorClusters {
     return target <= _doc ? _doc : From(target);
   }
 
+  doc_id_t SeekRange(doc_id_t min, doc_id_t max) {
+    _limit = max;
+    _filled = false;
+    return From(min);
+  }
+
   score_t Distance() const noexcept { return _window[Offset()]; }
 
   score_t Error() const noexcept { return _errors[Offset()]; }
@@ -612,10 +570,10 @@ class VectorClusters {
   uint32_t Offset() const noexcept { return _doc - _min; }
 
   doc_id_t From(doc_id_t target) {
-    if (doc_limits::eof(target)) {
-      return _doc = doc_limits::kEOF;
-    }
     for (;;) {
+      if (target >= _limit) {
+        return _doc = doc_limits::kEOF;
+      }
       if (!_filled || target >= _min + detail::kWindowDocs) {
         if (_live == 0) {
           return _doc = doc_limits::kEOF;
@@ -640,8 +598,9 @@ class VectorClusters {
     size_t live = 0;
     for (size_t i = 0; i != _live; ++i) {
       const auto slot = _order[i];
-      const auto next = _clusters[slot].Fill(_min, _min + detail::kWindowDocs,
-                                             _mask.data(), _window, _errors);
+      const auto next =
+        _clusters[slot].Fill(_min, _min + detail::kWindowDocs, _limit,
+                             _mask.data(), _window, _errors);
       if (doc_limits::eof(next)) {
         continue;
       }
@@ -658,6 +617,7 @@ class VectorClusters {
   containers::Fixed<uint32_t> _order;
   size_t _live;
   doc_id_t _min = 0;
+  doc_id_t _limit = doc_limits::kEOF;
   doc_id_t _next = doc_limits::kEOF;
   doc_id_t _doc = doc_limits::kInvalid;
   bool _filled = false;
@@ -686,6 +646,10 @@ class VectorSlots {
   doc_id_t Next(doc_id_t doc) { return _clusters.Next(doc); }
 
   doc_id_t Seek(doc_id_t target) { return _clusters.Seek(target); }
+
+  doc_id_t SeekRange(doc_id_t min, doc_id_t max) {
+    return _clusters.SeekRange(min, max);
+  }
 
   doc_id_t Probe(doc_id_t target) { return _clusters.Seek(target); }
 

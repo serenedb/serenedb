@@ -37,6 +37,7 @@
 #include <iresearch/index/iterators.hpp>
 #include <iresearch/index/segment_reader.hpp>
 #include <iresearch/index/table_filter_iterator.hpp>
+#include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/planner/filter/expression_filter.hpp>
 #include <iresearch/planner/filter/table_filter_functions.hpp>
 #include <iresearch/planner/table_filter.hpp>
@@ -580,6 +581,7 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
   struct AnnState {
     bool rescore = false;
     std::optional<irs::ann::SharedFloor> floor;
+    std::optional<duckdb::TaskScheduler::ScanBudget> ivf_budget;
     ABSL_CACHELINE_ALIGNED std::atomic<irs::score_t> rescore_bar{
       std::numeric_limits<irs::score_t>::lowest()};
     ABSL_CACHELINE_ALIGNED absl::Mutex best_mutex;

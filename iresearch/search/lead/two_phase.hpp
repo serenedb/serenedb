@@ -37,6 +37,10 @@ class TwoPhase : public detail::TwoPhaseBase<Slots, Scored> {
 
   doc_id_t Next() { return Converge(_slots.Next(_doc)); }
 
+  doc_id_t SeekRange(doc_id_t min, doc_id_t max) {
+    return Converge(_slots.SeekRange(min, max));
+  }
+
   doc_id_t Seek(doc_id_t target) {
     if (target <= _doc) {
       return _doc;

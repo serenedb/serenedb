@@ -242,6 +242,7 @@ void PublishHits(ScanGlobalState& g, AnnLocalState& l) {
 void Merge(ScanGlobalState& g, AnnLocalState& l) {
   auto& t = g.topk;
   auto& a = g.ann;
+  a.ivf_budget.reset();
   if (!g.has_lookup_filter) {
     {
       absl::MutexLock lock{&a.best_mutex};

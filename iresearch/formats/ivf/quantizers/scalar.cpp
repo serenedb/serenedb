@@ -21,10 +21,12 @@
 #include <absl/algorithm/container.h>
 
 #include <limits>
+#include <memory>
 #include <optional>
 
 #include "iresearch/formats/ivf/quantizers/common.hpp"
 #include "iresearch/formats/ivf/quantizers/scalar_codec.hpp"
+#include "iresearch/utils/noncopyable.hpp"
 
 namespace irs::quantizers {
 namespace {
@@ -345,6 +347,12 @@ class ScalarQuantizerCodeBound final : public QuantizerCodeBound {
   bool _l2;
 };
 
+bool CanScoreSq8(const ScalarCodec& sq) noexcept {
+  return (sq.quant == VectorQuantization::SQ8 ||
+          sq.quant == VectorQuantization::USQ8) &&
+         sq.code_size == sq.d;
+}
+
 template<VectorMetric M>
 class ScalarQuantizerStats final : public QuantizerStats {
  public:
@@ -366,9 +374,7 @@ class ScalarQuantizerStats final : public QuantizerStats {
 
   std::shared_ptr<const QuantizerCodeBound> MakeCodeBound(
     std::span<const float> query, VectorMetric metric) const final {
-    if ((_quant != VectorQuantization::SQ8 &&
-         _quant != VectorQuantization::USQ8) ||
-        _sq.code_size != _sq.d || query.size() != _sq.d ||
+    if (!CanScoreSq8(_sq) || query.size() != _sq.d ||
         (metric != VectorMetric::L2Sqr &&
          metric != VectorMetric::InnerProduct &&
          metric != VectorMetric::Cosine)) {
@@ -385,35 +391,92 @@ class ScalarQuantizerStats final : public QuantizerStats {
 };
 
 template<VectorMetric M>
+struct ScalarQuery : util::Noncopyable {
+  ScalarQuery(const ScalarCodec& sq, std::span<const float> query,
+              bool integer) {
+    if (!CanScoreSq8(sq)) {
+      distance.emplace(sq, M == VectorMetric::L2Sqr);
+    }
+    Rekey(sq, query, integer);
+  }
+
+  void Rekey(const ScalarCodec& sq, std::span<const float> query,
+             bool integer) {
+    SDB_ASSERT(query.size() == sq.d);
+    values.assign(query.begin(), query.end());
+    if (distance) {
+      distance->SetQuery(values.data());
+    } else {
+      TrainSq8(sq, values.data(), M == VectorMetric::L2Sqr, integer, weights);
+    }
+    PrepareErrors(sq);
+  }
+
+  std::vector<float> values;
+  std::optional<ScalarDistance> distance;
+  Sq8Weights weights;
+  float error_unit = 0.f;
+
+ private:
+  void PrepareErrors(const ScalarCodec& sq) {
+    if (IsHalfFloat(sq.quant)) {
+      return;
+    }
+    const size_t d = sq.d;
+    const bool uniform = IsUniformScalar(sq.quant);
+    const double levels = distance ? 15.0 : 255.0;
+    const float* vdiff = sq.trained.data() + (uniform ? 1 : d);
+    double steps = 0;
+    double weighted = 0;
+    for (size_t j = 0; j < d; ++j) {
+      const double step = vdiff[uniform ? 0 : j] / levels;
+      steps += step * step;
+      weighted += double{values[j]} * values[j] * step * step;
+    }
+    if constexpr (M == VectorMetric::L2Sqr) {
+      error_unit = static_cast<float>(steps / (3.0 * static_cast<double>(d)));
+      return;
+    }
+    double var = weighted / 12.0;
+    if (const double unit = uniform ? vdiff[0] / 255.0 : 1.0;
+        IntIp(weights) && unit > 0) {
+      const double t = weights.int_dot_scale / unit;
+      const double mid = weights.int_sum_scale / unit;
+      double rounding = 0;
+      for (size_t j = 0; j < d; ++j) {
+        const double src = uniform ? double{values[j]} : double{weights.a[j]};
+        const double e = weights.uq[j] * t + mid - src;
+        rounding += e * e;
+      }
+      var += unit * unit * (255.0 * 255.0 / 3.0) * rounding;
+    }
+    error_unit = static_cast<float>(std::sqrt(var));
+  }
+};
+
+template<VectorMetric M>
 class ScalarQuantizerCodebook final : public QuantizerCodebook {
  public:
   ScalarQuantizerCodebook(std::shared_ptr<const ScalarQuantizerStats<M>> stats,
                           std::span<const float> query)
-    : _stats{std::move(stats)}, _query(query.begin(), query.end()) {}
+    : _stats{std::move(stats)}, _query{_stats->Sq(), query, true} {}
 
   std::unique_ptr<QuantizerReader> MakeReader() const final;
 
   const ScalarCodec& Sq() const noexcept { return _stats->Sq(); }
-  std::span<const float> Query() const noexcept { return _query; }
+  const ScalarQuery<M>& Query() const noexcept { return _query; }
 
  private:
   std::shared_ptr<const ScalarQuantizerStats<M>> _stats;
-  std::vector<float> _query;
+  ScalarQuery<M> _query;
 };
 
 template<VectorMetric M>
 class ScalarQuantizerReader final : public QuantizerReader {
  public:
-  ScalarQuantizerReader(std::shared_ptr<const ScalarQuantizerCodebook<M>> cb)
-    : _cb{std::move(cb)} {
-    PrepareFast(_cb->Query(), /*integer=*/true);
-    if (!_fast) {
-      _dc.emplace(_cb->Sq(), M == VectorMetric::L2Sqr);
-      _dc->SetQuery(_cb->Query().data());
-    }
-    _query = _cb->Query();
-    PrepareErrors();
-  }
+  explicit ScalarQuantizerReader(
+    std::shared_ptr<const ScalarQuantizerCodebook<M>> cb)
+    : _cb{std::move(cb)}, _query{&_cb->Query()} {}
 
   PayloadBlockSetting BlockSetting() const noexcept final {
     return {.group_size = 1,
@@ -428,12 +491,11 @@ class ScalarQuantizerReader final : public QuantizerReader {
     SDB_ASSERT(block.size() % cs == 0);
     const size_t n = block.size() / cs;
     const byte_type* c = block.data();
-    if (_fast) {
-      ScoreSq8(_weights, [&](size_t j) { return c + j * cs; }, n, out);
+    if (!_query->distance) {
+      ScoreSq8(_query->weights, [&](size_t j) { return c + j * cs; }, n, out);
       return;
     }
-    SDB_ASSERT(_dc);
-    _dc->Score({.base = c, .stride = cs}, n, out);
+    _query->distance->Score({.base = c, .stride = cs}, n, out);
     if constexpr (M == VectorMetric::L2Sqr) {
       for (size_t i = 0; i < n; ++i) {
         out[i] = -out[i];
@@ -448,17 +510,16 @@ class ScalarQuantizerReader final : public QuantizerReader {
       return base + static_cast<size_t>(ids[j]) * record_size;
     };
     const size_t n = ids.size();
-    if (_fast) {
-      ScoreSq8(_weights, row, n, out);
+    if (!_query->distance) {
+      ScoreSq8(_query->weights, row, n, out);
       return;
     }
-    SDB_ASSERT(_dc);
     for (size_t j = 0; j < n; ++j) {
       __builtin_prefetch(row(j), 0, 3);
       __builtin_prefetch(row(j) + record_size - 1, 0, 3);
     }
-    _dc->Score({.base = base, .stride = record_size, .ids = ids.data()}, n,
-               out);
+    _query->distance->Score(
+      {.base = base, .stride = record_size, .ids = ids.data()}, n, out);
     if constexpr (M == VectorMetric::L2Sqr) {
       for (size_t i = 0; i < n; ++i) {
         out[i] = -out[i];
@@ -474,7 +535,7 @@ class ScalarQuantizerReader final : public QuantizerReader {
       return false;
     }
     const auto& sq = _cb->Sq();
-    if (!_fast || _weights.l2 || sq.quant != VectorQuantization::SQ8 ||
+    if (_query->distance || sq.quant != VectorQuantization::SQ8 ||
         bound.width == 0 || bound.width % 32 != 0 || bound.query_step == 0 ||
         bound.width % bound.query_step != 0 || !bound.rows) {
       return false;
@@ -484,7 +545,7 @@ class ScalarQuantizerReader final : public QuantizerReader {
     if (_level_bias.size() != levels) {
       const float* vmin = sq.trained.data();
       const float* vdiff = sq.trained.data() + d;
-      const auto q = _query;
+      const auto& q = _query->values;
       _level_bias.assign(levels, 0.f);
       double acc = 0;
       for (uint32_t j = 0; j < d; ++j) {
@@ -494,11 +555,11 @@ class ScalarQuantizerReader final : public QuantizerReader {
         acc += double{q[j]} * (vmin[j] + 0.5f * (vdiff[j] / 255.f));
       }
     }
-    const Sq8Levels lv{.a = _weights.a.data(),
+    const Sq8Levels lv{.a = _query->weights.a.data(),
                        .d = d,
                        .width = bound.width,
                        .query_step = bound.query_step,
-                       .bias = _weights.bias,
+                       .bias = _query->weights.bias,
                        .level_bias = _level_bias.data(),
                        .query = bound.query.data()};
 #if defined(__x86_64__)
@@ -550,15 +611,13 @@ class ScalarQuantizerReader final : public QuantizerReader {
   }
 
   bool SetQuery(std::span<const float> query) final {
-    SDB_ASSERT(query.size() == _cb->Sq().d);
-    _own_query.assign(query.begin(), query.end());
-    _query = _own_query;
-    PrepareFast(_query, false);
-    if (_dc) {
-      _dc->SetQuery(_own_query.data());
+    if (!_own) {
+      _own = std::make_unique<ScalarQuery<M>>(_cb->Sq(), query, false);
+      _query = _own.get();
+    } else {
+      _own->Rekey(_cb->Sq(), query, false);
     }
     _level_bias.clear();
-    PrepareErrors();
     return true;
   }
 
@@ -568,93 +627,39 @@ class ScalarQuantizerReader final : public QuantizerReader {
     const auto& sq = _cb->Sq();
     const size_t d = sq.d;
     const size_t n = scores.size();
-    if (sq.quant == VectorQuantization::FP16 ||
-        sq.quant == VectorQuantization::BF16) {
+    if (IsHalfFloat(sq.quant)) {
       const double unit =
         sq.quant == VectorQuantization::FP16 ? 0x1p-11 : 0x1p-8;
+      const auto* query = _query->values.data();
       _decoded.resize(d);
       for (size_t i = 0; i < n; ++i) {
         DecodeScalar(sq, row(i), _decoded.data());
         double var = 0;
         for (size_t j = 0; j < d; ++j) {
           const double x = _decoded[j];
-          const double w = M == VectorMetric::L2Sqr ? 2.0 * (_query[j] - x)
-                                                    : double{_query[j]};
+          const double w =
+            M == VectorMetric::L2Sqr ? 2.0 * (query[j] - x) : double{query[j]};
           var += w * w * x * x;
         }
         errors[i] = static_cast<score_t>(unit * std::sqrt(var / 3.0));
       }
       return;
     }
+    const auto error_unit = _query->error_unit;
     if constexpr (M == VectorMetric::L2Sqr) {
       for (size_t i = 0; i < n; ++i) {
-        errors[i] = std::sqrt(std::max(0.f, -scores[i]) * _error_unit);
+        errors[i] = std::sqrt(std::max(0.f, -scores[i]) * error_unit);
       }
     } else {
-      std::fill_n(errors, n, _error_unit);
-    }
-  }
-
-  void PrepareErrors() {
-    const auto& sq = _cb->Sq();
-    if (sq.quant == VectorQuantization::FP16 ||
-        sq.quant == VectorQuantization::BF16) {
-      return;
-    }
-    const size_t d = sq.d;
-    const bool uniform = sq.quant == VectorQuantization::USQ8 ||
-                         sq.quant == VectorQuantization::USQ4;
-    const bool wide = sq.quant == VectorQuantization::SQ8 ||
-                      sq.quant == VectorQuantization::USQ8;
-    const double levels = wide ? 255.0 : 15.0;
-    const float* vdiff = sq.trained.data() + (uniform ? 1 : d);
-    double steps = 0;
-    double weighted = 0;
-    for (size_t j = 0; j < d; ++j) {
-      const double step = vdiff[uniform ? 0 : j] / levels;
-      steps += step * step;
-      weighted += double{_query[j]} * _query[j] * step * step;
-    }
-    if constexpr (M == VectorMetric::L2Sqr) {
-      _error_unit = static_cast<float>(steps / (3.0 * static_cast<double>(d)));
-      return;
-    }
-    double var = weighted / 12.0;
-    if (const double unit = uniform ? vdiff[0] / 255.0 : 1.0;
-        _fast && IntIp(_weights) && unit > 0) {
-      const double t = _weights.int_dot_scale / unit;
-      const double mid = _weights.int_sum_scale / unit;
-      double rounding = 0;
-      for (size_t j = 0; j < d; ++j) {
-        const double src = uniform ? double{_query[j]} : double{_weights.a[j]};
-        const double e = _weights.uq[j] * t + mid - src;
-        rounding += e * e;
-      }
-      var += unit * unit * (255.0 * 255.0 / 3.0) * rounding;
-    }
-    _error_unit = static_cast<float>(std::sqrt(var));
-  }
-
-  void PrepareFast(std::span<const float> query, bool integer) {
-    const auto quant = _cb->Sq().quant;
-    _fast =
-      (quant == VectorQuantization::SQ8 || quant == VectorQuantization::USQ8) &&
-      _cb->Sq().code_size == _cb->Sq().d;
-    if (_fast) {
-      TrainSq8(_cb->Sq(), query.data(), M == VectorMetric::L2Sqr, integer,
-               _weights);
+      std::fill_n(errors, n, error_unit);
     }
   }
 
   std::shared_ptr<const ScalarQuantizerCodebook<M>> _cb;
-  std::optional<ScalarDistance> _dc;
-  Sq8Weights _weights;
-  std::vector<float> _own_query;
-  std::span<const float> _query;
+  const ScalarQuery<M>* _query;
+  std::unique_ptr<ScalarQuery<M>> _own;
   std::vector<float> _level_bias;
   std::vector<float> _decoded;
-  float _error_unit = 0.f;
-  bool _fast = false;
 };
 
 template<VectorMetric M>

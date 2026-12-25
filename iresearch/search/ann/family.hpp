@@ -54,7 +54,8 @@ class Walk : public Root {
     ABSL_CACHELINE_ALIGNED score_t scores[kScoreBlock];
     Staged staged;
     uint32_t batch = 0;
-    for (auto doc = _node.Seek(min); doc < max; doc = _node.Next()) {
+    for (auto doc = _node.SeekRange(min, max); !doc_limits::eof(doc);
+         doc = _node.Next()) {
       docs[batch] = doc;
       _node.FetchScoreArgs(batch);
       if (++batch == kScoreBlock) {

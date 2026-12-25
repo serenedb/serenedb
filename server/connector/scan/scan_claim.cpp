@@ -449,17 +449,14 @@ struct UnitSplit {
   uint32_t units = 1;
 };
 
-UnitSplit SplitOf(const ScanGlobalState& g, const SegmentRowGroups& groups) {
+UnitSplit SplitIvf(const VectorScorerOptions& vs,
+                   const SegmentRowGroups& groups) {
   const auto count = groups.Count();
-  const auto* vs = g.vector_scorer;
-  if (!vs || vs->exact || vs->kind != irs::AnnKind::Ivf) {
-    return {.stride = 1, .units = count};
-  }
   const uint64_t docs = groups.docs;
   const uint64_t nprobe =
-    vs->nprobe != 0 ? vs->nprobe
-                    : irs::IvfAutoNprobe(docs, vs->posting_size, vs->top_k, 0);
-  const auto codes = std::min(docs, nprobe * vs->posting_size);
+    vs.nprobe != 0 ? vs.nprobe
+                   : irs::IvfAutoNprobe(docs, vs.posting_size, vs.top_k, 0);
+  const auto codes = std::min(docs, nprobe * vs.posting_size);
   const auto wanted = std::clamp<uint64_t>(codes / kAnnUnitCodes, 1, count);
   const auto stride = static_cast<uint32_t>((count + wanted - 1) / wanted);
   auto units = (count + stride - 1) / stride;
@@ -560,6 +557,8 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
     keys.reserve(g.segment_order.size());
   }
   g.units.Reserve(g.segment_order.size());
+  const auto* vs = g.vector_scorer;
+  const bool ivf = vs && !vs->exact && vs->kind == irs::AnnKind::Ivf;
   uint64_t parallel = 0;
   uint64_t rgs = 0;
   uint64_t whole = 0;
@@ -572,8 +571,9 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
     rows += sub.LiveDocs();
     const auto& groups = segment.groups;
     const auto count = groups.Count();
-    const auto plan = segment.skips ? UnitSplit{.stride = 1, .units = count}
-                                    : SplitOf(g, groups);
+    const auto plan = ivf && !segment.skips
+                        ? SplitIvf(*vs, groups)
+                        : UnitSplit{.stride = 1, .units = count};
     const bool split =
       g.splittable && count > 1 && plan.units > 1 &&
       !(constant_count && !segment.skips && sub.LiveDocs() == sub.Docs());
@@ -602,12 +602,18 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
     }
   }
   g.units.KeepLive(std::move(live));
+  const bool split_ivf = ivf && parallel != 0 && g.shape == ScanShape::Ann;
   parallel += std::min(whole, (whole_docs + g.rg_size - 1) / g.rg_size);
   if (g.stats_stage) {
     parallel = std::max<uint64_t>(parallel, g.total_segments);
   }
   if (single) {
     parallel = 1;
+  }
+  if (split_ivf && parallel > 1 && threads > 1) {
+    auto& scheduler = duckdb::TaskScheduler::GetScheduler(context);
+    const auto& budget = g.ann.ivf_budget.emplace(scheduler);
+    parallel = std::min<uint64_t>(parallel, budget.MaxThreads());
   }
   g.workers = static_cast<uint32_t>(std::clamp<uint64_t>(
     std::min(threads, parallel), 1, std::numeric_limits<uint32_t>::max()));

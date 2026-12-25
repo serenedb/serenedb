@@ -38,6 +38,20 @@ public:
 	explicit TaskScheduler(DatabaseInstance &db);
 	~TaskScheduler();
 
+	class [[nodiscard]] ScanBudget {
+	public:
+		explicit ScanBudget(TaskScheduler &scheduler) noexcept;
+		~ScanBudget() noexcept;
+		ScanBudget(const ScanBudget &) = delete;
+		ScanBudget &operator=(const ScanBudget &) = delete;
+
+		idx_t MaxThreads() const;
+
+	private:
+		TaskScheduler &scheduler;
+		const idx_t concurrent;
+	};
+
 	//! Marks code that waits instead of computing: while it is open, the worker hands its CPU slot to a spare thread.
 	//! Used for waits in the kernel or on another thread (fsync, events, futures, condition variables) and for remote
 	//! reads (HTTP and S3, AI providers, PostgreSQL and ClickHouse clients). Background work that is not split into
@@ -212,6 +226,7 @@ private:
 	std::vector<std::shared_ptr<Task>> started_tasks ABSL_GUARDED_BY(started_lock);
 	std::atomic<idx_t> started_count {0};
 	std::shared_ptr<SchedulerAccount> background_account;
+	std::atomic<idx_t> parallel_scans {0};
 };
 
 } // namespace duckdb

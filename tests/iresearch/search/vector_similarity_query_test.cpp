@@ -28,6 +28,7 @@
 #include <iresearch/formats/column/col_writer.hpp>
 #include <iresearch/formats/index/index_meta.hpp>
 #include <iresearch/formats/ivf/centroids.hpp>
+#include <iresearch/formats/ivf/quantizer.hpp>
 #include <iresearch/index/file_names.hpp>
 #include <iresearch/index/iterators.hpp>
 #include <iresearch/index/segment_session.hpp>
@@ -38,6 +39,7 @@
 #include <iresearch/search/detail/vector_filter_util.hpp>
 #include <iresearch/search/detail/vector_slots.hpp>
 #include <iresearch/search/docs/make.hpp>
+#include <iresearch/search/filters/all_filter.hpp>
 #include <iresearch/search/filters/vector_exact_filter.hpp>
 #include <iresearch/search/filters/vector_radius_filter.hpp>
 #include <iresearch/search/filters/vector_similarity_filter.hpp>
@@ -46,6 +48,9 @@
 #include <iresearch/search/scorers/vector_similarity_scorer.hpp>
 #include <limits>
 #include <map>
+#include <memory>
+#include <span>
+#include <utility>
 
 #include "formats/column/test_cs_helpers.hpp"
 #include "index_dir.hpp"
@@ -60,18 +65,6 @@ using enum duckdb::CompressionType;
 inline constexpr irs::field_id kVec = 1;
 inline constexpr irs::field_id kName = 2;
 inline constexpr uint32_t kDim = 4;
-
-// The kNN query's lead must honor arbitrary interleavings of Next() and
-// Seek(): the quantized per-cluster iterator serves docs from a buffered
-// posting leaf block whose underlying cursor already sits at the block's last
-// doc, so Seek() has to resolve targets from the buffer instead of delegating
-// to the (already drained) source. A regression here silently skips docs when
-// a pushed-down filter makes the vector side the conjunction lead (see the
-// sqllogic counterpart in inverted_index_ivf_filter.test); this drives the
-// node directly, with no SQL planner in between.
-//
-// The iteration tests use no scorer. ScoredLeadAndProbe also checks that
-// both execution paths expose distances to the vector scorer.
 
 tests::IndexOptions MakeWriterOptions(
   duckdb::CompressionType compression = COMPRESSION_AUTO,
@@ -89,8 +82,6 @@ tests::IndexOptions MakeWriterOptions(
         .metric = irs::VectorMetric::L2Sqr,
         .quant = {.kind = irs::VectorQuantization::SQ8},
         .sample_factor = 1.f,
-        // Larger than any doc count used here, so every test indexes a single
-        // cluster and doc ids map 1:1 onto one posting list.
         .posting_size = 1024,
       };
     }
@@ -119,10 +110,9 @@ void WriteVectorAt(irs::ColWriter& cs, irs::doc_id_t doc, float x) {
   cw.Append(doc, v, /*count=*/1);
 }
 
-// Docs 1..n with emb = [doc, 0, 0, 0].
-tests::Reader BuildIndex(
-  const ::tests::IndexDir& dir, irs::doc_id_t n,
-  const tests::IndexOptions& opts = MakeWriterOptions()) {
+tests::Reader BuildIndex(const ::tests::IndexDir& dir, irs::doc_id_t n,
+                         const tests::IndexOptions& opts = MakeWriterOptions(),
+                         irs::doc_id_t vector_stride = 1) {
   dir.Clear();
   auto writer = dir.Session(opts);
   {
@@ -135,7 +125,9 @@ tests::Reader BuildIndex(
         [&](irs::FieldInverter& fld) {
           return fld.InvertKeywords([&](auto&& emit) { emit(name_value, d); });
         }));
-      WriteVectorAt(*doc.Columns(), d, d);
+      if (d % vector_stride == 0) {
+        WriteVectorAt(*doc.Columns(), d, d);
+      }
     }
   }
   dir.Commit(writer);
@@ -209,6 +201,182 @@ class VectorSimilarityQueryTest : public ::testing::Test {
   irs::ColumnArgsFetcher _fetcher;
   std::optional<::tests::PreparedFilter> _prepared;
 };
+
+class CountingReader final : public irs::QuantizerReader {
+ public:
+  CountingReader(std::unique_ptr<irs::QuantizerReader> reader, size_t& count)
+    : _reader{std::move(reader)}, _count{count} {}
+
+  irs::PayloadBlockSetting BlockSetting() const noexcept final {
+    return _reader->BlockSetting();
+  }
+
+  void StartCluster(const float* centroid) final {
+    _reader->StartCluster(centroid);
+  }
+
+  void ComputeBlock(std::span<const irs::byte_type> block,
+                    irs::score_t threshold, irs::score_t* out) final {
+    _count += block.size() / BlockSetting().record_size;
+    _reader->ComputeBlock(block, threshold, out);
+  }
+
+  void ScoreErrors(const irs::byte_type* base, uint32_t stride,
+                   std::span<const uint32_t> ids,
+                   std::span<irs::score_t> scores, irs::score_t* errors) final {
+    _reader->ScoreErrors(base, stride, ids, scores, errors);
+  }
+
+  void BlockErrors(std::span<const irs::byte_type> block,
+                   std::span<irs::score_t> scores, irs::score_t* errors) final {
+    _reader->BlockErrors(block, scores, errors);
+  }
+
+ private:
+  std::unique_ptr<irs::QuantizerReader> _reader;
+  size_t& _count;
+};
+
+class CountingCodebook final : public irs::QuantizerCodebook {
+ public:
+  explicit CountingCodebook(std::shared_ptr<const irs::QuantizerCodebook> base)
+    : _base{std::move(base)} {}
+
+  std::unique_ptr<irs::QuantizerReader> MakeReader() const final {
+    return std::make_unique<CountingReader>(_base->MakeReader(), count);
+  }
+
+  mutable size_t count = 0;
+
+ private:
+  std::shared_ptr<const irs::QuantizerCodebook> _base;
+};
+
+TEST_F(VectorSimilarityQueryTest, PrefilterScoresOnlyTheRequestedRange) {
+  Build(600);
+  const auto& segment = _reader[0];
+  const auto& opts = _filter.options();
+  irs::VectorState state;
+  irs::QueryBuilder::ptr inner;
+  ASSERT_TRUE(irs::PrepareVectorState(*segment.Centroids(kVec), segment, {},
+                                      opts, opts.nprobe, state, inner,
+                                      irs::CodebookUse::Search));
+  auto counter = std::make_shared<CountingCodebook>(std::move(state.codebook));
+  state.codebook = counter;
+  state.rescore_width = 2.f;
+  irs::KnnVectorQuery query{
+    segment,       std::move(state),
+    opts.query,    opts.metric,
+    irs::kNoBoost, {.inner = irs::MakeAllQuery(segment, {}, irs::kNoBoost)}};
+  irs::VectorSimilarityScorer scorer;
+  const uint32_t k = _docs;
+  auto root = query.PlanAnn({.scorer = scorer, .fetcher = _fetcher, .k = k});
+  ASSERT_NE(nullptr, root);
+  irs::ann::SharedFloor floor{k};
+  irs::ann::Collector collector{floor, k};
+  const auto check = [&](irs::doc_id_t min, irs::doc_id_t max) {
+    counter->count = 0;
+    root->Run(min, max, collector);
+    const auto hits = collector.Flush();
+    const auto expected = static_cast<size_t>(std::min(_docs, max) - min);
+    EXPECT_EQ(expected, counter->count);
+    ASSERT_EQ(expected, hits.size());
+    for (const auto& hit : hits) {
+      EXPECT_EQ(min++, hit.doc);
+    }
+    collector.Clear();
+  };
+  check(17, 26);
+  check(26, 26);
+  check(26, 51);
+  check(249, 265);
+  check(265, 512);
+  check(515, irs::doc_limits::kEOF);
+}
+
+TEST_F(VectorSimilarityQueryTest, SparsePostingSeeksKeepVectorScores) {
+  constexpr irs::doc_id_t kStride = 3;
+  constexpr irs::doc_id_t kBlock = irs::doc_limits::kBlockSize * kStride;
+  constexpr uint32_t kCount = 3 * irs::doc_limits::kBlockSize + 19;
+  constexpr irs::doc_id_t kDocs = kStride * kCount;
+  auto reader = BuildIndex(_dir, kDocs, MakeWriterOptions(), kStride);
+  ASSERT_EQ(1U, reader.size());
+  AssertQuantizedPath(_dir, reader[0]);
+  const auto filter = MakeKnnFilter();
+  irs::VectorSimilarityScorer scorer;
+  tests::PreparedFilter prepared{filter, reader, &scorer};
+  const auto* query = prepared.Query(0);
+  ASSERT_NE(nullptr, query);
+  const irs::ann::Context ctx{
+    .scorer = scorer, .fetcher = _fetcher, .k = kCount};
+  irs::ann::SharedFloor floor{kCount};
+  irs::ann::Collector all{floor, kCount};
+  auto root = query->PlanAnn(ctx);
+  ASSERT_NE(nullptr, root);
+  root->Run(0, irs::doc_limits::kEOF, all);
+  const auto expected = all.Flush();
+  ASSERT_EQ(kCount, expected.size());
+
+  irs::ann::SharedFloor range_floor{kCount};
+  irs::ann::Collector part{range_floor, kCount};
+  root = query->PlanAnn(ctx);
+  const auto check = [&](irs::doc_id_t min, irs::doc_id_t max) {
+    root->Run(min, max, part);
+    const auto hits = part.Flush();
+    size_t i = 0;
+    for (const auto& hit : expected) {
+      if (min <= hit.doc && hit.doc < max) {
+        ASSERT_LT(i, hits.size());
+        EXPECT_EQ(hit.doc, hits[i].doc);
+        EXPECT_FLOAT_EQ(hit.score, hits[i].score);
+        ++i;
+      }
+    }
+    EXPECT_EQ(i, hits.size());
+    part.Clear();
+  };
+  check(kBlock + 1, kBlock + 3);
+  check(kBlock + 3, kBlock + 10);
+  check(kBlock + 14, kBlock + 32);
+  check(3 * kBlock + 1, irs::doc_limits::kEOF);
+  root = query->PlanAnn(ctx);
+  check(2 * kBlock - 5, 2 * kBlock + 7);
+  check(kDocs, irs::doc_limits::kEOF);
+}
+
+TEST_F(VectorSimilarityQueryTest, RadiusResumesAfterAnEmptyRange) {
+  Build(600);
+  irs::ByRadius filter;
+  *filter.mutable_field_id() = kVec;
+  auto& opts = *filter.mutable_options();
+  opts.query.assign(kDim, 0.f);
+  opts.query[0] = 256.f;
+  opts.column_id = kVec;
+  opts.ann_id = kVec;
+  opts.metric = irs::VectorMetric::L2Sqr;
+  opts.quant = irs::VectorQuantization::SQ8;
+  opts.radius = 64.f;
+  irs::VectorSimilarityScorer scorer;
+  tests::PreparedFilter prepared{filter, _reader, &scorer};
+  const uint32_t k = _docs;
+  auto root =
+    prepared.Query(0)->PlanAnn({.scorer = scorer, .fetcher = _fetcher, .k = k});
+  ASSERT_NE(nullptr, root);
+  irs::ann::SharedFloor floor{k};
+  irs::ann::Collector collector{floor, k};
+  root->Run(0, 249, collector);
+  EXPECT_EQ(0U, collector.Size());
+  root->Run(249, 256, collector);
+  EXPECT_EQ(7U, collector.Size());
+  root->Run(256, _docs, collector);
+  const auto hits = collector.Flush();
+  ASSERT_EQ(15U, hits.size());
+  for (uint32_t i = 0; i != hits.size(); ++i) {
+    EXPECT_EQ(249 + i, hits[i].doc);
+    const auto x = static_cast<float>(i) - 7.f;
+    EXPECT_EQ(-x * x, hits[i].score);
+  }
+}
 
 TEST_F(VectorSimilarityQueryTest, AdvanceOnly) {
   Build(100);

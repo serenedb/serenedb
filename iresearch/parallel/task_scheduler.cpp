@@ -16,6 +16,7 @@
 #include "lightweightsemaphore.h"
 #include "iresearch/common/thread.hpp"
 
+#include <algorithm>
 #include <thread>
 
 #if defined(_WIN32)
@@ -891,6 +892,18 @@ void TaskScheduler::ExecuteSpare(std::atomic<bool> *marker) {
 
 idx_t TaskScheduler::NumberOfThreads() {
 	return pool->NumberOfThreads();
+}
+
+TaskScheduler::ScanBudget::ScanBudget(TaskScheduler &scheduler_p) noexcept
+    : scheduler(scheduler_p), concurrent(scheduler.parallel_scans.fetch_add(1, std::memory_order_relaxed) + 1) {
+}
+
+TaskScheduler::ScanBudget::~ScanBudget() noexcept {
+	scheduler.parallel_scans.fetch_sub(1, std::memory_order_relaxed);
+}
+
+idx_t TaskScheduler::ScanBudget::MaxThreads() const {
+	return std::max<idx_t>(1, scheduler.NumberOfThreads() / concurrent);
 }
 
 bool TaskScheduler::HasWorkers() const {

@@ -1,7 +1,7 @@
 show-column-names false
 control comparemode duckdb
 
-# description: strlen and the length of a blob become octet_length; comparisons of lengths and with the empty value
+# description: byte lengths under each of their names; comparisons of lengths and with the empty value
 
 statement ok
 CREATE TABLE lc(s VARCHAR, b BLOB);
@@ -20,12 +20,12 @@ SET explain_output_format = 'CLI'
 query
 EXPLAIN SELECT strlen(s) FROM lc;
 ----
-physical_plan	<REGEX>:.*octet_length\(s\).*
+physical_plan	<REGEX>:.*IRESEARCH_SCAN.*strlen\(s\).*
 
 query
 EXPLAIN SELECT strlen(s) FROM lc;
 ----
-physical_plan	<!REGEX>:.*strlen.*
+physical_plan	<!REGEX>:.*PROJECTION.*
 
 query
 SELECT strlen(s) FROM lc ORDER BY 1 NULLS LAST;
@@ -39,7 +39,7 @@ NULL
 query
 EXPLAIN SELECT count(*) FROM lc WHERE strlen(s) > 1;
 ----
-physical_plan	<REGEX>:.*octet_length\(s\) > 1.*
+physical_plan	<REGEX>:.*strlen\(s\) > 1.*
 
 query
 SELECT count(*) FROM lc WHERE strlen(s) > 1;
@@ -49,7 +49,12 @@ SELECT count(*) FROM lc WHERE strlen(s) > 1;
 query
 EXPLAIN SELECT length(b) FROM lc;
 ----
-physical_plan	<REGEX>:.*octet_length\(b\).*
+physical_plan	<REGEX>:.*IRESEARCH_SCAN.*length\(b\).*
+
+query
+EXPLAIN SELECT length(b) FROM lc;
+----
+physical_plan	<!REGEX>:.*PROJECTION.*
 
 query
 SELECT sum(length(b)), sum(len(b)), sum(char_length(b)), sum(character_length(b)) FROM lc;
@@ -59,7 +64,7 @@ SELECT sum(length(b)), sum(len(b)), sum(char_length(b)), sum(character_length(b)
 query
 EXPLAIN SELECT count(*) FROM lc WHERE len(b) > 0;
 ----
-physical_plan	<REGEX>:.*octet_length\(b\) > 0.*
+physical_plan	<REGEX>:.*len\(b\) > 0.*
 
 query
 SELECT count(*) FROM lc WHERE len(b) > 0;

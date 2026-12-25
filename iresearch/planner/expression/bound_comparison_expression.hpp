@@ -20,6 +20,13 @@ struct BoundComparisonExpression {
 	static const Expression &Left(const BoundFunctionExpression &comparison_expr);
 	static const Expression &Right(const BoundFunctionExpression &comparison_expr);
 
+	struct Sides {
+		const Expression &left;
+		const Expression &right;
+		ExpressionType type;
+	};
+	static Sides ConstantOnTheRight(const BoundFunctionExpression &comparison_expr);
+
 	static std::unique_ptr<Expression> &LeftMutable(BoundFunctionExpression &between_expr);
 	static std::unique_ptr<Expression> &RightMutable(BoundFunctionExpression &between_expr);
 	static std::unique_ptr<Expression> Create(ExpressionType type, std::unique_ptr<Expression> left,

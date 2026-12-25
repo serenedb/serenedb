@@ -61,6 +61,10 @@ public:
 		optional_ptr<const Expression> input;
 		int64_t first = 1;
 		int64_t count = 0;
+
+		bool Computes(const ColumnFunction &other) const {
+			return kind == other.kind && first == other.first && count == other.count;
+		}
 	};
 	static std::optional<ColumnFunction> GetColumnFunction(const Expression &expr);
 	struct LengthComparison {

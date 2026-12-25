@@ -11,6 +11,8 @@
 #include "iresearch/common/types/value.hpp"
 #include "iresearch/planner/expression.hpp"
 
+#include <optional>
+
 namespace duckdb {
 
 class BoundConstantExpression : public Expression {
@@ -26,6 +28,7 @@ public:
 	}
 	void SetValue(Value value_p);
 	Value TakeValue();
+	static std::optional<int64_t> TryGetInt64(const Expression &expr);
 	void SetReturnType(LogicalType type) override;
 	std::string ToString() const override;
 

@@ -685,36 +685,25 @@ static CompileResult CompileRemappedInput(const Expression &input) {
 }
 
 static CompileResult CompileComparison(const BoundFunctionExpression &func) {
-	auto comparison = func.GetExpressionType();
-	auto &left = BoundComparisonExpression::Left(func);
-	auto &right = BoundComparisonExpression::Right(func);
-	optional_ptr<const Expression> input;
-	optional_ptr<const BoundConstantExpression> constant_expr;
-	if (right.GetExpressionType() == ExpressionType::VALUE_CONSTANT) {
-		input = &left;
-		constant_expr = &right.Cast<BoundConstantExpression>();
-	} else if (left.GetExpressionType() == ExpressionType::VALUE_CONSTANT) {
-		input = &right;
-		constant_expr = &left.Cast<BoundConstantExpression>();
-		comparison = FlipComparisonExpression(comparison);
-	} else {
-		if (MayDeriveStats(left) && MayDeriveStats(right)) {
+	const auto [input, right, comparison] = BoundComparisonExpression::ConstantOnTheRight(func);
+	if (right.GetExpressionClass() != ExpressionClass::BOUND_CONSTANT) {
+		if (MayDeriveStats(input) && MayDeriveStats(right)) {
 			return {};
 		}
 		return FilterPropagateResult::NO_PRUNING_POSSIBLE;
 	}
-	if (!IsColumnRef(*input)) {
+	if (!IsColumnRef(input)) {
 		if (const auto length = ExpressionFilter::GetLengthComparison(func);
 		    length && IsColumnRef(*length->function.input)) {
 			return std::make_unique<LengthZonemapChecker>(*length);
 		}
-		return CompileRemappedInput(*input);
+		return CompileRemappedInput(input);
 	}
-	auto &value = constant_expr->GetValue();
+	auto &value = right.Cast<BoundConstantExpression>().GetValue();
 	if (value.IsNull()) {
 		return FilterPropagateResult::NO_PRUNING_POSSIBLE;
 	}
-	auto &input_type = input->GetReturnType();
+	auto &input_type = input.GetReturnType();
 	if (input_type.id() == LogicalTypeId::VARIANT || value.type().id() == LogicalTypeId::VARIANT) {
 		return {};
 	}

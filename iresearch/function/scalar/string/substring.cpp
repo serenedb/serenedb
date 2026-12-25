@@ -318,37 +318,25 @@ std::unique_ptr<FunctionData> SubstringBind(BindScalarFunctionInput &input) {
 	return nullptr;
 }
 
-bool TryGetConstantInt64(const Expression &expression, int64_t &result) {
-	if (expression.GetExpressionClass() != ExpressionClass::BOUND_CONSTANT) {
-		return false;
-	}
-	auto &value = expression.Cast<BoundConstantExpression>().GetValue();
-	if (value.IsNull()) {
-		return false;
-	}
-	result = value.GetValue<int64_t>();
-	return true;
-}
-
 bool TryGetSubstringStatsParameters(BoundFunctionExpression &expr, SubstringStatsParameters &result) {
 	auto &children = expr.GetChildren();
 	if (children.size() != 2 && children.size() != 3) {
 		return false;
 	}
 
-	int64_t offset = 0;
-	if (!TryGetConstantInt64(*children[1], offset)) {
+	auto offset = BoundConstantExpression::TryGetInt64(*children[1]);
+	if (!offset) {
 		return false;
 	}
 	if (children.size() == 3) {
-		int64_t length = 0;
-		if (!TryGetConstantInt64(*children[2], length) || length <= 0 || length > std::numeric_limits<uint32_t>::max()) {
+		const auto length = BoundConstantExpression::TryGetInt64(*children[2]);
+		if (!length || *length <= 0 || *length > std::numeric_limits<uint32_t>::max()) {
 			return false;
 		}
-		result.character_count = NumericCast<idx_t>(length);
+		result.character_count = NumericCast<idx_t>(*length);
 	}
 	// Normalize start offset to 1-based index.
-	if (offset == 0) {
+	if (*offset == 0) {
 		if (!result.character_count.IsValid() || result.character_count.GetIndex() <= 1) {
 			return false;
 		}
@@ -356,10 +344,10 @@ bool TryGetSubstringStatsParameters(BoundFunctionExpression &expr, SubstringStat
 		result.character_count = result.character_count.GetIndex() - 1;
 	}
 	// Reject negative offset.
-	if (offset < 1) {
+	if (*offset < 1) {
 		return false;
 	}
-	result.start_character_index = NumericCast<idx_t>(offset - 1);
+	result.start_character_index = NumericCast<idx_t>(*offset - 1);
 	return true;
 }
 

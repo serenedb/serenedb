@@ -318,9 +318,8 @@ query
 EXPLAIN (FORMAT compact) SELECT sum(length(b)), sum(octet_length(b)) FROM slk_bytea;
 ----
 QUERY PLAN
-PROJECTION (est=1) Projections: sum(octet_length(b)), sum(octet_length(b))
-  UNGROUPED_AGGREGATE (est=1) Aggregates: sum_no_overflow(#0)
-    IRESEARCH_SCAN (est=5000) Table: slk_bytea; Projections: octet_length(b)
+UNGROUPED_AGGREGATE (est=1) Aggregates: sum_no_overflow(#0), sum_no_overflow(#0)
+  IRESEARCH_SCAN (est=5000) Table: slk_bytea; Projections: length(b)
 
 
 query
@@ -345,7 +344,7 @@ EXPLAIN (FORMAT compact) SELECT count(*) FROM slk_bytea WHERE length(b) > 0;
 ----
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
-  IRESEARCH_SCAN (est=1000) Table: slk_bytea; Output: row-count only; Column Filter: (octet_length(b) > 0)
+  IRESEARCH_SCAN (est=1000) Table: slk_bytea; Output: row-count only; Column Filter: (length(b) > 0)
 
 
 query

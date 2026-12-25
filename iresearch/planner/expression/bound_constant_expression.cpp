@@ -18,6 +18,17 @@ Value BoundConstantExpression::TakeValue() {
 	return std::move(value);
 }
 
+std::optional<int64_t> BoundConstantExpression::TryGetInt64(const Expression &expr) {
+	if (expr.GetExpressionClass() != ExpressionClass::BOUND_CONSTANT) {
+		return std::nullopt;
+	}
+	auto &value = expr.Cast<BoundConstantExpression>().GetValue();
+	if (value.IsNull()) {
+		return std::nullopt;
+	}
+	return value.GetValue<int64_t>();
+}
+
 void BoundConstantExpression::SetReturnType(LogicalType type) {
 	D_ASSERT(value.type() == type);
 	value = value.WithType(type);

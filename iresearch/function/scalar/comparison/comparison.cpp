@@ -181,6 +181,18 @@ const Expression &BoundComparisonExpression::Right(const BoundFunctionExpression
 	return *comparison_expr.GetChildren()[1];
 }
 
+BoundComparisonExpression::Sides
+BoundComparisonExpression::ConstantOnTheRight(const BoundFunctionExpression &comparison_expr) {
+	auto &left = Left(comparison_expr);
+	auto &right = Right(comparison_expr);
+	const auto type = comparison_expr.GetExpressionType();
+	if (left.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT &&
+	    right.GetExpressionClass() != ExpressionClass::BOUND_CONSTANT) {
+		return {right, left, FlipComparisonExpression(type)};
+	}
+	return {left, right, type};
+}
+
 std::unique_ptr<Expression> &BoundComparisonExpression::LeftMutable(BoundFunctionExpression &comparison_expr) {
 	return comparison_expr.GetChildrenMutable()[0];
 }

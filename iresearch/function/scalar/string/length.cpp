@@ -6,7 +6,6 @@
 #include "iresearch/storage/statistics/numeric_stats.hpp"
 #include "iresearch/storage/statistics/string_stats.hpp"
 #include "iresearch/common/vector/list_vector.hpp"
-#include "iresearch/function/builtin_function_lookup.hpp"
 #include "iresearch/function/scalar/string_common.hpp"
 #include "iresearch/function/scalar/string_functions.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
@@ -18,10 +17,6 @@
 namespace duckdb {
 
 namespace {
-
-std::unique_ptr<Expression> BindAsOctetLength(FunctionBindExpressionInput &input) {
-	return BindBuiltinScalarFunction(input.context, OctetLengthFun::Name, std::move(input.children));
-}
 
 // length returns the number of unicode codepoints
 struct StringLengthOperator {
@@ -262,7 +257,6 @@ ScalarFunctionSet LengthFun::GetFunctions() {
 	ScalarFunction blob_fun({}, LogicalType::BIGINT, ScalarFunction::UnaryFunction<string_t, int64_t, StrLenOperator>,
 	                        nullptr, ByteLengthPropagateStats);
 	blob_fun.GetSignature().AddParameter("blob", LogicalType::BLOB);
-	blob_fun.SetBindExpressionCallback(BindAsOctetLength);
 	length.AddFunction(blob_fun);
 
 	return (length);
@@ -299,7 +293,6 @@ ScalarFunction StrlenFun::GetFunction() {
 	                   ScalarFunction::UnaryFunction<string_t, int64_t, StrLenOperator>, nullptr,
 	                   ByteLengthPropagateStats);
 	fun.GetSignature().AddParameter("string", LogicalType::VARCHAR);
-	fun.SetBindExpressionCallback(BindAsOctetLength);
 	return fun;
 }
 

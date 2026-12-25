@@ -1,41 +1,17 @@
-Program <- TopLevelStatement*
-
 TopLevelStatement <- Statement? (';'+ / EndOfInput)
 
 Statement <-
-	ExternalResourceStatement /
-	CreateDatabaseStatement /
-	DropDatabaseStatement /
-	CreateTSDictionaryStatement /
-	DropTSDictionaryStatement /
-	CreateServerStatement /
-	DropServerStatement /
-	CreateTablespaceStatement /
-	DropTablespaceStatement /
-	AlterTablespaceStatement /
-	DropSubscriptionStatement /
-	AlterSubscriptionStatement /
-	CreateRoleStatement /
-	DropRoleStatement /
-	ReassignOwnedStatement /
-	DropOwnedStatement /
-	CreatePolicyStatement /
-	AlterPolicyStatement /
-	DropPolicyStatement /
-	AlterTableRowSecurityStatement /
-	AlterOwnerStatement /
-	AlterDefaultPrivilegesStatement /
-	AlterRoleStatement /
-	AlterGroupStatement /
-	GrantStatement /
-	RevokeStatement /
 	CreateStatement /
 	SelectStatement /
 	SetStatement /
 	PragmaStatement /
 	CallStatement /
 	InsertStatement /
+	DropOwnedStatement /
 	DropStatement /
+	ReassignOwnedStatement /
+	GrantStatement /
+	RevokeStatement /
 	CopyStatement /
 	ExplainStatement /
 	UpdateStatement /
@@ -54,21 +30,16 @@ Statement <-
 	ResetStatement /
 	ExportStatement /
 	ImportStatement /
-	CommentDomainStatement /
-	CommentRoutineStatement /
 	CommentStatement /
 	DeallocateStatement /
 	DiscardStatement /
 	TruncateStatement /
 	AnalyzeStatement /
 	MergeIntoStatement /
-	ConnectStatement /
-	DisconnectStatement /
-	CreatePublicationStatement /
-	CreateSubscriptionStatement /
 	ListenStatement /
 	NotifyStatement /
 	UnlistenStatement /
+	VariableAssignment /
 	ExpressionStatement
 
 AnalyzeKeyword <- 'ANALYZE' / 'ANALYSE'
@@ -93,6 +64,7 @@ FunctionName <- Identifier
 ReservedFunctionName <- Identifier
 ReservedTypeName <- Identifier
 TableFunctionName <- Identifier
+ReservedTableFunctionName <- Identifier
 ConstraintName <- ColIdOrString
 SequenceName <- Identifier
 CollationName <- Identifier
@@ -101,20 +73,26 @@ CopyOptionName <- ColLabel
 NumberLiteral <- < [+-]?[0-9]*([.][0-9]*)? >
 StringLiteral <- '\'' [^\']* '\''
 
-Type <- TypeVariations ArrayBounds*
+Type <- TypeExpression
+TypeExpression <- TypeVariations ArrayBounds*
 TypeVariations <- TimeType / IntervalType / BitType / RowType / VariantType / MapType / TupleType / GeometryType / UnionType / NumericType / SimpleType
 SimpleType <- CharacterSimpleType / QualifiedSimpleType
 CharacterSimpleType <- CharacterType TypeModifiers?
 QualifiedSimpleType <- QualifiedTypeName TypeModifiers?
-CharacterType <- ('CHARACTER' 'VARYING'?) /
-                 ('CHAR' 'VARYING'?) /
-                 ('NATIONAL' 'CHARACTER' 'VARYING'?) /
-                 ('NATIONAL' 'CHAR' 'VARYING'?) /
-                 ('NCHAR' 'VARYING'?) /
-                 'VARCHAR'
+CharacterType <- VaryingCharacterType / FixedCharacterType
+VaryingCharacterType <- 'VARCHAR' /
+                        ('CHARACTER' 'VARYING') /
+                        ('CHAR' 'VARYING') /
+                        ('NATIONAL' 'CHARACTER' 'VARYING') /
+                        ('NATIONAL' 'CHAR' 'VARYING') /
+                        ('NCHAR' 'VARYING')
+FixedCharacterType <- 'CHARACTER' /
+                      'CHAR' /
+                      ('NATIONAL' 'CHARACTER') /
+                      ('NATIONAL' 'CHAR') /
+                      'NCHAR'
 
-IntervalType <- IntervalInterval / IntervalNumber
-IntervalInterval <- IntervalWithSpecifier / IntervalWithoutSpecifier
+IntervalType <- IntervalWithSpecifier / IntervalWithoutSpecifier
 IntervalWithSpecifier <- IntervalWithRangeSpecifier / IntervalWithSimpleSpecifier
 IntervalWithRangeSpecifier <- 'INTERVAL' IntervalToIntervalAsType
 IntervalWithSimpleSpecifier <- 'INTERVAL' Interval
@@ -127,7 +105,6 @@ IntervalToIntervalAsType <- (YearKeyword 'TO' MonthKeyword) /
     (HourKeyword 'TO' MinuteKeyword) /
     (HourKeyword 'TO' SecondKeyword) /
     (MinuteKeyword 'TO' SecondKeyword)
-IntervalNumber <- 'INTERVAL' Parens(NumberLiteral)
 
 YearKeyword         <- 'YEAR' / 'YEARS'
 MonthKeyword        <- 'MONTH' / 'MONTHS'
@@ -201,12 +178,11 @@ CatalogReservedSchemaTypeName <- CatalogQualification ReservedSchemaQualificatio
 SchemaReservedTypeName <- SchemaQualification ReservedTypeName
 TypeModifiers <- Parens(List(Expression)?)
 RowType <- RowOrStruct ColIdTypeList?
-SetofType <- 'SETOF' Type
 UnionType <- 'UNION' ColIdTypeList
 ColIdTypeList <- Parens(List(ColIdType))
-MapType <- 'MAP' Parens(List(Type))?
-TupleType <- 'TUPLE' Parens(List(Type))
-ColIdType <- ColId Type
+MapType <- 'MAP' Parens(List(TypeExpression))?
+TupleType <- 'TUPLE' Parens(List(TypeExpression))
+ColIdType <- ColId TypeExpression
 ArrayBounds <- ArrayKeywordWithBounds / SquareBracketsArray / ArrayKeyword
 ArrayKeyword <- 'ARRAY'
 ArrayKeywordWithBounds <- 'ARRAY' SquareBracketsArray

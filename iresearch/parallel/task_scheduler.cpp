@@ -2,14 +2,17 @@
 
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/fault_points.hpp"
+#include "iresearch/common/heap.hpp"
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/common/time_point.hpp"
 #include "iresearch/main/client_context.hpp"
-#include "iresearch/main/database.hpp"
+#include "iresearch/runtime/runtime.hpp"
 #include "iresearch/main/settings.hpp"
 #include "iresearch/parallel/task_scheduler_pool.hpp"
 #include "iresearch/parallel/task_scheduler_queue.hpp"
 #include "iresearch/storage/block_allocator.hpp"
+#include "iresearch/utils/pg/errcodes.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 #include <absl/algorithm/container.h>
 
@@ -121,6 +124,11 @@ TaskScheduler::BlockingScope::~BlockingScope() {
 	}
 }
 
+TaskScheduler::InterruptScope::InterruptScope() : InterruptScope([] {
+  auto* runtime = irs::Runtime::Find();
+  return runtime ? runtime->Scheduler().background_account : nullptr;
+}()) {}
+
 TaskScheduler::InterruptScope::InterruptScope(std::shared_ptr<SchedulerAccount> account_p)
     : account(std::move(account_p)), previous(std::exchange(thread_interrupts, this)) {
 }
@@ -139,29 +147,28 @@ TaskScheduler::DriverSlice::~DriverSlice() {
 	driver_slice_start = previous;
 }
 
-TaskScheduler::TaskScheduler(DatabaseInstance &db)
-    : db(db), pool(std::make_unique<TaskSchedulerPool>(db)), background_account(CreateAccount(SchedulerClass::BACKGROUND)) {
+TaskScheduler::TaskScheduler()
+    : pool(std::make_unique<TaskSchedulerPool>()), background_account(CreateAccount(SchedulerClass::BACKGROUND)) {
+}
+
+void TaskScheduler::InterruptBackground() {
+  background_account->interrupts.Interrupt();
 }
 
 void TaskScheduler::Join() {
-	pool->RelaunchThreads(*this, true);
+	pool->Join(*this);
 }
 
 TaskScheduler::~TaskScheduler() {
 	try {
 		Join();
-		BlockAllocator::Get(db).FlushAll();
 	} catch (...) {
 		// nothing we can do in the destructor if this fails
 	}
 }
 
 TaskScheduler &TaskScheduler::GetScheduler(ClientContext &context) {
-	return GetScheduler(DatabaseInstance::GetDatabase(context));
-}
-
-TaskScheduler &TaskScheduler::GetScheduler(DatabaseInstance &db) {
-	return db.GetScheduler();
+	return irs::Runtime::Get().Scheduler();
 }
 
 std::shared_ptr<SchedulerAccount> TaskScheduler::CreateAccount(SchedulerClass scheduler_class) {
@@ -283,8 +290,8 @@ void TaskScheduler::Wake(idx_t count, optional_ptr<SchedulerAccount> account) {
 	const auto pending = waking.load(std::memory_order_relaxed);
 	const auto busy = running.load(std::memory_order_relaxed) + pending;
 	const auto queued = queue.GetTasksInQueue();
-	count = MinValue<idx_t>(count, slots > busy ? slots - busy : 0);
-	count = MinValue<idx_t>(count, queued > pending ? queued - pending : 0);
+	count = std::min<idx_t>(count, slots > busy ? slots - busy : 0);
+	count = std::min<idx_t>(count, queued > pending ? queued - pending : 0);
 	idx_t index;
 	while (count != 0 && idle_count.load(std::memory_order_seq_cst) != 0 && ClaimIdle(index)) {
 		idle_count.fetch_sub(1, std::memory_order_relaxed);
@@ -594,7 +601,7 @@ void TaskScheduler::RunTask(SchedulerWorker &worker, std::shared_ptr<Task> &task
 	} else {
 		worker.slice_start = TimePoint::Now();
 		result = task->Execute(TaskExecutionMode::PROCESS_PARTIAL);
-		worker.bound_used += MaxValue<int64_t>(TimePoint::Now() - worker.slice_start - worker.blocked_ticks, 0);
+		worker.bound_used += std::max<int64_t>(TimePoint::Now() - worker.slice_start - worker.blocked_ticks, 0);
 		if (worker.holds_slot) {
 			running.fetch_sub(1, std::memory_order_relaxed);
 			worker.holds_slot = false;
@@ -769,9 +776,9 @@ int64_t TaskScheduler::IdleWaitMicros(SchedulerWorker &worker) {
 		return INITIAL_FLUSH_WAIT;
 	}
 	if (worker.idle_phase == 1) {
-		auto decay_delay = Allocator::DecayDelay();
+		auto decay_delay = Heap::DecayDelay();
 		if (decay_delay.IsValid()) {
-			return MaxValue<int64_t>(UnsafeNumericCast<int64_t>(decay_delay.GetIndex()) * 1000000 - INITIAL_FLUSH_WAIT,
+			return std::max<int64_t>(UnsafeNumericCast<int64_t>(decay_delay.GetIndex()) * 1000000 - INITIAL_FLUSH_WAIT,
 			                         INITIAL_FLUSH_WAIT);
 		}
 	}
@@ -779,19 +786,19 @@ int64_t TaskScheduler::IdleWaitMicros(SchedulerWorker &worker) {
 }
 
 void TaskScheduler::IdleTimeout(SchedulerWorker &worker) {
-	const auto &block_allocator = BlockAllocator::Get(db);
+	const auto &block_allocator = BlockAllocator::Get();
 	if (!block_allocator.SupportsFlush() || worker.idle_phase >= 2) {
 		worker.idle_phase = 2;
 		return;
 	}
 	if (worker.idle_phase == 0) {
-		block_allocator.ThreadFlush(Settings::Get<AllocatorBackgroundThreadsSetting>(db),
-		                            StringUtil::ParseFormattedBytes(Settings::Get<AllocatorFlushThresholdSetting>(db)),
-		                            pool->NumberOfThreads());
-		worker.idle_phase = Allocator::DecayDelay().IsValid() ? 1 : 2;
+		const auto &config = irs::Runtime::Get().Config();
+		block_allocator.ThreadFlush(Settings::Get<AllocatorBackgroundThreadsSetting>(config),
+		                            Settings::Get<AllocatorFlushThresholdSetting>(config), pool->NumberOfThreads());
+		worker.idle_phase = Heap::DecayDelay().IsValid() ? 1 : 2;
 		return;
 	}
-	Allocator::ThreadIdle();
+	Heap::ThreadIdle();
 	worker.idle_phase = 2;
 }
 
@@ -874,10 +881,10 @@ void TaskScheduler::WorkerLoop(std::atomic<bool> *marker, bool spare) {
 }
 
 void TaskScheduler::FlushThread() {
-	const auto &block_allocator = BlockAllocator::Get(db);
+	const auto &block_allocator = BlockAllocator::Get();
 	if (block_allocator.SupportsFlush()) {
-		block_allocator.ThreadFlush(Settings::Get<AllocatorBackgroundThreadsSetting>(db), 0, pool->NumberOfThreads());
-		Allocator::ThreadIdle();
+		block_allocator.ThreadFlush(Settings::Get<AllocatorBackgroundThreadsSetting>(irs::Runtime::Get().Config()), 0, pool->NumberOfThreads());
+		Heap::ThreadIdle();
 	}
 }
 
@@ -899,8 +906,8 @@ bool TaskScheduler::HasWorkers() const {
 
 idx_t TaskScheduler::QueryThreads(ClientContext &context) {
 	const auto pool = GetScheduler(context).NumberOfThreads();
-	const auto &cap = ClientConfig::GetConfig(context).threads;
-	return cap.IsValid() ? MinValue<idx_t>(pool, cap.GetIndex()) : pool;
+	const auto &cap = context.config.threads;
+	return cap.IsValid() ? std::min<idx_t>(pool, cap.GetIndex()) : pool;
 }
 
 idx_t TaskScheduler::NumberOfAsyncThreads() {
@@ -920,17 +927,22 @@ idx_t TaskScheduler::GetTaskCountForProducer(ProducerToken &token) const {
 	return queue.GetTaskCountForProducer(token);
 }
 
-void TaskScheduler::SetThreads(idx_t total_threads, idx_t external_threads) {
-	if (total_threads == 0) {
-		throw SyntaxException("Number of threads must be positive!");
-	}
-	if (total_threads < external_threads) {
-		throw SyntaxException("Number of threads can't be smaller than number of external threads!");
-	}
-	if (total_threads > MAX_WORKERS) {
-		throw InvalidInputException("Number of threads can't be larger than %d!", MAX_WORKERS);
-	}
-	pool->SetThreads(total_threads - external_threads);
+void TaskScheduler::SetThreads(idx_t total, idx_t external) {
+  if (total == 0) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("Number of threads must be positive!"));
+  }
+  if (total < external) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("Number of threads can't be smaller than number "
+                            "of external threads!"));
+  }
+  if (total > MAX_WORKERS) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("Number of threads can't be larger than ", MAX_WORKERS, "!"));
+  }
+  pool->SetThreads(total - external, external);
 }
 
 void TaskScheduler::SetAsyncThreads(idx_t n) {
@@ -960,12 +972,6 @@ idx_t TaskScheduler::GetEstimatedCPUId() {
 #endif
 }
 
-void TaskScheduler::RelaunchThreads() {
-	std::unique_lock<absl::Mutex> t(thread_lock, std::try_to_lock);
-	if (!t.owns_lock()) {
-		return;
-	}
-	pool->RelaunchThreads(*this, false);
-}
+void TaskScheduler::RelaunchThreads() { pool->RelaunchThreads(*this); }
 
 } // namespace duckdb

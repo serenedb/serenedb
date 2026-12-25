@@ -13,8 +13,11 @@
 #include <string_view>
 #include <cstdint>
 #include <memory>
+#include <optional>
+#include <span>
 #include <thread>
 #include <absl/synchronization/mutex.h>
+#include "iresearch/common/file_system.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/optional_ptr.hpp"
 #include "iresearch/parser/sql_statement.hpp"
@@ -24,10 +27,9 @@
 #include "iresearch/shell/duckdb_shell.hpp"
 
 namespace duckdb_shell {
+
 using duckdb::QueryResult;
 using duckdb::StringUtil;
-struct ColumnarResult;
-struct RowResult;
 class ShellRenderer;
 using duckdb::ErrorData;
 using duckdb::KeywordHelper;
@@ -51,7 +53,6 @@ enum class RenderMode : uint32_t {
 	LINE = 0,  /* One column per line.  Blank line between records */
 	COLUMN,    /* One record per line in neat columns */
 	LIST,      /* One record per line with a separator */
-	SEMI,      /* Same as RenderMode::List but append ";" to each line */
 	HTML,      /* Generate an XHTML table */
 	INSERT,    /* Generate SQL "insert" statements */
 	QUOTE,     /* Quote values as for SQL */
@@ -132,8 +133,6 @@ struct CommandLineOption {
 	metadata_command_t pre_init_callback;
 	metadata_command_t post_init_callback;
 	const char *description;
-	//! Whether one more argument is consumed when the next one is not an option itself
-	bool optional_argument;
 };
 
 struct MetadataCommand {
@@ -144,6 +143,11 @@ struct MetadataCommand {
 	const char *description;
 	idx_t match_size;
 	const char *extra_description;
+	bool raw_arguments;
+};
+
+struct ShellExitException {
+	int exit_code;
 };
 
 struct ShellColumnInfo {
@@ -173,15 +177,12 @@ enum class AutoFormatMode { NO_AUTO_FORMAT, AUTO_FORMAT_COMPLETE_STATEMENTS };
 */
 struct ShellState {
 public:
-	std::unique_ptr<duckdb::DuckDB> db;            /* The database */
-	std::unique_ptr<duckdb::Connection> conn;      /* The primary connection to the database */
-	duckdb::DBConfig config;                  /* Config used for opening the database */
+	std::unique_ptr<duckdb::Connection> conn;
 	uint8_t doXdgOpen = 0;                    /* Invoke start/open/xdg-open in output_reset() */
 	int outCount = 0;                         /* Revert to stdout when reaching zero */
 	int lineno = 0;                           /* Line number of last line read from in */
 	FILE *in = nullptr;                       /* Read commands from this stream */
 	FILE *out = nullptr;                      /* Write results here */
-	int nErr = 0;                             /* Number of errors seen */
 	RenderMode mode = RenderMode::LINE;       /* An output mode setting */
 	RenderMode modePrior = RenderMode::LINE;  /* Saved mode */
 	RenderMode cMode = RenderMode::LINE;      /* temporary output mode for the current query */
@@ -212,16 +213,6 @@ public:
 	char thousand_separator = '\0';
 	//! When to use formatting of large numbers (in DuckBox mode)
 	LargeNumberRendering large_number_rendering = LargeNumberRendering::DEFAULT;
-	//! The command to execute when `-serve` is passed in - `create_secret_if_not_exists` persists the
-	//! token the server picks, so that `-connect` works without any configuration
-	std::string serve_command = "CALL quack_serve(create_secret_if_not_exists=true{serve_secret|})";
-	//! The command to execute when `-connect` is passed in - `{type}` is the database type given to
-	//! `-connect`, and decides which extension the connection goes through
-	std::string connect_command = "CONNECT '{type|quack}:'{connect_secret|}";
-	//! Parameters used to expand placeholders in the serve/connect commands
-	irs::containers::NodeHashMap<std::string, std::string> command_parameters;
-	//! Whether the shell was launched as a client using `-connect` - Ctrl-D then exits instead of disconnecting
-	bool started_as_client = false;
 	idx_t last_changes = 0;
 	idx_t total_changes = 0;
 	bool readStdin = true;
@@ -268,8 +259,6 @@ public:
 	bool agent_mode_from_environment = false;
 	//! Whether an output mode was given on the command line (-csv, -json, ...): detected agent mode then stays off
 	bool output_mode_flag = false;
-	//! Whether the exit hint (see PrintExitHint) went out already
-	bool exit_hint_printed = false;
 
 	//! True if an interrupt (Control-C) has been received.
 	std::atomic<idx_t> seenInterrupt;
@@ -283,7 +272,6 @@ public:
 	//! help-section layout, and (for PSQL) the auto-ATTACH wiring after
 	//! option parsing.
 	ShellSubcommand subcommand = ShellSubcommand::SHELL;
-	ShellEngine engine {};
 	//! PSQL connection parameters. The `-h`/`-p`/`-d`/`-U` flags (plus
 	//! their long forms and the DBNAME/USERNAME positionals) populate
 	//! these; we synthesise an ATTACH against them after option parsing.
@@ -318,6 +306,7 @@ public:
 	bool highlighting_enabled = true;
 	//! Whether or not we are running in safe mode
 	bool safe_mode = false;
+	bool unredacted_secrets = false;
 	//! Whether or not we are highlighting errors
 	OptionType highlight_errors = OptionType::DEFAULT;
 	//! Whether or not we are highlighting results
@@ -336,6 +325,8 @@ public:
 	**   .prompt main continue
 	*/
 	static constexpr idx_t MAX_PROMPT_SIZE = 20;
+	std::string current_database;
+	std::string current_schema;
 	std::unique_ptr<Prompt> main_prompt;
 	//! Continuation prompt
 	char continuePrompt[MAX_PROMPT_SIZE];
@@ -377,14 +368,13 @@ public:
 	void Initialize();
 	void PushOutputMode();
 	void PopOutputMode();
-	void OutputCSV(const char *z, int bSep);
 	std::string EscapeCString(std::string_view z);
 	bool SetOutputMode(const std::string &mode, const char *tbl_name);
 	bool ImportData(const std::vector<std::string> &args);
 	bool SetOutputFile(const std::vector<std::string> &args, OutputCommand output_command);
 	bool ReadFromFile(const std::string &file);
-	bool DisplaySchemas(const std::vector<std::string> &args);
-	MetadataResult DisplayEntries(const std::vector<std::string> &args, char type);
+	MetadataResult DisplaySchemas(const std::vector<std::string> &args);
+	MetadataResult DisplayIndexes(const std::vector<std::string> &args);
 	MetadataResult DisplayTables(const std::vector<std::string> &args);
 	MetadataResult DisplayManual(const std::vector<std::string> &args);
 	void ShowConfiguration();
@@ -392,7 +382,7 @@ public:
 	void StartInterruptWatcher();
 	void StopInterruptWatcher();
 
-	static void Exit(int exit_code);
+	[[noreturn]] static void Exit(int exit_code);
 	static idx_t RenderLength(const char *str, idx_t str_len);
 	static idx_t RenderLength(duckdb::string_t str);
 	static idx_t RenderLength(const std::string &str);
@@ -400,7 +390,6 @@ public:
 	void SetTextMode();
 	static idx_t StringLength(const char *z);
 	void SetTableName(const char *zName);
-	static void StaticPrint(PrintOutput output, const char *str, idx_t len);
 	void Print(PrintOutput output, const char *str, idx_t len);
 	void Print(PrintOutput output, const char *str);
 	void Print(PrintOutput output, const std::string &str);
@@ -410,27 +399,22 @@ public:
 	bool ColumnTypeIsInteger(const char *type);
 	std::unique_ptr<ShellRenderer> GetRenderer();
 	std::unique_ptr<ShellRenderer> GetRenderer(RenderMode mode);
-	std::vector<std::string> TableColumnList(const char *zTab);
-	SuccessState ExecuteStatement(std::unique_ptr<duckdb::SQLStatement> statement);
-	bool TryForwardClusterDdl(const duckdb::SQLStatement &statement, const std::string &original_sql, SuccessState &result);
+	SuccessState ExecuteStatement(std::unique_ptr<duckdb::SQLStatement> statement, std::string_view text);
+	std::optional<SuccessState> ForwardInstanceDdl(const duckdb::SQLStatement &statement, std::string_view sql);
 	static bool UseDescribeRenderMode(const duckdb::SQLStatement &stmt, std::string &describe_table_name);
 	//! Route EXPLAIN ANALYZE output through the shell's direct-printing renderer when on an interactive console
 	void SetupPrettyExplain(duckdb::SQLStatement &statement);
 	void RenderTableMetadata(std::vector<ShellTableInfo> &result);
 
 	void PrintDatabaseError(const std::string &zErr);
-	//! Print an error, either with its location in the query (default) or as JSON (agent mode)
-	void PrintDatabaseError(ErrorData error, const std::string &query = {});
+	void PrintDatabaseError(ErrorData error, std::string_view query = {});
 	int RunInitialCommand(const char *sql, bool bail);
-	//! Expand `{parameter|default}` placeholders in a command using the parameters set on the command line
-	bool ExpandCommandParameters(const std::string &command, std::string &result);
-	void AddError();
 
 	SuccessState ExecuteSQL(const std::string &zSql);
-	std::string SchemaObjectsSQL() const;
-	void RunSchemaDumpQuery(const std::string &zQuery);
-	void RunTableDumpQuery(const std::string &zSelect);
+	void Dump(std::span<const std::string> names);
+	void PrintDefinitions(std::optional<std::string_view> pattern, bool format);
 	void OpenDB();
+	void ReadCurrentPlace();
 
 	void SetOrClearFlag(ShellFlags mFlag, const std::string &zArg);
 	bool ShellHasFlag(ShellFlags flag) {
@@ -466,6 +450,8 @@ public:
 	void NewTempFile(const char *zSuffix);
 	int DoMetaCommand(const std::string &zLine);
 	int DoBackslashCommand(std::string_view line, std::string_view query_buffer, bool &query_consumed);
+	int RunSystemCommand(std::string_view command);
+	std::optional<int> RunCommandLine(const char *text);
 	bool SetPrintOption(const std::string &option, const char *value, bool silent, const char *context);
 	void PrintPrintOptions();
 	void PrintBackslashHelp();
@@ -487,13 +473,14 @@ public:
 	int ShellLoadHistory(const char *path);
 	int ShellSaveHistory(const char *path);
 	int ShellSetHistoryMaxLength(idx_t max_length);
-	char *OneInputLine(FILE *in, char *zPrior, int isContinuation);
+	char *OneInputLine(FILE *in, char *&zPrior, int isContinuation);
 
 	int RunOneSqlLine(InputMode mode, const std::string &zSql);
 	std::string GetDefaultDuckDBRC();
 	bool ProcessDuckDBRC(const char *file);
 	bool ProcessFile(const std::string &file, InputMode input_mode = InputMode::FILE, bool default_duckdb_rc = false);
 	int ProcessInput(InputMode mode);
+	int ProcessInputFile(FILE *file, InputMode mode);
 	bool GetBailOnError(InputMode mode);
 	static bool SQLIsComplete(const char *zSql);
 	static bool SQLEndsInsideLiteral(const char *zSql);
@@ -578,6 +565,6 @@ struct PagerState {
 	uint32_t win_console_cp_before_pager = 0;
 };
 
-void RegisterCopyFileSystem(duckdb::DatabaseInstance &db);
+std::unique_ptr<duckdb::FileSystem> MakeCopyFileSystem();
 
 } // namespace duckdb_shell

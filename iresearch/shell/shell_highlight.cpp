@@ -47,7 +47,6 @@ static HighlightElement highlight_elements[] = {
     {"view_layout", PrintColor::STANDARD, PrintIntensity::STANDARD},
     {"primary_key_column", PrintColor::STANDARD, PrintIntensity::UNDERLINE},
     {"prompt", PrintColor::MEDIUMPURPLE2, PrintIntensity::BOLD},
-    {"prompt_connect", PrintColor::MEDIUMPURPLE2, PrintIntensity::STANDARD},
     {"error_emphasis", PrintColor::RED, PrintIntensity::BOLD},
     {"error_suggestion", PrintColor::RED, PrintIntensity::BOLD},
     {"log_trace", PrintColor::BLUE, PrintIntensity::BOLD},
@@ -267,20 +266,16 @@ HighlightElementType ShellHighlight::TryGetHighlightElement(const char *element_
 
 void ShellHighlight::ToggleMode(HighlightMode mode) {
 	bool user_configured = false;
-	if (mode == HighlightMode::MIXED_MODE) {
-		SetColor(HighlightElementType::KEYWORD, PrintColor::GREEN, PrintIntensity::STANDARD, user_configured);
-		SetColor(HighlightElementType::STRING_CONSTANT, PrintColor::YELLOW, PrintIntensity::STANDARD, user_configured);
-		SetColor(HighlightElementType::NUMERIC_CONSTANT, PrintColor::YELLOW, PrintIntensity::STANDARD, user_configured);
-		SetColor(HighlightElementType::CONTINUATION_SELECTED, PrintColor::GREEN, PrintIntensity::STANDARD,
-		         user_configured);
-		SetColor(HighlightElementType::PROMPT, PrintColor::MEDIUMPURPLE2, PrintIntensity::BOLD, user_configured);
-		SetColor(HighlightElementType::PROMPT_CONNECT, PrintColor::MEDIUMPURPLE2, PrintIntensity::STANDARD,
-		         user_configured);
-		SetColor(HighlightElementType::DATABASE_NAME, PrintColor::MEDIUMORCHID, PrintIntensity::STANDARD,
-		         user_configured);
-		SetColor(HighlightElementType::SCHEMA_NAME, PrintColor::DEEPSKYBLUE1, PrintIntensity::STANDARD,
-		         user_configured);
-	}
+	SetColor(HighlightElementType::KEYWORD, PrintColor::GREEN, PrintIntensity::STANDARD, user_configured);
+	SetColor(HighlightElementType::STRING_CONSTANT, PrintColor::YELLOW, PrintIntensity::STANDARD, user_configured);
+	SetColor(HighlightElementType::NUMERIC_CONSTANT, PrintColor::YELLOW, PrintIntensity::STANDARD, user_configured);
+	SetColor(HighlightElementType::CONTINUATION_SELECTED, PrintColor::GREEN, PrintIntensity::STANDARD, user_configured);
+	SetColor(HighlightElementType::PROMPT, PrintColor::MEDIUMPURPLE2, PrintIntensity::BOLD, user_configured);
+	SetColor(HighlightElementType::DATABASE_NAME, PrintColor::MEDIUMORCHID, PrintIntensity::STANDARD, user_configured);
+	SetColor(HighlightElementType::SCHEMA_NAME, PrintColor::DEEPSKYBLUE1, PrintIntensity::STANDARD, user_configured);
+	SetColor(HighlightElementType::ERROR_TOKEN, PrintColor::RED, PrintIntensity::STANDARD, user_configured);
+	SetColor(HighlightElementType::ERROR_EMPHASIS, PrintColor::RED, PrintIntensity::BOLD, user_configured);
+	SetColor(HighlightElementType::ERROR_SUGGESTION, PrintColor::RED, PrintIntensity::BOLD, user_configured);
 
 	if (mode == HighlightMode::DARK_MODE) {
 		SetColor(HighlightElementType::KEYWORD, PrintColor::DODGERBLUE1, PrintIntensity::BOLD, user_configured);
@@ -302,8 +297,6 @@ void ShellHighlight::ToggleMode(HighlightMode mode) {
 		SetColor(HighlightElementType::CONTINUATION_SELECTED, PrintColor::DODGERBLUE2, PrintIntensity::STANDARD,
 		         user_configured);
 		SetColor(HighlightElementType::PROMPT, PrintColor::DARKVIOLET1, PrintIntensity::BOLD, user_configured);
-		SetColor(HighlightElementType::PROMPT_CONNECT, PrintColor::DARKVIOLET1, PrintIntensity::STANDARD,
-		         user_configured);
 		SetColor(HighlightElementType::ERROR_TOKEN, PrintColor::RED3, PrintIntensity::STANDARD, user_configured);
 		SetColor(HighlightElementType::ERROR_EMPHASIS, PrintColor::RED3, PrintIntensity::BOLD, user_configured);
 		SetColor(HighlightElementType::ERROR_SUGGESTION, PrintColor::RED3, PrintIntensity::BOLD, user_configured);

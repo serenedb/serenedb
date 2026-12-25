@@ -9,16 +9,16 @@ statement ok
 CREATE DATABASE db WITH (BLOCK_SIZE = 16384, ROW_GROUP_SIZE = 1048576);
 
 statement ok
-CREATE TABLE db.test AS SELECT i, 'str' || i AS s FROM range(400000) t(i)
+CREATE TABLE db.public.test AS SELECT i, 'str' || i AS s FROM range(400000) t(i)
 
 statement ok
-CREATE SEQUENCE db.marker
+CREATE SEQUENCE db.public.marker
 
 statement ok
 CHECKPOINT db
 
 statement ok
-DELETE FROM db.test WHERE i % 2 = 0
+DELETE FROM db.public.test WHERE i % 2 = 0
 
 statement ok
 CHECKPOINT db
@@ -35,10 +35,10 @@ SELECT 1;
 # a delete that commits before the checkpoint: it lies below the checkpoint's bound, and its WAL is truncated by the
 # checkpoint, so the checkpoint has to write it
 statement ok
-DELETE FROM db.test WHERE i % 8 = 3
+DELETE FROM db.public.test WHERE i % 8 = 3
 
 query
-SELECT COUNT(*) FROM db.test
+SELECT COUNT(*) FROM db.public.test
 ----
 150000
 
@@ -52,13 +52,13 @@ BEGIN TRANSACTION
 
 onlyif threadid=1
 query
-SELECT COUNT(*) FROM db.test
+SELECT COUNT(*) FROM db.public.test
 ----
 150000
 
 onlyif threadid=1
 statement ok
-DELETE FROM db.test WHERE i % 8 = 7
+DELETE FROM db.public.test WHERE i % 8 = 7
 
 sleep 1000ms
 
@@ -66,7 +66,7 @@ sleep 1000ms
 # transaction; it writes no table
 onlyif threadid=0
 statement ok
-SELECT nextval('db.marker')
+SELECT nextval('db.public.marker')
 
 onlyif threadid=0
 statement ok
@@ -81,7 +81,7 @@ COMMIT
 endloop
 
 query
-SELECT COUNT(*) FROM db.test
+SELECT COUNT(*) FROM db.public.test
 ----
 100000
 
@@ -95,11 +95,11 @@ statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
 query
-SELECT COUNT(*) FROM db.test
+SELECT COUNT(*) FROM db.public.test
 ----
 100000
 
 query
-SELECT COUNT(*) FROM db.test WHERE i % 8 = 3 OR i % 8 = 7
+SELECT COUNT(*) FROM db.public.test WHERE i % 8 = 3 OR i % 8 = 7
 ----
 0

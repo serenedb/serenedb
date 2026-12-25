@@ -19,7 +19,7 @@
 namespace duckdb {
 
 static void AssertVariant(const BaseStatistics &stats) {
-	if (DUCKDB_UNLIKELY(stats.GetStatsType() != StatisticsType::VARIANT_STATS)) {
+	if (stats.GetStatsType() != StatisticsType::VARIANT_STATS) [[unlikely]] {
 		throw InternalException(
 		    "Calling a VariantStats method on BaseStatistics that are not of type VARIANT, but of type %s",
 		    magic_enum::enum_name(stats.GetStatsType()));

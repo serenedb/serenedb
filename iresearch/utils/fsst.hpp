@@ -26,6 +26,7 @@
 #include <cstring>
 #include <limits>
 #include <memory>
+#include <span>
 
 #include "iresearch/utils/shared.hpp"
 
@@ -38,10 +39,18 @@ inline constexpr uint32_t kVersionMismatch = 0xFFFFFFFE;
 inline constexpr uint32_t kOutOfBounds = 0xFFFFFFFF;
 inline constexpr size_t kCorrupt = std::numeric_limits<size_t>::max();
 inline constexpr size_t kPrefixSlack = 31;
+inline constexpr size_t kOutputSlack = 64;
 
 struct Decoder {
-  uint64_t symbols[kMaxSymbols];
-  uint8_t lengths[kMaxSymbols];
+  uint64_t symbols[kMaxSymbols + 1];
+  uint8_t lengths[kMaxSymbols + 1];
+  uint8_t length_ends[7];
+};
+
+struct Decompressed {
+  size_t strings = 0;
+  size_t read = 0;
+  size_t written = 0;
 };
 
 class Encoder;
@@ -65,6 +74,12 @@ size_t CompressOne(const Encoder& encoder, const uint8_t* in, size_t length,
                    uint8_t* out) noexcept;
 
 uint32_t Import(Decoder& decoder, const uint8_t* table, size_t size) noexcept;
+
+Decompressed DecompressStrings(const Decoder& decoder,
+                               std::span<const uint8_t> in,
+                               std::span<const uint32_t> sizes,
+                               const uint32_t* gaps, uint8_t* IRS_RESTRICT out,
+                               size_t capacity, uint32_t* ends) noexcept;
 
 namespace detail {
 

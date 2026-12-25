@@ -117,7 +117,7 @@ struct ApproxQuantileOperation {
 	template <class INPUT_TYPE, class STATE, class OP>
 	static void Operation(STATE &state, const INPUT_TYPE &input, AggregateUnaryInput &unary_input) {
 		auto val = ApproxQuantileCoding::template Encode<INPUT_TYPE, SAVE_TYPE>(input);
-		if (!Value::DoubleIsFinite(val)) {
+		if (!std::isfinite(val)) {
 			return;
 		}
 		if (!state.h) {
@@ -454,8 +454,7 @@ AggregateFunction ApproxQuantileListAggregate(const LogicalType &input_type, con
 	return AggregateFunction(
 	    {input_type}, result_type, AggregateFunction::StateSize<STATE>, AggregateFunction::StateInitialize<STATE, OP>,
 	    AggregateFunction::UnaryScatterUpdate<STATE, INPUT_TYPE, OP>, AggregateFunction::StateCombine<STATE, OP>,
-	    AggregateFunction::StateFinalize<STATE, RESULT_TYPE, OP>, FunctionNullHandling::DEFAULT_NULL_HANDLING,
-	    AggregateFunction::NoClusterUpdate(), AggregateFunction::NoBind());
+	    AggregateFunction::StateFinalize<STATE, RESULT_TYPE, OP>);
 }
 
 template <typename INPUT_TYPE, typename SAVE_TYPE>

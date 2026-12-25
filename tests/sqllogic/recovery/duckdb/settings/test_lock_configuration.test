@@ -42,3 +42,23 @@ query
 SELECT current_setting('lock_configuration')
 ----
 on
+
+statement error Cannot change configuration option "enable_optimizer" - the configuration has been locked
+PRAGMA disable_optimizer;
+
+query
+SELECT current_setting('enable_optimizer')
+----
+on
+
+statement error Cannot change configuration option "enable_profiling" - the configuration has been locked
+PRAGMA enable_profiling;
+
+statement error Cannot change configuration option "enable_profiling" - the configuration has been locked
+CALL enable_profiling(format='json');
+
+statement error Cannot change configuration option "enable_logging" - the configuration has been locked
+CALL enable_logging('QueryLog');
+
+statement error Cannot change configuration option "enable_logging" - the configuration has been locked
+CALL disable_logging();

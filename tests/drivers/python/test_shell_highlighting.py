@@ -172,6 +172,30 @@ def test_colorfgbg(shell, colorfgbg, error_color):
     assert error_color in output
     assert elapsed < 4
 
+@pytest.mark.parametrize("mode", ["-light-mode", "-dark-mode"])
+@pytest.mark.parametrize("command", [".highlight_mode auto", ".highlight_mode mixed"])
+def test_mixed_colors_replace_the_previous_palette(shell, mode, command):
+    status, output, _ = run_in_pty(shell, [mode, '-cmd', command, '-c', 'SELECT missing_column'], 'dumb')
+    assert status != 0, output
+    assert b'\x1b[31m' in output
+    assert b'\x1b[38;5;124m' not in output
+    assert b'\x1b[38;5;203m' not in output
+
+@pytest.mark.parametrize("mode, command, colors, previous_colors", [
+    ("-light-mode", ".highlight_mode dark", (33, 39, 134, 135), (25, 27, 92)),
+    ("-dark-mode", ".highlight_mode light", (25, 27, 92), (33, 39, 134, 135)),
+])
+def test_mode_switch_leaves_no_previous_colors(shell, mode, command, colors, previous_colors):
+    arguments = [mode, '-cmd', command, '-cmd', 'CREATE DATABASE shop; USE shop; CREATE TABLE tbl(i INTEGER)']
+    status, output, flags = run_interactive_in_pty(shell, arguments, [b".tables\n", b".quit\n"])
+    assert status == 0, output
+    assert b'tbl' in output
+    for color in colors:
+        assert b'\x1b[38;5;%dm' % color in output
+    for color in previous_colors:
+        assert b'\x1b[38;5;%dm' % color not in output
+    check_terminal_restored(flags)
+
 @pytest.mark.skipif(os.name == 'nt', reason="requires a POSIX pseudo-terminal")
 def test_color_probe_answered_by_terminal(shell):
     response = b'\x1b]11;rgb:ffff/ffff/ffff\x07\x1b[?62c'

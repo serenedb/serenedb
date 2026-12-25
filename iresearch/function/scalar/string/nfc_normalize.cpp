@@ -6,16 +6,25 @@ namespace duckdb {
 
 namespace {
 
+constexpr auto FORM = text::NormalizationForm::NFC;
+
+IRS_NO_INLINE string_t NormalizeNFC(const string_t &input, StringHeap &heap) {
+	const auto view = input.AsView();
+	if (text::Normalizer::IsNormalized(FORM, view)) {
+		return input;
+	}
+	return WriteBoundedString(heap, view.size(), text::Normalizer::Utf8Bound(FORM, view.size()),
+	                          [&](char *output) { return text::Normalizer::Normalize(FORM, view, output); });
+}
+
 struct NFCNormalizeOperator {
 	template <typename INPUT_TYPE, typename RESULT_TYPE>
-	static RESULT_TYPE Operation(INPUT_TYPE input, StringHeap &heap) {
-		constexpr auto FORM = text::NormalizationForm::NFC;
-		const auto view = input.AsView();
-		if (text::Normalizer::IsNormalized(FORM, view)) {
+	static RESULT_TYPE Operation(const INPUT_TYPE &input, StringHeap &heap) {
+		const auto &leads = text::UNSAFE_LEAD_CLASSES[static_cast<size_t>(FORM)];
+		if (input.IsInlined() && !irs::analysis::classify::HasLead(input, leads)) {
 			return input;
 		}
-		return WriteBoundedString(heap, view.size(), text::Normalizer::Utf8Bound(FORM, view.size()),
-		                          [&](char *output) { return text::Normalizer::Normalize(FORM, view, output); });
+		return NormalizeNFC(input, heap);
 	}
 };
 

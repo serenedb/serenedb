@@ -1,6 +1,6 @@
 #include "iresearch/parser/literal.hpp"
 
-#include "iresearch/common/algorithm.hpp"
+#include <algorithm>
 #include "iresearch/common/exception/parser_exception.hpp"
 #include "iresearch/common/fault_points.hpp"
 #include "iresearch/common/number_text.hpp"
@@ -119,7 +119,7 @@ static const char *ReadDecimalInteger(std::string_view text, uint64_t &magnitude
 }
 
 static bool TryMagnitudeToInt64(bool negative, uint64_t magnitude, int64_t &result) {
-	if (magnitude > static_cast<uint64_t>(NumericLimits<int64_t>::Maximum()) + negative) {
+	if (magnitude > static_cast<uint64_t>(std::numeric_limits<int64_t>::max()) + negative) {
 		return false;
 	}
 	result = static_cast<int64_t>(negative ? 0 - magnitude : magnitude);
@@ -131,7 +131,7 @@ static Value MagnitudeToValue(bool negative, uint64_t magnitude) {
 	if (!TryMagnitudeToInt64(negative, magnitude, value)) {
 		return Value::HUGEINT(hugeint_t(negative ? -1 : 0, negative ? 0 - magnitude : magnitude));
 	}
-	if (value >= NumericLimits<int32_t>::Minimum() && value <= NumericLimits<int32_t>::Maximum()) {
+	if (value >= std::numeric_limits<int32_t>::min() && value <= std::numeric_limits<int32_t>::max()) {
 		return Value::INTEGER(static_cast<int32_t>(value));
 	}
 	return Value::BIGINT(value);
@@ -140,6 +140,10 @@ static Value MagnitudeToValue(bool negative, uint64_t magnitude) {
 static std::string PrefixedIntegerToBignum(const char *begin, const char *end, uint32_t digit_bits, idx_t bit_count,
                                       bool negative) {
 	const idx_t size = (bit_count + 7) / 8;
+	if (size > Bignum::MAX_DATA_SIZE) {
+		throw OutOfRangeException("Integer literal is out of range: a BIGNUM can hold max %d data bytes, the literal has %d",
+		                          Bignum::MAX_DATA_SIZE, size);
+	}
 	std::string result(Bignum::BIGNUM_HEADER_SIZE + size, '\0');
 	Bignum::SetHeader(result.data(), size, negative);
 	char *const data = result.data() + Bignum::BIGNUM_HEADER_SIZE;
@@ -471,10 +475,6 @@ bool Literal::operator==(const Literal &other) const {
 	return holds_magnitude ? negative == other.negative && magnitude == other.magnitude : text == other.text;
 }
 
-bool Literal::operator!=(const Literal &other) const {
-	return !(*this == other);
-}
-
 void Literal::Serialize(Serializer &serializer) const {
 	serializer.WriteProperty<LiteralKind>(100, "kind", kind);
 	if (holds_magnitude) {
@@ -482,12 +482,23 @@ void Literal::Serialize(Serializer &serializer) const {
 	} else {
 		serializer.WritePropertyWithDefault<std::string>(101, "text", text);
 	}
+	if (serializer.IsText()) {
+		return;
+	}
+	serializer.WritePropertyWithDefault<sdb::catalog::Kind>(102, "named_builtin", named_builtin,
+	                                                        sdb::catalog::Kind::None);
+	serializer.WritePropertyWithDefault<sdb::catalog::Oid>(103, "named_oid", named_oid, 0);
 }
 
 Literal Literal::Deserialize(Deserializer &deserializer) {
 	Literal result;
 	deserializer.ReadProperty<LiteralKind>(100, "kind", result.kind);
 	deserializer.ReadPropertyWithDefault<std::string>(101, "text", result.text);
+	if (!deserializer.IsText()) {
+		deserializer.ReadPropertyWithExplicitDefault<sdb::catalog::Kind>(102, "named_builtin", result.named_builtin,
+		                                                                 sdb::catalog::Kind::None);
+		deserializer.ReadPropertyWithExplicitDefault<sdb::catalog::Oid>(103, "named_oid", result.named_oid, 0);
+	}
 	if (result.kind == LiteralKind::INTEGER) {
 		auto integer = Number(result.text);
 		if (integer.kind == LiteralKind::INTEGER) {

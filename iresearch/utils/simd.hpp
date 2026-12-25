@@ -175,7 +175,9 @@ IRS_FORCE_INLINE uint32_t CountTrue(const V& lanes) noexcept {
              MoveMask(std::bit_cast<Vec<int8_t, sizeof(V)>>(lanes)))) /
            kLaneBytes;
   } else {
-    return static_cast<uint32_t>(-__builtin_reduce_add(lanes));
+    using Signed = Vec<std::make_signed_t<Element<V>>, kLanes<V>>;
+    return static_cast<uint32_t>(
+      -__builtin_reduce_add(std::bit_cast<Signed>(lanes)));
   }
 }
 
@@ -703,6 +705,13 @@ IRS_FORCE_INLINE inline void InclusiveScan(U32x16& v) noexcept {
                                23, 24, 25, 26, 27);
   v += __builtin_shufflevector(zero, v, 0, 1, 2, 3, 4, 5, 6, 7, 16, 17, 18, 19,
                                20, 21, 22, 23);
+}
+
+IRS_FORCE_INLINE inline void InclusiveScan(U64x8& v) noexcept {
+  const U64x8 zero{};
+  v += __builtin_shufflevector(zero, v, 0, 8, 9, 10, 11, 12, 13, 14);
+  v += __builtin_shufflevector(zero, v, 0, 1, 8, 9, 10, 11, 12, 13);
+  v += __builtin_shufflevector(zero, v, 0, 1, 2, 3, 8, 9, 10, 11);
 }
 
 IRS_FORCE_INLINE inline void InclusiveScanByQuarters(U32x16& v) noexcept {

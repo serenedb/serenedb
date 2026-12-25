@@ -114,7 +114,7 @@ double TerminalProgressBarDisplay::EstimateRemainingSeconds(double percentage, d
 	// Short-window rates can be noisy, so only let them correct the cumulative baseline within a bounded range.
 	auto minimum_estimate = cumulative_estimate * 0.5;
 	auto maximum_estimate = cumulative_estimate * 2.0;
-	return MaxValue<double>(minimum_estimate, MinValue<double>(maximum_estimate, observed_estimate));
+	return std::max<double>(std::min<double>(observed_estimate, maximum_estimate), minimum_estimate);
 }
 
 void TerminalProgressBarDisplay::PrintProgressInternal(int32_t percentage, double seconds, bool finished) {
@@ -180,10 +180,10 @@ double TerminalProgressBarDisplay::UpdateEstimatedRemainingSeconds(double percen
 		auto elapsed_delta = elapsed_seconds - last_eta_update_time;
 		// Avoid large upward ETA jumps; let a later estimate move out at most at wall-clock speed.
 		estimated_completion_time =
-		    MinValue<double>(candidate_completion_time, estimated_completion_time + elapsed_delta);
+		    std::min<double>(estimated_completion_time + elapsed_delta, candidate_completion_time);
 	}
 	last_eta_update_time = elapsed_seconds;
-	return MaxValue<double>(estimated_completion_time - elapsed_seconds, 0.0);
+	return std::max<double>(0.0, estimated_completion_time - elapsed_seconds);
 }
 
 void TerminalProgressBarDisplay::Finish() {

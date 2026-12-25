@@ -12,6 +12,7 @@
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/function/aggregate/list_aggregate.hpp"
 #include "iresearch/function/create_sort_key.hpp"
+#include "iresearch/function/function_binder.hpp"
 #include "iresearch/planner/expression.hpp"
 #include "iresearch/planner/expression_binder.hpp"
 
@@ -104,12 +105,7 @@ QuantileBindData::QuantileBindData(const std::vector<Value> &quantiles_p) {
 	}
 }
 
-QuantileBindData::QuantileBindData(const QuantileBindData &other)
-    : FunctionData(other), order(other.order), desc(other.desc) {
-	for (const auto &q : other.quantiles) {
-		quantiles.emplace_back(q);
-	}
-}
+QuantileBindData::QuantileBindData(const QuantileBindData &other) = default;
 
 std::unique_ptr<FunctionData> QuantileBindData::Copy() const {
 	return std::make_unique<QuantileBindData>(*this);
@@ -154,7 +150,7 @@ interval_t QuantileCast::Operation(const dtime_t &src, Vector &result) {
 
 template <>
 string_t QuantileCast::Operation(const string_t &src, Vector &result) {
-	return StringVector::AddStringOrBlob(result, src);
+	return StringVector::CopyBlob(result, src);
 }
 
 //===--------------------------------------------------------------------===//
@@ -710,7 +706,7 @@ std::unique_ptr<FunctionData> BindQuantile(BindAggregateFunctionInput &input) {
 // Function definitions
 //===--------------------------------------------------------------------===//
 static bool CanInterpolate(const LogicalType &type) {
-	if (type.HasAlias()) {
+	if (type.Base().IsNamed()) {
 		return false;
 	}
 	switch (type.id()) {
@@ -773,6 +769,7 @@ struct MedianFunction {
 	static std::unique_ptr<FunctionData> Bind(BindAggregateFunctionInput &input) {
 		auto &function = input.GetBoundFunction();
 		auto &arguments = input.GetArguments();
+		FunctionBinder::DropDomain(input.GetClientContext(), arguments[0]);
 		const auto type = arguments[0]->GetReturnType();
 		auto key = CanInterpolate(type) ? nullptr : CollatedQuantileKey(input.GetClientContext(), *arguments[0]);
 		if (key) {

@@ -26,7 +26,6 @@
 
 namespace duckdb {
 
-class String;
 class CastFunctionSet;
 struct GetCastFunctionInput;
 struct ExtraValueInfo;
@@ -216,7 +215,7 @@ public:
 	T GetValue() const;
 	template <class T>
 	static Value CreateValue(T value) {
-		static_assert(AlwaysFalse<T>::VALUE, "No specialization exists for this type");
+		static_assert(false, "No specialization exists for this type");
 		return Value(nullptr);
 	}
 	// Returns the internal value. Unlike GetValue(), this method does not perform casting, and assumes T matches the
@@ -268,22 +267,14 @@ public:
 	// Comparison Operators
 	//===--------------------------------------------------------------------===//
 	DUCKDB_API bool operator==(const Value &rhs) const;
-	DUCKDB_API bool operator!=(const Value &rhs) const;
 	DUCKDB_API bool operator<(const Value &rhs) const;
 	DUCKDB_API bool operator>(const Value &rhs) const;
 	DUCKDB_API bool operator<=(const Value &rhs) const;
 	DUCKDB_API bool operator>=(const Value &rhs) const;
 
 	DUCKDB_API bool operator==(const int64_t &rhs) const;
-	DUCKDB_API bool operator!=(const int64_t &rhs) const;
 	DUCKDB_API bool operator>(const int64_t &rhs) const;
 
-	static bool FloatIsFinite(float value) {
-		return std::isfinite(value);
-	}
-	static bool DoubleIsFinite(double value) {
-		return std::isfinite(value);
-	}
 	template <class T>
 	static bool IsNan(T value) {
 		throw InternalException("Unimplemented template type for Value::IsNan");
@@ -652,11 +643,11 @@ inline bool Value::IsNan(double input) {
 
 template <>
 inline bool Value::IsFinite(float input) {
-	return FloatIsFinite(input);
+	return std::isfinite(input);
 }
 template <>
 inline bool Value::IsFinite(double input) {
-	return DoubleIsFinite(input);
+	return std::isfinite(input);
 }
 template <>
 DUCKDB_API bool Value::IsFinite(date_t input);

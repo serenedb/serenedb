@@ -23,11 +23,11 @@ SELECT suggestion, suggestion_start FROM sql_auto_complete('call duckdb_ty') LIM
 ----
 sdb_types	5
 
-# DuckDB's duckdb_* functions are serened's sdb_*, so complete serened's prefix, where sdb_catalog_sets comes first
+# DuckDB's duckdb_* functions are serened's sdb_*, so complete serened's prefix
 query
-SELECT suggestion, suggestion_start FROM sql_auto_complete('FROM sdb_c') LIMIT 1;
+SELECT suggestion, suggestion_start FROM sql_auto_complete('FROM sdb_col') LIMIT 1;
 ----
-sdb_catalog_sets	5
+sdb_columns	5
 
 query
 SELECT suggestion, suggestion_start FROM sql_auto_complete('call read_cs') LIMIT 1;
@@ -52,4 +52,4 @@ SELECT suggestion, suggestion_start FROM sql_auto_complete('CALL glo') LIMIT 1;
 query
 SELECT suggestion, suggestion_start FROM sql_auto_complete('from ran') LIMIT 1;
 ----
-"range"	5
+range	5

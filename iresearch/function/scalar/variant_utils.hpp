@@ -11,8 +11,11 @@
 #include "iresearch/function/scalar_function.hpp"
 #include "iresearch/function/function_set.hpp"
 #include "iresearch/function/built_in_functions.hpp"
+#include "iresearch/common/serializer/encoding_util.hpp"
 #include "iresearch/common/types/variant.hpp"
 #include "iresearch/common/owning_string_map.hpp"
+
+#include <span>
 
 namespace duckdb {
 class VariantIterator;
@@ -115,6 +118,28 @@ struct VariantPathSelection {
 
 struct VariantUtils {
 	DUCKDB_API static bool IsNestedType(const UnifiedVariantVectorData &variant, idx_t row, uint32_t value_index);
+	static VariantDecimalData DecodeDecimalData(const_data_ptr_t value) {
+		uint32_t width;
+		value += EncodingUtil::DecodeUnsignedLEB128(value, width);
+		uint32_t scale;
+		value += EncodingUtil::DecodeUnsignedLEB128(value, scale);
+		return VariantDecimalData(width, scale, value);
+	}
+	static VariantNestedData DecodeNestedData(const_data_ptr_t value) {
+		VariantNestedData result;
+		value += EncodingUtil::DecodeUnsignedLEB128(value, result.child_count);
+		if (result.child_count) {
+			EncodingUtil::DecodeUnsignedLEB128(value, result.children_idx);
+		} else {
+			result.children_idx = 0;
+		}
+		return result;
+	}
+	static string_t DecodeStringData(const_data_ptr_t value) {
+		uint32_t length;
+		value += EncodingUtil::DecodeUnsignedLEB128(value, length);
+		return string_t(const_char_ptr_cast(value), length);
+	}
 	DUCKDB_API static VariantDecimalData DecodeDecimalData(const UnifiedVariantVectorData &variant, idx_t row,
 	                                                       uint32_t value_index);
 	DUCKDB_API static VariantNestedData DecodeNestedData(const UnifiedVariantVectorData &variant, idx_t row,
@@ -126,12 +151,12 @@ struct VariantUtils {
 	DUCKDB_API static void FindChildValues(const UnifiedVariantVectorData &variant,
 	                                       const VariantPathComponent &component,
 	                                       optional_ptr<const SelectionVector> sel, SelectionVector &res,
-	                                       ValidityMask &res_validity, const array_ptr<VariantNestedData> &nested_data,
+	                                       ValidityMask &res_validity, std::span<const VariantNestedData> nested_data,
 	                                       const ValidityMask &validity, idx_t count);
 	DUCKDB_API static VariantNestedDataCollectionResult
 	CollectNestedData(const UnifiedVariantVectorData &variant, VariantLogicalType expected_type,
 	                  const SelectionVector &value_index_sel, idx_t count, optional_idx row, idx_t offset,
-	                  array_ptr<VariantNestedData> child_data, ValidityMask &validity);
+	                  std::span<VariantNestedData> child_data, ValidityMask &validity);
 	DUCKDB_API static Value ConvertVariantToValue(const UnifiedVariantVectorData &variant, idx_t row,
 	                                              uint32_t values_idx);
 	DUCKDB_API static void FinalizeVariantKeys(Vector &variant, OrderedOwningStringMap<uint32_t> &dictionary,

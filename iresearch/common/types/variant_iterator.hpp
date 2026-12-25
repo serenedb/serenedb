@@ -70,6 +70,7 @@ public:
 	//! The data BLOB of the row. Returned by reference: the inlined bytes of a returned string_t copy
 	//! would otherwise dangle once the temporary is destroyed.
 	const string_t &GetBlob(idx_t row) const;
+	const_data_ptr_t GetValueData(idx_t row, idx_t value_index) const;
 	//! The key string of keys[key_index]
 	string_t GetKey(idx_t row, idx_t key_index) const;
 	//! The key_id of children[child_index]
@@ -244,8 +245,8 @@ public:
 			++pos;
 			return *this;
 		}
-		bool operator!=(const Iterator &other) const {
-			return pos != other.pos;
+		bool operator==(const Iterator &other) const {
+			return pos == other.pos;
 		}
 
 	private:
@@ -304,8 +305,8 @@ public:
 			Load();
 			return *this;
 		}
-		bool operator!=(const Iterator &other) const {
-			return pos != other.pos;
+		bool operator==(const Iterator &other) const {
+			return pos == other.pos;
 		}
 
 	private:
@@ -390,8 +391,8 @@ public:
 			++index;
 			return *this;
 		}
-		bool operator!=(const Iterator &other) const {
-			return index != other.index;
+		bool operator==(const Iterator &other) const {
+			return index == other.index;
 		}
 
 	private:

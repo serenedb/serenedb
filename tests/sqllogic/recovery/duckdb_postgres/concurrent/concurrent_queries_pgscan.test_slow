@@ -20,32 +20,41 @@ ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS 
 # concurrent table creation
 concurrentloop i 0 10
 
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES)
+
 statement maybe .*
-CREATE OR REPLACE TABLE s.concurrent(i INTEGER);
+CREATE OR REPLACE TABLE s.public.concurrent(i INTEGER);
 
 endloop
 
 # just run a bunch of queries - these may or may not work but they at least should not crash
 concurrentloop i 0 10
 
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES)
+
 loop k 0 10
 
 statement ok
-INSERT INTO s.concurrent VALUES (${i} + ${k})
+INSERT INTO s.public.concurrent VALUES (${i} + ${k})
 
 endloop
 
 endloop
 
 query
-SELECT SUM(i), COUNT(*) FROM s.concurrent
+SELECT SUM(i), COUNT(*) FROM s.public.concurrent
 ----
 900	100
 
 # query a non-existent table concurrently
 concurrentloop i 0 10
 
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES)
+
 statement error xxxxxxzzz
-SELECT * FROM s.xxxxxxzzz
+SELECT * FROM s.public.xxxxxxzzz
 
 endloop

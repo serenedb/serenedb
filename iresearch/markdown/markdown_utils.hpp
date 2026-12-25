@@ -1,6 +1,7 @@
 #pragma once
 
-#include "iresearch/duckdb.hpp"
+#include "iresearch/common/common.hpp"
+#include "iresearch/formats/byte_escaper.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 
 #include <absl/base/attributes.h>
@@ -243,12 +244,9 @@ inline bool NextLine(std::string_view text, size_t &position, std::string_view &
 	if (position >= text.size()) {
 		return false;
 	}
-	size_t end = text.find('\n', position);
-	if (end == std::string_view::npos) {
-		end = text.size();
-	}
+	const size_t end = FindSpecial(text, position, MatchAny('\n', '\r'));
 	line = text.substr(position, end - position);
-	position = end + 1;
+	position = end + (text.substr(end).starts_with("\r\n") ? 2 : 1);
 	return true;
 }
 

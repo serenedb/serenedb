@@ -8,6 +8,7 @@
 #include "iresearch/common/types/timestamp.hpp"
 #include "iresearch/common/types/hash.hpp"
 #include "iresearch/common/json_document.hpp"
+#include "iresearch/formats/byte_escaper.hpp"
 #include "iresearch/formats/csv_encoder.hpp"
 #include "iresearch/utils/utf8_utils.hpp"
 #include <absl/strings/str_cat.h>
@@ -219,8 +220,8 @@ public:
 		Next();
 		return *this;
 	}
-	bool operator!=(const RenderingResultIterator &other) const {
-		return result != other.result;
+	bool operator==(const RenderingResultIterator &other) const {
+		return result == other.result;
 	}
 	RowData &operator*() {
 		return row_data;
@@ -278,6 +279,9 @@ SuccessState ShellState::RenderPreparedResult(ShellRenderer &renderer, Rendering
 }
 
 SuccessState ShellRenderer::RenderQueryResult(PrintStream &out, ShellState &state, RenderingQueryResult &result) {
+	if (result.FailedBeforeFirstRow()) {
+		return SuccessState::FAILURE;
+	}
 	RenderHeader(out, result.metadata);
 	for (auto &row_data : result) {
 		if (state.seenInterrupt) {
@@ -296,6 +300,13 @@ SuccessState ShellRenderer::RenderQueryResult(PrintStream &out, ShellState &stat
 
 bool RenderingQueryResult::HasError() const {
 	return stream && stream->HasError();
+}
+
+bool RenderingQueryResult::FailedBeforeFirstRow() {
+	if (loaded_row_count == 0) {
+		TryConvertChunk();
+	}
+	return loaded_row_count == 0 && HasError();
 }
 
 //===--------------------------------------------------------------------===//
@@ -629,6 +640,9 @@ public:
 		if (!compact) {
 			return ColumnRenderer::RenderQueryResult(out, state, result);
 		}
+		if (result.FailedBeforeFirstRow()) {
+			return SuccessState::FAILURE;
+		}
 		RenderHeader(out, result.metadata);
 		// the rows are buffered up to the cap (at most max_rows / max_bytes, which is small) so that a result that
 		// fits is rendered whole, and one that does not is rendered as a sample of its first and last rows
@@ -636,7 +650,7 @@ public:
 		idx_t head_bytes = 0;
 		std::vector<std::string> tail_ring;
 		idx_t tail_next = 0;
-		const idx_t tail_max = duckdb::MinValue<idx_t>(SAMPLE_ROWS, max_rows / 2);
+		const idx_t tail_max = std::min<idx_t>(SAMPLE_ROWS, max_rows / 2);
 		auto push_tail = [&](std::string line) {
 			if (tail_max == 0) {
 				return;
@@ -688,7 +702,7 @@ public:
 			return SuccessState::SUCCESS;
 		}
 		// a sample: the first rows within half the byte budget, then the last rows within the other half
-		const idx_t head_max = duckdb::MinValue<idx_t>(SAMPLE_ROWS, max_rows - tail_max);
+		const idx_t head_max = std::min<idx_t>(SAMPLE_ROWS, max_rows - tail_max);
 		const idx_t half_bytes = max_bytes / 2;
 		idx_t bytes = 0;
 		for (auto &line : head_lines) {
@@ -717,7 +731,7 @@ public:
 				auto omitted = row_count - head_rows - tail_rows;
 				if (omitted > 0) {
 					// a one-cell row is a valid table row (the missing cells read as empty) and stands out
-					out.Print(absl::StrCat(GetRowStart(), "… ", omitted, " rows omitted …", GetRowSeparator()));
+					out.Print(absl::StrCat(GetRowStart(), "\u2026 ", omitted, " rows omitted \u2026", GetRowSeparator()));
 				}
 				for (idx_t i = tail_rows; i > 0; i--) {
 					out.Print(tail_lines[i - 1]);
@@ -829,7 +843,7 @@ public:
 		const std::string_view text(value, str_len);
 		auto result = absl::StrReplaceAll(text, {{"|", "\\|"}});
 		if (exceeds) {
-			absl::StrAppend(&result, "…(+", char_count - max_cell_width, " chars)");
+			absl::StrAppend(&result, "\u2026(+", char_count - max_cell_width, " chars)");
 		}
 		return result;
 	}
@@ -873,7 +887,7 @@ public:
 					out.PrintDashes(actualWidth[i] + 1);
 					out.Print(":");
 				} else {
-					out.PrintDashes(duckdb::MaxValue<idx_t>(actualWidth[i] + 2, 3));
+					out.PrintDashes(std::max<idx_t>(actualWidth[i] + 2, 3));
 				}
 			}
 			out.Print(zSep);
@@ -1283,6 +1297,8 @@ public:
 	}
 };
 
+static const duckdb::EntityEscaper HTML_ESCAPER("&<>\"'", "&#39;");
+
 class ModeHtmlRenderer : public RowRenderer {
 public:
 	explicit ModeHtmlRenderer(ShellState &state) : RowRenderer(state) {
@@ -1296,7 +1312,7 @@ public:
 		out.Print("<tr>");
 		for (idx_t i = 0; i < col_names.size(); i++) {
 			out.Print("<th>");
-			OutputHTMLString(out, col_names[i]);
+			out.Print(HTML_ESCAPER.Escaped(col_names[i]));
 			out.Print("</th>\n");
 		}
 		out.Print("</tr>\n");
@@ -1307,40 +1323,10 @@ public:
 		out.Print("<tr>");
 		for (idx_t i = 0; i < data.size(); i++) {
 			out.Print("<td>");
-			OutputHTMLString(out, data[i].AsView());
+			out.Print(HTML_ESCAPER.Escaped(data[i].AsView()));
 			out.Print("</td>\n");
 		}
 		out.Print("</tr>\n");
-	}
-
-	/*
-	** Output the given string with characters that are special to
-	** HTML escaped.
-	*/
-	void OutputHTMLString(PrintStream &out, std::string_view z) {
-		std::string escaped;
-		for (auto c : z) {
-			switch (c) {
-			case '<':
-				escaped += "&lt;";
-				break;
-			case '&':
-				escaped += "&amp;";
-				break;
-			case '>':
-				escaped += "&gt;";
-				break;
-			case '\"':
-				escaped += "&quot;";
-				break;
-			case '\'':
-				escaped += "&#39;";
-				break;
-			default:
-				escaped += c;
-			}
-		}
-		out.Print(escaped);
 	}
 
 	bool ShouldUsePager(RenderingQueryResult &result, PagerMode global_mode) override {
@@ -1735,17 +1721,6 @@ public:
 	}
 };
 
-class ModeSemiRenderer : public RowRenderer {
-public:
-	explicit ModeSemiRenderer(ShellState &state) : RowRenderer(state) {
-	}
-
-	void RenderRow(PrintStream &out, ResultMetadata &result, RowData &row) override {
-		/* .schema and .fullschema output */
-		out.PrintSQL(absl::StrCat(row.data[0].AsView(), "\n"));
-	}
-};
-
 //===--------------------------------------------------------------------===//
 // DuckBox Renderer
 //===--------------------------------------------------------------------===//
@@ -2019,8 +1994,6 @@ std::unique_ptr<ShellRenderer> ShellState::GetRenderer(RenderMode mode) {
 		return std::make_unique<ModeJsonRenderer>(*this, false);
 	case RenderMode::INSERT:
 		return std::make_unique<ModeInsertRenderer>(*this);
-	case RenderMode::SEMI:
-		return std::make_unique<ModeSemiRenderer>(*this);
 	case RenderMode::COLUMN:
 		return std::make_unique<ModeColumnRenderer>(*this);
 	case RenderMode::TABLE:
@@ -2130,64 +2103,44 @@ std::string SanitizeLogMessage(std::string_view message) {
 
 } // namespace
 
-ShellLogStorage::ShellLogStorage(ShellState &state) : shell_highlight(state), start_time(duckdb::TimePoint::Tick()) {
-	// Elapsed time on compact log lines is measured from here (CLI launch / db open)
-}
-
-void ShellLogStorage::WriteLogEntry(duckdb::timestamp_t, duckdb::LogLevel level, std::string_view log_type,
-                                    std::string_view log_message, const duckdb::RegisteredLoggingContext &context) {
-	absl::MutexLock l(lock);
-
-	// Warnings/errors keep the original loud, multi-line representation; lower-severity logs
-	// (INFO/DEBUG/TRACE) get a compact single-line form.
-	const bool loud = level == duckdb::LogLevel::LOG_WARNING || level == duckdb::LogLevel::LOG_ERROR ||
-	                  level == duckdb::LogLevel::LOG_FATAL;
-
-	const auto element_type = [&]() -> HighlightElementType {
-		switch (level) {
-		case duckdb::LogLevel::LOG_TRACE:
-			return HighlightElementType::LOG_TRACE;
-		case duckdb::LogLevel::LOG_DEBUG:
-			return HighlightElementType::LOG_DEBUG;
-		case duckdb::LogLevel::LOG_INFO:
-			return HighlightElementType::LOG_INFO;
-		case duckdb::LogLevel::LOG_WARNING:
-			return HighlightElementType::LOG_WARNING;
-		case duckdb::LogLevel::LOG_ERROR:
-		case duckdb::LogLevel::LOG_FATAL:
-			return HighlightElementType::ERROR_TOKEN;
-		default:
-			throw std::runtime_error("Unsupported log level for WriteLogEntry");
-		}
-	}();
-
-	const auto log_level = magic_enum::enum_name(level);
-
-	if (loud) {
-		// De-duplicate repeated WARNINGS so they don't spam the shell; errors/fatals are always shown
-		if (level == duckdb::LogLevel::LOG_WARNING) {
-			auto log_id = duckdb::StringUtil::CIHash(log_message);
-			if (printed_logs.find(log_id) != printed_logs.end()) {
-				return;
-			}
-			printed_logs.emplace(log_id);
-		}
-
-		shell_highlight.PrintText(absl::StrCat(log_level, ":\n"), PrintOutput::STDOUT, element_type);
-		shell_highlight.PrintText(absl::StrCat(log_message, "\n\n"), PrintOutput::STDOUT, element_type);
-		return;
-	}
-
-	// Compact single-line form: "LEVEL:type   <elapsed>  <message>". Elapsed is measured from CLI
-	// launch. No de-duplication - every logged statement is shown.
-	// Colored prefix (the configurable LOG_* palette), then the rest plain
-	const std::string prefix = absl::StrCat(log_level, ":", log_type);
-	shell_highlight.PrintText(prefix, PrintOutput::STDOUT, element_type);
-
-	shell_highlight.PrintText(
-	    absl::StrCat(std::string(prefix.size() < PRETTY_PREFIX_WIDTH ? PRETTY_PREFIX_WIDTH - prefix.size() : 2, ' '),
-	                 FormatElapsed(start_time.ElapsedMicros()), "  ", SanitizeLogMessage(log_message), "\n"),
-	    PrintOutput::STDOUT, PrintColor::STANDARD, PrintIntensity::STANDARD);
+void ShellLogStorage::Write(const duckdb::LogEntry& entry) {
+  const auto color = [&] {
+    switch (entry.level) {
+      using enum duckdb::LogLevel;
+      case LOG_TRACE:
+        return HighlightElementType::LOG_TRACE;
+      case LOG_DEBUG:
+        return HighlightElementType::LOG_DEBUG;
+      case LOG_INFO:
+        return HighlightElementType::LOG_INFO;
+      case LOG_WARNING:
+        return HighlightElementType::LOG_WARNING;
+      case LOG_ERROR:
+      case LOG_FATAL:
+        return HighlightElementType::ERROR_TOKEN;
+    }
+    SDB_UNREACHABLE();
+  }();
+  const auto level = magic_enum::enum_name(entry.level);
+  if (entry.level >= duckdb::LogLevel::LOG_WARNING) {
+    if (entry.level == duckdb::LogLevel::LOG_WARNING &&
+        !_printed.emplace(entry.message).second) {
+      return;
+    }
+    _highlight.PrintText(absl::StrCat(level, ":\n", entry.message, "\n\n"),
+                         PrintOutput::STDERR, color);
+    return;
+  }
+  const auto prefix = absl::StrCat(level, ":", entry.type);
+  _highlight.PrintText(prefix, PrintOutput::STDOUT, color);
+  const size_t padding = prefix.size() < PRETTY_PREFIX_WIDTH
+                           ? PRETTY_PREFIX_WIDTH - prefix.size()
+                           : 2;
+  _highlight.PrintText(
+    absl::StrCat(std::string(padding, ' '),
+                 FormatElapsed(_start.ElapsedMicros()), "  ",
+                 SanitizeLogMessage(entry.message), "\n"),
+    PrintOutput::STDOUT, PrintColor::STANDARD, PrintIntensity::STANDARD);
 }
 
 } // namespace duckdb_shell

@@ -1,12 +1,9 @@
-#include "iresearch/duckdb.hpp"
-
 #include <stdint.h>
 #include <string>
 #include <vector>
 #include <memory>
 #include <utility>
 
-#include "iresearch/parser/expression/constant_expression.hpp"
 #include "iresearch/parquet/parquet_geometry.hpp"
 #include "iresearch/parquet/parquet_crypto.hpp"
 #include "iresearch/parquet/parquet_metadata.hpp"
@@ -17,13 +14,7 @@
 #include "iresearch/parquet/writer/variant_column_writer.hpp"
 #include "iresearch/parquet/reader/variant_column_reader.hpp"
 
-#include <fstream>
-#include <iostream>
-#include <numeric>
-#include <string>
-#include <vector>
-#include "iresearch/catalog/catalog.hpp"
-#include "iresearch/catalog/catalog_entry/table_function_catalog_entry.hpp"
+#include <cstdlib>
 #include "iresearch/common/constants.hpp"
 #include "iresearch/common/enums/file_compression_type.hpp"
 #include "iresearch/common/file_system.hpp"
@@ -32,27 +23,24 @@
 #include "iresearch/formats/copy_options.hpp"
 #include "iresearch/parquet/parquet_codecs.hpp"
 #include "iresearch/common/multi_file/multi_file_reader.hpp"
-#include "iresearch/common/serializer/deserializer.hpp"
-#include "iresearch/common/serializer/serializer.hpp"
 #include "iresearch/common/type_visitor.hpp"
 #include "iresearch/function/copy_function.hpp"
 #include "iresearch/function/pragma_function.hpp"
 #include "iresearch/main/config.hpp"
 #include "iresearch/function/built_in_functions.hpp"
-#include "iresearch/parser/expression/function_expression.hpp"
-#include "iresearch/parser/tableref/table_function_ref.hpp"
-#include "iresearch/planner/expression/bound_cast_expression.hpp"
+#include "iresearch/pg/types/mapping.hpp"
 #include "iresearch/common/multi_file/table_function_multi_file.hpp"
 #include "iresearch/parquet/parquet_multi_file_info.hpp"
 #include "iresearch/parquet/column_reader.hpp"
 #include "iresearch/common/assert.hpp"
-#include "iresearch/common/case_insensitive_map.hpp"
 #include "iresearch/common/enum_util.hpp"
 #include "iresearch/common/enums/copy_option_mode.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/exception/binder_exception.hpp"
 #include "iresearch/common/limits.hpp"
+#include "iresearch/common/name_lookup.hpp"
 #include <absl/synchronization/mutex.h>
+#include <limits>
 #include <mutex>
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/common/optional_idx.hpp"
@@ -66,11 +54,8 @@
 #include "iresearch/execution/execution_context.hpp"
 #include "iresearch/function/function.hpp"
 #include "iresearch/function/function_set.hpp"
-#include "iresearch/function/replacement_scan.hpp"
 #include "iresearch/parser/parsed_data/copy_info.hpp"
-#include "iresearch/parser/parsed_expression.hpp"
 #include "iresearch/parser/statement/copy_statement.hpp"
-#include "iresearch/parser/tableref.hpp"
 #include "iresearch/planner/expression.hpp"
 #include "iresearch/storage/buffer/buffer_handle.hpp"
 #include "iresearch/storage/storage_info.hpp"
@@ -95,7 +80,7 @@ struct ParquetWriteBindData : public TableFunctionData {
 	duckdb_parquet::CompressionCodec::type codec = duckdb_parquet::CompressionCodec::ZSTD;
 	std::vector<std::pair<std::string, std::string>> kv_metadata;
 	idx_t row_group_size = DEFAULT_ROW_GROUP_SIZE;
-	idx_t row_group_size_bytes = NumericLimits<idx_t>::Maximum();
+	idx_t row_group_size_bytes = std::numeric_limits<idx_t>::max();
 
 	//! Encryption configuration
 	std::shared_ptr<ParquetEncryptionConfig> encryption_config;
@@ -206,12 +191,11 @@ static std::unique_ptr<FunctionData> ParquetWriteBind(ClientContext &context, Co
 			    absl::EqualsIgnoreCase(StringValue::Get(option_values[0]), "auto")) {
 				throw NotImplementedException("The 'auto' option is not yet implemented for 'shredding'");
 			} else {
-				identifier_set_t variant_names;
+				std::vector<Identifier> variant_names;
 				for (idx_t col_idx = 0; col_idx < names.size(); col_idx++) {
-					if (sql_types[col_idx].id() != LogicalTypeId::VARIANT) {
-						continue;
+					if (sql_types[col_idx].id() == LogicalTypeId::VARIANT) {
+						variant_names.push_back(names[col_idx]);
 					}
-					variant_names.emplace(names[col_idx]);
 				}
 				auto &shredding_types_value = option_values[0];
 				if (shredding_types_value.type().id() != LogicalTypeId::STRUCT) {
@@ -222,26 +206,24 @@ static std::unique_ptr<FunctionData> ParquetWriteBind(ClientContext &context, Co
 				const auto &struct_children = StructValue::GetChildren(shredding_types_value);
 				D_ASSERT(StructType::GetChildTypes(struct_type).size() == struct_children.size());
 				for (idx_t i = 0; i < struct_children.size(); i++) {
-					const auto &col_name =
-					    absl::AsciiStrToLower(StructType::GetChildName(struct_type, i).GetIdentifierName());
-					auto it = variant_names.find(col_name);
-					if (it == variant_names.end()) {
+					const auto &col_name = StructType::GetChildName(struct_type, i);
+					const auto found = FindListed(variant_names, col_name);
+					if (!found) {
 						const auto first_named = absl::c_find_if(
 						    variant_names, [](const Identifier &name) { return !name.GetIdentifierName().empty(); });
 						if (first_named == variant_names.end()) {
-							throw BinderException("VARIANT by name \"%s\" specified in SHREDDING not found. There are "
+							throw BinderException("VARIANT by name %s specified in SHREDDING not found. There are "
 							                      "no VARIANT columns present.",
 							                      col_name);
 						}
 						throw BinderException(
-						    "VARIANT by name \"%s\" specified in SHREDDING not found. Consider using "
+						    "VARIANT by name %s specified in SHREDDING not found. Consider using "
 						    "WRITE_PARTITION_COLUMNS if this "
 						    "column is a partition column. Available names of VARIANT columns: [%s]",
 						    col_name, absl::StrJoin(first_named, variant_names.end(), ", ", IdentifierNameFormatter()));
 					}
-					const auto &child_value = struct_children[i];
-					bind_data->shredding_types.AddChild(Identifier(col_name),
-					                                    ShreddingType::GetShreddingTypes(child_value, context));
+					bind_data->shredding_types.AddChild(variant_names[found.position],
+					                                    ShreddingType::GetShreddingTypes(struct_children[i], context));
 				}
 			}
 		} else if (option_name == "kv_metadata") {
@@ -428,116 +410,6 @@ static std::unique_ptr<LocalFunctionData> ParquetWriteInitializeLocal(ExecutionC
 	return std::make_unique<ParquetWriteLocalState>(context.client, bind_data.sql_types);
 }
 
-// LCOV_EXCL_START
-
-static optional_idx SerializeCompressionLevel(const int64_t compression_level) {
-	return compression_level < 0 ? NumericLimits<idx_t>::Maximum() - NumericCast<idx_t>(AbsValue(compression_level))
-	                             : NumericCast<idx_t>(compression_level);
-}
-
-static int64_t DeserializeCompressionLevel(const optional_idx compression_level) {
-	// Was originally an optional_idx, now int64_t, so we still serialize as such
-	if (!compression_level.IsValid()) {
-		return ZStdFileSystem::DefaultCompressionLevel();
-	}
-	if (compression_level.GetIndex() > NumericCast<idx_t>(ZStdFileSystem::MaximumCompressionLevel())) {
-		// restore the negative compression level
-		return -NumericCast<int64_t>(NumericLimits<idx_t>::Maximum() - compression_level.GetIndex());
-	}
-	return NumericCast<int64_t>(compression_level.GetIndex());
-}
-
-static void ParquetCopySerialize(Serializer &serializer, const FunctionData &bind_data_p,
-                                 const CopyFunction &function) {
-	auto &bind_data = bind_data_p.Cast<ParquetWriteBindData>();
-	serializer.WriteProperty(100, "sql_types", bind_data.sql_types);
-	serializer.WriteProperty(101, "column_names", bind_data.column_names);
-	serializer.WriteProperty(102, "codec", bind_data.codec);
-
-	// 103 was row_group_size, but was deleted
-	// 104 was row_group_size_bytes, but was deleted
-
-	serializer.WriteProperty(105, "kv_metadata", bind_data.kv_metadata);
-	serializer.WriteProperty(106, "field_ids", bind_data.field_ids);
-	serializer.WritePropertyWithDefault<std::shared_ptr<ParquetEncryptionConfig>>(107, "encryption_config",
-	                                                                         bind_data.encryption_config, nullptr);
-
-	// 108 was dictionary_compression_ratio_threshold, but was deleted
-
-	// To avoid doubly defining the default values in both ParquetWriteBindData and here,
-	// and possibly making a mistake, we just get the values from ParquetWriteBindData.
-	// We have to std::move them, otherwise MSVC will complain that it's not a "const T &&"
-	const auto compression_level = SerializeCompressionLevel(bind_data.compression_level);
-	D_ASSERT(DeserializeCompressionLevel(compression_level) == bind_data.compression_level);
-	ParquetWriteBindData default_value;
-	serializer.WritePropertyWithDefault(109, "compression_level", compression_level);
-
-	// 110 was row_groups_per_file, but was deleted
-
-	serializer.WritePropertyWithDefault(112, "dictionary_size_limit", bind_data.dictionary_size_limit,
-	                                    default_value.dictionary_size_limit);
-	serializer.WritePropertyWithDefault(113, "bloom_filter_false_positive_ratio",
-	                                    bind_data.bloom_filter_false_positive_ratio,
-	                                    default_value.bloom_filter_false_positive_ratio);
-	serializer.WritePropertyWithDefault(114, "parquet_version", bind_data.parquet_version,
-	                                    default_value.parquet_version);
-	serializer.WritePropertyWithDefault(115, "string_dictionary_page_size_limit",
-	                                    bind_data.string_dictionary_page_size_limit,
-	                                    default_value.string_dictionary_page_size_limit);
-	serializer.WritePropertyWithDefault(116, "geoparquet_version", bind_data.geoparquet_version,
-	                                    default_value.geoparquet_version);
-	serializer.WritePropertyWithDefault<ShreddingType>(117, "shredding_types", bind_data.shredding_types,
-	                                                   default_value.shredding_types);
-	serializer.WritePropertyWithDefault(118, "timestamp_is_adjusted_to_utc", bind_data.timestamp_is_adjusted_to_utc,
-	                                    default_value.timestamp_is_adjusted_to_utc);
-	serializer.WritePropertyWithDefault(119, "write_timestamp_as_int96", bind_data.write_timestamp_as_int96,
-	                                    default_value.write_timestamp_as_int96);
-	serializer.WritePropertyWithDefault<std::vector<bool>>(120, "not_null_columns", bind_data.not_null_columns,
-	                                                  default_value.not_null_columns);
-	serializer.WritePropertyWithDefault(121, "data_page_size_limit", bind_data.data_page_size_limit,
-	                                    default_value.data_page_size_limit);
-}
-
-static std::unique_ptr<FunctionData> ParquetCopyDeserialize(Deserializer &deserializer, CopyFunction &function) {
-	auto data = std::make_unique<ParquetWriteBindData>();
-	data->sql_types = deserializer.ReadProperty<std::vector<LogicalType>>(100, "sql_types");
-	data->column_names = deserializer.ReadProperty<std::vector<std::string>>(101, "column_names");
-	data->codec = deserializer.ReadProperty<duckdb_parquet::CompressionCodec::type>(102, "codec");
-	data->kv_metadata = deserializer.ReadProperty<std::vector<std::pair<std::string, std::string>>>(105, "kv_metadata");
-	data->field_ids = deserializer.ReadProperty<ChildFieldIDs>(106, "field_ids");
-	deserializer.ReadPropertyWithExplicitDefault<std::shared_ptr<ParquetEncryptionConfig>>(
-	    107, "encryption_config", data->encryption_config, std::move(ParquetWriteBindData().encryption_config));
-
-	optional_idx compression_level;
-	deserializer.ReadPropertyWithDefault<optional_idx>(109, "compression_level", compression_level);
-	data->compression_level = DeserializeCompressionLevel(compression_level);
-	D_ASSERT(SerializeCompressionLevel(data->compression_level) == compression_level);
-	ParquetWriteBindData default_value;
-	data->dictionary_size_limit =
-	    deserializer.ReadPropertyWithExplicitDefault<optional_idx>(112, "dictionary_size_limit", optional_idx());
-	data->bloom_filter_false_positive_ratio = deserializer.ReadPropertyWithExplicitDefault<double>(
-	    113, "bloom_filter_false_positive_ratio", default_value.bloom_filter_false_positive_ratio);
-	data->parquet_version =
-	    deserializer.ReadPropertyWithExplicitDefault(114, "parquet_version", default_value.parquet_version);
-	data->string_dictionary_page_size_limit = deserializer.ReadPropertyWithExplicitDefault(
-	    115, "string_dictionary_page_size_limit", default_value.string_dictionary_page_size_limit);
-	data->geoparquet_version =
-	    deserializer.ReadPropertyWithExplicitDefault(116, "geoparquet_version", default_value.geoparquet_version);
-	data->shredding_types =
-	    deserializer.ReadPropertyWithExplicitDefault<ShreddingType>(117, "shredding_types", ShreddingType());
-	data->timestamp_is_adjusted_to_utc = deserializer.ReadPropertyWithExplicitDefault(
-	    118, "timestamp_is_adjusted_to_utc", default_value.timestamp_is_adjusted_to_utc);
-	data->write_timestamp_as_int96 = deserializer.ReadPropertyWithExplicitDefault(
-	    119, "write_timestamp_as_int96", default_value.write_timestamp_as_int96);
-	data->not_null_columns =
-	    deserializer.ReadPropertyWithExplicitDefault<std::vector<bool>>(120, "not_null_columns", std::vector<bool>());
-	data->data_page_size_limit =
-	    deserializer.ReadPropertyWithExplicitDefault(121, "data_page_size_limit", default_value.data_page_size_limit);
-
-	return std::move(data);
-}
-// LCOV_EXCL_STOP
-
 //===--------------------------------------------------------------------===//
 // Initialize Logger
 //===--------------------------------------------------------------------===//
@@ -581,155 +453,46 @@ static optional_idx ParquetWriteDesiredBatchSize(ClientContext &context, Functio
 }
 
 //===--------------------------------------------------------------------===//
-// Scan Replacement
+// Written types
 //===--------------------------------------------------------------------===//
-std::unique_ptr<TableRef> ParquetScanReplacement(ClientContext &context, ReplacementScanInput &input) {
-	auto table_name = ReplacementScan::GetFullPath(input);
-	if (!ReplacementScan::CanReplace(table_name, {"parquet"})) {
-		return nullptr;
-	}
-	auto table_function = std::make_unique<TableFunctionRef>();
-	std::vector<std::unique_ptr<ParsedExpression>> children;
-	children.push_back(ConstantExpression::String(table_name));
-	table_function->function = std::make_unique<FunctionExpression>("parquet_scan", std::move(children));
+namespace {
 
-	if (!FileSystem::HasGlob(table_name)) {
-		auto &fs = FileSystem::GetFileSystem(context);
-		table_function->alias = Identifier(fs.ExtractBaseName(table_name));
-	}
-
-	return std::move(table_function);
+bool IsTypeNotSupported(const LogicalType &type) {
+	return !type.IsNested() && !ParquetWriter::TryGetParquetType(type);
 }
 
-//===--------------------------------------------------------------------===//
-// Select
-//===--------------------------------------------------------------------===//
-// Helper predicates for ParquetWriteSelect
-static bool IsTypeNotSupported(const LogicalType &type) {
-	if (type.IsNested()) {
-		return false;
-	}
-	return !ParquetWriter::TryGetParquetType(type);
-}
-
-static bool IsTypeLossy(const LogicalType &type) {
+bool IsTypeLossy(const LogicalType &type) {
 	return type.id() == LogicalTypeId::HUGEINT || type.id() == LogicalTypeId::UHUGEINT;
 }
 
-static bool IsLossyAliasedType(const LogicalType &type) {
-	return type.HasAlias() && TypeVisitor::Contains(type, IsTypeLossy);
+bool IsLossyNamedType(const LogicalType &type) {
+	return type.IsNamed() && TypeVisitor::Contains(type, IsTypeLossy);
 }
 
-static LogicalType ReplaceLossyAliasedTypes(const LogicalType &type) {
-	if (IsLossyAliasedType(type)) {
-		return LogicalType::VARCHAR;
-	}
-	if (!type.HasParameters() || !TypeVisitor::Contains(type, IsLossyAliasedType)) {
-		return type;
-	}
-	auto replace_children = [](child_list_t<LogicalType> children) {
-		for (auto &child : children) {
-			child.second = ReplaceLossyAliasedTypes(child.second);
-		}
-		return children;
-	};
-	switch (type.id()) {
-	case LogicalTypeId::STRUCT:
-		return LogicalType::STRUCT(replace_children(StructType::GetChildTypes(type)));
-	case LogicalTypeId::TUPLE:
-		return LogicalType::TUPLE(replace_children(StructType::GetChildTypes(type)));
-	case LogicalTypeId::UNION:
-		return LogicalType::UNION(replace_children(UnionType::CopyMemberTypes(type)));
-	case LogicalTypeId::LIST:
-		return LogicalType::LIST(ReplaceLossyAliasedTypes(ListType::GetChildType(type)));
-	case LogicalTypeId::ARRAY:
-		return LogicalType::ARRAY(ReplaceLossyAliasedTypes(ArrayType::GetChildType(type)), ArrayType::GetSize(type));
-	case LogicalTypeId::MAP:
-		return LogicalType::MAP(ReplaceLossyAliasedTypes(MapType::KeyType(type)),
-		                        ReplaceLossyAliasedTypes(MapType::ValueType(type)));
-	default:
-		return type;
-	}
+bool IsLossyInExport(const LogicalType &type) {
+	return IsTypeLossy(type) || type.id() == LogicalTypeId::INTERVAL || type.id() == LogicalTypeId::TIME_TZ;
 }
 
-static bool IsExtensionGeometryType(const LogicalType &type, ClientContext &context) {
-	if (type.id() != LogicalTypeId::BLOB) {
-		return false;
+std::optional<LogicalType> ParquetWrittenType(const LogicalType &type, CopyToType copy_to_type) {
+	const bool is_export = copy_to_type == CopyToType::EXPORT_DATABASE;
+	if (is_export && type.id() != LogicalTypeId::VARIANT && TypeVisitor::Contains(type, LogicalTypeId::VARIANT)) {
+		return LogicalType(LogicalTypeId::INVALID);
 	}
-	if (!type.HasAlias()) {
-		return false;
+	if (irs::pg::IsWrittenAsText(type) || IsTypeNotSupported(type) || IsLossyNamedType(type) ||
+	    (is_export && IsLossyInExport(type))) {
+		return LogicalType(LogicalTypeId::VARCHAR);
 	}
-	if (type.GetAlias() != "GEOMETRY") {
-		return false;
+	if (is_export && type.id() == LogicalTypeId::UNION) {
+		auto members = UnionType::CopyMemberTypes(type);
+		for (auto &member : members) {
+			member.second = LogicalType::VARCHAR;
+		}
+		return LogicalType::UNION(std::move(members));
 	}
-	return GeoParquetFileMetadata::IsGeoParquetConversionEnabled(context);
+	return std::nullopt;
 }
 
-static std::vector<std::unique_ptr<Expression>> ParquetWriteSelect(CopyToSelectInput &input) {
-	auto &context = input.context;
-
-	std::vector<std::unique_ptr<Expression>> result;
-
-	bool any_change = false;
-
-	for (auto &expr : input.select_list) {
-		const auto &type = expr->GetReturnType();
-		const auto &name = expr->GetAlias();
-
-		// Spatial types need to be encoded into WKB when writing GeoParquet.
-		// But dont perform this conversion if this is a EXPORT DATABASE statement
-		if (input.copy_to_type == CopyToType::COPY_TO_FILE && IsExtensionGeometryType(type, context)) {
-			// Cast the column to GEOMETRY
-			auto cast_expr =
-			    BoundCastExpression::AddCastToType(context, std::move(expr), LogicalType::GEOMETRY(), false);
-			cast_expr->SetAlias(name);
-			result.push_back(std::move(cast_expr));
-			any_change = true;
-		} else if (TypeVisitor::Contains(type, IsLossyAliasedType)) {
-			auto cast_expr =
-			    BoundCastExpression::AddCastToType(context, std::move(expr), ReplaceLossyAliasedTypes(type), false);
-			cast_expr->SetAlias(name);
-			result.push_back(std::move(cast_expr));
-			any_change = true;
-		}
-		// If this is an EXPORT DATABASE statement, we dont want to write "lossy" types, instead cast them to VARCHAR
-		else if (input.copy_to_type == CopyToType::EXPORT_DATABASE && TypeVisitor::Contains(type, IsTypeLossy)) {
-			// Replace all lossy types with VARCHAR
-			auto new_type = TypeVisitor::VisitReplace(
-			    type, [](const LogicalType &ty) -> LogicalType { return IsTypeLossy(ty) ? LogicalType::VARCHAR : ty; });
-
-			// Cast the column to the new type
-			auto cast_expr = BoundCastExpression::AddCastToType(context, std::move(expr), new_type, false);
-			cast_expr->SetAlias(name);
-			result.push_back(std::move(cast_expr));
-			any_change = true;
-		}
-		// Else look if there is any unsupported type
-		else if (TypeVisitor::Contains(type, IsTypeNotSupported)) {
-			// If there is at least one unsupported type, replace all unsupported types with varchar
-			// and perform a CAST
-			auto new_type = TypeVisitor::VisitReplace(type, [](const LogicalType &ty) -> LogicalType {
-				return IsTypeNotSupported(ty) ? LogicalType::VARCHAR : ty;
-			});
-
-			auto cast_expr = BoundCastExpression::AddCastToType(context, std::move(expr), new_type, false);
-			cast_expr->SetAlias(name);
-			result.push_back(std::move(cast_expr));
-			any_change = true;
-		}
-		// Otherwise, just reference the input column
-		else {
-			result.push_back(std::move(expr));
-		}
-	}
-
-	// If any change was made, return the new expressions
-	// otherwise, return an empty vector to indicate no change and avoid pushing another projection on to the plan
-	if (any_change) {
-		return result;
-	}
-	return {};
-}
+} // namespace
 
 //! Bind a COPY ... FROM a parquet file - the reader is the same one read_parquet is built on
 static std::unique_ptr<FunctionData> ParquetCopyFromBind(ClientContext &context, CopyFromFunctionBindInput &input,
@@ -737,17 +500,13 @@ static std::unique_ptr<FunctionData> ParquetCopyFromBind(ClientContext &context,
                                                     std::vector<LogicalType> &expected_types) {
 	auto info = input.info.Copy();
 	TakeBlockCompressionOptions(info->options, PARQUET_BLOCK_CODECS, "Parquet");
-	CopyFromFunctionBindInput read_input(*info, input.tf, input.table);
+	CopyFromFunctionBindInput read_input {*info, input.tf, input.relation, input.binder};
 	return TableFunctionMultiFileWrapper::MultiFileBindCopyWith(context, read_input, expected_names, expected_types,
 	                                                            ParquetScanFunction::GetSingleFileFunction(),
 	                                                            ParquetScanFunction::GetMultiFileSettings());
 }
 
 void RegisterParquet(BuiltinFunctions &loader) {
-	auto &db_instance = loader.GetDatabaseInstance();
-	auto &fs = db_instance.GetFileSystem();
-	fs.RegisterCompressionFilesystem(std::make_unique<ZStdFileSystem>());
-
 	auto scan_fun = MultiFileReader::CreateFunctionSet(ParquetScanFunction::GetMultiFileFunction("read_parquet"));
 	scan_fun.SetName("read_parquet");
 	loader.AddFunction(scan_fun);
@@ -790,8 +549,7 @@ void RegisterParquet(BuiltinFunctions &loader) {
 	loader.AddFunction(VariantColumnWriter::GetBytesToVariantFunction());
 
 	CopyFunction function("parquet");
-	function.writes_typed_columns = true;
-	function.copy_to_select = ParquetWriteSelect;
+	function.written_type = ParquetWrittenType;
 	function.copy_to_bind = ParquetWriteBind;
 	function.copy_to_propagate_statistics = ParquetCopyToPropagateStatistics;
 	function.copy_options = ParquetListCopyOptions;
@@ -811,17 +569,14 @@ void RegisterParquet(BuiltinFunctions &loader) {
 
 	function.desired_batch_size = ParquetWriteDesiredBatchSize;
 
-	function.serialize = ParquetCopySerialize;
-	function.deserialize = ParquetCopyDeserialize;
-
 	function.extension = "parquet";
 	loader.AddFunction(function);
 
 	// parquet_key
-	auto parquet_key_fun = PragmaFunction::PragmaCall("add_parquet_key", ParquetCrypto::AddKey,
-	                                                  FunctionSignature()
-	                                                      .AddPositionalOnly("key_name", LogicalType::VARCHAR)
-	                                                      .AddPositionalOnly("key", LogicalType::VARCHAR));
+	PragmaFunction parquet_key_fun("add_parquet_key", ParquetCrypto::AddKey,
+	                               FunctionSignature()
+	                                   .AddPositionalOnly("key_name", LogicalType::VARCHAR)
+	                                   .AddPositionalOnly("key", LogicalType::VARCHAR));
 	parquet_key_fun.required_capability = RoleCapability::Superuser;
 	loader.AddFunction(parquet_key_fun);
 }

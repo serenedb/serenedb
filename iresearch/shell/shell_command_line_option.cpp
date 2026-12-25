@@ -88,7 +88,7 @@ MetadataResult EnableEcho(ShellState &state, const std::vector<std::string> &arg
 }
 
 MetadataResult AllowUnredacted(ShellState &state, const std::vector<std::string> &args) {
-	state.config.SetOptionByName("allow_unredacted_secrets", true);
+	state.unredacted_secrets = true;
 	return MetadataResult::SUCCESS;
 }
 
@@ -144,12 +144,9 @@ MetadataResult PsqlCsvOutput(ShellState &state, const std::vector<std::string> &
 // psql -o FILE / --output=FILE: send query output to FILE. Same effect
 // as ".output FILE" but runs as a pre-init option.
 MetadataResult PsqlOutputFile(ShellState &state, const std::vector<std::string> &args) {
-	std::string cmd = absl::StrCat(".output ", args[1]);
-	auto rc = state.DoMetaCommand(cmd);
-	if (rc != 0) {
-		return MetadataResult::FAIL;
-	}
-	return MetadataResult::SUCCESS;
+	const auto &file = args[1];
+	return state.SetOutputFile({args[0], absl::StrCat(file.starts_with('-') ? "./" : "", file)}, OutputCommand::OUTPUT)
+	           ? MetadataResult::SUCCESS : MetadataResult::FAIL;
 }
 
 // psql -l / --list: list available databases and exit. The shell's
@@ -159,7 +156,6 @@ MetadataResult PsqlListDatabases(ShellState &state, const std::vector<std::strin
 	auto rc = state.RunInitialCommand("SHOW DATABASES;", /*bail=*/true);
 	if (rc != 0) {
 		ShellState::Exit(rc);
-		return MetadataResult::EXIT;
 	}
 	return MetadataResult::EXIT;
 }
@@ -241,139 +237,6 @@ MetadataResult PsqlHelpInteractiveAll(ShellState &state, const std::vector<std::
 	return MetadataResult::EXIT;
 }
 
-bool ShellState::ExpandCommandParameters(const std::string &command, std::string &result) {
-	result.clear();
-	bool in_string_literal = false;
-	for (idx_t pos = 0; pos < command.size(); pos++) {
-		if (command[pos] != '{') {
-			if (command[pos] == '\'') {
-				in_string_literal = !in_string_literal;
-			}
-			result += command[pos];
-			continue;
-		}
-		auto close_pos = command.find('}', pos);
-		const std::string_view command_view = command;
-		if (close_pos == std::string::npos) {
-			// no closing bracket - emit the remainder of the command verbatim
-			result += command_view.substr(pos);
-			break;
-		}
-		const auto placeholder = command_view.substr(pos + 1, close_pos - pos - 1);
-		pos = close_pos;
-
-		// placeholders have the form {parameter} or {parameter|default_value}
-		auto separator = placeholder.find('|');
-		const auto parameter = placeholder.substr(0, separator);
-		auto entry = command_parameters.find(parameter);
-		if (entry != command_parameters.end()) {
-			if (in_string_literal) {
-				result += absl::StrReplaceAll(entry->second, {{"'", "''"}});
-			} else {
-				result += entry->second;
-			}
-			continue;
-		}
-		if (separator == std::string_view::npos) {
-			// no value provided and no default value specified
-			PrintDatabaseError(absl::Substitute(
-			    "Invalid Command Error: no value provided for parameter '$0' in command \"$1\"\n"
-			    "Provide a value using '-$0 VALUE', or specify a default value using '{$0|default}'",
-			    parameter, command));
-			return false;
-		}
-		result += placeholder.substr(separator + 1);
-	}
-	return true;
-}
-
-//! Expand and run one of the configurable commands (e.g. the serve/connect command)
-static MetadataResult RunConfiguredCommand(ShellState &state, const std::string &command) {
-	std::string expanded_command;
-	if (!state.ExpandCommandParameters(command, expanded_command)) {
-		ShellState::Exit(1);
-		return MetadataResult::EXIT;
-	}
-	auto rc = state.RunInitialCommand(expanded_command.c_str(), true);
-	if (rc != 0) {
-		ShellState::Exit(rc);
-		return MetadataResult::EXIT;
-	}
-	return MetadataResult::SUCCESS;
-}
-
-MetadataResult LaunchServer(ShellState &state, const std::vector<std::string> &args) {
-	return RunConfiguredCommand(state, state.serve_command);
-}
-
-//! The only database type `-serve` can serve
-static constexpr const char *SERVE_TYPE = "quack";
-
-//! Split the `TYPE[:SECRET]` argument shared by `-serve` and `-connect`
-static bool ParseConnectionTarget(ShellState &state, const char *option, const std::string &argument, std::string &type,
-                                  std::string &secret) {
-	const std::string_view text = argument;
-	auto separator = text.find(':');
-	type = text.substr(0, separator);
-	secret = separator == std::string::npos ? std::string_view() : text.substr(separator + 1);
-	if (type.empty() || (separator != std::string::npos && secret.empty())) {
-		state.Print(PrintOutput::STDERR, absl::StrCat(state.program_name, ": Error: invalid argument (", argument,
-		                                              ") for '-", option, "': expected TYPE[:SECRET]\n"));
-		return false;
-	}
-	return true;
-}
-
-static std::string QuoteSecretName(const std::string &secret) {
-	return absl::StrReplaceAll(secret, {{"'", "''"}});
-}
-
-//! Runs while the command line is still being parsed, so that the database argument can be rejected
-//! before the database is opened
-MetadataResult MarkClientMode(ShellState &state, const std::vector<std::string> &args) {
-	// the shell is a client for the remainder of the session - Ctrl-D exits instead of disconnecting
-	state.started_as_client = true;
-	if (args.size() <= 1) {
-		return MetadataResult::SUCCESS;
-	}
-	std::string type, secret;
-	if (!ParseConnectionTarget(state, "connect", args[1], type, secret)) {
-		ShellState::Exit(1);
-		return MetadataResult::EXIT;
-	}
-	state.command_parameters["type"] = type;
-	if (!secret.empty()) {
-		state.command_parameters["connect_secret"] = absl::StrCat(" (SECRET '", QuoteSecretName(secret), "')");
-	}
-	return MetadataResult::SUCCESS;
-}
-
-MetadataResult SetServeTarget(ShellState &state, const std::vector<std::string> &args) {
-	if (args.size() <= 1) {
-		return MetadataResult::SUCCESS;
-	}
-	std::string type, secret;
-	if (!ParseConnectionTarget(state, "serve", args[1], type, secret)) {
-		ShellState::Exit(1);
-		return MetadataResult::EXIT;
-	}
-	if (!absl::EqualsIgnoreCase(type, SERVE_TYPE)) {
-		state.Print(PrintOutput::STDERR,
-		            absl::StrCat(state.program_name, ": Error: cannot serve a database of type '", type, "' - only '",
-		                         SERVE_TYPE, "' is supported by '-serve'\n"));
-		ShellState::Exit(1);
-		return MetadataResult::EXIT;
-	}
-	if (!secret.empty()) {
-		state.command_parameters["serve_secret"] = absl::StrCat(", secret='", QuoteSecretName(secret), "'");
-	}
-	return MetadataResult::SUCCESS;
-}
-
-MetadataResult ConnectToServer(ShellState &state, const std::vector<std::string> &args) {
-	return RunConfiguredCommand(state, state.connect_command);
-}
-
 MetadataResult SetNewlineSeparator(ShellState &state, const std::vector<std::string> &args) {
 	// run the UI command
 	state.rowSeparator = args[1];
@@ -393,7 +256,6 @@ MetadataResult ProcessFile(ShellState &state, const std::vector<std::string> &ar
 	auto &file = args[1];
 	if (!state.ProcessFile(file)) {
 		ShellState::Exit(1);
-		return MetadataResult::EXIT;
 	}
 	return MetadataResult::SUCCESS;
 }
@@ -422,7 +284,6 @@ MetadataResult RunCommand(ShellState &state, const std::vector<std::string> &arg
 	auto rc = state.RunInitialCommand(cmd.c_str(), bail);
 	if (rc != 0) {
 		ShellState::Exit(rc);
-		return MetadataResult::EXIT;
 	}
 	return MetadataResult::SUCCESS;
 }
@@ -432,7 +293,6 @@ MetadataResult RunManual(ShellState &state, const std::vector<std::string> &args
 	state.readStdin = false;
 	if (state.DisplayManual(args) == MetadataResult::FAIL) {
 		ShellState::Exit(1);
-		return MetadataResult::EXIT;
 	}
 	return MetadataResult::SUCCESS;
 }
@@ -587,10 +447,6 @@ static const CommandLineOption command_line_options[] = {
     {"box", 0, "", MarkOutputModeFlag, ToggleOutputMode<"box">, "set output mode to 'box'"},
     {"column", 0, "", MarkOutputModeFlag, ToggleOutputMode<"column">, "set output mode to 'column'"},
     {"cmd", 1, "COMMAND", nullptr, RunCommand<false>, "run \"COMMAND\" before reading stdin"},
-    {"connect", 0, "[TYPE[:SECRET]]", MarkClientMode, ConnectToServer,
-     "connect to a database of the given type, optionally using a named secret. Default: 'quack' "
-     "(configurable with .connect_command)",
-     true},
     {"csv", 0, "", MarkOutputModeFlag, ToggleCSVMode, "set output mode to 'csv'"},
     {"c", 1, "COMMAND", EnableBatch, RunCommand<true>, "run \"COMMAND\" and exit"},
     {"command", 1, "COMMAND", EnableBatch, RunCommand<true>, "alias for -c"},
@@ -625,17 +481,15 @@ static const CommandLineOption command_line_options[] = {
     {"s", 1, "COMMAND", EnableBatch, RunCommand<true>, "run \"COMMAND\" and exit"},
     {"safe", 0, "", ShellState::EnableSafeMode, nullptr, "enable safe-mode"},
     {"separator", 1, "SEP", nullptr, ShellState::SetSeparator, "set output column separator. Default: '|'"},
-    {"serve", 0, "[quack[:SECRET]]", SetServeTarget, LaunchServer,
-     "serve this database, optionally using a named secret (configurable with .serve_command)", true},
     {"table", 0, "", MarkOutputModeFlag, ToggleOutputMode<"table">, "set output mode to 'table'"},
     {"unredacted", 0, "", AllowUnredacted, nullptr, "allow printing unredacted secrets"},
     {"version", 0, "", nullptr, ShowVersionAndExit, "show SereneDB version"},
     {"V", 0, "", nullptr, ShowVersionAndExit, "alias for --version"},
     {nullptr, 0, nullptr, nullptr, nullptr, nullptr}};
 
-static const CommandLineOption *FindInTable(const CommandLineOption *table, const char *name) {
+static const CommandLineOption *FindInTable(const CommandLineOption *table, std::string_view name) {
 	for (idx_t c = 0; table[c].option; c++) {
-		if (StringUtil::Equals(name, table[c].option)) {
+		if (name == table[c].option) {
 			return &table[c];
 		}
 	}
@@ -645,10 +499,10 @@ static const CommandLineOption *FindInTable(const CommandLineOption *table, cons
 // psql connection-related options. Available only in PSQL mode -- in
 // SHELL mode they'd be meaningless (no auto-connect) and -h is reserved
 // for shell mode's "help" alias.
-static bool IsConnectionOption(const char *name) {
+static bool IsConnectionOption(std::string_view name) {
 	for (const char *conn :
 	     {"h", "host", "p", "port", "d", "dbname", "U", "username", "w", "no-password", "W", "password"}) {
-		if (StringUtil::Equals(name, conn)) {
+		if (name == conn) {
 			return true;
 		}
 	}

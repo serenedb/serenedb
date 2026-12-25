@@ -11,8 +11,7 @@ MemoryMappedFile::MemoryMappedFile(std::string path_p, FileOpenFlags flags_p, da
     : path(std::move(path_p)), flags(std::move(flags_p)), data(data_p), size(size_p) {
 }
 
-MemoryMappedFile::~MemoryMappedFile() {
-}
+MemoryMappedFile::~MemoryMappedFile() = default;
 
 void MemoryMappedFile::Advise(MappedFileAccess access) {
 }

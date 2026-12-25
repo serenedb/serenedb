@@ -64,31 +64,68 @@ CREATE SERVER csop_pw FOREIGN DATA WRAPPER postgres_fdw
   OPTIONS (host '${PGHOST}', port '${PGPORT}', database 'postgres', user '${PGUSER}', password 'csop');
 
 
-statement error
+# Only the options are checked here. The next use logs in, and the server has to
+# ask for the password.
+statement ok
 ALTER SERVER csop_pw OWNER TO csop_alice;
+
+
+statement error
+SELECT count(*) FROM csop_pw.pg_catalog.pg_class;
 ----
-db error: ERROR: <slt:ignore>authentication method requirement "password,md5,scram-sha-256" failed: server did not complete authentication<slt:ignore>
+db error: ERROR: could not connect to server "csop_pw": <slt:ignore>authentication method requirement "password,md5,scram-sha-256" failed: server did not complete authentication<slt:ignore>
 
 
 statement ok
 ALTER SERVER csop_pw OWNER TO csop_root;
 
 
+query
+SELECT count(*) > 0 AS works FROM csop_pw.pg_catalog.pg_class;
+----
+works
+t
+
+
+statement ok
+CREATE SERVER csop_srv FOREIGN DATA WRAPPER postgres_fdw
+  OPTIONS (host '${PGHOST}', port '${PGPORT}', database 'postgres', user '${PGUSER}');
+
+
+statement ok
+ALTER SERVER csop_srv OWNER TO csop_root;
+
+
+# A role without SUPERUSER can't own a server without a password.
 statement error
 ALTER ROLE csop_root NOSUPERUSER;
 ----
-db error: ERROR: <slt:ignore>authentication method requirement "password,md5,scram-sha-256" failed: server did not complete authentication<slt:ignore>
+db error: ERROR: password is required
+DETAIL: A server owned by a role without the SUPERUSER attribute must set a password in its options.
+
+
+statement ok
+DROP SERVER csop_srv;
+
+
+statement ok
+ALTER ROLE csop_root NOSUPERUSER;
+
+
+statement error
+SELECT count(*) FROM csop_pw.pg_catalog.pg_class;
+----
+db error: ERROR: could not connect to server "csop_pw": <slt:ignore>authentication method requirement "password,md5,scram-sha-256" failed: server did not complete authentication<slt:ignore>
 
 
 query
-SELECT s.srvowner::regrole::text AS owner, r.rolsuper, d.database_name IS NOT NULL AS attached
+SELECT s.srvowner::regrole::text AS owner, r.rolsuper
 FROM pg_foreign_server s
 JOIN pg_roles r ON r.oid = s.srvowner
-LEFT JOIN sdb_databases() d ON d.database_name = s.srvname
 WHERE s.srvname = 'csop_pw';
 ----
-owner	rolsuper	attached
-csop_root	t	t
+owner	rolsuper
+csop_root	f
 
 
 statement ok

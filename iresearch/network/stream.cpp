@@ -145,11 +145,7 @@ struct Tls {
   SSL_SESSION* FindSession(const std::string& peer) {
     absl::MutexLock lock{&mutex};
     auto it = sessions.find(peer);
-    if (it == sessions.end()) {
-      return nullptr;
-    }
-    SSL_SESSION_up_ref(it->second);
-    return it->second;
+    return it == sessions.end() ? nullptr : SSL_SESSION_dup(it->second);
   }
 
   void StoreSession(const std::string& peer, SSL_SESSION* session) {
@@ -196,8 +192,10 @@ struct TlsGlue {
     if (stream == nullptr) {
       return 0;
     }
-    Tls::Get().StoreSession(stream->_peer, session);
-    return 1;
+    if (auto* copy = SSL_SESSION_dup(session)) {
+      Tls::Get().StoreSession(stream->_peer, copy);
+    }
+    return 0;
   }
 
   static int OnCertificateRequest(SSL* ssl, void*) {
@@ -440,7 +438,9 @@ std::string EndPointBinding(X509* certificate) {
   if (der_size <= 0) {
     return {};
   }
-  std::string binding(EVP_MAX_MD_SIZE, '\0');
+  std::string binding;
+  binding.resize_and_overwrite(EVP_MAX_MD_SIZE,
+                               [](char*, size_t n) { return n; });
   unsigned int size = 0;
   const int ok = EVP_Digest(der, static_cast<size_t>(der_size),
                             reinterpret_cast<unsigned char*>(binding.data()),
@@ -585,10 +585,7 @@ asio_ns::error_code Stream::AwaitWritable() {
   size_t unused = 0;
   return Await(
     [&](auto&& handler) {
-      _socket.async_wait(
-        asio_ns::socket_base::wait_write,
-        [handler = std::forward<decltype(handler)>(handler)](
-          const asio_ns::error_code& ec) mutable { handler(ec, 0); });
+      WaitWritable(std::forward<decltype(handler)>(handler));
     },
     unused);
 }
@@ -663,7 +660,7 @@ bool Stream::ConnectUnix(std::string_view path) {
 }
 
 bool Stream::StartSsl(SSL_CTX* context) {
-  _ssl = SSL_new(context);
+  _ssl = SDB_FAILURE_ARMED("ssl_new_fails") ? nullptr : SSL_new(context);
   if (_ssl == nullptr) {
     return Fail("SSL: could not create a connection");
   }
@@ -729,6 +726,7 @@ bool Stream::StartTls(std::string_view host, uint16_t port,
 }
 
 bool Stream::AcceptTls(SSL_CTX* context) {
+  SDB_ASSERT(!ReadArmed() && !WriteArmed());
   if (!StartSsl(context)) {
     return false;
   }
@@ -1266,6 +1264,29 @@ bool Stream::Write() {
   _outgoing.clear();
   _outgoing_begin = 0;
   return written;
+}
+
+Stream::Status Stream::WriteUntil(Clock::time_point until) {
+  while (true) {
+    const auto status = TryWrite();
+    if (status != Status::Again) {
+      return status;
+    }
+    size_t unused = 0;
+    bool expired = false;
+    const auto ec = AwaitUntil(
+      [&](auto&& handler) {
+        WaitWritable(std::forward<decltype(handler)>(handler));
+      },
+      until, unused, expired);
+    if (expired) {
+      return Status::Again;
+    }
+    if (ec) {
+      Fail("Send failure", ec);
+      return Status::Failed;
+    }
+  }
 }
 
 bool Stream::Alive() {

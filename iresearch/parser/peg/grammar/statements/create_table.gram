@@ -1,10 +1,30 @@
-CreateStatement <- 'CREATE' OrReplace? Temporary? CreateStatementVariation
-CreateStatementVariation <- CreateTableStmt / CreateMacroStmt / CreateSequenceStmt / CreateTypeStmt / CreateSchemaStmt / CreateViewStmt / CreateIndexStmt / CreateSecretStmt / CreateTriggerStmt / CreateJobStmt / CreateDomainStmt
+CreateStatement <- 'CREATE' OrReplace? CreatePersistence? CreateStatementVariation
+CreateStatementVariation <-
+	CreateTableStmt /
+	CreateMacroStmt /
+	CreateSequenceStmt /
+	CreateTypeStmt /
+	CreateDomainStmt /
+	CreateSchemaStmt /
+	CreateViewStmt /
+	CreateIndexStmt /
+	CreateSecretStmt /
+	CreateTriggerStmt /
+	CreateJobStmt /
+	CreateDictionaryStmt /
+	CreateDatabaseStmt /
+	CreateServerStmt /
+	CreateTablespaceStmt /
+	CreateRoleStmt /
+	CreateSubscriptionStmt /
+	CreatePublicationStmt /
+	CreatePolicyStmt
 OrReplace <- 'OR' 'REPLACE'
-Temporary <- Persistent / TempPersistent / TemporaryPersistent
-Persistent <- 'PERSISTENT'
-TempPersistent <- 'TEMP'
-TemporaryPersistent <- 'TEMPORARY'
+CreatePersistence <- LocalTemporary / Persistence
+LocalTemporary <- 'LOCAL' TemporaryKeyword
+Persistence <- PersistentKeyword / TemporaryKeyword
+PersistentKeyword <- 'PERSISTENT'
+TemporaryKeyword <- 'TEMPORARY' / 'TEMP'
 
 CreateTableStmt <- 'TABLE' IfNotExists? QualifiedName CreateTableDefinition CommitAction? TablespaceClause?
 CreateTableDefinition <- CreateTableAs / CreateColumnList
@@ -22,11 +42,10 @@ WithNoData <- 'WITH' 'NO' 'DATA'
 IdentifierList <- Parens(List(Identifier))
 CreateColumnList <- Parens(CreateTableColumnList?) PartitionSortedOptions? WithList?
 IfNotExists <- 'IF' 'NOT' 'EXISTS'
-QualifiedName <- CatalogReservedSchemaIdentifier / SchemaReservedIdentifierOrStringLiteral / IdentifierOrStringLiteral
-SchemaReservedIdentifierOrStringLiteral <- SchemaQualification ReservedIdentifierOrStringLiteral
-CatalogReservedSchemaIdentifier <- CatalogQualification ReservedSchemaQualification+ ReservedIdentifierOrStringLiteral
+QualifiedName <- CatalogReservedSchemaIdentifier / SchemaReservedIdentifier / IdentifierOrStringLiteral
+SchemaReservedIdentifier <- SchemaQualification ReservedIdentifier
+CatalogReservedSchemaIdentifier <- CatalogQualification ReservedSchemaQualification+ ReservedIdentifier
 IdentifierOrStringLiteral <- Identifier / StringLiteral
-ReservedIdentifierOrStringLiteral <- ReservedIdentifier / StringLiteral
 CatalogQualification <- CatalogName '.'
 SchemaQualification <- SchemaName '.'
 ReservedSchemaQualification <- ReservedSchemaName '.'
@@ -40,10 +59,9 @@ CreateTableConstraint <- TopLevelConstraint
 ColumnDefinition <- Identifier Type? GeneratedColumn? ColumnConstraint*
 ColumnConstraint <- NamedColumnConstraint / ColumnConstraintElement / ColumnCollation
 NamedColumnConstraint <- ConstraintNameClause ColumnConstraintElement
-ColumnConstraintElement <- NotNullConstraint / UniqueConstraint / PrimaryKeyConstraint / DefaultValue / CheckConstraint / ForeignKeyConstraint / ColumnCompression
-NotNullConstraint <- NullConstraint / NotNullColumnConstraint
+ColumnConstraintElement <- NullConstraint / NotNullConstraint / UniqueConstraint / PrimaryKeyConstraint / DefaultValue / CheckConstraint / ForeignKeyConstraint / ColumnCompression
 NullConstraint <- 'NULL'
-NotNullColumnConstraint <- 'NOT' 'NULL'
+NotNullConstraint <- 'NOT' 'NULL'
 UniqueConstraint <- 'UNIQUE' ConstraintTiming?
 PrimaryKeyConstraint <- 'PRIMARY' 'KEY' ConstraintTiming?
 ConstraintTiming <- ImmediateConstraint / DeferredConstraint
@@ -53,19 +71,17 @@ DefaultValue <- 'DEFAULT' ColumnDefaultExpr
 CheckConstraint <- 'CHECK' Parens(Expression)
 ForeignKeyConstraint <- 'REFERENCES' BaseTableName Parens(ColumnList)? KeyActions?
 ColumnCollation <- 'COLLATE' DottedIdentifier
-ColumnCompression <- 'USING' 'COMPRESSION' ColIdOrString Parens(List(Expression))?
+ColumnCompression <- 'USING' 'COMPRESSION' CompressionCodec
+CompressionCodec <- ColIdOrString Parens(List(Expression))?
 
 KeyActions <- UpdateFirstKeyActions / DeleteFirstKeyActions
 UpdateFirstKeyActions <- UpdateAction DeleteAction?
 DeleteFirstKeyActions <- DeleteAction UpdateAction?
 UpdateAction <- 'ON' 'UPDATE' KeyAction
 DeleteAction <- 'ON' 'DELETE' KeyAction
-KeyAction <- NoKeyAction / RestrictKeyAction / CascadeKeyAction / SetNullKeyAction / SetDefaultKeyAction
-NoKeyAction <- 'NO' 'ACTION'
-RestrictKeyAction <- 'RESTRICT'
-CascadeKeyAction <- 'CASCADE'
-SetNullKeyAction <- 'SET' 'NULL'
-SetDefaultKeyAction <- 'SET' 'DEFAULT'
+KeyAction <- SupportedKeyAction / UnsupportedKeyAction
+SupportedKeyAction <- ('NO' 'ACTION') / 'RESTRICT'
+UnsupportedKeyAction <- 'CASCADE' / ('SET' 'NULL') / ('SET' 'DEFAULT')
 
 TopLevelConstraint <- ConstraintNameClause? TopLevelConstraintList
 TopLevelConstraintList <- TopPrimaryKeyConstraint / TopCheckConstraint / TopUniqueConstraint / TopForeignKeyConstraint
@@ -90,6 +106,7 @@ TypeName <- UnreservedKeyword / TypeNameKeyword / Identifier
 ColLabel <- ReservedKeyword / UnreservedKeyword / ColumnNameKeyword / FuncNameKeyword / TypeNameKeyword / Identifier
 ColLabelOrString <- ColLabelIdentifier / StringLiteralIdentifier
 ColLabelIdentifier <- ColLabel
+BareColLabel <- BareLabelKeyword / Identifier
 StringLiteralIdentifier <- StringLiteral
 GeneratedColumn <- Generated? 'AS' Parens(Expression) GeneratedColumnType?
 
@@ -97,10 +114,10 @@ Generated <- GeneratedAlways / GeneratedByDefault
 GeneratedAlways <- 'GENERATED' 'ALWAYS'
 GeneratedByDefault <- 'GENERATED' 'BY' 'DEFAULT'
 GeneratedColumnType <- VirtualGeneratedColumn / StoredGeneratedColumn
+VirtualGeneratedColumn <- 'VIRTUAL'
+StoredGeneratedColumn <- 'STORED'
 
 CommitAction <- 'ON' 'COMMIT' PreserveOrDelete 'ROWS'
 PreserveOrDelete <- PreserveRows / DeleteRows
 PreserveRows <- 'PRESERVE'
 DeleteRows <- 'DELETE'
-VirtualGeneratedColumn <- 'VIRTUAL'
-StoredGeneratedColumn <- 'STORED'

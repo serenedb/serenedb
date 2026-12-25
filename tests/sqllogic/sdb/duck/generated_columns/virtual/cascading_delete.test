@@ -25,7 +25,11 @@ SELECT * FROM unit;
 statement error
 ALTER TABLE unit DROP COLUMN price;
 ----
-<slt:ignore>Cannot drop column: column is a dependency of 1 or more generated column(s)<slt:ignore>
+db error: ERROR: cannot drop column price of table unit because other objects depend on it
+DETAIL: column total_profit of table unit depends on column price of table unit
+column profit_total of table unit depends on column total_profit of table unit
+<slt:ignore>
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
 statement ok

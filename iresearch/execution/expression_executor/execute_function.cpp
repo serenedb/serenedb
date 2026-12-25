@@ -14,8 +14,7 @@ ExecuteFunctionState::ExecuteFunctionState(const Expression &expr, ExpressionExe
     : ExpressionState(expr, root) {
 }
 
-ExecuteFunctionState::~ExecuteFunctionState() {
-}
+ExecuteFunctionState::~ExecuteFunctionState() = default;
 
 void ExecuteFunctionState::ResolveDictionaryInput() {
 	dictionary_input_resolved = true;
@@ -128,7 +127,7 @@ bool ExecuteFunctionState::TryExecuteDictionaryExpression(const BoundFunctionExp
 		// Loop over the dictionary, executing at most STANDARD_VECTOR_SIZE at a time
 		try {
 			for (idx_t offset = 0; offset < input_dictionary_size; offset += STANDARD_VECTOR_SIZE) {
-				const auto count = MinValue<idx_t>(input_dictionary_size - offset, STANDARD_VECTOR_SIZE);
+				const auto count = std::min<idx_t>(input_dictionary_size - offset, STANDARD_VECTOR_SIZE);
 
 				// Offset the input dictionary
 				Vector offset_input(DictionaryVector::Child(unary_input), offset, offset + count);
@@ -186,7 +185,7 @@ std::unique_ptr<ExpressionState> ExpressionExecutor::InitializeState(const Bound
 }
 
 static void VerifyNullHandling(const BoundFunctionExpression &expr, DataChunk &args, Vector &result) {
-	if (DBConfigOptions::global_verification_mode != DebugVerificationMode::VERIFY_FUNCTIONS) {
+	if (RuntimeOptions::global_verification_mode != DebugVerificationMode::VERIFY_FUNCTIONS) {
 		return;
 	}
 	if (args.data.empty() || expr.Function().GetNullHandling() != FunctionNullHandling::DEFAULT_NULL_HANDLING) {
@@ -299,7 +298,7 @@ void ExpressionExecutor::Execute(const BoundFunctionExpression &expr, Expression
 	} else {
 		arguments.SetChildCardinality(count);
 	}
-	arguments.Verify(context);
+	arguments.Verify();
 
 	auto &execute_function_state = state->Cast<ExecuteFunctionState>();
 	auto dictionary_executed = expr.Function().HasFunctionCallback() && !all_constant &&
@@ -340,7 +339,7 @@ idx_t ExpressionExecutor::Select(const BoundFunctionExpression &expr, Expression
 	if (expr.Function().GetLazyArguments()) {
 		state->Cast<ExecuteFunctionState>().input_sel = sel;
 		arguments.SetCardinalityUnsafe(count);
-		return expr.Function().GetSelectCallback()(arguments, *state, sel, true_sel, false_sel);
+		return expr.Function().GetCallbacks().select_function(arguments, *state, sel, true_sel, false_sel);
 	}
 	bool all_constant = true;
 	if (expr.Function().GetStability() == FunctionStability::VOLATILE) {
@@ -364,7 +363,7 @@ idx_t ExpressionExecutor::Select(const BoundFunctionExpression &expr, Expression
 	} else {
 		arguments.SetChildCardinality(count);
 	}
-	arguments.Verify(context);
+	arguments.Verify();
 	if (all_constant) {
 		Vector result(LogicalType::BOOLEAN);
 		if (expr.Function().HasFunctionCallback()) {

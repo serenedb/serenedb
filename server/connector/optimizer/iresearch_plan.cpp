@@ -74,8 +74,7 @@
 #include <utility>
 #include <vector>
 
-#include "catalog/catalog.h"
-#include "catalog/entry/inverted_index.h"
+#include "catalog/definition.h"
 #include "connector/functions/search.h"
 #include "connector/functions/ts_common.hpp"
 #include "connector/functions/ts_offsets.h"
@@ -88,8 +87,7 @@
 #include "connector/scan/scan_bind.h"
 #include "connector/search_filter_builder.hpp"
 #include "connector/term_dict.h"
-#include "pg/connection_context.h"
-#include "query/config.h"
+#include "search/index_form.h"
 #include "search/scorer_options.h"
 #include "search/store.h"
 
@@ -112,15 +110,15 @@ connector::ColumnId ColumnIdByName(const connector::ScanBindData& bind_data,
   if (bind_data.view) {
     const auto& names = bind_data.view->column_names;
     const auto it = absl::c_find(names, name);
-    return it == names.end()
-             ? connector::kInvalidColumnId
-             : static_cast<connector::ColumnId>(it - names.begin());
+    return it == names.end() ? connector::kInvalidColumnId
+                             : bind_data.columns.ids[it - names.begin()];
   }
-  const auto& columns = bind_data.relation.table_entry->GetColumns();
-  const duckdb::Identifier key{name};
-  return columns.ColumnExists(key)
-           ? connector::TableColumnId(columns.GetColumn(key))
-           : connector::kInvalidColumnId;
+  const auto& columns = bind_data.relation.table->columns;
+  const auto it = absl::c_find_if(columns, [&](const catalog::Column& column) {
+    return column.name == name;
+  });
+  return it == columns.end() ? connector::kInvalidColumnId
+                             : connector::ColumnId{it->storage};
 }
 
 struct DeferredClaimBuilder {
@@ -263,11 +261,11 @@ namespace {
 
 irs::field_id SingleColumnKey(const connector::ScanBindData& scan,
                               connector::ColumnId col_id) {
-  if (!scan.relation.IsSearchTable()) {
+  if (!scan.relation.OnTable()) {
     return irs::field_limits::invalid();
   }
-  for (const auto& key : scan.relation.ScannedIndex().constraint_keys) {
-    if (catalog::IsSingleColumnKey(key) && key.columns.front() == col_id) {
+  for (const auto& key : scan.relation.config->constraint_keys) {
+    if (key.HoldsOneColumn() && key.columns.front() == col_id) {
       return key.field;
     }
   }
@@ -275,13 +273,13 @@ irs::field_id SingleColumnKey(const connector::ScanBindData& scan,
 }
 
 std::optional<connector::SearchColumnInfo> TermColumnInfo(
-  const connector::ScanBindData& scan, const catalog::IndexTokenizers& dicts,
+  const connector::ScanBindData& scan, duckdb::ClientContext& context,
   connector::ColumnId col_id) {
   auto type = scan.ColumnTypeById(col_id);
   if (type.id() == duckdb::LogicalTypeId::INVALID) {
     return std::nullopt;
   }
-  const auto& config = *scan.relation.inverted_config;
+  const auto& config = *scan.relation.config;
   const auto term = config.TermField(col_id);
   const auto* info = config.LookupField(term).entry;
   const bool term_dict = info && info->IsTermDict();
@@ -296,11 +294,11 @@ std::optional<connector::SearchColumnInfo> TermColumnInfo(
       .nullable = true,
       .key_field = key,
       .logical_type = std::move(type),
-      .tokenizer = {.analyzer = catalog::Tokenizer::TokenizerWrapper{
+      .tokenizer = {.analyzer = irs::analysis::TokenizerPool::Lease{
                       new irs::KeywordTokenizer(), {}}}};
   }
-  auto column_info =
-    MakeSearchColumnInfo(term, info, std::move(type), dicts.Acquire(term));
+  auto column_info = MakeSearchColumnInfo(term, info, std::move(type),
+                                          config.Acquire(context, term));
   if (scan.relation.Stores(col_id)) {
     column_info.text = col_id;
   }
@@ -309,31 +307,28 @@ std::optional<connector::SearchColumnInfo> TermColumnInfo(
 }
 
 std::optional<connector::SearchColumnInfo> ExpressionColumnInfo(
-  const catalog::InvertedIndexConfig& config,
-  const catalog::IndexTokenizers& dicts, const catalog::InvertedIndexKey* term,
-  irs::field_id text) {
+  const search::IndexConfig& config, duckdb::ClientContext& context,
+  const search::FormKey* term, irs::field_id text) {
   if (!term) {
     return std::nullopt;
   }
   auto column_info =
-    MakeSearchColumnInfo(term->field_id, config.FindEntry(term->field_id),
-                         term->type, dicts.Acquire(term->field_id));
+    MakeSearchColumnInfo(term->field, config.FindEntry(term->field), term->type,
+                         config.Acquire(context, term->field));
   column_info.text = text;
   return column_info;
 }
 
 std::optional<connector::SearchColumnInfo> ColumnInfoOf(
-  const connector::ScanBindData& scan, const catalog::IndexTokenizers& dicts,
+  const connector::ScanBindData& scan, duckdb::ClientContext& context,
   connector::ColumnId col_id) {
   if (!scan.relation.StoresExpression(col_id)) {
-    return TermColumnInfo(scan, dicts, col_id);
+    return TermColumnInfo(scan, context, col_id);
   }
-  const auto& config = *scan.relation.inverted_config;
+  const auto& config = *scan.relation.config;
   return ExpressionColumnInfo(
-    config, dicts,
-    config.FindExpressionKeys(config.FindKey(col_id)->normalized_expression)
-      .term,
-    col_id);
+    config, context,
+    config.FindExpressionKeys(config.FindKey(col_id)->expression).term, col_id);
 }
 
 }  // namespace
@@ -342,8 +337,7 @@ bool WithSearchGetters(PlannedScan& scan, duckdb::ClientContext& context,
                        absl::FunctionRef<bool(const SearchGetters&)> fn) {
   const auto& get = scan.Get();
   const auto& bind_data = scan.Bind();
-  const auto& config = *bind_data.relation.inverted_config;
-  const auto dicts = bind_data.relation.ResolveTokenizers(context);
+  const auto& config = *bind_data.relation.config;
   const auto table_index = get.table_index;
   const bool table_backed = !bind_data.IsViewBacked();
 
@@ -364,7 +358,7 @@ bool WithSearchGetters(PlannedScan& scan, duckdb::ClientContext& context,
       if (!column_info) {
         return column_info;
       }
-      column_info->column_stored = bind_data.relation.IsSearchTable();
+      column_info->column_stored = bind_data.relation.OnTable();
       if (column && table_backed && column_not_null(*column)) {
         column_info->nullable = false;
       }
@@ -381,9 +375,10 @@ bool WithSearchGetters(PlannedScan& scan, duckdb::ClientContext& context,
       return std::nullopt;
     }
     if (bind_data.relation.StoresExpression(col_id)) {
-      return finish_info(ColumnInfoOf(bind_data, dicts, col_id), std::nullopt);
+      return finish_info(ColumnInfoOf(bind_data, context, col_id),
+                         std::nullopt);
     }
-    return finish_info(TermColumnInfo(bind_data, dicts, col_id), col_id);
+    return finish_info(TermColumnInfo(bind_data, context, col_id), col_id);
   };
 
   connector::FieldSetGetter field_set = [&](std::string_view name) {
@@ -409,12 +404,12 @@ bool WithSearchGetters(PlannedScan& scan, duckdb::ClientContext& context,
         SingleReferencedTableIndex(expr) != table_index) {
       return std::nullopt;
     }
-    const auto keys = config.FindExpressionKeys(connector::NormalizedExpression(
-      expr, bind_data.RelationId(), scan.Ids(), context, &config));
+    const auto keys = config.FindExpressionKeys(
+      connector::NormalizedExpression(expr, scan.Ids(), context, &config));
     return finish_info(
       ExpressionColumnInfo(
-        config, dicts, keys.term,
-        keys.stored ? keys.stored->field_id : irs::field_limits::invalid()),
+        config, context, keys.term,
+        keys.stored ? keys.stored->field : irs::field_limits::invalid()),
       std::nullopt);
   };
 
@@ -438,7 +433,7 @@ bool TryFoldExpression(duckdb::ClientContext& context, duckdb::Expression& expr,
     return false;
   }
   if (!duckdb::ExpressionExecutor::TryEvaluateFoldable(
-        context, expr, out, duckdb::NumericLimits<duckdb::idx_t>::Maximum())) {
+        context, expr, out, std::numeric_limits<duckdb::idx_t>::max())) {
     return false;
   }
   return !out.IsNull();
@@ -483,17 +478,16 @@ irs::field_id ResolveAnnTargetFieldId(const duckdb::Expression& col_arg,
       }
     }
   }
-  if (!bind_data.relation.inverted_config->HasExpressionKeys() ||
+  if (!bind_data.relation.config->HasExpressionKeys() ||
       SingleReferencedTableIndex(col_arg) != table_index) {
     return irs::field_limits::invalid();
   }
-  return bind_data.relation.inverted_config->FindFieldIdByExpression(
-    connector::NormalizedExpression(col_arg, bind_data.RelationId(), scan.Ids(),
-                                    client_context));
+  return bind_data.relation.config->FindFieldIdByExpression(
+    connector::NormalizedExpression(col_arg, scan.Ids(), client_context));
 }
 
 bool IsScorerFunctionName(std::string_view name) {
-  using S = catalog::ScorerOptions;
+  using S = irs::ScorerOptions;
   static const irs::containers::FlatHashSet<std::string_view> kScorerNames{
     S::Bm25::Owner::type_name(),           S::Tfidf::Owner::type_name(),
     S::LmJm::Owner::type_name(),           S::LmDirichlet::Owner::type_name(),
@@ -558,7 +552,7 @@ std::optional<AnnFunctionInfo> GetAnnFunctionInfo(
       {connector::kL1Norm, kL1NormInfo},
       {connector::kL2Norm, kL2NormInfo},
       {"vector_norm", kL2NormInfo},
-    };
+  };
   const auto it =
     kFunctions.find(func.Function().GetName().GetIdentifierName());
   if (it == kFunctions.end()) {
@@ -598,7 +592,7 @@ bool StrictOverNull(const duckdb::Expression& expr) {
     });
 }
 
-bool TrySetScorer(std::optional<catalog::ScorerOptions>& scorer,
+bool TrySetScorer(std::optional<irs::ScorerOptions>& scorer,
                   const duckdb::BoundFunctionExpression& func,
                   std::string_view name) {
   auto extracted = search::ExtractScorerFromBound(func, name);
@@ -766,7 +760,7 @@ std::unique_ptr<duckdb::Expression> PushdownDistanceCall(
     return nullptr;
   }
   const auto* ann_info =
-    ss.relation.inverted_config->FindAnn(call_field_id, info.metric);
+    ss.relation.config->FindAnn(call_field_id, info.metric);
   if (!ann_info) {
     return nullptr;
   }
@@ -888,7 +882,7 @@ std::unique_ptr<duckdb::Expression> PushdownOffsetsCall(
       ERR_MSG("ts_offsets(): column '", col_name(), "' not found in table"));
   }
 
-  const auto& config = search_scan.relation.inverted_config;
+  const auto* config = search_scan.relation.config;
   const auto* col_info = config->FindColumnInfo(target_col_id);
   if (!col_info) {
     THROW_SQL_ERROR(
@@ -902,8 +896,7 @@ std::unique_ptr<duckdb::Expression> PushdownOffsetsCall(
 
   if (is_text && !offs_stored) {
     auto bind = std::make_unique<connector::OffsetsBindData>();
-    bind->config = config;
-    bind->tokenizers = search_scan.relation.ResolveTokenizers(context);
+    bind->config = {search_scan.relation.layout, config};
     bind->column_id = read_field;
     bind->limit = limit;
     search_scan.offsets.requests.push_back(
@@ -973,22 +966,22 @@ bool PushdownStoredExpression(std::unique_ptr<duckdb::Expression>& expr,
     return false;
   }
   auto& bind_data = scan->Bind();
-  const auto& config = *bind_data.relation.inverted_config;
+  const auto& config = *bind_data.relation.config;
   if (bind_data.ts_dict.Active() || !config.StoresExpressions() ||
       index.NullPadded(op, *scan)) {
     return false;
   }
   const auto* stored = config
                          .FindExpressionKeys(connector::NormalizedExpression(
-                           *expr, bind_data.RelationId(), scan->Ids(), context))
+                           *expr, scan->Ids(), context))
                          .stored;
   if (!stored || stored->type != expr->GetReturnType()) {
     return false;
   }
-  const auto get_column =
-    scan->Ensure(stored->field_id, stored->type, stored->expression_text);
+  const std::string text{config.ExpressionText(stored->field)};
+  const auto get_column = scan->Ensure(stored->field, stored->type, text);
   auto out = std::make_unique<duckdb::BoundColumnRefExpression>(
-    duckdb::Identifier{stored->expression_text}, stored->type,
+    duckdb::Identifier{text}, stored->type,
     duckdb::ColumnBinding{*table_index, duckdb::ProjectionIndex{get_column}});
   out->SetAlias(expr->GetAlias());
   expr = std::move(out);
@@ -1520,14 +1513,7 @@ bool StoredColumn(const duckdb::LogicalGet& get,
   if (col_id > connector::kMaxRealColumnIdValue) {
     return false;
   }
-  if (bind_data.relation.IsSearchTable()) {
-    return true;
-  }
-  if (!bind_data.relation.IsInvertedIndex()) {
-    return false;
-  }
-  const auto* info = bind_data.relation.ScannedIndex().FindColumnInfo(col_id);
-  return info && info->IsStored();
+  return bind_data.relation.Stores(col_id);
 }
 
 bool CallsSearchStub(const duckdb::Expression& expr) {
@@ -2187,8 +2173,8 @@ std::unique_ptr<duckdb::Expression> RowValueOf(
     auto& cast = expr->Cast<duckdb::BoundFunctionExpression>();
     const auto& target = cast.GetReturnType();
     auto& operand = duckdb::BoundCastExpression::ChildMutable(cast);
-    if (connector::IsTSQueryStructType(target) ||
-        connector::IsTSQueryStructType(operand->GetReturnType())) {
+    if (irs::pg::IsTsquery(target) ||
+        irs::pg::IsTsquery(operand->GetReturnType())) {
       auto value = RowValueOf(std::move(operand), columns);
       SDB_ASSERT(value->GetReturnType().id() == duckdb::LogicalTypeId::BOOLEAN);
       const auto needed = connector::TryGetMinMatchModifier(target);
@@ -2224,8 +2210,7 @@ std::unique_ptr<duckdb::Expression> NormalizeClaimShape(
       expr->IsFoldable()) {
     duckdb::Value folded;
     if (duckdb::ExpressionExecutor::TryEvaluateFoldable(
-          context, *expr, folded,
-          duckdb::NumericLimits<duckdb::idx_t>::Maximum())) {
+          context, *expr, folded, std::numeric_limits<duckdb::idx_t>::max())) {
       return std::make_unique<duckdb::BoundConstantExpression>(
         std::move(folded));
     }
@@ -2315,9 +2300,9 @@ std::unique_ptr<duckdb::Expression> ColumnFormOf(
 }
 
 std::optional<connector::SearchColumnInfo> ResolveSearchColumnById(
-  const connector::ScanBindData& scan, const catalog::IndexTokenizers& dicts,
+  const connector::ScanBindData& scan, duckdb::ClientContext& context,
   connector::ColumnId col_id, bool column_stored) {
-  auto column_info = ColumnInfoOf(scan, dicts, col_id);
+  auto column_info = ColumnInfoOf(scan, context, col_id);
   if (!column_info) {
     return std::nullopt;
   }

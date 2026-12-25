@@ -143,7 +143,7 @@ static idx_t AppendAt(ExplainLine &dst, idx_t dst_width, ExplainLine &src, idx_t
 			dst.push_back(std::move(span));
 			continue;
 		}
-		idx_t skip = MinValue<idx_t>(span.LeadingSpaces(), to_skip - skipped);
+		idx_t skip = std::min<idx_t>(span.LeadingSpaces(), to_skip - skipped);
 		skipped += skip;
 		if (span.AllSpaces() && skip == span.LeadingSpaces()) {
 			continue;
@@ -163,7 +163,7 @@ static idx_t PlaceAt(ExplainLine &line, idx_t line_width, idx_t content_col) {
 	idx_t skipped = 0;
 	while (dropped < line.size() && skipped < to_skip) {
 		auto &span = line[dropped];
-		idx_t skip = MinValue<idx_t>(span.LeadingSpaces(), to_skip - skipped);
+		idx_t skip = std::min<idx_t>(span.LeadingSpaces(), to_skip - skipped);
 		skipped += skip;
 		if (span.AllSpaces() && skip == span.LeadingSpaces()) {
 			dropped++;
@@ -346,7 +346,7 @@ static idx_t MaxNodeRows(const ExplainTreeNode &node) {
 		result = rows.GetIndex();
 	}
 	for (auto &child : node.children) {
-		result = MaxValue<idx_t>(result, MaxNodeRows(*child));
+		result = std::max<idx_t>(result, MaxNodeRows(*child));
 	}
 	return result;
 }
@@ -774,9 +774,9 @@ public:
 
 	ExplainBoxRenderer(idx_t max_width, char thousand_separator, double total_time, ExplainAlignment alignment,
 	                   bool flatten, bool merge, bool upper_case, bool expand_all)
-	    : max_width(MaxValue<idx_t>(max_width, MINIMUM_RENDER_WIDTH)), thousand_separator(thousand_separator),
+	    : max_width(std::max<idx_t>(max_width, MINIMUM_RENDER_WIDTH)), thousand_separator(thousand_separator),
 	      total_time(total_time), alignment(alignment),
-	      layout_width(MaxValue<idx_t>(MaxValue<idx_t>(max_width, MINIMUM_RENDER_WIDTH), MAX_TREE_WIDTH)),
+	      layout_width(std::max<idx_t>(std::max<idx_t>(max_width, MINIMUM_RENDER_WIDTH), MAX_TREE_WIDTH)),
 	      flatten(flatten), merge(merge), upper_case(upper_case), expand_all(expand_all),
 	      flatten_threshold(total_time * FLATTEN_TIME_FRACTION),
 	      significant_threshold(total_time * SIGNIFICANT_TIME_FRACTION) {
@@ -784,12 +784,12 @@ public:
 
 	//! Max number of wrapped lines shown per detail value (unbounded when expanding, so nothing is hidden behind "…")
 	idx_t MaxDetailLines() const {
-		return expand_all ? NumericLimits<idx_t>::Maximum() : MAX_DETAIL_LINES;
+		return expand_all ? std::numeric_limits<idx_t>::max() : MAX_DETAIL_LINES;
 	}
 	//! Max box content width - uncapped (up to the layout width) when expanding so long values are not truncated
 	idx_t MaxContentWidth() const {
 		idx_t available = layout_width >= 4 ? layout_width - 4 : layout_width;
-		return expand_all ? available : MinValue<idx_t>(available, MAX_BOX_CONTENT_WIDTH);
+		return expand_all ? available : std::min<idx_t>(available, MAX_BOX_CONTENT_WIDTH);
 	}
 
 	//! Whether the render condensed or merged any operators (i.e. a full render would show more)
@@ -799,7 +799,7 @@ public:
 
 	std::vector<ExplainLine> Render(const ExplainTreeNode &root) {
 		max_edge_rows = MaxNodeRows(root);
-		tree_content_width = MaxValue<idx_t>(TreeContentWidth(root), 6);
+		tree_content_width = std::max<idx_t>(TreeContentWidth(root), 6);
 		auto block = RenderNode(root, ChainWidth(root));
 		return std::move(block.lines);
 	}
@@ -847,7 +847,7 @@ private:
 	static idx_t LongestValue(const std::vector<std::string> &values) {
 		idx_t longest = 0;
 		for (auto &value : values) {
-			longest = MaxValue<idx_t>(longest, RenderLength(value));
+			longest = std::max<idx_t>(longest, RenderLength(value));
 		}
 		return longest;
 	}
@@ -871,8 +871,8 @@ private:
 			idx_t key = entry.key == "Text" ? 0 : RenderLength(entry.key) + 2;
 			return key + longest;
 		}
-		idx_t narrow = MaxValue<idx_t>(RenderLength(entry.key), MinValue<idx_t>(longest, max_content));
-		return MaxValue<idx_t>(narrow, NARROW_MIN_WIDTH);
+		idx_t narrow = std::max<idx_t>(RenderLength(entry.key), std::min<idx_t>(longest, max_content));
+		return std::max<idx_t>(narrow, NARROW_MIN_WIDTH);
 	}
 
 	//! Render (once) and cache a detail subtree as nested boxes; the parent box grows to fit it
@@ -884,7 +884,7 @@ private:
 			                                upper_case, true);
 			entry.subtree_lines = sub_renderer.Render(*entry.subtree);
 			for (auto &line : entry.subtree_lines) {
-				entry.subtree_width = MaxValue<idx_t>(entry.subtree_width, LineWidth(line));
+				entry.subtree_width = std::max<idx_t>(entry.subtree_width, LineWidth(line));
 			}
 			entry.subtree_rendered = true;
 		}
@@ -893,7 +893,7 @@ private:
 
 	idx_t SubtreeDetailWidth(const ExplainDetail &entry) {
 		SubtreeLines(entry);
-		return MaxValue<idx_t>(entry.subtree_width, RenderLength(entry.key) + 1);
+		return std::max<idx_t>(entry.subtree_width, RenderLength(entry.key) + 1);
 	}
 
 	bool IsCondensed(const ExplainTreeNode &node) const {
@@ -916,26 +916,26 @@ private:
 				continue;
 			}
 			if (entry.section) {
-				width = MaxValue<idx_t>(width, RenderLength(entry.key) + 2);
+				width = std::max<idx_t>(width, RenderLength(entry.key) + 2);
 				continue;
 			}
 			if (entry.subtree) {
-				box_art_width = MaxValue<idx_t>(box_art_width, SubtreeDetailWidth(entry));
+				box_art_width = std::max<idx_t>(box_art_width, SubtreeDetailWidth(entry));
 				continue;
 			}
-			width = MaxValue<idx_t>(width, DetailWidth(entry, max_content));
+			width = std::max<idx_t>(width, DetailWidth(entry, max_content));
 		}
-		width = MaxValue<idx_t>(width, MetricsWidth(node));
-		width = MaxValue<idx_t>(MinValue<idx_t>(width, max_content), 6);
+		width = std::max<idx_t>(width, MetricsWidth(node));
+		width = std::max<idx_t>(std::min<idx_t>(width, max_content), 6);
 		// the box-art floor is bounded only by the layout width (the box may exceed the normal content cap)
 		idx_t box_art_cap = layout_width >= 4 ? layout_width - 4 : layout_width;
-		return MaxValue<idx_t>(width, MinValue<idx_t>(box_art_width, box_art_cap));
+		return std::max<idx_t>(width, std::min<idx_t>(box_art_width, box_art_cap));
 	}
 
 	idx_t TreeContentWidth(const ExplainTreeNode &node) {
 		idx_t width = BoxContentWidth(node);
 		for (auto &child : node.children) {
-			width = MaxValue<idx_t>(width, TreeContentWidth(*child));
+			width = std::max<idx_t>(width, TreeContentWidth(*child));
 		}
 		return width;
 	}
@@ -945,13 +945,13 @@ private:
 		const ExplainTreeNode *current = &node;
 		while (true) {
 			if (IsCollapsible(*current)) {
-				width = MaxValue<idx_t>(width, SubtreeGroupedWidth(*current));
+				width = std::max<idx_t>(width, SubtreeGroupedWidth(*current));
 				break;
 			}
 			if (IsGroupable(*current)) {
-				width = MaxValue<idx_t>(width, GroupedRowWidth(*current));
+				width = std::max<idx_t>(width, GroupedRowWidth(*current));
 			} else {
-				width = MaxValue<idx_t>(width, BoxContentWidth(*current));
+				width = std::max<idx_t>(width, BoxContentWidth(*current));
 			}
 			if (current->children.empty()) {
 				break;
@@ -1031,7 +1031,7 @@ private:
 	idx_t SubtreeGroupedWidth(const ExplainTreeNode &node) {
 		idx_t width = GroupedRowWidth(node);
 		for (auto &child : node.children) {
-			width = MaxValue<idx_t>(width, SubtreeGroupedWidth(*child));
+			width = std::max<idx_t>(width, SubtreeGroupedWidth(*child));
 		}
 		return width;
 	}
@@ -1069,7 +1069,7 @@ private:
 		if (left_width > 0 && right_width > 0) {
 			return left_width + METRICS_GAP + right_width;
 		}
-		return MaxValue<idx_t>(left_width, right_width);
+		return std::max<idx_t>(left_width, right_width);
 	}
 
 	static ExplainLine Border(const char *left, const char *right, idx_t box_width) {
@@ -1281,7 +1281,7 @@ private:
 	}
 
 	ExplainBlock StackChain(ExplainBlock box, ExplainBlock child) {
-		idx_t target = MaxValue<idx_t>(box.spine, child.spine);
+		idx_t target = std::max<idx_t>(box.spine, child.spine);
 		idx_t box_offset = target - box.spine;
 		idx_t child_offset = target - child.spine;
 		idx_t tier = EdgeTier(child.output_rows);
@@ -1298,7 +1298,7 @@ private:
 			OffsetLine(line, child_offset);
 			result.lines.push_back(std::move(line));
 		}
-		result.width = MaxValue<idx_t>(box_offset + box.width, child_offset + child.width);
+		result.width = std::max<idx_t>(box_offset + box.width, child_offset + child.width);
 		result.spine = target;
 		return result;
 	}
@@ -1329,7 +1329,7 @@ private:
 					idx_t need = profile[r] + HORIZONTAL_GAP;
 					idx_t left = LeadingSpaces(lines[r]);
 					if (need > left) {
-						offset = MaxValue<idx_t>(offset, need - left);
+						offset = std::max<idx_t>(offset, need - left);
 					}
 				}
 			}
@@ -1341,13 +1341,13 @@ private:
 					profile.resize(r + 1, 0);
 				}
 				line_widths[i].push_back(LineWidth(lines[r]));
-				profile[r] = MaxValue<idx_t>(profile[r], offset + line_widths[i][r]);
+				profile[r] = std::max<idx_t>(profile[r], offset + line_widths[i][r]);
 			}
 			cumulative = offset + children[i].width + HORIZONTAL_GAP;
 		}
 		row_width = 0;
 		for (auto width : profile) {
-			row_width = MaxValue<idx_t>(row_width, width);
+			row_width = std::max<idx_t>(row_width, width);
 		}
 		row_lines.resize(profile.size());
 		for (idx_t line_idx = 0; line_idx < profile.size(); line_idx++) {
@@ -1396,7 +1396,7 @@ private:
 		idx_t bus_end = spines.back();
 		for (idx_t i = 0; i < children.size(); i++) {
 			idx_t tier = EdgeTier(children[i].output_rows);
-			bus_end = MaxValue<idx_t>(bus_end, spines[i] + TierWidth(tier) - 1);
+			bus_end = std::max<idx_t>(bus_end, spines[i] + TierWidth(tier) - 1);
 		}
 
 		// build the bus: light children branch (├/┬/╮), heavy ones drop a heavy stem (┟/┰/┒), and the widest drop a
@@ -1438,7 +1438,7 @@ private:
 		for (auto &line : row_lines) {
 			result.lines.push_back(std::move(line));
 		}
-		result.width = MaxValue<idx_t>(MaxValue<idx_t>(box.width, row_width), bus_end + 1);
+		result.width = std::max<idx_t>(std::max<idx_t>(box.width, row_width), bus_end + 1);
 		result.spine = box.spine;
 		return result;
 	}
@@ -1510,7 +1510,7 @@ private:
 			OffsetLine(line, row_offset);
 			result.lines.push_back(std::move(line));
 		}
-		result.width = MaxValue<idx_t>(box_offset + box.width, row_offset + row_width);
+		result.width = std::max<idx_t>(box_offset + box.width, row_offset + row_width);
 		result.spine = box_offset + box.spine;
 		return result;
 	}
@@ -1617,13 +1617,13 @@ void TextTreeRenderer::ToStreamInternal(RenderTree &root, BaseTreeRenderer &ss) 
 	}
 	idx_t max_width = 0;
 	for (auto &line : lines) {
-		max_width = MaxValue<idx_t>(max_width, LineWidth(line));
+		max_width = std::max<idx_t>(max_width, LineWidth(line));
 		for (auto &span : line) {
 			ss.Render(span.TextRef(), span.type);
 		}
 		ss << "\n";
 	}
-	ss.max_render_width = MaxValue<idx_t>(ss.max_render_width, max_width);
+	ss.max_render_width = std::max<idx_t>(ss.max_render_width, max_width);
 }
 
 void TextTreeRenderer::Configure(const irs::containers::NodeHashMap<std::string, Value> &settings) {

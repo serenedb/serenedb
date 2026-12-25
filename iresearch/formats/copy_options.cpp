@@ -1,14 +1,15 @@
 #include "iresearch/formats/copy_options.hpp"
 
 #include "iresearch/common/exception.hpp"
+#include "iresearch/common/name_lookup.hpp"
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/function/function_binder.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/main/config.hpp"
-#include "iresearch/parser/keyword_helper.hpp"
 #include "fast_float/fast_float.h"
 #include "iresearch/utils/utf8_utils.hpp"
+#include "pg/sql_utils.h"
 
 #include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
@@ -484,7 +485,7 @@ std::string DuckDBRejectsName(const Value &value, const Identifier &key, const s
 	if (table_name.empty()) {
 		throw BinderException(empty_message);
 	}
-	if (KeywordHelper::RequiresQuotes(table_name)) {
+	if (sdb::pg::RequiresQuotes(table_name)) {
 		throw BinderException("rejects_scan option: %s requires quotes to be used as an identifier", table_name);
 	}
 	return table_name;
@@ -1135,8 +1136,8 @@ std::vector<bool> CopyColumnMask(const CopyColumns &columns, const std::vector<I
 	}
 	std::vector<bool> mask(names.size(), columns.all);
 	for (auto &name : columns.names) {
-		const auto found = FindCopyColumn(names, name);
-		if (!found.IsValid()) {
+		const auto found = FindListed(names, name);
+		if (!found) {
 			if (!require_all) {
 				continue;
 			}
@@ -1146,7 +1147,7 @@ std::vector<bool> CopyColumnMask(const CopyColumns &columns, const std::vector<I
 			}
 			throw BinderException("%s expected to find %s, but it was not found in the table", option, name);
 		}
-		mask[found.GetIndex()] = true;
+		mask[found.position] = true;
 	}
 	return mask;
 }
@@ -1223,11 +1224,18 @@ std::unique_ptr<Expression> BindCopyTimeFormat(ClientContext &context, std::uniq
 	if (format.empty()) {
 		return nullptr;
 	}
+	FunctionBinder binder(context);
 	std::vector<std::unique_ptr<Expression>> children;
 	children.reserve(2);
+	if ((id == LogicalTypeId::TIMESTAMP_TZ || id == LogicalTypeId::TIMESTAMP_TZ_NS) && format == ISO_TIMESTAMP_FORMAT) {
+		children.push_back(std::make_unique<BoundConstantExpression>(Value("UTC")));
+		children.push_back(std::move(expr));
+		expr = binder.BindScalarFunction("timezone", std::move(children));
+		children.clear();
+	}
 	children.push_back(std::move(expr));
 	children.push_back(std::make_unique<BoundConstantExpression>(Value(format)));
-	return FunctionBinder(context).BindScalarFunction(Identifier::DefaultSchema(), "strftime", std::move(children));
+	return binder.BindScalarFunction("strftime", std::move(children));
 }
 
 } // namespace duckdb

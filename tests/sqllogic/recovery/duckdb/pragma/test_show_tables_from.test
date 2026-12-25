@@ -22,7 +22,7 @@ statement ok
 CREATE DATABASE db1;
 
 statement ok
-CREATE TABLE db1.db1_table1(m INTEGER)
+CREATE TABLE db1.public.db1_table1(m INTEGER)
 
 statement ok
 CREATE SCHEMA db1.db1_schema
@@ -52,10 +52,14 @@ SHOW TABLES FROM db1
 db1_schema_table1
 db1_table1
 
+# serened's SHOW TABLES FROM takes a database, with or without a schema of it
 query
-SHOW TABLES FROM test_schema
+SHOW TABLES FROM db.test_schema
 ----
 test_schema_table1
+
+statement error database "test_schema" does not exist
+SHOW TABLES FROM test_schema
 
 # serened's default schema is public, as PostgreSQL's is
 query
@@ -107,11 +111,11 @@ db_quo"ted_table1
 statement error
 SHOW TABLES FROM nonexistent_db
 ----
-<slt:ignore>SHOW TABLES FROM: No catalog + schema named "db.nonexistent_db" found<slt:ignore>
+db error: ERROR: database "nonexistent_db" does not exist<slt:ignore>
 
 
 # Test non-existent schema
 statement error
 SHOW TABLES FROM main.nonexistent_schema
 ----
-<slt:ignore>SHOW TABLES FROM: No catalog + schema named "main.nonexistent_schema" found<slt:ignore>
+db error: ERROR: schema "main.nonexistent_schema" does not exist<slt:ignore>

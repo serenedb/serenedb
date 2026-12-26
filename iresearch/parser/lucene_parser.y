@@ -165,9 +165,13 @@ field_name:
 
 boosted_expr:
     modified_term                   { $$ = $1; }
+    | word                          { $$ = &ctx.AddTerm($1); }
+    | word CARET threshold          { $$ = &ctx.AddTerm($1);
+                                      $$->SetBoost($3); }
+    | word CARET threshold FUZZY    { $$ = &ctx.AddFuzzy($1, $4.has_value,
+                                                         $4.value);
+                                      $$->SetBoost($3); }
     | modified_term CARET threshold { $1->SetBoost($3); $$ = $1; }
-    // Lucene takes the two suffixes in either order, and a fuzziness read
-    // after a boost has to reach a term that is already built.
     | modified_term CARET threshold FUZZY
                                     { $1->SetBoost($3);
                                       $$ = &ctx.ApplyFuzzy($1, $4.has_value,
@@ -190,8 +194,7 @@ modified_term:
     ;
 
 base_term:
-    word                            { $$ = &ctx.AddTerm($1); }
-    | phrase                        { $$ = $1; }
+    phrase                          { $$ = $1; }
     | REGEX                         { $$ = &ctx.AddRegex($1); }
     | PREFIX                        { $$ = &ctx.AddPrefix($1); }
     | WILDCARD                      { $$ = &ctx.AddWildcard($1); }

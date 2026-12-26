@@ -131,3 +131,27 @@ SELECT id FROM docs_idx WHERE body @@ 'foo' ORDER BY id;
 ----
 id
 1
+
+query
+SELECT id FROM docs_idx WHERE body @@ to_tsquery('BAZ~1^2') ORDER BY id;
+----
+id
+2
+
+query
+SELECT id FROM docs_idx WHERE body @@ to_tsquery('BAZ^2~1') ORDER BY id;
+----
+id
+2
+
+query
+SELECT id FROM docs_idx WHERE body @@ to_tsquery('foo~1^2') ORDER BY id;
+----
+id
+1
+
+query
+SELECT id FROM docs_idx WHERE body @@ to_tsquery('foo^2~1') ORDER BY id;
+----
+id
+1

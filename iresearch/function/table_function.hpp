@@ -328,7 +328,7 @@ using table_function_get_lookup_function_t =
   TableFunction (*)(ClientContext& context, const LogicalGet& source);
 using table_function_get_lookup_source_t = std::unique_ptr<LogicalGet> (*)(
   ClientContext& context, const LogicalGet& get,
-  const std::vector<ProjectionIndex>& columns, TableIndex table_index);
+  std::span<const ProjectionIndex> columns, TableIndex table_index);
 
 class BaseTableFunction {
  public:

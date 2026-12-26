@@ -61,53 +61,17 @@ class ColumnWriterState {
   std::vector<uint8_t> is_empty;
   idx_t parent_null_count = 0;
   idx_t null_count = 0;
-
- public:
-  template<typename TARGET>
-  TARGET& Cast() {
-    DynamicCastCheck<TARGET>(this);
-    return reinterpret_cast<TARGET&>(*this);
-  }
-  template<typename TARGET>
-  const TARGET& Cast() const {
-    D_ASSERT(dynamic_cast<const TARGET*>(this));
-    return reinterpret_cast<const TARGET&>(*this);
-  }
 };
 
 class ColumnWriterPageState {
  public:
   virtual ~ColumnWriterPageState() = default;
-
- public:
-  template<typename TARGET>
-  TARGET& Cast() {
-    DynamicCastCheck<TARGET>(this);
-    return reinterpret_cast<TARGET&>(*this);
-  }
-  template<typename TARGET>
-  const TARGET& Cast() const {
-    D_ASSERT(dynamic_cast<const TARGET*>(this));
-    return reinterpret_cast<const TARGET&>(*this);
-  }
 };
 
 struct ParquetAnalyzeSchemaState {
  public:
   ParquetAnalyzeSchemaState() {}
   virtual ~ParquetAnalyzeSchemaState() = default;
-
- public:
-  template<typename TARGET>
-  TARGET& Cast() {
-    DynamicCastCheck<TARGET>(this);
-    return reinterpret_cast<TARGET&>(*this);
-  }
-  template<typename TARGET>
-  const TARGET& Cast() const {
-    D_ASSERT(dynamic_cast<const TARGET*>(this));
-    return reinterpret_cast<const TARGET&>(*this);
-  }
 };
 
 class ColumnWriter {
@@ -209,18 +173,6 @@ class ColumnWriter {
   virtual void Write(ColumnWriterState& state, Vector& vector, idx_t count) = 0;
   virtual void PrepareWrite(ColumnWriterState& state) = 0;
   virtual void FinalizeWrite(ColumnWriterState& state) = 0;
-
- public:
-  template<typename TARGET>
-  TARGET& Cast() {
-    DynamicCastCheck<TARGET>(this);
-    return reinterpret_cast<TARGET&>(*this);
-  }
-  template<typename TARGET>
-  const TARGET& Cast() const {
-    D_ASSERT(dynamic_cast<const TARGET*>(this));
-    return reinterpret_cast<const TARGET&>(*this);
-  }
 
  protected:
   void HandleDefineLevels(ColumnWriterState& state, ColumnWriterState* parent,

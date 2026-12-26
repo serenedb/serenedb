@@ -26,6 +26,7 @@
 #include "iresearch/parser/parsed_data/alter_table_info.hpp"
 #include "iresearch/parser/peg/transformer/peg_transformer.hpp"
 #include "iresearch/parser/statement/alter_statement.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
@@ -52,7 +53,7 @@ bool IsUntyped(const LogicalType& type) {
   if (written.GetExpressionClass() != ExpressionClass::TYPE) {
     return false;
   }
-  const auto& name = written.Cast<TypeExpression>();
+  const auto& name = downCast<TypeExpression>(written);
   return name.GetChildren().empty() && !name.GetQualifiedName().IsQualified() &&
          name.GetTypeName() == "unknown";
 }
@@ -236,7 +237,7 @@ ParameterMode PEGTransformerFactory::TransformVariadicArgMode(
 std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformAlterJobStmt(
   PEGTransformer& transformer, const std::optional<bool>& if_exists,
   const QualifiedName& name, std::unique_ptr<AlterInfo> action) {
-  action->Cast<AlterJobInfo>().target =
+  downCast<AlterJobInfo>(*action).target =
     TargetOf(ObjectType::Job, if_exists, name);
   return action;
 }
@@ -648,7 +649,7 @@ std::unique_ptr<AlterInfo> PEGTransformerFactory::DomainChange(
 std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformAlterDomainStmt(
   PEGTransformer& transformer, const QualifiedName& name,
   std::unique_ptr<AlterInfo> action) {
-  action->Cast<AlterDomainInfo>().target =
+  downCast<AlterDomainInfo>(*action).target =
     TargetOf(ObjectType::Domain, false, name);
   return action;
 }

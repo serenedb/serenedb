@@ -24,6 +24,7 @@
 #include "iresearch/parser/expression/function_expression.hpp"
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -33,7 +34,7 @@ static optional_ptr<const Expression> GetLambdaExpression(
     return nullptr;
   }
   D_ASSERT(expr.BindInfo());
-  return expr.BindInfo()->Cast<LambdaFunctionData>().GetLambdaExpression();
+  return downCast<LambdaFunctionData>(*expr.BindInfo()).GetLambdaExpression();
 }
 
 BoundFunctionExpression::BoundFunctionExpression(
@@ -143,7 +144,7 @@ bool BoundFunctionExpression::Equals(const BaseExpression& other_p) const {
   if (!Expression::Equals(other_p)) {
     return false;
   }
-  auto& other = other_p.Cast<BoundFunctionExpression>();
+  auto& other = downCast<BoundFunctionExpression>(other_p);
   if (other.function != function) {
     return false;
   }

@@ -592,7 +592,8 @@ bool IsPhraseSeqNode(const duckdb::Expression& expr) {
       duckdb::ExpressionClass::BOUND_FUNCTION) {
     return false;
   }
-  const auto& f = unwrapped.Cast<duckdb::BoundFunctionExpression>();
+  const auto& f =
+    irs::utils::downCast<duckdb::BoundFunctionExpression>(unwrapped);
   const auto& f_name = f.Function().GetName().GetIdentifierName();
   return f_name == kTSQueryPhraseSeq || f_name == kTsqueryPhrase;
 }
@@ -643,7 +644,8 @@ void FlattenPhraseSeq(const duckdb::Expression& expr, PhraseSeq& seq) {
     seq.parts.push_back(&unwrapped);
     return;
   }
-  const auto& func = unwrapped.Cast<duckdb::BoundFunctionExpression>();
+  const auto& func =
+    irs::utils::downCast<duckdb::BoundFunctionExpression>(unwrapped);
   if (func.Function().GetName().GetIdentifierName() == kTsqueryPhrase) {
     SDB_ASSERT(func.GetChildren().size() == 2 ||
                func.GetChildren().size() == 3);
@@ -732,7 +734,7 @@ void EmitPhraseSeq(BoolTarget parent, const FilterContext& ctx,
     const duckdb::Expression* part = &part_expr_ref;
     if (part->GetExpressionClass() == duckdb::ExpressionClass::BOUND_CONSTANT) {
       const auto& val =
-        part->Cast<duckdb::BoundConstantExpression>().GetValue();
+        irs::utils::downCast<duckdb::BoundConstantExpression>(*part).GetValue();
       if (auto parts = TryGetTSQueryParts(val)) {
         if (parts->boost != irs::kNoBoost || !parts->tokenizer.empty()) {
           THROW_SQL_ERROR(
@@ -759,7 +761,7 @@ void EmitPhraseSeq(BoolTarget parent, const FilterContext& ctx,
       }
     }
     if (part->GetExpressionClass() == duckdb::ExpressionClass::BOUND_FUNCTION) {
-      f = &part->Cast<duckdb::BoundFunctionExpression>();
+      f = &irs::utils::downCast<duckdb::BoundFunctionExpression>(*part);
       leaf_op =
         ClassifyTSQueryFunction(f->Function().GetName().GetIdentifierName());
     } else if (part->GetExpressionClass() !=

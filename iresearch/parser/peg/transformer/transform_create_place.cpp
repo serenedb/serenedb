@@ -20,7 +20,7 @@
 
 #include <absl/strings/ascii.h>
 
-#include "catalog/search_path.h"
+#include "catalog/search_path.hpp"
 #include "iresearch/parser/parsed_data/alter_object_info.hpp"
 #include "iresearch/parser/parsed_data/create_database_info.hpp"
 #include "iresearch/parser/parsed_data/create_dictionary_info.hpp"
@@ -223,7 +223,8 @@ std::unique_ptr<CreateInfo> PEGTransformerFactory::TransformCreateSchemaStmt(
   return info;
 }
 
-std::unique_ptr<CreateInfo> PEGTransformerFactory::TransformCreateDictionaryStmt(
+std::unique_ptr<CreateInfo>
+PEGTransformerFactory::TransformCreateDictionaryStmt(
   PEGTransformer& transformer, const std::optional<bool>& if_not_exists,
   const QualifiedName& name, std::unique_ptr<ParsedExpression> stages,
   std::optional<ParsedOptions> options) {

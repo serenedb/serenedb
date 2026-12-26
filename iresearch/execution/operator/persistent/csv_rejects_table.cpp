@@ -32,11 +32,11 @@
 #include <variant>
 #include <vector>
 
-#include "catalog/definition.h"
-#include "catalog/lookup.h"
-#include "catalog/relation.h"
-#include "catalog/view.h"
-#include "connector/duckdb_physical_search_insert.h"
+#include "catalog/definition.hpp"
+#include "catalog/lookup.hpp"
+#include "catalog/relation.hpp"
+#include "catalog/view.hpp"
+#include "connector/duckdb_physical_search_insert.hpp"
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/common/types/data_chunk.hpp"
 #include "iresearch/common/types/value.hpp"
@@ -123,16 +123,16 @@ const Object* Find(ClientContext& context, std::string_view name) {
   return local ? local->object : nullptr;
 }
 
-bool HasColumns(const Object& relation, std::span<const RejectsColumn> columns) {
+bool HasColumns(const Object& relation,
+                std::span<const RejectsColumn> columns) {
   const auto* table = relation.If<sdb::catalog::TableDefinition>();
   return table &&
-         absl::c_equal(table->columns, columns,
-                       [](const sdb::catalog::Column& own,
-                          const RejectsColumn& column) {
-                         return own.name == column.name &&
-                                own.type.id() == column.type &&
-                                !own.IsGenerated();
-                       });
+         absl::c_equal(
+           table->columns, columns,
+           [](const sdb::catalog::Column& own, const RejectsColumn& column) {
+             return own.name == column.name && own.type.id() == column.type &&
+                    !own.IsGenerated();
+           });
 }
 
 void MakeErrorType(ClientContext& context) {
@@ -244,8 +244,8 @@ void FillScan(DataChunk& rows, CSVFileScan& file, uint64_t scan,
   SetText(rows.data[4], 0, marks.quote.FormatValue());
   SetText(rows.data[5], 0, marks.escape.FormatValue());
   SetText(rows.data[6], 0, options.NewLineIdentifierToString());
-  rows.data[7].SetValue(0, Value::UINTEGER(NumericCast<uint32_t>(
-                             dialect.skip_rows.GetValue())));
+  rows.data[7].SetValue(
+    0, Value::UINTEGER(NumericCast<uint32_t>(dialect.skip_rows.GetValue())));
   rows.data[8].SetValue(0, Value::BOOLEAN(dialect.header.GetValue()));
   SetText(rows.data[9], 0, columns);
   set_format(rows.data[10], LogicalTypeId::DATE);
@@ -257,10 +257,9 @@ void FillScan(DataChunk& rows, CSVFileScan& file, uint64_t scan,
 }  // namespace
 
 std::string_view RejectedErrorName(CSVErrorType type) noexcept {
-  const auto it =
-    absl::c_find_if(kRejectedErrors, [&](const RejectedError& error) {
-      return error.type == type;
-    });
+  const auto it = absl::c_find_if(
+    kRejectedErrors,
+    [&](const RejectedError& error) { return error.type == type; });
   return it == kRejectedErrors.end() ? std::string_view{} : it->name;
 }
 
@@ -271,8 +270,7 @@ void StoreRejects(ClientContext& context, const RejectsTables& tables,
   const auto& view = context.View();
   sdb::connector::AppendRows(
     context, view.Get(tables.errors), [&](DataChunk& rows) {
-      const auto count =
-        std::min<size_t>(errors.size(), STANDARD_VECTOR_SIZE);
+      const auto count = std::min<size_t>(errors.size(), STANDARD_VECTOR_SIZE);
       FillErrors(rows, errors.first(count), names, scan, number);
       errors = errors.subspan(count);
       return !errors.empty();

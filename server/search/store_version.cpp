@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "search/store_version.h"
+#include "search/store_version.hpp"
 
 #include <absl/algorithm/container.h>
 

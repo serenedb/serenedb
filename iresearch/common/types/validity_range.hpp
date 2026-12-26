@@ -20,53 +20,60 @@
 
 #pragma once
 
-#include "iresearch/common/types/validity_mask.hpp"
-#include "iresearch/utils/bit_utils.hpp"
-
 #include <algorithm>
 #include <bit>
+
+#include "iresearch/common/types/validity_mask.hpp"
+#include "iresearch/utils/bit_utils.hpp"
 
 namespace duckdb {
 
 //! The number of valid rows of the mask in [from, to).
-inline idx_t CountValid(const ValidityMask &mask, idx_t from, idx_t to) {
-	D_ASSERT(from <= to);
-	if (mask.CannotHaveNull() || from == to) {
-		return to - from;
-	}
-	constexpr idx_t BITS = ValidityMask::BITS_PER_VALUE;
-	constexpr auto ALL = ValidityMask::ValidityBuffer::MAX_ENTRY;
-	const auto *data = mask.GetData();
-	auto entry = from / BITS;
-	const auto last = (to - 1) / BITS;
-	auto word = data[entry] & (ALL << (from % BITS));
-	idx_t valid = 0;
-	while (entry != last) {
-		valid += static_cast<idx_t>(std::popcount(word));
-		word = data[++entry];
-	}
-	if (const auto ragged = to % BITS; ragged != 0) {
-		word &= ALL >> (BITS - ragged);
-	}
-	return valid + static_cast<idx_t>(std::popcount(word));
+inline idx_t CountValid(const ValidityMask& mask, idx_t from, idx_t to) {
+  D_ASSERT(from <= to);
+  if (mask.CannotHaveNull() || from == to) {
+    return to - from;
+  }
+  constexpr idx_t BITS = ValidityMask::BITS_PER_VALUE;
+  constexpr auto ALL = ValidityMask::ValidityBuffer::MAX_ENTRY;
+  const auto* data = mask.GetData();
+  auto entry = from / BITS;
+  const auto last = (to - 1) / BITS;
+  auto word = data[entry] & (ALL << (from % BITS));
+  idx_t valid = 0;
+  while (entry != last) {
+    valid += static_cast<idx_t>(std::popcount(word));
+    word = data[++entry];
+  }
+  if (const auto ragged = to % BITS; ragged != 0) {
+    word &= ALL >> (BITS - ragged);
+  }
+  return valid + static_cast<idx_t>(std::popcount(word));
 }
 
-template <class VISIT>
-IRS_FORCE_INLINE void ForEachWord(const ValidityMask &mask, idx_t from, idx_t to, VISIT &&visit) {
-	constexpr idx_t BITS = ValidityMask::BITS_PER_VALUE;
-	for (idx_t row = from; row < to;) {
-		const auto rows = std::min(BITS - row % BITS, to - row);
-		visit(row, rows, (mask.GetValidityEntryUnsafe(row / BITS) >> row % BITS) & (~validity_t(0) >> (BITS - rows)));
-		row += rows;
-	}
+template<typename VISIT>
+IRS_FORCE_INLINE void ForEachWord(const ValidityMask& mask, idx_t from,
+                                  idx_t to, VISIT&& visit) {
+  constexpr idx_t BITS = ValidityMask::BITS_PER_VALUE;
+  for (idx_t row = from; row < to;) {
+    const auto rows = std::min(BITS - row % BITS, to - row);
+    visit(row, rows,
+          (mask.GetValidityEntryUnsafe(row / BITS) >> row % BITS) &
+            (~validity_t(0) >> (BITS - rows)));
+    row += rows;
+  }
 }
 
-template <class VISIT>
-IRS_FORCE_INLINE void ForEachNull(const ValidityMask &mask, idx_t from, idx_t to, VISIT &&visit) {
-	ForEachWord(mask, from, to, [&](idx_t row, idx_t rows, validity_t valid) IRS_FORCE_INLINE {
-		irs::ForEachSetBit(~valid & (~validity_t(0) >> (ValidityMask::BITS_PER_VALUE - rows)),
-		                   [&](idx_t bit) IRS_FORCE_INLINE { visit(row + bit); });
-	});
+template<typename VISIT>
+IRS_FORCE_INLINE void ForEachNull(const ValidityMask& mask, idx_t from,
+                                  idx_t to, VISIT&& visit) {
+  ForEachWord(
+    mask, from, to,
+    [&](idx_t row, idx_t rows, validity_t valid) IRS_FORCE_INLINE {
+      irs::ForEachSetBit(
+        ~valid & (~validity_t(0) >> (ValidityMask::BITS_PER_VALUE - rows)),
+        [&](idx_t bit) IRS_FORCE_INLINE { visit(row + bit); });
+    });
 }
 
-} // namespace duckdb
+}  // namespace duckdb

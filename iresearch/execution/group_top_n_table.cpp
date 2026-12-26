@@ -30,7 +30,7 @@
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
 #include "iresearch/storage/temporary_memory_manager.hpp"
-#include "iresearch/utils/merge_slot.hpp"
+#include "iresearch/utils/pairwise_merge.hpp"
 #include "pdqsort.h"
 
 namespace duckdb {
@@ -68,7 +68,8 @@ class GroupTopNRun {
 
   virtual idx_t Count() const = 0;
   virtual void Finish() = 0;
-  virtual void Combine(GroupTopNRun& other) = 0;
+  virtual bool ShouldAbsorb(GroupTopNRun& other) = 0;
+  virtual void Merge(GroupTopNRun& other) = 0;
   virtual idx_t Narrow(DataChunk& groups, SelectionVector& sel,
                        idx_t admitted) = 0;
   virtual idx_t Sink(DataChunk& groups, DataChunk& payload,
@@ -112,7 +113,15 @@ class GroupTopNKeyRun final : public GroupTopNRun {
     PublishLimit();
   }
 
-  void Combine(GroupTopNRun& other_p) final {
+  bool ShouldAbsorb(GroupTopNRun& other_p) final {
+    auto& other = other_p.Cast<GroupTopNKeyRun<CODEC>>();
+    if (buffer.Full() && other.buffer.Full()) {
+      return !(other.buffer.Keys().back() < buffer.Keys().back());
+    }
+    return Count() >= other.Count();
+  }
+
+  void Merge(GroupTopNRun& other_p) final {
     auto& other = other_p.Cast<GroupTopNKeyRun<CODEC>>();
     auto& keys = buffer.Keys();
     auto& other_keys = other.buffer.Keys();
@@ -353,7 +362,8 @@ class GroupTopNGlobalSinkState : public GlobalSinkState {
   std::unique_ptr<TemporaryMemoryState> temporary_memory_state;
   std::unique_ptr<GroupLimitBound> bound;
   const idx_t row_width;
-  irs::MergeSlot<GroupTopNRun> run;
+  irs::PairwiseMerge<std::unique_ptr<GroupTopNRun>> merge;
+  std::unique_ptr<GroupTopNRun> output;
 
  private:
   idx_t RunMemory(idx_t capacity) const {
@@ -445,7 +455,8 @@ void GroupTopNTable::ResetGlobalSinkState(ClientContext&,
                                           GlobalSinkState& gstate_p,
                                           idx_t thread_count) const {
   auto& gstate = gstate_p.Cast<GroupTopNGlobalSinkState>();
-  gstate.run.Take();
+  gstate.merge.Take();
+  gstate.output.reset();
   gstate.bound->Reset();
   gstate.Reserve(thread_count);
 }
@@ -497,12 +508,17 @@ void GroupTopNTable::Combine(ExecutionContext&, GlobalSinkState& gstate_p,
     return;
   }
   lstate.run->Finish();
-  const auto groups = lstate.run->Count();
-  gstate.run.Add(std::move(lstate.run), groups);
+  gstate.merge.Add(std::move(lstate.run), [](auto& run, auto& other) {
+    if (!run->ShouldAbsorb(*other)) {
+      std::swap(run, other);
+    }
+    run->Merge(*other);
+  });
 }
 
 void GroupTopNTable::Finalize(ClientContext&, GlobalSinkState& gstate_p) const {
   auto& gstate = gstate_p.Cast<GroupTopNGlobalSinkState>();
+  gstate.output = gstate.merge.Take();
   gstate.temporary_memory_state->SetZero();
 }
 
@@ -536,15 +552,15 @@ SourceResultType GroupTopNTable::GetData(ExecutionContext&, DataChunk& chunk,
   auto& sink = sink_p.Cast<GroupTopNGlobalSinkState>();
   auto& gstate = input.global_state.Cast<GroupTopNGlobalSourceState>();
   auto& lstate = input.local_state.Cast<GroupTopNLocalSourceState>();
-  const auto end = sink.run ? sink.run->Count() : 0;
+  const auto end = sink.output ? sink.output->Count() : 0;
   if (gstate.next >= end) {
     return SourceResultType::FINISHED;
   }
   const auto count = std::min<idx_t>(STANDARD_VECTOR_SIZE, end - gstate.next);
   auto& scan_chunk = lstate.scan_chunk;
   scan_chunk.Reset();
-  sink.run->Scan(gstate.next, count, lstate.rows, gstate.column_ids, scan_chunk,
-                 lstate.cast_vectors);
+  sink.output->Scan(gstate.next, count, lstate.rows, gstate.column_ids,
+                    scan_chunk, lstate.cast_vectors);
   gstate.next += count;
   scan_chunk.SetChildCardinality(count);
   RowOperations::FinalizeStates(lstate.row_state, lstate.layout, lstate.rows,
@@ -558,7 +574,7 @@ ProgressData GroupTopNTable::GetProgress(ClientContext&,
                                          GlobalSourceState& gstate_p) const {
   auto& sink = sink_p.Cast<GroupTopNGlobalSinkState>();
   auto& gstate = gstate_p.Cast<GroupTopNGlobalSourceState>();
-  const auto end = sink.run ? sink.run->Count() : 0;
+  const auto end = sink.output ? sink.output->Count() : 0;
   ProgressData progress;
   progress.done = static_cast<double>(std::min(gstate.next, end));
   progress.total = static_cast<double>(std::max<idx_t>(end, 1));

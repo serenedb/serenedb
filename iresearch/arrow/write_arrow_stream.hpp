@@ -11,13 +11,13 @@
 
 #pragma once
 
-#include "iresearch/function/copy_function.hpp"
 #include "iresearch/function/built_in_functions.hpp"
+#include "iresearch/function/copy_function.hpp"
 
 namespace duckdb {
 namespace ext_arrow {
 
-void RegisterArrowStreamCopyFunction(BuiltinFunctions &loader);
+void RegisterArrowStreamCopyFunction(BuiltinFunctions& loader);
 
-} // namespace ext_arrow
-} // namespace duckdb
+}  // namespace ext_arrow
+}  // namespace duckdb

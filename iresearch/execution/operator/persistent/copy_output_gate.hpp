@@ -25,11 +25,11 @@
 namespace duckdb {
 
 class CopyOutputGate {
-public:
-	virtual ~CopyOutputGate() = default;
+ public:
+  virtual ~CopyOutputGate() = default;
 
-	virtual bool BlockSink(const InterruptState &interrupt_state) = 0;
-	virtual bool Backlogged() const = 0;
+  virtual bool BlockSink(const InterruptState& interrupt_state) = 0;
+  virtual bool Backlogged() const = 0;
 };
 
-} // namespace duckdb
+}  // namespace duckdb

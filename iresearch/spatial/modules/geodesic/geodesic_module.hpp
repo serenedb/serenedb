@@ -24,6 +24,6 @@ namespace duckdb {
 
 class BuiltinFunctions;
 
-void RegisterGeodesicModule(BuiltinFunctions &db);
+void RegisterGeodesicModule(BuiltinFunctions& db);
 
-} // namespace duckdb
+}  // namespace duckdb

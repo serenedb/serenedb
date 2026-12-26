@@ -11,18 +11,18 @@
 
 #pragma once
 
-#include "iresearch/common/optional_ptr.hpp"
-#include "iresearch/common/typedefs.hpp"
-
 #include <string>
 #include <thread>
+
+#include "iresearch/common/optional_ptr.hpp"
+#include "iresearch/common/typedefs.hpp"
 
 namespace duckdb {
 
 class ClientContext;
 
 struct ThreadUtil {
-	static void SleepMs(idx_t ms, optional_ptr<ClientContext> context = nullptr);
+  static void SleepMs(idx_t ms, optional_ptr<ClientContext> context = nullptr);
 };
 
-} // namespace duckdb
+}  // namespace duckdb

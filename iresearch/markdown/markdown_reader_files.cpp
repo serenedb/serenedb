@@ -9,20 +9,20 @@
 /// Copyright holder is Teague Sterling
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/markdown/markdown_reader.hpp"
-#include "iresearch/common/file_system.hpp"
-#include "iresearch/common/multi_file/multi_file_reader.hpp"
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/types/value.hpp"
-#include "iresearch/formats/row_input.hpp"
-#include "iresearch/function/file_readers.hpp"
-#include "iresearch/main/error_manager.hpp"
-
 #include <absl/algorithm/container.h>
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
 #include <algorithm>
+
+#include "iresearch/common/exception.hpp"
+#include "iresearch/common/file_system.hpp"
+#include "iresearch/common/multi_file/multi_file_reader.hpp"
+#include "iresearch/common/types/value.hpp"
+#include "iresearch/formats/row_input.hpp"
+#include "iresearch/function/file_readers.hpp"
+#include "iresearch/main/error_manager.hpp"
+#include "iresearch/markdown/markdown_reader.hpp"
 
 namespace duckdb {
 
@@ -32,187 +32,212 @@ namespace duckdb {
 
 namespace {
 
-std::optional<bool> ListedDirectory(const OpenFileInfo &file) {
-	return file.extended_info ? file.extended_info->directory : std::nullopt;
+std::optional<bool> ListedDirectory(const OpenFileInfo& file) {
+  return file.extended_info ? file.extended_info->directory : std::nullopt;
 }
 
-template <auto Probe>
-std::optional<bool> ExistsIfSupported(FileSystem &fs, const std::string &path) {
-	ErrorData error;
-	const auto status = (fs.*Probe)(path, nullptr, &error);
-	if (!error.HasError()) {
-		return status == FileExistence::EXISTS;
-	}
-	if (error.Type() == ExceptionType::NOT_IMPLEMENTED) {
-		return std::nullopt;
-	}
-	error.Throw();
+template<auto Probe>
+std::optional<bool> ExistsIfSupported(FileSystem& fs, const std::string& path) {
+  ErrorData error;
+  const auto status = (fs.*Probe)(path, nullptr, &error);
+  if (!error.HasError()) {
+    return status == FileExistence::EXISTS;
+  }
+  if (error.Type() == ExceptionType::NOT_IMPLEMENTED) {
+    return std::nullopt;
+  }
+  error.Throw();
 }
 
-}
+}  // namespace
 
-std::vector<OpenFileInfo> MarkdownReader::GetFiles(ClientContext &context, const Value &path_value, bool ignore_errors) {
-	auto &fs = FileSystem::GetFileSystem(context);
-	std::vector<OpenFileInfo> result;
+std::vector<OpenFileInfo> MarkdownReader::GetFiles(ClientContext& context,
+                                                   const Value& path_value,
+                                                   bool ignore_errors) {
+  auto& fs = FileSystem::GetFileSystem(context);
+  std::vector<OpenFileInfo> result;
 
-	// Helper lambda to handle individual file paths
-	auto addDirectory = [&](const std::string &directory) {
-		auto files = GetGlobFiles(context, fs.JoinPath(directory, "*.md"));
-		auto markdown_files = GetGlobFiles(context, fs.JoinPath(directory, "*.markdown"));
-		files.insert(files.end(), markdown_files.begin(), markdown_files.end());
-		absl::c_sort(files);
-		result.insert(result.end(), files.begin(), files.end());
-	};
-	auto processPath = [&](const std::string &markdown_path) {
-		// First: attempt to use the path as a glob
-		auto glob_files = GetGlobFiles(context, markdown_path);
-		if (!glob_files.empty()) {
-			result.insert(result.end(), glob_files.begin(), glob_files.end());
-			return;
-		}
+  // Helper lambda to handle individual file paths
+  auto addDirectory = [&](const std::string& directory) {
+    auto files = GetGlobFiles(context, fs.JoinPath(directory, "*.md"));
+    auto markdown_files =
+      GetGlobFiles(context, fs.JoinPath(directory, "*.markdown"));
+    files.insert(files.end(), markdown_files.begin(), markdown_files.end());
+    absl::c_sort(files);
+    result.insert(result.end(), files.begin(), files.end());
+  };
+  auto processPath = [&](const std::string& markdown_path) {
+    // First: attempt to use the path as a glob
+    auto glob_files = GetGlobFiles(context, markdown_path);
+    if (!glob_files.empty()) {
+      result.insert(result.end(), glob_files.begin(), glob_files.end());
+      return;
+    }
 
-		// Second: check if we're dealing with just a single file that exists
-		if (fs.FileExists(markdown_path)) {
-			OpenFileInfo file(markdown_path);
-			file.extended_info = std::make_shared<ExtendedOpenFileInfo>();
-			file.extended_info->directory = false;
-			result.push_back(std::move(file));
-			return;
-		}
+    // Second: check if we're dealing with just a single file that exists
+    if (fs.FileExists(markdown_path)) {
+      OpenFileInfo file(markdown_path);
+      file.extended_info = std::make_shared<ExtendedOpenFileInfo>();
+      file.extended_info->directory = false;
+      result.push_back(std::move(file));
+      return;
+    }
 
-		// Third: if it looks like a directory, try to glob out all of the markdown children
-		if (absl::EndsWith(markdown_path, "/")) {
-			addDirectory(markdown_path);
-			return;
-		}
+    // Third: if it looks like a directory, try to glob out all of the markdown
+    // children
+    if (absl::EndsWith(markdown_path, "/")) {
+      addDirectory(markdown_path);
+      return;
+    }
 
-		// Fourth: check if it's a directory (without trailing slash)
-		if (ExistsIfSupported<&FileSystem::TryDirectoryExists>(fs, markdown_path).value_or(false)) {
-			addDirectory(markdown_path);
-			return;
-		}
+    // Fourth: check if it's a directory (without trailing slash)
+    if (ExistsIfSupported<&FileSystem::TryDirectoryExists>(fs, markdown_path)
+          .value_or(false)) {
+      addDirectory(markdown_path);
+      return;
+    }
 
-		if (ignore_errors) {
-			context.WarnUser(absl::StrCat("Skipped ", markdown_path, ", it does not exist"));
-			return;
-		} else if (markdown_path.find("://") != std::string::npos && markdown_path.find("file://") != 0) {
-			throw InvalidInputException("Remote file does not exist or is not accessible: %s", markdown_path);
-		} else {
-			throw InvalidInputException("File or directory does not exist: %s", markdown_path);
-		}
-	};
+    if (ignore_errors) {
+      context.WarnUser(
+        absl::StrCat("Skipped ", markdown_path, ", it does not exist"));
+      return;
+    } else if (markdown_path.find("://") != std::string::npos &&
+               markdown_path.find("file://") != 0) {
+      throw InvalidInputException(
+        "Remote file does not exist or is not accessible: %s", markdown_path);
+    } else {
+      throw InvalidInputException("File or directory does not exist: %s",
+                                  markdown_path);
+    }
+  };
 
-	for (auto &file : MultiFileReader::CreateDefault("read_markdown")->ParseFileList(path_value)) {
-		if (file.extended_info) {
-			result.push_back(std::move(file));
-		} else {
-			processPath(file.path);
-		}
-	}
+  for (auto& file : MultiFileReader::CreateDefault("read_markdown")
+                      ->ParseFileList(path_value)) {
+    if (file.extended_info) {
+      result.push_back(std::move(file));
+    } else {
+      processPath(file.path);
+    }
+  }
 
-	std::vector<OpenFileInfo> markdown_files;
+  std::vector<OpenFileInfo> markdown_files;
 
-	for (auto &file : result) {
-		file.file_index = optional_idx();
-		// Check if the file names a markdown file (tolerating VFS decoration)
-		if (!HasExtension(file.path, kMarkdownExtensions) && file.path != "/dev/stdin") {
-			if (!ignore_errors) {
-				throw InvalidInputException("File is not a markdown file: %s", file.path);
-			}
-			context.WarnUser(absl::StrCat("Skipped ", file.path, ", it is not a markdown file"));
-			continue;
-		}
-		if (ListedDirectory(file) || ExistsIfSupported<&FileSystem::TryFileExists>(fs, file.path).value_or(true)) {
-			markdown_files.push_back(std::move(file));
-		} else if (!ignore_errors) {
-			throw InvalidInputException("File does not exist: %s", file.path);
-		} else {
-			context.WarnUser(absl::StrCat("Skipped ", file.path, ", it does not exist"));
-		}
-	}
-	return markdown_files;
+  for (auto& file : result) {
+    file.file_index = optional_idx();
+    // Check if the file names a markdown file (tolerating VFS decoration)
+    if (!HasExtension(file.path, kMarkdownExtensions) &&
+        file.path != "/dev/stdin") {
+      if (!ignore_errors) {
+        throw InvalidInputException("File is not a markdown file: %s",
+                                    file.path);
+      }
+      context.WarnUser(
+        absl::StrCat("Skipped ", file.path, ", it is not a markdown file"));
+      continue;
+    }
+    if (ListedDirectory(file) ||
+        ExistsIfSupported<&FileSystem::TryFileExists>(fs, file.path)
+          .value_or(true)) {
+      markdown_files.push_back(std::move(file));
+    } else if (!ignore_errors) {
+      throw InvalidInputException("File does not exist: %s", file.path);
+    } else {
+      context.WarnUser(
+        absl::StrCat("Skipped ", file.path, ", it does not exist"));
+    }
+  }
+  return markdown_files;
 }
 
 //===--------------------------------------------------------------------===//
 // Glob File Handling
 //===--------------------------------------------------------------------===//
 
-std::vector<OpenFileInfo> MarkdownReader::GetGlobFiles(ClientContext &context, const std::string &pattern) {
-	auto &fs = FileSystem::GetFileSystem(context);
-	std::vector<OpenFileInfo> result;
+std::vector<OpenFileInfo> MarkdownReader::GetGlobFiles(
+  ClientContext& context, const std::string& pattern) {
+  auto& fs = FileSystem::GetFileSystem(context);
+  std::vector<OpenFileInfo> result;
 
-	// Don't bother if we can't identify a glob pattern
-	try {
-		if (!fs.HasGlob(pattern)) {
-			return result;
-		}
-	} catch (const NotImplementedException &) {
-		return result;
-	}
+  // Don't bother if we can't identify a glob pattern
+  try {
+    if (!fs.HasGlob(pattern)) {
+      return result;
+    }
+  } catch (const NotImplementedException&) {
+    return result;
+  }
 
-	// Given a glob path, add any file results (ignoring directories)
-	bool supports_directory_exists = true;
-	try {
-		for (auto &file : fs.Glob(pattern)) {
-			auto directory = ListedDirectory(file);
-			if (!directory && supports_directory_exists) {
-				directory = ExistsIfSupported<&FileSystem::TryDirectoryExists>(fs, file.path);
-				supports_directory_exists = static_cast<bool>(directory);
-			}
-			if (!directory.value_or(false)) {
-				result.push_back(std::move(file));
-			}
-		}
-	} catch (const NotImplementedException &) {
-		// No glob support
-	}
-	absl::c_sort(result);
-	return result;
+  // Given a glob path, add any file results (ignoring directories)
+  bool supports_directory_exists = true;
+  try {
+    for (auto& file : fs.Glob(pattern)) {
+      auto directory = ListedDirectory(file);
+      if (!directory && supports_directory_exists) {
+        directory =
+          ExistsIfSupported<&FileSystem::TryDirectoryExists>(fs, file.path);
+        supports_directory_exists = static_cast<bool>(directory);
+      }
+      if (!directory.value_or(false)) {
+        result.push_back(std::move(file));
+      }
+    }
+  } catch (const NotImplementedException&) {
+    // No glob support
+  }
+  absl::c_sort(result);
+  return result;
 }
 
 //===--------------------------------------------------------------------===//
 // File Reading
 //===--------------------------------------------------------------------===//
 
-MarkdownReader::MarkdownText MarkdownReader::ReadMarkdownFile(ClientContext &context, const OpenFileInfo &file,
-                                                              const MarkdownReadOptions &options) {
-	auto &fs = FileSystem::GetFileSystem(context);
+MarkdownReader::MarkdownText MarkdownReader::ReadMarkdownFile(
+  ClientContext& context, const OpenFileInfo& file,
+  const MarkdownReadOptions& options) {
+  auto& fs = FileSystem::GetFileSystem(context);
 
-	FileOpenFlags flags = FileFlags::FILE_FLAGS_READ | FileCompressionType::AUTO_DETECT;
-	flags.SetCachingMode(CachingMode::CACHE_REMOTE_ONLY);
-	auto file_handle = fs.OpenFile(file, flags);
-	auto source = ReadWholeFile(context, *file_handle, file.path);
-	const idx_t size = source->End().GetIndex();
-	source->Want(0, size);
-	source->ReadInPlace(0, size);
-	auto memory = source->Memory();
-	const std::string_view content(memory.data, size);
-	if (!Value::StringIsValid(content.data(), content.size())) {
-		throw ErrorManager::InvalidUnicodeError(content, "markdown file");
-	}
+  FileOpenFlags flags =
+    FileFlags::FILE_FLAGS_READ | FileCompressionType::AUTO_DETECT;
+  flags.SetCachingMode(CachingMode::CACHE_REMOTE_ONLY);
+  auto file_handle = fs.OpenFile(file, flags);
+  auto source = ReadWholeFile(context, *file_handle, file.path);
+  const idx_t size = source->End().GetIndex();
+  source->Want(0, size);
+  source->ReadInPlace(0, size);
+  auto memory = source->Memory();
+  const std::string_view content(memory.data, size);
+  if (!Value::StringIsValid(content.data(), content.size())) {
+    throw ErrorManager::InvalidUnicodeError(content, "markdown file");
+  }
 
-	// Normalize content if requested
-	if (options.normalize_content && content.find('\r') != std::string_view::npos) {
-		auto normalized = std::make_shared<HeldRowBuffer<std::string>>(markdown_utils::NormalizeMarkdown(content));
-		const std::string_view text = normalized->held;
-		return {std::move(normalized), text};
-	}
+  // Normalize content if requested
+  if (options.normalize_content &&
+      content.find('\r') != std::string_view::npos) {
+    auto normalized = std::make_shared<HeldRowBuffer<std::string>>(
+      markdown_utils::NormalizeMarkdown(content));
+    const std::string_view text = normalized->held;
+    return {std::move(normalized), text};
+  }
 
-	return {std::move(memory.buffer), content};
+  return {std::move(memory.buffer), content};
 }
 
 //===--------------------------------------------------------------------===//
 // Section Processing
 //===--------------------------------------------------------------------===//
 
-std::vector<markdown_utils::MarkdownSection>
-MarkdownReader::ProcessSections(std::string_view content, const MarkdownReadOptions &options, bool include_content) {
-	// Calculate effective max_level based on max_depth
-	// max_depth is relative to min_level (depth 1 = only min_level headings)
-	int32_t effective_max_level = std::min(options.max_level, options.min_level + options.max_depth - 1);
+std::vector<markdown_utils::MarkdownSection> MarkdownReader::ProcessSections(
+  std::string_view content, const MarkdownReadOptions& options,
+  bool include_content) {
+  // Calculate effective max_level based on max_depth
+  // max_depth is relative to min_level (depth 1 = only min_level headings)
+  int32_t effective_max_level =
+    std::min(options.max_level, options.min_level + options.max_depth - 1);
 
-	return markdown_utils::ParseSections(content, options.min_level, effective_max_level, include_content,
-	                                     options.content_mode, options.max_content_length);
+  return markdown_utils::ParseSections(
+    content, options.min_level, effective_max_level, include_content,
+    options.content_mode, options.max_content_length);
 }
 
-} // namespace duckdb
+}  // namespace duckdb

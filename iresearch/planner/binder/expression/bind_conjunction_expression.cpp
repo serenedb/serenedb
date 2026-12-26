@@ -16,26 +16,28 @@
 
 namespace duckdb {
 
-BindResult ExpressionBinder::BindExpression(ConjunctionExpression &expr, idx_t depth) {
-	// first try to bind the children of the case expression
-	ErrorData error;
-	std::vector<std::unique_ptr<Expression>> children;
-	for (idx_t i = 0; i < expr.GetChildrenMutable().size(); i++) {
-		children.push_back(BindChild(expr.GetChildrenMutable()[i], depth, error));
-	}
-	if (error.HasError()) {
-		return BindResult(std::move(error));
-	}
-	// the children have been successfully resolved
-	// cast the input types to boolean (if necessary)
-	// and construct the bound conjunction expression
-	auto result = std::make_unique<BoundConjunctionExpression>(expr.GetExpressionType());
-	for (auto &child : children) {
-		result->GetChildrenMutable().push_back(
-		    BoundCastExpression::AddCastToType(binder, std::move(child), LogicalType::BOOLEAN));
-	}
-	// now create the bound conjunction expression
-	return BindResult(std::move(result));
+BindResult ExpressionBinder::BindExpression(ConjunctionExpression& expr,
+                                            idx_t depth) {
+  // first try to bind the children of the case expression
+  ErrorData error;
+  std::vector<std::unique_ptr<Expression>> children;
+  for (idx_t i = 0; i < expr.GetChildrenMutable().size(); i++) {
+    children.push_back(BindChild(expr.GetChildrenMutable()[i], depth, error));
+  }
+  if (error.HasError()) {
+    return BindResult(std::move(error));
+  }
+  // the children have been successfully resolved
+  // cast the input types to boolean (if necessary)
+  // and construct the bound conjunction expression
+  auto result =
+    std::make_unique<BoundConjunctionExpression>(expr.GetExpressionType());
+  for (auto& child : children) {
+    result->GetChildrenMutable().push_back(BoundCastExpression::AddCastToType(
+      binder, std::move(child), LogicalType::BOOLEAN));
+  }
+  // now create the bound conjunction expression
+  return BindResult(std::move(result));
 }
 
-} // namespace duckdb
+}  // namespace duckdb

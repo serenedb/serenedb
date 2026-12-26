@@ -31,8 +31,8 @@ namespace duckdb_shell {
 // against a pg-wire endpoint and psql's table output on top of
 // everything SHELL has.
 enum class ShellSubcommand : uint8_t {
-	SHELL, // `serenedb shell`
-	PSQL,  // `serenedb psql`
+  SHELL,  // `serenedb shell`
+  PSQL,   // `serenedb psql`
 };
 
 // Public entry point. Parses argv, opens the database, runs init / -cmd /
@@ -40,6 +40,6 @@ enum class ShellSubcommand : uint8_t {
 // the help layout and (for PSQL) turns on the auto-ATTACH wiring after
 // option parsing. argv is read but never modified, so callers may pass
 // the unmodified main() argv directly.
-int Run(int argc, char **argv, ShellSubcommand subcommand);
+int Run(int argc, char** argv, ShellSubcommand subcommand);
 
-} // namespace duckdb_shell
+}  // namespace duckdb_shell

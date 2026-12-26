@@ -113,4 +113,4 @@ class ShowRef;
 class SampleOptions;
 class MergeIntoAction;
 
-} // namespace duckdb
+}  // namespace duckdb

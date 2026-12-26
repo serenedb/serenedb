@@ -18,13 +18,15 @@ namespace duckdb {
 class BoundFunctionExpression;
 
 class ConcatFlatteningRule : public Rule {
-public:
-	explicit ConcatFlatteningRule(ExpressionRewriter &rewriter);
+ public:
+  explicit ConcatFlatteningRule(ExpressionRewriter& rewriter);
 
-	std::unique_ptr<Expression> Apply(LogicalOperator &op, std::vector<std::reference_wrapper<Expression>> &bindings, bool &changes_made,
-	                             bool is_root) override;
+  std::unique_ptr<Expression> Apply(
+    LogicalOperator& op,
+    std::vector<std::reference_wrapper<Expression>>& bindings,
+    bool& changes_made, bool is_root) override;
 
-	static bool IsConcatOperator(const BoundFunctionExpression &function);
+  static bool IsConcatOperator(const BoundFunctionExpression& function);
 };
 
-} // namespace duckdb
+}  // namespace duckdb

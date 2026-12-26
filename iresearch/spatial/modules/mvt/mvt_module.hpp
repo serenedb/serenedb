@@ -15,6 +15,6 @@ namespace duckdb {
 
 class BuiltinFunctions;
 
-void RegisterMapboxVectorTileModule(BuiltinFunctions &loader);
+void RegisterMapboxVectorTileModule(BuiltinFunctions& loader);
 
-} // namespace duckdb
+}  // namespace duckdb

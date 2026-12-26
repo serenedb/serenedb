@@ -19,21 +19,20 @@ namespace duckdb {
 
 //! PhysicalPivot implements the physical PIVOT operation
 class PhysicalPivot : public PhysicalOperator {
-public:
-	PhysicalPivot(PhysicalPlan &physical_plan, std::vector<LogicalType> types, PhysicalOperator &child,
-	              BoundPivotInfo bound_pivot);
+ public:
+  PhysicalPivot(PhysicalPlan& physical_plan, std::vector<LogicalType> types,
+                PhysicalOperator& child, BoundPivotInfo bound_pivot);
 
-	BoundPivotInfo bound_pivot;
-	//! The empty aggregate values
-	std::vector<Value> empty_aggregates;
+  BoundPivotInfo bound_pivot;
+  //! The empty aggregate values
+  std::vector<Value> empty_aggregates;
 
-public:
-	OperatorResultType Execute(ExecutionContext &context, DataChunk &input, DataChunk &chunk,
-	                           GlobalOperatorState &gstate, OperatorState &state) const override;
+ public:
+  OperatorResultType Execute(ExecutionContext& context, DataChunk& input,
+                             DataChunk& chunk, GlobalOperatorState& gstate,
+                             OperatorState& state) const override;
 
-	bool ParallelOperator() const override {
-		return true;
-	}
+  bool ParallelOperator() const override { return true; }
 };
 
-} // namespace duckdb
+}  // namespace duckdb

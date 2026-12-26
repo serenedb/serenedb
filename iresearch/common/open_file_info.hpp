@@ -11,55 +11,60 @@
 
 #pragma once
 
-#include "iresearch/common/common.hpp"
 #include <memory>
 #include <optional>
+
+#include "iresearch/common/common.hpp"
 #include "iresearch/common/types/value.hpp"
 
 namespace duckdb {
 
 struct ExtendedOpenFileInfo {
-	irs::containers::NodeHashMap<std::string, Value> options;
-	optional_idx file_size;
-	std::optional<timestamp_t> last_modified;
-	std::optional<std::string> etag;
-	std::optional<bool> directory;
+  irs::containers::NodeHashMap<std::string, Value> options;
+  optional_idx file_size;
+  std::optional<timestamp_t> last_modified;
+  std::optional<std::string> etag;
+  std::optional<bool> directory;
 
-public:
-	//! Read an option as a T - returns false when the option is not set, throws when it is set to a value
-	//! that cannot be read as a T. Only the types specialized below are supported
-	template <class T>
-	bool TryGetOption(const std::string &name, T &result) const;
-	void SetOption(const std::string &name, const Value &value);
+ public:
+  //! Read an option as a T - returns false when the option is not set, throws
+  //! when it is set to a value that cannot be read as a T. Only the types
+  //! specialized below are supported
+  template<typename T>
+  bool TryGetOption(const std::string& name, T& result) const;
+  void SetOption(const std::string& name, const Value& value);
 };
 
 //! A boolean option - anything that casts to BOOLEAN is accepted
-template <>
-DUCKDB_API bool ExtendedOpenFileInfo::TryGetOption(const std::string &name, bool &result) const;
-//! A string option - VARCHAR and BLOB are read back as-is, other values as their text representation
-template <>
-DUCKDB_API bool ExtendedOpenFileInfo::TryGetOption(const std::string &name, std::string &result) const;
+template<>
+bool ExtendedOpenFileInfo::TryGetOption(const std::string& name,
+                                        bool& result) const;
+//! A string option - VARCHAR and BLOB are read back as-is, other values as
+//! their text representation
+template<>
+bool ExtendedOpenFileInfo::TryGetOption(const std::string& name,
+                                        std::string& result) const;
 //! An unsigned integer option - anything that casts to UBIGINT is accepted
-template <>
-DUCKDB_API bool ExtendedOpenFileInfo::TryGetOption(const std::string &name, idx_t &result) const;
+template<>
+bool ExtendedOpenFileInfo::TryGetOption(const std::string& name,
+                                        idx_t& result) const;
 //! A timestamp option - anything that casts to TIMESTAMP is accepted
-template <>
-DUCKDB_API bool ExtendedOpenFileInfo::TryGetOption(const std::string &name, timestamp_t &result) const;
+template<>
+bool ExtendedOpenFileInfo::TryGetOption(const std::string& name,
+                                        timestamp_t& result) const;
 
 struct OpenFileInfo {
-	OpenFileInfo() = default;
-	OpenFileInfo(std::string path_p) // NOLINT: allow implicit conversion from string
-	    : path(std::move(path_p)) {
-	}
+  OpenFileInfo() = default;
+  OpenFileInfo(
+    std::string path_p)  // NOLINT: allow implicit conversion from string
+    : path(std::move(path_p)) {}
 
-	std::string path;
-	std::shared_ptr<ExtendedOpenFileInfo> extended_info;
-	optional_idx file_index;
+  std::string path;
+  std::shared_ptr<ExtendedOpenFileInfo> extended_info;
+  optional_idx file_index;
 
-public:
-	bool operator<(const OpenFileInfo &rhs) const {
-		return path < rhs.path;
-	}
+ public:
+  bool operator<(const OpenFileInfo& rhs) const { return path < rhs.path; }
 };
 
-} // namespace duckdb
+}  // namespace duckdb

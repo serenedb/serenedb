@@ -11,12 +11,14 @@
 
 #pragma once
 
+#include "iresearch/common/identifier.hpp"
 #include "iresearch/parser/tableref/pivotref.hpp"
 
-#include "iresearch/common/identifier.hpp"
 namespace duckdb {
+
 struct UnpivotNameValues {
-	std::vector<Identifier> unpivot_names;
-	PivotColumn column;
+  std::vector<Identifier> unpivot_names;
+  PivotColumn column;
 };
-} // namespace duckdb
+
+}  // namespace duckdb

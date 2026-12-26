@@ -19,23 +19,26 @@ class ColumnAliasBinder;
 
 //! The Projection binder
 class ProjectionBinder : public ExpressionBinder {
-public:
-	ProjectionBinder(Binder &binder, ClientContext &context, TableIndex proj_index,
-	                 std::vector<std::unique_ptr<Expression>> &proj_expressions, std::string clause);
+ public:
+  ProjectionBinder(Binder& binder, ClientContext& context,
+                   TableIndex proj_index,
+                   std::vector<std::unique_ptr<Expression>>& proj_expressions,
+                   std::string clause);
 
-protected:
-	BindResult BindExpression(std::unique_ptr<ParsedExpression> &expr_ptr, idx_t depth,
-	                          bool root_expression = false) override;
+ protected:
+  BindResult BindExpression(std::unique_ptr<ParsedExpression>& expr_ptr,
+                            idx_t depth, bool root_expression = false) override;
 
-	std::string UnsupportedAggregateMessage() override;
+  std::string UnsupportedAggregateMessage() override;
 
-	BindResult BindColumnRef(std::unique_ptr<ParsedExpression> &expr_ptr, idx_t depth, bool root_expression);
+  BindResult BindColumnRef(std::unique_ptr<ParsedExpression>& expr_ptr,
+                           idx_t depth, bool root_expression);
 
-private:
-	TableIndex proj_index;
-	std::vector<std::unique_ptr<Expression>> &proj_expressions;
-	std::string clause;
-	bool in_child_projection = false;
+ private:
+  TableIndex proj_index;
+  std::vector<std::unique_ptr<Expression>>& proj_expressions;
+  std::string clause;
+  bool in_child_projection = false;
 };
 
-} // namespace duckdb
+}  // namespace duckdb

@@ -11,39 +11,41 @@
 
 #pragma once
 
+#include "iresearch/parser/parsed_expression.hpp"
 #include "iresearch/parser/query_node.hpp"
 #include "iresearch/parser/tableref.hpp"
-#include "iresearch/parser/parsed_expression.hpp"
 
 namespace duckdb {
+
 class Serializer;
 class Deserializer;
 
 //! DeleteQueryNode represents a DELETE DML statement as a QueryNode,
 //! enabling serialization and use as a CTE body.
 class DeleteQueryNode : public QueryNode {
-public:
-	static constexpr const QueryNodeType TYPE = QueryNodeType::DELETE_QUERY_NODE;
+ public:
+  static constexpr const QueryNodeType TYPE = QueryNodeType::DELETE_QUERY_NODE;
 
-public:
-	DeleteQueryNode();
+ public:
+  DeleteQueryNode();
 
-	//! The condition for the DELETE (WHERE clause)
-	std::unique_ptr<ParsedExpression> condition;
-	//! The table to delete from
-	std::unique_ptr<TableRef> table;
-	//! USING clauses
-	std::vector<std::unique_ptr<TableRef>> using_clauses;
-	//! keep track of optional returningList if statement contains a RETURNING keyword
-	std::vector<std::unique_ptr<ParsedExpression>> returning_list;
+  //! The condition for the DELETE (WHERE clause)
+  std::unique_ptr<ParsedExpression> condition;
+  //! The table to delete from
+  std::unique_ptr<TableRef> table;
+  //! USING clauses
+  std::vector<std::unique_ptr<TableRef>> using_clauses;
+  //! keep track of optional returningList if statement contains a RETURNING
+  //! keyword
+  std::vector<std::unique_ptr<ParsedExpression>> returning_list;
 
-public:
-	std::string ToString() const override;
-	bool Equals(const QueryNode *other) const override;
-	std::unique_ptr<QueryNode> Copy() const override;
+ public:
+  std::string ToString() const override;
+  bool Equals(const QueryNode* other) const override;
+  std::unique_ptr<QueryNode> Copy() const override;
 
-	void Serialize(Serializer &serializer) const override;
-	static std::unique_ptr<QueryNode> Deserialize(Deserializer &deserializer);
+  void Serialize(Serializer& serializer) const override;
+  static std::unique_ptr<QueryNode> Deserialize(Deserializer& deserializer);
 };
 
-} // namespace duckdb
+}  // namespace duckdb

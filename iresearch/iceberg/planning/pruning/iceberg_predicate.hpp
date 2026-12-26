@@ -11,20 +11,21 @@
 
 #pragma once
 
-#include "iresearch/planner/filter/expression_filter.hpp"
-
-#include "iresearch/iceberg/core/expression/iceberg_transform.hpp"
 #include "iresearch/iceberg/core/expression/iceberg_predicate_stats.hpp"
+#include "iresearch/iceberg/core/expression/iceberg_transform.hpp"
+#include "iresearch/planner/filter/expression_filter.hpp"
 
 namespace duckdb {
 
 struct IcebergPredicate {
-public:
-	IcebergPredicate() = delete;
+ public:
+  IcebergPredicate() = delete;
 
-public:
-	static bool MatchBounds(ClientContext &context, const ExpressionFilter &filter, const IcebergPredicateStats &stats,
-	                        const IcebergTransform &transform);
+ public:
+  static bool MatchBounds(ClientContext& context,
+                          const ExpressionFilter& filter,
+                          const IcebergPredicateStats& stats,
+                          const IcebergTransform& transform);
 };
 
-} // namespace duckdb
+}  // namespace duckdb

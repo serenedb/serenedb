@@ -24,12 +24,13 @@
 #include "iresearch/planner/logical_operator.hpp"
 
 namespace duckdb {
+
 class ClientContext;
 class Optimizer;
 
 struct OptimizerPassInput {
-	ClientContext &context;
-	Optimizer &optimizer;
+  ClientContext& context;
+  Optimizer& optimizer;
 };
 
-} // namespace duckdb
+}  // namespace duckdb

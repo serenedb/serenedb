@@ -16,21 +16,22 @@
 
 namespace duckdb {
 
-std::unique_ptr<LogicalOperator> FilterPullup::PullupFilter(std::unique_ptr<LogicalOperator> op) {
-	D_ASSERT(op->type == LogicalOperatorType::LOGICAL_FILTER);
+std::unique_ptr<LogicalOperator> FilterPullup::PullupFilter(
+  std::unique_ptr<LogicalOperator> op) {
+  D_ASSERT(op->type == LogicalOperatorType::LOGICAL_FILTER);
 
-	auto &filter = op->Cast<LogicalFilter>();
-	if (can_pullup && !filter.HasProjectionMap()) {
-		std::unique_ptr<LogicalOperator> child = std::move(op->children[0]);
-		child = Rewrite(std::move(child));
-		// moving filter's expressions
-		for (idx_t i = 0; i < op->expressions.size(); ++i) {
-			filters_expr_pullup.push_back(std::move(op->expressions[i]));
-		}
-		return child;
-	}
-	RewriteChild(*op, 0);
-	return op;
+  auto& filter = op->Cast<LogicalFilter>();
+  if (can_pullup && !filter.HasProjectionMap()) {
+    std::unique_ptr<LogicalOperator> child = std::move(op->children[0]);
+    child = Rewrite(std::move(child));
+    // moving filter's expressions
+    for (idx_t i = 0; i < op->expressions.size(); ++i) {
+      filters_expr_pullup.push_back(std::move(op->expressions[i]));
+    }
+    return child;
+  }
+  RewriteChild(*op, 0);
+  return op;
 }
 
-} // namespace duckdb
+}  // namespace duckdb

@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "server/utils/build_info.h"
+#include "server/utils/build_info.hpp"
 
 #include <absl/strings/str_cat.h>
 

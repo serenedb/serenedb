@@ -17,26 +17,30 @@
 #include "iresearch/execution/operator/aggregate/aggregate_object.hpp"
 
 namespace duckdb {
+
 class BufferManager;
 
 class BaseAggregateHashTable {
-public:
-	BaseAggregateHashTable(ClientContext &context, Allocator &allocator, const std::vector<AggregateObject> &aggregates,
-	                       std::vector<LogicalType> payload_types);
-	virtual ~BaseAggregateHashTable() = default;
+ public:
+  BaseAggregateHashTable(ClientContext& context, Allocator& allocator,
+                         const std::vector<AggregateObject>& aggregates,
+                         std::vector<LogicalType> payload_types);
+  virtual ~BaseAggregateHashTable() = default;
 
-protected:
-	static bool AllAggregatesClustered(const std::vector<AggregateObject> &aggregates);
-	static idx_t CountAggregatesClustered(const std::vector<AggregateObject> &aggregates);
+ protected:
+  static bool AllAggregatesClustered(
+    const std::vector<AggregateObject>& aggregates);
+  static idx_t CountAggregatesClustered(
+    const std::vector<AggregateObject>& aggregates);
 
-	Allocator &allocator;
-	BufferManager &buffer_manager;
-	//! A helper for managing offsets into the data buffers
-	std::shared_ptr<TupleDataLayout> layout_ptr;
-	//! The types of the payload columns stored in the hashtable
-	std::vector<LogicalType> payload_types;
-	//! Intermediate structures and data for aggregate filters
-	AggregateFilterDataSet filter_set;
+  Allocator& allocator;
+  BufferManager& buffer_manager;
+  //! A helper for managing offsets into the data buffers
+  std::shared_ptr<TupleDataLayout> layout_ptr;
+  //! The types of the payload columns stored in the hashtable
+  std::vector<LogicalType> payload_types;
+  //! Intermediate structures and data for aggregate filters
+  AggregateFilterDataSet filter_set;
 };
 
-} // namespace duckdb
+}  // namespace duckdb

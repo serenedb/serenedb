@@ -16,28 +16,30 @@
 namespace duckdb {
 
 class SequenceBuffer : public VectorBuffer {
-public:
-	explicit SequenceBuffer(int64_t start, int64_t increment, count_t seq_count);
+ public:
+  explicit SequenceBuffer(int64_t start, int64_t increment, count_t seq_count);
 
-	int64_t start;
-	int64_t increment;
+  int64_t start;
+  int64_t increment;
 
-public:
-	idx_t Capacity() const override {
-		return Size();
-	}
-	idx_t GetDataSize(const LogicalType &type, idx_t count) const override;
-	idx_t GetAllocationSize() const override;
-	std::string ToString(const LogicalType &type, idx_t count) const override;
-	Value GetValue(const LogicalType &type, idx_t index) const override;
-	bool TrySerialize(Serializer &serializer, const LogicalType &type, bool compressed_serialization) const override;
-	static std::shared_ptr<VectorBuffer> Deserialize(Deserializer &deserializer, const LogicalType &type, idx_t count);
+ public:
+  idx_t Capacity() const override { return Size(); }
+  idx_t GetDataSize(const LogicalType& type, idx_t count) const override;
+  idx_t GetAllocationSize() const override;
+  std::string ToString(const LogicalType& type, idx_t count) const override;
+  Value GetValue(const LogicalType& type, idx_t index) const override;
+  bool TrySerialize(Serializer& serializer, const LogicalType& type,
+                    bool compressed_serialization) const override;
+  static std::shared_ptr<VectorBuffer> Deserialize(Deserializer& deserializer,
+                                                   const LogicalType& type,
+                                                   idx_t count);
 
-protected:
-	std::shared_ptr<VectorBuffer> FlattenSliceInternal(const LogicalType &type, const SelectionVector &sel,
-	                                              idx_t count) const override;
+ protected:
+  std::shared_ptr<VectorBuffer> FlattenSliceInternal(
+    const LogicalType& type, const SelectionVector& sel,
+    idx_t count) const override;
 };
 
 struct SequenceVector {};
 
-} // namespace duckdb
+}  // namespace duckdb

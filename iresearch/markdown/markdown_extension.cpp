@@ -19,13 +19,13 @@
 
 namespace duckdb {
 
-void RegisterMarkdown(BuiltinFunctions &loader) {
-	MarkdownReader::RegisterFunction(loader);
-	MarkdownFunctions::Register(loader);
-	MarkdownExtractionFunctions::Register(loader);
-	MdBlockFunctions::Register(loader);
-	MarkdownTypes::Register(loader);
-	MarkdownCopyFunction::Register(loader);
+void RegisterMarkdown(BuiltinFunctions& loader) {
+  MarkdownReader::RegisterFunction(loader);
+  MarkdownFunctions::Register(loader);
+  MarkdownExtractionFunctions::Register(loader);
+  MdBlockFunctions::Register(loader);
+  MarkdownTypes::Register(loader);
+  MarkdownCopyFunction::Register(loader);
 }
 
-} // namespace duckdb
+}  // namespace duckdb

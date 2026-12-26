@@ -15,6 +15,6 @@ namespace duckdb {
 
 class BuiltinFunctions;
 
-void RegisterOSMModule(BuiltinFunctions &loader);
+void RegisterOSMModule(BuiltinFunctions& loader);
 
-} // namespace duckdb
+}  // namespace duckdb

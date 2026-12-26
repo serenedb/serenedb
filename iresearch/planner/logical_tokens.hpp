@@ -58,4 +58,4 @@ class LogicalUnnest;
 class LogicalUpdate;
 class LogicalWindow;
 
-} // namespace duckdb
+}  // namespace duckdb

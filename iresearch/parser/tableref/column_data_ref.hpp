@@ -11,39 +11,41 @@
 
 #pragma once
 
-#include "iresearch/parser/tableref.hpp"
 #include "iresearch/common/optionally_owned_ptr.hpp"
 #include "iresearch/common/types/column/column_data_collection.hpp"
+#include "iresearch/parser/tableref.hpp"
 
 namespace duckdb {
 
 //! Represents a TableReference to a materialized result
 class ColumnDataRef : public TableRef {
-public:
-	static constexpr const TableReferenceType TYPE = TableReferenceType::COLUMN_DATA;
+ public:
+  static constexpr const TableReferenceType TYPE =
+    TableReferenceType::COLUMN_DATA;
 
-public:
-	explicit ColumnDataRef(optionally_owned_ptr<ColumnDataCollection> collection_p,
-	                       std::vector<Identifier> expected_names = std::vector<Identifier>());
+ public:
+  explicit ColumnDataRef(
+    optionally_owned_ptr<ColumnDataCollection> collection_p,
+    std::vector<Identifier> expected_names = std::vector<Identifier>());
 
-public:
-	//! The set of expected names
-	std::vector<Identifier> expected_names;
-	//! (Optionally) the owned collection
-	optionally_owned_ptr<ColumnDataCollection> collection;
+ public:
+  //! The set of expected names
+  std::vector<Identifier> expected_names;
+  //! (Optionally) the owned collection
+  optionally_owned_ptr<ColumnDataCollection> collection;
 
-public:
-	std::string ToString() const override;
-	bool Equals(const TableRef &other_p) const override;
+ public:
+  std::string ToString() const override;
+  bool Equals(const TableRef& other_p) const override;
 
-	std::unique_ptr<TableRef> Copy() override;
+  std::unique_ptr<TableRef> Copy() override;
 
-	//! Deserializes a blob back into a ColumnDataRef
-	void Serialize(Serializer &serializer) const override;
-	static std::unique_ptr<TableRef> Deserialize(Deserializer &source);
+  //! Deserializes a blob back into a ColumnDataRef
+  void Serialize(Serializer& serializer) const override;
+  static std::unique_ptr<TableRef> Deserialize(Deserializer& source);
 };
 
-optionally_owned_ptr<ColumnDataCollection>
-CopyCollection(const optionally_owned_ptr<ColumnDataCollection> &collection);
+optionally_owned_ptr<ColumnDataCollection> CopyCollection(
+  const optionally_owned_ptr<ColumnDataCollection>& collection);
 
-} // namespace duckdb
+}  // namespace duckdb

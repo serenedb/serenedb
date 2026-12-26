@@ -15,11 +15,12 @@
 
 namespace duckdb {
 
-PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalSecureView &op) {
-	D_ASSERT(op.children.size() == 1);
-	auto &plan = CreatePlan(*op.children[0]);
-	return Make<PhysicalSecureView>(plan, op.view_name, op.pushed_filters, op.EstimateCardinality(context),
-	                                !op.propagate_statistics);
+PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalSecureView& op) {
+  D_ASSERT(op.children.size() == 1);
+  auto& plan = CreatePlan(*op.children[0]);
+  return Make<PhysicalSecureView>(plan, op.view_name, op.pushed_filters,
+                                  op.EstimateCardinality(context),
+                                  !op.propagate_statistics);
 }
 
-} // namespace duckdb
+}  // namespace duckdb

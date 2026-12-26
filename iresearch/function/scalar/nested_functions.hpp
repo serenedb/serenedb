@@ -11,85 +11,82 @@
 
 #pragma once
 
+#include "iresearch/common/serializer/deserializer.hpp"
+#include "iresearch/common/serializer/serializer.hpp"
 #include "iresearch/common/vector/list_vector.hpp"
+#include "iresearch/function/built_in_functions.hpp"
 #include "iresearch/function/function_set.hpp"
 #include "iresearch/function/scalar_function.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
-#include "iresearch/function/built_in_functions.hpp"
-#include "iresearch/common/serializer/serializer.hpp"
-#include "iresearch/common/serializer/deserializer.hpp"
 
 namespace duckdb {
 
 struct ListArgFunctor {
-	static Vector &GetList(Vector &list) {
-		return list;
-	}
-	static idx_t GetListSize(Vector &list) {
-		return ListVector::GetListSize(list);
-	}
-	static Vector &GetEntry(Vector &list) {
-		return ListVector::GetChildMutable(list);
-	}
+  static Vector& GetList(Vector& list) { return list; }
+  static idx_t GetListSize(Vector& list) {
+    return ListVector::GetListSize(list);
+  }
+  static Vector& GetEntry(Vector& list) {
+    return ListVector::GetChildMutable(list);
+  }
 };
 
 struct ContainsFunctor {
-	static inline bool Initialize() {
-		return false;
-	}
-	static inline bool UpdateResultEntries(idx_t child_idx) {
-		return true;
-	}
+  static inline bool Initialize() { return false; }
+  static inline bool UpdateResultEntries(idx_t child_idx) { return true; }
 };
 
 struct PositionFunctor {
-	static inline int32_t Initialize() {
-		return 0;
-	}
-	static inline int32_t UpdateResultEntries(idx_t child_idx) {
-		return UnsafeNumericCast<int32_t>(child_idx + 1);
-	}
+  static inline int32_t Initialize() { return 0; }
+  static inline int32_t UpdateResultEntries(idx_t child_idx) {
+    return UnsafeNumericCast<int32_t>(child_idx + 1);
+  }
 };
 
 struct MapUtil {
-	static void ReinterpretMap(Vector &target, const Vector &other);
+  static void ReinterpretMap(Vector& target, const Vector& other);
 };
 
-void StructPackFunction(DataChunk &args, ExpressionState &state, Vector &result);
+void StructPackFunction(DataChunk& args, ExpressionState& state,
+                        Vector& result);
 
 struct VariableReturnBindData : public FunctionData {
-	LogicalType stype;
+  LogicalType stype;
 
-	explicit VariableReturnBindData(LogicalType stype_p) : stype(std::move(stype_p)) {
-	}
+  explicit VariableReturnBindData(LogicalType stype_p)
+    : stype(std::move(stype_p)) {}
 
-	std::unique_ptr<FunctionData> Copy() const override {
-		return std::make_unique<VariableReturnBindData>(stype);
-	}
-	bool Equals(const FunctionData &other_p) const override {
-		auto &other = other_p.Cast<VariableReturnBindData>();
-		return stype == other.stype;
-	}
-	static void Serialize(Serializer &serializer, const optional_ptr<FunctionData> bind_data,
-	                      const BoundScalarFunction &function) {
-		auto &info = bind_data->Cast<VariableReturnBindData>();
-		serializer.WriteProperty(100, "variable_return_type", info.stype);
-	}
+  std::unique_ptr<FunctionData> Copy() const override {
+    return std::make_unique<VariableReturnBindData>(stype);
+  }
+  bool Equals(const FunctionData& other_p) const override {
+    auto& other = other_p.Cast<VariableReturnBindData>();
+    return stype == other.stype;
+  }
+  static void Serialize(Serializer& serializer,
+                        const optional_ptr<FunctionData> bind_data,
+                        const BoundScalarFunction& function) {
+    auto& info = bind_data->Cast<VariableReturnBindData>();
+    serializer.WriteProperty(100, "variable_return_type", info.stype);
+  }
 
-	static std::unique_ptr<FunctionData> Deserialize(Deserializer &deserializer, BoundScalarFunction &bound_function) {
-		auto stype = deserializer.ReadProperty<LogicalType>(100, "variable_return_type");
-		return std::make_unique<VariableReturnBindData>(std::move(stype));
-	}
+  static std::unique_ptr<FunctionData> Deserialize(
+    Deserializer& deserializer, BoundScalarFunction& bound_function) {
+    auto stype =
+      deserializer.ReadProperty<LogicalType>(100, "variable_return_type");
+    return std::make_unique<VariableReturnBindData>(std::move(stype));
+  }
 };
 
-template <typename T, typename Map>
+template<typename T, typename Map>
 struct HistogramAggState {
-	Map *hist;
+  Map* hist;
 };
 
 ScalarFunction GetKeyExtractFunction();
 ScalarFunction GetIndexExtractFunction();
 ScalarFunction GetExtractAtFunction();
-std::unique_ptr<Expression> ExtractField(std::unique_ptr<Expression> value, idx_t field);
+std::unique_ptr<Expression> ExtractField(std::unique_ptr<Expression> value,
+                                         idx_t field);
 
-} // namespace duckdb
+}  // namespace duckdb

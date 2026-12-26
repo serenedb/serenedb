@@ -9,19 +9,18 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/parser/peg/transformer/peg_transformer.hpp"
-#include "iresearch/parser/expression/star_expression.hpp"
-#include "iresearch/common/enums/date_part_specifier.hpp"
-#include "iresearch/common/marked_name.hpp"
-
 #include <absl/functional/overload.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/strip.h>
 #include <fast_float/fast_float.h>
 
+#include "iresearch/common/enums/date_part_specifier.hpp"
+#include "iresearch/common/marked_name.hpp"
 #include "iresearch/parser/expression/columnref_expression.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"
+#include "iresearch/parser/expression/star_expression.hpp"
+#include "iresearch/parser/peg/transformer/peg_transformer.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
@@ -76,41 +75,45 @@ const ParsedExpression& WithoutPlus(const ParsedExpression& expression) {
 
 }  // namespace
 
-void PEGTransformerFactory::RegisterDefaultTransforms(ParsedGrammar &grammar) {
-	for (auto &generated : GeneratedTransforms()) {
-		grammar.SetTransform(generated.rule_name, generated.transform, generated.collapsible);
-	}
+void PEGTransformerFactory::RegisterDefaultTransforms(ParsedGrammar& grammar) {
+  for (auto& generated : GeneratedTransforms()) {
+    grammar.SetTransform(generated.rule_name, generated.transform,
+                         generated.collapsible);
+  }
 }
 
-std::span<std::reference_wrapper<ParseResult>> PEGTransformerFactory::ExtractParseResultsFromList(ParseResult &parse_result) {
-	// List(D) <- D (',' D)* ','?
-	return parse_result.Cast<ListParseResult>().GetChildren();
+std::span<std::reference_wrapper<ParseResult>>
+PEGTransformerFactory::ExtractParseResultsFromList(ParseResult& parse_result) {
+  // List(D) <- D (',' D)* ','?
+  return parse_result.Cast<ListParseResult>().GetChildren();
 }
 
-ParseResult &PEGTransformerFactory::ExtractResultFromParens(ParseResult &parse_result) {
-	// Parens(D) <- '(' D ')'
-	auto &list_pr = parse_result.Cast<ListParseResult>();
-	return list_pr.GetChild(1);
+ParseResult& PEGTransformerFactory::ExtractResultFromParens(
+  ParseResult& parse_result) {
+  // Parens(D) <- '(' D ')'
+  auto& list_pr = parse_result.Cast<ListParseResult>();
+  return list_pr.GetChild(1);
 }
 
-bool PEGTransformerFactory::ExpressionIsEmptyStar(const ParsedExpression &expr) {
-	if (expr.GetExpressionClass() != ExpressionClass::STAR) {
-		return false;
-	}
-	auto &star = expr.Cast<StarExpression>();
-	if (star.IsColumns() || star.Expression()) {
-		return false;
-	}
-	if (!star.ExcludeList().empty()) {
-		return false;
-	}
-	if (!star.ReplaceList().empty()) {
-		return false;
-	}
-	if (!star.RenameList().empty()) {
-		return false;
-	}
-	return true;
+bool PEGTransformerFactory::ExpressionIsEmptyStar(
+  const ParsedExpression& expr) {
+  if (expr.GetExpressionClass() != ExpressionClass::STAR) {
+    return false;
+  }
+  auto& star = expr.Cast<StarExpression>();
+  if (star.IsColumns() || star.Expression()) {
+    return false;
+  }
+  if (!star.ExcludeList().empty()) {
+    return false;
+  }
+  if (!star.ReplaceList().empty()) {
+    return false;
+  }
+  if (!star.RenameList().empty()) {
+    return false;
+  }
+  return true;
 }
 
 void PEGTransformerFactory::ThrowRedundantOptions() {
@@ -224,27 +227,28 @@ sdb::catalog::Options PEGTransformerFactory::ValuesOf(
   return values;
 }
 
-LogicalType PEGTransformerFactory::GetIntervalTargetType(DatePartSpecifier date_part) {
-	switch (date_part) {
-	case DatePartSpecifier::YEAR:
-	case DatePartSpecifier::MONTH:
-	case DatePartSpecifier::DAY:
-	case DatePartSpecifier::WEEK:
-	case DatePartSpecifier::QUARTER:
-	case DatePartSpecifier::DECADE:
-	case DatePartSpecifier::CENTURY:
-	case DatePartSpecifier::MILLENNIUM:
-		return LogicalType::INTEGER;
-	case DatePartSpecifier::HOUR:
-	case DatePartSpecifier::MINUTE:
-	case DatePartSpecifier::MICROSECONDS:
-		return LogicalType::BIGINT;
-	case DatePartSpecifier::MILLISECONDS:
-	case DatePartSpecifier::SECOND:
-		return LogicalType::DOUBLE;
-	default:
-		throw InternalException("Unsupported interval post-fix");
-	}
+LogicalType PEGTransformerFactory::GetIntervalTargetType(
+  DatePartSpecifier date_part) {
+  switch (date_part) {
+    case DatePartSpecifier::YEAR:
+    case DatePartSpecifier::MONTH:
+    case DatePartSpecifier::DAY:
+    case DatePartSpecifier::WEEK:
+    case DatePartSpecifier::QUARTER:
+    case DatePartSpecifier::DECADE:
+    case DatePartSpecifier::CENTURY:
+    case DatePartSpecifier::MILLENNIUM:
+      return LogicalType::INTEGER;
+    case DatePartSpecifier::HOUR:
+    case DatePartSpecifier::MINUTE:
+    case DatePartSpecifier::MICROSECONDS:
+      return LogicalType::BIGINT;
+    case DatePartSpecifier::MILLISECONDS:
+    case DatePartSpecifier::SECOND:
+      return LogicalType::DOUBLE;
+    default:
+      throw InternalException("Unsupported interval post-fix");
+  }
 }
 
-} // namespace duckdb
+}  // namespace duckdb

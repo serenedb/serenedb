@@ -17,14 +17,15 @@
 namespace duckdb {
 
 struct TableColumn {
-	TableColumn() = default;
-	TableColumn(Identifier name_p, LogicalType type_p) : name(std::move(name_p)), type(std::move(type_p)) {
-	}
+  TableColumn() = default;
+  TableColumn(Identifier name_p, LogicalType type_p)
+    : name(std::move(name_p)), type(std::move(type_p)) {}
 
-	Identifier name;
-	LogicalType type;
+  Identifier name;
+  LogicalType type;
 };
 
-using virtual_column_map_t = irs::containers::NodeHashMap<column_t, TableColumn>;
+using virtual_column_map_t =
+  irs::containers::NodeHashMap<column_t, TableColumn>;
 
-} // namespace duckdb
+}  // namespace duckdb

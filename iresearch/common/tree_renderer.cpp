@@ -10,108 +10,120 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include "iresearch/common/tree_renderer.hpp"
-#include "iresearch/common/tree_renderer/text_tree_renderer.hpp"
-#include "iresearch/common/tree_renderer/json_tree_renderer.hpp"
-#include "iresearch/common/tree_renderer/html_tree_renderer.hpp"
-#include "iresearch/common/tree_renderer/graphviz_tree_renderer.hpp"
-#include "iresearch/common/tree_renderer/yaml_tree_renderer.hpp"
-#include "iresearch/common/tree_renderer/mermaid_tree_renderer.hpp"
-#include "iresearch/common/tree_renderer/compact_tree_renderer.hpp"
-#include "iresearch/main/profiler/profiler_print_format.hpp"
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/main/query_profiler.hpp"
-#include "iresearch/main/builtins.hpp"
-#include "iresearch/main/client_context.hpp"
 
 #include <absl/strings/match.h>
 #include <absl/strings/str_join.h>
+
+#include "iresearch/common/exception.hpp"
+#include "iresearch/common/string_util.hpp"
+#include "iresearch/common/tree_renderer/compact_tree_renderer.hpp"
+#include "iresearch/common/tree_renderer/graphviz_tree_renderer.hpp"
+#include "iresearch/common/tree_renderer/html_tree_renderer.hpp"
+#include "iresearch/common/tree_renderer/json_tree_renderer.hpp"
+#include "iresearch/common/tree_renderer/mermaid_tree_renderer.hpp"
+#include "iresearch/common/tree_renderer/text_tree_renderer.hpp"
+#include "iresearch/common/tree_renderer/yaml_tree_renderer.hpp"
+#include "iresearch/main/builtins.hpp"
+#include "iresearch/main/client_context.hpp"
+#include "iresearch/main/profiler/profiler_print_format.hpp"
+#include "iresearch/main/query_profiler.hpp"
 
 namespace duckdb {
 
 //===--------------------------------------------------------------------===//
 // Profiler output (base implementations)
 //===--------------------------------------------------------------------===//
-void TreeRenderer::RenderProfiler(const QueryProfiler &profiler, BaseTreeRenderer &ss) {
-	// by default, render the profiling node tree using this renderer (covers HTML/GraphViz/Mermaid)
-	profiler.RenderProfilingNodeTree(*this, ss);
+void TreeRenderer::RenderProfiler(const QueryProfiler& profiler,
+                                  BaseTreeRenderer& ss) {
+  // by default, render the profiling node tree using this renderer (covers
+  // HTML/GraphViz/Mermaid)
+  profiler.RenderProfilingNodeTree(*this, ss);
 }
 
 std::unique_ptr<BaseTreeRenderer> TreeRenderer::GetPrintRenderer() {
-	return std::make_unique<PrinterTreeRenderer>();
+  return std::make_unique<PrinterTreeRenderer>();
 }
 
 std::string TreeRenderer::RenderProfilerDisabled() {
-	return "Query profiling is disabled. Use 'PRAGMA enable_profiling;' to enable profiling!";
+  return "Query profiling is disabled. Use 'PRAGMA enable_profiling;' to "
+         "enable profiling!";
 }
 
 //===--------------------------------------------------------------------===//
 // Built-in print format registry
 //===--------------------------------------------------------------------===//
-template <class T>
+template<typename T>
 static std::unique_ptr<TreeRenderer> MakeRenderer() {
-	return std::make_unique<T>();
+  return std::make_unique<T>();
 }
 
 static std::unique_ptr<TreeRenderer> MakeNoOutputRenderer() {
-	// the "no_output" format renders nothing and so has no renderer
-	return nullptr;
+  // the "no_output" format renders nothing and so has no renderer
+  return nullptr;
 }
 
 struct ProfilerPrintFormatEntry {
-	const char *name;
-	std::unique_ptr<TreeRenderer> (*create_renderer)();
+  const char* name;
+  std::unique_ptr<TreeRenderer> (*create_renderer)();
 };
 
 static const ProfilerPrintFormatEntry PRINT_FORMATS[] = {
-    {"default", MakeRenderer<TextTreeRenderer>},
-    {"text", MakeRenderer<TextTreeRenderer>},
-    {"query_tree", MakeRenderer<TextTreeRenderer>},
-    {"query_tree_optimizer", MakeRenderer<TextTreeRenderer>},
-    // format that renders no output at all
-    {"no_output", MakeNoOutputRenderer},
-    {"json", MakeRenderer<JSONTreeRenderer>},
-    {"html", MakeRenderer<HTMLTreeRenderer>},
-    {"graphviz", MakeRenderer<GRAPHVIZTreeRenderer>},
-    {"yaml", MakeRenderer<YAMLTreeRenderer>},
-    {"mermaid", MakeRenderer<MermaidTreeRenderer>},
-    {"compact", MakeRenderer<CompactTreeRenderer>},
+  {"default", MakeRenderer<TextTreeRenderer>},
+  {"text", MakeRenderer<TextTreeRenderer>},
+  {"query_tree", MakeRenderer<TextTreeRenderer>},
+  {"query_tree_optimizer", MakeRenderer<TextTreeRenderer>},
+  // format that renders no output at all
+  {"no_output", MakeNoOutputRenderer},
+  {"json", MakeRenderer<JSONTreeRenderer>},
+  {"html", MakeRenderer<HTMLTreeRenderer>},
+  {"graphviz", MakeRenderer<GRAPHVIZTreeRenderer>},
+  {"yaml", MakeRenderer<YAMLTreeRenderer>},
+  {"mermaid", MakeRenderer<MermaidTreeRenderer>},
+  {"compact", MakeRenderer<CompactTreeRenderer>},
 };
 
-//! Look up the registry entry for a format name, throwing InvalidInputException (listing valid names) when unknown.
-static const ProfilerPrintFormatEntry &LookupProfilerPrintFormat(const std::string &name) {
-	for (auto &entry : PRINT_FORMATS) {
-		if (absl::EqualsIgnoreCase(name, entry.name)) {
-			return entry;
-		}
-	}
-	throw InvalidInputException(
-	    "\"%s\" is not a valid FORMAT argument, valid options are: %s", name,
-	    absl::StrJoin(PRINT_FORMATS, ", ",
-	                  [](std::string *out, const ProfilerPrintFormatEntry &entry) { out->append(entry.name); }));
+//! Look up the registry entry for a format name, throwing InvalidInputException
+//! (listing valid names) when unknown.
+static const ProfilerPrintFormatEntry& LookupProfilerPrintFormat(
+  const std::string& name) {
+  for (auto& entry : PRINT_FORMATS) {
+    if (absl::EqualsIgnoreCase(name, entry.name)) {
+      return entry;
+    }
+  }
+  throw InvalidInputException(
+    "\"%s\" is not a valid FORMAT argument, valid options are: %s", name,
+    absl::StrJoin(PRINT_FORMATS, ", ",
+                  [](std::string* out, const ProfilerPrintFormatEntry& entry) {
+                    out->append(entry.name);
+                  }));
 }
 
-std::unique_ptr<TreeRenderer> TreeRenderer::CreateRenderer(const std::string &name) {
-	return LookupProfilerPrintFormat(name).create_renderer();
+std::unique_ptr<TreeRenderer> TreeRenderer::CreateRenderer(
+  const std::string& name) {
+  return LookupProfilerPrintFormat(name).create_renderer();
 }
 
-std::unique_ptr<TreeRenderer> TreeRenderer::CreateRenderer(const ProfilerPrintFormat &format) {
-	return CreateRenderer(format.ToString());
+std::unique_ptr<TreeRenderer> TreeRenderer::CreateRenderer(
+  const ProfilerPrintFormat& format) {
+  return CreateRenderer(format.ToString());
 }
 
-std::unique_ptr<TreeRenderer> TreeRenderer::CreateRenderer(ClientContext &context, const std::string &name) {
-	if (auto renderer = CreateShellRenderer(context, name)) {
-		return renderer;
-	}
-	auto renderer = CreateRenderer(name);
-	if (renderer) {
-		renderer->Configure(context.config.profiling_renderer_settings);
-	}
-	return renderer;
+std::unique_ptr<TreeRenderer> TreeRenderer::CreateRenderer(
+  ClientContext& context, const std::string& name) {
+  if (auto renderer = CreateShellRenderer(context, name)) {
+    return renderer;
+  }
+  auto renderer = CreateRenderer(name);
+  if (renderer) {
+    renderer->Configure(context.config.profiling_renderer_settings);
+  }
+  return renderer;
 }
 
-std::unique_ptr<TreeRenderer> TreeRenderer::CreateRenderer(ClientContext &context, const ProfilerPrintFormat &format) {
-	return CreateRenderer(context, format.ToString());
+std::unique_ptr<TreeRenderer> TreeRenderer::CreateRenderer(
+  ClientContext& context, const ProfilerPrintFormat& format) {
+  return CreateRenderer(context, format.ToString());
 }
 
-} // namespace duckdb
+}  // namespace duckdb

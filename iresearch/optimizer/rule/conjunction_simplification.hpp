@@ -17,13 +17,16 @@ namespace duckdb {
 
 // The Conjunction Simplification rule rewrites conjunctions with a constant
 class ConjunctionSimplificationRule : public Rule {
-public:
-	explicit ConjunctionSimplificationRule(ExpressionRewriter &rewriter);
+ public:
+  explicit ConjunctionSimplificationRule(ExpressionRewriter& rewriter);
 
-	std::unique_ptr<Expression> Apply(LogicalOperator &op, std::vector<std::reference_wrapper<Expression>> &bindings, bool &changes_made,
-	                             bool is_root) override;
+  std::unique_ptr<Expression> Apply(
+    LogicalOperator& op,
+    std::vector<std::reference_wrapper<Expression>>& bindings,
+    bool& changes_made, bool is_root) override;
 
-	std::unique_ptr<Expression> RemoveExpression(BoundConjunctionExpression &conj, const Expression &expr);
+  std::unique_ptr<Expression> RemoveExpression(BoundConjunctionExpression& conj,
+                                               const Expression& expr);
 };
 
-} // namespace duckdb
+}  // namespace duckdb

@@ -16,30 +16,25 @@
 namespace duckdb {
 
 class BoundDefaultExpression : public Expression {
-public:
-	static constexpr const ExpressionClass TYPE = ExpressionClass::BOUND_DEFAULT;
+ public:
+  static constexpr const ExpressionClass TYPE = ExpressionClass::BOUND_DEFAULT;
 
-public:
-	explicit BoundDefaultExpression(LogicalType type = LogicalType())
-	    : Expression(ExpressionType::VALUE_DEFAULT, ExpressionClass::BOUND_DEFAULT, std::move(type)) {
-	}
+ public:
+  explicit BoundDefaultExpression(LogicalType type = LogicalType())
+    : Expression(ExpressionType::VALUE_DEFAULT, ExpressionClass::BOUND_DEFAULT,
+                 std::move(type)) {}
 
-public:
-	bool IsScalar() const override {
-		return false;
-	}
-	bool IsFoldable() const override {
-		return false;
-	}
+ public:
+  bool IsScalar() const override { return false; }
+  bool IsFoldable() const override { return false; }
 
-	std::string ToString() const override {
-		return "DEFAULT";
-	}
+  std::string ToString() const override { return "DEFAULT"; }
 
-	std::unique_ptr<Expression> Copy() const override {
-		return std::make_unique<BoundDefaultExpression>(return_type);
-	}
+  std::unique_ptr<Expression> Copy() const override {
+    return std::make_unique<BoundDefaultExpression>(return_type);
+  }
 
-	void Serialize(Serializer &serializer) const override;
+  void Serialize(Serializer& serializer) const override;
 };
-} // namespace duckdb
+
+}  // namespace duckdb

@@ -16,54 +16,54 @@
 #include "iresearch/parser/parsed_expression.hpp"
 
 namespace duckdb {
-//! ComparisonExpression represents a boolean comparison (e.g. =, >=, <>). Always returns a boolean
-//! and has two children.
+
+//! ComparisonExpression represents a boolean comparison (e.g. =, >=, <>).
+//! Always returns a boolean and has two children.
 class ComparisonExpression : public ParsedExpression {
-public:
-	static constexpr const ExpressionClass TYPE = ExpressionClass::COMPARISON;
+ public:
+  static constexpr const ExpressionClass TYPE = ExpressionClass::COMPARISON;
 
-public:
-	DUCKDB_API ComparisonExpression(ExpressionType type, std::unique_ptr<ParsedExpression> left,
-	                                std::unique_ptr<ParsedExpression> right);
+ public:
+  ComparisonExpression(ExpressionType type,
+                       std::unique_ptr<ParsedExpression> left,
+                       std::unique_ptr<ParsedExpression> right);
 
-public:
-	const ParsedExpression &Left() const {
-		return *left;
-	}
-	std::unique_ptr<ParsedExpression> &LeftMutable() {
-		return left;
-	}
-	const ParsedExpression &Right() const {
-		return *right;
-	}
-	std::unique_ptr<ParsedExpression> &RightMutable() {
-		return right;
-	}
-	std::string ToString() const override;
+ public:
+  const ParsedExpression& Left() const { return *left; }
+  std::unique_ptr<ParsedExpression>& LeftMutable() { return left; }
+  const ParsedExpression& Right() const { return *right; }
+  std::unique_ptr<ParsedExpression>& RightMutable() { return right; }
+  std::string ToString() const override;
 
-	bool Equals(const ParsedExpression &other) const override;
+  bool Equals(const ParsedExpression& other) const override;
 
-	std::unique_ptr<ParsedExpression> Copy() const override;
+  std::unique_ptr<ParsedExpression> Copy() const override;
 
-	void Serialize(Serializer &serializer) const override;
-	static std::unique_ptr<ParsedExpression> Deserialize(Deserializer &deserializer);
+  void Serialize(Serializer& serializer) const override;
+  static std::unique_ptr<ParsedExpression> Deserialize(
+    Deserializer& deserializer);
 
-public:
-	static bool IsRowConstructor(const ParsedExpression &expression);
-	static ExpressionType ValueComparison(ExpressionType type, const ParsedExpression &left,
-	                                      const ParsedExpression &right);
+ public:
+  static bool IsRowConstructor(const ParsedExpression& expression);
+  static ExpressionType ValueComparison(ExpressionType type,
+                                        const ParsedExpression& left,
+                                        const ParsedExpression& right);
 
-	template <class T>
-	static std::string ToString(ExpressionType type, const T &left, const T &right) {
-		return absl::StrCat("(", left.ToString(), " ", ExpressionTypeToOperator(type), " ", right.ToString(), ")");
-	}
+  template<typename T>
+  static std::string ToString(ExpressionType type, const T& left,
+                              const T& right) {
+    return absl::StrCat("(", left.ToString(), " ",
+                        ExpressionTypeToOperator(type), " ", right.ToString(),
+                        ")");
+  }
 
-private:
-	std::unique_ptr<ParsedExpression> left;
-	std::unique_ptr<ParsedExpression> right;
+ private:
+  std::unique_ptr<ParsedExpression> left;
+  std::unique_ptr<ParsedExpression> right;
 
-private:
-	explicit ComparisonExpression(ExpressionType type);
-	ComparisonExpression();
+ private:
+  explicit ComparisonExpression(ExpressionType type);
+  ComparisonExpression();
 };
-} // namespace duckdb
+
+}  // namespace duckdb

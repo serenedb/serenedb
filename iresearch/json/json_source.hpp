@@ -28,8 +28,9 @@
 namespace duckdb {
 
 class JsonSource : public ScanFile {
-public:
-	JsonSource(ClientContext &context, OpenFileInfo file, FileCompressionType compression);
+ public:
+  JsonSource(ClientContext& context, OpenFileInfo file,
+             FileCompressionType compression);
 };
 
-} // namespace duckdb
+}  // namespace duckdb

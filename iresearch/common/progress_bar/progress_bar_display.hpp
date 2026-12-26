@@ -14,14 +14,13 @@
 namespace duckdb {
 
 class ProgressBarDisplay {
-public:
-	ProgressBarDisplay() {
-	}
-	virtual ~ProgressBarDisplay() = default;
+ public:
+  ProgressBarDisplay() {}
+  virtual ~ProgressBarDisplay() = default;
 
-public:
-	virtual void Update(double percentage) = 0;
-	virtual void Finish() = 0;
+ public:
+  virtual void Update(double percentage) = 0;
+  virtual void Finish() = 0;
 };
 
-} // namespace duckdb
+}  // namespace duckdb

@@ -11,13 +11,13 @@
 
 #pragma once
 
-#include "iresearch/function/table_function.hpp"
 #include "iresearch/function/built_in_functions.hpp"
+#include "iresearch/function/table_function.hpp"
 
 namespace duckdb {
 
 struct SummaryTableFunction {
-	static void RegisterFunction(BuiltinFunctions &set);
+  static void RegisterFunction(BuiltinFunctions& set);
 };
 
-} // namespace duckdb
+}  // namespace duckdb

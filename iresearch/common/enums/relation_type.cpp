@@ -17,4 +17,4 @@ namespace duckdb {
 
 // LCOV_EXCL_STOP
 
-} // namespace duckdb
+}  // namespace duckdb

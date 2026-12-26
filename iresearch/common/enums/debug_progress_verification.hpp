@@ -16,12 +16,12 @@
 namespace duckdb {
 
 enum class DebugProgressVerification : uint8_t {
-	//! No verification (default)
-	NONE = 0,
-	//! Violations are written to the log (log type "ProgressVerification")
-	LOG = 1,
-	//! Violations that are not ignored fail the query
-	ERROR = 2
+  //! No verification (default)
+  NONE = 0,
+  //! Violations are written to the log (log type "ProgressVerification")
+  LOG = 1,
+  //! Violations that are not ignored fail the query
+  ERROR = 2,
 };
 
-} // namespace duckdb
+}  // namespace duckdb

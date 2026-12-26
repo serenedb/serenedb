@@ -15,26 +15,25 @@
 
 namespace duckdb {
 
-//! The LogicalOperatorMatcher class contains a set of matchers that can be used to match LogicalOperators
+//! The LogicalOperatorMatcher class contains a set of matchers that can be used
+//! to match LogicalOperators
 class LogicalOperatorMatcher {
-public:
-	virtual ~LogicalOperatorMatcher() = default;
+ public:
+  virtual ~LogicalOperatorMatcher() = default;
 
-	virtual bool Match(LogicalOperatorType type) = 0;
+  virtual bool Match(LogicalOperatorType type) = 0;
 };
 
-//! The SpecificLogicalTypeMatcher class matches only a single specified LogicalOperatorType
+//! The SpecificLogicalTypeMatcher class matches only a single specified
+//! LogicalOperatorType
 class SpecificLogicalTypeMatcher : public LogicalOperatorMatcher {
-public:
-	explicit SpecificLogicalTypeMatcher(LogicalOperatorType type) : type(type) {
-	}
+ public:
+  explicit SpecificLogicalTypeMatcher(LogicalOperatorType type) : type(type) {}
 
-	bool Match(LogicalOperatorType type) override {
-		return type == this->type;
-	}
+  bool Match(LogicalOperatorType type) override { return type == this->type; }
 
-private:
-	LogicalOperatorType type;
+ private:
+  LogicalOperatorType type;
 };
 
-} // namespace duckdb
+}  // namespace duckdb

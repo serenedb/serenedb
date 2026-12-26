@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "catalog/sequence.h"
+#include "catalog/sequence.hpp"
 
 #include <iresearch/common/vector/vector_iterator.hpp>
 #include <iresearch/common/vector/vector_writer.hpp>
@@ -28,12 +28,12 @@
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <optional>
 
-#include "catalog/definition.h"
+#include "catalog/definition.hpp"
 #include "catalog/privileges.hpp"
-#include "catalog/rights.h"
-#include "catalog/session.h"
-#include "pg/catalog/functions/functions.h"
-#include "pg/catalog/utils/lookup.h"
+#include "catalog/rights.hpp"
+#include "catalog/session.hpp"
+#include "pg/catalog/functions/functions.hpp"
+#include "pg/catalog/utils/lookup.hpp"
 
 using sdb::catalog::AclMode;
 using sdb::catalog::Kind;

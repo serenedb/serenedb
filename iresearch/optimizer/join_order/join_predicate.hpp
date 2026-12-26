@@ -16,119 +16,141 @@
 #include "iresearch/common/enums/join_type.hpp"
 #include "iresearch/common/optional_idx.hpp"
 #include "iresearch/common/reference_map.hpp"
-#include "iresearch/utils/containers/node_hash_set.hpp"
 #include "iresearch/optimizer/join_order/filter_info.hpp"
 #include "iresearch/planner/column_binding_map.hpp"
+#include "iresearch/utils/containers/node_hash_set.hpp"
 
 namespace duckdb {
 
-enum class JoinPredicateClass { INNER_EQUALITY, INNER_NON_EQUALITY, LEFT_JOIN, SEMI_ANTI_JOIN, OTHER };
+enum class JoinPredicateClass {
+  INNER_EQUALITY,
+  INNER_NON_EQUALITY,
+  LEFT_JOIN,
+  SEMI_ANTI_JOIN,
+  OTHER,
+};
 
 struct JoinOrderUtil {
-	//! Return the comparison type when the predicate expression itself is a comparison.
-	static ExpressionType GetJoinPredicateComparisonType(const FilterInfo &filter);
-	//! Classify the predicate for equivalence closure, denominator assembly and cost-model use.
-	static JoinPredicateClass ClassifyJoinPredicate(const FilterInfo &filter);
-	static bool HasAnyValidJoinBinding(const FilterInfo &filter);
-	static bool HasValidJoinEndpoints(const FilterInfo &filter);
-	static bool HasDisjointJoinEndpoints(const FilterInfo &filter);
-	static RelationIndex GetBindingRelation(const ColumnBinding &binding);
+  //! Return the comparison type when the predicate expression itself is a
+  //! comparison.
+  static ExpressionType GetJoinPredicateComparisonType(
+    const FilterInfo& filter);
+  //! Classify the predicate for equivalence closure, denominator assembly and
+  //! cost-model use.
+  static JoinPredicateClass ClassifyJoinPredicate(const FilterInfo& filter);
+  static bool HasAnyValidJoinBinding(const FilterInfo& filter);
+  static bool HasValidJoinEndpoints(const FilterInfo& filter);
+  static bool HasDisjointJoinEndpoints(const FilterInfo& filter);
+  static RelationIndex GetBindingRelation(const ColumnBinding& binding);
 };
 
 class JoinPredicate {
-public:
-	JoinPredicate(idx_t index, FilterInfo &filter, JoinPredicateClass predicate_class,
-	              ColumnBinding left_equality_binding, ColumnBinding right_equality_binding);
+ public:
+  JoinPredicate(idx_t index, FilterInfo& filter,
+                JoinPredicateClass predicate_class,
+                ColumnBinding left_equality_binding,
+                ColumnBinding right_equality_binding);
 
-public:
-	idx_t GetIndex() const;
-	FilterInfo &GetFilter() const;
-	JoinPredicateClass GetPredicateClass() const;
-	JoinType GetJoinType() const;
-	ExpressionType GetComparisonType() const;
-	JoinRelationSet &GetLeftSet() const;
-	JoinRelationSet &GetRightSet() const;
-	optional_ptr<JoinRelationSet> GetLeftSetOptional() const;
-	optional_ptr<JoinRelationSet> GetRightSetOptional() const;
-	const ColumnBinding &GetStatsBinding(bool left) const;
-	const ColumnBinding &GetEqualityBinding(bool left) const;
-	bool HasValidJoinEndpoints() const;
-	bool HasDisjointJoinEndpoints() const;
-	bool HasAnyValidStatsBinding() const;
-	bool HasValidEqualityBindings() const;
-	bool CanBuildEqualityClosure() const;
-	bool CanBuildSelectivityDomain() const;
-	bool IsEquivalencePredicate() const;
-	void SetEqualityClassIndex(optional_idx equality_class_index);
-	optional_idx GetEqualityClassIndex() const;
+ public:
+  idx_t GetIndex() const;
+  FilterInfo& GetFilter() const;
+  JoinPredicateClass GetPredicateClass() const;
+  JoinType GetJoinType() const;
+  ExpressionType GetComparisonType() const;
+  JoinRelationSet& GetLeftSet() const;
+  JoinRelationSet& GetRightSet() const;
+  optional_ptr<JoinRelationSet> GetLeftSetOptional() const;
+  optional_ptr<JoinRelationSet> GetRightSetOptional() const;
+  const ColumnBinding& GetStatsBinding(bool left) const;
+  const ColumnBinding& GetEqualityBinding(bool left) const;
+  bool HasValidJoinEndpoints() const;
+  bool HasDisjointJoinEndpoints() const;
+  bool HasAnyValidStatsBinding() const;
+  bool HasValidEqualityBindings() const;
+  bool CanBuildEqualityClosure() const;
+  bool CanBuildSelectivityDomain() const;
+  bool IsEquivalencePredicate() const;
+  void SetEqualityClassIndex(optional_idx equality_class_index);
+  optional_idx GetEqualityClassIndex() const;
 
-private:
-	idx_t index;
-	std::reference_wrapper<FilterInfo> filter;
-	JoinPredicateClass predicate_class;
-	ExpressionType comparison_type;
-	ColumnBinding left_equality_binding;
-	ColumnBinding right_equality_binding;
-	optional_idx equality_class_index;
+ private:
+  idx_t index;
+  std::reference_wrapper<FilterInfo> filter;
+  JoinPredicateClass predicate_class;
+  ExpressionType comparison_type;
+  ColumnBinding left_equality_binding;
+  ColumnBinding right_equality_binding;
+  optional_idx equality_class_index;
 };
 
 struct JoinEqualityPredicateEdge {
-public:
-	JoinEqualityPredicateEdge(JoinPredicate &predicate, RelationIndex left_relation, RelationIndex right_relation,
-	                          ColumnBinding left_binding, ColumnBinding right_binding);
+ public:
+  JoinEqualityPredicateEdge(JoinPredicate& predicate,
+                            RelationIndex left_relation,
+                            RelationIndex right_relation,
+                            ColumnBinding left_binding,
+                            ColumnBinding right_binding);
 
-public:
-	std::reference_wrapper<JoinPredicate> predicate;
-	RelationIndex left_relation;
-	RelationIndex right_relation;
-	ColumnBinding left_binding;
-	ColumnBinding right_binding;
+ public:
+  std::reference_wrapper<JoinPredicate> predicate;
+  RelationIndex left_relation;
+  RelationIndex right_relation;
+  ColumnBinding left_binding;
+  ColumnBinding right_binding;
 };
 
 struct JoinEqualityClass {
-	idx_t index = DConstants::INVALID_INDEX;
-	column_binding_set_t columns;
-	irs::containers::NodeHashSet<RelationIndex> relations;
-	std::vector<JoinEqualityPredicateEdge> edges;
+  idx_t index = DConstants::INVALID_INDEX;
+  column_binding_set_t columns;
+  irs::containers::NodeHashSet<RelationIndex> relations;
+  std::vector<JoinEqualityPredicateEdge> edges;
 };
 
 struct RelationPairEqualitySummary {
-	bool HasDirectCompositeEquality() const;
+  bool HasDirectCompositeEquality() const;
 
-	std::vector<idx_t> direct_equality_class_indices;
-	column_binding_set_t first_relation_bindings;
-	column_binding_set_t second_relation_bindings;
+  std::vector<idx_t> direct_equality_class_indices;
+  column_binding_set_t first_relation_bindings;
+  column_binding_set_t second_relation_bindings;
 };
 
 class JoinPredicateModel {
-public:
-	void Clear();
-	JoinPredicate &RegisterPredicate(FilterInfo &filter, JoinPredicateClass predicate_class,
-	                                 ColumnBinding left_equality_binding, ColumnBinding right_equality_binding);
-	void AddEqualityClass(JoinEqualityClass equality_class);
-	void AddDirectEqualityPairClass(JoinRelationSet &pair, idx_t equality_class_index, ColumnBinding first_binding,
-	                                ColumnBinding second_binding);
+ public:
+  void Clear();
+  JoinPredicate& RegisterPredicate(FilterInfo& filter,
+                                   JoinPredicateClass predicate_class,
+                                   ColumnBinding left_equality_binding,
+                                   ColumnBinding right_equality_binding);
+  void AddEqualityClass(JoinEqualityClass equality_class);
+  void AddDirectEqualityPairClass(JoinRelationSet& pair,
+                                  idx_t equality_class_index,
+                                  ColumnBinding first_binding,
+                                  ColumnBinding second_binding);
 
-	const std::vector<std::reference_wrapper<JoinPredicate>> &GetPredicates() const;
-	const std::vector<std::reference_wrapper<JoinPredicate>> &GetSelectivityPredicates() const;
-	const std::vector<std::reference_wrapper<JoinPredicate>> &GetGraphPredicates() const;
-	const std::vector<JoinEqualityClass> &GetEqualityClasses() const;
-	bool HasLeftJoinPredicates() const;
+  const std::vector<std::reference_wrapper<JoinPredicate>>& GetPredicates()
+    const;
+  const std::vector<std::reference_wrapper<JoinPredicate>>&
+  GetSelectivityPredicates() const;
+  const std::vector<std::reference_wrapper<JoinPredicate>>& GetGraphPredicates()
+    const;
+  const std::vector<JoinEqualityClass>& GetEqualityClasses() const;
+  bool HasLeftJoinPredicates() const;
 
-	bool HasDirectCompositeEquality(JoinRelationSet &pair) const;
+  bool HasDirectCompositeEquality(JoinRelationSet& pair) const;
 
-private:
-	static bool ContainsClassIndex(const std::vector<idx_t> &class_indices, idx_t equality_class_index);
+ private:
+  static bool ContainsClassIndex(const std::vector<idx_t>& class_indices,
+                                 idx_t equality_class_index);
 
-private:
-	std::vector<std::unique_ptr<JoinPredicate>> predicates;
-	std::vector<std::reference_wrapper<JoinPredicate>> all_predicates;
-	std::vector<std::reference_wrapper<JoinPredicate>> equality_join_predicates;
-	std::vector<std::reference_wrapper<JoinPredicate>> selectivity_predicates;
-	std::vector<std::reference_wrapper<JoinPredicate>> graph_predicates;
-	bool has_left_join_predicates = false;
-	std::vector<JoinEqualityClass> equality_classes;
-	reference_map_t<JoinRelationSet, RelationPairEqualitySummary> equality_pairs;
+ private:
+  std::vector<std::unique_ptr<JoinPredicate>> predicates;
+  std::vector<std::reference_wrapper<JoinPredicate>> all_predicates;
+  std::vector<std::reference_wrapper<JoinPredicate>> equality_join_predicates;
+  std::vector<std::reference_wrapper<JoinPredicate>> selectivity_predicates;
+  std::vector<std::reference_wrapper<JoinPredicate>> graph_predicates;
+  bool has_left_join_predicates = false;
+  std::vector<JoinEqualityClass> equality_classes;
+  reference_map_t<JoinRelationSet, RelationPairEqualitySummary> equality_pairs;
 };
 
-} // namespace duckdb
+}  // namespace duckdb

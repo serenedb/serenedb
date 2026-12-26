@@ -18,27 +18,25 @@
 namespace duckdb {
 
 class RepeatMatcher : public Matcher {
-public:
-	static constexpr MatcherType TYPE = MatcherType::REPEAT;
+ public:
+  static constexpr MatcherType TYPE = MatcherType::REPEAT;
 
-public:
-	explicit RepeatMatcher(Matcher &element_p) : Matcher(TYPE), element(element_p) {
-	}
+ public:
+  explicit RepeatMatcher(Matcher& element_p)
+    : Matcher(TYPE), element(element_p) {}
 
-	SuggestionType AddSuggestionInternal(MatchState &state) const override {
-		element.AddSuggestion(state);
-		return SuggestionType::MANDATORY;
-	}
+  SuggestionType AddSuggestionInternal(MatchState& state) const override {
+    element.AddSuggestion(state);
+    return SuggestionType::MANDATORY;
+  }
 
-	std::string ToString() const override {
-		return absl::StrCat(element.GetName(), "*");
-	}
-	const Matcher &GetChildMatcher() const {
-		return element;
-	}
+  std::string ToString() const override {
+    return absl::StrCat(element.GetName(), "*");
+  }
+  const Matcher& GetChildMatcher() const { return element; }
 
-private:
-	const Matcher &element;
+ private:
+  const Matcher& element;
 };
 
-} // namespace duckdb
+}  // namespace duckdb

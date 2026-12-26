@@ -27,7 +27,9 @@ function(add_bench name)
         SOURCE ${name}.cpp
         APPEND
         PROPERTY
-            COMPILE_OPTIONS -include ${CMAKE_CURRENT_SOURCE_DIR}/bench_module.hpp
+            COMPILE_OPTIONS
+                -include
+                ${CMAKE_CURRENT_SOURCE_DIR}/bench_module.hpp
     )
 endfunction()
 

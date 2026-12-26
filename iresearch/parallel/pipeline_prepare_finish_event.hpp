@@ -14,15 +14,16 @@
 #include "iresearch/parallel/base_pipeline_event.hpp"
 
 namespace duckdb {
+
 class Executor;
 
 class PipelinePrepareFinishEvent : public BasePipelineEvent {
-public:
-	explicit PipelinePrepareFinishEvent(std::shared_ptr<Pipeline> pipeline);
+ public:
+  explicit PipelinePrepareFinishEvent(std::shared_ptr<Pipeline> pipeline);
 
-public:
-	void Schedule() override;
-	void FinishEvent() override;
+ public:
+  void Schedule() override;
+  void FinishEvent() override;
 };
 
-} // namespace duckdb
+}  // namespace duckdb

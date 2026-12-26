@@ -18,15 +18,20 @@ namespace duckdb {
 
 // (X AND B) OR (X AND C) OR (X AND D) = X AND (B OR C OR D)
 class DistributivityRule : public Rule {
-public:
-	explicit DistributivityRule(ExpressionRewriter &rewriter);
+ public:
+  explicit DistributivityRule(ExpressionRewriter& rewriter);
 
-	std::unique_ptr<Expression> Apply(LogicalOperator &op, std::vector<std::reference_wrapper<Expression>> &bindings, bool &changes_made,
-	                             bool is_root) override;
+  std::unique_ptr<Expression> Apply(
+    LogicalOperator& op,
+    std::vector<std::reference_wrapper<Expression>>& bindings,
+    bool& changes_made, bool is_root) override;
 
-private:
-	idx_t AddExpressionSet(Expression &expr, hashed_expression_set_t<Expression> &set, bool merge_volatile);
-	std::unique_ptr<Expression> ExtractExpression(BoundConjunctionExpression &conj, idx_t idx, const Expression &expr);
+ private:
+  idx_t AddExpressionSet(Expression& expr,
+                         hashed_expression_set_t<Expression>& set,
+                         bool merge_volatile);
+  std::unique_ptr<Expression> ExtractExpression(
+    BoundConjunctionExpression& conj, idx_t idx, const Expression& expr);
 };
 
-} // namespace duckdb
+}  // namespace duckdb

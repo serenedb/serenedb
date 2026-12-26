@@ -16,7 +16,7 @@
 namespace duckdb {
 
 struct AvroCopyFunction {
-	static CopyFunction Create();
+  static CopyFunction Create();
 };
 
-} // namespace duckdb
+}  // namespace duckdb

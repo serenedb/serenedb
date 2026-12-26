@@ -11,39 +11,39 @@
 
 #pragma once
 
-#include "iresearch/parquet/parquet_reader.hpp"
 #include "iresearch/function/function_set.hpp"
+#include "iresearch/parquet/parquet_reader.hpp"
 
 namespace duckdb {
 
 class ParquetMetaDataFunction : public TableFunction {
-public:
-	ParquetMetaDataFunction();
+ public:
+  ParquetMetaDataFunction();
 };
 
 class ParquetSchemaFunction : public TableFunction {
-public:
-	ParquetSchemaFunction();
+ public:
+  ParquetSchemaFunction();
 };
 
 class ParquetKeyValueMetadataFunction : public TableFunction {
-public:
-	ParquetKeyValueMetadataFunction();
+ public:
+  ParquetKeyValueMetadataFunction();
 };
 
 class ParquetFileMetadataFunction : public TableFunction {
-public:
-	ParquetFileMetadataFunction();
+ public:
+  ParquetFileMetadataFunction();
 };
 
 class ParquetBloomProbeFunction : public TableFunction {
-public:
-	ParquetBloomProbeFunction();
+ public:
+  ParquetBloomProbeFunction();
 };
 
 class ParquetFullMetadataFunction : public TableFunction {
-public:
-	ParquetFullMetadataFunction();
+ public:
+  ParquetFullMetadataFunction();
 };
 
-} // namespace duckdb
+}  // namespace duckdb

@@ -16,8 +16,9 @@
 namespace duckdb {
 
 struct RowComparison {
-	static std::unique_ptr<Expression> Create(ExpressionType type, std::vector<std::unique_ptr<Expression>> left,
-	                                     std::vector<std::unique_ptr<Expression>> right);
+  static std::unique_ptr<Expression> Create(
+    ExpressionType type, std::vector<std::unique_ptr<Expression>> left,
+    std::vector<std::unique_ptr<Expression>> right);
 };
 
-} // namespace duckdb
+}  // namespace duckdb

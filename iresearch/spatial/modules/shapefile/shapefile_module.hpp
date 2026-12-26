@@ -15,6 +15,6 @@ namespace duckdb {
 
 class BuiltinFunctions;
 
-void RegisterShapefileModule(BuiltinFunctions &loader);
+void RegisterShapefileModule(BuiltinFunctions& loader);
 
-} // namespace duckdb
+}  // namespace duckdb

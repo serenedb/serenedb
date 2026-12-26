@@ -15,6 +15,6 @@
 
 namespace duckdb {
 
-float Float16ToFloat32(const uint16_t &float16_value);
+float Float16ToFloat32(const uint16_t& float16_value);
 
-} // namespace duckdb
+}  // namespace duckdb

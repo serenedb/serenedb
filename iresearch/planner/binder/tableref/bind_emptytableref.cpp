@@ -15,10 +15,10 @@
 
 namespace duckdb {
 
-BoundStatement Binder::Bind(EmptyTableRef &ref) {
-	BoundStatement result;
-	result.plan = std::make_unique<LogicalDummyScan>(GenerateTableIndex());
-	return result;
+BoundStatement Binder::Bind(EmptyTableRef& ref) {
+  BoundStatement result;
+  result.plan = std::make_unique<LogicalDummyScan>(GenerateTableIndex());
+  return result;
 }
 
-} // namespace duckdb
+}  // namespace duckdb

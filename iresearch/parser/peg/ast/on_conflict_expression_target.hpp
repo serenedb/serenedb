@@ -19,8 +19,8 @@
 namespace duckdb {
 
 struct OnConflictExpressionTarget {
-	std::vector<std::unique_ptr<ParsedExpression>> target;
-	std::unique_ptr<ParsedExpression> condition;
+  std::vector<std::unique_ptr<ParsedExpression>> target;
+  std::unique_ptr<ParsedExpression> condition;
 };
 
-} // namespace duckdb
+}  // namespace duckdb

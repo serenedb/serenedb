@@ -16,4 +16,4 @@ namespace duckdb {
 VariantAnalyzeData::VariantAnalyzeData() = default;
 VariantAnalyzeData::~VariantAnalyzeData() = default;
 
-} // namespace duckdb
+}  // namespace duckdb

@@ -15,6 +15,9 @@
 
 namespace duckdb {
 
-enum class PhysicalTableScanExecutionStrategy : uint8_t { DEFAULT, SYNCHRONOUS };
+enum class PhysicalTableScanExecutionStrategy : uint8_t {
+  DEFAULT,
+  SYNCHRONOUS,
+};
 
-} // namespace duckdb
+}  // namespace duckdb

@@ -16,68 +16,78 @@
 
 namespace duckdb {
 
-DistinctStatistics::DistinctStatistics() : log(std::make_unique<HyperLogLog>()), sample_count(0), total_count(0) {
-}
+DistinctStatistics::DistinctStatistics()
+  : log(std::make_unique<HyperLogLog>()), sample_count(0), total_count(0) {}
 
-DistinctStatistics::DistinctStatistics(std::unique_ptr<HyperLogLog> log, idx_t sample_count, idx_t total_count)
-    : log(std::move(log)), sample_count(sample_count), total_count(total_count) {
-}
+DistinctStatistics::DistinctStatistics(std::unique_ptr<HyperLogLog> log,
+                                       idx_t sample_count, idx_t total_count)
+  : log(std::move(log)), sample_count(sample_count), total_count(total_count) {}
 
 std::unique_ptr<DistinctStatistics> DistinctStatistics::Copy() const {
-	return std::make_unique<DistinctStatistics>(log->Copy(), sample_count, total_count);
+  return std::make_unique<DistinctStatistics>(log->Copy(), sample_count,
+                                              total_count);
 }
 
-void DistinctStatistics::Merge(const DistinctStatistics &other) {
-	log->Merge(*other.log);
-	sample_count += other.sample_count;
-	total_count += other.total_count;
+void DistinctStatistics::Merge(const DistinctStatistics& other) {
+  log->Merge(*other.log);
+  sample_count += other.sample_count;
+  total_count += other.total_count;
 }
 
-void DistinctStatistics::SubtractCounts(const DistinctStatistics &part) {
-	D_ASSERT(part.sample_count <= sample_count && part.total_count <= total_count);
-	sample_count -= part.sample_count;
-	total_count -= part.total_count;
+void DistinctStatistics::SubtractCounts(const DistinctStatistics& part) {
+  D_ASSERT(part.sample_count <= sample_count &&
+           part.total_count <= total_count);
+  sample_count -= part.sample_count;
+  total_count -= part.total_count;
 }
 
-void DistinctStatistics::UpdateSample(const Vector &new_data, idx_t count, Vector &hashes) {
-	total_count += count;
-	const auto original_count = count;
-	const auto sample_rate = new_data.GetType().IsIntegral() ? INTEGRAL_SAMPLE_RATE : BASE_SAMPLE_RATE;
-	// Sample up to 'sample_rate' of STANDARD_VECTOR_SIZE of this vector (at least 1)
-	count = std::max<idx_t>(LossyNumericCast<idx_t>(sample_rate * static_cast<double>(STANDARD_VECTOR_SIZE)), 1);
-	// But never more than the original count
-	count = std::min<idx_t>(count, original_count);
+void DistinctStatistics::UpdateSample(const Vector& new_data, idx_t count,
+                                      Vector& hashes) {
+  total_count += count;
+  const auto original_count = count;
+  const auto sample_rate =
+    new_data.GetType().IsIntegral() ? INTEGRAL_SAMPLE_RATE : BASE_SAMPLE_RATE;
+  // Sample up to 'sample_rate' of STANDARD_VECTOR_SIZE of this vector (at least
+  // 1)
+  count =
+    std::max<idx_t>(LossyNumericCast<idx_t>(
+                      sample_rate * static_cast<double>(STANDARD_VECTOR_SIZE)),
+                    1);
+  // But never more than the original count
+  count = std::min<idx_t>(count, original_count);
 
-	UpdateInternal(new_data, count, hashes);
+  UpdateInternal(new_data, count, hashes);
 }
 
-void DistinctStatistics::Update(const Vector &new_data, idx_t count, Vector &hashes) {
-	total_count += count;
-	UpdateInternal(new_data, count, hashes);
+void DistinctStatistics::Update(const Vector& new_data, idx_t count,
+                                Vector& hashes) {
+  total_count += count;
+  UpdateInternal(new_data, count, hashes);
 }
 
-void DistinctStatistics::UpdateInternal(const Vector &new_data, idx_t count, Vector &hashes) {
-	sample_count += count;
-	VectorOperations::Hash(new_data, hashes, count);
+void DistinctStatistics::UpdateInternal(const Vector& new_data, idx_t count,
+                                        Vector& hashes) {
+  sample_count += count;
+  VectorOperations::Hash(new_data, hashes, count);
 
-	log->Update(new_data, hashes);
+  log->Update(new_data, hashes);
 }
 
 idx_t DistinctStatistics::GetCount() const {
-	if (sample_count == 0 || total_count == 0) {
-		return 0;
-	}
+  if (sample_count == 0 || total_count == 0) {
+    return 0;
+  }
 
-	double u = static_cast<double>(std::min<idx_t>(log->Count(), sample_count));
-	double s = static_cast<double>(sample_count.load());
-	double n = static_cast<double>(total_count.load());
+  double u = static_cast<double>(std::min<idx_t>(log->Count(), sample_count));
+  double s = static_cast<double>(sample_count.load());
+  double n = static_cast<double>(total_count.load());
 
-	// Assume this proportion of the the sampled values occurred only once
-	double u1 = pow(u / s, 2) * u;
+  // Assume this proportion of the the sampled values occurred only once
+  double u1 = pow(u / s, 2) * u;
 
-	// Estimate total uniques using Good Turing Estimation
-	idx_t estimate = LossyNumericCast<idx_t>(u + u1 / s * (n - s));
-	return std::min<idx_t>(estimate, total_count);
+  // Estimate total uniques using Good Turing Estimation
+  idx_t estimate = LossyNumericCast<idx_t>(u + u1 / s * (n - s));
+  return std::min<idx_t>(estimate, total_count);
 }
 
-} // namespace duckdb
+}  // namespace duckdb

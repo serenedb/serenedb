@@ -15,6 +15,10 @@
 
 namespace duckdb {
 
-enum class FileSyncMode : uint8_t { STANDARD, NONE, FULL };
+enum class FileSyncMode : uint8_t {
+  STANDARD,
+  NONE,
+  FULL,
+};
 
-} // namespace duckdb
+}  // namespace duckdb

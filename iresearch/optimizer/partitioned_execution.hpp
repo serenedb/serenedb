@@ -18,16 +18,17 @@ namespace duckdb {
 class Optimizer;
 
 class PartitionedExecution {
-public:
-	PartitionedExecution(Optimizer &optimizer, std::unique_ptr<LogicalOperator> &root);
+ public:
+  PartitionedExecution(Optimizer& optimizer,
+                       std::unique_ptr<LogicalOperator>& root);
 
-public:
-	void Optimize(std::unique_ptr<LogicalOperator> &op);
+ public:
+  void Optimize(std::unique_ptr<LogicalOperator>& op);
 
-private:
-	Optimizer &optimizer;
-	std::unique_ptr<LogicalOperator> &root;
-	const idx_t num_threads;
+ private:
+  Optimizer& optimizer;
+  std::unique_ptr<LogicalOperator>& root;
+  const idx_t num_threads;
 };
 
-} // namespace duckdb
+}  // namespace duckdb

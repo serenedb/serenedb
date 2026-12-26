@@ -20,205 +20,222 @@
 
 #pragma once
 
+#include <string_view>
+#include <vector>
+
 #include "iresearch/common/common.hpp"
 #include "iresearch/common/numeric_utils.hpp"
-#include <vector>
 #include "iresearch/common/types/vector.hpp"
 #include "iresearch/storage/arena_allocator.hpp"
-
-#include <string_view>
 
 namespace duckdb {
 
 class VectorRows {
-public:
-	explicit VectorRows(const UnifiedVectorFormat &data) : sel(data.sel->data()), validity(data.validity.GetData()) {
-	}
-	idx_t Index(idx_t row) const {
-		return sel ? sel[row] : row;
-	}
-	bool Valid(idx_t idx) const {
-		return !validity || ValidityMask::RowIsValid(validity[idx / ValidityMask::BITS_PER_VALUE],
-		                                             idx % ValidityMask::BITS_PER_VALUE);
-	}
+ public:
+  explicit VectorRows(const UnifiedVectorFormat& data)
+    : sel(data.sel->data()), validity(data.validity.GetData()) {}
+  idx_t Index(idx_t row) const { return sel ? sel[row] : row; }
+  bool Valid(idx_t idx) const {
+    return !validity || ValidityMask::RowIsValid(
+                          validity[idx / ValidityMask::BITS_PER_VALUE],
+                          idx % ValidityMask::BITS_PER_VALUE);
+  }
 
-private:
-	const sel_t *sel;
-	const validity_t *validity;
+ private:
+  const sel_t* sel;
+  const validity_t* validity;
 };
 
 struct TextRowShape {
-	char tag = '\0';
-	bool field_count = false;
-	std::string_view delimiter;
-	std::string_view first;
-	bool first_without_before = false;
-	std::string_view before;
-	std::string_view after;
-	const UnifiedVectorFormat *row_validity = nullptr;
-	std::string_view null_row;
+  char tag = '\0';
+  bool field_count = false;
+  std::string_view delimiter;
+  std::string_view first;
+  bool first_without_before = false;
+  std::string_view before;
+  std::string_view after;
+  const UnifiedVectorFormat* row_validity = nullptr;
+  std::string_view null_row;
 };
 
 struct TextColumn {
-	using Size = void (*)(const TextColumn &column, idx_t begin, idx_t count, uint32_t *sizes);
-	using Write = void (*)(const TextColumn &column, idx_t begin, idx_t count, char **cursors);
+  using Size = void (*)(const TextColumn& column, idx_t begin, idx_t count,
+                        uint32_t* sizes);
+  using Write = void (*)(const TextColumn& column, idx_t begin, idx_t count,
+                         char** cursors);
 
-	Size size = nullptr;
-	Write write = nullptr;
-	const void *state = nullptr;
-	const void *data = nullptr;
-	std::string_view prefix;
-	const UnifiedVectorFormat *framed = nullptr;
+  Size size = nullptr;
+  Write write = nullptr;
+  const void* state = nullptr;
+  const void* data = nullptr;
+  std::string_view prefix;
+  const UnifiedVectorFormat* framed = nullptr;
 };
 
 struct TextStringCell {
-	const UnifiedVectorFormat *data = nullptr;
-	std::string_view null_text;
-	const void *context = nullptr;
-	ArenaAllocator *arena = nullptr;
-	mutable idx_t plain_first = 0;
-	mutable const bool *plain = nullptr;
+  const UnifiedVectorFormat* data = nullptr;
+  std::string_view null_text;
+  const void* context = nullptr;
+  ArenaAllocator* arena = nullptr;
+  mutable idx_t plain_first = 0;
+  mutable const bool* plain = nullptr;
 };
 
-template <class ESCAPE>
-TextColumn BindTextStrings(const TextStringCell &cell) {
-	D_ASSERT(cell.arena);
-	TextColumn column;
-	column.size = [](const TextColumn &column, idx_t begin, idx_t count, uint32_t *sizes) {
-		const auto &cell = *static_cast<const TextStringCell *>(column.state);
-		const VectorRows rows(*cell.data);
-		const auto values = UnifiedVectorFormat::GetData<string_t>(*cell.data);
-		const auto null_size = static_cast<uint32_t>(cell.null_text.size());
-		auto plain = reinterpret_cast<bool *>(cell.arena->Allocate(std::max<idx_t>(count, 1)));
-		for (idx_t i = 0; i < count; i++) {
-			const auto idx = rows.Index(begin + i);
-			if (!rows.Valid(idx)) {
-				sizes[i] = null_size;
-				continue;
-			}
-			const auto value = values[idx].AsView();
-			const auto size = ESCAPE::Size(value, cell.context);
-			plain[i] = size == value.size() + ESCAPE::PLAIN_EXTRA;
-			sizes[i] = NumericCast<uint32_t>(size);
-		}
-		cell.plain_first = begin;
-		cell.plain = plain;
-	};
-	column.write = [](const TextColumn &column, idx_t begin, idx_t count, char **cursors) {
-		const auto &cell = *static_cast<const TextStringCell *>(column.state);
-		const VectorRows rows(*cell.data);
-		const auto values = UnifiedVectorFormat::GetData<string_t>(*cell.data);
-		D_ASSERT(begin >= cell.plain_first);
-		const auto plain = cell.plain + (begin - cell.plain_first);
-		for (idx_t i = 0; i < count; i++) {
-			const auto idx = rows.Index(begin + i);
-			if (!rows.Valid(idx)) {
-				memcpy(cursors[i], cell.null_text.data(), cell.null_text.size());
-				cursors[i] += cell.null_text.size();
-			} else if (plain[i]) {
-				cursors[i] = ESCAPE::WritePlain(cursors[i], values[idx].AsView());
-			} else {
-				cursors[i] = ESCAPE::Write(cursors[i], values[idx].AsView(), cell.context);
-			}
-		}
-	};
-	column.state = &cell;
-	return column;
+template<typename ESCAPE>
+TextColumn BindTextStrings(const TextStringCell& cell) {
+  D_ASSERT(cell.arena);
+  TextColumn column;
+  column.size = [](const TextColumn& column, idx_t begin, idx_t count,
+                   uint32_t* sizes) {
+    const auto& cell = *static_cast<const TextStringCell*>(column.state);
+    const VectorRows rows(*cell.data);
+    const auto values = UnifiedVectorFormat::GetData<string_t>(*cell.data);
+    const auto null_size = static_cast<uint32_t>(cell.null_text.size());
+    auto plain =
+      reinterpret_cast<bool*>(cell.arena->Allocate(std::max<idx_t>(count, 1)));
+    for (idx_t i = 0; i < count; i++) {
+      const auto idx = rows.Index(begin + i);
+      if (!rows.Valid(idx)) {
+        sizes[i] = null_size;
+        continue;
+      }
+      const auto value = values[idx].AsView();
+      const auto size = ESCAPE::Size(value, cell.context);
+      plain[i] = size == value.size() + ESCAPE::PLAIN_EXTRA;
+      sizes[i] = NumericCast<uint32_t>(size);
+    }
+    cell.plain_first = begin;
+    cell.plain = plain;
+  };
+  column.write = [](const TextColumn& column, idx_t begin, idx_t count,
+                    char** cursors) {
+    const auto& cell = *static_cast<const TextStringCell*>(column.state);
+    const VectorRows rows(*cell.data);
+    const auto values = UnifiedVectorFormat::GetData<string_t>(*cell.data);
+    D_ASSERT(begin >= cell.plain_first);
+    const auto plain = cell.plain + (begin - cell.plain_first);
+    for (idx_t i = 0; i < count; i++) {
+      const auto idx = rows.Index(begin + i);
+      if (!rows.Valid(idx)) {
+        memcpy(cursors[i], cell.null_text.data(), cell.null_text.size());
+        cursors[i] += cell.null_text.size();
+      } else if (plain[i]) {
+        cursors[i] = ESCAPE::WritePlain(cursors[i], values[idx].AsView());
+      } else {
+        cursors[i] =
+          ESCAPE::Write(cursors[i], values[idx].AsView(), cell.context);
+      }
+    }
+  };
+  column.state = &cell;
+  return column;
 }
 
 class TextRenderedColumn {
-public:
-	using Render = void (*)(const void *state, idx_t begin, idx_t count, char **cursors);
-	using Append = void (*)(const void *state, idx_t begin, idx_t count, std::string &scratch, idx_t *offsets);
+ public:
+  using Render = void (*)(const void* state, idx_t begin, idx_t count,
+                          char** cursors);
+  using Append = void (*)(const void* state, idx_t begin, idx_t count,
+                          std::string& scratch, idx_t* offsets);
 
-	TextColumn Bind(Render render, idx_t fixed_bound, const void *state);
-	TextColumn BindAppend(Append append, const void *state);
+  TextColumn Bind(Render render, idx_t fixed_bound, const void* state);
+  TextColumn BindAppend(Append append, const void* state);
 
-private:
-	static void SizeRendered(const TextColumn &column, idx_t begin, idx_t count, uint32_t *sizes);
-	static void SizeAppended(const TextColumn &column, idx_t begin, idx_t count, uint32_t *sizes);
-	static void WriteRendered(const TextColumn &column, idx_t begin, idx_t count, char **cursors);
+ private:
+  static void SizeRendered(const TextColumn& column, idx_t begin, idx_t count,
+                           uint32_t* sizes);
+  static void SizeAppended(const TextColumn& column, idx_t begin, idx_t count,
+                           uint32_t* sizes);
+  static void WriteRendered(const TextColumn& column, idx_t begin, idx_t count,
+                            char** cursors);
 
-	Render render = nullptr;
-	Append append = nullptr;
-	idx_t fixed_bound = 0;
-	const void *state = nullptr;
-	idx_t first = 0;
-	std::string scratch;
-	std::vector<idx_t> offsets;
-	std::vector<char *> slots;
-	std::vector<uint32_t> sizes;
+  Render render = nullptr;
+  Append append = nullptr;
+  idx_t fixed_bound = 0;
+  const void* state = nullptr;
+  idx_t first = 0;
+  std::string scratch;
+  std::vector<idx_t> offsets;
+  std::vector<char*> slots;
+  std::vector<uint32_t> sizes;
 };
 
 struct TextListSyntax {
-	std::string_view open;
-	std::string_view close;
-	std::string_view separator;
-	std::string_view null_text;
+  std::string_view open;
+  std::string_view close;
+  std::string_view separator;
+  std::string_view null_text;
 };
 
 class TextListColumn {
-public:
-	TextColumn Bind(const UnifiedVectorFormat &lists, const TextColumn &child, const TextListSyntax &syntax,
-	                idx_t array_size = 0);
+ public:
+  TextColumn Bind(const UnifiedVectorFormat& lists, const TextColumn& child,
+                  const TextListSyntax& syntax, idx_t array_size = 0);
 
-private:
-	static void SizeLists(const TextColumn &column, idx_t begin, idx_t count, uint32_t *sizes);
-	static void WriteLists(const TextColumn &column, idx_t begin, idx_t count, char **cursors);
+ private:
+  static void SizeLists(const TextColumn& column, idx_t begin, idx_t count,
+                        uint32_t* sizes);
+  static void WriteLists(const TextColumn& column, idx_t begin, idx_t count,
+                         char** cursors);
 
-	list_entry_t Entry(idx_t idx) const {
-		if (array_size) {
-			return list_entry_t(idx * array_size, array_size);
-		}
-		return UnifiedVectorFormat::GetData<list_entry_t>(*lists)[idx];
-	}
+  list_entry_t Entry(idx_t idx) const {
+    if (array_size) {
+      return list_entry_t(idx * array_size, array_size);
+    }
+    return UnifiedVectorFormat::GetData<list_entry_t>(*lists)[idx];
+  }
 
-	const UnifiedVectorFormat *lists = nullptr;
-	idx_t array_size = 0;
-	TextColumn child;
-	TextListSyntax syntax;
-	idx_t child_first = 0;
-	std::vector<uint32_t> child_sizes;
-	std::vector<char *> child_cursors;
+  const UnifiedVectorFormat* lists = nullptr;
+  idx_t array_size = 0;
+  TextColumn child;
+  TextListSyntax syntax;
+  idx_t child_first = 0;
+  std::vector<uint32_t> child_sizes;
+  std::vector<char*> child_cursors;
 };
 
 class TextRows {
-public:
-	static constexpr idx_t ROW_TAG_BYTES = 5;
-	static constexpr idx_t FIELD_LENGTH_BYTES = 4;
+ public:
+  static constexpr idx_t ROW_TAG_BYTES = 5;
+  static constexpr idx_t FIELD_LENGTH_BYTES = 4;
 
-	void Measure(const std::vector<TextColumn> &columns, idx_t begin, idx_t count, const TextRowShape &shape);
-	idx_t RowSize(idx_t row) const {
-		return row_sizes[row];
-	}
-	idx_t Write(const std::vector<TextColumn> &columns, const TextRowShape &shape, idx_t first, idx_t last, char *base);
-	void WriteAt(const std::vector<TextColumn> &columns, const TextRowShape &shape, idx_t first, idx_t last,
-	             char **row_cursors);
+  void Measure(const std::vector<TextColumn>& columns, idx_t begin, idx_t count,
+               const TextRowShape& shape);
+  idx_t RowSize(idx_t row) const { return row_sizes[row]; }
+  idx_t Write(const std::vector<TextColumn>& columns, const TextRowShape& shape,
+              idx_t first, idx_t last, char* base);
+  void WriteAt(const std::vector<TextColumn>& columns,
+               const TextRowShape& shape, idx_t first, idx_t last,
+               char** row_cursors);
 
-private:
-	void WriteRows(const std::vector<TextColumn> &columns, const TextRowShape &shape, idx_t first, idx_t rows);
+ private:
+  void WriteRows(const std::vector<TextColumn>& columns,
+                 const TextRowShape& shape, idx_t first, idx_t rows);
 
-	std::vector<uint32_t> field_sizes;
-	std::vector<idx_t> row_sizes;
-	std::vector<bool> null_rows;
-	std::string null_scratch;
-	std::vector<char *> cursors;
-	idx_t begin = 0;
-	idx_t count = 0;
+  std::vector<uint32_t> field_sizes;
+  std::vector<idx_t> row_sizes;
+  std::vector<bool> null_rows;
+  std::string null_scratch;
+  std::vector<char*> cursors;
+  idx_t begin = 0;
+  idx_t count = 0;
 };
 
 class TextNestedColumn {
-public:
-	TextColumn Bind(const std::vector<TextColumn> &members, const TextRowShape &shape);
+ public:
+  TextColumn Bind(const std::vector<TextColumn>& members,
+                  const TextRowShape& shape);
 
-private:
-	static void Size(const TextColumn &column, idx_t begin, idx_t count, uint32_t *sizes);
-	static void Write(const TextColumn &column, idx_t begin, idx_t count, char **cursors);
+ private:
+  static void Size(const TextColumn& column, idx_t begin, idx_t count,
+                   uint32_t* sizes);
+  static void Write(const TextColumn& column, idx_t begin, idx_t count,
+                    char** cursors);
 
-	const std::vector<TextColumn> *members = nullptr;
-	TextRowShape shape;
-	TextRows rows;
-	idx_t measured = 0;
+  const std::vector<TextColumn>* members = nullptr;
+  TextRowShape shape;
+  TextRows rows;
+  idx_t measured = 0;
 };
 
-} // namespace duckdb
+}  // namespace duckdb

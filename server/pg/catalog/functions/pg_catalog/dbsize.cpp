@@ -42,17 +42,17 @@
 #include <utility>
 #include <variant>
 
-#include "catalog/definition.h"
-#include "catalog/directory.h"
-#include "catalog/log.h"
+#include "catalog/definition.hpp"
+#include "catalog/directory.hpp"
+#include "catalog/log.hpp"
 #include "catalog/privileges.hpp"
-#include "catalog/rights.h"
-#include "catalog/transactions.h"
-#include "catalog/version.h"
-#include "pg/catalog/functions/functions.h"
-#include "pg/catalog/oids.h"
-#include "pg/catalog/utils/lookup.h"
-#include "pg/catalog/utils/sizes.h"
+#include "catalog/rights.hpp"
+#include "catalog/transactions.hpp"
+#include "catalog/version.hpp"
+#include "pg/catalog/functions/functions.hpp"
+#include "pg/catalog/oids.hpp"
+#include "pg/catalog/utils/lookup.hpp"
+#include "pg/catalog/utils/sizes.hpp"
 
 using sdb::catalog::AclMode;
 using sdb::catalog::Kind;

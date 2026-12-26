@@ -16,34 +16,43 @@
 
 namespace duckdb {
 
-//! PhysicalStreamingSample represents a streaming sample using either system or bernoulli sampling
+//! PhysicalStreamingSample represents a streaming sample using either system or
+//! bernoulli sampling
 class PhysicalStreamingSample : public PhysicalOperator {
-public:
-	static constexpr const PhysicalOperatorType TYPE = PhysicalOperatorType::STREAMING_SAMPLE;
+ public:
+  static constexpr const PhysicalOperatorType TYPE =
+    PhysicalOperatorType::STREAMING_SAMPLE;
 
-public:
-	PhysicalStreamingSample(PhysicalPlan &physical_plan, std::vector<LogicalType> types, std::unique_ptr<SampleOptions> options,
-	                        idx_t estimated_cardinality);
+ public:
+  PhysicalStreamingSample(PhysicalPlan& physical_plan,
+                          std::vector<LogicalType> types,
+                          std::unique_ptr<SampleOptions> options,
+                          idx_t estimated_cardinality);
 
-	std::unique_ptr<SampleOptions> sample_options;
-	double percentage;
-	double system_sample_phase;
-	idx_t rows;
+  std::unique_ptr<SampleOptions> sample_options;
+  double percentage;
+  double system_sample_phase;
+  idx_t rows;
 
-public:
-	// Operator interface
-	std::unique_ptr<OperatorState> GetOperatorState(ExecutionContext &context) const override;
-	OperatorResultType Execute(ExecutionContext &context, DataChunk &input, DataChunk &chunk,
-	                           GlobalOperatorState &gstate, OperatorState &state) const override;
+ public:
+  // Operator interface
+  std::unique_ptr<OperatorState> GetOperatorState(
+    ExecutionContext& context) const override;
+  OperatorResultType Execute(ExecutionContext& context, DataChunk& input,
+                             DataChunk& chunk, GlobalOperatorState& gstate,
+                             OperatorState& state) const override;
 
-	bool ParallelOperator() const override;
+  bool ParallelOperator() const override;
 
-	InsertionOrderPreservingMap<std::string> ParamsToString() const override;
+  InsertionOrderPreservingMap<std::string> ParamsToString() const override;
 
-private:
-	void SystemSamplePercent(DataChunk &input, DataChunk &result, OperatorState &state) const;
-	void SystemSampleRows(DataChunk &input, DataChunk &result, OperatorState &state) const;
-	void BernoulliSample(DataChunk &input, DataChunk &result, OperatorState &state) const;
+ private:
+  void SystemSamplePercent(DataChunk& input, DataChunk& result,
+                           OperatorState& state) const;
+  void SystemSampleRows(DataChunk& input, DataChunk& result,
+                        OperatorState& state) const;
+  void BernoulliSample(DataChunk& input, DataChunk& result,
+                       OperatorState& state) const;
 };
 
-} // namespace duckdb
+}  // namespace duckdb

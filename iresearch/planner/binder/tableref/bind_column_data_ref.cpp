@@ -9,30 +9,33 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/planner/binder.hpp"
+#include <absl/strings/str_cat.h>
+
 #include "iresearch/parser/tableref/column_data_ref.hpp"
+#include "iresearch/planner/binder.hpp"
 #include "iresearch/planner/operator/logical_column_data_get.hpp"
 #include "iresearch/planner/table_binding.hpp"
 
-#include <absl/strings/str_cat.h>
-
 namespace duckdb {
 
-BoundStatement Binder::Bind(ColumnDataRef &ref) {
-	auto types = ref.collection->Types();
-	ColumnNames names {.bound = std::move(ref.expected_names)};
-	names.bound.reserve(types.size());
-	for (idx_t i = names.bound.size(); i < types.size(); i++) {
-		names.bound.emplace_back(absl::StrCat("column", i + 1));
-	}
-	const auto index = GenerateTableIndex();
-	auto binding =
-	    std::make_unique<Binding>(BindingType::BASE, ref.alias, types,
-	                              AliasColumnNames(ref.alias, std::move(names), ref.column_name_alias), index);
-	BoundStatement result {.types = types, .names = binding->GetColumnDisplayNames()};
-	bind_context.AddBinding(std::move(binding));
-	result.plan = std::make_unique<LogicalColumnDataGet>(index, std::move(types), std::move(ref.collection));
-	return result;
+BoundStatement Binder::Bind(ColumnDataRef& ref) {
+  auto types = ref.collection->Types();
+  ColumnNames names{.bound = std::move(ref.expected_names)};
+  names.bound.reserve(types.size());
+  for (idx_t i = names.bound.size(); i < types.size(); i++) {
+    names.bound.emplace_back(absl::StrCat("column", i + 1));
+  }
+  const auto index = GenerateTableIndex();
+  auto binding = std::make_unique<Binding>(
+    BindingType::BASE, ref.alias, types,
+    AliasColumnNames(ref.alias, std::move(names), ref.column_name_alias),
+    index);
+  BoundStatement result{.types = types,
+                        .names = binding->GetColumnDisplayNames()};
+  bind_context.AddBinding(std::move(binding));
+  result.plan = std::make_unique<LogicalColumnDataGet>(
+    index, std::move(types), std::move(ref.collection));
+  return result;
 }
 
-} // namespace duckdb
+}  // namespace duckdb

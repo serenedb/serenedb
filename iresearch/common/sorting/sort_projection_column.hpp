@@ -16,9 +16,9 @@
 namespace duckdb {
 
 struct SortProjectionColumn {
-	bool is_payload;
-	idx_t layout_col_idx;
-	idx_t output_col_idx;
+  bool is_payload;
+  idx_t layout_col_idx;
+  idx_t output_col_idx;
 };
 
-} // namespace duckdb
+}  // namespace duckdb

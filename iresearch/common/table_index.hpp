@@ -11,23 +11,24 @@
 
 #pragma once
 
-#include "iresearch/common/typed_index.hpp"
 #include <functional>
+
+#include "iresearch/common/typed_index.hpp"
 
 namespace duckdb {
 
 struct TableIndex : public TypedIndex<TableIndex> {
-	using TypedIndex::TypedIndex;
+  using TypedIndex::TypedIndex;
 };
 
-} // namespace duckdb
-
+}  // namespace duckdb
 namespace std {
 
-template <>
+template<>
 struct hash<duckdb::TableIndex> {
-	size_t operator()(const duckdb::TableIndex &tbl_index) const {
-		return std::hash<uint64_t> {}(tbl_index.index);
-	}
+  size_t operator()(const duckdb::TableIndex& tbl_index) const {
+    return std::hash<uint64_t>{}(tbl_index.index);
+  }
 };
-} // namespace std
+
+}  // namespace std

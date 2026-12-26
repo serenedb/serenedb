@@ -10,35 +10,38 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include "iresearch/planner/operator/logical_materialized_cte.hpp"
-#include "iresearch/planner/operator/logical_cteref.hpp"
 
 #include <absl/strings/str_cat.h>
 
+#include "iresearch/planner/operator/logical_cteref.hpp"
+
 namespace duckdb {
 
-bool CTEFilterDependency::MatchesConsumers(const std::vector<std::reference_wrapper<LogicalCTERef>> &references) const {
-	if (references.size() != 2) {
-		return false;
-	}
-	idx_t row_scans = 0;
-	idx_t domain_scans = 0;
-	for (auto &ref : references) {
-		row_scans += ref.get().table_index == row_scan;
-		domain_scans += ref.get().table_index == domain_scan;
-	}
-	return row_scans == 1 && domain_scans == 1;
+bool CTEFilterDependency::MatchesConsumers(
+  const std::vector<std::reference_wrapper<LogicalCTERef>>& references) const {
+  if (references.size() != 2) {
+    return false;
+  }
+  idx_t row_scans = 0;
+  idx_t domain_scans = 0;
+  for (auto& ref : references) {
+    row_scans += ref.get().table_index == row_scan;
+    domain_scans += ref.get().table_index == domain_scan;
+  }
+  return row_scans == 1 && domain_scans == 1;
 }
 
-InsertionOrderPreservingMap<std::string> LogicalMaterializedCTE::ParamsToString() const {
-	InsertionOrderPreservingMap<std::string> result;
-	result["CTE Name"] = ctename.GetIdentifierName();
-	result["Table Index"] = absl::StrCat(table_index.index);
-	SetParamsEstimatedCardinality(result);
-	return result;
+InsertionOrderPreservingMap<std::string>
+LogicalMaterializedCTE::ParamsToString() const {
+  InsertionOrderPreservingMap<std::string> result;
+  result["CTE Name"] = ctename.GetIdentifierName();
+  result["Table Index"] = absl::StrCat(table_index.index);
+  SetParamsEstimatedCardinality(result);
+  return result;
 }
 
 std::vector<TableIndex> LogicalMaterializedCTE::GetTableIndex() const {
-	return std::vector<TableIndex> {table_index};
+  return std::vector<TableIndex>{table_index};
 }
 
-} // namespace duckdb
+}  // namespace duckdb

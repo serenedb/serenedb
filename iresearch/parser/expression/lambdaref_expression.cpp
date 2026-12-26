@@ -15,22 +15,26 @@
 
 namespace duckdb {
 
-LambdaRefExpression::LambdaRefExpression(idx_t lambda_idx, Identifier column_name_p)
-    : ParsedExpression(ExpressionType::LAMBDA_REF, ExpressionClass::LAMBDA_REF), lambda_idx(lambda_idx),
-      column_name(std::move(column_name_p)) {
-	alias = column_name;
+LambdaRefExpression::LambdaRefExpression(idx_t lambda_idx,
+                                         Identifier column_name_p)
+  : ParsedExpression(ExpressionType::LAMBDA_REF, ExpressionClass::LAMBDA_REF),
+    lambda_idx(lambda_idx),
+    column_name(std::move(column_name_p)) {
+  alias = column_name;
 }
 
 bool LambdaRefExpression::IsScalar() const {
-	throw InternalException("lambda reference expressions are transient, IsScalar should never be called");
+  throw InternalException(
+    "lambda reference expressions are transient, IsScalar should never be "
+    "called");
 }
 
-Identifier LambdaRefExpression::GetName() const {
-	return column_name;
-}
+Identifier LambdaRefExpression::GetName() const { return column_name; }
 
 std::string LambdaRefExpression::ToString() const {
-	throw InternalException("lambda reference expressions are transient, ToString should never be called");
+  throw InternalException(
+    "lambda reference expressions are transient, ToString should never be "
+    "called");
 }
 
-} // namespace duckdb
+}  // namespace duckdb

@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "network/http/otel/schema.h"
+#include "network/http/otel/schema.hpp"
 
 #include <absl/status/status.h>
 #include <absl/strings/str_cat.h>
@@ -35,11 +35,11 @@
 #include <string_view>
 #include <vector>
 
-#include "catalog/transactions.h"
-#include "connector/functions/otel.h"
-#include "network/http/common.h"
+#include "catalog/transactions.hpp"
+#include "connector/functions/otel.hpp"
+#include "network/http/common.hpp"
 #include "otel/schema_sql.hpp"
-#include "pg/connection_context.h"
+#include "pg/connection_context.hpp"
 
 namespace sdb::otel {
 namespace {

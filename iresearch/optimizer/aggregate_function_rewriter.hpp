@@ -22,15 +22,15 @@ class AggregateRewriteRule;
 //! AVG(x) -> SUM(x) / COUNT(x)
 //! SUM(x + C) -> SUM(x) + C * COUNT(x)
 class AggregateFunctionRewriter {
-public:
-	explicit AggregateFunctionRewriter(Optimizer &optimizer);
-	~AggregateFunctionRewriter();
+ public:
+  explicit AggregateFunctionRewriter(Optimizer& optimizer);
+  ~AggregateFunctionRewriter();
 
-	void Optimize(std::unique_ptr<LogicalOperator> &op);
+  void Optimize(std::unique_ptr<LogicalOperator>& op);
 
-private:
-	Optimizer &optimizer;
-	std::vector<std::unique_ptr<AggregateRewriteRule>> rules;
+ private:
+  Optimizer& optimizer;
+  std::vector<std::unique_ptr<AggregateRewriteRule>> rules;
 };
 
-} // namespace duckdb
+}  // namespace duckdb

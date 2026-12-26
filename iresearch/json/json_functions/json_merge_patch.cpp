@@ -14,13 +14,16 @@
 namespace duckdb {
 
 ScalarFunctionSet JSONFunctions::GetMergePatchFunction() {
-	ScalarFunction fun("json_merge_patch", {}, LogicalType::JSON(), JSONMergeFunction<false>, nullptr, nullptr,
-	                   JSONFunctionLocalState::Init);
-	fun.GetSignature().AddParameter("json1", LogicalType::JSON()).AddParameter("json2", LogicalType::JSON());
-	fun.GetSignature().AddArgs("args", LogicalType::JSON());
-	fun.SetNullHandling(FunctionNullHandling::SPECIAL_HANDLING);
+  ScalarFunction fun("json_merge_patch", {}, LogicalType::JSON(),
+                     JSONMergeFunction<false>, nullptr, nullptr,
+                     JSONFunctionLocalState::Init);
+  fun.GetSignature()
+    .AddParameter("json1", LogicalType::JSON())
+    .AddParameter("json2", LogicalType::JSON());
+  fun.GetSignature().AddArgs("args", LogicalType::JSON());
+  fun.SetNullHandling(FunctionNullHandling::SPECIAL_HANDLING);
 
-	return ScalarFunctionSet(fun);
+  return ScalarFunctionSet(fun);
 }
 
-} // namespace duckdb
+}  // namespace duckdb

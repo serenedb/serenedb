@@ -17,14 +17,14 @@
 namespace duckdb {
 
 struct NestedChildText {
-	idx_t (*length)(const string_t &string, bool &needs_quotes);
-	idx_t (*write)(void *dest, const string_t &string, bool needs_quotes);
+  idx_t (*length)(const string_t& string, bool& needs_quotes);
+  idx_t (*write)(void* dest, const string_t& string, bool needs_quotes);
 };
 
 struct NestedToVarcharCast {
-public:
-	static const ByteSet QUOTE_BYTES;
-	static const ByteSet OWN_TEXT_QUOTE_BYTES;
+ public:
+  static const ByteSet QUOTE_BYTES;
+  static const ByteSet OWN_TEXT_QUOTE_BYTES;
 };
 
-} // namespace duckdb
+}  // namespace duckdb

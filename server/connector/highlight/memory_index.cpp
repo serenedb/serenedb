@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/highlight/memory_index.h"
+#include "connector/highlight/memory_index.hpp"
 
 #include <absl/strings/str_cat.h>
 

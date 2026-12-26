@@ -15,17 +15,22 @@
 #include "iresearch/planner/logical_operator_visitor.hpp"
 
 namespace duckdb {
-//! The CommonAggregateOptimizer optimizer eliminates duplicate aggregates from aggregate nodes
+
+//! The CommonAggregateOptimizer optimizer eliminates duplicate aggregates from
+//! aggregate nodes
 class CommonAggregateOptimizer : public LogicalOperatorVisitor {
-public:
-	void VisitOperator(LogicalOperator &op) override;
+ public:
+  void VisitOperator(LogicalOperator& op) override;
 
-private:
-	void StandardVisitOperator(LogicalOperator &op);
-	std::unique_ptr<Expression> VisitReplace(BoundColumnRefExpression &expr, std::unique_ptr<Expression> *expr_ptr) override;
-	void ExtractCommonAggregates(LogicalAggregate &aggr);
+ private:
+  void StandardVisitOperator(LogicalOperator& op);
+  std::unique_ptr<Expression> VisitReplace(
+    BoundColumnRefExpression& expr,
+    std::unique_ptr<Expression>* expr_ptr) override;
+  void ExtractCommonAggregates(LogicalAggregate& aggr);
 
-private:
-	column_binding_map_t<ColumnBinding> aggregate_map;
+ private:
+  column_binding_map_t<ColumnBinding> aggregate_map;
 };
-} // namespace duckdb
+
+}  // namespace duckdb

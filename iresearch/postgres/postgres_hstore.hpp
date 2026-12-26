@@ -15,6 +15,6 @@
 
 namespace duckdb {
 
-void RegisterHstoreFunctions(BuiltinFunctions &loader);
+void RegisterHstoreFunctions(BuiltinFunctions& loader);
 
-} // namespace duckdb
+}  // namespace duckdb

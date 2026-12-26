@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "pg/catalog/utils/acl.h"
+#include "pg/catalog/utils/acl.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/container/inlined_vector.h>
@@ -46,19 +46,19 @@
 #include <variant>
 #include <vector>
 
-#include "catalog/builtin.h"
-#include "catalog/names.h"
+#include "catalog/builtin.hpp"
+#include "catalog/names.hpp"
 #include "catalog/privileges.hpp"
-#include "catalog/relation.h"
-#include "catalog/rights.h"
-#include "catalog/session.h"
-#include "pg/catalog/engine/builtin_functions.h"
-#include "pg/catalog/functions/functions.h"
-#include "pg/catalog/functions/pg_catalog/regproc.h"
-#include "pg/catalog/oids.h"
-#include "pg/catalog/utils/columns.h"
-#include "pg/catalog/utils/comments.h"
-#include "pg/catalog/utils/lookup.h"
+#include "catalog/relation.hpp"
+#include "catalog/rights.hpp"
+#include "catalog/session.hpp"
+#include "pg/catalog/engine/builtin_functions.hpp"
+#include "pg/catalog/functions/functions.hpp"
+#include "pg/catalog/functions/pg_catalog/regproc.hpp"
+#include "pg/catalog/oids.hpp"
+#include "pg/catalog/utils/columns.hpp"
+#include "pg/catalog/utils/comments.hpp"
+#include "pg/catalog/utils/lookup.hpp"
 
 using irs::pg::ACLITEM;
 using irs::pg::OID;

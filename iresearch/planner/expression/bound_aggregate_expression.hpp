@@ -11,110 +11,91 @@
 
 #pragma once
 
-#include "iresearch/planner/expression.hpp"
-#include "iresearch/function/aggregate_function.hpp"
 #include <memory>
+
+#include "iresearch/function/aggregate_function.hpp"
+#include "iresearch/planner/expression.hpp"
 
 namespace duckdb {
 
 class BoundAggregateExpression : public Expression {
-public:
-	static constexpr const ExpressionClass TYPE = ExpressionClass::BOUND_AGGREGATE;
+ public:
+  static constexpr const ExpressionClass TYPE =
+    ExpressionClass::BOUND_AGGREGATE;
 
-public:
-	BoundAggregateExpression(BoundAggregateFunction function, std::vector<std::unique_ptr<Expression>> children,
-	                         std::unique_ptr<Expression> filter, std::unique_ptr<FunctionData> bind_info,
-	                         AggregateType aggr_type);
+ public:
+  BoundAggregateExpression(BoundAggregateFunction function,
+                           std::vector<std::unique_ptr<Expression>> children,
+                           std::unique_ptr<Expression> filter,
+                           std::unique_ptr<FunctionData> bind_info,
+                           AggregateType aggr_type);
 
-public:
-	bool IsDistinct() const {
-		return aggr_type == AggregateType::DISTINCT;
-	}
+ public:
+  bool IsDistinct() const { return aggr_type == AggregateType::DISTINCT; }
 
-	const BoundAggregateFunction &Function() const {
-		return function;
-	}
-	BoundAggregateFunction &FunctionMutable() {
-		return function;
-	}
-	const std::vector<std::unique_ptr<Expression>> &GetChildren() const {
-		return children;
-	}
-	std::vector<std::unique_ptr<Expression>> &GetChildrenMutable() {
-		return children;
-	}
-	const std::unique_ptr<FunctionData> &BindInfo() const {
-		return bind_info;
-	}
-	std::unique_ptr<FunctionData> &BindInfoMutable() {
-		return bind_info;
-	}
-	AggregateType GetAggregateType() const {
-		return aggr_type;
-	}
-	AggregateType &GetAggregateTypeMutable() {
-		return aggr_type;
-	}
-	const std::unique_ptr<Expression> &GetFilter() const {
-		return filter;
-	}
-	std::unique_ptr<Expression> &GetFilterMutable() {
-		return filter;
-	}
-	const std::unique_ptr<BoundOrderModifier> &GetOrderBys() const {
-		return order_bys;
-	}
-	std::unique_ptr<BoundOrderModifier> &GetOrderBysMutable() {
-		return order_bys;
-	}
-	AggregateStateExportMode StateExportMode() const {
-		return state_export_mode;
-	}
-	AggregateStateExportMode &StateExportModeMutable() {
-		return state_export_mode;
-	}
+  const BoundAggregateFunction& Function() const { return function; }
+  BoundAggregateFunction& FunctionMutable() { return function; }
+  const std::vector<std::unique_ptr<Expression>>& GetChildren() const {
+    return children;
+  }
+  std::vector<std::unique_ptr<Expression>>& GetChildrenMutable() {
+    return children;
+  }
+  const std::unique_ptr<FunctionData>& BindInfo() const { return bind_info; }
+  std::unique_ptr<FunctionData>& BindInfoMutable() { return bind_info; }
+  AggregateType GetAggregateType() const { return aggr_type; }
+  AggregateType& GetAggregateTypeMutable() { return aggr_type; }
+  const std::unique_ptr<Expression>& GetFilter() const { return filter; }
+  std::unique_ptr<Expression>& GetFilterMutable() { return filter; }
+  const std::unique_ptr<BoundOrderModifier>& GetOrderBys() const {
+    return order_bys;
+  }
+  std::unique_ptr<BoundOrderModifier>& GetOrderBysMutable() {
+    return order_bys;
+  }
+  AggregateStateExportMode StateExportMode() const { return state_export_mode; }
+  AggregateStateExportMode& StateExportModeMutable() {
+    return state_export_mode;
+  }
 
-	bool IsAggregate() const override {
-		return true;
-	}
-	bool IsFoldable() const override {
-		return false;
-	}
-	using Expression::IsVolatile;
-	bool PropagatesNullValues() const override;
+  bool IsAggregate() const override { return true; }
+  bool IsFoldable() const override { return false; }
+  using Expression::IsVolatile;
+  bool PropagatesNullValues() const override;
 
-	std::string ToString() const override;
+  std::string ToString() const override;
 
-	bool Equals(const BaseExpression &other) const override;
-	std::unique_ptr<Expression> Copy() const override;
+  bool Equals(const BaseExpression& other) const override;
+  std::unique_ptr<Expression> Copy() const override;
 
-	void Serialize(Serializer &serializer) const override;
-	static std::unique_ptr<Expression> Deserialize(Deserializer &deserializer);
+  void Serialize(Serializer& serializer) const override;
+  static std::unique_ptr<Expression> Deserialize(Deserializer& deserializer);
 
-protected:
-	bool IsNodeVolatile() const override;
-	hash_t NodeHash() const override;
+ protected:
+  bool IsNodeVolatile() const override;
+  hash_t NodeHash() const override;
 
-private:
-	//! The bound function expression
-	BoundAggregateFunction function;
-	//! List of arguments to the function
-	std::vector<std::unique_ptr<Expression>> children;
-	//! The bound function data (if any)
-	std::unique_ptr<FunctionData> bind_info;
-	//! The aggregate type (distinct or non-distinct)
-	AggregateType aggr_type;
-	//! Whether or not we are exporting state in this aggregate
-	AggregateStateExportMode state_export_mode;
+ private:
+  //! The bound function expression
+  BoundAggregateFunction function;
+  //! List of arguments to the function
+  std::vector<std::unique_ptr<Expression>> children;
+  //! The bound function data (if any)
+  std::unique_ptr<FunctionData> bind_info;
+  //! The aggregate type (distinct or non-distinct)
+  AggregateType aggr_type;
+  //! Whether or not we are exporting state in this aggregate
+  AggregateStateExportMode state_export_mode;
 
-	//! Filter for this aggregate
-	std::unique_ptr<Expression> filter;
-	//! The order by expression for this aggregate - if any
-	std::unique_ptr<BoundOrderModifier> order_bys;
+  //! Filter for this aggregate
+  std::unique_ptr<Expression> filter;
+  //! The order by expression for this aggregate - if any
+  std::unique_ptr<BoundOrderModifier> order_bys;
 };
 
 struct AggregateNameFormatter {
-	void operator()(std::string *out, const std::unique_ptr<Expression> &expression) const;
+  void operator()(std::string* out,
+                  const std::unique_ptr<Expression>& expression) const;
 };
 
-} // namespace duckdb
+}  // namespace duckdb

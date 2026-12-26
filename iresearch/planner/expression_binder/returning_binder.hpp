@@ -15,14 +15,15 @@
 
 namespace duckdb {
 
-//! The RETURNING binder is responsible for binding expressions within the RETURNING statement
+//! The RETURNING binder is responsible for binding expressions within the
+//! RETURNING statement
 class ReturningBinder : public ExpressionBinder {
-public:
-	ReturningBinder(Binder &binder, ClientContext &context);
+ public:
+  ReturningBinder(Binder& binder, ClientContext& context);
 
-protected:
-	BindResult BindExpression(std::unique_ptr<ParsedExpression> &expr_ptr, idx_t depth,
-	                          bool root_expression = false) override;
+ protected:
+  BindResult BindExpression(std::unique_ptr<ParsedExpression>& expr_ptr,
+                            idx_t depth, bool root_expression = false) override;
 };
 
-} // namespace duckdb
+}  // namespace duckdb

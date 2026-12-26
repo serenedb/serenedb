@@ -15,29 +15,32 @@
 #include "iresearch/parser/tableref.hpp"
 
 namespace duckdb {
+
 //! Represents a subquery
 class SubqueryRef : public TableRef {
-public:
-	static constexpr const TableReferenceType TYPE = TableReferenceType::SUBQUERY;
+ public:
+  static constexpr const TableReferenceType TYPE = TableReferenceType::SUBQUERY;
 
-private:
-	SubqueryRef();
+ private:
+  SubqueryRef();
 
-public:
-	DUCKDB_API explicit SubqueryRef(std::unique_ptr<SelectStatement> subquery, Identifier alias = Identifier());
+ public:
+  explicit SubqueryRef(std::unique_ptr<SelectStatement> subquery,
+                       Identifier alias = Identifier());
 
-	//! The subquery
-	std::unique_ptr<SelectStatement> subquery;
-	bool lateral = false;
+  //! The subquery
+  std::unique_ptr<SelectStatement> subquery;
+  bool lateral = false;
 
-public:
-	std::string ToString() const override;
-	bool Equals(const TableRef &other_p) const override;
+ public:
+  std::string ToString() const override;
+  bool Equals(const TableRef& other_p) const override;
 
-	std::unique_ptr<TableRef> Copy() override;
+  std::unique_ptr<TableRef> Copy() override;
 
-	//! Deserializes a blob back into a SubqueryRef
-	void Serialize(Serializer &serializer) const override;
-	static std::unique_ptr<TableRef> Deserialize(Deserializer &source);
+  //! Deserializes a blob back into a SubqueryRef
+  void Serialize(Serializer& serializer) const override;
+  static std::unique_ptr<TableRef> Deserialize(Deserializer& source);
 };
-} // namespace duckdb
+
+}  // namespace duckdb

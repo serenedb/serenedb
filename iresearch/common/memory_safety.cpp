@@ -16,7 +16,8 @@
 namespace duckdb {
 
 void ThrowOptionalPointerNotSet() {
-	throw InternalException("Attempting to dereference an optional pointer that is not set");
+  throw InternalException(
+    "Attempting to dereference an optional pointer that is not set");
 }
 
-} // namespace duckdb
+}  // namespace duckdb

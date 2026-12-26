@@ -16,7 +16,8 @@
 namespace duckdb {
 
 /**
- * @brief Markdown scalar functions for converting and validating Markdown content
+ * @brief Markdown scalar functions for converting and validating Markdown
+ * content
  *
  * This class provides scalar functions for:
  * - Converting Markdown to HTML (md_to_html)
@@ -27,20 +28,20 @@ namespace duckdb {
  * - Calculating statistics (md_stats)
  */
 class MarkdownFunctions {
-public:
-	/**
-	 * @brief Register all Markdown scalar functions with DuckDB
-	 *
-	 * @param loader The extension loader to register the functions with
-	 */
-	static void Register(BuiltinFunctions &loader);
+ public:
+  /**
+   * @brief Register all Markdown scalar functions with DuckDB
+   *
+   * @param loader The extension loader to register the functions with
+   */
+  static void Register(BuiltinFunctions& loader);
 
-private:
-	static void RegisterValidationFunction(BuiltinFunctions &loader);
-	static void RegisterConversionFunctions(BuiltinFunctions &loader);
-	static void RegisterMarkdownTypeFunctions(BuiltinFunctions &loader);
-	static void RegisterStatsFunctions(BuiltinFunctions &loader);
-	static void RegisterMetadataFunctions(BuiltinFunctions &loader);
+ private:
+  static void RegisterValidationFunction(BuiltinFunctions& loader);
+  static void RegisterConversionFunctions(BuiltinFunctions& loader);
+  static void RegisterMarkdownTypeFunctions(BuiltinFunctions& loader);
+  static void RegisterStatsFunctions(BuiltinFunctions& loader);
+  static void RegisterMetadataFunctions(BuiltinFunctions& loader);
 };
 
-} // namespace duckdb
+}  // namespace duckdb

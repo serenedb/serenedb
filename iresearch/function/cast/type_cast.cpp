@@ -14,13 +14,16 @@
 
 namespace duckdb {
 
-BoundCastInfo DefaultCasts::TypeCastSwitch(BindCastInput &input, const LogicalType &source, const LogicalType &target) {
-	// now switch on the result type
-	if (target == LogicalType::VARCHAR) {
-		// type to varchar
-		return BoundCastInfo(&VectorCastHelpers::StringCast<string_t, duckdb::CastFromType>);
-	}
-	return nullptr;
+BoundCastInfo DefaultCasts::TypeCastSwitch(BindCastInput& input,
+                                           const LogicalType& source,
+                                           const LogicalType& target) {
+  // now switch on the result type
+  if (target == LogicalType::VARCHAR) {
+    // type to varchar
+    return BoundCastInfo(
+      &VectorCastHelpers::StringCast<string_t, duckdb::CastFromType>);
+  }
+  return nullptr;
 }
 
-} // namespace duckdb
+}  // namespace duckdb

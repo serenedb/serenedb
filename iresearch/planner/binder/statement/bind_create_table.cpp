@@ -28,9 +28,9 @@
 #include <utility>
 #include <vector>
 
-#include "catalog/references.h"
-#include "catalog/rights.h"
-#include "catalog/statement/table.h"
+#include "catalog/references.hpp"
+#include "catalog/rights.hpp"
+#include "catalog/statement/table.hpp"
 #include "iresearch/parser/statement/create_statement.hpp"
 #include "iresearch/planner/bind_context.hpp"
 #include "iresearch/planner/binder/statement/ddl.hpp"
@@ -90,9 +90,9 @@ NewObject MakeTable(Binder& binder, const CreateTableInfo& info,
                     std::span<const ParsedColumn> columns, NewPlace& place) {
   Change change{binder.context, binder.GetRunScope().get()};
   MakeTemporarySchema(change, place.in.schema);
-  auto header = NewHeader(change, Kind::Table,
-                          change.NewOid(place.in.temporary), place.in.schema,
-                          std::string{info.name.name});
+  auto header =
+    NewHeader(change, Kind::Table, change.NewOid(place.in.temporary),
+              place.in.schema, std::string{info.name.name});
   TableDefinition empty;
   const auto* old =
     info.on_conflict == OnCreateConflict::REPLACE_ON_CONFLICT

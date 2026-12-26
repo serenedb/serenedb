@@ -11,7 +11,8 @@
 
 #include "iresearch/planner/logical_operator.hpp"
 
-#include "iresearch/planner/expression_iterator.hpp"
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
 
 #include "iresearch/common/printer.hpp"
 #include "iresearch/common/stack_depth.hpp"
@@ -19,291 +20,312 @@
 #include "iresearch/common/tree_renderer.hpp"
 #include "iresearch/main/config.hpp"
 #include "iresearch/parser/parser.hpp"
+#include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/operator/list.hpp"
 #include "iresearch/planner/operator/logical_filter.hpp"
 #include "iresearch/planner/operator/logical_join.hpp"
 #include "iresearch/planner/operator/logical_order.hpp"
 
-#include <absl/strings/str_cat.h>
-#include <absl/strings/str_join.h>
-
 namespace duckdb {
 
 LogicalOperator::LogicalOperator(LogicalOperatorType type)
-    : type(type), estimated_cardinality(0), has_estimated_cardinality(false) {
-}
+  : type(type), estimated_cardinality(0), has_estimated_cardinality(false) {}
 
-LogicalOperator::LogicalOperator(LogicalOperatorType type, std::vector<std::unique_ptr<Expression>> expressions)
-    : type(type), expressions(std::move(expressions)), estimated_cardinality(0), has_estimated_cardinality(false) {
-}
+LogicalOperator::LogicalOperator(
+  LogicalOperatorType type,
+  std::vector<std::unique_ptr<Expression>> expressions)
+  : type(type),
+    expressions(std::move(expressions)),
+    estimated_cardinality(0),
+    has_estimated_cardinality(false) {}
 
 LogicalOperator::~LogicalOperator() = default;
 
 std::vector<ColumnBinding> LogicalOperator::GetColumnBindings() {
-	return {ColumnBinding(TableIndex(), ProjectionIndex(0))};
+  return {ColumnBinding(TableIndex(), ProjectionIndex(0))};
 }
 
 optional_ptr<LogicalOperator> LogicalOperator::GetBindingChild() {
-	return nullptr;
+  return nullptr;
 }
 
-void LogicalOperator::DeriveColumnBindings(std::vector<ColumnBinding> &bindings) {
-}
+void LogicalOperator::DeriveColumnBindings(
+  std::vector<ColumnBinding>& bindings) {}
 
 std::vector<ColumnBinding> LogicalOperator::GetDerivedColumnBindings() {
-	std::vector<std::reference_wrapper<LogicalOperator>> chain;
-	std::reference_wrapper<LogicalOperator> source = *this;
-	for (auto child = GetBindingChild(); child; child = source.get().GetBindingChild()) {
-		chain.push_back(source);
-		source = *child;
-	}
-	D_ASSERT(!chain.empty());
-	auto bindings = source.get().GetColumnBindings();
-	for (auto it = chain.rbegin(); it != chain.rend(); ++it) {
-		it->get().DeriveColumnBindings(bindings);
-	}
-	return bindings;
+  std::vector<std::reference_wrapper<LogicalOperator>> chain;
+  std::reference_wrapper<LogicalOperator> source = *this;
+  for (auto child = GetBindingChild(); child;
+       child = source.get().GetBindingChild()) {
+    chain.push_back(source);
+    source = *child;
+  }
+  D_ASSERT(!chain.empty());
+  auto bindings = source.get().GetColumnBindings();
+  for (auto it = chain.rbegin(); it != chain.rend(); ++it) {
+    it->get().DeriveColumnBindings(bindings);
+  }
+  return bindings;
 }
 
 TableIndex LogicalOperator::GetRootIndex() {
-	auto bindings = GetColumnBindings();
-	if (bindings.empty()) {
-		throw InternalException("Empty bindings in GetRootIndex");
-	}
-	auto root_index = bindings[0].table_index;
-	for (idx_t i = 1; i < bindings.size(); i++) {
-		if (bindings[i].table_index != root_index) {
-			throw InternalException("GetRootIndex - multiple column bindings found");
-		}
-	}
-	return root_index;
+  auto bindings = GetColumnBindings();
+  if (bindings.empty()) {
+    throw InternalException("Empty bindings in GetRootIndex");
+  }
+  auto root_index = bindings[0].table_index;
+  for (idx_t i = 1; i < bindings.size(); i++) {
+    if (bindings[i].table_index != root_index) {
+      throw InternalException("GetRootIndex - multiple column bindings found");
+    }
+  }
+  return root_index;
 }
-void LogicalOperator::SetParamsEstimatedCardinality(InsertionOrderPreservingMap<std::string> &result) const {
-	if (has_estimated_cardinality) {
-		result[RenderTreeNode::ESTIMATED_CARDINALITY] = absl::StrCat(estimated_cardinality);
-	}
-}
-
-void LogicalOperator::SetParamsEstimatedCardinality(InsertionOrderPreservingMap<ExplainValue> &result) const {
-	if (has_estimated_cardinality) {
-		result[RenderTreeNode::ESTIMATED_CARDINALITY] = absl::StrCat(estimated_cardinality);
-	}
+void LogicalOperator::SetParamsEstimatedCardinality(
+  InsertionOrderPreservingMap<std::string>& result) const {
+  if (has_estimated_cardinality) {
+    result[RenderTreeNode::ESTIMATED_CARDINALITY] =
+      absl::StrCat(estimated_cardinality);
+  }
 }
 
-InsertionOrderPreservingMap<ExplainValue> LogicalOperator::ParamsToValue() const {
-	InsertionOrderPreservingMap<ExplainValue> result;
-	for (auto &entry : ParamsToString()) {
-		result[entry.first] = std::move(entry.second);
-	}
-	return result;
+void LogicalOperator::SetParamsEstimatedCardinality(
+  InsertionOrderPreservingMap<ExplainValue>& result) const {
+  if (has_estimated_cardinality) {
+    result[RenderTreeNode::ESTIMATED_CARDINALITY] =
+      absl::StrCat(estimated_cardinality);
+  }
+}
+
+InsertionOrderPreservingMap<ExplainValue> LogicalOperator::ParamsToValue()
+  const {
+  InsertionOrderPreservingMap<ExplainValue> result;
+  for (auto& entry : ParamsToString()) {
+    result[entry.first] = std::move(entry.second);
+  }
+  return result;
 }
 
 void LogicalOperator::SetEstimatedCardinality(idx_t _estimated_cardinality) {
-	estimated_cardinality = _estimated_cardinality;
-	has_estimated_cardinality = true;
+  estimated_cardinality = _estimated_cardinality;
+  has_estimated_cardinality = true;
 }
 
 // LCOV_EXCL_START
-std::string LogicalOperator::ColumnBindingsToString(const std::vector<ColumnBinding> &bindings) {
-	return absl::StrCat("{", absl::StrJoin(bindings, ", ", ToStringFormatter()), "}");
+std::string LogicalOperator::ColumnBindingsToString(
+  const std::vector<ColumnBinding>& bindings) {
+  return absl::StrCat("{", absl::StrJoin(bindings, ", ", ToStringFormatter()),
+                      "}");
 }
 
 // LCOV_EXCL_STOP
 
 std::string LogicalOperator::GetName() const {
-	return std::string(LogicalOperatorToString(type));
+  return std::string(LogicalOperatorToString(type));
 }
 
-InsertionOrderPreservingMap<std::string> LogicalOperator::ParamsToString() const {
-	InsertionOrderPreservingMap<std::string> result;
-	result["Expressions"] = absl::StrJoin(expressions, "\n", ExpressionNameFormatter());
-	SetParamsEstimatedCardinality(result);
-	return result;
+InsertionOrderPreservingMap<std::string> LogicalOperator::ParamsToString()
+  const {
+  InsertionOrderPreservingMap<std::string> result;
+  result["Expressions"] =
+    absl::StrJoin(expressions, "\n", ExpressionNameFormatter());
+  SetParamsEstimatedCardinality(result);
+  return result;
 }
 
 bool LogicalOperator::HasOwnSideEffects() const {
-	switch (type) {
-	case LogicalOperatorType::LOGICAL_INSERT:
-	case LogicalOperatorType::LOGICAL_UPDATE:
-	case LogicalOperatorType::LOGICAL_DELETE:
-	case LogicalOperatorType::LOGICAL_MERGE_INTO:
-	case LogicalOperatorType::LOGICAL_COPY_TO_FILE:
-		return true;
-	default:
-		return false;
-	}
+  switch (type) {
+    case LogicalOperatorType::LOGICAL_INSERT:
+    case LogicalOperatorType::LOGICAL_UPDATE:
+    case LogicalOperatorType::LOGICAL_DELETE:
+    case LogicalOperatorType::LOGICAL_MERGE_INTO:
+    case LogicalOperatorType::LOGICAL_COPY_TO_FILE:
+      return true;
+    default:
+      return false;
+  }
 }
 
 bool LogicalOperator::HasSideEffects() const {
-	StackDepth::Check();
-	if (HasOwnSideEffects()) {
-		return true;
-	}
-	for (auto &child : children) {
-		if (child && child->HasSideEffects()) {
-			return true;
-		}
-	}
-	return false;
+  StackDepth::Check();
+  if (HasOwnSideEffects()) {
+    return true;
+  }
+  for (auto& child : children) {
+    if (child && child->HasSideEffects()) {
+      return true;
+    }
+  }
+  return false;
 }
 
 bool LogicalOperator::HasOwnVolatileExpressions() const {
-	bool is_volatile = false;
-	LogicalOperatorVisitor::EnumerateExpressions(*this, [&](const std::unique_ptr<Expression> *expression) {
-		is_volatile |= (*expression)->IsVolatile();
-	});
-	return is_volatile;
+  bool is_volatile = false;
+  LogicalOperatorVisitor::EnumerateExpressions(
+    *this, [&](const std::unique_ptr<Expression>* expression) {
+      is_volatile |= (*expression)->IsVolatile();
+    });
+  return is_volatile;
 }
 
 bool LogicalOperator::HasVolatileExpressions() const {
-	StackDepth::Check();
-	if (HasOwnVolatileExpressions()) {
-		return true;
-	}
-	for (auto &child : children) {
-		if (child && child->HasVolatileExpressions()) {
-			return true;
-		}
-	}
-	return false;
+  StackDepth::Check();
+  if (HasOwnVolatileExpressions()) {
+    return true;
+  }
+  for (auto& child : children) {
+    if (child && child->HasVolatileExpressions()) {
+      return true;
+    }
+  }
+  return false;
 }
 
 void LogicalOperator::ResolveOperatorTypes() {
-	StackDepth::Check();
-	// first resolve child types
-	for (auto &child : children) {
-		child->ResolveOperatorTypes();
-	}
-	// now resolve the types for this operator
-	ResolveOwnTypes();
+  StackDepth::Check();
+  // first resolve child types
+  for (auto& child : children) {
+    child->ResolveOperatorTypes();
+  }
+  // now resolve the types for this operator
+  ResolveOwnTypes();
 }
 
 void LogicalOperator::ResolveOwnTypes() {
-	types.clear();
-	ResolveTypes();
-	D_ASSERT(types.size() == GetColumnBindings().size());
+  types.clear();
+  ResolveTypes();
+  D_ASSERT(types.size() == GetColumnBindings().size());
 }
 
-std::vector<ColumnBinding> LogicalOperator::GenerateColumnBindings(TableIndex table_idx, idx_t column_count) {
-	std::vector<ColumnBinding> result;
-	result.reserve(column_count);
-	for (idx_t i = 0; i < column_count; i++) {
-		result.emplace_back(table_idx, ProjectionIndex(i));
-	}
-	return result;
+std::vector<ColumnBinding> LogicalOperator::GenerateColumnBindings(
+  TableIndex table_idx, idx_t column_count) {
+  std::vector<ColumnBinding> result;
+  result.reserve(column_count);
+  for (idx_t i = 0; i < column_count; i++) {
+    result.emplace_back(table_idx, ProjectionIndex(i));
+  }
+  return result;
 }
 
-std::vector<LogicalType> LogicalOperator::MapTypes(const std::vector<LogicalType> &types,
-                                              const std::vector<ProjectionIndex> &projection_map) {
-	if (projection_map.empty()) {
-		return types;
-	} else {
-		std::vector<LogicalType> result_types;
-		result_types.reserve(projection_map.size());
-		for (auto index : projection_map) {
-			result_types.push_back(types[index]);
-		}
-		return result_types;
-	}
+std::vector<LogicalType> LogicalOperator::MapTypes(
+  const std::vector<LogicalType>& types,
+  const std::vector<ProjectionIndex>& projection_map) {
+  if (projection_map.empty()) {
+    return types;
+  } else {
+    std::vector<LogicalType> result_types;
+    result_types.reserve(projection_map.size());
+    for (auto index : projection_map) {
+      result_types.push_back(types[index]);
+    }
+    return result_types;
+  }
 }
 
-std::vector<ColumnBinding> LogicalOperator::MapBindings(const std::vector<ColumnBinding> &bindings,
-                                                   const std::vector<ProjectionIndex> &projection_map) {
-	if (projection_map.empty()) {
-		return bindings;
-	} else {
-		std::vector<ColumnBinding> result_bindings;
-		result_bindings.reserve(projection_map.size());
-		for (auto index : projection_map) {
-			result_bindings.push_back(bindings[index]);
-		}
-		return result_bindings;
-	}
+std::vector<ColumnBinding> LogicalOperator::MapBindings(
+  const std::vector<ColumnBinding>& bindings,
+  const std::vector<ProjectionIndex>& projection_map) {
+  if (projection_map.empty()) {
+    return bindings;
+  } else {
+    std::vector<ColumnBinding> result_bindings;
+    result_bindings.reserve(projection_map.size());
+    for (auto index : projection_map) {
+      result_bindings.push_back(bindings[index]);
+    }
+    return result_bindings;
+  }
 }
 
-std::string LogicalOperator::ToString(optional_ptr<ClientContext> context, const ProfilerPrintFormat &format) const {
-	auto renderer = context ? TreeRenderer::CreateRenderer(*context, format) : TreeRenderer::CreateRenderer(format);
-	if (!renderer) {
-		// formats without output (e.g. "no_output") render nothing
-		return std::string();
-	}
-	StringTreeRenderer ss;
-	auto tree = RenderTree::CreateRenderTree(*this);
-	renderer->ToStream(*tree, ss);
-	return ss.str();
+std::string LogicalOperator::ToString(optional_ptr<ClientContext> context,
+                                      const ProfilerPrintFormat& format) const {
+  auto renderer = context ? TreeRenderer::CreateRenderer(*context, format)
+                          : TreeRenderer::CreateRenderer(format);
+  if (!renderer) {
+    // formats without output (e.g. "no_output") render nothing
+    return std::string();
+  }
+  StringTreeRenderer ss;
+  auto tree = RenderTree::CreateRenderTree(*this);
+  renderer->ToStream(*tree, ss);
+  return ss.str();
 }
 
-void LogicalOperator::Verify(ClientContext &context) {
+void LogicalOperator::Verify(ClientContext& context) {
 #ifdef D_ASSERT_IS_ENABLED
-	DUCKDB_DEBUG_VERIFY_GUARD();
-	// verify expressions
-	for (idx_t expr_idx = 0; expr_idx < expressions.size(); expr_idx++) {
-		auto str = expressions[expr_idx]->ToString();
-		// verify that we can (correctly) copy this expression
-		auto copy = expressions[expr_idx]->Copy();
-		auto original_hash = expressions[expr_idx]->Hash();
-		auto copy_hash = copy->Hash();
-		// copy should be identical to original
-		D_ASSERT(expressions[expr_idx]->ToString() == copy->ToString());
-		D_ASSERT(original_hash == copy_hash);
-		D_ASSERT(Expression::Equals(expressions[expr_idx], copy));
+  DUCKDB_DEBUG_VERIFY_GUARD();
+  // verify expressions
+  for (idx_t expr_idx = 0; expr_idx < expressions.size(); expr_idx++) {
+    auto str = expressions[expr_idx]->ToString();
+    // verify that we can (correctly) copy this expression
+    auto copy = expressions[expr_idx]->Copy();
+    auto original_hash = expressions[expr_idx]->Hash();
+    auto copy_hash = copy->Hash();
+    // copy should be identical to original
+    D_ASSERT(expressions[expr_idx]->ToString() == copy->ToString());
+    D_ASSERT(original_hash == copy_hash);
+    D_ASSERT(Expression::Equals(expressions[expr_idx], copy));
 
-		for (idx_t other_idx = 0; other_idx < expr_idx; other_idx++) {
-			// comparison with other expressions
-			auto other_hash = expressions[other_idx]->Hash();
-			bool expr_equal = Expression::Equals(expressions[expr_idx], expressions[other_idx]);
-			if (original_hash != other_hash) {
-				// if the hashes are not equal the expressions should not be equal either
-				D_ASSERT(!expr_equal);
-			}
-		}
-		D_ASSERT(!str.empty());
-	}
-	D_ASSERT(!ToString().empty());
-	for (auto &child : children) {
-		child->Verify(context);
-	}
+    for (idx_t other_idx = 0; other_idx < expr_idx; other_idx++) {
+      // comparison with other expressions
+      auto other_hash = expressions[other_idx]->Hash();
+      bool expr_equal =
+        Expression::Equals(expressions[expr_idx], expressions[other_idx]);
+      if (original_hash != other_hash) {
+        // if the hashes are not equal the expressions should not be equal
+        // either
+        D_ASSERT(!expr_equal);
+      }
+    }
+    D_ASSERT(!str.empty());
+  }
+  D_ASSERT(!ToString().empty());
+  for (auto& child : children) {
+    child->Verify(context);
+  }
 #endif
 }
 
 void LogicalOperator::AddChild(std::unique_ptr<LogicalOperator> child) {
-	D_ASSERT(child);
-	children.push_back(std::move(child));
+  D_ASSERT(child);
+  children.push_back(std::move(child));
 }
 
-idx_t LogicalOperator::EstimateCardinality(ClientContext &context) {
-	// simple estimator, just take the max of the children
-	if (has_estimated_cardinality) {
-		return estimated_cardinality;
-	}
-	idx_t max_cardinality = 0;
-	for (auto &child : children) {
-		max_cardinality = std::max(child->EstimateCardinality(context), max_cardinality);
-	}
-	has_estimated_cardinality = true;
-	estimated_cardinality = max_cardinality;
-	return estimated_cardinality;
+idx_t LogicalOperator::EstimateCardinality(ClientContext& context) {
+  // simple estimator, just take the max of the children
+  if (has_estimated_cardinality) {
+    return estimated_cardinality;
+  }
+  idx_t max_cardinality = 0;
+  for (auto& child : children) {
+    max_cardinality =
+      std::max(child->EstimateCardinality(context), max_cardinality);
+  }
+  has_estimated_cardinality = true;
+  estimated_cardinality = max_cardinality;
+  return estimated_cardinality;
 }
 
 std::vector<TableIndex> LogicalOperator::GetTableIndex() const {
-	return std::vector<TableIndex> {};
+  return std::vector<TableIndex>{};
 }
 
 std::unique_ptr<LogicalOperator> LogicalOperator::Copy() const {
-	return nullptr;
+  return nullptr;
 }
 
-std::unique_ptr<LogicalOperator> LogicalOperator::WithChildren(std::unique_ptr<LogicalOperator> copy) const {
-	StackDepth::Check();
-	copy->children.reserve(children.size());
-	for (const auto &child : children) {
-		auto child_copy = child->Copy();
-		if (!child_copy) {
-			return nullptr;
-		}
-		copy->children.push_back(std::move(child_copy));
-	}
-	return copy;
+std::unique_ptr<LogicalOperator> LogicalOperator::WithChildren(
+  std::unique_ptr<LogicalOperator> copy) const {
+  StackDepth::Check();
+  copy->children.reserve(children.size());
+  for (const auto& child : children) {
+    auto child_copy = child->Copy();
+    if (!child_copy) {
+      return nullptr;
+    }
+    copy->children.push_back(std::move(child_copy));
+  }
+  return copy;
 }
 
-} // namespace duckdb
+}  // namespace duckdb

@@ -16,9 +16,11 @@
 
 namespace duckdb {
 
-BindResult ExpressionBinder::BindExpression(ConstantExpression &expr, idx_t depth) {
-	binder.NoteText(expr);
-	return BindResult(std::make_unique<BoundConstantExpression>(expr.GetLiteral().ToValue()));
+BindResult ExpressionBinder::BindExpression(ConstantExpression& expr,
+                                            idx_t depth) {
+  binder.NoteText(expr);
+  return BindResult(
+    std::make_unique<BoundConstantExpression>(expr.GetLiteral().ToValue()));
 }
 
-} // namespace duckdb
+}  // namespace duckdb

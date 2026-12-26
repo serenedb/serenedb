@@ -16,15 +16,16 @@
 namespace duckdb {
 
 struct IcebergPuffinFile {
-	std::string bytes;
-	int64_t blob_offset;
-	int64_t blob_size;
+  std::string bytes;
+  int64_t blob_offset;
+  int64_t blob_size;
 };
 
 struct IcebergDeletionVector {
-	static std::shared_ptr<IcebergDeleteData> FromBlob(const IcebergFileIdentity &file, const_data_ptr_t blob,
-	                                                   idx_t blob_length);
-	static IcebergPuffinFile ToPuffinFile(roaring::api::roaring64_bitmap_t &rows, std::string_view referenced_data_file);
+  static std::shared_ptr<IcebergDeleteData> FromBlob(
+    const IcebergFileIdentity& file, const_data_ptr_t blob, idx_t blob_length);
+  static IcebergPuffinFile ToPuffinFile(roaring::api::roaring64_bitmap_t& rows,
+                                        std::string_view referenced_data_file);
 };
 
-} // namespace duckdb
+}  // namespace duckdb

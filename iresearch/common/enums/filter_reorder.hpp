@@ -24,6 +24,11 @@
 
 namespace duckdb {
 
-enum class FilterReorder : uint8_t { NEVER = 0, SAFE = 1, FAST = 2, ALWAYS = 3 };
+enum class FilterReorder : uint8_t {
+  NEVER = 0,
+  SAFE = 1,
+  FAST = 2,
+  ALWAYS = 3,
+};
 
-} // namespace duckdb
+}  // namespace duckdb

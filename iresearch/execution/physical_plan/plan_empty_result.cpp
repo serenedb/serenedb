@@ -15,9 +15,9 @@
 
 namespace duckdb {
 
-PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalEmptyResult &op) {
-	D_ASSERT(op.children.size() == 0);
-	return Make<PhysicalEmptyResult>(op.types, op.estimated_cardinality);
+PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalEmptyResult& op) {
+  D_ASSERT(op.children.size() == 0);
+  return Make<PhysicalEmptyResult>(op.types, op.estimated_cardinality);
 }
 
-} // namespace duckdb
+}  // namespace duckdb

@@ -15,28 +15,30 @@
 namespace duckdb {
 
 struct ChrOperator {
-	static void GetCodepoint(int32_t input, char c[], int &utf8_bytes) {
-		if (input < 0 || !irs::utf8_utils::CodepointToUtf8(input, utf8_bytes, &c[0])) {
-			throw InvalidInputException("Invalid UTF8 Codepoint %d", input);
-		}
-	}
+  static void GetCodepoint(int32_t input, char c[], int& utf8_bytes) {
+    if (input < 0 ||
+        !irs::utf8_utils::CodepointToUtf8(input, utf8_bytes, &c[0])) {
+      throw InvalidInputException("Invalid UTF8 Codepoint %d", input);
+    }
+  }
 
-	template <class TA, class TR>
-	static inline TR Operation(const TA &input) {
-		char c[5] = {'\0', '\0', '\0', '\0', '\0'};
-		int utf8_bytes;
-		GetCodepoint(input, c, utf8_bytes);
-		return string_t(&c[0], UnsafeNumericCast<uint32_t>(utf8_bytes));
-	}
+  template<typename TA, typename TR>
+  static inline TR Operation(const TA& input) {
+    char c[5] = {'\0', '\0', '\0', '\0', '\0'};
+    int utf8_bytes;
+    GetCodepoint(input, c, utf8_bytes);
+    return string_t(&c[0], UnsafeNumericCast<uint32_t>(utf8_bytes));
+  }
 };
 
 ScalarFunction ChrFun::GetFunction() {
-	ScalarFunction function("chr", {}, LogicalType::VARCHAR,
-	                        ScalarFunction::UnaryFunction<int32_t, string_t, ChrOperator>);
-	function.GetSignature().AddParameter("code_point", LogicalType::INTEGER);
-	// throws if the codepoint is not a valid UTF8 codepoint
-	function.SetFallible();
-	return function;
+  ScalarFunction function(
+    "chr", {}, LogicalType::VARCHAR,
+    ScalarFunction::UnaryFunction<int32_t, string_t, ChrOperator>);
+  function.GetSignature().AddParameter("code_point", LogicalType::INTEGER);
+  // throws if the codepoint is not a valid UTF8 codepoint
+  function.SetFallible();
+  return function;
 }
 
-} // namespace duckdb
+}  // namespace duckdb

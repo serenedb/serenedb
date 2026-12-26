@@ -16,35 +16,37 @@
 
 namespace duckdb {
 
-FileBufferHandleGroup::FileBufferHandleGroup(std::vector<FilePin> handles_p) : handles(std::move(handles_p)) {
-}
+FileBufferHandleGroup::FileBufferHandleGroup(std::vector<FilePin> handles_p)
+  : handles(std::move(handles_p)) {}
 
-const std::vector<FilePin> &FileBufferHandleGroup::GetHandles() const {
-	return handles;
+const std::vector<FilePin>& FileBufferHandleGroup::GetHandles() const {
+  return handles;
 }
 
 FilePin FileBufferHandleGroup::Share(idx_t index, idx_t offset, idx_t size) {
-	D_ASSERT(index < handles.size());
-	return handles[index].Share(offset, size);
+  D_ASSERT(index < handles.size());
+  return handles[index].Share(offset, size);
 }
 
 void FileBufferHandleGroup::CopyTo(data_ptr_t dest, idx_t nr_bytes) const {
-	idx_t copied = 0;
-	for (auto &pin : handles) {
-		if (copied >= nr_bytes) {
-			break;
-		}
-		const idx_t to_copy = std::min(pin.Size(), nr_bytes - copied);
-		if (to_copy == 0) {
-			continue;
-		}
-		memcpy(dest + copied, pin.Ptr(), to_copy);
-		copied += to_copy;
-	}
-	if (copied != nr_bytes) {
-		throw InternalException("FileBufferHandleGroup::CopyTo: handles contain %llu bytes but %llu were requested",
-		                        copied, nr_bytes);
-	}
+  idx_t copied = 0;
+  for (auto& pin : handles) {
+    if (copied >= nr_bytes) {
+      break;
+    }
+    const idx_t to_copy = std::min(pin.Size(), nr_bytes - copied);
+    if (to_copy == 0) {
+      continue;
+    }
+    memcpy(dest + copied, pin.Ptr(), to_copy);
+    copied += to_copy;
+  }
+  if (copied != nr_bytes) {
+    throw InternalException(
+      "FileBufferHandleGroup::CopyTo: handles contain %llu bytes but %llu were "
+      "requested",
+      copied, nr_bytes);
+  }
 }
 
-} // namespace duckdb
+}  // namespace duckdb

@@ -25,9 +25,10 @@
 
 namespace duckdb {
 
-inline std::shared_ptr<RowSource> FindRowStream(const ClientContext &context, std::string_view path) {
-	const auto &stream = context.row_stream;
-	return stream.path == path ? stream.source : nullptr;
+inline std::shared_ptr<RowSource> FindRowStream(const ClientContext& context,
+                                                std::string_view path) {
+  const auto& stream = context.row_stream;
+  return stream.path == path ? stream.source : nullptr;
 }
 
-} // namespace duckdb
+}  // namespace duckdb

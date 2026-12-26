@@ -16,7 +16,8 @@
 namespace duckdb {
 
 struct LimitPercentResult {
-	bool is_percent = false;
-	std::unique_ptr<ParsedExpression> expression;
+  bool is_percent = false;
+  std::unique_ptr<ParsedExpression> expression;
 };
-} // namespace duckdb
+
+}  // namespace duckdb

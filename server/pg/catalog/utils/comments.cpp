@@ -18,16 +18,16 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "pg/catalog/utils/comments.h"
+#include "pg/catalog/utils/comments.hpp"
 
 #include <absl/algorithm/container.h>
 
 #include <tuple>
 
 #include "catalog/privileges.hpp"
-#include "catalog/search_path.h"
-#include "pg/catalog/engine/builtin_functions.h"
-#include "pg/catalog/oids.h"
+#include "catalog/search_path.hpp"
+#include "pg/catalog/engine/builtin_functions.hpp"
+#include "pg/catalog/oids.hpp"
 
 using sdb::catalog::Kind;
 

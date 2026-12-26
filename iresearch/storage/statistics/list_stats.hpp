@@ -17,30 +17,32 @@
 #include "iresearch/storage/statistics/stats_merge_type.hpp"
 
 namespace duckdb {
+
 class BaseStatistics;
 struct SelectionVector;
 class Vector;
 class Value;
 
 struct ListStats {
-	DUCKDB_API static void Construct(BaseStatistics &stats);
-	DUCKDB_API static BaseStatistics CreateUnknown(LogicalType type);
-	DUCKDB_API static BaseStatistics CreateEmpty(LogicalType type);
+  static void Construct(BaseStatistics& stats);
+  static BaseStatistics CreateUnknown(LogicalType type);
+  static BaseStatistics CreateEmpty(LogicalType type);
 
-	DUCKDB_API static const BaseStatistics &GetChildStats(const BaseStatistics &stats);
-	DUCKDB_API static BaseStatistics &GetChildStats(BaseStatistics &stats);
-	DUCKDB_API static void SetChildStats(BaseStatistics &stats, std::unique_ptr<BaseStatistics> new_stats);
+  static const BaseStatistics& GetChildStats(const BaseStatistics& stats);
+  static BaseStatistics& GetChildStats(BaseStatistics& stats);
+  static void SetChildStats(BaseStatistics& stats,
+                            std::unique_ptr<BaseStatistics> new_stats);
 
-	DUCKDB_API static void Serialize(const BaseStatistics &stats, Serializer &serializer);
-	DUCKDB_API static void Deserialize(Deserializer &deserializer, BaseStatistics &base);
+  static void Serialize(const BaseStatistics& stats, Serializer& serializer);
+  static void Deserialize(Deserializer& deserializer, BaseStatistics& base);
 
-	DUCKDB_API static child_list_t<Value> ToStruct(const BaseStatistics &stats);
+  static child_list_t<Value> ToStruct(const BaseStatistics& stats);
 
-	DUCKDB_API static void Merge(BaseStatistics &stats, const BaseStatistics &other,
-	                             StatsMergeType merge_type = StatsMergeType::MERGE_STATS);
-	DUCKDB_API static void Copy(BaseStatistics &stats, const BaseStatistics &other);
-	DUCKDB_API static void Verify(const BaseStatistics &stats, const Vector &vector, const SelectionVector &sel,
-	                              idx_t count);
+  static void Merge(BaseStatistics& stats, const BaseStatistics& other,
+                    StatsMergeType merge_type = StatsMergeType::MERGE_STATS);
+  static void Copy(BaseStatistics& stats, const BaseStatistics& other);
+  static void Verify(const BaseStatistics& stats, const Vector& vector,
+                     const SelectionVector& sel, idx_t count);
 };
 
-} // namespace duckdb
+}  // namespace duckdb

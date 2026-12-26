@@ -27,22 +27,22 @@
 namespace duckdb {
 
 struct CopyFromRules {
-	CopyFormatOptions options;
-	std::string table;
-	std::vector<std::string> names;
-	std::vector<bool> force_not_null;
-	std::vector<bool> force_null;
-	std::vector<std::unique_ptr<Expression>> defaults;
-	bool protocol = true;
-	bool end_marker_stripped = false;
+  CopyFormatOptions options;
+  std::string table;
+  std::vector<std::string> names;
+  std::vector<bool> force_not_null;
+  std::vector<bool> force_null;
+  std::vector<std::unique_ptr<Expression>> defaults;
+  bool protocol = true;
+  bool end_marker_stripped = false;
 
-	bool Text() const {
-		return options.format == CopyFormat::TEXT;
-	}
+  bool Text() const { return options.format == CopyFormat::TEXT; }
 };
 
-std::unique_ptr<FunctionData> PostgresCopyFromBind(ClientContext &context, CopyFromFunctionBindInput &input,
-                                              std::vector<Identifier> &expected_names, std::vector<LogicalType> &expected_types,
-                                              CopyFormat format, bool end_marker_stripped);
+std::unique_ptr<FunctionData> PostgresCopyFromBind(
+  ClientContext& context, CopyFromFunctionBindInput& input,
+  std::vector<Identifier>& expected_names,
+  std::vector<LogicalType>& expected_types, CopyFormat format,
+  bool end_marker_stripped);
 
-} // namespace duckdb
+}  // namespace duckdb

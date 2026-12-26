@@ -1057,6 +1057,7 @@ bool JsonScan::EndArray() {
 	if (cursor >= size || data[cursor] != ']') {
 		return false;
 	}
+	after_comma = false;
 	if (global.features_prefix) {
 		cursor = size;
 		done = true;
@@ -1071,9 +1072,6 @@ bool JsonScan::EndArray() {
 
 bool JsonScan::AfterArrayRecord(idx_t record_size) {
 	SkipSpace();
-	if (EndArray()) {
-		return true;
-	}
 	if (cursor < size && data[cursor] == ',') {
 		if (global.parallel_values && file_offset + cursor >= limit) {
 			done = true;
@@ -1081,6 +1079,9 @@ bool JsonScan::AfterArrayRecord(idx_t record_size) {
 		}
 		cursor++;
 		after_comma = true;
+		return true;
+	}
+	if (EndArray()) {
 		return true;
 	}
 	JSONParseError error;
@@ -1107,8 +1108,9 @@ bool JsonScan::NextRecords() {
 		if (idle) {
 			break;
 		}
-		if (std::exchange(after_comma, false) && HasFlag(global.read_flags, JSONReadFlags::ALLOW_TRAILING_COMMAS) &&
-		    EndArray()) {
+		if (cursor < size && data[cursor] == ']' && after_comma &&
+		    HasFlag(global.read_flags, JSONReadFlags::ALLOW_TRAILING_COMMAS)) {
+			EndArray();
 			continue;
 		}
 		if ((line_start >= limit && global.format == JSONFormat::NEWLINE_DELIMITED) || cursor == size ||
@@ -1505,6 +1507,9 @@ JsonRecordResult JsonScan::DirectRecord(const char *json, idx_t len, idx_t reada
 	auto result = global.has_properties
 	                  ? CheckedFields(document, object, json, len, readable, row, pass, vectors)
 	                  : DirectFields<false>(document, object, json, len, readable, row, pass, vectors);
+	if (ABSL_PREDICT_TRUE(result < JsonRecordResult::RETRY)) {
+		return result;
+	}
 	if (result == JsonRecordResult::RETRY) {
 		document.rewind();
 		if (document.get_object().get(object)) {
@@ -1512,9 +1517,9 @@ JsonRecordResult JsonScan::DirectRecord(const char *json, idx_t len, idx_t reada
 		}
 		memset(found, 0, vectors.size());
 		result = CheckedFields(document, object, json, len, readable, row, pass, vectors);
-	}
-	if (result != JsonRecordResult::TWO_SPELLINGS && result != JsonRecordResult::CONVERSION) {
-		return result;
+		if (result < JsonRecordResult::RETRY) {
+			return result;
+		}
 	}
 	document.rewind();
 	if (document.get_object().get(object) || !FindTwoSpellings(object, vectors.size())) {
@@ -1916,11 +1921,13 @@ void JsonScan::PrepareDirect(idx_t rows) {
 	}
 	auto clean = char_ptr_cast(clean_bytes->owned.get());
 	bool found = false;
-	for (idx_t i = 0; i < rows; i++) {
-		const idx_t end = starts[i] + lengths[i];
-		const idx_t next = i + 1 < rows ? starts[i + 1] : end;
-		found |= CopyWithoutJSONTrailingCommas(data + starts[i], lengths[i], clean + starts[i] - span_begin, direct_commas);
-		memcpy(clean + end - span_begin, data + end, next - end);
+	const idx_t step = options.ignore_errors ? 1 : rows;
+	for (idx_t first = 0; first < rows; first += step) {
+		const idx_t following = first + step;
+		const idx_t begin = starts[first];
+		const idx_t end = starts[following - 1] + lengths[following - 1];
+		found |= CopyWithoutJSONTrailingCommas(data + begin, end - begin, clean + begin - span_begin, direct_commas);
+		memcpy(clean + end - span_begin, data + end, following < rows ? starts[following] - end : 0);
 	}
 	if (!found) {
 		return;

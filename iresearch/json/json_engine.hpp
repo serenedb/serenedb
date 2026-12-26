@@ -50,7 +50,7 @@ struct JsonWalkTree {
 	std::vector<idx_t> predicates;
 };
 
-enum class JsonRecordResult : uint8_t { DECODED, REJECTED, SYNTAX, CONVERSION, RETRY, TWO_SPELLINGS };
+enum class JsonRecordResult : uint8_t { DECODED, REJECTED, SYNTAX, RETRY, CONVERSION, TWO_SPELLINGS };
 
 struct JsonScanFilter {
 	idx_t output_column;

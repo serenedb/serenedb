@@ -205,7 +205,7 @@ EXPLAIN (FORMAT compact) SELECT count(*) AS c FROM early WHERE yearweek(ts) = -3
 ----
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
-  IRESEARCH_SCAN (est=1000) Table: early; Output: row-count only; Column Filter: (yearweek(ts) = -335)
+  IRESEARCH_SCAN (est=1) Table: early; Output: row-count only; Column Filter: (yearweek(ts) = -335)
 
 statement ok
 DROP TABLE early;

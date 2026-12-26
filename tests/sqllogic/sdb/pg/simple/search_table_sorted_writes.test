@@ -63,13 +63,13 @@ QUERY PLAN
 ╭─ PROJECTION ─┴──────────────╮
 │ Projections: 20000 + k, v,  │
 │              rowid          │
-│ ~4,000 rows                 │
+│ ~2,000 rows                 │
 ╰──────────────┬──────────────╯
 ╭─ IRESEARCH_SCAN ────────────╮
 │ Table: stf                  │
 │ Projections: k, v, rowid    │
 │ Column Filter: (k % 10) = 0 │
-│ ~4,000 rows                 │
+│ ~2,000 rows                 │
 ╰─────────────────────────────╯
 
 query
@@ -83,13 +83,13 @@ QUERY PLAN
 ╰──────────────┬──────────────╯
 ╭─ PROJECTION ─┴──────────────╮
 │ Projections: 'x', rowid     │
-│ ~4,000 rows                 │
+│ ~2,000 rows                 │
 ╰──────────────┬──────────────╯
 ╭─ IRESEARCH_SCAN ────────────╮
 │ Table: stf                  │
 │ Projections: rowid          │
 │ Column Filter: (k % 10) = 0 │
-│ ~4,000 rows                 │
+│ ~2,000 rows                 │
 ╰─────────────────────────────╯
 
 statement ok

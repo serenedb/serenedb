@@ -28,8 +28,8 @@
 #include <string_view>
 #include <utility>
 
-#include "catalog/names.h"
-#include "catalog/search_path.h"
+#include "catalog/names.hpp"
+#include "catalog/search_path.hpp"
 #include "iresearch/main/query_result.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"
 #include "iresearch/parser/expression/lambda_expression.hpp"

@@ -25,35 +25,37 @@
 
 namespace duckdb {
 
-GeometryLocalState::GeometryLocalState(ClientContext &context)
-    : arena(BufferAllocator::Get(context)), allocator(arena) {
+GeometryLocalState::GeometryLocalState(ClientContext& context)
+  : arena(BufferAllocator::Get(context)), allocator(arena) {}
+
+std::unique_ptr<FunctionLocalState> GeometryLocalState::Init(
+  ExpressionState& state, const BoundFunctionExpression&, FunctionData*) {
+  return std::make_unique<GeometryLocalState>(state.GetContext());
 }
 
-std::unique_ptr<FunctionLocalState> GeometryLocalState::Init(ExpressionState &state, const BoundFunctionExpression &,
-                                                             FunctionData *) {
-	return std::make_unique<GeometryLocalState>(state.GetContext());
+std::unique_ptr<FunctionLocalState> GeometryLocalState::InitCast(
+  CastLocalStateParameters& parameters) {
+  return std::make_unique<GeometryLocalState>(*parameters.context);
 }
 
-std::unique_ptr<FunctionLocalState> GeometryLocalState::InitCast(CastLocalStateParameters &parameters) {
-	return std::make_unique<GeometryLocalState>(*parameters.context);
+GeometryLocalState& GeometryLocalState::ResetAndGet(ExpressionState& state) {
+  auto& local_state =
+    ExecuteFunctionState::GetFunctionState(state)->Cast<GeometryLocalState>();
+  local_state.arena.Reset();
+  return local_state;
 }
 
-GeometryLocalState &GeometryLocalState::ResetAndGet(ExpressionState &state) {
-	auto &local_state = ExecuteFunctionState::GetFunctionState(state)->Cast<GeometryLocalState>();
-	local_state.arena.Reset();
-	return local_state;
+GeometryLocalState& GeometryLocalState::ResetAndGet(
+  CastParameters& parameters) {
+  auto& local_state = parameters.local_state->Cast<GeometryLocalState>();
+  local_state.arena.Reset();
+  return local_state;
 }
 
-GeometryLocalState &GeometryLocalState::ResetAndGet(CastParameters &parameters) {
-	auto &local_state = parameters.local_state->Cast<GeometryLocalState>();
-	local_state.arena.Reset();
-	return local_state;
+sgl::geometry* GeometryLocalState::DeserializeToHeap(const string_t& blob) {
+  auto* geom = allocator.make<sgl::geometry>();
+  Deserialize(blob, *geom);
+  return geom;
 }
 
-sgl::geometry *GeometryLocalState::DeserializeToHeap(const string_t &blob) {
-	auto *geom = allocator.make<sgl::geometry>();
-	Deserialize(blob, *geom);
-	return geom;
-}
-
-} // namespace duckdb
+}  // namespace duckdb

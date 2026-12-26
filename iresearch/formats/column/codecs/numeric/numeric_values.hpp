@@ -42,6 +42,7 @@
 #include "iresearch/formats/column/codecs/numeric/bitpacking_blocks.hpp"
 #include "iresearch/formats/column/codecs/numeric/numeric_kernels.hpp"
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/bit_utils.hpp"
 
 namespace irs::codecs::numeric {
 
@@ -276,24 +277,10 @@ class Values final : public State {
 
   void MarkNulls(const duckdb::ValidityMask& validity, size_t at,
                  size_t count) {
-    const auto* words = validity.GetData();
     for (size_t row = 0; row < count;) {
       const size_t stop =
         std::min(count, row + kBlockValues - (at + row) % kBlockValues);
-      bool null = false;
-      size_t i = row;
-      for (; i % duckdb::ValidityMask::BITS_PER_VALUE != 0 && i < stop; ++i) {
-        null |= !validity.RowIsValidUnsafe(i);
-      }
-      for (; i + duckdb::ValidityMask::BITS_PER_VALUE <= stop;
-           i += duckdb::ValidityMask::BITS_PER_VALUE) {
-        null |= words[i / duckdb::ValidityMask::BITS_PER_VALUE] !=
-                duckdb::ValidityMask::ValidityBuffer::MAX_ENTRY;
-      }
-      for (; i < stop; ++i) {
-        null |= !validity.RowIsValidUnsafe(i);
-      }
-      if (null) {
+      if (duckdb::CountValid(validity, row, stop) != stop - row) {
         MarkNulls(at + row, at + stop);
       }
       row = stop;
@@ -497,12 +484,27 @@ class Values final : public State {
     const size_t at = _owned.size();
     MarkNulls(validity, at, count);
     _owned.resize(at + count);
-    U* filled = _owned.data() + at;
-    std::memcpy(filled, data, count * sizeof(U));
-    duckdb::ForEachNull(validity, 0, count, [&](size_t row) {
-      filled[row] = row == 0 ? _last : filled[row - 1];
-    });
-    _last = filled[count - 1];
+    U last = _last;
+    duckdb::ForEachWord(
+      validity, 0, count,
+      [&](size_t row, size_t rows, duckdb::validity_t valid) {
+        const auto* values = reinterpret_cast<const U*>(data) + row;
+        U* filled = _owned.data() + at + row;
+        if (2 * static_cast<size_t>(std::popcount(valid)) < rows) {
+          for (size_t i = 0; i < rows; ++i) {
+            last = (valid >> i) & 1 ? values[i] : last;
+            filled[i] = last;
+          }
+          return;
+        }
+        std::copy_n(values, rows, filled);
+        const auto nulls =
+          ~valid & duckdb::ValidityMask::EntryWithValidBits(rows);
+        ForEachSetBit(
+          nulls, [&](size_t i) { filled[i] = i == 0 ? last : filled[i - 1]; });
+        last = filled[rows - 1];
+      });
+    _last = last;
   }
 
   static constexpr size_t kScaleSeeds = 8;

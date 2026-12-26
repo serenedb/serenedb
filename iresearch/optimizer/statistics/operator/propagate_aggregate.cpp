@@ -47,13 +47,19 @@
 namespace duckdb {
 namespace {
 
+enum class SumOf : uint8_t {
+  NOTHING,
+  VALUES,
+  BYTES,
+  CHARACTERS,
+};
+
 struct AggregatedColumnInfo {
   idx_t aggr_idx;
   ColumnBinding binding;
   LogicalType input_type;
   LogicalType result_type;
-  bool is_sum = false;
-  bool in_characters = false;
+  SumOf sum_of = SumOf::NOTHING;
 };
 
 struct ValueComparator {
@@ -143,8 +149,10 @@ bool TryGetLengthInfo(const Expression& expr, AggregatedColumnInfo& info) {
   const auto& function = downCast<BoundFunctionExpression>(expr);
   const auto& name = function.Function().GetName();
   const bool in_bytes = name == "octet_length" || name == "strlen";
-  if (!in_bytes && name != "length" && name != "len" && name != "char_length" &&
-      name != "character_length") {
+  const bool in_characters = name == "length" || name == "len" ||
+                             name == "char_length" ||
+                             name == "character_length";
+  if (!in_bytes && !in_characters) {
     return false;
   }
   const auto& children = function.GetChildren();
@@ -152,12 +160,14 @@ bool TryGetLengthInfo(const Expression& expr, AggregatedColumnInfo& info) {
       !TryGetColumnInfo(*children[0], info)) {
     return false;
   }
-  const auto id = info.input_type.id();
-  if (id != LogicalTypeId::VARCHAR && id != LogicalTypeId::BLOB) {
+  const bool is_text = info.input_type.id() == LogicalTypeId::VARCHAR;
+  if (!is_text && info.input_type.id() != LogicalTypeId::BLOB) {
     return false;
   }
   info.result_type = function.GetReturnType();
-  info.in_characters = !in_bytes && id == LogicalTypeId::VARCHAR;
+  if (info.sum_of != SumOf::NOTHING) {
+    info.sum_of = in_characters && is_text ? SumOf::CHARACTERS : SumOf::BYTES;
+  }
   return true;
 }
 
@@ -235,14 +245,18 @@ StatsValue TryGetValueFromStats(const PartitionStatistics& stats,
   return StatsValue::FOUND;
 }
 
-bool HasCountAndSum(const BaseStatistics& stats,
-                    const AggregatedColumnInfo& info) {
+bool HasAnswer(const BaseStatistics& stats, const AggregatedColumnInfo& info) {
   if (!stats.NullCount().IsValid()) {
     return false;
   }
-  return !info.is_sum ||
-         (stats.Sum() &&
-          !(info.in_characters && StringStats::CanContainUnicode(stats)));
+  if (info.sum_of == SumOf::NOTHING) {
+    return true;
+  }
+  const bool sums_lengths =
+    stats.GetStatsType() == StatisticsType::STRING_STATS;
+  return stats.Sum() && sums_lengths == (info.sum_of != SumOf::VALUES) &&
+         (info.sum_of != SumOf::CHARACTERS ||
+          !StringStats::CanContainUnicode(stats));
 }
 
 std::optional<Value> TryGetCountOrSum(
@@ -258,15 +272,16 @@ std::optional<Value> TryGetCountOrSum(
     }
     const auto stats =
       partition.partition_row_group->GetColumnStatistics(storage_index);
-    if (!stats || !HasCountAndSum(*stats, info)) {
+    if (!stats || !HasAnswer(*stats, info)) {
       return std::nullopt;
     }
     count += partition.count - stats->NullCount().GetIndex();
-    if (info.is_sum && !Hugeint::TryAddInPlace(sum, *stats->Sum())) {
+    if (info.sum_of != SumOf::NOTHING &&
+        !Hugeint::TryAddInPlace(sum, *stats->Sum())) {
       return std::nullopt;
     }
   }
-  if (!info.is_sum) {
+  if (info.sum_of == SumOf::NOTHING) {
     return Value::BIGINT(NumericCast<int64_t>(count));
   }
   return count == 0 ? Value(result_type)
@@ -343,9 +358,11 @@ void StatisticsPropagator::TryExecuteAggregates(
         return;
       }
       const auto& child = *aggr_expr.GetChildren()[0];
-      AggregatedColumnInfo column_info{.aggr_idx = i,
-                                       .is_sum = fun_name != "count"};
-      if ((column_info.is_sum && child.GetReturnType().IsNamed()) ||
+      AggregatedColumnInfo column_info{
+        .aggr_idx = i,
+        .sum_of = fun_name == "count" ? SumOf::NOTHING : SumOf::VALUES};
+      if ((column_info.sum_of == SumOf::VALUES &&
+           child.GetReturnType().IsNamed()) ||
           !TryGetColumnOrLengthInfo(child, column_info)) {
         return;
       }
@@ -393,11 +410,12 @@ void StatisticsPropagator::TryExecuteAggregates(
     return;
   }
   for (const auto& column_info : count_sum_columns) {
-    const auto stats = statistics_map.find(column_info.binding);
-    const bool can_be_known = stats == statistics_map.end()
-                                ? !column_info.is_sum
-                                : HasCountAndSum(*stats->second, column_info);
-    if (!can_be_known) {
+    const auto entry = statistics_map.find(column_info.binding);
+    if (entry == statistics_map.end()) {
+      if (column_info.sum_of != SumOf::NOTHING) {
+        return;
+      }
+    } else if (!HasAnswer(*entry->second, column_info)) {
       return;
     }
   }
@@ -408,6 +426,7 @@ void StatisticsPropagator::TryExecuteAggregates(
   GetPartitionStatsInput input(get.function, get.bind_data.get());
   input.row_groups =
     get.table_filters.HasFilters() && get.function.set_partitions_to_scan;
+  D_ASSERT(count_sum_columns.empty() || !input.row_groups);
   auto partition_stats = get.function.get_partition_stats(context, input);
   if (partition_stats.empty()) {
     // no partition stats found

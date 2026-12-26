@@ -604,6 +604,18 @@ SELECT min(a), max(a), sum(a), min(b), max(b), sum(b), min(c), max(c), sum(c), m
 min	max	sum	min	max	sum	min	max	sum	min	max	sum	min	sum	count
 5	7	12	1.5000000000	2.5000000000	4.0000000000	-7	-5	-12	-2.5000000000	-1.5000000000	-4.0000000000	NULL	NULL	0
 
+query
+SELECT stats(a)::VARCHAR AS a, stats(CASE WHEN a > 5 THEN a ELSE c END)::VARCHAR AS either, stats(coalesce(a, c))::VARCHAR AS first FROM sto_bounds LIMIT 1
+----
+a	either	first
+{'has_no_null': true, 'has_null': true, 'max': 7, 'min': 5, 'sum': 12}	{'has_no_null': true, 'has_null': true, 'max': 7, 'min': -7}	{'has_no_null': true, 'has_null': true, 'max': 7, 'min': -7}
+
+query
+SELECT stats(a)::VARCHAR AS a FROM sto_bounds WHERE a > 5
+----
+a
+{'has_no_null': true, 'has_null': false, 'max': 7, 'min': 5}
+
 statement ok
 DROP TABLE sto_bounds
 

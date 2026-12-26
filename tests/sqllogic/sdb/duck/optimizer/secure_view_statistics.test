@@ -40,7 +40,7 @@ SELECT stats(i)::VARCHAR FROM secure_view LIMIT 1
 query
 SELECT stats(i)::VARCHAR FROM secure_view WHERE i > 500 LIMIT 1
 ----
-{'has_no_null': true, 'has_null': false, 'max': 999, 'min': 500, 'sum': 499500}
+{'has_no_null': true, 'has_null': false, 'max': 999, 'min': 500}
 
 # a view that only projects a subset of the columns exposes the statistics of the columns it emits
 statement ok

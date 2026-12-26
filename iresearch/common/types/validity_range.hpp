@@ -24,7 +24,7 @@
 #include <bit>
 
 #include "iresearch/common/types/validity_mask.hpp"
-#include "iresearch/utils/bit_utils.hpp"
+#include "iresearch/utils/shared.hpp"
 
 namespace duckdb {
 
@@ -59,21 +59,9 @@ IRS_FORCE_INLINE void ForEachWord(const ValidityMask& mask, idx_t from,
     const auto rows = std::min(BITS - row % BITS, to - row);
     visit(row, rows,
           (mask.GetValidityEntryUnsafe(row / BITS) >> row % BITS) &
-            (~validity_t(0) >> (BITS - rows)));
+            ValidityMask::EntryWithValidBits(rows));
     row += rows;
   }
-}
-
-template<typename VISIT>
-IRS_FORCE_INLINE void ForEachNull(const ValidityMask& mask, idx_t from,
-                                  idx_t to, VISIT&& visit) {
-  ForEachWord(
-    mask, from, to,
-    [&](idx_t row, idx_t rows, validity_t valid) IRS_FORCE_INLINE {
-      irs::ForEachSetBit(
-        ~valid & (~validity_t(0) >> (ValidityMask::BITS_PER_VALUE - rows)),
-        [&](idx_t bit) IRS_FORCE_INLINE { visit(row + bit); });
-    });
 }
 
 }  // namespace duckdb

@@ -117,7 +117,7 @@ class BaseStatistics {
   void SetNullCount(idx_t count) { null_count = count; }
   void AddNulls(idx_t count);
 
-  static bool HasSum(const LogicalType& type);
+  static bool CanHaveSum(const LogicalType& type);
   std::optional<hugeint_t> Sum() const {
     if (!has_no_null) {
       return hugeint_t(0);

@@ -252,7 +252,7 @@ void DropAllValidMask(WriteChunk& chunk) {
 void CountNullsAndSum(const WriteRows& rows, uint64_t begin, uint64_t end,
                       duckdb::BaseStatistics& stats) {
   const bool sums =
-    duckdb::BaseStatistics::HasSum(stats.GetType()) && !stats.Sum();
+    duckdb::BaseStatistics::CanHaveSum(stats.GetType()) && !stats.Sum();
   if (!sums && stats.NullCount().IsValid()) {
     return;
   }

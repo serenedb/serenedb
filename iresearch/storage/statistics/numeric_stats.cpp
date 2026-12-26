@@ -680,7 +680,7 @@ child_list_t<Value> NumericStats::ToStruct(const BaseStatistics& stats) {
     result.emplace_back("max", NumericStats::MaxOrNull(stats));
   }
   const auto& type = stats.GetType();
-  if (const auto sum = stats.Sum(); sum && BaseStatistics::HasSum(type)) {
+  if (const auto sum = stats.Sum(); sum && BaseStatistics::CanHaveSum(type)) {
     result.emplace_back("sum", type.id() == LogicalTypeId::DECIMAL
                                  ? Value::DECIMAL(*sum, DecimalType::MaxWidth(),
                                                   DecimalType::GetScale(type))

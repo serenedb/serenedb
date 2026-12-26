@@ -225,7 +225,7 @@ bool BaseStatistics::IsConstant() const {
   return false;
 }
 
-bool BaseStatistics::HasSum(const LogicalType& type) {
+bool BaseStatistics::CanHaveSum(const LogicalType& type) {
   return type.id() == LogicalTypeId::DECIMAL ||
          (type.IsIntegral() && type.id() != LogicalTypeId::UHUGEINT) ||
          GetStatsType(type) == StatisticsType::STRING_STATS;
@@ -239,7 +239,8 @@ void BaseStatistics::AddNulls(idx_t count) {
 
 void BaseStatistics::Merge(const BaseStatistics& other,
                            StatsMergeType merge_type) {
-  if (other.GetType().id() == LogicalTypeId::VALIDITY) {
+  if (other.GetType().id() == LogicalTypeId::VALIDITY &&
+      type.id() != LogicalTypeId::VALIDITY) {
     null_count = CanHaveNull() ? null_count : other.null_count;
   } else if (merge_type == StatsMergeType::EXPAND_BOUNDS) {
     SetCanHaveNull(CanHaveNull() || other.CanHaveNull());
@@ -277,11 +278,13 @@ void BaseStatistics::Merge(const BaseStatistics& other,
 }
 
 bool BaseStatistics::HasAdditiveStatistics() const {
-  return null_count.IsValid() && (Sum() || !HasSum(type));
+  return null_count.IsValid() && (Sum() || !CanHaveSum(type));
 }
 
 void BaseStatistics::ResetAdditiveStatistics() {
-  SetCanHaveNull(CanHaveNull());
+  if (CanHaveNull()) {
+    null_count.SetInvalid();
+  }
   has_sum = false;
   switch (GetStatsType()) {
     case StatisticsType::LIST_STATS:
@@ -554,7 +557,7 @@ void BaseStatistics::Serialize(Serializer& serializer) const {
         break;
     }
   });
-  serializer.WriteProperty(104, "null_count", null_count);
+  serializer.WritePropertyWithDefault(104, "null_count", null_count);
   serializer.WritePropertyWithDefault(
     105, "sum", has_sum ? std::optional(sum) : std::nullopt);
 }
@@ -599,7 +602,8 @@ BaseStatistics BaseStatistics::Deserialize(Deserializer& deserializer) {
         break;
     }
   });
-  stats.null_count = deserializer.ReadProperty<optional_idx>(104, "null_count");
+  stats.null_count =
+    deserializer.ReadPropertyWithDefault<optional_idx>(104, "null_count");
   stats.SetSum(
     deserializer.ReadPropertyWithDefault<std::optional<hugeint_t>>(105, "sum"));
 

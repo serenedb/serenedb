@@ -1071,7 +1071,7 @@ bool JsonScan::EndArray() {
 }
 
 bool JsonScan::EndArrayAfterComma() {
-	return after_comma && HasFlag(global.read_flags, JSONReadFlags::ALLOW_TRAILING_COMMAS) && EndArray();
+	return HasFlag(global.read_flags, JSONReadFlags::ALLOW_TRAILING_COMMAS) && EndArray();
 }
 
 bool JsonScan::AfterArrayRecord(idx_t record_size) {
@@ -1112,7 +1112,7 @@ bool JsonScan::NextRecords() {
 		if (idle) {
 			break;
 		}
-		if (ABSL_PREDICT_FALSE(cursor < size && data[cursor] == ']') && EndArrayAfterComma()) {
+		if (after_comma && cursor < size && data[cursor] == ']' && EndArrayAfterComma()) {
 			continue;
 		}
 		if ((line_start >= limit && global.format == JSONFormat::NEWLINE_DELIMITED) || cursor == size ||

@@ -1110,7 +1110,11 @@ static bool StartsJSONToken(const char *data, idx_t begin) {
 	if (begin > 0 && data[begin - 1] == '-') {
 		begin--;
 	}
-	return begin == 0 || absl::StrContains("[,: \t\n\r", data[begin - 1]);
+	if (begin == 0) {
+		return true;
+	}
+	const char before = data[begin - 1];
+	return before == '[' || before == ',' || before == ':' || IsJsonSpace(before);
 }
 
 static const char *StrictJSONCopy(JSONTreeParserState &st, JSONReadFlags flags, const char *data, idx_t len) {

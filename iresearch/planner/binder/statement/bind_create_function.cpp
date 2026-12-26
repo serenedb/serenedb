@@ -27,10 +27,10 @@
 #include <variant>
 #include <vector>
 
-#include "catalog/names.h"
-#include "catalog/print.h"
-#include "catalog/search_path.h"
-#include "catalog/source.h"
+#include "catalog/names.hpp"
+#include "catalog/print.hpp"
+#include "catalog/search_path.hpp"
+#include "catalog/source.hpp"
 #include "iresearch/main/settings.hpp"
 #include "iresearch/parser/expression/cast_expression.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"
@@ -39,6 +39,7 @@
 #include "iresearch/planner/binder/statement/ddl.hpp"
 #include "iresearch/planner/routine.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
@@ -61,7 +62,7 @@ bool IsRecord(const LogicalType& type) {
   }
   const auto& written = *UnboundType::GetTypeExpression(type);
   return written.GetExpressionClass() == ExpressionClass::TYPE &&
-         written.Cast<TypeExpression>().GetTypeName() == "record";
+         downCast<TypeExpression>(written).GetTypeName() == "record";
 }
 
 std::vector<ResultColumn> OutputsOf(const FunctionDefinition& function) {
@@ -111,9 +112,9 @@ class FunctionMaker final {
       _place{place},
       _definition{std::make_shared<FunctionDefinition>()},
       _function{
-        .header = NewHeader(change, Kind::Function,
-                            change.NewOid(place.in.temporary), place.in.schema,
-                            std::string{info.name.name}),
+        .header =
+          NewHeader(change, Kind::Function, change.NewOid(place.in.temporary),
+                    place.in.schema, std::string{info.name.name}),
         .definition = _definition,
       } {
     _definition->type = info.type;
@@ -210,8 +211,7 @@ class FunctionMaker final {
                  record || Bound(type) != output) {
         const auto& view = _binder.View();
         ThrowResultMustBe(
-          sdb::catalog::Printer{view, view.PlaceOf(_function)}.SqlType(
-            output));
+          sdb::catalog::Printer{view, view.PlaceOf(_function)}.SqlType(output));
       }
     }
     _definition->result = std::move(outputs);
@@ -263,8 +263,7 @@ class FunctionMaker final {
         },
         [&](const std::vector<std::shared_ptr<const QueryNode>>& body) {
           auto& queries =
-            _definition->body
-              .emplace<std::vector<sdb::catalog::StoredQuery>>();
+            _definition->body.emplace<std::vector<sdb::catalog::StoredQuery>>();
           queries.reserve(body.size());
           for (const auto& query : body) {
             queries.push_back(Stored(view, *query));

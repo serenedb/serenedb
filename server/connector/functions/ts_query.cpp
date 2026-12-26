@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/functions/ts_query.h"
+#include "connector/functions/ts_query.hpp"
 
 #include <iresearch/analysis/keyword_tokenizer.hpp>
 #include <iresearch/common/exception.hpp>
@@ -46,15 +46,16 @@
 #include <iresearch/planner/expression/bound_function_expression.hpp>
 #include <iresearch/planner/logical_operator_visitor.hpp>
 #include <iresearch/search/scorers/unscored.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <limits>
 #include <optional>
 
-#include "connector/functions/search.h"
+#include "connector/functions/search.hpp"
 #include "connector/functions/ts_common.hpp"
-#include "connector/functions/ts_query_codec.h"
-#include "connector/optimizer/iresearch_plan.h"
+#include "connector/functions/ts_query_codec.hpp"
+#include "connector/optimizer/iresearch_plan.hpp"
 
 namespace sdb::connector {
 namespace {
@@ -189,7 +190,7 @@ const duckdb::Expression* SqlMinMatchOperand(const duckdb::Expression& expr) {
     return nullptr;
   }
   const auto& operand = PeelGroupModifiers(duckdb::BoundCastExpression::Child(
-    expr.Cast<duckdb::BoundFunctionExpression>()));
+    irs::utils::downCast<duckdb::BoundFunctionExpression>(expr)));
   if (operand.GetReturnType().id() != duckdb::LogicalTypeId::BOOLEAN) {
     return nullptr;
   }
@@ -199,7 +200,7 @@ const duckdb::Expression* SqlMinMatchOperand(const duckdb::Expression& expr) {
 TSQueryCastData* MinMatchCastData(duckdb::BoundFunctionExpression& cast) {
   auto data =
     duckdb::BoundCastExpression::GetBoundCastMutable(cast).GetCastData();
-  return data ? &data->Cast<TSQueryCastData>() : nullptr;
+  return data ? &irs::utils::downCast<TSQueryCastData>(*data) : nullptr;
 }
 
 duckdb::Expression* ModifiedOperand(duckdb::Expression& expr) {
@@ -207,7 +208,7 @@ duckdb::Expression* ModifiedOperand(duckdb::Expression& expr) {
     return nullptr;
   }
   auto& operand = *duckdb::BoundCastExpression::ChildMutable(
-    expr.Cast<duckdb::BoundFunctionExpression>());
+    irs::utils::downCast<duckdb::BoundFunctionExpression>(expr));
   if (!TryGetTypeModifier(expr.GetReturnType()) &&
       !TryGetTypeModifier(operand.GetReturnType())) {
     return nullptr;
@@ -338,7 +339,7 @@ std::optional<TSQueryRowView> ReadTSQueryRow(const duckdb::Vector& vec,
 bool TSQueryFromStringCast(duckdb::Vector& source, duckdb::Vector& result,
                            duckdb::idx_t count,
                            duckdb::CastParameters& params) {
-  const auto& data = params.cast_data->Cast<TSQueryCastData>();
+  const auto& data = irs::utils::downCast<TSQueryCastData>(*params.cast_data);
   auto src = source.Values<duckdb::string_t>();
   TSQueryStructWriter writer{result};
   for (duckdb::idx_t i = 0; i < count; ++i) {
@@ -391,7 +392,7 @@ duckdb::BoundCastInfo BindTSQueryFromStringCast(
 
 bool TSQueryBoostCast(duckdb::Vector& source, duckdb::Vector& result,
                       duckdb::idx_t count, duckdb::CastParameters& params) {
-  const auto& data = params.cast_data->Cast<TSQueryCastData>();
+  const auto& data = irs::utils::downCast<TSQueryCastData>(*params.cast_data);
   source.Flatten();
   TSQueryStructWriter writer{result};
   for (duckdb::idx_t i = 0; i < count; ++i) {
@@ -490,7 +491,8 @@ class TSQueryFoldVisitor final : public duckdb::LogicalOperatorVisitor {
     const duckdb::BoundFunctionExpression* call = nullptr;
     if ((*slot)->GetExpressionClass() ==
         duckdb::ExpressionClass::BOUND_FUNCTION) {
-      const auto& func = (*slot)->Cast<duckdb::BoundFunctionExpression>();
+      const auto& func =
+        irs::utils::downCast<duckdb::BoundFunctionExpression>(**slot);
       const auto& name = func.Function().GetName().GetIdentifierName();
       const auto op = ClassifyTSQueryFunction(name);
       if (irs::pg::IsTsquery(func.GetReturnType()) &&
@@ -543,8 +545,9 @@ class ScoredPredicateGuard final : public duckdb::LogicalOperatorVisitor {
  private:
   void GuardConjuncts(duckdb::Expression& expr) {
     if (expr.GetExpressionType() == duckdb::ExpressionType::CONJUNCTION_AND) {
-      for (auto& child : expr.Cast<duckdb::BoundConjunctionExpression>()
-                           .GetChildrenMutable()) {
+      for (auto& child :
+           irs::utils::downCast<duckdb::BoundConjunctionExpression>(expr)
+             .GetChildrenMutable()) {
         GuardConjuncts(*child);
       }
       return;
@@ -560,8 +563,9 @@ class ScoredPredicateGuard final : public duckdb::LogicalOperatorVisitor {
              std::vector<optimizer::GuardMark>& marks) {
     if (expr.GetExpressionClass() ==
         duckdb::ExpressionClass::BOUND_CONJUNCTION) {
-      for (auto& child : expr.Cast<duckdb::BoundConjunctionExpression>()
-                           .GetChildrenMutable()) {
+      for (auto& child :
+           irs::utils::downCast<duckdb::BoundConjunctionExpression>(expr)
+             .GetChildrenMutable()) {
         Guard(*child, false, marks);
       }
       return;
@@ -1386,7 +1390,7 @@ void RecordWrittenMinMatchBranches(duckdb::Expression& expr) {
   if (!operand) {
     return;
   }
-  auto& cast = expr.Cast<duckdb::BoundFunctionExpression>();
+  auto& cast = irs::utils::downCast<duckdb::BoundFunctionExpression>(expr);
   if (auto* branches =
         WrittenBranches(*duckdb::BoundCastExpression::ChildMutable(cast))) {
     branches->SetRewriteGuard(duckdb::RewriteGuard::FIXED_CHILDREN);
@@ -1395,7 +1399,7 @@ void RecordWrittenMinMatchBranches(duckdb::Expression& expr) {
     data->written_branches =
       operand->GetExpressionType() == duckdb::ExpressionType::CONJUNCTION_OR
         ? static_cast<uint32_t>(
-            operand->Cast<duckdb::BoundConjunctionExpression>()
+            irs::utils::downCast<duckdb::BoundConjunctionExpression>(*operand)
               .GetChildren()
               .size())
         : 1;
@@ -1405,7 +1409,8 @@ void RecordWrittenMinMatchBranches(duckdb::Expression& expr) {
 uint32_t WrittenMinMatchBranches(const duckdb::BoundFunctionExpression& cast) {
   const auto data =
     duckdb::BoundCastExpression::GetBoundCast(cast).GetCastData();
-  return data ? data->Cast<TSQueryCastData>().written_branches : 0;
+  return data ? irs::utils::downCast<TSQueryCastData>(*data).written_branches
+              : 0;
 }
 
 void RegisterTSQueryFunctions(duckdb::BuiltinFunctions& loader) {

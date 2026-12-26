@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/functions/ts_query_codec.h"
+#include "connector/functions/ts_query_codec.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
@@ -50,13 +50,14 @@
 #include <iresearch/search/filters/phrase_filter.hpp>
 #include <iresearch/search/scorers/unscored.hpp>
 #include <iresearch/utils/assert.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <limits>
 #include <span>
 
-#include "connector/functions/search.h"
+#include "connector/functions/search.hpp"
 #include "connector/functions/ts_common.hpp"
 
 namespace sdb::connector {
@@ -147,7 +148,7 @@ bool WhitelistWalk(const duckdb::ParsedExpression& expr, size_t depth,
     case duckdb::ExpressionClass::CONSTANT:
       return true;
     case duckdb::ExpressionClass::FUNCTION: {
-      const auto& func = expr.Cast<duckdb::FunctionExpression>();
+      const auto& func = irs::utils::downCast<duckdb::FunctionExpression>(expr);
       if (func.Distinct() || func.Filter() ||
           (func.OrderBy() && !func.OrderBy()->orders.empty()) ||
           func.ExportState() || func.GetQualifiedName().IsQualified()) {
@@ -164,14 +165,14 @@ bool WhitelistWalk(const duckdb::ParsedExpression& expr, size_t depth,
       });
     }
     case duckdb::ExpressionClass::CAST: {
-      const auto& cast = expr.Cast<duckdb::CastExpression>();
+      const auto& cast = irs::utils::downCast<duckdb::CastExpression>(expr);
       if (cast.IsTryCast() || !IsWhitelistedCastType(cast.TargetType())) {
         return false;
       }
       return WhitelistWalk(cast.Child(), depth + 1, nodes);
     }
     case duckdb::ExpressionClass::OPERATOR: {
-      const auto& op = expr.Cast<duckdb::OperatorExpression>();
+      const auto& op = irs::utils::downCast<duckdb::OperatorExpression>(expr);
       if (op.GetExpressionType() != duckdb::ExpressionType::ARRAY_CONSTRUCTOR) {
         return false;
       }
@@ -634,9 +635,10 @@ std::optional<std::string> RenderTSQueryExpression(
   switch (expr.GetExpressionClass()) {
     case duckdb::ExpressionClass::BOUND_CONSTANT:
       return RenderConstant(
-        expr.Cast<duckdb::BoundConstantExpression>().GetValue());
+        irs::utils::downCast<duckdb::BoundConstantExpression>(expr).GetValue());
     case duckdb::ExpressionClass::BOUND_FUNCTION: {
-      const auto& func = expr.Cast<duckdb::BoundFunctionExpression>();
+      const auto& func =
+        irs::utils::downCast<duckdb::BoundFunctionExpression>(expr);
       if (duckdb::BoundCastExpression::IsCast(func)) {
         if (IsTSQueryishType(func.GetReturnType()) ||
             IsTSQueryishType(

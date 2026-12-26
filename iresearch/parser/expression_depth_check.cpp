@@ -25,6 +25,7 @@
 #include "iresearch/parser/expression/subquery_expression.hpp"
 #include "iresearch/parser/parsed_expression_iterator.hpp"
 #include "iresearch/parser/statement/select_statement.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -35,7 +36,8 @@ void ExpressionDepthCheck::Verify(const ParsedExpression& expression,
     expression,
     [&](const ParsedExpression& child) { Verify(child, depth + 1); });
   if (expression.GetExpressionClass() == ExpressionClass::SUBQUERY) {
-    Verify(*expression.Cast<SubqueryExpression>().Subquery()->node, depth + 1);
+    Verify(*downCast<SubqueryExpression>(expression).Subquery()->node,
+           depth + 1);
   }
 }
 

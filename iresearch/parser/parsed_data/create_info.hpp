@@ -27,8 +27,8 @@
 #include <string>
 #include <string_view>
 
-#include "catalog/definition.h"
-#include "catalog/kind.h"
+#include "catalog/definition.hpp"
+#include "catalog/kind.hpp"
 #include "iresearch/common/enums/on_create_conflict.hpp"
 #include "iresearch/parser/parsed_expression.hpp"
 #include "iresearch/parser/qualified_name.hpp"
@@ -51,17 +51,6 @@ struct CreateInfo {
   virtual std::string ToString() const = 0;
 
   std::string Head(std::string_view noun) const;
-
-  template<typename Info>
-  Info& Cast() {
-    SDB_ASSERT(kind == Info::kKind);
-    return static_cast<Info&>(*this);
-  }
-  template<typename Info>
-  const Info& Cast() const {
-    SDB_ASSERT(kind == Info::kKind);
-    return static_cast<const Info&>(*this);
-  }
 
   sdb::catalog::Kind kind;
   OnCreateConflict on_conflict = OnCreateConflict::ERROR_ON_CONFLICT;

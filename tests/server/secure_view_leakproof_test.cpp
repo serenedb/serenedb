@@ -29,7 +29,7 @@
 #include <iresearch/main/connection.hpp>
 #include <string>
 
-#include "query/server_engine.h"
+#include "query/server_engine.hpp"
 
 namespace {
 

@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/functions/search.h"
+#include "connector/functions/search.hpp"
 
 #include <iresearch/analysis/keyword_tokenizer.hpp>
 #include <iresearch/analysis/token_attributes.hpp>
@@ -41,21 +41,22 @@
 #include <iresearch/planner/expression/bound_constant_expression.hpp>
 #include <iresearch/planner/logical_operator_visitor.hpp>
 #include <iresearch/search/scorers/scorer_options.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/string.hpp>
 #include <iresearch/utils/utf8_utils.hpp>
 
-#include "connector/explain_output.h"
-#include "connector/functions/minhash.h"
-#include "connector/functions/tokenizer_functions.h"
+#include "connector/explain_output.hpp"
+#include "connector/functions/minhash.hpp"
+#include "connector/functions/tokenizer_functions.hpp"
 #include "connector/functions/ts_common.hpp"
-#include "connector/functions/ts_highlight.h"
-#include "connector/functions/ts_lexize.h"
-#include "connector/functions/ts_offsets.h"
-#include "connector/functions/ts_query.h"
-#include "connector/functions/ts_query_codec.h"
-#include "pg/tsdictionary.h"
+#include "connector/functions/ts_highlight.hpp"
+#include "connector/functions/ts_lexize.hpp"
+#include "connector/functions/ts_offsets.hpp"
+#include "connector/functions/ts_query.hpp"
+#include "connector/functions/ts_query_codec.hpp"
+#include "pg/tsdictionary.hpp"
 
 namespace sdb::connector {
 
@@ -81,7 +82,9 @@ namespace {
                                duckdb::ExpressionState& state,
                                duckdb::Vector& /*result*/) {
   const auto& fn_name =
-    state.expr.Cast<duckdb::BoundFunctionExpression>().Function().GetName();
+    irs::utils::downCast<duckdb::BoundFunctionExpression>(state.expr)
+      .Function()
+      .GetName();
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                   ERR_MSG(fn_name.GetIdentifierName(),
                           "() requires an inverted index scan in the same "

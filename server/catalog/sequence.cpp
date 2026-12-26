@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "catalog/sequence.h"
+#include "catalog/sequence.hpp"
 
 #include <absl/strings/str_cat.h>
 
@@ -30,9 +30,9 @@
 #include <string_view>
 #include <utility>
 
-#include "catalog/record.h"
-#include "catalog/transaction.h"
-#include "catalog/transactions.h"
+#include "catalog/record.hpp"
+#include "catalog/transaction.hpp"
+#include "catalog/transactions.hpp"
 
 namespace sdb::catalog {
 namespace {

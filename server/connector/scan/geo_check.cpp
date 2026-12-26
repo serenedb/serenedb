@@ -24,11 +24,12 @@
 #include <iresearch/planner/expression/bound_function_expression.hpp>
 #include <iresearch/search/detail/geo_parsers.hpp>
 #include <iresearch/search/filters/geo_filter.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <memory>
 #include <utility>
 #include <variant>
 
-#include "connector/scan/deferred_check.h"
+#include "connector/scan/deferred_check.hpp"
 
 namespace sdb::connector {
 namespace {
@@ -53,8 +54,8 @@ struct GeoCheckState final : duckdb::FunctionLocalState {
 
 void CheckGeo(duckdb::DataChunk& args, duckdb::ExpressionState& state,
               duckdb::Vector& result) {
-  auto& local = duckdb::ExecuteFunctionState::GetFunctionState(state)
-                  ->Cast<GeoCheckState>();
+  auto& local = irs::utils::downCast<GeoCheckState>(
+    *duckdb::ExecuteFunctionState::GetFunctionState(state));
   std::visit(
     [&](const auto& parser, const auto& acceptor) {
       duckdb::UnaryExecutor::Execute<duckdb::string_t, bool>(

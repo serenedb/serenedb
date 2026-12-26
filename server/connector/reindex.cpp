@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/reindex.h"
+#include "connector/reindex.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
@@ -38,6 +38,7 @@
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/error_mapping.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -50,24 +51,24 @@
 #include <utility>
 #include <vector>
 
-#include "catalog/definition.h"
-#include "catalog/print.h"
-#include "catalog/remote_plan.h"
-#include "catalog/rights.h"
-#include "catalog/statement/change.h"
-#include "catalog/transaction.h"
-#include "connector/equality_deletes.h"
-#include "connector/file_manifest.h"
-#include "connector/index_form.h"
-#include "connector/index_rows.h"
-#include "connector/reindex_removes.h"
-#include "connector/view_fast_path.h"
+#include "catalog/definition.hpp"
+#include "catalog/print.hpp"
+#include "catalog/remote_plan.hpp"
+#include "catalog/rights.hpp"
+#include "catalog/statement/change.hpp"
+#include "catalog/transaction.hpp"
+#include "connector/equality_deletes.hpp"
+#include "connector/file_manifest.hpp"
+#include "connector/index_form.hpp"
+#include "connector/index_rows.hpp"
+#include "connector/reindex_removes.hpp"
+#include "connector/view_fast_path.hpp"
 #include "iresearch/iceberg/planning/iceberg_multi_file_list.hpp"
-#include "pg/connection_context.h"
-#include "pg/progress_registry.h"
-#include "search/store.h"
-#include "search/writes.h"
-#include "utils/run_history.h"
+#include "pg/connection_context.hpp"
+#include "pg/progress_registry.hpp"
+#include "search/store.hpp"
+#include "search/writes.hpp"
+#include "utils/run_history.hpp"
 
 namespace sdb::connector {
 namespace {
@@ -236,9 +237,10 @@ class Refresh final {
       done.rescanned = std::ssize(source->files);
       return done;
     }
-    IcebergObserve observe{*source->iceberg_list,
-                           source->bind->Cast<duckdb::MultiFileBindData>(),
-                           manifest.version};
+    IcebergObserve observe{
+      *source->iceberg_list,
+      irs::utils::downCast<duckdb::MultiFileBindData>(*source->bind),
+      manifest.version};
     return Follow(*source, manifest, observe);
   }
 
@@ -264,8 +266,8 @@ class Refresh final {
     found->supports_delta = found->supports_delta && use.row_by_row;
     Source source{.fast_path = *std::move(found)};
     source.bind = std::move(ScanOf(*rows.plan).bind_data);
-    source.list =
-      source.bind->Cast<duckdb::MultiFileBindData>().file_list.get();
+    source.list = irs::utils::downCast<duckdb::MultiFileBindData>(*source.bind)
+                    .file_list.get();
     source.iceberg_list =
       dynamic_cast<duckdb::IcebergMultiFileList*>(source.list);
     source.version = SnapshotOf(*source.list);

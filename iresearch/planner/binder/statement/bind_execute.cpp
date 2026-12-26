@@ -26,7 +26,7 @@
 #include <utility>
 #include <vector>
 
-#include "catalog/statement/describe.h"
+#include "catalog/statement/describe.hpp"
 #include "iresearch/common/error_data.hpp"
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/function/cast/cast_function_set.hpp"
@@ -46,6 +46,7 @@
 #include "iresearch/planner/planner.hpp"
 #include "iresearch/planner/routine.hpp"
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
@@ -100,7 +101,7 @@ BoundParameterData Evaluate(Binder& binder,
     auto type = value.type();
     return {std::move(value), std::move(type)};
   }
-  auto& literal = bound->Cast<BoundConstantExpression>();
+  auto& literal = downCast<BoundConstantExpression>(*bound);
   const auto& type = literal.GetReturnType();
   auto known = [&] -> LogicalType {
     if (type.id() == LogicalTypeId::VARCHAR &&
@@ -144,7 +145,7 @@ size_t CountFailingCasts(LogicalOperator& plan) {
         *root, [&](std::unique_ptr<Expression>& expression) {
           count += BoundCastExpression::IsCast(*expression) &&
                    BoundCastExpression::GetBoundCast(
-                     expression->Cast<BoundFunctionExpression>())
+                     downCast<BoundFunctionExpression>(*expression))
                      .IsNullCast();
         });
     });
@@ -287,10 +288,9 @@ BoundStatement Binder::Bind(ExecuteStatement& statement) {
     is_custom = !replaces_plan;
   }
   if (is_custom) {
-    const auto lacks_cast =
-      absl::c_find_if(refused, [](const RefusedArgument& argument) {
-        return !argument.has_cast;
-      });
+    const auto lacks_cast = absl::c_find_if(
+      refused,
+      [](const RefusedArgument& argument) { return !argument.has_cast; });
     auto failing_casts = std::numeric_limits<size_t>::max();
     try {
       if (lacks_cast != refused.end() && plan_again(nullptr, false)) {
@@ -312,9 +312,8 @@ BoundStatement Binder::Bind(ExecuteStatement& statement) {
       const bool is_wanted_still =
         parameter != prepared->value_map.end() &&
         parameter->second->return_type == argument.wanted;
-      if (is_wanted_still ||
-          (stored->properties.bound_all_parameters &&
-           !HaveSameColumns(*stored, *prepared))) {
+      if (is_wanted_still || (stored->properties.bound_all_parameters &&
+                              !HaveSameColumns(*stored, *prepared))) {
         argument.error.Throw();
       }
     }
